@@ -4,6 +4,7 @@ import Icon from '../components/Icon';
 import Canvas, {type CanvasSelection} from './Canvas';
 import Discussion from './Discussion';
 import Inspector from './Inspector';
+import SidebarResize from './SidebarResize';
 import {active, api, ApiError, delivered, phases, specPath, statuses, validateConnection, type Diagram, type Kind, type Question, type RunGraph, type SpecRef, type Workspace} from './model';
 import {useRun} from './useRun';
 import './workbench.css';
@@ -26,8 +27,6 @@ function editableGraph(graph: RunGraph): Diagram {
 export default function Workbench() {
     const [session, setSession] = useState(restore);
     const [kind, setKind] = useState<Kind>('analysis');
-    const [path, setPath] = useState(session.workspace?.path ?? '');
-    const [workspaceForm, setWorkspaceForm] = useState(!session.workspace);
     const [text, setText] = useState('');
     const [auto, setAuto] = useState(false);
     const [markdown, setMarkdown] = useState('');
@@ -41,6 +40,7 @@ export default function Workbench() {
     const [answered, setAnswered] = useState<ReadonlySet<string>>(() => new Set());
     const [busy, setBusy] = useState('');
     const [notice, setNotice] = useState<{text: string; error: boolean}>();
+    const sidebar = useRef<HTMLElement>(null);
     const locked = useRef(false);
     const fileLoad = useRef(0);
     const analysis = useRun(session.ids.analysis ?? '');
@@ -70,14 +70,12 @@ export default function Workbench() {
         if (k === 'execution') { setDraft(undefined); setDraftVisible(false); setSelection(undefined); setFolded(false); }
         setSession(prev => ({...prev, ids: {...prev.ids, [k]: id}}));
     }
-    function bind(e: FormEvent) {
-        e.preventDefault();
-        const value = path.trim();
-        if (!value) return;
-        void perform('等待服务端终端确认工作区…', async () => {
-            const result = await api.bind(value);
-            setSession({workspace: {...result, path: value}, ids: {}, versions: []});
-            setWorkspaceForm(false); setDraft(undefined); setDraftVisible(false); setSelection(undefined); setVersion('');
+    function chooseWorkspace() {
+        void perform('正在选择工作区…', async () => {
+            const result = await api.pickWorkspace();
+            if (!result) return;
+            setSession({workspace: result, ids: {}, versions: []});
+            setDraft(undefined); setDraftVisible(false); setSelection(undefined); setVersion('');
             setAnswered(new Set()); setImported(undefined); setMarkdown(''); setText(''); setSpecChoice('analysis'); setAuto(false); setFolded(false); ++fileLoad.current;
             explain('工作区已绑定。');
         });
@@ -182,7 +180,7 @@ export default function Workbench() {
     };
     const shownDraft = draftVisible ? draft : undefined;
     return <div className="wb">
-        <aside className="wb-sidebar">
+        <aside id="wb-sidebar" ref={sidebar} className="wb-sidebar">
             <div className="wb-brand"><div className="wb-brand-mark"><span/><span/><span/></div><div><strong>织序</strong><small>WEAVE STUDIO</small></div></div>
             <div className="wb-sidebar-body">
                 <div className="wb-nav-label">工作流 <span>WORKFLOWS</span></div>
@@ -192,12 +190,16 @@ export default function Workbench() {
                 </nav>
                 <section className="wb-workspace" aria-label="本地工作区"><div className="wb-nav-label">工作区 <span>LOCAL</span></div>
                     {workspace && <div className="wb-workspace-summary"><div><span className="wb-dot"/>已绑定</div><code title={workspace.path}>{workspace.path}</code><small>{workspace.gitReady ? 'Git 基线可用 · 启动时仍会检查' : '可分析 · Git 执行前提未满足'}</small></div>}
-                    {workspaceForm ? <form onSubmit={bind}><label htmlFor="workspace-path">工作区绝对路径</label><input id="workspace-path" value={path} placeholder={String.raw`C:\Projects\my-app`} onChange={e => setPath(e.target.value)} required/><button type="submit" disabled={!!busy || !path.trim()}>{busy.startsWith('等待服务端') ? '等待终端确认…' : '绑定本地目录'}</button>{workspace && <button type="button" onClick={() => setWorkspaceForm(false)}>取消更换</button>}<small>{workspace ? '更换绑定后，本页不再跟踪此前运行，但不会取消它们。' : '请求后请在服务端终端输入 yes 确认。'}</small></form>
-                        : <button type="button" disabled={!!busy} onClick={() => setWorkspaceForm(true)}>更换目录</button>}
+                    <div className="wb-picker">
+                        <button type="button" disabled={!!busy} onClick={chooseWorkspace}>{busy === '正在选择工作区…' ? '正在选择…' : workspace ? '更换文件夹' : '选择文件夹'}</button>
+                        {!workspace && <span>未选择文件夹</span>}
+                    </div>
+                    {workspace && <small>更换目录后，先前的运行不会取消。</small>}
                 </section>
             </div>
             <footer className="wb-sidebar-foot"><span className="wb-dot"/> 本机工作台 <span>LOCAL ONLY</span></footer>
         </aside>
+        <SidebarResize sidebar={sidebar}/>
         <main className="wb-main">
             <header className="wb-top"><div><div className="wb-kicker">工作台 <span>/</span> {kind === 'analysis' ? '01 REQUIREMENTS' : '02 EXECUTION'}</div><h1>{kind === 'analysis' ? '需求分析' : '任务编排与执行'}</h1></div><div className="wb-actions"><span className={`wb-chip ${run && delivered(run) ? 'wb-success' : ''}`}><span className="wb-dot"/>{status}</span>
                 {run && active(run) && <button type="button" disabled={!!busy} onClick={stop}>取消运行</button>}

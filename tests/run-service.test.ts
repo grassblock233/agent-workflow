@@ -52,8 +52,8 @@ test('需求讨论保留发言顺序和裁决，恢复后经独立审查发布�
       return reply(reviews++ === 0 ? {passed: false, issues: ['补充部署说明']} : {passed: true, issues: []});
     };
 
-    let service = new Service(db, model, async () => true);
-    const {workspaceId} = await service.bind(root);
+    let service = new Service(db, model);
+    const {workspaceId} = service.bind(root);
     const {runId} = service.start({workspaceId, kind: 'analysis', input: {text: '详细要求'}});
     assert.equal((await wait(service, runId)).status, 'waiting');
     const before = service.analysisConversation(service.run(runId));
@@ -68,7 +68,7 @@ test('需求讨论保留发言顺序和裁决，恢复后经独立审查发布�
     assert.deepEqual(before.discussion[1].speakerIds, ['des1_one', 'des1_two']);
     assert.ok(!JSON.stringify(before).includes('不应公开的附加字段'));
 
-    service = new Service(db, model, async () => true);
+    service = new Service(db, model);
     service.recover();
     await wait(service, runId);
     assert.deepEqual(service.analysisConversation(service.run(runId)), before);

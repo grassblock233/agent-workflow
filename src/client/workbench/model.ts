@@ -55,7 +55,7 @@ async function request<T>(path: string, body?: unknown, signal?: AbortSignal): P
 const seg = encodeURIComponent;
 const runPath = (id: string) => `/runs/${seg(id)}`;
 export const api = {
-    bind: (path: string) => request<Omit<Workspace, 'path'>>('/workspaces', {path}),
+    pickWorkspace: () => request<Workspace | undefined>('/workspaces', {}),
     importSpec: (ws: string, markdown: string) => request<{specRef: SpecRef}>(`/workspaces/${seg(ws)}/specs`, {markdown}),
     start: (workspaceId: string, kind: Kind, input: {text: string; autoExecute: boolean} | {specRef: SpecRef}, graphVersion?: string) =>
         request<{runId: string}>('/runs', {workspaceId, kind, input, graphVersion: graphVersion || undefined}),

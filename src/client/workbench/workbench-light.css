@@ -61,7 +61,8 @@
     .wb input:not([type=checkbox]), .wb textarea, .wb select { border-color: var(--wb-control-line); }
 
     /* Discussion, inspector and status */
-    .wb-section, .wb-workspace-summary, .wb-chip { background: var(--wb-subtle); }
+    .wb-section, .wb-workspace-summary, .wb-chip, .wb-picker { background: var(--wb-subtle); }
+    .wb-sidebar-resize:not(:hover):not(:focus-visible):not([data-dragging])::after { background: var(--wb-control-line); }
     .wb-section details pre, .wb-system span { background: var(--wb-inset); }
     .wb-workspace-summary code, .wb-section code, .wb-people li, .wb-chip,
     .wb-bubble-label { color: var(--ink); }
