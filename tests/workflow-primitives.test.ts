@@ -63,6 +63,45 @@ test('DeepSeek 区分最终回复、取消、传输错误和流不完整', async
     await assert.rejects(client(async () => stream(event({}, 'length'), '[DONE]'))(request), {kind: 'invalid-response'});
 });
 
+test('DeepSeek 在流断连后只重试一次，丢弃未完成的工具分片', async () => {
+    const disconnect = () => new TypeError('terminated', {cause: {code: 'UND_ERR_SOCKET'}});
+    let attempts = 0;
+    const complete = client(async () => {
+        if (++attempts !== 1) return stream(event({content: 'ok'}, 'stop'), '[DONE]');
+        let sent = false;
+        return new Response(new ReadableStream({
+            pull(controller) {
+                if (sent) return controller.error(disconnect());
+                sent = true;
+                const part = event({tool_calls: [{index: 0, id: 'partial', function: {name: 'ask_user'}}]});
+                controller.enqueue(new TextEncoder().encode('data: ' + JSON.stringify(part) + '\n\n'));
+            }
+        }));
+    });
+    assert.equal((await complete(request)).message.content, 'ok');
+    assert.equal(attempts, 2);
+
+    attempts = 0;
+    const unavailable = client(async () => { attempts++; throw disconnect(); });
+    await assert.rejects(unavailable(request), {kind: 'transport'});
+    assert.equal(attempts, 2);
+});
+
+test('DeepSeek 取消后停止断连重试，并区分请求超时', async () => {
+    const controller = new AbortController();
+    let attempts = 0;
+    const complete = client(async () => {
+        attempts++;
+        setImmediate(() => controller.abort());
+        throw new TypeError('fetch failed', {cause: {code: 'ECONNRESET'}});
+    });
+    await assert.rejects(complete({...request, signal: controller.signal}), {kind: 'cancelled'});
+    assert.equal(attempts, 1);
+    await assert.rejects(complete({...request, signal: AbortSignal.abort(new DOMException('timeout', 'TimeoutError'))}),
+        {kind: 'transport', message: '模型请求超时'});
+    assert.equal(attempts, 1);
+});
+
 test('运行固定启动定义，边只传映射字段，stop 不启动后继', async () => {
     const seen: unknown[] = [];
     const entry = agent({routes: {ready: {kind: 'next', target: {to: 'summary', input: ({brief}) => ({brief})}}, stop: end}});

@@ -1,4 +1,5 @@
 import type { Json } from '../workflow/graph.ts';
+import type { RunStatus } from '../../shared/run-log.ts';
 
 export type Kind = 'analysis' | 'execution';
 
@@ -16,6 +17,8 @@ export type Diagram = {
     id: string;
     kind: NodeKind;
     agentId?: string;
+    label?: string;
+    detail?: string;
   }[];
   edges: {
     from: string;
@@ -35,7 +38,7 @@ export type Run = {
   id: string;
   workspaceId: string;
   kind: Kind;
-  status: 'running' | 'waiting' | 'completed' | 'cancelled' | 'interrupted' | 'failed';
+  status: RunStatus;
   phase: string;
   graphVersion: string;
   graph: Diagram;

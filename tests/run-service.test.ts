@@ -1,12 +1,12 @@
 import test, {type TestContext} from 'node:test';
 import assert from 'node:assert/strict';
-import {mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync} from 'node:fs';
+import {mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {dependencyURL, download} from '../src/server/runs/dependency.ts';
 import {Service} from '../src/server/runs/service.ts';
 import {Records, readSpec} from '../src/server/runs/storage.ts';
-import {files} from '../src/server/runs/worktree.ts';
+import {files, git} from '../src/server/runs/worktree.ts';
 import type {Complete, Completion} from '../src/server/workflow/index.ts';
 
 function folder(t: TestContext) {
@@ -100,6 +100,11 @@ test('需求讨论保留发言顺序和裁决，恢复后经独立审查发布�
     ]);
     assert.deepEqual(before.discussion[1].speakerIds, ['des1_one', 'des1_two']);
     assert.ok(!JSON.stringify(before).includes('不应公开的附加字段'));
+    const beforeLog = service.logs(runId, undefined);
+    assert.equal(beforeLog.status, 'waiting');
+    assert.ok(beforeLog.entries.some(e => e.kind === 'question' && e.state === 'waiting'));
+    assert.deepEqual(beforeLog.entries.filter(e => e.kind === 'node' && e.state === 'done' && e.title === '就议题发言')
+      .slice(0, 2).map(e => [e.agentId, e.topic, e.discussionRound]), [['des1_one', '部署', 1], ['des1_two', '部署', 1]]);
 
     service = new Service(db, model);
     service.recover();
@@ -113,6 +118,10 @@ test('需求讨论保留发言顺序和裁决，恢复后经独立审查发布�
     await service.resume(runId); await wait(service,runId);
     assert.deepEqual(service.questions(runId)[0].draft,{index:0,answers:[{option:0}]});
     assert.equal(service.history()[0].runs[0].id,runId);
+    const resumedLog = service.logs(runId, undefined);
+    assert.deepEqual(resumedLog.entries.slice(0, beforeLog.entries.length), beforeLog.entries);
+    assert.ok(resumedLog.entries.some(e => e.title === '运行已取消'));
+    assert.ok(resumedLog.entries.some(e => e.title === '运行继续'));
     service.answer(runId, q.id, [{option:0}]);
     const run = await wait(service, runId);
     assert.equal(run.status, 'completed', run.error);
@@ -127,6 +136,11 @@ test('需求讨论保留发言顺序和裁决，恢复后经独立审查发布�
     assert.deepEqual(after.discussion.slice(0, before.discussion.length), before.discussion);
     assert.ok(after.discussion.some(e => e.kind === 'ruling' && e.text === '采用 A'));
     assert.ok(after.discussion.some(e => e.stage === 'review' && e.kind === 'speech' && e.pass === 2));
+    const continued = service.logs(runId, String(beforeLog.entries.at(-1)!.id));
+    assert.equal(continued.status, 'completed');
+    assert.ok(continued.entries.some(e => e.kind === 'question' && e.detail?.includes('采用 A')));
+    assert.ok(continued.entries.every(e => e.id > beforeLog.entries.at(-1)!.id));
+    assert.ok(!JSON.stringify(continued).includes('不应公开的附加字段'));
     assert.equal(new Set(after.discussion.map(e => e.id)).size, after.discussion.length);
     assert.equal(run.handoff, undefined);
 
@@ -148,6 +162,45 @@ test('需求讨论保留发言顺序和裁决，恢复后经独立审查发布�
   } finally {
     db.db.close();
   }
+});
+
+test('执行日志关联节点任务、Shell 审批与工具结果', async t => {
+  const root = realpathSync.native(folder(t));
+  const db = new Records(':memory:');
+  t.after(() => db.db.close());
+  git(root, ['init', '-q']);
+  git(root, ['commit', '--allow-empty', '-m', 'Baseline']);
+  const service = new Service(db, async ({messages}) => {
+    const prompt = String(messages[0].content);
+    if (prompt.includes('编排；阻塞')) return reply({checks: ['验证目标'], tasks: [
+      {id: 'verify', role: '测试执行者', prompt: '仅供模型的指令', task: '验证项目', deps: []}
+    ]});
+    if (messages.at(-1)?.role === 'tool') throw new Error('测试中的节点失败');
+    return {kind: 'tools', message: {role: 'assistant', content: null, tool_calls: ['allowed', 'denied'].map(id => ({
+      id, type: 'function', function: {name: 'shell', arguments: JSON.stringify({command: 'echo weave-log', reason: id})}
+    }))}};
+  });
+  const {workspaceId} = service.bind(root);
+  const {specRef} = service.importSpec(workspaceId, '# 测试规格');
+  const {runId} = service.start({workspaceId, kind: 'execution', input: {specRef}});
+  const waiting = await wait(service, runId);
+  assert.equal(waiting.status, 'waiting', waiting.error);
+  const questions = service.questions(runId);
+  assert.equal(questions.length, 2);
+  t.after(() => rmSync(questions[0].cwd!, {recursive: true, force: true}));
+  const first = service.logs(runId, undefined);
+  assert.equal(first.entries.filter(e => e.kind === 'tool' && e.state === 'started').length, 2);
+  assert.ok(first.entries.some(e => e.kind === 'node' && e.task === '验证项目' && e.state === 'started'));
+  assert.ok(first.entries.some(e => e.kind === 'approval' && e.command === 'echo weave-log' && e.reason === 'allowed' && e.state === 'waiting'));
+  assert.ok(!JSON.stringify(first).includes('仅供模型的指令'));
+  for (const q of questions) service.answer(runId, q.id, {allow: q.callId === 'allowed'});
+  assert.equal((await wait(service, runId)).status, 'failed');
+  const second = service.logs(runId, String(first.entries.at(-1)!.id)).entries;
+  assert.ok(second.some(e => e.kind === 'approval' && e.callId === 'allowed' && e.state === 'approved'));
+  assert.ok(second.some(e => e.kind === 'approval' && e.callId === 'denied' && e.state === 'denied'));
+  assert.ok(second.some(e => e.kind === 'tool' && e.callId === 'allowed' && e.state === 'done' && e.exitCode === 0));
+  assert.ok(second.some(e => e.kind === 'tool' && e.callId === 'denied' && e.state === 'failed'));
+  assert.ok(second.some(e => e.kind === 'node' && e.state === 'failed' && e.detail === '测试中的节点失败'));
 });
 
 test('文件适配器拒绝符号链接、越界路径和保留目录', t => {
@@ -177,4 +230,46 @@ test('依赖下载默认拒绝，只允许已配置的 HTTPS 源且不跟随重�
     if (old === undefined) delete process.env.WEAVE_DEPENDENCY_ORIGINS;
     else process.env.WEAVE_DEPENDENCY_ORIGINS = old;
   }
+});
+
+test('正式 Markdown 先生成可编辑工作流，节点与布局可落盘并重新读取', async t => {
+  const root = folder(t);
+  const db = new Records(':memory:');
+  t.after(() => db.db.close());
+  const markdown = '# 设计规格\r\n\r\n实现导出与验收。';
+  let calls = 0;
+  const service = new Service(db, async ({messages, tools}) => {
+    calls++;
+    assert.deepEqual(tools, []);
+    assert.equal(JSON.parse(messages[1].content!).spec, markdown);
+    return reply({checks: ['能导出'], tasks: [
+      {id: 'source', role: '数据准备', prompt: '根据规格', task: '准备数据', deps: []},
+      {id: 'export', role: '导出实现', prompt: '根据规格', task: '实现导出', deps: ['source']},
+    ]});
+  });
+  const {workspaceId, gitReady} = service.bind(root);
+  assert.equal(gitReady, false);
+  const {specRef} = service.importSpec(workspaceId, '\uFEFF' + markdown);
+  assert.equal(readSpec(db, workspaceId, root, specRef), markdown);
+  const generated = await service.generate(workspaceId, specRef, new AbortController().signal);
+  assert.equal(calls, 1);
+  assert.equal(db.all('run').length, 0);
+  assert.ok(generated.diagram.edges.some(e => e.from === 'task_source' && e.to === 'task_export'));
+  assert.deepEqual(Object.keys(generated.paths).sort(), ['deliver', 'merge', 'review', 'task_export', 'task_source']);
+  const file = join(root, generated.paths.task_export);
+  const original = readFileSync(file, 'utf8');
+  writeFileSync(file, original.replace('实现导出', '实现 CSV 导出'));
+  const request = {...generated.diagram, workspaceId, sourceVersion: generated.graphVersion, sourceRevision: generated.revision,
+    positions: {task_export: {x: 120, y: 43}}};
+  assert.throws(() => service.saveVersion(request), /节点文件已改变/);
+  const reloaded = service.version(workspaceId, generated.graphVersion);
+  assert.equal(reloaded.diagram.agents.find(a => a.id === 'task_export')?.task, '实现 CSV 导出');
+  const saved = service.saveVersion({...request, ...reloaded.diagram, sourceRevision: reloaded.revision});
+  assert.notEqual(saved.graphVersion, generated.graphVersion);
+  assert.deepEqual(service.version(workspaceId, saved.graphVersion).positions, {task_export: {x: 120, y: 43}});
+  assert.deepEqual(saved.checks, ['能导出']);
+  assert.throws(() => service.start({workspaceId, kind: 'execution', graphVersion: generated.graphVersion,
+    graphRevision: generated.revision, input: {specRef}}), /节点文件已改变/);
+  assert.throws(() => service.start({workspaceId, kind: 'execution', graphVersion: saved.graphVersion,
+    input: service.importSpec(workspaceId, '# 另一份规格')}), /不对应此规格/);
 });
