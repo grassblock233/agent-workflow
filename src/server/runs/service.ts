@@ -33,7 +33,7 @@ export class Service {
   readonly driving = new Map<string, Promise<void>>();
   private again = new Set<string>();
   readonly signals = new Map<string, AbortController>();
-  constructor(readonly db: Records, complete: Complete, readonly confirm: (path: string) => Promise<boolean>) {
+  constructor(readonly db: Records, complete: Complete) {
     this.host = new WorkflowHost({
       load: async id => db.get<RunSnapshot>('host', id),
       save: async s => db.put('host', s.id, s)
@@ -42,11 +42,10 @@ export class Service {
   recover() {
     for (const r of this.db.all<Run>('run')) if (r.status === 'running' || r.status === 'waiting') this.schedule(r.id);
   }
-  async bind(path: string) {
+  bind(path: string) {
     const root = realpathSync(str(path));
     insist(statSync(root).isDirectory(), '请选择目录');
     accessSync(root, constants.W_OK);
-    insist(await this.confirm(root), '终端未授权工作区', 403);
     const id = randomUUID();
     const stat = statSync(root, {
       bigint: true
@@ -64,6 +63,7 @@ export class Service {
     }
     return {
       workspaceId: id,
+      path: root,
       gitReady
     };
   }

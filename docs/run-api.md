@@ -8,7 +8,7 @@
 
 | 请求 | 作用与结果 |
 |---|---|
-| `POST /workspaces`，`{"path":"/absolute/project"}` | 在服务端交互终端显示真实目录。用户输入 `yes` 后返回 `201 {workspaceId,gitReady}`。无终端或拒绝返回 `403`，目录身份变化需要重新绑定。`gitReady` 只表示可取得 Git 基线，不表示工作区已通过启动时的清洁检查。 |
+| `POST /workspaces`，`{}` | 在服务端所在的 Windows 桌面打开原生文件夹选择器。选定可写目录后直接返回 `201 {workspaceId,path,gitReady}`，`path` 是规范化的绝对路径；取消返回 `204`。请求体不得传入路径，已有选择器打开时返回 `409`，其他平台返回 `501`。目录身份变化需要重新绑定。`gitReady` 只表示可取得 Git 基线，不表示工作区通过了启动时的清洁检查。 |
 | `POST /workspaces/:ws/specs`，`{"markdown":"# 项目规格\n…"}` | 导入为工作区内的独立规格，返回 `201 {specRef:{specId,version}}`。不要求先运行需求分析。 |
 | `POST /runs`，`{"workspaceId":"…","kind":"analysis","input":{"text":"排班工具","autoExecute":false}}` | 返回 `202 {runId,status,graphVersion}`。默认止于规格发布。普通目录可分析，自动联动还须满足执行前提。 |
 | `POST /runs`，`{"workspaceId":"…","kind":"execution","input":{"specRef":{"specId":"…","version":1}}}` | 从指定规格启动。执行需 Git 工作树根目录、有提交的本地分支，以及无未提交的项目变更；工作流元数据 `.weave/` 不计入脏文件。服务拒绝含未审核本地 Git 配置的仓库。 |

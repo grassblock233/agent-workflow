@@ -1,6 +1,6 @@
 import test, { type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, writeFileSync, existsSync, readFileSync, rmSync, readdirSync, symlinkSync } from 'node:fs';
+import { mkdtempSync, writeFileSync, existsSync, readFileSync, rmSync, readdirSync, symlinkSync, realpathSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { once } from 'node:events';
@@ -119,10 +119,10 @@ test('顺序群聊、用户裁决与恢复；独立审查，规格版本与图�
       issues: []
     });
   };
-  let s = new Service(db, model, async () => true);
+  let s = new Service(db, model);
   const {
       workspaceId
-    } = await s.bind(root),
+    } = s.bind(root),
     {
       runId
     } = s.start({
@@ -144,7 +144,7 @@ test('顺序群聊、用户裁决与恢复；独立审查，规格版本与图�
   ]);
   assert.deepEqual(before.discussion[1].speakerIds, ['des1_one', 'des1_two']);
   assert.ok(!JSON.stringify(before).includes('不应公开的附加字段'));
-  s = new Service(db, model, async () => true);
+  s = new Service(db, model);
   s.recover();
   await wait(s, runId);
   assert.deepEqual(s.analysisConversation(s.run(runId)), before);
@@ -256,10 +256,10 @@ test('真实工作树并行和依赖；合入后可见、逐条批准、拒绝�
       issues: []
     });
   };
-  let s = new Service(db, model, async () => true);
+  let s = new Service(db, model);
   const {
       workspaceId
-    } = await s.bind(root),
+    } = s.bind(root),
     {
       specRef
     } = s.importSpec(workspaceId, '# SPEC');
@@ -289,7 +289,7 @@ test('真实工作树并行和依赖；合入后可见、逐条批准、拒绝�
   }), /关闭/);
   q = s.questions(runId)[0];
   assert.equal(q.callId, 'retry');
-  s = new Service(db, model, async () => true);
+  s = new Service(db, model);
   s.recover();
   await wait(s, runId);
   writeFileSync(join(root, 'one'), 'user changes');
@@ -319,14 +319,20 @@ test('真实工作树并行和依赖；合入后可见、逐条批准、拒绝�
   s.cancel(newer.runId);
 });
 
-test('本地 HTTP 授权、导入及旧接口下线', async t => {
+test('本地 HTTP 文件夹选择、导入及旧接口下线', async t => {
   const root = folder(t);
-  let allow = false;
-  const s = new Service(new Records(':memory:'), async ({messages}) => messages.length===2?tool('clarify','ask_user',{question:'业务问题'}):reply({brief:'ok'}), async p => {
-    assert.equal(p, root);
-    return allow;
-  });
-  const server = createApp(s).listen(0, '127.0.0.1');
+  const s = new Service(new Records(':memory:'), async ({messages}) => messages.length===2?tool('clarify','ask_user',{question:'业务问题'}):reply({brief:'ok'}));
+  let pickerCalls = 0;
+  let release!: (path: string) => void;
+  const pending = new Promise<string>(resolve => { release = resolve; });
+  let markOpened!: () => void;
+  const opened = new Promise<void>(resolve => { markOpened = resolve; });
+  const server = createApp(s, async () => {
+    pickerCalls++;
+    if (pickerCalls === 1) return undefined;
+    markOpened();
+    return pending;
+  }).listen(0, '127.0.0.1');
   t.after(() => server.close());
   await once(server, 'listening');
   const address = server.address();
@@ -340,18 +346,23 @@ test('本地 HTTP 授权、导入及旧接口下线', async t => {
       },
       body: JSON.stringify(body)
     });
-  assert.equal((await post('/workspaces', {
-    path: root
-  }, {
-    origin: 'http://not-local'
-  })).status, 403);
-  assert.equal((await post('/workspaces', {
-    path: root
-  })).status, 403);
-  allow = true;
-  const ws = await (await post('/workspaces', {
-    path: root
-  })).json();
+  assert.equal((await post('/workspaces', {}, {origin: 'http://not-local'})).status, 403);
+  assert.equal((await post('/workspaces', {path: root})).status, 422);
+  assert.equal(pickerCalls, 0);
+  assert.equal((await post('/workspaces', {})).status, 204);
+  assert.deepEqual(s.db.all('workspace'), []);
+  const selected = post('/workspaces', {});
+  await opened;
+  try {
+    assert.equal((await post('/workspaces', {})).status, 409);
+    assert.equal(pickerCalls, 2);
+  } finally {
+    release(root);
+  }
+  const response = await selected;
+  assert.equal(response.status, 201);
+  const ws = await response.json();
+  assert.equal(ws.path, realpathSync(root));
   assert.equal(ws.gitReady, false);
   assert.equal((await post(`/workspaces/${ws.workspaceId}/specs`, {
     markdown: '# import'
@@ -442,10 +453,10 @@ test('审查失败保留代码；新编排上下文继承证据，修复后审�
       noTestsReason: '仅文本项目，无测试套件；逐项比较内容'
     });
   };
-  const s = new Service(new Records(':memory:'), model, async () => true);
+  const s = new Service(new Records(':memory:'), model);
   const {
       workspaceId
-    } = await s.bind(root),
+    } = s.bind(root),
     {
       specRef
     } = s.importSpec(workspaceId, '生成文本 good');
@@ -505,10 +516,10 @@ test('联动失败保留正式规格，修复工作区后重试且只创建一�
       question: '确认任务范围'
     });
   };
-  const s = new Service(new Records(':memory:'), model, async () => true);
+  const s = new Service(new Records(':memory:'), model);
   const {
       workspaceId
-    } = await s.bind(root),
+    } = s.bind(root),
     {
       runId
     } = s.start({
@@ -548,10 +559,10 @@ test('写入命令开始后若无结果，恢复时不重放', async t => {
     reason: '测试恢复'
   });
   const db = new Records(':memory:');
-  let s = new Service(db, model, async () => true);
+  let s = new Service(db, model);
   const {
       workspaceId
-    } = await s.bind(root),
+    } = s.bind(root),
     {
       specRef
     } = s.importSpec(workspaceId, 'test');
@@ -574,7 +585,7 @@ test('写入命令开始后若无结果，恢复时不重放', async t => {
     }
   });
   db.put('intent', q.id + '/shell', true);
-  s = new Service(db, model, async () => true);
+  s = new Service(db, model);
   s.recover();
   const r = await wait(s, runId);
   assert.equal(r.status, 'interrupted', r.error);
@@ -661,10 +672,10 @@ test('汇总者仅解决冲突文件；项目声明的必要测试不能由自�
       noTestsReason: '没有测试'
     });
   };
-  const s = new Service(new Records(':memory:'), model, async () => true),
+  const s = new Service(new Records(':memory:'), model),
     {
       workspaceId
-    } = await s.bind(root),
+    } = s.bind(root),
     {
       specRef
     } = s.importSpec(workspaceId, '保留双方');

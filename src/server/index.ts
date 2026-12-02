@@ -4,7 +4,7 @@ import { loadConfig, projectRoot } from './config.ts';
 import { createDeepSeekClient } from './workflow/index.ts';
 import { Service } from './runs/service.ts';
 import { Records } from './runs/storage.ts';
-import { createApp, terminalConfirm } from './app.ts';
+import { createApp } from './app.ts';
 const {
   port,
   dataPath
@@ -21,7 +21,7 @@ const service = new Service(new Records(dataPath), request => {
     ...request,
     signal: AbortSignal.any([request.signal, AbortSignal.timeout(Number(process.env.MODEL_TIMEOUT_MS) || 300000)])
   });
-}, terminalConfirm);
+});
 const app = createApp(service);
 if (process.argv.includes('--production')) {
   app.use(express.static(resolve(projectRoot, 'dist')));
