@@ -47,6 +47,7 @@ export default function Workbench() {
     const [workspacePickerOpen, setWorkspacePickerOpen] = useState(false);
     const [notice, setNotice] = useState<{text: string; error: boolean}>();
     const sidebar = useRef<HTMLElement>(null);
+    const progress = useRef<HTMLDetailsElement>(null);
     const pickerTrigger = useRef<HTMLButtonElement>(null);
     const locked = useRef(false);
     const fileLoad = useRef(0);
@@ -194,10 +195,17 @@ export default function Workbench() {
     }
     function copy(value: string) { void perform('复制中…', async () => {await navigator.clipboard.writeText(value); explain('已复制。');}); }
     const status = run ? delivered(run) ? '已交付' : statuses[run.status] : session.ids[kind] ? '读取运行…' : '未启动';
-    const resetRun = () => {
-        if (draft && kind === 'execution' && !window.confirm('新建运行会关闭当前模板草稿。继续吗？')) return;
-        setRun(kind, '');
-    };
+    function newAnalysisSession() {
+        setRun('analysis', '');
+        setText('');
+        setAuto(false);
+        setNotice(undefined);
+        if (progress.current) progress.current.open = false;
+    }
+    function resetExecutionRun() {
+        if (draft && !window.confirm('新建运行会关闭当前模板草稿。继续吗？')) return;
+        setRun('execution', '');
+    }
     const shownDraft = draftVisible ? draft : undefined;
     return <div className={`wb ${kind==='analysis'?'chat-workbench':'execution-workbench'}`}>
         <aside id="wb-sidebar" ref={sidebar} className="wb-sidebar">
@@ -216,7 +224,7 @@ export default function Workbench() {
                     </div>
                     {workspace && <small>更换目录后，先前的运行不会取消。</small>}
                 </section>
-                {kind==='analysis' && <section className="chat-history" aria-label="历史会话"><header>历史会话 <button disabled={!!busy} onClick={()=>{setText('');setRun('analysis','');}}>＋ 新会话</button></header>
+                {kind==='analysis' && <section className="chat-history" aria-label="历史会话"><header>历史会话 <button type="button" disabled={!!busy} onClick={newAnalysisSession}>＋ 新会话</button></header>
                     {historyError ? <div role="alert">{historyError} <button onClick={()=>setRetryHistory(n=>n+1)}>重试</button></div> : !groups.length && <small>暂无历史会话</small>}
                     {groups.map(g=><section key={g.workspaceId}><h3 title={g.path}>{g.path}</h3>{g.runs.map(r=><button key={r.id} disabled={!!busy} title={r.text} aria-current={session.ids.analysis===r.id?'true':undefined} onClick={()=>selectHistory(g,r.id)}>{r.text}</button>)}</section>)}
                 </section>}
@@ -227,7 +235,7 @@ export default function Workbench() {
         <main className="wb-main">
             <header className="wb-top"><div><div className="wb-kicker">工作台 <span>/</span> {kind === 'analysis' ? '01 REQUIREMENTS' : '02 EXECUTION'}</div><h1>{kind === 'analysis' ? '需求分析' : '任务编排与执行'}</h1></div><div className="wb-actions"><span className={`wb-chip ${run && delivered(run) ? 'wb-success' : ''}`}><span className="wb-dot"/>{status}</span>
                 {kind==='execution' && run && active(run) && <button type="button" disabled={!!busy} onClick={stop}>取消运行</button>}
-                {session.ids[kind] && (run && !active(run) || !run && !!stream.error) && <button type="button" disabled={!!busy} onClick={resetRun}><Icon name="plus" size={15}/>新建运行</button>}
+                {kind === 'execution' && session.ids.execution && (run && !active(run) || !run && !!stream.error) && <button type="button" disabled={!!busy} onClick={resetExecutionRun}><Icon name="plus" size={15}/>新建运行</button>}
             </div></header>
             {(notice || busy || stream.error || run?.error || run?.status === 'interrupted') && <div className={`wb-banner ${notice?.error || stream.error || run?.error ? 'wb-warning' : ''}`}>
                 {(busy || notice) && <div role={notice?.error ? 'alert' : 'status'}>{busy || notice?.text}{!busy && <button type="button" aria-label="关闭提示" onClick={() => setNotice(undefined)}>×</button>}</div>}
@@ -236,8 +244,8 @@ export default function Workbench() {
             </div>}
             {kind === 'analysis' ? <div className="wb-body wb-analysis">
                 {session.ids.analysis && !snap ? <section className="wb-panel wb-loading">{stream.error ? '无法读取该运行。' : '正在读取需求运行…'}</section> :
-                    <Discussion key={session.ids.analysis || 'new'} snap={snap} workspace={!!workspace && !workspace.unavailable} busy={!!busy || !!stream.error || !!workspace?.unavailable} onStop={stop} onResume={()=>run && void perform('续跑中…',async()=>{await api.resume(run.runId);stream.refresh();})} onStart={startAnalysis} onAnswer={answer} onDecision={decision} auto={auto} setAuto={setAuto} text={text} setText={setText}/>}
-                <details className="chat-progress" key={session.ids.analysis}><summary aria-label="查看讨论进度">···</summary><aside className="wb-inspector" aria-label="需求阶段与规格"><header className="wb-pane-head"><div><h2>讨论进度</h2><p>{run ? `${phases[run.phase]} · 第 ${run.round} 次迭代 · ${status}` : status}</p><p>{run?.conversation?.discussion.at(-1)?.topic} {run?.conversation?.discussion.at(-1)?.round && `第 ${run.conversation.discussion.at(-1)?.round} 轮`}</p></div></header><div className="wb-inspector-scroll">
+                    <Discussion key={`discussion:${session.ids.analysis ?? ''}`} snap={snap} workspace={!!workspace && !workspace.unavailable} busy={!!busy || !!stream.error || !!workspace?.unavailable} onStop={stop} onResume={()=>run && void perform('续跑中…',async()=>{await api.resume(run.runId);stream.refresh();})} onStart={startAnalysis} onAnswer={answer} onDecision={decision} auto={auto} setAuto={setAuto} text={text} setText={setText}/>}
+                <details ref={progress} className="chat-progress" key={`progress:${session.ids.analysis ?? ''}`}><summary aria-label="查看讨论进度">···</summary><aside className="wb-inspector" aria-label="需求阶段与规格"><header className="wb-pane-head"><div><h2>讨论进度</h2><p>{run ? `${phases[run.phase]} · 第 ${run.round} 次迭代 · ${status}` : status}</p><p>{run?.conversation?.discussion.at(-1)?.topic} {run?.conversation?.discussion.at(-1)?.round && `第 ${run.conversation.discussion.at(-1)?.round} 轮`}</p></div></header><div className="wb-inspector-scroll">
                     <section className="wb-section"><span className="wb-kicker">STAGES / 流程阶段</span><ol className="wb-stages">{['clarifying', 'discussing', 'reviewing', 'published'].map((phase, idx) => <li key={phase} aria-current={run?.phase === phase ? 'step' : undefined}><span>0{idx + 1}</span>{phases[phase]}</li>)}</ol></section>
                     <section className="wb-section"><span className="wb-kicker">SPEC / 正式规格</span>
                         {observedSpec ? <><h3>正式规格 · V{observedSpec.version}</h3><code>{specPath(observedSpec)}</code><p>可在工作区打开此 Markdown 文件。当前服务未提供正文读取接口。</p><button type="button" onClick={() => copy(specPath(observedSpec))}>复制相对路径</button>

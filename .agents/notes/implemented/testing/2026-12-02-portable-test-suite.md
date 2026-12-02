@@ -10,6 +10,8 @@ Status: implemented
 
 `npm test` 只运行不需要真实 Git、监听端口、外部网络或模型密钥的用例。移除依赖这些宿主能力的端到端用例和旧版方案编辑器、重生成面板的用例。保留需求讨论与恢复、规格篡改与图版本隔离、路径边界、下载限制以及现行工作流原语；这些测试使用临时目录和可控替身，不更改产品运行时对 Git 或审批的要求。
 
+需求讨论的会话切换测试使用 jsdom 挂载真实 React 工作台并模拟 API。静态 HTML 无法发现重复键在重新协调时造成的面板残留；jsdom 能覆盖 DOM 替换与请求边界，无需打开浏览器，但不用于验证布局和动效。
+
 笔记审计：[需求讨论](../architecture/2026-12-01-requirements-discussion-workflow.md)与[任务执行](../architecture/2026-12-01-task-execution-workflow.md)的验证说明与本决定部分重叠，已同步范围；相关架构决策不变。其余提案和已拒绝方案不规定测试入口的环境依赖。
 
 ## Alternatives considered
