@@ -54,8 +54,10 @@ async function request<T>(path: string, body?: unknown, signal?: AbortSignal): P
 }
 const seg = encodeURIComponent;
 const runPath = (id: string) => `/runs/${seg(id)}`;
+export type DirectoryListing = {path: string; parentPath: string | null; directories: {name: string; path: string}[]};
 export const api = {
-    pickWorkspace: () => request<Workspace | undefined>('/workspaces', {}),
+    workspaceDirectories: (path: string, signal: AbortSignal) => request<DirectoryListing>(`/workspaces/directories?path=${seg(path)}`, undefined, signal),
+    bindWorkspace: (path: string, signal: AbortSignal) => request<Workspace>('/workspaces', {path}, signal),
     importSpec: (ws: string, markdown: string) => request<{specRef: SpecRef}>(`/workspaces/${seg(ws)}/specs`, {markdown}),
     start: (workspaceId: string, kind: Kind, input: {text: string; autoExecute: boolean} | {specRef: SpecRef}, graphVersion?: string) =>
         request<{runId: string}>('/runs', {workspaceId, kind, input, graphVersion: graphVersion || undefined}),

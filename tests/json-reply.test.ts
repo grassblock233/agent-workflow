@@ -67,7 +67,7 @@ test('run service checkpoints the speaker result after one malformed reply inste
     const database = new Records(':memory:');
     try {
         let attempts = 0;
-        const service = new Service(database, async () => ++attempts === 1 ? reply('{text:"bad"}') : reply('{"text":"只做桌面阅读器"}'));
+        const service = new Service(database, async () => ++attempts === 1 ? reply('{text:"bad"}') : reply('{"text":"只做桌面阅读器"}'), () => { throw new Error('Fixture is not a Git worktree'); });
         const {workspaceId} = service.bind(process.cwd());
         const speaker = {id: 'scope', role: '范围评审', task: '明确范围', prompt: '按议题发言'};
         const graph = {nodes: [], edges: [], agents: [speaker], maxRoundsPerTopic: 3};

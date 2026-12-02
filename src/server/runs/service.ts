@@ -33,7 +33,7 @@ export class Service {
   readonly driving = new Map<string, Promise<void>>();
   private again = new Set<string>();
   readonly signals = new Map<string, AbortController>();
-  constructor(readonly db: Records, complete: Complete) {
+  constructor(readonly db: Records, complete: Complete, private readonly bindingBaseline = baseline) {
     this.host = new WorkflowHost({
       load: async id => db.get<RunSnapshot>('host', id),
       save: async s => db.put('host', s.id, s)
@@ -57,7 +57,7 @@ export class Service {
     });
     let gitReady = true;
     try {
-      baseline(root);
+      this.bindingBaseline(root);
     } catch {
       gitReady = false;
     }

@@ -52,7 +52,7 @@ test('需求讨论保留发言顺序和裁决，恢复后经独立审查发布�
       return reply(reviews++ === 0 ? {passed: false, issues: ['补充部署说明']} : {passed: true, issues: []});
     };
 
-    let service = new Service(db, model);
+    let service = new Service(db, model, () => { throw new Error('Fixture is not a Git worktree'); });
     const {workspaceId} = service.bind(root);
     const {runId} = service.start({workspaceId, kind: 'analysis', input: {text: '详细要求'}});
     assert.equal((await wait(service, runId)).status, 'waiting');

@@ -1,10 +1,9 @@
 import express from 'express';
 import { Service } from './runs/service.ts';
-import { Fault, insist, obj } from './runs/types.ts';
-import { pickWorkspace } from './workspace-picker.ts';
+import { Fault, obj } from './runs/types.ts';
+import { workspaceDirectories } from './workspace-directories.ts';
 
-export function createApp(service: Service, pick = pickWorkspace) {
-  let picking = false;
+export function createApp(service: Service, directories = workspaceDirectories()) {
   const app = express();
   app.disable('x-powered-by');
   app.use('/api', (q, r, next) => {
@@ -22,17 +21,10 @@ export function createApp(service: Service, pick = pickWorkspace) {
   app.use('/api', express.json({
     limit: '2mb'
   }));
-  app.post('/api/workspaces', async (q, r) => {
-    insist(Object.keys(obj(q.body)).length === 0, '请选择本机目录，不接受请求中的路径');
-    insist(!picking, '文件夹选择器已打开', 409);
-    picking = true;
-    try {
-      const path = await pick();
-      if (path === undefined) return r.status(204).end();
-      return r.status(201).json(service.bind(path));
-    } finally {
-      picking = false;
-    }
+  app.get('/api/workspaces/directories', (q, r) => r.json(directories.browse(q.query.path)));
+  app.post('/api/workspaces', (q, r) => {
+    const path = directories.resolve(obj(q.body).path);
+    return r.status(201).json(service.bind(path));
   });
   app.post('/api/workspaces/:ws/specs', (q, r) => r.status(201).json(service.importSpec(q.params.ws, obj(q.body).markdown)));
   app.post('/api/runs', (q, r) => r.status(202).json(service.start(q.body)));

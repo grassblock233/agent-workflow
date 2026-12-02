@@ -5,6 +5,7 @@ import Canvas, {type CanvasSelection} from './Canvas';
 import Discussion from './Discussion';
 import Inspector from './Inspector';
 import SidebarResize from './SidebarResize';
+import WorkspaceDialog from './WorkspaceDialog';
 import {active, api, ApiError, delivered, phases, specPath, statuses, validateConnection, type Diagram, type Kind, type Question, type RunGraph, type SpecRef, type Workspace} from './model';
 import {useRun} from './useRun';
 import './workbench.css';
@@ -39,8 +40,10 @@ export default function Workbench() {
     const [folded, setFolded] = useState(false);
     const [answered, setAnswered] = useState<ReadonlySet<string>>(() => new Set());
     const [busy, setBusy] = useState('');
+    const [workspacePickerOpen, setWorkspacePickerOpen] = useState(false);
     const [notice, setNotice] = useState<{text: string; error: boolean}>();
     const sidebar = useRef<HTMLElement>(null);
+    const pickerTrigger = useRef<HTMLButtonElement>(null);
     const locked = useRef(false);
     const fileLoad = useRef(0);
     const analysis = useRun(session.ids.analysis ?? '');
@@ -70,15 +73,12 @@ export default function Workbench() {
         if (k === 'execution') { setDraft(undefined); setDraftVisible(false); setSelection(undefined); setFolded(false); }
         setSession(prev => ({...prev, ids: {...prev.ids, [k]: id}}));
     }
-    function chooseWorkspace() {
-        void perform('正在选择工作区…', async () => {
-            const result = await api.pickWorkspace();
-            if (!result) return;
-            setSession({workspace: result, ids: {}, versions: []});
-            setDraft(undefined); setDraftVisible(false); setSelection(undefined); setVersion('');
-            setAnswered(new Set()); setImported(undefined); setMarkdown(''); setText(''); setSpecChoice('analysis'); setAuto(false); setFolded(false); ++fileLoad.current;
-            explain('工作区已绑定。');
-        });
+    function bindWorkspace(result: Workspace) {
+        setSession({workspace: result, ids: {}, versions: []});
+        setDraft(undefined); setDraftVisible(false); setSelection(undefined); setVersion('');
+        setAnswered(new Set()); setImported(undefined); setMarkdown(''); setText(''); setSpecChoice('analysis'); setAuto(false); setFolded(false); ++fileLoad.current;
+        explain('工作区已绑定。');
+        setWorkspacePickerOpen(false);
     }
     function startAnalysis(e: FormEvent) {
         e.preventDefault();
@@ -191,7 +191,7 @@ export default function Workbench() {
                 <section className="wb-workspace" aria-label="本地工作区"><div className="wb-nav-label">工作区 <span>LOCAL</span></div>
                     {workspace && <div className="wb-workspace-summary"><div><span className="wb-dot"/>已绑定</div><code title={workspace.path}>{workspace.path}</code><small>{workspace.gitReady ? 'Git 基线可用 · 启动时仍会检查' : '可分析 · Git 执行前提未满足'}</small></div>}
                     <div className="wb-picker">
-                        <button type="button" disabled={!!busy} onClick={chooseWorkspace}>{busy === '正在选择工作区…' ? '正在选择…' : workspace ? '更换文件夹' : '选择文件夹'}</button>
+                        <button ref={pickerTrigger} type="button" aria-haspopup="dialog" disabled={!!busy} onClick={() => setWorkspacePickerOpen(true)}>{workspace ? '更换文件夹' : '选择文件夹'}</button>
                         {!workspace && <span>未选择文件夹</span>}
                     </div>
                     {workspace && <small>更换目录后，先前的运行不会取消。</small>}
@@ -250,6 +250,7 @@ export default function Workbench() {
                     </div></aside>}
             </div>}
         </main>
+        {workspacePickerOpen && <WorkspaceDialog trigger={pickerTrigger} onCancel={() => setWorkspacePickerOpen(false)} onBind={bindWorkspace}/>}
     </div>;
 }
 function download(text: string, ref: SpecRef) {

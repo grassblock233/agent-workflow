@@ -74,7 +74,7 @@ export default function Discussion({snap, workspace, busy, onStart, onAnswer, on
             {!run ? <form className="wb-composer" onSubmit={onStart}>
                 <label htmlFor="requirements">需求描述</label><textarea id="requirements" rows={4} placeholder="例如：我需要一个排班工具，支持按周轮换、冲突提示和 CSV 导出。" value={text} onChange={e => setText(e.target.value)} required/>
                 <div className="wb-composer-bottom"><label className="wb-checkbox"><input type="checkbox" checked={auto} onChange={e => setAuto(e.target.checked)}/> 审查通过后自动交接</label><button className="wb-primary" type="submit" disabled={!workspace || busy || !text.trim()}>启动需求分析 <span aria-hidden="true">↗</span></button></div>
-                {!workspace && <small>先在左侧绑定本地工作区，并在服务端终端确认。</small>}
+                {!workspace && <small>先通过左侧的「选择文件夹」绑定工作区。</small>}
             </form> : (!pending.size || approvals.length > 0) && <div className="wb-composer wb-question-list" aria-label="问答状态">
                 {approvals.map(q => <Approval key={q.id} q={q} busy={busy} onDecision={onDecision}/>)}
                 {!pending.size && !approvals.length && <p>{active(run) ? '暂无待答问题。' : '本次运行不再接收回复。'}</p>}

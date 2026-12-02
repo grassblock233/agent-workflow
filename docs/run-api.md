@@ -8,11 +8,14 @@
 
 | 请求 | 作用与结果 |
 |---|---|
-| `POST /workspaces`，`{}` | 在服务端所在的 Windows 桌面打开原生文件夹选择器。选定可写目录后直接返回 `201 {workspaceId,path,gitReady}`，`path` 是规范化的绝对路径；取消返回 `204`。请求体不得传入路径，已有选择器打开时返回 `409`，其他平台返回 `501`。目录身份变化需要重新绑定。`gitReady` 只表示可取得 Git 基线，不表示工作区通过了启动时的清洁检查。 |
+| `GET /workspaces/directories?path=…` | 返回 `200 {path,parentPath,directories}`。子目录为按名称排序的 `{name,path}` 数组，不包含普通文件、链接或文件内容。省略 `path` 或传空字符串时列出主目录，主目录的 `parentPath` 为 `null`。 |
+| `POST /workspaces`，`{"path":"…"}` | 绑定当前相对路径所指的可写目录，返回 `201 {workspaceId,path,gitReady}`；响应的 `path` 是服务端规范化绝对路径。目录身份变化需要重新绑定。`gitReady` 只表示可取得 Git 基线，不表示工作区通过了启动时的清洁检查。 |
 | `POST /workspaces/:ws/specs`，`{"markdown":"# 项目规格\n…"}` | 导入为工作区内的独立规格，返回 `201 {specRef:{specId,version}}`。不要求先运行需求分析。 |
 | `POST /runs`，`{"workspaceId":"…","kind":"analysis","input":{"text":"排班工具","autoExecute":false}}` | 返回 `202 {runId,status,graphVersion}`。默认止于规格发布。普通目录可分析，自动联动还须满足执行前提。 |
 | `POST /runs`，`{"workspaceId":"…","kind":"execution","input":{"specRef":{"specId":"…","version":1}}}` | 从指定规格启动。执行需 Git 工作树根目录、有提交的本地分支，以及无未提交的项目变更；工作流元数据 `.weave/` 不计入脏文件。服务拒绝含未审核本地 Git 配置的仓库。 |
 | `POST /runs/:id/handoff`，`{}` | 重试已选择联动的交接。返回 `{status:"started",runId}` 或 `{status:"failed",error}`。重复成功交接返回同一个下游运行，不重复发布规格。 |
+
+浏览和绑定共用服务账号主目录（`os.homedir()`）的路径边界。导航和绑定使用浏览响应提供的相对路径，查询参数应进行 URL 编码；空字符串表示主目录。服务拒绝绝对路径、盘符路径、UNC 路径、父级穿越、符号链接和 Windows 目录联接；目录不存在返回 `404`。空目录仍可绑定，既有绑定不受新路径规则影响。
 
 分析主持人仅在关键信息不足时提问，随后按议题逐一点名。整组发言计一轮，每个议题默认最多三轮；末轮仍未收敛时等待用户裁决。独立审查打回后重回澄清，已有答复可复用。通过后可在 `.weave/specs/<specId>/<version>.md` 读取正式规格。执行启动时核验规格摘要并固定正文。在启动前外部修改已登记的文件会导致 `409`；要使用修改稿，可将正文重新导入，取得新的 `specRef`。
 

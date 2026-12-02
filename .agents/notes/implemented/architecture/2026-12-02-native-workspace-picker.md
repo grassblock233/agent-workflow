@@ -2,6 +2,8 @@
 
 Status: implemented
 
+工作区选择的现行契约见[跨平台工作区目录选择](2026-12-02-workspace-directory-browser.md)。本篇保留曾采用原生选择器的理由；Windows 适配已移除。
+
 ## Problem
 
 绑定工作区要求手输绝对路径再切到后端终端输入 `yes`。选择目录与允许绑定本来是同一个用户动作，分成两步增加输入错误和使用成本。
@@ -12,7 +14,7 @@ Status: implemented
 
 本决定只接管[原生 Shell 审批](2026-12-01-native-shell-approval.md)中的工作区终端确认；命令仍逐次批准。与[聊天工作台提案](../../proposed/architecture/2026-12-02-dual-workflow-chat-workbench.md)的工作区入口部分重叠，提案沿用当前接口。已否决的[浏览器目录持久化](../../rejected/feature/2026-12-01-weave-persistence-and-editable-artifacts.md)保持关闭。
 
-[Windows 适配器](../../../../src/server/workspace-dialog.cs)以 `FOS_PICKFOLDERS` 打开 `IFileDialog`，共享资源管理器的地址栏和导航窗格，只返回真实文件系统目录。Windows PowerShell 继续以 STA 调用适配器；不依赖新版 PowerShell，也不回退到旧式目录树。
+Windows 适配器以 `FOS_PICKFOLDERS` 打开 `IFileDialog`，共享资源管理器的地址栏和导航窗格，只返回真实文件系统目录。Windows PowerShell 以 STA 调用适配器；不依赖新版 PowerShell，也不回退到旧式目录树。
 
 创建对话框前，STA 线程优先切到 Per-Monitor DPI Awareness V2，关闭后恢复原设置。这样 Windows 不必按 PowerShell 宿主的旧 DPI 模式对窗口做位图拉伸；不修改系统缩放或整个进程的 DPI 模式。Windows 不支持 V2 时尝试 V1，再沿用宿主设置。
 
