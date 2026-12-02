@@ -28,6 +28,10 @@ export function createApp(service: Service, directories = workspaceDirectories()
   });
   app.post('/api/workspaces/:ws/specs', (q, r) => r.status(201).json(service.importSpec(q.params.ws, obj(q.body).markdown)));
   app.post('/api/runs', (q, r) => r.status(202).json(service.start(q.body)));
+  app.get('/api/analysis-sessions', (_q,r)=>r.json(service.history()));
+  app.get('/api/workspaces/:id', (q,r)=>r.json(service.workspace(q.params.id)));
+  app.post('/api/runs/:id/resume', async (q,r)=>{await service.resume(q.params.id);r.sendStatus(204);});
+  app.post('/api/runs/:id/questions/:qid/draft',(q,r)=>{service.draft(q.params.id,q.params.qid,q.body);r.sendStatus(204);});
   app.get('/api/runs/:id', (q, r) => {
     const run = service.run(q.params.id);
     const {graph, states, input, id, ...view} = run;

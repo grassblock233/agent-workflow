@@ -228,6 +228,7 @@ async function readCompletion(
     reader.releaseLock();
   }
   if (!done) invalid("模型流缺少结束标记");
+  if (finish === "length") invalid("模型输出被截断，请检查 MODEL_MAX_TOKENS；本次请求不会自动重发。");
   const assistant = {
     role: "assistant" as const,
     ...(reasoning === undefined ? {} : { reasoning_content: reasoning }),

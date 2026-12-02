@@ -24,6 +24,28 @@ const wait = async (service: Service, id: string) => {
   return service.run(id);
 };
 
+test('主持人批量澄清：保存草稿、取消、重启后原调用收到一次完整答复', async t=>{
+  const root=folder(t),db=new Records(':memory:');t.after(()=>db.db.close());
+  const items=[{question:'部署方式',options:['本地','云端']},{question:'交付内容',options:['源码','安装包']}];
+  let calls=0;
+  const model:Complete=async({messages})=>{
+    if (++calls===1) return {kind:'tools',message:{role:'assistant',content:null,reasoning_content:'PRIVATE-TRACE',tool_calls:[{id:'batch',type:'function',function:{name:'ask_user',arguments:JSON.stringify({question:'确认范围',items})}}]}};
+    if(calls===2){assert.match(String(messages.at(-1)?.content),/部署方式：本地.*交付内容：容器/s);return reply({brief:'已确认'});}
+    throw new Error('fixture ends after clarification');
+  };
+  let service=new Service(db,model);const ws=service.bind(root);assert.deepEqual(service.bind(root),ws);
+  const {runId}=service.start({workspaceId:ws.workspaceId,kind:'analysis',input:{text:'部署应用'}});
+  await wait(service,runId);const q=service.questions(runId)[0];assert.deepEqual(q.items,items);
+  assert.ok(!JSON.stringify(db.all('host')).includes('PRIVATE-TRACE'));
+  assert.throws(()=>service.draft(runId,q.id,{index:1,answers:[null,null]}));
+  const draft={index:1,answers:[{option:0},{custom:'容器'}]};service.draft(runId,q.id,draft);
+  service.cancel(runId);service=new Service(db,model);await service.resume(runId);await wait(service,runId);
+  assert.equal(calls,1);assert.deepEqual(service.questions(runId)[0].draft,draft);
+  assert.throws(()=>service.answer(runId,q.id,[{option:0}]));assert.throws(()=>service.answer(runId,q.id,[{option:0},{custom:' '} ]));
+  service.answer(runId,q.id,draft.answers);await wait(service,runId);assert.equal(calls,3);
+  assert.throws(()=>service.answer(runId,q.id,draft.answers));
+});
+
 test('需求讨论保留发言顺序和裁决，恢复后经独立审查发布规格', async t => {
   const root = folder(t);
   const db = new Records(join(root, 'state.db'));
@@ -32,6 +54,15 @@ test('需求讨论保留发言顺序和裁决，恢复后经独立审查发布�
     let sawPriorSpeech = false;
     const model: Complete = async ({messages}) => {
       const prompt = String(messages[0].content), input = JSON.parse(messages[1].content!);
+      if (!prompt.includes('回应此议题')) {
+        const sample = /JSON 示例：([^\n]+)/.exec(prompt)?.[1];
+        assert.ok(sample, '每个主持人阶段均提供完整的 JSON 示例');
+        assert.equal(typeof JSON.parse(sample), 'object');
+        if (prompt.includes('整理需求')) {
+          const ask = JSON.parse(/工具参数示例：(.*?)。简报/.exec(prompt)![1]);
+          assert.ok(ask.items[0].options.length >= 2);
+        }
+      }
       if (prompt.includes('整理需求')) {
         clarifications++;
         return reply({brief: '清楚'});
@@ -45,7 +76,7 @@ test('需求讨论保留发言顺序和裁决，恢复后经独立审查发布�
         return reply({text: '先前发言', internal: '不应公开的附加字段'});
       }
       if (prompt.includes('判断分歧')) return reply({
-        converged: !input.actors[0].id.startsWith('des1_'), summary: '选择 A 或 B'
+        converged: !input.actors[0].id.startsWith('des1_'), summary: '选择 A 或 B', options:['采用 A','采用 B']
       });
       if (prompt.includes('记录用户裁决')) return reply({summary: '采用 A'});
       if (prompt.includes('撰写含目标')) return reply({markdown: '# SPEC'});
@@ -72,12 +103,20 @@ test('需求讨论保留发言顺序和裁决，恢复后经独立审查发布�
     service.recover();
     await wait(service, runId);
     assert.deepEqual(service.analysisConversation(service.run(runId)), before);
-    service.answer(runId, service.questions(runId)[0].id, '采用 A');
+    const q=service.questions(runId)[0];
+    assert.deepEqual(q.items?.[0].options,['采用 A','采用 B']);
+    assert.throws(()=>service.answer(runId,q.id,[{option:2}]));
+    service.draft(runId,q.id,{index:0,answers:[{option:0}]});
+    service.cancel(runId);
+    await service.resume(runId); await wait(service,runId);
+    assert.deepEqual(service.questions(runId)[0].draft,{index:0,answers:[{option:0}]});
+    assert.equal(service.history()[0].runs[0].id,runId);
+    service.answer(runId, q.id, [{option:0}]);
     const run = await wait(service, runId);
     assert.equal(run.status, 'completed', run.error);
     assert.equal(clarifications, 2);
     const after = service.analysisConversation(run);
-    assert.equal(after.questions[0].answer, '采用 A');
+    assert.equal(after.questions[0].answer, '部署：选择 A 或 B：采用 A');
     assert.deepEqual(after.discussion.slice(0, before.discussion.length), before.discussion);
     assert.ok(after.discussion.some(e => e.kind === 'ruling' && e.text === '采用 A'));
     assert.ok(after.discussion.some(e => e.stage === 'review' && e.kind === 'speech' && e.pass === 2));

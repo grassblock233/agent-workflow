@@ -4,6 +4,7 @@ import { publish } from './storage.ts';
 import { baseline, checkRoot, clean, commitWork, fastForward, git, head, integrate, tree, testCommands, files } from './worktree.ts';
 import { insist, obj, list, str, texts, ident, Wait, Interrupted, message, type Agent, type NodeKind } from './types.ts';
 import type { Json } from '../workflow/index.ts';
+import {validQuestions} from '../../shared/conversation.ts';
 
 function group(c: Context, kind: NodeKind, agents: Agent[], links: {
   from: string;
@@ -41,7 +42,7 @@ async function discuss(c: Context, pass: number, review: boolean, brief: unknown
     host = review ? 'review_host' : 'host',
     k = `${pass}/${host}`,
     preset = fixed(c, kind);
-  const agenda = await c.model(k + '/agenda', host, '列出待决议题，再按议程设计至少两种角色。返回 {topics:["待决问题"],agents:[{id,role,prompt,task}]}；id 用不同的英文字母开头标识。已有角色时沿用。', {
+  const agenda = await c.model(k + '/agenda', host, `列出待决议题，再按议程设计至少两种角色。${review ? '用短句写待核查的问题，不复述设计稿。' : '用短句写待决定的事项，不复述原需求。'}已有角色时沿用，id 用不同的英文字母开头标识。JSON 示例：{"topics":["离线时如何保存？"],"agents":[{"id":"ux","role":"体验顾问","prompt":"关注用户操作","task":"检查离线反馈"},{"id":"data","role":"数据顾问","prompt":"关注数据一致性","task":"检查离线保存"}]}`, {
     brief,
     preset
   });
@@ -80,7 +81,7 @@ async function discuss(c: Context, pass: number, review: boolean, brief: unknown
             role: a.role
           }))
         };
-      const selected = texts((await c.model(p + '/select', host, '按发言先后点名，返回 {speakers:["输入中的角色 ID"]}。', input)).speakers);
+      const selected = texts((await c.model(p + '/select', host, '按发言先后点名，只列输入中的角色 ID，不解释点名理由。JSON 示例：{"speakers":["角色ID"]}', input)).speakers);
       insist(selected.length && new Set(selected).size === selected.length && selected.every(id => actors.some(a => a.id === id)), '点名必须来自本群且不重复');
       for (const id of selected) {
         const said = await c.model(p + '/' + id, id, '回应此议题和此前公开观点，返回 {text:"公开发言"}。', input);
@@ -91,7 +92,7 @@ async function discuss(c: Context, pass: number, review: boolean, brief: unknown
           text: str(said.text)
         });
       }
-      const vote = await c.model(p + '/decide', host, '判断分歧是否已解决，返回 {converged:boolean,summary:"结论或包含选项与影响的具体分歧"}。', input);
+      const vote = await c.model(p + '/decide', host, '判断分歧是否已解决。合并重复观点，不逐人转述发言。已收敛只写结论及必要条件；未收敛只写分歧与选择的影响，并列出至少两个可裁决的不同方案。JSON 示例：{"converged":false,"summary":"是否离线保存：本地暂存可离线编辑，但需要处理同步冲突。","options":["本地暂存后同步","仅在线保存"]}', input);
       insist(typeof vote.converged === 'boolean', '缺少收敛判断');
       const summary = str(vote.summary);
       if (vote.converged) {
@@ -99,10 +100,16 @@ async function discuss(c: Context, pass: number, review: boolean, brief: unknown
         break;
       }
       if (round === c.template.maxRoundsPerTopic) {
+        const question = `${topic}：${summary}`;
+        const proposed = [{question, options:vote.options}];
+        // Older cached decisions did not contain options. Offer the recorded
+        // positions verbatim rather than inventing a preferred alternative.
+        const positions = [...new Set(history.filter(line=>line.topic===topic && line.round===round).map(line=>line.text))].slice(0,10);
         const answer = c.ask(p + '/ruling', {
           kind: 'business',
           agentId: host,
-          question: `${topic}：${summary}`
+          items: validQuestions(proposed) ? proposed : [{question,options:[...positions.map(s=>`采纳：${s}`),'本期暂不纳入该议题']}],
+          question
         });
         decision = '用户裁决：' + answer;
         history.push({
@@ -111,7 +118,7 @@ async function discuss(c: Context, pass: number, review: boolean, brief: unknown
           speaker: 'user',
           text: str(answer)
         });
-        const wrap = await c.model(p + '/summary', host, '记录用户裁决，不得改变决定。返回 {summary:"议题总结"}。', {
+        const wrap = await c.model(p + '/summary', host, '记录用户裁决，不得改变决定。只写决定及必要条件，不回顾讨论。JSON 示例：{"summary":"仅在线保存，断网时保留当前输入。"}', {
           ...input,
           decision
         });
@@ -138,7 +145,7 @@ export async function analysis(c: Context) {
   }[] = [];
   for (let pass = 1;; pass++) {
     c.stage('clarify' + pass, 'clarifying', pass);
-    const brief = await c.model(`clarify/${pass}`, 'host', '整理需求；仅当关键信息缺失时使用 ask_user，已有答案不重复提问。返回 {brief:"包含用户答复、约束与未决事项的简报"}。', {
+    const brief = await c.model(`clarify/${pass}`, 'host', '整理需求；仅当关键信息缺失时使用 ask_user。直接问缺失信息，不复述原需求、已答问题或重复观点。一次提交整组，工具参数示例：{"question":"确认使用范围","items":[{"question":"断网时需要编辑吗？","options":["需要","不需要"]}]}。简报保留目标、已答决定、约束和未决事项。JSON 示例：{"brief":"需要离线编辑；同步冲突策略待定。"}', {
       text: c.r.input.text,
       rounds
     });
@@ -150,7 +157,7 @@ export async function analysis(c: Context) {
     };
     c.stage('discuss' + pass, 'discussing', pass);
     const discussion = await discuss(c, pass, false, facts);
-    const draft = str((await c.model(`draft/${pass}`, 'host', '撰写含目标、非目标、设计决定、约束和验收结果的规格。返回 {markdown:"完整 Markdown"}。', {
+    const draft = str((await c.model(`draft/${pass}`, 'host', '撰写含目标、非目标、设计决定、约束和验收结果的规格。合并重复表述，保留完整规格，不受讨论摘要长度限制。JSON 示例：{"markdown":"# 设计规格\\n\\n完整 Markdown 正文"}', {
       ...facts,
       discussion
     })).markdown);
@@ -160,7 +167,7 @@ export async function analysis(c: Context) {
       discussion,
       brief
     });
-    const verdict = await c.model(`verdict/${pass}`, 'review_host', '独立审查规格，返回 {passed:boolean,issues:["关联规格的具体问题"]}。通过时 issues 必须为空。', {
+    const verdict = await c.model(`verdict/${pass}`, 'review_host', '独立审查规格。每个问题用短句指出规格位置及缺口，相同问题只列一次，不复述设计稿。通过时 issues 必须为空。JSON 示例：{"passed":false,"issues":["离线保存：缺少同步冲突的验收条件。"]}', {
       draft,
       review,
       discussion

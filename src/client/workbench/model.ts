@@ -1,8 +1,9 @@
-import type {AnalysisConversation} from '../../shared/conversation';
+import type {AnalysisConversation, AnswerDraft, ChoiceQuestion, ChoiceAnswer} from '../../shared/conversation';
+export type HistoryGroup = {workspaceId:string;path:string;runs:{id:string;text:string}[]};
 
 export type Kind = 'analysis' | 'execution';
 export type SpecRef = {specId: string; version: number};
-export type Workspace = {workspaceId: string; gitReady: boolean; path: string};
+export type Workspace = {workspaceId: string; gitReady: boolean; path: string; unavailable?:boolean};
 export type Review = {reviewedCommit: string; verdict: string; items?: unknown[]; issues?: string[]; evidence?: unknown[]; noTestsReason?: string};
 export type Run = {
     runId: string; workspaceId: string; kind: Kind; phase: string; round: number; revision: number; graphVersion: string;
@@ -12,6 +13,7 @@ export type Run = {
     handoff?: {status: 'started' | 'failed'; runId?: string; error?: string};
 };
 export type Question = {
+    items?: ChoiceQuestion[]; draft?: AnswerDraft;
     id: string; runId: string; kind: 'business' | 'tool_approval'; question: string;
     agentId?: string; taskId?: string; callId?: string; command?: string; cwd?: string;
     reason?: string; url?: string; path?: string; requestedScope?: string;
@@ -56,6 +58,10 @@ const seg = encodeURIComponent;
 const runPath = (id: string) => `/runs/${seg(id)}`;
 export type DirectoryListing = {path: string; parentPath: string | null; directories: {name: string; path: string}[]};
 export const api = {
+    history: (signal?:AbortSignal)=>request<HistoryGroup[]>('/analysis-sessions',undefined,signal),
+    workspace: (id:string)=>request<Workspace>(`/workspaces/${seg(id)}`),
+    resume: (id:string)=>request<void>(`${runPath(id)}/resume`,{}),
+    draft: (q:Question,draft:AnswerDraft)=>request<void>(`${runPath(q.runId)}/questions/${seg(q.id)}/draft`,draft),
     workspaceDirectories: (path: string, signal: AbortSignal) => request<DirectoryListing>(`/workspaces/directories?path=${seg(path)}`, undefined, signal),
     bindWorkspace: (path: string, signal: AbortSignal) => request<Workspace>('/workspaces', {path}, signal),
     importSpec: (ws: string, markdown: string) => request<{specRef: SpecRef}>(`/workspaces/${seg(ws)}/specs`, {markdown}),
@@ -64,7 +70,7 @@ export const api = {
     run: (id: string, signal?: AbortSignal) => request<Run>(runPath(id), undefined, signal),
     graph: (id: string, signal?: AbortSignal) => request<RunGraph>(`${runPath(id)}/graph`, undefined, signal),
     questions: (id: string, signal?: AbortSignal) => request<Question[]>(`${runPath(id)}/questions`, undefined, signal),
-    answer: (q: Question, answer: string | {allow: boolean}) => request<void>(`${runPath(q.runId)}/questions/${seg(q.id)}/answer`, {answer}),
+    answer: (q: Question, answer: string | ChoiceAnswer[] | {allow: boolean}) => request<void>(`${runPath(q.runId)}/questions/${seg(q.id)}/answer`, {answer}),
     cancel: (id: string) => request<void>(`${runPath(id)}/cancel`, {}),
     handoff: (id: string) => request<NonNullable<Run['handoff']>>(`${runPath(id)}/handoff`, {}),
     save: (id: string, revision: number, diagram: Diagram) => request<{graphVersion: string}>('/graph-versions', {

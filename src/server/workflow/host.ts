@@ -1,4 +1,5 @@
 import {randomUUID} from 'node:crypto';
+import {validQuestions} from '../../shared/conversation.ts';
 import {record, type Complete, type Completion, type Message, type ToolCall} from './deepseek.ts';
 import {asOutcome, json, lookup, nonblank, snapshotGraph, toolList, tools,
     type AgentNode, type Graph, type Json, type Node, type Outcome, type Question, type ToolName} from './graph.ts';
@@ -174,10 +175,11 @@ function acceptTools(graph: Graph, state: RunSnapshot, task: Task, node: AgentNo
                 state.questions.at(-1)!.external = call;
                 state.toolResults.push({invocationId: task.id, call, questionId});
                 continue;
-            } else if (Object.keys(args).length === 1 && nonblank(args.question)) {
+            } else if (nonblank(args.question) && (!node.requireChoices && Object.keys(args).length === 1 || Object.keys(args).length === 2 && validQuestions(args.items))) {
                 state.toolResults.push({invocationId: task.id, call, questionId: question(state, task, args.question, call.id)});
+                if (validQuestions(args.items)) state.questions.at(-1)!.items = args.items;
                 continue;
-            } else result = toolError('无效提问参数');
+            } else result = toolError('请提供 question 标题和 items 问题组，每题包含 question 及至少两个不同的 options。');
         }
         state.toolResults.push({invocationId: task.id, call, result});
     }
@@ -269,6 +271,18 @@ export class WorkflowHost {
         const run = this.require(id);
         await this.lock(run, async () => {
             if (active(run.state)) await this.commit(run, {...run.state, status: 'cancelled'});
+        });
+    }
+
+    async resumeCancelled(id: string) {
+        const run = this.require(id);
+        await this.lock(run, async () => {
+            if (run.state.status !== 'cancelled') return;
+            const state = structuredClone(run.state);
+            if (state.tasks.some(t => t.state === 'model')) {
+                state.status = 'interrupted'; state.error = '模型调用结果未知，不自动重放。';
+            } else { state.status = 'running'; updateStatus(state); run.abort = new AbortController(); }
+            await this.commit(run, state);
         });
     }
 

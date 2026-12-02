@@ -10,6 +10,8 @@ Status: implemented
 
 浏览器的 `prefers-color-scheme` 是唯一主题来源，不引入应用内开关、主题存储或 React 主题状态。保留 `workbench.css` 的深色基线，由随后加载的 `workbench-light.css` 只覆盖配色，不改布局。文档声明 `color-scheme: light dark`，原生控件和滚动条跟随浏览器。React Flow 使用 `colorMode="system"`；自定义画布网格、连线、箭头及图例消费同一组工作台颜色变量。
 
+需求讨论视图固定纸白底，执行视图以系统浅深偏好选择石墨色板。执行页的选中描边不用通过色，普通连线、退回虚线、通过线与文字分别表达状态。控件反馈只响应直接操作，减少动态效果时不用缩放和位移；轮询和节点坐标更新不参与动效。
+
 笔记审计：现有双工作流工作台提案、流程实现笔记与归档画布笔记描述业务行为或布局，没有既有配色决策，本决定不替代它们。
 
 ## Alternatives considered

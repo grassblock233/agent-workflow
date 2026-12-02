@@ -12,6 +12,19 @@ const request = (): Parameters<Complete>[0] => ({
     messages: [{role: 'system', content: '返回 JSON'}, {role: 'user', content: '当前议题'}],
 });
 
+test('length is a truncation error even for a parseable prefix: no format retry or tool replay', async () => {
+    for (const content of ['{"text":', '{"text":"partial"}', ' ']) {
+        let calls = 0;
+        const client = createDeepSeekClient({endpoint:'https://example.invalid', apiKey:'fake', model:'fake', fetch:async () => {
+            calls++;
+            const chunk = {choices:[{index:0, delta:{content}, finish_reason:'length'}]};
+            return new Response(`data: ${JSON.stringify(chunk)}\n\ndata: [DONE]\n\n`);
+        }});
+        await assert.rejects(completeJson(client)(request()), /截断.*MODEL_MAX_TOKENS/);
+        assert.equal(calls, 1);
+    }
+});
+
 test('accepts one JSON object, optionally fenced, but never guesses at malformed content', () => {
     assert.deepEqual(readJsonReply('```JSON\r\n{"text":"讨论范围"}\r\n```'), {text: '讨论范围'});
     for (const invalid of ['{text:"private"}', '[]', 'null', ' ', '前缀 {"text":"private"}', '{"x":1,}']) {

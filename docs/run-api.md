@@ -29,6 +29,12 @@
 
 `phase: published` 表示需求规格已通过审查，即使自动联动失败也有效。`phase: merged_pending_review` 表示用户工作区已有代码，**不代表验收通过**。只有 `status: completed` 且 `phase: delivered` 才表示交付；`review.reviewedCommit` 标识受审版本。仓库根目录声明的 Node 测试脚本、Cargo 或 Go 测试还需对应命令的实际成功记录。必要检查未通过、缺少证据或用户在审查期间修改代码，不得展示为成功交付。
 
+### 需求会话、答题与续跑
+
+需求会话历史：`GET /analysis-sessions` 返回 `[{workspaceId,path,runs:[{id,text}]}]`，新会话在前。`GET /workspaces/:id` 校验目录身份并返回绑定信息；目录不可用时仍可从运行接口查看已有记录。`conversation` 的 `discussion[].order`、`questions[].order` 与 `answerOrder` 是同一 SQLite 顺序中的位置，用于交错展示，不是时间戳。
+
+需求主持人的 `ask_user` 使用 `{question,items:[{question,options:["A","B"]}]}`。`POST /runs/:id/questions/:qid/draft` 保存 `{index:0,answers:[null]}`，数组与题目等长；答案使用从零起算的 `{option:0}` 或 `{custom:"其他方案"}`。提交到原 `answer` 接口时 `answer` 为同样的完整数组，遗漏、越界或空白自定义项返回 `422`。执行授权及旧问题仍用原格式。`POST /runs/:id/resume` 传 `{}` 续跑已取消的需求会话；已完成步骤不再调用，模型请求结果未知时进入 `interrupted`。
+
 ## 3. 图与角色编辑
 
 `GET /runs/:id/graph` 返回 `graphVersion,revision,maxRoundsPerTopic,nodes,edges,agents,instances`。`nodes` 包含 `id,kind,agentId?,state`，`edges` 用 `from,to` 引用节点；固定边的 `outcome` 标记通过、打回等流转原因，`agents` 包含 `id,role,prompt,task`。`instances` 区分同一模板在不同轮次的实际模型调用；不返回私有消息。外层固定节点和连线表示必须经历的阶段，任务边表示前置结果依赖，群聊往返边可用于点名。

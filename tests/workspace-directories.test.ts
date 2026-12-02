@@ -92,7 +92,7 @@ function request(app: ReturnType<typeof createApp>, url: string, body?: unknown,
     res.on('finish', () => {
       try {
         const json = raw.slice(raw.indexOf('\r\n\r\n') + 4);
-        resolve({status: res.statusCode, body: JSON.parse(json), cache: res.getHeader('Cache-Control') as string | undefined});
+        resolve({status: res.statusCode, body: json ? JSON.parse(json) : undefined, cache: res.getHeader('Cache-Control') as string | undefined});
       } catch (error) { reject(error); } finally { socket.destroy(); }
     });
     app(req, res);
@@ -109,6 +109,7 @@ test('HTTP 列目录、同源拒绝和绑定契约不调用真实 Git', async t 
     throw new Error('Fixture is not a Git worktree');
   });
   const app = createApp(service, directories);
+  assert.deepEqual((await request(app,'/api/analysis-sessions')).body,[]);
   const browse = '/api/workspaces/directories';
   const post = '/api/workspaces';
   assert.deepEqual(await request(app, browse), {status: 200, body: directories.browse(), cache: 'no-store'});
@@ -128,4 +129,11 @@ test('HTTP 列目录、同源拒绝和绑定契约不调用真实 Git', async t 
   assert.deepEqual(result, {status: 201, body: {workspaceId, path, gitReady: false}, cache: 'no-store'});
   assert.equal(records.get<{root: string}>('workspace', workspaceId)?.root, path);
   assert.deepEqual(bound, [path]);
+  assert.deepEqual((await request(app,`${post}/${workspaceId}`)).body,result.body);
+  const second=service.bind(home);
+  const start=(ws:string,text:string)=>service.start({workspaceId:ws,kind:'analysis',input:{text}}).runId;
+  const a=start(workspaceId,'第一个'), b=start(second.workspaceId,'第二个');
+  await Promise.all([service.driving.get(a),service.driving.get(b)]);
+  assert.deepEqual((await request(app,'/api/analysis-sessions')).body,[{workspaceId:second.workspaceId,path:home,runs:[{id:b,text:'第二个'}]},{workspaceId,path,runs:[{id:a,text:'第一个'}]}]);
+  await assert.rejects(service.resume(a),{status:409});
 });

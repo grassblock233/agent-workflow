@@ -37,6 +37,9 @@ export class Records {
   prefix<T>(bucket: string, prefix: string, insertionOrder = false): T[] {
     return this.db.prepare('SELECT value FROM run_records WHERE bucket=? AND substr(id,1,length(?))=?' + (insertionOrder ? ' ORDER BY rowid' : '')).all(bucket, prefix, prefix).map(row => JSON.parse(String(row.value)));
   }
+  ordered(bucket: string, prefix = '') {
+    return this.db.prepare('SELECT id,rowid AS seq FROM run_records WHERE bucket=? AND substr(id,1,length(?))=? ORDER BY rowid').all(bucket,prefix,prefix).map(r => ({id:String(r.id),order:Number(r.seq)}));
+  }
   all<T>(bucket: string): T[] {
     return this.db.prepare('SELECT value FROM run_records WHERE bucket=?').all(bucket).map(row => JSON.parse(String(row.value)));
   }
