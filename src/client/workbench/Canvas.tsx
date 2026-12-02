@@ -27,7 +27,7 @@ const columnWidth = 282;
 const rowHeight = 154;
 function edge(source: string, target: string, outcome?: string, label?: string): Edge {
     const feedback = outcome === 'changes_requested';
-    const color = feedback ? '#f4ab69' : outcome === 'passed' ? '#6dddc3' : '#65849c';
+    const color = feedback ? 'var(--wb-edge-feedback)' : outcome === 'passed' ? 'var(--wb-edge-passed)' : 'var(--wb-edge-normal)';
     return {id: `${source}>${target}`, source, target, type: 'link', label, data: {feedback},
         style: {stroke: color, strokeWidth: 1.7, strokeDasharray: feedback ? '6 4' : undefined}, markerEnd: {type: MarkerType.ArrowClosed, width: 14, height: 14, color}};
 }
@@ -127,7 +127,7 @@ export default function Canvas({snap, reviews, draft, folded, selection, positio
     const {nodes, edges} = useMemo(() => build(draft ?? snap?.graph ?? placeholder, draft ? undefined : snap, reviews, !!draft, folded), [snap, reviews, draft, folded]);
     const current = nodes.find(n => n.id === selection?.id) ?? nodes.find(n => n.data.round === snap?.run.round && n.data.state === 'active') ?? nodes.findLast(n => n.data.round === snap?.run.round);
     return <div className="wb-canvas" aria-label={draft ? '执行模板画布' : '执行运行画布'}>
-        <ReactFlow nodes={nodes.map(n => ({...n, position: draft ? dragPositions[n.id] ?? positions[n.id] ?? n.position : n.position, selected: selection?.id === n.id, width: cardWidth}))}
+        <ReactFlow colorMode="system" nodes={nodes.map(n => ({...n, position: draft ? dragPositions[n.id] ?? positions[n.id] ?? n.position : n.position, selected: selection?.id === n.id, width: cardWidth}))}
             edges={edges.map(e => ({...e, selected: selection?.id === e.id}))} nodeTypes={nodeTypes} edgeTypes={edgeTypes}
             nodesDraggable={!!draft} nodesConnectable={!!draft} deleteKeyCode={null} onInit={setFlow} fitView fitViewOptions={{padding: .16, maxZoom: 1}}
             minZoom={.15} maxZoom={1.6} onNodeClick={(_, n) => onSelect({type: 'node', id: n.id})}
@@ -144,7 +144,7 @@ export default function Canvas({snap, reviews, draft, folded, selection, positio
                 for (const n of moved.length ? moved : [node]) onPosition(n.id, n.position);
                 setDragPositions({});
             }}>
-            <Background gap={22} size={1} color="#344758"/>
+            <Background gap={22} size={1} color="var(--wb-canvas-grid)"/>
             <Controls showInteractive={false} aria-label="画布缩放"/>
         </ReactFlow>
         <div className="wb-canvas-tools"><span>{draft ? 'TEMPLATE / 草稿' : snap ? 'RUN / 只读' : 'FLOW / 流程示意'}</span><button type="button" onClick={() => void flow?.fitView({padding: .16})}><Icon name="expand" size={14}/>适应全图</button><button type="button" disabled={!current} onClick={() => current && void flow?.fitView({nodes: [{id: current.id}], maxZoom: 1, padding: .5})}>定位节点</button></div>

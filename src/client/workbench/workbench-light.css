@@ -1,0 +1,114 @@
+/* Palette only: keep geometry and interaction rules in workbench.css. */
+@media (prefers-color-scheme: light) {
+    :root {
+        --wb-page: #edf2f5;
+        --wb-text: #192c3a;
+        --wb-focus: #00776a;
+        background: var(--wb-page);
+        color: var(--wb-text);
+    }
+
+    button:focus-visible, input:focus-visible, textarea:focus-visible,
+    select:focus-visible, summary:focus-visible { outline-color: var(--wb-focus); }
+
+    .wb {
+        --surface: #fff;
+        --field: #fff;
+        --line: #cbd7df;
+        --ink: var(--wb-text);
+        --muted: #4c6172;
+        --mint: #08665c;
+        --amber: #884410;
+        --wb-subtle: #f5f8fa;
+        --wb-inset: #edf3f6;
+        --wb-control-line: #879eae;
+        --wb-teal-fill: #dcefeb;
+        --wb-teal-line: #8dbdb5;
+        --wb-warning-fill: #fff3e6;
+        --wb-warning-line: #d1a179;
+        --wb-canvas: #f2f6f9;
+        --wb-canvas-grid: #9eb2c1;
+        --wb-edge-normal: #527088;
+        --wb-edge-feedback: #a95721;
+        --wb-edge-passed: #117b6d;
+    }
+
+    /* Chrome and form controls */
+    .wb-main { background: var(--wb-page); }
+    .wb-sidebar, .wb-composer, .wb-draftbar, .wb-graph-foot { background: var(--wb-subtle); }
+    .wb-brand, .wb-people li { border-color: var(--line); }
+    .wb-nav-label, .wb-nav-label span, .wb-sidebar-foot span:last-child,
+    .wb-nav i, .wb-top .wb-kicker span, .wb ::placeholder, .wb label { color: var(--muted); }
+    .wb-brand-mark, .wb-square, .wb-empty-symbol, .wb .wb-nav[aria-current],
+    .wb button[aria-pressed=true], .wb-stages li[aria-current] {
+        background: var(--wb-teal-fill);
+        border-color: var(--wb-teal-line);
+        color: var(--mint);
+    }
+    .wb-dot { background: var(--mint); }
+    .wb button { background: var(--wb-inset); border-color: var(--wb-control-line); }
+    .wb .wb-nav { background: transparent; border-color: transparent; }
+    .wb button:active:not(:disabled) { background: #d5e4eb; }
+    .wb .wb-primary { background: var(--mint); border-color: var(--mint); color: #fff; }
+    .wb .wb-primary:active:not(:disabled) { background: #07483f; }
+    .wb .wb-approve { background: var(--wb-warning-fill); border-color: var(--wb-warning-line); color: var(--amber); }
+    .wb .wb-approve:active:not(:disabled) { background: #f6dec3; }
+    @media (hover: hover) and (pointer: fine) {
+        .wb button:hover:not(:disabled) { background: #e0eaf0; border-color: #5c7789; }
+        .wb .wb-primary:hover:not(:disabled) { background: #09564d; border-color: #09564d; }
+        .wb .wb-approve:hover:not(:disabled) { background: #fae8d4; border-color: var(--wb-warning-line); }
+    }
+    .wb input:not([type=checkbox]), .wb textarea, .wb select { border-color: var(--wb-control-line); }
+
+    /* Discussion, inspector and status */
+    .wb-section, .wb-workspace-summary, .wb-chip { background: var(--wb-subtle); }
+    .wb-section details pre, .wb-system span { background: var(--wb-inset); }
+    .wb-workspace-summary code, .wb-section code, .wb-people li, .wb-chip,
+    .wb-bubble-label { color: var(--ink); }
+    .wb-banner { background: var(--wb-teal-fill); border-color: var(--wb-teal-line); color: var(--mint); }
+    .wb-banner.wb-warning, .wb-approval { background: var(--wb-warning-fill); border-color: var(--wb-warning-line); }
+    .wb-approval dt { color: var(--amber); }
+    .wb-approval dd { background: #fffaf4; }
+    .wb-stream { background: radial-gradient(ellipse at 48% 43%, #e6f3f5 0%, #f1f6f9 46%, #f7f9fb 80%); }
+    .wb-empty-symbol { box-shadow: 0 0 32px #24887918; }
+    .wb-empty p, .wb-system { color: var(--muted); }
+    .wb-avatar { background: var(--wb-teal-fill); color: var(--mint); }
+    .wb-avatar[data-color='1'] { background: #ece4f5; color: #563779; }
+    .wb-avatar[data-color='2'] { background: #f9e8d6; color: var(--amber); }
+    .wb-avatar[data-color='3'] { background: #e2ecf7; color: #345577; }
+    .wb-bubble-row p { background: var(--surface); border-color: var(--line); }
+    .wb-bubble-row.mine p { background: var(--wb-teal-fill); border-color: var(--wb-teal-line); }
+
+    /* Execution canvas, including template editing and runtime states */
+    .wb-canvas { background: var(--wb-canvas); }
+    .wb-canvas-tools span {
+        background: var(--wb-subtle);
+        border-color: var(--wb-control-line);
+        color: var(--muted);
+    }
+    .wb-canvas .react-flow {
+        --xy-controls-button-background-color: var(--surface);
+        --xy-controls-button-background-color-hover: var(--wb-inset);
+        --xy-controls-button-color: var(--ink);
+        --xy-controls-button-color-hover: var(--mint);
+        --xy-controls-button-border-color: var(--line);
+        --xy-attribution-background-color: var(--wb-subtle);
+    }
+    .wb-canvas .react-flow__attribution a { color: var(--muted); }
+    .wb-node {
+        background: var(--surface);
+        border-color: var(--wb-control-line);
+        box-shadow: 0 6px 20px #18374a1a;
+        color: var(--ink);
+    }
+    .wb-node[data-kind=spec], .wb-node[data-kind=deliver] {
+        background: var(--wb-teal-fill);
+        border-color: var(--wb-teal-line);
+    }
+    .wb-node[data-kind=review] { background: #eee8f5; border-color: #a593b9; }
+    .wb-node.selected, .wb-node:focus-within { outline-color: var(--mint); }
+    .wb-node-head, .wb-node p, .wb-node-status { color: var(--muted); }
+    .wb-node-head small { color: #634781; }
+    .wb-node .react-flow__handle { background: var(--wb-edge-normal); border-color: var(--surface); }
+    .wb-edge-text { fill: var(--ink); stroke: var(--wb-canvas); }
+}

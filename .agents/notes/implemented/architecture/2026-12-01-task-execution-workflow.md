@@ -26,4 +26,4 @@ Status: implemented
 
 ## Testing
 
-[集成测试](../../../../tests/run-service.test.ts)使用真实临时工作树检查并行和依赖、汇总解决冲突、审查前可见、必需测试记录、失败返工、审查期间工作区漂移及中断不重放；模型决策由可控测试替身提供。
+[工作流原语测试](../../../../tests/workflow-primitives.test.ts)用测试替身覆盖依赖、并行和恢复边界；[运行服务测试](../../../../tests/run-service.test.ts)检查文件路径限制和依赖下载约束。真实工作树上的合并、审查漂移及执行返工不再由自动化套件端到端验证，见[默认测试不依赖本机 Git](../testing/2026-12-02-portable-test-suite.md)。

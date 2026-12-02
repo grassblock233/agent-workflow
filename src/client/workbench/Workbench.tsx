@@ -7,6 +7,7 @@ import Inspector from './Inspector';
 import {active, api, ApiError, delivered, phases, specPath, statuses, validateConnection, type Diagram, type Kind, type Question, type RunGraph, type SpecRef, type Workspace} from './model';
 import {useRun} from './useRun';
 import './workbench.css';
+import './workbench-light.css';
 
 type Session = {workspace?: Workspace; ids: Partial<Record<Kind, string>>; versions: string[]; seenHandoff?: string};
 type Draft = {runId: string; revision: number; base: string; diagram: Diagram; positions: Record<string, XYPosition>};
