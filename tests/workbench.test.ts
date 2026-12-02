@@ -3,7 +3,7 @@ import test from 'node:test';
 import {createElement} from 'react';
 import {renderToStaticMarkup} from 'react-dom/server';
 import Discussion from '../src/client/workbench/Discussion.tsx';
-import {collectReview, delivered, repairRounds, validateConnection, type Run, type RunGraph, type Question} from '../src/client/workbench/model.ts';
+import {collectReview, decodeMarkdown, visibleLinks, delivered, repairRounds, validateConnection, type Run, type RunGraph, type Question} from '../src/client/workbench/model.ts';
 
 const run: Run = {runId: 'run', workspaceId: 'ws', kind: 'execution', phase: 'merged_pending_review', status: 'running', round: 1, revision: 1, graphVersion: 'execution-default-1'};
 const graph: RunGraph = {
@@ -58,4 +58,18 @@ test('the discussion room separates reply controls from attributed public speech
     assert.doesNotMatch(qa, /建议按周轮换/);
     assert.match(group, /多人讨论.*设计顾问.*建议按周轮换/);
     assert.doesNotMatch(group, /textarea|需要支持离线吗/);
+});
+
+test('visible workflow hides input and compiler, but keeps review feedback separate from dependencies', () => {
+    const links = visibleLinks(graph, graph.nodes.filter(n => n.kind === 'executor'));
+    assert.deepEqual(links, [{from: 'A', to: 'B'}, {from: 'review', to: 'A', outcome: 'changes_requested'}]);
+    assert.ok(!links.some(e => e.from === 'planner' || e.to === 'planner'));
+});
+
+test('imports UTF-8 and BOM-marked UTF-16 Markdown and rejects invalid bytes', () => {
+    const markdown = '# 正式规格\r\n内容';
+    assert.equal(decodeMarkdown(new TextEncoder().encode('\uFEFF' + markdown).buffer), markdown);
+    assert.equal(decodeMarkdown(Uint8Array.from(Buffer.from('\uFEFF' + markdown, 'utf16le')).buffer), markdown);
+    assert.throws(() => decodeMarkdown(Uint8Array.of(0xff, 0xff).buffer));
+    assert.throws(() => decodeMarkdown(new TextEncoder().encode('   ').buffer), /为空/);
 });

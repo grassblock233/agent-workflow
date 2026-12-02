@@ -4,22 +4,27 @@ import Icon from '../components/Icon';
 import Canvas, {type CanvasSelection} from './Canvas';
 import Discussion from './Discussion';
 import Inspector from './Inspector';
+import RunLog from './RunLog';
 import SidebarResize from './SidebarResize';
-import {active, api, ApiError, delivered, phases, specPath, statuses, validateConnection, type Diagram, type Kind, type Question, type RunGraph, type SpecRef, type Workspace} from './model';
+import {active, api, ApiError, decodeMarkdown, delivered, phases, specPath, statuses, validateConnection, type Diagram, type Kind, type Question, type RunGraph, type SpecRef, type Workspace, type Workflow} from './model';
 import {useRun} from './useRun';
 import './workbench.css';
 import './workbench-light.css';
 
-type Session = {workspace?: Workspace; ids: Partial<Record<Kind, string>>; versions: string[]; seenHandoff?: string};
-type Draft = {runId: string; revision: number; base: string; diagram: Diagram; positions: Record<string, XYPosition>};
+type Session = {workspace?: Workspace; ids: Partial<Record<Kind, string>>; prepared?: {graphVersion: string; specRef: SpecRef}; seenHandoff?: string};
+type Draft = {diagram: Diagram; positions: Record<string, XYPosition>; base: string; version?: Workflow; specRef?: SpecRef; runId?: string; revision?: number};
+const draftContent = (d: Pick<Draft, 'diagram' | 'positions'>) => JSON.stringify([d.diagram, d.positions]);
+function fromWorkflow(version: Workflow, specRef?: SpecRef, runId?: string): Draft {
+    return {diagram: version.diagram, positions: version.positions, version, specRef, runId, base: draftContent(version)};
+}
 const sessionKey = 'weave-workbench-v1';
 function restore(): Session {
-    try { const s = JSON.parse(sessionStorage.getItem(sessionKey) ?? 'null'); if (s?.ids && Array.isArray(s.versions)) return s; } catch { /* Storage is optional. */ }
-    return {ids: {}, versions: []};
+    try { const s = JSON.parse(sessionStorage.getItem(sessionKey) ?? 'null'); if (s?.ids) return s; } catch { /* Storage is optional. */ }
+    return {ids: {}};
 }
 function editableGraph(graph: RunGraph): Diagram {
     // The service appends repair tasks to the runtime graph; they are not first-run presets.
-    const nodes = graph.nodes.filter(n => n.kind !== 'executor' || !graph.instances.some(i => i.agentId === n.id && /^.+\/exec\/(?:[2-9]|[1-9]\d+)\//.test(i.id))).map(({id, kind, agentId}) => ({id, kind, agentId}));
+    const nodes = graph.nodes.filter(n => n.kind !== 'executor' || !graph.instances.some(i => i.agentId === n.id && /^.+\/exec\/(?:[2-9]|[1-9]\d+)\//.test(i.id))).map(({id, kind, agentId, label, detail}) => ({id, kind, agentId, label, detail}));
     const ids = new Set(nodes.map(n => n.id));
     return {nodes, edges: graph.edges.filter(e => ids.has(e.from) && ids.has(e.to)), agents: graph.agents.filter(a => ids.has(a.id)), maxRoundsPerTopic: graph.maxRoundsPerTopic};
 }
@@ -30,9 +35,10 @@ export default function Workbench() {
     const [text, setText] = useState('');
     const [auto, setAuto] = useState(false);
     const [markdown, setMarkdown] = useState('');
+    const [readingMarkdown, setReadingMarkdown] = useState(false);
     const [imported, setImported] = useState<{ref: SpecRef; text: string}>();
-    const [specChoice, setSpecChoice] = useState<'analysis' | 'import'>('analysis');
-    const [version, setVersion] = useState('');
+    const [specChoice, setSpecChoice] = useState<'analysis' | 'import'>('import');
+    const [runtimePositions, setRuntimePositions] = useState<Record<string, XYPosition>>({});
     const [draft, setDraft] = useState<Draft>();
     const [draftVisible, setDraftVisible] = useState(false);
     const [selection, setSelection] = useState<CanvasSelection>();
@@ -50,7 +56,6 @@ export default function Workbench() {
     const snap = useMemo(() => stream.snapshot && {...stream.snapshot, questions: stream.snapshot.questions.filter(q => !answered.has(q.id))}, [stream.snapshot, answered]);
     const run = snap?.run;
     const observedSpec = analysis.snapshot?.run.phase === 'published' ? analysis.snapshot.run.specRef : undefined;
-    const chosen = specChoice === 'import' ? imported?.ref : observedSpec;
 
     useEffect(() => { try { sessionStorage.setItem(sessionKey, JSON.stringify(session)); } catch { /* Storage is optional. */ } }, [session]);
     useEffect(() => {
@@ -67,16 +72,16 @@ export default function Workbench() {
     }
     function open(next: Kind) { setKind(next); setSelection(undefined); setNotice(undefined); }
     function setRun(k: Kind, id: string) {
-        if (k === 'execution') { setDraft(undefined); setDraftVisible(false); setSelection(undefined); setFolded(false); }
+        if (k === 'execution') { setDraft(undefined); setDraftVisible(false); setSelection(undefined); setFolded(false); setRuntimePositions({}); }
         setSession(prev => ({...prev, ids: {...prev.ids, [k]: id}}));
     }
     function chooseWorkspace() {
         void perform('正在选择工作区…', async () => {
             const result = await api.pickWorkspace();
             if (!result) return;
-            setSession({workspace: result, ids: {}, versions: []});
-            setDraft(undefined); setDraftVisible(false); setSelection(undefined); setVersion('');
-            setAnswered(new Set()); setImported(undefined); setMarkdown(''); setText(''); setSpecChoice('analysis'); setAuto(false); setFolded(false); ++fileLoad.current;
+            setSession({workspace: result, ids: {}});
+            setDraft(undefined); setDraftVisible(false); setSelection(undefined); setRuntimePositions({});
+            setAnswered(new Set()); setImported(undefined); setMarkdown(''); setReadingMarkdown(false); setText(''); setSpecChoice('import'); setAuto(false); setFolded(false); ++fileLoad.current;
             explain('工作区已绑定。');
         });
     }
@@ -96,7 +101,6 @@ export default function Workbench() {
             try {
                 await api.answer(q, answer);
                 setAnswered(prev => new Set(prev).add(q.id));
-                explain('已提交，等待运行状态更新。');
             } finally { owner.refresh(); }
         });
     }
@@ -117,19 +121,28 @@ export default function Workbench() {
             } finally { analysis.refresh(); }
         });
     }
-    function startExecution(e: FormEvent) {
-        e.preventDefault();
-        if (!workspace?.gitReady || !chosen || session.ids.execution) return;
-        void perform('启动任务执行…', async () => {
-            const {runId} = await api.start(workspace.workspaceId, 'execution', {specRef: chosen}, version);
-            setRun('execution', runId);
+    function generateWorkflow(source: 'analysis' | 'import') {
+        if (!workspace || session.ids.execution || readingMarkdown || (source === 'import' ? !markdown.trim() : !observedSpec)) return;
+        void perform('正在根据正式规格生成工作流…', async () => {
+            let specRef = observedSpec;
+            if (source === 'import') {
+                if (new TextEncoder().encode(JSON.stringify({markdown})).byteLength >= 2 * 1024 * 1024) throw new Error('Markdown 正文过大，请精简后再导入。');
+                specRef = imported?.text === markdown ? imported.ref : (await api.importSpec(workspace.workspaceId, markdown)).specRef;
+                setImported({ref: specRef, text: markdown});
+            }
+            const generated = await api.generate(workspace.workspaceId, specRef!);
+            setSession(prev => ({...prev, prepared: {graphVersion: generated.graphVersion, specRef: specRef!}}));
+            setDraft(fromWorkflow(generated, specRef)); setDraftVisible(true); setSelection(undefined);
+            explain('工作流已生成。检查节点和返工路径，确认后再启动执行。');
         });
     }
-    function registerSpec() {
-        if (!workspace || !markdown.trim()) return;
-        void perform('登记独立 Markdown 规格…', async () => {
-            const {specRef} = await api.importSpec(workspace.workspaceId, markdown);
-            setImported({ref: specRef, text: markdown}); setSpecChoice('import'); explain('独立规格已登记。可在下方选择它并启动执行。');
+    function startExecution() {
+        if (!workspace?.gitReady || !draft?.specRef || session.ids.execution) return;
+        const specRef = draft.specRef;
+        void perform('启动任务执行…', async () => {
+            const ready = await persistDraft(draft);
+            const {runId} = await api.start(workspace.workspaceId, 'execution', {specRef}, ready.graphVersion, ready.revision);
+            setRun('execution', runId);
         });
     }
     function openDraft(replace = false) {
@@ -138,11 +151,12 @@ export default function Workbench() {
         setSelection(undefined);
         if (!replace && draft?.runId === s.run.runId) return;
         const diagram = editableGraph(s.graph);
-        setDraft({runId: s.run.runId, revision: s.graph.revision, base: JSON.stringify(diagram), diagram, positions: {}});
+        const positions = {...s.graph.positions, ...Object.fromEntries(Object.entries(runtimePositions).filter(([key]) => key.startsWith('1:')).map(([key, p]) => [key.slice(2), p]))};
+        setDraft({runId: s.run.runId, specRef: s.run.specRef, revision: s.graph.revision, base: draftContent({diagram, positions}), diagram, positions});
     }
     function updateDraft(change: (d: Diagram) => Diagram) { setDraft(prev => prev && {...prev, diagram: change(prev.diagram)}); }
     function connect(from: string, to: string) {
-        if (!draft) return;
+        if (!draft || locked.current) return;
         const error = validateConnection(draft.diagram, from, to);
         if (error) return explain(error, true);
         updateDraft(d => ({...d, edges: [...d.edges, {from, to}]}));
@@ -152,25 +166,46 @@ export default function Workbench() {
         updateDraft(d => ({...d, nodes: [...d.nodes, {id, kind: 'executor', agentId: id}], agents: [...d.agents, {id, role: '新执行 Agent', task: '填写任务与预期产出', prompt: '根据正式规格完成分配的任务。'}], edges: [...d.edges, {from: 'planner', to: id}, {from: id, to: 'merge'}]}));
         setSelection({type: 'node', id});
     }
+    async function persistDraft(d: Draft) {
+        if (d.version && draftContent(d) === d.base) return d.version;
+        const invalid = d.diagram.agents.find(a => !a.role.trim() || !a.task.trim() || !a.prompt.trim());
+        if (invalid) { setSelection({type: 'node', id: invalid.id}); throw new Error('角色显示名、提示词和任务说明不能为空。'); }
+        if (!d.diagram.nodes.some(n => n.kind === 'executor')) throw new Error('工作流至少需要一个执行节点。');
+        const source = d.version ? {workspaceId: workspace!.workspaceId, sourceVersion: d.version.graphVersion, sourceRevision: d.version.revision} : {sourceRunId: d.runId!, sourceRevision: d.revision!};
+        try {
+            const saved = await api.save(source, d.diagram, d.positions);
+            setDraft(fromWorkflow(saved, d.specRef, d.runId));
+            if (d.specRef) setSession(prev => ({...prev, prepared: {graphVersion: saved.graphVersion, specRef: d.specRef!}}));
+            return saved;
+        } catch (error) {
+            if (error instanceof ApiError && error.status === 409 && !d.version) execution.refresh();
+            throw error;
+        }
+    }
     function saveDraft() {
         if (!draft) return;
-        const invalid = draft.diagram.agents.find(a => !a.role.trim() || !a.task.trim());
-        if (invalid) { setSelection({type: 'node', id: invalid.id}); return explain('角色显示名和任务说明不能为空。', true); }
-        void perform('发布新图版本…', async () => {
-            try {
-                const {graphVersion} = await api.save(draft.runId, draft.revision, draft.diagram);
-                setSession(prev => ({...prev, versions: [...prev.versions, graphVersion]}));
-                explain(`已发布图版本 ${graphVersion}。仅显式选用该版本的新运行受影响；画布布局不随版本保存。`);
-            } catch (e) {
-                if (e instanceof ApiError && e.status === 409) { execution.refresh(); throw new Error('源运行修订已变化，未保存。修改仍在草稿中；可核对后更新来源修订。'); }
-                throw e;
-            }
+        void perform('保存工作流与节点文件…', async () => {
+            await persistDraft(draft);
+            explain('已保存节点文件和布局。不会修改已启动的运行。');
         });
     }
-    function rebaseDraft() {
-        if (!draft || !execution.snapshot) return;
-        if (JSON.stringify(editableGraph(execution.snapshot.graph)) !== draft.base) return explain('源图结构已更改。为避免覆盖，请保留当前编辑，核对运行图后重新创建草稿。', true);
-        setDraft({...draft, revision: execution.snapshot.graph.revision}); explain('已更新来源修订，草稿修改未变。');
+    function restorePrepared() {
+        const saved = session.prepared;
+        if (!saved || !workspace) return;
+        void perform('读取上次保存的工作流…', async () => {
+            const loaded = await api.workflow(workspace.workspaceId, saved.graphVersion);
+            setDraft(fromWorkflow({...loaded, graphVersion: saved.graphVersion}, saved.specRef)); setDraftVisible(true); setSelection(undefined);
+        });
+    }
+    function reloadDraft() {
+        if (!draft?.version || !workspace) return;
+        if (draftContent(draft) !== draft.base && !window.confirm('重新读取会丢弃画布上尚未保存的修改。继续吗？')) return;
+        const {graphVersion} = draft.version;
+        void perform('读取本地节点文件…', async () => {
+            const loaded = await api.workflow(workspace.workspaceId, graphVersion);
+            setDraft(fromWorkflow({graphVersion, ...loaded}, draft.specRef, draft.runId));
+            explain('已从本地节点文件更新画布。');
+        });
     }
     function copy(value: string) { void perform('复制中…', async () => {await navigator.clipboard.writeText(value); explain('已复制。');}); }
     const status = run ? delivered(run) ? '已交付' : statuses[run.status] : session.ids[kind] ? '读取运行…' : '未启动';
@@ -194,6 +229,7 @@ export default function Workbench() {
                         <button type="button" disabled={!!busy} onClick={chooseWorkspace}>{busy === '正在选择工作区…' ? '正在选择…' : workspace ? '更换文件夹' : '选择文件夹'}</button>
                         {!workspace && <span>未选择文件夹</span>}
                     </div>
+                    <RunLog key={`${kind}:${session.ids[kind] ?? ''}`} id={session.ids[kind] ?? ''} snapshot={snap}/>
                     {workspace && <small>更换目录后，先前的运行不会取消。</small>}
                 </section>
             </div>
@@ -226,27 +262,33 @@ export default function Workbench() {
                 <section className="wb-graph-panel"><header className="wb-pane-head"><div className="wb-square"><Icon name="settings" size={19}/></div><div><h2>执行画布</h2><p>{run ? `${phases[run.phase] ?? run.phase} · 第 ${run.round} 轮` : session.ids.execution ? '正在读取运行' : '正式规格 → 独立审查 → 交付'}</p></div>{snap && <div className="wb-actions wb-graph-actions">
                     <button type="button" onClick={() => {setSelection(undefined); setDraftVisible(false);}} aria-pressed={!shownDraft}>运行</button><button type="button" onClick={() => {openDraft(); setDraftVisible(true);}} aria-pressed={!!shownDraft}>模板草稿</button>
                 </div>}</header>
-                    {shownDraft && <div className="wb-draftbar"><span>仅当前页面保留草稿；服务只保存图结构及角色任务，不保存位置。</span><div className="wb-actions"><button type="button" onClick={addTask}>＋ 执行节点</button><button type="button" onClick={rebaseDraft} disabled={shownDraft.revision === snap?.graph.revision}>更新来源修订</button><button type="button" disabled={!!busy} onClick={() => {if (window.confirm('丢弃当前草稿，重新从运行图创建？')) openDraft(true);}}>重建草稿</button><button className="wb-primary" type="button" disabled={!!busy} onClick={saveDraft}>发布图版本</button></div></div>}
+                    {shownDraft && <div className="wb-draftbar"><span>{shownDraft.version ? '节点文件与布局保存在工作区。' : '编辑不会影响当前运行。'}</span><div className="wb-actions"><button type="button" disabled={!!busy} onClick={addTask}>＋ 执行节点</button>{shownDraft.version && <button type="button" disabled={!!busy} onClick={reloadDraft}>重新读取节点文件</button>}{snap && !shownDraft.version && <button type="button" disabled={!!busy} onClick={() => {if (window.confirm('丢弃当前编辑，重新从运行图创建草稿？')) openDraft(true);}}>重建草稿</button>}<button type="button" disabled={!!busy} onClick={saveDraft}>保存工作流</button>{!session.ids.execution && <><button type="button" disabled={!!busy} onClick={() => {setDraftVisible(false); setSelection(undefined);}}>更换规格</button><button className="wb-primary" type="button" disabled={!!busy || !workspace?.gitReady} title={!workspace?.gitReady ? '执行需要有效的 Git 工作树' : undefined} onClick={startExecution}>启动执行 ↗</button></>}</div></div>}
                     {run && !shownDraft && <div className="wb-draftbar"><code>版本 {run.graphVersion}</code><label className="wb-checkbox"><input type="checkbox" checked={folded} disabled={run.round < 2} onChange={e => {setFolded(e.target.checked);setSelection(undefined);}}/> 折叠历史轮次</label></div>}
-                    {session.ids.execution && !snap && !shownDraft ? <div className="wb-loading">{stream.error ? '无法读取该运行。' : '正在读取执行运行…'}</div> : <Canvas key={`${session.ids.execution ?? ''}:${shownDraft ? 'draft' : 'view'}`} snap={snap} reviews={execution.reviews} draft={shownDraft?.diagram} positions={shownDraft?.positions ?? {}} folded={folded} selection={selection} onSelect={setSelection} onConnect={connect} onPosition={(id, position) => setDraft(prev => prev && {...prev, positions: {...prev.positions, [id]: position}})}/>}
-                    <footer className="wb-graph-foot"><span><i/> 阶段 / 依赖</span><span><i/> 审查退回</span><small>{run && !shownDraft ? '仅显示服务返回的实例；早期审查证据依赖本页实际观测。' : '流程示意不代表已经调度或交付。'}</small></footer>
+                    {session.ids.execution && !snap && !shownDraft ? <div className="wb-loading">{stream.error ? '无法读取该运行。' : '正在读取执行运行…'}</div> : <Canvas key={`${session.ids.execution ?? ''}:${shownDraft ? 'draft' : 'view'}`} snap={snap} busy={!!busy} reviews={execution.reviews} draft={shownDraft?.diagram} positions={shownDraft?.positions ?? runtimePositions} folded={folded} selection={selection} onSelect={setSelection} onConnect={connect} onPosition={(id, position) => {
+                        if (shownDraft) { if (!locked.current) setDraft(prev => prev && {...prev, positions: {...prev.positions, [id]: position}}); }
+                        else setRuntimePositions(prev => ({...prev, [id]: position}));
+                    }}/>}
+                    <footer className="wb-graph-foot"><span><i/> 阶段 / 依赖</span><span><i/> 审查退回</span><small>{run && !shownDraft ? '可移动节点；实际运行记录不可改写。' : '生成不启动执行，也不修改项目代码。'}</small></footer>
                 </section>
-                {session.ids.execution || shownDraft ? <Inspector snap={snap} selection={selection} draft={shownDraft?.diagram} reviews={execution.reviews} workspacePath={run?.workspaceId === workspace?.workspaceId ? workspace?.path : undefined} busy={!!busy || !!stream.error} onAnswer={answer} onDecision={decision} onCopy={copy}
+                {session.ids.execution || shownDraft ? <Inspector snap={snap} selection={selection} draft={shownDraft?.diagram} paths={shownDraft?.version?.paths} checks={shownDraft?.version?.checks} reviews={execution.reviews} workspacePath={run?.workspaceId === workspace?.workspaceId ? workspace?.path : undefined} busy={!!busy || !!stream.error} onAnswer={answer} onDecision={decision} onCopy={copy}
                     onRole={(id, field, value) => updateDraft(d => ({...d, agents: d.agents.map(a => a.id === id ? {...a, [field]: value} : a)}))}
+                    onControl={(id, field, value) => updateDraft(d => ({...d, nodes: d.nodes.map(n => n.id === id ? {...n, [field]: value} : n)}))}
                     onDelete={id => {updateDraft(d => ({...d, nodes: d.nodes.filter(n => n.id !== id), agents: d.agents.filter(a => a.id !== id), edges: d.edges.filter(e => e.from !== id && e.to !== id)})); setSelection(undefined);}}
                     onRemoveLink={(from, to) => {updateDraft(d => ({...d, edges: d.edges.filter(e => e.from !== from || e.to !== to)})); setSelection(undefined);}}/> :
                     <aside className="wb-inspector" aria-label="执行输入"><header className="wb-pane-head"><div className="wb-square"><Icon name="panel" size={18}/></div><div><h2>启动配置</h2><p>选择一版正式规格</p></div></header><div className="wb-inspector-scroll">
-                        <section className="wb-section"><span className="wb-kicker">01 / 规格输入</span><h3>导入独立规格</h3><label>Markdown 正文<textarea rows={5} value={markdown} onChange={e => {++fileLoad.current; setMarkdown(e.target.value);}} placeholder="# 正式规格"/></label>
-                            <label className="wb-file">从 Markdown 文件载入<input type="file" accept=".md,.markdown,text/markdown,text/plain" onChange={e => {const file = e.target.files?.[0]; e.target.value = ''; const gen = ++fileLoad.current; if (!file) return; if (file.size > 1_800_000) return explain('Markdown 文件过大，请精简后再导入。', true); void file.text().then(value => {if (fileLoad.current === gen) setMarkdown(value);}, () => {if (fileLoad.current === gen) explain('无法读取 Markdown 文件。', true);});}}/></label>
-                            <button type="button" disabled={!workspace || !!busy || !markdown.trim()} onClick={registerSpec}>登记为独立规格</button>
-                            {imported && <details><summary>已登记的导入正文 · V{imported.ref.version}</summary><pre>{imported.text}</pre><button type="button" onClick={() => download(imported.text, imported.ref)}>下载 Markdown</button></details>}
+                        <section className="wb-section"><span className="wb-kicker">SPEC / 正式规格</span><h3>从规格生成工作流</h3>
+                            <label>来源<select value={specChoice} disabled={!!busy} onChange={e => setSpecChoice(e.target.value === 'analysis' ? 'analysis' : 'import')}><option value="analysis">{observedSpec ? `需求讨论发布 · V${observedSpec.version}` : '需求讨论（尚未发布）'}</option><option value="import">导入 Markdown</option></select></label>
+                            {specChoice === 'import' && <><label>Markdown 正文<textarea rows={8} disabled={!!busy} value={markdown} onChange={e => {++fileLoad.current; setMarkdown(e.target.value); setReadingMarkdown(false);}} placeholder="# 正式设计规格"/></label>
+                            <label className="wb-file">从 Markdown 文件载入<input type="file" disabled={!!busy} accept=".md,.markdown,text/markdown,text/plain" onChange={e => {
+                                const file = e.target.files?.[0]; e.target.value = ''; if (!file) return; const gen = ++fileLoad.current; setReadingMarkdown(false);
+                                if (file.size > 1_800_000) return explain('Markdown 文件过大，请精简后再导入。', true);
+                                setReadingMarkdown(true);
+                                void file.arrayBuffer().then(decodeMarkdown).then(value => {if (fileLoad.current === gen) {setMarkdown(value); explain(`已载入 ${file.name}，可生成工作流。`);}}, () => {if (fileLoad.current === gen) explain('无法读取 Markdown。请使用非空的 UTF-8 或带 BOM 的 UTF-16 文本。', true);}).finally(() => {if (fileLoad.current === gen) setReadingMarkdown(false);});
+                            }}/></label>{imported?.text === markdown && <button type="button" onClick={() => download(imported.text, imported.ref)}>下载已登记的 Markdown</button>}</>}
+                            <p className="wb-muted">生成后可编辑任务、依赖和位置。启动执行时才检查 Git 工作树。</p>
+                            <button className="wb-primary" type="button" disabled={!workspace || !!busy || readingMarkdown || (specChoice === 'import' ? !markdown.trim() : !observedSpec)} onClick={() => generateWorkflow(specChoice)}>生成工作流 ↗</button>
+                            {(draft?.version || session.prepared) && <button type="button" disabled={!!busy} onClick={draft?.version ? () => setDraftVisible(true) : restorePrepared}>打开上次保存的工作流</button>}
                         </section>
-                        <form className="wb-section" onSubmit={startExecution}><span className="wb-kicker">02 / 启动执行</span><label>输入规格<select value={specChoice} onChange={e => setSpecChoice(e.target.value === 'import' ? 'import' : 'analysis')}><option value="analysis" disabled={!observedSpec}>{observedSpec ? `需求讨论发布 · V${observedSpec.version}` : '需求讨论尚未发布'}</option><option value="import" disabled={!imported}>{imported ? `已导入规格 · V${imported.ref.version}` : '尚未登记独立规格'}</option></select></label>
-                            {chosen && <code>{specPath(chosen)}</code>}
-                            <label>图版本<select value={version} onChange={e => setVersion(e.target.value)}><option value="">默认执行模板</option>{session.versions.map(v => <option key={v} value={v}>{v}</option>)}</select></label>
-                            <p className="wb-muted">执行需要干净的 Git 工作树根目录及已有提交的本地分支。服务会在启动时重新检查。</p>
-                            <button className="wb-primary" type="submit" disabled={!workspace?.gitReady || !chosen || !!busy}>启动执行 ↗</button>
-                        </form>
                     </div></aside>}
             </div>}
         </main>

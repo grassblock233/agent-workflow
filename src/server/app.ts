@@ -35,6 +35,13 @@ export function createApp(service: Service, pick = pickWorkspace) {
     }
   });
   app.post('/api/workspaces/:ws/specs', (q, r) => r.status(201).json(service.importSpec(q.params.ws, obj(q.body).markdown)));
+  app.post('/api/workspaces/:ws/workflows', async (q, r) => {
+    const ctrl = new AbortController();
+    r.once('close', () => ctrl.abort());
+    const workflow = await service.generate(q.params.ws, obj(q.body).specRef, ctrl.signal);
+    r.status(201).json(workflow);
+  });
+  app.get('/api/workspaces/:ws/graph-versions/:id', (q, r) => r.json(service.version(q.params.ws, q.params.id)));
   app.post('/api/runs', (q, r) => r.status(202).json(service.start(q.body)));
   app.get('/api/runs/:id', (q, r) => {
     const run = service.run(q.params.id);
@@ -51,6 +58,8 @@ export function createApp(service: Service, pick = pickWorkspace) {
       ...run.graph,
       instances: service.db.prefix('instance', run.id + '/'),
       graphVersion: run.graphVersion,
+      positions: service.db.get('layout', run.id),
+      rounds: service.db.get('round-nodes', run.id),
       revision: run.revision,
       nodes: run.graph.nodes.map(n => ({
         ...n,
@@ -59,6 +68,7 @@ export function createApp(service: Service, pick = pickWorkspace) {
     });
   });
   app.get('/api/runs/:id/questions', (q, r) => r.json(service.questions(q.params.id)));
+  app.get('/api/runs/:id/logs', (q, r) => r.json(service.logs(q.params.id, q.query.after)));
   app.post('/api/runs/:id/questions/:qid/answer', (q, r) => {
     service.answer(q.params.id, q.params.qid, obj(q.body).answer);
     r.sendStatus(204);

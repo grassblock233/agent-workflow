@@ -1,3 +1,5 @@
+import { setTimeout as delay } from "node:timers/promises";
+
 export type ToolCall = {
   id: string;
   type: "function";
@@ -53,6 +55,16 @@ function invalid(message: string): never {
   throw new CompletionError("invalid-response", message);
 }
 
+const transientNetworkCodes = new Set([
+  "ECONNRESET", "ETIMEDOUT", "EPIPE", "EAI_AGAIN",
+  "UND_ERR_SOCKET", "UND_ERR_CONNECT_TIMEOUT", "UND_ERR_HEADERS_TIMEOUT", "UND_ERR_BODY_TIMEOUT",
+]);
+
+function transientNetworkError(error: unknown) {
+  const cause = error instanceof Error ? error.cause : undefined;
+  return record(cause) && typeof cause.code === "string" && transientNetworkCodes.has(cause.code);
+}
+
 export function createDeepSeekClient(options: {
   endpoint: string;
   apiKey: string;
@@ -69,7 +81,7 @@ export function createDeepSeekClient(options: {
     maxTokens,
     fetch: send = fetch,
   } = options;
-  return async ({ messages, tools, signal, onText, jsonObject, finalReplyOnly }) => {
+  const complete: Complete = async ({ messages, tools, signal, onText, jsonObject, finalReplyOnly }) => {
     try {
       signal.throwIfAborted();
       const response = await send(endpoint, {
@@ -102,12 +114,34 @@ export function createDeepSeekClient(options: {
       signal.throwIfAborted();
       return result;
     } catch (cause) {
-      if (signal.aborted)
-        throw new CompletionError("cancelled", "模型请求已取消", { cause });
+      if (signal.aborted) throw aborted(signal, cause);
       if (cause instanceof CompletionError) throw cause;
       throw new CompletionError("transport", "模型请求或响应流失败", { cause });
     }
   };
+  return async request => {
+    try {
+      return await complete(request);
+    } catch (error) {
+      if (
+        request.onText || !(error instanceof CompletionError) ||
+        error.kind !== "transport" || !transientNetworkError(error.cause)
+      ) throw error;
+      try {
+        await delay(300, undefined, { signal: request.signal });
+      } catch (cause) {
+        if (request.signal.aborted) throw aborted(request.signal, cause);
+        throw cause;
+      }
+      return complete(request);
+    }
+  };
+}
+
+function aborted(signal: AbortSignal, cause: unknown) {
+  return signal.reason?.name === "TimeoutError"
+    ? new CompletionError("transport", "模型请求超时", { cause })
+    : new CompletionError("cancelled", "模型请求已取消", { cause });
 }
 
 async function readCompletion(

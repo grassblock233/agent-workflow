@@ -1,3 +1,4 @@
+import {instanceFile} from './node-files.ts';
 import type { Context } from './service.ts';
 import { agent, validate } from './diagram.ts';
 import { publish } from './storage.ts';
@@ -342,7 +343,8 @@ export async function execution(c: Context) {
         round
       };
     c.stage(k + '/plan', round === 1 ? 'planning' : 'repairing', round);
-    const plan = await c.model(k + '/plan', 'planner', '结合规格、已有任务和审查问题编排；阻塞时用 ask_user。返回 {checks:["可验证的整体验收条件"],tasks:[{id,role,prompt,task,deps:["其他任务 id"]}]}。id 使用英文字母开头，只给无环依赖，不含命令。', {
+    const prepared = round === 1 && c.svc.db.get<string[]>('checks', c.id);
+    const plan = prepared ? {checks: prepared} : await c.model(k + '/plan', 'planner', '结合规格、已有任务和审查问题编排；阻塞时用 ask_user。返回 {checks:["可验证的整体验收条件"],tasks:[{id,role,prompt,task,deps:["其他任务 id"]}]}。id 使用英文字母开头，只给无环依赖，不含命令。', {
       ...common,
       feedback,
       required: [...required],
@@ -357,6 +359,8 @@ export async function execution(c: Context) {
         checks: string[];
         summary: string;
       }>();
+    const rounds = c.svc.db.get<Record<number, string[]>>('round-nodes', c.id) ?? {};
+    c.svc.db.put('round-nodes', c.id, {...rounds, [round]: tasks.map(t => t.id)});
     c.stage(k + '/exec', 'executing', round);
     while (results.size < tasks.length) {
       const ready = tasks.filter(t => !results.has(t.id) && t.deps.every(id => results.has(id)));
@@ -469,6 +473,8 @@ export async function execution(c: Context) {
     });
     if (!issues.length) {
       await alignment(c, k + '/deliver', initial.branch, commit);
+      const path = instanceFile(c.root, c.id, k + '/deliver', {id: 'deliver', kind: 'deliver'}, undefined, `受审提交：${commit}`);
+      c.svc.db.put('instance', c.key(k + '/deliver'), {id: c.key(k + '/deliver'), agentId: 'deliver', role: '交付', task: commit, path});
       c.update(r => {
         r.phase = 'delivered';
         r.states.deliver = 'done';

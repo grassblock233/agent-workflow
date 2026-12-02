@@ -1,4 +1,5 @@
 import type {AnalysisConversation} from '../../shared/conversation';
+import type {LogPage, RunStatus} from '../../shared/run-log';
 
 export type Kind = 'analysis' | 'execution';
 export type SpecRef = {specId: string; version: number};
@@ -6,7 +7,7 @@ export type Workspace = {workspaceId: string; gitReady: boolean; path: string};
 export type Review = {reviewedCommit: string; verdict: string; items?: unknown[]; issues?: string[]; evidence?: unknown[]; noTestsReason?: string};
 export type Run = {
     runId: string; workspaceId: string; kind: Kind; phase: string; round: number; revision: number; graphVersion: string;
-    status: 'running' | 'waiting' | 'completed' | 'cancelled' | 'interrupted' | 'failed';
+    status: RunStatus;
     conversation?: AnalysisConversation;
     specRef?: SpecRef; mergedCommit?: string; review?: Review; error?: string;
     handoff?: {status: 'started' | 'failed'; runId?: string; error?: string};
@@ -16,12 +17,14 @@ export type Question = {
     agentId?: string; taskId?: string; callId?: string; command?: string; cwd?: string;
     reason?: string; url?: string; path?: string; requestedScope?: string;
 };
-export type GraphNode = {id: string; kind: string; agentId?: string; state?: string};
+export type GraphNode = {id: string; kind: string; agentId?: string; state?: string; label?: string; detail?: string};
 export type Link = {from: string; to: string; outcome?: string};
 export type Agent = {id: string; role: string; task: string; prompt: string};
 export type Diagram = {nodes: GraphNode[]; edges: Link[]; agents: Agent[]; maxRoundsPerTopic: number};
-export type Instance = {id: string; agentId: string; role: string; task: string};
-export type RunGraph = Diagram & {revision: number; graphVersion: string; instances: Instance[]};
+export type Instance = {id: string; agentId: string; role: string; task: string; path?: string};
+export type Positions = Record<string, {x: number; y: number}>;
+export type Workflow = {graphVersion: string; revision: string; diagram: Diagram; paths: Record<string, string>; positions: Positions; checks?: string[]};
+export type RunGraph = Diagram & {revision: number; graphVersion: string; instances: Instance[]; positions?: Positions; rounds?: Record<number, string[]>};
 export type Snapshot = {run: Run; graph: RunGraph; questions: Question[]};
 
 export const active = (run: Run) => run.status === 'running' || run.status === 'waiting';
@@ -57,17 +60,19 @@ const runPath = (id: string) => `/runs/${seg(id)}`;
 export const api = {
     pickWorkspace: () => request<Workspace | undefined>('/workspaces', {}),
     importSpec: (ws: string, markdown: string) => request<{specRef: SpecRef}>(`/workspaces/${seg(ws)}/specs`, {markdown}),
-    start: (workspaceId: string, kind: Kind, input: {text: string; autoExecute: boolean} | {specRef: SpecRef}, graphVersion?: string) =>
-        request<{runId: string}>('/runs', {workspaceId, kind, input, graphVersion: graphVersion || undefined}),
+    start: (workspaceId: string, kind: Kind, input: {text: string; autoExecute: boolean} | {specRef: SpecRef}, graphVersion?: string, graphRevision?: string) =>
+        request<{runId: string}>('/runs', {workspaceId, kind, input, graphVersion: graphVersion || undefined, graphRevision}),
     run: (id: string, signal?: AbortSignal) => request<Run>(runPath(id), undefined, signal),
     graph: (id: string, signal?: AbortSignal) => request<RunGraph>(`${runPath(id)}/graph`, undefined, signal),
     questions: (id: string, signal?: AbortSignal) => request<Question[]>(`${runPath(id)}/questions`, undefined, signal),
+    logs: (id: string, after: number, signal?: AbortSignal) => request<LogPage>(`${runPath(id)}/logs?after=${after}`, undefined, signal),
     answer: (q: Question, answer: string | {allow: boolean}) => request<void>(`${runPath(q.runId)}/questions/${seg(q.id)}/answer`, {answer}),
     cancel: (id: string) => request<void>(`${runPath(id)}/cancel`, {}),
     handoff: (id: string) => request<NonNullable<Run['handoff']>>(`${runPath(id)}/handoff`, {}),
-    save: (id: string, revision: number, diagram: Diagram) => request<{graphVersion: string}>('/graph-versions', {
-        ...diagram, sourceRunId: id, sourceRevision: revision,
-    }),
+    generate: (ws: string, specRef: SpecRef) => request<Workflow>(`/workspaces/${seg(ws)}/workflows`, {specRef}),
+    workflow: (ws: string, id: string) => request<Omit<Workflow, 'graphVersion'>>(`/workspaces/${seg(ws)}/graph-versions/${seg(id)}`),
+    save: (source: {sourceRunId: string; sourceRevision: number} | {workspaceId: string; sourceVersion: string; sourceRevision: string}, diagram: Diagram, positions: Positions) =>
+        request<Workflow>('/graph-versions', {...diagram, ...source, positions}),
 };
 
 export type Reviews = Record<number, Review>;
@@ -111,5 +116,20 @@ export function validateConnection(graph: Diagram, from: string, to: string) {
         queue.push(...graph.edges.filter(e => !e.outcome && e.from === id).map(e => e.to));
     }
     return '';
+}
+export function visibleLinks(diagram: Diagram, tasks: GraphNode[]): Link[] {
+    const ids = new Set([...tasks.map(n => n.id), 'merge', 'review', 'deliver']);
+    return [
+        ...diagram.edges.filter(e => ids.has(e.from) && ids.has(e.to)),
+        ...tasks.filter(n => !diagram.edges.some(e => e.to === n.id && ids.has(e.from))).map(n => ({from: 'review', to: n.id, outcome: 'changes_requested'})),
+    ];
+}
+
+export function decodeMarkdown(bytes: ArrayBuffer) {
+    const [a, b] = new Uint8Array(bytes);
+    const encoding = a === 255 && b === 254 ? 'utf-16le' : a === 254 && b === 255 ? 'utf-16be' : 'utf-8';
+    const text = new TextDecoder(encoding, {fatal: true}).decode(bytes);
+    if (!text.trim() || text.includes('\0')) throw new Error('Markdown 为空或不是受支持的文本编码。');
+    return text;
 }
 export const specPath = (ref: SpecRef) => `.weave/specs/${ref.specId}/${ref.version}.md`;

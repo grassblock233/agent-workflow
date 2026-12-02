@@ -67,7 +67,9 @@ export function validate(kind: Kind, raw: unknown): Diagram {
       insist(!n.agentId, '控制节点不能绑定 Agent');
       return {
         id,
-        kind: k
+        kind: k,
+        label: n.label === undefined ? undefined : str(n.label),
+        detail: n.detail === undefined ? undefined : typeof n.detail === 'string' ? n.detail : str(n.detail)
       };
     }
     insist(n.agentId === id && agents.some(a => a.id === id), 'Agent 与节点须一一关联');
@@ -89,7 +91,7 @@ export function validate(kind: Kind, raw: unknown): Diagram {
         to
       };
     });
-  insist(new Set(ids).size === ids.length && new Set(agents.map(a => a.id)).size === agents.length && agents.every(a => nodes.some(n => n.agentId === a.id)), '节点或 Agent 重复／悬空');
+  insist(new Set(ids.map(id => id.toLowerCase())).size === ids.length && new Set(agents.map(a => a.id)).size === agents.length && agents.every(a => nodes.some(n => n.agentId === a.id)), '节点或 Agent 重复／悬空');
   insist(new Set(edges.map(e => e.from + '>' + e.to)).size === edges.length, '连线重复');
   const has = (from: string, to: string) => edges.some(e => e.from === from && e.to === to);
   insist(base.nodes.every(n => ids.includes(n.id)) && base.edges.every(e => has(e.from, e.to)), '不能删除必经关口');
