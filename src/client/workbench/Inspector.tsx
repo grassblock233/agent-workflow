@@ -7,6 +7,7 @@ import type {Question} from './model';
 export function ReviewEvidence({review}: {review: Review}) {
     return <div className="wb-evidence"><p><span className={`wb-chip ${review.verdict === 'passed' ? 'wb-success' : 'wb-warning'}`}>{review.verdict === 'passed' ? '审查通过' : '审查不通过'}</span></p>
         {review.issues?.map((issue, index) => <p className="wb-warning" key={index}>{issue}</p>)}
+        {!!review.suggestions?.length && <details><summary>非阻塞建议</summary><ul>{review.suggestions.map((suggestion, index) => <li key={index}>{suggestion}</li>)}</ul></details>}
         <p><strong>受审提交</strong><br/><code>{review.reviewedCommit}</code></p>
         {review.noTestsReason && <p>{review.noTestsReason}</p>}
         {!!review.items?.length && <details><summary>验收条件与逐项结论</summary><pre>{JSON.stringify(review.items, null, 2)}</pre></details>}

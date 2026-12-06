@@ -3,6 +3,8 @@ import type { RunStatus } from './log-types.ts';
 
 export type Kind = 'analysis' | 'execution';
 
+export const scopedAnalysisVersion = 'analysis-default-2';
+
 export type Agent = {
   id: string;
   role: string;
@@ -53,6 +55,7 @@ export type Run = {
   mergedCommit?: string;
   review?: Json;
   error?: string;
+  gatewayRetries?: Record<string, number>;
   handoff?: {
     status: 'started' | 'failed';
     runId?: string;

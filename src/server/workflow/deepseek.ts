@@ -23,6 +23,12 @@ export type ToolDescription = {
   function: { name: string; description: string; parameters: object };
 };
 
+export type ModelOptions = {
+  thinking?: boolean;
+  maxTokens?: number;
+  maxInputCharacters?: number;
+};
+
 export type Completion = (
   | { kind: "reply"; message: AssistantMessage & { content: string } }
   | { kind: "tools"; message: AssistantMessage & { tool_calls: ToolCall[] } }
@@ -35,6 +41,7 @@ export type Complete = (request: {
   onText?: (text: string) => void;
   jsonObject?: boolean;
   finalReplyOnly?: boolean;
+  modelOptions?: ModelOptions;
 }) => Promise<Completion>;
 
 export class CompletionError extends Error {
@@ -42,6 +49,7 @@ export class CompletionError extends Error {
     readonly kind: "cancelled" | "transport" | "invalid-response",
     message: string,
     options?: ErrorOptions,
+    readonly httpStatus?: number,
   ) {
     super(message, options);
   }
@@ -65,6 +73,38 @@ function transientNetworkError(error: unknown) {
   return record(cause) && typeof cause.code === "string" && transientNetworkCodes.has(cause.code);
 }
 
+async function requestError(response: Response, apiKey: string): Promise<string> {
+  const fallback = `DeepSeek HTTP ${response.status}`;
+  if (response.status !== 400 || !response.body) {
+    void response.body?.cancel().catch(() => {});
+    return response.status === 524 ? "模型网关等待上游响应超时（HTTP 524）" : fallback;
+  }
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let body = "";
+  let bytes = 0;
+  try {
+    for (;;) {
+      const chunk = await reader.read();
+      if (chunk.done) break;
+      bytes += chunk.value.byteLength;
+      if (bytes > 8192) return fallback;
+      body += decoder.decode(chunk.value, { stream: true });
+    }
+    const value: unknown = JSON.parse(body + decoder.decode());
+    if (!record(value) || !record(value.error) || typeof value.error.message !== "string") return fallback;
+    let detail = value.error.message;
+    if (apiKey) detail = detail.replaceAll(apiKey, "[已隐藏]");
+    detail = detail.replace(/[\s\p{Cc}]+/gu, " ").trim();
+    return detail ? `${fallback}：${detail.slice(0, 300)}` : fallback;
+  } catch {
+    return fallback;
+  } finally {
+    void reader.cancel().catch(() => {});
+    reader.releaseLock();
+  }
+}
+
 export function createDeepSeekClient(options: {
   endpoint: string;
   apiKey: string;
@@ -81,9 +121,13 @@ export function createDeepSeekClient(options: {
     maxTokens,
     fetch: send = fetch,
   } = options;
-  const complete: Complete = async ({ messages, tools, signal, onText, jsonObject, finalReplyOnly }) => {
+  const complete: Complete = async ({ messages, tools, signal, onText, jsonObject, finalReplyOnly, modelOptions }) => {
     try {
       signal.throwIfAborted();
+      const requestThinking = modelOptions?.thinking ?? thinking;
+      const requestMaxTokens = modelOptions?.maxTokens === undefined || maxTokens === undefined
+        ? modelOptions?.maxTokens ?? maxTokens
+        : Math.min(maxTokens, modelOptions.maxTokens);
       const response = await send(endpoint, {
         method: "POST",
         headers: {
@@ -97,17 +141,18 @@ export function createDeepSeekClient(options: {
           stream: true,
           ...(tools.length ? { tools, ...(finalReplyOnly ? { tool_choice: "none" } : {}) } : {}),
           ...(jsonObject ? { response_format: { type: "json_object" } } : {}),
-          ...(thinking === undefined
+          ...(requestThinking === undefined
             ? {}
-            : { thinking: { type: thinking ? "enabled" : "disabled" } }),
-          ...(maxTokens === undefined ? {} : { max_tokens: maxTokens }),
+            : { thinking: { type: requestThinking ? "enabled" : "disabled" } }),
+          ...(requestMaxTokens === undefined ? {} : { max_tokens: requestMaxTokens }),
         }),
       });
       if (!response.ok) {
-        void response.body?.cancel().catch(() => {});
         throw new CompletionError(
           "transport",
-          `DeepSeek HTTP ${response.status}`,
+          await requestError(response, apiKey),
+          undefined,
+          response.status,
         );
       }
       const result = await readCompletion(response, signal, onText, jsonObject);
@@ -262,7 +307,7 @@ async function readCompletion(
     reader.releaseLock();
   }
   if (!done) invalid("模型流缺少结束标记");
-  if (finish === "length") invalid("模型输出被截断，请检查 MODEL_MAX_TOKENS；本次请求不会自动重发。");
+  if (finish === "length") invalid("模型输出被截断，请检查步骤的输出预算和 MODEL_MAX_TOKENS。本次请求不会自动重发。");
   const assistant = {
     role: "assistant" as const,
     ...(reasoning === undefined ? {} : { reasoning_content: reasoning }),

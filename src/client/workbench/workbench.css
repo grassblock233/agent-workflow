@@ -47,6 +47,16 @@
 .wb-picker{display:flex;align-items:center;flex-wrap:wrap;gap:6px;padding:5px;border:1px solid var(--line);border-radius:10px;background:#0b131d;font-size:11px;color:var(--muted)}
 .wb-picker button{padding:4px 7px}
 
+@media (min-width: 791px) {
+    .wb-sidebar { min-height: 0; }
+    .wb-sidebar-body {
+        margin-inline-end: 6px;
+        padding-inline-end: 8px;
+        overscroll-behavior-y: contain;
+        scrollbar-width: thin;
+        scrollbar-color: var(--muted) transparent;
+    }
+}
 
 .wb-sidebar-resize{grid-column:1;grid-row:1;justify-self:end;align-self:stretch;position:relative;z-index:5;width:12px;margin-inline-end:-6px;cursor:col-resize;touch-action:none;user-select:none}
 .wb-sidebar-resize::before,.wb-sidebar-resize::after{content:"";position:absolute;left:50%;transform:translateX(-50%);pointer-events:none}

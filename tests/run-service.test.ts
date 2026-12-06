@@ -7,8 +7,9 @@ import {dependencyURL, download} from '../src/server/runs/dependency.ts';
 import {Service} from '../src/server/runs/service.ts';
 import {Records, readSpec} from '../src/server/runs/storage.ts';
 import type {LogEntry} from '../src/server/runs/log-types.ts';
+import {scopedAnalysisVersion} from '../src/server/runs/types.ts';
 import {files, git} from '../src/server/runs/worktree.ts';
-import type {Complete, Completion} from '../src/server/workflow/index.ts';
+import {CompletionError, type Complete, type Completion, type RunSnapshot} from '../src/server/workflow/index.ts';
 
 function folder(t: TestContext) {
   const root = mkdtempSync(join(tmpdir(), 'weave-test-'));
@@ -31,7 +32,7 @@ test('主持人批量澄清：保存草稿、取消、重启后原调用收到�
   let calls=0;
   const model:Complete=async({messages})=>{
     if (++calls===1) return {kind:'tools',message:{role:'assistant',content:null,reasoning_content:'PRIVATE-TRACE',tool_calls:[{id:'batch',type:'function',function:{name:'ask_user',arguments:JSON.stringify({question:'确认范围',items})}}]}};
-    if(calls===2){assert.match(String(messages.at(-1)?.content),/部署方式：本地.*交付内容：容器/s);return reply({brief:'已确认'});}
+    if(calls===2){assert.match(String(messages.at(-1)?.content),/部署方式：本地.*交付内容：容器/s);return reply({brief:'已确认',scope:'complex'});}
     throw new Error('fixture ends after clarification');
   };
   let service=new Service(db,model);const ws=service.bind(root);assert.deepEqual(service.bind(root),ws);
@@ -89,7 +90,7 @@ test('需求讨论保留发言顺序和裁决，恢复后经独立审查发布�
 
     let service = new Service(db, model, () => { throw new Error('Fixture is not a Git worktree'); });
     const {workspaceId} = service.bind(root);
-    const {runId} = service.start({workspaceId, kind: 'analysis', input: {text: '详细要求'}});
+    const {runId} = service.start({workspaceId, kind: 'analysis', graphVersion: 'analysis-default-1', input: {text: '详细要求'}});
     assert.equal((await wait(service, runId)).status, 'waiting');
     const before = service.analysisConversation(service.run(runId));
     assert.ok(sawPriorSpeech);
@@ -165,6 +166,161 @@ test('需求讨论保留发言顺序和裁决，恢复后经独立审查发布�
   }
 });
 
+type AnalysisInput = {
+  text?: string;
+  brief?: {draft?: string; issues?: string[]};
+  draft?: string;
+  actors?: {id: string}[];
+  topic?: string;
+  history?: {text: string}[];
+  summaries?: {topic: string; conclusion: string}[];
+  decisions?: {topic: string; conclusion: string}[];
+  revision?: {draft: string; issues: string[]};
+  answers?: {answer: string}[];
+};
+
+function analysisFixture(scope: 'simple' | 'complex', blockerCount = 0, ruling = false) {
+  const draft = '# 设计规格\n\n单页展示鹈鹕骑自行车，支持离线打开。';
+  const calls: {prompt: string; input: AnalysisInput; tools: string[]}[] = [];
+  let verdicts = 0;
+  const model: Complete = async ({messages, modelOptions, tools}) => {
+    const prompt = String(messages[0].content);
+    const input: AnalysisInput = JSON.parse(String(messages[1].content));
+    calls.push({prompt, input, tools: tools.map(tool => tool.function.name)});
+    assert.equal(modelOptions?.thinking, false);
+    assert.ok(modelOptions?.maxTokens);
+    assert.ok(JSON.stringify(messages).length <= modelOptions.maxInputCharacters!);
+    if (prompt.includes('整理需求')) return reply({brief: '需求已明确', scope});
+    if (prompt.includes('列出待决议题')) {
+      const topics = scope === 'complex' && !input.brief?.draft ? ['插画构图', '离线可用'] : ['综合核对'];
+      return reply({topics, agents: ['first', 'second'].map(id => ({id, role: id, prompt: '聚焦交付', task: '验证结果'}))});
+    }
+    if (prompt.includes('按发言先后')) return reply({speakers: input.actors!.map(a => a.id)});
+    if (prompt.includes('回应此议题')) {
+      return reply({text: input.history?.length ? '同意并补充' : `RAW_SPEECH:${input.topic}`});
+    }
+    if (prompt.includes('判断分歧')) {
+      return ruling && !input.brief?.draft && !input.brief?.issues
+        ? reply({converged: false, summary: '交付方式影响离线可用', options: ['单文件', '多个文件']})
+        : reply({converged: true, summary: `DECISION:${input.topic}`});
+    }
+    if (prompt.includes('记录用户裁决')) return reply({summary: '使用单文件'});
+    if (prompt.includes('撰写可直接交接')) return reply({markdown: draft});
+    assert.match(prompt, /对应要求、草案缺口和用户可观察的影响/);
+    const passed = ++verdicts > blockerCount;
+    return reply({passed, issues: passed ? [] : ['BLOCKER: 补充离线打开的验收步骤'], suggestions: ['可换配色']});
+  };
+  return {calls, model, draft};
+}
+
+test('新默认简单需求用十三步完成两场互相回应的群聊并发布规格', async t => {
+  const root = folder(t), db = new Records(':memory:');
+  t.after(() => db.db.close());
+  const {model, calls, draft} = analysisFixture('simple');
+  const service = new Service(db, model);
+  const {workspaceId} = service.bind(root);
+  const {runId, graphVersion} = service.start({workspaceId, kind: 'analysis', input: {text: '我需要写一个鹈鹕骑自行车的网页'}});
+  const done = await wait(service, runId);
+  assert.equal(graphVersion, scopedAnalysisVersion);
+  assert.equal(done.phase, 'published', done.error);
+  assert.equal(calls.length, 13);
+  assert.deepEqual(calls.filter(call => call.tools.length).map(call => call.tools), [['ask_user']]);
+  assert.equal(readSpec(db, workspaceId, root, done.specRef!), draft);
+  const secondSpeeches = calls.filter(call => call.prompt.includes('回应此议题') && call.input.history?.length);
+  assert.equal(secondSpeeches.length, 2);
+  assert.ok(secondSpeeches.every(call => call.input.history![0].text.startsWith('RAW_SPEECH:')));
+  const conversation = service.analysisConversation(done);
+  assert.equal(conversation.discussion.filter(event => event.kind === 'selection').length, 2);
+  assert.match(conversation.discussion.at(-1)!.text!, /可选建议.*可换配色/s);
+  assert.equal(conversation.draft, undefined);
+});
+
+test('复杂需求保留议题结论，完整发言留在会话中', async t => {
+  const root = folder(t), db = new Records(':memory:');
+  t.after(() => db.db.close());
+  const {model, calls} = analysisFixture('complex');
+  const service = new Service(db, model);
+  const {workspaceId} = service.bind(root);
+  const {runId} = service.start({workspaceId, kind: 'analysis', input: {text: '需要插画，同时支持离线打开'}});
+  const done = await wait(service, runId);
+  assert.equal(done.phase, 'published', done.error);
+  const secondTopicCalls = calls.filter(call => call.input.topic === '离线可用');
+  assert.equal(secondTopicCalls.length, 4);
+  assert.ok(secondTopicCalls.every(call => call.input.summaries?.[0].conclusion === 'DECISION:插画构图'));
+  assert.ok(secondTopicCalls.every(call => !JSON.stringify(call.input).includes('RAW_SPEECH:插画构图')));
+  const downstream = calls.filter(call => call.input.draft || call.input.brief?.draft && !call.input.topic || call.prompt.includes('撰写可直接交接'));
+  assert.ok(downstream.length >= 3);
+  assert.ok(downstream.every(call => !JSON.stringify(call.input).includes('RAW_SPEECH:')));
+  assert.ok(service.analysisConversation(done).discussion.some(event => event.text === 'RAW_SPEECH:插画构图'));
+});
+
+test('轻量群聊的一轮真实分歧进入用户裁决', async t => {
+  const root = folder(t), db = new Records(':memory:');
+  t.after(() => db.db.close());
+  const {model, calls} = analysisFixture('simple', 0, true);
+  const service = new Service(db, model);
+  const {workspaceId} = service.bind(root);
+  const {runId} = service.start({workspaceId, kind: 'analysis', input: {text: '设计离线插画网页'}});
+  assert.equal((await wait(service, runId)).status, 'waiting');
+  const [question] = service.questions(runId);
+  assert.deepEqual(question.items?.[0].options, ['单文件', '多个文件']);
+  service.answer(runId, question.id, [{option: 0}]);
+  const done = await wait(service, runId);
+  assert.equal(done.phase, 'published', done.error);
+  const drafting = calls.find(call => call.prompt.includes('撰写可直接交接'))!;
+  assert.match(JSON.stringify(drafting.input.answers), /单文件/);
+  assert.ok(service.analysisConversation(done).discussion.some(event => event.kind === 'ruling'));
+});
+
+test('一次定向修订后仍有阻塞时保留草案，重启后只按用户选择继续', async t => {
+  const root = folder(t), db = new Records(':memory:');
+  t.after(() => db.db.close());
+  for (const option of [0, 1]) {
+    const {model, calls, draft} = analysisFixture('simple', 2);
+    let service = new Service(db, model);
+    const {workspaceId} = service.bind(root);
+    const {runId} = service.start({workspaceId, kind: 'analysis', input: {text: '提供可离线打开的网页'}});
+    const waiting = await wait(service, runId);
+    assert.equal(waiting.status, 'waiting', waiting.error);
+    assert.equal(waiting.round, 2);
+    assert.equal(waiting.specRef, undefined);
+    assert.equal(waiting.handoff, undefined);
+    assert.equal(calls.length, 26);
+    assert.equal(service.analysisConversation(waiting).draft, draft);
+    const revisions = calls.filter(call => call.input.revision);
+    assert.ok(revisions.every(call => call.input.revision?.draft === draft && call.input.revision.issues[0].startsWith('BLOCKER:')));
+    assert.ok(revisions.every(call => !JSON.stringify(call.input).includes('RAW_SPEECH:')));
+    const [question] = service.questions(runId);
+    assert.equal(question.purpose, 'analysis-revision');
+    assert.throws(() => service.answer(runId, question.id, [{custom: '再修订一轮'}]), /请选择/);
+    service = new Service(db, model);
+    service.recover();
+    assert.equal((await wait(service, runId)).status, 'waiting');
+    assert.equal(calls.length, 26);
+    assert.equal(service.questions(runId)[0].id, question.id);
+    service.answer(runId, question.id, [{option}]);
+    const done = await wait(service, runId);
+    assert.equal(done.status, 'completed', done.error);
+    assert.equal(calls.length, option === 0 ? 39 : 26);
+    assert.equal(Boolean(done.specRef), option === 0);
+    assert.equal(service.analysisConversation(done).draft, option === 0 ? undefined : draft);
+    assert.ok(calls.every(call => !JSON.stringify(call.input.answers ?? []).includes('再修订一轮')));
+  }
+});
+
+test('新默认输入超预算时在请求模型前停止，并保留完整原始需求', async t => {
+  const root = folder(t), db = new Records(':memory:');
+  t.after(() => db.db.close());
+  const service = new Service(db, async () => assert.fail('超预算不能发往模型'));
+  const {workspaceId} = service.bind(root);
+  const text = '需求'.repeat(32_000);
+  const {runId} = service.start({workspaceId, kind: 'analysis', input: {text}});
+  const failed = await wait(service, runId);
+  assert.equal(failed.status, 'failed');
+  assert.match(failed.error!, /超出长度预算/);
+  assert.equal(service.analysisConversation(failed).request, text);
+});
+
 test('执行日志关联节点任务、Shell 审批与工具结果', async t => {
   const root = realpathSync.native(folder(t));
   const output: {runId: string; entry: LogEntry}[] = [];
@@ -204,6 +360,144 @@ test('执行日志关联节点任务、Shell 审批与工具结果', async t => 
   assert.ok(second.some(e => e.kind === 'tool' && e.callId === 'allowed' && e.state === 'done' && e.exitCode === 0));
   assert.ok(second.some(e => e.kind === 'tool' && e.callId === 'denied' && e.state === 'failed'));
   assert.ok(second.some(e => e.kind === 'node' && e.state === 'failed' && e.detail === '测试中的节点失败'));
+});
+
+test('执行在旧 HTTP 524 和审查 HTTP 400 后从检查点继续，保留工具结果与合入提交', async t => {
+  const root = realpathSync.native(folder(t));
+  const logs: LogEntry[] = [];
+  const db = new Records(':memory:', (_, entry) => logs.push(entry));
+  git(root, ['init', '-q']);
+  git(root, ['commit', '--allow-empty', '-m', 'Baseline']);
+  let planning = 0, requestsAfterTool = 0, inspections = 0;
+  const model: Complete = async ({messages}) => {
+    const prompt = String(messages[0].content);
+    if (prompt.includes('编排；阻塞')) {
+      planning++;
+      return reply({checks: ['页面存在'], tasks: [
+        {id: 'page', role: '执行者', prompt: '执行', task: '写入页面', deps: []}
+      ]});
+    }
+    if (prompt.includes('汇总提交')) return reply({summary: '页面已合入'});
+    if (prompt.includes('独立审查实际代码')) {
+      if (++inspections === 1) throw new CompletionError('transport', 'DeepSeek HTTP 400：Invalid request', undefined, 400);
+      const {checks} = JSON.parse(String(messages[1].content));
+      return reply({items: checks.map((check: string) => ({check, passed: true, evidence: '已核对文件'})), issues: [], noTestsReason: '静态页面'});
+    }
+    assert.match(prompt, process.platform === 'win32' ? /Windows cmd\.exe/ : /POSIX \/bin\/sh/);
+    if (messages.at(-1)?.role !== 'tool') return {kind: 'tools', message: {
+      role: 'assistant', content: null, tool_calls: [
+        {id: 'write', type: 'function', function: {name: 'write_file', arguments: JSON.stringify({path: 'hello.html', content: 'hello world'})}},
+        {id: 'check', type: 'function', function: {name: 'shell', arguments: JSON.stringify({command: 'echo verify', reason: '检查现场'})}}
+      ]
+    }};
+    assert.match(String(messages.at(-1)?.content), /verify/);
+    if (++requestsAfterTool === 1) throw new CompletionError('transport', 'DeepSeek HTTP 524');
+    return reply({summary: '页面已写入', checks: ['文件存在']});
+  };
+  let service = new Service(db, model);
+  const {workspaceId} = service.bind(root);
+  const {specRef} = service.importSpec(workspaceId, '# 页面');
+  const {runId} = service.start({workspaceId, kind: 'execution', input: {specRef}});
+  t.after(() => {
+    const dirs = db.prefix<string>('value', runId + '/').filter(value => typeof value === 'string' && /[\\/]weave-task-[^\\/]+$/.test(value));
+    db.db.close();
+    for (const dir of new Set(dirs)) rmSync(dir, {recursive: true, force: true});
+  });
+  assert.equal((await wait(service, runId)).status, 'waiting');
+  const [approval] = service.questions(runId);
+  service.answer(runId, approval.id, {allow: true});
+  const failed = await wait(service, runId);
+  assert.equal(failed.status, 'failed');
+  assert.equal(failed.error, 'DeepSeek HTTP 524');
+  assert.equal(service.canResumeExecution(failed), true);
+  assert.equal(failed.mergedCommit, undefined);
+  service = new Service(db, model);
+  await service.resume(runId);
+  const failedReview = await wait(service, runId);
+  assert.equal(failedReview.phase, 'merged_pending_review');
+  assert.ok(failedReview.mergedCommit);
+  assert.equal(failedReview.error, 'DeepSeek HTTP 400：Invalid request');
+  assert.equal(service.canResumeExecution(failedReview), true);
+  service = new Service(db, model);
+  await service.resume(runId);
+  const done = await wait(service, runId);
+  const trees = db.prefix<RunSnapshot>('host', runId + '/');
+  assert.ok(trees.some(snapshot => snapshot.toolResults.length === 2));
+  assert.equal(done.phase, 'delivered', done.error);
+  assert.equal(done.error, undefined);
+  assert.equal(planning, 1);
+  assert.equal(requestsAfterTool, 2);
+  assert.equal(inspections, 2);
+  assert.equal(done.mergedCommit, failedReview.mergedCommit);
+  assert.equal(readFileSync(join(root, 'hello.html'), 'utf8'), 'hello world');
+  assert.equal(logs.filter(entry => entry.kind === 'tool' && entry.tool === 'shell' && entry.state === 'done').length, 1);
+  assert.equal(service.canResumeExecution(done), false);
+});
+
+test('历史返工任务从 prompt 补齐职责并续跑，非阻塞建议不触发下一轮', async t => {
+  const root = realpathSync.native(folder(t)), db = new Records(':memory:');
+  git(root, ['init', '-q']);
+  git(root, ['commit', '--allow-empty', '-m', 'Baseline']);
+  let plans = 0, inspections = 0, writes = 0;
+  const model: Complete = async ({messages}) => {
+    const prompt = String(messages[0].content), input = JSON.parse(messages[1].content!);
+    if (prompt.includes('编排；阻塞')) {
+      plans++;
+      return input.round === 1
+        ? reply({checks: ['内容正确'], tasks: [{id: 'page', role: '执行者', prompt: '执行', task: '写入页面', deps: []}]})
+        : reply({checks: ['内容正确'], tasks: [{id: 'fix', role: '执行者', prompt: '', deps: []}]});
+    }
+    if (prompt.includes('汇总提交')) return reply({summary: '页面已合入'});
+    if (prompt.includes('独立审查实际代码')) {
+      inspections++;
+      assert.match(input.diff, /new file mode/);
+      return reply({
+        items: input.checks.map((check: string) => ({check, passed: true, evidence: '已核对页面'})),
+        issues: input.round === 1 ? ['正文还有额外字符'] : [],
+        suggestions: ['可以补充渲染截图'],
+        noTestsReason: '静态页面'
+      });
+    }
+    if (input.round === 2) assert.equal(input.task, '修复正文');
+    if (messages.at(-1)?.role !== 'tool') {
+      writes++;
+      return {kind: 'tools', message: {role: 'assistant', content: null, tool_calls: [
+        {id: 'write', type: 'function', function: {name: 'write_file',
+          arguments: JSON.stringify({path: 'hello.html', content: input.round === 1 ? 'hello world!' : 'hello world'})}}
+      ]}};
+    }
+    return reply({summary: '页面已写入', checks: ['文件存在']});
+  };
+  let service = new Service(db, model);
+  const {workspaceId} = service.bind(root);
+  const {specRef} = service.importSpec(workspaceId, '# 页面');
+  const {runId} = service.start({workspaceId, kind: 'execution', input: {specRef}});
+  t.after(() => {
+    const dirs = db.prefix<string>('value', runId + '/').filter(value => typeof value === 'string' && /[\\/]weave-task-[^\\/]+$/.test(value));
+    db.db.close();
+    for (const dir of new Set(dirs)) rmSync(dir, {recursive: true, force: true});
+  });
+  const stopped = await wait(service, runId);
+  assert.equal(stopped.error, '需要非空文本');
+  assert.equal(stopped.phase, 'repairing');
+  assert.equal(service.canResumeExecution(stopped), false);
+  assert.equal(readFileSync(join(root, 'hello.html'), 'utf8'), 'hello world!');
+
+  // Historical checkpoint: the planner saved the full task in prompt, without task.
+  db.put('value', runId + '/reply/exec/2/plan', {
+    checks: ['内容正确'], tasks: [{id: 'fix', role: '执行者', prompt: '修复正文', deps: []}]
+  });
+  service = new Service(db, model);
+  assert.equal(service.canResumeExecution(stopped), true);
+  await service.resume(runId);
+  const done = await wait(service, runId);
+  assert.equal(done.phase, 'delivered', done.error);
+  assert.equal(done.round, 2);
+  assert.deepEqual(done.review && (done.review as {suggestions: string[]}).suggestions, ['可以补充渲染截图']);
+  assert.equal(plans, 2);
+  assert.equal(inspections, 2);
+  assert.equal(writes, 2);
+  assert.equal(readFileSync(join(root, 'hello.html'), 'utf8'), 'hello world');
 });
 
 test('终端日志在提交后输出，回滚和重复事件不输出', t => {

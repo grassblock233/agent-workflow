@@ -21,6 +21,8 @@ flowchart TD
 
 [服务入口](../src/server/index.ts)在一个 Node.js / TypeScript 进程内装配 Express、模型客户端与 SQLite 存储。`Service` 管理工作区、图版本、业务运行、问答和工具请求；`Context` 为单次业务运行提供阶段更新、步骤检查点和 Agent 调用。前端通过 HTTP 轮询已提交的业务状态，而不是订阅模型 token 流。
 
+模型客户端直接请求 `DEEPSEEK_BASE_URL` 指定的完整地址，不追加路径；`DEEPSEEK_MODEL` 设置请求中的模型 ID，留空时使用 `deepseek-flash`。配置见[环境变量示例](../.env.example)。
+
 业务 `Diagram` 描述画布节点、连线、角色、提示词和任务配置。业务层读取其配置，例如执行任务的依赖；发布、独立审查和交付等强制关口仍由[业务编排](../src/server/runs/workflows.ts)控制。编辑画布不会把这些关口改成可自由跳过的路由。
 
 宿主 `Graph` 是由 TypeScript 定义的可执行契约，包含节点输入校验、结果解析和按 `outcome` 选择的路由。业务主链路由 `analysis` 或 `execution` 推进；每次需要 Agent 时，[业务服务](../src/server/runs/service.ts)为该次调用构造单节点宿主图。因此一个业务 `runId` 对应多次宿主调用，不能用宿主运行结束来判断规格发布或代码交付。宿主自身支持的完整组图能力见 §5。
@@ -29,7 +31,9 @@ flowchart TD
 
 ### 2.1 需求分析
 
-`analysis` 接收需求文本，普通可写目录即可启动。主持人仅在关键信息不足时提问，随后按议题逐一点名。整组发言计一轮，每个议题默认最多三轮；到上限仍未收敛时等待用户裁决。生成草稿后独立审查，打回则重回澄清，已提交答复可以复用。
+`analysis` 接收需求文本，普通可写目录即可启动。默认图 `analysis-default-2` 依次进行澄清、设计群聊、草稿、独立审查群聊和最终裁决。简单需求每场讨论一个议题，两位顾问依次发言一轮；复杂需求每场最多四个议题，每个议题最多三轮，每轮至少两位顾问发言。一次点名计一轮，末轮仍有需用户决定的分歧时进入问答。模型读取当前轮发言和已定事项，完整发言保存在会话中。已有运行与自定义图继续使用各自保存的版本。
+
+默认图首次审查退回时自动定向修订一次。从第二轮起，每次退回都由用户选择追加一轮或结束分析；退回稿可通过 `conversation.draft` 查看，剩余阻塞项见公开审查裁决。选择结束时，运行以 `status: completed`、`phase: reviewing` 结束，不发布规格。
 
 阶段为 `clarifying`、`discussing`、`reviewing`、`published`。审查通过才发布正式规格并返回 `specRef`。未选择 `autoExecute` 的运行止于规格发布；选择联动时，启动分析就须满足 §2.2 的 Git 前提。发布后若交接失败，规格仍有效；重试交接不会重新发布，同一运行成功交接始终指向同一个下游运行。
 
@@ -40,6 +44,8 @@ flowchart TD
 业务层将规格编排为无环任务依赖，按批并行执行前置结果已齐备的任务。各 Agent 在专属 worktree 中工作，后继任务可使用前置任务的提交。汇总者先在工作树处理能解决的冲突；需要人工决策时，问题会给出对应工作树位置。
 
 阶段为 `planning`、`executing`、`merging`、`merged_pending_review`、`repairing`、`delivered`。`merged_pending_review` 表示代码已合入用户工作区，尚未验收。审查者在受审提交的独立工作树核对验收项；仓库根目录声明的适用 Node、Cargo 或 Go 测试须有对应命令的实际成功记录。必要检查未通过、缺少证据或工作区与受审提交不一致，都不能宣告交付。审查未通过可进入修复轮；只有 `status: completed` 且 `phase: delivered` 表示交付，`review.reviewedCommit` 标识受审提交。
+
+审查结果的 `issues` 是触发返工的阻塞项，`suggestions` 是不阻止交付的建议。
 
 ### 2.3 状态、轮次和图版本
 
@@ -54,6 +60,8 @@ flowchart TD
 [存储层](../src/server/runs/storage.ts)用 SQLite 保存运行元数据、输入快照、问答、宿主快照、工具结果和操作意图，并以独立日志表提供游标查询。重启需使用同一 `DATA_PATH`；同一数据库只由一个后端进程推进。工作区 `.weave/specs/<specId>/<version>.md` 保存规格正文，`.weave/graphs/` 保存物化图和节点文件，`.weave/runs/` 保存部分运行节点文件；Git 记录任务提交和受审提交。外部修改已登记的规格会使读取或执行启动返回 `409`；使用修改稿时，重新导入正文取得新的 `specRef`。
 
 恢复复用已提交的结果。若有外部操作意图或模型请求启动记录，却无法确认结果，运行进入 `interrupted`，不自动重放；重新发起模型请求可能重复计费。工作树分支、提交或用户文件与预期不符时不强制覆盖。取消停止后续推进，不回滚已合入文件，也不等于清理 worktree。临时工作树可能保留冲突或验收证据，清理前可用 `git worktree list` 核对。
+
+执行运行因模型网关 HTTP 400 或 524 失败，且有可重试的模型检查点时，可以由用户显式续跑，已完成的步骤、工具结果和审批仍从记录恢复。返工编排因缺少 `task` 文本失败，但已保存的编排结果含可用的 `prompt` 职责时，也可从该结果续跑。两种情况下，运行查询返回 `canResume: true`。
 
 ### 3.2 工作区与工具权限
 
@@ -90,7 +98,7 @@ flowchart TD
 | --- | --- |
 | `POST /runs` | 请求顶层含 `workspaceId,kind,input`，可选 `graphVersion,graphRevision`。分析的 `input` 为 `{text,autoExecute?}`（省略时不联动）；执行的 `input` 为 `{specRef}`。返回 `202 {runId,status,graphVersion}`，表示已接受调度，不是交付。图版本不存在或不属于该工作区和类型时返回 `404`；Git 前提不满足、图文件修订或规格摘要不匹配时返回 `409`。启动条件见 §2。 |
 | `GET /analysis-sessions` | `200 [{workspaceId,path,runs:[{id,text}]}]`；只列需求分析会话，新的会话在前。 |
-| `GET /runs/:id` | `200`，返回 `runId,workspaceId,kind,status,phase,round,revision,graphVersion`，以及已有的 `specRef,handoff,mergedCommit,review,error`。需求分析另有 `conversation`，其中 `discussion[].order`、`questions[].order` 与 `answerOrder` 使用同一 SQLite 插入顺序，不是时间戳。 |
+| `GET /runs/:id` | `200`，返回 `runId,workspaceId,kind,status,phase,round,revision,graphVersion`，以及已有的 `specRef,handoff,mergedCommit,review,error`。可续跑的失败执行另有 `canResume: true`，见 §3.1。需求分析另有 `conversation`，其中 `discussion[].order`、`questions[].order` 与 `answerOrder` 使用同一 SQLite 插入顺序，不是时间戳。 |
 | `GET /runs/:id/graph` | `200`，返回 `graphVersion,revision,maxRoundsPerTopic,nodes,edges,agents,instances`，有记录时附 `positions` 与按轮次划分的任务 `rounds`。节点含 `id,kind,agentId?,state`，边含 `from,to,outcome?`，角色含 `id,role,prompt,task`。`instances` 区分同一模板在不同轮次的调用，不返回私有消息。 |
 | `GET /runs/:id/logs?after=…` | `200 {entries,more,status}`；`after` 默认为 `0`，必须是非负安全整数的十进制字符串，否则返回 `400`。每页最多 100 条，按日志 `id` 递增、只取 `id > after`；用最后一条的 `id` 作为下一页游标。`more` 表示是否还有已写入的后续条目。 |
 
@@ -101,11 +109,11 @@ flowchart TD
 | `GET /runs/:id/questions` | `200`，返回未答问题数组。条目以 `id,runId,kind,question` 标识，选择题可含 `items,draft`；审批为 `tool_approval`，含相应的 Agent、调用、命令与目录或 URL 与目标路径等上下文。 |
 | `POST /runs/:id/questions/:qid/draft` | 请求 `{index,answers}`，返回 `204`。仅适用未关闭的多项业务问题；`index` 从零起算且须在题目范围内，`answers` 与问题数等长，当前位置之前必须已有有效答案，未答项为 `null`。无效草稿返回 `422`，问题不可编辑返回 `409`。 |
 | `POST /runs/:id/questions/:qid/answer` | 请求 `{answer}`，返回 `204`。普通业务问题用文本，多项问题用完整答案数组，审批用 `{allow:true}` 或 `{allow:false}`。重复答复或问题已关闭返回 `409`；无效答案返回 `422`。 |
-| `POST /runs/:id/resume` | 请求 `{}`，返回 `204`。用于续跑已取消的需求分析会话；复用已完成步骤，未知结果按 §3.1 处理。 |
+| `POST /runs/:id/resume` | 请求 `{}`，返回 `204`。可续跑已取消的需求分析会话，或带 `canResume: true` 的执行运行；不符合续跑条件或运行修订已改变时返回 `409`。恢复规则见 §3.1。 |
 | `POST /runs/:id/handoff` | 请求 `{}`，重试已选联动且已发布规格的分析运行。返回 `200 {status:"started",runId}` 或 `200 {status:"failed",error}`；没有可交接规格返回 `409`。 |
 | `POST /runs/:id/cancel` | 请求 `{}`，返回 `204`；取消语义见 §3.1。 |
 
-需求主持人的多项 `ask_user` 参数为 `{question,items:[{question,options:["选项 A","选项 B"]}]}`。每项答案为 `{option:0}`（从零起算）或 `{custom:"其他方案"}`。正式提交不允许遗漏、越界或空白自定义项。Shell 审批可显示 `agentId,taskId,callId,command,cwd,reason,requestedScope`，下载审批显示 `url,path` 等字段；权限边界见 §3.2。
+需求主持人的多项 `ask_user` 参数为 `{question,items:[{question,options:["选项 A","选项 B"]}]}`。每项答案为 `{option:0}`（从零起算）或 `{custom:"其他方案"}`，但 `purpose: analysis-revision` 的运行控制问题只接受选项。正式提交不允许遗漏、越界或不合法的自定义项。Shell 审批可显示 `agentId,taskId,callId,command,cwd,reason,requestedScope`，下载审批显示 `url,path` 等字段；权限边界见 §3.2。
 
 ## 5. TypeScript 宿主参考
 

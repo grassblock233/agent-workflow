@@ -3,7 +3,7 @@
   --mint: #454545;
   --text: #222;
   --muted: #666;
-  color-scheme: light;
+  color-scheme: light dark;
   background: white;
   color: #222;
 }
@@ -194,6 +194,8 @@
   .chat-history {
     max-height: 25dvh;
     overflow: auto;
+    scrollbar-width: thin;
+    scrollbar-color: var(--muted) transparent;
   }
   .chat-workbench .wb-stream {
     min-height: 0;
@@ -207,7 +209,8 @@
 }
 .chat-workbench .wb-workspace-summary,
 .chat-workbench .wb-chip,
-.chat-workbench .wb-brand-mark {
+.chat-workbench .wb-brand-mark,
+.chat-workbench .wb-picker {
   background: #f3f3f3;
   color: #333;
   border-color: #ddd;
@@ -292,4 +295,94 @@
     animation: chat-menu-enter 150ms var(--chat-ease-out);
   }
   @keyframes chat-menu-enter { from { opacity: 0; transform: translateY(-3px) scale(.98); } to { opacity: 1; transform: none; } }
+}
+
+@media (prefers-color-scheme: dark) {
+  .wb.chat-workbench {
+    --line: #424242;
+    --mint: #ededed;
+    --text: #ededed;
+    --muted: #b6b6b6;
+    --ink: #ededed;
+    --surface: #222;
+    --field: #191919;
+    color: #ededed;
+    background: #181818;
+  }
+  .chat-workbench .wb-sidebar,
+  .chat-workbench .wb-workspace-summary,
+  .chat-workbench .wb-chip,
+  .chat-workbench .wb-brand-mark,
+  .chat-workbench .wb-picker {
+    background: #202020;
+    color: #ededed;
+    border-color: #424242;
+  }
+  .chat-workbench .wb-main,
+  .chat-workbench .wb-top,
+  .chat-workbench .wb-analysis,
+  .chat-workbench .wb-stream {
+    background: #181818;
+    color: #ededed;
+  }
+  .chat-workbench :is(.wb-workspace-summary code,.wb-nav-label,.wb-nav-label span,.wb-sidebar-foot span:last-child,label,.wb-empty p,.wb-inspector-scroll,.chat-history h3) {
+    color: #b6b6b6;
+  }
+  .analysis-chat .wb-composer,
+  .chat-progress .wb-inspector,
+  .analysis-chat .answer-card {
+    background: #222;
+    color: #ededed;
+    border-color: #424242;
+  }
+  .analysis-chat .wb-composer textarea,
+  .analysis-chat input:not([type="radio"]) {
+    background: #191919;
+    color: #ededed;
+    border-color: #626262;
+  }
+  .analysis-chat .wb-bubble-row p,
+  .analysis-chat .wb-bubble-row.mine p {
+    background: #303030;
+    color: #ededed;
+  }
+  .analysis-chat .wb-bubble-label { color: #b6b6b6; }
+  .chat-workbench button {
+    color: #ededed;
+    background: #222;
+    border-color: #626262;
+  }
+  .chat-workbench .wb-primary {
+    color: #222;
+    background: #ededed;
+  }
+  .chat-workbench .wb-nav[aria-current],
+  .chat-workbench .chat-history button[aria-current=true] {
+    background: #303030;
+    color: #ededed;
+    box-shadow: inset 3px 0 #ededed;
+  }
+  .chat-history section button { background: transparent; }
+  .chat-workbench .answer-card label { color: #ededed; }
+  .chat-workbench .answer-card label:has(:checked),
+  .chat-workbench .answer-card label:has(input:checked) { background: #303030; }
+  .chat-workbench .answer-card input[type="radio"] { accent-color: #ededed; }
+  .chat-workbench .wb-empty-symbol { color: #ededed; background: #303030; }
+  .chat-workbench .wb-brand-mark span,
+  .chat-workbench .wb-dot { background: #b6b6b6; }
+  .chat-workbench :is(button, input, textarea, summary):focus-visible { outline-color: #ededed; }
+  .chat-workbench .chat-progress .wb-inspector { box-shadow: 0 8px 24px #0008; }
+  @media (hover: hover) and (pointer: fine) {
+    .wb.chat-workbench button:hover:not(:disabled) {
+      background: #303030;
+      color: #ededed;
+      border-color: #777;
+    }
+    .chat-workbench .wb-primary:hover:not(:disabled) {
+      background: #d8d8d8;
+      color: #181818;
+    }
+    .chat-workbench .chat-progress summary:hover,
+    .chat-workbench .answer-card:not(:disabled) label:hover { background: #383838; }
+  }
 }

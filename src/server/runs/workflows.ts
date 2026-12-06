@@ -3,7 +3,7 @@ import type { Context } from './service.ts';
 import { agent, validate } from './diagram.ts';
 import { publish } from './storage.ts';
 import { baseline, checkRoot, clean, commitWork, fastForward, git, head, integrate, tree, testCommands, files } from './worktree.ts';
-import { insist, obj, list, str, texts, ident, Wait, Interrupted, message, type Agent, type NodeKind } from './types.ts';
+import { insist, obj, list, str, texts, ident, Wait, Interrupted, message, scopedAnalysisVersion, type Agent, type NodeKind } from './types.ts';
 import type { Json } from '../workflow/index.ts';
 import {validQuestions} from '../../shared/conversation.ts';
 
@@ -38,22 +38,31 @@ type Line = {
   topic: string;
 };
 
-async function discuss(c: Context, pass: number, review: boolean, brief: unknown) {
+type DiscussionScope = 'simple' | 'complex';
+const reviewStandard = '只用用户明确要求、已确认决定和交付物正常使用所必需的条件判定阻塞。每个阻塞项说明对应要求、草案缺口和用户可观察的影响。可逆的实现偏好和非必要的精度放在建议中。';
+
+async function discuss(c: Context, pass: number, review: boolean, brief: unknown, scope?: DiscussionScope) {
   const kind = review ? 'review_participant' : 'participant',
     host = review ? 'review_host' : 'host',
     k = `${pass}/${host}`,
     preset = fixed(c, kind);
-  const agenda = await c.model(k + '/agenda', host, `列出待决议题，再按议程设计至少两种角色。${review ? '用短句写待核查的问题，不复述设计稿。' : '用短句写待决定的事项，不复述原需求。'}已有角色时沿用，id 用不同的英文字母开头标识。JSON 示例：{"topics":["离线时如何保存？"],"agents":[{"id":"ux","role":"体验顾问","prompt":"关注用户操作","task":"检查离线反馈"},{"id":"data","role":"数据顾问","prompt":"关注数据一致性","task":"检查离线保存"}]}`, {
+  const agendaContract = `列出待决议题，再按议程设计至少两种角色。${review ? '用短句写待核查的问题，不复述设计稿。' : '用短句写待决定的事项，不复述原需求。'}已有角色时沿用，id 用不同的英文字母开头标识。JSON 示例：{"topics":["离线时如何保存？"],"agents":[{"id":"ux","role":"体验顾问","prompt":"关注用户操作","task":"检查离线反馈"},{"id":"data","role":"数据顾问","prompt":"关注数据一致性","task":"检查离线保存"}]}`;
+  const agendaLimit = scope === 'simple' ? 1 : 4;
+  const agenda = await c.model(k + '/agenda', host, scope
+    ? `${agendaContract} 输出 ${scope === 'simple' ? '恰好 1 个统合议题和 2 位顾问' : '1–4 个议题和 2–3 位顾问'}。按交付风险组织议题，合并相关约束。角色的职责和提示词各写一句。${review ? reviewStandard : '优先解决影响交付物的选择，把容易调整的实现细节交给执行者。'}`
+    : agendaContract, {
     brief,
     preset
   });
   const topics = texts(agenda.topics);
   insist(topics.length, '议程为空');
+  insist(!scope || topics.length <= agendaLimit, `议程最多 ${agendaLimit} 项，请合并相关事项`);
   const actors = preset.length ? preset : list(agenda.agents).map(agent).map(a => ({
     ...a,
     id: `${review ? 'rev' : 'des'}${pass}_${a.id}`
   }));
   insist(actors.length >= 2 && new Set(actors.map(a => a.id)).size === actors.length, '群聊至少需要两个不同角色');
+  insist(!scope || actors.length <= (scope === 'simple' ? 2 : 3), '议程提供的顾问数量超限');
   group(c, kind, actors, actors.flatMap(a => [{
     from: host,
     to: a.id
@@ -66,46 +75,65 @@ async function discuss(c: Context, pass: number, review: boolean, brief: unknown
       topic: string;
       conclusion: string;
     }[] = [];
+  const roundLimit = scope === 'simple' ? 1 : c.template.maxRoundsPerTopic;
   for (const [i, topic] of topics.entries()) {
     let decision = '';
-    for (let round = 1; round <= c.template.maxRoundsPerTopic; round++) {
+    let openIssue: {summary: string; options: string[]} | undefined;
+    for (let round = 1; round <= roundLimit; round++) {
       const p = `${k}/${i}/${round}`,
+        turn: Line[] = [],
         input = {
           brief,
           topic,
           topicId: `${k}/${i}`,
           summaries,
-          history,
+          history: scope ? turn : history,
           round,
           actors: actors.map(a => ({
             id: a.id,
             role: a.role
-          }))
+          })),
+          ...(scope && openIssue ? {openIssue} : {})
         };
-      const selected = texts((await c.model(p + '/select', host, '按发言先后点名，只列输入中的角色 ID，不解释点名理由。JSON 示例：{"speakers":["角色ID"]}', input)).speakers);
+      const selection = '按发言先后点名，只列输入中的角色 ID，不解释点名理由。JSON 示例：{"speakers":["角色ID"]}';
+      const selected = texts((await c.model(p + '/select', host, scope
+        ? `${selection} ${scope === 'simple' ? '两位顾问都必须点名，让后发言者回应前一位。' : '每轮至少点名两位顾问，以便交叉核对。'}`
+        : selection, input)).speakers);
       insist(selected.length && new Set(selected).size === selected.length && selected.every(id => actors.some(a => a.id === id)), '点名必须来自本群且不重复');
+      insist(!scope || selected.length >= 2, '每轮至少需要两位顾问');
       for (const id of selected) {
-        const said = await c.model(p + '/' + id, id, '回应此议题和此前公开观点，返回 {text:"公开发言"}。', input);
-        history.push({
+        const speech = '回应此议题和此前公开观点，返回 {text:"公开发言"}。';
+        const said = await c.model(p + '/' + id, id, scope
+          ? `${speech} 最多三句话，提出一个具体方案或关键缺口。有同轮发言时，先回应其观点，再补充能改变决定的信息。${review ? reviewStandard : ''}`
+          : speech, input);
+        const line = {
           topic,
           round,
           speaker: id,
           text: str(said.text)
-        });
+        };
+        (scope ? turn : history).push(line);
       }
-      const vote = await c.model(p + '/decide', host, '判断分歧是否已解决。合并重复观点，不逐人转述发言。已收敛只写结论及必要条件；未收敛只写分歧与选择的影响，并列出至少两个可裁决的不同方案。JSON 示例：{"converged":false,"summary":"是否离线保存：本地暂存可离线编辑，但需要处理同步冲突。","options":["本地暂存后同步","仅在线保存"]}', input);
+      const decisionContract = '判断分歧是否已解决。合并重复观点，不逐人转述发言。已收敛只写结论及必要条件；未收敛只写分歧与选择的影响，并列出至少两个可裁决的不同方案。JSON 示例：{"converged":false,"summary":"是否离线保存：本地暂存可离线编辑，但需要处理同步冲突。","options":["本地暂存后同步","仅在线保存"]}';
+      const vote = await c.model(p + '/decide', host, scope
+        ? `${decisionContract} 仅在需要用户选择且选项会实质改变交付时返回未收敛。能由明确要求判定的草案缺口直接记入结论。低风险偏好由主持人决定。结论、分歧和选项均用短句。${review ? reviewStandard : ''}`
+        : decisionContract, input);
       insist(typeof vote.converged === 'boolean', '缺少收敛判断');
       const summary = str(vote.summary);
       if (vote.converged) {
         decision = summary;
         break;
       }
-      if (round === c.template.maxRoundsPerTopic) {
+      if (scope && round < roundLimit) {
+        insist(validQuestions([{question: topic, options: vote.options}]), '未收敛议题须提供可裁决的选项');
+        openIssue = {summary, options: texts(vote.options)};
+      }
+      if (round === roundLimit) {
         const question = `${topic}：${summary}`;
         const proposed = [{question, options:vote.options}];
         // Older cached decisions did not contain options. Offer the recorded
         // positions verbatim rather than inventing a preferred alternative.
-        const positions = [...new Set(history.filter(line=>line.topic===topic && line.round===round).map(line=>line.text))].slice(0,10);
+        const positions = [...new Set(input.history.filter(line=>line.topic===topic && line.round===round).map(line=>line.text))].slice(0,10);
         const answer = c.ask(p + '/ruling', {
           kind: 'business',
           agentId: host,
@@ -113,12 +141,13 @@ async function discuss(c: Context, pass: number, review: boolean, brief: unknown
           question
         });
         decision = '用户裁决：' + answer;
-        history.push({
+        const ruling = {
           topic,
           round,
           speaker: 'user',
           text: str(answer)
-        });
+        };
+        input.history.push(ruling);
         const wrap = await c.model(p + '/summary', host, '记录用户裁决，不得改变决定。只写决定及必要条件，不回顾讨论。JSON 示例：{"summary":"仅在线保存，断网时保留当前输入。"}', {
           ...input,
           decision
@@ -138,6 +167,7 @@ async function discuss(c: Context, pass: number, review: boolean, brief: unknown
 }
 
 export async function analysis(c: Context) {
+  if (c.r.graphVersion === scopedAnalysisVersion) return scopedAnalysis(c);
   const rounds: {
     brief: unknown;
     draft: string;
@@ -187,14 +217,65 @@ export async function analysis(c: Context) {
       });
       continue;
     }
-    const ref = publish(c.svc.db, c.r.workspaceId, c.root, draft, c.id);
-    c.update(r => {
-      r.specRef = ref;
-      r.phase = 'published';
-      r.states.publish = 'done';
-    });
-    if (c.r.input.autoExecute) c.svc.handoff(c.id);
+    publishAnalysis(c, draft);
     return;
+  }
+}
+
+function publishAnalysis(c: Context, draft: string) {
+  const ref = publish(c.svc.db, c.r.workspaceId, c.root, draft, c.id);
+  c.update(r => {
+    r.specRef = ref;
+    r.phase = 'published';
+    r.states.publish = 'done';
+  });
+  if (c.r.input.autoExecute) c.svc.handoff(c.id);
+}
+
+async function scopedAnalysis(c: Context) {
+  const text = c.r.input.text!;
+  const facts = () => ({text, answers: c.svc.publicAnswers(c.id)});
+  let revision: {draft: string; issues: string[]} | undefined;
+  for (let pass = 1;; pass++) {
+    c.stage('clarify' + pass, 'clarifying', pass);
+    const briefing = await c.model(`clarify/${pass}`, 'host', '整理需求。只有缺失信息会改变交付结果时才使用 ask_user，一次提交整组。工具参数示例：{"question":"确认使用范围","items":[{"question":"断网时需要编辑吗？","options":["需要","不需要"]}]}。单一交付物、目标明确、实现选择可逆时为 simple。只有多个交付物、外部系统或相互冲突的约束确实需要独立讨论时才用 complex。修订时只澄清尚未解决的阻塞项。JSON 示例：{"brief":"单页展示鹈鹕骑自行车。","scope":"simple"}', {
+      ...facts(),
+      revision
+    });
+    const brief = str(briefing.brief);
+    insist(briefing.scope === 'simple' || briefing.scope === 'complex', '需求澄清须给出讨论规模');
+    const scope = briefing.scope;
+    c.stage('discuss' + pass, 'discussing', pass);
+    const design = await discuss(c, pass, false, {...facts(), brief, issues: revision?.issues}, scope);
+    const draft = str((await c.model(`draft/${pass}`, 'host', '撰写可直接交接的 Markdown 规格。保留用户明确要求和裁决，用可观察结果描述验收。可逆的实现选择交给执行者。按需求规模控制篇幅，简单需求用短条目写清目标、交付和验收。若有上一稿，只修复仍未解决的阻塞项并保持其他已定事项。JSON 示例：{"markdown":"# 设计规格\\n\\n## 交付\\n单页展示正在骑自行车的鹈鹕。"}', {
+      ...facts(), brief, decisions: design.summaries, revision
+    })).markdown);
+    c.stage('review' + pass, 'reviewing', pass);
+    const review = await discuss(c, pass, true, {...facts(), draft}, scope);
+    const verdict = await c.model(`verdict/${pass}`, 'review_host', `独立审查草案。结合审查结论逐项核对需求。${reviewStandard} issues 仅列阻塞项，每项一句。suggestions 记录可选建议。通过时 issues 必须为空。JSON 示例：{"passed":false,"issues":["用户要求离线打开，草案依赖远程图片，断网时看不到插画。"],"suggestions":[]}`, {
+      ...facts(), draft, decisions: review.summaries
+    });
+    const issues = texts(verdict.issues);
+    if (verdict.suggestions !== undefined) texts(verdict.suggestions);
+    insist(verdict.passed === (issues.length === 0), '审查结论与问题不一致');
+    if (!issues.length) {
+      publishAnalysis(c, draft);
+      return;
+    }
+    if (pass >= 2) {
+      const question = '草稿仍有阻塞项，是否再定向修订一轮？';
+      const key = `review-revision/${pass}`;
+      c.ask(key, {
+        kind: 'business',
+        purpose: 'analysis-revision',
+        agentId: 'review_host',
+        question: [question, ...issues].join('\n'),
+        items: [{question, options: ['再修订一轮', '结束分析并保留草稿']}]
+      });
+      const choice = c.pending(key)?.responses?.[0];
+      if (!choice || !('option' in choice) || choice.option !== 0) return;
+    }
+    revision = {draft, issues};
   }
 }
 
@@ -209,6 +290,29 @@ type Task = Agent & {
   deps: string[];
 };
 
+function missingTask(task: Record<string, unknown>) {
+  return task.task == null || typeof task.task === 'string' && !task.task.trim();
+}
+
+function plannedTask(value: unknown) {
+  const task = obj(value);
+  const a = agent(missingTask(task) ? {...task, task: task.prompt} : task);
+  return {...a, deps: texts(task.deps).map(ident)};
+}
+
+export function canRecoverPlanReply(reply: unknown) {
+  try {
+    const plan = obj(reply);
+    const tasks = list(plan.tasks);
+    if (!texts(plan.checks).length || !tasks.some(task => missingTask(obj(task)))) return false;
+    const parsed = tasks.map(plannedTask);
+    const ids = new Set(parsed.map(task => task.id));
+    return ids.size === parsed.length && parsed.every(task => task.deps.every(id => ids.has(id)));
+  } catch {
+    return false;
+  }
+}
+
 function planTasks(c: Context, raw: unknown, round: number) {
   const preset = round === 1 ? fixed(c, 'executor') : [];
   let tasks: Task[];
@@ -217,14 +321,11 @@ function planTasks(c: Context, raw: unknown, round: number) {
     deps: c.template.edges.filter(e => e.to === a.id && preset.some(p => p.id === e.from)).map(e => e.from)
   }));
   else {
-    tasks = list(raw).map(v => {
-      const a = agent(v);
-      return {
-        ...a,
-        id: `r${round}_${a.id}`,
-        deps: texts(obj(v).deps).map(s => `r${round}_${ident(s)}`)
-      };
-    });
+    tasks = list(raw).map(plannedTask).map(a => ({
+      ...a,
+      id: `r${round}_${a.id}`,
+      deps: a.deps.map(id => `r${round}_${id}`)
+    }));
   }
   insist(tasks.length && new Set(tasks.map(t => t.id)).size === tasks.length, '任务为空或重复');
   const links = tasks.flatMap(t => [...(t.deps.length ? t.deps : ['planner']).map(from => ({
@@ -346,12 +447,13 @@ export async function execution(c: Context) {
       common = {
         spec,
         specRef: c.r.specRef,
+        initialBase: initial.head,
         base,
         round
       };
     c.stage(k + '/plan', round === 1 ? 'planning' : 'repairing', round);
     const prepared = round === 1 && c.svc.db.get<string[]>('checks', c.id);
-    const plan = prepared ? {checks: prepared} : await c.model(k + '/plan', 'planner', '结合规格、已有任务和审查问题编排；阻塞时用 ask_user。返回 {checks:["可验证的整体验收条件"],tasks:[{id,role,prompt,task,deps:["其他任务 id"]}]}。id 使用英文字母开头，只给无环依赖，不含命令。', {
+    const plan = prepared ? {checks: prepared} : await c.model(k + '/plan', 'planner', '结合规格、已有任务和审查问题编排；阻塞时用 ask_user。只安排完成规格和解决审查阻塞项所需的任务。沿用已确定的验收条件，仅补充规格所需的缺项。每项任务必填非空 id、role、prompt 和 task，prompt 写简短角色指令，task 写具体工作。id 使用英文字母开头，deps 只列同轮前置任务的 id，依赖不得成环。JSON 示例：{"checks":["页面可离线打开"],"tasks":[{"id":"page","role":"实现者","prompt":"按规格实现","task":"创建可离线打开的单页","deps":[]}]}。', {
       ...common,
       feedback,
       required: [...required],
@@ -440,14 +542,14 @@ export async function execution(c: Context) {
     const reviewDir = await c.effect(k + '/review-tree', () => tree(c.root, commit));
     const reviewKey = k + '/inspection';
     const commands = c.value<string[]>(reviewKey + '/test-commands') ?? c.keep(reviewKey + '/test-commands', testCommands(reviewDir));
-    const inspection = await c.model(reviewKey, 'review', '独立审查实际代码及 diff，使用 shell 运行适用的单元测试；requiredTestCommands 中每条均需原样单独运行。逐项核对 checks，返回 {items:[{check,passed:boolean,evidence:"具体证据"}],issues:["问题"],noTestsReason:"确无适用测试时给出理由及替代证据，否则为空"}。不得把未执行的必要测试视为通过。', {
+    const inspection = await c.model(reviewKey, 'review', '独立审查实际代码及 diff，使用 shell 运行适用的单元测试。requiredTestCommands 中每条均需原样单独运行。逐项核对 checks，原样返回每个 check 字符串。issues 仅记录违反规格、已确认验收条件或交付必需条件的阻塞项，说明对应要求和证据。可选改进、非阻塞风险、已确认设计取舍放在 suggestions。没有阻塞项时 issues 为空。返回 {items:[{check,passed:boolean,evidence:"具体证据"}],issues:[],suggestions:[],noTestsReason:"确无适用测试时给出理由及替代证据，否则为空"}。不得把未执行的必要测试视为通过。', {
       ...common,
       summary,
       checks: [...required],
       commit,
       requiredTestCommands: commands,
-      changed: git(dir, ['diff', '--stat', base, commit]),
-      diff: reviewDiff(dir, base, commit),
+      changed: git(dir, ['diff', '--stat', initial.head, commit]),
+      diff: reviewDiff(dir, initial.head, commit),
       entries
     }, {
       cwd: reviewDir,
@@ -463,6 +565,7 @@ export async function execution(c: Context) {
       };
     });
     const issues = texts(inspection.issues);
+    const suggestions = texts(inspection.suggestions ?? []);
     for (const check of required) if (rows.filter(r => r.check === check && r.passed).length !== 1 || rows.some(r => r.check === check && !r.passed)) issues.push('未通过或未验证：' + check);
     const evidence = Object.values(c.value<Record<string, Json>>(reviewKey + '/evidence') ?? {});
     for (const command of commands) if (!evidence.some(v => obj(v).command === command && obj(v).ok === true)) issues.push('必要测试未成功运行：' + command);
@@ -476,7 +579,7 @@ export async function execution(c: Context) {
       noTestsReason: String(inspection.noTestsReason ?? '')
     };
     if (c.r.round === round) c.update(r => {
-      r.review = review;
+      r.review = {...review, suggestions};
     });
     if (!issues.length) {
       await alignment(c, k + '/deliver', initial.branch, commit);

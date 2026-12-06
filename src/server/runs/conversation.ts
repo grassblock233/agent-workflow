@@ -1,6 +1,6 @@
 import type {DiscussionEntry} from '../../shared/conversation.ts';
 import type {Records} from './storage.ts';
-import type {Run} from './types.ts';
+import {scopedAnalysisVersion, type Run} from './types.ts';
 
 const isText = (v: unknown): v is string => typeof v === 'string' && !!v.trim();
 const isTextList = (v: unknown): v is string[] => Array.isArray(v) && v.every(isText);
@@ -40,7 +40,10 @@ export function publicDiscussion(db: Records, run: Run, firstPass = 1): Discussi
             }
             const verdict = stage === 'review' ? read(`verdict/${pass}`) : undefined;
             if (typeof verdict?.passed === 'boolean' && isTextList(verdict.issues) && verdict.passed === !verdict.issues.length) {
-                result.push({...base, id: `verdict/${pass}`, kind: 'verdict', text: verdict.passed ? '规格审查通过。' : `规格需返工：\n${verdict.issues.join('\n')}`});
+                const outcome = verdict.passed ? '规格审查通过。' : `规格需返工：\n${verdict.issues.join('\n')}`;
+                const suggestions = run.graphVersion === scopedAnalysisVersion && isTextList(verdict.suggestions) && verdict.suggestions.length
+                    ? `\n\n可选建议\n${verdict.suggestions.join('\n')}` : '';
+                result.push({...base, id: `verdict/${pass}`, kind: 'verdict', text: outcome + suggestions});
             }
         }
     }
