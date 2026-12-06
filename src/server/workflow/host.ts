@@ -400,7 +400,8 @@ export class WorkflowHost {
         void Promise.resolve().then(() => {
             signal.throwIfAborted();
             return this.complete({messages: structuredClone(task.messages), tools: structuredClone(node.tools.map(name => tools[name])), signal,
-                ...(node.modelOptions ? {modelOptions: node.modelOptions} : {})});
+                ...(node.modelOptions ? {modelOptions: node.modelOptions} : {}),
+                ...(node.diagnosticContext ? {diagnosticContext: node.diagnosticContext} : {})});
         }).then(completion => { if (!signal.aborted) flight.result = {completion}; },
             error => { if (!signal.aborted) flight.result = {error}; }).finally(() => {
             signal.removeEventListener('abort', onAbort);

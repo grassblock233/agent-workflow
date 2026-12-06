@@ -1,6 +1,6 @@
 import test, {type TestContext} from 'node:test';
 import assert from 'node:assert/strict';
-import {mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync} from 'node:fs';
+import {mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {dependencyURL, download} from '../src/server/infrastructure/dependency.ts';
@@ -9,6 +9,7 @@ import {Records, readSpec} from '../src/server/infrastructure/storage.ts';
 import type {LogEntry} from '../src/server/runs/log-types.ts';
 import {scopedAnalysisVersion} from '../src/server/runs/types.ts';
 import {files, git} from '../src/server/infrastructure/worktree.ts';
+import {createDeepSeekClient} from '../src/server/infrastructure/deepseek.ts';
 import {CompletionError, type Complete, type Completion, type RunSnapshot} from '../src/server/workflow/index.ts';
 
 function folder(t: TestContext) {
@@ -25,6 +26,240 @@ const wait = async (service: Service, id: string) => {
   while (service.driving.has(id)) await service.driving.get(id);
   return service.run(id);
 };
+
+function gitFixture(t: TestContext, model?: Complete) {
+  const root = realpathSync.native(folder(t));
+  const db = new Records(':memory:');
+  t.after(() => db.db.close());
+  const runGit = (...args: string[]) => git(root, args);
+  let calls = 0;
+  const complete: Complete = request => {
+    calls++;
+    if (model) return model(request);
+    throw new Error('fixture reached planner');
+  };
+  const service = new Service(db, complete);
+  const execution = (id?: string) => {
+    const {workspaceId} = service.bind(root);
+    const input = service.importSpec(workspaceId, '# 基线测试');
+    return service.start({workspaceId, kind: 'execution', input}, id).runId;
+  };
+  return {root, db, runGit, complete, service, execution, calls: () => calls};
+}
+
+test('工作区就绪探测只识别真实工作树根目录，不读取基线或写 Git', t => {
+  const {root, service, runGit} = gitFixture(t);
+  const probe = (path: string, expected: boolean) => {
+    const bound = service.bind(path);
+    assert.equal(bound.gitReady, expected);
+    assert.deepEqual(service.workspace(bound.workspaceId), bound);
+  };
+  probe(root, false);
+  mkdirSync(join(root, '.git'));
+  probe(root, false);
+  rmSync(join(root, '.git'), {recursive: true});
+  runGit('init', '-q', '-b', 'main');
+  probe(root, true);
+  assert.throws(() => runGit('rev-parse', '--verify', 'HEAD'));
+  mkdirSync(join(root, 'nested'));
+  probe(join(root, 'nested'), false);
+  writeFileSync(join(root, '.git', 'HEAD'), 'invalid\n');
+  probe(root, false);
+  writeFileSync(join(root, '.git', 'HEAD'), 'ref: refs/heads/main\n');
+  runGit('commit', '--allow-empty', '-m', 'Baseline');
+  runGit('switch', '--detach');
+  runGit('config', 'merge.custom.driver', 'false');
+  const head = readFileSync(join(root, '.git', 'HEAD'));
+  const index = readFileSync(join(root, '.git', 'index'));
+  const refs = runGit('show-ref');
+  probe(root, true);
+  assert.deepEqual(readFileSync(join(root, '.git', 'HEAD')), head);
+  assert.deepEqual(readFileSync(join(root, '.git', 'index')), index);
+  assert.equal(runGit('show-ref'), refs);
+});
+
+test('空仓库在 planning 等待明确授权，重启后提交一次且不纳入规格元数据', async t => {
+  const {db, service, execution, complete, runGit, calls} = gitFixture(t);
+  runGit('init', '-q', '-b', 'main');
+  const id = execution();
+  const waiting = await wait(service, id);
+  assert.equal(waiting.phase, 'planning');
+  assert.equal(waiting.status, 'waiting', waiting.error);
+  const q = service.questions(id)[0];
+  assert.equal(q.kind, 'business');
+  assert.equal(calls(), 0);
+  assert.doesNotMatch(runGit('worktree', 'list', '--porcelain'), /\n\nworktree /);
+  assert.throws(() => runGit('rev-parse', '--verify', 'HEAD'));
+  assert.throws(() => service.answer(id, q.id, '可以考虑'), /请输入/);
+  const restarted = new Service(db, complete);
+  restarted.recover();
+  assert.equal((await wait(restarted, id)).status, 'waiting');
+  assert.deepEqual(restarted.questions(id), [q]);
+  restarted.answer(id, q.id, '同意');
+  const next = await wait(restarted, id);
+  assert.equal(next.error, 'fixture reached planner');
+  assert.equal(calls(), 1);
+  assert.equal(runGit('rev-list', '--count', 'HEAD'), '1');
+  assert.equal(runGit('ls-tree', '-r', 'HEAD'), '');
+  assert.deepEqual(db.get('baseline', id), {branch: 'refs/heads/main', head: runGit('rev-parse', 'HEAD')});
+});
+
+test('准备拒绝非空、脏或配置未经审核的仓库，不派发 Agent 或改写 Git', async t => {
+  const cases = [
+    ['未跟踪文件', false, false, false, /自行完成首次提交/],
+    ['暂存文件', false, true, false, /自行完成首次提交/],
+    ['脏 detached HEAD', true, true, false, /未提交的工作区变更/],
+    ['不受支持的 Git 配置', true, false, true, /未审核的 Git 本地配置/],
+  ] as const;
+  for (const [label, committed, staged, unsafe, error] of cases) await t.test(label, async t => {
+    const {root, db, execution, service, runGit, calls} = gitFixture(t);
+    runGit('init', '-q', '-b', 'main');
+    if (committed) {
+      runGit('commit', '--allow-empty', '-m', 'Baseline');
+      runGit('switch', '--detach');
+    }
+    if (!unsafe) writeFileSync(join(root, 'project.txt'), 'user data');
+    if (staged) runGit('add', 'project.txt');
+    if (unsafe) runGit('config', 'merge.custom.driver', 'false');
+    const head = readFileSync(join(root, '.git', 'HEAD'));
+    const before = runGit('status', '--porcelain', '--untracked-files=all', '--', '.', ':(exclude).weave');
+    const worktrees = runGit('worktree', 'list');
+    const id = execution();
+    const run = await wait(service, id);
+    assert.equal(run.status, 'failed');
+    assert.match(run.error!, error);
+    assert.equal(calls(), 0);
+    assert.deepEqual(service.questions(id), []);
+    assert.equal(db.get('baseline', id), undefined);
+    assert.deepEqual(readFileSync(join(root, '.git', 'HEAD')), head);
+    assert.equal(runGit('status', '--porcelain', '--untracked-files=all', '--', '.', ':(exclude).weave'), before);
+    assert.equal(runGit('worktree', 'list'), worktrees);
+  });
+});
+
+test('空提交拒绝、答复前用户写入文件或自行提交都按复查后的实际状态处理', async t => {
+  for (const changed of ['reject', 'file', 'commit'] as const) await t.test(changed, async t => {
+    const {root, db, service, execution, runGit, calls} = gitFixture(t);
+    runGit('init', '-q', '-b', 'main');
+    const id = execution();
+    assert.equal((await wait(service, id)).status, 'waiting');
+    const q = service.questions(id)[0];
+    if (changed === 'file') writeFileSync(join(root, 'file.txt'), 'keep');
+    if (changed === 'commit') runGit('commit', '--allow-empty', '-m', 'User baseline');
+    service.answer(id, q.id, changed === 'reject' ? '拒绝' : '同意');
+    const run = await wait(service, id);
+    if (changed === 'commit') {
+      assert.equal(run.error, 'fixture reached planner');
+      assert.equal(runGit('rev-list', '--count', 'HEAD'), '1');
+      assert.deepEqual(db.get('baseline', id), {branch: 'refs/heads/main', head: runGit('rev-parse', 'HEAD')});
+    } else {
+      assert.equal(run.status, 'failed');
+      assert.match(run.error!, changed === 'file' ? /自行完成首次提交/ : /已拒绝/);
+      assert.throws(() => runGit('rev-parse', '--verify', 'HEAD'));
+      if (changed === 'reject') await assert.rejects(service.resume(id), /无法续跑/);
+    }
+    assert.equal(calls(), changed === 'commit' ? 1 : 0);
+    if (changed === 'file') {
+      assert.equal(runGit('ls-files'), '');
+      assert.equal(readFileSync(join(root, 'file.txt'), 'utf8'), 'keep');
+    }
+  });
+});
+
+test('detached HEAD 使用原提交建立运行分支；同名分支不覆盖，取消不撤销', async t => {
+  let cancelPlanner = () => {};
+  const {db, service, execution, runGit, calls} = gitFixture(t, async () => {
+    cancelPlanner();
+    throw new Error('fixture cancelled');
+  });
+  runGit('init', '-q', '-b', 'main');
+  runGit('commit', '--allow-empty', '-m', 'Baseline');
+  const head = runGit('rev-parse', 'HEAD');
+  runGit('switch', '--detach');
+  runGit('branch', 'weave/run-collision');
+  const collision = execution('collision');
+  assert.match((await wait(service, collision)).error!, /运行分支已存在/);
+  assert.equal(calls(), 0);
+  assert.throws(() => runGit('symbolic-ref', 'HEAD'));
+  assert.equal(runGit('rev-parse', 'weave/run-collision'), head);
+  const id = execution('new');
+  cancelPlanner = () => service.cancel(id);
+  assert.equal((await wait(service, id)).status, 'cancelled');
+  const branch = 'refs/heads/weave/run-new';
+  assert.equal(runGit('symbolic-ref', 'HEAD'), branch);
+  assert.equal(runGit('rev-parse', 'HEAD'), head);
+  assert.deepEqual(db.get('baseline', id), {branch, head});
+});
+
+test('恢复复用已核对的写入或历史基线，只有意图时不认领当前分支', async t => {
+  for (const mode of ['confirmed', 'legacy', 'unknown']) await t.test(mode, async t => {
+    const {db, complete, service, execution, runGit, calls} = gitFixture(t);
+    runGit('init', '-q', '-b', 'main');
+    const id = execution();
+    assert.equal((await wait(service, id)).status, 'waiting');
+    const key = `${id}/git-baseline/write`;
+    runGit('commit', '--allow-empty', '-m', 'First');
+    const base = {branch: 'refs/heads/main', head: runGit('rev-parse', 'HEAD')};
+    if (mode === 'legacy') db.put('baseline', id, base);
+    else {
+      db.claim('intent', key, true);
+      if (mode === 'confirmed') db.put('value', key, base);
+    }
+    if (mode !== 'confirmed') runGit('switch', '--detach');
+    const restarted = new Service(db, complete);
+    restarted.recover();
+    const run = await wait(restarted, id);
+    assert.equal(runGit('rev-list', '--count', 'HEAD'), '1');
+    if (mode === 'unknown') {
+      assert.throws(() => runGit('symbolic-ref', 'HEAD'));
+      assert.equal(run.status, 'interrupted');
+      assert.match(run.error!, /不会自动重放/);
+      assert.equal(db.get('baseline', id), undefined);
+      assert.equal(calls(), 0);
+    } else {
+      if (mode === 'confirmed') assert.equal(runGit('symbolic-ref', 'HEAD'), 'refs/heads/main');
+      else assert.throws(() => runGit('symbolic-ref', 'HEAD'));
+      assert.equal(run.error, 'fixture reached planner');
+      assert.deepEqual(db.get('baseline', id), base);
+      assert.equal(calls(), 1);
+    }
+  });
+});
+
+test('分析自动交接在发布后才触发子运行的空仓库准备', async t => {
+  const {root, db, service, runGit} = gitFixture(t, async ({messages}) => {
+    const prompt = String(messages[0].content);
+    const input = JSON.parse(messages[1].content!);
+    if (prompt.includes('编排；阻塞')) throw new Error('fixture reached planner');
+    assert.throws(() => runGit('rev-parse', '--verify', 'HEAD'));
+    if (prompt.includes('整理需求')) return reply({brief: '清楚', scope: 'simple'});
+    if (prompt.includes('列出待决议题')) return reply({topics: ['部署'], agents: ['one', 'two'].map(id => ({id, role: id, prompt: id, task: id}))});
+    if (prompt.includes('按发言先后')) return reply({speakers: input.actors.map((a: {id: string}) => a.id)});
+    if (prompt.includes('回应此议题')) return reply({text: '同意需求'});
+    if (prompt.includes('判断分歧')) return reply({converged: true, summary: '确认部署'});
+    if (prompt.includes('Markdown 规格')) return reply({markdown: '# 测试规格'});
+    if (prompt.includes('独立审查草案')) return reply({passed: true, issues: []});
+    throw new Error('Unexpected prompt: ' + prompt);
+  });
+  runGit('init', '-q', '-b', 'main');
+  const {workspaceId} = service.bind(root);
+  const {runId} = service.start({workspaceId, kind: 'analysis', input: {text: '部署应用', autoExecute: true}});
+  const analysis = await wait(service, runId);
+  assert.equal(analysis.phase, 'published', analysis.error);
+  assert.ok(analysis.specRef);
+  assert.equal(db.get('baseline', runId), undefined);
+  const child = analysis.handoff?.runId;
+  assert.ok(child, analysis.handoff?.error);
+  const prepared = await wait(service, child);
+  assert.equal(prepared.status, 'waiting', prepared.error);
+  assert.equal(prepared.phase, 'planning');
+  assert.throws(() => runGit('rev-parse', '--verify', 'HEAD'));
+  const [q] = service.questions(child);
+  assert.match(q.question, /首次空提交/);
+  service.answer(child, q.id, '同意');
+  assert.equal((await wait(service, child)).error, 'fixture reached planner');
+  assert.equal(runGit('rev-list', '--count', 'HEAD'), '1');
+});
 
 test('主持人批量澄清：保存草稿、取消、重启后原调用收到一次完整答复', async t=>{
   const root=folder(t),db=new Records(':memory:');t.after(()=>db.db.close());
@@ -56,9 +291,12 @@ test('需求讨论保留发言顺序和裁决，恢复后经独立审查发布�
     let clarifications = 0, reviews = 0;
     const analysisPrompts: string[] = [];
     let sawPriorSpeech = false;
-    const model: Complete = async ({messages}) => {
+    const model: Complete = async ({messages, modelOptions}) => {
       const prompt = String(messages[0].content), input = JSON.parse(messages[1].content!);
       analysisPrompts.push(prompt);
+      assert.equal(modelOptions, undefined);
+      assert.doesNotMatch(prompt, /最终回复只写本步骤/);
+      if (input.text === '再次运行') throw new Error('fixture reached custom analysis');
       if (!prompt.includes('回应此议题')) {
         const sample = /JSON 示例：([^\n]+)/.exec(prompt)?.[1];
         assert.ok(sample, '每个主持人阶段均提供完整的 JSON 示例');
@@ -157,8 +395,7 @@ test('需求讨论保留发言顺序和裁决，恢复后经独立审查发布�
     assert.throws(() => service.saveVersion({...draft, nodes: graph.nodes.filter(n => n.id !== 'publish')}), /关口/);
     const clone = service.start({workspaceId, kind: 'analysis', graphVersion, input: {text: '再次运行'}});
     assert.equal(service.run(clone.runId).graph.agents[0].task, graph.agents[0].task);
-    service.cancel(clone.runId);
-    await wait(service, clone.runId);
+    assert.equal((await wait(service, clone.runId)).error, 'fixture reached custom analysis');
     writeFileSync(join(root, '.weave', 'specs', run.specRef.specId, '1.md'), 'changed');
     assert.throws(() => readSpec(db, workspaceId, root, run.specRef!), /修改/);
   } finally {
@@ -180,16 +417,20 @@ type AnalysisInput = {
 };
 
 function analysisFixture(scope: 'simple' | 'complex', blockerCount = 0, ruling = false) {
-  const draft = '# 设计规格\n\n单页展示鹈鹕骑自行车，支持离线打开。';
+  const draft = '# 设计规格\n\n单页展示鹈鹕骑自行车，支持离线打开。' + (ruling
+    ? '\n\n采用单文件。\n' + Array.from({length: 40}, (_, i) => `- 验收场景 ${i + 1}：断网打开时须保留对应说明。`).join('\n')
+    : '');
   const calls: {prompt: string; input: AnalysisInput; tools: string[]}[] = [];
   let verdicts = 0;
   const model: Complete = async ({messages, modelOptions, tools}) => {
     const prompt = String(messages[0].content);
     const input: AnalysisInput = JSON.parse(String(messages[1].content));
     calls.push({prompt, input, tools: tools.map(tool => tool.function.name)});
-    assert.equal(modelOptions?.thinking, false);
-    assert.ok(modelOptions?.maxTokens);
-    assert.ok(JSON.stringify(messages).length <= modelOptions.maxInputCharacters!);
+    const maxTokens = prompt.includes('撰写可直接交接') ? 6144
+      : /整理需求|列出待决议题|独立审查草案/.test(prompt) ? 2048 : 768;
+    assert.deepEqual(modelOptions, {thinking: false, maxTokens, maxInputCharacters: 64_000});
+    assert.match(prompt, /最终回复只写本步骤约定的 JSON 字段/);
+    assert.ok(JSON.stringify(messages).length <= 64_000);
     if (prompt.includes('整理需求')) return reply({brief: '需求已明确', scope});
     if (prompt.includes('列出待决议题')) {
       const topics = scope === 'complex' && !input.brief?.draft ? ['插画构图', '离线可用'] : ['综合核对'];
@@ -257,7 +498,7 @@ test('复杂需求保留议题结论，完整发言留在会话中', async t => 
 test('轻量群聊的一轮真实分歧进入用户裁决', async t => {
   const root = folder(t), db = new Records(':memory:');
   t.after(() => db.db.close());
-  const {model, calls} = analysisFixture('simple', 0, true);
+  const {model, calls, draft} = analysisFixture('simple', 0, true);
   const service = new Service(db, model);
   const {workspaceId} = service.bind(root);
   const {runId} = service.start({workspaceId, kind: 'analysis', input: {text: '设计离线插画网页'}});
@@ -269,6 +510,7 @@ test('轻量群聊的一轮真实分歧进入用户裁决', async t => {
   assert.equal(done.phase, 'published', done.error);
   const drafting = calls.find(call => call.prompt.includes('撰写可直接交接'))!;
   assert.match(JSON.stringify(drafting.input.answers), /单文件/);
+  assert.equal(readSpec(db, workspaceId, root, done.specRef!), draft);
   assert.ok(service.analysisConversation(done).discussion.some(event => event.kind === 'ruling'));
 });
 
@@ -498,6 +740,119 @@ test('历史返工任务从 prompt 补齐职责并续跑，非阻塞建议不触
   assert.equal(inspections, 2);
   assert.equal(writes, 2);
   assert.equal(readFileSync(join(root, 'hello.html'), 'utf8'), 'hello world');
+});
+
+test('执行各阶段保留完整规格、任务依赖、验收来源及审查证据，并在工具往返和修复中传递预算', async t => {
+  const root = realpathSync.native(folder(t)), db = new Records(':memory:');
+  git(root, ['init', '-q', '-b', 'main']);
+  writeFileSync(join(root, 'page.txt'), '原始内容\n');
+  git(root, ['add', 'page.txt']);
+  git(root, ['commit', '-m', 'Baseline']);
+  const checks = Array.from({length: 40}, (_, i) => `离线验收场景 ${i + 1}：逐项保留页面说明`);
+  const spec = '# 页面规格\n\n' + checks.map(check => `- ${check}`).join('\n') + '\n';
+  const task = (id: string, deps: string[] = []) => ({id, deps, role: '执行者', prompt: '按规格完成', task: id});
+  const calls: string[] = [];
+  const evidence = (check: string) => `核对 page.txt 和 details.txt：${check}`;
+  const write = (path: string, content: string): Completion => ({kind: 'tools', message: {role: 'assistant', content: null,
+    tool_calls: [{id: 'write', type: 'function', function: {name: 'write_file', arguments: JSON.stringify({path, content})}}]}});
+  const doneWriting = (key: string) => reply({summary: `完成 ${key}`, checks: [`验收 ${key}`]});
+  const service = new Service(db, async ({messages, modelOptions, diagnosticContext}) => {
+    const key = diagnosticContext?.stepKey;
+    assert.ok(typeof key === 'string');
+    const step = key.split('/').at(-1)!;
+    const fromTool = messages.at(-1)?.role === 'tool';
+    calls.push(key + (fromTool ? ':tool' : ''));
+    const prompt = String(messages[0].content);
+    assert.match(prompt, /最终回复只写本步骤约定的 JSON 字段/);
+    assert.deepEqual(modelOptions, {maxTokens: step === 'plan' ? 16_384 : step === 'summary' ? 2_048 : step === 'inspection' ? 24_576 : 32_768});
+    const input = JSON.parse(String(messages[1].content));
+    assert.equal(input.spec, spec);
+    if (step === 'plan') {
+      assert.match(prompt, /不复述整份规格/);
+      if (input.round === 1) return reply({checks, tasks: [task('left'), task('right'), task('details', ['left'])]});
+      assert.deepEqual(input.feedback.issues, ['正文缺少结尾']);
+      assert.deepEqual(input.required.slice(0, checks.length), checks);
+      return reply({checks: [checks[0]], tasks: [task('repair')]});
+    }
+    if (step === 'resolve') {
+      assert.deepEqual(input.conflicts, ['page.txt']);
+      return fromTool ? reply({resolved: true, reason: '已合并两项内容'}) : write('page.txt', '左右正文\n');
+    }
+    if (step === 'summary') {
+      assert.match(prompt, /保留每项验收条件及其来源/);
+      assert.deepEqual(input.checks.slice(0, checks.length), checks);
+      assert.equal(input.entries.length, input.round === 1 ? 3 : 1);
+      for (const entry of input.entries) for (const check of entry.checks) assert.ok(input.checks.includes(`${entry.id}: ${check}`));
+      return reply({summary: ['已合入。', ...input.checks].join('\n')});
+    }
+    if (step === 'inspection') {
+      assert.match(prompt, /足以复核/);
+      assert.deepEqual(input.checks.slice(0, checks.length), checks);
+      for (const check of input.checks) assert.ok(input.summary.includes(check));
+      return reply({items: input.checks.map((check: string) => ({check, passed: true, evidence: evidence(check)})),
+        issues: input.round === 1 ? ['正文缺少结尾'] : [], suggestions: [], noTestsReason: '静态文本，无测试命令；已核对两个文件差异。'});
+    }
+    assert.match(prompt, /summary 只写变更结果/);
+    if (input.task === 'details') assert.equal(input.dependencies[0].summary, '完成 exec/1/r1_left');
+    if (fromTool) return doneWriting(key);
+    if (input.task === 'details') {
+      const content = Array.from({length: 300}, (_, i) => `说明 ${i + 1}：完整验收内容，不从写文件工具参数中截断。`).join('\n');
+      return write('details.txt', content);
+    }
+    return write('page.txt', input.round === 2 ? '左右正文，带结尾\n' : `${step}\n`);
+  });
+  const {workspaceId} = service.bind(root);
+  const {specRef} = service.importSpec(workspaceId, spec);
+  const {runId} = service.start({workspaceId, kind: 'execution', input: {specRef}});
+  t.after(() => {
+    const dirs = db.prefix<string>('value', runId + '/').filter(value => typeof value === 'string' && /[\\/]weave-task-[^\\/]+$/.test(value));
+    db.db.close();
+    for (const dir of new Set(dirs)) rmSync(dir, {recursive: true, force: true});
+  });
+  const done = await wait(service, runId);
+  assert.equal(done.phase, 'delivered', done.error);
+  assert.equal(done.round, 2);
+  assert.deepEqual(calls.filter(key => /\/(plan|summary|inspection)$/.test(key)), [
+    'exec/1/plan', 'exec/1/summary', 'exec/1/inspection',
+    'exec/2/plan', 'exec/2/summary', 'exec/2/inspection'
+  ]);
+  const conflicts = calls.filter(key => key.endsWith('/resolve'));
+  assert.ok(conflicts.length >= 1);
+  for (const key of conflicts) {
+    assert.equal(calls[calls.indexOf(key) + 1], `${key}:tool`);
+    assert.ok(calls.indexOf(`${key}:tool`) < calls.indexOf('exec/1/summary'));
+  }
+  assert.ok(calls.indexOf('exec/1/r1_left:tool') >= 0);
+  assert.ok(calls.indexOf('exec/1/r1_details') > calls.indexOf('exec/1/r1_left:tool'));
+  assert.equal(calls.filter(key => key.endsWith(':tool')).length, 4 + conflicts.length);
+  const review = done.review as {items: {check: string; evidence: string}[]};
+  assert.ok(review.items.length > checks.length);
+  assert.deepEqual(review.items.slice(0, checks.length).map(item => item.check), checks);
+  for (const item of review.items) assert.equal(item.evidence, evidence(item.check));
+  assert.equal(readFileSync(join(root, 'page.txt'), 'utf8'), '左右正文，带结尾\n');
+  assert.match(readFileSync(join(root, 'details.txt'), 'utf8'), /说明 300：/);
+});
+
+test('执行预算受全局上限约束；合法 JSON 的 length 响应不缓存、不重试、不派发任务', async t => {
+  const requests: number[] = [];
+  const model = createDeepSeekClient({endpoint: 'https://example.invalid', model: 'fake', apiKey: 'fake', maxTokens: 4096,
+    fetch: async (_url, init) => {
+      requests.push(JSON.parse(String(init?.body)).max_tokens);
+      const content = JSON.stringify({checks: ['文件存在'], tasks: [{id: 'page', role: '执行者', prompt: '执行', task: '写文件', deps: []}]});
+      const chunk = {choices: [{index: 0, delta: {content}, finish_reason: 'length'}]};
+      return new Response(`data: ${JSON.stringify(chunk)}\n\ndata: [DONE]\n\n`);
+    }});
+  const {db, service, runGit, execution} = gitFixture(t, model);
+  runGit('init', '-q', '-b', 'main');
+  runGit('commit', '--allow-empty', '-m', 'Baseline');
+  const runId = execution();
+  const stopped = await wait(service, runId);
+  assert.equal(stopped.status, 'failed');
+  assert.equal(stopped.phase, 'planning');
+  assert.match(stopped.error!, /截断.*MODEL_MAX_TOKENS/);
+  assert.equal(db.get('value', `${runId}/reply/exec/1/plan`), undefined);
+  assert.equal(service.canResumeExecution(stopped), false);
+  assert.deepEqual(requests, [4096]);
 });
 
 test('终端日志在提交后输出，回滚和重复事件不输出', t => {

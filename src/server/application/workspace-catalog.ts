@@ -1,6 +1,6 @@
 import {randomUUID} from 'node:crypto';
 import {digest, publish, readSpec, refOf, type Records} from '../infrastructure/storage.ts';
-import {baseline} from '../infrastructure/worktree.ts';
+import {requireWorktreeRoot} from '../infrastructure/worktree.ts';
 import {bindableDirectory, checkDirectoryAccess, checkDirectoryIdentity, type WorkspaceIdentity} from '../infrastructure/workspace-identity.ts';
 import {validate} from '../runs/diagram.ts';
 import {generatedGraph} from '../runs/generation.ts';
@@ -10,10 +10,10 @@ import {Fault, insist, message, obj, str, type Run} from '../runs/types.ts';
 import type {Complete} from '../workflow/model.ts';
 
 export class WorkspaceCatalog {
-  constructor(private readonly db: Records, private readonly complete: Complete, private readonly bindingBaseline = baseline) {}
+  constructor(private readonly db: Records, private readonly complete: Complete, private readonly probeWorktree = requireWorktreeRoot) {}
 
   private gitReady(root: string) {
-    try { this.bindingBaseline(root); return true; } catch { return false; }
+    try { this.probeWorktree(root); return true; } catch { return false; }
   }
 
   bind(path: string) {
