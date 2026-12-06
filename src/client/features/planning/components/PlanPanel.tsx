@@ -3,7 +3,7 @@ import {api} from '../api';
 import FloatingNotice from './FloatingNotice';
 import Presence from './Presence';
 import {ModalLayer, dialogIsOpen} from './Dialog';
-import {cleanTitle, MAX_PLAN_TITLE, TRASH_CONFIRM, type PlanLists, type PlanSummary} from '../../shared/domain';
+import {cleanTitle, MAX_PLAN_TITLE, TRASH_CONFIRM, type PlanLists, type PlanSummary} from '../../../../shared/domain';
 
 type Dialog = {kind: 'trash' | 'purge' | 'rename'; id: string} | {kind: 'empty'};
 type Menu = {id: string; top: number; left: number};

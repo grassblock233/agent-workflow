@@ -3,7 +3,7 @@ import {
   validAnswer,
   type AnswerDraft,
   type ChoiceAnswer,
-} from "../../shared/conversation";
+} from "../../../shared/conversation";
 import { api, type Question } from "./model";
 
 export default function AnswerCard({

@@ -1,5 +1,5 @@
 import {useState} from 'react';
-import {current, type Workflow} from '../../shared/domain';
+import {current, type Workflow} from '../../../../shared/domain';
 
 /**
  * Regeneration lives in its own tab so the top requirement bar stays read-only.

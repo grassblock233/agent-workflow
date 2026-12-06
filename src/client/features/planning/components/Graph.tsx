@@ -21,10 +21,10 @@ import {
     type ReactFlowInstance
 } from '@xyflow/react';
 import '@xyflow/react/dist/style.css';
-import type {Job, Plan, Workflow} from '../../shared/domain';
-import {stageIds, stageOf, stageStates, systemLinks} from '../../shared/planning';
+import type {Job, Plan, Workflow} from '../../../../shared/domain';
+import {stageIds, stageOf, stageStates, systemLinks} from '../../../../shared/planning';
 import {positions} from '../graphLayout';
-import Icon from './Icon';
+import Icon from '../../../shared/components/Icon';
 import Dialog from './Dialog';
 import Presence, {useExiting} from './Presence';
 import type {Dependency} from '../dependencies';

@@ -1,6 +1,6 @@
 import {useEffect, useState} from 'react';
-import {current, requirementAnalysis, type Settings, type Workflow} from '../../shared/domain';
-import {planningLocked, planningSettings, stageStates, type Stage} from '../../shared/planning';
+import {current, requirementAnalysis, type Settings, type Workflow} from '../../../../shared/domain';
+import {planningLocked, planningSettings, stageStates, type Stage} from '../../../../shared/planning';
 import {api} from '../api';
 import Questions from './Questions';
 import {questionRoundKey} from '../questionState';

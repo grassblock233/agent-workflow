@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import type {Plan} from '../src/shared/domain.ts';
-import {updateDependency} from '../src/client/dependencies.ts';
+import {updateDependency} from '../src/client/features/planning/dependencies.ts';
 
 const plan = () => ({pm:{tasks:[
     {id:'A',dependsOn:[]},{id:'B',dependsOn:['A']},{id:'C',dependsOn:['B']},{id:'D',dependsOn:[]}

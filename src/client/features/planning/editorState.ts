@@ -1,4 +1,4 @@
-import type {Finding} from '../shared/domain';
+import type {Finding} from '../../../shared/domain';
 
 export interface ConfirmContext {
     confirmed: boolean;

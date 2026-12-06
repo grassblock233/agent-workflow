@@ -1,0 +1,225 @@
+import {useMemo, useState} from 'react';
+import type {ChoiceAnswer} from '../../../shared/conversation';
+import Icon from '../../shared/components/Icon';
+import {
+    active, nodeNames, phases, specPath, statuses,
+    type Agent, type Question, type Run, type Snapshot, type SpecRef,
+} from '../workbench/model';
+
+const kindLabel: Record<string, string> = {
+    agenda: '介绍议题',
+    selection: '点名',
+    speech: '发言',
+    summary: '议题小结',
+    disagreement: '未决分歧',
+    ruling: '裁决小结',
+    verdict: '审查结果',
+};
+
+const hostIds = new Set(['host', 'review_host']);
+
+function speakerName(id: string | undefined, agents: Agent[] | undefined) {
+    if (!id) return '工作组';
+    if (hostIds.has(id)) return '主持人';
+    return agents?.find(agent => agent.id === id)?.role ?? nodeNames[id] ?? id;
+}
+
+function initials(name: string) {
+    return Array.from(name)[0] ?? '·';
+}
+
+function hue(name: string) {
+    return [...name].reduce((total, char) => total + (char.codePointAt(0) ?? 0), 0) % 4;
+}
+
+type Message = {key: string; pass: number; role: string; kind: string; text: string; host: boolean; mine?: boolean};
+
+export default function RequirementsStage({snapshot, loading, error, busy, onAnswer, onDecision, onCancel, onResume, onRetry, onCopy, onHandoff, onStart}: {
+    snapshot?: Snapshot;
+    loading: boolean;
+    error: string;
+    busy: boolean;
+    onAnswer: (q: Question, value: string | ChoiceAnswer[]) => void;
+    onDecision: (q: Question, allow: boolean) => void;
+    onCancel: () => void;
+    onResume: () => void;
+    onRetry: () => void;
+    onCopy: (text: string) => void;
+    onHandoff: () => void;
+    onStart: () => void;
+}) {
+    const run = snapshot?.run;
+    const agents = snapshot?.graph.agents;
+    const messages = useMemo<Message[]>(() => {
+        const run = snapshot?.run;
+        const agents = snapshot?.graph.agents;
+        const entries = [...(run?.conversation?.discussion ?? [])].sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
+        const list: Message[] = entries.map(entry => {
+            const host = hostIds.has(entry.speakerId);
+            const text = entry.text
+                ?? (entry.kind === 'selection'
+                    ? `请 ${(entry.speakerIds ?? []).map(id => speakerName(id, agents)).join('、')} 发言`
+                    : entry.kind === 'agenda' && entry.topics?.length
+                        ? `本轮议题：${entry.topics.join('、')}`
+                        : entry.topics?.join('\n') ?? '');
+            return {key: entry.id, pass: entry.pass, role: speakerName(entry.speakerId, agents), kind: kindLabel[entry.kind] ?? entry.kind, text, host};
+        });
+        for (const question of run?.conversation?.questions ?? []) {
+            if (question.answer === undefined) continue;
+            list.push({key: `${question.id}/ask`, pass: Number.MAX_SAFE_INTEGER, role: speakerName(question.agentId, agents), kind: '向你提问', text: question.question, host: false});
+            list.push({key: `${question.id}/answer`, pass: Number.MAX_SAFE_INTEGER, role: '你', kind: '已答复', text: question.answer, host: false, mine: true});
+        }
+        return list;
+    }, [snapshot]);
+    const currentPass = Math.max(1, ...messages.filter(message => message.pass !== Number.MAX_SAFE_INTEGER).map(message => message.pass));
+    const historyMessages = messages.filter(message => message.pass < currentPass);
+    const currentMessages = messages.filter(message => message.pass >= currentPass);
+
+    const pending = (snapshot?.questions ?? []).filter(question => question.kind === 'business');
+    const approvals = (snapshot?.questions ?? []).filter(question => question.kind === 'tool_approval');
+    const spec = run && run.phase === 'published' ? run.specRef : undefined;
+    const status = run ? statuses[run.status] : '读取中';
+
+    return <section className="req" aria-label="需求与讨论">
+        <header className="req-head">
+            <div>
+                <h2>需求与讨论</h2>
+                <p>{run ? `${phases[run.phase] ?? run.phase} · 第 ${run.round} 轮 · ${status}` : loading ? '正在读取讨论…' : '还没有讨论记录'}</p>
+            </div>
+            {pending.length + approvals.length > 0 && <span className="req-wait">{pending.length + approvals.length} 项等你处理</span>}
+        </header>
+
+        <div className="req-stream">
+            {error && <p className="req-error" role="alert">读取失败：{error}
+                <button type="button" onClick={onRetry}>重新读取</button></p>}
+
+            {!run && !error && <div className="req-empty">
+                <Icon name="sparkles" size={18}/>
+                <div>
+                    <h3>{loading ? '正在读取讨论…' : '这个任务还没有讨论'}</h3>
+                    <p>写下目标后，主持人会先澄清需求，再依次请参与角色发言。</p>
+                    <button type="button" className="tasks-ghost" onClick={onStart}>回到任务列表</button>
+                </div>
+            </div>}
+
+            {run?.conversation?.request && <article className="req-msg req-msg-mine">
+                <span className="req-avatar" data-hue={hue('你')}>{initials('你')}</span>
+                <div><p className="req-meta"><strong>你</strong><span>目标</span></p>
+                    <p className="req-bubble">{run.conversation.request}</p></div>
+            </article>}
+
+            {historyMessages.length > 0 && <details className="req-history">
+                <summary>查看前 {currentPass - 1} 段讨论（{historyMessages.length} 条）</summary>
+                <div className="req-history-body">{historyMessages.map(message => renderMessage(message))}</div>
+            </details>}
+
+            {currentMessages.map(message => renderMessage(message))}
+
+            {pending.map(question => <AskCard key={question.id} q={question} busy={busy} onAnswer={onAnswer}/>)}
+            {approvals.map(question => <ApprovalCard key={question.id} q={question} busy={busy} onDecision={onDecision}/>)}
+
+            {spec && run && <SpecCard spec={spec} run={run} busy={busy} onCopy={onCopy} onHandoff={onHandoff}/>}
+
+            {run && active(run) && <p className="req-typing">主持人正在继续讨论…</p>}
+        </div>
+
+        <footer className="req-foot">
+            <span className="req-foot-note">
+                {run ? run.status === 'waiting' ? '讨论停在需要你决定的这一步。' : '讨论由主持人推进，需要你时才会打断。' : '等待讨论开始。'}
+            </span>
+            <span className="req-actions">
+                {run && active(run) && <button type="button" className="tasks-ghost" disabled={busy} onClick={onCancel}>终止讨论</button>}
+                {run?.canResume && <button type="button" className="tasks-primary" disabled={busy} onClick={onResume}>继续讨论</button>}
+            </span>
+        </footer>
+    </section>;
+}
+
+function renderMessage(message: Message) {
+    return <article key={message.key} className={`req-msg${message.mine ? ' req-msg-mine' : ''}${message.host ? ' req-msg-host' : ''}`}>
+        <span className="req-avatar" data-hue={hue(message.role)}>{initials(message.role)}</span>
+        <div><p className="req-meta"><strong>{message.role}</strong><span>{message.kind}</span></p>
+            <p className="req-bubble">{message.text}</p></div>
+    </article>;
+}
+
+function AskCard({q, busy, onAnswer}: {q: Question; busy: boolean; onAnswer: (q: Question, value: string | ChoiceAnswer[]) => void}) {
+    const [picks, setPicks] = useState<(number | undefined)[]>(() => (q.items ?? []).map(() => undefined));
+    const [text, setText] = useState('');
+    if (!q.items) {
+        return <section className="req-card" aria-label="需要你决定">
+            <p className="req-card-kicker">需要你决定 · 讨论未能收敛</p>
+            <h3>{q.question}</h3>
+            <textarea rows={3} value={text} disabled={busy} onChange={event => setText(event.target.value)}
+                      placeholder="写下你的决定…" aria-label="你的决定"/>
+            <div className="req-card-actions">
+                <button type="button" className="tasks-primary" disabled={busy || !text.trim()}
+                        onClick={() => onAnswer(q, text.trim())}>提交决定</button>
+            </div>
+        </section>;
+    }
+    const ready = picks.every(pick => pick !== undefined);
+    return <section className="req-card" aria-label="需要你决定">
+        <p className="req-card-kicker">需要你决定 · 讨论未能收敛</p>
+        <h3>{q.question}</h3>
+        {q.items.map((item, index) => <div className="req-item" key={item.question}>
+            <p className="req-item-q">{item.question}</p>
+            <div className="req-options">
+                {item.options.map((option, optionIndex) => <button key={option} type="button" disabled={busy}
+                    aria-pressed={picks[index] === optionIndex}
+                    onClick={() => setPicks(prev => prev.map((pick, i) => i === index ? optionIndex : pick))}>
+                    {option}
+                </button>)}
+            </div>
+        </div>)}
+        <div className="req-card-actions">
+            <button type="button" className="tasks-primary" disabled={busy || !ready}
+                    onClick={() => onAnswer(q, picks.map(pick => ({option: pick ?? 0})))}>
+                提交决定
+            </button>
+        </div>
+    </section>;
+}
+
+export function ApprovalCard({q, busy, onDecision}: {q: Question; busy: boolean; onDecision: (q: Question, allow: boolean) => void}) {
+    const fields: [string, string | undefined][] = [
+        ['命令', q.command], ['执行目录', q.cwd], ['来源 URL', q.url], ['目标路径', q.path], ['申请理由', q.reason],
+    ];
+    return <section className="req-card req-card-approval" aria-label="单次授权">
+        <p className="req-card-kicker">需要你批准 · 单次授权</p>
+        <h3>{q.question}</h3>
+        <dl>{fields.filter(([, value]) => value).map(([label, value]) => <div key={label}>
+            <dt>{label}</dt><dd><code>{value}</code></dd></div>)}</dl>
+        <div className="req-card-actions">
+            <button type="button" className="tasks-ghost" disabled={busy} onClick={() => onDecision(q, false)}>拒绝本次</button>
+            <button type="button" className="tasks-primary" disabled={busy} onClick={() => onDecision(q, true)}>批准本次</button>
+        </div>
+    </section>;
+}
+
+function SpecCard({spec, run, busy, onCopy, onHandoff}: {
+    spec: SpecRef;
+    run: Run;
+    busy: boolean;
+    onCopy: (text: string) => void;
+    onHandoff: () => void;
+}) {
+    const path = specPath(spec);
+    const handoff = run.handoff;
+    return <section className="req-spec" aria-label="设计规格">
+        <header>
+            <h3>设计规格 V{spec.version}</h3>
+            <span className="req-spec-pill">已发布</span>
+        </header>
+        <p>讨论已经收敛，规格里包含目标、范围和任务拆分。确认后进入执行与交付。</p>
+        <code>{path}</code>
+        {handoff?.status === 'failed' && <p className="req-error" role="alert">自动交接失败：{handoff.error}</p>}
+        {handoff?.status === 'started' && <p className="req-spec-done">已进入执行 · 运行 {handoff.runId}</p>}
+        <div className="req-spec-actions">
+            <button type="button" className="tasks-ghost" onClick={() => onCopy(path)}>复制路径</button>
+            {handoff?.status === 'started'
+                ? <a className="tasks-primary" href="#workbench">打开执行（旧版）</a>
+                : <button type="button" className="tasks-primary" disabled={busy} onClick={onHandoff}>确认并进入执行</button>}
+        </div>
+    </section>;
+}

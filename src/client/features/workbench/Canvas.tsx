@@ -1,7 +1,7 @@
 import {useCallback, useEffect, useMemo, useRef, useState} from 'react';
 import {Background, BaseEdge, Controls, getSmoothStepPath, Handle, MarkerType, Position, ReactFlow, type Edge, type EdgeProps, type Node, type NodeProps, type OnNodesChange, type ReactFlowInstance, type XYPosition} from '@xyflow/react';
 import '@xyflow/react/dist/style.css';
-import Icon from '../components/Icon';
+import Icon from '../../shared/components/Icon';
 import {active, invocationRound, nodeNames, roundKey, visibleLinks, type Agent, type Diagram, type GraphNode, type Reviews, type Snapshot} from './model';
 
 type Card = Node<{label: string; detail?: string; kind: string; state?: string; round?: number; editable?: boolean; requests?: number}, 'card'>;

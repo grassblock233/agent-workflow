@@ -1,4 +1,4 @@
-import type {Plan} from '../shared/domain';
+import type {Plan} from '../../../shared/domain';
 
 export type Dependency = {from: string; to: string};
 export function updateDependency(plan: Plan, previous: Dependency, next?: Dependency): {plan: Plan; error?: string} {

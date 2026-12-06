@@ -6,10 +6,10 @@ import Presence from './components/Presence';
 import Editor from './components/Editor';
 import PlanPanel from './components/PlanPanel';
 import Regenerate from './components/Regenerate';
-import Icon from './components/Icon';
+import Icon from '../../shared/components/Icon';
 import FloatingNotice from './components/FloatingNotice';
 import Dialog, {useConfirm} from './components/Dialog';
-import {current, type Workflow, type Picture, type PlanLists} from '../shared/domain';
+import {current, type Workflow, type Picture, type PlanLists} from '../../../shared/domain';
 
 export default function App() {
     const [sidebarOpen, setSidebarOpen] = useState(false);

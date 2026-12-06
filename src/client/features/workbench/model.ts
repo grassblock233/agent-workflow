@@ -1,4 +1,4 @@
-import type {AnalysisConversation, AnswerDraft, ChoiceQuestion, ChoiceAnswer} from '../../shared/conversation';
+import type {AnalysisConversation, AnswerDraft, ChoiceQuestion, ChoiceAnswer} from '../../../shared/conversation';
 export type HistoryGroup = {workspaceId:string;path:string;runs:{id:string;text:string}[]};
 
 export type Kind = 'analysis' | 'execution';

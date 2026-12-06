@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {formatUsage} from '../src/client/usage.ts';
+import {formatUsage} from '../src/client/features/planning/usage.ts';
 
 test('usage summary is compact and hides the raw provider payload', () => {
     assert.equal(formatUsage({

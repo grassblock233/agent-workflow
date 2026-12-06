@@ -1,13 +1,13 @@
 import {useEffect, useRef, useState, type ReactNode} from 'react';
-import {current, defaults, validatePlan, type Workflow, type Plan, type Agent} from '../../shared/domain';
+import {current, defaults, validatePlan, type Workflow, type Plan, type Agent} from '../../../../shared/domain';
 import Graph, {positions} from './Graph';
 import Inspector from './Inspector';
 import PlanningDetails from './PlanningDetails';
-import {stageIds, stageOf} from '../../shared/planning';
+import {stageIds, stageOf} from '../../../../shared/planning';
 import PlanComparison from './PlanComparison';
 import {api} from '../api';
 import {confirmState, saveState} from '../editorState';
-import Icon from './Icon';
+import Icon from '../../../shared/components/Icon';
 import Presence from './Presence';
 import FloatingNotice from './FloatingNotice';
 import Dialog, {dialogIsOpen, useConfirm} from './Dialog';

@@ -4,9 +4,11 @@ Status: proposed
 
 群聊、工作区选择和可编辑执行画布的已落地范围见[需求讨论](../../implemented/architecture/2026-12-01-requirements-discussion-workflow.md)、[目录浏览](../../implemented/architecture/2026-12-02-workspace-directory-browser.md)和[规格生成工作流](../../implemented/feature/2026-12-02-spec-to-materialized-workflow.md)。本篇保留尚未落地的接入设想，不承诺实施。
 
+前端任务路径与页面层级另见[桌面端前端体验提案](../feature/2026-12-06-frontend-experience-blueprint.md)，本提案仍负责工作流交互和本地节点文件等技术设计。
+
 ## Problem
 
-[当前工作台](../../../../src/client/workbench/Workbench.tsx)在同一讨论室交错展示公开发言、提问和答复。正式规格面板可以定位工作区文件，但不能从服务读取指定版本的正文。执行画布可保存、打开和重新读取节点文件，外部保存不会主动刷新画布。运行查询提供当前审查结果，但不能保证重开某次运行后能还原所有历史轮次的完整审查证据。现行接口以[后端设计](../../../../docs/backend-design.md) §4 为准。
+[当前工作台](../../../../src/client/features/workbench/Workbench.tsx)在同一讨论室交错展示公开发言、提问和答复。正式规格面板可以定位工作区文件，但不能从服务读取指定版本的正文。执行画布可保存、打开和重新读取节点文件，外部保存不会主动刷新画布。运行查询提供当前审查结果，但不能保证重开某次运行后能还原所有历史轮次的完整审查证据。现行接口以[后端设计](../../../../docs/backend-design.md) §4 为准。
 
 ## Proposal
 
@@ -27,6 +29,12 @@ Status: proposed
 在现有显式回读之上，拟向草稿界面提示磁盘变更和校验错误；出现冲突时保留未保存文本，不静默覆盖。拟议的实例复制在独立草稿中进行，只接受受管标识，不提供任意文件读写。已启动的运行和既有快照仍按原版本解释，保存只能为后续运行生成新版本。
 
 [任务执行](../../implemented/architecture/2026-12-01-task-execution-workflow.md)和[原生 Shell 审批](../../implemented/architecture/2026-12-01-native-shell-approval.md)继续定义调度、交付和授权。本提案不恢复已否决的[隔离式讨论](../../rejected/feature/2026-11-29-multi-agent-design-spec-workflow.md)或[浏览器目录句柄持久化](../../rejected/feature/2026-12-01-weave-persistence-and-editable-artifacts.md)。
+
+## Remaining proposals
+
+仍可评估的增量仅限公开事件游标、正式规格正文读取、完整历史审查证据，以及磁盘变更提示与冲突保护。不得把诊断日志当作公开业务事件，也不得让草稿修改改变已启动运行的配置。后端接口应按受管标识解析路径，并保留工作区边界检查。
+
+已合并的前端范围由[前端体验提案](../feature/2026-12-06-frontend-experience-blueprint.md)和[规格生成工作流](../../implemented/feature/2026-12-02-spec-to-materialized-workflow.md)记录；本篇不重复把已落地的双入口、图编辑或节点文件支持写成未来提案。
 
 ## Alternatives considered
 

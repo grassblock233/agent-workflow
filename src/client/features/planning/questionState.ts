@@ -1,4 +1,4 @@
-import {MAX_QUESTION_OPTIONS, type Question, type Workflow} from '../shared/domain';
+import {MAX_QUESTION_OPTIONS, type Question, type Workflow} from '../../../shared/domain';
 
 export type QuestionDraft = {picked: Record<string, number[]>; custom: Record<string, string>; notes: string; step: number};
 export const emptyQuestionDraft = (): QuestionDraft => ({picked: {}, custom: {}, notes: '', step: 0});
