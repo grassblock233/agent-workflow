@@ -1,54 +1,50 @@
-export type ToolCall = {
-  id: string;
-  type: "function";
-  function: { name: string; arguments: string };
-};
-
-export type AssistantMessage = {
-  role: "assistant";
-  content: string | null;
-  reasoning_content?: string;
-  tool_calls?: ToolCall[];
-};
-
-export type Message =
-  | AssistantMessage
-  | { role: "system" | "user"; content: string }
-  | { role: "tool"; tool_call_id: string; content: string };
-
-export type ToolDescription = {
-  type: "function";
-  function: { name: string; description: string; parameters: object };
-};
-
-export type Completion = (
-  | { kind: "reply"; message: AssistantMessage & { content: string } }
-  | { kind: "tools"; message: AssistantMessage & { tool_calls: ToolCall[] } }
-) & { usage?: Record<string, unknown> };
-
-export type Complete = (request: {
-  messages: Message[];
-  tools: ToolDescription[];
-  signal: AbortSignal;
-  onText?: (text: string) => void;
-}) => Promise<Completion>;
-
-export class CompletionError extends Error {
-  constructor(
-    readonly kind: "cancelled" | "transport" | "invalid-response",
-    message: string,
-    options?: ErrorOptions,
-  ) {
-    super(message, options);
-  }
-}
-
-export function record(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === "object" && !Array.isArray(value);
-}
+import { setTimeout as delay } from "node:timers/promises";
+import { CompletionError, record, type Complete, type Completion, type ToolCall } from '../workflow/model.ts';
 
 function invalid(message: string): never {
   throw new CompletionError("invalid-response", message);
+}
+
+const transientNetworkCodes = new Set([
+  "ECONNRESET", "ETIMEDOUT", "EPIPE", "EAI_AGAIN",
+  "UND_ERR_SOCKET", "UND_ERR_CONNECT_TIMEOUT", "UND_ERR_HEADERS_TIMEOUT", "UND_ERR_BODY_TIMEOUT",
+]);
+
+function transientNetworkError(error: unknown) {
+  const cause = error instanceof Error ? error.cause : undefined;
+  return record(cause) && typeof cause.code === "string" && transientNetworkCodes.has(cause.code);
+}
+
+async function requestError(response: Response, apiKey: string): Promise<string> {
+  const fallback = `DeepSeek HTTP ${response.status}`;
+  if (response.status !== 400 || !response.body) {
+    void response.body?.cancel().catch(() => {});
+    return response.status === 524 ? "模型网关等待上游响应超时（HTTP 524）" : fallback;
+  }
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let body = "";
+  let bytes = 0;
+  try {
+    for (;;) {
+      const chunk = await reader.read();
+      if (chunk.done) break;
+      bytes += chunk.value.byteLength;
+      if (bytes > 8192) return fallback;
+      body += decoder.decode(chunk.value, { stream: true });
+    }
+    const value: unknown = JSON.parse(body + decoder.decode());
+    if (!record(value) || !record(value.error) || typeof value.error.message !== "string") return fallback;
+    let detail = value.error.message;
+    if (apiKey) detail = detail.replaceAll(apiKey, "[已隐藏]");
+    detail = detail.replace(/[\s\p{Cc}]+/gu, " ").trim();
+    return detail ? `${fallback}：${detail.slice(0, 300)}` : fallback;
+  } catch {
+    return fallback;
+  } finally {
+    void reader.cancel().catch(() => {});
+    reader.releaseLock();
+  }
 }
 
 export function createDeepSeekClient(options: {
@@ -67,9 +63,13 @@ export function createDeepSeekClient(options: {
     maxTokens,
     fetch: send = fetch,
   } = options;
-  return async ({ messages, tools, signal, onText }) => {
+  const complete: Complete = async ({ messages, tools, signal, onText, jsonObject, finalReplyOnly, modelOptions }) => {
     try {
       signal.throwIfAborted();
+      const requestThinking = modelOptions?.thinking ?? thinking;
+      const requestMaxTokens = modelOptions?.maxTokens === undefined || maxTokens === undefined
+        ? modelOptions?.maxTokens ?? maxTokens
+        : Math.min(maxTokens, modelOptions.maxTokens);
       const response = await send(endpoint, {
         method: "POST",
         headers: {
@@ -81,36 +81,61 @@ export function createDeepSeekClient(options: {
           model,
           messages,
           stream: true,
-          ...(tools.length ? { tools } : {}),
-          ...(thinking === undefined
+          ...(tools.length ? { tools, ...(finalReplyOnly ? { tool_choice: "none" } : {}) } : {}),
+          ...(jsonObject ? { response_format: { type: "json_object" } } : {}),
+          ...(requestThinking === undefined
             ? {}
-            : { thinking: { type: thinking ? "enabled" : "disabled" } }),
-          ...(maxTokens === undefined ? {} : { max_tokens: maxTokens }),
+            : { thinking: { type: requestThinking ? "enabled" : "disabled" } }),
+          ...(requestMaxTokens === undefined ? {} : { max_tokens: requestMaxTokens }),
         }),
       });
       if (!response.ok) {
-        void response.body?.cancel().catch(() => {});
         throw new CompletionError(
           "transport",
-          `DeepSeek HTTP ${response.status}`,
+          await requestError(response, apiKey),
+          undefined,
+          response.status,
         );
       }
-      const result = await readCompletion(response, signal, onText);
+      const result = await readCompletion(response, signal, onText, jsonObject);
       signal.throwIfAborted();
       return result;
     } catch (cause) {
-      if (signal.aborted)
-        throw new CompletionError("cancelled", "模型请求已取消", { cause });
+      if (signal.aborted) throw aborted(signal, cause);
       if (cause instanceof CompletionError) throw cause;
       throw new CompletionError("transport", "模型请求或响应流失败", { cause });
     }
   };
+  return async request => {
+    try {
+      return await complete(request);
+    } catch (error) {
+      if (
+        request.onText || !(error instanceof CompletionError) ||
+        error.kind !== "transport" || !transientNetworkError(error.cause)
+      ) throw error;
+      try {
+        await delay(300, undefined, { signal: request.signal });
+      } catch (cause) {
+        if (request.signal.aborted) throw aborted(request.signal, cause);
+        throw cause;
+      }
+      return complete(request);
+    }
+  };
+}
+
+function aborted(signal: AbortSignal, cause: unknown) {
+  return signal.reason?.name === "TimeoutError"
+    ? new CompletionError("transport", "模型请求超时", { cause })
+    : new CompletionError("cancelled", "模型请求已取消", { cause });
 }
 
 async function readCompletion(
   response: Response,
   signal: AbortSignal,
   onText?: (text: string) => void,
+  allowBlank = false,
 ): Promise<Completion> {
   if (!response.body) invalid("模型没有返回响应流");
   let content = "",
@@ -224,11 +249,12 @@ async function readCompletion(
     reader.releaseLock();
   }
   if (!done) invalid("模型流缺少结束标记");
+  if (finish === "length") invalid("模型输出被截断，请检查步骤的输出预算和 MODEL_MAX_TOKENS。本次请求不会自动重发。");
   const assistant = {
     role: "assistant" as const,
     ...(reasoning === undefined ? {} : { reasoning_content: reasoning }),
   };
-  if (finish === "stop" && !parts.size && content.trim()) {
+  if (finish === "stop" && !parts.size && (allowBlank || content.trim())) {
     return { kind: "reply", message: { ...assistant, content }, usage };
   }
   if (finish === "tool_calls" && parts.size) {

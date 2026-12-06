@@ -1,27 +1,12 @@
 import express from 'express';
-import { createInterface } from 'node:readline/promises';
-import { Service } from './runs/service.ts';
-import { Fault, obj, str } from './runs/types.ts';
-let prompts: Promise<unknown> = Promise.resolve();
+import type { Service } from './application/run-service.ts';
+import { Fault, obj } from './runs/types.ts';
+type WorkspaceDirectories = {browse(path: unknown): unknown; resolve(path: unknown): string};
 
-export function terminalConfirm(root: string) {
-  const next = prompts.then(async () => {
-    if (!process.stdin.isTTY || !process.stderr.isTTY) return false;
-    const rl = createInterface({
-      input: process.stdin,
-      output: process.stderr
-    });
-    try {
-      return (await rl.question(`允许 Weave 绑定本地工作区 ${JSON.stringify(root)}？输入 yes 确认：`)).trim() === 'yes';
-    } finally {
-      rl.close();
-    }
-  });
-  prompts = next.catch(() => {});
-  return next;
-}
+type Application = Pick<Service, 'bind' | 'importSpec' | 'generate' | 'version' | 'start' | 'history' | 'workspace'
+  | 'resume' | 'draft' | 'runView' | 'graphView' | 'questions' | 'logs' | 'answer' | 'handoff' | 'cancel' | 'saveVersion'>;
 
-export function createApp(service: Service) {
+export function createApp(service: Application, directories: WorkspaceDirectories) {
   const app = express();
   app.disable('x-powered-by');
   app.use('/api', (q, r, next) => {
@@ -39,36 +24,28 @@ export function createApp(service: Service) {
   app.use('/api', express.json({
     limit: '2mb'
   }));
-  app.post('/api/workspaces', async (q, r) => r.status(201).json(await service.bind(str(obj(q.body).path))));
+  app.get('/api/workspaces/directories', (q, r) => r.json(directories.browse(q.query.path)));
+  app.post('/api/workspaces', (q, r) => {
+    const path = directories.resolve(obj(q.body).path);
+    return r.status(201).json(service.bind(path));
+  });
   app.post('/api/workspaces/:ws/specs', (q, r) => r.status(201).json(service.importSpec(q.params.ws, obj(q.body).markdown)));
+  app.post('/api/workspaces/:ws/workflows', async (q, r) => {
+    const ctrl = new AbortController();
+    r.once('close', () => ctrl.abort());
+    const workflow = await service.generate(q.params.ws, obj(q.body).specRef, ctrl.signal);
+    r.status(201).json(workflow);
+  });
+  app.get('/api/workspaces/:ws/graph-versions/:id', (q, r) => r.json(service.version(q.params.ws, q.params.id)));
   app.post('/api/runs', (q, r) => r.status(202).json(service.start(q.body)));
-  app.get('/api/runs/:id', (q, r) => {
-    const {
-      graph,
-      states,
-      input,
-      id,
-      ...view
-    } = service.run(q.params.id);
-    r.json({
-      runId: id,
-      ...view
-    });
-  });
-  app.get('/api/runs/:id/graph', (q, r) => {
-    const run = service.run(q.params.id);
-    r.json({
-      ...run.graph,
-      instances: service.db.prefix('instance', run.id + '/'),
-      graphVersion: run.graphVersion,
-      revision: run.revision,
-      nodes: run.graph.nodes.map(n => ({
-        ...n,
-        state: run.states[n.id] ?? 'pending'
-      }))
-    });
-  });
+  app.get('/api/analysis-sessions', (_q,r)=>r.json(service.history()));
+  app.get('/api/workspaces/:id', (q,r)=>r.json(service.workspace(q.params.id)));
+  app.post('/api/runs/:id/resume', async (q,r)=>{await service.resume(q.params.id);r.sendStatus(204);});
+  app.post('/api/runs/:id/questions/:qid/draft',(q,r)=>{service.draft(q.params.id,q.params.qid,q.body);r.sendStatus(204);});
+  app.get('/api/runs/:id', (q, r) => r.json(service.runView(q.params.id)));
+  app.get('/api/runs/:id/graph', (q, r) => r.json(service.graphView(q.params.id)));
   app.get('/api/runs/:id/questions', (q, r) => r.json(service.questions(q.params.id)));
+  app.get('/api/runs/:id/logs', (q, r) => r.json(service.logs(q.params.id, q.query.after)));
   app.post('/api/runs/:id/questions/:qid/answer', (q, r) => {
     service.answer(q.params.id, q.params.qid, obj(q.body).answer);
     r.sendStatus(204);

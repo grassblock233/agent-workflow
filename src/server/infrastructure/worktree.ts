@@ -3,7 +3,7 @@ import { existsSync, mkdtempSync, realpathSync, readdirSync, statSync, mkdirSync
 import { tmpdir } from 'node:os';
 import { join, dirname, delimiter } from 'node:path';
 import { randomUUID } from 'node:crypto';
-import { insist, str, obj } from './types.ts';
+import { insist, str, obj } from '../runs/types.ts';
 import { localPath } from './storage.ts';
 const env = () => ({
   PATH: process.env.PATH || ['/usr/bin', '/bin'].join(delimiter),
@@ -148,6 +148,7 @@ export function nativeShell(command: string, cwd: string, signal: AbortSignal): 
       shell: true,
       cwd,
       detached: process.platform !== 'win32',
+      windowsHide: true,
       env: {
         PATH: process.env.PATH,
         HOME: process.env.HOME,
@@ -165,9 +166,21 @@ export function nativeShell(command: string, cwd: string, signal: AbortSignal): 
     };
     child.stdout.on('data', take);
     child.stderr.on('data', take);
+    let killStarted = false;
     const kill = () => {
+      if (killStarted) return;
+      killStarted = true;
+      if (process.platform === 'win32' && child.pid) {
+        // cmd.exe is only the shell wrapper. Killing it alone leaves its command
+        // running with inherited pipes, so `close` never fires and the workflow hangs.
+        const taskkill = spawn(join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'taskkill.exe'),
+          ['/PID', String(child.pid), '/T', '/F'], {windowsHide: true, stdio: 'ignore'});
+        taskkill.once('error', () => { try { child.kill('SIGKILL'); } catch {/* already exited */} });
+        taskkill.once('close', () => { try { child.kill('SIGKILL'); } catch {/* already exited */} });
+        return;
+      }
       try {
-        if (process.platform !== 'win32' && child.pid) process.kill(-child.pid, 'SIGKILL');
+        if (child.pid) process.kill(-child.pid, 'SIGKILL');
         else child.kill('SIGKILL');
       } catch {/* already exited */}
     };

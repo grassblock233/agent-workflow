@@ -1,8 +1,5 @@
 import React from 'react';
 import {createRoot} from 'react-dom/client';
-import App from './App';
-import {NoticeProvider} from './components/FloatingNotice';
-import {ConfirmProvider} from './components/Dialog';
-import './style.css';
+import Workbench from './workbench/Workbench';
 
-createRoot(document.getElementById('root')!).render(<React.StrictMode><NoticeProvider><ConfirmProvider><App/></ConfirmProvider></NoticeProvider></React.StrictMode>);
+createRoot(document.getElementById('root')!).render(<React.StrictMode><Workbench/></React.StrictMode>);

@@ -1,18 +1,46 @@
 import { DatabaseSync } from 'node:sqlite';
 import { createHash, randomUUID } from 'node:crypto';
 import { dirname, join, resolve, relative, sep, isAbsolute } from 'node:path';
-import { lstatSync, mkdirSync, realpathSync, readFileSync, openSync, closeSync, writeFileSync, linkSync, unlinkSync, constants } from 'node:fs';
-import { insist, type SpecRef } from './types.ts';
+import { lstatSync, mkdirSync, realpathSync, readFileSync, openSync, closeSync, writeFileSync, copyFileSync, linkSync, unlinkSync, constants } from 'node:fs';
+import { insist, type SpecRef } from '../runs/types.ts';
+import type { LogEntry } from '../runs/log-types.ts';
 export const digest = (data: string) => createHash('sha256').update(data).digest('hex');
 
 export class Records {
   db: DatabaseSync;
-  constructor(path: string) {
+  private pendingLogs?: {runId: string; entry: LogEntry}[];
+  constructor(path: string, private readonly writeLog?: (runId: string, entry: LogEntry) => void) {
     if (path !== ':memory:') mkdirSync(dirname(path), {
       recursive: true
     });
     this.db = new DatabaseSync(path);
     this.db.exec(`PRAGMA journal_mode=WAL; CREATE TABLE IF NOT EXISTS run_records (bucket TEXT NOT NULL, id TEXT NOT NULL, value TEXT NOT NULL, PRIMARY KEY(bucket,id))`);
+    this.db.exec(`
+      CREATE TABLE IF NOT EXISTS run_log (
+        seq INTEGER PRIMARY KEY, run_id TEXT NOT NULL, event_key TEXT NOT NULL, value TEXT NOT NULL,
+        UNIQUE(run_id, event_key)
+      );
+      CREATE INDEX IF NOT EXISTS run_log_cursor ON run_log(run_id, seq);
+    `);
+  }
+  log(runId: string, key: string, entry: Omit<LogEntry, 'id' | 'time'>) {
+    const value = {...entry, time: new Date().toISOString()};
+    const result = this.db.prepare('INSERT OR IGNORE INTO run_log(run_id,event_key,value) VALUES(?,?,?)')
+      .run(runId, key, JSON.stringify(value));
+    if (result.changes && this.writeLog) {
+      const saved = {...value, id: Number(result.lastInsertRowid)};
+      if (this.pendingLogs) this.pendingLogs.push({runId, entry: saved});
+      else this.writeLog(runId, saved);
+    }
+  }
+  logs(runId: string, after: number) {
+    const limit = 100;
+    const rows = this.db.prepare('SELECT seq,value FROM run_log WHERE run_id=? AND seq>? ORDER BY seq LIMIT ?')
+      .all(runId, after, limit + 1);
+    return {
+      entries: rows.slice(0, limit).map(row => ({...JSON.parse(String(row.value)), id: Number(row.seq)}) as LogEntry),
+      more: rows.length > limit
+    };
   }
   get<T>(bucket: string, id: string): T | undefined {
     const row = this.db.prepare('SELECT value FROM run_records WHERE bucket=? AND id=?').get(bucket, id);
@@ -26,16 +54,24 @@ export class Records {
   }
   transaction(fn: () => void) {
     this.db.exec('BEGIN IMMEDIATE');
+    const pendingLogs: {runId: string; entry: LogEntry}[] = [];
+    this.pendingLogs = pendingLogs;
     try {
       fn();
       this.db.exec('COMMIT');
     } catch (e) {
       this.db.exec('ROLLBACK');
       throw e;
+    } finally {
+      this.pendingLogs = undefined;
     }
+    for (const {runId, entry} of pendingLogs) this.writeLog?.(runId, entry);
   }
-  prefix<T>(bucket: string, prefix: string): T[] {
-    return this.db.prepare('SELECT value FROM run_records WHERE bucket=? AND substr(id,1,length(?))=?').all(bucket, prefix, prefix).map(row => JSON.parse(String(row.value)));
+  prefix<T>(bucket: string, prefix: string, insertionOrder = false): T[] {
+    return this.db.prepare('SELECT value FROM run_records WHERE bucket=? AND substr(id,1,length(?))=?' + (insertionOrder ? ' ORDER BY rowid' : '')).all(bucket, prefix, prefix).map(row => JSON.parse(String(row.value)));
+  }
+  ordered(bucket: string, prefix = '') {
+    return this.db.prepare('SELECT id,rowid AS seq FROM run_records WHERE bucket=? AND substr(id,1,length(?))=? ORDER BY rowid').all(bucket,prefix,prefix).map(r => ({id:String(r.id),order:Number(r.seq)}));
   }
   all<T>(bucket: string): T[] {
     return this.db.prepare('SELECT value FROM run_records WHERE bucket=?').all(bucket).map(row => JSON.parse(String(row.value)));
@@ -84,20 +120,20 @@ export function publish(db: Records, ws: string, root: string, markdown: string,
     recursive: true,
     mode: 0o700
   });
-  // Publish without replacement. A crash after link but before registration is recoverable by hash.
+  // Publish without replacement. Re-register an existing file only when its hash matches.
   const tmp = join(dirname(file), `.${randomUUID()}.tmp`);
   const fd = openSync(tmp, 'wx', 0o600);
   try {
-    writeFileSync(fd, markdown, {
-      flush: true
-    });
-  } finally {
-    closeSync(fd);
-  }
-  try {
-    linkSync(tmp, file);
-  } catch (e) {
-    if ((e as NodeJS.ErrnoException).code !== 'EEXIST') throw e;
+    try { writeFileSync(fd, markdown, {flush: true}); } finally { closeSync(fd); }
+    try {
+      try { linkSync(tmp, file); } catch (error) {
+        if (!['EXDEV', 'EPERM', 'ENOSYS', 'ENOTSUP', 'EOPNOTSUPP'].includes((error as NodeJS.ErrnoException).code ?? '')) throw error;
+        // FAT/exFAT and some mounted workspaces do not support hard links.
+        copyFileSync(tmp, file, constants.COPYFILE_EXCL);
+      }
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
+    }
   } finally {
     unlinkSync(tmp);
   }

@@ -38,6 +38,20 @@ const event = (delta: object, finish_reason: string | null = null) => ({choices:
 const request = {messages: [], tools: [], signal: new AbortController().signal};
 const client = (fetch: typeof globalThis.fetch) => createDeepSeekClient({endpoint: 'https://example.invalid', apiKey: 'fake', model: 'fake', fetch});
 
+test('DeepSeek 按调用设置思考与输出上限，保留全局上限和旧调用默认值', async () => {
+    const bodies: Record<string, unknown>[] = [];
+    const complete = createDeepSeekClient({endpoint: 'https://example.invalid', apiKey: 'fake', model: 'fake',
+        thinking: true, maxTokens: 1024, fetch: async (_url, options) => {
+            bodies.push(JSON.parse(String(options?.body)));
+            return stream(event({content: 'ok'}), event({}, 'stop'), '[DONE]');
+        }});
+    await complete({...request, modelOptions: {thinking: false, maxTokens: 768}});
+    await complete({...request, modelOptions: {thinking: false, maxTokens: 2048}});
+    await complete(request);
+    assert.deepEqual(bodies.map(body => [body.thinking, body.max_tokens]),
+        [[{type: 'disabled'}, 768], [{type: 'disabled'}, 1024], [{type: 'enabled'}, 1024]]);
+});
+
 test('DeepSeek 累积文本预览并按索引组装工具分片，保留思考上下文及用量', async () => {
     const preview: string[] = [];
     const complete = client(async () => stream(
@@ -61,6 +75,62 @@ test('DeepSeek 区分最终回复、取消、传输错误和流不完整', async
     await assert.rejects(client(async () => stream(event({content: 'partial'}, 'stop')))(request),
         (error: unknown) => error instanceof CompletionError && error.kind === 'invalid-response');
     await assert.rejects(client(async () => stream(event({}, 'length'), '[DONE]'))(request), {kind: 'invalid-response'});
+});
+
+test('DeepSeek HTTP 400 保留结构化诊断，隐藏密钥，且不自动重试', async () => {
+    let attempts = 0;
+    const complete = client(async () => {
+        attempts++;
+        return Response.json({error: {message: 'Invalid field: tools\nkey=fake'}}, {status: 400});
+    });
+    await assert.rejects(complete(request), {
+        httpStatus: 400, message: 'DeepSeek HTTP 400：Invalid field: tools key=[已隐藏]',
+    });
+    assert.equal(attempts, 1);
+    for (const body of ['not JSON', JSON.stringify({error: {message: 'x'.repeat(9000)}})]) {
+        await assert.rejects(client(async () => new Response(body, {status: 400}))(request), {
+            httpStatus: 400, message: 'DeepSeek HTTP 400',
+        });
+    }
+});
+
+test('DeepSeek 在流断连后只重试一次，丢弃未完成的工具分片', async () => {
+    const disconnect = () => new TypeError('terminated', {cause: {code: 'UND_ERR_SOCKET'}});
+    let attempts = 0;
+    const complete = client(async () => {
+        if (++attempts !== 1) return stream(event({content: 'ok'}, 'stop'), '[DONE]');
+        let sent = false;
+        return new Response(new ReadableStream({
+            pull(controller) {
+                if (sent) return controller.error(disconnect());
+                sent = true;
+                const part = event({tool_calls: [{index: 0, id: 'partial', function: {name: 'ask_user'}}]});
+                controller.enqueue(new TextEncoder().encode('data: ' + JSON.stringify(part) + '\n\n'));
+            }
+        }));
+    });
+    assert.equal((await complete(request)).message.content, 'ok');
+    assert.equal(attempts, 2);
+
+    attempts = 0;
+    const unavailable = client(async () => { attempts++; throw disconnect(); });
+    await assert.rejects(unavailable(request), {kind: 'transport'});
+    assert.equal(attempts, 2);
+});
+
+test('DeepSeek 取消后停止断连重试，并区分请求超时', async () => {
+    const controller = new AbortController();
+    let attempts = 0;
+    const complete = client(async () => {
+        attempts++;
+        setImmediate(() => controller.abort());
+        throw new TypeError('fetch failed', {cause: {code: 'ECONNRESET'}});
+    });
+    await assert.rejects(complete({...request, signal: controller.signal}), {kind: 'cancelled'});
+    assert.equal(attempts, 1);
+    await assert.rejects(complete({...request, signal: AbortSignal.abort(new DOMException('timeout', 'TimeoutError'))}),
+        {kind: 'transport', message: '模型请求超时'});
+    assert.equal(attempts, 1);
 });
 
 test('运行固定启动定义，边只传映射字段，stop 不启动后继', async () => {

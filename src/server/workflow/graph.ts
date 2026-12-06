@@ -1,4 +1,4 @@
-import {record, type ToolDescription} from './deepseek.ts';
+import {record, type ModelOptions, type ToolDescription} from './model.ts';
 
 export type Json = null | boolean | number | string | Json[] | {[key: string]: Json};
 export type Outcome = {outcome: string; [key: string]: Json};
@@ -15,8 +15,8 @@ export type Route =
 type Join = {to: string; input: (results: readonly Outcome[]) => Json};
 type NodeContract = {accept: InputCheck; routes: Readonly<Record<string, Route>>};
 export type AgentContract = NodeContract & {read: (reply: string) => Outcome};
-export type AgentNode = AgentContract & {kind: 'agent'; prompt: string; tools: readonly ToolName[]};
-export type Question = {question: string};
+export type AgentNode = AgentContract & {kind: 'agent'; prompt: string; tools: readonly ToolName[]; requireChoices?: boolean; modelOptions?: ModelOptions};
+export type Question = {question: string; items?: import('../../shared/conversation.ts').ChoiceQuestion[]};
 export type Node = AgentNode | (NodeContract & (
     {kind: 'control'; run: (input: Json) => Outcome}
     | {kind: 'wait'; question: (input: Json) => Question; read: (input: Json, answer: Json) => Outcome}
@@ -40,7 +40,7 @@ export const tools = {
     shell: external('shell', 'Request one native shell command. A human must approve each call.', ['command', 'reason']),
     ask_user: {
         type: 'function', function: {name: 'ask_user', description: 'Ask the user a question and wait for an answer.',
-            parameters: schema({question: text}, ['question'])},
+            parameters: schema({question: text, items: {type: 'array', items: schema({question: text, options: {type: 'array', items: text}}, ['question','options'])}}, ['question'])},
     },
     manage_agent: {
         type: 'function', function: {name: 'manage_agent', description: 'Register an agent or delete one you registered in this run. Registration does not schedule execution.',

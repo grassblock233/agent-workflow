@@ -1,10 +1,11 @@
 import express from 'express';
 import { resolve } from 'node:path';
 import { loadConfig, projectRoot } from './config.ts';
-import { createDeepSeekClient } from './workflow/index.ts';
-import { Service } from './runs/service.ts';
-import { Records } from './runs/storage.ts';
-import { createApp, terminalConfirm } from './app.ts';
+import { createDeepSeekClient } from './infrastructure/deepseek.ts';
+import { Service } from './application/run-service.ts';
+import { Records } from './infrastructure/storage.ts';
+import { workspaceDirectories } from './infrastructure/workspace-directories.ts';
+import { createApp } from './app.ts';
 const {
   port,
   dataPath
@@ -12,17 +13,18 @@ const {
 const client = createDeepSeekClient({
   endpoint: process.env.DEEPSEEK_BASE_URL || 'https://api.deepseek.com/chat/completions',
   apiKey: process.env.DEEPSEEK_API_KEY ?? '',
-  model: 'deepseek-flash',
+  model: process.env.DEEPSEEK_MODEL?.trim() || 'deepseek-flash',
   maxTokens: process.env.MODEL_MAX_TOKENS ? Number(process.env.MODEL_MAX_TOKENS) : undefined
 });
-const service = new Service(new Records(dataPath), request => {
+const records = new Records(dataPath, (runId, entry) => console.log('[WEAVE]', JSON.stringify({runId, ...entry})));
+const service = new Service(records, request => {
   if (!process.env.DEEPSEEK_API_KEY) throw new Error('缺少 DEEPSEEK_API_KEY');
   return client({
     ...request,
     signal: AbortSignal.any([request.signal, AbortSignal.timeout(Number(process.env.MODEL_TIMEOUT_MS) || 300000)])
   });
-}, terminalConfirm);
-const app = createApp(service);
+});
+const app = createApp(service, workspaceDirectories());
 if (process.argv.includes('--production')) {
   app.use(express.static(resolve(projectRoot, 'dist')));
   app.get('/{*path}', (_q, r) => r.sendFile(resolve(projectRoot, 'dist/index.html')));

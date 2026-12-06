@@ -1,0 +1,57 @@
+/* The execution palette is scoped: the chat stays paper-white in both schemes. */
+.wb.execution-workbench {
+    color-scheme: light dark;
+    --surface: light-dark(#fff, #222);
+    --field: light-dark(#fff, #191919);
+    --line: light-dark(#d8d8d8, #424242);
+    --ink: light-dark(#242424, #ededed);
+    --muted: light-dark(#595959, #b6b6b6);
+    --mint: var(--ink);
+    --amber: light-dark(#894508, #efb981);
+    --wb-page: light-dark(#fff, #181818);
+    --wb-subtle: light-dark(#fafafa, #202020);
+    --wb-inset: light-dark(#eee, #303030);
+    --wb-control-line: light-dark(#a1a1a1, #626262);
+    --wb-warning-fill: light-dark(#fff5e8, #33291f);
+    --wb-warning-line: light-dark(#bc9471, #86684d);
+    --wb-canvas: light-dark(#fff, #1a1a1a);
+    --wb-canvas-grid: light-dark(#bcbcbc, #525252);
+    --wb-edge-normal: light-dark(#707070, #aaa);
+    --wb-edge-feedback: light-dark(#995825, #dca574);
+    --wb-edge-passed: light-dark(#36735a, #89bca0);
+    --wb-focus: var(--ink);
+    color: var(--ink); background: var(--wb-page);
+}
+.execution-workbench .wb-main { background: var(--wb-page); }
+.execution-workbench :is(.wb-sidebar,.wb-section,.wb-workspace-summary,.wb-picker,.wb-draftbar,.wb-graph-foot,.wb-chip,.wb-canvas-tools span) { background: var(--wb-subtle); color: var(--ink); border-color: var(--line); }
+.execution-workbench :is(.wb-nav-label,.wb-nav-label span,.wb-nav i,.wb-sidebar-foot span:last-child,.wb-section code,.wb-workspace-summary code,.wb-top .wb-kicker span,label) { color: var(--muted); }
+.execution-workbench :is(.wb-brand,.wb-people li) { border-color: var(--line); }
+.execution-workbench :is(.wb-brand-mark,.wb-square,.wb-nav[aria-current],button[aria-pressed=true],.wb-section details pre,.wb-banner) { background: var(--wb-inset); color: var(--ink); border-color: var(--line); }
+.execution-workbench .wb-dot { background: var(--ink); box-shadow: none; }
+.execution-workbench button { color: var(--ink); background: var(--surface); border-color: var(--wb-control-line); }
+.execution-workbench .wb-primary { color: var(--surface); background: var(--ink); border-color: var(--ink); }
+.execution-workbench :is(.wb-banner.wb-warning,.wb-approve,.wb-approval,.wb-approval dd) { color: var(--amber); background: var(--wb-warning-fill); border-color: var(--wb-warning-line); }
+.execution-workbench :is(.wb-approval dt,.wb-node-status[data-state=failed]) { color: var(--amber); }
+.execution-workbench :is(input:not([type=checkbox]),textarea,select) { border-color: var(--wb-control-line); }
+.execution-workbench :is(button,input,select,textarea,summary):focus-visible { outline-color: var(--wb-focus); }
+.execution-workbench .wb-canvas { background: var(--wb-canvas); }
+.execution-workbench .react-flow {
+    --xy-controls-button-background-color: var(--surface);
+    --xy-controls-button-background-color-hover: var(--wb-inset);
+    --xy-controls-button-color: var(--ink);
+    --xy-controls-button-color-hover: var(--ink);
+    --xy-controls-button-border-color: var(--line);
+    --xy-attribution-background-color: var(--surface);
+}
+.execution-workbench .react-flow__attribution a { color: var(--muted); }
+.execution-workbench .wb-node[data-kind] { background: var(--surface); color: var(--ink); border-color: var(--wb-control-line); box-shadow: 0 2px 8px #0001; }
+.execution-workbench .wb-node:is(.selected,:focus-within) { outline: 2px solid var(--wb-focus); }
+.execution-workbench :is(.wb-node-head,.wb-node-head small,.wb-node p,.wb-node-status) { color: var(--muted); }
+.execution-workbench .wb-node .react-flow__handle { background: var(--wb-edge-normal); border-color: var(--surface); }
+.execution-workbench .wb-edge-text { fill: var(--ink); stroke: var(--wb-canvas); }
+.execution-workbench :is(.wb-success,.wb-node-status[data-state=delivered]) { color: var(--wb-edge-passed); }
+@media (hover:hover) and (pointer:fine) {
+    .execution-workbench button:hover:not(:disabled) { color: var(--ink); background: var(--wb-inset); border-color: var(--muted); }
+    .execution-workbench .wb-approve:hover:not(:disabled) { color: var(--amber); background: var(--wb-warning-fill); }
+}
+.execution-workbench button:active:not(:disabled) { color: var(--ink); background: var(--wb-inset); }

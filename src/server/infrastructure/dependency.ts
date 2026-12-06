@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { writeFileSync } from 'node:fs';
 import { localPath } from './storage.ts';
-import { insist, str } from './types.ts';
+import { insist, str } from '../runs/types.ts';
 
 // This policy applies only to the built-in downloader, never to native Shell.
 
