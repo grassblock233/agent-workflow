@@ -1,4 +1,4 @@
-import {record, type Complete, type Message} from '../workflow/deepseek.ts';
+import {record, type Complete, type Message} from '../workflow/model.ts';
 import type {Json} from '../workflow/graph.ts';
 
 class InvalidJsonReply extends Error {

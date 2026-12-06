@@ -10,4 +10,4 @@
 
 ## 2. 前端接入边界
 
-[前端入口](../src/client/main.tsx)挂载 Workbench，通过 [HTTP 客户端](../src/client/workbench/model.ts)访问本地 `/api`。运行状态、图、问题和增量日志通过 HTTP 查询，答题和审批通过写接口提交；接口契约见[后端设计](backend-design.md) §4。
+[前端入口](../src/client/main.tsx)挂载 Workbench，通过 [HTTP 客户端](../src/client/workbench/model.ts)访问本地 `/api`。运行状态、图、问题和日志通过 HTTP 查询，答题和审批通过写接口提交。接口契约见[后端设计](backend-design.md) §4。

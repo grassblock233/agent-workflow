@@ -1,4 +1,4 @@
-import {record, type ToolDescription} from './deepseek.ts';
+import {record, type ModelOptions, type ToolDescription} from './model.ts';
 
 export type Json = null | boolean | number | string | Json[] | {[key: string]: Json};
 export type Outcome = {outcome: string; [key: string]: Json};
@@ -15,7 +15,7 @@ export type Route =
 type Join = {to: string; input: (results: readonly Outcome[]) => Json};
 type NodeContract = {accept: InputCheck; routes: Readonly<Record<string, Route>>};
 export type AgentContract = NodeContract & {read: (reply: string) => Outcome};
-export type AgentNode = AgentContract & {kind: 'agent'; prompt: string; tools: readonly ToolName[]; requireChoices?: boolean; modelOptions?: import('./deepseek.ts').ModelOptions};
+export type AgentNode = AgentContract & {kind: 'agent'; prompt: string; tools: readonly ToolName[]; requireChoices?: boolean; modelOptions?: ModelOptions};
 export type Question = {question: string; items?: import('../../shared/conversation.ts').ChoiceQuestion[]};
 export type Node = AgentNode | (NodeContract & (
     {kind: 'control'; run: (input: Json) => Outcome}

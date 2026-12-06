@@ -1,8 +1,7 @@
 import {mkdirSync, readFileSync, writeFileSync} from 'node:fs';
 import {dirname} from 'node:path';
 import {localPath, digest} from './storage.ts';
-import {validate} from './diagram.ts';
-import {Fault, insist, obj, str, type Agent, type Diagram, type Kind} from './types.ts';
+import {Fault, insist, obj, str, type Agent, type Diagram, type Kind} from '../runs/types.ts';
 
 export type Positions = Record<string, {x: number; y: number}>;
 export type Version = {ws: string; kind: Kind; graph: Diagram; checks?: string[]; specHash?: string; materialized?: true};
@@ -38,7 +37,7 @@ export function versionFiles(root: string, id: string, graph: Diagram, rawPositi
   put(root, `${prefix}/graph.json`, JSON.stringify({nodes: graph.nodes.filter(n => n.kind !== 'planner').map(({id, kind}) => ({id, kind, file: `nodes/${id}.md`})), edges: graph.edges.filter(e => e.from !== 'planner' && e.to !== 'planner'), positions}, null, 2));
 }
 
-export function loadVersion(root: string, id: string, record: Version): {diagram: Diagram; positions: Positions; paths: Record<string, string>; revision?: string} {
+export function loadVersion(root: string, id: string, record: Version, validate: (kind: Kind, graph: Diagram) => Diagram): {diagram: Diagram; positions: Positions; paths: Record<string, string>; revision?: string} {
   if (!record.materialized) return {diagram: record.graph, positions: {}, paths: {}, revision: undefined};
   const prefix = `.weave/graphs/${id}`;
   const layout = readFileSync(localPath(root, `${prefix}/graph.json`, true), 'utf8');

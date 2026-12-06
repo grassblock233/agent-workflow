@@ -1,8 +1,6 @@
-import {instanceFile} from './node-files.ts';
-import type { Context } from './service.ts';
+import type { WorkflowContext as Context } from './context.ts';
 import { agent, validate } from './diagram.ts';
-import { publish } from './storage.ts';
-import { baseline, checkRoot, clean, commitWork, fastForward, git, head, integrate, tree, testCommands, files } from './worktree.ts';
+import { checkRoot, clean, commitWork, fastForward, git, head, integrate, tree, testCommands, files } from '../infrastructure/worktree.ts';
 import { insist, obj, list, str, texts, ident, Wait, Interrupted, message, scopedAnalysisVersion, type Agent, type NodeKind } from './types.ts';
 import type { Json } from '../workflow/index.ts';
 import {validQuestions} from '../../shared/conversation.ts';
@@ -184,7 +182,7 @@ export async function analysis(c: Context) {
       text: c.r.input.text,
       brief: str(brief.brief),
       previous: rounds,
-      answers: c.svc.publicAnswers(c.id)
+      answers: c.publicAnswers()
     };
     c.stage('discuss' + pass, 'discussing', pass);
     const discussion = await discuss(c, pass, false, facts);
@@ -223,18 +221,18 @@ export async function analysis(c: Context) {
 }
 
 function publishAnalysis(c: Context, draft: string) {
-  const ref = publish(c.svc.db, c.r.workspaceId, c.root, draft, c.id);
+  const ref = c.publishSpec(draft);
   c.update(r => {
     r.specRef = ref;
     r.phase = 'published';
     r.states.publish = 'done';
   });
-  if (c.r.input.autoExecute) c.svc.handoff(c.id);
+  if (c.r.input.autoExecute) c.handoff();
 }
 
 async function scopedAnalysis(c: Context) {
   const text = c.r.input.text!;
-  const facts = () => ({text, answers: c.svc.publicAnswers(c.id)});
+  const facts = () => ({text, answers: c.publicAnswers()});
   let revision: {draft: string; issues: string[]} | undefined;
   for (let pass = 1;; pass++) {
     c.stage('clarify' + pass, 'clarifying', pass);
@@ -385,7 +383,7 @@ async function prepare(c: Context, key: string, base: string, parents: string[])
       const paths = git(dir, ['diff', '--name-only', '--diff-filter=U', '-z']).split('\0').filter(Boolean);
       if (paths.length) {
         const resolution = await c.model(step + '/resolve', 'merge', '仅在不改变需求取舍的前提下，用文件工具合并冲突文件并去除冲突标记；否则说明要用户决定的问题。返回 {resolved:boolean,reason:"理由"}。', {
-          spec: c.svc.db.get<string>('text', c.id),
+          spec: c.executionSpec(),
           specRef: c.r.specRef,
           conflicts: paths,
           parents
@@ -437,8 +435,7 @@ async function prepare(c: Context, key: string, base: string, parents: string[])
 }
 
 export async function execution(c: Context) {
-  const spec = c.svc.db.get<string>('text', c.id)!,
-    initial = c.svc.db.get<ReturnType<typeof baseline>>('baseline', c.id)!;
+  const spec = c.executionSpec(), initial = c.executionBaseline();
   let base = initial.head,
     feedback: unknown = null;
   const required = new Set<string>();
@@ -452,7 +449,7 @@ export async function execution(c: Context) {
         round
       };
     c.stage(k + '/plan', round === 1 ? 'planning' : 'repairing', round);
-    const prepared = round === 1 && c.svc.db.get<string[]>('checks', c.id);
+    const prepared = round === 1 && c.preparedChecks();
     const plan = prepared ? {checks: prepared} : await c.model(k + '/plan', 'planner', '结合规格、已有任务和审查问题编排；阻塞时用 ask_user。只安排完成规格和解决审查阻塞项所需的任务。沿用已确定的验收条件，仅补充规格所需的缺项。每项任务必填非空 id、role、prompt 和 task，prompt 写简短角色指令，task 写具体工作。id 使用英文字母开头，deps 只列同轮前置任务的 id，依赖不得成环。JSON 示例：{"checks":["页面可离线打开"],"tasks":[{"id":"page","role":"实现者","prompt":"按规格实现","task":"创建可离线打开的单页","deps":[]}]}。', {
       ...common,
       feedback,
@@ -468,8 +465,7 @@ export async function execution(c: Context) {
         checks: string[];
         summary: string;
       }>();
-    const rounds = c.svc.db.get<Record<number, string[]>>('round-nodes', c.id) ?? {};
-    c.svc.db.put('round-nodes', c.id, {...rounds, [round]: tasks.map(t => t.id)});
+    c.recordRoundTasks(round, tasks.map(t => t.id));
     c.stage(k + '/exec', 'executing', round);
     while (results.size < tasks.length) {
       const ready = tasks.filter(t => !results.has(t.id) && t.deps.every(id => results.has(id)));
@@ -583,8 +579,7 @@ export async function execution(c: Context) {
     });
     if (!issues.length) {
       await alignment(c, k + '/deliver', initial.branch, commit);
-      const path = instanceFile(c.root, c.id, k + '/deliver', {id: 'deliver', kind: 'deliver'}, undefined, `受审提交：${commit}`);
-      c.svc.db.put('instance', c.key(k + '/deliver'), {id: c.key(k + '/deliver'), agentId: 'deliver', role: '交付', task: commit, path});
+      c.recordDelivery(k + '/deliver', commit);
       c.update(r => {
         r.phase = 'delivered';
         r.states.deliver = 'done';

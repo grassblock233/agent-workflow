@@ -1,6 +1,6 @@
 import type { LogEntry, RunStatus } from './log-types.ts';
 import type { RunSnapshot } from '../workflow/index.ts';
-import type { Records } from './storage.ts';
+import type { Records } from '../infrastructure/storage.ts';
 import type { Run } from './types.ts';
 
 export type LogFields = Omit<LogEntry, 'id' | 'time' | 'phase' | 'round'>;

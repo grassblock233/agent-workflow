@@ -3,7 +3,7 @@ import { existsSync, mkdtempSync, realpathSync, readdirSync, statSync, mkdirSync
 import { tmpdir } from 'node:os';
 import { join, dirname, delimiter } from 'node:path';
 import { randomUUID } from 'node:crypto';
-import { insist, str, obj } from './types.ts';
+import { insist, str, obj } from '../runs/types.ts';
 import { localPath } from './storage.ts';
 const env = () => ({
   PATH: process.env.PATH || ['/usr/bin', '/bin'].join(delimiter),

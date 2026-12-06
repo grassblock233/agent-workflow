@@ -1,39 +1,21 @@
 import { randomUUID } from 'node:crypto';
-import { realpathSync, statSync, accessSync, constants } from 'node:fs';
-import { WorkflowHost, canRetryModelRequest, type Complete, type Graph, type Json, type RunSnapshot, type ToolName } from '../workflow/index.ts';
-import { Records, readSpec, refOf, publish, digest } from './storage.ts';
-import { generatedGraph } from './generation.ts';
-import { instanceFile, loadVersion, versionFiles, type Version } from './node-files.ts';
-import { defaults, validate } from './diagram.ts';
-import { baseline, clean, files, nativeShell } from './worktree.ts';
-import { dependencyURL, download } from './dependency.ts';
-import { analysis, canRecoverPlanReply, execution } from './workflows.ts';
-import { publicDiscussion } from './conversation.ts';
+import { WorkflowHost, canRetryModelRequest, type RunSnapshot } from '../workflow/host.ts';
+import type { Complete } from '../workflow/model.ts';
+import type { Graph, Json, ToolName } from '../workflow/graph.ts';
+import { readSpec, refOf, digest, publish, type Records } from '../infrastructure/storage.ts';
+import { instanceFile, loadVersion, type Version } from '../infrastructure/node-files.ts';
+import { defaults, validate } from '../runs/diagram.ts';
+import { baseline, clean } from '../infrastructure/worktree.ts';
+import { executeToolRequest } from './tool-requests.ts';
+import type { RunQuestion as Q, ToolScope, WorkflowContext } from '../runs/context.ts';
+import { WorkspaceCatalog } from './workspace-catalog.ts';
+import { analysis, canRecoverPlanReply, execution } from '../runs/workflows.ts';
+import { publicDiscussion } from '../runs/conversation.ts';
 import type { AnalysisConversation } from '../../shared/conversation.ts';
-import {validAnswer, type AnswerDraft, type ChoiceAnswer, type ChoiceQuestion} from '../../shared/conversation.ts';
-import { completeJson, readJsonReply } from './json-reply.ts';
-import { appendLog, nodeAction, saveHost, statusTitle, type LogFields } from './log.ts';
-import { Fault, Wait, Interrupted, insist, obj, str, message, scopedAnalysisVersion, type Run, type Kind, type Diagram, type Agent } from './types.ts';
-type Q = {
-  id: string;
-  runId: string;
-  kind: 'business' | 'tool_approval';
-  question: string;
-  items?: ChoiceQuestion[];
-  draft?: AnswerDraft;
-  responses?: ChoiceAnswer[];
-  answer?: Json;
-  agentId?: string;
-  taskId?: string;
-  command?: string;
-  cwd?: string;
-  reason?: string;
-  callId?: string;
-  url?: string;
-  path?: string;
-  requestedScope?: string;
-  purpose?: 'analysis-revision';
-};
+import {validAnswer, type AnswerDraft, type ChoiceAnswer} from '../../shared/conversation.ts';
+import { completeJson, readJsonReply } from '../runs/json-reply.ts';
+import { appendLog, nodeAction, saveHost, statusTitle, type LogFields } from '../runs/log.ts';
+import { Fault, Wait, Interrupted, insist, obj, str, message, scopedAnalysisVersion, type Diagram, type Run, type Agent } from '../runs/types.ts';
 
 // Keep this byte-for-byte prefix stable across analysis calls. DeepSeek's prompt
 // cache is prefix-based, while role-specific instructions and discussion data
@@ -42,18 +24,19 @@ const ANALYSIS_PROMPT_PREFIX = '最终只返回一个合法 JSON 对象：属性
 
 export class Service {
   private host: WorkflowHost;
-  private complete: Complete;
+  private readonly catalog: WorkspaceCatalog;
   readonly loaded = new Set<string>();
   readonly driving = new Map<string, Promise<void>>();
   private again = new Set<string>();
   readonly signals = new Map<string, AbortController>();
-  constructor(readonly db: Records, complete: Complete, private readonly bindingBaseline = baseline) {
-    this.complete = completeJson(request => {
+  constructor(readonly db: Records, complete: Complete, bindingBaseline = baseline) {
+    const model = completeJson(request => {
       const limit = request.modelOptions?.maxInputCharacters;
       insist(limit === undefined || JSON.stringify(request.messages).length <= limit,
         '本步骤的需求与上下文超出长度预算，请精简需求后新建分析');
       return complete(request);
     });
+    this.catalog = new WorkspaceCatalog(db, model, bindingBaseline);
     this.host = new WorkflowHost({
       load: async id => db.get<RunSnapshot>('host', id),
       save: async s => {
@@ -61,86 +44,46 @@ export class Service {
         for (const task of s.tasks) for (const m of task.messages) if (m.role === 'assistant') delete m.reasoning_content;
         saveHost(db, s);
       }
-    }, this.complete);
+    }, model);
   }
   recover() {
     for (const r of this.db.all<Run>('run')) if (r.status === 'running' || r.status === 'waiting') this.schedule(r.id);
   }
-  bind(path: string) {
-    const root = realpathSync(str(path));
-    insist(statSync(root).isDirectory(), '请选择目录');
-    accessSync(root, constants.W_OK);
-    const stat = statSync(root, {
-      bigint: true
-    });
-    const id = this.db.ordered('workspace').find(({id}) => {
-      const w = this.db.get<{root:string;dev:string;ino:string}>('workspace', id)!;
-      return w.root === root && w.dev === String(stat.dev) && w.ino === String(stat.ino);
-    })?.id ?? randomUUID();
-    this.db.put('workspace', id, {
-      root,
-      dev: String(stat.dev),
-      ino: String(stat.ino)
-    });
-    let gitReady = true;
-    try {
-      this.bindingBaseline(root);
-    } catch {
-      gitReady = false;
-    }
+  bind(path: string) { return this.catalog.bind(path); }
+  root(id: string) { return this.catalog.root(id); }
+  workspace(id: string) { return this.catalog.workspace(id); }
+  importSpec(ws: string, raw: unknown) { return this.catalog.importSpec(ws, raw); }
+  version(ws: string, id: string) { return this.catalog.version(ws, id); }
+  generate(ws: string, raw: unknown, signal: AbortSignal) { return this.catalog.generate(ws, raw, signal); }
+  saveVersion(raw: unknown) { return this.catalog.saveVersion(raw, id => this.run(id)); }
+
+  runView(id: string) {
+    const run = this.run(id);
+    const {graph, states, input, id: runId, gatewayRetries, ...view} = run;
     return {
-      workspaceId: id,
-      path: root,
-      gitReady
+      runId,
+      ...view,
+      ...(this.canResumeExecution(run) ? {canResume: true} : {}),
+      ...(run.kind === 'analysis' ? {conversation: this.analysisConversation(run)} : {})
     };
   }
-  root(id: string) {
-    const w = this.db.get<{
-      root: string;
-      dev: string;
-      ino: string;
-    }>('workspace', id);
-    insist(w, '未绑定工作区', 404);
-    const stat = statSync(w.root, {
-      bigint: true
-    });
-    insist(realpathSync(w.root) === w.root && String(stat.dev) === w.dev && String(stat.ino) === w.ino, '工作区路径或目录身份已改变', 409);
-    return w.root;
+
+  graphView(id: string) {
+    const run = this.run(id);
+    return {
+      ...run.graph,
+      instances: this.db.prefix('instance', run.id + '/'),
+      graphVersion: run.graphVersion,
+      positions: this.db.get('layout', run.id),
+      rounds: this.db.get('round-nodes', run.id),
+      revision: run.revision,
+      nodes: run.graph.nodes.map(n => ({...n, state: run.states[n.id] ?? 'pending'}))
+    };
   }
-  importSpec(ws: string, v: unknown) {
-    const markdown = str(v).replace(/^\uFEFF/, '');
-    insist(markdown.trim() && !markdown.includes('\0'), 'Markdown 为空或编码无效');
-    return {specRef: publish(this.db, ws, this.root(ws), markdown)};
-  }
-  version(ws: string, id: string) {
-    const record = this.db.get<Version>('version', id);
-    insist(record?.ws === ws, '图版本不存在', 404);
-    return {...loadVersion(this.root(ws), id, record), checks: record.checks};
-  }
-  private materialize(record: Version, positions?: unknown) {
-    const id = randomUUID(), root = this.root(record.ws);
-    versionFiles(root, id, record.graph, positions);
-    const saved = {...record, materialized: true as const};
-    const material = loadVersion(root, id, saved);
-    this.db.put('version', id, saved);
-    return {graphVersion: id, ...material, checks: saved.checks};
-  }
-  async generate(ws: string, raw: unknown, signal: AbortSignal) {
-    const ref = refOf(raw);
-    const spec = readSpec(this.db, ws, this.root(ws), ref);
-    try {
-      const result = await this.complete({signal, tools: [], finalReplyOnly: true, messages: [
-        {role: 'system', content: '按正式设计规格生成可执行工作流。仅返回 JSON 对象 {checks:["可验证的整体验收条件"],tasks:[{id,role,prompt,task,deps:["其他任务 id"]}]}。任务描述需含预期产出；id 以英文字母开头且最多 60 字符；依赖不得成环。代码汇总、独立审查、失败返工和交付由服务添加，不要在 tasks 里重复这些关口。不要调用工具。'},
-        {role: 'user', content: JSON.stringify({spec})}
-      ]});
-      signal.throwIfAborted();
-      insist(result.kind === 'reply', '编排未返回工作流');
-      const {graph, checks} = generatedGraph(readJsonReply(result.message.content));
-      return this.materialize({ws, kind: 'execution', graph, checks, specHash: digest(spec)});
-    } catch (error) {
-      if (error instanceof Fault || (error as NodeJS.ErrnoException).code) throw error;
-      throw new Fault(422, '无法生成工作流：' + message(error));
-    }
+  logs(id: string, after: unknown) {
+    const run = this.run(id);
+    insist(after === undefined || typeof after === 'string' && /^\d+$/.test(after) && Number.isSafeInteger(Number(after)), '日志游标无效', 400);
+    return {...this.db.logs(id, Number(after ?? 0)), status: run.status};
   }
   run(id: string) {
     const r = this.db.get<Run>('run', id);
@@ -184,7 +127,7 @@ export class Service {
     const builtIn = graphVersion === def || graphVersion === legacyDefault;
     const record = this.db.get<Version>('version', graphVersion);
     insist(builtIn || record?.kind === kind && record.ws === workspaceId, '图版本不存在', 404);
-    const material = builtIn ? undefined : loadVersion(root, graphVersion, record!);
+    const material = builtIn ? undefined : loadVersion(root, graphVersion, record!, validate);
     insist(b.graphRevision === undefined || material?.revision === b.graphRevision, '节点文件已改变，请重新读取本地节点后启动', 409);
     const graph = material?.diagram ?? defaults(kind);
     const r: Run = {
@@ -267,20 +210,6 @@ export class Service {
     }
     return this.run(id).handoff;
   }
-  saveVersion(raw: unknown) {
-    const b = obj(raw);
-    if (b.sourceVersion !== undefined) {
-      const ws = str(b.workspaceId), id = str(b.sourceVersion);
-      const record = this.db.get<Version>('version', id);
-      const loaded = this.version(ws, id);
-      insist(loaded.revision === b.sourceRevision, '节点文件已改变，请重新读取后再保存', 409);
-      return this.materialize({...record!, graph: validate(record!.kind, b)}, b.positions);
-    }
-    const r = this.run(str(b.sourceRunId));
-    insist(r.revision === b.sourceRevision, '运行修订已改变', 409);
-    return this.materialize({ws: r.workspaceId, kind: r.kind, graph: validate(r.kind, b),
-      checks: this.db.get<string[]>('checks', r.id), specHash: this.db.get<Version>('version', r.graphVersion)?.specHash}, b.positions);
-  }
   analysisConversation(run: Run): AnalysisConversation {
     const order = (bucket:string,prefix:string) => new Map(this.db.ordered(bucket,prefix).map(r => [r.id,r.order]));
     const asks = order('question',run.id+'/'), answers = order('answered',run.id+'/'), replies = order('value',run.id+'/reply/');
@@ -307,11 +236,6 @@ export class Service {
       group.runs.push({id,text:r.input.text ?? ''}); groups.set(r.workspaceId,group);
     }
     return [...groups.values()];
-  }
-  workspace(id:string) {
-    let path:string; try { path=this.root(id); accessSync(path,constants.R_OK|constants.W_OK); } catch {throw new Fault(409,'工作区不可访问或身份已改变');} let gitReady = true;
-    try {this.bindingBaseline(path);} catch {gitReady=false;}
-    return {workspaceId:id,path,gitReady};
   }
   draft(id:string,qid:string,raw:unknown) {
     const q=this.db.get<Q>('question',qid), d=obj(raw);
@@ -432,11 +356,7 @@ export class Service {
     });
     this.driving.set(id, p);
   }
-  async invoke(ctx: Context, key: string, a: Agent, contract: string, input: unknown, scope?: {
-    cwd: string;
-    write: boolean;
-    conflicts?: string[];
-  }) {
+  async invoke(ctx: Context, key: string, a: Agent, contract: string, input: unknown, scope?: ToolScope) {
     const id = ctx.key(key);
     const scoped = ctx.r.graphVersion === scopedAnalysisVersion;
     const canAsk = scoped ? key.startsWith('clarify/') : ctx.r.kind !== 'analysis' || ['host', 'review_host'].includes(a.id);
@@ -527,74 +447,7 @@ export class Service {
       for (const q of this.host.externalRequests(id)) {
         let result: Json;
         try {
-          insist(scope, '无工具授权');
-          const x = obj(JSON.parse(q.call.function.arguments)),
-            name = q.call.function.name;
-          if (name === 'shell') {
-            const command = str(x.command),
-              reason = str(x.reason);
-            const answer = ctx.ask(key + '/' + q.id, {
-              kind: 'tool_approval',
-              agentId: a.id,
-              taskId: a.id,
-              callId: q.call.id,
-              command,
-              cwd: scope.cwd,
-              reason,
-              requestedScope: 'native_shell',
-              question: '原生 Shell 使用当前用户权限，可访问工作树外的文件和网络。是否仅批准这次命令？'
-            });
-            if (!obj(answer).allow) {
-              result = {
-                ok: false,
-                error: '用户拒绝执行'
-              };
-              ctx.keep(key + '/test-requested', true);
-            } else {
-              ctx.keep(key + '/test-requested', true);
-              const evidence = await ctx.effect(key + '/' + q.id + '/shell', () => nativeShell(command, scope.cwd, ctx.signal));
-              result = {
-                ok: evidence.code === 0,
-                ...evidence
-              };
-              ctx.evidence(key, q.id, {
-                ...result,
-                command,
-                reason
-              });
-            }
-          } else if (name === 'fetch_dependency') {
-            insist(scope.write, '没有写权限', 403);
-            const url = dependencyURL(x.url),
-              path = str(x.path),
-              reason = str(x.reason);
-            const answer = ctx.ask(key + '/' + q.id, {
-              kind: 'tool_approval',
-              agentId: a.id,
-              taskId: a.id,
-              callId: q.call.id,
-              url,
-              path,
-              cwd: scope.cwd,
-              reason,
-              requestedScope: 'dependency_download',
-              question: '允许从指定依赖源下载此文件？'
-            });
-            result = obj(answer).allow ? {
-              ok: true,
-              ...(await ctx.effect(key + '/' + q.id + '/download', () => download(scope.cwd, path, url, ctx.signal)))
-            } : {
-              ok: false,
-              error: '用户拒绝下载'
-            };
-          } else {
-            insist(name !== 'write_file' || scope.write && (!scope.conflicts || scope.conflicts.includes(str(x.path))), '没有写权限', 403);
-            result = {
-              ok: true,
-              value: await ctx.effect(key + '/' + q.id + '/file', () => files(scope.cwd, name, x))
-            };
-            if (name === 'read_file' || name === 'list_files') ctx.keep(key + '/inspected', true);
-          }
+          result = await executeToolRequest(ctx, key, a.id, q, scope);
         } catch (e) {
           if (e instanceof Wait) {
             blocked = true;
@@ -614,7 +467,7 @@ export class Service {
   }
 }
 
-export class Context {
+export class Context implements WorkflowContext {
   readonly root: string;
   readonly template: Diagram;
   readonly signal: AbortSignal;
@@ -626,6 +479,21 @@ export class Context {
   }
   get r() {
     return this.svc.run(this.id);
+  }
+  publicAnswers() { return this.svc.publicAnswers(this.id); }
+  publishSpec(draft: string) { return publish(this.svc.db, this.r.workspaceId, this.root, draft, this.id); }
+  handoff() { this.svc.handoff(this.id); }
+  executionSpec() { return this.svc.db.get<string>('text', this.id)!; }
+  executionBaseline() { return this.svc.db.get<ReturnType<typeof baseline>>('baseline', this.id)!; }
+  preparedChecks() { return this.svc.db.get<string[]>('checks', this.id); }
+  recordRoundTasks(round: number, tasks: string[]) {
+    const rounds = this.svc.db.get<Record<number, string[]>>('round-nodes', this.id) ?? {};
+    this.svc.db.put('round-nodes', this.id, {...rounds, [round]: tasks});
+  }
+  recordDelivery(key: string, commit: string) {
+    const path = instanceFile(this.root, this.id, key, {id: 'deliver', kind: 'deliver'}, undefined, `受审提交：${commit}`);
+    const id = this.key(key);
+    this.svc.db.put('instance', id, {id, agentId: 'deliver', role: '交付', task: commit, path});
   }
   key(k: string) {
     return this.id + '/' + k;
@@ -707,11 +575,7 @@ export class Context {
       [id]: result
     });
   }
-  async model(key: string, id: string, contract: string, input: unknown, scope?: {
-    cwd: string;
-    write: boolean;
-    conflicts?: string[];
-  }) {
+  async model(key: string, id: string, contract: string, input: unknown, scope?: ToolScope) {
     const cached = this.value<Record<string, unknown>>('reply/' + key);
     if (cached) return cached;
     this.update(r => {

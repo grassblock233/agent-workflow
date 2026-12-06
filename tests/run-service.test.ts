@@ -3,12 +3,12 @@ import assert from 'node:assert/strict';
 import {mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
-import {dependencyURL, download} from '../src/server/runs/dependency.ts';
-import {Service} from '../src/server/runs/service.ts';
-import {Records, readSpec} from '../src/server/runs/storage.ts';
+import {dependencyURL, download} from '../src/server/infrastructure/dependency.ts';
+import {Service} from '../src/server/application/run-service.ts';
+import {Records, readSpec} from '../src/server/infrastructure/storage.ts';
 import type {LogEntry} from '../src/server/runs/log-types.ts';
 import {scopedAnalysisVersion} from '../src/server/runs/types.ts';
-import {files, git} from '../src/server/runs/worktree.ts';
+import {files, git} from '../src/server/infrastructure/worktree.ts';
 import {CompletionError, type Complete, type Completion, type RunSnapshot} from '../src/server/workflow/index.ts';
 
 function folder(t: TestContext) {

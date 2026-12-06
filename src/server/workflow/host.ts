@@ -1,6 +1,6 @@
 import {randomUUID} from 'node:crypto';
 import {validQuestions} from '../../shared/conversation.ts';
-import {CompletionError, record, type Complete, type Completion, type Message, type ToolCall} from './deepseek.ts';
+import {CompletionError, record, type Complete, type Completion, type Message, type ToolCall} from './model.ts';
 import {asOutcome, json, lookup, nonblank, snapshotGraph, toolList, tools,
     type AgentNode, type Graph, type Json, type Node, type Outcome, type Question, type ToolName} from './graph.ts';
 

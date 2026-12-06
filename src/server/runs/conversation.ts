@@ -1,5 +1,5 @@
 import type {DiscussionEntry} from '../../shared/conversation.ts';
-import type {Records} from './storage.ts';
+import type {Records} from '../infrastructure/storage.ts';
 import {scopedAnalysisVersion, type Run} from './types.ts';
 
 const isText = (v: unknown): v is string => typeof v === 'string' && !!v.trim();

@@ -1,9 +1,10 @@
 import express from 'express';
 import { resolve } from 'node:path';
 import { loadConfig, projectRoot } from './config.ts';
-import { createDeepSeekClient } from './workflow/index.ts';
-import { Service } from './runs/service.ts';
-import { Records } from './runs/storage.ts';
+import { createDeepSeekClient } from './infrastructure/deepseek.ts';
+import { Service } from './application/run-service.ts';
+import { Records } from './infrastructure/storage.ts';
+import { workspaceDirectories } from './infrastructure/workspace-directories.ts';
 import { createApp } from './app.ts';
 const {
   port,
@@ -23,7 +24,7 @@ const service = new Service(records, request => {
     signal: AbortSignal.any([request.signal, AbortSignal.timeout(Number(process.env.MODEL_TIMEOUT_MS) || 300000)])
   });
 });
-const app = createApp(service);
+const app = createApp(service, workspaceDirectories());
 if (process.argv.includes('--production')) {
   app.use(express.static(resolve(projectRoot, 'dist')));
   app.get('/{*path}', (_q, r) => r.sendFile(resolve(projectRoot, 'dist/index.html')));

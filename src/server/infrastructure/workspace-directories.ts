@@ -1,7 +1,7 @@
 import { lstatSync, readdirSync, realpathSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { isAbsolute, join, relative, sep } from 'node:path';
-import { Fault, insist } from './runs/types.ts';
+import { Fault, insist } from '../runs/types.ts';
 
 function segments(input: unknown): string[] {
   insist(typeof input === 'string', '需要相对目录路径', 400);

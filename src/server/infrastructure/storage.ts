@@ -2,8 +2,8 @@ import { DatabaseSync } from 'node:sqlite';
 import { createHash, randomUUID } from 'node:crypto';
 import { dirname, join, resolve, relative, sep, isAbsolute } from 'node:path';
 import { lstatSync, mkdirSync, realpathSync, readFileSync, openSync, closeSync, writeFileSync, copyFileSync, linkSync, unlinkSync, constants } from 'node:fs';
-import { insist, type SpecRef } from './types.ts';
-import type { LogEntry } from './log-types.ts';
+import { insist, type SpecRef } from '../runs/types.ts';
+import type { LogEntry } from '../runs/log-types.ts';
 export const digest = (data: string) => createHash('sha256').update(data).digest('hex');
 
 export class Records {
@@ -32,6 +32,15 @@ export class Records {
       if (this.pendingLogs) this.pendingLogs.push({runId, entry: saved});
       else this.writeLog(runId, saved);
     }
+  }
+  logs(runId: string, after: number) {
+    const limit = 100;
+    const rows = this.db.prepare('SELECT seq,value FROM run_log WHERE run_id=? AND seq>? ORDER BY seq LIMIT ?')
+      .all(runId, after, limit + 1);
+    return {
+      entries: rows.slice(0, limit).map(row => ({...JSON.parse(String(row.value)), id: Number(row.seq)}) as LogEntry),
+      more: rows.length > limit
+    };
   }
   get<T>(bucket: string, id: string): T | undefined {
     const row = this.db.prepare('SELECT value FROM run_records WHERE bucket=? AND id=?').get(bucket, id);

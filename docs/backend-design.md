@@ -7,25 +7,32 @@
 ```mermaid
 flowchart TD
     UI[Workbench] --> API[Express HTTP API]
-    API --> S[Service / Context]
+    API --> S[应用层 Service / Context]
+    S --> C[WorkspaceCatalog]
+    S --> T[工具请求与审批]
     S --> A[需求分析 analysis]
     S --> E[任务执行 execution]
     A -->|经 Context 调用 Agent| H[WorkflowHost]
     E -->|经 Context 调用 Agent| H
-    H --> M[DeepSeek 客户端]
+    S -->|注入模型接口| H
+    M[DeepSeek 适配器] -. 实现模型接口 .-> H
     H -->|快照与待处理工具请求| S
     S --> DB[SQLite]
-    S --> F[工作区 .weave]
+    C --> DB
+    C --> F[工作区 .weave]
+    T --> Fsys[文件、Shell 与依赖下载适配器]
     E --> G[Git worktree]
 ```
 
-[服务入口](../src/server/index.ts)在一个 Node.js / TypeScript 进程内装配 Express、模型客户端与 SQLite 存储。`Service` 管理工作区、图版本、业务运行、问答和工具请求；`Context` 为单次业务运行提供阶段更新、步骤检查点和 Agent 调用。前端通过 HTTP 轮询已提交的业务状态，而不是订阅模型 token 流。
+[服务入口](../src/server/index.ts)在一个 Node.js / TypeScript 进程内装配 HTTP 路由、应用服务、目录浏览、模型客户端与 SQLite 存储。HTTP 层只负责请求和响应以及错误映射；运行与图的公开字段由应用服务投影，路由不读取 SQLite 记录或宿主快照。前端通过 HTTP 轮询已提交的业务状态，而不是订阅模型 token 流。
+
+应用层的 [Service / Context](../src/server/application/run-service.ts) 管理运行调度、问答、恢复与状态投影；[WorkspaceCatalog](../src/server/application/workspace-catalog.ts) 管理工作区绑定、规格及图版本；[工具请求处理器](../src/server/application/tool-requests.ts) 负责权限判断与审批，再交由基础设施执行。业务编排通过 [WorkflowContext](../src/server/runs/context.ts) 推进阶段、保存检查点和读取运行输入，不直接访问应用服务的 SQLite 记录。`infrastructure/` 提供 SQLite、文件、Git worktree、Shell、下载和 DeepSeek 适配器；宿主只依赖 `workflow/model.ts` 的模型调用契约，不直接依赖 DeepSeek 实现。
 
 模型客户端直接请求 `DEEPSEEK_BASE_URL` 指定的完整地址，不追加路径；`DEEPSEEK_MODEL` 设置请求中的模型 ID，留空时使用 `deepseek-flash`。配置见[环境变量示例](../.env.example)。
 
 业务 `Diagram` 描述画布节点、连线、角色、提示词和任务配置。业务层读取其配置，例如执行任务的依赖；发布、独立审查和交付等强制关口仍由[业务编排](../src/server/runs/workflows.ts)控制。编辑画布不会把这些关口改成可自由跳过的路由。
 
-宿主 `Graph` 是由 TypeScript 定义的可执行契约，包含节点输入校验、结果解析和按 `outcome` 选择的路由。业务主链路由 `analysis` 或 `execution` 推进；每次需要 Agent 时，[业务服务](../src/server/runs/service.ts)为该次调用构造单节点宿主图。因此一个业务 `runId` 对应多次宿主调用，不能用宿主运行结束来判断规格发布或代码交付。宿主自身支持的完整组图能力见 §5。
+宿主 `Graph` 是由 TypeScript 定义的可执行契约，包含节点输入校验、结果解析和按 `outcome` 选择的路由。业务主链路由 `analysis` 或 `execution` 推进；每次需要 Agent 时，业务服务为该次调用构造单节点宿主图。因此一个业务 `runId` 对应多次宿主调用，不能用宿主运行结束来判断规格发布或代码交付。宿主自身支持的完整组图能力见 §5。
 
 ## 2. 业务运行
 
@@ -57,7 +64,7 @@ flowchart TD
 
 ### 3.1 存储与恢复
 
-[存储层](../src/server/runs/storage.ts)用 SQLite 保存运行元数据、输入快照、问答、宿主快照、工具结果和操作意图，并以独立日志表提供游标查询。重启需使用同一 `DATA_PATH`；同一数据库只由一个后端进程推进。工作区 `.weave/specs/<specId>/<version>.md` 保存规格正文，`.weave/graphs/` 保存物化图和节点文件，`.weave/runs/` 保存部分运行节点文件；Git 记录任务提交和受审提交。外部修改已登记的规格会使读取或执行启动返回 `409`；使用修改稿时，重新导入正文取得新的 `specRef`。
+[存储适配器](../src/server/infrastructure/storage.ts)用 SQLite 保存运行元数据、输入快照、问答、宿主快照、工具结果和操作意图。运行事件保存在独立日志表，提交成功后输出到服务终端，也可通过 HTTP 日志游标查询。重启需使用同一 `DATA_PATH`；同一数据库只由一个后端进程推进。工作区 `.weave/specs/<specId>/<version>.md` 保存规格正文，`.weave/graphs/` 保存物化图和节点文件，`.weave/runs/` 保存部分运行节点文件；Git 记录任务提交和受审提交。外部修改已登记的规格会使读取或执行启动返回 `409`；使用修改稿时，重新导入正文取得新的 `specRef`。
 
 恢复复用已提交的结果。若有外部操作意图或模型请求启动记录，却无法确认结果，运行进入 `interrupted`，不自动重放；重新发起模型请求可能重复计费。工作树分支、提交或用户文件与预期不符时不强制覆盖。取消停止后续推进，不回滚已合入文件，也不等于清理 worktree。临时工作树可能保留冲突或验收证据，清理前可用 `git worktree list` 核对。
 
@@ -100,7 +107,7 @@ flowchart TD
 | `GET /analysis-sessions` | `200 [{workspaceId,path,runs:[{id,text}]}]`；只列需求分析会话，新的会话在前。 |
 | `GET /runs/:id` | `200`，返回 `runId,workspaceId,kind,status,phase,round,revision,graphVersion`，以及已有的 `specRef,handoff,mergedCommit,review,error`。可续跑的失败执行另有 `canResume: true`，见 §3.1。需求分析另有 `conversation`，其中 `discussion[].order`、`questions[].order` 与 `answerOrder` 使用同一 SQLite 插入顺序，不是时间戳。 |
 | `GET /runs/:id/graph` | `200`，返回 `graphVersion,revision,maxRoundsPerTopic,nodes,edges,agents,instances`，有记录时附 `positions` 与按轮次划分的任务 `rounds`。节点含 `id,kind,agentId?,state`，边含 `from,to,outcome?`，角色含 `id,role,prompt,task`。`instances` 区分同一模板在不同轮次的调用，不返回私有消息。 |
-| `GET /runs/:id/logs?after=…` | `200 {entries,more,status}`；`after` 默认为 `0`，必须是非负安全整数的十进制字符串，否则返回 `400`。每页最多 100 条，按日志 `id` 递增、只取 `id > after`；用最后一条的 `id` 作为下一页游标。`more` 表示是否还有已写入的后续条目。 |
+| `GET /runs/:id/logs?after=…` | 按递增日志 ID 返回 `{entries,more,status}`。省略 `after` 从头读取；游标须为非负安全整数的十进制字符串，否则返回 `400`。每页最多 100 条，使用最后一条 `id` 作为下一次 `after`；无新记录时 `entries` 为空、`more:false`。 |
 
 ### 4.4 问答、审批与运行控制
 

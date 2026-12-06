@@ -1,9 +1,12 @@
 import express from 'express';
-import { Service } from './runs/service.ts';
+import type { Service } from './application/run-service.ts';
 import { Fault, obj } from './runs/types.ts';
-import { workspaceDirectories } from './workspace-directories.ts';
+type WorkspaceDirectories = {browse(path: unknown): unknown; resolve(path: unknown): string};
 
-export function createApp(service: Service, directories = workspaceDirectories()) {
+type Application = Pick<Service, 'bind' | 'importSpec' | 'generate' | 'version' | 'start' | 'history' | 'workspace'
+  | 'resume' | 'draft' | 'runView' | 'graphView' | 'questions' | 'logs' | 'answer' | 'handoff' | 'cancel' | 'saveVersion'>;
+
+export function createApp(service: Application, directories: WorkspaceDirectories) {
   const app = express();
   app.disable('x-powered-by');
   app.use('/api', (q, r, next) => {
@@ -39,32 +42,10 @@ export function createApp(service: Service, directories = workspaceDirectories()
   app.get('/api/workspaces/:id', (q,r)=>r.json(service.workspace(q.params.id)));
   app.post('/api/runs/:id/resume', async (q,r)=>{await service.resume(q.params.id);r.sendStatus(204);});
   app.post('/api/runs/:id/questions/:qid/draft',(q,r)=>{service.draft(q.params.id,q.params.qid,q.body);r.sendStatus(204);});
-  app.get('/api/runs/:id', (q, r) => {
-    const run = service.run(q.params.id);
-    const {graph, states, input, id, gatewayRetries, ...view} = run;
-    r.json({
-      runId: id,
-      ...view,
-      ...(service.canResumeExecution(run) ? {canResume: true} : {}),
-      ...(run.kind === 'analysis' ? {conversation: service.analysisConversation(run)} : {})
-    });
-  });
-  app.get('/api/runs/:id/graph', (q, r) => {
-    const run = service.run(q.params.id);
-    r.json({
-      ...run.graph,
-      instances: service.db.prefix('instance', run.id + '/'),
-      graphVersion: run.graphVersion,
-      positions: service.db.get('layout', run.id),
-      rounds: service.db.get('round-nodes', run.id),
-      revision: run.revision,
-      nodes: run.graph.nodes.map(n => ({
-        ...n,
-        state: run.states[n.id] ?? 'pending'
-      }))
-    });
-  });
+  app.get('/api/runs/:id', (q, r) => r.json(service.runView(q.params.id)));
+  app.get('/api/runs/:id/graph', (q, r) => r.json(service.graphView(q.params.id)));
   app.get('/api/runs/:id/questions', (q, r) => r.json(service.questions(q.params.id)));
+  app.get('/api/runs/:id/logs', (q, r) => r.json(service.logs(q.params.id, q.query.after)));
   app.post('/api/runs/:id/questions/:qid/answer', (q, r) => {
     service.answer(q.params.id, q.params.qid, obj(q.body).answer);
     r.sendStatus(204);

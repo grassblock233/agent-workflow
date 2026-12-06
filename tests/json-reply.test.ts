@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {completeJson, readJsonReply} from '../src/server/runs/json-reply.ts';
-import {createDeepSeekClient, type Complete, type Completion} from '../src/server/workflow/deepseek.ts';
+import {createDeepSeekClient} from '../src/server/infrastructure/deepseek.ts';
+import type {Complete, Completion} from '../src/server/workflow/model.ts';
 import {tools} from '../src/server/workflow/graph.ts';
 
 const reply = (content: string): Completion => ({kind: 'reply', message: {role: 'assistant', content}});
@@ -75,8 +76,8 @@ test('DeepSeek JSON mode retries an empty stop response with tool_choice none', 
 });
 
 test('run service checkpoints the speaker result after one malformed reply instead of failing discussion', async () => {
-    const {Context, Service} = await import('../src/server/runs/service.ts');
-    const {Records} = await import('../src/server/runs/storage.ts');
+    const {Context, Service} = await import('../src/server/application/run-service.ts');
+    const {Records} = await import('../src/server/infrastructure/storage.ts');
     const database = new Records(':memory:');
     try {
         let attempts = 0;
