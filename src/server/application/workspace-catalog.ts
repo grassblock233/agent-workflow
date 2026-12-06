@@ -46,10 +46,15 @@ export class WorkspaceCatalog {
     return {specRef: publish(this.db, ws, this.root(ws), markdown)};
   }
 
-  version(ws: string, id: string) {
+  version(ws: string, id: string, spec?: unknown) {
     const record = this.db.get<Version>('version', id);
     insist(record?.ws === ws, '图版本不存在', 404);
-    return {...loadVersion(this.root(ws), id, record, validate), checks: record.checks};
+    const root = this.root(ws);
+    if (spec !== undefined) {
+      const markdown = readSpec(this.db, ws, root, refOf(spec));
+      insist(record.kind === 'execution' && record.specHash === digest(markdown), '该工作流不对应此规格，请重新生成', 409);
+    }
+    return {...loadVersion(root, id, record, validate), checks: record.checks};
   }
 
   private materialize(record: Version, positions?: unknown) {
@@ -90,7 +95,8 @@ export class WorkspaceCatalog {
     }
     const r = run(str(b.sourceRunId));
     insist(r.revision === b.sourceRevision, '运行修订已改变', 409);
+    const specText = this.db.get<string>('text', r.id);
     return this.materialize({ws: r.workspaceId, kind: r.kind, graph: validate(r.kind, b),
-      checks: this.db.get<string[]>('checks', r.id), specHash: this.db.get<Version>('version', r.graphVersion)?.specHash}, b.positions);
+      checks: this.db.get<string[]>('checks', r.id), specHash: specText ? digest(specText) : this.db.get<Version>('version', r.graphVersion)?.specHash}, b.positions);
   }
 }

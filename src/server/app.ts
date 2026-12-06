@@ -4,7 +4,7 @@ import { Fault, obj } from './runs/types.ts';
 import type {DiagnosticLog} from './infrastructure/diagnostic-log.ts';
 type WorkspaceDirectories = {browse(path: unknown): unknown; resolve(path: unknown): string};
 
-type Application = Pick<Service, 'bind' | 'importSpec' | 'generate' | 'version' | 'start' | 'history' | 'workspace'
+type Application = Pick<Service, 'bind' | 'importSpec' | 'generate' | 'version' | 'start' | 'history' | 'tasks' | 'workspace'
   | 'resume' | 'draft' | 'runView' | 'graphView' | 'questions' | 'logs' | 'answer' | 'handoff' | 'cancel' | 'saveVersion'>;
 
 export function createApp(service: Application, directories: WorkspaceDirectories, diagnostics?: DiagnosticLog) {
@@ -37,9 +37,14 @@ export function createApp(service: Application, directories: WorkspaceDirectorie
     const workflow = await service.generate(q.params.ws, obj(q.body).specRef, ctrl.signal);
     r.status(201).json(workflow);
   });
-  app.get('/api/workspaces/:ws/graph-versions/:id', (q, r) => r.json(service.version(q.params.ws, q.params.id)));
+  app.get('/api/workspaces/:ws/graph-versions/:id', (q, r) => {
+    const {specId, specVersion} = q.query;
+    const spec = specId === undefined && specVersion === undefined ? undefined : {specId, version: Number(specVersion)};
+    return r.json(service.version(q.params.ws, q.params.id, spec));
+  });
   app.post('/api/runs', (q, r) => r.status(202).json(service.start(q.body)));
   app.get('/api/analysis-sessions', (_q,r)=>r.json(service.history()));
+  app.get('/api/tasks', (_q, r) => r.json(service.tasks()));
   app.get('/api/workspaces/:id', (q,r)=>r.json(service.workspace(q.params.id)));
   app.post('/api/runs/:id/resume', async (q,r)=>{await service.resume(q.params.id);r.sendStatus(204);});
   app.post('/api/runs/:id/questions/:qid/draft',(q,r)=>{service.draft(q.params.id,q.params.qid,q.body);r.sendStatus(204);});
@@ -51,7 +56,7 @@ export function createApp(service: Application, directories: WorkspaceDirectorie
     service.answer(q.params.id, q.params.qid, obj(q.body).answer);
     r.sendStatus(204);
   });
-  app.post('/api/runs/:id/handoff', (q, r) => r.json(service.handoff(q.params.id)));
+  app.post('/api/runs/:id/handoff', (q, r) => r.json(service.handoff(q.params.id, q.body)));
   app.post('/api/runs/:id/cancel', (q, r) => {
     service.cancel(q.params.id);
     r.sendStatus(204);

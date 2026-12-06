@@ -931,6 +931,9 @@ test('正式 Markdown 先生成可编辑工作流，节点与布局可落盘并�
     positions: {task_export: {x: 120, y: 43}}};
   assert.throws(() => service.saveVersion(request), /节点文件已改变/);
   const reloaded = service.version(workspaceId, generated.graphVersion);
+  assert.equal(service.version(workspaceId, generated.graphVersion, specRef).revision, reloaded.revision);
+  assert.throws(() => service.version(workspaceId, generated.graphVersion,
+    service.importSpec(workspaceId, '# 不匹配的规格').specRef), /不对应此规格/);
   assert.equal(reloaded.diagram.agents.find(a => a.id === 'task_export')?.task, '实现 CSV 导出');
   const saved = service.saveVersion({...request, ...reloaded.diagram, sourceRevision: reloaded.revision});
   assert.notEqual(saved.graphVersion, generated.graphVersion);
@@ -940,4 +943,35 @@ test('正式 Markdown 先生成可编辑工作流，节点与布局可落盘并�
     graphRevision: generated.revision, input: {specRef}}), /节点文件已改变/);
   assert.throws(() => service.start({workspaceId, kind: 'execution', graphVersion: saved.graphVersion,
     input: service.importSpec(workspaceId, '# 另一份规格')}), /不对应此规格/);
+});
+
+test('手动交接使用指定图版本，任务列表折叠子运行并保留独立执行', async t => {
+  const {root, db, service, runGit} = gitFixture(t, async () => reply({checks: ['能导出'], tasks: [
+    {id: 'export', role: '导出', prompt: '实现导出', task: '提供导出结果', deps: []},
+  ]}));
+  runGit('init', '-q', '-b', 'main');
+  const {workspaceId} = service.bind(root);
+  const {specRef} = service.importSpec(workspaceId, '# 导出规格');
+  const source = {id: 'analysis', workspaceId, kind: 'analysis', input: {text: '讨论导出', autoExecute: false},
+    specRef, phase: 'reviewing', status: 'completed', revision: 1};
+  db.put('run', source.id, source);
+  assert.throws(() => service.handoff(source.id), /没有待交接/);
+  db.put('run', source.id, {...source, phase: 'published'});
+  const graph = await service.generate(workspaceId, specRef, new AbortController().signal);
+  assert.equal(service.handoff(source.id, {graphVersion: graph.graphVersion, graphRevision: 'stale'})?.status, 'failed');
+  assert.equal(db.get('run', 'analysis-exec'), undefined);
+  const handoff = service.handoff(source.id, {graphVersion: graph.graphVersion, graphRevision: graph.revision});
+  assert.deepEqual(handoff, {status: 'started', runId: 'analysis-exec'});
+  assert.deepEqual(service.handoff(source.id), handoff);
+  const result = await wait(service, 'analysis-exec');
+  assert.ok(result);
+  assert.equal(result.graphVersion, graph.graphVersion);
+  const child = db.get<Record<string, unknown>>('run', 'analysis-exec')!;
+  db.put('run', 'analysis-exec', {...child, status: 'completed', phase: 'delivered'});
+  db.put('run', 'standalone', {...child, id: 'standalone', status: 'waiting'});
+  db.put('text', 'standalone', '# 独立执行规格');
+  assert.deepEqual(service.tasks().map(({runId, title, done}) => ({runId, title, done})), [
+    {runId: 'standalone', title: '独立执行规格', done: false},
+    {runId: 'analysis', title: '讨论导出', done: true},
+  ]);
 });

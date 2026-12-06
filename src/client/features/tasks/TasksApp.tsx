@@ -1,27 +1,26 @@
-import {useCallback, useEffect, useMemo, useRef, useState, type FormEvent} from 'react';
+import {useCallback, useEffect, useRef, useState, type FormEvent} from 'react';
 import type {ChoiceAnswer} from '../../../shared/conversation';
 import Icon from '../../shared/components/Icon';
-import WorkspaceDialog from '../workbench/WorkspaceDialog';
-import {api, delivered, phases, statuses, type HistoryGroup, type Question, type Run, type Workspace} from '../workbench/model';
-import {useRun} from '../workbench/useRun';
+import WorkspaceDialog from './WorkspaceDialog';
+import {api, phases, statuses, type Question, type Snapshot, type TaskRow, type Workspace} from './model';
+import {useRun} from './useRun';
 import ExecutionStage from './ExecutionStage';
+import ExecutionBaselinePrompt from './ExecutionBaselinePrompt';
 import RequirementsStage from './RequirementsStage';
+import WorkflowEditor, {type EditorSource} from './WorkflowEditor';
 import './tasks.css';
 
-type TaskRow = {
-    runId: string;
-    title: string;
-    workspacePath: string;
-    phase: string;
-    status: Run['status'] | 'unknown';
-    done: boolean;
-};
+type Selection = Pick<TaskRow, 'runId' | 'title' | 'workspacePath' | 'kind' | 'workspaceId'>;
 
 const workspaceKey = 'weave-tasks-workspace-v1';
 
 function restoreWorkspace(): Workspace | undefined {
     try {
         const saved = JSON.parse(sessionStorage.getItem(workspaceKey) ?? 'null') as Workspace | null;
+        if (!saved) {
+            const legacy = JSON.parse(sessionStorage.getItem('weave-workbench-v1') ?? 'null')?.workspace as Workspace | undefined;
+            return legacy?.workspaceId && typeof legacy.path === 'string' ? legacy : undefined;
+        }
         return saved?.workspaceId ? saved : undefined;
     } catch {
         return undefined;
@@ -34,8 +33,7 @@ function folderName(path: string) {
 }
 
 export default function TasksApp() {
-    const [groups, setGroups] = useState<HistoryGroup[]>([]);
-    const [runs, setRuns] = useState<Record<string, Run>>({});
+    const [rows, setRows] = useState<TaskRow[]>([]);
     const [loading, setLoading] = useState(true);
     const [loadError, setLoadError] = useState('');
     const [reloadToken, setReloadToken] = useState(0);
@@ -44,7 +42,8 @@ export default function TasksApp() {
     const [picker, setPicker] = useState(false);
     const [busy, setBusy] = useState(false);
     const [notice, setNotice] = useState<{text: string; error?: boolean}>();
-    const [selected, setSelected] = useState<{runId: string; title: string; workspacePath?: string}>();
+    const [selected, setSelected] = useState<Selection>();
+    const [editor, setEditor] = useState<EditorSource>();
     const goal = useRef<HTMLTextAreaElement>(null);
     const pickerTrigger = useRef<HTMLButtonElement>(null);
 
@@ -62,27 +61,10 @@ export default function TasksApp() {
         const {signal} = controller;
         setLoading(true);
         setLoadError('');
-        api.history(signal)
-            .then(async history => {
+        api.tasks(signal)
+            .then(tasks => {
                 if (signal.aborted) return;
-                setGroups(history);
-                const ids = history.flatMap(group => group.runs.map(run => run.id)).slice(0, 40);
-                const first = await Promise.allSettled(ids.map(id => api.run(id, signal)));
-                if (signal.aborted) return;
-                const loaded: Record<string, Run> = {};
-                first.forEach((result, index) => {
-                    if (result.status === 'fulfilled') loaded[ids[index]] = result.value;
-                });
-                const children = Object.values(loaded)
-                    .map(run => run.handoff?.runId)
-                    .filter((id): id is string => !!id && !loaded[id])
-                    .slice(0, 40);
-                const second = await Promise.allSettled(children.map(id => api.run(id, signal)));
-                if (signal.aborted) return;
-                second.forEach((result, index) => {
-                    if (result.status === 'fulfilled') loaded[children[index]] = result.value;
-                });
-                setRuns(loaded);
+                setRows(tasks);
                 setLoading(false);
             })
             .catch(error => {
@@ -93,34 +75,10 @@ export default function TasksApp() {
         return () => controller.abort();
     }, [reloadToken]);
 
-    const rows = useMemo<TaskRow[]>(() => groups.flatMap(group => group.runs.map(item => {
-        const run = runs[item.id];
-        const childId = run?.handoff?.runId;
-        const child = childId ? runs[childId] : undefined;
-        const active = child ?? run;
-        return {
-            runId: item.id,
-            title: item.text.trim() || '未命名任务',
-            workspacePath: group.path,
-            phase: active ? phases[active.phase] ?? active.phase : '需求与讨论',
-            status: active?.status ?? 'unknown',
-            done: !!(child && delivered(child)),
-        };
-    })), [groups, runs]);
-
     const todo = rows.filter(row => !row.done);
     const done = rows.filter(row => row.done);
 
     const reload = useCallback(() => setReloadToken(token => token + 1), []);
-
-    useEffect(() => {
-        if (!selected || runs[selected.runId]) return;
-        let alive = true;
-        api.run(selected.runId)
-            .then(run => { if (alive) setRuns(prev => ({...prev, [selected.runId]: run})); })
-            .catch(() => { /* 旧会话可能已不可读，任务视图会显示占位信息。 */ });
-        return () => { alive = false; };
-    }, [selected, runs]);
 
     async function create(event?: FormEvent) {
         event?.preventDefault();
@@ -140,7 +98,7 @@ export default function TasksApp() {
         try {
             const {runId} = await api.start(workspace.workspaceId, 'analysis', {text: goalText, autoExecute: false});
             setText('');
-            setSelected({runId, title: goalText, workspacePath: workspace.path});
+            setSelected({runId, title: goalText, workspacePath: workspace.path, workspaceId: workspace.workspaceId, kind: 'analysis'});
             setNotice({text: '任务已创建，主持人会先澄清需求，再整理设计规格。'});
             reload();
         } catch (error) {
@@ -151,7 +109,7 @@ export default function TasksApp() {
     }
 
     function openTask(row: TaskRow) {
-        setSelected({runId: row.runId, title: row.title, workspacePath: row.workspacePath});
+        setSelected(row);
         setNotice(undefined);
     }
 
@@ -159,6 +117,21 @@ export default function TasksApp() {
         setSelected(undefined);
         setNotice(undefined);
         goal.current?.focus();
+    }
+
+    function openImport() {
+        if (!workspace) {
+            setPicker(true);
+            setNotice({text: '请先选择一个项目文件夹，再导入 Markdown。', error: true});
+            return;
+        }
+        setEditor({kind: 'import', workspaceId: workspace.workspaceId, workspacePath: workspace.path});
+    }
+
+    function openCopy(snapshot: Snapshot) {
+        if (!selected || !snapshot.run.specRef) return;
+        setEditor({kind: 'copy', workspaceId: snapshot.run.workspaceId, workspacePath: selected.workspacePath,
+            specRef: snapshot.run.specRef, snapshot});
     }
 
     return <div className="tasks">
@@ -177,7 +150,7 @@ export default function TasksApp() {
                     <span className="tasks-dot" data-tone={row.status === 'waiting' ? 'warn' : row.status === 'running' ? 'run' : 'mute'}/>
                     <span className="tasks-item-body">
                         <span className="tasks-item-title">{row.title}</span>
-                        <span className="tasks-item-sub">{row.phase} · {folderName(row.workspacePath)}</span>
+                        <span className="tasks-item-sub">{phases[row.phase] ?? row.phase} · {folderName(row.workspacePath)}</span>
                     </span>
                     {row.status === 'waiting' && <span className="tasks-badge">待处理</span>}
                 </button>)}
@@ -193,14 +166,13 @@ export default function TasksApp() {
                         <span className="tasks-dot" data-tone="done"/>
                         <span className="tasks-item-body">
                             <span className="tasks-item-title">{row.title}</span>
-                            <span className="tasks-item-sub">{row.phase} · {folderName(row.workspacePath)}</span>
+                            <span className="tasks-item-sub">{phases[row.phase] ?? row.phase} · {folderName(row.workspacePath)}</span>
                         </span>
                     </button>)}
                 </>}
             </div>
 
             <div className="tasks-rail-foot">
-                <a href="#workbench">旧版工作台</a>
                 <span>本机运行 · 数据保存在此电脑</span>
             </div>
         </aside>
@@ -217,11 +189,14 @@ export default function TasksApp() {
                 </div>
             </header>
 
-            {selected ? <TaskView key={selected.runId} title={selected.title} runId={selected.runId} initialRun={runs[selected.runId]}
-                                  workspacePath={selected.workspacePath ?? workspace?.path} onBack={newTask}/> : <section className="tasks-start">
+            {selected?.kind === 'execution' ? <StandaloneExecution key={selected.runId} task={selected}
+                suspended={!!(picker || editor)} onBack={newTask} onCopyGraph={openCopy} onStatusChange={reload}/>
+            : selected ? <TaskView key={selected.runId} task={selected} onBack={newTask} onEdit={setEditor}
+                suspended={!!(picker || editor)} onCopyGraph={openCopy} onStatusChange={reload}/> : <section className="tasks-start">
                 <p className="tasks-kicker">开始一个任务</p>
                 <h1>今天想完成什么？</h1>
                 <p className="tasks-lede">用一句话描述目标，主持人会依次请人讨论，最后整理成可确认的设计规格。</p>
+                <button type="button" className="tasks-ghost tasks-import" disabled={busy} onClick={openImport}>导入 Markdown</button>
 
                 <form className={`tasks-composer${notice?.error ? ' tasks-invalid' : ''}`} onSubmit={create}>
                     <label className="sr-only" htmlFor="tasks-goal">描述你想完成的事</label>
@@ -255,23 +230,55 @@ export default function TasksApp() {
 
         {picker && <WorkspaceDialog trigger={pickerTrigger} onCancel={() => setPicker(false)}
                                     onBind={result => { setWorkspace(result); setPicker(false); }} />}
+        {editor && <WorkflowEditor source={editor} onClose={() => setEditor(undefined)} onStarted={(runId, title) => {
+            if (editor.kind !== 'analysis') setSelected({runId, title, kind: 'execution', workspaceId: editor.workspaceId, workspacePath: editor.workspacePath});
+            setEditor(undefined);
+            reload();
+        }}/>}
     </div>;
 }
 
-function TaskView({title, runId, initialRun, workspacePath, onBack}: {
-    title: string;
-    runId: string;
-    initialRun?: Run;
-    workspacePath?: string;
+function StandaloneExecution({task, suspended, onBack, onCopyGraph, onStatusChange}: {
+    task: Selection;
+    suspended: boolean;
     onBack: () => void;
+    onCopyGraph: (snapshot: Snapshot) => void;
+    onStatusChange: () => void;
 }) {
+    const live = useRun(task.runId);
+    const heading = useRef<HTMLHeadingElement>(null);
+    return <section className="tasks-workspace">
+        <header className="tasks-ws-head">
+            <button type="button" className="tasks-back" onClick={onBack}>← 全部任务</button>
+            <h1 ref={heading} tabIndex={-1}>{task.title}</h1><p className="tasks-lede">{task.workspacePath}</p>
+            <ExecutionBaselinePrompt snapshot={live.snapshot} refresh={live.refresh} suspended={suspended} fallbackFocus={heading}/>
+        </header>
+        <ExecutionStage runId={task.runId} live={live} workspacePath={task.workspacePath}
+            onBackToRequirements={onBack} onCopyGraph={onCopyGraph} onStatusChange={onStatusChange}/>
+    </section>;
+}
+
+function TaskView({task, suspended, onBack, onEdit, onCopyGraph, onStatusChange}: {
+    task: Selection;
+    suspended: boolean;
+    onBack: () => void;
+    onEdit: (source: EditorSource) => void;
+    onCopyGraph: (snapshot: Snapshot) => void;
+    onStatusChange: () => void;
+}) {
+    const {title, runId, workspaceId, workspacePath} = task;
     const live = useRun(runId);
-    const run = live.snapshot?.run ?? initialRun;
+    const run = live.snapshot?.run;
     const [busy, setBusy] = useState(false);
     const [notice, setNotice] = useState<{text: string; error?: boolean}>();
     const [stage, setStage] = useState<'req' | 'exec'>('req');
+    const [started, setStarted] = useState<string>();
+    const executionId = started ?? run?.handoff?.runId;
+    const execution = useRun(executionId ?? '');
+    const heading = useRef<HTMLHeadingElement>(null);
     const phase = run ? phases[run.phase] ?? run.phase : '需求与讨论';
     const status = run ? statuses[run.status] : '读取中';
+    useEffect(() => { if (status !== '读取中') onStatusChange(); }, [phase, status, executionId, onStatusChange]);
 
     async function perform(action: () => Promise<unknown>) {
         if (busy) return;
@@ -297,7 +304,7 @@ function TaskView({title, runId, initialRun, workspacePath, onBack}: {
     return <section className="tasks-workspace">
         <header className="tasks-ws-head">
             <button type="button" className="tasks-back" onClick={onBack}>← 全部任务</button>
-            <h1>{run?.conversation?.request?.trim() || title}</h1>
+            <h1 ref={heading} tabIndex={-1}>{run?.conversation?.request?.trim() || title}</h1>
             <p className="tasks-lede">{workspacePath ?? '未绑定项目文件夹'}</p>
 
             <div className="tasks-stages" role="tablist" aria-label="任务阶段">
@@ -308,17 +315,19 @@ function TaskView({title, runId, initialRun, workspacePath, onBack}: {
                 <button type="button" role="tab" aria-selected={stage === 'exec'} className="tasks-stage" data-current={stage === 'exec'}
                         onClick={() => setStage('exec')}>
                     <b>02</b><span><strong>执行与交付</strong>
-                        <small>{run?.handoff?.runId ? '已交接 · 接入中' : '规格确认后开始'}</small></span>
+                        <small>{executionId ? '已进入执行' : '规格确认后开始'}</small></span>
                 </button>
             </div>
 
+            <ExecutionBaselinePrompt snapshot={execution.snapshot} refresh={execution.refresh} suspended={suspended}
+                fallbackFocus={heading} onAnswered={() => setStage('exec')}/>
             {notice && <p className={`tasks-notice${notice.error ? ' tasks-notice-error' : ''}`} role="status">{notice.text}</p>}
         </header>
 
         <div className="tasks-ws-body">
             {stage === 'exec'
-                ? <ExecutionStage runId={run?.handoff?.runId} workspacePath={workspacePath}
-                                  onBackToRequirements={() => setStage('req')}/>
+                ? <ExecutionStage key={executionId} runId={executionId} live={execution} workspacePath={workspacePath} onCopyGraph={onCopyGraph}
+                                  onBackToRequirements={() => setStage('req')} onStatusChange={onStatusChange}/>
                 : <RequirementsStage
                     snapshot={live.snapshot}
                     loading={!run && !live.error}
@@ -332,10 +341,19 @@ function TaskView({title, runId, initialRun, workspacePath, onBack}: {
                     onResume={() => void perform(() => api.resume(runId))}
                     onRetry={live.refresh}
                     onCopy={copy}
+                    onOpenExecution={() => setStage('exec')}
+                    onEdit={() => run?.specRef && onEdit({kind: 'analysis', workspaceId, workspacePath, specRef: run.specRef,
+                        analysisId: runId, onHandoff: childId => {
+                            setStarted(childId);
+                            setStage('exec');
+                            live.refresh();
+                        }})}
                     onHandoff={() => void perform(async () => {
                         const result = await api.handoff(runId);
-                        if (result.status === 'started') {
+                        if (result.status === 'started' && result.runId) {
+                            setStarted(result.runId);
                             setStage('exec');
+                            onStatusChange();
                             setNotice({text: '已开始执行，下面是这次运行的画布。'});
                         } else {
                             setNotice({text: result.error ?? '交接暂未成功。', error: true});

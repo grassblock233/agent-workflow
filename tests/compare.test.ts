@@ -1,9 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {createElement} from 'react';
-import {renderToStaticMarkup} from 'react-dom/server';
 import {comparePlans} from '../src/shared/compare.ts';
-import PlanComparison from '../src/client/features/planning/components/PlanComparison.tsx';
 import {fixture} from './fixtures.ts';
 
 test('structured review covers requirement, criterion, task, edge, Agent, assignment and config changes', () => {
@@ -26,9 +23,7 @@ test('structured review covers requirement, criterion, task, edge, Agent, assign
     const criteria = groups.find(g => g.title === '验收条件')!.changes;
     assert.deepEqual(criteria.map(c => [c.label, c.kind]), [['C1', 'changed'], ['C2', 'removed'], ['C3', 'added']]);
     assert.ok(groups.find(g => g.title === '依赖')!.changes.some(c => c.kind === 'removed'));
-    const markup = renderToStaticMarkup(createElement(PlanComparison, {before: fixture, after: next, oldRequirement: before, newRequirement: after}));
-    for (const text of ['原需求全文', '新需求全文', '删除', '新增', '修改', 'C2', '任务分配', '需求分析', 'Agent 定义']) assert.ok(markup.includes(text), text);
-    assert.ok(!markup.includes('SECRET_BASE64'))
+    assert.doesNotMatch(JSON.stringify(groups), /SECRET_BASE64/);
 });
 
 test('unchanged plans show no changes, task and Agent removal remain explicit', () => {

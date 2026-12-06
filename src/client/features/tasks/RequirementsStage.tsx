@@ -4,7 +4,7 @@ import Icon from '../../shared/components/Icon';
 import {
     active, nodeNames, phases, specPath, statuses,
     type Agent, type Question, type Run, type Snapshot, type SpecRef,
-} from '../workbench/model';
+} from './model';
 
 const kindLabel: Record<string, string> = {
     agenda: '介绍议题',
@@ -34,7 +34,7 @@ function hue(name: string) {
 
 type Message = {key: string; pass: number; role: string; kind: string; text: string; host: boolean; mine?: boolean};
 
-export default function RequirementsStage({snapshot, loading, error, busy, onAnswer, onDecision, onCancel, onResume, onRetry, onCopy, onHandoff, onStart}: {
+export default function RequirementsStage({snapshot, loading, error, busy, onAnswer, onDecision, onCancel, onResume, onRetry, onCopy, onHandoff, onOpenExecution, onEdit, onStart}: {
     snapshot?: Snapshot;
     loading: boolean;
     error: string;
@@ -46,6 +46,8 @@ export default function RequirementsStage({snapshot, loading, error, busy, onAns
     onRetry: () => void;
     onCopy: (text: string) => void;
     onHandoff: () => void;
+    onOpenExecution: () => void;
+    onEdit: () => void;
     onStart: () => void;
 }) {
     const run = snapshot?.run;
@@ -118,7 +120,8 @@ export default function RequirementsStage({snapshot, loading, error, busy, onAns
             {pending.map(question => <AskCard key={question.id} q={question} busy={busy} onAnswer={onAnswer}/>)}
             {approvals.map(question => <ApprovalCard key={question.id} q={question} busy={busy} onDecision={onDecision}/>)}
 
-            {spec && run && <SpecCard spec={spec} run={run} busy={busy} onCopy={onCopy} onHandoff={onHandoff}/>}
+            {spec && run && <SpecCard spec={spec} run={run} busy={busy} onCopy={onCopy} onHandoff={onHandoff}
+                onOpenExecution={onOpenExecution} onEdit={onEdit}/>}
 
             {run && active(run) && <p className="req-typing">主持人正在继续讨论…</p>}
         </div>
@@ -197,12 +200,14 @@ export function ApprovalCard({q, busy, onDecision}: {q: Question; busy: boolean;
     </section>;
 }
 
-function SpecCard({spec, run, busy, onCopy, onHandoff}: {
+function SpecCard({spec, run, busy, onCopy, onHandoff, onOpenExecution, onEdit}: {
     spec: SpecRef;
     run: Run;
     busy: boolean;
     onCopy: (text: string) => void;
     onHandoff: () => void;
+    onOpenExecution: () => void;
+    onEdit: () => void;
 }) {
     const path = specPath(spec);
     const handoff = run.handoff;
@@ -213,13 +218,14 @@ function SpecCard({spec, run, busy, onCopy, onHandoff}: {
         </header>
         <p>讨论已经收敛，规格里包含目标、范围和任务拆分。确认后进入执行与交付。</p>
         <code>{path}</code>
-        {handoff?.status === 'failed' && <p className="req-error" role="alert">自动交接失败：{handoff.error}</p>}
+        {handoff?.status === 'failed' && <p className="req-error" role="alert">交接失败：{handoff.error}</p>}
         {handoff?.status === 'started' && <p className="req-spec-done">已进入执行 · 运行 {handoff.runId}</p>}
         <div className="req-spec-actions">
             <button type="button" className="tasks-ghost" onClick={() => onCopy(path)}>复制路径</button>
             {handoff?.status === 'started'
-                ? <a className="tasks-primary" href="#workbench">打开执行（旧版）</a>
-                : <button type="button" className="tasks-primary" disabled={busy} onClick={onHandoff}>确认并进入执行</button>}
+                ? <button type="button" className="tasks-primary" onClick={onOpenExecution}>打开执行</button>
+                : <><button type="button" className="tasks-ghost" disabled={busy} onClick={onEdit}>编辑执行图</button>
+                    <button type="button" className="tasks-primary" disabled={busy} onClick={onHandoff}>确认并进入执行</button></>}
         </div>
     </section>;
 }

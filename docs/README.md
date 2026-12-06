@@ -15,4 +15,4 @@
 
 ## 2. 前端接入边界
 
-[前端入口](../src/client/app/main.tsx)提供双工作流工作台，通过 [HTTP 客户端](../src/client/features/workbench/model.ts)访问本地 `/api`。运行状态、图、问题和日志通过 HTTP 查询，答题和审批通过写接口提交。接口契约见[后端设计](backend/backend-design.md) §4。规划页仍保留独立入口，其 `/api/workflows` 和规划事件流不由当前后端提供。
+[前端入口](../src/client/app/main.tsx)提供统一任务工作区。任务列表、运行状态、执行图和待处理问题通过本地 `/api` 查询，答题和审批通过写接口提交。页面行为见[前端体验规划](frontend-experience-plan.md)，接口契约见[后端设计](backend/backend-design.md) §4。

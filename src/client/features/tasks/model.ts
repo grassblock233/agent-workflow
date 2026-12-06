@@ -1,5 +1,5 @@
 import type {AnalysisConversation, AnswerDraft, ChoiceQuestion, ChoiceAnswer} from '../../../shared/conversation';
-export type HistoryGroup = {workspaceId:string;path:string;runs:{id:string;text:string}[]};
+export type TaskRow = {runId: string; kind: Kind; workspaceId: string; workspacePath: string; title: string; phase: string; status: Run['status']; done: boolean};
 
 export type Kind = 'analysis' | 'execution';
 export type SpecRef = {specId: string; version: number};
@@ -61,10 +61,9 @@ const seg = encodeURIComponent;
 const runPath = (id: string) => `/runs/${seg(id)}`;
 export type DirectoryListing = {path: string; parentPath: string | null; directories: {name: string; path: string}[]};
 export const api = {
-    history: (signal?:AbortSignal)=>request<HistoryGroup[]>('/analysis-sessions',undefined,signal),
+    tasks: (signal?: AbortSignal) => request<TaskRow[]>('/tasks', undefined, signal),
     workspace: (id:string)=>request<Workspace>(`/workspaces/${seg(id)}`),
     resume: (id:string)=>request<void>(`${runPath(id)}/resume`,{}),
-    draft: (q:Question,draft:AnswerDraft)=>request<void>(`${runPath(q.runId)}/questions/${seg(q.id)}/draft`,draft),
     workspaceDirectories: (path: string, signal: AbortSignal) => request<DirectoryListing>(`/workspaces/directories?path=${seg(path)}`, undefined, signal),
     bindWorkspace: (path: string, signal: AbortSignal) => request<Workspace>('/workspaces', {path}, signal),
     importSpec: (ws: string, markdown: string) => request<{specRef: SpecRef}>(`/workspaces/${seg(ws)}/specs`, {markdown}),
@@ -75,15 +74,16 @@ export const api = {
     questions: (id: string, signal?: AbortSignal) => request<Question[]>(`${runPath(id)}/questions`, undefined, signal),
     answer: (q: Question, answer: string | ChoiceAnswer[] | {allow: boolean}) => request<void>(`${runPath(q.runId)}/questions/${seg(q.id)}/answer`, {answer}),
     cancel: (id: string) => request<void>(`${runPath(id)}/cancel`, {}),
-    handoff: (id: string) => request<NonNullable<Run['handoff']>>(`${runPath(id)}/handoff`, {}),
+    handoff: (id: string, version?: {graphVersion: string; graphRevision: string}) =>
+        request<NonNullable<Run['handoff']>>(`${runPath(id)}/handoff`, version ?? {}),
     generate: (ws: string, specRef: SpecRef) => request<Workflow>(`/workspaces/${seg(ws)}/workflows`, {specRef}),
-    workflow: (ws: string, id: string) => request<Omit<Workflow, 'graphVersion'>>(`/workspaces/${seg(ws)}/graph-versions/${seg(id)}`),
+    workflow: (ws: string, id: string, spec: SpecRef) => request<Omit<Workflow, 'graphVersion'>>(
+        `/workspaces/${seg(ws)}/graph-versions/${seg(id)}?specId=${seg(spec.specId)}&specVersion=${spec.version}`),
     save: (source: {sourceRunId: string; sourceRevision: number} | {workspaceId: string; sourceVersion: string; sourceRevision: string}, diagram: Diagram, positions: Positions) =>
         request<Workflow>('/graph-versions', {...diagram, ...source, positions}),
 };
 
 export type Reviews = Record<number, Review>;
-export const roundKey = (round: number, id: string) => `${round}:${id}`;
 export function invocationRound(runId: string, instanceId: string) {
     if (!instanceId.startsWith(`${runId}/`)) return undefined;
     const match = /^exec\/(\d+)\//.exec(instanceId.slice(runId.length + 1));
@@ -102,13 +102,6 @@ export function collectReview(run: Run, graph: RunGraph, previous: Reviews): Rev
         if (!graph.instances.some(i => i.agentId === 'review' && i.id === inspection)) return previous;
     }
     return previous[round] && JSON.stringify(previous[round]) === JSON.stringify(review) ? previous : {...previous, [round]: review};
-}
-export function repairRounds(run: Run, graph: RunGraph, reviews: Reviews) {
-    const rounds = new Set(graph.instances.filter(i => i.agentId === 'planner').map(i => invocationRound(run.runId, i.id)));
-    return Object.entries(reviews).flatMap(([key, review]) => {
-        const from = Number(key);
-        return review.verdict === 'failed' && rounds.has(from + 1) ? [{from, to: from + 1, review}] : [];
-    });
 }
 export function validateConnection(graph: Diagram, from: string, to: string) {
     const a = graph.nodes.find(n => n.id === from)?.kind, b = graph.nodes.find(n => n.id === to)?.kind;

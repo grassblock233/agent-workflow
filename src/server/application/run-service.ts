@@ -67,7 +67,7 @@ export class Service {
   root(id: string) { return this.catalog.root(id); }
   workspace(id: string) { return this.catalog.workspace(id); }
   importSpec(ws: string, raw: unknown) { return this.catalog.importSpec(ws, raw); }
-  version(ws: string, id: string) { return this.catalog.version(ws, id); }
+  version(ws: string, id: string, spec?: unknown) { return this.catalog.version(ws, id, spec); }
   generate(ws: string, raw: unknown, signal: AbortSignal) { return this.catalog.generate(ws, raw, signal); }
   saveVersion(raw: unknown) { return this.catalog.saveVersion(raw, id => this.run(id)); }
 
@@ -194,14 +194,21 @@ export class Service {
       graphVersion
     };
   }
-  handoff(id: string) {
+  handoff(id: string, raw: unknown = {}) {
     const r = this.run(id);
-    insist(r.kind === 'analysis' && r.specRef && r.input.autoExecute, '没有待交接的规格', 409);
+    insist(r.kind === 'analysis' && r.phase === 'published' && r.specRef, '没有待交接的规格', 409);
+    if (r.handoff?.status === 'started') return r.handoff;
+    const {graphVersion, graphRevision} = obj(raw);
+    insist(graphVersion === undefined && graphRevision === undefined ||
+      typeof graphVersion === 'string' && !!graphVersion && typeof graphRevision === 'string' && !!graphRevision,
+    '请同时提供图版本与修订');
     const child = id + '-exec';
     try {
       if (!this.db.get('run', child)) this.start({
         kind: 'execution',
         workspaceId: r.workspaceId,
+        graphVersion,
+        graphRevision,
         input: {
           specRef: r.specRef
         }
@@ -248,6 +255,25 @@ export class Service {
       group.runs.push({id,text:r.input.text ?? ''}); groups.set(r.workspaceId,group);
     }
     return [...groups.values()];
+  }
+
+  tasks() {
+    const runs = this.db.ordered('run').reverse().map(({id}) => this.run(id));
+    const byId = new Map(runs.map(run => [run.id, run]));
+    const children = new Set(runs.flatMap(run => run.handoff?.runId ? [run.handoff.runId] : []));
+    return runs.flatMap(run => {
+      if (children.has(run.id)) return [];
+      const workspacePath = this.db.get<{root: string}>('workspace', run.workspaceId)?.root;
+      if (!workspacePath) return [];
+      const visible = (run.handoff?.runId && byId.get(run.handoff.runId)) || run;
+      const spec = run.specRef;
+      const title = (run.kind === 'analysis' ? run.input.text?.trim() :
+        this.db.get<string>('text', run.id)?.split(/\r?\n/).find(line => line.trim())?.replace(/^\s*#+\s*/, '').trim()) ||
+        (spec ? `规格 ${spec.specId} · V${spec.version}` : '未命名任务');
+      return [{runId: run.id, kind: run.kind, workspaceId: run.workspaceId, workspacePath, title,
+        status: visible.status, phase: visible.phase,
+        done: visible.kind === 'execution' && visible.status === 'completed' && visible.phase === 'delivered'}];
+    });
   }
   draft(id:string,qid:string,raw:unknown) {
     const q=this.db.get<Q>('question',qid), d=obj(raw);

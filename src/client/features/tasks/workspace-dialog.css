@@ -38,4 +38,4 @@
 .wb-directory-list button span:first-child { min-width: 0; }
 .wb .wb-directory-dialog button[aria-disabled=true] { opacity: .48; cursor: wait; }
 .wb-directory-layout footer { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; border-top: 1px solid var(--line); }
-@media (pointer: coarse) { .wb .wb-directory-dialog button { min-height: 44px; } }
+@media (pointer: coarse) { .tasks .wb-directory-dialog button { min-height: 44px; } }

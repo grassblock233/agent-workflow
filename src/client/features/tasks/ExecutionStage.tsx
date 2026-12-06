@@ -1,4 +1,4 @@
-import {useMemo, useRef, useState} from 'react';
+import {useEffect, useMemo, useRef, useState} from 'react';
 import {
     Background, Controls, Handle, MarkerType, Position, ReactFlow,
     type Edge, type Node, type NodeProps,
@@ -8,8 +8,8 @@ import Icon from '../../shared/components/Icon';
 import {
     active, api, invocationRound, nodeNames, phases, statuses, visibleLinks,
     type GraphNode, type Review, type Run, type Snapshot,
-} from '../workbench/model';
-import {useRun} from '../workbench/useRun';
+} from './model';
+import type {useRun} from './useRun';
 import {ApprovalCard} from './RequirementsStage';
 
 const stateLabels: Record<string, string> = {
@@ -115,13 +115,18 @@ function build(snapshot: Snapshot, reviews: Record<number, Review>, round: numbe
     return {nodes, edges};
 }
 
-export default function ExecutionStage({runId, workspacePath, onBackToRequirements}: {
+export default function ExecutionStage({runId, live, workspacePath, onBackToRequirements, onCopyGraph, onStatusChange}: {
     runId?: string;
+    live: ReturnType<typeof useRun>;
     workspacePath?: string;
     onBackToRequirements: () => void;
+    onCopyGraph: (snapshot: Snapshot) => void;
+    onStatusChange: () => void;
 }) {
-    const live = useRun(runId ?? '');
     const run = live.snapshot?.run;
+    const status = run?.status;
+    const phase = run?.phase;
+    useEffect(() => { if (status) onStatusChange(); }, [status, phase, onStatusChange]);
     const [view, setView] = useState<'graph' | 'delivery'>('graph');
     const [busy, setBusy] = useState(false);
     const [notice, setNotice] = useState<{text: string; error?: boolean}>();
@@ -161,6 +166,8 @@ export default function ExecutionStage({runId, workspacePath, onBackToRequiremen
     const selectedNode = built.nodes.find(node => node.id === selected);
 
     return <section className="exec" aria-label="执行与交付">
+        {live.snapshot?.run.specRef && <button type="button" className="tasks-ghost exec-copy-graph"
+            onClick={() => onCopyGraph(live.snapshot!)}>另存执行图</button>}
         <header className="exec-head">
             <div className="exec-tabs" role="tablist" aria-label="执行视图">
                 <button type="button" role="tab" aria-selected={view === 'graph'} className={view === 'graph' ? 'is-active' : ''}
@@ -181,6 +188,7 @@ export default function ExecutionStage({runId, workspacePath, onBackToRequiremen
         </header>
 
         {notice && <p className={`tasks-notice${notice.error ? ' tasks-notice-error' : ''}`} role="status">{notice.text}</p>}
+        {run?.error && <p className="tasks-notice tasks-notice-error" role="status">{run.error}</p>}
 
         {view === 'graph' ? <div className="exec-body">
             <div className="exec-canvas">
@@ -199,7 +207,8 @@ export default function ExecutionStage({runId, workspacePath, onBackToRequiremen
                     <Controls position="bottom-left" showInteractive={false}/>
                 </ReactFlow> : <div className="exec-canvas-empty">
                     <Icon name="sparkles" size={18}/>
-                    <p>{live.error ? `运行状态读取失败：${live.error}` : '任务还在编排中，画布会在首个任务开始时出现。'}</p>
+                    <p>{live.error ? `运行状态读取失败：${live.error}` : run && !active(run)
+                        ? '本次运行没有可显示的执行任务。' : '任务还在编排中，画布会在首个任务开始时出现。'}</p>
                 </div>}
                 {built.nodes.length > 0 && <div className="exec-legend">
                     <span><i data-state="active"/>处理中</span>

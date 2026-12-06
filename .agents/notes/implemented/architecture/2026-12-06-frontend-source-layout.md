@@ -8,7 +8,7 @@ Status: implemented
 
 ## Decision
 
-生产入口位于 `src/client/app/`，页面按功能分别位于 `src/client/features/planning/` 与 `src/client/features/workbench/`。两项功能共用的客户端组件位于 `src/client/shared/`；跨客户端和服务端使用的领域契约继续位于 `src/shared/`。手动画布检查页位于 `tools/ui-edge-check/`，作为独立开发辅助页保留。测试、HTML 模块入口和文档链接使用对应的新路径。
+生产入口位于 `src/client/app/`，现行前端功能位于 `src/client/features/tasks/`，客户端共用组件位于 `src/client/shared/`，跨客户端和服务端使用的领域契约位于 `src/shared/`。旧页面移除及相关能力归属见[统一任务工作区](../feature/2026-12-07-task-workspace-only.md)。
 
 现有[双工作流工作台提案](../../proposed/architecture/2026-12-02-dual-workflow-chat-workbench.md)及[需求讨论](2026-12-01-requirements-discussion-workflow.md)、[规格生成工作流](../feature/2026-12-02-spec-to-materialized-workflow.md)决定具体业务行为，与目录结构部分重叠，仍保持原职责；本决定仅更新这些记录中的源码路径。
 

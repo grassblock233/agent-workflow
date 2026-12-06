@@ -3,7 +3,7 @@ import test from 'node:test';
 import {createElement} from 'react';
 import {renderToStaticMarkup} from 'react-dom/server';
 import RequirementsStage from '../src/client/features/tasks/RequirementsStage.tsx';
-import type {Snapshot} from '../src/client/features/workbench/model.ts';
+import type {Snapshot} from '../src/client/features/tasks/model.ts';
 
 const base = {
     graphVersion: 'graph_1', revision: 1, workspaceId: 'ws', kind: 'analysis' as const,
@@ -22,7 +22,7 @@ function markup(snapshot: Snapshot) {
     return renderToStaticMarkup(createElement(RequirementsStage, {
         snapshot, loading: false, error: '', busy: false,
         onAnswer: () => {}, onDecision: () => {}, onCancel: () => {}, onResume: () => {},
-        onRetry: () => {}, onCopy: () => {}, onHandoff: () => {}, onStart: () => {},
+        onRetry: () => {}, onCopy: () => {}, onHandoff: () => {}, onOpenExecution: () => {}, onEdit: () => {}, onStart: () => {},
     }));
 }
 
@@ -43,6 +43,7 @@ test('讨论按主持人点名与角色发言渲染，并显示已发布的设�
     assert.match(html, /请 交互设计 发言/);
     assert.match(html, /设计规格 V1/);
     assert.match(html, /确认并进入执行/);
+    assert.match(html, /编辑执行图/);
     assert.match(html, /\.weave\/specs\/spec_1\/1\.md/);
 });
 

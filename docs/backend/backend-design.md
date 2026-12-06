@@ -98,7 +98,7 @@ flowchart TD
 | 请求 | 成功响应与约束 |
 | --- | --- |
 | `POST /workspaces/:ws/workflows` | 请求 `{specRef}`，从已登记的规格生成执行图，不启动业务运行。返回 `201 {graphVersion,diagram,positions,paths,revision,checks}`；规格不存在返回 `404`，正文与登记摘要不符返回 `409`，模型结果不满足编排契约时返回 `422`。 |
-| `GET /workspaces/:ws/graph-versions/:id` | `200 {diagram,positions,paths,revision,checks?}`；`paths` 将节点 ID 映射到工作区相对文件路径；`revision` 是物化布局与节点文件的内容摘要。该工作区下未登记的版本返回 `404`。 |
+| `GET /workspaces/:ws/graph-versions/:id` | `200 {diagram,positions,paths,revision,checks?}`。`paths` 将节点 ID 映射到工作区相对文件路径，`revision` 是物化布局与节点文件的内容摘要。可同时传入查询参数 `specId` 和 `specVersion` 检查恢复的执行图与规格是否匹配。该工作区下未登记的版本返回 `404`，规格摘要不匹配返回 `409`。 |
 | `POST /graph-versions` | 提交 `nodes,edges,agents,maxRoundsPerTopic` 和可选 `positions`，另选一种基线：`{sourceRunId,sourceRevision}`（数字运行修订），或 `{workspaceId,sourceVersion,sourceRevision}`（文件摘要）。返回 `201`，形状同生成图响应，但 `checks` 仅在有记录时返回。基线过期返回 `409`；未知角色、失效引用、任务成环或缺少强制关口返回 `422`。 |
 
 ### 4.3 运行与查询
@@ -107,6 +107,7 @@ flowchart TD
 | --- | --- |
 | `POST /runs` | 请求顶层含 `workspaceId,kind,input`，可选 `graphVersion,graphRevision`。分析的 `input` 为 `{text,autoExecute?}`（省略时不联动）；执行的 `input` 为 `{specRef}`。返回 `202 {runId,status,graphVersion}`，表示已接受调度，不代表基线准备已通过或已经交付。图版本不存在或不属于该工作区和类型时返回 `404`；需要 Git 但未识别为工作树根目录、图文件修订或规格摘要不匹配时返回 `409`。启动及运行内准备条件见 §2。 |
 | `GET /analysis-sessions` | `200 [{workspaceId,path,runs:[{id,text}]}]`；只列需求分析会话，新的会话在前。 |
+| `GET /tasks` | `200 [{runId,kind,workspaceId,workspacePath,title,phase,status,done}]`。按任务起始运行倒序排列，分析任务用交接运行的阶段和状态展示进度，独立执行单列。只有进入 `delivered` 且状态为 `completed` 的执行将 `done` 标记为 `true`。 |
 | `GET /runs/:id` | `200`，返回 `runId,workspaceId,kind,status,phase,round,revision,graphVersion`，以及已有的 `specRef,handoff,mergedCommit,review,error`。可续跑的失败执行另有 `canResume: true`，见 §3.1。需求分析另有 `conversation`，其中 `discussion[].order`、`questions[].order` 与 `answerOrder` 使用同一 SQLite 插入顺序，不是时间戳。 |
 | `GET /runs/:id/graph` | `200`，返回 `graphVersion,revision,maxRoundsPerTopic,nodes,edges,agents,instances`，有记录时附 `positions` 与按轮次划分的任务 `rounds`。节点含 `id,kind,agentId?,state`，边含 `from,to,outcome?`，角色含 `id,role,prompt,task`。`instances` 区分同一模板在不同轮次的调用，不返回私有消息。 |
 | `GET /runs/:id/logs?after=…` | 按递增日志 ID 返回 `{entries,more,status}`。省略 `after` 从头读取；游标须为非负安全整数的十进制字符串，否则返回 `400`。每页最多 100 条，使用最后一条 `id` 作为下一次 `after`；无新记录时 `entries` 为空、`more:false`。 |
@@ -119,7 +120,7 @@ flowchart TD
 | `POST /runs/:id/questions/:qid/draft` | 请求 `{index,answers}`，返回 `204`。仅适用未关闭的多项业务问题；`index` 从零起算且须在题目范围内，`answers` 与问题数等长，当前位置之前必须已有有效答案，未答项为 `null`。无效草稿返回 `422`，问题不可编辑返回 `409`。 |
 | `POST /runs/:id/questions/:qid/answer` | 请求 `{answer}`，返回 `204`。普通业务问题用文本，多项问题用完整答案数组，审批用 `{allow:true}` 或 `{allow:false}`。重复答复或问题已关闭返回 `409`；无效答案返回 `422`。 |
 | `POST /runs/:id/resume` | 请求 `{}`，返回 `204`。可续跑已取消的需求分析会话，或带 `canResume: true` 的执行运行；不符合续跑条件或运行修订已改变时返回 `409`。恢复规则见 §3.1。 |
-| `POST /runs/:id/handoff` | 请求 `{}`，重试已选联动且已发布规格的分析运行。返回 `200 {status:"started",runId}` 或 `200 {status:"failed",error}`；没有可交接规格返回 `409`。 |
+| `POST /runs/:id/handoff` | 对已发布规格发起手动交接或重试，传 `{}` 使用默认工作流，传 `{graphVersion,graphRevision}` 使用选定版本。返回 `200 {status:"started",runId}` 或 `200 {status:"failed",error}`，没有可交接规格返回 `409`。重复交接返回同一个执行运行。 |
 | `POST /runs/:id/cancel` | 请求 `{}`，返回 `204`；取消语义见 §3.1。 |
 
 需求主持人的多项 `ask_user` 参数为 `{question,items:[{question,options:["选项 A","选项 B"]}]}`。每项答案为 `{option:0}`（从零起算）或 `{custom:"其他方案"}`，但 `purpose: analysis-revision` 的运行控制问题只接受选项。正式提交不允许遗漏、越界或不合法的自定义项。Shell 审批可显示 `agentId,taskId,callId,command,cwd,reason,requestedScope`，下载审批显示 `url,path` 等字段；权限边界见 §3.2。
