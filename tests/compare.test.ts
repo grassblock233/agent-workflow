@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {createElement} from 'react';
 import {renderToStaticMarkup} from 'react-dom/server';
 import {comparePlans} from '../src/shared/compare.ts';
-import PlanComparison from '../src/client/components/PlanComparison.tsx';
+import PlanComparison from '../src/client/features/planning/components/PlanComparison.tsx';
 import {fixture} from './fixtures.ts';
 
 test('structured review covers requirement, criterion, task, edge, Agent, assignment and config changes', () => {

@@ -1,6 +1,6 @@
 import {useState} from 'react';
-import type {Picture, Requirement} from '../../shared/domain';
-import Icon from './Icon';
+import type {Picture, Requirement} from '../../../../shared/domain';
+import Icon from '../../../shared/components/Icon';
 
 const examples = [
     {title: '策划一场活动', text: '为社区策划一场90分钟的亲子阅读活动，需要活动流程、场地安排和预算方案。'},

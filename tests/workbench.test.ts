@@ -2,9 +2,9 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {createElement} from 'react';
 import {renderToStaticMarkup} from 'react-dom/server';
-import Discussion from '../src/client/workbench/Discussion.tsx';
-import AnswerCard from '../src/client/workbench/AnswerCard.tsx';
-import {collectReview, decodeMarkdown, visibleLinks, delivered, repairRounds, validateConnection, type Run, type RunGraph, type Question} from '../src/client/workbench/model.ts';
+import Discussion from '../src/client/features/workbench/Discussion.tsx';
+import AnswerCard from '../src/client/features/workbench/AnswerCard.tsx';
+import {collectReview, decodeMarkdown, visibleLinks, delivered, repairRounds, validateConnection, type Run, type RunGraph, type Question} from '../src/client/features/workbench/model.ts';
 
 const run: Run = {runId: 'run', workspaceId: 'ws', kind: 'execution', phase: 'merged_pending_review', status: 'running', round: 1, revision: 1, graphVersion: 'execution-default-1'};
 const graph: RunGraph = {

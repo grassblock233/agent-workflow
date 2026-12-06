@@ -1,8 +1,8 @@
 import React,{useState} from 'react';
 import {createRoot} from 'react-dom/client';
-import Graph from './src/client/components/Graph';
-import {updateDependency} from './src/client/dependencies';
-import type {Plan} from './src/shared/domain';
-import './src/client/style.css';
+import Graph from '../../src/client/features/planning/components/Graph';
+import {updateDependency} from '../../src/client/features/planning/dependencies';
+import type {Plan} from '../../src/shared/domain';
+import '../../src/client/features/planning/style.css';
 const initial={pm:{tasks:[{id:'A',title:'调研需求',agentId:'X',dependsOn:[]},{id:'B',title:'设计页面',agentId:'X',dependsOn:['A']},{id:'C',title:'验证结果',agentId:'X',dependsOn:['B']}]},agents:[{id:'X',name:'测试角色'}]} as unknown as Plan;
 function Check(){const [plan,setPlan]=useState(initial),[selected,select]=useState(''),[past,history]=useState<Plan[]>([]),[future,redo]=useState<Plan[]>([]);const change=(p:Plan)=>{history([...past,plan]);redo([]);setPlan(p)};return <div style={{height:'100vh',display:'flex',flexDirection:'column'}}><div><button onClick={()=>{if(past.length){redo([plan,...future]);setPlan(past.at(-1)!);history(past.slice(0,-1))}}}>撤销</button><button onClick={()=>{if(future.length){history([...past,plan]);setPlan(future[0]);redo(future.slice(1))}}}>重做</button><output>历史 {past.length} · {plan.pm.tasks.map(t=>`${t.id}:${t.dependsOn.join(',')}`).join(' / ')}</output></div><div style={{flex:1,minHeight:0}}><Graph plan={plan} selected={selected} onSelect={select} layout={{A:{x:100,y:300},B:{x:420,y:300},C:{x:740,y:300}}} onLayout={()=>{}} onConnect={()=>{}} onEdit={()=>{}} onDuplicate={()=>{}} onDeleteNode={()=>{}} onDeleteEdge={(from,to)=>{const r=updateDependency(plan,{from,to});if(!r.error)change(r.plan)}} onUpdateEdge={(old,next)=>{const r=updateDependency(plan,old,next);if(!r.error&&r.plan!==plan)change(r.plan);return r.error}} validationNotice={<button className="canvas-validation">1 项结构错误 · 0 项覆盖遗漏</button>}/></div></div>};createRoot(document.getElementById('root')!).render(<Check/>);

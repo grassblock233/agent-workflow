@@ -58,7 +58,7 @@ Status: proposed
 
 ### 当前前端接入边界
 
-[双工作流入口](../../../../src/client/workbench/Workbench.tsx)已接入现行运行接口。讨论页在主持人问答与多人讨论两个窗口中展示[持久化问答和公开纪要](../../implemented/architecture/2026-12-01-requirements-discussion-workflow.md)，现有运行查询返回全量纪要；执行画布按实际调用实例绘图，仅在观察到审查失败及下轮编排实例后画打回线。正式规格显示已登记引用及文件相对路径；独立导入的 Markdown 可在本页预览、下载。
+[双工作流入口](../../../../src/client/features/workbench/Workbench.tsx)已接入现行运行接口。讨论页在主持人问答与多人讨论两个窗口中展示[持久化问答和公开纪要](../../implemented/architecture/2026-12-01-requirements-discussion-workflow.md)，现有运行查询返回全量纪要；执行画布按实际调用实例绘图，仅在观察到审查失败及下轮编排实例后画打回线。正式规格显示已登记引用及文件相对路径；独立导入的 Markdown 可在本页预览、下载。
 
 模板编辑以运行图为来源，保存角色、任务和依赖为独立图版本；草稿与拖动坐标只保留在当前页面。保存冲突不覆盖草稿。公开事件游标增量读取、正式规格正文读取、磁盘节点草稿与快照、完整历史审查证据仍依赖上节所述后端接口，因此本篇保留 `proposed` 状态。
 

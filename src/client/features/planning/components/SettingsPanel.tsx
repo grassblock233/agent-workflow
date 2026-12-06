@@ -1,6 +1,6 @@
 import {useEffect, useState} from 'react';
 import {api} from '../api';
-import type {Settings} from '../../shared/domain';
+import type {Settings} from '../../../../shared/domain';
 import Dialog, {useConfirm} from './Dialog';
 
 export default function SettingsPanel({onClose}: { onClose: () => void }) {

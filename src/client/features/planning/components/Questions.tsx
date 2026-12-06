@@ -1,5 +1,5 @@
 import {useEffect, useRef, useState} from 'react';
-import type {Question} from '../../shared/domain';
+import type {Question} from '../../../../shared/domain';
 import {composeAnswers, normalizeQuestions, questionComplete, readQuestionDraft, retainQuestionDraft} from '../questionState';
 
 const CUSTOM = -1;

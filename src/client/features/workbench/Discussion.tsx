@@ -6,8 +6,8 @@ import {
   type ReactNode,
 } from "react";
 import AnswerCard from "./AnswerCard";
-import type { ChoiceAnswer } from "../../shared/conversation";
-import Icon from "../components/Icon";
+import type { ChoiceAnswer } from "../../../shared/conversation";
+import Icon from "../../shared/components/Icon";
 import { active, nodeNames, type Question, type Snapshot } from "./model";
 
 export function roleOf(snap: Snapshot | undefined, id: string | undefined) {

@@ -1,5 +1,5 @@
-import type { Plan, Requirement } from "../../shared/domain";
-import { comparePlans } from "../../shared/compare";
+import type { Plan, Requirement } from "../../../../shared/domain";
+import { comparePlans } from "../../../../shared/compare";
 
 const kinds = { added: "新增", removed: "删除", changed: "修改" };
 const show = (value: unknown) =>

@@ -11,4 +11,4 @@
 
 ## 2. 前端接入边界
 
-[现有规划页面](../src/client/App.tsx)仍请求 `/api/workflows` 和规划事件流，[后端路由](../src/server/app.ts)不提供这些接口。页面可以打开，但不能用来启动这两条工作流、查看运行状态或批准 Shell 命令。双工作流的交互入口是 HTTP API。
+[现有规划页面](../src/client/features/planning/App.tsx)仍请求 `/api/workflows` 和规划事件流，[后端路由](../src/server/app.ts)不提供这些接口。页面可以打开，但不能用来启动这两条工作流、查看运行状态或批准 Shell 命令。双工作流的交互入口是 HTTP API。

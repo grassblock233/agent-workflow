@@ -1,4 +1,4 @@
-import type { Plan, Task, Requirement } from "../../shared/domain";
+import type { Plan, Task, Requirement } from "../../../../shared/domain";
 
 export default function Inspector({
   plan,

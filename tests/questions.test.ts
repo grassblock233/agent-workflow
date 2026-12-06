@@ -2,8 +2,8 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {createElement} from 'react';
 import {renderToStaticMarkup} from 'react-dom/server';
-import Questions from '../src/client/components/Questions.tsx';
-import {composeAnswers, emptyQuestionDraft, normalizeQuestions, questionComplete, readQuestionDraft, retainQuestionDraft, questionRoundKey} from '../src/client/questionState.ts';
+import Questions from '../src/client/features/planning/components/Questions.tsx';
+import {composeAnswers, emptyQuestionDraft, normalizeQuestions, questionComplete, readQuestionDraft, retainQuestionDraft, questionRoundKey} from '../src/client/features/planning/questionState.ts';
 import type {Workflow} from '../src/shared/domain.ts';
 
 // Cover both supported boundaries and legacy overflow without a full mode/count matrix.

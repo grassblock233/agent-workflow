@@ -1,5 +1,5 @@
-import type {Plan} from '../shared/domain.ts';
-import {stageIds} from '../shared/planning.ts';
+import type {Plan} from '../../../shared/domain.ts';
+import {stageIds} from '../../../shared/planning.ts';
 
 export function positions(plan: Plan) {
     const tasks = plan.pm.tasks;

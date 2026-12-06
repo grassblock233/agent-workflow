@@ -3,7 +3,7 @@ import {register} from 'node:module';
 import test from 'node:test';
 import {JSDOM} from 'jsdom';
 import {act, createElement} from 'react';
-import type {Question, Run, RunGraph, Workspace} from '../src/client/workbench/model.ts';
+import type {Question, Run, RunGraph, Workspace} from '../src/client/features/workbench/model.ts';
 
 // Node does not need Vite's CSS side-effect imports to exercise React reconciliation.
 register(`data:text/javascript,${encodeURIComponent(`
@@ -65,7 +65,7 @@ test('new analysis sessions replace the chat in place without stopping the previ
     const errors = t.mock.method(console, 'error', () => {});
     window.sessionStorage.setItem('weave-workbench-v1', JSON.stringify({workspace, ids: {analysis: 'cancelled'}, versions: []}));
 
-    const {default: Workbench} = await import('../src/client/workbench/Workbench.tsx');
+    const {default: Workbench} = await import('../src/client/features/workbench/Workbench.tsx');
     const {createRoot} = await import('react-dom/client');
     const container = document.getElementById('root')!;
     const root = createRoot(container);

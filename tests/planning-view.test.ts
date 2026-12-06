@@ -4,7 +4,7 @@ import {createElement} from 'react';
 import {renderToStaticMarkup} from 'react-dom/server';
 import {defaults, type Job, type Workflow} from '../src/shared/domain.ts';
 import {planningLocked, planningSettings, stageIds, stageOf, stageStates, systemLinks} from '../src/shared/planning.ts';
-import PlanningDetails from '../src/client/components/PlanningDetails.tsx';
+import PlanningDetails from '../src/client/features/planning/components/PlanningDetails.tsx';
 import {fixture} from './fixtures.ts';
 
 const workflow = (): Workflow => {

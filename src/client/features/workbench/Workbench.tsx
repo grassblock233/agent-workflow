@@ -1,6 +1,6 @@
 import {useEffect, useMemo, useRef, useState, type FormEvent} from 'react';
 import type {XYPosition} from '@xyflow/react';
-import Icon from '../components/Icon';
+import Icon from '../../shared/components/Icon';
 import Canvas, {type CanvasSelection} from './Canvas';
 import Discussion from './Discussion';
 import Inspector from './Inspector';
@@ -13,7 +13,7 @@ import './workbench-light.css';
 import './analysis-chat.css';
 import './execution-theme.css';
 import type {HistoryGroup} from './model';
-import type {ChoiceAnswer} from '../../shared/conversation';
+import type {ChoiceAnswer} from '../../../shared/conversation';
 
 type Session = {workspace?: Workspace; ids: Partial<Record<Kind, string>>; prepared?: {graphVersion: string; specRef: SpecRef}; seenHandoff?: string};
 type Draft = {diagram: Diagram; positions: Record<string, XYPosition>; base: string; version?: Workflow; specRef?: SpecRef; runId?: string; revision?: number};

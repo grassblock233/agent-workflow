@@ -1,4 +1,4 @@
-import Icon from '../components/Icon';
+import Icon from '../../shared/components/Icon';
 import {delivered, invocationRound, nodeNames, visibleLinks, specPath, type Diagram, type Reviews, type Review, type Snapshot} from './model';
 import {Approval, BusinessReply, roleOf} from './Discussion';
 import type {CanvasSelection} from './Canvas';
