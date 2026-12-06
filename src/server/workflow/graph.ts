@@ -15,7 +15,7 @@ export type Route =
 type Join = {to: string; input: (results: readonly Outcome[]) => Json};
 type NodeContract = {accept: InputCheck; routes: Readonly<Record<string, Route>>};
 export type AgentContract = NodeContract & {read: (reply: string) => Outcome};
-export type AgentNode = AgentContract & {kind: 'agent'; prompt: string; tools: readonly ToolName[]; requireChoices?: boolean; modelOptions?: ModelOptions};
+export type AgentNode = AgentContract & {kind: 'agent'; prompt: string; tools: readonly ToolName[]; requireChoices?: boolean; modelOptions?: ModelOptions; diagnosticContext?: Record<string, unknown>};
 export type Question = {question: string; items?: import('../../shared/conversation.ts').ChoiceQuestion[]};
 export type Node = AgentNode | (NodeContract & (
     {kind: 'control'; run: (input: Json) => Outcome}

@@ -1,5 +1,6 @@
 import { setTimeout as delay } from "node:timers/promises";
 import { CompletionError, record, type Complete, type Completion, type ToolCall } from '../workflow/model.ts';
+import {DiagnosticLog} from './diagnostic-log.ts';
 
 function invalid(message: string): never {
   throw new CompletionError("invalid-response", message);
@@ -54,6 +55,7 @@ export function createDeepSeekClient(options: {
   thinking?: boolean;
   maxTokens?: number;
   fetch?: typeof fetch;
+  diagnosticLog?: DiagnosticLog;
 }): Complete {
   const {
     endpoint,
@@ -61,9 +63,16 @@ export function createDeepSeekClient(options: {
     model,
     thinking,
     maxTokens,
+    diagnosticLog,
     fetch: send = fetch,
   } = options;
-  const complete: Complete = async ({ messages, tools, signal, onText, jsonObject, finalReplyOnly, modelOptions }) => {
+  const complete: Complete = async ({ messages, tools, signal, onText, jsonObject, finalReplyOnly, modelOptions, diagnosticContext }) => {
+    const started = Date.now();
+    const correlationId = crypto.randomUUID();
+    const metadata = {correlationId, ...diagnosticContext, callId: crypto.randomUUID(), model, jsonObject: !!jsonObject, finalReplyOnly: !!finalReplyOnly,
+      tools: tools.map(tool => tool.function.name), messageCount: messages.length,
+      inputCharacters: messages.reduce((sum, message) => sum + (typeof message.content === 'string' ? message.content.length : 0), 0),
+      maxTokens: modelOptions?.maxTokens ?? maxTokens};
     try {
       signal.throwIfAborted();
       const requestThinking = modelOptions?.thinking ?? thinking;
@@ -97,13 +106,20 @@ export function createDeepSeekClient(options: {
           response.status,
         );
       }
-      const result = await readCompletion(response, signal, onText, jsonObject);
+      const {completion: result, finishReason} = await readCompletion(response, signal, onText, jsonObject);
       signal.throwIfAborted();
+      diagnosticLog?.write({time: new Date().toISOString(), ...metadata, durationMs: Date.now() - started,
+        outcome: result.kind, status: response.status, usage: result.usage, finishReason,
+        modelText: result.message.content, toolCalls: result.kind === 'tools' ? result.message.tool_calls : undefined});
       return result;
     } catch (cause) {
-      if (signal.aborted) throw aborted(signal, cause);
-      if (cause instanceof CompletionError) throw cause;
-      throw new CompletionError("transport", "模型请求或响应流失败", { cause });
+      const error = signal.aborted ? aborted(signal, cause)
+        : cause instanceof CompletionError ? cause
+        : new CompletionError("transport", "模型请求或响应流失败", { cause });
+      diagnosticLog?.write({time: new Date().toISOString(), ...metadata, durationMs: Date.now() - started,
+        outcome: error.kind, httpStatus: error.httpStatus, error: {name: error.name, message: error.message,
+          stack: error.stack, cause: error.cause instanceof Error ? {name: error.cause.name, message: error.cause.message, stack: error.cause.stack} : undefined}});
+      throw error;
     }
   };
   return async request => {
@@ -136,7 +152,7 @@ async function readCompletion(
   signal: AbortSignal,
   onText?: (text: string) => void,
   allowBlank = false,
-): Promise<Completion> {
+): Promise<{completion: Completion; finishReason: unknown}> {
   if (!response.body) invalid("模型没有返回响应流");
   let content = "",
     reasoning: string | undefined,
@@ -255,7 +271,7 @@ async function readCompletion(
     ...(reasoning === undefined ? {} : { reasoning_content: reasoning }),
   };
   if (finish === "stop" && !parts.size && (allowBlank || content.trim())) {
-    return { kind: "reply", message: { ...assistant, content }, usage };
+    return {completion: {kind: "reply", message: { ...assistant, content }, usage}, finishReason: finish};
   }
   if (finish === "tool_calls" && parts.size) {
     const seen = new Set<string>();
@@ -276,11 +292,11 @@ async function readCompletion(
           function: { name: part.name, arguments: part.args },
         };
       });
-    return {
+    return {completion: {
       kind: "tools",
       message: { ...assistant, content: content || null, tool_calls },
       usage,
-    };
+    }, finishReason: finish};
   }
   invalid(`无效模型结束原因或结果（${String(finish)}）`);
 }

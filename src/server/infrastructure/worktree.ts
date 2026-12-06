@@ -19,16 +19,28 @@ const env = () => ({
   GIT_COMMITTER_EMAIL: 'weave@localhost'
 });
 
-export function git(root: string, args: string[]) {
+function gitOutput(root: string, args: string[], input?: string, missing?: number) {
   const r = spawnSync('git', ['-c', 'core.hooksPath=' + (process.platform === 'win32' ? 'NUL' : '/dev/null'), '-c', 'core.fsmonitor=false', '-c', 'commit.gpgSign=false', '-c', 'submodule.recurse=false', '-c', 'core.untrackedCache=false', ...args], {
     cwd: root,
     env: env(),
+    input,
     encoding: 'utf8',
     timeout: 30000,
     maxBuffer: 4 << 20
   });
+  if (!r.error && missing !== undefined && r.status === missing && !r.stderr) return undefined;
   if (r.error || r.status !== 0) throw new Error(r.error?.message || r.stderr.trim() || 'Git 操作失败');
-  return r.stdout.trimEnd();
+  return r.stdout;
+}
+
+export function git(root: string, args: string[]) {
+  return gitOutput(root, args)!.trimEnd();
+}
+
+// Repository discovery only: no HEAD resolution, status scan or config helpers.
+export function requireWorktreeRoot(root: string) {
+  const top = gitOutput(root, ['rev-parse', '--show-toplevel'])!.replace(/\r?\n$/, '');
+  insist(realpathSync(top) === root, '请选择 Git 工作树根目录', 409);
 }
 
 export function safeConfig(root: string) {
@@ -45,16 +57,75 @@ export function head(root: string) {
 
 export function baseline(root: string) {
   safeConfig(root);
-  insist(realpathSync(git(root, ['rev-parse', '--show-toplevel'])) === root, '请选择 Git 工作树根目录', 409);
+  requireWorktreeRoot(root);
   return {
     branch: git(root, ['symbolic-ref', 'HEAD']),
     head: head(root)
   };
 }
 
+export type GitBaseline = ReturnType<typeof baseline>;
+type BaselineState = {kind: 'ready'; base: GitBaseline} | {kind: 'detached'; head: string} | {kind: 'empty'; branch: string};
+
+function branchExists(root: string, branch: string) {
+  return gitOutput(root, ['show-ref', '--verify', '--quiet', '--', branch], undefined, 1) !== undefined;
+}
+
+export function inspectBaseline(root: string): BaselineState {
+  requireWorktreeRoot(root);
+  safeConfig(root);
+  const branch = gitOutput(root, ['symbolic-ref', '--quiet', 'HEAD'], undefined, 1)?.trimEnd();
+  insist(branch === undefined || branch.startsWith('refs/heads/'), 'HEAD 必须指向本地分支或有效提交', 409);
+  const commit = gitOutput(root, ['rev-parse', '--verify', '--quiet', 'HEAD^{commit}'], undefined, 1)?.trimEnd();
+  if (commit !== undefined) {
+    insist(!projectStatus(root),
+      '请先处理未提交的工作区变更，再重新启动执行', 409);
+    return branch === undefined ? {kind: 'detached', head: commit} : {kind: 'ready', base: {branch, head: commit}};
+  }
+  insist(branch && !branchExists(root, branch), 'HEAD 未指向有效的 Git 提交', 409);
+  // Inspect the index and directory independently of ignore rules. .weave is reserved for service metadata.
+  insist(!git(root, ['ls-files', '--cached', '-z']) && readdirSync(root).every(name => name === '.git' || name === '.weave'),
+    '仓库已有项目文件或暂存内容，请自行完成首次提交后重新启动执行', 409);
+  return {kind: 'empty', branch};
+}
+
+export function detachedBranch(root: string, runId: string) {
+  const name = 'weave/run-' + runId;
+  git(root, ['check-ref-format', 'refs/heads/' + name]);
+  insist(!branchExists(root, 'refs/heads/' + name), '运行分支已存在，不会覆盖；请重新启动执行', 409);
+  return name;
+}
+
+export function prepareDetached(root: string, name: string, commit: string): GitBaseline {
+  const current = inspectBaseline(root);
+  insist(current.kind === 'detached' && current.head === commit, '仓库状态已改变，不创建运行分支', 409);
+  git(root, ['switch', '--no-guess', '--no-track', '-c', name, commit]);
+  const branch = 'refs/heads/' + name;
+  checkRoot(root, branch, commit);
+  return {branch, head: commit};
+}
+
+export function prepareEmpty(root: string, branch: string): GitBaseline {
+  let current = inspectBaseline(root);
+  insist(current.kind === 'empty' && current.branch === branch, '仓库状态已改变，不创建首次提交', 409);
+  // Construct a parentless commit from an empty tree, never from the user's index.
+  const emptyTree = gitOutput(root, ['mktree'], '')!.trimEnd();
+  const commit = git(root, ['commit-tree', emptyTree, '-m', 'Weave: initial empty commit']);
+  current = inspectBaseline(root);
+  insist(current.kind === 'empty' && current.branch === branch, '仓库状态已改变，不创建首次提交', 409);
+  // Empty old value is a compare-and-set: never replace an existing ref.
+  git(root, ['update-ref', '--no-deref', branch, commit, '']);
+  checkRoot(root, branch, commit);
+  return {branch, head: commit};
+}
+
+function projectStatus(root: string) {
+  return git(root, ['--no-optional-locks', 'status', '--porcelain', '--untracked-files=all', '--', '.', ':(exclude).weave']);
+}
+
 export function clean(root: string) {
   safeConfig(root);
-  return !git(root, ['status', '--porcelain', '--untracked-files=all', '--', '.', ':(exclude).weave']);
+  return !projectStatus(root);
 }
 
 export function tree(root: string, commit: string) {

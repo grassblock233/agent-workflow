@@ -42,11 +42,13 @@ flowchart TD
 
 默认图首次审查退回时自动定向修订一次。从第二轮起，每次退回都由用户选择追加一轮或结束分析；退回稿可通过 `conversation.draft` 查看，剩余阻塞项见公开审查裁决。选择结束时，运行以 `status: completed`、`phase: reviewing` 结束，不发布规格。
 
-阶段为 `clarifying`、`discussing`、`reviewing`、`published`。审查通过才发布正式规格并返回 `specRef`。未选择 `autoExecute` 的运行止于规格发布；选择联动时，启动分析就须满足 §2.2 的 Git 前提。发布后若交接失败，规格仍有效；重试交接不会重新发布，同一运行成功交接始终指向同一个下游运行。
+阶段为 `clarifying`、`discussing`、`reviewing`、`published`。审查通过才发布正式规格并返回 `specRef`。未选择 `autoExecute` 的运行止于规格发布；选择联动时，启动分析只确认工作区为已初始化的 Git 工作树根目录，不准备基线或写入 Git。发布后由下游执行运行按 §2.2 准备基线。交接失败不影响已发布规格；重试交接不会重新发布，同一运行成功交接始终指向同一个下游运行。交接 `started` 表示下游运行已创建，不表示其准备已通过。
 
 ### 2.2 任务执行
 
-`execution` 从 `specRef` 开始，规格可由分析发布或直接导入。启动时核对规格摘要并固定正文，记录 Git 基线。工作区须是 Git 工作树根目录，位于有提交的本地分支，且没有未提交的项目变更；`.weave/` 不计入脏文件。服务拒绝不符合其本地 Git 配置约束的仓库。
+`execution` 从 `specRef` 开始，规格可由分析发布或直接导入。启动时核对规格摘要、固定正文，并确认工作区为已初始化的 Git 工作树根目录。直接执行与自动交接都在 `planning` 阶段准备并固定 Git 分支及基线提交；基线确认前不调用编排器或任务 Agent，不创建任务 worktree。
+
+准备阶段核验本地 Git 配置及工作区状态。干净且有提交的本地分支直接用作基线；干净的 detached HEAD 从当前提交创建并切换到运行专用分支，不覆盖同名分支。无提交、无项目文件且无暂存内容时，通过现有业务问答接受文本 `同意` 或 `拒绝`；只有同意且重新检查仍满足条件，后端才创建首次空提交。拒绝、仓库有未提交的项目变更、首次提交前已有文件或暂存内容，均结束本次准备并返回失败原因，不自动暂存、提交用户内容、重置或清理。`.weave/` 是服务元数据，不计入项目文件。
 
 业务层将规格编排为无环任务依赖，按批并行执行前置结果已齐备的任务。各 Agent 在专属 worktree 中工作，后继任务可使用前置任务的提交。汇总者先在工作树处理能解决的冲突；需要人工决策时，问题会给出对应工作树位置。
 
@@ -66,7 +68,7 @@ flowchart TD
 
 [存储适配器](../../src/server/infrastructure/storage.ts)用 SQLite 保存运行元数据、输入快照、问答、宿主快照、工具结果和操作意图。运行事件保存在独立日志表，提交成功后输出到服务终端，也可通过 HTTP 日志游标查询。重启需使用同一 `DATA_PATH`；同一数据库只由一个后端进程推进。工作区 `.weave/specs/<specId>/<version>.md` 保存规格正文，`.weave/graphs/` 保存物化图和节点文件，`.weave/runs/` 保存部分运行节点文件；Git 记录任务提交和受审提交。外部修改已登记的规格会使读取或执行启动返回 `409`；使用修改稿时，重新导入正文取得新的 `specRef`。
 
-恢复复用已提交的结果。若有外部操作意图或模型请求启动记录，却无法确认结果，运行进入 `interrupted`，不自动重放；重新发起模型请求可能重复计费。工作树分支、提交或用户文件与预期不符时不强制覆盖。取消停止后续推进，不回滚已合入文件，也不等于清理 worktree。临时工作树可能保留冲突或验收证据，清理前可用 `git worktree list` 核对。
+恢复复用已提交的结果，包括执行运行保存的基线和已核对的基线准备结果。若有外部操作意图或模型请求启动记录，却无法确认结果，运行进入 `interrupted`，不自动重放；重新发起模型请求可能重复计费。工作树分支、提交或用户文件与预期不符时不强制覆盖。取消停止后续推进，不回滚已确认的基线 Git 写入或已合入文件，也不等于清理 worktree。临时工作树可能保留冲突或验收证据，清理前可用 `git worktree list` 核对。
 
 执行运行因模型网关 HTTP 400 或 524 失败，且有可重试的模型检查点时，可以由用户显式续跑，已完成的步骤、工具结果和审批仍从记录恢复。返工编排因缺少 `task` 文本失败，但已保存的编排结果含可用的 `prompt` 职责时，也可从该结果续跑。两种情况下，运行查询返回 `canResume: true`。
 
@@ -87,8 +89,8 @@ flowchart TD
 | 请求 | 成功响应与约束 |
 | --- | --- |
 | `GET /workspaces/directories?path=…` | `200 {path,parentPath,directories}`；省略 `path` 时列出主目录，其 `parentPath` 为 `null`。`directories` 是按名称排序的 `{name,path}` 数组，不包含文件、链接或文件内容。路径规则见 §3.2；无效路径返回 `400`，目录不存在返回 `404`。 |
-| `POST /workspaces` | 请求 `{path}`；返回 `201 {workspaceId,path,gitReady}`，响应 `path` 是规范绝对路径。空目录也可绑定；`gitReady` 只说明可取得 Git 基线，不代表工作区干净。 |
-| `GET /workspaces/:id` | `200 {workspaceId,path,gitReady}`；绑定不可用或目录身份变化时返回 `409`。目录不可用时，仍可读取已保存的运行记录。 |
+| `POST /workspaces` | 请求 `{path}`；返回 `201 {workspaceId,path,gitReady}`，响应 `path` 是规范绝对路径。空目录也可绑定；`gitReady` 由只读探测得出，仅表示路径是可发起执行准备的 Git 工作树根目录，不保证已有基线或可通过 §2.2 的配置与状态检查。 |
+| `GET /workspaces/:id` | `200 {workspaceId,path,gitReady}`；只读探测语义同绑定。绑定不可用或目录身份变化时返回 `409`。目录不可用时，仍可读取已保存的运行记录。 |
 | `POST /workspaces/:ws/specs` | 请求 `{markdown}`，返回 `201 {specRef:{specId,version}}`；不要求先运行需求分析。空正文或包含 NUL 的正文返回 `422`。 |
 
 ### 4.2 图版本
@@ -103,7 +105,7 @@ flowchart TD
 
 | 请求 | 成功响应与约束 |
 | --- | --- |
-| `POST /runs` | 请求顶层含 `workspaceId,kind,input`，可选 `graphVersion,graphRevision`。分析的 `input` 为 `{text,autoExecute?}`（省略时不联动）；执行的 `input` 为 `{specRef}`。返回 `202 {runId,status,graphVersion}`，表示已接受调度，不是交付。图版本不存在或不属于该工作区和类型时返回 `404`；Git 前提不满足、图文件修订或规格摘要不匹配时返回 `409`。启动条件见 §2。 |
+| `POST /runs` | 请求顶层含 `workspaceId,kind,input`，可选 `graphVersion,graphRevision`。分析的 `input` 为 `{text,autoExecute?}`（省略时不联动）；执行的 `input` 为 `{specRef}`。返回 `202 {runId,status,graphVersion}`，表示已接受调度，不代表基线准备已通过或已经交付。图版本不存在或不属于该工作区和类型时返回 `404`；需要 Git 但未识别为工作树根目录、图文件修订或规格摘要不匹配时返回 `409`。启动及运行内准备条件见 §2。 |
 | `GET /analysis-sessions` | `200 [{workspaceId,path,runs:[{id,text}]}]`；只列需求分析会话，新的会话在前。 |
 | `GET /runs/:id` | `200`，返回 `runId,workspaceId,kind,status,phase,round,revision,graphVersion`，以及已有的 `specRef,handoff,mergedCommit,review,error`。可续跑的失败执行另有 `canResume: true`，见 §3.1。需求分析另有 `conversation`，其中 `discussion[].order`、`questions[].order` 与 `answerOrder` 使用同一 SQLite 插入顺序，不是时间戳。 |
 | `GET /runs/:id/graph` | `200`，返回 `graphVersion,revision,maxRoundsPerTopic,nodes,edges,agents,instances`，有记录时附 `positions` 与按轮次划分的任务 `rounds`。节点含 `id,kind,agentId?,state`，边含 `from,to,outcome?`，角色含 `id,role,prompt,task`。`instances` 区分同一模板在不同轮次的调用，不返回私有消息。 |

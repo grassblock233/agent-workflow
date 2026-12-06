@@ -236,7 +236,7 @@ async function scopedAnalysis(c: Context) {
   let revision: {draft: string; issues: string[]} | undefined;
   for (let pass = 1;; pass++) {
     c.stage('clarify' + pass, 'clarifying', pass);
-    const briefing = await c.model(`clarify/${pass}`, 'host', '整理需求。只有缺失信息会改变交付结果时才使用 ask_user，一次提交整组。工具参数示例：{"question":"确认使用范围","items":[{"question":"断网时需要编辑吗？","options":["需要","不需要"]}]}。单一交付物、目标明确、实现选择可逆时为 simple。只有多个交付物、外部系统或相互冲突的约束确实需要独立讨论时才用 complex。修订时只澄清尚未解决的阻塞项。JSON 示例：{"brief":"单页展示鹈鹕骑自行车。","scope":"simple"}', {
+    const briefing = await c.model(`clarify/${pass}`, 'host', '整理需求。简报归纳目标、约束、已确认决定和未决事项。只有缺失信息会改变交付结果时才使用 ask_user，一次提交整组。工具参数示例：{"question":"确认使用范围","items":[{"question":"断网时需要编辑吗？","options":["需要","不需要"]}]}。单一交付物、目标明确、实现选择可逆时为 simple。只有多个交付物、外部系统或相互冲突的约束确实需要独立讨论时才用 complex。修订时只澄清尚未解决的阻塞项。JSON 示例：{"brief":"单页展示鹈鹕骑自行车。","scope":"simple"}', {
       ...facts(),
       revision
     });
@@ -382,7 +382,7 @@ async function prepare(c: Context, key: string, base: string, parents: string[])
     if (conflict) {
       const paths = git(dir, ['diff', '--name-only', '--diff-filter=U', '-z']).split('\0').filter(Boolean);
       if (paths.length) {
-        const resolution = await c.model(step + '/resolve', 'merge', '仅在不改变需求取舍的前提下，用文件工具合并冲突文件并去除冲突标记；否则说明要用户决定的问题。返回 {resolved:boolean,reason:"理由"}。', {
+        const resolution = await c.model(step + '/resolve', 'merge', '仅在不改变需求取舍的前提下，用文件工具合并冲突文件并去除冲突标记；否则说明要用户决定的问题。reason 只写解决结果或待裁决的问题，不复述 diff。返回 {resolved:boolean,reason:"理由"}。', {
           spec: c.executionSpec(),
           specRef: c.r.specRef,
           conflicts: paths,
@@ -391,7 +391,7 @@ async function prepare(c: Context, key: string, base: string, parents: string[])
           cwd: dir,
           write: true,
           conflicts: paths
-        });
+        }, 'resolve');
         if (resolution.resolved === true) {
           const done = await c.effect(step + '/resolve-commit', () => {
             for (const path of paths) {
@@ -450,12 +450,12 @@ export async function execution(c: Context) {
       };
     c.stage(k + '/plan', round === 1 ? 'planning' : 'repairing', round);
     const prepared = round === 1 && c.preparedChecks();
-    const plan = prepared ? {checks: prepared} : await c.model(k + '/plan', 'planner', '结合规格、已有任务和审查问题编排；阻塞时用 ask_user。只安排完成规格和解决审查阻塞项所需的任务。沿用已确定的验收条件，仅补充规格所需的缺项。每项任务必填非空 id、role、prompt 和 task，prompt 写简短角色指令，task 写具体工作。id 使用英文字母开头，deps 只列同轮前置任务的 id，依赖不得成环。JSON 示例：{"checks":["页面可离线打开"],"tasks":[{"id":"page","role":"实现者","prompt":"按规格实现","task":"创建可离线打开的单页","deps":[]}]}。', {
+    const plan = prepared ? {checks: prepared} : await c.model(k + '/plan', 'planner', '结合规格、已有任务和审查问题编排；阻塞时用 ask_user。只安排完成规格和解决审查阻塞项所需的任务。沿用已确定的验收条件，仅补充规格所需的缺项。每项任务必填非空 id、role、prompt 和 task，prompt 写简短角色指令，task 写清工作边界与交付结果，不复述整份规格。id 使用英文字母开头，deps 只列同轮前置任务的 id，依赖不得成环。JSON 示例：{"checks":["页面可离线打开"],"tasks":[{"id":"page","role":"实现者","prompt":"按规格实现","task":"创建可离线打开的单页","deps":[]}]}。', {
       ...common,
       feedback,
       required: [...required],
       preset: round === 1 ? fixed(c, 'executor') : []
-    });
+    }, undefined, 'plan');
     const checks = texts(plan.checks);
     insist(checks.length, '缺少整体验收条件');
     checks.forEach(s => required.add(s));
@@ -474,7 +474,7 @@ export async function execution(c: Context) {
         const key = k + '/' + t.id,
           dir = await prepare(c, key, base, t.deps.map(id => results.get(id)!.commit));
         const before = c.value<string>(key + '/base') ?? c.keep(key + '/base', head(dir));
-        const reply = await c.model(key, t.id, '在分配工作树完成任务。使用文件工具实际修改，必要时请求 shell。验收条件不可削弱上级条件。如果任务不需要修改文件，必须实际验证，另附 noChangeReason。返回 {summary:"变更说明",checks:["任务验收条件"]}。', {
+        const reply = await c.model(key, t.id, '在分配工作树完成任务。使用文件工具实际修改，必要时请求 shell。summary 只写变更结果和必要的验证结论，不重述操作过程。checks 只列任务级验收要点，不可削弱上级条件。如果任务不需要修改文件，必须实际验证，另附可复核的 noChangeReason。返回 {summary:"变更说明",checks:["任务验收条件"]}。', {
           ...common,
           task: t.task,
           required: [...required],
@@ -482,7 +482,7 @@ export async function execution(c: Context) {
         }, {
           cwd: dir,
           write: true
-        });
+        }, 'execute');
         const added = texts(reply.checks);
         insist(added.length, '缺少任务验收条件');
         const summary = str(reply.summary),
@@ -508,11 +508,11 @@ export async function execution(c: Context) {
     for (const e of entries) for (const check of e.checks) required.add(e.id + ': ' + check);
     c.stage(k + '/merge', 'merging', round);
     const dir = await prepare(c, k + '/integration', base, entries.map(e => e.commit));
-    const merged = await c.model(k + '/summary', 'merge', '汇总提交、任务条件及其来源，不可删除原始条件。返回 {summary:"集成说明"}。', {
+    const merged = await c.model(k + '/summary', 'merge', '汇总提交，简述集成结果，保留每项验收条件及其来源（整体规划或任务 ID），不可删除原始条件，不逐项复述任务摘要。返回 {summary:"集成说明"}。', {
       ...common,
       entries,
       checks: [...required]
-    });
+    }, undefined, 'summary');
     const summary = str(merged.summary);
     const candidate = head(dir);
     if (!c.value(k + '/merged')) {
@@ -538,7 +538,7 @@ export async function execution(c: Context) {
     const reviewDir = await c.effect(k + '/review-tree', () => tree(c.root, commit));
     const reviewKey = k + '/inspection';
     const commands = c.value<string[]>(reviewKey + '/test-commands') ?? c.keep(reviewKey + '/test-commands', testCommands(reviewDir));
-    const inspection = await c.model(reviewKey, 'review', '独立审查实际代码及 diff，使用 shell 运行适用的单元测试。requiredTestCommands 中每条均需原样单独运行。逐项核对 checks，原样返回每个 check 字符串。issues 仅记录违反规格、已确认验收条件或交付必需条件的阻塞项，说明对应要求和证据。可选改进、非阻塞风险、已确认设计取舍放在 suggestions。没有阻塞项时 issues 为空。返回 {items:[{check,passed:boolean,evidence:"具体证据"}],issues:[],suggestions:[],noTestsReason:"确无适用测试时给出理由及替代证据，否则为空"}。不得把未执行的必要测试视为通过。', {
+    const inspection = await c.model(reviewKey, 'review', '独立审查实际代码及 diff，使用 shell 运行适用的单元测试。requiredTestCommands 中每条均需原样单独运行。逐项核对 checks，原样返回每个 check 字符串；evidence 给出足以复核的文件位置、测试结果或实际观察，不粘贴日志。issues 仅记录违反规格、已确认验收条件或交付必需条件的阻塞项，说明对应要求、实际缺口和证据。可选改进、非阻塞风险、已确认设计取舍放在 suggestions。没有阻塞项时 issues 为空。返回 {items:[{check,passed:boolean,evidence:"具体证据"}],issues:[],suggestions:[],noTestsReason:"确无适用测试时给出理由及替代证据，否则为空"}。不得把未执行的必要测试视为通过。', {
       ...common,
       summary,
       checks: [...required],
@@ -550,7 +550,7 @@ export async function execution(c: Context) {
     }, {
       cwd: reviewDir,
       write: false
-    });
+    }, 'inspection');
     const rows = list(inspection.items).map(v => {
       const row = obj(v);
       insist(typeof row.passed === 'boolean', '无效审查结论');

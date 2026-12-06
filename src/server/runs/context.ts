@@ -3,6 +3,7 @@ import type {Json} from '../workflow/graph.ts';
 import type {Diagram, Run, SpecRef} from './types.ts';
 
 export type ToolScope = {cwd: string; write: boolean; conflicts?: string[]};
+export type ExecutionModelStage = 'plan' | 'execute' | 'resolve' | 'summary' | 'inspection';
 
 export type RunQuestion = {
   id: string;
@@ -37,7 +38,7 @@ export interface WorkflowContext {
   effect<T>(key: string, fn: () => T | Promise<T>): Promise<T>;
   ask(key: string, question: Omit<RunQuestion, 'id' | 'runId' | 'answer'>): Json;
   pending(key: string): RunQuestion | undefined;
-  model(key: string, id: string, contract: string, input: unknown, scope?: ToolScope): Promise<Record<string, unknown>>;
+  model(key: string, id: string, contract: string, input: unknown, scope?: ToolScope, stage?: ExecutionModelStage): Promise<Record<string, unknown>>;
   publicAnswers(): {question: string; answer?: Json}[];
   publishSpec(draft: string): SpecRef;
   handoff(): void;

@@ -35,6 +35,7 @@ export type Complete = (request: {
   jsonObject?: boolean;
   finalReplyOnly?: boolean;
   modelOptions?: ModelOptions;
+  diagnosticContext?: Record<string, unknown>;
 }) => Promise<Completion>;
 
 export class CompletionError extends Error {
