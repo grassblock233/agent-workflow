@@ -41,10 +41,11 @@ export function createApp(service: Service, directories = workspaceDirectories()
   app.post('/api/runs/:id/questions/:qid/draft',(q,r)=>{service.draft(q.params.id,q.params.qid,q.body);r.sendStatus(204);});
   app.get('/api/runs/:id', (q, r) => {
     const run = service.run(q.params.id);
-    const {graph, states, input, id, ...view} = run;
+    const {graph, states, input, id, gatewayRetries, ...view} = run;
     r.json({
       runId: id,
       ...view,
+      ...(service.canResumeExecution(run) ? {canResume: true} : {}),
       ...(run.kind === 'analysis' ? {conversation: service.analysisConversation(run)} : {})
     });
   });

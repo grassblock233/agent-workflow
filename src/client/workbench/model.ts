@@ -4,16 +4,17 @@ export type HistoryGroup = {workspaceId:string;path:string;runs:{id:string;text:
 export type Kind = 'analysis' | 'execution';
 export type SpecRef = {specId: string; version: number};
 export type Workspace = {workspaceId: string; gitReady: boolean; path: string; unavailable?:boolean};
-export type Review = {reviewedCommit: string; verdict: string; items?: unknown[]; issues?: string[]; evidence?: unknown[]; noTestsReason?: string};
+export type Review = {reviewedCommit: string; verdict: string; items?: unknown[]; issues?: string[]; suggestions?: string[]; evidence?: unknown[]; noTestsReason?: string};
 export type Run = {
     runId: string; workspaceId: string; kind: Kind; phase: string; round: number; revision: number; graphVersion: string;
     status: 'running' | 'waiting' | 'completed' | 'cancelled' | 'interrupted' | 'failed';
     conversation?: AnalysisConversation;
+    canResume?: boolean;
     specRef?: SpecRef; mergedCommit?: string; review?: Review; error?: string;
     handoff?: {status: 'started' | 'failed'; runId?: string; error?: string};
 };
 export type Question = {
-    items?: ChoiceQuestion[]; draft?: AnswerDraft;
+    items?: ChoiceQuestion[]; draft?: AnswerDraft; purpose?: 'analysis-revision';
     id: string; runId: string; kind: 'business' | 'tool_approval'; question: string;
     agentId?: string; taskId?: string; callId?: string; command?: string; cwd?: string;
     reason?: string; url?: string; path?: string; requestedScope?: string;

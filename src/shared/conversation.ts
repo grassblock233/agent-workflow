@@ -27,6 +27,7 @@ export type DiscussionEntry = {
 
 export type AnalysisConversation = {
     request?: string;
+    draft?: string;
     questions: {
         id: string;
         agentId?: string;

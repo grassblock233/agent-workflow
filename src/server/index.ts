@@ -12,7 +12,7 @@ const {
 const client = createDeepSeekClient({
   endpoint: process.env.DEEPSEEK_BASE_URL || 'https://api.deepseek.com/chat/completions',
   apiKey: process.env.DEEPSEEK_API_KEY ?? '',
-  model: 'deepseek-flash',
+  model: process.env.DEEPSEEK_MODEL?.trim() || 'deepseek-flash',
   maxTokens: process.env.MODEL_MAX_TOKENS ? Number(process.env.MODEL_MAX_TOKENS) : undefined
 });
 const records = new Records(dataPath, (runId, entry) => console.log('[WEAVE]', JSON.stringify({runId, ...entry})));

@@ -38,6 +38,20 @@ const event = (delta: object, finish_reason: string | null = null) => ({choices:
 const request = {messages: [], tools: [], signal: new AbortController().signal};
 const client = (fetch: typeof globalThis.fetch) => createDeepSeekClient({endpoint: 'https://example.invalid', apiKey: 'fake', model: 'fake', fetch});
 
+test('DeepSeek 按调用设置思考与输出上限，保留全局上限和旧调用默认值', async () => {
+    const bodies: Record<string, unknown>[] = [];
+    const complete = createDeepSeekClient({endpoint: 'https://example.invalid', apiKey: 'fake', model: 'fake',
+        thinking: true, maxTokens: 1024, fetch: async (_url, options) => {
+            bodies.push(JSON.parse(String(options?.body)));
+            return stream(event({content: 'ok'}), event({}, 'stop'), '[DONE]');
+        }});
+    await complete({...request, modelOptions: {thinking: false, maxTokens: 768}});
+    await complete({...request, modelOptions: {thinking: false, maxTokens: 2048}});
+    await complete(request);
+    assert.deepEqual(bodies.map(body => [body.thinking, body.max_tokens]),
+        [[{type: 'disabled'}, 768], [{type: 'disabled'}, 1024], [{type: 'enabled'}, 1024]]);
+});
+
 test('DeepSeek 累积文本预览并按索引组装工具分片，保留思考上下文及用量', async () => {
     const preview: string[] = [];
     const complete = client(async () => stream(
@@ -61,6 +75,23 @@ test('DeepSeek 区分最终回复、取消、传输错误和流不完整', async
     await assert.rejects(client(async () => stream(event({content: 'partial'}, 'stop')))(request),
         (error: unknown) => error instanceof CompletionError && error.kind === 'invalid-response');
     await assert.rejects(client(async () => stream(event({}, 'length'), '[DONE]'))(request), {kind: 'invalid-response'});
+});
+
+test('DeepSeek HTTP 400 保留结构化诊断，隐藏密钥，且不自动重试', async () => {
+    let attempts = 0;
+    const complete = client(async () => {
+        attempts++;
+        return Response.json({error: {message: 'Invalid field: tools\nkey=fake'}}, {status: 400});
+    });
+    await assert.rejects(complete(request), {
+        httpStatus: 400, message: 'DeepSeek HTTP 400：Invalid field: tools key=[已隐藏]',
+    });
+    assert.equal(attempts, 1);
+    for (const body of ['not JSON', JSON.stringify({error: {message: 'x'.repeat(9000)}})]) {
+        await assert.rejects(client(async () => new Response(body, {status: 400}))(request), {
+            httpStatus: 400, message: 'DeepSeek HTTP 400',
+        });
+    }
 });
 
 test('DeepSeek 在流断连后只重试一次，丢弃未完成的工具分片', async () => {

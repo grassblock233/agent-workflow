@@ -1,6 +1,6 @@
 import {randomUUID} from 'node:crypto';
 import {validQuestions} from '../../shared/conversation.ts';
-import {record, type Complete, type Completion, type Message, type ToolCall} from './deepseek.ts';
+import {CompletionError, record, type Complete, type Completion, type Message, type ToolCall} from './deepseek.ts';
 import {asOutcome, json, lookup, nonblank, snapshotGraph, toolList, tools,
     type AgentNode, type Graph, type Json, type Node, type Outcome, type Question, type ToolName} from './graph.ts';
 
@@ -20,7 +20,7 @@ type ToolResult = {invocationId: string; call: ToolCall; result: Json} | {invoca
 export type RunSnapshot = {
     id: string; graphVersion: string; revision: number;
     status: 'running' | 'waiting' | 'completed' | 'cancelled' | 'failed' | 'interrupted';
-    error?: string; result?: Outcome; sequence: number;
+    error?: string; httpStatus?: number; result?: Outcome; sequence: number;
     tasks: Task[]; agents: DynamicAgent[]; forks: Fork[]; questions: StoredQuestion[]; toolResults: ToolResult[];
 };
 export type RunStore = {
@@ -33,6 +33,10 @@ type Run = {graph: Graph; state: RunSnapshot; abort: AbortController; flights: M
     lock: Promise<unknown>; advancing?: Promise<RunSnapshot>};
 
 const active = (state: RunSnapshot) => state.status === 'running' || state.status === 'waiting';
+export const canRetryModelRequest = (state: RunSnapshot) => state.status === 'failed'
+    && (state.httpStatus === 400 || state.httpStatus === 524 ||
+        state.httpStatus === undefined && (state.error === 'DeepSeek HTTP 400' || state.error === 'DeepSeek HTTP 524'))
+    && state.tasks.length === 1 && state.tasks[0].state === 'model';
 const message = (error: unknown) => error instanceof Error ? error.message : String(error);
 const nextId = (state: RunSnapshot) => String(++state.sequence);
 const pending = (q: StoredQuestion) => q.answer === undefined;
@@ -286,6 +290,24 @@ export class WorkflowHost {
         });
     }
 
+    async retryModelRequest(id: string, revision: number) {
+        const run = this.require(id);
+        await this.lock(run, async () => {
+            if (run.state.revision !== revision || !canRetryModelRequest(run.state)) return;
+            const state = structuredClone(run.state);
+            const task = state.tasks[0];
+            const node = getNode(run.graph, state, task.node);
+            if (node.kind !== 'agent') throw new Error('请求检查点不是模型节点');
+            task.messages[0] = {role: 'system', content: node.prompt};
+            task.state = 'queued';
+            state.status = 'running';
+            delete state.httpStatus;
+            delete state.error;
+            await this.commit(run, state);
+            run.abort = new AbortController();
+        });
+    }
+
     private register(graph: Graph, state: RunSnapshot): Run {
         if (this.runs.has(state.id)) throw new Error('该运行已载入');
         const run = {graph, state, abort: new AbortController(), flights: new Map(), lock: Promise.resolve()};
@@ -359,6 +381,7 @@ export class WorkflowHost {
             updateStatus(state);
         } catch (error) {
             state = {...run.state, status: 'failed', error: message(error)};
+            if (error instanceof CompletionError) state.httpStatus = error.httpStatus;
             launch = undefined;
         }
         await this.commit(run, state);
@@ -376,7 +399,8 @@ export class WorkflowHost {
         run.flights.set(task.id, flight);
         void Promise.resolve().then(() => {
             signal.throwIfAborted();
-            return this.complete({messages: structuredClone(task.messages), tools: structuredClone(node.tools.map(name => tools[name])), signal});
+            return this.complete({messages: structuredClone(task.messages), tools: structuredClone(node.tools.map(name => tools[name])), signal,
+                ...(node.modelOptions ? {modelOptions: node.modelOptions} : {})});
         }).then(completion => { if (!signal.aborted) flight.result = {completion}; },
             error => { if (!signal.aborted) flight.result = {error}; }).finally(() => {
             signal.removeEventListener('abort', onAbort);

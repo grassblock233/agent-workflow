@@ -269,6 +269,7 @@ export default function Workbench() {
         <main className="wb-main">
             <header className="wb-top"><div><div className="wb-kicker">工作台 <span>/</span> {kind === 'analysis' ? '01 REQUIREMENTS' : '02 EXECUTION'}</div><h1>{kind === 'analysis' ? '需求分析' : '任务编排与执行'}</h1></div><div className="wb-actions"><span className={`wb-chip ${run && delivered(run) ? 'wb-success' : ''}`}><span className="wb-dot"/>{status}</span>
                 {kind==='execution' && run && active(run) && <button type="button" disabled={!!busy} onClick={stop}>取消运行</button>}
+                {kind === 'execution' && run?.canResume && <button type="button" disabled={!!busy || !!workspace?.unavailable} onClick={() => void perform('正在继续执行…', async () => {await api.resume(run.runId); stream.refresh();})}>{run.error?.includes('HTTP 524') ? '重试超时节点' : '继续执行'}</button>}
                 {kind === 'execution' && session.ids.execution && (run && !active(run) || !run && !!stream.error) && <button type="button" disabled={!!busy} onClick={resetExecutionRun}><Icon name="plus" size={15}/>新建运行</button>}
             </div></header>
             {(notice || busy || stream.error || run?.error || run?.status === 'interrupted') && <div className={`wb-banner ${notice?.error || stream.error || run?.error ? 'wb-warning' : ''}`}>
@@ -284,7 +285,9 @@ export default function Workbench() {
                     <section className="wb-section"><span className="wb-kicker">SPEC / 正式规格</span>
                         {observedSpec ? <><h3>正式规格 · V{observedSpec.version}</h3><code>{specPath(observedSpec)}</code><p>可在工作区打开此 Markdown 文件。当前服务未提供正文读取接口。</p><button type="button" onClick={() => copy(specPath(observedSpec))}>复制相对路径</button>
                             {run?.handoff?.status === 'failed' && <><p className="wb-warning">自动交接失败：{run.handoff.error}</p><button type="button" disabled={!!busy} onClick={retryHandoff}>重试交接</button></>}
-                            <button type="button" onClick={() => { const child = run?.handoff?.runId; if (child && child !== session.ids.execution) { if (session.ids.execution && !window.confirm('切换后不再在本页跟踪当前执行运行。是否打开交接运行？')) return; setRun('execution', child); } setSpecChoice('analysis'); open('execution'); }}>{run?.handoff?.runId ? '查看交接运行' : '前往执行画布'} ↗</button></> : <p className="wb-muted">规格通过独立审查后才发布。默认不会启动执行。</p>}
+                            <button type="button" onClick={() => { const child = run?.handoff?.runId; if (child && child !== session.ids.execution) { if (session.ids.execution && !window.confirm('切换后不再在本页跟踪当前执行运行。是否打开交接运行？')) return; setRun('execution', child); } setSpecChoice('analysis'); open('execution'); }}>{run?.handoff?.runId ? '查看交接运行' : '前往执行画布'} ↗</button></> :
+                            run?.conversation?.draft ? <details><summary>查看未通过审查的草稿</summary><pre style={{whiteSpace: 'pre-wrap', overflowWrap: 'anywhere'}}>{run.conversation.draft}</pre></details> :
+                                <p className="wb-muted">规格通过独立审查后才发布。默认不会启动执行。</p>}
                     </section>
                     {!!snap?.graph.agents.length && <section className="wb-section"><span className="wb-kicker">PEOPLE / 讨论角色</span><ul className="wb-people">{snap.graph.agents.map(a => <li key={a.id}>{a.role}</li>)}</ul></section>}
                 </div></aside></details>

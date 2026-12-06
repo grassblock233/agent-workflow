@@ -57,12 +57,12 @@ export default function AnswerCard({
           {option}
         </label>
       ))}
-      <input
+      {!q.purpose && <input
         aria-label="自定义答案"
         placeholder="或输入自己的答案…"
         value={value && "custom" in value ? value.custom : ""}
         onChange={(e) => choose({ custom: e.target.value })}
-      />
+      />}
       <footer>
         {error && (
           <span role="alert">

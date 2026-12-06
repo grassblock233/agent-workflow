@@ -17,7 +17,9 @@
 
 浏览和绑定共用服务账号主目录（`os.homedir()`）的路径边界。导航和绑定使用浏览响应提供的相对路径，查询参数应进行 URL 编码；空字符串表示主目录。服务拒绝绝对路径、盘符路径、UNC 路径、父级穿越、符号链接和 Windows 目录联接；目录不存在返回 `404`。空目录仍可绑定，既有绑定不受新路径规则影响。
 
-分析主持人仅在关键信息不足时提问，随后按议题逐一点名。整组发言计一轮，每个议题默认最多三轮；末轮仍未收敛时等待用户裁决。独立审查打回后重回澄清，已有答复可复用。通过后可在 `.weave/specs/<specId>/<version>.md` 读取正式规格。执行启动时核验规格摘要并固定正文。在启动前外部修改已登记的文件会导致 `409`；要使用修改稿，可将正文重新导入，取得新的 `specRef`。
+默认分析图 `analysis-default-2` 依次完成需求澄清、设计群聊、草案、独立审查群聊和最终裁决。简单需求每场讨论一个议题，两位顾问依次发言一轮。复杂需求每场最多四个议题，每议题最多三轮，每轮至少两位顾问。每次点名计一轮，末轮存在需要用户决定的分歧时进入问答。模型读取当前轮发言及已定事项，完整发言保存在会话。已创建的运行和自定义图使用各自保存的图版本。
+
+默认分析图首次审查退回后自动定向修订一次。第二轮起，每次退回均需用户选择追加一轮或结束分析。退回草稿在 `conversation.draft` 中可读，剩余阻塞项见公开审查裁决。结束分析后，状态为 `completed`，阶段为 `reviewing`，草稿仍可查看。审查通过后可在 `.weave/specs/<specId>/<version>.md` 读取正式规格。执行启动时核验规格摘要并固定正文。外部修改已登记的文件会导致 `409`，可将修改稿重新导入取得新的 `specRef`。
 
 ## 2. 轮询、答复与交付
 
@@ -27,13 +29,17 @@
 
 `GET /runs/:id/questions` 返回待答数组。`POST /runs/:id/questions/:qid/answer` 接收 `{"answer":"业务答复"}` 或针对 `tool_approval` 的 `{"answer":{"allow":true}}`（`false` 表示拒绝）；成功返回 `204`，重复答复返回 `409`。`POST /runs/:id/cancel` 传 `{}` 停止后续调度，不回滚已合入的文件。
 
+执行因模型网关 HTTP 400 或 524 失败且存在可重试的模型检查点时，`GET /runs/:id` 返回 `canResume: true`。用户可调用 `POST /runs/:id/resume` 重试该模型请求。已完成的步骤、工具结果和审批从记录恢复。重新请求模型可能产生额外费用。
+
+历史运行若在返工编排阶段因缺少 `task` 文本而失败，且已保存的编排结果包含可用的 `prompt` 职责，也会返回 `canResume: true`。同一接口从已保存的编排结果继续。独立审查的 `issues` 记录触发返工的阻塞项，`suggestions` 记录非阻塞建议。
+
 `phase: published` 表示需求规格已通过审查，即使自动联动失败也有效。`phase: merged_pending_review` 表示用户工作区已有代码，**不代表验收通过**。只有 `status: completed` 且 `phase: delivered` 才表示交付；`review.reviewedCommit` 标识受审版本。仓库根目录声明的 Node 测试脚本、Cargo 或 Go 测试还需对应命令的实际成功记录。必要检查未通过、缺少证据或用户在审查期间修改代码，不得展示为成功交付。
 
 ### 需求会话、答题与续跑
 
 需求会话历史：`GET /analysis-sessions` 返回 `[{workspaceId,path,runs:[{id,text}]}]`，新会话在前。`GET /workspaces/:id` 校验目录身份并返回绑定信息；目录不可用时仍可从运行接口查看已有记录。`conversation` 的 `discussion[].order`、`questions[].order` 与 `answerOrder` 是同一 SQLite 顺序中的位置，用于交错展示，不是时间戳。
 
-需求主持人的 `ask_user` 使用 `{question,items:[{question,options:["A","B"]}]}`。`POST /runs/:id/questions/:qid/draft` 保存 `{index:0,answers:[null]}`，数组与题目等长；答案使用从零起算的 `{option:0}` 或 `{custom:"其他方案"}`。提交到原 `answer` 接口时 `answer` 为同样的完整数组，遗漏、越界或空白自定义项返回 `422`。执行授权及旧问题仍用原格式。`POST /runs/:id/resume` 传 `{}` 续跑已取消的需求会话；已完成步骤不再调用，模型请求结果未知时进入 `interrupted`。
+需求主持人的 `ask_user` 使用 `{question,items:[{question,options:["A","B"]}]}`。`POST /runs/:id/questions/:qid/draft` 保存 `{index:0,answers:[null]}`，数组与题目等长。答案使用从零起算的 `{option:0}` 或 `{custom:"其他方案"}`，其中 `purpose: analysis-revision` 的运行控制问题只接受选项。提交到 `answer` 接口时 `answer` 为同样的完整数组。遗漏、越界或不合法的自定义项返回 `422`。执行授权及旧问题沿用各自的格式。`POST /runs/:id/resume` 传 `{}` 续跑已取消的需求会话。已完成步骤直接从记录恢复，模型请求结果未知时进入 `interrupted`。
 
 ## 3. 图与角色编辑
 
