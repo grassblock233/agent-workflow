@@ -8,13 +8,13 @@ Status: implemented
 
 ## Decision
 
-[执行工作台](../../../../src/client/workbench/Workbench.tsx)先把粘贴、导入或已发布的规格提交给[生成服务](../../../../src/server/runs/service.ts)。生成不要求 Git，不给模型工具，不创建运行。图显示任务、依赖、汇总、独立审查和交付；固定返工边指向任务入口而不加入依赖 DAG，进入下一轮后另外连接到实际修复任务。规格和后台编排器不占画布节点。启动绑定规格摘要与已读取的文件修订，沿用首轮任务和验收条件；显式自动交接保留原运行行为。
+[执行工作台](../../../../src/client/workbench/Workbench.tsx)先把粘贴、导入或已发布的规格提交给[运行服务](../../../../src/server/application/run-service.ts)生成工作流。生成不要求 Git，不给模型工具，不创建运行。图显示任务、依赖、汇总、独立审查和交付；固定返工边指向任务入口而不加入依赖 DAG，进入下一轮后另外连接到实际修复任务。规格和后台编排器不占画布节点。启动绑定规格摘要与已读取的文件修订，沿用首轮任务和验收条件；显式自动交接保留原运行行为。
 
-[节点文件](../../../../src/server/runs/node-files.ts)是角色、提示词、任务和交付说明的正文来源。每个画布节点对应 `.weave/graphs/<版本>/nodes/<节点>.md`，JSON 头部保留稳定 ID。同级 `graph.json` 导出图结构并保存布局，依赖编辑仍由画布与服务校验。外部编辑须重新读取；摘要不匹配时拒绝保存或启动。每次保存生成新版本，运行只允许移动布局，任务内容从草稿编辑。新调用在 `.weave/runs/<运行>/...` 下留存独立快照。
+[节点文件](../../../../src/server/infrastructure/node-files.ts)是角色、提示词、任务和交付说明的正文来源。每个画布节点对应 `.weave/graphs/<版本>/nodes/<节点>.md`，JSON 头部保留稳定 ID。同级 `graph.json` 导出图结构并保存布局，依赖编辑仍由画布与服务校验。外部编辑须重新读取；摘要不匹配时拒绝保存或启动。每次保存生成新版本，运行只允许移动布局，任务内容从草稿编辑。已物化节点的运行调用在 `.weave/runs/<运行>/...` 下留存独立快照。
 
 Markdown 支持 UTF-8 与带 BOM 的 UTF-16；按 JSON 请求的实际字节数检查上限。不支持硬链接的文件系统使用排他复制并校验规格摘要。
 
-[双工作流工作台提案](../../proposed/architecture/2026-12-02-dual-workflow-chat-workbench.md)的群聊与节点文件目标部分重叠，旧规格／编排节点及返工表示由本决定接管。[执行审查与交付合同](../architecture/2026-12-01-task-execution-workflow.md)仍适用；归档画布笔记对应旧页面。被拒绝的浏览器持久化与旧多 Agent 方案不重启。
+本决定接管[双工作流工作台提案](../../proposed/architecture/2026-12-02-dual-workflow-chat-workbench.md)中已落地的节点文件范围及旧画布的规格／编排节点和返工表示。提案保留磁盘变更提示与历史证据等增量。[执行审查与交付合同](../architecture/2026-12-01-task-execution-workflow.md)仍适用；归档画布笔记对应旧页面。被否决的浏览器持久化与旧多 Agent 方案不恢复。
 
 ## Alternatives considered
 

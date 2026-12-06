@@ -8,7 +8,7 @@ Windows 原生 Shell 调用通过 `cmd.exe` 包装。超时或取消时只终止
 
 ## Decision
 
-[Shell 执行器](../../../../src/server/runs/worktree.ts)在 Windows 超时或取消时使用 `taskkill.exe /T /F` 终止包装进程树，并隐藏包装与清理窗口；Unix 继续以进程组信号清理。清理只对本次已批准的 Shell 子树生效，超时结果仍由原来的 `close` 路径记录。
+[Shell 执行器](../../../../src/server/infrastructure/worktree.ts)在 Windows 超时或取消时使用 `taskkill.exe /T /F` 终止包装进程树，并隐藏包装与清理窗口；Unix 继续以进程组信号清理。清理只对本次已批准的 Shell 子树生效，超时结果仍由原来的 `close` 路径记录。
 
 ## Alternatives considered
 
@@ -21,4 +21,4 @@ Windows 原生 Shell 调用通过 `cmd.exe` 包装。超时或取消时只终止
 
 ## Testing
 
-本次未运行自动化测试或构建；根据仓库约束，验证前需由维护者在允许的环境中单独确认。
+进程树清理需要在 Windows 上分别触发超时和取消，确认命令后代退出、继承的输出管道关闭且运行不再卡在 `running`。原修复未执行此平台验证。

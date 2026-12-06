@@ -1,8 +1,9 @@
 # Agent Note: 本机文件夹选择替代工作区终端确认
 
 Status: implemented
+Archived: 2026-12-06
 
-工作区选择的现行契约见[跨平台工作区目录选择](2026-12-02-workspace-directory-browser.md)。本篇保留曾采用原生选择器的理由；Windows 适配已移除。
+工作区选择的现行契约见[跨平台工作区目录选择](../../implemented/architecture/2026-12-02-workspace-directory-browser.md)。以下记录已经移除的 Windows 适配和当时的验收条件，不是当前接口。
 
 ## Problem
 
@@ -12,7 +13,7 @@ Status: implemented
 
 [工作区路由](../../../../src/server/app.ts)只接受空对象并打开服务端 Windows 桌面的原生文件夹选择器。用户选定目录即允许绑定，路径由选择器交还服务；HTTP 调用方不能指定路径。取消不创建绑定，不重置浏览器会话。目录类型、可写性和身份校验仍然保留。
 
-本决定只接管[原生 Shell 审批](2026-12-01-native-shell-approval.md)中的工作区终端确认；命令仍逐次批准。与[聊天工作台提案](../../proposed/architecture/2026-12-02-dual-workflow-chat-workbench.md)的工作区入口部分重叠，提案沿用当前接口。已否决的[浏览器目录持久化](../../rejected/feature/2026-12-01-weave-persistence-and-editable-artifacts.md)保持关闭。
+本决定当时只接管[原生 Shell 审批](../../implemented/architecture/2026-12-01-native-shell-approval.md)中的工作区终端确认，命令仍逐次批准。它不采用[浏览器目录持久化](../../rejected/feature/2026-12-01-weave-persistence-and-editable-artifacts.md)。
 
 Windows 适配器以 `FOS_PICKFOLDERS` 打开 `IFileDialog`，共享资源管理器的地址栏和导航窗格，只返回真实文件系统目录。Windows PowerShell 以 STA 调用适配器；不依赖新版 PowerShell，也不回退到旧式目录树。
 
@@ -31,4 +32,4 @@ Windows 适配器以 `FOS_PICKFOLDERS` 打开 `IFileDialog`，共享资源管理
 
 ## Verification
 
-默认套件不监听 HTTP 端口，见[测试策略](../testing/2026-12-02-portable-test-suite.md)。变更选择接口时，手动检查跨源拒绝、拒绝由请求指定路径、取消不落盘、重复开启冲突、成功绑定及后续规格导入。Windows 桌面验收还需检查原生对话框的显示和选择，以及 STA 线程的 DPI V2 设置和恢复。
+当时的手动验收条件包括跨源拒绝、拒绝由请求指定路径、取消不落盘、重复开启冲突、成功绑定及后续规格导入。Windows 桌面验收还要求检查原生对话框的显示和选择，以及 STA 线程的 DPI V2 设置和恢复。这些条件不用于验证后续的目录浏览接口。

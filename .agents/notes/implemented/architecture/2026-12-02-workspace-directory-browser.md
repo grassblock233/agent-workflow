@@ -4,13 +4,13 @@ Status: implemented
 
 ## Problem
 
-[原生选择器](2026-12-02-native-workspace-picker.md)把绑定授权留给显式选择，但只适用于服务端的 Windows 交互桌面。用工作台自身的弹窗替代时，路径改由 HTTP 调用方传入，需要定义明确的目录边界，不能直接接受绝对路径。
+[旧原生选择器](../../archived/architecture/2026-12-02-native-workspace-picker.md)把绑定授权留给显式选择，但只适用于服务端的 Windows 交互桌面。用工作台自身的弹窗替代时，路径改由 HTTP 调用方传入，需要定义明确的目录边界，不能直接接受任意绝对路径。
 
 ## Decision
 
 `GET /api/workspaces/directories` 只返回服务账号主目录内的目录名称及导航路径，`POST /api/workspaces` 使用同一个解析器重新核验提交路径。解析器逐级检查目录与链接，并用原生真实路径核验边界。客户端使用服务返回的路径，不推断服务的操作系统。只有绑定成功才替换会话，取消或失败保留原绑定和草稿。
 
-本决定替换旧笔记中的 Windows 选择方式与 HTTP 绑定协议，保留显式选择与绑定合并的原则。[工作台接入提案](../../proposed/architecture/2026-12-02-dual-workflow-chat-workbench.md)复用新接口；[原生 Shell 审批](2026-12-01-native-shell-approval.md)仍逐条执行，与目录选择无关。[浏览器目录持久化](../../rejected/feature/2026-12-01-weave-persistence-and-editable-artifacts.md)仍不采用。
+本决定替换旧笔记中的 Windows 选择方式与 HTTP 绑定协议，保留「显式选择目录即授权绑定」的原则，不再要求额外的终端确认。[原生 Shell 审批](2026-12-01-native-shell-approval.md)仍逐条执行，与目录选择无关。[浏览器目录持久化](../../rejected/feature/2026-12-01-weave-persistence-and-editable-artifacts.md)仍不采用。
 
 ## Alternatives considered
 

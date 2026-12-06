@@ -8,7 +8,7 @@ Status: implemented
 
 ## Decision
 
-[独立的 TypeScript 工作流模块](../../../../src/server/workflow/index.ts)提供 DeepSeek 客户端、Agent 和控制节点、图调度、宿主工具和受信适配器使用的外部工具请求。上层声明结果连线、输入映射和结束条件；底层不内置主持人、不解释业务完成门禁，也不执行工作区命令。[上层调用参考](../../../../docs/workflow-primitives.md)集中维护实际接口和示例。
+[TypeScript 工作流模块](../../../../src/server/workflow/index.ts)提供 Agent 和控制节点、图调度、宿主工具及受信适配器使用的外部工具请求。上层声明结果连线、输入映射和结束条件；底层不内置主持人、不解释业务完成门禁，也不执行工作区命令。[后端设计](../../../../docs/backend-design.md) §5 维护宿主契约。[后端分层决定](2026-12-06-backend-layer-boundaries.md)明确宿主依赖模型调用契约，DeepSeek 实现在基础设施层。
 
 ### 提交、权限与恢复
 
