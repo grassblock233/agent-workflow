@@ -16,6 +16,8 @@ Status: implemented
 
 `finish_reason === 'length'` 仍按截断失败处理，即使正文恰好是合法 JSON，也不消费或缓存为有效回复。不新增重试或检查点迁移；已缓存回复不重跑。[模型输出契约与恢复提案](../../proposed/bug-fix/2026-12-06-model-output-contract-recovery.md)另行处理结构字段缺失和恢复边界。
 
+[模型输出可靠性与精简整合提案](../../proposed/bug-fix/2026-12-06-agent-output-reliability-and-concision.md)接续这项决定，补充历史/自定义分析图与动态子 Agent 的提示覆盖，并把精简要求与字段契约、检查点恢复一起验证；不改变本文记录的已实施行为。
+
 ## Alternatives considered
 
 - **统一降低上限**：实现直接且限制明确，但会把短摘要、复杂任务计划和审查证据放进同一额度，增加必需产物被截断的风险。
