@@ -4,7 +4,6 @@ import Icon from '../components/Icon';
 import Canvas, {type CanvasSelection} from './Canvas';
 import Discussion from './Discussion';
 import Inspector from './Inspector';
-import RunLog from './RunLog';
 import SidebarResize from './SidebarResize';
 import WorkspaceDialog from './WorkspaceDialog';
 import {active, api, ApiError, decodeMarkdown, delivered, phases, specPath, statuses, validateConnection, type Diagram, type Kind, type Question, type RunGraph, type SpecRef, type Workspace, type Workflow} from './model';
@@ -257,7 +256,6 @@ export default function Workbench() {
                         <button ref={pickerTrigger} type="button" aria-haspopup="dialog" disabled={!!busy} onClick={() => setWorkspacePickerOpen(true)}>{workspace ? '更换文件夹' : '选择文件夹'}</button>
                         {!workspace && <span>未选择文件夹</span>}
                     </div>
-                    <RunLog key={`${kind}:${session.ids[kind] ?? ''}`} id={session.ids[kind] ?? ''} snapshot={snap}/>
                     {workspace && <small>更换目录后，先前的运行不会取消。</small>}
                 </section>
                 {kind==='analysis' && <section className="chat-history" aria-label="历史会话"><header>历史会话 <button type="button" disabled={!!busy} onClick={newAnalysisSession}>＋ 新会话</button></header>

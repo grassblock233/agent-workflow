@@ -140,11 +140,6 @@ export class Service {
     insist(r, '未知运行', 404);
     return r;
   }
-  logs(id: string, after: unknown) {
-    const run = this.run(id);
-    insist(after === undefined || typeof after === 'string' && /^\d+$/.test(after) && Number.isSafeInteger(Number(after)), '日志游标无效', 400);
-    return {...this.db.logs(id, Number(after ?? 0)), status: run.status};
-  }
   change(id: string, fn: (r: Run) => void) {
     const r = this.run(id),
       before = JSON.stringify(r);
@@ -676,7 +671,11 @@ export class Context {
       });
       this.svc.db.transaction(() => {
         this.keep('reply/' + key, raw);
-        this.log('node:done:' + key, {...data, state: 'done'});
+        const run = this.r;
+        const discussion = run.kind === 'analysis' && /^(?:\d+\/(?:host|review_host)\/|verdict\/)/.test(key)
+          ? publicDiscussion(this.svc.db, run, run.round).find(entry => entry.id === key)
+          : undefined;
+        appendLog(this.svc.db, run, 'node:done:' + key, {...data, state: 'done', discussion});
       });
       return raw;
     } catch (e) {

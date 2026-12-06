@@ -1,5 +1,5 @@
 import type { Json } from '../workflow/graph.ts';
-import type { RunStatus } from '../../shared/run-log.ts';
+import type { RunStatus } from './log-types.ts';
 
 export type Kind = 'analysis' | 'execution';
 

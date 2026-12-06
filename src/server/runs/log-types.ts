@@ -1,3 +1,5 @@
+import type { DiscussionEntry } from '../../shared/conversation.ts';
+
 export type RunStatus = 'running' | 'waiting' | 'completed' | 'cancelled' | 'interrupted' | 'failed';
 
 export type LogEntry = {
@@ -22,6 +24,6 @@ export type LogEntry = {
     reason?: string;
     detail?: string;
     exitCode?: number | null;
+    discussion?: DiscussionEntry;
 };
 
-export type LogPage = {entries: LogEntry[]; more: boolean; status: RunStatus};

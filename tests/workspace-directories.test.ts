@@ -12,11 +12,23 @@ import { workspaceDirectories } from '../src/server/workspace-directories.ts';
 
 function fixture(t: TestContext) {
   const temp = mkdtempSync(join(tmpdir(), 'weave-directories-'));
-  t.after(() => rmSync(temp, {recursive: true, force: true}));
+  const junctions: string[] = [];
+  t.after(() => {
+    for (const junction of junctions) rmdirSync(junction);
+    rmSync(temp, {recursive: true, force: true});
+  });
   const home = join(temp, 'home'), outside = join(temp, 'home-other');
   for (const path of [join(home, 'z-last'), join(home, 'a-first', '中文 空格'), outside]) mkdirSync(path, {recursive: true});
   writeFileSync(join(home, 'not-a-directory.txt'), 'not shown');
-  return {home, outside, directories: workspaceDirectories(() => home)};
+  return {
+    home,
+    outside,
+    directories: workspaceDirectories(() => home),
+    link(target: string, path: string, kind: 'dir' | 'junction') {
+      symlinkSync(target, path, kind);
+      if (kind === 'junction') junctions.push(path);
+    }
+  };
 }
 
 test('列出主目录、排序子目录，使用返回路径访问和选择嵌套空目录', t => {
@@ -46,10 +58,10 @@ test('浏览与绑定共用路径边界，拒绝文件、已消失目录及越�
 });
 
 test(`拒绝根内与越界${process.platform === 'win32' ? '目录联接' : '符号链接'}`, t => {
-  const {home, outside, directories} = fixture(t);
+  const {home, outside, directories, link} = fixture(t);
   const kind = process.platform === 'win32' ? 'junction' : 'dir';
-  symlinkSync(join(home, 'a-first'), join(home, 'inside-link'), kind);
-  symlinkSync(outside, join(home, 'outside-link'), kind);
+  link(join(home, 'a-first'), join(home, 'inside-link'), kind);
+  link(outside, join(home, 'outside-link'), kind);
   assert.deepEqual(directories.browse().directories.map(entry => entry.name), ['a-first', 'z-last']);
   for (const method of [directories.browse, directories.resolve]) {
     for (const path of ['inside-link', 'inside-link/中文 空格', 'outside-link']) assert.throws(() => method(path), {status: 400});
@@ -122,7 +134,7 @@ test('HTTP 列目录、同源拒绝和绑定契约不调用真实 Git', async t 
   assert.equal((await request(app, post, {path: home})).status, 400);
   assert.equal((await request(app, post, {path: 'missing'})).status, 404);
   assert.deepEqual(bound, []);
-  const path = realpathSync(join(home, nested));
+  const path = realpathSync(directories.resolve(nested));
   const result = await request(app, post, {path: nested});
   const {workspaceId} = result.body as {workspaceId: string};
   assert.match(workspaceId, /^[\da-f-]{36}$/);

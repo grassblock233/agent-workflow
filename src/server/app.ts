@@ -64,7 +64,6 @@ export function createApp(service: Service, directories = workspaceDirectories()
     });
   });
   app.get('/api/runs/:id/questions', (q, r) => r.json(service.questions(q.params.id)));
-  app.get('/api/runs/:id/logs', (q, r) => r.json(service.logs(q.params.id, q.query.after)));
   app.post('/api/runs/:id/questions/:qid/answer', (q, r) => {
     service.answer(q.params.id, q.params.qid, obj(q.body).answer);
     r.sendStatus(204);

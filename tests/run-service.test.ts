@@ -6,6 +6,7 @@ import {join} from 'node:path';
 import {dependencyURL, download} from '../src/server/runs/dependency.ts';
 import {Service} from '../src/server/runs/service.ts';
 import {Records, readSpec} from '../src/server/runs/storage.ts';
+import type {LogEntry} from '../src/server/runs/log-types.ts';
 import {files, git} from '../src/server/runs/worktree.ts';
 import type {Complete, Completion} from '../src/server/workflow/index.ts';
 
@@ -48,7 +49,8 @@ test('主持人批量澄清：保存草稿、取消、重启后原调用收到�
 
 test('需求讨论保留发言顺序和裁决，恢复后经独立审查发布规格', async t => {
   const root = folder(t);
-  const db = new Records(join(root, 'state.db'));
+  const output: LogEntry[] = [];
+  const db = new Records(join(root, 'state.db'), (_, entry) => output.push(entry));
   try {
     let clarifications = 0, reviews = 0;
     const analysisPrompts: string[] = [];
@@ -100,16 +102,18 @@ test('需求讨论保留发言顺序和裁决，恢复后经独立审查发布�
     ]);
     assert.deepEqual(before.discussion[1].speakerIds, ['des1_one', 'des1_two']);
     assert.ok(!JSON.stringify(before).includes('不应公开的附加字段'));
-    const beforeLog = service.logs(runId, undefined);
-    assert.equal(beforeLog.status, 'waiting');
-    assert.ok(beforeLog.entries.some(e => e.kind === 'question' && e.state === 'waiting'));
-    assert.deepEqual(beforeLog.entries.filter(e => e.kind === 'node' && e.state === 'done' && e.title === '就议题发言')
+    const beforeLog = output.slice();
+    assert.ok(beforeLog.some(e => e.kind === 'question' && e.state === 'waiting'));
+    assert.deepEqual(beforeLog.filter(e => e.kind === 'node' && e.state === 'done' && e.title === '就议题发言')
       .slice(0, 2).map(e => [e.agentId, e.topic, e.discussionRound]), [['des1_one', '部署', 1], ['des1_two', '部署', 1]]);
+    assert.deepEqual(beforeLog.flatMap(e => e.discussion ? [e.discussion] : []),
+      before.discussion.map(({order, ...entry}) => entry));
 
     service = new Service(db, model);
     service.recover();
     await wait(service, runId);
     assert.deepEqual(service.analysisConversation(service.run(runId)), before);
+    assert.deepEqual(output, beforeLog);
     const q=service.questions(runId)[0];
     assert.deepEqual(q.items?.[0].options,['采用 A','采用 B']);
     assert.throws(()=>service.answer(runId,q.id,[{option:2}]));
@@ -118,10 +122,8 @@ test('需求讨论保留发言顺序和裁决，恢复后经独立审查发布�
     await service.resume(runId); await wait(service,runId);
     assert.deepEqual(service.questions(runId)[0].draft,{index:0,answers:[{option:0}]});
     assert.equal(service.history()[0].runs[0].id,runId);
-    const resumedLog = service.logs(runId, undefined);
-    assert.deepEqual(resumedLog.entries.slice(0, beforeLog.entries.length), beforeLog.entries);
-    assert.ok(resumedLog.entries.some(e => e.title === '运行已取消'));
-    assert.ok(resumedLog.entries.some(e => e.title === '运行继续'));
+    assert.ok(output.some(e => e.title === '运行已取消'));
+    assert.ok(output.some(e => e.title === '运行继续'));
     service.answer(runId, q.id, [{option:0}]);
     const run = await wait(service, runId);
     assert.equal(run.status, 'completed', run.error);
@@ -136,11 +138,10 @@ test('需求讨论保留发言顺序和裁决，恢复后经独立审查发布�
     assert.deepEqual(after.discussion.slice(0, before.discussion.length), before.discussion);
     assert.ok(after.discussion.some(e => e.kind === 'ruling' && e.text === '采用 A'));
     assert.ok(after.discussion.some(e => e.stage === 'review' && e.kind === 'speech' && e.pass === 2));
-    const continued = service.logs(runId, String(beforeLog.entries.at(-1)!.id));
-    assert.equal(continued.status, 'completed');
-    assert.ok(continued.entries.some(e => e.kind === 'question' && e.detail?.includes('采用 A')));
-    assert.ok(continued.entries.every(e => e.id > beforeLog.entries.at(-1)!.id));
-    assert.ok(!JSON.stringify(continued).includes('不应公开的附加字段'));
+    const continued = output.slice(beforeLog.length);
+    assert.ok(continued.some(e => e.kind === 'question' && e.detail?.includes('采用 A')));
+    assert.ok(continued.every(e => e.id > beforeLog.at(-1)!.id));
+    assert.ok(!JSON.stringify(output).includes('不应公开的附加字段'));
     assert.equal(new Set(after.discussion.map(e => e.id)).size, after.discussion.length);
     assert.equal(run.handoff, undefined);
 
@@ -166,7 +167,8 @@ test('需求讨论保留发言顺序和裁决，恢复后经独立审查发布�
 
 test('执行日志关联节点任务、Shell 审批与工具结果', async t => {
   const root = realpathSync.native(folder(t));
-  const db = new Records(':memory:');
+  const output: {runId: string; entry: LogEntry}[] = [];
+  const db = new Records(':memory:', (runId, entry) => output.push({runId, entry}));
   t.after(() => db.db.close());
   git(root, ['init', '-q']);
   git(root, ['commit', '--allow-empty', '-m', 'Baseline']);
@@ -188,19 +190,36 @@ test('执行日志关联节点任务、Shell 审批与工具结果', async t => 
   const questions = service.questions(runId);
   assert.equal(questions.length, 2);
   t.after(() => rmSync(questions[0].cwd!, {recursive: true, force: true}));
-  const first = service.logs(runId, undefined);
-  assert.equal(first.entries.filter(e => e.kind === 'tool' && e.state === 'started').length, 2);
-  assert.ok(first.entries.some(e => e.kind === 'node' && e.task === '验证项目' && e.state === 'started'));
-  assert.ok(first.entries.some(e => e.kind === 'approval' && e.command === 'echo weave-log' && e.reason === 'allowed' && e.state === 'waiting'));
+  const first = output.map(({entry}) => entry);
+  assert.equal(first.filter(e => e.kind === 'tool' && e.state === 'started').length, 2);
+  assert.ok(first.some(e => e.kind === 'node' && e.task === '验证项目' && e.state === 'started'));
+  assert.ok(first.some(e => e.kind === 'approval' && e.command === 'echo weave-log' && e.reason === 'allowed' && e.state === 'waiting'));
   assert.ok(!JSON.stringify(first).includes('仅供模型的指令'));
   for (const q of questions) service.answer(runId, q.id, {allow: q.callId === 'allowed'});
   assert.equal((await wait(service, runId)).status, 'failed');
-  const second = service.logs(runId, String(first.entries.at(-1)!.id)).entries;
+  assert.ok(output.every(log => log.runId === runId));
+  const second = output.slice(first.length).map(({entry}) => entry);
   assert.ok(second.some(e => e.kind === 'approval' && e.callId === 'allowed' && e.state === 'approved'));
   assert.ok(second.some(e => e.kind === 'approval' && e.callId === 'denied' && e.state === 'denied'));
   assert.ok(second.some(e => e.kind === 'tool' && e.callId === 'allowed' && e.state === 'done' && e.exitCode === 0));
   assert.ok(second.some(e => e.kind === 'tool' && e.callId === 'denied' && e.state === 'failed'));
   assert.ok(second.some(e => e.kind === 'node' && e.state === 'failed' && e.detail === '测试中的节点失败'));
+});
+
+test('终端日志在提交后输出，回滚和重复事件不输出', t => {
+  const output: LogEntry[] = [];
+  const db = new Records(':memory:', (_, entry) => output.push(entry));
+  t.after(() => db.db.close());
+  const log = () => db.log('run', 'start', {kind: 'run', title: '启动运行', phase: 'clarifying', round: 1});
+  assert.throws(() => db.transaction(() => {
+    log();
+    assert.equal(output.length, 0);
+    throw new Error('回滚');
+  }), /回滚/);
+  assert.equal(output.length, 0);
+  db.transaction(log);
+  log();
+  assert.equal(output.length, 1);
 });
 
 test('文件适配器拒绝符号链接、越界路径和保留目录', t => {

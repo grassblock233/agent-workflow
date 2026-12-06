@@ -15,7 +15,8 @@ const client = createDeepSeekClient({
   model: 'deepseek-flash',
   maxTokens: process.env.MODEL_MAX_TOKENS ? Number(process.env.MODEL_MAX_TOKENS) : undefined
 });
-const service = new Service(new Records(dataPath), request => {
+const records = new Records(dataPath, (runId, entry) => console.log('[WEAVE]', JSON.stringify({runId, ...entry})));
+const service = new Service(records, request => {
   if (!process.env.DEEPSEEK_API_KEY) throw new Error('缺少 DEEPSEEK_API_KEY');
   return client({
     ...request,

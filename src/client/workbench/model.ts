@@ -1,6 +1,5 @@
 import type {AnalysisConversation, AnswerDraft, ChoiceQuestion, ChoiceAnswer} from '../../shared/conversation';
 export type HistoryGroup = {workspaceId:string;path:string;runs:{id:string;text:string}[]};
-import type {LogPage, RunStatus} from '../../shared/run-log';
 
 export type Kind = 'analysis' | 'execution';
 export type SpecRef = {specId: string; version: number};
@@ -8,7 +7,7 @@ export type Workspace = {workspaceId: string; gitReady: boolean; path: string; u
 export type Review = {reviewedCommit: string; verdict: string; items?: unknown[]; issues?: string[]; evidence?: unknown[]; noTestsReason?: string};
 export type Run = {
     runId: string; workspaceId: string; kind: Kind; phase: string; round: number; revision: number; graphVersion: string;
-    status: RunStatus;
+    status: 'running' | 'waiting' | 'completed' | 'cancelled' | 'interrupted' | 'failed';
     conversation?: AnalysisConversation;
     specRef?: SpecRef; mergedCommit?: string; review?: Review; error?: string;
     handoff?: {status: 'started' | 'failed'; runId?: string; error?: string};
@@ -74,7 +73,6 @@ export const api = {
     graph: (id: string, signal?: AbortSignal) => request<RunGraph>(`${runPath(id)}/graph`, undefined, signal),
     questions: (id: string, signal?: AbortSignal) => request<Question[]>(`${runPath(id)}/questions`, undefined, signal),
     answer: (q: Question, answer: string | ChoiceAnswer[] | {allow: boolean}) => request<void>(`${runPath(q.runId)}/questions/${seg(q.id)}/answer`, {answer}),
-    logs: (id: string, after: number, signal?: AbortSignal) => request<LogPage>(`${runPath(id)}/logs?after=${after}`, undefined, signal),
     cancel: (id: string) => request<void>(`${runPath(id)}/cancel`, {}),
     handoff: (id: string) => request<NonNullable<Run['handoff']>>(`${runPath(id)}/handoff`, {}),
     generate: (ws: string, specRef: SpecRef) => request<Workflow>(`/workspaces/${seg(ws)}/workflows`, {specRef}),

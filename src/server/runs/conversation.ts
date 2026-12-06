@@ -6,10 +6,10 @@ const isText = (v: unknown): v is string => typeof v === 'string' && !!v.trim();
 const isTextList = (v: unknown): v is string[] => Array.isArray(v) && v.every(isText);
 
 // Project only named public fields from durable replies; never return whole model results.
-export function publicDiscussion(db: Records, run: Run): DiscussionEntry[] {
+export function publicDiscussion(db: Records, run: Run, firstPass = 1): DiscussionEntry[] {
     const result: DiscussionEntry[] = [];
     const read = (key: string) => db.get<Record<string, unknown>>('value', `${run.id}/reply/${key}`);
-    for (let pass = 1; pass <= run.round; pass++) {
+    for (let pass = firstPass; pass <= run.round; pass++) {
         for (const [host, stage, kind] of [['host', 'design', 'participant'], ['review_host', 'review', 'review_participant']] as const) {
             const room = `${pass}/${host}`;
             const topics = read(`${room}/agenda`)?.topics;

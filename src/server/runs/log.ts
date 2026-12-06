@@ -1,4 +1,4 @@
-import type { LogEntry, RunStatus } from '../../shared/run-log.ts';
+import type { LogEntry, RunStatus } from './log-types.ts';
 import type { RunSnapshot } from '../workflow/index.ts';
 import type { Records } from './storage.ts';
 import type { Run } from './types.ts';

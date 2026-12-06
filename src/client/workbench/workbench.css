@@ -47,29 +47,6 @@
 .wb-picker{display:flex;align-items:center;flex-wrap:wrap;gap:6px;padding:5px;border:1px solid var(--line);border-radius:10px;background:#0b131d;font-size:11px;color:var(--muted)}
 .wb-picker button{padding:4px 7px}
 
-.wb-run-log{margin-block:12px 8px;padding:10px;display:grid;gap:7px;border:1px solid var(--line);border-radius:10px;background:var(--field);font-size:12px;overflow-wrap:anywhere}
-.wb-run-log h2{font-size:13px}
-.wb-log-summary{color:var(--mint);font-weight:650}
-.wb-log-muted,.wb-log-recent time,.wb-log-row time{color:var(--muted)}
-.wb-log-waiting,.wb-log-row[data-state="failed"] strong,.wb-log-row[data-state="waiting"] strong,.wb-log-row[data-state="denied"] strong{color:var(--amber)}
-.wb-log-recent,.wb-log-list{list-style:none;padding:0}
-.wb-log-recent{display:grid;gap:4px;font-size:11px}
-.wb-log-recent li{display:grid;grid-template-columns:auto minmax(0,1fr);gap:6px}
-.wb-log-recent li span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.wb-run-log > button{justify-self:start}
-.wb-log-dialog{width:min(720px,calc(100vw - 24px));max-height:min(76dvh,720px);padding:0;color:var(--ink);background:var(--surface);border:1px solid var(--line);border-radius:14px;box-shadow:0 20px 56px #0005;overflow:hidden}
-.wb-log-dialog[open]{display:flex;flex-direction:column}
-.wb-log-dialog::backdrop{background:#080f18a8}
-.wb-log-dialog header{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:14px 18px;border-bottom:1px solid var(--line)}
-.wb-log-dialog h2{font-size:18px}
-.wb-log-dialog > p{padding:8px 18px;overflow-wrap:anywhere}
-.wb-log-stats{color:var(--muted);font-size:13px}
-.wb-log-scroll{min-height:0;overflow:auto;overscroll-behavior:contain;padding:0 18px 14px}
-.wb-log-row{display:grid;grid-template-columns:8rem minmax(0,1fr);gap:12px;padding:12px 0;border-top:1px solid var(--line);overflow-wrap:anywhere}
-.wb-log-row time{font-size:12px;font-variant-numeric:tabular-nums}
-.wb-log-row p{margin-top:4px;white-space:pre-wrap}
-.wb-log-row pre{margin-top:6px;padding:8px 10px;background:var(--field);border:1px solid var(--line);border-radius:6px}
-@media(max-width:520px){.wb-log-row{grid-template-columns:minmax(0,1fr);gap:3px}}
 
 .wb-sidebar-resize{grid-column:1;grid-row:1;justify-self:end;align-self:stretch;position:relative;z-index:5;width:12px;margin-inline-end:-6px;cursor:col-resize;touch-action:none;user-select:none}
 .wb-sidebar-resize::before,.wb-sidebar-resize::after{content:"";position:absolute;left:50%;transform:translateX(-50%);pointer-events:none}
