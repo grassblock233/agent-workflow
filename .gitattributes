@@ -1,0 +1,2 @@
+# 归档笔记带 sha256 封印，哈希按 LF 内容计算；固定换行，避免 Windows 检出后校验失败。
+.agents/notes/** text eol=lf

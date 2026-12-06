@@ -14,6 +14,8 @@ Status: proposed
 
 页面目标、关键状态及验收标准由[前端体验规划](../../../../docs/frontend-experience-plan.md)维护。现有[双工作流工作台提案](../architecture/2026-12-02-dual-workflow-chat-workbench.md)定义工作流交互与本地节点文件等技术方案，本提案仅与其前端用户路径部分相关，不替代其余内容。
 
+两阶段与页面归属已由[以两阶段任务工作区收敛前端入口](../../implemented/feature/2026-12-06-two-stage-task-workspace.md)落实，本文其余部分作为背景保留。
+
 ## Alternatives considered
 
 - **以旧方案规划页作为主线** — 它已有方案编辑、问题回答和版本比较能力，复用这些交互可减少用户迁移成本；但其入口与当前需求及执行工作台割裂，且依赖的规划接口当前未由服务端提供，无法自然覆盖现行需求到交付路径。
