@@ -52,6 +52,7 @@ export default function RequirementsStage({snapshot, loading, error, busy, onAns
     onStart: () => void;
 }) {
     const run = snapshot?.run;
+    const stopped = run?.status === 'failed' || run?.status === 'interrupted';
     const messages = useMemo<Message[]>(() => {
         const run = snapshot?.run;
         const agents = snapshot?.graph.agents;
@@ -97,6 +98,12 @@ export default function RequirementsStage({snapshot, loading, error, busy, onAns
         </header>
 
         <div className="req-stream">
+            {stopped && run && <section className="req-error req-run-error" role="alert">
+                <strong>{run.status === 'failed' ? '讨论失败' : '讨论已中断'}</strong>
+                <p>{run.error || '未提供详细原因，请查看后端日志。'}</p>
+                <p>运行编号：<code>{run.runId}</code></p>
+                <p>{run.canResume ? '处理原因后，可点击下方“继续讨论”。' : '请根据错误检查服务配置或后端日志，处理后新建任务。'}</p>
+            </section>}
             {error && <p className="req-error" role="alert">读取失败：{error}
                 <button type="button" onClick={onRetry}>重新读取</button></p>}
 
@@ -133,7 +140,7 @@ export default function RequirementsStage({snapshot, loading, error, busy, onAns
 
         <footer className="req-foot">
             <span className="req-foot-note">
-                {run ? run.status === 'waiting' ? '讨论停在需要你决定的这一步。' : '讨论由主持人推进，需要你时才会打断。' : '等待讨论开始。'}
+                {stopped ? '讨论已停止，请查看上方错误信息。' : run ? run.status === 'waiting' ? '讨论停在需要你决定的这一步。' : '讨论由主持人推进，需要你时才会打断。' : '等待讨论开始。'}
             </span>
             <span className="req-actions">
                 {run && active(run) && <button type="button" className="tasks-ghost" disabled={busy} onClick={onCancel}>终止讨论</button>}
