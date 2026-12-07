@@ -74,6 +74,7 @@ export const api = {
     run: (id: string, signal?: AbortSignal) => request<Run>(runPath(id), undefined, signal),
     graph: (id: string, signal?: AbortSignal) => request<RunGraph>(`${runPath(id)}/graph`, undefined, signal),
     questions: (id: string, signal?: AbortSignal) => request<Question[]>(`${runPath(id)}/questions`, undefined, signal),
+    saveAnswerDraft: (q: Question, draft: AnswerDraft) => request<void>(`${runPath(q.runId)}/questions/${seg(q.id)}/draft`, draft),
     answer: (q: Question, answer: string | ChoiceAnswer[] | {allow: boolean}) => request<void>(`${runPath(q.runId)}/questions/${seg(q.id)}/answer`, {answer}),
     cancel: (id: string) => request<void>(`${runPath(id)}/cancel`, {}),
     handoff: (id: string, version?: {graphVersion: string; graphRevision: string}) =>

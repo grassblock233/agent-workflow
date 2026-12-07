@@ -315,14 +315,16 @@ function TaskView({task, folderButton, suspended, onBack, onEdit, onStarted, onS
     useEffect(() => { if (status !== '读取中') onStatusChange(); }, [phase, status, executionId, onStatusChange]);
 
     async function perform(action: () => Promise<unknown>) {
-        if (busy) return;
+        if (busy) return false;
         setBusy(true);
         setNotice(undefined);
         try {
             await action();
             live.refresh();
+            return true;
         } catch (error) {
             setNotice({text: error instanceof Error ? error.message : String(error), error: true});
+            return false;
         } finally {
             setBusy(false);
         }
@@ -372,6 +374,7 @@ function TaskView({task, folderButton, suspended, onBack, onEdit, onStarted, onS
                     error={live.error}
                     busy={busy}
                     onAnswer={(question: Question, value: string | ChoiceAnswer[]) => void perform(() => api.answer(question, value))}
+                    onSaveDraft={(question, draft) => perform(() => api.saveAnswerDraft(question, draft))}
                     onDecision={(question: Question, allow: boolean) => void perform(() => api.answer(question, {allow}))}
                     onCancel={() => {
                         if (window.confirm('终止讨论会停止后续发言，已保存的内容会保留。确认终止？')) void perform(() => api.cancel(runId));

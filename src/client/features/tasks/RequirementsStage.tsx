@@ -1,5 +1,5 @@
 import {useMemo, useState} from 'react';
-import type {ChoiceAnswer} from '../../../shared/conversation';
+import {validAnswer, type AnswerDraft, type ChoiceAnswer} from '../../../shared/conversation';
 import Icon from '../../shared/components/Icon';
 import {
     active, nodeNames, phases, specPath, statuses,
@@ -34,12 +34,13 @@ function hue(name: string) {
 
 type Message = {key: string; pass: number; role: string; kind: string; text: string; host: boolean; mine?: boolean};
 
-export default function RequirementsStage({snapshot, loading, error, busy, onAnswer, onDecision, onCancel, onResume, onRetry, onCopy, onHandoff, onOpenExecution, onEdit, onStart}: {
+export default function RequirementsStage({snapshot, loading, error, busy, onAnswer, onSaveDraft, onDecision, onCancel, onResume, onRetry, onCopy, onHandoff, onOpenExecution, onEdit, onStart}: {
     snapshot?: Snapshot;
     loading: boolean;
     error: string;
     busy: boolean;
     onAnswer: (q: Question, value: string | ChoiceAnswer[]) => void;
+    onSaveDraft: (q: Question, draft: AnswerDraft) => Promise<boolean>;
     onDecision: (q: Question, allow: boolean) => void;
     onCancel: () => void;
     onResume: () => void;
@@ -80,8 +81,9 @@ export default function RequirementsStage({snapshot, loading, error, busy, onAns
     const historyMessages = messages.filter(message => message.pass < currentPass);
     const currentMessages = messages.filter(message => message.pass >= currentPass);
 
-    const pending = (snapshot?.questions ?? []).filter(question => question.kind === 'business');
+    const pending = snapshot?.questions.find(question => question.kind === 'business');
     const approvals = (snapshot?.questions ?? []).filter(question => question.kind === 'tool_approval');
+    const visibleRequests = Number(Boolean(pending)) + approvals.length;
     const spec = run && run.phase === 'published' ? run.specRef : undefined;
     const status = run ? statuses[run.status] : '读取中';
 
@@ -89,7 +91,7 @@ export default function RequirementsStage({snapshot, loading, error, busy, onAns
         <header className="req-head">
             <h2>讨论记录</h2>
             <div className="req-head-right">
-                {pending.length + approvals.length > 0 && <span className="req-wait">{pending.length + approvals.length} 项等你处理</span>}
+                {visibleRequests > 0 && <span className="req-wait">{visibleRequests} 项等你处理</span>}
                 <p>{run ? `${phases[run.phase] ?? run.phase} · 第 ${run.round} 轮 · ${status}` : loading ? '正在读取讨论…' : '还没有讨论记录'}</p>
             </div>
         </header>
@@ -120,7 +122,7 @@ export default function RequirementsStage({snapshot, loading, error, busy, onAns
 
             {currentMessages.map(message => renderMessage(message))}
 
-            {pending.map(question => <AskCard key={question.id} q={question} busy={busy} onAnswer={onAnswer}/>)}
+            {pending && <AskCard key={pending.id} q={pending} busy={busy} onAnswer={onAnswer} onSaveDraft={onSaveDraft}/>}
             {approvals.map(question => <ApprovalCard key={question.id} q={question} busy={busy} onDecision={onDecision}/>)}
 
             {spec && run && <SpecCard spec={spec} run={run} busy={busy} onCopy={onCopy} onHandoff={onHandoff}
@@ -149,39 +151,59 @@ function renderMessage(message: Message) {
     </article>;
 }
 
-function AskCard({q, busy, onAnswer}: {q: Question; busy: boolean; onAnswer: (q: Question, value: string | ChoiceAnswer[]) => void}) {
-    const [picks, setPicks] = useState<(number | undefined)[]>(() => (q.items ?? []).map(() => undefined));
+function AskCard({q, busy, onAnswer, onSaveDraft}: {
+    q: Question;
+    busy: boolean;
+    onAnswer: (q: Question, value: string | ChoiceAnswer[]) => void;
+    onSaveDraft: (q: Question, draft: AnswerDraft) => Promise<boolean>;
+}) {
+    const items = q.items ?? [];
+    const [index, setIndex] = useState(q.draft?.index ?? 0);
+    const [answers, setAnswers] = useState<(ChoiceAnswer | null)[]>(() => q.draft?.answers ?? items.map(() => null));
     const [text, setText] = useState('');
-    if (!q.items) {
-        return <section className="req-card" aria-label="需要你决定">
-            <p className="req-card-kicker">需要你决定 · 讨论未能收敛</p>
-            <h3>{q.question}</h3>
-            <textarea rows={3} value={text} disabled={busy} onChange={event => setText(event.target.value)}
-                      placeholder="写下你的决定…" aria-label="你的决定"/>
-            <div className="req-card-actions">
-                <button type="button" className="tasks-primary" disabled={busy || !text.trim()}
-                        onClick={() => onAnswer(q, text.trim())}>提交决定</button>
-            </div>
-        </section>;
+    const item = items[index];
+    const answer = answers[index];
+    const last = index >= items.length - 1;
+    const ready = item ? validAnswer(item, answer) : Boolean(text.trim());
+    const customLabel = q.purpose === 'analysis-revision' ? '补充要求并继续修订' : '自定义回答';
+    const revisionIssues = q.purpose === 'analysis-revision' ? q.question.split('\n').slice(1).join('\n') : '';
+
+    function updateAnswer(value: ChoiceAnswer) {
+        setAnswers(previous => previous.map((answer, i) => i === index ? value : answer));
     }
-    const ready = picks.every(pick => pick !== undefined);
+
+    async function moveTo(next: number) {
+        if (await onSaveDraft(q, {index: next, answers})) setIndex(next);
+    }
+
     return <section className="req-card" aria-label="需要你决定">
-        <p className="req-card-kicker">需要你决定 · 讨论未能收敛</p>
-        <h3>{q.question}</h3>
-        {q.items.map((item, index) => <div className="req-item" key={item.question}>
-            <p className="req-item-q">{item.question}</p>
-            <div className="req-options">
-                {item.options.map((option, optionIndex) => <button key={option} type="button" disabled={busy}
-                    aria-pressed={picks[index] === optionIndex}
-                    onClick={() => setPicks(prev => prev.map((pick, i) => i === index ? optionIndex : pick))}>
-                    {option}
-                </button>)}
-            </div>
-        </div>)}
+        <p className="req-card-kicker">需要你决定{items.length > 1 && ` · 第 ${index + 1} / ${items.length} 题`}</p>
+        <h3 aria-live="polite">{item?.question ?? q.question}</h3>
+        {revisionIssues && <p className="req-question-context">{revisionIssues}</p>}
+        {item && <div className="req-options" role="group" aria-label="回答选项">
+            {item.options.map((option, optionIndex) => <button key={option} type="button" disabled={busy}
+                aria-pressed={!!answer && 'option' in answer && answer.option === optionIndex}
+                onClick={() => updateAnswer({option: optionIndex})}>
+                {option}
+            </button>)}
+        </div>}
+        <label className="req-custom-answer">
+            {customLabel}
+            <textarea rows={2} disabled={busy} value={item ? (answer && 'custom' in answer ? answer.custom : '') : text}
+                      onChange={event => item ? updateAnswer({custom: event.target.value}) : setText(event.target.value)}/>
+        </label>
         <div className="req-card-actions">
+            {index > 0 && <button type="button" className="tasks-ghost" disabled={busy}
+                onClick={() => void moveTo(index - 1)}>上一题</button>}
             <button type="button" className="tasks-primary" disabled={busy || !ready}
-                    onClick={() => onAnswer(q, picks.map(pick => ({option: pick ?? 0})))}>
-                提交决定
+                    onClick={() => {
+                        if (!last) void moveTo(index + 1);
+                        else if (!item) onAnswer(q, text.trim());
+                        else if (items.every((question, i) => validAnswer(question, answers[i]))) {
+                            onAnswer(q, answers as ChoiceAnswer[]);
+                        }
+                    }}>
+                {last ? '提交决定' : '下一题'}
             </button>
         </div>
     </section>;

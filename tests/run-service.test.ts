@@ -265,22 +265,42 @@ test('分析自动交接在发布后才触发子运行的空仓库准备', async
 test('主持人批量澄清：保存草稿、取消、重启后原调用收到一次完整答复', async t=>{
   const root=folder(t),db=new Records(':memory:');t.after(()=>db.db.close());
   const items=[{question:'部署方式',options:['本地','云端']},{question:'交付内容',options:['源码','安装包']}];
+  const followUp = {question: '目标平台', options: ['Windows', 'Linux']};
+  const ask = (id: string, question: string, items: {question: string; options: string[]}[]) => ({
+    id, type: 'function' as const, function: {name: 'ask_user', arguments: JSON.stringify({question, items})}
+  });
   let calls=0;
   const model:Complete=async({messages})=>{
-    if (++calls===1) return {kind:'tools',message:{role:'assistant',content:null,reasoning_content:'PRIVATE-TRACE',tool_calls:[{id:'batch',type:'function',function:{name:'ask_user',arguments:JSON.stringify({question:'确认范围',items})}}]}};
-    if(calls===2){assert.match(String(messages.at(-1)?.content),/部署方式：本地.*交付内容：容器/s);return reply({brief:'已确认',scope:'complex'});}
+    if (++calls===1) return {kind:'tools',message:{role:'assistant',content:null,reasoning_content:'PRIVATE-TRACE',tool_calls:[
+      ask('batch', '确认范围', items), ask('follow-up', followUp.question, [followUp])
+    ]}};
+    if(calls===2){
+      assert.match(String(messages.at(-2)?.content),/部署方式：本地.*交付内容：容器/s);
+      assert.match(String(messages.at(-1)?.content),/目标平台：Windows/);
+      return reply({brief:'已确认',scope:'complex'});
+    }
     throw new Error('fixture ends after clarification');
   };
   let service=new Service(db,model);const ws=service.bind(root);assert.deepEqual(service.bind(root),ws);
   const {runId}=service.start({workspaceId:ws.workspaceId,kind:'analysis',input:{text:'部署应用'}});
-  await wait(service,runId);const q=service.questions(runId)[0];assert.deepEqual(q.items,items);
+  await wait(service,runId);
+  assert.equal(service.questions(runId).length, 1);
+  const [q] = service.questions(runId);
+  assert.deepEqual(q.items,items);
   assert.ok(!JSON.stringify(db.all('host')).includes('PRIVATE-TRACE'));
   assert.throws(()=>service.draft(runId,q.id,{index:1,answers:[null,null]}));
   const draft={index:1,answers:[{option:0},{custom:'容器'}]};service.draft(runId,q.id,draft);
   service.cancel(runId);service=new Service(db,model);await service.resume(runId);await wait(service,runId);
   assert.equal(calls,1);assert.deepEqual(service.questions(runId)[0].draft,draft);
   assert.throws(()=>service.answer(runId,q.id,[{option:0}]));assert.throws(()=>service.answer(runId,q.id,[{option:0},{custom:' '} ]));
-  service.answer(runId,q.id,draft.answers);await wait(service,runId);assert.equal(calls,3);
+  service.answer(runId,q.id,draft.answers);
+  await wait(service,runId);
+  assert.equal(calls, 1);
+  const next = service.questions(runId);
+  assert.deepEqual(next.map(question => question.items), [[followUp]]);
+  service.answer(runId, next[0].id, [{option: 0}]);
+  await wait(service,runId);
+  assert.equal(calls,3);
   assert.throws(()=>service.answer(runId,q.id,draft.answers));
 });
 
@@ -413,7 +433,7 @@ type AnalysisInput = {
   history?: {text: string}[];
   summaries?: {topic: string; conclusion: string}[];
   decisions?: {topic: string; conclusion: string}[];
-  revision?: {draft: string; issues: string[]};
+  revision?: {draft: string; issues: string[]; userGuidance?: string};
   answers?: {answer: string}[];
 };
 
@@ -518,7 +538,9 @@ test('轻量群聊的一轮真实分歧进入用户裁决', async t => {
 test('一次定向修订后仍有阻塞时保留草案，重启后只按用户选择继续', async t => {
   const root = folder(t), db = new Records(':memory:');
   t.after(() => db.db.close());
-  for (const option of [0, 1]) {
+  const guidance = '合并为一个可离线打开的 HTML 文件';
+  for (const response of [{option: 0}, {option: 1}, {custom: guidance}]) {
+    const continues = response.option !== 1;
     const {model, calls, draft} = analysisFixture('simple', 2);
     let service = new Service(db, model);
     const {workspaceId} = service.bind(root);
@@ -535,18 +557,21 @@ test('一次定向修订后仍有阻塞时保留草案，重启后只按用户�
     assert.ok(revisions.every(call => !JSON.stringify(call.input).includes('RAW_SPEECH:')));
     const [question] = service.questions(runId);
     assert.equal(question.purpose, 'analysis-revision');
-    assert.throws(() => service.answer(runId, question.id, [{custom: '再修订一轮'}]), /请选择/);
+    assert.throws(() => service.answer(runId, question.id, [{custom: ' '}]));
     service = new Service(db, model);
     service.recover();
     assert.equal((await wait(service, runId)).status, 'waiting');
     assert.equal(calls.length, 26);
     assert.equal(service.questions(runId)[0].id, question.id);
-    service.answer(runId, question.id, [{option}]);
+    service.answer(runId, question.id, [response]);
     const done = await wait(service, runId);
     assert.equal(done.status, 'completed', done.error);
-    assert.equal(calls.length, option === 0 ? 39 : 26);
-    assert.equal(Boolean(done.specRef), option === 0);
-    assert.equal(service.analysisConversation(done).draft, option === 0 ? undefined : draft);
+    assert.equal(calls.length, continues ? 39 : 26);
+    assert.equal(Boolean(done.specRef), continues);
+    assert.equal(service.analysisConversation(done).draft, continues ? undefined : draft);
+    if (response.custom) {
+      assert.ok(calls.some(call => call.input.revision?.userGuidance === guidance));
+    }
     assert.ok(calls.every(call => !JSON.stringify(call.input.answers ?? []).includes('再修订一轮')));
   }
 });

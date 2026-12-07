@@ -21,7 +21,7 @@ const agents = [{id: 'design', role: '交互设计', task: '', prompt: ''}];
 function markup(snapshot: Snapshot) {
     return renderToStaticMarkup(createElement(RequirementsStage, {
         snapshot, loading: false, error: '', busy: false,
-        onAnswer: () => {}, onDecision: () => {}, onCancel: () => {}, onResume: () => {},
+        onAnswer: () => {}, onSaveDraft: async () => true, onDecision: () => {}, onCancel: () => {}, onResume: () => {},
         onRetry: () => {}, onCopy: () => {}, onHandoff: () => {}, onOpenExecution: () => {}, onEdit: () => {}, onStart: () => {},
     }));
 }
@@ -74,7 +74,7 @@ test('已答问答按提交顺序进入讨论，并随所在段落折叠', () =>
     assert.equal(html.match(/使用 tags\.json/g)?.length, 1);
 });
 
-test('未收敛时把问题渲染成决定卡，而不是普通问答', () => {
+test('待答区逐题显示选项和自定义答复，并恢复已保存的题目', () => {
     const snapshot: Snapshot = {
         run: {
             ...base, runId: 'run_2', phase: 'discussing', status: 'waiting',
@@ -82,16 +82,27 @@ test('未收敛时把问题渲染成决定卡，而不是普通问答', () => {
         },
         graph: {...base, maxRoundsPerTopic: 3, agents, instances: [], nodes: [], edges: []},
         questions: [{
-            id: 'q1', runId: 'run_2', kind: 'business', question: '标签数据放在哪里？',
-            items: [{question: '读取方式', options: ['读取 tags.json', '写在页面配置']}],
+            id: 'q1', runId: 'run_2', kind: 'business', question: '确认标签方案',
+            items: [
+                {question: '标签数据放在哪里？', options: ['读取 tags.json', '写在页面配置']},
+                {question: '需要同步吗？', options: ['需要', '仅本地']},
+            ],
+        }, {
+            id: 'q2', runId: 'run_2', kind: 'business', question: '标签如何排序？',
         }],
     };
     const html = markup(snapshot);
     assert.match(html, /需要你决定/);
     assert.match(html, /标签数据放在哪里/);
     assert.match(html, /读取 tags\.json/);
-    assert.match(html, /提交决定/);
+    assert.match(html, /下一题/);
+    assert.match(html, /自定义回答/);
+    assert.doesNotMatch(html, /需要同步吗|标签如何排序/);
     assert.doesNotMatch(html, /设计规格 V1/);
+    snapshot.questions[0].draft = {index: 1, answers: [{option: 0}, {custom: '只同步标签名称'}]};
+    const restored = markup(snapshot);
+    assert.match(restored, /需要同步吗.*只同步标签名称.*上一题.*提交决定/s);
+    assert.doesNotMatch(restored, /标签数据放在哪里|标签如何排序/);
 });
 
 test('工具授权请求显示命令与批准入口', () => {

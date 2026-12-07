@@ -174,7 +174,7 @@ export async function analysis(c: Context) {
   }[] = [];
   for (let pass = 1;; pass++) {
     c.stage('clarify' + pass, 'clarifying', pass);
-    const brief = await c.model(`clarify/${pass}`, 'host', '整理需求；仅当关键信息缺失时使用 ask_user。直接问缺失信息，不复述原需求、已答问题或重复观点。一次提交整组，工具参数示例：{"question":"确认使用范围","items":[{"question":"断网时需要编辑吗？","options":["需要","不需要"]}]}。简报保留目标、已答决定、约束和未决事项。JSON 示例：{"brief":"需要离线编辑；同步冲突策略待定。"}', {
+    const brief = await c.model(`clarify/${pass}`, 'host', '整理需求；仅当关键信息缺失时使用 ask_user。直接问缺失信息，不复述原需求、已答问题或重复观点。工具参数示例：{"question":"断网时需要编辑吗？","items":[{"question":"断网时需要编辑吗？","options":["需要","不需要"]}]}。简报保留目标、已答决定、约束和未决事项。JSON 示例：{"brief":"需要离线编辑；同步冲突策略待定。"}', {
       text: c.r.input.text,
       rounds
     });
@@ -233,10 +233,10 @@ function publishAnalysis(c: Context, draft: string) {
 async function scopedAnalysis(c: Context) {
   const text = c.r.input.text!;
   const facts = () => ({text, answers: c.publicAnswers()});
-  let revision: {draft: string; issues: string[]} | undefined;
+  let revision: {draft: string; issues: string[]; userGuidance?: string} | undefined;
   for (let pass = 1;; pass++) {
     c.stage('clarify' + pass, 'clarifying', pass);
-    const briefing = await c.model(`clarify/${pass}`, 'host', '整理需求。简报归纳目标、约束、已确认决定和未决事项。只有缺失信息会改变交付结果时才使用 ask_user，一次提交整组。工具参数示例：{"question":"确认使用范围","items":[{"question":"断网时需要编辑吗？","options":["需要","不需要"]}]}。单一交付物、目标明确、实现选择可逆时为 simple。只有多个交付物、外部系统或相互冲突的约束确实需要独立讨论时才用 complex。修订时只澄清尚未解决的阻塞项。JSON 示例：{"brief":"单页展示鹈鹕骑自行车。","scope":"simple"}', {
+    const briefing = await c.model(`clarify/${pass}`, 'host', '整理需求。简报归纳目标、约束、已确认决定和未决事项。只有缺失信息会改变交付结果时才使用 ask_user。工具参数示例：{"question":"断网时需要编辑吗？","items":[{"question":"断网时需要编辑吗？","options":["需要","不需要"]}]}。单一交付物、目标明确、实现选择可逆时为 simple。只有多个交付物、外部系统或相互冲突的约束确实需要独立讨论时才用 complex。修订时只澄清尚未解决的阻塞项。JSON 示例：{"brief":"单页展示鹈鹕骑自行车。","scope":"simple"}', {
       ...facts(),
       revision
     });
@@ -260,6 +260,7 @@ async function scopedAnalysis(c: Context) {
       publishAnalysis(c, draft);
       return;
     }
+    let userGuidance: string | undefined;
     if (pass >= 2) {
       const question = '草稿仍有阻塞项，是否再定向修订一轮？';
       const key = `review-revision/${pass}`;
@@ -271,9 +272,10 @@ async function scopedAnalysis(c: Context) {
         items: [{question, options: ['再修订一轮', '结束分析并保留草稿']}]
       });
       const choice = c.pending(key)?.responses?.[0];
-      if (!choice || !('option' in choice) || choice.option !== 0) return;
+      if (!choice || ('option' in choice && choice.option !== 0)) return;
+      if ('custom' in choice) userGuidance = choice.custom.trim();
     }
-    revision = {draft, issues};
+    revision = {draft, issues, userGuidance};
   }
 }
 

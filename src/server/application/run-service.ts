@@ -313,7 +313,6 @@ export class Service {
     insist(q?.runId===id && q.items && q.answer===undefined && ['running','waiting'].includes(this.run(id).status),'问题已关闭',409);
     const {answers,index}=d, items=q.items;
     insist(Array.isArray(answers) && answers.length===items.length && answers.every((a,i)=>a===null || validAnswer(items[i],a,true)) && typeof index==='number' && Number.isInteger(index) && index>=0 && index<items.length && answers.slice(0,index).every((a,i)=>validAnswer(items[i],a)), '无效答题草稿');
-    insist(!q.purpose || answers.every(a => a === null || 'option' in a), '请选择继续修订或结束分析');
     this.db.put('question',qid,{...q,draft:{index,answers}});
   }
   publicAnswers(id: string) {
@@ -336,7 +335,6 @@ export class Service {
       const items = q.items;
       insist(Array.isArray(v) && v.length === items.length && v.every((a, i) => validAnswer(items[i], a)), '请完整回答每道题');
       responses = v;
-      insist(!q.purpose || responses.every(a => 'option' in a), '请选择继续修订或结束分析');
       v = v.map((a, i) => `${items[i].question}：${'option' in a ? items[i].options[a.option] : a.custom.trim()}`).join('\n');
     }
     let answer: string | {allow: boolean};
@@ -459,7 +457,10 @@ export class Service {
         ? 'Windows cmd.exe，已在分配的工作树中。使用 cmd.exe 语法，禁止 Bash heredoc 或 $(...)，也可用 node -e 执行短检查。'
         : 'POSIX /bin/sh，已在分配的工作树中。使用 POSIX 语法。'} 优先使用文件工具核对可静态验证的条件。Shell 命令每次需用户批准，只请求完成验收所需的命令。`
       : '';
-    const taskPrompt = `${a.role}\n${a.prompt}\n职责：${a.task}\n${contract}${scoped || stage ? conciseFinalReply : ''}${shellContext}`;
+    const askContext = ctx.r.kind === 'analysis' && tools.includes('ask_user')
+      ? '\n每次只调用一次 ask_user，items 只填一个问题，提供至少两个不同的选项。界面会提供自定义回答。收到答复后，再判断是否有必要继续提问。'
+      : '';
+    const taskPrompt = `${a.role}\n${a.prompt}\n职责：${a.task}\n${contract}${scoped || stage ? conciseFinalReply : ''}${shellContext}${askContext}`;
     const graph: Graph = {
       version: 'invocation-1',
       entry: 'agent',
@@ -535,6 +536,7 @@ export class Service {
         } catch (e) {
           if (!(e instanceof Wait)) throw e;
           blocked = true;
+          if (ctx.r.kind === 'analysis') break;
         }
       }
       for (const q of this.host.externalRequests(id)) {
