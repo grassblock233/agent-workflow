@@ -32,13 +32,15 @@ flowchart TD
 
 业务 `Diagram` 描述画布节点、连线、角色、提示词和任务配置。业务层读取其配置，例如执行任务的依赖；发布、独立审查和交付等强制关口仍由[业务编排](../../src/server/runs/workflows.ts)控制。编辑画布不会把这些关口改成可自由跳过的路由。
 
+内置 Agent 提示词集中维护；角色预设、图版本覆盖、动态角色和调用时的消息组装见[Agent 提示词来源](agent-prompt-sources.md)。
+
 宿主 `Graph` 是由 TypeScript 定义的可执行契约，包含节点输入校验、结果解析和按 `outcome` 选择的路由。业务主链路由 `analysis` 或 `execution` 推进；每次需要 Agent 时，业务服务为该次调用构造单节点宿主图。因此一个业务 `runId` 对应多次宿主调用，不能用宿主运行结束来判断规格发布或代码交付。宿主自身支持的完整组图能力见 §5。
 
 ## 2. 业务运行
 
 ### 2.1 需求分析
 
-`analysis` 接收需求文本，普通可写目录即可启动。默认图 `analysis-default-2` 依次进行澄清、设计群聊、草稿、独立审查群聊和最终裁决。简单需求每场讨论一个议题，两位顾问依次发言一轮；复杂需求每场最多四个议题，每个议题最多三轮，每轮至少两位顾问发言。一次点名计一轮，末轮仍有需用户决定的分歧时进入问答。模型读取当前轮发言和已定事项，完整发言保存在会话中。已有运行与自定义图继续使用各自保存的版本。
+`analysis` 接收需求文本，普通可写目录即可启动。默认图 `analysis-default-2` 依次进行澄清、设计群聊、草稿、独立审查群聊和最终裁决。简单需求每场讨论一个议题，两位顾问依次发言一轮；复杂需求每场最多四个议题，每个议题最多三轮，每轮至少两位顾问发言。一次点名计一轮，末轮仍有需用户决定的分歧时进入问答。模型读取当前轮发言和已定事项，完整发言保存在会话中。新建运行可使用保存的自定义图；此前图版本创建的未完成旧分析运行不会恢复或续跑。
 
 默认图首次审查退回时自动定向修订一次。从第二轮起，每次退回都由用户选择追加一轮或结束分析；退回稿可通过 `conversation.draft` 查看，剩余阻塞项见公开审查裁决。选择结束时，运行以 `status: completed`、`phase: reviewing` 结束，不发布规格。
 
@@ -127,7 +129,9 @@ flowchart TD
 | `POST /runs/:id/handoff` | 对已发布规格发起手动交接或重试，传 `{}` 使用默认工作流，传 `{graphVersion,graphRevision}` 使用选定版本。返回 `200 {status:"started",runId}` 或 `200 {status:"failed",error}`，没有可交接规格返回 `409`。重复交接返回同一个执行运行。 |
 | `POST /runs/:id/cancel` | 请求 `{}`，返回 `204`；取消语义见 §3.1。 |
 
-需求主持人的多项 `ask_user` 参数为 `{question,items:[{question,options:["选项 A","选项 B"]}]}`。每项答案为 `{option:0}`（从零起算）或 `{custom:"其他方案"}`，但 `purpose: analysis-revision` 的运行控制问题只接受选项。正式提交不允许遗漏、越界或不合法的自定义项。Shell 审批可显示 `agentId,taskId,callId,command,cwd,reason,requestedScope`，下载审批显示 `url,path` 等字段；权限边界见 §3.2。
+需求澄清的 `ask_user` 参数为 `{question,items:[{question,options:["选项 A","选项 B"]}]}`。外层 `question` 是批次标题，`items` 按显示顺序提供 1–24 道题，每题有 2–12 个不同的非空选项。工具等待整批答案后继续；不要求选项的调用仍兼容只传 `question` 的自由文本问题。
+
+每项答案为 `{option:0}`（从零起算）或 `{custom:"其他方案"}`，但 `purpose: analysis-revision` 的运行控制问题只接受选项。正式提交不允许遗漏、越界或不合法的自定义项。Shell 审批可显示 `agentId,taskId,callId,command,cwd,reason,requestedScope`，下载审批显示 `url,path` 等字段；权限边界见 §3.2。
 
 ## 5. TypeScript 宿主参考
 

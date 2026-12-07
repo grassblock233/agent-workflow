@@ -2,8 +2,10 @@ export type ChoiceQuestion = { question: string; options: string[] };
 export type ChoiceAnswer = { option: number } | { custom: string };
 export type AnswerDraft = { index: number; answers: (ChoiceAnswer | null)[] };
 
+export const choiceLimits = {minItems: 1, maxItems: 24, minOptions: 2, maxOptions: 12} as const;
+
 export function validQuestions(items: unknown): items is ChoiceQuestion[] {
-    return Array.isArray(items) && items.length > 0 && items.length <= 24 && items.every(q => q && Object.keys(q).length === 2 && typeof q.question === 'string' && q.question.trim() && Array.isArray(q.options) && q.options.length >= 2 && q.options.length <= 12 && q.options.every((s: unknown) => typeof s === 'string' && s.trim()) && new Set(q.options.map((s: string) => s.trim())).size === q.options.length);
+    return Array.isArray(items) && items.length >= choiceLimits.minItems && items.length <= choiceLimits.maxItems && items.every(q => q && Object.keys(q).length === 2 && typeof q.question === 'string' && q.question.trim() && Array.isArray(q.options) && q.options.length >= choiceLimits.minOptions && q.options.length <= choiceLimits.maxOptions && q.options.every((s: unknown) => typeof s === 'string' && s.trim()) && new Set(q.options.map((s: string) => s.trim())).size === q.options.length);
 }
 
 export function validAnswer(q: ChoiceQuestion, a: unknown, draft = false): a is ChoiceAnswer {

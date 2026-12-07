@@ -1,7 +1,7 @@
 import {randomUUID} from 'node:crypto';
 import {validQuestions} from '../../shared/conversation.ts';
 import {CompletionError, record, type Complete, type Completion, type Message, type ToolCall} from './model.ts';
-import {asOutcome, json, lookup, nonblank, snapshotGraph, toolList, tools,
+import {askUserTool, asOutcome, json, lookup, nonblank, snapshotGraph, toolList, tools,
     type AgentNode, type Graph, type Json, type Node, type Outcome, type Question, type ToolName} from './graph.ts';
 
 type Task = {
@@ -407,7 +407,8 @@ export class WorkflowHost {
         run.flights.set(task.id, flight);
         void Promise.resolve().then(() => {
             signal.throwIfAborted();
-            return this.complete({messages: structuredClone(task.messages), tools: structuredClone(node.tools.map(name => tools[name])), signal,
+            return this.complete({messages: structuredClone(task.messages),
+                tools: structuredClone(node.tools.map(name => name === 'ask_user' && node.requireChoices ? askUserTool(true) : tools[name])), signal,
                 ...(node.modelOptions ? {modelOptions: node.modelOptions} : {}),
                 ...(node.diagnosticContext ? {diagnosticContext: node.diagnosticContext} : {})});
         }).then(completion => { if (!signal.aborted) flight.result = {completion}; },

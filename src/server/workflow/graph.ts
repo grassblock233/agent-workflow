@@ -1,3 +1,4 @@
+import {choiceLimits} from '../../shared/conversation.ts';
 import {record, type ModelOptions, type ToolDescription} from './model.ts';
 
 export type Json = null | boolean | number | string | Json[] | {[key: string]: Json};
@@ -30,6 +31,22 @@ export type Graph = {
 
 const schema = (properties: object, required: string[]) => ({type: 'object', properties, required, additionalProperties: false});
 const text = {type: 'string'};
+const choiceText = {type: 'string', minLength: 1};
+export function askUserTool(requireChoices = false) {
+    return {type: 'function' as const, function: {
+        name: 'ask_user',
+        description: requireChoices
+            ? 'Ask a batch of independent choice questions in one card and wait for the complete answers.'
+            : 'Ask one free-text question, or a batch of choice questions, and wait for the answer.',
+        parameters: schema({
+            question: {...choiceText, description: requireChoices ? 'Short title for the whole question batch.' : 'The free-text question, or the title when items are provided.'},
+            items: {type: 'array', minItems: choiceLimits.minItems, maxItems: choiceLimits.maxItems,
+                description: 'Actual questions in display and answer order. The UI provides a custom answer for every question.',
+                items: schema({question: choiceText,
+                    options: {type: 'array', minItems: choiceLimits.minOptions, maxItems: choiceLimits.maxOptions, uniqueItems: true, items: choiceText}}, ['question', 'options'])}
+        }, requireChoices ? ['question', 'items'] : ['question'])
+    }} satisfies ToolDescription;
+}
 const external = (name: string, description: string, keys: string[]) => ({type: 'function' as const,
     function: {name, description, parameters: schema(Object.fromEntries(keys.map(key => [key, text])), keys)}});
 export const tools = {
@@ -38,10 +55,7 @@ export const tools = {
     list_files: external('list_files', 'List entries in a relative directory (use . for root).', ['path']),
     write_file: external('write_file', 'Write a UTF-8 file in the assigned worktree.', ['path', 'content']),
     shell: external('shell', 'Request one native shell command. A human must approve each call.', ['command', 'reason']),
-    ask_user: {
-        type: 'function', function: {name: 'ask_user', description: 'Ask the user a question and wait for an answer.',
-            parameters: schema({question: text, items: {type: 'array', items: schema({question: text, options: {type: 'array', items: text}}, ['question','options'])}}, ['question'])},
-    },
+    ask_user: askUserTool(),
     manage_agent: {
         type: 'function', function: {name: 'manage_agent', description: 'Register an agent or delete one you registered in this run. Registration does not schedule execution.',
             parameters: {oneOf: [
