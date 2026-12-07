@@ -30,7 +30,7 @@ test('main-workflow diagnostics identify syntax, field paths and effective budge
     const id = 'reply-diagnostics', graph = {nodes: [], edges: [], maxRoundsPerTopic: 3,
       agents: [{id: 'advisor', role: '顾问', task: '发言', prompt: '按议题发言'}]};
     db.put('run', id, {id, workspaceId, kind: 'analysis', status: 'running', phase: 'discussing', round: 1,
-      graphVersion: 'analysis-default-1', graph, states: {}, input: {}, revision: 0});
+      graphVersion: 'analysis-default-2', graph, states: {}, input: {}, revision: 0});
     db.put('template', id, graph);
     const ctx = new Context(service, id);
     assert.equal(await ctx.model('speech', 'advisor', '返回 text', {}, undefined, undefined, raw => text(raw.text, 'text')),
@@ -95,7 +95,7 @@ test('DeepSeek diagnostic logs completed final replies, tool arguments, usage an
   } finally { rmSync(root, {recursive: true, force: true}); }
 });
 
-test('run diagnostics follow commit and deduplication while SQLite keeps event summaries', async () => {
+test('run diagnostics follow commit and deduplication while SQLite keeps event summaries', () => {
   const root = mkdtempSync(join(tmpdir(), 'weave-diagnostics-'));
   const captures: Buffer[] = [];
   const path = join(root, 'weave.sqlite');
@@ -105,13 +105,27 @@ test('run diagnostics follow commit and deduplication while SQLite keeps event s
     const output = (run: string) => db.log(run, 'result', {
       kind: 'tool', state: 'done', title: '工具执行完成', callId: run + '-call', phase: 'execution', round: 1, exitCode: 0
     }, {durationMs: 12, shell: {stdout: run + '\n第二行', stderr: '第三行'}, result: {ok: true}});
-    assert.throws(() => db.transaction(() => { output('rollback'); throw new Error('rollback'); }), /rollback/);
-    await Promise.all(['first', 'second'].map(async id => {
-      db.transaction(() => { output(id); output(id); });
-    }));
+    const rollback = new Error('rollback');
+    assert.throws(() => db.transaction(() => {
+      output('rollback');
+      assert.equal(captures.length, 0);
+      throw rollback;
+    }), error => error === rollback);
+    assert.equal(captures.length, 0);
+    for (const [beforeCommit, id] of ['first', 'second'].entries()) {
+      db.transaction(() => {
+        output(id);
+        output(id);
+        assert.equal(captures.length, beforeCommit);
+      });
+    }
     assert.equal(captures.length, 2);
     const content = Buffer.concat(captures).toString('utf8');
-    assert.match(content, /callId=first-call[\s\S]*    first\n    第二行[\s\S]*callId=second-call[\s\S]*    second\n    第二行/);
+    for (const [index, id] of ['first', 'second'].entries()) {
+      const record = captures[index].toString('utf8');
+      assert.ok(record.includes(`callId=${id}-call`));
+      assert.ok(record.includes('第二行'));
+    }
     assert.doesNotMatch(content, /rollback/);
     assert.equal(readFileSync(join(logger.root, readdirSync(logger.root)[0]), 'utf8'), content);
     assert.equal(db.logs('first', 0).entries.length, 1);

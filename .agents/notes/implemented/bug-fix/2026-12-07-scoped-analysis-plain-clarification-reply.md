@@ -8,7 +8,7 @@ Status: implemented
 
 ## Decision
 
-澄清提示明确要求模型通过 `ask_user` 工具提问。若模型仍返回有效的普通 JSON 问题对象，工作流就用现有 `Context.ask()` 将问题显示给用户并持久化答案，再用独立模型步骤生成 `brief` 和 `scope`。问题项必须通过共享的选项校验。普通提问不符合此结构时仍按澄清输出契约失败，不猜测或合成用户决定。
+澄清提示明确要求模型通过 `ask_user` 工具提问。若模型未返回有效的 `brief`，但返回了有效的普通 JSON 问题对象，工作流就用现有 `Context.ask()` 将问题显示给用户并持久化答案，再用独立模型步骤生成 `brief`。问题项必须通过与[批量澄清](2026-12-07-analysis-clarification-and-rulings.md)共享的选项校验；不符合此结构的回复仍走字段修复，不猜测或合成用户决定。简报不要求 `scope`，讨论使用统一上限。
 
 ## Alternatives considered
 
@@ -20,4 +20,4 @@ Status: implemented
 
 ## Verification
 
-回归测试模拟普通 JSON 提问，验证运行暂停等待答案、保留选项、将用户答案送入后续简报生成，并最终发布规格。`npm test` 的 99 项测试全部通过，`npm run build` 成功，笔记目录和格式校验通过。
+`tests/run-service.test.ts` 模拟普通 JSON 提问，验证运行暂停等待答案、保留选项、将用户答案送入后续简报生成，并在不返回 `scope` 时发布规格。

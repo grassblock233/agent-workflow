@@ -8,6 +8,7 @@ import {readJsonReply} from '../runs/json-reply.ts';
 import {loadVersion, versionFiles, type Version} from '../infrastructure/node-files.ts';
 import {Fault, insist, message, obj, str, type Run} from '../runs/types.ts';
 import type {Complete} from '../workflow/model.ts';
+import {executionPrompts} from '../runs/agent-prompts.ts';
 
 export class WorkspaceCatalog {
   constructor(private readonly db: Records, private readonly complete: Complete, private readonly probeWorktree = requireWorktreeRoot) {}
@@ -71,7 +72,7 @@ export class WorkspaceCatalog {
     const spec = readSpec(this.db, ws, this.root(ws), ref);
     try {
       const result = await this.complete({signal, tools: [], finalReplyOnly: true, messages: [
-        {role: 'system', content: '按正式设计规格生成可执行工作流。仅返回 JSON 对象 {checks:["可验证的整体验收条件"],tasks:[{id,role,prompt,task,deps:["其他任务 id"]}]}。任务描述需含预期产出；id 以英文字母开头且最多 60 字符；依赖不得成环。代码汇总、独立审查、失败返工和交付由服务添加，不要在 tasks 里重复这些关口。不要调用工具。'},
+        {role: 'system', content: executionPrompts.generateGraph},
         {role: 'user', content: JSON.stringify({spec})}
       ]});
       signal.throwIfAborted();

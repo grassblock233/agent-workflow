@@ -18,6 +18,10 @@ Status: implemented
 
 [统一 Agent 输出额度、议程规则与字段恢复](2026-12-06-agent-output-reliability-and-concision.md)记录接续决定；本文保留原提示覆盖范围以及调整前的额度，不作为当前额度或字段修复规则的依据。
 
+[需求澄清与讨论裁决](2026-12-07-analysis-clarification-and-rulings.md)取代本文对顾问发言使用通用短句指令的决定，其他阶段的精简边界不变。
+
+[执行任务拆分与交接](2026-12-07-execution-task-delegation.md)另行取消运行内编排的通用短句指令，执行、汇总和独立审查继续沿用原有精简要求。
+
 ## Alternatives considered
 
 - **统一降低上限**：实现直接且限制明确，但会把短摘要、复杂任务计划和审查证据放进同一额度，增加必需产物被截断的风险。

@@ -26,3 +26,5 @@ scoped 分析图显式关闭思考模式，消息 JSON 的输入预算仍为 64,
 [运行服务测试](../../../../tests/run-service.test.ts)包含简单路径、上下文隔离、用户裁决、输入超限、返工恢复与发布门禁。首版逐阶段 token 数的断言不能作为统一输出额度的验证。
 
 [统一议程规则](../bug-fix/2026-12-06-agent-output-reliability-and-concision.md)取代这里记录的规模分类和按规模限制议程的做法；历史笔记保留分类产生时的取舍。
+
+[提示词预设与旧栈清理](2026-12-07-agent-prompt-presets-and-legacy-cleanup.md)取代按图版本继续旧分析的兼容决定；保留本篇有界讨论与定向修订的设计理由。
