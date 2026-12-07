@@ -1,6 +1,7 @@
 # Agent Note: 工作台跟随浏览器配色偏好
 
 Status: implemented
+Archived: 2026-12-07
 
 ## Problem
 

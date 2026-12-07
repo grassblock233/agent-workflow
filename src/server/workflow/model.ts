@@ -34,13 +34,14 @@ export type Complete = (request: {
   onText?: (text: string) => void;
   jsonObject?: boolean;
   finalReplyOnly?: boolean;
+  noTransportRetry?: boolean;
   modelOptions?: ModelOptions;
   diagnosticContext?: Record<string, unknown>;
 }) => Promise<Completion>;
 
 export class CompletionError extends Error {
   constructor(
-    readonly kind: 'cancelled' | 'transport' | 'invalid-response',
+    readonly kind: 'cancelled' | 'transport' | 'invalid-response' | 'truncated',
     message: string,
     options?: ErrorOptions,
     readonly httpStatus?: number,

@@ -1,7 +1,7 @@
 import {record, type Complete, type Message} from '../workflow/model.ts';
 import type {Json} from '../workflow/graph.ts';
 
-class InvalidJsonReply extends Error {
+export class InvalidJsonReply extends Error {
     constructor() {
         super('模型未返回有效的 JSON 对象，无法继续当前步骤。请新建运行后重试。');
     }
@@ -17,7 +17,7 @@ export function readJsonReply(text: string): Record<string, Json> {
     return parsed as Record<string, Json>;
 }
 
-export function completeJson(complete: Complete): Complete {
+export function completeJson(complete: Complete, report?: (request: Parameters<Complete>[0]) => void): Complete {
     return async request => {
         const initial = await complete({...request, jsonObject: true});
         if (initial.kind === 'tools') return initial;
@@ -26,6 +26,7 @@ export function completeJson(complete: Complete): Complete {
             return initial;
         } catch (error) {
             if (!(error instanceof InvalidJsonReply)) throw error;
+            report?.(request);
         }
         request.signal.throwIfAborted();
         const instruction = '上一次最终输出不是合法 JSON。请根据已有上下文和工具结果重新生成一个合法 JSON 对象，不调用工具、不输出 Markdown。';
@@ -36,8 +37,13 @@ export function completeJson(complete: Complete): Complete {
         const retry = await complete({...request, messages, jsonObject: true, finalReplyOnly: true});
         request.signal.throwIfAborted();
         // Never hand a tool call from the format-only retry to the workflow host.
-        if (retry.kind !== 'reply') throw new InvalidJsonReply();
-        readJsonReply(retry.message.content);
+        try {
+            if (retry.kind !== 'reply') throw new InvalidJsonReply();
+            readJsonReply(retry.message.content);
+        } catch (error) {
+            report?.({...request, finalReplyOnly: true});
+            throw error;
+        }
         return retry;
     };
 }

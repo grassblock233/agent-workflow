@@ -22,3 +22,5 @@ Status: implemented
 ## Consequences
 
 任务可以从讨论或规格导入开始，在同一列表中定位执行和交付。统一任务列表新增一项查询契约。浏览器保存当前来源对应的图版本引用，生效内容由工作区文件和服务端修订校验决定。
+
+[历史快照：工作台跟随浏览器配色偏好](../../archived/feature/2026-12-02-workbench-browser-color-scheme.md)

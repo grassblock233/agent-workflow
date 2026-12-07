@@ -74,7 +74,7 @@ test('DeepSeek 区分最终回复、取消、传输错误和流不完整', async
     await assert.rejects(client(async () => new Response(null, {status: 503}))(request), {kind: 'transport'});
     await assert.rejects(client(async () => stream(event({content: 'partial'}, 'stop')))(request),
         (error: unknown) => error instanceof CompletionError && error.kind === 'invalid-response');
-    await assert.rejects(client(async () => stream(event({}, 'length'), '[DONE]'))(request), {kind: 'invalid-response'});
+    await assert.rejects(client(async () => stream(event({}, 'length'), '[DONE]'))(request), {kind: 'truncated'});
 });
 
 test('DeepSeek HTTP 400 保留结构化诊断，隐藏密钥，且不自动重试', async () => {

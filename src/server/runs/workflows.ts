@@ -1,9 +1,23 @@
 import type { WorkflowContext as Context } from './context.ts';
-import { agent, validate } from './diagram.ts';
+import { validate } from './diagram.ts';
 import { checkRoot, clean, commitWork, fastForward, git, head, integrate, tree, testCommands, files } from '../infrastructure/worktree.ts';
 import { insist, obj, list, str, texts, ident, Wait, Interrupted, message, scopedAnalysisVersion, type Agent, type NodeKind } from './types.ts';
 import type { Json } from '../workflow/index.ts';
 import {validQuestions} from '../../shared/conversation.ts';
+import { array, bool, field, object, ReplyFieldError, text } from './reply-contract.ts';
+
+const textField = <K extends string>(key: K) => (raw: Record<string, unknown>) => ({[key]: text(raw[key], key)}) as Record<K, string>;
+function optionalText(value: unknown, path: string) {
+  if (value === undefined) return '';
+  field(typeof value === 'string', path, '需要文本', value);
+  return value.trim();
+}
+const verdictFields = (raw: Record<string, unknown>) => {
+  const passed = bool(raw.passed, 'passed');
+  const issues = array(raw.issues, 'issues', text);
+  field(passed === !issues.length, 'passed', '审查结论与问题不一致', passed);
+  return {passed, issues, suggestions: array(raw.suggestions ?? [], 'suggestions', text)};
+};
 
 function group(c: Context, kind: NodeKind, agents: Agent[], links: {
   from: string;
@@ -36,31 +50,36 @@ type Line = {
   topic: string;
 };
 
-type DiscussionScope = 'simple' | 'complex';
 const reviewStandard = '只用用户明确要求、已确认决定和交付物正常使用所必需的条件判定阻塞。每个阻塞项说明对应要求、草案缺口和用户可观察的影响。可逆的实现偏好和非必要的精度放在建议中。';
 
-async function discuss(c: Context, pass: number, review: boolean, brief: unknown, scope?: DiscussionScope) {
+async function discuss(c: Context, pass: number, review: boolean, brief: unknown) {
+  const scope = c.r.graphVersion === scopedAnalysisVersion;
   const kind = review ? 'review_participant' : 'participant',
     host = review ? 'review_host' : 'host',
     k = `${pass}/${host}`,
     preset = fixed(c, kind);
-  const agendaContract = `列出待决议题，再按议程设计至少两种角色。${review ? '用短句写待核查的问题，不复述设计稿。' : '用短句写待决定的事项，不复述原需求。'}已有角色时沿用，id 用不同的英文字母开头标识。JSON 示例：{"topics":["离线时如何保存？"],"agents":[{"id":"ux","role":"体验顾问","prompt":"关注用户操作","task":"检查离线反馈"},{"id":"data","role":"数据顾问","prompt":"关注数据一致性","task":"检查离线保存"}]}`;
-  const agendaLimit = scope === 'simple' ? 1 : 4;
-  const agenda = await c.model(k + '/agenda', host, scope
-    ? `${agendaContract} 输出 ${scope === 'simple' ? '恰好 1 个统合议题和 2 位顾问' : '1–4 个议题和 2–3 位顾问'}。按交付风险组织议题，合并相关约束。角色的职责和提示词各写一句。${review ? reviewStandard : '优先解决影响交付物的选择，把容易调整的实现细节交给执行者。'}`
-    : agendaContract, {
+  const agendaContract = `列出待决议题，再按议程设计顾问角色。${review ? '用短句写待核查的问题，不复述设计稿。' : '用短句写待决定的事项，不复述原需求。'}已有角色时沿用，id 用不同的英文字母开头标识。每场 1–4 个议题、2–3 位顾问，每题最多 3 轮。按交付风险合并相关约束。顾问提示词要求给出判断依据、相关约束或风险和具体建议，避免空泛短答和冗长复述。${review ? reviewStandard : '优先解决影响交付物的选择。'}JSON 示例：{"topics":["离线时如何保存？"],"agents":[{"id":"ux","role":"体验顾问","prompt":"关注用户操作","task":"检查离线反馈"},{"id":"data","role":"数据顾问","prompt":"关注数据一致性","task":"检查离线保存"}]}`;
+  const {topics, actors} = await c.model(k + '/agenda', host,
+    agendaContract, {
     brief,
     preset
+  }, undefined, undefined, agenda => {
+    if (Array.isArray(agenda.topics) && agenda.topics.length > 4) {
+      throw new ReplyFieldError('topics', '议程最多 4 项，请合并相关事项', agenda.topics, true);
+    }
+    const topics = array(agenda.topics, 'topics', text);
+    field(topics.length > 0, 'topics', '议程为空', topics);
+    const actors = preset.length ? preset : array(agenda.agents, 'agents', (item, path) => {
+      const value = object(item, path);
+      const id = text(value.id, `${path}.id`);
+      try { ident(id); } catch { throw new ReplyFieldError(`${path}.id`, '顾问 ID 无效', value.id); }
+      return {id: `${review ? 'rev' : 'des'}${pass}_${id}`, role: text(value.role, `${path}.role`),
+        prompt: text(value.prompt, `${path}.prompt`), task: text(value.task, `${path}.task`)};
+    });
+    field(actors.length >= 2 && actors.length <= 3 && new Set(actors.map(a => a.id.toLowerCase())).size === actors.length,
+      'agents', '群聊须有 2–3 位不同顾问', actors);
+    return {topics, actors};
   });
-  const topics = texts(agenda.topics);
-  insist(topics.length, '议程为空');
-  insist(!scope || topics.length <= agendaLimit, `议程最多 ${agendaLimit} 项，请合并相关事项`);
-  const actors = preset.length ? preset : list(agenda.agents).map(agent).map(a => ({
-    ...a,
-    id: `${review ? 'rev' : 'des'}${pass}_${a.id}`
-  }));
-  insist(actors.length >= 2 && new Set(actors.map(a => a.id)).size === actors.length, '群聊至少需要两个不同角色');
-  insist(!scope || actors.length <= (scope === 'simple' ? 2 : 3), '议程提供的顾问数量超限');
   group(c, kind, actors, actors.flatMap(a => [{
     from: host,
     to: a.id
@@ -73,7 +92,7 @@ async function discuss(c: Context, pass: number, review: boolean, brief: unknown
       topic: string;
       conclusion: string;
     }[] = [];
-  const roundLimit = scope === 'simple' ? 1 : c.template.maxRoundsPerTopic;
+  const roundLimit = Math.min(3, c.template.maxRoundsPerTopic);
   for (const [i, topic] of topics.entries()) {
     let decision = '';
     let openIssue: {summary: string; options: string[]} | undefined;
@@ -93,40 +112,47 @@ async function discuss(c: Context, pass: number, review: boolean, brief: unknown
           })),
           ...(scope && openIssue ? {openIssue} : {})
         };
+      const savedRuling = c.pending(p + '/ruling');
       const selection = '按发言先后点名，只列输入中的角色 ID，不解释点名理由。JSON 示例：{"speakers":["角色ID"]}';
-      const selected = texts((await c.model(p + '/select', host, scope
-        ? `${selection} ${scope === 'simple' ? '两位顾问都必须点名，让后发言者回应前一位。' : '每轮至少点名两位顾问，以便交叉核对。'}`
-        : selection, input)).speakers);
-      insist(selected.length && new Set(selected).size === selected.length && selected.every(id => actors.some(a => a.id === id)), '点名必须来自本群且不重复');
-      insist(!scope || selected.length >= 2, '每轮至少需要两位顾问');
+      const selected = await c.model(p + '/select', host, scope ? `${selection} 每轮至少点名两位顾问，以便交叉核对。`
+        : selection, input, undefined, undefined, raw => {
+        const speakers = array(raw.speakers, 'speakers', text);
+        field(speakers.length >= (scope ? 2 : 1) && new Set(speakers).size === speakers.length &&
+          speakers.every(id => actors.some(a => a.id === id)), 'speakers', '点名必须来自本群且不重复，并满足最少人数', speakers);
+        return speakers;
+      });
       for (const id of selected) {
         const speech = '回应此议题和此前公开观点，返回 {text:"公开发言"}。';
         const said = await c.model(p + '/' + id, id, scope
           ? `${speech} 最多三句话，提出一个具体方案或关键缺口。有同轮发言时，先回应其观点，再补充能改变决定的信息。${review ? reviewStandard : ''}`
-          : speech, input);
+          : speech, input, undefined, undefined, textField('text'));
         const line = {
           topic,
           round,
           speaker: id,
-          text: str(said.text)
+          text: said.text
         };
         (scope ? turn : history).push(line);
       }
       const decisionContract = '判断分歧是否已解决。合并重复观点，不逐人转述发言。已收敛只写结论及必要条件；未收敛只写分歧与选择的影响，并列出至少两个可裁决的不同方案。JSON 示例：{"converged":false,"summary":"是否离线保存：本地暂存可离线编辑，但需要处理同步冲突。","options":["本地暂存后同步","仅在线保存"]}';
       const vote = await c.model(p + '/decide', host, scope
         ? `${decisionContract} 仅在需要用户选择且选项会实质改变交付时返回未收敛。能由明确要求判定的草案缺口直接记入结论。低风险偏好由主持人决定。结论、分歧和选项均用短句。${review ? reviewStandard : ''}`
-        : decisionContract, input);
-      insist(typeof vote.converged === 'boolean', '缺少收敛判断');
-      const summary = str(vote.summary);
+        : decisionContract, input, undefined, undefined, raw => {
+        const converged = bool(raw.converged, 'converged');
+        const summary = text(raw.summary, 'summary');
+        const options = raw.options === undefined ? undefined : array(raw.options, 'options', text);
+        if (!converged && scope && !savedRuling) field(validQuestions([{question: topic, options}]), 'options', '须提供不同的可裁决选项', options);
+        return {converged, summary, options};
+      });
+      const {summary} = vote;
       if (vote.converged) {
         decision = summary;
         break;
       }
-      if (scope && round < roundLimit) {
-        insist(validQuestions([{question: topic, options: vote.options}]), '未收敛议题须提供可裁决的选项');
-        openIssue = {summary, options: texts(vote.options)};
+      if (scope && round < roundLimit && !savedRuling) {
+        openIssue = {summary, options: vote.options!};
       }
-      if (round === roundLimit) {
+      if (round === roundLimit || savedRuling) {
         const question = `${topic}：${summary}`;
         const proposed = [{question, options:vote.options}];
         // Older cached decisions did not contain options. Offer the recorded
@@ -149,8 +175,9 @@ async function discuss(c: Context, pass: number, review: boolean, brief: unknown
         const wrap = await c.model(p + '/summary', host, '记录用户裁决，不得改变决定。只写决定及必要条件，不回顾讨论。JSON 示例：{"summary":"仅在线保存，断网时保留当前输入。"}', {
           ...input,
           decision
-        });
-        decision += '；' + str(wrap.summary);
+        }, undefined, undefined, textField('summary'));
+        decision += '；' + wrap.summary;
+        break;
       }
     }
     summaries.push({
@@ -177,19 +204,19 @@ export async function analysis(c: Context) {
     const brief = await c.model(`clarify/${pass}`, 'host', '整理需求；仅当关键信息缺失时使用 ask_user。直接问缺失信息，不复述原需求、已答问题或重复观点。工具参数示例：{"question":"断网时需要编辑吗？","items":[{"question":"断网时需要编辑吗？","options":["需要","不需要"]}]}。简报保留目标、已答决定、约束和未决事项。JSON 示例：{"brief":"需要离线编辑；同步冲突策略待定。"}', {
       text: c.r.input.text,
       rounds
-    });
+    }, undefined, undefined, textField('brief'));
     const facts = {
       text: c.r.input.text,
-      brief: str(brief.brief),
+      brief: brief.brief,
       previous: rounds,
       answers: c.publicAnswers()
     };
     c.stage('discuss' + pass, 'discussing', pass);
     const discussion = await discuss(c, pass, false, facts);
-    const draft = str((await c.model(`draft/${pass}`, 'host', '撰写含目标、非目标、设计决定、约束和验收结果的规格。合并重复表述，保留完整规格，不受讨论摘要长度限制。JSON 示例：{"markdown":"# 设计规格\\n\\n完整 Markdown 正文"}', {
+    const {markdown: draft} = await c.model(`draft/${pass}`, 'host', '撰写含目标、非目标、设计决定、约束和验收结果的规格。合并重复表述，保留完整规格，不受讨论摘要长度限制。JSON 示例：{"markdown":"# 设计规格\\n\\n完整 Markdown 正文"}', {
       ...facts,
       discussion
-    })).markdown);
+    }, undefined, undefined, textField('markdown'));
     c.stage('review' + pass, 'reviewing', pass);
     const review = await discuss(c, pass, true, {
       draft,
@@ -200,9 +227,8 @@ export async function analysis(c: Context) {
       draft,
       review,
       discussion
-    });
-    const issues = texts(verdict.issues);
-    insist(verdict.passed === (issues.length === 0), '审查结论与问题不一致');
+    }, undefined, undefined, verdictFields);
+    const {issues} = verdict;
     if (issues.length) {
       rounds.push({
         brief,
@@ -236,26 +262,21 @@ async function scopedAnalysis(c: Context) {
   let revision: {draft: string; issues: string[]; userGuidance?: string} | undefined;
   for (let pass = 1;; pass++) {
     c.stage('clarify' + pass, 'clarifying', pass);
-    const briefing = await c.model(`clarify/${pass}`, 'host', '整理需求。简报归纳目标、约束、已确认决定和未决事项。只有缺失信息会改变交付结果时才使用 ask_user。工具参数示例：{"question":"断网时需要编辑吗？","items":[{"question":"断网时需要编辑吗？","options":["需要","不需要"]}]}。单一交付物、目标明确、实现选择可逆时为 simple。只有多个交付物、外部系统或相互冲突的约束确实需要独立讨论时才用 complex。修订时只澄清尚未解决的阻塞项。JSON 示例：{"brief":"单页展示鹈鹕骑自行车。","scope":"simple"}', {
+    const {brief} = await c.model(`clarify/${pass}`, 'host', '整理需求。简报归纳目标、约束、已确认决定和未决事项。只有缺失信息会改变交付结果时才使用 ask_user。工具参数示例：{"question":"断网时需要编辑吗？","items":[{"question":"断网时需要编辑吗？","options":["需要","不需要"]}]}。修订时只澄清尚未解决的阻塞项。JSON 示例：{"brief":"单页展示鹈鹕骑自行车。"}', {
       ...facts(),
       revision
-    });
-    const brief = str(briefing.brief);
-    insist(briefing.scope === 'simple' || briefing.scope === 'complex', '需求澄清须给出讨论规模');
-    const scope = briefing.scope;
+    }, undefined, undefined, textField('brief'));
     c.stage('discuss' + pass, 'discussing', pass);
-    const design = await discuss(c, pass, false, {...facts(), brief, issues: revision?.issues}, scope);
-    const draft = str((await c.model(`draft/${pass}`, 'host', '撰写可直接交接的 Markdown 规格。保留用户明确要求和裁决，用可观察结果描述验收。可逆的实现选择交给执行者。按需求规模控制篇幅，简单需求用短条目写清目标、交付和验收。若有上一稿，只修复仍未解决的阻塞项并保持其他已定事项。JSON 示例：{"markdown":"# 设计规格\\n\\n## 交付\\n单页展示正在骑自行车的鹈鹕。"}', {
+    const design = await discuss(c, pass, false, {...facts(), brief, issues: revision?.issues});
+    const {markdown: draft} = await c.model(`draft/${pass}`, 'host', '撰写可直接交接的 Markdown 规格。保留用户明确要求和裁决，用可观察结果描述验收。可逆的实现选择交给执行者。若有上一稿，只修复仍未解决的阻塞项并保持其他已定事项。JSON 示例：{"markdown":"# 设计规格\\n\\n## 交付\\n单页展示正在骑自行车的鹈鹕。"}', {
       ...facts(), brief, decisions: design.summaries, revision
-    })).markdown);
+    }, undefined, undefined, textField('markdown'));
     c.stage('review' + pass, 'reviewing', pass);
-    const review = await discuss(c, pass, true, {...facts(), draft}, scope);
+    const review = await discuss(c, pass, true, {...facts(), draft});
     const verdict = await c.model(`verdict/${pass}`, 'review_host', `独立审查草案。结合审查结论逐项核对需求。${reviewStandard} issues 仅列阻塞项，每项一句。suggestions 记录可选建议。通过时 issues 必须为空。JSON 示例：{"passed":false,"issues":["用户要求离线打开，草案依赖远程图片，断网时看不到插画。"],"suggestions":[]}`, {
       ...facts(), draft, decisions: review.summaries
-    });
-    const issues = texts(verdict.issues);
-    if (verdict.suggestions !== undefined) texts(verdict.suggestions);
-    insist(verdict.passed === (issues.length === 0), '审查结论与问题不一致');
+    }, undefined, undefined, verdictFields);
+    const {issues} = verdict;
     if (!issues.length) {
       publishAnalysis(c, draft);
       return;
@@ -294,10 +315,39 @@ function missingTask(task: Record<string, unknown>) {
   return task.task == null || typeof task.task === 'string' && !task.task.trim();
 }
 
-function plannedTask(value: unknown) {
-  const task = obj(value);
-  const a = agent(missingTask(task) ? {...task, task: task.prompt} : task);
-  return {...a, deps: texts(task.deps).map(ident)};
+function replyId(value: unknown, path: string) {
+  try { return ident(value); }
+  catch { throw new ReplyFieldError(path, '需要以英文字母开头的有效 ID', value); }
+}
+
+function plannedTask(value: unknown, path: string) {
+  const task = object(value, path);
+  return {id: replyId(task.id, `${path}.id`), role: text(task.role, `${path}.role`),
+    prompt: text(task.prompt, `${path}.prompt`), task: text(missingTask(task) ? task.prompt : task.task, `${path}.task`),
+    deps: array(task.deps, `${path}.deps`, replyId)};
+}
+
+function requiredTexts(value: unknown, path: string) {
+  const values = array(value, path, text);
+  field(values.length > 0, path, '至少需要一项验收条件', value);
+  return values;
+}
+
+function plannedFields(raw: Record<string, unknown>, preset: boolean) {
+  const checks = requiredTexts(raw.checks, 'checks');
+  const tasks = preset ? [] : array(raw.tasks, 'tasks', plannedTask);
+  if (!preset) field(tasks.length > 0, 'tasks', '至少需要一项任务', tasks);
+  const ids = new Set(tasks.map(task => task.id.toLowerCase()));
+  field(ids.size === tasks.length, 'tasks', '任务 ID 重复', tasks);
+  tasks.forEach((task, i) => field(new Set(task.deps).size === task.deps.length &&
+    task.deps.every(id => id !== task.id && tasks.some(dep => dep.id === id)), `tasks[${i}].deps`, '依赖必须是不重复的同轮前置任务', task.deps));
+  const done = new Set<string>();
+  while (done.size < tasks.length) {
+    const next = tasks.find(task => !done.has(task.id) && task.deps.every(dep => done.has(dep)));
+    field(next, 'tasks', '任务依赖不能成环', tasks);
+    done.add(next.id);
+  }
+  return {checks, tasks};
 }
 
 export function canRecoverPlanReply(reply: unknown) {
@@ -305,15 +355,14 @@ export function canRecoverPlanReply(reply: unknown) {
     const plan = obj(reply);
     const tasks = list(plan.tasks);
     if (!texts(plan.checks).length || !tasks.some(task => missingTask(obj(task)))) return false;
-    const parsed = tasks.map(plannedTask);
-    const ids = new Set(parsed.map(task => task.id));
-    return ids.size === parsed.length && parsed.every(task => task.deps.every(id => ids.has(id)));
+    plannedFields(plan, false);
+    return true;
   } catch {
     return false;
   }
 }
 
-function planTasks(c: Context, raw: unknown, round: number) {
+function planTasks(c: Context, planned: Task[], round: number) {
   const preset = round === 1 ? fixed(c, 'executor') : [];
   let tasks: Task[];
   if (preset.length) tasks = preset.map(a => ({
@@ -321,13 +370,12 @@ function planTasks(c: Context, raw: unknown, round: number) {
     deps: c.template.edges.filter(e => e.to === a.id && preset.some(p => p.id === e.from)).map(e => e.from)
   }));
   else {
-    tasks = list(raw).map(plannedTask).map(a => ({
+    tasks = planned.map(a => ({
       ...a,
       id: `r${round}_${a.id}`,
       deps: a.deps.map(id => `r${round}_${id}`)
     }));
   }
-  insist(tasks.length && new Set(tasks.map(t => t.id)).size === tasks.length, '任务为空或重复');
   const links = tasks.flatMap(t => [...(t.deps.length ? t.deps : ['planner']).map(from => ({
     from,
     to: t.id
@@ -393,7 +441,7 @@ async function prepare(c: Context, key: string, base: string, parents: string[])
           cwd: dir,
           write: true,
           conflicts: paths
-        }, 'resolve');
+        }, 'resolve', raw => ({resolved: bool(raw.resolved, 'resolved'), reason: text(raw.reason, 'reason')}));
         if (resolution.resolved === true) {
           const done = await c.effect(step + '/resolve-commit', () => {
             for (const path of paths) {
@@ -416,7 +464,7 @@ async function prepare(c: Context, key: string, base: string, parents: string[])
             continue;
           }
         }
-        conflict = str(resolution.reason);
+        conflict = resolution.reason;
       }
       for (let retry = 0;; retry++) {
         c.ask(`${key}/conflict/${i}/${retry}`, {
@@ -452,15 +500,14 @@ export async function execution(c: Context) {
       };
     c.stage(k + '/plan', round === 1 ? 'planning' : 'repairing', round);
     const prepared = round === 1 && c.preparedChecks();
-    const plan = prepared ? {checks: prepared} : await c.model(k + '/plan', 'planner', '结合规格、已有任务和审查问题编排；阻塞时用 ask_user。只安排完成规格和解决审查阻塞项所需的任务。沿用已确定的验收条件，仅补充规格所需的缺项。每项任务必填非空 id、role、prompt 和 task，prompt 写简短角色指令，task 写清工作边界与交付结果，不复述整份规格。id 使用英文字母开头，deps 只列同轮前置任务的 id，依赖不得成环。JSON 示例：{"checks":["页面可离线打开"],"tasks":[{"id":"page","role":"实现者","prompt":"按规格实现","task":"创建可离线打开的单页","deps":[]}]}。', {
+    const preset = round === 1 ? fixed(c, 'executor') : [];
+    const plan = prepared ? {checks: prepared, tasks: []} : await c.model(k + '/plan', 'planner', '结合规格、已有任务和审查问题编排；阻塞时用 ask_user。只安排完成规格和解决审查阻塞项所需的任务。沿用已确定的验收条件，仅补充规格所需的缺项。每项任务必填非空 id、role、prompt 和 task。给执行 Agent 的 prompt 要写清职责、边界和预期交付，要求适度说明结论和依据；task 写清工作边界与交付结果，不复述整份规格。id 使用英文字母开头，deps 只列同轮前置任务的 id，依赖不得成环。JSON 示例：{"checks":["页面可离线打开"],"tasks":[{"id":"page","role":"实现者","prompt":"按规格实现离线单页并简述验证依据","task":"创建可离线打开的单页","deps":[]}]}。', {
       ...common,
       feedback,
       required: [...required],
-      preset: round === 1 ? fixed(c, 'executor') : []
-    }, undefined, 'plan');
-    const checks = texts(plan.checks);
-    insist(checks.length, '缺少整体验收条件');
-    checks.forEach(s => required.add(s));
+      preset
+    }, undefined, 'plan', raw => plannedFields(raw, preset.length > 0));
+    plan.checks.forEach(s => required.add(s));
     const tasks = planTasks(c, plan.tasks, round),
       results = new Map<string, {
         commit: string;
@@ -484,16 +531,19 @@ export async function execution(c: Context) {
         }, {
           cwd: dir,
           write: true
-        }, 'execute');
-        const added = texts(reply.checks);
-        insist(added.length, '缺少任务验收条件');
-        const summary = str(reply.summary),
+        }, 'execute', raw => {
+          const unchanged = (c.value<string>(key + '/commit') ?? head(dir)) === before && clean(dir);
+          if (unchanged) insist(c.value(key + '/inspected') || c.value(key + '/evidence'),
+            '任务没有变更或可验证的无变更说明：' + t.id);
+          const noChangeReason = optionalText(raw.noChangeReason, 'noChangeReason') || c.value<string>(key + '/no-change-reason');
+          if (unchanged) field(noChangeReason, 'noChangeReason', '任务未提供可复核的 noChangeReason', raw.noChangeReason);
+          return {summary: text(raw.summary, 'summary'), checks: requiredTexts(raw.checks, 'checks'), noChangeReason};
+        });
+        const {summary, checks: added} = reply,
           commit = await c.effect(key + '/commit', () => commitWork(dir));
         if (commit === before) {
           insist(c.value(key + '/inspected') || c.value(key + '/evidence'), '任务没有变更或可验证的无变更说明：' + t.id);
-          if (typeof reply.noChangeReason !== 'string' || !reply.noChangeReason.trim()) {
-            await c.repairNoChangeReason(key, t.id, t.task, summary, added);
-          }
+          insist(reply.noChangeReason, '任务未提供可复核的 noChangeReason：' + t.id);
         }
         return {
           id: t.id,
@@ -519,8 +569,8 @@ export async function execution(c: Context) {
       ...common,
       entries,
       checks: [...required]
-    }, undefined, 'summary');
-    const summary = str(merged.summary);
+    }, undefined, 'summary', textField('summary'));
+    const {summary} = merged;
     const candidate = head(dir);
     if (!c.value(k + '/merged')) {
       if (c.value(k + '/publishing')) {
@@ -557,29 +607,24 @@ export async function execution(c: Context) {
     }, {
       cwd: reviewDir,
       write: false
-    }, 'inspection');
-    const rows = list(inspection.items).map(v => {
-      const row = obj(v);
-      insist(typeof row.passed === 'boolean', '无效审查结论');
-      return {
-        check: str(row.check),
-        passed: row.passed,
-        evidence: str(row.evidence)
-      };
-    });
-    const issues = texts(inspection.issues);
-    const suggestions = texts(inspection.suggestions ?? []);
+    }, 'inspection', raw => ({rows: array(raw.items, 'items', (value, path) => {
+      const row = object(value, path);
+      return {check: text(row.check, `${path}.check`), passed: bool(row.passed, `${path}.passed`),
+        evidence: text(row.evidence, `${path}.evidence`)};
+    }), issues: array(raw.issues, 'issues', text), suggestions: array(raw.suggestions ?? [], 'suggestions', text),
+      noTestsReason: optionalText(raw.noTestsReason, 'noTestsReason')}));
+    const {rows, issues, suggestions, noTestsReason} = inspection;
     for (const check of required) if (rows.filter(r => r.check === check && r.passed).length !== 1 || rows.some(r => r.check === check && !r.passed)) issues.push('未通过或未验证：' + check);
     const evidence = Object.values(c.value<Record<string, Json>>(reviewKey + '/evidence') ?? {});
     for (const command of commands) if (!evidence.some(v => obj(v).command === command && obj(v).ok === true)) issues.push('必要测试未成功运行：' + command);
-    if (evidence.length ? evidence.some(v => !obj(v).ok) : c.value(reviewKey + '/test-requested') || !String(inspection.noTestsReason ?? '').trim()) issues.push('缺少成功的测试记录或无适用测试的替代证据');
+    if (evidence.length ? evidence.some(v => !obj(v).ok) : c.value(reviewKey + '/test-requested') || !noTestsReason) issues.push('缺少成功的测试记录或无适用测试的替代证据');
     const review = {
       reviewedCommit: commit,
       verdict: issues.length ? 'failed' : 'passed',
       items: rows,
       issues,
       evidence,
-      noTestsReason: String(inspection.noTestsReason ?? '')
+      noTestsReason
     };
     if (c.r.round === round) c.update(r => {
       r.review = {...review, suggestions};

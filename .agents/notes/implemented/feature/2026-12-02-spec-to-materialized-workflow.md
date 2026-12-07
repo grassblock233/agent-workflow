@@ -32,3 +32,5 @@ Markdown 支持 UTF-8 与带 BOM 的 UTF-16；按 JSON 请求的实际字节数�
 ## Testing
 
 `npm test` 覆盖 BOM 导入、无 Git 编排、依赖和返工边、节点回读、外部修改冲突、布局与规格绑定；`npm run build` 检查前后端契约。
+
+[历史快照：工作台画布节点拖动](../../archived/bug-fix/2026-12-02-workbench-node-drag.md)

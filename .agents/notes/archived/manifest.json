@@ -2,7 +2,9 @@
   "version": 1,
   "files": {
     "archived/architecture/2026-12-02-native-workspace-picker.md": "sha256:adfd9c59d57046746a1bdd4716f189947ad8be33a66c06342f95d5281f24b59e",
+    "archived/bug-fix/2026-12-02-workbench-node-drag.md": "sha256:3873673d2b9e35e1dccf1685b5f956986f9a713dbf7cdc31942a9525bb945a66",
     "archived/feature/2026-11-30-canvas-layout-and-task-review.md": "sha256:d2bff0c5deb5360ccd0992f462f05fb8f1a83c6d1dcb1f6892c71a64e11a0916",
-    "archived/feature/2026-12-01-remove-coverage-page.md": "sha256:a66b929ccba40021d6cff84d02f571b5efc35679086e737c06905f4749a12c85"
+    "archived/feature/2026-12-01-remove-coverage-page.md": "sha256:a66b929ccba40021d6cff84d02f571b5efc35679086e737c06905f4749a12c85",
+    "archived/feature/2026-12-02-workbench-browser-color-scheme.md": "sha256:c2c5a5689d8330de5868b2fbd446c5def42fffcc4b454a6307e837831e549a4d"
   }
 }

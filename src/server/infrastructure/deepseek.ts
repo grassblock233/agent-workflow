@@ -81,17 +81,17 @@ export function createDeepSeekClient(options: {
     const correlationId = crypto.randomUUID();
     const ids = {runId: diagnosticContext?.runId, step: diagnosticContext?.stepKey,
       correlationId: diagnosticContext?.correlationId ?? correlationId, callId: crypto.randomUUID()};
+    const requestMaxTokens = modelOptions?.maxTokens === undefined || maxTokens === undefined
+      ? modelOptions?.maxTokens ?? maxTokens : Math.min(maxTokens, modelOptions.maxTokens);
+    const workflowReply = diagnosticContext?.runKind === 'analysis' || diagnosticContext?.runKind === 'execution';
     const metadata = {...diagnosticContext, model, jsonObject: !!jsonObject, finalReplyOnly: !!finalReplyOnly,
       tools: tools.map(tool => tool.function.name), messageCount: messages.length,
       inputCharacters: messages.reduce((sum, message) => sum + (typeof message.content === 'string' ? message.content.length : 0), 0),
-      maxTokens: modelOptions?.maxTokens ?? maxTokens};
+      maxTokens: requestMaxTokens};
     diagnosticLog?.write('DEBUG', `开始调用模型 ${model}`, ids, metadata);
     try {
       signal.throwIfAborted();
       const requestThinking = modelOptions?.thinking ?? thinking;
-      const requestMaxTokens = modelOptions?.maxTokens === undefined || maxTokens === undefined
-        ? modelOptions?.maxTokens ?? maxTokens
-        : Math.min(maxTokens, modelOptions.maxTokens);
       const response = await send(endpoint, {
         method: "POST",
         headers: {
@@ -120,16 +120,19 @@ export function createDeepSeekClient(options: {
         );
       }
       const {completion: result, finishReason} = await readCompletion(response, signal, onText, jsonObject,
-        (content, usage) => diagnosticLog?.write('TRACE', '模型输出达到长度上限', ids, {finishReason: 'length', usage, modelText: content}));
+        (content, usage) => diagnosticLog?.write('TRACE', '模型输出达到长度上限', ids, {
+          finishReason: 'length', usage, outputCharacters: content.length, ...(workflowReply ? {} : {modelText: content})
+        }));
       signal.throwIfAborted();
       diagnosticLog?.write('DEBUG', `模型 ${model} 调用完成，耗时 ${Date.now() - started} 毫秒`, ids);
       diagnosticLog?.write('TRACE', '模型回复与结束原因', ids, {
-        finishReason, usage: result.usage, modelText: result.message.content
+        finishReason, usage: result.usage, outputCharacters: result.message.content?.length,
+        ...(workflowReply ? {} : {modelText: result.message.content})
       });
       if (diagnosticLog && result.kind === 'tools') {
         for (const call of result.message.tool_calls) {
           diagnosticLog.write('TRACE', `模型提出调用工具 ${call.function.name}`,
-            {...ids, callId: call.id}, {arguments: toolArguments(call.function.arguments)});
+            {...ids, callId: call.id}, workflowReply ? undefined : {arguments: toolArguments(call.function.arguments)});
         }
       }
       return result;
@@ -141,11 +144,12 @@ export function createDeepSeekClient(options: {
       const outcome = retry ? '请求失败，将自动重试' : error.kind === 'cancelled' ? '调用已取消' : '调用失败';
       diagnosticLog?.write(retry ? 'WARN' : error.kind === 'cancelled' ? 'INFO' : 'ERROR',
         `模型 ${model} ${outcome}，耗时 ${Date.now() - started} 毫秒`, ids,
-        {httpStatus: error.httpStatus, error: logError(error)});
+        {...metadata, category: error.kind, httpStatus: error.httpStatus, ...(workflowReply ? {} : {error: logError(error)})});
       throw error;
     }
   }
   return async request => {
+    if (request.noTransportRetry) return complete(request);
     try {
       return await complete(request, true);
     } catch (error) {
@@ -288,7 +292,7 @@ async function readCompletion(
   if (!done) invalid("模型流缺少结束标记");
   if (finish === "length") {
     onTruncated?.(content, usage);
-    invalid("模型输出被截断，请检查步骤的输出预算和 MODEL_MAX_TOKENS。本次请求不会自动重发。");
+    throw new CompletionError('truncated', '模型输出被截断，请检查 MODEL_MAX_TOKENS。本次请求不会自动重发。');
   }
   const assistant = {
     role: "assistant" as const,

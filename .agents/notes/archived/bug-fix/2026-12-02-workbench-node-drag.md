@@ -1,6 +1,7 @@
 # Agent Note: 工作台画布节点拖动
 
 Status: implemented
+Archived: 2026-12-07
 
 ## Problem
 

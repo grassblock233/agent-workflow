@@ -15,3 +15,11 @@ export function loadConfig(root = projectRoot, env: NodeJS.ProcessEnv = process.
     const dataPath = env.DATA_PATH === ':memory:' ? ':memory:' : resolve(root, env.DATA_PATH || 'data/weave.sqlite');
     return {port, dataPath};
 }
+export function modelOutputBudget(raw = process.env.MODEL_MAX_TOKENS) {
+  if (raw === undefined) return 32_768;
+  const value = Number(raw);
+  if (!/^\d+$/.test(raw.trim()) || !Number.isSafeInteger(value) || value < 1 || value > 393_216) {
+    throw new Error('MODEL_MAX_TOKENS 必须是 1–393216 的整数');
+  }
+  return value;
+}
