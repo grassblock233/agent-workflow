@@ -228,6 +228,7 @@ export default function ExecutionStage({runId, live, workspacePath, visible = tr
     useEffect(() => { if (status) onStatusChange(); }, [status, phase, onStatusChange]);
     const [view, setView] = useState<'graph' | 'delivery'>('graph');
     const [busy, setBusy] = useState(false);
+    const [autoApprove, setAutoApprove] = useState(false);
     const [notice, setNotice] = useState<{text: string; error?: boolean}>();
     const [selected, setSelected] = useState<string>();
     const [selectedLink, setSelectedLink] = useState<string>();
@@ -251,6 +252,41 @@ export default function ExecutionStage({runId, live, workspacePath, visible = tr
     const canvas = useRef<HTMLDivElement>(null);
     const detail = useRef<HTMLElement>(null);
     const operation = useRef(false);
+    const autoApprovalRequests = useRef(new Set<string>());
+    const autoApprovalRun = useRef<string | undefined>(undefined);
+    useEffect(() => {
+        autoApprovalRun.current = undefined;
+        if (!runId) {
+            setAutoApprove(false);
+            return;
+        }
+        try {
+            const enabled = sessionStorage.getItem(`weave-auto-approve/${runId}`) === 'true';
+            setAutoApprove(enabled);
+            autoApprovalRun.current = runId;
+        } catch {
+            setAutoApprove(false);
+            autoApprovalRun.current = runId;
+        }
+        autoApprovalRequests.current.clear();
+    }, [runId]);
+    useEffect(() => {
+        if (!autoApprove || autoApprovalRun.current !== runId) return;
+        const requests = (live.snapshot?.questions ?? []).filter(question => question.kind === 'tool_approval');
+        for (const request of requests) {
+            if (autoApprovalRequests.current.has(request.id)) continue;
+            autoApprovalRequests.current.add(request.id);
+            void api.answer(request, {allow: true}).then(() => live.refresh()).catch(error => {
+                autoApprovalRequests.current.delete(request.id);
+                if (error instanceof ApiError && error.status === 409) {
+                    live.refresh();
+                    return;
+                }
+                setNotice({text: `自动审批失败：${error instanceof Error ? error.message : String(error)}`, error: true});
+                live.refresh();
+            });
+        }
+    }, [autoApprove, live.snapshot, runId]);
     const snapshot = live.snapshot;
     const baseline = useMemo(() => snapshot?.run.specRef ? copyRuntimeGraph(snapshot, snapshot.run.specRef) : undefined, [snapshot]);
     const editingDraft = activeRound === 1 ? draft : undefined;
@@ -481,6 +517,22 @@ export default function ExecutionStage({runId, live, workspacePath, visible = tr
                     </>}
                 </div>}
                 <div className="exec-flow-surface">
+                    {!editingDraft && <div className={`exec-auto-approval${autoApprove ? ' is-enabled' : ''}`}>
+                        <button type="button" className="exec-auto-approval-toggle" aria-pressed={autoApprove}
+                            onClick={() => {
+                                const enabled = !autoApprove;
+                                setAutoApprove(enabled);
+                                autoApprovalRun.current = runId;
+                                if (runId) {
+                                    try { sessionStorage.setItem(`weave-auto-approve/${runId}`, String(enabled)); }
+                                    catch { /* Storage is optional. */ }
+                                }
+                            }}>
+                            <span className="exec-auto-approval-switch" aria-hidden="true"><i/></span>
+                            <span>{autoApprove ? '自动审批已开启' : '允许自动审批'}</span>
+                        </button>
+                        <p>按下这个按钮将自动审批所有工具请求</p>
+                    </div>}
                     {built.nodes.length ? <ReactFlow<Card, ExecutionLink>
                         key={activeRound}
                         defaultNodes={nodes}

@@ -497,6 +497,41 @@ test('新默认简单需求用十三步完成两场互相回应的群聊并发�
   assert.equal(conversation.draft, undefined);
 });
 
+test('需求简报误把 ask_user 参数当作普通 JSON 时向用户澄清并继续', async t => {
+  const root = folder(t), db = new Records(':memory:');
+  t.after(() => db.db.close());
+  const {model: workflowModel, draft} = analysisFixture('simple');
+  const question = '这个杭州介绍网页的读者是谁，内容侧重哪一类？';
+  const items = [{question, options: ['中文游客向：景点、美食、交通攻略', '中文文化向：历史、诗词、人文风物']}];
+  let normalized = false;
+  const model: Complete = async request => {
+    const prompt = String(request.messages[0].content);
+    if (prompt.includes('整理需求。简报归纳目标、约束')) return reply({question, items});
+    if (prompt.includes('根据需求和用户对补充问题的回答')) {
+      normalized = true;
+      const input = JSON.parse(String(request.messages[1].content));
+      assert.equal(input.clarification.question, question);
+      assert.match(String(input.clarification.answer), /中文游客向/);
+      return reply({brief: '面向中文游客，介绍杭州景点与交通。', scope: 'simple'});
+    }
+    return workflowModel(request);
+  };
+  const service = new Service(db, model);
+  const {workspaceId} = service.bind(root);
+  const {runId} = service.start({workspaceId, kind: 'analysis', input: {text: '写一个介绍杭州的 HTML 网页'}});
+
+  assert.equal((await wait(service, runId)).status, 'waiting');
+  const [pending] = service.questions(runId);
+  assert.equal(pending.question, question);
+  assert.deepEqual(pending.items, items);
+  service.answer(runId, pending.id, [{option: 0}]);
+
+  const done = await wait(service, runId);
+  assert.equal(done.phase, 'published', done.error);
+  assert.equal(normalized, true);
+  assert.equal(readSpec(db, workspaceId, root, done.specRef!), draft);
+});
+
 test('复杂需求保留议题结论，完整发言留在会话中', async t => {
   const root = folder(t), db = new Records(':memory:');
   t.after(() => db.db.close());

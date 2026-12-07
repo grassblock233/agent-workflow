@@ -10,6 +10,8 @@ Status: proposed
 
 当前默认 scoped 分析的单次输出上限为：普通步骤 768、议程/裁决/澄清 2,048、草案 6,144；输入上限是序列化消息的 64,000 个 UTF-16 代码单元，不是 token 数。执行的单次输出上限为：规划 16,384、执行/冲突解决 32,768、汇总 2,048、独立审查 24,576；阶段上限也作用于工具往返，DeepSeek 适配器取阶段值和已配置全局 `MODEL_MAX_TOKENS` 中较小的值。`finish_reason: length` 已会令请求失败，即使正文能解析为 JSON；目前在适配层归入通用 `invalid-response`，宿主失败快照也不能稳定保留这一具体分类。额度限制不等于精简指令，更不等于业务字段校验。
 
+需求澄清返回普通 `{question, items}` JSON、而非 `ask_user` 工具调用的具体故障已由[澄清回复兼容修复](../../implemented/bug-fix/2026-12-07-scoped-analysis-plain-clarification-reply.md)处理。其余通用字段契约校验、最终回复修复和恢复问题仍属于本提案范围。
+
 ## Proposal
 
 本提案接续[原模型输出契约恢复提案](2026-12-06-model-output-contract-recovery.md)，完整接管其字段契约、恢复和诊断议题；原稿保留为历史参考，不再作为并行实施依据。与原稿不同，本次不新增执行输入预算、不改变现有输出/输入上限或思考模式、不改 HTTP API 和前端、不做数据库格式迁移。两条业务流由 `workflows.ts` 编排，`WorkflowHost` 在这里负责单次 Agent 调用及其工具往返；不依赖通用宿主的动态编排功能实现本修复。

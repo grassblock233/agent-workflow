@@ -372,6 +372,29 @@ a { color: inherit; text-decoration: none; }
 .exec-body { flex: 1; min-height: 0; display: flex; }
 .exec-canvas { position: relative; display: flex; flex-direction: column; flex: 1; min-width: 0; background: #f7faf9; }
 .exec-flow-surface { position: relative; flex: 1; min-height: 0; }
+.exec-auto-approval {
+    position: absolute; z-index: 5; top: 12px; right: 14px; display: grid; gap: 4px;
+    max-width: min(310px, calc(100% - 28px)); padding: 8px 10px; border: 1px solid var(--tasks-line);
+    border-radius: 9px; background: rgba(255, 255, 255, .96); box-shadow: 0 2px 8px rgba(16, 40, 36, .1);
+}
+.exec-auto-approval-toggle {
+    display: inline-flex; align-items: center; gap: 8px; padding: 0; border: 0; background: transparent;
+    color: var(--tasks-ink-2); font-size: 12px; font-weight: 650; text-align: left; cursor: pointer;
+}
+.exec-auto-approval-toggle:focus-visible { outline: 2px solid var(--tasks-accent); outline-offset: 3px; border-radius: 4px; }
+.exec-auto-approval-toggle:active .exec-auto-approval-switch { transform: scale(.96); }
+.exec-auto-approval-switch {
+    width: 30px; height: 17px; flex: none; padding: 2px; border-radius: 999px; background: #aab8b5;
+    transition: background-color 150ms ease-out, transform 120ms ease-out;
+}
+.exec-auto-approval-switch i {
+    display: block; width: 13px; height: 13px; border-radius: 50%; background: #fff;
+    box-shadow: 0 1px 2px rgba(0, 0, 0, .18); transition: transform 150ms ease-out;
+}
+.exec-auto-approval.is-enabled { border-color: #9acbbb; background: rgba(245, 252, 247, .97); }
+.exec-auto-approval.is-enabled .exec-auto-approval-switch { background: #21834f; }
+.exec-auto-approval.is-enabled .exec-auto-approval-switch i { transform: translateX(13px); }
+.exec-auto-approval p { padding-left: 38px; color: #8a9996; font-size: 10.5px; line-height: 1.35; }
 .exec-canvas-toolbar {
     display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 7px 12px;
     border-bottom: 1px solid var(--tasks-line); background: #fff;

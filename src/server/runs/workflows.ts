@@ -236,10 +236,23 @@ async function scopedAnalysis(c: Context) {
   let revision: {draft: string; issues: string[]; userGuidance?: string} | undefined;
   for (let pass = 1;; pass++) {
     c.stage('clarify' + pass, 'clarifying', pass);
-    const briefing = await c.model(`clarify/${pass}`, 'host', '整理需求。简报归纳目标、约束、已确认决定和未决事项。只有缺失信息会改变交付结果时才使用 ask_user。工具参数示例：{"question":"断网时需要编辑吗？","items":[{"question":"断网时需要编辑吗？","options":["需要","不需要"]}]}。单一交付物、目标明确、实现选择可逆时为 simple。只有多个交付物、外部系统或相互冲突的约束确实需要独立讨论时才用 complex。修订时只澄清尚未解决的阻塞项。JSON 示例：{"brief":"单页展示鹈鹕骑自行车。","scope":"simple"}', {
+    let briefing = await c.model(`clarify/${pass}`, 'host', '整理需求。简报归纳目标、约束、已确认决定和未决事项。只有缺失信息会改变交付结果时才使用 ask_user。需要提问时必须调用 ask_user 工具，不能把工具参数当作普通 JSON 回复。工具参数示例：{"question":"断网时需要编辑吗？","items":[{"question":"断网时需要编辑吗？","options":["需要","不需要"]}]}。单一交付物、目标明确、实现选择可逆时为 simple。只有多个交付物、外部系统或相互冲突的约束确实需要独立讨论时才用 complex。修订时只澄清尚未解决的阻塞项。JSON 示例：{"brief":"单页展示鹈鹕骑自行车。","scope":"simple"}', {
       ...facts(),
       revision
     });
+    if ((typeof briefing.brief !== 'string' || !briefing.brief.trim() || !['simple', 'complex'].includes(String(briefing.scope))) &&
+      typeof briefing.question === 'string' && briefing.question.trim() && validQuestions(briefing.items)) {
+      const question = briefing.question.trim();
+      const answer = c.ask(`clarify/${pass}/plain-question`, {
+        kind: 'business',
+        agentId: 'host',
+        question,
+        items: briefing.items
+      });
+      briefing = await c.model(`clarify/${pass}/after-question`, 'host',
+        '根据需求和用户对补充问题的回答，返回需求简报 brief 与讨论规模 scope。brief 归纳目标、约束、已确认决定和未决事项。scope 只能是 simple 或 complex。用户回答是事实，不要重复提问。不得把 question/items 作为普通回复。JSON 示例：{"brief":"单页介绍杭州，面向中文游客并突出景点和交通。","scope":"simple"}',
+        {...facts(), clarification: {question, answer}, revision});
+    }
     const brief = str(briefing.brief);
     insist(briefing.scope === 'simple' || briefing.scope === 'complex', '需求澄清须给出讨论规模');
     const scope = briefing.scope;
