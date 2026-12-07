@@ -6,7 +6,7 @@ import { readSpec, refOf, digest, publish, type Records } from '../infrastructur
 import { instanceFile, loadVersion, type Version } from '../infrastructure/node-files.ts';
 import { defaults, validate } from '../runs/diagram.ts';
 import { requireWorktreeRoot, inspectBaseline, detachedBranch, prepareDetached, prepareEmpty, checkRoot, type GitBaseline } from '../infrastructure/worktree.ts';
-import { executeToolRequest } from './tool-requests.ts';
+import { executeToolRequest, type ToolObserver } from './tool-requests.ts';
 import type { ExecutionModelStage, RunQuestion as Q, ToolScope, WorkflowContext } from '../runs/context.ts';
 import { WorkspaceCatalog } from './workspace-catalog.ts';
 import { analysis, canRecoverPlanReply, execution } from '../runs/workflows.ts';
@@ -16,7 +16,8 @@ import {validAnswer, type AnswerDraft, type ChoiceAnswer} from '../../shared/con
 import { completeJson, readJsonReply } from '../runs/json-reply.ts';
 import { appendLog, nodeAction, saveHost, statusTitle, type LogFields } from '../runs/log.ts';
 import { Fault, Wait, Interrupted, insist, obj, str, message, scopedAnalysisVersion, type Diagram, type Run, type Agent } from '../runs/types.ts';
-import type {DiagnosticLog} from '../infrastructure/diagnostic-log.ts';
+import {logError, type DiagnosticLog} from '../infrastructure/diagnostic-log.ts';
+import type {RunLogDetails} from '../runs/log-types.ts';
 
 const executionOutputBudget: Record<ExecutionModelStage, number> = {
   plan: 16_384,
@@ -39,6 +40,7 @@ const emptyCommitQuestion = 'git-baseline/empty-commit';
 export class Service {
   private host: WorkflowHost;
   private readonly catalog: WorkspaceCatalog;
+  private readonly toolLogs = new Map<string, ReadonlyMap<string, RunLogDetails>>();
   readonly loaded = new Set<string>();
   readonly driving = new Map<string, Promise<void>>();
   private again = new Set<string>();
@@ -56,14 +58,18 @@ export class Service {
       save: async s => {
         // The host supplies a detached snapshot: keep reasoning in-flight only.
         for (const task of s.tasks) for (const m of task.messages) if (m.role === 'assistant') delete m.reasoning_content;
-        saveHost(db, s);
+        saveHost(db, s, this.toolLogs.get(s.id));
       }
     }, model);
   }
   recover() {
     for (const r of this.db.all<Run>('run')) if (r.status === 'running' || r.status === 'waiting') this.schedule(r.id);
   }
-  bind(path: string) { return this.catalog.bind(path); }
+  bind(path: string) {
+    const workspace = this.catalog.bind(path);
+    this.diagnostics?.write('INFO', '工作区已绑定', {workspaceId: workspace.workspaceId}, workspace.path);
+    return workspace;
+  }
   root(id: string) { return this.catalog.root(id); }
   workspace(id: string) { return this.catalog.workspace(id); }
   importSpec(ws: string, raw: unknown) { return this.catalog.importSpec(ws, raw); }
@@ -109,7 +115,7 @@ export class Service {
     insist(!run.deletedAt, '任务已删除', 404);
     return run;
   }
-  change(id: string, fn: (r: Run) => void) {
+  change(id: string, fn: (r: Run) => void, failure?: unknown) {
     const r = this.run(id),
       before = JSON.stringify(r);
     const {status, phase, round, handoff} = r;
@@ -123,7 +129,8 @@ export class Service {
         }
         if (status !== r.status) {
           appendLog(this.db, r, `status:${r.revision}`, {kind: 'run', title: statusTitle[r.status],
-            state: r.status === 'failed' || r.status === 'interrupted' ? 'failed' : undefined, detail: r.error});
+            state: r.status === 'failed' || r.status === 'interrupted' ? 'failed' : undefined, detail: r.error},
+          failure === undefined ? undefined : {error: logError(failure)});
         }
         if (r.handoff && JSON.stringify(handoff) !== JSON.stringify(r.handoff)) {
           appendLog(this.db, r, `handoff:${r.revision}`, {kind: 'run', title: r.handoff.status === 'started' ? '已交接到执行工作流' : '自动交接失败',
@@ -186,7 +193,8 @@ export class Service {
     }
     this.db.transaction(() => {
       this.db.put('run', id, r);
-      appendLog(this.db, r, 'start', {kind: 'run', title: '启动运行'});
+      appendLog(this.db, r, 'start', {kind: 'run', title: '启动运行'},
+        {result: r.kind === 'analysis' ? r.input.text : r.specRef});
       this.db.put('template', id, graph);
       if (record?.checks) this.db.put('checks', id, record.checks);
       if (material) this.db.put('layout', id, material.positions);
@@ -429,7 +437,7 @@ export class Service {
             r.status = e instanceof Interrupted ? 'interrupted' : 'failed';
             r.error = message(e);
           }
-        });
+        }, e instanceof Wait ? undefined : e);
       }
     }).finally(() => {
       this.driving.delete(id);
@@ -511,6 +519,7 @@ export class Service {
       ctx.active();
       if (s.status === 'completed') return obj(s.result!.value);
       if (s.status === 'interrupted') throw new Interrupted(s.error);
+      if (s.status === 'failed') throw new Fault(422, s.error ?? '模型调用未完成', {cause: this.host.takeFailure(id)});
       insist(s.status === 'waiting', s.error ?? '模型调用未完成');
       let blocked = false;
       for (const q of this.host.questions(id)) {
@@ -529,22 +538,37 @@ export class Service {
         }
       }
       for (const q of this.host.externalRequests(id)) {
+        const diagnostic: RunLogDetails = {};
+        const tool = q.call.function.name;
+        const log = this.diagnostics;
+        const observer: ToolObserver | undefined = log && {
+          async execute(fn) {
+            const started = performance.now();
+            log.write('DEBUG', `开始执行工具 ${tool}`, {runId: ctx.id, step: key, callId: q.call.id});
+            try { return await fn(); }
+            finally { diagnostic.durationMs = performance.now() - started; }
+          },
+          shellOutput(output) { diagnostic.shell = output; }
+        };
         let result: Json;
         try {
-          result = await executeToolRequest(ctx, key, a.id, q, scope);
+          result = await executeToolRequest(ctx, key, a.id, q, scope, observer);
         } catch (e) {
           if (e instanceof Wait) {
             blocked = true;
             continue;
           }
           if (e instanceof Interrupted) throw e;
+          if (log) diagnostic.error = logError(e);
           result = {
             ok: false,
             error: message(e)
           };
         }
         ctx.active();
-        await this.host.answer(id, q.id, result);
+        if (log) this.toolLogs.set(id, new Map([[q.id, diagnostic]]));
+        try { await this.host.answer(id, q.id, result); }
+        finally { this.toolLogs.delete(id); }
       }
       if (blocked) throw new Wait();
     }
@@ -764,10 +788,6 @@ export class Context implements WorkflowContext {
       });
       return raw;
     } catch (e) {
-      this.svc.diagnostics?.write({time: new Date().toISOString(), correlationId: `${this.id}:${key}`,
-        kind: 'workflow-model-error', runId: this.id, runKind: this.r.kind, graphVersion: this.r.graphVersion,
-        phase: this.r.phase, round: this.r.round, stepKey: key, agentId: id, agentRole: a.role,
-        error: {name: e instanceof Error ? e.name : 'Error', message: message(e), stack: e instanceof Error ? e.stack : undefined}});
       if (!(e instanceof Wait) && !this.signal.aborted) this.log('node:failed:' + key, {...data, state: 'failed', detail: message(e)});
       throw e;
     }

@@ -1,7 +1,7 @@
 import express from 'express';
 import type { Service } from './application/run-service.ts';
 import { Fault, obj } from './runs/types.ts';
-import type {DiagnosticLog} from './infrastructure/diagnostic-log.ts';
+import {logError, type DiagnosticLog} from './infrastructure/diagnostic-log.ts';
 type WorkspaceDirectories = {browse(path: unknown): unknown; resolve(path: unknown): string};
 
 type Application = Pick<Service, 'bind' | 'importSpec' | 'generate' | 'version' | 'start' | 'history' | 'tasks' | 'workspace'
@@ -72,9 +72,9 @@ export function createApp(service: Application, directories: WorkspaceDirectorie
     code?: string;
   }, _q: express.Request, r: express.Response, _next: express.NextFunction) => {
     const s = e.status ?? (e.code === 'ENOENT' ? 404 : 500);
-    diagnostics?.write({time: new Date().toISOString(), correlationId: crypto.randomUUID(), kind: 'http-error',
-      method: _q.method, route: _q.route?.path ?? _q.path, status: s,
-      error: s >= 500 ? {name: e.name, message: e.message, stack: e.stack} : {name: e.name, code: e.code}});
+    diagnostics?.write(s >= 500 ? 'ERROR' : 'INFO', `HTTP ${_q.method} ${_q.route?.path ?? _q.path} 返回 ${s}`,
+      {runId: _q.params.id ?? _q.body?.runId, correlationId: crypto.randomUUID()},
+      s >= 500 ? logError(e) : {name: e.name, code: e.code});
     r.status(s).json({
       error: s === 500 ? '操作失败，请检查工作区与后端配置' : e.message
     });

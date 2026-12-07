@@ -8,8 +8,9 @@ import {Service} from '../src/server/application/run-service.ts';
 import {Records, readSpec} from '../src/server/infrastructure/storage.ts';
 import type {LogEntry} from '../src/server/runs/log-types.ts';
 import {scopedAnalysisVersion} from '../src/server/runs/types.ts';
-import {files, git} from '../src/server/infrastructure/worktree.ts';
+import {files, git, nativeShell} from '../src/server/infrastructure/worktree.ts';
 import {createDeepSeekClient} from '../src/server/infrastructure/deepseek.ts';
+import {DiagnosticLog} from '../src/server/infrastructure/diagnostic-log.ts';
 import {CompletionError, type Complete, type Completion, type RunSnapshot} from '../src/server/workflow/index.ts';
 
 function folder(t: TestContext) {
@@ -563,10 +564,42 @@ test('新默认输入超预算时在请求模型前停止，并保留完整原�
   assert.equal(service.analysisConversation(failed).request, text);
 });
 
+test('Windows Shell 超时或取消时，后台进程占用管道也能结束调用', {
+  skip: process.platform !== 'win32', timeout: 5000
+}, async t => {
+  const waitForShellExit = () => new Promise<void>(resolve => setTimeout(resolve, 350));
+  const command = 'start /b "" cmd /c "ping -n 7 127.0.0.1 >nul 2>&1" & echo captured';
+  for (const timedOut of [true, false]) {
+    const shellExited = waitForShellExit();
+    const control = new AbortController();
+    if (timedOut) t.mock.timers.enable({apis: ['setTimeout']});
+    try {
+      let finished = false;
+      const result = nativeShell(command, process.cwd(), control.signal).then(value => {
+        finished = true;
+        return value;
+      });
+      await shellExited;
+      assert.equal(finished, false, '后台进程应仍持有输出管道');
+      if (timedOut) t.mock.timers.tick(120_000);
+      else control.abort();
+      assert.deepEqual(await result, {code: null, output: 'captured\r\n', truncated: false});
+    } finally {
+      if (timedOut) t.mock.timers.reset();
+    }
+  }
+});
+
 test('执行日志关联节点任务、Shell 审批与工具结果', async t => {
   const root = realpathSync.native(folder(t));
   const output: {runId: string; entry: LogEntry}[] = [];
-  const db = new Records(':memory:', (runId, entry) => output.push({runId, entry}));
+  const terminal: Buffer[] = [];
+  const diagnostics = new DiagnosticLog(join(folder(t), 'weave.sqlite'), [], bytes => terminal.push(bytes));
+  const db = new Records(':memory:', (runId, entry, details) => {
+    output.push({runId, entry});
+    diagnostics.runEvent(runId, entry, details);
+  });
+  const command = 'echo weave-log && echo weave-error 1>&2';
   t.after(() => db.db.close());
   git(root, ['init', '-q']);
   git(root, ['commit', '--allow-empty', '-m', 'Baseline']);
@@ -577,9 +610,9 @@ test('执行日志关联节点任务、Shell 审批与工具结果', async t => 
     ]});
     if (messages.at(-1)?.role === 'tool') throw new Error('测试中的节点失败');
     return {kind: 'tools', message: {role: 'assistant', content: null, tool_calls: ['allowed', 'denied'].map(id => ({
-      id, type: 'function', function: {name: 'shell', arguments: JSON.stringify({command: 'echo weave-log', reason: id})}
+      id, type: 'function', function: {name: 'shell', arguments: JSON.stringify({command, reason: id})}
     }))}};
-  });
+  }, undefined, diagnostics);
   const {workspaceId} = service.bind(root);
   const {specRef} = service.importSpec(workspaceId, '# 测试规格');
   const {runId} = service.start({workspaceId, kind: 'execution', input: {specRef}});
@@ -591,8 +624,9 @@ test('执行日志关联节点任务、Shell 审批与工具结果', async t => 
   const first = output.map(({entry}) => entry);
   assert.equal(first.filter(e => e.kind === 'tool' && e.state === 'started').length, 2);
   assert.ok(first.some(e => e.kind === 'node' && e.task === '验证项目' && e.state === 'started'));
-  assert.ok(first.some(e => e.kind === 'approval' && e.command === 'echo weave-log' && e.reason === 'allowed' && e.state === 'waiting'));
+  assert.ok(first.some(e => e.kind === 'approval' && e.command === command && e.reason === 'allowed' && e.state === 'waiting'));
   assert.ok(!JSON.stringify(first).includes('仅供模型的指令'));
+  assert.doesNotMatch(Buffer.concat(terminal).toString(), /开始执行工具/);
   for (const q of questions) service.answer(runId, q.id, {allow: q.callId === 'allowed'});
   assert.equal((await wait(service, runId)).status, 'failed');
   assert.ok(output.every(log => log.runId === runId));
@@ -602,6 +636,12 @@ test('执行日志关联节点任务、Shell 审批与工具结果', async t => 
   assert.ok(second.some(e => e.kind === 'tool' && e.callId === 'allowed' && e.state === 'done' && e.exitCode === 0));
   assert.ok(second.some(e => e.kind === 'tool' && e.callId === 'denied' && e.state === 'failed'));
   assert.ok(second.some(e => e.kind === 'node' && e.state === 'failed' && e.detail === '测试中的节点失败'));
+  const log = Buffer.concat(terminal).toString('utf8');
+  assert.equal(log.match(/开始执行工具 shell/g)?.length, 1);
+  assert.match(log, /\[DEBUG\] shell 已完成，退出码 0，耗时 \d+ 毫秒 .*callId=allowed[\s\S]*stdout：[\s\S]*weave-log[\s\S]*stderr：[\s\S]*weave-error/);
+  assert.match(log, /\[WARN\] shell 未成功.*callId=denied/);
+  assert.match(log, /\[ERROR\] 运行失败[\s\S]*Error: 测试中的节点失败/);
+  assert.equal(readdirSync(diagnostics.root).map(file => readFileSync(join(diagnostics.root, file), 'utf8')).join(''), log);
 });
 
 test('只读任务只在已有检查证据时补齐无变更说明，且不重跑工具', async t => {

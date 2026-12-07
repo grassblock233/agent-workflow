@@ -212,7 +212,8 @@ export type ShellResult = {
   truncated: boolean;
 };
 
-export function nativeShell(command: string, cwd: string, signal: AbortSignal): Promise<ShellResult> {
+export function nativeShell(command: string, cwd: string, signal: AbortSignal,
+                            onOutput?: (output: {stdout: string; stderr: string}) => void): Promise<ShellResult> {
   return new Promise((resolve, reject) => {
     signal.throwIfAborted();
     const child = spawn(command, {
@@ -230,20 +231,21 @@ export function nativeShell(command: string, cwd: string, signal: AbortSignal): 
     });
     let output = Buffer.alloc(0),
       truncated = false;
-    const take = (chunk: Buffer) => {
+    const chunks = {stdout: [] as Buffer[], stderr: [] as Buffer[]};
+    const take = (stream: keyof typeof chunks, chunk: Buffer) => {
       const n = 65536 - output.length;
       if (chunk.length > n) truncated = true;
-      if (n > 0) output = Buffer.concat([output, chunk.subarray(0, n)]);
+      if (n > 0) {
+        const captured = chunk.subarray(0, n);
+        output = Buffer.concat([output, captured]);
+        if (onOutput) chunks[stream].push(captured);
+      }
     };
-    child.stdout.on('data', take);
-    child.stderr.on('data', take);
-    let killStarted = false;
+    child.stdout.on('data', chunk => take('stdout', chunk));
+    child.stderr.on('data', chunk => take('stderr', chunk));
     const kill = () => {
-      if (killStarted) return;
-      killStarted = true;
       if (process.platform === 'win32' && child.pid) {
-        // cmd.exe is only the shell wrapper. Killing it alone leaves its command
-        // running with inherited pipes, so `close` never fires and the workflow hangs.
+        if (child.exitCode !== null || child.signalCode !== null) return;
         const taskkill = spawn(join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'taskkill.exe'),
           ['/PID', String(child.pid), '/T', '/F'], {windowsHide: true, stdio: 'ignore'});
         taskkill.once('error', () => { try { child.kill('SIGKILL'); } catch {/* already exited */} });
@@ -255,29 +257,37 @@ export function nativeShell(command: string, cwd: string, signal: AbortSignal): 
         else child.kill('SIGKILL');
       } catch {/* already exited */}
     };
-    let timedOut = false;
-    const timer = setTimeout(() => {
-      timedOut = true;
-      kill();
-    }, 120000);
-    signal.addEventListener('abort', kill, {
-      once: true
-    });
     const clear = () => {
       clearTimeout(timer);
-      signal.removeEventListener('abort', kill);
+      signal.removeEventListener('abort', stop);
     };
+    let settled = false;
+    const finish = (code: number | null) => {
+      if (settled) return;
+      settled = true;
+      clear();
+      try {
+        onOutput?.({stdout: Buffer.concat(chunks.stdout).toString('utf8'), stderr: Buffer.concat(chunks.stderr).toString('utf8')});
+        resolve({code, output: output.toString('utf8'), truncated});
+      } catch (error) { reject(error); }
+    };
+    const stop = () => {
+      if (settled) return;
+      // Background descendants can keep these pipes open after the shell exits.
+      // Closing our read ends makes completion independent of process-tree cleanup.
+      child.stdout.destroy();
+      child.stderr.destroy();
+      finish(null);
+      kill();
+    };
+    const timer = setTimeout(stop, 120000);
+    signal.addEventListener('abort', stop, {once: true});
     child.once('error', e => {
+      if (settled) return;
+      settled = true;
       clear();
       reject(e);
     });
-    child.once('close', code => {
-      clear();
-      resolve({
-        code: timedOut ? null : code,
-        output: output.toString('utf8'),
-        truncated
-      });
-    });
+    child.once('close', finish);
   });
 }

@@ -6,33 +6,38 @@ import { Service } from './application/run-service.ts';
 import { Records } from './infrastructure/storage.ts';
 import { workspaceDirectories } from './infrastructure/workspace-directories.ts';
 import { createApp } from './app.ts';
-import {DiagnosticLog} from './infrastructure/diagnostic-log.ts';
+import {DiagnosticLog, logError} from './infrastructure/diagnostic-log.ts';
+
+let diagnostics: DiagnosticLog | undefined;
+let listening = false;
+const secrets = () => [process.env.DEEPSEEK_API_KEY ?? ''];
+process.on('uncaughtExceptionMonitor', error => {
+  const fallbackPath = process.env.DATA_PATH === ':memory:' ? ':memory:' : resolve(projectRoot, process.env.DATA_PATH || 'data/weave.sqlite');
+  (diagnostics ??= new DiagnosticLog(fallbackPath, secrets())).write(
+    'FATAL', listening ? '未捕获异常，服务即将退出' : '服务启动失败',
+    {correlationId: crypto.randomUUID()}, logError(error));
+});
 const {
   port,
   dataPath
 } = loadConfig();
-const diagnostics = new DiagnosticLog(dataPath, [process.env.DEEPSEEK_API_KEY ?? '']);
-// Monitor observes fatal exceptions without replacing Node's default stderr/exit behavior.
-process.on('uncaughtExceptionMonitor', error => diagnostics.write({time: new Date().toISOString(),
-  correlationId: `process:${Date.now()}`, kind: 'uncaught-exception', error: {
-    name: error.name, message: error.message, stack: error.stack
-  }}));
+const log = diagnostics = new DiagnosticLog(dataPath, secrets());
 const client = createDeepSeekClient({
   endpoint: process.env.DEEPSEEK_BASE_URL || 'https://api.deepseek.com/chat/completions',
   apiKey: process.env.DEEPSEEK_API_KEY ?? '',
   model: process.env.DEEPSEEK_MODEL?.trim() || 'deepseek-flash',
   maxTokens: process.env.MODEL_MAX_TOKENS ? Number(process.env.MODEL_MAX_TOKENS) : undefined,
-  diagnosticLog: diagnostics
+  diagnosticLog: log
 });
-const records = new Records(dataPath, (runId, entry) => console.log('[WEAVE]', JSON.stringify({runId, ...entry})));
+const records = new Records(dataPath, (runId, entry, details) => log.runEvent(runId, entry, details));
 const service = new Service(records, request => {
   if (!process.env.DEEPSEEK_API_KEY) throw new Error('缺少 DEEPSEEK_API_KEY');
   return client({
     ...request,
     signal: AbortSignal.any([request.signal, AbortSignal.timeout(Number(process.env.MODEL_TIMEOUT_MS) || 300000)])
   });
-}, undefined, diagnostics);
-const app = createApp(service, workspaceDirectories(), diagnostics);
+}, undefined, log);
+const app = createApp(service, workspaceDirectories(), log);
 if (process.argv.includes('--production')) {
   app.use(express.static(resolve(projectRoot, 'dist')));
   app.get('/{*path}', (_q, r) => r.sendFile(resolve(projectRoot, 'dist/index.html')));
@@ -48,7 +53,8 @@ if (process.argv.includes('--production')) {
     appType: 'spa'
   })).middlewares);
 }
-app.listen(port, '127.0.0.1', () => {
+app.listen(port, '127.0.0.1').once('listening', () => {
   service.recover();
-  console.log(`织序 / WEAVE: http://127.0.0.1:${port}`);
+  listening = true;
+  log.write('INFO', `织序服务开始监听 http://127.0.0.1:${port}`);
 });

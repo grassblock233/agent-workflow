@@ -30,7 +30,7 @@ export type RunStore = {
 };
 type Flight = {done: Promise<void>; result?: {completion: Completion} | {error: unknown}};
 type Run = {graph: Graph; state: RunSnapshot; abort: AbortController; flights: Map<string, Flight>;
-    lock: Promise<unknown>; advancing?: Promise<RunSnapshot>};
+    lock: Promise<unknown>; advancing?: Promise<RunSnapshot>; failure?: unknown};
 
 const active = (state: RunSnapshot) => state.status === 'running' || state.status === 'waiting';
 export const canRetryModelRequest = (state: RunSnapshot) => state.status === 'failed'
@@ -250,6 +250,13 @@ export class WorkflowHost {
         return run.advancing ??= this.drive(run).finally(() => { run.advancing = undefined; });
     }
 
+    takeFailure(id: string) {
+        const run = this.require(id);
+        const failure = run.failure;
+        delete run.failure;
+        return failure;
+    }
+
     async answer(id: string, questionId: string, answer: Json): Promise<void> {
         const run = this.require(id);
         const value = json(answer);
@@ -380,6 +387,7 @@ export class WorkflowHost {
             }
             updateStatus(state);
         } catch (error) {
+            run.failure = error;
             state = {...run.state, status: 'failed', error: message(error)};
             if (error instanceof CompletionError) state.httpStatus = error.httpStatus;
             launch = undefined;

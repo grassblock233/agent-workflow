@@ -1,6 +1,6 @@
 import { setTimeout as delay } from "node:timers/promises";
 import { CompletionError, record, type Complete, type Completion, type ToolCall } from '../workflow/model.ts';
-import {DiagnosticLog} from './diagnostic-log.ts';
+import {logError, type DiagnosticLog} from './diagnostic-log.ts';
 
 function invalid(message: string): never {
   throw new CompletionError("invalid-response", message);
@@ -14,6 +14,16 @@ const transientNetworkCodes = new Set([
 function transientNetworkError(error: unknown) {
   const cause = error instanceof Error ? error.cause : undefined;
   return record(cause) && typeof cause.code === "string" && transientNetworkCodes.has(cause.code);
+}
+
+function retryable(error: unknown, onText: unknown) {
+  return !onText && error instanceof CompletionError &&
+    error.kind === 'transport' && transientNetworkError(error.cause);
+}
+
+function toolArguments(raw: string): unknown {
+  try { return JSON.parse(raw); }
+  catch { return raw; }
 }
 
 async function requestError(response: Response, apiKey: string): Promise<string> {
@@ -66,13 +76,16 @@ export function createDeepSeekClient(options: {
     diagnosticLog,
     fetch: send = fetch,
   } = options;
-  const complete: Complete = async ({ messages, tools, signal, onText, jsonObject, finalReplyOnly, modelOptions, diagnosticContext }) => {
+  async function complete({ messages, tools, signal, onText, jsonObject, finalReplyOnly, modelOptions, diagnosticContext }: Parameters<Complete>[0], canRetry = false) {
     const started = Date.now();
     const correlationId = crypto.randomUUID();
-    const metadata = {correlationId, ...diagnosticContext, callId: crypto.randomUUID(), model, jsonObject: !!jsonObject, finalReplyOnly: !!finalReplyOnly,
+    const ids = {runId: diagnosticContext?.runId, step: diagnosticContext?.stepKey,
+      correlationId: diagnosticContext?.correlationId ?? correlationId, callId: crypto.randomUUID()};
+    const metadata = {...diagnosticContext, model, jsonObject: !!jsonObject, finalReplyOnly: !!finalReplyOnly,
       tools: tools.map(tool => tool.function.name), messageCount: messages.length,
       inputCharacters: messages.reduce((sum, message) => sum + (typeof message.content === 'string' ? message.content.length : 0), 0),
       maxTokens: modelOptions?.maxTokens ?? maxTokens};
+    diagnosticLog?.write('DEBUG', `开始调用模型 ${model}`, ids, metadata);
     try {
       signal.throwIfAborted();
       const requestThinking = modelOptions?.thinking ?? thinking;
@@ -106,30 +119,37 @@ export function createDeepSeekClient(options: {
           response.status,
         );
       }
-      const {completion: result, finishReason} = await readCompletion(response, signal, onText, jsonObject);
+      const {completion: result, finishReason} = await readCompletion(response, signal, onText, jsonObject,
+        (content, usage) => diagnosticLog?.write('TRACE', '模型输出达到长度上限', ids, {finishReason: 'length', usage, modelText: content}));
       signal.throwIfAborted();
-      diagnosticLog?.write({time: new Date().toISOString(), ...metadata, durationMs: Date.now() - started,
-        outcome: result.kind, status: response.status, usage: result.usage, finishReason,
-        modelText: result.message.content, toolCalls: result.kind === 'tools' ? result.message.tool_calls : undefined});
+      diagnosticLog?.write('DEBUG', `模型 ${model} 调用完成，耗时 ${Date.now() - started} 毫秒`, ids);
+      diagnosticLog?.write('TRACE', '模型回复与结束原因', ids, {
+        finishReason, usage: result.usage, modelText: result.message.content
+      });
+      if (diagnosticLog && result.kind === 'tools') {
+        for (const call of result.message.tool_calls) {
+          diagnosticLog.write('TRACE', `模型提出调用工具 ${call.function.name}`,
+            {...ids, callId: call.id}, {arguments: toolArguments(call.function.arguments)});
+        }
+      }
       return result;
     } catch (cause) {
       const error = signal.aborted ? aborted(signal, cause)
         : cause instanceof CompletionError ? cause
         : new CompletionError("transport", "模型请求或响应流失败", { cause });
-      diagnosticLog?.write({time: new Date().toISOString(), ...metadata, durationMs: Date.now() - started,
-        outcome: error.kind, httpStatus: error.httpStatus, error: {name: error.name, message: error.message,
-          stack: error.stack, cause: error.cause instanceof Error ? {name: error.cause.name, message: error.cause.message, stack: error.cause.stack} : undefined}});
+      const retry = canRetry && retryable(error, onText);
+      const outcome = retry ? '请求失败，将自动重试' : error.kind === 'cancelled' ? '调用已取消' : '调用失败';
+      diagnosticLog?.write(retry ? 'WARN' : error.kind === 'cancelled' ? 'INFO' : 'ERROR',
+        `模型 ${model} ${outcome}，耗时 ${Date.now() - started} 毫秒`, ids,
+        {httpStatus: error.httpStatus, error: logError(error)});
       throw error;
     }
-  };
+  }
   return async request => {
     try {
-      return await complete(request);
+      return await complete(request, true);
     } catch (error) {
-      if (
-        request.onText || !(error instanceof CompletionError) ||
-        error.kind !== "transport" || !transientNetworkError(error.cause)
-      ) throw error;
+      if (!retryable(error, request.onText)) throw error;
       try {
         await delay(300, undefined, { signal: request.signal });
       } catch (cause) {
@@ -152,6 +172,7 @@ async function readCompletion(
   signal: AbortSignal,
   onText?: (text: string) => void,
   allowBlank = false,
+  onTruncated?: (content: string, usage: Record<string, unknown> | undefined) => void,
 ): Promise<{completion: Completion; finishReason: unknown}> {
   if (!response.body) invalid("模型没有返回响应流");
   let content = "",
@@ -265,7 +286,10 @@ async function readCompletion(
     reader.releaseLock();
   }
   if (!done) invalid("模型流缺少结束标记");
-  if (finish === "length") invalid("模型输出被截断，请检查步骤的输出预算和 MODEL_MAX_TOKENS。本次请求不会自动重发。");
+  if (finish === "length") {
+    onTruncated?.(content, usage);
+    invalid("模型输出被截断，请检查步骤的输出预算和 MODEL_MAX_TOKENS。本次请求不会自动重发。");
+  }
   const assistant = {
     role: "assistant" as const,
     ...(reasoning === undefined ? {} : { reasoning_content: reasoning }),

@@ -4,20 +4,29 @@ import { insist, obj, str } from '../runs/types.ts';
 import type { ToolScope, WorkflowContext } from '../runs/context.ts';
 import type { Json } from '../workflow/graph.ts';
 import type { ToolCall } from '../workflow/model.ts';
+import type { ShellOutput } from '../runs/log-types.ts';
 
 type ToolContext = Pick<WorkflowContext, 'ask' | 'keep' | 'effect'> & {
   readonly signal: AbortSignal;
   evidence(key: string, id: string, result: Json): void;
 };
 
+export type ToolObserver = {
+  execute<T>(fn: () => T | Promise<T>): Promise<T>;
+  shellOutput(output: ShellOutput): void;
+};
+
 export async function executeToolRequest(
-  ctx: ToolContext, key: string, agentId: string, request: {id: string; call: ToolCall}, scope?: ToolScope
+  ctx: ToolContext, key: string, agentId: string, request: {id: string; call: ToolCall}, scope?: ToolScope,
+  observer?: ToolObserver
 ): Promise<Json> {
   insist(scope, '无工具授权');
   const {id, call} = request;
   const step = key + '/' + id;
   const x = obj(JSON.parse(call.function.arguments));
   const name = call.function.name;
+  const effect = <T>(suffix: string, fn: () => T | Promise<T>) =>
+    ctx.effect(step + suffix, () => observer ? observer.execute(fn) : fn());
 
   if (name === 'shell') {
     const command = str(x.command), reason = str(x.reason);
@@ -32,7 +41,7 @@ export async function executeToolRequest(
       return result;
     }
     ctx.keep(key + '/test-requested', true);
-    const evidence = await ctx.effect(step + '/shell', () => nativeShell(command, scope.cwd, ctx.signal));
+    const evidence = await effect('/shell', () => nativeShell(command, scope.cwd, ctx.signal, observer?.shellOutput));
     const result = {ok: evidence.code === 0, ...evidence};
     ctx.evidence(key, id, {...result, command, reason});
     return result;
@@ -46,12 +55,12 @@ export async function executeToolRequest(
       cwd: scope.cwd, reason, requestedScope: 'dependency_download', question: '允许从指定依赖源下载此文件？'
     });
     return obj(answer).allow
-      ? {ok: true, ...(await ctx.effect(step + '/download', () => download(scope.cwd, path, url, ctx.signal)))}
+      ? {ok: true, ...(await effect('/download', () => download(scope.cwd, path, url, ctx.signal)))}
       : {ok: false, error: '用户拒绝下载'};
   }
 
   insist(name !== 'write_file' || scope.write && (!scope.conflicts || scope.conflicts.includes(str(x.path))), '没有写权限', 403);
-  const result = {ok: true, value: await ctx.effect(step + '/file', () => files(scope.cwd, name, x))};
+  const result = {ok: true, value: await effect('/file', () => files(scope.cwd, name, x))};
   if (name === 'read_file' || name === 'list_files') ctx.keep(key + '/inspected', true);
   return result;
 }

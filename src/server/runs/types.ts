@@ -66,8 +66,8 @@ export type Run = {
 };
 
 export class Fault extends Error {
-  constructor(readonly status: number, message: string) {
-    super(message);
+  constructor(readonly status: number, message: string, options?: ErrorOptions) {
+    super(message, options);
   }
 }
 

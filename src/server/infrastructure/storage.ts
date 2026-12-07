@@ -3,13 +3,13 @@ import { createHash, randomUUID } from 'node:crypto';
 import { dirname, join, resolve, relative, sep, isAbsolute } from 'node:path';
 import { lstatSync, mkdirSync, realpathSync, readFileSync, openSync, closeSync, writeFileSync, copyFileSync, linkSync, unlinkSync, constants } from 'node:fs';
 import { insist, type SpecRef } from '../runs/types.ts';
-import type { LogEntry } from '../runs/log-types.ts';
+import type { LogEntry, RunLogDetails } from '../runs/log-types.ts';
 export const digest = (data: string) => createHash('sha256').update(data).digest('hex');
 
 export class Records {
   db: DatabaseSync;
-  private pendingLogs?: {runId: string; entry: LogEntry}[];
-  constructor(path: string, private readonly writeLog?: (runId: string, entry: LogEntry) => void) {
+  private pendingLogs?: {runId: string; entry: LogEntry; details?: RunLogDetails}[];
+  constructor(path: string, private readonly writeLog?: (runId: string, entry: LogEntry, details?: RunLogDetails) => void) {
     if (path !== ':memory:') mkdirSync(dirname(path), {
       recursive: true
     });
@@ -23,14 +23,14 @@ export class Records {
       CREATE INDEX IF NOT EXISTS run_log_cursor ON run_log(run_id, seq);
     `);
   }
-  log(runId: string, key: string, entry: Omit<LogEntry, 'id' | 'time'>) {
+  log(runId: string, key: string, entry: Omit<LogEntry, 'id' | 'time'>, details?: RunLogDetails) {
     const value = {...entry, time: new Date().toISOString()};
     const result = this.db.prepare('INSERT OR IGNORE INTO run_log(run_id,event_key,value) VALUES(?,?,?)')
       .run(runId, key, JSON.stringify(value));
     if (result.changes && this.writeLog) {
       const saved = {...value, id: Number(result.lastInsertRowid)};
-      if (this.pendingLogs) this.pendingLogs.push({runId, entry: saved});
-      else this.writeLog(runId, saved);
+      if (this.pendingLogs) this.pendingLogs.push({runId, entry: saved, details});
+      else this.writeLog(runId, saved, details);
     }
   }
   logs(runId: string, after: number) {
@@ -54,7 +54,7 @@ export class Records {
   }
   transaction(fn: () => void) {
     this.db.exec('BEGIN IMMEDIATE');
-    const pendingLogs: {runId: string; entry: LogEntry}[] = [];
+    const pendingLogs: NonNullable<Records['pendingLogs']> = [];
     this.pendingLogs = pendingLogs;
     try {
       fn();
@@ -65,7 +65,7 @@ export class Records {
     } finally {
       this.pendingLogs = undefined;
     }
-    for (const {runId, entry} of pendingLogs) this.writeLog?.(runId, entry);
+    for (const {runId, entry, details} of pendingLogs) this.writeLog?.(runId, entry, details);
   }
   prefix<T>(bucket: string, prefix: string, insertionOrder = false): T[] {
     return this.db.prepare('SELECT value FROM run_records WHERE bucket=? AND substr(id,1,length(?))=?' + (insertionOrder ? ' ORDER BY rowid' : '')).all(bucket, prefix, prefix).map(row => JSON.parse(String(row.value)));

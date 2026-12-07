@@ -1,4 +1,4 @@
-import type { LogEntry, RunStatus } from './log-types.ts';
+import type { LogEntry, RunLogDetails, RunStatus } from './log-types.ts';
 import type { RunSnapshot } from '../workflow/index.ts';
 import type { Records } from '../infrastructure/storage.ts';
 import type { Run } from './types.ts';
@@ -10,11 +10,11 @@ export const statusTitle: Record<RunStatus, string> = {
   cancelled: '运行已取消', interrupted: '运行中断', failed: '运行失败'
 };
 
-export function appendLog(db: Records, run: Run, key: string, fields: LogFields) {
-  db.log(run.id, key, {...fields, phase: run.phase, round: run.round});
+export function appendLog(db: Records, run: Run, key: string, fields: LogFields, details?: RunLogDetails) {
+  db.log(run.id, key, {...fields, phase: run.phase, round: run.round}, details);
 }
 
-export function saveHost(db: Records, snapshot: RunSnapshot) {
+export function saveHost(db: Records, snapshot: RunSnapshot, tools?: ReadonlyMap<string, RunLogDetails>) {
   if (!snapshot.toolResults.length) {
     db.put('host', snapshot.id, snapshot);
     return;
@@ -35,13 +35,13 @@ export function saveHost(db: Records, snapshot: RunSnapshot) {
     for (const item of snapshot.toolResults) {
       const key = identity(item), tool = item.call.function.name, callId = item.call.id;
       const data = {kind: 'tool' as const, step, agentId, role, task, tool, callId};
+      const question = 'questionId' in item ? questions.get(item.questionId) : undefined;
       const questionId = 'questionId' in item ? `${snapshot.id}/${item.questionId}` : undefined;
       if (!seen.has(key)) {
         appendLog(db, run, `tool:start:${step}:${key}`, {
           ...data, questionId, state: 'started', title: `调用 ${tool}`
-        });
+        }, {skip: !!question?.external});
       }
-      const question = 'questionId' in item ? questions.get(item.questionId) : undefined;
       const result = 'result' in item ? item.result : question?.answer;
       if (result === undefined || (question ? answered.has(question.id) : seen.has(key))) continue;
       const fields = result && typeof result === 'object' && !Array.isArray(result) ? result : undefined;
@@ -52,7 +52,7 @@ export function saveHost(db: Records, snapshot: RunSnapshot) {
         ...data, questionId, state: failed ? 'failed' : 'done',
         title: `${tool} ${failed ? '未成功' : '已完成'}`, detail,
         exitCode: typeof code === 'number' || code === null ? code : undefined
-      });
+      }, {...(question && tools?.get(question.id)), result});
     }
   });
 }
