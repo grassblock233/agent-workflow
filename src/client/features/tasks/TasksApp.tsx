@@ -1,4 +1,4 @@
-import {useCallback, useEffect, useRef, useState, type FormEvent} from 'react';
+import {useCallback, useEffect, useRef, useState, type FormEvent, type RefObject} from 'react';
 import type {ChoiceAnswer} from '../../../shared/conversation';
 import Icon from '../../shared/components/Icon';
 import WorkspaceDialog from './WorkspaceDialog';
@@ -13,6 +13,62 @@ import './tasks.css';
 type Selection = Pick<TaskRow, 'runId' | 'title' | 'workspacePath' | 'kind' | 'workspaceId'>;
 
 const workspaceKey = 'weave-tasks-workspace-v1';
+const railMinWidth = 140;
+const railMaxWidth = 440;
+
+function TaskRailResize({rail}: {rail: RefObject<HTMLElement | null>}) {
+    const separator = useRef<HTMLDivElement>(null);
+    const drag = useRef<{pointerId: number; startX: number; startWidth: number} | null>(null);
+
+    useEffect(() => {
+        const panel = rail.current;
+        const handle = separator.current;
+        if (!panel || !handle) return;
+        const syncWidth = () => handle.setAttribute('aria-valuenow',
+            String(Math.min(panel.offsetWidth, railMaxWidth)));
+        const observer = new ResizeObserver(syncWidth);
+        observer.observe(panel, {box: 'border-box'});
+        syncWidth();
+        return () => observer.disconnect();
+    }, [rail]);
+
+    function resize(width: number) {
+        rail.current?.style.setProperty('--tasks-rail-width', `${Math.min(railMaxWidth, Math.max(railMinWidth, width))}px`);
+    }
+
+    return <div ref={separator} className="tasks-rail-resize" role="separator" tabIndex={0}
+        aria-label="调整任务列表宽度" aria-orientation="vertical" aria-controls="tasks-rail"
+        aria-valuemin={railMinWidth} aria-valuemax={railMaxWidth}
+        onPointerDown={event => {
+            if (!rail.current || drag.current || event.button !== 0) return;
+            event.currentTarget.focus({preventScroll: true});
+            event.currentTarget.setPointerCapture(event.pointerId);
+            drag.current = {pointerId: event.pointerId, startX: event.clientX, startWidth: rail.current.offsetWidth};
+            event.currentTarget.dataset.resizing = '';
+        }}
+        onPointerMove={event => {
+            const active = drag.current;
+            if (active?.pointerId === event.pointerId) resize(active.startWidth + event.clientX - active.startX);
+        }}
+        onLostPointerCapture={event => {
+            if (drag.current?.pointerId !== event.pointerId) return;
+            drag.current = null;
+            delete event.currentTarget.dataset.resizing;
+        }}
+        onKeyDown={event => {
+            const width = rail.current?.offsetWidth;
+            if (!width) return;
+            switch (event.key) {
+                case 'ArrowLeft': resize(width - 16); break;
+                case 'ArrowRight': resize(width + 16); break;
+                case 'Home': resize(railMinWidth); break;
+                case 'End': resize(railMaxWidth); break;
+                default: return;
+            }
+            event.preventDefault();
+        }}
+    />;
+}
 
 function restoreWorkspace(): Workspace | undefined {
     try {
@@ -45,6 +101,7 @@ export default function TasksApp() {
     const [selected, setSelected] = useState<Selection>();
     const [editor, setEditor] = useState<EditorSource>();
     const goal = useRef<HTMLTextAreaElement>(null);
+    const rail = useRef<HTMLElement>(null);
     const pickerTrigger = useRef<HTMLButtonElement>(null);
 
     useEffect(() => {
@@ -135,7 +192,7 @@ export default function TasksApp() {
     }
 
     return <div className="tasks">
-        <aside className="tasks-rail" aria-label="任务列表">
+        <aside ref={rail} id="tasks-rail" className="tasks-rail" aria-label="任务列表">
             <div className="tasks-brand">
                 <span className="tasks-mark" aria-hidden="true"><i/><i/><i/></span>
                 <div><strong>织序</strong><small>WEAVE</small></div>
@@ -175,6 +232,7 @@ export default function TasksApp() {
             <div className="tasks-rail-foot">
                 <span>本机运行 · 数据保存在此电脑</span>
             </div>
+            <TaskRailResize rail={rail}/>
         </aside>
 
         <main className="tasks-main">
