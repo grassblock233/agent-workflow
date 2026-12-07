@@ -1,5 +1,5 @@
 import {useId, useLayoutEffect, useRef, useState, type RefObject} from 'react';
-import {active, api, type Question, type Snapshot} from './model';
+import {active, api, isExecutionBaselineQuestion, type Question, type Snapshot} from './model';
 
 type Props = {
     snapshot?: Snapshot;
@@ -12,8 +12,7 @@ type Props = {
 export default function ExecutionBaselinePrompt({snapshot, ...props}: Props) {
     const run = snapshot?.run;
     if (!run || run.kind !== 'execution' || !active(run)) return null;
-    const question = snapshot.questions.find(q => q.runId === run.runId
-        && q.kind === 'business' && q.id === `${run.runId}/git-baseline/empty-commit`);
+    const question = snapshot.questions.find(q => q.runId === run.runId && isExecutionBaselineQuestion(q));
     return question ? <BaselineDecision key={question.id} question={question} {...props}/> : null;
 }
 

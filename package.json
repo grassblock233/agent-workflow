@@ -15,6 +15,7 @@
   "dependencies": {
     "@xyflow/react": "^12.10.0",
     "dotenv": "^17.2.3",
+    "elkjs": "^0.12.2",
     "express": "^5.1.0",
     "react": "^19.2.0",
     "react-dom": "^19.2.0",

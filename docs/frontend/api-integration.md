@@ -44,7 +44,11 @@
 
 [`ExecutionStage.build()`](../../src/client/features/tasks/ExecutionStage.tsx) 将同一份快照投影成所选轮次的画布。正常运行视图先取 `executor`，优先用 `rounds[轮次]` 筛选，没有该轮记录时才用该轮实例推断；筛选无结果则回退到全部执行任务。图中存在汇总、审查、交付节点时也将它们纳入视图；编排器节点只在草稿图中加入。没有执行任务的运行图不会挂载 React Flow。切换轮次使用现有快照，不单独请求某一轮的图。
 
-布局按任务依赖分层，同层横排。草稿使用自己的坐标；运行图使用第一轮的保存坐标，当前页面内的拖动坐标可覆盖默认位置。卡片标题和描述来自 Agent 或节点，状态结合所选轮次、实例、节点状态和本轮审查结果，待处理数量来自当前轮次关联的问题，不是直接把 `node.state` 显示成文本。
+执行画布用 Web Worker 中的 ELK Layered 按可见的正向依赖从上到下排布节点和正交连线。布局按节点尺寸和正向拓扑复用；状态轮询和选中操作不改变布局。返工线不参与计算，从右侧绕行。手动位置改变后，画布按实际卡片位置重新走线。布局计算失败时，有坐标的卡片保持原位，缺失坐标的卡片按依赖深度分层放置。
+
+草稿优先使用自己的坐标。运行视图依次使用当前浏览器保存的本轮坐标、首轮图版本坐标和自动布局。拖动松手或点击「自动排布」后，运行视图按工作区、运行和轮次将坐标写入 `localStorage`，刷新或重新打开时恢复，不跨设备同步，不更改图版本，也不带入编辑草稿。草稿的「自动排布」只更新可见节点的坐标，仍需显式保存。「适应全图」只调整视口。
+
+卡片标题和描述来自 Agent 或节点，状态结合所选轮次、实例、节点状态和本轮审查结果，待处理数量来自当前轮次关联的问题，不是直接把 `node.state` 显示成文本。
 
 前端把节点转换成 `card`，把边转换成带 `source` / `target` 的 `routed` 边，只保留两端都在画布上的连线。运行视图在后续轮次还可能补画从审查到任务的「返工」线，因此画布上的节点和边不必与原始 JSON 一一对应。React Flow 通过 `defaultNodes` 初始化节点，通过 `edges` 接收计算后的连线；[`CanvasNodes`](../../src/client/features/tasks/CanvasNodes.tsx) 用 `setNodes` 同步后续节点变化，并保留正在拖动的节点位置。切换轮次时重新挂载画布。
 
@@ -53,6 +57,7 @@
 | 界面 | 依赖的数据与写入 |
 |---|---|
 | 首次空提交确认 | [`ExecutionBaselinePrompt`](../../src/client/features/tasks/ExecutionBaselinePrompt.tsx) 从活跃执行的 `questions` 找到 ID 为 `<runId>/git-baseline/empty-commit` 的 `business` 问题；用 `/questions/:qid/answer` 提交「同意」或「拒绝」。提交结束后刷新执行快照，「稍后处理」只收起弹窗。 |
+| 执行提问 | 执行页头下方显示活跃运行中其余未答的 `business` 问题，不依赖画布、所选轮次或交付视图。复用需求答题组件及 `/questions/:qid/draft`、`/questions/:qid/answer`，提交成功后刷新执行快照。 |
 | 工具审批 | 执行详情从 `questions` 中取 `kind: 'tool_approval'`，用同一答复接口提交 `{answer: {allow}}`，成功后重读执行快照。 |
 | 取消或继续 | `POST /api/runs/:id/cancel` 或 `/resume`；执行页根据活跃状态和 `run.canResume` 显示相应操作，成功后重读当前运行。需求页对需求 ID 调用对应接口。 |
 | 交付结果 | 不另外请求结果接口。`run.status === 'completed'` 且 `run.phase === 'delivered'` 时显示交付内容，使用快照中的 `review`、`specRef` 和 `mergedCommit` 等字段。 |

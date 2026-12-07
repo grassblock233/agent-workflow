@@ -370,6 +370,8 @@ a { color: inherit; text-decoration: none; }
 }
 
 .exec-body { flex: 1; min-height: 0; display: flex; }
+.exec-questions { display: grid; gap: 8px; flex: 0 1 auto; max-height: 45%; overflow: auto; padding: 8px 12px; }
+.exec-questions-title { color: var(--tasks-warn); font-size: 12px; font-weight: 650; }
 .exec-canvas { position: relative; display: flex; flex-direction: column; flex: 1; min-width: 0; background: #f7faf9; }
 .exec-flow-surface { position: relative; flex: 1; min-height: 0; }
 .exec-canvas-toolbar {
@@ -383,7 +385,7 @@ a { color: inherit; text-decoration: none; }
     --xy-controls-button-background-color: #fff; --xy-controls-button-border-color: #e2e9e7; --xy-controls-button-color: #5f757a; }
 .exec-canvas .react-flow__attribution a { color: #c0cdc9; font-size: 10px; }
 .exec-canvas .react-flow__controls { border-radius: 9px; overflow: hidden; box-shadow: 0 2px 8px rgba(16, 40, 36, .1); }
-.exec-canvas .exec-fit-panel { margin-bottom: 20px; }
+.exec-canvas .exec-fit-panel { margin-bottom: 20px; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; }
 .exec-fit-panel .tasks-ghost { background: #fff; box-shadow: 0 2px 8px rgba(16, 40, 36, .1); }
 .exec-fit-panel .tasks-ghost:hover { background: #f3f8f6; }
 .exec-canvas-empty {
