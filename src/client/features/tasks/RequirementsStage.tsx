@@ -158,7 +158,7 @@ function renderMessage(message: Message) {
     </article>;
 }
 
-function AskCard({q, busy, onAnswer, onSaveDraft}: {
+export function AskCard({q, busy, onAnswer, onSaveDraft}: {
     q: Question;
     busy: boolean;
     onAnswer: (q: Question, value: string | ChoiceAnswer[]) => void;

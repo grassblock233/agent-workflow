@@ -1010,6 +1010,7 @@ test('历史返工任务从 prompt 补齐职责并续跑，非阻塞建议不触
     const prompt = String(messages[0].content), input = JSON.parse(messages[1].content!);
     if (prompt.includes('编排；阻塞')) {
       plans++;
+      if (input.round === 2) assert.deepEqual(input.feedback.issues, ['正文还有额外字符']);
       return input.round === 1
         ? reply({checks: ['内容正确'], tasks: [{id: 'page', role: '执行者', prompt: '执行', task: '写入页面', deps: []}]})
         : reply({checks: ['内容正确'], tasks: [{id: 'fix', role: '执行者', prompt: '', deps: []}]});
@@ -1279,6 +1280,9 @@ test('正式 Markdown 先生成可编辑工作流，节点与布局可落盘并�
   const generated = await service.generate(workspaceId, specRef, new AbortController().signal);
   assert.equal(calls, 1);
   assert.equal(db.all('run').length, 0);
+  assert.equal(generated.diagram.nodes[0].kind, 'planner');
+  assert.deepEqual(generated.diagram.edges.filter(e => e.from === 'planner'), [{from: 'planner', to: 'task_source'}]);
+  assert.ok(generated.diagram.edges.some(e => e.from === 'review' && e.to === 'planner' && e.outcome === 'changes_requested'));
   assert.ok(generated.diagram.edges.some(e => e.from === 'task_source' && e.to === 'task_export'));
   assert.deepEqual(Object.keys(generated.paths).sort(), ['deliver', 'merge', 'review', 'task_export', 'task_source']);
   const file = join(root, generated.paths.task_export);
@@ -1302,6 +1306,10 @@ test('正式 Markdown 先生成可编辑工作流，节点与布局可落盘并�
     agents: [...saved.diagram.agents, {id: 'manual', role: '新增任务', task: '执行独立任务', prompt: '遵循规格。'}]});
   const disconnectedLayout = service.version(workspaceId, disconnected.graphVersion, specRef);
   assert.deepEqual(disconnectedLayout.diagram.edges, []);
+  const legacyShortcut = {from: 'planner', to: 'merge', outcome: 'all_tasks_finished'};
+  const legacy = service.saveVersion({...saved.diagram, workspaceId, sourceVersion: saved.graphVersion,
+    sourceRevision: saved.revision, edges: [...saved.diagram.edges, legacyShortcut]});
+  assert.ok(service.version(workspaceId, legacy.graphVersion).diagram.edges.some(e => e.outcome === legacyShortcut.outcome));
   assert.deepEqual(disconnectedLayout.diagram.nodes.filter(node => node.kind === 'executor').map(node => node.id),
     ['task_source', 'task_export', 'manual']);
   assert.deepEqual(disconnectedLayout.diagram.nodes.filter(node => node.kind !== 'executor').map(node => node.id),

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {collectReview, decodeMarkdown, visibleLinks, delivered, removeExecutor, validateConnection, type Run, type RunGraph} from '../src/client/features/tasks/model.ts';
+import {collectReview, decodeMarkdown, delivered, executionRoundTasks, removeExecutor, validateConnection, visibleLinks, type Run, type RunGraph} from '../src/client/features/tasks/model.ts';
 import {addExecutor, copyRuntimeGraph} from '../src/client/features/tasks/workflowDraft.ts';
 
 const run: Run = {runId: 'run', workspaceId: 'ws', kind: 'execution', phase: 'merged_pending_review', status: 'running', round: 1, revision: 1, graphVersion: 'execution-default-1'};
@@ -73,21 +73,40 @@ test('review retained into repair is not shown as the new round review', () => {
     assert.deepEqual(collectReview({...next, phase: 'merged_pending_review', review: passed}, inspected, reviews), {1: review, 2: passed});
 });
 
-test('execution canvas shows the review return path to root implementation tasks', () => {
+test('execution canvas shows planner, task dependencies, and review return to planner', () => {
     const tasks = graph.nodes.filter(n => n.kind === 'executor');
-    assert.deepEqual(visibleLinks(graph, tasks, true), [
+    assert.deepEqual(visibleLinks(graph, tasks), [
+        {from: 'planner', to: 'A'},
         {from: 'A', to: 'B'},
-        {from: 'review', to: 'A', outcome: 'changes_requested'},
+        {from: 'B', to: 'merge'},
+        {from: 'merge', to: 'review', outcome: 'merged'},
+        {from: 'review', to: 'deliver', outcome: 'passed'},
+        {from: 'review', to: 'planner', outcome: 'changes_requested'},
     ]);
+});
+
+test('each execution round expands from its planner into only its own tasks', () => {
+    const snapshot = {run: {...run, round: 2, phase: 'repairing'}, questions: [],
+        graph: {...graph, rounds: {1: ['A', 'B']}}};
+    assert.deepEqual(executionRoundTasks(snapshot, 1).map(node => node.id), ['A', 'B']);
+    assert.deepEqual(executionRoundTasks(snapshot, 2), []);
+    assert.deepEqual(visibleLinks(snapshot.graph, executionRoundTasks(snapshot, 2)), []);
     const repairGraph: RunGraph = {...graph,
+        rounds: {...snapshot.graph.rounds, 2: ['r2_fix']},
         nodes: [...graph.nodes, {id: 'r2_fix', kind: 'executor'}],
         edges: [...graph.edges, {from: 'planner', to: 'merge', outcome: 'all_tasks_finished'},
             {from: 'planner', to: 'r2_fix'}, {from: 'r2_fix', to: 'merge'}]};
-    const links = visibleLinks(repairGraph, [repairGraph.nodes.at(-1)!], true);
+    const links = visibleLinks(repairGraph, executionRoundTasks({...snapshot, graph: repairGraph}, 2));
     assert.deepEqual(links, [
+        {from: 'planner', to: 'r2_fix'},
         {from: 'r2_fix', to: 'merge'},
-        {from: 'review', to: 'r2_fix', outcome: 'changes_requested'},
+        {from: 'merge', to: 'review', outcome: 'merged'},
+        {from: 'review', to: 'deliver', outcome: 'passed'},
+        {from: 'review', to: 'planner', outcome: 'changes_requested'},
     ]);
+    const instances = [{id: 'run/exec/2/r2_fix', agentId: 'r2_fix', role: '修复', task: '修复'}];
+    assert.deepEqual(executionRoundTasks({...snapshot, graph: {...repairGraph, instances, rounds: undefined}}, 2)
+        .map(node => node.id), ['r2_fix']);
 });
 
 test('imports UTF-8 and BOM-marked UTF-16 Markdown and rejects invalid bytes', () => {

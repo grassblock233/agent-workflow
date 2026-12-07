@@ -1,5 +1,5 @@
 import { ident, insist, list, obj, str, type Agent, type Diagram, type Kind, type NodeKind } from './types.ts';
-import { executionRoutes } from '../../shared/execution-routes.ts';
+import { executionRoutes, legacyPlannerShortcut } from '../../shared/execution-routes.ts';
 const fixed = {
   analysis: ['host', 'review_host', 'publish'],
   execution: ['planner', 'merge', 'review', 'deliver']
@@ -76,12 +76,13 @@ export function validate(kind: Kind, raw: unknown): Diagram {
       agentId: id
     };
   });
+  const routes = kind === 'execution' ? [...base.edges, legacyPlannerShortcut] : base.edges;
   const ids = nodes.map(n => n.id),
     edges = list(x.edges).map(v => {
       const e = obj(v);
       const from = ident(e.from),
         to = ident(e.to),
-        fixed = base.edges.find(edge => edge.from === from && edge.to === to);
+        fixed = routes.find(edge => edge.from === from && edge.to === to);
       insist(e.outcome === undefined || e.outcome === fixed?.outcome, '不能重定义固定路由结果');
       return fixed ?? {
         from,
@@ -100,7 +101,7 @@ export function validate(kind: Kind, raw: unknown): Diagram {
   } of edges) {
     const a = byId.get(from),
       b = byId.get(to);
-    insist(base.edges.some(e => e.from === from && e.to === to) || (a === 'planner' || a === 'executor') && b === 'executor' || a === 'executor' && b === 'merge' || a === 'host' && b === 'participant' || a === 'participant' && b === 'host' || a === 'review_host' && b === 'review_participant' || a === 'review_participant' && b === 'review_host', '不支持的连线或绕过关口');
+    insist(routes.some(e => e.from === from && e.to === to) || (a === 'planner' || a === 'executor') && b === 'executor' || a === 'executor' && b === 'merge' || a === 'host' && b === 'participant' || a === 'participant' && b === 'host' || a === 'review_host' && b === 'review_participant' || a === 'review_participant' && b === 'review_host', '不支持的连线或绕过关口');
   }
   const workers = nodes.filter(n => n.kind === 'executor');
   const done = new Set<string>();

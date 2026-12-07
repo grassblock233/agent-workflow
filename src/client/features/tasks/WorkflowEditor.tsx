@@ -1,10 +1,10 @@
 import {useLayoutEffect, useMemo, useRef, useState} from 'react';
-import {Background, Controls, MarkerType, Panel, ReactFlow, type Edge, type Node, type ReactFlowInstance} from '@xyflow/react';
+import {Background, Controls, MarkerType, Panel, Position, ReactFlow, type Edge, type Node, type ReactFlowInstance} from '@xyflow/react';
 import CanvasNodes from './CanvasNodes';
 import {executionLink} from '../../../shared/execution-routes';
 import WorkflowNodeFields from './WorkflowNodeFields';
 import {addExecutor, fromVersion, validateDraft, type Draft} from './workflowDraft';
-import {api, ApiError, decodeMarkdown, nodeNames, removeExecutor, specPath, validateConnection,
+import {api, ApiError, decodeMarkdown, executionRows, nodeNames, removeExecutor, specPath, validateConnection,
     type Diagram, type Positions, type SpecRef, type Workflow} from './model';
 
 type WorkspaceSource = {workspaceId: string; workspacePath: string};
@@ -160,10 +160,17 @@ export default function WorkflowEditor({source, onClose, onStarted}: {
             item.id, roles.get(item.agentId ?? '') || item.label || nodeNames[item.id] || item.id,
         ]));
     }, [diagram?.agents, diagram?.nodes]);
-    const nodes = useMemo<Node[]>(() => Array.from(labels, ([id, label], index) => ({
-        id, position: positions?.[id] ?? {x: (index % 3) * 200, y: Math.floor(index / 3) * 90},
-        data: {label}, selected: selection === id,
-    })), [labels, positions, selection]);
+    const nodes = useMemo<Node[]>(() => {
+        if (!diagram) return [];
+        const tasks = executionRows(diagram.nodes.filter(node => node.kind === 'executor'), diagram.edges);
+        const rowForKind = (kind: string) => diagram.nodes.filter(node => node.kind === kind);
+        const rows = [rowForKind('planner'), ...tasks, ...['merge', 'review', 'deliver'].map(rowForKind)];
+        return rows.flatMap((row, index) => row.map(({id}, column) => ({
+            id, position: positions?.[id] ?? {x: (column - (row.length - 1) / 2) * 200, y: (index - 1) * 156},
+            sourcePosition: Position.Bottom, targetPosition: Position.Top,
+            data: {label: labels.get(id)}, selected: selection === id,
+        })));
+    }, [diagram, labels, positions, selection]);
     const edges = useMemo<Edge[]>(() => (diagram?.edges ?? []).map(edge => {
         const id = edgeId(edge);
         const selected = selectedEdge === id;

@@ -7,11 +7,11 @@ import '@xyflow/react/dist/style.css';
 import Icon from '../../shared/components/Icon';
 import {executionLink} from '../../../shared/execution-routes';
 import {
-    active, api, ApiError, invocationRound, nodeNames, phases, removeExecutor, statuses, validateConnection, visibleLinks,
+    active, api, ApiError, executionRows, executionRoundTasks, invocationRound, nodeNames, phases, removeExecutor, statuses, validateConnection, visibleLinks,
     type Diagram, type GraphNode, type Link, type Review, type Run, type Snapshot,
 } from './model';
 import type {useRun} from './useRun';
-import {ApprovalCard} from './RequirementsStage';
+import {ApprovalCard, AskCard} from './RequirementsStage';
 import PanelResize from './PanelResize';
 import CanvasNodes from './CanvasNodes';
 import WorkflowNodeFields from './WorkflowNodeFields';
@@ -21,7 +21,7 @@ const stateLabels: Record<string, string> = {
     active: '处理中', stopped: '运行已停止', done: '调用已完成', pending: '等待开始',
     observed: '已创建实例', failed: '未通过', changes_requested: '审查未通过', passed: '审查通过', delivered: '已交付', draft: '待执行',
 };
-const kindLabels: Record<string, string> = {spec: '规格', planner: '编排', executor: '任务', merge: '汇总', review: '审查', deliver: '交付'};
+const kindLabels: Record<string, string> = {spec: '规格', planner: '编排器', executor: '任务', merge: '汇总', review: '审查', deliver: '交付'};
 
 type CardData = {idLabel: string; kind: string; title: string; detail?: string; state: string; round?: number; waiting?: number};
 type Card = Node<CardData, 'card'>;
@@ -92,39 +92,13 @@ function RoutedEdge({id, data, sourceX, sourceY, targetX, targetY, markerEnd, la
         label={label} labelX={laneX} labelY={(exitY + turnY) / 2}/>;
 }
 
-function layout(tasks: GraphNode[], links: {from: string; to: string}[]) {
-    const ranks = new Map<string, number>();
-    const remaining = new Set(tasks.map(task => task.id));
-    while (remaining.size) {
-        const ready = [...remaining].filter(id => !links.some(link => link.to === id && remaining.has(link.from)));
-        if (!ready.length) {
-            for (const id of remaining) ranks.set(id, 0);
-            break;
-        }
-        for (const id of ready) {
-            ranks.set(id, Math.max(0, ...links.filter(link => link.to === id && ranks.has(link.from)).map(link => ranks.get(link.from)! + 1)));
-            remaining.delete(id);
-        }
-    }
-    const rows: GraphNode[][] = [];
-    for (const task of tasks) {
-        const row = ranks.get(task.id) ?? 0;
-        (rows[row] ??= []).push(task);
-    }
-    return rows;
-}
-
 function build(snapshot: Snapshot, reviews: Record<number, Review>, round: number, draft?: Draft, editable?: boolean) {
     const {run, graph: runtime} = snapshot;
     const graph = draft?.diagram ?? runtime;
-    const tasks = graph.nodes.filter(node => node.kind === 'executor');
-    if (!draft && !tasks.length) return {nodes: [] as Card[], edges: [] as ExecutionLink[]};
+    const pool = draft ? graph.nodes.filter(node => node.kind === 'executor') : executionRoundTasks(snapshot, round);
     const current = !draft && round === run.round;
-    const planned = runtime.rounds?.[round];
     const observed = new Set(runtime.instances.filter(instance => invocationRound(run.runId, instance.id) === round).map(instance => instance.agentId));
-    const visible = tasks.filter(task => (planned ? planned.includes(task.id) : observed.has(task.id)));
-    const pool = !draft && visible.length ? visible : tasks;
-    const rows = layout(pool, graph.edges.filter(link => link.outcome !== 'changes_requested'));
+    const rows = executionRows(pool, graph.edges);
     const agents = new Map(graph.agents.map(agent => [agent.id, agent]));
     const nodes: Card[] = [];
     const push = (node: GraphNode, x: number, row: number) => {
@@ -132,7 +106,9 @@ function build(snapshot: Snapshot, reviews: Record<number, Review>, round: numbe
         const agent = agents.get(node.agentId ?? '');
         const waiting = current ? snapshot.questions.filter(question => (question.agentId ?? question.taskId) === node.id).length : 0;
         const review = reviews[round];
-        const state = draft ? 'draft' : node.kind === 'review' && review ? review.verdict
+        const state = draft ? 'draft' : node.kind === 'planner' && pool.length ? 'done'
+            : node.kind === 'planner' && current && observed.has(node.id) && node.state === 'active' && run.status === 'failed' ? 'failed'
+            : node.kind === 'review' && review ? review.verdict
             : node.kind === 'deliver' && observed.has(node.id) ? (current ? 'delivered' : 'observed')
                 : observed.has(node.id) ? (current ? (node.state === 'active' && !active(run) ? 'stopped' : node.state ?? 'observed') : 'observed') : 'pending';
         nodes.push({
@@ -147,17 +123,19 @@ function build(snapshot: Snapshot, reviews: Record<number, Review>, round: numbe
             },
         });
     };
-    const planner = draft?.diagram.nodes.find(node => node.kind === 'planner');
+    const planner = graph.nodes.find(node => node.kind === 'planner');
     if (planner) push(planner, 0, -1);
     rows.forEach((tasks, row) => tasks.forEach((task, column) => {
         push(task, (column - (tasks.length - 1) / 2) * columnWidth, row);
     }));
-    for (const [offset, kind] of ['merge', 'review', 'deliver'].entries()) {
-        const node = graph.nodes.find(item => item.kind === kind);
-        if (node) push(node, 0, rows.length + offset);
+    if (draft || pool.length) {
+        for (const [offset, kind] of ['merge', 'review', 'deliver'].entries()) {
+            const node = graph.nodes.find(item => item.kind === kind);
+            if (node) push(node, 0, rows.length + offset);
+        }
     }
     const nodeIds = new Set(nodes.map(node => node.id));
-    const edges: ExecutionLink[] = (draft ? graph.edges : visibleLinks(graph, pool, true)).flatMap(link => {
+    const edges: ExecutionLink[] = (draft ? graph.edges : visibleLinks(graph, pool)).flatMap(link => {
         if (!nodeIds.has(link.from) || !nodeIds.has(link.to)) return [];
         const feedback = link.outcome === 'changes_requested';
         const color = feedback ? '#b26a17' : link.outcome === 'passed' ? '#137a56' : '#a8c2bc';
@@ -399,16 +377,18 @@ export default function ExecutionStage({runId, live, workspacePath, visible = tr
     };
 
     async function perform(action: () => Promise<unknown>) {
-        if (operation.current) return;
+        if (operation.current) return false;
         operation.current = true;
         setBusy(true);
         setNotice(undefined);
         try {
             await action();
             live.refresh();
+            return true;
         } catch (error) {
             setNotice({text: error instanceof Error ? error.message : String(error), error: true});
             if (error instanceof ApiError && error.status === 409) live.refresh();
+            return false;
         } finally {
             operation.current = false;
             setBusy(false);
@@ -470,6 +450,7 @@ export default function ExecutionStage({runId, live, workspacePath, visible = tr
     }
 
     const approvals = (live.snapshot?.questions ?? []).filter(question => question.kind === 'tool_approval');
+    const plannerQuestion = live.snapshot?.questions.find(question => question.kind === 'business' && question.agentId === 'planner');
     const selectedNode = built.nodes.find(node => node.id === selected);
 
     return <section className="exec" aria-label="执行与交付">
@@ -534,7 +515,7 @@ export default function ExecutionStage({runId, live, workspacePath, visible = tr
                         <p>按下这个按钮将自动审批所有工具请求</p>
                     </div>}
                     {built.nodes.length ? <ReactFlow<Card, ExecutionLink>
-                        key={activeRound}
+                        key={`${activeRound}/${built.nodes.length === 1 ? 'planning' : 'planned'}`}
                         defaultNodes={nodes}
                         edges={edges}
                         nodeTypes={nodeTypes}
@@ -570,7 +551,7 @@ export default function ExecutionStage({runId, live, workspacePath, visible = tr
                     </ReactFlow> : <div className="exec-canvas-empty">
                         <Icon name="sparkles" size={18}/>
                         <p>{live.error ? `运行状态读取失败：${live.error}` : run && !active(run)
-                            ? '本次运行没有可显示的执行任务。' : '任务还在编排中，画布会在首个任务开始时出现。'}</p>
+                            ? '本次运行没有可显示的节点。' : '正在读取执行画布…'}</p>
                     </div>}
                     {built.nodes.length > 0 && !editingDraft && <div className="exec-legend">
                         <span data-tone="active"><i/>处理中</span>
@@ -633,6 +614,9 @@ export default function ExecutionStage({runId, live, workspacePath, visible = tr
                     </>}
                 </div>}
 
+                {plannerQuestion && <AskCard key={plannerQuestion.id} q={plannerQuestion} busy={busy}
+                    onAnswer={(question, value) => void perform(() => api.answer(question, value))}
+                    onSaveDraft={(question, value) => perform(() => api.saveAnswerDraft(question, value))}/>}
                 {approvals.map(question => <ApprovalCard key={question.id} q={question} busy={busy}
                     onDecision={(target, allow) => void perform(() => api.answer(target, {allow}))}/>)}
 
@@ -649,7 +633,7 @@ export default function ExecutionStage({runId, live, workspacePath, visible = tr
 
 function dependencyText(id: string, edges: Edge[], nodes: Card[]) {
     const label = (nodeId: string) => nodes.find(node => node.id === nodeId)?.data.idLabel ?? nodeId;
-    const from = edges.filter(edge => edge.target === id).map(edge => label(edge.source));
+    const from = edges.filter(edge => edge.target === id && edge.sourceHandle !== 'feedback').map(edge => label(edge.source));
     return from.length ? from.join('、') : '无';
 }
 

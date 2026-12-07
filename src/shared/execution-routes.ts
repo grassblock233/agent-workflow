@@ -1,6 +1,8 @@
+// Older saved diagrams may include the direct planner-to-merge link.
+export const legacyPlannerShortcut = {from: 'planner', to: 'merge', outcome: 'all_tasks_finished'} as const;
+
 // These links describe the execution flow on the canvas. The workflow runs its stages independently.
 export const executionRoutes = [
-    {from: 'planner', to: 'merge', outcome: 'all_tasks_finished'},
     {from: 'merge', to: 'review', outcome: 'merged'},
     {from: 'review', to: 'deliver', outcome: 'passed'},
     {from: 'review', to: 'planner', outcome: 'changes_requested'},

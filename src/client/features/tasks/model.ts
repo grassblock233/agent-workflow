@@ -92,6 +92,36 @@ export function invocationRound(runId: string, instanceId: string) {
     const match = /^exec\/(\d+)\//.exec(instanceId.slice(runId.length + 1));
     return match ? Number(match[1]) : undefined;
 }
+
+export function executionRoundTasks({run, graph}: Snapshot, round: number) {
+    const ids = new Set(graph.rounds?.[round] ?? graph.instances
+        .filter(instance => invocationRound(run.runId, instance.id) === round)
+        .map(instance => instance.agentId));
+    return graph.nodes.filter(node => node.kind === 'executor' && ids.has(node.id));
+}
+
+export function executionRows(tasks: GraphNode[], links: Link[]) {
+    const ranks = new Map<string, number>();
+    const remaining = new Set(tasks.map(task => task.id));
+    while (remaining.size) {
+        const ready = [...remaining].filter(id => !links.some(link => link.to === id && remaining.has(link.from)));
+        if (!ready.length) {
+            for (const id of remaining) ranks.set(id, 0);
+            break;
+        }
+        for (const id of ready) {
+            ranks.set(id, Math.max(0, ...links.filter(link => link.to === id && ranks.has(link.from)).map(link => ranks.get(link.from)! + 1)));
+            remaining.delete(id);
+        }
+    }
+    const rows: GraphNode[][] = [];
+    for (const task of tasks) {
+        const row = ranks.get(task.id) ?? 0;
+        (rows[row] ??= []).push(task);
+    }
+    return rows;
+}
+
 export function collectReview(run: Run, graph: RunGraph, previous: Reviews): Reviews {
     const review = run.review;
     if (!review || run.kind !== 'execution') return previous;
@@ -143,14 +173,18 @@ export function removeExecutor(graph: Diagram, id: string): Diagram {
     return remaining;
 }
 
-export function visibleLinks(diagram: Diagram, tasks: GraphNode[], showRepairFeedback = false): Link[] {
+export function visibleLinks(diagram: Diagram, tasks: GraphNode[]): Link[] {
+    if (!tasks.length) return [];
     const taskIds = new Set(tasks.map(node => node.id));
-    const ids = new Set([...taskIds, 'merge', 'review', 'deliver']);
-    const links = diagram.edges.filter(e => ids.has(e.from) && ids.has(e.to));
-    if (showRepairFeedback) links.push(...tasks
-        .filter(task => !diagram.edges.some(edge => edge.to === task.id && taskIds.has(edge.from)))
-        .map(task => ({from: 'review', to: task.id, outcome: 'changes_requested'})));
-    return links;
+    const dependencies = diagram.edges.filter(edge => taskIds.has(edge.from) && taskIds.has(edge.to));
+    const withPredecessor = new Set(dependencies.map(edge => edge.to));
+    const withSuccessor = new Set(dependencies.map(edge => edge.from));
+    return [
+        ...tasks.filter(task => !withPredecessor.has(task.id)).map(task => ({from: 'planner', to: task.id})),
+        ...dependencies,
+        ...tasks.filter(task => !withSuccessor.has(task.id)).map(task => ({from: task.id, to: 'merge'})),
+        ...executionRoutes,
+    ];
 }
 
 export function decodeMarkdown(bytes: ArrayBuffer) {
