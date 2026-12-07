@@ -1,4 +1,5 @@
 import type {AnalysisConversation, AnswerDraft, ChoiceQuestion, ChoiceAnswer} from '../../../shared/conversation';
+import {executionLink, executionRoutes} from '../../../shared/execution-routes';
 export type TaskRow = {runId: string; kind: Kind; workspaceId: string; workspacePath: string; title: string; phase: string; status: Run['status']; done: boolean};
 
 export type Kind = 'analysis' | 'execution';
@@ -105,8 +106,10 @@ export function collectReview(run: Run, graph: RunGraph, previous: Reviews): Rev
 }
 export function validateConnection(graph: Diagram, from: string, to: string) {
     const a = graph.nodes.find(n => n.id === from)?.kind, b = graph.nodes.find(n => n.id === to)?.kind;
-    if (!(((a === 'planner' || a === 'executor') && b === 'executor') || (a === 'executor' && b === 'merge'))) return '只能连接编排器、执行任务及汇总节点，不能绕过审查。';
+    const route = a && b && executionRoutes.some(link => link.from === from && link.to === to);
+    if (!route && !(((a === 'planner' || a === 'executor') && b === 'executor') || (a === 'executor' && b === 'merge'))) return '只能添加执行依赖或既定流程连线，不能绕过审查。';
     if (graph.edges.some(e => e.from === from && e.to === to)) return '该连线已存在。';
+    if (route) return '';
     const seen = new Set<string>(), queue = [to];
     while (queue.length) {
         const id = queue.pop()!;
@@ -117,11 +120,33 @@ export function validateConnection(graph: Diagram, from: string, to: string) {
     }
     return '';
 }
-export function visibleLinks(diagram: Diagram, tasks: GraphNode[]): Link[] {
+
+export function removeExecutor(graph: Diagram, id: string): Diagram {
+    const executor = graph.nodes.find(node => node.id === id && node.kind === 'executor');
+    if (!executor || !graph.nodes.some(node => node.kind === 'executor' && node.id !== id)) return graph;
+    const remaining = {
+        ...graph,
+        nodes: graph.nodes.filter(node => node.id !== id),
+        agents: graph.agents.filter(agent => agent.id !== executor.agentId),
+        edges: graph.edges.filter(edge => edge.from !== id && edge.to !== id),
+    };
+    const incoming = graph.edges.filter(edge => edge.to === id && !edge.outcome);
+    const outgoing = graph.edges.filter(edge => edge.from === id && !edge.outcome);
+    for (const {from} of incoming) {
+        for (const {to} of outgoing) {
+            const link = executionLink(from, to);
+            if (!('outcome' in link) && !validateConnection(remaining, from, to)) remaining.edges.push(link);
+        }
+    }
+    return remaining;
+}
+
+export function visibleLinks(diagram: Diagram, tasks: GraphNode[], showRepairFeedback = false): Link[] {
     const ids = new Set([...tasks.map(n => n.id), 'merge', 'review', 'deliver']);
     return [
         ...diagram.edges.filter(e => ids.has(e.from) && ids.has(e.to)),
-        ...tasks.filter(n => !diagram.edges.some(e => e.to === n.id && ids.has(e.from))).map(n => ({from: 'review', to: n.id, outcome: 'changes_requested'})),
+        ...(showRepairFeedback ? tasks.filter(n => !diagram.edges.some(e => e.to === n.id && ids.has(e.from)))
+            .map(n => ({from: 'review', to: n.id, outcome: 'changes_requested'})) : []),
     ];
 }
 

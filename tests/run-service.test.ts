@@ -939,6 +939,16 @@ test('正式 Markdown 先生成可编辑工作流，节点与布局可落盘并�
   assert.notEqual(saved.graphVersion, generated.graphVersion);
   assert.deepEqual(service.version(workspaceId, saved.graphVersion).positions, {task_export: {x: 120, y: 43}});
   assert.deepEqual(saved.checks, ['能导出']);
+  const disconnected = service.saveVersion({...saved.diagram, workspaceId, sourceVersion: saved.graphVersion,
+    sourceRevision: saved.revision, edges: [],
+    nodes: [...saved.diagram.nodes, {id: 'manual', kind: 'executor', agentId: 'manual'}],
+    agents: [...saved.diagram.agents, {id: 'manual', role: '新增任务', task: '执行独立任务', prompt: '遵循规格。'}]});
+  const disconnectedLayout = service.version(workspaceId, disconnected.graphVersion, specRef);
+  assert.deepEqual(disconnectedLayout.diagram.edges, []);
+  assert.deepEqual(disconnectedLayout.diagram.nodes.filter(node => node.kind === 'executor').map(node => node.id),
+    ['task_source', 'task_export', 'manual']);
+  assert.deepEqual(disconnectedLayout.diagram.nodes.filter(node => node.kind !== 'executor').map(node => node.id),
+    ['planner', 'merge', 'review', 'deliver']);
   assert.throws(() => service.start({workspaceId, kind: 'execution', graphVersion: generated.graphVersion,
     graphRevision: generated.revision, input: {specRef}}), /节点文件已改变/);
   assert.throws(() => service.start({workspaceId, kind: 'execution', graphVersion: saved.graphVersion,

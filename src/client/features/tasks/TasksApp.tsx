@@ -1,9 +1,9 @@
-import {useCallback, useEffect, useRef, useState, type FormEvent} from 'react';
+import {useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode} from 'react';
 import type {ChoiceAnswer} from '../../../shared/conversation';
 import Icon from '../../shared/components/Icon';
 import WorkspaceDialog from './WorkspaceDialog';
 import PanelResize from './PanelResize';
-import {api, phases, statuses, type Question, type Snapshot, type TaskRow, type Workspace} from './model';
+import {api, phases, statuses, type Question, type TaskRow, type Workspace} from './model';
 import {useRun} from './useRun';
 import ExecutionStage from './ExecutionStage';
 import ExecutionBaselinePrompt from './ExecutionBaselinePrompt';
@@ -50,6 +50,8 @@ export default function TasksApp() {
     const goal = useRef<HTMLTextAreaElement>(null);
     const rail = useRef<HTMLElement>(null);
     const pickerTrigger = useRef<HTMLButtonElement>(null);
+    const dirtyGraph = useRef(false);
+    const markGraphDirty = useCallback((dirty: boolean) => {dirtyGraph.current = dirty;}, []);
 
     useEffect(() => {
         try {
@@ -113,11 +115,13 @@ export default function TasksApp() {
     }
 
     function openTask(row: TaskRow) {
+        if (row.runId !== selected?.runId && dirtyGraph.current && !window.confirm('放弃未保存的执行图修改？')) return;
         setSelected(row);
         setNotice(undefined);
     }
 
     function newTask() {
+        if (dirtyGraph.current && !window.confirm('放弃未保存的执行图修改？')) return;
         setSelected(undefined);
         setNotice(undefined);
         goal.current?.focus();
@@ -132,16 +136,16 @@ export default function TasksApp() {
         setEditor({kind: 'import', workspaceId: workspace.workspaceId, workspacePath: workspace.path});
     }
 
-    function openCopy(snapshot: Snapshot) {
-        if (!selected || !snapshot.run.specRef) return;
-        setEditor({kind: 'copy', workspaceId: snapshot.run.workspaceId, workspacePath: selected.workspacePath,
-            specRef: snapshot.run.specRef, snapshot});
+    function openNewExecution(runId: string) {
+        setSelected(current => current && current.runId === selected?.runId ? {...current, runId, kind: 'execution'} : current);
+        reload();
     }
 
     const folderButton = (
-        <button ref={pickerTrigger} type="button" className="tasks-folder" title={workspace?.path} onClick={() => setPicker(true)}>
+        <button ref={pickerTrigger} type="button" className="tasks-folder"
+            aria-label="选择工作文件夹" title={workspace?.path ?? '选择工作文件夹'} onClick={() => setPicker(true)}>
             <Icon name="panel" size={14}/>
-            <span>{workspace ? folderName(workspace.path) : '未选择项目文件夹'}</span>
+            <span>{selected ? '选择工作文件夹' : workspace ? folderName(workspace.path) : '未选择项目文件夹'}</span>
         </button>
     );
 
@@ -191,18 +195,14 @@ export default function TasksApp() {
         </aside>
 
         <main className="tasks-main">
-            <header className="tasks-top">
-                <span className="tasks-top-label">{selected ? '任务' : '新任务'}</span>
-                {selected && <div className="tasks-top-actions">
-                    {folderButton}
-                    <button type="button" className="tasks-ghost" onClick={newTask}>新建任务</button>
-                </div>}
-            </header>
+            {!selected && <header className="tasks-top">
+                <span className="tasks-top-label">新任务</span>
+            </header>}
 
-            {selected?.kind === 'execution' ? <StandaloneExecution key={selected.runId} task={selected}
-                suspended={!!(picker || editor)} onBack={newTask} onCopyGraph={openCopy} onStatusChange={reload}/>
-            : selected ? <TaskView key={selected.runId} task={selected} onBack={newTask} onEdit={setEditor}
-                suspended={!!(picker || editor)} onCopyGraph={openCopy} onStatusChange={reload}/> : <section className="tasks-start">
+            {selected?.kind === 'execution' ? <StandaloneExecution key={selected.runId} task={selected} folderButton={folderButton}
+                suspended={!!(picker || editor)} onBack={newTask} onStarted={openNewExecution} onStatusChange={reload} onDirtyChange={markGraphDirty}/>
+            : selected ? <TaskView key={selected.runId} task={selected} folderButton={folderButton} onBack={newTask} onEdit={setEditor}
+                suspended={!!(picker || editor)} onStarted={openNewExecution} onStatusChange={reload} onDirtyChange={markGraphDirty}/> : <section className="tasks-start">
                 <p className="tasks-kicker">开始一个任务</p>
                 <h1>今天想完成什么？</h1>
                 <p className="tasks-lede">用一句话描述目标，主持人会依次请人讨论，最后整理成可确认的设计规格。</p>
@@ -237,36 +237,43 @@ export default function TasksApp() {
     </div>;
 }
 
-function StandaloneExecution({task, suspended, onBack, onCopyGraph, onStatusChange}: {
+function StandaloneExecution({task, folderButton, suspended, onBack, onStarted, onStatusChange, onDirtyChange}: {
     task: Selection;
+    folderButton: ReactNode;
     suspended: boolean;
     onBack: () => void;
-    onCopyGraph: (snapshot: Snapshot) => void;
+    onStarted: (runId: string) => void;
     onStatusChange: () => void;
+    onDirtyChange: (dirty: boolean) => void;
 }) {
     const live = useRun(task.runId);
     const heading = useRef<HTMLHeadingElement>(null);
     return <section className="tasks-workspace">
         <header className="tasks-ws-head tasks-ws-head-compact">
             <div className="tasks-ws-identity">
-                <button type="button" className="tasks-back" onClick={onBack}>← 全部任务</button>
+                <span className="tasks-top-label">任务</span>
                 <h1 ref={heading} tabIndex={-1} title={task.title}>{task.title}</h1>
-                <p className="tasks-lede" title={task.workspacePath}>{task.workspacePath}</p>
+                <div className="tasks-ws-folder">
+                    <p className="tasks-lede" title={task.workspacePath}>{task.workspacePath}</p>
+                    {folderButton}
+                </div>
             </div>
             <ExecutionBaselinePrompt snapshot={live.snapshot} refresh={live.refresh} suspended={suspended} fallbackFocus={heading}/>
         </header>
         <ExecutionStage runId={task.runId} live={live} workspacePath={task.workspacePath}
-            onBackToRequirements={onBack} onCopyGraph={onCopyGraph} onStatusChange={onStatusChange}/>
+            onBackToRequirements={onBack} onStarted={onStarted} onStatusChange={onStatusChange} onDirtyChange={onDirtyChange}/>
     </section>;
 }
 
-function TaskView({task, suspended, onBack, onEdit, onCopyGraph, onStatusChange}: {
+function TaskView({task, folderButton, suspended, onBack, onEdit, onStarted, onStatusChange, onDirtyChange}: {
     task: Selection;
+    folderButton: ReactNode;
     suspended: boolean;
     onBack: () => void;
     onEdit: (source: EditorSource) => void;
-    onCopyGraph: (snapshot: Snapshot) => void;
+    onStarted: (runId: string) => void;
     onStatusChange: () => void;
+    onDirtyChange: (dirty: boolean) => void;
 }) {
     const {title, runId, workspaceId, workspacePath} = task;
     const live = useRun(runId);
@@ -307,9 +314,12 @@ function TaskView({task, suspended, onBack, onEdit, onCopyGraph, onStatusChange}
     return <section className="tasks-workspace">
         <header className="tasks-ws-head tasks-ws-head-compact">
             <div className="tasks-ws-identity">
-                <button type="button" className="tasks-back" onClick={onBack}>← 全部任务</button>
+                <span className="tasks-top-label">任务</span>
                 <h1 ref={heading} tabIndex={-1} title={taskTitle}>{taskTitle}</h1>
-                <p className="tasks-lede" title={workspacePath}>{workspacePath ?? '未绑定项目文件夹'}</p>
+                <div className="tasks-ws-folder">
+                    <p className="tasks-lede" title={workspacePath}>{workspacePath ?? '未绑定项目文件夹'}</p>
+                    {folderButton}
+                </div>
             </div>
 
             <div className="tasks-stages" role="tablist" aria-label="任务阶段">
@@ -329,10 +339,9 @@ function TaskView({task, suspended, onBack, onEdit, onCopyGraph, onStatusChange}
         </header>
 
         <div className="tasks-ws-body">
-            {stage === 'exec'
-                ? <ExecutionStage key={executionId} runId={executionId} live={execution} workspacePath={workspacePath} onCopyGraph={onCopyGraph}
-                                  onBackToRequirements={() => setStage('req')} onStatusChange={onStatusChange}/>
-                : <RequirementsStage
+            <ExecutionStage key={executionId} runId={executionId} live={execution} workspacePath={workspacePath} onStarted={onStarted}
+                visible={stage === 'exec'} onBackToRequirements={() => setStage('req')} onStatusChange={onStatusChange} onDirtyChange={onDirtyChange}/>
+            {stage === 'req' && <RequirementsStage
                     snapshot={live.snapshot}
                     loading={!run && !live.error}
                     error={live.error}

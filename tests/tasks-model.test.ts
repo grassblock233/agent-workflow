@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {collectReview, decodeMarkdown, visibleLinks, delivered, validateConnection, type Run, type RunGraph} from '../src/client/features/tasks/model.ts';
-import {copyRuntimeGraph} from '../src/client/features/tasks/WorkflowEditor.tsx';
+import {collectReview, decodeMarkdown, visibleLinks, delivered, removeExecutor, validateConnection, type Run, type RunGraph} from '../src/client/features/tasks/model.ts';
+import {addExecutor, copyRuntimeGraph} from '../src/client/features/tasks/workflowDraft.ts';
 
 const run: Run = {runId: 'run', workspaceId: 'ws', kind: 'execution', phase: 'merged_pending_review', status: 'running', round: 1, revision: 1, graphVersion: 'execution-default-1'};
 const graph: RunGraph = {
@@ -34,6 +34,31 @@ test('draft edges cannot form dependency cycles or bypass fixed gates', () => {
     assert.match(validateConnection(graph, 'B', 'A'), /成环/);
     assert.match(validateConnection(graph, 'A', 'deliver'), /审查/);
     assert.equal(validateConnection(graph, 'B', 'merge'), '');
+    assert.equal(validateConnection(graph, 'merge', 'review'), '');
+    assert.match(validateConnection(graph, 'review', 'planner'), /已存在/);
+});
+
+test('manual addition leaves the new executor disconnected', () => {
+    const draft = addExecutor(graph, 'new');
+    assert.equal(draft.nodes.at(-1)?.id, 'new');
+    assert.equal(draft.agents.at(-1)?.id, 'new');
+    assert.deepEqual(draft.edges, graph.edges);
+    assert.equal(validateConnection(draft, 'new', 'B'), '');
+});
+
+test('deleting an executor reconnects its dependencies and preserves the last executor', () => {
+    const draft = {...graph, nodes: graph.nodes.map(node => node.id === 'A' ? {...node, agentId: 'A'} : node),
+        agents: [{id: 'A', role: 'A', task: '任务 A', prompt: '完成任务 A'}],
+        edges: [...graph.edges, {from: 'planner', to: 'A'}, {from: 'B', to: 'merge'}]};
+    const remaining = removeExecutor(draft, 'A');
+    assert.deepEqual(remaining.edges, [
+        {from: 'review', to: 'planner', outcome: 'changes_requested'},
+        {from: 'B', to: 'merge'}, {from: 'planner', to: 'B'},
+    ]);
+    assert.ok(!remaining.nodes.some(node => node.id === 'A'));
+    assert.deepEqual(remaining.agents, []);
+    assert.equal(removeExecutor(remaining, 'B'), remaining);
+    assert.equal(removeExecutor(remaining, 'review'), remaining);
 });
 
 test('review retained into repair is not shown as the new round review', () => {
@@ -49,7 +74,9 @@ test('review retained into repair is not shown as the new round review', () => {
 });
 
 test('visible workflow hides input and compiler, but keeps review feedback separate from dependencies', () => {
-    const links = visibleLinks(graph, graph.nodes.filter(n => n.kind === 'executor'));
+    const tasks = graph.nodes.filter(n => n.kind === 'executor');
+    assert.deepEqual(visibleLinks(graph, tasks), [{from: 'A', to: 'B'}]);
+    const links = visibleLinks(graph, tasks, true);
     assert.deepEqual(links, [{from: 'A', to: 'B'}, {from: 'review', to: 'A', outcome: 'changes_requested'}]);
     assert.ok(!links.some(e => e.from === 'planner' || e.to === 'planner'));
 });

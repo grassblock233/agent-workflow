@@ -1,4 +1,5 @@
 import { ident, insist, list, obj, str, type Agent, type Diagram, type Kind, type NodeKind } from './types.ts';
+import { executionRoutes } from '../../shared/execution-routes.ts';
 const fixed = {
   analysis: ['host', 'review_host', 'publish'],
   execution: ['planner', 'merge', 'review', 'deliver']
@@ -22,15 +23,11 @@ export function defaults(kind: Kind): Diagram {
       id,
       kind: id
     }),
-    edges: [...ids.slice(1).map((to, i) => ({
-      from: ids[i],
-      to,
-      outcome: (kind === 'analysis' ? ['draft_ready', 'passed'] : ['all_tasks_finished', 'merged', 'passed'])[i]
-    })), {
-      from: kind === 'analysis' ? 'review_host' : 'review',
-      to: ids[0],
-      outcome: 'changes_requested'
-    }],
+    edges: kind === 'execution' ? executionRoutes.map(edge => ({...edge})) : [
+      {from: 'host', to: 'review_host', outcome: 'draft_ready'},
+      {from: 'review_host', to: 'publish', outcome: 'passed'},
+      {from: 'review_host', to: 'host', outcome: 'changes_requested'}
+    ],
     agents: ids.filter(id => roles[id]).map(id => ({
       id,
       role: roles[id]!,
@@ -94,7 +91,8 @@ export function validate(kind: Kind, raw: unknown): Diagram {
   insist(new Set(ids.map(id => id.toLowerCase())).size === ids.length && new Set(agents.map(a => a.id)).size === agents.length && agents.every(a => nodes.some(n => n.agentId === a.id)), '节点或 Agent 重复／悬空');
   insist(new Set(edges.map(e => e.from + '>' + e.to)).size === edges.length, '连线重复');
   const has = (from: string, to: string) => edges.some(e => e.from === from && e.to === to);
-  insist(base.nodes.every(n => ids.includes(n.id)) && base.edges.every(e => has(e.from, e.to)), '不能删除必经关口');
+  insist(base.nodes.every(n => ids.includes(n.id)) &&
+    (kind === 'execution' || base.edges.every(e => has(e.from, e.to))), '不能删除必经关口');
   const byId = new Map(nodes.map(n => [n.id, n.kind]));
   for (const {
     from,
@@ -111,7 +109,6 @@ export function validate(kind: Kind, raw: unknown): Diagram {
     insist(next, '任务依赖不能成环');
     done.add(next.id);
   }
-  for (const n of workers) insist(edges.some(e => e.to === n.id) && edges.some(e => e.from === n.id), '任务未连接到编排或汇总');
   for (const kind of ['participant', 'review_participant']) insist(nodes.filter(n => n.kind === kind).length !== 1, '群聊至少需要两个不同角色');
   for (const n of nodes.filter(n => n.kind.endsWith('participant'))) {
     const host = n.kind === 'participant' ? 'host' : 'review_host';
