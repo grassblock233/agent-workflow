@@ -53,7 +53,7 @@ export function validate(kind: Kind, raw: unknown): Diagram {
     base = defaults(kind),
     agents = list(x.agents).map(agent),
     limit = x.maxRoundsPerTopic ?? 3;
-  insist(Number.isSafeInteger(limit) && Number(limit) > 0, '无效议题轮限');
+  insist(Number.isSafeInteger(limit) && Number(limit) > 0 && (kind !== 'analysis' || Number(limit) <= 3), '无效议题轮限');
   const nodes = list(x.nodes).map(v => {
     const n = obj(v),
       id = ident(n.id),
@@ -109,7 +109,10 @@ export function validate(kind: Kind, raw: unknown): Diagram {
     insist(next, '任务依赖不能成环');
     done.add(next.id);
   }
-  for (const kind of ['participant', 'review_participant']) insist(nodes.filter(n => n.kind === kind).length !== 1, '群聊至少需要两个不同角色');
+  for (const kind of ['participant', 'review_participant']) {
+    const count = nodes.filter(n => n.kind === kind).length;
+    insist(count === 0 || count >= 2 && count <= 3, '群聊须有 2–3 位不同顾问');
+  }
   for (const n of nodes.filter(n => n.kind.endsWith('participant'))) {
     const host = n.kind === 'participant' ? 'host' : 'review_host';
     insist(has(host, n.id) && has(n.id, host), '讨论者必须返回所属主持人');

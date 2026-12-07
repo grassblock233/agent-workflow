@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {mkdtempSync, mkdirSync, rmSync, writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {resolve} from 'node:path';
-import {loadConfig} from '../src/server/config.ts';
+import {loadConfig, modelOutputBudget} from '../src/server/config.ts';
 
 function setup(t: test.TestContext) {
     const root = mkdtempSync(resolve(tmpdir(), 'weave-config-'));
@@ -57,4 +57,21 @@ test('env read errors are not silently ignored', t => {
     const root = setup(t);
     mkdirSync(resolve(root, '.env'));
     assert.throws(() => loadConfig(root, {}));
+});
+
+test('main workflow output budget validates the effective environment value', t => {
+    const original = process.env.MODEL_MAX_TOKENS;
+    t.after(() => {
+        if (original === undefined) delete process.env.MODEL_MAX_TOKENS;
+        else process.env.MODEL_MAX_TOKENS = original;
+    });
+    delete process.env.MODEL_MAX_TOKENS;
+    assert.equal(modelOutputBudget(), 32_768);
+    process.env.MODEL_MAX_TOKENS = '12345';
+    assert.equal(modelOutputBudget(), 12_345);
+    assert.equal(modelOutputBudget('1'), 1);
+    assert.equal(modelOutputBudget('393216'), 393_216);
+    for (const value of ['', ' ', '0', '-1', '1.5', '393217', 'Infinity', 'NaN', '0x10']) {
+        assert.throws(() => modelOutputBudget(value), /MODEL_MAX_TOKENS/);
+    }
 });

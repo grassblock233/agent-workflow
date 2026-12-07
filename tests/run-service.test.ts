@@ -4,7 +4,8 @@ import {mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync,
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {dependencyURL, download} from '../src/server/infrastructure/dependency.ts';
-import {Service} from '../src/server/application/run-service.ts';
+import {Context, Service} from '../src/server/application/run-service.ts';
+import {text as replyText} from '../src/server/runs/reply-contract.ts';
 import {Records, readSpec} from '../src/server/infrastructure/storage.ts';
 import type {LogEntry} from '../src/server/runs/log-types.ts';
 import {scopedAnalysisVersion} from '../src/server/runs/types.ts';
@@ -27,6 +28,63 @@ const wait = async (service: Service, id: string) => {
   while (service.driving.has(id)) await service.driving.get(id);
   return service.run(id);
 };
+
+test('文件型 SQLite 重启复用候选与成功提交，未知修复不重发', async t => {
+  for (const point of ['before claim', 'after claim', 'committed', 'old valid', 'old invalid'] as const) await t.test(point, async t => {
+    const path = join(folder(t), 'records.sqlite');
+    let db = new Records(path), originals = 0, repairs = 0;
+    t.after(() => db.db.close());
+    const step = '1/host/0/1/advisor', runId = 'repair-fixture', replyKey = `${runId}/reply/${step}`;
+    const graph = {nodes: [], edges: [], maxRoundsPerTopic: 3,
+      agents: [{id: 'advisor', role: '顾问', task: '发言', prompt: '按议题发言'}]};
+    const contract = (raw: Record<string, unknown>) => ({text: replyText(raw.text, 'text')});
+    const model: Complete = async request => {
+      if (request.diagnosticContext?.purpose !== 'reply-field-repair') {
+        originals++;
+        return reply({text: []});
+      }
+      repairs++;
+      assert.deepEqual(request.tools, []);
+      assert.equal(request.noTransportRetry, true);
+      assert.equal(request.modelOptions?.maxTokens, 32_768);
+      assert.deepEqual(JSON.parse(String(request.messages[1].content)).candidate, {text: []});
+      assert.notEqual(db.get<{states: Record<string, string>}>('run', runId)?.states.advisor, 'done');
+      if (point === 'after claim') db.transaction = () => { throw new Error('模拟修复返回后、业务提交前退出'); };
+      return reply({text: '已修复'});
+    };
+    let service = new Service(db, model);
+    const {workspaceId} = service.bind(process.cwd());
+    db.put('run', runId, {id: runId, workspaceId, kind: 'analysis', graphVersion: 'analysis-default-1',
+      status: 'running', phase: 'discussing', round: 1, revision: 0, graph, states: {}, input: {}});
+    db.put('template', runId, graph);
+    const call = () => new Context(service, runId).model(step, 'advisor', '返回非空 text', {topic: '范围'}, undefined, undefined, contract);
+    if (point === 'before claim') {
+      db.claim = () => { throw new Error('模拟宿主完成后、修复占用前退出'); };
+      await assert.rejects(call(), /占用前退出/);
+      assert.equal(db.get('value', replyKey), undefined);
+    } else if (point === 'after claim') {
+      await assert.rejects(call(), /提交前退出/);
+      assert.equal(db.get('value', replyKey), undefined);
+    } else if (point === 'committed') {
+      assert.deepEqual(await call(), {text: '已修复'});
+      assert.equal(db.get('value', `${runId}/repair/${step}`)?.constructor, Object);
+    } else {
+      db.put('value', replyKey, point === 'old valid' ? {text: '历史回复'} : {text: []});
+    }
+    db.db.close();
+    db = new Records(path);
+    service = new Service(db, model);
+    if (point === 'after claim') {
+      await assert.rejects(call(), /结果未知，不会重发/);
+      assert.equal(db.get('value', replyKey), undefined);
+    } else assert.deepEqual(await call(), {text: point === 'old valid' ? '历史回复' : '已修复'});
+    const old = point === 'old valid' || point === 'old invalid';
+    assert.equal(originals, old ? 0 : 1);
+    assert.equal(repairs, point === 'old valid' ? 0 : 1);
+    assert.equal(db.logs(runId, 0).entries.filter(log => log.state === 'done' && log.step === step).length,
+      point === 'old valid' || point === 'after claim' ? 0 : 1);
+  });
+});
 
 function gitFixture(t: TestContext, model?: Complete) {
   const root = realpathSync.native(folder(t));
@@ -315,7 +373,7 @@ test('需求讨论保留发言顺序和裁决，恢复后经独立审查发布�
     const model: Complete = async ({messages, modelOptions}) => {
       const prompt = String(messages[0].content), input = JSON.parse(messages[1].content!);
       analysisPrompts.push(prompt);
-      assert.equal(modelOptions, undefined);
+      assert.deepEqual(modelOptions, {maxTokens: 32_768});
       assert.doesNotMatch(prompt, /最终回复只写本步骤/);
       if (input.text === '再次运行') throw new Error('fixture reached custom analysis');
       if (!prompt.includes('回应此议题')) {
@@ -410,10 +468,17 @@ test('需求讨论保留发言顺序和裁决，恢复后经独立审查发布�
     const graph = structuredClone(run.graph);
     graph.agents[0].task = '编辑后的主持工作';
     const draft = {...graph, sourceRunId: runId, sourceRevision: run.revision};
+    assert.throws(() => service.saveVersion(draft), /2–3 位不同顾问/);
+    const laterAdvisors = new Set(draft.nodes.filter(node => /^(?:des|rev)2_/.test(node.id)).map(node => node.id));
+    draft.nodes = draft.nodes.filter(node => !laterAdvisors.has(node.id));
+    draft.agents = draft.agents.filter(agent => !laterAdvisors.has(agent.id));
+    draft.edges = draft.edges.filter(edge => !laterAdvisors.has(edge.from) && !laterAdvisors.has(edge.to));
+    assert.throws(() => service.saveVersion({...draft, maxRoundsPerTopic: 4}), /无效议题轮限/);
+    draft.maxRoundsPerTopic = 2;
     const {graphVersion} = service.saveVersion(draft);
     assert.notEqual(service.run(runId).graph.agents[0].task, graph.agents[0].task);
     assert.throws(() => service.saveVersion({...draft, sourceRevision: -1}), /修订/);
-    assert.throws(() => service.saveVersion({...draft, nodes: graph.nodes.filter(n => n.id !== 'publish')}), /关口/);
+    assert.throws(() => service.saveVersion({...draft, nodes: draft.nodes.filter(n => n.id !== 'publish')}), /关口/);
     const clone = service.start({workspaceId, kind: 'analysis', graphVersion, input: {text: '再次运行'}});
     assert.equal(service.run(clone.runId).graph.agents[0].task, graph.agents[0].task);
     assert.equal((await wait(service, clone.runId)).error, 'fixture reached custom analysis');
@@ -447,12 +512,13 @@ function analysisFixture(scope: 'simple' | 'complex', blockerCount = 0, ruling =
     const prompt = String(messages[0].content);
     const input: AnalysisInput = JSON.parse(String(messages[1].content));
     calls.push({prompt, input, tools: tools.map(tool => tool.function.name)});
-    const maxTokens = prompt.includes('撰写可直接交接') ? 6144
-      : /整理需求|列出待决议题|独立审查草案/.test(prompt) ? 2048 : 768;
-    assert.deepEqual(modelOptions, {thinking: false, maxTokens, maxInputCharacters: 64_000});
+    assert.deepEqual(modelOptions, {thinking: false, maxTokens: 32_768, maxInputCharacters: 64_000});
     assert.match(prompt, /最终回复只写本步骤约定的 JSON 字段/);
     assert.ok(JSON.stringify(messages).length <= 64_000);
-    if (prompt.includes('整理需求')) return reply({brief: '需求已明确', scope});
+    if (prompt.includes('整理需求')) {
+      assert.doesNotMatch(prompt, /simple|complex/);
+      return reply({brief: '需求已明确'});
+    }
     if (prompt.includes('列出待决议题')) {
       const topics = scope === 'complex' && !input.brief?.draft ? ['插画构图', '离线可用'] : ['综合核对'];
       return reply({topics, agents: ['first', 'second'].map(id => ({id, role: id, prompt: '聚焦交付', task: '验证结果'}))});
@@ -474,6 +540,65 @@ function analysisFixture(scope: 'simple' | 'complex', blockerCount = 0, ruling =
   };
   return {calls, model, draft};
 }
+
+test('默认、历史、自定义分析图都为两场超限议程单独重生成一次', async t => {
+  for (const variant of ['default', 'legacy', 'custom'] as const) for (const failReview of [false, true]) {
+    await t.test(`${variant}/${failReview ? 'repeat overflow' : 'success'}`, async t => {
+      const root = folder(t), db = new Records(':memory:');
+      t.after(() => db.db.close());
+      const actors = ['one', 'two', 'three'].map(id => ({id, role: id, task: '验证结果', prompt: '给出判断依据和具体建议'}));
+      const over = {topics: ['一', '二', '三', '四', '五'], agents: actors};
+      const regenerated: string[] = [];
+      const service = new Service(db, async request => {
+        const prompt = String(request.messages[0].content), input = JSON.parse(String(request.messages[1].content));
+        const key = String(request.diagnosticContext?.stepKey);
+        assert.equal(request.modelOptions?.maxTokens, 17_123);
+        if (request.diagnosticContext?.purpose === 'agenda-regenerate') {
+          regenerated.push(key);
+          assert.deepEqual(request.tools, []);
+          assert.equal(request.finalReplyOnly, true);
+          assert.equal(request.noTransportRetry, true);
+          assert.deepEqual(input.candidate, over);
+          return reply(failReview && key.includes('review_host') ? over : {...over, topics: ['合并后议题']});
+        }
+        if (key.startsWith('clarify/')) return reply({brief: '简报'});
+        if (key.endsWith('/agenda')) {
+          assert.match(prompt, /1–4 个议题、2–3 位顾问，每题最多 3 轮/);
+          assert.match(prompt, /判断依据、相关约束或风险和具体建议/);
+          return reply(over);
+        }
+        if (key.endsWith('/select')) {
+          assert.equal(input.topic, '合并后议题');
+          return reply({speakers: input.actors.map((a: {id: string}) => a.id)});
+        }
+        if (key.endsWith('/decide')) return reply({converged: true, summary: '已确认'});
+        if (key.startsWith('draft/')) return reply({markdown: '# 完整规格'});
+        if (key.startsWith('verdict/')) return reply({passed: true, issues: []});
+        assert.match(prompt, /给出判断依据和具体建议/);
+        return reply({text: '公开建议'});
+      }, undefined, undefined, 17_123);
+      const {workspaceId} = service.bind(root);
+      const graphVersion = variant === 'default' ? undefined : variant === 'legacy' ? 'analysis-default-1' : 'fixture-custom';
+      const {runId} = service.start({workspaceId, kind: 'analysis', graphVersion: variant === 'custom' ? undefined : graphVersion, input: {text: '需求'}});
+      if (variant === 'custom') {
+        // Seed a previously materialized custom run snapshot, preserving its lower round limit.
+        const run = service.run(runId);
+        const graph = {...run.graph, maxRoundsPerTopic: 2};
+        db.put('template', runId, graph);
+        db.put('run', runId, {...run, graph, graphVersion});
+      }
+      const done = await wait(service, runId);
+      assert.deepEqual(regenerated, ['1/host/agenda', '1/review_host/agenda']);
+      assert.deepEqual(db.get('value', `${runId}/reply/1/host/agenda`), {...over, topics: ['合并后议题']});
+      if (failReview) {
+        assert.equal(done.status, 'failed');
+        assert.equal(done.phase, 'reviewing');
+        assert.match(done.error!, /review_host\/agenda.*topics/);
+        assert.equal(db.get('value', `${runId}/reply/1/review_host/agenda`), undefined);
+      } else assert.equal(done.phase, 'published', done.error);
+    });
+  }
+});
 
 test('新默认简单需求用十三步完成两场互相回应的群聊并发布规格', async t => {
   const root = folder(t), db = new Records(':memory:');
@@ -551,11 +676,41 @@ test('复杂需求保留议题结论，完整发言留在会话中', async t => 
   assert.ok(service.analysisConversation(done).discussion.some(event => event.text === 'RAW_SPEECH:插画构图'));
 });
 
-test('轻量群聊的一轮真实分歧进入用户裁决', async t => {
+test('默认群聊的真实分歧在三轮后进入用户裁决', async t => {
   const root = folder(t), db = new Records(':memory:');
   t.after(() => db.db.close());
   const {model, calls, draft} = analysisFixture('simple', 0, true);
-  const service = new Service(db, model);
+  const candidates = new Map<string, {result: Completion; path: string}>();
+  const repaired = new Set<string>();
+  const service = new Service(db, async request => {
+    const key = String(request.diagnosticContext?.stepKey);
+    const step = key.split('/').at(-1)!;
+    if (request.diagnosticContext?.purpose === 'reply-field-repair') {
+      const expected = candidates.get(key)!;
+      assert.equal(request.modelOptions?.maxTokens, 32_768);
+      assert.deepEqual(request.tools, []);
+      assert.ok(!repaired.has(key));
+      repaired.add(key);
+      const context = JSON.parse(String(request.messages[1].content));
+      assert.equal(context.error.path, expected.path);
+      if (step === 'summary') assert.match(context.input.decision, /单文件/);
+      return expected.result;
+    }
+    const result = await model(request);
+    assert.equal(result.kind, 'reply');
+    const value = JSON.parse(result.message.content!);
+    let path: string;
+    if (key.startsWith('clarify/')) {path = 'brief'; delete value.brief;}
+    else if (step === 'agenda') {path = 'agents[0].task'; delete value.agents[0].task;}
+    else if (step === 'select') {path = 'speakers[0]'; value.speakers[0] = '';}
+    else if (step === 'decide') {path = 'converged'; value.converged = 'false';}
+    else if (step === 'summary') {path = 'summary'; value.summary = [];}
+    else if (key.startsWith('draft/')) {path = 'markdown'; value.markdown = ' ';}
+    else if (key.startsWith('verdict/')) {path = 'passed'; value.passed = 'yes';}
+    else {path = 'text'; delete value.text;}
+    candidates.set(key, {result, path});
+    return reply(value);
+  });
   const {workspaceId} = service.bind(root);
   const {runId} = service.start({workspaceId, kind: 'analysis', input: {text: '设计离线插画网页'}});
   assert.equal((await wait(service, runId)).status, 'waiting');
@@ -564,6 +719,8 @@ test('轻量群聊的一轮真实分歧进入用户裁决', async t => {
   service.answer(runId, question.id, [{option: 0}]);
   const done = await wait(service, runId);
   assert.equal(done.phase, 'published', done.error);
+  assert.equal(repaired.size, candidates.size);
+  assert.ok(repaired.has('1/host/0/3/summary'));
   const drafting = calls.find(call => call.prompt.includes('撰写可直接交接'))!;
   assert.match(JSON.stringify(drafting.input.answers), /单文件/);
   assert.equal(readSpec(db, workspaceId, root, done.specRef!), draft);
@@ -705,7 +862,7 @@ test('执行日志关联节点任务、Shell 审批与工具结果', async t => 
 });
 
 test('只读任务只在已有检查证据时补齐无变更说明，且不重跑工具', async t => {
-  for (const scenario of ['repaired', 'invalid', 'no evidence']) {
+  for (const scenario of ['repaired', 'invalid', 'no evidence', 'tools', 'transport', 'truncated', 'cancelled'] as const) {
     await t.test(scenario, async t => {
       const check = '核对工作区';
       const summary = '已静态核对，未修改文件';
@@ -713,15 +870,23 @@ test('只读任务只在已有检查证据时补齐无变更说明，且不重�
       let repairCalls = 0;
       const {db, runGit, service, execution} = gitFixture(t, async request => {
         const {messages, diagnosticContext} = request;
-        if (diagnosticContext?.purpose === 'no-change-reason') {
+        if (diagnosticContext?.purpose === 'reply-field-repair') {
           repairCalls++;
           assert.deepEqual(request.tools, []);
           assert.equal(request.finalReplyOnly, true);
+          assert.equal(request.noTransportRetry, true);
+          assert.equal(request.modelOptions?.maxTokens, 32_768);
           const input = JSON.parse(messages[1].content!);
-          assert.equal(input.summary, summary);
-          assert.deepEqual(input.checks, [check]);
+          assert.equal(input.error.path, 'noChangeReason');
+          assert.equal(input.candidate.summary, summary);
+          assert.deepEqual(input.candidate.checks, [check]);
           assert.ok(Object.values<{ok: boolean; command: string}>(input.evidence).some(value => value.ok && value.command === 'echo verify'));
-          return reply(scenario === 'invalid' ? {noChangeReason: ' '} : {noChangeReason: reason});
+          if (scenario === 'tools') return {kind: 'tools', message: {role: 'assistant', content: null, tool_calls: [
+            {id: 'must-not-run', type: 'function', function: {name: 'shell', arguments: '{"command":"echo ignored","reason":"不应执行"}'}}
+          ]}};
+          if (scenario === 'transport' || scenario === 'truncated') throw new CompletionError(scenario, '模型修复失败');
+          if (scenario === 'cancelled') service.cancel(String(diagnosticContext.runId));
+          return reply({...input.candidate, noChangeReason: scenario === 'invalid' ? ' ' : reason});
         }
         const step = String(diagnosticContext?.stepKey).split('/').at(-1);
         if (step === 'plan') return reply({checks: [check], tasks: [{id: 'verify', role: '核查者', prompt: '核对', task: check, deps: []}]});
@@ -750,12 +915,14 @@ test('只读任务只在已有检查证据时补齐无变更说明，且不重�
       const run = await wait(service, runId);
       const dirs = db.prefix<string>('value', runId + '/').filter(value => typeof value === 'string' && /[\\/]weave-task-[^\\/]+$/.test(value));
       t.after(() => { for (const dir of new Set(dirs)) rmSync(dir, {recursive: true, force: true}); });
-      assert.equal(run.status, scenario === 'repaired' ? 'completed' : 'failed', run.error);
+      assert.equal(run.status, scenario === 'repaired' ? 'completed' : scenario === 'cancelled' ? 'cancelled' : 'failed', run.error);
       assert.equal(repairCalls, scenario === 'no evidence' ? 0 : 1);
       const key = `${runId}/exec/1/r1_verify`;
-      assert.equal(db.get('value', `${key}/commit`), db.get('value', `${key}/base`));
-      assert.equal(db.get('value', `${key}/no-change-reason`), scenario === 'repaired' ? reason : undefined);
+      assert.equal(db.get('value', `${key}/commit`), scenario === 'repaired' ? db.get('value', `${key}/base`) : undefined);
+      assert.equal(db.get<{noChangeReason: string}>('value', `${runId}/reply/exec/1/r1_verify`)?.noChangeReason,
+        scenario === 'repaired' ? reason : undefined);
       assert.equal(Object.keys(db.get('value', `${key}/evidence`) ?? {}).length, scenario === 'no evidence' ? 0 : 1);
+      assert.ok(!service.questions(runId).some(question => question.callId === 'must-not-run'));
       if (scenario === 'no evidence') assert.match(run.error!, /没有变更或可验证/);
       if (scenario === 'invalid') assert.match(run.error!, /noChangeReason/);
     });
@@ -878,7 +1045,7 @@ test('历史返工任务从 prompt 补齐职责并续跑，非阻塞建议不触
     for (const dir of new Set(dirs)) rmSync(dir, {recursive: true, force: true});
   });
   const stopped = await wait(service, runId);
-  assert.equal(stopped.error, '需要非空文本');
+  assert.match(stopped.error!, /exec\/2\/plan.*tasks\[0\]\.prompt/);
   assert.equal(stopped.phase, 'repairing');
   assert.equal(service.canResumeExecution(stopped), false);
   assert.equal(readFileSync(join(root, 'hello.html'), 'utf8'), 'hello world!');
@@ -887,14 +1054,15 @@ test('历史返工任务从 prompt 补齐职责并续跑，非阻塞建议不触
   db.put('value', runId + '/reply/exec/2/plan', {
     checks: ['内容正确'], tasks: [{id: 'fix', role: '执行者', prompt: '修复正文', deps: []}]
   });
+  db.put('run', runId, {...stopped, error: '需要非空文本'});
   service = new Service(db, model);
-  assert.equal(service.canResumeExecution(stopped), true);
+  assert.equal(service.canResumeExecution(service.run(runId)), true);
   await service.resume(runId);
   const done = await wait(service, runId);
   assert.equal(done.phase, 'delivered', done.error);
   assert.equal(done.round, 2);
   assert.deepEqual(done.review && (done.review as {suggestions: string[]}).suggestions, ['可以补充渲染截图']);
-  assert.equal(plans, 2);
+  assert.equal(plans, 3);
   assert.equal(inspections, 2);
   assert.equal(writes, 2);
   assert.equal(readFileSync(join(root, 'hello.html'), 'utf8'), 'hello world');
@@ -914,7 +1082,7 @@ test('执行各阶段保留完整规格、任务依赖、验收来源及审查�
   const write = (path: string, content: string): Completion => ({kind: 'tools', message: {role: 'assistant', content: null,
     tool_calls: [{id: 'write', type: 'function', function: {name: 'write_file', arguments: JSON.stringify({path, content})}}]}});
   const doneWriting = (key: string) => reply({summary: `完成 ${key}`, checks: [`验收 ${key}`]});
-  const service = new Service(db, async ({messages, modelOptions, diagnosticContext}) => {
+  const normal: Complete = async ({messages, modelOptions, diagnosticContext}) => {
     const key = diagnosticContext?.stepKey;
     assert.ok(typeof key === 'string');
     const step = key.split('/').at(-1)!;
@@ -922,11 +1090,12 @@ test('执行各阶段保留完整规格、任务依赖、验收来源及审查�
     calls.push(key + (fromTool ? ':tool' : ''));
     const prompt = String(messages[0].content);
     assert.match(prompt, /最终回复只写本步骤约定的 JSON 字段/);
-    assert.deepEqual(modelOptions, {maxTokens: step === 'plan' ? 16_384 : step === 'summary' ? 2_048 : step === 'inspection' ? 24_576 : 32_768});
+    assert.deepEqual(modelOptions, {maxTokens: 32_768});
     const input = JSON.parse(String(messages[1].content));
     assert.equal(input.spec, spec);
     if (step === 'plan') {
       assert.match(prompt, /不复述整份规格/);
+      assert.match(prompt, /职责、边界和预期交付.*结论和依据/);
       if (input.round === 1) return reply({checks, tasks: [task('left'), task('right'), task('details', ['left'])]});
       assert.deepEqual(input.feedback.issues, ['正文缺少结尾']);
       assert.deepEqual(input.required.slice(0, checks.length), checks);
@@ -958,6 +1127,35 @@ test('执行各阶段保留完整规格、任务依赖、验收来源及审查�
       return write('details.txt', content);
     }
     return write('page.txt', input.round === 2 ? '左右正文，带结尾\n' : `${step}\n`);
+  };
+  const expectedRepair = new Map<string, {result: Completion; path: string}>();
+  const repaired = new Set<string>();
+  const service = new Service(db, async request => {
+    const key = String(request.diagnosticContext?.stepKey);
+    if (request.diagnosticContext?.purpose === 'reply-field-repair') {
+      const expected = expectedRepair.get(key)!;
+      const context = JSON.parse(String(request.messages[1].content));
+      assert.equal(context.input.spec, spec);
+      assert.equal(context.error.path, expected.path);
+      assert.equal(request.modelOptions?.maxTokens, 32_768);
+      assert.equal(request.finalReplyOnly, true);
+      assert.deepEqual(request.tools, []);
+      assert.ok(!repaired.has(key));
+      repaired.add(key);
+      if (/\/(?:resolve|r1_left)$/.test(key)) assert.ok(context.facts.some((entry: {tool: string}) => entry.tool === 'write_file'));
+      return expected.result;
+    }
+    const result = await normal(request);
+    if (result.kind !== 'reply' || !key.startsWith('exec/1/')) return result;
+    const value = JSON.parse(result.message.content);
+    let path: string;
+    if (key.endsWith('/plan')) { path = 'tasks[0].deps'; delete value.tasks[0].deps; }
+    else if (key.endsWith('/resolve')) { path = 'resolved'; value.resolved = 'true'; }
+    else if (key.endsWith('/summary') || key.endsWith('/r1_left')) { path = 'summary'; value.summary = ' '; }
+    else if (key.endsWith('/inspection')) { path = 'items[0].evidence'; delete value.items[0].evidence; }
+    else return result;
+    expectedRepair.set(key, {result, path});
+    return reply(value);
   });
   const {workspaceId} = service.bind(root);
   const {specRef} = service.importSpec(workspaceId, spec);
@@ -976,6 +1174,7 @@ test('执行各阶段保留完整规格、任务依赖、验收来源及审查�
   ]);
   const conflicts = calls.filter(key => key.endsWith('/resolve'));
   assert.ok(conflicts.length >= 1);
+  assert.deepEqual([...repaired].sort(), ['exec/1/plan', 'exec/1/r1_left', ...conflicts, 'exec/1/summary', 'exec/1/inspection'].sort());
   for (const key of conflicts) {
     assert.equal(calls[calls.indexOf(key) + 1], `${key}:tool`);
     assert.ok(calls.indexOf(`${key}:tool`) < calls.indexOf('exec/1/summary'));

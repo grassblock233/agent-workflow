@@ -1,6 +1,7 @@
 import type {AnswerDraft, ChoiceAnswer, ChoiceQuestion} from '../../shared/conversation.ts';
 import type {Json} from '../workflow/graph.ts';
 import type {Diagram, Run, SpecRef} from './types.ts';
+import type {ReplyParser} from './reply-contract.ts';
 
 export type ToolScope = {cwd: string; write: boolean; conflicts?: string[]};
 export type ExecutionModelStage = 'plan' | 'execute' | 'resolve' | 'summary' | 'inspection';
@@ -38,8 +39,8 @@ export interface WorkflowContext {
   effect<T>(key: string, fn: () => T | Promise<T>): Promise<T>;
   ask(key: string, question: Omit<RunQuestion, 'id' | 'runId' | 'answer'>): Json;
   pending(key: string): RunQuestion | undefined;
-  model(key: string, id: string, contract: string, input: unknown, scope?: ToolScope, stage?: ExecutionModelStage): Promise<Record<string, unknown>>;
-  repairNoChangeReason(key: string, id: string, task: string, summary: string, checks: string[]): Promise<string>;
+  model<T>(key: string, id: string, contract: string, input: unknown, scope: ToolScope | undefined,
+    stage: ExecutionModelStage | undefined, parse: ReplyParser<T>): Promise<T>;
   publicAnswers(): {question: string; answer?: Json}[];
   publishSpec(draft: string): SpecRef;
   handoff(): void;

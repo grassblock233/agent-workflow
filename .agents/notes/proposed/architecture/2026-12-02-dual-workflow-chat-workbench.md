@@ -4,7 +4,7 @@ Status: proposed
 
 群聊、工作区选择和可编辑执行画布的已落地范围见[需求讨论](../../implemented/architecture/2026-12-01-requirements-discussion-workflow.md)、[目录浏览](../../implemented/architecture/2026-12-02-workspace-directory-browser.md)和[规格生成工作流](../../implemented/feature/2026-12-02-spec-to-materialized-workflow.md)。本篇保留尚未落地的接入设想，不承诺实施。
 
-前端任务路径与页面层级另见[桌面端前端体验提案](../feature/2026-12-06-frontend-experience-blueprint.md)，本提案仍负责工作流交互和本地节点文件等技术设计。
+前端任务路径与页面层级另见[桌面端前端体验](../../implemented/feature/2026-12-06-frontend-experience-blueprint.md)，本提案仍负责工作流交互和本地节点文件等技术设计。
 
 ## Problem
 
@@ -34,7 +34,7 @@ Status: proposed
 
 仍可评估的增量仅限公开事件游标、正式规格正文读取、完整历史审查证据，以及磁盘变更提示与冲突保护。不得把诊断日志当作公开业务事件，也不得让草稿修改改变已启动运行的配置。后端接口应按受管标识解析路径，并保留工作区边界检查。
 
-已合并的前端范围由[前端体验提案](../feature/2026-12-06-frontend-experience-blueprint.md)和[规格生成工作流](../../implemented/feature/2026-12-02-spec-to-materialized-workflow.md)记录；本篇不重复把已落地的双入口、图编辑或节点文件支持写成未来提案。
+已合并的前端范围由[前端体验](../../implemented/feature/2026-12-06-frontend-experience-blueprint.md)和[规格生成工作流](../../implemented/feature/2026-12-02-spec-to-materialized-workflow.md)记录；本篇不重复把已落地的双入口、图编辑或节点文件支持写成未来提案。
 
 ## Alternatives considered
 

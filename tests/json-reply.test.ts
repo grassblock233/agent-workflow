@@ -89,10 +89,11 @@ test('run service checkpoints the speaker result after one malformed reply inste
         database.put('template', 'analysis-test', graph);
         const ctx = new Context(service, 'analysis-test');
         const step = '1/host/3/1/scope';
-        assert.deepEqual(await ctx.model(step, speaker.id, '返回 {"text":"公开发言"}', {topic: '范围'}), {text: '只做桌面阅读器'});
+        const parse = (raw: Record<string, unknown>) => ({text: raw.text});
+        assert.deepEqual(await ctx.model(step, speaker.id, '返回 {"text":"公开发言"}', {topic: '范围'}, undefined, undefined, parse), {text: '只做桌面阅读器'});
         assert.equal(service.run(ctx.id).status, 'running');
         assert.equal(service.run(ctx.id).states.scope, 'done');
-        assert.deepEqual(await ctx.model(step, speaker.id, '返回 {"text":"公开发言"}', {}), {text: '只做桌面阅读器'});
+        assert.deepEqual(await ctx.model(step, speaker.id, '返回 {"text":"公开发言"}', {}, undefined, undefined, parse), {text: '只做桌面阅读器'});
         assert.equal(attempts, 2);
     } finally { database.db.close(); }
 });
