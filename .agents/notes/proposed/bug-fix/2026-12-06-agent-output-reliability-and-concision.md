@@ -14,7 +14,7 @@ Status: proposed
 
 ## Proposal
 
-本提案接续[原模型输出契约恢复提案](2026-12-06-model-output-contract-recovery.md)，完整接管其字段契约、恢复和诊断议题；原稿保留为历史参考，不再作为并行实施依据。与原稿不同，本次不新增执行输入预算、不改变现有输出/输入上限或思考模式、不改 HTTP API 和前端、不做数据库格式迁移。两条业务流由 `workflows.ts` 编排，`WorkflowHost` 在这里负责单次 Agent 调用及其工具往返；不依赖通用宿主的动态编排功能实现本修复。
+本提案接续此前的[模型输出契约恢复提案](../../implemented/bug-fix/2026-12-06-agent-output-reliability-and-concision.md)，字段契约、恢复和诊断议题已整合到该实施笔记中，不再并行实施。与此前提案相比，本次不新增执行输入预算、不改变现有输出/输入上限或思考模式、不改 HTTP API 和前端、不做数据库格式迁移。两条业务流由 `workflows.ts` 编排，`WorkflowHost` 在这里负责单次 Agent 调用及其工具往返；不依赖通用宿主的动态编排功能实现本修复。
 
 ### 在业务步骤边界校验并提交回复
 
