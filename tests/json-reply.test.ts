@@ -44,9 +44,9 @@ test('normal tool requests pass through, and a format retry retains existing too
     assert.equal(await complete(afterTool), completion);
     assert.equal(calls.length, 3);
     assert.equal(calls[1].jsonObject, true);
+    assert.equal(calls[2].jsonObject, true);
     assert.equal(calls[2].finalReplyOnly, true);
     assert.deepEqual(calls[2].messages.slice(1), afterTool.messages.slice(1));
-    assert.match(calls[2].messages[0].content!, /重新生成/);
 });
 
 test('format recovery is bounded and never forwards a retry tool call, network failure or cancelled attempt', async () => {

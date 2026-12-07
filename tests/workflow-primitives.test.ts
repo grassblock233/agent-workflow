@@ -282,8 +282,11 @@ test('等待控制节点及取消：已落盘的取消拒绝迟到结果与答�
 test('只公开已提交的问题及答案，写入失败可重试且问题 ID 不跨运行', async () => {
     const db = store();
     let calls = 0;
-    const host = new WorkflowHost(db, async ({messages}) => {
+    const host = new WorkflowHost(db, async ({messages, tools}) => {
         calls++;
+        const {parameters} = tools[0].function;
+        assert.ok('required' in parameters);
+        assert.deepEqual(parameters.required, ['question']);
         return messages.length === 2 ? useTools(call('q', 'ask_user', {question: 'confirm?'})) : reply({outcome: 'ok'});
     });
     const flow = graph({entry: agent({tools: ['ask_user']})});

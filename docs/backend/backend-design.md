@@ -129,7 +129,9 @@ flowchart TD
 | `POST /runs/:id/handoff` | 对已发布规格发起手动交接或重试，传 `{}` 使用默认工作流，传 `{graphVersion,graphRevision}` 使用选定版本。返回 `200 {status:"started",runId}` 或 `200 {status:"failed",error}`，没有可交接规格返回 `409`。重复交接返回同一个执行运行。 |
 | `POST /runs/:id/cancel` | 请求 `{}`，返回 `204`；取消语义见 §3.1。 |
 
-需求主持人的多项 `ask_user` 参数为 `{question,items:[{question,options:["选项 A","选项 B"]}]}`。每项答案为 `{option:0}`（从零起算）或 `{custom:"其他方案"}`，但 `purpose: analysis-revision` 的运行控制问题只接受选项。正式提交不允许遗漏、越界或不合法的自定义项。Shell 审批可显示 `agentId,taskId,callId,command,cwd,reason,requestedScope`，下载审批显示 `url,path` 等字段；权限边界见 §3.2。
+需求澄清的 `ask_user` 参数为 `{question,items:[{question,options:["选项 A","选项 B"]}]}`。外层 `question` 是批次标题，`items` 按显示顺序提供 1–24 道题，每题有 2–12 个不同的非空选项。工具等待整批答案后继续；不要求选项的调用仍兼容只传 `question` 的自由文本问题。
+
+每项答案为 `{option:0}`（从零起算）或 `{custom:"其他方案"}`，但 `purpose: analysis-revision` 的运行控制问题只接受选项。正式提交不允许遗漏、越界或不合法的自定义项。Shell 审批可显示 `agentId,taskId,callId,command,cwd,reason,requestedScope`，下载审批显示 `url,path` 等字段；权限边界见 §3.2。
 
 ## 5. TypeScript 宿主参考
 

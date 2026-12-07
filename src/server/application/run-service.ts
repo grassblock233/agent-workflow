@@ -462,7 +462,10 @@ export class Service {
     const askContext = ctx.r.kind === 'analysis' && tools.includes('ask_user')
       ? hostPrompts.clarifyTool
       : '';
-    const taskPrompt = `${hostPrompts.role(a, contract)}${isAnalysis || stage ? hostPrompts.concise : ''}${shellContext}${askContext}`;
+    const node = ctx.r.graph.nodes.find(n => n.agentId === a.id);
+    const isDiscussion = isAnalysis && (node?.kind === 'participant' || node?.kind === 'review_participant');
+    const concise = !isDiscussion && stage !== 'plan' && (isAnalysis || stage) ? hostPrompts.concise : '';
+    const taskPrompt = `${hostPrompts.role(a, contract)}${concise}${shellContext}${askContext}`;
     const graph: Graph = {
       version: 'invocation-1',
       entry: 'agent',
@@ -492,7 +495,7 @@ export class Service {
     };
     if (!this.loaded.has(id)) {
       const path = ctx.r.kind === 'execution' && a.id !== 'planner'
-        ? instanceFile(ctx.root, ctx.id, key, ctx.r.graph.nodes.find(n => n.agentId === a.id)!, a) : undefined;
+        ? instanceFile(ctx.root, ctx.id, key, node!, a) : undefined;
       this.db.put('instance', id, {
         id,
         runId: ctx.id,

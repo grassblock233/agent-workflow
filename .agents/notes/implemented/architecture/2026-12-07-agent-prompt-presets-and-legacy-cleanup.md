@@ -22,4 +22,4 @@ Status: implemented
 
 ## Testing
 
-`tests/agent-prompts.test.ts`核对默认图与集中预设一致；`tests/run-service.test.ts`覆盖旧内置版本拒绝新启动、旧运行恢复停止及手动续跑拒绝，以及当前分析流程和自定义图。全量测试和构建结果由同一代码变更的验证记录提供。
+[运行服务测试](../../../../tests/run-service.test.ts)覆盖旧内置版本拒绝新启动、旧运行恢复停止及手动续跑拒绝、当前分析流程，以及自定义图的提示词和职责进入实际模型请求。不对提示词模块的内部组织或文案做独立断言；覆盖边界见[默认测试套件](../testing/2026-12-02-portable-test-suite.md)。

@@ -26,7 +26,7 @@
 | 需求分析 | `host`（需求主持人） | 角色配置来自分析图；负责澄清、设计议程、点名、判断分歧、记录用户裁决和起草规格。 |
 | 需求分析 | `review_host`（规格审查主持人） | 角色配置来自分析图；负责审查议程和讨论，记录相关裁决，并对规格草案给出审查结论。 |
 | 需求分析 | 设计顾问、审查顾问 | 优先使用所属讨论组在图中配置的顾问；没有预设时，由相应主持人的议程输出生成角色、提示词和职责。发言时追加 `analysisPrompts.speech`。 |
-| 任务执行 | `planner`（任务编排器） | 角色配置来自执行图，调用时使用 `executionPrompts.plan`。首轮已有预生成验收条件时不调用；返工轮根据审查反馈重新编排。 |
+| 任务执行 | `planner`（任务编排器） | 角色配置来自执行图，调用时使用 `executionPrompts.plan`。首轮已有预生成验收条件时不调用；仅有预设执行角色时，只补整体检查项，不重派任务。返工轮根据审查反馈重新编排。 |
 | 任务执行 | `executor`（执行 Agent） | 首轮使用图中已有的执行角色，或由 `planner` 生成；返工轮使用 `planner` 本轮生成的任务定义。执行时追加 `executionPrompts.execute`。 |
 | 任务执行 | `merge`（代码汇总者） | 角色配置来自执行图；解决冲突用 `executionPrompts.resolve`，生成集成摘要用 `executionPrompts.summary`。 |
 | 任务执行 | `review`（独立代码审查者） | 角色配置来自执行图；使用 `executionPrompts.inspection` 核对实际代码、验收条件和测试证据。 |
@@ -34,9 +34,11 @@
 
 生成执行图与运行内编排是两次不同的调用。[`WorkspaceCatalog.generate`](../../src/server/application/workspace-catalog.ts) 直接将 `executionPrompts.generateGraph` 作为 `system` 消息，将正式规格放入 `user` 消息，不提供工具。生成结果中的 `checks` 和首轮执行角色随执行图版本保存；这一步不调用运行内的 `planner` 节点。
 
+`generateGraph` 与 `plan` 共用任务拆分、依赖与角色交接指令。只要需要新派任务，两条入口都按[任务编排与执行](../core-workflows.md#3-任务编排与执行从规格到经审查的文件)的规则生成 `task` 和 `prompt`，不改写图中已有的执行角色配置。
+
 ## 3. 发送给模型的消息
 
-[常规 Agent 调用](../../src/server/application/run-service.ts)按 `role → prompt → 职责（task）→ 当前阶段契约` 拼成 `system` 正文，再根据阶段和可用工具附加精简、Shell 环境或澄清问答说明。公共 JSON 规则在分析调用中位于 `system` 开头，在执行调用中位于末尾。
+[常规 Agent 调用](../../src/server/application/run-service.ts)按 `role → prompt → 职责（task）→ 当前阶段契约` 拼成 `system` 正文，再根据阶段和可用工具附加精简、Shell 环境或澄清问答说明。顾问发言和运行内编排不追加通用短句指令，内容分别由 `analysisPrompts.speech` 和 `executionPrompts.plan` 指导。公共 JSON 规则在分析调用中位于 `system` 开头，在执行调用中位于末尾。
 
 [工作流宿主](../../src/server/workflow/host.ts)将每步的结构化输入序列化为 `user` 消息，并在工具调用续接时追加工具结果。需求、规格、讨论记录、审查反馈等是当前步骤的输入，不是内置角色提示词。
 
