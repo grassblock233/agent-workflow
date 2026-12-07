@@ -138,6 +138,13 @@ export default function TasksApp() {
             specRef: snapshot.run.specRef, snapshot});
     }
 
+    const folderButton = (
+        <button ref={pickerTrigger} type="button" className="tasks-folder" title={workspace?.path} onClick={() => setPicker(true)}>
+            <Icon name="panel" size={14}/>
+            <span>{workspace ? folderName(workspace.path) : '未选择项目文件夹'}</span>
+        </button>
+    );
+
     return <div className="tasks">
         <aside ref={rail} id="tasks-rail" className="tasks-rail" aria-label="任务列表">
             <div className="tasks-brand">
@@ -186,13 +193,10 @@ export default function TasksApp() {
         <main className="tasks-main">
             <header className="tasks-top">
                 <span className="tasks-top-label">{selected ? '任务' : '新任务'}</span>
-                <div className="tasks-top-actions">
-                    <button ref={pickerTrigger} type="button" className="tasks-folder" onClick={() => setPicker(true)}>
-                        <Icon name="panel" size={14}/>
-                        {workspace ? folderName(workspace.path) : '未选择项目文件夹'}
-                    </button>
-                    {selected && <button type="button" className="tasks-ghost" onClick={newTask}>新建任务</button>}
-                </div>
+                {selected && <div className="tasks-top-actions">
+                    {folderButton}
+                    <button type="button" className="tasks-ghost" onClick={newTask}>新建任务</button>
+                </div>}
             </header>
 
             {selected?.kind === 'execution' ? <StandaloneExecution key={selected.runId} task={selected}
@@ -210,27 +214,16 @@ export default function TasksApp() {
                               onChange={event => setText(event.target.value)}
                               onKeyDown={event => {
                                   if ((event.ctrlKey || event.metaKey) && event.key === 'Enter') void create();
-                              }}
-                              placeholder="例如：给作品集网站加上按标签筛选的相册页，手机上也要能顺手用"/>
-                    <div className="tasks-examples">
-                        <span>试试</span>
-                        {['把每周复盘整理成自动周报', '整理家庭照片归档', '校正旧博客的失效链接'].map(example =>
-                            <button key={example} type="button" disabled={busy}
-                                    onClick={() => { setText(example); goal.current?.focus(); }}>{example}</button>)}
-                    </div>
+                              }}/>
                     <div className="tasks-composer-foot">
-                        <span className="tasks-hint">可以只写目标；文件夹稍后也能补。</span>
-                        <span className="tasks-composer-actions">
-                            <span className="tasks-kbd">Ctrl + ↵</span>
-                            <button className="tasks-primary" type="submit" disabled={busy}>
-                                {busy ? '正在创建…' : '新建任务'}
-                            </button>
-                        </span>
+                        {folderButton}
+                        <button className="tasks-primary" type="submit" disabled={busy}>
+                            {busy ? '正在创建…' : '新建任务'}
+                        </button>
                     </div>
                 </form>
 
                 {notice && <p className={`tasks-notice${notice.error ? ' tasks-notice-error' : ''}`} role="status">{notice.text}</p>}
-                <p className="tasks-foot-hint">任务会保存在左侧；讨论、规格与执行结果都在同一个任务里。</p>
             </section>}
         </main>
 
