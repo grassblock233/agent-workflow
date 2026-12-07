@@ -3,7 +3,7 @@ import type { RunStatus } from './log-types.ts';
 
 export type Kind = 'analysis' | 'execution';
 
-export const scopedAnalysisVersion = 'analysis-default-2';
+export const analysisDefaultVersion = 'analysis-default-2';
 
 export type Agent = {
   id: string;
@@ -43,6 +43,7 @@ export type Run = {
   status: RunStatus;
   phase: string;
   graphVersion: string;
+  currentAnalysisFlow?: true;
   graph: Diagram;
   revision: number;
   input: {
@@ -64,6 +65,10 @@ export type Run = {
   };
   states: Record<string, string>;
 };
+
+export function isCurrentAnalysis(run: Run) {
+  return run.kind === 'analysis' && (run.currentAnalysisFlow === true || run.graphVersion === analysisDefaultVersion);
+}
 
 export class Fault extends Error {
   constructor(readonly status: number, message: string, options?: ErrorOptions) {

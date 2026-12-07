@@ -1,21 +1,18 @@
 import { ident, insist, list, obj, str, type Agent, type Diagram, type Kind, type NodeKind } from './types.ts';
 import { executionRoutes } from '../../shared/execution-routes.ts';
+import {presetPrompts, presetRoles} from './agent-prompts.ts';
 const fixed = {
   analysis: ['host', 'review_host', 'publish'],
   execution: ['planner', 'merge', 'review', 'deliver']
 } as const;
-const roles: Partial<Record<NodeKind, string>> = {
-  host: '需求主持人',
-  review_host: '规格审查主持人',
-  planner: '任务编排器',
-  merge: '代码汇总者',
-  review: '独立代码审查者'
-};
+function hasPreset(id: string): id is keyof typeof presetRoles {
+  return Object.hasOwn(presetRoles, id);
+}
 
 export function defaults(kind: Kind): Diagram {
   const ids = fixed[kind];
   return {
-    nodes: ids.map(id => roles[id] ? {
+    nodes: ids.map(id => hasPreset(id) ? {
       id,
       kind: id,
       agentId: id
@@ -28,12 +25,12 @@ export function defaults(kind: Kind): Diagram {
       {from: 'review_host', to: 'publish', outcome: 'passed'},
       {from: 'review_host', to: 'host', outcome: 'changes_requested'}
     ],
-    agents: ids.filter(id => roles[id]).map(id => ({
+    agents: ids.flatMap(id => hasPreset(id) ? [{
       id,
-      role: roles[id]!,
-      prompt: `你是${roles[id]}，以规格和可核实的事实为依据。`,
-      task: roles[id]!
-    })),
+      role: presetRoles[id],
+      prompt: presetPrompts[id],
+      task: presetRoles[id]
+    }] : []),
     maxRoundsPerTopic: 3
   };
 }

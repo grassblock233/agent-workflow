@@ -8,6 +8,7 @@
 |---|---|
 | 从一句需求还是从已有规格开始？了解两条工作流如何交接、何时需要用户裁决，以及什么算交付 | [项目核心工作流](core-workflows.md) |
 | 理解后端模块职责、执行基线准备、持久化与权限边界，查询 HTTP API 和 TypeScript 宿主契约 | [后端设计](backend/backend-design.md) |
+| 查询 Agent 预设的维护入口、各角色的提示词来源、图版本覆盖和消息组装；不含完整提示词或授权规则 | [Agent 提示词来源](backend/agent-prompt-sources.md) |
 | 查询 DeepSeek API 的配置、请求格式、流式响应与错误处理 | [DeepSeek API 接入参考](backend/deepseek-api.md) |
 
 ## 2. 前端接入边界

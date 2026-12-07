@@ -1,5 +1,6 @@
 import {record, type Complete, type Message} from '../workflow/model.ts';
 import type {Json} from '../workflow/graph.ts';
+import {hostPrompts} from './agent-prompts.ts';
 
 export class InvalidJsonReply extends Error {
     constructor() {
@@ -29,7 +30,7 @@ export function completeJson(complete: Complete, report?: (request: Parameters<C
             report?.(request);
         }
         request.signal.throwIfAborted();
-        const instruction = '上一次最终输出不是合法 JSON。请根据已有上下文和工具结果重新生成一个合法 JSON 对象，不调用工具、不输出 Markdown。';
+        const instruction = hostPrompts.jsonRetry;
         const [first, ...rest] = request.messages;
         const messages: Message[] = first?.role === 'system'
             ? [{...first, content: `${first.content}\n${instruction}`}, ...rest]

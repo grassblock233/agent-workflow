@@ -30,7 +30,7 @@ test('main-workflow diagnostics identify syntax, field paths and effective budge
     const id = 'reply-diagnostics', graph = {nodes: [], edges: [], maxRoundsPerTopic: 3,
       agents: [{id: 'advisor', role: '顾问', task: '发言', prompt: '按议题发言'}]};
     db.put('run', id, {id, workspaceId, kind: 'analysis', status: 'running', phase: 'discussing', round: 1,
-      graphVersion: 'analysis-default-1', graph, states: {}, input: {}, revision: 0});
+      graphVersion: 'analysis-default-2', graph, states: {}, input: {}, revision: 0});
     db.put('template', id, graph);
     const ctx = new Context(service, id);
     assert.equal(await ctx.model('speech', 'advisor', '返回 text', {}, undefined, undefined, raw => text(raw.text, 'text')),
