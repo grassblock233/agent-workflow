@@ -69,10 +69,10 @@ export class Service {
   importSpec(ws: string, raw: unknown) { return this.catalog.importSpec(ws, raw); }
   version(ws: string, id: string, spec?: unknown) { return this.catalog.version(ws, id, spec); }
   generate(ws: string, raw: unknown, signal: AbortSignal) { return this.catalog.generate(ws, raw, signal); }
-  saveVersion(raw: unknown) { return this.catalog.saveVersion(raw, id => this.run(id)); }
+  saveVersion(raw: unknown) { return this.catalog.saveVersion(raw, id => this.availableRun(id)); }
 
   runView(id: string) {
-    const run = this.run(id);
+    const run = this.availableRun(id);
     const {graph, states, input, id: runId, gatewayRetries, ...view} = run;
     return {
       runId,
@@ -83,7 +83,7 @@ export class Service {
   }
 
   graphView(id: string) {
-    const run = this.run(id);
+    const run = this.availableRun(id);
     return {
       ...run.graph,
       instances: this.db.prefix('instance', run.id + '/'),
@@ -103,6 +103,11 @@ export class Service {
     const r = this.db.get<Run>('run', id);
     insist(r, '未知运行', 404);
     return r;
+  }
+  private availableRun(id: string) {
+    const run = this.run(id);
+    insist(!run.deletedAt, '任务已删除', 404);
+    return run;
   }
   change(id: string, fn: (r: Run) => void) {
     const r = this.run(id),
@@ -195,7 +200,7 @@ export class Service {
     };
   }
   handoff(id: string, raw: unknown = {}) {
-    const r = this.run(id);
+    const r = this.availableRun(id);
     insist(r.kind === 'analysis' && r.phase === 'published' && r.specRef, '没有待交接的规格', 409);
     if (r.handoff?.status === 'started') return r.handoff;
     const {graphVersion, graphRevision} = obj(raw);
@@ -249,7 +254,7 @@ export class Service {
   history() {
     const groups = new Map<string,{workspaceId:string;path:string;runs:{id:string;text:string}[]}>();
     for (const {id} of this.db.ordered('run').reverse()) {
-      const r = this.run(id); if (r.kind !== 'analysis') continue;
+      const r = this.run(id); if (r.kind !== 'analysis' || r.deletedAt) continue;
       const path = this.db.get<{root:string}>('workspace',r.workspaceId)?.root; if (!path) continue;
       const group = groups.get(r.workspaceId) ?? {workspaceId:r.workspaceId,path,runs:[]};
       group.runs.push({id,text:r.input.text ?? ''}); groups.set(r.workspaceId,group);
@@ -262,7 +267,7 @@ export class Service {
     const byId = new Map(runs.map(run => [run.id, run]));
     const children = new Set(runs.flatMap(run => run.handoff?.runId ? [run.handoff.runId] : []));
     return runs.flatMap(run => {
-      if (children.has(run.id)) return [];
+      if (run.deletedAt || children.has(run.id)) return [];
       const workspacePath = this.db.get<{root: string}>('workspace', run.workspaceId)?.root;
       if (!workspacePath) return [];
       const visible = (run.handoff?.runId && byId.get(run.handoff.runId)) || run;
@@ -274,6 +279,26 @@ export class Service {
         status: visible.status, phase: visible.phase,
         done: visible.kind === 'execution' && visible.status === 'completed' && visible.phase === 'delivered'}];
     });
+  }
+  deleteTask(id: string) {
+    const run = this.run(id);
+    if (run.deletedAt) return;
+    insist(!this.db.all<Run>('run').some(parent => parent.handoff?.runId === id), '请从任务列表删除此任务', 409);
+    const childId = run.handoff?.runId;
+    const child = childId ? this.db.get<Run>('run', childId) : undefined;
+    const runs = child ? [run, child] : [run];
+    const deletedAt = new Date().toISOString();
+    const active = runs.filter(run => run.status === 'running' || run.status === 'waiting');
+    this.db.transaction(() => {
+      for (const run of runs) {
+        if (run.status === 'running' || run.status === 'waiting') run.status = 'cancelled';
+        run.deletedAt = deletedAt;
+        run.revision++;
+        this.db.put('run', run.id, run);
+        appendLog(this.db, run, `deleted:${run.revision}`, {kind: 'run', title: '删除任务'});
+      }
+    });
+    for (const run of active) this.stopRun(run.id);
   }
   draft(id:string,qid:string,raw:unknown) {
     const q=this.db.get<Q>('question',qid), d=obj(raw);
@@ -290,7 +315,7 @@ export class Service {
     }));
   }
   questions(id: string) {
-    const r = this.run(id);
+    const r = this.availableRun(id);
     return ['running', 'waiting'].includes(r.status) ? this.db.prefix<Q>('question', id + '/').filter(q => q.answer === undefined) : [];
   }
   answer(id: string, qid: string, v: unknown) {
@@ -335,14 +360,17 @@ export class Service {
     this.change(id, r => {
       r.status = 'cancelled';
     });
+    this.stopRun(id);
+  }
+  private stopRun(id: string) {
     this.signals.get(id)?.abort();
     for (const child of this.loaded) if (child.startsWith(id + '/')) void this.host.cancel(child);
   }
   async resume(id:string) {
-    const r = this.run(id);
+    const r = this.availableRun(id);
     this.root(r.workspaceId);
     await this.driving.get(id);
-    const current = this.run(id);
+    const current = this.availableRun(id);
     insist(current.revision === r.revision, '运行状态已改变', 409);
     const retries = this.gatewayRetries(current);
     insist(retries || this.hasRecoverablePlan(current) || current.kind === 'analysis' && current.status === 'cancelled', '该运行当前无法续跑', 409);

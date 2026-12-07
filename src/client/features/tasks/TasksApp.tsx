@@ -40,6 +40,8 @@ export default function TasksApp() {
     const [loading, setLoading] = useState(true);
     const [loadError, setLoadError] = useState('');
     const [reloadToken, setReloadToken] = useState(0);
+    const [deleting, setDeleting] = useState<string>();
+    const [deleteError, setDeleteError] = useState('');
     const [text, setText] = useState('');
     const [workspace, setWorkspace] = useState<Workspace | undefined>(restoreWorkspace);
     const [picker, setPicker] = useState(false);
@@ -48,6 +50,8 @@ export default function TasksApp() {
     const [selected, setSelected] = useState<Selection>();
     const [editor, setEditor] = useState<EditorSource>();
     const goal = useRef<HTMLTextAreaElement>(null);
+    const newTaskButton = useRef<HTMLButtonElement>(null);
+    const listRequest = useRef<AbortController>(null);
     const rail = useRef<HTMLElement>(null);
     const pickerTrigger = useRef<HTMLButtonElement>(null);
     const dirtyGraph = useRef(false);
@@ -64,6 +68,7 @@ export default function TasksApp() {
 
     useEffect(() => {
         const controller = new AbortController();
+        listRequest.current = controller;
         const {signal} = controller;
         setLoading(true);
         setLoadError('');
@@ -120,6 +125,43 @@ export default function TasksApp() {
         setNotice(undefined);
     }
 
+    async function deleteTask(row: TaskRow, button: HTMLButtonElement) {
+        if (deleting) return;
+        if (!window.confirm(`删除任务「${row.title}」？这会停止该任务正在进行的运行，项目文件会保留。`)) return;
+        setDeleting(row.runId);
+        setDeleteError('');
+        try {
+            await api.deleteTask(row.runId);
+            listRequest.current?.abort();
+            setRows(current => current.filter(task => task.runId !== row.runId));
+            setSelected(current => current?.runId === row.runId ? undefined : current);
+            if (document.activeElement === button || document.activeElement === document.body) newTaskButton.current?.focus();
+            reload();
+        } catch (error) {
+            setDeleteError(error instanceof Error ? error.message : String(error));
+        } finally {
+            setDeleting(undefined);
+        }
+    }
+
+    function renderTask(row: TaskRow) {
+        return <div key={row.runId} className="tasks-row">
+            <button type="button" className={row.done ? 'tasks-item tasks-item-done' : 'tasks-item'}
+                aria-current={selected?.runId === row.runId ? 'page' : undefined} onClick={() => openTask(row)}>
+                <span className="tasks-dot" data-tone={row.done ? 'done' : row.status === 'waiting' ? 'warn' : row.status === 'running' ? 'run' : 'mute'}/>
+                <span className="tasks-item-body">
+                    <span className="tasks-item-title" title={row.title}>{row.title}</span>
+                    <span className="tasks-item-sub">{phases[row.phase] ?? row.phase} · {folderName(row.workspacePath)}</span>
+                </span>
+                {row.status === 'waiting' && <span className="tasks-badge">待处理</span>}
+            </button>
+            <button type="button" className="tasks-delete" title="删除任务" aria-label={`删除任务：${row.title}`}
+                aria-disabled={deleting !== undefined} onClick={event => void deleteTask(row, event.currentTarget)}>
+                <Icon name="trash" size={15}/>
+            </button>
+        </div>;
+    }
+
     function newTask() {
         if (dirtyGraph.current && !window.confirm('放弃未保存的执行图修改？')) return;
         setSelected(undefined);
@@ -156,35 +198,18 @@ export default function TasksApp() {
                 <div><strong>织序</strong><small>WEAVE</small></div>
             </div>
 
-            <button className="tasks-new" type="button" onClick={newTask}><Icon name="plus" size={16}/>新建任务</button>
+            <button ref={newTaskButton} className="tasks-new" type="button" onClick={newTask}><Icon name="plus" size={16}/>新建任务</button>
 
             <div className="tasks-list" aria-busy={loading}>
-                <p className="tasks-group">待办 <span>{todo.length}</span></p>
-                {todo.map(row => <button key={row.runId} type="button" className="tasks-item"
-                    aria-current={selected?.runId === row.runId ? 'page' : undefined} onClick={() => openTask(row)}>
-                    <span className="tasks-dot" data-tone={row.status === 'waiting' ? 'warn' : row.status === 'running' ? 'run' : 'mute'}/>
-                    <span className="tasks-item-body">
-                        <span className="tasks-item-title">{row.title}</span>
-                        <span className="tasks-item-sub">{phases[row.phase] ?? row.phase} · {folderName(row.workspacePath)}</span>
-                    </span>
-                    {row.status === 'waiting' && <span className="tasks-badge">待处理</span>}
-                </button>)}
-                {!loading && !todo.length && !loadError && <p className="tasks-empty">还没有任务，写下第一个目标就会出现在这里。</p>}
+                {deleteError && <p className="tasks-empty tasks-error" role="alert">{deleteError}</p>}
+                <p className="tasks-group">已完成任务 <span>{done.length}</span></p>
+                {done.map(renderTask)}
+                <p className="tasks-group tasks-group-unfinished">未完成任务 <span>{todo.length}</span></p>
+                {todo.map(renderTask)}
+                {!loading && !rows.length && !loadError && <p className="tasks-empty">还没有任务，写下第一个目标就会出现在这里。</p>}
                 {loading && <p className="tasks-empty">正在读取任务…</p>}
                 {loadError && <p className="tasks-empty tasks-error" role="alert">{loadError}
                     <button type="button" onClick={reload}>重试</button></p>}
-
-                {done.length > 0 && <>
-                    <p className="tasks-group tasks-group-done">已完成 <span>{done.length}</span></p>
-                    {done.map(row => <button key={row.runId} type="button" className="tasks-item tasks-item-done"
-                        aria-current={selected?.runId === row.runId ? 'page' : undefined} onClick={() => openTask(row)}>
-                        <span className="tasks-dot" data-tone="done"/>
-                        <span className="tasks-item-body">
-                            <span className="tasks-item-title">{row.title}</span>
-                            <span className="tasks-item-sub">{phases[row.phase] ?? row.phase} · {folderName(row.workspacePath)}</span>
-                        </span>
-                    </button>)}
-                </>}
             </div>
 
             <div className="tasks-rail-foot">

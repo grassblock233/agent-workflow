@@ -48,9 +48,9 @@ export const nodeNames: Record<string, string> = {
 export class ApiError extends Error {
     constructor(readonly status: number, message: string) { super(message); }
 }
-async function request<T>(path: string, body?: unknown, signal?: AbortSignal): Promise<T> {
+async function request<T>(path: string, body?: unknown, signal?: AbortSignal, method = 'POST'): Promise<T> {
     const res = await fetch(`/api${path}`, body === undefined ? {signal} : {
-        method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body), signal,
+        method, headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body), signal,
     });
     if (!res.ok) {
         const problem = await res.json().catch(() => null);
@@ -63,6 +63,7 @@ const runPath = (id: string) => `/runs/${seg(id)}`;
 export type DirectoryListing = {path: string; parentPath: string | null; directories: {name: string; path: string}[]};
 export const api = {
     tasks: (signal?: AbortSignal) => request<TaskRow[]>('/tasks', undefined, signal),
+    deleteTask: (id: string) => request<void>(`/tasks/${seg(id)}`, {}, undefined, 'DELETE'),
     workspace: (id:string)=>request<Workspace>(`/workspaces/${seg(id)}`),
     resume: (id:string)=>request<void>(`${runPath(id)}/resume`,{}),
     workspaceDirectories: (path: string, signal: AbortSignal) => request<DirectoryListing>(`/workspaces/directories?path=${seg(path)}`, undefined, signal),

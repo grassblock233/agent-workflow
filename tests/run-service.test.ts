@@ -1042,4 +1042,18 @@ test('手动交接使用指定图版本，任务列表折叠子运行并保留�
     {runId: 'standalone', title: '独立执行规格', done: false},
     {runId: 'analysis', title: '讨论导出', done: true},
   ]);
+  assert.throws(() => service.deleteTask('analysis-exec'), /请从任务列表删除此任务/);
+  service.deleteTask(source.id);
+  service.deleteTask(source.id);
+  const restarted = new Service(db, async () => { throw new Error('Unexpected model call'); });
+  assert.deepEqual(restarted.tasks().map(row => row.runId), ['standalone']);
+  assert.deepEqual(restarted.history(), []);
+  assert.throws(() => restarted.runView('analysis-exec'), /任务已删除/);
+  assert.ok(restarted.logs('analysis', undefined).entries.some(entry => entry.title === '删除任务'));
+  assert.equal(restarted.runView('standalone').status, 'waiting');
+
+  service.deleteTask('standalone');
+  assert.deepEqual(restarted.tasks(), []);
+  assert.equal(restarted.run('standalone').status, 'cancelled');
+  await assert.rejects(restarted.resume('standalone'), /任务已删除/);
 });

@@ -55,6 +55,7 @@ export type Run = {
   mergedCommit?: string;
   review?: Json;
   error?: string;
+  deletedAt?: string;
   gatewayRetries?: Record<string, number>;
   handoff?: {
     status: 'started' | 'failed';
