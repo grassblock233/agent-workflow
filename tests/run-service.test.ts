@@ -604,6 +604,64 @@ test('执行日志关联节点任务、Shell 审批与工具结果', async t => 
   assert.ok(second.some(e => e.kind === 'node' && e.state === 'failed' && e.detail === '测试中的节点失败'));
 });
 
+test('只读任务只在已有检查证据时补齐无变更说明，且不重跑工具', async t => {
+  for (const scenario of ['repaired', 'invalid', 'no evidence']) {
+    await t.test(scenario, async t => {
+      const check = '核对工作区';
+      const summary = '已静态核对，未修改文件';
+      const reason = 'echo verify 已成功运行，任务只需核对。';
+      let repairCalls = 0;
+      const {db, runGit, service, execution} = gitFixture(t, async request => {
+        const {messages, diagnosticContext} = request;
+        if (diagnosticContext?.purpose === 'no-change-reason') {
+          repairCalls++;
+          assert.deepEqual(request.tools, []);
+          assert.equal(request.finalReplyOnly, true);
+          const input = JSON.parse(messages[1].content!);
+          assert.equal(input.summary, summary);
+          assert.deepEqual(input.checks, [check]);
+          assert.ok(Object.values<{ok: boolean; command: string}>(input.evidence).some(value => value.ok && value.command === 'echo verify'));
+          return reply(scenario === 'invalid' ? {noChangeReason: ' '} : {noChangeReason: reason});
+        }
+        const step = String(diagnosticContext?.stepKey).split('/').at(-1);
+        if (step === 'plan') return reply({checks: [check], tasks: [{id: 'verify', role: '核查者', prompt: '核对', task: check, deps: []}]});
+        if (step === 'summary') return reply({summary});
+        if (step === 'inspection') {
+          const input = JSON.parse(messages[1].content!);
+          return reply({items: input.checks.map((check: string) => ({check, passed: true, evidence: summary})),
+            issues: [], noTestsReason: '空仓库无适用测试'});
+        }
+        assert.match(messages[0].content!, /"noChangeReason":"无需修改的原因及可复核的检查证据"/);
+        if (scenario === 'no evidence' || messages.at(-1)?.role === 'tool') return reply({summary, checks: [check]});
+        return {kind: 'tools', message: {role: 'assistant', content: null, tool_calls: [
+          {id: 'verify', type: 'function', function: {name: 'shell', arguments: JSON.stringify({command: 'echo verify', reason: check})}}
+        ]}};
+      });
+      runGit('init', '-q');
+      runGit('commit', '--allow-empty', '-m', 'Baseline');
+      const runId = execution();
+      const first = await wait(service, runId);
+      if (scenario !== 'no evidence') {
+        assert.equal(first.status, 'waiting', first.error);
+        const [question] = service.questions(runId);
+        assert.equal(question.command, 'echo verify');
+        service.answer(runId, question.id, {allow: true});
+      }
+      const run = await wait(service, runId);
+      const dirs = db.prefix<string>('value', runId + '/').filter(value => typeof value === 'string' && /[\\/]weave-task-[^\\/]+$/.test(value));
+      t.after(() => { for (const dir of new Set(dirs)) rmSync(dir, {recursive: true, force: true}); });
+      assert.equal(run.status, scenario === 'repaired' ? 'completed' : 'failed', run.error);
+      assert.equal(repairCalls, scenario === 'no evidence' ? 0 : 1);
+      const key = `${runId}/exec/1/r1_verify`;
+      assert.equal(db.get('value', `${key}/commit`), db.get('value', `${key}/base`));
+      assert.equal(db.get('value', `${key}/no-change-reason`), scenario === 'repaired' ? reason : undefined);
+      assert.equal(Object.keys(db.get('value', `${key}/evidence`) ?? {}).length, scenario === 'no evidence' ? 0 : 1);
+      if (scenario === 'no evidence') assert.match(run.error!, /没有变更或可验证/);
+      if (scenario === 'invalid') assert.match(run.error!, /noChangeReason/);
+    });
+  }
+});
+
 test('执行在旧 HTTP 524 和审查 HTTP 400 后从检查点继续，保留工具结果与合入提交', async t => {
   const root = realpathSync.native(folder(t));
   const logs: LogEntry[] = [];

@@ -39,6 +39,7 @@ export interface WorkflowContext {
   ask(key: string, question: Omit<RunQuestion, 'id' | 'runId' | 'answer'>): Json;
   pending(key: string): RunQuestion | undefined;
   model(key: string, id: string, contract: string, input: unknown, scope?: ToolScope, stage?: ExecutionModelStage): Promise<Record<string, unknown>>;
+  repairNoChangeReason(key: string, id: string, task: string, summary: string, checks: string[]): Promise<string>;
   publicAnswers(): {question: string; answer?: Json}[];
   publishSpec(draft: string): SpecRef;
   handoff(): void;

@@ -474,7 +474,7 @@ export async function execution(c: Context) {
         const key = k + '/' + t.id,
           dir = await prepare(c, key, base, t.deps.map(id => results.get(id)!.commit));
         const before = c.value<string>(key + '/base') ?? c.keep(key + '/base', head(dir));
-        const reply = await c.model(key, t.id, '在分配工作树完成任务。使用文件工具实际修改，必要时请求 shell。summary 只写变更结果和必要的验证结论，不重述操作过程。checks 只列任务级验收要点，不可削弱上级条件。如果任务不需要修改文件，必须实际验证，另附可复核的 noChangeReason。返回 {summary:"变更说明",checks:["任务验收条件"]}。', {
+        const reply = await c.model(key, t.id, '在分配工作树完成任务。需要修改时使用文件工具，必要时请求 shell。summary 只写变更结果和必要的验证结论，checks 只列任务级验收要点，不可削弱上级条件。产生文件变更时返回 {"summary":"变更说明","checks":["任务验收条件"]}。无文件变更时必须实际验证，返回 {"summary":"验收结论","checks":["任务验收条件"],"noChangeReason":"无需修改的原因及可复核的检查证据"}。', {
           ...common,
           task: t.task,
           required: [...required],
@@ -487,7 +487,12 @@ export async function execution(c: Context) {
         insist(added.length, '缺少任务验收条件');
         const summary = str(reply.summary),
           commit = await c.effect(key + '/commit', () => commitWork(dir));
-        insist(commit !== before || typeof reply.noChangeReason === 'string' && reply.noChangeReason.trim() && (c.value(key + '/inspected') || c.value(key + '/evidence')), '任务没有变更或可验证的无变更说明：' + t.id);
+        if (commit === before) {
+          insist(c.value(key + '/inspected') || c.value(key + '/evidence'), '任务没有变更或可验证的无变更说明：' + t.id);
+          if (typeof reply.noChangeReason !== 'string' || !reply.noChangeReason.trim()) {
+            await c.repairNoChangeReason(key, t.id, t.task, summary, added);
+          }
+        }
         return {
           id: t.id,
           result: {
