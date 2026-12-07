@@ -11,6 +11,7 @@ import {
 } from './model';
 import type {useRun} from './useRun';
 import {ApprovalCard} from './RequirementsStage';
+import PanelResize from './PanelResize';
 
 const stateLabels: Record<string, string> = {
     active: '处理中', stopped: '运行已停止', done: '调用已完成', pending: '等待开始',
@@ -29,6 +30,12 @@ const cardHeight = 110;
 const columnWidth = 252;
 const rowHeight = 156;
 const fitOptions = {padding: 0.18, maxZoom: 1};
+const detailMinWidth = 200;
+
+function detailMaxWidth(panel: HTMLElement) {
+    const available = panel.parentElement?.clientWidth ?? 0;
+    return Math.max(detailMinWidth, Math.min(480, available - 220));
+}
 
 function stateTone(state: string) {
     switch (state) {
@@ -187,6 +194,7 @@ export default function ExecutionStage({runId, live, workspacePath, onBackToRequ
     const [cardPositions, setCardPositions] = useState(() => new Map<string, number>());
     const activeRound = Math.min(round ?? run?.round ?? 1, run?.round ?? 1);
     const flow = useRef<{fitView: (options?: {padding?: number}) => Promise<boolean>} | null>(null);
+    const detail = useRef<HTMLElement>(null);
 
     const built = useMemo(() => live.snapshot ? build(live.snapshot, live.reviews, activeRound) : {nodes: [], edges: []}, [live.snapshot, live.reviews, activeRound]);
     const nodes = useMemo(() => built.nodes.map(node => {
@@ -293,9 +301,11 @@ export default function ExecutionStage({runId, live, workspacePath, onBackToRequ
                     <span data-tone="pending"><i/>等待</span>
                     <span data-tone="failed"><i/>未通过</span>
                 </div>}
+                <PanelResize panel={detail} side="left" label="调整节点说明宽度" className="exec-detail-resize"
+                    minWidth={detailMinWidth} maxWidth={detailMaxWidth} widthProperty="--exec-detail-width" controls="exec-detail"/>
             </div>
 
-            <aside className="exec-detail" aria-label="节点说明">
+            <aside ref={detail} id="exec-detail" className="exec-detail" aria-label="节点说明">
                 {selectedNode ? <>
                     <header>
                         <span className="exec-card-id">{selectedNode.data.idLabel}</span>

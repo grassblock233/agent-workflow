@@ -1,7 +1,8 @@
-import {useCallback, useEffect, useRef, useState, type FormEvent, type RefObject} from 'react';
+import {useCallback, useEffect, useRef, useState, type FormEvent} from 'react';
 import type {ChoiceAnswer} from '../../../shared/conversation';
 import Icon from '../../shared/components/Icon';
 import WorkspaceDialog from './WorkspaceDialog';
+import PanelResize from './PanelResize';
 import {api, phases, statuses, type Question, type Snapshot, type TaskRow, type Workspace} from './model';
 import {useRun} from './useRun';
 import ExecutionStage from './ExecutionStage';
@@ -15,60 +16,6 @@ type Selection = Pick<TaskRow, 'runId' | 'title' | 'workspacePath' | 'kind' | 'w
 const workspaceKey = 'weave-tasks-workspace-v1';
 const railMinWidth = 140;
 const railMaxWidth = 440;
-
-function TaskRailResize({rail}: {rail: RefObject<HTMLElement | null>}) {
-    const separator = useRef<HTMLDivElement>(null);
-    const drag = useRef<{pointerId: number; startX: number; startWidth: number} | null>(null);
-
-    useEffect(() => {
-        const panel = rail.current;
-        const handle = separator.current;
-        if (!panel || !handle) return;
-        const syncWidth = () => handle.setAttribute('aria-valuenow',
-            String(Math.min(panel.offsetWidth, railMaxWidth)));
-        const observer = new ResizeObserver(syncWidth);
-        observer.observe(panel, {box: 'border-box'});
-        syncWidth();
-        return () => observer.disconnect();
-    }, [rail]);
-
-    function resize(width: number) {
-        rail.current?.style.setProperty('--tasks-rail-width', `${Math.min(railMaxWidth, Math.max(railMinWidth, width))}px`);
-    }
-
-    return <div ref={separator} className="tasks-rail-resize" role="separator" tabIndex={0}
-        aria-label="调整任务列表宽度" aria-orientation="vertical" aria-controls="tasks-rail"
-        aria-valuemin={railMinWidth} aria-valuemax={railMaxWidth}
-        onPointerDown={event => {
-            if (!rail.current || drag.current || event.button !== 0) return;
-            event.currentTarget.focus({preventScroll: true});
-            event.currentTarget.setPointerCapture(event.pointerId);
-            drag.current = {pointerId: event.pointerId, startX: event.clientX, startWidth: rail.current.offsetWidth};
-            event.currentTarget.dataset.resizing = '';
-        }}
-        onPointerMove={event => {
-            const active = drag.current;
-            if (active?.pointerId === event.pointerId) resize(active.startWidth + event.clientX - active.startX);
-        }}
-        onLostPointerCapture={event => {
-            if (drag.current?.pointerId !== event.pointerId) return;
-            drag.current = null;
-            delete event.currentTarget.dataset.resizing;
-        }}
-        onKeyDown={event => {
-            const width = rail.current?.offsetWidth;
-            if (!width) return;
-            switch (event.key) {
-                case 'ArrowLeft': resize(width - 16); break;
-                case 'ArrowRight': resize(width + 16); break;
-                case 'Home': resize(railMinWidth); break;
-                case 'End': resize(railMaxWidth); break;
-                default: return;
-            }
-            event.preventDefault();
-        }}
-    />;
-}
 
 function restoreWorkspace(): Workspace | undefined {
     try {
@@ -232,7 +179,8 @@ export default function TasksApp() {
             <div className="tasks-rail-foot">
                 <span>本机运行 · 数据保存在此电脑</span>
             </div>
-            <TaskRailResize rail={rail}/>
+            <PanelResize panel={rail} side="right" label="调整任务列表宽度" className="tasks-rail-resize"
+                minWidth={railMinWidth} maxWidth={railMaxWidth} widthProperty="--tasks-rail-width" controls="tasks-rail"/>
         </aside>
 
         <main className="tasks-main">
