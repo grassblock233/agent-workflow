@@ -73,12 +73,21 @@ test('review retained into repair is not shown as the new round review', () => {
     assert.deepEqual(collectReview({...next, phase: 'merged_pending_review', review: passed}, inspected, reviews), {1: review, 2: passed});
 });
 
-test('visible workflow hides input and compiler, but keeps review feedback separate from dependencies', () => {
+test('execution canvas shows the review return path to root implementation tasks', () => {
     const tasks = graph.nodes.filter(n => n.kind === 'executor');
-    assert.deepEqual(visibleLinks(graph, tasks), [{from: 'A', to: 'B'}]);
-    const links = visibleLinks(graph, tasks, true);
-    assert.deepEqual(links, [{from: 'A', to: 'B'}, {from: 'review', to: 'A', outcome: 'changes_requested'}]);
-    assert.ok(!links.some(e => e.from === 'planner' || e.to === 'planner'));
+    assert.deepEqual(visibleLinks(graph, tasks, true), [
+        {from: 'A', to: 'B'},
+        {from: 'review', to: 'A', outcome: 'changes_requested'},
+    ]);
+    const repairGraph: RunGraph = {...graph,
+        nodes: [...graph.nodes, {id: 'r2_fix', kind: 'executor'}],
+        edges: [...graph.edges, {from: 'planner', to: 'merge', outcome: 'all_tasks_finished'},
+            {from: 'planner', to: 'r2_fix'}, {from: 'r2_fix', to: 'merge'}]};
+    const links = visibleLinks(repairGraph, [repairGraph.nodes.at(-1)!], true);
+    assert.deepEqual(links, [
+        {from: 'r2_fix', to: 'merge'},
+        {from: 'review', to: 'r2_fix', outcome: 'changes_requested'},
+    ]);
 });
 
 test('imports UTF-8 and BOM-marked UTF-16 Markdown and rejects invalid bytes', () => {

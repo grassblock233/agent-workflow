@@ -157,7 +157,7 @@ function build(snapshot: Snapshot, reviews: Record<number, Review>, round: numbe
         if (node) push(node, 0, rows.length + offset);
     }
     const nodeIds = new Set(nodes.map(node => node.id));
-    const edges: ExecutionLink[] = (draft ? graph.edges : visibleLinks(graph, pool, round > 1)).flatMap(link => {
+    const edges: ExecutionLink[] = (draft ? graph.edges : visibleLinks(graph, pool, true)).flatMap(link => {
         if (!nodeIds.has(link.from) || !nodeIds.has(link.to)) return [];
         const feedback = link.outcome === 'changes_requested';
         const color = feedback ? '#b26a17' : link.outcome === 'passed' ? '#137a56' : '#a8c2bc';

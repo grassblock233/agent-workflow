@@ -144,12 +144,13 @@ export function removeExecutor(graph: Diagram, id: string): Diagram {
 }
 
 export function visibleLinks(diagram: Diagram, tasks: GraphNode[], showRepairFeedback = false): Link[] {
-    const ids = new Set([...tasks.map(n => n.id), 'merge', 'review', 'deliver']);
-    return [
-        ...diagram.edges.filter(e => ids.has(e.from) && ids.has(e.to)),
-        ...(showRepairFeedback ? tasks.filter(n => !diagram.edges.some(e => e.to === n.id && ids.has(e.from)))
-            .map(n => ({from: 'review', to: n.id, outcome: 'changes_requested'})) : []),
-    ];
+    const taskIds = new Set(tasks.map(node => node.id));
+    const ids = new Set([...taskIds, 'merge', 'review', 'deliver']);
+    const links = diagram.edges.filter(e => ids.has(e.from) && ids.has(e.to));
+    if (showRepairFeedback) links.push(...tasks
+        .filter(task => !diagram.edges.some(edge => edge.to === task.id && taskIds.has(edge.from)))
+        .map(task => ({from: 'review', to: task.id, outcome: 'changes_requested'})));
+    return links;
 }
 
 export function decodeMarkdown(bytes: ArrayBuffer) {
