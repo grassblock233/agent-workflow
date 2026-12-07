@@ -51,12 +51,10 @@ export default function RequirementsStage({snapshot, loading, error, busy, onAns
     onStart: () => void;
 }) {
     const run = snapshot?.run;
-    const agents = snapshot?.graph.agents;
     const messages = useMemo<Message[]>(() => {
         const run = snapshot?.run;
         const agents = snapshot?.graph.agents;
-        const entries = [...(run?.conversation?.discussion ?? [])].sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
-        const list: Message[] = entries.map(entry => {
+        const list: (Omit<Message, 'pass'> & {order?: number; pass?: number})[] = (run?.conversation?.discussion ?? []).map(entry => {
             const host = hostIds.has(entry.speakerId);
             const text = entry.text
                 ?? (entry.kind === 'selection'
@@ -64,16 +62,21 @@ export default function RequirementsStage({snapshot, loading, error, busy, onAns
                     : entry.kind === 'agenda' && entry.topics?.length
                         ? `本轮议题：${entry.topics.join('、')}`
                         : entry.topics?.join('\n') ?? '');
-            return {key: entry.id, pass: entry.pass, role: speakerName(entry.speakerId, agents), kind: kindLabel[entry.kind] ?? entry.kind, text, host};
+            return {key: entry.id, order: entry.order ?? 0, pass: entry.pass, role: speakerName(entry.speakerId, agents), kind: kindLabel[entry.kind] ?? entry.kind, text, host};
         });
         for (const question of run?.conversation?.questions ?? []) {
             if (question.answer === undefined) continue;
-            list.push({key: `${question.id}/ask`, pass: Number.MAX_SAFE_INTEGER, role: speakerName(question.agentId, agents), kind: '向你提问', text: question.question, host: false});
-            list.push({key: `${question.id}/answer`, pass: Number.MAX_SAFE_INTEGER, role: '你', kind: '已答复', text: question.answer, host: false, mine: true});
+            list.push({key: `${question.id}/ask`, order: question.order, role: speakerName(question.agentId, agents), kind: '向你提问', text: question.question, host: false});
+            list.push({key: `${question.id}/answer`, order: question.answerOrder ?? question.order, role: '你', kind: '已答复', text: question.answer, host: false, mine: true});
         }
-        return list;
+        list.sort((a, b) => (a.order ?? Number.MAX_SAFE_INTEGER) - (b.order ?? Number.MAX_SAFE_INTEGER));
+        let pass = 1;
+        return list.map(message => {
+            pass = message.pass ?? pass;
+            return {...message, pass};
+        });
     }, [snapshot]);
-    const currentPass = Math.max(1, ...messages.filter(message => message.pass !== Number.MAX_SAFE_INTEGER).map(message => message.pass));
+    const currentPass = messages.at(-1)?.pass ?? 1;
     const historyMessages = messages.filter(message => message.pass < currentPass);
     const currentMessages = messages.filter(message => message.pass >= currentPass);
 

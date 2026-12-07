@@ -47,6 +47,33 @@ test('讨论按主持人点名与角色发言渲染，并显示已发布的设�
     assert.match(html, /\.weave\/specs\/spec_1\/1\.md/);
 });
 
+test('已答问答按提交顺序进入讨论，并随所在段落折叠', () => {
+    const snapshot: Snapshot = {
+        run: {
+            ...base, runId: 'run_history', phase: 'discussing', status: 'running',
+            conversation: {
+                questions: [
+                    {id: 'first', agentId: 'host', question: '需要离线吗？', order: 1, answerOrder: 2, answer: '需要离线'},
+                    {id: 'ruling', agentId: 'host', question: '标签数据放在哪里？', order: 5, answerOrder: 7, answer: '使用 tags.json'},
+                ],
+                discussion: [
+                    {...discussion[0], order: 3},
+                    {...discussion[1], order: 4},
+                    {...discussion[2], order: 6},
+                    {id: 'summary', kind: 'ruling', speakerId: 'host', pass: 1, stage: 'design', text: '已记录决定', order: 8},
+                    {id: 'next', kind: 'agenda', speakerId: 'host', pass: 2, stage: 'design', topics: ['下一段议题'], order: 9},
+                ],
+            },
+        },
+        graph: {...base, maxRoundsPerTopic: 3, agents, instances: [], nodes: [], edges: []},
+        questions: [],
+    };
+    const html = markup(snapshot);
+    assert.match(html, /<details[^>]*>.*需要离线吗？.*已答复.*需要离线.*标签条的位置.*标签数据放在哪里？.*建议放在标题下方.*使用 tags\.json.*已记录决定.*<\/details>.*下一段议题/s);
+    assert.equal(html.match(/标签数据放在哪里？/g)?.length, 1);
+    assert.equal(html.match(/使用 tags\.json/g)?.length, 1);
+});
+
 test('未收敛时把问题渲染成决定卡，而不是普通问答', () => {
     const snapshot: Snapshot = {
         run: {
