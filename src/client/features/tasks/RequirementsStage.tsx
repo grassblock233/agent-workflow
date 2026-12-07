@@ -84,11 +84,11 @@ export default function RequirementsStage({snapshot, loading, error, busy, onAns
 
     return <section className="req" aria-label="需求与讨论">
         <header className="req-head">
-            <div>
-                <h2>需求与讨论</h2>
+            <h2>讨论记录</h2>
+            <div className="req-head-right">
+                {pending.length + approvals.length > 0 && <span className="req-wait">{pending.length + approvals.length} 项等你处理</span>}
                 <p>{run ? `${phases[run.phase] ?? run.phase} · 第 ${run.round} 轮 · ${status}` : loading ? '正在读取讨论…' : '还没有讨论记录'}</p>
             </div>
-            {pending.length + approvals.length > 0 && <span className="req-wait">{pending.length + approvals.length} 项等你处理</span>}
         </header>
 
         <div className="req-stream">

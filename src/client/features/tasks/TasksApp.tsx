@@ -306,9 +306,12 @@ function StandaloneExecution({task, suspended, onBack, onCopyGraph, onStatusChan
     const live = useRun(task.runId);
     const heading = useRef<HTMLHeadingElement>(null);
     return <section className="tasks-workspace">
-        <header className="tasks-ws-head">
-            <button type="button" className="tasks-back" onClick={onBack}>← 全部任务</button>
-            <h1 ref={heading} tabIndex={-1}>{task.title}</h1><p className="tasks-lede">{task.workspacePath}</p>
+        <header className="tasks-ws-head tasks-ws-head-compact">
+            <div className="tasks-ws-identity">
+                <button type="button" className="tasks-back" onClick={onBack}>← 全部任务</button>
+                <h1 ref={heading} tabIndex={-1} title={task.title}>{task.title}</h1>
+                <p className="tasks-lede" title={task.workspacePath}>{task.workspacePath}</p>
+            </div>
             <ExecutionBaselinePrompt snapshot={live.snapshot} refresh={live.refresh} suspended={suspended} fallbackFocus={heading}/>
         </header>
         <ExecutionStage runId={task.runId} live={live} workspacePath={task.workspacePath}
@@ -359,21 +362,23 @@ function TaskView({task, suspended, onBack, onEdit, onCopyGraph, onStatusChange}
         );
     }
 
+    const taskTitle = run?.conversation?.request?.trim() || title;
     return <section className="tasks-workspace">
-        <header className="tasks-ws-head">
-            <button type="button" className="tasks-back" onClick={onBack}>← 全部任务</button>
-            <h1 ref={heading} tabIndex={-1}>{run?.conversation?.request?.trim() || title}</h1>
-            <p className="tasks-lede">{workspacePath ?? '未绑定项目文件夹'}</p>
+        <header className="tasks-ws-head tasks-ws-head-compact">
+            <div className="tasks-ws-identity">
+                <button type="button" className="tasks-back" onClick={onBack}>← 全部任务</button>
+                <h1 ref={heading} tabIndex={-1} title={taskTitle}>{taskTitle}</h1>
+                <p className="tasks-lede" title={workspacePath}>{workspacePath ?? '未绑定项目文件夹'}</p>
+            </div>
 
             <div className="tasks-stages" role="tablist" aria-label="任务阶段">
                 <button type="button" role="tab" aria-selected={stage === 'req'} className="tasks-stage" data-current={stage === 'req'}
                         onClick={() => setStage('req')}>
-                    <b>01</b><span><strong>需求与讨论</strong><small>{phase} · {status}</small></span>
+                    需求与讨论
                 </button>
                 <button type="button" role="tab" aria-selected={stage === 'exec'} className="tasks-stage" data-current={stage === 'exec'}
                         onClick={() => setStage('exec')}>
-                    <b>02</b><span><strong>执行与交付</strong>
-                        <small>{executionId ? '已进入执行' : '规格确认后开始'}</small></span>
+                    执行与交付
                 </button>
             </div>
 
