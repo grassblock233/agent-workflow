@@ -120,3 +120,35 @@ test('工具授权请求显示命令与批准入口', () => {
     assert.match(html, /批准本次/);
     assert.match(html, /拒绝本次/);
 });
+
+test('需求运行失败和中断时显示原因及运行编号，并保留已有讨论', () => {
+    for (const status of ['failed', 'interrupted'] as const) {
+        const snapshot: Snapshot = {
+            run: {...base, runId: 'run_failed', status, phase: 'clarifying', error: 'DeepSeek HTTP 401',
+                conversation: {request: '测试需求', questions: [], discussion}},
+            graph: {...base, maxRoundsPerTopic: 3, agents, instances: [], nodes: [], edges: []},
+            questions: [],
+        };
+        const html = markup(snapshot);
+        assert.match(html, /role="alert"/);
+        assert.match(html, /DeepSeek HTTP 401/);
+        assert.match(html, /run_failed/);
+        assert.match(html, /建议放在标题下方/);
+        assert.doesNotMatch(html, /讨论由主持人推进，需要你时才会打断/);
+        assert.doesNotMatch(html, /继续讨论/);
+        snapshot.run.canResume = true;
+        assert.match(markup(snapshot), /继续讨论/);
+    }
+});
+
+test('需求失败缺少错误详情时仍显示提示，恢复运行后隐藏旧错误', () => {
+    const snapshot: Snapshot = {
+        run: {...base, runId: 'run_no_error', status: 'failed', phase: 'clarifying'},
+        graph: {...base, maxRoundsPerTopic: 3, agents, instances: [], nodes: [], edges: []},
+        questions: [],
+    };
+    assert.match(markup(snapshot), /未提供详细原因/);
+    snapshot.run.status = 'running';
+    snapshot.run.error = '旧错误';
+    assert.doesNotMatch(markup(snapshot), /旧错误|未提供详细原因/);
+});
