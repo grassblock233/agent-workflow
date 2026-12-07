@@ -10,7 +10,7 @@ Status: implemented
 
 新默认图 `analysis-default-2` 按需求规模限制议题数量，保留两场独立群聊、真实点名和顺序发言。跨议题传递决定，审查以原始要求和草案为依据。返工从上次草案与阻塞项开始，自动修订一次，此后的修订由用户逐轮决定。既有运行按其图版本继续。[需求群聊的基础契约](2026-12-01-requirements-discussion-workflow.md)继续定义步骤持久化、点名和发布。
 
-模型请求的消息 JSON 长度预算为 64,000 个 UTF-16 代码单元，越界时提示精简需求。新默认图显式关闭思考模式。短发言、点名和收敛判断最多输出 768 token，澄清、议程和最终裁决最多 2,048 token，草案最多 6,144 token。全局 `MODEL_MAX_TOKENS` 可进一步约束上限。完整原始需求和用户答复跨阶段保留。
+scoped 分析图显式关闭思考模式，消息 JSON 的输入预算仍为 64,000 个 UTF-16 代码单元；完整原始需求和用户答复跨阶段保留。首版按点名、澄清和起草分别限制输出。当前[运行服务](../../../../src/server/application/run-service.ts)改用统一输出额度，变更与验证边界见[输出可靠性与精简](../bug-fix/2026-12-06-agent-output-reliability-and-concision.md)。
 
 ## Alternatives considered
 
@@ -23,4 +23,6 @@ Status: implemented
 
 ## Testing
 
-[运行服务测试](../../../../tests/run-service.test.ts)覆盖简单路径的 13 次调用、复杂路径的上下文隔离、真实分歧裁决、超预算拦截、返工恢复和正式发布门禁。模型请求替身验证结构与预算。真实提供方的耗时和 token 用量由实际运行记录评估。
+[运行服务测试](../../../../tests/run-service.test.ts)包含简单路径、上下文隔离、用户裁决、输入超限、返工恢复与发布门禁。首版逐阶段 token 数的断言不能作为统一输出额度的验证。
+
+[统一议程规则](../bug-fix/2026-12-06-agent-output-reliability-and-concision.md)取代这里记录的规模分类和按规模限制议程的做法；历史笔记保留分类产生时的取舍。

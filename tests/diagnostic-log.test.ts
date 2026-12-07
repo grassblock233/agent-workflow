@@ -7,8 +7,46 @@ import {join} from 'node:path';
 import {DiagnosticLog} from '../src/server/infrastructure/diagnostic-log.ts';
 import {createDeepSeekClient} from '../src/server/infrastructure/deepseek.ts';
 import {Records} from '../src/server/infrastructure/storage.ts';
+import {Context, Service} from '../src/server/application/run-service.ts';
+import {text} from '../src/server/runs/reply-contract.ts';
 
 const MiB = 1024 * 1024;
+
+test('main-workflow diagnostics identify syntax, field paths and effective budgets without model text', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'weave-reply-diagnostics-'));
+  const db = new Records(':memory:');
+  try {
+    const captures: Buffer[] = [], budgets: number[] = [];
+    const log = new DiagnosticLog(join(root, 'weave.sqlite'), ['private-key'], bytes => captures.push(bytes));
+    const candidates = ['{bad: "raw-syntax-secret"}', '{"text":["raw-field-secret private-key"]}', '{"text":"raw-valid-secret"}'];
+    const client = createDeepSeekClient({endpoint: 'https://example.invalid', model: 'fake', apiKey: 'private-key',
+      maxTokens: 12345, diagnosticLog: log, fetch: async (_url, init) => {
+        budgets.push(JSON.parse(String(init?.body)).max_tokens);
+        const chunk = {choices: [{index: 0, delta: {content: candidates.shift()}, finish_reason: 'stop'}]};
+        return new Response(`data: ${JSON.stringify(chunk)}\n\ndata: [DONE]\n\n`);
+      }});
+    const service = new Service(db, client, undefined, log, 12345);
+    const {workspaceId} = service.bind(root);
+    const id = 'reply-diagnostics', graph = {nodes: [], edges: [], maxRoundsPerTopic: 3,
+      agents: [{id: 'advisor', role: '顾问', task: '发言', prompt: '按议题发言'}]};
+    db.put('run', id, {id, workspaceId, kind: 'analysis', status: 'running', phase: 'discussing', round: 1,
+      graphVersion: 'analysis-default-1', graph, states: {}, input: {}, revision: 0});
+    db.put('template', id, graph);
+    const ctx = new Context(service, id);
+    assert.equal(await ctx.model('speech', 'advisor', '返回 text', {}, undefined, undefined, raw => text(raw.text, 'text')),
+      'raw-valid-secret');
+    assert.deepEqual(budgets, [12345, 12345, 12345]);
+    const output = Buffer.concat(captures).toString('utf8');
+    assert.match(output, /json-format/);
+    assert.match(output, /field-contract/);
+    assert.match(output, /path：text/);
+    assert.match(output, /maxTokens：12345/);
+    assert.doesNotMatch(output, /raw-(?:syntax|field|valid)-secret|private-key/);
+  } finally {
+    db.db.close();
+    rmSync(root, {recursive: true, force: true});
+  }
+});
 
 test('all levels use identical, redacted UTF-8 text with bounded multiline records', () => {
   const root = mkdtempSync(join(tmpdir(), 'weave-diagnostics-'));

@@ -7,4 +7,4 @@
 
 ## 文档
 
-`docs/` 下的文档改动遵循 [docs/AGENTS.md](docs/AGENTS.md)。
+完成代码的改动后，请审查当前项目的 `docs/` 中的文档是否同步当前项目进度，如不同步请进行文档的修改。`docs/` 下的文档改动请遵循 [docs/AGENTS.md](docs/AGENTS.md)。

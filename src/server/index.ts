@@ -1,6 +1,6 @@
 import express from 'express';
 import { resolve } from 'node:path';
-import { loadConfig, projectRoot } from './config.ts';
+import { loadConfig, modelOutputBudget, projectRoot } from './config.ts';
 import { createDeepSeekClient } from './infrastructure/deepseek.ts';
 import { Service } from './application/run-service.ts';
 import { Records } from './infrastructure/storage.ts';
@@ -22,11 +22,12 @@ const {
   dataPath
 } = loadConfig();
 const log = diagnostics = new DiagnosticLog(dataPath, secrets());
+const maxOutputTokens = modelOutputBudget();
 const client = createDeepSeekClient({
   endpoint: process.env.DEEPSEEK_BASE_URL || 'https://api.deepseek.com/chat/completions',
   apiKey: process.env.DEEPSEEK_API_KEY ?? '',
   model: process.env.DEEPSEEK_MODEL?.trim() || 'deepseek-flash',
-  maxTokens: process.env.MODEL_MAX_TOKENS ? Number(process.env.MODEL_MAX_TOKENS) : undefined,
+  maxTokens: process.env.MODEL_MAX_TOKENS === undefined ? undefined : maxOutputTokens,
   diagnosticLog: log
 });
 const records = new Records(dataPath, (runId, entry, details) => log.runEvent(runId, entry, details));
@@ -36,7 +37,7 @@ const service = new Service(records, request => {
     ...request,
     signal: AbortSignal.any([request.signal, AbortSignal.timeout(Number(process.env.MODEL_TIMEOUT_MS) || 300000)])
   });
-}, undefined, log);
+}, undefined, log, maxOutputTokens);
 const app = createApp(service, workspaceDirectories(), log);
 if (process.argv.includes('--production')) {
   app.use(express.static(resolve(projectRoot, 'dist')));
