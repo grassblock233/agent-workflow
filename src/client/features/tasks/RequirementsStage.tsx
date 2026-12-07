@@ -158,11 +158,12 @@ function renderMessage(message: Message) {
     </article>;
 }
 
-export function AskCard({q, busy, onAnswer, onSaveDraft}: {
+export function AskCard({q, busy, onAnswer, onSaveDraft, showBatchTitle = false}: {
     q: Question;
     busy: boolean;
     onAnswer: (q: Question, value: string | ChoiceAnswer[]) => void;
     onSaveDraft: (q: Question, draft: AnswerDraft) => Promise<boolean>;
+    showBatchTitle?: boolean;
 }) {
     const items = q.items ?? [];
     const [index, setIndex] = useState(q.draft?.index ?? 0);
@@ -185,6 +186,7 @@ export function AskCard({q, busy, onAnswer, onSaveDraft}: {
 
     return <section className="req-card" aria-label="需要你决定">
         <p className="req-card-kicker">需要你决定{items.length > 1 && ` · 第 ${index + 1} / ${items.length} 题`}</p>
+        {showBatchTitle && item && q.question !== item.question && <p className="req-question-context">{q.question}</p>}
         <h3 aria-live="polite">{item?.question ?? q.question}</h3>
         {revisionIssues && <p className="req-question-context">{revisionIssues}</p>}
         {item && <div className="req-options" role="group" aria-label="回答选项">

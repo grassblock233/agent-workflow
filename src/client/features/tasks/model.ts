@@ -20,6 +20,8 @@ export type Question = {
     agentId?: string; taskId?: string; callId?: string; command?: string; cwd?: string;
     reason?: string; url?: string; path?: string; requestedScope?: string;
 };
+export const isExecutionBaselineQuestion = (q: Question) =>
+    q.kind === 'business' && q.id === `${q.runId}/git-baseline/empty-commit`;
 export type GraphNode = {id: string; kind: string; agentId?: string; state?: string; label?: string; detail?: string};
 export type Link = {from: string; to: string; outcome?: string};
 export type Agent = {id: string; role: string; task: string; prompt: string};

@@ -147,6 +147,34 @@ function gitFixture(t: TestContext, model?: Complete) {
   return {root, db, runGit, complete, service, execution, calls: () => calls};
 }
 
+test('执行编排器的 ask_user 通过运行问题公开，回答后返回工具结果并推进模型', async t => {
+  const toolCallId = 'execution-question';
+  let attempts = 0;
+  const {service, runGit, execution} = gitFixture(t, async request => {
+    assert.equal(request.diagnosticContext?.stepKey, 'exec/1/plan');
+    assert.ok(request.tools.some(tool => tool.function.name === 'ask_user'));
+    if (++attempts === 1) return {kind: 'tools', message: {role: 'assistant', content: null, tool_calls: [
+      {id: toolCallId, type: 'function', function: {name: 'ask_user', arguments: JSON.stringify({question: '导出格式是什么？'})}},
+    ]}};
+    const answer = request.messages.find(message => message.role === 'tool' && message.tool_call_id === toolCallId);
+    assert.match(answer?.content ?? '', /使用 CSV/);
+    throw new Error('测试已观察到恢复后的模型调用');
+  });
+  runGit('init', '-q', '-b', 'main');
+  runGit('commit', '--allow-empty', '-m', 'Baseline');
+  const runId = execution();
+  assert.equal((await wait(service, runId)).status, 'waiting');
+  const [question, extra] = service.questions(runId);
+  assert.equal(extra, undefined);
+  assert.equal(question.kind, 'business');
+  assert.equal(question.runId, runId);
+  assert.equal(question.question, '导出格式是什么？');
+  service.answer(runId, question.id, '使用 CSV');
+  assert.equal((await wait(service, runId)).error, '测试已观察到恢复后的模型调用');
+  assert.equal(attempts, 2);
+  assert.deepEqual(service.questions(runId), []);
+});
+
 test('工作区就绪探测只识别真实工作树根目录，不读取基线或写 Git', t => {
   const {root, service, runGit} = gitFixture(t);
   const probe = (path: string, expected: boolean) => {

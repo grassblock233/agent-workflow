@@ -1,4 +1,4 @@
-import {useEffect, useMemo, useRef, useState} from 'react';
+import {useEffect, useLayoutEffect, useMemo, useRef, useState} from 'react';
 import {
     Background, BaseEdge, Controls, Handle, MarkerType, Panel, Position, ReactFlow,
     type Edge, type EdgeProps, type Node, type NodeProps, type OnNodesChange, type ReactFlowInstance,
@@ -8,14 +8,19 @@ import Icon from '../../shared/components/Icon';
 import {executionLink} from '../../../shared/execution-routes';
 import {
     active, api, ApiError, executionRows, executionRoundTasks, invocationRound, nodeNames, phases, removeExecutor, statuses, validateConnection, visibleLinks,
-    type Diagram, type GraphNode, type Link, type Review, type Run, type Snapshot,
+    type Diagram, type GraphNode, type Link, type Positions, type Review, type Run, type Snapshot,
 } from './model';
 import type {useRun} from './useRun';
-import {ApprovalCard, AskCard} from './RequirementsStage';
+import {ApprovalCard} from './RequirementsStage';
 import PanelResize from './PanelResize';
 import CanvasNodes from './CanvasNodes';
+import ExecutionQuestions from './ExecutionQuestions';
 import WorkflowNodeFields from './WorkflowNodeFields';
 import {addExecutor, copyRuntimeGraph, fromVersion, validateDraft, type Draft} from './workflowDraft';
+import {readRuntimeLayout, runtimeLayoutKey, saveRuntimeLayout} from './runtimeLayout';
+import {arrangeDraftPositions, effectivePosition, followHandles, layoutSignature, routePlacedEdges, settleCurrentLayout,
+    type LayoutEdge, type LayoutResult, type PlacedNode, type Point} from './executionLayout';
+import {requestExecutionLayout} from './executionLayoutWorker';
 
 const stateLabels: Record<string, string> = {
     active: '处理中', stopped: '运行已停止', done: '调用已完成', pending: '等待开始',
@@ -25,7 +30,7 @@ const kindLabels: Record<string, string> = {spec: '规格', planner: '编排器'
 
 type CardData = {idLabel: string; kind: string; title: string; detail?: string; state: string; round?: number; waiting?: number};
 type Card = Node<CardData, 'card'>;
-type ExecutionLink = Edge<{laneX?: number; feedback: boolean}>;
+type ExecutionLink = Edge<{route?: Point[]; feedback: boolean}>;
 type RuntimeDraft = Draft & {baseline: Diagram};
 
 const nodeTypes = {card: CardNode};
@@ -76,20 +81,21 @@ function CardNode({data, selected}: NodeProps<Card>) {
 }
 
 function RoutedEdge({id, data, sourceX, sourceY, targetX, targetY, markerEnd, label, style}: EdgeProps<ExecutionLink>) {
-    const middleY = (sourceY + targetY) / 2;
-    if (data?.laneX === undefined) {
-        const path = sourceX === targetX ? `M ${sourceX} ${sourceY} V ${targetY}`
-            : `M ${sourceX} ${sourceY} V ${middleY} H ${targetX} V ${targetY}`;
-        return <BaseEdge id={id} path={path} style={style} markerEnd={markerEnd}
-            label={label} labelX={(sourceX + targetX) / 2} labelY={middleY}/>;
+    const points = followHandles(data?.route, {x: sourceX, y: sourceY}, {x: targetX, y: targetY}, !!data?.feedback);
+    const path = points.map(({x, y}, index) => `${index ? 'L' : 'M'} ${x} ${y}`).join(' ');
+    let labelAt = points[0];
+    let longest = 0;
+    for (let i = 1; label && i < points.length; i++) {
+        const [a, b] = [points[i - 1], points[i]];
+        const length = Math.abs(a.x - b.x) + Math.abs(a.y - b.y);
+        if (data?.feedback) {
+            if (a.x !== b.x || (longest > 0 && (a.x < labelAt.x || a.x === labelAt.x && length <= longest))) continue;
+        } else if (length <= longest) continue;
+        labelAt = {x: (a.x + b.x) / 2, y: (a.y + b.y) / 2};
+        longest = length;
     }
-    const {feedback, laneX} = data;
-    const gap = targetY - sourceY;
-    const exitY = feedback ? sourceY : sourceY + (gap > 0 ? Math.min(18, gap / 3) : 18);
-    const turnY = targetY - (gap > 0 ? Math.min(24, gap / 3) : 24);
-    const path = `M ${sourceX} ${sourceY} V ${exitY} H ${laneX} V ${turnY} H ${targetX} V ${targetY}`;
     return <BaseEdge id={id} path={path} style={style} markerEnd={markerEnd}
-        label={label} labelX={laneX} labelY={(exitY + turnY) / 2}/>;
+        label={label} labelX={labelAt.x} labelY={labelAt.y}/>;
 }
 
 function build(snapshot: Snapshot, reviews: Record<number, Review>, round: number, draft?: Draft, editable?: boolean) {
@@ -113,7 +119,7 @@ function build(snapshot: Snapshot, reviews: Record<number, Review>, round: numbe
                 : observed.has(node.id) ? (current ? (node.state === 'active' && !active(run) ? 'stopped' : node.state ?? 'observed') : 'observed') : 'pending';
         nodes.push({
             id: node.id, type: 'card',
-            position: (draft?.positions ?? (round === 1 ? runtime.positions : undefined))?.[node.id] ?? {x, y},
+            position: {x, y},
             style: {width: cardWidth, height: cardHeight},
             data: {
                 idLabel: node.kind === 'executor' ? `T${pool.indexOf(node) + 1}` :
@@ -152,44 +158,6 @@ function build(snapshot: Snapshot, reviews: Record<number, Review>, round: numbe
     return {nodes, edges};
 }
 
-function hasClearForwardPath(from: Card['position'], to: Card['position'], obstacles: Card[]) {
-    const sourceY = from.y + cardHeight;
-    const targetY = to.y;
-    if (sourceY >= targetY) return false;
-
-    const sourceX = from.x + cardWidth / 2;
-    const targetX = to.x + cardWidth / 2;
-    const middleY = (sourceY + targetY) / 2;
-    const segments = [
-        {left: sourceX, right: sourceX, top: sourceY, bottom: middleY},
-        {left: Math.min(sourceX, targetX), right: Math.max(sourceX, targetX), top: middleY, bottom: middleY},
-        {left: targetX, right: targetX, top: middleY, bottom: targetY},
-    ];
-    const clearance = 8;
-    return !obstacles.some(({position: {x, y}}) => segments.some(segment =>
-        segment.left <= x + cardWidth + clearance && segment.right >= x - clearance &&
-        segment.top <= y + cardHeight + clearance && segment.bottom >= y - clearance));
-}
-
-function routeEdges(nodes: Card[], edges: ExecutionLink[]) {
-    if (!edges.length) return edges;
-    const positions = new Map(nodes.map(node => [node.id, node.position]));
-    const left = Math.min(...nodes.map(node => node.position.x));
-    const right = Math.max(...nodes.map(node => node.position.x));
-    return edges.map(edge => {
-        const {data} = edge;
-        const from = positions.get(edge.source);
-        const to = positions.get(edge.target);
-        if (!data || !from || !to) return edge;
-        if (!data.feedback && hasClearForwardPath(from, to, nodes.filter(node => node.id !== edge.source && node.id !== edge.target))) {
-            return edge;
-        }
-        const laneX = data.feedback ? right + cardWidth + 48
-            : from.x - left < right - from.x ? left - 28 : right + cardWidth + 28;
-        return {...edge, data: {...data, laneX}};
-    });
-}
-
 export default function ExecutionStage({runId, live, workspacePath, visible = true, onBackToRequirements, onStarted, onStatusChange, onDirtyChange}: {
     runId?: string;
     live: ReturnType<typeof useRun>;
@@ -211,7 +179,7 @@ export default function ExecutionStage({runId, live, workspacePath, visible = tr
     const [selected, setSelected] = useState<string>();
     const [selectedLink, setSelectedLink] = useState<string>();
     const [round, setRound] = useState<number>();
-    const [cardPositions, setCardPositions] = useState(() => new Map<string, Card['position']>());
+    const [sessionLayouts, setSessionLayouts] = useState(() => new Map<string, Positions>());
     const [draft, setDraft] = useState<RuntimeDraft>();
     const dirty = !!draft?.dirty;
     useEffect(() => {
@@ -226,10 +194,14 @@ export default function ExecutionStage({runId, live, workspacePath, visible = tr
     }, [dirty, onDirtyChange]);
     const [savedVersion, setSavedVersion] = useState<string>();
     const activeRound = Math.min(round ?? run?.round ?? 1, run?.round ?? 1);
+    const layoutKey = run ? runtimeLayoutKey(run.workspaceId, run.runId, activeRound) : undefined;
+    const storedLayout = useMemo(() => layoutKey ? readRuntimeLayout(layoutKey) : undefined, [layoutKey]);
+    const runtimeLayout = (layoutKey ? sessionLayouts.get(layoutKey) : undefined) ?? storedLayout;
     const flow = useRef<ReactFlowInstance<Card, ExecutionLink> | null>(null);
     const canvas = useRef<HTMLDivElement>(null);
     const detail = useRef<HTMLElement>(null);
     const operation = useRef(false);
+    const dragRevision = useRef(0);
     const autoApprovalRequests = useRef(new Set<string>());
     const autoApprovalRun = useRef<string | undefined>(undefined);
     useEffect(() => {
@@ -283,17 +255,63 @@ export default function ExecutionStage({runId, live, workspacePath, visible = tr
 
     const built = useMemo(() => snapshot ? build(snapshot, live.reviews, activeRound, editingDraft, editable) : {nodes: [], edges: []},
         [snapshot, live.reviews, activeRound, editingDraft, editable]);
-    const nodes = useMemo(() => built.nodes.map(node => ({
-        ...node, position: editingDraft ? node.position : cardPositions.get(`${activeRound}/${node.id}`) ?? node.position,
+    const signature = useMemo(() => layoutSignature(built.nodes.map(({id}) => ({id, width: cardWidth, height: cardHeight})),
+        built.edges.map(edge => ({...edge, feedback: edge.data?.feedback}))), [built]);
+    const canLayout = visible && view === 'graph' && !!built.nodes.length;
+    const scope = useMemo(() => ({}), [canLayout, layoutKey, signature, editingDraft, runtimeLayout]);
+    const scopeRef = useRef<object | undefined>(undefined);
+    useLayoutEffect(() => {
+        scopeRef.current = scope;
+        return () => {scopeRef.current = undefined;};
+    }, [scope]);
+    const [layout, setLayout] = useState<{signature: string; result?: LayoutResult}>();
+    useEffect(() => {
+        if (!canLayout) return;
+        let current = true;
+        void settleCurrentLayout(requestExecutionLayout(signature), () => current, result => {
+            setLayout({signature, result});
+        }, () => {
+            setLayout(previous => previous?.signature === signature && previous.result ? previous : {signature});
+        });
+        return () => {current = false;};
+    }, [canLayout, signature, layoutKey]);
+    const automatic = layout?.signature === signature ? layout.result : undefined;
+    const graphPositions = editingDraft ? editingDraft.positions : activeRound === 1 ? snapshot?.graph.positions : undefined;
+    const draftBaseNodes = useMemo(() => built.nodes.map(node => ({...node,
+        position: effectivePosition(node.id, node.position, graphPositions, automatic?.positions),
+    })), [built.nodes, graphPositions, automatic]);
+    const nodes = useMemo(() => draftBaseNodes.map(node => ({
+        ...node, position: effectivePosition(node.id, node.position, editingDraft ? undefined : runtimeLayout),
         selected: node.id === selected,
-    })), [activeRound, built.nodes, cardPositions, editingDraft, selected]);
-    const edges = useMemo(() => routeEdges(nodes, built.edges).map(edge => {
+    })), [draftBaseNodes, runtimeLayout, editingDraft, selected]);
+    const waitingForLayout = canLayout && layout?.signature !== signature &&
+        !built.nodes.some(node => Object.hasOwn(graphPositions ?? {}, node.id) || (!editingDraft && Object.hasOwn(runtimeLayout ?? {}, node.id)));
+    const geometry = JSON.stringify({nodes: nodes.map(({id, position}) => ({id, position, width: cardWidth, height: cardHeight})),
+        edges: built.edges.map(({id, source, target, data}) => ({id, source, target, feedback: data?.feedback}))});
+    const routes = useMemo(() => {
+        const placed: {nodes: PlacedNode[]; edges: LayoutEdge[]} = JSON.parse(geometry);
+        return routePlacedEdges(placed.nodes, placed.edges, automatic);
+    }, [geometry, automatic]);
+    const edges = useMemo(() => built.edges.map(raw => {
+        const edge = {...raw, data: raw.data && {...raw.data, route: routes[raw.id]}};
         const linkSelected = edge.id === selectedLink;
         if (!linkSelected && edge.source !== selected && edge.target !== selected) return edge;
-        const color = '#0f766e';
+        const color = edge.data?.feedback ? '#b26a17' : '#0f766e';
         return {...edge, selected: linkSelected, zIndex: 1, style: {...edge.style, stroke: color, strokeWidth: linkSelected ? 3.5 : 2.8},
             markerEnd: {type: MarkerType.ArrowClosed, width: 14, height: 14, color}};
-    }), [nodes, built.edges, selected, selectedLink]);
+    }), [routes, built.edges, selected, selectedLink]);
+
+    const [arranging, setArranging] = useState<object>();
+    const [fitRequested, setFitRequested] = useState<{key?: string}>();
+    useEffect(() => {
+        if (!fitRequested) return;
+        if (fitRequested.key !== layoutKey || !canLayout) {setFitRequested(undefined); return;}
+        const frame = requestAnimationFrame(() => {
+            setFitRequested(undefined);
+            void flow.current?.fitView(fitOptions);
+        });
+        return () => cancelAnimationFrame(frame);
+    }, [fitRequested, layoutKey, canLayout]);
 
     function selectNode(id?: string) {
         setSelected(id || undefined);
@@ -304,7 +322,7 @@ export default function ExecutionStage({runId, live, workspacePath, visible = tr
         if (!baseline || operation.current) return;
         setDraft(previous => {
             if (previous) return change(previous);
-            const positions = activeRound === 1 ? Object.fromEntries(nodes.map(node => [node.id, node.position])) : {};
+            const positions = activeRound === 1 ? Object.fromEntries(draftBaseNodes.map(node => [node.id, node.position])) : {};
             return change({...baseline, baseline: baseline.diagram, positions: {...baseline.positions, ...positions}});
         });
         setNotice(undefined);
@@ -322,7 +340,7 @@ export default function ExecutionStage({runId, live, workspacePath, visible = tr
         }) : undefined;
         const position = center ? {x: center.x - cardWidth / 2, y: center.y - cardHeight / 2} : undefined;
         if (position) {
-            while (nodes.some(node => Math.abs(node.position.x - position.x) < cardWidth + 16 &&
+            while (draftBaseNodes.some(node => Math.abs(node.position.x - position.x) < cardWidth + 16 &&
                 Math.abs(node.position.y - position.y) < cardHeight + 16)) position.x += columnWidth;
         }
         updateDraft(current => ({...current, dirty: true, diagram: addExecutor(current.diagram, id),
@@ -369,12 +387,32 @@ export default function ExecutionStage({runId, live, workspacePath, visible = tr
             updateDraft(current => ({...current, dirty: true, positions: {...current.positions, ...Object.fromEntries(moved)}}));
             return;
         }
-        setCardPositions(previous => {
-            const next = new Map(previous);
-            for (const [id, position] of moved) next.set(activeRound + '/' + id, position);
-            return next;
-        });
+        saveRuntimePositions(Object.fromEntries(moved));
     };
+
+    function saveRuntimePositions(positions: Positions) {
+        if (!layoutKey) return;
+        const next = saveRuntimeLayout(layoutKey, positions, runtimeLayout);
+        setSessionLayouts(previous => new Map(previous).set(layoutKey, next));
+    }
+
+    async function arrange() {
+        if (!canLayout || arranging === scope || operation.current) return;
+        setArranging(scope);
+        setNotice(undefined);
+        const dragAtRequest = dragRevision.current;
+        try {
+            const isCurrent = () => scopeRef.current === scope && !operation.current && dragRevision.current === dragAtRequest;
+            await settleCurrentLayout(requestExecutionLayout(signature), isCurrent, result => {
+                setLayout({signature, result});
+                if (editingDraft) setDraft(arrangeDraftPositions(editingDraft, nodes, result.positions));
+                else saveRuntimePositions(result.positions);
+                setFitRequested({key: layoutKey});
+            }, () => setNotice({text: '自动排布失败，原有坐标未更改。请重试。', error: true}));
+        } finally {
+            setArranging(current => current === scope ? undefined : current);
+        }
+    }
 
     async function perform(action: () => Promise<unknown>) {
         if (operation.current) return false;
@@ -450,7 +488,6 @@ export default function ExecutionStage({runId, live, workspacePath, visible = tr
     }
 
     const approvals = (live.snapshot?.questions ?? []).filter(question => question.kind === 'tool_approval');
-    const plannerQuestion = live.snapshot?.questions.find(question => question.kind === 'business' && question.agentId === 'planner');
     const selectedNode = built.nodes.find(node => node.id === selected);
 
     return <section className="exec" aria-label="执行与交付">
@@ -476,6 +513,7 @@ export default function ExecutionStage({runId, live, workspacePath, visible = tr
 
         {notice && <p className={`tasks-notice${notice.error ? ' tasks-notice-error' : ''}`} role="status">{notice.text}</p>}
         {run?.error && <p className="tasks-notice tasks-notice-error" role="status">{run.error}</p>}
+        <ExecutionQuestions key={runId} snapshot={snapshot} busy={busy} perform={perform}/>
 
         {view === 'graph' ? <div className="exec-body">
             <div ref={canvas} className="exec-canvas">
@@ -514,8 +552,8 @@ export default function ExecutionStage({runId, live, workspacePath, visible = tr
                         </button>
                         <p>按下这个按钮将自动审批所有工具请求</p>
                     </div>}
-                    {built.nodes.length ? <ReactFlow<Card, ExecutionLink>
-                        key={`${activeRound}/${built.nodes.length === 1 ? 'planning' : 'planned'}`}
+                    {built.nodes.length > 0 && !waitingForLayout ? <ReactFlow<Card, ExecutionLink>
+                        key={`${layoutKey}/${built.nodes.length === 1 ? 'planning' : 'planned'}`}
                         defaultNodes={nodes}
                         edges={edges}
                         nodeTypes={nodeTypes}
@@ -529,6 +567,7 @@ export default function ExecutionStage({runId, live, workspacePath, visible = tr
                         selectionKeyCode={null}
                         deleteKeyCode={null}
                         onNodesChange={onNodesChange}
+                        onNodeDragStart={() => {dragRevision.current++;}}
                         onInit={instance => {flow.current = instance;}}
                         onConnect={({source, target}) => connect(source, target)}
                         onEdgeClick={(_, edge) => {
@@ -545,12 +584,14 @@ export default function ExecutionStage({runId, live, workspacePath, visible = tr
                         <Background gap={22} size={1.2} color="#dfe8e5"/>
                         <Controls position="bottom-left" showInteractive={false} showFitView={false}/>
                         <Panel position="bottom-right" className="exec-fit-panel">
+                            <button type="button" className="tasks-ghost" disabled={busy || arranging === scope}
+                                onClick={() => void arrange()}>{arranging === scope ? '排布中…' : '自动排布'}</button>
                             <button type="button" className="tasks-ghost"
                                 onClick={() => void flow.current?.fitView(fitOptions)}>适应全图</button>
                         </Panel>
                     </ReactFlow> : <div className="exec-canvas-empty">
                         <Icon name="sparkles" size={18}/>
-                        <p>{live.error ? `运行状态读取失败：${live.error}` : run && !active(run)
+                        <p>{waitingForLayout ? '正在排布执行图…' : live.error ? `运行状态读取失败：${live.error}` : run && !active(run)
                             ? '本次运行没有可显示的节点。' : '正在读取执行画布…'}</p>
                     </div>}
                     {built.nodes.length > 0 && !editingDraft && <div className="exec-legend">
@@ -614,9 +655,6 @@ export default function ExecutionStage({runId, live, workspacePath, visible = tr
                     </>}
                 </div>}
 
-                {plannerQuestion && <AskCard key={plannerQuestion.id} q={plannerQuestion} busy={busy}
-                    onAnswer={(question, value) => void perform(() => api.answer(question, value))}
-                    onSaveDraft={(question, value) => perform(() => api.saveAnswerDraft(question, value))}/>}
                 {approvals.map(question => <ApprovalCard key={question.id} q={question} busy={busy}
                     onDecision={(target, allow) => void perform(() => api.answer(target, {allow}))}/>)}
 
