@@ -63,6 +63,8 @@
 | 节点执行结果 | 执行画布中选择执行 Agent 节点，「节点说明」按所选轮次与节点 ID 读取 `graph.taskResults`。完整 Git 哈希、执行摘要、按原顺序列出的任务验收条件与原有任务说明分开显示；没有记录时显示「暂无已确认的执行结果」。验收条件不是通过状态，是否通过以独立审查为准。草稿和其他类型节点不显示这个区块。 |
 | 交付结果 | 不另外请求结果接口。`run.status === 'completed'` 且 `run.phase === 'delivered'` 时显示交付内容，使用快照中的 `review`、`specRef` 和 `mergedCommit` 等字段。 |
 
+审查节点的报告读取所选轮次的 `reviews[round]`，交付页读取 `run.review`，共同使用 [`ReviewReport`](../../src/client/features/tasks/ReviewReport.tsx)。报告展示受审提交、逐项验收条件与证据、测试命令与实际退出码、阻塞问题及全部非阻塞建议。只有明确的 `passed` 判定显示审查通过；缺少报告、命令记录或判定时明确标注未记录或未知，不补造通过结果。无测试时保留 `noTestsReason` 的说明。原始命令输出不在该面板展开，详细诊断仍按后端日志边界读取。
+
 ## 4. 编辑图与启动新运行
 
 运行图用 `runId` 读取，携带运行节点状态；可保存的图版本用 `workspaceId` 和 `graphVersion` 定位，用于启动执行。编辑器通过 `POST /api/workspaces/:ws/workflows` 提交 `{specRef}` 取得 `diagram`、`positions` 和版本标识；重新读取使用 `GET /api/workspaces/:ws/graph-versions/:id?specId=…&specVersion=…`。这里的 `:id` 是 `graphVersion`，不是 `runId`。
