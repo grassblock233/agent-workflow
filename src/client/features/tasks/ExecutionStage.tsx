@@ -15,6 +15,7 @@ import {ApprovalCard} from './RequirementsStage';
 import PanelResize from './PanelResize';
 import CanvasNodes from './CanvasNodes';
 import ExecutionQuestions from './ExecutionQuestions';
+import NodeReport from './NodeReport';
 import WorkflowNodeFields from './WorkflowNodeFields';
 import {addExecutor, copyRuntimeGraph, fromVersion, validateDraft, type Draft} from './workflowDraft';
 import {readRuntimeLayout, runtimeLayoutKey, saveRuntimeLayout} from './runtimeLayout';
@@ -642,6 +643,9 @@ export default function ExecutionStage({runId, live, workspacePath, visible = tr
                     <p className="exec-detail-hint">{editable ? '选择画布节点编辑内容和依赖。' : '点画布上的任务卡片查看状态与依赖。'}</p>
                 </>}
 
+                {!editingDraft && run && <NodeReport key={`${runId}:${selected ?? 'all'}:${activeRound}`} runId={runId}
+                    agentId={selectedNode ? live.snapshot?.graph.nodes.find(node => node.id === selectedNode.id)?.agentId ?? selectedNode.id : undefined}
+                    round={activeRound}/>}
                 {(editingDraft || saved) && <div className="exec-draft-actions">
                     {saved && <button type="button" className="tasks-ghost" disabled={busy} onClick={restoreDraft}>读取已保存执行图</button>}
                     {editingDraft && <>
