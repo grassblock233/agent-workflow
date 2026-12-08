@@ -47,3 +47,12 @@ test('不执行报告中的 HTML，也不展开原始测试输出', () => {
     assert.doesNotMatch(html, /<script>|<img |PRIVATE_OUTPUT|PRIVATE_STDERR/);
     assert.match(html, /&lt;script&gt;/);
 });
+
+ test('异常报告字段不导致整块验收页面崩溃', () => {
+    const malformed = {verdict: 'failed', reviewedCommit: {bad: true}, issues: 'not-an-array',
+        suggestions: [null, {bad: true}, '保留有效建议'], noTestsReason: {bad: true}} as unknown as Review;
+    const html = render(malformed);
+    assert.match(html, /保留有效建议/);
+    assert.match(html, /未记录/);
+    assert.match(html, /报告包含无效字段/);
+ });

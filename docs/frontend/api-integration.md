@@ -88,3 +88,5 @@
 | 画布保留旧状态 | 对照两次运行响应与图的 `revision`，检查读取错误、终态和 `404`；若只改了同 ID 的实例或问题内容，检查是否命中快照复用。见 [`useRun`](../../src/client/features/tasks/useRun.ts)。 |
 | 某个节点或边没出现 | 核对所选轮次、`rounds`、`instances` 及边的两端是否都进入可见集合；再区分正在查看的运行图与草稿。见 [`ExecutionStage.build()`](../../src/client/features/tasks/ExecutionStage.tsx) 和 [`visibleLinks()`](../../src/client/features/tasks/model.ts)。 |
 | 保存后当前运行没有变化 | 这是预期行为。检查 `POST /api/graph-versions` 返回的新 `graphVersion` 和 `revision`；要看到新版本的运行结果，从该草稿启动并核对返回的新执行 `runId`。见 [`WorkflowEditor`](../../src/client/features/tasks/WorkflowEditor.tsx) 和 [`ExecutionStage`](../../src/client/features/tasks/ExecutionStage.tsx)。 |
+
+快照复用按完整公开内容比较；即使运行修订和问题 ID 未改变，草稿、节点详情及证据更新也会被采用。验收报告遇到不符合字段类型的记录时提示无效字段，并仅展示有效内容。

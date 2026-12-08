@@ -34,11 +34,7 @@ export type RunGraph = Diagram & {revision: number; graphVersion: string; instan
 export type Snapshot = {run: Run; graph: RunGraph; questions: Question[]};
 
 export function updateSnapshot(previous: Snapshot | undefined, next: Snapshot) {
-    return previous?.run.runId === next.run.runId && previous.run.revision === next.run.revision
-        && previous.graph.instances.map(i => i.id).join('|') === next.graph.instances.map(i => i.id).join('|')
-        && previous.questions.map(q => q.id).join('|') === next.questions.map(q => q.id).join('|')
-        && JSON.stringify(previous.graph.taskResults) === JSON.stringify(next.graph.taskResults)
-        ? previous : next;
+    return previous && JSON.stringify(previous) === JSON.stringify(next) ? previous : next;
 }
 
 export const active = (run: Run) => run.status === 'running' || run.status === 'waiting';
