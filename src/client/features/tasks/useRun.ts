@@ -1,5 +1,5 @@
 import {useEffect, useRef, useState} from 'react';
-import {active, api, ApiError, collectReview, type Reviews, type Run, type RunGraph, type Snapshot} from './model';
+import {active, api, ApiError, collectReview, updateSnapshot, type Reviews, type Run, type RunGraph, type Snapshot} from './model';
 
 export function useRun(id: string) {
     const [snapshot, setSnapshot] = useState<Snapshot>();
@@ -34,10 +34,7 @@ export function useRun(id: string) {
                 remember(before, graph);
                 if (after.revision !== before.revision) remember(after, graph);
                 if (graph.revision !== after.revision || before.revision !== after.revision) { delay = 120; return; }
-                setSnapshot(prev => prev?.run.runId === id && prev.run.revision === after.revision
-                    && prev.graph.instances.map(i => i.id).join('|') === graph.instances.map(i => i.id).join('|')
-                    && prev.questions.map(q => q.id).join('|') === questions.map(q => q.id).join('|')
-                    ? prev : {run: after, graph, questions});
+                setSnapshot(prev => updateSnapshot(prev, {run: after, graph, questions}));
                 setError(undefined);
                 again = active(after);
             } catch (e) {

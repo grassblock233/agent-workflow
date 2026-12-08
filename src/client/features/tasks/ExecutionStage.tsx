@@ -15,6 +15,7 @@ import {ApprovalCard} from './RequirementsStage';
 import PanelResize from './PanelResize';
 import CanvasNodes from './CanvasNodes';
 import ExecutionQuestions from './ExecutionQuestions';
+import ExecutionTaskResult from './ExecutionTaskResult';
 import WorkflowNodeFields from './WorkflowNodeFields';
 import {addExecutor, copyRuntimeGraph, fromVersion, validateDraft, type Draft} from './workflowDraft';
 import {readRuntimeLayout, runtimeLayoutKey, saveRuntimeLayout} from './runtimeLayout';
@@ -619,6 +620,8 @@ export default function ExecutionStage({runId, live, workspacePath, visible = tr
                         {!editingDraft && <div><dt>轮次</dt><dd>第 {selectedNode.data.round ?? run?.round} 轮</dd></div>}
                         <div><dt>依赖</dt><dd>{dependencyText(selectedNode.id, built.edges, built.nodes)}</dd></div>
                     </dl>
+                    {!editingDraft && selectedNode.data.kind === 'executor' && <ExecutionTaskResult
+                        results={snapshot?.graph.taskResults} round={activeRound} taskId={selectedNode.id}/>}
                     {diagram && <WorkflowNodeFields diagram={diagram} selection={selected} disabled={busy}
                         onSelect={id => {
                             if (id && !nodes.some(node => node.id === id)) updateDraft(current => current);

@@ -280,6 +280,10 @@ function requiredTexts(value: unknown, path: string) {
   return values;
 }
 
+export function executionResultFields(raw: Record<string, unknown>) {
+  return {summary: text(raw.summary, 'summary'), checks: requiredTexts(raw.checks, 'checks')};
+}
+
 function plannedFields(raw: Record<string, unknown>, preset: boolean) {
   const checks = requiredTexts(raw.checks, 'checks');
   const tasks = preset ? [] : array(raw.tasks, 'tasks', plannedTask);
@@ -470,6 +474,7 @@ export async function execution(c: Context) {
         const key = k + '/' + t.id,
           dir = await prepare(c, key, base, t.deps.map(id => results.get(id)!.commit));
         const before = c.value<string>(key + '/base') ?? c.keep(key + '/base', head(dir));
+        const hasEvidence = () => c.value(key + '/inspected') || c.value(key + '/evidence');
         const reply = await c.model(key, t.id, executionPrompts.execute, {
           ...common,
           task: t.task,
@@ -480,26 +485,21 @@ export async function execution(c: Context) {
           write: true
         }, 'execute', raw => {
           const unchanged = (c.value<string>(key + '/commit') ?? head(dir)) === before && clean(dir);
-          if (unchanged) insist(c.value(key + '/inspected') || c.value(key + '/evidence'),
+          if (unchanged) insist(hasEvidence(),
             '任务没有变更或可验证的无变更说明：' + t.id);
           const noChangeReason = optionalText(raw.noChangeReason, 'noChangeReason') || c.value<string>(key + '/no-change-reason');
           if (unchanged) field(noChangeReason, 'noChangeReason', '任务未提供可复核的 noChangeReason', raw.noChangeReason);
-          return {summary: text(raw.summary, 'summary'), checks: requiredTexts(raw.checks, 'checks'), noChangeReason};
+          return {...executionResultFields(raw), noChangeReason};
         });
-        const {summary, checks: added} = reply,
-          commit = await c.effect(key + '/commit', () => commitWork(dir));
+        const {summary, checks, noChangeReason} = reply;
+        const result = (commit: string) => ({commit, summary, checks});
+        const commit = await c.effect(key + '/commit', () => commitWork(dir), saved =>
+          saved !== before || (hasEvidence() && noChangeReason) ? {result: result(saved)} : undefined);
         if (commit === before) {
-          insist(c.value(key + '/inspected') || c.value(key + '/evidence'), '任务没有变更或可验证的无变更说明：' + t.id);
-          insist(reply.noChangeReason, '任务未提供可复核的 noChangeReason：' + t.id);
+          insist(hasEvidence(), '任务没有变更或可验证的无变更说明：' + t.id);
+          insist(noChangeReason, '任务未提供可复核的 noChangeReason：' + t.id);
         }
-        return {
-          id: t.id,
-          result: {
-            commit,
-            checks: added,
-            summary
-          }
-        };
+        return {id: t.id, result: result(commit)};
       }));
       const errors = completed.filter(x => x.status === 'rejected');
       if (errors.length) throw (errors.find(x => !(x.reason instanceof Wait)) ?? errors[0]).reason;

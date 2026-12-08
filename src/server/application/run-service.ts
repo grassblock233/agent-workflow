@@ -7,9 +7,9 @@ import { instanceFile, loadVersion, type Version } from '../infrastructure/node-
 import { defaults, validate } from '../runs/diagram.ts';
 import { requireWorktreeRoot, inspectBaseline, detachedBranch, prepareDetached, prepareEmpty, checkRoot, type GitBaseline } from '../infrastructure/worktree.ts';
 import { executeToolRequest, type ToolObserver } from './tool-requests.ts';
-import type { ExecutionModelStage, RunQuestion as Q, ToolScope, WorkflowContext } from '../runs/context.ts';
+import type { EffectDoneDetails, ExecutionModelStage, RunQuestion as Q, ToolScope, WorkflowContext } from '../runs/context.ts';
 import { WorkspaceCatalog } from './workspace-catalog.ts';
-import { analysis, canRecoverPlanReply, execution } from '../runs/workflows.ts';
+import { analysis, canRecoverPlanReply, execution, executionResultFields } from '../runs/workflows.ts';
 import { publicDiscussion } from '../runs/conversation.ts';
 import type { AnalysisConversation } from '../../shared/conversation.ts';
 import {validAnswer, type AnswerDraft, type ChoiceAnswer} from '../../shared/conversation.ts';
@@ -21,6 +21,7 @@ import {logError, type DiagnosticLog} from '../infrastructure/diagnostic-log.ts'
 import type {RunLogDetails} from '../runs/log-types.ts';
 import { modelOutputBudget } from '../config.ts';
 import { object, ReplyFieldError, type ReplyParser } from '../runs/reply-contract.ts';
+import type {TaskResults} from '../../shared/execution-results.ts';
 
 const baselineEffect = 'git-baseline/write';
 const emptyCommitQuestion = 'git-baseline/empty-commit';
@@ -86,15 +87,38 @@ export class Service {
 
   graphView(id: string) {
     const run = this.availableRun(id);
+    const instances = this.db.prefix<{id: string; agentId: string}>('instance', run.id + '/');
     return {
       ...run.graph,
-      instances: this.db.prefix('instance', run.id + '/'),
+      instances,
+      ...(run.kind === 'execution' ? {taskResults: this.taskResults(run, instances)} : {}),
       graphVersion: run.graphVersion,
       positions: this.db.get('layout', run.id),
       rounds: this.db.get('round-nodes', run.id),
       revision: run.revision,
       nodes: run.graph.nodes.map(n => ({...n, state: run.states[n.id] ?? 'pending'}))
     };
+  }
+  private taskResults(run: Run, instances: {id: string; agentId: string}[]): TaskResults {
+    const executorIds = new Set(run.graph.nodes.filter(n => n.kind === 'executor').map(n => n.agentId));
+    const results: TaskResults = {};
+    for (const {id, agentId} of instances) {
+      if (!executorIds.has(agentId) || !id.startsWith(run.id + '/')) continue;
+      const step = id.slice(run.id.length + 1);
+      const match = /^exec\/([1-9]\d*)\/([^/]+)$/.exec(step);
+      if (!match || match[2] !== agentId) continue;
+      const commit = this.db.get<unknown>('value', `${id}/commit`);
+      if (typeof commit !== 'string' || !/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(commit)) continue;
+      try {
+        const raw = this.db.get<unknown>('value', `${run.id}/reply/${step}`);
+        const result = {commit, ...executionResultFields(object(raw, '$'))};
+        (results[Number(match[1])] ??= Object.create(null))[agentId] = result;
+      } catch (error) {
+        if (!(error instanceof ReplyFieldError)) throw error;
+        // Old or incomplete checkpoints are not confirmed task results.
+      }
+    }
+    return results;
   }
   logs(id: string, after: unknown) {
     const run = this.run(id);
@@ -659,8 +683,8 @@ export class Context implements WorkflowContext {
   key(k: string) {
     return this.id + '/' + k;
   }
-  log(key: string, fields: LogFields) {
-    appendLog(this.svc.db, this.r, key, fields);
+  log(key: string, fields: LogFields, details?: RunLogDetails) {
+    appendLog(this.svc.db, this.r, key, fields, details);
   }
   active() {
     this.signal.throwIfAborted();
@@ -686,7 +710,7 @@ export class Context implements WorkflowContext {
     this.svc.db.put('value', this.key(key), v);
     return v;
   }
-  async effect<T>(key: string, fn: () => T | Promise<T>): Promise<T> {
+  async effect<T>(key: string, fn: () => T | Promise<T>, doneDetails?: EffectDoneDetails<T>): Promise<T> {
     this.active();
     const v = this.value<T>(key);
     if (v !== undefined) return v;
@@ -708,7 +732,7 @@ export class Context implements WorkflowContext {
     } catch {
       throw new Interrupted('已启动的操作无法保存结果：' + key);
     }
-    if (!toolEffect) this.log('effect:done:' + key, {kind: 'effect', state: 'done', title: '完成工作区操作', step: key});
+    if (!toolEffect) this.log('effect:done:' + key, {kind: 'effect', state: 'done', title: '完成工作区操作', step: key}, doneDetails?.(result));
     return result;
   }
   pending(key: string) {

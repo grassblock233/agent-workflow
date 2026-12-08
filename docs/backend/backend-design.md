@@ -76,6 +76,8 @@ flowchart TD
 
 模型诊断区分 JSON 格式、字段契约、截断、输入额度和运行时错误。诊断保留阶段、步骤、字段路径和额度等元数据，不复制模型原文或密钥。
 
+执行 Agent 的任务提交首次成功保存后，「完成工作区操作」的诊断详情包含该任务的 `commit`、`summary` 和 `checks`；无变更任务仍须满足证据与说明要求。详情仅输出到服务端终端和本地诊断日志文件，沿用现有脱敏与长度限制，不写入 SQLite 运行日志，也不随 HTTP 日志接口返回。恢复复用提交时不会再次输出，历史日志不补写。
+
 执行运行因模型网关 HTTP 400 或 524 失败，且有可重试的模型检查点时，可以由用户显式续跑，已完成的步骤、工具结果和审批仍从记录恢复。返工编排因缺少 `task` 文本失败，但已保存的编排结果含可用的 `prompt` 职责时，也可从该结果续跑。两种情况下，运行查询返回 `canResume: true`。
 
 ### 3.2 工作区与工具权限
@@ -117,6 +119,8 @@ flowchart TD
 | `GET /runs/:id` | `200`，返回 `runId,workspaceId,kind,status,phase,round,revision,graphVersion`，以及已有的 `specRef,handoff,mergedCommit,review,error`。可续跑的失败执行另有 `canResume: true`，见 §3.1。需求分析另有 `conversation`，其中 `discussion[].order`、`questions[].order` 与 `answerOrder` 使用同一 SQLite 插入顺序，不是时间戳。 |
 | `GET /runs/:id/graph` | `200`，返回 `graphVersion,revision,maxRoundsPerTopic,nodes,edges,agents,instances`，有记录时附 `positions` 与按轮次划分的任务 `rounds`。节点含 `id,kind,agentId?,state`，边含 `from,to,outcome?`，角色含 `id,role,prompt,task`。`instances` 区分同一模板在不同轮次的调用，不返回私有消息。 |
 | `GET /runs/:id/logs?after=…` | 按递增日志 ID 返回 `{entries,more,status}`。省略 `after` 从头读取；游标须为非负安全整数的十进制字符串，否则返回 `400`。每页最多 100 条，使用最后一条 `id` 作为下一次 `after`；无新记录时 `entries` 为空、`more:false`。 |
+
+执行运行的图响应另外包含 `taskResults[轮次][任务 ID]`，每项只含 `commit`（完整 Git 哈希）、`summary`（执行摘要）和 `checks`（按回复顺序的任务验收条件）。服务端从同次任务调用的已校验回复和已保存的任务提交组装结果，不返回该回复的原文、提示词或工具记录。历史轮也使用这些检查点；缺少任一有效记录时省略该任务，不用整轮合入提交补齐。没有可用结果时返回空对象。`checks` 不表示独立审查已通过，结果更新也不要求运行 `revision` 变化。
 
 ### 4.4 问答、审批与运行控制
 
