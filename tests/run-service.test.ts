@@ -342,6 +342,8 @@ test('恢复复用已核对的写入或历史基线，只有意图时不认领�
       assert.throws(() => runGit('symbolic-ref', 'HEAD'));
       assert.equal(run.status, 'interrupted');
       assert.match(run.error!, /不会自动重放/);
+      assert.equal(restarted.runView(id).canResume, undefined);
+      await assert.rejects(restarted.resume(id), {status: 409});
       assert.equal(db.get('baseline', id), undefined);
       assert.equal(calls(), 0);
     } else {
@@ -1070,17 +1072,23 @@ test('只读任务只在已有检查证据时补齐无变更说明，且不重�
   }
 });
 
-test('执行在旧 HTTP 524 和审查 HTTP 400 后从检查点继续，保留工具结果与合入提交', async t => {
+for (const shutdown of [false, true]) test(shutdown
+  ? '执行重启后须明确续跑丢失结果的模型请求，并兼容旧版中断检查点'
+  : '执行在旧 HTTP 524 和审查 HTTP 400 后从检查点继续，保留工具结果与合入提交', {timeout: 10_000}, async t => {
   const root = realpathSync.native(folder(t));
   const logs: LogEntry[] = [];
   const commitResults: unknown[] = [];
-  const db = new Records(':memory:', (_, entry, details) => {
+  const dbPath = shutdown ? join(folder(t), 'run.sqlite') : ':memory:';
+  const open = () => new Records(dbPath, (_, entry, details) => {
     logs.push(entry);
     if (entry.step === 'exec/1/r1_page/commit' && details?.result) commitResults.push(details.result);
   });
+  let db = open();
   git(root, ['init', '-q']);
   git(root, ['commit', '--allow-empty', '-m', 'Baseline']);
   let planning = 0, requestsAfterTool = 0, inspections = 0;
+  let markLaunched!: () => void;
+  const launched = new Promise<void>(resolve => { markLaunched = resolve; });
   const model: Complete = async ({messages, diagnosticContext}) => {
     const step = String(diagnosticContext?.stepKey).split('/').at(-1);
     if (step === 'plan') {
@@ -1103,7 +1111,13 @@ test('执行在旧 HTTP 524 和审查 HTTP 400 后从检查点继续，保留工
       ]
     }};
     assert.match(String(messages.at(-1)?.content), /verify/);
-    if (++requestsAfterTool === 1) throw new CompletionError('transport', 'DeepSeek HTTP 524');
+    if (++requestsAfterTool === 1) {
+      if (shutdown) {
+        markLaunched();
+        return new Promise<Completion>(() => {});
+      }
+      throw new CompletionError('transport', 'DeepSeek HTTP 524');
+    }
     return reply({summary: '页面已写入', checks: ['文件存在']});
   };
   let service = new Service(db, model);
@@ -1118,13 +1132,45 @@ test('执行在旧 HTTP 524 和审查 HTTP 400 后从检查点继续，保留工
   assert.equal((await wait(service, runId)).status, 'waiting');
   const [approval] = service.questions(runId);
   service.answer(runId, approval.id, {allow: true});
-  const failed = await wait(service, runId);
-  assert.equal(failed.status, 'failed');
-  assert.equal(failed.error, 'DeepSeek HTTP 524');
-  assert.equal(service.canResumeExecution(failed), true);
-  assert.equal(failed.mergedCommit, undefined);
-  service = new Service(db, model);
-  await service.resume(runId);
+  if (shutdown) {
+    await launched;
+    const key = `${runId}/exec/1/r1_page`;
+    const before = db.get<RunSnapshot>('host', key)!;
+    assert.equal(before.tasks[0].state, 'model');
+    assert.equal(before.toolResults.length, 2);
+    db.db.close();
+    db = open();
+    service = new Service(db, model);
+    service.recover();
+    const interrupted = await wait(service, runId);
+    assert.equal(interrupted.status, 'interrupted');
+    assert.equal(interrupted.round, 1);
+    assert.equal(requestsAfterTool, 1);
+    assert.equal(service.runView(runId).canResume, true);
+    assert.equal(service.runView(runId).resumeRequiresConfirmation, true);
+    const {interruptionReason, ...legacy} = db.get<RunSnapshot>('host', key)!;
+    assert.equal(interruptionReason, 'model-result-missing');
+    assert.equal(legacy.error, '未找到已持久化的模型结果。不自动重发；重新请求可能重复计费。');
+    assert.deepEqual(legacy.toolResults, before.toolResults);
+    db.put('host', key, legacy);
+    service = new Service(db, model);
+    service.recover();
+    assert.equal(service.runView(runId).resumeRequiresConfirmation, true);
+    assert.equal(requestsAfterTool, 1);
+    const resumed = await Promise.allSettled([service.resume(runId), service.resume(runId)]);
+    assert.equal(resumed[0].status, 'fulfilled');
+    assert.equal(resumed[1].status, 'rejected');
+    if (resumed[1].status === 'rejected') assert.equal(resumed[1].reason.status, 409);
+  } else {
+    const failed = await wait(service, runId);
+    assert.equal(failed.status, 'failed');
+    assert.equal(failed.error, 'DeepSeek HTTP 524');
+    assert.equal(service.canResumeExecution(failed), true);
+    assert.equal(service.runView(runId).resumeRequiresConfirmation, undefined);
+    assert.equal(failed.mergedCommit, undefined);
+    service = new Service(db, model);
+    await service.resume(runId);
+  }
   const failedReview = await wait(service, runId);
   assert.equal(failedReview.phase, 'merged_pending_review');
   assert.ok(failedReview.mergedCommit);
@@ -1254,7 +1300,7 @@ test('执行各阶段保留完整规格、任务依赖、验收来源及审查�
       assertExecutionPlanning(system);
       if (input.round === 1) return reply({checks, tasks: [task('left'), task('right'), task('details', ['left'])]});
       assert.match(system, /只分派解决审查阻塞项所需的工作.*不重做无关交付/);
-      assert.deepEqual(input.feedback.issues, ['正文缺少结尾']);
+      assert.deepEqual(input.feedback.issues, ['正文缺少结尾', '未通过或未验证：' + checks[0]]);
       assert.deepEqual(input.required.slice(0, checks.length), checks);
       return reply({checks: [checks[0]], tasks: [task('repair')]});
     }
@@ -1266,13 +1312,13 @@ test('执行各阶段保留完整规格、任务依赖、验收来源及审查�
       assert.deepEqual(input.checks.slice(0, checks.length), checks);
       assert.equal(input.entries.length, input.round === 1 ? 3 : 1);
       for (const entry of input.entries) for (const check of entry.checks) assert.ok(input.checks.includes(`${entry.id}: ${check}`));
-      return reply({summary: ['已合入。', ...input.checks].join('\n')});
+      return reply({summary: ['已合入。', ...input.checks].join('\n'), privateField: '私有汇总字段'});
     }
     if (step === 'inspection') {
       assert.deepEqual(input.checks.slice(0, checks.length), checks);
       for (const check of input.checks) assert.ok(input.summary.includes(check));
-      return reply({items: input.checks.map((check: string) => ({check, passed: true, evidence: evidence(check)})),
-        issues: input.round === 1 ? ['正文缺少结尾'] : [], suggestions: [], noTestsReason: '静态文本，无测试命令；已核对两个文件差异。'});
+      return reply({items: input.checks.map((check: string) => ({check, passed: input.round !== 1 || check !== checks[0], evidence: evidence(check), privateField: '私有验收字段'})),
+        issues: input.round === 1 ? ['正文缺少结尾'] : [], suggestions: ['可改进格式'], noTestsReason: '静态文本，无测试命令；已核对两个文件差异。', privateField: '私有审查字段'});
     }
     assert.ok(['r1_left', 'r1_right', 'r1_details', 'r2_repair'].includes(step), `Unexpected execution step: ${key}`);
     const id = step.replace(/^r\d+_/, '');
@@ -1333,8 +1379,32 @@ test('执行各阶段保留完整规格、任务依赖、验收来源及审查�
     for (const dir of new Set(dirs)) rmSync(dir, {recursive: true, force: true});
   });
   const confirmed = new Map<string, string>();
+  const mergedRounds = new Set<number>();
+  const pendingReviews = new Set<number>();
   const put = db.put.bind(db);
   t.mock.method(db, 'put', (bucket: string, id: string, value: unknown) => {
+    const merge = bucket === 'value' && /^exec\/(\d+)\/merged$/.exec(id.slice(runId.length + 1));
+    if (merge) {
+      const round = Number(merge[1]);
+      const {summary} = db.get<{summary: string}>('value', `${runId}/reply/exec/${round}/summary`)!;
+      const before = service.graphView(runId);
+      assert.equal(before.mergeResults?.[round], undefined);
+      put(bucket, id, value);
+      const after = service.graphView(runId);
+      assert.equal(after.revision, before.revision);
+      assert.deepEqual(after.mergeResults?.[round], {commit: value, summary});
+      mergedRounds.add(round);
+      return;
+    }
+    const inspection = bucket === 'value' && /^reply\/exec\/(\d+)\/inspection$/.exec(id.slice(runId.length + 1));
+    if (inspection) {
+      put(bucket, id, value);
+      const round = Number(inspection[1]);
+      assert.ok(service.graphView(runId).mergeResults?.[round]);
+      assert.equal(service.graphView(runId).reviewResults?.[round], undefined);
+      pendingReviews.add(round);
+      return;
+    }
     const match = bucket === 'value' && /^exec\/(\d+)\/(r\d+_\w+)\/commit$/.exec(id.slice(runId.length + 1));
     if (!match) return put(bucket, id, value);
     const [, round, taskId] = match;
@@ -1386,6 +1456,24 @@ test('执行各阶段保留完整规格、任务依赖、验收来源及审查�
     const history = new Service(reloaded, async () => { throw new Error('读取历史不调用模型'); });
     const readResults = () => JSON.parse(JSON.stringify(history.graphView(runId).taskResults));
     assert.deepEqual(readResults(), expectedResults);
+    assert.deepEqual([...mergedRounds], [1, 2]);
+    assert.deepEqual([...pendingReviews], [1, 2]);
+    const {mergeResults, reviewResults} = history.graphView(runId);
+    assert.deepEqual(Object.keys(reviewResults ?? {}), ['1', '2']);
+    assert.ok(!Object.hasOwn(history.runView(runId), 'reviewResults'));
+    assert.notEqual(mergeResults?.[1].commit, mergeResults?.[2].commit);
+    for (const round of [1, 2]) {
+      const saved = reviewResults![round];
+      const expectedCommit = db.get('value', `${runId}/exec/${round}/merged`);
+      const expectedChecks = mergeResults![round].summary.split('\n').slice(1);
+      assert.deepEqual(saved, {
+        reviewedCommit: expectedCommit, verdict: round === 1 ? 'failed' : 'passed',
+        items: expectedChecks.map(check => ({check, passed: round !== 1 || check !== checks[0], evidence: evidence(check)})),
+        issues: round === 1 ? ['正文缺少结尾', '未通过或未验证：' + checks[0]] : [],
+        suggestions: ['可改进格式'], noTestsReason: '静态文本，无测试命令；已核对两个文件差异。'
+      });
+    }
+
     reloaded.db.prepare("DELETE FROM run_records WHERE bucket = 'value' AND id = ?").run(`${runId}/exec/1/r1_left/commit`);
     reloaded.put('value', `${runId}/reply/exec/1/r1_right`, {summary: '', checks: ['无效历史回复']});
     assert.deepEqual(readResults(), {1: {r1_details: expectedResults[1].r1_details}, 2: expectedResults[2]});

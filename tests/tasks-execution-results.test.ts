@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {JSDOM} from 'jsdom';
-import {act, createElement} from 'react';
+import {act, createElement, useState} from 'react';
+import {readFileSync} from 'node:fs';
+import ExecutionNodeResult from '../src/client/features/tasks/ExecutionNodeResult.tsx';
 import {createRoot} from 'react-dom/client';
-import ExecutionTaskResult from '../src/client/features/tasks/ExecutionTaskResult.tsx';
 import type {Run, RunGraph} from '../src/client/features/tasks/model.ts';
 import {useRun} from '../src/client/features/tasks/useRun.ts';
 
@@ -33,8 +34,14 @@ test('同版本轮询更新节点执行结果；切换轮次不借用其他轮�
         url.endsWith('/graph') ? graph : url.endsWith('/questions') ? [] : run)));
     function Panel({round}: {round: number}) {
         const {snapshot} = useRun(run.runId);
-        return snapshot ? createElement(ExecutionTaskResult, {results: snapshot.graph.taskResults, round, taskId}) : null;
+        const [kind, select] = useState('executor');
+        return snapshot ? createElement('div', null,
+            ...['executor', 'merge', 'review', 'deliver'].map(node => createElement('button', {key: node, onClick: () => select(node)}, node)),
+            createElement(ExecutionNodeResult, {graph: snapshot.graph, round, kind, nodeId: taskId})) : null;
     }
+    const select = async (kind: string) => act(async () => {
+        [...container.querySelectorAll('button')].find(node => node.textContent === kind)!.click();
+    });
     try {
         await act(async () => root.render(createElement(Panel, {round: 2})));
         assert.match(container.textContent!, /暂无已确认的执行结果/);
@@ -53,6 +60,30 @@ test('同版本轮询更新节点执行结果；切换轮次不借用其他轮�
         await act(async () => root.render(createElement(Panel, {round: 3})));
         assert.match(container.textContent!, /暂无已确认的执行结果/);
         assert.doesNotMatch(container.textContent!, /历史摘要/);
+        await act(async () => root.render(createElement(Panel, {round: 2})));
+        await select('merge');
+        assert.match(container.textContent!, /暂无已确认的汇总结果/);
+        graph.mergeResults = {1: {commit: earlier.commit, summary: '历史汇总'}, 2: {commit, summary: '本轮汇总\n' + '长'.repeat(150)}};
+        await act(async () => nextPoll!());
+        assert.equal(container.querySelector('code')?.textContent, commit);
+        assert.equal(container.querySelector('.exec-task-summary')?.textContent, graph.mergeResults[2].summary);
+        await select('review');
+        assert.match(container.textContent!, /暂无已确认的审查结果/);
+        graph.reviewResults = {
+            1: {reviewedCommit: earlier.commit, verdict: 'failed', items: [], issues: ['首轮阻塞项'], suggestions: []},
+            2: {reviewedCommit: commit, verdict: 'passed', items: [{check: '本轮条件', passed: true, evidence: '逐项证据'}],
+                issues: [], suggestions: ['优化建议'], noTestsReason: '静态核对，无测试命令'},
+        };
+        await act(async () => nextPoll!());
+        assert.equal(container.querySelector('code')?.textContent, commit);
+        assert.match(container.textContent!, /审查结论通过.*逐项证据.*优化建议.*无测试命令/);
+        assert.doesNotMatch(container.textContent!, /首轮阻塞项/);
+        await act(async () => root.render(createElement(Panel, {round: 1})));
+        assert.equal(container.querySelector('code')?.textContent, earlier.commit);
+        assert.match(container.textContent!, /审查结论退回.*首轮阻塞项/);
+        assert.doesNotMatch(container.textContent!, /本轮条件/);
+        await select('deliver');
+        assert.equal(container.querySelector('section'), null);
     } finally {
         await act(async () => root.unmount());
         dom.window.close();
@@ -61,4 +92,12 @@ test('同版本轮询更新节点执行结果；切换轮次不借用其他轮�
             else Reflect.deleteProperty(globalThis, key);
         }
     }
+});
+
+// JSDOM can check the wrapping rules, but not pixel layout.
+test('汇总与审查侧栏为完整哈希和长文本保留换行规则', () => {
+    const css = readFileSync(new URL('../src/client/features/tasks/tasks.css', import.meta.url), 'utf8');
+    assert.match(css, /\.exec-detail dd \{[^}]*overflow-wrap: anywhere/);
+    assert.match(css, /\.exec-task-result \{[^}]*grid-template-columns: minmax\(0, 1fr\)/);
+    assert.match(css, /\.exec-task-summary, \.exec-task-result li \{ white-space: pre-wrap/);
 });
