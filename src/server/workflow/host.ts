@@ -20,7 +20,7 @@ type ToolResult = {invocationId: string; call: ToolCall; result: Json} | {invoca
 export type RunSnapshot = {
     id: string; graphVersion: string; revision: number;
     status: 'running' | 'waiting' | 'completed' | 'cancelled' | 'failed' | 'interrupted';
-    error?: string; httpStatus?: number; result?: Outcome; sequence: number;
+    error?: string; interruptionReason?: 'model-result-missing'; httpStatus?: number; result?: Outcome; sequence: number;
     tasks: Task[]; agents: DynamicAgent[]; forks: Fork[]; questions: StoredQuestion[]; toolResults: ToolResult[];
 };
 export type RunStore = {
@@ -36,6 +36,11 @@ const active = (state: RunSnapshot) => state.status === 'running' || state.statu
 export const canRetryModelRequest = (state: RunSnapshot) => state.status === 'failed'
     && (state.httpStatus === 400 || state.httpStatus === 524 ||
         state.httpStatus === undefined && (state.error === 'DeepSeek HTTP 400' || state.error === 'DeepSeek HTTP 524'))
+    && state.tasks.length === 1 && state.tasks[0].state === 'model';
+export const missingModelResult = '未找到已持久化的模型结果。不自动重发；重新请求可能重复计费。';
+export const canRetryInterruptedModelRequest = (state: RunSnapshot) => state.status === 'interrupted'
+    && (state.interruptionReason === 'model-result-missing' ||
+        state.interruptionReason === undefined && state.error === missingModelResult)
     && state.tasks.length === 1 && state.tasks[0].state === 'model';
 const message = (error: unknown) => error instanceof Error ? error.message : String(error);
 const nextId = (state: RunSnapshot) => String(++state.sequence);
@@ -222,7 +227,8 @@ export class WorkflowHost {
             const state = structuredClone(stored);
             if (active(state) && state.tasks.some(task => task.state === 'model')) {
                 state.status = 'interrupted';
-                state.error = '未找到已持久化的模型结果。不自动重发；重新请求可能重复计费。';
+                state.error = missingModelResult;
+                state.interruptionReason = 'model-result-missing';
                 state.revision++;
                 await this.store.save(structuredClone(state));
             }
@@ -299,8 +305,9 @@ export class WorkflowHost {
 
     async retryModelRequest(id: string, revision: number) {
         const run = this.require(id);
-        await this.lock(run, async () => {
-            if (run.state.revision !== revision || !canRetryModelRequest(run.state)) return;
+        return this.lock(run, async () => {
+            if (run.state.revision !== revision ||
+                !(canRetryModelRequest(run.state) || canRetryInterruptedModelRequest(run.state))) return false;
             const state = structuredClone(run.state);
             const task = state.tasks[0];
             const node = getNode(run.graph, state, task.node);
@@ -309,9 +316,11 @@ export class WorkflowHost {
             task.state = 'queued';
             state.status = 'running';
             delete state.httpStatus;
+            delete state.interruptionReason;
             delete state.error;
             await this.commit(run, state);
             run.abort = new AbortController();
+            return true;
         });
     }
 

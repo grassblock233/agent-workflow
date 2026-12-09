@@ -251,9 +251,19 @@ test('写入模型结果失败时不触发后继，同进程重试不重复请�
     db.failWhen(s => s.tasks.some(task => task.state === 'done'));
     await assert.rejects(host.advance(lost.id), /save failed/);
     const restarted = new WorkflowHost(db, complete);
-    assert.equal((await restarted.restore(flow, lost.id)).status, 'interrupted');
+    const interrupted = await restarted.restore(flow, lost.id);
+    assert.equal(interrupted.status, 'interrupted');
     assert.match((await restarted.advance(lost.id)).error!, /重复计费/);
+    assert.equal(await restarted.retryModelRequest(lost.id, interrupted.revision - 1), false);
     assert.equal(calls, 2);
+    db.failWhen(() => false);
+    assert.equal(await restarted.retryModelRequest(lost.id, interrupted.revision), true);
+    // Another restart before dispatch can still advance a durably requeued request.
+    const reloaded = new WorkflowHost(db, complete);
+    assert.equal((await reloaded.restore(flow, lost.id)).status, 'running');
+    assert.equal(await reloaded.retryModelRequest(lost.id, interrupted.revision), false);
+    assert.equal((await reloaded.advance(lost.id)).status, 'completed');
+    assert.equal(calls, 3);
 });
 
 test('等待控制节点及取消：已落盘的取消拒绝迟到结果与答案', async () => {

@@ -80,7 +80,9 @@ flowchart TD
 
 执行 Agent 的任务提交首次成功保存后，「完成工作区操作」的诊断详情包含该任务的 `commit`、`summary` 和 `checks`；无变更任务仍须满足证据与说明要求。详情仅输出到服务端终端和本地诊断日志文件，沿用现有脱敏与长度限制，不写入 SQLite 运行日志，也不随 HTTP 日志接口返回。恢复复用提交时不会再次输出，历史日志不补写。
 
-执行运行因模型网关 HTTP 400 或 524 失败，且有可重试的模型检查点时，可以由用户显式续跑，已完成的步骤、工具结果和审批仍从记录恢复。返工编排因缺少 `task` 文本失败，但已保存的编排结果含可用的 `prompt` 职责时，也可从该结果续跑。两种情况下，运行查询返回 `canResume: true`。
+执行运行因模型网关 HTTP 400 或 524 失败，且有可重试的模型检查点时，可以由用户显式续跑。若服务关闭后只留下当前轮已发出请求、未保存模型结果的宿主检查点，运行进入 `interrupted`，查询同时返回 `canResume: true` 和 `resumeRequiresConfirmation: true`；用户确认可能重复计费后才重发未确认的模型请求。续跑沿用原运行、轮次和工作树，复用已保存的提交、回复、工具结果和审批。未知结果的 Git 或 Shell 操作、独立回复修复请求不适用此续跑规则。
+
+返工编排因缺少 `task` 文本失败，但已保存的编排结果含可用的 `prompt` 职责时，也可从该结果续跑。网关失败和可恢复的返工编排只返回 `canResume: true`。
 
 ### 3.2 工作区与工具权限
 
@@ -118,11 +120,13 @@ flowchart TD
 | `POST /runs` | 请求顶层含 `workspaceId,kind,input`，可选 `graphVersion,graphRevision`。分析的 `input` 为 `{text,autoExecute?}`（省略时不联动）；执行的 `input` 为 `{specRef}`。返回 `202 {runId,status,graphVersion}`，表示已接受调度，不代表基线准备已通过或已经交付。图版本不存在或不属于该工作区和类型时返回 `404`；需要 Git 但未识别为工作树根目录、图文件修订或规格摘要不匹配时返回 `409`。启动及运行内准备条件见 §2。 |
 | `GET /analysis-sessions` | `200 [{workspaceId,path,runs:[{id,text}]}]`；只列需求分析会话，新的会话在前。 |
 | `GET /tasks` | `200 [{runId,kind,workspaceId,workspacePath,title,phase,status,done}]`。按任务起始运行倒序排列，分析任务用交接运行的阶段和状态展示进度，独立执行单列。只有进入 `delivered` 且状态为 `completed` 的执行将 `done` 标记为 `true`。 |
-| `GET /runs/:id` | `200`，返回 `runId,workspaceId,kind,status,phase,round,revision,graphVersion`，以及已有的 `specRef,handoff,mergedCommit,review,error`。可续跑的失败执行另有 `canResume: true`，见 §3.1。需求分析另有 `conversation`，其中 `discussion[].order`、`questions[].order` 与 `answerOrder` 使用同一 SQLite 插入顺序，不是时间戳。 |
+| `GET /runs/:id` | `200`，返回 `runId,workspaceId,kind,status,phase,round,revision,graphVersion`，以及已有的 `specRef,handoff,mergedCommit,review,error`。可续跑的执行另有 `canResume: true`；需要确认模型重发时另有 `resumeRequiresConfirmation: true`，见 §3.1。需求分析另有 `conversation`，其中 `discussion[].order`、`questions[].order` 与 `answerOrder` 使用同一 SQLite 插入顺序，不是时间戳。 |
 | `GET /runs/:id/graph` | `200`，返回 `graphVersion,revision,maxRoundsPerTopic,nodes,edges,agents,instances`，有记录时附 `positions` 与按轮次划分的任务 `rounds`。节点含 `id,kind,agentId?,state`，边含 `from,to,outcome?`，角色含 `id,role,prompt,task`。`instances` 区分同一模板在不同轮次的调用，不返回私有消息。 |
 | `GET /runs/:id/logs?after=…` | 按递增日志 ID 返回 `{entries,more,status}`。省略 `after` 从头读取；游标须为非负安全整数的十进制字符串，否则返回 `400`。每页最多 100 条，使用最后一条 `id` 作为下一次 `after`；无新记录时 `entries` 为空、`more:false`。 |
 
 执行运行的图响应另外包含 `taskResults[轮次][任务 ID]`，每项只含 `commit`（完整 Git 哈希）、`summary`（执行摘要）和 `checks`（按回复顺序的任务验收条件）。服务端从同次任务调用的已校验回复和已保存的任务提交组装结果，不返回该回复的原文、提示词或工具记录。历史轮也使用这些检查点；缺少任一有效记录时省略该任务，不用整轮合入提交补齐。没有可用结果时返回空对象。`checks` 不表示独立审查已通过，结果更新也不要求运行 `revision` 变化。
+
+执行图还返回按轮次索引的 `mergeResults` 和 `reviewResults`。汇总项只含 `commit` 和 `summary`，同轮已校验的摘要与确认合入的提交缺一不可。审查项含 `reviewedCommit`、`verdict`、按原顺序的 `items`、`issues`、`suggestions` 和可选 `noTestsReason`；`items` 含 `check`、`passed` 和证据说明 `evidence`，不含工具记录。服务端完成验收和测试判定后才按轮保存正式审查结果；换轮不覆盖旧轮，不从旧模型回复推断缺失结论。两个映射缺少该轮结果时省略该轮，均无结果时各返回空对象。
 
 ### 4.4 问答、审批与运行控制
 
@@ -131,7 +135,7 @@ flowchart TD
 | `GET /runs/:id/questions` | `200`，返回未答问题数组。条目以 `id,runId,kind,question` 标识，选择题可含 `items,draft`；审批为 `tool_approval`，含相应的 Agent、调用、命令与目录或 URL 与目标路径等上下文。 |
 | `POST /runs/:id/questions/:qid/draft` | 请求 `{index,answers}`，返回 `204`。仅适用未关闭的多项业务问题；`index` 从零起算且须在题目范围内，`answers` 与问题数等长，当前位置之前必须已有有效答案，未答项为 `null`。无效草稿返回 `422`，问题不可编辑返回 `409`。 |
 | `POST /runs/:id/questions/:qid/answer` | 请求 `{answer}`，返回 `204`。普通业务问题用文本，多项问题用完整答案数组，审批用 `{allow:true}` 或 `{allow:false}`。重复答复或问题已关闭返回 `409`；无效答案返回 `422`。 |
-| `POST /runs/:id/resume` | 请求 `{}`，返回 `204`。可续跑已取消的需求分析会话，或带 `canResume: true` 的执行运行；不符合续跑条件或运行修订已改变时返回 `409`。恢复规则见 §3.1。 |
+| `POST /runs/:id/resume` | 请求 `{}`，返回 `204`。可续跑已取消的需求分析会话，或带 `canResume: true` 的执行运行；有 `resumeRequiresConfirmation: true` 时，调用者须先向用户告知重复计费风险并取得确认。请求本身即为续跑指令，不符合续跑条件或运行修订已改变时返回 `409`。恢复规则见 §3.1。 |
 | `POST /runs/:id/handoff` | 对已发布规格发起手动交接或重试，传 `{}` 使用默认工作流，传 `{graphVersion,graphRevision}` 使用选定版本。返回 `200 {status:"started",runId}` 或 `200 {status:"failed",error}`，没有可交接规格返回 `409`。重复交接返回同一个执行运行。 |
 | `POST /runs/:id/cancel` | 请求 `{}`，返回 `204`；取消语义见 §3.1。 |
 

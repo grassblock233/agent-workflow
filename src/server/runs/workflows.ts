@@ -5,6 +5,7 @@ import { insist, obj, list, str, texts, ident, Wait, Interrupted, message, type 
 import {analysisPrompts, executionPrompts} from './agent-prompts.ts';
 import type { Json } from '../workflow/index.ts';
 import {validQuestions} from '../../shared/conversation.ts';
+import type { ReviewResult } from '../../shared/execution-results.ts';
 import { array, bool, field, object, ReplyFieldError, text } from './reply-contract.ts';
 
 const textField = <K extends string>(key: K) => (raw: Record<string, unknown>) => ({[key]: text(raw[key], key)}) as Record<K, string>;
@@ -572,10 +573,15 @@ export async function execution(c: Context) {
       issues,
       evidence,
       noTestsReason
-    };
-    if (c.r.round === round) c.update(r => {
-      r.review = {...review, suggestions};
-    });
+    } as const;
+    if (c.r.round === round) {
+      const result: ReviewResult = {reviewedCommit: commit, verdict: review.verdict, items: rows, issues, suggestions,
+        ...(noTestsReason ? {noTestsReason} : {})};
+      c.update(r => {
+        r.review = {...review, suggestions};
+        r.reviewResults = {...r.reviewResults, [round]: result};
+      });
+    }
     if (!issues.length) {
       await alignment(c, k + '/deliver', initial.branch, commit);
       c.recordDelivery(k + '/deliver', commit);

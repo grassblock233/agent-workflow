@@ -33,7 +33,7 @@
 
 | 结果 | 刷新行为 |
 |---|---|
-| 一致，且运行处于 `running` 或 `waiting` | 约 1.2 秒后继续轮询；如果同一运行的 `revision`、实例 ID 序列、问题 ID 序列和 `taskResults` 都没变，复用旧快照。只有问题内容变化、没有触发这些比较项变化时，不会替换快照。 |
+| 一致，且运行处于 `running` 或 `waiting` | 约 1.2 秒后继续轮询；如果同一运行的 `revision`、实例 ID 序列、问题 ID 序列及三个结果映射（`taskResults`、`mergeResults`、`reviewResults`）都没变，复用旧快照。只有问题内容变化、没有触发这些比较项变化时，不会替换快照。 |
 | 运行与图修订不一致 | 保留旧快照，约 120 毫秒后重试。 |
 | 读取失败 | 保留同一运行的旧快照并记录错误，约 2.5 秒后重试；`404` 停止自动重试。 |
 | 一致，且运行不再活跃 | 停止常规轮询；显式 `refresh()` 仍能重读。刷新不会并发启动第二轮轮询：已有请求时，等该轮结束后立即再读。 |
@@ -61,8 +61,9 @@
 | 首次空提交确认 | [`ExecutionBaselinePrompt`](../../src/client/features/tasks/ExecutionBaselinePrompt.tsx) 从活跃执行的 `questions` 找到 ID 为 `<runId>/git-baseline/empty-commit` 的 `business` 问题；用 `/questions/:qid/answer` 提交「同意」或「拒绝」。提交结束后刷新执行快照，「稍后处理」只收起弹窗。 |
 | 执行提问 | 执行页头下方显示活跃运行中其余未答的 `business` 问题，不依赖画布、所选轮次或交付视图。复用需求答题组件及 `/questions/:qid/draft`、`/questions/:qid/answer`，提交成功后刷新执行快照。 |
 | 工具审批 | 执行详情从 `questions` 中取 `kind: 'tool_approval'`，用同一答复接口提交 `{answer: {allow}}`，成功后重读执行快照。开启自动审批后，页面自动批准该运行的工具请求；开关按运行保存在 `sessionStorage` 中。 |
-| 取消或继续 | `POST /api/runs/:id/cancel` 或 `/resume`；执行页根据活跃状态和 `run.canResume` 显示相应操作，成功后重读当前运行。需求页对需求 ID 调用对应接口。 |
+| 取消或继续 | `POST /api/runs/:id/cancel` 或 `/resume`；执行页根据活跃状态和 `run.canResume` 显示相应操作。`run.resumeRequiresConfirmation: true` 时，弹出重发及可能重复计费的提示，确认后才请求 `/resume`；取消提示不发请求。成功后重读当前运行，收到 `409` 时也刷新运行状态。需求页对需求 ID 调用对应接口。 |
 | 节点执行结果 | 执行画布中选择执行 Agent 节点，「节点说明」按所选轮次与节点 ID 读取 `graph.taskResults`。完整 Git 哈希、执行摘要、按原顺序列出的任务验收条件与原有任务说明分开显示；没有记录时显示「暂无已确认的执行结果」。验收条件不是通过状态，是否通过以独立审查为准。草稿和其他类型节点不显示这个区块。 |
+| 节点汇总与审查结果 | 选择代码汇总者或独立代码审查者时，侧栏分别从 `graph.mergeResults` 和 `graph.reviewResults` 读取所选轮次的结果。汇总摘要与完整合入提交一起出现；审查展示完整受审提交、正式结论和逐项验收等详情。缺少该轮记录时显示对应占位，不使用运行级审查结论填充侧栏。 |
 | 交付结果 | 不另外请求结果接口。`run.status === 'completed'` 且 `run.phase === 'delivered'` 时显示交付内容，使用快照中的 `review`、`specRef` 和 `mergedCommit` 等字段。 |
 
 ## 4. 编辑图与启动新运行

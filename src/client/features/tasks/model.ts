@@ -1,6 +1,6 @@
 import type {AnalysisConversation, AnswerDraft, ChoiceQuestion, ChoiceAnswer} from '../../../shared/conversation';
 import {executionLink, executionRoutes} from '../../../shared/execution-routes';
-import type {TaskResults} from '../../../shared/execution-results';
+import type {MergeResults, ReviewResults, TaskResults} from '../../../shared/execution-results';
 export type TaskRow = {runId: string; kind: Kind; workspaceId: string; workspacePath: string; title: string; phase: string; status: Run['status']; done: boolean};
 
 export type Kind = 'analysis' | 'execution';
@@ -12,6 +12,7 @@ export type Run = {
     status: 'running' | 'waiting' | 'completed' | 'cancelled' | 'interrupted' | 'failed';
     conversation?: AnalysisConversation;
     canResume?: boolean;
+    resumeRequiresConfirmation?: boolean;
     specRef?: SpecRef; mergedCommit?: string; review?: Review; error?: string;
     handoff?: {status: 'started' | 'failed'; runId?: string; error?: string};
 };
@@ -30,7 +31,7 @@ export type Diagram = {nodes: GraphNode[]; edges: Link[]; agents: Agent[]; maxRo
 export type Instance = {id: string; agentId: string; role: string; task: string; path?: string};
 export type Positions = Record<string, {x: number; y: number}>;
 export type Workflow = {graphVersion: string; revision: string; diagram: Diagram; paths: Record<string, string>; positions: Positions; checks?: string[]};
-export type RunGraph = Diagram & {revision: number; graphVersion: string; instances: Instance[]; positions?: Positions; rounds?: Record<number, string[]>; taskResults?: TaskResults};
+export type RunGraph = Diagram & {revision: number; graphVersion: string; instances: Instance[]; positions?: Positions; rounds?: Record<number, string[]>; taskResults?: TaskResults; mergeResults?: MergeResults; reviewResults?: ReviewResults};
 export type Snapshot = {run: Run; graph: RunGraph; questions: Question[]};
 
 export function updateSnapshot(previous: Snapshot | undefined, next: Snapshot) {
@@ -38,6 +39,8 @@ export function updateSnapshot(previous: Snapshot | undefined, next: Snapshot) {
         && previous.graph.instances.map(i => i.id).join('|') === next.graph.instances.map(i => i.id).join('|')
         && previous.questions.map(q => q.id).join('|') === next.questions.map(q => q.id).join('|')
         && JSON.stringify(previous.graph.taskResults) === JSON.stringify(next.graph.taskResults)
+        && JSON.stringify(previous.graph.mergeResults) === JSON.stringify(next.graph.mergeResults)
+        && JSON.stringify(previous.graph.reviewResults) === JSON.stringify(next.graph.reviewResults)
         ? previous : next;
 }
 
