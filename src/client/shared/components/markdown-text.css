@@ -1,0 +1,32 @@
+.markdown-text { min-width: 0; white-space: normal; overflow-wrap: anywhere; }
+.markdown-text > :first-child { margin-top: 0; }
+.markdown-text > :last-child { margin-bottom: 0; }
+.markdown-text p, .markdown-text ul, .markdown-text ol, .markdown-text blockquote,
+.markdown-text pre, .markdown-text .markdown-table { margin-block: .7em; }
+.markdown-text p { white-space: pre-line; }
+.markdown-text h1, .markdown-text h2, .markdown-text h3,
+.markdown-text h4, .markdown-text h5, .markdown-text h6 { margin: 1.1em 0 .5em; line-height: 1.4; font-weight: 700; }
+.markdown-text h1 { font-size: 1.35em; }
+.markdown-text h2 { font-size: 1.2em; }
+.markdown-text h3 { font-size: 1.1em; }
+.markdown-text h4, .markdown-text h5, .markdown-text h6 { font-size: 1em; }
+.markdown-text ul, .markdown-text ol { padding-left: 1.6em; }
+.markdown-text ul { list-style: disc; }
+.markdown-text ol { list-style: decimal; }
+.markdown-text li + li { margin-top: .25em; }
+.markdown-text blockquote { margin-inline: 0; padding-left: 1em; border-left: 3px solid var(--tasks-accent-line, #cddedb); color: #607774; }
+.markdown-text code { padding: .1em .3em; border-radius: 4px; background: #edf3f1; font-size: .92em; }
+.markdown-text pre { max-width: 100%; padding: 12px; overflow-x: auto; border-radius: 7px; background: #edf3f1; white-space: pre; }
+.markdown-text pre code { padding: 0; background: none; overflow-wrap: normal; }
+.markdown-text a { color: var(--tasks-accent-strong, #24665a); text-decoration: underline; text-underline-offset: 3px; }
+.markdown-text .markdown-table { max-width: 100%; overflow-x: auto; }
+.markdown-text table { width: 100%; border-collapse: collapse; font-size: .95em; }
+.markdown-text th, .markdown-text td { min-width: 8em; padding: 8px 10px; border: 1px solid var(--tasks-line, #dce6e3); text-align: left; vertical-align: top; }
+.markdown-text th { background: #edf3f1; font-weight: 650; }
+.markdown-text tr:nth-child(even) td { background: #f8fbfa; }
+.markdown-text hr { margin-block: 1em; border: 0; border-top: 1px solid var(--tasks-line, #dce6e3); }
+.markdown-text input[type='checkbox'] { margin-right: .5em; }
+.markdown-text .task-list-item { list-style: none; }
+.markdown-table:focus-visible { outline: 2px solid var(--tasks-accent-strong, #24665a); outline-offset: 2px; }
+
+.markdown-text th:last-child, .markdown-text td:last-child { min-width: 16em; }

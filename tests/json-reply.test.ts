@@ -97,3 +97,60 @@ test('run service checkpoints the speaker result after one malformed reply inste
         assert.equal(attempts, 2);
     } finally { database.db.close(); }
 });
+
+test('plain discussion text bypasses JSON mode and keeps quotes, paragraphs and code intact', async () => {
+    const content = '建议使用“番茄钟”。\n理由：点击 "开始" 后倒计时。\n```js\nconst label = "25:00";\n```';
+    const payloads: Record<string, unknown>[] = [];
+    const client = createDeepSeekClient({endpoint: 'https://example.invalid', apiKey: 'fake', model: 'fake', fetch: async (_url, init) => {
+        payloads.push(JSON.parse(String(init?.body)));
+        return new Response(`data: ${JSON.stringify({choices: [{index: 0, delta: {content}, finish_reason: 'stop'}]})}\n\ndata: [DONE]\n\n`);
+    }});
+    const result = await completeJson(client)({...request(), jsonObject: false});
+    assert.equal(result.message.content, content);
+    assert.equal(payloads.length, 1);
+    assert.equal(payloads[0].response_format, undefined);
+});
+
+test('plain text still rejects empty or truncated responses without JSON repair', async () => {
+    for (const [content, finish_reason] of [[' ', 'stop'], ['未完成说明', 'length']]) {
+        let calls = 0;
+        const client = createDeepSeekClient({endpoint: 'https://example.invalid', apiKey: 'fake', model: 'fake', fetch: async () => {
+            calls++;
+            return new Response(`data: ${JSON.stringify({choices: [{index: 0, delta: {content}, finish_reason}]})}\n\ndata: [DONE]\n\n`);
+        }});
+        await assert.rejects(completeJson(client)({...request(), jsonObject: false}));
+        assert.equal(calls, 1);
+    }
+});
+
+test('text steps wrap prose into compatible checkpoints and reuse them after service recovery', async () => {
+    const {Context, Service} = await import('../src/server/application/run-service.ts');
+    const {Records} = await import('../src/server/infrastructure/storage.ts');
+    const database = new Records(':memory:');
+    try {
+        let calls = 0;
+        const content = '番茄钟：点击 "开始"。\n解释：25 分钟后提醒。';
+        const model: Complete = async request => {
+            calls++;
+            assert.equal(request.jsonObject, false);
+            assert.match(String(request.messages[0].content), /直接返回非空文本正文/);
+            return reply(content);
+        };
+        let service = new Service(database, model, () => {throw new Error('Fixture is not a Git worktree');});
+        const {workspaceId} = service.bind(process.cwd());
+        const speaker = {id: 'scope', role: '顾问', task: '解释方案', prompt: '按议题发言'};
+        const graph = {nodes: [], edges: [], agents: [speaker], maxRoundsPerTopic: 3};
+        database.put('run', 'text-test', {id: 'text-test', workspaceId, kind: 'analysis', status: 'running', phase: 'discussing', round: 1, revision: 0, graph, graphVersion: 'test', states: {}, input: {}});
+        database.put('template', 'text-test', graph);
+        for (const key of ['text', 'summary'] as const) {
+            const parse = (raw: Record<string, unknown>) => ({[key]: raw[key]});
+            const ctx = new Context(service, 'text-test');
+            const result = await ctx.model(key, speaker.id, '直接返回正文', {}, undefined, undefined, parse, key);
+            assert.deepEqual(result, {[key]: content});
+            assert.deepEqual(database.get('value', `text-test/reply/${key}`), result);
+            service = new Service(database, model);
+            assert.deepEqual(await new Context(service, 'text-test').model(key, speaker.id, '直接返回正文', {}, undefined, undefined, parse, key), result);
+        }
+        assert.equal(calls, 2);
+    } finally {database.db.close();}
+});

@@ -116,7 +116,7 @@ async function discuss(c: Context, pass: number, review: boolean, brief: unknown
         return speakers;
       });
       for (const id of selected) {
-        const said = await c.model(p + '/' + id, id, analysisPrompts.speech(review), input, undefined, undefined, textField('text'));
+        const said = await c.model(p + '/' + id, id, analysisPrompts.speech(review), input, undefined, undefined, textField('text'), 'text');
         const line = {
           topic,
           round,
@@ -163,7 +163,7 @@ async function discuss(c: Context, pass: number, review: boolean, brief: unknown
         const wrap = await c.model(p + '/summary', host, analysisPrompts.ruling, {
           ...input,
           decision
-        }, undefined, undefined, textField('summary'));
+        }, undefined, undefined, textField('summary'), 'summary');
         decision += '；' + wrap.summary;
         break;
       }
@@ -516,7 +516,7 @@ export async function execution(c: Context) {
       ...common,
       entries,
       checks: [...required]
-    }, undefined, 'summary', textField('summary'));
+    }, undefined, 'summary', textField('summary'), 'summary');
     const {summary} = merged;
     const candidate = head(dir);
     if (!c.value(k + '/merged')) {
