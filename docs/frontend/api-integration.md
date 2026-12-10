@@ -1,6 +1,6 @@
 # 前端 API 接入与排障
 
-本文面向统一任务工作区的维护者，说明当前前端如何发出请求、同步运行状态，并将后端业务图显示为执行画布。不覆盖未由当前入口挂载的页面，也不重新定义业务规则或 HTTP 响应结构；用户流程见[项目核心工作流](../core-workflows.md)，完整接口契约见[后端设计 §4](../backend/backend-design.md#4-http-api-参考)。
+本文面向统一任务工作区的维护者，说明当前前端如何发出请求、同步运行状态，并将后端业务图显示为执行画布。不覆盖未由当前入口挂载的页面，也不重新定义业务规则或 HTTP 响应结构；用户流程见[项目核心工作流](../core-workflows.md)，完整接口契约见[后端 API 参考](../backend/api.md)。
 
 ## 1. 接入入口与刷新边界
 
@@ -21,7 +21,7 @@
 | 删除任务 | `DELETE /api/tasks/:id`，使用任务行的 `runId` | 成功后取消在途列表请求、移除该行，如有必要清空当前选择，再重新读取列表。 |
 | 查看需求、答题或保存草稿 | 详情读取 `GET /api/runs/:id` 及 §3.1 所列接口；写入用 `POST /api/runs/:id/questions/:qid/answer` 或 `/draft`（同一前缀） | [`RequirementsStage`](../../src/client/features/tasks/RequirementsStage.tsx) 根据 `run.conversation` 和待处理问题显示讨论；写请求使用问题的 `runId` 和 `id`，分别提交 `{answer}` 或草稿对象，成功后刷新需求快照。 |
 | 将已发布规格直接交接给执行 | `POST /api/runs/:id/handoff`，此处 `:id` 是需求 `runId` | 响应须为 `status: 'started'` 且有 `runId` 才切到执行视图；打开已有任务时，可从需求详情的 `handoff.runId` 找回执行 ID。执行快照以子运行 ID 读取，不复用需求 ID。 |
-| 从已有 Markdown 规格开始 | `POST /api/workspaces/:ws/specs`，提交 `{markdown}`，然后使用返回的 `specRef` 生成图（见 §4） | [`WorkflowEditor`](../../src/client/features/tasks/WorkflowEditor.tsx) 接收粘贴或从文件读取的正文，使用 `specRef.specId` 和 `specRef.version` 关联后续图版本；导入或生成图都不等于启动运行。 |
+| 从已有 Markdown 规格开始 | `POST /api/workspaces/:ws/specs`，提交 `{markdown}`，然后使用返回的 `specRef` 生成图（见[图版本](../backend/api.md#3-图版本)） | [`WorkflowEditor`](../../src/client/features/tasks/WorkflowEditor.tsx) 接收粘贴或从文件读取的正文，使用 `specRef.specId` 和 `specRef.version` 关联后续图版本；导入或生成图都不等于启动运行。 |
 
 ## 3. 运行同步与执行画布
 
