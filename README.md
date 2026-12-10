@@ -31,8 +31,6 @@ npm start
 npm test
 ```
 
-测试不需要 Git、启动开发服务器、监听端口、联网或配置模型 API 密钥。涉及工作区或数据库的用例使用临时目录；模型和下载请求使用测试替身。真实 Git 工作树与 HTTP 端到端流程不在这套自动化测试的覆盖范围内。
-
 ## 项目结构
 
 ```
@@ -62,4 +60,3 @@ docs/                 项目文档
 以下是本仓库引用的项目
 
 - [write-notes-like-deepseek](https://github.com/czm15053/write-notes-like-deepseek)
-- [skills](https://github.com/emilkowalski/skills)
