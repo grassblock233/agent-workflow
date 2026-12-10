@@ -4,7 +4,7 @@ Status: implemented
 
 ## Problem
 
-[旧原生选择器](../../archived/architecture/2026-12-02-native-workspace-picker.md)把绑定授权留给显式选择，但只适用于服务端的 Windows 交互桌面。用工作台自身的弹窗替代时，路径改由 HTTP 调用方传入，需要定义明确的目录边界，不能直接接受任意绝对路径。
+[旧原生选择器](../../archived/architecture/2026-12-02-native-workspace-picker.md)把绑定授权留给显式选择，但只适用于服务端的 Windows 交互桌面。用任务工作区自身的弹窗替代时，路径改由 HTTP 调用方传入，需要定义明确的目录边界，不能直接接受任意绝对路径。
 
 ## Decision
 

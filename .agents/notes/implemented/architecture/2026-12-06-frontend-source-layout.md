@@ -15,7 +15,7 @@ Status: implemented
 ## Alternatives considered
 
 - 继续把客户端入口、页面和状态模块放在同一层，移动成本较小；但仍难以区分生产入口、功能归属和开发辅助页。
-- 删除未由生产入口使用的规划页面可减少源码体积；但用户要求整理文件，没有要求移除可访问页面或相关行为，因此保留并归入规划功能。
+- 删除未由生产入口使用的规划页面可减少源码体积；当时因用户要求保留可访问页面而暂留，该页面后来随统一任务工作区移除。
 
 ## Consequences
 
@@ -23,4 +23,4 @@ Status: implemented
 
 ## Testing
 
-目录迁移时曾用 TypeScript、IDEA 构建、自动化测试和独立检查页验证导入。检查页仅用于当次迁移，不是现行验收入口。当前构建入口是 `npm run build`（TypeScript 与 Vite），回归入口是 `npm test`。
+当前构建入口是 `npm run build`（TypeScript 与 Vite），回归入口是 `npm test`；目录迁移不再保留独立检查页。

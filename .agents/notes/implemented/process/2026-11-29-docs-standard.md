@@ -8,7 +8,7 @@ Status: implemented
 
 ## Decision
 
-[`docs/AGENTS.md`](../../../../docs/AGENTS.md) 规定 `docs/` 的文档分类、写作规则和审查清单；[文档总览](../../../../docs/README.md)登记各篇参考的用途和边界。目前[后端设计](../../../../docs/backend/backend-design.md)统一维护后端模块、流程和接口参考。
+[`docs/AGENTS.md`](../../../../docs/AGENTS.md) 规定 `docs/` 的文档分类、写作规则和审查清单；[文档总览](../../../../docs/README.md)登记各篇参考的用途和边界。[后端设计](../../../../docs/backend/backend-design.md)维护后端模块、流程、存储与权限边界，[后端 API 参考](../../../../docs/backend/api.md)维护 HTTP 与宿主接口契约。
 
 各篇文档的用途与边界由 `docs/README.md` 登记；文档与代码冲突时按 `docs/AGENTS.md` 以实际代码为准。决定的流转记录归 `.agents/notes/`，格式与状态沿用 [`write-notes-like-deepseek`](../../../skills/write-notes-like-deepseek/SKILL.md)。
 

@@ -8,9 +8,9 @@ Status: implemented
 
 ## Decision
 
-执行提示分别展示有变更和无变更的完整 JSON。提交与任务基线一致、有已记录的检查、且理由缺失或无效时，只追加一次无工具的 JSON 请求。请求以原任务、结论和已有检查记录为输入，只接收非空 `noChangeReason`。此调用沿用执行阶段输出额度和取消信号。工作流单独持久化调用占用与成功理由，进程重启遇到结果未知时停止，避免再次请求。
+执行提示分别展示有变更和无变更的完整 JSON。提交与任务基线一致、有已记录的检查、且理由缺失或无效时，`noChangeReason` 作为字段错误进入统一最终回复修复：只追加一次无工具的 JSON 请求，以原任务、结论和已有检查记录为输入，只接收非空 `noChangeReason`。该请求沿用统一输出额度和取消信号。修复使用 `repair/<step>` 检查点；进程重启遇到结果未知时停止，避免再次请求。
 
-无变更理由仍走专用 `repairNoChangeReason`，由提交与基线一致及已有检查证据触发。它不同于[通用字段恢复方案](2026-12-06-agent-output-reliability-and-concision.md)：当前[运行服务](../../../../src/server/application/run-service.ts)也会在已接入字段解析器的模型步骤复核缓存，按字段错误或议程超限分别处理；两条路径不共用修复检查点。
+`noChangeReason` 由[统一字段契约恢复](2026-12-06-agent-output-reliability-and-concision.md)处理；[运行服务](../../../../src/server/application/run-service.ts)只为旧的 `no-change-reason` 意图保留识别，避免重发结果未知的历史请求。
 
 ## Alternatives considered
 
@@ -20,5 +20,3 @@ Status: implemented
 ## Consequences
 
 已有证据可用于补齐漏填字段，无需重做工具操作或审批。补齐增加一次模型请求，仍缺字段则明确失败。有变更的任务走原有路径，验收结论和实测要求仍由现有工作流核对。集成测试覆盖补齐成功、补齐仍无效和缺少检查记录。
-
-[统一字段契约恢复](2026-12-06-agent-output-reliability-and-concision.md)接管无变更说明补齐；已保存的旧补齐结果和未知请求意图继续识别。
