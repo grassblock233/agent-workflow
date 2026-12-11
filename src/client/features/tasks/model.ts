@@ -76,6 +76,7 @@ const seg = encodeURIComponent;
 const runPath = (id: string) => `/runs/${seg(id)}`;
 export type DirectoryListing = {path: string; parentPath: string | null; directories: {name: string; path: string}[]};
 export const api = {
+    logs: (id: string, after: number, signal?: AbortSignal) => request<import('./reportData').LogPage>(`${runPath(id)}/logs?after=${after}`, undefined, signal),
     tasks: (signal?: AbortSignal) => request<TaskRow[]>('/tasks', undefined, signal),
     deleteTask: (id: string) => request<void>(`/tasks/${seg(id)}`, {}, undefined, 'DELETE'),
     workspace: (id:string)=>request<Workspace>(`/workspaces/${seg(id)}`),

@@ -328,6 +328,11 @@ a { color: inherit; text-decoration: none; }
 .req-error button { height: 26px; padding: 0 9px; border-radius: 7px; border: 1px solid #e8c3b7; background: #fff; color: #a33b2a; cursor: pointer; }
 .req-run-error { display: block; overflow-wrap: anywhere; }
 .req-run-error p { margin-top: 6px; }
+.exec-report { margin-top: 16px; border-top: 1px solid #d3e0dc; padding-top: 12px; font-size: 12px; overflow-wrap: anywhere; }
+.exec-report p { margin: 8px 0; }
+.exec-report-events { padding-left: 20px; max-height: 420px; overflow-y: auto; }
+.exec-report-events li { padding: 8px 0; border-bottom: 1px solid #d3e0dc; }
+.exec-report pre { white-space: pre-wrap; overflow-wrap: anywhere; }
 .req-typing { font-size: 12px; color: #8ba19e; padding-left: 40px; }
 .req-empty { display: flex; gap: 12px; padding: 18px; border: 1px dashed #d3e0dc; border-radius: 12px; background: #fbfdfc; }
 .req-empty svg { color: var(--tasks-accent); margin-top: 2px; }

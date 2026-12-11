@@ -55,9 +55,13 @@ const wait = async (service: Service, id: string) => {
 
 test('文件型 SQLite 重启复用候选与成功提交，未知修复不重发', async t => {
   for (const point of ['before claim', 'after claim', 'committed', 'old valid', 'old invalid'] as const) await t.test(point, async t => {
-    const path = join(folder(t), 'records.sqlite');
+    const root = mkdtempSync(join(tmpdir(), 'weave-test-'));
+    const path = join(root, 'records.sqlite');
     let db = new Records(path), originals = 0, repairs = 0;
-    t.after(() => db.db.close());
+    t.after(() => {
+      db.db.close();
+      rmSync(root, {recursive: true, force: true});
+    });
     const step = '1/host/0/1/advisor', runId = 'repair-fixture', replyKey = `${runId}/reply/${step}`;
     const graph = {nodes: [], edges: [], maxRoundsPerTopic: 3,
       agents: [{id: 'advisor', role: '顾问', task: '发言', prompt: '按议题发言'}]};
