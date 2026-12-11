@@ -18,6 +18,7 @@ import ExecutionQuestions from './ExecutionQuestions';
 import NodeReport from './NodeReport';
 import ExecutionNodeResult from './ExecutionNodeResult';
 import ExecutionResumeButton from './ExecutionResumeButton';
+import ReviewReport from './ReviewReport';
 import WorkflowNodeFields from './WorkflowNodeFields';
 import {addExecutor, copyRuntimeGraph, fromVersion, validateDraft, type Draft} from './workflowDraft';
 import {readRuntimeLayout, runtimeLayoutKey, saveRuntimeLayout} from './runtimeLayout';
@@ -616,13 +617,14 @@ export default function ExecutionStage({runId, live, workspacePath, visible = tr
                         <button type="button" className="tasks-ghost" aria-label="关闭节点说明" onClick={() => selectNode()}>×</button>
                     </header>
                     <h3>{selectedNode.data.title}</h3>
+                    {!editingDraft && selectedNode.data.kind === 'review' && <ReviewReport review={live.reviews[activeRound]}/>}
                     <p className="exec-detail-state" data-tone={stateTone(selectedNode.data.state)}><i/>{stateLabels[selectedNode.data.state] ?? selectedNode.data.state}</p>
                     <dl>
                         <div><dt>说明</dt><dd>{selectedNode.data.detail ?? '—'}</dd></div>
                         {!editingDraft && <div><dt>轮次</dt><dd>第 {selectedNode.data.round ?? run?.round} 轮</dd></div>}
                         <div><dt>依赖</dt><dd>{dependencyText(selectedNode.id, built.edges, built.nodes)}</dd></div>
                     </dl>
-                    {!editingDraft && <ExecutionNodeResult graph={snapshot?.graph} round={activeRound}
+                    {!editingDraft && selectedNode.data.kind !== 'review' && <ExecutionNodeResult graph={snapshot?.graph} round={activeRound}
                         kind={selectedNode.data.kind} nodeId={selectedNode.id}/>}
                     {diagram && <WorkflowNodeFields diagram={diagram} selection={selected} disabled={busy}
                         onSelect={id => {
@@ -707,18 +709,13 @@ function DeliveryResult({snapshot, workspacePath, onBackToGraph}: {
             <span className="exec-delivery-icon">✓</span>
             <div>
                 <h2>已交付</h2>
-                <p>{run.round} 轮执行完成，独立审查通过{review?.reviewedCommit ? `，审查提交 ${review.reviewedCommit.slice(0, 8)}` : ''}。</p>
+                <p>{run.round} 轮执行完成{review?.verdict === 'passed' ? '，独立审查通过' : '，请核对下方审查记录'}{review?.reviewedCommit ? `，审查提交 ${review.reviewedCommit.slice(0, 8)}` : ''}。</p>
             </div>
         </section>
         <div className="exec-delivery-grid">
             <section>
                 <h3>验证结果</h3>
-                {review ? <ul className="exec-checks">
-                    {review.verdict === 'passed' ? <li><span>✓</span>独立审查通过</li> : null}
-                    {(review.issues ?? []).map(issue => <li key={issue}><span className="exec-fail">!</span>{issue}</li>)}
-                    {(review.suggestions ?? []).slice(0, 3).map(item => <li key={item}><span>·</span>{item}</li>)}
-                    {review.noTestsReason && <li><span>·</span>未运行测试：{review.noTestsReason}</li>}
-                </ul> : <p className="exec-muted">本轮没有留下审查记录。</p>}
+                <ReviewReport review={review}/>
             </section>
             <section>
                 <h3>交付信息</h3>

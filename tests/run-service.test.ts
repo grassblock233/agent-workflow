@@ -55,13 +55,10 @@ const wait = async (service: Service, id: string) => {
 
 test('文件型 SQLite 重启复用候选与成功提交，未知修复不重发', async t => {
   for (const point of ['before claim', 'after claim', 'committed', 'old valid', 'old invalid'] as const) await t.test(point, async t => {
-    const root = mkdtempSync(join(tmpdir(), 'weave-test-'));
-    const path = join(root, 'records.sqlite');
+    const dbRoot = mkdtempSync(join(tmpdir(), 'weave-test-db-'));
+    const path = join(dbRoot, 'records.sqlite');
     let db = new Records(path), originals = 0, repairs = 0;
-    t.after(() => {
-      db.db.close();
-      rmSync(root, {recursive: true, force: true});
-    });
+    t.after(() => { db.db.close(); rmSync(dbRoot, {recursive: true, force: true}); });
     const step = '1/host/0/1/advisor', runId = 'repair-fixture', replyKey = `${runId}/reply/${step}`;
     const graph = {nodes: [], edges: [], maxRoundsPerTopic: 3,
       agents: [{id: 'advisor', role: '顾问', task: '发言', prompt: '按议题发言'}]};
@@ -1268,7 +1265,8 @@ test('历史返工任务从 prompt 补齐职责并续跑，非阻塞建议不触
 });
 
 test('执行各阶段保留完整规格、任务依赖、验收来源及审查证据，并在工具往返和修复中传递预算', {timeout: 10_000}, async t => {
-  const root = realpathSync.native(folder(t)), dbPath = join(folder(t), 'run.sqlite');
+  const root = realpathSync.native(folder(t));
+  const dbRoot = mkdtempSync(join(tmpdir(), 'weave-test-db-')), dbPath = join(dbRoot, 'run.sqlite');
   const diagnostics: {entry: LogEntry; result: unknown}[] = [];
   const db = new Records(dbPath, (_, entry, details) => {
     if (entry.kind === 'effect' && details?.result !== undefined) diagnostics.push({entry, result: details.result});
@@ -1380,6 +1378,7 @@ test('执行各阶段保留完整规格、任务依赖、验收来源及审查�
   t.after(() => {
     const dirs = db.prefix<string>('value', runId + '/').filter(value => typeof value === 'string' && /[\\/]weave-task-[^\\/]+$/.test(value));
     db.db.close();
+    rmSync(dbRoot, {recursive: true, force: true});
     for (const dir of new Set(dirs)) rmSync(dir, {recursive: true, force: true});
   });
   const confirmed = new Map<string, string>();

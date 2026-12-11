@@ -64,6 +64,8 @@
 | 节点汇总与审查结果 | 选择代码汇总者或独立代码审查者时，侧栏分别从 `graph.mergeResults` 和 `graph.reviewResults` 读取所选轮次的结果。汇总摘要与完整合入提交一起出现；审查展示完整受审提交、正式结论和逐项验收等详情。缺少该轮记录时显示对应占位，不使用运行级审查结论填充侧栏。 |
 | 交付结果 | 不另外请求结果接口。`run.status === 'completed'` 且 `run.phase === 'delivered'` 时显示交付内容，使用快照中的 `review`、`specRef` 和 `mergedCommit` 等字段。 |
 
+审查节点的报告读取所选轮次的 `reviews[round]`，交付页读取 `run.review`，共同使用 [`ReviewReport`](../../src/client/features/tasks/ReviewReport.tsx)。报告展示受审提交、逐项验收条件与证据、测试命令与实际退出码、阻塞问题及全部非阻塞建议。只有明确的 `passed` 判定显示审查通过；缺少报告、命令记录或判定时明确标注未记录或未知，不补造通过结果。无测试时保留 `noTestsReason` 的说明。原始命令输出不在该面板展开，详细诊断仍按后端日志边界读取。
+
 ## 4. 编辑图与启动新运行
 
 运行图用 `runId` 读取，携带运行节点状态；可保存的图版本用 `workspaceId` 和 `graphVersion` 定位，用于启动执行。编辑器通过 `POST /api/workspaces/:ws/workflows` 提交 `{specRef}` 取得 `diagram`、`positions` 和版本标识；重新读取使用 `GET /api/workspaces/:ws/graph-versions/:id?specId=…&specVersion=…`。这里的 `:id` 是 `graphVersion`，不是 `runId`。
@@ -91,3 +93,5 @@
 | 画布保留旧状态 | 对照两次运行响应与图的 `revision`，检查读取错误、终态和 `404`；若只改了同 ID 的实例或问题内容，检查是否命中快照复用。见 [`useRun`](../../src/client/features/tasks/useRun.ts)。 |
 | 某个节点或边没出现 | 核对所选轮次、`rounds`、`instances` 及边的两端是否都进入可见集合；再区分正在查看的运行图与草稿。见 [`ExecutionStage.build()`](../../src/client/features/tasks/ExecutionStage.tsx) 和 [`visibleLinks()`](../../src/client/features/tasks/model.ts)。 |
 | 保存后当前运行没有变化 | 这是预期行为。检查 `POST /api/graph-versions` 返回的新 `graphVersion` 和 `revision`；要看到新版本的运行结果，从该草稿启动并核对返回的新执行 `runId`。见 [`WorkflowEditor`](../../src/client/features/tasks/WorkflowEditor.tsx) 和 [`ExecutionStage`](../../src/client/features/tasks/ExecutionStage.tsx)。 |
+
+快照复用按完整公开内容比较；即使运行修订和问题 ID 未改变，草稿、节点详情及证据更新也会被采用。验收报告遇到不符合字段类型的记录时提示无效字段，并仅展示有效内容。

@@ -116,3 +116,19 @@ test('imports UTF-8 and BOM-marked UTF-16 Markdown and rejects invalid bytes', (
     assert.throws(() => decodeMarkdown(Uint8Array.of(0xff, 0xff).buffer));
     assert.throws(() => decodeMarkdown(new TextEncoder().encode('   ').buffer), /为空/);
 });
+
+ test('同修订的问题草稿更新不能被快照缓存丢弃', async () => {
+    const {updateSnapshot} = await import('../src/client/features/tasks/model.ts');
+    const question = {id: 'q', runId: run.runId, kind: 'business' as const, question: '选择范围'};
+    const before = {run, graph, questions: [question]};
+    const after = {...before, questions: [{...question, draft: {index: 0, answers: [null]}}]};
+    assert.equal(updateSnapshot(before, after), after);
+ });
+
+ test('同修订节点详情变化被保留，完全相同的快照仍复用', async () => {
+    const {updateSnapshot} = await import('../src/client/features/tasks/model.ts');
+    const before = {run, graph: {...graph, instances: [{id:'i', agentId:'A', role:'执行', task:'原任务'}]}, questions: []};
+    const after = {...before, graph: {...before.graph, instances: [{...before.graph.instances[0], task:'补充后的任务'}]}};
+    assert.equal(updateSnapshot(before, after), after);
+    assert.equal(updateSnapshot(before, structuredClone(before)), before);
+ });

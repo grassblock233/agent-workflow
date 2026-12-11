@@ -333,6 +333,12 @@ a { color: inherit; text-decoration: none; }
 .exec-report-events { padding-left: 20px; max-height: 420px; overflow-y: auto; }
 .exec-report-events li { padding: 8px 0; border-bottom: 1px solid #d3e0dc; }
 .exec-report pre { white-space: pre-wrap; overflow-wrap: anywhere; }
+.exec-review-report { overflow-wrap: anywhere; }
+.exec-review-report h4 { margin: 14px 0 8px; }
+.exec-review-report ol, .exec-review-report ul { padding-left: 20px; }
+.exec-review-report li { margin-bottom: 10px; }
+.exec-review-report p { margin: 6px 0; white-space: pre-wrap; }
+.exec-review-report pre { white-space: pre-wrap; font-size: 12px; }
 .req-typing { font-size: 12px; color: #8ba19e; padding-left: 40px; }
 .req-empty { display: flex; gap: 12px; padding: 18px; border: 1px dashed #d3e0dc; border-radius: 12px; background: #fbfdfc; }
 .req-empty svg { color: var(--tasks-accent); margin-top: 2px; }
