@@ -1,6 +1,6 @@
 # 前端 API 接入与排障
 
-本文面向统一任务工作区的维护者，说明当前前端如何发出请求、同步运行状态，并将后端业务图显示为执行画布。不覆盖未由当前入口挂载的页面，也不重新定义业务规则或 HTTP 响应结构；用户流程见[项目核心工作流](../core-workflows.md)，完整接口契约见[后端设计 §4](../backend/backend-design.md#4-http-api-参考)。
+本文面向统一任务工作区的维护者，说明当前前端如何发出请求、同步运行状态，并将后端业务图显示为执行画布。不覆盖未由当前入口挂载的页面，也不重新定义业务规则或 HTTP 响应结构；用户流程见[项目核心工作流](../core-workflows.md)，完整接口契约见[后端 API 参考](../backend/api.md)。
 
 ## 1. 接入入口与刷新边界
 
@@ -21,7 +21,7 @@
 | 删除任务 | `DELETE /api/tasks/:id`，使用任务行的 `runId` | 成功后取消在途列表请求、移除该行，如有必要清空当前选择，再重新读取列表。 |
 | 查看需求、答题或保存草稿 | 详情读取 `GET /api/runs/:id` 及 §3.1 所列接口；写入用 `POST /api/runs/:id/questions/:qid/answer` 或 `/draft`（同一前缀） | [`RequirementsStage`](../../src/client/features/tasks/RequirementsStage.tsx) 根据 `run.conversation` 和待处理问题显示讨论；写请求使用问题的 `runId` 和 `id`，分别提交 `{answer}` 或草稿对象，成功后刷新需求快照。 |
 | 将已发布规格直接交接给执行 | `POST /api/runs/:id/handoff`，此处 `:id` 是需求 `runId` | 响应须为 `status: 'started'` 且有 `runId` 才切到执行视图；打开已有任务时，可从需求详情的 `handoff.runId` 找回执行 ID。执行快照以子运行 ID 读取，不复用需求 ID。 |
-| 从已有 Markdown 规格开始 | `POST /api/workspaces/:ws/specs`，提交 `{markdown}`，然后使用返回的 `specRef` 生成图（见 §4） | [`WorkflowEditor`](../../src/client/features/tasks/WorkflowEditor.tsx) 接收粘贴或从文件读取的正文，使用 `specRef.specId` 和 `specRef.version` 关联后续图版本；导入或生成图都不等于启动运行。 |
+| 从已有 Markdown 规格开始 | `POST /api/workspaces/:ws/specs`，提交 `{markdown}`，然后使用返回的 `specRef` 生成图（见[图版本](../backend/api.md#3-图版本)） | [`WorkflowEditor`](../../src/client/features/tasks/WorkflowEditor.tsx) 接收粘贴或从文件读取的正文，使用 `specRef.specId` 和 `specRef.version` 关联后续图版本；导入或生成图都不等于启动运行。 |
 
 ## 3. 运行同步与执行画布
 
@@ -31,7 +31,7 @@
 
 | 结果 | 刷新行为 |
 |---|---|
-| 一致，且运行处于 `running` 或 `waiting` | 约 1.2 秒后继续轮询；如果同一运行的 `revision`、实例 ID 序列和问题 ID 序列都没变，复用旧快照。只有问题内容变化、没有触发这些比较项变化时，不会替换快照。 |
+| 一致，且运行处于 `running` 或 `waiting` | 约 1.2 秒后继续轮询；如果同一运行的 `revision`、实例 ID 序列、问题 ID 序列及三个结果映射（`taskResults`、`mergeResults`、`reviewResults`）都没变，复用旧快照。只有问题内容变化、没有触发这些比较项变化时，不会替换快照。 |
 | 运行与图修订不一致 | 保留旧快照，约 120 毫秒后重试。 |
 | 读取失败 | 保留同一运行的旧快照并记录错误，约 2.5 秒后重试；`404` 停止自动重试。 |
 | 一致，且运行不再活跃 | 停止常规轮询；显式 `refresh()` 仍能重读。刷新不会并发启动第二轮轮询：已有请求时，等该轮结束后立即再读。 |
@@ -59,7 +59,9 @@
 | 首次空提交确认 | [`ExecutionBaselinePrompt`](../../src/client/features/tasks/ExecutionBaselinePrompt.tsx) 从活跃执行的 `questions` 找到 ID 为 `<runId>/git-baseline/empty-commit` 的 `business` 问题；用 `/questions/:qid/answer` 提交「同意」或「拒绝」。提交结束后刷新执行快照，「稍后处理」只收起弹窗。 |
 | 执行提问 | 执行页头下方显示活跃运行中其余未答的 `business` 问题，不依赖画布、所选轮次或交付视图。复用需求答题组件及 `/questions/:qid/draft`、`/questions/:qid/answer`，提交成功后刷新执行快照。 |
 | 工具审批 | 执行详情从 `questions` 中取 `kind: 'tool_approval'`，用同一答复接口提交 `{answer: {allow}}`，成功后重读执行快照。开启自动审批后，页面自动批准该运行的工具请求；开关按运行保存在 `sessionStorage` 中。 |
-| 取消或继续 | `POST /api/runs/:id/cancel` 或 `/resume`；执行页根据活跃状态和 `run.canResume` 显示相应操作，成功后重读当前运行。需求页对需求 ID 调用对应接口。 |
+| 取消或继续 | `POST /api/runs/:id/cancel` 或 `/resume`；执行页根据活跃状态和 `run.canResume` 显示相应操作。`run.resumeRequiresConfirmation: true` 时，弹出重发及可能重复计费的提示，确认后才请求 `/resume`；取消提示不发请求。成功后重读当前运行，收到 `409` 时也刷新运行状态。需求页对需求 ID 调用对应接口。 |
+| 节点执行结果 | 执行画布中选择执行 Agent 节点，「节点说明」按所选轮次与节点 ID 读取 `graph.taskResults`。完整 Git 哈希、执行摘要、按原顺序列出的任务验收条件与原有任务说明分开显示；没有记录时显示「暂无已确认的执行结果」。验收条件不是通过状态，是否通过以独立审查为准。草稿和其他类型节点不显示这个区块。 |
+| 节点汇总与审查结果 | 选择代码汇总者或独立代码审查者时，侧栏分别从 `graph.mergeResults` 和 `graph.reviewResults` 读取所选轮次的结果。汇总摘要与完整合入提交一起出现；审查展示完整受审提交、正式结论和逐项验收等详情。缺少该轮记录时显示对应占位，不使用运行级审查结论填充侧栏。 |
 | 交付结果 | 不另外请求结果接口。`run.status === 'completed'` 且 `run.phase === 'delivered'` 时显示交付内容，使用快照中的 `review`、`specRef` 和 `mergedCommit` 等字段。 |
 
 ## 4. 编辑图与启动新运行

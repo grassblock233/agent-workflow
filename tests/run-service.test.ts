@@ -131,9 +131,9 @@ test('旧版分析运行不恢复、不可续跑，analysis-default-1 不再接�
   await assert.rejects(service.resume(id), {status: 409});
 });
 
-function gitFixture(t: TestContext, model?: Complete) {
+function gitFixture(t: TestContext, model?: Complete, writeLog?: ConstructorParameters<typeof Records>[1]) {
   const root = realpathSync.native(folder(t));
-  const db = new Records(':memory:');
+  const db = new Records(':memory:', writeLog);
   t.after(() => db.db.close());
   const runGit = (...args: string[]) => git(root, args);
   let calls = 0;
@@ -346,6 +346,8 @@ test('恢复复用已核对的写入或历史基线，只有意图时不认领�
       assert.throws(() => runGit('symbolic-ref', 'HEAD'));
       assert.equal(run.status, 'interrupted');
       assert.match(run.error!, /不会自动重放/);
+      assert.equal(restarted.runView(id).canResume, undefined);
+      await assert.rejects(restarted.resume(id), {status: 409});
       assert.equal(db.get('baseline', id), undefined);
       assert.equal(calls(), 0);
     } else {
@@ -1009,6 +1011,7 @@ test('只读任务只在已有检查证据时补齐无变更说明，且不重�
       const summary = '已静态核对，未修改文件';
       const reason = 'echo verify 已成功运行，任务只需核对。';
       let repairCalls = 0;
+      const commitResults: unknown[] = [];
       const {db, runGit, service, execution} = gitFixture(t, async request => {
         const {messages, diagnosticContext} = request;
         if (diagnosticContext?.purpose === 'reply-field-repair') {
@@ -1042,6 +1045,8 @@ test('只读任务只在已有检查证据时补齐无变更说明，且不重�
         return {kind: 'tools', message: {role: 'assistant', content: null, tool_calls: [
           {id: 'verify', type: 'function', function: {name: 'shell', arguments: JSON.stringify({command: 'echo verify', reason: check})}}
         ]}};
+      }, (_, entry, details) => {
+        if (entry.step === 'exec/1/r1_verify/commit' && details?.result !== undefined) commitResults.push(details.result);
       });
       runGit('init', '-q');
       runGit('commit', '--allow-empty', '-m', 'Baseline');
@@ -1060,6 +1065,7 @@ test('只读任务只在已有检查证据时补齐无变更说明，且不重�
       assert.equal(repairCalls, scenario === 'no evidence' ? 0 : 1);
       const key = `${runId}/exec/1/r1_verify`;
       assert.equal(db.get('value', `${key}/commit`), scenario === 'repaired' ? db.get('value', `${key}/base`) : undefined);
+      assert.deepEqual(commitResults, scenario === 'repaired' ? [{commit: db.get('value', `${key}/base`), summary, checks: [check]}] : []);
       assert.equal(db.get<{noChangeReason: string}>('value', `${runId}/reply/exec/1/r1_verify`)?.noChangeReason,
         scenario === 'repaired' ? reason : undefined);
       assert.equal(Object.keys(db.get('value', `${key}/evidence`) ?? {}).length, scenario === 'no evidence' ? 0 : 1);
@@ -1070,13 +1076,23 @@ test('只读任务只在已有检查证据时补齐无变更说明，且不重�
   }
 });
 
-test('执行在旧 HTTP 524 和审查 HTTP 400 后从检查点继续，保留工具结果与合入提交', async t => {
+for (const shutdown of [false, true]) test(shutdown
+  ? '执行重启后须明确续跑丢失结果的模型请求，并兼容旧版中断检查点'
+  : '执行在旧 HTTP 524 和审查 HTTP 400 后从检查点继续，保留工具结果与合入提交', {timeout: 10_000}, async t => {
   const root = realpathSync.native(folder(t));
   const logs: LogEntry[] = [];
-  const db = new Records(':memory:', (_, entry) => logs.push(entry));
+  const commitResults: unknown[] = [];
+  const dbPath = shutdown ? join(folder(t), 'run.sqlite') : ':memory:';
+  const open = () => new Records(dbPath, (_, entry, details) => {
+    logs.push(entry);
+    if (entry.step === 'exec/1/r1_page/commit' && details?.result) commitResults.push(details.result);
+  });
+  let db = open();
   git(root, ['init', '-q']);
   git(root, ['commit', '--allow-empty', '-m', 'Baseline']);
   let planning = 0, requestsAfterTool = 0, inspections = 0;
+  let markLaunched!: () => void;
+  const launched = new Promise<void>(resolve => { markLaunched = resolve; });
   const model: Complete = async ({messages, diagnosticContext}) => {
     const step = String(diagnosticContext?.stepKey).split('/').at(-1);
     if (step === 'plan') {
@@ -1099,7 +1115,13 @@ test('执行在旧 HTTP 524 和审查 HTTP 400 后从检查点继续，保留工
       ]
     }};
     assert.match(String(messages.at(-1)?.content), /verify/);
-    if (++requestsAfterTool === 1) throw new CompletionError('transport', 'DeepSeek HTTP 524');
+    if (++requestsAfterTool === 1) {
+      if (shutdown) {
+        markLaunched();
+        return new Promise<Completion>(() => {});
+      }
+      throw new CompletionError('transport', 'DeepSeek HTTP 524');
+    }
     return reply({summary: '页面已写入', checks: ['文件存在']});
   };
   let service = new Service(db, model);
@@ -1114,13 +1136,45 @@ test('执行在旧 HTTP 524 和审查 HTTP 400 后从检查点继续，保留工
   assert.equal((await wait(service, runId)).status, 'waiting');
   const [approval] = service.questions(runId);
   service.answer(runId, approval.id, {allow: true});
-  const failed = await wait(service, runId);
-  assert.equal(failed.status, 'failed');
-  assert.equal(failed.error, 'DeepSeek HTTP 524');
-  assert.equal(service.canResumeExecution(failed), true);
-  assert.equal(failed.mergedCommit, undefined);
-  service = new Service(db, model);
-  await service.resume(runId);
+  if (shutdown) {
+    await launched;
+    const key = `${runId}/exec/1/r1_page`;
+    const before = db.get<RunSnapshot>('host', key)!;
+    assert.equal(before.tasks[0].state, 'model');
+    assert.equal(before.toolResults.length, 2);
+    db.db.close();
+    db = open();
+    service = new Service(db, model);
+    service.recover();
+    const interrupted = await wait(service, runId);
+    assert.equal(interrupted.status, 'interrupted');
+    assert.equal(interrupted.round, 1);
+    assert.equal(requestsAfterTool, 1);
+    assert.equal(service.runView(runId).canResume, true);
+    assert.equal(service.runView(runId).resumeRequiresConfirmation, true);
+    const {interruptionReason, ...legacy} = db.get<RunSnapshot>('host', key)!;
+    assert.equal(interruptionReason, 'model-result-missing');
+    assert.equal(legacy.error, '未找到已持久化的模型结果。不自动重发；重新请求可能重复计费。');
+    assert.deepEqual(legacy.toolResults, before.toolResults);
+    db.put('host', key, legacy);
+    service = new Service(db, model);
+    service.recover();
+    assert.equal(service.runView(runId).resumeRequiresConfirmation, true);
+    assert.equal(requestsAfterTool, 1);
+    const resumed = await Promise.allSettled([service.resume(runId), service.resume(runId)]);
+    assert.equal(resumed[0].status, 'fulfilled');
+    assert.equal(resumed[1].status, 'rejected');
+    if (resumed[1].status === 'rejected') assert.equal(resumed[1].reason.status, 409);
+  } else {
+    const failed = await wait(service, runId);
+    assert.equal(failed.status, 'failed');
+    assert.equal(failed.error, 'DeepSeek HTTP 524');
+    assert.equal(service.canResumeExecution(failed), true);
+    assert.equal(service.runView(runId).resumeRequiresConfirmation, undefined);
+    assert.equal(failed.mergedCommit, undefined);
+    service = new Service(db, model);
+    await service.resume(runId);
+  }
   const failedReview = await wait(service, runId);
   assert.equal(failedReview.phase, 'merged_pending_review');
   assert.ok(failedReview.mergedCommit);
@@ -1140,6 +1194,7 @@ test('执行在旧 HTTP 524 和审查 HTTP 400 后从检查点继续，保留工
   assert.equal(readFileSync(join(root, 'hello.html'), 'utf8'), 'hello world');
   assert.equal(logs.filter(entry => entry.kind === 'tool' && entry.tool === 'shell' && entry.state === 'done').length, 1);
   assert.equal(service.canResumeExecution(done), false);
+  assert.deepEqual(commitResults, [{commit: db.get('value', `${runId}/exec/1/r1_page/commit`), summary: '页面已写入', checks: ['文件存在']}]);
 });
 
 test('历史返工任务从 prompt 补齐职责并续跑，非阻塞建议不触发下一轮', async t => {
@@ -1213,7 +1268,11 @@ test('历史返工任务从 prompt 补齐职责并续跑，非阻塞建议不触
 });
 
 test('执行各阶段保留完整规格、任务依赖、验收来源及审查证据，并在工具往返和修复中传递预算', {timeout: 10_000}, async t => {
-  const root = realpathSync.native(folder(t)), db = new Records(':memory:');
+  const root = realpathSync.native(folder(t)), dbPath = join(folder(t), 'run.sqlite');
+  const diagnostics: {entry: LogEntry; result: unknown}[] = [];
+  const db = new Records(dbPath, (_, entry, details) => {
+    if (entry.kind === 'effect' && details?.result !== undefined) diagnostics.push({entry, result: details.result});
+  });
   git(root, ['init', '-q', '-b', 'main']);
   writeFileSync(join(root, 'page.txt'), '原始内容\n');
   git(root, ['add', 'page.txt']);
@@ -1230,7 +1289,7 @@ test('执行各阶段保留完整规格、任务依赖、验收来源及审查�
   const evidence = (check: string) => `核对 page.txt 和 details.txt：${check}`;
   const write = (path: string, content: string): Completion => ({kind: 'tools', message: {role: 'assistant', content: null,
     tool_calls: [{id: 'write', type: 'function', function: {name: 'write_file', arguments: JSON.stringify({path, content})}}]}});
-  const doneWriting = (key: string) => reply({summary: `完成 ${key}`, checks: [`验收 ${key}`]});
+  const doneWriting = (key: string) => reply({summary: `完成 ${key}`, checks: [`验收 ${key}`, `复核 ${key}`], privateField: "不得公开"});
   const normal: Complete = async ({messages, modelOptions, diagnosticContext}) => {
     const key = diagnosticContext?.stepKey;
     assert.ok(typeof key === 'string');
@@ -1245,7 +1304,7 @@ test('执行各阶段保留完整规格、任务依赖、验收来源及审查�
       assertExecutionPlanning(system);
       if (input.round === 1) return reply({checks, tasks: [task('left'), task('right'), task('details', ['left'])]});
       assert.match(system, /只分派解决审查阻塞项所需的工作.*不重做无关交付/);
-      assert.deepEqual(input.feedback.issues, ['正文缺少结尾']);
+      assert.deepEqual(input.feedback.issues, ['正文缺少结尾', '未通过或未验证：' + checks[0]]);
       assert.deepEqual(input.required.slice(0, checks.length), checks);
       return reply({checks: [checks[0]], tasks: [task('repair')]});
     }
@@ -1257,13 +1316,13 @@ test('执行各阶段保留完整规格、任务依赖、验收来源及审查�
       assert.deepEqual(input.checks.slice(0, checks.length), checks);
       assert.equal(input.entries.length, input.round === 1 ? 3 : 1);
       for (const entry of input.entries) for (const check of entry.checks) assert.ok(input.checks.includes(`${entry.id}: ${check}`));
-      return reply({summary: ['已合入。', ...input.checks].join('\n')});
+      return reply({summary: ['已合入。', ...input.checks].join('\n'), privateField: '私有汇总字段'});
     }
     if (step === 'inspection') {
       assert.deepEqual(input.checks.slice(0, checks.length), checks);
       for (const check of input.checks) assert.ok(input.summary.includes(check));
-      return reply({items: input.checks.map((check: string) => ({check, passed: true, evidence: evidence(check)})),
-        issues: input.round === 1 ? ['正文缺少结尾'] : [], suggestions: [], noTestsReason: '静态文本，无测试命令；已核对两个文件差异。'});
+      return reply({items: input.checks.map((check: string) => ({check, passed: input.round !== 1 || check !== checks[0], evidence: evidence(check), privateField: '私有验收字段'})),
+        issues: input.round === 1 ? ['正文缺少结尾'] : [], suggestions: ['可改进格式'], noTestsReason: '静态文本，无测试命令；已核对两个文件差异。', privateField: '私有审查字段'});
     }
     assert.ok(['r1_left', 'r1_right', 'r1_details', 'r2_repair'].includes(step), `Unexpected execution step: ${key}`);
     const id = step.replace(/^r\d+_/, '');
@@ -1323,9 +1382,109 @@ test('执行各阶段保留完整规格、任务依赖、验收来源及审查�
     db.db.close();
     for (const dir of new Set(dirs)) rmSync(dir, {recursive: true, force: true});
   });
+  const confirmed = new Map<string, string>();
+  const mergedRounds = new Set<number>();
+  const pendingReviews = new Set<number>();
+  const put = db.put.bind(db);
+  t.mock.method(db, 'put', (bucket: string, id: string, value: unknown) => {
+    const merge = bucket === 'value' && /^exec\/(\d+)\/merged$/.exec(id.slice(runId.length + 1));
+    if (merge) {
+      const round = Number(merge[1]);
+      const {summary} = db.get<{summary: string}>('value', `${runId}/reply/exec/${round}/summary`)!;
+      const before = service.graphView(runId);
+      assert.equal(before.mergeResults?.[round], undefined);
+      put(bucket, id, value);
+      const after = service.graphView(runId);
+      assert.equal(after.revision, before.revision);
+      assert.deepEqual(after.mergeResults?.[round], {commit: value, summary});
+      mergedRounds.add(round);
+      return;
+    }
+    const inspection = bucket === 'value' && /^reply\/exec\/(\d+)\/inspection$/.exec(id.slice(runId.length + 1));
+    if (inspection) {
+      put(bucket, id, value);
+      const round = Number(inspection[1]);
+      assert.ok(service.graphView(runId).mergeResults?.[round]);
+      assert.equal(service.graphView(runId).reviewResults?.[round], undefined);
+      pendingReviews.add(round);
+      return;
+    }
+    const match = bucket === 'value' && /^exec\/(\d+)\/(r\d+_\w+)\/commit$/.exec(id.slice(runId.length + 1));
+    if (!match) return put(bucket, id, value);
+    const [, round, taskId] = match;
+    const key = `exec/${round}/${taskId}`;
+    assert.ok(db.get('value', `${runId}/reply/${key}`));
+    assert.ok(!diagnostics.some(log => log.entry.step === `${key}/commit`));
+    const before = service.graphView(runId);
+    assert.equal(before.nodes.find(node => node.id === taskId)?.state, 'done');
+    assert.equal(before.taskResults?.[Number(round)]?.[taskId], undefined);
+    put(bucket, id, value);
+    assert.equal(typeof value, 'string');
+    confirmed.set(key, String(value));
+    const after = service.graphView(runId);
+    assert.equal(after.revision, before.revision);
+    assert.deepEqual(after.taskResults?.[Number(round)]?.[taskId], {
+      commit: value, summary: `完成 ${key}`, checks: [`验收 ${key}`, `复核 ${key}`]
+    });
+  });
   const done = await wait(service, runId);
   assert.equal(done.phase, 'delivered', done.error);
   assert.equal(done.round, 2);
+  const expected = (round: number, taskIds: string[]) => Object.fromEntries(taskIds.map(taskId => {
+    const key = `exec/${round}/${taskId}`;
+    const commit = confirmed.get(key);
+    assert.match(commit ?? '', /^[a-f0-9]{40,64}$/);
+    return [taskId, {commit, summary: `完成 ${key}`, checks: [`验收 ${key}`, `复核 ${key}`]}];
+  }));
+  const expectedResults = {1: expected(1, ['r1_left', 'r1_right', 'r1_details']), 2: expected(2, ['r2_repair'])};
+  assert.equal(diagnostics.length, confirmed.size);
+  for (const [key, commit] of confirmed) {
+    const matches = diagnostics.filter(log => log.entry.step === `${key}/commit`);
+    assert.equal(matches.length, 1);
+    assert.equal(matches[0].entry.round, Number(key.split('/')[1]));
+    assert.equal(matches[0].entry.state, 'done');
+    assert.deepEqual(matches[0].result, {commit, summary: `完成 ${key}`, checks: [`验收 ${key}`, `复核 ${key}`]});
+  }
+  const commitLogs: LogEntry[] = [];
+  for (let after = 0;;) {
+    const page = service.logs(runId, String(after));
+    commitLogs.push(...page.entries.filter(entry => entry.step?.endsWith('/commit') && confirmed.has(entry.step.slice(0, -'/commit'.length)) &&
+      entry.kind === 'effect' && entry.state === 'done'));
+    if (!page.more) break;
+    after = page.entries.at(-1)!.id;
+  }
+  assert.equal(commitLogs.length, confirmed.size);
+  assert.doesNotMatch(JSON.stringify(commitLogs), /"result"|"commit"|"summary"|"checks"/);
+  const reloaded = new Records(dbPath);
+  try {
+    const history = new Service(reloaded, async () => { throw new Error('读取历史不调用模型'); });
+    const readResults = () => JSON.parse(JSON.stringify(history.graphView(runId).taskResults));
+    assert.deepEqual(readResults(), expectedResults);
+    assert.deepEqual([...mergedRounds], [1, 2]);
+    assert.deepEqual([...pendingReviews], [1, 2]);
+    const {mergeResults, reviewResults} = history.graphView(runId);
+    assert.deepEqual(Object.keys(reviewResults ?? {}), ['1', '2']);
+    assert.ok(!Object.hasOwn(history.runView(runId), 'reviewResults'));
+    assert.notEqual(mergeResults?.[1].commit, mergeResults?.[2].commit);
+    for (const round of [1, 2]) {
+      const saved = reviewResults![round];
+      const expectedCommit = db.get('value', `${runId}/exec/${round}/merged`);
+      const expectedChecks = mergeResults![round].summary.split('\n').slice(1);
+      assert.deepEqual(saved, {
+        reviewedCommit: expectedCommit, verdict: round === 1 ? 'failed' : 'passed',
+        items: expectedChecks.map(check => ({check, passed: round !== 1 || check !== checks[0], evidence: evidence(check)})),
+        issues: round === 1 ? ['正文缺少结尾', '未通过或未验证：' + checks[0]] : [],
+        suggestions: ['可改进格式'], noTestsReason: '静态文本，无测试命令；已核对两个文件差异。'
+      });
+    }
+
+    reloaded.db.prepare("DELETE FROM run_records WHERE bucket = 'value' AND id = ?").run(`${runId}/exec/1/r1_left/commit`);
+    reloaded.put('value', `${runId}/reply/exec/1/r1_right`, {summary: '', checks: ['无效历史回复']});
+    assert.deepEqual(readResults(), {1: {r1_details: expectedResults[1].r1_details}, 2: expectedResults[2]});
+  } finally {
+    reloaded.db.close();
+  }
+
   assert.deepEqual(calls.filter(key => /\/(plan|summary|inspection)$/.test(key)), [
     'exec/1/plan', 'exec/1/summary', 'exec/1/inspection',
     'exec/2/plan', 'exec/2/summary', 'exec/2/inspection'
@@ -1551,4 +1710,30 @@ test('手动交接使用指定图版本，任务列表折叠子运行并保留�
   assert.deepEqual(restarted.tasks(), []);
   assert.equal(restarted.run('standalone').status, 'cancelled');
   await assert.rejects(restarted.resume('standalone'), /任务已删除/);
+});
+
+test('提交操作失败或结果写入失败时不生成成功诊断', async t => {
+  const diagnostics: {entry: LogEntry; details?: RunLogDetails}[] = [];
+  const db = new Records(':memory:', (_, entry, details) => diagnostics.push({entry, details}));
+  t.after(() => db.db.close());
+  const service = new Service(db, async () => assert.fail('不应调用模型'));
+  const {workspaceId} = service.bind(folder(t));
+  const id = 'commit-diagnostics', graph = defaults('execution');
+  db.put('run', id, {id, workspaceId, kind: 'execution', graphVersion: 'execution-default',
+    status: 'running', phase: 'executing', round: 1, revision: 1, graph, states: {}, input: {}});
+  db.put('template', id, graph);
+  const context = new Context(service, id);
+  const commit = 'a'.repeat(40);
+  const doneDetails = () => assert.fail('失败时不应构造成功诊断');
+  await assert.rejects(context.effect('exec/1/git-error/commit', () => { throw new Error('Git 提交失败'); }, doneDetails), /Git 提交失败/);
+  const key = 'exec/1/save-error/commit';
+  const put = db.put.bind(db);
+  t.mock.method(db, 'put', (bucket: string, recordId: string, value: unknown) => {
+    if (bucket === 'value' && recordId === `${id}/${key}`) throw new Error('模拟提交记录写入失败');
+    put(bucket, recordId, value);
+  });
+  await assert.rejects(context.effect(key, () => commit, doneDetails), /已启动的操作无法保存结果/);
+  assert.equal(context.value(key), undefined);
+  assert.deepEqual(diagnostics.map(({entry}) => entry.state), ['started', 'failed', 'started']);
+  assert.ok(diagnostics.every(({details}) => details === undefined));
 });

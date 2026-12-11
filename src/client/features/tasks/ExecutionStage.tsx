@@ -16,6 +16,8 @@ import PanelResize from './PanelResize';
 import CanvasNodes from './CanvasNodes';
 import ExecutionQuestions from './ExecutionQuestions';
 import NodeReport from './NodeReport';
+import ExecutionNodeResult from './ExecutionNodeResult';
+import ExecutionResumeButton from './ExecutionResumeButton';
 import WorkflowNodeFields from './WorkflowNodeFields';
 import {addExecutor, copyRuntimeGraph, fromVersion, validateDraft, type Draft} from './workflowDraft';
 import {readRuntimeLayout, runtimeLayoutKey, saveRuntimeLayout} from './runtimeLayout';
@@ -112,7 +114,7 @@ function build(snapshot: Snapshot, reviews: Record<number, Review>, round: numbe
         const y = row * rowHeight;
         const agent = agents.get(node.agentId ?? '');
         const waiting = current ? snapshot.questions.filter(question => (question.agentId ?? question.taskId) === node.id).length : 0;
-        const review = reviews[round];
+        const review = runtime.reviewResults?.[round] ?? reviews[round];
         const state = draft ? 'draft' : node.kind === 'planner' && pool.length ? 'done'
             : node.kind === 'planner' && current && observed.has(node.id) && node.state === 'active' && run.status === 'failed' ? 'failed'
             : node.kind === 'review' && review ? review.verdict
@@ -620,6 +622,8 @@ export default function ExecutionStage({runId, live, workspacePath, visible = tr
                         {!editingDraft && <div><dt>轮次</dt><dd>第 {selectedNode.data.round ?? run?.round} 轮</dd></div>}
                         <div><dt>依赖</dt><dd>{dependencyText(selectedNode.id, built.edges, built.nodes)}</dd></div>
                     </dl>
+                    {!editingDraft && <ExecutionNodeResult graph={snapshot?.graph} round={activeRound}
+                        kind={selectedNode.data.kind} nodeId={selectedNode.id}/>}
                     {diagram && <WorkflowNodeFields diagram={diagram} selection={selected} disabled={busy}
                         onSelect={id => {
                             if (id && !nodes.some(node => node.id === id)) updateDraft(current => current);
@@ -665,8 +669,7 @@ export default function ExecutionStage({runId, live, workspacePath, visible = tr
             {run && (active(run) || run.canResume) && <footer className="exec-detail-foot">
                     {run && active(run) && <button type="button" className="tasks-ghost" disabled={busy}
                         onClick={() => { if (window.confirm('取消会停止后续调度，已合入的文件保留。确认取消？')) void perform(() => api.cancel(runId)); }}>取消运行</button>}
-                    {run?.canResume && <button type="button" className="tasks-primary" disabled={busy}
-                        onClick={() => void perform(() => api.resume(runId))}>继续执行</button>}
+                    <ExecutionResumeButton run={run} busy={busy} perform={perform}/>
             </footer>}
             </aside>
         </div> : <DeliveryResult snapshot={live.snapshot} workspacePath={workspacePath} onBackToGraph={() => setView('graph')}/>}

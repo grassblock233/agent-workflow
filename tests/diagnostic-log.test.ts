@@ -228,3 +228,21 @@ test('startup failures emit a fatal record and keep Node exit status', () => {
     assert.match(child.stderr, /PORT 必须/);
   } finally { rmSync(root, {recursive: true, force: true}); }
 });
+
+test('任务提交交接结果在终端与诊断文件一致，保留验收顺序并脱敏', () => {
+  const root = mkdtempSync(join(tmpdir(), 'weave-diagnostics-'));
+  const captures: Buffer[] = [];
+  const logger = new DiagnosticLog(join(root, 'weave.sqlite'), ['fixture-secret'], bytes => captures.push(bytes));
+  try {
+    const commit = '0123456789abcdef'.repeat(4);
+    logger.runEvent('run-1', {id: 1, time: new Date().toISOString(), kind: 'effect', state: 'done',
+      title: '完成工作区操作', phase: 'executing', round: 2, step: 'exec/2/r2_task/commit'},
+      {result: {commit, summary: '修改页面\nfixture-secret', checks: ['第一项验收', '第二项验收 token=unlisted-token']}});
+    const text = Buffer.concat(captures).toString('utf8');
+    assert.match(text, /runId=run-1 step=exec\/2\/r2_task\/commit/);
+    assert.ok(text.includes(commit));
+    assert.match(text, /修改页面[\s\S]*\[REDACTED\][\s\S]*第一项验收[\s\S]*第二项验收 token=\[REDACTED\]/);
+    assert.doesNotMatch(text, /fixture-secret|unlisted-token/);
+    assert.equal(readFileSync(join(logger.root, readdirSync(logger.root)[0]), 'utf8'), text);
+  } finally { rmSync(root, {recursive: true, force: true}); }
+});

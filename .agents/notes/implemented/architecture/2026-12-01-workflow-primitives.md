@@ -4,11 +4,11 @@ Status: implemented
 
 ## Problem
 
-既有规划流程的[模型模块](../../../../src/server/model.ts)既组装 PM 与编排器的提示词、图片和业务上下文，又发送 DeepSeek 请求、解析流并校验最终 JSON。它把非 `stop` 的结束原因视为失败，无法把正常的工具请求交给宿主。[任务引擎](../../../../src/server/engine.ts)则在固定的 PM → 编排器循环里同时决定下一阶段、处理模型输出、保存中间结果和选择重试起点。若把主持人、讨论者和人工等待也塞入这个循环，每增加一种流程，都要修改正在保护取消、重试和保存语义的同一段代码。
+已移除的旧规划模型模块曾同时组装 PM 与编排器的提示词、图片和业务上下文，发送 DeepSeek 请求、解析流并校验最终 JSON。它把非 `stop` 的结束原因视为失败，无法把正常的工具请求交给宿主。已移除的旧任务引擎则在固定的 PM → 编排器循环里同时决定下一阶段、处理模型输出、保存中间结果和选择重试起点。移除记录见[集中预设提示词并移除旧分析栈](2026-12-07-agent-prompt-presets-and-legacy-cleanup.md)。若把主持人、讨论者和人工等待也塞入这个循环，每增加一种流程，都要修改正在保护取消、重试和保存语义的同一段代码。
 
 ## Decision
 
-[TypeScript 工作流模块](../../../../src/server/workflow/index.ts)提供 Agent 和控制节点、图调度、宿主工具及受信适配器使用的外部工具请求。上层声明结果连线、输入映射和结束条件；底层不内置主持人、不解释业务完成门禁，也不执行工作区命令。[后端设计](../../../../docs/backend/backend-design.md) §5 维护宿主契约。[后端分层决定](2026-12-06-backend-layer-boundaries.md)明确宿主依赖模型调用契约，DeepSeek 实现在基础设施层。
+[TypeScript 工作流模块](../../../../src/server/workflow/index.ts)提供 Agent 和控制节点、图调度、宿主工具及受信适配器使用的外部工具请求。上层声明结果连线、输入映射和结束条件；底层不内置主持人、不解释业务完成门禁，也不执行工作区命令。[后端 API 参考](../../../../docs/backend/api.md) §6 维护宿主契约。[后端分层决定](2026-12-06-backend-layer-boundaries.md)明确宿主依赖模型调用契约，DeepSeek 实现在基础设施层。
 
 ### 提交、权限与恢复
 
@@ -20,7 +20,7 @@ Status: implemented
 
 ### 上层边界
 
-[多 Agent 讨论式设计规格提案](../../rejected/feature/2026-11-29-multi-agent-design-spec-workflow.md)原拟定义主持人、讨论规则及正式规格发布门禁；[工作区持久化与可编辑产物提案](../../rejected/feature/2026-12-01-weave-persistence-and-editable-artifacts.md)原拟定义目录授权、文件布局及恢复体验。两篇提案均已关闭。上层行为分别由[需求分析工作流](2026-12-01-requirements-discussion-workflow.md)、[任务执行工作流](2026-12-01-task-execution-workflow.md)及[原生 Shell 授权边界](2026-12-01-native-shell-approval.md)负责，底层 `end` 不会写出正式规格。现有画布、任务审查、覆盖率页面和文档规范笔记与此运行时决策无关。
+[多 Agent 讨论式设计规格提案](../../rejected/feature/2026-11-29-multi-agent-design-spec-workflow.md)原拟定义主持人、讨论规则及正式规格发布门禁；[工作区持久化与可编辑产物提案](../../rejected/feature/2026-12-01-weave-persistence-and-editable-artifacts.md)原拟定义目录授权、文件布局及恢复体验。两篇提案均已关闭。上层行为分别由[需求分析工作流](2026-12-01-requirements-discussion-workflow.md)、[任务执行工作流](2026-12-01-task-execution-workflow.md)及[原生 Shell 授权边界](2026-12-01-native-shell-approval.md)负责，底层 `end` 不会写出正式规格。现有任务工作区、任务审查和文档规范笔记与此运行时决策无关。
 
 ## Alternatives considered
 
@@ -38,4 +38,4 @@ Status: implemented
 
 ## Verification
 
-`node --import tsx tests/workflow-primitives.test.ts` 使用假模型和内存存储检查流式拼接、路由映射、工具授权与重放、并行与问答、持久化失败和取消。本次仅进行基础单元验收；真实模型、业务发布和工作区接入不在此验证范围。
+`npm test` 中的 `tests/workflow-primitives.test.ts` 使用假模型和内存存储检查流式拼接、路由映射、工具授权与重放、并行与问答、持久化失败和取消。真实模型、业务发布和工作区接入不在单元测试的覆盖范围。

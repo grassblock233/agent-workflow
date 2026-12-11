@@ -12,8 +12,6 @@ Status: implemented
 
 中转站必须提供 SSE 流式响应、`response_format: {"type":"json_object"}` 和 `tools`/`tool_calls`。宿主按 `finish_reason` 区分 `stop` 与 `tool_calls`，缺少结束标记或长度截断都不会被当作正常结果。
 
-旧版 PM/编排路径（[model.ts](../../../../src/server/model.ts)、[engine.ts](../../../../src/server/engine.ts)）仍硬编码 `deepseek-flash`。该路径当前入口未挂载，本次未迁移，复活它时要一并接入 `DEEPSEEK_MODEL`。
-
 ## Alternatives considered
 
 - 直接把源码里的 `deepseek-flash` 换成该中转站的模型 ID：改动最小，但把一家供应商的命名固化进源码，换站要再改代码，默认值也偏离官方 API。
@@ -21,8 +19,8 @@ Status: implemented
 
 ## Testing
 
-用中转站真实端点按客户端的请求形态验证：JSON 模式返回 `finish_reason: stop`，带工具时返回 `tool_calls`，两种流都以 `[DONE]` 结束。`npx tsc --noEmit` 与 `npm test`（66 项）通过。没有覆盖真实中转站的端到端用例，真实运行仍由维护者用自己的 `.env` 检查。
+真实中转站按客户端请求形态返回 `finish_reason: stop` 或 `tool_calls`，两种流都以 `[DONE]` 结束；该行为由维护者用自己的 `.env` 验收。`npx tsc --noEmit` 与 `npm test` 覆盖配置解析、模型适配和 JSON 模式，默认套件不包含真实中转站端到端用例。
 
 ## Consequences
 
-换地址或换模型只改 `.env`，不用重编。代价是模型 ID 不再受类型约束，写错要等首个请求返回 404/400 才暴露，因此 `.env.example` 必须写明"完整 URL"与"模型 ID 由供应商决定"。默认值仍是官方 `deepseek-flash`，官方部署行为不变。
+换地址或换模型只改 `.env`，不用重编。代价是模型 ID 不再受类型约束，写错要等首个请求返回 404/400 才暴露，因此 `.env.example` 必须写明"完整 URL"与"模型 ID 由供应商决定"。默认值仍是官方 `deepseek-flash`，官方部署行为不变。旧 PM/编排路径已移除，`DEEPSEEK_MODEL` 只影响当前分析/执行适配器。

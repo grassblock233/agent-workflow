@@ -5,6 +5,7 @@ import { insist, obj, list, str, texts, ident, Wait, Interrupted, message, type 
 import {analysisPrompts, executionPrompts} from './agent-prompts.ts';
 import type { Json } from '../workflow/index.ts';
 import {validQuestions} from '../../shared/conversation.ts';
+import type { ReviewResult } from '../../shared/execution-results.ts';
 import { array, bool, field, object, ReplyFieldError, text } from './reply-contract.ts';
 
 const textField = <K extends string>(key: K) => (raw: Record<string, unknown>) => ({[key]: text(raw[key], key)}) as Record<K, string>;
@@ -280,6 +281,10 @@ function requiredTexts(value: unknown, path: string) {
   return values;
 }
 
+export function executionResultFields(raw: Record<string, unknown>) {
+  return {summary: text(raw.summary, 'summary'), checks: requiredTexts(raw.checks, 'checks')};
+}
+
 function plannedFields(raw: Record<string, unknown>, preset: boolean) {
   const checks = requiredTexts(raw.checks, 'checks');
   const tasks = preset ? [] : array(raw.tasks, 'tasks', plannedTask);
@@ -470,6 +475,7 @@ export async function execution(c: Context) {
         const key = k + '/' + t.id,
           dir = await prepare(c, key, base, t.deps.map(id => results.get(id)!.commit));
         const before = c.value<string>(key + '/base') ?? c.keep(key + '/base', head(dir));
+        const hasEvidence = () => c.value(key + '/inspected') || c.value(key + '/evidence');
         const reply = await c.model(key, t.id, executionPrompts.execute, {
           ...common,
           task: t.task,
@@ -480,26 +486,21 @@ export async function execution(c: Context) {
           write: true
         }, 'execute', raw => {
           const unchanged = (c.value<string>(key + '/commit') ?? head(dir)) === before && clean(dir);
-          if (unchanged) insist(c.value(key + '/inspected') || c.value(key + '/evidence'),
+          if (unchanged) insist(hasEvidence(),
             '任务没有变更或可验证的无变更说明：' + t.id);
           const noChangeReason = optionalText(raw.noChangeReason, 'noChangeReason') || c.value<string>(key + '/no-change-reason');
           if (unchanged) field(noChangeReason, 'noChangeReason', '任务未提供可复核的 noChangeReason', raw.noChangeReason);
-          return {summary: text(raw.summary, 'summary'), checks: requiredTexts(raw.checks, 'checks'), noChangeReason};
+          return {...executionResultFields(raw), noChangeReason};
         });
-        const {summary, checks: added} = reply,
-          commit = await c.effect(key + '/commit', () => commitWork(dir));
+        const {summary, checks, noChangeReason} = reply;
+        const result = (commit: string) => ({commit, summary, checks});
+        const commit = await c.effect(key + '/commit', () => commitWork(dir), saved =>
+          saved !== before || (hasEvidence() && noChangeReason) ? {result: result(saved)} : undefined);
         if (commit === before) {
-          insist(c.value(key + '/inspected') || c.value(key + '/evidence'), '任务没有变更或可验证的无变更说明：' + t.id);
-          insist(reply.noChangeReason, '任务未提供可复核的 noChangeReason：' + t.id);
+          insist(hasEvidence(), '任务没有变更或可验证的无变更说明：' + t.id);
+          insist(noChangeReason, '任务未提供可复核的 noChangeReason：' + t.id);
         }
-        return {
-          id: t.id,
-          result: {
-            commit,
-            checks: added,
-            summary
-          }
-        };
+        return {id: t.id, result: result(commit)};
       }));
       const errors = completed.filter(x => x.status === 'rejected');
       if (errors.length) throw (errors.find(x => !(x.reason instanceof Wait)) ?? errors[0]).reason;
@@ -572,10 +573,15 @@ export async function execution(c: Context) {
       issues,
       evidence,
       noTestsReason
-    };
-    if (c.r.round === round) c.update(r => {
-      r.review = {...review, suggestions};
-    });
+    } as const;
+    if (c.r.round === round) {
+      const result: ReviewResult = {reviewedCommit: commit, verdict: review.verdict, items: rows, issues, suggestions,
+        ...(noTestsReason ? {noTestsReason} : {})};
+      c.update(r => {
+        r.review = {...review, suggestions};
+        r.reviewResults = {...r.reviewResults, [round]: result};
+      });
+    }
     if (!issues.length) {
       await alignment(c, k + '/deliver', initial.branch, commit);
       c.recordDelivery(k + '/deliver', commit);

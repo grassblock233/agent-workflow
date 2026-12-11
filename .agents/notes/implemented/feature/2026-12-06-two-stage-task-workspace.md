@@ -16,7 +16,7 @@ Status: implemented
 
 [首次空提交授权](../bug-fix/2026-12-06-git-workspace-readiness.md)是执行准备中的业务问题，不是工具授权。已打开的任务共用执行快照，在任一阶段识别当前执行的 `git-baseline/empty-commit` 待答问题；确认框只提交「同意」或「拒绝」，暂缓不作答。快照来自待答接口而非日志，以便刷新后仍可处理，也不会把历史事件当成新请求。仅在画布内显示会漏掉仍停在讨论页的自动交接；全局弹窗会打断无关任务，因此将提示限定在当前任务内。
 
-[应用入口](../../../../src/client/app/main.tsx)只挂载[任务工作区](../../../../src/client/features/tasks/)，不再提供旧工作台的回退链接。页面职责与验收标准见[前端体验规划](../../../../docs/frontend-experience-plan.md)。
+[应用入口](../../../../src/client/app/main.tsx)只挂载[任务工作区](../../../../src/client/features/tasks/)，不再提供旧工作台的回退链接。页面职责见[前端体验蓝图](2026-12-06-frontend-experience-blueprint.md)，当前流程见[项目核心工作流](../../../../docs/core-workflows.md)。
 
 [统一任务工作区](2026-12-07-task-workspace-only.md)记录迁移退出、旧入口移除及两项能力的最终归属。
 
@@ -30,7 +30,7 @@ Status: implemented
 
 ## Testing
 
-`npx tsc --noEmit` 与 `npm test`（78 项）通过，其中[任务讨论页测试](../../../../tests/tasks-requirements.test.ts)用服务端渲染覆盖主持人点名、决定卡、工具授权和设计规格卡；`vite build` 通过。任务列表的「已完成」依赖交接运行的交付状态，这一条只有真实运行过执行流程的任务才会出现，未写端到端用例。
+`npm run build` 与 `npm test` 覆盖编译、[任务讨论页测试](../../../../tests/tasks-requirements.test.ts)（主持人点名、决定卡、工具授权和设计规格卡）以及任务列表渲染。任务列表的「已完成」依赖交接运行的交付状态，这一条只有真实运行过执行流程的任务才会出现，未写端到端用例。
 
 [首次空提交前端回归测试](../../../../tests/tasks-execution-baseline.test.ts)覆盖问题识别、恢复待答、暂缓、重复提交、错误重试和其他页面已答复。真实 Git 基线的写入和拒绝仍由运行服务测试覆盖。
 

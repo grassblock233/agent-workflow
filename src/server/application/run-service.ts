@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { WorkflowHost, canRetryModelRequest, type RunSnapshot } from '../workflow/host.ts';
+import { WorkflowHost, canRetryModelRequest, canRetryInterruptedModelRequest, missingModelResult, type RunSnapshot } from '../workflow/host.ts';
 import { CompletionError, type Complete } from '../workflow/model.ts';
 import type { Graph, Json, ToolName } from '../workflow/graph.ts';
 import { readSpec, refOf, digest, publish, type Records } from '../infrastructure/storage.ts';
@@ -7,9 +7,9 @@ import { instanceFile, loadVersion, type Version } from '../infrastructure/node-
 import { defaults, validate } from '../runs/diagram.ts';
 import { requireWorktreeRoot, inspectBaseline, detachedBranch, prepareDetached, prepareEmpty, checkRoot, type GitBaseline } from '../infrastructure/worktree.ts';
 import { executeToolRequest, type ToolObserver } from './tool-requests.ts';
-import type { ExecutionModelStage, RunQuestion as Q, ToolScope, WorkflowContext } from '../runs/context.ts';
+import type { EffectDoneDetails, ExecutionModelStage, RunQuestion as Q, ToolScope, WorkflowContext } from '../runs/context.ts';
 import { WorkspaceCatalog } from './workspace-catalog.ts';
-import { analysis, canRecoverPlanReply, execution } from '../runs/workflows.ts';
+import { analysis, canRecoverPlanReply, execution, executionResultFields } from '../runs/workflows.ts';
 import { publicDiscussion } from '../runs/conversation.ts';
 import type { AnalysisConversation } from '../../shared/conversation.ts';
 import {validAnswer, type AnswerDraft, type ChoiceAnswer} from '../../shared/conversation.ts';
@@ -20,10 +20,12 @@ import {hostPrompts} from '../runs/agent-prompts.ts';
 import {logError, type DiagnosticLog} from '../infrastructure/diagnostic-log.ts';
 import type {RunLogDetails} from '../runs/log-types.ts';
 import { modelOutputBudget } from '../config.ts';
-import { object, ReplyFieldError, type ReplyParser } from '../runs/reply-contract.ts';
+import { object, ReplyFieldError, text, type ReplyParser } from '../runs/reply-contract.ts';
+import type {MergeResults, TaskResults} from '../../shared/execution-results.ts';
 
 const baselineEffect = 'git-baseline/write';
 const emptyCommitQuestion = 'git-baseline/empty-commit';
+const isCommitHash = (value: unknown): value is string => typeof value === 'string' && /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(value);
 
 export class Service {
   private host: WorkflowHost;
@@ -75,26 +77,71 @@ export class Service {
 
   runView(id: string) {
     const run = this.availableRun(id);
-    const {graph, states, input, id: runId, gatewayRetries, ...view} = run;
+    const {graph, states, input, id: runId, gatewayRetries, reviewResults, ...view} = run;
+    const interruptedRetries = this.interruptedModelRetries(run);
     return {
       runId,
       ...view,
-      ...(this.canResumeExecution(run) ? {canResume: true} : {}),
+      ...(interruptedRetries || this.gatewayRetries(run) || this.hasRecoverablePlan(run) ? {canResume: true} : {}),
+      ...(interruptedRetries ? {resumeRequiresConfirmation: true} : {}),
       ...(run.kind === 'analysis' ? {conversation: this.analysisConversation(run)} : {})
     };
   }
 
   graphView(id: string) {
     const run = this.availableRun(id);
+    const instances = this.db.prefix<{id: string; agentId: string}>('instance', run.id + '/');
+    const rounds = this.db.get<Record<number, string[]>>('round-nodes', run.id);
     return {
       ...run.graph,
-      instances: this.db.prefix('instance', run.id + '/'),
+      instances,
+      ...(run.kind === 'execution' ? {
+        taskResults: this.taskResults(run, instances),
+        mergeResults: this.mergeResults(run.id, rounds),
+        reviewResults: run.reviewResults ?? {}
+      } : {}),
       graphVersion: run.graphVersion,
       positions: this.db.get('layout', run.id),
-      rounds: this.db.get('round-nodes', run.id),
+      rounds,
       revision: run.revision,
       nodes: run.graph.nodes.map(n => ({...n, state: run.states[n.id] ?? 'pending'}))
     };
+  }
+  private taskResults(run: Run, instances: {id: string; agentId: string}[]): TaskResults {
+    const executorIds = new Set(run.graph.nodes.filter(n => n.kind === 'executor').map(n => n.agentId));
+    const results: TaskResults = {};
+    for (const {id, agentId} of instances) {
+      if (!executorIds.has(agentId) || !id.startsWith(run.id + '/')) continue;
+      const step = id.slice(run.id.length + 1);
+      const match = /^exec\/([1-9]\d*)\/([^/]+)$/.exec(step);
+      if (!match || match[2] !== agentId) continue;
+      const commit = this.db.get<unknown>('value', `${id}/commit`);
+      if (!isCommitHash(commit)) continue;
+      try {
+        const raw = this.db.get<unknown>('value', `${run.id}/reply/${step}`);
+        const result = {commit, ...executionResultFields(object(raw, '$'))};
+        (results[Number(match[1])] ??= Object.create(null))[agentId] = result;
+      } catch (error) {
+        if (!(error instanceof ReplyFieldError)) throw error;
+        // Old or incomplete checkpoints are not confirmed task results.
+      }
+    }
+    return results;
+  }
+  private mergeResults(runId: string, rounds?: Record<number, string[]>): MergeResults {
+    const results: MergeResults = {};
+    for (const round of Object.keys(rounds ?? {}).map(Number)) {
+      const step = `exec/${round}`;
+      const commit = this.db.get<unknown>('value', `${runId}/${step}/merged`);
+      if (!isCommitHash(commit)) continue;
+      try {
+        const raw = object(this.db.get<unknown>('value', `${runId}/reply/${step}/summary`), '$');
+        results[round] = {commit, summary: text(raw.summary, 'summary')};
+      } catch (error) {
+        if (!(error instanceof ReplyFieldError)) throw error;
+      }
+    }
+    return results;
   }
   logs(id: string, after: unknown) {
     const run = this.run(id);
@@ -384,13 +431,14 @@ export class Service {
     await this.driving.get(id);
     const current = this.availableRun(id);
     insist(current.revision === r.revision, '运行状态已改变', 409);
-    const retries = this.gatewayRetries(current);
+    const retries = this.interruptedModelRetries(current) ?? this.gatewayRetries(current);
     insist(retries || this.hasRecoverablePlan(current) || current.kind === 'analysis' && current.status === 'cancelled', '该运行当前无法续跑', 409);
     this.signals.delete(id);
     this.change(id, run => {
       run.status = 'running';
       delete run.error;
       if (retries) run.gatewayRetries = retries;
+      else delete run.gatewayRetries;
     });
     this.schedule(id);
   }
@@ -400,12 +448,19 @@ export class Service {
     const failures = this.db.prefix<RunSnapshot>('host', run.id + '/').filter(canRetryModelRequest);
     return failures.length ? Object.fromEntries(failures.map(checkpoint => [checkpoint.id, checkpoint.revision])) : undefined;
   }
+  private interruptedModelRetries(run: Run) {
+    if (run.kind !== 'execution' || run.status !== 'interrupted' || run.error !== missingModelResult) return undefined;
+    const prefix = `${run.id}/exec/${run.round}/`;
+    const checkpoints = this.db.prefix<RunSnapshot>('host', prefix).filter(checkpoint =>
+      checkpoint.id.startsWith(prefix) && canRetryInterruptedModelRequest(checkpoint));
+    return checkpoints.length ? Object.fromEntries(checkpoints.map(checkpoint => [checkpoint.id, checkpoint.revision])) : undefined;
+  }
   private hasRecoverablePlan(run: Run) {
     if (run.kind !== 'execution' || run.status !== 'failed' || run.phase !== 'repairing' || run.error !== '需要非空文本') return false;
     return canRecoverPlanReply(this.db.get('value', `${run.id}/reply/exec/${run.round}/plan`));
   }
   canResumeExecution(run: Run) {
-    return this.hasRecoverablePlan(run) || this.gatewayRetries(run) !== undefined;
+    return !!(this.interruptedModelRetries(run) || this.gatewayRetries(run) || this.hasRecoverablePlan(run));
   }
   // Re-enter from durable step results. Only unfinished invocations and effects run.
   schedule(id: string) {
@@ -512,8 +567,8 @@ export class Service {
     if (ctx.r.kind==='analysis' && this.host.get(id).status==='cancelled') await this.host.resumeCancelled(id);
     const retryRevision = ctx.r.gatewayRetries?.[id];
     if (retryRevision !== undefined) {
-      await this.host.retryModelRequest(id, retryRevision);
-      ctx.log(`node:retry:${key}:${retryRevision}`, {
+      const retried = await this.host.retryModelRequest(id, retryRevision);
+      if (retried) ctx.log(`node:retry:${key}:${retryRevision}`, {
         kind: 'node', state: 'started', step: key, agentId: a.id, role: a.role, task: a.task, title: '重试失败的模型请求'
       });
       ctx.update(run => { delete run.gatewayRetries?.[id]; });
@@ -523,7 +578,7 @@ export class Service {
       const s = await this.host.advance(id);
       ctx.active();
       if (s.status === 'completed') return obj(s.result!.value);
-      if (s.status === 'interrupted') throw new Interrupted(s.error);
+      if (s.status === 'interrupted') throw new Interrupted(canRetryInterruptedModelRequest(s) ? missingModelResult : s.error);
       if (s.status === 'failed') throw new Fault(422, s.error ?? '模型调用未完成', {cause: this.host.takeFailure(id)});
       insist(s.status === 'waiting', s.error ?? '模型调用未完成');
       let blocked = false;
@@ -659,8 +714,8 @@ export class Context implements WorkflowContext {
   key(k: string) {
     return this.id + '/' + k;
   }
-  log(key: string, fields: LogFields) {
-    appendLog(this.svc.db, this.r, key, fields);
+  log(key: string, fields: LogFields, details?: RunLogDetails) {
+    appendLog(this.svc.db, this.r, key, fields, details);
   }
   active() {
     this.signal.throwIfAborted();
@@ -686,7 +741,7 @@ export class Context implements WorkflowContext {
     this.svc.db.put('value', this.key(key), v);
     return v;
   }
-  async effect<T>(key: string, fn: () => T | Promise<T>): Promise<T> {
+  async effect<T>(key: string, fn: () => T | Promise<T>, doneDetails?: EffectDoneDetails<T>): Promise<T> {
     this.active();
     const v = this.value<T>(key);
     if (v !== undefined) return v;
@@ -708,7 +763,7 @@ export class Context implements WorkflowContext {
     } catch {
       throw new Interrupted('已启动的操作无法保存结果：' + key);
     }
-    if (!toolEffect) this.log('effect:done:' + key, {kind: 'effect', state: 'done', title: '完成工作区操作', step: key});
+    if (!toolEffect) this.log('effect:done:' + key, {kind: 'effect', state: 'done', title: '完成工作区操作', step: key}, doneDetails?.(result));
     return result;
   }
   pending(key: string) {

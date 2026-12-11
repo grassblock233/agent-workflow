@@ -1,4 +1,5 @@
 import type { Json } from '../workflow/graph.ts';
+import type { ReviewResults } from '../../shared/execution-results.ts';
 import type { RunStatus } from './log-types.ts';
 
 export type Kind = 'analysis' | 'execution';
@@ -55,6 +56,7 @@ export type Run = {
   specRef?: SpecRef;
   mergedCommit?: string;
   review?: Json;
+  reviewResults?: ReviewResults;
   error?: string;
   deletedAt?: string;
   gatewayRetries?: Record<string, number>;

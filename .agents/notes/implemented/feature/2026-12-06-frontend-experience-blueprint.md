@@ -28,4 +28,4 @@ Status: implemented
 
 ## Verification
 
-应用入口由 `src/client/app/main.tsx` 挂载任务工作区。实现记录中的验证包括两阶段工作区的 TypeScript、测试与 Vite 构建，以及执行画布的模拟快照浏览器检查；详细范围见[两阶段任务工作区](2026-12-06-two-stage-task-workspace.md)和[纵向画布](2026-12-07-vertical-execution-canvas.md)。
+应用入口由 `src/client/app/main.tsx` 挂载任务工作区。验证入口为 `npm run build` 与 `npm test`，覆盖两阶段工作区、任务列表和执行画布；详细范围见[两阶段任务工作区](2026-12-06-two-stage-task-workspace.md)和[纵向画布](2026-12-07-vertical-execution-canvas.md)。

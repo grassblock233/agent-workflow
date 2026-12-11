@@ -1,6 +1,6 @@
 # 后端设计
 
-本文是后端文档的主入口，面向后端维护者说明本地服务的模块职责、业务运行、持久化与权限边界，并作为 HTTP API 和 TypeScript 工作流宿主的参考。不涉及前端页面布局、历史演变或运维教程。模型接入细节见[DeepSeek API 接入参考](deepseek-api.md)，文档总览见[设计文档总览](../README.md)。
+本文是后端文档的主入口，面向后端维护者说明本地服务的模块职责、业务运行、持久化与权限边界。不涉及前端页面布局、历史演变或运维教程。HTTP 接口与 TypeScript 宿主契约见[后端 API 参考](api.md)，模型接入细节见[DeepSeek API 接入参考](deepseek-api.md)，文档总览见[设计文档总览](../README.md)。
 
 ## 1. 架构总览
 
@@ -34,13 +34,13 @@ flowchart TD
 
 内置 Agent 提示词集中维护；角色预设、图版本覆盖、动态角色和调用时的消息组装见[Agent 提示词来源](agent-prompt-sources.md)。
 
-宿主 `Graph` 是由 TypeScript 定义的可执行契约，包含节点输入校验、结果解析和按 `outcome` 选择的路由。业务主链路由 `analysis` 或 `execution` 推进；每次需要 Agent 时，业务服务为该次调用构造单节点宿主图。因此一个业务 `runId` 对应多次宿主调用，不能用宿主运行结束来判断规格发布或代码交付。宿主自身支持的完整组图能力见 §5。
+宿主 `Graph` 是由 TypeScript 定义的可执行契约，包含节点输入校验、结果解析和按 `outcome` 选择的路由。业务主链路由 `analysis` 或 `execution` 推进；每次需要 Agent 时，业务服务为该次调用构造单节点宿主图。因此一个业务 `runId` 对应多次宿主调用，不能用宿主运行结束来判断规格发布或代码交付。宿主自身支持的完整组图能力见[后端 API 参考](api.md) §6。
 
 ## 2. 业务运行
 
 ### 2.1 需求分析
 
-`analysis` 接收需求文本，普通可写目录即可启动。默认图 `analysis-default-2` 依次进行澄清、设计群聊、草稿、独立审查群聊和最终裁决。简单需求每场讨论一个议题，两位顾问依次发言一轮；复杂需求每场最多四个议题，每个议题最多三轮，每轮至少两位顾问发言。一次点名计一轮，末轮仍有需用户决定的分歧时进入问答。模型读取当前轮发言和已定事项，完整发言保存在会话中。新建运行可使用保存的自定义图；此前图版本创建的未完成旧分析运行不会恢复或续跑。
+`analysis` 接收需求文本，普通可写目录即可启动。默认图 `analysis-default-2` 依次进行澄清、设计群聊、草稿、独立审查群聊和最终裁决。设计讨论和规格审查各有 1–4 个议题、2–3 位顾问，每题最多 3 轮；自定义图可设置较低轮次。议程超过 4 项时，主持人只能合并并重生成一次；仍超限则该讨论在议程阶段失败。一次点名计一轮，末轮仍有需用户决定的分歧时进入问答。模型读取当前轮发言和已定事项，完整发言保存在会话中。新建运行可使用保存的自定义图；此前图版本创建的未完成旧分析运行不会恢复或续跑。
 
 默认图首次审查退回时自动定向修订一次。从第二轮起，每次退回都由用户选择追加一轮或结束分析；退回稿可通过 `conversation.draft` 查看，剩余阻塞项见公开审查裁决。选择结束时，运行以 `status: completed`、`phase: reviewing` 结束，不发布规格。
 
@@ -76,7 +76,11 @@ flowchart TD
 
 模型诊断区分 JSON 格式、字段契约、截断、输入额度和运行时错误。诊断保留阶段、步骤、字段路径和额度等元数据，不复制模型原文或密钥。
 
-执行运行因模型网关 HTTP 400 或 524 失败，且有可重试的模型检查点时，可以由用户显式续跑，已完成的步骤、工具结果和审批仍从记录恢复。返工编排因缺少 `task` 文本失败，但已保存的编排结果含可用的 `prompt` 职责时，也可从该结果续跑。两种情况下，运行查询返回 `canResume: true`。
+执行 Agent 的任务提交首次成功保存后，「完成工作区操作」的诊断详情包含该任务的 `commit`、`summary` 和 `checks`；无变更任务仍须满足证据与说明要求。详情仅输出到服务端终端和本地诊断日志文件，沿用现有脱敏与长度限制，不写入 SQLite 运行日志，也不随 HTTP 日志接口返回。恢复复用提交时不会再次输出，历史日志不补写。
+
+执行运行因模型网关 HTTP 400 或 524 失败，且有可重试的模型检查点时，可以由用户显式续跑。若服务关闭后只留下当前轮已发出请求、未保存模型结果的宿主检查点，运行进入 `interrupted`，查询同时返回 `canResume: true` 和 `resumeRequiresConfirmation: true`；用户确认可能重复计费后才重发未确认的模型请求。续跑沿用原运行、轮次和工作树，复用已保存的提交、回复、工具结果和审批。未知结果的 Git 或 Shell 操作、独立回复修复请求不适用此续跑规则。
+
+返工编排因缺少 `task` 文本失败，但已保存的编排结果含可用的 `prompt` 职责时，也可从该结果续跑。网关失败和可恢复的返工编排只返回 `canResume: true`。
 
 ### 3.2 工作区与工具权限
 
@@ -88,122 +92,8 @@ flowchart TD
 
 ## 4. HTTP API 参考
 
-服务监听 `127.0.0.1`，[路由](../../src/server/app.ts)拒绝非本机 Host 或跨源浏览器请求（`403`）。以下路径均相对于 `/api`；路径段中的 ID 用 `encodeURIComponent` 编码。写请求使用 `Content-Type: application/json`，否则返回 `415`。错误响应为 `{error}`。
-
-### 4.1 工作区与规格
-
-| 请求 | 成功响应与约束 |
-| --- | --- |
-| `GET /workspaces/directories?path=…` | `200 {path,parentPath,directories}`；省略 `path` 时列出主目录，其 `parentPath` 为 `null`。`directories` 是按名称排序的 `{name,path}` 数组，不包含文件、链接或文件内容。路径规则见 §3.2；无效路径返回 `400`，目录不存在返回 `404`。 |
-| `POST /workspaces` | 请求 `{path}`；返回 `201 {workspaceId,path,gitReady}`，响应 `path` 是规范绝对路径。空目录也可绑定；`gitReady` 由只读探测得出，仅表示路径是可发起执行准备的 Git 工作树根目录，不保证已有基线或可通过 §2.2 的配置与状态检查。 |
-| `GET /workspaces/:id` | `200 {workspaceId,path,gitReady}`；只读探测语义同绑定。绑定不可用或目录身份变化时返回 `409`。目录不可用时，仍可读取已保存的运行记录。 |
-| `POST /workspaces/:ws/specs` | 请求 `{markdown}`，返回 `201 {specRef:{specId,version}}`；不要求先运行需求分析。空正文或包含 NUL 的正文返回 `422`。 |
-
-### 4.2 图版本
-
-| 请求 | 成功响应与约束 |
-| --- | --- |
-| `POST /workspaces/:ws/workflows` | 请求 `{specRef}`，从已登记的规格生成执行图，不启动业务运行。返回 `201 {graphVersion,diagram,positions,paths,revision,checks}`；规格不存在返回 `404`，正文与登记摘要不符返回 `409`，模型结果不满足编排契约时返回 `422`。 |
-| `GET /workspaces/:ws/graph-versions/:id` | `200 {diagram,positions,paths,revision,checks?}`。`paths` 将节点 ID 映射到工作区相对文件路径，`revision` 是物化布局与节点文件的内容摘要。可同时传入查询参数 `specId` 和 `specVersion` 检查恢复的执行图与规格是否匹配。该工作区下未登记的版本返回 `404`，规格摘要不匹配返回 `409`。 |
-| `POST /graph-versions` | 提交 `nodes,edges,agents,maxRoundsPerTopic` 和可选 `positions`，另选一种基线：`{sourceRunId,sourceRevision}`（数字运行修订），或 `{workspaceId,sourceVersion,sourceRevision}`（文件摘要）。返回 `201`，形状同生成图响应，但 `checks` 仅在有记录时返回。基线过期返回 `409`；未知角色、失效引用、任务成环或缺少强制关口返回 `422`。 |
-
-### 4.3 运行与查询
-
-| 请求 | 成功响应与约束 |
-| --- | --- |
-| `POST /runs` | 请求顶层含 `workspaceId,kind,input`，可选 `graphVersion,graphRevision`。分析的 `input` 为 `{text,autoExecute?}`（省略时不联动）；执行的 `input` 为 `{specRef}`。返回 `202 {runId,status,graphVersion}`，表示已接受调度，不代表基线准备已通过或已经交付。图版本不存在或不属于该工作区和类型时返回 `404`；需要 Git 但未识别为工作树根目录、图文件修订或规格摘要不匹配时返回 `409`。启动及运行内准备条件见 §2。 |
-| `GET /analysis-sessions` | `200 [{workspaceId,path,runs:[{id,text}]}]`；只列需求分析会话，新的会话在前。 |
-| `GET /tasks` | `200 [{runId,kind,workspaceId,workspacePath,title,phase,status,done}]`。按任务起始运行倒序排列，分析任务用交接运行的阶段和状态展示进度，独立执行单列。只有进入 `delivered` 且状态为 `completed` 的执行将 `done` 标记为 `true`。 |
-| `GET /runs/:id` | `200`，返回 `runId,workspaceId,kind,status,phase,round,revision,graphVersion`，以及已有的 `specRef,handoff,mergedCommit,review,error`。可续跑的失败执行另有 `canResume: true`，见 §3.1。需求分析另有 `conversation`，其中 `discussion[].order`、`questions[].order` 与 `answerOrder` 使用同一 SQLite 插入顺序，不是时间戳。 |
-| `GET /runs/:id/graph` | `200`，返回 `graphVersion,revision,maxRoundsPerTopic,nodes,edges,agents,instances`，有记录时附 `positions` 与按轮次划分的任务 `rounds`。节点含 `id,kind,agentId?,state`，边含 `from,to,outcome?`，角色含 `id,role,prompt,task`。`instances` 区分同一模板在不同轮次的调用，不返回私有消息。 |
-| `GET /runs/:id/logs?after=…` | 按递增日志 ID 返回 `{entries,more,status}`。省略 `after` 从头读取；游标须为非负安全整数的十进制字符串，否则返回 `400`。每页最多 100 条，使用最后一条 `id` 作为下一次 `after`；无新记录时 `entries` 为空、`more:false`。 |
-
-### 4.4 问答、审批与运行控制
-
-| 请求 | 成功响应与约束 |
-| --- | --- |
-| `GET /runs/:id/questions` | `200`，返回未答问题数组。条目以 `id,runId,kind,question` 标识，选择题可含 `items,draft`；审批为 `tool_approval`，含相应的 Agent、调用、命令与目录或 URL 与目标路径等上下文。 |
-| `POST /runs/:id/questions/:qid/draft` | 请求 `{index,answers}`，返回 `204`。仅适用未关闭的多项业务问题；`index` 从零起算且须在题目范围内，`answers` 与问题数等长，当前位置之前必须已有有效答案，未答项为 `null`。无效草稿返回 `422`，问题不可编辑返回 `409`。 |
-| `POST /runs/:id/questions/:qid/answer` | 请求 `{answer}`，返回 `204`。普通业务问题用文本，多项问题用完整答案数组，审批用 `{allow:true}` 或 `{allow:false}`。重复答复或问题已关闭返回 `409`；无效答案返回 `422`。 |
-| `POST /runs/:id/resume` | 请求 `{}`，返回 `204`。可续跑已取消的需求分析会话，或带 `canResume: true` 的执行运行；不符合续跑条件或运行修订已改变时返回 `409`。恢复规则见 §3.1。 |
-| `POST /runs/:id/handoff` | 对已发布规格发起手动交接或重试，传 `{}` 使用默认工作流，传 `{graphVersion,graphRevision}` 使用选定版本。返回 `200 {status:"started",runId}` 或 `200 {status:"failed",error}`，没有可交接规格返回 `409`。重复交接返回同一个执行运行。 |
-| `POST /runs/:id/cancel` | 请求 `{}`，返回 `204`；取消语义见 §3.1。 |
-
-需求澄清的 `ask_user` 参数为 `{question,items:[{question,options:["选项 A","选项 B"]}]}`。外层 `question` 是批次标题，`items` 按显示顺序提供 1–24 道题，每题有 2–12 个不同的非空选项。工具等待整批答案后继续；不要求选项的调用仍兼容只传 `question` 的自由文本问题。
-
-每项答案为 `{option:0}`（从零起算）或 `{custom:"其他方案"}`，但 `purpose: analysis-revision` 的运行控制问题只接受选项。正式提交不允许遗漏、越界或不合法的自定义项。Shell 审批可显示 `agentId,taskId,callId,command,cwd,reason,requestedScope`，下载审批显示 `url,path` 等字段；权限边界见 §3.2。
+接口路径、请求与响应、状态码和错误约定见[后端 API 参考](api.md) §1–§5；工作区路径规则见 §3.2，运行阶段与恢复规则见 §2、§3.1。
 
 ## 5. TypeScript 宿主参考
 
-本节的 `id` 是宿主调用 ID，不是 HTTP 业务 `runId`。公开类型以[宿主模块入口](../../src/server/workflow/index.ts)为准。以下示例在调用方提供 `runStore` 与模型配置的上下文中使用；测试可注入替代的 `RunStore` 和模型函数。
-
-### 5.1 组图与推进
-
-`Graph.entry` 选择入口。节点用 `accept` 校验输入；Agent 的 `read` 解析并校验最终文本。节点返回具名 `outcome` 选择 `routes`；`next.target.input` 只传映射后的 JSON，不继承上游对话。`end` 结束宿主运行，不发布业务产物。
-
-```ts
-import {createDeepSeekClient, WorkflowHost, type Graph} from '../../src/server/workflow/index.ts';
-
-const flow: Graph = {
-  version: 'clarify-v1', entry: 'clarify',
-  nodes: {
-    clarify: {
-      kind: 'agent', tools: ['ask_user'],
-      prompt: '缺少必要信息时调用 ask_user。最终返回 JSON：{"brief":"…"}。',
-      accept: input => typeof input === 'string' && input.trim().length > 0,
-      read(text) {
-        const value = JSON.parse(text);
-        if (typeof value?.brief !== 'string' || !value.brief.trim()) throw new Error('无效简报');
-        return {outcome: 'ready', brief: value.brief};
-      },
-      routes: {ready: {kind: 'next', target: {to: 'summary', input: ({brief}) => brief}}},
-    },
-    summary: {
-      kind: 'control', accept: input => typeof input === 'string',
-      run: brief => ({outcome: 'done', brief}),
-      routes: {done: {kind: 'end'}},
-    },
-  },
-};
-
-const model = createDeepSeekClient({endpoint, apiKey, model: modelName});
-const host = new WorkflowHost(runStore, model);
-const {id} = await host.start(flow, '整理活动需求');
-const state = await host.advance(id);
-```
-
-`start(graph,input,id?)` 保存初始记录，可由调用方提供唯一 ID；`advance` 才调度并返回等待态或终态。同一运行的并发 `advance` 共用一次推进。启动时复制节点、工具清单与连线；校验、映射和控制回调须是确定性的纯函数。改变图或回调语义时使用新版本，并为已有运行保留原定义。
-
-### 5.2 回答、恢复与取消
-
-`questions(id)` 返回活动运行中已提交且未回答的业务问题，不包含外部工具请求；其他分支仍在推进时也可查询。`answer` 只保存答案，不发起模型调用；同一问题只接受第一个成功提交的答案。工具批次的答案可乱序提交，全部落盘后原节点才可续接。`wait` 节点也使用该接口，以 `question` 定义问题，由 `read` 根据原输入和答案产生结果。
-
-```ts
-const [item] = host.questions(id);
-if (item) {
-  await host.answer(id, item.id, '周六下午');
-  await host.advance(id);
-}
-
-// 进程重启后，旧宿主不再推进该调用。
-const recovered = new WorkflowHost(runStore, model);
-const snapshot = await recovered.restore(flow, id);
-if (snapshot.status === 'running') await recovered.advance(id);
-// waiting 状态继续使用 recovered.questions / answer / advance。
-```
-
-`cancel(id)` 提交取消后发出中止信号，迟到的模型结果和答案不能再推进。恢复使用原版本图和同一存储；模型结果不明时遵循 §3.1。
-
-### 5.3 并行与动态 Agent
-
-`fork.branches` 为每路提供连线和输入映射。分支用 `arrive` 汇合，不能直接 `end`；未到达的分支不阻挡其他分支执行。所有分支到达后，`join.input` 按派发顺序接收结果并计算后继输入。`dispatch.select` 返回 `{id,input}` 列表，只派发本轮存在且未删除的执行 Agent，使用相同的汇合规则。
-
-`manage_agent(create)` 接受 `{action:'create',template,prompt,tools,scope}`。`template` 指向 `Graph.dynamic` 中的输入、结果与路由契约；`tools` 必须显式提供且是创建者权限的子集。`scope:'execution'` 实例须经 `dispatch` 才执行，`scope:'artifact'` 实例仅供调用方读取 `RunSnapshot.agents` 并组装产物。`manage_agent(delete)` 接受 `{action:'delete',id}`，只允许删除调用节点在本轮创建且无活动调用或汇合引用的实例。宿主保留历史，对同一节点调用重复提交相同工具请求时复用原结果。
-
-### 5.4 快照、模型与外部工具
-
-`RunStore.save(snapshot)` 原子提交整份快照，初始 `revision` 为 `0`，后续递增；成功才返回，拒绝表示未提交，适配器须先核对不确定的写入结果。`load(id)` 返回最近一次完整快照。保存失败时，`advance` 拒绝且不启动依赖未提交结果的后继；同一宿主可再次 `advance`，不重发已经取得结果的模型请求。每个调用只由一个宿主推进。快照可含提示词、模型上下文和用户答案，调用方负责授权、保护快照和发布正式产物，不直接将快照作为前端响应。
-
-`createDeepSeekClient` 的 `onText` 是可选的累积文本预览，不是已提交结果。最终 `Completion` 返回回复或完整工具批次；错误类别见 [DeepSeek API 接入参考 §3](deepseek-api.md#3-流式响应)。宿主取得完整工具批次后才校验节点工具白名单与解析参数，不在解析流时执行工具。内建工具由宿主校验；外部工具的业务参数及权限由调用方的受信适配器校验。
-
-文件工具、原生 Shell 和依赖下载由上层执行，宿主只记录请求。记录提交后，适配器经 `externalRequests(id)` 取得工具名和参数，校验后用 `answer` 回填实际结果。此接口与面向人的 `questions(id)` 分离；本服务的授权规则见 §3.2。
+宿主的组图、运行快照、问答、并行调度和外部工具契约见[后端 API 参考](api.md) §6。
