@@ -21,6 +21,7 @@ function folder(t: TestContext) {
   return root;
 }
 
+const prose = (content: string): Completion => ({kind: 'reply', message: {role: 'assistant', content}});
 const reply = (value: unknown): Completion => ({
   kind: 'reply', message: {role: 'assistant', content: JSON.stringify(value)}
 });
@@ -366,7 +367,7 @@ test('分析自动交接在发布后才触发子运行的空仓库准备', async
       case 'clarify': return reply({brief: '清楚'});
       case 'agenda': return reply({topics: ['部署'], agents: ['one', 'two'].map(id => ({id, role: id, prompt: id, task: id}))});
       case 'select': return reply({speakers: input.actors.map((a: {id: string}) => a.id)});
-      case 'speech': return reply({text: '同意需求'});
+      case 'speech': return prose('同意需求');
       case 'decide': return reply({converged: true, summary: '确认部署'});
       case 'draft': return reply({markdown: '# 测试规格'});
       case 'verdict': return reply({passed: true, issues: []});
@@ -442,11 +443,11 @@ test('需求讨论保留发言顺序和裁决，恢复后经独立审查发布�
   try {
     let clarifications = 0, reviews = 0;
     let sawPriorSpeech = false;
-    const model: Complete = async ({messages, modelOptions, diagnosticContext}) => {
+    const model: Complete = async ({messages, modelOptions, diagnosticContext, jsonObject}) => {
       const prompt = String(messages[0].content), input = JSON.parse(messages[1].content!);
       const step = analysisStep(diagnosticContext);
       assert.deepEqual(modelOptions, {maxTokens: 32_768, thinking: false, maxInputCharacters: 64_000});
-      assert.ok(hostPrompts.analysisPrefix.trim() && prompt.startsWith(hostPrompts.analysisPrefix));
+      assert.ok(prompt.startsWith(jsonObject === false ? hostPrompts.textPrefix : hostPrompts.analysisPrefix));
       if (input.text === '再次运行') {
         assert.equal(step, 'clarify');
         const instructions = prompt.slice(hostPrompts.analysisPrefix.length);
@@ -464,12 +465,12 @@ test('需求讨论保留发言顺序和裁决，恢复后经独立审查发布�
       if (step === 'select') return reply({speakers: input.actors.map((a: {id: string}) => a.id)});
       if (step === 'speech') {
         if (input.history.at(-1)?.text === '先前发言') sawPriorSpeech = true;
-        return reply({text: '先前发言', internal: '不应公开的附加字段'});
+        return prose('先前发言');
       }
       if (step === 'decide') return reply({
         converged: !input.actors[0].id.startsWith('des1_'), summary: '选择 A 或 B', options:['采用 A','采用 B']
       });
-      if (step === 'summary') return reply({summary: '采用 A'});
+      if (step === 'summary') return prose('采用 A');
       if (step === 'draft') return reply({markdown: '# SPEC'});
       assert.equal(step, 'verdict');
       return reply(reviews++ === 0 ? {passed: false, issues: ['补充部署说明']} : {passed: true, issues: []});
@@ -592,14 +593,14 @@ function analysisFixture(scope: 'simple' | 'complex', blockerCount = 0, ruling =
       const prompt = String(messages[0].content);
       assert.match(prompt, /判断依据.*可观察影响/);
       assert.doesNotMatch(prompt, /最多三句话|用短句表达结论/);
-      return reply({text: input.history?.length ? '同意并补充' : `RAW_SPEECH:${input.topic}`});
+      return prose(input.history?.length ? '同意并补充' : `RAW_SPEECH:${input.topic}`);
     }
     if (step === 'decide') {
       return ruling && !input.brief?.draft && !input.brief?.issues
         ? reply({converged: false, summary: '交付方式影响离线可用', options: ['单文件', '多个文件']})
         : reply({converged: true, summary: `DECISION:${input.topic}`});
     }
-    if (step === 'summary') return reply({summary: '使用单文件'});
+    if (step === 'summary') return prose('使用单文件');
     if (step === 'draft') return reply({markdown: draft});
     assert.equal(step, 'verdict');
     const passed = ++verdicts > blockerCount;
@@ -639,7 +640,7 @@ test('默认、自定义分析图都为两场超限议程单独重生成一次',
         if (step === 'draft') return reply({markdown: '# 完整规格'});
         if (step === 'verdict') return reply({passed: true, issues: []});
         assert.equal(step, 'speech');
-        return reply({text: '公开建议'});
+        return prose('公开建议');
       }, undefined, undefined, 17_123);
       const {workspaceId} = service.bind(root);
       const graphVersion = variant === 'custom' ? 'fixture-custom' : undefined;
@@ -826,6 +827,7 @@ test('默认群聊的真实分歧在三轮后进入用户裁决', async t => {
     if (step === 'decide') assert.match(String(request.messages[0].content), /主持人推荐.*不得写成共识/);
     const result = await model(request);
     assert.equal(result.kind, 'reply');
+    if (request.jsonObject === false) return result;
     const value = JSON.parse(result.message.content!);
     let path: string;
     if (key.startsWith('clarify/')) {path = 'brief'; delete value.brief;}
@@ -848,7 +850,7 @@ test('默认群聊的真实分歧在三轮后进入用户裁决', async t => {
   const done = await wait(service, runId);
   assert.equal(done.phase, 'published', done.error);
   assert.equal(repaired.size, candidates.size);
-  assert.ok(repaired.has('1/host/0/3/summary'));
+  assert.ok(!repaired.has('1/host/0/3/summary'));
   const drafting = calls.find(call => call.step === 'draft')!;
   assert.match(JSON.stringify(drafting.input.answers), /单文件/);
   assert.equal(readSpec(db, workspaceId, root, done.specRef!), draft);
@@ -1098,7 +1100,7 @@ for (const shutdown of [false, true]) test(shutdown
         {id: 'page', role: '执行者', prompt: '执行', task: '写入页面', deps: []}
       ]});
     }
-    if (step === 'summary') return reply({summary: '页面已合入'});
+    if (step === 'summary') return prose('页面已合入');
     if (step === 'inspection') {
       if (++inspections === 1) throw new CompletionError('transport', 'DeepSeek HTTP 400：Invalid request', undefined, 400);
       const {checks} = JSON.parse(String(messages[1].content));
@@ -1209,7 +1211,7 @@ test('历史返工任务从 prompt 补齐职责并续跑，非阻塞建议不触
         ? reply({checks: ['内容正确'], tasks: [{id: 'page', role: '执行者', prompt: '执行', task: '写入页面', deps: []}]})
         : reply({checks: ['内容正确'], tasks: [{id: 'fix', role: '执行者', prompt: '', deps: []}]});
     }
-    if (step === 'summary') return reply({summary: '页面已合入'});
+    if (step === 'summary') return prose('页面已合入');
     if (step === 'inspection') {
       inspections++;
       assert.match(input.diff, /new file mode/);
@@ -1314,7 +1316,7 @@ test('执行各阶段保留完整规格、任务依赖、验收来源及审查�
       assert.deepEqual(input.checks.slice(0, checks.length), checks);
       assert.equal(input.entries.length, input.round === 1 ? 3 : 1);
       for (const entry of input.entries) for (const check of entry.checks) assert.ok(input.checks.includes(`${entry.id}: ${check}`));
-      return reply({summary: ['已合入。', ...input.checks].join('\n'), privateField: '私有汇总字段'});
+      return prose(['已合入。', ...input.checks].join('\n'));
     }
     if (step === 'inspection') {
       assert.deepEqual(input.checks.slice(0, checks.length), checks);
@@ -1361,7 +1363,7 @@ test('执行各阶段保留完整规格、任务依赖、验收来源及审查�
       return expected.result;
     }
     const result = await normal(request);
-    if (result.kind !== 'reply' || !key.startsWith('exec/1/')) return result;
+    if (result.kind !== 'reply' || request.jsonObject === false || !key.startsWith('exec/1/')) return result;
     const value = JSON.parse(result.message.content);
     let path: string;
     if (key.endsWith('/plan')) { path = 'tasks[0].deps'; delete value.tasks[0].deps; }
@@ -1490,7 +1492,7 @@ test('执行各阶段保留完整规格、任务依赖、验收来源及审查�
   ]);
   const conflicts = calls.filter(key => key.endsWith('/resolve'));
   assert.ok(conflicts.length >= 1);
-  assert.deepEqual([...repaired].sort(), ['exec/1/plan', 'exec/1/r1_left', ...conflicts, 'exec/1/summary', 'exec/1/inspection'].sort());
+  assert.deepEqual([...repaired].sort(), ['exec/1/plan', 'exec/1/r1_left', ...conflicts, 'exec/1/inspection'].sort());
   for (const key of conflicts) {
     assert.equal(calls[calls.indexOf(key) + 1], `${key}:tool`);
     assert.ok(calls.indexOf(`${key}:tool`) < calls.indexOf('exec/1/summary'));

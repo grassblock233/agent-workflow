@@ -504,7 +504,7 @@ export class Service {
     });
     this.driving.set(id, p);
   }
-  async invoke(ctx: Context, key: string, a: Agent, contract: string, input: unknown, scope?: ToolScope, stage?: ExecutionModelStage) {
+  async invoke(ctx: Context, key: string, a: Agent, contract: string, input: unknown, scope?: ToolScope, stage?: ExecutionModelStage, textKey?: 'text' | 'summary') {
     const id = ctx.key(key);
     const isAnalysis = ctx.r.kind === 'analysis';
     const canAsk = isAnalysis ? key.startsWith('clarify/') : true;
@@ -519,7 +519,7 @@ export class Service {
       : '';
     const node = ctx.r.graph.nodes.find(n => n.agentId === a.id);
     const isDiscussion = isAnalysis && (node?.kind === 'participant' || node?.kind === 'review_participant');
-    const concise = !isDiscussion && stage !== 'plan' && (isAnalysis || stage) ? hostPrompts.concise : '';
+    const concise = !textKey && !isDiscussion && stage !== 'plan' && (isAnalysis || stage) ? hostPrompts.concise : '';
     const taskPrompt = `${hostPrompts.role(a, contract)}${concise}${shellContext}${askContext}`;
     const graph: Graph = {
       version: 'invocation-1',
@@ -527,18 +527,19 @@ export class Service {
       nodes: {
         agent: {
           kind: 'agent',
+          jsonObject: textKey ? false : undefined,
           requireChoices:ctx.r.kind==='analysis',
           tools,
           modelOptions: {maxTokens: this.maxOutputTokens, ...(isAnalysis ? {thinking: false, maxInputCharacters: 64_000} : {})},
           diagnosticContext: {correlationId: `${ctx.id}:${key}`, runId: ctx.id, runKind: ctx.r.kind, graphVersion: ctx.r.graphVersion,
             phase: ctx.r.phase, round: ctx.r.round, stepKey: key, agentId: a.id, agentRole: a.role},
-          prompt: isAnalysis
+          prompt: textKey ? `${hostPrompts.textPrefix}${taskPrompt}` : isAnalysis
             ? `${hostPrompts.analysisPrefix}${taskPrompt}`
             : `${taskPrompt}${hostPrompts.executionSuffix}`,
           accept: () => true,
           read: text => ({
             outcome: 'done',
-            value: readJsonReply(text)
+            value: textKey ? {[textKey]: str(text).trim()} : readJsonReply(text)
           }),
           routes: {
             done: {
@@ -792,7 +793,7 @@ export class Context implements WorkflowContext {
     });
   }
   async model<T>(key: string, id: string, contract: string, input: unknown, scope: ToolScope | undefined,
-    stage: ExecutionModelStage | undefined, parse: ReplyParser<T>) {
+    stage: ExecutionModelStage | undefined, parse: ReplyParser<T>, textKey?: 'text' | 'summary') {
     const cached = this.value<unknown>('reply/' + key);
     const decode = (value: unknown) => {
       try { return parse(object(value, '$')); }
@@ -822,7 +823,7 @@ export class Context implements WorkflowContext {
       discussionRound: typeof metadata?.topic === 'string' && typeof metadata.round === 'number' ? metadata.round : undefined};
     this.log('node:start:' + key, {...data, state: 'started'});
     try {
-      let raw = cached === undefined ? await this.svc.invoke(this, key, a, contract, input, scope, stage) : cached;
+      let raw = cached === undefined ? await this.svc.invoke(this, key, a, contract, input, scope, stage, textKey) : cached;
       let result: T;
       let repairKey: string | undefined;
       try {
@@ -830,7 +831,7 @@ export class Context implements WorkflowContext {
         result = decode(raw);
       }
       catch (error) {
-        if (!(error instanceof ReplyFieldError)) throw error;
+        if (!(error instanceof ReplyFieldError) || textKey) throw error;
         const purpose = error.agendaOverflow ? 'agenda-regenerate' : 'reply-field-repair';
         repairKey = `repair/${key}`;
         const previous = this.value<{status: 'failed' | 'done'; message?: string}>(repairKey);

@@ -152,3 +152,24 @@ test('需求失败缺少错误详情时仍显示提示，恢复运行后隐藏�
     snapshot.run.error = '旧错误';
     assert.doesNotMatch(markup(snapshot), /旧错误|未提供详细原因/);
 });
+
+test('历史顾问发言和当前小结渲染 Markdown 标题、表格和代码，同时隔离不可信 HTML', () => {
+    const text = '## 可复核用例\n\n**暂停** 后保留 `25:00`。\n\n| 编号 | 期望 |\n| --- | --- |\n| R1 | 点击开始 |\n\n- 保留进度\n\n```js\nconst label = "25:00";\n```\n\n[参考](https://example.com)\n\n[危险](javascript:alert%281%29)\n\n<script>alert(1)</script>\n\n<img src="x" onerror="alert(1)">\n\n![示意图](https://example.com/pixel.png)';
+    const html = markup({
+        run: {...base, runId: 'markdown', phase: 'discussing', conversation: {questions: [], discussion: [
+            {...discussion[2], text, order: 1},
+            {id: 'summary', kind: 'summary', speakerId: 'host', pass: 2, stage: 'design', text: '**已确认**\n下一行', order: 2},
+        ]}},
+        graph: {...base, maxRoundsPerTopic: 3, agents, instances: [], nodes: [], edges: []}, questions: [],
+    });
+    assert.match(html, /<details[^>]*>[\s\S]*<h2>可复核用例<\/h2>[\s\S]*<\/details>/);
+    assert.match(html, /<strong>暂停<\/strong>/);
+    assert.match(html, /<code>25:00<\/code>/);
+    assert.match(html, /<table><thead><tr><th>编号<\/th><th>期望<\/th>/);
+    assert.match(html, /<td>R1<\/td><td>点击开始<\/td>/);
+    assert.match(html, /<pre><code class="language-js">/);
+    assert.match(html, /<strong>已确认<\/strong>\n下一行/);
+    assert.match(html, /href="https:\/\/example.com" target="_blank" rel="noopener noreferrer"/);
+    assert.doesNotMatch(html, /<script|<img|onerror=|href="javascript:/);
+    assert.match(html, /<span>示意图<\/span>/);
+});

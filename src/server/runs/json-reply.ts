@@ -20,6 +20,7 @@ export function readJsonReply(text: string): Record<string, Json> {
 
 export function completeJson(complete: Complete, report?: (request: Parameters<Complete>[0]) => void): Complete {
     return async request => {
+        if (request.jsonObject === false) return complete(request);
         const initial = await complete({...request, jsonObject: true});
         if (initial.kind === 'tools') return initial;
         try {

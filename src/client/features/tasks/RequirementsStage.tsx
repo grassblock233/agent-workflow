@@ -1,6 +1,7 @@
 import {useMemo, useState} from 'react';
 import {validAnswer, type AnswerDraft, type ChoiceAnswer} from '../../../shared/conversation';
 import Icon from '../../shared/components/Icon';
+import MarkdownText from '../../shared/components/MarkdownText';
 import {
     active, nodeNames, phases, specPath, statuses,
     type Agent, type Question, type Run, type Snapshot, type SpecRef,
@@ -154,7 +155,7 @@ function renderMessage(message: Message) {
     return <article key={message.key} className={`req-msg${message.mine ? ' req-msg-mine' : ''}${message.host ? ' req-msg-host' : ''}`}>
         <span className="req-avatar" data-hue={hue(message.role)}>{initials(message.role)}</span>
         <div><p className="req-meta"><strong>{message.role}</strong><span>{message.kind}</span></p>
-            <p className="req-bubble">{message.text}</p></div>
+            <div className="req-bubble"><MarkdownText text={message.text}/></div></div>
     </article>;
 }
 

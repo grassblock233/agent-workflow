@@ -23,6 +23,8 @@
 | 将已发布规格直接交接给执行 | `POST /api/runs/:id/handoff`，此处 `:id` 是需求 `runId` | 响应须为 `status: 'started'` 且有 `runId` 才切到执行视图；打开已有任务时，可从需求详情的 `handoff.runId` 找回执行 ID。执行快照以子运行 ID 读取，不复用需求 ID。 |
 | 从已有 Markdown 规格开始 | `POST /api/workspaces/:ws/specs`，提交 `{markdown}`，然后使用返回的 `specRef` 生成图（见[图版本](../backend/api.md#3-图版本)） | [`WorkflowEditor`](../../src/client/features/tasks/WorkflowEditor.tsx) 接收粘贴或从文件读取的正文，使用 `specRef.specId` 和 `specRef.version` 关联后续图版本；导入或生成图都不等于启动运行。 |
 
+讨论记录中的发言、解释、小结和已答问答通过 `MarkdownText` 渲染 Markdown，支持标题、强调、列表、引用、代码块及 GFM 表格。历史折叠区使用相同渲染方式；表格和代码块在消息内横向滚动。正文仍以文本存储和传输，原始 HTML 不执行，图片仅显示替代文字，链接采用默认安全协议过滤并在新标签打开。用户最初输入的目标仍按原文显示。
+
 ## 3. 运行同步与执行画布
 
 ### 3.1 快照怎样更新

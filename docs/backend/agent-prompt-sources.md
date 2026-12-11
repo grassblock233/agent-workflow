@@ -11,7 +11,7 @@
 | `presetRoles`、`presetPrompts` | [内置图](../../src/server/runs/diagram.ts)使用的角色名和角色提示词；节点职责 `task` 是图配置的一部分。 |
 | `analysisPrompts` | 澄清、拟定议程、点名、顾问发言、判断分歧、记录裁决、起草规格和审查裁决。 |
 | `executionPrompts` | 生成执行图、运行内编排、执行任务、处理冲突、集成摘要和独立代码审查。 |
-| `hostPrompts` | 消息拼接、JSON 和精简规则、工具使用说明、格式重试及字段修复指令。 |
+| `hostPrompts` | 消息拼接、文本／JSON 输出和精简规则、工具使用说明、格式重试及字段修复指令。 |
 
 选择已保存图版本时，使用该版本自己的 `role`、`prompt` 和 `task`，不会用当前的内置角色预设覆盖。对于已落盘的版本，[节点加载器](../../src/server/infrastructure/node-files.ts)从 `.weave/graphs/<版本>/nodes/<节点>.md` 的 JSON 头部读取 `role` 和 `prompt`，从正文读取 `task`。`planner` 不写入节点 Markdown，仍从保存的数据库图记录读取；未落盘的版本也直接使用图记录。
 
@@ -38,13 +38,13 @@
 
 ## 3. 发送给模型的消息
 
-[常规 Agent 调用](../../src/server/application/run-service.ts)按 `role → prompt → 职责（task）→ 当前阶段契约` 拼成 `system` 正文，再根据阶段和可用工具附加精简、Shell 环境或澄清问答说明。顾问发言和运行内编排不追加通用短句指令，内容分别由 `analysisPrompts.speech` 和 `executionPrompts.plan` 指导。公共 JSON 规则在分析调用中位于 `system` 开头，在执行调用中位于末尾。
+[常规 Agent 调用](../../src/server/application/run-service.ts)按 `role → prompt → 职责（task）→ 当前阶段契约` 拼成 `system` 正文，再根据阶段和可用工具附加精简、Shell 环境或澄清问答说明。顾问发言、用户裁决后的讨论小结及执行集成说明直接返回文本正文，不追加通用短句指令，由宿主在 `system` 开头注入文本规则。运行内编排也不追加通用短句指令。其余结构化步骤的公共 JSON 规则在分析调用中位于 `system` 开头，在执行调用中位于末尾。
 
 [工作流宿主](../../src/server/workflow/host.ts)将每步的结构化输入序列化为 `user` 消息，并在工具调用续接时追加工具结果。需求、规格、讨论记录、审查反馈等是当前步骤的输入，不是内置角色提示词。
 
 | 异常 | 提示词如何变化 |
 |---|---|
-| 最终输出不是合法 JSON 对象 | [格式重试](../../src/server/runs/json-reply.ts)保留原消息上下文，在 `system` 追加格式修正指令，只接受最终文本，不执行重试返回的工具调用。 |
+| 结构化步骤的最终输出不是合法 JSON 对象 | [格式重试](../../src/server/runs/json-reply.ts)保留原消息上下文，在 `system` 追加格式修正指令，只接受最终文本，不执行重试返回的工具调用。 |
 | JSON 可解析，但字段校验失败且允许修复 | [字段修复](../../src/server/application/run-service.ts)用角色名、当前阶段契约和修复指令重建 `system`，不带原角色 `prompt` 和 `task`；待修复输出、输入、校验错误及相关证据作为 `user` 数据传入，不提供工具。 |
 
 ## 4. 修改入口与权限边界

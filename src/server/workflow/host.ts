@@ -418,6 +418,7 @@ export class WorkflowHost {
             signal.throwIfAborted();
             return this.complete({messages: structuredClone(task.messages),
                 tools: structuredClone(node.tools.map(name => name === 'ask_user' && node.requireChoices ? askUserTool(true) : tools[name])), signal,
+                ...(node.jsonObject === undefined ? {} : {jsonObject: node.jsonObject}),
                 ...(node.modelOptions ? {modelOptions: node.modelOptions} : {}),
                 ...(node.diagnosticContext ? {diagnosticContext: node.diagnosticContext} : {})});
         }).then(completion => { if (!signal.aborted) flight.result = {completion}; },

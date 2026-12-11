@@ -16,7 +16,7 @@ Status: implemented
 
 ## Consequences
 
-该输出漂移不再使运行以空简报失败，用户可以回答原问题并继续需求分析。异常路径增加一次模型调用和一个可恢复的澄清步骤。其他缺少业务字段的模型回复由[统一字段契约恢复](2026-12-06-agent-output-reliability-and-concision.md)处理。
+该输出漂移不再使运行以空简报失败，用户可以回答原问题并继续需求分析。异常路径增加一次模型调用和一个可恢复的澄清步骤。其他缺少业务字段的模型回复由[统一 Agent 输出额度、议程规则与字段恢复](2026-12-06-agent-output-reliability-and-concision.md)处理。
 
 ## Verification
 

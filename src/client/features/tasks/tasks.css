@@ -1,3 +1,5 @@
+@import '../../shared/components/markdown-text.css';
+
 /* 新的任务信息架构：浅色基线，左侧任务列表 + 右侧当前任务 / 新建任务 */
 :root {
     --tasks-bg: #ffffff;
