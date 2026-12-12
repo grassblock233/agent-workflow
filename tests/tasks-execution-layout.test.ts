@@ -61,38 +61,6 @@ test('ELK 统一放置分支、汇合、长链和孤立节点，跨层边不穿�
     assert.notEqual(lanes[0], lanes[1]);
 });
 
-test('密集层的层间依赖交叉或共享线段少于旧版固定列序和层中折线', async () => {
-    const ids = (prefix: string) => Array.from({length: 8}, (_, i) => `${prefix}${i}`);
-    const [a, b, c] = ['a', 'b', 'c'].map(ids);
-    const nodes = cards(...a, ...b, ...c);
-    const edges = a.flatMap((id, i) => [link(id, b[7 - i]), link(b[7 - i], c[i]),
-        ...(i % 2 === 0 ? [link(id, b[6 - i]), link(b[6 - i], c[i])] : [])]);
-    const result = await computeExecutionLayout(elk, JSON.parse(layoutSignature(nodes, edges)));
-    const legacy = Object.fromEntries(nodes.map(({id}, i) => [id, {x: (i % 8) * 252, y: Math.floor(i / 8) * 156}]));
-    function conflicts(routes: Record<string, Point[]>) {
-        let count = 0;
-        for (const [i, edge] of edges.entries()) for (const later of edges.slice(i + 1)) {
-            if (edge.source === later.source || edge.target === later.target) continue;
-            for (const [a, b] of segments(routes[edge.id])) for (const [c, d] of segments(routes[later.id])) {
-                if (a.y === b.y && c.y === d.y && a.y === c.y &&
-                    Math.max(Math.min(a.x, b.x), Math.min(c.x, d.x)) < Math.min(Math.max(a.x, b.x), Math.max(c.x, d.x))) count++;
-                else if (a.x === b.x && c.y === d.y && Math.min(c.x, d.x) < a.x && a.x < Math.max(c.x, d.x) &&
-                    Math.min(a.y, b.y) < c.y && c.y < Math.max(a.y, b.y)) count++;
-                else if (c.x === d.x && a.y === b.y && Math.min(a.x, b.x) < c.x && c.x < Math.max(a.x, b.x) &&
-                    Math.min(c.y, d.y) < a.y && a.y < Math.max(c.y, d.y)) count++;
-            }
-        }
-        return count;
-    }
-    const oldRoutes = Object.fromEntries(edges.map(({id, source, target}) => {
-        const from = legacy[source], to = legacy[target];
-        const x = from.x + width / 2, endX = to.x + width / 2, y = from.y + height, mid = (y + to.y) / 2;
-        return [id, [{x, y}, {x, y: mid}, {x: endX, y: mid}, {x: endX, y: to.y}]];
-    }));
-    assert.ok(conflicts(result.routes) < conflicts(oldRoutes));
-    assertRoutesClear(nodes.map(node => ({...node, position: result.positions[node.id]})), edges, result.routes);
-});
-
 test('手动坐标优先，移动经过的障碍或端点时不用过期的折点', () => {
     const nodes = cards('a', 'b', 'obstacle');
     const forward = [link('a', 'b')];

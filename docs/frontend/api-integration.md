@@ -78,7 +78,7 @@ Bootstrap Icons 的使用与字体加载排障见[前端图标规范](icons.md)�
 | 节点汇总与审查结果 | 选择代码汇总者或独立代码审查者时，侧栏分别从 `graph.mergeResults` 和 `graph.reviewResults` 读取所选轮次的结果。汇总摘要与完整合入提交一起出现；审查展示完整受审提交、正式结论和逐项验收等详情。缺少该轮记录时显示对应占位，不使用运行级审查结论填充侧栏。 |
 | 交付结果 | 不另外请求结果接口。`run.status === 'completed'` 且 `run.phase === 'delivered'` 时显示交付内容，使用快照中的 `review`、`specRef` 和 `mergedCommit` 等字段。 |
 
-审查节点的报告读取所选轮次的 `reviews[round]`，交付页读取 `run.review`，共同使用 [`ReviewReport`](../../src/client/features/tasks/ReviewReport.tsx)。逐项验收和测试命令分组展示，有失败或未确认记录时默认展开对应组。报告展示受审提交、逐项验收条件与证据、测试命令与实际退出码、阻塞问题及全部非阻塞建议。只有明确的 `passed` 判定显示审查通过；缺少报告、命令记录或判定时明确标注未记录或未知，不补造通过结果。无测试时保留 `noTestsReason` 的说明。原始命令输出不在该面板展开，详细诊断仍按后端日志边界读取。
+审查节点优先用 `graph.reviewResults[round]` 判断所选轮次的审查状态，并用它显示已保存的逐项结果。节点内的详细报告使用会话缓存 `reviews[round]`；该缓存从轮询返回的 `run.review` 收集，不能还原未观察到的历史命令记录。交付页直接读取 `run.review`。详细报告和交付页共同使用 [`ReviewReport`](../../src/client/features/tasks/ReviewReport.tsx)。逐项验收和测试命令分组展示，有失败或未确认记录时默认展开对应组。报告展示受审提交、逐项验收条件与证据、测试命令与实际退出码、阻塞问题及全部非阻塞建议。只有明确的 `passed` 判定显示审查通过；缺少报告、命令记录或判定时明确标注未记录或未知，不补造通过结果。无测试时保留 `noTestsReason` 的说明。原始命令输出不在该面板展开，详细诊断仍按后端日志边界读取。
 
 ## 4. 编辑图与启动新运行
 

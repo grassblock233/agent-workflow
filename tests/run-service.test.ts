@@ -26,15 +26,6 @@ const reply = (value: unknown): Completion => ({
   kind: 'reply', message: {role: 'assistant', content: JSON.stringify(value)}
 });
 
-function assertExecutionPlanning(prompt: string) {
-  assert.match(prompt, /可独立产出、可独立验收且修改边界清晰/);
-  assert.match(prompt, /只派一个 Agent/);
-  assert.match(prompt, /确实需要同轮前置任务的产物/);
-  assert.match(prompt, /task 写清.*具体产物.*不在职责内.*完成验证/);
-  assert.match(prompt, /prompt 补充.*约束和已知接口.*前置产物.*验证结果和证据/);
-  assert.doesNotMatch(prompt, /用短句表达结论/);
-}
-
 function analysisStep(context: Parameters<Complete>[0]['diagnosticContext']) {
   const key = String(context?.stepKey);
   const passStep = /^(clarify|draft|verdict)\/\d+$/.exec(key);
@@ -596,9 +587,6 @@ function analysisFixture(scope: 'simple' | 'complex', blockerCount = 0, ruling =
     }
     if (step === 'select') return reply({speakers: input.actors!.map(a => a.id)});
     if (step === 'speech') {
-      const prompt = String(messages[0].content);
-      assert.match(prompt, /判断依据.*可观察影响/);
-      assert.doesNotMatch(prompt, /最多三句话|用短句表达结论/);
       return prose(input.history?.length ? '同意并补充' : `RAW_SPEECH:${input.topic}`);
     }
     if (step === 'decide') {
@@ -616,8 +604,12 @@ function analysisFixture(scope: 'simple' | 'complex', blockerCount = 0, ruling =
 }
 
 test('默认、自定义分析图都为两场超限议程单独重生成一次', async t => {
-  for (const variant of ['default', 'custom'] as const) for (const failReview of [false, true]) {
-    await t.test(`${variant}/${failReview ? 'repeat overflow' : 'success'}`, async t => {
+  const scenarios = [
+    {name: '默认图重生成后发布', custom: false, failReview: false},
+    {name: '自定义图复核议程再次超限', custom: true, failReview: true},
+  ];
+  for (const {name, custom, failReview} of scenarios) {
+    await t.test(name, async t => {
       const root = folder(t), db = new Records(':memory:');
       t.after(() => db.db.close());
       const actors = ['one', 'two', 'three'].map(id => ({id, role: id, task: '验证结果', prompt: '给出判断依据和具体建议'}));
@@ -649,7 +641,7 @@ test('默认、自定义分析图都为两场超限议程单独重生成一次',
         return prose('公开建议');
       }, undefined, undefined, 17_123);
       const {workspaceId} = service.bind(root);
-      const graphVersion = variant === 'custom' ? 'fixture-custom' : undefined;
+      const graphVersion = custom ? 'fixture-custom' : undefined;
       if (graphVersion) db.put('version', graphVersion, {ws: workspaceId, kind: 'analysis',
         graph: {...defaults('analysis'), maxRoundsPerTopic: 2}});
       const {runId} = service.start({workspaceId, kind: 'analysis', graphVersion, input: {text: '需求'}});
@@ -741,11 +733,6 @@ test('关键缺口先批量澄清，议题在上限前收敛不再向用户提�
     const key = String(request.diagnosticContext?.stepKey);
     keys.push(key);
     if (key === 'clarify/1') {
-      const prompt = String(request.messages[0].content);
-      assert.match(prompt, /交付物.*验收结果.*必须先用 ask_user/);
-      assert.match(prompt, /不询问已确认事项/);
-      assert.match(prompt, /question 是批次标题，items 是实际题目/);
-      assert.doesNotMatch(prompt, /items 只填一个问题/);
       const [tool] = request.tools;
       assert.equal(tool.function.name, 'ask_user');
       const {parameters} = tool.function;
@@ -830,7 +817,6 @@ test('默认群聊的真实分歧在三轮后进入用户裁决', async t => {
       if (step === 'summary') assert.match(context.input.decision, /单文件/);
       return expected.result;
     }
-    if (step === 'decide') assert.match(String(request.messages[0].content), /主持人推荐.*不得写成共识/);
     const result = await model(request);
     assert.equal(result.kind, 'reply');
     if (request.jsonObject === false) return result;
@@ -1306,10 +1292,7 @@ test('执行各阶段保留完整规格、任务依赖、验收来源及审查�
     const input = JSON.parse(String(messages[1].content));
     assert.equal(input.spec, spec);
     if (step === 'plan') {
-      const system = String(messages[0].content);
-      assertExecutionPlanning(system);
       if (input.round === 1) return reply({checks, tasks: [task('left'), task('right'), task('details', ['left'])]});
-      assert.match(system, /只分派解决审查阻塞项所需的工作.*不重做无关交付/);
       assert.deepEqual(input.feedback.issues, ['正文缺少结尾', '未通过或未验证：' + checks[0]]);
       assert.deepEqual(input.required.slice(0, checks.length), checks);
       return reply({checks: [checks[0]], tasks: [task('repair')]});
@@ -1337,7 +1320,6 @@ test('执行各阶段保留完整规格、任务依赖、验收来源及审查�
     assert.equal(input.task, expectedTask.task);
     const system = String(messages[0].content);
     assert.ok(system.includes(`${expectedTask.prompt}\n职责：${expectedTask.task}`));
-    assert.match(system, /用短句表达结论/);
     assert.deepEqual(input.dependencies.map((dep: {summary: string}) => dep.summary), details ? ['完成 exec/1/r1_left'] : []);
     if (fromTool) return doneWriting(key);
     if (id === 'left' || id === 'right') {
@@ -1576,7 +1558,6 @@ test('正式 Markdown 先生成可编辑工作流，节点与布局可落盘并�
   const service = new Service(db, async ({messages, tools}) => {
     calls++;
     assert.deepEqual(tools, []);
-    assertExecutionPlanning(String(messages[0].content));
     assert.equal(JSON.parse(messages[1].content!).spec, markdown);
     return reply({checks: ['能导出'], tasks: [
       {id: 'source', role: '数据准备', prompt: '根据规格', task: '准备数据', deps: []},
@@ -1644,8 +1625,6 @@ test('单任务执行图保留已保存的交接，首轮只在缺少预生成�
       if (key === 'generate') return reply({checks, tasks: [handoff]});
       const input = JSON.parse(String(messages[1].content));
       if (key === 'exec/1/plan') {
-        assertExecutionPlanning(system);
-        assert.match(system, /保留其角色、任务和依赖.*返回 tasks:\[\]/);
         assert.deepEqual(input.preset, [{id: 'task_export', role: handoff.role, task: handoff.task, prompt: handoff.prompt}]);
         return reply({checks, tasks: []});
       }

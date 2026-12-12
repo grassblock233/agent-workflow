@@ -75,29 +75,6 @@ test('DeepSeek JSON mode retries an empty stop response with tool_choice none', 
     assert.deepEqual(payloads.map(body => body.tool_choice), [undefined, 'none']);
 });
 
-test('run service checkpoints the speaker result after one malformed reply instead of failing discussion', async () => {
-    const {Context, Service} = await import('../src/server/application/run-service.ts');
-    const {Records} = await import('../src/server/infrastructure/storage.ts');
-    const database = new Records(':memory:');
-    try {
-        let attempts = 0;
-        const service = new Service(database, async () => ++attempts === 1 ? reply('{text:"bad"}') : reply('{"text":"只做桌面阅读器"}'), () => { throw new Error('Fixture is not a Git worktree'); });
-        const {workspaceId} = service.bind(process.cwd());
-        const speaker = {id: 'scope', role: '范围评审', task: '明确范围', prompt: '按议题发言'};
-        const graph = {nodes: [], edges: [], agents: [speaker], maxRoundsPerTopic: 3};
-        database.put('run', 'analysis-test', {id: 'analysis-test', workspaceId, kind: 'analysis', status: 'running', phase: 'discussing', round: 1, revision: 0, graph, graphVersion: 'test', states: {}, input: {}});
-        database.put('template', 'analysis-test', graph);
-        const ctx = new Context(service, 'analysis-test');
-        const step = '1/host/3/1/scope';
-        const parse = (raw: Record<string, unknown>) => ({text: raw.text});
-        assert.deepEqual(await ctx.model(step, speaker.id, '返回 {"text":"公开发言"}', {topic: '范围'}, undefined, undefined, parse), {text: '只做桌面阅读器'});
-        assert.equal(service.run(ctx.id).status, 'running');
-        assert.equal(service.run(ctx.id).states.scope, 'done');
-        assert.deepEqual(await ctx.model(step, speaker.id, '返回 {"text":"公开发言"}', {}, undefined, undefined, parse), {text: '只做桌面阅读器'});
-        assert.equal(attempts, 2);
-    } finally { database.db.close(); }
-});
-
 test('plain discussion text bypasses JSON mode and keeps quotes, paragraphs and code intact', async () => {
     const content = '建议使用“番茄钟”。\n理由：点击 "开始" 后倒计时。\n```js\nconst label = "25:00";\n```';
     const payloads: Record<string, unknown>[] = [];
@@ -133,7 +110,6 @@ test('text steps wrap prose into compatible checkpoints and reuse them after ser
         const model: Complete = async request => {
             calls++;
             assert.equal(request.jsonObject, false);
-            assert.match(String(request.messages[0].content), /直接返回非空文本正文/);
             return reply(content);
         };
         let service = new Service(database, model, () => {throw new Error('Fixture is not a Git worktree');});

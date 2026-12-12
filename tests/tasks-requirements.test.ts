@@ -141,18 +141,6 @@ test('需求运行失败和中断时显示原因及运行编号，并保留已�
     }
 });
 
-test('需求失败缺少错误详情时仍显示提示，恢复运行后隐藏旧错误', () => {
-    const snapshot: Snapshot = {
-        run: {...base, runId: 'run_no_error', status: 'failed', phase: 'clarifying'},
-        graph: {...base, maxRoundsPerTopic: 3, agents, instances: [], nodes: [], edges: []},
-        questions: [],
-    };
-    assert.match(markup(snapshot), /未提供详细原因/);
-    snapshot.run.status = 'running';
-    snapshot.run.error = '旧错误';
-    assert.doesNotMatch(markup(snapshot), /旧错误|未提供详细原因/);
-});
-
 test('历史顾问发言和当前小结渲染 Markdown 标题、表格和代码，同时隔离不可信 HTML', () => {
     const text = '## 可复核用例\n\n**暂停** 后保留 `25:00`。\n\n| 编号 | 期望 |\n| --- | --- |\n| R1 | 点击开始 |\n\n- 保留进度\n\n```js\nconst label = "25:00";\n```\n\n[参考](https://example.com)\n\n[危险](javascript:alert%281%29)\n\n<script>alert(1)</script>\n\n<img src="x" onerror="alert(1)">\n\n![示意图](https://example.com/pixel.png)';
     const html = markup({

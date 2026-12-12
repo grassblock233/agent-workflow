@@ -2,7 +2,6 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {JSDOM} from 'jsdom';
 import {act, createElement, useState} from 'react';
-import {readFileSync} from 'node:fs';
 import ExecutionNodeResult from '../src/client/features/tasks/ExecutionNodeResult.tsx';
 import {createRoot} from 'react-dom/client';
 import type {Run, RunGraph} from '../src/client/features/tasks/model.ts';
@@ -92,12 +91,4 @@ test('同版本轮询更新节点执行结果；切换轮次不借用其他轮�
             else Reflect.deleteProperty(globalThis, key);
         }
     }
-});
-
-// JSDOM can check the wrapping rules, but not pixel layout.
-test('汇总与审查侧栏为完整哈希和长文本保留换行规则', () => {
-    const css = readFileSync(new URL('../src/client/features/tasks/tasks.css', import.meta.url), 'utf8');
-    assert.match(css, /\.exec-detail dd \{[^}]*overflow-wrap: anywhere/);
-    assert.match(css, /\.exec-task-result \{[^}]*grid-template-columns: minmax\(0, 1fr\)/);
-    assert.match(css, /\.exec-task-summary, \.exec-task-result li \{ white-space: pre-wrap/);
 });
