@@ -392,6 +392,10 @@ test('分析自动交接在发布后才触发子运行的空仓库准备', async
   service.answer(child, q.id, '同意');
   assert.equal((await wait(service, child)).error, 'fixture reached planner');
   assert.equal(runGit('rev-list', '--count', 'HEAD'), '1');
+  writeFileSync(join(root, '.weave', 'specs', analysis.specRef.specId, '1.md'), 'changed');
+  assert.deepEqual(service.publishedSpec(runId), {markdown: '# 测试规格'});
+  db.put('text', child, 'changed');
+  assert.throws(() => service.publishedSpec(runId), {status: 409});
 });
 
 test('主持人批量澄清：保存草稿、取消、重启后原调用收到一次完整答复', async t=>{
@@ -531,6 +535,7 @@ test('需求讨论保留发言顺序和裁决，恢复后经独立审查发布�
     assert.equal(run.handoff, undefined);
 
     assert.ok(run.specRef);
+    assert.deepEqual(service.publishedSpec(runId), {markdown: '# SPEC'});
     assert.equal(readSpec(db, workspaceId, root, run.specRef), '# SPEC');
     const graph = structuredClone(run.graph);
     graph.agents[0].task = '编辑后的主持工作';
@@ -551,6 +556,7 @@ test('需求讨论保留发言顺序和裁决，恢复后经独立审查发布�
     assert.equal(service.run(clone.runId).graph.agents[0].task, graph.agents[0].task);
     assert.equal((await wait(service, clone.runId)).error, 'fixture reached custom analysis');
     writeFileSync(join(root, '.weave', 'specs', run.specRef.specId, '1.md'), 'changed');
+    assert.throws(() => service.publishedSpec(runId), {status: 409});
     assert.throws(() => readSpec(db, workspaceId, root, run.specRef!), {status: 409});
   } finally {
     db.db.close();

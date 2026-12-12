@@ -239,12 +239,13 @@ export default function WorkflowEditor({source, onClose, onStarted}: {
         {notice && <p className={`tasks-notice${notice.error ? ' tasks-notice-error' : ''}`} role={notice.error ? 'alert' : 'status'}>{notice.text}</p>}
         {!draft ? <div className="tasks-editor-input">
             {source.kind === 'import' ? <>
-                <label>Markdown 正文<textarea rows={8} value={markdown} disabled={busy} onChange={event => {
+                <p>粘贴设计规格或载入文件。生成后可编辑执行图，不会立即启动任务。</p>
+                <label>Markdown 正文<textarea placeholder="粘贴项目目标、功能范围与验收要求…" rows={8} value={markdown} disabled={busy} onChange={event => {
                     ++fileLoad.current;
                     setReading(false);
                     setMarkdown(event.target.value);
                 }}/></label>
-                <label>从文件载入<input type="file" accept=".md,.markdown,text/markdown,text/plain" disabled={busy} onChange={event => {
+                <label className="import-file">从文件载入 · 当前 {markdown.length} 字符<input type="file" accept=".md,.markdown,text/markdown,text/plain" disabled={busy} onChange={event => {
                     const file = event.target.files?.[0];
                     event.target.value = '';
                     if (!file) return;

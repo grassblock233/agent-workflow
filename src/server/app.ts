@@ -5,7 +5,7 @@ import {logError, type DiagnosticLog} from './infrastructure/diagnostic-log.ts';
 type WorkspaceDirectories = {browse(path: unknown): unknown; resolve(path: unknown): string};
 
 type Application = Pick<Service, 'bind' | 'importSpec' | 'generate' | 'version' | 'start' | 'history' | 'tasks' | 'workspace'
-  | 'resume' | 'draft' | 'runView' | 'graphView' | 'questions' | 'logs' | 'answer' | 'handoff' | 'cancel' | 'saveVersion' | 'deleteTask'>;
+  | 'resume' | 'draft' | 'publishedSpec' | 'runView' | 'graphView' | 'questions' | 'logs' | 'answer' | 'handoff' | 'cancel' | 'saveVersion' | 'deleteTask'>;
 
 export function createApp(service: Application, directories: WorkspaceDirectories, diagnostics?: DiagnosticLog) {
   const app = express();
@@ -53,6 +53,7 @@ export function createApp(service: Application, directories: WorkspaceDirectorie
   app.post('/api/runs/:id/resume', async (q,r)=>{await service.resume(q.params.id);r.sendStatus(204);});
   app.post('/api/runs/:id/questions/:qid/draft',(q,r)=>{service.draft(q.params.id,q.params.qid,q.body);r.sendStatus(204);});
   app.get('/api/runs/:id', (q, r) => r.json(service.runView(q.params.id)));
+  app.get('/api/runs/:id/spec', (q, r) => r.json(service.publishedSpec(q.params.id)));
   app.get('/api/runs/:id/graph', (q, r) => r.json(service.graphView(q.params.id)));
   app.get('/api/runs/:id/questions', (q, r) => r.json(service.questions(q.params.id)));
   app.get('/api/runs/:id/logs', (q, r) => r.json(service.logs(q.params.id, q.query.after)));

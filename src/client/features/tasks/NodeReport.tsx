@@ -7,7 +7,7 @@ const states: Record<string, string> = {started: '开始', done: '完成', faile
 export function ReportEntries({entries}: {entries: LogEntry[]}) {
     return <ol className="exec-report-events">{entries.map(entry => <li key={entry.id}>
         <p><strong>{entry.title}</strong> · {states[entry.state ?? ''] ?? '记录'}</p>
-        <p><time>{entry.time}</time> · 第 {entry.round} 轮 · {phases[entry.phase] ?? entry.phase}</p>
+        <p><time dateTime={entry.time} title={entry.time}>{Number.isNaN(Date.parse(entry.time)) ? entry.time : new Date(entry.time).toLocaleString('zh-CN', {hour12: false})}</time> · 第 {entry.round} 轮 · {phases[entry.phase] ?? entry.phase}</p>
         {entry.agentId && <p>节点：{entry.agentId}</p>}
         {entry.task && <p>任务：{entry.task}</p>}
         {entry.detail && <p>报告：{entry.detail}</p>}
@@ -18,6 +18,8 @@ export function ReportEntries({entries}: {entries: LogEntry[]}) {
 }
 
 export default function NodeReport({runId, agentId, round}: {runId: string; agentId?: string; round: number}) {
+    const dialog = useRef<HTMLDialogElement>(null);
+    const [query, setQuery] = useState('');
     const [entries, setEntries] = useState<LogEntry[]>();
     const [error, setError] = useState('');
     const [loading, setLoading] = useState(false);
@@ -38,14 +40,22 @@ export default function NodeReport({runId, agentId, round}: {runId: string; agen
         }
     }
     const selected = entries && selectNodeEvents(entries, agentId, round);
+    const title = agentId ? '节点报告' : '本轮流程报告';
+    const matches = selected?.filter(entry => [entry.title, entry.task, entry.agentId, entry.command, entry.reason, entry.detail, states[entry.state ?? '']]
+        .some(value => value?.toLowerCase().includes(query.trim().toLowerCase())));
     return <section className="exec-report" aria-label="执行报告">
-        <h3>{agentId ? '节点报告' : '本轮流程报告'}</h3>
-        <p>第 {round} 轮{agentId ? ` · ${agentId}` : ' · 全部节点'}。按发生顺序查看处理、提问和错误记录。</p>
-        <button type="button" className="tasks-ghost" disabled={loading} onClick={() => void load()}>
-            {loading ? '读取中…' : entries ? '刷新报告' : '读取报告'}
-        </button>
-        {error && <p role="alert">报告读取失败：{error}{entries ? ' 以下为上次读取结果。' : ''}</p>}
-        {selected && (selected.length ? <ReportEntries entries={selected}/> : <p>该节点或轮次暂无公开记录，不代表验收通过。</p>)}
-        <p>待回答的问题在执行提问区处理；工具完成不代表任务验收通过。报告为读取时的记录，可刷新获取后续进展。</p>
+        <h3>{title}</h3>
+        <p>第 {round} 轮 · {agentId || '全部节点'}</p>
+        <button type="button" className="tasks-ghost" onClick={() => {dialog.current?.showModal(); void load();}}>读取报告</button>
+        <dialog ref={dialog} className="report-dialog" aria-label={title} onClose={() => {request.current?.abort(); setLoading(false);}}>
+            <header><h3>{title} · 第 {round} 轮</h3>
+                <button className="tasks-ghost" disabled={loading} onClick={() => void load()}>刷新报告</button>
+                <button className="tasks-ghost" onClick={() => dialog.current?.close()}>关闭</button>
+            </header>
+            <input type="search" aria-label="搜索报告" placeholder="搜索节点、事件或命令" value={query} onChange={event => setQuery(event.target.value)}/>
+            <p role="status">{loading ? '正在读取报告…' : `共 ${matches?.length ?? 0} 条记录 · 工具完成不代表验收通过`}</p>
+            {error && <p role="alert">报告读取失败：{error}{entries ? ' 以下为上次读取结果。' : ''}</p>}
+            {matches && (matches.length ? <ReportEntries entries={matches}/> : <p>{query ? '没有匹配的事件。' : '该节点或轮次暂无公开记录，不代表验收通过。'}</p>)}
+        </dialog>
     </section>;
 }

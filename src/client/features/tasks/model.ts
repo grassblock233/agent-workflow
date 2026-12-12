@@ -3,6 +3,13 @@ import {executionLink, executionRoutes} from '../../../shared/execution-routes';
 import type {MergeResults, ReviewResults, TaskResults} from '../../../shared/execution-results';
 export type TaskRow = {runId: string; kind: Kind; workspaceId: string; workspacePath: string; title: string; phase: string; status: Run['status']; done: boolean};
 
+export type Stage = 'req' | 'graph' | 'delivery';
+export function initialStage(task: Pick<TaskRow, 'kind'> & Partial<Pick<TaskRow, 'phase' | 'done'>>): Stage {
+    if (task.done) return 'delivery';
+    if (task.kind === 'execution' || (task.phase && ['planning', 'executing', 'merging', 'merged_pending_review', 'repairing', 'delivered'].includes(task.phase))) return 'graph';
+    return 'req';
+}
+
 export type Kind = 'analysis' | 'execution';
 export type SpecRef = {specId: string; version: number};
 export type Workspace = {workspaceId: string; gitReady: boolean; path: string; unavailable?:boolean};
@@ -70,6 +77,7 @@ const seg = encodeURIComponent;
 const runPath = (id: string) => `/runs/${seg(id)}`;
 export type DirectoryListing = {path: string; parentPath: string | null; directories: {name: string; path: string}[]};
 export const api = {
+    publishedSpec: (id: string, signal: AbortSignal) => request<{markdown: string}>(`${runPath(id)}/spec`, undefined, signal),
     logs: (id: string, after: number, signal?: AbortSignal) => request<import('./reportData').LogPage>(`${runPath(id)}/logs?after=${after}`, undefined, signal),
     tasks: (signal?: AbortSignal) => request<TaskRow[]>('/tasks', undefined, signal),
     deleteTask: (id: string) => request<void>(`/tasks/${seg(id)}`, {}, undefined, 'DELETE'),

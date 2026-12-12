@@ -1,5 +1,10 @@
-type IconName = 'menu' | 'plus' | 'arrow' | 'image' | 'settings' | 'sparkles' | 'edit' | 'copy' | 'panel' | 'expand' | 'close' | 'trash' | 'search';
+type IconName = 'folder' | 'folderPlus' | 'filePlus' | 'chevron' | 'user' | 'menu' | 'plus' | 'arrow' | 'image' | 'settings' | 'sparkles' | 'edit' | 'copy' | 'panel' | 'expand' | 'close' | 'trash' | 'search';
 const paths: Record<IconName, string> = {
+    folder: 'M2 6q0-2 2-2h5l3 3h8q2 0 2 2v9q0 2-2 2H4q-2 0-2-2Z',
+    folderPlus: 'M2 6q0-2 2-2h5l3 3h8q2 0 2 2v9q0 2-2 2H4q-2 0-2-2ZM9 13h6m-3-3v6',
+    filePlus: 'M5 2h9l5 5v15H5ZM14 2v6h5M9 14h6m-3-3v6',
+    chevron: 'm6 9 6 6 6-6',
+    user: 'M16 8a4 4 0 1 1-8 0 4 4 0 1 1 8 0M4 21a8 7 0 0 1 16 0',
     search: 'M20 20l-5-5M17 10a7 7 0 1 1-14 0 7 7 0 0 1 14 0',
     edit: 'm15 5 4 4M4 20l4-1L20 7l-4-4L4 15z',
     copy: 'M9 9h11v11H9zM15 9V4H4v11h5',
