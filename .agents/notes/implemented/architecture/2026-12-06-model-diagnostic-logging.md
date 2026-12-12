@@ -20,7 +20,7 @@ Status: implemented
 
 模型调用日志应包含时间戳、关联 ID、run ID、工作流类型、graph version、phase/round、step key、agent ID/role、模型名、请求配置摘要、调用结果类别和耗时。请求配置摘要只包含排查所需的非内容元数据，例如是否启用 JSON 模式、是否 final-reply-only、工具名称列表、输入消息数量/字符数及 token 预算；不保存完整 system/user/tool 消息正文。
 
-模型响应完成时记录最终文本、工具调用名称和参数，以及可用的 usage、finish reason 和截断状态。终端和文件共用[单条记录上限](2026-12-07-terminal-file-logging.md)：脱敏并格式化后最多 1 MiB，超限保留前缀并标出原字节数。日志截断不等于模型回复被提供方截断。错误记录包含可用的错误类别、HTTP 状态、脱敏消息、cause 和异常栈；不记录隐藏推理。
+模型响应完成时记录最终文本、工具调用名称和参数，以及可用的 usage、finish reason 和截断状态。终端和文件共用单条记录上限：脱敏并格式化后最多 1 MiB，超限保留前缀并标出原字节数。日志截断不等于模型回复被提供方截断。错误记录包含可用的错误类别、HTTP 状态、脱敏消息、cause 和异常栈；不记录隐藏推理。
 
 日志在模型响应刚结束时记录最终文本和工具调用参数；流中断、超时和取消不保存部分响应正文，而记录错误类别、状态、长度可知信息和调用上下文。对话正文不进入诊断日志；隐藏推理字段被省略。日志通过 run/step/agent 上下文以及稳定关联 ID 连接后续模型解析与业务校验错误。写入前遮蔽配置中的 API key、Bearer 凭据和常见凭据字段。
 
@@ -57,4 +57,3 @@ Status: implemented
 
 - `npm test` 覆盖日志脱敏、私有权限位、无请求正文的最终回复记录、usage 与配置密钥遮蔽；既有模型测试覆盖工具流、截断、取消和 HTTP 错误分类。
 - `npx tsc --noEmit` 检查 TS 类型契约。HTTP 5xx/4xx 错误记录和 `uncaughtExceptionMonitor` 由生产入口装配；当前未覆盖进程级子进程行为、Windows ACL、轮转边界、删除失败/磁盘满和并发写入，这些不是本笔记已完成的验证。
-- 与[输出可靠性与精简](../bug-fix/2026-12-06-agent-output-reliability-and-concision.md)互补：本决定只记录证据，不实现业务字段修复或改变恢复策略。

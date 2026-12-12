@@ -18,7 +18,7 @@ Status: implemented
 
 Markdown 支持 UTF-8 与带 BOM 的 UTF-16；按 JSON 请求的实际字节数检查上限。不支持硬链接的文件系统使用排他复制并校验规格摘要。
 
-本决定接管[双工作流工作台提案](../../proposed/architecture/2026-12-02-dual-workflow-chat-workbench.md)中已落地的节点文件范围及旧画布的规格／编排节点和返工表示。提案保留磁盘变更提示与历史证据等增量。[执行审查与交付合同](../architecture/2026-12-01-task-execution-workflow.md)仍适用；归档画布笔记对应旧页面。被否决的浏览器持久化与旧多 Agent 方案不恢复。
+本决定定义[双工作流工作台](../architecture/2026-12-02-dual-workflow-chat-workbench.md)所用的节点文件、图版本和返工表示；工作台笔记记录显式回读与按轮次查询结果的边界。[执行审查与交付合同](../architecture/2026-12-01-task-execution-workflow.md)仍适用；归档画布笔记对应旧页面。被否决的浏览器持久化与旧多 Agent 方案不恢复。
 
 ## Alternatives considered
 

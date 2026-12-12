@@ -24,4 +24,4 @@ Status: implemented
 
 ## Testing
 
-[运行服务测试](../../../../tests/run-service.test.ts)覆盖简单路径、上下文隔离、用户裁决、输入超限、返工恢复、发布门禁和超限议程的合并重生成。统一输出额度的验证见[输出可靠性与精简](../bug-fix/2026-12-06-agent-output-reliability-and-concision.md)。
+[运行服务测试](../../../../tests/run-service.test.ts)覆盖简单路径、上下文隔离、用户裁决、输入超限、返工恢复、发布门禁和超限议程的合并重生成。

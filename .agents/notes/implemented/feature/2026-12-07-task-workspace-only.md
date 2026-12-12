@@ -12,7 +12,7 @@ Status: implemented
 
 任务列表合并分析运行与交接子运行，同时收录独立执行。手动交接接受已发布规格并可绑定编辑后的图版本和修订。重复交接复用同一个子运行。运行快照冻结，图编辑写入新版本。
 
-本篇接管[两阶段工作区](2026-12-06-two-stage-task-workspace.md)的迁移退出条件，复用[规格生成工作流](2026-12-02-spec-to-materialized-workflow.md)的版本契约，并收窄[双工作流交互提案](../../proposed/architecture/2026-12-02-dual-workflow-chat-workbench.md)所述入口。正式规格预览与公开事件增量查询仍属于该提案。
+本篇接管[两阶段工作区](2026-12-06-two-stage-task-workspace.md)的迁移退出条件，复用[规格生成工作流](2026-12-02-spec-to-materialized-workflow.md)的版本契约，并收窄[双工作流工作台](../architecture/2026-12-02-dual-workflow-chat-workbench.md)的入口。正式规格可在需求视图预览；公开纪要仍随运行快照全量返回。
 
 ## Alternatives considered
 

@@ -31,4 +31,4 @@ Status: implemented
 
 ## Testing
 
-模型替身覆盖工具往返、长文件、验收项及其来源，并用假传输检查提供方截断不会被当作成功。`tests/config.test.ts` 覆盖默认值、环境覆盖和额度校验；字段修复与原调用重放的区分见[统一字段恢复](2026-12-06-agent-output-reliability-and-concision.md)。未调用真实模型测量耗时。
+模型替身覆盖工具往返、长文件、验收项及其来源，并用假传输检查提供方截断不会被当作成功。`tests/config.test.ts` 覆盖默认值、环境覆盖和额度校验；未调用真实模型测量耗时。

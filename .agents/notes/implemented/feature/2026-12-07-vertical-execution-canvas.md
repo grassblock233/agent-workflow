@@ -25,4 +25,4 @@ Status: implemented
 
 ## Verification
 
-[布局回归](../../../../tests/tasks-execution-layout.test.ts)覆盖分支汇合、跨层依赖、密集并行、正交边、坐标优先级、失效折点和缓存复用；[运行布局回归](../../../../tests/tasks-runtime-layout.test.ts)覆盖按工作区、运行和轮次保存坐标，以及坏坐标和存储错误不阻止显示。浏览器验收覆盖切换轮次重新适应全图，以及窄屏下详情栏移到画布下方。
+[布局回归](../../../../tests/tasks-execution-layout.test.ts)覆盖分支汇合、跨层依赖、正交边、坐标优先级、失效折点和缓存复用；[运行布局回归](../../../../tests/tasks-runtime-layout.test.ts)覆盖按工作区、运行和轮次保存坐标，以及坏坐标和存储错误不阻止显示。浏览器验收覆盖切换轮次重新适应全图，以及窄屏下详情栏移到画布下方。
