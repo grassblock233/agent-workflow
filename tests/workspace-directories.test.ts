@@ -172,4 +172,10 @@ test('HTTP 列目录、同源拒绝和绑定契约不调用真实 Git', async t 
   assert.equal((await request(app, `${runPath}/logs?after=not-a-cursor`)).status, 400);
   assert.equal((await request(app, '/api/runs/unknown/graph')).status, 404);
   await assert.rejects(service.resume(a),{status:409});
+  assert.equal((await request(app, `${runPath}/spec`)).status, 404);
+  const {specRef} = service.importSpec(workspaceId, '# 项目目标');
+  records.put('run', a, {...run, phase: 'published', status: 'completed', specRef});
+  assert.deepEqual(await request(app, `${runPath}/spec`), {status: 200, body: {markdown: '# 项目目标'}, cache: 'no-store'});
+  service.deleteTask(a);
+  assert.equal((await request(app, `${runPath}/spec`)).status, 404);
 });

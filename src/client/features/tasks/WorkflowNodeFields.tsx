@@ -1,3 +1,4 @@
+import Icon from '../../shared/components/Icon';
 import {useState} from 'react';
 import {nodeNames, type Diagram, type Link} from './model';
 
@@ -45,7 +46,7 @@ export default function WorkflowNodeFields({diagram, selection, disabled, onSele
                 <button type="button" className="tasks-ghost" disabled={!source || !target} onClick={() => onConnect(source, target)}>添加依赖</button>
                 {diagram.edges.filter(edge => edge.from === selection || edge.to === selection).map(edge =>
                     <button key={edge.from + '>' + edge.to} type="button" className="tasks-ghost" onClick={() => onRemove(edge)}>
-                        移除 {labels.get(edge.from)} → {labels.get(edge.to)}</button>)}
+                        移除 {labels.get(edge.from)} <Icon name="arrow-right" size={13}/> {labels.get(edge.to)}</button>)}
             </div>
         </details>
     </fieldset>;

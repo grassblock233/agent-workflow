@@ -1,6 +1,6 @@
 import {useEffect, useLayoutEffect, useMemo, useRef, useState} from 'react';
 import {
-    Background, BaseEdge, Controls, Handle, MarkerType, Panel, Position, ReactFlow,
+    useStore, Background, BaseEdge, Handle, MarkerType, Position, ReactFlow,
     type Edge, type EdgeProps, type Node, type NodeProps, type OnNodesChange, type ReactFlowInstance,
 } from '@xyflow/react';
 import '@xyflow/react/dist/style.css';
@@ -13,6 +13,7 @@ import {
 import type {useRun} from './useRun';
 import {ApprovalCard} from './RequirementsStage';
 import PanelResize from './PanelResize';
+import CanvasControls from './CanvasControls';
 import CanvasNodes from './CanvasNodes';
 import ExecutionQuestions from './ExecutionQuestions';
 import NodeReport from './NodeReport';
@@ -43,7 +44,7 @@ const cardWidth = 216;
 const cardHeight = 110;
 const columnWidth = 252;
 const rowHeight = 156;
-const fitOptions = {padding: 0.18, maxZoom: 1};
+const fitOptions = {padding: 0.12, maxZoom: 1};
 const detailMinWidth = 200;
 
 function detailMaxWidth(panel: HTMLElement) {
@@ -66,7 +67,8 @@ function stateTone(state: string) {
 }
 
 function CardNode({data, selected}: NodeProps<Card>) {
-    return <article className={`exec-card${selected ? ' is-selected' : ''}`} data-tone={stateTone(data.state)}>
+    const compact = useStore(state => state.transform[2] < 0.78);
+    return <article className={`exec-card${compact ? ' compact' : ''}${selected ? ' is-selected' : ''}`} data-tone={stateTone(data.state)}>
         <Handle type="target" position={Position.Top}/>
         <div className="exec-card-head">
             <span className="exec-card-id">{data.idLabel}</span>
@@ -76,7 +78,7 @@ function CardNode({data, selected}: NodeProps<Card>) {
         <strong className="exec-card-title">{data.title}</strong>
         {data.detail && <p className="exec-card-detail">{data.detail}</p>}
         <div className="exec-card-foot">
-            <span className="exec-card-state"><i/>{stateLabels[data.state] ?? data.state}</span>
+            <span className="exec-card-state"><Icon name="circle-fill" size={7}/>{stateLabels[data.state] ?? data.state}</span>
             {!!data.waiting && <span className="exec-card-wait">{data.waiting} 项待处理</span>}
         </div>
         <Handle type="source" id="forward" position={Position.Bottom}/>
@@ -162,12 +164,14 @@ function build(snapshot: Snapshot, reviews: Record<number, Review>, round: numbe
     return {nodes, edges};
 }
 
-export default function ExecutionStage({runId, live, workspacePath, visible = true, onBackToRequirements, onStarted, onStatusChange, onDirtyChange}: {
+export default function ExecutionStage({runId, live, workspacePath, visible = true, view, onBackToGraph, onBackToRequirements, onStarted, onStatusChange, onDirtyChange}: {
     runId?: string;
     live: ReturnType<typeof useRun>;
     workspacePath?: string;
     onBackToRequirements: () => void;
     visible?: boolean;
+    view: 'graph' | 'delivery';
+    onBackToGraph: () => void;
     onStarted: (runId: string) => void;
     onStatusChange: () => void;
     onDirtyChange: (dirty: boolean) => void;
@@ -176,7 +180,7 @@ export default function ExecutionStage({runId, live, workspacePath, visible = tr
     const status = run?.status;
     const phase = run?.phase;
     useEffect(() => { if (status) onStatusChange(); }, [status, phase, onStatusChange]);
-    const [view, setView] = useState<'graph' | 'delivery'>('graph');
+
     const [busy, setBusy] = useState(false);
     const [autoApprove, setAutoApprove] = useState(false);
     const [notice, setNotice] = useState<{text: string; error?: boolean}>();
@@ -244,7 +248,17 @@ export default function ExecutionStage({runId, live, workspacePath, visible = tr
     const snapshot = live.snapshot;
     const baseline = useMemo(() => snapshot?.run.specRef ? copyRuntimeGraph(snapshot, snapshot.run.specRef) : undefined, [snapshot]);
     const editingDraft = activeRound === 1 ? draft : undefined;
-    const editable = !!baseline && activeRound === 1;
+    const [narrow, setNarrow] = useState(false);
+    const [preferList, setPreferList] = useState<boolean>();
+    useLayoutEffect(() => {
+        const media = window.matchMedia('(max-width: 700px)');
+        const update = () => setNarrow(media.matches);
+        update();
+        media.addEventListener('change', update);
+        return () => media.removeEventListener('change', update);
+    }, []);
+    const listView = !editingDraft && (preferList ?? narrow);
+    const editable = !!baseline && !!editingDraft;
     const diagram = editable ? editingDraft?.diagram ?? baseline.diagram : undefined;
     const storageKey = run ? 'weave-tasks-workflow/' + run.workspaceId + '/copy/' + run.runId : undefined;
     const restoredVersion = useMemo(() => {
@@ -261,7 +275,7 @@ export default function ExecutionStage({runId, live, workspacePath, visible = tr
         [snapshot, live.reviews, activeRound, editingDraft, editable]);
     const signature = useMemo(() => layoutSignature(built.nodes.map(({id}) => ({id, width: cardWidth, height: cardHeight})),
         built.edges.map(edge => ({...edge, feedback: edge.data?.feedback}))), [built]);
-    const canLayout = visible && view === 'graph' && !!built.nodes.length;
+    const canLayout = !listView && visible && view === 'graph' && !!built.nodes.length;
     const scope = useMemo(() => ({}), [canLayout, layoutKey, signature, editingDraft, runtimeLayout]);
     const scopeRef = useRef<object | undefined>(undefined);
     useLayoutEffect(() => {
@@ -316,6 +330,18 @@ export default function ExecutionStage({runId, live, workspacePath, visible = tr
         });
         return () => cancelAnimationFrame(frame);
     }, [fitRequested, layoutKey, canLayout]);
+
+    function inspectNode(id: string) {
+        selectNode(id);
+        requestAnimationFrame(() => {
+            if (!detail.current) return;
+            detail.current.scrollTop = 0;
+            if (narrow) {
+                detail.current.focus({preventScroll: true});
+                detail.current.scrollIntoView({block: 'start'});
+            }
+        });
+    }
 
     function selectNode(id?: string) {
         setSelected(id || undefined);
@@ -482,9 +508,9 @@ export default function ExecutionStage({runId, live, workspacePath, visible = tr
     if (!visible) return null;
     if (!runId) {
         return <div className="exec-empty">
-            <Icon name="sparkles" size={18}/>
+            <Icon name="stars" size={18}/>
             <div>
-                <h2>还没有开始执行</h2>
+                <h2>{view === 'delivery' ? '还没有交付' : '还没有开始执行'}</h2>
                 <p>设计规格确认后才会创建执行运行；执行时会逐项检查工作区，遇到写操作会请求你批准。</p>
                 <button type="button" className="tasks-ghost" onClick={onBackToRequirements}>回到需求与讨论</button>
             </div>
@@ -496,51 +522,34 @@ export default function ExecutionStage({runId, live, workspacePath, visible = tr
 
     return <section className="exec" aria-label="执行与交付">
         <header className="exec-head">
-            <div className="exec-tabs" role="tablist" aria-label="执行视图">
-                <button type="button" role="tab" aria-selected={view === 'graph'} className={view === 'graph' ? 'is-active' : ''}
-                        onClick={() => setView('graph')}>执行画布</button>
-                <button type="button" role="tab" aria-selected={view === 'delivery'} className={view === 'delivery' ? 'is-active' : ''}
-                        onClick={() => setView('delivery')}>交付结果</button>
-            </div>
             <div className="exec-head-right">
                 {approvals.length > 0 && <span className="exec-wait">{approvals.length} 项等你批准</span>}
-                {run && run.round > 1 && <label className="exec-round-pick">轮次
+                {view === 'graph' && run && run.round > 1 && <label className="exec-round-pick">轮次
                     <select value={activeRound} disabled={busy} aria-label="选择执行轮次"
                         onChange={event => {selectNode(); setRound(Number(event.target.value));}}>
                         {Array.from({length: run.round}, (_, index) => run.round - index).map(value =>
                             <option key={value} value={value}>第 {value} 轮{value === run.round ? '（当前）' : ''}</option>)}
                     </select>
                 </label>}
+                {view === 'graph' && snapshot && <span className="exec-status">{executionRoundTasks(snapshot, activeRound).length} 个任务节点</span>}
                 <span className="exec-status">{run ? `${phases[run.phase] ?? run.phase} · 第 ${run.round} 轮 · ${statuses[run.status]}` : '正在读取运行…'}</span>
             </div>
+            <button className="tasks-ghost" onClick={live.refresh}>刷新</button>
         </header>
 
         {notice && <p className={`tasks-notice${notice.error ? ' tasks-notice-error' : ''}`} role="status">{notice.text}</p>}
+        {live.error && <p className="tasks-notice tasks-notice-error" role="alert">运行状态读取失败：{live.error}</p>}
         {run?.error && <p className="tasks-notice tasks-notice-error" role="status">{run.error}</p>}
         <ExecutionQuestions key={runId} snapshot={snapshot} busy={busy} perform={perform}/>
 
         {view === 'graph' ? <div className="exec-body">
             <div ref={canvas} className="exec-canvas">
-                {baseline && <div className="exec-canvas-toolbar" role="group" aria-label="画布编辑">
-                    <button type="button" className="tasks-ghost" disabled={busy} onClick={addNode}>新增执行节点</button>
-                    {editable ? <>
-                        <button type="button" className="tasks-ghost" disabled={busy || !canRemoveNode} onClick={removeNode}>删除节点</button>
-                        <button type="button" className="tasks-ghost" disabled={busy || !removableLink}
-                            onClick={() => removableLink && removeLink(removableLink)}>删除连线</button>
-                    </> : <button type="button" className="tasks-ghost" disabled={busy}
-                        onClick={() => {selectNode(); setRound(1);}}>前往首轮编辑</button>}
-                    {editingDraft && <>
-                        <span className="exec-draft-status">{editingDraft.dirty ? '执行图草稿 · 未保存' : '执行图草稿'}</span>
-                        <button type="button" className="tasks-ghost" disabled={busy} onClick={() => {
-                            if (draft?.dirty && !window.confirm('放弃未保存的修改并查看运行记录？')) return;
-                            setDraft(undefined);
-                            selectNode();
-                            setNotice(undefined);
-                        }}>查看运行记录</button>
-                    </>}
-                </div>}
-                <div className="exec-flow-surface">
-                    {!editingDraft && <div className={`exec-auto-approval${autoApprove ? ' is-enabled' : ''}`}>
+                <div className="exec-canvas-toolbar" role="group" aria-label="执行视图">
+                    {!editingDraft && <div className="disc-stage-switch">
+                        <button className={`disc-stage-tab${listView ? '' : ' is-active'}`} aria-pressed={!listView} onClick={() => setPreferList(false)}>画布</button>
+                        <button className={`disc-stage-tab${listView ? ' is-active' : ''}`} aria-pressed={listView} onClick={() => setPreferList(true)}>列表</button>
+                    </div>}
+                    {!editingDraft && run && active(run) && <div className={`exec-auto-approval${autoApprove ? ' is-enabled' : ''}`}>
                         <button type="button" className="exec-auto-approval-toggle" aria-pressed={autoApprove}
                             onClick={() => {
                                 const enabled = !autoApprove;
@@ -551,11 +560,49 @@ export default function ExecutionStage({runId, live, workspacePath, visible = tr
                                     catch { /* Storage is optional. */ }
                                 }
                             }}>
-                            <span className="exec-auto-approval-switch" aria-hidden="true"><i/></span>
-                            <span>{autoApprove ? '自动审批已开启' : '允许自动审批'}</span>
+                            <Icon name={autoApprove ? 'toggle-on' : 'toggle-off'} size={25}/>
+                            <span>{autoApprove ? '自动审批：开' : '自动审批：关'}</span>
                         </button>
-                        <p>按下这个按钮将自动审批所有工具请求</p>
+                        <p>开启后自动批准本次运行的所有工具请求</p>
                     </div>}
+                    {!listView && !!built.nodes.length && !waitingForLayout && <div className="exec-fit-panel">
+                        <button type="button" className="tasks-ghost" disabled={busy || arranging === scope}
+                            onClick={() => void arrange()}>{arranging === scope ? '排布中…' : '自动排布'}</button>
+                        <button type="button" className="tasks-ghost" onClick={() => {
+                            const target = nodes.find(node => node.id === selected) ?? nodes.find(node => node.data.state === 'active') ?? nodes[0];
+                            if (target) void flow.current?.setCenter(target.position.x + cardWidth / 2, target.position.y + cardHeight / 2, {zoom: 1});
+                        }}>100%</button>
+                        <button type="button" className="tasks-ghost"
+                            onClick={() => void flow.current?.fitView(fitOptions)}>适应全图</button>
+                    </div>}
+                    {baseline && !editingDraft && <button type="button" className="tasks-ghost edit-entry" disabled={busy} onClick={() => {
+                        selectNode();
+                        setRound(1);
+                        if (!draft) updateDraft(current => current);
+                    }}>{draft ? '返回草稿' : activeRound === 1 ? '编辑执行图' : '编辑首轮执行图'}</button>}
+                    {editingDraft && <>
+                        <button type="button" className="tasks-ghost" disabled={busy} onClick={addNode}>新增执行节点</button>
+                        <button type="button" className="tasks-ghost" disabled={busy || !canRemoveNode} onClick={removeNode}>删除节点</button>
+                        <button type="button" className="tasks-ghost" disabled={busy || !removableLink}
+                            onClick={() => removableLink && removeLink(removableLink)}>删除连线</button>
+
+                        <span className="exec-draft-status">{editingDraft.dirty ? '执行图草稿 · 未保存' : '执行图草稿'}</span>
+                        <button type="button" className="tasks-ghost" disabled={busy} onClick={() => {
+                            if (draft?.dirty && !window.confirm('放弃未保存的修改并查看运行记录？')) return;
+                            setDraft(undefined);
+                            selectNode();
+                            setNotice(undefined);
+                        }}>查看运行记录</button>
+                    </>}
+                </div>
+                {listView ? <div className="execution-list" aria-label="本轮节点">
+                    {!built.nodes.length && <p>{live.error ? '读取失败，请刷新。' : '暂无节点'}</p>}
+                    {built.nodes.map(({id, data}) => <button type="button" key={id} aria-pressed={selected === id}
+                        onClick={() => inspectNode(id)} data-tone={stateTone(data.state)}>
+                        <span>{data.idLabel}</span><strong>{data.title}</strong>
+                        <span className="exec-detail-state"><Icon name="circle-fill" size={7}/>{stateLabels[data.state] ?? data.state}</span>
+                    </button>)}
+                </div> : <div className="exec-flow-surface">
                     {built.nodes.length > 0 && !waitingForLayout ? <ReactFlow<Card, ExecutionLink>
                         key={`${layoutKey}/${built.nodes.length === 1 ? 'planning' : 'planned'}`}
                         defaultNodes={nodes}
@@ -581,51 +628,51 @@ export default function ExecutionStage({runId, live, workspacePath, visible = tr
                             const focused = changes.find(change => change.type === 'select' && change.selected);
                             if (focused?.type === 'select') {setSelected(undefined); setSelectedLink(focused.id);}
                         }}
-                        onNodeClick={(_, node) => selectNode(node.id)}
+                        onNodeClick={(_, node) => inspectNode(node.id)}
                         onPaneClick={() => selectNode()}
                     >
                         <CanvasNodes nodes={nodes}/>
                         <Background gap={22} size={1.2} color="#dfe8e5"/>
-                        <Controls position="bottom-left" showInteractive={false} showFitView={false}/>
-                        <Panel position="bottom-right" className="exec-fit-panel">
-                            <button type="button" className="tasks-ghost" disabled={busy || arranging === scope}
-                                onClick={() => void arrange()}>{arranging === scope ? '排布中…' : '自动排布'}</button>
-                            <button type="button" className="tasks-ghost"
-                                onClick={() => void flow.current?.fitView(fitOptions)}>适应全图</button>
-                        </Panel>
+                        <CanvasControls/>
                     </ReactFlow> : <div className="exec-canvas-empty">
-                        <Icon name="sparkles" size={18}/>
-                        <p>{waitingForLayout ? '正在排布执行图…' : live.error ? `运行状态读取失败：${live.error}` : run && !active(run)
+                        <Icon name="stars" size={18}/>
+                        <p>{waitingForLayout ? '正在排布执行图…' : live.error ? '请刷新后重试。' : run && !active(run)
                             ? '本次运行没有可显示的节点。' : '正在读取执行画布…'}</p>
                     </div>}
                     {built.nodes.length > 0 && !editingDraft && <div className="exec-legend">
-                        <span data-tone="active"><i/>处理中</span>
-                        <span data-tone="done"><i/>已完成</span>
-                        <span data-tone="pending"><i/>等待</span>
-                        <span data-tone="failed"><i/>未通过</span>
+                        <span data-tone="active"><Icon name="circle-fill" size={7}/>处理中</span>
+                        <span data-tone="done"><Icon name="circle-fill" size={7}/>已完成</span>
+                        <span data-tone="pending"><Icon name="circle-fill" size={7}/>等待</span>
+                        <span data-tone="failed"><Icon name="circle-fill" size={7}/>未通过</span>
                     </div>}
-                </div>
+                </div>}
                 <PanelResize panel={detail} side="left" label="调整节点说明宽度" className="exec-detail-resize"
                     minWidth={detailMinWidth} maxWidth={detailMaxWidth} widthProperty="--exec-detail-width" controls="exec-detail"/>
             </div>
 
-            <aside ref={detail} id="exec-detail" className="exec-detail" aria-label="节点说明">
+            <aside ref={detail} tabIndex={-1} id="exec-detail" className="exec-detail" aria-label="节点说明">
                 {selectedNode ? <>
                     <header>
                         <span className="exec-card-id">{selectedNode.data.idLabel}</span>
                         <span className="exec-card-kind">{kindLabels[selectedNode.data.kind] ?? selectedNode.data.kind}</span>
-                        <button type="button" className="tasks-ghost" aria-label="关闭节点说明" onClick={() => selectNode()}>×</button>
+                        <button type="button" className="tasks-ghost" aria-label="关闭节点说明" onClick={() => {
+                            selectNode();
+                            if (narrow) canvas.current?.scrollIntoView({block: 'start'});
+                        }}><Icon name="x-lg" size={13}/></button>
                     </header>
                     <h3>{selectedNode.data.title}</h3>
                     {!editingDraft && selectedNode.data.kind === 'review' && <ReviewReport review={live.reviews[activeRound]}/>}
-                    <p className="exec-detail-state" data-tone={stateTone(selectedNode.data.state)}><i/>{stateLabels[selectedNode.data.state] ?? selectedNode.data.state}</p>
-                    <dl>
-                        <div><dt>说明</dt><dd>{selectedNode.data.detail ?? '—'}</dd></div>
-                        {!editingDraft && <div><dt>轮次</dt><dd>第 {selectedNode.data.round ?? run?.round} 轮</dd></div>}
-                        <div><dt>依赖</dt><dd>{dependencyText(selectedNode.id, built.edges, built.nodes)}</dd></div>
-                    </dl>
+                    <p className="exec-detail-state" data-tone={stateTone(selectedNode.data.state)}><Icon name="circle-fill" size={7}/>{stateLabels[selectedNode.data.state] ?? selectedNode.data.state}</p>
                     {!editingDraft && selectedNode.data.kind !== 'review' && <ExecutionNodeResult graph={snapshot?.graph} round={activeRound}
                         kind={selectedNode.data.kind} nodeId={selectedNode.id}/>}
+                    <details className="node-definition" key={selectedNode.id} open={!!editingDraft || undefined}>
+                        <summary>任务说明与依赖</summary>
+                        <dl>
+                            <div><dt>说明</dt><dd>{selectedNode.data.detail ?? '—'}</dd></div>
+                            {!editingDraft && <div><dt>轮次</dt><dd>第 {selectedNode.data.round ?? run?.round} 轮</dd></div>}
+                            <div><dt>依赖</dt><dd>{dependencyText(selectedNode.id, built.edges, built.nodes)}</dd></div>
+                        </dl>
+                    </details>
                     {diagram && <WorkflowNodeFields diagram={diagram} selection={selected} disabled={busy}
                         onSelect={id => {
                             if (id && !nodes.some(node => node.id === id)) updateDraft(current => current);
@@ -638,15 +685,15 @@ export default function ExecutionStage({runId, live, workspacePath, visible = tr
                     <header><span className="exec-card-kind">运行</span></header>
                     <h3>执行概览</h3>
                     <p className="exec-detail-state" data-tone={stateTone(run ? active(run) ? 'active' : run.status === 'completed' ? 'done' : 'stopped' : 'pending')}>
-                        <i/>{run ? statuses[run.status] : '读取中'}
+                        <Icon name="circle-fill" size={7}/>{run ? run.phase === 'delivered' && run.status === 'completed' ? '已交付' : statuses[run.status] : '读取中'}
                     </p>
                     <dl>
                         <div><dt>阶段</dt><dd>{run ? phases[run.phase] ?? run.phase : '—'}</dd></div>
                         <div><dt>轮次</dt><dd>第 {run?.round ?? '—'} 轮</dd></div>
                         <div><dt>工作区</dt><dd>{workspacePath ?? '—'}</dd></div>
-                        <div><dt>运行标识</dt><dd><code>{runId}</code></dd></div>
                     </dl>
-                    <p className="exec-detail-hint">{editable ? '选择画布节点编辑内容和依赖。' : '点画布上的任务卡片查看状态与依赖。'}</p>
+                    <details className="node-definition"><summary>运行标识</summary><code>{runId}</code></details>
+                    <p className="exec-detail-hint">{editable ? '选择画布节点编辑内容和依赖。' : '选择节点查看执行结果、依赖和报告。'}</p>
                 </>}
 
                 {!editingDraft && run && <NodeReport key={`${runId}:${selected ?? 'all'}:${activeRound}`} runId={runId}
@@ -674,7 +721,7 @@ export default function ExecutionStage({runId, live, workspacePath, visible = tr
                     <ExecutionResumeButton run={run} busy={busy} perform={perform}/>
             </footer>}
             </aside>
-        </div> : <DeliveryResult snapshot={live.snapshot} workspacePath={workspacePath} onBackToGraph={() => setView('graph')}/>}
+        </div> : <DeliveryResult snapshot={live.snapshot} workspacePath={workspacePath} onBackToGraph={onBackToGraph}/>}
     </section>;
 }
 
@@ -690,14 +737,16 @@ function DeliveryResult({snapshot, workspacePath, onBackToGraph}: {
     onBackToGraph: () => void;
 }) {
     const run: Run | undefined = snapshot?.run;
-    const delivered = run?.status === 'completed' && run.phase === 'delivered';
+    const [copyStatus, setCopyStatus] = useState('');
+    if (!run) return <div className="exec-empty" role="status">正在读取交付信息…</div>;
+    const delivered = run.status === 'completed' && run.phase === 'delivered';
     if (!delivered) {
         return <div className="exec-delivery">
             <section className="exec-delivery-pending">
-                <Icon name="sparkles" size={18}/>
+                <Icon name="stars" size={18}/>
                 <div>
                     <h2>还没有交付</h2>
-                    <p>{run ? `当前停在「${phases[run.phase] ?? run.phase}」，完成后这里会显示验证结果和交付摘要。` : '正在读取运行状态…'}</p>
+                    <p>当前停在「{phases[run.phase] ?? run.phase}」，完成后这里会显示验证结果和交付摘要。</p>
                     <button type="button" className="tasks-ghost" onClick={onBackToGraph}>回到执行画布</button>
                 </div>
             </section>
@@ -706,26 +755,40 @@ function DeliveryResult({snapshot, workspacePath, onBackToGraph}: {
     const review = run.review;
     return <div className="exec-delivery">
         <section className="exec-delivery-head">
-            <span className="exec-delivery-icon">✓</span>
+            <span className="exec-delivery-icon"><Icon name="check-lg" size={19}/></span>
             <div>
                 <h2>已交付</h2>
-                <p>{run.round} 轮执行完成{review?.verdict === 'passed' ? '，独立审查通过' : '，请核对下方审查记录'}{review?.reviewedCommit ? `，审查提交 ${review.reviewedCommit.slice(0, 8)}` : ''}。</p>
+                <p>{run.round} 轮执行完成{review?.verdict === 'passed' ? '，独立审查通过' : '，请核对下方审查记录'}{typeof review?.reviewedCommit === 'string' && review.reviewedCommit ? `，审查提交 ${review.reviewedCommit.slice(0, 8)}` : ''}。</p>
             </div>
+            {typeof review?.reviewedCommit === 'string' && review.reviewedCommit && <button className="tasks-ghost" type="button" onClick={async () => {
+                try {
+                    await navigator.clipboard.writeText(review.reviewedCommit);
+                    setCopyStatus('已复制');
+                } catch {
+                    setCopyStatus('请从审查记录手动复制');
+                }
+            }}><Icon name="copy" size={13}/>{copyStatus || '复制受审提交'}</button>}
         </section>
         <div className="exec-delivery-grid">
             <section>
                 <h3>验证结果</h3>
-                <ReviewReport review={review}/>
+                <dl>
+                    <div><dt>独立审查</dt><dd>{review?.verdict === 'passed' ? '通过' : review?.verdict === 'failed' ? '未通过' : '未确认'}</dd></div>
+                    <div><dt>验收项</dt><dd>{review?.items?.length ?? '未记录'}</dd></div>
+                    <div><dt>测试命令</dt><dd>{review?.evidence?.length ?? '未记录'}</dd></div>
+                    <div><dt>阻塞问题</dt><dd>{review?.issues?.length ?? '未记录'}</dd></div>
+                </dl>
             </section>
             <section>
                 <h3>交付信息</h3>
                 <dl>
                     <div><dt>规格</dt><dd>{run.specRef ? `V${run.specRef.version}` : '—'}</dd></div>
-                    <div><dt>合入提交</dt><dd><code>{run.mergedCommit?.slice(0, 10) ?? '—'}</code></dd></div>
+                    <div><dt>合入提交</dt><dd>{run.mergedCommit ? <details><summary>{run.mergedCommit.slice(0, 8)}…</summary><code>{run.mergedCommit}</code></details> : '—'}</dd></div>
                     <div><dt>工作区</dt><dd>{workspacePath ?? '—'}</dd></div>
-                    <div><dt>运行标识</dt><dd><code>{run.runId}</code></dd></div>
+                    <div><dt>运行标识</dt><dd><details><summary>{run.runId.slice(0, 8)}…</summary><code>{run.runId}</code></details></dd></div>
                 </dl>
             </section>
         </div>
+        <section className="delivery-review"><h3>审查记录</h3><ReviewReport review={review}/></section>
     </div>;
 }

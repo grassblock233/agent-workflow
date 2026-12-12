@@ -321,6 +321,23 @@ export class Service {
     return [...groups.values()];
   }
 
+  publishedSpec(id: string) {
+    const run = this.availableRun(id);
+    insist(run.kind === 'analysis' && run.phase === 'published' && run.specRef, '没有已发布的设计规格', 404);
+    // Once handed off, show exactly what the executor received, even if the project moved.
+    if (run.handoff?.status === 'started' && run.handoff.runId) {
+      const child = this.availableRun(run.handoff.runId);
+      const {specId, version} = run.specRef;
+      insist(child.kind === 'execution' && child.workspaceId === run.workspaceId &&
+        child.specRef?.specId === specId && child.specRef.version === version, '交接规格不一致', 409);
+      const markdown = this.db.get<string>('text', child.id);
+      if (markdown !== undefined) {
+        insist(digest(markdown) === this.db.get<string>('spec', `${run.workspaceId}:${specId}:${version}`), '执行规格与发布版本不一致', 409);
+        return {markdown};
+      }
+    }
+    return {markdown: readSpec(this.db, run.workspaceId, this.root(run.workspaceId), run.specRef)};
+  }
   tasks() {
     const runs = this.db.ordered('run').reverse().map(({id}) => this.run(id));
     const byId = new Map(runs.map(run => [run.id, run]));

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {collectReview, decodeMarkdown, delivered, executionRoundTasks, removeExecutor, validateConnection, visibleLinks, type Run, type RunGraph} from '../src/client/features/tasks/model.ts';
+import {initialStage, collectReview, decodeMarkdown, delivered, executionRoundTasks, removeExecutor, validateConnection, visibleLinks, type Run, type RunGraph} from '../src/client/features/tasks/model.ts';
 import {addExecutor, copyRuntimeGraph} from '../src/client/features/tasks/workflowDraft.ts';
 
 const run: Run = {runId: 'run', workspaceId: 'ws', kind: 'execution', phase: 'merged_pending_review', status: 'running', round: 1, revision: 1, graphVersion: 'execution-default-1'};
@@ -9,6 +9,14 @@ const graph: RunGraph = {
     nodes: [{id: 'planner', kind: 'planner'}, {id: 'A', kind: 'executor'}, {id: 'B', kind: 'executor'}, {id: 'merge', kind: 'merge'}, {id: 'review', kind: 'review'}, {id: 'deliver', kind: 'deliver'}],
     edges: [{from: 'review', to: 'planner', outcome: 'changes_requested'}, {from: 'A', to: 'B'}],
 };
+
+test('已交付任务直达交付，交接后的需求显示执行，未交接保留讨论', () => {
+    assert.equal(initialStage({kind: 'analysis', phase: 'delivered', done: true}), 'delivery');
+    assert.equal(initialStage({kind: 'analysis', phase: 'delivered', done: false}), 'graph');
+    assert.equal(initialStage({kind: 'analysis', phase: 'executing'}), 'graph');
+    assert.equal(initialStage({kind: 'analysis', phase: 'published'}), 'req');
+    assert.equal(initialStage({kind: 'execution'}), 'graph');
+});
 
 test('only completed and delivered is a delivery', () => {
     assert.equal(delivered({...run, status: 'completed'}), false);

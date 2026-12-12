@@ -173,3 +173,56 @@ test('历史顾问发言和当前小结渲染 Markdown 标题、表格和代码�
     assert.doesNotMatch(html, /<script|<img|onerror=|href="javascript:/);
     assert.match(html, /<span>示意图<\/span>/);
 });
+
+test('切换视图与收起裁决保留未提交选项，新问题重新展开；两场讨论各自展示记录', async () => {
+    const {JSDOM} = await import('jsdom');
+    const {act} = await import('react');
+    const {createRoot} = await import('react-dom/client');
+    const dom = new JSDOM('<main></main>', {pretendToBeVisual: true});
+    const {document} = dom.window;
+    const globals = {window: dom.window, document, IS_REACT_ACT_ENVIRONMENT: true};
+    const saved = Object.fromEntries(Object.keys(globals).map(key => [key, Reflect.get(globalThis, key)]));
+    Object.assign(globalThis, globals);
+    const root = createRoot(document.querySelector('main')!);
+    const snapshot: Snapshot = {
+        run: {...base, runId: 'r', status: 'waiting', phase: 'reviewing', conversation: {questions: [], discussion: [
+            ...discussion, {id: 'review', stage: 'review', pass: 1, speakerId: 'review_host', kind: 'verdict', text: '需补充验收条件'},
+        ]}},
+        graph: {...base, maxRoundsPerTopic: 3, agents, nodes: [], instances: [], edges: []},
+        questions: [{id: 'q1', runId: 'r', kind: 'business', question: '是否离线？', items: [{question: '是否离线？', options: ['是', '否']}]}],
+    };
+    const render = (hidden = false) => act(() => root.render(createElement(RequirementsStage, {
+        hidden, snapshot, loading: false, busy: false, error: '', onAnswer: assert.fail, onSaveDraft: async () => true,
+        onDecision: assert.fail, onCancel: assert.fail, onResume: assert.fail, onRetry: assert.fail, onCopy: assert.fail,
+        onHandoff: assert.fail, onOpenExecution: assert.fail, onEdit: assert.fail, onStart: assert.fail,
+    })));
+    const click = (selector: string) => act(() => document.querySelector<HTMLButtonElement>(selector)!.click());
+    const panel = () => document.querySelector<HTMLElement>('[role=dialog]')!;
+    try {
+        await render();
+        assert.match(document.body.textContent!, /需补充验收条件/);
+        assert.doesNotMatch(document.body.textContent!, /建议放在标题下方/);
+        assert.equal(panel().hidden, false);
+        await click('.req-options button');
+        await click('.panel-close');
+        assert.equal(panel().hidden, true);
+        await render(true);
+        assert.ok(document.querySelector('.req[hidden]'));
+        await render();
+        await click('.disc-stage-tab');
+        assert.match(document.body.textContent!, /建议放在标题下方/);
+        assert.doesNotMatch(document.body.textContent!, /需补充验收条件/);
+        assert.equal(panel().hidden, true);
+        await click('.decision-dock');
+        assert.equal(panel().querySelector('[aria-pressed=true]')?.textContent, '是');
+        await click('.panel-close');
+        snapshot.questions = [{...snapshot.questions[0], id: 'q2'}];
+        await render();
+        assert.equal(panel().hidden, false);
+        assert.equal(panel().querySelector('[aria-pressed=true]'), null);
+    } finally {
+        await act(() => root.unmount());
+        dom.window.close();
+        Object.assign(globalThis, saved);
+    }
+});

@@ -13,6 +13,7 @@ const event = (id: number, agentId = 'executor', round = 1): LogEntry => ({id, a
 
 test('报告按需读取，刷新失败保留旧结果，切换节点取消旧请求且不显示过期结果', async () => {
     const dom = new JSDOM('<div id="root"></div>');
+    dom.window.HTMLDialogElement.prototype.showModal = function () { this.open = true; };
     const keys = ['window', 'document', 'IS_REACT_ACT_ENVIRONMENT'] as const;
     const descriptors = keys.map(key => Object.getOwnPropertyDescriptor(globalThis, key));
     keys.forEach((key, i) => Object.defineProperty(globalThis, key, {configurable: true, writable: true, value: [dom.window, dom.window.document, true][i]}));
@@ -22,7 +23,7 @@ test('报告按需读取，刷新失败保留旧结果，切换节点取消旧�
     try {
         api.logs = async () => { calls++; return {entries: [event(1)], more: false, status: 'failed'}; };
         const render = (agentId: string) => root.render(createElement(NodeReport, {key: agentId, runId: 'run', agentId, round: 1}));
-        const click = () => dom.window.document.querySelector('button')!.click();
+        const click = () => dom.window.document.querySelector<HTMLButtonElement>('dialog[open] button, .exec-report:not(:has(dialog[open])) > button')!.click();
         await act(async () => render('executor'));
         assert.equal(calls, 0);
         await act(async () => click());
