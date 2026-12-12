@@ -1,5 +1,6 @@
 import {useLayoutEffect, useMemo, useRef, useState} from 'react';
-import {Background, Controls, MarkerType, Panel, Position, ReactFlow, type Edge, type Node, type ReactFlowInstance} from '@xyflow/react';
+import {Background, MarkerType, Panel, Position, ReactFlow, type Edge, type Node, type ReactFlowInstance} from '@xyflow/react';
+import CanvasControls from './CanvasControls';
 import CanvasNodes from './CanvasNodes';
 import {executionLink} from '../../../shared/execution-routes';
 import WorkflowNodeFields from './WorkflowNodeFields';
@@ -288,7 +289,7 @@ export default function WorkflowEditor({source, onClose, onStarted}: {
                             if (change?.type === 'select') {setSelection(''); setSelectedEdge(change.id);}
                         }}>
                         <CanvasNodes nodes={nodes}/>
-                        <Background/><Controls showInteractive={false}/>
+                        <Background/><CanvasControls editor/>
                         <Panel position="top-left" className="tasks-canvas-tools">
                             <div role="group" aria-label="节点与连线操作">
                                 <button type="button" className="tasks-ghost" disabled={busy} onClick={addNode}>新增执行节点</button>

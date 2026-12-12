@@ -60,9 +60,9 @@ a{color:inherit;text-decoration:none}
     width:30px;height:30px;border-radius:9px;background:#141719;
     box-shadow:0 1px 2px rgba(10,20,20,.18);
 }
-.brand-mark i{display:block;width:2.5px;height:11px;border-radius:2px;background:#8FE6D9;transform:skew(-14deg)}
-.brand-mark i:nth-child(2){height:16px;background:#57D2C0}
-.brand-mark i:nth-child(3){height:8px;background:#36B7A5}
+.brand-mark { color: #69dfca; }
+.bi { display: inline-flex; align-items: center; justify-content: center; flex: none; line-height: 1; vertical-align: -.125em; }
+.bi::before { vertical-align: 0; }
 .brand-title{display:flex;align-items:baseline;gap:6px;font-size:14.5px;font-weight:650;letter-spacing:.01em;line-height:1.25}
 .brand-title small{font-size:8px;font-weight:700;letter-spacing:.16em;color:#9AA3A3}
 .icon-btn{
@@ -94,7 +94,6 @@ a{color:inherit;text-decoration:none}
     font-size:13px;color:#3E4547;
 }
 .workspace-row:hover{background:#F1F4F4}
-.workspace-row .folder-ic{width:17px;height:17px}
 .task-row{
     display:flex;align-items:center;gap:8px;width:100%;min-height:42px;padding:7px 8px 7px 18px;
     border:0;border-radius:8px;background:transparent;text-align:left;
@@ -104,10 +103,10 @@ a{color:inherit;text-decoration:none}
 .task-row:hover{background:#F1F4F4}
 .task-row.is-active{background:var(--accent-soft)}
 .task-row.is-active .task-title{font-weight:600;color:#141718}
-.task-dot{width:5px;height:5px;border-radius:50%;flex:none;background:#C7CDCE}
-.task-dot.run{background:var(--accent);box-shadow:0 0 0 3px rgba(15,118,110,.08)}
-.task-dot.wait{background:var(--amber);box-shadow:0 0 0 3px rgba(168,100,24,.10)}
-.task-dot.done{background:#D3D9D9}
+.task-dot { display: flex; color: var(--muted); }
+.task-dot.run { color: var(--accent); }
+.task-dot.wait { color: var(--amber); }
+.task-dot.done { color: var(--ok); }
 .task-title{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .task-time{flex:none;font-size:11px;color:#8A9294;font-variant-numeric:tabular-nums}
 .done-row{
@@ -188,7 +187,6 @@ a{color:inherit;text-decoration:none}
     max-width:240px;
 }
 .chip:hover{background:#F4F6F6}
-.chip .folder-ic{color:#9FBEEE}
 .chip span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .composer-right{display:flex;align-items:center;gap:2px;margin-left:auto}
 .send{
@@ -216,9 +214,7 @@ a{color:inherit;text-decoration:none}
 @keyframes panel-rise{from{opacity:0;transform:translate(-50%,12px)}to{opacity:1;transform:translate(-50%,0)}}
 .float-panel-head{display:flex;align-items:center;gap:8px;flex:none;padding:10px 15px 8px;border-bottom:1px solid var(--line)}
 .panel-kicker{display:inline-flex;align-items:center;gap:6px;font-size:10.5px;font-weight:700;letter-spacing:.06em;color:var(--amber)}
-.kicker-dot{width:6px;height:6px;flex:none;border-radius:50%;background:var(--amber);box-shadow:0 0 0 3px rgba(168,100,24,.1)}
 .spec-panel .panel-kicker{color:var(--accent)}
-.spec-panel .kicker-dot{background:var(--accent);box-shadow:0 0 0 3px rgba(15,118,110,.1)}
 .panel-step{margin-left:auto;font-size:10.5px;color:#A9AFB0;white-space:nowrap}
 .panel-close{width:26px;height:26px;margin-left:auto;color:#A0A8A9}
 .panel-close:hover{background:#F3F5F5;color:#3E4547}
@@ -237,11 +233,8 @@ a{color:inherit;text-decoration:none}
 /* 任务列表与工作区 */
 .sidebar summary { cursor: pointer; list-style: none; }
 .sidebar summary::-webkit-details-marker { display: none; }
-.sidebar summary svg, .chip svg { flex: none; color: #a9afb0; }
-.workspace-row svg:first-child, .chip svg:first-child { stroke: none; fill: var(--folder); }
-.sidebar details:not([open]) > summary svg:last-of-type { transform: rotate(-90deg); }
 .tasks-row { position: relative; }
-.task-dot.failed, .task-dot.interrupted { background: var(--danger); }
+.task-dot.failed, .task-dot.interrupted { color: var(--danger); }
 .tasks-delete { display: grid; place-items: center; position: absolute; right: 4px; top: 3px; width: 27px; height: 27px; background: none; border: 0; color: var(--muted); opacity: 0; border-radius: 7px; }
 .tasks-row:is(:hover,:focus-within) .tasks-delete { opacity: 1; }
 .tasks-row:is(:hover,:focus-within) .task-time { visibility: hidden; }
@@ -297,3 +290,6 @@ a{color:inherit;text-decoration:none}
     .chip { max-width: calc(100% - 50px); }
     .tab, .icon-btn, .send, .chip { min-height: 40px; min-width: 40px; }
 }
+.sidebar summary .bi-chevron-down, .chip .bi-chevron-down { color: var(--muted); }
+.sidebar details:not([open]) > summary .bi-chevron-down { transform: rotate(-90deg); }
+.workspace-row .bi-folder-fill, .chip .bi-folder-fill { color: var(--folder); }

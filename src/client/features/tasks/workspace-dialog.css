@@ -35,7 +35,7 @@
 .wb-directory-error { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-block: 4px 8px; color: var(--amber); overflow-wrap: anywhere; }
 .wb-directory-list { display: grid; gap: 4px; padding: 2px; list-style: none; }
 .wb-directory-dialog .wb-directory-list button { width: 100%; min-height: 42px; border-color: transparent; justify-content: flex-start; gap: 10px; font-weight: 500; text-align: start; overflow-wrap: anywhere; }
-.wb-directory-list button span:last-child { margin-left: auto; color: var(--muted); }
+.wb-directory-list button .bi-chevron-right { margin-left: auto; color: var(--muted); }
 .wb-directory-dialog button[aria-disabled=true] { opacity: .48; cursor: wait; }
 .wb-directory-layout footer { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; border-top: 1px solid var(--line); }
 @media (pointer: coarse) { .tasks .wb-directory-dialog button { min-height: 44px; } }
@@ -43,7 +43,7 @@
 .directory-tools input[type=search] { flex: 1 1 155px; }
 .directory-tools label { display: flex; gap: 4px; align-items: center; font-size: 13px; accent-color: var(--accent); }
 .wb-directory-dialog .wb-directory-list button:hover { border-color: var(--accent-line); background: var(--accent-soft); }
-.wb-directory-list svg { flex: none; }
+.wb-directory-list .bi-folder-fill { color: var(--folder); }
 @media (max-height: 520px) {
     .wb-directory-dialog, .wb-directory-layout { max-height: calc(100dvh - 20px); }
     .wb-directory-layout header p { display: none; }

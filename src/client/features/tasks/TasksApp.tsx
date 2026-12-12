@@ -191,14 +191,14 @@ export default function TasksApp() {
             <button type="button" className={`task-row${selected?.runId === row.runId ? ' is-active' : ''}`}
                 title={`${row.title} · ${phases[row.phase] ?? row.phase} · ${statuses[row.status]}`}
                 aria-current={selected?.runId === row.runId ? 'page' : undefined} onClick={() => openTask(row)}>
-                <span className={`task-dot ${row.done ? 'done' : row.status === 'waiting' ? 'wait' : row.status === 'running' ? 'run' : row.status}`}/>
+                <span className={`task-dot ${row.done ? 'done' : row.status === 'waiting' ? 'wait' : row.status === 'running' ? 'run' : row.status}`}><Icon name="circle-fill" size={7}/></span>
                 <span className="sr-only">{row.done ? '已交付' : statuses[row.status]}</span>
                 <span className="task-title">{row.title}</span>
                 <TaskTime row={row} now={now}/>
             </button>
             <button type="button" className="tasks-delete" title="删除任务" aria-label={`删除任务：${row.title}`}
                 aria-disabled={deleting !== undefined} onClick={event => void deleteTask(row, event.currentTarget)}>
-                <Icon name="trash" size={15}/>
+                <Icon name="trash3" size={15}/>
             </button>
         </div>;
     }
@@ -234,7 +234,7 @@ export default function TasksApp() {
     }
     const menuButton = <button ref={menuTrigger} type="button" className="icon-btn sidebar-trigger" aria-label="打开任务列表"
         aria-controls="tasks-rail" aria-expanded={drawer} onClick={() => {setDrawer(true); requestAnimationFrame(() => newTaskButton.current?.focus());}}>
-        <Icon name="menu" size={17}/></button>;
+        <Icon name="list" size={17}/></button>;
 
     return <div className="app tasks" data-screen={selected ? 'task' : 'home'} onKeyDown={event => {
         if (event.key === 'Escape' && drawer && !picker && !editor) closeDrawer();
@@ -242,15 +242,15 @@ export default function TasksApp() {
         {drawer && <button className="drawer-shade" aria-label="关闭任务列表" onClick={closeDrawer}/>}
         <aside ref={rail} id="tasks-rail" className="sidebar" data-open={drawer} aria-label="任务列表">
             <div className="brand">
-                <span className="brand-mark" aria-hidden="true"><i/><i/><i/></span>
+                <span className="brand-mark" aria-hidden="true"><Icon name="diagram-3-fill" size={19}/></span>
                 <strong className="brand-title">织序 <small>WEAVE</small></strong>
             </div>
-            <button ref={newTaskButton} className="new-task" type="button" onClick={newTask}><Icon name="plus" size={16}/>新建任务</button>
+            <button ref={newTaskButton} className="new-task" type="button" onClick={newTask}><Icon name="plus-lg" size={16}/>新建任务</button>
             <div className="side-head"><span>任务 <span className="count">{rows.length}</span></span>
                 <button className="icon-btn" title="选择工作区" aria-label="选择工作区" onClick={event => {
                     pickerTrigger.current = event.currentTarget;
                     setPicker(true);
-                }}><Icon name="folderPlus" size={16}/></button>
+                }}><Icon name="folder-plus" size={16}/></button>
             </div>
             {(rows.length > 1 || search) && <input type="search" className="task-search" aria-label="搜索任务" placeholder="搜索任务或工作区" value={search} onChange={e => setSearch(e.target.value)}/>}
             <div className="task-list" aria-busy={loading}>
@@ -258,11 +258,11 @@ export default function TasksApp() {
                 {Array.from(groups, ([path, tasks]) => {
                     const completed = tasks.filter(row => row.done);
                     return <details key={`${!!query}:${path}`} open className="workspace-group">
-                        <summary className="workspace-row" title={path}><Icon name="folder" size={17}/>
-                            <span className="task-title">{folderName(path)}</span><Icon name="chevron" size={14}/></summary>
+                        <summary className="workspace-row" title={path}><Icon name="folder-fill" size={17}/>
+                            <span className="task-title">{folderName(path)}</span><Icon name="chevron-down" size={14}/></summary>
                         {tasks.filter(row => !row.done).map(renderTask)}
                         {!!completed.length && <details open={!!query || completed.some(row => row.runId === selected?.runId) || undefined}>
-                            <summary className="done-row"><Icon name="chevron" size={13}/>已完成<span className="done-count">{completed.length}</span></summary>
+                            <summary className="done-row"><Icon name="chevron-down" size={13}/>已完成<span className="done-count">{completed.length}</span></summary>
                             {completed.map(renderTask)}
                         </details>}
                     </details>;
@@ -274,7 +274,7 @@ export default function TasksApp() {
                     <button type="button" onClick={reload}>重试</button></p>}
             </div>
 
-            <div className="side-foot"><span className="avatar"><Icon name="user" size={15}/></span><strong>本机工作台</strong></div>
+            <div className="side-foot"><span className="avatar"><Icon name="person" size={15}/></span><strong>本机工作台</strong></div>
             <PanelResize panel={rail} side="right" label="调整任务列表宽度" className="tasks-rail-resize"
                 minWidth={railMinWidth} maxWidth={railMaxWidth} widthProperty="--tasks-rail-width" controls="tasks-rail"/>
         </aside>
@@ -299,15 +299,15 @@ export default function TasksApp() {
                     <div className="composer-foot">
                         <button type="button" className="chip" aria-label="选择工作区文件夹" title={workspace?.path ?? '选择工作区'}
                             onClick={event => {pickerTrigger.current = event.currentTarget; setPicker(true);}}>
-                            <Icon name="folder" size={15}/><span>{workspace ? folderName(workspace.path) : '选择工作区'}</span><Icon name="chevron" size={13}/>
+                            <Icon name="folder-fill" size={15}/><span>{workspace ? folderName(workspace.path) : '选择工作区'}</span><Icon name="chevron-down" size={13}/>
                         </button>
                         {workspace && <small className="git-readiness">{workspace.gitReady ? 'Git 已就绪' : '执行前需准备 Git 工作树'}</small>}
                         <div className="composer-right"><button className="send" type="submit" disabled={busy || !text.trim()} aria-label={busy ? '正在创建' : '开始任务'}>
-                            {busy ? '…' : <Icon name="arrow" size={17}/>}
+                            {busy ? <Icon name="three-dots" size={17}/> : <Icon name="arrow-up" size={17}/>}
                         </button></div>
                     </div>
                 </form>
-                <div className="home-hints"><button type="button" disabled={busy} onClick={openImport}><Icon name="filePlus" size={14}/>导入 Markdown 规格</button><span>Ctrl / ⌘ + Enter 发送</span></div>
+                <div className="home-hints"><button type="button" disabled={busy} onClick={openImport}><Icon name="file-earmark-plus" size={14}/>导入 Markdown 规格</button><span>Ctrl / ⌘ + Enter 发送</span></div>
                 {!text && !notice && <div className="goal-examples">{['搭建个人博客', '优化页面布局', '排查构建错误'].map(example =>
                     <button key={example} type="button" onClick={() => {setText(example); goal.current?.focus();}}>{example}</button>)}</div>}
                 {notice && <p className={`tasks-notice${notice.error ? ' tasks-notice-error' : ''}`} role="status">{notice.text}</p>}
@@ -421,12 +421,12 @@ function TaskView({task, menuButton, suspended, onBack, onEdit, onStarted, onSta
                 </div>
                 <div className="tab-more-wrap" onBlur={event => {if (!event.currentTarget.contains(event.relatedTarget)) setMore(false);}}
                     onKeyDown={event => {if (event.key === 'Escape') {setMore(false); event.currentTarget.querySelector('button')?.focus();}}}>
-                    <button className="tab-more" aria-label="更多操作" aria-expanded={more} onClick={() => setMore(!more)}>⋯</button>
+                    <button className="tab-more" aria-label="更多操作" aria-expanded={more} onClick={() => setMore(!more)}><Icon name="three-dots" size={18}/></button>
                     {more && <div className="tab-menu" onClick={() => setMore(false)}>
-                        {run?.phase === 'published' && run.specRef && !executionId && <button disabled={busy} onClick={edit}><Icon name="edit" size={14}/>编辑执行图</button>}
+                        {run?.phase === 'published' && run.specRef && !executionId && <button disabled={busy} onClick={edit}><Icon name="pencil-square" size={14}/>编辑执行图</button>}
                         <button onClick={() => {
                             onEdit({kind: 'import', workspaceId, workspacePath});
-                        }}><Icon name="filePlus" size={14}/>导入规格</button>
+                        }}><Icon name="file-earmark-plus" size={14}/>导入规格</button>
                         <button onClick={() => void copy(runId)}><Icon name="copy" size={14}/>复制任务标识</button>
                     </div>}
                 </div>

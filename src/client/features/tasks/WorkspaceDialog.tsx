@@ -88,7 +88,7 @@ export default function WorkspaceDialog({trigger, onCancel, onBind}: Props) {
             </header>
             <div className="wb-directory-location">
                 <button type="button" disabled={listing?.parentPath == null} aria-disabled={!!operation || undefined}
-                    onClick={() => {if (listing?.parentPath != null) browse(listing.parentPath);}}>↑ 上一级</button>
+                    onClick={() => {if (listing?.parentPath != null) browse(listing.parentPath);}}><Icon name="arrow-up" size={14}/>上一级</button>
                 <h3 ref={heading} tabIndex={-1}><span>主目录</span>{listing?.path && <code> / {listing.path}</code>}</h3>
             </div>
             <div className="directory-tools">
@@ -103,7 +103,7 @@ export default function WorkspaceDialog({trigger, onCancel, onBind}: Props) {
                 </div>}
                 {listing && (directories.length ? <ul aria-label="子目录" className="wb-directory-list" onKeyDown={navigateRows}>
                     {directories.map(({name, path}) => <li key={path}>
-                        <button type="button" aria-disabled={!!operation || undefined} onClick={() => browse(path)}><Icon name="folder" size={17}/><span>{name}</span><span aria-hidden="true">›</span></button>
+                        <button type="button" aria-disabled={!!operation || undefined} onClick={() => browse(path)}><Icon name="folder-fill" size={17}/><span>{name}</span><Icon name="chevron-right" size={13}/></button>
                     </li>)}
                 </ul> : <p className="wb-directory-empty">{listing.directories.length ? '没有匹配的文件夹，请调整搜索或显示隐藏目录。' : '没有子目录，仍可选择当前目录。'}</p>)}
             </div>

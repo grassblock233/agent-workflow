@@ -1,6 +1,6 @@
 import {useEffect, useLayoutEffect, useMemo, useRef, useState} from 'react';
 import {
-    useStore, Background, BaseEdge, Controls, Handle, MarkerType, Position, ReactFlow,
+    useStore, Background, BaseEdge, Handle, MarkerType, Position, ReactFlow,
     type Edge, type EdgeProps, type Node, type NodeProps, type OnNodesChange, type ReactFlowInstance,
 } from '@xyflow/react';
 import '@xyflow/react/dist/style.css';
@@ -13,6 +13,7 @@ import {
 import type {useRun} from './useRun';
 import {ApprovalCard} from './RequirementsStage';
 import PanelResize from './PanelResize';
+import CanvasControls from './CanvasControls';
 import CanvasNodes from './CanvasNodes';
 import ExecutionQuestions from './ExecutionQuestions';
 import NodeReport from './NodeReport';
@@ -77,7 +78,7 @@ function CardNode({data, selected}: NodeProps<Card>) {
         <strong className="exec-card-title">{data.title}</strong>
         {data.detail && <p className="exec-card-detail">{data.detail}</p>}
         <div className="exec-card-foot">
-            <span className="exec-card-state"><i/>{stateLabels[data.state] ?? data.state}</span>
+            <span className="exec-card-state"><Icon name="circle-fill" size={7}/>{stateLabels[data.state] ?? data.state}</span>
             {!!data.waiting && <span className="exec-card-wait">{data.waiting} 项待处理</span>}
         </div>
         <Handle type="source" id="forward" position={Position.Bottom}/>
@@ -507,7 +508,7 @@ export default function ExecutionStage({runId, live, workspacePath, visible = tr
     if (!visible) return null;
     if (!runId) {
         return <div className="exec-empty">
-            <Icon name="sparkles" size={18}/>
+            <Icon name="stars" size={18}/>
             <div>
                 <h2>{view === 'delivery' ? '还没有交付' : '还没有开始执行'}</h2>
                 <p>设计规格确认后才会创建执行运行；执行时会逐项检查工作区，遇到写操作会请求你批准。</p>
@@ -559,7 +560,7 @@ export default function ExecutionStage({runId, live, workspacePath, visible = tr
                                     catch { /* Storage is optional. */ }
                                 }
                             }}>
-                            <span className="exec-auto-approval-switch" aria-hidden="true"><i/></span>
+                            <Icon name={autoApprove ? 'toggle-on' : 'toggle-off'} size={25}/>
                             <span>{autoApprove ? '自动审批：开' : '自动审批：关'}</span>
                         </button>
                         <p>开启后自动批准本次运行的所有工具请求</p>
@@ -599,7 +600,7 @@ export default function ExecutionStage({runId, live, workspacePath, visible = tr
                     {built.nodes.map(({id, data}) => <button type="button" key={id} aria-pressed={selected === id}
                         onClick={() => inspectNode(id)} data-tone={stateTone(data.state)}>
                         <span>{data.idLabel}</span><strong>{data.title}</strong>
-                        <span className="exec-detail-state"><i/>{stateLabels[data.state] ?? data.state}</span>
+                        <span className="exec-detail-state"><Icon name="circle-fill" size={7}/>{stateLabels[data.state] ?? data.state}</span>
                     </button>)}
                 </div> : <div className="exec-flow-surface">
                     {built.nodes.length > 0 && !waitingForLayout ? <ReactFlow<Card, ExecutionLink>
@@ -632,17 +633,17 @@ export default function ExecutionStage({runId, live, workspacePath, visible = tr
                     >
                         <CanvasNodes nodes={nodes}/>
                         <Background gap={22} size={1.2} color="#dfe8e5"/>
-                        <Controls position="bottom-right" orientation="horizontal" showInteractive={false} showFitView={false}/>
+                        <CanvasControls/>
                     </ReactFlow> : <div className="exec-canvas-empty">
-                        <Icon name="sparkles" size={18}/>
+                        <Icon name="stars" size={18}/>
                         <p>{waitingForLayout ? '正在排布执行图…' : live.error ? '请刷新后重试。' : run && !active(run)
                             ? '本次运行没有可显示的节点。' : '正在读取执行画布…'}</p>
                     </div>}
                     {built.nodes.length > 0 && !editingDraft && <div className="exec-legend">
-                        <span data-tone="active"><i/>处理中</span>
-                        <span data-tone="done"><i/>已完成</span>
-                        <span data-tone="pending"><i/>等待</span>
-                        <span data-tone="failed"><i/>未通过</span>
+                        <span data-tone="active"><Icon name="circle-fill" size={7}/>处理中</span>
+                        <span data-tone="done"><Icon name="circle-fill" size={7}/>已完成</span>
+                        <span data-tone="pending"><Icon name="circle-fill" size={7}/>等待</span>
+                        <span data-tone="failed"><Icon name="circle-fill" size={7}/>未通过</span>
                     </div>}
                 </div>}
                 <PanelResize panel={detail} side="left" label="调整节点说明宽度" className="exec-detail-resize"
@@ -657,11 +658,11 @@ export default function ExecutionStage({runId, live, workspacePath, visible = tr
                         <button type="button" className="tasks-ghost" aria-label="关闭节点说明" onClick={() => {
                             selectNode();
                             if (narrow) canvas.current?.scrollIntoView({block: 'start'});
-                        }}>×</button>
+                        }}><Icon name="x-lg" size={13}/></button>
                     </header>
                     <h3>{selectedNode.data.title}</h3>
                     {!editingDraft && selectedNode.data.kind === 'review' && <ReviewReport review={live.reviews[activeRound]}/>}
-                    <p className="exec-detail-state" data-tone={stateTone(selectedNode.data.state)}><i/>{stateLabels[selectedNode.data.state] ?? selectedNode.data.state}</p>
+                    <p className="exec-detail-state" data-tone={stateTone(selectedNode.data.state)}><Icon name="circle-fill" size={7}/>{stateLabels[selectedNode.data.state] ?? selectedNode.data.state}</p>
                     {!editingDraft && selectedNode.data.kind !== 'review' && <ExecutionNodeResult graph={snapshot?.graph} round={activeRound}
                         kind={selectedNode.data.kind} nodeId={selectedNode.id}/>}
                     <details className="node-definition" key={selectedNode.id} open={!!editingDraft || undefined}>
@@ -684,7 +685,7 @@ export default function ExecutionStage({runId, live, workspacePath, visible = tr
                     <header><span className="exec-card-kind">运行</span></header>
                     <h3>执行概览</h3>
                     <p className="exec-detail-state" data-tone={stateTone(run ? active(run) ? 'active' : run.status === 'completed' ? 'done' : 'stopped' : 'pending')}>
-                        <i/>{run ? run.phase === 'delivered' && run.status === 'completed' ? '已交付' : statuses[run.status] : '读取中'}
+                        <Icon name="circle-fill" size={7}/>{run ? run.phase === 'delivered' && run.status === 'completed' ? '已交付' : statuses[run.status] : '读取中'}
                     </p>
                     <dl>
                         <div><dt>阶段</dt><dd>{run ? phases[run.phase] ?? run.phase : '—'}</dd></div>
@@ -742,7 +743,7 @@ function DeliveryResult({snapshot, workspacePath, onBackToGraph}: {
     if (!delivered) {
         return <div className="exec-delivery">
             <section className="exec-delivery-pending">
-                <Icon name="sparkles" size={18}/>
+                <Icon name="stars" size={18}/>
                 <div>
                     <h2>还没有交付</h2>
                     <p>当前停在「{phases[run.phase] ?? run.phase}」，完成后这里会显示验证结果和交付摘要。</p>
@@ -754,7 +755,7 @@ function DeliveryResult({snapshot, workspacePath, onBackToGraph}: {
     const review = run.review;
     return <div className="exec-delivery">
         <section className="exec-delivery-head">
-            <span className="exec-delivery-icon">✓</span>
+            <span className="exec-delivery-icon"><Icon name="check-lg" size={19}/></span>
             <div>
                 <h2>已交付</h2>
                 <p>{run.round} 轮执行完成{review?.verdict === 'passed' ? '，独立审查通过' : '，请核对下方审查记录'}{typeof review?.reviewedCommit === 'string' && review.reviewedCommit ? `，审查提交 ${review.reviewedCommit.slice(0, 8)}` : ''}。</p>

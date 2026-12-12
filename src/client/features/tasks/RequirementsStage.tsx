@@ -140,7 +140,7 @@ export default function RequirementsStage({hidden, snapshot, loading, error, bus
                 <button type="button" onClick={onRetry}>重新读取</button></p>}
 
             {!run && !error && <div className="req-empty">
-                <Icon name="sparkles" size={18}/>
+                <Icon name="stars" size={18}/>
                 <div>
                     <h3>{loading ? '正在读取讨论…' : '这个任务还没有讨论'}</h3>
                     <p>写下目标后，主持人会先澄清需求，再依次请参与角色发言。</p>
@@ -182,7 +182,7 @@ export default function RequirementsStage({hidden, snapshot, loading, error, bus
         <footer className="req-foot">
             <span className="req-foot-note">{footnote}</span>
             <span className="req-actions">
-                {run?.handoff?.status === 'started' && <button className="tasks-ghost" onClick={onOpenExecution}>打开执行画布 →</button>}
+                {run?.handoff?.status === 'started' && <button className="tasks-ghost" onClick={onOpenExecution}>打开执行画布 <Icon name="arrow-right" size={14}/></button>}
                 {run && active(run) && <button type="button" className="tasks-ghost" disabled={busy} onClick={onCancel}>终止讨论</button>}
                 {run?.canResume && <button type="button" className="tasks-primary" disabled={busy} onClick={onResume}>继续讨论</button>}
             </span>
@@ -208,8 +208,8 @@ function DiscussionPanel({title, autoOpen = false, children}: {title: string; au
         </button>
         <section hidden={!open} role="dialog" aria-label={title} className={`float-panel${autoOpen ? '' : ' spec-panel'}`}
             onKeyDown={event => {if (event.key === 'Escape') collapse();}}>
-            <header className="float-panel-head"><span className="panel-kicker"><i className="kicker-dot"/>{autoOpen ? '裁决' : '已发布规格'}</span>
-                <button type="button" className="icon-btn panel-close" ref={close} aria-label={`收起${title}`} onClick={collapse}><Icon name="close" size={15}/></button>
+            <header className="float-panel-head"><span className="panel-kicker"><Icon name="circle-fill" size={7}/>{autoOpen ? '裁决' : '已发布规格'}</span>
+                <button type="button" className="icon-btn panel-close" ref={close} aria-label={`收起${title}`} onClick={collapse}><Icon name="x-lg" size={15}/></button>
             </header>
             {typeof children === 'function' ? children(open) : children}
         </section>
