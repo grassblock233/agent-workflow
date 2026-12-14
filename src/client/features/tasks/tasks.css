@@ -421,7 +421,7 @@
 .req { position: relative; }
 .req-stream {
     flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; scrollbar-width: thin;
-    padding: 18px max(24px, (100% - 810px) / 2) 80px;
+    padding: 0 max(24px, (100% - 810px) / 2) 80px;
 }
 .req-stream > * + * { margin-top: 20px; }
 .disc-stage-bar { flex-wrap: wrap; }
