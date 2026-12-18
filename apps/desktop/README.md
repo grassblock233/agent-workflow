@@ -1,6 +1,6 @@
 # @weave/desktop
 
-织序 Weave 的 Linux 桌面外壳与随包 Host。本包负责单实例、XDG 应用目录、多窗口与工程窗口路由、自定义标题栏与菜单、原生目录/定位/下载、窗口几何与主题、Host 子进程生命周期、固定来源协议与通信代理，以及主进程、预加载脚本和 Host 的构建与 DEB 打包。托盘、系统通知、统一退出与恢复协调器由后台生命周期模块提供，接入点见[当前接入点](#当前接入点)。公共工作台见 [@weave/client](../../packages/client/README.md)，Web 服务入口见 [@weave/server](../../apps/server/README.md)，进程与包边界见[架构说明](../../docs/development/architecture.md#7-桌面应用与-host-边界)。
+织序 Weave 的 Linux 桌面外壳与随包 Host。本包负责单实例、XDG 应用目录、多窗口与工程窗口路由、自定义标题栏与菜单、原生目录/定位/下载、窗口几何与主题、Host 子进程生命周期、固定来源协议与通信代理、托盘与系统通知、统一退出与异常恢复，以及主进程、预加载脚本和 Host 的构建与 DEB 打包。公共工作台见 [@weave/client](../../packages/client/README.md)，Web 服务入口见 [@weave/server](../../apps/server/README.md)，进程与包边界见[架构说明](../../docs/development/architecture.md#7-桌面应用与-host-边界)。
 
 ## 进程与启动
 
@@ -15,9 +15,9 @@ XDG 四个根只接受绝对路径，未设置、空值或相对路径回退为 
 3. Host 发送 `hello`，校验协议版本与世代后接收一次 `init`，校验模板、数据库与目录权限，调用 `@weave/server/factory` 以 `auth: 'bridge'` 和 `init` 凭证完成 Service 装配和恢复，监听 `127.0.0.1` 的系统分配端口，再用凭证访问 `/api/v1/session` 与 `/api/v1/projects/recovery` 生成恢复摘要，最后报告 `ready`（端口与恢复摘要）。
 4. 主进程校验代号、端口、子进程 PID 与请求编号，用凭证验证会话可用性并把该代 Host 绑定为代理目标，然后加载 `weave-app://app/`。
 
-启动等待 30 秒，失败或超时显示本地故障页，给出阶段、稳定错误码、诊断编号、日志目录，以及重试、打开日志目录、退出三个动作。重试会先通过 `prepareStop`/`stop` 或强制终止确认旧 Host 已退出，再建立新世代。Host 在父进程断连、收到 `SIGTERM`/`SIGINT` 或正常 `stop` 时关闭监听并退出。`window-all-closed` 在当前骨架中直接进入统一退出流程；T07 会把它改为托盘隐藏与最小化路径。
+启动等待 30 秒，失败或超时显示本地故障页，给出阶段、稳定错误码、诊断编号、日志目录，以及重试、打开日志目录、退出三个动作。重试会先通过 `prepareStop`/`stop` 或强制终止确认旧 Host 已退出，再建立新世代。Host 在父进程断连、收到 `SIGTERM`/`SIGINT` 或正常 `stop` 时关闭监听并退出。正常关闭窗口按托盘可用性隐藏或最小化；所有退出入口汇入统一退出流程，`window-all-closed`、`before-quit` 与桥接 `requestQuit` 不再直接结束进程。
 
-控制消息定义、解析校验和状态机位于 `src/shared/control.ts`。协议版本为 `1`，状态依次为 `starting`、`ready`、`preparing`、`stopping`、`stopped`，异常退出或协议错误进入 `fault`。`inspectQuit` 与 `prepareStop` 已提供消息骨架，但计数当前返回 `null`/`known: false`，由 T07 接入 Core 的退出摘要。Host 以 `bridge` 鉴权启动；`bridge` 在来源检查、JSON 解析与 session 之前校验内部凭证头，普通 Web 模式不注册该分支，也不接受该头替代会话或 CSRF。主进程与 Host 的内部就绪检查通过凭证访问 API，不再建立普通本机 Web 会话。
+控制消息定义、解析校验和状态机位于 `src/shared/control.ts`。协议版本为 `1`，状态依次为 `starting`、`ready`、`preparing`、`stopping`、`stopped`，异常退出或协议错误进入 `fault`。`inspectQuit` 与 `prepareStop` 读取 Core 的真实退出摘要：`activeRuns` 是非终态根运行总数，暂停、待审批、待处理交互与后台进程为可重叠子集，另有涉及工程与逐运行列表；查询失败或未知时保持 `null`/`known: false`，主进程按无法确定处理。`prepareStop`/`resume`/`stop` 在 Host 侧冻结新写入、排空已接收有限请求并幂等关闭 Service；Host 提交后的通知意图经 `notice` 消息交给主进程。Host 以 `bridge` 鉴权启动；`bridge` 在来源检查、JSON 解析与 session 之前校验内部凭证头，普通 Web 模式不注册该分支，也不接受该头替代会话或 CSRF。主进程与 Host 的内部就绪检查通过凭证访问 API，不再建立普通本机 Web 会话。
 
 ## 通信与代理
 
@@ -33,7 +33,7 @@ XDG 四个根只接受绝对路径，未设置、空值或相对路径回退为 
 
 主进程在私有内存中保存该代 Host 的 `weave_session` 与 CSRF。页面 `GET /api/v1/session` 只得到 `{"csrf"}`；后续请求由代理补上会话 Cookie。上游 `Set-Cookie`、内部头、逐跳头与可触发新导航的响应头会被过滤，状态码、业务错误体、内容类型、`Content-Disposition` 与长度保持不变。上游以 `SESSION_REQUIRED` 拒绝时，代理清除已存会话，下一次 `GET /api/v1/session` 用凭证重新建立；页面通用 Cookie 存储始终不出现内部会话。
 
-Host 停止、重启、换代或意外退出时，该代代理立即清空会话并中止所有在途请求与事件流；旧代请求返回 `503` 与 `{"code":"HOST_UNAVAILABLE"}`。代理不可达、会话建立失败或上游连接断开时同样返回该错误，页面可据此停止新写入并显示恢复入口。运行中的 Host 意外退出时，主进程保留已加载的业务页面与内存草稿，只回收代理并显示“重试/退出”提示；重试会在旧进程退出后建立新世代、重新取得会话并继续使用原页面。统一恢复提示、退出复核与托盘行为由 T07 接入。
+Host 停止、重启、换代或意外退出时，该代代理立即清空会话并中止所有在途请求与事件流；旧代请求返回 `503` 与 `{"code":"HOST_UNAVAILABLE"}`。代理不可达、会话建立失败或上游连接断开时同样返回该错误，页面可据此停止新写入并显示恢复入口。运行中的 Host 意外退出时，主进程保留已加载的业务页面与内存草稿，只回收代理并通过恢复协调器合并为一次“重试/退出”提示；重试会在旧进程退出后建立新世代、重新取得会话并继续使用原页面。单窗口渲染器崩溃只影响该窗口，详见[后台任务、托盘与退出](#后台任务托盘与退出)。
 
 ### 流式事件与下载
 
@@ -89,7 +89,7 @@ SSE 响应保持 `text/event-stream`、原事件边界与增量到达，不先�
 
 | 位置 | 内容 |
 | --- | --- |
-| `src/main/` | 单实例、XDG 路径与 `desktop.json`、窗口表与窗口管理（`windows.ts`）、路由格式（`window-route.ts`）、窗口几何（`window-geometry.ts`）、故障页、受限桥接与草稿协调（`bridge.ts`、`draft-coordinator.ts`）、定位核对（`reveal.ts`）、Host 进程与握手、固定来源协议与静态清单（`app-protocol.ts`）、会话与 API 代理（`host-proxy.ts`）、路径规则（`transport-path.ts`）、来源与下载策略、日志、启动收尾；托盘/通知/退出/恢复辅助模块与主进程接线分开维护 |
+| `src/main/` | 单实例、XDG 路径与 `desktop.json`、窗口表与窗口管理（`windows.ts`）、路由格式（`window-route.ts`）、窗口几何（`window-geometry.ts`）、故障页、受限桥接与草稿协调（`bridge.ts`、`draft-coordinator.ts`）、定位核对（`reveal.ts`）、Host 进程与握手、固定来源协议与静态清单（`app-protocol.ts`）、会话与 API 代理（`host-proxy.ts`）、路径规则（`transport-path.ts`）、来源与下载策略、托盘（`tray.ts`、`tray-electron.ts`）、通知（`notifications.ts`、`notifications-electron.ts`）、统一退出与恢复（`quit.ts`、`recovery.ts`、`lifecycle.ts`）、日志与启动收尾（`main.ts`） |
 | `src/preload/` | `contextBridge` 暴露的限量 `window.weave` 方法，不暴露 `ipcRenderer`、Node 或通用 IPC |
 | `src/host/` | 独立 Host 入口，读取私有 IPC 的 `init`、装配 Server 工厂、报告 hello/ready/fatal、处理停止与父进程断连 |
 | `src/shared/` | 桥接类型、控制协议与状态机、脱敏轮转日志、Host 本机就绪探测 |
@@ -131,6 +131,18 @@ SSE 响应保持 `text/event-stream`、原事件边界与增量到达，不先�
 - 日志为 JSON 行，按 5 MiB 文件轮转并保留 5 份，脱敏 `init`、凭证、Cookie、Bearer 与供应商密钥样式的文本；代理与协议不记录请求头、Cookie、CSRF、查询串或请求正文，故障页不依赖 Host，日志写入失败时仍显示诊断编号。
 - 工程目录的跨端写入互斥仍由 [@weave/projects](../../packages/projects/README.md) 的工程锁与 [Core](../../packages/core/README.md) 的运行引用负责；XDG 目录与 Web 数据目录互不导入。
 
+## 后台任务、托盘与退出
+
+关闭窗口按托盘可用性处理。Linux 托盘只有同时满足用户会话总线的 `StatusNotifierWatcher` 已登记宿主、且 `RegisteredStatusNotifierItems` 中有一项属于当前进程 PID 才算可用；`busctl` 缺失、无会话总线、查询超时、字段缺失或归属不符一律视为不可用。启动时在总时限内等待指示器登记，最终失败或创建失败会销毁托盘对象并退化为最小化。有托盘时标题栏关闭、`Alt+F4` 或系统关闭只隐藏窗口，不销毁页面、不重载草稿；无托盘时最小化到任务栏。托盘菜单提供“打开织序”、按工程选择窗口、“显示欢迎页”和“退出织序”，单击与双击恢复最近聚焦窗口；菜单按最近聚焦顺序列出工程窗口。隐藏期间主进程定期复查托盘，托盘宿主消失时销毁托盘对象并恢复一个最近隐藏窗口到任务栏，之后按无托盘处理。托盘工具提示与菜单在收到审批通知意图时显示待处理数量；系统拒绝通知时仍更新该数量。
+
+Host 在业务状态提交后发出通知意图，主进程按工程、运行、类型及交互 ID 或终态序号去重。审批只在首次进入待处理时通知，根运行完成或失败以提交后的终态事件序号标识；父子图只按根运行终态通知。历史恢复、回放与重连不补发已存在的待审批、已完成或失败事件；用户正聚焦对应运行时不发系统通知，只保留页内提示。系统通知不可用、被拒绝或发送失败时回落到待处理数量，托盘与欢迎页仍可看到待处理任务。系统通知只使用固定文案与安全工程名，不含命令正文、密钥、完整路径或模型输出；点击只打开对应工程窗口并定位运行或待办，目标无法打开时回到欢迎页，不会执行审批，已处理目标打开当前快照。
+
+所有正常退出入口（菜单、托盘、标题栏 `Ctrl+Q`、桥接 `requestQuit`、`before-quit`）汇入同一退出协调器，重复请求合并为同一流程。进入退出准备后通过 `beforeOpenWindow` 阻止新的工程/欢迎窗口，并在代理入口拒绝新的运行或重跑请求（`503 HOST_STOPPING`），尚不终止运行。流程先查询所有工程窗口（含隐藏窗口）的未保存标签，选择全部保存、放弃修改或取消；保存失败或版本冲突时定位首个失败项并取消，不冻结也不放弃其他草稿；放弃动作推迟到最终确认。随后读取 Host 真实退出摘要：查询超时、失败或未知不当作零任务，提示“无法确定运行状态”；有风险时列出涉及工程、运行数、重叠计数与中断后果并默认取消，取消不改变运行状态。`prepareStop` 冻结新写入后再次查询，发现新增运行或既有运行待审批/待办/后台进程增加时重新询问，取消则发送 `resume`。最终确认后执行推迟的放弃动作并发送 `stop`，等待 Host 完成一次 `Service.close`；15 秒未完成时显示当前等待阶段和“继续等待/强制退出”，强制退出前再次提示检查点、外部进程与未保存内容的风险并默认取消，只有明确确认后才终止仍在收尾的 Host。Host 停止并回报后才销毁托盘、解除关闭拦截并调用 `app.quit()`；Host 不可用或已处于故障态时退出按已知空闲走完，不启动新 Host。
+
+Host 意外退出时所有已加载窗口保留页面与内存草稿，Host 故障经恢复协调器合并为一次提示，确认旧进程退出后重试会建立新世代并重新取得会话；单个渲染器崩溃只对该窗口显示重新加载或关闭提示，Host 与其他窗口继续，重新加载可能丢失内存中未保存的修改。主进程失联时 Host 自行停止监听与收尾，新实例先确认数据目录和单实例权；工程被占用或移动只进入待处理列表，其他工程继续。恢复分类、合并与强制退出风险文案由 `recovery.ts`/`quit.ts` 提供，主进程负责原生对话框与窗口路由。
+
+托盘、通知、退出与恢复模块与主进程接线位于 `src/main/` 的 `tray*.ts`、`notifications*.ts`、`quit.ts`、`recovery.ts`、`lifecycle.ts` 与 `main.ts`；窗口关闭拦截、窗口列表/聚焦、工程窗口门禁、运行路由、草稿 RPC 由 `windows.ts`、`draft-coordinator.ts`、`bridge.ts` 与客户端提供。真实桌面会话中的托盘宿主、系统通知呈现、强制退出等待与各桌面环境组合仍以实机验收为准，取舍与未验证项见[后台生命周期决策](../../.agents/notes/implemented/architecture/2026-12-19-desktop-background-lifecycle.md)。
+
 ## 当前接入点
 
 | 任务 | 接入位置 |
@@ -138,6 +150,6 @@ SSE 响应保持 `text/event-stream`、原事件边界与增量到达，不先�
 | T04 工程互斥 | Host 经 Server 工厂使用 Core/Projects 的恢复与锁校验；页面通过 `ProjectLeaseKeeper` 持有并续约编辑引用，打开结果返回 `leaseId`，欢迎页临时引用在激活后回收。 |
 | T05 多窗口 | `src/main/window-table.ts`、`windows.ts`、`window-route.ts`、`draft-coordinator.ts` 与 `packages/client/src/projects/navigation.ts`、`ProjectApp.tsx`、`Welcome.tsx`、`ProjectShell.tsx` 实现欢迎页/工程窗口分工、Host 核验、别名与并发去重、路由约束、关闭工程语义与草稿 RPC。 |
 | T06 桌面交互 | `packages/client/src/desktop/` 的标题栏、菜单与快捷键适配，`src/main/` 的 `bridge.ts`、`integrations.ts`、`reveal.ts`、`security.ts`、`window-geometry.ts` 与 `packages/http/src/project-http.ts` 的只读定位查询共同实现；页面标题条脚本位于 `pages/chrome.js`。 |
-| T07 后台与退出 | `src/main/` 的 `tray.ts`、`tray-electron.ts`、`notifications.ts`、`notifications-electron.ts`、`quit.ts`、`recovery.ts`、`lifecycle.ts` 提供托盘检测、通知去重、统一退出与恢复协调器。主进程保留 `WindowManager` 的 `recentWindows()`、`hideWindow`/`minimizeWindow`/`focusWindow`、`setWindowLifecycleHandler`、`setBeforeOpenWindow`、`showRun`/`focusedRun` 与 `DraftCoordinator` 等接入点，以及 `requestQuit`、`noticeHook`、`rendererGoneHook`、`promptHostRecovery`/`retryStartup` 回调；当前主进程的托盘/通知/统一退出接线尚未完成。 |
+| T07 后台与退出 | `src/main/` 的 `tray.ts`、`tray-electron.ts`、`notifications.ts`、`notifications-electron.ts`、`quit.ts`、`recovery.ts`、`lifecycle.ts` 与 `main.ts` 接入托盘、关闭隐藏/最小化、通知去重与点击路由、统一退出、Host 故障合并与渲染器崩溃重启；窗口关闭拦截、最近窗口、新窗口门禁、运行路由与草稿协调由 `windows.ts`/`draft-coordinator.ts` 提供。行为、边界与验证见[后台任务、托盘与退出](#后台任务托盘与退出)和[后台生命周期决策](../../.agents/notes/implemented/architecture/2026-12-19-desktop-background-lifecycle.md)。 |
 
 欢迎页与工程工作台均运行在固定来源下，多窗口、标题栏与原生交互由当前实现提供。桌面通信的取舍、放弃的方案与验证边界见[桌面通信决策](../../.agents/notes/implemented/architecture/2026-12-19-desktop-transport-bridge.md)，多窗口与导航见[桌面窗口模型](../../.agents/notes/implemented/feature/2026-12-19-desktop-window-model-and-navigation.md)，标题栏与原生交互见[桌面标题栏决策](../../.agents/notes/implemented/feature/2026-12-19-desktop-titlebar-and-native-interactions.md)，后台生命周期见[桌面后台与生命周期](../../.agents/notes/implemented/architecture/2026-12-19-desktop-background-lifecycle.md)。

@@ -6,7 +6,6 @@ import {
   type Protocol,
 } from 'electron';
 import type { MenuAction } from '../shared/bridge';
-import type { NoticeMessage } from '../shared/control';
 import { APP_PROTOCOL_HOST, APP_PROTOCOL_SCHEME } from './app-protocol';
 
 export { APP_PROTOCOL_HOST, APP_PROTOCOL_SCHEME } from './app-protocol';
@@ -87,22 +86,4 @@ export function installApplicationMenu(actions: ApplicationMenuActions = {}): vo
     },
   ];
   Menu.setApplicationMenu(Menu.buildFromTemplate(template));
-}
-
-export type TrayController = {
-  isAvailable(): boolean;
-  destroy(): void;
-};
-
-/**
- * T07 接入：仅在 StatusNotifierWatcher 存在且本应用条目已登记时返回托盘控制器；
- * 无托盘宿主、查询超时或识别失败时返回 null，由窗口关闭流程退化为最小化。
- */
-export function createTray(): TrayController | null {
-  return null;
-}
-
-/** T07 接入：Host notice 统一去重并触发系统通知，页面不各自根据 SSE 弹窗。 */
-export function notifyNotice(_notice: NoticeMessage): boolean {
-  return false;
 }

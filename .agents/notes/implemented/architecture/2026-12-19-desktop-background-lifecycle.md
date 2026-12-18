@@ -36,9 +36,17 @@ Host、Core、HTTP 与主进程辅助模块共同承担后台任务与退出：H
 - 停止超过 15 秒未完成时显示等待阶段与“继续等待/强制退出”；强制退出前再次展示检查点、外部进程与未保存内容的风险并默认取消，只有明确确认后调用注入的强制退出动作；没有提供强制退出动作或调用失败时返回失败，不自动结束仍在收尾的 Host。停止失败同样不自动强制结束进程。
 - 恢复分类由 `classifyRecovery`/`mergeRecoveryFaults` 给出：Host 意外退出合并为一次提示，冻结业务写入并保留所有窗口页面与草稿，确认旧进程退出后重试新世代；单个渲染器崩溃只重载对应窗口，Host 与其他窗口继续，并提示内存中未保存修改可能丢失；主进程失联后 Host 自行停止监听，新实例先确认数据目录与单实例权再启动；工程被占用或移动只进入待处理列表，不自动绕过锁或改写身份，其他工程继续。`createRecoveryCoordinator` 合并同一 Host 故障、同一窗口与同一工程的重复提示。
 
-### 集成边界
+### 主进程集成
 
-本阶段落地 Host/Core/HTTP/Server 契约与主进程辅助模块；`main.ts`、`windows.ts`、`bridge.ts`、`preload` 的最终接线由 T05/T06 完成后在第二阶段接入。接入点包括：窗口关闭事件调用 `TrayController.handleWindowClose` 并在 `hide`/`minimize` 时阻止默认关闭，窗口显示/销毁与托盘健康检查同步；`WindowManager` 提供窗口列表、隐藏、最小化、聚焦与欢迎页访问器，并在退出准备期间拒绝新工程窗口；窗口草稿通过 `DraftProvider` 适配；托盘退出、菜单、`requestQuit` 与 `before-quit` 全部进入 `QuitCoordinator.requestQuit`；Host `onNotice` 交给通知协调器，路由使用窗口运行定位能力；Host 故障交给恢复分类与合并协调器。接口签名见 [apps/server README](../../../../apps/server/README.md#停止摘要与通知)、[HTTP README](../../../../packages/http/README.md#使用本包) 与 [Core README](../../../../packages/core/README.md#退出摘要写入冻结与通知意图)。
+`apps/desktop/src/main/main.ts` 已完成接线；`integrations.ts` 中 T02 留下的托盘/通知占位实现已移除。窗口与 Host 就绪前创建的能力顺序如下：
+
+- 托盘在 `WindowManager` 与 `DraftCoordinator` 后创建：`createDesktopTray` 使用 `resources.icon`，窗口访问器读取 `recentWindows()`/`hideWindow`/`minimizeWindow`/`focusWindow`/`showWelcome`，`requestQuit` 指向主进程统一退出入口。`setWindowLifecycleHandler` 把关闭、显示、隐藏、销毁事件映射到 `TrayController`；`setBeforeOpenWindow` 读取 `QuitCoordinator.gate.allowNewWindows()`，退出准备期间由 `WindowManager` 返回 `QUIT_IN_PROGRESS`。
+- `QuitCoordinator` 直接接收 `DraftCoordinator`、Host 适配器与 `dialog.showMessageBox` 适配器；Host 适配器把 `inspectQuit`/`prepareStop`/`resume`/`stop` 映射到当前 `HostSession`，Host 不存在或处于故障态时按已知空闲返回并走无 Host 停止；`onFinalConfirm` 置 `quitting`、回收代理并停止自动恢复，`forceExit` 仅终止仍存活的 Host。菜单、托盘、标题栏 `Ctrl+Q`、桥接 `requestQuit` 与 `before-quit` 全部经 `quitRequestHandler` 进入 `requestQuit`；`before-quit` 在协调器就绪前保留旧 `quitApplication` 回退。协调器返回 `done`/`forced` 后由 `finishQuit` 解除关闭拦截、销毁托盘并 `app.quit()`；取消或保存失败不销毁托盘、不冻结写入。应用协议入口在退出准备期间拒绝新的运行/重跑请求并返回 `503 HOST_STOPPING`；草稿保存与放弃仍走受限 RPC。
+- `NotificationCoordinator` 用 `createElectronNotifier()` 发送系统通知，`router` 的 `focusedRun`/`showRun`/`showWelcome` 直接读取 `WindowManager`；`events.onNotice` 处的 `noticeHook` 调用 `accept`，`onPendingCount` 更新托盘数量。点击通知走异步 `showRun`，目标无法打开时回到欢迎页。
+- `RecoveryCoordinator` 接收 Host `onFault`/`onExit` 的 `host-exit` 与窗口 `render-process-gone` 的 `renderer-crash`；`promptRecovery` 把计划映射为原生对话框，Host 故障重试调用 `retryStartup`，退出按钮进入统一退出；渲染器崩溃按窗口重载或关闭对应窗口。`promptHostRecovery` 的原“重试/退出”提示改为消费恢复计划，T03 的页面保留与换代重试语义不变。工程占用/移动继续由工程路由与待处理列表提示，分类文案可供后续复用。
+- Electron 测试的 `finally` 清理使用 `app.exit(0)` 绕过原生退出确认，避免无人应答对话框导致测试挂起；正式 `requestQuit`/`before-quit` 路径不绕过统一退出。
+
+接口签名见 [apps/server README](../../../../apps/server/README.md#停止摘要与通知)、[HTTP README](../../../../packages/http/README.md#使用本包) 与 [Core README](../../../../packages/core/README.md#退出摘要写入冻结与通知意图)；桌面行为见 [apps/desktop README](../../../../apps/desktop/README.md#后台任务托盘与退出)。
 
 ## Alternatives considered
 
@@ -55,7 +63,7 @@ Host、Core、HTTP 与主进程辅助模块共同承担后台任务与退出：H
 ## Consequences
 
 - 收益：Host 控制消息提供真实退出摘要与冻结，未知状态不会被当作空闲；退出协调可覆盖草稿、风险、新任务、停止等待与强制退出，且所有取消路径不提前丢稿或改变运行；通知由主进程统一去重与路由，后台与无窗口场景不缺报；托盘隐藏仅在可验证的 StatusNotifier 环境发生，托盘消失能回退到任务栏。
-- 代价与边界：`QuitSummary` 与 `notice` 控制协议形状变化，`HostSession` 与主进程调用方需同步；`pendingBackground` 旧字段被移除。只读 POST 例外是一份固定列表，新增只读写方法需要同步更新。托盘检测依赖 `busctl` 与 StatusNotifier 协议，GNOME 扩展、X11/Wayland 与不同桌面环境的真实表现仍需实机验证；系统通知的实际呈现由桌面环境决定。退出状态机与托盘/通知模块尚未接入 `main.ts`，第二阶段需要按集成边界接线；主进程超时与 Host 停止等待的交互、窗口隐藏/草稿桥接与运行路由需要真实 Electron 会话验证。
+- 代价与边界：`QuitSummary` 与 `notice` 控制协议形状变化，`HostSession` 与主进程调用方需同步；`pendingBackground` 旧字段被移除。只读 POST 例外是一份固定列表，新增只读写方法需要同步更新。托盘检测依赖 `busctl` 与 StatusNotifier 协议，GNOME 扩展、X11/Wayland 与不同桌面环境的真实表现仍需实机验证；系统通知的实际呈现由桌面环境决定。主进程接线已落地，但真实托盘宿主消失、系统通知点击、强制退出等待、强制退出后 Host 子进程清理与不同桌面环境组合仍需实机验收；`HostSession.stop` 已设为 60 秒，以便 15 秒等待对话框先于其超时出现。托盘待处理数量来自收到的审批通知意图，启动前已存在的待审批或用户已处理但运行未终态的审批可能暂时偏高，欢迎页按运行数据展示；需要精确同步时后续可再接入摘要刷新。
 - 运行恢复仍沿用 [recovery.ts](../../../../packages/core/src/runs/recovery.ts) 的顺序与既有错误码；本决策只统一恢复提示与分类，不更改检查点、后台 Shell 未知退出或资源授权的恢复语义。Host 换代与代理清理由[桌面通信决策](2026-12-19-desktop-transport-bridge.md)维护，XDG 与进程握手由[桌面 Host 运行时与 XDG](2026-12-19-desktop-host-runtime-and-xdg.md)维护。
 
 ## Testing
@@ -63,5 +71,6 @@ Host、Core、HTTP 与主进程辅助模块共同承担后台任务与退出：H
 - [退出摘要集成](../../../../tests/integration/quit-summary.test.ts)：非终态运行、暂停、待审批、待办与后台 Shell 的重叠计数，工程列表与新修订号；[写入冻结集成](../../../../tests/integration/freeze.test.ts)：冻结后已开始运行仍提交检查点并完成；[通知意图集成](../../../../tests/integration/notifications.test.ts)：审批只通知一次、终态一次、恢复与已有待审批不补发、父子图只按根运行终态通知、摘要不含命令与路径。
 - [控制协议测试](../../../../apps/desktop/tests/control.test.ts)：真实退出摘要与可空未知、`notice` 字段组合与非法消息；[Host 测试](../../../../apps/desktop/tests/host.test.ts)：真实子进程下 `inspectQuit`/`prepareStop`/`resume`/`stop` 的计数、冻结拒绝写、读取与只读校验放行、恢复后可写；[工厂测试](../../../../apps/server/tests/factory.test.ts)：`ServerHandle` 状态机、长连接不阻塞准备、幂等准备/停止、令牌校验与只读例外。
 - [托盘测试](../../../../apps/desktop/tests/tray.test.ts)：宿主/指示器归属与超时、无总线、工具缺失、验证重试、菜单与点击恢复、隐藏、托盘消失回退、销毁后不再拦截；[通知协调测试](../../../../apps/desktop/tests/notifications.test.ts)：去重、聚焦抑制、历史回放、脱敏文案、点击路由、目标不可打开、系统拒绝回落待处理；[退出状态机测试](../../../../apps/desktop/tests/quit.test.ts)：保存失败定位、放弃推迟、未知摘要、二次确认、重复入口合并、停止超时与强制退出二次确认；[生命周期与恢复测试](../../../../apps/desktop/tests/lifecycle.test.ts)：界面限制模型、故障分类、合并与去重。
+- [Electron 窗口测试](../../../../apps/desktop/tests/electron-app.test.ts)在显示会话可用时新增真实主进程接线场景：有运行风险时统一退出提示、弹窗挂起期间新窗口门禁、取消后 Host 仍可读、确认后 `prepareStop`/`stop` 与 Host 退出日志；关闭窗口按实际托盘可用性隐藏或最小化且页面内存草稿保留。原有 Host 意外退出、换代重试、多窗口/标题栏/原生交互与草稿关闭用例继续通过；[Electron 多窗口测试](../../../../apps/desktop/tests/electron-windows.test.ts)的关闭工程与路由行为保持不变。
 
-未在本阶段验证：真实桌面会话中的托盘宿主、系统通知点击、GNOME/X11/Wayland 组合、主进程 `main.ts` 的实际接线、真实窗口隐藏与草稿桥接，以及 T05/T06 窗口路由的联动；这些留待第二阶段与 T09 的实机验收。
+未验证：真实桌面会话中的托盘宿主消失与找回、系统通知点击、强制退出等待与强制退出后的子进程清理、GNOME/X11/Wayland 组合、工程占用/移动恢复提示的真实入口，以及安装后的 DEB 行为；这些留待 T09 实机验收。Electron 测试的退出确认使用可注入的 `dialog.showMessageBox` 桩与测试清理 `app.exit(0)`，不是对原生对话框交互的替代验证。

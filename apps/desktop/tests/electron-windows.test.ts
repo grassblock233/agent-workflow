@@ -448,7 +448,8 @@ test('Electron 多窗口：欢迎页原生建工程、标题栏菜单与快捷�
     }, 15000, '窗口几何保存');
 
   } finally {
-    if (app) await app.close().catch(() => undefined);
+    // 清理时绕过统一退出确认，避免测试环境无人应答原生对话框；正式退出路径仍由 requestQuit 覆盖。
+    if (app) await app.evaluate(({ app }) => app.exit(0)).catch(() => undefined);
   }
 });
 
@@ -725,6 +726,7 @@ test('Electron 多窗口：Ctrl+O、别名去重、跨工程路由限制与帮�
       return infos.length === 1 && infos[0]?.url === 'weave-app://app/' && infos[0].visible;
     }, 10_000, '关闭 B 后回到欢迎页');
   } finally {
-    if (app) await app.close().catch(() => undefined);
+    // 清理时绕过统一退出确认，避免测试环境无人应答原生对话框；正式退出路径仍由 requestQuit 覆盖。
+    if (app) await app.evaluate(({ app }) => app.exit(0)).catch(() => undefined);
   }
 });

@@ -287,7 +287,8 @@ test('Electron 窗口：桥接受限、单实例激活与退出收尾', async (t
       '退出收尾日志',
     );
   } finally {
-    if (app) await app.close().catch(() => undefined);
+    // 清理时绕过统一退出确认，避免测试环境无人应答原生对话框；正式退出路径仍由 requestQuit 覆盖。
+    if (app) await app.evaluate(({ app }) => app.exit(0)).catch(() => undefined);
   }
 });
 
@@ -474,7 +475,8 @@ test('Electron 窗口：固定来源加载、真实 API 代理、CSRF、SSE、�
     assert.equal(combined.includes('x-weave-desktop-token'), false);
     assert.equal(/[0-9a-f]{64}/.test(combined), false, '日志不得包含凭证、Cookie 或 CSRF');
   } finally {
-    if (app) await app.close().catch(() => undefined);
+    // 清理时绕过统一退出确认，避免测试环境无人应答原生对话框；正式退出路径仍由 requestQuit 覆盖。
+    if (app) await app.evaluate(({ app }) => app.exit(0)).catch(() => undefined);
   }
 });
 
@@ -565,6 +567,297 @@ test('Electron 窗口：Host 意外退出保留页面与草稿，重试后换代
     assert.equal(after.freshStatus, 400);
     assert.equal(after.freshCode, 'INVALID_NAME');
   } finally {
-    if (app) await app.close().catch(() => undefined);
+    // 清理时绕过统一退出确认，避免测试环境无人应答原生对话框；正式退出路径仍由 requestQuit 覆盖。
+    if (app) await app.evaluate(({ app }) => app.exit(0)).catch(() => undefined);
+  }
+});
+
+test('Electron 窗口：统一退出提示风险、取消保留写入与门禁，确认后停止 Host 再退出', async (t) => {
+  const reason = skipReason();
+  if (reason) {
+    t.skip(reason);
+    return;
+  }
+  const root = temp(t);
+  const electronPath = require('electron') as string;
+  const log = () => readLog(root);
+  const projectDir = join(root, 'quit-project');
+  mkdirSync(projectDir);
+  let app: ElectronApplication | null = null;
+  try {
+    app = await launch(t, root, electronPath);
+    if (!app) return;
+    const page = await app.firstWindow({ timeout: 20_000 });
+    await waitForAppPage(page, log);
+    await waitUntil(() => log().includes('"event":"host.ready"'), 10_000, 'Host 就绪');
+    const created = await page.evaluate(async (path) => {
+      const session = (await (await fetch('/api/v1/session')).json()) as { csrf: string };
+      const headers = {
+        'Content-Type': 'application/json',
+        'X-Weave-CSRF': session.csrf,
+      };
+      const projectResponse = await fetch('/api/v1/projects', {
+        method: 'POST',
+        headers: { ...headers, 'Idempotency-Key': 'electron-unified-quit' },
+        body: JSON.stringify({ name: '退出工程', path, templateId: 'blank' }),
+      });
+      const project = (await projectResponse.json()) as { id?: string; code?: string };
+      if (!projectResponse.ok || !project.id)
+        return { error: 'PROJECT ' + projectResponse.status + ' ' + JSON.stringify(project) };
+      const workflowResponse = await fetch(
+        '/api/v1/projects/' + encodeURIComponent(project.id) + '/workflows',
+        {
+          method: 'POST',
+          headers,
+          body: JSON.stringify({
+            id: 'quit-wait',
+            value: {
+              name: '退出等待流程',
+              graph: {
+                nodes: [
+                  { id: 'in', type: 'start', config: { outputs: {} } },
+                  {
+                    id: 'q',
+                    type: 'tool',
+                    config: {
+                      name: 'ask_user',
+                      arguments: { questions: [{ question: '继续？', type: 'text' }] },
+                    },
+                  },
+                  { id: 'out', type: 'end', config: { inputs: { text: 'String' } } },
+                ],
+                edges: [
+                  { kind: 'control', from: 'in', to: 'q' },
+                  { kind: 'data', from: ['q', 'text'], to: ['out', 'text'] },
+                ],
+              },
+            },
+          }),
+        },
+      );
+      if (!workflowResponse.ok)
+        return { error: 'WORKFLOW ' + workflowResponse.status + ' ' + (await workflowResponse.text()) };
+      const runResponse = await fetch(
+        '/api/v1/projects/' + encodeURIComponent(project.id) + '/runs',
+        {
+          method: 'POST',
+          headers,
+          body: JSON.stringify({ workflowId: 'quit-wait', inputs: {} }),
+        },
+      );
+      const run = (await runResponse.json()) as { runId?: string; code?: string };
+      if (!runResponse.ok || !run.runId)
+        return { error: 'RUN ' + runResponse.status + ' ' + JSON.stringify(run) };
+      return { projectId: project.id, runId: run.runId };
+    }, projectDir);
+    assert.equal('error' in created, false, JSON.stringify(created));
+    const { projectId, runId } = created as { projectId: string; runId: string };
+    await waitUntil(async () => {
+      const snapshot = await page.evaluate(async (id) => {
+        const response = await fetch('/api/v1/runs/' + encodeURIComponent(id));
+        return response.ok ? ((await response.json()) as { status?: string }) : { status: 'missing' };
+      }, runId);
+      return snapshot.status === 'waiting';
+    }, 10_000, '等待交互的运行');
+
+    await app.evaluate(({ dialog }) => {
+      const state = globalThis as unknown as {
+        __quitDialogs?: Record<string, unknown>[];
+        __quitResolvers?: ((response: number) => void)[];
+      };
+      state.__quitDialogs = [];
+      state.__quitResolvers = [];
+      const target = dialog as unknown as {
+        showMessageBox: (...args: unknown[]) => Promise<{ response: number }>;
+      };
+      target.showMessageBox = async (...args: unknown[]) => {
+        const options = (args.length > 1 ? args[1] : args[0]) as Record<string, unknown>;
+        state.__quitDialogs!.push(options);
+        return new Promise<{ response: number }>((resolve) => {
+          state.__quitResolvers!.push((response) => resolve({ response }));
+        });
+      };
+    });
+
+    // 第一次退出：展示真实风险摘要并选择取消；Host 不冻结、不停止，窗口仍可发起门禁外的读取。
+    await page.evaluate(() =>
+      (window as unknown as { weave: { requestQuit(): Promise<unknown> } }).weave.requestQuit(),
+    );
+    await waitUntil(
+      async () =>
+        ((await app!.evaluate(
+          () => (globalThis as unknown as { __quitDialogs?: unknown[] }).__quitDialogs?.length ?? 0,
+        )) as number) === 1,
+      10_000,
+      '风险确认弹窗',
+    );
+    const firstDialog = await app.evaluate(
+      () =>
+        (globalThis as unknown as { __quitDialogs: Record<string, unknown>[] }).__quitDialogs[0],
+    );
+    assert.equal(firstDialog.title, '确认退出织序');
+    assert.match(String(firstDialog.message), /仍有 1 个运行未结束/);
+    assert.deepEqual(firstDialog.buttons, ['取消', '退出']);
+    assert.equal(firstDialog.defaultId, 0);
+    assert.match(String(firstDialog.detail), /退出工程/);
+    assert.match(String(firstDialog.detail), /中断后果/);
+    // 退出准备期间新窗口门禁生效。
+    const blocked = await page.evaluate(
+      async (id) =>
+        (
+          window as unknown as {
+            weave: { activateProject(projectId: string): Promise<unknown> };
+          }
+        ).weave.activateProject(id),
+      projectId,
+    );
+    assert.deepEqual(blocked, { ok: false, code: 'QUIT_IN_PROGRESS' });
+    // 退出准备期间页面发起的新运行请求同样被拒绝，不会产生新任务。
+    const blockedRun = await page.evaluate(async (id) => {
+      const session = (await (await fetch('/api/v1/session')).json()) as { csrf: string };
+      const response = await fetch(
+        '/api/v1/projects/' + encodeURIComponent(id) + '/runs',
+        {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'X-Weave-CSRF': session.csrf,
+          },
+          body: JSON.stringify({ workflowId: 'quit-wait', inputs: {} }),
+        },
+      );
+      return {
+        status: response.status,
+        body: (await response.json()) as { code?: string },
+      };
+    }, projectId);
+    assert.equal(blockedRun.status, 503);
+    assert.equal(blockedRun.body.code, 'HOST_STOPPING');
+    // 取消第一次退出：弹窗保持挂起时门禁持续生效，回答取消后恢复写入。
+    await app.evaluate(() => {
+      const state = globalThis as unknown as {
+        __quitResolvers: ((response: number) => void)[];
+      };
+      state.__quitResolvers.shift()?.(0);
+    });
+    await waitUntil(() => log().includes('"event":"quit.cancelled"'), 10_000, '退出取消');
+    assert.equal(log().includes('"event":"host.prepareStop"'), false);
+    const stillOpen = await page.evaluate(async () => {
+      const response = await fetch('/api/v1/workflows');
+      return response.status;
+    });
+    assert.equal(stillOpen, 200, '取消退出后 Host 应继续接收读取');
+    assert.equal(
+      await page.evaluate(() => document.body.innerText.includes('新建工程')),
+      true,
+      '取消退出后页面保持原样',
+    );
+
+    // 第二次退出：确认风险后 prepareStop/stop，Host 收尾完成才退出应用。
+    const closeEvent = app.waitForEvent('close');
+    await page.evaluate(() =>
+      (window as unknown as { weave: { requestQuit(): Promise<unknown> } }).weave.requestQuit(),
+    );
+    await waitUntil(
+      async () =>
+        ((await app!.evaluate(
+          () => (globalThis as unknown as { __quitDialogs?: unknown[] }).__quitDialogs?.length ?? 0,
+        )) as number) === 2,
+      10_000,
+      '第二次风险确认弹窗',
+    );
+    await app.evaluate(() => {
+      const state = globalThis as unknown as {
+        __quitResolvers: ((response: number) => void)[];
+      };
+      state.__quitResolvers.shift()?.(1);
+    });
+    await withTimeout(closeEvent, 20_000, '确认退出后 Electron 未关闭');
+    app = null;
+    await waitUntil(
+      () =>
+        log().includes('"event":"host.prepareStop"') &&
+        log().includes('"event":"host.stopped"') &&
+        /"event":"host\.exit"[^\n]*"expected":true/.test(log()),
+      10_000,
+      'Host 收尾日志',
+    );
+  } finally {
+    if (app) await app.evaluate(({ app }) => app.exit(0)).catch(() => undefined);
+  }
+});
+
+test('Electron 窗口：关闭拦截按托盘可用性隐藏或最小化，页面与内存草稿不丢失', async (t) => {
+  const reason = skipReason();
+  if (reason) {
+    t.skip(reason);
+    return;
+  }
+  const root = temp(t);
+  const electronPath = require('electron') as string;
+  const log = () => readLog(root);
+  let app: ElectronApplication | null = null;
+  try {
+    app = await launch(t, root, electronPath);
+    if (!app) return;
+    const page = await app.firstWindow({ timeout: 20_000 });
+    await waitForAppPage(page, log);
+    await waitUntil(() => log().includes('"event":"host.ready"'), 10_000, 'Host 就绪');
+    await waitUntil(
+      () => log().includes('"event":"tray.available"') || log().includes('"event":"tray.unavailable"'),
+      10_000,
+      '托盘可用性检测',
+    );
+    const trayAvailable = log().includes('"event":"tray.available"');
+    await page.evaluate(() => {
+      (window as unknown as { __t07Draft?: string }).__t07Draft = 'keep-me';
+    });
+    await page.evaluate(() =>
+      (
+        window as unknown as {
+          weave: { windowAction(action: string): Promise<unknown> };
+        }
+      ).weave.windowAction('requestClose'),
+    );
+    await waitUntil(async () => {
+      const state = await app!.evaluate(({ BrowserWindow }) => {
+        const target = BrowserWindow.getAllWindows()[0];
+        return target
+          ? {
+              count: BrowserWindow.getAllWindows().length,
+              visible: target.isVisible(),
+              minimized: target.isMinimized(),
+              destroyed: target.isDestroyed(),
+              url: target.webContents.getURL(),
+            }
+          : null;
+      });
+      if (!state || state.count !== 1 || state.destroyed) return false;
+      return trayAvailable ? !state.visible && !state.minimized : state.minimized;
+    }, 10_000, trayAvailable ? '有托盘时关闭窗口应隐藏' : '无托盘时关闭窗口应最小化');
+    assert.equal(
+      await page.evaluate(() => (window as unknown as { __t07Draft?: string }).__t07Draft),
+      'keep-me',
+      '隐藏/最小化不应重载页面或丢失内存草稿',
+    );
+    assert.equal(page.url().startsWith('weave-app://app/'), true);
+    assert.equal(log().includes('"event":"host.stopped"'), false, '关闭窗口不应停止 Host');
+    // 恢复窗口后页面保持可用。
+    await app.evaluate(({ BrowserWindow }) => {
+      const target = BrowserWindow.getAllWindows()[0];
+      if (!target) return;
+      if (target.isMinimized()) target.restore();
+      if (!target.isVisible()) target.show();
+      target.focus();
+    });
+    await waitUntil(async () => {
+      const state = await app!.evaluate(({ BrowserWindow }) => {
+        const target = BrowserWindow.getAllWindows()[0];
+        return target ? { visible: target.isVisible(), minimized: target.isMinimized() } : null;
+      });
+      return !!state && state.visible && !state.minimized;
+    }, 10_000, '恢复隐藏/最小化窗口');
+  } finally {
+    if (app) await app.evaluate(({ app }) => app.exit(0)).catch(() => undefined);
   }
 });

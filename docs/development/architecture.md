@@ -147,7 +147,7 @@ flowchart TD
 
 ## 7. 桌面应用与 Host 边界
 
-[桌面应用](../../apps/desktop/README.md) 复用同一套工作台构建产物和 Core 服务，但不复用 Web 入口的 `.env`、数据库、本机状态或进程信号。Electron 主进程负责单实例、XDG 应用目录、窗口表与工程窗口路由、标题栏命令分发、草稿协调、故障页、窗口几何、原生目录/定位/下载与托盘通知接入；随包 Host 作为独立 Node 进程运行 Server 工厂，初始化并恢复 Service 后才报告就绪。主进程与 Host 通过私有 IPC 交换 hello、init、ready、fatal、notice 与退出控制消息，浏览器和页面不接触该通道。
+[桌面应用](../../apps/desktop/README.md) 复用同一套工作台构建产物和 Core 服务，但不复用 Web 入口的 `.env`、数据库、本机状态或进程信号。Electron 主进程负责单实例、XDG 应用目录、窗口表与工程窗口路由、标题栏命令分发、草稿协调、故障页、窗口几何、原生目录/定位/下载、托盘与系统通知、统一退出与恢复协调；随包 Host 作为独立 Node 进程运行 Server 工厂，初始化并恢复 Service 后才报告就绪。主进程与 Host 通过私有 IPC 交换 hello、init、ready、fatal、notice 与退出控制消息，浏览器和页面不接触该通道。
 
 ```mermaid
 flowchart LR
@@ -181,4 +181,4 @@ flowchart LR
 
 桌面交互由页面渲染的自定义标题栏与主进程原生能力组成。标题栏、菜单与快捷键只依赖桥接和 `@weave/client`，浏览器不加载 Electron；`Ctrl+O/S/W/Q` 在主进程统一处理并在页面未拦截时兜底，编辑命令按输入框或画布焦点分别调用原生文本编辑或编辑器动作。原生目录选择按窗口合并请求，原生文件定位先由 Host 只读解析真实路径、主进程复核归属与目录包含关系后再交给系统文件管理器；下载沿用 Electron 默认保存对话框，同时核对下载地址与发起方来源并把结果发给发起窗口；窗口位置按角色/工程保存并在恢复前核对显示器工作区，系统配色经窗口状态广播到标题栏、工作台、加载页与故障页。取舍见[桌面标题栏与原生交互](../../.agents/notes/implemented/feature/2026-12-19-desktop-titlebar-and-native-interactions.md)。
 
-托盘、系统通知、统一退出与恢复协调器由 `apps/desktop/src/main/` 的独立模块提供，覆盖关闭拦截、通知去重、退出摘要复核与渲染器崩溃恢复；主进程保留窗口访问器、草稿协调、退出入口、通知与恢复回调以及新窗口门禁等接入点，具体边界见[桌面后台与生命周期](../../.agents/notes/implemented/architecture/2026-12-19-desktop-background-lifecycle.md)。
+托盘、系统通知、统一退出与恢复协调器已在主进程中接入：`TrayController` 按 StatusNotifier 宿主与本进程指示器判定可用性并接管窗口关闭拦截，隐藏窗口在托盘消失时回退到任务栏；`NotificationCoordinator` 消费 Host 提交后的通知意图，按工程/运行/类型/交互或终态序号去重、处理聚焦抑制并在系统通知不可用时回落待处理数量，点击经 `showRun` 定位运行或待办；`QuitCoordinator` 合并所有退出入口，串起草稿复核、真实退出摘要、`prepareStop` 后二次检查、`resume` 与 `stop` 等待，并在强制退出前二次确认风险；Host 故障与渲染器崩溃经 `RecoveryCoordinator` 合并为一次提示或窗口局部重载。退出准备期间通过 `beforeOpenWindow` 与新运行请求门禁阻止新增工作，Host 停止并回报后才销毁托盘并退出。具体契约、取舍与未验证项见[桌面后台与生命周期](../../.agents/notes/implemented/architecture/2026-12-19-desktop-background-lifecycle.md)与[桌面应用](../../apps/desktop/README.md#后台任务托盘与退出)。

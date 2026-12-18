@@ -3,7 +3,7 @@ import { readFileSync, realpathSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { app, BrowserWindow, dialog, nativeTheme, session, shell } from 'electron';
 import type { FaultAction } from '../shared/bridge';
-import type { NoticeMessage } from '../shared/control';
+import type { NoticeMessage, QuitSummary } from '../shared/control';
 import {
   createDiagnosticId,
   createLogger,
@@ -29,6 +29,22 @@ import {
   type PathIssue,
 } from './paths';
 import { registerBridgeHandlers } from './bridge';
+import {
+  createNotificationCoordinator,
+  type NotificationCoordinator,
+} from './notifications';
+import { createElectronNotifier } from './notifications-electron';
+import {
+  createQuitCoordinator,
+  type HostQuitActions,
+  type QuitCoordinator,
+  type QuitDialogRequest,
+} from './quit';
+import {
+  classifyRecovery,
+  createRecoveryCoordinator,
+  type RecoveryPlan,
+} from './recovery';
 import type { RevealHost } from './reveal';
 import { resolveResourceRoot, resourcePaths, type ResourcePaths } from './resources';
 import {
@@ -39,11 +55,23 @@ import {
 import { WindowGeometryStore } from './window-geometry';
 import { WindowTable } from './window-table';
 import { WindowManager, type ProjectVerifyResult } from './windows';
+import { createDesktopTray } from './tray-electron';
+import type { TrayController } from './tray';
 
 const APP_DISPLAY_NAME = '织序 Weave';
 const DESKTOP_NAME = process.env.WEAVE_DESKTOP_DEV === '1' ? 'com.weave.app.dev' : 'com.weave.app';
 const HOST_HTTP_PROBE_TIMEOUT_MS = 3000;
 const HOST_LIMITS = { active: 4, nodes: 8, models: 4 } as const;
+const EMPTY_QUIT_SUMMARY: QuitSummary = {
+  activeRuns: 0,
+  pausedRuns: 0,
+  pendingApprovals: 0,
+  pendingInteractions: 0,
+  backgroundProcesses: 0,
+  projects: [],
+  runs: [],
+  revision: 0,
+};
 
 const paths = resolveXdgPaths(process.env);
 const preIssues: PathIssue[] = [];
@@ -81,6 +109,22 @@ function isHostFault(value: unknown): value is HostFault {
     typeof fault.stage === 'string' &&
     typeof fault.code === 'string' &&
     typeof fault.diagnosticId === 'string'
+  );
+}
+
+/** 退出准备期间禁止从页面发起新的运行/重跑请求；只匹配会创建运行的路由。 */
+function isNewRunRequest(request: Request): boolean {
+  if (request.method !== 'POST') return false;
+  let path: string;
+  try {
+    path = new URL(request.url).pathname;
+  } catch {
+    return false;
+  }
+  return (
+    path === '/api/v1/runs' ||
+    /^\/api\/v1\/projects\/[^/]+\/runs$/.test(path) ||
+    /^\/api\/v1\/runs\/[^/]+\/rerun$/.test(path)
   );
 }
 
@@ -142,6 +186,7 @@ function runPrimary(): void {
 
   let windows: WindowManager | undefined;
   let drafts: DraftCoordinator | undefined;
+  let tray: TrayController | undefined;
   let host: HostSession | undefined;
   let hostProxy: HostProxy | undefined;
   let webAssets: WebAssets | undefined;
@@ -153,13 +198,16 @@ function runPrimary(): void {
   let quitTask: Promise<void> | undefined;
   let pendingActivation = false;
   let faultKind: 'host' | 'config' | 'paths' | null = null;
-  let promptHostRecovery: (() => Promise<void>) | undefined;
+  const recovery = createRecoveryCoordinator();
+  let promptHostRecovery: ((plan?: RecoveryPlan) => Promise<void>) | undefined;
   let latestDiagnosticId = createDiagnosticId();
-  /** T07 接入点：统一退出协调器就绪后替换此处；未接入时沿用原有 Host 收尾与退出。 */
+  let quitCoordinator: QuitCoordinator | undefined;
+  let noticeCoordinator: NotificationCoordinator | undefined;
+  /** 统一退出协调器就绪后替换此处；未接入时沿用原有 Host 收尾与退出。 */
   let quitRequestHandler: (() => void) | undefined;
-  /** T07 接入点：Host notice 统一去重与系统通知；当前只记录日志。 */
+  /** Host notice 统一去重与系统通知。 */
   let noticeHook: ((notice: NoticeMessage) => void) | undefined;
-  /** T07 接入点：渲染进程崩溃的局部恢复提示/重载入口。 */
+  /** 渲染进程崩溃的局部恢复提示/重载入口。 */
   let rendererGoneHook: ((windowId: string, details: { reason: string; exitCode: number }) => void) | undefined;
 
   const requestQuit = (): void => {
@@ -168,6 +216,80 @@ function runPrimary(): void {
       return;
     }
     app.quit();
+  };
+
+  /** 退出协调器使用的 Host 控制适配；无可用 Host 时按已知空闲处理，不再启动新 Host。 */
+  const hostQuitActions: HostQuitActions = {
+    async inspectQuit() {
+      const current = host;
+      if (!current || (current.state !== 'ready' && current.state !== 'preparing'))
+        return { known: true, summary: EMPTY_QUIT_SUMMARY };
+      try {
+        const message = await current.inspectQuit();
+        return { known: message.known, summary: message.summary };
+      } catch {
+        return { known: false, summary: EMPTY_QUIT_SUMMARY };
+      }
+    },
+    async prepareStop() {
+      const current = host;
+      if (!current || current.state !== 'ready')
+        return { token: 'detached', summary: EMPTY_QUIT_SUMMARY };
+      const prepared = await current.prepareStop();
+      return { token: prepared.token, summary: prepared.summary };
+    },
+    async resume() {
+      const current = host;
+      if (current && current.state === 'preparing') await current.resume();
+    },
+    async stop(token) {
+      const current = host;
+      if (!current || token === 'detached') return;
+      await current.stop(token);
+    },
+  };
+
+  const showQuitDialog = async (request: QuitDialogRequest): Promise<number> => {
+    const { kind: _kind, ...options } = request;
+    const parent = BrowserWindow.getFocusedWindow();
+    try {
+      const result = parent
+        ? await dialog.showMessageBox(parent, options)
+        : await dialog.showMessageBox(options);
+      return result.response;
+    } catch {
+      return request.cancelId;
+    }
+  };
+
+  /** 仅用于退出最终完成：Host 已停止后销毁托盘、解除关闭拦截并退出主进程。 */
+  const finishQuit = (): void => {
+    if (shutdownComplete) return;
+    quitting = true;
+    host = undefined;
+    hostProxy?.dispose();
+    hostProxy = undefined;
+    windows?.disableCloseInterception();
+    tray?.destroy();
+    tray = undefined;
+    shutdownComplete = true;
+    app.quit();
+  };
+
+  const runUnifiedQuit = async (source: string): Promise<void> => {
+    if (!quitCoordinator) {
+      quitApplication();
+      return;
+    }
+    if (shutdownComplete) return;
+    let result;
+    try {
+      result = await quitCoordinator.requestQuit(source);
+    } catch {
+      log('WARN', 'quit.unexpected', { source });
+      return;
+    }
+    if (result.status === 'done' || result.status === 'forced') finishQuit();
   };
 
   const encodeId = (value: string) => encodeURIComponent(value);
@@ -271,7 +393,7 @@ function runPrimary(): void {
   };
 
   const requestOpenProject = (originWindowId?: string): void => {
-    if (!windows) return;
+    if (!windows || (quitCoordinator && !quitCoordinator.gate.allowNewWindows())) return;
     if (originWindowId) {
       windows.openProjectDialog(originWindowId);
       return;
@@ -284,7 +406,25 @@ function runPrimary(): void {
     if (webAssets && appHandler) return true;
     try {
       webAssets = loadWebAssets({ manifest: resources.manifest, web: resources.web });
-      appHandler = createAppProtocolHandler({ assets: webAssets, proxy: () => hostProxy });
+      const handle = createAppProtocolHandler({ assets: webAssets, proxy: () => hostProxy });
+      appHandler = async (request) => {
+        if (
+          quitCoordinator &&
+          !quitCoordinator.gate.allowUserRuns() &&
+          isNewRunRequest(request)
+        ) {
+          log('WARN', 'quit.run.blocked', {});
+          return new Response(JSON.stringify({ code: 'HOST_STOPPING' }), {
+            status: 503,
+            headers: {
+              'content-type': 'application/json; charset=utf-8',
+              'cache-control': 'no-store',
+              'x-content-type-options': 'nosniff',
+            },
+          });
+        }
+        return handle(request);
+      };
       return true;
     } catch (error) {
       log('ERROR', 'pages.assets.invalid', {
@@ -385,10 +525,27 @@ function runPrimary(): void {
               // 运行中的页面保留内存草稿与表单，代理已回收；由恢复入口触发新世代。
               faultKind = 'host';
               log('WARN', 'host.fault.preserve_page', { generation, stage: fault.stage });
-              void promptHostRecovery?.();
+              const plan = recovery.report({ kind: 'host-exit', code: fault.code });
+              if (plan) void promptHostRecovery?.(plan);
             } else {
               showStartupFault('host', fault.stage, fault.code, fault.diagnosticId);
             }
+          },
+          onExit: (info) => {
+            if (quitting || host !== session || info.expected) return;
+            log('WARN', 'host.exit.unexpected', {
+              generation,
+              code: info.code ?? -1,
+              signal: info.signal ?? '',
+            });
+            if (!windows?.isAppLoaded()) return;
+            // 与 onFault 共用同一个恢复计划键；先到者负责提示，后到者被合并。
+            faultKind = 'host';
+            const plan = recovery.report({
+              kind: 'host-exit',
+              ...(info.code !== null ? { code: info.code } : {}),
+            });
+            if (plan) void promptHostRecovery?.(plan);
           },
           onNotice: (notice) => {
             log('INFO', 'host.notice', {
@@ -434,8 +591,9 @@ function runPrimary(): void {
           code: fault.code,
           diagnosticId: fault.diagnosticId,
         });
+        const plan = recovery.report({ kind: 'host-exit', code: fault.code });
         setTimeout(() => {
-          if (!quitting) void promptHostRecovery?.();
+          if (!quitting && plan) void promptHostRecovery?.(plan);
         }, 0);
       } else {
         showStartupFault('host', fault.stage, fault.code, fault.diagnosticId);
@@ -469,6 +627,8 @@ function runPrimary(): void {
         shutdownComplete = true;
         // 最终退出不再经过托盘隐藏/最小化钩子。
         windows?.disableCloseInterception();
+        tray?.destroy();
+        tray = undefined;
         app.quit();
       }
     })();
@@ -514,39 +674,83 @@ function runPrimary(): void {
     }
   };
 
-  promptHostRecovery = async (): Promise<void> => {
-    if (quitting || retrying) return;
+  /**
+   * 由恢复协调器合并后的故障计划驱动原生对话框。Host 故障重试回到同一页面；
+   * 渲染器崩溃只重载对应窗口；其余分类不在此入口处理。
+   */
+  const promptRecovery = async (plan: RecoveryPlan, windowId?: string): Promise<void> => {
+    const actions = plan.actions;
+    const indexOf = (id: string): number => actions.findIndex((action) => action.id === id);
+    const defaultId = Math.max(0, indexOf(plan.defaultAction));
+    const cancelId = plan.cancelAction ? Math.max(0, indexOf(plan.cancelAction)) : defaultId;
+    const parent =
+      (windowId ? windows?.browserWindow(windowId) : undefined) ?? BrowserWindow.getFocusedWindow();
     const options = {
       type: 'warning' as const,
       title: APP_DISPLAY_NAME,
-      message: '桌面服务已中断',
-      detail: '当前页面与未保存内容会保留。重试会重新启动本机服务并重新建立连接。',
-      buttons: ['重试', '退出'],
-      defaultId: 0,
-      cancelId: 1,
+      message: plan.message,
+      detail: plan.detail,
+      buttons: actions.map((action) => action.label),
+      defaultId,
+      cancelId,
       noLink: true,
     };
-    const parent = BrowserWindow.getFocusedWindow();
-    let response = 1;
+    let response = cancelId;
     try {
       const result = parent
         ? await dialog.showMessageBox(parent, options)
         : await dialog.showMessageBox(options);
       response = result.response;
     } catch {
-      return;
+      response = cancelId;
     }
+    recovery.resolve(plan);
     if (quitting) return;
-    if (response === 0) {
-      await retryStartup();
+    const action = actions[response]?.id ?? actions[cancelId]?.id;
+    if (plan.category === 'host-recovery') {
+      if (action === 'retry') await retryStartup();
+      else if (action === 'quit') requestQuit();
       return;
     }
-    app.quit();
+    if (plan.category === 'renderer-reload') {
+      const targetWindowId = windowId ?? plan.windowId;
+      if (!targetWindowId) return;
+      if (action === 'reload') {
+        const target = windows?.browserWindow(targetWindowId);
+        if (target && !target.isDestroyed() && !target.webContents.isDestroyed()) {
+          windows?.focusWindow(targetWindowId);
+          target.webContents.reload();
+        }
+        return;
+      }
+      if (action === 'close') {
+        const info = windows?.allWindows().find((entry) => entry.windowId === targetWindowId);
+        if (info?.role === 'project') windows?.closeProjectWindow(targetWindowId);
+        else windows?.destroyWindow(targetWindowId);
+      }
+    }
+  };
+
+  promptHostRecovery = async (plan?: RecoveryPlan): Promise<void> => {
+    if (quitting) return;
+    const effective = plan ?? classifyRecovery({ kind: 'host-exit' });
+    if (retrying) {
+      recovery.resolve(effective);
+      return;
+    }
+    await promptRecovery(effective);
+  };
+
+  rendererGoneHook = (windowId, details) => {
+    if (quitting) return;
+    log('WARN', 'window.renderer.recovery', { windowId, reason: details.reason });
+    const plan = recovery.report({ kind: 'renderer-crash', windowId });
+    if (plan) void promptRecovery(plan, windowId);
   };
 
   const handleFaultAction = async (action: FaultAction): Promise<void> => {
     if (action === 'quit') {
-      app.quit();
+      requestQuit();
       return;
     }
     if (action === 'showLogs') {
@@ -562,6 +766,7 @@ function runPrimary(): void {
   };
 
   const activateInstance = (reason: string): void => {
+    if (quitCoordinator?.inProgress()) return;
     if (!windows) {
       pendingActivation = true;
       return;
@@ -575,7 +780,7 @@ function runPrimary(): void {
     activateInstance('second-instance');
   });
   app.on('activate', () => {
-    if (!windows) return;
+    if (!windows || quitCoordinator?.inProgress()) return;
     const windowId = windows.focusMostRecent() ?? windows.ensureWelcome();
     log('INFO', 'app.activate', { reason: 'activate', windowId });
   });
@@ -585,7 +790,12 @@ function runPrimary(): void {
   app.on('before-quit', (event) => {
     if (shutdownComplete) return;
     event.preventDefault();
-    quitApplication();
+    if (quitRequestHandler) quitRequestHandler();
+    else quitApplication();
+  });
+  app.on('browser-window-focus', () => {
+    // 工程名、窗口列表或路由可能已变化，托盘菜单按最新窗口表刷新。
+    tray?.refresh();
   });
   app.on('web-contents-created', (_event, contents) => {
     hardenWebContents(contents, policy);
@@ -628,6 +838,7 @@ function runPrimary(): void {
           log,
           geometry: windowGeometry,
           verifyProject,
+          beforeOpenWindow: () => quitCoordinator?.gate.allowNewWindows() ?? true,
           onWindowDestroyed: (windowId) => drafts?.disposeWindow(windowId),
           onQuitShortcut: requestQuit,
           onOpenProjectShortcut: (originWindowId) => requestOpenProject(originWindowId),
@@ -645,6 +856,76 @@ function runPrimary(): void {
           send: (windowId, command) => windows?.sendCommand(windowId, command) ?? false,
           log,
         });
+        quitCoordinator = createQuitCoordinator({
+          drafts,
+          host: hostQuitActions,
+          dialogs: { show: showQuitDialog },
+          onFinalConfirm: () => {
+            quitting = true;
+            hostProxy?.dispose();
+            hostProxy = undefined;
+          },
+          forceExit: async () => {
+            quitting = true;
+            hostProxy?.dispose();
+            hostProxy = undefined;
+            const current = host;
+            host = undefined;
+            if (current) await current.terminate().catch(() => undefined);
+          },
+          log: (event, fields) => log('INFO', event, fields),
+        });
+        quitRequestHandler = () => {
+          void runUnifiedQuit('request');
+        };
+        noticeCoordinator = createNotificationCoordinator({
+          router: {
+            focusedRun: () => windows?.focusedRun(),
+            openRun: (target) => {
+              if (quitting) return false;
+              return (
+                windows?.showRun(target.projectId, target.runId, target.interactionId) ?? false
+              );
+            },
+            showWelcome: () => {
+              if (!quitting) windows?.showWelcome();
+            },
+          },
+          notifier: createElectronNotifier(),
+          onPendingCount: (count) => {
+            tray?.setPendingCount(count);
+          },
+          log: (event, fields) => log('INFO', event, fields),
+        });
+        noticeHook = (notice) => {
+          noticeCoordinator?.accept(notice);
+        };
+        tray = createDesktopTray({
+          iconPath: resources.icon,
+          windows: {
+            list: () => windows?.recentWindows() ?? [],
+            hide: (windowId) => {
+              windows?.hideWindow(windowId);
+            },
+            minimize: (windowId) => {
+              windows?.minimizeWindow(windowId);
+            },
+            focus: (windowId) => windows?.focusWindow(windowId) ?? false,
+            showWelcome: () => {
+              windows?.showWelcome();
+            },
+          },
+          requestQuit: () => requestQuit(),
+          appName: APP_DISPLAY_NAME,
+          log: (event, fields) => log('INFO', event, fields),
+        });
+        windows.setWindowLifecycleHandler({
+          handleWindowClose: (windowId) => tray?.handleWindowClose(windowId) ?? 'minimize',
+          handleWindowHidden: (windowId) => tray?.handleWindowHidden(windowId),
+          handleWindowShown: (windowId) => tray?.handleWindowShown(windowId),
+          handleWindowDestroyed: (info) => tray?.handleWindowDestroyed(info.windowId),
+        });
+        void tray.start().catch(() => undefined);
         registerBridgeHandlers({
           windows,
           policy,
