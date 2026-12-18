@@ -86,7 +86,7 @@ export default function McpLibrary({ projectId }: { projectId: string }) {
       setCredentials((await request<{ credentials: { ref: string; configured: boolean; version: number }[] }>('mcp/credentials')).credentials);
       if (selected) await select(selected, data.servers);
     } catch (cause) {
-      setError(describeProjectError(cause, 'load'));
+      setError(describeProjectError(cause, 'library'));
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [projectId, selected]);

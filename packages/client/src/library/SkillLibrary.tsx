@@ -64,7 +64,7 @@ export default function SkillLibrary({ projectId }: { projectId: string }) {
         setDetail(undefined);
       }
     } catch (cause) {
-      setError(describeProjectError(cause, 'load'));
+      setError(describeProjectError(cause, 'library'));
     }
   }, [projectId, selected]);
   reloadRef.current = reload;
@@ -103,7 +103,7 @@ export default function SkillLibrary({ projectId }: { projectId: string }) {
         setReferences(undefined);
       }
     } catch (cause) {
-      setError(describeProjectError(cause, 'load'));
+      setError(describeProjectError(cause, 'library'));
     }
   }
   async function readFile(path: string) {
@@ -115,7 +115,7 @@ export default function SkillLibrary({ projectId }: { projectId: string }) {
       setFilePath(path);
       setFileText(next.text);
     } catch (cause) {
-      setError(describeProjectError(cause, 'load'));
+      setError(describeProjectError(cause, 'library'));
     }
   }
   async function saveDraft() {
