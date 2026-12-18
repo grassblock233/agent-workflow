@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState, type RefObject } from 'react';
 import type { Catalog, Kind, ProjectInfo } from '@weave/core/public';
-import { status, type NodeCatalog } from '../api/index';
+import type { NodeCatalog } from '../api/index';
 import type { ContextResource } from '../api/projects';
 import type { EditorActions, EditorState } from '../workflow/Editor';
 import { LinkForm } from '../workflow/LinkForm';
@@ -11,21 +11,18 @@ import Icon from '../primitives/Icon';
 import PanelResize from '../layout/PanelResize';
 import ContextPage from './ContextPage';
 import { contextResources } from './contextLogic';
-import { formatOpenedAt, modelOptionLabel, type ProjectPageView } from './logic';
 
-export type CardTab = 'nodes' | 'properties' | 'context' | 'resources' | 'run';
+export type CardTab = 'nodes' | 'properties' | 'context';
 
 export const cardTabs: {
   id: CardTab;
   label: string;
   title: string;
-  icon: 'boxes' | 'sliders' | 'collection' | 'cpu' | 'play-fill';
+  icon: 'boxes' | 'sliders' | 'collection';
 }[] = [
   { id: 'nodes', label: '节点', title: '添加节点与连线', icon: 'boxes' },
   { id: 'properties', label: '属性', title: '节点属性', icon: 'sliders' },
   { id: 'context', label: '上下文', title: '上下文池与共享记忆', icon: 'collection' },
-  { id: 'resources', label: '资源', title: '工程资源与依赖', icon: 'cpu' },
-  { id: 'run', label: '运行', title: '最近运行', icon: 'play-fill' },
 ];
 
 type Props = {
@@ -43,8 +40,6 @@ type Props = {
   onTab: (tab: CardTab) => void;
   onLock: (locked: boolean) => void;
   onCollapse: () => void;
-  onOpenPage: (view: ProjectPageView) => void;
-  onRun: () => void;
   onOpenRun: (runId: string) => void;
   onReloadProject?: () => Promise<unknown> | unknown;
 };
@@ -254,115 +249,6 @@ function PropertiesTab({
   );
 }
 
-function ResourcesTab({
-  project,
-  catalog,
-  onOpenPage,
-}: {
-  project: ProjectInfo;
-  catalog?: Catalog;
-  onOpenPage: (view: ProjectPageView) => void;
-}) {
-  const defaultModel = project.defaultModelId
-    ? catalog?.models.find((model) => model.id === project.defaultModelId)
-    : undefined;
-  return (
-    <div className="studio-card-stack">
-      <div className="studio-stat-grid">
-        <div>
-          <strong>{project.workflows.length}</strong>
-          <small>工作流</small>
-        </div>
-        <div>
-          <strong>{project.agents.length}</strong>
-          <small>工程角色</small>
-        </div>
-        <div>
-          <strong>{project.modules.length}</strong>
-          <small>工程模块</small>
-        </div>
-        <div>
-          <strong>{project.missing.length}</strong>
-          <small>缺失依赖</small>
-        </div>
-      </div>
-      <p className="proj-hint">
-        默认模型：
-        {defaultModel ? modelOptionLabel(defaultModel) : (project.defaultModelId ?? '使用默认模型')}
-      </p>
-      {!!project.missing.length && (
-        <div className="proj-alert">
-          <span>有 {project.missing.length} 项依赖需要处理，可在工程设置中查看并修复。</span>
-        </div>
-      )}
-      <div className="studio-card-actions">
-        <button type="button" className="proj-btn" onClick={() => onOpenPage('models')}>
-          <Icon name="cpu" size={14} /> 模型库
-        </button>
-        <button type="button" className="proj-btn" onClick={() => onOpenPage('agents')}>
-          <Icon name="person" size={14} /> Agent 节点库
-        </button>
-        <button type="button" className="proj-btn" onClick={() => onOpenPage('modules')}>
-          <Icon name="boxes" size={14} /> 模块库
-        </button>
-        <button type="button" className="proj-btn" onClick={() => onOpenPage('settings')}>
-          <Icon name="sliders" size={14} /> 工程设置
-        </button>
-      </div>
-    </div>
-  );
-}
-
-function RunTab({
-  state,
-  project,
-  onRun,
-  onOpenRun,
-  onOpenPage,
-}: {
-  state: Props['state'];
-  project: ProjectInfo;
-  onRun: () => void;
-  onOpenRun: (runId: string) => void;
-  onOpenPage: (view: ProjectPageView) => void;
-}) {
-  const runs = project.runs.slice(0, 5);
-  return (
-    <div className="studio-card-stack">
-      <div className="studio-card-actions">
-        <button type="button" className="proj-btn studio-run-btn" disabled={!state || state.busy} onClick={onRun}>
-          <Icon name="play-fill" size={13} /> {state?.dirty ? '保存并运行当前工作流' : '运行当前工作流'}
-        </button>
-        <button type="button" className="proj-btn" onClick={() => onOpenPage('runs')}>
-          运行历史
-        </button>
-      </div>
-      {runs.length ? (
-        <div className="studio-run-list">
-          {runs.map((run) => (
-            <button type="button" className="studio-run-row" key={run.id} onClick={() => onOpenRun(run.id)}>
-              <span>
-                <strong>{run.title}</strong>
-                <small>
-                  {formatOpenedAt(run.createdAt)} · {status(run.status)}
-                  {run.live ? ' · 实时' : ' · 历史'}
-                  {run.pending ? ` · ${run.pending} 待处理` : ''}
-                </small>
-              </span>
-              <Icon name="chevron-right" size={13} />
-            </button>
-          ))}
-        </div>
-      ) : (
-        <div className="studio-empty">
-          <Icon name="play-fill" size={20} />
-          <p>还没有运行记录。可在此启动一次运行。</p>
-        </div>
-      )}
-    </div>
-  );
-}
-
 export default function NodeCard({
   collapsed,
   tab,
@@ -378,8 +264,6 @@ export default function NodeCard({
   onTab,
   onLock,
   onCollapse,
-  onOpenPage,
-  onRun,
   onOpenRun,
   onReloadProject,
 }: Props) {
@@ -398,7 +282,7 @@ export default function NodeCard({
       inert={collapsed}
       className="studio-card"
       id="studio-card"
-      aria-label="节点与资源卡片"
+      aria-label="节点与上下文卡片"
       ref={panelRef}
     >
       <PanelResize
@@ -478,12 +362,6 @@ export default function NodeCard({
               onOpenRun={onOpenRun}
             />
           </div>
-        )}
-        {tab === 'resources' && (
-          <ResourcesTab project={project} catalog={catalog} onOpenPage={onOpenPage} />
-        )}
-        {tab === 'run' && (
-          <RunTab state={state} project={project} onRun={onRun} onOpenRun={onOpenRun} onOpenPage={onOpenPage} />
         )}
       </div>
     </aside>

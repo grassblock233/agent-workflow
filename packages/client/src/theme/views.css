@@ -115,12 +115,6 @@
 .node-list button small {
   text-align: right;
 }
-.graph-key {
+.graph-bar > .row {
   margin-left: auto;
-  white-space: nowrap;
-}
-@container (max-width: 650px) {
-  .graph-key {
-    display: none;
-  }
 }

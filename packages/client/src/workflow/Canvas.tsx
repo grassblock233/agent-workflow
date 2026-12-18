@@ -549,7 +549,6 @@ function View(props: Props) {
             {g.nodes.length} 个节点 · {g.edges.length} 条连线
           </small>
           {error && <small role="alert">{error}</small>}
-          {!list && <small className="graph-key">实线 数据　虚线 控制</small>}
           {!list && (
             <div className="row">
               {selected && <button onClick={() => focusNode(selected)}>定位</button>}

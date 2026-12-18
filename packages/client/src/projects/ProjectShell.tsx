@@ -14,7 +14,7 @@ import AgentLibrary from '../library/AgentLibrary';
 import BottomPanel, { bottomTabs, type BottomTab } from './BottomPanel';
 import ModelLibrary from '../library/ModelLibrary';
 import ModuleLibrary from '../library/ModuleLibrary';
-import NodeCard, { type CardTab } from './NodeCard';
+import NodeCard, { cardTabs, type CardTab } from './NodeCard';
 import ProjectSettings from '../library/ProjectSettings';
 import RunHistory from '../library/RunHistory';
 import RunDialog from '../run/RunDialog';
@@ -88,7 +88,6 @@ const navItems = [
   { view: 'settings', label: '工程设置', icon: 'sliders' },
 ] as const;
 
-const cardTabValues: CardTab[] = ['nodes', 'properties', 'context', 'resources', 'run'];
 const bottomTabValues: BottomTab[] = ['logs', 'pending', 'agents', 'delivery', 'issues'];
 
 export default function ProjectShell({ projectId, workflowId, view, runId, onNavigate, onWelcome }: Props) {
@@ -118,7 +117,7 @@ export default function ProjectShell({ projectId, workflowId, view, runId, onNav
   });
   const [cardTab, setCardTabState] = useState<CardTab>(() => {
     const saved = readPref('cardTab');
-    return cardTabValues.includes(saved as CardTab) ? (saved as CardTab) : 'nodes';
+    return cardTabs.find((item) => item.id === saved)?.id ?? 'nodes';
   });
   const [cardLocked, setCardLocked] = useState(() => readPref('cardLocked') === 'true');
   const [bottomCollapsed, setBottomCollapsed] = useState(() => {
@@ -1009,15 +1008,6 @@ export default function ProjectShell({ projectId, workflowId, view, runId, onNav
               </button>
               <button
                 type="button"
-                className="proj-btn"
-                disabled={!canEncapsulate}
-                title="选中至少一个非开始/结束节点后可封装为模块"
-                onClick={() => actionsRef.current.get(activeId ?? '')?.encapsulate()}
-              >
-                <Icon name="boxes" size={13} /> 封装为模块
-              </button>
-              <button
-                type="button"
                 className="proj-btn primary"
                 disabled={!activeWorkflow || !activeState || activeState.busy}
                 title="保存当前工作流"
@@ -1184,8 +1174,6 @@ export default function ProjectShell({ projectId, workflowId, view, runId, onNav
                       onTab={updateCardTab}
                       onLock={updateCardLocked}
                       onCollapse={() => updateCardCollapsed(true)}
-                      onOpenPage={goPage}
-                      onRun={() => openRunDialog()}
                       onOpenRun={openRun}
                       onReloadProject={reloadProject}
                     />
