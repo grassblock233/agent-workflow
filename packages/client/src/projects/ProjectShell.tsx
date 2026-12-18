@@ -1301,7 +1301,6 @@ export default function ProjectShell({ projectId, workflowId, view, runId, onNav
                   onReloadProject={reloadProject}
                   onReloadResources={reloadResources}
                   onOpenPage={goPage}
-                  onRequestWelcome={(trigger) => requestProjectClose(trigger)}
                 />
               )}
             </>

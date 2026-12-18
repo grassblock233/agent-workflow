@@ -214,7 +214,7 @@
   align-items: center;
   gap: 8px 12px;
   min-width: 0;
-  padding: 9px clamp(14px, 2.2vw, 22px);
+  padding: 6px clamp(14px, 2.2vw, 22px);
   border-bottom: 1px solid var(--line);
   background: var(--surface);
 }
@@ -222,11 +222,12 @@
   flex: 1;
   min-width: 0;
   display: flex;
-  flex-direction: column;
-  gap: 1px;
+  align-items: center;
+  gap: 12px;
 }
 .studio-titles h1 {
-  max-width: 100%;
+  flex: none;
+  max-width: 65%;
   margin: 0;
   overflow: hidden;
   text-overflow: ellipsis;

@@ -25,7 +25,6 @@ type Props = {
   onReloadProject: () => Promise<ProjectInfo>;
   onReloadResources: () => Promise<void> | void;
   onOpenPage: (view: ProjectPageView) => void;
-  onRequestWelcome: (trigger: HTMLElement | null) => void;
 };
 
 function fixView(kind: string): ProjectPageView | undefined {
@@ -51,7 +50,6 @@ export default function ProjectSettings({
   onReloadProject,
   onReloadResources,
   onOpenPage,
-  onRequestWelcome,
 }: Props) {
   const dirTrigger = useRef<HTMLButtonElement>(null);
   const [name, setName] = useState(project.name);
@@ -242,15 +240,6 @@ export default function ProjectSettings({
           <p>
             查看工程名称、路径、模板来源与默认模型；检查缺失依赖、调整工具授权、重命名工程或迁移工程目录。
           </p>
-        </div>
-        <div className="lib-head-actions">
-          <button
-            type="button"
-            className="proj-btn"
-            onClick={(event) => onRequestWelcome(event.currentTarget)}
-          >
-            <Icon name="arrow-left" size={14} /> 返回欢迎页并关闭工程
-          </button>
         </div>
       </header>
 
