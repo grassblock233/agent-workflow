@@ -8,7 +8,7 @@ Status: implemented
 
 ## Decision
 
-侧栏以工程设置结尾，删除底部说明框和全局设置页。欢迎页、工作台和画布通过 CSS 的 `prefers-color-scheme` 响应系统变化，忽略本机的 `weave.theme`。
+侧栏的页面列表以工程设置结尾，底部单独保留“返回欢迎页”。工作台移除存储说明框和全局设置页。欢迎页、工作台和画布通过 CSS 的 `prefers-color-scheme` 响应系统变化，忽略本机的 `weave.theme`。
 
 ## Alternatives considered
 
