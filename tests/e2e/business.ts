@@ -47,7 +47,16 @@ const app = createHttp(s);
 app.use(express.static(resolve('dist')));
 const server = app.listen(0, '127.0.0.1');
 let previewProbes = 0;
-server.prependListener('request', (request) => {
+let zipResponse = '未收到 ZIP 请求';
+server.prependListener('request', (request, response) => {
+  if (request.url?.endsWith('/delivery/download')) {
+    zipResponse = '已收到 ZIP 请求，响应尚未完成';
+    response.once('close', () => {
+      zipResponse = response.headersSent
+        ? `HTTP ${response.statusCode}，${response.getHeader('content-type')}，响应${response.writableFinished ? '已完成' : '中断'}`
+        : '发送响应头前连接关闭';
+    });
+  }
   if (request.url === '/api/v1/session?delivery-preview-probe') previewProbes++;
 });
 await once(server, 'listening');
@@ -77,23 +86,31 @@ try {
   await p.getByText('批准', { exact: true }).click();
   await button('提交回答').click();
   await tab('交付').click();
-  await p.getByText('独立审查通过').waitFor();
+  try {
+    await p.getByRole('heading', { name: '独立审查通过', exact: true }).waitFor({ timeout: 60_000 });
+  } catch (cause) {
+    const { status, reason } = s.snapshot(runId);
+    throw new Error(`未显示独立审查通过，运行状态 ${status}，原因 ${reason ?? '未提供'}`, { cause });
+  }
   const executionId = p.url().split('/').at(-1)!;
   const result = s.snapshot(executionId).output!.delivery as { branch: string; sha: string };
   assert.equal(git('rev-parse', result.branch), result.sha);
   assert.equal(git('rev-parse', 'HEAD'), base);
   await button('差异').click();
   await p.locator('.review-file pre').filter({ hasText: 'diff --git' }).waitFor();
-  const [download] = await Promise.all([
-    p.waitForEvent('download'),
-    p.getByText('下载 ZIP', { exact: true }).click(),
-  ]);
-  assert.equal(
-    readFileSync(await download.path())
-      .subarray(0, 2)
-      .toString(),
-    'PK',
-  );
+  let filename = '未知文件名';
+  try {
+    const [download] = await Promise.all([
+      p.waitForEvent('download'),
+      p.getByRole('link', { name: '下载 ZIP', exact: true }).click(),
+    ]);
+    filename = download.suggestedFilename();
+    const failure = await download.failure();
+    if (failure) throw new Error(failure);
+    assert.equal(readFileSync(await download.path()).subarray(0, 2).toString(), 'PK');
+  } catch (cause) {
+    throw new Error(`ZIP 下载或校验失败，${filename}，${zipResponse}`, { cause });
+  }
   await button('preview.html').click();
   await button('隔离预览').click();
   const preview = p.frameLocator('iframe[title="隔离预览 · preview.html"]').locator('h1');

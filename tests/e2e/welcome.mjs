@@ -149,12 +149,14 @@ try {
 
   await button('返回欢迎页').click();
   await page.locator('.welcome').waitFor();
-  assert.equal(await page.locator('.recent-row').count(), 2);
+  const recentRows = page.locator('.recent-row');
+  await recentRows.nth(1).waitFor();
+  assert.equal(await recentRows.count(), 2);
 
   // 移除最近记录不删除工程目录。
   await page.getByRole('button', { name: '移除最近记录：模板验收工程', exact: true }).click();
   await page.getByText('已从最近记录移除“模板验收工程”').waitFor();
-  assert.equal(await page.locator('.recent-row').count(), 1);
+  assert.equal(await recentRows.count(), 1);
   assert.equal((await stat(join(projB, '.weave', 'project.json'))).isFile(), true);
 
   // 打开已有工程目录：选择 proj-a，恢复工程并进入工作流。
