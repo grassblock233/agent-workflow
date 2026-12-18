@@ -77,6 +77,14 @@
   padding-inline: 6px;
   align-items: stretch;
 }
+.studio-side-footer {
+  flex: none;
+  padding: 8px;
+  border-top: 1px solid var(--line);
+}
+.studio-sidebar[data-collapsed='true'] .studio-side-footer .studio-nav-item {
+  justify-content: center;
+}
 .studio-nav-group {
   display: flex;
   flex-direction: column;

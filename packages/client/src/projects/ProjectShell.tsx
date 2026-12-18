@@ -724,6 +724,23 @@ export default function ProjectShell({ projectId, workflowId, view, runId, onNav
             </div>
           ))}
         </nav>
+        <div className="studio-side-footer">
+          <button
+            type="button"
+            className="studio-nav-item"
+            title={closing ? '正在关闭…' : '返回欢迎页'}
+            disabled={closing}
+            onClick={(event) => {
+              if (drawer) setDrawer(false);
+              requestProjectClose(drawer ? navButton.current : event.currentTarget);
+            }}
+          >
+            <Icon name="arrow-left" size={16} />
+            {!iconsOnly && (
+              <span className="studio-nav-label">{closing ? '正在关闭…' : '返回欢迎页'}</span>
+            )}
+          </button>
+        </div>
         {!iconsOnly && !narrow && (
           <PanelResize
             panel={sidebar}
@@ -760,8 +777,8 @@ export default function ProjectShell({ projectId, workflowId, view, runId, onNav
               </code>
             )}
           </div>
-          <div className="studio-top-actions">
-            {project && project.missing.length > 0 && (
+          {project && project.missing.length > 0 && (
+            <div className="studio-top-actions">
               <button
                 type="button"
                 className="proj-btn studio-missing"
@@ -770,17 +787,8 @@ export default function ProjectShell({ projectId, workflowId, view, runId, onNav
               >
                 <Icon name="exclamation-triangle" size={13} /> 缺失 {project.missing.length} 项
               </button>
-            )}
-            <button
-              type="button"
-              className="proj-btn"
-              disabled={closing}
-              onClick={(event) => requestProjectClose(event.currentTarget)}
-            >
-              <Icon name="arrow-left" size={14} />
-              {closing ? '正在关闭…' : '返回欢迎页'}
-            </button>
-          </div>
+            </div>
+          )}
         </header>
         {workspaceView && project && (
           <div className="studio-actionbar">
