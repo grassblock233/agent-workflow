@@ -185,6 +185,26 @@ test('计划的验证方式必须逐条覆盖任务的验收条件', () => {
             {
               ...task,
               verification: [
+                { criterion: 'AC-1', method: '运行测试', kind: 'behavior' as const },
+                { criterion: 'AC-2', method: '检查', kind: 'static' as const },
+              ],
+            },
+          ],
+        },
+        design,
+        () => {},
+      ),
+    /MISSING_VERIFICATION_COMMAND/,
+  );
+  assert.throws(
+    () =>
+      checkPlan(
+        {
+          ...plan,
+          tasks: [
+            {
+              ...task,
+              verification: [
                 { criterion: 'AC-1', method: '检查', kind: 'static' as const },
                 { criterion: 'AC-1', method: '再检查', kind: 'static' as const },
               ],

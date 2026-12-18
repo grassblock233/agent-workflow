@@ -201,6 +201,8 @@ export function checkPlan(plan: TaskPlan, design: DesignSpec, validate: (t: Task
         throw Error('UNKNOWN_VERIFICATION_CRITERION ' + t.id + ' ' + entry.criterion);
       if (mapped.has(entry.criterion))
         throw Error('DUPLICATE_VERIFICATION ' + t.id + ' ' + entry.criterion);
+      if (entry.kind === 'behavior' && !entry.command?.trim())
+        throw Error('MISSING_VERIFICATION_COMMAND ' + t.id + ' ' + entry.criterion);
       mapped.add(entry.criterion);
     }
     if (structured)

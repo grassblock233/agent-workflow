@@ -72,6 +72,16 @@ test('行为条件必须提供声明的命令及成功结果', () => {
       ),
     /VERIFICATION_COMMAND_MISMATCH/,
   );
+  assert.throws(
+    () =>
+      validateChecks(
+        ['AC-1'],
+        [check()],
+        [fact('s1', 'shell', { arguments: { command: 'echo npm test' }, code: 0, confirmed: true })],
+        context,
+      ),
+    /VERIFICATION_COMMAND_MISMATCH/,
+  );
 });
 test('失败命令可以解释失败但不能支持通过', () => {
   const failed = fact('s1', 'shell', { success: false, code: 1, confirmed: true });

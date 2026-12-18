@@ -229,11 +229,16 @@ export function validateChecks(
       const shells = found.filter((fact) => fact.tool === 'shell' && fact.success);
       if (!shells.length) throw Error('MISSING_VERIFICATION_COMMAND ' + c.criterion);
       const commands = context?.get(c.criterion)?.commands ?? [];
+      if (!commands.length) throw Error('MISSING_VERIFICATION_COMMAND ' + c.criterion);
       if (
-        commands.length &&
-        !shells.some((fact) =>
-          commands.some((command) => JSON.stringify(fact.arguments).includes(command)),
-        )
+        !shells.some((fact) => {
+          const args = fact.arguments as { command?: unknown } | undefined;
+          return commands.some(
+            (command) =>
+              (typeof fact.arguments === 'string' && fact.arguments === command) ||
+              (args && typeof args.command === 'string' && args.command === command),
+          );
+        })
       )
         throw Error('VERIFICATION_COMMAND_MISMATCH ' + c.criterion);
     } else if (kind === 'manual') {
