@@ -4,7 +4,8 @@ import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { once } from 'node:events';
-import { Service, createHttp, defaultGrants } from '@weave/core';
+import { Service, defaultGrants } from '@weave/core';
+import { createHttp } from '@weave/http';
 import type { Graph, Interaction } from '@weave/core/public';
 import { model, scripted, answer, call } from '../fixtures/model';
 const graph: Graph = {

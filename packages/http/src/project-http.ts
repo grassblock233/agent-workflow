@@ -1,5 +1,5 @@
 import type { Request, Response, Router } from 'express';
-import type { Service } from './service';
+import type { Service } from '@weave/core';
 
 function numeric(value: unknown, fallback = 0) {
   const n = Number(value ?? fallback);

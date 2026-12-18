@@ -13,7 +13,8 @@ import { join, resolve } from 'node:path';
 import { tmpdir } from 'node:os';
 import { once } from 'node:events';
 import { fileURLToPath } from 'node:url';
-import { Service, createHttp } from '@weave/core';
+import { Service } from '@weave/core';
+import { createHttp } from '@weave/http';
 import type { Values } from '@weave/core/public';
 import { repositoryFixture } from '../fixtures/git';
 

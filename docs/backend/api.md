@@ -1,6 +1,6 @@
 # 本地服务接口参考
 
-本文说明浏览器调用约定、返回结构和错误语义。逐项路径由 [Core 接口表](../../packages/core/README.md)维护，调度和存储见[后端设计](backend-design.md)。
+本文说明浏览器调用约定、返回结构和错误语义。逐项路径由 [HTTP 接口表](../../packages/http/README.md#本机-api)维护，业务与运行语义由 [Core](../../packages/core/README.md)提供，调度和存储见[后端设计](backend-design.md)。
 
 ## 1. 身份与版本
 
@@ -23,7 +23,7 @@
 
 `usage.context` 取最近一次有估算的请求，`value` 是估算输入，`window` 是有效窗口，`occupancy` 为两者的比值。`input` 在这个子对象中表示扣除输出预留和安全余量后的可用输入预算。
 
-`stream.delta` 事件的 `payload.invocationId` 关联角色调用。`payload.payload.publicSpeaker` 仅随被点名且未配置工具的参与者业务正文发送，提供 `role`、`nodeInvocationId`、`discussion` 和 `topic`。流式片段只供临时预览，正式发言以 `discussion.speech` 为准。重连时按[事件游标](../../packages/core/README.md#本机-api)补读并刷新快照。
+`stream.delta` 事件的 `payload.invocationId` 关联角色调用。`payload.payload.publicSpeaker` 仅随被点名且未配置工具的参与者业务正文发送，提供 `role`、`nodeInvocationId`、`discussion` 和 `topic`。流式片段只供临时预览，正式发言以 `discussion.speech` 为准。重连时按[事件游标](../../packages/http/README.md#本机-api)补读并刷新快照。
 
 ## 3. 失败与重试
 
@@ -90,7 +90,7 @@
 
 ## 12. 工程、资源库与连接测试
 
-工程路由以 `/api/v1/projects` 开头。创建、打开、最近记录、目录迁移、工作流/角色资源、运行表单、运行启动与历史由 [Core 工程层](../../packages/core/README.md#工程目录与工程-api)维护，路径和请求形状以该表为准。工程目录、本机状态和迁移行为见[工程与欢迎页](../guides/projects.md)。
+工程路由以 `/api/v1/projects` 开头，由 [@weave/http](../../packages/http/README.md#工程与仓库路由)挂载；创建、打开、最近记录、目录迁移、工作流/角色资源、运行表单、运行启动与历史的业务规则由 [Core 工程层](../../packages/core/README.md#工程目录与工程-api)维护，路径和请求形状以[HTTP 接口表](../../packages/http/README.md#工程与仓库路由)为准。工程目录、本机状态和迁移行为见[工程与欢迎页](../guides/projects.md)。
 
 资源库接口 `GET /projects/:id/library/agents` 和 `/modules` 合并工程、用户全局与内置资源，返回作用域、版本和引用位置。`import` 把内置/全局角色复制到工程，`publish` 把工程角色发布为全局或追加版本；`id`、名称与版本冲突分别返回 `AGENT_EXISTS`、`NAME_CONFLICT`、`GLOBAL_EXISTS`、`VERSION_CONFLICT` 或 `BUILTIN_READ_ONLY`。删除被引用工程角色返回 `AGENT_REFERENCED`，带 `replacementId` 时重写受影响工作流后再删除。`ProjectInfo.missing` 每次读取重新计算角色、模型、凭据、模块和模型工具能力问题；依赖缺失允许保存为草稿，启动运行前严格校验。
 

@@ -6,12 +6,14 @@
 
 ### 1.1 架构总览
 
-从工作台发起运行后，Core 绑定工程资源，Workflow 按依赖调度节点。实线表示运行时调用或消息传递，虚线展开[任务执行模板](../packages/workflow-modules/docs/task-execution.md)中的一次交付。
+从工作台发起的 REST 命令经 [@weave/http](../packages/http/README.md) 交给 Core；Core 绑定工程资源，Workflow 按依赖调度节点。实线表示运行时调用或消息传递，虚线展开[任务执行模板](../packages/workflow-modules/docs/task-execution.md)中的一次交付。
 
 ```mermaid
 flowchart TD
-    UI("Web · client 工作台") -->|REST 命令| Core("Server · core 应用服务")
-    Core -->|SSE 事件| UI
+    UI("Web · client 工作台") -->|REST 命令| H("http · 路由与事件传输")
+    H -->|SSE 事件| UI
+    H -->|命令与查询| Core("core · 应用服务")
+    Core -->|事件| H
     Core --> DB[("dao · SQLite")]
     Core --> Log("log · 轨迹与诊断")
     Core --> W("workflow · 图调度")
@@ -37,7 +39,7 @@ flowchart TD
 
     classDef component fill:#edf3ff,stroke:#91afff,color:#203659
     classDef state fill:#f3edff,stroke:#ad91ec,color:#49306e
-    class UI,Core,Log,W,M,A,P,L,T,F,Q,Planner,Coder component
+    class UI,H,Core,Log,W,M,A,P,L,T,F,Q,Planner,Coder component
     class DB,C state
 ```
 
@@ -73,7 +75,7 @@ flowchart TD
 | 工程与欢迎页 | [工程目录、模板和迁移](guides/projects.md) · [欢迎页交互](guides/workbench.md#1-欢迎页) | [Core](../packages/core/README.md#工程目录与工程-api) · [Client](../packages/client/README.md) |
 | 工作台、图标和布局 | [工作台布局与交互](guides/workbench.md) · [图标规范](reference/icons.md) | [Web 入口](../apps/web/README.md) · [Client](../packages/client/README.md) |
 | 进程和工作区 | [后端设计](backend/backend-design.md) | [Server](../apps/server/README.md) |
-| 本机 REST、SSE 和运行快照 | [请求、事件与响应字段](backend/api.md) · [浏览器重连与状态合并](reference/browser-sync.md) | [Core](../packages/core/README.md) |
+| 本机 REST、SSE 和运行快照 | [请求、事件与响应字段](backend/api.md) · [浏览器重连与状态合并](reference/browser-sync.md) | [HTTP](../packages/http/README.md) · [Core](../packages/core/README.md) |
 | 节点、端口、依赖、暂停和恢复 | [图引擎](../packages/workflow/README.md) | [可执行样例](../packages/workflow/tests/graph.test.ts) |
 | 工具授权、目录范围与 Shell 审批 | [工程与欢迎页](guides/projects.md#3-本机状态与授权) · [Shell 授权](backend/api.md#9-shell-授权) | [Shell](../packages/tool-shell/README.md) · [文件](../packages/tool-file/README.md) |
 | 实例所有权、系统消息与任务输入 | [角色来源](backend/agent-prompt-sources.md) | [Agent](../packages/agent-node/README.md) · [提示词组装](../packages/system-prompt/README.md) |

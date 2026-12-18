@@ -4,7 +4,7 @@
 
 ## 1. 组装
 
-Server 载入配置、启动 Core、监听回环地址并负责关闭。应用与包的依赖关系见[架构与包分工](../development/architecture.md#4-包分工与源码依赖)。
+Server 载入配置、启动 Core、挂载 [@weave/http](../../packages/http/README.md) 提供的 Express 应用、监听回环地址并负责关闭。应用与包的依赖关系见[架构与包分工](../development/architecture.md#4-包分工与源码依赖)。
 
 Core 为 [Agent](../../packages/agent-node/README.md) 和独立工具节点注入文件、Shell、业务提问工厂。通用执行器管理注册、批次和恢复，不依赖具体工具包。
 

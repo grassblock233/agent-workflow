@@ -3,7 +3,8 @@ import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import express from 'express';
 import { config } from 'dotenv';
-import { createHttp, Service, diagnostics, DEFAULT_MAX_OUTPUT } from '@weave/core';
+import { Service, diagnostics, DEFAULT_MAX_OUTPUT } from '@weave/core';
+import { createHttp } from '@weave/http';
 
 const root = fileURLToPath(new URL('../../../', import.meta.url));
 config({ path: resolve(root, '.env'), quiet: true });

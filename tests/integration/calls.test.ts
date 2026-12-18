@@ -5,7 +5,8 @@ import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { once } from 'node:events';
 import { fileURLToPath } from 'node:url';
-import { Service, createHttp, types } from '@weave/core';
+import { Service, types } from '@weave/core';
+import { createHttp } from '@weave/http';
 import type {
   Graph,
 } from '@weave/core/public';

@@ -5,9 +5,8 @@ import { dirname, join } from 'node:path';
 import { readdirSync, realpathSync } from 'node:fs';
 import { repositoryRoutes } from './repository-http';
 import { projectRoutes } from './project-http';
-import { subscribeEventStream } from './event-stream';
-import { describeError } from './errors';
-import type { Service } from './service';
+import { subscribeEventStream } from './stream';
+import { describeError, type Service } from '@weave/core';
 
 function numeric(value: unknown, fallback = 0) {
   const n = Number(value ?? fallback);

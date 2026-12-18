@@ -2,8 +2,8 @@ import { EventEmitter } from 'node:events';
 import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import type { Response } from 'express';
-import type { Notice, PersistedEvent, RunEventSource } from '../src/events';
-import { subscribeEventStream } from '../src/event-stream';
+import type { Notice, PersistedEvent, RunEventSource } from '@weave/core';
+import { subscribeEventStream } from '../src/stream';
 
 class FakeSource implements RunEventSource {
   private listeners = new Map<string, Set<{ onEvent: (event: Notice) => void; onClose: () => void }>>();

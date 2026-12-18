@@ -1,7 +1,6 @@
 import { posix } from 'node:path';
 import type { Request, Router } from 'express';
-import type { Command } from './legacy-commands';
-import type { Service } from './service';
+import type { Command, Service } from '@weave/core';
 
 function version(value: unknown) {
   if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < 1)

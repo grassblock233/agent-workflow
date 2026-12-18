@@ -10,8 +10,10 @@
 
 ```mermaid
 flowchart TD
-    UI["Web UI · 工作台与画布"] -->|REST 命令| Core["core · 应用服务"]
-    Core -->|SSE 进度| UI
+    UI["Web UI · 工作台与画布"] -->|REST 命令| H["http · 路由与事件传输"]
+    H -->|SSE 进度| UI
+    H -->|命令与查询| Core["core · 应用服务"]
+    Core -->|已提交事件| H
     Core --> W["workflow · 图调度"]
     Core --> D["dao · 运行存储"]
     Core --> Log["log · 轨迹与诊断"]
@@ -86,13 +88,14 @@ flowchart TD
 
 ## 4. 包分工与源码依赖
 
-工程使用 TypeScript 严格模式、ESM 和 npm workspaces，两个应用与十七个私有包共用根锁文件。§1 的箭头表示运行时调用。跨包从公开入口导入。Web 只引用 Client，Server 只引用 Core。公共请求、响应和视图类型由 Contracts 统一声明，[包边界测试](../../tests/integration/package-boundaries.test.ts)按源码解析公开入口与依赖方向。
+工程使用 TypeScript 严格模式、ESM 和 npm workspaces，两个应用与十八个私有包共用根锁文件。§1 的箭头表示运行时调用。跨包从公开入口导入。Web 只引用 Client，Server 引用 Core 与 HTTP。公共请求、响应和视图类型由 Contracts 统一声明，[包边界测试](../../tests/integration/package-boundaries.test.ts)按源码解析公开入口与依赖方向。
 
 | 包 | 维护的能力 | 可引用的项目包 |
 | --- | --- | --- |
 | [client](../../packages/client/README.md) | 欢迎页、工程外壳、画布、群聊、审批和交付 | 以 `import type` 引用 `@weave/contracts`，从 `@weave/workflow/graph` 复用纯图校验 |
 | [contracts](../../packages/contracts/README.md) | 客户端、Core 与拆出包共用的公开请求、响应和视图类型 | 只引用 workflow、agent-node、system-prompt、tool、llm-api 的类型 |
-| [core](../../packages/core/README.md) | 工程目录、HTTP、资源绑定、事件、调度、成员管理作用域与宿主适配器 | 下列包中的运行组件（含 tool-agent-manage） |
+| [core](../../packages/core/README.md) | 资源绑定、事件源、运行快照、调度、成员管理作用域与宿主适配器 | 下列包中的运行组件（含 tool-agent-manage） |
+| [http](../../packages/http/README.md) | Express 应用、会话与来源校验、REST 路由、SSE 编码与背压 | core 与 express |
 | [projects](../../packages/projects/README.md) | 工程生命周期、目录迁移、`.weave/` 资源与运行镜像、资源库、模板与本机状态 | contracts、dao、workflow、agent-node |
 | [workflow](../../packages/workflow/README.md) | 图定义、依赖、节点执行与存储接口 | 无 |
 | [workflow-modules](../../packages/workflow-modules/README.md) | 主持讨论、群聊、规格、任务计划、动态 Agent 执行和 Git 工作树 | workflow、agent-node、tool、tool-file |
@@ -124,3 +127,5 @@ flowchart TD
 工作台以工程目录组织工作流。`.weave/` 是工程清单、当前工作流与版本化角色、运行镜像的持久来源；本机 SQLite 保存目录授权、供应商模型和实时运行。启动工程运行时，[Core](../../packages/core/README.md#工程目录与工程-api) 把本机资源与工程文件合并成运行专用目录，交给同一套图引擎、Agent 和工具运行时。工程标识同时是本机工作区记录 ID，目录授权和“应用到当前分支”均按该标识检查工作区。设计取舍见[工程目录决策](../../.agents/notes/implemented/architecture/2026-12-17-project-directory-model.md)。
 
 工程创建、目录迁移、复制件检测与缺失依赖检查由 [@weave/projects](../../packages/projects/README.md) 的 `Projects` 负责，操作说明见[工程与欢迎页](../guides/projects.md)，界面见[工程工作台](../guides/workbench.md)。Core 注入目录授权、业务表单与模块元数据，并持有运行快照、轨迹与删除。运行操作见[运行与交付](../guides/run-and-deliver.md)。
+
+本机 REST 与 SSE 入口由 [@weave/http](../../packages/http/README.md) 组装，[Server](../../apps/server/README.md) 只负责监听端口、挂载 Vite 或静态页面并处理进程信号。Core 可以在没有 Express 的进程中使用，路由与事件传输由 HTTP 包接入。

@@ -7,7 +7,7 @@
 | 职责 | 包与入口 |
 | --- | --- |
 | 共享类型 | [contracts](contracts/README.md) 定义客户端、Core 与拆出包共用的公开请求、响应和视图类型 |
-| 工作台与本机服务 | [client](client/README.md) 展示画布、运行进度与待办，[core](core/README.md) 提供工程 API、绑定资源并启动或恢复运行 |
+| 工作台与本机服务 | [client](client/README.md) 展示画布、运行进度与待办，[core](core/README.md) 提供工程 API、绑定资源并启动或恢复运行，[http](http/README.md) 提供 Express 应用、REST 路由与 SSE 传输 |
 | 工程目录与本机状态 | [projects](projects/README.md) 读写 `.weave/` 清单、版本化资源、运行镜像、模板与本机最近列表/凭据 |
 | 图与业务流程 | [workflow](workflow/README.md) 判断依赖、调度节点和子图，[workflow-modules](workflow-modules/README.md) 管理讨论、任务计划、工作树和审查 |
 | Agent 与模型 | [agent-node](agent-node/README.md) 推进单个实例的调用，[system-prompt](system-prompt/README.md) 组装系统消息，[context](context/README.md) 管理历史与预算，[llm-api](llm-api/README.md) 适配模型协议 |

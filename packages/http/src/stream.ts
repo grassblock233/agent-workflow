@@ -1,5 +1,5 @@
 import type { Response } from 'express';
-import type { Notice, RunEventSource } from './events';
+import type { Notice, RunEventSource } from '@weave/core';
 
 function encode(e: Notice) {
   return (

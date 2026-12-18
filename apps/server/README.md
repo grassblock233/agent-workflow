@@ -1,6 +1,6 @@
 # @weave/server
 
-本机进程入口。负责载入环境、打开 [Core 服务](../../packages/core/README.md)、恢复未完成运行、提供 [工作台](../web/README.md) 并响应退出信号。仅监听 127.0.0.1，不支持公网部署。
+本机进程入口。负责载入环境、打开 [Core 服务](../../packages/core/README.md)、通过 [@weave/http](../../packages/http/README.md) 提供本机 API、恢复未完成运行、提供 [工作台](../web/README.md) 并响应退出信号。静态资源与 Vite 中间件也由本进程挂载。仅监听 127.0.0.1，不支持公网部署。
 
 ## 配置
 

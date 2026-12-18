@@ -126,6 +126,7 @@ flowchart TD
 | 工程目录 | [工程包测试](../../packages/projects/tests/projects.test.ts) · [工程测试](../../packages/core/tests/projects.test.ts) | 模板复制隔离、真实路径与符号链接、复制件另存为、迁移回滚、只读目标、运行镜像与最近记录 |
 | 资源库 | [库测试](../../packages/core/tests/library.test.ts) | 作用域合并与引用归属、复制/发布/冲突、被引用删除与替换、模块列表、缺失依赖修复、连接测试分类与密钥隔离 |
 | 基础流程 | [流程集成](../../tests/integration/base-flow.test.ts) | 输入/模板/结果两次运行、草稿保存与运行前校验、文件附件授权、提问与确认重启后只消费一次 |
+| HTTP 与事件 | [传输测试](../../packages/http/tests/events.test.ts) · [事件源测试](../../packages/core/tests/events.test.ts) · [服务集成](../../tests/integration/service.test.ts) | 订阅先于高水位、补读分页与去重、瞬时缺口与持久溢出、慢连接隔离、会话与来源、命令回执重放 |
 | 基础节点 | [节点引擎](../../packages/workflow/tests/base-nodes.test.ts) · [客户端图](../../packages/client/tests/base-graph.test.ts) | 常量与连线优先级、分支跳过、合并不等待跳过分支、反馈上限、禁用节点、端口类型与分支连线规则 |
 | Agent 角色 | [角色引擎](../../packages/agent-node/tests/outputs.test.ts) · [核心角色](../../packages/core/tests/agent.test.ts) · [运行集成](../../tests/integration/agent-run.test.ts) · [客户端角色](../../packages/client/tests/agent.test.ts) | 输入/输出声明与校验、端口推导、finish_task 命名输出与缺项、工具范围与撤权、复制/编辑/重开一致性 |
 | 动态系统提示词 | [组装](../../packages/system-prompt/tests/assemble.test.ts) · [模型请求](../../packages/agent-node/tests/prompt.test.ts) | 段顺序、角色原文、工具与指导一致、命名输出、预算估算、工具变化与无工具模型 |

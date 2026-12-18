@@ -1,5 +1,4 @@
 export { Service, type Options } from './service';
-export { createHttp } from './http';
 export { describeError, type ErrorDescription } from './errors';
 export type { Command } from './legacy-commands';
 export type { Notice, PersistedEvent, RunEventSource } from './events';

@@ -15,6 +15,7 @@ import { tmpdir } from 'node:os';
 import { once } from 'node:events';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+// Pinned to the baseline commit: createHttp still lives in @weave/core there.
 import { Service, createHttp } from '@weave/core';
 import { answer, call, scripted, model } from '../model.ts';
 import { FIXTURE_ROOT, relocateDatabase, relocateJsonTree } from './relocate.ts';
