@@ -1,7 +1,8 @@
 import type { AgentDefinition } from '@weave/agent-node';
-import { choose, define, fail, ok, schema, type Tool } from '@weave/tool';
+import { choose, implement, fail, ok, schema, type Tool } from '@weave/tool';
 import {
   endpoints,
+  executionEdges,
   source,
   target,
   type Execution,
@@ -88,7 +89,7 @@ function executionPolicy(config: Values): FramePolicy {
   };
 }
 
-function checkGraph(rt: ModuleRuntime, graph: unknown): Graph {
+function checkGraph(rt: ModuleRuntime, graph: unknown, generated = false): Graph {
   if (!graph || typeof graph !== 'object' || Array.isArray(graph)) throw Error('INVALID_GRAPH');
   const candidate = graph as Graph;
   if (!Array.isArray(candidate.nodes) || !Array.isArray(candidate.edges)) throw Error('INVALID_GRAPH');
@@ -99,6 +100,18 @@ function checkGraph(rt: ModuleRuntime, graph: unknown): Graph {
     throw Error('INVALID_ENDPOINTS');
   if (candidate.nodes.some((n) => !n?.config || typeof n.config !== 'object' || Array.isArray(n.config)))
     throw Error('INVALID_NODE_CONFIG');
+  if (generated) {
+    const pending = [candidate];
+    while (pending.length) {
+      const current = pending.pop();
+      if (!Array.isArray(current?.nodes) || !Array.isArray(current.edges)) continue;
+      if (current.edges.some((edge) => edge?.kind === 'memory'))
+        throw Error('CAPABILITY_ESCALATION memory');
+      for (const node of current.nodes) {
+        if (node?.type === 'subgraph') pending.push(node.config.graph as Graph);
+      }
+    }
+  }
   endpoints(candidate);
   rt.validateGraph(candidate);
   return candidate;
@@ -141,7 +154,11 @@ function preview(rt: ModuleRuntime, state: State): ExecutionPreview {
           ...(definition.model ? { model: definition.model } : {}),
         });
         if (list.includes('shell'))
-          confirmations.push({ node: node.id, kind: 'shell', title: definition.name });
+          confirmations.push({
+            node: node.id,
+            kind: 'shell',
+            title: definition.name,
+          });
       }
       continue;
     }
@@ -159,14 +176,18 @@ function preview(rt: ModuleRuntime, state: State): ExecutionPreview {
       continue;
     }
     if (node.type === 'module' && node.config?.confirm === true)
-      confirmations.push({ node: node.id, kind: 'module', title: String(node.config?.name ?? node.id) });
+      confirmations.push({
+        node: node.id,
+        kind: 'module',
+        title: String(node.config?.name ?? node.id),
+      });
   }
   const dependencies = graph.nodes.map((node) => ({
     node: node.id,
     ...(node.label ? { label: node.label } : {}),
     requires: [
       ...new Set(
-        graph.edges
+        executionEdges(graph)
           .filter((edge) => edge.kind !== 'feedback' && target(edge) === node.id)
           .map((edge) => source(edge)),
       ),
@@ -183,36 +204,67 @@ function preview(rt: ModuleRuntime, state: State): ExecutionPreview {
   };
 }
 
+const deliverTaskDocumentDefinition = {
+  name: 'deliver_task_document',
+  description: '交付本任务的任务文档（标题与 Markdown 正文）；执行前预览和运行结果都会包含它。',
+  parameters: schema({ title: text, markdown: text }),
+};
+
+const deliverExecutionPlanDefinition = {
+  name: 'deliver_execution_plan',
+  description:
+    '交付执行总结与可执行子图（start 输出提供 task/context 输入，end 聚合并行结果）；可多次调用覆盖，非法图会被拒绝。',
+  parameters: schema(
+    {
+      summary: text,
+      graph: { type: 'object', additionalProperties: true },
+    },
+    ['summary'],
+  ),
+};
+
+export const executionDeliveryGuidance = {
+  id: 'agent-execution',
+  order: 380,
+  render(available: ReadonlySet<string>) {
+    return Object.entries({
+      deliver_task_document: '交付任务文档时写明当前任务、依赖和可核对的交付。',
+      deliver_execution_plan: '提交可执行子图前核对入口、出口、实际依赖与执行顺序。',
+    })
+      .filter(([name]) => available.has(name))
+      .map(([, text]) => text)
+      .join('');
+  },
+};
+
+export const deliveryDefinitions = [deliverTaskDocumentDefinition, deliverExecutionPlanDefinition].map(
+  (definition) => ({ definition, guidance: executionDeliveryGuidance }),
+);
+
 function deliveryTools(rt: ModuleRuntime, ctx: Execution, state: State, provided?: Graph): Tool[] {
   return [
-    define<{ title: string; markdown: string }>(
-      'deliver_task_document',
-      '交付本任务的任务文档（标题与 Markdown 正文）；执行前预览和运行结果都会包含它。',
-      schema({ title: text, markdown: text }),
+    implement<{ title: string; markdown: string }>(
+      deliverTaskDocumentDefinition,
       ({ title, markdown }) => {
         if (ctx.signal.aborted) return fail('CANCELLED');
         state.taskDocument = { title, markdown };
         ctx.save('agent-execution.document');
-        rt.log(ctx.slot, 'agent-execution.document', { title, characters: markdown.length });
+        rt.log(ctx.slot, 'agent-execution.document', {
+          title,
+          characters: markdown.length,
+        });
         return ok({ title, characters: markdown.length });
       },
+      { guidance: executionDeliveryGuidance },
     ),
-    define<{ summary: string; graph?: unknown }>(
-      'deliver_execution_plan',
-      '交付执行总结与可执行子图（start 输出提供 task/context 输入，end 聚合并行结果）；可多次调用覆盖，非法图会被拒绝。',
-      schema(
-        {
-          summary: text,
-          graph: { type: 'object', additionalProperties: true },
-        },
-        ['summary'],
-      ),
+    implement<{ summary: string; graph?: unknown }>(
+      deliverExecutionPlanDefinition,
       ({ summary, graph }) => {
         if (ctx.signal.aborted) return fail('CANCELLED');
         let next: Graph | undefined;
         if (graph !== undefined) {
           try {
-            next = checkGraph(rt, graph);
+            next = checkGraph(rt, graph, true);
           } catch (error) {
             const message = error instanceof Error ? error.message : String(error);
             return fail('INVALID_EXECUTION_GRAPH', { message }, 'INVALID_EXECUTION_GRAPH ' + message);
@@ -227,8 +279,13 @@ function deliveryTools(rt: ModuleRuntime, ctx: Execution, state: State, provided
           nodes: next.nodes.length,
           edges: next.edges.length,
         });
-        return ok({ summary, nodes: next.nodes.length, edges: next.edges.length });
+        return ok({
+          summary,
+          nodes: next.nodes.length,
+          edges: next.edges.length,
+        });
       },
+      { guidance: executionDeliveryGuidance },
     ),
   ];
 }
@@ -264,13 +321,21 @@ async function run(rt: ModuleRuntime, ctx: Execution): Promise<Outcome> {
         graph: provided ?? state.graph ?? null,
         graphExample: {
           nodes: [
-            { id: 'in', type: 'start', config: { outputs: { task: 'String' } } },
+            {
+              id: 'in',
+              type: 'start',
+              config: { outputs: { task: 'String' } },
+            },
             { id: 'out', type: 'end', config: { inputs: { task: 'String' } } },
           ],
           edges: [{ kind: 'data', from: ['in', 'task'], to: ['out', 'task'] }],
         } satisfies Graph,
         templates: policy.templates ?? [],
-        limits: { members: policy.members, depth: policy.depth, models: policy.models ?? [] },
+        limits: {
+          members: policy.members,
+          depth: policy.depth,
+          models: policy.models ?? [],
+        },
         members: rt.team(state.scope),
         instructions:
           '用成员管理工具创建成员并分派/取回结果，用 deliver_task_document 交付任务文档，用 deliver_execution_plan 交付总结与可执行子图；graphExample 只演示原样传递任务的最小格式，按任务需要补充执行节点。每个节点必须有 config，数据边端点为 [节点 ID, 端口名]。两个交付工具均成功后再结束。图编辑只能作用于当前子图。',

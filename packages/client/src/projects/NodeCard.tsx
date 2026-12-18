@@ -3,6 +3,8 @@ import type { Catalog, Kind, ProjectInfo } from '@weave/core/public';
 import { status, type NodeCatalog } from '../api/index';
 import type { ContextResource } from '../api/projects';
 import type { EditorActions, EditorState } from '../workflow/Editor';
+import PromptPreview from '../library/PromptPreview';
+import { resolveAgentDefinition } from '../library/agentLogic';
 import { LinkForm } from '../workflow/LinkForm';
 import { Properties } from '../workflow/Properties';
 import { titleFor } from '../workflow/graph';
@@ -191,12 +193,14 @@ function NodesTab({
 }
 
 function PropertiesTab({
+  projectId,
   catalog,
   types,
   contexts,
   state,
   actions,
 }: {
+  projectId: string;
   catalog?: Catalog;
   types?: NodeCatalog;
   contexts?: readonly ContextResource[];
@@ -216,6 +220,9 @@ function PropertiesTab({
       .filter((edge) => edge.kind === 'data' && edge.to[0] === state.node!.id)
       .map((edge) => [edge.to[1], true]),
   );
+  const definition = state.node.type === 'agent'
+    ? resolveAgentDefinition(state.node.config, catalog['agent-templates'])
+    : undefined;
   return (
     <div className="stack studio-card-stack">
       {state.selection.length > 1 ? (
@@ -233,6 +240,9 @@ function PropertiesTab({
             enter={() => actions.enter(state.node!.id)}
             change={(value) => actions.updateNode(value)}
           />
+          {definition && (
+            <PromptPreview projectId={projectId} value={{ definition, graph: state.graph, nodeId: state.node.id }} />
+          )}
         </>
       )}
       <div className="row">
@@ -459,6 +469,7 @@ export default function NodeCard({
         {tab === 'nodes' && <NodesTab types={types} state={state} actions={actions} />}
         {tab === 'properties' && (
           <PropertiesTab
+            projectId={project.id}
             catalog={catalog}
             types={types}
             contexts={contextList}

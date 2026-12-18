@@ -30,7 +30,7 @@ import {
   ok,
   fail,
   schema,
-  define,
+  implement,
   type Batch,
   type Host,
   type Prompt,
@@ -475,6 +475,14 @@ function interrupted(a: Instance, i: Invocation, code: string, step?: Step) {
   });
   return i;
 }
+export function finishDefinition(outputs: AgentOutputField[] = []) {
+  return {
+    name: 'finish_task',
+    description: '确认工具实际结果后，作为本响应唯一的工具调用结束当前任务。可同时发送正文。' +
+      (outputs.length ? '已声明的命名输出通过 outputs 按名称提交。' : ''),
+    parameters: schema({ outputs: { type: 'object', additionalProperties: true } }, []),
+  };
+}
 function registry(a: Instance, i: Invocation, b: Bindings) {
   if (sourceOf(b.client.model) !== sourceOf(a.model)) throw Error('MODEL_CHANGED');
   const tools = binding(
@@ -486,11 +494,8 @@ function registry(a: Instance, i: Invocation, b: Bindings) {
   if (a.definition.enableFinishTask !== false && a.model.tools !== false) {
     const declared = a.definition.outputs ?? [];
     tools.add(
-      define<{ outputs?: Record<string, unknown> }>(
-        'finish_task',
-        '确认工具实际结果后，作为本响应唯一的工具调用结束当前任务。可同时发送正文。' +
-          (declared.length ? '已声明的命名输出通过 outputs 按名称提交。' : ''),
-        schema({ outputs: { type: 'object', additionalProperties: true } }, []),
+      implement<{ outputs?: Record<string, unknown> }>(
+        finishDefinition(declared),
         ({ outputs }, ctx) => {
           const items = i.requests.at(-1)?.batch?.entries;
           if (items?.length !== 1) return fail('FINISH_MUST_BE_ONLY_CALL');
@@ -523,7 +528,7 @@ function registry(a: Instance, i: Invocation, b: Bindings) {
   }
   return tools;
 }
-export function agentPrompt(definition: AgentDefinition, tools: Registry) {
+export function agentPrompt(definition: AgentDefinition, tools: Pick<Registry, 'definitions' | 'guidance'>) {
   const available = new Set(tools.definitions().map(({ name }) => name));
   let delivery = '';
   if (available.has('finish_task')) {

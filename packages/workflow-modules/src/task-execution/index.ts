@@ -26,6 +26,7 @@ import {
 } from './git';
 import { integrationTools, reviewTools, type Blocker, type Review } from './reports';
 export * from './git';
+export { executionReportDefinitions } from './reports';
 export { stages } from './stages';
 export function baseline(rt?: ModuleRuntime): Handler {
   return {

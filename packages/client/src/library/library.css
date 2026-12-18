@@ -1288,3 +1288,23 @@
     max-height: min(94dvh, 960px);
   }
 }
+
+.library-tool-page {
+  overflow: auto;
+  padding: 24px;
+}
+.library-tool-grid {
+  display: grid;
+  grid-template-columns: minmax(160px, 240px) minmax(0, 1fr);
+  gap: 24px;
+}
+.library-tool-text {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  margin: 0;
+}
+@media (max-width: 700px) {
+  .library-tool-grid {
+    grid-template-columns: 1fr;
+  }
+}

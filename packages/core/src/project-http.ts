@@ -35,6 +35,9 @@ export function projectRoutes(api: Router, service: Service) {
   api.post('/projects/open', (req, res) => send(res, projects.open(req.body ?? {})));
 
   api.get('/projects/:id', (req, res) => send(res, projects.info(String(req.params.id))));
+  api.post('/projects/:id/prompt-preview', (req, res) =>
+    send(res, service.previewPrompt(String(req.params.id), req.body)),
+  );
   api.put('/projects/:id', (req, res) => send(res, projects.update(String(req.params.id), req.body ?? {})));
   api.post('/projects/:id/close', (req, res) => send(res, projects.close(String(req.params.id))));
 

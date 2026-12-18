@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent, type RefObject } from 'react';
+import PromptPreview from './PromptPreview';
 import type { Catalog, ModelResource, Resource } from '@weave/core/public';
 import type { AgentDefinition, LibraryAgent } from '../api/library';
 import { api } from '../api/index';
@@ -547,6 +548,9 @@ export default function AgentEditorDialog({
                     }
                   />
                   <small>提示词是角色核心；模型请求、工具调用与结束判断沿用现有 Agent 核心。</small>
+                  {agentFormErrors(form).length === 0 && (
+                    <PromptPreview projectId={projectId} value={{ definition: formToAgent(form, base) }} />
+                  )}
                 </div>
               </div>
             </section>

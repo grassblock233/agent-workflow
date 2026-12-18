@@ -1,4 +1,4 @@
-import { define, fail, ok, schema, type Finished, type Result, type Tool } from '@weave/tool';
+import { define, implement, fail, ok, schema, type Finished, type Result, type Tool } from '@weave/tool';
 type Scope = {
   owner: string;
   templates: string[];
@@ -73,13 +73,14 @@ export type TeamScope = {
   remove: (input: { id: string }) => Finished | Promise<Finished>;
 };
 
-const teamGuidance = {
+export const teamGuidance = {
   id: 'agent-team',
   order: 340,
   render(available: ReadonlySet<string>) {
     const instructions: string[] = [];
     if (available.has('assign_agent')) instructions.push('分派时明确成员职责、输入和可核对的交付要求。');
-    if (available.has('collect_agent')) instructions.push('收集成员结果时检查状态、缺项和相互矛盾的结论，再整合成果。');
+    if (available.has('collect_agent'))
+      instructions.push('收集成员结果时检查状态、缺项和相互矛盾的结论，再整合成果。');
     return instructions.join('');
   },
 };
@@ -88,47 +89,76 @@ const teamGuidance = {
  * Tools for a SuperAgent that manages members of its current subgraph. A host binds them only
  * when the AgentDefinition declares `agentManage` and the enclosing frame allows management.
  */
+const id = { type: 'string', minLength: 1, maxLength: 128 };
+const task = { type: 'string', pattern: '\\S', maxLength: 20000 };
+
+const listAgentsDefinition = {
+  name: 'list_agents',
+  description: '列出当前管理范围内的成员、状态与最近一次任务结果。',
+  parameters: schema({}),
+};
+
+const createAgentDefinition = {
+  name: 'create_agent',
+  description: '按获准模板或临时只读角色创建成员。模板与角色二选一；成员工具不超出当前工程与你的授权。',
+  parameters: schema({ template: id, role: id }, []),
+};
+
+const assignAgentDefinition = {
+  name: 'assign_agent',
+  description: '向成员分派任务并等待完成，返回成员正文与命名输出。同一成员同一时间只运行一个任务。',
+  parameters: schema({ id, task }, ['id', 'task']),
+};
+
+const collectAgentDefinition = {
+  name: 'collect_agent',
+  description: '读取成员最近一次任务的结果；任务仍运行或待执行时返回当前状态。',
+  parameters: schema({ id }),
+};
+
+const stopAgentDefinition = {
+  name: 'stop_agent',
+  description: '停止成员当前运行的任务，保留成员身份和历史。',
+  parameters: schema({ id }),
+};
+
+const removeAgentDefinition = {
+  name: 'remove_agent',
+  description:
+    '移除成员；忙碌成员先停止再回收，历史保留在本次运行记录中。不能移除自己或其他子图的成员。',
+  parameters: schema({ id }),
+};
+
+export const teamDefinitions = [
+  listAgentsDefinition,
+  createAgentDefinition,
+  assignAgentDefinition,
+  collectAgentDefinition,
+  stopAgentDefinition,
+  removeAgentDefinition,
+];
+
 export function agentTeam(scope: TeamScope): Tool[] {
-  const id = { type: 'string', minLength: 1, maxLength: 128 };
-  const task = { type: 'string', pattern: '\\S', maxLength: 20000 };
   return [
-    define('list_agents', '列出当前管理范围内的成员、状态与最近一次任务结果。', schema({}), () =>
-      ok({ ...(scope.owner ? { self: scope.owner } : {}), members: scope.list() }),
+    implement(listAgentsDefinition, () =>
+      ok({
+        ...(scope.owner ? { self: scope.owner } : {}),
+        members: scope.list(),
+      }),
     ),
-    define<{ template?: string; role?: string }>(
-      'create_agent',
-      '按获准模板或临时只读角色创建成员。模板与角色二选一；成员工具不超出当前工程与你的授权。',
-      schema({ template: id, role: id }, []),
-      (input) => {
-        if (!!input.template === !!input.role) return fail('INVALID_ARGUMENTS');
-        return scope.create(input);
-      },
-    ),
-    define<{ id: string; task: string }>(
-      'assign_agent',
-      '向成员分派任务并等待完成，返回成员正文与命名输出。同一成员同一时间只运行一个任务。',
-      schema({ id, task }, ['id', 'task']),
+    implement<{ template?: string; role?: string }>(createAgentDefinition, (input) => {
+      if (!!input.template === !!input.role) return fail('INVALID_ARGUMENTS');
+      return scope.create(input);
+    }),
+    implement<{ id: string; task: string }>(
+      assignAgentDefinition,
       (input, call) => scope.assign(input, { key: call.key }),
       { concurrency: 'parallel', guidance: teamGuidance },
     ),
-    define<{ id: string }>(
-      'collect_agent',
-      '读取成员最近一次任务的结果；任务仍运行或待执行时返回当前状态。',
-      schema({ id }),
-      (input) => scope.collect(input),
-      { guidance: teamGuidance },
-    ),
-    define<{ id: string }>(
-      'stop_agent',
-      '停止成员当前运行的任务，保留成员身份和历史。',
-      schema({ id }),
-      async (input) => await scope.stop(input),
-    ),
-    define<{ id: string }>(
-      'remove_agent',
-      '移除成员；忙碌成员先停止再回收，历史保留在本次运行记录中。不能移除自己或其他子图的成员。',
-      schema({ id }),
-      async (input) => await scope.remove(input),
-    ),
+    implement<{ id: string }>(collectAgentDefinition, (input) => scope.collect(input), {
+      guidance: teamGuidance,
+    }),
+    implement<{ id: string }>(stopAgentDefinition, async (input) => await scope.stop(input)),
+    implement<{ id: string }>(removeAgentDefinition, async (input) => await scope.remove(input)),
   ];
 }

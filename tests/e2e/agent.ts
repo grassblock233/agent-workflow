@@ -113,6 +113,11 @@ try {
   const originalPrompt = readAgent('reviewer-a').systemPrompt;
   const variantPrompt = originalPrompt + '\n这是 B 角色的独立补充。';
   await prompt.fill(variantPrompt);
+  await copyDialog.getByText('完整提示词预览', { exact: true }).click();
+  await copyDialog.getByRole('button', { name: '生成预览', exact: true }).click();
+  await copyDialog.getByText('可见工具 read_file、glob、grep、finish_task', { exact: true }).waitFor();
+  await copyDialog.locator('pre').filter({ hasText: '这是 B 角色的独立补充。' }).waitFor();
+
   await copyDialog.getByRole('button', { name: '保存副本', exact: true }).click();
   await copyDialog.waitFor({ state: 'detached' });
   const cardB = p.locator('.lib-agent-card').filter({ hasText: '只读审查者 B' });

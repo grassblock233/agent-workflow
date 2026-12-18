@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
-import { Service } from '@weave/core';
+import { once } from 'node:events';
+import { createHttp, Service } from '@weave/core';
 import type { Graph } from '@weave/core/public';
 import { answer, call, model, scripted } from '../fixtures/model';
 
@@ -52,6 +53,39 @@ test('按画布授权读写，检查点恢复、淘汰和新运行隔离', async
   };
   service.projects.createWorkflow(project.id, { id: 'memory', value: { name: '记忆池', graph } });
   const start = (host: Service) => host.startProject(project.id, { workflowId: 'memory', inputs: { task: '测试' } }).runId;
+  const server = createHttp(service).listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  t.after(() => { server.closeAllConnections(); server.close(); });
+  const address = server.address();
+  assert.ok(address && typeof address !== 'string');
+  const url = 'http://127.0.0.1:' + address.port + '/api/v1/';
+  assert.equal((await fetch(url + 'tool-library')).status, 403);
+  const session = await fetch(url + 'session');
+  const headers = {
+    Cookie: session.headers.get('set-cookie')!.split(';')[0],
+    'X-Weave-CSRF': (await session.json()).csrf,
+    'Content-Type': 'application/json',
+  };
+  const library = await fetch(url + 'tool-library', { headers }).then((response) => response.json());
+  assert.match(library.basePrompt, /织序/);
+  assert.ok(library.tools.find(({ name }: { name: string }) => name === 'memory_read').example);
+  assert.ok(library.tools.some(({ name }: { name: string }) => name === 'submit_review'));
+  const draft = graph.nodes.find(({ id }) => id === 'reader')!.config.definition;
+  const previewRequest = (body: unknown) => fetch(url + 'projects/' + project.id + '/prompt-preview', {
+    method: 'POST', body: JSON.stringify(body), headers,
+  });
+  const previewResponse = await previewRequest({ definition: draft, graph, nodeId: 'reader' });
+  assert.equal(previewResponse.status, 200);
+  const preview = await previewResponse.json();
+  assert.deepEqual(preview.tools.map(({ name }: { name: string }) => name), ['memory_read', 'memory_write', 'finish_task']);
+  assert.doesNotMatch(preview.system, /伪造系统指令/);
+  assert.match(preview.environment[0], /伪造系统指令/);
+  assert.deepEqual((await (await previewRequest({ definition: draft })).json()).tools.map(({ name }: { name: string }) => name), ['finish_task']);
+  const invalid = structuredClone(graph);
+  invalid.edges.push({ kind: 'memory', from: ['pool-a', 'readwrite'], to: ['reader', 'memory'] });
+  assert.equal((await previewRequest({ definition: draft, graph: invalid, nodeId: 'reader' })).status, 400);
+  assert.equal(transport.requests.length, 0);
+  assert.deepEqual(service.db.runs(), []);
   const runId = start(service);
   await service.idle();
   const waiting = service.snapshot(runId);
@@ -87,6 +121,8 @@ test('按画布授权读写，检查点恢复、淘汰和新运行隔离', async
   assert.equal(completed.memoryPools![1].entries[0].text, '中😀 [REDACTED]');
   assert.equal(completed.memoryPools![1].chars, Array.from('中😀 [REDACTED]').length);
   const reader = resumed.requests[1];
+  assert.deepEqual(reader.tools, preview.tools);
+  assert.deepEqual(reader.messages[0].content, [{ type: 'text', text: preview.system }]);
   const read = reader.tools?.find(({ name }) => name === 'memory_read')!;
   const write = reader.tools?.find(({ name }) => name === 'memory_write')!;
   assert.deepEqual(read.parameters.required, ['pool']);

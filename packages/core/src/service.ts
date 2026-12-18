@@ -50,6 +50,7 @@ import {
   Runtime,
   Limiter,
   allSlots,
+  definition as nodeDefinition,
   evidence,
   getWorkspace,
   modelFor,
@@ -66,6 +67,7 @@ import { Projects } from './projects';
 import { applyAttachments } from './attachments';
 import { agentTask } from './agent-helpers';
 import { checkWorkflowRecursion } from './calls';
+import { promptPreview } from './tool-library';
 import {
   applyCompression,
   compressionPrompt,
@@ -85,6 +87,7 @@ import type {
   ProjectRunStart,
   ProviderTest,
   ProviderTestResult,
+  PromptPreviewRequest,
   Resource,
   RerunOptions,
   RerunOrigin,
@@ -1313,6 +1316,16 @@ export class Service {
         durationMs: Date.now() - started,
       };
     }
+  }
+  previewPrompt(projectId: string, input: PromptPreviewRequest) {
+    const catalog = this.projects.catalog(projectId);
+    const { defaultModelId } = this.projects.manifest(projectId);
+    return promptPreview(input, (draft, config) => {
+      const definition = config
+        ? nodeDefinition(catalog, { ...config, template: undefined, version: undefined, definition: draft })
+        : draft;
+      return { definition, model: modelFor(catalog, { ...definition, model: definition.model || defaultModelId }) };
+    });
   }
   async testAgent(projectId: string, input: AgentTestRequest = {}): Promise<AgentTestResult> {
     if (!input || typeof input !== 'object' || Array.isArray(input)) throw Error('INVALID_AGENT_TEST');

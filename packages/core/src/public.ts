@@ -39,6 +39,8 @@ export type {
   Policy,
 };
 export type { Node, Edge, Shape } from '@weave/workflow';
+export type { PromptPreview, ToolLibrary } from './tool-library';
+export type PromptPreviewRequest = { definition: AgentDefinition; graph?: Graph; nodeId?: string };
 export type MemoryPoolView = MemoryConfig & {
   frameId: string;
   nodeId: string;

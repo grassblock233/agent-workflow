@@ -40,6 +40,7 @@ export type ToolContext = {
   intent: (operation: unknown) => void;
 };
 export type Definition = { name: string; parameters: Record<string, unknown>; description: string };
+export type ToolDescription = { definition: Definition; guidance?: Guidance };
 export type Presenter = {
   version: string;
   measure: (r: Finished) => number;
@@ -68,7 +69,14 @@ export function define<I>(
   execute: Tool<I>['execute'],
   options: Partial<Omit<Tool<I>, 'definition' | 'execute'>> = {},
 ): Tool<I> {
-  return { definition: { name, description, parameters }, concurrency: 'exclusive', execute, ...options };
+  return implement({ name, description, parameters }, execute, options);
+}
+export function implement<I>(
+  definition: Definition,
+  execute: Tool<I>['execute'],
+  options: Partial<Omit<Tool<I>, 'definition' | 'execute'>> = {},
+): Tool<I> {
+  return { definition, concurrency: 'exclusive', execute, ...options };
 }
 const ajv = new Ajv({ strict: false, ownProperties: true, allErrors: true });
 export class Registry {

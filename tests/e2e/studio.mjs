@@ -418,7 +418,7 @@ try {
   const expandedIcons = await sidebarIcons();
   assert.deepEqual(expandedIcons.slice(0, 3), openIcons.slice(0, 3));
   assert.ok(expandedIcons[3][1] < openIcons[3][1]);
-  assert.equal(expandedIcons.length, 9);
+  assert.equal(expandedIcons.length, 10);
   await button('收起侧栏').click();
   await page.locator('.studio-sidebar[data-collapsed="true"]').waitFor();
   assert.deepEqual(await sidebarIcons(), expandedIcons);
