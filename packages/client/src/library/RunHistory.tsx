@@ -73,11 +73,6 @@ export default function RunHistory({
           </p>
         </div>
         <div className="lib-head-actions">
-          {onOpenWorkflow && (
-            <button type="button" className="proj-btn" onClick={onOpenWorkflow}>
-              <Icon name="diagram-3" size={14} /> 返回工作流
-            </button>
-          )}
           <button
             type="button"
             className="proj-btn"
