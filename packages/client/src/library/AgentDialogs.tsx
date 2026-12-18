@@ -33,14 +33,12 @@ export function ImportAgentDialog({
   const [problem, setProblem] = useState('');
   const busyRef = useRef(false);
   busyRef.current = busy;
-  const requestClose = () => {
-    if (!busyRef.current) onClose();
-  };
-  const onCancel = useModalDialog({
+  const { onCancel, requestClose, close } = useModalDialog({
     dialog,
     trigger,
     initialFocus: targetInput,
-    onClose: requestClose,
+    onClose,
+    beforeDismiss: () => !busyRef.current,
   });
 
   async function submit(event: FormEvent) {
@@ -62,7 +60,7 @@ export function ImportAgentDialog({
         name: name.trim() || undefined,
       });
       await onDone();
-      onClose();
+      close();
     } catch (error) {
       const code = errorCode(error);
       const text = describeProjectError(error, 'library');
@@ -192,14 +190,12 @@ export function PublishAgentDialog({
   const [problem, setProblem] = useState('');
   const busyRef = useRef(false);
   busyRef.current = busy;
-  const requestClose = () => {
-    if (!busyRef.current) onClose();
-  };
-  const onCancel = useModalDialog({
+  const { onCancel, requestClose, close } = useModalDialog({
     dialog,
     trigger,
     initialFocus: globalInput,
-    onClose: requestClose,
+    onClose,
+    beforeDismiss: () => !busyRef.current,
   });
 
   async function submit(event: FormEvent) {
@@ -225,7 +221,7 @@ export function PublishAgentDialog({
         ...(expectedVersion.trim() !== '' ? { expectedVersion: Number(expectedVersion) } : {}),
       });
       await onDone();
-      onClose();
+      close();
     } catch (error) {
       const code = errorCode(error);
       const current = (error as { currentVersion?: number }).currentVersion;
@@ -347,7 +343,7 @@ export function AgentReferencesDialog({
   const [references, setReferences] = useState<LibraryReference[]>(agent.references);
   const [loading, setLoading] = useState(true);
   const [problem, setProblem] = useState('');
-  const onCancel = useModalDialog({ dialog, trigger, initialFocus: undefined, onClose });
+  const { onCancel, requestClose } = useModalDialog({ dialog, trigger, initialFocus: undefined, onClose });
 
   async function load() {
     setLoading(true);
@@ -406,7 +402,7 @@ export function AgentReferencesDialog({
           )}
         </div>
         <footer className="proj-dialog-foot">
-          <button type="button" className="proj-btn" onClick={onClose}>
+          <button type="button" className="proj-btn" onClick={requestClose}>
             关闭
           </button>
           <button type="button" className="proj-btn" disabled={loading} onClick={() => void load()}>
@@ -445,10 +441,12 @@ export function RemoveAgentDialog({
   const [problem, setProblem] = useState(initialMessage ?? '');
   const busyRef = useRef(false);
   busyRef.current = busy;
-  const requestClose = () => {
-    if (!busyRef.current) onClose();
-  };
-  const onCancel = useModalDialog({ dialog, trigger, initialFocus: undefined, onClose: requestClose });
+  const { onCancel, requestClose, close } = useModalDialog({
+    dialog,
+    trigger,
+    onClose,
+    beforeDismiss: () => !busyRef.current,
+  });
 
   async function loadReferences() {
     setLoading(true);
@@ -482,7 +480,7 @@ export function RemoveAgentDialog({
         ...(replacementId ? { replacementId } : {}),
       });
       await onDone();
-      onClose();
+      close();
     } catch (error) {
       const code = errorCode(error);
       const text = describeProjectError(error, 'library');

@@ -124,14 +124,12 @@ export default function AgentEditorDialog({
   const [testTarget, setTestTarget] = useState<AgentDefinition>();
   const busyRef = useRef(false);
   busyRef.current = busy;
-  const requestClose = () => {
-    if (!busyRef.current) onClose();
-  };
-  const onCancel = useModalDialog({
+  const { onCancel, requestClose, close } = useModalDialog({
     dialog,
     trigger,
     initialFocus: nameInput,
-    onClose: requestClose,
+    onClose,
+    beforeDismiss: () => !busyRef.current,
   });
 
   useEffect(() => {
@@ -331,7 +329,7 @@ export default function AgentEditorDialog({
       // The role is already saved; a refresh failure can be retried from the library.
     }
     setBusy(false);
-    onClose();
+    close();
   }
 
   const title =

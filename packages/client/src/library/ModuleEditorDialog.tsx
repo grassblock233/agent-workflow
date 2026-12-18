@@ -49,10 +49,12 @@ export default function ModuleEditorDialog({
   const [busy, setBusy] = useState(false);
   const busyRef = useRef(false);
   busyRef.current = busy;
-  const requestClose = () => {
-    if (!busyRef.current) onClose();
-  };
-  const onCancel = useModalDialog({ dialog, trigger, onClose: requestClose });
+  const { onCancel, requestClose, close } = useModalDialog({
+    dialog,
+    trigger,
+    onClose,
+    beforeDismiss: () => !busyRef.current,
+  });
   function moduleValue(workflow: Workflow): ProjectModule {
     return {
       name: workflow.name,
@@ -116,7 +118,7 @@ export default function ModuleEditorDialog({
           : `已保存模块“${resource.value.name}”的 v${resource.version}。`;
       void Promise.resolve(onSaved(message))
         .catch(() => undefined)
-        .finally(onClose);
+        .finally(() => close());
     },
   };
   return (

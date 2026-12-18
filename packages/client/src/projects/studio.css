@@ -1,5 +1,6 @@
 /* 工作台外壳：左栏、工作流标签、右侧卡片、底部面板与多标签编辑区。 */
 .studio-shell {
+  --studio-panel-duration: 180ms;
   height: 100dvh;
   display: flex;
   min-width: 0;
@@ -24,6 +25,11 @@
 .studio-sidebar[data-collapsed='true'] {
   width: calc(var(--rail-width) + 1px);
 }
+@media (min-width: 1101px) {
+  .studio-sidebar:not(:has(.studio-side-resize:focus)) {
+    transition: width var(--studio-panel-duration) var(--ease);
+  }
+}
 .studio-side-head {
   flex: none;
   display: flex;
@@ -41,6 +47,7 @@
   align-items: baseline;
   gap: 5px;
   min-width: 0;
+  overflow: hidden;
   font-size: 14.5px;
   font-weight: 650;
   letter-spacing: 0.01em;
@@ -55,7 +62,7 @@
 .studio-nav {
   flex: 1;
   min-height: 0;
-  overflow-y: auto;
+  overflow: hidden auto;
   overscroll-behavior: contain;
   display: flex;
   flex-direction: column;
@@ -178,6 +185,9 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+.studio-workflow-link > .bi {
+  flex: none;
 }
 .studio-workflow-link:hover {
   background: var(--surface-fill);
@@ -483,7 +493,6 @@
   background: var(--paper);
   overflow: hidden;
 }
-.studio-card[hidden],
 .studio-workspace[hidden],
 .studio-tab-pane[hidden] {
   display: none !important;
@@ -629,6 +638,15 @@
     0 2px 6px rgba(20, 30, 30, 0.04),
     0 22px 54px -26px rgba(7, 16, 25, 0.45);
   overflow: hidden;
+  transition:
+    opacity var(--studio-panel-duration) var(--ease),
+    visibility var(--studio-panel-duration),
+    transform var(--studio-panel-duration) var(--ease);
+}
+.studio-card[data-collapsed='true'] {
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
 }
 .studio-card > .tasks-panel-resize {
   left: 0;
@@ -1276,7 +1294,7 @@
     z-index: 60;
     width: min(288px, 86vw);
     transform: translateX(-102%);
-    transition: transform 0.16s var(--ease);
+    transition: transform var(--studio-panel-duration) var(--ease);
     box-shadow: 16px 0 40px -24px rgba(7, 16, 25, 0.5);
   }
   .studio-sidebar[data-open='true'] {
@@ -1318,7 +1336,18 @@
     flex: none;
     align-self: stretch;
     margin: 12px 12px 12px 0;
-    max-width: min(var(--studio-card-width, 350px), 42%);
+    max-width: 42%;
+    transition:
+      opacity var(--studio-panel-duration) var(--ease),
+      visibility var(--studio-panel-duration),
+      max-width var(--studio-panel-duration) var(--ease),
+      margin-right var(--studio-panel-duration) var(--ease),
+      border-inline-width var(--studio-panel-duration) var(--ease);
+  }
+  .studio-card[data-collapsed='true'] {
+    max-width: 0;
+    margin-right: 0;
+    border-inline-width: 0;
   }
   .studio-card-restore {
     top: 9px;
@@ -1349,11 +1378,19 @@
   .studio-card {
     width: min(var(--studio-card-width, 350px), calc(100% - 16px));
   }
+  .studio-card[data-collapsed='true'] {
+    transform: translateX(24px);
+  }
   .studio-bottom {
     height: 200px;
   }
   .studio-state {
     padding: 20px 16px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .studio-shell {
+    --studio-panel-duration: 0ms;
   }
 }
 @media (max-width: 520px) {
@@ -1375,7 +1412,7 @@
 
 /* ── 封装为模块 ───────────────────────────────────────── */
 .proj-dialog.encapsulate-dialog {
-  width: min(780px, calc(100vw - 24px));
+  --proj-dialog-width: 780px;
   max-height: min(90dvh, 880px);
 }
 .encapsulate-dialog .proj-dialog-layout {
@@ -1493,9 +1530,4 @@
 }
 .encapsulate-dialog .proj-alert {
   margin: 0;
-}
-@media (max-width: 520px) {
-  .proj-dialog.encapsulate-dialog {
-    width: calc(100vw - 12px);
-  }
 }

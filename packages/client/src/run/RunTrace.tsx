@@ -289,7 +289,7 @@ export default function RunTraceDialog({
   onClose: () => void;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
-  const onCancel = useModalDialog({ dialog, onClose });
+  const { onCancel } = useModalDialog({ dialog, onClose });
   const { entries, more, loading, loadingMore, error, loadMore, reload } = useRunTrace(
     projectId,
     runId,

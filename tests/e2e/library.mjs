@@ -53,12 +53,14 @@ try {
   const button = (name) => page.getByRole('button', { name, exact: true });
   const nav = (name) => page.locator('.studio-nav-item').filter({ hasText: name }).first();
   const chooseDirectory = async (dialog, confirm, name) => {
-    await dialog.getByRole('button', { name: '选择目录', exact: true }).click();
+    const openChooser = dialog.getByRole('button', { name: '选择目录', exact: true });
+    await openChooser.click();
     const chooser = page.getByRole('dialog', { name: '选择工程目录' });
     await chooser.waitFor();
     await chooser.getByRole('button', { name, exact: true }).click();
     await chooser.getByRole('button', { name: confirm, exact: true }).click();
-    await chooser.waitFor({ state: 'detached' });
+    await page.locator('dialog.proj-dir-dialog').waitFor({ state: 'detached' });
+    assert.equal(await openChooser.evaluate((button) => button === document.activeElement), true);
     await dialog.locator('.proj-path').filter({ hasText: name }).waitFor();
   };
   const createProject = async (name, dir, template) => {
@@ -131,6 +133,55 @@ try {
   const modules = await page.locator('.lib-page').innerText();
   assert.match(modules, /内置/);
   assert.match(modules, /任务计划|需求讨论与独立审查|执行、汇总与独立验收/);
+
+  // 新建模块弹窗的进入与退场、窄屏留白和减少动态效果。
+  const openModule = button('新建模块').first();
+  const moduleDialog = page.locator('dialog:has(#module-meta-name)');
+  await page.evaluate(() => {
+    document.addEventListener('transitionend', (event) => {
+      if (event.pseudoElement || event.propertyName !== 'opacity' ||
+          !event.target.matches('dialog:has(#module-meta-name)')) return;
+      const state = event.target.hasAttribute('data-closing') ? 'exit' : 'enter';
+      document.body.dataset.moduleTransition = state;
+    });
+  });
+  await openModule.click();
+  await page.waitForFunction(() => document.body.dataset.moduleTransition === 'enter');
+  assert.equal((await moduleDialog.boundingBox())?.width, 460);
+  assert.equal(await moduleDialog.locator('.proj-dialog-body').evaluate((body) =>
+    getComputedStyle(body).paddingInlineStart,
+  ), '28px');
+  await page.keyboard.press('Escape');
+  await moduleDialog.waitFor({ state: 'detached' });
+  assert.equal(await page.locator('body').getAttribute('data-module-transition'), 'exit');
+  assert.equal(await openModule.evaluate((button) => button === document.activeElement), true);
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  await openModule.click();
+  await page.waitForFunction(() => document.body.dataset.moduleTransition === 'enter');
+  const moduleBounds = await moduleDialog.boundingBox();
+  assert.ok(
+    moduleBounds && moduleBounds.x >= 15.5 && moduleBounds.x + moduleBounds.width <= 374.5,
+    JSON.stringify(moduleBounds),
+  );
+  await moduleDialog.getByRole('button', { name: '取消', exact: true }).click();
+  await moduleDialog.waitFor({ state: 'detached' });
+
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await openModule.click();
+  await page.waitForFunction(() => document.body.dataset.moduleTransition === 'enter');
+  await moduleDialog.locator('#module-meta-name').fill('弹窗验收模块');
+  await moduleDialog.getByRole('button', { name: '创建模块', exact: true }).click();
+  await moduleDialog.waitFor({ state: 'detached' });
+  assert.equal(await page.locator('body').getAttribute('data-module-transition'), 'exit');
+  await page.locator('.lib-agent-card').filter({ hasText: '弹窗验收模块' }).waitFor();
+
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await openModule.click();
+  assert.equal(await moduleDialog.evaluate((dialog) => dialog.getAnimations().length), 0);
+  await page.keyboard.press('Escape');
+  await moduleDialog.waitFor({ state: 'detached' });
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
 
   // 工程设置：展示缺失依赖、重新检查，迁移目录并核对源/目标与保留副本。
   await nav('工程设置').click();

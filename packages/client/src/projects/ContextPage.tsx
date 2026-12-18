@@ -154,20 +154,18 @@ function ContextClearDialog({
   busy: boolean;
   problem: string;
   onCancel: () => void;
-  onConfirm: () => Promise<void> | void;
+  onConfirm: () => Promise<boolean>;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const cancelRef = useRef<HTMLButtonElement>(null);
   const busyRef = useRef(busy);
   busyRef.current = busy;
-  const requestClose = () => {
-    if (!busyRef.current) onCancel();
-  };
-  const onCancelEvent = useModalDialog({
+  const { onCancel: onCancelEvent, requestClose, close } = useModalDialog({
     dialog,
     trigger,
     initialFocus: cancelRef,
-    onClose: requestClose,
+    onClose: onCancel,
+    beforeDismiss: () => !busyRef.current,
   });
   return (
     <dialog
@@ -178,9 +176,9 @@ function ContextClearDialog({
     >
       <form
         className="proj-dialog-layout"
-        onSubmit={(event) => {
+        onSubmit={async (event) => {
           event.preventDefault();
-          if (!busy) void onConfirm();
+          if (!busy && (await onConfirm())) close();
         }}
         noValidate
       >
@@ -694,7 +692,7 @@ export default function ContextPage({
   }
 
   async function confirmClear() {
-    if (!clearTarget || clearing) return;
+    if (!clearTarget || clearing) return false;
     setClearing(true);
     setClearProblem('');
     try {
@@ -704,9 +702,9 @@ export default function ContextPage({
       });
       applyResource(result.context);
       cancelEdit();
-      setClearTarget(undefined);
       setNotice('已清空上下文池条目。');
       void notifyProject();
+      return true;
     } catch (error) {
       if (errorCode(error) === 'VERSION_CONFLICT') {
         await refreshPools();
@@ -714,6 +712,7 @@ export default function ContextPage({
       } else {
         setClearProblem(describeProjectError(error, 'library'));
       }
+      return false;
     } finally {
       setClearing(false);
     }

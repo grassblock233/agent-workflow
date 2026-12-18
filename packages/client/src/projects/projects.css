@@ -504,7 +504,10 @@ body {
 
 /* ── 弹窗 ─────────────────────────────────────────────── */
 .proj-dialog {
-  width: min(640px, calc(100vw - 24px));
+  --proj-dialog-margin: clamp(16px, 6vw, 96px);
+  --proj-dialog-padding: 28px;
+  width: var(--proj-dialog-width, 640px);
+  max-width: calc(100vw - var(--proj-dialog-margin) - var(--proj-dialog-margin));
   max-height: min(88dvh, 780px);
   margin: auto;
   padding: 0;
@@ -518,6 +521,32 @@ body {
 .proj-dialog::backdrop {
   background: #07101999;
 }
+@media (prefers-reduced-motion: no-preference) {
+  .proj-dialog {
+    transition:
+      opacity 160ms var(--ease),
+      transform 160ms var(--ease);
+  }
+  .proj-dialog::backdrop {
+    transition: opacity 160ms var(--ease);
+  }
+  .proj-dialog[data-closing],
+  .proj-dialog[data-closing]::backdrop {
+    opacity: 0;
+  }
+  .proj-dialog[data-closing] {
+    transform: translateY(8px);
+  }
+  @starting-style {
+    .proj-dialog[open],
+    .proj-dialog[open]::backdrop {
+      opacity: 0;
+    }
+    .proj-dialog[open] {
+      transform: translateY(8px);
+    }
+  }
+}
 .proj-dialog-layout {
   display: flex;
   flex-direction: column;
@@ -529,7 +558,7 @@ body {
   display: flex;
   flex-direction: column;
   gap: 6px;
-  padding: 18px 20px 12px;
+  padding: 18px var(--proj-dialog-padding) 12px;
   min-width: 0;
 }
 .proj-dialog-head h2 {
@@ -555,7 +584,7 @@ body {
   display: flex;
   flex-direction: column;
   gap: 14px;
-  padding: 4px 20px 16px;
+  padding: 4px var(--proj-dialog-padding) 16px;
   min-width: 0;
 }
 .proj-dialog-foot {
@@ -565,7 +594,7 @@ body {
   align-items: center;
   justify-content: flex-end;
   gap: 8px;
-  padding: 12px 20px;
+  padding: 12px var(--proj-dialog-padding);
   border-top: 1px solid var(--line);
   background: var(--surface);
 }
@@ -577,16 +606,16 @@ body {
   line-height: 1.5;
 }
 .proj-small-dialog {
-  width: min(460px, calc(100vw - 24px));
+  --proj-dialog-width: 460px;
 }
 .proj-small-dialog .proj-dialog-body:empty {
   display: none;
 }
 .proj-create-dialog {
-  width: min(680px, calc(100vw - 24px));
+  --proj-dialog-width: 680px;
 }
 .proj-dir-dialog {
-  width: min(600px, calc(100vw - 24px));
+  --proj-dialog-width: 600px;
   max-height: min(84dvh, 720px);
 }
 .proj-dir-dialog .proj-dialog-layout {
@@ -798,7 +827,7 @@ body {
   flex-direction: column;
   gap: 8px;
   min-width: 0;
-  padding: 10px 20px;
+  padding: 10px var(--proj-dialog-padding);
   border-block: 1px solid var(--line);
   background: var(--field, var(--surface-soft));
 }
@@ -881,7 +910,7 @@ body {
   flex-wrap: wrap;
   align-items: center;
   gap: 8px 14px;
-  padding: 10px 20px;
+  padding: 10px var(--proj-dialog-padding);
   border-bottom: 1px solid var(--line);
 }
 .proj-search {
@@ -927,7 +956,7 @@ body {
   min-height: 100px;
   overflow: auto;
   overscroll-behavior: contain;
-  padding: 8px 20px 10px;
+  padding: 8px var(--proj-dialog-padding) 10px;
 }
 .proj-dir-status {
   color: var(--muted);
@@ -1239,23 +1268,17 @@ body {
     max-width: 190px;
   }
   .proj-dialog {
-    width: calc(100vw - 16px);
+    --proj-dialog-margin: 16px;
+    --proj-dialog-padding: 18px;
   }
   .proj-dialog-head {
-    padding: 14px 14px 10px;
+    padding-block: 14px 10px;
   }
   .proj-dialog-body {
-    padding: 4px 14px 12px;
+    padding-block: 4px 12px;
   }
   .proj-dialog-foot {
-    padding: 10px 14px;
-  }
-  .proj-dir-location,
-  .proj-dir-tools {
-    padding-inline: 14px;
-  }
-  .proj-dir-content {
-    padding-inline: 14px;
+    padding-block: 10px;
   }
   .proj-dir-dialog .proj-dir-content {
     min-height: 80px;

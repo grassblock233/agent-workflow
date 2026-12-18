@@ -441,7 +441,6 @@ export default function Editor({
       outputNames: values.outputNames,
     });
     set(applied.draft);
-    setEncapsulation(undefined);
     choose(applied.nodeId);
     info('已封装为模块“' + (created.value.name || values.name) + '”。');
   }
@@ -513,14 +512,10 @@ export default function Editor({
     applyEdge(index, value);
   }
   function applyEdge(index: number, value: Edge) {
-    if (JSON.stringify(g.edges[index]) === JSON.stringify(value)) {
-      setEdgeEdit(undefined);
-      return;
-    }
+    if (JSON.stringify(g.edges[index]) === JSON.stringify(value)) return;
     update((v) => {
       v.edges[index] = value;
     });
-    setEdgeEdit(undefined);
     setEdge(undefined);
   }
   function removeEdgeAt(index: number) {
@@ -705,7 +700,7 @@ export default function Editor({
           defaultName={draft.name + ' 副本'}
           onClose={() => setCopyOpen(false)}
           onSubmitName={async (name) => {
-            if (await save({ copyName: name })) setCopyOpen(false);
+            await save({ copyName: name });
           }}
         />
       )}
