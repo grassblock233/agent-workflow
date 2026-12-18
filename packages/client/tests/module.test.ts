@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import type { Edge, Graph, Node, NodeType, ProjectModule, Resource, Workflow } from '@weave/core/public';
+import type { Edge, Graph, Node, NodeType, ProjectModule, Resource, Workflow } from '@weave/contracts';
 import type { NodeCatalog } from '../src/api/index';
 import { describeProjectError } from '../src/projects/logic';
 import {

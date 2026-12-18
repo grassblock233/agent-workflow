@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import type { Graph, ProjectInfo, PublicFrame, PublicSlot, Snapshot, Trace } from '@weave/core/public';
+import type { Graph, ProjectInfo, PublicFrame, PublicSlot, Snapshot, Trace } from '@weave/contracts';
 import {
   bottomPendingTotal,
   deliveryOf,

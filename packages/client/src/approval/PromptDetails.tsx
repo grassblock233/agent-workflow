@@ -1,4 +1,4 @@
-import type { Interaction, Values } from '@weave/core/public';
+import type { Interaction, Values } from '@weave/contracts';
 import { toText } from '../api/index';
 
 type Task = {

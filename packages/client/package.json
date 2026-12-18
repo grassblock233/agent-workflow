@@ -7,7 +7,7 @@
     ".": "./src/index.ts"
   },
   "dependencies": {
-    "@weave/core": "1.0.0",
+    "@weave/contracts": "1.0.0",
     "@weave/workflow": "1.0.0",
     "@xyflow/react": "^12.10.0",
     "bootstrap-icons": "^1.13.2",

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import type { ToolLibrary as Catalog } from '@weave/core/public';
+import type { ToolLibrary as Catalog } from '@weave/contracts';
 import { request } from '../api/index';
 
 function ToolParameters({ parameters }: { parameters: Record<string, unknown> }) {

@@ -1,9 +1,5 @@
-export type MemoryEntry = {
-  id: string;
-  text: string;
-  writer: { nodeId: string; name: string };
-  createdAt: string;
-};
+import type { MemoryEntry } from '@weave/contracts';
+export type { MemoryEntry } from '@weave/contracts';
 export type MemoryPoolState = { entries: MemoryEntry[]; chars: number };
 export type MemoryReceipt = { pool: string; written: true; entryId: string };
 export const emptyPool = (): MemoryPoolState => ({ entries: [], chars: 0 });

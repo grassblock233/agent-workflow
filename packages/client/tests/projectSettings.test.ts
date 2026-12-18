@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import type { Catalog, ProjectInfo } from '@weave/core/public';
+import type { Catalog, ProjectInfo } from '@weave/contracts';
 import ProjectSettings from '../src/library/ProjectSettings';
 
 const project = (): ProjectInfo =>

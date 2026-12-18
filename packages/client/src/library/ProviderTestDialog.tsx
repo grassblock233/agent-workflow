@@ -1,5 +1,5 @@
 import { useRef, useState, type RefObject } from 'react';
-import type { ModelResource, Provider, Resource } from '@weave/core/public';
+import type { ModelResource, Provider, Resource } from '@weave/contracts';
 import { libraryApi } from '../api/library';
 import Icon from '../primitives/Icon';
 import { modelOptionLabel } from '../projects/logic';

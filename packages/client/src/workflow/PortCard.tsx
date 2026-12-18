@@ -9,7 +9,7 @@ import {
 } from '@xyflow/react';
 import { useEffect, useRef } from 'react';
 import Icon from '../primitives/Icon';
-import type { Shape, Ports, Kind, MemoryPoolView } from '@weave/core/public';
+import type { Shape, Ports, Kind, MemoryPoolView } from '@weave/contracts';
 import { status } from '../api/index';
 import { memoryAccess, type MemoryConfig } from '@weave/workflow/graph';
 import { memoryAccessLabel, memoryHandle, memoryHandleFor } from './graph';

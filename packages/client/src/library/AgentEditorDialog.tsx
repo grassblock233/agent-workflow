@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent, type RefObject } from 'react';
 import PromptPreview from './PromptPreview';
-import type { Catalog, ModelResource, Resource } from '@weave/core/public';
+import type { Catalog, ModelResource, Resource } from '@weave/contracts';
 import type { AgentDefinition, LibraryAgent } from '../api/library';
 import { api } from '../api/index';
 import { projects } from '../api/projects';

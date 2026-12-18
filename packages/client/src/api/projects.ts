@@ -17,7 +17,7 @@ import type {
   Snapshot,
   Summary,
   Workflow,
-} from '@weave/core/public';
+} from '@weave/contracts';
 import { request } from './index';
 import type { RunInputField, TracePage, TraceQuery } from '../run/types';
 import type { AgentDefinition } from './library';

@@ -7,7 +7,7 @@ import type {
   RecentProject,
   Resource,
   Workflow,
-} from '@weave/core/public';
+} from '@weave/contracts';
 
 export function mergeProjectCatalog(base: Catalog, project: ProjectInfo): Catalog {
   const agents = project.agents;

@@ -21,8 +21,16 @@ import { validateMemoryEdge } from '@weave/workflow/graph';
 import { memoryEnvironment, memoryGrants } from './memory/authorization';
 import { memoryGuidance } from './memory/guidance';
 import { memoryDefinition } from './memory/tools';
-import type { AgentDefinition, Graph, PromptPreviewRequest, Values } from './public';
+import type {
+  AgentDefinition,
+  Graph,
+  PromptPreview as PromptPreviewContract,
+  PromptPreviewRequest,
+  ToolLibrary as ToolLibraryContract,
+  Values,
+} from '@weave/contracts';
 import type { Model } from '@weave/llm-api';
+export type { PromptPreview, PromptPreviewRequest, ToolLibrary } from '@weave/contracts';
 
 const groups = [
   { id: 'file', label: '文件' },
@@ -95,7 +103,7 @@ const modules = [
   },
 ];
 
-export function toolLibrary() {
+export function toolLibrary(): ToolLibraryContract {
   const example = '示例池';
   const rows = [
     ...configurable,
@@ -152,8 +160,6 @@ export function toolLibrary() {
   }));
   return { basePrompt, groups, tools };
 }
-export type ToolLibrary = ReturnType<typeof toolLibrary>;
-
 function validateScope(graph: Graph, nodeId: string) {
   if (!Array.isArray(graph.nodes) || !Array.isArray(graph.edges)) throw Error('INVALID_GRAPH');
   const ids = new Set<string>();
@@ -177,7 +183,7 @@ export function promptPreview(
     definition: AgentDefinition,
     config?: Values,
   ) => { definition: AgentDefinition; model: Model },
-) {
+): PromptPreviewContract {
   if (!input || typeof input !== 'object' || Array.isArray(input)) throw Error('INVALID_PROMPT_PREVIEW');
   validateAgentDefinition(input.definition);
   if (input.graph != null) {
@@ -231,4 +237,3 @@ export function promptPreview(
     warnings,
   };
 }
-export type PromptPreview = ReturnType<typeof promptPreview>;

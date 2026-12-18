@@ -1,6 +1,6 @@
 import { useRef, useState, type FormEvent } from 'react';
 import { memoryConfig, type MemoryConfig } from '@weave/workflow/graph';
-import type { MemoryPoolView } from '@weave/core/public';
+import type { MemoryPoolView } from '@weave/contracts';
 import { useModalDialog } from '../projects/useModalDialog';
 
 export default function MemoryDialog({ config, view, save, onClose }: {

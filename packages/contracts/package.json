@@ -1,0 +1,16 @@
+{
+  "name": "@weave/contracts",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@weave/agent-node": "1.0.0",
+    "@weave/llm-api": "1.0.0",
+    "@weave/system-prompt": "1.0.0",
+    "@weave/tool": "1.0.0",
+    "@weave/workflow": "1.0.0"
+  }
+}

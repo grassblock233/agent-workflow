@@ -1,4 +1,4 @@
-import type { PublicFrame, Values } from '@weave/core/public';
+import type { PublicFrame, Values } from '@weave/contracts';
 import type { NodeCatalog } from '../api/index';
 import { status, toText } from '../api/index';
 import Icon from '../primitives/Icon';

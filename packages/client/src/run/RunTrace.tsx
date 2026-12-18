@@ -1,5 +1,5 @@
 import { useRef } from 'react';
-import type { Trace, Values } from '@weave/core/public';
+import type { Trace, Values } from '@weave/contracts';
 import { toText } from '../api/index';
 import { RequestUsage } from '../approval/PromptDetails';
 import { formatDateTime } from '../projects/logic';

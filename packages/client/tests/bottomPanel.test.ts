@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import type { ProjectInfo, Snapshot } from '@weave/core/public';
+import type { ProjectInfo, Snapshot } from '@weave/contracts';
 import BottomPanel, { type BottomTab } from '../src/projects/BottomPanel';
 import type { RunSnapshot } from '../src/run/types';
 

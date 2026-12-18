@@ -6,7 +6,7 @@ import {
   useState,
   type KeyboardEvent as ReactKeyboardEvent,
 } from 'react';
-import type { ShellPolicy } from '@weave/core/public';
+import type { ShellPolicy } from '@weave/contracts';
 import { request, status } from '../api/index';
 import { projects, type RunStartResult } from '../api/projects';
 import { ShellApproval } from '../approval/ShellApproval';

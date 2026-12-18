@@ -1,4 +1,4 @@
-import type { Edge, Graph, Node, Ports, ProjectModule, Shape, Workflow } from '@weave/core/public';
+import type { Edge, Graph, Node, Ports, ProjectModule, Shape, Workflow } from '@weave/contracts';
 import type { NodeCatalog } from '../api/index';
 import { from, ports, subgraph, to } from './graph';
 

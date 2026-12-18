@@ -1,7 +1,7 @@
 import Icon from '../primitives/Icon';
 import CopyButton from '../primitives/CopyButton';
 import { useEffect, useMemo, useState } from 'react';
-import type { DeliveryFile, DeliveryRepository } from '@weave/core/public';
+import type { DeliveryFile, DeliveryRepository } from '@weave/contracts';
 import { prefix, request } from '../api/index';
 import './reviewed-files.css';
 

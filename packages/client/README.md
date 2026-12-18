@@ -7,7 +7,7 @@ kind: "package-reference"
 
 ## 概述
 
-Weave 的 React 工作台。公开入口是 [ProjectApp](src/projects/ProjectApp.tsx)。[Web 应用](../../apps/web/README.md)负责挂载。客户端只从 [Core 公开契约](../core/src/public.ts)导入类型，运行数据通过同源 REST 和 SSE 获取。工程与欢迎页操作见[工程工作台](../../docs/guides/workbench.md)，启动、交接与断线恢复见[浏览器同步](../../docs/reference/browser-sync.md)。
+Weave 的 React 工作台。公开入口是 [ProjectApp](src/projects/ProjectApp.tsx)。[Web 应用](../../apps/web/README.md)负责挂载。客户端只从 [Contracts](../contracts/README.md)导入类型，运行数据通过同源 REST 和 SSE 获取。工程与欢迎页操作见[工程工作台](../../docs/guides/workbench.md)，启动、交接与断线恢复见[浏览器同步](../../docs/reference/browser-sync.md)。
 
 ## 目录
 

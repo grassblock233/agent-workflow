@@ -1,4 +1,4 @@
-import type { PublicFrame } from '@weave/core/public';
+import type { PublicFrame } from '@weave/contracts';
 
 export function layerPath(f: PublicFrame, id: string): string[] | undefined {
   if (f.id === id) return [];

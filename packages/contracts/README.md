@@ -1,0 +1,56 @@
+---
+description: "定义工作台、服务端与拆出包共用的公开请求、响应和视图类型。"
+kind: "package-reference"
+---
+
+# @weave/contracts
+
+## 概述
+
+只含类型的私有包，汇集工程、资源、运行、工具目录与交付的公开数据结构。客户端通过 `import type` 使用本包，[Core](../core/README.md) 及后续拆出的包从同一处引用。本包不含运行时导出，不读写工程文件、数据库或网络；校验、事务与持久化由实现包负责。
+
+## 目录
+
+- [使用本包](#使用本包)
+- [类型分组](#类型分组)
+- [依赖边界](#依赖边界)
+- [开发备注](#开发备注)
+
+## 使用本包
+
+```ts
+import type { PromptPreview, ProjectInfo, Snapshot, ToolLibrary } from '@weave/contracts';
+
+function showSnapshot(snapshot: Snapshot) {
+  return snapshot.graph.status;
+}
+```
+
+客户端源码中只写 `import type`；类型在构建时擦除，不会把任何服务端实现带入浏览器产物。`@weave/core/public` 在兼容期转发本包的全部类型，并保留四个格式常量的值导出。
+
+## 类型分组
+
+| 文件 | 负责的数据结构 |
+| --- | --- |
+| [resources.ts](src/resources.ts) | 资源、工作区、供应商、模型、工作流与节点类型 |
+| [project-model.ts](src/project-model.ts) | 工程引用、模板摘要、工程模块、最近工程与缺失依赖 |
+| [catalog.ts](src/catalog.ts) | 运行目录与资源集合 |
+| [runs.ts](src/runs.ts) | 运行摘要、快照、公开帧、轨迹、重跑预览、审批与公开记忆视图 |
+| [projects.ts](src/projects.ts) | 工程信息、工程表单、资源库命令与连接测试结果 |
+| [tools.ts](src/tools.ts) | 工具目录、提示词预览及其请求 |
+| [delivery.ts](src/delivery.ts) | 仓库状态、受审文件与交付仓库 |
+
+总入口 [index.ts](src/index.ts) 只做类型转发，同时导出 `@weave/workflow`、`@weave/agent-node`、`@weave/tool` 和 `@weave/llm-api` 中被公开接口引用的底层类型。包内文件直接从定义文件导入，不绕回总入口。
+
+## 依赖边界
+
+本包只引用 `@weave/workflow`、`@weave/agent-node`、`@weave/tool`、`@weave/llm-api`、`@weave/system-prompt` 的类型，不依赖 Core、HTTP、DAO 或任何运行实现。工具目录与提示词预览的显式类型接受实际实现的赋值检查；修改公开字段时同步修改实现与[契约类型测试](tests/contracts.test.ts)。
+
+## 开发备注
+
+<details>
+<summary>验证方式</summary>
+
+[契约类型测试](tests/contracts.test.ts)验证直接导入与运行时为空；[Core 契约兼容测试](../core/tests/contracts.test.ts)对照工具库、提示词预览、记忆授权与旧入口常量；[包边界测试](../../tests/integration/package-boundaries.test.ts)检查公开入口与依赖方向。可从仓库根目录执行 `node --import tsx --test packages/contracts/tests/*.test.ts`。
+
+</details>

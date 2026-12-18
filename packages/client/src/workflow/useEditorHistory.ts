@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react';
-import type { Workflow } from '@weave/core/public';
+import type { Workflow } from '@weave/contracts';
 
 type Snapshot = { draft: Workflow; path: string[]; selection: string[] };
 

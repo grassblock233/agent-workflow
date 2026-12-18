@@ -7,7 +7,7 @@ kind: "package-reference"
 
 ## 概述
 
-本地应用的组合入口。`new Service(options)` 组装工程目录、工作区、版本库、SQLite、运行调度、实例与工具。`createHttp(service)` 返回 Express 应用。服务启动后调用 `recover()`，关闭时等待 `close()`。公开类型从 `@weave/core/public` 仅作类型导入。参考[集成用例](../../tests/integration/service.test.ts)和[工程测试](tests/projects.test.ts)。
+本地应用的组合入口。`new Service(options)` 组装工程目录、工作区、版本库、SQLite、运行调度、实例与工具。`createHttp(service)` 返回 Express 应用。服务启动后调用 `recover()`，关闭时等待 `close()`。公开类型由 [Contracts](../contracts/README.md) 定义，`@weave/core/public` 在兼容期转发这些类型并保留四个格式常量的值导出。参考[集成用例](../../tests/integration/service.test.ts)和[工程测试](tests/projects.test.ts)。
 
 ## 目录
 

@@ -19,7 +19,7 @@ import {
   type XYPosition,
   type Connection,
 } from '@xyflow/react';
-import type { Graph, Edge, Workflow, PublicFrame, NodeType, MemoryPoolView } from '@weave/core/public';
+import type { Graph, Edge, Workflow, PublicFrame, NodeType, MemoryPoolView } from '@weave/contracts';
 import { status, type NodeCatalog } from '../api/index';
 import PanelResize from '../layout/PanelResize';
 import { executionEdges, memoryConfig, type MemoryConfig } from '@weave/workflow/graph';

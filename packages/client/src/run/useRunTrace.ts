@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { Trace } from '@weave/core/public';
+import type { Trace } from '@weave/contracts';
 import { projects } from '../api/projects';
 import { simpleError } from '../projects/logic';
 import { loadTraceMore, loadTraceRefresh, type TracePageFetcher } from './runLogic';

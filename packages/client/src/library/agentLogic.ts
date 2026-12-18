@@ -1,4 +1,4 @@
-import type { Ports, Shape } from '@weave/core/public';
+import type { Ports, Shape } from '@weave/contracts';
 import type {
   AgentDefinition,
   AgentInputDefinition,

@@ -1,5 +1,5 @@
 import { useRef, useState, type FormEvent } from 'react';
-import type { Edge, Graph } from '@weave/core/public';
+import type { Edge, Graph } from '@weave/contracts';
 import type { NodeCatalog } from '../api/index';
 import { JsonField } from '../primitives/JsonField';
 import { useModalDialog } from '../projects/useModalDialog';

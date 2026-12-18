@@ -9,7 +9,7 @@ import type {
   NodeType,
   ProjectModule,
   Values,
-} from '@weave/core/public';
+} from '@weave/contracts';
 import type { NodeCatalog } from '../api/index';
 import NewWorkflowDialog from '../projects/NewWorkflowDialog';
 import { describeValidation } from './validation';

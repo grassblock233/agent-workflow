@@ -1,6 +1,6 @@
 import Icon from '../primitives/Icon';
 import { useState, useLayoutEffect, useRef, useMemo } from 'react';
-import type { Values, Trace } from '@weave/core/public';
+import type { Values, Trace } from '@weave/contracts';
 import MarkdownText from '../primitives/MarkdownText';
 import { status } from '../api/index';
 import { discussionGroups, type Live } from './discussionRows';

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
-import type { Catalog, MovePreview, ProjectInfo } from '@weave/core/public';
+import type { Catalog, MovePreview, ProjectInfo } from '@weave/contracts';
 import { request } from '../api/index';
 import { projects } from '../api/projects';
 import Icon from '../primitives/Icon';

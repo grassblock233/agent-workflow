@@ -5,7 +5,7 @@
 ## 包边界
 
 - 跨包只从 `package.json` 的 `exports` 导入。变更依赖时核对[源码依赖表](../docs/development/architecture.md#4-包分工与源码依赖)和包清单，使用仓库根锁文件。
-- Client 通过 `import type` 引用 `@weave/core/public`，图校验复用 `@weave/workflow/graph`。服务端资源绑定与持久化留在 Core 及其适配器中。
+- Client 通过 `import type` 引用 `@weave/contracts`，图校验复用 `@weave/workflow/graph`。服务端资源绑定与持久化留在 Core 及其适配器中。
 - 通用依赖调度放在 Workflow。议题推进、计划校验、审查退回等业务规则放在 Workflow Modules。新增节点前先核对[节点选择规则](../docs/development/architecture.md#2-如何选择节点)。
 - Agent Node 管理实例调用与上下文。通用工具执行器负责授权、批次与等待，具体工具通过工厂接收宿主能力。涉及权限时，在执行路径核对授权，并覆盖越权调用，不能只靠隐藏界面入口或过滤提示词。
 

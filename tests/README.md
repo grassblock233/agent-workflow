@@ -49,3 +49,9 @@ npm run check、npm run build、npm run verify-notes 与 [npm run test:e2e 的�
 | `npm run test:e2e` | 欢迎页、工程工作台、资源与设置、Agent 角色库、工程交付五套通过 |
 
 [基线样本](fixtures/baseline/README.md)由该提交的实现生成并冻结，记录两个版本的角色、工程模块与工作流、一次已完成运行、一条等待回答的运行、一个旧版命令回执和丢通知副本；[恢复回归](integration/baseline-recovery.test.ts)复制样本到临时目录验证同机恢复、只读历史、回执重放与丢通知续跑，供后续阶段做跨版本演练。[包边界测试](integration/package-boundaries.test.ts)解析工作区源码与清单，检查公开入口、依赖声明、值依赖环和含类型依赖环，并随拆包阶段启用对应方向规则。
+
+## 5. Core 拆分阶段记录
+
+| 批次 | 范围 | 结果 |
+| --- | --- | --- |
+| P1 | 新增 `@weave/contracts`；Core 原入口转发类型并保留四个格式常量的值导出；客户端改用 Contracts 导入类型 | `npm run check` 通过；`npm test` 292 项通过；`npm run verify-notes` 通过；`npm run build` 通过；五套浏览器回归通过。旧 `@weave/core/public` 与根入口常量仍可用，基线样本恢复通过，客户端产物未包含 Core、Express、SQLite 或文件系统实现 |

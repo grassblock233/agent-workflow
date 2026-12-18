@@ -1,4 +1,4 @@
-import type { PublicSpeaker, Trace, Values } from '@weave/core/public';
+import type { PublicSpeaker, Trace, Values } from '@weave/contracts';
 
 export type Fragment = { requestId: string; text: string; publicSpeaker?: PublicSpeaker };
 export type Live = Record<string, Fragment>;

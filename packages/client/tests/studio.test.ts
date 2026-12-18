@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import type { Catalog, ProjectInfo } from '@weave/core/public';
+import type { Catalog, ProjectInfo } from '@weave/contracts';
 import {
   agentScopeLabel,
   filterRuns,

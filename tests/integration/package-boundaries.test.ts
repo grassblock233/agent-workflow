@@ -70,23 +70,8 @@ function fingerprint(violation: Violation): IssueFingerprint {
 
 test('基线：包边界与依赖清单通过，值图和含类型图均无环', () => {
   const baseline = analyzeWorkspace(REPO_ROOT);
-  // 基线已存在的两处遗留：core 清单保留了未使用的 @weave/context；客户端测试相对引用 core 源码。
-  // 它们随拆分批次修复，修复后此例外随之删除，基线继续要求 0 违规。
-  const known = (violation: Violation) =>
-    (violation.code === 'unused-dependency' &&
-      violation.package === '@weave/core' &&
-      violation.target === '@weave/context') ||
-    (violation.code === 'relative-cross-package-import' &&
-      violation.file === 'packages/client/tests/agent.test.ts' &&
-      violation.specifier === '../../core/src/catalog');
-  const excepted = baseline.violations.filter(known);
-  assert.equal(
-    excepted.length,
-    2,
-    '基线遗留清单与预期不符：\n' + excepted.map(formatViolation).join('\n'),
-  );
   assert.deepEqual(
-    baseline.violations.filter((violation) => !known(violation)),
+    baseline.violations,
     [],
     '存在包边界问题：\n' + issueSummary(baseline),
   );

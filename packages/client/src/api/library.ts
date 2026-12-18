@@ -6,7 +6,7 @@ import type {
   Ports,
   Provider,
   Resource,
-} from '@weave/core/public';
+} from '@weave/contracts';
 import { request } from './index';
 
 export type { AgentDefinition };
