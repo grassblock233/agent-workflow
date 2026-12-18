@@ -122,6 +122,11 @@ try {
 
   assert.equal(await button('应用到当前分支').isDisabled(), true);
   writeFileSync(join(dir, '.git/info/exclude'), '/.weave/\n', { flag: 'a' });
+  const runHash = new URL(p.url()).hash;
+  // The project root is locked while the page holds an editing session; leave it before
+  // reopening the same directory with a separate database and no event stream.
+  await button('返回欢迎页').click();
+  await p.locator('.welcome').waitFor();
   // Reopen the same project without the live database or event stream.
   const archive = new Service({ filename: join(root, 'archive.db'), templates: resolve('templates') });
   const archiveServer = createHttp(archive).use(express.static(resolve('dist'))).listen(0, '127.0.0.1');
@@ -130,7 +135,7 @@ try {
     archive.projects.open({ path: dir });
     const address = archiveServer.address();
     assert.ok(address && typeof address !== 'string');
-    await p.goto('http://127.0.0.1:' + address.port + new URL(p.url()).hash);
+    await p.goto('http://127.0.0.1:' + address.port + runHash);
     await p.getByText('历史只读', { exact: true }).waitFor();
     await button('差异').click();
     await p.locator('.review-file pre').filter({ hasText: 'diff --git' }).waitFor();
