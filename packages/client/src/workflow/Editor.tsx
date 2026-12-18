@@ -645,7 +645,7 @@ export default function Editor({
       if (action === 'save') {
         const saved = await project.save(projectWorkflow(draft), initial.version);
         project.saved(saved, 'save');
-        info('已保存版本 v' + saved.version);
+        info('已保存');
         return true;
       }
       const saved = await project.copy(projectWorkflow({ ...draft, name: action.copyName }));
@@ -653,13 +653,9 @@ export default function Editor({
       return true;
     } catch (e) {
       if (typeof action !== 'string') throw e;
-      const failure = e as Error & { code?: string; currentVersion?: number };
+      const failure = e as Error & { code?: string };
       if (failure.code === 'VERSION_CONFLICT') {
-        setConflict(
-          '版本已发生变化，另一处保存了更新的内容。' +
-            (failure.currentVersion != null ? `最新版本为 v${failure.currentVersion}。` : '') +
-            '请重新载入或另存为副本。',
-        );
+        setConflict('工作流已在其他窗口修改。请重新载入或另存为副本。');
         return false;
       }
       problem(failure.message);
@@ -749,7 +745,7 @@ export default function Editor({
           另存副本
         </button>
         <button className="primary" disabled={busy} onClick={() => void save('save')}>
-          保存版本
+          保存
         </button>
       </div>
       )}

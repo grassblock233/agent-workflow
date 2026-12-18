@@ -219,7 +219,7 @@ export default function BottomPanel({
 
   const source = activeRun && (
     <small>
-      {focusedRun ? '当前运行' : '工程最近运行'} · {activeRun.workflow.name} · v{activeRun.workflowVersion} · {activeRun.id.slice(0, 8)}
+      {focusedRun ? '当前运行' : '工程最近运行'} · {activeRun.workflow.name} · {activeRun.id.slice(0, 8)}
     </small>
   );
   const activeRefs: Map<string, BottomNodeRef> = activeRun

@@ -231,7 +231,7 @@ test('工程模块：CRUD/版本历史/端口/库条目/旧资源兼容与固定
       ['echo', 2],
     ],
   );
-  assert.ok(info.workflowHistory?.some((row) => row.id === 'main' && row.version === 1));
+  assert.equal('workflowHistory' in info, false);
 
   let modules = service.projects.libraryModules(project.id).modules;
   const echo = modules.find((row) => row.id === 'echo')!;
@@ -338,7 +338,7 @@ test('工程模块：CRUD/版本历史/端口/库条目/旧资源兼容与固定
   assert.equal((await http('GET', `projects/${project.id}/modules/temp`)).status, 404);
 });
 
-test('call 节点：A 调 B 输出映射、固定旧版本仍运行、最新版本断边与目标版本错误', async (t) => {
+test('call 节点：A 调 B 输出映射、忽略旧版固定配置并检测目标端口变化', async (t) => {
   const { service, project } = setup(t);
   const { call: http } = await serve(t, service);
   const callType = types(service.ext).find((node) => node.type === 'call')!;
@@ -366,14 +366,8 @@ test('call 节点：A 调 B 输出映射、固定旧版本仍运行、最新版�
     value: { name: 'B流程二', graph: renamedOutputGraph('B2:{{task}}', 'result') },
     expectedVersion: 1,
   });
-  assert.deepEqual(service.validateProject(project.id, callGraph('B', 1), 'run', 'A'), {
-    valid: true,
-  });
-  run = service.startProject(project.id, { workflowId: 'A', inputs: { task: 'hello' } });
-  await service.idle();
-  view = service.snapshot(run.runId);
-  assert.equal(view.status, 'completed', view.reason);
-  assert.deepEqual(view.output, { text: 'A:B1:hello' });
+  assert.throws(() => service.startProject(project.id, { workflowId: 'A', inputs: { task: 'hello' } }), /INVALID_PORT/);
+  assert.deepEqual(service.snapshot(run.runId).output, { text: 'A:B1:hello' });
 
   const latest = callGraph('B');
   assert.throws(
@@ -387,8 +381,8 @@ test('call 节点：A 调 B 输出映射、固定旧版本仍运行、最新版�
   assert.equal(httpLatest.status, 400);
   assert.match((await httpLatest.json()).message, /INVALID_PORT/);
 
-  const history = service.projects.info(project.id).workflowHistory ?? [];
-  assert.ok(history.some((row) => row.id === 'B' && row.version === 1));
+  const history = service.projects.info(project.id).workflows;
+  assert.ok(!history.some((row) => row.id === 'B' && row.version === 1));
   assert.ok(history.some((row) => row.id === 'B' && row.version === 2));
   assert.ok(history.some((row) => row.id === 'A' && row.version === 1));
   assert.ok(history.some((row) => row.id === 'main' && row.version === 1));
@@ -399,7 +393,7 @@ test('call 节点：A 调 B 输出映射、固定旧版本仍运行、最新版�
   );
   assert.throws(
     () => service.validateProject(project.id, callGraph('B', 99), 'run', 'A'),
-    /VERSION_UNAVAILABLE/,
+    /INVALID_PORT/,
   );
   service.projects.createWorkflow(project.id, {
     id: 'const-call',
@@ -410,13 +404,13 @@ test('call 节点：A 调 B 输出映射、固定旧版本仍运行、最新版�
           { id: 'call', type: 'call', config: { workflowId: 'B', version: 1, constants: { task: '常量' } } },
           { id: 'out', type: 'end', config: { inputs: { result: 'String' } } },
         ],
-        edges: [{ kind: 'data', from: ['call', 'text'], to: ['out', 'result'] }],
+        edges: [{ kind: 'data', from: ['call', 'result'], to: ['out', 'result'] }],
       },
     },
   });
   run = service.startProject(project.id, { workflowId: 'const-call', inputs: {} });
   await service.idle();
-  assert.deepEqual(service.snapshot(run.runId).output, { result: 'B1:常量' });
+  assert.deepEqual(service.snapshot(run.runId).output, { result: 'B2:常量' });
 });
 
 function directCallGraph(workflowId: string, version?: number): Graph {

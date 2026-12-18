@@ -387,7 +387,7 @@ export default function RunView({
           </div>
           <div className="run-meta">
             <span>
-              {view.workflow.name} · v{view.workflowVersion}
+              {view.workflow.name}
             </span>
             <span>
               运行 <code title={view.id}>{shortRunId(view.id)}</code>

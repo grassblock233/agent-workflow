@@ -333,8 +333,7 @@ export default function RerunDialog({
   const startDisabled = loading || !preview || (!executable && !changed);
   const changeNotes: string[] = [];
   if (preview?.changes.workflowVersion?.changed) {
-    const version = preview.changes.workflowVersion;
-    changeNotes.push('工作流版本 v' + version.original + ' → v' + (version.current ?? '?'));
+    changeNotes.push('工作流已更改，本次重跑沿用原运行的快照');
   }
   if (preview?.changes.workspace?.length)
     changeNotes.push('工作区设置变化：' + preview.changes.workspace.join('、'));

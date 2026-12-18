@@ -81,21 +81,11 @@ export function resolveProjectModule(
 export function resolveProjectWorkflow(
   catalog: Catalog,
   workflowId: unknown,
-  version?: unknown,
 ): Resource<Workflow> {
   if (typeof workflowId !== 'string' || !workflowId.trim()) throw Error('INVALID_WORKFLOW');
   const id = workflowId.trim();
   const list = (catalog.projectWorkflows ?? []).filter((row) => row.id === id);
   if (!list.length) throw Error('RESOURCE_NOT_FOUND workflow/' + id);
-  if (version !== undefined) {
-    if (
-      !Number.isSafeInteger(version) ||
-      (version as number) < 1 ||
-      !list.some((row) => row.version === version)
-    )
-      throw Error('VERSION_UNAVAILABLE workflow/' + id + '@' + String(version));
-    return list.find((row) => row.version === version)!;
-  }
   return list.reduce((best, row) => (row.version > best.version ? row : best));
 }
 
@@ -138,7 +128,7 @@ export function checkWorkflowRecursion(catalog: Catalog, root: RecursionRoot): v
         continue;
       }
       if (node.type === 'call') {
-        const target = resolveProjectWorkflow(catalog, node.config?.workflowId, node.config?.version);
+        const target = resolveProjectWorkflow(catalog, node.config?.workflowId);
         enter({
           kind: 'workflow',
           id: target.id,

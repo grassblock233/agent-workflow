@@ -8,6 +8,8 @@ Status: implemented
 
 ## Decision
 
+工程工作流保存、调用与修订号展示见[工作流单份保存](../simplification/2026-12-18-single-workflow-save.md)。
+
 工程模块是可版本化的项目图资源；工作流调用与工程模块节点共用子图展开机制，但各自保留不同的调用边界。
 
 - `ProjectModule` 保存名称、说明、入口/出口图和布局；新模块必须有恰好一个入口、至少一个出口，公开输入/输出由 `endpoints(graph)` 推导（入口输出、出口输入）。工程模块资源、版本历史和 CRUD 位于 `.weave/modules/<id>.json` 与 `/projects/:id/modules`；`LibraryModule` 暴露版本、端口和 `editable`（工程模块可编辑，内置特殊模块只读）。`ProjectInfo.workflowHistory`/`moduleHistory` 和运行目录的 `Catalog.projectWorkflows`/`projectModules` 携带全部版本，用于固定旧版本的端口和调用解析。

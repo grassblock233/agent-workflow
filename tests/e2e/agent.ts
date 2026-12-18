@@ -213,8 +213,8 @@ try {
   await link.locator('select[aria-label="连线终点"]').selectOption({ value: resultIds[1] + '/data' });
   await link.getByRole('button', { name: '连接', exact: true }).click();
   await p.waitForFunction(() => document.querySelectorAll('.react-flow__edge').length === 3);
-  await p.locator('button[title="保存当前工作流版本"]').click();
-  await p.getByText(/已保存版本 v2/).waitFor({ timeout: 10000 });
+  await p.locator('button[title="保存当前工作流"]').click();
+  await p.getByText(/^已保存$/).waitFor({ timeout: 10000 });
   const flowFile = JSON.parse(
     readFileSync(join(projectDir, '.weave', 'workflows', 'main.json'), 'utf8'),
   ) as { versions: { value: { graph: { edges: { from: string[]; to: string[] }[] } } }[] };

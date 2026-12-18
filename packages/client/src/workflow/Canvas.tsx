@@ -321,7 +321,7 @@ function View(props: Props) {
     const moduleTarget =
       n.type === 'module' ? resolveProjectModuleTarget(n.config, types.projectModules) : undefined;
     const callName = callTarget?.known
-      ? `${callTarget.workflowName || callTarget.workflowId}${callTarget.version != null ? ' · v' + callTarget.version : ''}${callTarget.missing ? '（不可用）' : ''}`
+      ? `${callTarget.workflowName || callTarget.workflowId}${callTarget.missing ? '（不可用）' : ''}`
       : undefined;
     const moduleName = moduleTarget?.known
       ? `${moduleTarget.moduleName || moduleTarget.name || '模块'}${moduleTarget.version != null ? ' · v' + moduleTarget.version : ''}${moduleTarget.missing ? '（不可用）' : ''}`

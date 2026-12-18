@@ -117,7 +117,7 @@ export function handlers(c: Catalog, ext: Extensions = {}, rt?: Runtime) {
         },
       };
     if (node.type === 'call') {
-      const target = resolveProjectWorkflow(c, node.config?.workflowId, node.config?.version);
+      const target = resolveProjectWorkflow(c, node.config?.workflowId);
       const graph = target.value?.graph as Graph;
       if (
         !graph ||
@@ -143,10 +143,6 @@ export function handlers(c: Catalog, ext: Extensions = {}, rt?: Runtime) {
               throw Error('INVALID_CALL_FIELD ' + key);
           if (typeof config.workflowId !== 'string' || !config.workflowId.trim())
             throw Error('INVALID_WORKFLOW');
-          if (config.version !== undefined && config.version !== target.version)
-            throw Error(
-              'VERSION_UNAVAILABLE workflow/' + target.id + '@' + String(config.version),
-            );
           if (
             config.constants !== undefined &&
             (!config.constants ||

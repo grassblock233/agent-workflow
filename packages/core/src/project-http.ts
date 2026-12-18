@@ -48,24 +48,10 @@ export function projectRoutes(api: Router, service: Service) {
 
   api.get('/projects/:id/workflows', (req, res) => send(res, projects.workflows(String(req.params.id))));
   api.get('/projects/:id/workflows/:workflowId/form', (req, res) =>
-    send(
-      res,
-      projects.workflowForm(
-        String(req.params.id),
-        String(req.params.workflowId),
-        optionalNumeric(req.query.version),
-      ),
-    ),
+    send(res, projects.workflowForm(String(req.params.id), String(req.params.workflowId))),
   );
   api.get('/projects/:id/workflows/:workflowId', (req, res) =>
-    send(
-      res,
-      projects.workflow(
-        String(req.params.id),
-        String(req.params.workflowId),
-        optionalNumeric(req.query.version),
-      ),
-    ),
+    send(res, projects.workflow(String(req.params.id), String(req.params.workflowId))),
   );
   api.post('/projects/:id/workflows', (req, res) =>
     send(res, projects.createWorkflow(String(req.params.id), req.body ?? {})),

@@ -111,15 +111,8 @@ export const projects = {
     ),
   workflow: (projectId: string, workflowId: string, signal?: AbortSignal) =>
     request<Resource<Workflow>>(workflow(projectId, workflowId), undefined, 'GET', signal),
-  workflowForm: (projectId: string, workflowId: string, version?: number, signal?: AbortSignal) =>
-    request<RunInputField[]>(
-      workflow(projectId, workflowId) +
-        '/form' +
-        (version != null ? '?version=' + encodeURIComponent(String(version)) : ''),
-      undefined,
-      'GET',
-      signal,
-    ),
+  workflowForm: (projectId: string, workflowId: string, signal?: AbortSignal) =>
+    request<RunInputField[]>(workflow(projectId, workflowId) + '/form', undefined, 'GET', signal),
   createWorkflow: (projectId: string, body: WorkflowInput, signal?: AbortSignal) =>
     request<Resource<Workflow>>(project(projectId) + '/workflows', body, 'POST', signal),
   saveWorkflow: (projectId: string, workflowId: string, body: WorkflowSave, signal?: AbortSignal) =>

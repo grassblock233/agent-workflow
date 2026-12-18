@@ -73,6 +73,29 @@ try {
   await page.locator('.studio-tab').filter({ hasText: '主流程' }).waitFor();
   const projectId = page.url().match(/#project\/([^/]+)\//)[1];
 
+  // 导航抽屉只在窄屏出现，Esc 和切回宽屏都会恢复主区交互。
+  const navToggle = button('打开导航');
+  const main = page.locator('.studio-main');
+  await navToggle.waitFor({ state: 'detached' });
+  await page.setViewportSize({ width: 1100, height: 900 });
+  await navToggle.click();
+  await page.locator('.studio-sidebar[data-open="true"]').waitFor();
+  assert.equal(await main.getAttribute('inert'), '');
+  await page.keyboard.press('Escape');
+  await page.locator('.studio-sidebar[data-open="false"]').waitFor();
+  await page.waitForFunction(() => document.activeElement?.getAttribute('aria-label') === '打开导航');
+  await navToggle.click();
+  await page.locator('.studio-shade').waitFor();
+  await page.setViewportSize({ width: 1101, height: 900 });
+  await navToggle.waitFor({ state: 'detached' });
+  await page.locator('.studio-shade').waitFor({ state: 'detached' });
+  assert.equal(await main.getAttribute('inert'), null);
+  await page.setViewportSize({ width: 1100, height: 900 });
+  await navToggle.waitFor();
+  assert.equal(await navToggle.getAttribute('aria-expanded'), 'false');
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await navToggle.waitFor({ state: 'detached' });
+
   // 锁定“节点”卡片页后连续添加三个基础节点。
   await page.getByRole('button', { name: '锁定当前页', exact: true }).click();
   for (const name of ['用户输入', '文本模板', '结果展示']) {
@@ -80,6 +103,13 @@ try {
     await page.locator('.react-flow__node').filter({ hasText: name }).first().waitFor();
   }
   assert.equal(await page.locator('.react-flow__node').count(), 5);
+  const sidebarDot = page.locator('.studio-workflow-link.is-active .studio-dirty-dot');
+  const tabDot = page.locator('.studio-tab.is-active .studio-dirty-dot');
+  for (const dot of [sidebarDot, tabDot]) {
+    await dot.waitFor();
+    const { width, height } = await dot.boundingBox();
+    assert.equal(width, height);
+  }
 
   // 删除空白模板自带入口与出口，只保留“用户输入 → 文本模板 → 结果展示”。
   page.once('dialog', (dialog) => dialog.accept());
@@ -111,13 +141,22 @@ try {
   await page.locator('.studio-card .connection').first().waitFor();
   assert.equal(await page.locator('.studio-card .connection').count(), 2);
 
-  // 保存为新版本。
-  await page.locator('button[title="保存当前工作流版本"]').click();
-  await page.getByText(/已保存版本 v2/).waitFor();
-  await page.locator('.studio-tab').filter({ hasText: 'v2' }).waitFor();
+  // 保存后撤销和重做仍可跨过保存点。
+  await button('保存并运行').waitFor();
+  await page.locator('button[title="保存当前工作流"]').click();
+  await page.getByText(/^已保存$/).waitFor();
+  assert.equal(await page.locator('.studio-tab').filter({ hasText: /\bv\d+\b/ }).count(), 0);
+  await sidebarDot.waitFor({ state: 'detached' });
+  await tabDot.waitFor({ state: 'detached' });
+  await button('撤销').click();
+  await button('保存并运行').waitFor();
+  await tabDot.waitFor();
+  await button('重做').click();
+  await button('运行').waitFor();
+  await tabDot.waitFor({ state: 'detached' });
   const stored = JSON.parse(await readFile(join(proj, '.weave', 'workflows', 'main.json'), 'utf8'));
-  assert.equal(stored.versions.length, 2);
-  assert.equal(stored.versions[1].value.graph.nodes.some((n) => n.type === 'start'), false);
+  assert.equal(stored.versions.length, 1);
+  assert.equal(stored.versions[0].value.graph.nodes.some((n) => n.type === 'start'), false);
 
   // 第一次运行：甲。
   const startRun = async (value) => {
@@ -142,7 +181,7 @@ try {
   await page.locator('.lib-page').waitFor();
   await page.locator('.lib-run-list .lib-row').first().waitFor();
   assert.equal(await page.locator('.lib-run-list .lib-row').count(), 2);
-  assert.equal(await page.locator('.lib-run-list .lib-row').filter({ hasText: '主流程 · v2' }).count(), 2);
+  assert.equal(await page.locator('.lib-run-list .lib-row').filter({ hasText: '主流程' }).count(), 2);
   await page.locator('.lib-run-list .lib-row').first().locator('.lib-run-open').click();
   await page.waitForURL(/#project\/[^/]+\/run\/[^/]+/);
   await page.locator('.run-view').waitFor();
@@ -308,12 +347,12 @@ try {
   await page.setViewportSize({ width: 1463, height: 743 });
   await page.locator('.studio-workflow-link').filter({ hasText: '旁路流程' }).click();
   await page.getByRole('tab', { name: '输出与交付' }).click();
-  await page.getByText(/工程最近运行 · 主流程 · v2/).waitFor();
+  await page.getByText(/工程最近运行 · 主流程/).waitFor();
 
   // 保存冲突时可先取消再另存，两页修改分别进入原工作流和独立副本。
   const peer = await context.newPage();
   await peer.goto(page.url());
-  await peer.getByRole('tab', { name: '旁路流程 v1' }).waitFor();
+  await peer.getByRole('tab', { name: '旁路流程' }).waitFor();
   async function renameDraft(target, name) {
     await target.getByRole('button', { name: '工作流', exact: true }).click();
     await target.getByRole('menuitem', { name: '重命名当前工作流' }).click();
@@ -322,18 +361,20 @@ try {
   }
   await renameDraft(page, '待另存草稿');
   await renameDraft(peer, '已保存旁路');
-  await peer.locator('button[title="保存当前工作流版本"]').click();
-  await peer.getByText('已保存版本 v2').waitFor();
-  await page.locator('button[title="保存当前工作流版本"]').click();
+  await peer.locator('button[title="保存当前工作流"]').click();
+  await peer.getByText(/^已保存$/).waitFor();
+  await button('保存并运行').click();
+  await page.getByText(/工作流已在其他窗口修改/).waitFor();
+  assert.equal(await page.getByRole('dialog', { name: '运行工作流' }).count(), 0);
   await button('另存为副本').click();
   const copyDialog = page.getByRole('dialog', { name: '另存为副本' });
   await copyDialog.getByRole('button', { name: '取消' }).click();
-  await page.getByText(/最新版本为 v2/).waitFor();
+  await page.getByText(/工作流已在其他窗口修改/).waitFor();
   await button('另存为副本').click();
   assert.equal(await copyDialog.getByRole('textbox').inputValue(), '待另存草稿 副本');
   await copyDialog.getByRole('button', { name: '保存副本' }).click();
-  await page.getByRole('tab', { name: '待另存草稿 副本 v1' }).waitFor();
-  await peer.getByRole('tab', { name: '已保存旁路 v2' }).waitFor();
+  await page.getByRole('tab', { name: '待另存草稿 副本' }).waitFor();
+  await peer.getByRole('tab', { name: '已保存旁路' }).waitFor();
   await peer.close();
 
   // 同一错误在编辑器、问题页和运行弹窗分别标明草稿或保存版本。
@@ -343,19 +384,15 @@ try {
   await page.getByRole('menuitem', { name: '校验当前工作流' }).click();
   await page.getByRole('tab', { name: '问题', exact: true }).click();
   await page.locator('.studio-bottom').getByText(/草稿校验.*出口.*task/).waitFor();
-  await page.locator('button[title="保存当前工作流版本"]').click();
-  await page.getByRole('tab', { name: '待另存草稿 副本 v2' }).waitFor();
   const runForm = page.getByRole('dialog', { name: '运行工作流' });
-  await button('运行').click();
+  await button('保存并运行').click();
   await runForm.getByRole('textbox').fill('测试断线');
   await button('启动运行').click();
-  await runForm.getByText(/已保存版本 v2.*出口.*task/).waitFor();
+  await runForm.getByText(/已保存的工作流.*出口.*task/).waitFor();
   await button('返回编辑并定位问题').click();
   await button('撤销').click();
-  await page.locator('button[title="保存当前工作流版本"]').click();
-  await page.getByRole('tab', { name: '待另存草稿 副本 v3' }).waitFor();
   const multiline = '甲行\n\n  乙行\n丙行';
-  await button('运行').click();
+  await button('保存并运行').click();
   await runForm.getByRole('textbox').fill(multiline);
   await button('启动运行').click();
   await page.locator('.run-view').getByRole('tab', { name: '交付', exact: true }).click();

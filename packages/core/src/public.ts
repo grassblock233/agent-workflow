@@ -81,7 +81,7 @@ export type Resources = {
 };
 export type Resource<T> = { id: string; version: number; value: T };
 export type Catalog = { [K in keyof Resources]: Resource<Resources[K]>[] } & {
-  /** Project-local history snapshots injected by Projects.catalog; never DB collections. */
+  /** Current workflows and module history injected by Projects.catalog; never DB collections. */
   projectWorkflows?: Resource<Workflow>[];
   projectModules?: Resource<ProjectModule>[];
 };

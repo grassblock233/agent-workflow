@@ -112,10 +112,9 @@ test('公开端点镜像 start.outputs / end.inputs，并拒绝不一致的多�
   assert.equal(local.nodes.length, 0);
 });
 
-test('call 节点按目标工作流与固定版本解析公开端口', () => {
+test('call 节点按目标工作流当前内容解析公开端口', () => {
   const types = catalog({
     projectWorkflows: [
-      workflowResource('flow', 1, { a: 'String' }, { x: 'String' }),
       workflowResource('flow', 2, { a: 'String', b: 'Number' }, { x: 'String', y: 'JSON' }),
       workflowResource('other', 1, { c: 'Boolean' }, { z: 'Boolean' }),
     ],
@@ -125,27 +124,25 @@ test('call 节点按目标工作流与固定版本解析公开端口', () => {
     outputs: { x: 'String', y: 'JSON' },
   });
   assert.deepEqual(ports(node('c', 'call', { workflowId: 'flow', version: 1 }), types), {
-    inputs: { a: 'String' },
-    outputs: { x: 'String' },
+    inputs: { a: 'String', b: 'Number' },
+    outputs: { x: 'String', y: 'JSON' },
   });
   assert.deepEqual(ports(node('c', 'call', { workflowId: 'flow', version: 99 }), types), {
-    inputs: {},
-    outputs: {},
+    inputs: { a: 'String', b: 'Number' },
+    outputs: { x: 'String', y: 'JSON' },
   });
   assert.deepEqual(ports(node('c', 'call', { workflowId: 'missing' }), types), {
     inputs: {},
     outputs: {},
   });
   const target = resolveCallTarget({ workflowId: 'flow', version: 1 }, types.projectWorkflows);
-  assert.equal(target.resource?.version, 1);
-  assert.equal(target.workflowName, 'flow v1');
-  assert.equal(target.pinned, true);
-  assert.equal(target.versions.join(','), '2,1');
+  assert.equal(target.resource?.version, 2);
+  assert.equal(target.workflowName, 'flow v2');
   assert.equal(nodeTitle(node('c', 'call', { workflowId: 'flow' }), types), 'flow v2');
-  assert.equal(nodeTitle(node('c', 'call', { workflowId: 'flow', version: 1 }), types), 'flow v1');
+  assert.equal(nodeTitle(node('c', 'call', { workflowId: 'flow', version: 1 }), types), 'flow v2');
   assert.equal(
     nodeTitle({ ...node('c', 'call', { workflowId: 'flow', version: 1 }), label: '自定义调用' }, types),
-    'flow v1',
+    'flow v2',
   );
   assert.equal(
     nodeTitle({ ...node('c', 'call', { workflowId: 'missing' }), label: '自定义调用' }, types),

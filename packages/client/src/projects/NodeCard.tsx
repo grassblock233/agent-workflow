@@ -249,11 +249,13 @@ function ResourcesTab({
 }
 
 function RunTab({
+  state,
   project,
   onRun,
   onOpenRun,
   onOpenPage,
 }: {
+  state: Props['state'];
   project: ProjectInfo;
   onRun: () => void;
   onOpenRun: (runId: string) => void;
@@ -263,8 +265,8 @@ function RunTab({
   return (
     <div className="studio-card-stack">
       <div className="studio-card-actions">
-        <button type="button" className="proj-btn studio-run-btn" onClick={onRun}>
-          <Icon name="play-fill" size={13} /> 运行当前工作流
+        <button type="button" className="proj-btn studio-run-btn" disabled={!state || state.busy} onClick={onRun}>
+          <Icon name="play-fill" size={13} /> {state?.dirty ? '保存并运行当前工作流' : '运行当前工作流'}
         </button>
         <button type="button" className="proj-btn" onClick={() => onOpenPage('runs')}>
           运行历史
@@ -289,7 +291,7 @@ function RunTab({
       ) : (
         <div className="studio-empty">
           <Icon name="play-fill" size={20} />
-          <p>还没有运行记录。点击“运行当前工作流”启动一次运行。</p>
+          <p>还没有运行记录。可在此启动一次运行。</p>
         </div>
       )}
     </div>
@@ -415,7 +417,7 @@ export default function NodeCard({
           <ResourcesTab project={project} catalog={catalog} onOpenPage={onOpenPage} />
         )}
         {tab === 'run' && (
-          <RunTab project={project} onRun={onRun} onOpenRun={onOpenRun} onOpenPage={onOpenPage} />
+          <RunTab state={state} project={project} onRun={onRun} onOpenRun={onOpenRun} onOpenPage={onOpenPage} />
         )}
       </div>
     </aside>

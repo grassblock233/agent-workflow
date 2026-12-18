@@ -168,7 +168,7 @@ export default function RunHistory({
                   </span>
                   <small>
                     创建 {formatDateTime(run.createdAt)} · 更新 {formatOpenedAt(run.updatedAt)} · 工作流{' '}
-                    {workflowName(run.workflowId)}{run.workflowVersion != null && ` · v${run.workflowVersion}`}
+                    {workflowName(run.workflowId)}
                   </small>
                 </span>
                 <Icon name="chevron-right" size={14} />

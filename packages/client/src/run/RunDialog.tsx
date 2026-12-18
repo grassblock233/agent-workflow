@@ -1,6 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent, type RefObject } from 'react';
 import type { Resource, Workflow } from '@weave/core/public';
-import { request } from '../api/index';
 import { projects } from '../api/projects';
 import Icon from '../primitives/Icon';
 import { toText } from '../api/index';
@@ -46,12 +45,7 @@ export default function RunDialog({
   useEffect(() => {
     const controller = new AbortController();
     setLoading('正在读取运行表单…');
-    request<RunInputField[]>(
-      'projects/' + encodeURIComponent(projectId) + '/workflows/' + encodeURIComponent(workflow.id) + '/form',
-      undefined,
-      'GET',
-      controller.signal,
-    )
+    projects.workflowForm(projectId, workflow.id, controller.signal)
       .then((fields) => {
         if (controller.signal.aborted) return;
         setForm(fields);
@@ -144,7 +138,7 @@ export default function RunDialog({
           <div>
             <h2 id="run-dialog-title">运行工作流</h2>
             <p>
-              {workflow.value.name} · v{workflow.version}
+              {workflow.value.name}
             </p>
           </div>
           <button type="button" className="proj-btn" onClick={onClose} disabled={busy}>
@@ -158,7 +152,7 @@ export default function RunDialog({
         )}
         {error && (
           <p className="proj-alert" role="alert">
-            {describeValidation(error, workflow.value.graph, workflow.version)}
+            {describeValidation(error, workflow.value.graph, true)}
             {/^root[ /]/.test(error) && (
               <button type="button" className="proj-btn" onClick={() => onLocate(error)}>
                 返回编辑并定位问题
