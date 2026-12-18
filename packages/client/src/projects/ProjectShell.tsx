@@ -12,7 +12,6 @@ import { api, type NodeCatalog } from '../api/index';
 import { projects, type ContextResource } from '../api/projects';
 import AgentLibrary from '../library/AgentLibrary';
 import BottomPanel, { bottomTabs, type BottomTab } from './BottomPanel';
-import GlobalSettings from '../library/GlobalSettings';
 import ModelLibrary from '../library/ModelLibrary';
 import ModuleLibrary from '../library/ModuleLibrary';
 import NodeCard, { type CardTab } from './NodeCard';
@@ -88,7 +87,6 @@ const navItems = [
   { view: 'modules', label: '模块库', icon: 'boxes' },
   { view: 'runs', label: '运行历史', icon: 'clock-history' },
   { view: 'settings', label: '工程设置', icon: 'sliders' },
-  { view: 'global', label: '全局设置', icon: 'stars' },
 ] as const;
 
 const cardTabValues: CardTab[] = ['nodes', 'properties', 'context', 'resources', 'run'];
@@ -726,11 +724,6 @@ export default function ProjectShell({ projectId, workflowId, view, runId, onNav
             </div>
           ))}
         </nav>
-        {!iconsOnly && (
-          <div className="studio-side-foot">
-            <small>工程数据保存在 .weave/；模型与凭据留在本机。</small>
-          </div>
-        )}
         {!iconsOnly && !narrow && (
           <PanelResize
             panel={sidebar}
@@ -1282,7 +1275,6 @@ export default function ProjectShell({ projectId, workflowId, view, runId, onNav
                   onRequestWelcome={(trigger) => requestProjectClose(trigger)}
                 />
               )}
-              {view === 'global' && <GlobalSettings />}
             </>
           )}
         </div>

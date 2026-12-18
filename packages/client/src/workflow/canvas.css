@@ -175,14 +175,16 @@
   --xy-selection-background-color: color-mix(in srgb, var(--accent) 10%, transparent);
   --xy-selection-border: 1px solid var(--accent);
 }
-html[data-theme='dark'] .flow {
-  --canvas-dot: #3d514f;
-  --port-json: #b99be8;
-  --port-number: #7eb2ff;
-  --port-record: #f48fb8;
-  --port-file: #f0c36b;
-  --port-directory: #66d4e8;
-  --port-resource: #c4a7ff;
+@media (prefers-color-scheme: dark) {
+  .flow {
+    --canvas-dot: #3d514f;
+    --port-json: #b99be8;
+    --port-number: #7eb2ff;
+    --port-record: #f48fb8;
+    --port-file: #f0c36b;
+    --port-directory: #66d4e8;
+    --port-resource: #c4a7ff;
+  }
 }
 .flow .react-flow__controls,
 .flow .react-flow__minimap {

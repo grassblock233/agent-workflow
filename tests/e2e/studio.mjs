@@ -58,8 +58,13 @@ try {
     await dialog.locator('.proj-path').filter({ hasText: name }).waitFor();
   };
 
+  await page.addInitScript(() => localStorage.setItem('weave.theme', 'light'));
+  await page.emulateMedia({ colorScheme: 'dark' });
+  const scheme = () => page.locator('html').evaluate((el) => getComputedStyle(el).colorScheme);
   await page.goto(url);
   await page.locator('.welcome').waitFor();
+  assert.equal(await scheme(), 'dark');
+  assert.equal(await page.getByLabel('外观主题').count(), 0);
   await button('新建工程').click();
   const create = page.getByRole('dialog', { name: '新建工程' });
   await create.waitFor();
@@ -70,6 +75,11 @@ try {
   await create.waitFor({ state: 'detached' });
   await page.waitForURL(/#project\/[^/]+\/workflow\/main/);
   await page.locator('.studio-shell').waitFor();
+  assert.equal(await nav('全局设置').count(), 0);
+  assert.equal(await page.locator('.studio-side-foot').count(), 0);
+  assert.equal(await scheme(), 'dark');
+  await page.emulateMedia({ colorScheme: 'light' });
+  assert.equal(await scheme(), 'light');
   await page.locator('.studio-tab').filter({ hasText: '主流程' }).waitFor();
   const projectId = page.url().match(/#project\/([^/]+)\//)[1];
 

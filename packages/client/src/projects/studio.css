@@ -184,15 +184,6 @@
   border-radius: 50%;
   background: var(--amber);
 }
-.studio-side-foot {
-  flex: none;
-  padding: 10px 12px 12px;
-  border-top: 1px solid var(--line);
-  color: var(--muted);
-  font-size: 11.5px;
-  line-height: 1.55;
-  overflow-wrap: anywhere;
-}
 .studio-main {
   flex: 1;
   min-width: 0;

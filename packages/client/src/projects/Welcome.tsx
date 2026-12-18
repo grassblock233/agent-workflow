@@ -9,7 +9,6 @@ import type {
 import { request } from '../api/index';
 import { projects } from '../api/projects';
 import Icon from '../primitives/Icon';
-import ThemePicker from '../theme/ThemePicker';
 import CreateProjectDialog from './CreateProjectDialog';
 import DirectoryDialog, { type SelectFailure } from './DirectoryDialog';
 import {
@@ -206,7 +205,6 @@ export default function Welcome({ onEnter }: Props) {
             织序 <small>WEAVE</small>
           </span>
         </div>
-        <ThemePicker />
       </header>
       <main className="welcome-shell">
         <section className="welcome-hero" aria-labelledby="welcome-title">

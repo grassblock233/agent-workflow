@@ -206,12 +206,6 @@ body {
   letter-spacing: 0.16em;
   color: var(--muted);
 }
-.welcome-top .theme-picker {
-  margin-left: auto;
-}
-.welcome-top .theme-picker select {
-  background: transparent;
-}
 .welcome-shell {
   width: min(1120px, calc(100% - clamp(32px, 8vw, 96px)));
   margin: 0 auto;
@@ -1075,12 +1069,6 @@ body {
   flex-wrap: wrap;
   align-items: center;
   gap: 8px;
-}
-.project-topbar .theme-picker {
-  margin-left: 0;
-}
-.project-topbar .theme-picker select {
-  background: var(--surface);
 }
 .project-workflowbar {
   flex: none;
