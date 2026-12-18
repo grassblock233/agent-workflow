@@ -9,7 +9,6 @@ import type {
 import { request } from '../api/index';
 import { projects } from '../api/projects';
 import Icon from '../primitives/Icon';
-import ThemePicker from '../theme/ThemePicker';
 import CreateProjectDialog from './CreateProjectDialog';
 import DirectoryDialog, { type SelectFailure } from './DirectoryDialog';
 import {
@@ -206,7 +205,6 @@ export default function Welcome({ onEnter }: Props) {
             织序 <small>WEAVE</small>
           </span>
         </div>
-        <ThemePicker />
       </header>
       <main className="welcome-shell">
         <section className="welcome-hero" aria-labelledby="welcome-title">
@@ -214,9 +212,6 @@ export default function Welcome({ onEnter }: Props) {
           <h1 id="welcome-title">
             织序 <span>Weave</span>
           </h1>
-          <p className="welcome-lede">
-            每个工程对应一个本地目录，工作流、角色与运行记录随目录保存。从空白或模板开始，也可以打开已有工程继续。
-          </p>
           <div className="welcome-actions">
             <button
               type="button"

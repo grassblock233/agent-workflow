@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState, type RefObject } from 'react';
-import type { Catalog, ProjectInfo } from '@weave/core/public';
+import type { Catalog, Kind, ProjectInfo } from '@weave/core/public';
 import { status, type NodeCatalog } from '../api/index';
 import type { ContextResource } from '../api/projects';
 import type { EditorActions, EditorState } from '../workflow/Editor';
@@ -49,6 +49,48 @@ type Props = {
   onReloadProject?: () => Promise<unknown> | unknown;
 };
 
+const nodeGroups: Record<Kind, string> = {
+  start: '基础',
+  end: '基础',
+  note: '基础',
+  agent: 'Agent',
+  context: '上下文池',
+  tool: '工具',
+  module: '模块',
+  subgraph: '流程控制',
+  call: '流程控制',
+  condition: '流程控制',
+  branch: '流程控制',
+  merge: '流程控制',
+  wait: '流程控制',
+  loop: '流程控制',
+  input: '输入与输出',
+  file: '输入与输出',
+  directory: '输入与输出',
+  result: '输入与输出',
+  text: '数据处理',
+  template: '数据处理',
+  concat: '数据处理',
+  extract: '数据处理',
+  question: '人工交互',
+  confirm: '人工交互',
+};
+
+function groupNodes(nodes: NodeCatalog['nodes'], query: string) {
+  const groups = new Map<string, { index: number; title: string; type: Kind }[]>();
+  for (const label of Object.values(nodeGroups)) groups.set(label, []);
+  nodes.forEach((node, index) => {
+    const label = nodeGroups[node.type] ?? '其他';
+    const title = titleFor(node);
+    if (![label, title, node.name, node.type].some((value) => value.toLowerCase().includes(query))) {
+      return;
+    }
+    if (!groups.has(label)) groups.set(label, []);
+    groups.get(label)!.push({ index, title, type: node.type });
+  });
+  return [...groups].filter(([, items]) => items.length > 0);
+}
+
 function NodesTab({
   types,
   state,
@@ -59,40 +101,63 @@ function NodesTab({
   actions?: EditorActions;
 }) {
   const [query, setQuery] = useState('');
+  const [folded, setFolded] = useState<string[]>([]);
+  const search = query.trim().toLowerCase();
+  const groups = useMemo(() => groupNodes(types?.nodes ?? [], search), [types?.nodes, search]);
   if (!types || !state || !actions) return <p className="proj-hint">节点目录尚未就绪，请稍候。</p>;
   const graph = state.graph;
   return (
     <div className="stack studio-card-stack">
       <div>
         <h3>添加节点</h3>
-        <input
-          type="search"
-          aria-label="搜索节点"
-          placeholder="搜索节点"
-          value={query}
-          onChange={(event) => setQuery(event.target.value)}
-        />
-        <small>拖入画布或点击添加。按住 Shift 框选，Ctrl / ⌘ 点选多个节点。</small>
+        <label className="proj-search">
+          <Icon name="search" size={14} />
+          <input
+            type="search"
+            aria-label="搜索节点"
+            placeholder="搜索节点或分类"
+            value={query}
+            onChange={(event) => setQuery(event.target.value)}
+          />
+        </label>
       </div>
-      <div className="studio-node-list">
-        {types.nodes.map((type, index) =>
-          (titleFor(type) + ' ' + type.name + ' ' + type.type)
-            .toLowerCase()
-            .includes(query.trim().toLowerCase()) ? (
-            <button
-              key={type.type + ':' + type.name}
-              type="button"
-              className="studio-node-item"
-              draggable
-              onDragStart={(event) => event.dataTransfer.setData('application/weave', String(index))}
-              onClick={() => actions.addNode(index)}
-            >
-              {titleFor(type)}
-              <small>{type.type}</small>
-            </button>
-          ) : null,
-        )}
-      </div>
+      {groups.length === 0 && <p className="proj-hint" role="status">未找到匹配的节点</p>}
+      {groups.map(([label, items]) => {
+        const expanded = !!search || !folded.includes(label);
+        return (
+          <section key={label} className="studio-node-group">
+            <h4>
+              <button
+                type="button"
+                disabled={!!search}
+                aria-expanded={expanded}
+                onClick={() => setFolded(expanded ? [...folded, label] : folded.filter((x) => x !== label))}
+              >
+                {!search && <Icon name={expanded ? 'chevron-down' : 'chevron-right'} size={12} />}
+                {label}
+                <span className="studio-count">{items.length}</span>
+              </button>
+            </h4>
+            {expanded && (
+              <div className="studio-node-list">
+                {items.map(({ index, title, type }) => (
+                  <button
+                    key={index}
+                    type="button"
+                    className="studio-node-item"
+                    draggable
+                    onDragStart={(event) => event.dataTransfer.setData('application/weave', String(index))}
+                    onClick={() => actions.addNode(index)}
+                  >
+                    {title}
+                    {type !== 'tool' && type !== 'module' && <small>{type}</small>}
+                  </button>
+                ))}
+              </div>
+            )}
+          </section>
+        );
+      })}
       <div className="studio-card-section">
         <h4>连接端口</h4>
         <LinkForm graph={graph} types={types} add={actions.addEdge} />

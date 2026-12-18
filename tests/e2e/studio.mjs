@@ -58,8 +58,13 @@ try {
     await dialog.locator('.proj-path').filter({ hasText: name }).waitFor();
   };
 
+  await page.addInitScript(() => localStorage.setItem('weave.theme', 'light'));
+  await page.emulateMedia({ colorScheme: 'dark' });
+  const scheme = () => page.locator('html').evaluate((el) => getComputedStyle(el).colorScheme);
   await page.goto(url);
   await page.locator('.welcome').waitFor();
+  assert.equal(await scheme(), 'dark');
+  assert.equal(await page.getByLabel('外观主题').count(), 0);
   await button('新建工程').click();
   const create = page.getByRole('dialog', { name: '新建工程' });
   await create.waitFor();
@@ -70,6 +75,11 @@ try {
   await create.waitFor({ state: 'detached' });
   await page.waitForURL(/#project\/[^/]+\/workflow\/main/);
   await page.locator('.studio-shell').waitFor();
+  assert.equal(await nav('全局设置').count(), 0);
+  assert.equal(await page.locator('.studio-side-foot').count(), 0);
+  assert.equal(await scheme(), 'dark');
+  await page.emulateMedia({ colorScheme: 'light' });
+  assert.equal(await scheme(), 'light');
   await page.locator('.studio-tab').filter({ hasText: '主流程' }).waitFor();
   const projectId = page.url().match(/#project\/([^/]+)\//)[1];
 
@@ -143,8 +153,24 @@ try {
 
   // 保存后撤销和重做仍可跨过保存点。
   await button('保存并运行').waitFor();
+  const canvas = page.locator('.flow:visible');
+  const beforeSave = await canvas.boundingBox();
+  assert.ok(beforeSave);
   await page.locator('button[title="保存当前工作流"]').click();
-  await page.getByText(/^已保存$/).waitFor();
+  const checkCanvasToast = async (message) => {
+    const toast = page.getByText(message, { exact: true });
+    await toast.waitFor();
+    assert.deepEqual(await canvas.boundingBox(), beforeSave);
+    const toastBox = await toast.boundingBox();
+    assert.ok(toastBox && toastBox.y >= beforeSave.y);
+    assert.ok(Math.abs(toastBox.x + toastBox.width / 2 - beforeSave.x - beforeSave.width / 2) < 1);
+    await toast.waitFor({ state: 'detached', timeout: 5000 });
+    assert.deepEqual(await canvas.boundingBox(), beforeSave);
+  };
+  await checkCanvasToast('画布已保存');
+  await button('工作流').click();
+  await page.getByRole('menuitem', { name: '校验当前工作流' }).click();
+  await checkCanvasToast('定义校验通过');
   assert.equal(await page.locator('.studio-tab').filter({ hasText: /\bv\d+\b/ }).count(), 0);
   await sidebarDot.waitFor({ state: 'detached' });
   await tabDot.waitFor({ state: 'detached' });
@@ -171,7 +197,7 @@ try {
     await page.getByText('你好，' + value + '！').waitFor();
   };
   await startRun('甲');
-  await nav('工作流').click();
+  await page.locator('.studio-workflow-link').filter({ hasText: '主流程' }).click();
   await page.locator('.studio-shell').waitFor();
   await page.locator('.studio-tab').filter({ hasText: '主流程' }).waitFor();
   await startRun('乙');
@@ -188,7 +214,7 @@ try {
   await page.getByText(/你好，[甲乙]！/).waitFor();
 
   // 节点与连线工具栏：复制、禁用、编辑、插入中转节点和断开均可撤销。
-  await nav('工作流').click();
+  await page.locator('.studio-workflow-link').filter({ hasText: '主流程' }).click();
   await page.locator('.studio-tab').filter({ hasText: '主流程' }).waitFor();
   assert.equal(await page.locator('.react-flow__node').count(), 3);
   assert.equal(await page.locator('.react-flow__edge').count(), 2);
@@ -205,6 +231,16 @@ try {
   await page.locator('.node-disabled').waitFor({ state: 'detached' });
   await page.locator('.react-flow__edge-path').first().click({ force: true });
   await page.locator('div.react-flow__edge-toolbar').waitFor();
+  const highlighted = page.locator('.react-flow__node .node-card.selected');
+  assert.equal(await highlighted.count(), 2);
+  assert.equal(await page.locator('.react-flow__node-toolbar').count(), 0);
+  await highlighted.first().click();
+  await page.locator('.react-flow__node-toolbar').waitFor();
+  assert.equal(await highlighted.count(), 1);
+  assert.equal(await page.locator('div.react-flow__edge-toolbar').count(), 0);
+  await page.locator('.react-flow__edge-path').first().click({ force: true });
+  await page.locator('div.react-flow__edge-toolbar').waitFor();
+  assert.equal(await page.locator('.react-flow__node-toolbar').count(), 0);
   await page.locator('div.react-flow__edge-toolbar').getByRole('button', { name: '编辑', exact: true }).click();
   const edgeDialog = page.getByRole('dialog', { name: '编辑连线' });
   await edgeDialog.waitFor();
@@ -276,7 +312,9 @@ try {
   await page.locator('button[aria-label="撤销"]').click();
 
   // 多标签：新建第二个工作流，草稿在标签切换后保留，可撤销/重做；放弃更改后关闭标签保留文件。
-  await page.locator('button[aria-label="新建工作流"]').click();
+  assert.equal(await page.locator('.studio-tabbar button[title="新建工作流"]').count(), 0);
+  await button('工作流').click();
+  await page.getByRole('menuitem', { name: '新建工作流' }).click();
   const newWorkflow = page.getByRole('dialog', { name: '新建工作流' });
   await newWorkflow.waitFor();
   await newWorkflow.locator('#proj-new-workflow-name').fill('旁路流程');
@@ -309,10 +347,38 @@ try {
   assert.equal(await page.locator('.studio-workflow-link').count(), 3); // 主流程 + 旁路流程 + 新建链接
 
   // 侧栏、右侧卡片与底部面板可收起并恢复。
-  await page.getByRole('button', { name: '仅显示图标', exact: true }).click();
+  const sidebarIcons = () =>
+    page.locator('.studio-sidebar .proj-brand-mark, .studio-sidebar .studio-nav-item > i')
+      .evaluateAll((icons) => icons.map((icon) => {
+        const { x, y, width, height } = icon.getBoundingClientRect();
+        return [x + width / 2, y + height / 2];
+      }));
+  const workflowGroup = button('工作流分组');
+  assert.equal(await workflowGroup.locator('.bi-diagram-3').count(), 1);
+  assert.equal(await page.locator('.studio-workflow-link .bi-diagram-3').count(), 2);
+  const originalUrl = page.url();
+  const openIcons = await sidebarIcons();
+  assert.equal(await workflowGroup.getAttribute('aria-expanded'), 'true');
+  const newLink = await page.locator('.studio-workflow-link.is-new').boundingBox();
+  assert.ok((await nav('模型库').boundingBox()).y >= newLink.y + newLink.height);
+  await workflowGroup.click();
+  assert.equal(await workflowGroup.getAttribute('aria-expanded'), 'false');
+  assert.equal(await page.locator('.studio-workflow-link').count(), 0);
+  assert.equal(page.url(), originalUrl);
+  const expandedIcons = await sidebarIcons();
+  assert.deepEqual(expandedIcons.slice(0, 3), openIcons.slice(0, 3));
+  assert.ok(expandedIcons[3][1] < openIcons[3][1]);
+  assert.equal(expandedIcons.length, 9);
+  await button('收起侧栏').click();
   await page.locator('.studio-sidebar[data-collapsed="true"]').waitFor();
-  await page.getByRole('button', { name: '展开侧栏（图标加文字）', exact: true }).click();
+  assert.deepEqual(await sidebarIcons(), expandedIcons);
+  await button('展开侧栏').click();
   await page.locator('.studio-sidebar[data-collapsed="false"]').waitFor();
+  assert.deepEqual(await sidebarIcons(), expandedIcons);
+  await button('收起侧栏').click();
+  await workflowGroup.click();
+  assert.deepEqual(await sidebarIcons(), openIcons);
+  assert.equal(page.url(), originalUrl);
   await page.getByRole('button', { name: '收起卡片', exact: true }).click();
   await page.getByRole('button', { name: '展开右侧卡片', exact: true }).click();
   await page.locator('#studio-card').waitFor();
@@ -362,7 +428,7 @@ try {
   await renameDraft(page, '待另存草稿');
   await renameDraft(peer, '已保存旁路');
   await peer.locator('button[title="保存当前工作流"]').click();
-  await peer.getByText(/^已保存$/).waitFor();
+  await peer.getByText(/^画布已保存$/).waitFor();
   await button('保存并运行').click();
   await page.getByText(/工作流已在其他窗口修改/).waitFor();
   assert.equal(await page.getByRole('dialog', { name: '运行工作流' }).count(), 0);

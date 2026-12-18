@@ -101,7 +101,7 @@ try {
   await rename.getByRole('button', { name: '确认重命名' }).click();
   await page.locator('.studio-tab').filter({ hasText: '主流程（已编辑）' }).waitFor();
   await page.locator('button[title="保存当前工作流"]').click();
-  await page.getByText(/^已保存$/).waitFor();
+  await page.getByText(/^画布已保存$/).waitFor();
   assert.equal(await page.locator('.studio-tab').filter({ hasText: /\bv\d+\b/ }).count(), 0);
   const saved = JSON.parse(await readFile(join(projA, '.weave', 'workflows', 'main.json'), 'utf8'));
   assert.equal(saved.versions.length, 1);

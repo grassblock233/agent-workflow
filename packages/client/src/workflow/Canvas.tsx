@@ -351,7 +351,7 @@ function View(props: Props) {
       selected: picked(n.id) || (!!chosen && [from(chosen), to(chosen)].includes(n.id)),
       disabled: n.config.disabled === true,
       multi: (props.selection?.length ?? 0) > 1,
-      actions: props.onNodeAction
+      actions: !chosen && props.onNodeAction
         ? {
             edit: () => props.onNodeAction!('edit', n.id),
             duplicate: () => props.onNodeAction!('duplicate', n.id),
