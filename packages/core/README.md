@@ -187,6 +187,6 @@ Agent 按连线授权获得 `memory_read` 或 `memory_write`。当相应操作�
 
 ## 能力库装配
 
-Core 通过 `Capabilities` 适配器装配 [@weave/skill](../skill/README.md)、[@weave/skill-filesystem](../skill-filesystem/README.md)、[@weave/tool-skill](../tool-skill/README.md)、[@weave/mcp-client](../mcp-client/README.md) 与 [@weave/mcp-manager](../mcp-manager/README.md)，并把窄接口作为 `Config.capabilities` 交给 Runtime。适配器按工程解析技能来源（工程受管、工程 `.agents`、自定义根、本机、用户和随包目录），为角色实例固定所需技能正文、资源清单与 MCP 工具描述；本机服务配置、凭据、自定义根和授权版本保存在工作区或本机状态。服务启动只加载配置索引，显式测试或启用才建立 MCP 连接；运行按实例获取业务连接引用，成员释放或运行结束释放连接。
+Core 通过 `Capabilities` 适配器装配 [@weave/skill](../skill/README.md)、[@weave/skill-filesystem](../skill-filesystem/README.md)、[@weave/tool-skill](../tool-skill/README.md)、[@weave/mcp-client](../mcp-client/README.md) 与 [@weave/mcp-manager](../mcp-manager/README.md)，并把窄接口作为 `Config.capabilities` 交给 Runtime。适配器按工程解析技能来源（工程受管、工程 `.agents`、自定义根、本机、用户和随包目录），在运行开始时固定所需技能正文、资源清单、MCP 工具描述与授权上限，并为角色实例从快照准备；本机服务配置、凭据、自定义根和授权版本保存在工作区或本机状态。服务启动只加载配置索引，显式测试或启用才建立 MCP 连接；运行按实例获取业务连接引用，成员释放或运行结束释放连接。
 
 技能管理、MCP 配置与凭据的接口和校验见[能力库 API](../../docs/backend/api.md#13-能力库技能与-mcp)，工作台交互见[能力库](../../docs/guides/workbench.md#63-能力库)。错误以 `SKILL_*`、`MCP_*`、`TARGET_CHANGED`、`TOOL_REVOKED` 等代码报告；凭据只写不回读，响应经统一脱敏过滤。

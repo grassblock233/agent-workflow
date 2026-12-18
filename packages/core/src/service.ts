@@ -143,6 +143,7 @@ export class Service {
   private pending = new Set<string>();
   private active = new Map<string, Promise<void>>();
   private stopping = false;
+  private externalWritesFrozen = false;
   private broken = new WeakSet<Job>();
   private shutdown = new AbortController();
   private runLeases = new Map<string, string>();
@@ -974,6 +975,7 @@ export class Service {
         readDocument: (workspaceId, ref) => this.documents.read(workspaceId, ref),
       });
       job.run = session.engine.create(graph, inputs);
+      this.capabilities.primeRun(job);
       this.persist(job, 'run.created');
       if (lease) this.runLeases.set(job.run.id, lease);
       this.db.afterCommit(() => {
@@ -1053,6 +1055,7 @@ export class Service {
       const session = this.build(next);
       session.rt.current();
       session.engine.restore(next.run);
+      this.capabilities.primeRun(next);
       this.persist(next, 'run.created');
       if (lease) this.runLeases.set(next.run.id, lease);
       this.db.afterCommit(() => {
@@ -1460,6 +1463,51 @@ export class Service {
     });
     return { id, deleted: true };
   }
+  /** Summary used by the desktop quit flow before stopping the Host. */
+  quitSummary() {
+    const projects = new Map<string, string | undefined>();
+    let activeRuns = 0;
+    let pausedRuns = 0;
+    let pendingApprovals = 0;
+    let pendingInteractions = 0;
+    let backgroundProcesses = 0;
+    for (const { job } of this.live.values()) {
+      if (terminal(job.run.status)) continue;
+      activeRuns++;
+      if (!projects.has(job.workspaceId)) {
+        const workspace = job.catalog.workspaces?.find((row) => row.id === job.workspaceId)?.value;
+        projects.set(job.workspaceId, workspace?.name);
+      }
+      if (job.run.status === 'paused' || job.run.status === 'pausing') pausedRuns++;
+      for (const interaction of Object.values(job.interactions)) {
+        if (interaction.status !== 'Pending') continue;
+        pendingInteractions++;
+        if (interaction.kind === 'shell_approval') pendingApprovals++;
+      }
+      for (const operation of Object.values(job.operations)) {
+        if (operation.kind !== 'shell' || !operation.intent?.background) continue;
+        if (!operation.exit?.confirmed) backgroundProcesses++;
+      }
+    }
+    return {
+      activeRuns,
+      pausedRuns,
+      pendingApprovals,
+      pendingInteractions,
+      backgroundProcesses,
+      projects: [...projects].map(([projectId, name]) => ({ projectId, ...(name ? { name } : {}) })),
+    };
+  }
+
+  /** Stop accepting new external writes while the desktop quit confirmation is open. */
+  freezeExternalWrites(frozen = true) {
+    this.externalWritesFrozen = frozen;
+  }
+
+  externalWritesAccepted() {
+    return !this.externalWritesFrozen;
+  }
+
   async close() {
     this.stopping = true;
     this.events.close();

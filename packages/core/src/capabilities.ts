@@ -90,6 +90,7 @@ type StoredMcpState = {
   configVersion?: number;
   configGeneration?: number;
   credentialVersions?: Record<string, number>;
+  readOnlyAllowedBaseline?: boolean;
   tools: StoredMcpTool[];
   diagnostics: SkillDiagnostic[];
 };
@@ -99,6 +100,43 @@ type StoredCapabilities = {
   baseSystemPrompt?: string;
   skills?: StoredSkillState;
   mcp?: StoredMcpState[];
+};
+
+type RunSkillSnapshot = {
+  source: SkillSource;
+  id: string;
+  skillKey: string;
+  meta: SkillMeta;
+  digest: string;
+  content: string;
+  files: StoredSkill['files'];
+  resources: StoredSkill['resources'];
+  texts: Record<string, string>;
+  skillRevision?: string;
+};
+type RunMcpToolSnapshot = {
+  rawName: string;
+  description: string;
+  inputSchema: Record<string, unknown>;
+  digest: string;
+  grantBaseline: Policy;
+};
+type RunMcpSnapshot = {
+  serverId: string;
+  connectionId: string;
+  targetDigest: string;
+  catalogRevision?: string;
+  configVersion?: number;
+  configGeneration?: number;
+  credentialVersions?: Record<string, number>;
+  readOnlyAllowed: boolean;
+  tools: RunMcpToolSnapshot[];
+};
+type RunCapabilitySnapshot = {
+  version: 1;
+  catalogRevision?: string;
+  skills: Record<string, RunSkillSnapshot>;
+  mcp: Record<string, RunMcpSnapshot>;
 };
 
 function mirrorCapabilityTexts(caps: StoredCapabilities): string[] {
@@ -134,11 +172,22 @@ function washCapabilityStrings(value: unknown, texts: string[]): unknown {
 export function mirrorCapabilityJob<T>(job: T): T {
   const source = job as unknown as {
     agents?: Record<string, { capabilities?: StoredCapabilities; definition?: AgentDefinition }>;
+    capabilities?: Record<string, unknown>;
     trace?: unknown;
   };
   if (!source.agents) return job;
   const allTexts = new Set<string>();
   let changed = false;
+  const jobCaps = source.capabilities as
+    | { snapshot?: RunCapabilitySnapshot; [key: string]: unknown }
+    | undefined;
+  if (jobCaps?.snapshot?.version === 1) {
+    changed = true;
+    for (const skill of Object.values(jobCaps.snapshot.skills)) {
+      if (skill.content.length >= 16) allTexts.add(skill.content);
+      for (const text of Object.values(skill.texts ?? {})) if (text.length >= 16) allTexts.add(text);
+    }
+  }
   const agents: Record<string, unknown> = {};
   for (const [id, agent] of Object.entries(source.agents)) {
     const caps = agent.capabilities;
@@ -214,9 +263,59 @@ export function mirrorCapabilityJob<T>(job: T): T {
   }
   if (!changed) return job;
   const texts = [...allTexts];
+  let sanitizedCapabilities: Record<string, unknown> | undefined;
+  if (jobCaps) {
+    sanitizedCapabilities = { ...jobCaps };
+    if (jobCaps.snapshot?.version === 1) {
+      const snapshot = jobCaps.snapshot;
+      sanitizedCapabilities.snapshot = {
+        version: 1,
+        ...(snapshot.catalogRevision !== undefined ? { catalogRevision: snapshot.catalogRevision } : {}),
+        skills: Object.fromEntries(
+          Object.entries(snapshot.skills).map(([key, skill]) => [
+            key,
+            {
+              source: skill.source,
+              id: skill.id,
+              skillKey: skill.skillKey,
+              meta: skill.meta,
+              digest: skill.digest,
+              files: skill.files,
+              resources: skill.resources,
+              ...(skill.skillRevision !== undefined ? { skillRevision: skill.skillRevision } : {}),
+            },
+          ]),
+        ),
+        mcp: Object.fromEntries(
+          Object.entries(snapshot.mcp).map(([serverId, entry]) => [
+            serverId,
+            {
+              serverId: entry.serverId,
+              connectionId: entry.connectionId,
+              targetDigest: entry.targetDigest,
+              ...(entry.catalogRevision !== undefined ? { catalogRevision: entry.catalogRevision } : {}),
+              ...(entry.configVersion !== undefined ? { configVersion: entry.configVersion } : {}),
+              ...(entry.configGeneration !== undefined ? { configGeneration: entry.configGeneration } : {}),
+              ...(entry.credentialVersions !== undefined
+                ? { credentialVersions: entry.credentialVersions }
+                : {}),
+              readOnlyAllowed: entry.readOnlyAllowed,
+              tools: entry.tools.map(({ rawName, digest, grantBaseline }) => ({
+                rawName,
+                digest,
+                grantBaseline,
+              })),
+            },
+          ]),
+        ),
+      };
+    }
+    sanitizedCapabilities = washCapabilityStrings(sanitizedCapabilities, texts) as Record<string, unknown>;
+  }
   return {
     ...(job as Record<string, unknown>),
     agents,
+    ...(sanitizedCapabilities ? { capabilities: sanitizedCapabilities } : {}),
     ...(source.trace !== undefined ? { trace: washCapabilityStrings(source.trace, texts) } : {}),
   } as T;
 }
@@ -248,6 +347,7 @@ export class Capabilities implements CapabilityHost {
   private readonly providers = new Map<string, ProviderState>();
   private readonly writers = new Map<string, ManagedSkillWriter>();
   private readonly leases = new Map<string, import('@weave/mcp-manager').McpLease>();
+  private readonly snapshotPromises = new Map<string, Promise<RunCapabilitySnapshot | undefined>>();
   private rootConfig: SkillRootConfig;
   private readonly options: CapabilitiesOptions;
   private readonly operations = new Map<
@@ -762,6 +862,48 @@ export class Capabilities implements CapabilityHost {
         diagnostics.push({ code: 'SKILL_DISABLED', message: 'skill is disabled', source: binding.source, id: binding.id });
         continue;
       }
+      const snapshotSkill = this.runSnapshot(context)?.skills?.[
+        this.snapshotSkillKey(binding.source, binding.id)
+      ];
+      if (snapshotSkill) {
+        if ((binding.mode === 'manual' || selected) && !snapshotSkill.meta.userInvocable) {
+          if (required || selected) throw Error('SKILL_NOT_USER_INVOCABLE ' + binding.id);
+          diagnostics.push({ code: 'SKILL_NOT_USER_INVOCABLE', message: 'skill is not user invocable', source: snapshotSkill.source, id: snapshotSkill.id });
+          continue;
+        }
+        if ((binding.mode === 'auto' || binding.mode === 'always') && !snapshotSkill.meta.modelInvocable) {
+          if (required) throw Error('SKILL_NOT_MODEL_INVOCABLE ' + binding.id);
+          diagnostics.push({ code: 'SKILL_NOT_MODEL_INVOCABLE', message: 'skill is not model invocable', source: snapshotSkill.source, id: snapshotSkill.id });
+          continue;
+        }
+        if (!modelTools && binding.mode === 'auto') {
+          if (required) throw Error('TOOLS_NOT_SUPPORTED ' + binding.id);
+          diagnostics.push({ code: 'SKILL_TOOLS_NOT_SUPPORTED', message: 'model has no tool support', source: snapshotSkill.source, id: snapshotSkill.id });
+          continue;
+        }
+        if (binding.mode === 'manual' && required && !selected)
+          throw Error('SKILL_SELECTION_REQUIRED ' + snapshotSkill.id);
+        const entry: StoredSkill = {
+          source: snapshotSkill.source,
+          id: snapshotSkill.id,
+          mode: binding.mode,
+          required,
+          selected,
+          skillKey: snapshotSkill.skillKey,
+          meta: snapshotSkill.meta,
+          digest: snapshotSkill.digest,
+          content: snapshotSkill.content,
+          files: snapshotSkill.files.map((file) => ({ ...file })),
+          resources: snapshotSkill.resources.map((file) => ({ ...file })),
+          texts: { ...snapshotSkill.texts },
+          ...(snapshotSkill.skillRevision !== undefined
+            ? { skillRevision: snapshotSkill.skillRevision }
+            : {}),
+        };
+        bound.push(entry);
+        if (binding.mode === 'always' || selected) loaded.push(entry.skillKey);
+        continue;
+      }
       const resolution = await registry.resolve({ source: binding.source as SkillSource, id: binding.id });
       if (!resolution.ok) {
         const diagnostic = resolution.diagnostics[0] ?? { code: 'SKILL_NOT_FOUND', message: 'skill not found' };
@@ -821,7 +963,13 @@ export class Capabilities implements CapabilityHost {
       if (ids.has(entry.id)) throw Error('SKILL_DUPLICATE_BINDING ' + entry.id);
       ids.add(entry.id);
     }
-    return { bound, loaded, diagnostics, catalogRevision: (await registry.list()).revision, modelTools };
+    return {
+      bound,
+      loaded,
+      diagnostics,
+      catalogRevision: this.runSnapshot(context)?.catalogRevision ?? (await registry.list()).revision,
+      modelTools,
+    };
   }
 
   private async mcpCatalogFor(connectionId: string, context: CapabilityPrepareContext) {
@@ -881,43 +1029,65 @@ export class Capabilities implements CapabilityHost {
         states.push({ serverId: binding.serverId, connectionId: resolved.connectionId, targetDigest: fingerprint, tools: [], diagnostics: [{ code: 'TARGET_CHANGED', message: 'workspace binding target does not match local configuration' }] });
         continue;
       }
+      const snapshot = this.runSnapshot(context)?.mcp?.[binding.serverId];
+      const snapshotMatches =
+        !!snapshot &&
+        snapshot.connectionId === resolved.connectionId &&
+        snapshot.targetDigest === fingerprint;
+      const exception = (workspace.readOnlyMcpExceptions ?? []).some(
+        (entry) => entry.serverId === binding.serverId && entry.targetDigest === fingerprint,
+      );
+      const readOnlyAllowedNow = workspace.write !== false || exception;
+      const readOnlyAllowed = snapshotMatches
+        ? snapshot.readOnlyAllowed && readOnlyAllowedNow
+        : readOnlyAllowedNow;
       if (!modelTools) {
         if (required) throw Error('TOOLS_NOT_SUPPORTED ' + binding.serverId);
         diagnostics.push({ code: 'MCP_TOOLS_NOT_SUPPORTED', message: 'model has no tool support' });
-        states.push({ serverId: binding.serverId, connectionId: resolved.connectionId, targetDigest: fingerprint, tools: [], diagnostics });
+        states.push({ serverId: binding.serverId, connectionId: resolved.connectionId, targetDigest: fingerprint, readOnlyAllowedBaseline: readOnlyAllowed, tools: [], diagnostics });
         continue;
       }
-      if (workspace.write === false) {
-        const exception = (workspace.readOnlyMcpExceptions ?? []).some(
-          (entry) => entry.serverId === binding.serverId && entry.targetDigest === fingerprint,
-        );
-        if (!exception && required) throw Error('MCP_FORBIDDEN ' + binding.serverId);
-        if (!exception) {
-          states.push({ serverId: binding.serverId, connectionId: resolved.connectionId, targetDigest: fingerprint, tools: [], diagnostics: [{ code: 'MCP_FORBIDDEN', message: 'read-only workspace does not allow external MCP calls' }] });
-          continue;
-        }
+      if (!readOnlyAllowed) {
+        if (required) throw Error('MCP_FORBIDDEN ' + binding.serverId);
+        states.push({ serverId: binding.serverId, connectionId: resolved.connectionId, targetDigest: fingerprint, readOnlyAllowedBaseline: false, tools: [], diagnostics: [{ code: 'MCP_FORBIDDEN', message: 'read-only workspace does not allow external MCP calls' }] });
+        continue;
       }
       let catalog: McpToolCatalog;
-      try {
-        catalog = await this.mcpCatalogFor(resolved.connectionId, context);
-      } catch (error) {
-        const code =
-          (error as { code?: string }).code ??
-          (error instanceof Error
-            ? error.message.match(/^[A-Z_]{3,}/)?.[0]
-            : undefined) ??
-          'MCP_UNAVAILABLE';
-        if (required) throw Error(code + ' ' + binding.serverId);
-        diagnostics.push({ code, message: error instanceof Error ? error.message : String(error), source: binding.serverId });
-        states.push({ serverId: binding.serverId, connectionId: resolved.connectionId, targetDigest: fingerprint, tools: [], diagnostics });
-        continue;
-      }
-      if (!catalog.complete) {
-        const incomplete = { code: 'MCP_CATALOG_INCOMPLETE', message: 'MCP tool catalog is incomplete', source: binding.serverId };
-        if (required) throw Error('MCP_CATALOG_INCOMPLETE ' + binding.serverId);
-        diagnostics.push(incomplete);
-        states.push({ serverId: binding.serverId, connectionId: resolved.connectionId, targetDigest: fingerprint, catalogRevision: catalog.revision, tools: [], diagnostics });
-        continue;
+      let snapshotTools: RunMcpToolSnapshot[] | undefined;
+      if (snapshotMatches && snapshot) {
+        snapshotTools = snapshot.tools;
+        catalog = {
+          revision: snapshot.catalogRevision ?? '',
+          complete: true,
+          tools: snapshotTools.map((tool) => ({
+            rawName: tool.rawName,
+            description: tool.description,
+            inputSchema: tool.inputSchema,
+            digest: tool.digest,
+          })),
+        } as unknown as McpToolCatalog;
+      } else {
+        try {
+          catalog = await this.mcpCatalogFor(resolved.connectionId, context);
+        } catch (error) {
+          const code =
+            (error as { code?: string }).code ??
+            (error instanceof Error
+              ? error.message.match(/^[A-Z_]{3,}/)?.[0]
+              : undefined) ??
+            'MCP_UNAVAILABLE';
+          if (required) throw Error(code + ' ' + binding.serverId);
+          diagnostics.push({ code, message: error instanceof Error ? error.message : String(error), source: binding.serverId });
+          states.push({ serverId: binding.serverId, connectionId: resolved.connectionId, targetDigest: fingerprint, readOnlyAllowedBaseline: readOnlyAllowed, tools: [], diagnostics });
+          continue;
+        }
+        if (!catalog.complete) {
+          const incomplete = { code: 'MCP_CATALOG_INCOMPLETE', message: 'MCP tool catalog is incomplete', source: binding.serverId };
+          if (required) throw Error('MCP_CATALOG_INCOMPLETE ' + binding.serverId);
+          diagnostics.push(incomplete);
+          states.push({ serverId: binding.serverId, connectionId: resolved.connectionId, targetDigest: fingerprint, catalogRevision: catalog.revision, readOnlyAllowedBaseline: readOnlyAllowed, tools: [], diagnostics });
+          continue;
+        }
       }
       const loading: 'direct' | 'on-demand' =
         binding.loading ?? (config.toolLoading === 'on-demand' ? 'on-demand' : 'direct');
@@ -936,7 +1106,11 @@ export class Capabilities implements CapabilityHost {
           diagnostics.push({ code: 'MCP_TOOL_NOT_FOUND', message: 'tool is not present in the catalog', source: binding.serverId, id: rawName });
           continue;
         }
-        const grant = workspace.mcpGrants?.[binding.serverId]?.[rawName] ?? 'deny';
+        const currentGrant = workspace.mcpGrants?.[binding.serverId]?.[rawName] ?? 'deny';
+        const baseGrant = snapshotTools
+          ? (snapshotTools.find((tool) => tool.rawName === rawName)?.grantBaseline ?? 'deny')
+          : currentGrant;
+        const grant = snapshotTools ? stricterPolicy(baseGrant, currentGrant) : currentGrant;
         if (grant === 'deny') {
           if (required) throw Error('MCP_FORBIDDEN ' + binding.serverId + '/' + rawName);
           diagnostics.push({ code: 'MCP_FORBIDDEN', message: 'tool is not granted in this workspace', source: binding.serverId, id: rawName });
@@ -965,7 +1139,7 @@ export class Capabilities implements CapabilityHost {
           loading,
           required,
           loaded: loading === 'direct',
-          grantBaseline: grant,
+          grantBaseline: baseGrant,
         });
       }
       if (unsupported && required) throw Error('MCP_TOOL_NAME_CONFLICT ' + binding.serverId);
@@ -973,15 +1147,219 @@ export class Capabilities implements CapabilityHost {
         serverId: binding.serverId,
         connectionId: resolved.connectionId,
         targetDigest: fingerprint,
-        catalogRevision: catalog.revision,
-        configVersion: config.version,
-        configGeneration: this.mcp.status(resolved.connectionId)?.configGeneration,
-        credentialVersions: this.mcpCredentialVersions(config.transport),
+        catalogRevision: snapshotMatches && snapshot ? snapshot.catalogRevision : catalog.revision,
+        configVersion: snapshotMatches && snapshot ? (snapshot.configVersion ?? config.version) : config.version,
+        configGeneration:
+          snapshotMatches && snapshot
+            ? snapshot.configGeneration
+            : this.mcp.status(resolved.connectionId)?.configGeneration,
+        credentialVersions:
+          snapshotMatches && snapshot
+            ? snapshot.credentialVersions
+            : this.mcpCredentialVersions(config.transport),
+        readOnlyAllowedBaseline: readOnlyAllowed,
         tools,
         diagnostics,
       });
     }
     return states;
+  }
+
+  private snapshotSkillKey(source: string, id: string) {
+    return source + '|' + id;
+  }
+
+  private setRunSnapshot(job: CapabilityPrepareContext['job'], snapshot: RunCapabilitySnapshot) {
+    const capabilities = (job.capabilities ??= {}) as Record<string, unknown>;
+    capabilities.snapshot = snapshot;
+  }
+
+  private runSnapshot(context: CapabilityPrepareContext): RunCapabilitySnapshot | undefined {
+    const snapshot = context.job.capabilities?.snapshot as RunCapabilitySnapshot | undefined;
+    return snapshot?.version === 1 ? snapshot : undefined;
+  }
+
+  private jobDefinitions(job: CapabilityPrepareContext['job']): AgentDefinition[] {
+    const definitions: AgentDefinition[] = [];
+    for (const row of job.catalog['agent-templates'] ?? []) definitions.push(row.value);
+    const visit = (graph: unknown) => {
+      if (!graph || typeof graph !== 'object') return;
+      for (const node of (graph as { nodes?: unknown[] }).nodes ?? []) {
+        const config = (node as { config?: Record<string, unknown> })?.config;
+        if (config?.definition) definitions.push(config.definition as AgentDefinition);
+        if (config?.graph) visit(config.graph);
+      }
+    };
+    visit(job.workflow?.graph);
+    return definitions;
+  }
+
+  private jobHasCapabilityBindings(job: CapabilityPrepareContext['job']) {
+    return this.jobDefinitions(job).some((definition) => definition.skills?.length || definition.mcp?.length);
+  }
+
+  /** Build the fixed capability snapshot a run keeps for all later instances. */
+  private async buildRunSnapshot(
+    job: CapabilityPrepareContext['job'],
+    workspace: Workspace,
+  ): Promise<RunCapabilitySnapshot | undefined> {
+    const definitions = this.jobDefinitions(job);
+    const skillBindings = new Map<string, { source: string; id: string }>();
+    const mcpBindings = new Map<string, { serverId: string; tools: Set<string> }>();
+    for (const definition of definitions) {
+      for (const binding of definition.skills ?? []) {
+        if (binding.source && binding.id)
+          skillBindings.set(this.snapshotSkillKey(binding.source, binding.id), {
+            source: binding.source,
+            id: binding.id,
+          });
+      }
+      for (const binding of definition.mcp ?? []) {
+        const entry = mcpBindings.get(binding.serverId) ?? {
+          serverId: binding.serverId,
+          tools: new Set<string>(),
+        };
+        for (const tool of binding.tools ?? []) entry.tools.add(tool);
+        mcpBindings.set(binding.serverId, entry);
+      }
+    }
+    if (!skillBindings.size && !mcpBindings.size) return undefined;
+    const state = this.providerState(job.workspaceId);
+    await state.provider.refresh();
+    const { SkillRegistry } = await import('@weave/skill');
+    const registry = new SkillRegistry([state.provider]);
+    const skills: Record<string, RunSkillSnapshot> = {};
+    for (const [key, binding] of skillBindings) {
+      try {
+        const resolution = await registry.resolve({
+          source: binding.source as SkillSource,
+          id: binding.id,
+        });
+        if (!resolution.ok) continue;
+        const skill = resolution.skill;
+        const texts: Record<string, string> = {};
+        for (const resource of skill.resources) {
+          if (resource.binary) continue;
+          try {
+            const read = await state.provider.readResource(skill, resource.path);
+            if (read && !read.binary) texts[resource.path] = read.text;
+          } catch {
+            // Unreadable resources stay listed without text.
+          }
+        }
+        skills[key] = {
+          source: skill.source,
+          id: skill.id,
+          skillKey: skill.skillKey,
+          meta: skill.meta,
+          digest: skill.digest,
+          content: skill.content,
+          files: skill.files.map((file) => ({ ...file })),
+          resources: skill.resources.map((file) => ({ ...file })),
+          texts,
+          ...(resolution.catalogRevision !== undefined
+            ? { skillRevision: resolution.catalogRevision }
+            : {}),
+        };
+      } catch {
+        // Missing skills are reported by prepare when they are actually required.
+      }
+    }
+    const mcp: Record<string, RunMcpSnapshot> = {};
+    for (const [serverId, requested] of mcpBindings) {
+      const resolved = workspace.mcpBindings?.[serverId];
+      if (!resolved) continue;
+      const config = this.mcp.config(resolved.connectionId);
+      if (!config) continue;
+      const fingerprint = targetFingerprint(config);
+      if (resolved.targetDigest !== fingerprint) continue;
+      const exception = (workspace.readOnlyMcpExceptions ?? []).some(
+        (entry) => entry.serverId === serverId && entry.targetDigest === fingerprint,
+      );
+      const readOnlyAllowed = workspace.write !== false || exception;
+      const base = {
+        serverId,
+        connectionId: resolved.connectionId,
+        targetDigest: fingerprint,
+        configVersion: config.version,
+        configGeneration: this.mcp.status(resolved.connectionId)?.configGeneration,
+        credentialVersions: this.mcpCredentialVersions(config.transport),
+        readOnlyAllowed,
+      } satisfies Omit<RunMcpSnapshot, 'tools'>;
+      if (!config.enabled || !readOnlyAllowed) {
+        mcp[serverId] = { ...base, tools: [] };
+        continue;
+      }
+      try {
+        const catalog = await this.mcpCatalogFor(resolved.connectionId, {
+          readOnly: false,
+          workspaceId: job.workspaceId,
+          runId: job.run?.id ?? 'snapshot',
+        } as CapabilityPrepareContext);
+        const tools: RunMcpToolSnapshot[] = [];
+        for (const rawName of requested.tools) {
+          const descriptor = catalog.tools.find((tool) => tool.rawName === rawName);
+          if (!descriptor) continue;
+          const grant = workspace.mcpGrants?.[serverId]?.[rawName] ?? 'deny';
+          tools.push({
+            rawName,
+            description: descriptor.description,
+            inputSchema: structuredClone(descriptor.inputSchema),
+            digest: descriptor.digest,
+            grantBaseline: readOnlyAllowed ? grant : 'deny',
+          });
+        }
+        mcp[serverId] = { ...base, catalogRevision: catalog.revision, tools };
+      } catch {
+        // Leave the server out; prepare falls back to current resolution and reports failures.
+      }
+    }
+    let catalogRevision: string | undefined;
+    try {
+      catalogRevision = (await registry.list()).revision;
+    } catch {
+      catalogRevision = undefined;
+    }
+    return { version: 1, ...(catalogRevision !== undefined ? { catalogRevision } : {}), skills, mcp };
+  }
+
+  /** Begin resolving the run's fixed capabilities before the first node runs. */
+  primeRun(job: CapabilityPrepareContext['job']) {
+    if ((job.capabilities?.snapshot as RunCapabilitySnapshot | undefined)?.version === 1) return;
+    if (job.capabilities?.snapshot) return;
+    if (!this.jobHasCapabilityBindings(job)) return;
+    const runId = job.run?.id;
+    if (!runId || this.snapshotPromises.has(runId)) return;
+    let workspace: Workspace;
+    try {
+      workspace = this.options.workspace(job.workspaceId);
+    } catch {
+      return;
+    }
+    const promise = this.buildRunSnapshot(job, workspace)
+      .then((snapshot) => {
+        if (snapshot && !job.capabilities?.snapshot) this.setRunSnapshot(job, snapshot);
+        return snapshot;
+      })
+      .catch(() => undefined)
+      .finally(() => {
+        this.snapshotPromises.delete(runId);
+      });
+    this.snapshotPromises.set(runId, promise);
+  }
+
+  private async ensureRunSnapshot(
+    context: CapabilityPrepareContext,
+  ): Promise<RunCapabilitySnapshot | undefined> {
+    const existing = this.runSnapshot(context);
+    if (existing) return existing;
+    const runId = context.job.run?.id;
+    const pending = runId ? this.snapshotPromises.get(runId) : undefined;
+    const snapshot = pending
+      ? await pending
+      : await this.buildRunSnapshot(context.job, context.workspace);
+    if (snapshot && !context.job.capabilities?.snapshot) this.setRunSnapshot(context.job, snapshot);
+    return snapshot;
   }
 
   async preflight(
@@ -1036,6 +1414,7 @@ export class Capabilities implements CapabilityHost {
     if (!def.skills?.length && !def.mcp?.length) return undefined;
     const model = this.modelInfo(context);
     const workspace = context.workspace;
+    if (!context.readOnly) await this.ensureRunSnapshot(context);
     const skills = await this.prepareSkills(context, workspace, model.tools);
     const mcp = await this.prepareMcp(context, workspace, model.tools);
     const capabilities: StoredCapabilities = {
@@ -1137,12 +1516,15 @@ export class Capabilities implements CapabilityHost {
       return 'deny';
     const config = this.mcp.config(entry.connectionId);
     if (!config?.enabled || targetFingerprint(config) !== entry.targetDigest) return 'deny';
-    if (workspace.write === false) {
-      const exception = (workspace.readOnlyMcpExceptions ?? []).some(
-        (item) => item.serverId === entry.serverId && item.targetDigest === entry.targetDigest,
-      );
-      if (!exception) return 'deny';
-    }
+    const exception = (workspace.readOnlyMcpExceptions ?? []).some(
+      (item) => item.serverId === entry.serverId && item.targetDigest === entry.targetDigest,
+    );
+    const readOnlyAllowedNow = workspace.write !== false || exception;
+    const readOnlyAllowed =
+      entry.readOnlyAllowedBaseline === undefined
+        ? readOnlyAllowedNow
+        : entry.readOnlyAllowedBaseline && readOnlyAllowedNow;
+    if (!readOnlyAllowed) return 'deny';
     const current = workspace.mcpGrants?.[entry.serverId]?.[tool.rawName] ?? 'deny';
     return stricterPolicy(tool.grantBaseline, current);
   }
