@@ -5,7 +5,6 @@ import {
   useRef,
   useState,
   type KeyboardEvent as ReactKeyboardEvent,
-  type MouseEvent as ReactMouseEvent,
 } from 'react';
 import type { Catalog, ProjectInfo, Resource, Workflow } from '@weave/core/public';
 import { api, type NodeCatalog } from '../api/index';
@@ -429,10 +428,6 @@ export default function ProjectShell({ projectId, workflowId, view, runId, onNav
     setNameDialog('create');
   }
 
-  function handleNewWorkflow(event: ReactMouseEvent<HTMLButtonElement>, trigger?: HTMLElement | null) {
-    openNewWorkflow(trigger ?? event.currentTarget);
-  }
-
   async function createWorkflow(name: string) {
     const resource = await projects.createWorkflow(projectId, { value: { name, graph: blank() } });
     setProject((current) =>
@@ -712,7 +707,7 @@ export default function ProjectShell({ projectId, workflowId, view, runId, onNav
               <button
                 type="button"
                 className="studio-workflow-link is-new"
-                onClick={(event) => handleNewWorkflow(event)}
+                onClick={(event) => openNewWorkflow(event.currentTarget)}
               >
                 <Icon name="plus-lg" size={12} />
                 <span className="studio-workflow-name">新建工作流</span>
@@ -813,44 +808,10 @@ export default function ProjectShell({ projectId, workflowId, view, runId, onNav
                     aria-expanded={menuOpen}
                     onClick={() => setMenuOpen((open) => !open)}
                   >
-                    <Icon name="list" size={14} /> 工作流菜单 <Icon name="chevron-down" size={11} />
+                    <Icon name="list" size={14} /> 菜单 <Icon name="chevron-down" size={11} />
                   </button>
                   {menuOpen && (
-                    <div className="studio-menu" role="menu" aria-label="工作流菜单">
-                      <div className="studio-menu-label">打开工作流</div>
-                      {project.workflows.map((workflow) => {
-                        const open = openTabs.includes(workflow.id);
-                        const active = workflow.id === activeId;
-                        const name = editorStates[workflow.id]?.draft.name ?? workflow.value.name;
-                        return (
-                          <button
-                            key={workflow.id}
-                            type="button"
-                            role="menuitem"
-                            className={'studio-menu-item' + (active ? ' is-active' : '')}
-                            onClick={() => {
-                              setMenuOpen(false);
-                              openWorkflow(workflow.id);
-                            }}
-                          >
-                            <Icon name={active ? 'check-lg' : 'diagram-3'} size={13} />
-                            <span>{name}</span>
-                            {!open && <small>未打开</small>}
-                          </button>
-                        );
-                      })}
-                      <div className="studio-menu-sep" role="separator" />
-                      <button
-                        type="button"
-                        role="menuitem"
-                        className="studio-menu-item"
-                        onClick={(event) => {
-                          setMenuOpen(false);
-                          handleNewWorkflow(event, menuButton.current);
-                        }}
-                      >
-                        <Icon name="plus-lg" size={13} /> 新建工作流
-                      </button>
+                    <div className="studio-menu" role="menu" aria-label="菜单">
                       <button
                         type="button"
                         role="menuitem"
@@ -1134,7 +1095,7 @@ export default function ProjectShell({ projectId, workflowId, view, runId, onNav
                         </h2>
                         <p>
                           {project.workflows.length
-                            ? '从左侧“工作流”列表或顶部“工作流菜单”打开一个标签；关闭标签不会删除工作流文件。'
+                            ? '从左侧“工作流”列表打开一个标签；关闭标签不会删除工作流文件。'
                             : '新建一个空白工作流，然后在画布中添加节点并保存。'}
                         </p>
                         <div className="studio-state-actions">
@@ -1150,7 +1111,7 @@ export default function ProjectShell({ projectId, workflowId, view, runId, onNav
                           <button
                             type="button"
                             className="proj-btn primary"
-                            onClick={(event) => handleNewWorkflow(event)}
+                            onClick={(event) => openNewWorkflow(event.currentTarget)}
                           >
                             <Icon name="plus-lg" size={14} /> 新建工作流
                           </button>
