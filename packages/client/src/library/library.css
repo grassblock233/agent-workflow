@@ -412,6 +412,9 @@
 .lib-form-row .proj-field {
   flex: 1 1 240px;
 }
+.lib-move-actions {
+  margin-top: 12px;
+}
 .lib-grant-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(170px, 1fr));

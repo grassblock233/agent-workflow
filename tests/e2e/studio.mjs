@@ -248,7 +248,7 @@ try {
     assert.deepEqual(await canvas.boundingBox(), beforeSave);
   };
   await checkCanvasToast('画布已保存');
-  await button('工作流').click();
+  await button('工作流菜单').click();
   assert.equal(await page.getByRole('menuitem', { name: '封装为模块' }).count(), 0);
   await page.getByRole('menuitem', { name: '校验当前工作流' }).click();
   await checkCanvasToast('定义校验通过');
@@ -433,7 +433,7 @@ try {
 
   // 多标签：新建第二个工作流，草稿在标签切换后保留，可撤销/重做；放弃更改后关闭标签保留文件。
   assert.equal(await page.locator('.studio-tabbar button[title="新建工作流"]').count(), 0);
-  await button('工作流').click();
+  await button('工作流菜单').click();
   await page.getByRole('menuitem', { name: '新建工作流' }).click();
   const newWorkflow = page.getByRole('dialog', { name: '新建工作流' });
   await newWorkflow.waitFor();
@@ -441,7 +441,7 @@ try {
   await newWorkflow.getByRole('button', { name: '创建工作流', exact: true }).click();
   await newWorkflow.waitFor({ state: 'detached' });
   await page.locator('.studio-tab').filter({ hasText: '旁路流程' }).waitFor();
-  await button('工作流').click();
+  await button('工作流菜单').click();
   await page.getByRole('menuitem', { name: '重命名当前工作流' }).click();
   const rename = page.getByRole('dialog', { name: '重命名工作流' });
   await rename.getByRole('textbox').fill('旁路流程草稿');
@@ -562,6 +562,14 @@ try {
   await cardTab('节点').click();
   for (const width of [1024, 768]) {
     await page.setViewportSize({ width, height: 700 });
+    const operations = button('工作流菜单');
+    await operations.click();
+    const menu = page.getByRole('menu', { name: '工作流菜单' });
+    const bounds = await menu.boundingBox();
+    assert.ok(bounds && bounds.x >= 0 && bounds.x + bounds.width <= width);
+    assert.ok((await operations.boundingBox()).x < (await page.locator('.studio-tabs').boundingBox()).x);
+    await page.keyboard.press('Escape');
+    await menu.waitFor({ state: 'hidden' });
     await button('适应').click();
     await button('重新布局').click({ trial: true });
   }
@@ -575,7 +583,7 @@ try {
   await peer.goto(page.url());
   await peer.getByRole('tab', { name: '旁路流程' }).waitFor();
   async function renameDraft(target, name) {
-    await target.getByRole('button', { name: '工作流', exact: true }).click();
+    await target.getByRole('button', { name: '工作流菜单', exact: true }).click();
     await target.getByRole('menuitem', { name: '重命名当前工作流' }).click();
     await target.getByRole('dialog', { name: '重命名工作流' }).getByRole('textbox').fill(name);
     await target.getByRole('button', { name: '确认重命名' }).click();
@@ -586,7 +594,7 @@ try {
   await peer.getByText(/^画布已保存$/).waitFor();
   const deletion = page.getByRole('dialog', { name: '是否删除工作流', exact: true });
   async function requestDeletion() {
-    await button('工作流').click();
+    await button('工作流菜单').click();
     await page.getByRole('menuitem', { name: '删除当前工作流' }).click();
     await deletion.waitFor();
   }
@@ -613,7 +621,7 @@ try {
   // 同一错误在编辑器、问题页和运行弹窗分别标明草稿或保存版本。
   await page.getByRole('group', { name: 'Edge from in to out', exact: true }).dispatchEvent('click');
   await page.locator('div.react-flow__edge-toolbar').getByRole('button', { name: '断开', exact: true }).click();
-  await button('工作流').click();
+  await button('工作流菜单').click();
   await page.getByRole('menuitem', { name: '校验当前工作流' }).click();
   await page.getByRole('tab', { name: '问题', exact: true }).click();
   await page.locator('.studio-bottom').getByText(/草稿校验.*出口.*task/).waitFor();

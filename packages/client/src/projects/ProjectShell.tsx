@@ -803,6 +803,119 @@ export default function ProjectShell({ projectId, workflowId, view, runId, onNav
         {workspaceView && project && (
           <div className="studio-actionbar">
             <div className="studio-tabbar">
+              {view !== 'run' && (
+                <div className="studio-menu-wrap" ref={menuWrap}>
+                  <button
+                    ref={menuButton}
+                    type="button"
+                    className="proj-btn"
+                    aria-haspopup="menu"
+                    aria-expanded={menuOpen}
+                    onClick={() => setMenuOpen((open) => !open)}
+                  >
+                    <Icon name="list" size={14} /> 工作流菜单 <Icon name="chevron-down" size={11} />
+                  </button>
+                  {menuOpen && (
+                    <div className="studio-menu" role="menu" aria-label="工作流菜单">
+                      <div className="studio-menu-label">打开工作流</div>
+                      {project.workflows.map((workflow) => {
+                        const open = openTabs.includes(workflow.id);
+                        const active = workflow.id === activeId;
+                        const name = editorStates[workflow.id]?.draft.name ?? workflow.value.name;
+                        return (
+                          <button
+                            key={workflow.id}
+                            type="button"
+                            role="menuitem"
+                            className={'studio-menu-item' + (active ? ' is-active' : '')}
+                            onClick={() => {
+                              setMenuOpen(false);
+                              openWorkflow(workflow.id);
+                            }}
+                          >
+                            <Icon name={active ? 'check-lg' : 'diagram-3'} size={13} />
+                            <span>{name}</span>
+                            {!open && <small>未打开</small>}
+                          </button>
+                        );
+                      })}
+                      <div className="studio-menu-sep" role="separator" />
+                      <button
+                        type="button"
+                        role="menuitem"
+                        className="studio-menu-item"
+                        onClick={(event) => {
+                          setMenuOpen(false);
+                          handleNewWorkflow(event, menuButton.current);
+                        }}
+                      >
+                        <Icon name="plus-lg" size={13} /> 新建工作流
+                      </button>
+                      <button
+                        type="button"
+                        role="menuitem"
+                        className="studio-menu-item"
+                        disabled={!activeWorkflow}
+                        onClick={() => {
+                          setMenuOpen(false);
+                          renameActive();
+                        }}
+                      >
+                        <Icon name="pencil-square" size={13} /> 重命名当前工作流
+                      </button>
+                      <button
+                        type="button"
+                        role="menuitem"
+                        className="studio-menu-item"
+                        disabled={!activeWorkflow}
+                        onClick={() => {
+                          setMenuOpen(false);
+                          actionsRef.current.get(activeId ?? '')?.openCopy();
+                        }}
+                      >
+                        <Icon name="copy" size={13} /> 另存当前工作流为副本
+                      </button>
+                      <button
+                        type="button"
+                        role="menuitem"
+                        className="studio-menu-item"
+                        disabled={!activeWorkflow}
+                        onClick={() => {
+                          setMenuOpen(false);
+                          void actionsRef.current.get(activeId ?? '')?.save('check');
+                        }}
+                      >
+                        <Icon name="check-lg" size={13} /> 校验当前工作流
+                      </button>
+                      <button
+                        type="button"
+                        role="menuitem"
+                        className="studio-menu-item"
+                        disabled={!activeId}
+                        onClick={() => {
+                          setMenuOpen(false);
+                          if (activeId) requestCloseTab(activeId, menuButton.current);
+                        }}
+                      >
+                        <Icon name="x-lg" size={13} /> 关闭当前标签
+                      </button>
+                      <button
+                        type="button"
+                        role="menuitem"
+                        className="studio-menu-item danger"
+                        disabled={!activeWorkflow || activeState?.busy}
+                        onClick={() => {
+                          setMenuOpen(false);
+                          deleteTrigger.current = menuButton.current;
+                          setDeleteTarget(activeWorkflow);
+                        }}
+                      >
+                        <Icon name="trash3" size={13} /> 删除当前工作流
+                      </button>
+                    </div>
+                  )}
+                </div>
+              )}
               <div className="studio-tabs" role="tablist" aria-label="打开的工作流" onKeyDown={onTabKeys}>
                 {openTabs.map((id) => {
                   const workflow = workflowsById.get(id);
@@ -872,117 +985,6 @@ export default function ProjectShell({ projectId, workflowId, view, runId, onNav
               </div>
             ) : (
             <div className="studio-actions">
-              <div className="studio-menu-wrap" ref={menuWrap}>
-                <button
-                  ref={menuButton}
-                  type="button"
-                  className="proj-btn"
-                  aria-haspopup="menu"
-                  aria-expanded={menuOpen}
-                  onClick={() => setMenuOpen((open) => !open)}
-                >
-                  <Icon name="list" size={14} /> 工作流 <Icon name="chevron-down" size={11} />
-                </button>
-                {menuOpen && (
-                  <div className="studio-menu" role="menu" aria-label="工作流操作">
-                    <div className="studio-menu-label">打开工作流</div>
-                    {project.workflows.map((workflow) => {
-                      const open = openTabs.includes(workflow.id);
-                      const active = workflow.id === activeId;
-                      const name = editorStates[workflow.id]?.draft.name ?? workflow.value.name;
-                      return (
-                        <button
-                          key={workflow.id}
-                          type="button"
-                          role="menuitem"
-                          className={'studio-menu-item' + (active ? ' is-active' : '')}
-                          onClick={() => {
-                            setMenuOpen(false);
-                            openWorkflow(workflow.id);
-                          }}
-                        >
-                          <Icon name={active ? 'check-lg' : 'diagram-3'} size={13} />
-                          <span>{name}</span>
-                          {!open && <small>未打开</small>}
-                        </button>
-                      );
-                    })}
-                    <div className="studio-menu-sep" role="separator" />
-                    <button
-                      type="button"
-                      role="menuitem"
-                      className="studio-menu-item"
-                      onClick={(event) => {
-                        setMenuOpen(false);
-                        handleNewWorkflow(event, menuButton.current);
-                      }}
-                    >
-                      <Icon name="plus-lg" size={13} /> 新建工作流
-                    </button>
-                    <button
-                      type="button"
-                      role="menuitem"
-                      className="studio-menu-item"
-                      disabled={!activeWorkflow}
-                      onClick={() => {
-                        setMenuOpen(false);
-                        renameActive();
-                      }}
-                    >
-                      <Icon name="pencil-square" size={13} /> 重命名当前工作流
-                    </button>
-                    <button
-                      type="button"
-                      role="menuitem"
-                      className="studio-menu-item"
-                      disabled={!activeWorkflow}
-                      onClick={() => {
-                        setMenuOpen(false);
-                        actionsRef.current.get(activeId ?? '')?.openCopy();
-                      }}
-                    >
-                      <Icon name="copy" size={13} /> 另存当前工作流为副本
-                    </button>
-                    <button
-                      type="button"
-                      role="menuitem"
-                      className="studio-menu-item"
-                      disabled={!activeWorkflow}
-                      onClick={() => {
-                        setMenuOpen(false);
-                        void actionsRef.current.get(activeId ?? '')?.save('check');
-                      }}
-                    >
-                      <Icon name="check-lg" size={13} /> 校验当前工作流
-                    </button>
-                    <button
-                      type="button"
-                      role="menuitem"
-                      className="studio-menu-item"
-                      disabled={!activeId}
-                      onClick={() => {
-                        setMenuOpen(false);
-                        if (activeId) requestCloseTab(activeId, menuButton.current);
-                      }}
-                    >
-                      <Icon name="x-lg" size={13} /> 关闭当前标签
-                    </button>
-                    <button
-                      type="button"
-                      role="menuitem"
-                      className="studio-menu-item danger"
-                      disabled={!activeWorkflow || activeState?.busy}
-                      onClick={() => {
-                        setMenuOpen(false);
-                        deleteTrigger.current = menuButton.current;
-                        setDeleteTarget(activeWorkflow);
-                      }}
-                    >
-                      <Icon name="trash3" size={13} /> 删除当前工作流
-                    </button>
-                  </div>
-                )}
-              </div>
               <button
                 type="button"
                 className="proj-btn"
@@ -1132,7 +1134,7 @@ export default function ProjectShell({ projectId, workflowId, view, runId, onNav
                         </h2>
                         <p>
                           {project.workflows.length
-                            ? '从左侧“工作流”列表或顶部“工作流”菜单打开一个标签；关闭标签不会删除工作流文件。'
+                            ? '从左侧“工作流”列表或顶部“工作流菜单”打开一个标签；关闭标签不会删除工作流文件。'
                             : '新建一个空白工作流，然后在画布中添加节点并保存。'}
                         </p>
                         <div className="studio-state-actions">
