@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { commit, type AgentDefinition, type AgentSource, type Invocation } from '@weave/agent-node';
-import { define, schema, ok, fail, type Tool } from '@weave/tool';
+import { implement, schema, ok, fail, type Tool } from '@weave/tool';
 import type { Graph, Execution, Handler, Outcome } from '@weave/workflow';
 import {
   strings,
@@ -108,6 +108,74 @@ export function checkPlan(plan: TaskPlan, design: DesignSpec, validate: (t: Task
   }
   if (remaining.size) throw Error('UNCOVERED_CRITERIA ' + [...remaining].join(' '));
 }
+const createTaskDefinition = {
+  name: 'create_task',
+  description: '创建任务。依赖和验收条件填 ID，角色可用模板或临时定义。',
+  parameters: schema(fields, main),
+};
+
+const getTaskDefinition = {
+  name: 'get_task',
+  description: '查看草稿中的任务。',
+  parameters: schema({ id: text }),
+};
+
+const listTasksDefinition = {
+  name: 'list_tasks',
+  description: '查看本版草稿。',
+  parameters: schema({}),
+};
+
+const updateTaskDefinition = {
+  name: 'update_task',
+  description: '按任务编号修改指定字段，将 reuse 置空可取消复用。',
+  parameters: schema({ ...fields, reuse: { anyOf: [fields.reuse, { type: 'null' }] }, id: text }, [
+    'id',
+  ]),
+};
+
+const removeTaskDefinition = {
+  name: 'remove_task',
+  description: '从本轮草稿删除指定任务，注意修复剩余依赖。',
+  parameters: schema({ id: text }),
+};
+
+const finalizePlanDefinition = {
+  name: 'finalize_plan',
+  description: '校验并提交正式版本。未覆盖条件必须写明延期原因与独立审查责任人。',
+  parameters: schema(
+    {
+      deferred: {
+        type: 'array',
+        items: schema({ criterion: text, reason: text, owner: text }),
+      },
+    },
+    [],
+  ),
+};
+
+export const planningGuidance = {
+  id: 'task-planning',
+  order: 390,
+  render(available: ReadonlySet<string>) {
+    return Object.entries({
+      finalize_plan: '发布计划前校验任务依赖和验收覆盖。延期条件需要写明原因与独立审查责任人。',
+    })
+      .filter(([name]) => available.has(name))
+      .map(([, text]) => text)
+      .join('');
+  },
+};
+
+export const planningDefinitions = [
+  createTaskDefinition,
+  getTaskDefinition,
+  listTasksDefinition,
+  updateTaskDefinition,
+  removeTaskDefinition,
+  finalizePlanDefinition,
+].map((definition) => ({ definition, guidance: planningGuidance }));
+
 export function planningTools(
   inv: Invocation,
   d: PlanDraft,
@@ -117,53 +185,33 @@ export function planningTools(
 ): Tool[] {
   const get = (id: string) => d.tasks.find((t) => t.id === id);
   const tools: Tool[] = [
-    define(
-      'create_task',
-      '创建任务。依赖和验收条件填 ID，角色可用模板或临时定义。',
-      schema(fields, main),
-      (input: Omit<Task, 'id'>) => {
-        const t = { ...input, id: 'T' + ++d.serial };
-        d.tasks.push(t);
-        return ok(t);
-      },
-    ),
-    define(
-      'get_task',
-      '查看草稿中的任务。',
-      schema({ id: text }),
+    implement(createTaskDefinition, (input: Omit<Task, 'id'>) => {
+      const t = { ...input, id: 'T' + ++d.serial };
+      d.tasks.push(t);
+      return ok(t);
+    }),
+    implement(
+      getTaskDefinition,
       ({ id }: { id: string }) => (get(id) ? ok(get(id)) : fail('UNKNOWN_TASK')),
       { concurrency: 'parallel' },
     ),
-    define('list_tasks', '查看本版草稿。', schema({}), () => ok(d.tasks), { concurrency: 'parallel' }),
-    define(
-      'update_task',
-      '按任务编号修改指定字段，将 reuse 置空可取消复用。',
-      schema({ ...fields, reuse: { anyOf: [fields.reuse, { type: 'null' }] }, id: text }, ['id']),
-      (input: Partial<Task> & { id: string }) => {
-        const t = get(input.id);
-        if (!t) return fail('UNKNOWN_TASK');
-        Object.assign(t, input);
-        if (!t.reuse) delete t.reuse;
-        return ok(t);
-      },
-    ),
-    define(
-      'remove_task',
-      '从本轮草稿删除指定任务，注意修复剩余依赖。',
-      schema({ id: text }),
-      ({ id }: { id: string }) => {
-        if (!get(id)) return fail('UNKNOWN_TASK');
-        d.tasks = d.tasks.filter((t) => t.id !== id);
-        return ok({ id });
-      },
-    ),
-    define(
-      'finalize_plan',
-      '校验并提交正式版本。未覆盖条件必须写明延期原因与独立审查责任人。',
-      schema(
-        { deferred: { type: 'array', items: schema({ criterion: text, reason: text, owner: text }) } },
-        [],
-      ),
+    implement(listTasksDefinition, () => ok(d.tasks), {
+      concurrency: 'parallel',
+    }),
+    implement(updateTaskDefinition, (input: Partial<Task> & { id: string }) => {
+      const t = get(input.id);
+      if (!t) return fail('UNKNOWN_TASK');
+      Object.assign(t, input);
+      if (!t.reuse) delete t.reuse;
+      return ok(t);
+    }),
+    implement(removeTaskDefinition, ({ id }: { id: string }) => {
+      if (!get(id)) return fail('UNKNOWN_TASK');
+      d.tasks = d.tasks.filter((t) => t.id !== id);
+      return ok({ id });
+    }),
+    implement(
+      finalizePlanDefinition,
       ({ deferred = [] }: { deferred?: Deferral[] }, call) => {
         const plan = { ...v, design: ref(design), tasks: d.tasks, deferred };
         try {
@@ -174,6 +222,7 @@ export function planningTools(
         const saved = commit(inv, 'plan', call.key, plan);
         return saved.status === 'success' ? ok(v) : saved;
       },
+      { guidance: planningGuidance },
     ),
   ];
   return tools.map((t) => ({
@@ -183,7 +232,10 @@ export function planningTools(
   }));
 }
 export function renderPlan(plan: TaskPlan) {
-  const lines = ['# 任务计划 v' + plan.version, '设计版本 ' + plan.design.id + ' v' + plan.design.version];
+  const lines = [
+    '# 任务计划 v' + plan.version,
+    '设计版本 ' + plan.design.id + ' v' + plan.design.version,
+  ];
   for (const t of order(plan.tasks)) {
     lines.push(
       '## ' + t.id + ' ' + t.title,
@@ -204,7 +256,10 @@ export function round(previous?: TaskPlan, reason?: unknown, amend = false): Pla
   return {
     id: previous?.id ?? randomUUID(),
     version: (previous?.version ?? 0) + 1,
-    draft: { tasks, serial: Math.max(0, ...tasks.map((t) => Number(t.id.slice(1)))) },
+    draft: {
+      tasks,
+      serial: Math.max(0, ...tasks.map((t) => Number(t.id.slice(1)))),
+    },
     ...(reason ? { reason } : {}),
   };
 }
@@ -250,13 +305,21 @@ export async function planTasks(
   return { status: 'completed', output: { plan } };
 }
 export const plannerForm = {
-  planner: { title: '编排器模板', resource: 'agent-templates', type: 'string', default: 'planner' },
+  planner: {
+    title: '编排器模板',
+    resource: 'agent-templates',
+    type: 'string',
+    default: 'planner',
+  },
 };
 export function planning(rt?: ModuleRuntime): Handler {
   return {
     version: 1,
     title: '任务编排',
-    ports: () => ({ inputs: { design: 'DesignSpec', reason: 'JSON?' }, outputs: { plan: 'TaskPlan' } }),
+    ports: () => ({
+      inputs: { design: 'DesignSpec', reason: 'JSON?' },
+      outputs: { plan: 'TaskPlan' },
+    }),
     form: plannerForm,
     validate(c) {
       rt?.role(String(c.planner ?? 'planner'));
@@ -274,22 +337,42 @@ export function planning(rt?: ModuleRuntime): Handler {
 export function toGraph(plan: TaskPlan): Graph {
   const tasks = order(plan.tasks);
   const g: Graph = {
-    nodes: [{ id: 'baseline', type: 'start', config: { outputs: { base: 'String' } } }],
+    nodes: [
+      {
+        id: 'baseline',
+        type: 'start',
+        config: { outputs: { base: 'String' } },
+      },
+    ],
     edges: [],
   };
   const connect = (from: string, output: string, to: string, input: string) =>
     g.edges.push({ kind: 'data', from: [from, output], to: [to, input] });
   for (const t of tasks) {
     const id = t.id;
-    const config = { implementation: 1, taskId: id, planId: plan.id, version: plan.version };
+    const config = {
+      implementation: 1,
+      taskId: id,
+      planId: plan.id,
+      version: plan.version,
+    };
     g.nodes.push(
       {
         id: 'prepare-' + id,
         type: 'module',
         label: '准备 ' + t.title,
-        config: { ...config, name: 'task-prepare', dependencies: t.dependencies },
+        config: {
+          ...config,
+          name: 'task-prepare',
+          dependencies: t.dependencies,
+        },
       },
-      { id, type: 'agent', label: t.title, config: { ...config, execution: true } },
+      {
+        id,
+        type: 'agent',
+        label: t.title,
+        config: { ...config, execution: true },
+      },
       {
         id: 'collect-' + id,
         type: 'module',

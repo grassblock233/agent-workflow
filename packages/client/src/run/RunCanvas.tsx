@@ -107,9 +107,10 @@ export default function RunCanvas({
         )}
       </div>
       <Canvas
-        key={frame.id}
+        key={runId + '/' + frame.id}
         frame={frame}
         graph={frame.graph}
+        memoryPools={view.memoryPools}
         types={catalog}
         selected={selected}
         onSelect={onSelect}
@@ -124,7 +125,7 @@ export default function RunCanvas({
           view={view}
           nodes={nodes}
           frame={frame}
-          selected={selected}
+          selected={frame.graph.nodes.some((node) => node.id === selected && node.type === 'memory') ? undefined : selected}
           edge={edge}
           refreshKey={refreshKey}
           live={live}

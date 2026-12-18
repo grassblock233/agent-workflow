@@ -19,7 +19,7 @@ export type Policy = {
   safety?: number;
 };
 export type Group = { id: string; messages: Message[]; summary?: boolean; linked?: string };
-export type Injection = { id: string; source: string; text: string; poolId?: string };
+export type Injection = { id: string; source: string; text: string };
 export type Baseline = { requestId: string; source: string; local: number; input: number };
 export type Memory = {
   base: Message[];
@@ -171,6 +171,8 @@ export type SummaryTrace = {
 };
 type Options = {
   tools: Definition[];
+  system?: string;
+  environment?: readonly string[];
   output: number;
   policy?: Policy;
   signal?: AbortSignal;
@@ -263,9 +265,12 @@ async function summarize(
 export async function prepare(m: Memory, client: Client, o: Options): Promise<Prepared> {
   const p = o.policy ?? {};
   const injections = structuredClone(m.pending);
+  const base = o.system === undefined ? m.base : [message(o.system, 'system'), ...m.base.slice(1)];
+  const environment = (o.environment ?? []).map((text) => message(text));
   const build = (groups: Group[], taskStart: number) => {
     const messages = [
-      ...m.base,
+      ...base,
+      ...environment,
       ...groups.slice(0, taskStart).flatMap((g) => g.messages),
       ...(m.task ? [m.task] : []),
       ...groups.slice(taskStart).flatMap((g) => g.messages),

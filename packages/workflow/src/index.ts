@@ -3,6 +3,7 @@ import {
   validate,
   source,
   target,
+  executionEdges,
   checkValues,
   shape,
   evaluate,
@@ -141,7 +142,8 @@ export function* frames(f: Frame): Generator<Frame> {
   for (const s of slots(f)) if (s.child) yield* frames(s.child);
 }
 function fresh(n: Node, round = 1): Slot {
-  return { id: randomUUID(), node: n.id, status: 'pending', state: {}, revision: 0, round };
+  const slot: Slot = { id: randomUUID(), node: n.id, status: 'pending', state: {}, revision: 0, round };
+  return n.type === 'memory' ? { ...slot, status: 'completed', input: {}, output: {} } : slot;
 }
 function frame(graph: Graph, input: Values, limit?: number, policy?: FramePolicy): Frame {
   const def = structuredClone(graph);
@@ -177,7 +179,7 @@ function dependencies(f: Frame, s: Slot) {
       : {};
   if (s.input) return s.input;
   if (s.feedback) return { ...base, ...s.feedback };
-  const incoming = f.graph.edges.filter((e) => e.kind !== 'feedback' && target(e) === s.node);
+  const incoming = executionEdges(f.graph).filter((e) => e.kind !== 'feedback' && target(e) === s.node);
   const values: Values = {};
   let enabled = false;
   for (const edge of incoming) {
@@ -202,7 +204,7 @@ function dependencies(f: Frame, s: Slot) {
 function feedback(f: Frame, edge: Extract<Edge, { kind: 'feedback' }>, out: Values) {
   const reset = new Set([edge.to]);
   for (const id of reset)
-    for (const e of f.graph.edges) if (e.kind !== 'feedback' && source(e) === id) reset.add(target(e));
+    for (const e of executionEdges(f.graph)) if (e.kind !== 'feedback' && source(e) === id) reset.add(target(e));
   for (const n of f.graph.nodes)
     if (reset.has(n.id)) {
       const old = f.slots[n.id];
@@ -625,16 +627,24 @@ export function createWorkflow(opts: Options) {
       const s = f.slots[id];
       if (s && s.status !== 'pending') throw Error('NODE_NOT_PENDING ' + id + ' ' + s.status);
     };
+    const started = (id: string) =>
+      f.slots[id]?.input !== undefined || f.history.some((slot) => slot.node === id && slot.input !== undefined);
+    const requireUnusedPool = (id: string) => {
+      if (f.graph.edges.some((edge) => edge.kind === 'memory' && source(edge) === id && started(target(edge))))
+        throw Error('MEMORY_POOL_IN_USE ' + id);
+    };
     for (const raw of requireArray(edit.removeNodes, 'removeNodes')) {
       if (typeof raw !== 'string') throw Error('INVALID_GRAPH_EDIT removeNodes');
       const node = next.nodes.find((item) => item.id === raw);
       if (!node) throw Error('NODE_NOT_FOUND ' + raw);
       const s = f.slots[raw];
-      if (s && !['pending', 'skipped'].includes(s.status))
+      if (node.type === 'memory') requireUnusedPool(raw);
+      else if (s && !['pending', 'skipped'].includes(s.status))
         throw Error('NODE_NOT_PENDING ' + raw + ' ' + s.status);
       next.nodes = next.nodes.filter((item) => item.id !== raw);
       next.edges = next.edges.filter((edge) => {
         if (source(edge) !== raw && target(edge) !== raw) return true;
+        if (edge.kind === 'memory') requireUnusedPool(source(edge));
         removedEdges.push(edge);
         return false;
       });
@@ -654,7 +664,8 @@ export function createWorkflow(opts: Options) {
       if (typeof patch.id !== 'string') throw Error('INVALID_GRAPH_EDIT updateNodes');
       const node = next.nodes.find((item) => item.id === patch.id);
       if (!node) throw Error('NODE_NOT_FOUND ' + patch.id);
-      requirePending(patch.id);
+      if (node.type === 'memory') requireUnusedPool(patch.id);
+      else requirePending(patch.id);
       if (patch.label === undefined && patch.config === undefined)
         throw Error('INVALID_GRAPH_EDIT updateNodes');
       const prior = { ...(node.label !== undefined ? { label: node.label } : {}), config: structuredClone(node.config) };
@@ -692,6 +703,7 @@ export function createWorkflow(opts: Options) {
       const found = match(edge);
       if (!found) throw Error('EDGE_NOT_FOUND');
       const to = target(found);
+      if (found.kind === 'memory') requireUnusedPool(source(found));
       if (!addedNodes.some((item) => item.id === to)) requirePending(to);
       next.edges = next.edges.filter((item) => item !== found);
       removedEdges.push(found);
@@ -703,6 +715,7 @@ export function createWorkflow(opts: Options) {
       if (!edge.from || !edge.to) throw Error('INVALID_GRAPH_EDIT addEdges');
       const from = source(edge);
       const to = target(edge);
+      if (edge.kind === 'memory') requireUnusedPool(from);
       if (!next.nodes.some((item) => item.id === from) || !next.nodes.some((item) => item.id === to))
         throw Error('NODE_NOT_FOUND ' + (next.nodes.some((item) => item.id === from) ? to : from));
       if (!addedNodes.some((item) => item.id === to)) requirePending(to);

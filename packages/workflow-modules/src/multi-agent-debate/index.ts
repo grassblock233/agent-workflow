@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { commit, waits, type AgentDefinition, type Invocation } from '@weave/agent-node';
-import { define, fail, ok, schema, type Finished, type Tool, type Wait } from '@weave/tool';
+import { implement, fail, ok, schema, type Finished, type Tool, type Wait } from '@weave/tool';
 import type { Handler, Execution, Outcome, Values } from '@weave/workflow';
 import { count, nonempty as text, strings, readonlyRole, missing, type ModuleRuntime } from '../shared';
 export type Decision = { id: string; answerRef: string; text: string };
@@ -74,7 +74,12 @@ export const discussionForm = {
   rounds: { title: '每题发言上限', type: 'integer', default: 12 },
   members: { title: '参与人数上限', type: 'integer', default: 8 },
   topics: { title: '议题上限', type: 'integer', default: 20 },
-  participants: { title: '可邀请的角色模板', resource: 'agent-templates', ...strings, default: [] },
+  participants: {
+    title: '可邀请的角色模板',
+    resource: 'agent-templates',
+    ...strings,
+    default: [],
+  },
 };
 export function validateDebate(c: Values, rt?: ModuleRuntime) {
   limits(c);
@@ -94,18 +99,130 @@ function speakerTask(o: Session, d: Debate, t: Topic, p: Member, question: strin
     messages: [...d.speeches.slice(p.cursor).filter((m) => p.cursor > 0 || m.topic === t.id), ...extra],
   });
 }
+const runRoundDefinition = {
+  name: 'run_round',
+  description: '让当前全部成员按顺序各发言一次，完整一轮后计一轮。',
+  parameters: schema({ topic: text, question: text }),
+};
+
+const selectSpeakerDefinition = {
+  name: 'select_speaker',
+  description: '按顺序讨论尚未结束的第一题。点名一位成员并等待发言。',
+  parameters: schema({ topic: text, member: text, question: text }),
+};
+
+const createTopicDefinition = {
+  name: 'create_topic',
+  description: '按顺序添加讨论议题，返回议题 ID。',
+  parameters: schema({ title: text }),
+};
+
+const listTopicsDefinition = {
+  name: 'list_topics',
+  description: '按顺序列出本场议题、已用轮次和公开发言。',
+  parameters: schema({}),
+};
+
+const updateTopicDefinition = {
+  name: 'update_topic',
+  description: '修改未结束的议题，保留已用轮次。',
+  parameters: schema({ topic: text, title: text }),
+};
+
+const createParticipantDefinition = {
+  name: 'create_participant',
+  description: '传 role 创建临时角色，或传 template 邀请获准的角色。二选一。',
+  parameters: schema({ role: text, template: text }, []),
+};
+
+const listParticipantsDefinition = {
+  name: 'list_participants',
+  description: '查看本组成员编号和角色。',
+  parameters: schema({}),
+};
+
+function finishTopicDefinition(arbitration: boolean) {
+  return {
+    name: 'finish_topic',
+    description: !arbitration
+      ? '提交本题总结。末轮仍有分歧时将 converged 设为 false 并在 conclusion 中列出结论，模块直接采用该结论。'
+      : '提交本题总结。仅末轮仍有分歧时将 converged 设为 false 并在 conclusion 中列出影响，等待裁决。',
+    parameters: schema(
+      {
+        topic: text,
+        converged: { type: 'boolean' },
+        conclusion: text,
+        options: { ...strings, minItems: 2, maxItems: 6 },
+      },
+      ['topic', 'converged', 'conclusion'],
+    ),
+  };
+}
+
+function finishDiscussionDefinition(review: boolean) {
+  return {
+    name: 'finish_discussion',
+    description:
+      '所有议题结束后提交汇总。审查需传 issues，逐项给出对应条目、原因、是否阻塞，通过传空数组。',
+    parameters: schema(
+      {
+        summary: text,
+        issues: {
+          type: 'array',
+          items: schema({
+            item: text,
+            reason: text,
+            blocking: { type: 'boolean' },
+          }),
+        },
+      },
+      review ? ['summary', 'issues'] : ['summary'],
+    ),
+  };
+}
+
+export const debateGuidance = {
+  id: 'debate',
+  order: 410,
+  render(available: ReadonlySet<string>) {
+    return Object.entries({
+      run_round: '以整轮发言结果推进当前议题。',
+      select_speaker: '按当前未结束的议题选择发言者，取得结果后再推进。',
+      finish_topic: '区分已达成的决定和仍需裁决的分歧。',
+      finish_discussion: '各议题完成后提交汇总；审查按对应条目记录阻塞程度。',
+    })
+      .filter(([name]) => available.has(name))
+      .map(([, text]) => text)
+      .join('');
+  },
+};
+
+export const debateDefinitions = [
+  runRoundDefinition,
+  selectSpeakerDefinition,
+  createTopicDefinition,
+  listTopicsDefinition,
+  updateTopicDefinition,
+  createParticipantDefinition,
+  listParticipantsDefinition,
+  finishTopicDefinition(true),
+  finishDiscussionDefinition(false),
+].map((definition) => ({ definition, guidance: debateGuidance }));
+
 function team(rt: ModuleRuntime, ctx: Execution, d: Debate, o: Session, inv: Invocation): Tool[] {
   const c = ctx.node.config,
     max = limits(c),
     current = () => d.topics.find((t) => !t.conclusion);
   const log = (type: string, detail: Values) =>
-    rt.log(ctx.slot, 'discussion.' + type, { discussion: d.id, invocationId: inv.id, ...detail });
+    rt.log(ctx.slot, 'discussion.' + type, {
+      discussion: d.id,
+      invocationId: inv.id,
+      ...detail,
+    });
   const speak: Tool =
     o.speechRule === 'round'
-      ? define(
-          'run_round',
-          '让当前全部成员按顺序各发言一次，完整一轮后计一轮。',
-          schema({ topic: text, question: text }),
+      ? implement(
+          runRoundDefinition,
           ({ topic, question }, call) => {
             const t = current();
             if (!t || t.id !== topic || t.arbitration || d.roundRun) return fail('INVALID_SELECTION');
@@ -126,13 +243,15 @@ function team(rt: ModuleRuntime, ctx: Execution, d: Debate, o: Session, inv: Inv
               rule: 'round',
               round: t.round + 1,
             });
-            return { status: 'waiting', wait: { kind: 'childInvocation', next: 'settle', id: call.key } };
+            return {
+              status: 'waiting',
+              wait: { kind: 'childInvocation', next: 'settle', id: call.key },
+            };
           },
+          { guidance: debateGuidance },
         )
-      : define(
-          'select_speaker',
-          '按顺序讨论尚未结束的第一题。点名一位成员并等待发言。',
-          schema({ topic: text, member: text, question: text }),
+      : implement(
+          selectSpeakerDefinition,
           ({ topic, member, question }, call) => {
             const t = current(),
               p = d.members.find((p) => p.id === member);
@@ -141,81 +260,64 @@ function team(rt: ModuleRuntime, ctx: Execution, d: Debate, o: Session, inv: Inv
             const task = speakerTask(o, d, t, p, question);
             d.selection = { id: call.key, member, topic, task };
             log('selection', { topic, agent: p.role, text: question });
-            return { status: 'waiting', wait: { kind: 'childInvocation', next: 'settle', id: call.key } };
+            return {
+              status: 'waiting',
+              wait: { kind: 'childInvocation', next: 'settle', id: call.key },
+            };
           },
+          { guidance: debateGuidance },
         );
   const tools: Tool[] = [
-    define('create_topic', '按顺序添加讨论议题，返回议题 ID。', schema({ title: text }), ({ title }) => {
+    implement(createTopicDefinition, ({ title }) => {
       if (d.topics.length >= max.topics) return fail('TOPIC_LIMIT');
-      const topic = { id: 'T' + (d.topics.length + 1), title, version: 1, round: 0 };
+      const topic = {
+        id: 'T' + (d.topics.length + 1),
+        title,
+        version: 1,
+        round: 0,
+      };
       d.topics.push(topic);
       log('topic', { text: title, topic: topic.id });
       return ok(topic);
     }),
-    define('list_topics', '按顺序列出本场议题、已用轮次和公开发言。', schema({}), () =>
-      ok({ topics: d.topics, speeches: d.speeches, limits: max }),
-    ),
-    define(
-      'update_topic',
-      '修改未结束的议题，保留已用轮次。',
-      schema({ topic: text, title: text }),
-      ({ topic, title }) => {
-        const t = d.topics.find((t) => t.id === topic);
-        if (!t || t.conclusion || t.arbitration) return fail('TOPIC_LOCKED');
-        t.title = title;
-        t.version++;
-        log('topic', { text: title, topic });
-        return ok(t);
-      },
-    ),
-    define(
-      'create_participant',
-      '传 role 创建临时角色，或传 template 邀请获准的角色。二选一。',
-      schema({ role: text, template: text }, []),
-      ({ role, template }) => {
-        if (d.members.length >= max.members) return fail('PARTICIPANT_LIMIT');
-        if (
-          !!role === !!template ||
-          (template && !(c.participants as string[] | undefined)?.includes(template))
-        )
-          return fail('FORBIDDEN');
-        const def = template
-          ? readonlyRole(rt.role(template), false)
-          : {
-              name: role,
-              systemPrompt: '你是讨论参与者。只用公开正文回答定向问题并说明依据。角色职责为 ' + role,
-              model: rt.role(o.template).model ?? 'default',
-              tools: [],
-            };
-        const id = 'P' + (d.members.length + 1);
-        d.members.push({
-          id,
-          role: def.name,
-          definition: def,
-          agent: rt.createRole(ctx.slot, def),
-          cursor: 0,
-        });
-        return ok({ id, role: def.name });
-      },
-    ),
-    define('list_participants', '查看本组成员编号和角色。', schema({}), () =>
-      ok(d.members.map(({ id, role }) => ({ id, role }))),
-    ),
+    implement(listTopicsDefinition, () => ok({ topics: d.topics, speeches: d.speeches, limits: max })),
+    implement(updateTopicDefinition, ({ topic, title }) => {
+      const t = d.topics.find((t) => t.id === topic);
+      if (!t || t.conclusion || t.arbitration) return fail('TOPIC_LOCKED');
+      t.title = title;
+      t.version++;
+      log('topic', { text: title, topic });
+      return ok(t);
+    }),
+    implement(createParticipantDefinition, ({ role, template }) => {
+      if (d.members.length >= max.members) return fail('PARTICIPANT_LIMIT');
+      if (
+        !!role === !!template ||
+        (template && !(c.participants as string[] | undefined)?.includes(template))
+      )
+        return fail('FORBIDDEN');
+      const def = template
+        ? readonlyRole(rt.role(template), false)
+        : {
+            name: role,
+            systemPrompt: '你是讨论参与者。只用公开正文回答定向问题并说明依据。角色职责为 ' + role,
+            model: rt.role(o.template).model ?? 'default',
+            tools: [],
+          };
+      const id = 'P' + (d.members.length + 1);
+      d.members.push({
+        id,
+        role: def.name,
+        definition: def,
+        agent: rt.createRole(ctx.slot, def),
+        cursor: 0,
+      });
+      return ok({ id, role: def.name });
+    }),
+    implement(listParticipantsDefinition, () => ok(d.members.map(({ id, role }) => ({ id, role })))),
     speak,
-    define(
-      'finish_topic',
-      o.arbitration === false
-        ? '提交本题总结。末轮仍有分歧时将 converged 设为 false 并在 conclusion 中列出结论，模块直接采用该结论。'
-        : '提交本题总结。仅末轮仍有分歧时将 converged 设为 false 并在 conclusion 中列出影响，等待裁决。',
-      schema(
-        {
-          topic: text,
-          converged: { type: 'boolean' },
-          conclusion: text,
-          options: { ...strings, minItems: 2, maxItems: 6 },
-        },
-        ['topic', 'converged', 'conclusion'],
-      ),
+    implement(
+      finishTopicDefinition(o.arbitration !== false),
       ({ topic, converged, conclusion, options }) => {
         const t = current();
         if (!t || t.id !== topic || !t.round || (t.arbitration && !t.decision))
@@ -238,7 +340,12 @@ function team(rt: ModuleRuntime, ctx: Execution, d: Debate, o: Session, inv: Inv
               prompt: {
                 kind: 'arbitration',
                 title: t.title,
-                details: { discussion: d.id, topic, version: t.version, round: t.round },
+                details: {
+                  discussion: d.id,
+                  topic,
+                  version: t.version,
+                  round: t.round,
+                },
                 questions: [
                   options
                     ? {
@@ -257,20 +364,10 @@ function team(rt: ModuleRuntime, ctx: Execution, d: Debate, o: Session, inv: Inv
         log('conclusion', { topic, text: t.conclusion });
         return ok(t);
       },
+      { guidance: debateGuidance },
     ),
-    define(
-      'finish_discussion',
-      '所有议题结束后提交汇总。审查需传 issues，逐项给出对应条目、原因、是否阻塞，通过传空数组。',
-      schema(
-        {
-          summary: text,
-          issues: {
-            type: 'array',
-            items: schema({ item: text, reason: text, blocking: { type: 'boolean' } }),
-          },
-        },
-        o.review ? ['summary', 'issues'] : ['summary'],
-      ),
+    implement(
+      finishDiscussionDefinition(o.review === true),
       ({ summary, issues = [] }, call) => {
         if (!d.topics.length || current()) return fail('UNFINISHED_TOPICS');
         const result: Discussion = {
@@ -284,6 +381,7 @@ function team(rt: ModuleRuntime, ctx: Execution, d: Debate, o: Session, inv: Inv
         if (saved.status === 'success') log('summary', { text: summary, issues });
         return saved;
       },
+      { guidance: debateGuidance },
     ),
   ];
   return tools.map((tool) => ({
@@ -296,7 +394,12 @@ export async function discuss(
   rt: ModuleRuntime,
   ctx: Execution,
   o: Session,
-): Promise<{ outcome: Outcome; host?: string; inv?: Invocation; discussion?: Discussion }> {
+): Promise<{
+  outcome: Outcome;
+  host?: string;
+  inv?: Invocation;
+  discussion?: Discussion;
+}> {
   const state = ctx.slot.state;
   const sessions = (state.discussions ??= {}) as Record<string, Debate>;
   const d = (sessions[o.key] ??= {
@@ -319,7 +422,10 @@ export async function discuss(
     };
     if (!d.decisions.some((x) => x.answerRef === w.id)) {
       d.decisions.push(decision);
-      rt.log(ctx.slot, 'discussion.decision', { discussion: d.id, ...decision });
+      rt.log(ctx.slot, 'discussion.decision', {
+        discussion: d.id,
+        ...decision,
+      });
     }
     if (w.prompt.kind === 'arbitration') {
       const t = d.topics.find((t) => t.arbitration === w.id);
@@ -356,7 +462,10 @@ export async function discuss(
       if (ctx.signal.aborted) return { status: 'paused' };
       const body = child.inv.output!.text;
       if (!body.trim()) {
-        d.results[r.call] = fail('MISSING_REQUIRED_OUTPUT', { topic: t.id, member: p.id });
+        d.results[r.call] = fail('MISSING_REQUIRED_OUTPUT', {
+          topic: t.id,
+          member: p.id,
+        });
         delete d.roundRun;
         ctx.save('discussion.round');
         return;
@@ -380,7 +489,11 @@ export async function discuss(
       d.speeches.push(speech);
       const p = d.members.find((x) => x.id === speech.member);
       if (p) p.cursor = d.speeches.length;
-      rt.log(ctx.slot, 'discussion.speech', { discussion: d.id, invocationId, ...speech });
+      rt.log(ctx.slot, 'discussion.speech', {
+        discussion: d.id,
+        invocationId,
+        ...speech,
+      });
     }
     d.results[r.call] = ok({
       topic: t.id,
@@ -427,7 +540,11 @@ export async function discuss(
         d.speeches.push(speech);
         p.cursor = d.speeches.length;
         d.results[id] = ok(speech);
-        rt.log(ctx.slot, 'discussion.speech', { discussion: d.id, invocationId: child.inv.id, ...speech });
+        rt.log(ctx.slot, 'discussion.speech', {
+          discussion: d.id,
+          invocationId: child.inv.id,
+          ...speech,
+        });
       } else d.results[id] = fail('MISSING_REQUIRED_OUTPUT');
       delete d.selection;
       ctx.save('discussion.spoken');
@@ -439,9 +556,18 @@ export async function discuss(
       for (const title of o.agenda) {
         const value = title.trim();
         if (!value) throw Error('INVALID_AGENDA');
-        const topic = { id: 'T' + (d.topics.length + 1), title: value, version: 1, round: 0 };
+        const topic = {
+          id: 'T' + (d.topics.length + 1),
+          title: value,
+          version: 1,
+          round: 0,
+        };
         d.topics.push(topic);
-        rt.log(ctx.slot, 'discussion.topic', { discussion: d.id, text: value, topic: topic.id });
+        rt.log(ctx.slot, 'discussion.topic', {
+          discussion: d.id,
+          text: value,
+          topic: topic.id,
+        });
       }
       d.preset = true;
       ctx.save('discussion.agenda');
@@ -484,9 +610,17 @@ export function debate(rt?: ModuleRuntime): Handler {
   return {
     title: '主持式讨论',
     version: 1,
-    ports: () => ({ inputs: { goal: 'String', material: 'JSON?' }, outputs: { discussion: 'JSON' } }),
+    ports: () => ({
+      inputs: { goal: 'String', material: 'JSON?' },
+      outputs: { discussion: 'JSON' },
+    }),
     form: {
-      host: { type: 'string', resource: 'agent-templates', title: '主持人模板', default: 'facilitator' },
+      host: {
+        type: 'string',
+        resource: 'agent-templates',
+        title: '主持人模板',
+        default: 'facilitator',
+      },
       ...discussionForm,
     },
     validate(c) {

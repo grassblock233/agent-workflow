@@ -82,22 +82,23 @@ flowchart TD
 
 执行子图和 `task.md` 都来自同一份正式计划。修改导出的 Markdown 不会改变任务依赖或编码 Agent 的输入。
 
-系统提示词定义稳定职责。任务、验收要求和前置成果作为本次调用输入。每个实例独立积累上下文，程序维护依赖、版本和提交证据。审查通过后的文件从受审提交读取，更新用户分支还需要[快进确认](../backend/api.md#11-应用到当前分支)。
+角色原文定义稳定职责，模型请求使用按[角色与可见工具组装的系统消息](../backend/agent-prompt-sources.md#2-系统消息组装)。任务、验收要求和前置成果作为本次调用输入。每个实例独立积累上下文。画布记忆池由同一帧内的 Agent 按连线授权主动访问。程序维护依赖、版本和提交证据。审查通过后的文件从受审提交读取，更新用户分支还需要[快进确认](../backend/api.md#11-应用到当前分支)。
 
 ## 4. 包分工与源码依赖
 
-工程使用 TypeScript 严格模式、ESM 和 npm workspaces，两个应用与十四个私有包共用根锁文件。§1 的箭头表示运行时调用。跨包从公开入口导入。Web 只引用 Client，Server 只引用 Core。
+工程使用 TypeScript 严格模式、ESM 和 npm workspaces，两个应用与十五个私有包共用根锁文件。§1 的箭头表示运行时调用。跨包从公开入口导入。Web 只引用 Client，Server 只引用 Core。
 
 | 包 | 维护的能力 | 可引用的项目包 |
 | --- | --- | --- |
-| [client](../../packages/client/README.md) | 欢迎页、工程外壳、画布、群聊、审批和交付 | 仅以 `import type` 引用 `@weave/core/public` |
+| [client](../../packages/client/README.md) | 欢迎页、工程外壳、画布、群聊、审批和交付 | 以 `import type` 引用 `@weave/core/public`，从 `@weave/workflow/graph` 复用纯图校验 |
 | [core](../../packages/core/README.md) | 工程目录、HTTP、资源绑定、事件、调度、成员管理作用域与宿主适配器 | 下列包中的运行组件（含 tool-agent-manage） |
 | [workflow](../../packages/workflow/README.md) | 图定义、依赖、节点执行与存储接口 | 无 |
 | [workflow-modules](../../packages/workflow-modules/README.md) | 主持讨论、群聊、规格、任务计划、动态 Agent 执行和 Git 工作树 | workflow、agent-node、tool、tool-file |
-| [agent-node](../../packages/agent-node/README.md) | 实例、调用与模型步骤 | context、llm-api、tool |
+| [agent-node](../../packages/agent-node/README.md) | 实例、调用与模型步骤 | context、llm-api、system-prompt、tool |
+| [system-prompt](../../packages/system-prompt/README.md) | 基础指导与纯函数提示词组装 | 无 |
 | [context](../../packages/context/README.md) | 消息估算、压缩和历史切分 | llm-api |
 | [llm-api](../../packages/llm-api/README.md) | 模型请求与协议转换 | 无 |
-| [tool](../../packages/tool/README.md) | 工具定义、授权、批次与交互 | 无 |
+| [tool](../../packages/tool/README.md) | 工具定义、授权、批次与交互 | system-prompt（类型） |
 | [tool-file](../../packages/tool-file/README.md) | 搜索、读取、写入和补丁 | tool |
 | [tool-shell](../../packages/tool-shell/README.md) | 本机命令和进程管理 | tool |
 | [tool-ask-user](../../packages/tool-ask-user/README.md) | 业务提问和答案结算 | tool |

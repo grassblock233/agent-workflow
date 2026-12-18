@@ -1,3 +1,4 @@
+import { source as edgeSource, target as edgeTarget } from '@weave/workflow/graph';
 import type {
   Edge,
   Interaction,
@@ -15,6 +16,7 @@ import type { NodeCatalog } from '../api/index';
 import { portBaseType } from '../library/agentLogic';
 import { nodeLabel, traceLabel, traceLevel, traceSummary, type BottomLevel } from '../projects/bottomLogic';
 import { all as allFrames } from '../shared/frames';
+import { memoryAccessLabel } from '../workflow/graph';
 import { runFrameTitle } from './frameLogic';
 import type { RunFocus, RunTab, TracePage, TraceQuery } from './types';
 
@@ -186,15 +188,12 @@ export type TraceTool = {
   result?: unknown;
   modelContent?: string;
   evidenceRef?: string;
-  /** True for context_search/read/add/update/delete calls. */
-  context: boolean;
 };
 
 export type TraceInjection = {
   id: string;
   source: string;
   text: string;
-  poolId?: string;
 };
 
 export type NodeTraceRequest = {
@@ -243,7 +242,6 @@ export type NodeTraceSummary = {
   invocations: NodeTraceInvocation[];
   requests: NodeTraceRequest[];
   tools: TraceTool[];
-  contextTools: TraceTool[];
   injections: TraceInjection[];
   durationMs?: number;
   usage: NodeTraceUsage;
@@ -264,7 +262,6 @@ function injectionList(value: unknown): TraceInjection[] {
       id: text(item.id) ?? source + ':' + out.length,
       source,
       text: body,
-      ...(text(item.poolId) ? { poolId: text(item.poolId) } : {}),
     });
   }
   return out;
@@ -283,7 +280,6 @@ function businessTool(raw: unknown): TraceTool | undefined {
     ...(item.result !== undefined ? { result: item.result } : {}),
     ...(typeof item.modelContent === 'string' ? { modelContent: item.modelContent } : {}),
     ...(text(item.evidenceRef) ? { evidenceRef: text(item.evidenceRef) } : {}),
-    context: name.startsWith('context_'),
   };
 }
 
@@ -301,7 +297,6 @@ function batchTool(raw: unknown): TraceTool | undefined {
     ...(item.result !== undefined ? { result: item.result } : {}),
     ...(typeof item.modelContent === 'string' ? { modelContent: item.modelContent } : {}),
     ...(text(item.key) ? { evidenceRef: text(item.key) } : {}),
-    context: name.startsWith('context_'),
   };
 }
 
@@ -499,7 +494,6 @@ export function nodeTraceSummary(rows: Trace[], now?: number): NodeTraceSummary 
     invocations: withDuration,
     requests,
     tools,
-    contextTools: tools.filter((tool) => tool.context),
     injections,
     ...(durationMs !== undefined ? { durationMs } : {}),
     usage,
@@ -507,16 +501,6 @@ export function nodeTraceSummary(rows: Trace[], now?: number): NodeTraceSummary 
     ...(last?.steps !== undefined ? { steps: last.steps } : {}),
     errors,
   };
-}
-
-/** Short text for one tool call, used by the context-source summary. */
-export function toolBrief(tool: TraceTool): string {
-  const raw = tool.modelContent ?? (tool.result !== undefined ? valueText(tool.result) : '');
-  const first = raw
-    .split('\n')
-    .map((line) => line.trim())
-    .find(Boolean);
-  return [tool.name, tool.status ?? '待执行', first ? first.slice(0, 120) : ''].filter(Boolean).join(' · ');
 }
 
 /* -------------------------------------------------------------------- edge */
@@ -556,13 +540,6 @@ export type EdgeTransfer = {
   active: boolean;
 };
 
-function edgeSource(edge: Edge): string {
-  return edge.kind === 'data' ? edge.from[0] : edge.from;
-}
-
-function edgeTarget(edge: Edge): string {
-  return edge.kind === 'data' ? edge.to[0] : edge.to;
-}
 
 function skippedSlot(slot: PublicSlot | undefined): boolean {
   return !slot || slot.status === 'skipped';
@@ -620,6 +597,8 @@ export function describeEdge(
       },
     ];
     note = '数据边把源槽输出端口的值传给目标槽输入端口。';
+  } else if (edge.kind === 'memory') {
+    note = '访问权限：' + memoryAccessLabel[edge.from[1]] + '。执行顺序由业务连线决定。';
   } else if (edge.kind === 'control') {
     note = '控制边只表示执行顺序，不传递数据。';
   } else {
@@ -963,7 +942,6 @@ function hasDiscussionEntries(view: Snapshot, nodes?: NodeCatalog): boolean {
 export function runTabs(view: Snapshot, nodes?: NodeCatalog): RunTab[] {
   const tabs: RunTab[] = ['canvas', 'logs'];
   if (hasDiscussionEntries(view, nodes)) tabs.push('discussion');
-  if ((view.contexts?.length ?? 0) > 0 || (view.contextInjections?.length ?? 0) > 0) tabs.push('contexts');
   if (deliveryAvailable(view)) tabs.push('delivery');
   tabs.push('frames');
   return tabs;

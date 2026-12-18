@@ -11,6 +11,7 @@ import { repositoryRoutes } from './repository-http';
 import { projectRoutes } from './project-http';
 import type { Service } from './service';
 import type { Answer, Workflow } from './public';
+import { toolLibrary } from './tool-library';
 type Change = { reply: unknown; owner?: string };
 function numeric(value: unknown, fallback = 0) {
   const n = Number(value ?? fallback);
@@ -72,6 +73,7 @@ export function createHttp(service: Service) {
   });
   const { library, db } = service;
   const send = (res: Response, body: unknown) => res.json(service.filter.clean(body));
+  api.get('/tool-library', (_, res) => send(res, toolLibrary()));
   api.get('/node-types', (_, res) =>
     send(res, { kinds, operators, nodes: types(service.ext), tools: builtins }),
   );

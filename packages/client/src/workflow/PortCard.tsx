@@ -9,9 +9,10 @@ import {
 } from '@xyflow/react';
 import { useEffect, useRef } from 'react';
 import Icon from '../primitives/Icon';
-import type { Shape, Ports, Kind } from '@weave/core/public';
+import type { Shape, Ports, Kind, MemoryPoolView } from '@weave/core/public';
 import { status } from '../api/index';
-import type { ContextNodeStats } from '../projects/contextLogic';
+import { memoryAccess, type MemoryConfig } from '@weave/workflow/graph';
+import { memoryAccessLabel, memoryHandle, memoryHandleFor } from './graph';
 
 export type Card = {
   id: string;
@@ -28,7 +29,8 @@ export type Card = {
   activeOutput?: string;
   disabled?: boolean;
   multi?: boolean;
-  contextStats?: ContextNodeStats;
+  memoryConfig?: MemoryConfig;
+  memoryView?: MemoryPoolView;
   actions?: {
     edit?: () => void;
     duplicate?: () => void;
@@ -60,7 +62,7 @@ const categories: Record<string, string> = {
   question: '提问',
   confirm: '确认',
   note: '注释',
-  context: '上下文池',
+  memory: '记忆池',
   call: '流程调用',
 };
 const icons = {
@@ -86,7 +88,7 @@ const icons = {
   question: 'chat-square-text',
   confirm: 'check-lg',
   note: 'chat-square-text',
-  context: 'collection',
+  memory: 'collection',
   call: 'diagram-3',
 } as const;
 export function portColor(type: string) {
@@ -106,10 +108,6 @@ export function portColor(type: string) {
     case 'Model':
     case 'Tool':
     case 'Agent':
-    case 'Context':
-    case 'ContextRead':
-    case 'ContextWrite':
-    case 'ContextReadWrite':
     case 'Subgraph':
     case 'GitWorktree':
       return 'var(--port-resource)';
@@ -134,7 +132,8 @@ export function PortCard({ data }: NodeProps) {
     activeOutput,
     disabled,
     multi,
-    contextStats,
+    memoryConfig,
+    memoryView,
     actions,
   } = data as Card;
   const update = useUpdateNodeInternals();
@@ -171,10 +170,20 @@ export function PortCard({ data }: NodeProps) {
           <small>第 {round} 轮</small>
         </header>
         <strong title={name}>{name}</strong>
-        <small title={reason}>
-          {state === 'completed' ? '✓' : state === 'failed' ? '⚠' : '●'} {status(state)}
-          {reason ? ' · ' + reason : ''}
-        </small>
+        {memoryConfig ? (
+          <label>
+            {memoryView?.count ?? 0}/{memoryConfig.maxEntries} 条 · {memoryView?.chars ?? 0}/{memoryConfig.maxChars} 字
+            <progress max={1} value={Math.max(
+              (memoryView?.count ?? 0) / memoryConfig.maxEntries,
+              (memoryView?.chars ?? 0) / memoryConfig.maxChars,
+            )} />
+          </label>
+        ) : (
+          <small title={reason}>
+            {state === 'completed' ? '✓' : state === 'failed' ? '⚠' : '●'} {status(state)}
+            {reason ? ' · ' + reason : ''}
+          </small>
+        )}
         <Handle type="source" position={Position.Bottom} id="out" />
       </div>
     );
@@ -236,7 +245,7 @@ export function PortCard({ data }: NodeProps) {
           >
             复制
           </button>
-          <button
+          {kind !== 'memory' && <button
             type="button"
             title={disabled ? '启用节点' : '禁用后跳过执行'}
             onClick={(event) => {
@@ -245,7 +254,7 @@ export function PortCard({ data }: NodeProps) {
             }}
           >
             {disabled ? '启用' : '禁用'}
-          </button>
+          </button>}
           <button
             type="button"
             className="danger"
@@ -259,7 +268,7 @@ export function PortCard({ data }: NodeProps) {
           </button>
         </NodeToolbar>
       )}
-      {kind !== 'start' && (
+      {kind !== 'start' && kind !== 'memory' && (
         <Handle
           type="target"
           position={Position.Top}
@@ -270,29 +279,32 @@ export function PortCard({ data }: NodeProps) {
       )}
       <header>
         {title}
-        <small>{kind === 'subgraph' ? '双击进入' : '■ 控制'}</small>
+        {kind !== 'memory' && <small>{kind === 'subgraph' ? '双击进入' : '■ 控制'}</small>}
       </header>
       <strong title={name}>{name}</strong>
-      {contextStats && (
-        <div className="node-context-stats">
-          <small>
-            {contextStats.scopeLabel} · {contextStats.entries} 条 · {contextStats.chars}/
-            {contextStats.capacity} 字
-          </small>
-          {contextStats.pending && <small className="node-context-pending">未保存到工程</small>}
-          {(contextStats.warning || contextStats.over) && (
-            <small className="node-context-warning" title={contextStats.warning || '当前内容已超出容量'}>
-              ⚠ {contextStats.warning || '超出容量'}
-            </small>
-          )}
-        </div>
-      )}
       {disabled && <small className="node-disabled">已禁用</small>}
       <div className="port-grid">
         {handles(shape.inputs, true)}
         {handles(shape.outputs, false)}
       </div>
-      {kind !== 'end' && (
+      {kind === 'agent' && (
+        <div className="port">
+          <Handle type="target" position={Position.Left} id={memoryHandle} className="data-port" />
+          <small>记忆</small>
+        </div>
+      )}
+      {kind === 'memory' && (
+        <>
+          {memoryConfig && <small>上限 {memoryConfig.maxEntries} 条 · {memoryConfig.maxChars} 字</small>}
+          {memoryAccess.map((access) => (
+            <div className="port" key={access}>
+              <small>{memoryAccessLabel[access]}</small>
+              <Handle type="source" position={Position.Right} id={memoryHandleFor(access)} className="data-port" />
+            </div>
+          ))}
+        </>
+      )}
+      {kind !== 'end' && kind !== 'memory' && (
         <Handle
           type="source"
           position={Position.Bottom}

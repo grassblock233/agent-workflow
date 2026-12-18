@@ -6,7 +6,6 @@ import { tmpdir } from 'node:os';
 import { Service } from '@weave/core';
 import type { AgentDefinition, Graph } from '@weave/core/public';
 import { agentTask } from '../src/agent-helpers';
-import { contextGrants } from '../src/contexts';
 import { model } from '../../../tests/fixtures/model';
 
 const defaults = {
@@ -123,7 +122,6 @@ test('工程角色保留新字段并驱动动态端口、能力校验与缺失�
       { name: 'verdict', type: 'JSON', required: true },
       { name: 'report', type: 'String', required: false, kind: 'text' },
     ],
-    contexts: [{ name: 'memory', access: 'read' }],
     agentManage: true,
   };
   const created = service.projects.createAgent(info.id, { id: 'role', value: definition });
@@ -131,7 +129,6 @@ test('工程角色保留新字段并驱动动态端口、能力校验与缺失�
   const stored = service.projects.agent(info.id, 'role').value;
   assert.deepEqual(stored.inputs, definition.inputs);
   assert.deepEqual(stored.outputs, definition.outputs);
-  assert.deepEqual(stored.contexts, definition.contexts);
   assert.equal(stored.agentManage, true);
 
   const graph: Graph = {
@@ -191,8 +188,6 @@ test('工程角色保留新字段并驱动动态端口、能力校验与缺失�
     { ...definition, outputs: [{ name: 'text', type: 'String' }] },
     { ...definition, outputs: [{ name: 'v', type: 'String', kind: 'other' }] },
     { ...definition, inputs: [{ name: 'x', type: 'String' }, { name: 'x', type: 'Number' }] },
-    { ...definition, contexts: [{ name: 'role' }] },
-    { ...definition, contexts: [{ name: 'memory', access: 'all' }] },
     { ...definition, agentManage: 'yes' },
   ])
     assert.throws(
@@ -214,42 +209,5 @@ test('工程角色保留新字段并驱动动态端口、能力校验与缺失�
   const storedGlobal = service.library.current('agent-templates', global.id).value;
   assert.deepEqual(storedGlobal.inputs, definition.inputs);
   assert.deepEqual(storedGlobal.outputs, definition.outputs);
-  assert.deepEqual(storedGlobal.contexts, definition.contexts);
   assert.equal(storedGlobal.agentManage, true);
-});
-
-test('contextGrants 校验接口 access 兼容并折叠有效权限', () => {
-  const def: AgentDefinition = {
-    name: '权限角色',
-    systemPrompt: '检查',
-    contexts: [
-      { name: 'ro', access: 'read' },
-      { name: 'wo', access: 'write' },
-      { name: 'rw', access: 'readwrite' },
-    ],
-  };
-  assert.throws(
-    () => contextGrants(def, { ro: { pool: 'p', access: 'write', scope: 'run' } }),
-    /CONTEXT_ACCESS_DENIED ro/,
-  );
-  assert.throws(
-    () => contextGrants(def, { wo: { pool: 'p', access: 'read', scope: 'run' } }),
-    /CONTEXT_ACCESS_DENIED wo/,
-  );
-  assert.throws(
-    () => contextGrants(def, { ro: { pool: '', access: 'read', scope: 'run' } }),
-    /INVALID_CONTEXT_REF ro/,
-  );
-  assert.deepEqual(
-    contextGrants(def, {
-      ro: { pool: 'p', access: 'readwrite', scope: 'run' },
-      wo: { pool: 'p', access: 'readwrite', scope: 'project' },
-      rw: { pool: 'q', access: 'write', scope: 'workflow' },
-    }),
-    [
-      { name: 'ro', pool: 'p', access: 'read', scope: 'run' },
-      { name: 'wo', pool: 'p', access: 'write', scope: 'project' },
-      { name: 'rw', pool: 'q', access: 'write', scope: 'workflow' },
-    ],
-  );
 });

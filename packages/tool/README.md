@@ -49,6 +49,10 @@ if ((await dispatch(step, tools)) === 'completed') {
 
 `ToolContext` 提供原始调用 ID、操作键、取消信号、工作目录、进度回调和外部效果登记接口。工具自行检查所属模块的业务状态。例如 `create_task` 修改当前计划草稿，只有正式提交及校验成功后才产生可供下游使用的计划。
 
+使用 `implement(definition, execute, options)` 可将同一份纯声明绑定到执行函数，并让目录直接读取声明。工具可通过 `Tool.guidance` 提供宿主侧提示词指导。共享指导的工具引用同一个指导对象。绑定后的 `Registry.guidance()` 返回当前集合内的指导，`definitions()` 只返回模型工具声明。注册同 ID 的不同指导对象会报 `GUIDANCE_CONFLICT`。
+
+工具可用 `invalidArguments` 为 Schema 拒绝的已解析实参返回领域错误。未提供领域错误时沿用 `INVALID_ARGUMENTS`，模型声明仍使用同一 Schema。
+
 ## 授权与并发
 
 可见工具、有效参数和本次授权分别检查。执行器依次处理工具可用性、参数 Schema、`validate`、策略及 `authorize`，再由 `preflight` 计算操作目标。工具不存在、参数错误和权限不足分别返回 `TOOL_UNAVAILABLE`、`INVALID_ARGUMENTS` 和 `FORBIDDEN`。

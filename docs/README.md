@@ -19,7 +19,7 @@
 | 目标 | 入口和边界 |
 | --- | --- |
 | 创建、打开和迁移工程 | [工程与欢迎页](guides/projects.md)负责目录、模板、本机状态和迁移；交互见[工程工作台](guides/workbench.md) |
-| 在工程工作台搭建工作流、管理角色/上下文/模块并运行 | [工程工作台](guides/workbench.md)覆盖欢迎页、编辑器、Agent、上下文、模块、运行视图、底栏与验收场景；[工程与欢迎页](guides/projects.md)负责目录、模板与迁移 |
+| 在工程工作台搭建工作流、管理角色、记忆池与模块并运行 | [工程工作台](guides/workbench.md)覆盖欢迎页、编辑器、Agent、工具库、记忆池、模块、运行视图、底栏与验收场景；[工程与欢迎页](guides/projects.md)负责目录、模板与迁移 |
 | 从空白图到交付 | [运行与交付](guides/run-and-deliver.md)介绍文本流程、软件开发交接和受审成果 |
 | 在群聊模板中按议题发言并裁决，或让编排 Agent 组建成员、确认并执行动态子图 | [群聊模块](../packages/workflow-modules/docs/group-chat.md) · [Agent 执行模块](../packages/workflow-modules/docs/agent-execution.md)；运行图变更与另存见[工程与欢迎页](guides/projects.md) |
 | 在运行视图中定位节点与边、过滤日志、处理待办与审批、局部重跑并核对交付 | [工程工作台](guides/workbench.md#52-运行视图与调试) · [接口参考](backend/api.md#12-工程资源库与连接测试) |
@@ -35,7 +35,7 @@
 | 本机 REST、SSE 和运行快照 | [请求、事件与响应字段](backend/api.md) · [浏览器重连与状态合并](reference/browser-sync.md) | [Core](../packages/core/README.md) |
 | 节点、端口、依赖、暂停和恢复 | [图引擎](../packages/workflow/README.md) | [可执行样例](../packages/workflow/tests/graph.test.ts) |
 | 工具授权、目录范围与 Shell 审批 | [工程与欢迎页](guides/projects.md#3-本机状态与授权) · [Shell 授权](backend/api.md#9-shell-授权) | [Shell](../packages/tool-shell/README.md) · [文件](../packages/tool-file/README.md) |
-| 实例所有权和任务输入 | [角色来源](backend/agent-prompt-sources.md) | [Agent](../packages/agent-node/README.md) |
+| 实例所有权、系统消息与任务输入 | [角色来源](backend/agent-prompt-sources.md) | [Agent](../packages/agent-node/README.md) · [提示词组装](../packages/system-prompt/README.md) |
 | 模型协议和连接 | [模型配置](backend/deepseek-api.md) | [模型客户端](../packages/llm-api/README.md) |
 | 估算、压缩、程序注入 | [实例上下文](../packages/context/README.md) | [预算和切分测试](../packages/context/tests/context.test.ts) |
 | 审批、提问、文件、命令和角色 | [通用工具执行器](../packages/tool/README.md) | [文件](../packages/tool-file/README.md) · [Shell](../packages/tool-shell/README.md) · [业务提问](../packages/tool-ask-user/README.md) · [角色管理](../packages/tool-agent-manage/README.md) |

@@ -65,9 +65,6 @@ try {
 | `POST /projects/:id/library/agents/import`、`publish` | 从内置/全局复制到工程，或把工程角色发布到全局；处理 id、名称与版本冲突 |
 | `GET /projects/:id/library/agents/:id/references`、`POST .../remove` | 查看引用；被引用时要求替换角色或取消，替换后覆盖保存工作流 |
 | `GET /projects/:id/library/modules` | 内置与工程模块及工作流引用位置 |
-| `GET/PUT /projects/:id/contexts[/:id]` | 上下文池配置与资源版本；`PUT` 可 upsert，缺 `entries` 时保留现有条目 |
-| `POST /projects/:id/contexts/:id/entries`、`PUT/DELETE .../entries/:entryId` | 追加、带版本更新、删除上下文条目；同 `key` 幂等，版本不符 `VERSION_CONFLICT` |
-| `GET /projects/:id/contexts/:id/preview`、`POST .../clear`、`POST .../compress` | 容量/Token 预览；确认并匹配作用域后清空；显式压缩并返回告警或摘要 |
 | `POST /providers/:id/test` | 向供应商发送一次最小模型请求并分类返回地址、认证、模型或能力问题 |
 | `GET /projects/:id/runs`、`POST /projects/:id/runs` | 工程运行列表与启动 |
 | `GET /projects/:id/runs/:runId`、`GET .../trace`、`DELETE .../:runId` | 快照、报告与历史删除；无本机数据库记录时读取 `.weave/runs/` |
@@ -84,21 +81,17 @@ try {
 
 ### Agent 定义与节点端口
 
-`AgentDefinition` 可声明 `inputs`（外部输入）、`outputs`（命名输出）、`contexts`（上下文接口）、`agentManage`（成员管理）和 `graphEdit`（子图编辑）。Agent 节点端口由当前角色定义推导：有自定义输入时不再提供默认 `task` 输入，否则使用 `{task: 'String'}`；上下文接口追加为 `Context?`。有自定义输出时输出为 `text` 加各命名输出，否则保留 `{text, data}`。默认 `task` 和自定义必填输入在缺少值时由 `agentTask` 报 `MISSING_REQUIRED_INPUT`；多个输入以 `task` 为主任务，其余输入以 JSON 附在任务末尾。
+`AgentDefinition` 可声明 `inputs`（外部输入）、`outputs`（命名输出）、`agentManage`（成员管理）和 `graphEdit`（子图编辑）。Agent 节点端口由当前角色定义推导：有自定义输入时不再提供默认 `task` 输入，否则使用 `{task: 'String'}`。有自定义输出时输出为 `text` 加各命名输出，否则保留 `{text, data}`。默认 `task` 和自定义必填输入在缺少值时由 `agentTask` 报 `MISSING_REQUIRED_INPUT`；多个输入以 `task` 为主任务，其余输入以 JSON 附在任务末尾。
 
 Agent 通过结束工具 `finish_task({outputs})` 提交命名输出；`outputs` 的键必须已声明，未提交的必填输出由节点输出校验报 `MISSING_REQUIRED_OUTPUT`。
 
-### 上下文池与共享记忆
+### 画布记忆池
 
-`context` 节点无输入，输出 `read`（`ContextRead`）、`write`（`ContextWrite`）和 `readwrite`（`ContextReadWrite`）三个访问引用 `{pool, access, scope}`。Agent 定义的 `contexts` 端口按访问权生成 `ContextRead?`/`ContextWrite?`/`ContextReadWrite?`；`contextGrants` 取接口声明与引用权限的交集。未连接的接口不参与运行。
+`memory` 节点保存名称、可选用途以及条数和字符上限，默认 20 条和 5,000 个 Unicode 码点。运行按 Job、帧与节点定位池。新运行的池从空开始，同一运行的暂停、恢复与重试保留池。容量按脱敏后的正文计数，任一上限超出时从最早写入的条目开始逐条淘汰。超过字符上限的单条写入返回 `MEMORY_ENTRY_TOO_LARGE`，池内容保持原样。
 
-池配置与持久条目保存在 `.weave/contexts/<poolId>.json`（`ProjectContext`）：默认 `scope: 'run'`、`capacity: 4000`、`rules: {read: 'each', write: ['user_input', 'final_reply']}`。保存工作流时扫描含子图的 `context` 节点，按节点配置创建缺失资源、绑定工作流范围，已有配置不覆盖。`project|workflow` 范围条目持久化；`run|subgraph` 条目保存在 `Job.contexts`，新运行或新子图重置。`snapshot.contexts` 是运行快照副本，`snapshot.contextInjections` 记录每个请求实际注入的上下文内容与估算输入。
+Agent 按连线授权获得 `memory_read` 或 `memory_write`。当相应操作只有一个可选池时可省略 `pool`，多个池时必填。读取使用可选 `limit` 取最近条目，`skip` 跳过最新的若干条。结果按写入顺序返回。单条正文超出工具结果预算时，返回正文片段和 `nextOffset`，将返回条目的 `id` 与 `nextOffset` 分别作为 `entryId` 和 `offset` 继续读取。偏移按 Unicode 码点计算，条目被淘汰后续读返回 `MEMORY_ENTRY_NOT_FOUND`。显式指定未知或越权池返回 `FORBIDDEN`。工具写入回执在检查点中随池同步保存，条目被淘汰后，重放原调用仍返回原回执。角色工具配置、普通工具节点和模型发起的图编辑无法授予记忆权限。
 
-Agent 运行前，`beforePrepare` 按池的读取规则注入：`first` 只在首个业务请求前注入已有条目；`each` 后续请求继续注入新增或更新版本的条目（按 `invocationId + entryId + version` 去重）；`manual` 不注入。上下文工具按接口权限暴露：`context_search`/`context_read` 需要读权限，`context_add`/`context_update`/`context_delete` 需要写权限；只写接口没有搜索/读取工具，跨接口越权返回 `FORBIDDEN`。自动写入按 `rules.write` 记录用户输入、最终/中间回复、工具调用与结果，使用稳定键去重，等待恢复不重复。工具与自动写入都不触发图调度。
-
-条目按字符数计容量，pinned 条目在压缩时保留。超容量时保留全部条目并置 `warning=OVER_CAPACITY`；`POST .../compress` 用配置的压缩模型和提示词把未固定条目压缩成一条 `summary` 条目，成功清除告警，失败保留原文并置 `warning=COMPRESSION_FAILED`。手动清空要求 `confirm: true` 且 `scope` 与池范围一致，确认后移除全部条目。API、注入、工具结果和快照输出都过滤已登记凭据。
-
-模块或子流程的非根帧内，`scope: 'run'` 和 `scope: 'subgraph'` 的上下文池使用 `${frameId}:${poolId}` 作为运行内键，使同一模块的多个实例各自持有局部池；根帧的本次运行池按 poolId 共享。`project|workflow` 池和显式传入的上下文引用仍共享工程资源。局部池条目保留在本次 Job 与快照直到运行结束。
+旧版 `context` 节点在图校验中报告 `UNSUPPORTED_NODE_TYPE` 并提示重建。升级保留原工程文件和历史记录。
 
 ### 工程模块与工作流调用
 

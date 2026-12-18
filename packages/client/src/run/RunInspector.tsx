@@ -8,7 +8,6 @@ import {
   formatDuration,
   nodeTraceSummary,
   shortRunId,
-  toolBrief,
   type NodeTraceInvocation,
   type NodeTraceRequest,
   type NodeTraceSummary,
@@ -345,7 +344,6 @@ function NodeInspector({
                 <li key={injection.id}>
                   <small>
                     {injection.source}
-                    {injection.poolId ? ' · ' + injection.poolId : ''}
                   </small>
                   <details>
                     <summary>注入内容</summary>
@@ -356,18 +354,6 @@ function NodeInspector({
             </ul>
           ) : (
             <p className="run-hint">没有上下文注入记录。</p>
-          )}
-          <h5>上下文工具调用</h5>
-          {summary.contextTools.length > 0 ? (
-            <ul className="run-context-tools">
-              {summary.contextTools.map((tool) => (
-                <li key={tool.id + ':' + tool.name}>
-                  <code>{tool.name}</code> <small>{toolBrief(tool)}</small>
-                </li>
-              ))}
-            </ul>
-          ) : (
-            <p className="run-hint">没有上下文工具调用。</p>
           )}
         </section>
       )}
@@ -398,6 +384,7 @@ function EdgeInspector({
     data: '数据连线',
     control: '控制连线',
     feedback: '反馈连线',
+    memory: '记忆授权',
   };
   return (
     <div className="run-inspector">
@@ -422,14 +409,16 @@ function EdgeInspector({
           {transfer.target.port ? '.' + transfer.target.port : ''}
         </code>
       </p>
-      <p className="run-edge-state">
-        <small>
-          源第 {transfer.source.round ?? '—'} 轮 · 目标第 {transfer.target.round ?? '—'} 轮 · 源状态{' '}
-          {transfer.source.status ? status(transfer.source.status) : '—'} · 目标状态{' '}
-          {transfer.target.status ? status(transfer.target.status) : '—'} ·{' '}
-          {transfer.skipped ? '已跳过或条件未命中' : '已生效'}
-        </small>
-      </p>
+      {transfer.kind !== 'memory' && (
+        <p className="run-edge-state">
+          <small>
+            源第 {transfer.source.round ?? '—'} 轮 · 目标第 {transfer.target.round ?? '—'} 轮 · 源状态{' '}
+            {transfer.source.status ? status(transfer.source.status) : '—'} · 目标状态{' '}
+            {transfer.target.status ? status(transfer.target.status) : '—'} ·{' '}
+            {transfer.skipped ? '已跳过或条件未命中' : '已生效'}
+          </small>
+        </p>
+      )}
       {transfer.condition && (
         <p className="run-edge-condition">
           <small>

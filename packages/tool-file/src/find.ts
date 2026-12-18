@@ -1,5 +1,6 @@
+import { fileGuidance } from './guidance';
 import { Worker } from 'node:worker_threads';
-import { define, ok, fail, schema, type Presenter, type Result } from '@weave/tool';
+import { implement, ok, fail, schema, type Presenter, type Result } from '@weave/tool';
 import type { FileAccess } from './paths';
 import type { Query, Page } from './search';
 
@@ -41,15 +42,16 @@ const presenter: Presenter = {
     ),
   render: (r, n) => (r.status === 'success' ? format(r.data as Page, n) : r.modelContent),
 };
-export function finder(access: FileAccess, kind: 'glob' | 'grep') {
+export function finderDefinition(kind: 'glob' | 'grep') {
   const string = { type: 'string', minLength: 1 };
   const boolean = { type: 'boolean' };
-  return define<Query>(
-    kind,
-    kind === 'glob'
-      ? '按路径模式查找文件，返回相对路径'
-      : '搜索文本，默认字面量，支持正则与上下文。续页保持查询不变并传 cursor。',
-    schema(
+  return {
+    name: kind,
+    description:
+      kind === 'glob'
+        ? '按路径模式查找文件，返回相对路径'
+        : '搜索文本，默认字面量，支持正则与上下文。续页保持查询不变并传 cursor。',
+    parameters: schema(
       {
         path: string,
         pattern: string,
@@ -68,6 +70,11 @@ export function finder(access: FileAccess, kind: 'glob' | 'grep') {
       },
       ['pattern'],
     ),
+  };
+}
+export function finder(access: FileAccess, kind: 'glob' | 'grep') {
+  return implement<Query>(
+    finderDefinition(kind),
     (query, { signal }) =>
       new Promise<Result>((resolve) => {
         const worker = new Worker(new URL('./worker.mjs', import.meta.url), {
@@ -88,6 +95,6 @@ export function finder(access: FileAccess, kind: 'glob' | 'grep') {
         signal.addEventListener('abort', abort, { once: true });
         if (signal.aborted) abort();
       }),
-    { concurrency: 'parallel', presenter },
+    { concurrency: 'parallel', presenter, guidance: fileGuidance },
   );
 }

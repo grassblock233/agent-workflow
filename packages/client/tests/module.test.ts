@@ -22,7 +22,7 @@ import {
   resolveProjectModuleTarget,
   withProjectModuleTypes,
 } from '../src/workflow/moduleLogic';
-import { nodeTitle, ports } from '../src/workflow/graph';
+import { copyNodes, nodeTitle, pasteNodes, ports } from '../src/workflow/graph';
 
 const catalog = (extra: Partial<NodeCatalog> = {}): NodeCatalog =>
   ({ nodes: [], operators: [], tools: [], ...extra }) as NodeCatalog;
@@ -475,4 +475,28 @@ test('模块端口变化摘要列出增删改，并保留递归路径错误详�
     /module\/mod@9/,
   );
   assert.match(describeProjectError(new Error('INVALID_MODULE_GRAPH'), 'library'), /模块图无效/);
+});
+
+test('复制与封装只保留选区内部的记忆授权', () => {
+  const graph: Graph = {
+    nodes: [
+      { id: 'pool', type: 'memory', config: { name: '记忆池 1' } },
+      { id: 'agent', type: 'agent', config: { definition: { name: 'Agent', systemPrompt: '处理任务' } } },
+    ],
+    edges: [{ kind: 'memory', from: ['pool', 'readwrite'], to: ['agent', 'memory'] }],
+  };
+  const positions = { pool: { x: 0, y: 0 }, agent: { x: 200, y: 0 } };
+  const draft = { name: '共享记忆', graph: structuredClone(graph) };
+  const partial = copyNodes(draft, [], ['agent'], positions);
+  assert.deepEqual(partial.graph.edges, []);
+  const selection = copyNodes(draft, [], ['pool', 'agent'], positions);
+  const [pool, agent] = pasteNodes(draft, [], selection, 20);
+  assert.equal(draft.graph.nodes.find(({ id }) => id === pool)?.config.name, '记忆池 2');
+  assert.deepEqual(draft.graph.edges[1], { kind: 'memory', from: [pool, 'readwrite'], to: [agent, 'memory'] });
+
+  const split = planEncapsulation(graph, ['agent'], positions, catalog());
+  assert.ok(split.blockers.some((reason) => reason.includes('记忆授权')));
+  const complete = planEncapsulation(graph, ['pool', 'agent'], positions, catalog());
+  const built = buildModuleValue(complete, { name: '双节点模块', inputNames: [], outputNames: [] });
+  assert.deepEqual(built.value.graph?.edges, graph.edges);
 });

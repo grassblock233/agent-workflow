@@ -1,6 +1,6 @@
 import type { Edge, Graph, Node, Ports, ProjectModule, Shape, Workflow } from '@weave/core/public';
 import type { NodeCatalog } from '../api/index';
-import { ports, subgraph } from './graph';
+import { from, ports, subgraph, to } from './graph';
 
 export type Point = { x: number; y: number };
 
@@ -27,7 +27,7 @@ function edgeNodes(edge: Edge): {
 } {
   if (edge.kind === 'data')
     return { source: edge.from[0], target: edge.to[0], fromPort: edge.from[1], toPort: edge.to[1] };
-  return { source: edge.from, target: edge.to };
+  return { source: from(edge), target: to(edge) };
 }
 
 /** Reasons the current selection cannot be encapsulated at all. */
@@ -145,9 +145,11 @@ export function planEncapsulation(
     }
     const fromLabel = fromPort ? `${label(source)}.${fromPort}` : label(source);
     const toLabel = toPort ? `${label(target)}.${toPort}` : label(target);
-    if (edge.kind === 'control' || edge.kind === 'feedback') {
-      const kind = edge.kind === 'control' ? '控制' : '反馈';
-      const message = `${kind}连线 ${fromLabel} → ${toLabel} 跨封装边界，无法自动保留；请先移除或调整后再封装。`;
+    if (edge.kind !== 'data') {
+      const kind = edge.kind === 'control' ? '控制' : edge.kind === 'memory' ? '记忆授权' : '反馈';
+      const message = edge.kind === 'memory'
+        ? `记忆授权 ${fromLabel} → ${toLabel} 跨封装边界，请将两端同时选入或先断开连线。`
+        : `${kind}连线 ${fromLabel} → ${toLabel} 跨封装边界，无法自动保留；请先移除或调整后再封装。`;
       blockers.push(message);
       blockingEdges.push({ edgeIndex, edge, message });
       return;

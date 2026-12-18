@@ -1,28 +1,26 @@
-import { useEffect, useMemo, useState, type RefObject } from 'react';
+import { useMemo, useState, type RefObject } from 'react';
 import type { Catalog, Kind, ProjectInfo } from '@weave/core/public';
 import type { NodeCatalog } from '../api/index';
-import type { ContextResource } from '../api/projects';
 import type { EditorActions, EditorState } from '../workflow/Editor';
+import PromptPreview from '../library/PromptPreview';
+import { resolveAgentDefinition } from '../library/agentLogic';
 import { LinkForm } from '../workflow/LinkForm';
 import { Properties } from '../workflow/Properties';
-import { titleFor } from '../workflow/graph';
+import { memoryAccessLabel, nodeTitle, titleFor } from '../workflow/graph';
 import { canEncapsulateSelection } from '../workflow/encapsulate';
 import Icon from '../primitives/Icon';
 import PanelResize from '../layout/PanelResize';
-import ContextPage from './ContextPage';
-import { contextResources } from './contextLogic';
 
-export type CardTab = 'nodes' | 'properties' | 'context';
+export type CardTab = 'nodes' | 'properties';
 
 export const cardTabs: {
   id: CardTab;
   label: string;
   title: string;
-  icon: 'boxes' | 'sliders' | 'collection';
+  icon: 'boxes' | 'sliders';
 }[] = [
   { id: 'nodes', label: '节点', title: '添加节点与连线', icon: 'boxes' },
   { id: 'properties', label: '属性', title: '节点属性', icon: 'sliders' },
-  { id: 'context', label: '上下文', title: '上下文池与共享记忆', icon: 'collection' },
 ];
 
 type Props = {
@@ -32,16 +30,12 @@ type Props = {
   project: ProjectInfo;
   catalog?: Catalog;
   types?: NodeCatalog;
-  contexts?: readonly ContextResource[];
-  workflowId?: string;
   state?: EditorState;
   actions?: EditorActions;
   panelRef: RefObject<HTMLElement | null>;
   onTab: (tab: CardTab) => void;
   onLock: (locked: boolean) => void;
   onCollapse: () => void;
-  onOpenRun: (runId: string) => void;
-  onReloadProject?: () => Promise<unknown> | unknown;
 };
 
 const nodeGroups: Record<Kind, string> = {
@@ -49,7 +43,7 @@ const nodeGroups: Record<Kind, string> = {
   end: '基础',
   note: '基础',
   agent: 'Agent',
-  context: '上下文池',
+  memory: '记忆池',
   tool: '工具',
   module: '模块',
   subgraph: '流程控制',
@@ -101,6 +95,7 @@ function NodesTab({
   const groups = useMemo(() => groupNodes(types?.nodes ?? [], search), [types?.nodes, search]);
   if (!types || !state || !actions) return <p className="proj-hint">节点目录尚未就绪，请稍候。</p>;
   const graph = state.graph;
+  const titles = new Map(graph.nodes.map((node) => [node.id, nodeTitle(node, types)]));
   return (
     <div className="stack studio-card-stack">
       <div>
@@ -159,13 +154,17 @@ function NodesTab({
       </div>
       <div className="studio-card-section">
         <h4>连线 · {graph.edges.length}</h4>
+        {graph.edges.some((edge) => edge.kind === 'memory') &&
+          <p className="proj-hint">记忆授权只控制访问权限。执行顺序由业务连线决定。</p>}
         {graph.edges.length ? (
           graph.edges.map((edge, index) => (
             <div className="connection" key={index}>
               <small>
                 {edge.kind === 'data'
                   ? edge.from.join('.') + ' → ' + edge.to.join('.')
-                  : edge.from + ' → ' + edge.to + ' · ' + edge.kind}
+                  : edge.kind === 'memory'
+                    ? `${titles.get(edge.from[0]) ?? edge.from[0]} → ${titles.get(edge.to[0]) ?? edge.to[0]} · 记忆授权 · ${memoryAccessLabel[edge.from[1]]}`
+                    : edge.from + ' → ' + edge.to + ' · ' + edge.kind}
               </small>
               <button
                 type="button"
@@ -185,20 +184,20 @@ function NodesTab({
 }
 
 function PropertiesTab({
+  projectId,
   catalog,
   types,
-  contexts,
   state,
   actions,
 }: {
+  projectId: string;
   catalog?: Catalog;
   types?: NodeCatalog;
-  contexts?: readonly ContextResource[];
   state?: EditorState;
   actions?: EditorActions;
 }) {
   if (!catalog || !types || !state || !actions) return <p className="proj-hint">编辑器尚未就绪。</p>;
-  if (!state.node)
+  if (!state.node || (state.node.type === 'memory' && state.selection.length <= 1))
     return (
       <div className="studio-empty">
         <Icon name="sliders" size={20} />
@@ -210,6 +209,9 @@ function PropertiesTab({
       .filter((edge) => edge.kind === 'data' && edge.to[0] === state.node!.id)
       .map((edge) => [edge.to[1], true]),
   );
+  const definition = state.node.type === 'agent'
+    ? resolveAgentDefinition(state.node.config, catalog['agent-templates'])
+    : undefined;
   return (
     <div className="stack studio-card-stack">
       {state.selection.length > 1 ? (
@@ -221,12 +223,14 @@ function PropertiesTab({
             node={state.node}
             types={types}
             catalog={catalog}
-            contexts={contexts}
             connected={connected}
             edges={state.graph.edges}
             enter={() => actions.enter(state.node!.id)}
             change={(value) => actions.updateNode(value)}
           />
+          {definition && (
+            <PromptPreview projectId={projectId} value={{ definition, graph: state.graph, nodeId: state.node.id }} />
+          )}
         </>
       )}
       <div className="row">
@@ -256,33 +260,20 @@ export default function NodeCard({
   project,
   catalog,
   types,
-  contexts,
-  workflowId,
   state,
   actions,
   panelRef,
   onTab,
   onLock,
   onCollapse,
-  onOpenRun,
-  onReloadProject,
 }: Props) {
-  // Mount on first visit and keep unsaved pool settings and entry text across card switches.
-  const [contextOpened, setContextOpened] = useState(false);
-  useEffect(() => {
-    if (tab === 'context' && !collapsed) setContextOpened(true);
-  }, [tab, collapsed]);
-  const contextVisible = tab === 'context' && !collapsed;
-  const contextList = useMemo(() => contexts ?? contextResources(project), [contexts, project]);
-  const preferredPoolId =
-    String(state?.node?.type) === 'context' ? String(state?.node?.config.poolId ?? '') : undefined;
   return (
     <aside
       data-collapsed={collapsed}
       inert={collapsed}
       className="studio-card"
       id="studio-card"
-      aria-label="节点与上下文卡片"
+      aria-label="节点与属性卡片"
       ref={panelRef}
     >
       <PanelResize
@@ -342,26 +333,12 @@ export default function NodeCard({
         {tab === 'nodes' && <NodesTab types={types} state={state} actions={actions} />}
         {tab === 'properties' && (
           <PropertiesTab
+            projectId={project.id}
             catalog={catalog}
             types={types}
-            contexts={contextList}
             state={state}
             actions={actions}
           />
-        )}
-        {(contextVisible || contextOpened) && (
-          <div hidden={tab !== 'context'}>
-            <ContextPage
-              projectId={project.id}
-              contexts={contextList}
-              workflow={state?.draft}
-              workflowId={workflowId}
-              catalog={catalog}
-              preferredPoolId={contextVisible ? preferredPoolId : undefined}
-              onReloadProject={onReloadProject}
-              onOpenRun={onOpenRun}
-            />
-          </div>
         )}
       </div>
     </aside>

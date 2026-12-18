@@ -1,4 +1,5 @@
 import type { Graph, Node, Edge, Workflow, Shape, Ports } from '@weave/core/public';
+import { source, target, executionEdges, memoryAccess, validateMemoryEdge, type MemoryEdge } from '@weave/workflow/graph';
 import type { NodeCatalog } from '../api/index';
 import { agentPortsFromConfig, resolveAgentDefinition } from '../library/agentLogic';
 import {
@@ -37,10 +38,20 @@ export function layerLayout(layout: Workflow['layout'], path: string[]) {
       .map(([id, pos]) => [id.slice(prefix.length), pos]),
   );
 }
-export const from = (e: Edge) => (e.kind === 'data' ? e.from[0] : e.from);
-export const to = (e: Edge) => (e.kind === 'data' ? e.to[0] : e.to);
+export const from = source;
+export const to = target;
+export const memoryHandle = '$memory';
+export const memoryHandleFor = (access: string) => memoryHandle + ':' + access;
+export const memoryAccessLabel = { read: '只读', write: '只写', readwrite: '读写' };
+export function nextMemoryName(nodes: readonly Node[]) {
+  const names = new Set(nodes.filter(({ type }) => type === 'memory').map(({ config }) => String(config.name).trim()));
+  let number = 1;
+  while (names.has('记忆池 ' + number)) number++;
+  return '记忆池 ' + number;
+}
 export function ports(n: Node, types: NodeCatalog): Shape {
   const config = n.config;
+  if (n.type === 'memory') return { inputs: {}, outputs: {} };
   if (n.type === 'agent' && config.execution)
     return { inputs: { work: 'JSON' }, outputs: { submission: 'JSON' } };
   if (n.type === 'agent') {
@@ -48,11 +59,6 @@ export function ports(n: Node, types: NodeCatalog): Shape {
     if (derived) return derived;
     return { inputs: { task: 'String' }, outputs: { text: 'String', data: 'JSON' } };
   }
-  if (String(n.type) === 'context')
-    return {
-      inputs: {},
-      outputs: { read: 'ContextRead', write: 'ContextWrite', readwrite: 'ContextReadWrite' },
-    };
   if (String(n.type) === 'call') {
     const target = resolveCallTarget(config, types.projectWorkflows);
     return target.resource
@@ -137,6 +143,13 @@ export type EdgeConnection = {
   sourceHandle?: string | null;
   targetHandle?: string | null;
 };
+export function memoryConnection(connection: EdgeConnection): MemoryEdge | undefined {
+  const { sourceHandle, targetHandle } = connection;
+  if (!sourceHandle?.startsWith(memoryHandle + ':') && targetHandle !== memoryHandle) return undefined;
+  const access = memoryAccess.find((value) => sourceHandle === memoryHandleFor(value));
+  if (!access || targetHandle !== memoryHandle) throw Error('记忆授权只能连接记忆端口。');
+  return { kind: 'memory', from: [connection.source, access], to: [connection.target, 'memory'] };
+}
 export function reconnectEdge(
   g: Graph,
   index: number,
@@ -148,7 +161,11 @@ export function reconnectEdge(
   if (old.kind === 'feedback') throw Error('反馈连线请使用改接表单修改。');
   if (!connection.source || !connection.target) throw Error('请选择有效的起点和终点。');
   let next: Edge;
-  if (old.kind === 'control') {
+  if (old.kind === 'memory') {
+    const access = memoryConnection(connection);
+    if (!access) throw Error('请选择记忆端口。');
+    next = access;
+  } else if (old.kind === 'control') {
     if (connection.sourceHandle !== '$control' || connection.targetHandle !== '$control')
       throw Error('控制连线只能连接控制端口。');
     next = { ...old, from: connection.source, to: connection.target };
@@ -166,10 +183,12 @@ export function reconnectEdge(
   return next;
 }
 export function checkEdge(g: Graph, e: Edge, types: NodeCatalog) {
+  if (e.kind === 'memory') return validateMemoryEdge(g, e);
   const a = g.nodes.find((n) => n.id === from(e)),
     b = g.nodes.find((n) => n.id === to(e));
   if (!a || !b || a === b || a.type === 'end' || b.type === 'start')
     throw Error('请选择有效的起点和终点。');
+  if (a.type === 'memory' || b.type === 'memory') throw Error('记忆池只接受记忆授权连线。');
   const choice = 'case' in e ? e.case : undefined;
   if (choice !== undefined) {
     if (e.kind === 'feedback' || a.type !== 'branch') throw Error('仅分支节点可以按分支出口连接。');
@@ -195,8 +214,9 @@ export function checkEdge(g: Graph, e: Edge, types: NodeCatalog) {
   if (e.kind === 'feedback' && a.type !== 'condition') throw Error('仅条件节点可以返回上一轮。');
   if (e.kind !== 'feedback') {
     const seen = new Set([b.id]);
+    const edges = executionEdges(g);
     for (const id of seen)
-      for (const edge of g.edges) if (edge.kind !== 'feedback' && from(edge) === id) seen.add(to(edge));
+      for (const edge of edges) if (edge.kind !== 'feedback' && from(edge) === id) seen.add(to(edge));
     if (seen.has(a.id)) throw Error('普通连线不能形成环。');
   }
   if (g.edges.some((edge) =>
@@ -205,6 +225,37 @@ export function checkEdge(g: Graph, e: Edge, types: NodeCatalog) {
       : JSON.stringify(edge) === JSON.stringify(e),
   )) throw Error('连线已存在。');
 }
+function editorRowHeight(node: Node, types: NodeCatalog) {
+  const p = ports(node, types);
+  return 150 + Math.max(Object.keys(p.inputs ?? {}).length, Object.keys(p.outputs ?? {}).length) * 42;
+}
+
+// 在改图前固定当前层的隐式坐标，避免新增节点改变同列的居中偏移。
+export function draftForAddition(draft: Workflow, path: string[], types: NodeCatalog) {
+  const next = structuredClone(draft);
+  const graph = subgraph(next, path);
+  const layout: Layout = next.layout ?? {};
+  let fallback: Layout | undefined;
+  for (const { id } of graph.nodes) {
+    const key = [...path, id].join('/');
+    layout[key] ??= (fallback ??= place(graph, types, false))[id];
+  }
+  return { ...next, layout };
+}
+
+export function nextNodePosition(graph: Graph, layout: Layout, types: NodeCatalog) {
+  // 卡片宽 252px，至少留出两行端口的高度，容纳记忆池等自定义卡片。
+  const cardWidth = 252;
+  const minimumStep = 150 + 2 * 42;
+  let y = 0;
+  for (const node of graph.nodes) {
+    const pos = layout[node.id];
+    if (Math.abs(pos.x) < cardWidth)
+      y = Math.max(y, pos.y + Math.max(minimumStep, editorRowHeight(node, types)));
+  }
+  return { x: 0, y };
+}
+
 export function place(g: Graph, types: NodeCatalog, runtime: boolean) {
   const depth = new Map<string, number>();
   for (let i = 0; i < g.nodes.length; i++) {
@@ -225,16 +276,7 @@ export function place(g: Graph, types: NodeCatalog, runtime: boolean) {
   for (const n of g.nodes) {
     const level = depth.get(n.id) ?? 0;
     widths.set(level, (widths.get(level) ?? 0) + 1);
-    const p = ports(n, types);
-    heights.set(
-      level,
-      Math.max(
-        heights.get(level) ?? 0,
-        runtime
-          ? 152
-          : 150 + Math.max(Object.keys(p.inputs ?? {}).length, Object.keys(p.outputs ?? {}).length) * 42,
-      ),
-    );
+    heights.set(level, Math.max(heights.get(level) ?? 0, runtime ? 152 : editorRowHeight(n, types)));
   }
   let y = 0;
   for (const l of [...widths.keys()].sort((a, b) => a - b)) {
@@ -285,9 +327,16 @@ export function pasteNodes(draft: Workflow, path: string[], selection: Selection
   const { graph, layout } = structuredClone(selection);
   const current = subgraph(draft, path);
   const ids = new Map(graph.nodes.map((n) => [n.id, n.type + '-' + crypto.randomUUID().slice(0, 8)]));
-  for (const n of graph.nodes) n.id = ids.get(n.id)!;
+  const names = [...current.nodes];
+  for (const n of graph.nodes) {
+    n.id = ids.get(n.id)!;
+    if (n.type === 'memory') {
+      n.config.name = nextMemoryName(names);
+      names.push(n);
+    }
+  }
   for (const e of graph.edges) {
-    if (e.kind === 'data') {
+    if (e.kind === 'data' || e.kind === 'memory') {
       e.from[0] = ids.get(e.from[0])!;
       e.to[0] = ids.get(e.to[0])!;
     } else {
@@ -335,16 +384,11 @@ export function nodeKind(n: Node, types: NodeCatalog) {
   );
   return meta
     ? titleFor(meta)
-    : String(n.type) === 'context'
-      ? '上下文池'
-      : ({ 'task-prepare': '准备任务', 'task-collect': '收集成果' }[String(n.config.name)] ?? '模块');
+    : ({ 'task-prepare': '准备任务', 'task-collect': '收集成果' }[String(n.config.name)] ?? '模块');
 }
 
 export function nodeTitle(n: Node, types: NodeCatalog) {
-  if (String(n.type) === 'context') {
-    const name = typeof n.config.name === 'string' ? n.config.name.trim() : '';
-    if (name) return name;
-  }
+  if (n.type === 'memory' && typeof n.config.name === 'string') return n.config.name.trim();
   if (String(n.type) === 'call') {
     const target = resolveCallTarget(n.config, types.projectWorkflows);
     if (target.resource) return target.workflowName;

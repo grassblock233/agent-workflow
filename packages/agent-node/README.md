@@ -67,7 +67,6 @@ await dispose(agent, 'review');
 | `context` | [上下文策略](../context/README.md)，可调整窗口、压缩触发比和总结重点 |
 | `inputs` | 外部输入端口声明：名称、类型（String/Number/Boolean/JSON/File/Directory）、必填、说明和默认值；名称唯一 |
 | `outputs` | 命名输出声明：名称、类型、必填、说明和种类（reply/text/json/files/plan/worktree）；不能使用保留名 `text`/`data` |
-| `contexts` | 上下文接口声明：名称、访问权限（read/write/readwrite）和说明，按权限生成 `ContextRead?`/`ContextWrite?`/`ContextReadWrite?` 输入端口；名称与 inputs 不冲突 |
 | `agentManage` | 是否声明成员管理能力；正式运行于成员管理作用域时由宿主绑定成员管理工具，见 [Core 成员管理](../core/README.md#成员管理动态执行与图编辑) |
 | `graphEdit` | 是否声明子图编辑能力；正式运行于图编辑作用域时由宿主绑定 `read_graph` 与 `edit_graph` |
 
@@ -75,7 +74,7 @@ await dispose(agent, 'review');
 
 声明 `outputs` 的角色必须有可用的 `finish_task`（模型支持工具且 `enableFinishTask` 未关闭），否则绑定报 `OUTPUTS_REQUIRE_FINISH_TASK` 或 `TOOLS_NOT_SUPPORTED`。`agentPorts(definition)` 给出节点端口：有自定义输入时不再提供默认 `task` 输入；有自定义输出时输出为 `text` 加各命名输出，未声明输出时保留 `text`/`data`。自定义输入的必填/默认值规则与图端口一致；默认 `task` 输入在缺少任务文本时由宿主报 `MISSING_REQUIRED_INPUT`。
 
-宿主可在 `Bindings.beforePrepare` 中在每次新模型请求前注入外部事件（共享上下文池即用此入口），`prepare` 只消费本次携带的事件；`Step.injections` 保存当次实际注入的事件副本（含可选 `poolId` 归属），供宿主写入运行快照。
+宿主可在 `Bindings.beforePrepare` 中在每次新模型请求前注入外部事件，`prepare` 只消费本次携带的事件；`Step.injections` 保存当次实际注入的事件副本，供宿主写入运行快照。
 
 -----
 
@@ -125,6 +124,10 @@ flowchart TD
 | 业务提问、子调用、外部效果核对 | 结算原工具，不重放已完成项 |
 
 例如同一步依次读取文件、询问空标题规则、写入说明。提问时保存读取结果和尚未执行的写入参数。回答后先结算提问，再按原参数和当前授权处理写入。完成整批后才检查下一步限额。若写入内容取决于回答，模型须在收到回答后的新步骤发起写入。
+
+宿主可使用 `Bindings.additionalTools` 与 `Bindings.environment` 提供当前调用的权限和环境说明。画布记忆工具由宿主随授权连线挂载，角色的 `tools` 和 `optionalTools` 不接受记忆工具名。
+
+业务请求使用 `agentPrompt` 从角色原文和最终绑定工具组装系统消息，规则见[角色与输入](../../docs/backend/agent-prompt-sources.md#2-系统消息组装)。
 
 ### 模型中断
 

@@ -108,11 +108,56 @@ try {
 
   // 锁定“节点”卡片页后连续添加三个基础节点。
   await page.getByRole('button', { name: '锁定当前页', exact: true }).click();
+  // 拖入可见范围内时，入口的屏幕位置和画布坐标都保持稳定。
+  const startNode = page.locator('.react-flow__node[data-id="start"]');
+  const surface = page.locator('.flow');
+  await page.evaluate(() => Promise.all(document.getAnimations().filter((a) => a instanceof CSSTransition).map((a) => a.finished)));
+  await surface.hover({ position: { x: 10, y: 10 } });
+  const area = await surface.boundingBox();
+  const startBox = await startNode.boundingBox();
+  await page.locator('.studio-node-item').filter({ hasText: '记忆池' }).first().dragTo(surface, {
+    targetPosition: { x: area.width * 0.45, y: area.height * 0.58 },
+  });
+  await page.locator('.react-flow__node[data-id^="memory-"]').waitFor();
+  await page.evaluate(() => new Promise((resolve) =>
+    requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(resolve))),
+  ));
+  assert.deepEqual(await startNode.boundingBox(), startBox);
+  await page.locator('button[aria-label="撤销"]').click();
+  await page.locator('.react-flow__node[data-id^="memory-"]').waitFor({ state: 'detached' });
   for (const name of ['用户输入', '文本模板', '结果展示']) {
     await page.locator('.studio-node-item').filter({ hasText: name }).first().click();
     await page.locator('.react-flow__node').filter({ hasText: name }).first().waitFor();
   }
   assert.equal(await page.locator('.react-flow__node').count(), 5);
+
+  const memoryItem = page.locator('.studio-node-item').filter({ hasText: '记忆池' }).first();
+  const nodePositions = () => page.locator('.react-flow__node').evaluateAll((nodes) =>
+    Object.fromEntries(nodes.map((node) => [node.dataset.id, node.style.transform])),
+  );
+  const beforeMemory = await nodePositions();
+  await memoryItem.click();
+  const memoryNode = page.locator('.react-flow__node[data-id^="memory-"]');
+  await memoryNode.getByText('记忆池 1', { exact: true }).waitFor();
+  const afterMemory = await nodePositions();
+  for (const [id, position] of Object.entries(beforeMemory))
+    assert.equal(afterMemory[id], position, '添加记忆池后节点坐标变化 ' + id);
+  await memoryNode.dblclick();
+  const memoryDialog = page.getByRole('dialog', { name: '设置记忆池' });
+  await memoryDialog.getByLabel('名称').fill('验收记忆池');
+  await memoryDialog.getByLabel('条数上限').fill('3');
+  await memoryDialog.getByLabel('字符上限').fill('10');
+  await memoryDialog.getByRole('button', { name: '保存', exact: true }).click();
+  await memoryDialog.waitFor({ state: 'detached' });
+  await memoryNode.getByText('验收记忆池', { exact: true }).waitFor();
+  await memoryNode.getByText('上限 3 条 · 10 字', { exact: true }).waitFor();
+  await memoryNode.focus();
+  await page.keyboard.press('Enter');
+  await memoryDialog.getByLabel('名称').fill('取消修改');
+  await memoryDialog.getByRole('button', { name: '取消', exact: true }).click();
+  await memoryDialog.waitFor({ state: 'detached' });
+  await memoryNode.getByText('验收记忆池', { exact: true }).waitFor();
+
   const sidebarDot = page.locator('.studio-workflow-link.is-active .studio-dirty-dot');
   const tabDot = page.locator('.studio-tab.is-active .studio-dirty-dot');
   for (const dot of [sidebarDot, tabDot]) {
@@ -121,7 +166,7 @@ try {
     assert.equal(width, height);
   }
 
-  // 删除空白模板自带入口与出口，只保留“用户输入 → 文本模板 → 结果展示”。
+  // 删除空白模板自带入口与出口，保留记忆池和“用户输入 → 文本模板 → 结果展示”。
   page.once('dialog', (dialog) => dialog.accept());
   await page.locator('.react-flow__node[data-id="start"]').click();
   await page.keyboard.press('Delete');
@@ -129,7 +174,7 @@ try {
   await page.locator('.react-flow__node[data-id="end"]').click();
   await page.keyboard.press('Delete');
   await page.locator('.react-flow__node[data-id="end"]').waitFor({ state: 'detached' });
-  assert.equal(await page.locator('.react-flow__node').count(), 3);
+  assert.equal(await page.locator('.react-flow__node').count(), 4);
 
   // 解锁卡片，编辑输入名称与模板正文。
   await page.getByRole('button', { name: '取消锁定当前页', exact: true }).click();
@@ -213,9 +258,22 @@ try {
   await page.locator('.run-view').waitFor();
   await page.getByText(/你好，[甲乙]！/).waitFor();
 
+  await page.getByRole('tab', { name: '执行画布' }).click();
+  const historicalPool = page.locator('.run-view .react-flow__node[data-id^="memory-"]');
+  await historicalPool.dblclick();
+  const historicalMemory = page.getByRole('dialog', { name: '验收记忆池' });
+  await historicalMemory.getByText('本次运行暂无记忆').waitFor();
+  assert.equal(await historicalMemory.getByRole('textbox').count(), 0);
+  await historicalMemory.getByRole('button', { name: '关闭', exact: true }).click();
+
   // 节点与连线工具栏：复制、禁用、编辑、插入中转节点和断开均可撤销。
   await page.locator('.studio-workflow-link').filter({ hasText: '主流程' }).click();
   await page.locator('.studio-tab').filter({ hasText: '主流程' }).waitFor();
+  await memoryNode.click();
+  await page.keyboard.press('Delete');
+  await memoryNode.waitFor({ state: 'detached' });
+  await page.locator('button[title="保存当前工作流"]').click();
+  await page.getByText('画布已保存', { exact: true }).waitFor();
   assert.equal(await page.locator('.react-flow__node').count(), 3);
   assert.equal(await page.locator('.react-flow__edge').count(), 2);
   await page.locator('.react-flow__node').filter({ hasText: '用户输入' }).first().click();
@@ -415,7 +473,7 @@ try {
   const expandedIcons = await sidebarIcons();
   assert.deepEqual(expandedIcons.slice(0, 3), openIcons.slice(0, 3));
   assert.ok(expandedIcons[3][1] < openIcons[3][1]);
-  assert.equal(expandedIcons.length, 9);
+  assert.equal(expandedIcons.length, 10);
   await button('收起侧栏').click();
   await page.locator('.studio-sidebar[data-collapsed="true"]').waitFor();
   assert.deepEqual(await sidebarIcons(), expandedIcons);
@@ -433,22 +491,8 @@ try {
   await page.getByRole('button', { name: '展开底部面板', exact: true }).click();
   await page.locator('.studio-bottom').waitFor();
 
-  // 卡片切换、折叠与节点自动切页均保留未提交的池设置。
   const cardTab = (name) => page.locator('.studio-card-tabs').getByRole('tab', { name, exact: true });
-  await cardTab('上下文').click();
-  await button('新建上下文池').first().click();
-  await page.getByText('保存设置或添加条目后，将创建工程上下文池。').waitFor();
-  const poolName = page.getByRole('textbox', { name: '名称', exact: true });
-  await poolName.fill('保留池草稿');
-  await page.getByRole('textbox', { name: '初始内容' }).fill('尚未提交');
-  await cardTab('节点').click();
-  await cardTab('上下文').click();
-  await button('收起卡片').click();
-  await button('展开右侧卡片').click();
-  assert.equal(await poolName.inputValue(), '保留池草稿');
-  await page.locator('.react-flow__node').filter({ hasText: '文本模板' }).first().click();
-  await cardTab('上下文').click();
-  assert.equal(await page.getByRole('textbox', { name: '初始内容' }).inputValue(), '尚未提交');
+  assert.deepEqual(await page.locator('.studio-card-tabs').getByRole('tab').allTextContents(), ['节点', '属性']);
 
   // 窄窗口中的卡片应给画布按钮留出实际点击空间。
   await cardTab('节点').click();

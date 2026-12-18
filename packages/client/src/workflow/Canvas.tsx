@@ -1,4 +1,4 @@
-import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
   ReactFlow,
   ReactFlowProvider,
@@ -13,18 +13,26 @@ import {
   SelectionMode,
   MarkerType,
   getBezierPath,
+  useNodesInitialized,
   useReactFlow,
   useStore,
   type XYPosition,
   type Connection,
 } from '@xyflow/react';
-import type { Graph, Edge, Workflow, PublicFrame, NodeType } from '@weave/core/public';
+import type { Graph, Edge, Workflow, PublicFrame, NodeType, MemoryPoolView } from '@weave/core/public';
 import { status, type NodeCatalog } from '../api/index';
-import type { ContextResource } from '../api/projects';
 import PanelResize from '../layout/PanelResize';
-import { contextNodeStats } from '../projects/contextLogic';
-import { from, to, checkEdge, ports, place, nodeKind, nodeTitle, titleFor } from './graph';
+import { executionEdges, memoryConfig, type MemoryConfig } from '@weave/workflow/graph';
+import { from, to, checkEdge, ports, place, nodeKind, nodeTitle, titleFor, memoryConnection, memoryAccessLabel, memoryHandle, memoryHandleFor } from './graph';
 import { resolveCallTarget, resolveProjectModuleTarget } from './moduleLogic';
+import MemoryDialog from './MemoryDialog';
+function memoryDisplayConfig(config: Parameters<typeof memoryConfig>[0]) {
+  try {
+    return memoryConfig(config);
+  } catch {
+    return undefined;
+  }
+}
 export { layerLayout } from './graph';
 import { PortCard, portColor, type Card } from './PortCard';
 import { useCanvasMemory, type CanvasMemory } from './viewport';
@@ -171,7 +179,8 @@ type Props = {
   onError?: (message: string) => void;
   onNodeAction?: (action: 'edit' | 'duplicate' | 'remove' | 'toggleDisabled', id: string) => void;
   onEdgeAction?: (action: 'edit' | 'reconnect' | 'insert' | 'remove', index: number) => void;
-  contexts?: readonly ContextResource[];
+  memoryPools?: readonly MemoryPoolView[];
+  onMemoryChange?: (id: string, value: MemoryConfig) => void;
   onConnectCreate?: (
     typeIndex: number,
     position: { x: number; y: number },
@@ -182,7 +191,7 @@ type Props = {
   children?: ReactNode;
 };
 function View(props: Props) {
-  const { types, graph: g, layout, frame, selected, onSelect, onMove, onLink, onAdd, contexts } = props;
+  const { types, graph: g, layout, frame, selected, onSelect, onMove, onLink, onAdd } = props;
   const { memory, remember } = useCanvasMemory(frame?.id, props.memory, props.layer);
   const narrow = matchMedia('(max-width:700px)').matches;
   const [list, setList] = useState(memory.narrow === narrow ? (memory.list ?? narrow) : narrow);
@@ -227,6 +236,19 @@ function View(props: Props) {
     candidates: { typeIndex: number; title: string; port?: string }[];
   }>();
   const [runtimeEdge, setEdge] = useState<number>();
+  const [openPool, setOpenPool] = useState<{ id: string; layer?: string }>();
+  const layer = frame?.id ?? props.layer;
+  const selectedPool = props.visible !== false && openPool?.layer === layer
+    ? g.nodes.find((node) => node.type === 'memory' && node.id === openPool?.id)
+    : undefined;
+  const selectedPoolConfig = selectedPool && memoryDisplayConfig(selectedPool.config);
+  const pools = new Map(props.memoryPools?.filter(({ frameId }) => frameId === frame?.id).map((pool) => [pool.nodeId, pool]));
+  function openMemory(id: string) {
+    setOpenPool({ id, layer });
+  }
+  useEffect(() => {
+    if (openPool && !selectedPool) setOpenPool(undefined);
+  }, [openPool, selectedPool]);
   // Run frames accept a controlled edge selection from the run inspector; editing uses local state.
   const edge = frame ? (props.edge !== undefined ? props.edge : runtimeEdge) : props.edge;
   const active = frame?.slots.find((s) => s.status === 'running' || s.status === 'waiting');
@@ -247,9 +269,36 @@ function View(props: Props) {
   const manual = useRef(!!memory.viewport);
   const visible = props.visible !== false;
   const shown = useRef(visible);
+  const runtime = frame !== undefined;
+  const nodesInitialized = useNodesInitialized();
+  const fitAutomatically = useCallback(() => {
+    const options = { maxZoom: 1, padding: 0.08 };
+    const viewport = surface.current;
+    const nodes = flow.getNodes();
+    if (runtime && viewport && nodes.length) {
+      const bounds = flow.getNodesBounds(nodes);
+      const readableZoom = 0.8;
+      if (
+        bounds.width * readableZoom > viewport.clientWidth * 0.9 ||
+        bounds.height * readableZoom > viewport.clientHeight * 0.9
+      ) {
+        const anchor = nodes.find((node) => node.selected) ??
+          nodes.find((node) => node.data.kind === 'start' || node.data.kind === 'input') ??
+          nodes[0];
+        return flow.fitView({ nodes: [anchor], ...options });
+      }
+    }
+    return flow.fitView(options);
+  }, [flow, runtime]);
+  useEffect(() => {
+    if (runtime && visible && nodesInitialized && !manual.current) void fitAutomatically();
+  }, [runtime, visible, nodesInitialized, fitAutomatically]);
+  const markFit = () => {
+    manual.current = runtime;
+    if (!runtime) remember({ viewport: undefined });
+  };
   const fit = () => {
-    manual.current = false;
-    remember({ viewport: undefined });
+    markFit();
     return flow.fitView({ maxZoom: 1, padding: 0.08 });
   };
   function focusNode(id: string) {
@@ -263,7 +312,7 @@ function View(props: Props) {
     const observer = new ResizeObserver(() => {
       cancelAnimationFrame(pending);
       pending = requestAnimationFrame(() => {
-        if (!manual.current) void flow.fitView({ maxZoom: 1, padding: 0.08 });
+        if (!manual.current) void fitAutomatically();
       });
     });
     observer.observe(el);
@@ -271,7 +320,7 @@ function View(props: Props) {
       cancelAnimationFrame(pending);
       observer.disconnect();
     };
-  }, [flow, list]);
+  }, [fitAutomatically, list]);
   useEffect(() => {
     if (!visible) {
       shown.current = false;
@@ -283,14 +332,14 @@ function View(props: Props) {
     const first = requestAnimationFrame(() => {
       second = requestAnimationFrame(() => {
         if (manual.current && memory.viewport) void flow.setViewport(memory.viewport);
-        else void flow.fitView({ maxZoom: 1, padding: 0.08 });
+        else void fitAutomatically();
       });
     });
     return () => {
       cancelAnimationFrame(first);
       cancelAnimationFrame(second);
     };
-  }, [visible, flow, memory]);
+  }, [visible, flow, memory, fitAutomatically]);
   useEffect(() => {
     if (!menu) return;
     const close = (event: KeyboardEvent) => {
@@ -301,25 +350,41 @@ function View(props: Props) {
   }, [menu]);
   const positions = useMemo(() => place(g, types, !!frame), [g, types, !!frame]);
   const nodeSet = useMemo(() => g.nodes.map((n) => n.id).join('\u0000'), [g]);
+  const previousCount = useRef(g.nodes.length);
   useEffect(() => {
+    const added = g.nodes.length > previousCount.current;
+    previousCount.current = g.nodes.length;
     if (frame || list || manual.current) return;
     let second = 0;
     const first = requestAnimationFrame(() => {
       second = requestAnimationFrame(() => {
-        if (!manual.current) void flow.fitView({ maxZoom: 1, padding: 0.08 });
+        if (manual.current) return;
+        const el = surface.current;
+        if (added && el) {
+          const bounds = flow.getNodesBounds(flow.getNodes());
+          const { x, y, zoom } = flow.getViewport();
+          const left = x + bounds.x * zoom;
+          const top = y + bounds.y * zoom;
+          if (
+            left >= 0 && top >= 0 &&
+            left + bounds.width * zoom <= el.clientWidth &&
+            top + bounds.height * zoom <= el.clientHeight
+          ) return;
+        }
+        void fitAutomatically();
       });
     });
     return () => {
       cancelAnimationFrame(first);
       cancelAnimationFrame(second);
     };
-  }, [nodeSet, frame, list, flow]);
+  }, [nodeSet, g.nodes.length, frame, list, flow, fitAutomatically]);
   const picked = (id: string) => props.selection?.includes(id) ?? selected === id;
   const chosen = edge !== undefined ? g.edges[edge] : undefined;
   const nodes = g.nodes.map((n) => {
     const slot = frame?.slots.find((s) => s.node === n.id);
     const state = slot?.status;
-    const contextStats = String(n.type) === 'context' ? contextNodeStats(n.config, contexts) : undefined;
+    const pool = n.type === 'memory' ? memoryDisplayConfig(n.config) : undefined;
     const callTarget =
       String(n.type) === 'call' ? resolveCallTarget(n.config, types.projectWorkflows) : undefined;
     const moduleTarget =
@@ -335,12 +400,13 @@ function View(props: Props) {
       round: slot?.round,
       reason: slot?.reason,
       label: moduleTarget?.known ? '工程模块' : nodeKind(n, types),
-      name: moduleName ?? callName ?? contextStats?.name ?? nodeTitle(n, types),
+      name: moduleName ?? callName ?? pool?.name ?? nodeTitle(n, types),
+      memoryConfig: pool,
+      memoryView: pools.get(n.id),
       activeInput: chosen?.kind === 'data' && to(chosen) === n.id ? chosen.to[1] : undefined,
       activeOutput: chosen?.kind === 'data' && from(chosen) === n.id ? chosen.from[1] : undefined,
       kind: n.type,
       state,
-      contextStats,
       shape: ports(n, types),
       compatible: source
         ? Object.keys(ports(n, types).inputs ?? {}).filter((port) => {
@@ -357,7 +423,7 @@ function View(props: Props) {
       multi: (props.selection?.length ?? 0) > 1,
       actions: !chosen && props.onNodeAction
         ? {
-            edit: () => props.onNodeAction!('edit', n.id),
+            edit: () => n.type === 'memory' ? openMemory(n.id) : props.onNodeAction!('edit', n.id),
             duplicate: () => props.onNodeAction!('duplicate', n.id),
             remove: () => props.onNodeAction!('remove', n.id),
             toggleDisabled: () => props.onNodeAction!('toggleDisabled', n.id),
@@ -381,24 +447,26 @@ function View(props: Props) {
   let lane = 0;
   const edges = g.edges.flatMap((e, i) => {
     const selectedCase = 'case' in e ? e.case : undefined;
-    const key = JSON.stringify([e.kind, from(e), to(e), e.when, selectedCase]);
+    const key = JSON.stringify([e.kind, from(e), to(e), e.when, selectedCase, e.kind === 'memory' ? e.from[1] : null]);
     if (frame && paths.has(key)) return [];
     paths.add(key);
     const origin = byId.get(from(e))!;
-    const running = origin.state === 'running' || byId.get(to(e))?.state === 'running';
+    const running = e.kind !== 'memory' && (origin.state === 'running' || byId.get(to(e))?.state === 'running');
     const stroke =
-      edge === i || running
-        ? 'var(--accent)'
-        : e.kind === 'feedback'
-          ? 'var(--amber)'
-          : !frame && e.kind === 'data'
-            ? portColor(origin.shape.outputs[e.from[1]])
-            : 'var(--muted-2)';
-    const bypass = frame && Math.abs(positionsById.get(from(e))!.y - positionsById.get(to(e))!.y) > 200;
+      e.kind === 'memory'
+        ? 'var(--port-resource)'
+        : edge === i || running
+          ? 'var(--accent)'
+          : e.kind === 'feedback'
+            ? 'var(--amber)'
+            : !frame && e.kind === 'data'
+              ? portColor(origin.shape.outputs[e.from[1]])
+              : 'var(--muted-2)';
+    const bypass = e.kind !== 'memory' && frame && Math.abs(positionsById.get(from(e))!.y - positionsById.get(to(e))!.y) > 200;
     const label =
       e.kind === 'data' && e.when === undefined && selectedCase === undefined
         ? ''
-        : (e.kind === 'data' ? e.from[1] : e.kind === 'feedback' ? '反馈' : '控制') +
+        : (e.kind === 'data' ? e.from[1] : e.kind === 'memory' ? memoryAccessLabel[e.from[1]] : e.kind === 'feedback' ? '反馈' : '控制') +
           (e.when === undefined ? '' : e.when ? ' · 是' : ' · 否') +
           (selectedCase === undefined ? '' : ' · ' + selectedCase) +
           (e.kind === 'feedback' && e.limit !== undefined ? ' · 上限 ' + e.limit : '');
@@ -420,22 +488,30 @@ function View(props: Props) {
                 selected: edge === i,
                 onAction: props.onEdgeAction,
               },
-        sourceHandle: frame ? 'out' : e.kind === 'data' ? e.from[1] : '$control',
-        targetHandle: frame ? 'in' : e.kind === 'data' ? e.to[1] : '$control',
+        sourceHandle: frame ? 'out' : e.kind === 'memory' ? memoryHandleFor(e.from[1]) : e.kind === 'data' ? e.from[1] : '$control',
+        targetHandle: frame ? 'in' : e.kind === 'memory' ? memoryHandle : e.kind === 'data' ? e.to[1] : '$control',
         markerEnd: { type: MarkerType.ArrowClosed, color: stroke },
         labelStyle: { fill: 'var(--ink-2)' },
         labelBgStyle: { fill: 'var(--surface)' },
         label,
+        className: e.kind === 'memory' ? 'memory-edge' : undefined,
         style: {
           strokeWidth: edge === i || running ? 3 : 1.7,
           stroke,
-          strokeDasharray: e.kind === 'control' ? '6 4' : undefined,
+          strokeDasharray: e.kind === 'memory' ? '2 5' : e.kind === 'control' ? '6 4' : undefined,
+          strokeLinecap: e.kind === 'memory' ? ('round' as const) : undefined,
         },
       },
     ];
   });
   const connect = (c: Connection) => {
     if (!c.sourceHandle || !c.targetHandle) return;
+    try {
+      const authorization = memoryConnection(c);
+      if (authorization) return onLink?.(authorization);
+    } catch (error) {
+      return props.onError?.((error as Error).message);
+    }
     if ((c.sourceHandle === '$control') !== (c.targetHandle === '$control'))
       return props.onError?.('数据与控制端口不能互连。');
     onLink?.(
@@ -464,6 +540,7 @@ function View(props: Props) {
   function connectEnd(event: MouseEvent | TouchEvent, state: FinalConnectionState) {
     connecting(undefined);
     if (reconnecting.current || frame || !props.onConnectCreate || !state.fromNode || !state.fromHandle || state.toNode) return;
+    if (state.fromHandle.id?.startsWith(memoryHandle + ':')) return;
     const sourceId = state.fromNode.id;
     const sourceNode = g.nodes.find((n) => n.id === sourceId);
     if (!sourceNode) return;
@@ -551,6 +628,11 @@ function View(props: Props) {
             {g.nodes.length} 个节点 · {g.edges.length} 条连线
           </small>
           {error && <small role="alert">{error}</small>}
+          {!list && g.edges.some((edge) => edge.kind === 'memory') && (
+            <small className="graph-key">
+              <span className="graph-key-memory">点线 记忆授权</span>
+            </small>
+          )}
           {!list && (
             <div className="row">
               {selected && <button onClick={() => focusNode(selected)}>定位</button>}
@@ -584,6 +666,13 @@ function View(props: Props) {
                 data-id={n.id}
                 className={n.data.selected ? 'picked' : 'node-item'}
                 key={n.id}
+                onDoubleClick={() => n.data.kind === 'memory' && openMemory(n.id)}
+                onKeyDown={(event) => {
+                  if (n.data.kind === 'memory' && event.key === 'Enter') {
+                    event.preventDefault();
+                    openMemory(n.id);
+                  }
+                }}
                 onClick={(e) => {
                   if ((e.ctrlKey || e.metaKey) && props.onSelection && props.selection)
                     props.onSelection(
@@ -599,8 +688,8 @@ function View(props: Props) {
                 </span>
                 <small>
                   {n.data.state && '第 ' + n.data.round + ' 轮 · ' + status(n.data.state) + '　'}
-                  {g.edges.some((e) => to(e) === n.id) && '依赖 '}
-                  {g.edges
+                  {executionEdges(g).some((e) => to(e) === n.id) && '依赖 '}
+                  {executionEdges(g)
                     .filter((e) => to(e) === n.id)
                     .map(from)
                     .join('、')}
@@ -612,6 +701,14 @@ function View(props: Props) {
           <div
             className="flow"
             ref={surface}
+            onKeyDownCapture={(event) => {
+              if (event.key !== 'Enter' || !(event.target instanceof HTMLElement)) return;
+              const id = event.target.closest<HTMLElement>('.react-flow__node')?.dataset.id;
+              if (!id || byId.get(id)?.kind !== 'memory') return;
+              event.preventDefault();
+              event.stopPropagation();
+              openMemory(id);
+            }}
             onDoubleClick={(e) => {
               if ((e.target as HTMLElement).classList.contains('react-flow__pane'))
                 props.onSearch?.(flow.screenToFlowPosition({ x: e.clientX, y: e.clientY }));
@@ -635,7 +732,7 @@ function View(props: Props) {
               edges={edges}
               nodeTypes={nodeTypes}
               edgeTypes={edgeTypes}
-              fitView={!memory.viewport}
+              fitView={!runtime && !memory.viewport}
               defaultViewport={memory.viewport}
               onMoveStart={(event) => {
                 if (event) manual.current = true;
@@ -661,7 +758,7 @@ function View(props: Props) {
               nodesConnectable={!!onLink}
               onConnectStart={(_, p) => {
                 setMenu(undefined);
-                if (p.nodeId && p.handleType === 'source' && p.handleId && p.handleId !== '$control')
+                if (p.nodeId && p.handleType === 'source' && p.handleId && p.handleId !== '$control' && !p.handleId.startsWith(memoryHandle + ':'))
                   connecting([p.nodeId, p.handleId]);
               }}
               onConnectEnd={connectEnd}
@@ -678,6 +775,10 @@ function View(props: Props) {
                 if (frame || (!event.ctrlKey && !event.metaKey)) onSelect(n.id);
               }}
               onNodeDoubleClick={(_, n) => {
+                if (n.data.kind === 'memory') {
+                  openMemory(n.id);
+                  return;
+                }
                 if (
                   frame ? frame.slots.some((s) => s.node === n.id && s.child) : n.data.kind === 'subgraph'
                 )
@@ -734,10 +835,7 @@ function View(props: Props) {
                 onZoomOut={() => {
                   manual.current = true;
                 }}
-                onFitView={() => {
-                  manual.current = false;
-                  remember({ viewport: undefined });
-                }}
+                onFitView={markFit}
                 fitViewOptions={{ maxZoom: 1, padding: 0.08 }}
                 showInteractive={false}
               />
@@ -788,6 +886,15 @@ function View(props: Props) {
           />
           <div className="detail-scroll">{props.children}</div>
         </aside>
+      )}
+      {selectedPool && selectedPoolConfig && (
+        <MemoryDialog
+          key={selectedPool.id}
+          config={pools.get(selectedPool.id) ?? selectedPoolConfig}
+          view={pools.get(selectedPool.id)}
+          save={!frame && props.onMemoryChange ? (value) => props.onMemoryChange!(selectedPool.id, value) : undefined}
+          onClose={() => setOpenPool(undefined)}
+        />
       )}
     </div>
   );

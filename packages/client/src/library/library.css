@@ -888,12 +888,6 @@
 .agent-row-wide {
   grid-column: 1 / -1;
 }
-.agent-row-grid-context {
-  grid-template-columns: minmax(0, 1.3fr) minmax(120px, 0.7fr);
-}
-.agent-row-grid-context .agent-row-wide {
-  grid-column: 1 / -1;
-}
 .agent-row-grid-output {
   grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr) minmax(0, 0.9fr) auto;
 }
@@ -926,7 +920,6 @@
 @media (max-width: 760px) {
   .agent-form-grid,
   .agent-row-grid,
-  .agent-row-grid-context,
   .agent-row-grid-output {
     grid-template-columns: minmax(0, 1fr);
   }
@@ -940,7 +933,6 @@
   }
   .agent-form-grid,
   .agent-row-grid,
-  .agent-row-grid-context,
   .agent-row-grid-output {
     grid-template-columns: minmax(0, 1fr);
   }
@@ -1009,5 +1001,25 @@
   .proj-dialog.module-editor-dialog {
     height: min(94dvh, 960px);
     max-height: min(94dvh, 960px);
+  }
+}
+
+.library-tool-page {
+  overflow: auto;
+  padding: 24px;
+}
+.library-tool-grid {
+  display: grid;
+  grid-template-columns: minmax(160px, 240px) minmax(0, 1fr);
+  gap: 24px;
+}
+.library-tool-text {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  margin: 0;
+}
+@media (max-width: 700px) {
+  .library-tool-grid {
+    grid-template-columns: 1fr;
   }
 }

@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
+import { assemblePrompt } from '@weave/system-prompt';
 import {
   sourceOf,
   type Model,
@@ -29,7 +30,7 @@ import {
   ok,
   fail,
   schema,
-  define,
+  implement,
   type Batch,
   type Host,
   type Prompt,
@@ -50,11 +51,6 @@ export type AgentOutputField = {
   description?: string;
   kind?: 'reply' | 'text' | 'json' | 'files' | 'plan' | 'worktree';
 };
-export type AgentContextField = {
-  name: string;
-  access?: 'read' | 'write' | 'readwrite';
-  description?: string;
-};
 export type AgentOutputs = { text: string; data?: unknown; [key: string]: unknown };
 export type AgentDefinition = {
   name: string;
@@ -73,7 +69,6 @@ export type AgentDefinition = {
   parallel?: number;
   inputs?: AgentInputField[];
   outputs?: AgentOutputField[];
-  contexts?: AgentContextField[];
   agentManage?: boolean;
   graphEdit?: boolean;
 };
@@ -102,6 +97,7 @@ export type Step = {
   reply?: Reply;
   batch?: Batch;
   estimate?: Prepared['estimate'];
+  promptSections?: string[];
   injections?: Injection[];
   compression?: Prepared['compression'];
   segment?: unknown;
@@ -141,6 +137,7 @@ export type Bindings = {
   client: Client;
   tools: Registry;
   additionalTools?: string[];
+  environment?: readonly string[];
   host?: Host;
   save?: () => void;
   stream?: boolean;
@@ -153,7 +150,6 @@ export type Bindings = {
 };
 const agentFieldTypes = ['String', 'Number', 'Boolean', 'JSON', 'File', 'Directory'] as const;
 const outputKinds = ['reply', 'text', 'json', 'files', 'plan', 'worktree'] as const;
-const contextAccess = ['read', 'write', 'readwrite'] as const;
 const portName = /^[\p{L}\p{N}_:.-]+$/u;
 const validPortName = (name: unknown): name is string =>
   typeof name === 'string' && portName.test(name) && !Object.hasOwn(Object.prototype, name);
@@ -206,6 +202,9 @@ export function validateAgentDefinition(def: AgentDefinition) {
     (def.maxSteps !== undefined && (!Number.isSafeInteger(def.maxSteps) || def.maxSteps < 1))
   )
     throw Error('INVALID_AGENT');
+  if ([...(def.tools ?? []), ...(def.optionalTools ?? [])].some(
+    (name) => name === 'memory_read' || name === 'memory_write',
+  )) throw Error('MEMORY_TOOL_REQUIRES_CONNECTION');
   const inputNames = new Set<string>();
   if (def.inputs !== undefined) {
     if (!Array.isArray(def.inputs)) throw Error('INVALID_AGENT');
@@ -251,22 +250,6 @@ export function validateAgentDefinition(def: AgentDefinition) {
       names.add(field.name);
     }
   }
-  if (def.contexts !== undefined) {
-    if (!Array.isArray(def.contexts)) throw Error('INVALID_AGENT');
-    const taken = new Set<string>(def.inputs?.length ? inputNames : ['task']);
-    for (const field of def.contexts) {
-      if (!validField(field)) throw Error('INVALID_AGENT');
-      if (!validPortName(field.name) || taken.has(field.name)) throw Error('INVALID_AGENT');
-      if (
-        field.access !== undefined &&
-        !(contextAccess as readonly string[]).includes(field.access as string)
-      )
-        throw Error('INVALID_AGENT');
-      if (field.description !== undefined && typeof field.description !== 'string')
-        throw Error('INVALID_AGENT');
-      taken.add(field.name);
-    }
-  }
   if (def.agentManage !== undefined && typeof def.agentManage !== 'boolean')
     throw Error('INVALID_AGENT');
   if (def.graphEdit !== undefined && typeof def.graphEdit !== 'boolean')
@@ -282,13 +265,6 @@ export function agentPorts(def: AgentDefinition): {
       inputs[field.name] =
         field.type + (field.required === false || field.defaultValue !== undefined ? '?' : '');
   } else inputs.task = 'String';
-  for (const field of def.contexts ?? [])
-    inputs[field.name] =
-      field.access === 'read'
-        ? 'ContextRead?'
-        : field.access === 'write'
-          ? 'ContextWrite?'
-          : 'ContextReadWrite?';
   const outputs: Record<string, string> = { text: 'String' };
   if (def.outputs?.length)
     for (const field of def.outputs)
@@ -313,14 +289,15 @@ export function agentOutputs(
   }
   return out;
 }
-export function binding(def: AgentDefinition, model: Model, tools: Registry) {
+export function binding(def: AgentDefinition, model: Model, tools: Registry, additional: string[] = []) {
   validateAgentDefinition(def);
   budget(model, def.maxOutput ?? model.maxOutput, def.context);
-  if (model.tools === false && (def.tools?.length || def.outputs?.length))
+  const required = [...(def.tools ?? []), ...additional];
+  if (model.tools === false && (required.length || def.outputs?.length))
     throw Error('TOOLS_NOT_SUPPORTED');
   if (def.outputs?.some((field) => field.required !== false) && def.enableFinishTask === false)
     throw Error('OUTPUTS_REQUIRE_FINISH_TASK');
-  return tools.bind(def.tools ?? [], model.tools === false ? [] : def.optionalTools);
+  return tools.bind(required, model.tools === false ? [] : def.optionalTools);
 }
 export function createInstance(
   scope: string,
@@ -468,21 +445,27 @@ function interrupted(a: Instance, i: Invocation, code: string, step?: Step) {
   });
   return i;
 }
+export function finishDefinition(outputs: AgentOutputField[] = []) {
+  return {
+    name: 'finish_task',
+    description: '确认工具实际结果后，作为本响应唯一的工具调用结束当前任务。可同时发送正文。' +
+      (outputs.length ? '已声明的命名输出通过 outputs 按名称提交。' : ''),
+    parameters: schema({ outputs: { type: 'object', additionalProperties: true } }, []),
+  };
+}
 function registry(a: Instance, i: Invocation, b: Bindings) {
   if (sourceOf(b.client.model) !== sourceOf(a.model)) throw Error('MODEL_CHANGED');
   const tools = binding(
-    { ...a.definition, tools: [...(a.definition.tools ?? []), ...(b.additionalTools ?? [])] },
+    a.definition,
     a.model,
     b.tools,
+    b.additionalTools,
   );
   if (a.definition.enableFinishTask !== false && a.model.tools !== false) {
     const declared = a.definition.outputs ?? [];
     tools.add(
-      define<{ outputs?: Record<string, unknown> }>(
-        'finish_task',
-        '确认工具实际结果后，作为本响应唯一的工具调用结束当前任务。可同时发送正文。' +
-          (declared.length ? '已声明的命名输出通过 outputs 按名称提交。' : ''),
-        schema({ outputs: { type: 'object', additionalProperties: true } }, []),
+      implement<{ outputs?: Record<string, unknown> }>(
+        finishDefinition(declared),
         ({ outputs }, ctx) => {
           const items = i.requests.at(-1)?.batch?.entries;
           if (items?.length !== 1) return fail('FINISH_MUST_BE_ONLY_CALL');
@@ -515,6 +498,19 @@ function registry(a: Instance, i: Invocation, b: Bindings) {
   }
   return tools;
 }
+export function finishGuidance(outputs: AgentOutputField[] = []) {
+  let delivery = '使用 finish_task 结束任务时，将它作为本响应唯一的工具调用。可在同一响应中发送正文。若提交失败，按返回的问题修正后再提交。';
+  if (outputs.length) {
+    const fields = outputs.map(({ name, required }) => name + (required === false ? '（可选）' : '（必填）'));
+    delivery += ' 在 outputs 中按名称提交：' + fields.join('、') + '。';
+  }
+  return delivery;
+}
+export function agentPrompt(definition: AgentDefinition, tools: Pick<Registry, 'definitions' | 'guidance'>) {
+  const available = new Set(tools.definitions().map(({ name }) => name));
+  const delivery = available.has('finish_task') ? finishGuidance(definition.outputs) : '';
+  return assemblePrompt(definition.systemPrompt, available, tools.guidance(), delivery);
+}
 const active = new WeakSet<Instance>();
 export async function advance(a: Instance, invocationId: string, b: Bindings): Promise<Invocation> {
   const i = a.invocations.find((inv) => inv.id === invocationId);
@@ -531,12 +527,18 @@ export async function advance(a: Instance, invocationId: string, b: Bindings): P
 }
 async function run(a: Instance, i: Invocation, b: Bindings): Promise<Invocation> {
   const tools = registry(a, i, b);
+  const definitions = tools.definitions();
   const signal = b.host?.signal;
   const stop = () => {
     cancel(a);
     return i;
   };
-  const request = async (kind: Step['kind'], r: Request, prepared?: Prepared, segment?: unknown) => {
+  const request = async (
+    kind: Step['kind'],
+    r: Request,
+    business?: { prepared: Prepared; sections: string[] },
+    segment?: unknown,
+  ) => {
     b.beforeRequest?.();
     const step: Step = {
       kind,
@@ -546,9 +548,11 @@ async function run(a: Instance, i: Invocation, b: Bindings): Promise<Invocation>
       maxOutput: r.maxOutput,
       segment,
     };
-    if (prepared) {
+    if (business) {
+      const { prepared, sections } = business;
       step.step = ++i.steps;
       step.estimate = prepared.estimate;
+      step.promptSections = sections;
       step.injections = structuredClone(prepared.injections);
       step.compression = prepared.compression;
       step.retryOf = i.retryOf;
@@ -621,10 +625,13 @@ async function run(a: Instance, i: Invocation, b: Bindings): Promise<Invocation>
           { steps: i.steps },
         );
       await b.beforePrepare?.();
+      const prompt = agentPrompt(a.definition, tools);
       let prepared: Prepared;
       try {
         prepared = await prepare(a.memory, b.client, {
-          tools: tools.definitions(),
+          tools: definitions,
+          system: prompt.system,
+          environment: b.environment,
           output,
           policy: a.definition.context,
           signal,
@@ -647,11 +654,11 @@ async function run(a: Instance, i: Invocation, b: Bindings): Promise<Invocation>
         'business',
         {
           messages: prepared.messages,
-          tools: tools.definitions(),
+          tools: definitions,
           maxOutput: output,
           temperature: a.definition.temperature,
         },
-        prepared,
+        { prepared, sections: prompt.sections.map(({ id }) => id) },
       );
       if (signal?.aborted || reply.status === 'cancelled') return stop();
       if (reply.status === 'failed' && reply.code === 'CONTEXT_LENGTH_EXCEEDED') {

@@ -158,7 +158,6 @@ test('模板摘要与模板工程创建：结构、业务文件不变、复制�
   );
   assert.deepEqual(blank.agents, []);
   assert.deepEqual(blank.modules, []);
-  assert.deepEqual(blank.contexts, []);
   assert.equal(blank.workspaceVersion, 1);
   assert.deepEqual(readdirSync(join(blankDir, '.weave')).sort(), [
     'agents',

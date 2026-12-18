@@ -11,8 +11,6 @@ import type {
   Values,
 } from '@weave/core/public';
 import type { NodeCatalog } from '../api/index';
-import type { ContextResource } from '../api/projects';
-import { newContextPoolConfig } from '../projects/contextLogic';
 import NewWorkflowDialog from '../projects/NewWorkflowDialog';
 import { describeValidation } from './validation';
 import Canvas, { type CanvasMemory } from './Canvas';
@@ -35,6 +33,8 @@ import {
   reconnectEdge,
   layerLayout,
   copyNodes,
+  draftForAddition,
+  nextNodePosition,
   pasteNodes,
   removeNodes,
   place,
@@ -42,8 +42,10 @@ import {
   subgraph,
   titleFor,
   nodeTitle,
+  nextMemoryName,
   type Selection,
 } from './graph';
+import { validateMemoryEdge } from '@weave/workflow/graph';
 import { useEditorHistory } from './useEditorHistory';
 import { LinkForm } from './LinkForm';
 import { Properties } from './Properties';
@@ -120,13 +122,12 @@ function newNode(t: NodeType, c: Catalog): Node {
     'question',
     'confirm',
     'note',
+    'memory',
   ].includes(type);
   const config: Values = builtinBase && t.defaults
     ? structuredClone(t.defaults)
-    : String(type) === 'context'
-      ? newContextPoolConfig()
-      : String(type) === 'call'
-        ? { workflowId: '' }
+    : String(type) === 'call'
+      ? { workflowId: '' }
       : type === 'agent'
       ? {
           definition: { name: '分析员', systemPrompt: '根据输入给出分析结论。' },
@@ -150,7 +151,6 @@ export default function Editor({
   initial,
   catalog,
   types,
-  contexts,
   done,
   project,
   embedded,
@@ -163,7 +163,6 @@ export default function Editor({
   initial: Resource<Workflow>;
   catalog: Catalog;
   types: NodeCatalog;
-  contexts?: readonly ContextResource[];
   done?: () => void;
   project: EditorProject;
   embedded?: boolean;
@@ -311,7 +310,8 @@ export default function Editor({
   function chooseMany(ids: string[]) {
     setEdge(undefined);
     select(ids);
-    show(ids.length ? 'edit' : 'add');
+    if (!(ids.length === 1 && g.nodes.some((node) => node.id === ids[0] && node.type === 'memory')))
+      show(ids.length ? 'edit' : 'add');
     insertion.current = undefined;
   }
   function choose(id?: string) {
@@ -340,7 +340,7 @@ export default function Editor({
   }
   function paste() {
     if (!clipboard.current) return;
-    const next = structuredClone(draft);
+    const next = draftForAddition(draft, path, types);
     pasteOffset.current += 40;
     chooseMany(pasteNodes(next, path, clipboard.current, pasteOffset.current));
     set(next);
@@ -364,7 +364,7 @@ export default function Editor({
   }
   function duplicateNodeById(id: string) {
     const picked = copyNodes(draft, path, [id], place(g, types, false));
-    const next = structuredClone(draft);
+    const next = draftForAddition(draft, path, types);
     pasteOffset.current += 40;
     const ids = pasteNodes(next, path, picked, pasteOffset.current);
     set(next);
@@ -454,13 +454,13 @@ export default function Editor({
   function insertNodeOnEdge(index: number) {
     const current = g.edges[index];
     if (!current) return;
-    if (current.kind === 'feedback') {
-      problem('反馈连线暂不支持插入节点，请先断开后重新连接。');
+    if (current.kind === 'feedback' || current.kind === 'memory') {
+      problem('此连线不支持插入节点，请先断开后重新连接。');
       return;
     }
-    const next = structuredClone(draft);
+    const next = draftForAddition(draft, path, types);
     const graph = nested(next);
-    const targetEdge = graph.edges[index];
+    const targetEdge = current;
     const a = from(targetEdge),
       b = to(targetEdge);
     const first = graph.nodes.find((n) => n.id === a);
@@ -472,15 +472,11 @@ export default function Editor({
       label: '中转',
       config: type ? { inputs: { value: type } } : {},
     });
-    const fallback = place(g, types, false);
-    const sourcePos = draft.layout?.[layoutKey(a)] ?? fallback[a] ?? { x: 0, y: 0 };
-    const targetPos = draft.layout?.[layoutKey(b)] ?? fallback[b] ?? sourcePos;
-    next.layout = {
-      ...next.layout,
-      [layoutKey(nodeId)]: {
-        x: (sourcePos.x + targetPos.x) / 2,
-        y: (sourcePos.y + targetPos.y) / 2 + 40,
-      },
+    const sourcePos = next.layout[layoutKey(a)];
+    const targetPos = next.layout[layoutKey(b)];
+    next.layout[layoutKey(nodeId)] = {
+      x: (sourcePos.x + targetPos.x) / 2,
+      y: (sourcePos.y + targetPos.y) / 2 + 40,
     };
     const condition =
       targetEdge.when !== undefined
@@ -532,6 +528,10 @@ export default function Editor({
       removeEdgeAt(index);
       return;
     }
+    if (g.edges[index]?.kind === 'memory') {
+      problem('可以拖动记忆连线的端点调整连接或访问权。');
+      return;
+    }
     choose();
     setEdge(index);
     setEdgeEdit({ index, mode: action });
@@ -574,9 +574,10 @@ export default function Editor({
   });
   function add(index: number, position?: { x: number; y: number }) {
     const n = newNode(types.nodes[index], catalog);
-    const next = structuredClone(draft);
+    if (n.type === 'memory') n.config.name = nextMemoryName(g.nodes);
+    const next = draftForAddition(draft, path, types);
     nested(next).nodes.push(n);
-    if (position) next.layout = { ...draft.layout, [layoutKey(n.id)]: position };
+    next.layout[layoutKey(n.id)] = position ?? nextNodePosition(g, layerLayout(next.layout, path), types);
     set(next);
     choose(n.id);
   }
@@ -599,11 +600,11 @@ export default function Editor({
       problem((error as Error).message);
       return;
     }
-    const next = structuredClone(draft);
+    const next = draftForAddition(draft, path, types);
     const graph = nested(next);
     graph.nodes.push(n);
     graph.edges.push(edge);
-    next.layout = { ...next.layout, [layoutKey(n.id)]: position };
+    next.layout[layoutKey(n.id)] = position;
     set(next);
     choose(n.id);
   }
@@ -817,7 +818,6 @@ export default function Editor({
         revision={draft}
         layout={layerLayout(draft.layout, path)}
         types={types}
-        contexts={contexts}
         selected={selected}
         memory={views.current}
         layer={path.join('/')}
@@ -825,6 +825,16 @@ export default function Editor({
         onSelection={chooseMany}
         onSearch={addMenu}
         onEnter={enter}
+        onMemoryChange={(id, config) =>
+          update((graph) => {
+            const pool = graph.nodes.find((node) => node.id === id && node.type === 'memory')!;
+            pool.config = config;
+            graph.edges.forEach((edge, index) => {
+              if (edge.kind === 'memory' && from(edge) === id)
+                validateMemoryEdge(graph, edge, graph.edges.filter((_, peer) => peer !== index));
+            });
+          })
+        }
         edge={edge}
         onEdge={(i) => {
           choose();
@@ -891,7 +901,7 @@ export default function Editor({
             <LinkForm types={types} graph={g} add={link} />
           </div>
         ) : (
-          node && (
+          node && (node.type !== 'memory' || selection.length > 1) && (
             <div className="stack" key={node.id}>
               {selection.length > 1 ? (
                 <h3>已选 {selection.length} 个节点</h3>
@@ -902,7 +912,6 @@ export default function Editor({
                     node={node}
                     types={types}
                     catalog={catalog}
-                    contexts={contexts}
                     connected={Object.fromEntries(
                       g.edges
                         .filter((e) => e.kind === 'data' && e.to[0] === node.id)

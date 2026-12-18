@@ -1,7 +1,6 @@
 import { useRef, useState, type RefObject } from 'react';
 import type { Catalog, ProjectModule, Resource, Workflow } from '@weave/core/public';
 import type { LibraryReference } from '../api/library';
-import type { ContextResource } from '../api/projects';
 import { projects } from '../api/projects';
 import type { NodeCatalog } from '../api/index';
 import { useModalDialog } from '../projects/useModalDialog';
@@ -27,7 +26,6 @@ export default function ModuleEditorDialog({
   module,
   catalog,
   types,
-  contexts,
   references,
   onClose,
   onSaved,
@@ -37,7 +35,6 @@ export default function ModuleEditorDialog({
   module: Resource<ProjectModule>;
   catalog?: Catalog;
   types?: NodeCatalog;
-  contexts?: readonly ContextResource[];
   references?: LibraryReference[];
   onClose: () => void;
   onSaved: (message: string) => Promise<void> | void;
@@ -152,7 +149,6 @@ export default function ModuleEditorDialog({
             initial={workflowResource(source)}
             catalog={catalog!}
             types={types!}
-            contexts={contexts}
             project={projectApi}
             done={requestClose}
             onState={(state) => setBusy(state.busy)}

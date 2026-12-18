@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import type { AgentDefinition, Node, Resource } from '@weave/core/public';
+import { builtins } from '../../core/src/catalog';
 import type { NodeCatalog } from '../src/api/index';
 import {
   AGENT_TOOL_GROUPS,
@@ -9,7 +10,6 @@ import {
   blankAgentForm,
   formatAgentDefaultValue,
   formToAgent,
-  newContextRow,
   newInputRow,
   newOutputRow,
   parseAgentDefaultValue,
@@ -44,7 +44,7 @@ function agentNode(config: Record<string, unknown>): Node {
   return { id: 'agent-1', type: 'agent', config };
 }
 
-test('Agent 节点按定义推导端口：默认回退、自定义输入输出与上下文', () => {
+test('Agent 节点按定义推导端口：默认回退与自定义输入输出', () => {
   // Missing template or inline definition without ports keeps the legacy defaults.
   assert.deepEqual(ports(agentNode({ template: 'missing' }), catalog()), fallback);
   assert.deepEqual(
@@ -80,7 +80,6 @@ test('Agent 节点按定义推导端口：默认回退、自定义输入输出�
       { name: 'note', type: 'String', required: false },
       { name: 'files', type: 'JSON', kind: 'files' },
     ],
-    contexts: [{ name: 'project', access: 'read' }],
   };
   const shape = ports(
     agentNode({ template: 'reviewer' }),
@@ -92,7 +91,6 @@ test('Agent 节点按定义推导端口：默认回退、自定义输入输出�
       diff: 'String?',
       budget: 'Number?',
       source: 'File',
-      project: 'ContextRead?',
     },
     outputs: {
       text: 'String',
@@ -163,7 +161,7 @@ test('工具组与 tools 映射，保留未归组工具并单独处理 agentMana
   assert.deepEqual(toggleToolGroup(['read_file'], search, false), ['read_file']);
   assert.deepEqual(toggleToolGroup([], shell, true), ['shell', 'shell_stop']);
   assert.deepEqual(ungroupedTools(['custom_tool', 'read_file', 'shell_stop']), ['custom_tool']);
-  assert.ok(!AGENT_TOOL_GROUPS.some((group) => group.tools.includes('agentManage')));
+  assert.deepEqual(AGENT_TOOL_GROUPS.flatMap(({ tools }) => tools).sort(), [...builtins].sort());
 });
 
 test('定义与表单值转换：保留未知字段、optionalTools 与默认值类型', () => {
@@ -193,10 +191,6 @@ test('定义与表单值转换：保留未知字段、optionalTools 与默认值
       { name: 'report', type: 'File', required: false, kind: 'files' },
       { name: 'note', type: 'String', futureOutputField: 'kept' },
     ],
-    contexts: [
-      { name: 'project', access: 'readwrite', description: '项目上下文' },
-      { name: 'scratch', access: 'write' },
-    ],
   } as AgentDefinition & { futureField?: unknown };
   const form = agentToForm(definition);
   assert.equal(form.name, '只读审查者');
@@ -211,8 +205,6 @@ test('定义与表单值转换：保留未知字段、optionalTools 与默认值
   assert.equal(form.outputs[0].kind, 'json');
   assert.equal(form.outputs[1].required, false);
   assert.equal(form.outputs[2].kind, '');
-  assert.equal(form.contexts[0].access, 'readwrite');
-  assert.equal(form.contexts[1].access, 'write');
   assert.deepEqual(agentFormErrors(form), []);
 
   const roundtrip = formToAgent(form, definition);
@@ -242,11 +234,6 @@ test('定义与表单值转换：保留未知字段、optionalTools 与默认值
   });
   assert.equal(outputs[1].required, false);
   assert.equal((outputs[2] as { futureOutputField?: string }).futureOutputField, 'kept');
-  assert.deepEqual(roundtrip.contexts, [
-    { name: 'project', access: 'readwrite', description: '项目上下文' },
-    { name: 'scratch', access: 'write' },
-  ]);
-
   // Clearing a default removes the field and makes the input required again.
   const cleared: AgentForm = {
     ...form,
@@ -258,14 +245,13 @@ test('定义与表单值转换：保留未知字段、optionalTools 与默认值
   assert.equal(withoutDefault.outputs![0].kind, 'json');
 
   // Removing all custom inputs/outputs falls back to default port behavior.
-  const empty = formToAgent({ ...form, inputs: [], outputs: [], contexts: [] }, {
+  const empty = formToAgent({ ...form, inputs: [], outputs: [] }, {
     name: '空',
     systemPrompt: 'x',
     futureField: 1,
   } as AgentDefinition);
   assert.equal('inputs' in empty, false);
   assert.equal('outputs' in empty, false);
-  assert.equal('contexts' in empty, false);
   assert.equal((empty as AgentDefinition & { futureField?: number }).futureField, 1);
 });
 
@@ -330,7 +316,6 @@ test('表单校验：必填、重名、保留输出名、资源冲突、类型�
     systemPrompt: '检查',
     inputs: [{ name: 'task', type: 'String' }],
     outputs: [{ name: 'verdict', type: 'JSON' }],
-    contexts: [{ name: 'project', access: 'read' }],
   });
   assert.deepEqual(agentFormErrors(valid), []);
 
@@ -348,7 +333,6 @@ test('表单校验：必填、重名、保留输出名、资源冲突、类型�
       { ...newOutputRow('output-2'), name: 'data' },
       { ...newOutputRow('output-3'), name: 'verdict', type: 'JSON', kind: 'unknown' },
     ],
-    contexts: [{ ...newContextRow('context-1'), name: 'count' }],
     maxSteps: '0',
   };
   const errors = agentFormErrors(broken).join(' ');
@@ -363,36 +347,5 @@ test('表单校验：必填、重名、保留输出名、资源冲突、类型�
   assert.match(errors, /输出名称 text/);
   assert.match(errors, /输出名称 data/);
   assert.match(errors, /输出种类无效/);
-  assert.match(errors, /上下文名称“count”与输入同名/);
 
-  // With custom inputs, a context named task is allowed unless it duplicates an input.
-  assert.deepEqual(
-    agentFormErrors({
-      ...agentToForm({
-        name: '角色',
-        systemPrompt: 'x',
-        inputs: [{ name: 'prompt', type: 'String' }],
-      }),
-      contexts: [{ ...newContextRow('context-1'), name: 'task' }],
-    }),
-    [],
-  );
-  assert.match(
-    agentFormErrors({
-      ...valid,
-      contexts: [
-        { ...newContextRow('context-1'), name: 'project' },
-        { ...newContextRow('context-2'), name: 'project' },
-      ],
-    }).join(' '),
-    /上下文名称“project”重复/,
-  );
-  // Without custom inputs the default task port is taken, so a context cannot reuse it.
-  assert.match(
-    agentFormErrors({
-      ...agentToForm({ name: '角色', systemPrompt: 'x' }),
-      contexts: [{ ...newContextRow('context-1'), name: 'task' }],
-    }).join(' '),
-    /上下文名称“task”与默认 task 输入同名/,
-  );
 });

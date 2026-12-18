@@ -38,86 +38,6 @@ export type ProjectModule = {
   form?: Values;
 };
 
-export type ContextScope = 'project' | 'workflow' | 'run' | 'subgraph';
-export type ContextReadRule = 'first' | 'each' | 'manual';
-export type ContextWriteTrigger =
-  | 'user_input'
-  | 'final_reply'
-  | 'intermediate_reply'
-  | 'tool_call'
-  | 'tool_result';
-export type ContextEntrySource =
-  | 'initial'
-  | 'manual'
-  | 'user_input'
-  | 'final_reply'
-  | 'intermediate_reply'
-  | 'tool_call'
-  | 'tool_result'
-  | 'summary';
-export type ContextEntry = {
-  id: string;
-  version: number;
-  text: string;
-  writer: string;
-  source: ContextEntrySource;
-  createdAt: string;
-  updatedAt?: string;
-  pinned?: boolean;
-  key?: string;
-};
-export type ContextRules = { read: ContextReadRule; write: ContextWriteTrigger[] };
-export type ContextCompression = { model?: string; prompt?: string };
-export type ProjectContext = {
-  name: string;
-  description?: string;
-  scope: ContextScope;
-  workflowId?: string;
-  capacity: number;
-  initial?: string;
-  rules: ContextRules;
-  compression?: ContextCompression;
-  entries: ContextEntry[];
-  warning?: string;
-  updatedAt?: string;
-};
-export type ContextRunPool = {
-  id: string;
-  name: string;
-  scope: ContextScope;
-  capacity: number;
-  entries: ContextEntry[];
-  warning?: string;
-  updatedAt?: string;
-};
-export type ContextInjection = {
-  invocationId: string;
-  agent: string;
-  requestId: string;
-  step: number;
-  at: string;
-  estimate?: number;
-  entries: { poolId: string; text: string }[];
-};
-export type ContextPreview = {
-  entries: ContextEntry[];
-  chars: number;
-  capacity: number;
-  estimatedTokens: number;
-  pinned: number;
-  over: boolean;
-  warning?: string;
-  compressible: number;
-};
-export type ContextCompressResult = {
-  context: Resource<ProjectContext>;
-  compressed: boolean;
-  removed: string[];
-  summary?: ContextEntry;
-  warning?: string;
-  message?: string;
-};
-
 export type MissingDependency = {
   kind: 'model' | 'credential' | 'agent' | 'module' | 'tool' | 'git' | 'file';
   id: string;
@@ -139,7 +59,6 @@ export type ProjectInfo = {
   agents: Resource<AgentDefinition>[];
   modules: Resource<ProjectModule>[];
   moduleHistory?: Resource<ProjectModule>[];
-  contexts: Resource<ProjectContext>[];
   runs: ProjectRun[];
   missing: MissingDependency[];
   workspaceVersion: number;

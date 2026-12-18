@@ -98,6 +98,8 @@ flowchart LR
 - `control` 以节点 ID 为端点，只决定执行资格。两类普通边的 `when` 只允许从条件节点发出。条件使用 `eq ne lt lte gt gte contains exists` 及 `and or not` 组合。大小比较只接受数字。`lt`、`lte`、`gt`、`gte` 在定义校验时要求内置输入端口为 `Number` 或 `JSON`、比较值为数字。业务类型的实际值在运行时检查。`contains` 支持在 `String`、`File`、`Directory` 上查找子串，也支持 `JSON` 字符串和数组。缺少子谓词的组合报 `INVALID_PREDICATE`；`eq`、`ne`、`contains` 也拒绝与 `String`、`Number`、`Boolean` 等内置类型明显不符的常量，错误为 `INVALID_CONDITION_TYPE`。
 - 校验拒绝重复 ID、悬空端口、类型冲突、不可达节点和普通环，并拒绝同一来源、目标和分支条件的重复 `control` 边（`DUPLICATE_EDGE`）。嵌套错误带父节点路径。图中不得传递活实例、密钥、脚本、函数或进程句柄。运行时缺少必需值分别报告 `MISSING_REQUIRED_INPUT` 或 `MISSING_REQUIRED_OUTPUT`。
 
+`memory` 是画布记忆池到 Agent 专用端口的授权边，允许一个 Agent 分别访问多个池。池节点的输入和业务输出为空，创建帧时初始化为已完成槽。授权边不参与拓扑、调度、分支和反馈。相同池到同一 Agent 只能连一次，连接到同一个 Agent 的池名经首尾去空白及 NFC 后须互异。编辑器从浏览器可用的 `@weave/workflow/graph` 入口复用授权边校验。
+
 ### 反馈回路
 
 只有 `feedback` 边可以返回普通边构成的祖先节点。每个来源条件只允许一条反馈边，其他出边的 `when` 必须与它相反。`map` 的键是目标输入，值是条件输出，须覆盖所有必需输入。例如检查未通过时把本轮 `text` 作为修订节点下一轮的 `task`。

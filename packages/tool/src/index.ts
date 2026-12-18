@@ -1,5 +1,6 @@
 import { Ajv } from 'ajv';
 import { randomUUID } from 'node:crypto';
+import type { Guidance } from '@weave/system-prompt';
 import { choose, type Prompt } from './interaction';
 export * from './interaction';
 
@@ -39,6 +40,7 @@ export type ToolContext = {
   intent: (operation: unknown) => void;
 };
 export type Definition = { name: string; parameters: Record<string, unknown>; description: string };
+export type ToolDescription = { definition: Definition; guidance?: Guidance };
 export type Presenter = {
   version: string;
   measure: (r: Finished) => number;
@@ -46,9 +48,11 @@ export type Presenter = {
 };
 export type Tool<I = any> = {
   definition: Definition;
+  guidance?: Guidance;
   concurrency: 'parallel' | 'exclusive';
   policy?: Policy;
   presenter?: Presenter;
+  invalidArguments?: (input: unknown) => Finished | undefined;
   validate?: (input: I) => void;
   preflight?: (input: I) => Promise<string>;
   authorize?: (input: I) => boolean | Promise<boolean>;
@@ -65,18 +69,30 @@ export function define<I>(
   execute: Tool<I>['execute'],
   options: Partial<Omit<Tool<I>, 'definition' | 'execute'>> = {},
 ): Tool<I> {
-  return { definition: { name, description, parameters }, concurrency: 'exclusive', execute, ...options };
+  return implement({ name, description, parameters }, execute, options);
+}
+export function implement<I>(
+  definition: Definition,
+  execute: Tool<I>['execute'],
+  options: Partial<Omit<Tool<I>, 'definition' | 'execute'>> = {},
+): Tool<I> {
+  return { definition, concurrency: 'exclusive', execute, ...options };
 }
 const ajv = new Ajv({ strict: false, ownProperties: true, allErrors: true });
 export class Registry {
   private tools = new Map<string, Tool>();
+  private guides = new Map<string, Guidance>();
   constructor(tools: Tool[] = []) {
     for (const t of tools) this.add(t);
   }
   add(tool: Tool) {
     const { name, parameters } = tool.definition;
     if (this.tools.has(name) || !/^[a-zA-Z0-9_-]+$/.test(name)) throw Error('INVALID_TOOL ' + name);
+    const guide = tool.guidance;
+    const existing = guide && this.guides.get(guide.id);
+    if (existing && existing !== guide) throw Error('GUIDANCE_CONFLICT ' + guide.id);
     ajv.compile(parameters);
+    if (guide) this.guides.set(guide.id, guide);
     this.tools.set(name, tool);
     return this;
   }
@@ -89,6 +105,9 @@ export class Registry {
   }
   definitions() {
     return [...this.tools.values()].map((t) => t.definition);
+  }
+  guidance() {
+    return [...this.guides.values()];
   }
 }
 export type Entry = {
@@ -194,7 +213,7 @@ async function execute(
   const args = structuredClone(call.arguments);
   const check = ajv.compile(tool.definition.parameters);
   if (call.invalid !== undefined || !check(args))
-    return fail(
+    return (call.invalid === undefined && tool.invalidArguments?.(args)) || fail(
       'INVALID_ARGUMENTS',
       check.errors?.map((x) => x.instancePath + ' ' + x.message),
     );

@@ -39,7 +39,7 @@ export type RunInputField = {
 /** Project run snapshot plus the live flag returned by the project run route. */
 export type RunSnapshot = Snapshot & { live?: boolean };
 
-export type RunTab = 'canvas' | 'logs' | 'discussion' | 'contexts' | 'delivery' | 'frames';
+export type RunTab = 'canvas' | 'logs' | 'discussion' | 'delivery' | 'frames';
 
 /** Cross-component request to focus a run, a node, or a pending interaction. */
 export type RunFocus = {

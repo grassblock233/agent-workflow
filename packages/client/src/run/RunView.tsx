@@ -19,7 +19,6 @@ import Icon from '../primitives/Icon';
 import { runFrameTitle } from './frameLogic';
 import RerunDialog, { type RerunDialogTarget } from './RerunDialog';
 import RunCanvas from './RunCanvas';
-import RunContexts from './RunContexts';
 import RunDelivery from './RunDelivery';
 import RunFrames from './RunFrames';
 import RunLogs from './RunLogs';
@@ -43,7 +42,6 @@ const tabLabels: Record<RunTab, string> = {
   canvas: '执行画布',
   logs: '日志',
   discussion: '讨论',
-  contexts: '上下文',
   delivery: '交付',
   frames: '子图与模块',
 };
@@ -647,7 +645,6 @@ export default function RunView({
             />
           </div>
         )}
-        {activeTab === 'contexts' && <RunContexts view={view} />}
         {activeTab === 'delivery' && (
           <RunDelivery
             runId={runId}

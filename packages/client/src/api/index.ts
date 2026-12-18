@@ -38,7 +38,7 @@ export async function request<T>(
   const payload = body === undefined ? undefined : JSON.stringify(body);
   // Retain only an opaque key and digest while the server result is uncertain.
   let slot = '';
-  if (method !== 'GET' && !path.endsWith('/credential') && path !== 'workflows/validate') {
+  if (method !== 'GET' && !path.endsWith('/credential') && path !== 'workflows/validate' && !path.endsWith('/prompt-preview')) {
     const digest = await crypto.subtle.digest(
       'SHA-256',
       new TextEncoder().encode(JSON.stringify([method, path, payload])),

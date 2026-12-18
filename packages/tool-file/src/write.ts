@@ -1,7 +1,8 @@
+import { fileGuidance } from './guidance';
 import { mkdir, rename, unlink, writeFile, stat, chmod } from 'node:fs/promises';
 import { dirname } from 'node:path';
 import { randomUUID } from 'node:crypto';
-import { define, fail, ok, schema, type ToolContext } from '@weave/tool';
+import { implement, type Definition, fail, ok, schema, type ToolContext } from '@weave/tool';
 import { code, digest, load, target, sharedWrites, type FileAccess } from './paths';
 import { parsePatch, patchText, type Op } from './patch';
 async function prepare(access: FileAccess, ops: Op[]) {
@@ -56,7 +57,11 @@ async function apply(access: FileAccess, ops: Op[], ctx: ToolContext, locks: typ
   if (typeof prepared === 'string') return fail(prepared);
   if (prepared.signature !== ctx.target) return fail('TARGET_CHANGED');
   if (ctx.signal.aborted) return { status: 'cancelled' as const, reason: 'CANCELLED' };
-  const results = prepared.changes.map(({ text, ...row }) => ({ ...row, status: 'pending', error: '' }));
+  const results = prepared.changes.map(({ text, ...row }) => ({
+    ...row,
+    status: 'pending',
+    error: '',
+  }));
   ctx.intent({ kind: 'files', paths, changes: results });
   for (const [i, { path, dest, text }] of prepared.changes.entries()) {
     const row = results[i];
@@ -86,15 +91,22 @@ async function apply(access: FileAccess, ops: Op[], ctx: ToolContext, locks: typ
   }
   return ok(results);
 }
+const str = { type: 'string', minLength: 1 };
+export const writeDefinition = {
+  name: 'write_file',
+  description: '创建或完整覆盖 UTF-8 文件',
+  parameters: schema({ path: str, content: { type: 'string' } }),
+};
+export const patchDefinition = {
+  name: 'apply_patch',
+  description:
+    '*** Begin Patch 到 *** End Patch，使用 *** Add File:、*** Update File:、*** Delete File:、*** Move to:，@@ 分块，空格/减号/加号标识上下文、删除、新增。',
+  parameters: schema({ patch: str }),
+};
 export function writes(access: FileAccess, locks = sharedWrites) {
-  const str = { type: 'string', minLength: 1 };
-  function writer<T>(
-    name: string,
-    description: string,
-    parameters: Record<string, unknown>,
-    ops: (args: T) => Op[],
-  ) {
-    return define<T>(name, description, parameters, (args, ctx) => apply(access, ops(args), ctx, locks), {
+  function writer<T>(definition: Definition, ops: (args: T) => Op[]) {
+    return implement<T>(definition, (args, ctx) => apply(access, ops(args), ctx, locks), {
+      guidance: fileGuidance,
       async preflight(args) {
         try {
           return (await prepare(access, ops(args))).signature;
@@ -105,17 +117,9 @@ export function writes(access: FileAccess, locks = sharedWrites) {
     });
   }
   return [
-    writer<{ path: string; content: string }>(
-      'write_file',
-      '创建或完整覆盖 UTF-8 文件',
-      schema({ path: str, content: { type: 'string' } }),
-      (a) => [{ ...a, kind: 'Write', chunks: [] }],
-    ),
-    writer<{ patch: string }>(
-      'apply_patch',
-      '*** Begin Patch 到 *** End Patch，使用 *** Add File:、*** Update File:、*** Delete File:、*** Move to:，@@ 分块，空格/减号/加号标识上下文、删除、新增。',
-      schema({ patch: str }),
-      (a) => parsePatch(a.patch),
-    ),
+    writer<{ path: string; content: string }>(writeDefinition, (a) => [
+      { ...a, kind: 'Write', chunks: [] },
+    ]),
+    writer<{ patch: string }>(patchDefinition, (a) => parsePatch(a.patch)),
   ];
 }

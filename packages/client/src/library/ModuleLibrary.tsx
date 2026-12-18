@@ -503,7 +503,6 @@ export default function ModuleLibrary({
           module={dialog.resource}
           catalog={catalog}
           types={types}
-          contexts={project.contexts}
           references={dialog.references}
           onClose={() => setDialog(undefined)}
           onSaved={async (message) => {

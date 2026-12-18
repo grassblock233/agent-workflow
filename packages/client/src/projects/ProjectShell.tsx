@@ -9,8 +9,9 @@ import {
 } from 'react';
 import type { Catalog, ProjectInfo, Resource, Workflow } from '@weave/core/public';
 import { api, type NodeCatalog } from '../api/index';
-import { projects, type ContextResource } from '../api/projects';
+import { projects } from '../api/projects';
 import AgentLibrary from '../library/AgentLibrary';
+import ToolLibrary from '../library/ToolLibrary';
 import BottomPanel, { bottomTabs, type BottomTab } from './BottomPanel';
 import ModelLibrary from '../library/ModelLibrary';
 import ModuleLibrary from '../library/ModuleLibrary';
@@ -32,7 +33,6 @@ import PanelResize from '../layout/PanelResize';
 import NewWorkflowDialog from './NewWorkflowDialog';
 import DeleteWorkflowDialog from './DeleteWorkflowDialog';
 import UnsavedDialog from './UnsavedDialog';
-import { contextResources } from './contextLogic';
 import { canEncapsulateSelection } from '../workflow/encapsulate';
 import {
   projectModuleHistory,
@@ -85,6 +85,7 @@ const isNarrow = () => typeof window !== 'undefined' && window.matchMedia(narrow
 const navItems = [
   { view: 'models', label: '模型库', icon: 'cpu' },
   { view: 'agents', label: 'Agent 节点库', icon: 'person' },
+  { view: 'tools', label: '工具库', icon: 'wrench' },
   { view: 'modules', label: '模块库', icon: 'boxes' },
   { view: 'runs', label: '运行历史', icon: 'clock-history' },
   { view: 'settings', label: '工程设置', icon: 'sliders' },
@@ -317,10 +318,6 @@ export default function ProjectShell({ projectId, workflowId, view, runId, onNav
         : undefined,
     [resources, catalog, projectWorkflows, projectModules],
   );
-  const contextList = useMemo<ContextResource[]>(
-    () => (project ? contextResources(project) : []),
-    [project],
-  );
   const activeId =
     workflowId && openTabs.includes(workflowId)
       ? workflowId
@@ -509,7 +506,6 @@ export default function ProjectShell({ projectId, workflowId, view, runId, onNav
           );
           onNavigate(projectHash(projectId, resource.id));
         }
-        // Saving creates missing context resources.
         void reloadProject().catch(() => undefined);
       },
     };
@@ -1153,7 +1149,6 @@ export default function ProjectShell({ projectId, workflowId, view, runId, onNav
                                 initial={workflow}
                                 catalog={catalog!}
                                 types={nodeTypes!}
-                                contexts={contextList}
                                 project={editorProjectFor(workflow)}
                                 embedded
                                 visible={active}
@@ -1203,16 +1198,12 @@ export default function ProjectShell({ projectId, workflowId, view, runId, onNav
                       project={project}
                       catalog={catalog}
                       types={nodeTypes}
-                      contexts={contextList}
-                      workflowId={activeWorkflow?.id}
                       state={activeState}
                       actions={activeId ? actionsRef.current.get(activeId) : undefined}
                       panelRef={card}
                       onTab={updateCardTab}
                       onLock={updateCardLocked}
                       onCollapse={() => updateCardCollapsed(true)}
-                      onOpenRun={openRun}
-                      onReloadProject={reloadProject}
                     />
                     {cardCollapsed && (
                       <button
@@ -1292,6 +1283,7 @@ export default function ProjectShell({ projectId, workflowId, view, runId, onNav
               {view === 'agents' && (
                 <AgentLibrary project={project} catalog={catalog} onReloadProject={reloadProject} />
               )}
+              {view === 'tools' && <ToolLibrary />}
               {view === 'modules' && (
                 <ModuleLibrary
                   project={project}

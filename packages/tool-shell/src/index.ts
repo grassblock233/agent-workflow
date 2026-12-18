@@ -1,10 +1,11 @@
+import { shellGuidance } from './guidance';
 import { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { realpath, stat } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import {
-  define,
+  implement,
   choose,
   schema,
   ok,
@@ -60,7 +61,9 @@ class Excerpt {
       .join('');
   }
   value() {
-    return this.head + (this.size > (this.background ? 100000 : 30000) ? '\n…已省略…\n' : '') + this.tail;
+    return (
+      this.head + (this.size > (this.background ? 100000 : 30000) ? '\n…已省略…\n' : '') + this.tail
+    );
   }
 }
 function summary(row: Status) {
@@ -111,6 +114,31 @@ function timer(ms: number, fn: () => void) {
   tick();
   return () => clearTimeout(handle);
 }
+const str = { type: 'string', minLength: 1 };
+export const shellDefinition = {
+  name: 'shell',
+  description: '在本机直接执行命令，前台等待退出，后台仅报告启动。',
+  parameters: schema(
+    {
+      command: str,
+      description: str,
+      cwd: str,
+      timeout_ms: {
+        type: 'integer',
+        minimum: 1,
+        maximum: Number.MAX_SAFE_INTEGER,
+      },
+      background: { type: 'boolean' },
+    },
+    ['command'],
+  ),
+};
+export const stopDefinition = {
+  name: 'shell_stop',
+  description: '停止本实例的后台进程',
+  parameters: schema({ process_id: str }),
+};
+export { shellGuidance };
 export function createShellTools(o: Options) {
   const processes = new Map<string, Managed>();
   let closing = false;
@@ -118,7 +146,8 @@ export function createShellTools(o: Options) {
     if (!input.command.trim() || input.command.includes('\0')) throw Error('INVALID_COMMAND');
     if (input.background && !o.owner) throw Error('OWNER_REQUIRED');
     const timeout = input.background ? null : (input.timeout_ms ?? o.timeout ?? 120000);
-    if (timeout !== null && (!Number.isSafeInteger(timeout) || timeout < 1)) throw Error('INVALID_TIMEOUT');
+    if (timeout !== null && (!Number.isSafeInteger(timeout) || timeout < 1))
+      throw Error('INVALID_TIMEOUT');
     const cwd = await realpath(resolve(o.cwd, input.cwd ?? '.')).catch(() => {
       throw Error('INVALID_CWD');
     });
@@ -211,7 +240,14 @@ export function createShellTools(o: Options) {
             : {}),
         });
       }
-      ctx.emit?.({ type: 'shell.exit', process_id: id, code, signal, reason, confirmed });
+      ctx.emit?.({
+        type: 'shell.exit',
+        process_id: id,
+        code,
+        signal,
+        reason,
+        confirmed,
+      });
     }
     async function stop(cause: string): Promise<Status> {
       if (record.outcome || reason !== 'exit') return exit;
@@ -256,7 +292,12 @@ export function createShellTools(o: Options) {
     if (!row.confirmed)
       return {
         status: 'waiting',
-        wait: { kind: 'reconciliation', id: ctx.key, next: 'settle', operation: row },
+        wait: {
+          kind: 'reconciliation',
+          id: ctx.key,
+          next: 'settle',
+          operation: row,
+        },
       };
     if (row.reason === 'exit' && row.code === 0) return ok(row, describe(row));
     return fail(
@@ -265,32 +306,16 @@ export function createShellTools(o: Options) {
       describe(row),
     );
   }
-  const str = { type: 'string', minLength: 1 };
-  const shell = define<Input>(
-    'shell',
-    '在本机直接执行命令，前台等待退出，后台仅报告启动。',
-    schema(
-      {
-        command: str,
-        description: str,
-        cwd: str,
-        timeout_ms: { type: 'integer', minimum: 1, maximum: Number.MAX_SAFE_INTEGER },
-        background: { type: 'boolean' },
-      },
-      ['command'],
-    ),
-    execute,
-    {
-      presenter,
-      policy: 'ask',
-      preflight: async (input) => JSON.stringify(await plan(input)),
-      approval: (target) => choose('shell_approval', '需要执行终端命令', ['允许', '拒绝'], JSON.parse(target)),
-    },
-  );
-  const stop = define<{ process_id: string }>(
-    'shell_stop',
-    '停止本实例的后台进程',
-    schema({ process_id: str }),
+  const shell = implement<Input>(shellDefinition, execute, {
+    presenter,
+    guidance: shellGuidance,
+    policy: 'ask',
+    preflight: async (input) => JSON.stringify(await plan(input)),
+    approval: (target) =>
+      choose('shell_approval', '需要执行终端命令', ['允许', '拒绝'], JSON.parse(target)),
+  });
+  const stop = implement<{ process_id: string }>(
+    stopDefinition,
     async ({ process_id }, ctx) => {
       const item = processes.get(process_id);
       if (!o.owner || !item) return fail('UNKNOWN_PROCESS');
@@ -300,6 +325,7 @@ export function createShellTools(o: Options) {
         ? ok({ process_id, reason: row.reason, code: row.code })
         : fail('CLEANUP_UNCONFIRMED');
     },
+    { guidance: shellGuidance },
   );
   return {
     tools: o.owner ? [shell, stop] : [shell],

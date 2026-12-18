@@ -40,7 +40,6 @@ import {
   runStreamPath,
   runTabs,
   shortRunId,
-  toolBrief,
   traceLabel,
   traceLevel,
   traceQueryString,
@@ -174,7 +173,7 @@ test('节点调用汇总提取 invocation、请求耗时、工具与上下文来
         },
         {
           id: 'call-2',
-          name: 'context_search',
+          name: 'memory_write',
           arguments: { query: '规范' },
           status: 'success',
           result: { status: 'success', data: { items: [] } },
@@ -194,7 +193,7 @@ test('节点调用汇总提取 invocation、请求耗时、工具与上下文来
       tools: [
         {
           id: 'call-3',
-          name: 'context_read',
+          name: 'memory_read',
           arguments: { id: 'e-1' },
           status: 'error',
           result: { status: 'error', code: 'NOT_FOUND' },
@@ -236,11 +235,7 @@ test('节点调用汇总提取 invocation、请求耗时、工具与上下文来
   assert.equal(summary.requests[1].error, 'MODEL_ERROR');
   assert.deepEqual(
     summary.tools.map((tool) => tool.name),
-    ['read_file', 'context_search', 'context_read', 'shell'],
-  );
-  assert.deepEqual(
-    summary.contextTools.map((tool) => tool.name),
-    ['context_search', 'context_read'],
+    ['read_file', 'memory_write', 'memory_read', 'shell'],
   );
   assert.deepEqual(summary.tools[0].arguments, { path: 'a.txt' });
   assert.equal(summary.tools[3].evidenceRef, 'ev-4');
@@ -248,14 +243,11 @@ test('节点调用汇总提取 invocation、请求耗时、工具与上下文来
     summary.injections.map((item) => item.id),
     ['inj-1', 'inj-2'],
   );
-  assert.equal(summary.injections[0].poolId, 'pool-1');
   assert.equal(summary.usage.input, 100);
   assert.equal(summary.usage.output, 20);
   assert.equal(summary.usage.cachedInput, 5);
   assert.equal(summary.usage.incomplete, true);
   assert.deepEqual(summary.errors, ['模型回复：MODEL_ERROR']);
-  assert.match(toolBrief(summary.contextTools[0]), /context_search · success · \[\]/);
-  assert.match(toolBrief(summary.contextTools[1]), /context_read · error · NOT_FOUND/);
 });
 
 test('节点调用汇总：无 invocation 行时按请求汇总用量，进行中的请求计入当前耗时', () => {

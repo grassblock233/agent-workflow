@@ -34,11 +34,6 @@ test('AgentDefinition 新字段校验与端口/输出纯函数', () => {
       { name: 'verdict', type: 'JSON' },
       { name: 'report', type: 'String', required: false, kind: 'text' },
     ],
-    contexts: [
-      { name: 'memory' },
-      { name: 'readonly', access: 'read' },
-      { name: 'writeonly', access: 'write' },
-    ],
     agentManage: true,
   };
   assert.doesNotThrow(() => validateAgentDefinition(def));
@@ -51,9 +46,6 @@ test('AgentDefinition 新字段校验与端口/输出纯函数', () => {
       task: 'String',
       count: 'Number?',
       role: 'String?',
-      memory: 'ContextReadWrite?',
-      readonly: 'ContextRead?',
-      writeonly: 'ContextWrite?',
     },
     outputs: { text: 'String', verdict: 'JSON', report: 'String?' },
   });
@@ -68,9 +60,6 @@ test('AgentDefinition 新字段校验与端口/输出纯函数', () => {
     { outputs: [{ name: 'data', type: 'JSON' }] },
     { outputs: [{ name: 'out', type: 'String', kind: 'other' as never }] },
     { outputs: [{ name: 'out', type: 'String' }, { name: 'out', type: 'Number' }] },
-    { contexts: [{ name: 'task' }] },
-    { inputs: [{ name: 'ctx', type: 'String' }], contexts: [{ name: 'ctx' }] },
-    { contexts: [{ name: 'ctx', access: 'all' as never }] },
     { agentManage: 'yes' as unknown as boolean },
   ];
   for (const patch of bad)

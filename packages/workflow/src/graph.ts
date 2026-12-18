@@ -24,10 +24,20 @@ export type Kind =
   | 'loop'
   | 'question'
   | 'confirm'
-  | 'context'
+  | 'memory'
   | 'note';
 export type Node = { id: string; type: Kind; config: Values; label?: string };
+export const memoryAccess = ['read', 'write', 'readwrite'] as const;
+export type MemoryAccess = (typeof memoryAccess)[number];
+export type MemoryEdge = {
+  kind: 'memory';
+  from: [poolNodeId: string, access: MemoryAccess];
+  to: [agentNodeId: string, port: 'memory'];
+  when?: never;
+  case?: never;
+};
 export type Edge =
+  | MemoryEdge
   | { kind: 'data'; from: [string, string]; to: [string, string]; when?: boolean; case?: string }
   | { kind: 'control'; from: string; to: string; when?: boolean; case?: string }
   | {
@@ -119,7 +129,7 @@ export const kinds: Kind[] = [
   'loop',
   'question',
   'confirm',
-  'context',
+  'memory',
   'note',
 ];
 export const publicInputs: Kind[] = ['input', 'file', 'directory'];
@@ -133,30 +143,17 @@ export const builtinTypes = [
   'Model',
   'Tool',
   'Agent',
-  'Context',
-  'ContextRead',
-  'ContextWrite',
-  'ContextReadWrite',
   'Subgraph',
   'GitWorktree',
 ];
 const resource = (v: unknown) =>
   typeof v === 'string' || (!!v && typeof v === 'object' && !Array.isArray(v));
-const contextRef = (access: string[]) => (v: unknown) => {
-  if (!v || typeof v !== 'object' || Array.isArray(v)) return false;
-  const ref = v as { pool?: unknown; access?: unknown };
-  return typeof ref.pool === 'string' && ref.pool.trim().length > 0 && access.includes(String(ref.access));
-};
 export const builtinRecords: Record<string, (v: unknown) => boolean> = {
   File: (v) => typeof v === 'string' && v.length > 0,
   Directory: (v) => typeof v === 'string' && v.length > 0,
   Model: resource,
   Tool: resource,
   Agent: resource,
-  Context: resource,
-  ContextRead: contextRef(['read', 'readwrite']),
-  ContextWrite: contextRef(['write', 'readwrite']),
-  ContextReadWrite: contextRef(['read', 'write', 'readwrite']),
   Subgraph: resource,
   GitWorktree: resource,
 };
@@ -165,8 +162,45 @@ export const allRecords = (records: Record<string, (v: unknown) => boolean> = {}
   ...records,
 });
 export const operators = ['eq', 'ne', 'lt', 'lte', 'gt', 'gte', 'contains', 'exists', 'and', 'or', 'not'];
-export const source = (edge: Edge) => (edge.kind === 'data' ? edge.from[0] : edge.from);
-export const target = (edge: Edge) => (edge.kind === 'data' ? edge.to[0] : edge.to);
+export const source = (edge: Edge) => (edge.kind === 'data' || edge.kind === 'memory' ? edge.from[0] : edge.from);
+export const target = (edge: Edge) => (edge.kind === 'data' || edge.kind === 'memory' ? edge.to[0] : edge.to);
+export const executionEdges = (graph: Graph) =>
+  graph.edges.filter((edge): edge is Exclude<Edge, MemoryEdge> => edge?.kind !== 'memory');
+
+export type MemoryConfig = { name: string; description?: string; maxEntries: number; maxChars: number };
+export function memoryConfig(config: Values): MemoryConfig {
+  if (Object.keys(config).some((key) => !['name', 'description', 'maxEntries', 'maxChars'].includes(key)))
+    throw Error('INVALID_MEMORY_CONFIG');
+  const { name, description, maxEntries = 20, maxChars = 5000 } = config;
+  if (typeof name !== 'string' || !name.trim()) throw Error('INVALID_MEMORY_NAME');
+  if (description !== undefined && typeof description !== 'string') throw Error('INVALID_MEMORY_DESCRIPTION');
+  if (
+    typeof maxEntries !== 'number' || !Number.isSafeInteger(maxEntries) || maxEntries < 1 ||
+    typeof maxChars !== 'number' || !Number.isSafeInteger(maxChars) || maxChars < 1
+  ) throw Error('INVALID_MEMORY_CAPACITY');
+  return { name: name.trim(), ...(description === undefined ? {} : { description }), maxEntries, maxChars };
+}
+
+export function validateMemoryEdge(graph: Graph, edge: MemoryEdge, peers: readonly Edge[] = graph.edges) {
+  if (
+    Object.keys(edge).some((key) => !['kind', 'from', 'to'].includes(key)) ||
+    !Array.isArray(edge.from) || edge.from.length !== 2 ||
+    !Array.isArray(edge.to) || edge.to.length !== 2 ||
+    !memoryAccess.includes(edge.from[1]) || edge.to[1] !== 'memory'
+  ) throw Error('INVALID_MEMORY_EDGE');
+  const pool = graph.nodes.find(({ id }) => id === source(edge));
+  const agent = graph.nodes.find(({ id }) => id === target(edge));
+  if (pool?.type !== 'memory' || agent?.type !== 'agent') throw Error('INVALID_MEMORY_EDGE');
+  const name = memoryConfig(pool.config).name.normalize('NFC');
+  for (const other of peers) {
+    if (other?.kind !== 'memory' || !Array.isArray(other.from) || !Array.isArray(other.to)) continue;
+    if (target(other) !== agent.id) continue;
+    if (source(other) === pool.id) throw Error('DUPLICATE_MEMORY_EDGE');
+    const candidate = graph.nodes.find(({ id }) => id === source(other));
+    if (candidate?.type === 'memory' && memoryConfig(candidate.config).name.normalize('NFC') === name)
+      throw Error('DUPLICATE_MEMORY_NAME ' + name);
+  }
+}
 export function json(value: unknown, seen = new Set<unknown>()) {
   if (
     value === null ||
@@ -320,6 +354,9 @@ export function shape(n: Node, describe: Describe): Shape {
     }
     case 'subgraph':
       return endpoints(c.graph as Graph);
+    case 'memory':
+      memoryConfig(c);
+      return { inputs: {}, outputs: {} };
     default: {
       const handler = describe(n);
       if (!handler) throw Error('UNKNOWN_HANDLER');
@@ -352,6 +389,8 @@ export function validate(
   const nodes = new Map<string, Node>();
   const shapes = new Map<string, Shape>();
   for (const n of graph.nodes) {
+    if ((n?.type as string) === 'context')
+      fail('UNSUPPORTED_NODE_TYPE context ' + n.id + '：请用画布记忆池重建节点和连线');
     if (
       !valid(n?.id) ||
       Object.keys(n).some((k) => !['id', 'type', 'label', 'config'].includes(k)) ||
@@ -401,7 +440,17 @@ export function validate(
     indeg = new Map<string, number>();
   const feedback = new Set<string>(),
     controls = new Set<string>();
+  const authorizations: MemoryEdge[] = [];
   for (const e of graph.edges) {
+    if (e?.kind !== 'memory') continue;
+    try {
+      validateMemoryEdge(graph, e, authorizations);
+    } catch (error) {
+      fail((error as Error).message);
+    }
+    authorizations.push(e);
+  }
+  for (const e of executionEdges(graph)) {
     if (e && e.kind !== 'feedback' && e.when !== undefined && e.case !== undefined)
       fail('INVALID_EDGE');
     if (
@@ -421,6 +470,7 @@ export function validate(
       from = nodes.get(a),
       to = nodes.get(b);
     if (!from || !to || from.type === 'end' || to.type === 'start') fail('INVALID_EDGE ' + a + ' ' + b);
+    if (from?.type === 'memory' || to?.type === 'memory') fail('INVALID_MEMORY_EDGE');
     if (e.when !== undefined && (typeof e.when !== 'boolean' || from!.type !== 'condition'))
       fail('INVALID_BRANCH ' + a);
     if (
@@ -487,7 +537,8 @@ export function validate(
     state.set(id, 2);
   }
   for (const id of nodes.keys()) visit(id);
-  const roots = graph.nodes.filter((n) => !indeg.get(n.id));
+  const runnable = graph.nodes.filter((n) => n.type !== 'memory');
+  const roots = runnable.filter((n) => !indeg.get(n.id));
   if (mode === 'run' && (!graph.nodes.length || !roots.length)) fail('INVALID_ENDPOINTS');
   const seen = new Set<string>();
   const stack = roots.map((n) => n.id);
@@ -497,7 +548,7 @@ export function validate(
     seen.add(id);
     for (const child of adj.get(id) ?? []) stack.push(child);
   }
-  if (mode === 'run') for (const id of nodes.keys()) if (!seen.has(id)) fail('UNREACHABLE ' + id);
+  if (mode === 'run') for (const { id } of runnable) if (!seen.has(id)) fail('UNREACHABLE ' + id);
   function reaches(start: string, goal: string) {
     const visited = new Set<string>(),
       queue = [start];
@@ -515,7 +566,7 @@ export function validate(
       if (
         !reaches(e.to, e.from) ||
         e.to === e.from ||
-        graph.edges.some((other) => other !== e && source(other) === e.from && other.when !== !e.when)
+        executionEdges(graph).some((other) => other !== e && source(other) === e.from && other.when !== !e.when)
       )
         fail('INVALID_FEEDBACK ' + e.from);
     }

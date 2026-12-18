@@ -88,7 +88,7 @@ function Injections({ items }: { items: unknown }) {
         const item = (raw ?? {}) as Values;
         return (
           <div className="run-trace-injection" key={String(item.id ?? index)}>
-            <small>{[item.source, item.poolId].filter(Boolean).map(String).join(' · ')}</small>
+            <small>{String(item.source ?? '')}</small>
             <pre>{toText(item.text ?? item)}</pre>
           </div>
         );

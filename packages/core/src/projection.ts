@@ -1,4 +1,5 @@
-import { terminal, frames, slots, type Frame, type Slot } from '@weave/workflow';
+import { terminal, frames, slots, memoryConfig, type Frame, type Slot } from '@weave/workflow';
+import { emptyPool } from './memory/pool';
 import { usage } from '@weave/log';
 import { getWorkspace, type Job } from './runtime';
 import type { Operation, PublicFrame, PublicSlot, Summary, Snapshot, Trace } from './public';
@@ -100,36 +101,6 @@ export function snapshot(j: Job): Snapshot {
       (latest, step) => !latest || step.startedAt >= latest.startedAt ? step : latest,
       undefined,
     )?.estimate;
-  const contexts = Object.values(j.contexts ?? {}).map((pool) => structuredClone(pool));
-  const contextInjections: {
-    invocationId: string;
-    agent: string;
-    requestId: string;
-    step: number;
-    at: string;
-    estimate?: number;
-    entries: { poolId: string; text: string }[];
-  }[] = [];
-  for (const agent of Object.values(j.agents))
-    for (const invocation of agent.invocations)
-      for (const step of invocation.requests) {
-        const entries = (step.injections ?? [])
-          .filter((injection) => !!injection.poolId)
-          .map((injection) => ({ poolId: injection.poolId!, text: injection.text }));
-        if (!entries.length) continue;
-        contextInjections.push({
-          invocationId: invocation.id,
-          agent: agent.definition.name,
-          requestId: step.requestId,
-          step: step.step ?? 0,
-          at: step.startedAt,
-          ...(step.estimate ? { estimate: step.estimate.value } : {}),
-          entries,
-        });
-      }
-  contextInjections.sort(
-    (a, b) => a.at.localeCompare(b.at) || a.requestId.localeCompare(b.requestId),
-  );
   return {
     ...summary(j),
     usage: { ...usage(requests.map((step) => ({ usage: step.reply?.usage }))), context },
@@ -158,9 +129,34 @@ export function snapshot(j: Job): Snapshot {
     output: j.run.root.output,
     reason: j.run.reason,
     artifacts: [],
-    ...(contexts.length ? { contexts } : {}),
-    ...(contextInjections.length ? { contextInjections } : {}),
+    memoryPools: memorySnapshots(j),
   };
+}
+function memorySnapshots(j: Job): NonNullable<Snapshot['memoryPools']> {
+  const visited = new Set<string>();
+  const result: NonNullable<Snapshot['memoryPools']> = [];
+  function visit(frame: Frame) {
+    if (visited.has(frame.id)) return;
+    visited.add(frame.id);
+    for (const node of frame.graph.nodes) {
+      if (node.type !== 'memory') continue;
+      const state = j.memoryPools?.[frame.id]?.[node.id] ?? emptyPool();
+      result.push({
+        frameId: frame.id,
+        nodeId: node.id,
+        ...memoryConfig(node.config),
+        count: state.entries.length,
+        chars: state.chars,
+        entries: structuredClone(state.entries),
+      });
+    }
+    for (const slot of [...slots(frame), ...frame.history]) {
+      if (slot.child) visit(slot.child);
+      for (const prior of slot.past ?? []) visit(prior);
+    }
+  }
+  visit(j.run.root);
+  return result;
 }
 function* historicalSlots(f: Frame): Generator<Slot> {
   for (const slot of [...slots(f), ...f.history]) {

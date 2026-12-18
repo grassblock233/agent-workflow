@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { commit, type Invocation } from '@weave/agent-node';
-import { define, fail, ok, schema, type Tool } from '@weave/tool';
+import { implement, fail, ok, schema, type Tool } from '@weave/tool';
 import type { Decision } from '../multi-agent-debate';
 export type Ref = { id: string; version: number };
 type Section = { id: string; order: number; title: string; markdown: string };
@@ -50,7 +50,9 @@ export function checkSpec(s: Spec, req?: RequirementSpec) {
   if (s.kind !== 'design' || !validIds(s.acceptanceCriteria)) throw Error('MISSING_ACCEPTANCE_CRITERIA');
   if (
     req
-      ? !s.requirementSpec || req.id !== s.requirementSpec.id || req.version !== s.requirementSpec.version
+      ? !s.requirementSpec ||
+        req.id !== s.requirementSpec.id ||
+        req.version !== s.requirementSpec.version
       : s.requirementSpec
   )
     throw Error('WRONG_REQUIREMENT_VERSION');
@@ -79,7 +81,11 @@ export function importDesign(title: string, markdown: string, criteria: string[]
     version: 1,
     title,
     sections: [{ id: 'S1', order: 1, title: '设计', markdown }],
-    acceptanceCriteria: criteria.map((text, i) => ({ id: 'AC-' + (i + 1), text, requirementIds: [] })),
+    acceptanceCriteria: criteria.map((text, i) => ({
+      id: 'AC-' + (i + 1),
+      text,
+      requirementIds: [],
+    })),
   };
   checkSpec(s);
   return s;
@@ -102,6 +108,96 @@ export function draft(previous?: RequirementSpec): Draft {
     item: Math.max(0, ...requirements.map((r) => Number(r.id.slice(2)))),
   };
 }
+const order = { type: 'integer', minimum: 1 };
+const submitSectionDefinition = {
+  name: 'submit_section',
+  description:
+    '先用普通文本写一段完整的 Markdown，再在本条回复末尾调用本工具保存该段。没有前置正文会报错。一次只交一章。',
+  parameters: schema({ title: text, order }, ['title']),
+};
+
+const updateSectionDefinition = {
+  name: 'update_section',
+  description: '按 ID 用同响应正文替换章节。只调整标题或顺序时设 moveOnly。',
+  parameters: schema({ id: text, title: text, order, moveOnly: { type: 'boolean' } }, ['id']),
+};
+
+const removeSectionDefinition = {
+  name: 'remove_section',
+  description: '按 ID 删除草稿章节，发布前须修复失效的需求引用。',
+  parameters: schema({ id: text }),
+};
+
+const listSectionsDefinition = {
+  name: 'list_sections',
+  description: '查看本稿章节、条目和引用对象。',
+  parameters: schema({}),
+};
+
+const addAcceptanceCriterionDefinition = {
+  name: 'add_acceptance_criterion',
+  description: '登记可观察的验收条件和适用的需求 ID。传 id 可修订。',
+  parameters: schema(
+    {
+      text,
+      requirementIds: {
+        type: 'array',
+        items: text,
+        minItems: 1,
+        uniqueItems: true,
+      },
+      id: text,
+    },
+    ['text', 'requirementIds'],
+  ),
+};
+
+const addRequirementDefinition = {
+  name: 'add_requirement',
+  description: '登记需求和章节 ID。传已存在的 id 修订需求。',
+  parameters: schema({ text, sectionId: text, id: text }, ['text', 'sectionId']),
+};
+
+const removeRequirementDefinition = {
+  name: 'remove_requirement',
+  description: '删除已失效的需求。',
+  parameters: schema({ id: text }),
+};
+
+function finalizeSpecDefinition(kind: 'design' | 'requirement') {
+  return {
+    name: 'finalize_' + kind + '_spec',
+    description: '校验并发布本次正式版本，成功后自然结束调用。',
+    parameters: schema({ title: text }),
+  };
+}
+
+export const specGuidance = {
+  id: 'specification',
+  order: 420,
+  render(available: ReadonlySet<string>) {
+    return Object.entries({
+      submit_section: '新增章节时先在本轮普通文本输出 Markdown 正文，再在同一回复调用章节提交工具。',
+      update_section: '替换章节正文时在同一回复提供完整 Markdown 后调用更新工具。',
+    })
+      .filter(([name]) => available.has(name))
+      .map(([, text]) => text)
+      .join('');
+  },
+};
+
+export const specDefinitions = [
+  submitSectionDefinition,
+  updateSectionDefinition,
+  removeSectionDefinition,
+  listSectionsDefinition,
+  addAcceptanceCriterionDefinition,
+  addRequirementDefinition,
+  removeRequirementDefinition,
+  finalizeSpecDefinition('design'),
+  finalizeSpecDefinition('requirement'),
+].map((definition) => ({ definition, guidance: specGuidance }));
+
 export function specTools(
   inv: Invocation,
   d: Draft,
@@ -111,7 +207,6 @@ export function specTools(
 ): Tool[] {
   const kind = req ? 'design' : 'requirement';
   const sections = d.sections;
-  const order = { type: 'integer', minimum: 1 };
   function reorder() {
     sections.forEach((s, i) => (s.order = i + 1));
   }
@@ -134,10 +229,8 @@ export function specTools(
         );
   }
   const tools: Tool[] = [
-    define(
-      'submit_section',
-      '先用普通文本写一段完整的 Markdown，再在本条回复末尾调用本工具保存该段。没有前置正文会报错。一次只交一章。',
-      schema({ title: text, order }, ['title']),
+    implement(
+      submitSectionDefinition,
       ({ title, order = sections.length + 1 }) => {
         const markdown = body();
         if (typeof markdown !== 'string') return markdown;
@@ -147,11 +240,10 @@ export function specTools(
         reorder();
         return ok({ id, order });
       },
+      { guidance: specGuidance },
     ),
-    define(
-      'update_section',
-      '按 ID 用同响应正文替换章节。只调整标题或顺序时设 moveOnly。',
-      schema({ id: text, title: text, order, moveOnly: { type: 'boolean' } }, ['id']),
+    implement(
+      updateSectionDefinition,
       ({ id, title, order, moveOnly }) => {
         const idx = sections.findIndex((x) => x.id === id);
         if (idx < 0 || order > sections.length) return fail('INVALID_SECTION');
@@ -159,96 +251,79 @@ export function specTools(
           markdown = moveOnly ? s.markdown : body();
         if (typeof markdown !== 'string') return markdown;
         sections.splice(idx, 1);
-        sections.splice((order ?? s.order) - 1, 0, { ...s, title: title ?? s.title, markdown });
+        sections.splice((order ?? s.order) - 1, 0, {
+          ...s,
+          title: title ?? s.title,
+          markdown,
+        });
         reorder();
         return ok({ id });
       },
+      { guidance: specGuidance },
     ),
-    define(
-      'remove_section',
-      '按 ID 删除草稿章节，发布前须修复失效的需求引用。',
-      schema({ id: text }),
-      ({ id }) => {
-        const i = sections.findIndex((s) => s.id === id);
-        if (i < 0) return fail('INVALID_SECTION');
-        sections.splice(i, 1);
-        reorder();
-        return ok({ id });
-      },
-    ),
-    define('list_sections', '查看本稿章节、条目和引用对象。', schema({}), () =>
-      ok({ draft: d, source: req?.requirements }),
-    ),
+    implement(removeSectionDefinition, ({ id }) => {
+      const i = sections.findIndex((s) => s.id === id);
+      if (i < 0) return fail('INVALID_SECTION');
+      sections.splice(i, 1);
+      reorder();
+      return ok({ id });
+    }),
+    implement(listSectionsDefinition, () => ok({ draft: d, source: req?.requirements })),
     ...(req
       ? [
-          define<any>(
-            'add_acceptance_criterion',
-            '登记可观察的验收条件和适用的需求 ID。传 id 可修订。',
-            schema(
-              {
-                text,
-                requirementIds: { type: 'array', items: text, minItems: 1, uniqueItems: true },
-                id: text,
-              },
-              ['text', 'requirementIds'],
-            ),
-            ({ id, text, requirementIds }) => {
-              if (!requirementIds.every((id: string) => req.requirements.some((r) => r.id === id)))
-                return fail('UNKNOWN_REQUIREMENT');
-              const prior = d.criteria.find((a) => a.id === id);
-              if (id && !prior) return fail('INVALID_CRITERION');
-              if (prior) Object.assign(prior, { text, requirementIds });
-              else d.criteria.push({ id: 'AC-' + ++d.item, text, requirementIds });
-              return ok(prior ?? d.criteria.at(-1));
-            },
-          ),
+          implement<any>(addAcceptanceCriterionDefinition, ({ id, text, requirementIds }) => {
+            if (!requirementIds.every((id: string) => req.requirements.some((r) => r.id === id)))
+              return fail('UNKNOWN_REQUIREMENT');
+            const prior = d.criteria.find((a) => a.id === id);
+            if (id && !prior) return fail('INVALID_CRITERION');
+            if (prior) Object.assign(prior, { text, requirementIds });
+            else d.criteria.push({ id: 'AC-' + ++d.item, text, requirementIds });
+            return ok(prior ?? d.criteria.at(-1));
+          }),
         ]
       : [
-          define<any>(
-            'add_requirement',
-            '登记需求和章节 ID。传已存在的 id 修订需求。',
-            schema({ text, sectionId: text, id: text }, ['text', 'sectionId']),
-            ({ id, text, sectionId }) => {
-              if (!sections.some((s) => s.id === sectionId)) return fail('INVALID_SECTION');
-              const prior = d.requirements.find((r) => r.id === id);
-              if (id && !prior) return fail('UNKNOWN_REQUIREMENT');
-              if (prior) Object.assign(prior, { text, sectionId });
-              else d.requirements.push({ id: 'R-' + ++d.item, text, sectionId });
-              return ok(prior ?? d.requirements.at(-1));
-            },
-          ),
-          define<any>('remove_requirement', '删除已失效的需求。', schema({ id: text }), ({ id }) => {
+          implement<any>(addRequirementDefinition, ({ id, text, sectionId }) => {
+            if (!sections.some((s) => s.id === sectionId)) return fail('INVALID_SECTION');
+            const prior = d.requirements.find((r) => r.id === id);
+            if (id && !prior) return fail('UNKNOWN_REQUIREMENT');
+            if (prior) Object.assign(prior, { text, sectionId });
+            else d.requirements.push({ id: 'R-' + ++d.item, text, sectionId });
+            return ok(prior ?? d.requirements.at(-1));
+          }),
+          implement<any>(removeRequirementDefinition, ({ id }) => {
             const i = d.requirements.findIndex((r) => r.id === id);
             if (i < 0) return fail('UNKNOWN_REQUIREMENT');
             d.requirements.splice(i, 1);
             return ok({ id });
           }),
         ]),
-    define(
-      'finalize_' + kind + '_spec',
-      '校验并发布本次正式版本，成功后自然结束调用。',
-      schema({ title: text }),
-      ({ title }, call) => {
-        if (!req && !inv.commits.discussion) return fail('DISCUSSION_REQUIRED');
-        const s: Spec = req
-          ? {
-              ...v,
-              title,
-              sections,
-              kind: 'design',
-              acceptanceCriteria: d.criteria,
-              requirementSpec: ref(req),
-            }
-          : { ...v, title, sections, kind: 'requirement', requirements: d.requirements, decisions };
-        try {
-          checkSpec(s, req);
-        } catch (e) {
-          return fail((e as Error).message);
-        }
-        const saved = commit(inv, kind, call.key, s);
-        return saved.status === 'success' ? ok(v) : saved;
-      },
-    ),
+    implement(finalizeSpecDefinition(kind), ({ title }, call) => {
+      if (!req && !inv.commits.discussion) return fail('DISCUSSION_REQUIRED');
+      const s: Spec = req
+        ? {
+            ...v,
+            title,
+            sections,
+            kind: 'design',
+            acceptanceCriteria: d.criteria,
+            requirementSpec: ref(req),
+          }
+        : {
+            ...v,
+            title,
+            sections,
+            kind: 'requirement',
+            requirements: d.requirements,
+            decisions,
+          };
+      try {
+        checkSpec(s, req);
+      } catch (e) {
+        return fail((e as Error).message);
+      }
+      const saved = commit(inv, kind, call.key, s);
+      return saved.status === 'success' ? ok(v) : saved;
+    }),
   ];
   return tools.map((t) => ({
     ...t,

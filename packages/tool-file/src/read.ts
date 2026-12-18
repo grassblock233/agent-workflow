@@ -1,4 +1,5 @@
-import { define, fail, ok, schema, type Presenter, type Finished } from '@weave/tool';
+import { fileGuidance } from './guidance';
+import { implement, fail, ok, schema, type Presenter, type Finished } from '@weave/tool';
 import { code, load, target, type FileAccess } from './paths';
 type Position = { offset: number; columnOffset: number; mark: string };
 type Read = { path: string; lines: string[]; start: Position; next?: Position; total: number };
@@ -31,20 +32,23 @@ const presenter: Presenter = {
 };
 type Input = { path: string; offset?: number; limit?: number; columnOffset?: number; mark?: string };
 const num = { type: 'integer', minimum: 1 };
+export const readDefinition = {
+  name: 'read_file',
+  description: '按行读取 UTF-8。offset 从 1 开始，columnOffset 从 0 开始，续读传入原 mark。',
+  parameters: schema(
+    {
+      path: { type: 'string', minLength: 1 },
+      offset: num,
+      limit: num,
+      columnOffset: { type: 'integer', minimum: 0 },
+      mark: { type: 'string' },
+    },
+    ['path'],
+  ),
+};
 export function read(access: FileAccess) {
-  return define<Input>(
-    'read_file',
-    '按行读取 UTF-8。offset 从 1 开始，columnOffset 从 0 开始，续读传入原 mark。',
-    schema(
-      {
-        path: { type: 'string', minLength: 1 },
-        offset: num,
-        limit: num,
-        columnOffset: { type: 'integer', minimum: 0 },
-        mark: { type: 'string' },
-      },
-      ['path'],
-    ),
+  return implement<Input>(
+    readDefinition,
     async ({ path, offset = 1, columnOffset = 0, limit = 2000, mark }) => {
       try {
         const file = await load(await target(access, path));
@@ -66,17 +70,25 @@ export function read(access: FileAccess) {
           if (remaining < 0) break;
           data.lines.push(value);
           if (chars.length > column + 2000) {
-            data.next = { offset: i + 1, columnOffset: column + 2000, mark: file.mark };
+            data.next = {
+              offset: i + 1,
+              columnOffset: column + 2000,
+              mark: file.mark,
+            };
             break;
           }
         }
         if (!data.next && offset + data.lines.length <= data.total)
-          data.next = { offset: offset + data.lines.length, columnOffset: 0, mark: file.mark };
+          data.next = {
+            offset: offset + data.lines.length,
+            columnOffset: 0,
+            mark: file.mark,
+          };
         return ok(data, format(data, 50000));
       } catch (e) {
         return fail(code(e));
       }
     },
-    { presenter, concurrency: 'parallel' },
+    { presenter, concurrency: 'parallel', guidance: fileGuidance },
   );
 }

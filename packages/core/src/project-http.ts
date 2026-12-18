@@ -35,6 +35,9 @@ export function projectRoutes(api: Router, service: Service) {
   api.post('/projects/open', (req, res) => send(res, projects.open(req.body ?? {})));
 
   api.get('/projects/:id', (req, res) => send(res, projects.info(String(req.params.id))));
+  api.post('/projects/:id/prompt-preview', (req, res) =>
+    send(res, service.previewPrompt(String(req.params.id), req.body)),
+  );
   api.put('/projects/:id', (req, res) => send(res, projects.update(String(req.params.id), req.body ?? {})));
   api.post('/projects/:id/close', (req, res) => send(res, projects.close(String(req.params.id))));
 
@@ -163,80 +166,6 @@ export function projectRoutes(api: Router, service: Service) {
   api.get('/projects/:id/library/modules', (req, res) =>
     send(res, projects.libraryModules(String(req.params.id))),
   );
-
-  api.get('/projects/:id/contexts', (req, res) =>
-    send(res, service.contexts(String(req.params.id))),
-  );
-  api.get('/projects/:id/contexts/:contextId/preview', (req, res) =>
-    send(
-      res,
-      service.previewContext(String(req.params.id), String(req.params.contextId)),
-    ),
-  );
-  api.post('/projects/:id/contexts/:contextId/entries', (req, res) =>
-    send(
-      res,
-      service.addContextEntry(String(req.params.id), String(req.params.contextId), req.body ?? {}),
-    ),
-  );
-  api.put('/projects/:id/contexts/:contextId/entries/:entryId', (req, res) =>
-    send(
-      res,
-      service.updateContextEntry(
-        String(req.params.id),
-        String(req.params.contextId),
-        String(req.params.entryId),
-        req.body ?? {},
-      ),
-    ),
-  );
-  api.delete('/projects/:id/contexts/:contextId/entries/:entryId', (req, res) =>
-    send(
-      res,
-      service.deleteContextEntry(
-        String(req.params.id),
-        String(req.params.contextId),
-        String(req.params.entryId),
-        optionalNumeric(req.query.expectedVersion),
-      ),
-    ),
-  );
-  api.post('/projects/:id/contexts/:contextId/clear', (req, res) =>
-    send(
-      res,
-      service.clearContext(String(req.params.id), String(req.params.contextId), req.body ?? {}),
-    ),
-  );
-  api.post('/projects/:id/contexts/:contextId/compress', async (req, res) => {
-    const body = req.body ?? {};
-    if (!body || typeof body !== 'object' || Array.isArray(body)) throw Error('INVALID_CONTEXT');
-    send(
-      res,
-      await service.compressContext(String(req.params.id), String(req.params.contextId), body),
-    );
-  });
-  api.get('/projects/:id/contexts/:contextId', (req, res) =>
-    send(
-      res,
-      service.context(
-        String(req.params.id),
-        String(req.params.contextId),
-        optionalNumeric(req.query.version),
-      ),
-    ),
-  );
-  api.put('/projects/:id/contexts/:contextId', (req, res) => {
-    const body = req.body ?? {};
-    if (!body || typeof body !== 'object' || Array.isArray(body))
-      throw Error('INVALID_CONTEXT');
-    send(
-      res,
-      service.upsertContext(String(req.params.id), String(req.params.contextId), {
-        ...(Object.hasOwn(body, 'value') ? { value: body.value } : {}),
-        expectedVersion: optionalNumeric(body.expectedVersion),
-      }),
-    );
-  });
 
   api.post('/providers/:id/test', async (req, res) => {
     send(res, await service.testProvider(String(req.params.id), req.body ?? {}));

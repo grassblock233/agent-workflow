@@ -11,14 +11,15 @@ import type {
   FramePolicy,
 } from '@weave/workflow';
 import type {
-  AgentContextField,
   AgentDefinition,
   AgentInputField,
   AgentOutputField,
 } from '@weave/agent-node';
 import type { Interaction, Answer, Policy } from '@weave/tool';
 import type { Model } from '@weave/llm-api';
-import type { ContextInjection, ContextRunPool, ProjectModule } from './project-types';
+import type { ProjectModule } from './project-types';
+import type { MemoryEntry } from './memory/pool';
+import type { MemoryConfig } from '@weave/workflow';
 export type {
   Graph,
   Values,
@@ -32,11 +33,19 @@ export type {
   AgentDefinition,
   AgentInputField,
   AgentOutputField,
-  AgentContextField,
   Model,
   Policy,
 };
 export type { Node, Edge, Shape } from '@weave/workflow';
+export type { PromptPreview, ToolLibrary } from './tool-library';
+export type PromptPreviewRequest = { definition: AgentDefinition; graph?: Graph; nodeId?: string };
+export type MemoryPoolView = MemoryConfig & {
+  frameId: string;
+  nodeId: string;
+  count: number;
+  chars: number;
+  entries: MemoryEntry[];
+};
 export type ShellPolicy = 'ask' | 'allow' | 'workspace';
 export type ShellDecision = 'approve' | 'reject' | 'approve_run';
 export type ShellApprovalDetails = {
@@ -243,8 +252,7 @@ export type Snapshot = Summary & {
   output?: Values;
   reason?: string;
   artifacts: Resource<Values>[];
-  contexts?: ContextRunPool[];
-  contextInjections?: ContextInjection[];
+  memoryPools?: MemoryPoolView[];
 };
 export type Trace = { id: string; nodeInvocationId: string; time: string; type: string; detail: unknown };
 

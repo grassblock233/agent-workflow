@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent, type RefObject } from 'react';
+import PromptPreview from './PromptPreview';
 import type { Catalog, ModelResource, Resource } from '@weave/core/public';
 import type { AgentDefinition, LibraryAgent } from '../api/library';
 import { api } from '../api/index';
@@ -7,7 +8,6 @@ import Icon from '../primitives/Icon';
 import { describeProjectError, errorCode, modelOptionLabel } from '../projects/logic';
 import { useModalDialog } from '../projects/useModalDialog';
 import {
-  AGENT_CONTEXT_ACCESS_OPTIONS,
   AGENT_INPUT_TYPE_OPTIONS,
   AGENT_OUTPUT_KIND_OPTIONS,
   AGENT_TOOL_GROUPS,
@@ -16,7 +16,6 @@ import {
   blankAgentForm,
   formatAgentDefaultValue,
   formToAgent,
-  newContextRow,
   newInputRow,
   newOutputRow,
   nextRowKey,
@@ -25,7 +24,6 @@ import {
   toggleToolGroup,
   toolGroupState,
   ungroupedTools,
-  type AgentContextFormRow,
   type AgentForm,
   type AgentInputFormRow,
   type AgentOutputFormRow,
@@ -167,13 +165,6 @@ export default function AgentEditorDialog({
     }));
   }
 
-  function updateContext(key: string, patch: Partial<AgentContextFormRow>) {
-    updateForm((current) => ({
-      ...current,
-      contexts: current.contexts.map((row) => (row.key === key ? { ...row, ...patch } : row)),
-    }));
-  }
-
   function changeInputType(key: string, type: string) {
     updateForm((current) => ({
       ...current,
@@ -200,13 +191,6 @@ export default function AgentEditorDialog({
     updateForm((current) => ({
       ...current,
       outputs: [...current.outputs, newOutputRow(nextRowKey(current.outputs, 'output'))],
-    }));
-  }
-
-  function addContext() {
-    updateForm((current) => ({
-      ...current,
-      contexts: [...current.contexts, newContextRow(nextRowKey(current.contexts, 'context'))],
     }));
   }
 
@@ -323,7 +307,7 @@ export default function AgentEditorDialog({
       ? `修改工程角色并保存为新版本；当前版本 v${agent?.version ?? 1}。版本冲突时会提示最新版本。`
       : mode === 'copy'
         ? '基于现有角色创建独立的工程副本；保存后原角色和其他副本不受影响。'
-        : '创建一个工程专属 Agent，可配置模型、提示词、工具、外部输入、上下文接口和命名输出。';
+        : '创建一个工程专属 Agent，可配置模型、提示词、工具、外部输入和命名输出。';
   const defaultModel = models.find((model) => model.id === defaultModelId);
   const extraTools = ungroupedTools(form.tools);
   const optionalTools = Array.isArray(base.optionalTools) ? base.optionalTools : [];
@@ -527,6 +511,9 @@ export default function AgentEditorDialog({
                     }
                   />
                   <small>提示词是角色核心；模型请求、工具调用与结束判断沿用现有 Agent 核心。</small>
+                  {agentFormErrors(form).length === 0 && (
+                    <PromptPreview projectId={projectId} value={{ definition: formToAgent(form, base) }} />
+                  )}
                 </div>
               </div>
             </section>
@@ -558,7 +545,7 @@ export default function AgentEditorDialog({
                       />
                       <span>
                         <strong>{group.label}</strong>
-                        <small>{group.description}</small>
+                        <small>{group.tools.join(' · ')}</small>
                       </span>
                     </label>
                   );
@@ -617,8 +604,7 @@ export default function AgentEditorDialog({
               </header>
               <p className="proj-hint">
                 有自定义输入时不再提供默认 task 端口；未定义任何输入时默认暴露 task（String
-                必填）。可选输入（非必填或带默认值）端口以 ? 标记。上下文接口会按访问权限追加为 ContextRead?
-                / ContextWrite? / ContextReadWrite? 输入端口。
+                必填）。可选输入（非必填或带默认值）端口以 ? 标记。
               </p>
               {form.inputs.map((row, index) => (
                 <div className="agent-row" key={row.key}>
@@ -699,84 +685,6 @@ export default function AgentEditorDialog({
               {!form.inputs.length && (
                 <p className="proj-hint">当前没有自定义输入，工作流中会显示默认 task 输入端口。</p>
               )}
-            </section>
-
-            <section className="agent-form-section" aria-labelledby="agent-editor-contexts">
-              <header className="agent-section-head">
-                <h3 id="agent-editor-contexts">上下文接口</h3>
-                <button type="button" className="proj-btn" disabled={busy} onClick={addContext}>
-                  <Icon name="plus-lg" size={12} /> 添加上下文
-                </button>
-              </header>
-              <p className="proj-hint">
-                每个上下文接口按访问权限生成 ContextRead? / ContextWrite? / ContextReadWrite?
-                输入端口；在节点上连接“上下文池”的对应访问端口后生效，不连接时该接口不参与运行。
-              </p>
-              {form.contexts.map((row, index) => (
-                <div className="agent-row" key={row.key}>
-                  <div className="agent-row-head">
-                    <strong>上下文 {index + 1}</strong>
-                    <button
-                      type="button"
-                      className="proj-btn danger"
-                      disabled={busy}
-                      aria-label={`删除上下文 ${index + 1}`}
-                      onClick={() =>
-                        updateForm((current) => ({
-                          ...current,
-                          contexts: current.contexts.filter((item) => item.key !== row.key),
-                        }))
-                      }
-                    >
-                      <Icon name="trash3" size={12} /> 删除
-                    </button>
-                  </div>
-                  <div className="agent-row-grid agent-row-grid-context">
-                    <label className="proj-field">
-                      <span className="proj-label">名称</span>
-                      <input
-                        aria-label={`上下文 ${index + 1} 名称`}
-                        value={row.name}
-                        disabled={busy}
-                        autoComplete="off"
-                        placeholder="例如 projectContext"
-                        onChange={(event) => updateContext(row.key, { name: event.target.value })}
-                      />
-                    </label>
-                    <label className="proj-field">
-                      <span className="proj-label">访问权限</span>
-                      <select
-                        aria-label={`上下文 ${index + 1} 访问权限`}
-                        value={row.access}
-                        disabled={busy}
-                        onChange={(event) =>
-                          updateContext(row.key, {
-                            access: event.target.value as AgentContextFormRow['access'],
-                          })
-                        }
-                      >
-                        {AGENT_CONTEXT_ACCESS_OPTIONS.map((option) => (
-                          <option key={option.value} value={option.value}>
-                            {option.label}
-                          </option>
-                        ))}
-                      </select>
-                    </label>
-                    <label className="proj-field agent-row-wide">
-                      <span className="proj-label">说明</span>
-                      <input
-                        aria-label={`上下文 ${index + 1} 说明`}
-                        value={row.description}
-                        disabled={busy}
-                        autoComplete="off"
-                        placeholder="这个接口读取或写入什么上下文"
-                        onChange={(event) => updateContext(row.key, { description: event.target.value })}
-                      />
-                    </label>
-                  </div>
-                </div>
-              ))}
-              {!form.contexts.length && <p className="proj-hint">当前没有上下文接口。</p>}
             </section>
 
             <section className="agent-form-section" aria-labelledby="agent-editor-outputs">
