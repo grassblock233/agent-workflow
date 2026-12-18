@@ -107,6 +107,19 @@ try {
   await navToggle.waitFor({ state: 'detached' });
 
   assert.equal(await page.locator('.studio-card-tools button').count(), 1);
+  // 切换底部页签时，所有按钮的位置和尺寸应保持不变。
+  const panelTabs = page.getByRole('tablist', { name: '底部面板页签' }).getByRole('tab');
+  await page.evaluate(() => document.fonts.ready);
+  await panelTabs.first().click({ trial: true });
+  const tabBounds = () => panelTabs.evaluateAll((tabs) => tabs.map((tab) => {
+    const { x, y, width, height } = tab.getBoundingClientRect();
+    return [x, y, width, height];
+  }));
+  const initialBounds = await tabBounds();
+  for (const name of ['待处理', 'Agent 对话', '输出与交付', '问题', '运行日志']) {
+    await panelTabs.filter({ hasText: name }).click();
+    assert.deepEqual(await tabBounds(), initialBounds, name);
+  }
   // 拖入可见范围内时，入口的屏幕位置和画布坐标都保持稳定。
   const startNode = page.locator('.react-flow__node[data-id="start"]');
   const surface = page.locator('.flow');
@@ -530,8 +543,15 @@ try {
     assert.deepEqual(await sampleTop(), [y]);
   }
   await page.setViewportSize(originalViewport);
-  await page.getByRole('button', { name: '收起底部面板', exact: true }).click();
-  await page.getByRole('button', { name: '展开底部面板', exact: true }).click();
+  const collapsePanel = button('收起底部面板');
+  const expandPanel = button('展开底部面板');
+  await collapsePanel.click({ trial: true });
+  const collapseBox = await collapsePanel.boundingBox();
+  assert.ok(collapseBox.x + collapseBox.width <= (await panelTabs.first().boundingBox()).x);
+  await collapsePanel.click();
+  const expandBox = await expandPanel.boundingBox();
+  for (const key of ['x', 'width', 'height']) assert.equal(expandBox[key], collapseBox[key]);
+  await expandPanel.click();
   await page.locator('.studio-bottom').waitFor();
 
   assert.deepEqual(await page.locator('.studio-card-tabs').getByRole('tab').allTextContents(), ['节点', '属性']);
