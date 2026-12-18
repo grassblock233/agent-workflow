@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type MouseEvent as ReactMouseEvent } from 'react';
-import type { Catalog, ProjectInfo } from '@weave/core/public';
+import type { Catalog, ProjectInfo } from '@weave/contracts';
 import { libraryApi, type LibraryAgent, type LibraryReference } from '../api/library';
 import Icon, { type IconName } from '../primitives/Icon';
 import { describeProjectError, errorCode, missingDependencyText } from '../projects/logic';

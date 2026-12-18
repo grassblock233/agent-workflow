@@ -967,7 +967,7 @@ test('运行镜像：提交后写入 .weave/runs、列表合并、仅文件恢�
   );
   const restoredFile = fresh.projects.readRun(info.id, second.id)!;
   assert.equal(restoredFile.projectId, info.id);
-  const trace = fresh.projects.traceRun(restoredFile.snapshot as never, 0, 100);
+  const trace = fresh.projectRunTrace(info.id, restoredFile.id, 0, 100);
   assert.ok(trace.entries.length > 0, '文件镜像应能还原代理调用轨迹');
   assert.equal(typeof trace.more, 'boolean');
   assert.equal(typeof trace.next, 'number');

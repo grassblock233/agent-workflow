@@ -1,4 +1,4 @@
-import type { Catalog, Edge, Node, Values } from '@weave/core/public';
+import type { Catalog, Edge, Node, Values } from '@weave/contracts';
 import type { NodeCatalog } from '../api/index';
 import { isResourcePortType, resolveAgentDefinition } from '../library/agentLogic';
 import { JsonField } from '../primitives/JsonField';

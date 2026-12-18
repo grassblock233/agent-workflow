@@ -1,4 +1,4 @@
-import type { Graph, Node, Edge, Workflow, Shape, Ports } from '@weave/core/public';
+import type { Graph, Node, Edge, Workflow, Shape, Ports } from '@weave/contracts';
 import { source, target, executionEdges, memoryAccess, validateMemoryEdge, type MemoryEdge } from '@weave/workflow/graph';
 import type { NodeCatalog } from '../api/index';
 import { agentPortsFromConfig, resolveAgentDefinition } from '../library/agentLogic';

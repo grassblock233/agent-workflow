@@ -1,7 +1,7 @@
 import CopyButton from '../primitives/CopyButton';
 import { useState } from 'react';
 import { ReviewedFiles } from './ReviewedFiles';
-import type { Snapshot, Values } from '@weave/core/public';
+import type { Snapshot, Values } from '@weave/contracts';
 import { request, toText } from '../api/index';
 import MarkdownText from '../primitives/MarkdownText';
 type Paper = {

@@ -11,7 +11,7 @@ import type {
   Snapshot,
   Trace,
   Values,
-} from '@weave/core/public';
+} from '@weave/contracts';
 import type { NodeCatalog } from '../api/index';
 import { portBaseType } from '../library/agentLogic';
 import { nodeLabel, traceLabel, traceLevel, traceSummary, type BottomLevel } from '../projects/bottomLogic';

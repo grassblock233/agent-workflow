@@ -1,10 +1,12 @@
 # 本地服务接口参考
 
-本文说明浏览器调用约定、返回结构和错误语义。逐项路径由 [Core 接口表](../../packages/core/README.md)维护，调度和存储见[后端设计](backend-design.md)。
+本文说明浏览器调用约定、返回结构和错误语义。逐项路径由 [HTTP 接口表](../../packages/http/README.md#本机-api)维护，业务与运行语义由 [Core](../../packages/core/README.md)提供，调度和存储见[后端设计](backend-design.md)。
 
 ## 1. 身份与版本
 
-浏览器同源访问 `/api/v1/session`。后续请求带会话 Cookie，写入命令再带 `X-Weave-CSRF` 和 `Idempotency-Key`。同一命令超时后保持原键与载荷重发。
+浏览器同源访问 `/api/v1/session`。后续请求带会话 Cookie，非 GET 请求还需携带 `X-Weave-CSRF`。
+
+旧版写命令、仓库初始化、首次提交和应用交付要求 `Idempotency-Key`，超时重发时保持原键和载荷。工程路由直接执行操作，不按此键重放回执。启动工程运行后若响应丢失，先刷新运行列表核对结果，重复提交可能创建多次运行。
 
 编辑资源时校验 `expectedVersion`。创建工作流时的 `value` 包含名称、图与可选布局。启动传入 `workflowId`、`workspaceId` 和 `inputs`，可用 `version` 校验当前工作流版本。服务端从当前目录固定本次运行使用的资源。
 
@@ -17,13 +19,13 @@
 
 ## 2. 查询与等待
 
-[公开类型](../../packages/core/src/public.ts)中的 `Summary` 描述列表项，`Snapshot` 提供展开图、待办、允许动作和结果。普通问答的回答以问题标识为键，选择项用选项标识。草稿与正式提交分离。节点报告按调用 ID 与游标查询。
+[公开类型](../../packages/contracts/README.md)中的 `Summary` 描述列表项，`Snapshot` 提供展开图、待办、允许动作和结果。普通问答的回答以问题标识为键，选择项用选项标识。草稿与正式提交分离。节点报告按调用 ID 与游标查询。
 
 `Snapshot.usage` 汇总本次运行的业务和总结请求。`input`、`output`、`cachedInput` 只累计已知值，`incomplete` 和 `cacheUnknown` 分别标记输入输出和缓存统计缺失。
 
 `usage.context` 取最近一次有估算的请求，`value` 是估算输入，`window` 是有效窗口，`occupancy` 为两者的比值。`input` 在这个子对象中表示扣除输出预留和安全余量后的可用输入预算。
 
-`stream.delta` 事件的 `payload.invocationId` 关联角色调用。`payload.payload.publicSpeaker` 仅随被点名且未配置工具的参与者业务正文发送，提供 `role`、`nodeInvocationId`、`discussion` 和 `topic`。流式片段只供临时预览，正式发言以 `discussion.speech` 为准。重连时按[事件游标](../../packages/core/README.md#本机-api)补读并刷新快照。
+`stream.delta` 事件的 `payload.invocationId` 关联角色调用。`payload.payload.publicSpeaker` 仅随被点名且未配置工具的参与者业务正文发送，提供 `role`、`nodeInvocationId`、`discussion` 和 `topic`。流式片段只供临时预览，正式发言以 `discussion.speech` 为准。重连时按[事件游标](../../packages/http/README.md#本机-api)补读并刷新快照。
 
 ## 3. 失败与重试
 
@@ -90,7 +92,7 @@
 
 ## 12. 工程、资源库与连接测试
 
-工程路由以 `/api/v1/projects` 开头。创建、打开、最近记录、目录迁移、工作流/角色资源、运行表单、运行启动与历史由 [Core 工程层](../../packages/core/README.md#工程目录与工程-api)维护，路径和请求形状以该表为准。工程目录、本机状态和迁移行为见[工程与欢迎页](../guides/projects.md)。
+工程路由以 `/api/v1/projects` 开头，由 [@weave/http](../../packages/http/README.md#工程与仓库路由)挂载；[Projects](../../packages/projects/README.md) 管理工程生命周期、资源和运行表单，[Core](../../packages/core/README.md#工程目录与工程-api) 负责启动运行和查询历史，路径和请求形状以[HTTP 接口表](../../packages/http/README.md#工程与仓库路由)为准。工程目录、本机状态和迁移行为见[工程与欢迎页](../guides/projects.md)。
 
 资源库接口 `GET /projects/:id/library/agents` 和 `/modules` 合并工程、用户全局与内置资源，返回作用域、版本和引用位置。`import` 把内置/全局角色复制到工程，`publish` 把工程角色发布为全局或追加版本；`id`、名称与版本冲突分别返回 `AGENT_EXISTS`、`NAME_CONFLICT`、`GLOBAL_EXISTS`、`VERSION_CONFLICT` 或 `BUILTIN_READ_ONLY`。删除被引用工程角色返回 `AGENT_REFERENCED`，带 `replacementId` 时重写受影响工作流后再删除。`ProjectInfo.missing` 每次读取重新计算角色、模型、凭据、模块和模型工具能力问题；依赖缺失允许保存为草稿，启动运行前严格校验。
 

@@ -7,7 +7,7 @@ import {
   type KeyboardEvent as ReactKeyboardEvent,
   type MouseEvent as ReactMouseEvent,
 } from 'react';
-import type { Catalog, ProjectInfo, Resource, Workflow } from '@weave/core/public';
+import type { Catalog, ProjectInfo, Resource, Workflow } from '@weave/contracts';
 import { api, type NodeCatalog } from '../api/index';
 import { projects } from '../api/projects';
 import AgentLibrary from '../library/AgentLibrary';

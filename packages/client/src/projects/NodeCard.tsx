@@ -1,5 +1,5 @@
 import { useMemo, useState, type RefObject } from 'react';
-import type { Catalog, Kind, ProjectInfo } from '@weave/core/public';
+import type { Catalog, Kind, ProjectInfo } from '@weave/contracts';
 import type { NodeCatalog } from '../api/index';
 import type { EditorActions, EditorState } from '../workflow/Editor';
 import PromptPreview from '../library/PromptPreview';

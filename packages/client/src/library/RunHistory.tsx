@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import type { ProjectRun, Resource, Workflow } from '@weave/core/public';
+import type { ProjectRun, Resource, Workflow } from '@weave/contracts';
 import { status } from '../api/index';
 import { projects } from '../api/projects';
 import Icon from '../primitives/Icon';

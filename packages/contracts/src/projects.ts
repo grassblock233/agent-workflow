@@ -1,0 +1,129 @@
+import type { AgentDefinition } from '@weave/agent-node';
+import type { Ports, Values } from '@weave/workflow';
+import type { ProjectHandoff, ProjectModule, ProjectTemplateRef, MissingDependency } from './project-model';
+import type { ModelResource, Resource, Workflow } from './resources';
+import type { Summary } from './runs';
+
+export type ProjectRun = Summary & { live: boolean };
+
+export type ProjectInfo = {
+  id: string;
+  name: string;
+  path: string;
+  createdAt: string;
+  updatedAt: string;
+  defaultModelId?: string;
+  template?: ProjectTemplateRef;
+  handoffs: ProjectHandoff[];
+  workflows: Resource<Workflow>[];
+  agents: Resource<AgentDefinition>[];
+  modules: Resource<ProjectModule>[];
+  moduleHistory?: Resource<ProjectModule>[];
+  runs: ProjectRun[];
+  missing: MissingDependency[];
+  workspaceVersion: number;
+};
+
+export type MovePreview = {
+  projectId: string;
+  from: string;
+  to: string;
+  contents: string[];
+  kept: string[];
+  requiresReauth: string[];
+  activeRuns: number;
+  target?: { projectId: string; name: string; path: string };
+};
+
+export type ProjectCreate = {
+  name: string;
+  path: string;
+  templateId?: string;
+  defaultModelId?: string;
+};
+
+export type ProjectOpen = { path: string; saveAs?: boolean };
+
+export type ProjectUpdate = {
+  name?: string;
+  defaultModelId?: string | null;
+};
+
+export type ProjectRunStart = {
+  workflowId: string;
+  version?: number;
+  inputs: Values;
+  title?: string;
+};
+
+export type LibraryReference = {
+  workflowId: string;
+  workflowName: string;
+  nodeId: string;
+  label?: string;
+  version?: number;
+};
+
+export type LibraryAgent = {
+  id: string;
+  name: string;
+  scope: 'builtin' | 'global' | 'project';
+  version: number;
+  versions: number[];
+  builtIn?: boolean;
+  modelId?: string;
+  references: LibraryReference[];
+  value: AgentDefinition;
+};
+
+export type LibraryModule = {
+  id: string;
+  name: string;
+  scope: 'builtin' | 'project';
+  version: number;
+  versions: number[];
+  inputs?: Ports;
+  outputs?: Ports;
+  editable: boolean;
+  references: LibraryReference[];
+};
+
+export type LibraryAgentImport = {
+  id: string;
+  scope: 'builtin' | 'global';
+  version?: number;
+  targetId?: string;
+  name?: string;
+};
+
+export type LibraryAgentPublish = {
+  agentId: string;
+  version?: number;
+  globalId?: string;
+  name?: string;
+  expectedVersion?: number;
+};
+
+export type LibraryAgentRemove = {
+  expectedVersion?: number;
+  replacementId?: string;
+};
+
+export type LibraryAgentRemoveResult = {
+  id: string;
+  deleted: true;
+  workflows: { id: string; version: number }[];
+};
+
+export type ProviderTest = {
+  modelId?: string;
+  model?: ModelResource;
+};
+
+export type ProviderTestResult = {
+  ok: boolean;
+  code?: string;
+  message: string;
+  requestSent: boolean;
+  durationMs?: number;
+};

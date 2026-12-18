@@ -1,4 +1,4 @@
-import type { Graph } from '@weave/core/public';
+import type { Graph } from '@weave/contracts';
 
 /** Keep the server path intact for navigation, even when the visible message is translated. */
 export function describeValidation(message: string, root: Graph, saved = false) {

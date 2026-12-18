@@ -1,0 +1,6 @@
+{
+  "name": "fixture-stage-workspace",
+  "private": true,
+  "type": "module",
+  "workspaces": ["packages/*"]
+}

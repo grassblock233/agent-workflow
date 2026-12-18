@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import type { Interaction, ShellApprovalDetails, ShellDecision } from '@weave/core/public';
+import type { Interaction, ShellApprovalDetails, ShellDecision } from '@weave/contracts';
 import { request } from '../api/index';
 
 export function ShellApproval({

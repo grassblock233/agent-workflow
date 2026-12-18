@@ -1,0 +1,2 @@
+// 与 cycle-a 构成最短环（2 条边），优先级高于更长的环。
+export { a } from '@weave/cycle-a';

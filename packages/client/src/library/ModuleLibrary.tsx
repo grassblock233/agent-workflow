@@ -6,7 +6,7 @@ import {
   useState,
   type MouseEvent as ReactMouseEvent,
 } from 'react';
-import type { Catalog, Ports, ProjectInfo, ProjectModule, Resource } from '@weave/core/public';
+import type { Catalog, Ports, ProjectInfo, ProjectModule, Resource } from '@weave/contracts';
 import type { NodeCatalog } from '../api/index';
 import { libraryApi, type LibraryModule, type LibraryReference } from '../api/library';
 import { projects } from '../api/projects';

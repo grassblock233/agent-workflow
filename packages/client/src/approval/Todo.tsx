@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import type { Answer, Interaction } from '@weave/core/public';
+import type { Answer, Interaction } from '@weave/contracts';
 import { request, toText } from '../api/index';
 import PromptDetails from './PromptDetails';
 

@@ -2,23 +2,14 @@ import { realpathSync, statSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import { isAbsolute } from 'node:path';
 import { Database, Conflict } from '@weave/dao';
-import { DEFAULT_MAX_OUTPUT, validateModel, type Model } from '@weave/llm-api';
+import { DEFAULT_MAX_OUTPUT, validateModel } from '@weave/llm-api';
 import { validateAgentDefinition } from '@weave/agent-node';
 import { json, type Graph, type Values } from '@weave/workflow';
+import { builtins, resolveModel } from '@weave/runtime';
 import type { Catalog, Resources, Workspace, ModelResource, Provider } from './public';
-import type { LocalState } from './local-state';
+import type { LocalState } from '@weave/projects';
 export const collections = ['providers', 'models', 'workspaces', 'agent-templates', 'workflows'] as const;
 export type Collection = (typeof collections)[number];
-export const builtins = [
-  'read_file',
-  'glob',
-  'grep',
-  'write_file',
-  'apply_patch',
-  'ask_user',
-  'shell',
-  'shell_stop',
-];
 export const defaultGrants: Workspace['grants'] = {
   read_file: 'allow',
   glob: 'allow',
@@ -39,21 +30,6 @@ export function workspace(value: Workspace): Workspace {
     throw Error('INVALID_GRANTS');
   return { name: value.name, path, grants, write: value.write !== false };
 }
-export function resolveModel(model: ModelResource, provider: Provider): Model {
-  const { name, providerId, ...rest } = model;
-  return {
-    ...rest,
-    provider: provider.vendor ?? providerId,
-    baseURL: provider.baseURL,
-    protocol: provider.protocol,
-    credential: providerId,
-  };
-}
-export const item = <K extends Collection>(c: Catalog, key: K, id: string) => {
-  const row = (c[key] as { id: string; version: number; value: Resources[K] }[]).find((r) => r.id === id);
-  if (!row) throw Error('RESOURCE_NOT_FOUND ' + key + '/' + id);
-  return row;
-};
 export class Library {
   private credentials = new Map<string, string>();
   constructor(

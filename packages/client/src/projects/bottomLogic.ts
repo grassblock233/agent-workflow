@@ -1,4 +1,4 @@
-import type { Operation, PublicFrame, Snapshot, Trace, Values } from '@weave/core/public';
+import type { Operation, PublicFrame, Snapshot, Trace, Values } from '@weave/contracts';
 import type { NodeCatalog } from '../api/index';
 import type { RunSnapshot } from '../run/types';
 import { nodeTitle } from '../workflow/graph';

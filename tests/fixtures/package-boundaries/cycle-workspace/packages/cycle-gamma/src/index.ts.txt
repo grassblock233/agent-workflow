@@ -1,0 +1,2 @@
+// 较长环的一环：gamma -> delta -> alpha -> gamma。
+export { delta } from '@weave/cycle-delta';

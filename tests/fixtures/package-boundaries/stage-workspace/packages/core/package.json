@@ -1,0 +1,11 @@
+{
+  "name": "@weave/core",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "exports": { ".": "./src/index.ts" },
+  "dependencies": {
+    "@weave/http": "1.0.0",
+    "express": "^5.1.0"
+  }
+}

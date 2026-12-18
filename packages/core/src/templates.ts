@@ -2,7 +2,7 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Database } from '@weave/dao';
 import { modules, records, stages } from '@weave/workflow-modules';
-import type { Extensions } from './handlers';
+import type { Extensions } from '@weave/runtime';
 export const business: Extensions = { modules, records, stages, strictForms: true };
 export function install(db: Database, root: string) {
   db.transaction(() => {

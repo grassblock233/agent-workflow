@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import type { AgentDefinition, Node, Resource } from '@weave/core/public';
-import { builtins } from '../../core/src/catalog';
+import type { AgentDefinition, Node, Resource } from '@weave/contracts';
 import type { NodeCatalog } from '../src/api/index';
 import {
   AGENT_TOOL_GROUPS,
@@ -161,7 +160,6 @@ test('工具组与 tools 映射，保留未归组工具并单独处理 agentMana
   assert.deepEqual(toggleToolGroup(['read_file'], search, false), ['read_file']);
   assert.deepEqual(toggleToolGroup([], shell, true), ['shell', 'shell_stop']);
   assert.deepEqual(ungroupedTools(['custom_tool', 'read_file', 'shell_stop']), ['custom_tool']);
-  assert.deepEqual(AGENT_TOOL_GROUPS.flatMap(({ tools }) => tools).sort(), [...builtins].sort());
 });
 
 test('定义与表单值转换：保留未知字段、optionalTools 与默认值类型', () => {

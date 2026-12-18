@@ -5,7 +5,8 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import assert from 'node:assert/strict';
 import express from 'express';
-import { Service, createHttp } from '@weave/core';
+import { Service } from '@weave/core';
+import { createHttp } from '@weave/http';
 import type { AgentDefinition, Graph } from '@weave/core/public';
 import { model, scripted, answer, call } from '../fixtures/model';
 

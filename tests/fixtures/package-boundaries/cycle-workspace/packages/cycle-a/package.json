@@ -1,0 +1,11 @@
+{
+  "name": "@weave/cycle-a",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "exports": { ".": "./src/index.ts" },
+  "dependencies": {
+    "@weave/cycle-b": "1.0.0",
+    "@weave/cycle-gamma": "1.0.0"
+  }
+}

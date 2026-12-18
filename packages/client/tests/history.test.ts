@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import type { ProjectRun } from '@weave/core/public';
+import type { ProjectRun } from '@weave/contracts';
 import { filterRuns, filterRunsByWorkflow, pendingTotal } from '../src/library/logic';
 
 const run = (id: string, workflowId: string, status: string, pending = 0): ProjectRun =>

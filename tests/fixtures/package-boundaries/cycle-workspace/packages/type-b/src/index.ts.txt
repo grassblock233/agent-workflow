@@ -1,0 +1,2 @@
+// 仅类型再导出反向引用：只在含类型依赖图中形成环。
+export type { A } from '@weave/type-a';

@@ -4,9 +4,20 @@ import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { once } from 'node:events';
-import { Service, createHttp, defaultGrants } from '@weave/core';
+import { Service, defaultGrants } from '@weave/core';
+import { AGENT_TOOL_GROUPS } from '@weave/client/agent-tools';
+import { createHttp } from '@weave/http';
 import type { Graph, Interaction } from '@weave/core/public';
 import { model, scripted, answer, call } from '../fixtures/model';
+test('角色编辑器工具分组完整覆盖服务端默认授权工具', async (t) => {
+  const service = new Service();
+  t.after(() => service.close());
+  assert.deepEqual(
+    AGENT_TOOL_GROUPS.flatMap(({ tools }) => tools).sort(),
+    [...service.nodeCatalog().tools].sort(),
+  );
+});
+
 const graph: Graph = {
   nodes: [
     { id: 'in', type: 'start', config: { outputs: { task: 'String' } } },
@@ -154,6 +165,9 @@ test('HTTP 来源、会话、重复启动、暂停期间提交、游标补读与
       headers: { ...headers, 'Idempotency-Key': key },
       body: JSON.stringify(body),
     });
+  const missing = await fetch(base + 'runs/missing/events', { headers });
+  assert.equal(missing.status, 404);
+  assert.equal((await missing.json()).code, 'RUN_NOT_FOUND');
   const started = await (await post('runs', 'start', input)).json();
   assert.ok(started.id, JSON.stringify(started));
   await s.idle();

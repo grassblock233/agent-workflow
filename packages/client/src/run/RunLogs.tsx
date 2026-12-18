@@ -6,7 +6,7 @@ import type { Live } from '../conversation/discussionRows';
 import { nodeRefs } from '../projects/bottomLogic';
 import { shortRunId, traceFooterText, traceLevel, type TraceLevel } from './runLogic';
 import { TraceEntry } from './RunTrace';
-import type { ProjectRun } from '@weave/core/public';
+import type { ProjectRun } from '@weave/contracts';
 import type { RunSnapshot } from './types';
 import { useRunTrace } from './useRunTrace';
 

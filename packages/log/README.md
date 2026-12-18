@@ -102,7 +102,7 @@ flowchart TD
 | 记录 | 负责模块 | 用途 |
 | --- | --- | --- |
 | 运行历史 | [SQLite](../dao/README.md) | 获取运行快照、工具调用和检查点 |
-| 持久事件和瞬时预览 | [Core](../core/README.md) | 按运行内序号补读事件。瞬时片段缺失时用 `stream.gap` 提示，持久队列溢出则断开补读 |
+| 持久事件和瞬时预览 | [Core 事件源](../core/README.md#本机-api)与 [HTTP 传输](../http/README.md#事件补读与背压) | 按运行内序号补读事件。瞬时片段缺失时用 `stream.gap` 提示，持久队列溢出则断开补读 |
 | 模型请求 | [Agent](../agent-node/README.md) | 关联步骤、业务提交和最终正文，区分自然结束、显式完成与中断 |
 | Shell 输出 | [Shell 工具](../tool-shell/README.md) | 分流处理输出，历史保留退出凭证和有界节选 |
 

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import type { Graph } from '@weave/core/public';
+import type { Graph } from '@weave/contracts';
 import type { NodeCatalog } from '../src/api/index';
 import { checkEdge, ports, templatePorts } from '../src/workflow/graph';
 

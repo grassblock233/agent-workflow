@@ -9,7 +9,7 @@ import type {
   PublicFrame,
   PublicSlot,
   Resource,
-} from '@weave/core/public';
+} from '@weave/contracts';
 import type { NodeCatalog } from '../src/api/index';
 import { projects } from '../src/api/projects';
 import {

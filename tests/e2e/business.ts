@@ -5,7 +5,8 @@ import { mkdtempSync, rmSync, mkdirSync, writeFileSync, readFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import assert from 'node:assert/strict';
 import express from 'express';
-import { Service, createHttp } from '@weave/core';
+import { Service } from '@weave/core';
+import { createHttp } from '@weave/http';
 import { executionModel } from '../fixtures/execution';
 import { model } from '../fixtures/model';
 import { repositoryFixture } from '../fixtures/git';

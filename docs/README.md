@@ -4,10 +4,61 @@
 
 ## 1. 阅读入口
 
+### 1.1 架构总览
+
+从工作台发起的 REST 命令经 [@weave/http](../packages/http/README.md) 交给 Core；Core 绑定工程资源，Workflow 按依赖调度节点。实线表示运行时调用或消息传递，虚线展开[任务执行模板](../packages/workflow-modules/docs/task-execution.md)中的一次交付。
+
+```mermaid
+flowchart TD
+    UI("Web · client 工作台") -->|REST 命令| H("http · 路由与事件传输")
+    H -->|SSE 事件| UI
+    H -->|命令与查询| Core("core · 应用服务")
+    Core -->|事件| H
+    Core -->|工程资源与运行镜像| Proj("projects · 工程管理")
+    Proj --> Files[(".weave · 工程目录")]
+    Core --> R("runtime · 节点执行环境")
+    Core --> Del("delivery · 受审交付")
+    Del --> Git[("Git · 受审提交")]
+    Core --> DB[("dao · SQLite")]
+    Proj --> DB
+    Del --> DB
+    Core --> Log("log · 轨迹与诊断")
+    Core --> W("workflow · 图调度")
+    W -->|调用已注册处理器| R
+    R --> M("workflow-modules · 业务流程")
+    R --> A("agent-node · Agent 循环")
+    M --> A
+    R -->|独立工具节点| T("tool · 工具执行器")
+    A --> P("system-prompt · 系统消息")
+    A --> C[("context · 实例上下文")]
+    A --> L("llm-api · 模型调用")
+    C -->|压缩| L
+    A --> T
+    T --> F("文件与 Shell")
+    T --> Q("用户提问与成员管理")
+
+    M -.-> Planner("编排 Agent")
+    Planner -.->|提交并校验| Plan["正式任务计划"]
+    Plan -.->|导出| Doc["task.md"]
+    Plan -.->|按配置确认| Graph["执行子图"]
+    Graph -.->|分配 Git 工作树| Coder("编码 Agent")
+    Coder -.-> Result["代码提交与任务总结"]
+    Result -.-> Review["汇总与独立审查"]
+
+    classDef component fill:#edf3ff,stroke:#91afff,color:#203659
+    classDef state fill:#f3edff,stroke:#ad91ec,color:#49306e
+    class UI,H,R,Proj,Del,Core,Log,W,M,A,P,L,T,F,Q,Planner,Coder component
+    class DB,Git,Files,C state
+```
+
+编排 Agent 和编码 Agent 共用同一套 Agent 循环，各自持有独立上下文。执行子图和 `task.md` 都来自正式任务计划，编辑导出的文件不会改变调度。详见[模板交接](development/architecture.md#3-两套内置工作流如何交接)。
+
+### 1.2 按问题查阅
+
 | 要查或更新的事实 | 主文档 |
 | --- | --- |
 | 跨包调用、节点选择、模板交接与源码依赖 | [架构与包分工](development/architecture.md) |
-| 单个包的公开用法、参数、限制和示例 | [包分工表](development/architecture.md#4-包分工与源码依赖)链接的包 README 和专题 |
+| 单个包的公开用法、参数、限制和示例 | 从[包索引](../packages/README.md)进入各包 README 和专题 |
 | 可重复的跨模块验收条件 | [测试策略](development/testing.md) |
 | 实测环境、结果和覆盖缺口 | [测试记录](../tests/README.md) |
 | 设计依据、被放弃的方案与代价 | [决策笔记](../.agents/notes/) |
@@ -32,10 +83,11 @@
 | 工程与欢迎页 | [工程目录、模板和迁移](guides/projects.md) · [欢迎页交互](guides/workbench.md#1-欢迎页) | [Core](../packages/core/README.md#工程目录与工程-api) · [Client](../packages/client/README.md) |
 | 工作台、图标和布局 | [工作台布局与交互](guides/workbench.md) · [图标规范](reference/icons.md) | [Web 入口](../apps/web/README.md) · [Client](../packages/client/README.md) |
 | 进程和工作区 | [后端设计](backend/backend-design.md) | [Server](../apps/server/README.md) |
-| 本机 REST、SSE 和运行快照 | [请求、事件与响应字段](backend/api.md) · [浏览器重连与状态合并](reference/browser-sync.md) | [Core](../packages/core/README.md) |
+| 本机 REST、SSE 和运行快照 | [请求、事件与响应字段](backend/api.md) · [浏览器重连与状态合并](reference/browser-sync.md) | [HTTP](../packages/http/README.md) · [Core](../packages/core/README.md) |
+| 受审交付与规格导出 | [仓库和受审文件](backend/api.md#10-仓库和受审文件) · [应用到当前分支](backend/api.md#11-应用到当前分支) | [Delivery](../packages/delivery/README.md) · [Core](../packages/core/README.md#受审交付) |
 | 节点、端口、依赖、暂停和恢复 | [图引擎](../packages/workflow/README.md) | [可执行样例](../packages/workflow/tests/graph.test.ts) |
 | 工具授权、目录范围与 Shell 审批 | [工程与欢迎页](guides/projects.md#3-本机状态与授权) · [Shell 授权](backend/api.md#9-shell-授权) | [Shell](../packages/tool-shell/README.md) · [文件](../packages/tool-file/README.md) |
-| 实例所有权、系统消息与任务输入 | [角色来源](backend/agent-prompt-sources.md) | [Agent](../packages/agent-node/README.md) · [提示词组装](../packages/system-prompt/README.md) |
+| 实例所有权、系统消息与任务输入 | [角色来源](backend/agent-prompt-sources.md) | [Runtime](../packages/runtime/README.md) · [Agent](../packages/agent-node/README.md) · [提示词组装](../packages/system-prompt/README.md) |
 | 模型协议和连接 | [模型配置](backend/deepseek-api.md) | [模型客户端](../packages/llm-api/README.md) |
 | 估算、压缩、程序注入 | [实例上下文](../packages/context/README.md) | [预算和切分测试](../packages/context/tests/context.test.ts) |
 | 审批、提问、文件、命令和角色 | [通用工具执行器](../packages/tool/README.md) | [文件](../packages/tool-file/README.md) · [Shell](../packages/tool-shell/README.md) · [业务提问](../packages/tool-ask-user/README.md) · [角色管理](../packages/tool-agent-manage/README.md) |

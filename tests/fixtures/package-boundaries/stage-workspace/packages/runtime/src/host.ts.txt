@@ -1,0 +1,2 @@
+export type Job = { id: string };
+export class Runtime {}

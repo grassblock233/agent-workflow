@@ -7,7 +7,7 @@ import type {
   Resource,
   Shape,
   Workflow,
-} from '@weave/core/public';
+} from '@weave/contracts';
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return !!value && typeof value === 'object' && !Array.isArray(value);

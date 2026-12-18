@@ -187,6 +187,9 @@ export class Database {
       return { id, version: expected + 1, value, deleted };
     });
   }
+  hasRun(id: string): boolean {
+    return !!this.sql.prepare('SELECT 1 FROM runs WHERE id=?').get(id);
+  }
   load<T>(id: string): Entry<T> | undefined {
     const row = this.sql.prepare('SELECT version,seq,status,snapshot FROM runs WHERE id=?').get(id);
     if (row)

@@ -1,0 +1,15 @@
+// P4：Runtime 不得导入 Core、Projects、HTTP 或 DAO。
+import type { CoreThing } from '@weave/core';
+import type { ProjectThing } from '@weave/projects';
+import type { HttpThing } from '@weave/http';
+import type { DaoThing } from '@weave/dao';
+import type { Workflow } from '@weave/workflow';
+import type { ContractThing } from '@weave/contracts';
+export type RuntimeThing = {
+  core: CoreThing;
+  project: ProjectThing;
+  http: HttpThing;
+  dao: DaoThing;
+  workflow: Workflow;
+  contract: ContractThing;
+};

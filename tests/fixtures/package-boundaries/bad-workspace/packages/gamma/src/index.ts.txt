@@ -1,0 +1,3 @@
+// 未声明依赖：package.json 中没有 @weave/delta。
+import { delta } from '@weave/delta';
+export const gamma = delta;

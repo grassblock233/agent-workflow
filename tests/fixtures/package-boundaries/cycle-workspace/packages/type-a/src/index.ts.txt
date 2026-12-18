@@ -1,0 +1,4 @@
+// 值依赖：type-a -> type-b。
+import { b } from '@weave/type-b';
+export type A = { value: typeof b };
+export const a = b;

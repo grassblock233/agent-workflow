@@ -42,7 +42,7 @@ kind: "package-reference"
 | `stop_agent` | `id` | 停止成员当前分派，保留成员身份和历史；允许异步 |
 | `remove_agent` | `id` | 移除成员，忙碌成员由宿主先停止再回收；允许异步 |
 
-`TeamScope` 包含 `owner`、`list`、`create`、`assign`、`collect`、`stop` 与 `remove`。`assign` 的返回值是工具执行结果，可以等待子调用；宿主在恢复后必须按原等待 ID 结算，并对同一成员同时只运行一个分派。成员与分派的身份、历史、停止与越权判断均由宿主实现；本包不解释作用域嵌套与模型/工具限制。运行时实现见 [Core 成员管理](../core/README.md#成员管理动态执行与图编辑)。
+`TeamScope` 包含 `owner`、`list`、`create`、`assign`、`collect`、`stop` 与 `remove`。`assign` 的返回值是工具执行结果，可以等待子调用；宿主在恢复后必须按原等待 ID 结算，并对同一成员同时只运行一个分派。成员与分派的身份、历史、停止与越权判断均由宿主实现；本包不解释作用域嵌套与模型/工具限制。成员作用域由 [Runtime](../runtime/README.md) 实现，见[成员管理规则](../core/README.md#成员管理动态执行与图编辑)。
 
 ## 使用本包
 
@@ -86,6 +86,6 @@ console.log(members);
 
 ## 开发与验证
 
-[工厂入口](src/index.ts) 包含作用域检查和回调顺序。[独立测试](tests/agent-manage.test.ts) 覆盖同一批次内创建、停止并两次回收同一成员，以及 `agentTeam` 的列表、创建、分派等待、取回、停止与移除转发。集成宿主时还需核对越权模板、外部标识、所有者自删、跨作用域移除与临时角色权限；这些由 Core 的[动态执行集成测试](../../tests/integration/agent-execution.test.ts)覆盖。
+[工厂入口](src/index.ts) 包含作用域检查和回调顺序。[独立测试](tests/agent-manage.test.ts) 覆盖同一批次内创建、停止并两次回收同一成员，以及 `agentTeam` 的列表、创建、分派等待、取回、停止与移除转发。集成宿主时还需核对越权模板、外部标识、所有者自删、跨作用域移除与临时角色权限；这些由[动态执行集成测试](../../tests/integration/agent-execution.test.ts)覆盖。
 
 在仓库根目录执行 `node --import tsx --test packages/tool-agent-manage/tests/agent-manage.test.ts`。

@@ -105,6 +105,9 @@ flowchart TD
 
 ## 6. 架构边界回归
 
+- [基线恢复测试](../../tests/integration/baseline-recovery.test.ts)模拟一次回答中的第二次镜像写入失败，核对保留的摘要与快照版本一致，并验证单个监听器抛错后其他订阅和运行续跑仍然有效。
+- [包边界测试](../../tests/integration/package-boundaries.test.ts)解析源码的公开入口、清单依赖与值/类型依赖图，限制跨包使用 `@weave/runtime/host` 的调用方为 Core。[服务集成测试](../../tests/integration/service.test.ts)核对角色编辑器工具分组与服务端默认工具名的一致性。
+- `npm run check` 编译[契约样例](../../packages/contracts/tests/examples.ts)，[运行时测试](../../packages/contracts/tests/contracts.test.ts)检查 Contracts 没有值导出。[Core 契约兼容测试](../../packages/core/tests/contracts.test.ts)核对旧入口、工具目录与提示词预览。
 - 连续退回两次，断言需求主持人的实例 ID 不变、三次调用 ID 不同，审查组每轮独立。审查者看不到需求主持人的私有工具结果。
 - 在退回意见落库和修订开始后分别重启，重复投递同一审查结果。原实例只收到一次意见，计数只增加一次，恢复沿用原修订调用。结束或取消后释放主持人。
 - 移除所有内置模板与业务模块，用自定义图验证保存、执行、等待和恢复。恶意脚本字段、未知模块和活实例引用必须在执行前被拒绝。
@@ -122,14 +125,16 @@ flowchart TD
 
 | 层 | 入口 | 核对内容 |
 | --- | --- | --- |
-| 工程目录 | [工程测试](../../packages/core/tests/projects.test.ts) | 模板复制隔离、真实路径与符号链接、复制件另存为、迁移回滚、只读目标、运行镜像与最近记录 |
+| 工程目录 | [工程包测试](../../packages/projects/tests/projects.test.ts) · [工程测试](../../packages/core/tests/projects.test.ts) | 模板复制隔离、真实路径与符号链接、复制件另存为、迁移回滚、只读目标、运行镜像与最近记录 |
+| 交付与文档 | [仓库测试](../../packages/delivery/tests/repositories.test.ts) · [文档导出测试](../../packages/delivery/tests/documents.test.ts) · [执行与交付](../../tests/integration/execution.test.ts) · [文件历史交付](../../tests/integration/file-delivery.test.ts) | 受审提交与基线/审查/工作区核验、文件、差异、ZIP 与预览、确认快进与拒绝不安全应用；规格导入、登记导出、冲突保留/覆盖/复制与重试 |
 | 资源库 | [库测试](../../packages/core/tests/library.test.ts) | 作用域合并与引用归属、复制/发布/冲突、被引用删除与替换、模块列表、缺失依赖修复、连接测试分类与密钥隔离 |
 | 基础流程 | [流程集成](../../tests/integration/base-flow.test.ts) | 输入/模板/结果两次运行、草稿保存与运行前校验、文件附件授权、提问与确认重启后只消费一次 |
+| HTTP 与事件 | [传输测试](../../packages/http/tests/events.test.ts) · [事件源测试](../../packages/core/tests/events.test.ts) · [服务集成](../../tests/integration/service.test.ts) | 订阅先于高水位、补读分页与去重、瞬时缺口与持久溢出、慢连接隔离、重复取消、关闭回调隔离、会话与来源、命令回执重放 |
 | 基础节点 | [节点引擎](../../packages/workflow/tests/base-nodes.test.ts) · [客户端图](../../packages/client/tests/base-graph.test.ts) | 常量与连线优先级、分支跳过、合并不等待跳过分支、反馈上限、禁用节点、端口类型与分支连线规则 |
-| Agent 角色 | [角色引擎](../../packages/agent-node/tests/outputs.test.ts) · [核心角色](../../packages/core/tests/agent.test.ts) · [运行集成](../../tests/integration/agent-run.test.ts) · [客户端角色](../../packages/client/tests/agent.test.ts) | 输入/输出声明与校验、端口推导、finish_task 命名输出与缺项、工具范围与撤权、复制/编辑/重开一致性 |
+| Agent 角色 | [角色引擎](../../packages/agent-node/tests/outputs.test.ts) · [任务拼装](../../packages/runtime/tests/agent-helpers.test.ts) · [工程角色](../../packages/core/tests/agent.test.ts) · [运行集成](../../tests/integration/agent-run.test.ts) · [客户端角色](../../packages/client/tests/agent.test.ts) | 输入/输出声明与校验、端口推导、finish_task 命名输出与缺项、工具范围与撤权、复制/编辑/重开一致性 |
 | 动态系统提示词 | [组装](../../packages/system-prompt/tests/assemble.test.ts) · [模型请求](../../packages/agent-node/tests/prompt.test.ts) | 段顺序、角色原文、工具与指导一致、命名输出、预算估算、工具变化与无工具模型 |
 | 工具库与预览 | [运行集成](../../tests/integration/memory-pools.test.ts) · [浏览器资源库](../../tests/e2e/library.mjs) · [角色编辑器](../../tests/e2e/agent.ts) | 鉴权、静态读取、草稿和节点预览、预览与实际模型请求的系统消息和工具一致 |
-| 画布记忆池 | [图授权](../../packages/workflow/tests/memory.test.ts) · [容量与读取预算](../../packages/core/tests/memory.test.ts) · [运行集成](../../tests/integration/memory-pools.test.ts) · [模块实例隔离](../../tests/integration/calls.test.ts) · [工作台空池弹窗](../../tests/e2e/studio.mjs) · [双视口与非空弹窗](../../tests/e2e/agent.ts) | 专用端口、重复与同名冲突、执行隔离、双上限、Unicode 续读、模型实际可见权限、等待重启、历史弹窗、并发写入、回执重放、模块实例和新运行隔离、画布配置弹窗 |
+| 画布记忆池 | [图授权](../../packages/workflow/tests/memory.test.ts) · [容量与读取预算](../../packages/runtime/tests/memory.test.ts) · [运行集成](../../tests/integration/memory-pools.test.ts) · [模块实例隔离](../../tests/integration/calls.test.ts) · [工作台空池弹窗](../../tests/e2e/studio.mjs) · [双视口与非空弹窗](../../tests/e2e/agent.ts) | 专用端口、重复与同名冲突、执行隔离、双上限、Unicode 续读、模型实际可见权限、等待重启、历史弹窗、并发写入、回执重放、模块实例和新运行隔离、画布配置弹窗 |
 | 模块与调用 | [调用集成](../../tests/integration/calls.test.ts) · [客户端模块](../../packages/client/tests/module.test.ts) | 工程模块 CRUD/版本/公开端口/固定旧版、call 输出映射与升级断边、A↔B 及经模块/子图的递归路径、模块实例记忆池隔离、子流程等待/取消/结果、封装边界/端口/改接/布局与撤销所需状态 |
 | 浏览器 | [欢迎页](../../tests/e2e/welcome.mjs) · [工作台](../../tests/e2e/studio.mjs) · [资源库](../../tests/e2e/library.mjs) · [Agent 角色库](../../tests/e2e/agent.ts) | 创建/打开、模板、标签拖拽、工作流删除、多标签草稿与视口、节点/连线工具栏、拖线兼容节点、运行表单与历史、模型/角色/模块库、缺失依赖与目录迁移、角色复制/编辑与提示词预览、Agent 节点命名输出分别连线 |
 

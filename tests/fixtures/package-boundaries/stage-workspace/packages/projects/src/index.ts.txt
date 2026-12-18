@@ -1,0 +1,13 @@
+// P2：Projects 不得导入 Core、HTTP 或 Runtime。
+import type { CoreThing } from '@weave/core';
+import type { RuntimeThing } from '@weave/runtime';
+import type { HttpThing } from '@weave/http';
+import type { Workflow } from '@weave/workflow';
+import type { DaoThing } from '@weave/dao';
+export type ProjectThing = {
+  core: CoreThing;
+  runtime: RuntimeThing;
+  http: HttpThing;
+  workflow: Workflow;
+  dao: DaoThing;
+};

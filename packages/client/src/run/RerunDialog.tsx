@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
-import type { RerunPreview, RerunPreviewNode, Values } from '@weave/core/public';
+import type { RerunPreview, RerunPreviewNode, Values } from '@weave/contracts';
 import { status, type NodeCatalog } from '../api/index';
 import { projects } from '../api/projects';
 import { portBaseType } from '../library/agentLogic';

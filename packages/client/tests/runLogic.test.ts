@@ -9,8 +9,8 @@ import type {
   PublicSlot,
   Snapshot,
   Trace,
-} from '@weave/core/public';
-import type { RerunPreview, RerunPreviewInput } from '@weave/core/public';
+} from '@weave/contracts';
+import type { RerunPreview, RerunPreviewInput } from '@weave/contracts';
 import {
   RUN_POLL_MS,
   RUN_STREAM_EVENTS,

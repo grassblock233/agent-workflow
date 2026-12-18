@@ -1,0 +1,67 @@
+---
+description: "注册并执行节点处理器，提供 Agent 调用宿主、成员、记忆、图编辑与运行投影。"
+kind: "package-reference"
+---
+
+# @weave/runtime
+
+## 概述
+
+`@weave/runtime` 是节点执行环境：为[图引擎](../workflow/README.md)注册内置节点、Agent 与业务模块处理器，运行 Agent 循环与工具批次，管理成员作用域、画布记忆池、运行中图编辑和工具授权，并把内部运行状态投影成公开视图。它只依赖底层运行组件，不导入 [Core](../core/README.md)、[Projects](../projects/README.md)、HTTP 或 DAO；应用级事务、调度、恢复位置与持久事件由 Core 负责。
+
+## 目录
+
+- [使用本包](#使用本包)
+- [宿主接口](#宿主接口)
+- [职责与依赖](#职责与依赖)
+- [开发备注](#开发备注)
+
+## 使用本包
+
+```ts
+import { handlers, types, toolLibrary } from '@weave/runtime';
+
+const catalog = {
+  providers: [],
+  models: [],
+  workspaces: [],
+  'agent-templates': [],
+  workflows: [],
+};
+const describe = handlers(catalog, {});
+console.log(types({}).length, toolLibrary().tools.length, typeof describe);
+```
+
+包入口 [index.ts](src/index.ts) 提供处理器注册与静态校验（`handlers`、`checkGraphMode`、`types`、`Extensions`）、调用与递归解析（`moduleGraphOf`、`modulePortsOf`、`checkWorkflowRecursion`）、工具目录与提示词预览（`toolLibrary`、`promptPreview`）、Agent 任务拼装（`agentTask`）以及纯目录查询（`builtins`、`item`、`resolveModel`）。
+
+## 宿主接口
+
+Core 作为宿主从 `@weave/runtime/host` 读取运行内部状态与投影函数：`Runtime`、`Limiter`、`Job`、`Config`、`allSlots`、`definition`、`modelFor`、`getWorkspace`、`evidence` 以及 `snapshot`、`summary`、`trace`、`canReconcile`、`reviewedDelivery`、`graph`。[包边界测试](../../tests/integration/package-boundaries.test.ts)只允许 Core 跨包导入该子路径。
+
+`Config` 接收宿主的能力适配：`library` 只提供密钥列表、当前工作区、当前供应商与凭据查询；`notify` 只发布运行瞬时通知；`limit`、`locks`、`shutdown` 由宿主创建并在运行间共享；`client`、`worktrees` 可注入离线模型与工作树目录。派发模型请求、执行工具、访问工程与应用 Git 结果时，Runtime 通过 `library` 核验当前工作区、供应商与授权，不把凭据写入运行状态。
+
+## 职责与依赖
+
+| 模块 | 职责 |
+| --- | --- |
+| [runtime.ts](src/runtime.ts) | 运行宿主与实例调用、工具绑定、成员与分派、记忆池、检查点回调、图编辑 |
+| [handlers.ts](src/handlers.ts) | 节点处理器注册与校验，复用工作流、Agent 与业务模块适配 |
+| [base-nodes.ts](src/base-nodes.ts) | 输入、模板、分支、合并、循环与提问等基础节点 |
+| [agent-helpers.ts](src/agent-helpers.ts) | Agent 任务与附加输入拼装 |
+| [calls.ts](src/calls.ts) | 工程模块与工作流调用的解析、标签与递归检查 |
+| [tool-library.ts](src/tool-library.ts) | 工具目录、分组与提示词预览，业务工具定义来自 Workflow Modules 公开子路径 |
+| [graph-tools.ts](src/graph-tools.ts) | `read_graph` 与 `edit_graph` 工具实现 |
+| [memory/](src/memory/) | 记忆授权、提示词与读写工具；池状态随运行检查点保存 |
+| [projection.ts](src/projection.ts) | 将 Job 投影为公开帧、快照、摘要、轨迹与交付视图 |
+| [catalog.ts](src/catalog.ts) | `builtins`、`item` 与 `resolveModel` 单一实现，供 Runtime 与 Core 共用 |
+
+本包依赖 `contracts`、`workflow`、`workflow-modules`、`agent-node`、`tool` 及工具包、`system-prompt`、`llm-api`、`log`。节点处理器由 Core 传给 `createWorkflow`；Runtime 只注册与执行处理器，不持有调度队列或数据库事务。
+
+## 开发备注
+
+<details>
+<summary>验证方式</summary>
+
+[Agent 任务测试](tests/agent-helpers.test.ts)、[基础节点测试](tests/base-nodes.test.ts)与[记忆测试](tests/memory.test.ts)是脱离 Core 的执行单元测试；运行、恢复、审批与记忆池的跨包场景见[本地服务集成](../../tests/integration/service.test.ts)与[记忆池集成](../../tests/integration/memory-pools.test.ts)。可从仓库根目录执行 `node --import tsx --test packages/runtime/tests/*.test.ts`。
+
+</details>

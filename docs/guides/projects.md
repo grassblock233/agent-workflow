@@ -1,6 +1,6 @@
 # 工程与欢迎页
 
-本文说明如何从欢迎页创建、打开和迁移工程，以及工程目录与本机状态各保存什么。浏览器交互见[工程工作台](workbench.md)，运行、审批与交付步骤见[运行与交付](run-and-deliver.md)，文件格式与接口见 [Core 工程层](../../packages/core/README.md#工程目录与工程-api)。
+本文说明如何从欢迎页创建、打开和迁移工程，以及工程目录与本机状态各保存什么。浏览器交互见[工程工作台](workbench.md)，运行、审批与交付步骤见[运行与交付](run-and-deliver.md)，文件格式见 [@weave/projects](../../packages/projects/README.md)，接口见 [Core 工程层](../../packages/core/README.md#工程目录与工程-api)。
 
 ## 1. 从欢迎页开始
 

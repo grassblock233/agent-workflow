@@ -1,0 +1,3 @@
+// 声明了 @weave/delta，但导入了未在 exports 中声明的内部入口。
+import { internal } from '@weave/delta/internal';
+export const value = internal;

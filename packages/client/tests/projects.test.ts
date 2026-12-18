@@ -7,7 +7,7 @@ import type {
   ProjectTemplateSummary,
   Resource,
   Workflow,
-} from '@weave/core/public';
+} from '@weave/contracts';
 import { projects } from '../src/api/projects';
 import {
   copyConflictPath,

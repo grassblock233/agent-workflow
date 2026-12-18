@@ -1,0 +1,10 @@
+{
+  "name": "@weave/entry",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "exports": { ".": "./src/index.ts" },
+  "dependencies": {
+    "@weave/delta": "1.0.0"
+  }
+}

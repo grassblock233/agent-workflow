@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import type { Interaction } from '@weave/core/public';
+import type { Interaction } from '@weave/contracts';
 import PromptDetails from '../src/approval/PromptDetails';
 import { Todo } from '../src/approval/Todo';
 

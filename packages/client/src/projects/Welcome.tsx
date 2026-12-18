@@ -5,7 +5,7 @@ import type {
   ProjectTemplateSummary,
   RecentProject,
   Resource,
-} from '@weave/core/public';
+} from '@weave/contracts';
 import { request } from '../api/index';
 import { projects } from '../api/projects';
 import Icon from '../primitives/Icon';

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent, type RefObject } from 'react';
-import type { Resource, Workflow } from '@weave/core/public';
+import type { Resource, Workflow } from '@weave/contracts';
 import { projects } from '../api/projects';
 import Icon from '../primitives/Icon';
 import { toText } from '../api/index';

@@ -11,7 +11,7 @@
 | 03 多标签 | [工作台](e2e/studio.mjs)验证草稿、视口、撤销、关闭与折叠。内置浏览器检查 1366×768 深色与 1920×1080 浅色，页面宽度未溢出 | 冲突支持重载或另存。双页冲突另存已覆盖，键盘操作未全部复测 |
 | 04 资源库 | [模型与角色](integration/library.test.ts)覆盖凭据、发布、版本与替换删除。真实默认模型连接复测成功 | [工程库](../packages/client/src/api/library.ts)提供角色全局发布。模块缺少对应的全局发布、跨工程导入及替换删除流程。缺失依赖需分别修复 |
 | 05 画布与端口 | 浏览器验证添加、连线、键盘删除、保存重开。自动回归覆盖工具栏、拖线与撤销 | 没有持久节点分组。Model、Tool、Agent 缺少可直接接线的资源节点。全部端口变更的影响预览未证实 |
-| 06 基础流程 | [基础节点](../packages/core/tests/base-nodes.test.ts)、[运行输入](integration/base-flow.test.ts)及甲乙两次实测。重启待办恢复另有离线断言 | 附件越权、反馈上限和多分支主要由离线用例覆盖 |
+| 06 基础流程 | [基础节点](../packages/runtime/tests/base-nodes.test.ts)、[运行输入](integration/base-flow.test.ts)及甲乙两次实测。重启待办恢复另有离线断言 | 附件越权、反馈上限和多分支主要由离线用例覆盖 |
 | 07 Agent | [角色回归](e2e/agent.ts)验证复制、保存、重开和命名输出连线。[运行集成](integration/agent-run.test.ts)验证输出映射与缺项 | 角色编辑使用表单，未实现与工作流相同的组合画布 |
 | 08 上下文 | 旧版 `integration/contexts.test.ts`覆盖三种权限、并行同名子图池隔离、持久化、压缩失败、冲突和注入 | 多池顺序不能手动调整。容量告警后需显式压缩。真实供应商下的多池协作和手动压缩未走通全程 |
 | 09 模块与调用 | [封装](../packages/client/tests/module.test.ts)及[调用](integration/calls.test.ts)覆盖数据边、版本、递归、局部池与取消。真实子图另存后模块库可见 | 缺模块试运行、双击实例进入模块图、逐边升级定位。封装限制跨界控制、反馈和条件边。另存不能自动将全部临时常量参数化 |
@@ -34,3 +34,35 @@
 Node.js 24.24.0。清理前 307 项，清理后 npm test 290 项全部通过。删除旧路由脚本、旧全局轨迹回退及重复文案和参数断言。保留运行、权限、数据隔离、持久化、恢复及交付保护测试。
 
 npm run check、npm run build、npm run verify-notes 与 [npm run test:e2e 的五套回归](e2e/README.md)通过。Vite 提示主包和 ELK 分块超过 500 kB。长期验收条件见[测试策略](../docs/development/testing.md)，真实供应商脚本见[单独运行说明](live/README.md)。
+
+## 4. Core 拆分基线
+
+2026-12-18 在提交 `e59dfbbf5944a9f6ee9a1b4b97fba1eee63d6345` 上建立 Core 拆分的回归基线。基线没有既有失败，验证结果如下。
+
+| 项目 | 结果 |
+| --- | --- |
+| 环境 | Linux，Node.js 24.24.0，npm 11.21.3 |
+| `npm run check` | 通过 |
+| `npm test` | 277 项全部通过，无跳过 |
+| `npm run verify-notes` | 37 篇决策笔记与 45 篇归档校验通过 |
+| `npm run build` | 通过；Vite 提示主包与 ELK 分块超过 500 kB |
+| `npm run test:e2e` | 欢迎页、工程工作台、资源与设置、Agent 角色库、工程交付五套通过 |
+
+[基线样本](fixtures/baseline/README.md)由该提交的实现生成并冻结，记录两个版本的角色、工程模块与工作流、一次已完成运行、一条等待回答的运行、一个旧版命令回执和丢通知副本；[恢复回归](integration/baseline-recovery.test.ts)复制样本到临时目录验证同机恢复、只读历史、回执重放与丢通知续跑，供后续阶段做跨版本演练。[包边界测试](integration/package-boundaries.test.ts)解析工作区源码与清单，检查公开入口、依赖声明、值依赖环和含类型依赖环，并随拆包阶段启用对应方向规则。
+
+## 5. Core 拆分阶段记录
+
+| 批次 | 范围 | 结果 |
+| --- | --- | --- |
+| P1 | 新增 `@weave/contracts`；Core 原入口转发类型并保留四个格式常量的值导出；客户端改用 Contracts 导入类型 | `npm run check` 通过；`npm test` 292 项通过；`npm run verify-notes` 通过；`npm run build` 通过；五套浏览器回归通过。旧 `@weave/core/public` 与根入口常量仍可用，基线样本恢复通过，客户端产物未包含 Core、Express、SQLite 或文件系统实现 |
+| P2 | 工程文件、模板、本机状态、格式常量与 `Projects` 类迁入 `@weave/projects`；依赖收窄为 DAO、Workflow、Contracts、Agent Node 与注入接口；Core 统一运行快照、轨迹与删除 | `npm run check` 通过；`npm test` 333 项通过（含项目包 41 项）；`npm run verify-notes` 通过；`npm run build` 通过；五套浏览器回归通过。旧工程样本恢复、目录迁移、回执重放与只读历史通过 |
+| P3 | HTTP 路由与 SSE 传输迁入 `@weave/http`；Core 负责旧版命令分派、查询、错误分类与事件源并移除 Express 依赖；Server、集成与 E2E 改用新入口 | `npm run check` 通过；`npm test` 335 项通过；`npm run verify-notes` 通过；`npm run build` 通过；五套浏览器回归通过。Core 可在无 Express 下创建与运行，SSE 补读、背压与命令回执重放通过 |
+| P4a/b | 新增 `@weave/runtime`，迁入节点处理器、Agent 调用宿主、成员与记忆池、图编辑、工具目录与运行投影；`Config` 收窄为工作区/供应商/凭据/通知接口；Core 经包入口与 `/host` 导入 | `npm run check` 通过；`npm test` 335 项通过；`npm run verify-notes` 41 篇通过；`npm run build` 通过；五套浏览器回归通过。Runtime 包内测试不依赖 Core，P4 依赖规则生效 |
+| P4c（查询与重跑） | `Service` 拆出 `providers.ts`、`queries.ts` 与 `runs/rerun.ts`，公开方法改为薄委托；重跑规划只接收工作区、版本、描述与记录校验依赖 | `npm run check` 通过；`npm test` 335 项通过；`npm run verify-notes` 42 篇通过；供应商分类、提示词预览、快照/轨迹与重跑预览/执行行为保持不变 |
+| P4c（启动与命令） | `Service` 拆出 `runs/start.ts`、`runs/handoff.ts` 与 `commands.ts`；启动绑定、规格解析、自动交接、暂停/继续/取消、Shell 策略、交互回答与补证改为窄依赖委托；调度与恢复状态仍由 Service 单一持有 | `npm run check` 通过；`npm test` 335 项通过；`npm run verify-notes` 42 篇通过；启动、交接保存点、审批、补证与重跑行为保持不变 |
+| P4c（持久化与恢复） | `Service` 拆出 `runs/persistence.ts` 与 `runs/recovery.ts`；检查点提交与提交后事件/镜像、恢复与后台 Shell 核验改为窄依赖委托；调度队列与状态仍由 Service 单一持有 | `npm run check` 通过；`npm test` 335 项通过；`npm run verify-notes` 42 篇通过；检查点失败、交接保存点、恢复、镜像失败与关闭行为保持不变 |
+| P5 | 交付模块先移入 `packages/core/src/delivery/` 并解除对 `Job`/`Library` 的访问，再按四项条件评审并提取为 `@weave/delivery`；Core 注入数据库、当前工作区、受审结果与导出通知，`Documents.register` 接收显式工作区/运行/文档值 | `npm run check` 通过；`npm test` 340 项通过（含交付包 5 项）；`npm run verify-notes` 43 篇通过；`npm run build` 通过；五套浏览器回归通过。交付包测试脱离 Service 运行，P5 依赖规则生效，交付入口与 Git 快进约束保持不变 |
+
+### 回退与跨版本演练
+
+在临时目录用当前实现创建含已完成运行与等待用户回答运行的项目，另存数据库与本机状态副本，再由基线提交 `e59dfbb` 的隔离检出执行 `recover()` 并读取两份快照。基线代码读到的已完成运行状态、版本与输出（`你好，回退！`），以及等待运行的 `waiting` 状态、版本、待办 ID 与修订号，均与新版一致；新版读取旧样本的恢复、回执重放与只读历史由[恢复回归](integration/baseline-recovery.test.ts)覆盖。批次按功能拆分提交，可按逆序 `git revert` 回退；回退保留其他人的工作与现有数据副本，不重建工程、不重写 Git 历史。

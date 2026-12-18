@@ -5,7 +5,7 @@ import type {
   Workflow,
   Catalog,
   NodeType,
-} from '@weave/core/public';
+} from '@weave/contracts';
 export type DirectoryListing = {
   path: string;
   parentPath: string | null;

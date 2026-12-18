@@ -1,0 +1,229 @@
+import { terminal, frames, slots, memoryConfig, type Frame, type Slot } from '@weave/workflow';
+import { emptyPool } from './memory/pool';
+import { usage } from '@weave/log';
+import { getWorkspace, type Job } from './runtime';
+import type { Operation, PublicFrame, PublicSlot, Summary, Snapshot, Trace } from '@weave/contracts';
+export function graph(f: Frame): PublicFrame {
+  const project = (s: Slot): PublicSlot => ({
+    node: s.node,
+    id: s.id,
+    status: s.status,
+    round: s.round,
+    reason: s.reason,
+    input: s.input,
+    output: s.output,
+    version: s.version,
+    child: s.child ? graph(s.child) : undefined,
+    past: s.past?.map(graph),
+  });
+  return {
+    id: f.id,
+    status: f.status,
+    graph: f.graph,
+    slots: slots(f).map(project),
+    history: f.history.map(project),
+    reason: f.reason,
+    ...(f.policy ? { policy: structuredClone(f.policy) } : {}),
+    ...(f.edits?.length ? { edits: structuredClone(f.edits) } : {}),
+  };
+}
+export function summary(j: Job): Summary {
+  return {
+    id: j.run.id,
+    version: j.version,
+    lastEventSeq: j.seq,
+    status: j.run.status,
+    title: j.title,
+    workspaceId: j.workspaceId,
+    workflowId: j.workflowId,
+    workflowVersion: j.workflowVersion,
+    createdAt: j.createdAt,
+    updatedAt: j.updatedAt,
+    pending: Object.values(j.interactions).filter((i) => i.status === 'Pending').length,
+    ...(j.rerunOf ? { rerunOf: structuredClone(j.rerunOf) } : {}),
+  };
+}
+export function canReconcile(j: Job, o: Operation) {
+  if (o.status !== 'unknown') return false;
+  if (terminal(j.run.status)) return true;
+  const source = o.source ?? o.intent.source;
+  return (
+    !!source &&
+    [...frames(j.run.root)].some((f) =>
+      slots(f).some((s) =>
+        s.past?.some((p) => [...frames(p)].some((old) => slots(old).some((child) => child.id === source))),
+      ),
+    )
+  );
+}
+export function reviewedDelivery(j: Job) {
+  const completed = j.run.status === 'completed' ? Object.values(j.run.root.output ?? {}) : [];
+  return [...frames(j.run.root)].flatMap((f) =>
+    slots(f).flatMap((s) => {
+      const node = f.graph.nodes.find((n) => n.id === s.node);
+      const value = s.output?.delivery;
+      return node?.type === 'module' &&
+        node.config.name === 'task-execution' &&
+        s.status === 'completed' &&
+        value &&
+        completed.some((x) => JSON.stringify(x) === JSON.stringify(value))
+        ? [{ value: value as Record<string, unknown>, base: s.input?.base }]
+        : [];
+    }),
+  )[0];
+}
+export function snapshot(j: Job): Snapshot {
+  const status = j.run.status;
+  const enabled = new Set(
+    [...frames(j.run.root)]
+      .filter((f) => f.status === 'running')
+      .flatMap((f) =>
+        slots(f)
+          .filter((s) => s.status === 'waiting' && (!f.draining || f.draining.includes(s.node)))
+          .flatMap((s) => s.waits ?? []),
+      ),
+  );
+  const delivery = reviewedDelivery(j)?.value;
+  const exit = j.run.root.graph.nodes.find(
+    (n) => n.type === 'end' && j.run.root.slots[n.id]?.status === 'completed',
+  );
+  const specifications = Object.entries(exit?.config.inputs ?? {}).flatMap(([name, type]) => {
+    const value = j.run.root.output?.[name];
+    return value && /^(Requirement|Design)Spec\??$/.test(String(type))
+      ? [value as Record<string, unknown>]
+      : [];
+  });
+  const invocations = Object.values(j.agents).flatMap((agent) => agent.invocations);
+  const requests = invocations.flatMap((invocation) => invocation.requests);
+  const context = invocations
+    .flatMap((invocation) => invocation.requests.filter((step) => step.estimate))
+    .reduce<(typeof requests)[number] | undefined>(
+      (latest, step) => !latest || step.startedAt >= latest.startedAt ? step : latest,
+      undefined,
+    )?.estimate;
+  return {
+    ...summary(j),
+    usage: { ...usage(requests.map((step) => ({ usage: step.reply?.usage }))), context },
+    delivery,
+    specifications,
+    handoff: j.handoff,
+    cleanup: j.cleanup,
+    discussion: j.trace.filter((t) => t.type.startsWith('discussion.') || t.type === 'review.result'),
+    workflow: j.workflow,
+    workflowVersion: j.workflowVersion,
+    workspace: getWorkspace(j),
+    graph: graph(j.run.root),
+    interactions: Object.values(j.interactions).filter((i) => i.status !== 'Pending' || enabled.has(i.id)),
+    operations: Object.values(j.operations).map((o) => ({ ...o, canReconcile: canReconcile(j, o) })),
+    actions: terminal(status)
+      ? j.cleanup?.length || Object.values(j.operations).some((o) => o.status === 'unknown')
+        ? []
+        : ['delete', ...(status === 'failed' && j.startInputs ? ['rerun'] : [])]
+      : status === 'paused'
+        ? ['resume', 'cancel']
+        : status === 'pausing'
+          ? ['cancel']
+          : status === 'cancelling'
+            ? []
+            : ['pause', 'cancel'],
+    output: j.run.root.output,
+    reason: j.run.reason,
+    artifacts: [],
+    memoryPools: memorySnapshots(j),
+  };
+}
+function memorySnapshots(j: Job): NonNullable<Snapshot['memoryPools']> {
+  const visited = new Set<string>();
+  const result: NonNullable<Snapshot['memoryPools']> = [];
+  function visit(frame: Frame) {
+    if (visited.has(frame.id)) return;
+    visited.add(frame.id);
+    for (const node of frame.graph.nodes) {
+      if (node.type !== 'memory') continue;
+      const state = j.memoryPools?.[frame.id]?.[node.id] ?? emptyPool();
+      result.push({
+        frameId: frame.id,
+        nodeId: node.id,
+        ...memoryConfig(node.config),
+        count: state.entries.length,
+        chars: state.chars,
+        entries: structuredClone(state.entries),
+      });
+    }
+    for (const slot of [...slots(frame), ...frame.history]) {
+      if (slot.child) visit(slot.child);
+      for (const prior of slot.past ?? []) visit(prior);
+    }
+  }
+  visit(j.run.root);
+  return result;
+}
+function* historicalSlots(f: Frame): Generator<Slot> {
+  for (const slot of [...slots(f), ...f.history]) {
+    yield slot;
+    if (slot.child) yield* historicalSlots(slot.child);
+    for (const prior of slot.past ?? []) yield* historicalSlots(prior);
+  }
+}
+export function trace(j: Job) {
+  const rows: Trace[] = [...j.trace];
+  for (const a of Object.values(j.agents)) {
+    for (const i of a.invocations) {
+      const requests = i.requests.map((s) => ({ usage: s.reply?.usage }));
+      rows.push({
+        id: i.id,
+        nodeInvocationId: a.scope,
+        type: 'invocation',
+        time: i.requests[0]?.startedAt ?? j.createdAt,
+        detail: {
+          agent: a.definition.name,
+          instance: a.id,
+          systemPrompt: a.definition.systemPrompt,
+          task: i.input,
+          status: i.status,
+          output: i.output,
+          reason: i.reason,
+          steps: i.steps,
+          usage: usage(requests),
+          completion: i.completion,
+          injections: a.injections,
+        },
+      });
+      for (const s of i.requests) {
+        const { batch, ...request } = s;
+        rows.push({
+          id: s.requestId,
+          nodeInvocationId: a.scope,
+          type: s.kind,
+          time: s.startedAt,
+          detail: {
+            ...request,
+            agent: a.definition.name,
+            invocationId: i.id,
+            instance: a.id,
+            model: a.model.id,
+            tools: batch?.entries.map((e) => ({
+              id: e.call.id,
+              evidenceRef: e.key,
+              name: e.call.name,
+              arguments: e.call.arguments,
+              status: e.result?.status,
+              result: e.result,
+              modelContent: e.modelContent,
+            })),
+          },
+        });
+      }
+    }
+  }
+  for (const s of historicalSlots(j.run.root))
+    if (s.state.batch)
+      rows.push({
+        id: s.id,
+        nodeInvocationId: s.id,
+        type: 'tool',
+        time: j.updatedAt,
+        detail: s.state.batch,
+      });
+  return rows.sort((a, b) => a.time.localeCompare(b.time));
+}

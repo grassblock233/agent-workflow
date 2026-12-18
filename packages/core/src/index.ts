@@ -1,9 +1,10 @@
 export { Service, type Options } from './service';
-export { createHttp } from './http';
-export { types, type Extensions } from './handlers';
+export { describeError, type ErrorDescription } from './errors';
+export type { Command } from './legacy-commands';
+export type { Notice, PersistedEvent, RunEventSource } from './events';
+export { types, type Extensions } from '@weave/runtime';
 export { defaultGrants } from './catalog';
-export { LocalState } from './local-state';
-export { Projects } from './projects';
+export { LocalState, Projects } from '@weave/projects';
 export { LOCAL_FORMAT, PROJECT_FORMAT, RESOURCE_FORMAT, RUN_FORMAT } from './project-types';
 export type * from './project-types';
 export { diagnostics } from '@weave/log';

@@ -1,5 +1,5 @@
 import { useRef, useState, type FormEvent, type RefObject } from 'react';
-import type { Catalog, ModelResource, Resource } from '@weave/core/public';
+import type { Catalog, ModelResource, Resource } from '@weave/contracts';
 import { modelApi } from '../api/library';
 import { describeProjectError } from '../projects/logic';
 import { useModalDialog } from '../projects/useModalDialog';

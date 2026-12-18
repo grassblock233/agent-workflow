@@ -1,0 +1,2 @@
+export type Workflow = { id: string };
+export const workflow = 1;

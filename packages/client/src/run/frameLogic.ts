@@ -1,4 +1,4 @@
-import type { Edge, FramePolicy, GraphEditRecord, Node, PublicFrame, PublicSlot } from '@weave/core/public';
+import type { Edge, FramePolicy, GraphEditRecord, Node, PublicFrame, PublicSlot } from '@weave/contracts';
 import type { NodeCatalog } from '../api/index';
 import { nodeTitle } from '../workflow/graph';
 

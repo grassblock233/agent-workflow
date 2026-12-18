@@ -1,78 +1,83 @@
-import { randomUUID } from 'node:crypto';
-import { accessSync, constants as fsConstants, realpathSync, statSync } from 'node:fs';
-import { isAbsolute, resolve } from 'node:path';
-import { inspectGit, verifyTree, type Tree } from '@weave/workflow-modules/task-execution';
-import { ok, type Finished } from '@weave/tool';
 import type { AgentDefinition } from '@weave/agent-node';
-import { Documents } from './documents';
-import type { Document, Ref } from '@weave/workflow-modules/shared';
-import { Database, Conflict } from '@weave/dao';
+import { Documents, Repositories, type ReviewedRun } from '@weave/delivery';
+import { Database, Conflict, type Versioned } from '@weave/dao';
 import {
   createWorkflow,
-  executionEdges,
-  source as edgeSource,
-  target as edgeTarget,
-  endpoints,
-  prepareRun,
+  kinds,
+  operators,
+  runInputs,
   terminal,
-  frames,
   slots,
   validate,
-  shape,
-  checkValues,
-  baseType,
   type Graph,
   type Slot,
   type Frame,
   type Values,
-  checkValue,
 } from '@weave/workflow';
-import { invalidate, submit, choose, consume, type Answer } from '@weave/tool';
+import { choose, type Answer } from '@weave/tool';
 import { WriteCoordinator } from '@weave/tool-file';
 import { redactor } from '@weave/log';
-import { createClient, message, validateModel, type Model } from '@weave/llm-api';
-import { Library, builtins, item, resolveModel } from './catalog';
+import { Library, collections, defaultGrants, type Collection } from './catalog';
+import {
+  handlers,
+  checkGraphMode,
+  types,
+  toolLibrary,
+  checkWorkflowRecursion,
+  modulePortsOf,
+  builtins,
+  type Extensions,
+} from '@weave/runtime';
 import {
   Runtime,
   Limiter,
   allSlots,
-  definition as nodeDefinition,
-  evidence,
+  reviewedDelivery,
   getWorkspace,
-  modelFor,
+  summary,
   type Config,
   type Job,
-} from './runtime';
-import { handlers, checkGraphMode, type Extensions } from './handlers';
-import { canReconcile, summary, trace, snapshot } from './projection';
+} from '@weave/runtime/host';
 import { Events } from './events';
-import { Repositories } from './repositories';
 import { install, business } from './templates';
-import { LocalState } from './local-state';
-import { Projects } from './projects';
-import { applyAttachments } from './attachments';
-import { checkWorkflowRecursion } from './calls';
-import { promptPreview } from './tool-library';
+import { LocalState, Projects, type BuiltinModule } from '@weave/projects';
+import { executeLegacyCommand, type LegacyRequest } from './legacy-commands';
+import {
+  control as controlCommand,
+  setShellPolicy as setShellPolicyCommand,
+  answer as answerCommand,
+  prepareReconciliation as prepareReconciliationCommand,
+} from './commands';
+import { previewRerun, executeRerun } from './runs/rerun';
+import { persistCheckpoint } from './runs/persistence';
+import { recoverRuns } from './runs/recovery';
+import { completeHandoff } from './runs/handoff';
+import {
+  prepareStartJob,
+  resolveStartInputs,
+  prepareProjectStart,
+  type StartInput as Start,
+  type Prepared,
+} from './runs/start';
+import { testProvider as runProviderTest } from './providers';
+import {
+  previewPrompt as buildPromptPreview,
+  runSnapshot,
+  runTrace,
+  projectRunView as queryProjectRunView,
+  projectRunTrace as queryProjectRunTrace,
+} from './queries';
 import type {
   Catalog,
   ModelResource,
-  Operation,
   ProjectRunStart,
   ProviderTest,
   ProviderTestResult,
   PromptPreviewRequest,
-  Resource,
   RerunOptions,
-  RerunOrigin,
   RerunPreview,
-  RerunPreviewIssue,
-  RerunPreviewInput,
-  RerunPreviewNode,
-  RerunPreviewOperation,
   RerunRequest,
   Summary,
-  Handoff,
-  Trace,
   Workspace,
   ShellPolicy,
   ShellDecision,
@@ -93,15 +98,6 @@ export type Options = {
   log?: (event: string, fields: Record<string, string | number>) => void;
 };
 type Session = { job: Job; rt: Runtime; engine: ReturnType<typeof createWorkflow> };
-type Prepared = { graph: Graph; input: Values; resolved: Values };
-type Start = {
-  handoff?: Handoff;
-  workflowId: string;
-  workspaceId: string;
-  version?: number;
-  inputs: Values;
-  title?: string;
-};
 const format = 'weave/1;engine/1;agent/1;tool/1;presenters/lines-v1,search-v1,shell-v1';
 function findInvocation(root: Frame, id: string): Slot | undefined {
   const visit = (frame: Frame): Slot | undefined => {
@@ -119,123 +115,6 @@ function findInvocation(root: Frame, id: string): Slot | undefined {
     return undefined;
   };
   return visit(root);
-}
-type GraphNode = Graph['nodes'][number];
-type RerunPlan = {
-  job: Job;
-  target: Slot;
-  node: GraphNode;
-  label?: string;
-  only: boolean;
-  reset: Set<string>;
-  reusable: Set<string>;
-  onlySkipped: Set<string>;
-  converted: Set<string>;
-  candidateInput: Values;
-  currentWorkspace?: Resource<Workspace>;
-  copiedOperations: Record<string, Operation>;
-  preview: RerunPreview;
-};
-const REUSABLE_SLOT = new Set(['completed', 'skipped']);
-const CONVERTIBLE_SLOT = new Set(['failed', 'blocked', 'cancelled']);
-function nodeLabel(node: GraphNode | undefined) {
-  const label = typeof node?.label === 'string' ? node.label.trim() : '';
-  return label || undefined;
-}
-function sameJson(a: unknown, b: unknown): boolean {
-  if (a === b) return true;
-  if (typeof a !== typeof b || a === null || b === null || typeof a !== 'object') return false;
-  if (Array.isArray(a) !== Array.isArray(b)) return false;
-  if (Array.isArray(a)) {
-    const other = b as unknown[];
-    return a.length === other.length && a.every((value, index) => sameJson(value, other[index]));
-  }
-  const left = a as Values,
-    right = b as Values;
-  const keys = Object.keys(left).sort();
-  return (
-    keys.length === Object.keys(right).length &&
-    keys.every((key) => Object.hasOwn(right, key) && sameJson(left[key], right[key]))
-  );
-}
-function collectFrame(frame: Frame, into: Slot[]) {
-  for (const slot of Object.values(frame.slots)) {
-    into.push(slot);
-    if (slot.child) collectFrame(slot.child, into);
-    for (const prior of slot.past ?? []) collectFrame(prior, into);
-  }
-  for (const slot of frame.history) {
-    into.push(slot);
-    if (slot.child) collectFrame(slot.child, into);
-    for (const prior of slot.past ?? []) collectFrame(prior, into);
-  }
-}
-function slotSubtree(slot: Slot): Slot[] {
-  const out: Slot[] = [slot];
-  if (slot.child) collectFrame(slot.child, out);
-  for (const prior of slot.past ?? []) collectFrame(prior, out);
-  return out;
-}
-function slotInSubtree(slot: Slot, slotId: string): boolean {
-  return slotSubtree(slot).some((item) => item.id === slotId);
-}
-function reachable(start: string, links: Map<string, string[]>) {
-  const seen = new Set<string>();
-  const pending = [start];
-  while (pending.length) {
-    const id = pending.pop()!;
-    if (seen.has(id)) continue;
-    seen.add(id);
-    for (const next of links.get(id) ?? []) pending.push(next);
-  }
-  return seen;
-}
-const providerMessages: Record<string, string> = {
-  MISSING_CREDENTIAL: '缺少凭据',
-  AUTH_FAILED: '认证失败',
-  MODEL_OR_ADDRESS_NOT_FOUND: '模型或地址不存在',
-  ADDRESS_UNREACHABLE: '无法连接供应商地址',
-  CAPABILITY_MISMATCH: '模型能力不匹配',
-  PROVIDER_ERROR: '供应商返回错误',
-};
-function providerError(code: string, status = 400) {
-  return Object.assign(Error(code), { status });
-}
-function classifyProviderCode(code: string | undefined): string {
-  if (code === 'HTTP_401' || code === 'HTTP_403') return 'AUTH_FAILED';
-  if (code === 'HTTP_404') return 'MODEL_OR_ADDRESS_NOT_FOUND';
-  if (
-    code === 'REQUEST_FAILED' ||
-    code === 'TIMEOUT' ||
-    code === 'DISCONNECTED' ||
-    (typeof code === 'string' &&
-      (/^(E[A-Z0-9_]+|UND_ERR_[A-Z_]+)$/.test(code) ||
-        /CONNECT|UNREACHABLE|NETWORK|DNS|SOCKET/i.test(code)))
-  )
-    return 'ADDRESS_UNREACHABLE';
-  if (code === 'CONTEXT_LENGTH_EXCEEDED' || code === 'TOOLS_NOT_SUPPORTED') return 'CAPABILITY_MISMATCH';
-  return 'PROVIDER_ERROR';
-}
-function classifyProviderFailure(error: unknown): string {
-  if (!error || typeof error !== 'object') return 'PROVIDER_ERROR';
-  const failure = error as { status?: unknown; code?: unknown; name?: unknown; message?: unknown };
-  if (typeof failure.status === 'number') return classifyProviderCode('HTTP_' + failure.status);
-  if (typeof failure.code === 'string') {
-    const mapped = classifyProviderCode(failure.code);
-    if (mapped !== 'PROVIDER_ERROR') return mapped;
-  }
-  const text = typeof failure.message === 'string' ? failure.message : '';
-  const http = /^HTTP_(\d{3})/.exec(text);
-  if (http) return classifyProviderCode('HTTP_' + http[1]);
-  const token =
-    /\b(REQUEST_FAILED|TIMEOUT|DISCONNECTED|CONTEXT_LENGTH_EXCEEDED|TOOLS_NOT_SUPPORTED|HTTP_\d{3})\b/.exec(
-      text,
-    )?.[1];
-  if (token) return classifyProviderCode(token);
-  if (failure.name === 'TimeoutError' || /timeout|timed out/i.test(text)) return 'ADDRESS_UNREACHABLE';
-  if (/fetch failed|disconnect|ECONN|ENOTFOUND|EAI_AGAIN|network|socket/i.test(text))
-    return 'ADDRESS_UNREACHABLE';
-  return 'PROVIDER_ERROR';
 }
 export class Service {
   readonly db: Database;
@@ -259,39 +138,66 @@ export class Service {
     this.library = new Library(this.db, options.defaults, this.local);
     this.ext = options.extensions ?? (options.templates ? business : {});
     if (options.templates) install(this.db, options.templates);
-    this.events = new Events(this.db);
+    this.events = new Events(this.db, options.log);
     this.repositories = new Repositories(
-      this.library,
-      (id) => {
-        try {
-          return this.load(id);
-        } catch (error) {
-          const file = this.projects?.readRunAnywhere(id);
-          if (file) return file.job;
-          throw error;
-        }
-      },
+      this.db,
+      (id) => this.library.current('workspaces', id),
+      (id) => this.reviewedRun(id),
       (id) => this.events.publish({ runId: id, type: 'delivery.changed', payload: {} }),
     );
     this.config = {
-      library: this.library,
-      events: this.events,
+      library: {
+        secrets: () => this.library.secrets(),
+        workspace: (id) => this.library.current('workspaces', id),
+        provider: (id) => this.library.current('providers', id),
+        credential: (id, provider) => this.library.credential(id, provider),
+      },
+      notify: (notice) => this.events.publish(notice),
       shutdown: this.shutdown.signal,
       limit: new Limiter(options.models),
       client: options.client,
       locks: new WriteCoordinator(),
       worktrees: options.worktrees,
     };
-    this.documents = new Documents(this.db, this.library, this.config.locks, (runId) =>
-      this.events.publish({ runId, type: 'artifact.changed', payload: {} }),
+    this.documents = new Documents(
+      this.db,
+      (id) => this.library.current('workspaces', id),
+      this.config.locks,
+      (runId) => this.events.publish({ runId, type: 'artifact.changed', payload: {} }),
     );
     this.projects = new Projects({
-      library: this.library,
       db: this.db,
+      store: {
+        workspace: (id) => {
+          const row = this.db.resource<Workspace>('workspaces', id);
+          return row && !row.deleted ? row : undefined;
+        },
+        catalog: () => this.library.catalog(),
+        publishWorkspace: (value, id, expected) =>
+          this.library.publish('workspaces', value, id, expected) as Versioned<Workspace>,
+        publishAgentTemplate: (value, id, expected) =>
+          this.library.publish('agent-templates', value, id, expected) as Versioned<AgentDefinition>,
+        credentialAvailable: (providerId, provider) =>
+          !!this.library.credential(providerId, provider),
+      },
       local: this.local,
       templates: options.templates,
-      extensions: this.ext,
+      defaultGrants,
+      builtins,
       log: options.log,
+      form: (catalog, graph) => runInputs(graph, handlers(catalog, this.ext)),
+      builtinModules: () => {
+        const modules: Record<string, BuiltinModule> = {};
+        for (const [id, handler] of Object.entries(this.ext.modules?.() ?? {}))
+          modules[id] = {
+            ...(typeof handler.title === 'string' ? { title: handler.title } : {}),
+            version: handler.version,
+            ...(handler.form ? { form: handler.form } : {}),
+            ...(handler.ports ? { ports: handler.ports } : {}),
+          };
+        return modules;
+      },
+      modulePorts: (value) => modulePortsOf(value),
       hasClientFixture: () => !!options.client,
       validate: (projectId, graph, mode) => {
         this.validateProject(projectId, graph, mode);
@@ -305,86 +211,83 @@ export class Service {
   get filter() {
     return redactor(this.library.secrets());
   }
+  toolCatalog() {
+    return toolLibrary();
+  }
+  nodeCatalog() {
+    return { kinds, operators, nodes: types(this.ext), tools: builtins };
+  }
+  resourceCollections(): readonly Collection[] {
+    return collections;
+  }
+  resourceRows(key: Collection) {
+    return this.library.catalog()[key];
+  }
+  resourceItem(key: Collection, id: string, version?: number) {
+    const item = this.db.resource(key, id, version);
+    if (!item || item.deleted) throw Error('RESOURCE_NOT_FOUND');
+    return item;
+  }
+  runSummaries(): Summary[] {
+    return this.db.runs<Summary>();
+  }
+  artifacts() {
+    return this.db.list('artifacts');
+  }
+  specifications(workspaceId: string) {
+    return this.documents.designs(workspaceId);
+  }
+  specification(workspaceId: string, id: string, version: number) {
+    return this.documents.read(workspaceId, { id, version });
+  }
+  legacyCommand(request: LegacyRequest) {
+    return executeLegacyCommand(this, request);
+  }
   private persist(job: Job, event: string, slot?: Slot) {
-    if (this.broken.has(job)) throw Error('CHECKPOINT_FAILED');
-    const { run } = job;
-    if (slot?.reason === 'feedback_limit' && slot.status === 'waiting' && !job.interactions[slot.id]) {
-      this.live
-        .get(run.id)!
-        .rt.prompt(slot, slot.id, choose('feedback_limit', '已达到反馈轮次上限', ['增加额度', '终止']));
-    }
-    if (terminal(run.status))
-      for (const item of Object.values(job.interactions)) invalidate(item, run.status === 'cancelled');
-    const before = job.version;
-    const updatedAt = new Date().toISOString();
-    const next = { ...job, version: before + 1, seq: job.seq + 1, updatedAt };
-    const ready = terminal(run.status)
-      ? []
-      : allSlots(job)
-          .filter((s) => s.status === 'pending' || s.status === 'running')
-          .map((s) => s.id + '/' + s.revision);
-    if (['running', 'pausing', 'cancelling'].includes(run.status)) ready.push('root');
-    for (const item of Object.values(job.interactions)) if (item.status === 'Answered') ready.push(item.id);
-    const links: [string, string][] = [
-      ...Object.keys(job.interactions).map((id) => ['interaction', id] as [string, string]),
-      ...Object.keys(job.operations).map((id) => ['operation', id] as [string, string]),
-    ];
-    const savedSummary = this.filter.clean(summary(next));
-    const result = this.db.transaction(() => {
-      if (event === 'document.published' && slot?.state.document)
-        this.documents.register(job, slot.state.document as Document);
-      const handoff = job.handoff;
-      if (event === 'run.completed' && handoff && !handoff.runId && !handoff.error) {
-        const source = job.run.root.output?.[handoff.output] as Ref | undefined;
+    persistCheckpoint(job, event, slot, {
+      isBroken: (run) => this.broken.has(run),
+      promptFeedback: (runId, waiting) =>
+        this.live
+          .get(runId)!
+          .rt.prompt(waiting, waiting.id, choose('feedback_limit', '已达到反馈轮次上限', ['增加额度', '终止'])),
+      clean: (value) => this.filter.clean(value),
+      transaction: (fn) => this.db.transaction(fn),
+      save: (write) => this.db.save(write),
+      afterCommit: (fn) => this.db.afterCommit(fn),
+      registerDocument: (run, document) =>
+        this.documents.register({
+          workspaceId: run.workspaceId,
+          runId: run.run.id,
+          workspace: getWorkspace(run),
+          document,
+        }),
+      onCompleted: (run) =>
+        completeHandoff(run, {
+          design: (workspaceId, ref) => this.documents.design(workspaceId, ref),
+          projectCatalog: (projectId) =>
+            this.projects.isProjectWorkspace(projectId)
+              ? this.projectCatalog(projectId)
+              : undefined,
+          savepoint: (fn) => this.db.savepoint(fn),
+          start: (input, catalog, protectedRoles) => this.start(input, catalog, protectedRoles),
+        }),
+      publish: (notice) => this.events.publish(notice),
+      log: (name, fields) => this.options.log?.(name, fields),
+      writeMirror: (run, saved) => {
         try {
-          if (!source) throw Error('MISSING_DESIGN');
-          this.documents.design(job.workspaceId, source);
-          const project = this.projects.isProjectWorkspace(job.workspaceId);
-          const explicit = project ? this.projectCatalog(job.workspaceId) : undefined;
-          handoff.runId = this.db.savepoint(
-            () =>
-              this.start(
-                {
-                  workflowId: handoff.workflowId,
-                  workspaceId: job.workspaceId,
-                  version: handoff.version,
-                  title: job.title + ' · 执行',
-                  inputs: { [handoff.input]: { id: source.id, version: source.version } },
-                },
-                explicit?.catalog,
-                explicit?.protectedRoles,
-              ).id,
+          this.projects.writeRun(
+            run.workspaceId,
+            { id: run.run.id, createdAt: run.createdAt, updatedAt: run.updatedAt },
+            saved,
+            run,
           );
-        } catch (e) {
-          handoff.error = (e as Error).message;
+        } catch (error) {
+          this.options.log?.('project.run.mirror_failed', {
+            run: run.run.id,
+            code: String((error as Error)?.message ?? error).slice(0, 120),
+          });
         }
-      }
-      return this.db.save({
-        id: run.id,
-        expectedVersion: before,
-        status: run.status,
-        summary: savedSummary,
-        snapshot: next,
-        links,
-        ready,
-        type: event,
-        payload: { nodeInvocationId: slot?.id, version: next.version, status: run.status },
-      });
-    });
-    job.version = result.version;
-    job.seq = result.event.seq;
-    job.updatedAt = updatedAt;
-    this.db.afterCommit(() => {
-      this.events.publish(result.event);
-      this.options.log?.(event, { run: run.id, seq: job.seq, status: run.status });
-      try {
-        this.projects.writeRun(next, savedSummary);
-      } catch (error) {
-        this.options.log?.('project.run.mirror_failed', {
-          run: run.id,
-          code: String((error as Error)?.message ?? error).slice(0, 120),
-        });
-      }
+      },
     });
   }
   private build(job: Job) {
@@ -421,52 +324,42 @@ export class Service {
     this.live.set(id, s);
     return s;
   }
+  private deliveryRun(id: string): Job {
+    try {
+      return this.load(id);
+    } catch (error) {
+      const file = this.projects?.readRunAnywhere(id);
+      if (file) {
+        const snapshot = file.snapshot as Partial<Job> | null;
+        if (snapshot && typeof snapshot === 'object' && snapshot.workspaceId === file.projectId)
+          return snapshot as Job;
+      }
+      throw error;
+    }
+  }
+  private reviewedRun(id: string): ReviewedRun {
+    const job = this.deliveryRun(id);
+    return { version: job.version, workspaceId: job.workspaceId, delivery: reviewedDelivery(job) };
+  }
+  requireRun(id: string): void {
+    if (!this.db.hasRun(id)) throw Error('RUN_NOT_FOUND');
+  }
   load(id: string) {
     const row = this.db.load<Job>(id);
     if (!row) throw Error('RUN_NOT_FOUND');
     return row.snapshot;
   }
   recover() {
-    const rows = this.db.runs<Summary>();
-    for (const { id } of rows) {
-      const j = this.load(id);
-      for (const op of Object.values(j.operations))
-        if (op.status === 'unknown' && op.kind === 'files')
-          this.config.locks.hold(op.intent.paths as string[]);
-    }
-    this.documents.recover();
-    for (const row of rows) {
-      if (terminal(row.status)) continue;
-      try {
-        const { job, engine } = this.session(row.id);
-        if (
-          Object.values(job.operations).some(
-            (o) =>
-              o.kind === 'shell' &&
-              o.intent.background &&
-              o.status === 'unknown' &&
-              (o.evidence as Values)?.status === 'success',
-          )
-        ) {
-          job.run.status = 'failed';
-          job.run.reason = 'BACKGROUND_EXIT_UNKNOWN';
-          this.persist(job, 'run.failed');
-          this.live.delete(row.id);
-          continue;
-        }
-        for (const q of Object.values(job.interactions))
-          if (q.status === 'Answered') engine.wake(job.run, q.id);
-        if (job.run.status !== 'paused' && job.run.status !== 'waiting') this.schedule(row.id);
-      } catch (e) {
-        const job = this.load(row.id);
-        job.run.status = 'failed';
-        const cause = (e as Error).message;
-        job.run.reason = /REVOKED|MISSING_CREDENTIAL|RESOURCE_NOT_FOUND/.test(cause)
-          ? cause
-          : 'INCOMPATIBLE_CHECKPOINT ' + cause;
-        this.persist(job, 'run.failed');
-      }
-    }
+    recoverRuns({
+      runs: () => this.db.runs<Summary>(),
+      load: (id) => this.load(id),
+      holdLocks: (paths) => this.config.locks.hold(paths),
+      recoverDocuments: () => this.documents.recover(),
+      session: (id) => this.session(id),
+      persist: (job, event) => this.persist(job, event),
+      liveDelete: (id) => this.live.delete(id),
+      schedule: (id) => this.schedule(id),
+    });
   }
   private projectCatalog(projectId: string) {
     return {
@@ -478,107 +371,33 @@ export class Service {
     return Object.fromEntries(Object.keys(this.ext.records ?? {}).map((key) => [key, () => true] as const));
   }
   start(input: Start, explicit?: Catalog, protectedRoles?: Set<string>, prepared?: Prepared) {
-    const catalog = explicit ?? this.library.catalog();
-    const workspace = item(catalog, 'workspaces', input.workspaceId);
-    const workflow = item(catalog, 'workflows', input.workflowId);
-    this.library.pinRoles(catalog, workflow.value.graph, protectedRoles);
-    if (input.version != null && input.version !== workflow.version)
-      throw new Conflict('VERSION_CONFLICT', workflow.version);
-    const graph = prepared?.graph ?? workflow.value.graph;
-    checkWorkflowRecursion(catalog, {
-      id: input.workflowId,
-      name: workflow.value.name,
-      version: workflow.version,
-      graph,
-    });
-    const now = new Date().toISOString();
-    const titleInputs = prepared ? prepared.resolved : input.inputs;
-    const title = String(input.title || titleInputs?.task || titleInputs?.brief || workflow.value.name)
-      .trim()
-      .slice(0, 160);
-    const job: Job = {
+    const { job, graph } = prepareStartJob(input, explicit, protectedRoles, prepared, {
+      catalog: () => this.library.catalog(),
+      pinRoles: (catalog, graph, protect) => this.library.pinRoles(catalog, graph, protect),
       format,
-      workflowId: workflow.id,
-      workflowVersion: workflow.version,
-      workflow: prepared ? { ...workflow.value, graph } : workflow.value,
-      workspaceId: workspace.id,
-      version: 0,
-      seq: 0,
-      interactions: {},
-      agents: {},
-      operations: {},
-      trace: [],
-      startInputs: structuredClone(prepared ? prepared.resolved : (input.inputs ?? {})),
-      catalog,
-      createdAt: now,
-      updatedAt: now,
-      title,
-      run: undefined!,
-    };
-    if (input.handoff) {
-      const { workflowId, version, input: port, output } = input.handoff;
-      const target = item(catalog, 'workflows', workflowId);
-      const shape = endpoints(target.value.graph);
-      if (
-        target.version !== version ||
-        endpoints(graph).outputs[output] !== 'DesignSpec' ||
-        shape.inputs[port] !== 'DesignSpec' ||
-        Object.entries(shape.inputs).some(([k, t]) => k !== port && !t.endsWith('?'))
-      )
-        throw Error('INVALID_HANDOFF');
-      job.handoff = { workflowId, version, input: port, output };
-    }
-    const s = this.build(job);
-    s.rt.current();
-    const inputs = structuredClone(prepared ? prepared.input : (input.inputs ?? {}));
-    const fields = graph.nodes.find((n) => n.type === 'start')?.config.outputs as Record<string, string>;
-    for (const [name, type] of Object.entries(fields ?? {})) {
-      if (['RepositoryBase', 'TaskPlan'].includes(type.replace(/\?$/, '')) && inputs[name] != null)
-        throw Error('INTERNAL_PORT');
-      if (type.replace(/\?$/, '') === 'DesignSpec' && inputs[name] != null)
-        inputs[name] = this.documents.design(input.workspaceId, inputs[name] as Ref);
-      if (type.replace(/\?$/, '') === 'RequirementSpec' && inputs[name] != null) {
-        const doc = this.documents.read(input.workspaceId, inputs[name] as Ref);
-        if (doc.kind !== 'requirement') throw Error('INVALID_REQUIREMENT');
-        inputs[name] = doc.value;
-      }
-    }
-    job.run = s.engine.create(graph, inputs);
+    });
+    const session = this.build(job);
+    session.rt.current();
+    const inputs = resolveStartInputs(input, prepared, graph, job, {
+      design: (workspaceId, ref) => this.documents.design(workspaceId, ref),
+      readDocument: (workspaceId, ref) => this.documents.read(workspaceId, ref),
+    });
+    job.run = session.engine.create(graph, inputs);
     this.persist(job, 'run.created');
     this.db.afterCommit(() => {
-      this.live.set(job.run.id, s);
+      this.live.set(job.run.id, session);
       this.schedule(job.run.id);
     });
     return { ...summary(job), runId: job.run.id };
   }
   startProject(projectId: string, input: ProjectRunStart) {
-    const workspace = this.projects.ensureWorkspace(projectId).value;
-    const { catalog, protectedRoles } = this.projectCatalog(projectId);
-    const workflow = item(catalog, 'workflows', input.workflowId);
-    if (input.version != null && input.version !== workflow.version)
-      throw new Conflict('VERSION_CONFLICT', workflow.version);
-    const manifest = this.projects.manifest(projectId);
-    const prepared = applyAttachments(
-      prepareRun(
-        workflow.value.graph,
-        handlers(catalog, this.ext),
-        this.permissiveRecords(),
-        input.inputs ?? {},
-      ),
-      workspace,
-    );
-    const handoffRow = manifest.handoffs.find((handoff) => handoff.from === input.workflowId);
-    let handoff: Handoff | undefined;
-    if (handoffRow) {
-      const target = catalog.workflows.find((row) => row.id === handoffRow.to);
-      if (!target) throw Error('INVALID_HANDOFF');
-      handoff = {
-        workflowId: handoffRow.to,
-        version: target.version,
-        input: handoffRow.input,
-        output: handoffRow.output,
-      };
-    }
+    const { catalog, protectedRoles, prepared, handoff } = prepareProjectStart(projectId, input, {
+      projectCatalog: (id) => this.projectCatalog(id),
+      manifest: (id) => this.projects.manifest(id),
+      ensureWorkspace: (id) => this.projects.ensureWorkspace(id),
+      describe: (catalog) => handlers(catalog, this.ext),
+      records: this.permissiveRecords(),
+    });
     return this.start(
       {
         workflowId: input.workflowId,
@@ -593,566 +412,33 @@ export class Service {
       prepared,
     );
   }
-  private loadProjectRun(projectId: string, runId: string): { job: Job; version: number } {
+  private findProjectRun(
+    projectId: string,
+    runId: string,
+  ): { job: Job; version: number; live: boolean } | undefined {
     this.projects.locate(projectId);
     const row = this.db.load<Job>(runId);
-    let job: Job | undefined;
-    let version: number | undefined;
-    if (row && row.snapshot.workspaceId === projectId) {
-      job = row.snapshot;
-      version = row.version;
-    } else {
-      const file = this.projects.readRun(projectId, runId);
-      if (file && file.projectId === projectId) {
-        const snapshot = file.snapshot as Partial<Job> | null;
-        if (snapshot && typeof snapshot === 'object' && snapshot.workspaceId === projectId) {
-          job = snapshot as Job;
-          version = file.summary.version ?? job.version;
-        }
-      }
-    }
-    if (!job) throw Error('RUN_NOT_FOUND');
-    if (job.format !== format) throw Error('INCOMPATIBLE_CHECKPOINT');
-    return { job, version: version ?? job.version };
-  }
-  private rerunOptions(input: unknown, needsVersion: boolean) {
-    if (!input || typeof input !== 'object' || Array.isArray(input))
-      throw Error('INVALID_REQUEST');
-    const body = input as Record<string, unknown>;
-    if (typeof body.slotId !== 'string' || !body.slotId.trim()) throw Error('INVALID_REQUEST');
-    if (body.only !== undefined && typeof body.only !== 'boolean') throw Error('INVALID_REQUEST');
-    if (
-      body.inputs !== undefined &&
-      (!body.inputs || typeof body.inputs !== 'object' || Array.isArray(body.inputs))
-    )
-      throw Error('INVALID_INPUTS');
-    if (
-      needsVersion &&
-      (typeof body.expectedVersion !== 'number' ||
-        !Number.isSafeInteger(body.expectedVersion) ||
-        body.expectedVersion < 0)
-    )
-      throw Error('INVALID_VERSION');
-    return {
-      slotId: body.slotId.trim(),
-      only: body.only === true,
-      inputs: body.inputs === undefined ? {} : structuredClone(body.inputs as Values),
-      expectedVersion: body.expectedVersion as number | undefined,
-    };
-  }
-  private planRerun(
-    projectId: string,
-    job: Job,
-    slotId: string,
-    only: boolean,
-    overrides: Values,
-  ): RerunPlan {
-    const root = job.run.root;
-    const target = Object.values(root.slots).find((slot) => slot.id === slotId);
-    if (!target) {
-      if (root.history.some((slot) => slotInSubtree(slot, slotId)))
-        throw Error('UNSUPPORTED_FRAME');
-      if (Object.values(root.slots).some((slot) => slotInSubtree(slot, slotId)))
-        throw Error('SLOT_NOT_IN_ROOT');
-      throw Error('SLOT_NOT_FOUND');
-    }
-    const node = root.graph.nodes.find((item) => item.id === target.node);
-    if (!node) throw Error('UNSUPPORTED_FRAME');
-    if (node.type === 'memory') throw Error('RERUN_CONFIGURATION_NODE');
-    const label = nodeLabel(node);
-    const nodes = new Map(root.graph.nodes.map((item) => [item.id, item]));
-    const ordered = Object.values(root.slots);
-    const outgoing = new Map<string, string[]>();
-    const incoming = new Map<string, string[]>();
-    for (const edge of executionEdges(root.graph)) {
-      const from = edgeSource(edge),
-        to = edgeTarget(edge);
-      outgoing.set(from, [...(outgoing.get(from) ?? []), to]);
-      incoming.set(to, [...(incoming.get(to) ?? []), from]);
-    }
-    const descendants = reachable(target.node, outgoing);
-    const reset = only ? new Set([target.node]) : descendants;
-    const onlySkipped = only
-      ? new Set([...descendants].filter((id) => id !== target.node))
-      : new Set<string>();
-    const upstream = reachable(target.node, incoming);
-    upstream.delete(target.node);
-    const reusable = new Set<string>();
-    const converted = new Set<string>();
-    const skippedNodes = new Set<string>();
-    const active: Slot[] = [];
-    for (const slot of ordered) {
-      if (reset.has(slot.node)) continue;
-      if (onlySkipped.has(slot.node)) {
-        skippedNodes.add(slot.node);
-        continue;
-      }
-      if (REUSABLE_SLOT.has(slot.status)) {
-        reusable.add(slot.node);
-        continue;
-      }
-      if (CONVERTIBLE_SLOT.has(slot.status)) {
-        converted.add(slot.node);
-        skippedNodes.add(slot.node);
-        continue;
-      }
-      active.push(slot);
-    }
-    const issues: RerunPreviewIssue[] = [];
-    if (!terminal(job.run.status) && !active.length)
-      issues.push({
-        code: 'RUN_ACTIVE',
-        message: '原运行仍在执行或等待，请先结束或暂停后再重跑',
-      });
-    for (const slot of active)
-      issues.push({
-        code: 'RUN_ACTIVE',
-        message: `节点 ${slot.node} 仍处于 ${slot.status}，请先结束或暂停原运行后再重跑`,
-        node: slot.node,
-      });
-    const originalWorkspace = getWorkspace(job);
-    let currentWorkspace: Resource<Workspace> | undefined;
-    try {
-      currentWorkspace = this.library.current('workspaces', projectId);
-    } catch {
-      // The workspace grant may have been removed; reported below.
-    }
-    if (!currentWorkspace) {
-      issues.push({
-        code: 'WORKSPACE_REVOKED',
-        message: '当前工程工作区授权已失效，请重新授权后再重跑',
-      });
-    } else {
-      try {
-        const real = realpathSync(currentWorkspace.value.path);
-        if (real !== currentWorkspace.value.path)
-          issues.push({
-            code: 'WORKSPACE_REVOKED',
-            message: `工作区目录已变化：${currentWorkspace.value.path}；请重新授权工作区`,
-          });
-        else if (!statSync(real).isDirectory())
-          issues.push({
-            code: 'INVALID_DIRECTORY',
-            message: `工作区路径不是目录：${currentWorkspace.value.path}`,
-          });
-      } catch {
-        issues.push({
-          code: 'INVALID_DIRECTORY',
-          message: `工作区目录不存在或不可访问：${currentWorkspace.value.path}`,
-        });
-      }
-    }
-    let workflowCurrent: number | undefined;
-    try {
-      workflowCurrent = this.projects.workflow(projectId, job.workflowId).version;
-    } catch {
-      // A removed workflow is only a change hint; the original graph is still reused.
-    }
-    const changes: RerunPreview['changes'] = {
-      workflowVersion: {
-        original: job.workflowVersion,
-        ...(workflowCurrent !== undefined ? { current: workflowCurrent } : {}),
-        changed: workflowCurrent !== job.workflowVersion,
-      },
-    };
-    if (currentWorkspace) {
-      const current = currentWorkspace.value;
-      const workspaceChanged: string[] = [];
-      if (current.path !== originalWorkspace.path) workspaceChanged.push('path');
-      if (!sameJson(current.grants, originalWorkspace.grants)) workspaceChanged.push('grants');
-      const writeChanged = (current.write !== false) !== (originalWorkspace.write !== false);
-      if (writeChanged) workspaceChanged.push('write');
-      if (workspaceChanged.length) changes.workspace = workspaceChanged;
-      const grantChanges = new Set<string>();
-      for (const key of new Set([
-        ...Object.keys(originalWorkspace.grants),
-        ...Object.keys(current.grants),
-      ])) {
-        if ((originalWorkspace.grants[key] ?? 'deny') !== (current.grants[key] ?? 'deny'))
-          grantChanges.add(key);
-      }
-      if (writeChanged) grantChanges.add('write');
-      if (grantChanges.size) changes.grants = [...grantChanges].sort();
-    }
-    const registry = handlers(job.catalog, this.ext);
-    const targetShape = shape(node, registry);
-    const candidate: Values = {};
-    const sources = new Map<string, RerunPreviewInput['source']>();
-    if (target.input !== undefined) {
-      for (const [port, value] of Object.entries(structuredClone(target.input))) {
-        candidate[port] = value;
-        sources.set(port, 'original');
-      }
-    } else {
-      const constants = node.config.constants;
-      if (constants && typeof constants === 'object' && !Array.isArray(constants)) {
-        for (const [port, value] of Object.entries(constants as Values)) {
-          candidate[port] = structuredClone(value);
-          sources.set(port, 'constant');
-        }
-      }
-      for (const edge of root.graph.edges) {
-        if (edge.kind !== 'data' || edgeTarget(edge) !== node.id) continue;
-        const parent = root.slots[edgeSource(edge)];
-        if (!parent || reset.has(parent.node) || parent.status !== 'completed') continue;
-        if (edge.when !== undefined && parent.output?.result !== edge.when) continue;
-        if (edge.case !== undefined && parent.output?.result !== edge.case) continue;
-        if (!parent.output || !Object.hasOwn(parent.output, edge.from[1])) continue;
-        const port = edge.to[1];
-        candidate[port] = structuredClone(parent.output[edge.from[1]]);
-        sources.set(port, 'upstream');
-      }
-    }
-    for (const [port, value] of Object.entries(overrides)) {
-      if (value === undefined) {
-        delete candidate[port];
-        sources.delete(port);
-      } else {
-        candidate[port] = structuredClone(value);
-        sources.set(port, 'override');
-      }
-    }
-    const inputPorts: RerunPreviewInput[] = Object.entries(targetShape.inputs).map(
-      ([port, type]) => {
-        const supplied = Object.hasOwn(candidate, port) && candidate[port] !== undefined;
+    if (row && row.snapshot.workspaceId === projectId)
+      return { job: row.snapshot, version: row.version, live: true };
+    const file = this.projects.readRun(projectId, runId);
+    if (file && file.projectId === projectId) {
+      const snapshot = file.snapshot as Partial<Job> | null;
+      if (snapshot && typeof snapshot === 'object' && snapshot.workspaceId === projectId)
         return {
-          port,
-          type,
-          required: !type.endsWith('?'),
-          supplied,
-          ...(supplied && sources.has(port) ? { source: sources.get(port)! } : {}),
+          job: snapshot as Job,
+          version: file.summary.version ?? (snapshot as Job).version,
+          live: false,
         };
-      },
-    );
-    const missing = inputPorts
-      .filter((port) => port.required && !port.supplied)
-      .map((port) => port.port);
-    if (missing.length)
-      issues.push({
-        code: 'MISSING_INPUT',
-        message: `目标节点缺少必填输入：${missing.join('、')}；可在 inputs 中补充后重试`,
-        node: node.id,
-        ports: missing,
-      });
-    const records = this.ext.records ?? {};
-    const invalid: string[] = [];
-    const extra = Object.keys(candidate).filter((port) => !Object.hasOwn(targetShape.inputs, port));
-    if (extra.length) invalid.push('UNDECLARED_PORT ' + extra.join(', '));
-    for (const [port, type] of Object.entries(targetShape.inputs)) {
-      if (!Object.hasOwn(candidate, port) || candidate[port] === undefined) continue;
-      try {
-        checkValue(port, type, candidate[port], records);
-      } catch (error) {
-        invalid.push(error instanceof Error ? error.message : String(error));
-      }
     }
-    if (!missing.length && !extra.length) {
-      try {
-        checkValues(targetShape.inputs, candidate, false, records);
-      } catch (error) {
-        const message = error instanceof Error ? error.message : String(error);
-        if (!invalid.includes(message)) invalid.push(message);
-      }
-    }
-    if (invalid.length)
-      issues.push({ code: 'INVALID_INPUTS', message: invalid.join('; '), node: node.id });
-    const workspacePath = currentWorkspace?.value.path ?? originalWorkspace.path;
-    const missingFile = (value: unknown, nodeId: string, port: string, type: string) => {
-      if (typeof value !== 'string' || !value.trim()) return;
-      const kind = baseType(type);
-      if (kind !== 'File' && kind !== 'Directory') return;
-      const path = isAbsolute(value) ? value : resolve(workspacePath, value);
-      let readable = false;
-      try {
-        const real = realpathSync(path);
-        accessSync(real, fsConstants.R_OK);
-        statSync(real);
-        readable = true;
-      } catch {
-        // Missing or unreadable paths are reported below.
-      }
-      if (!readable)
-        issues.push({
-          code: 'MISSING_FILE',
-          message: `文件或目录不存在或不可读：${value}；可在 inputs 中覆盖目标输入，或改从上游节点重跑`,
-          node: nodeId,
-          port,
-          path: value,
-        });
-    };
-    for (const [port, type] of Object.entries(targetShape.inputs))
-      if (Object.hasOwn(candidate, port))
-        missingFile(candidate[port], node.id, port, type);
-    for (const slot of ordered) {
-      if (!reusable.has(slot.node)) continue;
-      const outputNode = nodes.get(slot.node);
-      if (!outputNode || !slot.output) continue;
-      for (const [port, type] of Object.entries(shape(outputNode, registry).outputs)) {
-        if (Object.hasOwn(slot.output, port))
-          missingFile(slot.output[port], slot.node, port, type);
-      }
-    }
-    const resetSlotRoot = new Map<string, string>();
-    const resetSlotActual = new Map<string, string>();
-    for (const slot of ordered) {
-      if (!reset.has(slot.node)) continue;
-      for (const item of slotSubtree(slot)) {
-        resetSlotRoot.set(item.id, slot.node);
-        resetSlotActual.set(item.id, item.node);
-      }
-    }
-    for (const slot of root.history) {
-      if (!reset.has(slot.node)) continue;
-      for (const item of slotSubtree(slot)) {
-        resetSlotRoot.set(item.id, slot.node);
-        resetSlotActual.set(item.id, item.node);
-      }
-    }
-    const preserved = new Set<string>();
-    for (const slot of ordered) {
-      if (reset.has(slot.node) || onlySkipped.has(slot.node)) continue;
-      if (reusable.has(slot.node))
-        for (const item of slotSubtree(slot)) preserved.add(item.id);
-      else if (converted.has(slot.node)) preserved.add(slot.id);
-    }
-    const unresolved: RerunPreviewOperation[] = [];
-    const repeated: RerunPreviewOperation[] = [];
-    const copiedOperations: Record<string, Operation> = {};
-    for (const operation of Object.values(job.operations)) {
-      const source =
-        typeof operation.source === 'string'
-          ? operation.source
-          : typeof operation.intent?.source === 'string'
-            ? operation.intent.source
-            : undefined;
-      if (!source) continue;
-      if (resetSlotRoot.has(source)) {
-        const rootNode = resetSlotRoot.get(source)!;
-        const sourceNode = resetSlotActual.get(source)!;
-        const entry: RerunPreviewOperation = {
-          id: operation.id,
-          kind: operation.kind,
-          node: rootNode,
-          ...(sourceNode !== rootNode ? { sourceNode } : {}),
-          status: operation.status,
-        };
-        if (operation.status === 'confirmed') repeated.push(entry);
-        else if (operation.status !== 'absent') {
-          unresolved.push(entry);
-          issues.push({
-            code: 'UNRESOLVED_OPERATION',
-            message: `外部操作 ${operation.id}（${operation.kind}）状态为 ${operation.status}，请先核对后再重跑`,
-            node: rootNode,
-            ...(sourceNode !== rootNode ? { sourceNode } : {}),
-            operation: operation.id,
-            kind: operation.kind,
-            status: operation.status,
-          });
-        }
-      } else if (preserved.has(source)) {
-        copiedOperations[operation.id] = structuredClone(operation);
-      }
-    }
-    for (const edge of root.graph.edges) {
-      if (edge.kind !== 'feedback') continue;
-      if (reset.has(edge.from) && !reset.has(edge.to))
-        issues.push({
-          code: 'FEEDBACK_PARTIAL_RERUN',
-          message: `反馈边 ${edge.from} → ${edge.to} 的源节点在重置集合内、目标节点不在；请改为从反馈环上游重跑或包含整环`,
-          node: edge.from,
-        });
-    }
-    const previewNode = (slot: Slot): RerunPreviewNode => {
-      const item = nodes.get(slot.node);
-      const itemLabel = nodeLabel(item);
-      return {
-        node: slot.node,
-        ...(itemLabel ? { label: itemLabel } : {}),
-        status: slot.status,
-      };
-    };
-    const preview: RerunPreview = {
-      projectId,
-      runId: job.run.id,
-      slotId: target.id,
-      node: node.id,
-      ...(label ? { label } : {}),
-      only,
-      reusable: ordered.filter((slot) => reusable.has(slot.node)).map(previewNode),
-      reset: ordered.filter((slot) => reset.has(slot.node)).map(previewNode),
-      skipped: ordered.filter((slot) => skippedNodes.has(slot.node)).map(previewNode),
-      upstream: ordered.filter((slot) => upstream.has(slot.node)).map(previewNode),
-      inputs: inputPorts,
-      input: structuredClone(candidate),
-      issues,
-      changes,
-      operations: { unresolved, repeated },
-      executable: issues.length === 0,
-    };
-    return {
-      job,
-      target,
-      node,
-      ...(label ? { label } : {}),
-      only,
-      reset,
-      reusable,
-      onlySkipped,
-      converted,
-      candidateInput: candidate,
-      ...(currentWorkspace ? { currentWorkspace } : {}),
-      copiedOperations,
-      preview,
-    };
+    return undefined;
   }
-  private rerunJob(plan: RerunPlan): Job {
-    const {
-      job,
-      target,
-      node,
-      label,
-      only,
-      reset,
-      reusable,
-      onlySkipped,
-      converted,
-      candidateInput,
-      currentWorkspace,
-      copiedOperations,
-    } = plan;
-    if (!currentWorkspace) throw Error('WORKSPACE_REVOKED');
-    const oldRoot = job.run.root;
-    const now = new Date().toISOString();
-    const slots: Record<string, Slot> = {};
-    for (const [key, slot] of Object.entries(oldRoot.slots)) {
-      if (reset.has(slot.node)) {
-        slots[key] = {
-          id: randomUUID(),
-          node: slot.node,
-          status: 'pending',
-          revision: 0,
-          round: 1,
-          state: {},
-          ...(slot.node === target.node ? { input: structuredClone(candidateInput) } : {}),
-        };
-      } else if (onlySkipped.has(slot.node)) {
-        slots[key] = {
-          id: randomUUID(),
-          node: slot.node,
-          status: 'skipped',
-          revision: 0,
-          round: 1,
-          state: {},
-        };
-      } else if (reusable.has(slot.node)) {
-        slots[key] = structuredClone(slot);
-      } else if (converted.has(slot.node)) {
-        const next = structuredClone(slot);
-        next.status = 'skipped';
-        delete next.waits;
-        delete next.child;
-        delete next.past;
-        slots[key] = next;
-      } else {
-        throw Error('RUN_ACTIVE');
-      }
-    }
-    const root: Frame = {
-      id: oldRoot.id,
-      graph: structuredClone(oldRoot.graph),
-      input: structuredClone(oldRoot.input),
-      slots,
-      history: [],
-      iteration: 0,
-      status: 'running',
-      ...(oldRoot.limit !== undefined ? { limit: oldRoot.limit } : {}),
-      ...(oldRoot.policy ? { policy: structuredClone(oldRoot.policy) } : {}),
-      ...(oldRoot.edits?.length ? { edits: structuredClone(oldRoot.edits) } : {}),
-    };
-    const run: Job['run'] = {
-      id: randomUUID(),
-      revision: 0,
-      root,
-      status: 'running',
-      feedbackLimit: job.run.feedbackLimit ?? 100,
-    };
-    const catalog = structuredClone(job.catalog);
-    const workspace = currentWorkspace;
-    const index = catalog.workspaces.findIndex((row) => row.id === job.workspaceId);
-    const refreshed: Resource<Workspace> = {
-      id: workspace.id,
-      version: workspace.version,
-      value: structuredClone(workspace.value),
-    };
-    if (index >= 0) catalog.workspaces[index] = refreshed;
-    else catalog.workspaces.push(refreshed);
-    const descriptor = label ?? node.id;
-    const suffix = only ? ' · 试跑「' + descriptor + '」' : ' · 从「' + descriptor + '」重跑';
-    const title = ((job.title || job.workflow.name || job.workflowId) + suffix).slice(0, 160);
-    const rerunOf: RerunOrigin = {
-      runId: job.run.id,
-      slotId: target.id,
-      node: node.id,
-      ...(label ? { label } : {}),
-      ...(only ? { only: true } : {}),
-    };
-    const newTarget = slots[node.id];
-    const entry: Trace = {
-      id: randomUUID(),
-      nodeInvocationId: newTarget.id,
-      time: now,
-      type: 'rerun.created',
-      detail: {
-        runId: job.run.id,
-        slotId: target.id,
-        newSlotId: newTarget.id,
-        node: node.id,
-        ...(label ? { label } : {}),
-        only,
-        reusable: plan.preview.reusable.map((item) => item.node),
-        reset: plan.preview.reset.map((item) => item.node),
-        skipped: plan.preview.skipped.map((item) => item.node),
-      },
-    };
-    return {
-      format: job.format,
-      workflowId: job.workflowId,
-      workflowVersion: job.workflowVersion,
-      workflow: structuredClone(job.workflow),
-      workspaceId: job.workspaceId,
-      version: 0,
-      seq: 0,
-      createdAt: now,
-      updatedAt: now,
-      run,
-      catalog,
-      interactions: {},
-      agents: {},
-      operations: structuredClone(copiedOperations),
-      trace: [entry],
-      title,
-      ...(job.startInputs !== undefined ? { startInputs: structuredClone(job.startInputs) } : {}),
-      ...(job.shellPolicy !== undefined ? { shellPolicy: job.shellPolicy } : {}),
-      ...(job.handoff !== undefined ? { handoff: structuredClone(job.handoff) } : {}),
-      rerunOf,
-    };
+  private loadProjectRun(projectId: string, runId: string): { job: Job; version: number } {
+    const found = this.findProjectRun(projectId, runId);
+    if (!found) throw Error('RUN_NOT_FOUND');
+    if (found.job.format !== format) throw Error('INCOMPATIBLE_CHECKPOINT');
+    return { job: found.job, version: found.version };
   }
-  rerunPreview(projectId: string, runId: string, input: RerunOptions): RerunPreview {
-    const options = this.rerunOptions(input, false);
-    const { job } = this.loadProjectRun(projectId, runId);
-    const plan = this.planRerun(projectId, job, options.slotId, options.only, options.inputs);
-    return this.filter.clean(plan.preview);
-  }
-  rerunFrom(projectId: string, runId: string, input: RerunRequest): Summary & { runId: string } {
-    const options = this.rerunOptions(input, true);
-    const { job, version } = this.loadProjectRun(projectId, runId);
-    if (options.expectedVersion !== version) throw new Conflict('VERSION_CONFLICT', version);
-    const plan = this.planRerun(projectId, job, options.slotId, options.only, options.inputs);
-    if (plan.preview.issues.length) {
-      const issue = plan.preview.issues[0];
-      throw Error(issue.code + (issue.message ? ': ' + issue.message : ''));
-    }
-    const next = this.rerunJob(plan);
+  private launchRun(next: Job) {
     const session = this.build(next);
     session.rt.current();
     session.engine.restore(next.run);
@@ -1162,6 +448,29 @@ export class Service {
       this.schedule(next.run.id);
     });
     return { ...summary(next), runId: next.run.id };
+  }
+  private rerunPlanDeps() {
+    return {
+      workspace: (projectId: string) => this.library.current('workspaces', projectId),
+      workflowVersion: (projectId: string, workflowId: string) =>
+        this.projects.workflow(projectId, workflowId).version,
+      describe: (catalog: Catalog) => handlers(catalog, this.ext),
+      records: this.ext.records,
+    };
+  }
+  rerunPreview(projectId: string, runId: string, input: RerunOptions): RerunPreview {
+    return previewRerun(projectId, runId, input, {
+      ...this.rerunPlanDeps(),
+      load: (projectId, runId) => this.loadProjectRun(projectId, runId),
+      clean: (value) => this.filter.clean(value),
+    });
+  }
+  rerunFrom(projectId: string, runId: string, input: RerunRequest): Summary & { runId: string } {
+    return executeRerun(projectId, runId, input, {
+      ...this.rerunPlanDeps(),
+      load: (projectId, runId) => this.loadProjectRun(projectId, runId),
+      launch: (job) => this.launchRun(job),
+    });
   }
   rerun(id: string, expected: number) {
     const job = this.load(id);
@@ -1222,93 +531,21 @@ export class Service {
     return { valid: true };
   }
   async testProvider(id: string, input: ProviderTest = {}): Promise<ProviderTestResult> {
-    const started = Date.now();
-    const provider = this.library.current('providers', id).value;
-    let model: ModelResource;
-    if (input?.modelId !== undefined) {
-      const modelId = input.modelId;
-      if (typeof modelId !== 'string' || !modelId.trim()) throw providerError('MODEL_NOT_FOUND');
-      const row = this.db.resource<ModelResource>('models', modelId);
-      if (!row || row.deleted) throw providerError('MODEL_NOT_FOUND ' + modelId);
-      if (row.value.providerId !== id) throw providerError('INVALID_MODEL');
-      model = row.value;
-    } else if (input?.model !== undefined) {
-      const candidate = input.model;
-      if (!candidate || typeof candidate !== 'object' || Array.isArray(candidate))
-        throw providerError('INVALID_MODEL');
-      if (candidate.providerId !== id) throw providerError('INVALID_MODEL');
-      model = candidate;
-    } else {
-      throw providerError('INVALID_MODEL');
-    }
-    let resolved: Model;
-    try {
-      resolved = resolveModel(model, provider);
-      validateModel(resolved);
-    } catch {
-      throw providerError('INVALID_MODEL');
-    }
-    const fixture = this.options.client;
-    const key = this.library.credential(id, provider);
-    if (!key) {
-      return {
-        ok: false,
-        code: 'MISSING_CREDENTIAL',
-        message: providerMessages.MISSING_CREDENTIAL,
-        requestSent: false,
-      };
-    }
-    let requestSent = false;
-    try {
-      const client = fixture ? fixture(resolved) : createClient(resolved, { apiKey: key });
-      requestSent = true;
-      const reply = await client.complete({
-        messages: [message('ping')],
-        maxOutput: Math.min(128, resolved.maxOutput),
-      });
-      const durationMs = Date.now() - started;
-      if (reply.status === 'completed') return { ok: true, message: '连接成功', requestSent, durationMs };
-      const code = classifyProviderCode(reply.code);
-      return {
-        ok: false,
-        code,
-        message: providerMessages[code] ?? providerMessages.PROVIDER_ERROR,
-        requestSent,
-        durationMs,
-      };
-    } catch (error) {
-      const code = classifyProviderFailure(error);
-      return {
-        ok: false,
-        code,
-        message: providerMessages[code] ?? providerMessages.PROVIDER_ERROR,
-        requestSent,
-        durationMs: Date.now() - started,
-      };
-    }
+    return runProviderTest(id, input, {
+      provider: (providerId) => this.library.current('providers', providerId).value,
+      model: (modelId) => {
+        const row = this.db.resource<ModelResource>('models', modelId);
+        return row && !row.deleted ? row.value : undefined;
+      },
+      credential: (providerId, provider) => this.library.credential(providerId, provider),
+      client: this.options.client,
+    });
   }
   previewPrompt(projectId: string, input: PromptPreviewRequest) {
-    const catalog = this.projects.catalog(projectId);
-    const { defaultModelId } = this.projects.manifest(projectId);
-    const preview = promptPreview(input, (draft, config) => {
-      const definition = config
-        ? nodeDefinition(catalog, { ...config, template: undefined, version: undefined, definition: draft })
-        : draft;
-      return { definition, model: modelFor(catalog, { ...definition, model: definition.model || defaultModelId }) };
+    return buildPromptPreview(projectId, input, {
+      catalog: (id) => this.projects.catalog(id),
+      defaultModelId: (id) => this.projects.manifest(id).defaultModelId,
     });
-    const workspace = catalog.workspaces.find(({ id }) => id === projectId)?.value;
-    if (workspace) {
-      for (const { name } of preview.tools) {
-        if (!builtins.includes(name)) continue;
-        const policy =
-          workspace.write === false && (name === 'write_file' || name === 'apply_patch')
-            ? 'deny'
-            : workspace.grants[name] ?? 'deny';
-        if (policy === 'deny') preview.warnings.push(name + ' 当前被工程策略禁止。');
-        if (policy === 'ask') preview.warnings.push(name + ' 当前需要工程授权确认。');
-      }
-    }
-    return preview;
   }
   private schedule(id: string) {
     if (this.stopping) return;
@@ -1354,37 +591,51 @@ export class Service {
     await this.documents.idle();
   }
   snapshot(id: string) {
-    const job = this.load(id);
-    const view = snapshot(job);
-    const workspace = this.db.resource<Workspace>('workspaces', job.workspaceId);
-    const mode =
-      !workspace || workspace.deleted || workspace.value.path !== view.workspace.path
-        ? 'deny'
-        : (workspace.value.grants.shell ?? 'ask');
-    const override = job.shellPolicy ?? 'workspace';
-    view.shell = {
-      override,
-      effective: !terminal(job.run.status) && mode !== 'deny' && override !== 'workspace' ? override : mode,
-    };
-    view.artifacts = this.db.list<Values>('artifacts').filter((a) => a.value.runId === id);
-    return this.filter.clean(view);
+    return runSnapshot(id, {
+      load: (runId) => this.load(runId),
+      workspace: (workspaceId) => this.db.resource<Workspace>('workspaces', workspaceId),
+      artifacts: () => this.db.list<Values>('artifacts'),
+      clean: (value) => this.filter.clean(value),
+    });
   }
   trace(id: string, after = 0, limit = 100, slot?: string, invocation?: string, evidenceRef?: string) {
-    const all = trace(this.load(id)).filter(
-      (r) =>
-        (!slot || r.nodeInvocationId === slot) &&
-        (!evidenceRef ||
-          ((r.detail as Values)?.tools as Values[] | undefined)?.some(
-            (t) => t.evidenceRef === evidenceRef,
-          )) &&
-        (!invocation || r.id === invocation || (r.detail as Values)?.invocationId === invocation),
-    );
-    const entries = all.slice(after, after + limit);
-    return this.filter.clean({
-      entries,
-      more: after + entries.length < all.length,
-      next: after + entries.length,
+    return runTrace(id, after, limit, slot, invocation, evidenceRef, {
+      load: (runId) => this.load(runId),
+      clean: (value) => this.filter.clean(value),
     });
+  }
+  /** Project run detail: live database snapshot first, otherwise the project mirror file. */
+  projectRunView(projectId: string, runId: string) {
+    return queryProjectRunView(projectId, runId, {
+      findProjectRun: (project, run) => this.findProjectRun(project, run),
+      snapshot: (id) => this.snapshot(id),
+    });
+  }
+  /** Trace of a live project run or a mirror-only historical run. */
+  projectRunTrace(
+    projectId: string,
+    runId: string,
+    after = 0,
+    limit = 100,
+    node?: string,
+    invocation?: string,
+    evidenceRef?: string,
+  ) {
+    return queryProjectRunTrace(projectId, runId, after, limit, node, invocation, evidenceRef, {
+      findProjectRun: (project, run) => this.findProjectRun(project, run),
+      trace: (id, after, limit, node, invocation, evidenceRef) =>
+        this.trace(id, after, limit, node, invocation, evidenceRef),
+      clean: (value) => this.filter.clean(value),
+    });
+  }
+  removeProjectRun(projectId: string, runId: string) {
+    this.projects.locate(projectId);
+    const row = this.db.load<Job>(runId);
+    if (row && row.snapshot.workspaceId === projectId) return this.remove(runId, row.version);
+    const file = this.projects.readRun(projectId, runId);
+    if (!file) throw Error('RUN_NOT_FOUND');
+    this.projects.removeRunFile(projectId, runId);
+    return { id: runId, deleted: true };
   }
   // A command can touch a live slot while an independent branch is awaiting I/O.
   // Restore the same objects on rollback so that those pending callbacks keep valid references.
@@ -1408,11 +659,10 @@ export class Service {
     });
   }
   control(id: string, expected: number, action: 'pause' | 'resume' | 'cancel') {
-    return this.change(id, ({ job, engine }) => {
-      if (job.version !== expected) throw new Conflict('VERSION_CONFLICT', job.version);
-      engine.command(job.run, action);
-      this.db.afterCommit(() => this.schedule(id));
-      return summary(job);
+    return controlCommand(id, expected, action, {
+      change: (runId, fn) => this.change(runId, fn),
+      afterCommit: (fn) => this.db.afterCommit(fn),
+      schedule: (runId) => this.schedule(runId),
     });
   }
   workspacePolicyChanged(id: string) {
@@ -1424,124 +674,33 @@ export class Service {
     });
   }
   setShellPolicy(id: string, expected: number, mode: ShellPolicy) {
-    return this.change(id, ({ job, rt }) => {
-      if (job.version !== expected) throw new Conflict('VERSION_CONFLICT', job.version);
-      if (!['ask', 'allow', 'workspace'].includes(mode)) throw Error('INVALID_SHELL_POLICY');
-      if (terminal(job.run.status) || job.run.status === 'cancelling') throw Error('RUN_TERMINAL');
-      if (mode === 'allow' && rt.current().grants.shell === 'deny') throw Error('SHELL_FORBIDDEN');
-      job.shellPolicy = mode;
-      this.persist(job, 'run.updated');
-      return { ...summary(job), shell: rt.shellPolicy() };
+    return setShellPolicyCommand(id, expected, mode, {
+      change: (runId, fn) => this.change(runId, fn),
+      persist: (job, event) => this.persist(job, event),
     });
   }
   answer(id: string, expected: number, answer: Answer, draft = false, decision?: ShellDecision) {
-    const runId = this.db.lookup('interaction', id);
-    if (!runId) throw Error('INTERACTION_NOT_FOUND');
-    return this.change(runId, ({ job, engine, rt }) => {
-      const item = job.interactions[id];
-      if (
-        !item ||
-        item.status !== 'Pending' ||
-        item.revision !== expected ||
-        terminal(job.run.status) ||
-        job.run.status === 'cancelling'
-      )
-        throw new Conflict('INTERACTION_CONFLICT', item?.revision);
-      const slot = allSlots(job).find((s) => s.id === item.source);
-      const frame = [...frames(job.run.root)].find((f) => slots(f).includes(slot!));
-      if (
-        !slot ||
-        !frame ||
-        frame.status !== 'running' ||
-        (frame.draining && !frame.draining.includes(slot.node)) ||
-        slot.status !== 'waiting' ||
-        !slot.waits?.includes(id)
-      )
-        throw new Conflict('STALE_INTERACTION');
-      if (decision !== undefined) {
-        if (
-          draft ||
-          item.kind !== 'shell_approval' ||
-          !['approve', 'reject', 'approve_run'].includes(decision)
-        )
-          throw Error('INVALID_SHELL_DECISION');
-        if (decision !== 'reject' && rt.current().grants.shell === 'deny') throw Error('SHELL_FORBIDDEN');
-        const question = item.questions[0];
-        const option = question.options.find((o) => o.label === (decision === 'reject' ? '拒绝' : '允许'))!;
-        answer = { [question.id]: { selected: [option.id] } };
-        if (decision === 'approve_run') job.shellPolicy = 'allow';
-      } else if (item.kind === 'shell_approval') throw Error('SHELL_DECISION_REQUIRED');
-      if (item.kind === 'model_interrupted' && item.questions[1]) {
-        const raw = answer?.[item.questions[1].id]?.text?.trim();
-        const maximum = Number((item.details as Values)?.maxOutput);
-        if (raw && (!/^\d+$/.test(raw) || Number(raw) < 1 || Number(raw) > maximum))
-          throw Error('INVALID_OUTPUT_LIMIT 1-' + maximum);
-      }
-      submit(item, expected, answer, draft);
-      if (!draft) {
-        if (item.kind === 'feedback_limit' && consume(item)[0][0] === '终止')
-          engine.command(job.run, 'cancel');
-        else engine.wake(job.run, id);
-      }
-      this.persist(job, draft ? 'interaction.draft' : 'interaction.answered', slot);
-      if (!draft) this.db.afterCommit(() => this.schedule(runId));
-      return this.filter.clean(item);
+    return answerCommand(id, expected, answer, draft, decision, {
+      change: (runId, fn) => this.change(runId, fn),
+      lookupInteraction: (interactionId) => this.db.lookup('interaction', interactionId),
+      persist: (job, event, slot) => this.persist(job, event, slot),
+      afterCommit: (fn) => this.db.afterCommit(fn),
+      schedule: (runId) => this.schedule(runId),
+      clean: (value) => this.filter.clean(value),
     });
   }
   async prepareReconciliation(id: string, opId: string, expected: number, remark?: unknown) {
-    const job = this.load(id);
-    const op = job.operations[opId];
-    if (!op || op.version !== expected || !canReconcile(job, op)) throw new Conflict('INVALID_STATE');
-    if (remark !== undefined && (typeof remark !== 'string' || remark.length > 4096))
-      throw Error('INVALID_REMARK');
-    const note = typeof remark === 'string' ? this.filter.text(remark.trim()) : '';
-    const ws = this.library.current('workspaces', job.workspaceId);
-    const current = new Runtime(job, this.config).current();
-    let proof: Finished | undefined;
-    try {
-      if (op.kind === 'git') {
-        const result = await inspectGit(op.intent, current.path);
-        if (result) proof = ok(result);
-      } else if (op.kind === 'files' && op.cwd && op.cwd !== current.path) {
-        const creation = Object.values(job.operations).find(
-          (x) =>
-            x.kind === 'git' &&
-            x.status === 'confirmed' &&
-            x.intent.step === 'create' &&
-            (x.intent.tree as Tree)?.path === op.cwd,
-        );
-        const tree = creation?.intent.tree as Tree | undefined;
-        if (tree && tree.repo.root === current.path) {
-          await verifyTree(tree);
-          proof = evidence(op, { ...current, path: tree.path });
-        }
-      } else proof = evidence(op, current);
-    } catch {
-      // Missing or replaced worktrees cannot supply evidence.
-    }
-    return () =>
-      this.change(id, ({ job, rt }) => {
-        const next = structuredClone(job.operations[opId]);
-        if (!next || next.version !== expected || !canReconcile(job, next))
-          throw new Conflict('INVALID_STATE');
-        if (this.library.current('workspaces', job.workspaceId).version !== ws.version)
-          throw new Conflict('VERSION_CONFLICT');
-        rt.current();
-        if (!proof && !note) throw Error('INSUFFICIENT_EVIDENCE');
-        if (note) (next.remarks ??= []).push(note);
-        if (proof) {
-          next.status =
-            proof.status === 'success' ? 'confirmed' : proof.code === 'NOT_APPLIED' ? 'absent' : 'partial';
-          next.evidence = proof;
-          if (next.kind === 'files' && Array.isArray(next.intent.paths))
-            this.db.afterCommit(() => this.config.locks.clear(next.intent.paths as string[]));
-        }
-        next.version++;
-        job.operations[opId] = next;
-        this.persist(job, 'operation.reconciled');
-        if (terminal(job.run.status)) this.db.afterCommit(() => this.live.delete(id));
-        return { ...next, canReconcile: canReconcile(job, next) };
-      });
+    return prepareReconciliationCommand(id, opId, expected, remark, {
+      load: (runId) => this.load(runId),
+      sanitize: (text) => this.filter.text(text),
+      workspace: (workspaceId) => this.library.current('workspaces', workspaceId),
+      current: (job) => new Runtime(job, this.config).current(),
+      afterCommit: (fn) => this.db.afterCommit(fn),
+      clearLocks: (paths) => this.config.locks.clear(paths),
+      liveDelete: (runId) => this.live.delete(runId),
+      change: (runId, fn) => this.change(runId, fn),
+      persist: (job, event) => this.persist(job, event),
+    });
   }
   saveRunModule(
     projectId: string,
@@ -1555,15 +714,9 @@ export class Service {
       throw Error('INVALID_RESOURCE');
     if (input.nodeInvocationId !== undefined && typeof input.nodeInvocationId !== 'string')
       throw Error('INVALID_REQUEST');
-    this.projects.locate(projectId);
-    const row = this.db.load<Job>(runId);
-    let job: Job | undefined;
-    if (row && row.snapshot.workspaceId === projectId) job = row.snapshot;
-    else {
-      const file = this.projects.readRun(projectId, runId);
-      if (file && file.projectId === projectId) job = file.snapshot as Job;
-    }
-    if (!job) throw Error('RUN_NOT_FOUND');
+    const found = this.findProjectRun(projectId, runId);
+    if (!found) throw Error('RUN_NOT_FOUND');
+    const job = found.job;
     const invocationId =
       typeof input.nodeInvocationId === 'string' ? input.nodeInvocationId.trim() : '';
     let graph: Graph;

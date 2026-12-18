@@ -13,7 +13,8 @@ import { join, resolve } from 'node:path';
 import { tmpdir } from 'node:os';
 import { once } from 'node:events';
 import { fileURLToPath } from 'node:url';
-import { Service, createHttp } from '@weave/core';
+import { Service } from '@weave/core';
+import { createHttp } from '@weave/http';
 import type { Values } from '@weave/core/public';
 import { repositoryFixture } from '../fixtures/git';
 
@@ -133,8 +134,9 @@ test('readRunAnywhere 校验外部工程清单并忽略非法、伪造与跨工�
   const found = service.projects.readRunAnywhere(runId);
   assert.ok(found);
   assert.equal(found.projectId, project.id);
-  assert.equal(found.job.run.id, runId);
-  assert.equal(found.job.workspaceId, project.id);
+  const mirror = found.snapshot as { run: { id: string }; workspaceId: string };
+  assert.equal(mirror.run.id, runId);
+  assert.equal(mirror.workspaceId, project.id);
 
   const otherDir = join(root, 'other');
   mkdirSync(otherDir, { recursive: true });
@@ -202,7 +204,7 @@ test('readRunAnywhere 校验外部工程清单并忽略非法、伪造与跨工�
   assert.equal(service.projects.readRunAnywhere('ghost-run'), undefined);
   const still = service.projects.readRunAnywhere(runId);
   assert.equal(still?.projectId, project.id);
-  assert.equal(still?.job.run.id, runId);
+  assert.equal((still?.snapshot as { run: { id: string } }).run.id, runId);
 });
 
 test('无数据库记录的历史运行可通过交付接口读取差异、文件、下载、预览并按确认应用', async (t) => {

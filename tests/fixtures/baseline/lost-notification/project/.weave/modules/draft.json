@@ -1,0 +1,69 @@
+{
+  "format": "weave.resource/1",
+  "kind": "module",
+  "id": "draft",
+  "name": "草稿模块",
+  "versions": [
+    {
+      "version": 1,
+      "createdAt": "2026-12-18T14:50:56.747Z",
+      "value": {
+        "name": "草稿模块",
+        "description": "给任务加上草稿前缀",
+        "graph": {
+          "nodes": [
+            {
+              "id": "in",
+              "type": "start",
+              "config": {
+                "outputs": {
+                  "task": "String"
+                }
+              }
+            },
+            {
+              "id": "draft",
+              "type": "template",
+              "config": {
+                "template": "草稿：{{task}}"
+              }
+            },
+            {
+              "id": "out",
+              "type": "end",
+              "config": {
+                "inputs": {
+                  "text": "String"
+                }
+              }
+            }
+          ],
+          "edges": [
+            {
+              "kind": "data",
+              "from": [
+                "in",
+                "task"
+              ],
+              "to": [
+                "draft",
+                "task"
+              ]
+            },
+            {
+              "kind": "data",
+              "from": [
+                "draft",
+                "text"
+              ],
+              "to": [
+                "out",
+                "text"
+              ]
+            }
+          ]
+        }
+      }
+    }
+  ]
+}

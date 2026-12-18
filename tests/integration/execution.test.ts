@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { writeFileSync, existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { createHttp } from '@weave/core';
+import { createHttp } from '@weave/http';
 import { repositoryFixture } from '../fixtures/git';
 import { environment, candidate, design, review, reply } from '../fixtures/business';
 import { executionModel } from '../fixtures/execution';

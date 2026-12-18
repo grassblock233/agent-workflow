@@ -1,4 +1,4 @@
-import type { PublicFrame } from '@weave/core/public';
+import type { PublicFrame } from '@weave/contracts';
 import type { NodeCatalog } from '../api/index';
 import { status } from '../api/index';
 import { layerPath } from '../shared/frames';

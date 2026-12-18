@@ -53,6 +53,7 @@ try {
 | --- | --- |
 | `publish(collection, id, expected, value, deleted?)` | 首次发布传版本 0，后续发布校验当前版本。删除写入新版本的墓碑 |
 | `resource(collection, id, version?)`、`list(collection)` | 查询指定或最新版本，列表仅含最新未删除资源 |
+| `hasRun(id)` | 只检查运行记录是否存在，无需解析快照 |
 | `save(write)`、`load(id)` | 保存完整运行快照与恢复位置，返回新版本和事件。读取时返回最新状态 |
 | `runs()`、`ready()` | 分别读取摘要和待调度位置。`ready()` 不领取任务 |
 | `lookup(category, id)` | 按交互或外部操作标识查所属运行 |
@@ -149,7 +150,7 @@ sequenceDiagram
 <a id="further-exploration"></a>
 ## 进一步探索
 
-- [Core](../core/README.md)维护检查点兼容性、重启扫描、答复资格、历史补证和受审交付。
+- [Core](../core/README.md)维护检查点兼容性、重启扫描、答复资格、历史补证。[Delivery](../delivery/README.md) 负责受审交付。
 - [Agent](../agent-node/README.md)管理实例、调用与批次。[上下文](../context/README.md)维护生效摘要和注入进度。
 - [业务模块](../workflow-modules/README.md)区分编排版本、任务工作树与交付证据。[日志包](../log/README.md)独立处理诊断文件。
 

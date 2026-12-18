@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import type { PromptPreview as Preview, PromptPreviewRequest } from '@weave/core/public';
+import type { PromptPreview as Preview, PromptPreviewRequest } from '@weave/contracts';
 import { request } from '../api/index';
 
 const sources = {

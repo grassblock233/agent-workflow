@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from 'react';
-import type { Operation, Values } from '@weave/core/public';
+import type { Operation, Values } from '@weave/contracts';
 import { request, toText } from '../api/index';
 import { Delivery } from '../delivery/Delivery';
 import { simpleError } from '../projects/logic';

@@ -1,5 +1,5 @@
 import { useRef, useState, type RefObject } from 'react';
-import type { Catalog, ProjectModule, Resource, Workflow } from '@weave/core/public';
+import type { Catalog, ProjectModule, Resource, Workflow } from '@weave/contracts';
 import type { LibraryReference } from '../api/library';
 import { projects } from '../api/projects';
 import type { NodeCatalog } from '../api/index';

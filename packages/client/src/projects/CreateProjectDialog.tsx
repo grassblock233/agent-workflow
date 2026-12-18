@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent, type RefObject } from 'react';
-import type { ModelResource, ProjectInfo, ProjectTemplateSummary, Resource } from '@weave/core/public';
+import type { ModelResource, ProjectInfo, ProjectTemplateSummary, Resource } from '@weave/contracts';
 import { projects } from '../api/projects';
 import Icon from '../primitives/Icon';
 import DirectoryDialog from './DirectoryDialog';

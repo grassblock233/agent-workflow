@@ -64,7 +64,7 @@ await service.close();
 
 ### 动态 Agent 执行
 
-[Agent 执行模块](src/agent-execution/index.ts)在编排阶段以 `module:<节点槽 ID>` 作用域运行编排 Agent，通过 `deliver_task_document` 与 `deliver_execution_plan` 收集任务文档、总结和可执行子图；模块校验子图后生成执行前预览，经 `execution_preview` 交互确认再展开执行帧。成员管理工具由运行时按 `agentManage` 绑定到当前帧或模块作用域，图编辑工具按 `graphEdit` 绑定到当前子图；管理限制、嵌套深度、模型与工具约束由 [Core 运行时](../core/README.md#成员管理动态执行与图编辑)实现。子帧完成后交付任务文档、总结、最终图、出口结果、成员视图、全部作用域与图变更记录；`GET/POST` 运行接口之外，`POST /projects/:id/runs/:runId/save-module` 可把根图或节点槽子帧另存为工程模块。详见[Agent 执行说明](docs/agent-execution.md)。
+[Agent 执行模块](src/agent-execution/index.ts)在编排阶段以 `module:<节点槽 ID>` 作用域运行编排 Agent，通过 `deliver_task_document` 与 `deliver_execution_plan` 收集任务文档、总结和可执行子图；模块校验子图后生成执行前预览，经 `execution_preview` 交互确认再展开执行帧。成员管理工具由运行时按 `agentManage` 绑定到当前帧或模块作用域，图编辑工具按 `graphEdit` 绑定到当前子图；管理限制、嵌套深度、模型与工具约束由 [Runtime](../runtime/README.md)实现。子帧完成后交付任务文档、总结、最终图、出口结果、成员视图、全部作用域与图变更记录；`GET/POST` 运行接口之外，`POST /projects/:id/runs/:runId/save-module` 可把根图或节点槽子帧另存为工程模块。详见[Agent 执行说明](docs/agent-execution.md)。
 
 ### 需求和设计
 
@@ -74,7 +74,7 @@ await service.close();
 
 ### 规格目录与冲突处理
 
-[导出函数](src/shared/export.ts)与 Core 配合，在工作区 `.weave/specs/001-标题/` 下生成 `requirement.md`、`design.md` 和 `task.md`。执行和恢复都读取内部版本。修改导出文件不改变任务依赖或验收条件。
+[导出函数](src/shared/export.ts)与 [Delivery](../delivery/README.md) 配合，在工作区 `.weave/specs/001-标题/` 下生成 `requirement.md`、`design.md` 和 `task.md`。执行和恢复都读取内部版本。修改导出文件不改变任务依赖或验收条件。
 
 标准路径绑定目标代次和上次成功写入的摘要。写入前持有路径锁，先登记预期内容与原摘要。重开后若实际内容等于预期，直接登记成功。冲突时可选保留、覆盖或另存。覆盖再次核对用户决定时的内容，旧代次仅可另存。导出不会更改 `.gitignore` 或提交文件。
 
@@ -98,11 +98,11 @@ await service.close();
 
 ## 任务执行与独立审查
 
-仓库检查先于编排。缺少仓库或提交时，可通过 [Core](../core/README.md) 分别确认初始化和首次提交，也可自行处理后重查。有未提交改动时可选择现有 HEAD、自行整理后重查或取消。`confirm: false` 仅关闭逐版计划确认。任务子图的 `concurrency` 默认值为 4，仍受根运行并发限制。
+仓库检查先于编排。缺少仓库或提交时，可通过[仓库接口](../../docs/backend/api.md#10-仓库和受审文件)分别确认初始化和首次提交，也可自行处理后重查。有未提交改动时可选择现有 HEAD、自行整理后重查或取消。`confirm: false` 仅关闭逐版计划确认。任务子图的 `concurrency` 默认值为 4，仍受根运行并发限制。
 
 - 执行 Agent 绑定独立目录与实例。通过 `list_evidence` 查看成功的文件访问和已确认的前台命令，`submit_task_result` 逐条引用本调用的证据并列明全部实际变更。收集器核验工作树状态及提交。无修改记录受检 SHA。提交任务结果或阻塞后不再接受新的写入。
 - `report_blocker` 登记原因、受影响任务、进展和证据。业务阻塞冻结当前子图，独立且已启动的任务可完成收集。遇到待答时用户可等待或取消这些任务。重编排使用新实例并保留旧图，旧待办不能再驱动执行。复用需要显式提供 `reuse`，核验来源版本、交付物、验收条件、证据、实际依赖和提交。
-- 汇总角色处理前置或汇总冲突并调用 `submit_integration`。独立审查者查看候选 SHA，调用 `report_issue`、`submit_review`。只有在当前候选上逐项核验通过、无阻塞且分支仍指向受审 SHA 才能交付。返回的 `delivery` 包含独立分支、固定提交、逐任务检查、计划、审查和保留路径。宿主不向远端发送变更。交付后的[文件读取和快进](../core/README.md)由 Core 处理。
+- 汇总角色处理前置或汇总冲突并调用 `submit_integration`。独立审查者查看候选 SHA，调用 `report_issue`、`submit_review`。只有在当前候选上逐项核验通过、无阻塞且分支仍指向受审 SHA 才能交付。返回的 `delivery` 包含独立分支、固定提交、逐任务检查、计划、审查和保留路径。宿主不向远端发送变更。交付后的[文件读取和快进](../delivery/README.md)由 Delivery 处理。
 - 阻塞和审查退回共用 `repairs` 次自动重编排，默认 3。额度耗尽时每次同意只增加一次。用户在确认前要求修改会派生新版本，保留旧版并重新申请批准，不扣修复额度。
 
 ## 模型调用注意事项

@@ -1,5 +1,5 @@
 ---
-description: "组装本机应用服务，提供资源版本、运行命令、REST 接口和事件订阅。"
+description: "组装本机应用服务，提供资源版本、运行命令、运行快照与事件源。"
 kind: "package-reference"
 ---
 
@@ -7,7 +7,7 @@ kind: "package-reference"
 
 ## 概述
 
-本地应用的组合入口。`new Service(options)` 组装工程目录、工作区、版本库、SQLite、运行调度、实例与工具。`createHttp(service)` 返回 Express 应用。服务启动后调用 `recover()`，关闭时等待 `close()`。公开类型从 `@weave/core/public` 仅作类型导入。参考[集成用例](../../tests/integration/service.test.ts)和[工程测试](tests/projects.test.ts)。
+本地应用的组合入口。`new Service(options)` 组装工程目录、工作区、版本库、SQLite、运行调度与宿主适配；节点执行环境由 [@weave/runtime](../runtime/README.md) 提供。服务启动后调用 `recover()`，关闭时等待 `close()`。HTTP 应用、REST 路由与 SSE 传输由 [@weave/http](../http/README.md) 提供；Core 提供查询、命令、错误分类与事件源，不依赖 Express。公开类型由 [Contracts](../contracts/README.md) 定义，`@weave/core/public` 在兼容期转发这些类型并保留四个格式常量的值导出。参考[集成用例](../../tests/integration/service.test.ts)和[工程测试](tests/projects.test.ts)。
 
 ## 目录
 
@@ -27,51 +27,28 @@ kind: "package-reference"
 ## 使用本包
 
 ```ts
-import { createHttp, Service } from '@weave/core';
+import { Service } from '@weave/core';
 
 const service = new Service({ filename: ':memory:' });
 try {
   service.recover();
-  createHttp(service);
-  console.log(service.db.runs()); // 新内存库的运行列表为空
+  console.log(service.runSummaries()); // 新内存库的运行列表为空
 } finally {
   await service.close();
 }
 ```
 
-这个示例只创建内存服务和 HTTP 应用，不监听端口。完整的配置、模板装载和监听顺序见[服务入口](../../apps/server/src/index.ts)。在宿主中使用时，数据库和事件订阅由同一进程持有，浏览器离线不会暂停运行。
+这个示例只创建并恢复内存服务，不监听端口，也不需要 HTTP。需要本机接口时使用 [@weave/http](../http/README.md) 的 `createHttp(service)` 创建应用，完整配置、模板装载和监听顺序见[服务入口](../../apps/server/src/index.ts)。在宿主中使用时，数据库和事件源由同一进程持有，浏览器离线不会暂停运行。
 
 ## 工程目录与工程 API
 
-`Service` 在构造时创建 `Projects` 和 `LocalState`。`options.stateDir` 指定最近列表与凭据所在目录；省略时只在内存中保存，不写真实目录。`options.templates` 同时提供角色、内置工作流和 `templates/projects/` 下的工程模板。`Projects` 管理 `.weave/` 中的工程清单、当前工作流与版本化角色、运行镜像、模板复制和目录迁移；`LocalState` 管理 `recent.json` 与权限为 `0600` 的 `credentials.json`。工程文件格式与迁移规则见[工程与欢迎页](../../docs/guides/projects.md)。
+`Service` 在构造时创建 `Projects` 和 `LocalState`，二者由 [@weave/projects](../projects/README.md) 提供。`options.stateDir` 指定最近列表与凭据所在目录；省略时只在内存中保存，不写真实目录。`options.templates` 同时提供角色、内置工作流和 `templates/projects/` 下的工程模板。`Projects` 管理 `.weave/` 中的工程清单、当前工作流与版本化角色、运行镜像、模板复制和目录迁移；`LocalState` 管理 `recent.json` 与权限为 `0600` 的 `credentials.json`。运行快照、轨迹与删除由 `Service.projectRunView`、`projectRunTrace` 与 `removeProjectRun` 汇总实时记录和镜像文件。工程文件格式与迁移规则见[工程与欢迎页](../../docs/guides/projects.md)。
 
 每个工程以自身 ID 作为本机 `workspaces` 记录 ID，记录目录与工具授权。工程资源不进入 SQLite 资源表；`projects.catalog(projectId)` 把本机 providers、models、工作区、全局角色与工程文件中的工作流、角色合并成一次运行专用的目录，工程文件中的同 ID 资源优先。`startProject(projectId, {workflowId, version?, inputs, title?})` 在启动前用 `runInputs` 汇总顶层入口端口与 `input`、`file`、`directory` 节点，`prepareRun` 校验并注入本次输入节点值，`applyAttachments` 解析文件/目录路径并核对存在性、类型、读取权限与工作区授权，随后把核对后的真实路径写入运行副本和表单值，再以固定版本的图启动运行。原图和默认值不改；`startInputs` 保存表单实际值。`validateProject(projectId, graph, mode)` 在 `mode: 'run'` 时执行完整校验，在 `'draft'` 时允许缺少必填连接和不可达节点；保存工程工作流使用 draft，启动运行使用完整校验。
 
-工程路由由 `projectRoutes` 挂载，位于旧版命令路由之前。请求会话、CSRF、幂等键与错误格式沿用[本机 API](#本机-api)。主要路由如下：
+工程路由、仓库路由与旧版命令路由由 [@weave/http](../http/README.md#工程与仓库路由) 挂载；请求会话、CSRF、幂等键与错误格式见[本机 API](../http/README.md#本机-api)，错误分类与脱敏由本包的 `describeError` 提供。
 
-| 接口 | 约定 |
-| --- | --- |
-| `GET /project-templates` | 工程模板摘要：工作流、角色与运行前提 |
-| `GET /projects/recent`、`DELETE /projects/recent/:id` | 最近工程，删除记录不删除目录 |
-| `POST /projects`、`POST /projects/open` | 创建或打开工程。`open` 支持 `saveAs` 处理复制件 |
-| `GET /projects/:id`、`PUT /projects/:id`、`POST /projects/:id/close` | 工程信息、名称与默认模型、关闭 |
-| `GET /projects/:id/move-preview`、`POST /projects/:id/move` | 目录迁移预览与执行 |
-| `GET/POST /projects/:id/workflows`、`GET/PUT/DELETE /projects/:id/workflows/:id` | 当前工作流与布局 |
-| `GET /projects/:id/workflows/:id/form` | 运行表单字段，包含入口端口与公开输入节点 |
-| `POST /projects/:id/validate` | 整图校验；保存时由服务端做 draft 校验；传 `workflowId` 且 `mode:'run'` 时检查调用环 |
-| `GET/POST/PUT/DELETE /projects/:id/agents[/:id]` | 工程角色定义与版本 |
-| `GET/POST/PUT/DELETE /projects/:id/modules[/:id]` | 工程模块图与版本；新模块需要包含入口/出口的有效图，公开端口由 `endpoints` 推导 |
-| `GET /projects/:id/library/agents` | 合并工程、全局与内置角色，返回作用域、版本、引用位置和最新定义 |
-| `POST /projects/:id/library/agents/import`、`publish` | 从内置/全局复制到工程，或把工程角色发布到全局；处理 id、名称与版本冲突 |
-| `GET /projects/:id/library/agents/:id/references`、`POST .../remove` | 查看引用；被引用时要求替换角色或取消，替换后覆盖保存工作流 |
-| `GET /projects/:id/library/modules` | 内置与工程模块及工作流引用位置 |
-| `POST /providers/:id/test` | 向供应商发送一次最小模型请求并分类返回地址、认证、模型或能力问题 |
-| `GET /projects/:id/runs`、`POST /projects/:id/runs` | 工程运行列表与启动 |
-| `GET /projects/:id/runs/:runId`、`GET .../trace`、`DELETE .../:runId` | 快照、报告与历史删除；无本机数据库记录时读取 `.weave/runs/` |
-| `POST /projects/:id/runs/:runId/save-module` | 把根图或带子帧的节点槽当前图另存为工程模块，原工作流不变 |
-| `POST /projects/:id/runs/:runId/rerun-preview`、`POST .../rerun` | 局部重跑或单节点试跑的预览与执行；新运行带 `rerunOf` 来源，原运行不变 |
-
-运行检查点提交后，服务把最新 Job 与摘要写入 `.weave/runs/<runId>.json`；镜像写入失败只记日志，不中断运行。工程运行沿用 `/runs/:id/events`、运行控制和交互回答路由。`Service.start` 与 `validate` 仍接受显式目录参数，旧版工作区和模板接口保持原有行为。
+运行检查点提交后，服务按保存顺序将同一版本的快照与摘要写入 `.weave/runs/<runId>.json`；镜像写入失败只记日志，不中断运行。工程运行沿用 `/runs/:id/events`、运行控制和交互回答路由。`Service.start` 与 `validate` 仍接受显式目录参数，旧版工作区和模板接口保持原有行为。
 
 ### 资源库与连接测试
 
@@ -127,97 +104,13 @@ Agent 按连线授权获得 `memory_read` 或 `memory_write`。当相应操作�
 
 `control` 对整次运行发出暂停、继续或取消。`answer` 使用交互自身修订号，草稿只保存，正式回答登记继续资格。运行快照和事件在同一事务提交，调度以数据库为准。启动检查未终结运行、已保存回答和原调用，校验工作区、模型及检查点格式。写入意图先于文件操作落盘。只有意图时通过实际内容摘要核对，未知状态保留资源占用。
 
-`Runtime` 绑定当前工作目录和实例，处理工具权限、模型请求并发、用户交互与退出通知。宿主可通过 `extensions.modules` 注册业务处理器，`records` 增加端口记录校验器。`options.client` 可注入离线模型。移除扩展后自定义图仍可运行。
+执行环境由 [@weave/runtime](../runtime/README.md) 的 `Runtime` 提供，绑定当前工作目录和实例，处理工具权限、模型请求并发、用户交互与退出通知；Core 通过构造参数注入工作区、供应商与凭据查询、通知函数、并发限制、文件锁与停止信号。宿主可通过 `extensions.modules` 注册业务处理器，`records` 增加端口记录校验器。`options.client` 可注入离线模型。移除扩展后自定义图仍可运行。Core 根入口继续转发 `types` 函数与 `Extensions` 类型。
 
 ## 本机 API
 
-前缀 `/api/v1`。先访问 `GET /session` 获得 HttpOnly 会话 Cookie 和 CSRF 值。变更携带 `X-Weave-CSRF`、`Idempotency-Key` 和 JSON 正文。已有目标带 `expectedVersion`。同键重送需保持原载荷。版本冲突为 409。服务只允许本机来源，不应向公共网络代理。
+本机 REST 前缀 `/api/v1`、会话 Cookie、CSRF、来源限制、请求体上限、路由顺序、错误状态映射与 SSE 传输由 [@weave/http](../http/README.md#本机-api) 提供。Core 侧提供对应能力：`toolCatalog` 与 `nodeCatalog` 返回工具和节点目录，`resourceCollections`、`resourceRows` 与 `resourceItem` 读取资源版本，`runSummaries`、`artifacts` 与 `specifications` 提供查询，`legacyCommand` 处理旧版命令的回执、事务与 owner 绑定，`describeError` 输出脱敏后的错误分类、状态与当前版本。
 
-| 接口 | 约定 |
-| --- | --- |
-| `GET /node-types` | 返回节点种类、工具定义、模块表单、端口和条件运算符 |
-| `GET /directories` | 浏览本机目录。选择目录后另行绑定工作区 |
-| `GET /providers`、`/models`、`/workspaces`、`/agent-templates`、`/workflows` | 列当前目录，追加 ID 和可选 version 查指定版本 |
-| `POST /{集合}`、`DELETE /{集合}/:id` | 发布 `{value,id?,expectedVersion?}` 或写入删除标记 |
-| `PUT /providers/:id/credential`、`/workspaces/:id/grants` | 会话凭据和工作区授权，凭据不入库，不回传原值 |
-| `POST /workflows/validate` | 检查 `{graph}` 的嵌套结构、资源引用和端口 |
-| `POST /runs`、`GET /runs`、`GET /runs/:id` | 启动、查询历史和快照 |
-| `DELETE /runs/:id`、`POST /runs/:id/rerun` | 终态删除与失败重开，资格见快照 `actions` |
-| `PUT /runs/:id/shell-policy` | 运行级策略，参数和优先级见 [Shell 授权](../../docs/backend/api.md#9-shell-授权) |
-| `GET /workspaces/:id/git`、`POST /workspaces/:id/git` | 查看基线或确认初始化、首次提交，见[仓库接口](../../docs/backend/api.md#10-仓库和受审文件) |
-| `POST /runs/:id/pause`、`resume`、`cancel` | 返回已受理状态。最终结果以快照为准 |
-| `GET /runs/:id/graph`、`trace`、`events` | 展开图、调用分页和 SSE。trace 可带 node、after 和 limit |
-| `PUT /interactions/:id/draft`、`POST /interactions/:id/answer` | 普通问答用 answers，Shell 审批用 decision |
-| `GET /runs/:id/operations/:op`、`POST /runs/:id/operations/:op/reconcile` | 查效果和补证。不会重新执行原命令 |
-
-SSE 初次使用 `after`，重连优先 `Last-Event-ID`。持久事件有连续序号，`stream.delta`、`stream.gap`、`artifact.changed`、`workspace.policy` 和 `delivery.changed` 不更新游标。断线重连时要主动查询这些状态。游标越过持久事件高水位时收到 `snapshot.required`。慢连接的处理见[事件补读与背压](#事件补读与背压)。
-
-### 从启动到回答
-
-下图展示同一运行跨越两次浏览器连接的过程。图引擎通过宿主适配器保存进度。用户离开页面期间，服务仍可登记新的待办。
-
-```mermaid
-sequenceDiagram
-    participant U as 画布
-    participant C as 应用服务
-    participant W as 图引擎
-    participant D as 存储
-    U->>C: 提交模板版本、输入和资源绑定
-    C->>W: 校验并启动
-    W->>D: 保存运行和绑定版本
-    C-->>U: 返回运行标识
-    W->>D: 保存待回答问题和检查点
-    U->>C: 重新连接并查询运行
-    C->>D: 查询状态和未答问题
-    C-->>U: 返回当前快照
-    U->>C: 按交互标识提交回答
-    C->>W: 请求恢复对应分支
-```
-
-下面的工作流有一个名为 `task` 的文本输入。示例省略同源会话 Cookie。工作区、图版本和待办标识需替换为实际值。
-
-```http
-POST /api/v1/runs
-Idempotency-Key: start-17
-X-Weave-CSRF: <session-csrf>
-Content-Type: application/json
-
-{"workflowId":"custom-notes","version":4,"workspaceId":"ws-1","inputs":{"task":"核对标题规则"}}
-```
-
-使用返回的 `runId` 读取快照。假设待办 `i-42` 的 `revision` 为 3，问题 `q-1` 提供 `reject-empty` 选项。正式提交时使用新的命令键。
-
-```http
-POST /api/v1/interactions/i-42/answer
-Idempotency-Key: answer-42-1
-X-Weave-CSRF: <session-csrf>
-Content-Type: application/json
-
-{"expectedVersion":3,"answers":{"q-1":{"selected":["reject-empty"]}}}
-```
-
-同一回答重试时保持原键与载荷。另一个窗口以旧修订号提交不同回答时，重新读取当前待办。暂停时可以保存回答，解除暂停后才继续执行。其他命令的版本来源见[身份与版本](../../docs/backend/api.md#1-身份与版本)。
-
-### 事件补读与背压
-
-```mermaid
-sequenceDiagram
-    participant U as 浏览器
-    participant C as 本地服务
-    participant D as 运行存储
-    U->>C: 查询运行快照
-    C->>D: 同一读视图读取状态及事件高水位
-    C-->>U: 待答请求与 lastEventSeq 42
-    U->>C: 订阅序号 42 之后的事件
-    C-->>U: 补发 43，接续实时通知
-    U->>C: 提交回答，携带版本及幂等键
-    C->>D: 提交回答、恢复资格和事件
-    C-->>U: 44 interaction.answered
-```
-
-[事件发送器](src/events.ts)先登记订阅，再读取该运行的持久序号上限。每页最多补读 128 条，随后按顺序消费补读期间排队的通知。已发送的序号会被忽略，持久序号不连续时关闭连接。
-
-连接写入受阻或正在补读时，队列默认最多容纳 512 条通知，总字节上限为 2 MiB。超限时，持久事件导致断开，瞬时通知按调用记录缺口，恢复写入后发送 `stream.gap`。浏览器如何重建视图见[订阅和重连](../../docs/reference/browser-sync.md#3-运行断线与阅读位置)。
+事件源由 `Service.events` 持有：`publish` 广播持久事件与瞬时通知，`listen` 登记监听并返回取消订阅函数，`highWater` 与 `page` 提供高水位和分页读取，`close` 在关服时通知所有连接。取消订阅可重复调用。监听器同步抛错时，事件源移除该订阅并通知其关闭。发送或关闭失败时记录 `event.listener_failed`，其他订阅、镜像写入和运行调度继续执行。HTTP 连接、补读循环、队列与编码在 [@weave/http](../http/README.md#事件补读与背压) 实现。
 
 ## 内置目录
 
@@ -231,6 +124,8 @@ sequenceDiagram
 
 ## 受审交付
 
+受审仓库核验、受审文件读取与规格文档导出由 [@weave/delivery](../delivery/README.md) 提供，Core 注入数据库、当前工作区查询与受审结果读取，并在检查点事务内传入文档登记所需的值。
+
 下列相对路径均以 `/api/v1/runs/:id/delivery` 开头。只有已完成的根运行输出包含执行模块正式交付，且通过审查的候选 SHA、基线与仓库身份核验后，才能查看成果。文件读取使用 Git 对象，不依赖临时工作树或当前分支内容。
 
 | 方法与后缀 | 返回内容 |
@@ -243,7 +138,7 @@ sequenceDiagram
 | `GET /preview?path=…` | 受限 HTML 响应，见[文件约束](../../docs/backend/api.md#10-仓库和受审文件) |
 | `POST /apply` | 确认并尝试快进，见[命令字段与错误](../../docs/backend/api.md#11-应用到当前分支) |
 
-[仓库路由](src/repository-http.ts)对文件、差异和下载直接返回提交中的内容。交付文件不会经过诊断日志脱敏，分享前需自行核对内容。验证用例见[执行和交付](../../tests/integration/execution.test.ts)。
+[仓库路由](../http/src/repository-http.ts)对文件、差异和下载直接返回提交中的内容。交付文件不会经过诊断日志脱敏，分享前需自行核对内容。验证用例见[执行和交付](../../tests/integration/execution.test.ts)。
 
 ## 自动交接与公开快照
 
@@ -268,7 +163,7 @@ sequenceDiagram
 
 ## 命令失败
 
-回答、草稿、核对和控制命令在事务内登记内存回滚动作。回执写入失败时，恢复原运行版本、待办和节点状态，保留独立分支正在使用的对象。交接创建使用保存点，目标创建失败不会遗留调度通知或半份运行。事件补读和慢连接测试见[事件用例](tests/events.test.ts)。
+回答、草稿、核对和控制命令在事务内登记内存回滚动作。回执写入失败时，恢复原运行版本、待办和节点状态，保留独立分支正在使用的对象。交接创建使用保存点，目标创建失败不会遗留调度通知或半份运行。事件源测试见[事件用例](tests/events.test.ts)，补读与慢连接见 [HTTP 事件测试](../http/tests/events.test.ts)。
 
 ## 角色与授权
 

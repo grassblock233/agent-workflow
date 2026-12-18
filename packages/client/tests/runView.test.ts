@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import type { Edge, Graph, Node, PublicFrame, PublicSlot, Snapshot, Trace } from '@weave/core/public';
+import type { Edge, Graph, Node, PublicFrame, PublicSlot, Snapshot, Trace } from '@weave/contracts';
 import type { RunSnapshot } from '../src/run/types';
 import { RerunUpstreamList } from '../src/run/RerunDialog';
 import { TraceEntry } from '../src/run/RunTrace';

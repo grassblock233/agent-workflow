@@ -9,7 +9,7 @@ import type {
   RerunPreviewInput,
   RerunPreviewIssue,
   RerunPreviewOperation,
-} from '@weave/core/public';
+} from '@weave/contracts';
 import type { NodeCatalog } from '../api/index';
 
 export type {

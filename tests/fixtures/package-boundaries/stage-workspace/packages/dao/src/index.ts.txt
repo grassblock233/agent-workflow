@@ -1,0 +1,3 @@
+export type DaoThing = { id: string };
+export type Command = { key: string };
+export const daoThing = 1;
