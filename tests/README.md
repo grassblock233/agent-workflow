@@ -55,4 +55,4 @@ npm run check、npm run build、npm run verify-notes 与 [npm run test:e2e 的�
 | 批次 | 范围 | 结果 |
 | --- | --- | --- |
 | P1 | 新增 `@weave/contracts`；Core 原入口转发类型并保留四个格式常量的值导出；客户端改用 Contracts 导入类型 | `npm run check` 通过；`npm test` 292 项通过；`npm run verify-notes` 通过；`npm run build` 通过；五套浏览器回归通过。旧 `@weave/core/public` 与根入口常量仍可用，基线样本恢复通过，客户端产物未包含 Core、Express、SQLite 或文件系统实现 |
-| P2 | 工程文件、模板、本机状态、格式常量与 `Projects` 类迁入 `@weave/projects`；依赖收窄为 DAO、Workflow、Contracts、Agent Node 与注入接口；Core 统一运行快照、轨迹与删除 | `npm run check` 通过；`npm test` 317 项通过（含项目包 25 项）；`npm run verify-notes` 通过；`npm run build` 通过；五套浏览器回归通过。旧工程样本恢复、目录迁移、回执重放与只读历史通过 |
+| P2 | 工程文件、模板、本机状态、格式常量与 `Projects` 类迁入 `@weave/projects`；依赖收窄为 DAO、Workflow、Contracts、Agent Node 与注入接口；Core 统一运行快照、轨迹与删除 | `npm run check` 通过；`npm test` 333 项通过（含项目包 41 项）；`npm run verify-notes` 通过；`npm run build` 通过；五套浏览器回归通过。旧工程样本恢复、目录迁移、回执重放与只读历史通过 |
