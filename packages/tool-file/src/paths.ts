@@ -4,7 +4,6 @@ import { createHash } from 'node:crypto';
 export type FileAccess = {
   cwd: string;
   writable?: boolean;
-  roots?: { path: string; write: boolean }[];
   timeout?: number;
 };
 export function digest(value: string | Buffer) {
@@ -32,16 +31,8 @@ export async function target(access: FileAccess, path: string, write = false) {
   if (!path || path.includes('\0')) throw Error('INVALID_PATH');
   const absolute = resolve(access.cwd, path);
   const actual = await canonical(absolute);
-  const roots = await Promise.all(
-    [{ path: access.cwd, write: access.writable !== false }, ...(access.roots ?? [])].map(async (r) => ({
-      ...r,
-      path: await realpath(r.path),
-    })),
-  );
-  const matching = roots
-    .filter((r) => inside(r.path, actual))
-    .sort((a, b) => b.path.length - a.path.length);
-  if (!matching.length || (write && !matching[0].write)) throw Error('FORBIDDEN_PATH');
+  if (!inside(await realpath(access.cwd), actual) || (write && access.writable === false))
+    throw Error('FORBIDDEN_PATH');
   if (write && (actual.split(sep).includes('.git') || actual.split(sep).includes('.weave')))
     throw Error('PROTECTED_PATH');
   return actual;

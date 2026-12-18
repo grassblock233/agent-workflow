@@ -5,7 +5,6 @@ import type { NodeCatalog } from '../src/api/index';
 import {
   AGENT_TOOL_GROUPS,
   agentFormErrors,
-  agentTestInputFields,
   agentToForm,
   blankAgentForm,
   formatAgentDefaultValue,
@@ -395,30 +394,5 @@ test('表单校验：必填、重名、保留输出名、资源冲突、类型�
       contexts: [{ ...newContextRow('context-1'), name: 'task' }],
     }).join(' '),
     /上下文名称“task”与默认 task 输入同名/,
-  );
-});
-
-test('试运行输入字段与后端口匹配：无自定义输入时默认 task 必填', () => {
-  assert.deepEqual(agentTestInputFields({ name: '角色', systemPrompt: 'x' }), [
-    { name: 'task', type: 'String', required: true },
-  ]);
-  assert.deepEqual(
-    agentTestInputFields({
-      name: '角色',
-      systemPrompt: 'x',
-      inputs: [
-        { name: 'task', type: 'String' },
-        { name: 'count', type: 'Number', required: false },
-        { name: 'role', type: 'String', defaultValue: '审查者' },
-        { name: 'flag', type: 'Boolean', required: false },
-      ],
-      contexts: [{ name: 'project', access: 'read' }],
-    }),
-    [
-      { name: 'task', type: 'String', required: true },
-      { name: 'count', type: 'Number', required: false },
-      { name: 'role', type: 'String', required: false, defaultValue: '审查者' },
-      { name: 'flag', type: 'Boolean', required: false },
-    ],
   );
 });

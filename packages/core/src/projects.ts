@@ -503,9 +503,8 @@ export class Projects {
       if (!samePath) {
         // The old directory is gone (or no longer holds this project): the old authorization
         // cannot be reused for the new location.
-        const { roots: _roots, ...rest } = existing.value;
         const value: Workspace = {
-          ...rest,
+          write: existing.value.write,
           name: manifest.name,
           path,
           grants: { ...defaultGrants },
@@ -611,7 +610,7 @@ export class Projects {
       to,
       contents,
       kept: ['.weave.bak', '源目录 .weave 重命名为 .weave.bak（保留可恢复副本）', '源目录业务文件保持不变'],
-      requiresReauth: ['目录授权', '附加目录授权', '工具授权'],
+      requiresReauth: ['目录授权', '工具授权'],
       activeRuns: this.activeRuns(projectId),
       ...(target ? { target: { projectId: target.id, name: target.name, path: to } } : {}),
     };
@@ -664,9 +663,8 @@ export class Projects {
       }
       renameSync(weaveDir(from), backup);
       backupName = backup;
-      const { roots: _roots, ...rest } = ws.value;
       const value: Workspace = {
-        ...rest,
+        write: ws.value.write,
         name: manifest.name,
         path: to,
         grants: { ...defaultGrants },

@@ -32,7 +32,7 @@ import type {
 } from '@weave/core/public';
 import { request } from './index';
 import type { RunInputField, TracePage, TraceQuery } from '../run/types';
-import type { AgentDefinition, AgentTestRequest, AgentTestResult } from './library';
+import type { AgentDefinition } from './library';
 
 const base = 'projects';
 const project = (id: string) => base + '/' + encodeURIComponent(id);
@@ -148,9 +148,6 @@ export const projects = {
       'PUT',
       signal,
     ),
-  testAgent: (projectId: string, body: AgentTestRequest, signal?: AbortSignal) =>
-    // Trial runs can span several model steps; allow more time than ordinary requests.
-    request<AgentTestResult>(project(projectId) + '/agents/test', body, 'POST', signal, 180000),
   modules: (projectId: string, signal?: AbortSignal) =>
     request<Resource<ProjectModule>[]>(project(projectId) + '/modules', undefined, 'GET', signal),
   module: (projectId: string, moduleId: string, version?: number, signal?: AbortSignal) =>

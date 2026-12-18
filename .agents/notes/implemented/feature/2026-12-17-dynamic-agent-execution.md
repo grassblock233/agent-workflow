@@ -10,7 +10,7 @@ Status: implemented
 
 编排任务携带最小可执行图 graphExample，明确 config 和数据边端点格式。单靠工具说明时，模型会猜测节点字段并反复提交无效图。示例增加输入用量，仅作为格式参考，仍由引擎校验实际图。
 
-`AgentDefinition` 的 `agentManage` 与 `graphEdit` 是两项独立授权。运行时只在 Agent 运行于成员管理作用域或图编辑作用域时绑定对应工具；普通 Agent 的定义、端口和试运行不受影响。
+`AgentDefinition` 的 `agentManage` 与 `graphEdit` 是两项独立授权。运行时只在 Agent 运行于成员管理作用域或图编辑作用域时绑定对应工具；普通 Agent 的定义和端口不受影响。
 
 - 成员管理工具由 [@weave/tool-agent-manage](../../../../packages/tool-agent-manage/src/index.ts) 的 `agentTeam` 提供：`list_agents`、`create_agent`、`assign_agent`、`collect_agent`、`stop_agent`、`remove_agent`。授权、上限与生命周期由 [Core 运行时](../../../../packages/core/src/runtime.ts)实现。
 - 作用域键：根帧和普通子帧使用 `frameId`；模块编排使用 `module:<slotId>`；成员嵌套管理使用 `<parentScope>#<memberId>`。嵌套作用域的 owner 是成员实例，深度逐层减一，成员 ID 使用 Job 级递增序号 `M<n>`，在不同作用域中全局唯一。

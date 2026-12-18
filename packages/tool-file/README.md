@@ -49,7 +49,7 @@ for (const entry of step.entries) console.log(entry.call.id, entry.modelContent)
 
 ## 目录授权
 
-`access.cwd` 为相对路径基准，默认可写。设置 `writable: false` 可改为只读。通过 `roots: [{ path, write: false }]` 等形式补充授权根。实际路径同时落入多个根时，按最具体的根判断读写资格。路径权限、工具绑定和宿主审批分别生效。
+文件工具仅访问 `access.cwd` 及其子目录，相对路径以 `access.cwd` 为基准。默认可写，设置 `writable: false` 可改为只读。路径权限、工具绑定和宿主审批分别生效。
 
 [路径解析](src/paths.ts)对授权根和目标取真实路径。新文件沿父级查找最近存在的祖先，再拼回未创建的部分。失效链接返回 `BROKEN_LINK`，越界或向只读目录写入返回 `FORBIDDEN_PATH`。实际路径包含 `.git` 或 `.weave` 目录段时拒绝写入并返回 `PROTECTED_PATH`。移动操作同时检查来源和目标。
 

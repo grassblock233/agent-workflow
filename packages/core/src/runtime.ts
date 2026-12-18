@@ -245,14 +245,9 @@ export function evidence(op: Operation, workspace: Workspace): Finished | undefi
       return (e as NodeJS.ErrnoException).code === 'ENOENT' ? undefined : 'UNKNOWN';
     }
   };
-  const roots = [workspace.path, ...(workspace.roots?.map((r) => r.path) ?? [])];
+  const prefix = workspace.path + (process.platform === 'win32' ? '\\' : '/');
   const rows = changes.map((c) => {
-    if (
-      ![c.path, c.dest].every((p) =>
-        roots.some((root) => p.startsWith(root + (process.platform === 'win32' ? '\\' : '/'))),
-      )
-    )
-      return 'unknown';
+    if (!c.path.startsWith(prefix) || !c.dest.startsWith(prefix)) return 'unknown';
     const current = inspect(c.path),
       dest = inspect(c.dest);
     if (dest === c.after && (c.path === c.dest || current === undefined)) return 'changed';
@@ -1416,12 +1411,6 @@ export class Runtime {
   }
   private tools(ctx: Execution, cwd: string, agent?: Instance, extra: Tool[] = []) {
     const current = this.current();
-    const roots =
-      cwd !== this.ws.path
-        ? []
-        : this.ws.roots?.filter((r) =>
-            current.roots?.some((x) => x.path === r.path && (!r.write || x.write)),
-          );
     const key = agent?.id ?? ctx.slot.id;
     let shell = this.shells.get(key);
     if (!shell) {
@@ -1452,7 +1441,7 @@ export class Runtime {
       this.shells.set(key, shell);
     }
     const files = createFileTools(
-      { cwd, roots, writable: this.ws.write !== false && current.write !== false },
+      { cwd, writable: this.ws.write !== false && current.write !== false },
       this.config.locks,
     );
     return new Registry([...files, askUser(), ...shell.tools, ...extra]);
@@ -1479,7 +1468,7 @@ export class Runtime {
       )
     )
       return;
-    return evidence(op, { ...ws, path: cwd, roots: [] });
+    return evidence(op, { ...ws, path: cwd });
   }
   log(slot: Slot, type: string, detail: unknown) {
     this.job.trace.push({

@@ -274,7 +274,7 @@ test('HTTP：复制件冲突、另存为、目录迁移预览与执行', async (
   assert.equal(preview.to, targetDir);
   assert.deepEqual(preview.contents, ['agents', 'project.json', 'runs', 'workflows']);
   assert.ok(preview.kept.some((row: string) => row.includes('.weave.bak')));
-  assert.deepEqual(preview.requiresReauth, ['目录授权', '附加目录授权', '工具授权']);
+  assert.deepEqual(preview.requiresReauth, ['目录授权', '工具授权']);
   assert.equal(preview.activeRuns, 0);
   const current = await (await call('GET', `projects/${created.id}`)).json();
   const moved = await (

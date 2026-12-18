@@ -1,41 +1,22 @@
 import { chromium } from 'playwright';
 import { once } from 'node:events';
 import { resolve, join } from 'node:path';
-import {
-  existsSync,
-  mkdirSync,
-  mkdtempSync,
-  readFileSync,
-  readdirSync,
-  rmSync,
-  writeFileSync,
-} from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import assert from 'node:assert/strict';
 import express from 'express';
 import { Service, createHttp } from '@weave/core';
 import type { AgentDefinition } from '@weave/core/public';
-import { model, scripted, answer, call } from '../fixtures/model';
+import { model } from '../fixtures/model';
 
 const root = mkdtempSync(join(tmpdir(), 'Weave Agent 浏览器 '));
 mkdirSync(root, { recursive: true });
 const projectDir = join(root, 'Agent 工程');
 mkdirSync(projectDir);
-writeFileSync(join(projectDir, 'sample.txt'), 'one\ntwo\n');
-const transport = scripted(
-  answer(
-    '读取中',
-    call('read_file', { path: 'sample.txt' }),
-    call('write_file', { path: 'forged.txt', content: '不应写入' }),
-  ),
-  answer('审查完成', call('finish_task', { outputs: { verdict: { passed: true, issues: [] } } })),
-  answer('只有文本'),
-);
 const service = new Service({
   templates: resolve('templates'),
   filename: join(root, 'state.db'),
   stateDir: join(root, 'local'),
-  client: (m) => ({ ...transport.client, model: m }),
   defaults: {
     provider: { name: 'fixture', baseURL: model.baseURL, protocol: 'chat' },
     model: {
@@ -52,15 +33,6 @@ const project = service.projects.create({
   path: projectDir,
   templateId: 'blank',
 });
-const projectModel = service.library.publish('models', {
-  name: '工程默认模型',
-  providerId: 'default',
-  id: 'fixture-project',
-  window: model.window,
-  maxOutput: model.maxOutput,
-  outputCapability: model.maxOutput,
-});
-service.projects.update(project.id, { defaultModelId: projectModel.id });
 const app = createHttp(service);
 app.use(express.static(resolve('dist')));
 const server = app.listen(0, '127.0.0.1');
@@ -144,36 +116,6 @@ try {
   await editDialog.getByRole('button', { name: '取消', exact: true }).click();
   await editDialog.waitFor({ state: 'detached' });
 
-  // 卡片试运行：读文件成功、伪造写入被拒绝、提交命名输出。
-  await reopened.getByRole('button', { name: /^试运行$/ }).click();
-  const testDialog = p.getByRole('dialog', { name: '试运行 Agent' });
-  await testDialog.waitFor();
-  await testDialog.getByLabel('task', { exact: true }).fill('审查 sample.txt');
-  await testDialog.getByRole('button', { name: '开始试运行', exact: true }).click();
-  await testDialog.getByText('试运行通过', { exact: true }).waitFor();
-  const resultText = await testDialog.locator('.agent-test-result').innerText();
-  assert.match(resultText, /审查完成/);
-  assert.match(resultText, /verdict/);
-  assert.match(resultText, /TOOL_UNAVAILABLE/);
-  assert.match(resultText, /模型 fixture-project/);
-  assert.match(await testDialog.innerText(), /审查 sample\.txt/);
-  assert.equal(existsSync(join(projectDir, 'forged.txt')), false);
-  await testDialog.getByRole('button', { name: '关闭', exact: true }).click();
-  await testDialog.waitFor({ state: 'detached' });
-
-  // 缺必填输出：内置角色只返回文本，试运行显示缺项。
-  await builtin.getByRole('button', { name: /^试运行$/ }).click();
-  const missingDialog = p.getByRole('dialog', { name: '试运行 Agent' });
-  await missingDialog.waitFor();
-  await missingDialog.getByLabel('task', { exact: true }).fill('只检查不提交成果');
-  await missingDialog.getByRole('button', { name: '开始试运行', exact: true }).click();
-  await missingDialog.getByText('试运行未通过', { exact: true }).waitFor();
-  const missingText = await missingDialog.locator('.agent-test-result').innerText();
-  assert.match(missingText, /verdict/);
-  assert.match(missingText, /只有文本/);
-  await missingDialog.getByRole('button', { name: '关闭', exact: true }).click();
-  await missingDialog.waitFor({ state: 'detached' });
-
   // 工作流中的 Agent 节点使用角色的自定义端口：最终回复与命名成果分别连到不同结果节点。
   await p.goto(url + '/#project/' + project.id + '/workflow/main');
   await p.locator('.studio-shell').waitFor();
@@ -222,11 +164,8 @@ try {
   assert.ok(edges.some((edge) => edge.from[0] === agentId && edge.from[1] === 'text'));
   assert.ok(edges.some((edge) => edge.from[0] === agentId && edge.from[1] === 'verdict'));
 
-  // 试运行不写入项目运行记录。
-  assert.deepEqual(readdirSync(join(projectDir, '.weave', 'runs')), []);
-  assert.deepEqual(service.projects.runs(project.id), []);
   assert.deepEqual(errors, []);
-  console.log('通过：Agent 角色复制/编辑/重开、试运行工具与输出、缺项提示');
+  console.log('通过：Agent 角色复制、编辑、重开与命名输出连线');
 } catch (error) {
   console.error(errors, (await p.locator('body').innerText()).slice(0, 2000));
   throw error;

@@ -14,7 +14,6 @@ type Props = {
   models?: Resource<ModelResource>[];
   modelsError?: string;
   reloadModels: () => void;
-  initialTemplateId?: string;
   onClose: () => void;
   onCreated: (project: ProjectInfo) => void;
 };
@@ -27,7 +26,6 @@ export default function CreateProjectDialog({
   models,
   modelsError,
   reloadModels,
-  initialTemplateId,
   onClose,
   onCreated,
 }: Props) {
@@ -37,7 +35,7 @@ export default function CreateProjectDialog({
   const abort = useRef<AbortController | null>(null);
   const [name, setName] = useState('');
   const [path, setPath] = useState('');
-  const [templateId, setTemplateId] = useState<string | undefined>(initialTemplateId);
+  const [templateId, setTemplateId] = useState<string>();
   const [modelId, setModelId] = useState('');
   const [choosing, setChoosing] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -209,6 +207,9 @@ export default function CreateProjectDialog({
                       <span>
                         <strong>{template.name}</strong>
                         <small>{template.description}</small>
+                        <small className="proj-template-counts">
+                          {template.workflows.length} 个工作流 · {template.agents.length} 个角色
+                        </small>
                       </span>
                     </label>
                   ))}

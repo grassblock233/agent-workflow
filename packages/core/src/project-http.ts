@@ -115,11 +115,6 @@ export function projectRoutes(api: Router, service: Service) {
   );
 
   api.get('/projects/:id/agents', (req, res) => send(res, projects.agents(String(req.params.id))));
-  api.post('/projects/:id/agents/test', async (req, res) => {
-    const body = req.body ?? {};
-    if (!body || typeof body !== 'object' || Array.isArray(body)) throw Error('INVALID_AGENT_TEST');
-    send(res, await service.testAgent(String(req.params.id), body));
-  });
   api.get('/projects/:id/agents/:agentId', (req, res) =>
     send(
       res,

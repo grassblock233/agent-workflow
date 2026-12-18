@@ -7,7 +7,6 @@ import type {
   AgentOutputDefinition,
   AgentOutputKind,
 } from '../api/library';
-import { cleanErrorMessage } from '../projects/logic';
 
 export const AGENT_INPUT_TYPE_OPTIONS: { value: string; label: string }[] = [
   { value: 'String', label: 'String · 文本' },
@@ -462,35 +461,6 @@ export function agentFormErrors(form: AgentForm): string[] {
   return errors;
 }
 
-export type AgentTestInputField = {
-  name: string;
-  type: string;
-  required: boolean;
-  description?: string;
-  defaultValue?: unknown;
-};
-
-/** Trial-run inputs mirror the Agent input ports (default task when no custom inputs). */
-export function agentTestInputFields(definition: AgentDefinition): AgentTestInputField[] {
-  const custom = Array.isArray(definition.inputs) ? definition.inputs : [];
-  const rows: AgentInputDefinition[] = custom.length
-    ? custom
-    : [{ name: 'task', type: 'String', required: true }];
-  const fields: AgentTestInputField[] = [];
-  for (const row of rows) {
-    const name = typeof row.name === 'string' ? row.name.trim() : '';
-    if (!name) continue;
-    fields.push({
-      name,
-      type: typeof row.type === 'string' && row.type ? row.type : 'String',
-      required: row.required !== false && row.defaultValue === undefined,
-      ...(row.description ? { description: row.description } : {}),
-      ...(row.defaultValue !== undefined ? { defaultValue: row.defaultValue } : {}),
-    });
-  }
-  return fields;
-}
-
 function agentInputOptional(input: AgentInputDefinition): boolean {
   return input.required === false || input.defaultValue !== undefined;
 }
@@ -554,53 +524,4 @@ export function agentPortsFromConfig(
 ): Shape | undefined {
   const definition = resolveAgentDefinition(config, agents);
   return definition ? agentPortsFromDefinition(definition) : undefined;
-}
-
-const agentTestIssueTexts: Record<string, string> = {
-  MISSING_CREDENTIAL: '缺少凭据：请在模型库中为供应商设置凭据。',
-  AUTH_FAILED: '认证失败：请检查供应商凭据。',
-  ADDRESS_UNREACHABLE: '模型地址不可达，请检查网络与供应商地址。',
-  CAPABILITY_MISMATCH: '模型能力不满足要求，请检查工具调用支持。',
-  MODEL_NOT_FOUND: '找不到所选模型，请检查角色模型或工程默认模型。',
-  MODEL_TOOLS_UNSUPPORTED: '模型不支持工具调用，请更换模型或取消工具。',
-  PROVIDER_NOT_FOUND: '模型引用的供应商不存在，请在模型库中修复。',
-  TOOLS_NOT_SUPPORTED: '模型不支持工具调用，请更换模型或取消工具。',
-  TOOL_REVOKED: '角色请求的工具未获当前工程授权。',
-  INVALID_AGENT: '角色定义无效，请检查名称、系统提示词与端口。',
-  INVALID_AGENT_TEMPLATE: '角色定义无效，请检查名称、系统提示词与端口。',
-  INVALID_AGENT_SOURCE: '角色模板与临时定义不能同时存在。',
-  INVALID_AGENT_INPUT: '试运行输入无效，请检查输入类型与必填项。',
-  MISSING_INPUT: '缺少必填输入。',
-  MISSING_REQUIRED_INPUT: '缺少必填输入。',
-  MISSING_REQUIRED_OUTPUT: '缺少必填的命名输出。',
-  INVALID_OUTPUT: '命名输出不符合声明。',
-  PORT_TYPE: '值的类型不符合端口声明。',
-  TEST_INTERACTION_REQUIRED: '试运行不会等待审批或用户提问，也不会自动批准。',
-  TEST_ADVANCE_LIMIT: '试运行在步数上限内未收敛，已停止。',
-  CLEANUP_UNCONFIRMED: '试运行清理未确认，已停止。',
-  UNKNOWN_AGENT_TEMPLATE: '找不到所选角色模板。',
-  RESOURCE_NOT_FOUND: '找不到引用的资源。',
-  AGENT_NOT_FOUND: '找不到所选角色，请刷新角色库后重试。',
-  VERSION_UNAVAILABLE: '找不到所选角色版本，请重新选择版本。',
-  PROVIDER_REVOKED: '供应商配置已变化，请重新检查模型与凭据。',
-  OUTPUTS_REQUIRE_FINISH_TASK: '角色声明了必填命名输出，需要启用 finish_task。',
-  INVALID_AGENT_TEST: '试运行请求无效，请检查输入后重试。',
-  INVALID_VALUES: '试运行输入无效，请检查输入类型与必填项。',
-  INVALID_VERSION: '所选角色版本无效，请重新选择版本。',
-  ENDPOINT_NOT_FOUND: '本机服务尚未提供试运行接口，请更新服务后重试。',
-  PROVIDER_ERROR: '供应商返回错误，请稍后重试。',
-  INVALID_REQUEST: '试运行请求无效，请检查输入后重试。',
-};
-
-/** Turn backend error codes (e.g. MISSING_CREDENTIAL) into actionable Chinese text. */
-export function agentTestIssueText(raw: unknown): string {
-  const text = typeof raw === 'string' ? raw : raw == null ? '' : String(raw);
-  if (!text) return '';
-  const code = /^([A-Z][A-Z0-9_]{2,})(?=\s|:|$)/.exec(text)?.[1];
-  if (!code) return text;
-  const friendly = agentTestIssueTexts[code];
-  if (!friendly) return text;
-  const detail = cleanErrorMessage(text);
-  if (!detail || detail === code) return friendly;
-  return /^[\p{L}\p{N}_.:/-]+$/u.test(detail) ? friendly + '（' + detail + '）' : friendly + ' ' + detail;
 }

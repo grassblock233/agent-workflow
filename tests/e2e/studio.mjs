@@ -353,9 +353,30 @@ try {
   await rename.getByRole('textbox').fill('旁路流程草稿');
   await rename.getByRole('button', { name: '确认重命名' }).click();
   await page.locator('.studio-tab').filter({ hasText: '旁路流程草稿' }).waitFor();
+  const tabNames = page.locator('.studio-tab-name');
+  const mainTab = page.locator('.studio-tab-main').filter({ hasText: '主流程' });
+  const draftTab = page.locator('.studio-tab-main').filter({ hasText: '旁路流程草稿' });
+  async function assertCanvasDots() {
+    const background = page.locator('.studio-tab-pane:not([hidden]) .react-flow__background');
+    assert.ok(await background.evaluate((svg) => {
+      const pattern = svg.querySelector('pattern');
+      return pattern?.querySelector('circle') && document.getElementById(pattern.id) === pattern &&
+        svg.querySelector('rect')?.getAttribute('fill') === `url(#${pattern.id})`;
+    }), '当前画布应引用自己的点阵背景');
+  }
+  await assertCanvasDots();
+  await mainTab.dragTo(draftTab, { targetPosition: { x: 90, y: 15 } });
+  await assertCanvasDots();
+  assert.deepEqual(await tabNames.allTextContents(), ['旁路流程草稿', '主流程']);
+  assert.equal(await draftTab.getAttribute('aria-selected'), 'true');
+  await mainTab.dragTo(draftTab, { targetPosition: { x: 8, y: 15 } });
+  assert.deepEqual(await tabNames.allTextContents(), ['主流程', '旁路流程草稿']);
+  assert.equal(await draftTab.locator('.studio-dirty-dot').count(), 1);
   await page.locator('.studio-tab').filter({ hasText: '主流程' }).locator('.studio-tab-main').click();
+  await assertCanvasDots();
   await page.locator('.studio-tab').filter({ hasText: '主流程' }).waitFor();
   await page.locator('.studio-tab').filter({ hasText: '旁路流程草稿' }).locator('.studio-tab-main').click();
+  await assertCanvasDots();
   await page.locator('.studio-tab').filter({ hasText: '旁路流程草稿' }).waitFor();
   await page.locator('button[aria-label="撤销"]').click();
   await page.locator('.studio-tab').filter({ hasText: '旁路流程' }).waitFor();
@@ -420,7 +441,7 @@ try {
   const poolName = page.getByRole('textbox', { name: '名称', exact: true });
   await poolName.fill('保留池草稿');
   await page.getByRole('textbox', { name: '初始内容' }).fill('尚未提交');
-  await cardTab('资源').click();
+  await cardTab('节点').click();
   await cardTab('上下文').click();
   await button('收起卡片').click();
   await button('展开右侧卡片').click();
@@ -455,6 +476,18 @@ try {
   await renameDraft(peer, '已保存旁路');
   await peer.locator('button[title="保存当前工作流"]').click();
   await peer.getByText(/^画布已保存$/).waitFor();
+  const deletion = page.getByRole('dialog', { name: '是否删除工作流', exact: true });
+  async function requestDeletion() {
+    await button('工作流').click();
+    await page.getByRole('menuitem', { name: '删除当前工作流' }).click();
+    await deletion.waitFor();
+  }
+  await requestDeletion();
+  assert.match(await deletion.innerText(), /未保存的更改/);
+  await deletion.getByText('确认删除').click();
+  await deletion.getByRole('alert').getByText(/版本已发生变化/).waitFor();
+  await deletion.getByText('取消').click();
+  await deletion.waitFor({ state: 'detached' });
   await button('保存并运行').click();
   await page.getByText(/工作流已在其他窗口修改/).waitFor();
   assert.equal(await page.getByRole('dialog', { name: '运行工作流' }).count(), 0);
@@ -505,6 +538,36 @@ try {
   assert.match(await page.locator('.lib-page').innerText(), /proj/);
   await page.getByRole('button', { name: /重新检查/ }).click();
   await page.getByText(/重新检查完成/).waitFor();
+
+  // 在临时工程中验证取消、删除文件、切换相邻标签和最后一个工作流的空状态。
+  await page.locator('.studio-workflow-link').filter({ hasText: '主流程' }).click();
+  await requestDeletion();
+  await page.keyboard.press('Escape');
+  await deletion.waitFor({ state: 'detached' });
+  await readFile(join(proj, '.weave', 'workflows', 'main.json'));
+  const currentUrl = page.url();
+  const deleteOther = button('删除工作流：待另存草稿 副本');
+  await deleteOther.click();
+  await deletion.getByText(/将永久删除“待另存草稿 副本”及其所有版本，无法撤销。运行历史会保留。其他工作流中对它的引用可能失效。/).waitFor();
+  await deletion.getByText('取消').click();
+  await deletion.waitFor({ state: 'detached' });
+  assert.equal(await deleteOther.evaluate((el) => el === document.activeElement), true);
+  await deleteOther.click();
+  await deletion.getByText('确认删除').click();
+  await deleteOther.waitFor({ state: 'detached' });
+  assert.equal(page.url(), currentUrl);
+  assert.equal(await mainTab.getAttribute('aria-selected'), 'true');
+  for (let count = 2; count > 0; count--) {
+    await requestDeletion();
+    await deletion.getByText('确认删除').click();
+    await deletion.waitFor({ state: 'detached' });
+    assert.equal(await tabNames.count(), count - 1);
+  }
+  await assert.rejects(readFile(join(proj, '.weave', 'workflows', 'main.json')), { code: 'ENOENT' });
+  await page.getByRole('heading', { name: '这个工程还没有工作流' }).waitFor();
+  await page.locator('.studio-state').getByRole('button', { name: '新建工作流' }).click();
+  await newWorkflow.waitFor();
+  await page.keyboard.press('Escape');
 
   assert.deepEqual(errors, []);
   console.log('工作台、基础节点、运行与多标签浏览器验收通过');

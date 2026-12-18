@@ -71,6 +71,20 @@ try {
   await button('新建工程').click();
   const create = page.getByRole('dialog', { name: '新建工程' });
   await create.waitFor();
+  await create.locator('input[value="blank"]:checked').waitFor();
+  assert.equal(await page.locator('.welcome-template').count(), 0);
+  assert.ok((await create.boundingBox()).width > 900);
+  const cards = create.locator('.proj-template-choice');
+  const positions = () => cards.evaluateAll((items) => items.map((item) => {
+    const { x, y, width, height } = item.getBoundingClientRect();
+    return [x, y, width, height];
+  }));
+  await create.evaluate((dialog) => Promise.all(dialog.getAnimations().map((a) => a.finished)));
+  const initial = await positions();
+  for (const radio of await create.getByRole('radio').all()) {
+    await radio.check();
+    assert.deepEqual(await positions(), initial);
+  }
   await create.locator('#proj-create-name').fill('浏览器验收工程');
   await chooseDirectory(create, '选择此目录', 'proj-a');
   await create.locator('input[name="proj-template"][value="blank"]').check();

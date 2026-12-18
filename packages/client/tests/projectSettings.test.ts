@@ -44,7 +44,6 @@ const catalog = (): Catalog =>
             shell_stop: 'allow',
             ask_user: 'allow',
           },
-          roots: [{ path: '/tmp/shared', write: true }],
         },
       },
     ],
@@ -52,7 +51,7 @@ const catalog = (): Catalog =>
     workflows: [],
   }) as unknown as Catalog;
 
-test('工程设置展示工作区工具授权、只读开关与附加目录', () => {
+test('工程设置展示工作区工具授权与只读开关', () => {
   const html = renderToStaticMarkup(
     createElement(ProjectSettings, {
       projectId: 'project-1',
@@ -70,7 +69,7 @@ test('工程设置展示工作区工具授权、只读开关与附加目录', ()
   assert.match(html, /工具授权：write_file/);
   assert.match(html, /工具授权：shell/);
   assert.match(html, /允许文件写入/);
-  assert.match(html, /附加目录授权（1）/);
+  assert.doesNotMatch(html, /附加目录/);
   assert.match(html, /保存授权/);
   assert.match(html, /Shell 直接在本机运行/);
 });

@@ -60,7 +60,6 @@ try {
 | `GET /projects/:id/workflows/:id/form` | 运行表单字段，包含入口端口与公开输入节点 |
 | `POST /projects/:id/validate` | 整图校验；保存时由服务端做 draft 校验；传 `workflowId` 且 `mode:'run'` 时检查调用环 |
 | `GET/POST/PUT/DELETE /projects/:id/agents[/:id]` | 工程角色定义与版本 |
-| `POST /projects/:id/agents/test` | 用当前定义或已保存角色试运行，返回工具、回复、命名输出与缺项；不写运行记录 |
 | `GET/POST/PUT/DELETE /projects/:id/modules[/:id]` | 工程模块图与版本；新模块需要包含入口/出口的有效图，公开端口由 `endpoints` 推导 |
 | `GET /projects/:id/library/agents` | 合并工程、全局与内置角色，返回作用域、版本、引用位置和最新定义 |
 | `POST /projects/:id/library/agents/import`、`publish` | 从内置/全局复制到工程，或把工程角色发布到全局；处理 id、名称与版本冲突 |
@@ -83,11 +82,11 @@ try {
 
 `POST /providers/:id/test` 接收 `modelId` 或候选 `model`。缺少凭据时不发送请求并返回 `requestSent:false`；有 fixture 客户端时优先检查凭据，凭据存在才使用 fixture 或真实客户端，请求只发送一条 `ping`，输出上限取 128 与模型 `maxOutput` 中的较小值。失败码分为 `AUTH_FAILED`、`MODEL_OR_ADDRESS_NOT_FOUND`、`ADDRESS_UNREACHABLE`、`CAPABILITY_MISMATCH` 与 `PROVIDER_ERROR`；响应、日志和错误详情不包含上游错误正文或凭据。
 
-### Agent 定义、节点端口与试运行
+### Agent 定义与节点端口
 
 `AgentDefinition` 可声明 `inputs`（外部输入）、`outputs`（命名输出）、`contexts`（上下文接口）、`agentManage`（成员管理）和 `graphEdit`（子图编辑）。Agent 节点端口由当前角色定义推导：有自定义输入时不再提供默认 `task` 输入，否则使用 `{task: 'String'}`；上下文接口追加为 `Context?`。有自定义输出时输出为 `text` 加各命名输出，否则保留 `{text, data}`。默认 `task` 和自定义必填输入在缺少值时由 `agentTask` 报 `MISSING_REQUIRED_INPUT`；多个输入以 `task` 为主任务，其余输入以 JSON 附在任务末尾。
 
-Agent 通过结束工具 `finish_task({outputs})` 提交命名输出；`outputs` 的键必须已声明，未提交的必填输出由节点输出校验报 `MISSING_REQUIRED_OUTPUT`。`Service.testAgent(projectId, {definition?, agentId?, version?, inputs?})` 使用独立实例和真实工具授权试运行：definition 优先于保存角色；模型优先取角色模型，否则取工程默认模型，再取本机 `default`。试运行按当前工程 grants 判定工具；需要审批的调用不自动批准，用户提问与核对不等待，均以工具错误返回模型。试运行不创建 Run/Job、不写 `.weave/runs`，文件与已允许的 Shell 仍产生真实效果；结束后关闭 Shell 进程。
+Agent 通过结束工具 `finish_task({outputs})` 提交命名输出；`outputs` 的键必须已声明，未提交的必填输出由节点输出校验报 `MISSING_REQUIRED_OUTPUT`。
 
 ### 上下文池与共享记忆
 
@@ -111,7 +110,7 @@ Agent 运行前，`beforePrepare` 按池的读取规则注入：`first` 只在�
 
 ### 成员管理、动态执行与图编辑
 
-`agentManage` 与 `graphEdit` 是两项独立能力，运行时只在 Agent 正式运行于对应作用域时绑定工具，`Service.testAgent` 不绑定。成员管理工具由 `@weave/tool-agent-manage` 的 `agentTeam` 提供：`list_agents`、`create_agent`、`assign_agent`、`collect_agent`、`stop_agent`、`remove_agent`；图编辑工具为 `read_graph` 与 `edit_graph`。管理状态保存在 `Job.teams`，随运行检查点持久化；作用域键为帧 ID（根帧或普通子帧）、`module:<节点槽 ID>`（模块编排）或 `<父作用域>#<成员 ID>`（成员的嵌套作用域）。成员 ID 是本次运行内全局递增的 `M<n>`，嵌套作用域的 owner 是成员实例。
+`agentManage` 与 `graphEdit` 是两项独立能力，运行时只在 Agent 正式运行于对应作用域时绑定工具。成员管理工具由 `@weave/tool-agent-manage` 的 `agentTeam` 提供：`list_agents`、`create_agent`、`assign_agent`、`collect_agent`、`stop_agent`、`remove_agent`；图编辑工具为 `read_graph` 与 `edit_graph`。管理状态保存在 `Job.teams`，随运行检查点持久化；作用域键为帧 ID（根帧或普通子帧）、`module:<节点槽 ID>`（模块编排）或 `<父作用域>#<成员 ID>`（成员的嵌套作用域）。成员 ID 是本次运行内全局递增的 `M<n>`，嵌套作用域的 owner 是成员实例。
 
 帧策略 `FramePolicy` 可携带 `members`、`depth`、`templates` 与 `models`，由 `expand` 结果给出并在缺省时继承父帧。成员上限按作用域内非 `released` 成员计数；模板必须属于帧策略或模块 `participants` 白名单；成员模型默认只能是管理者当前模型，`models` 非空时改为该白名单；成员工具受当前工程 grants 约束，写入与 Shell 工具还必须也是管理者自身已具备的工具；临时角色固定为只读工具。模板带 `agentManage` 或 `graphEdit` 时要求嵌套深度至少 1，`graphEdit` 还要求管理者自身具备该能力；默认深度为 0。拒绝原因使用独立错误码：`MEMBER_LIMIT`、`TEMPLATE_FORBIDDEN`、`MODEL_FORBIDDEN`、`TOOL_FORBIDDEN`（`details.reason` 区分 `BEYOND_MANAGER` 与 `PROJECT_GRANT`）、`NESTED_MANAGE_DISABLED`、`CAPABILITY_ESCALATION`、`MEMBER_BUSY`、`RELEASED`、`NO_ASSIGNMENT`、`MEMBER_FORBIDDEN`（`details.reason` 为 `SELF` 或 `CROSS_SCOPE`）与 `MEMBER_NOT_FOUND`。
 

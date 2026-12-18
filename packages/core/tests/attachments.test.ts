@@ -17,7 +17,7 @@ writeFileSync(join(workspacePath, 'note.txt'), 'inside');
 writeFileSync(join(extra, 'shared.txt'), 'shared');
 writeFileSync(join(outside, 'secret.txt'), 'outside');
 mkdirSync(join(workspacePath, 'folder'));
-symlinkSync(join(outside, 'secret.txt'), join(workspacePath, 'link.txt'));
+symlinkSync(outside, join(workspacePath, 'link'), 'junction');
 const workspace = {
   name: 'w',
   path: workspacePath,
@@ -52,12 +52,18 @@ function prepared(key: string, type: string, value: unknown, source: 'start' | '
   };
 }
 
-test('File 输入解析相对路径、接受授权目录并写回真实路径', () => {
+test('File 输入解析相对路径、忽略旧版附加目录授权并写回真实路径', () => {
   const inside = applyAttachments(prepared('file', 'File', 'note.txt'), workspace);
   assert.equal(inside.resolved.file, join(workspacePath, 'note.txt'));
   assert.equal((inside.graph.nodes[0].config as { value: string }).value, join(workspacePath, 'note.txt'));
-  const shared = applyAttachments(prepared('file', 'File', join(extra, 'shared.txt')), workspace);
-  assert.equal(shared.resolved.file, join(extra, 'shared.txt'));
+  assert.throws(
+    () => applyAttachments(prepared('file', 'File', join(extra, 'shared.txt')), workspace),
+    /ATTACHMENT_NOT_AUTHORIZED/,
+  );
+  assert.throws(
+    () => applyAttachments(prepared('dir', 'Directory', extra), workspace),
+    /ATTACHMENT_NOT_AUTHORIZED/,
+  );
   const start = applyAttachments(prepared('file', 'File', 'note.txt', 'start'), workspace);
   assert.equal(start.input.file, join(workspacePath, 'note.txt'));
   const directory = applyAttachments(prepared('dir', 'Directory', 'folder'), workspace);
@@ -82,7 +88,7 @@ test('File/Directory 拒绝缺失、类型不符、越权和溢出链接', () =>
     /ATTACHMENT_NOT_AUTHORIZED/,
   );
   assert.throws(
-    () => applyAttachments(prepared('file', 'File', 'link.txt'), workspace),
+    () => applyAttachments(prepared('file', 'File', join('link', 'secret.txt')), workspace),
     /ATTACHMENT_NOT_AUTHORIZED/,
   );
 });

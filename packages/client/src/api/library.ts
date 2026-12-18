@@ -3,10 +3,6 @@ import type {
   AgentDefinition,
   AgentInputField,
   AgentOutputField,
-  AgentTestReply,
-  AgentTestRequest,
-  AgentTestResult,
-  AgentTestTool,
   ModelResource,
   Ports,
   Provider,
@@ -14,7 +10,7 @@ import type {
 } from '@weave/core/public';
 import { request } from './index';
 
-export type { AgentDefinition, AgentTestReply, AgentTestRequest, AgentTestResult, AgentTestTool };
+export type { AgentDefinition };
 
 export type AgentScope = 'builtin' | 'global' | 'project';
 export type ModuleScope = 'builtin' | 'project';
@@ -35,7 +31,7 @@ export type LibraryAgent = {
   versions: number[];
   builtIn?: boolean;
   modelId?: string;
-  /** Latest definition value; builtin/global roles can be test-run directly. */
+  /** Latest role definition. */
   value: AgentDefinition;
   references: LibraryReference[];
 };

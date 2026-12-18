@@ -10,17 +10,7 @@ function within(root: string, path: string) {
   return rel === '' || (!rel.startsWith('..' + sep) && rel !== '..' && !isAbsolute(rel));
 }
 
-function authorized(path: string, workspace: Workspace) {
-  return (
-    within(workspace.path, path) ||
-    (workspace.roots ?? []).some((root) => within(root.path, path))
-  );
-}
-
-/**
- * 校验本次运行的 File/Directory 输入：解析相对路径、确认类型与可读权限，并限制在工作区或
- * 已授权的附加目录内。通过后把核对过的真实路径写回运行副本和表单值，原图不变。
- */
+/** 将 File/Directory 输入限制在工作区内，核对真实路径后只更新运行副本。 */
 export function applyAttachments(prepared: PreparedRun, workspace: Workspace): PreparedRun {
   const next = structuredClone(prepared);
   for (const field of next.form) {
@@ -41,7 +31,7 @@ export function applyAttachments(prepared: PreparedRun, workspace: Workspace): P
     const stat = statSync(real);
     if (type === 'File' && !stat.isFile()) throw Error('ATTACHMENT_TYPE ' + field.name);
     if (type === 'Directory' && !stat.isDirectory()) throw Error('ATTACHMENT_TYPE ' + field.name);
-    if (!authorized(real, workspace)) throw Error('ATTACHMENT_NOT_AUTHORIZED ' + field.name);
+    if (!within(workspace.path, real)) throw Error('ATTACHMENT_NOT_AUTHORIZED ' + field.name);
     try {
       accessSync(real, fsConstants.R_OK);
     } catch {

@@ -52,7 +52,6 @@ export type Workspace = {
   name: string;
   path: string;
   grants: Record<string, Policy>;
-  roots?: { path: string; write: boolean }[];
   write?: boolean;
 };
 export type Provider = {
