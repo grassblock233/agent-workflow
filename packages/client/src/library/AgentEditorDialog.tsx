@@ -693,11 +693,50 @@ export default function AgentEditorDialog({
                         updateCapabilities({ skills: next });
                       }}
                     >
-                      <option value="auto">自动调用（模型按需加载）</option>
-                      <option value="always">固定加载</option>
-                      <option value="manual">仅用户显式选择</option>
+                      <option
+                        value="auto"
+                        disabled={
+                          skillItems.find(
+                            (item) => item.source === skill.source && item.id === skill.id,
+                          )?.modelInvocable === false
+                        }
+                      >
+                        自动调用（模型按需加载）
+                      </option>
+                      <option
+                        value="always"
+                        disabled={
+                          skillItems.find(
+                            (item) => item.source === skill.source && item.id === skill.id,
+                          )?.modelInvocable === false
+                        }
+                      >
+                        固定加载
+                      </option>
+                      <option
+                        value="manual"
+                        disabled={
+                          skillItems.find(
+                            (item) => item.source === skill.source && item.id === skill.id,
+                          )?.userInvocable === false
+                        }
+                      >
+                        仅用户显式选择
+                      </option>
                     </select>
                   </label>
+                  <p className="proj-hint">
+                    {(() => {
+                      const item = skillItems.find(
+                        (entry) => entry.source === skill.source && entry.id === skill.id,
+                      );
+                      if (!item) return '技能当前不可用，保存后运行前需要修复。';
+                      const reasons: string[] = [];
+                      if (!item.modelInvocable) reasons.push('禁止模型调用');
+                      if (!item.userInvocable) reasons.push('禁止用户调用');
+                      return reasons.length ? '元数据限制：' + reasons.join('、') : '';
+                    })()}
+                  </p>
                   <label className="run-field run-choice">
                     <input
                       type="checkbox"

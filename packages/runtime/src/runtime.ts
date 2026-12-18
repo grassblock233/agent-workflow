@@ -467,6 +467,62 @@ export class Runtime {
           template: template ?? definition.name,
         });
     }
+    if (definition.skills) {
+      const managerSkills = new Map(
+        (manager.definition.skills ?? []).map((skill) => [skill.source + '/' + skill.id, skill]),
+      );
+      const kept: NonNullable<AgentDefinition['skills']> = [];
+      for (const skill of definition.skills) {
+        if (managerSkills.has(skill.source + '/' + skill.id)) kept.push(skill);
+        else if (skill.required)
+          return fail('CAPABILITY_ESCALATION', {
+            capability: 'skill',
+            skill: skill.source + '/' + skill.id,
+            template: template ?? definition.name,
+          });
+      }
+      if (kept.length) definition = { ...definition, skills: kept };
+      else {
+        const { skills: _skills, ...rest } = definition;
+        definition = rest;
+      }
+    }
+    if (definition.mcp) {
+      const managerMcp = new Map(
+        (manager.definition.mcp ?? []).map((binding) => [
+          binding.serverId,
+          new Set(binding.tools),
+        ]),
+      );
+      const kept: NonNullable<AgentDefinition['mcp']> = [];
+      for (const binding of definition.mcp) {
+        const allowed = managerMcp.get(binding.serverId);
+        if (!allowed) {
+          if (binding.required)
+            return fail('CAPABILITY_ESCALATION', {
+              capability: 'mcp',
+              serverId: binding.serverId,
+              template: template ?? definition.name,
+            });
+          continue;
+        }
+        const tools = binding.tools.filter((tool) => allowed.has(tool));
+        const removed = binding.tools.length - tools.length;
+        if (removed > 0 && binding.required)
+          return fail('CAPABILITY_ESCALATION', {
+            capability: 'mcp',
+            serverId: binding.serverId,
+            template: template ?? definition.name,
+          });
+        if (!tools.length) continue;
+        kept.push({ ...binding, tools });
+      }
+      if (kept.length) definition = { ...definition, mcp: kept };
+      else {
+        const { mcp: _mcp, ...rest } = definition;
+        definition = rest;
+      }
+    }
     let model: Model;
     try {
       model = modelFor(this.job.catalog, definition);
@@ -1093,7 +1149,8 @@ export class Runtime {
             op.status =
               entry.result.status === 'success'
                 ? 'confirmed'
-                : entry.result.code === 'SPAWN_FAILED'
+                : entry.result.code === 'SPAWN_FAILED' ||
+                    (op.kind === 'mcp' && entry.result.code === 'MCP_NOT_SENT')
                   ? 'absent'
                   : 'partial';
             if (
@@ -1208,6 +1265,12 @@ export class Runtime {
     const cwd = o.cwd ?? this.ws.path;
     if (!ref) {
       let definition = o.definition;
+      if (definition.optionalTools?.length) {
+        const optionalTools = definition.optionalTools.filter(
+          (name) => !['skill', 'read_skill_resource'].includes(name) && !name.startsWith('mcp__'),
+        );
+        definition = { ...definition, optionalTools };
+      }
       let preparedCapabilities: Record<string, unknown> | undefined;
       if (!o.reuse && this.config.capabilities) {
         const prepared = await this.config.capabilities.prepare({
@@ -1307,7 +1370,8 @@ export class Runtime {
       host.policy = (call) => {
         if (
           (inv.commits.result || inv.commits.blocker || inv.commits.review) &&
-          ['shell', 'write_file', 'apply_patch'].includes(call.name)
+          (['shell', 'write_file', 'apply_patch'].includes(call.name) ||
+            call.name.startsWith('mcp__'))
         )
           return 'deny';
         const capabilityPolicy = this.config.capabilities?.policy(

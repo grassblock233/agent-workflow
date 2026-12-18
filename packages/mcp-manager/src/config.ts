@@ -82,6 +82,24 @@ function templateRefs(value: string): string[] {
   return refs;
 }
 
+const SENSITIVE_FIELD = /(token|secret|password|passwd|api[_-]?key|auth(?:orization)?|cookie|credential|session)/i;
+
+function validateSensitiveLiteral(
+  key: string,
+  value: string,
+  field: string,
+  diagnostics: McpDiagnostic[],
+): void {
+  if (!SENSITIVE_FIELD.test(key)) return;
+  const residual = value.replace(CREDENTIAL_TEMPLATE, '').trim();
+  if (!residual || /^(bearer|basic|token)$/i.test(residual)) return;
+  diagnostics.push({
+    code: 'MCP_INVALID_CONFIG',
+    message: 'sensitive fields must reference credentials with ${credential:REF} instead of storing literal values',
+    field,
+  });
+}
+
 /** Names referenced by env/header templates in config order, without resolving values. */
 export function extractCredentialRefs(config: Pick<McpServerConfig, 'transport'>): string[] {
   const transport = config.transport;
@@ -194,6 +212,8 @@ export function validateServerConfig(input: unknown): McpValidationResult {
       if (isRecord(rawTransport.env)) {
         const env: Record<string, unknown> = {};
         for (const [key, value] of Object.entries(rawTransport.env)) {
+          if (typeof value === 'string')
+            validateSensitiveLiteral(key, value, `transport.env.${key}`, diagnostics);
           env[key] = typeof value === 'string' ? validateTemplateValue(value, `transport.env.${key}`, diagnostics) : value;
         }
         sanitized.env = env;
@@ -216,6 +236,8 @@ export function validateServerConfig(input: unknown): McpValidationResult {
       if (isRecord(rawTransport.headers)) {
         const headers: Record<string, unknown> = {};
         for (const [key, value] of Object.entries(rawTransport.headers)) {
+          if (typeof value === 'string')
+            validateSensitiveLiteral(key, value, `transport.headers.${key}`, diagnostics);
           headers[key] = typeof value === 'string' ? validateTemplateValue(value, `transport.headers.${key}`, diagnostics) : value;
         }
         sanitized.headers = headers;

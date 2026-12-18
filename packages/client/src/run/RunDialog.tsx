@@ -63,7 +63,7 @@ export default function RunDialog({
     setPickedSkills({});
     void Promise.all([
       libraryApi.agents(projectId, controller.signal),
-      request<{ items: { source: string; id: string; description: string; userInvocable: boolean }[] }>(
+      request<{ items: { source: string; id: string; description: string; userInvocable: boolean; enabled: boolean }[] }>(
         'projects/' + encodeURIComponent(projectId) + '/library/skills',
         undefined,
         'GET',
@@ -89,7 +89,7 @@ export default function RunDialog({
             const item = catalog.items.find(
               (entry) => entry.source === raw.source && entry.id === raw.id,
             );
-            if (!item || !item.userInvocable) continue;
+            if (!item || !item.userInvocable || item.enabled === false) continue;
             options.push({
               key: node.id + '|' + raw.source + '|' + raw.id,
               nodeId: node.id,

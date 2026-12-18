@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { Resource, Workspace } from '@weave/contracts';
 import { request } from '../api/index';
 import { describeProjectError } from '../projects/logic';
@@ -74,6 +74,7 @@ export default function McpLibrary({ projectId }: { projectId: string }) {
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [busy, setBusy] = useState(false);
+  const loadRef = useRef<() => Promise<void>>(async () => undefined);
 
   const workspace = workspaces.find((row) => row.id === projectId);
   const load = useCallback(async () => {
@@ -89,9 +90,27 @@ export default function McpLibrary({ projectId }: { projectId: string }) {
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [projectId, selected]);
+  loadRef.current = load;
   useEffect(() => {
     void load();
     // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [projectId]);
+
+  useEffect(() => {
+    if (typeof EventSource === 'undefined') return;
+    const source = new EventSource(
+      '/api/v1/projects/' + encodeURIComponent(projectId) + '/capability-events',
+    );
+    const refresh = () => void loadRef.current();
+    for (const type of ['mcp.status', 'mcp.tools.changed', 'mcp.operation']) {
+      source.addEventListener(type, refresh);
+    }
+    return () => {
+      for (const type of ['mcp.status', 'mcp.tools.changed', 'mcp.operation']) {
+        source.removeEventListener(type, refresh);
+      }
+      source.close();
+    };
   }, [projectId]);
 
   async function select(connectionId: string, list = servers) {
@@ -137,7 +156,10 @@ export default function McpLibrary({ projectId }: { projectId: string }) {
             env,
           }
         : { type: 'streamable-http', url: form.url.trim(), headers };
+    const { version: _version, connectionId: _connectionId, ...base } =
+      (detail?.config as Record<string, unknown> | undefined) ?? {};
     return {
+      ...base,
       connectionId: form.connectionId.trim(),
       name: form.name.trim() || form.connectionId.trim(),
       enabled: detail?.enabled ?? false,
@@ -249,6 +271,28 @@ export default function McpLibrary({ projectId }: { projectId: string }) {
       });
     } catch (cause) {
       setError(describeProjectError(cause, 'save'));
+    }
+  }
+  async function deleteService() {
+    if (!detail || !window.confirm('删除服务配置会影响引用它的工程和活动连接，确认继续？')) return;
+    setBusy(true);
+    setError('');
+    setNotice('');
+    try {
+      await request(
+        'mcp/servers/' + encodeURIComponent(detail.connectionId) + '?expectedVersion=' + detail.config.version,
+        undefined,
+        'DELETE',
+      );
+      setNotice('MCP 服务配置已删除。');
+      setSelected(undefined);
+      setDetail(undefined);
+      setTools([]);
+      await load();
+    } catch (cause) {
+      setError(describeProjectError(cause, 'save'));
+    } finally {
+      setBusy(false);
     }
   }
   async function saveCredential() {
@@ -373,6 +417,7 @@ export default function McpLibrary({ projectId }: { projectId: string }) {
                 </button>
                 <button type="button" className="proj-btn" disabled={busy} onClick={() => void runAction('refresh')}>刷新目录</button>
                 <button type="button" className="proj-btn" disabled={busy} onClick={() => void runAction('restart')}>重启连接</button>
+                <button type="button" className="proj-btn danger" disabled={busy} onClick={() => void deleteService()}>删除服务</button>
               </>
             )}
           </div>

@@ -31,7 +31,9 @@ import {
 } from '@weave/tool-skill';
 import { McpManager, targetFingerprint } from '@weave/mcp-manager';
 import {
+  contentDigest,
   publicToolName,
+  stableStringify,
   type McpCallResult,
   type McpToolCatalog,
   type McpToolDescriptor,
@@ -86,6 +88,8 @@ type StoredMcpState = {
   targetDigest: string;
   catalogRevision?: string;
   configVersion?: number;
+  configGeneration?: number;
+  credentialVersions?: Record<string, number>;
   tools: StoredMcpTool[];
   diagnostics: SkillDiagnostic[];
 };
@@ -365,6 +369,8 @@ export class Capabilities implements CapabilityHost {
     const skill = resolution.skill;
     if (!isWritableSource(skill.source)) throw Error('SKILL_SOURCE_READONLY');
     if (skill.digest !== expectedDigest) throw Error('DIGEST_CHANGED');
+    const references = this.options.skillReferences?.(workspaceId, skill.source, skill.id) ?? 0;
+    if (references > 0) throw Error('RESOURCE_REFERENCED ' + references);
     const state = this.providerState(workspaceId);
     const roots = this.rootsFor(workspace);
     const root = roots.find((entry) => entry.source === skill.source);
@@ -376,7 +382,8 @@ export class Capabilities implements CapabilityHost {
     else await fs.unlink(target);
     await state.provider.refresh();
     this.options.onChange?.({ type: 'skills.changed', workspaceId });
-    return { removed: true };
+    const snapshot = state.provider.snapshot();
+    return { removed: true, revision: snapshot ? String(snapshot.revision) : '' };
   }
 
   async importPreview(
@@ -419,6 +426,35 @@ export class Capabilities implements CapabilityHost {
 
   private saveMcp() {
     this.options.local.write('mcp-servers', this.mcp.configs());
+  }
+
+  private mcpCredentialRefs(transport: unknown): string[] {
+    const value = transport as {
+      env?: Record<string, string>;
+      headers?: Record<string, string>;
+    };
+    const fields =
+      value?.env && typeof value.env === 'object'
+        ? Object.values(value.env)
+        : value?.headers && typeof value.headers === 'object'
+          ? Object.values(value.headers)
+          : [];
+    const refs = new Set<string>();
+    for (const field of fields)
+      if (typeof field === 'string')
+        for (const match of field.matchAll(/\$\{credential:([A-Za-z0-9][A-Za-z0-9._-]{0,63})\}/g))
+          refs.add(match[1]!);
+    return [...refs];
+  }
+
+  private mcpCredentialVersions(transport: unknown): Record<string, number> {
+    const meta = this.options.local.read<Record<string, { version: number }>>(
+      'mcp-credentials',
+      {},
+    );
+    return Object.fromEntries(
+      this.mcpCredentialRefs(transport).map((ref) => [ref, meta[ref]?.version ?? 0]),
+    );
   }
 
   mcpServers() {
@@ -669,6 +705,7 @@ export class Capabilities implements CapabilityHost {
   private async mcpCatalogFor(connectionId: string, context: CapabilityPrepareContext) {
     const cached = this.mcp.catalog(connectionId);
     if (cached && !cached.stale && cached.catalog.complete) return cached.catalog;
+    if (context.readOnly) throw Error('MCP_CATALOG_INCOMPLETE');
     const lease = await this.mcp.acquire({
       connectionId,
       purpose: 'catalog',
@@ -811,6 +848,8 @@ export class Capabilities implements CapabilityHost {
         targetDigest: fingerprint,
         catalogRevision: catalog.revision,
         configVersion: config.version,
+        configGeneration: this.mcp.status(resolved.connectionId)?.configGeneration,
+        credentialVersions: this.mcpCredentialVersions(config.transport),
         tools,
         diagnostics,
       });
@@ -843,6 +882,7 @@ export class Capabilities implements CapabilityHost {
         nodeId,
         workspace,
         definition,
+        readOnly: true,
       });
       const state = prepared?.capabilities as
         | {
@@ -1117,21 +1157,20 @@ export class Capabilities implements CapabilityHost {
               if (this.effectiveMcpPolicy(context, current, currentTool) === 'deny')
                 return fail('TOOL_REVOKED', { tool: tool.publicName });
               if (callCtx.permission && !callCtx.permission()) return fail('POLICY_CHANGED');
-              callCtx.intent({
-                kind: 'mcp',
-                serverId: current.serverId,
-                connectionId: current.connectionId,
-                tool: currentTool.rawName,
-                publicName: currentTool.publicName,
-                targetDigest: current.targetDigest,
-                configVersion: current.configVersion,
-              });
               let lease: import('@weave/mcp-manager').McpLease;
               const key = context.runId + ':' + context.agent.id + ':' + current.connectionId;
               try {
                 let existing = this.leases.get(key);
-                if (existing && (existing.released || existing.connectionId !== current.connectionId)) {
+                const status = this.mcp.status(current.connectionId);
+                if (
+                  existing &&
+                  (existing.released ||
+                    existing.connectionId !== current.connectionId ||
+                    (current.configGeneration !== undefined &&
+                      status?.configGeneration !== current.configGeneration))
+                ) {
                   this.leases.delete(key);
+                  void existing.release().catch(() => undefined);
                   existing = undefined;
                 }
                 if (!existing) {
@@ -1145,6 +1184,7 @@ export class Capabilities implements CapabilityHost {
                     signal: callCtx.signal,
                   });
                   this.leases.set(key, existing);
+                  current.configGeneration = status?.configGeneration;
                 } else if (
                   current.catalogRevision !== undefined &&
                   existing.catalog.revision !== current.catalogRevision
@@ -1156,6 +1196,38 @@ export class Capabilities implements CapabilityHost {
                 const code = (error as { code?: string }).code ?? 'MCP_UNAVAILABLE';
                 return fail(code, { serverId: current.serverId, message: error instanceof Error ? error.message : String(error) });
               }
+              if (this.effectiveMcpPolicy(context, current, currentTool) === 'deny')
+                return fail('TOOL_REVOKED', { tool: tool.publicName });
+              if (callCtx.permission && !callCtx.permission()) return fail('POLICY_CHANGED');
+              const latestConfig = this.mcp.config(current.connectionId);
+              if (latestConfig) {
+                const versions = this.mcpCredentialVersions(latestConfig.transport);
+                const prior = current.credentialVersions ?? {};
+                const changed = Object.keys(versions).some((ref) => versions[ref] !== (prior[ref] ?? 0));
+                if (changed) {
+                  current.credentialVersions = versions;
+                  return fail('TARGET_CHANGED', {
+                    serverId: current.serverId,
+                    tool: currentTool.publicName,
+                    reason: 'CREDENTIALS_CHANGED',
+                  });
+                }
+              }
+              callCtx.intent({
+                kind: 'mcp',
+                serverId: current.serverId,
+                connectionId: current.connectionId,
+                tool: currentTool.rawName,
+                publicName: currentTool.publicName,
+                toolDigest: currentTool.digest,
+                targetDigest: current.targetDigest,
+                configVersion: current.configVersion,
+                argumentDigest: contentDigest(stableStringify(args ?? {})),
+                instanceId: context.agent.id,
+                invocationId: context.invocation.id,
+                callId: callCtx.callId,
+                invocationKey: context.invocation.id,
+              });
               let result: McpCallResult;
               try {
                 result = await lease.callTool(currentTool.rawName, (args ?? {}) as Record<string, unknown>, {

@@ -81,6 +81,27 @@ function PreviewForDraft({ projectId, value }: { projectId: string; value: Promp
           {result.preview.tools.length > 0 && (
             <p>可见工具 {result.preview.tools.map(({ name }) => name).join('、')}</p>
           )}
+          {result.preview.initialTools && result.preview.initialTools.length > 0 && (
+            <p>首轮工具 {result.preview.initialTools.join('、')}</p>
+          )}
+          {result.preview.skillCatalog && (
+            <details>
+              <summary>
+                技能目录（{(result.preview.skillCatalog as { items?: unknown[] }).items?.length ?? 0}）
+              </summary>
+              <pre className="library-tool-text">
+                {JSON.stringify(result.preview.skillCatalog, null, 2)}
+              </pre>
+            </details>
+          )}
+          {result.preview.mcpCatalog && (
+            <details>
+              <summary>MCP 能力</summary>
+              <pre className="library-tool-text">
+                {JSON.stringify(result.preview.mcpCatalog, null, 2)}
+              </pre>
+            </details>
+          )}
           {result.preview.warnings.map((warning) => (
             <p key={warning} className="proj-hint">
               {warning}

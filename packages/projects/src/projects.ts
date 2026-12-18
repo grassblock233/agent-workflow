@@ -143,6 +143,8 @@ const agentDefinitionKeys = [
   'outputs',
   'agentManage',
   'graphEdit',
+  'skills',
+  'mcp',
 ] as const;
 
 /** Keep only portable AgentDefinition fields; local bookkeeping never leaves a project. */
@@ -782,6 +784,9 @@ export class Projects {
           name: manifest.name,
           path,
           grants: { ...this.deps.defaultGrants },
+          mcpBindings: {},
+          mcpGrants: {},
+          readOnlyMcpExceptions: [],
           ...(existing.value.disabledSkills
             ? { disabledSkills: structuredClone(existing.value.disabledSkills) }
             : {}),
@@ -967,6 +972,9 @@ export class Projects {
           name: manifest.name,
           path: to,
           grants: { ...this.deps.defaultGrants },
+          mcpBindings: {},
+          mcpGrants: {},
+          readOnlyMcpExceptions: [],
           ...(ws.value.disabledSkills
             ? { disabledSkills: structuredClone(ws.value.disabledSkills) }
             : {}),

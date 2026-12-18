@@ -172,6 +172,16 @@ export type Bindings = {
   /** Resolve additional tool names for one step; replaces additionalTools when present. */
   toolNames?: (agent: Instance, invocation: Invocation, step?: Step) => string[] | undefined;
 };
+const BUILTIN_AGENT_TOOLS = new Set([
+  'read_file',
+  'glob',
+  'grep',
+  'write_file',
+  'apply_patch',
+  'ask_user',
+  'shell',
+  'shell_stop',
+]);
 const agentFieldTypes = ['String', 'Number', 'Boolean', 'JSON', 'File', 'Directory'] as const;
 const outputKinds = ['reply', 'text', 'json', 'files', 'plan', 'worktree'] as const;
 const portName = /^[\p{L}\p{N}_:.-]+$/u;
@@ -229,6 +239,8 @@ export function validateAgentDefinition(def: AgentDefinition) {
   if ([...(def.tools ?? []), ...(def.optionalTools ?? [])].some(
     (name) => name === 'memory_read' || name === 'memory_write',
   )) throw Error('MEMORY_TOOL_REQUIRES_CONNECTION');
+  if ([...(def.tools ?? []), ...(def.optionalTools ?? [])].some((name) => !BUILTIN_AGENT_TOOLS.has(name)))
+    throw Error('INVALID_AGENT');
   if (def.skills !== undefined) {
     if (!Array.isArray(def.skills)) throw Error('INVALID_AGENT');
     const keys = new Set<string>();

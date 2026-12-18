@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { Catalog, Resource, Workspace } from '@weave/contracts';
 import { request } from '../api/index';
 import { describeProjectError } from '../projects/logic';
@@ -43,6 +43,13 @@ export default function SkillLibrary({ projectId }: { projectId: string }) {
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [busy, setBusy] = useState(false);
+  const [importOpen, setImportOpen] = useState(false);
+  const [importPath, setImportPath] = useState('');
+  const [importTarget, setImportTarget] = useState('project');
+  const [importId, setImportId] = useState('');
+  const [importPreview, setImportPreview] = useState<any>();
+  const [references, setReferences] = useState<any>();
+  const reloadRef = useRef<() => Promise<void>>(async () => undefined);
 
   const reload = useCallback(async () => {
     setError('');
@@ -60,10 +67,24 @@ export default function SkillLibrary({ projectId }: { projectId: string }) {
       setError(describeProjectError(cause, 'load'));
     }
   }, [projectId, selected]);
+  reloadRef.current = reload;
 
   useEffect(() => {
     void reload();
     // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [projectId]);
+
+  useEffect(() => {
+    if (typeof EventSource === 'undefined') return;
+    const source = new EventSource(
+      '/api/v1/projects/' + encodeURIComponent(projectId) + '/capability-events',
+    );
+    const refresh = () => void reloadRef.current();
+    source.addEventListener('skills.changed', refresh);
+    return () => {
+      source.removeEventListener('skills.changed', refresh);
+      source.close();
+    };
   }, [projectId]);
 
   async function choose(key: string) {
@@ -74,6 +95,13 @@ export default function SkillLibrary({ projectId }: { projectId: string }) {
       const next = await request<SkillDetail>(projectBase(projectId) + '/' + encodeURIComponent(key));
       setDetail(next);
       setFilePath('SKILL.md');
+      try {
+        setReferences(
+          await request(projectBase(projectId) + '/' + encodeURIComponent(key) + '/references'),
+        );
+      } catch {
+        setReferences(undefined);
+      }
     } catch (cause) {
       setError(describeProjectError(cause, 'load'));
     }
@@ -165,6 +193,45 @@ export default function SkillLibrary({ projectId }: { projectId: string }) {
     }
   }
 
+  async function previewImport() {
+    setError('');
+    setNotice('');
+    try {
+      const preview = await request<any>(projectBase(projectId) + '/import-preview', {
+        path: importPath.trim(),
+        targetSource: importTarget,
+        ...(importId.trim() ? { targetId: importId.trim() } : {}),
+      });
+      setImportPreview(preview);
+    } catch (cause) {
+      setError(describeProjectError(cause, 'save'));
+    }
+  }
+  async function confirmImport() {
+    if (!importPreview) return;
+    setBusy(true);
+    setError('');
+    setNotice('');
+    try {
+      const created = await request<SkillDetail>(projectBase(projectId) + '/import', {
+        previewId: importPreview.previewId,
+        expectedDigest: importPreview.digest,
+      });
+      setNotice('技能已导入。');
+      setImportOpen(false);
+      setImportPreview(undefined);
+      setImportPath('');
+      setImportId('');
+      setSelected(created.skillKey);
+      setDetail(created);
+      await reload();
+    } catch (cause) {
+      setError(describeProjectError(cause, 'save'));
+    } finally {
+      setBusy(false);
+    }
+  }
+
   const items = (list?.items ?? []).filter(
     (item) =>
       (!source || item.source === source) &&
@@ -205,7 +272,69 @@ export default function SkillLibrary({ projectId }: { projectId: string }) {
         >
           新建
         </button>
+        <button
+          type="button"
+          className="proj-btn"
+          onClick={() => {
+            setImportOpen((open) => !open);
+            setImportPreview(undefined);
+          }}
+        >
+          导入
+        </button>
       </div>
+      {importOpen && (
+        <section className="lib-section" aria-label="导入技能">
+          <div className="lib-toolbar">
+            <label className="proj-field">
+              <span>本机技能目录或 .md 文件</span>
+              <input
+                value={importPath}
+                placeholder="/path/to/skill"
+                onChange={(event) => setImportPath(event.target.value)}
+              />
+            </label>
+            <label className="proj-field">
+              <span>目标来源</span>
+              <select value={importTarget} onChange={(event) => setImportTarget(event.target.value)}>
+                <option value="project">project（工程）</option>
+                <option value="local">local（本机）</option>
+              </select>
+            </label>
+            <label className="proj-field">
+              <span>目标名称（可选）</span>
+              <input value={importId} onChange={(event) => setImportId(event.target.value)} />
+            </label>
+            <button type="button" className="proj-btn" onClick={() => void previewImport()}>
+              预览导入
+            </button>
+            {importPreview && (
+              <button type="button" className="proj-btn primary" disabled={busy} onClick={() => void confirmImport()}>
+                确认导入
+              </button>
+            )}
+          </div>
+          {importPreview && (
+            <div className="proj-hint">
+              <p>
+                目标 {importPreview.target?.source}/{importPreview.target?.id} · 摘要{' '}
+                {String(importPreview.digest).slice(0, 19)}… · 文件 {importPreview.files?.length ?? 0} ·{' '}
+                {importPreview.bytes ?? 0} 字节
+              </p>
+              {(importPreview.files ?? []).map((file: any) => (
+                <p key={file.path}>
+                  {file.path} · {file.bytes} 字节{file.binary ? ' · 二进制' : ''}
+                </p>
+              ))}
+              {(importPreview.issues ?? []).map((issue: any, index: number) => (
+                <p key={index} className="proj-alert">
+                  {issue.code}: {issue.message}
+                </p>
+              ))}
+            </div>
+          )}
+        </section>
+      )}
       {error && (
         <div className="proj-alert" role="alert">
           <span>{error}</span>
@@ -311,6 +440,24 @@ export default function SkillLibrary({ projectId }: { projectId: string }) {
                 )}
                 <button type="button" className="proj-btn" onClick={() => void readFile('SKILL.md')}>查看正文</button>
               </div>
+              {references && (
+                <div className="proj-hint">
+                  <p>
+                    当前工程引用：角色版本 {references.roleVersions?.length ?? 0} · 工作流节点{' '}
+                    {references.nodes?.length ?? 0} · 活动运行 {references.activeRuns ?? 0}
+                  </p>
+                  {(references.roleVersions ?? []).map((role: any) => (
+                    <p key={role.agentId + ':' + role.version}>
+                      角色 {role.name || role.agentId} v{role.version}
+                    </p>
+                  ))}
+                  {(references.nodes ?? []).map((node: any, index: number) => (
+                    <p key={index}>
+                      工作流 {node.workflowId} · 节点 {node.nodeId}
+                    </p>
+                  ))}
+                </div>
+              )}
               {detail.files.length > 0 && (
                 <ul className="lib-toolbar">
                   {detail.files.map((file) => (

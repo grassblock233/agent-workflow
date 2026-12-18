@@ -20,7 +20,10 @@ export type CapabilityContext = {
 export type CapabilityPrepareContext = Omit<
   CapabilityContext,
   'agent' | 'invocation' | 'step'
->;
+> & {
+  /** Validation/preview mode: must not start MCP processes or open remote connections. */
+  readOnly?: boolean;
+};
 
 export type CapabilityPreparation = {
   /** Definition used when creating a new agent instance (for example with fixed always-loaded skills). */
