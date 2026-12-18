@@ -348,19 +348,35 @@ function View(props: Props) {
   }, [menu]);
   const positions = useMemo(() => place(g, types, !!frame), [g, types, !!frame]);
   const nodeSet = useMemo(() => g.nodes.map((n) => n.id).join('\u0000'), [g]);
+  const previousCount = useRef(g.nodes.length);
   useEffect(() => {
+    const added = g.nodes.length > previousCount.current;
+    previousCount.current = g.nodes.length;
     if (frame || list || manual.current) return;
     let second = 0;
     const first = requestAnimationFrame(() => {
       second = requestAnimationFrame(() => {
-        if (!manual.current) void fitAutomatically();
+        if (manual.current) return;
+        const el = surface.current;
+        if (added && el) {
+          const bounds = flow.getNodesBounds(flow.getNodes());
+          const { x, y, zoom } = flow.getViewport();
+          const left = x + bounds.x * zoom;
+          const top = y + bounds.y * zoom;
+          if (
+            left >= 0 && top >= 0 &&
+            left + bounds.width * zoom <= el.clientWidth &&
+            top + bounds.height * zoom <= el.clientHeight
+          ) return;
+        }
+        void fitAutomatically();
       });
     });
     return () => {
       cancelAnimationFrame(first);
       cancelAnimationFrame(second);
     };
-  }, [nodeSet, frame, list, fitAutomatically]);
+  }, [nodeSet, g.nodes.length, frame, list, flow, fitAutomatically]);
   const picked = (id: string) => props.selection?.includes(id) ?? selected === id;
   const chosen = edge !== undefined ? g.edges[edge] : undefined;
   const nodes = g.nodes.map((n) => {

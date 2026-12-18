@@ -225,6 +225,37 @@ export function checkEdge(g: Graph, e: Edge, types: NodeCatalog) {
       : JSON.stringify(edge) === JSON.stringify(e),
   )) throw Error('连线已存在。');
 }
+function editorRowHeight(node: Node, types: NodeCatalog) {
+  const p = ports(node, types);
+  return 150 + Math.max(Object.keys(p.inputs ?? {}).length, Object.keys(p.outputs ?? {}).length) * 42;
+}
+
+// 在改图前固定当前层的隐式坐标，避免新增节点改变同列的居中偏移。
+export function draftForAddition(draft: Workflow, path: string[], types: NodeCatalog) {
+  const next = structuredClone(draft);
+  const graph = subgraph(next, path);
+  const layout: Layout = next.layout ?? {};
+  let fallback: Layout | undefined;
+  for (const { id } of graph.nodes) {
+    const key = [...path, id].join('/');
+    layout[key] ??= (fallback ??= place(graph, types, false))[id];
+  }
+  return { ...next, layout };
+}
+
+export function nextNodePosition(graph: Graph, layout: Layout, types: NodeCatalog) {
+  // 卡片宽 252px，至少留出两行端口的高度，容纳记忆池等自定义卡片。
+  const cardWidth = 252;
+  const minimumStep = 150 + 2 * 42;
+  let y = 0;
+  for (const node of graph.nodes) {
+    const pos = layout[node.id];
+    if (Math.abs(pos.x) < cardWidth)
+      y = Math.max(y, pos.y + Math.max(minimumStep, editorRowHeight(node, types)));
+  }
+  return { x: 0, y };
+}
+
 export function place(g: Graph, types: NodeCatalog, runtime: boolean) {
   const depth = new Map<string, number>();
   for (let i = 0; i < g.nodes.length; i++) {
@@ -245,16 +276,7 @@ export function place(g: Graph, types: NodeCatalog, runtime: boolean) {
   for (const n of g.nodes) {
     const level = depth.get(n.id) ?? 0;
     widths.set(level, (widths.get(level) ?? 0) + 1);
-    const p = ports(n, types);
-    heights.set(
-      level,
-      Math.max(
-        heights.get(level) ?? 0,
-        runtime
-          ? 152
-          : 150 + Math.max(Object.keys(p.inputs ?? {}).length, Object.keys(p.outputs ?? {}).length) * 42,
-      ),
-    );
+    heights.set(level, Math.max(heights.get(level) ?? 0, runtime ? 152 : editorRowHeight(n, types)));
   }
   let y = 0;
   for (const l of [...widths.keys()].sort((a, b) => a - b)) {

@@ -33,6 +33,8 @@ import {
   reconnectEdge,
   layerLayout,
   copyNodes,
+  draftForAddition,
+  nextNodePosition,
   pasteNodes,
   removeNodes,
   place,
@@ -338,7 +340,7 @@ export default function Editor({
   }
   function paste() {
     if (!clipboard.current) return;
-    const next = structuredClone(draft);
+    const next = draftForAddition(draft, path, types);
     pasteOffset.current += 40;
     chooseMany(pasteNodes(next, path, clipboard.current, pasteOffset.current));
     set(next);
@@ -362,7 +364,7 @@ export default function Editor({
   }
   function duplicateNodeById(id: string) {
     const picked = copyNodes(draft, path, [id], place(g, types, false));
-    const next = structuredClone(draft);
+    const next = draftForAddition(draft, path, types);
     pasteOffset.current += 40;
     const ids = pasteNodes(next, path, picked, pasteOffset.current);
     set(next);
@@ -456,7 +458,7 @@ export default function Editor({
       problem('此连线不支持插入节点，请先断开后重新连接。');
       return;
     }
-    const next = structuredClone(draft);
+    const next = draftForAddition(draft, path, types);
     const graph = nested(next);
     const targetEdge = current;
     const a = from(targetEdge),
@@ -470,15 +472,11 @@ export default function Editor({
       label: '中转',
       config: type ? { inputs: { value: type } } : {},
     });
-    const fallback = place(g, types, false);
-    const sourcePos = draft.layout?.[layoutKey(a)] ?? fallback[a] ?? { x: 0, y: 0 };
-    const targetPos = draft.layout?.[layoutKey(b)] ?? fallback[b] ?? sourcePos;
-    next.layout = {
-      ...next.layout,
-      [layoutKey(nodeId)]: {
-        x: (sourcePos.x + targetPos.x) / 2,
-        y: (sourcePos.y + targetPos.y) / 2 + 40,
-      },
+    const sourcePos = next.layout[layoutKey(a)];
+    const targetPos = next.layout[layoutKey(b)];
+    next.layout[layoutKey(nodeId)] = {
+      x: (sourcePos.x + targetPos.x) / 2,
+      y: (sourcePos.y + targetPos.y) / 2 + 40,
     };
     const condition =
       targetEdge.when !== undefined
@@ -577,9 +575,9 @@ export default function Editor({
   function add(index: number, position?: { x: number; y: number }) {
     const n = newNode(types.nodes[index], catalog);
     if (n.type === 'memory') n.config.name = nextMemoryName(g.nodes);
-    const next = structuredClone(draft);
+    const next = draftForAddition(draft, path, types);
     nested(next).nodes.push(n);
-    if (position) next.layout = { ...draft.layout, [layoutKey(n.id)]: position };
+    next.layout[layoutKey(n.id)] = position ?? nextNodePosition(g, layerLayout(next.layout, path), types);
     set(next);
     choose(n.id);
   }
@@ -602,11 +600,11 @@ export default function Editor({
       problem((error as Error).message);
       return;
     }
-    const next = structuredClone(draft);
+    const next = draftForAddition(draft, path, types);
     const graph = nested(next);
     graph.nodes.push(n);
     graph.edges.push(edge);
-    next.layout = { ...next.layout, [layoutKey(n.id)]: position };
+    next.layout[layoutKey(n.id)] = position;
     set(next);
     choose(n.id);
   }

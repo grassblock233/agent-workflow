@@ -108,6 +108,23 @@ try {
 
   // 锁定“节点”卡片页后连续添加三个基础节点。
   await page.getByRole('button', { name: '锁定当前页', exact: true }).click();
+  // 拖入可见范围内时，入口的屏幕位置和画布坐标都保持稳定。
+  const startNode = page.locator('.react-flow__node[data-id="start"]');
+  const surface = page.locator('.flow');
+  await page.evaluate(() => Promise.all(document.getAnimations().filter((a) => a instanceof CSSTransition).map((a) => a.finished)));
+  await surface.hover({ position: { x: 10, y: 10 } });
+  const area = await surface.boundingBox();
+  const startBox = await startNode.boundingBox();
+  await page.locator('.studio-node-item').filter({ hasText: '记忆池' }).first().dragTo(surface, {
+    targetPosition: { x: area.width * 0.45, y: area.height * 0.58 },
+  });
+  await page.locator('.react-flow__node[data-id^="memory-"]').waitFor();
+  await page.evaluate(() => new Promise((resolve) =>
+    requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(resolve))),
+  ));
+  assert.deepEqual(await startNode.boundingBox(), startBox);
+  await page.locator('button[aria-label="撤销"]').click();
+  await page.locator('.react-flow__node[data-id^="memory-"]').waitFor({ state: 'detached' });
   for (const name of ['用户输入', '文本模板', '结果展示']) {
     await page.locator('.studio-node-item').filter({ hasText: name }).first().click();
     await page.locator('.react-flow__node').filter({ hasText: name }).first().waitFor();
@@ -115,9 +132,16 @@ try {
   assert.equal(await page.locator('.react-flow__node').count(), 5);
 
   const memoryItem = page.locator('.studio-node-item').filter({ hasText: '记忆池' }).first();
+  const nodePositions = () => page.locator('.react-flow__node').evaluateAll((nodes) =>
+    Object.fromEntries(nodes.map((node) => [node.dataset.id, node.style.transform])),
+  );
+  const beforeMemory = await nodePositions();
   await memoryItem.click();
   const memoryNode = page.locator('.react-flow__node[data-id^="memory-"]');
   await memoryNode.getByText('记忆池 1', { exact: true }).waitFor();
+  const afterMemory = await nodePositions();
+  for (const [id, position] of Object.entries(beforeMemory))
+    assert.equal(afterMemory[id], position, '添加记忆池后节点坐标变化 ' + id);
   await memoryNode.dblclick();
   const memoryDialog = page.getByRole('dialog', { name: '设置记忆池' });
   await memoryDialog.getByLabel('名称').fill('验收记忆池');

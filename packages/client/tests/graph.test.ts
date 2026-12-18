@@ -5,6 +5,9 @@ import type { NodeCatalog } from '../src/api/index';
 import {
   checkEdge,
   copyNodes,
+  draftForAddition,
+  nextNodePosition,
+  place,
   pasteNodes,
   removeNodes,
   reconnectEdge,
@@ -195,4 +198,28 @@ test('控制边改接保留命名出口，拒绝非法来源、混合端口和�
   branch.edges.push({ case: 'retry', to: 'other', from: 'route', kind: 'control' });
   assert.throws(() => reconnectEdge(branch, 0, move, catalog), /已存在/);
   assert.equal(branch.edges[0].to, 'sink');
+});
+
+test('添加前只补齐当前子图的缺失坐标，保留拖动位置和撤销快照', () => {
+  const inner: Graph = {
+    nodes: [
+      { id: 'in', type: 'start', config: { outputs: { task: 'String' } } },
+      { id: 'agent', type: 'agent', config: {} },
+    ],
+    edges: [],
+  };
+  const draft: Workflow = {
+    name: '嵌套',
+    graph: { nodes: [{ id: 'sub', type: 'subgraph', config: { graph: inner } }], edges: [] },
+    layout: { sub: { x: 20, y: 30 }, 'sub/agent': { x: 50, y: 400 } },
+  };
+  const before = structuredClone(draft);
+  const next = draftForAddition(draft, ['sub'], catalog);
+  const graph = subgraph(next, ['sub']);
+  const pos = nextNodePosition(graph, layerLayout(next.layout, ['sub']), catalog);
+  assert.ok(pos.y > 400);
+  graph.nodes.push({ id: 'pool', type: 'memory', config: {} });
+  assert.deepEqual(next.layout, { ...draft.layout, 'sub/in': place(inner, catalog, false).in });
+  assert.notDeepEqual(next.layout['sub/in'], place(graph, catalog, false).in);
+  assert.deepEqual(draft, before);
 });
