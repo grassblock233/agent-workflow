@@ -1,7 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { Catalog, Resource, Workspace } from '@weave/contracts';
+import type { Resource, Workspace } from '@weave/contracts';
 import { request } from '../api/index';
-import { describeProjectError } from '../projects/logic';
+import DirectoryDialog from '../projects/DirectoryDialog';
+import {
+  describeProjectError,
+  errorCode,
+  projectHash,
+  projectPageHash,
+} from '../projects/logic';
 
 type SkillItem = {
   skillKey: string;
@@ -27,9 +33,63 @@ type SkillDetail = SkillItem & {
   files: { path: string; bytes: number; binary?: boolean }[];
   meta: Record<string, unknown>;
 };
+type SkillReferences = {
+  source: string;
+  id: string;
+  scope?: string;
+  roleVersions: { agentId: string; version: number; name?: string }[];
+  nodes: { workflowId: string; nodeId: string; template?: string; version?: number }[];
+  activeRuns: number;
+};
 type Draft = { mode: 'new' | 'edit'; source: string; id: string; content: string; digest?: string };
+type Impact = {
+  kind: 'disable' | 'delete';
+  item: SkillDetail;
+  references?: SkillReferences;
+};
 
 const projectBase = (id: string) => 'projects/' + encodeURIComponent(id) + '/library/skills';
+
+function skillError(cause: unknown, fallback: 'save' | 'library') {
+  const code = errorCode(cause);
+  if (code === 'SKILL_DIGEST_CHANGED' || code === 'DIGEST_CHANGED')
+    return '技能内容已被外部修改（摘要冲突 409）。草稿已保留；请载入最新正文核对后再保存。';
+  if (code === 'RESOURCE_REFERENCED') return '技能仍被角色、工作流或活动运行引用，无法删除；请先解除引用。';
+  if (code === 'SKILL_SOURCE_READONLY') return '该来源只读，不能修改或删除；可复制到工程或本机来源后再编辑。';
+  if (code === 'SKILL_CONFLICT') return '该来源已存在同名技能，请修改目标名称或来源后重试。';
+  if (code === 'SKILL_INVALID') return '技能正文或元数据无效，请检查 frontmatter 后重试。';
+  return describeProjectError(cause, fallback);
+}
+
+function referenceCount(references: SkillReferences | undefined) {
+  if (!references) return 0;
+  return (
+    (references.roleVersions?.length ?? 0) +
+    (references.nodes?.length ?? 0) +
+    (references.activeRuns ?? 0)
+  );
+}
+
+/**
+ * 写接口按完整 SKILL.md（含 frontmatter）校验正文，而详情接口返回去掉 frontmatter 的正文。
+ * 编辑时用已解析的元数据重建 frontmatter；未知字段由服务端写回时保留。
+ */
+function skillFileText(detail: SkillDetail) {
+  if (/^---\r?\n[\s\S]*?\r?\n---(?:\r?\n|$)/.test(detail.content)) return detail.content;
+  const meta = (detail.meta ?? {}) as Record<string, unknown>;
+  const lines = ['---'];
+  lines.push('name: ' + JSON.stringify(String(meta.name ?? detail.id)));
+  lines.push(
+    'description: ' + JSON.stringify(String(meta.description ?? detail.description ?? '')),
+  );
+  if (typeof meta.whenToUse === 'string' && meta.whenToUse)
+    lines.push('whenToUse: ' + JSON.stringify(meta.whenToUse));
+  if (meta.disableModelInvocation === true || meta.modelInvocable === false)
+    lines.push('disable-model-invocation: true');
+  if (meta.userInvocable === false) lines.push('user-invocable: false');
+  lines.push('---', '', detail.content);
+  return lines.join('\n');
+}
 
 export default function SkillLibrary({ projectId }: { projectId: string }) {
   const [list, setList] = useState<SkillList>();
@@ -43,31 +103,64 @@ export default function SkillLibrary({ projectId }: { projectId: string }) {
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [busy, setBusy] = useState(false);
+  const [conflict, setConflict] = useState(false);
   const [importOpen, setImportOpen] = useState(false);
   const [importPath, setImportPath] = useState('');
   const [importTarget, setImportTarget] = useState('project');
   const [importId, setImportId] = useState('');
   const [importPreview, setImportPreview] = useState<any>();
-  const [references, setReferences] = useState<any>();
+  const [importChooser, setImportChooser] = useState(false);
+  const [references, setReferences] = useState<SkillReferences>();
+  const [impact, setImpact] = useState<Impact>();
+  const importTrigger = useRef<HTMLButtonElement>(null);
   const reloadRef = useRef<() => Promise<void>>(async () => undefined);
+  const selectedRef = useRef<string | undefined>(selected);
+  selectedRef.current = selected;
+  const busyRef = useRef(false);
+  busyRef.current = busy;
 
-  const reload = useCallback(async () => {
-    setError('');
-    try {
-      const data = await request<SkillList>(projectBase(projectId) + '/scan', {}, 'POST');
-      setList(data);
-      if (selected && data.items.some((item) => item.skillKey === selected)) {
-        const next = await request<SkillDetail>(projectBase(projectId) + '/' + encodeURIComponent(selected));
-        setDetail(next);
-      } else {
-        setSelected(undefined);
-        setDetail(undefined);
+  const readReferences = useCallback(
+    async (key: string) => {
+      try {
+        const next = await request<SkillReferences>(
+          projectBase(projectId) + '/' + encodeURIComponent(key) + '/references',
+        );
+        setReferences(next);
+        return next;
+      } catch {
+        setReferences(undefined);
+        return undefined;
       }
-    } catch (cause) {
-      setError(describeProjectError(cause, 'library'));
-    }
-  }, [projectId, selected]);
-  reloadRef.current = reload;
+    },
+    [projectId],
+  );
+
+  const reload = useCallback(
+    async (key?: string) => {
+      setError('');
+      try {
+        const data = await request<SkillList>(projectBase(projectId) + '/scan', {}, 'POST');
+        setList(data);
+        const current = key ?? selectedRef.current;
+        if (current && data.items.some((item) => item.skillKey === current)) {
+          const next = await request<SkillDetail>(
+            projectBase(projectId) + '/' + encodeURIComponent(current),
+          );
+          setSelected(current);
+          setDetail(next);
+          await readReferences(current);
+        } else {
+          setSelected(undefined);
+          setDetail(undefined);
+          setReferences(undefined);
+        }
+      } catch (cause) {
+        setError(describeProjectError(cause, 'library'));
+      }
+    },
+    [projectId, readReferences],
+  );
+  reloadRef.current = () => reload();
 
   useEffect(() => {
     void reload();
@@ -76,32 +169,41 @@ export default function SkillLibrary({ projectId }: { projectId: string }) {
 
   useEffect(() => {
     if (typeof EventSource === 'undefined') return;
-    const source = new EventSource(
+    const stream = new EventSource(
       '/api/v1/projects/' + encodeURIComponent(projectId) + '/capability-events',
     );
-    const refresh = () => void reloadRef.current();
-    source.addEventListener('skills.changed', refresh);
+    // 写入请求进行中时忽略事件驱动的重扫，避免与写后刷新并发；写入完成路径会自行重载。
+    const refresh = () => {
+      if (busyRef.current) return;
+      void reloadRef.current();
+    };
+    stream.addEventListener('skills.changed', refresh);
+    // EventSource 会自动重连；首连已有挂载时的全量加载，断线重连后再重新拉取完整快照。
+    let opened = false;
+    stream.onopen = () => {
+      if (opened) refresh();
+      opened = true;
+    };
     return () => {
-      source.removeEventListener('skills.changed', refresh);
-      source.close();
+      stream.removeEventListener('skills.changed', refresh);
+      stream.onopen = null;
+      stream.close();
     };
   }, [projectId]);
 
   async function choose(key: string) {
+    selectedRef.current = key;
     setSelected(key);
     setError('');
+    setNotice('');
+    setImpact(undefined);
+    setConflict(false);
     setFileText('');
     try {
       const next = await request<SkillDetail>(projectBase(projectId) + '/' + encodeURIComponent(key));
       setDetail(next);
       setFilePath('SKILL.md');
-      try {
-        setReferences(
-          await request(projectBase(projectId) + '/' + encodeURIComponent(key) + '/references'),
-        );
-      } catch {
-        setReferences(undefined);
-      }
+      await readReferences(key);
     } catch (cause) {
       setError(describeProjectError(cause, 'library'));
     }
@@ -118,11 +220,20 @@ export default function SkillLibrary({ projectId }: { projectId: string }) {
       setError(describeProjectError(cause, 'library'));
     }
   }
+  function startDraft(next: Draft) {
+    setConflict(false);
+    setError('');
+    setNotice('');
+    setImpact(undefined);
+    setDraft(next);
+  }
   async function saveDraft() {
     if (!draft || busy) return;
     setBusy(true);
     setError('');
     setNotice('');
+    setConflict(false);
+    let savedKey: string | undefined = selectedRef.current;
     try {
       if (draft.mode === 'new') {
         const created = await request<SkillDetail>(projectBase(projectId), {
@@ -130,12 +241,14 @@ export default function SkillLibrary({ projectId }: { projectId: string }) {
           id: draft.id,
           content: draft.content,
         });
+        savedKey = created.skillKey;
+        selectedRef.current = created.skillKey;
         setSelected(created.skillKey);
         setDetail(created);
         setNotice('技能已创建。');
       } else {
         const edited = await request<SkillDetail>(
-          projectBase(projectId) + '/' + encodeURIComponent(selected ?? ''),
+          projectBase(projectId) + '/' + encodeURIComponent(selectedRef.current ?? ''),
           { expectedDigest: draft.digest, content: draft.content },
           'PUT',
         );
@@ -143,59 +256,125 @@ export default function SkillLibrary({ projectId }: { projectId: string }) {
         setNotice('技能正文已保存。');
       }
       setDraft(undefined);
-      await reload();
+      await reload(savedKey);
     } catch (cause) {
-      setError(describeProjectError(cause, 'save'));
+      const code = errorCode(cause);
+      if (code === 'SKILL_DIGEST_CHANGED' || code === 'DIGEST_CHANGED') setConflict(true);
+      setError(skillError(cause, 'save'));
     } finally {
       setBusy(false);
     }
   }
-  async function remove() {
-    if (!detail || !detail.writable || busy) return;
+  async function reloadLatest() {
+    if (!selected) return;
     setBusy(true);
     setError('');
     setNotice('');
     try {
-      await request(projectBase(projectId) + '/' + encodeURIComponent(detail.skillKey), {
-        expectedDigest: detail.digest,
-      }, 'DELETE');
-      setNotice('技能已删除。');
-      setSelected(undefined);
-      setDetail(undefined);
+      const latest = await request<SkillDetail>(
+        projectBase(projectId) + '/' + encodeURIComponent(selected),
+      );
+      setDetail(latest);
+      setDraft({
+        mode: 'edit',
+        source: latest.source,
+        id: latest.id,
+        content: skillFileText(latest),
+        digest: latest.digest,
+      });
+      setConflict(false);
+      setFilePath('SKILL.md');
+      setFileText('');
+      setNotice('已载入磁盘上的最新正文；请核对后再保存。');
+      await readReferences(selected);
       await reload();
     } catch (cause) {
-      setError(describeProjectError(cause, 'save'));
+      setError(skillError(cause, 'save'));
     } finally {
       setBusy(false);
     }
   }
-  async function toggle(item: SkillItem) {
+  async function setDisabled(item: SkillDetail, disabled: boolean) {
+    if (busy) return;
+    setBusy(true);
     setError('');
     setNotice('');
     try {
       const rows = await request<Resource<Workspace>[]>('workspaces');
       const workspace = rows.find((row) => row.id === projectId);
       if (!workspace) throw Error('RESOURCE_NOT_FOUND workspaces/' + projectId);
-      const disabled = [...(workspace.value.disabledSkills ?? [])];
+      const next = [...(workspace.value.disabledSkills ?? [])];
       const key = item.source + '/' + item.id;
-      const index = disabled.findIndex((entry) => entry.source + '/' + entry.id === key);
-      if (index >= 0) disabled.splice(index, 1);
-      else disabled.push({ source: item.source, id: item.id });
-      await request('workspaces', {
-        id: projectId,
-        expectedVersion: workspace.version,
-        value: { ...workspace.value, disabledSkills: disabled },
-      }, 'POST');
-      setNotice(item.enabled ? '已禁止该技能在新运行中加载。' : '已恢复该技能。');
+      const index = next.findIndex((entry) => entry.source + '/' + entry.id === key);
+      if (disabled && index < 0) next.push({ source: item.source, id: item.id });
+      if (!disabled && index >= 0) next.splice(index, 1);
+      await request(
+        'workspaces',
+        { id: projectId, expectedVersion: workspace.version, value: { ...workspace.value, disabledSkills: next } },
+        'POST',
+      );
+      setImpact(undefined);
+      setNotice(
+        disabled
+          ? '已禁用该技能：后续加载与资源读取会被拒绝；已发给模型的内容无法收回。'
+          : '已恢复该技能。',
+      );
       await reload();
     } catch (cause) {
-      setError(describeProjectError(cause, 'save'));
+      setError(skillError(cause, 'save'));
+    } finally {
+      setBusy(false);
+    }
+  }
+  async function askImpact(kind: Impact['kind'], item: SkillDetail) {
+    if (busy) return;
+    setError('');
+    setNotice('');
+    const current = references && detail?.skillKey === item.skillKey ? references : undefined;
+    const refs = current ?? (await readReferences(item.skillKey));
+    setImpact({ kind, item, ...(refs ? { references: refs } : {}) });
+  }
+  async function confirmImpact() {
+    if (!impact || busy) return;
+    if (impact.kind === 'disable') {
+      await setDisabled(impact.item, true);
+      return;
+    }
+    if (referenceCount(impact.references) > 0) return;
+    setBusy(true);
+    setError('');
+    setNotice('');
+    try {
+      await request(
+        projectBase(projectId) + '/' + encodeURIComponent(impact.item.skillKey),
+        { expectedDigest: impact.item.digest },
+        'DELETE',
+      );
+      setNotice('技能已删除。');
+      setImpact(undefined);
+      setSelected(undefined);
+      setDetail(undefined);
+      setReferences(undefined);
+      setDraft(undefined);
+      setFileText('');
+      await reload();
+    } catch (cause) {
+      setError(skillError(cause, 'save'));
+    } finally {
+      setBusy(false);
     }
   }
 
+  function clearImportPreview() {
+    setImportPreview(undefined);
+  }
   async function previewImport() {
     setError('');
     setNotice('');
+    if (!importPath.trim()) {
+      setError('请选择本机技能目录或填写 .md 文件路径。');
+      return;
+    }
     try {
       const preview = await request<any>(projectBase(projectId) + '/import-preview', {
         path: importPath.trim(),
@@ -204,11 +383,12 @@ export default function SkillLibrary({ projectId }: { projectId: string }) {
       });
       setImportPreview(preview);
     } catch (cause) {
-      setError(describeProjectError(cause, 'save'));
+      setImportPreview(undefined);
+      setError(skillError(cause, 'save'));
     }
   }
   async function confirmImport() {
-    if (!importPreview) return;
+    if (!importPreview || busy) return;
     setBusy(true);
     setError('');
     setNotice('');
@@ -222,11 +402,14 @@ export default function SkillLibrary({ projectId }: { projectId: string }) {
       setImportPreview(undefined);
       setImportPath('');
       setImportId('');
+      selectedRef.current = created.skillKey;
       setSelected(created.skillKey);
       setDetail(created);
-      await reload();
+      setFilePath('SKILL.md');
+      setFileText('');
+      await reload(created.skillKey);
     } catch (cause) {
-      setError(describeProjectError(cause, 'save'));
+      setError(skillError(cause, 'save'));
     } finally {
       setBusy(false);
     }
@@ -237,6 +420,9 @@ export default function SkillLibrary({ projectId }: { projectId: string }) {
       (!source || item.source === source) &&
       (!query || item.id.includes(query) || item.description.includes(query)),
   );
+  const selectedItem = list?.items.find((item) => item.skillKey === selected);
+  const filtered = !!(query.trim() || source);
+  const referenced = referenceCount(impact?.references);
   return (
     <div className="lib-skill-page">
       <div className="lib-toolbar">
@@ -262,7 +448,7 @@ export default function SkillLibrary({ projectId }: { projectId: string }) {
           type="button"
           className="proj-btn primary"
           onClick={() =>
-            setDraft({
+            startDraft({
               mode: 'new',
               source: 'project',
               id: '',
@@ -290,20 +476,43 @@ export default function SkillLibrary({ projectId }: { projectId: string }) {
               <span>本机技能目录或 .md 文件</span>
               <input
                 value={importPath}
-                placeholder="/path/to/skill"
-                onChange={(event) => setImportPath(event.target.value)}
+                placeholder="/path/to/skill 或 /path/to/SKILL.md"
+                onChange={(event) => {
+                  setImportPath(event.target.value);
+                  clearImportPreview();
+                }}
               />
             </label>
+            <button
+              ref={importTrigger}
+              type="button"
+              className="proj-btn"
+              onClick={() => setImportChooser(true)}
+            >
+              选择目录
+            </button>
             <label className="proj-field">
               <span>目标来源</span>
-              <select value={importTarget} onChange={(event) => setImportTarget(event.target.value)}>
+              <select
+                value={importTarget}
+                onChange={(event) => {
+                  setImportTarget(event.target.value);
+                  clearImportPreview();
+                }}
+              >
                 <option value="project">project（工程）</option>
                 <option value="local">local（本机）</option>
               </select>
             </label>
             <label className="proj-field">
               <span>目标名称（可选）</span>
-              <input value={importId} onChange={(event) => setImportId(event.target.value)} />
+              <input
+                value={importId}
+                onChange={(event) => {
+                  setImportId(event.target.value);
+                  clearImportPreview();
+                }}
+              />
             </label>
             <button type="button" className="proj-btn" onClick={() => void previewImport()}>
               预览导入
@@ -315,10 +524,13 @@ export default function SkillLibrary({ projectId }: { projectId: string }) {
             )}
           </div>
           {importPreview && (
-            <div className="proj-hint">
+            <div className="proj-hint" aria-label="导入预览">
               <p>
-                目标 {importPreview.target?.source}/{importPreview.target?.id} · 摘要{' '}
-                {String(importPreview.digest).slice(0, 19)}… · 文件 {importPreview.files?.length ?? 0} ·{' '}
+                目标来源 {importPreview.target?.source} · 目标名称 {importPreview.target?.id}
+                {importPreview.target?.path ? ' · 写入位置 ' + importPreview.target.path : ''}
+              </p>
+              <p>
+                摘要 {String(importPreview.digest).slice(0, 19)}… · 文件 {importPreview.files?.length ?? 0} ·{' '}
                 {importPreview.bytes ?? 0} 字节
               </p>
               {(importPreview.files ?? []).map((file: any) => (
@@ -326,23 +538,113 @@ export default function SkillLibrary({ projectId }: { projectId: string }) {
                   {file.path} · {file.bytes} 字节{file.binary ? ' · 二进制' : ''}
                 </p>
               ))}
-              {(importPreview.issues ?? []).map((issue: any, index: number) => (
-                <p key={index} className="proj-alert">
-                  {issue.code}: {issue.message}
-                </p>
-              ))}
+              {(importPreview.issues ?? []).length ? (
+                (importPreview.issues ?? []).map((issue: any, index: number) => (
+                  <p key={index} className="proj-alert">
+                    问题 {issue.code}: {issue.message}
+                  </p>
+                ))
+              ) : (
+                <p>问题：没有阻塞导入的问题。</p>
+              )}
             </div>
+          )}
+          {importChooser && (
+            <DirectoryDialog
+              trigger={importTrigger}
+              title="选择技能目录"
+              description="浏览本机文件夹，选择包含 SKILL.md 的技能目录；选择后仍需预览并确认导入。"
+              confirmLabel="选择此目录"
+              confirmingLabel="正在选择目录…"
+              onClose={() => setImportChooser(false)}
+              onSelect={(selectedPath) => {
+                setImportPath(selectedPath);
+                setImportPreview(undefined);
+              }}
+            />
           )}
         </section>
       )}
       {error && (
         <div className="proj-alert" role="alert">
           <span>{error}</span>
-          <button type="button" className="proj-btn" onClick={() => void reload()}>重试</button>
+          {conflict ? (
+            <button type="button" className="proj-btn" disabled={busy} onClick={() => void reloadLatest()}>
+              重新载入最新版本
+            </button>
+          ) : (
+            <button type="button" className="proj-btn" onClick={() => void reload()}>重试</button>
+          )}
         </div>
       )}
       {notice && <p className="proj-hint" role="status">{notice}</p>}
       {list && !list.complete && <p className="proj-alert">部分技能来源不可读，已保留可验证的条目。</p>}
+      {list && list.diagnostics.length > 0 && (
+        <div className="proj-hint">
+          {list.diagnostics.map((item, index) => (
+            <p key={item.code + index} className="proj-alert">
+              诊断 {item.code}: {item.message}
+            </p>
+          ))}
+        </div>
+      )}
+      {impact && (
+        <section className="lib-section" aria-label={impact.kind === 'delete' ? '删除技能确认' : '禁用技能确认'}>
+          <h3>
+            {impact.kind === 'delete'
+              ? '删除技能 ' + impact.item.source + '/' + impact.item.id
+              : '禁用技能 ' + impact.item.source + '/' + impact.item.id}
+          </h3>
+          {impact.kind === 'disable' ? (
+            <p className="proj-hint">
+              禁用会立即阻止后续加载与资源读取；<strong>已经发给模型的内容无法收回</strong>。当前活动运行按既定快照继续。
+            </p>
+          ) : (
+            <p className="proj-hint">
+              删除仅影响受管来源副本；角色、工作流或活动运行仍在引用时服务端会拒绝删除。
+            </p>
+          )}
+          <div className="proj-hint">
+            <p>
+              当前工程引用范围：角色版本 {impact.references?.roleVersions?.length ?? '未知'} · 工作流节点{' '}
+              {impact.references?.nodes?.length ?? '未知'} · 活动运行 {impact.references?.activeRuns ?? '未知'}（仅当前工程）
+            </p>
+            {!impact.references && (
+              <p className="proj-alert">未能读取引用范围；删除将由服务端最终校验，禁用仍会生效。</p>
+            )}
+            {(impact.references?.roleVersions ?? []).map((role) => (
+              <p key={role.agentId + ':' + role.version}>
+                受影响角色 {role.name || role.agentId} v{role.version}
+              </p>
+            ))}
+            {(impact.references?.nodes ?? []).map((node, index) => (
+              <p key={index}>
+                受影响工作流 {node.workflowId} · 节点 {node.nodeId}
+              </p>
+            ))}
+            {(impact.references?.activeRuns ?? 0) > 0 && (
+              <p>活动运行 {impact.references?.activeRuns} 个：禁用会阻止新的加载与资源读取。</p>
+            )}
+            <p className="lib-hint">其他未打开的工程可能仍引用本机共享资源；这里的引用只覆盖当前工程。</p>
+          </div>
+          <div className="lib-toolbar">
+            <button
+              type="button"
+              className="proj-btn primary"
+              disabled={busy || (impact.kind === 'delete' && referenced > 0)}
+              onClick={() => void confirmImpact()}
+            >
+              {impact.kind === 'delete' ? '确认删除' : '确认禁用'}
+            </button>
+            <button type="button" className="proj-btn" disabled={busy} onClick={() => setImpact(undefined)}>
+              取消
+            </button>
+            {impact.kind === 'delete' && referenced > 0 && (
+              <span className="proj-hint">仍有引用，请先解除角色、工作流与活动运行引用后再删除。</span>
+            )}
+          </div>
+        </section>
+      )}
       {draft && (
         <section className="lib-section" aria-label="技能编辑">
           <div className="lib-toolbar">
@@ -366,6 +668,13 @@ export default function SkillLibrary({ projectId }: { projectId: string }) {
                 onChange={(event) => setDraft({ ...draft, id: event.target.value })}
               />
             </label>
+            {draft.mode === 'edit' && (
+              <span className="lib-hint">
+                {conflict
+                  ? '磁盘内容已变化，草稿未覆盖；载入最新正文后可核对再保存。'
+                  : '编辑按整包摘要校验；保存期间文件被修改会返回 409 并保留草稿。'}
+              </span>
+            )}
           </div>
           <label className="proj-field">
             <span>SKILL.md</span>
@@ -379,7 +688,21 @@ export default function SkillLibrary({ projectId }: { projectId: string }) {
             <button type="button" className="proj-btn primary" disabled={busy} onClick={() => void saveDraft()}>
               {busy ? '正在保存…' : '保存'}
             </button>
-            <button type="button" className="proj-btn" onClick={() => setDraft(undefined)}>取消</button>
+            {conflict && (
+              <button type="button" className="proj-btn" disabled={busy} onClick={() => void reloadLatest()}>
+                载入最新正文
+              </button>
+            )}
+            <button
+              type="button"
+              className="proj-btn"
+              onClick={() => {
+                setDraft(undefined);
+                setConflict(false);
+              }}
+            >
+              取消
+            </button>
           </div>
         </section>
       )}
@@ -393,11 +716,18 @@ export default function SkillLibrary({ projectId }: { projectId: string }) {
                 onClick={() => void choose(item.skillKey)}
               >
                 <strong>{item.id}</strong>
-                <small>{item.source} · {item.enabled ? '启用' : '已禁用'} · 引用 {item.references}</small>
+                <small>
+                  {item.source} · {item.enabled ? '启用' : '已禁用'} · 引用 {item.references}
+                  {(item.alternatives?.length ?? 0) > 0 ? ' · 同名来源 ' + item.alternatives!.length : ''}
+                </small>
               </button>
             </li>
           ))}
-          {!items.length && <li className="lib-hint">{list ? '没有匹配的技能' : '正在加载技能…'}</li>}
+          {!items.length && (
+            <li className="lib-hint">
+              {!list ? '正在加载技能…' : filtered ? '没有匹配的技能' : '还没有发现技能'}
+            </li>
+          )}
         </ul>
         <section className="lib-skill-detail" aria-label="技能详情">
           {!detail && <p className="proj-hint">从左侧选择一个技能查看正文、来源和引用。</p>}
@@ -410,19 +740,36 @@ export default function SkillLibrary({ projectId }: { projectId: string }) {
               <p>{detail.description}</p>
               <p className="lib-hint">
                 模型调用：{detail.modelInvocable ? '允许' : '禁止'} · 用户调用：{detail.userInvocable ? '允许' : '禁止'} ·
-                摘要 {detail.digest.slice(0, 19)}…
+                摘要 {detail.digest.slice(0, 19)}… · 当前工程引用 {selectedItem?.references ?? detail.references ?? 0}
               </p>
+              {selectedItem?.alternatives?.length ? (
+                <p className="lib-hint">
+                  同名来源（按来源优先级使用 {detail.source}）：
+                  {selectedItem.alternatives.map((alternative) => (
+                    <button
+                      key={alternative.skillKey}
+                      type="button"
+                      className="proj-btn"
+                      onClick={() => void choose(alternative.skillKey)}
+                    >
+                      {alternative.source}/{alternative.id}
+                    </button>
+                  ))}
+                </p>
+              ) : (
+                <p className="lib-hint">没有同名来源冲突。</p>
+              )}
               <div className="lib-toolbar">
                 {detail.writable && (
                   <button
                     type="button"
                     className="proj-btn"
                     onClick={() =>
-                      setDraft({
+                      startDraft({
                         mode: 'edit',
                         source: detail.source,
                         id: detail.id,
-                        content: detail.content,
+                        content: skillFileText(detail),
                         digest: detail.digest,
                       })
                     }
@@ -430,36 +777,77 @@ export default function SkillLibrary({ projectId }: { projectId: string }) {
                     编辑
                   </button>
                 )}
-                <button type="button" className="proj-btn" onClick={() => void toggle(detail)}>
-                  {detail.enabled ? '禁用' : '启用'}
-                </button>
+                {detail.enabled ? (
+                  <button type="button" className="proj-btn" disabled={busy} onClick={() => void askImpact('disable', detail)}>
+                    禁用
+                  </button>
+                ) : (
+                  <button type="button" className="proj-btn" disabled={busy} onClick={() => void setDisabled(detail, false)}>
+                    启用
+                  </button>
+                )}
                 {detail.writable && (
-                  <button type="button" className="proj-btn" disabled={busy} onClick={() => void remove()}>
+                  <button type="button" className="proj-btn" disabled={busy} onClick={() => void askImpact('delete', detail)}>
                     删除
                   </button>
                 )}
                 <button type="button" className="proj-btn" onClick={() => void readFile('SKILL.md')}>查看正文</button>
               </div>
-              {references && (
-                <div className="proj-hint">
-                  <p>
-                    当前工程引用：角色版本 {references.roleVersions?.length ?? 0} · 工作流节点{' '}
-                    {references.nodes?.length ?? 0} · 活动运行 {references.activeRuns ?? 0}
-                  </p>
-                  {(references.roleVersions ?? []).map((role: any) => (
-                    <p key={role.agentId + ':' + role.version}>
-                      角色 {role.name || role.agentId} v{role.version}
+              {!detail.writable && <p className="proj-hint">该来源只读；可查看正文与附属文件，或在新技能中填写相同正文后保存到受管来源。</p>}
+              <section className="lib-section" aria-label="技能引用">
+                <h4>引用关系</h4>
+                {references ? (
+                  <>
+                    <p className="proj-hint">
+                      当前工程引用：角色版本 {references.roleVersions?.length ?? 0} · 工作流节点{' '}
+                      {references.nodes?.length ?? 0} · 活动运行 {references.activeRuns ?? 0}
                     </p>
-                  ))}
-                  {(references.nodes ?? []).map((node: any, index: number) => (
-                    <p key={index}>
-                      工作流 {node.workflowId} · 节点 {node.nodeId}
-                    </p>
-                  ))}
-                </div>
-              )}
+                    {references.roleVersions?.map((role) => (
+                      <p key={role.agentId + ':' + role.version} className="proj-hint">
+                        角色 {role.name || role.agentId} v{role.version}{' '}
+                        <a
+                          className="proj-btn"
+                          style={{ textDecoration: 'none' }}
+                          href={'#' + projectPageHash(projectId, 'agents')}
+                        >
+                          打开角色库
+                        </a>
+                      </p>
+                    ))}
+                    {references.nodes?.map((node, index) => (
+                      <p key={index} className="proj-hint">
+                        工作流 {node.workflowId} · 节点 {node.nodeId}
+                        {node.template ? ' · 角色 ' + node.template : ''}{' '}
+                        <a
+                          className="proj-btn"
+                          style={{ textDecoration: 'none' }}
+                          href={'#' + projectHash(projectId, node.workflowId)}
+                        >
+                          打开工作流
+                        </a>
+                      </p>
+                    ))}
+                    {(references.roleVersions?.length ?? 0) +
+                      (references.nodes?.length ?? 0) +
+                      (references.activeRuns ?? 0) ===
+                      0 && <p className="proj-hint">当前工程没有角色或工作流引用。</p>}
+                    {(references.roleVersions?.length ?? 0) > 0 ||
+                    (references.nodes?.length ?? 0) > 0 ? (
+                      <p className="lib-hint">
+                        当前路由只能打开对应角色库或工作流，尚不能自动定位到具体角色版本或节点。
+                      </p>
+                    ) : null}
+                    {(references.activeRuns ?? 0) > 0 && (
+                      <p className="lib-hint">活动运行 {references.activeRuns} 个：禁用后无法再加载该技能或读取其资源。</p>
+                    )}
+                    <p className="lib-hint">引用范围仅覆盖当前工程；本机共享来源可能被其他未打开工程引用。</p>
+                  </>
+                ) : (
+                  <p className="proj-hint">正在读取引用关系…</p>
+                )}
+              </section>
               {detail.files.length > 0 && (
-                <ul className="lib-toolbar">
+                <ul className="lib-toolbar" aria-label="技能文件">
                   {detail.files.map((file) => (
                     <li key={file.path}>
                       <button type="button" className="proj-btn" onClick={() => void readFile(file.path)}>
@@ -469,6 +857,7 @@ export default function SkillLibrary({ projectId }: { projectId: string }) {
                   ))}
                 </ul>
               )}
+              {filePath !== 'SKILL.md' && fileText && <p className="lib-hint">当前查看：{filePath}</p>}
               <pre className="library-tool-text">{fileText || detail.content}</pre>
             </>
           )}

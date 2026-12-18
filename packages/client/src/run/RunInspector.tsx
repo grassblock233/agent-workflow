@@ -1,4 +1,4 @@
-import type { PublicFrame, Values } from '@weave/contracts';
+import type { PublicFrame, Trace, Values } from '@weave/contracts';
 import type { NodeCatalog } from '../api/index';
 import { status, toText } from '../api/index';
 import Icon from '../primitives/Icon';
@@ -29,6 +29,52 @@ function StateBadge({ state }: { state: string }) {
       <Icon name="circle-fill" size={8} /> {status(state)}
     </span>
   );
+}
+
+const skillModeLabel: Record<string, string> = {
+  auto: '自动调用（按需加载）',
+  always: '固定加载',
+  manual: '仅用户显式选择',
+};
+const mcpLoadingLabel: Record<string, string> = {
+  'on-demand': '按需加载',
+  direct: '首轮直接加载',
+};
+
+function shortDigest(value: unknown) {
+  return typeof value === 'string' && value ? value.slice(0, 19) + '…' : '未提供';
+}
+
+/** 仅把轨迹中的能力事件转成可读步骤，不推断快照没有的状态。 */
+function capabilityStepLabel(row: Trace): string | undefined {
+  const detail = (row.detail ?? {}) as Record<string, unknown>;
+  const text = (value: unknown) => (typeof value === 'string' && value ? value : undefined);
+  const tool = text(detail.publicName) ?? text(detail.tool) ?? '';
+  switch (row.type) {
+    case 'skill.loaded':
+      return '加载技能 ' + [text(detail.source), text(detail.id)].filter(Boolean).join('/');
+    case 'skill.resource.read':
+      return '读取技能资源 ' + [text(detail.id), text(detail.path)].filter(Boolean).join('/');
+    case 'skill.load.failed':
+      return '技能加载失败 ' + [text(detail.id), text(detail.code)].filter(Boolean).join(' ');
+    case 'mcp.tools.loaded':
+      return (
+        '加载 MCP 工具 ' +
+        (text(detail.serverId) ?? '') +
+        '：' +
+        (Array.isArray(detail.tools) ? detail.tools.map(String).join('、') : '')
+      );
+    case 'mcp.call.started':
+      return '调用 MCP 工具 ' + tool;
+    case 'mcp.call.completed':
+      return 'MCP 调用完成 ' + tool;
+    case 'mcp.call.failed':
+      return 'MCP 调用失败 ' + tool;
+    case 'mcp.call.unknown':
+      return 'MCP 调用结果未知 ' + tool;
+    default:
+      return undefined;
+  }
 }
 
 function JsonBlock({ label, value, empty }: { label: string; value: unknown; empty: string }) {
@@ -204,6 +250,22 @@ function NodeInspector({
     summary.requests.flatMap((request) => request.tools.map((tool) => tool.id + ':' + tool.name)),
   );
   const extraTools = summary.tools.filter((tool) => !requestTools.has(tool.id + ':' + tool.name));
+  const instances = slot
+    ? (view.capabilityState ?? []).filter((instance) => instance.slotId === slot.id)
+    : [];
+  const capabilitySteps = entries
+    .map(capabilityStepLabel)
+    .filter((step): step is string => step !== undefined);
+  const blockReasons: string[] = [];
+  if (slot?.reason) blockReasons.push('槽位原因：' + slot.reason);
+  if (pending.length) blockReasons.push('等待用户处理：' + pending.map((item) => item.title).join('、'));
+  // 已完成的槽位不再把历史失败事件当作“当前阻塞”；等待/失败/阻塞时保留能力失败线索。
+  if (slot && ['waiting', 'failed', 'blocked'].includes(slot.status))
+    for (const step of capabilitySteps)
+      if (/失败|结果未知/.test(step)) blockReasons.push(step);
+  const mcpOperations = slot
+    ? (view.operations ?? []).filter((operation) => operation.kind === 'mcp')
+    : [];
 
   return (
     <div className="run-inspector">
@@ -359,35 +421,122 @@ function NodeInspector({
       )}
       {slot && (
         <section className="run-inspector-section" aria-label="能力">
-          <h4>能力</h4>
-          {(view.capabilityState ?? [])
-            .filter((instance) => instance.slotId === slot.id)
-            .map((instance) => (
-              <div key={instance.instanceId} className="run-context-list">
-                <small>
-                  {instance.role} · 实例 {shortRunId(instance.instanceId)}
-                </small>
+          <header className="run-inspector-section-head">
+            <h4>能力</h4>
+            <small>{instances.length ? '实例 ' + instances.length + ' 个' : '无能力绑定'}</small>
+          </header>
+          <p className="run-hint">
+            当前阻塞原因：
+            {blockReasons.length ? blockReasons.join('；') : '无（槽位未阻塞，待办与能力事件无失败记录）'}
+          </p>
+          {instances.map((instance) => {
+            const loadedSkills = instance.skills.filter((skill) => skill.loaded).length;
+            const mcpTools = instance.mcp.flatMap((entry) => entry.tools);
+            const loadedMcp = mcpTools.filter((tool) => tool.loaded).length;
+            const operations = mcpOperations.filter((operation) => {
+              const intent = (operation.intent ?? {}) as Record<string, unknown>;
+              return intent.instanceId === instance.instanceId;
+            });
+            const instanceSteps = entries
+              .filter((row) => {
+                const detail = (row.detail ?? {}) as Record<string, unknown>;
+                return !detail.instanceId || detail.instanceId === instance.instanceId;
+              })
+              .map(capabilityStepLabel)
+              .filter((step): step is string => step !== undefined);
+            return (
+              <div
+                key={instance.instanceId}
+                className="run-context-list"
+                data-capability-instance={instance.instanceId}
+              >
+                <p className="run-hint">
+                  <strong>{instance.role}</strong> · 实例{' '}
+                  <code title={instance.instanceId}>{shortRunId(instance.instanceId)}</code> · 槽位{' '}
+                  <code>{instance.slotId}</code>
+                </p>
+                <p className="run-hint">
+                  技能 已加载 {loadedSkills} / 已绑定 {instance.skills.length} · MCP 已加载 {loadedMcp} / 已授权{' '}
+                  {mcpTools.length}
+                </p>
                 {instance.skills.map((skill) => (
                   <p key={skill.source + '/' + skill.id} className="run-hint">
-                    技能 {skill.source}/{skill.id} · {skill.mode} · {skill.loaded ? '已加载' : '未加载'} ·{' '}
-                    {skill.digest.slice(0, 19)}…
+                    技能 <strong>{skill.id}</strong> · 来源 {skill.source} · 加载方式{' '}
+                    {skillModeLabel[skill.mode] ?? skill.mode} · 固定版本 {shortDigest(skill.digest)} ·{' '}
+                    {skill.loaded ? '已加载' : '未加载'}
                   </p>
                 ))}
-                {instance.mcp.map((entry) => (
-                  <p key={entry.serverId} className="run-hint">
-                    MCP {entry.serverId} · 已加载{' '}
-                    {entry.tools.filter((tool) => tool.loaded).length} / {entry.tools.length} ·{' '}
-                    {entry.tools.map((tool) => tool.publicName).join('、') || '无工具'}
-                  </p>
-                ))}
+                {instance.mcp.map((entry) => {
+                  const loaded = entry.tools.filter((tool) => tool.loaded).length;
+                  const callDigests = new Map<string, unknown>();
+                  for (const operation of operations) {
+                    const intent = (operation.intent ?? {}) as Record<string, unknown>;
+                    if (intent.serverId !== entry.serverId || typeof intent.tool !== 'string') continue;
+                    callDigests.set(intent.tool, intent.toolDigest);
+                  }
+                  return (
+                    <div key={entry.serverId}>
+                      <p className="run-hint">
+                        MCP <strong>{entry.serverId}</strong> · 来源连接 {entry.connectionId || '未绑定'} ·
+                        已加载 {loaded} / 已授权 {entry.tools.length}
+                      </p>
+                      {entry.tools.map((tool) => (
+                        <p key={tool.rawName} className="run-hint">
+                          工具 {tool.publicName}（原名 {tool.rawName}） · 加载方式{' '}
+                          {mcpLoadingLabel[tool.loading] ?? tool.loading} · {tool.loaded ? '已加载' : '未加载'}
+                          {callDigests.has(tool.rawName)
+                            ? ' · 固定工具摘要 ' + shortDigest(callDigests.get(tool.rawName))
+                            : ''}
+                        </p>
+                      ))}
+                      {!entry.tools.length && (
+                        <p className="run-hint">未绑定或未授权任何工具（快照未提供诊断明细）。</p>
+                      )}
+                      {operations.length > 0 && (
+                        <div className="run-hint">
+                          {operations.map((operation) => {
+                            const intent = (operation.intent ?? {}) as Record<string, unknown>;
+                            return (
+                              <p key={operation.id}>
+                                操作 {operation.status} · 工具{' '}
+                                {String(intent.publicName ?? intent.tool ?? '')} · 目标摘要{' '}
+                                {shortDigest(intent.targetDigest)} · 工具摘要{' '}
+                                {shortDigest(intent.toolDigest)}
+                                {intent.configVersion !== undefined
+                                  ? ' · 配置 v' + String(intent.configVersion)
+                                  : ''}
+                              </p>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
                 {!instance.skills.length && !instance.mcp.length && (
                   <p className="run-hint">此实例没有绑定技能或 MCP 工具。</p>
                 )}
+                {instanceSteps.length > 0 ? (
+                  <details open>
+                    <summary>加载与调用步骤（{instanceSteps.length}）</summary>
+                    <ul className="run-context-list">
+                      {instanceSteps.map((step, index) => (
+                        <li key={index}>
+                          <small>{step}</small>
+                        </li>
+                      ))}
+                    </ul>
+                  </details>
+                ) : (
+                  <p className="run-hint">轨迹中暂无技能加载或 MCP 调用步骤。</p>
+                )}
               </div>
-            ))}
-          {!(view.capabilityState ?? []).some((instance) => instance.slotId === slot.id) && (
-            <p className="run-hint">该节点没有能力绑定记录。</p>
-          )}
+            );
+          })}
+          {!instances.length && <p className="run-hint">该节点没有能力绑定记录。</p>}
+          <p className="run-hint">
+            能力计数与固定摘要来自运行快照和已记录操作；阻塞原因取自槽位、待办与轨迹事件，快照未包含能力诊断明细。
+          </p>
         </section>
       )}
     </div>

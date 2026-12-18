@@ -5,10 +5,16 @@ import Icon from '../primitives/Icon';
 import { request, toText } from '../api/index';
 import { libraryApi } from '../api/library';
 import type { RunInputField } from './types';
+import { projectPageHash } from '../projects/logic';
 import { describeValidation } from '../workflow/validation';
 import './run.css';
 
 const base = (type: string) => type.replace(/\?$/, '');
+const skillModeLabel: Record<string, string> = {
+  auto: '自动调用（模型按需加载）',
+  always: '固定加载',
+  manual: '仅用户显式选择',
+};
 
 export default function RunDialog({
   projectId,
@@ -226,6 +232,16 @@ export default function RunDialog({
                 返回编辑并定位问题
               </button>
             )}
+            {/^(MCP_|SKILL_|TOOL_|TARGET_CHANGED|CAPABILITY_|POLICY_|FORBIDDEN)/.test(error) && (
+              <a
+                className="proj-btn"
+                style={{ textDecoration: 'none' }}
+                href={'#' + projectPageHash(projectId, 'tools')}
+                onClick={() => onClose()}
+              >
+                打开能力库修复
+              </a>
+            )}
           </p>
         )}
         {form && !form.length && <p className="run-hint">该工作流没有需要填写的运行输入，可以直接启动。</p>}
@@ -306,7 +322,7 @@ export default function RunDialog({
                   {option.nodeName} · {option.id}
                   <small>
                     {' '}
-                    {option.source} · {option.mode}
+                    {option.source} · {skillModeLabel[option.mode] ?? option.mode}
                     {option.required ? ' · 必需' : ''} · {option.description}
                   </small>
                 </span>
