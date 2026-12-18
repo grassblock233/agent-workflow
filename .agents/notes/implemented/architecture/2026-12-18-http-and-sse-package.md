@@ -10,7 +10,7 @@ Status: implemented
 
 建立 `@weave/http`，由它组成 Express 应用、中间件、REST 路由与 SSE 连接传输；Core 保留查询、命令、错误分类与持久事件源。
 
-- `@weave/http` 提供 `createHttp(service)`，持有 `http.ts`、`project-http.ts`、`repository-http.ts` 与 SSE 传输。它只依赖 `@weave/core` 与 Express，不导入 DAO、Runtime 或运行状态类型。Server 只负责监听端口、挂载 Vite 或静态页面并处理进程信号。
+- `@weave/http` 提供 `createHttp(service)`，持有 `http.ts`、`project-http.ts`、`repository-http.ts` 与 SSE 传输。它只依赖 `@weave/core` 与 Express，不导入 DAO、Runtime 或运行状态类型。Server 提供无副作用的服务工厂，按显式配置装配并监听端口；Web 入口负责挂载 Vite 或静态页面并处理进程信号，边界见[Server 工厂](2026-12-19-server-factory.md)。
 - HTTP 只解析路径、查询参数、请求体与响应头，并调用 Core 提供的入口。工程与仓库路由、旧版命令路由的挂载顺序、来源与会话校验、4 MB JSON 限制、CSRF、`Cache-Control`、预览安全头与下载文件名保持不变。
 - Core 的新查询入口为 `toolCatalog`、`nodeCatalog`、`resourceCollections`、`resourceRows`、`resourceItem`、`runSummaries`、`artifacts`、`specifications` 与 `specification`。旧版命令的构造仍由 HTTP 完成：HTTP 生成 `command`、`target`、请求键与原始载荷，交给 `Service.legacyCommand`；回执查询、事务内业务执行、owner 绑定、回滚、提交后动作和 Git 补证探测留在 Core。
 - 错误分类由 Core 的 `describeError` 提供，返回脱敏后的 `status`、`code`、`message` 与冲突的 `currentVersion`；HTTP 错误中间件只负责发送。`Command` 类型由 Core 导出给仓库路由使用，HTTP 不再依赖 DAO 类型。
@@ -30,7 +30,7 @@ Status: implemented
 
 Core 可以在没有 Express 的进程中创建、恢复、执行和关闭；本机接口成为独立包，路由和传输测试不再需要构造数据库或完整 Service。HTTP 与 Core 之间只通过公开方法和类型交互，包边界测试在 `@weave/http` 出现后自动启用 P3 规则：Core 不得依赖 Express 或 HTTP 包，HTTP 不得访问 DAO、Runtime、`Job` 或 `Runtime`。
 
-路由路径与请求字段仍需在 HTTP 包内维护；新增业务查询或命令时在 Core 增加入口，再由 HTTP 调用，避免路由重新读取 DAO 或运行对象。错误状态映射集中在 `describeError`，修改错误码与冲突语义时同步检查它和 `docs/backend/api.md`。[Server](../../../../apps/server/src/index.ts)仍依赖 Express 提供静态资源，因此 Express 仍是根锁文件中的依赖。
+路由路径与请求字段仍需在 HTTP 包内维护；新增业务查询或命令时在 Core 增加入口，再由 HTTP 调用，避免路由重新读取 DAO 或运行对象。错误状态映射集中在 `describeError`，修改错误码与冲突语义时同步检查它和 `docs/backend/api.md`。[Server 工厂](../../../../apps/server/src/factory.ts)仍依赖 Express 提供静态资源，因此 Express 仍是根锁文件中的依赖。
 
 事件源测试与传输测试分开：传输用假的 `RunEventSource` 验证分页、去重、队列、缺口与独立连接；集成和浏览器回归验证真实运行、重连、审批与恢复。基线生成脚本以基线提交为运行前提，不属于新入口的调用方；[基线样本](../../../../tests/fixtures/baseline/README.md)保持冻结。
 

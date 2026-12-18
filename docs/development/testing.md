@@ -4,7 +4,7 @@
 
 ## 1. 测试分层
 
-从仓库根目录执行 `npm test` 运行包内和跨包测试。浏览器测试先执行 `npm run build`，再执行 `npm run test:e2e`。浏览器条件与覆盖范围见[浏览器回归](../../tests/e2e/README.md)。
+从仓库根目录执行 `npm test` 运行包内、应用和跨包测试。浏览器测试先执行 `npm run build`，再执行 `npm run test:e2e`。浏览器条件与覆盖范围见[浏览器回归](../../tests/e2e/README.md)。
 
 | 层 | 位置与输入 | 核心断言 |
 | --- | --- | --- |
@@ -108,6 +108,7 @@ flowchart TD
 - [基线恢复测试](../../tests/integration/baseline-recovery.test.ts)模拟一次回答中的第二次镜像写入失败，核对保留的摘要与快照版本一致，并验证单个监听器抛错后其他订阅和运行续跑仍然有效。
 - [包边界测试](../../tests/integration/package-boundaries.test.ts)解析源码的公开入口、清单依赖与值/类型依赖图，限制跨包使用 `@weave/runtime/host` 的调用方为 Core。[服务集成测试](../../tests/integration/service.test.ts)核对角色编辑器工具分组与服务端默认工具名的一致性。
 - `npm run check` 编译[契约样例](../../packages/contracts/tests/examples.ts)，[运行时测试](../../packages/contracts/tests/contracts.test.ts)检查 Contracts 没有值导出。[Core 契约兼容测试](../../packages/core/tests/contracts.test.ts)核对旧入口、工具目录与提示词预览。
+- [服务工厂测试](../../apps/server/tests/factory.test.ts)核对显式配置、模板与路径、随机回环端口、进程环境隔离、鉴权占位与幂等关闭；[Web 入口测试](../../apps/server/tests/web-entry.test.ts)核对环境变量、Vite 挂载与 SIGTERM 关闭。
 - 连续退回两次，断言需求主持人的实例 ID 不变、三次调用 ID 不同，审查组每轮独立。审查者看不到需求主持人的私有工具结果。
 - 在退回意见落库和修订开始后分别重启，重复投递同一审查结果。原实例只收到一次意见，计数只增加一次，恢复沿用原修订调用。结束或取消后释放主持人。
 - 移除所有内置模板与业务模块，用自定义图验证保存、执行、等待和恢复。恶意脚本字段、未知模块和活实例引用必须在执行前被拒绝。

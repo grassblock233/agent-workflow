@@ -38,7 +38,7 @@ try {
 }
 ```
 
-这个示例只创建并恢复内存服务，不监听端口，也不需要 HTTP。需要本机接口时使用 [@weave/http](../http/README.md) 的 `createHttp(service)` 创建应用，完整配置、模板装载和监听顺序见[服务入口](../../apps/server/src/index.ts)。在宿主中使用时，数据库和事件源由同一进程持有，浏览器离线不会暂停运行。
+这个示例只创建并恢复内存服务，不监听端口，也不需要 HTTP。需要本机接口时使用 [@weave/http](../http/README.md) 的 `createHttp(service)` 创建应用，完整配置、模板装载和监听顺序见[服务工厂](../../apps/server/src/factory.ts)，环境变量与开发、生产入口见 [Web 入口](../../apps/server/src/index.ts)。在宿主中使用时，数据库和事件源由同一进程持有，浏览器离线不会暂停运行。
 
 ## 工程目录与工程 API
 

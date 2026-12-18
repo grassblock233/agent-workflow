@@ -4,7 +4,7 @@
 
 ## 1. 组装
 
-Server 载入配置、启动 Core、挂载 [@weave/http](../../packages/http/README.md) 提供的 Express 应用、监听回环地址并负责关闭。应用与包的依赖关系见[架构与包分工](../development/architecture.md#4-包分工与源码依赖)。
+Server 工厂按显式配置启动 Core、挂载 [@weave/http](../../packages/http/README.md) 提供的 Express 应用、恢复未完成运行、监听指定回环地址并返回幂等关闭句柄。Web 入口读取环境变量与命令行、挂载 Vite 或静态页面，并在收到进程信号时调用关闭句柄。应用与包的依赖关系见[架构与包分工](../development/architecture.md#4-包分工与源码依赖)。
 
 [Runtime](../../packages/runtime/README.md) 为 [Agent](../../packages/agent-node/README.md) 和独立工具节点注入文件、Shell、业务提问工厂。通用执行器管理注册、批次和恢复，不依赖具体工具包。
 

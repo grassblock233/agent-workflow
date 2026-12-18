@@ -7,7 +7,7 @@ kind: "package-reference"
 
 ## 概述
 
-`@weave/http` 组装本机回环服务使用的 Express 应用：来源与会话校验、JSON 限制、REST 路由、仓库与工程路由、SSE 编码和连接队列。业务判断、事务、回执、错误分类和数据来源由 [Core](../core/README.md) 提供，本包不导入 DAO、Runtime 或运行状态类型。监听端口、静态页面与进程信号由 [Server](../../apps/server/README.md) 负责。
+`@weave/http` 组装本机回环服务使用的 Express 应用：来源与会话校验、JSON 限制、REST 路由、仓库与工程路由、SSE 编码和连接队列。业务判断、事务、回执、错误分类和数据来源由 [Core](../core/README.md) 提供，本包不导入 DAO、Runtime 或运行状态类型。监听端口、静态页面与进程信号由 [Server](../../apps/server/README.md) 装配。
 
 ## 目录
 
@@ -32,7 +32,7 @@ try {
 }
 ```
 
-`createHttp(service)` 只创建应用和路由，不监听端口。完整的监听、Vite 与关闭顺序见 [Server 入口](../../apps/server/src/index.ts)。只创建、恢复、执行和关闭 `Service` 不需要 Express。
+`createHttp(service)` 只创建应用和路由，不监听端口。完整的监听、页面中间件与关闭顺序见 [Server 工厂](../../apps/server/src/factory.ts) 与 [Web 入口](../../apps/server/src/index.ts)。只创建、恢复、执行和关闭 `Service` 不需要 Express。
 
 ## 本机 API
 

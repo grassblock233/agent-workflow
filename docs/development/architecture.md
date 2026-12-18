@@ -141,4 +141,4 @@ flowchart TD
 
 工程创建、目录迁移、复制件检测与缺失依赖检查由 [@weave/projects](../../packages/projects/README.md) 的 `Projects` 负责，操作说明见[工程与欢迎页](../guides/projects.md)，界面见[工程工作台](../guides/workbench.md)。Core 注入目录授权、业务表单与模块元数据，并持有运行快照、轨迹与删除。运行操作见[运行与交付](../guides/run-and-deliver.md)。
 
-本机 REST 与 SSE 入口由 [@weave/http](../../packages/http/README.md) 组装，[Server](../../apps/server/README.md) 只负责监听端口、挂载 Vite 或静态页面并处理进程信号。Core 可以在没有 Express 的进程中使用，路由与事件传输由 HTTP 包接入。
+本机 REST 与 SSE 入口由 [@weave/http](../../packages/http/README.md) 组装。[Server](../../apps/server/README.md) 提供按显式配置装配、监听和关闭的服务工厂，Web 入口负责读取 `.env`、解析命令行、挂载 Vite 或静态页面并处理进程信号；工厂边界见[服务工厂决策](../../.agents/notes/implemented/architecture/2026-12-19-server-factory.md)。Core 可以在没有 Express 的进程中使用，路由与事件传输由 HTTP 包接入。
