@@ -15,6 +15,7 @@ export function executionModel(
     stale?: boolean;
     soft?: number;
     failCheck?: number;
+    askPlan?: boolean;
   } = {},
 ) {
   const failures: string[] = [];
@@ -23,6 +24,8 @@ export function executionModel(
   let softAwaiting = false;
   let softRefs: string[] = [];
   let failCheckLeft = opts.failCheck ?? 0;
+  let planAsked = false;
+  let planFinalized = false;
   function send(r: Request): Reply {
     const input = material(r);
     const tool = (name: string) => r.tools!.some((t) => t.name === name);
@@ -30,7 +33,13 @@ export function executionModel(
     const last = previous.role === 'tool' ? previous.content : [];
     for (const item of last) if (item.status === 'error') failures.push(item.content);
     if (tool('finalize_plan')) {
-      if (last.length) return answer('计划完成');
+      if (last.length) {
+        if (opts.askPlan && planAsked && !planFinalized) {
+          planFinalized = true;
+          return answer('', call('finalize_plan'));
+        }
+        return answer('计划完成');
+      }
       visits.push('plan-' + input.version);
       if (input.draft.length)
         return answer(
@@ -38,6 +47,22 @@ export function executionModel(
           call('update_task', { id: 'T1', description: '修订保存逻辑' }),
           call('finalize_plan'),
         );
+      if (opts.askPlan && !planAsked) {
+        planAsked = true;
+        return answer(
+          '',
+          call('create_task', taskData('save.ts'), 'make0'),
+          call(
+            'ask_plan_question',
+            {
+              problem: '验收条件冲突：保存逻辑与拒绝全空白要求冲突',
+              impact: '无法确定全空白标题的保存结果',
+              options: ['按拒绝全空白实现', '修改验收条件'],
+            },
+            'plan-question',
+          ),
+        );
+      }
       const jobs = [taskData('save.ts')];
       if (!opts.one) jobs.push(taskData('guide.md'), taskData('test.ts', ['T1', 'T2']));
       return answer('', ...jobs.map((t, i) => call('create_task', t, 'make' + i)), call('finalize_plan'));

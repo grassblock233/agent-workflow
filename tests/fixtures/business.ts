@@ -49,9 +49,24 @@ export function reply(s: Service, q: Interaction, label: string, text?: string) 
 export const selection = (member = 'P1', id = 'select_speaker') =>
   call('select_speaker', { topic: 'T1', member, question: '空白标题应如何处理？' }, id);
 export const secondSelection = () => selection('P2', 'select_speaker_2');
+export const clarify = (sufficient = true, gaps?: string[]) =>
+  call(
+    'clarify_requirement',
+    { sufficient, summary: sufficient ? '需求信息充分' : '仍有缺口', ...(gaps ? { gaps } : {}) },
+    'clarify',
+  );
 export const startDebate = () =>
   answer(
     '',
+    call('create_topic', { title: '标题' }, 'create_topic'),
+    call('create_participant', { role: '产品' }, 'create_participant_1'),
+    call('create_participant', { role: '测试' }, 'create_participant_2'),
+    selection(),
+  );
+export const startAnalysis = () =>
+  answer(
+    '',
+    clarify(),
     call('create_topic', { title: '标题' }, 'create_topic'),
     call('create_participant', { role: '产品' }, 'create_participant_1'),
     call('create_participant', { role: '测试' }, 'create_participant_2'),
@@ -61,6 +76,7 @@ export const startDebate = () =>
 export const singleRoleStart = () =>
   answer(
     '',
+    clarify(),
     call('create_topic', { title: '标题' }, 'create_topic'),
     call('create_participant', { role: '测试' }, 'create_participant_1'),
     selection(),
@@ -71,7 +87,7 @@ export const finishDiscussion = (issues: unknown[] = []) =>
   call('finish_discussion', { summary: '已核对', issues });
 export function candidate(update = false) {
   return [
-    startDebate(),
+    startAnalysis(),
     answer('拒绝保存'),
     answer('', secondSelection()),
     answer('测试角色也认为应当拒绝'),

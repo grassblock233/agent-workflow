@@ -238,6 +238,7 @@ async function execute(rt: ModuleRuntime, ctx: Execution): Promise<Outcome> {
       repairs: 0,
       integrator: integrator(cfg),
       reviewer: reviewer(cfg),
+      decisions: Array.isArray(initial.decisions) ? structuredClone(initial.decisions) : [],
     };
   }
   const s = slot.state.process as Process;
@@ -251,6 +252,10 @@ async function execute(rt: ModuleRuntime, ctx: Execution): Promise<Outcome> {
         reuse(s, t);
       });
       if (planned.status !== 'completed') return planned;
+      s.decisions ??= [];
+      for (const decision of s.planning.decisions ?? [])
+        if (!s.decisions.some((item) => item.answerRef === decision.answerRef))
+          s.decisions.push(decision);
       s.cycles.push(cycle(planned.output.plan as TaskPlan));
       delete s.planning;
       ctx.save('plan.revised');
@@ -272,7 +277,7 @@ async function execute(rt: ModuleRuntime, ctx: Execution): Promise<Outcome> {
         if (answer[0][0] === '取消') return { status: 'cancelled' };
         if (answer[0][0] === '提出修改') {
           c.amendment = answer[1][0] ?? '重新检查任务分解';
-          s.planning = round(plan, c.amendment, true);
+          s.planning = round(plan, c.amendment, true, s.decisions);
           ctx.save('plan.amendment');
           continue;
         }
@@ -348,15 +353,21 @@ async function execute(rt: ModuleRuntime, ctx: Execution): Promise<Outcome> {
       if (answer[0][0] === '取消') return { status: 'cancelled' };
     }
     s.repairs++;
-    s.planning = round(plan, {
-      trigger: c.trigger,
+    s.planning = round(
       plan,
-      results: c.results,
-      blockers: c.blockers,
-      review: c.review,
-      issues: c.issues,
-      failedChecks: c.review?.checks.filter((check) => !check.passed) ?? [],
-    });
+      {
+        trigger: c.trigger,
+        plan,
+        results: c.results,
+        blockers: c.blockers,
+        review: c.review,
+        issues: c.issues,
+        failedChecks: c.review?.checks.filter((check) => !check.passed) ?? [],
+        decisions: s.decisions ?? [],
+      },
+      false,
+      s.decisions,
+    );
     ctx.save('plan.repair');
   }
 }

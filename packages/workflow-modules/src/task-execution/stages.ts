@@ -1,6 +1,7 @@
 import type { Execution, Handler, Outcome, Frame, Slot } from '@weave/workflow';
 import { missing, type DesignSpec, type ModuleRuntime } from '../shared';
 import { order, resolveExecutor, type Task, type TaskPlan, type Planning } from '../task-planning';
+import type { Decision } from '../multi-agent-debate';
 import {
   treeFor,
   verifyTree,
@@ -42,6 +43,7 @@ export type Process = {
   repairs: number;
   integrator: string;
   reviewer: string;
+  decisions?: Decision[];
 };
 export function cycle(plan: TaskPlan): Cycle {
   return { plan, trees: {}, results: {}, blockers: [], issues: [] };

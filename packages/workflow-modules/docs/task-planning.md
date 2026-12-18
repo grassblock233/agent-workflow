@@ -8,7 +8,15 @@
 
 ## 草稿到提交
 
-工厂绑定本轮草稿。`create_task` 创建任务并返回程序分配的标识，`update_task` 和 `remove_task` 操作已有任务，`get_task` 查询单项，`list_tasks` 读取当前草稿。修改操作独占，连续只读查询可并行。`finalize_plan` 独占，检查依赖引用及环。失败返回可定位的问题，保留草稿，成功只发布不可变计划版本，编排调用正常结束且节点校验通过后才输出给下游。`task.md` 从计划输出，不参与校验。
+工厂绑定本轮草稿。`create_task` 创建任务并返回程序分配的标识，`update_task` 和 `remove_task` 操作已有任务，`get_task` 查询单项，`list_tasks` 读取当前草稿。修改操作独占，连续只读查询可并行。`finalize_plan` 独占，检查依赖引用及环。失败返回可定位的问题，保留草稿，成功只发布不可变计划版本，编排调用正常结束且节点校验通过后才输出给下游。`ask_plan_question` 记录业务问题并等待用户回答。`task.md` 从计划输出，不参与校验。
+
+## 向用户提问与设计变更
+
+设计验收条件冲突、缺少必要业务决定或无法形成可执行计划时，编排器调用 `ask_plan_question`，提交具体问题、影响和可选方案。工具生成本轮计划版本下的问题标识，以 `plan_question` 交互展示，并把问题列表保存在计划状态中。未回答的问题存在时，`finalize_plan` 返回 `UNRESOLVED_PLAN_QUESTION`；同一轮也不能再提出第二个未回答问题。
+
+用户回答作为决定保存，包含回答标识、计划版本、问题和答案文本。决定进入本轮 `TaskPlan.decisions`，后续重编排和新的编排器都能读取；`task.md` 同时导出这些决定。重启恢复原来的计划问题等待，回答只消费一次。正常任务依赖、遗漏或格式错误由 `finalize_plan` 返回 `INVALID_PLAN`，先由编排器修正草稿，不生成用户问题。
+
+设计规格与验收条件以固定版本引用传入，计划工具不会改写它们。用户要求修改设计或验收条件时，需要生成新的设计版本（重新走需求修订或导入新设计），再重新编排并按新版本校验；原版本保持不变，计划中对新条件的未知引用会被拒绝。
 
 ## 任务契约
 
@@ -90,12 +98,12 @@ flowchart TD
 
 ## 验收场景
 
-两轮使用相同工具名时不能跨轮修改草稿。提交遇到循环依赖时不启动执行，修正后无需重建其他任务。
+两轮使用相同工具名时不能跨轮修改草稿。提交遇到循环依赖时不启动执行，修正后无需重建其他任务。编排器提问时运行暂停等待回答，回答前不能发布计划；重启后沿用原回答，后续新编排器仍能看到该决定。
 
 ## 实现入口
 
 [编排器](../src/task-planning/index.ts)接收 `design: DesignSpec` 与可选的 `reason: JSON`。计划包含 `id`、`version`、`design` 版本引用、`tasks` 与 `deferred`。角色可用 `{type: 'template', templateId: 'executor'}` 或 `{type: 'temporary', definition: {name, systemPrompt, tools}}`。执行前重新检查角色权限。
 
-`order` 按拓扑层级、任务编号的数值顺序排列。`checkPlan` 核对设计版本和验收覆盖，每个延期项需包含 `criterion`、`reason`、`owner`。失败时工具返回 `INVALID_PLAN` 及具体原因。发布后写操作返回 `PLAN_SEALED`。`toGraph` 为每个任务建立 `prepare-T1 → T1 → collect-T1` 形式的链路，前置成果使用任务 ID 作为输入名。转换本身不会启动模型或创建工作树。参见[编排测试](../../../tests/integration/planner.test.ts)。
+`order` 按拓扑层级、任务编号的数值顺序排列。`checkPlan` 核对设计版本和验收覆盖，每个延期项需包含 `criterion`、`reason`、`owner`。失败时工具返回 `INVALID_PLAN` 及具体原因。发布后写操作返回 `PLAN_SEALED`。计划问题与回答保存在 `Planning.questions` 与 `Planning.decisions`，发布的 `TaskPlan` 携带决定列表；`planTasks` 同时把已有决定和问题交给模型。`toGraph` 为每个任务建立 `prepare-T1 → T1 → collect-T1` 形式的链路，前置成果使用任务 ID 作为输入名。转换本身不会启动模型或创建工作树。参见[编排测试](../../../tests/integration/planner.test.ts)。
 
 [返回模块目录](../README.md)

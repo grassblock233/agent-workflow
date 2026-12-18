@@ -3,7 +3,13 @@ import { commit, waits, type AgentDefinition, type Invocation } from '@weave/age
 import { implement, fail, ok, schema, type Finished, type Tool, type Wait } from '@weave/tool';
 import type { Handler, Execution, Outcome, Values } from '@weave/workflow';
 import { count, nonempty as text, strings, readonlyRole, missing, type ModuleRuntime } from '../shared';
-export type Decision = { id: string; answerRef: string; text: string };
+export type Decision = {
+  id: string;
+  answerRef: string;
+  text: string;
+  version?: number;
+  question?: string;
+};
 export type Topic = {
   id: string;
   title: string;
@@ -72,6 +78,8 @@ type Session = {
   hostPrompt?: string;
   /** Require an agenda, distinct roles and this many speaking roles per topic. */
   minSpeakers?: number;
+  /** Return an error code while creating the first topic is not yet allowed. */
+  agendaGate?: () => string | undefined;
   extra?: (inv: Invocation, decisions: Decision[]) => Tool[];
 };
 const limits = (c: Values) => ({
@@ -298,6 +306,8 @@ function team(rt: ModuleRuntime, ctx: Execution, d: Debate, o: Session, inv: Inv
         );
   const tools: Tool[] = [
     implement(createTopicDefinition, ({ title }) => {
+      const blocked = o.agendaGate?.();
+      if (blocked) return fail(blocked);
       if (d.topics.length >= max.topics) return fail('TOPIC_LIMIT');
       const topic = {
         id: 'T' + (d.topics.length + 1),
@@ -466,10 +476,12 @@ export async function discuss(
     if (w.kind !== 'interaction' || !['business', 'arbitration'].includes(w.prompt.kind)) return;
     const answer = rt.result(ctx.slot, w.id, w.prompt);
     if (!answer) return;
+    const topic = d.topics.find((t) => t.arbitration === w.id);
     const decision = {
       id: 'D-' + w.id,
       answerRef: w.id,
       text: answer.map((a, i) => w.prompt.questions[i].question + ' ' + a.join('、')).join('\n'),
+      ...(topic ? { version: topic.version, question: w.prompt.questions[0]?.question } : {}),
     };
     if (!d.decisions.some((x) => x.answerRef === w.id)) {
       d.decisions.push(decision);

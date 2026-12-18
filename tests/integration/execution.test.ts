@@ -466,3 +466,36 @@ test('旧版带问题的通过报告在重启后不会直接交付', async (t) =
   assert.equal(git('rev-parse', d.branch), d.sha);
   assert.equal(next.load(id).trace.filter((e) => e.type === 'execution.review').length, 2);
 });
+
+test('编排器提问的回答在重启和新编排器中沿用', async (t) => {
+  const m = executionModel({ one: true, reject: 1, askPlan: true });
+  const { s, create, workspaceId, dir } = environment(t, Array(100).fill(m.send));
+  repositoryFixture(dir);
+  const id = start(s, workspaceId);
+  await s.idle();
+  const q = pending(s, id);
+  assert.equal(q.kind, 'plan_question');
+  await s.close();
+  const next = create();
+  t.after(() => next.close());
+  next.recover();
+  reply(next, q, '按拒绝全空白实现', '在任务中体现');
+  await next.idle();
+  assert.equal(pending(next, id).kind, 'plan');
+  reply(next, pending(next, id), '批准');
+  await next.idle();
+  const planners = Object.values(next.load(id).agents).filter(
+    (a) => a.definition.name === '任务编排器',
+  );
+  assert.equal(planners.length, 2);
+  const input = JSON.parse(planners[1].invocations[0].input);
+  assert.equal(input.decisions.length, 1);
+  assert.equal(input.decisions[0].answerRef, q.id);
+  assert.equal(input.decisions[0].version, 1);
+  assert.match(input.decisions[0].text, /按拒绝全空白实现/);
+  reply(next, pending(next, id), '批准');
+  await next.idle();
+  const v = next.snapshot(id);
+  assert.equal(v.status, 'completed', v.reason);
+  assert.equal((v.output!.delivery as any).repairs, 1);
+});

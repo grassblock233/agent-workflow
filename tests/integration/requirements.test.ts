@@ -11,6 +11,8 @@ import {
   startDebate,
   closeTopic,
   finishDiscussion,
+  clarify,
+  secondSelection,
 } from '../fixtures/business';
 import {
   checkSpec,
@@ -307,9 +309,10 @@ function debateWorkflow(config: Record<string, unknown>) {
     ],
   };
 }
-const strictStart = (prefix: string) =>
+const strictStart = (prefix: string, withClarify = false) =>
   answer(
     '',
+    ...(withClarify ? [clarify()] : []),
     call('create_topic', { title: '标题' }, prefix + '-topic'),
     call('create_participant', { role: '测试' }, prefix + '-p1'),
     call('create_participant', { role: ' 测试 ' }, prefix + '-dup'),
@@ -325,7 +328,7 @@ const strictSecond = (prefix: string) =>
 test('需求主持人与独立审查都要求先议程、角色不重复，开场后不再追加成员', async (t) => {
   const { s, input } = environment(t, [
     answer('', call('create_participant', { role: '测试' }, 'analysis-early')),
-    strictStart('analysis'),
+    strictStart('analysis', true),
     answer('拒绝保存'),
     strictSecond('analysis'),
     answer('也拒绝'),
@@ -574,7 +577,7 @@ test('末轮收敛直接总结，末轮分歧只裁决一次并在重启后沿�
 });
 test('需求主持人与审查主持人的末轮分歧各只裁决一次，重启后沿用回答', async (t) => {
   const { s, create, input, workspaceId } = environment(t, [
-    strictStart('analysis'),
+    strictStart('analysis', true),
     answer('同意'),
     strictSecond('analysis'),
     answer('反对'),
@@ -641,4 +644,80 @@ test('需求主持人与审查主持人的末轮分歧各只裁决一次，重�
   assert.equal(req.decisions.filter((d) => answers.includes(d.answerRef)).length, 2);
   assert.equal(v.discussion.filter((e) => e.type === 'discussion.speech').length, 4);
   assert.equal(v.discussion.filter((e) => e.type === 'discussion.decision').length, 2);
+});
+test('需求主持人先澄清再讨论，有缺口时提问并在重启后沿用回答，仅信息充分后才能建议程', async (t) => {
+  const { s, create, input } = environment(t, [
+    answer(
+      '',
+      call('create_topic', { title: '标题' }, 'early-topic'),
+      call('clarify_requirement', { sufficient: false, summary: '仍缺少边界' }, 'clarify-empty'),
+      call(
+        'clarify_requirement',
+        { sufficient: false, summary: '仍缺少边界', gaps: ['空白标题如何处理'] },
+        'clarify-1',
+      ),
+      call('clarify_requirement', { sufficient: true, summary: '直接充分' }, 'clarify-cheat'),
+      call(
+        'ask_user',
+        { questions: [{ type: 'text', question: '全空白标题应如何处理？' }] },
+        'ask-1',
+      ),
+    ),
+    answer(
+      '',
+      clarify(true),
+      call('create_topic', { title: '标题' }, 'create_topic'),
+      call('create_participant', { role: '产品' }, 'create_participant_1'),
+      call('create_participant', { role: '测试' }, 'create_participant_2'),
+      selection(),
+    ),
+    answer('拒绝保存'),
+    answer('', secondSelection()),
+    answer('测试角色也认为应当拒绝'),
+    answer(
+      '拒绝空白标题',
+      closeTopic(),
+      finishDiscussion(),
+      call('submit_section', { title: '标题' }),
+      call('add_requirement', { text: '去空格，拒绝全空白', sectionId: 'S1' }),
+      call('finalize_requirement_spec', { title: '笔记' }),
+    ),
+    answer('已提交'),
+    ...review(),
+    ...design(),
+  ]);
+  let current = s;
+  t.after(() => current.close());
+  const id = s.start(input).id;
+  await current.idle();
+  const waiting = current.snapshot(id);
+  assert.equal(waiting.status, 'waiting');
+  assert.equal(waiting.interactions.length, 1);
+  assert.equal(waiting.interactions[0].kind, 'business');
+  const q = waiting.interactions[0];
+  const host = Object.values(current.load(id).agents).find((a) => a.definition.name === '需求主持人')!;
+  assert.equal(toolCode(toolEntry(host, 'early-topic')), 'CLARIFICATION_REQUIRED');
+  assert.equal(toolCode(toolEntry(host, 'clarify-empty')), 'MISSING_CLARIFICATION_GAPS');
+  assert.equal(toolCode(toolEntry(host, 'clarify-1')), 'success');
+  assert.equal(toolCode(toolEntry(host, 'clarify-cheat')), 'USER_ANSWER_REQUIRED');
+  await current.close();
+  current = create();
+  current.recover();
+  reply(current, q, '拒绝保存');
+  await current.idle();
+  const done = current.snapshot(id);
+  assert.equal(done.status, 'completed', done.reason);
+  assert.equal(done.interactions.length, 1);
+  assert.equal(
+    current.load(id).trace.filter((e) => e.type === 'requirements.clarification').length,
+    2,
+  );
+  assert.equal(done.discussion.filter((e) => e.type === 'discussion.speech').length, 4);
+  const after = Object.values(current.load(id).agents).find(
+    (a) => a.definition.name === '需求主持人',
+  )!;
+  assert.equal(toolCode(toolEntry(after, 'clarify-1')), 'success');
+  assert.ok(after.invocations.some((inv) =>
+    inv.requests.some((r) => r.batch?.entries.some((e) => e.call.name === 'ask_user' && e.result?.status === 'success')),
+  ));
 });

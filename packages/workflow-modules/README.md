@@ -41,10 +41,10 @@ await service.close();
 | [multi-agent-debate](docs/multi-agent-debate.md) | `goal: String`、`material: JSON?` | `discussion: JSON` | 议题、成员、发言游标和裁决 |
 | [group-chat](docs/group-chat.md) | `goal: String`、`material: JSON?` | `record: JSON`、`conclusion: JSON` | 预置议题、成员、发言、轮次和用户决定 |
 | [agent-execution](docs/agent-execution.md) | `task: String`、`context: JSON?`、`graph: Subgraph?` | `delivery: JSON` | 编排交付、执行预览、成员作用域、执行子图与图编辑历史 |
-| [requirement-analysis](docs/requirement-analysis.md) | `brief: String` | `requirement: RequirementSpec` | 需求主持人、待审版本和退回次数 |
+| [requirement-analysis](docs/requirement-analysis.md) | `brief: String` | `requirement: RequirementSpec` | 需求主持人、待审版本、澄清记录和退回次数 |
 | [design-spec](docs/spec.md) | `requirement: RequirementSpec` | `design: DesignSpec` | 章节、验收条件和需求引用 |
 | [git-baseline](docs/task-execution.md#基线和工作树归属) | `design: DesignSpec` | `base: RepositoryBase`、`design: DesignSpec` | 工作区、仓库公共目录和固定提交 |
-| [task-planning](docs/task-planning.md) | `design: DesignSpec`、`reason: JSON?` | `plan: TaskPlan` | 当前草稿、版本和修订原因 |
+| [task-planning](docs/task-planning.md) | `design: DesignSpec`、`reason: JSON?` | `plan: TaskPlan` | 当前草稿、版本、修订原因、计划问题与决定 |
 | [task-execution](docs/task-execution.md) | `design: DesignSpec`、`base: RepositoryBase`、`plan: TaskPlan` | `delivery: JSON` | 每轮确认、任务、工作树、提交及审查证据 |
 
 ## 理解实现
@@ -68,7 +68,7 @@ await service.close();
 
 ### 需求和设计
 
-[需求分析](src/requirement-analysis/index.ts) 持有需求主持人。每轮审查获得自己的角色和上下文，只接收明确交付的简报、决定和待审版本。退回会复制草稿，原主持人开启新调用。默认每三次退回询问用户，含阻塞项时不可接受。`design-spec` 节点由独立角色将获准的 `RequirementSpec` 转成 `DesignSpec`。
+[需求分析](src/requirement-analysis/index.ts) 持有需求主持人。每轮讨论前先记录澄清阶段，信息不足时通过 `ask_user` 提问并等待回答；议程创建要求本轮已确认充分。每轮审查获得自己的角色和上下文，只接收明确交付的简报、决定和待审版本。退回会复制草稿，原主持人重新进入澄清阶段并开启新调用。默认每三次退回询问用户，任何未解决问题都不能通过。`design-spec` 节点由独立角色将获准的 `RequirementSpec` 转成 `DesignSpec`。
 
 [规格工具](src/shared/spec.ts)将章节绑定到同次响应的正文。需求条目引用章节，验收条件引用需求。程序维护标识和顺序，发布前检查正文、引用及覆盖。外部导入创建独立设计，内部需求引用为空。详见[规格版本与 Markdown 交付](docs/spec.md)。
 
@@ -80,7 +80,7 @@ await service.close();
 
 ### 编排协作
 
-[编排器](src/task-planning/index.ts)逐项维护草稿。`finalize_plan` 检查依赖、角色与验收覆盖，失败时保留草稿。计划获准后，`toGraph` 为每个任务生成准备、执行和收集节点，前置成果通过命名端口交付。参见[展开图](docs/task-planning.md#一轮实际展开的任务图)。
+[编排器](src/task-planning/index.ts)逐项维护草稿。`ask_plan_question` 记录业务问题、影响与可选方案并等待用户回答，未回答时 `finalize_plan` 拒绝发布；回答作为带版本的决定随计划保存并在后续重编排中沿用。`finalize_plan` 检查依赖、角色与验收覆盖，普通错误返回可修正的草稿问题。计划获准后，`toGraph` 为每个任务生成准备、执行和收集节点，前置成果通过命名端口交付。参见[展开图](docs/task-planning.md#一轮实际展开的任务图)。
 
 </details>
 

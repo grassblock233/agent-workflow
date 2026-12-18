@@ -1,7 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import { commit, type AgentDefinition, type AgentSource, type Invocation } from '@weave/agent-node';
-import { implement, schema, ok, fail, type Tool } from '@weave/tool';
+import { choose, implement, schema, ok, fail, type Finished, type Tool, type Wait } from '@weave/tool';
 import type { Graph, Execution, Handler, Outcome } from '@weave/workflow';
+import type { Decision } from '../multi-agent-debate';
 import {
   strings,
   nonempty as text,
@@ -26,8 +27,22 @@ export type Task = {
   reuse?: Reuse;
 };
 type Deferral = { criterion: string; reason: string; owner: string };
-export type TaskPlan = Ref & { design: Ref; tasks: Task[]; deferred: Deferral[] };
+export type TaskPlan = Ref & {
+  design: Ref;
+  tasks: Task[];
+  deferred: Deferral[];
+  decisions?: Decision[];
+};
 export type PlanDraft = { serial: number; tasks: Task[] };
+export type PlanQuestion = {
+  id: string;
+  version: number;
+  problem: string;
+  impact: string;
+  options: string[];
+  answer?: string[];
+  decision?: Decision;
+};
 export function resolveExecutor(rt: ModuleRuntime, source: AgentSource): AgentDefinition {
   const d = source.type === 'template' ? rt.role(source.templateId) : source.definition;
   rt.checkRole(d);
@@ -154,12 +169,24 @@ const finalizePlanDefinition = {
   ),
 };
 
+const askPlanQuestionDefinition = {
+  name: 'ask_plan_question',
+  description:
+    '设计验收条件冲突、缺少必要业务决定或无法形成可执行计划时，记录具体问题、影响和可选方案并询问用户。回答前不能发布计划；普通依赖错误直接修改草稿。',
+  parameters: schema({
+    problem: text,
+    impact: text,
+    options: { ...strings, minItems: 1, maxItems: 6 },
+  }),
+};
+
 export const planningGuidance = {
   id: 'task-planning',
   order: 390,
   render(available: ReadonlySet<string>) {
     return Object.entries({
-      finalize_plan: '发布计划前校验任务依赖和验收覆盖。延期条件需要写明原因与独立审查责任人。',
+      finalize_plan: '发布计划前校验任务依赖和验收覆盖。存在未回答的计划问题或覆盖缺口时不能发布。',
+      ask_plan_question: '遇到验收条件冲突、缺少业务决定或无法形成可执行计划时先记录问题、影响与可选方案并询问用户。',
     })
       .filter(([name]) => available.has(name))
       .map(([, text]) => text)
@@ -174,6 +201,7 @@ export const planningDefinitions = [
   updateTaskDefinition,
   removeTaskDefinition,
   finalizePlanDefinition,
+  askPlanQuestionDefinition,
 ].map((definition) => ({ definition, guidance: planningGuidance }));
 
 export function planningTools(
@@ -182,6 +210,7 @@ export function planningTools(
   v: Ref,
   design: DesignSpec,
   validate: (t: Task) => void,
+  state?: Planning,
 ): Tool[] {
   const get = (id: string) => d.tasks.find((t) => t.id === id);
   const tools: Tool[] = [
@@ -213,7 +242,15 @@ export function planningTools(
     implement(
       finalizePlanDefinition,
       ({ deferred = [] }: { deferred?: Deferral[] }, call) => {
-        const plan = { ...v, design: ref(design), tasks: d.tasks, deferred };
+        if (state?.questions?.some((question) => !question.decision))
+          return fail('UNRESOLVED_PLAN_QUESTION');
+        const plan = {
+          ...v,
+          design: ref(design),
+          tasks: d.tasks,
+          deferred,
+          ...(state?.decisions?.length ? { decisions: structuredClone(state.decisions) } : {}),
+        };
         try {
           checkPlan(plan, design, validate);
         } catch (e) {
@@ -221,6 +258,30 @@ export function planningTools(
         }
         const saved = commit(inv, 'plan', call.key, plan);
         return saved.status === 'success' ? ok(v) : saved;
+      },
+      { guidance: planningGuidance },
+    ),
+    implement(
+      askPlanQuestionDefinition,
+      ({ problem, impact, options }: { problem: string; impact: string; options: string[] }) => {
+        if (!state) return fail('PLANNING_STATE_REQUIRED');
+        if (state.questions?.some((question) => !question.decision))
+          return fail('UNRESOLVED_PLAN_QUESTION');
+        const questions = (state.questions ??= []);
+        const id = v.id + '-v' + v.version + '-q' + (questions.length + 1);
+        const question: PlanQuestion = { id, version: v.version, problem, impact, options };
+        questions.push(question);
+        const prompt = choose('plan_question', problem, options, {
+          version: v.version,
+          problem,
+          impact,
+          options,
+        });
+        prompt.questions.push({ type: 'text', question: '补充说明（可选）', required: false });
+        return {
+          status: 'waiting',
+          wait: { kind: 'interaction', next: 'settle', id, prompt },
+        };
       },
       { guidance: planningGuidance },
     ),
@@ -248,10 +309,23 @@ export function renderPlan(plan: TaskPlan) {
     if (t.reuse) lines.push('复用 ' + t.reuse.commit);
   }
   for (const d of plan.deferred) lines.push(d.criterion + ' 由 ' + d.owner + ' 审查，原因 ' + d.reason);
+  for (const d of plan.decisions ?? []) lines.push('用户决定 ' + d.text);
   return lines.join('\n\n') + '\n';
 }
-export type Planning = { id: string; version: number; draft: PlanDraft; reason?: unknown };
-export function round(previous?: TaskPlan, reason?: unknown, amend = false): Planning {
+export type Planning = {
+  id: string;
+  version: number;
+  draft: PlanDraft;
+  reason?: unknown;
+  questions?: PlanQuestion[];
+  decisions?: Decision[];
+};
+export function round(
+  previous?: TaskPlan,
+  reason?: unknown,
+  amend = false,
+  decisions: Decision[] = [],
+): Planning {
   const tasks = previous && amend ? structuredClone(previous.tasks) : [];
   return {
     id: previous?.id ?? randomUUID(),
@@ -261,6 +335,8 @@ export function round(previous?: TaskPlan, reason?: unknown, amend = false): Pla
       serial: Math.max(0, ...tasks.map((t) => Number(t.id.slice(1)))),
     },
     ...(reason ? { reason } : {}),
+    questions: [],
+    decisions: structuredClone(decisions),
   };
 }
 export async function planTasks(
@@ -277,6 +353,35 @@ export async function planTasks(
       validateReuse(t);
     }
   };
+  const settle = (wait: Wait): Finished | undefined => {
+    if (wait.kind !== 'interaction') return;
+    const question = s.questions?.find((item) => item.id === wait.id);
+    if (!question) return;
+    const answers = rt.result(ctx.slot, wait.id, wait.prompt);
+    if (!answers) return;
+    if (!question.decision) {
+      const decision: Decision = {
+        id: 'D-' + wait.id,
+        answerRef: wait.id,
+        version: s.version,
+        question: question.problem,
+        text: answers
+          .map((answer, i) => (wait.prompt.questions[i]?.question ?? '') + ' ' + (answer.join('、') || '已跳过'))
+          .join('\n'),
+      };
+      question.answer = answers.flat();
+      question.decision = decision;
+      (s.decisions ??= []).push(decision);
+      rt.log(ctx.slot, 'plan.decision', {
+        planVersion: s.version,
+        ...decision,
+        impact: question.impact,
+        options: question.options,
+      });
+      ctx.save('plan.question');
+    }
+    return ok({ decision: question.decision, action: '记录用户决定后继续完善计划' });
+  };
   const { agent, inv, outcome } = await rt.agent(ctx, {
     key: 'plan-' + s.version,
     task: JSON.stringify({
@@ -285,9 +390,12 @@ export async function planTasks(
       reason: s.reason,
       draft: s.draft.tasks,
       templates: rt.roles(),
+      decisions: s.decisions ?? [],
+      questions: s.questions ?? [],
     }),
     definition: readonlyRole(rt.role(String(ctx.node.config.planner ?? 'planner'))),
-    extra: (_, i) => planningTools(i, s.draft, ref(s), design, validate),
+    extra: (_, i) => planningTools(i, s.draft, ref(s), design, validate, s),
+    settle,
   });
   if (outcome.status !== 'completed') return outcome;
   await rt.releaseRole(agent.id, ctx.slot.id);
