@@ -1784,18 +1784,34 @@ export class Service {
       );
     });
     if (fromAgents) return true;
-    const snapshot = (
-      job.capabilities as
-        | {
-            snapshot?: {
-              skills?: Record<string, { required?: boolean }>;
-            };
+    const visit = (graph: unknown): boolean => {
+      if (!graph || typeof graph !== 'object') return false;
+      for (const raw of (graph as { nodes?: unknown[] }).nodes ?? []) {
+        const node = raw as {
+          type?: unknown;
+          config?: Record<string, unknown>;
+        };
+        if (node?.type === 'agent') {
+          try {
+            const def = node.config?.template
+              ? definition(job.catalog, node.config)
+              : (node.config?.definition as AgentDefinition | undefined);
+            if (
+              def?.skills?.some(
+                (skill) => skill.required === true && disabled.has(skill.source + '/' + skill.id),
+              )
+            )
+              return true;
+          } catch {
+            // Unresolvable templates are reported by the normal execution path.
           }
-        | undefined
-    )?.snapshot;
-    return Object.entries(snapshot?.skills ?? {}).some(
-      ([key, skill]) => skill.required === true && disabled.has(key),
-    );
+        }
+        if (node?.type === 'subgraph' && node.config?.graph && visit(node.config.graph))
+          return true;
+      }
+      return false;
+    };
+    return visit(job.workflow?.graph) || visit(job.run.root.graph);
   }
 
   /** Pause active runs whose required skill binding has just been disabled. */

@@ -1222,3 +1222,72 @@ test('重跑预览报告 MCP 工具目标或定义变化', async (t) => {
   const preview = s.rerunPreview(project.id, run.runId, { slotId: slot.id });
   assert.ok(preview.changes.mcpTools?.includes('mock/echo'), JSON.stringify(preview.changes));
 });
+
+test('必需技能禁用时暂停尚未创建实例的等待运行', async (t) => {
+  const { s } = environment(t, [answer('完成')]);
+  t.after(() => s.close());
+  const dir = mkdtempSync(join(tmpdir(), 'weave-capability-wait-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const project = s.projects.create({ name: '等待后能力工程', path: dir });
+  const skillDir = join(dir, '.agents', 'skills', 'later-skill');
+  mkdirSync(skillDir, { recursive: true });
+  writeFileSync(
+    join(skillDir, 'SKILL.md'),
+    '---\nname: later-skill\ndescription: 后续技能\n---\n\n后续正文\n',
+  );
+  s.projects.createAgent(project.id, {
+    id: 'later-role',
+    value: {
+      name: '后续角色',
+      systemPrompt: '完成任务。',
+      tools: [],
+      skills: [{ id: 'later-skill', source: 'project-agents', mode: 'auto', required: true }],
+    },
+  });
+  s.projects.createWorkflow(project.id, {
+    id: 'later-flow',
+    value: {
+      name: '等待后执行',
+      graph: {
+        nodes: [
+          {
+            id: 'ask',
+            type: 'question',
+            config: { question: '继续吗？', type: 'text', required: true, title: '确认' },
+          },
+          { id: 'agent', type: 'agent', config: { template: 'later-role' } },
+          { id: 'end', type: 'end', config: { inputs: { text: 'String' } } },
+        ],
+        edges: [
+          { kind: 'data', from: ['ask', 'answer'], to: ['agent', 'task'] },
+          { kind: 'data', from: ['agent', 'text'], to: ['end', 'text'] },
+        ],
+      },
+    },
+  });
+  const run = s.startProject(project.id, { workflowId: 'later-flow', inputs: {} });
+  await s.idle();
+  let view = s.snapshot(run.runId);
+  assert.equal(view.status, 'waiting');
+  assert.equal(Object.keys(s.load(run.runId).agents).length, 0);
+  const question = view.interactions.find((item) => item.status === 'Pending');
+  assert.ok(question);
+  updateWorkspace(s, project.id, {
+    disabledSkills: [{ source: 'project-agents', id: 'later-skill' }],
+  });
+  await s.idle();
+  view = s.snapshot(run.runId);
+  assert.equal(view.status, 'paused');
+  assert.throws(() => s.control(run.runId, view.version, 'resume'), /SKILL_DISABLED/);
+  updateWorkspace(s, project.id, { disabledSkills: [] });
+  await s.idle();
+  reply(s, question!, '继续');
+  await s.idle();
+  if (s.snapshot(run.runId).status === 'paused') {
+    const paused = s.snapshot(run.runId);
+    s.control(run.runId, paused.version, 'resume');
+    await s.idle();
+  }
+  view = s.snapshot(run.runId);
+  assert.equal(view.status, 'completed', view.reason);
+});
