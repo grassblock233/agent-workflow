@@ -111,7 +111,7 @@ export default function ProjectShell({ projectId, workflowId, view, runId, onNav
   const [drawerOpen, setDrawer] = useState(false);
   const drawer = narrow && drawerOpen;
   const [sidebarCollapsed, setSidebarCollapsed] = useState(() => readPref('sidebar') === 'icons');
-  const [folderOpen, setFolderOpen] = useState(true);
+  const [workflowsExpanded, setWorkflowsExpanded] = useState(true);
   const [cardCollapsed, setCardCollapsed] = useState(() => {
     const saved = readPref('card');
     return saved ? saved === 'closed' : isNarrow();
@@ -626,7 +626,7 @@ export default function ProjectShell({ projectId, workflowId, view, runId, onNav
         ? (editorStates[guard.dirtyIds[0]]?.draft.name ?? '当前工作流')
         : '当前工作流';
 
-  const showWorkflows = !iconsOnly && folderOpen;
+  const showWorkflows = !iconsOnly && workflowsExpanded;
   const workflowView = view === 'workflow' || view === 'run';
 
   return (
@@ -676,22 +676,22 @@ export default function ProjectShell({ projectId, workflowId, view, runId, onNav
           <button
             type="button"
             className="studio-nav-item"
-            aria-label="工作流文件夹"
+            aria-label="工作流分组"
             aria-expanded={showWorkflows}
             aria-controls={showWorkflows && project ? 'studio-workflows' : undefined}
             aria-current={!showWorkflows && workflowView ? 'page' : undefined}
             title={showWorkflows ? '收起工作流' : '展开工作流'}
             onClick={() => {
               if (iconsOnly) toggleSidebar();
-              setFolderOpen(!showWorkflows);
+              setWorkflowsExpanded(!showWorkflows);
             }}
           >
-            <Icon name={showWorkflows ? 'folder2-open' : 'folder2'} size={16} />
+            <Icon name="diagram-3" size={16} />
             {!iconsOnly && (
               <>
                 <span className="studio-nav-label">工作流</span>
                 {project && <small className="studio-count">{project.workflows.length}</small>}
-                <span className="studio-folder-arrow">
+                <span className="studio-workflow-arrow">
                   <Icon name={showWorkflows ? 'chevron-down' : 'chevron-right'} size={11} />
                 </span>
               </>
@@ -712,6 +712,7 @@ export default function ProjectShell({ projectId, workflowId, view, runId, onNav
                     title={name}
                     onClick={() => openWorkflow(workflow.id)}
                   >
+                    <Icon name="diagram-3" size={12} />
                     <span className="studio-workflow-name">{name}</span>
                     {dirtyFor(workflow.id) && (
                       <span className="studio-dirty-dot" aria-label="有未保存的更改" />
