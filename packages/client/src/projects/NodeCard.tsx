@@ -81,13 +81,16 @@ function NodesTab({
   types,
   state,
   actions,
+  folded,
+  onToggle,
 }: {
   types?: NodeCatalog;
   state?: EditorState;
   actions?: EditorActions;
+  folded: string[];
+  onToggle: (label: string) => void;
 }) {
   const [query, setQuery] = useState('');
-  const [folded, setFolded] = useState<string[]>([]);
   const search = query.trim().toLowerCase();
   const groups = useMemo(() => groupNodes(types?.nodes ?? [], search), [types?.nodes, search]);
   if (!types || !state || !actions) return <p className="proj-hint">节点目录尚未就绪，请稍候。</p>;
@@ -116,7 +119,7 @@ function NodesTab({
                 type="button"
                 disabled={!!search}
                 aria-expanded={expanded}
-                onClick={() => setFolded(expanded ? [...folded, label] : folded.filter((x) => x !== label))}
+                onClick={() => onToggle(label)}
               >
                 {!search && <Icon name={expanded ? 'chevron-down' : 'chevron-right'} size={12} />}
                 {label}
@@ -229,6 +232,13 @@ export default function NodeCard({
   onTab,
   onCollapse,
 }: Props) {
+  const [folded, setFolded] = useState<string[]>([]);
+  function toggleGroup(label: string) {
+    setFolded((groups) =>
+      groups.includes(label) ? groups.filter((group) => group !== label) : [...groups, label],
+    );
+  }
+
   return (
     <aside
       data-collapsed={collapsed}
@@ -282,7 +292,9 @@ export default function NodeCard({
         role="tabpanel"
         aria-label={cardTabs.find((item) => item.id === tab)?.title}
       >
-        {tab === 'nodes' && <NodesTab types={types} state={state} actions={actions} />}
+        {tab === 'nodes' && (
+          <NodesTab types={types} state={state} actions={actions} folded={folded} onToggle={toggleGroup} />
+        )}
         {tab === 'properties' && (
           <PropertiesTab
             projectId={project.id}

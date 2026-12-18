@@ -125,6 +125,28 @@ try {
   await page.locator('button[aria-label="撤销"]').click();
   await page.locator('.react-flow__node[data-id^="memory-"]').waitFor({ state: 'detached' });
   const cardTab = (name) => page.locator('.studio-card-tabs').getByRole('tab', { name, exact: true });
+  await cardTab('节点').click();
+  const groupButtons = page.locator('.studio-node-group h4 button');
+  const groupStates = () => groupButtons.evaluateAll((buttons) =>
+    buttons.map((button) => button.getAttribute('aria-expanded')),
+  );
+  const basic = groupButtons.filter({ hasText: '基础' });
+  await basic.click();
+  await groupButtons.filter({ hasText: 'Agent' }).click();
+  const foldedGroups = await groupStates();
+  assert.equal(foldedGroups.filter((value) => value === 'false').length, 2);
+  await button('收起卡片').click();
+  await button('展开右侧卡片').click();
+  assert.deepEqual(await groupStates(), foldedGroups);
+  await cardTab('属性').click();
+  await cardTab('节点').click();
+  assert.deepEqual(await groupStates(), foldedGroups);
+  const nodeSearch = page.getByRole('searchbox', { name: '搜索节点' });
+  await nodeSearch.fill('基础');
+  assert.equal(await basic.getAttribute('aria-expanded'), 'true');
+  await nodeSearch.clear();
+  assert.deepEqual(await groupStates(), foldedGroups);
+
   for (const name of ['用户输入', '文本模板', '结果展示']) {
     await cardTab('节点').click();
     await page.locator('.studio-node-item').filter({ hasText: name }).first().click();
