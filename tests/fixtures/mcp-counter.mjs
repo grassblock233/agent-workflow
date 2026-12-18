@@ -22,6 +22,7 @@ lines.on('line', (line) => {
   const { id, method, params } = message;
   if (method === undefined || method.startsWith('notifications/')) return;
   if (method === 'initialize') {
+    if (process.env.MCP_MARKER) appendFileSync(process.env.MCP_MARKER, 'initialize\n');
     send({
       jsonrpc: '2.0',
       id,

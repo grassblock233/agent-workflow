@@ -472,3 +472,110 @@ test('工程缺失依赖与提示词预览报告能力绑定问题', async (t) =
   assert.equal(typeof preview.estimatedInput, 'number');
   assert.equal(typeof preview.catalogRevision, 'string');
 });
+
+test('工程迁移清除 MCP 绑定与授权但保留技能禁用项', async (t) => {
+  const { s } = environment(t, []);
+  t.after(() => s.close());
+  const projectDir = mkdtempSync(join(tmpdir(), 'weave-cap-move-'));
+  const targetDir = mkdtempSync(join(tmpdir(), 'weave-cap-move-to-'));
+  t.after(() => {
+    rmSync(projectDir, { recursive: true, force: true });
+    rmSync(targetDir, { recursive: true, force: true });
+  });
+  const project = s.projects.create({ name: '迁移工程', path: projectDir });
+  const ws = s.library.current('workspaces', project.id);
+  const updated = s.library.publish(
+    'workspaces',
+    {
+      ...ws.value,
+      disabledSkills: [{ source: 'project', id: 'blocked-skill' }],
+      mcpBindings: { mock: { connectionId: 'conn-1', targetDigest: 'digest-1' } },
+      mcpGrants: { mock: { echo: 'allow' } },
+      readOnlyMcpExceptions: [{ serverId: 'mock', targetDigest: 'digest-1' }],
+    },
+    ws.id,
+    ws.version,
+  );
+  s.projects.move(project.id, targetDir, updated.version);
+  const moved = s.library.current('workspaces', project.id).value;
+  assert.deepEqual(moved.mcpBindings, {});
+  assert.deepEqual(moved.mcpGrants, {});
+  assert.deepEqual(moved.readOnlyMcpExceptions, []);
+  assert.deepEqual(moved.disabledSkills, [{ source: 'project', id: 'blocked-skill' }]);
+});
+test('删除被角色引用的技能返回 RESOURCE_REFERENCED', async (t) => {
+  const { s } = environment(t, []);
+  t.after(() => s.close());
+  const projectDir = mkdtempSync(join(tmpdir(), 'weave-cap-delete-'));
+  t.after(() => rmSync(projectDir, { recursive: true, force: true }));
+  const project = s.projects.create({ name: '引用工程', path: projectDir });
+  const created = await s.capabilities.createSkill(project.id, {
+    source: 'project',
+    id: 'review',
+    content: '---\nname: review\ndescription: 审查\n---\n\n正文\n',
+  });
+  assert.ok(created.digest);
+  s.projects.createAgent(project.id, {
+    id: 'reviewer',
+    value: {
+      name: '审查角色',
+      systemPrompt: '审查。',
+      tools: [],
+      skills: [{ id: 'review', source: 'project', mode: 'auto', required: true }],
+    },
+  });
+  await assert.rejects(
+    () => s.capabilities.deleteSkill(project.id, created.skillKey, created.digest),
+    /RESOURCE_REFERENCED/,
+  );
+});
+test('预检和校验不启动 MCP 进程', async (t) => {
+  const { s } = environment(t, []);
+  t.after(() => s.close());
+  const projectDir = mkdtempSync(join(tmpdir(), 'weave-cap-preflight-'));
+  const marker = join(projectDir, 'mcp-started.log');
+  t.after(() => rmSync(projectDir, { recursive: true, force: true }));
+  const project = s.projects.create({ name: '预检工程', path: projectDir });
+  const applied = s.capabilities.mcp.apply(
+    {
+      connectionId: 'conn-pre',
+      name: 'mock',
+      transport: {
+        type: 'stdio',
+        command: process.execPath,
+        args: [counterFixture],
+        env: { MCP_MARKER: marker },
+      },
+      toolLoading: 'on-demand',
+      enabled: true,
+    },
+    { connect: false },
+  );
+  await applied;
+  const ws = s.library.current('workspaces', project.id);
+  const fingerprint = s.capabilities.mcpFingerprint('conn-pre')!;
+  s.library.publish(
+    'workspaces',
+    {
+      ...ws.value,
+      mcpBindings: { mock: { connectionId: 'conn-pre', targetDigest: fingerprint } },
+      mcpGrants: { mock: { echo: 'allow' } },
+    },
+    ws.id,
+    ws.version,
+  );
+  const result = await s.capabilities.preflight(
+    {
+      name: '预检角色',
+      systemPrompt: '调用工具。',
+      tools: [],
+      mcp: [{ serverId: 'mock', tools: ['echo'], loading: 'on-demand', required: true }],
+    },
+    project.id,
+    'agent',
+  );
+  assert.equal(result.ok, false);
+  assert.equal(result.ok ? '' : result.code, 'MCP_CATALOG_INCOMPLETE');
+  const { existsSync } = await import('node:fs');
+  assert.equal(existsSync(marker), false);
+});

@@ -12,9 +12,9 @@ Status: implemented
 
 [Core 能力适配器](../../../../packages/core/src/capabilities.ts) 装配注册表、文件提供方、管理器和凭据解析，向 [Runtime](../../../../packages/runtime/src/capabilities.ts) 注入窄的 `CapabilityHost`（`prepare`、`tools`、`visible`、`policy`、`release`）。角色定义只保存来源键、模式、工具选择和必需性；本机服务配置与凭据留在本机状态，工程工作区保存技能禁用、服务别名绑定、工具授权和只读例外。连接、取消信号和活动租约不序列化。
 
-[Agent Node](../../../../packages/agent-node/src/index.ts) 在业务步骤前通过 `Bindings.toolNames` 取得该步额外工具名并写入 `Step.toolNames`，恢复未结批次时按原映射重建同一批工具；新步骤重新按实例的已加载集合计算。实例状态保存已加载技能、目录摘要和固定内容，旧检查点没有能力字段时按空集合读取。首轮按模式暴露 `skill`、`read_skill_resource`、`mcp__<别名>__load_tools` 或直接工具，加载成功后才在下一轮出现正文或完整工具定义。固定加载和显式选择的技能以带来源和摘要的固定材料交付，其余通过只读工具按需获取。
+[Agent Node](../../../../packages/agent-node/src/index.ts) 在业务步骤前通过 `Bindings.toolNames` 取得该步额外工具名并写入 `Step.toolNames`，恢复未结批次时按原映射重建同一批工具；新步骤重新按实例的已加载集合计算。`tools`、`optionalTools` 只接受内置工具名，能力工具只能由宿主按实例状态加入，`optionalTools` 不能借全局工具注册表提前暴露未加载的 MCP 工具或技能工具。实例状态保存已加载技能、目录摘要和固定内容，旧检查点没有能力字段时按空集合读取。首轮按模式暴露 `skill`、`read_skill_resource`、`mcp__<别名>__load_tools` 或直接工具，加载成功后才在下一轮出现正文或完整工具定义。固定加载和显式选择的技能以带来源和摘要的固定材料交付，其余通过只读工具按需获取。
 
-技能固定内容在角色实例创建时快照（正文、文件清单和可读资源），编辑后的目录只影响新运行；MCP 目录、工具摘要和目标指纹同样固定，业务调用前再次核对当前配置与工作区绑定。本机连接生命周期由管理器管理，Core 在成员释放或运行结束时释放引用。测试覆盖见[能力集成测试](../../../../tests/integration/capabilities.test.ts)与各包测试。
+技能固定内容在角色实例创建时快照（正文、文件清单和可读资源），编辑后的目录只影响新运行；MCP 目录、工具摘要和目标指纹同样固定，业务调用前再次核对当前配置与工作区绑定。动态成员以管理者绑定的技能与服务工具集合为上限，必需的越界绑定返回 `CAPABILITY_ESCALATION`；已加载集合不继承。本机连接生命周期由管理器管理，Core 在成员释放或运行结束时释放引用。测试覆盖见[能力集成测试](../../../../tests/integration/capabilities.test.ts)与各包测试。
 
 ## Alternatives considered
 

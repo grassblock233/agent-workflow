@@ -26,10 +26,68 @@ const digest = (value: unknown) =>
 export function capabilityRoutes(api: Router, service: Service) {
   const capabilities = service.capabilities;
   const send = (res: Response, body: unknown) => res.json(service.filter.clean(body));
+  const receipts = new Map<string, { digest: string; status: number; body: unknown }>();
+  const stable = (value: unknown): unknown => {
+    if (Array.isArray(value)) return value.map(stable);
+    if (value && typeof value === 'object')
+      return Object.fromEntries(
+        Object.keys(value as Record<string, unknown>)
+          .sort()
+          .map((key) => [key, stable((value as Record<string, unknown>)[key])]),
+      );
+    return value;
+  };
   const wrap =
     (handler: (req: Request, res: Response) => unknown) =>
     (req: Request, res: Response, next: NextFunction) => {
-      Promise.resolve().then(() => handler(req, res)).then(() => undefined, next);
+      const run = async () => {
+        const key = req.get('Idempotency-Key');
+        if (!key || req.method === 'GET') {
+          await handler(req, res);
+          return;
+        }
+        if (key.length > 256) throw Error('INVALID_IDEMPOTENCY_KEY');
+        const scope = req.method + ' ' + req.baseUrl + req.path;
+        const digest = createHash('sha256')
+          .update(JSON.stringify(stable(req.body ?? null)))
+          .digest('hex');
+        const cacheKey = scope + ' ' + key;
+        const existing = receipts.get(cacheKey);
+        if (existing) {
+          if (existing.digest !== digest) {
+            res.status(409).json({
+              code: 'IDEMPOTENCY_CONFLICT',
+              message: '同一幂等键收到了不同载荷',
+            });
+            return;
+          }
+          res.status(existing.status).json(existing.body);
+          return;
+        }
+        let status = 200;
+        let body: unknown;
+        let captured = false;
+        const originalJson = res.json.bind(res);
+        res.json = ((value: unknown) => {
+          status = res.statusCode;
+          body = value;
+          captured = true;
+          return originalJson(value);
+        }) as Response['json'];
+        try {
+          await handler(req, res);
+        } finally {
+          res.json = originalJson;
+        }
+        if (captured && status >= 200 && status < 300) {
+          receipts.set(cacheKey, { digest, status, body });
+          if (receipts.size > 500) {
+            const oldest = receipts.keys().next().value;
+            if (oldest !== undefined) receipts.delete(oldest);
+          }
+        }
+      };
+      Promise.resolve().then(run).then(() => undefined, next);
     };
   const projectId = (req: Request) => String(req.params.id);
 

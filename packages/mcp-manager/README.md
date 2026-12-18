@@ -15,7 +15,7 @@ kind: "package-reference"
 
 配置版本通过 `version`/`expectedVersion` 做并发控制，缺失 `version` 时自动递增。目标指纹覆盖解析后的传输字段（含凭据引用模板但不含凭据值）、超时、重连策略、工具加载方式和独占资源键，不包含显示名称、启用状态和版本。仅修改显示名称或版本不会替换活动连接；目标变化、启用或停用会关闭旧代连接并递增代次，旧代回调按连接代次丢弃，旧事件不会覆盖新状态。启用后管理器建立一次目录连接获取完整目录并保留缓存，关闭连接后状态为 `idle`；目录不完整时保留旧缓存并标记 `stale`，业务连接初始化会复核目录指纹，不一致或目录不完整会拒绝继续调用。
 
-凭据只在建立连接时通过 `credentialResolver(ref)` 解析；配置里的 `${credential:REF}` 仅允许出现在 stdio `env` 或 HTTP `headers` 的值中，出现在命令、参数、目录或 URL 中会被校验拒绝。缺失凭据进入 `waiting-credentials` 且不消耗重试次数；`credentialsChanged(ref?)` 只处理引用对应凭据的配置，值未变化时保留连接，变化或从缺失恢复时重建连接并递增代次。解析后的值不写入状态、事件、指纹或 URL，客户端会进一步脱敏。
+凭据只在建立连接时通过 `credentialResolver(ref)` 解析；配置里的 `${credential:REF}` 仅允许出现在 stdio `env` 或 HTTP `headers` 的值中，出现在命令、参数、目录或 URL 中会被校验拒绝；`token`、`secret`、`password`、`api_key`、`authorization`、`cookie`、`session` 等敏感字段禁止保存字面值，只能使用引用或 `Bearer`/`Basic` 前缀加引用。缺失凭据进入 `waiting-credentials` 且不消耗重试次数；`credentialsChanged(ref?)` 只处理引用对应凭据的配置，值未变化时保留连接，变化或从缺失恢复时重建连接并递增代次。解析后的值不写入状态、事件、指纹或 URL，客户端会进一步脱敏。
 
 临时探测、目录连接和业务连接分别管理：探测不发布目录；目录连接按用途共享；业务连接按 `workspaceId`、`runId`、`instanceId`、`connectionId` 和配置代次隔离并按引用计数释放。连通性故障按 `initialDelayMs` 翻倍、加入 ±10% 抖动并截到 `maxDelayMs` 退避，连续尝试超过 `maxAttempts` 进入 `failed`，稳定在线 `stableResetMs`（默认 60 秒）后清零，`restart` 立即清零并重建。独占资源键通过队列串行化，等待中的 `acquire` 可被 `AbortSignal` 取消。关闭超时或失败记录 `cleanupPending` 和状态 `cleanup-pending`，此后 `acquire`、`restart` 和启用配置会被 `MCP_CLEANUP_PENDING` 阻塞，直到再次尝试关闭确认完成后解锁。`dispose()` 取消重连与探测、关闭全部连接并返回未确认清理的 `connectionId`。
 

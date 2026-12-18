@@ -779,7 +779,12 @@ export class Capabilities implements CapabilityHost {
       try {
         catalog = await this.mcpCatalogFor(resolved.connectionId, context);
       } catch (error) {
-        const code = (error as { code?: string }).code ?? 'MCP_UNAVAILABLE';
+        const code =
+          (error as { code?: string }).code ??
+          (error instanceof Error
+            ? error.message.match(/^[A-Z_]{3,}/)?.[0]
+            : undefined) ??
+          'MCP_UNAVAILABLE';
         if (required) throw Error(code + ' ' + binding.serverId);
         diagnostics.push({ code, message: error instanceof Error ? error.message : String(error), source: binding.serverId });
         states.push({ serverId: binding.serverId, connectionId: resolved.connectionId, targetDigest: fingerprint, tools: [], diagnostics });
