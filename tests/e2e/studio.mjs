@@ -356,15 +356,27 @@ try {
   const tabNames = page.locator('.studio-tab-name');
   const mainTab = page.locator('.studio-tab-main').filter({ hasText: '主流程' });
   const draftTab = page.locator('.studio-tab-main').filter({ hasText: '旁路流程草稿' });
+  async function assertCanvasDots() {
+    const background = page.locator('.studio-tab-pane:not([hidden]) .react-flow__background');
+    assert.ok(await background.evaluate((svg) => {
+      const pattern = svg.querySelector('pattern');
+      return pattern?.querySelector('circle') && document.getElementById(pattern.id) === pattern &&
+        svg.querySelector('rect')?.getAttribute('fill') === `url(#${pattern.id})`;
+    }), '当前画布应引用自己的点阵背景');
+  }
+  await assertCanvasDots();
   await mainTab.dragTo(draftTab, { targetPosition: { x: 90, y: 15 } });
+  await assertCanvasDots();
   assert.deepEqual(await tabNames.allTextContents(), ['旁路流程草稿', '主流程']);
   assert.equal(await draftTab.getAttribute('aria-selected'), 'true');
   await mainTab.dragTo(draftTab, { targetPosition: { x: 8, y: 15 } });
   assert.deepEqual(await tabNames.allTextContents(), ['主流程', '旁路流程草稿']);
   assert.equal(await draftTab.locator('.studio-dirty-dot').count(), 1);
   await page.locator('.studio-tab').filter({ hasText: '主流程' }).locator('.studio-tab-main').click();
+  await assertCanvasDots();
   await page.locator('.studio-tab').filter({ hasText: '主流程' }).waitFor();
   await page.locator('.studio-tab').filter({ hasText: '旁路流程草稿' }).locator('.studio-tab-main').click();
+  await assertCanvasDots();
   await page.locator('.studio-tab').filter({ hasText: '旁路流程草稿' }).waitFor();
   await page.locator('button[aria-label="撤销"]').click();
   await page.locator('.studio-tab').filter({ hasText: '旁路流程' }).waitFor();

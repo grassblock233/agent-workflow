@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
   ReactFlow,
   ReactFlowProvider,
@@ -232,6 +232,8 @@ function View(props: Props) {
   const active = frame?.slots.find((s) => s.status === 'running' || s.status === 'waiting');
   const panel = useRef<HTMLElement>(null);
   const board = useRef<HTMLDivElement>(null);
+  // Hidden tabs stay mounted and share the document's SVG pattern IDs.
+  const backgroundId = useId();
   const previous = useRef<string>(undefined);
   useEffect(() => {
     if (previous.current && !selected && frame) {
@@ -713,7 +715,7 @@ function View(props: Props) {
                 onSelect();
               }}
             >
-              <Background gap={22} size={1.2} color="var(--canvas-dot)" />
+              <Background id={backgroundId} gap={22} size={1.2} color="var(--canvas-dot)" />
               <MiniMap
                 ariaLabel="画布缩略图"
                 pannable
