@@ -1,6 +1,5 @@
 import type { AgentDefinition } from '@weave/agent-node';
 import { Documents } from './documents';
-import type { Document } from '@weave/workflow-modules/shared';
 import { Database, Conflict, type Versioned } from '@weave/dao';
 import {
   createWorkflow,
@@ -15,7 +14,7 @@ import {
   type Frame,
   type Values,
 } from '@weave/workflow';
-import { invalidate, choose, type Answer } from '@weave/tool';
+import { choose, type Answer } from '@weave/tool';
 import { WriteCoordinator } from '@weave/tool-file';
 import { redactor } from '@weave/log';
 import { Library, collections, defaultGrants, type Collection } from './catalog';
@@ -49,6 +48,8 @@ import {
   prepareReconciliation as prepareReconciliationCommand,
 } from './commands';
 import { previewRerun, executeRerun } from './runs/rerun';
+import { persistCheckpoint } from './runs/persistence';
+import { recoverRuns } from './runs/recovery';
 import { completeHandoff } from './runs/handoff';
 import {
   prepareStartJob,
@@ -250,35 +251,19 @@ export class Service {
     return executeLegacyCommand(this, request);
   }
   private persist(job: Job, event: string, slot?: Slot) {
-    if (this.broken.has(job)) throw Error('CHECKPOINT_FAILED');
-    const { run } = job;
-    if (slot?.reason === 'feedback_limit' && slot.status === 'waiting' && !job.interactions[slot.id]) {
-      this.live
-        .get(run.id)!
-        .rt.prompt(slot, slot.id, choose('feedback_limit', '已达到反馈轮次上限', ['增加额度', '终止']));
-    }
-    if (terminal(run.status))
-      for (const item of Object.values(job.interactions)) invalidate(item, run.status === 'cancelled');
-    const before = job.version;
-    const updatedAt = new Date().toISOString();
-    const next = { ...job, version: before + 1, seq: job.seq + 1, updatedAt };
-    const ready = terminal(run.status)
-      ? []
-      : allSlots(job)
-          .filter((s) => s.status === 'pending' || s.status === 'running')
-          .map((s) => s.id + '/' + s.revision);
-    if (['running', 'pausing', 'cancelling'].includes(run.status)) ready.push('root');
-    for (const item of Object.values(job.interactions)) if (item.status === 'Answered') ready.push(item.id);
-    const links: [string, string][] = [
-      ...Object.keys(job.interactions).map((id) => ['interaction', id] as [string, string]),
-      ...Object.keys(job.operations).map((id) => ['operation', id] as [string, string]),
-    ];
-    const savedSummary = this.filter.clean(summary(next));
-    const result = this.db.transaction(() => {
-      if (event === 'document.published' && slot?.state.document)
-        this.documents.register(job, slot.state.document as Document);
-      if (event === 'run.completed')
-        completeHandoff(job, {
+    persistCheckpoint(job, event, slot, {
+      isBroken: (run) => this.broken.has(run),
+      promptFeedback: (runId, waiting) =>
+        this.live
+          .get(runId)!
+          .rt.prompt(waiting, waiting.id, choose('feedback_limit', '已达到反馈轮次上限', ['增加额度', '终止'])),
+      clean: (value) => this.filter.clean(value),
+      transaction: (fn) => this.db.transaction(fn),
+      save: (write) => this.db.save(write),
+      afterCommit: (fn) => this.db.afterCommit(fn),
+      registerDocument: (run, document) => this.documents.register(run, document),
+      onCompleted: (run) =>
+        completeHandoff(run, {
           design: (workspaceId, ref) => this.documents.design(workspaceId, ref),
           projectCatalog: (projectId) =>
             this.projects.isProjectWorkspace(projectId)
@@ -286,38 +271,24 @@ export class Service {
               : undefined,
           savepoint: (fn) => this.db.savepoint(fn),
           start: (input, catalog, protectedRoles) => this.start(input, catalog, protectedRoles),
-        });
-      return this.db.save({
-        id: run.id,
-        expectedVersion: before,
-        status: run.status,
-        summary: savedSummary,
-        snapshot: next,
-        links,
-        ready,
-        type: event,
-        payload: { nodeInvocationId: slot?.id, version: next.version, status: run.status },
-      });
-    });
-    job.version = result.version;
-    job.seq = result.event.seq;
-    job.updatedAt = updatedAt;
-    this.db.afterCommit(() => {
-      this.events.publish(result.event);
-      this.options.log?.(event, { run: run.id, seq: job.seq, status: run.status });
-      try {
-        this.projects.writeRun(
-          next.workspaceId,
-          { id: next.run.id, createdAt: next.createdAt, updatedAt: next.updatedAt },
-          savedSummary,
-          next,
-        );
-      } catch (error) {
-        this.options.log?.('project.run.mirror_failed', {
-          run: run.id,
-          code: String((error as Error)?.message ?? error).slice(0, 120),
-        });
-      }
+        }),
+      publish: (notice) => this.events.publish(notice),
+      log: (name, fields) => this.options.log?.(name, fields),
+      writeMirror: (run, saved) => {
+        try {
+          this.projects.writeRun(
+            run.workspaceId,
+            { id: run.run.id, createdAt: run.createdAt, updatedAt: run.updatedAt },
+            saved,
+            run,
+          );
+        } catch (error) {
+          this.options.log?.('project.run.mirror_failed', {
+            run: run.run.id,
+            code: String((error as Error)?.message ?? error).slice(0, 120),
+          });
+        }
+      },
     });
   }
   private build(job: Job) {
@@ -360,46 +331,16 @@ export class Service {
     return row.snapshot;
   }
   recover() {
-    const rows = this.db.runs<Summary>();
-    for (const { id } of rows) {
-      const j = this.load(id);
-      for (const op of Object.values(j.operations))
-        if (op.status === 'unknown' && op.kind === 'files')
-          this.config.locks.hold(op.intent.paths as string[]);
-    }
-    this.documents.recover();
-    for (const row of rows) {
-      if (terminal(row.status)) continue;
-      try {
-        const { job, engine } = this.session(row.id);
-        if (
-          Object.values(job.operations).some(
-            (o) =>
-              o.kind === 'shell' &&
-              o.intent.background &&
-              o.status === 'unknown' &&
-              (o.evidence as Values)?.status === 'success',
-          )
-        ) {
-          job.run.status = 'failed';
-          job.run.reason = 'BACKGROUND_EXIT_UNKNOWN';
-          this.persist(job, 'run.failed');
-          this.live.delete(row.id);
-          continue;
-        }
-        for (const q of Object.values(job.interactions))
-          if (q.status === 'Answered') engine.wake(job.run, q.id);
-        if (job.run.status !== 'paused' && job.run.status !== 'waiting') this.schedule(row.id);
-      } catch (e) {
-        const job = this.load(row.id);
-        job.run.status = 'failed';
-        const cause = (e as Error).message;
-        job.run.reason = /REVOKED|MISSING_CREDENTIAL|RESOURCE_NOT_FOUND/.test(cause)
-          ? cause
-          : 'INCOMPATIBLE_CHECKPOINT ' + cause;
-        this.persist(job, 'run.failed');
-      }
-    }
+    recoverRuns({
+      runs: () => this.db.runs<Summary>(),
+      load: (id) => this.load(id),
+      holdLocks: (paths) => this.config.locks.hold(paths),
+      recoverDocuments: () => this.documents.recover(),
+      session: (id) => this.session(id),
+      persist: (job, event) => this.persist(job, event),
+      liveDelete: (id) => this.live.delete(id),
+      schedule: (id) => this.schedule(id),
+    });
   }
   private projectCatalog(projectId: string) {
     return {
