@@ -272,6 +272,14 @@ test('固定旧角色版本，模板更新不改变已保存的图，内部阶�
     s.library.publish('workflows', { name: '布局', graph, layout: { a: { x: Infinity, y: 0 } } }),
   );
 });
+test('重连后的图仍由服务端按端口类型校验', async (t) => {
+  const { s } = setup(t);
+  t.after(() => s.close());
+  const changed = structuredClone(graph);
+  changed.edges[1] = { kind: 'data', from: ['agent', 'data'], to: ['out', 'text'] };
+  assert.throws(() => s.validate(changed), /INVALID_PORT/);
+  assert.deepEqual(s.validate(graph), { valid: true });
+});
 test('恢复时单独报告撤权，禁止消费旧授权的写入', async (t) => {
   const { s, create, input, path } = setup(t);
   const id = s.start(input).id;

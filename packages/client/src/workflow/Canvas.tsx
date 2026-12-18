@@ -166,6 +166,7 @@ type Props = {
   onSelect: (id?: string) => void;
   onMove?: (positions: NonNullable<Workflow['layout']>) => void;
   onLink?: (e: Edge) => void;
+  onReconnect?: (index: number, connection: Connection) => void;
   onAdd?: (i: number, pos: { x: number; y: number }) => void;
   onError?: (message: string) => void;
   onNodeAction?: (action: 'edit' | 'duplicate' | 'remove' | 'toggleDisabled', id: string) => void;
@@ -189,6 +190,7 @@ function View(props: Props) {
   const [local, setLocal] = useState(memory.positions ?? {});
   const [busy, arrange] = useState(false);
   const [error, fail] = useState('');
+  const reconnecting = useRef(false);
   const request = useRef(0);
   useEffect(() => {
     arrange(false);
@@ -401,6 +403,7 @@ function View(props: Props) {
     return [
       {
         id: String(i),
+        reconnectable: !frame && !!props.onReconnect && e.kind !== 'feedback',
         source: from(e),
         target: to(e),
         type: bypass ? 'bypass' : frame ? 'smoothstep' : 'toolbar',
@@ -458,7 +461,7 @@ function View(props: Props) {
   }
   function connectEnd(event: MouseEvent | TouchEvent, state: FinalConnectionState) {
     connecting(undefined);
-    if (frame || !props.onConnectCreate || !state.fromNode || !state.fromHandle || state.toNode) return;
+    if (reconnecting.current || frame || !props.onConnectCreate || !state.fromNode || !state.fromHandle || state.toNode) return;
     const sourceId = state.fromNode.id;
     const sourceNode = g.nodes.find((n) => n.id === sourceId);
     if (!sourceNode) return;
@@ -662,6 +665,12 @@ function View(props: Props) {
               }}
               onConnectEnd={connectEnd}
               onConnect={connect}
+              edgesReconnectable={!frame && !!props.onReconnect}
+              onReconnectStart={() => { reconnecting.current = true; }}
+              onReconnectEnd={() => { reconnecting.current = false; }}
+              onReconnect={props.onReconnect && !frame
+                ? (edge, connection) => props.onReconnect?.(Number(edge.id), connection)
+                : undefined}
               deleteKeyCode={null}
               onNodeClick={(event, n) => {
                 setEdge(undefined);

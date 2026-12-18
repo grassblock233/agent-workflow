@@ -31,6 +31,8 @@ import {
   from,
   to,
   checkEdge,
+  checkReplacement,
+  reconnectEdge,
   layerLayout,
   copyNodes,
   pasteNodes,
@@ -502,8 +504,14 @@ export default function Editor({
     choose(nodeId);
   }
   function replaceEdge(index: number, value: Edge) {
-    const candidate = { nodes: g.nodes, edges: g.edges.filter((_, i) => i !== index) };
-    checkEdge(candidate, value, types);
+    checkReplacement(g, index, value, types);
+    applyEdge(index, value);
+  }
+  function applyEdge(index: number, value: Edge) {
+    if (JSON.stringify(g.edges[index]) === JSON.stringify(value)) {
+      setEdgeEdit(undefined);
+      return;
+    }
     update((v) => {
       v.edges[index] = value;
     });
@@ -827,6 +835,13 @@ export default function Editor({
         onAdd={add}
         onError={problem}
         onLink={link}
+        onReconnect={(index, connection) => {
+          try {
+            applyEdge(index, reconnectEdge(g, index, connection, types));
+          } catch (error) {
+            problem((error as Error).message);
+          }
+        }}
         onNodeAction={nodeAction}
         onEdgeAction={edgeAction}
         onConnectCreate={addConnected}

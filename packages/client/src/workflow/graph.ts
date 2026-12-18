@@ -128,6 +128,43 @@ export function ports(n: Node, types: NodeCatalog): Shape {
     outputs: meta?.outputs ?? {},
   };
 }
+export function checkReplacement(g: Graph, index: number, edge: Edge, types: NodeCatalog) {
+  checkEdge({ nodes: g.nodes, edges: g.edges.filter((_, i) => i !== index) }, edge, types);
+}
+export type EdgeConnection = {
+  source: string;
+  target: string;
+  sourceHandle?: string | null;
+  targetHandle?: string | null;
+};
+export function reconnectEdge(
+  g: Graph,
+  index: number,
+  connection: EdgeConnection,
+  types: NodeCatalog,
+): Edge {
+  const old = g.edges[index];
+  if (!old) throw Error('连线不存在。');
+  if (old.kind === 'feedback') throw Error('反馈连线请使用改接表单修改。');
+  if (!connection.source || !connection.target) throw Error('请选择有效的起点和终点。');
+  let next: Edge;
+  if (old.kind === 'control') {
+    if (connection.sourceHandle !== '$control' || connection.targetHandle !== '$control')
+      throw Error('控制连线只能连接控制端口。');
+    next = { ...old, from: connection.source, to: connection.target };
+  } else {
+    const { sourceHandle, targetHandle } = connection;
+    if (!sourceHandle || !targetHandle || sourceHandle === '$control' || targetHandle === '$control')
+      throw Error('数据连线只能连接数据端口。');
+    next = {
+      ...old,
+      from: [connection.source, sourceHandle],
+      to: [connection.target, targetHandle],
+    };
+  }
+  checkReplacement(g, index, next, types);
+  return next;
+}
 export function checkEdge(g: Graph, e: Edge, types: NodeCatalog) {
   const a = g.nodes.find((n) => n.id === from(e)),
     b = g.nodes.find((n) => n.id === to(e));
@@ -162,7 +199,11 @@ export function checkEdge(g: Graph, e: Edge, types: NodeCatalog) {
       for (const edge of g.edges) if (edge.kind !== 'feedback' && from(edge) === id) seen.add(to(edge));
     if (seen.has(a.id)) throw Error('普通连线不能形成环。');
   }
-  if (g.edges.some((edge) => JSON.stringify(edge) === JSON.stringify(e))) throw Error('连线已存在。');
+  if (g.edges.some((edge) =>
+    edge.kind === 'control' && e.kind === 'control'
+      ? edge.from === e.from && edge.to === e.to && edge.when === e.when && edge.case === e.case
+      : JSON.stringify(edge) === JSON.stringify(e),
+  )) throw Error('连线已存在。');
 }
 export function place(g: Graph, types: NodeCatalog, runtime: boolean) {
   const depth = new Map<string, number>();

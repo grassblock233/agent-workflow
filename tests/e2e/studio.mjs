@@ -200,6 +200,32 @@ try {
   await page.locator('button[aria-label="撤销"]').click();
   await page.waitForFunction(() => document.querySelectorAll('.react-flow__edge').length === 2);
 
+  // 取消改接不创建节点，改接源端保留原边，撤销恢复模板输出。
+  const endpoint = page.locator('.react-flow__edge[data-id="1"] .react-flow__edgeupdater-source');
+  const inputPort = page.locator('.react-flow__node').filter({ hasText: '用户输入' })
+    .locator('.react-flow__handle[data-handleid="value"]');
+  const original = await endpoint.boundingBox();
+  const inputBox = await inputPort.boundingBox();
+  assert.ok(original && inputBox);
+  async function dragEndpoint(x, y) {
+    await endpoint.hover();
+    await page.mouse.down();
+    await page.mouse.move(x, y, { steps: 12 });
+    await page.mouse.up();
+  }
+  await dragEndpoint(original.x, original.y + 130);
+  assert.equal(await page.locator('.connect-menu').count(), 0);
+  await dragEndpoint(inputBox.x + inputBox.width / 2, inputBox.y + inputBox.height / 2);
+  const atSource = (x) => Math.abs(document.querySelector(
+    '.react-flow__edge[data-id="1"] .react-flow__edgeupdater-source',
+  ).getBoundingClientRect().x - x) < 2;
+  await page.waitForFunction(atSource, (await page.locator(
+    '.react-flow__edge[data-id="0"] .react-flow__edgeupdater-source',
+  ).boundingBox()).x, { timeout: 3000 });
+  assert.equal(await page.locator('.react-flow__edge').count(), 2);
+  await page.locator('button[aria-label="撤销"]').click();
+  await page.waitForFunction(atSource, original.x, { timeout: 3000 });
+
   // 从输出端口拖到空白处，选择兼容节点后一次创建节点与连线。
   const templateNode = page.locator('.react-flow__node').filter({ hasText: '文本模板' }).first();
   const handle = templateNode.locator('.react-flow__handle[data-handleid="text"]').first();
