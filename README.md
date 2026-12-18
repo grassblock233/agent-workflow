@@ -25,6 +25,10 @@ npm start
 
 使用 `npm test` 执行离线测试，`npm run check` 仅检查 TypeScript 类型，`npm run verify-notes` 验证决策记录。浏览器测试需要执行 `npx playwright install chromium`。生产构建后运行 `npm run test:e2e`。
 
+## 桌面版
+
+Linux x86_64 桌面版复用同一套工作台构建产物和 Server 服务工厂，通过 Electron 主进程与随包 Host 启动，使用独立的 XDG 配置、数据、状态和缓存目录，不读取 Web 的 `.env`、数据库或供应商密钥。初次安装或开发前在仓库根执行 `npm ci` 安装锁定的 Electron、electron-builder 与 esbuild；`npm run desktop:build` 执行类型检查、Web 构建并生成 `apps/desktop/.desktop-build`，`npm run desktop:dev` 在仓库内隔离目录启动开发实例，`npm run desktop:pack` 生成解包应用，`npm run desktop:deb` 在 `release/desktop` 生成 linux amd64 DEB 与 SHA-256，`npm run desktop:p0a` 在解包应用上验证 Electron Node 模式与 SQLite，`npm run test:desktop` 运行桌面测试。桌面入口当前只包含加载页、故障页与骨架页，业务页面、通信代理与多窗口流程随 T03 至 T07 接入。目录、安全边界与接入点见[桌面应用](apps/desktop/README.md)。
+
 ## 工程入口
 
 从[文档总览](docs/README.md)查找教程与接口，按[架构与包分工](docs/development/architecture.md#4-包分工与源码依赖)进入各包说明。[测试策略](docs/development/testing.md)列出跨模块验收场景。[贡献指南](CONTRIBUTING.md)说明本地开发与提交约定。

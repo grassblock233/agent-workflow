@@ -6,6 +6,9 @@ node_modules/
 /dist/
 .vite/
 *.tsbuildinfo
+/release/
+/apps/desktop/.desktop-build/
+/.desktop-dev/
 
 # Local environment variables and secrets
 .env

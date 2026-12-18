@@ -84,6 +84,7 @@ flowchart TD
 | 工程与欢迎页 | [工程目录、模板和迁移](guides/projects.md) · [欢迎页交互](guides/workbench.md#1-欢迎页) | [Core](../packages/core/README.md#工程目录与工程-api) · [Client](../packages/client/README.md) |
 | 工作台、图标和布局 | [工作台布局与交互](guides/workbench.md) · [图标规范](reference/icons.md) | [Web 入口](../apps/web/README.md) · [Client](../packages/client/README.md) |
 | 进程和工作区 | [后端设计](backend/backend-design.md) | [Server](../apps/server/README.md) |
+| 桌面应用与 Host | [桌面应用与 Host 边界](development/architecture.md#7-桌面应用与-host-边界) | [Desktop](../apps/desktop/README.md) |
 | 本机 REST、SSE 和运行快照 | [请求、事件与响应字段](backend/api.md) · [浏览器重连与状态合并](reference/browser-sync.md) | [HTTP](../packages/http/README.md) · [Core](../packages/core/README.md) |
 | 受审交付与规格导出 | [仓库和受审文件](backend/api.md#10-仓库和受审文件) · [应用到当前分支](backend/api.md#11-应用到当前分支) | [Delivery](../packages/delivery/README.md) · [Core](../packages/core/README.md#受审交付) |
 | 节点、端口、依赖、暂停和恢复 | [图引擎](../packages/workflow/README.md) | [可执行样例](../packages/workflow/tests/graph.test.ts) |

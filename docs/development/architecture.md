@@ -99,7 +99,7 @@ flowchart TD
 
 ## 4. 包分工与源码依赖
 
-工程使用 TypeScript 严格模式、ESM 和 npm workspaces，两个应用与二十个私有包共用根锁文件。§1 的箭头表示运行时调用。跨包从公开入口导入。只有 Core 可跨包引用 `@weave/runtime/host`。Web 只引用 Client，Server 引用 Core 与 HTTP。公共请求、响应和视图类型由 Contracts 统一声明，[包边界测试](../../tests/integration/package-boundaries.test.ts)按源码解析公开入口与依赖方向。
+工程使用 TypeScript 严格模式、ESM 和 npm workspaces，三个应用与二十五个私有包共用根锁文件。§1 的箭头表示运行时调用。跨包从公开入口导入。只有 Core 可跨包引用 `@weave/runtime/host`。Web 只引用 Client，Server 引用 Core 与 HTTP；桌面应用的 Host 入口经 `@weave/server/factory` 与 `@weave/llm-api` 等公开入口装配，主进程与预加载只引用本包源码。公共请求、响应和视图类型由 Contracts 统一声明，[包边界测试](../../tests/integration/package-boundaries.test.ts)按源码解析公开入口与依赖方向。
 
 | 包 | 维护的能力 | 可引用的项目包 |
 | --- | --- | --- |
@@ -144,3 +144,29 @@ flowchart TD
 工程创建、目录迁移、复制件检测与缺失依赖检查由 [@weave/projects](../../packages/projects/README.md) 的 `Projects` 负责，操作说明见[工程与欢迎页](../guides/projects.md)，界面见[工程工作台](../guides/workbench.md)。Core 注入目录授权、业务表单与模块元数据，并持有运行快照、轨迹与删除。运行操作见[运行与交付](../guides/run-and-deliver.md)。
 
 本机 REST 与 SSE 入口由 [@weave/http](../../packages/http/README.md) 组装。[Server](../../apps/server/README.md) 提供按显式配置装配、监听和关闭的服务工厂，Web 入口负责读取 `.env`、解析命令行、挂载 Vite 或静态页面并处理进程信号；工厂边界见[服务工厂决策](../../.agents/notes/implemented/architecture/2026-12-19-server-factory.md)。Core 可以在没有 Express 的进程中使用，路由与事件传输由 HTTP 包接入。
+
+## 7. 桌面应用与 Host 边界
+
+[桌面应用](../../apps/desktop/README.md) 复用同一套工作台构建产物和 Core 服务，但不复用 Web 入口的 `.env`、数据库、本机状态或进程信号。Electron 主进程只负责单实例、XDG 应用目录、窗口表、故障页、托盘与原生能力；随包 Host 作为独立 Node 进程运行 Server 工厂，初始化并恢复 Service 后才报告就绪。主进程与 Host 通过私有 IPC 交换 hello、init、ready、fatal 与退出控制消息，浏览器和页面不接触该通道。
+
+```mermaid
+flowchart LR
+    Menu["Linux 应用菜单"] --> Main["Electron 主进程 · 单实例、窗口表、故障页"]
+    Main -->|"contextBridge 限量方法"| Preload["预加载脚本"]
+    Preload --> Pages["本地页面 · 加载/故障/骨架"]
+    Main <-->|"私有 IPC · 控制协议"| Host["桌面 Host · Electron Node 模式"]
+    Host --> Factory["@weave/server/factory"]
+    Factory --> Core["core · 应用服务"]
+    Core --> Projects["projects · 工程管理与跨进程锁"]
+    Core --> DB[("XDG 数据目录 · SQLite")]
+    Projects --> Files[(".weave · 工程目录")]
+    Main --> XDG["XDG 配置/数据/状态/缓存"]
+    Host --> XDG
+    Web["浏览器"] -->|"Web 入口"| Server["apps/server · 独立 Web 服务"]
+    Server --> Factory
+    Server --> WebStore[("Web 本机数据")]
+```
+
+桌面主进程在 `src/main/`，预加载在 `src/preload/`，Host 在 `src/host/`，共享协议与脱敏日志在 `src/shared/`。主进程与预加载由 esbuild 打成仅保留 Electron 外部依赖的 CJS；Host 打成 ESM 并随包携带 Web 构建、模板、页面、图标、许可证与资源清单。打包只生成 linux amd64 DEB，输出到独立的 `release/desktop`，不覆盖根 `dist`；构建入口与允许清单见[桌面构建决策](../../.agents/notes/implemented/process/2026-12-19-desktop-build-and-deb.md)，Host 运行时与 XDG 边界见[桌面 Host 决策](../../.agents/notes/implemented/architecture/2026-12-19-desktop-host-runtime-and-xdg.md)。
+
+桌面 Host 当前经工厂以 `auth: 'web'` 启动，只提供 API；固定页面来源、桌面凭证校验、会话代理、SSE 与下载由 T03 接入。主进程与 Host 的内部就绪检查暂时使用本机回环 Web 会话读取恢复摘要，不改变 [HTTP 包](../../packages/http/README.md) 的来源、会话与 CSRF 规则。桌面与 Web 打开同一工程目录时的写入互斥继续由 [工程目录模型](../../.agents/notes/implemented/architecture/2026-12-17-project-directory-model.md) 与[工程锁协议](../../.agents/notes/implemented/architecture/2026-12-19-project-lease-protocol.md) 约束，不依赖 XDG 目录或 Electron 单实例锁。

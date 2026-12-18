@@ -1,0 +1,43 @@
+appId: com.weave.app
+productName: weave-desktop
+electronVersion: 45.8.2
+# 使用仓库内验证过的 Electron 解包目录，避免打包时再次下载或替换运行时。
+electronDist: ../../../node_modules/electron/dist
+copyright: Copyright (c) Weave contributors
+npmRebuild: false
+nodeGypRebuild: false
+buildDependenciesFromSource: false
+asar: true
+directories:
+  output: ../../../release/desktop
+files:
+  - main/**
+  - preload/**
+  - package.json
+  - "!node_modules/**"
+extraResources:
+  - from: resources
+    to: .
+linux:
+  target:
+    - target: deb
+      arch:
+        - x64
+  executableName: weave-desktop
+  icon: resources/icons
+  syncDesktopName: true
+  category: Development
+  maintainer: Weave Maintainers <weave-maintainers@localhost>
+  vendor: Weave
+  synopsis: 织序 Weave 桌面工作台
+  description: 织序 Weave 在本机连接工作流节点、运行 Agent、审批工具调用并查看交付的桌面应用。
+  desktop:
+    entry:
+      Name: 织序 Weave
+  artifactName: weave-desktop_${version}_amd64.${ext}
+deb:
+  packageName: weave-desktop
+  artifactName: weave-desktop_${version}_amd64.${ext}
+  compression: xz
+  priority: optional
+  maintainer: Weave Maintainers <weave-maintainers@localhost>

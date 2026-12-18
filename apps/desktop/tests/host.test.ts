@@ -1,0 +1,430 @@
+import test, { type TestContext } from 'node:test';
+import assert from 'node:assert/strict';
+import { randomBytes, randomUUID } from 'node:crypto';
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
+import { connect } from 'node:net';
+import { setTimeout as sleep } from 'node:timers/promises';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { PROTOCOL_VERSION } from '../src/shared/control';
+import { openHostSession } from '../src/shared/host-http';
+import { HostSession, type HostFault, type HostSessionEvents } from '../src/main/host-session';
+import {
+  HOST_ENV_ALLOWLIST,
+  buildHostEnv,
+  spawnHostProcess,
+  type HostProcessHandle,
+} from '../src/main/host-process';
+import {
+  ensureDesktopDirectories,
+  hostPathsFor,
+  resolveXdgPaths,
+} from '../src/main/paths';
+
+const REPO_ROOT = fileURLToPath(new URL('../../../', import.meta.url));
+const TEMPLATES = resolve(REPO_ROOT, 'templates');
+const HOST_ENTRY = resolve(REPO_ROOT, 'apps', 'desktop', 'src', 'host', 'main.ts');
+const TSX_LOADER = pathToFileURL(
+  resolve(REPO_ROOT, 'node_modules', 'tsx', 'dist', 'loader.mjs'),
+).href;
+
+function makeWorkspace(t: TestContext) {
+  const root = mkdtempSync(join(tmpdir(), 'weave desktop host '));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const paths = resolveXdgPaths({}, join(root, 'home'));
+  assert.deepEqual(ensureDesktopDirectories(paths), []);
+  return { root, paths, hostPaths: hostPathsFor(paths, TEMPLATES) };
+}
+
+type SessionOptions = {
+  paths: ReturnType<typeof hostPathsFor>;
+  generation?: string;
+  credential?: string;
+  env?: NodeJS.ProcessEnv | Record<string, string | undefined>;
+  cwd?: string;
+  entry?: string;
+  executable?: string;
+  execArgv?: string[];
+  startupTimeoutMs?: number;
+  killGraceMs?: number;
+  verifyReady?: (ready: { address: string }) => Promise<void>;
+  events?: HostSessionEvents;
+};
+
+function makeSession(options: SessionOptions) {
+  let handle: HostProcessHandle | undefined;
+  const generation = options.generation ?? randomUUID();
+  const credential = options.credential ?? randomBytes(32).toString('hex');
+  const session = new HostSession({
+    generation,
+    paths: options.paths,
+    credential,
+    limits: { active: 4, nodes: 8, models: 4 },
+    ...(options.startupTimeoutMs !== undefined
+      ? { startupTimeoutMs: options.startupTimeoutMs }
+      : {}),
+    ...(options.killGraceMs !== undefined ? { killGraceMs: options.killGraceMs } : {}),
+    ...(options.verifyReady ? { verifyReady: options.verifyReady } : {}),
+    ...(options.events ? { events: options.events } : {}),
+    spawn: () => {
+      handle = spawnHostProcess({
+        executable: options.executable ?? process.execPath,
+        entry: options.entry ?? HOST_ENTRY,
+        generation,
+        cwd: options.cwd ?? REPO_ROOT,
+        envSource: options.env ?? process.env,
+        execArgv: options.execArgv ?? ['--import', TSX_LOADER],
+      });
+      return handle;
+    },
+  });
+  return { session, handle: () => handle, generation, credential };
+}
+
+async function waitUntil(
+  check: () => boolean | Promise<boolean>,
+  timeoutMs = 5000,
+  label = 'condition',
+): Promise<void> {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    if (await check()) return;
+    await sleep(25);
+  }
+  throw Error('等待超时：' + label);
+}
+
+function portOpen(address: string): Promise<boolean> {
+  const url = new URL(address);
+  return new Promise((resolvePromise) => {
+    const socket = connect({ host: url.hostname, port: Number(url.port) });
+    let settled = false;
+    const finish = (open: boolean) => {
+      if (settled) return;
+      settled = true;
+      socket.destroy();
+      resolvePromise(open);
+    };
+    socket.setTimeout(500);
+    socket.once('connect', () => finish(true));
+    socket.once('error', () => finish(false));
+    socket.once('timeout', () => finish(false));
+  });
+}
+
+function processAlive(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+async function withTimeout<T>(promise: Promise<T>, timeoutMs: number, message: string): Promise<T> {
+  let timer: NodeJS.Timeout | undefined;
+  try {
+    return await Promise.race([
+      promise,
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(() => reject(Error(message)), timeoutMs);
+      }),
+    ]);
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
+
+test('Host 握手成功：恢复后监听，报告端口与摘要，支持准备退出与恢复', async (t) => {
+  const { hostPaths } = makeWorkspace(t);
+  const events: HostSessionEvents = { log: () => undefined };
+  const { session, handle, generation, credential } = makeSession({ paths: hostPaths, events });
+  try {
+    const ready = await session.start();
+    assert.equal(ready.type, 'ready');
+    assert.equal(ready.protocol, PROTOCOL_VERSION);
+    assert.equal(ready.generation, generation);
+    assert.equal(ready.pid, handle()?.pid);
+    assert.match(ready.address, /^http:\/\/127\.0\.0\.1:\d+$/);
+    assert.equal(ready.address, `http://127.0.0.1:${ready.port}`);
+    assert.equal(ready.recovery.pendingProjects, 0);
+    assert.equal(session.state, 'ready');
+
+    const httpSession = await openHostSession(ready.address, 3000);
+    const response = await fetch(ready.address + '/api/v1/workflows', {
+      headers: { Cookie: httpSession.cookie },
+    });
+    assert.equal(response.status, 200);
+    const workflows = (await response.json()) as { id: string }[];
+    assert.ok(workflows.some((row) => row.id === 'requirement-analysis'));
+    assert.equal(existsSync(hostPaths.database), true);
+    assert.equal(existsSync(join(hostPaths.data, 'recent.json')), true);
+    assert.equal(existsSync(join(hostPaths.data, 'credentials.json')), true);
+
+    const hostLog = readFileSync(join(hostPaths.logs, 'host.log'), 'utf8');
+    assert.equal(hostLog.includes(credential), false);
+    const records = hostLog
+      .trim()
+      .split('\n')
+      .map((line) => JSON.parse(line) as { event: string; fields: Record<string, unknown> });
+    assert.ok(
+      records.some(
+        (record) => record.event === 'host.ready' && record.fields.stage === 'listen',
+      ),
+    );
+
+    const prepared = await session.prepareStop();
+    assert.match(prepared.token, /^[0-9a-f]{64}$/);
+    assert.equal(session.state, 'preparing');
+    assert.equal(prepared.summary.activeRuns, null);
+    assert.equal(prepared.summary.pendingInteractions, null);
+    const summary = await session.inspectQuit();
+    assert.equal(summary.known, false);
+    assert.equal(summary.summary.pendingBackground, null);
+    await session.resume();
+    assert.equal(session.state, 'ready');
+    const again = await session.prepareStop();
+    await session.stop(again.token);
+    assert.equal(session.state, 'stopped');
+    assert.equal(await portOpen(ready.address), false);
+    const finalLog = readFileSync(join(hostPaths.logs, 'host.log'), 'utf8');
+    assert.match(finalLog, /host\.stopped/);
+  } finally {
+    await session.terminate().catch(() => undefined);
+  }
+});
+
+test('Host 不读取 .env 或环境变量中的路径与供应商密钥', async (t) => {
+  const root = mkdtempSync(join(tmpdir(), 'weave desktop host env '));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const paths = resolveXdgPaths({}, join(root, 'home'));
+  assert.deepEqual(ensureDesktopDirectories(paths), []);
+  const hostPaths = hostPathsFor(paths, TEMPLATES);
+  const cwd = join(root, 'workdir');
+  mkdirSync(cwd, { recursive: true });
+  const fakeDatabase = join(root, 'dotenv', 'workflows.sqlite');
+  const fakeState = join(root, 'dotenv-state');
+  const providerSecret = 'sk-dotenv-provider-secret-1234567890';
+  writeFileSync(
+    join(cwd, '.env'),
+    [
+      'WEAVE_DB=' + fakeDatabase,
+      'WEAVE_STATE_DIR=' + fakeState,
+      'PORT=3999',
+      'DEEPSEEK_API_KEY=' + providerSecret,
+      'WEAVE_PROVIDER_URL=https://example.invalid',
+      '',
+    ].join('\n'),
+  );
+  const env: NodeJS.ProcessEnv = {
+    ...process.env,
+    WEAVE_DB: fakeDatabase,
+    WEAVE_STATE_DIR: fakeState,
+    PORT: '3999',
+    DEEPSEEK_API_KEY: providerSecret,
+    OPENAI_API_KEY: 'sk-env-provider-secret-1234567890',
+    NODE_OPTIONS: '--require /nonexistent',
+  };
+  const built = buildHostEnv(env);
+  assert.equal('DEEPSEEK_API_KEY' in built, false);
+  assert.equal('OPENAI_API_KEY' in built, false);
+  assert.equal('WEAVE_DB' in built, false);
+  assert.equal('WEAVE_STATE_DIR' in built, false);
+  assert.equal('PORT' in built, false);
+  assert.equal('NODE_OPTIONS' in built, false);
+  for (const key of Object.keys(built)) {
+    assert.ok(
+      (HOST_ENV_ALLOWLIST as readonly string[]).includes(key),
+      '环境变量不在允许清单：' + key,
+    );
+  }
+
+  const { session, credential } = makeSession({ paths: hostPaths, env, cwd });
+  try {
+    const ready = await session.start();
+    assert.equal(ready.recovery.pendingProjects, 0);
+    assert.equal(existsSync(fakeDatabase), false);
+    assert.equal(existsSync(fakeState), false);
+    assert.equal(existsSync(hostPaths.database), true);
+    const prepared = await session.prepareStop();
+    await session.stop(prepared.token);
+    const hostLog = readFileSync(join(hostPaths.logs, 'host.log'), 'utf8');
+    assert.equal(hostLog.includes(providerSecret), false);
+    assert.equal(hostLog.includes('sk-env-provider-secret'), false);
+    assert.equal(hostLog.includes(credential), false);
+    assert.equal(hostLog.includes('weave_session'), false);
+  } finally {
+    await session.terminate().catch(() => undefined);
+  }
+});
+
+test('启动超时按阶段终止子进程并报告诊断编号', async (t) => {
+  const { hostPaths } = makeWorkspace(t);
+  for (const [fixture, stage] of [
+    ['host-silent.mjs', 'hello'],
+    ['host-hang.mjs', 'init'],
+  ] as const) {
+    let handle: HostProcessHandle | undefined;
+    const generation = randomUUID();
+    const session = new HostSession({
+      generation,
+      paths: hostPaths,
+      credential: randomBytes(32).toString('hex'),
+      startupTimeoutMs: 250,
+      killGraceMs: 100,
+      spawn: () => {
+        handle = spawnHostProcess({
+          executable: process.execPath,
+          entry: resolve(REPO_ROOT, 'apps', 'desktop', 'tests', 'fixtures', fixture),
+          generation,
+          cwd: REPO_ROOT,
+          envSource: {},
+          execArgv: [],
+        });
+        return handle;
+      },
+    });
+    await assert.rejects(
+      () => session.start(),
+      (fault: unknown) => {
+        const value = fault as HostFault;
+        assert.equal(value.code, 'HOST_START_TIMEOUT');
+        assert.equal(value.stage, stage);
+        assert.match(value.diagnosticId, /^[0-9A-F]{8}$/);
+        return true;
+      },
+    );
+    assert.equal(session.state, 'fault');
+    const pid = handle?.pid;
+    assert.ok(pid);
+    await waitUntil(() => !processAlive(pid!), 2000, '子进程退出');
+    await session.terminate().catch(() => undefined);
+  }
+});
+
+test('Host 意外退出进入故障态并通知', async (t) => {
+  const { hostPaths } = makeWorkspace(t);
+  let resolveFault: ((fault: HostFault) => void) | undefined;
+  const faultPromise = new Promise<HostFault>((resolvePromise) => {
+    resolveFault = resolvePromise;
+  });
+  let unexpectedExit: ((expected: boolean) => void) | undefined;
+  const exitPromise = new Promise<boolean>((resolvePromise) => {
+    unexpectedExit = resolvePromise;
+  });
+  const { session, handle } = makeSession({
+    paths: hostPaths,
+    events: {
+      onFault: (fault) => resolveFault?.(fault),
+      onExit: (info) => unexpectedExit?.(info.expected),
+    },
+  });
+  try {
+    await session.start();
+    const pid = handle()?.pid;
+    assert.ok(pid);
+    process.kill(pid, 'SIGKILL');
+    const fault = await withTimeout(faultPromise, 5000, '未收到故障通知');
+    assert.equal(fault.code, 'HOST_EXITED');
+    assert.equal(fault.stage, 'runtime');
+    assert.equal(session.state, 'fault');
+    assert.equal(await withTimeout(exitPromise, 3000, '未收到退出通知'), false);
+  } finally {
+    await session.terminate().catch(() => undefined);
+  }
+});
+
+test('父进程断连后 Host 关闭监听并退出', async (t) => {
+  const { hostPaths } = makeWorkspace(t);
+  let resolveExit: (() => void) | undefined;
+  const exitPromise = new Promise<void>((resolvePromise) => {
+    resolveExit = resolvePromise;
+  });
+  const { session, handle } = makeSession({
+    paths: hostPaths,
+    events: { onExit: () => resolveExit?.() },
+  });
+  try {
+    const ready = await session.start();
+    const child = handle();
+    assert.ok(child);
+    const pid = child.pid;
+    assert.ok(pid);
+    child.disconnect();
+    await withTimeout(exitPromise, 5000, '父进程断连后 Host 未退出');
+    await waitUntil(() => !processAlive(pid), 3000, '父进程断连后子进程退出');
+    await waitUntil(async () => !(await portOpen(ready.address)), 3000, '监听关闭');
+  } finally {
+    await session.terminate().catch(() => undefined);
+  }
+});
+
+test('Host 启动失败通过私有通道报告稳定错误码与诊断编号', async (t) => {
+  const { root, hostPaths } = makeWorkspace(t);
+  const { session } = makeSession({
+    paths: { ...hostPaths, templates: join(root, 'missing-templates') },
+  });
+  await assert.rejects(
+    () => session.start(),
+    (fault: unknown) => {
+      const value = fault as HostFault;
+      assert.equal(value.code, 'TEMPLATES_MISSING');
+      assert.equal(value.stage, 'init');
+      assert.match(value.diagnosticId, /^[0-9A-F]{8}$/);
+      return true;
+    },
+  );
+  assert.equal(session.state, 'fault');
+});
+
+test('重复 init 被 Host 拒绝为错误', async (t) => {
+  const { hostPaths } = makeWorkspace(t);
+  const generation = randomUUID();
+  const child = spawnHostProcess({
+    executable: process.execPath,
+    entry: HOST_ENTRY,
+    generation,
+    cwd: REPO_ROOT,
+    envSource: process.env,
+    execArgv: ['--import', TSX_LOADER],
+  });
+  const messages: Record<string, any>[] = [];
+  let exited = false;
+  child.onMessage((message) => messages.push(message as Record<string, any>));
+  child.onExit(() => {
+    exited = true;
+  });
+  try {
+    await waitUntil(() => messages.some((message) => message.type === 'hello'), 8000, 'hello');
+    const init = {
+      type: 'init',
+      protocol: PROTOCOL_VERSION,
+      generation,
+      requestId: randomUUID(),
+      paths: hostPaths,
+      credential: randomBytes(32).toString('hex'),
+      limits: { active: 4, nodes: 8, models: 4 },
+    };
+    assert.equal(child.send(init), true);
+    await waitUntil(() => messages.some((message) => message.type === 'ready'), 12000, 'ready');
+    assert.equal(child.send({ ...init, requestId: randomUUID() }), true);
+    await waitUntil(() => messages.some((message) => message.type === 'fatal'), 5000, 'fatal');
+    const fatal = messages.find((message) => message.type === 'fatal');
+    assert.equal(fatal?.protocol, PROTOCOL_VERSION);
+    assert.equal(fatal?.generation, generation);
+    assert.equal(fatal?.stage, 'init');
+    assert.equal(fatal?.code, 'DUPLICATE_INIT');
+    assert.match(String(fatal?.diagnosticId), /^[0-9A-F]{8}$/);
+    await waitUntil(() => exited, 5000, 'Host 退出');
+  } finally {
+    child.kill('SIGKILL');
+  }
+});
