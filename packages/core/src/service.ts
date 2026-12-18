@@ -162,6 +162,8 @@ export class Service {
       stateDir: options.stateDir,
       log: options.log,
       onChange: (event) => this.publishCapability(event),
+      skillReferences: (workspaceId, source, id) => this.skillReferenceCount(workspaceId, source, id),
+      catalog: (workspaceId) => this.projects.catalog(workspaceId),
     });
     this.ext = options.extensions ?? (options.templates ? business : {});
     if (options.templates) install(this.db, options.templates);
@@ -734,6 +736,125 @@ export class Service {
     };
     this.capabilitySubscribers.add(subscription);
     return () => void this.capabilitySubscribers.delete(subscription);
+  }
+  private skillReferenceCount(projectId: string, source: string, id: string) {
+    try {
+      const catalog = this.projects.catalog(projectId);
+      let count = 0;
+      const roles = new Set<string>();
+      for (const row of catalog['agent-templates']) {
+        if (row.value.skills?.some((entry) => entry.source === source && entry.id === id)) {
+          count++;
+          roles.add(row.id);
+        }
+      }
+      for (const workflow of catalog.projectWorkflows ?? []) {
+        const visit = (graph: Graph | undefined) => {
+          if (!graph || !Array.isArray(graph.nodes)) return;
+          for (const node of graph.nodes) {
+            if (node?.type === 'subgraph' && node.config?.graph) visit(node.config.graph as Graph);
+            if (
+              node?.type === 'agent' &&
+              ((typeof node.config?.template === 'string' && roles.has(node.config.template)) ||
+                (node.config?.definition &&
+                  (node.config.definition as AgentDefinition).skills?.some(
+                    (entry) => entry.source === source && entry.id === id,
+                  )))
+            )
+              count++;
+          }
+        };
+        visit(workflow.value?.graph);
+      }
+      for (const row of this.db.runs<Summary>()) {
+        if (terminal(row.status)) continue;
+        try {
+          const job = this.load(row.id);
+          if (
+            Object.values(job.agents).some((agent) =>
+              agent.definition.skills?.some((entry) => entry.source === source && entry.id === id),
+            )
+          )
+            count++;
+        } catch {
+          // Ignore unreadable checkpoints in the fast reference count.
+        }
+      }
+      return count;
+    } catch {
+      return 0;
+    }
+  }
+  async preflightRunCapabilities(
+    projectId: string,
+    workflowId: string,
+    skillSelections: { nodeId: string; source: string; id: string }[] = [],
+  ) {
+    const catalog = this.projects.catalog(projectId);
+    const workflow = this.projects.workflow(projectId, workflowId).value;
+    const issues: {
+      code: string;
+      message: string;
+      nodeId: string;
+      role: string;
+      required: boolean;
+    }[] = [];
+    const warnings: string[] = [];
+    for (const node of workflow.graph.nodes) {
+      if (node.type !== 'agent') continue;
+      const def = node.config?.template
+        ? definition(catalog, node.config)
+        : (node.config?.definition as AgentDefinition | undefined);
+      if (!def?.skills?.length && !def?.mcp?.length) continue;
+      const result = await this.capabilities.preflight(def, projectId, node.id, skillSelections);
+      if (!result.ok)
+        issues.push({
+          code: result.code,
+          message: result.message,
+          nodeId: node.id,
+          role: def.name,
+          required: true,
+        });
+      for (const warning of result.warnings) warnings.push(node.id + ' ' + warning);
+    }
+    return { valid: issues.length === 0, issues, warnings };
+  }
+  async validateProjectCapabilities(
+    projectId: string,
+    graph: Graph,
+    mode: 'run' | 'draft' = 'run',
+    workflowId?: string,
+  ) {
+    this.validateProject(projectId, graph, mode, workflowId);
+    const catalog = this.projects.catalog(projectId);
+    const issues: {
+      code: string;
+      message: string;
+      nodeId: string;
+      role: string;
+      required: boolean;
+    }[] = [];
+    const warnings: string[] = [];
+    for (const node of graph.nodes) {
+      if (node.type !== 'agent') continue;
+      const def = node.config?.template
+        ? definition(catalog, node.config)
+        : (node.config?.definition as AgentDefinition | undefined);
+      if (!def?.skills?.length && !def?.mcp?.length) continue;
+      const result = await this.capabilities.preflight(def, projectId, node.id, []);
+      if (!result.ok) {
+        if (mode === 'run' || result.code.startsWith('SKILL_NOT_FOUND'))
+          issues.push({
+            code: result.code,
+            message: result.message,
+            nodeId: node.id,
+            role: def.name,
+            required: true,
+          });
+      }
+      for (const warning of result.warnings) warnings.push(node.id + ' ' + warning);
+    }
+    return { valid: issues.length === 0, issues, warnings };
   }
   async skillReferences(projectId: string, source: string, id: string) {
     const catalog = this.projects.catalog(projectId);

@@ -357,6 +357,39 @@ function NodeInspector({
           )}
         </section>
       )}
+      {slot && (
+        <section className="run-inspector-section" aria-label="能力">
+          <h4>能力</h4>
+          {(view.capabilityState ?? [])
+            .filter((instance) => instance.slotId === slot.id)
+            .map((instance) => (
+              <div key={instance.instanceId} className="run-context-list">
+                <small>
+                  {instance.role} · 实例 {shortRunId(instance.instanceId)}
+                </small>
+                {instance.skills.map((skill) => (
+                  <p key={skill.source + '/' + skill.id} className="run-hint">
+                    技能 {skill.source}/{skill.id} · {skill.mode} · {skill.loaded ? '已加载' : '未加载'} ·{' '}
+                    {skill.digest.slice(0, 19)}…
+                  </p>
+                ))}
+                {instance.mcp.map((entry) => (
+                  <p key={entry.serverId} className="run-hint">
+                    MCP {entry.serverId} · 已加载{' '}
+                    {entry.tools.filter((tool) => tool.loaded).length} / {entry.tools.length} ·{' '}
+                    {entry.tools.map((tool) => tool.publicName).join('、') || '无工具'}
+                  </p>
+                ))}
+                {!instance.skills.length && !instance.mcp.length && (
+                  <p className="run-hint">此实例没有绑定技能或 MCP 工具。</p>
+                )}
+              </div>
+            ))}
+          {!(view.capabilityState ?? []).some((instance) => instance.slotId === slot.id) && (
+            <p className="run-hint">该节点没有能力绑定记录。</p>
+          )}
+        </section>
+      )}
     </div>
   );
 }

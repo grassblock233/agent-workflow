@@ -218,50 +218,66 @@ export function projectRoutes(api: Router, service: Service) {
     send(res, await service.testProvider(String(req.params.id), req.body ?? {}));
   });
 
-  api.post('/projects/:id/validate', (req, res) => {
-    const body = req.body ?? {};
-    send(
-      res,
-      service.validateProject(
-        String(req.params.id),
-        body.graph,
-        body.mode === 'draft' ? 'draft' : 'run',
-        typeof body.workflowId === 'string'
-          ? body.workflowId
-          : typeof req.query.workflowId === 'string'
-            ? req.query.workflowId
-            : undefined,
-      ),
-    );
+  api.post('/projects/:id/validate', async (req, res, next) => {
+    try {
+      const body = req.body ?? {};
+      send(
+        res,
+        await service.validateProjectCapabilities(
+          String(req.params.id),
+          body.graph,
+          body.mode === 'draft' ? 'draft' : 'run',
+          typeof body.workflowId === 'string'
+            ? body.workflowId
+            : typeof req.query.workflowId === 'string'
+              ? req.query.workflowId
+              : undefined,
+        ),
+      );
+    } catch (error) {
+      next(error);
+    }
   });
 
   api.get('/projects/:id/runs', (req, res) => send(res, projects.runs(String(req.params.id))));
-  api.post('/projects/:id/runs', (req, res) => {
-    const body = req.body ?? {};
-    if (!body || typeof body !== 'object' || Array.isArray(body)) throw Error('INVALID_REQUEST');
-    if (typeof body.workflowId !== 'string' || !body.workflowId.trim()) throw Error('INVALID_WORKFLOW');
-    const inputs =
-      body.inputs && typeof body.inputs === 'object' && !Array.isArray(body.inputs)
-        ? (body.inputs as Record<string, unknown>)
-        : {};
-    send(
-      res,
-      service.startProject(String(req.params.id), {
-        workflowId: body.workflowId,
-        version: body.version == null ? undefined : numeric(body.version),
-        inputs,
-        title: typeof body.title === 'string' ? body.title : undefined,
-        ...(Array.isArray(body.skillSelections)
-          ? {
-              skillSelections: body.skillSelections.map((item: any) => ({
-                nodeId: String(item?.nodeId ?? ''),
-                source: String(item?.source ?? ''),
-                id: String(item?.id ?? ''),
-              })),
-            }
-          : {}),
-      }),
-    );
+  api.post('/projects/:id/runs', async (req, res, next) => {
+    try {
+      const body = req.body ?? {};
+      if (!body || typeof body !== 'object' || Array.isArray(body)) throw Error('INVALID_REQUEST');
+      if (typeof body.workflowId !== 'string' || !body.workflowId.trim()) throw Error('INVALID_WORKFLOW');
+      const inputs =
+        body.inputs && typeof body.inputs === 'object' && !Array.isArray(body.inputs)
+          ? (body.inputs as Record<string, unknown>)
+          : {};
+      const skillSelections = Array.isArray(body.skillSelections)
+        ? body.skillSelections.map((item: any) => ({
+            nodeId: String(item?.nodeId ?? ''),
+            source: String(item?.source ?? ''),
+            id: String(item?.id ?? ''),
+          }))
+        : [];
+      const preflight = await service.preflightRunCapabilities(
+        String(req.params.id),
+        body.workflowId,
+        skillSelections,
+      );
+      if (!preflight.valid) {
+        const first = preflight.issues[0]!;
+        throw Error(first.code + ' ' + first.message);
+      }
+      send(
+        res,
+        service.startProject(String(req.params.id), {
+          workflowId: body.workflowId,
+          version: body.version == null ? undefined : numeric(body.version),
+          inputs,
+          title: typeof body.title === 'string' ? body.title : undefined,
+          ...(skillSelections.length ? { skillSelections } : {}),
+        }),
+      );
+    } catch (error) {
+      next(error);
+    }
   });
   api.post('/projects/:id/runs/:runId/save-module', (req, res) => {
     const body = req.body ?? {};

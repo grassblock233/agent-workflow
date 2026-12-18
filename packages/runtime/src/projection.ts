@@ -2,7 +2,7 @@ import { terminal, frames, slots, memoryConfig, type Frame, type Slot } from '@w
 import { emptyPool } from './memory/pool';
 import { usage } from '@weave/log';
 import { getWorkspace, type Job } from './runtime';
-import type { Operation, PublicFrame, PublicSlot, Summary, Snapshot, Trace } from '@weave/contracts';
+import type { CapabilityInstanceState, Operation, PublicFrame, PublicSlot, Summary, Snapshot, Trace } from '@weave/contracts';
 export function graph(f: Frame): PublicFrame {
   const project = (s: Slot): PublicSlot => ({
     node: s.node,
@@ -101,9 +101,57 @@ export function snapshot(j: Job): Snapshot {
       (latest, step) => !latest || step.startedAt >= latest.startedAt ? step : latest,
       undefined,
     )?.estimate;
+  const capabilityState = Object.values(j.agents)
+    .map((agent) => {
+      const state = agent.capabilities as
+        | {
+            skills?: {
+              bound?: {
+                source: string;
+                id: string;
+                mode: string;
+                skillKey: string;
+                digest: string;
+              }[];
+              loaded?: string[];
+            };
+            mcp?: {
+              serverId: string;
+              connectionId: string;
+              tools?: { rawName: string; publicName: string; loading: string; loaded: boolean }[];
+            }[];
+          }
+        | undefined;
+      if (!state?.skills?.bound?.length && !state?.mcp?.length) return undefined;
+      const instance: CapabilityInstanceState = {
+        instanceId: agent.id,
+        slotId: agent.scope,
+        role: agent.definition.name,
+        skills: (state.skills?.bound ?? []).map((skill) => ({
+          source: skill.source,
+          id: skill.id,
+          mode: skill.mode,
+          loaded: state.skills?.loaded?.includes(skill.skillKey) ?? false,
+          digest: skill.digest,
+        })),
+        mcp: (state.mcp ?? []).map((entry) => ({
+          serverId: entry.serverId,
+          connectionId: entry.connectionId,
+          tools: (entry.tools ?? []).map((tool) => ({
+            rawName: tool.rawName,
+            publicName: tool.publicName,
+            loading: tool.loading,
+            loaded: tool.loaded,
+          })),
+        })),
+      };
+      return instance;
+    })
+    .filter((entry): entry is CapabilityInstanceState => entry !== undefined);
   return {
     ...summary(j),
     usage: { ...usage(requests.map((step) => ({ usage: step.reply?.usage }))), context },
+    ...(capabilityState.length ? { capabilityState } : {}),
     delivery,
     specifications,
     handoff: j.handoff,

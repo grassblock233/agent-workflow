@@ -24,6 +24,8 @@ import {
 } from '@weave/skill-filesystem';
 import {
   createSkillTools,
+  readSkillResourceDefinition,
+  skillToolDefinition,
   type BoundSkill,
   type SkillToolScope,
 } from '@weave/tool-skill';
@@ -112,6 +114,7 @@ export type CapabilitiesOptions = {
   log?: (event: string, fields: Record<string, string | number>) => void;
   onChange?: (event: { type: string; workspaceId?: string; connectionId?: string }) => void;
   skillReferences?: (workspaceId: string, source: string, id: string) => number;
+  catalog?: (workspaceId: string) => unknown;
 };
 
 export class Capabilities implements CapabilityHost {
@@ -230,7 +233,8 @@ export class Capabilities implements CapabilityHost {
       return cached;
     if (cached) void cached.provider.dispose().catch(() => undefined);
     const roots = this.rootsFor(workspace);
-    const provider = createFilesystemProvider({ roots, watch: false });
+    const provider = createFilesystemProvider({ roots, watch: { settleMs: 250 } });
+    provider.watch(() => this.options.onChange?.({ type: 'skills.changed', workspaceId }));
     const writer = createManagedWriter({
       roots,
       onChange: () => {
@@ -814,6 +818,52 @@ export class Capabilities implements CapabilityHost {
     return states;
   }
 
+  async preflight(
+    definition: AgentDefinition,
+    workspaceId: string,
+    nodeId: string,
+    skillSelections: { nodeId: string; source: string; id: string }[] = [],
+  ) {
+    if (!definition.skills?.length && !definition.mcp?.length)
+      return { ok: true as const, warnings: [] as string[] };
+    const workspace = this.options.workspace(workspaceId);
+    const catalog = (this.options.catalog?.(workspaceId) ?? { models: [] }) as {
+      models?: { id: string; value: { window: number; maxOutput: number; tools?: boolean } }[];
+    };
+    const job = {
+      catalog: { models: catalog.models ?? [] },
+      capabilities: skillSelections.length ? { skillSelections } : undefined,
+    } as unknown as CapabilityPrepareContext['job'];
+    try {
+      const prepared = await this.prepare({
+        job,
+        workspaceId,
+        runId: 'preflight',
+        slotId: '',
+        nodeId,
+        workspace,
+        definition,
+      });
+      const state = prepared?.capabilities as
+        | {
+            skills?: { diagnostics?: { code: string; message: string }[] };
+            mcp?: { diagnostics?: { code: string; message: string }[] }[];
+          }
+        | undefined;
+      const warnings = [
+        ...(state?.skills?.diagnostics ?? []).map((item) => item.code + ': ' + item.message),
+        ...(state?.mcp ?? []).flatMap((entry) =>
+          (entry.diagnostics ?? []).map((item) => item.code + ': ' + item.message),
+        ),
+      ];
+      return { ok: true as const, warnings };
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      const code = message.match(/^[A-Z_]{3,}/)?.[0] ?? 'CAPABILITY_UNAVAILABLE';
+      return { ok: false as const, code, message, warnings: [] as string[] };
+    }
+  }
+
   async prepare(context: CapabilityPrepareContext): Promise<CapabilityPreparation | undefined> {
     const def = context.definition;
     if (!def.skills?.length && !def.mcp?.length) return undefined;
@@ -870,6 +920,46 @@ export class Capabilities implements CapabilityHost {
 
   private state(context: CapabilityContext): StoredCapabilities {
     return (context.agent.capabilities ?? { version: 1 }) as unknown as StoredCapabilities;
+  }
+
+  private modelBudgetChars(context: CapabilityContext) {
+    const model = context.job.catalog.models.find(
+      (item) => item.id === (context.definition.model ?? 'default'),
+    )?.value;
+    return model
+      ? Math.max(2000, Math.floor((model.window - (context.definition.maxOutput ?? model.maxOutput)) * 2))
+      : 8000;
+  }
+
+  private projectedToolChars(context: CapabilityContext, state: StoredCapabilities, selected?: Set<string>) {
+    const definitions: unknown[] = [];
+    if (state.skills?.modelTools) {
+      if (state.skills.bound.some((entry) => entry.mode === 'auto'))
+        definitions.push(skillToolDefinition());
+      if (state.skills.loaded.length) definitions.push(readSkillResourceDefinition());
+    }
+    for (const entry of state.mcp ?? []) {
+      const allowed = entry.tools.filter(
+        (tool) => this.effectiveMcpPolicy(context, entry, tool) !== 'deny',
+      );
+      if (!allowed.length) continue;
+      if (allowed.some((tool) => tool.loading === 'on-demand'))
+        definitions.push({
+          name: `mcp__${entry.serverId}__load_tools`,
+          description:
+            `加载 MCP 服务 ${entry.serverId} 中已授权的工具定义，使它们在下一轮请求可用。当前可选：` +
+            entry.tools.map((tool) => tool.publicName + '=' + tool.rawName).join('、'),
+          parameters: { type: 'object' },
+        });
+      for (const tool of allowed)
+        if (tool.loaded || tool.loading === 'direct' || selected?.has(tool.publicName))
+          definitions.push({
+            name: tool.publicName,
+            description: tool.description,
+            parameters: tool.inputSchema,
+          });
+    }
+    return JSON.stringify(definitions).length;
   }
 
   private effectiveMcpPolicy(context: CapabilityContext, entry: StoredMcpState, tool: StoredMcpTool): Policy {
@@ -933,12 +1023,7 @@ export class Capabilities implements CapabilityHost {
           return text === undefined ? undefined : { text, bytes: Buffer.byteLength(text), binary: false };
         },
         budget: (request) => {
-          const model = context.job.catalog.models.find(
-            (item) => item.id === (context.definition.model ?? 'default'),
-          )?.value;
-          const max = model
-            ? Math.max(2000, Math.floor((model.window - (context.definition.maxOutput ?? model.maxOutput)) * 2))
-            : 8000;
+          const max = this.modelBudgetChars(context);
           return { allowed: request.requestedChars <= max, maxChars: max };
         },
         isLoaded: (key) => state.skills!.loaded.includes(key),
@@ -983,6 +1068,22 @@ export class Capabilities implements CapabilityHost {
                 if (this.effectiveMcpPolicy(context, entry, tool) === 'deny')
                   return fail('MCP_FORBIDDEN', { name, serverId: entry.serverId });
                 selected.push(tool);
+              }
+              const projected = this.projectedToolChars(
+                context,
+                state,
+                new Set(selected.map((tool) => tool.publicName)),
+              );
+              const budget = this.modelBudgetChars(context);
+              if (projected > budget) {
+                const next = new Set(selected.map((tool) => tool.publicName));
+                const after = this.projectedToolChars(context, state, next);
+                if (after > budget)
+                  return fail('TOOL_BUDGET_EXCEEDED', {
+                    neededChars: after,
+                    maxChars: budget,
+                    tools: [...next],
+                  });
               }
               for (const tool of selected) tool.loaded = true;
               context.log?.('mcp.tools.loaded', {
