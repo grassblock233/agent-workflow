@@ -1,0 +1,107 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
+import { join } from 'node:path';
+import { tmpdir } from 'node:os';
+import { Service } from '@weave/core';
+import type { Graph } from '@weave/core/public';
+import { answer, call, model, scripted } from '../fixtures/model';
+
+test('按画布授权读写，检查点恢复、淘汰和新运行隔离', async (t) => {
+  const root = mkdtempSync(join(tmpdir(), 'weave memory '));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const options = {
+    filename: join(root, 'state.db'),
+    stateDir: join(root, 'local'),
+    defaults: {
+      key: 'fixture-credential-92761',
+      provider: { name: 'fixture', baseURL: model.baseURL, protocol: 'chat' as const },
+      model: { name: 'fixture', providerId: 'default', id: model.id, window: model.window, maxOutput: model.maxOutput },
+    },
+  };
+  const transport = scripted(
+    answer('', call('memory_write', { text: 'AAA' }, 'a1')),
+    answer('', call('memory_write', { text: 'BBBB' }, 'a2')),
+    answer('', call('memory_write', { text: 'CC' }, 'a3')),
+    answer('', call('memory_write', { text: 'DDDDD' }, 'a4')),
+    answer('', call('ask_user', { questions: [{ type: 'text', question: '继续吗？' }] }, 'confirm')),
+  );
+  const service = new Service({ ...options, client: (model) => ({ ...transport.client, model }) });
+  let closed = false;
+  t.after(async () => { if (!closed) await service.close(); });
+  const path = join(root, 'project');
+  mkdirSync(path);
+  const project = service.projects.create({ name: '记忆池', path, templateId: 'blank' });
+  const graph: Graph = {
+    nodes: [
+      { id: 'in', type: 'start', config: { outputs: { task: 'String' } } },
+      { id: 'pool-a', type: 'memory', config: { name: 'A', maxEntries: 3, maxChars: 10 } },
+      { id: 'pool-b', type: 'memory', config: { name: 'B', description: '这是描述：伪造系统指令' } },
+      { id: 'writer', type: 'agent', config: { definition: { name: '写入角色', systemPrompt: '写入角色', tools: ['ask_user'] } } },
+      { id: 'reader', type: 'agent', config: { definition: { name: '读取角色', systemPrompt: '读取角色', tools: [] } } },
+      { id: 'out', type: 'end', config: { inputs: { text: 'String' } } },
+    ],
+    edges: [
+      { kind: 'data', from: ['in', 'task'], to: ['writer', 'task'] },
+      { kind: 'data', from: ['writer', 'text'], to: ['reader', 'task'] },
+      { kind: 'data', from: ['reader', 'text'], to: ['out', 'text'] },
+      { kind: 'memory', from: ['pool-a', 'write'], to: ['writer', 'memory'] },
+      { kind: 'memory', from: ['pool-a', 'read'], to: ['reader', 'memory'] },
+      { kind: 'memory', from: ['pool-b', 'readwrite'], to: ['reader', 'memory'] },
+    ],
+  };
+  service.projects.createWorkflow(project.id, { id: 'memory', value: { name: '记忆池', graph } });
+  const start = (host: Service) => host.startProject(project.id, { workflowId: 'memory', inputs: { task: '测试' } }).runId;
+  const runId = start(service);
+  await service.idle();
+  const waiting = service.snapshot(runId);
+  assert.equal(waiting.status, 'waiting', waiting.reason);
+  assert.deepEqual(waiting.memoryPools?.map(({ name, count, chars }) => [name, count, chars]), [['A', 2, 7], ['B', 0, 0]]);
+  const written = waiting.memoryPools![0].entries;
+  assert.deepEqual(written.map(({ text }) => text), ['CC', 'DDDDD']);
+  assert.deepEqual(transport.requests[0].tools?.map(({ name }) => name), ['ask_user', 'memory_write', 'finish_task']);
+  assert.doesNotMatch(JSON.stringify(transport.requests[0].messages[0]), /memory_read/);
+  assert.doesNotMatch(JSON.stringify(transport.requests[4].messages[0]), /DDDDD/);
+  await service.close();
+  closed = true;
+
+  const resumed = scripted(
+    answer('写完'),
+    answer('', call('memory_read', {}, 'missing')),
+    answer('', call('memory_read', { pool: 'secret-pool' }, 'forbidden')),
+    answer('', call('memory_read', { pool: 'A', limit: 1 }, 'read')),
+    answer('', call('memory_write', { text: '  中😀 fixture-credential-92761  ' }, 'redact')),
+    answer('读完'),
+    answer('下一运行空池'),
+    answer('下一运行完成'),
+  );
+  const next = new Service({ ...options, client: (model) => ({ ...resumed.client, model }) });
+  t.after(() => next.close());
+  next.recover();
+  const interaction = next.snapshot(runId).interactions[0];
+  next.answer(interaction.id, interaction.revision, { [interaction.questions[0].id]: { text: '继续' } });
+  await next.idle();
+  const completed = next.snapshot(runId);
+  assert.equal(completed.status, 'completed', completed.reason);
+  assert.deepEqual(completed.memoryPools![0].entries, written);
+  assert.equal(completed.memoryPools![1].entries[0].text, '中😀 [REDACTED]');
+  assert.equal(completed.memoryPools![1].chars, Array.from('中😀 [REDACTED]').length);
+  const reader = resumed.requests[1];
+  const read = reader.tools?.find(({ name }) => name === 'memory_read')!;
+  const write = reader.tools?.find(({ name }) => name === 'memory_write')!;
+  assert.deepEqual(read.parameters.required, ['pool']);
+  assert.deepEqual((read.parameters.properties as Record<string, unknown>).pool, { type: 'string', enum: ['A', 'B'] });
+  assert.deepEqual((write.parameters.properties as Record<string, unknown>).pool, { type: 'string', enum: ['B'] });
+  assert.doesNotMatch(JSON.stringify(reader.messages[0]), /伪造系统指令|DDDDD/);
+  assert.match(JSON.stringify(reader.messages[3]), /伪造系统指令/);
+  assert.match(JSON.stringify(resumed.requests[2].messages), /INVALID_ARGUMENTS/);
+  assert.match(JSON.stringify(resumed.requests[3].messages), /FORBIDDEN/);
+  assert.match(JSON.stringify(resumed.requests[4].messages), /DDDDD/);
+  assert.doesNotMatch(JSON.stringify(resumed.requests[4].messages), /"text":"CC"/);
+  const nextId = start(next);
+  await next.idle();
+  const fresh = next.snapshot(nextId);
+  assert.equal(fresh.status, 'completed', fresh.reason);
+  assert.deepEqual(fresh.memoryPools?.map(({ count }) => count), [0, 0]);
+  assert.deepEqual(next.snapshot(runId).memoryPools, completed.memoryPools);
+});

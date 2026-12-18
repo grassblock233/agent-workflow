@@ -89,6 +89,12 @@ try {
 
 Agent 通过结束工具 `finish_task({outputs})` 提交命名输出；`outputs` 的键必须已声明，未提交的必填输出由节点输出校验报 `MISSING_REQUIRED_OUTPUT`。`Service.testAgent(projectId, {definition?, agentId?, version?, inputs?})` 使用独立实例和真实工具授权试运行：definition 优先于保存角色；模型优先取角色模型，否则取工程默认模型，再取本机 `default`。试运行按当前工程 grants 判定工具；需要审批的调用不自动批准，用户提问与核对不等待，均以工具错误返回模型。试运行不创建 Run/Job、不写 `.weave/runs`，文件与已允许的 Shell 仍产生真实效果；结束后关闭 Shell 进程。
 
+### 画布记忆池
+
+`memory` 节点保存名称、可选用途以及条数和字符上限，默认 20 条和 5,000 个 Unicode 码点。运行按 Job、帧与节点定位池。新运行的池从空开始，同一运行的暂停、恢复与重试保留池。容量按脱敏后的正文计数，任一上限超出时从最早写入的条目开始逐条淘汰。超过字符上限的单条写入返回 `MEMORY_ENTRY_TOO_LARGE`，池内容保持原样。
+
+Agent 按连线授权获得 `memory_read` 或 `memory_write`。当相应操作只有一个可选池时可省略 `pool`，多个池时必填。读取使用可选 `limit` 取最近条目并按写入顺序返回。显式指定未知或越权池返回 `FORBIDDEN`。工具写入回执在检查点中随池同步保存，条目被淘汰后，重放原调用仍返回原回执。角色工具配置、普通工具节点和模型发起的图编辑无法授予记忆权限。
+
 ### 上下文池与共享记忆
 
 `context` 节点无输入，输出 `read`（`ContextRead`）、`write`（`ContextWrite`）和 `readwrite`（`ContextReadWrite`）三个访问引用 `{pool, access, scope}`。Agent 定义的 `contexts` 端口按访问权生成 `ContextRead?`/`ContextWrite?`/`ContextReadWrite?`；`contextGrants` 取接口声明与引用权限的交集。未连接的接口不参与运行。

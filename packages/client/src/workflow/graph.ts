@@ -1,4 +1,5 @@
 import type { Graph, Node, Edge, Workflow, Shape, Ports } from '@weave/core/public';
+import { source, target, executionEdges, memoryAccess, validateMemoryEdge, type MemoryEdge } from '@weave/workflow/graph';
 import type { NodeCatalog } from '../api/index';
 import { agentPortsFromConfig, resolveAgentDefinition } from '../library/agentLogic';
 import {
@@ -37,10 +38,20 @@ export function layerLayout(layout: Workflow['layout'], path: string[]) {
       .map(([id, pos]) => [id.slice(prefix.length), pos]),
   );
 }
-export const from = (e: Edge) => (e.kind === 'data' ? e.from[0] : e.from);
-export const to = (e: Edge) => (e.kind === 'data' ? e.to[0] : e.to);
+export const from = source;
+export const to = target;
+export const memoryHandle = '$memory';
+export const memoryHandleFor = (access: string) => memoryHandle + ':' + access;
+export const memoryAccessLabel = { read: '只读', write: '只写', readwrite: '读写' };
+export function nextMemoryName(nodes: readonly Node[]) {
+  const names = new Set(nodes.filter(({ type }) => type === 'memory').map(({ config }) => String(config.name).trim()));
+  let number = 1;
+  while (names.has('记忆池 ' + number)) number++;
+  return '记忆池 ' + number;
+}
 export function ports(n: Node, types: NodeCatalog): Shape {
   const config = n.config;
+  if (n.type === 'memory') return { inputs: {}, outputs: {} };
   if (n.type === 'agent' && config.execution)
     return { inputs: { work: 'JSON' }, outputs: { submission: 'JSON' } };
   if (n.type === 'agent') {
@@ -137,6 +148,13 @@ export type EdgeConnection = {
   sourceHandle?: string | null;
   targetHandle?: string | null;
 };
+export function memoryConnection(connection: EdgeConnection): MemoryEdge | undefined {
+  const { sourceHandle, targetHandle } = connection;
+  if (!sourceHandle?.startsWith(memoryHandle + ':') && targetHandle !== memoryHandle) return undefined;
+  const access = memoryAccess.find((value) => sourceHandle === memoryHandleFor(value));
+  if (!access || targetHandle !== memoryHandle) throw Error('记忆授权只能连接记忆端口。');
+  return { kind: 'memory', from: [connection.source, access], to: [connection.target, 'memory'] };
+}
 export function reconnectEdge(
   g: Graph,
   index: number,
@@ -148,7 +166,11 @@ export function reconnectEdge(
   if (old.kind === 'feedback') throw Error('反馈连线请使用改接表单修改。');
   if (!connection.source || !connection.target) throw Error('请选择有效的起点和终点。');
   let next: Edge;
-  if (old.kind === 'control') {
+  if (old.kind === 'memory') {
+    const access = memoryConnection(connection);
+    if (!access) throw Error('请选择记忆端口。');
+    next = access;
+  } else if (old.kind === 'control') {
     if (connection.sourceHandle !== '$control' || connection.targetHandle !== '$control')
       throw Error('控制连线只能连接控制端口。');
     next = { ...old, from: connection.source, to: connection.target };
@@ -166,10 +188,12 @@ export function reconnectEdge(
   return next;
 }
 export function checkEdge(g: Graph, e: Edge, types: NodeCatalog) {
+  if (e.kind === 'memory') return validateMemoryEdge(g, e);
   const a = g.nodes.find((n) => n.id === from(e)),
     b = g.nodes.find((n) => n.id === to(e));
   if (!a || !b || a === b || a.type === 'end' || b.type === 'start')
     throw Error('请选择有效的起点和终点。');
+  if (a.type === 'memory' || b.type === 'memory') throw Error('记忆池只接受记忆授权连线。');
   const choice = 'case' in e ? e.case : undefined;
   if (choice !== undefined) {
     if (e.kind === 'feedback' || a.type !== 'branch') throw Error('仅分支节点可以按分支出口连接。');
@@ -195,8 +219,9 @@ export function checkEdge(g: Graph, e: Edge, types: NodeCatalog) {
   if (e.kind === 'feedback' && a.type !== 'condition') throw Error('仅条件节点可以返回上一轮。');
   if (e.kind !== 'feedback') {
     const seen = new Set([b.id]);
+    const edges = executionEdges(g);
     for (const id of seen)
-      for (const edge of g.edges) if (edge.kind !== 'feedback' && from(edge) === id) seen.add(to(edge));
+      for (const edge of edges) if (edge.kind !== 'feedback' && from(edge) === id) seen.add(to(edge));
     if (seen.has(a.id)) throw Error('普通连线不能形成环。');
   }
   if (g.edges.some((edge) =>
@@ -285,9 +310,16 @@ export function pasteNodes(draft: Workflow, path: string[], selection: Selection
   const { graph, layout } = structuredClone(selection);
   const current = subgraph(draft, path);
   const ids = new Map(graph.nodes.map((n) => [n.id, n.type + '-' + crypto.randomUUID().slice(0, 8)]));
-  for (const n of graph.nodes) n.id = ids.get(n.id)!;
+  const names = [...current.nodes];
+  for (const n of graph.nodes) {
+    n.id = ids.get(n.id)!;
+    if (n.type === 'memory') {
+      n.config.name = nextMemoryName(names);
+      names.push(n);
+    }
+  }
   for (const e of graph.edges) {
-    if (e.kind === 'data') {
+    if (e.kind === 'data' || e.kind === 'memory') {
       e.from[0] = ids.get(e.from[0])!;
       e.to[0] = ids.get(e.to[0])!;
     } else {

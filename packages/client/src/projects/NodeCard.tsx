@@ -55,6 +55,7 @@ const nodeGroups: Record<Kind, string> = {
   note: '基础',
   agent: 'Agent',
   context: '上下文池',
+  memory: '记忆池',
   tool: '工具',
   module: '模块',
   subgraph: '流程控制',
@@ -203,7 +204,7 @@ function PropertiesTab({
   actions?: EditorActions;
 }) {
   if (!catalog || !types || !state || !actions) return <p className="proj-hint">编辑器尚未就绪。</p>;
-  if (!state.node)
+  if (!state.node || (state.node.type === 'memory' && state.selection.length <= 1))
     return (
       <div className="studio-empty">
         <Icon name="sliders" size={20} />

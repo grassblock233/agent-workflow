@@ -143,6 +143,7 @@ export type Bindings = {
   client: Client;
   tools: Registry;
   additionalTools?: string[];
+  environment?: readonly string[];
   host?: Host;
   save?: () => void;
   stream?: boolean;
@@ -208,6 +209,9 @@ export function validateAgentDefinition(def: AgentDefinition) {
     (def.maxSteps !== undefined && (!Number.isSafeInteger(def.maxSteps) || def.maxSteps < 1))
   )
     throw Error('INVALID_AGENT');
+  if ([...(def.tools ?? []), ...(def.optionalTools ?? [])].some(
+    (name) => name === 'memory_read' || name === 'memory_write',
+  )) throw Error('MEMORY_TOOL_REQUIRES_CONNECTION');
   const inputNames = new Set<string>();
   if (def.inputs !== undefined) {
     if (!Array.isArray(def.inputs)) throw Error('INVALID_AGENT');
@@ -315,14 +319,15 @@ export function agentOutputs(
   }
   return out;
 }
-export function binding(def: AgentDefinition, model: Model, tools: Registry) {
+export function binding(def: AgentDefinition, model: Model, tools: Registry, additional: string[] = []) {
   validateAgentDefinition(def);
   budget(model, def.maxOutput ?? model.maxOutput, def.context);
-  if (model.tools === false && (def.tools?.length || def.outputs?.length))
+  const required = [...(def.tools ?? []), ...additional];
+  if (model.tools === false && (required.length || def.outputs?.length))
     throw Error('TOOLS_NOT_SUPPORTED');
   if (def.outputs?.some((field) => field.required !== false) && def.enableFinishTask === false)
     throw Error('OUTPUTS_REQUIRE_FINISH_TASK');
-  return tools.bind(def.tools ?? [], model.tools === false ? [] : def.optionalTools);
+  return tools.bind(required, model.tools === false ? [] : def.optionalTools);
 }
 export function createInstance(
   scope: string,
@@ -473,9 +478,10 @@ function interrupted(a: Instance, i: Invocation, code: string, step?: Step) {
 function registry(a: Instance, i: Invocation, b: Bindings) {
   if (sourceOf(b.client.model) !== sourceOf(a.model)) throw Error('MODEL_CHANGED');
   const tools = binding(
-    { ...a.definition, tools: [...(a.definition.tools ?? []), ...(b.additionalTools ?? [])] },
+    a.definition,
     a.model,
     b.tools,
+    b.additionalTools,
   );
   if (a.definition.enableFinishTask !== false && a.model.tools !== false) {
     const declared = a.definition.outputs ?? [];
@@ -650,6 +656,7 @@ async function run(a: Instance, i: Invocation, b: Bindings): Promise<Invocation>
         prepared = await prepare(a.memory, b.client, {
           tools: definitions,
           system: prompt.system,
+          environment: b.environment,
           output,
           policy: a.definition.context,
           signal,

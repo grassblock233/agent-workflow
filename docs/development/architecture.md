@@ -90,7 +90,7 @@ flowchart TD
 
 | 包 | 维护的能力 | 可引用的项目包 |
 | --- | --- | --- |
-| [client](../../packages/client/README.md) | 欢迎页、工程外壳、画布、群聊、审批和交付 | 仅以 `import type` 引用 `@weave/core/public` |
+| [client](../../packages/client/README.md) | 欢迎页、工程外壳、画布、群聊、审批和交付 | 以 `import type` 引用 `@weave/core/public`，从 `@weave/workflow/graph` 复用纯图校验 |
 | [core](../../packages/core/README.md) | 工程目录、HTTP、资源绑定、事件、调度、成员管理作用域与宿主适配器 | 下列包中的运行组件（含 tool-agent-manage） |
 | [workflow](../../packages/workflow/README.md) | 图定义、依赖、节点执行与存储接口 | 无 |
 | [workflow-modules](../../packages/workflow-modules/README.md) | 主持讨论、群聊、规格、任务计划、动态 Agent 执行和 Git 工作树 | workflow、agent-node、tool、tool-file |

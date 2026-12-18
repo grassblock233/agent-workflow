@@ -42,8 +42,10 @@ import {
   subgraph,
   titleFor,
   nodeTitle,
+  nextMemoryName,
   type Selection,
 } from './graph';
+import { validateMemoryEdge } from '@weave/workflow/graph';
 import { useEditorHistory } from './useEditorHistory';
 import { LinkForm } from './LinkForm';
 import { Properties } from './Properties';
@@ -120,6 +122,7 @@ function newNode(t: NodeType, c: Catalog): Node {
     'question',
     'confirm',
     'note',
+    'memory',
   ].includes(type);
   const config: Values = builtinBase && t.defaults
     ? structuredClone(t.defaults)
@@ -311,7 +314,8 @@ export default function Editor({
   function chooseMany(ids: string[]) {
     setEdge(undefined);
     select(ids);
-    show(ids.length ? 'edit' : 'add');
+    if (!(ids.length === 1 && g.nodes.some((node) => node.id === ids[0] && node.type === 'memory')))
+      show(ids.length ? 'edit' : 'add');
     insertion.current = undefined;
   }
   function choose(id?: string) {
@@ -454,13 +458,13 @@ export default function Editor({
   function insertNodeOnEdge(index: number) {
     const current = g.edges[index];
     if (!current) return;
-    if (current.kind === 'feedback') {
-      problem('反馈连线暂不支持插入节点，请先断开后重新连接。');
+    if (current.kind === 'feedback' || current.kind === 'memory') {
+      problem('此连线不支持插入节点，请先断开后重新连接。');
       return;
     }
     const next = structuredClone(draft);
     const graph = nested(next);
-    const targetEdge = graph.edges[index];
+    const targetEdge = current;
     const a = from(targetEdge),
       b = to(targetEdge);
     const first = graph.nodes.find((n) => n.id === a);
@@ -532,6 +536,10 @@ export default function Editor({
       removeEdgeAt(index);
       return;
     }
+    if (g.edges[index]?.kind === 'memory') {
+      problem('可以拖动记忆连线的端点调整连接或访问权。');
+      return;
+    }
     choose();
     setEdge(index);
     setEdgeEdit({ index, mode: action });
@@ -574,6 +582,7 @@ export default function Editor({
   });
   function add(index: number, position?: { x: number; y: number }) {
     const n = newNode(types.nodes[index], catalog);
+    if (n.type === 'memory') n.config.name = nextMemoryName(g.nodes);
     const next = structuredClone(draft);
     nested(next).nodes.push(n);
     if (position) next.layout = { ...draft.layout, [layoutKey(n.id)]: position };
@@ -825,6 +834,16 @@ export default function Editor({
         onSelection={chooseMany}
         onSearch={addMenu}
         onEnter={enter}
+        onMemoryChange={(id, config) =>
+          update((graph) => {
+            const pool = graph.nodes.find((node) => node.id === id && node.type === 'memory')!;
+            pool.config = config;
+            graph.edges.forEach((edge, index) => {
+              if (edge.kind === 'memory' && from(edge) === id)
+                validateMemoryEdge(graph, edge, graph.edges.filter((_, peer) => peer !== index));
+            });
+          })
+        }
         edge={edge}
         onEdge={(i) => {
           choose();
@@ -891,7 +910,7 @@ export default function Editor({
             <LinkForm types={types} graph={g} add={link} />
           </div>
         ) : (
-          node && (
+          node && (node.type !== 'memory' || selection.length > 1) && (
             <div className="stack" key={node.id}>
               {selection.length > 1 ? (
                 <h3>已选 {selection.length} 个节点</h3>

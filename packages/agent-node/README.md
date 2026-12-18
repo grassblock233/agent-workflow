@@ -126,6 +126,8 @@ flowchart TD
 
 例如同一步依次读取文件、询问空标题规则、写入说明。提问时保存读取结果和尚未执行的写入参数。回答后先结算提问，再按原参数和当前授权处理写入。完成整批后才检查下一步限额。若写入内容取决于回答，模型须在收到回答后的新步骤发起写入。
 
+宿主可使用 `Bindings.additionalTools` 与 `Bindings.environment` 提供当前调用的权限和环境说明。画布记忆工具由宿主随授权连线挂载，角色的 `tools` 和 `optionalTools` 不接受记忆工具名。
+
 业务请求使用 `agentPrompt` 从角色原文和最终绑定工具组装系统消息，规则见[角色与输入](../../docs/backend/agent-prompt-sources.md#2-系统消息组装)。
 
 ### 模型中断

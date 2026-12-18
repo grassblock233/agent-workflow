@@ -113,6 +113,30 @@ try {
     await page.locator('.react-flow__node').filter({ hasText: name }).first().waitFor();
   }
   assert.equal(await page.locator('.react-flow__node').count(), 5);
+
+  const memoryItem = page.locator('.studio-node-item').filter({ hasText: '记忆池' }).first();
+  await memoryItem.click();
+  const memoryNode = page.locator('.react-flow__node[data-id^="memory-"]');
+  await memoryNode.getByText('记忆池 1', { exact: true }).waitFor();
+  await memoryNode.dblclick();
+  const memoryDialog = page.getByRole('dialog', { name: '设置记忆池' });
+  await memoryDialog.getByLabel('名称').fill('验收记忆池');
+  await memoryDialog.getByLabel('条数上限').fill('3');
+  await memoryDialog.getByLabel('字符上限').fill('10');
+  await memoryDialog.getByRole('button', { name: '保存', exact: true }).click();
+  await memoryDialog.waitFor({ state: 'detached' });
+  await memoryNode.getByText('验收记忆池', { exact: true }).waitFor();
+  await memoryNode.getByText('上限 3 条 · 10 字', { exact: true }).waitFor();
+  await memoryNode.focus();
+  await page.keyboard.press('Enter');
+  await memoryDialog.getByLabel('名称').fill('取消修改');
+  await memoryDialog.getByRole('button', { name: '取消', exact: true }).click();
+  await memoryDialog.waitFor({ state: 'detached' });
+  await memoryNode.getByText('验收记忆池', { exact: true }).waitFor();
+  await memoryNode.click();
+  await page.keyboard.press('Delete');
+  await memoryNode.waitFor({ state: 'detached' });
+
   const sidebarDot = page.locator('.studio-workflow-link.is-active .studio-dirty-dot');
   const tabDot = page.locator('.studio-tab.is-active .studio-dirty-dot');
   for (const dot of [sidebarDot, tabDot]) {

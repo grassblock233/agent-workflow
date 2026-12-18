@@ -23,6 +23,9 @@ import type { Document, Ref } from '@weave/workflow-modules/shared';
 import { Database, Conflict } from '@weave/dao';
 import {
   createWorkflow,
+  executionEdges,
+  source as edgeSource,
+  target as edgeTarget,
   endpoints,
   prepareRun,
   terminal,
@@ -142,7 +145,6 @@ function findInvocation(root: Frame, id: string): Slot | undefined {
   return visit(root);
 }
 type GraphNode = Graph['nodes'][number];
-type GraphEdge = Graph['edges'][number];
 type RerunPlan = {
   job: Job;
   target: Slot;
@@ -200,12 +202,6 @@ function slotSubtree(slot: Slot): Slot[] {
 }
 function slotInSubtree(slot: Slot, slotId: string): boolean {
   return slotSubtree(slot).some((item) => item.id === slotId);
-}
-function edgeSource(edge: GraphEdge) {
-  return edge.kind === 'data' ? edge.from[0] : edge.from;
-}
-function edgeTarget(edge: GraphEdge) {
-  return edge.kind === 'data' ? edge.to[0] : edge.to;
 }
 function reachable(start: string, links: Map<string, string[]>) {
   const seen = new Set<string>();
@@ -686,12 +682,13 @@ export class Service {
     }
     const node = root.graph.nodes.find((item) => item.id === target.node);
     if (!node) throw Error('UNSUPPORTED_FRAME');
+    if (node.type === 'memory') throw Error('RERUN_CONFIGURATION_NODE');
     const label = nodeLabel(node);
     const nodes = new Map(root.graph.nodes.map((item) => [item.id, item]));
     const ordered = Object.values(root.slots);
     const outgoing = new Map<string, string[]>();
     const incoming = new Map<string, string[]>();
-    for (const edge of root.graph.edges) {
+    for (const edge of executionEdges(root.graph)) {
       const from = edgeSource(edge),
         to = edgeTarget(edge);
       outgoing.set(from, [...(outgoing.get(from) ?? []), to]);

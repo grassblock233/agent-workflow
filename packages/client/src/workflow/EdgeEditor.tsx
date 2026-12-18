@@ -3,7 +3,7 @@ import type { Edge, Graph } from '@weave/core/public';
 import type { NodeCatalog } from '../api/index';
 import { JsonField } from '../primitives/JsonField';
 import { useModalDialog } from '../projects/useModalDialog';
-import { ports } from './graph';
+import { from, ports, to } from './graph';
 
 type Props = {
   graph: Graph;
@@ -19,10 +19,10 @@ export default function EdgeEditor({ graph, types, edge, mode, onClose, onDelete
   const dialog = useRef<HTMLDialogElement>(null);
   const [kind, setKind] = useState<Edge['kind']>(edge.kind);
   const [source, setSource] = useState(
-    edge.kind === 'data' ? edge.from[0] : edge.from,
+    from(edge),
   );
   const [sourcePort, setSourcePort] = useState(edge.kind === 'data' ? edge.from[1] : '');
-  const [target, setTarget] = useState(edge.kind === 'data' ? edge.to[0] : edge.to);
+  const [target, setTarget] = useState(to(edge));
   const [targetPort, setTargetPort] = useState(edge.kind === 'data' ? edge.to[1] : '');
   const [when, setWhen] = useState(
     edge.kind === 'feedback' ? String(edge.when) : edge.when === undefined ? '' : String(edge.when),

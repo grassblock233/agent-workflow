@@ -116,6 +116,8 @@
 
 运行轨迹接口 `GET /projects/:id/runs/:runId/trace` 支持 `after`、`limit`、`node`（节点槽 ID）、`invocation` 与 `evidence` 查询，返回 `{entries, more, next}`；单页最多 500 条，客户端以 `next` 作为下一页 `after` 增量读取全部记录。实时运行沿用 `/runs/:id/events` 事件流并按 `lastEventSeq` 补读；只存在于 `.weave/runs` 的历史运行没有事件流，只能读取快照与轨迹。
 
+运行快照的 `memoryPools` 数组按 `frameId` 与 `nodeId` 标识池，包含配置、`count`、`chars` 和脱敏后的 `entries`。该信息适用于运行与历史画布，包含未写入的空池。写入回执键属于运行检查点。
+
 局部重跑接口 `POST /projects/:id/runs/:runId/rerun-preview`（body `{slotId, only?, inputs?}`）与 `POST /projects/:id/runs/:runId/rerun`（body 另加 `expectedVersion`）。两者共同规划：`slotId` 定位根帧节点槽，`only` 只试跑目标并跳过后代。预览返回 `reusable`、`reset`、`skipped`、`upstream`、`inputs`、`input`、`issues`、`changes`、`operations` 与 `executable`；阻塞问题包括 `RUN_ACTIVE`、`MISSING_INPUT`、`INVALID_INPUTS`、`MISSING_FILE`、`UNRESOLVED_OPERATION`、`FEEDBACK_PARTIAL_RERUN`、`WORKSPACE_REVOKED` 与 `INVALID_DIRECTORY`，`changes` 与 `operations.repeated` 只作提示。执行成功返回 `Summary & {runId}`，新运行的 `rerunOf` 记录原运行与目标槽，标题和 `rerun.created` 轨迹标明重跑来源；版本不匹配返回 409，存在阻塞问题时以首个问题的 `CODE: message` 失败且不创建运行。完整规则见[局部重跑决策](../../.agents/notes/implemented/feature/2026-12-18-run-node-rerun.md)。
 
 `POST /projects/:id/validate` 支持 body `{graph, mode?, workflowId?}`；带 `workflowId` 且 `mode` 为 `run`（缺省）时遍历工程工作流、工程模块与子图检测调用环，错误为 `WORKFLOW_RECURSION <名称 (id)> -> ...`；`#draft` 模式跳过。工作流保存仍为 draft，启动运行和浏览器“校验”可触发递归检查；`call` 节点按当前工作流解析，忽略旧配置中的 `version`。目标删去已连接的端口时由端口校验报错。

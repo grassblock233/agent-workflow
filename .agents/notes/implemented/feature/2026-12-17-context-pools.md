@@ -8,6 +8,8 @@ Agent 的私有 `Memory` 只属于一个实例：同模板创建的两个实例�
 
 ## Decision
 
+运行期的另一种共享契约见[画布记忆池与帧隔离](2026-12-18-frame-memory-pools.md)。
+
 共享上下文以 `context` 节点和工程上下文池资源表示；连线决定访问权，Agent 的私有历史保持不变。
 
 - 画布上的上下文池节点无输入，输出 `read`（`ContextRead`）、`write`（`ContextWrite`）和 `readwrite`（`ContextReadWrite`）三个访问引用 `{pool, access, scope}`。Agent 定义的 `contexts` 接口按访问权生成 `ContextRead?`/`ContextWrite?`/`ContextReadWrite?` 输入端口；`contextGrants` 取接口声明与引用权限的交集，未连接接口不参与运行。端口类型不匹配的连线在保存或运行前被拒绝。

@@ -80,6 +80,7 @@ export function handlers(c: Catalog, ext: Extensions = {}, rt?: Runtime) {
           const contexts = contextGrants(d, ctx.input);
           const { agent, outcome } = await rt!.agent(ctx, {
             key: 'agent',
+            nodeMemory: true,
             task,
             definition: d,
             contexts,
@@ -304,6 +305,15 @@ export function types(ext: Extensions): NodeType[] {
   };
   const implemented: Kind[] = ['start', 'end', 'condition', 'agent', 'subgraph'];
   const base: NodeType[] = [
+    {
+      type: 'memory',
+      name: 'memory',
+      title: '记忆池',
+      version: 1,
+      inputs: {},
+      outputs: {},
+      defaults: { name: '记忆池 1', maxEntries: 20, maxChars: 5000 },
+    },
     {
       type: 'input',
       name: 'input',

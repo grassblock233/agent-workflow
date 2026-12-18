@@ -1,3 +1,4 @@
+import { source as edgeSource, target as edgeTarget } from '@weave/workflow/graph';
 import type {
   Edge,
   Interaction,
@@ -556,13 +557,6 @@ export type EdgeTransfer = {
   active: boolean;
 };
 
-function edgeSource(edge: Edge): string {
-  return edge.kind === 'data' ? edge.from[0] : edge.from;
-}
-
-function edgeTarget(edge: Edge): string {
-  return edge.kind === 'data' ? edge.to[0] : edge.to;
-}
 
 function skippedSlot(slot: PublicSlot | undefined): boolean {
   return !slot || slot.status === 'skipped';
@@ -620,6 +614,8 @@ export function describeEdge(
       },
     ];
     note = '数据边把源槽输出端口的值传给目标槽输入端口。';
+  } else if (edge.kind === 'memory') {
+    note = '授予目标 Agent 对本帧记忆池的访问权，不影响执行顺序。';
   } else if (edge.kind === 'control') {
     note = '控制边只表示执行顺序，不传递数据。';
   } else {

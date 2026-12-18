@@ -13,7 +13,7 @@ import {
   type Outcome,
 } from '@weave/workflow';
 const node = (id: string, type: Node['type'], config: Values = {}): Node => ({ id, type, config });
-const data = (a: string, b: string, port = 'task', to = port): Edge => ({
+const data = (a: string, b: string, port = 'task', to = port): Extract<Edge, { kind: 'data' }> => ({
   kind: 'data',
   from: [a, port],
   to: [b, to],

@@ -1,4 +1,5 @@
-import { terminal, frames, slots, type Frame, type Slot } from '@weave/workflow';
+import { terminal, frames, slots, memoryConfig, type Frame, type Slot } from '@weave/workflow';
+import { emptyPool } from './memory/pool';
 import { usage } from '@weave/log';
 import { getWorkspace, type Job } from './runtime';
 import type { Operation, PublicFrame, PublicSlot, Summary, Snapshot, Trace } from './public';
@@ -158,9 +159,36 @@ export function snapshot(j: Job): Snapshot {
     output: j.run.root.output,
     reason: j.run.reason,
     artifacts: [],
+    memoryPools: memorySnapshots(j),
     ...(contexts.length ? { contexts } : {}),
     ...(contextInjections.length ? { contextInjections } : {}),
   };
+}
+function memorySnapshots(j: Job): NonNullable<Snapshot['memoryPools']> {
+  const visited = new Set<string>();
+  const result: NonNullable<Snapshot['memoryPools']> = [];
+  function visit(frame: Frame) {
+    if (visited.has(frame.id)) return;
+    visited.add(frame.id);
+    for (const node of frame.graph.nodes) {
+      if (node.type !== 'memory') continue;
+      const state = j.memoryPools?.[frame.id]?.[node.id] ?? emptyPool();
+      result.push({
+        frameId: frame.id,
+        nodeId: node.id,
+        ...memoryConfig(node.config),
+        count: state.entries.length,
+        chars: state.chars,
+        entries: structuredClone(state.entries),
+      });
+    }
+    for (const slot of [...slots(frame), ...frame.history]) {
+      if (slot.child) visit(slot.child);
+      for (const prior of slot.past ?? []) visit(prior);
+    }
+  }
+  visit(j.run.root);
+  return result;
 }
 function* historicalSlots(f: Frame): Generator<Slot> {
   for (const slot of [...slots(f), ...f.history]) {

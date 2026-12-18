@@ -172,6 +172,7 @@ export type SummaryTrace = {
 type Options = {
   tools: Definition[];
   system?: string;
+  environment?: readonly string[];
   output: number;
   policy?: Policy;
   signal?: AbortSignal;
@@ -265,9 +266,11 @@ export async function prepare(m: Memory, client: Client, o: Options): Promise<Pr
   const p = o.policy ?? {};
   const injections = structuredClone(m.pending);
   const base = o.system === undefined ? m.base : [message(o.system, 'system'), ...m.base.slice(1)];
+  const environment = (o.environment ?? []).map((text) => message(text));
   const build = (groups: Group[], taskStart: number) => {
     const messages = [
       ...base,
+      ...environment,
       ...groups.slice(0, taskStart).flatMap((g) => g.messages),
       ...(m.task ? [m.task] : []),
       ...groups.slice(taskStart).flatMap((g) => g.messages),

@@ -94,8 +94,10 @@ import {
 } from './contexts';
 import type { Events } from './events';
 import { graphEditingTools } from './graph-tools';
+import { memoryEnvironment, memoryGrants } from './memory/authorization';
+import { memoryTools, type MemoryState } from './memory/tools';
 
-export type Job = {
+export type Job = MemoryState & {
   format: string;
   version: number;
   seq: number;
@@ -265,6 +267,7 @@ export function evidence(op: Operation, workspace: Workspace): Finished | undefi
     : fail(rows.every((x) => x === 'absent') ? 'NOT_APPLIED' : 'PARTIAL', rows);
 }
 type AgentOptions = {
+  nodeMemory?: boolean;
   key: string;
   task: string;
   definition: AgentDefinition;
@@ -1296,6 +1299,8 @@ export class Runtime {
     reason?: string,
   ): GraphEditRecord {
     if (!this.graphEditor) throw Error('GRAPH_EDIT_UNAVAILABLE');
+    if (Array.isArray(operations.addEdges) && operations.addEdges.some((edge) => edge?.kind === 'memory'))
+      throw Error('CAPABILITY_ESCALATION memory');
     const editor = agent.definition;
     const allowed = this.grantable(agent);
     const prior = new Map(ctx.frame.graph.nodes.map((node) => [node.id, node]));
@@ -1748,9 +1753,13 @@ export class Runtime {
     let paused = false;
     const memberWaits: string[] = [];
     if (!wasEnded) {
+      const memory = !o.nodeMemory || agent.model.tools === false ? [] : memoryTools(
+        this.job, ctx, inv.id, agent.definition.name, this.redact.text,
+      );
       const extra = [
         ...(o.extra?.(agent, inv) ?? []),
         ...this.contextTools(agent, inv, grants),
+        ...memory,
       ];
       if (agent.definition.agentManage === true)
         extra.push(
@@ -1815,6 +1824,9 @@ export class Runtime {
           client: this.client(agent.model),
           tools,
           additionalTools: extra.map((t) => t.definition.name),
+          environment: memory.length
+            ? this.redact.clean(memoryEnvironment(memoryGrants(ctx.frame.graph, ctx.node.id)))
+            : undefined,
           host,
           save: ctx.save,
           blocked: o.blocked,

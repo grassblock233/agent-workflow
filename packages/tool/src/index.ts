@@ -51,6 +51,7 @@ export type Tool<I = any> = {
   concurrency: 'parallel' | 'exclusive';
   policy?: Policy;
   presenter?: Presenter;
+  invalidArguments?: (input: unknown) => Finished | undefined;
   validate?: (input: I) => void;
   preflight?: (input: I) => Promise<string>;
   authorize?: (input: I) => boolean | Promise<boolean>;
@@ -204,7 +205,7 @@ async function execute(
   const args = structuredClone(call.arguments);
   const check = ajv.compile(tool.definition.parameters);
   if (call.invalid !== undefined || !check(args))
-    return fail(
+    return (call.invalid === undefined && tool.invalidArguments?.(args)) || fail(
       'INVALID_ARGUMENTS',
       check.errors?.map((x) => x.instancePath + ' ' + x.message),
     );

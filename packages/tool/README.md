@@ -51,6 +51,8 @@ if ((await dispatch(step, tools)) === 'completed') {
 
 工具可通过 `Tool.guidance` 提供宿主侧提示词指导。共享指导的工具引用同一个指导对象。绑定后的 `Registry.guidance()` 返回当前集合内的指导，`definitions()` 只返回模型工具声明。注册同 ID 的不同指导对象会报 `GUIDANCE_CONFLICT`。
 
+工具可用 `invalidArguments` 为 Schema 拒绝的已解析实参返回领域错误。未提供领域错误时沿用 `INVALID_ARGUMENTS`，模型声明仍使用同一 Schema。
+
 ## 授权与并发
 
 可见工具、有效参数和本次授权分别检查。执行器依次处理工具可用性、参数 Schema、`validate`、策略及 `authorize`，再由 `preflight` 计算操作目标。工具不存在、参数错误和权限不足分别返回 `TOOL_UNAVAILABLE`、`INVALID_ARGUMENTS` 和 `FORBIDDEN`。

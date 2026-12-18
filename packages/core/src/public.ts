@@ -19,6 +19,8 @@ import type {
 import type { Interaction, Answer, Policy } from '@weave/tool';
 import type { Model } from '@weave/llm-api';
 import type { ContextInjection, ContextRunPool, ProjectModule } from './project-types';
+import type { MemoryEntry } from './memory/pool';
+import type { MemoryConfig } from '@weave/workflow';
 export type {
   Graph,
   Values,
@@ -37,6 +39,13 @@ export type {
   Policy,
 };
 export type { Node, Edge, Shape } from '@weave/workflow';
+export type MemoryPoolView = MemoryConfig & {
+  frameId: string;
+  nodeId: string;
+  count: number;
+  chars: number;
+  entries: MemoryEntry[];
+};
 export type ShellPolicy = 'ask' | 'allow' | 'workspace';
 export type ShellDecision = 'approve' | 'reject' | 'approve_run';
 export type ShellApprovalDetails = {
@@ -244,6 +253,7 @@ export type Snapshot = Summary & {
   output?: Values;
   reason?: string;
   artifacts: Resource<Values>[];
+  memoryPools?: MemoryPoolView[];
   contexts?: ContextRunPool[];
   contextInjections?: ContextInjection[];
 };
