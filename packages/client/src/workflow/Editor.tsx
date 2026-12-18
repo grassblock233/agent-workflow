@@ -7,24 +7,12 @@ import type {
   Graph,
   Resource,
   NodeType,
-  ProjectModule,
   Values,
 } from '@weave/contracts';
 import type { NodeCatalog } from '../api/index';
 import NewWorkflowDialog from '../projects/NewWorkflowDialog';
 import { describeValidation } from './validation';
 import Canvas, { type CanvasMemory } from './Canvas';
-import EncapsulateDialog, { type EncapsulateConfirm } from './EncapsulateDialog';
-import {
-  applyEncapsulation,
-  buildModuleValue,
-  canEncapsulateSelection,
-  planEncapsulation,
-  selectionNestedLayout,
-  selectionProblem,
-  type EncapsulationPlan,
-  type Point,
-} from './encapsulate';
 import {
   from,
   to,
@@ -41,7 +29,6 @@ import {
   ports,
   subgraph,
   titleFor,
-  nodeTitle,
   nextMemoryName,
   type Selection,
 } from './graph';
@@ -65,7 +52,6 @@ export type EditorProject = {
   copy: (value: Workflow) => Promise<Resource<Workflow>>;
   reload: () => Promise<void>;
   saved: (resource: Resource<Workflow>, kind: 'save' | 'copy') => void;
-  createModule?: (value: ProjectModule, id?: string) => Promise<Resource<ProjectModule>>;
 };
 export type EditorActions = {
   openCopy: () => void;
@@ -77,11 +63,8 @@ export type EditorActions = {
   updateNode: (node: Node) => void;
   removeSelected: () => void;
   duplicateSelected: () => void;
-  addEdge: (edge: Edge) => void;
-  removeEdge: (index: number) => void;
   rename: (name: string) => void;
   enter: (id: string) => void;
-  encapsulate: () => void;
 };
 export type EditorState = {
   validation?: string;
@@ -195,12 +178,6 @@ export default function Editor({
     const timer = window.setTimeout(() => info(''), 2500);
     return () => window.clearTimeout(timer);
   }, [notice]);
-  const [encapsulation, setEncapsulation] = useState<{
-    plan: EncapsulationPlan;
-    labels: Record<string, string>;
-    path: string[];
-    nestedLayout: Record<string, Point>;
-  }>();
   const validation = /^root[ /]/.test(error) ? describeValidation(error, draft.graph) : undefined;
   const dirty = JSON.stringify(draft) !== JSON.stringify(initial.value);
   const stateRef = useRef(onState);
@@ -239,11 +216,8 @@ export default function Editor({
       copy();
       paste();
     },
-    addEdge: (value) => link(value),
-    removeEdge: (index) => update((v) => v.edges.splice(index, 1)),
     rename: (name) => set({ ...draft, name }),
     enter: (id) => enter(id),
-    encapsulate: () => openEncapsulate(),
   };
   useEffect(() => {
     if (!bindActions) return;
@@ -257,11 +231,8 @@ export default function Editor({
       updateNode: (value) => actionsRef.current!.updateNode(value),
       removeSelected: () => actionsRef.current!.removeSelected(),
       duplicateSelected: () => actionsRef.current!.duplicateSelected(),
-      addEdge: (value) => actionsRef.current!.addEdge(value),
-      removeEdge: (index) => actionsRef.current!.removeEdge(index),
       rename: (name) => actionsRef.current!.rename(name),
       enter: (id) => actionsRef.current!.enter(id),
-      encapsulate: () => actionsRef.current!.encapsulate(),
     };
     bindActions(stable);
     return () => bindActions(undefined);
@@ -381,68 +352,6 @@ export default function Editor({
     removeNodes(next, path, [id]);
     set(next);
     if (selected === id) choose();
-  }
-  function nextModuleId() {
-    const used = new Set((types.projectModules ?? []).map((row) => row.id));
-    let id = 'module-' + crypto.randomUUID().replace(/-/g, '').slice(0, 8);
-    while (used.has(id)) id = 'module-' + crypto.randomUUID().replace(/-/g, '').slice(0, 8);
-    return id;
-  }
-  function nextModuleNodeId(graph: Graph) {
-    const used = new Set(graph.nodes.map((item) => item.id));
-    let id = 'module-' + crypto.randomUUID().replace(/-/g, '').slice(0, 8);
-    while (used.has(id)) id = 'module-' + crypto.randomUUID().replace(/-/g, '').slice(0, 8);
-    return id;
-  }
-  function openEncapsulate() {
-    if (!project.createModule) {
-      problem('当前环境不支持创建工程模块。');
-      return;
-    }
-    const current = nested(draft);
-    const issue = selectionProblem(current, selection);
-    if (issue) {
-      problem(issue);
-      return;
-    }
-    const local = layerLayout(draft.layout, path);
-    const fallback = place(current, types, false);
-    const positions: Record<string, Point> = {};
-    for (const id of selection)
-      positions[id] = local[id] ?? fallback[id] ?? { x: 0, y: 0 };
-    const labels: Record<string, string> = {};
-    for (const item of current.nodes)
-      labels[item.id] = nodeTitle(item, types) || item.label || item.id;
-    const plan = planEncapsulation(current, selection, positions, types, { labels });
-    const nestedLayout = selectionNestedLayout(draft, path, selection);
-    problem('');
-    info('');
-    setEncapsulation({ plan, labels, path: [...path], nestedLayout });
-  }
-  async function confirmEncapsulate(values: EncapsulateConfirm) {
-    if (!encapsulation || !project.createModule)
-      throw Error('当前环境不支持创建工程模块。');
-    const { plan, path: targetPath, nestedLayout } = encapsulation;
-    const target = subgraph(draft, targetPath);
-    const build = buildModuleValue(plan, {
-      name: values.name,
-      description: values.description,
-      inputNames: values.inputNames,
-      outputNames: values.outputNames,
-      nestedLayout,
-    });
-    const created = await project.createModule(build.value, nextModuleId());
-    const applied = applyEncapsulation(draft, targetPath, plan, {
-      moduleId: created.id,
-      version: created.version,
-      nodeId: nextModuleNodeId(target),
-      label: created.value.name || values.name,
-      inputNames: values.inputNames,
-      outputNames: values.outputNames,
-    });
-    set(applied.draft);
-    choose(applied.nodeId);
-    info('已封装为模块“' + (created.value.name || values.name) + '”。');
   }
   function toggleDisabled(id: string) {
     update((v) => {
@@ -741,15 +650,6 @@ export default function Editor({
         <button onClick={() => show('link')}>连线</button>
         <button onClick={exportJson}>导出 JSON</button>
         <button onClick={() => void save('check')}>校验</button>
-        {project.createModule && (
-          <button
-            disabled={busy || !canEncapsulateSelection(g, selection)}
-            title="选中至少一个非开始/结束节点后可封装为模块"
-            onClick={() => openEncapsulate()}
-          >
-            封装为模块
-          </button>
-        )}
         <button disabled={busy} onClick={() => setCopyOpen(true)}>
           另存副本
         </button>
@@ -966,14 +866,6 @@ export default function Editor({
           onClose={() => setEdgeEdit(undefined)}
           onDelete={() => removeEdgeAt(edgeEdit.index)}
           onSave={(value) => replaceEdge(edgeEdit.index, value)}
-        />
-      )}
-      {encapsulation && (
-        <EncapsulateDialog
-          plan={encapsulation.plan}
-          labels={encapsulation.labels}
-          onClose={() => setEncapsulation(undefined)}
-          onConfirm={confirmEncapsulate}
         />
       )}
     </>

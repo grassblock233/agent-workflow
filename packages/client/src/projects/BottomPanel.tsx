@@ -256,6 +256,9 @@ export default function BottomPanel({
         controls="studio-bottom-panel"
       />
       <header className="studio-bottom-head">
+        <button type="button" className="proj-btn" onClick={onCollapse}>
+          <Icon name="chevron-down" size={13} /> 收起底部面板
+        </button>
         <div className="studio-bottom-tabs" role="tablist" aria-label="底部面板页签">
           {bottomTabs.map((item) => (
             <button
@@ -272,15 +275,6 @@ export default function BottomPanel({
             </button>
           ))}
         </div>
-        <button
-          type="button"
-          className="studio-icon-btn"
-          aria-label="收起底部面板"
-          title="收起底部面板"
-          onClick={onCollapse}
-        >
-          <Icon name="chevron-down" size={14} />
-        </button>
       </header>
       <div className="studio-bottom-body" id="studio-bottom-panel" role="tabpanel">
         {tab === 'logs' && (

@@ -106,8 +106,20 @@ try {
   await page.setViewportSize({ width: 1440, height: 900 });
   await navToggle.waitFor({ state: 'detached' });
 
-  // 锁定“节点”卡片页后连续添加三个基础节点。
-  await page.getByRole('button', { name: '锁定当前页', exact: true }).click();
+  assert.equal(await page.locator('.studio-card-tools button').count(), 1);
+  // 切换底部页签时，所有按钮的位置和尺寸应保持不变。
+  const panelTabs = page.getByRole('tablist', { name: '底部面板页签' }).getByRole('tab');
+  await page.evaluate(() => document.fonts.ready);
+  await panelTabs.first().click({ trial: true });
+  const tabBounds = () => panelTabs.evaluateAll((tabs) => tabs.map((tab) => {
+    const { x, y, width, height } = tab.getBoundingClientRect();
+    return [x, y, width, height];
+  }));
+  const initialBounds = await tabBounds();
+  for (const name of ['待处理', 'Agent 对话', '输出与交付', '问题', '运行日志']) {
+    await panelTabs.filter({ hasText: name }).click();
+    assert.deepEqual(await tabBounds(), initialBounds, name);
+  }
   // 拖入可见范围内时，入口的屏幕位置和画布坐标都保持稳定。
   const startNode = page.locator('.react-flow__node[data-id="start"]');
   const surface = page.locator('.flow');
@@ -125,12 +137,37 @@ try {
   assert.deepEqual(await startNode.boundingBox(), startBox);
   await page.locator('button[aria-label="撤销"]').click();
   await page.locator('.react-flow__node[data-id^="memory-"]').waitFor({ state: 'detached' });
+  const cardTab = (name) => page.locator('.studio-card-tabs').getByRole('tab', { name, exact: true });
+  await cardTab('节点').click();
+  const groupButtons = page.locator('.studio-node-group h4 button');
+  const groupStates = () => groupButtons.evaluateAll((buttons) =>
+    buttons.map((button) => button.getAttribute('aria-expanded')),
+  );
+  const basic = groupButtons.filter({ hasText: '基础' });
+  await basic.click();
+  await groupButtons.filter({ hasText: 'Agent' }).click();
+  const foldedGroups = await groupStates();
+  assert.equal(foldedGroups.filter((value) => value === 'false').length, 2);
+  await button('收起卡片').click();
+  await button('展开右侧卡片').click();
+  assert.deepEqual(await groupStates(), foldedGroups);
+  await cardTab('属性').click();
+  await cardTab('节点').click();
+  assert.deepEqual(await groupStates(), foldedGroups);
+  const nodeSearch = page.getByRole('searchbox', { name: '搜索节点' });
+  await nodeSearch.fill('基础');
+  assert.equal(await basic.getAttribute('aria-expanded'), 'true');
+  await nodeSearch.clear();
+  assert.deepEqual(await groupStates(), foldedGroups);
+
   for (const name of ['用户输入', '文本模板', '结果展示']) {
+    await cardTab('节点').click();
     await page.locator('.studio-node-item').filter({ hasText: name }).first().click();
     await page.locator('.react-flow__node').filter({ hasText: name }).first().waitFor();
   }
   assert.equal(await page.locator('.react-flow__node').count(), 5);
 
+  await cardTab('节点').click();
   const memoryItem = page.locator('.studio-node-item').filter({ hasText: '记忆池' }).first();
   const nodePositions = () => page.locator('.react-flow__node').evaluateAll((nodes) =>
     Object.fromEntries(nodes.map((node) => [node.dataset.id, node.style.transform])),
@@ -176,25 +213,23 @@ try {
   await page.locator('.react-flow__node[data-id="end"]').waitFor({ state: 'detached' });
   assert.equal(await page.locator('.react-flow__node').count(), 4);
 
-  // 解锁卡片，编辑输入名称与模板正文。
-  await page.getByRole('button', { name: '取消锁定当前页', exact: true }).click();
+  // 编辑输入名称与模板正文。
   await page.locator('.react-flow__node').filter({ hasText: '用户输入' }).first().click();
   await page.getByLabel('输入名称').fill('称呼');
+  assert.equal(await page.getByRole('button', { name: '封装为模块' }).count(), 0);
   await page.locator('.react-flow__node').filter({ hasText: '文本模板' }).first().click();
   await page.getByLabel('模板文本').fill('你好，{{称呼}}！');
   await page.getByText('当前输入：称呼 · String').waitFor();
 
-  // 用连线表单连接两个数据端口。
-  await page.locator('.studio-card-tabs').getByRole('tab', { name: '节点', exact: true }).click();
-  const link = page.locator('.studio-card');
-  await link.locator('select[aria-label="连线起点"]').selectOption({ label: '用户输入 · value (String)' });
-  await link.locator('select[aria-label="连线终点"]').selectOption({ label: '文本模板 · 称呼 (String)' });
-  await link.getByRole('button', { name: '连接', exact: true }).click();
-  await link.locator('select[aria-label="连线起点"]').selectOption({ label: '文本模板 · text (String)' });
-  await link.locator('select[aria-label="连线终点"]').selectOption({ label: '结果展示 · text (String?)' });
-  await link.getByRole('button', { name: '连接', exact: true }).click();
-  await page.locator('.studio-card .connection').first().waitFor();
-  assert.equal(await page.locator('.studio-card .connection').count(), 2);
+  await cardTab('节点').click();
+  assert.doesNotMatch(await page.locator('.studio-card').innerText(), /连接端口|连线 ·/);
+  await button('适应').click();
+  const nodePort = (name, id) => page.locator('.react-flow__node').filter({ hasText: name })
+    .locator(`.react-flow__handle[data-handleid="${id}"]`);
+  await nodePort('用户输入', 'value').dragTo(nodePort('文本模板', '称呼'));
+  await nodePort('文本模板', 'text').dragTo(nodePort('结果展示', 'text'));
+  await page.locator('.react-flow__edge').nth(1).waitFor();
+  assert.equal(await page.locator('.react-flow__edge').count(), 2);
 
   // 保存后撤销和重做仍可跨过保存点。
   await button('保存并运行').waitFor();
@@ -213,7 +248,14 @@ try {
     assert.deepEqual(await canvas.boundingBox(), beforeSave);
   };
   await checkCanvasToast('画布已保存');
-  await button('工作流').click();
+  await button('菜单').click();
+  assert.deepEqual(await page.getByRole('menu', { name: '菜单' }).getByRole('menuitem').allInnerTexts(), [
+    '重命名当前工作流',
+    '另存当前工作流为副本',
+    '校验当前工作流',
+    '关闭当前标签',
+    '删除当前工作流',
+  ]);
   await page.getByRole('menuitem', { name: '校验当前工作流' }).click();
   await checkCanvasToast('定义校验通过');
   assert.equal(await page.locator('.studio-tab').filter({ hasText: /\bv\d+\b/ }).count(), 0);
@@ -397,15 +439,14 @@ try {
 
   // 多标签：新建第二个工作流，草稿在标签切换后保留，可撤销/重做；放弃更改后关闭标签保留文件。
   assert.equal(await page.locator('.studio-tabbar button[title="新建工作流"]').count(), 0);
-  await button('工作流').click();
-  await page.getByRole('menuitem', { name: '新建工作流' }).click();
+  await button('新建工作流').click();
   const newWorkflow = page.getByRole('dialog', { name: '新建工作流' });
   await newWorkflow.waitFor();
   await newWorkflow.locator('#proj-new-workflow-name').fill('旁路流程');
   await newWorkflow.getByRole('button', { name: '创建工作流', exact: true }).click();
   await newWorkflow.waitFor({ state: 'detached' });
   await page.locator('.studio-tab').filter({ hasText: '旁路流程' }).waitFor();
-  await button('工作流').click();
+  await button('菜单').click();
   await page.getByRole('menuitem', { name: '重命名当前工作流' }).click();
   const rename = page.getByRole('dialog', { name: '重命名工作流' });
   await rename.getByRole('textbox').fill('旁路流程草稿');
@@ -484,20 +525,56 @@ try {
   await workflowGroup.click();
   assert.deepEqual(await sidebarIcons(), openIcons);
   assert.equal(page.url(), originalUrl);
-  await page.getByRole('button', { name: '收起卡片', exact: true }).click();
-  await page.getByRole('button', { name: '展开右侧卡片', exact: true }).click();
-  await page.locator('#studio-card').waitFor();
-  await page.getByRole('button', { name: '收起底部面板', exact: true }).click();
-  await page.getByRole('button', { name: '展开底部面板', exact: true }).click();
+  // 并排和覆盖布局中，收放动画与展开按钮共用同一条上沿。
+  const originalViewport = page.viewportSize();
+  for (const width of [originalViewport.width, 768, 390]) {
+    await page.setViewportSize({ ...originalViewport, width });
+    const card = page.locator('.studio-editor-pane:visible > .studio-card');
+    const restore = button('展开右侧卡片');
+    await button('收起卡片').click({ trial: true });
+    const { y } = await card.boundingBox();
+    const sampleTop = () => card.evaluate(async (element) => {
+      const tops = new Set();
+      do {
+        await new Promise(requestAnimationFrame);
+        tops.add(element.getBoundingClientRect().top);
+      } while (element.getAnimations().some((animation) => animation.playState === 'running'));
+      return [...tops];
+    });
+    await button('收起卡片').click();
+    assert.deepEqual(await sampleTop(), [y], `收起卡片时上沿移动，窗口宽度 ${width}`);
+    assert.equal((await restore.boundingBox()).y, y);
+    if (width <= 700) await page.locator('.graph-bar:visible').getByRole('button', { name: '画布' }).click();
+    await button('适应').click({ trial: true });
+    await restore.click();
+    assert.deepEqual(await sampleTop(), [y]);
+  }
+  await page.setViewportSize(originalViewport);
+  const collapsePanel = button('收起底部面板');
+  const expandPanel = button('展开底部面板');
+  await collapsePanel.click({ trial: true });
+  const collapseBox = await collapsePanel.boundingBox();
+  assert.ok(collapseBox.x + collapseBox.width <= (await panelTabs.first().boundingBox()).x);
+  await collapsePanel.click();
+  const expandBox = await expandPanel.boundingBox();
+  for (const key of ['x', 'width', 'height']) assert.equal(expandBox[key], collapseBox[key]);
+  await expandPanel.click();
   await page.locator('.studio-bottom').waitFor();
 
-  const cardTab = (name) => page.locator('.studio-card-tabs').getByRole('tab', { name, exact: true });
   assert.deepEqual(await page.locator('.studio-card-tabs').getByRole('tab').allTextContents(), ['节点', '属性']);
 
   // 窄窗口中的卡片应给画布按钮留出实际点击空间。
   await cardTab('节点').click();
   for (const width of [1024, 768]) {
     await page.setViewportSize({ width, height: 700 });
+    const operations = button('菜单');
+    await operations.click();
+    const menu = page.getByRole('menu', { name: '菜单' });
+    const bounds = await menu.boundingBox();
+    assert.ok(bounds && bounds.x >= 0 && bounds.x + bounds.width <= width);
+    assert.ok((await operations.boundingBox()).x < (await page.locator('.studio-tabs').boundingBox()).x);
+    await page.keyboard.press('Escape');
+    await menu.waitFor({ state: 'hidden' });
     await button('适应').click();
     await button('重新布局').click({ trial: true });
   }
@@ -511,7 +588,7 @@ try {
   await peer.goto(page.url());
   await peer.getByRole('tab', { name: '旁路流程' }).waitFor();
   async function renameDraft(target, name) {
-    await target.getByRole('button', { name: '工作流', exact: true }).click();
+    await target.getByRole('button', { name: '菜单', exact: true }).click();
     await target.getByRole('menuitem', { name: '重命名当前工作流' }).click();
     await target.getByRole('dialog', { name: '重命名工作流' }).getByRole('textbox').fill(name);
     await target.getByRole('button', { name: '确认重命名' }).click();
@@ -522,7 +599,7 @@ try {
   await peer.getByText(/^画布已保存$/).waitFor();
   const deletion = page.getByRole('dialog', { name: '是否删除工作流', exact: true });
   async function requestDeletion() {
-    await button('工作流').click();
+    await button('菜单').click();
     await page.getByRole('menuitem', { name: '删除当前工作流' }).click();
     await deletion.waitFor();
   }
@@ -547,9 +624,9 @@ try {
   await peer.close();
 
   // 同一错误在编辑器、问题页和运行弹窗分别标明草稿或保存版本。
-  await cardTab('节点').click();
-  await button('移除连线 1').click();
-  await button('工作流').click();
+  await page.getByRole('group', { name: 'Edge from in to out', exact: true }).dispatchEvent('click');
+  await page.locator('div.react-flow__edge-toolbar').getByRole('button', { name: '断开', exact: true }).click();
+  await button('菜单').click();
   await page.getByRole('menuitem', { name: '校验当前工作流' }).click();
   await page.getByRole('tab', { name: '问题', exact: true }).click();
   await page.locator('.studio-bottom').getByText(/草稿校验.*出口.*task/).waitFor();

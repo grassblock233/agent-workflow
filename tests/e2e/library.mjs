@@ -1,6 +1,6 @@
 import { chromium } from 'playwright';
 import { once } from 'node:events';
-import { mkdtemp, rm, mkdir, access, readFile } from 'node:fs/promises';
+import { mkdtemp, rm, mkdir, access } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { spawn } from 'node:child_process';
@@ -10,10 +10,8 @@ import assert from 'node:assert/strict';
 
 const tmp = await mkdtemp(join(tmpdir(), 'Weave 资源库 '));
 const src = join(tmp, 'proj-src');
-const moved = join(tmp, 'proj-moved');
 const second = join(tmp, 'proj-b');
 await mkdir(src, { recursive: true });
-await mkdir(moved, { recursive: true });
 await mkdir(second, { recursive: true });
 const listener = createServer().listen(0, '127.0.0.1');
 await once(listener, 'listening');
@@ -97,21 +95,35 @@ try {
 
   await nav('工具库').click();
   await page.getByRole('heading', { name: '工具库', exact: true }).waitFor();
-  await page.getByRole('heading', { name: '基础提示词', exact: true }).waitFor();
-  await page.getByRole('searchbox', { name: '搜索工具' }).fill('memory_');
-  await page.getByRole('button', { name: 'memory_read', exact: true }).click();
-  await page.getByRole('heading', { name: 'memory_read', exact: true }).waitFor();
-  await page.getByText('画布连线授予只读或读写权限。', { exact: true }).waitFor();
-  await page.getByRole('button', { name: 'memory_write', exact: true }).click();
-  await page.getByRole('heading', { name: 'memory_write', exact: true }).waitFor();
-
-  await page.getByRole('searchbox', { name: '搜索工具' }).fill('xyznotfound');
-  await page.getByRole('status').getByText('没有匹配的工具').waitFor();
-  assert.equal(await page.getByRole('heading', { name: 'memory_write', exact: true }).count(), 0);
-  await page.getByRole('button', { name: '清除搜索' }).click();
-  await page.getByRole('heading', { name: 'memory_write', exact: true }).waitFor();
-  await page.getByRole('searchbox', { name: '搜索工具' }).fill('memory_read');
-  await page.getByRole('heading', { name: 'memory_read', exact: true }).waitFor();
+  const search = page.getByRole('searchbox', { name: '搜索工具' });
+  const groups = page.getByRole('combobox', { name: '工具分组' });
+  await button('查看详情 read_file').waitFor();
+  assert.equal(await page.getByText('基础提示词', { exact: true }).count(), 0);
+  await groups.selectOption('memory');
+  assert.equal(await button('查看详情 read_file').count(), 0);
+  await search.fill('MEMORY_');
+  for (const name of ['memory_read', 'memory_write']) {
+    const opener = button('查看详情 ' + name);
+    await opener.click();
+    const details = page.getByRole('dialog', { name, exact: true });
+    await details.getByRole('heading', { name: '参数', exact: true }).waitFor();
+    await details.getByRole('heading', { name: '单工具指导示例' }).waitFor();
+    assert.deepEqual(await details.getByRole('button').allTextContents(), ['关闭']);
+    if (name === 'memory_read') {
+      await details.getByText('画布连线授予只读或读写权限。', { exact: true }).waitFor();
+      await page.keyboard.press('Escape');
+    } else {
+      await details.getByRole('button', { name: '关闭' }).click();
+    }
+    await details.waitFor({ state: 'detached' });
+    assert.ok(await opener.evaluate((el) => el === document.activeElement));
+  }
+  await search.fill('xyznotfound');
+  await page.getByText('没有匹配的工具').waitFor();
+  assert.equal(await button('查看详情 memory_write').count(), 0);
+  await button('清除筛选').click();
+  await button('查看详情 read_file').waitFor();
+  assert.equal(await search.inputValue(), '');
 
   // Agent 节点库：把工程角色发布为全局，再从另一个工程复制到工程。
   await nav('Agent 节点库').click();
@@ -201,7 +213,7 @@ try {
   await moduleDialog.waitFor({ state: 'detached' });
   await page.emulateMedia({ reducedMotion: 'no-preference' });
 
-  // 工程设置：展示缺失依赖、重新检查，迁移目录并核对源/目标与保留副本。
+  // 工程设置保留依赖检查和授权，不再提供目录迁移入口。
   await nav('工程设置').click();
   await page.getByRole('heading', { name: '工程设置' }).waitFor();
   const settingsText = await page.locator('.lib-page').innerText();
@@ -209,26 +221,12 @@ try {
   assert.match(settingsText, /凭据/);
   await page.getByRole('button', { name: /重新检查/ }).click();
   await page.getByText(/重新检查完成/).waitFor();
-  await page.getByRole('button', { name: '选择新目录', exact: true }).click();
-  const moveDialog = page.getByRole('dialog', { name: '选择新的工程目录' });
-  await moveDialog.waitFor();
-  await moveDialog.getByRole('button', { name: 'proj-moved', exact: true }).click();
-  await moveDialog.getByRole('button', { name: '预检此目录', exact: true }).click();
-  await moveDialog.waitFor({ state: 'detached' });
-  const preview = page.locator('.lib-move');
-  await preview.waitFor();
-  const previewText = await preview.innerText();
-  assert.match(previewText, /原位置/);
-  assert.match(previewText, /需要重新授权/);
-  await preview.getByRole('button', { name: '确认迁移到新目录', exact: true }).click();
-  await page.getByText(/工程已迁移到/).waitFor();
-  await access(join(moved, '.weave', 'project.json'));
-  await access(join(second, '.weave.bak', 'project.json'));
-  await assert.rejects(access(join(second, '.weave', 'project.json')));
-  assert.match(await page.locator('.lib-page').innerText(), /proj-moved/);
+  assert.doesNotMatch(settingsText, /更改工程目录|选择新目录/);
+  await page.getByRole('heading', { name: '工具与授权' }).waitFor();
+  await access(join(second, '.weave', 'project.json'));
 
   assert.deepEqual(errors, []);
-  console.log('模型库、Agent 节点库、工具库、模块库、工程设置与目录迁移浏览器验收通过');
+  console.log('模型库、Agent 节点库、工具库、模块库与工程设置浏览器验收通过');
 } finally {
   await browser?.close();
   child.kill('SIGTERM');

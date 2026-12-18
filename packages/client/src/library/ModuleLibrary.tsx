@@ -230,7 +230,7 @@ export default function ModuleLibrary({
           <p className="lib-eyebrow">资源</p>
           <h1>模块库</h1>
           <p>
-            内置模块与工程专属模块。工程模块可从空白创建、从工作流选区封装或复制，并编辑公开图与版本；内置特殊模块只读，仅能在工作流节点中配置。
+            内置模块与工程专属模块。工程模块可从空白创建或复制，并编辑公开图与版本；内置特殊模块只读，仅能在工作流节点中配置。
           </p>
         </div>
         <div className="lib-head-actions">
@@ -440,7 +440,7 @@ export default function ModuleLibrary({
           {!cards.length && (
             <div className="lib-empty">
               <strong>模块库为空</strong>
-              <p>可以新建一个空白工程模块，或从工作流选区封装为模块。</p>
+              <p>可以新建一个空白工程模块。</p>
               <button
                 type="button"
                 className="proj-btn primary"

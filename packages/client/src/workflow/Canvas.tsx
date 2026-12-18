@@ -624,9 +624,6 @@ function View(props: Props) {
               列表
             </button>
           </div>
-          <small>
-            {g.nodes.length} 个节点 · {g.edges.length} 条连线
-          </small>
           {error && <small role="alert">{error}</small>}
           {!list && g.edges.some((edge) => edge.kind === 'memory') && (
             <small className="graph-key">

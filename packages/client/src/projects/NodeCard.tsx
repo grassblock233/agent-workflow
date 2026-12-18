@@ -4,10 +4,8 @@ import type { NodeCatalog } from '../api/index';
 import type { EditorActions, EditorState } from '../workflow/Editor';
 import PromptPreview from '../library/PromptPreview';
 import { resolveAgentDefinition } from '../library/agentLogic';
-import { LinkForm } from '../workflow/LinkForm';
 import { Properties } from '../workflow/Properties';
-import { memoryAccessLabel, nodeTitle, titleFor } from '../workflow/graph';
-import { canEncapsulateSelection } from '../workflow/encapsulate';
+import { titleFor } from '../workflow/graph';
 import Icon from '../primitives/Icon';
 import PanelResize from '../layout/PanelResize';
 
@@ -19,14 +17,13 @@ export const cardTabs: {
   title: string;
   icon: 'boxes' | 'sliders';
 }[] = [
-  { id: 'nodes', label: '节点', title: '添加节点与连线', icon: 'boxes' },
+  { id: 'nodes', label: '节点', title: '添加节点', icon: 'boxes' },
   { id: 'properties', label: '属性', title: '节点属性', icon: 'sliders' },
 ];
 
 type Props = {
   collapsed: boolean;
   tab: CardTab;
-  locked: boolean;
   project: ProjectInfo;
   catalog?: Catalog;
   types?: NodeCatalog;
@@ -34,7 +31,6 @@ type Props = {
   actions?: EditorActions;
   panelRef: RefObject<HTMLElement | null>;
   onTab: (tab: CardTab) => void;
-  onLock: (locked: boolean) => void;
   onCollapse: () => void;
 };
 
@@ -84,18 +80,19 @@ function NodesTab({
   types,
   state,
   actions,
+  folded,
+  onToggle,
 }: {
   types?: NodeCatalog;
   state?: EditorState;
   actions?: EditorActions;
+  folded: string[];
+  onToggle: (label: string) => void;
 }) {
   const [query, setQuery] = useState('');
-  const [folded, setFolded] = useState<string[]>([]);
   const search = query.trim().toLowerCase();
   const groups = useMemo(() => groupNodes(types?.nodes ?? [], search), [types?.nodes, search]);
   if (!types || !state || !actions) return <p className="proj-hint">节点目录尚未就绪，请稍候。</p>;
-  const graph = state.graph;
-  const titles = new Map(graph.nodes.map((node) => [node.id, nodeTitle(node, types)]));
   return (
     <div className="stack studio-card-stack">
       <div>
@@ -121,7 +118,7 @@ function NodesTab({
                 type="button"
                 disabled={!!search}
                 aria-expanded={expanded}
-                onClick={() => setFolded(expanded ? [...folded, label] : folded.filter((x) => x !== label))}
+                onClick={() => onToggle(label)}
               >
                 {!search && <Icon name={expanded ? 'chevron-down' : 'chevron-right'} size={12} />}
                 {label}
@@ -148,37 +145,6 @@ function NodesTab({
           </section>
         );
       })}
-      <div className="studio-card-section">
-        <h4>连接端口</h4>
-        <LinkForm graph={graph} types={types} add={actions.addEdge} />
-      </div>
-      <div className="studio-card-section">
-        <h4>连线 · {graph.edges.length}</h4>
-        {graph.edges.some((edge) => edge.kind === 'memory') &&
-          <p className="proj-hint">记忆授权只控制访问权限。执行顺序由业务连线决定。</p>}
-        {graph.edges.length ? (
-          graph.edges.map((edge, index) => (
-            <div className="connection" key={index}>
-              <small>
-                {edge.kind === 'data'
-                  ? edge.from.join('.') + ' → ' + edge.to.join('.')
-                  : edge.kind === 'memory'
-                    ? `${titles.get(edge.from[0]) ?? edge.from[0]} → ${titles.get(edge.to[0]) ?? edge.to[0]} · 记忆授权 · ${memoryAccessLabel[edge.from[1]]}`
-                    : edge.from + ' → ' + edge.to + ' · ' + edge.kind}
-              </small>
-              <button
-                type="button"
-                aria-label={'移除连线 ' + (index + 1)}
-                onClick={() => actions.removeEdge(index)}
-              >
-                移除
-              </button>
-            </div>
-          ))
-        ) : (
-          <p className="proj-hint">当前层还没有连线。</p>
-        )}
-      </div>
     </div>
   );
 }
@@ -234,14 +200,6 @@ function PropertiesTab({
         </>
       )}
       <div className="row">
-        <button
-          type="button"
-          disabled={!canEncapsulateSelection(state.graph, state.selection)}
-          title="选中至少一个非开始/结束节点后可封装为模块"
-          onClick={() => actions.encapsulate()}
-        >
-          封装为模块
-        </button>
         <button type="button" onClick={() => actions.duplicateSelected()}>
           复制节点
         </button>
@@ -256,7 +214,6 @@ function PropertiesTab({
 export default function NodeCard({
   collapsed,
   tab,
-  locked,
   project,
   catalog,
   types,
@@ -264,9 +221,15 @@ export default function NodeCard({
   actions,
   panelRef,
   onTab,
-  onLock,
   onCollapse,
 }: Props) {
+  const [folded, setFolded] = useState<string[]>([]);
+  function toggleGroup(label: string) {
+    setFolded((groups) =>
+      groups.includes(label) ? groups.filter((group) => group !== label) : [...groups, label],
+    );
+  }
+
   return (
     <aside
       data-collapsed={collapsed}
@@ -306,16 +269,6 @@ export default function NodeCard({
         <div className="studio-card-tools">
           <button
             type="button"
-            className={locked ? 'studio-icon-btn is-on' : 'studio-icon-btn'}
-            aria-pressed={locked}
-            aria-label={locked ? '取消锁定当前页' : '锁定当前页'}
-            title={locked ? '已锁定：选择节点不会自动切换页签' : '锁定当前页'}
-            onClick={() => onLock(!locked)}
-          >
-            <Icon name={locked ? 'lock' : 'unlock'} size={14} />
-          </button>
-          <button
-            type="button"
             className="studio-icon-btn"
             aria-label="收起卡片"
             title="收起卡片"
@@ -330,7 +283,9 @@ export default function NodeCard({
         role="tabpanel"
         aria-label={cardTabs.find((item) => item.id === tab)?.title}
       >
-        {tab === 'nodes' && <NodesTab types={types} state={state} actions={actions} />}
+        {tab === 'nodes' && (
+          <NodesTab types={types} state={state} actions={actions} folded={folded} onToggle={toggleGroup} />
+        )}
         {tab === 'properties' && (
           <PropertiesTab
             projectId={project.id}

@@ -412,6 +412,9 @@
 .lib-form-row .proj-field {
   flex: 1 1 240px;
 }
+.lib-move-actions {
+  margin-top: 12px;
+}
 .lib-grant-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(170px, 1fr));
@@ -1004,22 +1007,56 @@
   }
 }
 
-.library-tool-page {
-  overflow: auto;
-  padding: 24px;
+.lib-tool-page {
+  scrollbar-gutter: stable;
 }
-.library-tool-grid {
+.lib-tool-filters {
+  flex-basis: 100%;
+  min-width: 0;
+}
+.lib-tool-filters .proj-field:first-child {
+  flex: 1 1 210px;
+  max-width: 370px;
+}
+.lib-tool-cards {
+  align-items: stretch;
+}
+.lib-tool-cards .lib-hint {
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.lib-tool-dialog {
+  --proj-dialog-width: 720px;
+  overflow-wrap: anywhere;
+}
+.lib-tool-dialog h3 {
+  margin: 0 0 6px;
+  font-size: 14px;
+}
+.lib-tool-param {
   display: grid;
-  grid-template-columns: minmax(160px, 240px) minmax(0, 1fr);
-  gap: 24px;
+  gap: 5px;
+  padding-block: 10px;
+  border-bottom: 1px solid var(--line);
+  font-size: 13px;
+}
+.lib-tool-param summary {
+  cursor: pointer;
+  color: var(--accent);
+  font-size: 12px;
 }
 .library-tool-text {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   margin: 0;
 }
-@media (max-width: 700px) {
-  .library-tool-grid {
-    grid-template-columns: 1fr;
-  }
+.lib-tool-dialog .library-tool-text {
+  margin-top: 6px;
+  padding: 12px;
+  border-radius: 8px;
+  background: var(--paper);
+  font-size: 12.5px;
+  line-height: 1.65;
 }
