@@ -6,6 +6,8 @@
 
 浏览器同源访问 `/api/v1/session`。后续请求带会话 Cookie，非 GET 请求还需携带 `X-Weave-CSRF`。
 
+桌面版由 Electron 主进程代理同一套接口：页面来源固定为 `weave-app://app/`，主进程只在私有内存保存 `weave_session`，页面 `GET /api/v1/session` 只取得 `csrf`，其余请求由代理补 Cookie 并按允许列表转发。桌面 Host 以 `auth: 'bridge'` 启动，还要求主进程经私有 IPC 下发的内部凭证头（`x-weave-desktop-token`）；该头不属于公开 API，普通 Web 实例忽略它，仍只接受会话 Cookie 与 CSRF。凭证错误返回 `403` 与 `BRIDGE_AUTH_REQUIRED`；代理不可达或会话建立失败时页面收到 `503` 与 `code: HOST_UNAVAILABLE`，不产生业务写入。代理路径、请求头与流式规则见[桌面应用](../../apps/desktop/README.md#通信与代理)。
+
 旧版写命令、仓库初始化、首次提交和应用交付要求 `Idempotency-Key`，超时重发时保持原键和载荷。工程路由直接执行操作，不按此键重放回执。启动工程运行后若响应丢失，先刷新运行列表核对结果，重复提交可能创建多次运行。
 
 编辑资源时校验 `expectedVersion`。创建工作流时的 `value` 包含名称、图与可选布局。启动传入 `workflowId`、`workspaceId` 和 `inputs`，可用 `version` 校验当前工作流版本。服务端从当前目录固定本次运行使用的资源。

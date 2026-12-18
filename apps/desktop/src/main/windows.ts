@@ -10,6 +10,8 @@ export type WindowManagerOptions = {
   table: WindowTable;
   preloadPath: string;
   resources: ResourcePaths;
+  /** 业务工作台固定的随包来源；加载页与故障页继续走本地文件，不依赖该协议。 */
+  appUrl?: string;
   logDirectory: string;
   log: LogFunction;
 };
@@ -29,6 +31,12 @@ export class WindowManager {
 
   isHostReady(): boolean {
     return this.hostReady;
+  }
+
+  /** 是否已有业务工作台页面；Host 换代重试时据此保留页面与内存草稿。 */
+  isAppLoaded(): boolean {
+    for (const page of this.pages.values()) if (page === 'index') return true;
+    return false;
   }
 
   private open(role: WindowRole, projectId?: string): { window: BrowserWindow; record: WindowRecord } {
@@ -133,7 +141,7 @@ export class WindowManager {
   private load(windowId: string, page: Page, query?: Record<string, string>): void {
     const window = this.windows.get(windowId);
     if (!window || window.isDestroyed()) return;
-    const { resources, log } = this.options;
+    const { resources, appUrl, log } = this.options;
     const file =
       page === 'loading'
         ? resources.loadingPage
@@ -141,8 +149,11 @@ export class WindowManager {
           ? resources.faultPage
           : resources.indexPage;
     this.pages.set(windowId, page);
-    void window
-      .loadFile(file, query ? { query } : undefined)
+    const loading =
+      page === 'index' && appUrl
+        ? window.loadURL(appUrl)
+        : window.loadFile(file, query ? { query } : undefined);
+    void loading
       .then(() => {
         log('INFO', 'window.page.loaded', { windowId, page });
       })

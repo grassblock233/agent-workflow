@@ -12,7 +12,7 @@
 | 契约 | `tests/fixtures/`，规范化消息与协议原始样本 | 两协议各自的流式与非流式结果具有一致语义；错误不伪装成成功 |
 | 集成 | `tests/integration/`，模拟模型、临时 SQLite 和 Git 仓库 | 真实存储、调度、交互、工具与恢复路径能组合 |
 | 端到端 | `tests/e2e/`，本地服务与浏览器、临时工作区 | 画布、重连、审批、交付及可追踪性；不靠模板 ID 特判 |
-| 桌面 | `apps/desktop/tests/`，隔离 XDG 根、真实 Host 子进程、构建产物与 DEB | XDG 路径与配置损坏、控制协议、Host 握手/超时/断连、日志脱敏轮转、故障页、资源清单与打包元数据 |
+| 桌面 | `apps/desktop/tests/`，隔离 XDG 根、真实 Host 子进程、假 Host 代理夹具、构建产物与 DEB | XDG 路径与配置损坏、控制协议、Host 握手/超时/断连与 bridge 鉴权、固定来源静态规则、会话/CSRF/SSE/下载代理、Host 换代、日志脱敏轮转、故障页、资源清单与打包元数据 |
 
 ### 1.1 模型协议
 
@@ -109,8 +109,8 @@ flowchart TD
 - [基线恢复测试](../../tests/integration/baseline-recovery.test.ts)模拟一次回答中的第二次镜像写入失败，核对保留的摘要与快照版本一致，并验证单个监听器抛错后其他订阅和运行续跑仍然有效。
 - [包边界测试](../../tests/integration/package-boundaries.test.ts)解析源码的公开入口、清单依赖与值/类型依赖图，限制跨包使用 `@weave/runtime/host` 的调用方为 Core。[服务集成测试](../../tests/integration/service.test.ts)核对角色编辑器工具分组与服务端默认工具名的一致性。
 - `npm run check` 编译[契约样例](../../packages/contracts/tests/examples.ts)，[运行时测试](../../packages/contracts/tests/contracts.test.ts)检查 Contracts 没有值导出。[Core 契约兼容测试](../../packages/core/tests/contracts.test.ts)核对旧入口、工具目录与提示词预览。
-- [服务工厂测试](../../apps/server/tests/factory.test.ts)核对显式配置、模板与路径、随机回环端口、进程环境隔离、鉴权占位与幂等关闭；[Web 入口测试](../../apps/server/tests/web-entry.test.ts)核对环境变量、Vite 挂载与 SIGTERM 关闭。
-- [桌面测试](../../apps/desktop/tests/)覆盖 XDG 路径默认/绝对/相对与私有权限、`desktop.json` 损坏保留、协议版本/generation/requestId/重复 init/非法消息、Host 真实子进程握手/超时/意外退出/父进程断连、不读取 `.env` 与环境供应商密钥、日志脱敏与 5 MiB×5 轮转、故障页、构建清单敏感文件与模板/Web 资源齐全、DEB 元数据与控制脚本，以及存在显示会话时的 Electron 桥接受限和单实例激活窗口冒烟。当前共享协议与状态机见[桌面 Host 决策](../../.agents/notes/implemented/architecture/2026-12-19-desktop-host-runtime-and-xdg.md)，构建清单与 DEB 规则见[桌面构建决策](../../.agents/notes/implemented/process/2026-12-19-desktop-build-and-deb.md)。
+- [服务工厂测试](../../apps/server/tests/factory.test.ts)核对显式配置、模板与路径、随机回环端口、进程环境隔离、`bridge` 凭证与会话/CSRF 校验、Web 忽略凭证头以及幂等关闭；[Web 入口测试](../../apps/server/tests/web-entry.test.ts)核对环境变量、Vite 挂载与 SIGTERM 关闭。
+- [桌面测试](../../apps/desktop/tests/)覆盖 XDG 路径默认/绝对/相对与私有权限、`desktop.json` 损坏保留、协议版本/generation/requestId/重复 init/非法消息、Host 真实子进程握手/超时/意外退出/父进程断连、`bridge` 无凭证拒绝与凭证不经命令行/环境变量/日志、不读取 `.env` 与环境供应商密钥、日志脱敏与 5 MiB×5 轮转、故障页、构建清单敏感文件与模板/Web 资源齐全、DEB 元数据与控制脚本。固定来源协议与代理测试覆盖静态清单允许与越界拒绝、缺失脚本不回退 HTML、会话私有与 CSRF 转发、请求头过滤、请求体类型与大小限制、重定向拦截、SSE 增量与取消、下载头与内容、`HOST_UNAVAILABLE`、Host 换代清会话和凭证不泄漏；真实 Host 集成核对仓库会话、带 CSRF 的工程创建与 SSE `ready`，假 Host 夹具核对精确转发的头与中止上游连接。存在显示会话且已构建产物时，Electron 测试还会核对 `weave-app://app/` 欢迎页与 localStorage 来源复用、真实 API 代理、CSRF 写入、原生 EventSource、缺失脚本拒绝、Blob 下载、Host 意外退出保留页面草稿与换代重试。共享协议与状态机见[桌面 Host 决策](../../.agents/notes/implemented/architecture/2026-12-19-desktop-host-runtime-and-xdg.md)，构建清单与 DEB 规则见[桌面构建决策](../../.agents/notes/implemented/process/2026-12-19-desktop-build-and-deb.md)，桥接鉴权与通信代理见[桌面通信决策](../../.agents/notes/implemented/architecture/2026-12-19-desktop-transport-bridge.md)。
 - 连续退回两次，断言需求主持人的实例 ID 不变、三次调用 ID 不同，审查组每轮独立。审查者看不到需求主持人的私有工具结果。
 - 在退回意见落库和修订开始后分别重启，重复投递同一审查结果。原实例只收到一次意见，计数只增加一次，恢复沿用原修订调用。结束或取消后释放主持人。
 - 移除所有内置模板与业务模块，用自定义图验证保存、执行、等待和恢复。恶意脚本字段、未知模块和活实例引用必须在执行前被拒绝。

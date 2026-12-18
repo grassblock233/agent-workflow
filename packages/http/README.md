@@ -34,6 +34,8 @@ try {
 
 `createHttp(service)` 只创建应用和路由，不监听端口。完整的监听、页面中间件与关闭顺序见 [Server 工厂](../../apps/server/src/factory.ts) 与 [Web 入口](../../apps/server/src/index.ts)。只创建、恢复、执行和关闭 `Service` 不需要 Express。
 
+`createHttp(service, { auth, credential })` 支持 `web`（默认）与 `bridge`。`bridge` 要求 64 位十六进制凭证，并在来源检查、JSON 解析与 session 之前校验 `BRIDGE_TOKEN_HEADER`（`x-weave-desktop-token`）；缺失或错误的凭证返回 `403` 与 `BRIDGE_AUTH_REQUIRED`，校验通过后仍需正常会话 Cookie 与 CSRF。`web` 模式忽略该头，不会把它当作认证替代。凭证只由桌面主进程经私有 IPC 传给 Host，不进入页面或公开 API；桌面代理与 `HOST_UNAVAILABLE` 约定见[桌面应用](../../apps/desktop/README.md#通信与代理)。
+
 ## 本机 API
 
 前缀 `/api/v1`。先访问 `GET /session` 获得 HttpOnly 会话 Cookie 和 CSRF 值。非 GET 请求携带 `X-Weave-CSRF`。各类命令的幂等键要求和版本来源见[身份与版本](../../docs/backend/api.md#1-身份与版本)。版本冲突为 409。服务只允许本机来源，不应向公共网络代理。请求体上限为 4 MB。

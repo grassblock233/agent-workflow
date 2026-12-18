@@ -15,7 +15,7 @@ import { connect } from 'node:net';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { PROTOCOL_VERSION } from '../src/shared/control';
-import { openHostSession } from '../src/shared/host-http';
+import { BRIDGE_TOKEN_HEADER, openHostSession } from '../src/shared/host-http';
 import { HostSession, type HostFault, type HostSessionEvents } from '../src/main/host-session';
 import {
   HOST_ENV_ALLOWLIST,
@@ -157,20 +157,79 @@ test('Host 握手成功：恢复后监听，报告端口与摘要，支持准备
     assert.equal(ready.address, `http://127.0.0.1:${ready.port}`);
     assert.equal(ready.recovery.pendingProjects, 0);
     assert.equal(session.state, 'ready');
+    assert.equal(JSON.stringify(ready).includes(credential), false);
+    if (process.platform === 'linux' && handle()?.pid) {
+      const pid = handle()!.pid!;
+      const cmdline = readFileSync(`/proc/${pid}/cmdline`, 'utf8');
+      const environ = readFileSync(`/proc/${pid}/environ`, 'utf8');
+      assert.equal(cmdline.includes('--generation'), true);
+      assert.equal(cmdline.includes(credential), false, '凭证不得进入命令行');
+      assert.equal(environ.includes(credential), false, '凭证不得进入环境变量');
+    }
 
-    const httpSession = await openHostSession(ready.address, 3000);
+    const noCredential = await fetch(ready.address + '/api/v1/session');
+    assert.equal(noCredential.status, 403);
+    assert.equal(noCredential.headers.get('set-cookie'), null);
+    assert.equal(((await noCredential.json()) as { code: string }).code, 'BRIDGE_AUTH_REQUIRED');
+    const wrongCredential = await fetch(ready.address + '/api/v1/session', {
+      headers: { [BRIDGE_TOKEN_HEADER]: randomBytes(32).toString('hex') },
+    });
+    assert.equal(wrongCredential.status, 403);
+
+    const httpSession = await openHostSession(ready.address, credential, { timeoutMs: 3000 });
     const response = await fetch(ready.address + '/api/v1/workflows', {
-      headers: { Cookie: httpSession.cookie },
+      headers: { Cookie: httpSession.cookie, [BRIDGE_TOKEN_HEADER]: credential },
     });
     assert.equal(response.status, 200);
     const workflows = (await response.json()) as { id: string }[];
     assert.ok(workflows.some((row) => row.id === 'requirement-analysis'));
+    const cookieWithoutCredential = await fetch(ready.address + '/api/v1/workflows', {
+      headers: { Cookie: httpSession.cookie },
+    });
+    assert.equal(cookieWithoutCredential.status, 403);
+    assert.equal(
+      ((await cookieWithoutCredential.json()) as { code: string }).code,
+      'BRIDGE_AUTH_REQUIRED',
+    );
+    const credentialWithoutSession = await fetch(ready.address + '/api/v1/workflows', {
+      headers: { [BRIDGE_TOKEN_HEADER]: credential },
+    });
+    assert.equal(credentialWithoutSession.status, 403);
+    assert.equal(
+      ((await credentialWithoutSession.json()) as { code: string }).code,
+      'SESSION_REQUIRED',
+    );
+    const writeWithoutCsrf = await fetch(ready.address + '/api/v1/projects', {
+      method: 'POST',
+      headers: {
+        Cookie: httpSession.cookie,
+        [BRIDGE_TOKEN_HEADER]: credential,
+        'Content-Type': 'application/json',
+      },
+      body: '{}',
+    });
+    assert.equal(writeWithoutCsrf.status, 403);
+    assert.equal(((await writeWithoutCsrf.json()) as { code: string }).code, 'SESSION_REQUIRED');
+    const writeWithCsrf = await fetch(ready.address + '/api/v1/projects', {
+      method: 'POST',
+      headers: {
+        Cookie: httpSession.cookie,
+        [BRIDGE_TOKEN_HEADER]: credential,
+        'Content-Type': 'application/json',
+        'X-Weave-CSRF': httpSession.csrf,
+      },
+      body: '{}',
+    });
+    assert.notEqual(writeWithCsrf.status, 403);
+    await writeWithCsrf.body?.cancel().catch(() => undefined);
     assert.equal(existsSync(hostPaths.database), true);
     assert.equal(existsSync(join(hostPaths.data, 'recent.json')), true);
     assert.equal(existsSync(join(hostPaths.data, 'credentials.json')), true);
 
     const hostLog = readFileSync(join(hostPaths.logs, 'host.log'), 'utf8');
     assert.equal(hostLog.includes(credential), false);
+    assert.equal(hostLog.includes('weave_session'), false);
+    assert.equal(hostLog.includes('x-weave-desktop-token'), false);
     const records = hostLog
       .trim()
       .split('\n')

@@ -1,17 +1,22 @@
 import { randomBytes, randomUUID } from 'node:crypto';
 import { join } from 'node:path';
-import { app, dialog, nativeTheme, session, shell } from 'electron';
+import { app, BrowserWindow, dialog, nativeTheme, session, shell } from 'electron';
 import type { FaultAction } from '../shared/bridge';
 import {
   createDiagnosticId,
   createLogger,
   type LogFunction,
 } from '../shared/log';
-import { openHostSession } from '../shared/host-http';
+import { createAppProtocolHandler, loadWebAssets, APP_URL, type WebAssets } from './app-protocol';
 import { DesktopConfigStore } from './config';
 import { HostSession, type HostFault } from './host-session';
+import { HostProxy } from './host-proxy';
 import { spawnHostProcess } from './host-process';
-import { installApplicationMenu } from './integrations';
+import {
+  installApplicationMenu,
+  registerAppProtocol,
+  registerAppScheme,
+} from './integrations';
 import {
   ensureDesktopDirectories,
   ensurePrivateDirectory,
@@ -76,6 +81,7 @@ function isHostFault(value: unknown): value is HostFault {
 
 function runPrimary(): void {
   app.setName(APP_DISPLAY_NAME);
+  registerAppScheme();
   try {
     app.setDesktopName(DESKTOP_NAME);
   } catch {
@@ -127,6 +133,9 @@ function runPrimary(): void {
 
   let windows: WindowManager | undefined;
   let host: HostSession | undefined;
+  let hostProxy: HostProxy | undefined;
+  let webAssets: WebAssets | undefined;
+  let appHandler: ((request: Request) => Promise<Response>) | undefined;
   let hostStarting = false;
   let retrying = false;
   let quitting = false;
@@ -134,6 +143,24 @@ function runPrimary(): void {
   let quitTask: Promise<void> | undefined;
   let pendingActivation = false;
   let faultKind: 'host' | 'config' | 'paths' | null = null;
+  let promptHostRecovery: (() => Promise<void>) | undefined;
+
+  const loadAppAssets = (): boolean => {
+    if (webAssets && appHandler) return true;
+    try {
+      webAssets = loadWebAssets({ manifest: resources.manifest, web: resources.web });
+      appHandler = createAppProtocolHandler({ assets: webAssets, proxy: () => hostProxy });
+      return true;
+    } catch (error) {
+      log('ERROR', 'pages.assets.invalid', {
+        code: error instanceof Error ? error.message : 'PAGE_RESOURCES_INVALID',
+      });
+      webAssets = undefined;
+      appHandler = undefined;
+      return false;
+    }
+  };
+  loadAppAssets();
 
   const applyTheme = () => {
     nativeTheme.themeSource = config.value.theme;
@@ -157,6 +184,8 @@ function runPrimary(): void {
   const retireHost = async (): Promise<void> => {
     const current = host;
     host = undefined;
+    hostProxy?.dispose();
+    hostProxy = undefined;
     if (!current) return;
     try {
       await current.terminate();
@@ -169,12 +198,18 @@ function runPrimary(): void {
     if (hostStarting || quitting || !windows) return;
     hostStarting = true;
     let session: HostSession | undefined;
+    let proxy: HostProxy | undefined;
     try {
       await retireHost();
       if (quitting) return;
       const generation = randomUUID();
       const credential = randomBytes(32).toString('hex');
       const hostPaths = hostPathsFor(paths, resources.templates);
+      proxy = new HostProxy({
+        generation,
+        credential,
+        timeoutMs: HOST_HTTP_PROBE_TIMEOUT_MS,
+      });
       faultKind = null;
       log('INFO', 'host.start', { generation, stage: 'spawn' });
       const hostLog: LogFunction = (level, event, fields) => log(level, event, fields);
@@ -193,19 +228,29 @@ function runPrimary(): void {
             envSource: process.env,
           }),
         verifyReady: async (ready) => {
-          await openHostSession(ready.address, HOST_HTTP_PROBE_TIMEOUT_MS);
+          proxy!.attach(ready.address);
+          await proxy!.verify();
         },
         events: {
           log: hostLog,
           onFault: (fault) => {
             if (quitting || host !== session) return;
+            proxy?.dispose();
+            if (hostProxy === proxy) hostProxy = undefined;
             log('ERROR', 'host.fault', {
               generation,
               stage: fault.stage,
               code: fault.code,
               diagnosticId: fault.diagnosticId,
             });
-            showStartupFault('host', fault.stage, fault.code, fault.diagnosticId);
+            if (windows?.isAppLoaded()) {
+              // 运行中的页面保留内存草稿与表单，代理已回收；由恢复入口触发新世代。
+              faultKind = 'host';
+              log('WARN', 'host.fault.preserve_page', { generation, stage: fault.stage });
+              void promptHostRecovery?.();
+            } else {
+              showStartupFault('host', fault.stage, fault.code, fault.diagnosticId);
+            }
           },
           onNotice: (notice) => {
             log('INFO', 'host.notice', {
@@ -217,11 +262,17 @@ function runPrimary(): void {
         },
       });
       host = session;
-      windows.showLoading();
+      if (!windows.isAppLoaded()) windows.showLoading();
       await session.start();
-      if (host !== session || quitting || session.state !== 'ready') return;
+      if (host !== session || quitting || session.state !== 'ready') {
+        proxy?.dispose();
+        return;
+      }
+      hostProxy = proxy;
       windows.showApp();
     } catch (error) {
+      proxy?.dispose();
+      if (hostProxy === proxy) hostProxy = undefined;
       if (quitting) return;
       if (session !== undefined && host !== session) return;
       const fault: { stage: string; code: string; diagnosticId: string } = isHostFault(error)
@@ -232,7 +283,19 @@ function runPrimary(): void {
         code: fault.code,
         diagnosticId: fault.diagnosticId,
       });
-      showStartupFault('host', fault.stage, fault.code, fault.diagnosticId);
+      if (windows?.isAppLoaded()) {
+        faultKind = 'host';
+        log('ERROR', 'host.restart.failed', {
+          stage: fault.stage,
+          code: fault.code,
+          diagnosticId: fault.diagnosticId,
+        });
+        setTimeout(() => {
+          if (!quitting) void promptHostRecovery?.();
+        }, 0);
+      } else {
+        showStartupFault('host', fault.stage, fault.code, fault.diagnosticId);
+      }
     } finally {
       hostStarting = false;
     }
@@ -241,6 +304,8 @@ function runPrimary(): void {
   const quitApplication = (): void => {
     if (quitTask) return;
     quitting = true;
+    hostProxy?.dispose();
+    hostProxy = undefined;
     quitTask = (async () => {
       const current = host;
       try {
@@ -292,11 +357,45 @@ function runPrimary(): void {
       await retireHost();
       if (quitting) return;
       faultKind = null;
-      windows?.showLoading();
+      if (!loadAppAssets()) {
+        log('ERROR', 'pages.assets.retry.failed', { code: 'PAGE_RESOURCES_INVALID' });
+        showStartupFault('paths', 'pages', 'PAGE_RESOURCES_INVALID', createDiagnosticId());
+        return;
+      }
       await startHost();
     } finally {
       retrying = false;
     }
+  };
+
+  promptHostRecovery = async (): Promise<void> => {
+    if (quitting || retrying) return;
+    const options = {
+      type: 'warning' as const,
+      title: APP_DISPLAY_NAME,
+      message: '桌面服务已中断',
+      detail: '当前页面与未保存内容会保留。重试会重新启动本机服务并重新建立连接。',
+      buttons: ['重试', '退出'],
+      defaultId: 0,
+      cancelId: 1,
+      noLink: true,
+    };
+    const parent = BrowserWindow.getFocusedWindow();
+    let response = 1;
+    try {
+      const result = parent
+        ? await dialog.showMessageBox(parent, options)
+        : await dialog.showMessageBox(options);
+      response = result.response;
+    } catch {
+      return;
+    }
+    if (quitting) return;
+    if (response === 0) {
+      await retryStartup();
+      return;
+    }
+    app.quit();
   };
 
   const handleFaultAction = async (action: FaultAction): Promise<void> => {
@@ -354,11 +453,29 @@ function runPrimary(): void {
       try {
         applyTheme();
         installApplicationMenu();
-        configureSessionSecurity(session.defaultSession);
+        configureSessionSecurity(session.defaultSession, {
+          onBlockedDownload: (scheme) => log('WARN', 'download.blocked', { scheme }),
+        });
+        registerAppProtocol(session.defaultSession.protocol, (request) => {
+          if (!appHandler) {
+            return Promise.resolve(
+              new Response('App resources unavailable', {
+                status: 500,
+                headers: {
+                  'content-type': 'text/plain; charset=utf-8',
+                  'cache-control': 'no-store',
+                  'x-content-type-options': 'nosniff',
+                },
+              }),
+            );
+          }
+          return appHandler(request);
+        });
         windows = new WindowManager({
           table,
           preloadPath,
           resources,
+          appUrl: APP_URL,
           logDirectory: paths.logsDir,
           log,
         });
@@ -387,6 +504,11 @@ function runPrimary(): void {
           const code = config.code ?? 'CONFIG_CORRUPT';
           log('ERROR', 'config.corrupt', { code });
           showStartupFault('config', 'config', code, createDiagnosticId());
+          return;
+        }
+        if (!webAssets || !appHandler) {
+          log('ERROR', 'pages.assets.missing', { code: 'PAGE_RESOURCES_INVALID' });
+          showStartupFault('paths', 'pages', 'PAGE_RESOURCES_INVALID', createDiagnosticId());
           return;
         }
         void startHost();

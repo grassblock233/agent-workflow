@@ -1,5 +1,5 @@
 import express, { type Request, type Response, type NextFunction } from 'express';
-import { randomBytes } from 'node:crypto';
+import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { readdirSync, realpathSync } from 'node:fs';
@@ -15,12 +15,52 @@ function numeric(value: unknown, fallback = 0) {
   return n;
 }
 
-export function createHttp(service: Service) {
+/** 主进程代理使用的内部鉴权头；页面、preload 与普通 Web 客户端不持有它。 */
+export const BRIDGE_TOKEN_HEADER = 'x-weave-desktop-token';
+export type HttpAuthMode = 'web' | 'bridge';
+export type HttpOptions = {
+  auth?: HttpAuthMode;
+  credential?: string;
+};
+
+const CREDENTIAL_PATTERN = /^[0-9a-f]{64}$/;
+
+/**
+ * 比较凭证摘要，避免按前缀耗时泄露长度或内容。调用方仍须先校验模式与凭证格式。
+ */
+function credentialMatches(provided: string | undefined, expected: string): boolean {
+  if (typeof provided !== 'string' || provided.length === 0) return false;
+  const actual = createHash('sha256').update(provided).digest();
+  const wanted = createHash('sha256').update(expected).digest();
+  return timingSafeEqual(actual, wanted);
+}
+
+export function createHttp(service: Service, options: HttpOptions = {}) {
+  const auth = options.auth ?? 'web';
+  if (auth !== 'web' && auth !== 'bridge') throw Error('INVALID_AUTH_MODE');
+  let bridgeCredential: string | undefined;
+  if (auth === 'bridge') {
+    if (typeof options.credential !== 'string' || options.credential.length === 0)
+      throw Error('AUTH_BRIDGE_CREDENTIAL_REQUIRED');
+    if (!CREDENTIAL_PATTERN.test(options.credential))
+      throw Error('AUTH_BRIDGE_CREDENTIAL_INVALID');
+    bridgeCredential = options.credential;
+  }
   const app = express(),
     api = express.Router();
   const cookie = randomBytes(32).toString('hex'),
     csrf = randomBytes(32).toString('hex');
   app.disable('x-powered-by');
+  if (auth === 'bridge') {
+    // 必须在来源检查、JSON 解析与 session 之前统一校验；普通 Web 模式不注册该分支。
+    app.use((req, res, next) => {
+      if (!credentialMatches(req.get(BRIDGE_TOKEN_HEADER), bridgeCredential!)) {
+        res.status(403).json({ code: 'BRIDGE_AUTH_REQUIRED' });
+        return;
+      }
+      next();
+    });
+  }
   app.use((req, res, next) => {
     const host = req.headers.host;
     const origin = req.headers.origin;

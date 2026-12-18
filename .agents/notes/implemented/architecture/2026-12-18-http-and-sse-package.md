@@ -10,7 +10,7 @@ Status: implemented
 
 建立 `@weave/http`，由它组成 Express 应用、中间件、REST 路由与 SSE 连接传输；Core 保留查询、命令、错误分类与持久事件源。
 
-- `@weave/http` 提供 `createHttp(service)`，持有 `http.ts`、`project-http.ts`、`repository-http.ts` 与 SSE 传输。它只依赖 `@weave/core` 与 Express，不导入 DAO、Runtime 或运行状态类型。Server 提供无副作用的服务工厂，按显式配置装配并监听端口；Web 入口负责挂载 Vite 或静态页面并处理进程信号，边界见[Server 工厂](2026-12-19-server-factory.md)。
+- `@weave/http` 提供 `createHttp(service, options)`，持有 `http.ts`、`project-http.ts`、`repository-http.ts` 与 SSE 传输。它只依赖 `@weave/core` 与 Express，不导入 DAO、Runtime 或运行状态类型。Server 提供无副作用的服务工厂，按显式配置装配并监听端口；Web 入口负责挂载 Vite 或静态页面并处理进程信号，边界见[Server 工厂](2026-12-19-server-factory.md)。`options` 的 `auth: 'bridge'` 与 `credential` 在来源、JSON 与 session 之前校验桌面凭证头；普通 Web 模式忽略该头，原有来源、会话与 CSRF 规则不变，取舍见[桌面通信决策](2026-12-19-desktop-transport-bridge.md)。
 - HTTP 只解析路径、查询参数、请求体与响应头，并调用 Core 提供的入口。工程与仓库路由、旧版命令路由的挂载顺序、来源与会话校验、4 MB JSON 限制、CSRF、`Cache-Control`、预览安全头与下载文件名保持不变。
 - Core 的新查询入口为 `toolCatalog`、`nodeCatalog`、`resourceCollections`、`resourceRows`、`resourceItem`、`runSummaries`、`artifacts`、`specifications` 与 `specification`。旧版命令的构造仍由 HTTP 完成：HTTP 生成 `command`、`target`、请求键与原始载荷，交给 `Service.legacyCommand`；回执查询、事务内业务执行、owner 绑定、回滚、提交后动作和 Git 补证探测留在 Core。
 - 错误分类由 Core 的 `describeError` 提供，返回脱敏后的 `status`、`code`、`message` 与冲突的 `currentVersion`；HTTP 错误中间件只负责发送。`Command` 类型由 Core 导出给仓库路由使用，HTTP 不再依赖 DAO 类型。
@@ -36,4 +36,4 @@ Core 可以在没有 Express 的进程中创建、恢复、执行和关闭；本
 
 ## Testing
 
-[HTTP 传输测试](../../../../packages/http/tests/events.test.ts)覆盖补读超过一页、无效游标、瞬时缺口、持久队列溢出与慢连接隔离；[事件源测试](../../../../packages/core/tests/events.test.ts)覆盖监听、取消订阅、关闭通知、高水位与分页；[服务集成](../../../../tests/integration/service.test.ts)、[工程集成](../../../../tests/integration/projects.test.ts)、[库集成](../../../../tests/integration/library.test.ts)与[浏览器回归](../../../../tests/e2e/README.md)覆盖会话、路由顺序、回执重放、运行快照与 SSE。包边界由[包边界测试](../../../../tests/integration/package-boundaries.test.ts)约束。
+[HTTP 传输测试](../../../../packages/http/tests/events.test.ts)覆盖补读超过一页、无效游标、瞬时缺口、持久队列溢出与慢连接隔离；[服务工厂测试](../../../../apps/server/tests/factory.test.ts)覆盖 `bridge` 凭证、会话/CSRF 与 Web 忽略凭证头；[事件源测试](../../../../packages/core/tests/events.test.ts)覆盖监听、取消订阅、关闭通知、高水位与分页；[服务集成](../../../../tests/integration/service.test.ts)、[工程集成](../../../../tests/integration/projects.test.ts)、[库集成](../../../../tests/integration/library.test.ts)与[浏览器回归](../../../../tests/e2e/README.md)覆盖会话、路由顺序、回执重放、运行快照与 SSE。包边界由[包边界测试](../../../../tests/integration/package-boundaries.test.ts)约束。

@@ -153,8 +153,11 @@ flowchart TD
 flowchart LR
     Menu["Linux 应用菜单"] --> Main["Electron 主进程 · 单实例、窗口表、故障页"]
     Main -->|"contextBridge 限量方法"| Preload["预加载脚本"]
-    Preload --> Pages["本地页面 · 加载/故障/骨架"]
-    Main <-->|"私有 IPC · 控制协议"| Host["桌面 Host · Electron Node 模式"]
+    Preload --> Pages["固定来源页面 · weave-app://app/"]
+    Main -->|"协议静态资源"| Pages
+    Pages -->|"同源 /api/v1/ 请求"| Main
+    Main --> Local["本地加载页与故障页"]
+    Main <-->|"私有 IPC · 控制协议与 init 凭证"| Host["桌面 Host · 桥接鉴权、Electron Node 模式"]
     Host --> Factory["@weave/server/factory"]
     Factory --> Core["core · 应用服务"]
     Core --> Projects["projects · 工程管理与跨进程锁"]
@@ -169,4 +172,6 @@ flowchart LR
 
 桌面主进程在 `src/main/`，预加载在 `src/preload/`，Host 在 `src/host/`，共享协议与脱敏日志在 `src/shared/`。主进程与预加载由 esbuild 打成仅保留 Electron 外部依赖的 CJS；Host 打成 ESM 并随包携带 Web 构建、模板、页面、图标、许可证与资源清单。打包只生成 linux amd64 DEB，输出到独立的 `release/desktop`，不覆盖根 `dist`；构建入口与允许清单见[桌面构建决策](../../.agents/notes/implemented/process/2026-12-19-desktop-build-and-deb.md)，Host 运行时与 XDG 边界见[桌面 Host 决策](../../.agents/notes/implemented/architecture/2026-12-19-desktop-host-runtime-and-xdg.md)。
 
-桌面 Host 当前经工厂以 `auth: 'web'` 启动，只提供 API；固定页面来源、桌面凭证校验、会话代理、SSE 与下载由 T03 接入。主进程与 Host 的内部就绪检查暂时使用本机回环 Web 会话读取恢复摘要，不改变 [HTTP 包](../../packages/http/README.md) 的来源、会话与 CSRF 规则。桌面与 Web 打开同一工程目录时的写入互斥继续由 [工程目录模型](../../.agents/notes/implemented/architecture/2026-12-17-project-directory-model.md) 与[工程锁协议](../../.agents/notes/implemented/architecture/2026-12-19-project-lease-protocol.md) 约束，不依赖 XDG 目录或 Electron 单实例锁。
+桌面页面固定由主进程注册的 `weave-app://app/` 提供：静态资源只从随包资源清单读取，`/api/v1/` 请求由主进程代理到本次 Host。代理只在私有内存中持有该代 Host 的会话 Cookie，向页面只返回 CSRF，并按允许列表转发方法、路径、查询、请求体、CSRF、幂等键与 `Last-Event-ID`，清除页面传入的 Cookie、授权头、代理头与逐跳头；SSE 与下载保持流式，重定向不自动跟随。主机停止、重启或换代时，旧代会话与在途连接立即失效，页面保留内存草稿并由恢复入口重新建立连接；具体规则见[桌面应用](../../apps/desktop/README.md#通信与代理)。
+
+桌面 Host 经工厂以 `auth: 'bridge'` 启动，每次启动由主进程经私有 IPC 下发 32 字节随机凭证，Host 在来源检查、JSON 解析与 session 之前校验内部凭证头；普通 Web 实例不接受该头作为认证替代，原有来源、会话与 CSRF 规则不变。主进程与 Host 的内部就绪检查也通过凭证访问 `/api/v1/session` 与 `/api/v1/projects/recovery`。桌面与 Web 打开同一工程目录时的写入互斥继续由 [工程目录模型](../../.agents/notes/implemented/architecture/2026-12-17-project-directory-model.md) 与[工程锁协议](../../.agents/notes/implemented/architecture/2026-12-19-project-lease-protocol.md) 约束，不依赖 XDG 目录或 Electron 单实例锁。桥接鉴权、固定来源与代理的取舍见[桌面通信决策](../../.agents/notes/implemented/architecture/2026-12-19-desktop-transport-bridge.md)。

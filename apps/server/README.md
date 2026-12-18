@@ -19,9 +19,10 @@
 | `limits` | `active`、`nodes`、`models` 并发上限，省略时使用 Core 默认值。 |
 | `listen` | `{ host, port }` 监听地址。 |
 | `web` | `{ static }` 提供静态目录与 SPA 回退；`{ mount(app, http) }` 在 API 之后注入页面中间件，可返回关闭函数。省略时只提供 API。 |
-| `auth` | 鉴权模式，默认 `web`；`bridge` 为桌面 Host 预留，当前抛出 `AUTH_BRIDGE_UNIMPLEMENTED`。 |
+| `auth` | 鉴权模式，默认 `web`；`bridge` 用于桌面 Host，要求同时提供 64 位十六进制的 `credential`。 |
+| `credential` | `auth: 'bridge'` 时由主进程经私有 IPC 传入的 32 字节随机凭证；缺失或格式非法时工厂在创建数据库与 Service 前拒绝。 |
 
-鉴权模式只决定工厂后续如何接入桌面入口，不改动 HTTP 包的来源、会话与 CSRF 校验。`web` 沿用现有本机会话流程；`bridge` 的凭证校验尚未实现。
+`web` 沿用现有本机会话流程，并忽略桌面凭证头。`bridge` 要求请求先通过内部凭证头（`x-weave-desktop-token`）的常量时间校验，再进入来源检查、JSON 解析、会话与 CSRF 校验；缺少或错误凭证返回 `403` 与 `BRIDGE_AUTH_REQUIRED`，且不建立会话。桌面 Host 与主进程内部就绪检查由[桌面应用](../../apps/desktop/README.md#通信与代理)使用该模式；来源、会话与 CSRF 规则仍由 [@weave/http](../../packages/http/README.md#使用本包)维护。
 
 ## 配置
 

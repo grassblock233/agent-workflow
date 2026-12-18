@@ -70,11 +70,11 @@ async function withHost(executable, entry, generation, paths, templates) {
         envSource: process.env,
       }),
     verifyReady: async (ready) => {
-      await openHostSession(ready.address, 3000);
+      await openHostSession(ready.address, credential, { timeoutMs: 3000 });
     },
   });
   const ready = await session.start();
-  await openHostSession(ready.address, 3000);
+  await openHostSession(ready.address, credential, { timeoutMs: 3000 });
   const prepared = await session.prepareStop();
   await session.stop(prepared.token);
   return ready;

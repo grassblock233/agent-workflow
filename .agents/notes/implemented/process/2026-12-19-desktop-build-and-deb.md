@@ -13,7 +13,7 @@ Status: implemented
 - [打包脚本](../../../../apps/desktop/scripts/package.mjs)提示检查 `.desktop-build/resources` 清单后，以 `.desktop-build` 为应用目录调用 electron-builder，只生成 linux deb x64，输出到 `release/desktop`。`electronDist` 指向根 `node_modules/electron/dist` 中已验证的 Electron 解包目录；`files` 只允许 main、preload 与 package.json，并使用 `!node_modules/**` 排除工作区依赖收集；`extraResources` 把资源放到应用 `resources/`。`desktop:pack` 生成 `linux-unpacked` 供无源码验证；`desktop:deb` 生成 `weave-desktop_<version>_amd64.deb` 与同名 `.sha256`，并在 `dpkg-deb` 可用时检查包元数据和文件清单。脚本设置进程 umask 为 022，并在构建阶段归一化权限。
 - 应用显示名为“织序 Weave”，包名与可执行文件名为 `weave-desktop`，`appId` 与 `desktopName` 为反向域名 `com.weave.app`。暂存的 `package.json` 写入 `desktopName`，配置启用 `linux.syncDesktopName`，使 Electron 的 app_id/WM_CLASS、`/usr/share/applications/com.weave.app.desktop` 与桌面条目 `StartupWMClass` 一致；安装目录由 electron-builder 按 ASCII 产品名落到 `/opt/weave-desktop`。图标、许可证、第三方声明与资源清单随包进入 `resources/`。
 - 开发入口 `desktop:dev` 在仓库 `.desktop-dev` 下设置隔离的四个 XDG 根，并设置 `WEAVE_DESKTOP_DEV=1` 使用独立的开发桌面标识，不读取正式用户数据；它不用于替代发布安装验证。electron-builder 生成的默认控制脚本只做系统集成、桌面条目与图标数据库更新、沙箱辅助程序权限检查及 AppArmor 配置，不创建或改写用户 XDG 目录。根命令转发到这些脚本，现有 `check`、`test`、`dev`、`build` 与 `start` 保持原入口。
-- 桌面 Host 的运行时选择、XDG 目录与 `auth: 'web'` 边界见[桌面 Host 运行时与 XDG](../architecture/2026-12-19-desktop-host-runtime-and-xdg.md)；本决策覆盖构建产物与安装包格式。
+- 桌面 Host 的运行时选择、XDG 目录与进程边界见[桌面 Host 运行时与 XDG](../architecture/2026-12-19-desktop-host-runtime-and-xdg.md)，桥接鉴权与协议代理见[桌面通信决策](../architecture/2026-12-19-desktop-transport-bridge.md)；本决策覆盖构建产物与安装包格式。
 
 ## Alternatives considered
 

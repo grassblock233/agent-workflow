@@ -27,7 +27,7 @@ npm start
 
 ## 桌面版
 
-Linux x86_64 桌面版复用同一套工作台构建产物和 Server 服务工厂，通过 Electron 主进程与随包 Host 启动，使用独立的 XDG 配置、数据、状态和缓存目录，不读取 Web 的 `.env`、数据库或供应商密钥。初次安装或开发前在仓库根执行 `npm ci` 安装锁定的 Electron、electron-builder 与 esbuild；`npm run desktop:build` 执行类型检查、Web 构建并生成 `apps/desktop/.desktop-build`，`npm run desktop:dev` 在仓库内隔离目录启动开发实例，`npm run desktop:pack` 生成解包应用，`npm run desktop:deb` 在 `release/desktop` 生成 linux amd64 DEB 与 SHA-256，`npm run desktop:p0a` 在解包应用上验证 Electron Node 模式与 SQLite，`npm run test:desktop` 运行桌面测试。桌面入口当前只包含加载页、故障页与骨架页，业务页面、通信代理与多窗口流程随 T03 至 T07 接入。目录、安全边界与接入点见[桌面应用](apps/desktop/README.md)。
+Linux x86_64 桌面版复用同一套工作台构建产物和 Server 服务工厂，通过 Electron 主进程与随包 Host 启动，使用独立的 XDG 配置、数据、状态和缓存目录，不读取 Web 的 `.env`、数据库或供应商密钥。初次安装或开发前在仓库根执行 `npm ci` 安装锁定的 Electron、electron-builder 与 esbuild；`npm run desktop:build` 执行类型检查、Web 构建并生成 `apps/desktop/.desktop-build`，`npm run desktop:dev` 在仓库内隔离目录启动开发实例，`npm run desktop:pack` 生成解包应用，`npm run desktop:deb` 在 `release/desktop` 生成 linux amd64 DEB 与 SHA-256，`npm run desktop:p0a` 在解包应用上验证 Electron Node 模式与 SQLite，`npm run test:desktop` 运行桌面测试。桌面主窗口以固定来源 `weave-app://app/` 加载随包工作台并只通过主进程代理访问 API；Host 以独立凭证鉴权，主进程私有持有会话并代理 SSE 与下载。工程多窗口、桌面交互与后台退出随 T05 至 T07 接入。目录、通信约束、安全边界与接入点见[桌面应用](apps/desktop/README.md)。
 
 ## 工程入口
 

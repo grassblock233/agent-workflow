@@ -25,6 +25,8 @@ export type ServerConfig = {
   listen: ServerListen;
   web?: ServerWeb;
   auth?: AuthMode;
+  /** `auth: 'bridge'` 时由主进程经私有 IPC 传入的 32 字节随机凭证（64 位十六进制）。 */
+  credential?: string;
 };
 
 export type ServerHandle = {
@@ -33,11 +35,17 @@ export type ServerHandle = {
 };
 
 const loopback = new Set(['127.0.0.1', 'localhost', '::1']);
+const CREDENTIAL_PATTERN = /^[0-9a-f]{64}$/;
 
 function check(config: ServerConfig) {
-  if (config.auth !== undefined && config.auth !== 'web') {
-    if (config.auth === 'bridge') throw Error('AUTH_BRIDGE_UNIMPLEMENTED');
+  if (config.auth !== undefined && config.auth !== 'web' && config.auth !== 'bridge') {
     throw Error('INVALID_AUTH_MODE');
+  }
+  if (config.auth === 'bridge') {
+    if (typeof config.credential !== 'string' || config.credential.length === 0)
+      throw Error('AUTH_BRIDGE_CREDENTIAL_REQUIRED');
+    if (!CREDENTIAL_PATTERN.test(config.credential))
+      throw Error('AUTH_BRIDGE_CREDENTIAL_INVALID');
   }
   if (!config.listen || !loopback.has(config.listen.host)) throw Error('INVALID_LISTEN_HOST');
   if (
@@ -84,7 +92,10 @@ export async function startServer(config: ServerConfig): Promise<ServerHandle> {
     nodes: config.limits?.nodes,
     models: config.limits?.models,
   });
-  const app = createHttp(service);
+  const app = createHttp(service, {
+    auth: config.auth ?? 'web',
+    ...(config.auth === 'bridge' ? { credential: config.credential } : {}),
+  });
   const http = createHttpServer(app);
   let cleanup: WebCleanup | undefined;
   let closing: Promise<void> | undefined;

@@ -1,16 +1,36 @@
-import { Menu } from 'electron';
+import { Menu, protocol, type Protocol } from 'electron';
 import type { NoticeMessage } from '../shared/control';
+import { APP_PROTOCOL_HOST, APP_PROTOCOL_SCHEME } from './app-protocol';
 
-/** T03 注册受信页面协议时使用的固定来源标识。 */
-export const APP_PROTOCOL_SCHEME = 'weave-app';
-export const APP_PROTOCOL_HOST = 'app';
+export { APP_PROTOCOL_HOST, APP_PROTOCOL_SCHEME } from './app-protocol';
 
 /**
- * T03 接入：在受信会话中注册标准、安全、支持流式响应的 weave-app://app/ 协议，
- * 静态资源按随包清单读取，只有 /api/v1/ 路径代理到本次 Host。
+ * 固定应用来源必须作为标准、安全、支持 fetch 与流式响应的协议注册；
+ * 该调用只能在 app ready 之前执行一次。
  */
-export function registerAppProtocol(): boolean {
-  return false;
+export function registerAppScheme(): void {
+  protocol.registerSchemesAsPrivileged([
+    {
+      scheme: APP_PROTOCOL_SCHEME,
+      privileges: {
+        standard: true,
+        secure: true,
+        supportFetchAPI: true,
+        stream: true,
+      },
+    },
+  ]);
+}
+
+/**
+ * 在受信持久会话中注册协议处理器。静态资源按随包清单读取，
+ * 只有 /api/v1/ 路径交给当前 Host 代理。
+ */
+export function registerAppProtocol(
+  target: Protocol,
+  handler: (request: Request) => Promise<Response>,
+): void {
+  target.handle(APP_PROTOCOL_SCHEME, handler);
 }
 
 /** T06 接入自定义标题栏和菜单；骨架不保留 Electron 默认菜单。 */

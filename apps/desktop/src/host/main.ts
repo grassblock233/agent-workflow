@@ -197,9 +197,6 @@ function classifyStartupError(error: unknown): { code: string; stage: HostStage 
   if (message.includes('INCOMPATIBLE_DATABASE')) {
     return { code: 'DATABASE_INCOMPATIBLE', stage: 'recover' };
   }
-  if (message.includes('AUTH_BRIDGE_UNIMPLEMENTED')) {
-    return { code: 'AUTH_BRIDGE_UNIMPLEMENTED', stage: 'init' };
-  }
   if (code === 'EADDRINUSE' || code === 'EADDRNOTAVAIL') {
     return { code: 'LISTEN_FAILED', stage: 'listen' };
   }
@@ -364,8 +361,8 @@ async function initialize(message: InitMessage): Promise<void> {
         models: limits.models,
       },
       listen: { host: '127.0.0.1', port: 0 },
-      // T03 把这里的 web 会话切换为 bridge 凭证校验；T02 只验证随机回环端口与 API 可用性。
-      auth: 'web',
+      auth: 'bridge',
+      credential: message.credential,
     });
     if (stopping) {
       await handle.close().catch(() => undefined);
@@ -374,8 +371,12 @@ async function initialize(message: InitMessage): Promise<void> {
     server = handle;
     let pendingProjects: number | null = null;
     try {
-      const session = await openHostSession(handle.address, HOST_HTTP_TIMEOUT_MS);
-      pendingProjects = await readRecoveryPending(handle.address, session.cookie, HOST_HTTP_TIMEOUT_MS);
+      const session = await openHostSession(handle.address, message.credential, {
+        timeoutMs: HOST_HTTP_TIMEOUT_MS,
+      });
+      pendingProjects = await readRecoveryPending(handle.address, message.credential, session, {
+        timeoutMs: HOST_HTTP_TIMEOUT_MS,
+      });
     } catch {
       logEvent('WARN', 'host.recovery.unavailable', {});
     }
