@@ -81,7 +81,6 @@ const narrowQuery = '(max-width: 1100px)';
 const isNarrow = () => typeof window !== 'undefined' && window.matchMedia(narrowQuery).matches;
 
 const navItems = [
-  { view: 'workflow', label: '工作流', icon: 'diagram-3' },
   { view: 'models', label: '模型库', icon: 'cpu' },
   { view: 'agents', label: 'Agent 节点库', icon: 'person' },
   { view: 'modules', label: '模块库', icon: 'boxes' },
@@ -112,6 +111,7 @@ export default function ProjectShell({ projectId, workflowId, view, runId, onNav
   const [drawerOpen, setDrawer] = useState(false);
   const drawer = narrow && drawerOpen;
   const [sidebarCollapsed, setSidebarCollapsed] = useState(() => readPref('sidebar') === 'icons');
+  const [folderOpen, setFolderOpen] = useState(true);
   const [cardCollapsed, setCardCollapsed] = useState(() => {
     const saved = readPref('card');
     return saved ? saved === 'closed' : isNarrow();
@@ -626,11 +626,8 @@ export default function ProjectShell({ projectId, workflowId, view, runId, onNav
         ? (editorStates[guard.dirtyIds[0]]?.draft.name ?? '当前工作流')
         : '当前工作流';
 
-  const navActive = (item: (typeof navItems)[number]['view']) => {
-    if (item === 'workflow') return view === 'workflow' || view === 'run';
-    if (item === 'runs') return view === 'runs';
-    return view === item;
-  };
+  const showWorkflows = !iconsOnly && folderOpen;
+  const workflowView = view === 'workflow' || view === 'run';
 
   return (
     <div className="studio-shell">
@@ -660,68 +657,91 @@ export default function ProjectShell({ projectId, workflowId, view, runId, onNav
               织序 <small>WEAVE</small>
             </span>
           )}
-          {!narrow && (
-            <button
-              type="button"
-              className="studio-icon-btn studio-collapse"
-              aria-label={sidebarCollapsed ? '展开侧栏（图标加文字）' : '仅显示图标'}
-              title={sidebarCollapsed ? '展开侧栏' : '仅显示图标'}
-              onClick={toggleSidebar}
-            >
-              <Icon name={sidebarCollapsed ? 'chevron-right' : 'chevron-left'} size={14} />
-            </button>
-          )}
         </div>
-        <nav className="studio-nav">
-          {navItems.map((item) => (
-            <div className="studio-nav-group" key={item.view}>
+        {!narrow && (
+          <button
+            type="button"
+            className="studio-nav-item studio-collapse"
+            aria-label={iconsOnly ? '展开侧栏' : '收起侧栏'}
+            aria-expanded={!iconsOnly}
+            aria-controls="studio-navigation"
+            title={iconsOnly ? '展开侧栏' : '收起侧栏'}
+            onClick={toggleSidebar}
+          >
+            <Icon name={iconsOnly ? 'chevron-right' : 'chevron-left'} size={16} />
+            {!iconsOnly && <span className="studio-nav-label">收起侧栏</span>}
+          </button>
+        )}
+        <nav className="studio-nav" id="studio-navigation">
+          <button
+            type="button"
+            className="studio-nav-item"
+            aria-label="工作流文件夹"
+            aria-expanded={showWorkflows}
+            aria-controls={showWorkflows && project ? 'studio-workflows' : undefined}
+            aria-current={!showWorkflows && workflowView ? 'page' : undefined}
+            title={showWorkflows ? '收起工作流' : '展开工作流'}
+            onClick={() => {
+              if (iconsOnly) toggleSidebar();
+              setFolderOpen(!showWorkflows);
+            }}
+          >
+            <Icon name={showWorkflows ? 'folder2-open' : 'folder2'} size={16} />
+            {!iconsOnly && (
+              <>
+                <span className="studio-nav-label">工作流</span>
+                {project && <small className="studio-count">{project.workflows.length}</small>}
+                <span className="studio-folder-arrow">
+                  <Icon name={showWorkflows ? 'chevron-down' : 'chevron-right'} size={11} />
+                </span>
+              </>
+            )}
+          </button>
+          {showWorkflows && project && (
+            <div className="studio-workflow-list" id="studio-workflows">
+              {project.workflows.map((workflow) => {
+                const active = workflow.id === activeId && workflowView;
+                const open = openTabs.includes(workflow.id);
+                const name = editorStates[workflow.id]?.draft.name ?? workflow.value.name;
+                return (
+                  <button
+                    key={workflow.id}
+                    type="button"
+                    className={'studio-workflow-link' + (active ? ' is-active' : '')}
+                    aria-current={active ? 'page' : undefined}
+                    title={name}
+                    onClick={() => openWorkflow(workflow.id)}
+                  >
+                    <span className="studio-workflow-name">{name}</span>
+                    {dirtyFor(workflow.id) && (
+                      <span className="studio-dirty-dot" aria-label="有未保存的更改" />
+                    )}
+                    {!open && <Icon name="plus-lg" size={11} />}
+                  </button>
+                );
+              })}
               <button
                 type="button"
-                className="studio-nav-item"
-                aria-current={navActive(item.view) ? 'page' : undefined}
-                title={item.label}
-                onClick={() => (item.view === 'workflow' ? goWorkflow() : goPage(item.view))}
+                className="studio-workflow-link is-new"
+                onClick={(event) => handleNewWorkflow(event)}
               >
-                <Icon name={item.icon} size={16} />
-                {!iconsOnly && <span className="studio-nav-label">{item.label}</span>}
-                {!iconsOnly && item.view === 'workflow' && project && (
-                  <small className="studio-count">{project.workflows.length}</small>
-                )}
+                <Icon name="plus-lg" size={12} /> 新建工作流
               </button>
-              {item.view === 'workflow' && !iconsOnly && project && (
-                <div className="studio-workflow-list">
-                  {project.workflows.map((workflow) => {
-                    const active =
-                      workflow.id === activeId && (view === 'workflow' || view === 'run');
-                    const open = openTabs.includes(workflow.id);
-                    const name = editorStates[workflow.id]?.draft.name ?? workflow.value.name;
-                    return (
-                      <button
-                        key={workflow.id}
-                        type="button"
-                        className={'studio-workflow-link' + (active ? ' is-active' : '')}
-                        title={name}
-                        onClick={() => openWorkflow(workflow.id)}
-                      >
-                        <Icon name="diagram-3" size={12} />
-                        <span className="studio-workflow-name">{name}</span>
-                        {dirtyFor(workflow.id) && (
-                          <span className="studio-dirty-dot" aria-label="有未保存的更改" />
-                        )}
-                        {!open && <Icon name="plus-lg" size={11} />}
-                      </button>
-                    );
-                  })}
-                  <button
-                    type="button"
-                    className="studio-workflow-link is-new"
-                    onClick={(event) => handleNewWorkflow(event)}
-                  >
-                    <Icon name="plus-lg" size={12} /> 新建工作流
-                  </button>
-                </div>
-              )}
             </div>
+          )}
+          {navItems.map((item) => (
+            <button
+              key={item.view}
+              type="button"
+              className="studio-nav-item"
+              aria-label={iconsOnly ? item.label : undefined}
+              aria-current={view === item.view ? 'page' : undefined}
+              title={item.label}
+              onClick={() => goPage(item.view)}
+            >
+              <Icon name={item.icon} size={16} />
+              {!iconsOnly && <span className="studio-nav-label">{item.label}</span>}
+            </button>
           ))}
         </nav>
         <div className="studio-side-footer">

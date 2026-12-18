@@ -35,6 +35,7 @@ export type IconName =
   | 'diagram-3-fill'
   | 'folder-fill'
   | 'folder2'
+  | 'folder2-open'
   | 'file-earmark-text'
   | 'arrow-down'
   | 'folder-plus'

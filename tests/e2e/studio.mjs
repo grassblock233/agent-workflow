@@ -183,7 +183,7 @@ try {
     await page.getByText('你好，' + value + '！').waitFor();
   };
   await startRun('甲');
-  await nav('工作流').click();
+  await page.locator('.studio-workflow-link').filter({ hasText: '主流程' }).click();
   await page.locator('.studio-shell').waitFor();
   await page.locator('.studio-tab').filter({ hasText: '主流程' }).waitFor();
   await startRun('乙');
@@ -200,7 +200,7 @@ try {
   await page.getByText(/你好，[甲乙]！/).waitFor();
 
   // 节点与连线工具栏：复制、禁用、编辑、插入中转节点和断开均可撤销。
-  await nav('工作流').click();
+  await page.locator('.studio-workflow-link').filter({ hasText: '主流程' }).click();
   await page.locator('.studio-tab').filter({ hasText: '主流程' }).waitFor();
   assert.equal(await page.locator('.react-flow__node').count(), 3);
   assert.equal(await page.locator('.react-flow__edge').count(), 2);
@@ -321,10 +321,36 @@ try {
   assert.equal(await page.locator('.studio-workflow-link').count(), 3); // 主流程 + 旁路流程 + 新建链接
 
   // 侧栏、右侧卡片与底部面板可收起并恢复。
-  await page.getByRole('button', { name: '仅显示图标', exact: true }).click();
+  const sidebarIcons = () =>
+    page.locator('.studio-sidebar .proj-brand-mark, .studio-sidebar .studio-nav-item > i')
+      .evaluateAll((icons) => icons.map((icon) => {
+        const { x, y, width, height } = icon.getBoundingClientRect();
+        return [x + width / 2, y + height / 2];
+      }));
+  const folder = button('工作流文件夹');
+  const originalUrl = page.url();
+  const openIcons = await sidebarIcons();
+  assert.equal(await folder.getAttribute('aria-expanded'), 'true');
+  const newLink = await page.locator('.studio-workflow-link.is-new').boundingBox();
+  assert.ok((await nav('模型库').boundingBox()).y >= newLink.y + newLink.height);
+  await folder.click();
+  assert.equal(await folder.getAttribute('aria-expanded'), 'false');
+  assert.equal(await page.locator('.studio-workflow-link').count(), 0);
+  assert.equal(page.url(), originalUrl);
+  const expandedIcons = await sidebarIcons();
+  assert.deepEqual(expandedIcons.slice(0, 3), openIcons.slice(0, 3));
+  assert.ok(expandedIcons[3][1] < openIcons[3][1]);
+  assert.equal(expandedIcons.length, 9);
+  await button('收起侧栏').click();
   await page.locator('.studio-sidebar[data-collapsed="true"]').waitFor();
-  await page.getByRole('button', { name: '展开侧栏（图标加文字）', exact: true }).click();
+  assert.deepEqual(await sidebarIcons(), expandedIcons);
+  await button('展开侧栏').click();
   await page.locator('.studio-sidebar[data-collapsed="false"]').waitFor();
+  assert.deepEqual(await sidebarIcons(), expandedIcons);
+  await button('收起侧栏').click();
+  await folder.click();
+  assert.deepEqual(await sidebarIcons(), openIcons);
+  assert.equal(page.url(), originalUrl);
   await page.getByRole('button', { name: '收起卡片', exact: true }).click();
   await page.getByRole('button', { name: '展开右侧卡片', exact: true }).click();
   await page.locator('#studio-card').waitFor();
