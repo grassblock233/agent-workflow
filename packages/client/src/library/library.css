@@ -260,12 +260,11 @@
 }
 .lib-agent-meta > div {
   display: flex;
-  gap: 8px;
+  gap: 6px;
   min-width: 0;
 }
 .lib-agent-meta dt {
   flex: none;
-  width: 56px;
   color: var(--muted);
 }
 .lib-agent-meta dd {
