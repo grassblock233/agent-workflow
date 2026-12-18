@@ -7,6 +7,9 @@
     ".": "./src/index.ts"
   },
   "dependencies": {
-    "@weave/contracts": "1.0.0"
+    "@weave/agent-node": "1.0.0",
+    "@weave/contracts": "1.0.0",
+    "@weave/dao": "1.0.0",
+    "@weave/workflow": "1.0.0"
   }
 }

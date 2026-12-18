@@ -93,7 +93,7 @@ flowchart TD
 | [client](../../packages/client/README.md) | 欢迎页、工程外壳、画布、群聊、审批和交付 | 以 `import type` 引用 `@weave/contracts`，从 `@weave/workflow/graph` 复用纯图校验 |
 | [contracts](../../packages/contracts/README.md) | 客户端、Core 与拆出包共用的公开请求、响应和视图类型 | 只引用 workflow、agent-node、system-prompt、tool、llm-api 的类型 |
 | [core](../../packages/core/README.md) | 工程目录、HTTP、资源绑定、事件、调度、成员管理作用域与宿主适配器 | 下列包中的运行组件（含 tool-agent-manage） |
-| [projects](../../packages/projects/README.md) | `.weave/` 清单、版本化资源、运行镜像、工程模板与本机状态 | contracts |
+| [projects](../../packages/projects/README.md) | 工程生命周期、目录迁移、`.weave/` 资源与运行镜像、资源库、模板与本机状态 | contracts、dao、workflow、agent-node |
 | [workflow](../../packages/workflow/README.md) | 图定义、依赖、节点执行与存储接口 | 无 |
 | [workflow-modules](../../packages/workflow-modules/README.md) | 主持讨论、群聊、规格、任务计划、动态 Agent 执行和 Git 工作树 | workflow、agent-node、tool、tool-file |
 | [agent-node](../../packages/agent-node/README.md) | 实例、调用与模型步骤 | context、llm-api、system-prompt、tool |
@@ -123,4 +123,4 @@ flowchart TD
 
 工作台以工程目录组织工作流。`.weave/` 是工程清单、当前工作流与版本化角色、运行镜像的持久来源；本机 SQLite 保存目录授权、供应商模型和实时运行。启动工程运行时，[Core](../../packages/core/README.md#工程目录与工程-api) 把本机资源与工程文件合并成运行专用目录，交给同一套图引擎、Agent 和工具运行时。工程标识同时是本机工作区记录 ID，目录授权和“应用到当前分支”均按该标识检查工作区。设计取舍见[工程目录决策](../../.agents/notes/implemented/architecture/2026-12-17-project-directory-model.md)。
 
-工程创建、目录迁移、复制件检测与缺失依赖检查由 Core 的 `Projects` 负责，操作说明见[工程与欢迎页](../guides/projects.md)，界面见[工程工作台](../guides/workbench.md)。运行操作见[运行与交付](../guides/run-and-deliver.md)。
+工程创建、目录迁移、复制件检测与缺失依赖检查由 [@weave/projects](../../packages/projects/README.md) 的 `Projects` 负责，操作说明见[工程与欢迎页](../guides/projects.md)，界面见[工程工作台](../guides/workbench.md)。Core 注入目录授权、业务表单与模块元数据，并持有运行快照、轨迹与删除。运行操作见[运行与交付](../guides/run-and-deliver.md)。

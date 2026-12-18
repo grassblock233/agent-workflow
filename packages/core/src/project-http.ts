@@ -1,7 +1,5 @@
 import type { Request, Response, Router } from 'express';
 import type { Service } from './service';
-import { snapshot as projectSnapshot } from './projection';
-import type { Job } from './runtime';
 
 function numeric(value: unknown, fallback = 0) {
   const n = Number(value ?? fallback);
@@ -23,7 +21,7 @@ function text(value: unknown) {
  * endpoints remain the transport for live events and controls.
  */
 export function projectRoutes(api: Router, service: Service) {
-  const { projects, db } = service;
+  const { projects } = service;
   const send = (res: Response, body: unknown) => res.json(service.filter.clean(body));
 
   api.get('/project-templates', (_req, res) => send(res, projects.templatesSummary()));
@@ -225,15 +223,7 @@ export function projectRoutes(api: Router, service: Service) {
   api.get('/projects/:id/runs/:runId', (req: Request, res: Response) => {
     const projectId = String(req.params.id);
     const runId = String(req.params.runId);
-    projects.locate(projectId);
-    const row = db.load<Job>(runId);
-    if (row && row.snapshot.workspaceId === projectId) {
-      send(res, { ...service.snapshot(runId), live: true });
-      return;
-    }
-    const file = projects.readRun(projectId, runId);
-    if (!file) throw Error('RUN_NOT_FOUND');
-    send(res, { ...projectSnapshot(file.snapshot as Job), live: false });
+    send(res, service.projectRunView(projectId, runId));
   });
   api.get('/projects/:id/runs/:runId/trace', (req, res) => {
     const projectId = String(req.params.id);
@@ -243,28 +233,11 @@ export function projectRoutes(api: Router, service: Service) {
     const node = req.query.node ? String(req.query.node) : undefined;
     const invocation = req.query.invocation ? String(req.query.invocation) : undefined;
     const evidence = req.query.evidence ? String(req.query.evidence) : undefined;
-    projects.locate(projectId);
-    const row = db.load<Job>(runId);
-    if (row && row.snapshot.workspaceId === projectId) {
-      send(res, service.trace(runId, after, limit, node, invocation, evidence));
-      return;
-    }
-    const file = projects.readRun(projectId, runId);
-    if (!file) throw Error('RUN_NOT_FOUND');
-    send(res, projects.traceRun(file.snapshot as Job, after, limit, node, invocation, evidence));
+    send(res, service.projectRunTrace(projectId, runId, after, limit, node, invocation, evidence));
   });
   api.delete('/projects/:id/runs/:runId', (req, res) => {
     const projectId = String(req.params.id);
     const runId = String(req.params.runId);
-    projects.locate(projectId);
-    const row = db.load<Job>(runId);
-    if (row && row.snapshot.workspaceId === projectId) {
-      send(res, service.remove(runId, row.version));
-      return;
-    }
-    const file = projects.readRun(projectId, runId);
-    if (!file) throw Error('RUN_NOT_FOUND');
-    projects.removeRunFile(projectId, runId);
-    send(res, { id: runId, deleted: true });
+    send(res, service.removeProjectRun(projectId, runId));
   });
 }

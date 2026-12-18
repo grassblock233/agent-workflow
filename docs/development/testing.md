@@ -123,7 +123,7 @@ flowchart TD
 
 | 层 | 入口 | 核对内容 |
 | --- | --- | --- |
-| 工程目录 | [工程测试](../../packages/core/tests/projects.test.ts) | 模板复制隔离、真实路径与符号链接、复制件另存为、迁移回滚、只读目标、运行镜像与最近记录 |
+| 工程目录 | [工程包测试](../../packages/projects/tests/projects.test.ts) · [工程测试](../../packages/core/tests/projects.test.ts) | 模板复制隔离、真实路径与符号链接、复制件另存为、迁移回滚、只读目标、运行镜像与最近记录 |
 | 资源库 | [库测试](../../packages/core/tests/library.test.ts) | 作用域合并与引用归属、复制/发布/冲突、被引用删除与替换、模块列表、缺失依赖修复、连接测试分类与密钥隔离 |
 | 基础流程 | [流程集成](../../tests/integration/base-flow.test.ts) | 输入/模板/结果两次运行、草稿保存与运行前校验、文件附件授权、提问与确认重启后只消费一次 |
 | 基础节点 | [节点引擎](../../packages/workflow/tests/base-nodes.test.ts) · [客户端图](../../packages/client/tests/base-graph.test.ts) | 常量与连线优先级、分支跳过、合并不等待跳过分支、反馈上限、禁用节点、端口类型与分支连线规则 |

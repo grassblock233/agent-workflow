@@ -43,7 +43,7 @@ try {
 
 ## 工程目录与工程 API
 
-`Service` 在构造时创建 `Projects` 和 `LocalState`。`options.stateDir` 指定最近列表与凭据所在目录；省略时只在内存中保存，不写真实目录。`options.templates` 同时提供角色、内置工作流和 `templates/projects/` 下的工程模板。`Projects` 管理 `.weave/` 中的工程清单、当前工作流与版本化角色、运行镜像、模板复制和目录迁移；工程文件、模板与本机状态由 [@weave/projects](../projects/README.md) 提供，`LocalState` 管理 `recent.json` 与权限为 `0600` 的 `credentials.json`。工程文件格式与迁移规则见[工程与欢迎页](../../docs/guides/projects.md)。
+`Service` 在构造时创建 `Projects` 和 `LocalState`，二者由 [@weave/projects](../projects/README.md) 提供。`options.stateDir` 指定最近列表与凭据所在目录；省略时只在内存中保存，不写真实目录。`options.templates` 同时提供角色、内置工作流和 `templates/projects/` 下的工程模板。`Projects` 管理 `.weave/` 中的工程清单、当前工作流与版本化角色、运行镜像、模板复制和目录迁移；`LocalState` 管理 `recent.json` 与权限为 `0600` 的 `credentials.json`。运行快照、轨迹与删除由 `Service.projectRunView`、`projectRunTrace` 与 `removeProjectRun` 汇总实时记录和镜像文件。工程文件格式与迁移规则见[工程与欢迎页](../../docs/guides/projects.md)。
 
 每个工程以自身 ID 作为本机 `workspaces` 记录 ID，记录目录与工具授权。工程资源不进入 SQLite 资源表；`projects.catalog(projectId)` 把本机 providers、models、工作区、全局角色与工程文件中的工作流、角色合并成一次运行专用的目录，工程文件中的同 ID 资源优先。`startProject(projectId, {workflowId, version?, inputs, title?})` 在启动前用 `runInputs` 汇总顶层入口端口与 `input`、`file`、`directory` 节点，`prepareRun` 校验并注入本次输入节点值，`applyAttachments` 解析文件/目录路径并核对存在性、类型、读取权限与工作区授权，随后把核对后的真实路径写入运行副本和表单值，再以固定版本的图启动运行。原图和默认值不改；`startInputs` 保存表单实际值。`validateProject(projectId, graph, mode)` 在 `mode: 'run'` 时执行完整校验，在 `'draft'` 时允许缺少必填连接和不可达节点；保存工程工作流使用 draft，启动运行使用完整校验。
 

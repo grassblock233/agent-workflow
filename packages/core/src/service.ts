@@ -6,7 +6,7 @@ import { ok, type Finished } from '@weave/tool';
 import type { AgentDefinition } from '@weave/agent-node';
 import { Documents } from './documents';
 import type { Document, Ref } from '@weave/workflow-modules/shared';
-import { Database, Conflict } from '@weave/dao';
+import { Database, Conflict, type Versioned } from '@weave/dao';
 import {
   createWorkflow,
   executionEdges,
@@ -14,6 +14,7 @@ import {
   target as edgeTarget,
   endpoints,
   prepareRun,
+  runInputs,
   terminal,
   frames,
   slots,
@@ -31,7 +32,7 @@ import { invalidate, submit, choose, consume, type Answer } from '@weave/tool';
 import { WriteCoordinator } from '@weave/tool-file';
 import { redactor } from '@weave/log';
 import { createClient, message, validateModel, type Model } from '@weave/llm-api';
-import { Library, builtins, item, resolveModel } from './catalog';
+import { Library, builtins, defaultGrants, item, resolveModel } from './catalog';
 import {
   Runtime,
   Limiter,
@@ -48,10 +49,9 @@ import { canReconcile, summary, trace, snapshot } from './projection';
 import { Events } from './events';
 import { Repositories } from './repositories';
 import { install, business } from './templates';
-import { LocalState } from '@weave/projects';
-import { Projects } from './projects';
+import { LocalState, Projects, type BuiltinModule } from '@weave/projects';
 import { applyAttachments } from './attachments';
-import { checkWorkflowRecursion } from './calls';
+import { checkWorkflowRecursion, modulePortsOf } from './calls';
 import { promptPreview } from './tool-library';
 import type {
   Catalog,
@@ -267,7 +267,11 @@ export class Service {
           return this.load(id);
         } catch (error) {
           const file = this.projects?.readRunAnywhere(id);
-          if (file) return file.job;
+          if (file) {
+            const snapshot = file.snapshot as Partial<Job> | null;
+            if (snapshot && typeof snapshot === 'object' && snapshot.workspaceId === file.projectId)
+              return snapshot as Job;
+          }
           throw error;
         }
       },
@@ -286,12 +290,38 @@ export class Service {
       this.events.publish({ runId, type: 'artifact.changed', payload: {} }),
     );
     this.projects = new Projects({
-      library: this.library,
       db: this.db,
+      store: {
+        workspace: (id) => {
+          const row = this.db.resource<Workspace>('workspaces', id);
+          return row && !row.deleted ? row : undefined;
+        },
+        catalog: () => this.library.catalog(),
+        publishWorkspace: (value, id, expected) =>
+          this.library.publish('workspaces', value, id, expected) as Versioned<Workspace>,
+        publishAgentTemplate: (value, id, expected) =>
+          this.library.publish('agent-templates', value, id, expected) as Versioned<AgentDefinition>,
+        credentialAvailable: (providerId, provider) =>
+          !!this.library.credential(providerId, provider),
+      },
       local: this.local,
       templates: options.templates,
-      extensions: this.ext,
+      defaultGrants,
+      builtins,
       log: options.log,
+      form: (catalog, graph) => runInputs(graph, handlers(catalog, this.ext)),
+      builtinModules: () => {
+        const modules: Record<string, BuiltinModule> = {};
+        for (const [id, handler] of Object.entries(this.ext.modules?.() ?? {}))
+          modules[id] = {
+            ...(typeof handler.title === 'string' ? { title: handler.title } : {}),
+            version: handler.version,
+            ...(handler.form ? { form: handler.form } : {}),
+            ...(handler.ports ? { ports: handler.ports } : {}),
+          };
+        return modules;
+      },
+      modulePorts: (value) => modulePortsOf(value),
       hasClientFixture: () => !!options.client,
       validate: (projectId, graph, mode) => {
         this.validateProject(projectId, graph, mode);
@@ -378,7 +408,12 @@ export class Service {
       this.events.publish(result.event);
       this.options.log?.(event, { run: run.id, seq: job.seq, status: run.status });
       try {
-        this.projects.writeRun(next, savedSummary);
+        this.projects.writeRun(
+          next.workspaceId,
+          { id: next.run.id, createdAt: next.createdAt, updatedAt: next.updatedAt },
+          savedSummary,
+          next,
+        );
       } catch (error) {
         this.options.log?.('project.run.mirror_failed', {
           run: run.id,
@@ -593,27 +628,31 @@ export class Service {
       prepared,
     );
   }
-  private loadProjectRun(projectId: string, runId: string): { job: Job; version: number } {
+  private findProjectRun(
+    projectId: string,
+    runId: string,
+  ): { job: Job; version: number; live: boolean } | undefined {
     this.projects.locate(projectId);
     const row = this.db.load<Job>(runId);
-    let job: Job | undefined;
-    let version: number | undefined;
-    if (row && row.snapshot.workspaceId === projectId) {
-      job = row.snapshot;
-      version = row.version;
-    } else {
-      const file = this.projects.readRun(projectId, runId);
-      if (file && file.projectId === projectId) {
-        const snapshot = file.snapshot as Partial<Job> | null;
-        if (snapshot && typeof snapshot === 'object' && snapshot.workspaceId === projectId) {
-          job = snapshot as Job;
-          version = file.summary.version ?? job.version;
-        }
-      }
+    if (row && row.snapshot.workspaceId === projectId)
+      return { job: row.snapshot, version: row.version, live: true };
+    const file = this.projects.readRun(projectId, runId);
+    if (file && file.projectId === projectId) {
+      const snapshot = file.snapshot as Partial<Job> | null;
+      if (snapshot && typeof snapshot === 'object' && snapshot.workspaceId === projectId)
+        return {
+          job: snapshot as Job,
+          version: file.summary.version ?? (snapshot as Job).version,
+          live: false,
+        };
     }
-    if (!job) throw Error('RUN_NOT_FOUND');
-    if (job.format !== format) throw Error('INCOMPATIBLE_CHECKPOINT');
-    return { job, version: version ?? job.version };
+    return undefined;
+  }
+  private loadProjectRun(projectId: string, runId: string): { job: Job; version: number } {
+    const found = this.findProjectRun(projectId, runId);
+    if (!found) throw Error('RUN_NOT_FOUND');
+    if (found.job.format !== format) throw Error('INCOMPATIBLE_CHECKPOINT');
+    return { job: found.job, version: found.version };
   }
   private rerunOptions(input: unknown, needsVersion: boolean) {
     if (!input || typeof input !== 'object' || Array.isArray(input))
@@ -1386,6 +1425,54 @@ export class Service {
       next: after + entries.length,
     });
   }
+  /** Project run detail: live database snapshot first, otherwise the project mirror file. */
+  projectRunView(projectId: string, runId: string) {
+    const found = this.findProjectRun(projectId, runId);
+    if (!found) throw Error('RUN_NOT_FOUND');
+    return found.live
+      ? { ...this.snapshot(runId), live: true }
+      : { ...snapshot(found.job), live: false };
+  }
+  /** Trace of a live project run or a mirror-only historical run. */
+  projectRunTrace(
+    projectId: string,
+    runId: string,
+    after = 0,
+    limit = 100,
+    node?: string,
+    invocation?: string,
+    evidenceRef?: string,
+  ) {
+    const found = this.findProjectRun(projectId, runId);
+    if (!found) throw Error('RUN_NOT_FOUND');
+    if (found.live) return this.trace(runId, after, limit, node, invocation, evidenceRef);
+    const all = trace(found.job).filter(
+      (row) =>
+        (!node || row.nodeInvocationId === node) &&
+        (!evidenceRef ||
+          ((row.detail as Values)?.tools as Values[] | undefined)?.some(
+            (tool) => tool.evidenceRef === evidenceRef,
+          )) &&
+        (!invocation ||
+          row.id === invocation ||
+          (row.detail as Values)?.invocationId === invocation),
+    );
+    const entries = all.slice(after, after + limit);
+    return this.filter.clean({
+      entries,
+      more: after + entries.length < all.length,
+      next: after + entries.length,
+    });
+  }
+  removeProjectRun(projectId: string, runId: string) {
+    this.projects.locate(projectId);
+    const row = this.db.load<Job>(runId);
+    if (row && row.snapshot.workspaceId === projectId) return this.remove(runId, row.version);
+    const file = this.projects.readRun(projectId, runId);
+    if (!file) throw Error('RUN_NOT_FOUND');
+    this.projects.removeRunFile(projectId, runId);
+    return { id: runId, deleted: true };
+  }
   // A command can touch a live slot while an independent branch is awaiting I/O.
   // Restore the same objects on rollback so that those pending callbacks keep valid references.
   private change<T>(id: string, fn: (session: Session) => T) {
@@ -1555,15 +1642,9 @@ export class Service {
       throw Error('INVALID_RESOURCE');
     if (input.nodeInvocationId !== undefined && typeof input.nodeInvocationId !== 'string')
       throw Error('INVALID_REQUEST');
-    this.projects.locate(projectId);
-    const row = this.db.load<Job>(runId);
-    let job: Job | undefined;
-    if (row && row.snapshot.workspaceId === projectId) job = row.snapshot;
-    else {
-      const file = this.projects.readRun(projectId, runId);
-      if (file && file.projectId === projectId) job = file.snapshot as Job;
-    }
-    if (!job) throw Error('RUN_NOT_FOUND');
+    const found = this.findProjectRun(projectId, runId);
+    if (!found) throw Error('RUN_NOT_FOUND');
+    const job = found.job;
     const invocationId =
       typeof input.nodeInvocationId === 'string' ? input.nodeInvocationId.trim() : '';
     let graph: Graph;

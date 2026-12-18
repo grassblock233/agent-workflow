@@ -1,5 +1,5 @@
 ---
-description: "读写工程目录的清单、版本化资源、运行镜像、模板与本机状态。"
+description: "管理工程目录的清单、版本化资源、运行镜像、模板、本机状态与目录迁移。"
 kind: "package-reference"
 ---
 
@@ -7,26 +7,65 @@ kind: "package-reference"
 
 ## 概述
 
-`@weave/projects` 提供工程目录与本机状态的持久化原语：`.weave/` 清单、版本化资源文件、运行镜像、工程模板加载，以及 `recent.json` 与凭据文件。它只处理文件格式、目录校验与身份比对，不决定运行是否可以调度、事件是否发布或工具如何授权；这些由 [Core](../core/README.md) 及其他服务组件负责。工程目录与迁移规则见[工程与欢迎页](../../docs/guides/projects.md)。
+`@weave/projects` 管理工程目录与本机状态：`.weave/` 清单、版本化资源文件、运行镜像、工程模板加载、`recent.json` 与凭据文件，以及围绕这些数据的 `Projects` 生命周期、目录迁移、资源库命令、运行目录合并和缺失依赖检查。运行投影、调度与事务提交由 [Core](../core/README.md) 负责；本包不导入 Core、HTTP 或 Runtime，也不决定运行状态或发布事件。工程目录与迁移规则见[工程与欢迎页](../../docs/guides/projects.md)。
 
 ## 目录
 
 - [使用本包](#使用本包)
+- [Projects 依赖](#projects-依赖)
 - [文件格式与入口](#文件格式与入口)
-- [本机状态](#本机状态)
+- [本机状态与运行镜像](#本机状态与运行镜像)
 - [开发备注](#开发备注)
 
 ## 使用本包
 
 ```ts
-import { PROJECT_FORMAT, LocalState, tryManifestAt, weaveDir } from '@weave/projects';
+import { PROJECT_FORMAT, LocalState, Projects } from '@weave/projects';
+import { Database } from '@weave/dao';
 
-const state = new LocalState(); // 省略目录时仅保存在内存中
-state.touchRecent({ projectId: 'p1', path: '/tmp/example', name: '示例工程' });
-console.log(PROJECT_FORMAT, weaveDir('/tmp/example'), tryManifestAt('/tmp/example'));
+const db = new Database();
+const local = new LocalState();
+const projects = new Projects({
+  db,
+  store: {
+    workspace: (id) => {
+      const row = db.resource('workspaces', id);
+      return row && !row.deleted ? row : undefined;
+    },
+    catalog: () => ({ workspaces: [], providers: [], models: [], 'agent-templates': [], workflows: [] }),
+    publishWorkspace: (value, id, expected) => db.publish('workspaces', id, expected, value),
+    publishAgentTemplate: (value, id, expected) => db.publish('agent-templates', id, expected, value),
+    credentialAvailable: () => true,
+  },
+  local,
+  defaultGrants: { read_file: 'allow' },
+  builtins: ['read_file'],
+  form: () => [],
+  builtinModules: () => ({}),
+  modulePorts: () => undefined,
+  hasClientFixture: () => true,
+  validate: () => {},
+  workspacePolicyChanged: () => {},
+});
+console.log(PROJECT_FORMAT, projects.templatesSummary().length);
 ```
 
-包入口 [index.ts](src/index.ts) 导出格式常量、文件读写、模板加载与本机状态。跨包使用时只从 `@weave/projects` 导入。
+包入口 [index.ts](src/index.ts) 导出格式常量、文件读写、模板加载、`LocalState` 与 `Projects`。跨包使用时只从 `@weave/projects` 导入。
+
+## Projects 依赖
+
+`Projects` 通过构造参数接收窄接口，不持有整个 Service、Library 或处理器注册表：
+
+| 注入项 | 用途 |
+| --- | --- |
+| `db` | 只使用 DAO 的 `resource`、`list`、`publish`、`runs` 操作 |
+| `store` | 读取当前工作区与目录、发布工作区与全局角色模板、判断凭据是否可用 |
+| `defaultGrants`、`builtins` | 新建或恢复工作区时的默认授权，以及角色工具名校验 |
+| `form` | 工程工作流的运行表单，由 Core 复用当前处理器与扩展解析 |
+| `builtinModules`、`modulePorts` | 内置业务模块的标题、版本、表单与端口，模块公开端口推导 |
+| `validate`、`hasClientFixture`、`workspacePolicyChanged`、`log` | 草稿校验、凭据夹具判断、目录变更通知与诊断记录 |
+
+`Projects` 负责创建、打开、更新、复制件处理、目录迁移、版本化工作流/角色/模块、资源库导入发布与引用替换、运行目录合并、缺失依赖检查，以及运行镜像的读写与来源核验。运行快照、轨迹与删除由 Core 的 `Service.projectRunView`、`projectRunTrace` 与 `removeProjectRun` 提供；`Projects.readRunAnywhere` 只返回经清单、工作区、文件与快照标识核验的 `unknown` 快照，由 Core 校验后使用。
 
 ## 文件格式与入口
 
@@ -36,18 +75,21 @@ console.log(PROJECT_FORMAT, weaveDir('/tmp/example'), tryManifestAt('/tmp/exampl
 | [project-files.ts](src/project-files.ts) | 原子写入、清单与资源/运行镜像解析、目录定位与错误映射 |
 | [project-templates.ts](src/project-templates.ts) | 从 `<templates>/projects/*.json` 加载工程模板，解析内联或引用的角色与工作流 |
 | [local-state.ts](src/local-state.ts) | 最近工程列表与凭据文件；省略目录时仅保存在内存 |
+| [projects.ts](src/projects.ts) | 工程生命周期、目录迁移、资源与资源库、运行目录与缺失依赖 |
 
-工程清单使用 `weave.project/1`，版本化资源使用 `weave.resource/1`，运行镜像使用 `weave.run/1`，本机状态使用 `weave.local/1`。资源 ID 由 `safeId` 校验，写入通过临时文件改名完成。读取不完整的资源或运行文件时跳过该文件，其余条目仍可访问。
+工程清单使用 `weave.project/1`，版本化资源使用 `weave.resource/1`，运行镜像使用 `weave.run/1`，本机状态使用 `weave.local/1`。资源 ID 由 `safeId` 校验，写入通过临时文件改名完成。读取不完整的资源或运行文件时跳过该文件，其余条目仍可访问。版本化工作流只保留最新版本，角色与模块保留全部历史。
 
-## 本机状态
+## 本机状态与运行镜像
 
 `LocalState` 的目录包含 `recent.json` 与权限为 `0600` 的 `credentials.json`。最近列表只引用工程 ID 与路径；读取时以对应目录的工程清单核验 ID，缺失或 ID 不同的目录显示为不存在。删除最近记录只更新本机列表，不删除工程目录。凭据与工程文件分开保存，不进入 `.weave/`、模板或运行镜像。
+
+运行提交后，Core 把最新快照与摘要交给 `Projects.writeRun` 写入 `.weave/runs/<runId>.json`；写入失败只记录诊断，不中断运行。读取历史时优先使用实时数据库记录，镜像文件补充仅存在于目录中的运行；`readRunAnywhere` 遍历已知工作区并核验外部清单、工作区 ID、文件 ID 与快照中的工作区 ID。
 
 ## 开发备注
 
 <details>
 <summary>验证方式</summary>
 
-[文件测试](tests/project-files.test.ts)、[本机状态测试](tests/local-state.test.ts)与[模板测试](tests/project-templates.test.ts)使用临时目录，不接触真实工程或用户目录。可从仓库根目录执行 `node --import tsx --test packages/projects/tests/*.test.ts`。
+[文件测试](tests/project-files.test.ts)、[本机状态测试](tests/local-state.test.ts)、[模板测试](tests/project-templates.test.ts)与[工程管理测试](tests/projects.test.ts)使用临时目录与临时数据库，不依赖 Core、HTTP 或 Runtime。可从仓库根目录执行 `node --import tsx --test packages/projects/tests/*.test.ts`。
 
 </details>

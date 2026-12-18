@@ -10,7 +10,7 @@ Status: implemented
 
 受审文件读取不依赖 SSE。文件历史直接读取仓库接口，实时运行断线时暂停刷新。导出重试仍要求运行在本机数据库中且连接正常。
 
-- **文件历史交付回退**：[Projects.readRunAnywhere](../../../../packages/core/src/projects.ts)按运行 ID 遍历本机已知工作区，读取 `.weave/runs/<runId>.json`，并以工程目录清单为外部事实来源校验 `manifest.id`、工作区 ID、文件 `id/projectId` 与快照 `workspaceId`；缺失、失效、解析失败或伪造的跨工程文件被忽略。[Service](../../../../packages/core/src/service.ts) 构造仓库加载器时先查 SQLite，查不到再惰性回退到该查找；只有仓库/交付读取与应用使用回退，运行快照、控制、交互回答与恢复仍要求 SQLite 记录，避免文件历史运行被误认为可控制。
+- **文件历史交付回退**：[Projects.readRunAnywhere](../../../../packages/projects/src/projects.ts)按运行 ID 遍历本机已知工作区，读取 `.weave/runs/<runId>.json`，并以工程目录清单为外部事实来源校验 `manifest.id`、工作区 ID、文件 `id/projectId` 与快照 `workspaceId`；缺失、失效、解析失败或伪造的跨工程文件被忽略。[Service](../../../../packages/core/src/service.ts) 构造仓库加载器时先查 SQLite，查不到再惰性回退到该查找；只有仓库/交付读取与应用使用回退，运行快照、控制、交互回答与恢复仍要求 SQLite 记录，避免文件历史运行被误认为可控制。
 - **弹窗内改选重跑目标**：[RerunDialog](../../../../packages/client/src/run/RerunDialog.tsx)在预览后列出上游节点与根帧节点选择，可直接切换目标并重新预览；目标槽从根帧 `slots` 按节点解析，缺少根帧槽的条目标记禁用原因。切换保留单节点试跑勾选、清空未提交的输入与 JSON、用旧令牌使在途预览失效；`onTargetChange` 可选通知调用方，既有 `target` 与 `onStarted` 不变。预览后的新目标使用同一 `expectedVersion`，输入覆盖仍按后端语义合并。
 - **轨迹增量分页**：[useRunTrace](../../../../packages/client/src/run/useRunTrace.ts)改为按游标分页：首次取 100 条，`loadMore` 用服务端 `next` 作为 `after` 追加下一页，单页不超过服务端上限 500，直到 `more=false`；手动刷新、筛选变化与切换运行重置到第一页；实时刷新只重载已加载窗口并按 ID 去重，避免每次快照更新丢失分页进度。加载更多失败保留已加载记录并显示错误，页脚显示已加载数量与剩余状态。
 - 讨论组件通过必填的 `fetchTrace` 回调读取工程轨迹，文件历史与实时运行共用同一路径。

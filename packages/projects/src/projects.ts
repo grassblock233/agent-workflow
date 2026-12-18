@@ -4,9 +4,15 @@ import { join, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { validateAgentDefinition, type AgentDefinition } from '@weave/agent-node';
 import { Conflict, type Database, type Versioned } from '@weave/dao';
-import { endpoints, json, runInputs, terminal, type Graph, type Ports } from '@weave/workflow';
-import { builtins, defaultGrants, type Library } from './catalog';
-import { handlers, type Extensions } from './handlers';
+import {
+  endpoints,
+  json,
+  terminal,
+  type Graph,
+  type Ports,
+  type RunInput,
+  type Values,
+} from '@weave/workflow';
 import type {
   Catalog,
   LibraryAgent,
@@ -24,16 +30,16 @@ import type {
   ProjectOpen,
   ProjectRun,
   ProjectUpdate,
+  Provider,
   RecentProject,
   Resource,
   Summary,
   Workflow,
   Workspace,
-} from './public';
-import { PROJECT_FORMAT, RESOURCE_FORMAT, RUN_FORMAT } from './project-types';
-import type { Job } from './runtime';
-import { trace as projectTrace } from './projection';
-import { modulePortsOf } from './calls';
+} from '@weave/contracts';
+import { PROJECT_FORMAT, RESOURCE_FORMAT, RUN_FORMAT } from './format';
+import type { LocalState } from './local-state';
+import { ProjectTemplates, type ProjectTemplate } from './project-templates';
 import {
   atomicWrite,
   copyWeaveDirectory,
@@ -57,22 +63,47 @@ import {
   writeManifestFile,
   writeResourceFile,
   writeRunFile as writeRunFileAt,
-  ProjectTemplates,
-  type LocalState,
   type ProjectManifest,
   type ProjectResourceFile,
   type ProjectRunFile,
-  type ProjectTemplate,
   type ResourceKind,
-} from '@weave/projects';
+} from './project-files';
+
+/** The DAO operations Project files and workspace rows actually use. */
+export type ProjectDatabase = Pick<Database, 'resource' | 'list' | 'publish' | 'runs'>;
+
+/** Narrow view of the machine-level library: workspace rows, catalog, agent templates, credentials. */
+export type ProjectStore = {
+  workspace(projectId: string): Versioned<Workspace> | undefined;
+  catalog(): Catalog;
+  publishWorkspace(value: Workspace, id: string, expected: number): Versioned<Workspace>;
+  publishAgentTemplate(
+    value: AgentDefinition,
+    id: string,
+    expected: number,
+  ): Versioned<AgentDefinition>;
+  credentialAvailable(providerId: string, provider: Provider): boolean;
+};
+
+/** Built-in business module metadata needed to list modules and resolve form defaults. */
+export type BuiltinModule = {
+  title?: string;
+  version: number;
+  form?: Values;
+  ports?: (config: Values) => { inputs: Ports; outputs: Ports };
+};
 
 export type ProjectDeps = {
-  library: Library;
-  db: Database;
+  db: ProjectDatabase;
+  store: ProjectStore;
   local: LocalState;
   templates?: string;
-  extensions?: Extensions;
+  defaultGrants: Workspace['grants'];
+  builtins: readonly string[];
   log?: (event: string, fields: Record<string, string | number>) => void;
+  form: (catalog: Catalog, graph: Graph) => RunInput[];
+  builtinModules: () => Record<string, BuiltinModule>;
+  modulePorts: (value: unknown) => { inputs: Ports; outputs: Ports } | undefined;
   hasClientFixture: () => boolean;
   validate: (projectId: string, graph: Graph, mode?: 'run' | 'draft') => void;
   workspacePolicyChanged: (id: string) => void;
@@ -165,11 +196,9 @@ export class Projects {
 
   locate(projectId: string): { path: string; manifest: ProjectManifest } {
     const candidates: string[] = [];
-    try {
-      candidates.push(this.deps.library.current('workspaces', projectId).value.path);
-    } catch {
-      // A moved or copied project may only be discoverable through the recent list.
-    }
+    // A moved or copied project may only be discoverable through the recent list.
+    const workspace = this.deps.store.workspace(projectId);
+    if (workspace) candidates.push(workspace.value.path);
     const recent = this.deps.local.entry(projectId);
     if (recent) candidates.push(recent.path);
     for (const candidate of candidates) {
@@ -210,14 +239,9 @@ export class Projects {
   ): Versioned<Workspace> {
     const existing = this.deps.db.resource<Workspace>('workspaces', projectId);
     if (existing && !existing.deleted) return existing;
-    const value: Workspace = { name: manifest.name, path, grants: { ...defaultGrants } };
+    const value: Workspace = { name: manifest.name, path, grants: { ...this.deps.defaultGrants } };
     // A previously deleted workspace row must be revived with its recorded version.
-    return this.deps.library.publish(
-      'workspaces',
-      value,
-      projectId,
-      existing?.version ?? 0,
-    ) as Versioned<Workspace>;
+    return this.deps.store.publishWorkspace(value, projectId, existing?.version ?? 0);
   }
 
   private resources<T>(path: string, kind: ResourceKind): Resource<T>[] {
@@ -323,7 +347,11 @@ export class Projects {
     }
     let workspaceCreated = false;
     try {
-      this.deps.library.publish('workspaces', { name, path, grants: { ...defaultGrants } }, id, 0);
+      this.deps.store.publishWorkspace(
+        { name, path, grants: { ...this.deps.defaultGrants } },
+        id,
+        0,
+      );
       workspaceCreated = true;
       this.deps.local.touchRecent({
         projectId: id,
@@ -403,11 +431,8 @@ export class Projects {
     const candidates = new Set<string>();
     const recent = this.deps.local.entry(projectId);
     if (recent) candidates.add(recent.path);
-    try {
-      candidates.add(this.deps.library.current('workspaces', projectId).value.path);
-    } catch {
-      // The workspace row may already have been moved to this path.
-    }
+    const workspace = this.deps.store.workspace(projectId);
+    if (workspace) candidates.add(workspace.value.path);
     for (const candidate of candidates) {
       let real: string;
       try {
@@ -431,9 +456,8 @@ export class Projects {
     let workspaceCreated = false;
     try {
       writeManifestFile(path, next);
-      this.deps.library.publish(
-        'workspaces',
-        { name: next.name, path, grants: { ...defaultGrants } },
+      this.deps.store.publishWorkspace(
+        { name: next.name, path, grants: { ...this.deps.defaultGrants } },
         id,
         0,
       );
@@ -490,13 +514,12 @@ export class Projects {
           write: existing.value.write,
           name: manifest.name,
           path,
-          grants: { ...defaultGrants },
+          grants: { ...this.deps.defaultGrants },
         };
-        this.deps.library.publish('workspaces', value, manifest.id, existing.version);
+        this.deps.store.publishWorkspace(value, manifest.id, existing.version);
         moved = true;
       } else if (existing.value.path !== path || existing.value.name !== manifest.name) {
-        this.deps.library.publish(
-          'workspaces',
+        this.deps.store.publishWorkspace(
           { ...existing.value, name: manifest.name, path },
           manifest.id,
           existing.version,
@@ -540,8 +563,7 @@ export class Projects {
     const workspace = this.deps.db.resource<Workspace>('workspaces', projectId);
     if (workspace && !workspace.deleted && workspace.value.name !== next.name) {
       try {
-        this.deps.library.publish(
-          'workspaces',
+        this.deps.store.publishWorkspace(
           { ...workspace.value, name: next.name },
           projectId,
           workspace.version,
@@ -650,9 +672,9 @@ export class Projects {
         write: ws.value.write,
         name: manifest.name,
         path: to,
-        grants: { ...defaultGrants },
+        grants: { ...this.deps.defaultGrants },
       };
-      this.deps.library.publish('workspaces', value, projectId, ws.version);
+      this.deps.store.publishWorkspace(value, projectId, ws.version);
       workspaceUpdated = true;
       this.deps.local.touchRecent({
         projectId,
@@ -721,7 +743,7 @@ export class Projects {
 
   workflowForm(projectId: string, workflowId: string) {
     const workflow = this.resource<Workflow>(projectId, 'workflow', workflowId);
-    return runInputs(workflow.value.graph, handlers(this.catalog(projectId), this.deps.extensions ?? {}));
+    return this.deps.form(this.catalog(projectId), workflow.value.graph);
   }
 
   agents(projectId: string): Resource<AgentDefinition>[] {
@@ -1060,12 +1082,7 @@ export class Projects {
       if (typeof input.name !== 'string' || !input.name.trim()) throw Error('INVALID_RESOURCE');
       value.name = input.name.trim();
     }
-    const published = this.deps.library.publish(
-      'agent-templates',
-      value,
-      globalId,
-      expected,
-    ) as unknown as Versioned<AgentDefinition>;
+    const published = this.deps.store.publishAgentTemplate(value, globalId, expected);
     return { id: published.id, version: published.version, value: published.value };
   }
 
@@ -1147,7 +1164,7 @@ export class Projects {
     const modules: LibraryModule[] = [];
     const addProject = (file: ProjectResourceFile<ProjectModule>) => {
       const latest = latestVersion(file);
-      const ports = modulePortsOf(latest.value);
+      const ports = this.deps.modulePorts(latest.value);
       modules.push({
         id: file.id,
         name: typeof latest.value?.name === 'string' && latest.value.name ? latest.value.name : file.id,
@@ -1159,14 +1176,7 @@ export class Projects {
         references: references.get(file.id) ?? [],
       });
     };
-    for (const [id, handler] of Object.entries(this.deps.extensions?.modules?.() ?? {}) as [
-      string,
-      {
-        title?: string;
-        version: number;
-        ports?: (config: Record<string, unknown>) => { inputs: Ports; outputs: Ports };
-      },
-    ][]) {
+    for (const [id, handler] of Object.entries(this.deps.builtinModules())) {
       const project = projectById.get(id);
       let ports: { inputs: Ports; outputs: Ports } | undefined;
       try {
@@ -1358,7 +1368,8 @@ export class Projects {
       const list = raw[key];
       if (
         list != null &&
-        (!Array.isArray(list) || list.some((name) => typeof name !== 'string' || !builtins.includes(name)))
+        (!Array.isArray(list) ||
+          list.some((name) => typeof name !== 'string' || !this.deps.builtins.includes(name)))
       )
         throw Error('INVALID_AGENT_TEMPLATE');
     }
@@ -1408,7 +1419,7 @@ export class Projects {
   /** Merge machine-level resources with project files; project resources win on equal IDs. */
   catalog(projectId: string): Catalog {
     const { path, manifest } = this.locate(projectId);
-    const base = this.deps.library.catalog();
+    const base = this.deps.store.catalog();
     const workflows = this.resources<Workflow>(path, 'workflow');
     const moduleHistory = this.resourceHistory<ProjectModule>(path, 'module');
     const agentFiles = listResourceFiles<AgentDefinition>(path, 'agent');
@@ -1445,14 +1456,14 @@ export class Projects {
       keys.add(key);
       out.push({ kind, id, reason });
     };
-    const base = this.deps.library.catalog();
+    const base = this.deps.store.catalog();
     const models = new Map(base.models.map((row) => [row.id, row]));
     const providers = new Map(base.providers.map((row) => [row.id, row]));
     const libraryAgents = new Map(base['agent-templates'].map((row) => [row.id, row]));
     const projectsAgents = new Map(
       listResourceFiles<AgentDefinition>(path, 'agent').map((file) => [file.id, file]),
     );
-    const moduleHandlers = this.deps.extensions?.modules?.() ?? {};
+    const moduleHandlers = this.deps.builtinModules();
     const referenced: { id: string; version?: number }[] = [];
     const moduleReferenced: string[] = [];
     const inlineRoles: { id: string; value: AgentDefinition }[] = [];
@@ -1565,7 +1576,10 @@ export class Projects {
         add('model', modelId, `PROVIDER_NOT_FOUND ${roleId}`);
         return;
       }
-      if (!this.deps.hasClientFixture() && !this.deps.library.credential(provider.id, provider.value))
+      if (
+        !this.deps.hasClientFixture() &&
+        !this.deps.store.credentialAvailable(provider.id, provider.value)
+      )
         add('credential', provider.id, `MISSING_CREDENTIAL ${modelId}`);
     };
     for (const role of roles.values()) checkRole(role.id, role.value, role.project);
@@ -1619,10 +1633,10 @@ export class Projects {
    * manifest are the source of truth; project metadata inside the file is only checked against
    * that manifest and never trusted on its own.
    */
-  readRunAnywhere(runId: string): { projectId: string; job: Job } | undefined {
+  readRunAnywhere(runId: string): { projectId: string; snapshot: unknown } | undefined {
     let workspaces: Resource<Workspace>[] = [];
     try {
-      workspaces = this.deps.library.catalog().workspaces;
+      workspaces = this.deps.store.catalog().workspaces;
     } catch {
       return;
     }
@@ -1634,9 +1648,13 @@ export class Projects {
         if (!manifest || manifest.id !== workspace.id) continue;
         const file = readRunFileAt(path, runId);
         if (!file || file.id !== runId || file.projectId !== manifest.id) continue;
-        const job = file.snapshot as Partial<Job> | null;
-        if (!job || typeof job !== 'object' || job.workspaceId !== manifest.id) continue;
-        return { projectId: manifest.id, job: job as Job };
+        const snapshot = file.snapshot;
+        const record =
+          snapshot && typeof snapshot === 'object' && !Array.isArray(snapshot)
+            ? (snapshot as { workspaceId?: unknown })
+            : undefined;
+        if (!record || record.workspaceId !== manifest.id) continue;
+        return { projectId: manifest.id, snapshot };
       } catch {
         // Stale workspace paths and unreadable or malformed mirrors are not candidates.
       }
@@ -1660,43 +1678,33 @@ export class Projects {
     }
   }
 
-  /** Write the latest committed job to `.weave/runs/`; failures never interrupt a run. */
-  writeRun(job: Job, summary: Summary) {
+  /** Write the latest committed run snapshot to `.weave/runs/`; failures never interrupt a run. */
+  writeRun(
+    projectId: string,
+    run: { id: string; createdAt: string; updatedAt: string },
+    summary: Summary,
+    snapshot: unknown,
+  ) {
     try {
-      const workspace = this.deps.library.current('workspaces', job.workspaceId).value;
-      const manifest = tryManifestAt(workspace.path);
-      if (!manifest || manifest.id !== job.workspaceId) return;
+      const workspace = this.deps.store.workspace(projectId);
+      if (!workspace) throw Error('RESOURCE_NOT_FOUND workspaces/' + projectId);
+      const manifest = tryManifestAt(workspace.value.path);
+      if (!manifest || manifest.id !== projectId) return;
       const file: ProjectRunFile = {
         format: RUN_FORMAT,
-        id: job.run.id,
-        projectId: job.workspaceId,
-        createdAt: job.createdAt,
-        updatedAt: job.updatedAt,
+        id: run.id,
+        projectId,
+        createdAt: run.createdAt,
+        updatedAt: run.updatedAt,
         summary,
-        snapshot: job,
+        snapshot,
       };
-      writeRunFileAt(workspace.path, file);
+      writeRunFileAt(workspace.value.path, file);
     } catch (error) {
       this.deps.log?.('project.run.mirror_failed', {
-        run: job.run.id,
+        run: run.id,
         code: String((error as Error)?.message ?? error).slice(0, 120),
       });
     }
-  }
-
-  traceRun(job: Job, after = 0, limit = 100, node?: string, invocation?: string, evidence?: string) {
-    const all = projectTrace(job).filter(
-      (row) =>
-        (!node || row.nodeInvocationId === node) &&
-        (!evidence ||
-          ((row.detail as Record<string, unknown>)?.tools as Record<string, unknown>[] | undefined)?.some(
-            (tool) => tool.evidenceRef === evidence,
-          )) &&
-        (!invocation ||
-          row.id === invocation ||
-          (row.detail as Record<string, unknown>)?.invocationId === invocation),
-    );
-    const entries = all.slice(after, after + limit);
-    return { entries, more: after + entries.length < all.length, next: after + entries.length };
   }
 }
