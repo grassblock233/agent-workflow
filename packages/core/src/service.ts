@@ -1,18 +1,13 @@
-import { inspectGit, verifyTree, type Tree } from '@weave/workflow-modules/task-execution';
-import { ok, type Finished } from '@weave/tool';
 import type { AgentDefinition } from '@weave/agent-node';
 import { Documents } from './documents';
-import type { Document, Ref } from '@weave/workflow-modules/shared';
+import type { Document } from '@weave/workflow-modules/shared';
 import { Database, Conflict, type Versioned } from '@weave/dao';
 import {
   createWorkflow,
-  endpoints,
   kinds,
   operators,
-  prepareRun,
   runInputs,
   terminal,
-  frames,
   slots,
   validate,
   type Graph,
@@ -20,7 +15,7 @@ import {
   type Frame,
   type Values,
 } from '@weave/workflow';
-import { invalidate, submit, choose, consume, type Answer } from '@weave/tool';
+import { invalidate, choose, type Answer } from '@weave/tool';
 import { WriteCoordinator } from '@weave/tool-file';
 import { redactor } from '@weave/log';
 import { Library, collections, defaultGrants, type Collection } from './catalog';
@@ -32,15 +27,12 @@ import {
   checkWorkflowRecursion,
   modulePortsOf,
   builtins,
-  item,
   type Extensions,
 } from '@weave/runtime';
 import {
   Runtime,
   Limiter,
   allSlots,
-  evidence,
-  canReconcile,
   summary,
   type Config,
   type Job,
@@ -49,9 +41,22 @@ import { Events } from './events';
 import { Repositories } from './repositories';
 import { install, business } from './templates';
 import { LocalState, Projects, type BuiltinModule } from '@weave/projects';
-import { applyAttachments } from './attachments';
 import { executeLegacyCommand, type LegacyRequest } from './legacy-commands';
+import {
+  control as controlCommand,
+  setShellPolicy as setShellPolicyCommand,
+  answer as answerCommand,
+  prepareReconciliation as prepareReconciliationCommand,
+} from './commands';
 import { previewRerun, executeRerun } from './runs/rerun';
+import { completeHandoff } from './runs/handoff';
+import {
+  prepareStartJob,
+  resolveStartInputs,
+  prepareProjectStart,
+  type StartInput as Start,
+  type Prepared,
+} from './runs/start';
 import { testProvider as runProviderTest } from './providers';
 import {
   previewPrompt as buildPromptPreview,
@@ -71,7 +76,6 @@ import type {
   RerunPreview,
   RerunRequest,
   Summary,
-  Handoff,
   Workspace,
   ShellPolicy,
   ShellDecision,
@@ -92,15 +96,6 @@ export type Options = {
   log?: (event: string, fields: Record<string, string | number>) => void;
 };
 type Session = { job: Job; rt: Runtime; engine: ReturnType<typeof createWorkflow> };
-type Prepared = { graph: Graph; input: Values; resolved: Values };
-type Start = {
-  handoff?: Handoff;
-  workflowId: string;
-  workspaceId: string;
-  version?: number;
-  inputs: Values;
-  title?: string;
-};
 const format = 'weave/1;engine/1;agent/1;tool/1;presenters/lines-v1,search-v1,shell-v1';
 function findInvocation(root: Frame, id: string): Slot | undefined {
   const visit = (frame: Frame): Slot | undefined => {
@@ -282,32 +277,16 @@ export class Service {
     const result = this.db.transaction(() => {
       if (event === 'document.published' && slot?.state.document)
         this.documents.register(job, slot.state.document as Document);
-      const handoff = job.handoff;
-      if (event === 'run.completed' && handoff && !handoff.runId && !handoff.error) {
-        const source = job.run.root.output?.[handoff.output] as Ref | undefined;
-        try {
-          if (!source) throw Error('MISSING_DESIGN');
-          this.documents.design(job.workspaceId, source);
-          const project = this.projects.isProjectWorkspace(job.workspaceId);
-          const explicit = project ? this.projectCatalog(job.workspaceId) : undefined;
-          handoff.runId = this.db.savepoint(
-            () =>
-              this.start(
-                {
-                  workflowId: handoff.workflowId,
-                  workspaceId: job.workspaceId,
-                  version: handoff.version,
-                  title: job.title + ' · 执行',
-                  inputs: { [handoff.input]: { id: source.id, version: source.version } },
-                },
-                explicit?.catalog,
-                explicit?.protectedRoles,
-              ).id,
-          );
-        } catch (e) {
-          handoff.error = (e as Error).message;
-        }
-      }
+      if (event === 'run.completed')
+        completeHandoff(job, {
+          design: (workspaceId, ref) => this.documents.design(workspaceId, ref),
+          projectCatalog: (projectId) =>
+            this.projects.isProjectWorkspace(projectId)
+              ? this.projectCatalog(projectId)
+              : undefined,
+          savepoint: (fn) => this.db.savepoint(fn),
+          start: (input, catalog, protectedRoles) => this.start(input, catalog, protectedRoles),
+        });
       return this.db.save({
         id: run.id,
         expectedVersion: before,
@@ -432,107 +411,33 @@ export class Service {
     return Object.fromEntries(Object.keys(this.ext.records ?? {}).map((key) => [key, () => true] as const));
   }
   start(input: Start, explicit?: Catalog, protectedRoles?: Set<string>, prepared?: Prepared) {
-    const catalog = explicit ?? this.library.catalog();
-    const workspace = item(catalog, 'workspaces', input.workspaceId);
-    const workflow = item(catalog, 'workflows', input.workflowId);
-    this.library.pinRoles(catalog, workflow.value.graph, protectedRoles);
-    if (input.version != null && input.version !== workflow.version)
-      throw new Conflict('VERSION_CONFLICT', workflow.version);
-    const graph = prepared?.graph ?? workflow.value.graph;
-    checkWorkflowRecursion(catalog, {
-      id: input.workflowId,
-      name: workflow.value.name,
-      version: workflow.version,
-      graph,
-    });
-    const now = new Date().toISOString();
-    const titleInputs = prepared ? prepared.resolved : input.inputs;
-    const title = String(input.title || titleInputs?.task || titleInputs?.brief || workflow.value.name)
-      .trim()
-      .slice(0, 160);
-    const job: Job = {
+    const { job, graph } = prepareStartJob(input, explicit, protectedRoles, prepared, {
+      catalog: () => this.library.catalog(),
+      pinRoles: (catalog, graph, protect) => this.library.pinRoles(catalog, graph, protect),
       format,
-      workflowId: workflow.id,
-      workflowVersion: workflow.version,
-      workflow: prepared ? { ...workflow.value, graph } : workflow.value,
-      workspaceId: workspace.id,
-      version: 0,
-      seq: 0,
-      interactions: {},
-      agents: {},
-      operations: {},
-      trace: [],
-      startInputs: structuredClone(prepared ? prepared.resolved : (input.inputs ?? {})),
-      catalog,
-      createdAt: now,
-      updatedAt: now,
-      title,
-      run: undefined!,
-    };
-    if (input.handoff) {
-      const { workflowId, version, input: port, output } = input.handoff;
-      const target = item(catalog, 'workflows', workflowId);
-      const shape = endpoints(target.value.graph);
-      if (
-        target.version !== version ||
-        endpoints(graph).outputs[output] !== 'DesignSpec' ||
-        shape.inputs[port] !== 'DesignSpec' ||
-        Object.entries(shape.inputs).some(([k, t]) => k !== port && !t.endsWith('?'))
-      )
-        throw Error('INVALID_HANDOFF');
-      job.handoff = { workflowId, version, input: port, output };
-    }
-    const s = this.build(job);
-    s.rt.current();
-    const inputs = structuredClone(prepared ? prepared.input : (input.inputs ?? {}));
-    const fields = graph.nodes.find((n) => n.type === 'start')?.config.outputs as Record<string, string>;
-    for (const [name, type] of Object.entries(fields ?? {})) {
-      if (['RepositoryBase', 'TaskPlan'].includes(type.replace(/\?$/, '')) && inputs[name] != null)
-        throw Error('INTERNAL_PORT');
-      if (type.replace(/\?$/, '') === 'DesignSpec' && inputs[name] != null)
-        inputs[name] = this.documents.design(input.workspaceId, inputs[name] as Ref);
-      if (type.replace(/\?$/, '') === 'RequirementSpec' && inputs[name] != null) {
-        const doc = this.documents.read(input.workspaceId, inputs[name] as Ref);
-        if (doc.kind !== 'requirement') throw Error('INVALID_REQUIREMENT');
-        inputs[name] = doc.value;
-      }
-    }
-    job.run = s.engine.create(graph, inputs);
+    });
+    const session = this.build(job);
+    session.rt.current();
+    const inputs = resolveStartInputs(input, prepared, graph, job, {
+      design: (workspaceId, ref) => this.documents.design(workspaceId, ref),
+      readDocument: (workspaceId, ref) => this.documents.read(workspaceId, ref),
+    });
+    job.run = session.engine.create(graph, inputs);
     this.persist(job, 'run.created');
     this.db.afterCommit(() => {
-      this.live.set(job.run.id, s);
+      this.live.set(job.run.id, session);
       this.schedule(job.run.id);
     });
     return { ...summary(job), runId: job.run.id };
   }
   startProject(projectId: string, input: ProjectRunStart) {
-    const workspace = this.projects.ensureWorkspace(projectId).value;
-    const { catalog, protectedRoles } = this.projectCatalog(projectId);
-    const workflow = item(catalog, 'workflows', input.workflowId);
-    if (input.version != null && input.version !== workflow.version)
-      throw new Conflict('VERSION_CONFLICT', workflow.version);
-    const manifest = this.projects.manifest(projectId);
-    const prepared = applyAttachments(
-      prepareRun(
-        workflow.value.graph,
-        handlers(catalog, this.ext),
-        this.permissiveRecords(),
-        input.inputs ?? {},
-      ),
-      workspace,
-    );
-    const handoffRow = manifest.handoffs.find((handoff) => handoff.from === input.workflowId);
-    let handoff: Handoff | undefined;
-    if (handoffRow) {
-      const target = catalog.workflows.find((row) => row.id === handoffRow.to);
-      if (!target) throw Error('INVALID_HANDOFF');
-      handoff = {
-        workflowId: handoffRow.to,
-        version: target.version,
-        input: handoffRow.input,
-        output: handoffRow.output,
-      };
-    }
+    const { catalog, protectedRoles, prepared, handoff } = prepareProjectStart(projectId, input, {
+      projectCatalog: (id) => this.projectCatalog(id),
+      manifest: (id) => this.projects.manifest(id),
+      ensureWorkspace: (id) => this.projects.ensureWorkspace(id),
+      describe: (catalog) => handlers(catalog, this.ext),
+      records: this.permissiveRecords(),
+    });
     return this.start(
       {
         workflowId: input.workflowId,
@@ -794,11 +699,10 @@ export class Service {
     });
   }
   control(id: string, expected: number, action: 'pause' | 'resume' | 'cancel') {
-    return this.change(id, ({ job, engine }) => {
-      if (job.version !== expected) throw new Conflict('VERSION_CONFLICT', job.version);
-      engine.command(job.run, action);
-      this.db.afterCommit(() => this.schedule(id));
-      return summary(job);
+    return controlCommand(id, expected, action, {
+      change: (runId, fn) => this.change(runId, fn),
+      afterCommit: (fn) => this.db.afterCommit(fn),
+      schedule: (runId) => this.schedule(runId),
     });
   }
   workspacePolicyChanged(id: string) {
@@ -810,124 +714,33 @@ export class Service {
     });
   }
   setShellPolicy(id: string, expected: number, mode: ShellPolicy) {
-    return this.change(id, ({ job, rt }) => {
-      if (job.version !== expected) throw new Conflict('VERSION_CONFLICT', job.version);
-      if (!['ask', 'allow', 'workspace'].includes(mode)) throw Error('INVALID_SHELL_POLICY');
-      if (terminal(job.run.status) || job.run.status === 'cancelling') throw Error('RUN_TERMINAL');
-      if (mode === 'allow' && rt.current().grants.shell === 'deny') throw Error('SHELL_FORBIDDEN');
-      job.shellPolicy = mode;
-      this.persist(job, 'run.updated');
-      return { ...summary(job), shell: rt.shellPolicy() };
+    return setShellPolicyCommand(id, expected, mode, {
+      change: (runId, fn) => this.change(runId, fn),
+      persist: (job, event) => this.persist(job, event),
     });
   }
   answer(id: string, expected: number, answer: Answer, draft = false, decision?: ShellDecision) {
-    const runId = this.db.lookup('interaction', id);
-    if (!runId) throw Error('INTERACTION_NOT_FOUND');
-    return this.change(runId, ({ job, engine, rt }) => {
-      const item = job.interactions[id];
-      if (
-        !item ||
-        item.status !== 'Pending' ||
-        item.revision !== expected ||
-        terminal(job.run.status) ||
-        job.run.status === 'cancelling'
-      )
-        throw new Conflict('INTERACTION_CONFLICT', item?.revision);
-      const slot = allSlots(job).find((s) => s.id === item.source);
-      const frame = [...frames(job.run.root)].find((f) => slots(f).includes(slot!));
-      if (
-        !slot ||
-        !frame ||
-        frame.status !== 'running' ||
-        (frame.draining && !frame.draining.includes(slot.node)) ||
-        slot.status !== 'waiting' ||
-        !slot.waits?.includes(id)
-      )
-        throw new Conflict('STALE_INTERACTION');
-      if (decision !== undefined) {
-        if (
-          draft ||
-          item.kind !== 'shell_approval' ||
-          !['approve', 'reject', 'approve_run'].includes(decision)
-        )
-          throw Error('INVALID_SHELL_DECISION');
-        if (decision !== 'reject' && rt.current().grants.shell === 'deny') throw Error('SHELL_FORBIDDEN');
-        const question = item.questions[0];
-        const option = question.options.find((o) => o.label === (decision === 'reject' ? '拒绝' : '允许'))!;
-        answer = { [question.id]: { selected: [option.id] } };
-        if (decision === 'approve_run') job.shellPolicy = 'allow';
-      } else if (item.kind === 'shell_approval') throw Error('SHELL_DECISION_REQUIRED');
-      if (item.kind === 'model_interrupted' && item.questions[1]) {
-        const raw = answer?.[item.questions[1].id]?.text?.trim();
-        const maximum = Number((item.details as Values)?.maxOutput);
-        if (raw && (!/^\d+$/.test(raw) || Number(raw) < 1 || Number(raw) > maximum))
-          throw Error('INVALID_OUTPUT_LIMIT 1-' + maximum);
-      }
-      submit(item, expected, answer, draft);
-      if (!draft) {
-        if (item.kind === 'feedback_limit' && consume(item)[0][0] === '终止')
-          engine.command(job.run, 'cancel');
-        else engine.wake(job.run, id);
-      }
-      this.persist(job, draft ? 'interaction.draft' : 'interaction.answered', slot);
-      if (!draft) this.db.afterCommit(() => this.schedule(runId));
-      return this.filter.clean(item);
+    return answerCommand(id, expected, answer, draft, decision, {
+      change: (runId, fn) => this.change(runId, fn),
+      lookupInteraction: (interactionId) => this.db.lookup('interaction', interactionId),
+      persist: (job, event, slot) => this.persist(job, event, slot),
+      afterCommit: (fn) => this.db.afterCommit(fn),
+      schedule: (runId) => this.schedule(runId),
+      clean: (value) => this.filter.clean(value),
     });
   }
   async prepareReconciliation(id: string, opId: string, expected: number, remark?: unknown) {
-    const job = this.load(id);
-    const op = job.operations[opId];
-    if (!op || op.version !== expected || !canReconcile(job, op)) throw new Conflict('INVALID_STATE');
-    if (remark !== undefined && (typeof remark !== 'string' || remark.length > 4096))
-      throw Error('INVALID_REMARK');
-    const note = typeof remark === 'string' ? this.filter.text(remark.trim()) : '';
-    const ws = this.library.current('workspaces', job.workspaceId);
-    const current = new Runtime(job, this.config).current();
-    let proof: Finished | undefined;
-    try {
-      if (op.kind === 'git') {
-        const result = await inspectGit(op.intent, current.path);
-        if (result) proof = ok(result);
-      } else if (op.kind === 'files' && op.cwd && op.cwd !== current.path) {
-        const creation = Object.values(job.operations).find(
-          (x) =>
-            x.kind === 'git' &&
-            x.status === 'confirmed' &&
-            x.intent.step === 'create' &&
-            (x.intent.tree as Tree)?.path === op.cwd,
-        );
-        const tree = creation?.intent.tree as Tree | undefined;
-        if (tree && tree.repo.root === current.path) {
-          await verifyTree(tree);
-          proof = evidence(op, { ...current, path: tree.path });
-        }
-      } else proof = evidence(op, current);
-    } catch {
-      // Missing or replaced worktrees cannot supply evidence.
-    }
-    return () =>
-      this.change(id, ({ job, rt }) => {
-        const next = structuredClone(job.operations[opId]);
-        if (!next || next.version !== expected || !canReconcile(job, next))
-          throw new Conflict('INVALID_STATE');
-        if (this.library.current('workspaces', job.workspaceId).version !== ws.version)
-          throw new Conflict('VERSION_CONFLICT');
-        rt.current();
-        if (!proof && !note) throw Error('INSUFFICIENT_EVIDENCE');
-        if (note) (next.remarks ??= []).push(note);
-        if (proof) {
-          next.status =
-            proof.status === 'success' ? 'confirmed' : proof.code === 'NOT_APPLIED' ? 'absent' : 'partial';
-          next.evidence = proof;
-          if (next.kind === 'files' && Array.isArray(next.intent.paths))
-            this.db.afterCommit(() => this.config.locks.clear(next.intent.paths as string[]));
-        }
-        next.version++;
-        job.operations[opId] = next;
-        this.persist(job, 'operation.reconciled');
-        if (terminal(job.run.status)) this.db.afterCommit(() => this.live.delete(id));
-        return { ...next, canReconcile: canReconcile(job, next) };
-      });
+    return prepareReconciliationCommand(id, opId, expected, remark, {
+      load: (runId) => this.load(runId),
+      sanitize: (text) => this.filter.text(text),
+      workspace: (workspaceId) => this.library.current('workspaces', workspaceId),
+      current: (job) => new Runtime(job, this.config).current(),
+      afterCommit: (fn) => this.db.afterCommit(fn),
+      clearLocks: (paths) => this.config.locks.clear(paths),
+      liveDelete: (runId) => this.live.delete(runId),
+      change: (runId, fn) => this.change(runId, fn),
+      persist: (job, event) => this.persist(job, event),
+    });
   }
   saveRunModule(
     projectId: string,

@@ -1,4 +1,4 @@
-# Agent Note: 按操作拆出 Core Service 的查询与重跑模块
+# Agent Note: 按操作拆出 Core Service 的查询、重跑与命令模块
 
 Status: implemented
 
@@ -13,8 +13,10 @@ Status: implemented
 - `providers.ts` 持有供应商错误分类与 `testProvider(id, input, deps)`。依赖只有当前供应商、模型记录、凭据与可选的离线客户端；错误码、状态码、`requestSent` 与 `durationMs` 语义保持不变。
 - `queries.ts` 持有提示词预览、运行快照、运行轨迹与工程运行视图/轨迹。`previewPrompt` 只读取工程目录与默认模型；`runSnapshot` 接收加载、工作区记录、导出记录与脱敏函数；`projectRunView` 与 `projectRunTrace` 接收查找、实时快照/轨迹与脱敏回调。
 - `runs/rerun.ts` 持有 `rerunOptions`、`planRerun`、`rerunJob`、`previewRerun` 与 `executeRerun`。规划只读取当前工作区、工作流版本、处理器描述与记录校验器；执行前重新读取运行版本并核对 `expectedVersion`，再通过宿主的 `launch` 回调创建、持久化并调度新运行。
+- `runs/start.ts` 持有启动资源绑定与输入解析：`prepareStartJob` 固定目录、图、版本与交接校验，`resolveStartInputs` 在会话建立并核对工作区后解析设计规格与需求规格，`prepareProjectStart` 准备附件、工程目录与清单交接。`runs/handoff.ts` 持有交接校验、工程清单交接触发与完成事务内的目标启动 `completeHandoff`；目标创建用保存点保护，失败只记录原错误。
+- `commands.ts` 持有暂停/继续/取消、Shell 策略、交互回答（含草稿与 Shell 审批）与外部操作补证。它通过宿主的 `change` 回调保持事务与回滚对象身份，通过 `persist`、`afterCommit`、`schedule`、`lookupInteraction`、`workspace`、`current`、`clearLocks` 等窄回调访问状态；补证在事务外只读探测，事务内重新核对操作版本与工作区版本。
 - `Service` 保留 `rerunPreview`、`rerunFrom`、`previewPrompt`、`snapshot`、`trace`、`projectRunView`、`projectRunTrace` 与 `testProvider` 作为公开入口；`launchRun` 集中创建会话、恢复新运行图、持久化并登记 live 与调度，供重跑执行调用。
-- 事务、回执、调度队列、恢复位置、工程路由与资源库仍在 Service 及其现有模块；这里的提取只改变组织结构，不改变 REST、事件、检查点或重跑行为。
+- `start`、`startProject`、`control`、`setShellPolicy`、`answer` 与 `prepareReconciliation` 仍由 Service 暴露，内部委托到上述模块；事务、回执、调度队列、恢复位置、工程路由与资源库由 Service 及其现有模块持有。`persist`、`recover`、`schedule` 与 `drain` 暂留 Service，保持 live、pending、active、broken 与停止状态只有一个持有者；这里的提取只改变组织结构，不改变 REST、事件、检查点、重跑或启动行为。
 
 ## Alternatives considered
 
@@ -25,10 +27,10 @@ Status: implemented
 
 ## Consequences
 
-`Service` 中提供方测试、查询与重跑入口变为薄委托，具体算法在独立模块中按窄依赖接收数据。重跑预览仍无副作用；执行在规划前核对运行版本与当前工作区，通过 `launchRun` 走原来的持久化与调度路径。提示词预览仍使用当前工程目录和模块元数据，运行快照仍读取当前工作区授权与导出记录并脱敏。
+`Service` 中提供方测试、查询、重跑、启动、交接与命令入口变为薄委托，具体算法在独立模块中按窄依赖接收数据。重跑预览仍无副作用；执行在规划前核对运行版本与当前工作区，通过 `launchRun` 走原来的持久化与调度路径。启动固定在建立会话并核对工作区后才解析外部规格；自动交接仍在完成事务的保存点内创建目标，失败只登记原错误。提示词预览仍使用当前工程目录和模块元数据；运行快照仍读取当前工作区授权与导出记录并脱敏；命令仍经 `change` 在事务内登记回滚恢复对象身份。
 
-每个提取模块的依赖变化需要同步更新 `Service` 中的组合代码；`planRerun` 读取工作区与工作流版本的方式已改为注入，后续修改重跑资格或预览字段时在这两个位置同步。`Service` 仍是事务、调度、恢复与命令的唯一持有者；后续继续拆分启动、交接、命令与调度时沿用同样的窄依赖方式，避免重新引入对整类的访问。
+每个提取模块的依赖变化需要同步更新 `Service` 中的组合代码；`planRerun` 读取工作区与工作流版本的方式已改为注入，后续修改重跑资格或预览字段时在这两个位置同步。`Service` 仍是事务、调度、恢复的唯一持有者，启动与命令的副作用通过回调回到 Service；继续拆分持久化或调度时沿用同样的窄依赖方式，避免重新引入对整类的访问或出现第二个调度状态持有者。
 
 ## Testing
 
-[库测试](../../../../packages/core/tests/library.test.ts)覆盖供应商连接测试分类与提示词预览行为；[服务集成](../../../../tests/integration/service.test.ts)与[工程集成](../../../../tests/integration/projects.test.ts)覆盖快照、轨迹与工程运行的实时/文件区别；[重跑集成](../../../../tests/integration/rerun.test.ts)覆盖预览无副作用、版本冲突、缺失输入、活动运行与未知操作阻塞；[客户端运行逻辑](../../../../packages/client/tests/runLogic.test.ts)与[浏览器回归](../../../../tests/e2e/README.md)验证预览与重跑界面。
+[库测试](../../../../packages/core/tests/library.test.ts)覆盖供应商连接测试分类与提示词预览行为；[服务集成](../../../../tests/integration/service.test.ts)与[工程集成](../../../../tests/integration/projects.test.ts)覆盖快照、轨迹、交互回答与工程运行的实时/文件区别；[重跑集成](../../../../tests/integration/rerun.test.ts)覆盖预览无副作用、版本冲突、缺失输入、活动运行与未知操作阻塞；[需求分析](../../../../tests/integration/requirements.test.ts)、[群聊](../../../../tests/integration/group-chat.test.ts)与[任务执行](../../../../tests/integration/execution.test.ts)覆盖启动、交接、审批与补证；[客户端运行逻辑](../../../../packages/client/tests/runLogic.test.ts)与[浏览器回归](../../../../tests/e2e/README.md)验证预览与重跑界面。
