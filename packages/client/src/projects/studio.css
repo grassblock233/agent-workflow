@@ -1275,9 +1275,10 @@
     max-width: min(var(--studio-card-width, 350px), 42%);
   }
   .studio-card-restore {
-    position: static;
-    align-self: flex-start;
-    margin: 12px 12px 0 0;
+    top: 9px;
+  }
+  .studio-editor-pane:has(> .studio-card-restore) .graph-bar {
+    padding-right: 92px;
   }
 }
 @media (max-width: 720px) {
