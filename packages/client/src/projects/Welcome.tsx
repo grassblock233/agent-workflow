@@ -212,9 +212,6 @@ export default function Welcome({ onEnter }: Props) {
           <h1 id="welcome-title">
             织序 <span>Weave</span>
           </h1>
-          <p className="welcome-lede">
-            每个工程对应一个本地目录，工作流、角色与运行记录随目录保存。从空白或模板开始，也可以打开已有工程继续。
-          </p>
           <div className="welcome-actions">
             <button
               type="button"

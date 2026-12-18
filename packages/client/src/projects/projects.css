@@ -236,12 +236,6 @@ body {
 .welcome-hero h1 span {
   color: var(--accent);
 }
-.welcome-lede {
-  max-width: 600px;
-  color: var(--muted);
-  font-size: 14.5px;
-  line-height: 1.75;
-}
 .welcome-actions {
   display: flex;
   flex-wrap: wrap;
