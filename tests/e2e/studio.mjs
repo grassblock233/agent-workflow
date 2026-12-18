@@ -185,17 +185,15 @@ try {
   await page.getByLabel('模板文本').fill('你好，{{称呼}}！');
   await page.getByText('当前输入：称呼 · String').waitFor();
 
-  // 用连线表单连接两个数据端口。
-  await page.locator('.studio-card-tabs').getByRole('tab', { name: '节点', exact: true }).click();
-  const link = page.locator('.studio-card');
-  await link.locator('select[aria-label="连线起点"]').selectOption({ label: '用户输入 · value (String)' });
-  await link.locator('select[aria-label="连线终点"]').selectOption({ label: '文本模板 · 称呼 (String)' });
-  await link.getByRole('button', { name: '连接', exact: true }).click();
-  await link.locator('select[aria-label="连线起点"]').selectOption({ label: '文本模板 · text (String)' });
-  await link.locator('select[aria-label="连线终点"]').selectOption({ label: '结果展示 · text (String?)' });
-  await link.getByRole('button', { name: '连接', exact: true }).click();
-  await page.locator('.studio-card .connection').first().waitFor();
-  assert.equal(await page.locator('.studio-card .connection').count(), 2);
+  await cardTab('节点').click();
+  assert.doesNotMatch(await page.locator('.studio-card').innerText(), /连接端口|连线 ·/);
+  await button('适应').click();
+  const nodePort = (name, id) => page.locator('.react-flow__node').filter({ hasText: name })
+    .locator(`.react-flow__handle[data-handleid="${id}"]`);
+  await nodePort('用户输入', 'value').dragTo(nodePort('文本模板', '称呼'));
+  await nodePort('文本模板', 'text').dragTo(nodePort('结果展示', 'text'));
+  await page.locator('.react-flow__edge').nth(1).waitFor();
+  assert.equal(await page.locator('.react-flow__edge').count(), 2);
 
   // 保存后撤销和重做仍可跨过保存点。
   await button('保存并运行').waitFor();
@@ -569,8 +567,8 @@ try {
   await peer.close();
 
   // 同一错误在编辑器、问题页和运行弹窗分别标明草稿或保存版本。
-  await cardTab('节点').click();
-  await button('移除连线 1').click();
+  await page.getByRole('group', { name: 'Edge from in to out', exact: true }).dispatchEvent('click');
+  await page.locator('div.react-flow__edge-toolbar').getByRole('button', { name: '断开', exact: true }).click();
   await button('工作流').click();
   await page.getByRole('menuitem', { name: '校验当前工作流' }).click();
   await page.getByRole('tab', { name: '问题', exact: true }).click();

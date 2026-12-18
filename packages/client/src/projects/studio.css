@@ -768,13 +768,6 @@
   font-weight: 600;
   color: var(--muted);
 }
-.studio-card-section {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  padding-top: 10px;
-  border-top: 1px solid var(--line);
-}
 .studio-card-stack .proj-search {
   flex-direction: row;
 }

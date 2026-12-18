@@ -77,8 +77,6 @@ export type EditorActions = {
   updateNode: (node: Node) => void;
   removeSelected: () => void;
   duplicateSelected: () => void;
-  addEdge: (edge: Edge) => void;
-  removeEdge: (index: number) => void;
   rename: (name: string) => void;
   enter: (id: string) => void;
   encapsulate: () => void;
@@ -239,8 +237,6 @@ export default function Editor({
       copy();
       paste();
     },
-    addEdge: (value) => link(value),
-    removeEdge: (index) => update((v) => v.edges.splice(index, 1)),
     rename: (name) => set({ ...draft, name }),
     enter: (id) => enter(id),
     encapsulate: () => openEncapsulate(),
@@ -257,8 +253,6 @@ export default function Editor({
       updateNode: (value) => actionsRef.current!.updateNode(value),
       removeSelected: () => actionsRef.current!.removeSelected(),
       duplicateSelected: () => actionsRef.current!.duplicateSelected(),
-      addEdge: (value) => actionsRef.current!.addEdge(value),
-      removeEdge: (index) => actionsRef.current!.removeEdge(index),
       rename: (name) => actionsRef.current!.rename(name),
       enter: (id) => actionsRef.current!.enter(id),
       encapsulate: () => actionsRef.current!.encapsulate(),
