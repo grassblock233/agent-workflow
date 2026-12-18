@@ -4,6 +4,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { join } from 'node:path';
 import {
   createNavigationPolicy,
+  isTrustedDownloadOrigin,
   isTrustedAppUrlString,
   isTrustedDownloadUrl,
 } from '../src/main/security';
@@ -51,5 +52,26 @@ test('下载来源只允许固定应用协议与该来源创建的 Blob，外部
     'not a url',
   ]) {
     assert.equal(isTrustedDownloadUrl(url), false, url);
+  }
+});
+
+test('下载发起方必须是固定应用来源页面，空来源、外部页面与异常来源被拒绝', () => {
+  assert.equal(isTrustedDownloadOrigin('weave-app://app'), true);
+  assert.equal(isTrustedDownloadOrigin('weave-app://app/'), true);
+  for (const origin of [
+    '',
+    undefined,
+    null,
+    'null',
+    'weave-app://app:0',
+    'http://127.0.0.1:3000',
+    'https://example.com',
+    'file://',
+    'blob:weave-app://app/id',
+    'weave-app://other',
+    'weave-app://user@app',
+    'javascript:alert(1)',
+  ]) {
+    assert.equal(isTrustedDownloadOrigin(origin), false, String(origin));
   }
 });

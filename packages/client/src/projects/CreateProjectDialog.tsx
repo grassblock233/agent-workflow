@@ -1,6 +1,7 @@
-import { useEffect, useRef, useState, type FormEvent, type RefObject } from 'react';
+import { useEffect, useMemo, useRef, useState, type FormEvent, type RefObject } from 'react';
 import type { ModelResource, ProjectInfo, ProjectTemplateSummary, Resource } from '@weave/contracts';
 import { projects } from '../api/projects';
+import { desktopBridge, pickDesktopDirectory } from '../desktop/bridge';
 import Icon from '../primitives/Icon';
 import DirectoryDialog from './DirectoryDialog';
 import { clientSessionId } from './lease';
@@ -16,7 +17,7 @@ type Props = {
   modelsError?: string;
   reloadModels: () => void;
   onClose: () => void;
-  onCreated: (project: ProjectInfo) => void;
+  onCreated: (project: ProjectInfo) => void | Promise<void>;
 };
 
 export default function CreateProjectDialog({
@@ -39,10 +40,12 @@ export default function CreateProjectDialog({
   const [templateId, setTemplateId] = useState<string>();
   const [modelId, setModelId] = useState('');
   const [choosing, setChoosing] = useState(false);
+  const [directoryFallback, setDirectoryFallback] = useState(false);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState('');
   const busyRef = useRef(false);
   busyRef.current = busy;
+  const bridge = useMemo(() => desktopBridge(), []);
 
   const { onCancel, requestClose, close } = useModalDialog({
     dialog,
@@ -70,6 +73,25 @@ export default function CreateProjectDialog({
   const selectedTemplate = templates?.find((template) => template.id === templateId);
   const templatesLoading = templates === undefined && !templatesError;
 
+  async function chooseDirectory() {
+    if (busy) return;
+    setDirectoryFallback(false);
+    if (!bridge) {
+      setChoosing(true);
+      return;
+    }
+    const choice = await pickDesktopDirectory('create-project', path || undefined, bridge);
+    if (choice.status === 'cancelled') return;
+    if (choice.status === 'selected') {
+      setPath(choice.path);
+      if (problem) setProblem('');
+      return;
+    }
+    // 原生目录对话框不可用时回退现有页面内目录选择，并明确提示当前选择方式。
+    setDirectoryFallback(true);
+    setChoosing(true);
+  }
+
   async function submit(event: FormEvent) {
     event.preventDefault();
     if (busy || templatesLoading) return;
@@ -95,7 +117,13 @@ export default function CreateProjectDialog({
         },
         controller.signal,
       );
-      close(() => onCreated(project));
+      try {
+        await onCreated(project);
+      } catch (failure) {
+        if (!controller.signal.aborted) setProblem(describeProjectError(failure, 'create'));
+        return;
+      }
+      close();
     } catch (error) {
       if (!controller.signal.aborted) setProblem(describeProjectError(error, 'create'));
     } finally {
@@ -159,7 +187,7 @@ export default function CreateProjectDialog({
                   aria-describedby="proj-create-dir-label"
                   aria-disabled={busy || undefined}
                   onClick={() => {
-                    if (!busy) setChoosing(true);
+                    void chooseDirectory();
                   }}
                 >
                   选择目录
@@ -291,10 +319,17 @@ export default function CreateProjectDialog({
         <DirectoryDialog
           trigger={dirTrigger}
           title="选择工程目录"
-          description="浏览本机文件夹，选择用于保存新工程的目录。取消不会产生任何记录。"
+          description={
+            (directoryFallback
+              ? '系统目录选择器不可用，已切换到页面内目录选择并保留已填表单。'
+              : '') + '浏览本机文件夹，选择用于保存新工程的目录。取消不会产生任何记录。'
+          }
           confirmLabel="选择此目录"
           confirmingLabel="正在选择目录…"
-          onClose={() => setChoosing(false)}
+          onClose={() => {
+            setChoosing(false);
+            setDirectoryFallback(false);
+          }}
           onSelect={(selected) => {
             setPath(selected);
             if (problem) setProblem('');

@@ -72,4 +72,6 @@ test('工程设置展示工作区工具授权与只读开关', () => {
   assert.doesNotMatch(html, /附加目录/);
   assert.match(html, /保存授权/);
   assert.match(html, /Shell 直接在本机运行/);
+  assert.match(html, /迁移工程目录/);
+  assert.doesNotMatch(html, /在文件管理器中显示/);
 });

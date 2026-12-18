@@ -6,6 +6,7 @@ import type {
   ProjectTemplateSummary,
   RecentProject,
   Resource,
+  Summary,
   Workflow,
 } from '@weave/contracts';
 
@@ -96,6 +97,43 @@ export function sortRecent(records: RecentProject[]): RecentProject[] {
     const right = Date.parse(b.lastOpenedAt);
     return (Number.isNaN(right) ? 0 : right) - (Number.isNaN(left) ? 0 : left);
   });
+}
+
+const activeRunStatuses = new Set(['running', 'waiting', 'pausing', 'paused', 'cancelling']);
+
+/** 是否仍有后台任务持有工程引用或待处理交互。 */
+export function isActiveRun(run: Pick<Summary, 'status' | 'pending'>): boolean {
+  return run.pending > 0 || activeRunStatuses.has(run.status);
+}
+
+export type BackgroundRunGroup = { projectId: string; name: string; runs: Summary[] };
+
+/** 欢迎页后台任务入口：按工程聚合仍在运行的根运行，名称优先取最近记录。 */
+export function groupBackgroundRuns(
+  runs: Summary[],
+  recent: RecentProject[],
+): BackgroundRunGroup[] {
+  const names = new Map(recent.map((record) => [record.projectId, record.name]));
+  const groups = new Map<string, Summary[]>();
+  for (const run of runs) {
+    if (!isActiveRun(run)) continue;
+    const list = groups.get(run.workspaceId) ?? [];
+    list.push(run);
+    groups.set(run.workspaceId, list);
+  }
+  return [...groups]
+    .map(([projectId, list]) => ({
+      projectId,
+      name: names.get(projectId) ?? projectId,
+      runs: [...list].sort(
+        (left, right) => Date.parse(right.updatedAt) - Date.parse(left.updatedAt),
+      ),
+    }))
+    .sort((left, right) => {
+      const leftTime = Math.max(...left.runs.map((run) => Date.parse(run.updatedAt) || 0));
+      const rightTime = Math.max(...right.runs.map((run) => Date.parse(run.updatedAt) || 0));
+      return rightTime - leftTime;
+    });
 }
 
 export function filterDirectories(
@@ -285,6 +323,17 @@ const projectErrorText: Record<string, string> = {
   PROJECT_LOCK_PERMISSION: '没有打开或锁定工程目录的权限，请修复目录权限后重试。',
   PROJECT_PATH_CHANGED: '工程目录已被移动、替换或无法访问，请重新打开。',
   PROJECT_IDENTITY_MISMATCH: '工程目录的清单与当前工程身份不一致，请重新打开并核对目录。',
+  PROJECT_VERIFY_FAILED: '无法核对工程目录与清单身份，请重新打开工程或检查目录。',
+  PROJECT_ALREADY_OPEN: '该工程已在另一个目录的窗口中打开；请先关闭原窗口，或另存为独立工程。',
+  DIRECTORY_ALREADY_OPEN: '这个目录已在另一个工程窗口中打开，已为你聚焦该窗口。',
+  HOST_UNAVAILABLE: '桌面服务暂时不可用，请稍后重试。',
+  WINDOW_LOAD_FAILED: '工程窗口加载失败，请重试。',
+  QUIT_IN_PROGRESS: '应用正在退出，暂时无法打开新窗口。',
+  ACTIVATION_FAILED: '无法打开工程窗口，请稍后重试。',
+  WINDOW_CLOSE_FAILED: '工程窗口未能关闭，请稍后重试。',
+  INVALID_WINDOW: '当前窗口不能执行该操作。',
+  WINDOW_NOT_FOUND: '窗口已不存在，请重试。',
+  PROJECT_NOT_REGISTERED: '工程尚未在桌面登记，请重新打开。',
   PROJECT_RECOVERY_PENDING: '工程被其他进程占用或目录不可用，恢复任务已保留，解除后请重试。',
   RUN_ACTIVE: '还有运行中的任务，暂时无法完成该操作。',
   VERSION_CONFLICT: '版本已发生变化，请重新载入或另存副本。',

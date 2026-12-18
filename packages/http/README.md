@@ -158,6 +158,7 @@ sequenceDiagram
 | `POST /projects/:id/lease`、`POST /projects/:id/lease/renew` | 为页面或窗口登记编辑会话并返回 `{leaseId, projectId, path, expiresAt}`，以及按 `{leaseId}` 续约；超过 120 秒未续约回收该编辑引用 |
 | `GET /projects/:id`、`PUT /projects/:id`、`POST /projects/:id/close` | 工程信息、名称与默认模型、关闭；`close` 可带 `{leaseId}`，只释放该句柄，未提供句柄时不批量释放未知持有者 |
 | `GET /projects/:id/move-preview`、`POST /projects/:id/move` | 目录迁移预览与执行 |
+| `GET /projects/:id/reveal` | 只读定位查询（桌面主进程）：`kind=project\|run\|delivery`，另带 `runId` 或 `artifactId`，返回 `{kind, path}`，越界/缺失/虚拟交付返回 `REVEAL_NOT_LOCAL`、`REVEAL_PATH_NOT_FOUND` 或 `ARTIFACT_NOT_FOUND` |
 | `GET/POST /projects/:id/workflows`、`GET/PUT/DELETE /projects/:id/workflows/:id` | 当前工作流与布局 |
 | `GET /projects/:id/workflows/:id/form` | 运行表单字段，包含入口端口与公开输入节点 |
 | `POST /projects/:id/prompt-preview` | 预览角色提示词、可用工具、环境和授权提示 |

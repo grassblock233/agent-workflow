@@ -1,6 +1,6 @@
 # @weave/desktop
 
-织序 Weave 的 Linux 桌面外壳与随包 Host。本包负责单实例、XDG 应用目录、窗口与故障页、Host 子进程生命周期、固定来源协议与通信代理，以及主进程、预加载脚本和 Host 的构建与 DEB 打包。工程窗口的多窗口管理、自定义标题栏与托盘通知不在当前范围内。公共工作台见 [@weave/client](../../packages/client/README.md)，Web 服务入口见 [@weave/server](../../apps/server/README.md)，进程与包边界见[架构说明](../../docs/development/architecture.md#7-桌面应用与-host-边界)。
+织序 Weave 的 Linux 桌面外壳与随包 Host。本包负责单实例、XDG 应用目录、多窗口与工程窗口路由、自定义标题栏与菜单、原生目录/定位/下载、窗口几何与主题、Host 子进程生命周期、固定来源协议与通信代理，以及主进程、预加载脚本和 Host 的构建与 DEB 打包。托盘、系统通知、统一退出与恢复协调器由后台生命周期模块提供，接入点见[当前接入点](#当前接入点)。公共工作台见 [@weave/client](../../packages/client/README.md)，Web 服务入口见 [@weave/server](../../apps/server/README.md)，进程与包边界见[架构说明](../../docs/development/architecture.md#7-桌面应用与-host-边界)。
 
 ## 进程与启动
 
@@ -39,21 +39,65 @@ Host 停止、重启、换代或意外退出时，该代代理立即清空会话
 
 SSE 响应保持 `text/event-stream`、原事件边界与增量到达，不先聚合正文；`after` 查询与 `Last-Event-ID` 原样透传，事件顺序、缺口处理、`snapshot.required` 与重连语义仍由既有客户端和 `stream.ts` 维护。页面读取端取消、窗口关闭或切换运行会取消代理响应流并中止上游连接；向上游的背压通过 Web 流传递，不新增轮询通道。
 
-下载响应同样流式透传，保留状态码、`Content-Type`、`Content-Disposition`、长度与内容。页面创建的 Blob 下载继续可用；下载策略只接受 `weave-app://app/` 与该来源创建的 `blob:` URL，外部 URL 与 `data:` URL 不进入下载流程，也不会被当作外部导航。保存位置、保存对话框与取消后的临时文件清理由 Electron 默认下载流程处理。
+下载响应同样流式透传，保留状态码、`Content-Type`、`Content-Disposition`、长度与内容。页面创建的 Blob 下载继续可用；下载策略同时核对下载 URL 必须为 `weave-app://app/` 或该来源创建的 `blob:`，发起方来源必须为 `weave-app://app`，外部 URL 与 `data:` URL 不进入下载流程，也不会被当作外部导航。保存位置、原生保存对话框与取消后的临时文件清理由 Electron 默认下载流程处理；进度与取消/完成/失败结果只发送给发起下载的窗口，日志不记录保存路径。
+
+## 窗口与路由
+
+主进程维护至多一个欢迎窗口、一份工程窗口表与最近聚焦顺序。窗口记录包含窗口 ID、角色、Host 核验后的工程 ID、真实目录身份（`realpath`）、工程名、编辑引用状态、原生显示状态与最近路由；欢迎页记录单独保存。启动默认显示欢迎页，不自动批量重开上次工程；第二实例激活最近聚焦的有效窗口，没有窗口时创建欢迎页。
+
+欢迎页的新建、打开与最近记录重新定位先由 Host 完成创建/打开校验并取得临时编辑引用；桌面导航适配器再把工程 ID 交给 `activateProject`。主进程通过只读 GET `/api/v1/projects/:id` 核对工程存在、名称与真实目录，读取 `.weave/project.json` 确认清单 ID，再决定窗口。工程窗口以隐藏状态创建并加载 `weave-app://app/#project/<工程 ID>/[workflow/<工作流 ID>]`；`ready-to-show` 或非 `about:blank` 的 `did-finish-load` 到达后显示工程窗口、聚焦并隐藏欢迎页。加载失败或超时销毁临时窗口，欢迎页保持可见与表单状态；欢迎页在成功或失败后都释放自己持有的临时编辑引用（成功路径待工程窗口取得自己的引用后再释放）。
+
+窗口按 Host 核验结果去重：同一工程 ID 与真实路径聚焦已有窗口并按需切换工作流；同一工程 ID 但路径不同时，旧目录仍持有同一清单则保留原窗口并返回 `PROJECT_ALREADY_OPEN`，旧目录已无该清单则按目录迁移更新登记；同一真实路径的另一个工程 ID 聚焦已有窗口并返回 `DIRECTORY_ALREADY_OPEN`。打开请求在主进程串行化，后到请求合并为聚焦已有窗口；失败不留下进行中记录。
+
+桌面客户端通过可注入导航适配器工作：浏览器继续使用 `parseHash` 与 `projectHash`；桌面欢迎页的进入动作只调用 `activateProject`，不写 hash；工程窗口以初始 hash 作为登记工程，窗口内工作流、视图与运行仍以 hash 表达。尝试导航到其他工程时改为调用 `activateProject` 并保持当前窗口路由；直接改动 hash 会被适配器恢复。主进程在页面加载与页内 hash 变化时再次核对路由，发现与登记工程不一致时发送导航命令恢复，仍未恢复则回退到窗口登记地址；欢迎页窗口不接受工程 hash。
+
+显式关闭工程时，客户端先刷新运行摘要：仍有非终态运行或待处理交互时显示“关闭后任务会继续，当前工程仍由桌面版占用”，提供返回工程与继续关闭。随后释放当前页面的编辑引用；释放成功才请求主进程先显示/聚焦欢迎页再销毁工程窗口，释放失败保留窗口、编辑句柄与续约并显示重试弹窗。欢迎页读取 `/api/v1/runs`，把非终态或仍有待处理交互的运行按工程聚合为“后台任务”，提供返回工程入口。
+
+工程窗口的草稿通过受限 RPC 与主进程交互：主进程发送 `dirty-tabs`、`save-dirty` 或 `discard-dirty`，页面用 `window.weave.respond(requestId, result)` 回复，只有发起窗口可以完成请求；`DraftCoordinator` 聚合所有工程窗口（含隐藏窗口），超时、失联或结果形状异常返回 `UNCONFIRMED`/`FAILED`。保存逐个标签执行并复用编辑器保存与版本冲突提示，失败时切到失败标签并返回失败 ID 与名称；放弃只在最终确认后清空草稿。该协议不依赖渲染器定时器维持任务，供统一退出流程复用。
+
+## 标题栏、菜单与快捷键
+
+仅桌面适配器启用无边框窗口与页面自定义标题栏；浏览器与 Web 构建不加载 Electron 依赖。标题栏高 36px，包含应用图标、文件/编辑/视图/帮助菜单、截断展示一次的工程名（工程页隐藏 `studio-topbar` 中的标题）与最小化/最大化/关闭按钮。欢迎页只显示文件（新建工程、打开工程、最近工程、关闭窗口、退出）、视图（缩放复位）与帮助，不显示保存、关闭工程、欢迎页、切换侧栏或切换底部面板。窄于 960px 时四个菜单收纳为单个“菜单”入口，系统按钮始终保留。只有空白拖动区带 `-webkit-app-region: drag`，菜单与按钮排除拖动；双击空白区切换最大化；窗口按钮状态来自实际 `windowState` 与 `onWindowState` 推送。
+
+标题栏菜单与快捷键共用应用外壳的动作分发：保存复用编辑器保存；关闭工程复用关闭确认；关闭标签复用标签离开保护；切换侧栏/底部面板复用现有折叠逻辑；欢迎页、关于、日志目录、复制诊断编号与缩放复位由主进程或外壳处理。编辑菜单按焦点分流：输入框、文本域与 contenteditable 通过桥接调用主进程 `webContents` 的撤销、重做、剪切、复制、粘贴、全选；画布通过编辑器动作执行；菜单按当前能力与焦点启用。菜单支持方向键、Home/End、Esc 关闭并归还焦点与点击外部关闭；窄窗口溢出菜单遵循同样的键盘规则。
+
+| 快捷键 | 行为 |
+| --- | --- |
+| `Ctrl+O` | 调出欢迎页并开始打开工程；取消后焦点回到发起窗口 |
+| `Ctrl+S` | 保存当前编辑工作流；复用编辑器保存动作 |
+| `Ctrl+W` | 有活动工作流标签时关闭该标签并触发离开保护；无标签时请求关闭窗口 |
+| `Ctrl+Q` | 经统一退出入口请求退出 |
+| `Alt+F4` | 与标题栏关闭按钮同义，由原生窗口关闭流程处理 |
+
+`Ctrl+O/S/W/Q` 由主进程 `before-input-event` 处理，跳过输入法合成及 Alt/Shift 组合并在处理后阻止页面默认事件；页面只在事件未被主进程拦截时兜底，避免同一按键触发两次。应用菜单保留命令结构但不注册原生加速，物理按键统一经主进程分发；文本与输入法合成仍优先使用原生编辑行为。标题栏菜单与原生按键加速不会重复触发同一动作。
+
+## 原生目录、定位与下载
+
+桌面新建工程、打开工程、最近工程重新定位与工程目录迁移使用所属窗口的原生目录选择器；同一窗口连续触发时复用未结束的请求。取消直接返回，不调用 API，也不清空表单；选择结果仍由 Host 校验目录存在性、可写性与工程身份。原生对话框失败或桥接不可用时回退页面内目录选择，并在弹窗描述中明确提示当前选择方式。工程目录迁移先读取预览，显示旧/新路径、保留内容、需重新授权项、活动运行数与目标占用；确认后才调用迁移接口，成功后原目录保留 `.weave.bak` 备份。
+
+“在文件管理器中显示”只定位当前窗口已登记工程的目录、主进程日志目录，或 Host 已核对的本机文件。主进程向 Host 只读查询 `/api/v1/projects/:id/reveal`：工程返回真实目录；运行只认可工程 `.weave/runs/` 内存在的镜像文件；交付项只认可属于该工程且状态为已写入/保留/另存的 artifact 文件；主进程再次核对清单身份、真实路径位于工程目录内与文件存在后，目录用 `shell.openPath`、文件用 `shell.showItemInFolder`。未知项、不属于当前工程、路径越界或虚拟交付项返回稳定错误码；Git 受审交付文件继续通过下载取得，不把仓库相对路径交给系统打开。工程设置、运行视图与交付 artifact 行在桌面提供定位入口。
+
+外部链接仅由用户在页面中主动触发，经桥接交给主进程校验为不含用户信息的 HTTP(S) 地址后由系统浏览器打开，不携带应用会话；新窗口、`file:`、`javascript:`、`data:` 与其他协议被拒绝。帮助菜单的“关于织序”显示应用版本、平台架构、Electron 版本、日志目录与当前诊断编号；“复制诊断编号”只把该编号写入剪贴板；“打开日志目录”复用日志目录定位。
+
+## 主题与窗口几何
+
+主进程在 `WindowState` 中附带当前生效配色，`nativeTheme` 变化时广播给所有窗口；页面把配色写入 `document.documentElement.dataset.theme`，工作台 `tokens.css` 与加载/故障页 `pages.css` 同时提供 `data-theme` 覆盖和 `prefers-color-scheme` 默认值。标题栏、工作台、加载页与故障页共用变量，浅色与深色都提供可见的焦点描边与菜单对比。加载页与故障页的本机标题条由 `pages/chrome.js` 驱动窗口控制、最大化状态与主题同步。
+
+欢迎窗口按角色、工程窗口按工程 ID 把正常尺寸、位置与最大化状态保存到配置目录 `window-state.json`。恢复前在工作区集合上核对可见区域：仍在可见区域时限制到所选工作区；外接屏移除、越界或可见区域过小时回落到主工作区居中；尺寸不低于最小尺寸且不超过工作区。最大化状态随窗口记录恢复。全局布局偏好继续使用现有 `weave.studio.*` 等本机键；打开标签、选区与视口保持各窗口内存状态，不写入跨窗口共享的工程级键。
 
 ## 目录布局
 
 | 位置 | 内容 |
 | --- | --- |
-| `src/main/` | 单实例、XDG 路径与 `desktop.json`、窗口表与窗口管理、故障页、受限桥接、Host 进程与握手、固定来源协议与静态清单（`app-protocol.ts`）、会话与 API 代理（`host-proxy.ts`）、路径规则（`transport-path.ts`）、来源与下载策略、日志、启动收尾 |
+| `src/main/` | 单实例、XDG 路径与 `desktop.json`、窗口表与窗口管理（`windows.ts`）、路由格式（`window-route.ts`）、窗口几何（`window-geometry.ts`）、故障页、受限桥接与草稿协调（`bridge.ts`、`draft-coordinator.ts`）、定位核对（`reveal.ts`）、Host 进程与握手、固定来源协议与静态清单（`app-protocol.ts`）、会话与 API 代理（`host-proxy.ts`）、路径规则（`transport-path.ts`）、来源与下载策略、日志、启动收尾；托盘/通知/退出/恢复辅助模块与主进程接线分开维护 |
 | `src/preload/` | `contextBridge` 暴露的限量 `window.weave` 方法，不暴露 `ipcRenderer`、Node 或通用 IPC |
 | `src/host/` | 独立 Host 入口，读取私有 IPC 的 `init`、装配 Server 工厂、报告 hello/ready/fatal、处理停止与父进程断连 |
 | `src/shared/` | 桥接类型、控制协议与状态机、脱敏轮转日志、Host 本机就绪探测 |
-| `pages/` | 加载页与故障页（本地回退，无内联脚本，声明 CSP）、骨架占位页及故障页脚本与样式 |
+| `pages/` | 加载页与故障页（本地回退，无内联脚本，声明 CSP）、骨架占位页、故障页脚本、本地页面标题条脚本（`chrome.js`）与样式 |
 | `assets/` | 多尺寸应用图标与平台图标源 |
 | `electron-builder.yml` | 仅 linux deb x64 的打包配置、应用标识、应用目录与资源允许清单 |
 | `scripts/` | 资源构建、解包与 DEB 打包、开发启动、P0-A 运行时探针 |
-| `tests/` | XDG/配置、协议、日志、窗口表、桥接参数、Host 真实子进程握手与 bridge 鉴权、固定来源静态规则、会话/CSRF/SSE/下载代理、Host 换代、故障页、构建清单、DEB 元数据与 Electron 窗口集成 |
+| `tests/` | XDG/配置、协议、日志、窗口表、窗口路由、窗口几何、草稿协调、定位核对、桥接参数、Host 真实子进程握手与 bridge 鉴权、固定来源静态规则、会话/CSRF/SSE/下载代理、Host 换代、故障页、构建清单、DEB 元数据与 Electron 多窗口集成 |
 
 根命令 `npm run desktop:build` 生成 `apps/desktop/.desktop-build`：主进程与预加载为 CJS，Host 与工具 Worker 为 ESM，另含 `001.sql`、Web 构建产物、模板、页面、图标、许可证与资源清单 `resources/manifest.json`。`electron-builder` 以该暂存目录为应用目录，输出到独立的 `release/desktop`；根 `dist` 只承担 Web 构建。
 
@@ -68,7 +112,7 @@ SSE 响应保持 `text/event-stream`、原事件边界与增量到达，不先�
 | `npm run desktop:p0a` | 在 `linux-unpacked` 的真实可执行程序上以 Node 模式核对运行时版本、SQLite 建表/事务/重开、模板读取，并通过私有 IPC 启动与重启 Host |
 | `npm run test:desktop` | 运行 `apps/desktop/tests/*.test.ts`；依赖构建产物或 DEB 的用例在对应产物缺失时跳过 |
 
-`desktop:dev` 支持可选环境变量 `WEAVE_DESKTOP_NO_SANDBOX=1`，仅在开发机无法使用 Electron SUID 沙箱辅助程序时为进程追加 `--no-sandbox`；它不改变发布包的窗口安全配置。构建脚本可从任意当前目录调用，命令内部使用仓库根路径。构建清单测试需要先执行 `desktop:build`，DEB 元数据测试需要先执行 `desktop:deb`，窗口冒烟需要构建产物与可用显示会话，缺少条件时对应测试跳过并给出原因。持续集成需要 `dpkg-deb` 才能执行 DEB 元数据断言。
+`desktop:dev` 支持可选环境变量 `WEAVE_DESKTOP_NO_SANDBOX=1`，仅在开发机无法使用 Electron SUID 沙箱辅助程序时为进程追加 `--no-sandbox`；它不改变发布包的窗口安全配置。构建脚本可从任意当前目录调用，命令内部使用仓库根路径。构建清单测试需要先执行 `desktop:build`，DEB 元数据测试需要先执行 `desktop:deb`，Electron 窗口与多窗口冒烟需要构建产物与可用显示会话，缺少条件时对应测试跳过并给出原因；纯单元测试（窗口表、路由、几何、草稿协调、定位、安全与协议）不依赖显示会话。持续集成需要 `dpkg-deb` 才能执行 DEB 元数据断言。
 
 ## 打包与标识
 
@@ -80,8 +124,9 @@ SSE 响应保持 `text/event-stream`、原事件边界与增量到达，不先�
 
 - 窗口启用 `contextIsolation`、`sandbox`，禁用 `nodeIntegration`、`nodeIntegrationInWorker`、`nodeIntegrationInSubFrames`、`webviewTag` 与不安全内容；拒绝新窗口、`will-attach-webview`、非受信页面导航与重定向。业务页面来源限定为 `weave-app://app/` 的根入口，本地回退页面限定为随包 `pages/` 目录。
 - 固定来源只从随包资源清单读取静态文件；API 路径、方法、请求体类型与转发头均按允许列表处理，上游重定向与页面传入的 Cookie、授权头、代理头不会改变目标。
-- 会话默认拒绝权限请求、权限检查与设备权限；下载来源限于固定应用协议和该来源的 Blob；Host 会话 Cookie 只保存在主进程内存，页面只读取 CSRF。
-- 预加载只暴露 `windowState`、`windowAction`、`showWelcome`、`activateProject`、`chooseDirectory`、`revealItem`、`requestQuit`、`onWindowState`、`onCommand` 与故障页内部动作 `faultAction`。主进程核对调用窗口已登记、来自顶层框架和受信任 URL，并逐项校验枚举与长度；未知参数返回稳定错误码，不把原始 IPC 通道交给页面。桌面凭证、Host 会话 Cookie 与内部请求头不进入预加载或页面。
+- 会话默认拒绝权限请求、权限检查与设备权限；下载同时限制下载地址与发起方来源为固定应用页面，进度/结果只发给发起窗口；Host 会话 Cookie 只保存在主进程内存，页面只读取 CSRF。
+- 预加载只暴露 `windowState`、`windowAction`、`showWelcome`、`activateProject`、`chooseDirectory`、`revealItem`、`requestQuit`、`onWindowState`、`onCommand`、`respond`、`closeProjectWindow`、`newProject`、`openProjectDialog`、`cancelOpenProject`、`appInfo`、`copyDiagnosticId`、`openExternal`、`editAction`、`resetZoom` 与故障页内部动作 `faultAction`。主进程核对调用窗口已登记、来自顶层框架和受信任 URL，并逐项校验枚举、长度、请求 ID 与响应形状；未知参数返回稳定错误码，不把原始 IPC 通道交给页面。桌面凭证、Host 会话 Cookie 与内部请求头不进入预加载或页面。
+- 原生目录只返回用户选择或取消；定位请求先确认当前窗口登记工程，再由 Host 只读解析真实路径，主进程复核清单身份、目录包含关系与文件存在后才交给系统文件管理器；虚拟交付项与越界路径拒绝。外部链接只接受用户主动触发且经校验的 HTTP(S) 地址，由系统浏览器打开，不携带应用会话。
 - 主进程只向 Host 传递白名单系统环境（路径、用户、区域、临时目录等），不传递 `WEAVE_*`、`PORT`、`NODE_OPTIONS` 与供应商密钥；Host 不读取 `.env`、命令行或环境变量中的配置，启动失败只输出稳定错误码、阶段与诊断编号。
 - 日志为 JSON 行，按 5 MiB 文件轮转并保留 5 份，脱敏 `init`、凭证、Cookie、Bearer 与供应商密钥样式的文本；代理与协议不记录请求头、Cookie、CSRF、查询串或请求正文，故障页不依赖 Host，日志写入失败时仍显示诊断编号。
 - 工程目录的跨端写入互斥仍由 [@weave/projects](../../packages/projects/README.md) 的工程锁与 [Core](../../packages/core/README.md) 的运行引用负责；XDG 目录与 Web 数据目录互不导入。
@@ -90,9 +135,9 @@ SSE 响应保持 `text/event-stream`、原事件边界与增量到达，不先�
 
 | 任务 | 接入位置 |
 | --- | --- |
-| T04 工程互斥 | Host 已通过 Server 工厂使用 Core/Projects 的恢复与锁校验；窗口编辑引用、打开结果中的租约句柄与「工程正在使用中」提示在 T05 接入窗口表与桥接。 |
-| T05 多窗口 | `src/main/window-table.ts`、`WindowManager` 与 `activateProject` 已保留工程窗口记录和去重查询；欢迎页已从固定来源加载，工程窗口创建、路由与去重、Host 打开校验、临时引用回收、关闭工程语义在此接入。 |
-| T06 桌面交互 | `src/main/integrations.ts` 已注册固定来源协议；标题栏、菜单、快捷键、原生目录对话框校验、文件定位、主题同步与 `revealItem` 的真实路径解析在此接入。`chooseDirectory` 已调用原生目录选择器，`revealItem` 当前只允许打开日志目录。 |
-| T07 后台与退出 | `inspectQuit`/`prepareStop` 计数与冻结写入、托盘检测与隐藏恢复、通知去重、统一退出确认与 Host 意外退出的统一恢复流程在此接入。当前运行中 Host 意外退出会保留业务页面并提供最小重试/退出提示；`prepareStop` 只切换状态并发放令牌，不冻结业务写入。 |
+| T04 工程互斥 | Host 经 Server 工厂使用 Core/Projects 的恢复与锁校验；页面通过 `ProjectLeaseKeeper` 持有并续约编辑引用，打开结果返回 `leaseId`，欢迎页临时引用在激活后回收。 |
+| T05 多窗口 | `src/main/window-table.ts`、`windows.ts`、`window-route.ts`、`draft-coordinator.ts` 与 `packages/client/src/projects/navigation.ts`、`ProjectApp.tsx`、`Welcome.tsx`、`ProjectShell.tsx` 实现欢迎页/工程窗口分工、Host 核验、别名与并发去重、路由约束、关闭工程语义与草稿 RPC。 |
+| T06 桌面交互 | `packages/client/src/desktop/` 的标题栏、菜单与快捷键适配，`src/main/` 的 `bridge.ts`、`integrations.ts`、`reveal.ts`、`security.ts`、`window-geometry.ts` 与 `packages/http/src/project-http.ts` 的只读定位查询共同实现；页面标题条脚本位于 `pages/chrome.js`。 |
+| T07 后台与退出 | `src/main/` 的 `tray.ts`、`tray-electron.ts`、`notifications.ts`、`notifications-electron.ts`、`quit.ts`、`recovery.ts`、`lifecycle.ts` 提供托盘检测、通知去重、统一退出与恢复协调器。主进程保留 `WindowManager` 的 `recentWindows()`、`hideWindow`/`minimizeWindow`/`focusWindow`、`setWindowLifecycleHandler`、`setBeforeOpenWindow`、`showRun`/`focusedRun` 与 `DraftCoordinator` 等接入点，以及 `requestQuit`、`noticeHook`、`rendererGoneHook`、`promptHostRecovery`/`retryStartup` 回调；当前主进程的托盘/通知/统一退出接线尚未完成。 |
 
-欢迎页已按固定来源加载；工程工作台路由与多窗口尚未接入。桌面通信的取舍、放弃的方案与验证边界见[桌面通信决策](../../.agents/notes/implemented/architecture/2026-12-19-desktop-transport-bridge.md)。
+欢迎页与工程工作台均运行在固定来源下，多窗口、标题栏与原生交互由当前实现提供。桌面通信的取舍、放弃的方案与验证边界见[桌面通信决策](../../.agents/notes/implemented/architecture/2026-12-19-desktop-transport-bridge.md)，多窗口与导航见[桌面窗口模型](../../.agents/notes/implemented/feature/2026-12-19-desktop-window-model-and-navigation.md)，标题栏与原生交互见[桌面标题栏决策](../../.agents/notes/implemented/feature/2026-12-19-desktop-titlebar-and-native-interactions.md)，后台生命周期见[桌面后台与生命周期](../../.agents/notes/implemented/architecture/2026-12-19-desktop-background-lifecycle.md)。

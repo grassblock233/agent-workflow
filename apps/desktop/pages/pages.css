@@ -25,6 +25,32 @@
   }
 }
 
+:root[data-theme='light'] {
+  color-scheme: light;
+  --bg: #f4f5f7;
+  --card: #ffffff;
+  --text: #1b1d21;
+  --muted: #5d6470;
+  --line: #d9dde3;
+  --accent: #3557c7;
+  --accent-text: #ffffff;
+  --badge-bg: #e9edfb;
+  --badge-text: #2946a5;
+}
+
+:root[data-theme='dark'] {
+  color-scheme: dark;
+  --bg: #111214;
+  --card: #1b1d21;
+  --text: #eef0f4;
+  --muted: #a4abb8;
+  --line: #30343b;
+  --accent: #7d97ea;
+  --accent-text: #0f1424;
+  --badge-bg: #232b45;
+  --badge-text: #b9c7ff;
+}
+
 * {
   box-sizing: border-box;
 }
@@ -204,5 +230,92 @@ button:disabled {
   .mark span,
   .progress span {
     animation: none;
+  }
+}
+
+/* 无边框窗口的本地页面标题条：空白区拖动，按钮切换最小化/最大化/关闭。 */
+body {
+  padding: 68px 32px 32px;
+}
+
+.page-bar {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 10;
+  display: flex;
+  align-items: center;
+  height: 36px;
+  background: var(--bg);
+  border-bottom: 1px solid var(--line);
+  user-select: none;
+  -webkit-app-region: drag;
+}
+
+.page-bar__title {
+  padding-left: 12px;
+  overflow: hidden;
+  color: var(--muted);
+  font-size: 12.5px;
+  font-weight: 600;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.page-bar__controls {
+  flex: none;
+  display: flex;
+  align-items: stretch;
+  height: 100%;
+  margin-left: auto;
+  -webkit-app-region: no-drag;
+}
+
+.page-bar .page-bar__control {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  min-width: 0;
+  height: 100%;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  font-size: 16px;
+  line-height: 1;
+  cursor: default;
+  -webkit-app-region: no-drag;
+}
+
+.page-bar .page-bar__control:hover {
+  background: var(--badge-bg);
+  color: var(--text);
+}
+
+.page-bar .page-bar__control--close:hover {
+  background: #d6453d;
+  color: #ffffff;
+}
+
+.page-bar .page-bar__control:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+.page-bar .page-bar__control:disabled {
+  opacity: 0.4;
+}
+
+@media (max-width: 720px) {
+  body {
+    padding: 60px 16px 20px;
+  }
+  .card {
+    padding: 26px;
   }
 }

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type {
   ModelResource,
   ProjectInfo,
@@ -6,9 +6,12 @@ import type {
   ProjectTemplateSummary,
   RecentProject,
   Resource,
+  Summary,
 } from '@weave/contracts';
 import { request } from '../api/index';
 import { projects } from '../api/projects';
+import { desktopBridge, pickDesktopDirectory, type DesktopBridge } from '../desktop/bridge';
+import type { DesktopRegisterCommands } from '../desktop/commands';
 import Icon from '../primitives/Icon';
 import CreateProjectDialog from './CreateProjectDialog';
 import DirectoryDialog, { type SelectFailure } from './DirectoryDialog';
@@ -18,22 +21,28 @@ import {
   entryWorkflowId,
   errorCode,
   formatOpenedAt,
+  groupBackgroundRuns,
   recoveryPendingMessage,
   simpleError,
   sortRecent,
   templateSourceLabel,
+  type BackgroundRunGroup,
 } from './logic';
 import { clientSessionId } from './lease';
 
 type Props = {
-  onEnter: (projectId: string, workflowId?: string) => void;
+  onEnter: (projectId: string, workflowId?: string) => Promise<void> | void;
+  desktop?: boolean;
+  onRegisterCommands?: DesktopRegisterCommands;
 };
 
 type FailureAction = { label: string; run: () => Promise<void> };
 type RecentProblem = { message: string; action?: FailureAction };
-type Chooser = { kind: 'open' } | { kind: 'relocate'; record: RecentProject };
+type Chooser =
+  | { kind: 'open'; fallback?: boolean }
+  | { kind: 'relocate'; record: RecentProject; fallback?: boolean };
 
-export default function Welcome({ onEnter }: Props) {
+export default function Welcome({ onEnter, desktop = false, onRegisterCommands }: Props) {
   const [templates, setTemplates] = useState<ProjectTemplateSummary[]>();
   const [templatesError, setTemplatesError] = useState('');
   const [recent, setRecent] = useState<RecentProject[]>();
@@ -46,9 +55,14 @@ export default function Welcome({ onEnter }: Props) {
   const [models, setModels] = useState<Resource<ModelResource>[]>();
   const [modelsError, setModelsError] = useState('');
   const [chooser, setChooser] = useState<Chooser>();
+  const [openProblem, setOpenProblem] = useState<RecentProblem>();
+  const [background, setBackground] = useState<BackgroundRunGroup[]>([]);
+  const [backgroundProblem, setBackgroundProblem] = useState<RecentProblem>();
+  const [retryingBackground, setRetryingBackground] = useState<string>();
   const [createOpen, setCreateOpen] = useState(false);
   const [openingId, setOpeningId] = useState<string>();
   const [forgettingId, setForgettingId] = useState<string>();
+  const bridge = useMemo<DesktopBridge | undefined>(() => desktopBridge(), []);
   const openTrigger = useRef<HTMLButtonElement>(null);
   const relocateTrigger = useRef<HTMLButtonElement>(null);
   const createTrigger = useRef<HTMLButtonElement>(null);
@@ -102,6 +116,19 @@ export default function Welcome({ onEnter }: Props) {
     }
   }, []);
 
+  const loadBackground = useCallback(async (signal?: AbortSignal) => {
+    try {
+      const runs = await request<Summary[]>('runs', undefined, 'GET', signal);
+      if (!signal?.aborted) {
+        setBackground(groupBackgroundRuns(runs, recent ?? []));
+        setBackgroundProblem(undefined);
+      }
+    } catch (error) {
+      if (!signal?.aborted)
+        setBackgroundProblem({ message: simpleError(error, '无法读取后台任务，请稍后重试。') });
+    }
+  }, [recent]);
+
   useEffect(() => {
     const controller = new AbortController();
     void loadTemplates(controller.signal);
@@ -111,14 +138,52 @@ export default function Welcome({ onEnter }: Props) {
     return () => controller.abort();
   }, [loadTemplates, loadRecent, loadModels, loadRecovery]);
 
-  function enter(project: ProjectInfo) {
-    onEnter(project.id, entryWorkflowId(project, templates));
+  useEffect(() => {
+    void loadBackground();
+  }, [loadBackground]);
+
+  useEffect(() => {
+    if (!background.length) return;
+    const timer = window.setInterval(() => void loadBackground(), 3000);
+    return () => window.clearInterval(timer);
+  }, [background.length, loadBackground]);
+
+  useEffect(() => {
+    const reload = () => {
+      void loadRecent();
+      void loadRecovery();
+      void loadBackground();
+    };
+    const visibility = () => {
+      if (document.visibilityState === 'visible') reload();
+    };
+    window.addEventListener('focus', reload);
+    document.addEventListener('visibilitychange', visibility);
+    return () => {
+      window.removeEventListener('focus', reload);
+      document.removeEventListener('visibilitychange', visibility);
+    };
+  }, [loadRecent, loadRecovery, loadBackground]);
+
+  async function enter(project: ProjectInfo) {
+    let activated = false;
+    try {
+      await onEnter(project.id, entryWorkflowId(project, templates));
+      activated = true;
+    } finally {
+      // 桌面欢迎页与工程窗口各自持有页面会话；进入成功后回收欢迎页的临时编辑引用，
+      // 失败时同样回收，避免无窗口接管的引用继续占用工程锁。
+      if (desktop && project.leaseId) {
+        if (activated) await new Promise((resolve) => setTimeout(resolve, 250));
+        void projects.close(project.id, project.leaseId).catch(() => undefined);
+      }
+    }
   }
 
   async function openAt(path: string, saveAs = false, signal?: AbortSignal): Promise<void> {
     try {
       const project = await projects.open({ path, saveAs, session: clientSessionId() }, signal);
-      enter(project);
+      await enter(project);
     } catch (error) {
       if (!saveAs && errorCode(error) === 'PROJECT_COPY_DETECTED') {
         const failure = new Error(copyConflictMessage(error)) as SelectFailure;
@@ -142,7 +207,7 @@ export default function Welcome({ onEnter }: Props) {
       const project = await projects.open({ path, saveAs, session: clientSessionId() }, signal);
       if (project.id !== record.projectId)
         await projects.forgetRecent(record.projectId).catch(() => undefined);
-      enter(project);
+      await enter(project);
     } catch (error) {
       if (!saveAs && errorCode(error) === 'PROJECT_COPY_DETECTED') {
         const failure = new Error(copyConflictMessage(error)) as SelectFailure;
@@ -162,7 +227,7 @@ export default function Welcome({ onEnter }: Props) {
     setOpeningId(record.projectId);
     try {
       const project = await projects.open({ path: record.path, saveAs, session: clientSessionId() });
-      enter(project);
+      await enter(project);
     } catch (error) {
       if (!saveAs && errorCode(error) === 'PROJECT_COPY_DETECTED') {
         setRecentProblem({
@@ -213,6 +278,125 @@ export default function Welcome({ onEnter }: Props) {
     }
   }
 
+  async function openNativePath(path: string, saveAs = false): Promise<void> {
+    setOpenProblem(undefined);
+    try {
+      await openAt(path, saveAs);
+    } catch (error) {
+      if (!saveAs && errorCode(error) === 'PROJECT_COPY_DETECTED') {
+        setOpenProblem({
+          message: copyConflictMessage(error),
+          action: { label: '另存为独立工程', run: () => openNativePath(path, true) },
+        });
+      } else {
+        setOpenProblem({
+          message: describeProjectError(error, 'open'),
+          action: { label: '重试', run: () => openNativePath(path, saveAs) },
+        });
+      }
+    }
+  }
+
+  /** 桌面“打开已有工程”：先调原生目录选择器；不可用时回退页面内目录选择并提示。 */
+  async function startOpenFlow(): Promise<void> {
+    setOpenProblem(undefined);
+    if (!desktop || !bridge) {
+      setChooser({ kind: 'open' });
+      return;
+    }
+    const choice = await pickDesktopDirectory('open-project', undefined, bridge);
+    if (choice.status === 'cancelled') {
+      await bridge.cancelOpenProject().catch(() => undefined);
+      return;
+    }
+    if (choice.status === 'selected') {
+      await openNativePath(choice.path);
+      return;
+    }
+    setChooser({ kind: 'open', fallback: true });
+  }
+
+  async function relocateNativePath(
+    record: RecentProject,
+    path: string,
+    saveAs = false,
+  ): Promise<void> {
+    try {
+      await relocateAt(record, path, saveAs);
+    } catch (error) {
+      if (!saveAs && errorCode(error) === 'PROJECT_COPY_DETECTED') {
+        setRecentProblem({
+          message: copyConflictMessage(error),
+          action: { label: '另存为独立工程', run: () => relocateNativePath(record, path, true) },
+        });
+      } else {
+        setRecentProblem({
+          message: describeProjectError(error, 'open'),
+          action: { label: '重试', run: () => relocateNativePath(record, path, saveAs) },
+        });
+      }
+    }
+  }
+
+  async function startRelocate(record: RecentProject, trigger: HTMLElement | null): Promise<void> {
+    setRecentProblem(undefined);
+    setRecentNotice('');
+    if (trigger) relocateTrigger.current = trigger as HTMLButtonElement;
+    if (!desktop || !bridge) {
+      setChooser({ kind: 'relocate', record });
+      return;
+    }
+    const choice = await pickDesktopDirectory('open-project', record.path, bridge);
+    if (choice.status === 'cancelled') {
+      await bridge.cancelOpenProject().catch(() => undefined);
+      return;
+    }
+    if (choice.status === 'selected') {
+      await relocateNativePath(record, choice.path);
+      return;
+    }
+    setChooser({ kind: 'relocate', record, fallback: true });
+  }
+
+  async function openBackground(group: BackgroundRunGroup): Promise<void> {
+    setBackgroundProblem(undefined);
+    setRetryingBackground(group.projectId);
+    try {
+      const project = await projects.get(group.projectId);
+      await enter(project);
+    } catch (error) {
+      setBackgroundProblem({
+        message: describeProjectError(error, 'open'),
+        action: { label: '重试', run: () => openBackground(group) },
+      });
+    } finally {
+      setRetryingBackground((current) => (current === group.projectId ? undefined : current));
+    }
+  }
+
+  useEffect(() => {
+    if (!onRegisterCommands) return;
+    return onRegisterCommands((command) => {
+      if (command.type !== 'menu') return false;
+      if (command.action === 'new-project') {
+        setCreateOpen(true);
+        return true;
+      }
+      if (command.action === 'open-project') {
+        void startOpenFlow();
+        return true;
+      }
+      if (command.action === 'recent') {
+        void loadRecent();
+        void loadBackground();
+        return true;
+      }
+      return false;
+    });
+    // startOpenFlow reads the latest templates/desktop/bridge; re-register when those change.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [onRegisterCommands, loadRecent, loadBackground, desktop, bridge, templates]);
+
   function runRecentAction(action: FailureAction) {
     setRecentProblem(undefined);
     void action.run();
@@ -251,12 +435,36 @@ export default function Welcome({ onEnter }: Props) {
               ref={openTrigger}
               type="button"
               className="proj-btn welcome-secondary"
-              onClick={() => setChooser({ kind: 'open' })}
+              onClick={() => void startOpenFlow()}
             >
               <Icon name="folder2" size={15} />
               打开已有工程
             </button>
           </div>
+          {openProblem && (
+            <div className="proj-alert proj-inline-alert" role="alert">
+              <span>{openProblem.message}</span>
+              {openProblem.action && (
+                <button
+                  type="button"
+                  className="proj-btn"
+                  onClick={() => {
+                    setOpenProblem(undefined);
+                    void openProblem.action!.run();
+                  }}
+                >
+                  {openProblem.action.label}
+                </button>
+              )}
+              <button
+                type="button"
+                className="proj-btn quiet"
+                onClick={() => setOpenProblem(undefined)}
+              >
+                关闭
+              </button>
+            </div>
+          )}
         </section>
         <section className="welcome-panel" aria-labelledby="welcome-recent-title">
           <div className="welcome-panel-head">
@@ -393,8 +601,7 @@ export default function Welcome({ onEnter }: Props) {
                             className="proj-btn"
                             aria-label={`重新定位工程：${record.name}`}
                             onClick={(event) => {
-                              relocateTrigger.current = event.currentTarget;
-                              setChooser({ kind: 'relocate', record });
+                              void startRelocate(record, event.currentTarget);
                             }}
                           >
                             <Icon name="search" size={14} /> 重新定位
@@ -469,16 +676,79 @@ export default function Welcome({ onEnter }: Props) {
             )}
           </section>
         )}
+        {(background.length > 0 || backgroundProblem) && (
+          <section className="welcome-panel" aria-labelledby="welcome-background-title">
+            <div className="welcome-panel-head">
+              <h2 id="welcome-background-title">后台任务</h2>
+              {background.length > 0 && <small>{background.length} 个工程</small>}
+            </div>
+            {backgroundProblem && (
+              <div className="proj-alert proj-inline-alert" role="alert">
+                <span>{backgroundProblem.message}</span>
+                {backgroundProblem.action && (
+                  <button
+                    type="button"
+                    className="proj-btn"
+                    onClick={() => {
+                      setBackgroundProblem(undefined);
+                      void backgroundProblem.action!.run();
+                    }}
+                  >
+                    {backgroundProblem.action.label}
+                  </button>
+                )}
+              </div>
+            )}
+            {background.length > 0 && (
+              <ul className="recent-list" aria-label="后台任务">
+                {background.map((group) => {
+                  const retrying = retryingBackground === group.projectId;
+                  return (
+                    <li key={group.projectId} className="recent-row">
+                      <div className="recent-main">
+                        <span className="recent-name-row">
+                          <strong>{group.name}</strong>
+                          <span className="proj-badge">
+                            <Icon name="circle-fill" size={9} /> {group.runs.length} 个任务继续运行
+                          </span>
+                        </span>
+                        <span className="recent-meta">
+                          {group.runs[0]?.title ?? '运行中的任务'} · 关闭窗口后任务仍在桌面版继续
+                        </span>
+                      </div>
+                      <div className="recent-actions">
+                        <button
+                          type="button"
+                          className="proj-btn"
+                          disabled={retrying}
+                          onClick={() => void openBackground(group)}
+                        >
+                          {retrying ? '正在进入…' : '返回工程'}
+                        </button>
+                      </div>
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+          </section>
+        )}
       </main>
       {chooser?.kind === 'open' && (
         <DirectoryDialog
           trigger={openTrigger}
           title="打开已有工程"
-          description="选择包含 Weave 工程的文件夹。工程数据位于目录下的 .weave/。"
+          description={
+            (chooser.fallback ? '系统目录选择器不可用，已切换到页面内目录选择并保留原流程。' : '') +
+            '选择包含 Weave 工程的文件夹。工程数据位于目录下的 .weave/。'
+          }
           confirmLabel="打开此工程"
           confirmingLabel="正在打开工程…"
           explainError={(error) => describeProjectError(error, 'open')}
-          onClose={() => setChooser(undefined)}
+          onClose={() => {
+            setChooser(undefined);
+            if (chooser.fallback) void bridge?.cancelOpenProject().catch(() => undefined);
+          }}
           onSelect={(path, signal) => openAt(path, false, signal)}
         />
       )}
@@ -486,11 +756,17 @@ export default function Welcome({ onEnter }: Props) {
         <DirectoryDialog
           trigger={relocateTrigger}
           title="重新定位工程"
-          description={`选择“${chooser.record.name}”当前所在的文件夹。`}
+          description={
+            (chooser.fallback ? '系统目录选择器不可用，已切换到页面内目录选择并保留原流程。' : '') +
+            `选择“${chooser.record.name}”当前所在的文件夹。`
+          }
           confirmLabel="打开此工程"
           confirmingLabel="正在打开工程…"
           explainError={(error) => describeProjectError(error, 'open')}
-          onClose={() => setChooser(undefined)}
+          onClose={() => {
+            setChooser(undefined);
+            if (chooser.fallback) void bridge?.cancelOpenProject().catch(() => undefined);
+          }}
           onSelect={(path, signal) => relocateAt(chooser.record, path, false, signal)}
         />
       )}
@@ -510,9 +786,8 @@ export default function Welcome({ onEnter }: Props) {
             void loadModels();
           }}
           onClose={() => setCreateOpen(false)}
-          onCreated={(project) => {
-            setCreateOpen(false);
-            enter(project);
+          onCreated={async (project) => {
+            await enter(project);
           }}
         />
       )}

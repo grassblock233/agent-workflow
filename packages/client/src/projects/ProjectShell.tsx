@@ -6,7 +6,7 @@ import {
   useState,
   type KeyboardEvent as ReactKeyboardEvent,
 } from 'react';
-import type { Catalog, ProjectInfo, Resource, Workflow } from '@weave/contracts';
+import type { Catalog, ProjectInfo, ProjectRun, Resource, Workflow } from '@weave/contracts';
 import { api, type NodeCatalog } from '../api/index';
 import { projects } from '../api/projects';
 import AgentLibrary from '../library/AgentLibrary';
@@ -31,6 +31,7 @@ import Icon from '../primitives/Icon';
 import PanelResize from '../layout/PanelResize';
 import NewWorkflowDialog from './NewWorkflowDialog';
 import DeleteWorkflowDialog from './DeleteWorkflowDialog';
+import ProjectCloseDialog from './ProjectCloseDialog';
 import UnsavedDialog from './UnsavedDialog';
 import {
   projectModuleHistory,
@@ -38,6 +39,8 @@ import {
 } from '../workflow/moduleLogic';
 import {
   describeProjectError,
+  errorCode,
+  isActiveRun,
   mergeProjectCatalog,
   nextWorkflowName,
   projectHash,
@@ -49,6 +52,19 @@ import {
 } from './logic';
 import { bottomPendingTotal } from './bottomLogic';
 import { ProjectLeaseKeeper, clientSessionId } from './lease';
+import {
+  desktopBridge,
+  type DesktopRendererRequest,
+  type DesktopRequestResult,
+  type DesktopResult,
+} from '../desktop/bridge';
+import { isEditableTarget, type DesktopShellState } from '../desktop/menus';
+import type {
+  DesktopCommandHandler,
+  DesktopFocusRequest,
+  DesktopRegisterCommands,
+} from '../desktop/commands';
+import type { NavigationOutcome } from './navigation';
 
 type Props = {
   projectId: string;
@@ -56,7 +72,13 @@ type Props = {
   view: ProjectView;
   runId?: string;
   onNavigate: (hash: string) => void;
-  onWelcome: () => void;
+  onWelcome: () => Promise<NavigationOutcome> | NavigationOutcome;
+  /** 桌面模式：标题栏承载工程名，壳层隐藏重复标题并提供原生菜单命令。 */
+  desktop?: boolean;
+  /** 主进程通知打开运行或待办时传递的一次性焦点。 */
+  focusRequest?: DesktopFocusRequest;
+  onRegisterCommands?: DesktopRegisterCommands;
+  onShellState?: (state: DesktopShellState) => void;
 };
 
 type Resources = { catalog: Catalog; types: NodeCatalog };
@@ -92,7 +114,18 @@ const navItems = [
 
 const bottomTabValues: BottomTab[] = ['logs', 'pending', 'agents', 'delivery', 'issues'];
 
-export default function ProjectShell({ projectId, workflowId, view, runId, onNavigate, onWelcome }: Props) {
+export default function ProjectShell({
+  projectId,
+  workflowId,
+  view,
+  runId,
+  onNavigate,
+  onWelcome,
+  desktop = false,
+  focusRequest,
+  onRegisterCommands,
+  onShellState,
+}: Props) {
   const [project, setProject] = useState<ProjectInfo>();
   const [projectError, setProjectError] = useState('');
   const [leaseState, setLeaseState] = useState<'idle' | 'active' | 'lost' | 'unsupported'>('idle');
@@ -104,6 +137,9 @@ export default function ProjectShell({ projectId, workflowId, view, runId, onNav
   const [reloads, setReloads] = useState<Record<string, number>>({});
   const [guard, setGuard] = useState<Guard>();
   const [closing, setClosing] = useState(false);
+  const [closeState, setCloseState] = useState<
+    { phase: 'busy'; activeRuns: number; pending: number } | { phase: 'failed'; message: string }
+  >();
   const [nameDialog, setNameDialog] = useState<'create' | 'rename'>();
   const [deleteTarget, setDeleteTarget] = useState<Resource<Workflow>>();
   const [newWorkflowDefault, setNewWorkflowDefault] = useState('新工作流');
@@ -136,6 +172,7 @@ export default function ProjectShell({ projectId, workflowId, view, runId, onNav
   const tabsInitialized = useRef(false);
   const closingRef = useRef(false);
   const guardTrigger = useRef<HTMLElement | null>(null);
+  const closeTrigger = useRef<HTMLElement | null>(null);
   const newWorkflowTrigger = useRef<HTMLElement | null>(null);
   const runTrigger = useRef<HTMLButtonElement | null>(null);
   const menuButton = useRef<HTMLButtonElement | null>(null);
@@ -150,6 +187,8 @@ export default function ProjectShell({ projectId, workflowId, view, runId, onNav
   const lastActive = useRef<string | undefined>(undefined);
   const runFocusAt = useRef(0);
   const leaseKeeper = useRef<ProjectLeaseKeeper | undefined>(undefined);
+  const commandHandlerRef = useRef<DesktopCommandHandler | undefined>(undefined);
+  const appliedFocusAt = useRef<number | undefined>(undefined);
   const editorStatesRef = useRef(editorStates);
   editorStatesRef.current = editorStates;
 
@@ -441,12 +480,56 @@ export default function ProjectShell({ projectId, workflowId, view, runId, onNav
         old.canUndo === next.canUndo &&
         old.canRedo === next.canRedo &&
         old.dirty === next.dirty &&
-        old.busy === next.busy
+        old.busy === next.busy &&
+        old.clipboardReady === next.clipboardReady
       )
         return previous;
       return { ...previous, [id]: next };
     });
   }, []);
+
+  useEffect(() => {
+    if (!onRegisterCommands) return;
+    return onRegisterCommands((command) => commandHandlerRef.current?.(command) ?? false);
+  }, [onRegisterCommands]);
+
+  useEffect(() => {
+    if (!focusRequest || focusRequest.runId !== runId || view !== 'run') return;
+    if (appliedFocusAt.current === focusRequest.at) return;
+    appliedFocusAt.current = focusRequest.at;
+    setRunFocus({ ...focusRequest.focus, at: ++runFocusAt.current });
+  }, [focusRequest, runId, view]);
+
+  useEffect(() => {
+    if (!onShellState) return;
+    onShellState({
+      projectName: project?.name,
+      hasProject: !!project,
+      activeWorkflow: !!activeWorkflow,
+      canSave: !!activeWorkflow && !!activeState && !activeState.busy && !closing,
+      canCloseProject: !!project && !closing && !closeState,
+      hasTabs: openTabs.length > 0,
+      workflowView: view === 'workflow',
+      canUndo: !!activeState?.canUndo,
+      canRedo: !!activeState?.canRedo,
+      canCopy: !!activeState && activeState.selection.length > 0,
+      canCut: !!activeState && activeState.selection.length > 0,
+      canPaste: !!activeState?.clipboardReady,
+      canSelectAll: !!activeState && activeState.graph.nodes.length > 0,
+      sidebarAvailable: !!project,
+      bottomAvailable: workspaceView,
+    });
+  }, [
+    onShellState,
+    project,
+    activeWorkflow,
+    activeState,
+    openTabs.length,
+    view,
+    closeState,
+    closing,
+    workspaceView,
+  ]);
 
   function openWorkflow(id: string) {
     if (!workflowsById.has(id)) return;
@@ -568,30 +651,231 @@ export default function ProjectShell({ projectId, workflowId, view, runId, onNav
     setGuard({ kind: 'tab', workflowId: id });
   }
 
-  async function closeProject() {
+  async function activeRunSummary(): Promise<{ active: number; pending: number }> {
+    const summarize = (runs: ProjectRun[]) => ({
+      active: runs.filter((run) => isActiveRun(run)).length,
+      pending: runs.reduce((sum, run) => sum + Math.max(0, run.pending ?? 0), 0),
+    });
+    try {
+      return summarize(await projects.runs(projectId));
+    } catch {
+      return summarize(project?.runs ?? []);
+    }
+  }
+
+  async function releaseEditingRef(): Promise<{ released: boolean; code?: string }> {
+    const keeper = leaseKeeper.current;
+    if (keeper && keeper.state !== 'unsupported') return keeper.close();
+    try {
+      await projects.close(projectId);
+      return { released: true };
+    } catch (error) {
+      return { released: false, code: errorCode(error) ?? 'PROJECT_CLOSE_FAILED' };
+    }
+  }
+
+  /**
+   * 显式关闭工程：先确认运行占用并处理草稿，再释放编辑引用，成功后才销毁窗口或返回欢迎页。
+   * 仍被运行持有时提示后台继续；释放失败保留窗口与草稿并允许重试。
+   */
+  async function closeProject(skipBusyConfirmation = false) {
     if (closingRef.current) return;
     closingRef.current = true;
     setClosing(true);
+    setCloseState(undefined);
     try {
-      const keeper = leaseKeeper.current;
-      if (keeper && keeper.state !== 'unsupported') await keeper.close();
-      else await projects.close(projectId);
-    } catch {
-      // Leaving the project is still useful when the local close notification fails.
+      if (!skipBusyConfirmation) {
+        const summary = await activeRunSummary();
+        if (summary.active > 0 || summary.pending > 0) {
+          setCloseState({ phase: 'busy', activeRuns: summary.active, pending: summary.pending });
+          return;
+        }
+      }
+      const outcome = await releaseEditingRef();
+      if (!outcome.released) {
+        setCloseState({
+          phase: 'failed',
+          message:
+            '无法确认工程编辑会话已释放；当前窗口与草稿已保留，可以重试关闭或返回工程。' +
+            (outcome.code ? `（${outcome.code}）` : ''),
+        });
+        return;
+      }
+      const result = await onWelcome();
+      if (result && !result.ok) {
+        setCloseState({
+          phase: 'failed',
+          message: '工程会话已释放，但关闭窗口或返回欢迎页失败；当前窗口已保留，可以重试关闭。',
+        });
+      }
+    } catch (error) {
+      setCloseState({
+        phase: 'failed',
+        message: simpleError(error, '关闭工程失败，当前窗口与草稿已保留，请重试。'),
+      });
+    } finally {
+      closingRef.current = false;
+      setClosing(false);
     }
-    onWelcome();
   }
 
   function requestProjectClose(trigger?: HTMLElement | null) {
+    if (closingRef.current) return;
+    closeTrigger.current =
+      trigger ?? (document.activeElement instanceof HTMLElement ? document.activeElement : null);
     const dirtyIds = openTabs.filter((id) => dirtyFor(id));
     if (!dirtyIds.length) {
       void closeProject();
       return;
     }
-    guardTrigger.current =
-      trigger ?? (document.activeElement instanceof HTMLElement ? document.activeElement : null);
+    guardTrigger.current = closeTrigger.current;
     setGuard({ kind: 'project', dirtyIds });
   }
+
+  function saveActiveWorkflow(): boolean {
+    if (!activeWorkflow || !activeState || activeState.busy) return true;
+    void actionsRef.current.get(activeWorkflow.id)?.save('save');
+    return true;
+  }
+
+  function handleEditAction(
+    action: 'undo' | 'redo' | 'cut' | 'copy' | 'paste' | 'select-all',
+  ): boolean {
+    const target = typeof document !== 'undefined' ? document.activeElement : null;
+    const bridge = desktopBridge();
+    if (isEditableTarget(target)) {
+      const mapped = action === 'select-all' ? 'selectAll' : action;
+      if (bridge) void bridge.editAction(mapped);
+      else if (typeof document !== 'undefined') {
+        try {
+          document.execCommand(mapped);
+        } catch {
+          // 非桌面环境没有原生编辑桥接时保留浏览器默认行为。
+        }
+      }
+      return true;
+    }
+    if (view !== 'workflow' || !activeId) return true;
+    const actions = actionsRef.current.get(activeId);
+    if (!actions) return true;
+    if (action === 'undo') actions.undo();
+    else if (action === 'redo') actions.redo();
+    else if (action === 'cut') actions.cut();
+    else if (action === 'copy') actions.copy();
+    else if (action === 'paste') actions.paste();
+    else actions.selectAll();
+    return true;
+  }
+
+  function handleCloseTab(): boolean {
+    if (activeId && openTabs.includes(activeId)) {
+      requestCloseTab(activeId);
+      return true;
+    }
+    void desktopBridge()?.windowAction('requestClose');
+    return true;
+  }
+
+  function toggleSidebarFromMenu(): boolean {
+    if (narrow) setDrawer((open) => !open);
+    else toggleSidebar();
+    return true;
+  }
+
+  async function respondDraft(
+    requestId: string,
+    result: DesktopResult<DesktopRequestResult>,
+  ): Promise<void> {
+    try {
+      await desktopBridge()?.respond(requestId, result);
+    } catch {
+      // 请求可能已超时；主进程按 UNCONFIRMED 处理。
+    }
+  }
+
+  async function handleDraftRequest(request: DesktopRendererRequest): Promise<boolean> {
+    if (request.method === 'dirty-tabs') {
+      const tabs = openTabs
+        .filter((id) => dirtyFor(id))
+        .map((id) => ({
+          projectId,
+          workflowId: id,
+          name:
+            editorStatesRef.current[id]?.draft.name ??
+            workflowsById.get(id)?.value.name ??
+            id,
+        }));
+      await respondDraft(request.id, { ok: true, value: { tabs } });
+      return true;
+    }
+    if (request.method === 'save-dirty') {
+      const requested =
+        request.workflowIds !== undefined
+          ? request.workflowIds.filter((id) => openTabs.includes(id) && dirtyFor(id))
+          : openTabs.filter((id) => dirtyFor(id));
+      for (const id of requested) {
+        const name =
+          editorStatesRef.current[id]?.draft.name ?? workflowsById.get(id)?.value.name ?? id;
+        let saved = false;
+        try {
+          saved = (await actionsRef.current.get(id)?.save('save')) ?? false;
+        } catch {
+          saved = false;
+        }
+        if (!saved) {
+          // 保存失败或版本冲突：定位到首个失败标签，保留草稿与错误提示，由退出流程取消退出。
+          if (id !== activeId || view !== 'workflow') onNavigate(projectHash(projectId, id));
+          await respondDraft(request.id, {
+            ok: true,
+            value: {
+              saved: false,
+              failedWorkflowId: id,
+              failedName: name,
+              code: 'SAVE_FAILED',
+              message: `工作流“${name}”保存失败或版本冲突，草稿已保留。`,
+            },
+          });
+          return true;
+        }
+      }
+      await respondDraft(request.id, { ok: true, value: { saved: true } });
+      return true;
+    }
+    const targets =
+      request.workflowIds !== undefined ? request.workflowIds : openTabs;
+    for (const id of targets) actionsRef.current.get(id)?.discard();
+    setGuard(undefined);
+    setCloseState(undefined);
+    await respondDraft(request.id, { ok: true, value: { discarded: true } });
+    return true;
+  }
+
+  commandHandlerRef.current = async (command) => {
+    if (command.type === 'request') return handleDraftRequest(command.request);
+    switch (command.action) {
+      case 'save':
+        return saveActiveWorkflow();
+      case 'close-project':
+        requestProjectClose();
+        return true;
+      case 'close-tab':
+        return handleCloseTab();
+      case 'undo':
+      case 'redo':
+      case 'cut':
+      case 'copy':
+      case 'paste':
+      case 'select-all':
+        return handleEditAction(command.action);
+      case 'toggle-sidebar':
+        return toggleSidebarFromMenu();
+      case 'toggle-bottom':
+        if (view === 'workflow' || view === 'run') updateBottomCollapsed(!bottomCollapsed);
+        return true;
+      default:
+        return false;
+    }
+  };
 
   function renameActive() {
     if (!activeWorkflow) return;
@@ -789,7 +1073,13 @@ export default function ProjectShell({ projectId, workflowId, view, runId, onNav
           <button
             type="button"
             className="studio-nav-item"
-            title={closing ? '正在关闭…' : '返回欢迎页'}
+            title={
+              closing
+                ? '正在关闭…'
+                : desktop
+                  ? '处理草稿并释放编辑会话后关闭工程，返回欢迎页'
+                  : '返回欢迎页'
+            }
             disabled={closing}
             onClick={(event) => {
               if (drawer) setDrawer(false);
@@ -798,7 +1088,9 @@ export default function ProjectShell({ projectId, workflowId, view, runId, onNav
           >
             <Icon name="arrow-left" size={16} />
             {!iconsOnly && (
-              <span className="studio-nav-label">{closing ? '正在关闭…' : '返回欢迎页'}</span>
+              <span className="studio-nav-label">
+                {closing ? '正在关闭…' : desktop ? '关闭工程' : '返回欢迎页'}
+              </span>
             )}
           </button>
         </div>
@@ -831,7 +1123,11 @@ export default function ProjectShell({ projectId, workflowId, view, runId, onNav
             </button>
           )}
           <div className="studio-titles">
-            <h1 title={project?.name}>{project?.name ?? '正在读取工程…'}</h1>
+            {desktop ? (
+              !project && <span className="studio-desktop-loading">正在读取工程…</span>
+            ) : (
+              <h1 title={project?.name}>{project?.name ?? '正在读取工程…'}</h1>
+            )}
             {project && (
               <code className="studio-path" title={project.path}>
                 {project.path}
@@ -1330,15 +1626,22 @@ export default function ProjectShell({ projectId, workflowId, view, runId, onNav
               return true;
             }
             for (const id of guard.dirtyIds) {
-              const ok = (await actionsRef.current.get(id)?.save('save')) ?? false;
+              const name =
+                editorStatesRef.current[id]?.draft.name ?? workflowsById.get(id)?.value.name ?? id;
+              let ok = false;
+              try {
+                ok = (await actionsRef.current.get(id)?.save('save')) ?? false;
+              } catch {
+                ok = false;
+              }
               if (!ok) {
-                setGuard(undefined);
                 if (id !== activeId || view !== 'workflow') onNavigate(projectHash(projectId, id));
-                return false;
+                // 保存失败或版本冲突：保留确认弹窗与草稿，定位首个失败标签，等待用户处理。
+                throw Error(`保存“${name}”失败或版本冲突，草稿已保留；请取消后处理后再关闭工程。`);
               }
             }
             setGuard(undefined);
-            void closeProject();
+            await closeProject();
             return true;
           }}
           onDiscard={() => {
@@ -1348,6 +1651,15 @@ export default function ProjectShell({ projectId, workflowId, view, runId, onNav
             else void closeProject();
           }}
           onCancel={() => setGuard(undefined)}
+        />
+      )}
+      {closeState && (
+        <ProjectCloseDialog
+          trigger={closeTrigger}
+          state={closeState}
+          onBack={() => setCloseState(undefined)}
+          onContinue={() => void closeProject(true)}
+          onRetry={() => void closeProject()}
         />
       )}
       {deleteTarget && (

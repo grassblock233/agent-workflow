@@ -1,31 +1,42 @@
 import { existsSync } from 'node:fs';
 import { isAbsolute } from 'node:path';
-import { dialog, ipcMain, shell, type IpcMainInvokeEvent } from 'electron';
+import { app, clipboard, dialog, ipcMain, shell, type IpcMainInvokeEvent } from 'electron';
 import {
   BRIDGE_CHANNELS,
+  type AppInfo,
   type BridgeResult,
   type DirectoryChoice,
   type FaultAction,
   type RevealItem,
   type WindowAction,
+  type WindowState,
 } from '../shared/bridge';
 import type { LogFunction } from '../shared/log';
 import {
   validateDirectoryHint,
   validateDirectoryPurpose,
+  validateEditAction,
+  validateExternalUrl,
   validateFaultAction,
   validateProjectId,
+  validateRequestId,
   validateRevealItem,
   validateWindowAction,
   validateWorkflowId,
 } from './bridge-validation';
+import type { DraftCoordinator } from './draft-coordinator';
+import { resolveReveal, type RevealHost } from './reveal';
 import type { NavigationPolicy } from './security';
-import { WindowTable, type WindowRecord } from './window-table';
+import type { WindowRecord } from './window-table';
 import type { WindowManager } from './windows';
 
 export type BridgeActions = {
   requestQuit: () => void;
   faultAction: (action: FaultAction) => Promise<void> | void;
+  /** 当前启动/最近故障的诊断编号，供“复制诊断编号”使用。 */
+  diagnosticId: () => string;
+  /** Host 只读核对入口；Host 不可用时返回 undefined。 */
+  getHostReveal: () => RevealHost | undefined;
 };
 
 export type RegisterBridgeOptions = {
@@ -33,6 +44,7 @@ export type RegisterBridgeOptions = {
   policy: NavigationPolicy;
   logDirectory: string;
   actions: BridgeActions;
+  drafts: DraftCoordinator;
   log: LogFunction;
 };
 
@@ -41,8 +53,9 @@ export type RegisterBridgeOptions = {
  * 来自顶层框架且 URL 属于受信任本地页面；参数逐项校验，失败返回稳定错误码。
  */
 export function registerBridgeHandlers(options: RegisterBridgeOptions): void {
-  const { windows, policy, actions, logDirectory, log } = options;
+  const { windows, policy, actions, drafts, logDirectory, log } = options;
   const table = windows.table;
+  const pendingDirectories = new Map<string, Promise<DirectoryChoice>>();
 
   const trusted = (event: IpcMainInvokeEvent): WindowRecord | null => {
     try {
@@ -61,19 +74,19 @@ export function registerBridgeHandlers(options: RegisterBridgeOptions): void {
 
   ipcMain.handle(
     BRIDGE_CHANNELS.windowState,
-    (event): BridgeResult<ReturnType<typeof WindowTable.stateOf>> => {
+    (event): BridgeResult<WindowState> => {
       const record = trusted(event);
       if (!record) {
         reject('windowState', 'UNTRUSTED_SENDER');
         return { ok: false, code: 'UNTRUSTED_SENDER' };
       }
-      return { ok: true, value: WindowTable.stateOf(record) };
+      return { ok: true, value: windows.stateOf(record) };
     },
   );
 
   ipcMain.handle(
     BRIDGE_CHANNELS.windowAction,
-    (event, rawAction: unknown): BridgeResult<ReturnType<typeof WindowTable.stateOf>> => {
+    (event, rawAction: unknown): BridgeResult<WindowState> => {
       const record = trusted(event);
       if (!record) {
         reject('windowAction', 'UNTRUSTED_SENDER');
@@ -99,7 +112,12 @@ export function registerBridgeHandlers(options: RegisterBridgeOptions): void {
           break;
       }
       const updated = table.get(record.windowId) ?? record;
-      return { ok: true, value: WindowTable.stateOf(updated) };
+      windows.table.setState(record.windowId, {
+        minimized: window.isMinimized(),
+        maximized: window.isMaximized(),
+        fullScreen: window.isFullScreen(),
+      });
+      return { ok: true, value: windows.stateOf(updated) };
     },
   );
 
@@ -110,17 +128,19 @@ export function registerBridgeHandlers(options: RegisterBridgeOptions): void {
         reject('showWelcome', 'UNTRUSTED_SENDER');
         return { ok: false, code: 'UNTRUSTED_SENDER' };
       }
-      return { ok: true, value: windows.showWelcome() };
+      const result = windows.showWelcome();
+      if (!result.windowId) return { ok: false, code: 'QUIT_IN_PROGRESS' };
+      return { ok: true, value: { windowId: result.windowId } };
     },
   );
 
   ipcMain.handle(
     BRIDGE_CHANNELS.activateProject,
-    (
+    async (
       event,
       rawProjectId: unknown,
       rawWorkflowId: unknown,
-    ): BridgeResult<{ windowId: string; created: boolean }> => {
+    ): Promise<BridgeResult<{ windowId: string; created: boolean; focused: boolean }>> => {
       if (!trusted(event)) {
         reject('activateProject', 'UNTRUSTED_SENDER');
         return { ok: false, code: 'UNTRUSTED_SENDER' };
@@ -131,20 +151,8 @@ export function registerBridgeHandlers(options: RegisterBridgeOptions): void {
         reject('activateProject', 'INVALID_ARGUMENT');
         return { ok: false, code: 'INVALID_ARGUMENT' };
       }
-      const existing = table.findProject(projectId);
-      if (existing && workflowId !== undefined) {
-        windows.sendCommand(existing.windowId, {
-          type: 'navigate',
-          route: 'project',
-          projectId,
-          workflowId,
-        });
-      }
-      if (existing && windows.focusWindow(existing.windowId)) {
-        return { ok: true, value: { windowId: existing.windowId, created: false } };
-      }
-      // T05 在 Host 成功打开工程后创建工程窗口；本阶段只允许聚焦已登记窗口。
-      return { ok: false, code: 'PROJECT_NOT_REGISTERED' };
+      // 工程窗口必须由 Host 核对存在、路径与身份后再创建；页面传入的工程 ID 不可信。
+      return windows.activateProject(projectId, workflowId);
     },
   );
 
@@ -161,35 +169,45 @@ export function registerBridgeHandlers(options: RegisterBridgeOptions): void {
         reject('chooseDirectory', 'INVALID_ARGUMENT');
         return { status: 'failed', code: 'INVALID_ARGUMENT' };
       }
+      const pending = pendingDirectories.get(record.windowId);
+      if (pending) return pending;
       const window = windows.browserWindow(record.windowId);
       if (!window) return { status: 'failed', code: 'WINDOW_NOT_FOUND' };
       const hint = validateDirectoryHint(rawHint);
-      const defaultPath =
-        hint && isAbsolute(hint) && existsSync(hint) ? hint : undefined;
+      const defaultPath = hint && isAbsolute(hint) && existsSync(hint) ? hint : undefined;
       const title =
         purpose === 'create-project'
           ? '选择新工程目录'
           : purpose === 'move-project'
             ? '选择移动目标目录'
             : '选择工程目录';
-      try {
-        const result = await dialog.showOpenDialog(window, {
-          title,
-          properties: ['openDirectory'],
-          ...(defaultPath ? { defaultPath } : {}),
-        });
-        if (result.canceled || result.filePaths.length === 0) return { status: 'cancelled' };
-        return { status: 'selected', path: result.filePaths[0] };
-      } catch {
-        return { status: 'failed', code: 'DIALOG_FAILED' };
-      }
+      const task = (async (): Promise<DirectoryChoice> => {
+        try {
+          const result = await dialog.showOpenDialog(window, {
+            title,
+            properties: ['openDirectory', 'createDirectory'],
+            ...(defaultPath ? { defaultPath } : {}),
+          });
+          if (result.canceled || result.filePaths.length === 0) return { status: 'cancelled' };
+          return { status: 'selected', path: result.filePaths[0] };
+        } catch {
+          return { status: 'failed', code: 'DIALOG_FAILED' };
+        }
+      })();
+      pendingDirectories.set(record.windowId, task);
+      void task.finally(() => {
+        if (pendingDirectories.get(record.windowId) === task)
+          pendingDirectories.delete(record.windowId);
+      });
+      return task;
     },
   );
 
   ipcMain.handle(
     BRIDGE_CHANNELS.revealItem,
     async (event, rawItem: unknown): Promise<BridgeResult<{ revealed: boolean }>> => {
-      if (!trusted(event)) {
+      const record = trusted(event);
+      if (!record) {
         reject('revealItem', 'UNTRUSTED_SENDER');
         return { ok: false, code: 'UNTRUSTED_SENDER' };
       }
@@ -198,16 +216,32 @@ export function registerBridgeHandlers(options: RegisterBridgeOptions): void {
         reject('revealItem', 'INVALID_ARGUMENT');
         return { ok: false, code: 'INVALID_ARGUMENT' };
       }
-      if (item.kind === 'log') {
-        try {
-          const error = await shell.openPath(logDirectory);
-          return error ? { ok: false, code: 'REVEAL_FAILED' } : { ok: true, value: { revealed: true } };
-        } catch {
-          return { ok: false, code: 'REVEAL_FAILED' };
-        }
+      const callerProjectId = record.role === 'project' ? record.projectId : undefined;
+      const plan = await resolveReveal({
+        item,
+        ...(callerProjectId !== undefined ? { callerProjectId } : {}),
+        logDirectory,
+        host: actions.getHostReveal(),
+      });
+      if (!plan.ok) {
+        log('WARN', 'reveal.rejected', { kind: item.kind, code: plan.code });
+        return { ok: false, code: plan.code };
       }
-      // 工程、运行与交付项须由 Host 解析并核对真实位置，T06 接入后再定位。
-      return { ok: false, code: 'NOT_IMPLEMENTED' };
+      try {
+        if (plan.kind === 'directory') {
+          const failure = await shell.openPath(plan.path);
+          if (failure) {
+            log('WARN', 'reveal.failed', { kind: item.kind, code: 'OPEN_PATH_FAILED' });
+            return { ok: false, code: 'REVEAL_FAILED' };
+          }
+          return { ok: true, value: { revealed: true } };
+        }
+        shell.showItemInFolder(plan.path);
+        return { ok: true, value: { revealed: true } };
+      } catch {
+        log('WARN', 'reveal.failed', { kind: item.kind, code: 'OPEN_PATH_FAILED' });
+        return { ok: false, code: 'REVEAL_FAILED' };
+      }
     },
   );
 
@@ -222,6 +256,195 @@ export function registerBridgeHandlers(options: RegisterBridgeOptions): void {
       return { ok: true, value: { accepted: true } };
     },
   );
+
+  ipcMain.handle(BRIDGE_CHANNELS.respond, (event, rawId: unknown, rawResult: unknown) => {
+    const record = trusted(event);
+    if (!record) {
+      reject('respond', 'UNTRUSTED_SENDER');
+      return { ok: false, code: 'UNTRUSTED_SENDER' };
+    }
+    const requestId = validateRequestId(rawId);
+    if (!requestId) {
+      reject('respond', 'INVALID_ARGUMENT');
+      return { ok: false, code: 'INVALID_ARGUMENT' };
+    }
+    const accepted = drafts.resolve(record.windowId, requestId, rawResult);
+    return { ok: true, value: { accepted } };
+  });
+
+  ipcMain.handle(
+    BRIDGE_CHANNELS.closeProjectWindow,
+    (event): BridgeResult<{ closed: boolean; windowId?: string }> => {
+      const record = trusted(event);
+      if (!record) {
+        reject('closeProjectWindow', 'UNTRUSTED_SENDER');
+        return { ok: false, code: 'UNTRUSTED_SENDER' };
+      }
+      if (record.role !== 'project') return { ok: false, code: 'INVALID_WINDOW' };
+      const result = windows.closeProjectWindow(record.windowId);
+      return result.closed
+        ? { ok: true, value: result }
+        : { ok: false, code: 'WINDOW_NOT_FOUND' };
+    },
+  );
+
+  ipcMain.handle(
+    BRIDGE_CHANNELS.newProject,
+    (event): BridgeResult<{ accepted: boolean; windowId?: string }> => {
+      if (!trusted(event)) {
+        reject('newProject', 'UNTRUSTED_SENDER');
+        return { ok: false, code: 'UNTRUSTED_SENDER' };
+      }
+      const result = windows.newProject();
+      if (result.blocked) return { ok: false, code: 'QUIT_IN_PROGRESS' };
+      return {
+        ok: true,
+        value: { accepted: result.accepted, ...(result.windowId ? { windowId: result.windowId } : {}) },
+      };
+    },
+  );
+
+  ipcMain.handle(
+    BRIDGE_CHANNELS.openProjectDialog,
+    (event): BridgeResult<{ accepted: boolean; windowId?: string }> => {
+      const record = trusted(event);
+      if (!record) {
+        reject('openProjectDialog', 'UNTRUSTED_SENDER');
+        return { ok: false, code: 'UNTRUSTED_SENDER' };
+      }
+      const result = windows.openProjectDialog(record.windowId);
+      if (result.blocked) return { ok: false, code: 'QUIT_IN_PROGRESS' };
+      return {
+        ok: true,
+        value: { accepted: result.accepted, ...(result.windowId ? { windowId: result.windowId } : {}) },
+      };
+    },
+  );
+
+  ipcMain.handle(
+    BRIDGE_CHANNELS.cancelOpenProject,
+    (event): BridgeResult<{ accepted: boolean }> => {
+      if (!trusted(event)) {
+        reject('cancelOpenProject', 'UNTRUSTED_SENDER');
+        return { ok: false, code: 'UNTRUSTED_SENDER' };
+      }
+      windows.cancelOpenProject();
+      return { ok: true, value: { accepted: true } };
+    },
+  );
+
+  ipcMain.handle(BRIDGE_CHANNELS.appInfo, (event): BridgeResult<AppInfo> => {
+    if (!trusted(event)) {
+      reject('appInfo', 'UNTRUSTED_SENDER');
+      return { ok: false, code: 'UNTRUSTED_SENDER' };
+    }
+    return {
+      ok: true,
+      value: {
+        name: '织序 Weave',
+        version: app.getVersion(),
+        platform: process.platform,
+        arch: process.arch,
+        electronVersion: process.versions.electron ?? '',
+        logDirectory,
+        diagnosticId: actions.diagnosticId(),
+      },
+    };
+  });
+
+  ipcMain.handle(
+    BRIDGE_CHANNELS.copyDiagnosticId,
+    (event): BridgeResult<{ copied: boolean; diagnosticId: string }> => {
+      if (!trusted(event)) {
+        reject('copyDiagnosticId', 'UNTRUSTED_SENDER');
+        return { ok: false, code: 'UNTRUSTED_SENDER' };
+      }
+      const diagnosticId = actions.diagnosticId();
+      try {
+        clipboard.writeText(diagnosticId);
+      } catch {
+        return { ok: false, code: 'COPY_FAILED' };
+      }
+      return { ok: true, value: { copied: true, diagnosticId } };
+    },
+  );
+
+  ipcMain.handle(
+    BRIDGE_CHANNELS.openExternal,
+    async (event, rawUrl: unknown): Promise<BridgeResult<{ opened: boolean }>> => {
+      if (!trusted(event)) {
+        reject('openExternal', 'UNTRUSTED_SENDER');
+        return { ok: false, code: 'UNTRUSTED_SENDER' };
+      }
+      const url = validateExternalUrl(rawUrl);
+      if (!url) {
+        reject('openExternal', 'INVALID_URL');
+        return { ok: false, code: 'INVALID_URL' };
+      }
+      try {
+        await shell.openExternal(url);
+        return { ok: true, value: { opened: true } };
+      } catch {
+        log('WARN', 'external.open.failed', {});
+        return { ok: false, code: 'OPEN_EXTERNAL_FAILED' };
+      }
+    },
+  );
+
+  ipcMain.handle(
+    BRIDGE_CHANNELS.editAction,
+    (event, rawAction: unknown): BridgeResult<{ applied: boolean }> => {
+      const record = trusted(event);
+      if (!record) {
+        reject('editAction', 'UNTRUSTED_SENDER');
+        return { ok: false, code: 'UNTRUSTED_SENDER' };
+      }
+      const action = validateEditAction(rawAction);
+      if (!action) {
+        reject('editAction', 'INVALID_ARGUMENT');
+        return { ok: false, code: 'INVALID_ARGUMENT' };
+      }
+      const window = windows.browserWindow(record.windowId);
+      if (!window || window.webContents.isDestroyed()) return { ok: false, code: 'WINDOW_NOT_FOUND' };
+      switch (action) {
+        case 'undo':
+          window.webContents.undo();
+          break;
+        case 'redo':
+          window.webContents.redo();
+          break;
+        case 'cut':
+          window.webContents.cut();
+          break;
+        case 'copy':
+          window.webContents.copy();
+          break;
+        case 'paste':
+          window.webContents.paste();
+          break;
+        case 'selectAll':
+          window.webContents.selectAll();
+          break;
+      }
+      return { ok: true, value: { applied: true } };
+    },
+  );
+
+  ipcMain.handle(BRIDGE_CHANNELS.resetZoom, (event): BridgeResult<{ reset: boolean }> => {
+    const record = trusted(event);
+    if (!record) {
+      reject('resetZoom', 'UNTRUSTED_SENDER');
+      return { ok: false, code: 'UNTRUSTED_SENDER' };
+    }
+    const window = windows.browserWindow(record.windowId);
+    if (!window || window.webContents.isDestroyed()) return { ok: false, code: 'WINDOW_NOT_FOUND' };
+    try {
+      window.webContents.setZoomFactor(1);
+      return { ok: true, value: { reset: true } };
+    } catch {
+      return { ok: false, code: 'ZOOM_RESET_FAILED' };
+    }
+  });
 
   ipcMain.handle(
     BRIDGE_CHANNELS.faultAction,

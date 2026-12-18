@@ -63,6 +63,8 @@ export type IconName =
   | 'exclamation-triangle'
   | 'chevron-left'
   | 'chevron-up'
+  | 'square'
+  | 'fullscreen-exit'
   | 'lock';
 
 export default function Icon({ name, size = 20 }: { name: IconName; size?: number }) {

@@ -39,7 +39,7 @@ const ALLOWED_RESOURCE_PATTERNS = [
   /^host\/(host\.mjs|001\.sql|worker\.mjs)$/,
   /^web\/[A-Za-z0-9._@/-]+$/,
   /^templates\/(agents|projects|workflows)\/[A-Za-z0-9._@/-]+\.json$/,
-  /^pages\/(loading\.html|fault\.html|index\.html|fault\.js|pages\.css)$/,
+  /^pages\/(loading\.html|fault\.html|index\.html|fault\.js|chrome\.js|pages\.css)$/,
   /^icons\/\d+x\d+\.png$/,
   /^licenses\/[A-Za-z0-9._-]+$/,
 ];
@@ -171,7 +171,7 @@ function copyPages() {
   const source = join(APP_DIR, 'pages');
   const target = join(RESOURCES_DIR, 'pages');
   mkdirSync(target, { recursive: true });
-  const expected = ['loading.html', 'fault.html', 'index.html', 'fault.js', 'pages.css'];
+  const expected = ['loading.html', 'fault.html', 'index.html', 'fault.js', 'chrome.js', 'pages.css'];
   for (const name of expected) {
     const from = join(source, name);
     if (!existsSync(from)) throw Error('页面资源缺失：' + name);
@@ -372,6 +372,7 @@ function buildManifest(metafiles) {
     'pages/fault.html',
     'pages/index.html',
     'pages/fault.js',
+    'pages/chrome.js',
     'pages/pages.css',
     'icons/512x512.png',
     'templates/projects/blank.json',

@@ -83,6 +83,7 @@ test('构建清单：资源齐全、哈希一致且应用标识统一', (t) => {
     'pages/fault.html',
     'pages/index.html',
     'pages/fault.js',
+    'pages/chrome.js',
     'pages/pages.css',
     'icons/512x512.png',
     'templates/projects/blank.json',
@@ -187,6 +188,16 @@ test('构建清单：主进程与预加载只暴露受限桥接', (t) => {
     'weave:fault-action',
     'weave:window-state-changed',
     'weave:command',
+    'weave:respond',
+    'weave:close-project-window',
+    'weave:new-project',
+    'weave:open-project-dialog',
+    'weave:cancel-open-project',
+    'weave:app-info',
+    'weave:copy-diagnostic-id',
+    'weave:open-external',
+    'weave:edit-action',
+    'weave:reset-zoom',
   ]) {
     assert.ok(preload.includes(channel), '预加载缺少通道：' + channel);
   }

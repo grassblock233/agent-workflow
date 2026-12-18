@@ -264,6 +264,11 @@
   letter-spacing: 0.003em;
   line-height: 1.4;
 }
+.studio-desktop-loading {
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.4;
+}
 .studio-path {
   display: block;
   max-width: 100%;

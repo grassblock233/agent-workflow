@@ -227,6 +227,50 @@ export class HostProxy {
     return this.forward(request, info);
   }
 
+  /**
+   * 主进程内部只读查询：复用代 Host 的会话与代理路径，不把凭证或 Cookie 暴露给页面。
+   * 仅允许 GET `/api/v1/` 路径；调用方负责校验查询参数与响应结构。
+   */
+  async getJson(
+    path: string,
+    options: { timeoutMs?: number } = {},
+  ): Promise<{ status: number; body: unknown }> {
+    if (!this.ready) return { status: 503, body: { code: HOST_UNAVAILABLE_CODE } };
+    let url: URL;
+    try {
+      url = new URL('weave-app://app' + path);
+    } catch {
+      return { status: 400, body: { code: 'INVALID_PATH' } };
+    }
+    if (url.hash || !isSafeApiPath(rawPathname(url.href))) {
+      return { status: 400, body: { code: 'INVALID_PATH' } };
+    }
+    const timeoutMs = options.timeoutMs ?? 5000;
+    let response: Response;
+    try {
+      response = await this.handle(
+        new Request(url.href, {
+          method: 'GET',
+          signal: AbortSignal.timeout(timeoutMs),
+        }),
+      );
+    } catch {
+      return { status: 503, body: { code: HOST_UNAVAILABLE_CODE } };
+    }
+    let body: unknown;
+    try {
+      const text = await response.text();
+      try {
+        body = JSON.parse(text);
+      } catch {
+        body = { code: 'INVALID_RESPONSE' };
+      }
+    } catch {
+      return { status: 503, body: { code: HOST_UNAVAILABLE_CODE } };
+    }
+    return { status: response.status, body };
+  }
+
   private async handleSession(): Promise<Response> {
     try {
       const session = await this.ensureSession();

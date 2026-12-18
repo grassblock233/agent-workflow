@@ -11,6 +11,14 @@
     <link rel="stylesheet" href="pages.css" />
   </head>
   <body class="now-fault">
+    <header class="page-bar" aria-label="窗口控制">
+      <span class="page-bar__title">织序 Weave</span>
+      <div class="page-bar__controls">
+        <button type="button" class="page-bar__control" data-window-action="minimize" aria-label="最小化" title="最小化">—</button>
+        <button type="button" class="page-bar__control" data-window-action="toggleMaximize" aria-label="最大化" title="最大化">□</button>
+        <button type="button" class="page-bar__control page-bar__control--close" data-window-action="requestClose" aria-label="关闭" title="关闭">×</button>
+      </div>
+    </header>
     <main class="card">
       <div class="badge">启动未完成</div>
       <h1>无法启动织序 Weave</h1>
@@ -32,6 +40,7 @@
       </div>
       <p id="status" class="muted" role="status"></p>
     </main>
+    <script src="chrome.js"></script>
     <script src="fault.js"></script>
   </body>
 </html>

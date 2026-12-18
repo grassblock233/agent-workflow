@@ -180,11 +180,21 @@ test('Electron 窗口：桥接受限、单实例激活与退出收尾', async (t
     assert.equal(surface.type, 'object');
     assert.deepEqual(surface.keys, [
       'activateProject',
+      'appInfo',
+      'cancelOpenProject',
       'chooseDirectory',
+      'closeProjectWindow',
+      'copyDiagnosticId',
+      'editAction',
       'faultAction',
+      'newProject',
       'onCommand',
       'onWindowState',
+      'openExternal',
+      'openProjectDialog',
       'requestQuit',
+      'resetZoom',
+      'respond',
       'revealItem',
       'showWelcome',
       'windowAction',
@@ -214,7 +224,7 @@ test('Electron 窗口：桥接受限、单实例激活与退出收尾', async (t
         }
       ).weave.activateProject('missing-project', 'missing-workflow'),
     );
-    assert.deepEqual(missingProject, { ok: false, code: 'PROJECT_NOT_REGISTERED' });
+    assert.deepEqual(missingProject, { ok: false, code: 'PROJECT_NOT_FOUND' });
     assert.equal(await page.evaluate(() => document.title), '织序 WEAVE · Agent 编排工作台');
     assert.equal(
       await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]?.getTitle()),
@@ -423,6 +433,41 @@ test('Electron 窗口：固定来源加载、真实 API 代理、CSRF、SSE、�
     await waitUntil(() => existsSync(savePath), 5000, 'Blob 下载完成');
     assert.equal(readFileSync(savePath, 'utf8'), '{"from":"blob"}');
     assert.equal(page.url().startsWith('weave-app://app/'), true, 'Blob 下载不应触发外部导航');
+    await page.waitForFunction(
+      () => document.querySelector('.desktop-download')?.textContent?.includes('已保存：page.json'),
+      undefined,
+      { timeout: 5000 },
+    );
+
+    // 取消下载：进度/结果归发起窗口，且不能报告为已保存。
+    await app.evaluate(({ session }) => {
+      session.defaultSession.once('will-download', (_event, item) => {
+        item.cancel();
+      });
+    });
+    await page.evaluate(() => {
+      const link = document.createElement('a');
+      link.href = URL.createObjectURL(new Blob(['{"from":"cancel"}'], { type: 'application/json' }));
+      link.download = 'cancel.json';
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+    });
+    await page.waitForFunction(
+      () =>
+        [...document.querySelectorAll('.desktop-download')].some((element) =>
+          element.textContent?.includes('已取消下载：cancel.json'),
+        ),
+      undefined,
+      { timeout: 5000 },
+    );
+    const cancelReportedSaved = await page.evaluate(() =>
+      [...document.querySelectorAll('.desktop-download')].some(
+        (element) =>
+          element.textContent?.includes('已保存：cancel.json') ||
+          element.textContent?.includes('正在下载：cancel.json'),
+      ),
+    );
+    assert.equal(cancelReportedSaved, false, '取消的下载不能报告为已保存');
 
     const combined = readLogs(root);
     assert.equal(combined.includes('weave_session='), false);

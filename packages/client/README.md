@@ -7,7 +7,7 @@ kind: "package-reference"
 
 ## 概述
 
-Weave 的 React 工作台。主入口导出 [ProjectApp](src/projects/ProjectApp.tsx)。`@weave/client/agent-tools` 单独导出[角色编辑器工具分组](src/library/agentTools.ts)，可在不加载页面样式的情况下核对服务端目录。[Web 应用](../../apps/web/README.md)负责挂载。客户端只从 [Contracts](../contracts/README.md)导入类型，运行数据通过同源 REST 和 SSE 获取。工程与欢迎页操作见[工程工作台](../../docs/guides/workbench.md)，启动、交接与断线恢复见[浏览器同步](../../docs/reference/browser-sync.md)。
+Weave 的 React 工作台。主入口导出 [ProjectApp](src/projects/ProjectApp.tsx)。`@weave/client/agent-tools` 单独导出[角色编辑器工具分组](src/library/agentTools.ts)，可在不加载页面样式的情况下核对服务端目录。[Web 应用](../../apps/web/README.md)负责挂载；同一构建在桌面固定来源下运行时通过预加载桥接启用导航适配器、标题栏与原生交互，不依赖 Electron 模块。客户端只从 [Contracts](../contracts/README.md)导入类型，运行数据通过同源 REST 和 SSE 获取。工程与欢迎页操作见[工程工作台](../../docs/guides/workbench.md)，启动、交接与断线恢复见[浏览器同步](../../docs/reference/browser-sync.md)。
 
 ## 目录
 
@@ -15,6 +15,7 @@ Weave 的 React 工作台。主入口导出 [ProjectApp](src/projects/ProjectApp
 - [工程入口](#工程入口)
 - [图编辑速查](#图编辑速查)
 - [查看运行](#查看运行)
+- [桌面外壳](#桌面外壳)
 - [维护入口](#维护入口)
 
 ## 使用本包
@@ -23,9 +24,11 @@ Weave 的 React 工作台。主入口导出 [ProjectApp](src/projects/ProjectApp
 
 ## 工程入口
 
-无 hash 时挂载 `ProjectApp` 的欢迎页；`#project/<工程 ID>/workflow/<工作流 ID>` 进入工程编辑外壳。工程标识和当前工作流保存在 hash 中，刷新后重新读取工程。
+无 hash 时挂载 `ProjectApp` 的欢迎页；`#project/<工程 ID>/workflow/<工作流 ID>` 进入工程编辑外壳。工程标识和当前工作流保存在 hash 中，刷新后重新读取工程。导航通过可注入的 `NavigationAdapter`：浏览器使用 `parseHash` 与 `projectHash`；桌面欢迎页的进入动作交给主进程 `activateProject`，工程窗口只接受本工程的工作流、视图与运行路由，跨工程导航改为打开或聚焦目标工程窗口。桌面欢迎页在进入工程后隐藏，返回欢迎页由关闭工程窗口完成。
 
-每个标签页在浏览器会话存储中保留一个页面会话标识，创建、打开、刷新和深链接进入工程时通过 `projects.lease` 登记编辑会话，约每 20 秒续约，显式返回欢迎页时携带句柄关闭。服务端超过 120 秒未续约只回收该编辑引用；浏览器休眠恢复时 `ProjectLeaseKeeper` 先重新取得锁并通知页面核对版本，失败时保留草稿并在顶栏显示原因、禁止保存，可重试重新取得工程锁。运行引用独立于页面引用，关闭页面不释放仍在等待或运行的任务。欢迎页读取 `/projects/recovery` 展示被占用、路径失效或清单不匹配的待处理工程、原因与重试按钮。旧服务没有租约接口时客户端降级为无锁行为。
+每个标签页在浏览器会话存储中保留一个页面会话标识，创建、打开、刷新和深链接进入工程时通过 `projects.lease` 登记编辑会话，约每 20 秒续约，显式返回欢迎页或关闭工程时携带句柄关闭。服务端超过 120 秒未续约只回收该编辑引用；浏览器休眠恢复时 `ProjectLeaseKeeper` 先重新取得锁并通知页面核对版本，失败时保留草稿并在顶栏显示原因、禁止保存，可重试重新取得工程锁。运行引用独立于页面引用，关闭页面不释放仍在等待或运行的任务。欢迎页读取 `/projects/recovery` 展示被占用、路径失效或清单不匹配的待处理工程、原因与重试按钮；桌面欢迎页还把仍有运行任务的工程列在“后台任务”中，可重新进入。旧服务没有租约接口时客户端降级为无锁行为。
+
+关闭工程时，客户端先刷新运行摘要：仍有非终态运行或待处理交互时提示“关闭后任务会继续，当前工程仍由桌面版占用”，可返回或继续；随后 `ProjectLeaseKeeper.close()` 返回释放结果，失败保留句柄与续约并显示重试，成功后桌面窗口销毁并显示欢迎页。桌面欢迎页打开/创建工程时取得的临时编辑引用在激活成功或失败后回收。
 
 Agent 节点库提供新建、复制、编辑、发布全局、查看引用和删除。编辑器包含模型、系统提示词、工具组、外部输入、命名输出和完整 JSON；`agentManage` 与 `graphEdit` 是独立开关，分别授予成员管理与当前子图编辑能力。工作流中的 Agent 节点按角色定义显示自定义端口，最终回复与命名输出可分别连线。
 
@@ -61,19 +64,28 @@ Agent 节点库提供新建、复制、编辑、发布全局、查看引用和�
 运行路由在所属工作流标签的工作区内渲染运行视图，编辑器实例保持挂载；运行视图分执行画布、日志、讨论、交付和子图与模块页签，支持选中节点与边的检查器、按运行/节点/级别过滤轨迹并定位画布（可继续翻页读取全部记录）、SSE 断线恢复与实时片段、待办与 Shell 审批、暂停/继续/取消/重新运行/删除、局部重跑与单节点试跑弹窗（可直接改选上游节点或根帧节点并重新预览）、受审交付与未知操作核对，以及逐帧另存为模块。讨论页的工具展开读取项目轨迹；底栏页签使用当前或最近运行快照，待处理跨运行聚合并保留数量跳转；运行历史按工作流与状态筛选，局部重跑与试跑带来源标记；工程设置可调整工作区工具授权与文件写入开关。实时运行自动恢复并刷新，只有 `.weave/runs` 记录的历史运行只读，但仍可读取快照、轨迹、帧内记忆与交付文件。
 
 
+## 桌面外壳
+
+检测到预加载注入的 `window.weave` 时，`ProjectApp` 使用桌面导航适配器并挂载 `DesktopFrame`：36px 标题栏包含应用图标、文件/编辑/视图/帮助菜单、只展示一次并截断的工程名以及最小化/最大化/关闭按钮；欢迎页不显示工程专用命令，窄于 960px 时菜单收纳为单个入口。窗口按钮状态来自 `windowState` 与 `onWindowState`，只有空白区可拖动，双击空白区切换最大化。标题栏与工作台、加载页、故障页共享浅/深色变量，主进程广播的实际配色写入 `document.documentElement.dataset.theme`。
+
+标题栏菜单与 `Ctrl+O/S/W/Q` 快捷键共用动作分发：保存、关闭工程、关闭标签、侧栏/底部面板复用现有外壳或编辑器动作；编辑命令在输入框中交给主进程原生文本编辑，在画布上复用编辑器动作；帮助菜单提供关于、日志目录与复制诊断编号。主进程处理快捷键并阻止页面默认事件，页面只在事件未被拦截时兜底。桌面欢迎页的新建/打开/重新定位、工程目录迁移使用原生目录选择器，取消保留表单，不可用时回退页面内目录选择并提示；工程设置与交付视图提供“在文件管理器中显示”，只定位经 Host 核对的本机路径。桌面下载由主进程按发起窗口报告进度与取消/完成结果。
+
+`DesktopFrame`、`navigation.ts`、`menus.ts`、`commands.ts` 与 `desktop.css` 位于 [desktop](src/desktop/)，导航适配器位于 [navigation.ts](src/projects/navigation.ts)。桥接类型在客户端保留同形声明，Web 构建不导入 Electron；桌面主进程与桥接实现见 [@weave/desktop](../../apps/desktop/README.md)。
+
 ## 维护入口
 
 | 目录 | 职责 |
 | --- | --- |
 | [api](src/api/) | 会话、读取、写命令回执与重试 |
-| [projects](src/projects/) | 欢迎页、工程创建与打开、工程外壳、未保存确认和工程样式 |
+| [projects](src/projects/) | 欢迎页、工程创建与打开、工程外壳、未保存确认、导航适配器与工程样式 |
+| [desktop](src/desktop/) | 桌面桥接类型、自定义标题栏与菜单、桌面导航辅助与样式 |
 | [library](src/library/) | 模型库、Agent 节点库、工具库、模块库、运行历史、工程设置 |
 | [run](src/run/) | 运行表单、运行视图、轨迹与报告 |
 | [layout](src/layout/)、[theme](src/theme/)、[primitives](src/primitives/) | 面板分隔条与断点、语义配色、图标、复制、Markdown 和 JSON 输入 |
 | [workflow](src/workflow/)、[shared](src/shared/) | 端口、图操作、编辑历史、视口与展开图遍历 |
 | [conversation](src/conversation/)、[approval](src/approval/)、[delivery](src/delivery/) | 讨论与公开发言、审批与待办、规格与受审文件 |
 
-在仓库根目录运行 `npm run build`、`npm test` 和 `npm run test:e2e`。浏览器前置条件和场景见[端到端测试](../../tests/e2e/README.md)。
+在仓库根目录运行 `npm run build`、`npm test` 和 `npm run test:e2e`。浏览器前置条件和场景见[端到端测试](../../tests/e2e/README.md)；桌面相关客户端测试位于 `tests/desktop.test.ts`，与桌面主进程冒烟一起由 `npm run test:desktop` 覆盖。
 
 ## 能力库与能力绑定
 

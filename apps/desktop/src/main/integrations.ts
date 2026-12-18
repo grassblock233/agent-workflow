@@ -1,4 +1,11 @@
-import { Menu, protocol, type Protocol } from 'electron';
+import {
+  Menu,
+  protocol,
+  type BrowserWindow,
+  type MenuItemConstructorOptions,
+  type Protocol,
+} from 'electron';
+import type { MenuAction } from '../shared/bridge';
 import type { NoticeMessage } from '../shared/control';
 import { APP_PROTOCOL_HOST, APP_PROTOCOL_SCHEME } from './app-protocol';
 
@@ -33,9 +40,53 @@ export function registerAppProtocol(
   target.handle(APP_PROTOCOL_SCHEME, handler);
 }
 
-/** T06 接入自定义标题栏和菜单；骨架不保留 Electron 默认菜单。 */
-export function installApplicationMenu(): void {
-  Menu.setApplicationMenu(null);
+export type ApplicationMenuActions = {
+  /** 把保存/关闭标签等动作发给当前聚焦窗口的渲染页面。 */
+  sendMenu?: (action: MenuAction, window?: BrowserWindow) => void;
+  /** 打开工程先切到欢迎页并触发其原生目录选择流程。 */
+  openProject?: (window?: BrowserWindow) => void;
+  /** 退出必须进入统一退出入口，不直接结束进程。 */
+  requestQuit?: () => void;
+};
+
+/**
+ * 自定义标题栏是可见菜单。原生按键加速由 `WindowManager` 的
+ * `before-input-event` 统一处理（Ctrl+O/S/W/Q），这里不再注册菜单加速，
+ * 避免同一按键经原生菜单与页面再次触发。窗口为无边框且隐藏菜单栏。
+ */
+export function installApplicationMenu(actions: ApplicationMenuActions = {}): void {
+  if (!actions.sendMenu && !actions.openProject && !actions.requestQuit) {
+    Menu.setApplicationMenu(null);
+    return;
+  }
+  const template: MenuItemConstructorOptions[] = [
+    {
+      label: '文件',
+      submenu: [
+        {
+          label: '打开工程…',
+          click: (_item, window) =>
+            actions.openProject?.(window as unknown as BrowserWindow | undefined),
+        },
+        {
+          label: '保存',
+          click: (_item, window) =>
+            actions.sendMenu?.('save', window as unknown as BrowserWindow | undefined),
+        },
+        {
+          label: '关闭标签或窗口',
+          click: (_item, window) =>
+            actions.sendMenu?.('close-tab', window as unknown as BrowserWindow | undefined),
+        },
+        { type: 'separator' },
+        {
+          label: '退出织序',
+          click: () => actions.requestQuit?.(),
+        },
+      ],
+    },
+  ];
+  Menu.setApplicationMenu(Menu.buildFromTemplate(template));
 }
 
 export type TrayController = {

@@ -182,19 +182,29 @@ export class ProjectLeaseKeeper {
     this.onNeedsReload?.();
   }
 
-  /** 显式关闭页面：停止续约并尽力携带句柄释放编辑引用。 */
-  async close(): Promise<void> {
-    this.stopTimer();
+  /**
+   * 显式关闭页面：携带句柄释放编辑引用并停止续约。
+   * 释放请求失败时保留句柄与续约计时器，调用方可向用户说明未确认并重试关闭；
+   * 服务端引用过期仍会兜底回收。
+   */
+  async close(): Promise<{ released: boolean; code?: string }> {
     const leaseId = this.leaseId;
-    this.leaseId = undefined;
-    if (leaseId && this.transport.release) {
+    if (!leaseId) {
+      this.stopTimer();
+      if (this.state !== 'unsupported') this.setState('idle');
+      return { released: true };
+    }
+    if (this.transport.release) {
       try {
         await this.transport.release(this.projectId, leaseId);
-      } catch {
-        // 释放只是优化，失败由服务端过期回收兜底。
+      } catch (error) {
+        return { released: false, code: errorCode(error) ?? 'PROJECT_CLOSE_FAILED' };
       }
     }
+    this.stopTimer();
+    this.leaseId = undefined;
     if (this.state !== 'unsupported') this.setState('idle');
+    return { released: true };
   }
 
   /** 停止页面计时器（卸载或隐藏窗口时不释放锁）。 */

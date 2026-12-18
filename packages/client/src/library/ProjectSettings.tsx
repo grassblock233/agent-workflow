@@ -1,8 +1,15 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
-import type { Catalog, ProjectInfo } from '@weave/contracts';
+import type { Catalog, MovePreview, ProjectInfo } from '@weave/contracts';
 import { request } from '../api/index';
 import { projects } from '../api/projects';
+import {
+  desktopBridge,
+  pickDesktopDirectory,
+  revealDesktopProject,
+  revealError,
+} from '../desktop/bridge';
 import Icon from '../primitives/Icon';
+import DirectoryDialog from '../projects/DirectoryDialog';
 import {
   cleanErrorMessage,
   describeProjectError,
@@ -67,6 +74,16 @@ export default function ProjectSettings({
   const [grantsBusy, setGrantsBusy] = useState(false);
   const [grantsNotice, setGrantsNotice] = useState('');
   const [grantsError, setGrantsError] = useState('');
+  const [revealNotice, setRevealNotice] = useState('');
+  const [revealProblem, setRevealProblem] = useState('');
+  const [movePreview, setMovePreview] = useState<MovePreview>();
+  const [moveChooser, setMoveChooser] = useState(false);
+  const [moveFallback, setMoveFallback] = useState(false);
+  const [moveBusy, setMoveBusy] = useState(false);
+  const [moveNotice, setMoveNotice] = useState('');
+  const [moveError, setMoveError] = useState('');
+  const moveTrigger = useRef<HTMLButtonElement>(null);
+  const desktop = desktopBridge() !== undefined;
 
   useEffect(() => {
     setName(project.name);
@@ -118,6 +135,66 @@ export default function ProjectSettings({
       setModelError(describeProjectError(failure, 'library'));
     } finally {
       setModelBusy(false);
+    }
+  }
+
+  async function revealProject() {
+    setRevealNotice('');
+    setRevealProblem('');
+    const result = await revealDesktopProject(projectId);
+    if (result.ok) setRevealNotice('已在文件管理器中显示工程目录。');
+    else setRevealProblem(result.code === 'UNAVAILABLE' ? result.message : revealError(result.code));
+  }
+
+  async function loadMovePreview(target: string): Promise<void> {
+    setMoveError('');
+    setMoveNotice('');
+    const preview = await projects.movePreview(projectId, target);
+    setMovePreview(preview);
+  }
+
+  async function startMove(): Promise<void> {
+    setMoveError('');
+    setMoveNotice('');
+    setMovePreview(undefined);
+    const bridge = desktopBridge();
+    if (!bridge) {
+      setMoveFallback(false);
+      setMoveChooser(true);
+      return;
+    }
+    const choice = await pickDesktopDirectory('move-project', project.path, bridge);
+    if (choice.status === 'cancelled') return;
+    if (choice.status === 'selected') {
+      try {
+        await loadMovePreview(choice.path);
+      } catch (error) {
+        setMoveError(describeProjectError(error, 'move'));
+      }
+      return;
+    }
+    // 原生选择器不可用时回退页面内目录选择，并提示当前选择方式。
+    setMoveFallback(true);
+    setMoveChooser(true);
+  }
+
+  async function confirmMove(): Promise<void> {
+    if (!movePreview || moveBusy) return;
+    setMoveBusy(true);
+    setMoveError('');
+    try {
+      const updated = await projects.move(projectId, {
+        path: movePreview.to,
+        expectedVersion: project.workspaceVersion,
+      });
+      setMovePreview(undefined);
+      setMoveNotice(`工程已迁移到 ${updated.path}；原目录保留 .weave.bak 备份。`);
+      onProjectUpdate(updated);
+      await onReloadProject().catch(() => undefined);
+    } catch (error) {
+      setMoveError(describeProjectError(error, 'move'));
+    } finally {
+      setMoveBusy(false);
     }
   }
 
@@ -219,6 +296,26 @@ export default function ProjectSettings({
             <dt>路径</dt>
             <dd>
               <code>{project.path}</code>
+              {desktop && (
+                <button
+                  type="button"
+                  className="proj-btn"
+                  title="在系统文件管理器中打开已核验的工程目录"
+                  onClick={() => void revealProject()}
+                >
+                  <Icon name="folder2" size={13} /> 在文件管理器中显示
+                </button>
+              )}
+              <button
+                ref={moveTrigger}
+                type="button"
+                className="proj-btn"
+                title="选择新的工程目录；迁移前会列出保留内容与需重新授权的项"
+                disabled={moveBusy}
+                onClick={() => void startMove()}
+              >
+                <Icon name="folder2" size={13} /> 迁移工程目录…
+              </button>
             </dd>
           </div>
           <div>
@@ -263,6 +360,57 @@ export default function ProjectSettings({
             </dd>
           </div>
         </dl>
+        {movePreview && (
+          <div className="proj-field" role="group" aria-label="迁移工程预览">
+            <p className="proj-label">迁移预览</p>
+            <p className="proj-hint">
+              从 <code>{movePreview.from}</code> 迁移到 <code>{movePreview.to}</code>
+            </p>
+            <p className="proj-hint">保留内容：{movePreview.kept.join('；')}</p>
+            <p className="proj-hint">需重新确认：{movePreview.requiresReauth.join('、')}</p>
+            {movePreview.activeRuns > 0 && (
+              <p className="proj-alert" role="alert">
+                仍有 {movePreview.activeRuns} 个运行中的任务，暂不能迁移；请等待任务结束或取消后再试。
+              </p>
+            )}
+            {movePreview.target && (
+              <p className="proj-alert" role="alert">
+                目标目录已有工程“{movePreview.target.name}”（{movePreview.target.projectId}），请选择其他目录。
+              </p>
+            )}
+            <div className="lib-move-actions">
+              <button
+                type="button"
+                className="proj-btn primary"
+                disabled={moveBusy || !!movePreview.target || movePreview.activeRuns > 0}
+                onClick={() => void confirmMove()}
+              >
+                {moveBusy ? '正在迁移…' : '确认迁移'}
+              </button>
+              <button
+                type="button"
+                className="proj-btn"
+                disabled={moveBusy}
+                onClick={() => {
+                  setMovePreview(undefined);
+                  setMoveError('');
+                }}
+              >
+                取消
+              </button>
+            </div>
+          </div>
+        )}
+        {moveNotice && (
+          <p className="proj-notice" role="status">
+            <Icon name="check-lg" size={13} /> {moveNotice}
+          </p>
+        )}
+        {moveError && (
+          <p className="proj-alert" role="alert">
+            {moveError}
+          </p>
+        )}
         {modelNotice && (
           <p className="proj-notice" role="status">
             <Icon name="check-lg" size={13} /> {modelNotice}
@@ -271,6 +419,16 @@ export default function ProjectSettings({
         {modelError && (
           <p className="proj-alert" role="alert">
             {modelError}
+          </p>
+        )}
+        {revealNotice && (
+          <p className="proj-notice" role="status">
+            <Icon name="check-lg" size={13} /> {revealNotice}
+          </p>
+        )}
+        {revealProblem && (
+          <p className="proj-alert" role="alert">
+            {revealProblem}
           </p>
         )}
       </section>
@@ -441,6 +599,25 @@ export default function ProjectSettings({
           </form>
         )}
       </section>
+      {moveChooser && (
+        <DirectoryDialog
+          trigger={moveTrigger}
+          title="迁移工程目录"
+          description={
+            (moveFallback
+              ? '系统目录选择器不可用，已切换到页面内目录选择并保留原流程。'
+              : '') + '选择新的工程目录。迁移会复制 .weave 数据、核对清单并保留源目录备份。'
+          }
+          confirmLabel="选择此目录"
+          confirmingLabel="正在读取迁移预览…"
+          explainError={(error) => describeProjectError(error, 'move')}
+          onClose={() => {
+            setMoveChooser(false);
+            setMoveFallback(false);
+          }}
+          onSelect={(path) => loadMovePreview(path)}
+        />
+      )}
     </div>
   );
 }

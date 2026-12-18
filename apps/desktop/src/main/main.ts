@@ -1,7 +1,9 @@
 import { randomBytes, randomUUID } from 'node:crypto';
+import { readFileSync, realpathSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { app, BrowserWindow, dialog, nativeTheme, session, shell } from 'electron';
 import type { FaultAction } from '../shared/bridge';
+import type { NoticeMessage } from '../shared/control';
 import {
   createDiagnosticId,
   createLogger,
@@ -9,6 +11,7 @@ import {
 } from '../shared/log';
 import { createAppProtocolHandler, loadWebAssets, APP_URL, type WebAssets } from './app-protocol';
 import { DesktopConfigStore } from './config';
+import { DraftCoordinator } from './draft-coordinator';
 import { HostSession, type HostFault } from './host-session';
 import { HostProxy } from './host-proxy';
 import { spawnHostProcess } from './host-process';
@@ -26,14 +29,16 @@ import {
   type PathIssue,
 } from './paths';
 import { registerBridgeHandlers } from './bridge';
+import type { RevealHost } from './reveal';
 import { resolveResourceRoot, resourcePaths, type ResourcePaths } from './resources';
 import {
   configureSessionSecurity,
   createNavigationPolicy,
   hardenWebContents,
 } from './security';
+import { WindowGeometryStore } from './window-geometry';
 import { WindowTable } from './window-table';
-import { WindowManager } from './windows';
+import { WindowManager, type ProjectVerifyResult } from './windows';
 
 const APP_DISPLAY_NAME = '织序 Weave';
 const DESKTOP_NAME = process.env.WEAVE_DESKTOP_DEV === '1' ? 'com.weave.app.dev' : 'com.weave.app';
@@ -130,8 +135,13 @@ function runPrimary(): void {
   const policy = createNavigationPolicy(resources.pages);
   const preloadPath = join(__dirname, '..', 'preload', 'preload.cjs');
   const table = new WindowTable();
+  const windowGeometry = new WindowGeometryStore(
+    join(paths.configDir, 'window-state.json'),
+    (event, fields) => log('WARN', event, fields),
+  );
 
   let windows: WindowManager | undefined;
+  let drafts: DraftCoordinator | undefined;
   let host: HostSession | undefined;
   let hostProxy: HostProxy | undefined;
   let webAssets: WebAssets | undefined;
@@ -144,6 +154,131 @@ function runPrimary(): void {
   let pendingActivation = false;
   let faultKind: 'host' | 'config' | 'paths' | null = null;
   let promptHostRecovery: (() => Promise<void>) | undefined;
+  let latestDiagnosticId = createDiagnosticId();
+  /** T07 接入点：统一退出协调器就绪后替换此处；未接入时沿用原有 Host 收尾与退出。 */
+  let quitRequestHandler: (() => void) | undefined;
+  /** T07 接入点：Host notice 统一去重与系统通知；当前只记录日志。 */
+  let noticeHook: ((notice: NoticeMessage) => void) | undefined;
+  /** T07 接入点：渲染进程崩溃的局部恢复提示/重载入口。 */
+  let rendererGoneHook: ((windowId: string, details: { reason: string; exitCode: number }) => void) | undefined;
+
+  const requestQuit = (): void => {
+    if (quitRequestHandler) {
+      quitRequestHandler();
+      return;
+    }
+    app.quit();
+  };
+
+  const encodeId = (value: string) => encodeURIComponent(value);
+
+  /**
+   * 通过 Host API 核对工程存在、名称与真实目录身份。页面传入的工程 ID 不可信；
+   * 只有 Host 返回的清单身份与磁盘真实目录一致时才允许创建工程窗口。
+   */
+  const verifyProject = async (projectId: string): Promise<ProjectVerifyResult> => {
+    const proxy = hostProxy;
+    if (!proxy) return { ok: false, code: 'HOST_UNAVAILABLE' };
+    let response: { status: number; body: unknown };
+    try {
+      response = await proxy.getJson('/api/v1/projects/' + encodeId(projectId));
+    } catch {
+      return { ok: false, code: 'HOST_UNAVAILABLE' };
+    }
+    if (response.status !== 200) {
+      const code = (response.body as { code?: unknown } | null)?.code;
+      if (response.status === 503) return { ok: false, code: 'HOST_UNAVAILABLE' };
+      return {
+        ok: false,
+        code:
+          typeof code === 'string' && code
+            ? code
+            : response.status === 404
+              ? 'PROJECT_NOT_FOUND'
+              : 'PROJECT_VERIFY_FAILED',
+      };
+    }
+    const body = response.body as { id?: unknown; name?: unknown; path?: unknown } | null;
+    if (!body || body.id !== projectId || typeof body.path !== 'string' || !body.path)
+      return { ok: false, code: 'PROJECT_VERIFY_FAILED' };
+    let realPath: string;
+    try {
+      realPath = realpathSync(body.path);
+      if (!statSync(realPath).isDirectory()) throw Error('PROJECT_NOT_FOUND');
+    } catch {
+      return { ok: false, code: 'PROJECT_NOT_FOUND' };
+    }
+    try {
+      const manifest = JSON.parse(readFileSync(join(realPath, '.weave', 'project.json'), 'utf8')) as {
+        id?: unknown;
+      };
+      if (manifest?.id !== projectId) return { ok: false, code: 'PROJECT_IDENTITY_MISMATCH' };
+    } catch {
+      return { ok: false, code: 'PROJECT_NOT_FOUND' };
+    }
+    return {
+      ok: true,
+      project: {
+        id: projectId,
+        name: typeof body.name === 'string' && body.name.trim() ? body.name : projectId,
+        path: realPath,
+      },
+    };
+  };
+
+  /** Host 只读定位查询入口；主进程只接受 Host 返回的已核对路径。 */
+  const hostReveal = (): RevealHost | undefined => {
+    const proxy = hostProxy;
+    if (!proxy) return undefined;
+    const codeOf = (status: number, body: unknown): string => {
+      const code = (body as { code?: unknown } | null)?.code;
+      if (status === 503) return 'HOST_UNAVAILABLE';
+      if (typeof code === 'string' && code) return code;
+      return status === 404 ? 'REVEAL_PATH_NOT_FOUND' : 'REVEAL_FAILED';
+    };
+    return {
+      async project(projectId) {
+        try {
+          const response = await proxy.getJson('/api/v1/projects/' + encodeId(projectId));
+          if (response.status !== 200) return { ok: false, code: codeOf(response.status, response.body) };
+          const body = response.body as { path?: unknown } | null;
+          if (!body || typeof body.path !== 'string' || !body.path)
+            return { ok: false, code: 'REVEAL_PATH_NOT_FOUND' };
+          return { ok: true, path: body.path };
+        } catch {
+          return { ok: false, code: 'HOST_UNAVAILABLE' };
+        }
+      },
+      async target(projectId, query) {
+        const suffix =
+          query.kind === 'run'
+            ? 'kind=run&runId=' + encodeId(query.runId)
+            : 'kind=delivery&artifactId=' + encodeId(query.artifactId);
+        try {
+          const response = await proxy.getJson(
+            '/api/v1/projects/' + encodeId(projectId) + '/reveal?' + suffix,
+          );
+          if (response.status !== 200) return { ok: false, code: codeOf(response.status, response.body) };
+          const body = response.body as { path?: unknown } | null;
+          if (!body || typeof body.path !== 'string' || !body.path)
+            return { ok: false, code: 'REVEAL_PATH_NOT_FOUND' };
+          return { ok: true, path: body.path };
+        } catch {
+          return { ok: false, code: 'HOST_UNAVAILABLE' };
+        }
+      },
+    };
+  };
+
+  const requestOpenProject = (originWindowId?: string): void => {
+    if (!windows) return;
+    if (originWindowId) {
+      windows.openProjectDialog(originWindowId);
+      return;
+    }
+    const welcome = windows.showWelcome();
+    if (welcome.windowId) windows.sendCommand(welcome.windowId, { type: 'menu', action: 'open-project' });
+  };
 
   const loadAppAssets = (): boolean => {
     if (webAssets && appHandler) return true;
@@ -173,6 +308,7 @@ function runPrimary(): void {
     diagnosticId: string,
   ) => {
     faultKind = kind;
+    latestDiagnosticId = diagnosticId;
     windows?.showFault({
       stage,
       code,
@@ -219,6 +355,7 @@ function runPrimary(): void {
         credential,
         limits: HOST_LIMITS,
         startupTimeoutMs: 30_000,
+        stopTimeoutMs: 60_000,
         spawn: () =>
           spawnHostProcess({
             executable: process.execPath,
@@ -235,6 +372,7 @@ function runPrimary(): void {
           log: hostLog,
           onFault: (fault) => {
             if (quitting || host !== session) return;
+            latestDiagnosticId = fault.diagnosticId;
             proxy?.dispose();
             if (hostProxy === proxy) hostProxy = undefined;
             log('ERROR', 'host.fault', {
@@ -258,6 +396,12 @@ function runPrimary(): void {
               runId: notice.runId,
               kind: notice.kind,
             });
+            // T07: 交给通知协调器去重、判断可见性并触发系统通知。
+            try {
+              noticeHook?.(notice);
+            } catch {
+              // 通知钩子异常不影响 Host 事件处理。
+            }
           },
         },
       });
@@ -323,6 +467,8 @@ function runPrimary(): void {
       } finally {
         host = undefined;
         shutdownComplete = true;
+        // 最终退出不再经过托盘隐藏/最小化钩子。
+        windows?.disableCloseInterception();
         app.quit();
       }
     })();
@@ -452,9 +598,11 @@ function runPrimary(): void {
     .then(async () => {
       try {
         applyTheme();
-        installApplicationMenu();
         configureSessionSecurity(session.defaultSession, {
           onBlockedDownload: (scheme) => log('WARN', 'download.blocked', { scheme }),
+          onDownloadEvent: (contents, download) => {
+            windows?.sendToWebContents(contents, { type: 'download', download });
+          },
         });
         registerAppProtocol(session.defaultSession.protocol, (request) => {
           if (!appHandler) {
@@ -478,16 +626,50 @@ function runPrimary(): void {
           appUrl: APP_URL,
           logDirectory: paths.logsDir,
           log,
+          geometry: windowGeometry,
+          verifyProject,
+          onWindowDestroyed: (windowId) => drafts?.disposeWindow(windowId),
+          onQuitShortcut: requestQuit,
+          onOpenProjectShortcut: (originWindowId) => requestOpenProject(originWindowId),
+          onRendererGone: (windowId, details) => {
+            // T07: 交给恢复协调器做局部提示/重载；Host 与其他窗口不受影响。
+            try {
+              rendererGoneHook?.(windowId, details);
+            } catch {
+              // 恢复钩子异常不影响主进程记录。
+            }
+          },
+        });
+        drafts = new DraftCoordinator({
+          windows: () => windows?.allWindows() ?? [],
+          send: (windowId, command) => windows?.sendCommand(windowId, command) ?? false,
+          log,
         });
         registerBridgeHandlers({
           windows,
           policy,
           logDirectory: paths.logsDir,
+          drafts,
           actions: {
-            requestQuit: () => app.quit(),
+            requestQuit,
             faultAction: handleFaultAction,
+            diagnosticId: () => latestDiagnosticId,
+            getHostReveal: hostReveal,
           },
           log,
+        });
+        installApplicationMenu({
+          sendMenu: (action, window) => {
+            windows?.sendMenuToWindow(window, action);
+          },
+          openProject: (window) => {
+            requestOpenProject(windows?.recordForWindow(window)?.windowId);
+          },
+          requestQuit,
+        });
+        nativeTheme.on('updated', () => {
+          windows?.setWindowThemeBackground();
+          windows?.broadcastWindowStates();
         });
         windows.createWelcome('loading');
         if (pendingActivation) {

@@ -1,4 +1,6 @@
 import type { Request, Response, Router } from 'express';
+import { realpathSync, statSync } from 'node:fs';
+import { join, sep } from 'node:path';
 import type { Service } from '@weave/core';
 
 function numeric(value: unknown, fallback = 0) {
@@ -14,6 +16,33 @@ function optionalNumeric(value: unknown) {
 
 function text(value: unknown) {
   return typeof value === 'string' ? value : value === undefined || value === null ? '' : String(value);
+}
+
+const REVEAL_ID = /^[A-Za-z0-9._:-]{1,128}$/;
+
+function inside(root: string, target: string): boolean {
+  return target === root || target.startsWith(root + sep);
+}
+
+function realDirectory(path: string): string {
+  try {
+    const real = realpathSync(path);
+    if (!statSync(real).isDirectory()) throw Error('PROJECT_NOT_FOUND');
+    return real;
+  } catch {
+    throw Error('PROJECT_NOT_FOUND');
+  }
+}
+
+function realFileInside(root: string, candidate: string, missing: string): string {
+  let real: string;
+  try {
+    real = realpathSync(candidate);
+  } catch {
+    throw Error(missing);
+  }
+  if (!inside(root, real) || !statSync(real).isFile()) throw Error(missing);
+  return real;
 }
 
 /**
@@ -68,6 +97,51 @@ export function projectRoutes(api: Router, service: Service) {
     } catch (error) {
       next(error);
     }
+  });
+  /**
+   * 只读定位查询：桌面主进程在调用系统文件管理器前核对真实本机位置。
+   * 运行与交付项只返回位于当前工程真实目录内、已存在的文件；虚拟交付项返回 REVEAL_NOT_LOCAL。
+   */
+  api.get('/projects/:id/reveal', (req, res) => {
+    const projectId = String(req.params.id);
+    const kind = text(req.query.kind) || 'project';
+    const root = realDirectory(projects.info(projectId).path);
+    if (kind === 'project') {
+      res.json(service.filter.clean({ kind, path: root }));
+      return;
+    }
+    if (kind === 'run') {
+      const runId = text(req.query.runId);
+      if (!REVEAL_ID.test(runId)) throw Error('INVALID_ARGUMENT');
+      const file = realFileInside(
+        root,
+        join(root, '.weave', 'runs', runId + '.json'),
+        'REVEAL_PATH_NOT_FOUND',
+      );
+      res.json(service.filter.clean({ kind, path: file }));
+      return;
+    }
+    if (kind === 'delivery') {
+      const artifactId = text(req.query.artifactId);
+      if (!REVEAL_ID.test(artifactId)) throw Error('INVALID_ARGUMENT');
+      const artifact = service
+        .artifacts()
+        .find(
+          (row) =>
+            row.id === artifactId &&
+            (row.value as { workspaceId?: unknown } | undefined)?.workspaceId === projectId,
+        );
+      if (!artifact) throw Error('ARTIFACT_NOT_FOUND');
+      const value = artifact.value as Record<string, unknown>;
+      if (!['written', 'kept', 'copy', 'conflict'].includes(String(value.status)))
+        throw Error('REVEAL_NOT_LOCAL');
+      const candidate = typeof value.copy === 'string' ? value.copy : value.path;
+      if (typeof candidate !== 'string' || !candidate) throw Error('REVEAL_NOT_LOCAL');
+      const file = realFileInside(root, candidate, 'REVEAL_NOT_LOCAL');
+      res.json(service.filter.clean({ kind, path: file }));
+      return;
+    }
+    throw Error('INVALID_ARGUMENT');
   });
   api.post('/projects/:id/prompt-preview', async (req, res, next) => {
     try {

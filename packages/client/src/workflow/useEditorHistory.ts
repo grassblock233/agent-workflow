@@ -27,6 +27,14 @@ export function useEditorHistory(initial: Workflow) {
     select(entry.selection);
     return entry;
   }
+  /** 丢弃本地草稿并回到当前已保存内容；用于退出确认后的“放弃更改”。 */
+  function reset() {
+    past.current = [];
+    future.current = [];
+    replace(structuredClone(initial));
+    navigate([]);
+    select([]);
+  }
   return {
     draft,
     commit,
@@ -35,6 +43,7 @@ export function useEditorHistory(initial: Workflow) {
     selection,
     select,
     travel,
+    reset,
     canUndo: !!past.current.length,
     canRedo: !!future.current.length,
   };

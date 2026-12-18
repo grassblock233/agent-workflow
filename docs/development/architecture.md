@@ -103,11 +103,11 @@ flowchart TD
 
 | 包 | 维护的能力 | 可引用的项目包 |
 | --- | --- | --- |
-| [client](../../packages/client/README.md) | 欢迎页、工程外壳、画布、群聊、审批和交付 | 以 `import type` 引用 `@weave/contracts`，从 `@weave/workflow/graph` 复用纯图校验 |
+| [client](../../packages/client/README.md) | 欢迎页、工程外壳、画布、群聊、审批、交付，以及桌面导航适配器与标题栏外壳 | 以 `import type` 引用 `@weave/contracts`，从 `@weave/workflow/graph` 复用纯图校验；不依赖 Electron |
 | [contracts](../../packages/contracts/README.md) | 客户端、Core 与拆出包共用的公开请求、响应和视图类型 | 只引用 workflow、agent-node、system-prompt、tool、llm-api 的类型 |
 | [core](../../packages/core/README.md) | 应用服务、工程与运行协调、事务调度、宿主适配器与事件源 | projects、runtime、delivery、dao、workflow、workflow-modules、contracts、agent-node、tool、tool-file、llm-api、log |
 | [delivery](../../packages/delivery/README.md) | 受审 Git 结果核验、受审文件与差异读取、文档登记与导出 | contracts、dao、tool-file、workflow-modules |
-| [http](../../packages/http/README.md) | Express 应用、会话与来源校验、REST 路由、SSE 编码与背压 | core |
+| [http](../../packages/http/README.md) | Express 应用、会话与来源校验、REST 路由、桌面只读定位查询、SSE 编码与背压 | core |
 | [projects](../../packages/projects/README.md) | 工程生命周期、跨进程工程锁、目录迁移、`.weave/` 资源与运行镜像、资源库、模板与本机状态 | contracts、dao、workflow、agent-node |
 | [runtime](../../packages/runtime/README.md) | 节点处理器注册与执行、Agent 调用宿主、成员与记忆池、图编辑、运行投影 | contracts、workflow、workflow-modules、agent-node、system-prompt、tool 与工具包、llm-api、log |
 | [workflow](../../packages/workflow/README.md) | 图定义、依赖、节点执行与存储接口 | 无 |
@@ -147,13 +147,14 @@ flowchart TD
 
 ## 7. 桌面应用与 Host 边界
 
-[桌面应用](../../apps/desktop/README.md) 复用同一套工作台构建产物和 Core 服务，但不复用 Web 入口的 `.env`、数据库、本机状态或进程信号。Electron 主进程只负责单实例、XDG 应用目录、窗口表、故障页、托盘与原生能力；随包 Host 作为独立 Node 进程运行 Server 工厂，初始化并恢复 Service 后才报告就绪。主进程与 Host 通过私有 IPC 交换 hello、init、ready、fatal 与退出控制消息，浏览器和页面不接触该通道。
+[桌面应用](../../apps/desktop/README.md) 复用同一套工作台构建产物和 Core 服务，但不复用 Web 入口的 `.env`、数据库、本机状态或进程信号。Electron 主进程负责单实例、XDG 应用目录、窗口表与工程窗口路由、标题栏命令分发、草稿协调、故障页、窗口几何、原生目录/定位/下载与托盘通知接入；随包 Host 作为独立 Node 进程运行 Server 工厂，初始化并恢复 Service 后才报告就绪。主进程与 Host 通过私有 IPC 交换 hello、init、ready、fatal、notice 与退出控制消息，浏览器和页面不接触该通道。
 
 ```mermaid
 flowchart LR
-    Menu["Linux 应用菜单"] --> Main["Electron 主进程 · 单实例、窗口表、故障页"]
+    Menu["Linux 应用菜单"] --> Main["Electron 主进程 · 单实例、窗口表、标题栏命令、故障页"]
     Main -->|"contextBridge 限量方法"| Preload["预加载脚本"]
     Preload --> Pages["固定来源页面 · weave-app://app/"]
+    Pages -->|"导航适配器与桌面外壳"| Client["@weave/client · 欢迎页、工程窗口、标题栏"]
     Main -->|"协议静态资源"| Pages
     Pages -->|"同源 /api/v1/ 请求"| Main
     Main --> Local["本地加载页与故障页"]
@@ -175,3 +176,9 @@ flowchart LR
 桌面页面固定由主进程注册的 `weave-app://app/` 提供：静态资源只从随包资源清单读取，`/api/v1/` 请求由主进程代理到本次 Host。代理只在私有内存中持有该代 Host 的会话 Cookie，向页面只返回 CSRF，并按允许列表转发方法、路径、查询、请求体、CSRF、幂等键与 `Last-Event-ID`，清除页面传入的 Cookie、授权头、代理头与逐跳头；SSE 与下载保持流式，重定向不自动跟随。主机停止、重启或换代时，旧代会话与在途连接立即失效，页面保留内存草稿并由恢复入口重新建立连接；具体规则见[桌面应用](../../apps/desktop/README.md#通信与代理)。
 
 桌面 Host 经工厂以 `auth: 'bridge'` 启动，每次启动由主进程经私有 IPC 下发 32 字节随机凭证，Host 在来源检查、JSON 解析与 session 之前校验内部凭证头；普通 Web 实例不接受该头作为认证替代，原有来源、会话与 CSRF 规则不变。主进程与 Host 的内部就绪检查也通过凭证访问 `/api/v1/session` 与 `/api/v1/projects/recovery`。桌面与 Web 打开同一工程目录时的写入互斥继续由 [工程目录模型](../../.agents/notes/implemented/architecture/2026-12-17-project-directory-model.md) 与[工程锁协议](../../.agents/notes/implemented/architecture/2026-12-19-project-lease-protocol.md) 约束，不依赖 XDG 目录或 Electron 单实例锁。桥接鉴权、固定来源与代理的取舍见[桌面通信决策](../../.agents/notes/implemented/architecture/2026-12-19-desktop-transport-bridge.md)。
+
+多窗口由主进程与客户端导航适配器共同约束。`packages/client` 中的 `ProjectApp` 通过可注入适配器获取路由：浏览器继续使用 hash；桌面检测到 `window.weave` 后改用桌面适配器，欢迎页的进入动作交给 `activateProject`，工程窗口只接受本工程路由，跨工程导航改为请求主进程打开或聚焦目标工程窗口。主进程先用 Host 只读 API 核对工程存在、真实目录与清单身份，再按工程 ID 与实际路径去重建窗；新窗口首帧成功后才隐藏欢迎页，临时编辑引用由欢迎页回收。显式关闭工程先处理草稿与运行占用，再释放编辑引用，成功后销毁窗口并显示欢迎页。窗口草稿通过 `DraftCoordinator` 与页面 RPC 查询、保存或放弃，供统一退出流程复用；细节见[桌面窗口模型](../../.agents/notes/implemented/feature/2026-12-19-desktop-window-model-and-navigation.md)。
+
+桌面交互由页面渲染的自定义标题栏与主进程原生能力组成。标题栏、菜单与快捷键只依赖桥接和 `@weave/client`，浏览器不加载 Electron；`Ctrl+O/S/W/Q` 在主进程统一处理并在页面未拦截时兜底，编辑命令按输入框或画布焦点分别调用原生文本编辑或编辑器动作。原生目录选择按窗口合并请求，原生文件定位先由 Host 只读解析真实路径、主进程复核归属与目录包含关系后再交给系统文件管理器；下载沿用 Electron 默认保存对话框，同时核对下载地址与发起方来源并把结果发给发起窗口；窗口位置按角色/工程保存并在恢复前核对显示器工作区，系统配色经窗口状态广播到标题栏、工作台、加载页与故障页。取舍见[桌面标题栏与原生交互](../../.agents/notes/implemented/feature/2026-12-19-desktop-titlebar-and-native-interactions.md)。
+
+托盘、系统通知、统一退出与恢复协调器由 `apps/desktop/src/main/` 的独立模块提供，覆盖关闭拦截、通知去重、退出摘要复核与渲染器崩溃恢复；主进程保留窗口访问器、草稿协调、退出入口、通知与恢复回调以及新窗口门禁等接入点，具体边界见[桌面后台与生命周期](../../.agents/notes/implemented/architecture/2026-12-19-desktop-background-lifecycle.md)。

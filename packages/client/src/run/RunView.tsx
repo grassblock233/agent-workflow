@@ -9,6 +9,7 @@ import {
 import type { ShellPolicy } from '@weave/contracts';
 import { request, status } from '../api/index';
 import { projects, type RunStartResult } from '../api/projects';
+import { desktopBridge, revealDesktopRun } from '../desktop/bridge';
 import { ShellApproval } from '../approval/ShellApproval';
 import { Todo } from '../approval/Todo';
 import { Discussion } from '../conversation/Discussion';
@@ -365,6 +366,12 @@ export default function RunView({
   const rerunOf = view.rerunOf;
   const openTodo = todoItems.find((item) => item.id === currentTodo);
 
+  async function revealRunFile() {
+    setError('');
+    const result = await revealDesktopRun(projectId, runId);
+    if (!result.ok) setError(result.message);
+  }
+
   return (
     <div className="run-view">
       <header className="run-head">
@@ -464,6 +471,16 @@ export default function RunView({
           <button type="button" className="proj-btn" disabled={busy} onClick={refresh}>
             刷新
           </button>
+          {desktopBridge() && (
+            <button
+              type="button"
+              className="proj-btn"
+              title="在系统文件管理器中显示已核对的本机运行镜像文件"
+              onClick={() => void revealRunFile()}
+            >
+              在文件管理器中显示
+            </button>
+          )}
           {onEdit && (
             <button type="button" className="proj-btn" onClick={onEdit}>
               返回编辑

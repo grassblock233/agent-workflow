@@ -2,6 +2,7 @@ import { memo, useRef, type ReactNode } from 'react';
 import CopyButton from './CopyButton';
 import Markdown, { type Components } from 'react-markdown';
 import remarkGfm from 'remark-gfm';
+import { desktopBridge } from '../desktop/bridge';
 
 const plugins = [remarkGfm];
 function CopyBlock({ children, label }: { children: ReactNode; label: string }) {
@@ -28,7 +29,18 @@ const components: Components = {
   ),
   a: ({ href, children }) =>
     href ? (
-      <a href={href} target="_blank" rel="noopener noreferrer">
+      <a
+        href={href}
+        target="_blank"
+        rel="noopener noreferrer"
+        onClick={(event) => {
+          // 桌面版由主进程校验 HTTP(S) 后交给系统浏览器，不携带应用会话。
+          if (desktopBridge() && /^https?:\/\//i.test(href)) {
+            event.preventDefault();
+            void desktopBridge()?.openExternal(href);
+          }
+        }}
+      >
         {children}
       </a>
     ) : (
