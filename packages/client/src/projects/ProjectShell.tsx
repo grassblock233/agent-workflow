@@ -123,7 +123,6 @@ export default function ProjectShell({ projectId, workflowId, view, runId, onNav
     const saved = readPref('cardTab');
     return cardTabs.find((item) => item.id === saved)?.id ?? 'nodes';
   });
-  const [cardLocked, setCardLocked] = useState(() => readPref('cardLocked') === 'true');
   const [bottomCollapsed, setBottomCollapsed] = useState(() => {
     const saved = readPref('bottom');
     return saved ? saved === 'closed' : isNarrow();
@@ -345,22 +344,17 @@ export default function ProjectShell({ projectId, workflowId, view, runId, onNav
     if (
       selected &&
       selected !== lastSelected.current &&
-      !cardLocked &&
       !cardCollapsed &&
       view === 'workflow'
     )
       updateCardTab('properties');
     lastSelected.current = selected;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [activeState?.selected, cardLocked, cardCollapsed, view]);
+  }, [activeState?.selected, cardCollapsed, view]);
 
   function updateCardTab(next: CardTab) {
     setCardTabState(next);
     writePref('cardTab', next);
-  }
-  function updateCardLocked(next: boolean) {
-    setCardLocked(next);
-    writePref('cardLocked', String(next));
   }
   function updateCardCollapsed(next: boolean) {
     setCardCollapsed(next);
@@ -1194,7 +1188,6 @@ export default function ProjectShell({ projectId, workflowId, view, runId, onNav
                     <NodeCard
                       collapsed={cardCollapsed}
                       tab={cardTab}
-                      locked={cardLocked}
                       project={project}
                       catalog={catalog}
                       types={nodeTypes}
@@ -1202,7 +1195,6 @@ export default function ProjectShell({ projectId, workflowId, view, runId, onNav
                       actions={activeId ? actionsRef.current.get(activeId) : undefined}
                       panelRef={card}
                       onTab={updateCardTab}
-                      onLock={updateCardLocked}
                       onCollapse={() => updateCardCollapsed(true)}
                     />
                     {cardCollapsed && (

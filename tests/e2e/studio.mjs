@@ -106,8 +106,7 @@ try {
   await page.setViewportSize({ width: 1440, height: 900 });
   await navToggle.waitFor({ state: 'detached' });
 
-  // 锁定“节点”卡片页后连续添加三个基础节点。
-  await page.getByRole('button', { name: '锁定当前页', exact: true }).click();
+  assert.equal(await page.locator('.studio-card-tools button').count(), 1);
   // 拖入可见范围内时，入口的屏幕位置和画布坐标都保持稳定。
   const startNode = page.locator('.react-flow__node[data-id="start"]');
   const surface = page.locator('.flow');
@@ -125,12 +124,15 @@ try {
   assert.deepEqual(await startNode.boundingBox(), startBox);
   await page.locator('button[aria-label="撤销"]').click();
   await page.locator('.react-flow__node[data-id^="memory-"]').waitFor({ state: 'detached' });
+  const cardTab = (name) => page.locator('.studio-card-tabs').getByRole('tab', { name, exact: true });
   for (const name of ['用户输入', '文本模板', '结果展示']) {
+    await cardTab('节点').click();
     await page.locator('.studio-node-item').filter({ hasText: name }).first().click();
     await page.locator('.react-flow__node').filter({ hasText: name }).first().waitFor();
   }
   assert.equal(await page.locator('.react-flow__node').count(), 5);
 
+  await cardTab('节点').click();
   const memoryItem = page.locator('.studio-node-item').filter({ hasText: '记忆池' }).first();
   const nodePositions = () => page.locator('.react-flow__node').evaluateAll((nodes) =>
     Object.fromEntries(nodes.map((node) => [node.dataset.id, node.style.transform])),
@@ -176,8 +178,7 @@ try {
   await page.locator('.react-flow__node[data-id="end"]').waitFor({ state: 'detached' });
   assert.equal(await page.locator('.react-flow__node').count(), 4);
 
-  // 解锁卡片，编辑输入名称与模板正文。
-  await page.getByRole('button', { name: '取消锁定当前页', exact: true }).click();
+  // 编辑输入名称与模板正文。
   await page.locator('.react-flow__node').filter({ hasText: '用户输入' }).first().click();
   await page.getByLabel('输入名称').fill('称呼');
   await page.locator('.react-flow__node').filter({ hasText: '文本模板' }).first().click();
@@ -484,14 +485,35 @@ try {
   await workflowGroup.click();
   assert.deepEqual(await sidebarIcons(), openIcons);
   assert.equal(page.url(), originalUrl);
-  await page.getByRole('button', { name: '收起卡片', exact: true }).click();
-  await page.getByRole('button', { name: '展开右侧卡片', exact: true }).click();
-  await page.locator('#studio-card').waitFor();
+  // 并排和覆盖布局中，收放动画与展开按钮共用同一条上沿。
+  const originalViewport = page.viewportSize();
+  for (const width of [originalViewport.width, 768, 390]) {
+    await page.setViewportSize({ ...originalViewport, width });
+    const card = page.locator('.studio-editor-pane:visible > .studio-card');
+    const restore = button('展开右侧卡片');
+    await button('收起卡片').click({ trial: true });
+    const { y } = await card.boundingBox();
+    const sampleTop = () => card.evaluate(async (element) => {
+      const tops = new Set();
+      do {
+        await new Promise(requestAnimationFrame);
+        tops.add(element.getBoundingClientRect().top);
+      } while (element.getAnimations().some((animation) => animation.playState === 'running'));
+      return [...tops];
+    });
+    await button('收起卡片').click();
+    assert.deepEqual(await sampleTop(), [y], `收起卡片时上沿移动，窗口宽度 ${width}`);
+    assert.equal((await restore.boundingBox()).y, y);
+    if (width <= 700) await page.locator('.graph-bar:visible').getByRole('button', { name: '画布' }).click();
+    await button('适应').click({ trial: true });
+    await restore.click();
+    assert.deepEqual(await sampleTop(), [y]);
+  }
+  await page.setViewportSize(originalViewport);
   await page.getByRole('button', { name: '收起底部面板', exact: true }).click();
   await page.getByRole('button', { name: '展开底部面板', exact: true }).click();
   await page.locator('.studio-bottom').waitFor();
 
-  const cardTab = (name) => page.locator('.studio-card-tabs').getByRole('tab', { name, exact: true });
   assert.deepEqual(await page.locator('.studio-card-tabs').getByRole('tab').allTextContents(), ['节点', '属性']);
 
   // 窄窗口中的卡片应给画布按钮留出实际点击空间。

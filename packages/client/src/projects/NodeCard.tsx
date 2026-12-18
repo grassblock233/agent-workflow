@@ -26,7 +26,6 @@ export const cardTabs: {
 type Props = {
   collapsed: boolean;
   tab: CardTab;
-  locked: boolean;
   project: ProjectInfo;
   catalog?: Catalog;
   types?: NodeCatalog;
@@ -34,7 +33,6 @@ type Props = {
   actions?: EditorActions;
   panelRef: RefObject<HTMLElement | null>;
   onTab: (tab: CardTab) => void;
-  onLock: (locked: boolean) => void;
   onCollapse: () => void;
 };
 
@@ -256,7 +254,6 @@ function PropertiesTab({
 export default function NodeCard({
   collapsed,
   tab,
-  locked,
   project,
   catalog,
   types,
@@ -264,7 +261,6 @@ export default function NodeCard({
   actions,
   panelRef,
   onTab,
-  onLock,
   onCollapse,
 }: Props) {
   return (
@@ -304,16 +300,6 @@ export default function NodeCard({
           ))}
         </div>
         <div className="studio-card-tools">
-          <button
-            type="button"
-            className={locked ? 'studio-icon-btn is-on' : 'studio-icon-btn'}
-            aria-pressed={locked}
-            aria-label={locked ? '取消锁定当前页' : '锁定当前页'}
-            title={locked ? '已锁定：选择节点不会自动切换页签' : '锁定当前页'}
-            onClick={() => onLock(!locked)}
-          >
-            <Icon name={locked ? 'lock' : 'unlock'} size={14} />
-          </button>
           <button
             type="button"
             className="studio-icon-btn"

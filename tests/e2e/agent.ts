@@ -130,10 +130,8 @@ try {
   await p.goto(url + '/#project/' + project.id + '/workflow/main');
   await p.locator('.studio-shell').waitFor();
   await p.locator('.studio-tab').filter({ hasText: '主流程' }).waitFor();
-  await p.getByRole('button', { name: '锁定当前页', exact: true }).click();
   await p.locator('.studio-node-item').filter({ hasText: 'Agent' }).first().click();
   await p.locator('.react-flow__node').filter({ hasText: 'Agent' }).first().waitFor();
-  await p.getByRole('button', { name: '取消锁定当前页', exact: true }).click();
   const agentNode = p.locator('.react-flow__node').filter({ hasText: 'Agent' }).first();
   const agentId = await agentNode.getAttribute('data-id');
   assert.ok(agentId);
@@ -146,9 +144,9 @@ try {
   assert.match(portText, /text/);
   assert.match(portText, /verdict/);
 
-  await p.locator('.studio-card-tabs').getByRole('tab', { name: '节点', exact: true }).click();
-  await p.getByRole('button', { name: '锁定当前页', exact: true }).click();
+  const nodesTab = p.locator('.studio-card-tabs').getByRole('tab', { name: '节点', exact: true });
   for (let index = 0; index < 2; index++) {
+    await nodesTab.click();
     await p.locator('.studio-node-item').filter({ hasText: '结果展示' }).first().click();
     await p.locator('.react-flow__node').filter({ hasText: '结果展示' }).nth(index).waitFor();
   }
@@ -157,6 +155,7 @@ try {
     .filter({ hasText: '结果展示' })
     .evaluateAll((nodes) => nodes.map((node) => node.getAttribute('data-id')));
   assert.equal(resultIds.length, 2);
+  await nodesTab.click();
   const link = p.locator('.studio-card');
   await link.locator('select[aria-label="连线起点"]').selectOption({ value: agentId + '/text' });
   await link.locator('select[aria-label="连线终点"]').selectOption({ value: resultIds[0] + '/text' });
