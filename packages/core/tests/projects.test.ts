@@ -484,7 +484,6 @@ test('目录被移动后重新打开：更新 workspace、清空旧授权与最�
   const service = create();
   t.after(() => service.close());
   const oldDir = dir('old');
-  const extra = dir('extra');
   const info = service.projects.create({ name: '可移动', path: oldDir, templateId: 'blank' });
   const workspace = service.library.current('workspaces', info.id);
   service.library.publish(
@@ -492,14 +491,12 @@ test('目录被移动后重新打开：更新 workspace、清空旧授权与最�
     {
       ...workspace.value,
       grants: { ...workspace.value.grants, shell: 'deny' },
-      roots: [{ path: extra, write: true }],
     },
     workspace.id,
     workspace.version,
   );
   const before = service.library.current('workspaces', info.id);
   assert.equal(before.value.grants.shell, 'deny');
-  assert.equal(before.value.roots?.length, 1);
 
   const newDir = join(root, 'moved');
   renameSync(oldDir, newDir);
@@ -511,7 +508,6 @@ test('目录被移动后重新打开：更新 workspace、清空旧授权与最�
   assert.equal(after.value.path, newDir);
   assert.deepEqual(after.value.grants, service.library.current('workspaces', info.id).value.grants);
   assert.equal(after.value.grants.shell, 'ask');
-  assert.equal(after.value.roots, undefined);
   assert.ok(after.version > before.version);
   assert.deepEqual(
     service.projects.recent().map((row) => [row.projectId, row.path, row.exists]),
@@ -745,14 +741,12 @@ test('目录迁移：预览、成功、占用、只读、活动运行与失败�
   const source = dir('source');
   writeFileSync(join(source, '业务.txt'), '保留');
   const info = service.projects.create({ name: '待迁移', path: source, templateId: 'blank' });
-  const extra = dir('extra');
   const workspace = service.library.current('workspaces', info.id);
   service.library.publish(
     'workspaces',
     {
       ...workspace.value,
       grants: { ...workspace.value.grants, shell: 'deny' },
-      roots: [{ path: extra, write: true }],
     },
     workspace.id,
     workspace.version,
@@ -765,7 +759,7 @@ test('目录迁移：预览、成功、占用、只读、活动运行与失败�
   assert.equal(preview.to, target);
   assert.deepEqual(preview.contents, ['agents', 'project.json', 'runs', 'workflows']);
   assert.ok(preview.kept.some((row) => row.includes('.weave.bak')));
-  assert.deepEqual(preview.requiresReauth, ['目录授权', '附加目录授权', '工具授权']);
+  assert.deepEqual(preview.requiresReauth, ['目录授权', '工具授权']);
   assert.equal(preview.activeRuns, 0);
   assert.equal(preview.target, undefined);
 
@@ -789,7 +783,6 @@ test('目录迁移：预览、成功、占用、只读、活动运行与失败�
     service.library.current('workspaces', info.id).value.grants,
   );
   assert.equal(afterWorkspace.value.grants.shell, 'ask');
-  assert.equal(afterWorkspace.value.roots, undefined);
   assert.ok(afterWorkspace.version > version);
   assert.deepEqual(
     service.projects.recent().map((row) => [row.projectId, row.path, row.exists]),

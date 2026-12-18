@@ -41,7 +41,7 @@ if ((await dispatch(step, tools)) === 'completed') {
 
 | 工厂或来源 | 注入的资源 | 作用范围 |
 | --- | --- | --- |
-| [createFileTools](../tool-file/README.md) | 工作目录、额外授权根、写入协调器 | 文本读写和搜索 |
+| [createFileTools](../tool-file/README.md) | 工作目录、文件写入开关、写入协调器 | 文本读写和搜索 |
 | [createShellTools](../tool-shell/README.md) | 解释器、输出过滤器、可选的实例所有者 | 本机进程及其退出通知 |
 | [askUser](../tool-ask-user/README.md) | 问题数量与选项限制 | 一组业务问题 |
 | [agentManagement / agentTeam](../tool-agent-manage/README.md) | 成员列表、模板范围、生命周期回调；成员分派与收集 | 当前模块的角色或当前管理作用域的成员 |

@@ -770,8 +770,6 @@ export class Service {
       if (!sameJson(current.grants, originalWorkspace.grants)) workspaceChanged.push('grants');
       const writeChanged = (current.write !== false) !== (originalWorkspace.write !== false);
       if (writeChanged) workspaceChanged.push('write');
-      const rootsChanged = !sameJson(current.roots ?? [], originalWorkspace.roots ?? []);
-      if (rootsChanged) workspaceChanged.push('roots');
       if (workspaceChanged.length) changes.workspace = workspaceChanged;
       const grantChanges = new Set<string>();
       for (const key of new Set([
@@ -782,7 +780,6 @@ export class Service {
           grantChanges.add(key);
       }
       if (writeChanged) grantChanges.add('write');
-      if (rootsChanged) grantChanges.add('roots');
       if (grantChanges.size) changes.grants = [...grantChanges].sort();
     }
     const registry = handlers(job.catalog, this.ext);
@@ -1680,7 +1677,7 @@ export class Service {
         const tree = creation?.intent.tree as Tree | undefined;
         if (tree && tree.repo.root === current.path) {
           await verifyTree(tree);
-          proof = evidence(op, { ...current, path: tree.path, roots: [] });
+          proof = evidence(op, { ...current, path: tree.path });
         }
       } else proof = evidence(op, current);
     } catch {

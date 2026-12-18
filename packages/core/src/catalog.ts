@@ -37,12 +37,7 @@ export function workspace(value: Workspace): Workspace {
     Object.entries(grants).some(([k, v]) => !builtins.includes(k) || !['allow', 'ask', 'deny'].includes(v))
   )
     throw Error('INVALID_GRANTS');
-  const roots = value.roots?.map((r) => {
-    const p = realpathSync(r.path);
-    if (!statSync(p).isDirectory() || typeof r.write !== 'boolean') throw Error('INVALID_ROOT');
-    return { path: p, write: r.write };
-  });
-  return { name: value.name, path, grants, write: value.write !== false, roots };
+  return { name: value.name, path, grants, write: value.write !== false };
 }
 export function resolveModel(model: ModelResource, provider: Provider): Model {
   const { name, providerId, ...rest } = model;

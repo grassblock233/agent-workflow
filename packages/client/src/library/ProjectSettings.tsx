@@ -3,7 +3,6 @@ import type { Catalog, MovePreview, ProjectInfo } from '@weave/core/public';
 import { request } from '../api/index';
 import { projects } from '../api/projects';
 import Icon from '../primitives/Icon';
-import { JsonField } from '../primitives/JsonField';
 import DirectoryDialog from '../projects/DirectoryDialog';
 import {
   cleanErrorMessage,
@@ -72,9 +71,6 @@ export default function ProjectSettings({
     ...(workspace?.value.grants ?? {}),
   }));
   const [workspaceWrite, setWorkspaceWrite] = useState(() => workspace?.value.write !== false);
-  const [roots, setRoots] = useState<unknown[]>(() =>
-    Array.isArray(workspace?.value.roots) ? workspace.value.roots : [],
-  );
   const [grantsBusy, setGrantsBusy] = useState(false);
   const [grantsNotice, setGrantsNotice] = useState('');
   const [grantsError, setGrantsError] = useState('');
@@ -87,7 +83,6 @@ export default function ProjectSettings({
     if (!workspace) return;
     setGrants({ ...(workspace.value.grants ?? {}) });
     setWorkspaceWrite(workspace.value.write !== false);
-    setRoots(Array.isArray(workspace.value.roots) ? workspace.value.roots : []);
     setGrantsError('');
   }, [workspace?.id, workspace?.version]);
 
@@ -161,7 +156,12 @@ export default function ProjectSettings({
     try {
       await request('workspaces', {
         id: projectId,
-        value: { ...workspace.value, grants, write: workspaceWrite, roots },
+        value: {
+          name: workspace.value.name,
+          path: workspace.value.path,
+          grants,
+          write: workspaceWrite,
+        },
         expectedVersion: workspace.version,
       });
       await onReloadResources();
@@ -463,18 +463,6 @@ export default function ProjectSettings({
               />
               允许文件写入（关闭后文件写入、补丁与 Shell 请求按只读处理）
             </label>
-            <details className="lib-grant-roots">
-              <summary>附加目录授权（{Array.isArray(roots) ? roots.length : 0}）</summary>
-              <JsonField
-                label="附加目录"
-                value={roots}
-                change={(value) => {
-                  setRoots(Array.isArray(value) ? value : []);
-                  if (grantsError) setGrantsError('');
-                }}
-              />
-              <small>每项包含目录路径与是否允许写入；目录必须已存在。留空表示只允许工程目录。</small>
-            </details>
             {grantsNotice && (
               <p className="proj-notice" role="status">
                 <Icon name="check-lg" size={13} /> {grantsNotice}
@@ -500,7 +488,7 @@ export default function ProjectSettings({
             <h2>更改工程目录</h2>
             <p>
               迁移会复制 .weave/ 到新目录、校验后把源目录的 .weave 改名为 .weave.bak
-              保留，源目录业务文件保持不动；附加目录与工具授权需要在新目录重新确认。
+              保留，源目录业务文件保持不动；工具授权需要在新目录重新确认。
             </p>
           </div>
           <button

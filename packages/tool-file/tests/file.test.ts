@@ -71,9 +71,9 @@ test('拒绝越界、只读、审批后目标替换', async (t) => {
     (await run('write_file', { path: 'link/x', content: 'no' })).modelContent!,
     /FORBIDDEN_PATH/,
   );
-  const ro = new Registry(createFileTools({ cwd, roots: [{ path: root, write: false }] }));
+  const ro = new Registry(createFileTools({ cwd, writable: false }));
   assert.match(
-    (await run('write_file', { path: '../x', content: 'no' }, ro)).modelContent!,
+    (await run('write_file', { path: 'x', content: 'no' }, ro)).modelContent!,
     /FORBIDDEN_PATH/,
   );
   await unlink(link);
