@@ -1,9 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { realpathSync } from 'node:fs';
-import { Conflict, type Command } from '@weave/dao';
+import { Conflict, type Command, type Database, type Versioned } from '@weave/dao';
 import { ancestor, common, git, gitBytes, head, type Base } from '@weave/workflow-modules/task-execution';
-import type { Library } from './catalog';
-import { reviewedDelivery, type Job } from '@weave/runtime/host';
 import { fileChanges, fileText, reviewedDiff, reviewedFile, tree } from './repository-files';
 import {
   branchAt,
@@ -12,9 +10,10 @@ import {
   operationInProgress,
   trackedStatus,
 } from './repository-status';
-import type { DeliveryRepository, WorkspaceGit } from './public';
+import type { DeliveryRepository, Workspace, WorkspaceGit } from '@weave/contracts';
 
 type Repo = { version: number; root: string; writable: boolean };
+export type ReviewedRun = { version: number; workspaceId: string; delivery: unknown };
 type Change = { root: string; candidate?: string; result?: unknown };
 type Apply = {
   confirmed?: unknown;
@@ -32,8 +31,9 @@ export class Repositories {
   private closing = false;
 
   constructor(
-    private readonly library: Library,
-    private readonly load: (run: string) => Job,
+    private readonly database: Database,
+    private readonly readWorkspace: (id: string) => Versioned<Workspace>,
+    private readonly reviewed: (run: string) => ReviewedRun,
     private readonly changed: (run: string) => void,
   ) {}
 
@@ -43,7 +43,7 @@ export class Repositories {
   }
 
   private workspace(id: string, expected?: number): Repo {
-    const row = this.library.current('workspaces', id);
+    const row = this.readWorkspace(id);
     if (expected !== undefined && expected !== row.version)
       throw new Conflict('VERSION_CONFLICT', row.version);
     if (realpathSync(row.value.path) !== row.value.path) throw Error('WORKSPACE_REVOKED');
@@ -64,7 +64,7 @@ export class Repositories {
     committed?: () => void,
   ) {
     if (this.closing) throw Error('SERVICE_STOPPED');
-    const db = this.library.db;
+    const db = this.database;
     const id = db.command(command, () => {
       const id = randomUUID();
       db.publish(collection, id, 0, { root: prepare() } satisfies Change);
@@ -150,14 +150,23 @@ export class Repositories {
   }
 
   private delivery(id: string, expected?: number) {
-    const job = this.load(id);
-    if (expected !== undefined && job.version !== expected)
-      throw new Conflict('VERSION_CONFLICT', job.version);
-    const delivery = reviewedDelivery(job);
+    const source = this.reviewed(id);
+    if (expected !== undefined && source.version !== expected)
+      throw new Conflict('VERSION_CONFLICT', source.version);
+    const delivery = source.delivery as
+      | {
+          base?: Base;
+          value?: {
+            sha?: string;
+            branch?: string;
+            review?: { candidate?: string; passed?: boolean };
+          };
+        }
+      | undefined;
     if (!delivery) throw Error('DELIVERY_NOT_FOUND');
-    const base = delivery.base as Base | undefined;
-    const review = delivery.value.review as { candidate?: string; passed?: boolean } | undefined;
-    const { sha, branch } = delivery.value as { sha?: string; branch?: string };
+    const base = delivery.base;
+    const review = delivery.value?.review;
+    const { sha, branch } = delivery.value ?? {};
     if (
       !sha ||
       !fullSha.test(sha) ||
@@ -169,9 +178,9 @@ export class Repositories {
       !fullSha.test(base.sha)
     )
       throw Error('DELIVERY_NOT_FOUND');
-    const { root, writable } = this.workspace(job.workspaceId);
+    const { root, writable } = this.workspace(source.workspaceId);
     if (base.root !== root) throw Error('WORKSPACE_REVOKED');
-    return { version: job.version, base, sha, branch, root, writable };
+    return { version: source.version, base, sha, branch, root, writable };
   }
 
   private async checkedDelivery(id: string, expected?: number) {

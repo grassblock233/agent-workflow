@@ -1,5 +1,5 @@
 import type { AgentDefinition } from '@weave/agent-node';
-import { Documents } from './documents';
+import { Documents } from './delivery/documents';
 import { Database, Conflict, type Versioned } from '@weave/dao';
 import {
   createWorkflow,
@@ -32,12 +32,14 @@ import {
   Runtime,
   Limiter,
   allSlots,
+  reviewedDelivery,
+  getWorkspace,
   summary,
   type Config,
   type Job,
 } from '@weave/runtime/host';
 import { Events } from './events';
-import { Repositories } from './repositories';
+import { Repositories, type ReviewedRun } from './delivery/repositories';
 import { install, business } from './templates';
 import { LocalState, Projects, type BuiltinModule } from '@weave/projects';
 import { executeLegacyCommand, type LegacyRequest } from './legacy-commands';
@@ -139,20 +141,9 @@ export class Service {
     if (options.templates) install(this.db, options.templates);
     this.events = new Events(this.db);
     this.repositories = new Repositories(
-      this.library,
-      (id) => {
-        try {
-          return this.load(id);
-        } catch (error) {
-          const file = this.projects?.readRunAnywhere(id);
-          if (file) {
-            const snapshot = file.snapshot as Partial<Job> | null;
-            if (snapshot && typeof snapshot === 'object' && snapshot.workspaceId === file.projectId)
-              return snapshot as Job;
-          }
-          throw error;
-        }
-      },
+      this.db,
+      (id) => this.library.current('workspaces', id),
+      (id) => this.reviewedRun(id),
       (id) => this.events.publish({ runId: id, type: 'delivery.changed', payload: {} }),
     );
     this.config = {
@@ -169,8 +160,11 @@ export class Service {
       locks: new WriteCoordinator(),
       worktrees: options.worktrees,
     };
-    this.documents = new Documents(this.db, this.library, this.config.locks, (runId) =>
-      this.events.publish({ runId, type: 'artifact.changed', payload: {} }),
+    this.documents = new Documents(
+      this.db,
+      (id) => this.library.current('workspaces', id),
+      this.config.locks,
+      (runId) => this.events.publish({ runId, type: 'artifact.changed', payload: {} }),
     );
     this.projects = new Projects({
       db: this.db,
@@ -261,7 +255,13 @@ export class Service {
       transaction: (fn) => this.db.transaction(fn),
       save: (write) => this.db.save(write),
       afterCommit: (fn) => this.db.afterCommit(fn),
-      registerDocument: (run, document) => this.documents.register(run, document),
+      registerDocument: (run, document) =>
+        this.documents.register({
+          workspaceId: run.workspaceId,
+          runId: run.run.id,
+          workspace: getWorkspace(run),
+          document,
+        }),
       onCompleted: (run) =>
         completeHandoff(run, {
           design: (workspaceId, ref) => this.documents.design(workspaceId, ref),
@@ -324,6 +324,23 @@ export class Service {
     if (!terminal(job.run.status)) s.engine.restore(job.run);
     this.live.set(id, s);
     return s;
+  }
+  private deliveryRun(id: string): Job {
+    try {
+      return this.load(id);
+    } catch (error) {
+      const file = this.projects?.readRunAnywhere(id);
+      if (file) {
+        const snapshot = file.snapshot as Partial<Job> | null;
+        if (snapshot && typeof snapshot === 'object' && snapshot.workspaceId === file.projectId)
+          return snapshot as Job;
+      }
+      throw error;
+    }
+  }
+  private reviewedRun(id: string): ReviewedRun {
+    const job = this.deliveryRun(id);
+    return { version: job.version, workspaceId: job.workspaceId, delivery: reviewedDelivery(job) };
   }
   load(id: string) {
     const row = this.db.load<Job>(id);

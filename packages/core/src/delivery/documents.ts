@@ -1,6 +1,6 @@
 import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
-import { Conflict, type Database } from '@weave/dao';
+import { Conflict, type Database, type Versioned } from '@weave/dao';
 import { digest, type WriteCoordinator } from '@weave/tool-file';
 import {
   ref,
@@ -16,8 +16,7 @@ import {
   type DesignSpec,
   type Ref,
 } from '@weave/workflow-modules/shared';
-import { getWorkspace, type Job } from '@weave/runtime/host';
-import type { Library } from './catalog';
+import type { Workspace } from '@weave/contracts';
 type Target = { generation: number; artifact: string; lastHash?: string; lastSource?: Ref };
 type Source = Document & { workspaceId: string; runId?: string };
 const key = (v: Ref) => v.id + '-' + v.version;
@@ -25,12 +24,12 @@ export class Documents {
   private active = new Map<string, Promise<void>>();
   constructor(
     private db: Database,
-    private library: Library,
+    private readWorkspace: (id: string) => Versioned<Workspace>,
     private locks: WriteCoordinator,
     private notify: (id: string) => void,
   ) {}
   import(workspaceId: string, title: string, markdown: string, criteria: string[]) {
-    this.library.current('workspaces', workspaceId);
+    this.readWorkspace(workspaceId);
     const d = importDesign(title, markdown, criteria);
     this.db.publish<Source>('documents', key(d), 0, {
       workspaceId,
@@ -60,12 +59,11 @@ export class Documents {
     if (d.kind !== 'design') throw Error('INVALID_DESIGN');
     return structuredClone(d.value as DesignSpec);
   }
-  register(job: Job, doc: Document) {
+  register(input: { workspaceId: string; runId: string; workspace: Workspace; document: Document }) {
+    const { workspaceId, runId, workspace, document: doc } = input;
     const id = key(doc.source);
     if (this.db.resource('documents', id)) return;
-    const { workspaceId } = job,
-      runId = job.run.id,
-      ws = getWorkspace(job);
+    const ws = workspace;
     this.db.publish<Source>('documents', id, 0, { ...doc, workspaceId, runId });
     const group = ws.path + '#' + doc.group;
     let directory = this.db.resource<string>('folders', group)?.value;
@@ -147,7 +145,7 @@ export class Documents {
       path = v.copy ?? v.path;
     const release = await this.locks.acquire([v.path, path]);
     try {
-      const ws = this.library.current('workspaces', v.workspaceId).value;
+      const ws = this.readWorkspace(v.workspaceId).value;
       if (!v.writable || ws.write === false || ws.path !== v.root) throw Error('WORKSPACE_READ_ONLY');
       const target = this.db.resource<Target>('targets', v.path)!;
       const doc = this.read(v.workspaceId, v.source);

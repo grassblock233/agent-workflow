@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { existsSync, realpathSync } from 'node:fs';
 import { join } from 'node:path';
 import { git, head } from '@weave/workflow-modules/task-execution';
-import type { WorkspaceGit } from './public';
+import type { WorkspaceGit } from '@weave/contracts';
 
 export async function branchAt(root: string) {
   return git(root, 'symbolic-ref', '--quiet', 'HEAD').catch((error) => {

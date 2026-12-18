@@ -1,5 +1,5 @@
 import { git, gitBytes, type Base } from '@weave/workflow-modules/task-execution';
-import type { DeliveryFile } from './public';
+import type { DeliveryFile } from '@weave/contracts';
 
 const maxFileSize = 8 * 1024 * 1024;
 

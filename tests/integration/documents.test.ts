@@ -38,16 +38,20 @@ test('导出来自正式章节，用户改动、再次修改、另存和覆盖�
   assert.equal(await act('overwrite'), 'written');
   assert.equal(readFileSync(path, 'utf8'), initial);
   assert.equal(requests.length, attempts);
-  const job = s.load(id);
   const d = s.snapshot(id).output!.design as DesignSpec;
   const v2 = { ...d, version: 2 };
-  s.documents.register(job, {
-    source: { id: d.id, version: 2 },
-    group: result.value.group,
-    title: d.title,
-    kind: 'design',
-    markdown: '新版',
-    value: v2,
+  s.documents.register({
+    workspaceId: input.workspaceId,
+    runId: id,
+    workspace: s.library.current('workspaces', input.workspaceId).value,
+    document: {
+      source: { id: d.id, version: 2 },
+      group: result.value.group,
+      title: d.title,
+      kind: 'design',
+      markdown: '新版',
+      value: v2,
+    },
   });
   await s.idle();
   assert.equal(await act('retry'), 'stale');
