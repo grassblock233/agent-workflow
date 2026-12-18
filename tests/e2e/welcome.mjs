@@ -100,12 +100,12 @@ try {
   await rename.getByRole('textbox').fill('主流程（已编辑）');
   await rename.getByRole('button', { name: '确认重命名' }).click();
   await page.locator('.studio-tab').filter({ hasText: '主流程（已编辑）' }).waitFor();
-  await page.locator('button[title="保存当前工作流版本"]').click();
-  await page.getByText(/已保存版本 v2/).waitFor();
-  await page.locator('.studio-tab').filter({ hasText: 'v2' }).waitFor();
+  await page.locator('button[title="保存当前工作流"]').click();
+  await page.getByText(/^画布已保存$/).waitFor();
+  assert.equal(await page.locator('.studio-tab').filter({ hasText: /\bv\d+\b/ }).count(), 0);
   const saved = JSON.parse(await readFile(join(projA, '.weave', 'workflows', 'main.json'), 'utf8'));
-  assert.equal(saved.versions.length, 2);
-  assert.equal(saved.versions[1].value.name, '主流程（已编辑）');
+  assert.equal(saved.versions.length, 1);
+  assert.equal(saved.versions[0].value.name, '主流程（已编辑）');
 
   // 关闭工程回到欢迎页，最近列表应出现该工程及模板来源。
   await button('返回欢迎页').click();
@@ -145,7 +145,7 @@ try {
   const original = JSON.parse(
     await readFile(join(projA, '.weave', 'workflows', 'main.json'), 'utf8'),
   );
-  assert.equal(original.versions[1].value.name, '主流程（已编辑）');
+  assert.equal(original.versions[0].value.name, '主流程（已编辑）');
 
   await button('返回欢迎页').click();
   await page.locator('.welcome').waitFor();

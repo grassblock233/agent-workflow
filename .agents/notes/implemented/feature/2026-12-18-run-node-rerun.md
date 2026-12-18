@@ -8,6 +8,8 @@ Status: implemented
 
 ## Decision
 
+工程工作流保存、调用与修订号展示见[工作流单份保存](../simplification/2026-12-18-single-workflow-save.md)。
+
 [Core 服务](../../../../packages/core/src/service.ts)新增 `rerunPreview(projectId, runId, {slotId, only?, inputs?})` 与 `rerunFrom(projectId, runId, {slotId, only?, inputs?, expectedVersion})`，工程路由为 `POST /projects/:id/runs/:runId/rerun-preview` 与 `POST /projects/:id/runs/:runId/rerun`。预览与执行共用同一份规划逻辑；执行只新增运行记录，原运行快照与文件不变。
 
 - 目标定位只支持根帧槽：`slotId` 不在根帧槽中时分别报 `SLOT_NOT_FOUND`、`SLOT_NOT_IN_ROOT`（子帧）或 `UNSUPPORTED_FRAME`（根帧历史）。模块内部由处理器直接发起的审查等步骤不是图节点槽，不能单独重跑。

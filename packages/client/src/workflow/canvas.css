@@ -22,6 +22,24 @@
   display: flex;
   container-type: inline-size;
 }
+.canvas-success-toast {
+  position: absolute;
+  align-self: center;
+  margin-top: 64px;
+  z-index: 10;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 16px;
+  border: 1px solid var(--accent-line);
+  border-radius: 12px;
+  background: var(--surface);
+  color: var(--accent-strong);
+  box-shadow: var(--shadow-card);
+  font-size: 13px;
+  font-weight: 500;
+  pointer-events: none;
+}
 .graph-bar {
   padding: 8px 16px;
   border-bottom: 1px solid var(--line);
@@ -133,9 +151,9 @@
   overflow-wrap: anywhere;
 }
 .node-list button.picked {
-  border: 1px solid var(--accent);
-  border-radius: 8px;
-  background: var(--accent-soft);
+  border-style: solid;
+  border-color: var(--accent);
+  background-color: var(--accent-soft);
 }
 .details {
   position: relative;
@@ -175,14 +193,16 @@
   --xy-selection-background-color: color-mix(in srgb, var(--accent) 10%, transparent);
   --xy-selection-border: 1px solid var(--accent);
 }
-html[data-theme='dark'] .flow {
-  --canvas-dot: #3d514f;
-  --port-json: #b99be8;
-  --port-number: #7eb2ff;
-  --port-record: #f48fb8;
-  --port-file: #f0c36b;
-  --port-directory: #66d4e8;
-  --port-resource: #c4a7ff;
+@media (prefers-color-scheme: dark) {
+  .flow {
+    --canvas-dot: #3d514f;
+    --port-json: #b99be8;
+    --port-number: #7eb2ff;
+    --port-record: #f48fb8;
+    --port-file: #f0c36b;
+    --port-directory: #66d4e8;
+    --port-resource: #c4a7ff;
+  }
 }
 .flow .react-flow__controls,
 .flow .react-flow__minimap {

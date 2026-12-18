@@ -521,7 +521,32 @@ test('目录被移动后重新打开：更新 workspace、清空旧授权与最�
   assert.match(failure(() => service.projects.open({ path: oldDir })).message, /INVALID_DIRECTORY/);
 });
 
-test('资源版本：追加、冲突、非法值、只读与删除都不破坏旧版本', async (t) => {
+test('读取旧工作流只取最新内容，连续保存只保留一份定义', (t) => {
+  const { dir, create } = setup(t);
+  const service = create();
+  t.after(() => service.close());
+  const path = dir('legacy-workflow');
+  const { id } = service.projects.create({ name: '旧工程', path, templateId: 'blank' });
+  const file = join(path, '.weave/workflows/main.json');
+  const read = () => JSON.parse(readFileSync(file, 'utf8'));
+  const legacy = read();
+  const first = legacy.versions[0];
+  legacy.versions.push({ ...first, version: 5, value: { ...first.value, name: '当前内容' } });
+  writeFileSync(file, JSON.stringify(legacy));
+  assert.equal(service.projects.workflow(id, 'main').value.name, '当前内容');
+  assert.deepEqual(service.projects.catalog(id).projectWorkflows?.map((r) => r.version), [5]);
+  assert.deepEqual(read(), legacy);
+  for (let i = 1; i <= 10; i++) {
+    const value = { ...first.value, name: '保存' + i };
+    service.projects.updateWorkflow(id, 'main', { value, expectedVersion: 4 + i });
+    const { versions } = read();
+    assert.equal(versions.length, 1);
+    assert.equal(versions[0].version, 5 + i);
+    assert.deepEqual(versions[0].value, value);
+  }
+});
+
+test('工作流覆盖保存，冲突、非法值和只读错误不破坏已保存内容', async (t) => {
   const { dir, create } = setup(t);
   const service = create();
   t.after(() => service.close());
@@ -543,11 +568,9 @@ test('资源版本：追加、冲突、非法值、只读与删除都不破坏�
   });
   assert.deepEqual(saved, { id: 'main', version: 2, value: nextValue });
   const file = JSON.parse(readFileSync(join(projectDir, '.weave/workflows/main.json'), 'utf8'));
-  assert.equal(file.versions.length, 2);
-  assert.equal(file.versions[1].note, '第二版');
-  assert.equal(service.projects.workflow(info.id, 'main', 1).value.name, '主流程');
-  assert.equal(service.projects.workflow(info.id, 'main', 2).value.name, '改写主流程');
-  assert.match(failure(() => service.projects.workflow(info.id, 'main', 9)).message, /VERSION_UNAVAILABLE/);
+  assert.equal(file.versions.length, 1);
+  assert.equal(file.versions[0].note, '第二版');
+  assert.equal(service.projects.workflow(info.id, 'main').value.name, '改写主流程');
   const stale = failure(() =>
     service.projects.updateWorkflow(info.id, 'main', { value: nextValue, expectedVersion: 1 }),
   );

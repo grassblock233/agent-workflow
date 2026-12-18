@@ -8,9 +8,9 @@ Status: implemented
 
 ## Decision
 
-[`docs/AGENTS.md`](../../../../docs/AGENTS.md) 规定 `docs/` 的文档分类、写作规则和审查清单；[文档总览](../../../../docs/README.md)登记各篇参考的用途和边界。[后端设计](../../../../docs/backend/backend-design.md)维护后端模块、流程、存储与权限边界，[后端 API 参考](../../../../docs/backend/api.md)维护 HTTP 与宿主接口契约。
+[文档总览](../../../../docs/README.md)登记每类事实的主文档。[根指令](../../../../AGENTS.md)和[贡献指南](../../../../CONTRIBUTING.md)共用[同步流程](../../../../docs/AGENTS.md#随代码同步)。同一行为在多个入口分别解释时，修改一处就可能留下相互矛盾的操作指引。其他入口只保留读者当场需要的提示并链接主文档。
 
-[架构与包分工](../../../../docs/development/architecture.md)连接跨包流程和各包入口。包的公开用法、限制和独立示例由包内 README 与专题维护。[测试策略](../../../../docs/development/testing.md)保存验收场景，具体结果保留在测试目录。文档与代码冲突时按 `docs/AGENTS.md` 以实际代码为准。决定的流转记录归 `.agents/notes/`，格式与状态沿用 [`write-notes-like-deepseek`](../../../skills/write-notes-like-deepseek/SKILL.md)。
+当前行为随代码更新，长期取舍按[决策笔记规范](../../../skills/write-notes-like-deepseek/SKILL.md)单独保存。这样修改默认值或文件位置时可以同步事实，同时保留选择方案时的约束和放弃的能力。
 
 规范只写 `docs/` 子树规则，不复述根文件的仓库级规则；正文用中文，描述当前状态。日期、状态行和具体验证结果不进入参考文档，也不引入本仓库没有的脚本门禁、i18n 配对或生成区机制。
 

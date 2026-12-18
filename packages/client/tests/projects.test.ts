@@ -97,6 +97,7 @@ test('工程 hash 路由与编码可以往返，未知 hash 回到欢迎页', ()
     projectId: 'p1',
     view: 'models',
   });
+  assert.deepEqual(parseHash('#project/p1/global'), parseHash('#project/p1'));
   assert.deepEqual(parseHash('#project/p1/settings'), {
     screen: 'project',
     projectId: 'p1',

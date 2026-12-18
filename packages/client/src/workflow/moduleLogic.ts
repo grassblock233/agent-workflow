@@ -25,11 +25,6 @@ function mergeHistory<T>(
   return [...map.values()].sort((a, b) => a.id.localeCompare(b.id) || a.version - b.version);
 }
 
-/** All versions of project workflows, falling back to the latest list on older servers. */
-export function projectWorkflowHistory(project: ProjectInfo): Resource<Workflow>[] {
-  return mergeHistory(project.workflowHistory, project.workflows);
-}
-
 /** All versions of project modules, falling back to the latest list on older servers. */
 export function projectModuleHistory(project: ProjectInfo): Resource<ProjectModule>[] {
   return mergeHistory(project.moduleHistory, project.modules);
@@ -86,73 +81,28 @@ export function modulePortsOf(value: unknown): Shape | undefined {
 export type CallTarget = {
   workflowId: string;
   workflowName: string;
-  versions: number[];
-  latest?: number;
-  version?: number;
-  pinned: boolean;
   resource?: Resource<Workflow>;
   known: boolean;
   missing: boolean;
 };
 
-export function workflowChoices(
-  resources: readonly Resource<Workflow>[] | undefined,
-): { id: string; name: string; versions: number[]; latest?: number }[] {
-  const groups = new Map<string, Resource<Workflow>[]>();
-  for (const row of resources ?? []) {
-    if (!row || typeof row.id !== 'string') continue;
-    const list = groups.get(row.id) ?? [];
-    list.push(row);
-    groups.set(row.id, list);
-  }
-  return [...groups.entries()]
-    .map(([id, list]) => {
-      const versions = [...new Set(list.map((row) => row.version))].sort((a, b) => b - a);
-      const latest = versions[0];
-      const latestRow = list.find((row) => row.version === latest);
-      return {
-        id,
-        name: latestRow?.value?.name || id,
-        versions,
-        ...(latest !== undefined ? { latest } : {}),
-      };
-    })
+export function workflowChoices(resources: readonly Resource<Workflow>[]) {
+  return resources
+    .map(({ id, value }) => ({ id, name: value.name || id }))
     .sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id));
 }
 
-/** Resolve a call node's target workflow/version from project workflow history. */
 export function resolveCallTarget(
   config: Record<string, unknown>,
   workflows: readonly Resource<Workflow>[] | undefined,
 ): CallTarget {
   const workflowId = typeof config.workflowId === 'string' ? config.workflowId.trim() : '';
-  if (!workflowId)
-    return {
-      workflowId: '',
-      workflowName: '',
-      versions: [],
-      pinned: false,
-      known: false,
-      missing: true,
-    };
-  const list = (workflows ?? []).filter((row) => row && row.id === workflowId);
-  const versions = [...new Set(list.map((row) => row.version))].sort((a, b) => b - a);
-  const latest = versions[0];
-  const latestRow = list.find((row) => row.version === latest);
-  const rawVersion = config.version;
-  const pinned = rawVersion !== undefined && rawVersion !== null;
-  const requested = pinned ? Number(rawVersion) : undefined;
-  const resource = pinned ? list.find((row) => row.version === requested) : latestRow;
-  const version = resource?.version ?? (pinned && Number.isFinite(requested) ? requested : latest);
+  const resource = workflows?.find((row) => row.id === workflowId);
   return {
     workflowId,
-    workflowName: resource?.value?.name || latestRow?.value?.name || workflowId,
-    versions,
-    ...(latest !== undefined ? { latest } : {}),
-    ...(version !== undefined ? { version } : {}),
-    pinned,
-    ...(resource ? { resource } : {}),
-    known: true,
+    workflowName: resource?.value.name || workflowId,
+    resource,
+    known: !!workflowId,
     missing: !resource,
   };
 }

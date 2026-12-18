@@ -136,7 +136,6 @@ export type ProjectInfo = {
   template?: ProjectTemplateRef;
   handoffs: ProjectHandoff[];
   workflows: Resource<Workflow>[];
-  workflowHistory?: Resource<Workflow>[];
   agents: Resource<AgentDefinition>[];
   modules: Resource<ProjectModule>[];
   moduleHistory?: Resource<ProjectModule>[];

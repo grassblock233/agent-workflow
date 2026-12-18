@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type MouseEvent as ReactMouseEvent } from 'react';
 import type { Catalog, ProjectInfo } from '@weave/core/public';
 import { libraryApi, type LibraryAgent, type LibraryReference } from '../api/library';
-import Icon from '../primitives/Icon';
+import Icon, { type IconName } from '../primitives/Icon';
 import { describeProjectError, errorCode, missingDependencyText } from '../projects/logic';
 import {
   AgentReferencesDialog,
@@ -12,6 +12,21 @@ import {
 import AgentEditorDialog, { type AgentEditorMode } from './AgentEditorDialog';
 import AgentTestDialog from './AgentTestDialog';
 import { agentScopeLabel, groupByScope, referenceLabel, referenceSummary, versionList } from './logic';
+
+const agentIcons: Record<string, IconName> = {
+  'analyst': 'chat-square-text',
+  'code-writer': 'code-slash',
+  'designer': 'vector-pen',
+  'executor': 'terminal',
+  'facilitator': 'mic',
+  'graph-editor': 'diagram-3',
+  'integrator': 'collection',
+  'planner': 'kanban',
+  'readonly-reviewer': 'eye',
+  'requirements-reviewer': 'clipboard-check',
+  'reviewer': 'shield-check',
+  'super-agent': 'stars',
+};
 
 type Props = {
   project: ProjectInfo;
@@ -257,17 +272,17 @@ export default function AgentLibrary({ project, catalog, onReloadProject }: Prop
                   {group.label}
                   <span className="studio-count">{group.items.length}</span>
                 </h2>
-                <small>
-                  {group.scope === 'project'
-                    ? '工程内可修改、发布或删除；引用位置按最新版工作流计算'
-                    : '只读；如需修改请复制到工程'}
-                </small>
+                {group.scope === 'global' && <small>只读；如需修改请复制到工程</small>}
+                {group.scope === 'project' && (
+                  <small>工程内可修改、发布或删除；引用位置按最新版工作流计算</small>
+                )}
               </header>
               {group.items.length ? (
                 <div className="lib-agent-grid">
                   {group.items.map((agent) => (
                     <article className="lib-card lib-agent-card" key={agent.scope + ':' + agent.id}>
                       <header className="lib-agent-head">
+                        <Icon name={agentIcons[agent.id] ?? 'person'} size={26} />
                         <div className="lib-row-title">
                           <strong>{agent.name}</strong>
                           <span className="proj-badge">{agentScopeLabel(agent.scope)}</span>

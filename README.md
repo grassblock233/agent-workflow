@@ -23,7 +23,7 @@ npm run build
 npm start
 ```
 
-使用 `npm test` 执行离线测试，`npm run check` 检查类型和工作区依赖，`npm run verify-notes` 验证决策记录。浏览器测试需要执行 `npx playwright install chromium`。生产构建后运行 `npm run test:e2e`。
+使用 `npm test` 执行离线测试，`npm run check` 仅检查 TypeScript 类型，`npm run verify-notes` 验证决策记录。浏览器测试需要执行 `npx playwright install chromium`。生产构建后运行 `npm run test:e2e`。
 
 ## 工程入口
 

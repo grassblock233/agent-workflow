@@ -73,11 +73,6 @@ export default function RunHistory({
           </p>
         </div>
         <div className="lib-head-actions">
-          {onOpenWorkflow && (
-            <button type="button" className="proj-btn" onClick={onOpenWorkflow}>
-              <Icon name="diagram-3" size={14} /> 返回工作流
-            </button>
-          )}
           <button
             type="button"
             className="proj-btn"
@@ -168,7 +163,7 @@ export default function RunHistory({
                   </span>
                   <small>
                     创建 {formatDateTime(run.createdAt)} · 更新 {formatOpenedAt(run.updatedAt)} · 工作流{' '}
-                    {workflowName(run.workflowId)}{run.workflowVersion != null && ` · v${run.workflowVersion}`}
+                    {workflowName(run.workflowId)}
                   </small>
                 </span>
                 <Icon name="chevron-right" size={14} />
@@ -179,11 +174,7 @@ export default function RunHistory({
       ) : runs && !visible.length ? (
         <div className="lib-empty">
           <strong>{runs.length ? '当前过滤条件下没有运行' : '还没有运行记录'}</strong>
-          <p>
-            {runs.length
-              ? '切换到“全部”查看其他状态的运行。'
-              : '在工作流中点击顶部“运行”启动一次运行，记录会出现在这里。'}
-          </p>
+          {runs.length > 0 && <p>切换到“全部”查看其他状态的运行。</p>}
           {runs.length ? (
             <button type="button" className="proj-btn" onClick={() => setFilter('all')}>
               查看全部

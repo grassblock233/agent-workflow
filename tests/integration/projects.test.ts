@@ -189,7 +189,7 @@ test('HTTP：模板、工程创建更新、工作流与角色版本、校验、�
   assert.equal(conflictBody.currentVersion, 2);
   assert.equal(
     (await (await call('GET', `projects/${info.id}/workflows/extra?version=1`)).json()).value.name,
-    '额外流程',
+    '额外流程二',
   );
 
   const createdAgent = await call('POST', `projects/${info.id}/agents`, {
@@ -536,7 +536,7 @@ test('HTTP：草稿保存、运行表单、input/template/result 与混合入口
     ],
   );
   assert.equal((await call('GET', `${flowBase}/form-flow/form?version=1`)).status, 200);
-  assert.equal((await call('GET', `${flowBase}/form-flow/form?version=99`)).status, 400);
+  assert.deepEqual(await (await call('GET', `${flowBase}/form-flow/form?version=99`)).json(), form);
   const formRun = await (
     await call('POST', `projects/${info.id}/runs`, {
       workflowId: 'form-flow',

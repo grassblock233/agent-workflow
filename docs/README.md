@@ -4,15 +4,21 @@
 
 ## 1. 阅读入口
 
-从[架构与包分工](development/architecture.md)了解运行时调用、节点选择、两套模板交接和源码依赖。每个包的 README 维护公开用法、示例和限制，跨包接口按下表查询。
+| 要查或更新的事实 | 主文档 |
+| --- | --- |
+| 跨包调用、节点选择、模板交接与源码依赖 | [架构与包分工](development/architecture.md) |
+| 单个包的公开用法、参数、限制和示例 | [包分工表](development/architecture.md#4-包分工与源码依赖)链接的包 README 和专题 |
+| 可重复的跨模块验收条件 | [测试策略](development/testing.md) |
+| 实测环境、结果和覆盖缺口 | [测试记录](../tests/README.md) |
+| 设计依据、被放弃的方案与代价 | [决策笔记](../.agents/notes/) |
 
-[测试策略](development/testing.md)列出模型协议、恢复、故障注入和跨模块验收场景。各次实测的环境、结果与缺口保留在[测试记录](../tests/README.md)。
+下文按任务和接口列出具体入口。变更同时涉及多个主题时，按[文档同步流程](AGENTS.md#随代码同步)逐项核对。
 
 ## 2. 使用教程
 
 | 目标 | 入口和边界 |
 | --- | --- |
-| 创建、打开和迁移新版工程 | [工程与欢迎页](guides/projects.md)负责目录、模板、本机状态和迁移；交互见[工程工作台](guides/workbench.md) |
+| 创建、打开和迁移工程 | [工程与欢迎页](guides/projects.md)负责目录、模板、本机状态和迁移；交互见[工程工作台](guides/workbench.md) |
 | 在工程工作台搭建工作流、管理角色/上下文/模块并运行 | [工程工作台](guides/workbench.md)覆盖欢迎页、编辑器、Agent、上下文、模块、运行视图、底栏与验收场景；[工程与欢迎页](guides/projects.md)负责目录、模板与迁移 |
 | 从空白图到交付 | [运行与交付](guides/run-and-deliver.md)介绍文本流程、软件开发交接和受审成果 |
 | 在群聊模板中按议题发言并裁决，或让编排 Agent 组建成员、确认并执行动态子图 | [群聊模块](../packages/workflow-modules/docs/group-chat.md) · [Agent 执行模块](../packages/workflow-modules/docs/agent-execution.md)；运行图变更与另存见[工程与欢迎页](guides/projects.md) |
@@ -23,10 +29,10 @@
 
 | 主题 | 主要文档 | 包级接口与示例 |
 | --- | --- | --- |
-| 工程与欢迎页 | [工程与欢迎页](guides/projects.md) · [工程工作台](guides/workbench.md) | [Core](../packages/core/README.md#工程目录与工程-api) · [Client](../packages/client/README.md) |
+| 工程与欢迎页 | [工程目录、模板和迁移](guides/projects.md) · [欢迎页交互](guides/workbench.md#1-欢迎页) | [Core](../packages/core/README.md#工程目录与工程-api) · [Client](../packages/client/README.md) |
 | 工作台、图标和布局 | [工作台布局与交互](guides/workbench.md) · [图标规范](reference/icons.md) | [Web 入口](../apps/web/README.md) · [Client](../packages/client/README.md) |
 | 进程和工作区 | [后端设计](backend/backend-design.md) | [Server](../apps/server/README.md) |
-| 本机 REST、SSE 和运行快照 | [接口参考](backend/api.md) · [前端同步](reference/browser-sync.md) | [Core](../packages/core/README.md) |
+| 本机 REST、SSE 和运行快照 | [请求、事件与响应字段](backend/api.md) · [浏览器重连与状态合并](reference/browser-sync.md) | [Core](../packages/core/README.md) |
 | 节点、端口、依赖、暂停和恢复 | [图引擎](../packages/workflow/README.md) | [可执行样例](../packages/workflow/tests/graph.test.ts) |
 | 工具授权、目录范围与 Shell 审批 | [工程与欢迎页](guides/projects.md#3-本机状态与授权) · [Shell 授权](backend/api.md#9-shell-授权) | [Shell](../packages/tool-shell/README.md) · [文件](../packages/tool-file/README.md) |
 | 实例所有权和任务输入 | [角色来源](backend/agent-prompt-sources.md) | [Agent](../packages/agent-node/README.md) |

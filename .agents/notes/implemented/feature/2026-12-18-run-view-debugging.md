@@ -8,6 +8,8 @@ Status: implemented
 
 ## Decision
 
+工程工作流保存、调用与修订号展示见[工作流单份保存](../simplification/2026-12-18-single-workflow-save.md)。
+
 运行摘要用 workflowVersion 显示启动时的工作流版本。version 随检查点更新，不能用于标注工作流。历史摘要缺少工作流版本时仅显示名称。
 
 运行路由 `#project/<id>/run/<runId>` 在工作流工作区内渲染为运行视图：[ProjectShell](../../../../packages/client/src/projects/ProjectShell.tsx) 保持标签栏、编辑器实例与底部面板，运行视图占据画布区域；编辑器组件在运行模式下隐藏但保持挂载，草稿、撤销历史、选择与视口不丢失。运行快照的 `workflowId` 会打开并激活对应工作流标签。编辑态的“最近运行”按钮、运行态的“编辑当前工作流”按钮以及已在运行态时点击标签都切换两种视图；顶部动作栏在运行态保留标签、运行视图标记、编辑与运行历史入口，编辑器保存/撤销按钮隐藏。

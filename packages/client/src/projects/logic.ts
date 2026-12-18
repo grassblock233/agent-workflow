@@ -22,7 +22,7 @@ export function mergeProjectCatalog(base: Catalog, project: ProjectInfo): Catalo
 }
 
 export type ProjectView =
-  'workflow' | 'models' | 'agents' | 'modules' | 'runs' | 'settings' | 'global' | 'run';
+  'workflow' | 'models' | 'agents' | 'modules' | 'runs' | 'settings' | 'run';
 
 export type ProjectPageView = Exclude<ProjectView, 'workflow' | 'run'>;
 
@@ -57,8 +57,7 @@ export function parseHash(hash: string): ProjectRoute {
     parts[2] === 'agents' ||
     parts[2] === 'modules' ||
     parts[2] === 'runs' ||
-    parts[2] === 'settings' ||
-    parts[2] === 'global'
+    parts[2] === 'settings'
   )
     return { screen: 'project', projectId, view: parts[2] };
   return { screen: 'project', projectId, view: 'workflow' };

@@ -21,7 +21,7 @@ export default function NewWorkflowDialog({
   const { title, description, submitLabel } = {
     create: {
       title: '新建工作流',
-      description: '新工作流使用空白图（开始 → 结束），创建后可在画布上编辑并保存版本。',
+      description: '新工作流使用空白图（开始 → 结束），创建后可在画布上编辑并保存。',
       submitLabel: '创建工作流',
     },
     copy: {

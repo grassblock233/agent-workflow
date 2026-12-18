@@ -125,18 +125,13 @@ export function Properties({
               value={String(c.workflowId ?? '')}
               onChange={(e) => {
                 const workflowId = e.target.value;
-                const choice = callChoices.find((item) => item.id === workflowId);
-                patch({
-                  workflowId,
-                  version: workflowId ? choice?.latest : undefined,
-                });
+                patch({ workflowId, version: undefined });
               }}
             >
               <option value="">请选择目标工作流</option>
               {callChoices.map((choice) => (
                 <option key={choice.id} value={choice.id}>
                   {choice.name}
-                  {choice.latest != null ? ` · 最新 v${choice.latest}` : ''}
                 </option>
               ))}
               {!!c.workflowId && !callChoices.some((choice) => choice.id === c.workflowId) && (
@@ -144,43 +139,10 @@ export function Properties({
               )}
             </select>
           </label>
-          <label>
-            目标版本
-            <select
-              value={c.version == null ? '' : String(c.version)}
-              disabled={!c.workflowId}
-              onChange={(e) =>
-                patch({ version: e.target.value === '' ? undefined : Number(e.target.value) })
-              }
-            >
-              <option value="">
-                跟随最新{callTarget?.latest != null ? `（当前 v${callTarget.latest}）` : ''}
-              </option>
-              {(callTarget?.versions ?? []).map((version) => (
-                <option key={version} value={String(version)}>
-                  固定 v{version}
-                </option>
-              ))}
-              {c.version != null && !(callTarget?.versions ?? []).includes(Number(c.version)) && (
-                <option value={String(c.version)}>v{String(c.version)}（不可用）</option>
-              )}
-            </select>
-          </label>
-          {c.workflowId ? (
-            <small>
-              目标：{callTarget?.workflowName || String(c.workflowId)} ·{' '}
-              {c.version != null
-                ? `固定 v${String(c.version)}`
-                : callTarget?.latest != null
-                  ? `跟随最新（当前 v${callTarget.latest}）`
-                  : '版本未知'}
-            </small>
-          ) : (
-            <small>选择目标工作流后，节点端口来自目标工作流的入口与出口。</small>
-          )}
+          {!c.workflowId && <small>选择目标工作流后，节点端口来自目标工作流的入口与出口。</small>}
           {callTarget?.missing && (
             <p className="proj-alert" role="alert">
-              找不到目标工作流或指定的固定版本，当前端口为空；请重新选择目标或版本。
+              找不到目标工作流，请重新选择。
             </p>
           )}
           {callTarget?.resource && (

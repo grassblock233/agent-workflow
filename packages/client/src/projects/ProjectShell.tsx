@@ -12,7 +12,6 @@ import { api, type NodeCatalog } from '../api/index';
 import { projects, type ContextResource } from '../api/projects';
 import AgentLibrary from '../library/AgentLibrary';
 import BottomPanel, { bottomTabs, type BottomTab } from './BottomPanel';
-import GlobalSettings from '../library/GlobalSettings';
 import ModelLibrary from '../library/ModelLibrary';
 import ModuleLibrary from '../library/ModuleLibrary';
 import NodeCard, { type CardTab } from './NodeCard';
@@ -35,7 +34,6 @@ import { contextResources } from './contextLogic';
 import { canEncapsulateSelection } from '../workflow/encapsulate';
 import {
   projectModuleHistory,
-  projectWorkflowHistory,
   withProjectModuleTypes,
 } from '../workflow/moduleLogic';
 import {
@@ -83,13 +81,11 @@ const narrowQuery = '(max-width: 1100px)';
 const isNarrow = () => typeof window !== 'undefined' && window.matchMedia(narrowQuery).matches;
 
 const navItems = [
-  { view: 'workflow', label: '工作流', icon: 'diagram-3' },
   { view: 'models', label: '模型库', icon: 'cpu' },
   { view: 'agents', label: 'Agent 节点库', icon: 'person' },
   { view: 'modules', label: '模块库', icon: 'boxes' },
   { view: 'runs', label: '运行历史', icon: 'clock-history' },
   { view: 'settings', label: '工程设置', icon: 'sliders' },
-  { view: 'global', label: '全局设置', icon: 'stars' },
 ] as const;
 
 const cardTabValues: CardTab[] = ['nodes', 'properties', 'context', 'resources', 'run'];
@@ -112,8 +108,10 @@ export default function ProjectShell({ projectId, workflowId, view, runId, onNav
   const [runFocus, setRunFocus] = useState<RunFocus | null>(null);
   const [menuOpen, setMenuOpen] = useState(false);
   const [narrow, setNarrow] = useState(isNarrow);
-  const [drawer, setDrawer] = useState(false);
+  const [drawerOpen, setDrawer] = useState(false);
+  const drawer = narrow && drawerOpen;
   const [sidebarCollapsed, setSidebarCollapsed] = useState(() => readPref('sidebar') === 'icons');
+  const [workflowsExpanded, setWorkflowsExpanded] = useState(true);
   const [cardCollapsed, setCardCollapsed] = useState(() => {
     const saved = readPref('card');
     return saved ? saved === 'closed' : isNarrow();
@@ -296,10 +294,7 @@ export default function ProjectShell({ projectId, workflowId, view, runId, onNav
     () => (resources && project ? mergeProjectCatalog(resources.catalog, project) : resources?.catalog),
     [resources, project],
   );
-  const projectWorkflows = useMemo(
-    () => (project ? projectWorkflowHistory(project) : []),
-    [project],
-  );
+  const projectWorkflows = project?.workflows;
   const projectModules = useMemo(
     () => (project ? projectModuleHistory(project) : []),
     [project],
@@ -330,6 +325,8 @@ export default function ProjectShell({ projectId, workflowId, view, runId, onNav
         ? lastActive.current
         : openTabs[0];
   const activeWorkflow = activeId ? workflowsById.get(activeId) : undefined;
+  const activeEditor = useRef(activeId);
+  activeEditor.current = activeId;
   const activeState = activeId ? editorStates[activeId] : undefined;
   const canEncapsulate =
     !!activeState &&
@@ -510,7 +507,7 @@ export default function ProjectShell({ projectId, workflowId, view, runId, onNav
           );
           onNavigate(projectHash(projectId, resource.id));
         }
-        // Saving creates missing context resources and adds a new workflow history entry.
+        // Saving creates missing context resources.
         void reloadProject().catch(() => undefined);
       },
     };
@@ -578,8 +575,12 @@ export default function ProjectShell({ projectId, workflowId, view, runId, onNav
     setNameDialog('rename');
   }
 
-  function openRunDialog(trigger?: HTMLElement | null) {
-    if (!activeWorkflow) return;
+  async function openRunDialog(trigger?: HTMLElement | null) {
+    if (!activeWorkflow || !activeState || activeState.busy) return;
+    if (activeState.dirty) {
+      const saved = await actionsRef.current.get(activeWorkflow.id)?.save('save');
+      if (!saved || activeEditor.current !== activeWorkflow.id) return;
+    }
     if (trigger) runTrigger.current = trigger as HTMLButtonElement;
     setRunOpen(true);
   }
@@ -625,11 +626,8 @@ export default function ProjectShell({ projectId, workflowId, view, runId, onNav
         ? (editorStates[guard.dirtyIds[0]]?.draft.name ?? '当前工作流')
         : '当前工作流';
 
-  const navActive = (item: (typeof navItems)[number]['view']) => {
-    if (item === 'workflow') return view === 'workflow' || view === 'run';
-    if (item === 'runs') return view === 'runs';
-    return view === item;
-  };
+  const showWorkflows = !iconsOnly && workflowsExpanded;
+  const workflowView = view === 'workflow' || view === 'run';
 
   return (
     <div className="studio-shell">
@@ -659,75 +657,111 @@ export default function ProjectShell({ projectId, workflowId, view, runId, onNav
               织序 <small>WEAVE</small>
             </span>
           )}
-          {!narrow && (
-            <button
-              type="button"
-              className="studio-icon-btn studio-collapse"
-              aria-label={sidebarCollapsed ? '展开侧栏（图标加文字）' : '仅显示图标'}
-              title={sidebarCollapsed ? '展开侧栏' : '仅显示图标'}
-              onClick={toggleSidebar}
-            >
-              <Icon name={sidebarCollapsed ? 'chevron-left' : 'chevron-right'} size={14} />
-            </button>
-          )}
         </div>
-        <nav className="studio-nav">
-          {navItems.map((item) => (
-            <div className="studio-nav-group" key={item.view}>
+        {!narrow && (
+          <button
+            type="button"
+            className="studio-nav-item studio-collapse"
+            aria-label={iconsOnly ? '展开侧栏' : '收起侧栏'}
+            aria-expanded={!iconsOnly}
+            aria-controls="studio-navigation"
+            title={iconsOnly ? '展开侧栏' : '收起侧栏'}
+            onClick={toggleSidebar}
+          >
+            <Icon name={iconsOnly ? 'chevron-right' : 'chevron-left'} size={16} />
+            {!iconsOnly && <span className="studio-nav-label">收起侧栏</span>}
+          </button>
+        )}
+        <nav className="studio-nav" id="studio-navigation">
+          <button
+            type="button"
+            className="studio-nav-item"
+            aria-label="工作流分组"
+            aria-expanded={showWorkflows}
+            aria-controls={showWorkflows && project ? 'studio-workflows' : undefined}
+            aria-current={!showWorkflows && workflowView ? 'page' : undefined}
+            title={showWorkflows ? '收起工作流' : '展开工作流'}
+            onClick={() => {
+              if (iconsOnly) toggleSidebar();
+              setWorkflowsExpanded(!showWorkflows);
+            }}
+          >
+            <Icon name="diagram-3" size={16} />
+            {!iconsOnly && (
+              <>
+                <span className="studio-nav-label">工作流</span>
+                {project && <small className="studio-count">{project.workflows.length}</small>}
+                <span className="studio-workflow-arrow">
+                  <Icon name={showWorkflows ? 'chevron-down' : 'chevron-right'} size={11} />
+                </span>
+              </>
+            )}
+          </button>
+          {showWorkflows && project && (
+            <div className="studio-workflow-list" id="studio-workflows">
+              {project.workflows.map((workflow) => {
+                const active = workflow.id === activeId && workflowView;
+                const open = openTabs.includes(workflow.id);
+                const name = editorStates[workflow.id]?.draft.name ?? workflow.value.name;
+                return (
+                  <button
+                    key={workflow.id}
+                    type="button"
+                    className={'studio-workflow-link' + (active ? ' is-active' : '')}
+                    aria-current={active ? 'page' : undefined}
+                    title={name}
+                    onClick={() => openWorkflow(workflow.id)}
+                  >
+                    <Icon name="diagram-3" size={12} />
+                    <span className="studio-workflow-name">{name}</span>
+                    {dirtyFor(workflow.id) && (
+                      <span className="studio-dirty-dot" aria-label="有未保存的更改" />
+                    )}
+                    {!open && <Icon name="plus-lg" size={11} />}
+                  </button>
+                );
+              })}
               <button
                 type="button"
-                className="studio-nav-item"
-                aria-current={navActive(item.view) ? 'page' : undefined}
-                title={item.label}
-                onClick={() => (item.view === 'workflow' ? goWorkflow() : goPage(item.view))}
+                className="studio-workflow-link is-new"
+                onClick={(event) => handleNewWorkflow(event)}
               >
-                <Icon name={item.icon} size={16} />
-                {!iconsOnly && <span className="studio-nav-label">{item.label}</span>}
-                {!iconsOnly && item.view === 'workflow' && project && (
-                  <small className="studio-count">{project.workflows.length}</small>
-                )}
+                <Icon name="plus-lg" size={12} /> 新建工作流
               </button>
-              {item.view === 'workflow' && !iconsOnly && project && (
-                <div className="studio-workflow-list">
-                  {project.workflows.map((workflow) => {
-                    const active =
-                      workflow.id === activeId && (view === 'workflow' || view === 'run');
-                    const open = openTabs.includes(workflow.id);
-                    const name = editorStates[workflow.id]?.draft.name ?? workflow.value.name;
-                    return (
-                      <button
-                        key={workflow.id}
-                        type="button"
-                        className={'studio-workflow-link' + (active ? ' is-active' : '')}
-                        title={name}
-                        onClick={() => openWorkflow(workflow.id)}
-                      >
-                        <Icon name="diagram-3" size={12} />
-                        <span>{name}</span>
-                        {dirtyFor(workflow.id) && (
-                          <span className="studio-dirty-dot" aria-label="有未保存的更改" />
-                        )}
-                        {!open && <Icon name="plus-lg" size={11} />}
-                      </button>
-                    );
-                  })}
-                  <button
-                    type="button"
-                    className="studio-workflow-link is-new"
-                    onClick={(event) => handleNewWorkflow(event)}
-                  >
-                    <Icon name="plus-lg" size={12} /> 新建工作流
-                  </button>
-                </div>
-              )}
             </div>
+          )}
+          {navItems.map((item) => (
+            <button
+              key={item.view}
+              type="button"
+              className="studio-nav-item"
+              aria-label={iconsOnly ? item.label : undefined}
+              aria-current={view === item.view ? 'page' : undefined}
+              title={item.label}
+              onClick={() => goPage(item.view)}
+            >
+              <Icon name={item.icon} size={16} />
+              {!iconsOnly && <span className="studio-nav-label">{item.label}</span>}
+            </button>
           ))}
         </nav>
-        {!iconsOnly && (
-          <div className="studio-side-foot">
-            <small>工程数据保存在 .weave/；模型与凭据留在本机。</small>
-          </div>
-        )}
+        <div className="studio-side-footer">
+          <button
+            type="button"
+            className="studio-nav-item"
+            title={closing ? '正在关闭…' : '返回欢迎页'}
+            disabled={closing}
+            onClick={(event) => {
+              if (drawer) setDrawer(false);
+              requestProjectClose(drawer ? navButton.current : event.currentTarget);
+            }}
+          >
+            <Icon name="arrow-left" size={16} />
+            {!iconsOnly && (
+              <span className="studio-nav-label">{closing ? '正在关闭…' : '返回欢迎页'}</span>
+            )}
+          </button>
+        </div>
         {!iconsOnly && !narrow && (
           <PanelResize
             panel={sidebar}
@@ -743,32 +777,29 @@ export default function ProjectShell({ projectId, workflowId, view, runId, onNav
       </aside>
       <div className="studio-main" inert={drawer}>
         <header className="studio-topbar">
-          <button
-            ref={navButton}
-            type="button"
-            className="studio-icon-btn studio-nav-toggle"
-            aria-label="打开导航"
-            aria-expanded={drawer}
-            aria-controls="studio-sidebar"
-            onClick={() => setDrawer(true)}
-          >
-            <Icon name="list" size={17} />
-          </button>
-          <div className="studio-identity">
-            <span className="proj-brand-mark studio-identity-mark">
-              <Icon name="diagram-3-fill" size={15} />
-            </span>
-            <div className="studio-titles">
-              <h1 title={project?.name}>{project?.name ?? '正在读取工程…'}</h1>
-              {project && (
-                <code className="studio-path" title={project.path}>
-                  {project.path}
-                </code>
-              )}
-            </div>
+          {narrow && (
+            <button
+              ref={navButton}
+              type="button"
+              className="studio-icon-btn"
+              aria-label="打开导航"
+              aria-expanded={drawer}
+              aria-controls="studio-sidebar"
+              onClick={() => setDrawer(true)}
+            >
+              <Icon name="list" size={17} />
+            </button>
+          )}
+          <div className="studio-titles">
+            <h1 title={project?.name}>{project?.name ?? '正在读取工程…'}</h1>
+            {project && (
+              <code className="studio-path" title={project.path}>
+                {project.path}
+              </code>
+            )}
           </div>
-          <div className="studio-top-actions">
-            {project && project.missing.length > 0 && (
+          {project && project.missing.length > 0 && (
+            <div className="studio-top-actions">
               <button
                 type="button"
                 className="proj-btn studio-missing"
@@ -777,17 +808,8 @@ export default function ProjectShell({ projectId, workflowId, view, runId, onNav
               >
                 <Icon name="exclamation-triangle" size={13} /> 缺失 {project.missing.length} 项
               </button>
-            )}
-            <button
-              type="button"
-              className="proj-btn"
-              disabled={closing}
-              onClick={(event) => requestProjectClose(event.currentTarget)}
-            >
-              <Icon name="arrow-left" size={14} />
-              {closing ? '正在关闭…' : '返回欢迎页'}
-            </button>
-          </div>
+            </div>
+          )}
         </header>
         {workspaceView && project && (
           <div className="studio-actionbar">
@@ -809,14 +831,13 @@ export default function ProjectShell({ projectId, workflowId, view, runId, onNav
                         aria-controls="studio-editor-panel"
                         tabIndex={active ? 0 : -1}
                         className="studio-tab-main"
-                        title={`${name} · v${workflow.version}` + (dirtyTab ? ' · 有未保存的更改' : '')}
+                        title={name + (dirtyTab ? ' · 有未保存的更改' : '')}
                         onClick={() => {
                           if (view === 'run' || id !== activeId) openWorkflow(id);
                         }}
                       >
                         <Icon name="diagram-3" size={13} />
                         <span className="studio-tab-name">{name}</span>
-                        <small>v{workflow.version}</small>
                         {dirtyTab && <span className="studio-dirty-dot" aria-hidden="true" />}
                       </button>
                       <button
@@ -833,15 +854,6 @@ export default function ProjectShell({ projectId, workflowId, view, runId, onNav
                 })}
                 {!openTabs.length && <span className="studio-tabs-empty">没有打开的工作流标签</span>}
               </div>
-              <button
-                type="button"
-                className="studio-icon-btn studio-tab-add"
-                aria-label="新建工作流"
-                title="新建工作流"
-                onClick={(event) => handleNewWorkflow(event)}
-              >
-                <Icon name="plus-lg" size={15} />
-              </button>
             </div>
             {view === 'run' ? (
               <div className="studio-actions studio-run-actions">
@@ -1007,7 +1019,7 @@ export default function ProjectShell({ projectId, workflowId, view, runId, onNav
                 type="button"
                 className="proj-btn primary"
                 disabled={!activeWorkflow || !activeState || activeState.busy}
-                title="保存当前工作流版本"
+                title="保存当前工作流"
                 onClick={() => void actionsRef.current.get(activeId ?? '')?.save('save')}
               >
                 <Icon name="check-lg" size={13} /> {activeState?.dirty ? '保存*' : '保存'}
@@ -1026,17 +1038,12 @@ export default function ProjectShell({ projectId, workflowId, view, runId, onNav
                 ref={runTrigger}
                 type="button"
                 className="proj-btn studio-run-btn"
-                disabled={!activeWorkflow || activeState?.busy}
-                title="运行已保存版本；运行前会读取该版本的表单"
+                disabled={!activeWorkflow || !activeState || activeState.busy}
+                title={activeState?.dirty ? '保存当前工作流并打开运行表单' : '打开运行表单'}
                 onClick={(event) => openRunDialog(event.currentTarget)}
               >
-                <Icon name="play-fill" size={13} /> 运行
+                <Icon name="play-fill" size={13} /> {activeState?.dirty ? '保存并运行' : '运行'}
               </button>
-              {activeState?.dirty && activeWorkflow && (
-                <span className="studio-unsaved-note" role="status">
-                  运行使用已保存版本 v{activeWorkflow.version}
-                </span>
-              )}
             </div>
             )}
           </div>
@@ -1139,7 +1146,7 @@ export default function ProjectShell({ projectId, workflowId, view, runId, onNav
                         <p>
                           {project.workflows.length
                             ? '从左侧“工作流”列表或顶部“工作流”菜单打开一个标签；关闭标签不会删除工作流文件。'
-                            : '新建一个空白工作流，然后在画布中添加节点并保存版本。'}
+                            : '新建一个空白工作流，然后在画布中添加节点并保存。'}
                         </p>
                         <div className="studio-state-actions">
                           {project.workflows.length > 0 && (
@@ -1285,10 +1292,8 @@ export default function ProjectShell({ projectId, workflowId, view, runId, onNav
                   onReloadProject={reloadProject}
                   onReloadResources={reloadResources}
                   onOpenPage={goPage}
-                  onRequestWelcome={(trigger) => requestProjectClose(trigger)}
                 />
               )}
-              {view === 'global' && <GlobalSettings />}
             </>
           )}
         </div>

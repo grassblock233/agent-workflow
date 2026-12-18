@@ -43,7 +43,7 @@ try {
 
 ## 工程目录与工程 API
 
-`Service` 在构造时创建 `Projects` 和 `LocalState`。`options.stateDir` 指定最近列表与凭据所在目录；省略时只在内存中保存，不写真实目录。`options.templates` 同时提供角色、内置工作流和 `templates/projects/` 下的工程模板。`Projects` 管理 `.weave/` 中的工程清单、版本化工作流与角色、运行镜像、模板复制和目录迁移；`LocalState` 管理 `recent.json` 与权限为 `0600` 的 `credentials.json`。工程文件格式与迁移规则见[工程与欢迎页](../../docs/guides/projects.md)。
+`Service` 在构造时创建 `Projects` 和 `LocalState`。`options.stateDir` 指定最近列表与凭据所在目录；省略时只在内存中保存，不写真实目录。`options.templates` 同时提供角色、内置工作流和 `templates/projects/` 下的工程模板。`Projects` 管理 `.weave/` 中的工程清单、当前工作流与版本化角色、运行镜像、模板复制和目录迁移；`LocalState` 管理 `recent.json` 与权限为 `0600` 的 `credentials.json`。工程文件格式与迁移规则见[工程与欢迎页](../../docs/guides/projects.md)。
 
 每个工程以自身 ID 作为本机 `workspaces` 记录 ID，记录目录与工具授权。工程资源不进入 SQLite 资源表；`projects.catalog(projectId)` 把本机 providers、models、工作区、全局角色与工程文件中的工作流、角色合并成一次运行专用的目录，工程文件中的同 ID 资源优先。`startProject(projectId, {workflowId, version?, inputs, title?})` 在启动前用 `runInputs` 汇总顶层入口端口与 `input`、`file`、`directory` 节点，`prepareRun` 校验并注入本次输入节点值，`applyAttachments` 解析文件/目录路径并核对存在性、类型、读取权限与工作区授权，随后把核对后的真实路径写入运行副本和表单值，再以固定版本的图启动运行。原图和默认值不改；`startInputs` 保存表单实际值。`validateProject(projectId, graph, mode)` 在 `mode: 'run'` 时执行完整校验，在 `'draft'` 时允许缺少必填连接和不可达节点；保存工程工作流使用 draft，启动运行使用完整校验。
 
@@ -56,7 +56,7 @@ try {
 | `POST /projects`、`POST /projects/open` | 创建或打开工程。`open` 支持 `saveAs` 处理复制件 |
 | `GET /projects/:id`、`PUT /projects/:id`、`POST /projects/:id/close` | 工程信息、名称与默认模型、关闭 |
 | `GET /projects/:id/move-preview`、`POST /projects/:id/move` | 目录迁移预览与执行 |
-| `GET/POST /projects/:id/workflows`、`GET/PUT/DELETE /projects/:id/workflows/:id` | 工作流版本与布局 |
+| `GET/POST /projects/:id/workflows`、`GET/PUT/DELETE /projects/:id/workflows/:id` | 当前工作流与布局 |
 | `GET /projects/:id/workflows/:id/form` | 运行表单字段，包含入口端口与公开输入节点 |
 | `POST /projects/:id/validate` | 整图校验；保存时由服务端做 draft 校验；传 `workflowId` 且 `mode:'run'` 时检查调用环 |
 | `GET/POST/PUT/DELETE /projects/:id/agents[/:id]` | 工程角色定义与版本 |
@@ -64,7 +64,7 @@ try {
 | `GET/POST/PUT/DELETE /projects/:id/modules[/:id]` | 工程模块图与版本；新模块需要包含入口/出口的有效图，公开端口由 `endpoints` 推导 |
 | `GET /projects/:id/library/agents` | 合并工程、全局与内置角色，返回作用域、版本、引用位置和最新定义 |
 | `POST /projects/:id/library/agents/import`、`publish` | 从内置/全局复制到工程，或把工程角色发布到全局；处理 id、名称与版本冲突 |
-| `GET /projects/:id/library/agents/:id/references`、`POST .../remove` | 查看引用；被引用时要求替换角色或取消，替换后重写工作流版本 |
+| `GET /projects/:id/library/agents/:id/references`、`POST .../remove` | 查看引用；被引用时要求替换角色或取消，替换后覆盖保存工作流 |
 | `GET /projects/:id/library/modules` | 内置与工程模块及工作流引用位置 |
 | `GET/PUT /projects/:id/contexts[/:id]` | 上下文池配置与资源版本；`PUT` 可 upsert，缺 `entries` 时保留现有条目 |
 | `POST /projects/:id/contexts/:id/entries`、`PUT/DELETE .../entries/:entryId` | 追加、带版本更新、删除上下文条目；同 `key` 幂等，版本不符 `VERSION_CONFLICT` |
@@ -79,9 +79,9 @@ try {
 
 ### 资源库与连接测试
 
-工程角色保存在 `.weave/agents/`，全局与内置角色保存在本机 `agent-templates`。`projects.libraryAgents` 同时返回两类条目：工程与全局同 id 时两者都列出，引用位置归实际生效的工程副本；`import` 复制时接受 `targetId` 与 `name` 用于解决 id 或同名冲突，`publish` 以 `expectedVersion` 区分新建与追加版本，内置资源只读。删除工程角色前先查看引用；`remove` 没有替换角色时拒绝被引用的删除，带替换角色时为每个受影响工作流发布新版本并更新引用。`ProjectInfo.missing` 每次读取都重新计算角色、模型、凭据、模块和模型工具能力等问题；保存工作流时依赖缺失允许作为草稿保存，运行前严格校验。
+工程角色保存在 `.weave/agents/`，全局与内置角色保存在本机 `agent-templates`。`projects.libraryAgents` 同时返回两类条目：工程与全局同 id 时两者都列出，引用位置归实际生效的工程副本；`import` 复制时接受 `targetId` 与 `name` 用于解决 id 或同名冲突，`publish` 以 `expectedVersion` 区分新建与追加版本，内置资源只读。删除工程角色前先查看引用；`remove` 没有替换角色时拒绝被引用的删除，带替换角色时更新并保存每个受影响工作流的引用。`ProjectInfo.missing` 每次读取都重新计算角色、模型、凭据、模块和模型工具能力等问题；保存工作流时依赖缺失允许作为草稿保存，运行前严格校验。
 
-`POST /providers/:id/test` 接收 `modelId` 或候选 `model`。缺少凭据时不发送请求并返回 `requestSent:false`；有 fixture 客户端时优先检查凭据，凭据存在才使用 fixture 或真实客户端，请求只发送一条 `ping` 和 16 Token 输出上限。失败码分为 `AUTH_FAILED`、`MODEL_OR_ADDRESS_NOT_FOUND`、`ADDRESS_UNREACHABLE`、`CAPABILITY_MISMATCH` 与 `PROVIDER_ERROR`；响应、日志和错误详情不包含上游错误正文或凭据。
+`POST /providers/:id/test` 接收 `modelId` 或候选 `model`。缺少凭据时不发送请求并返回 `requestSent:false`；有 fixture 客户端时优先检查凭据，凭据存在才使用 fixture 或真实客户端，请求只发送一条 `ping`，输出上限取 128 与模型 `maxOutput` 中的较小值。失败码分为 `AUTH_FAILED`、`MODEL_OR_ADDRESS_NOT_FOUND`、`ADDRESS_UNREACHABLE`、`CAPABILITY_MISMATCH` 与 `PROVIDER_ERROR`；响应、日志和错误详情不包含上游错误正文或凭据。
 
 ### Agent 定义、节点端口与试运行
 
@@ -103,11 +103,11 @@ Agent 运行前，`beforePrepare` 按池的读取规则注入：`first` 只在�
 
 ### 工程模块与工作流调用
 
-工程模块资源 `ProjectModule` 由 `{name, description?, graph, layout?}` 组成；新模块必须包含一个入口和至少一个出口，公开端口由 `endpoints(graph)` 推导（入口输出为输入、出口输入为输出）。`Projects` 提供模块 CRUD 与全版本历史，`ProjectInfo.workflowHistory/moduleHistory` 和 `Catalog.projectWorkflows/projectModules` 携带工程内全部版本；`LibraryModule` 增加 `versions`、`inputs/outputs` 与 `editable`（工程模块可编辑，内置特殊模块只读）。`DELETE` 模块不会自动修改引用工作流。
+工程模块资源 `ProjectModule` 由 `{name, description?, graph, layout?}` 组成；新模块必须包含一个入口和至少一个出口，公开端口由 `endpoints(graph)` 推导（入口输出为输入、出口输入为输出）。`Projects` 提供模块 CRUD 与全版本历史，`ProjectInfo.moduleHistory` 和 `Catalog.projectModules` 携带模块全部版本；`LibraryModule` 增加 `versions`、`inputs/outputs` 与 `editable`（工程模块可编辑，内置特殊模块只读）。`DELETE` 模块不会自动修改引用工作流。
 
 `module` 节点优先解析工程模块（先于内置特殊模块）：`config` 为 `{name, implementation?, projectModule?, constants?}`，`implementation` 固定版本、缺省最新；端点为模块图 endpoints，执行返回展开子帧并在子帧完成后自动发布结果（`Description.auto`），子流程等待/取消沿用引擎子帧机制。内置模块仍按原处理器和手动 child 管理。旧无 graph 模块可列出/编辑但不能作为节点调用；与内置同名且无有效图时回退内置。
 
-`call` 节点 `config = {workflowId, version?, constants?}`，目标解析自同工程 `projectWorkflows`，版本缺省最新；端口与执行同工程模块一样来自目标图 endpoints 并自动展开。`Service.start`（含 `startProject`、handoff、rerun）和带 `workflowId` 的严格 `validateProject` 在启动前调用 `checkWorkflowRecursion`，遍历根图、子图、call 目标与工程模块图，按 `(kind,id,version)` 判环并报 `WORKFLOW_RECURSION <名称 (id)> -> ...`；draft 保存和 draft 校验跳过递归检测。固定旧版本的 call/module 在目标升级后仍使用旧图；跟随最新且端口被删时由图校验报错。
+`call` 节点 `config = {workflowId, constants?}`，目标解析自同工程 `projectWorkflows`，使用当前保存的内容；端口与执行同工程模块一样来自目标图 endpoints 并自动展开。`Service.start`（含 `startProject`、handoff、rerun）和带 `workflowId` 的严格 `validateProject` 在启动前调用 `checkWorkflowRecursion`，遍历根图、子图、call 目标与工程模块图，按 `(kind,id,version)` 判环并报 `WORKFLOW_RECURSION <名称 (id)> -> ...`；draft 保存和 draft 校验跳过递归检测。模块可固定旧版。工作流调用的目标删除已连接的端口时由图校验报错。
 
 ### 成员管理、动态执行与图编辑
 

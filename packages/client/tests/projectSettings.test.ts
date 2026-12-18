@@ -63,7 +63,6 @@ test('工程设置展示工作区工具授权、只读开关与附加目录', ()
       onReloadProject: async () => project(),
       onReloadResources: async () => undefined,
       onOpenPage: () => undefined,
-      onRequestWelcome: () => undefined,
     }),
   );
   assert.match(html, /工具与授权/);

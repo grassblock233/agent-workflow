@@ -265,7 +265,6 @@ export class Projects {
       ...(manifest.template ? { template: manifest.template } : {}),
       handoffs: manifest.handoffs,
       workflows: this.resources<Workflow>(path, 'workflow'),
-      workflowHistory: this.resourceHistory<Workflow>(path, 'workflow'),
       agents: this.resources<AgentDefinition>(path, 'agent'),
       modules: this.resources<ProjectModule>(path, 'module'),
       moduleHistory: this.resourceHistory<ProjectModule>(path, 'module'),
@@ -735,12 +734,12 @@ export class Projects {
     return this.resources<Workflow>(path, 'workflow');
   }
 
-  workflow(projectId: string, workflowId: string, version?: number): Resource<Workflow> {
-    return this.resource<Workflow>(projectId, 'workflow', workflowId, version);
+  workflow(projectId: string, workflowId: string): Resource<Workflow> {
+    return this.resource<Workflow>(projectId, 'workflow', workflowId);
   }
 
-  workflowForm(projectId: string, workflowId: string, version?: number) {
-    const workflow = this.resource<Workflow>(projectId, 'workflow', workflowId, version);
+  workflowForm(projectId: string, workflowId: string) {
+    const workflow = this.resource<Workflow>(projectId, 'workflow', workflowId);
     return runInputs(workflow.value.graph, handlers(this.catalog(projectId), this.deps.extensions ?? {}));
   }
 
@@ -1405,7 +1404,11 @@ export class Projects {
       value: structuredClone(options.value),
     };
     const next: ProjectResourceFile<T> = current
-      ? { ...current, name: options.value.name, versions: [...current.versions, entry] }
+      ? {
+          ...current,
+          name: options.value.name,
+          versions: kind === 'workflow' ? [entry] : [...current.versions, entry],
+        }
       : { format: RESOURCE_FORMAT, kind, id, name: options.value.name, versions: [entry] };
     try {
       writeResourceFile(path, next);
@@ -1568,7 +1571,6 @@ export class Projects {
     const { path, manifest } = this.locate(projectId);
     const base = this.deps.library.catalog();
     const workflows = this.resources<Workflow>(path, 'workflow');
-    const workflowHistory = this.resourceHistory<Workflow>(path, 'workflow');
     const moduleHistory = this.resourceHistory<ProjectModule>(path, 'module');
     const agentFiles = listResourceFiles<AgentDefinition>(path, 'agent');
     const projectWorkflowIds = new Set(workflows.map((row) => row.id));
@@ -1590,7 +1592,7 @@ export class Projects {
         ...base['agent-templates'].filter((row) => !projectAgentIds.has(row.id)),
       ],
       workflows: [...workflows, ...base.workflows.filter((row) => !projectWorkflowIds.has(row.id))],
-      projectWorkflows: workflowHistory,
+      projectWorkflows: workflows,
       projectModules: moduleHistory,
     };
   }
