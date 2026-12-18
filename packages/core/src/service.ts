@@ -854,7 +854,9 @@ export class Service {
       }
       for (const warning of result.warnings) warnings.push(node.id + ' ' + warning);
     }
-    return { valid: issues.length === 0, issues, warnings };
+    return issues.length || warnings.length
+      ? { valid: issues.length === 0, issues, warnings }
+      : { valid: true };
   }
   async skillReferences(projectId: string, source: string, id: string) {
     const catalog = this.projects.catalog(projectId);
