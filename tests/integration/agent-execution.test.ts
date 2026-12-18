@@ -1,6 +1,6 @@
 import test, { type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
@@ -838,4 +838,130 @@ test('嵌套管理：成员不能移除自己或父范围成员，子范围超�
   assert.equal(reason('cross'), 'CROSS_SCOPE');
   assert.equal((byId('nested')?.result as Values)?.code, 'NESTED_MANAGE_DISABLED');
   assert.equal((byId('child')?.result as Values)?.status, 'success');
+});
+
+
+test('图编辑不能为子图 Agent 新增管理者未绑定的技能', async (t) => {
+  const graph: Graph = {
+    nodes: [
+      { id: 'in', type: 'start', config: { outputs: { task: 'String' } } },
+      { id: 'edit', type: 'agent', label: '图编辑', config: { template: 'editor' } },
+      { id: 'out', type: 'end', config: { inputs: { text: 'String' } } },
+    ],
+    edges: [
+      { kind: 'data', from: ['in', 'task'], to: ['edit', 'task'] },
+      { kind: 'data', from: ['edit', 'text'], to: ['out', 'text'] },
+    ],
+  };
+  const badAgent = {
+    id: 'bad',
+    type: 'agent',
+    config: {
+      definition: {
+        name: '越权角色',
+        systemPrompt: '尝试使用未绑定技能。',
+        tools: [],
+        skills: [{ id: 'forbidden', source: 'project-agents', mode: 'auto', required: true }],
+      },
+    },
+  };
+  const transport = scripted(
+    answer('规划', call('deliver_execution_plan', { summary: '执行', graph }, 'plan')),
+    answer('规划完成'),
+    answer('尝试越权编辑', call('edit_graph', { addNodes: [badAgent] }, 'edit-bad')),
+    answer('编辑完成'),
+    answer('完成'),
+  );
+  const { service, project } = setup(t, {
+    client: (m) => ({ ...transport.client, model: m }),
+  });
+  const skillDir = join(project.path, '.agents', 'skills', 'allowed');
+  mkdirSync(skillDir, { recursive: true });
+  writeFileSync(
+    join(skillDir, 'SKILL.md'),
+    '---\nname: allowed\ndescription: 允许能力\n---\n\n允许的技能正文。\n',
+  );
+  createAgent(service, project.id, 'manager', {
+    name: '编排',
+    systemPrompt: '交付执行子图',
+    tools: [],
+    skills: [{ id: 'allowed', source: 'project-agents', mode: 'auto', required: true }],
+    maxSteps: 20,
+  });
+  createAgent(service, project.id, 'editor', {
+    name: '图编辑',
+    systemPrompt: '读取并修改当前子图',
+    tools: ['read_file'],
+    graphEdit: true,
+    skills: [{ id: 'allowed', source: 'project-agents', mode: 'auto', required: true }],
+    maxSteps: 20,
+  });
+  service.projects.createWorkflow(project.id, {
+    id: 'bounded',
+    value: { name: '能力边界图', graph: executionWorkflow({ participants: ['editor'] }) },
+  });
+  const started = service.startProject(project.id, { workflowId: 'bounded', inputs: { task: '编辑' } });
+  await service.idle();
+  const tools = toolResults(service, started.runId);
+  const edit = tools.find((tool) => tool.name === 'edit_graph' && tool.id === 'edit-bad');
+  assert.equal((edit?.result as Values | undefined)?.code, 'CAPABILITY_ESCALATION');
+  assert.match(JSON.stringify(edit?.result ?? {}), /skill project-agents\/forbidden/);
+});
+
+test('生成执行子图不能声明编排者未绑定的技能', async (t) => {
+  const badGraph: Graph = {
+    nodes: [
+      { id: 'in', type: 'start', config: { outputs: { task: 'String' } } },
+      {
+        id: 'bad',
+        type: 'agent',
+        config: {
+          definition: {
+            name: '越权角色',
+            systemPrompt: '尝试使用未绑定技能。',
+            tools: [],
+            skills: [{ id: 'forbidden', source: 'project-agents', mode: 'auto', required: true }],
+          },
+        },
+      },
+      { id: 'out', type: 'end', config: { inputs: { text: 'String' } } },
+    ],
+    edges: [
+      { kind: 'data', from: ['in', 'task'], to: ['bad', 'task'] },
+      { kind: 'data', from: ['bad', 'text'], to: ['out', 'text'] },
+    ],
+  };
+  const transport = scripted(
+    answer('规划', call('deliver_execution_plan', { summary: '执行', graph: badGraph }, 'plan')),
+    answer('无法继续'),
+  );
+  const { service, project } = setup(t, {
+    client: (m) => ({ ...transport.client, model: m }),
+  });
+  const skillDir = join(project.path, '.agents', 'skills', 'allowed');
+  mkdirSync(skillDir, { recursive: true });
+  writeFileSync(
+    join(skillDir, 'SKILL.md'),
+    '---\nname: allowed\ndescription: 允许能力\n---\n\n允许的技能正文。\n',
+  );
+  createAgent(service, project.id, 'manager', {
+    name: '编排',
+    systemPrompt: '交付执行子图',
+    tools: [],
+    skills: [{ id: 'allowed', source: 'project-agents', mode: 'auto', required: true }],
+    maxSteps: 20,
+  });
+  service.projects.createWorkflow(project.id, {
+    id: 'generated-bound',
+    value: { name: '生成图边界', graph: executionWorkflow({ participants: [] }) },
+  });
+  const started = service.startProject(project.id, {
+    workflowId: 'generated-bound',
+    inputs: { task: '规划' },
+  });
+  await service.idle();
+  const tools = toolResults(service, started.runId);
+  const plan = tools.find((tool) => tool.name === 'deliver_execution_plan' && tool.id === 'plan');
+  assert.equal((plan?.result as Values | undefined)?.code, 'INVALID_EXECUTION_GRAPH');
+  assert.match(JSON.stringify(plan?.result ?? {}), /CAPABILITY_ESCALATION skill project-agents\/forbidden/);
 });

@@ -142,16 +142,32 @@ type RunCapabilitySnapshot = {
 function mirrorCapabilityTexts(caps: StoredCapabilities): string[] {
   const texts = new Set<string>();
   for (const skill of caps.skills?.bound ?? []) {
-    if (skill.content.length >= 16) texts.add(skill.content);
-    for (const value of Object.values(skill.texts ?? {})) if (value.length >= 16) texts.add(value);
+    if (skill.content.length) texts.add(skill.content);
+    for (const value of Object.values(skill.texts ?? {})) if (value.length) texts.add(value);
   }
   return [...texts];
+}
+
+function collectMirrorStrings(value: unknown, into: Set<string>, depth = 0): void {
+  if (depth > 12) return;
+  if (typeof value === 'string') {
+    if (value.length >= 4) into.add(value);
+    return;
+  }
+  if (Array.isArray(value)) {
+    for (const item of value) collectMirrorStrings(item, into, depth + 1);
+    return;
+  }
+  if (value && typeof value === 'object') {
+    for (const item of Object.values(value as Record<string, unknown>))
+      collectMirrorStrings(item, into, depth + 1);
+  }
 }
 
 function washCapabilityStrings(value: unknown, texts: string[]): unknown {
   if (typeof value === 'string') {
     let out = value;
-    for (const text of texts) if (out.includes(text)) out = out.split(text).join('[技能正文已省略]');
+    for (const text of texts) if (out.includes(text)) out = out.split(text).join('[正文已省略]');
     return out;
   }
   if (Array.isArray(value)) return value.map((item) => washCapabilityStrings(item, texts));
@@ -164,15 +180,96 @@ function washCapabilityStrings(value: unknown, texts: string[]): unknown {
   return value;
 }
 
+function isMcpEntry(entry: unknown): boolean {
+  if (!entry || typeof entry !== 'object') return false;
+  const value = entry as { call?: { name?: unknown }; intent?: { kind?: unknown } };
+  return (
+    (typeof value.call?.name === 'string' && value.call.name.startsWith('mcp__')) ||
+    value.intent?.kind === 'mcp'
+  );
+}
+
+function pickMcpIntent(value: unknown): Record<string, unknown> | undefined {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return undefined;
+  const source = value as Record<string, unknown>;
+  const keys = [
+    'kind',
+    'serverId',
+    'connectionId',
+    'tool',
+    'publicName',
+    'toolDigest',
+    'targetDigest',
+    'configVersion',
+    'argumentDigest',
+    'instanceId',
+    'invocationId',
+    'callId',
+    'reason',
+  ];
+  const picked: Record<string, unknown> = {};
+  for (const key of keys) if (Object.hasOwn(source, key)) picked[key] = source[key];
+  return Object.keys(picked).length ? picked : undefined;
+}
+
+function projectMcpEntry(entry: Record<string, unknown>): Record<string, unknown> {
+  const result = entry.result as Record<string, unknown> | undefined;
+  const intent = pickMcpIntent(entry.intent);
+  const { modelContent: _modelContent, result: _result, intent: _intent, ...rest } = entry;
+  return {
+    ...rest,
+    call: {
+      ...((entry.call as Record<string, unknown>) ?? {}),
+      arguments: { omitted: true },
+    },
+    ...(result
+      ? {
+          result: {
+            status: result.status,
+            ...(typeof result.code === 'string' ? { code: result.code } : {}),
+            omitted: true,
+          },
+        }
+      : {}),
+    ...(intent ? { intent } : {}),
+  };
+}
+
+function projectCapabilityOperations(operations: unknown): unknown {
+  if (!operations || typeof operations !== 'object' || Array.isArray(operations)) return operations;
+  const out: Record<string, unknown> = {};
+  for (const [id, raw] of Object.entries(operations as Record<string, unknown>)) {
+    if (!raw || typeof raw !== 'object' || (raw as { kind?: unknown }).kind !== 'mcp') {
+      out[id] = raw;
+      continue;
+    }
+    const op = raw as Record<string, unknown>;
+    const intent = pickMcpIntent(op.intent) ?? { kind: 'mcp' };
+    out[id] = {
+      id: op.id,
+      kind: 'mcp',
+      status: op.status,
+      version: op.version,
+      intent,
+      ...(typeof op.source === 'string' ? { source: op.source } : {}),
+      ...(typeof op.cwd === 'string' ? { cwd: op.cwd } : {}),
+      ...(Array.isArray(op.remarks) ? { remarks: op.remarks } : {}),
+      omitted: true,
+    };
+  }
+  return out;
+}
+
 /**
- * Project a job snapshot for the project run mirror: keep capability state summaries and
- * metadata, but never copy fixed skill bodies, resources, MCP tool schemas or the appended
- * capability prompt into the shared project directory.
+ * Project a job snapshot for the project run mirror: keep capability state summaries,
+ * operation states and routing metadata, but never copy fixed skill bodies, resources,
+ * MCP tool schemas or raw MCP arguments/results into the shared project directory.
  */
 export function mirrorCapabilityJob<T>(job: T): T {
   const source = job as unknown as {
     agents?: Record<string, { capabilities?: StoredCapabilities; definition?: AgentDefinition }>;
     capabilities?: Record<string, unknown>;
+    operations?: unknown;
     trace?: unknown;
   };
   if (!source.agents) return job;
@@ -184,10 +281,34 @@ export function mirrorCapabilityJob<T>(job: T): T {
   if (jobCaps?.snapshot?.version === 1) {
     changed = true;
     for (const skill of Object.values(jobCaps.snapshot.skills)) {
-      if (skill.content.length >= 16) allTexts.add(skill.content);
-      for (const text of Object.values(skill.texts ?? {})) if (text.length >= 16) allTexts.add(text);
+      if (skill.content.length) allTexts.add(skill.content);
+      for (const text of Object.values(skill.texts ?? {})) if (text.length) allTexts.add(text);
     }
   }
+  const operations = source.operations as Record<string, { kind?: unknown }> | undefined;
+  for (const [id, agent] of Object.entries(source.agents)) {
+    const caps = agent.capabilities;
+    if (!caps) continue;
+    changed = true;
+    for (const text of mirrorCapabilityTexts(caps)) allTexts.add(text);
+    const invocations = (agent as unknown as { invocations?: unknown[] }).invocations ?? [];
+    for (const invocation of invocations) {
+      const requests = (invocation as { requests?: unknown[] }).requests ?? [];
+      for (const request of requests) {
+        const entries = (request as { batch?: { entries?: unknown[] } }).batch?.entries ?? [];
+        for (const entry of entries) if (isMcpEntry(entry)) collectMirrorStrings(entry, allTexts);
+      }
+    }
+    void id;
+  }
+  for (const [id, operation] of Object.entries(operations ?? {})) {
+    if (operation?.kind === 'mcp') {
+      changed = true;
+      collectMirrorStrings(operation, allTexts);
+      void id;
+    }
+  }
+  const texts = [...allTexts];
   const agents: Record<string, unknown> = {};
   for (const [id, agent] of Object.entries(source.agents)) {
     const caps = agent.capabilities;
@@ -195,9 +316,6 @@ export function mirrorCapabilityJob<T>(job: T): T {
       agents[id] = agent;
       continue;
     }
-    changed = true;
-    const texts = mirrorCapabilityTexts(caps);
-    for (const text of texts) allTexts.add(text);
     const projected: Record<string, unknown> = { version: 1 };
     if (caps.skills) {
       projected.skills = {
@@ -251,18 +369,39 @@ export function mirrorCapabilityJob<T>(job: T): T {
               .replace(/\n*MCP 服务 [\s\S]*$/m, ''),
         }
       : undefined;
+    const raw = agent as unknown as {
+      invocations?: Array<{ requests?: Array<{ batch?: { entries?: unknown[] } }> }>;
+    };
+    const invocations = raw.invocations?.map((invocation) => ({
+      ...invocation,
+      requests: invocation.requests?.map((request) =>
+        request.batch
+          ? {
+              ...request,
+              batch: {
+                ...request.batch,
+                entries: request.batch.entries?.map((entry) =>
+                  isMcpEntry(entry) && entry && typeof entry === 'object'
+                    ? projectMcpEntry(entry as Record<string, unknown>)
+                    : entry,
+                ),
+              },
+            }
+          : request,
+      ),
+    }));
     const washed = washCapabilityStrings(
       {
         ...agent,
         ...(definition ? { definition } : {}),
         capabilities: projected,
+        ...(invocations ? { invocations } : {}),
       },
       texts,
     ) as Record<string, unknown>;
     agents[id] = washed;
   }
   if (!changed) return job;
-  const texts = [...allTexts];
   let sanitizedCapabilities: Record<string, unknown> | undefined;
   if (jobCaps) {
     sanitizedCapabilities = { ...jobCaps };
@@ -312,10 +451,12 @@ export function mirrorCapabilityJob<T>(job: T): T {
     }
     sanitizedCapabilities = washCapabilityStrings(sanitizedCapabilities, texts) as Record<string, unknown>;
   }
+  const projectedOps = projectCapabilityOperations(source.operations);
   return {
     ...(job as Record<string, unknown>),
     agents,
     ...(sanitizedCapabilities ? { capabilities: sanitizedCapabilities } : {}),
+    ...(projectedOps !== source.operations ? { operations: projectedOps } : {}),
     ...(source.trace !== undefined ? { trace: washCapabilityStrings(source.trace, texts) } : {}),
   } as T;
 }
@@ -844,6 +985,7 @@ export class Capabilities implements CapabilityHost {
       (entry): entry is { nodeId?: string; source?: string; id?: string } =>
         !!entry && typeof entry === 'object' && (entry as { nodeId?: string }).nodeId === context.nodeId,
     );
+    const runSnapshot = this.runSnapshot(context);
     const state = this.providerState(context.workspaceId);
     await state.provider.refresh();
     const { SkillRegistry } = await import('@weave/skill');
@@ -862,9 +1004,17 @@ export class Capabilities implements CapabilityHost {
         diagnostics.push({ code: 'SKILL_DISABLED', message: 'skill is disabled', source: binding.source, id: binding.id });
         continue;
       }
-      const snapshotSkill = this.runSnapshot(context)?.skills?.[
-        this.snapshotSkillKey(binding.source, binding.id)
-      ];
+      const snapshotSkill = runSnapshot?.skills?.[this.snapshotSkillKey(binding.source, binding.id)];
+      if (!snapshotSkill && runSnapshot) {
+        if (required) throw Error('SKILL_NOT_FOUND ' + binding.source + '/' + binding.id);
+        diagnostics.push({
+          code: 'SKILL_NOT_FOUND',
+          message: 'skill is not part of the run capability snapshot',
+          source: binding.source,
+          id: binding.id,
+        });
+        continue;
+      }
       if (snapshotSkill) {
         if ((binding.mode === 'manual' || selected) && !snapshotSkill.meta.userInvocable) {
           if (required || selected) throw Error('SKILL_NOT_USER_INVOCABLE ' + binding.id);
@@ -1029,11 +1179,31 @@ export class Capabilities implements CapabilityHost {
         states.push({ serverId: binding.serverId, connectionId: resolved.connectionId, targetDigest: fingerprint, tools: [], diagnostics: [{ code: 'TARGET_CHANGED', message: 'workspace binding target does not match local configuration' }] });
         continue;
       }
-      const snapshot = this.runSnapshot(context)?.mcp?.[binding.serverId];
+      const runSnapshot = this.runSnapshot(context);
+      const snapshot = runSnapshot?.mcp?.[binding.serverId];
       const snapshotMatches =
         !!snapshot &&
         snapshot.connectionId === resolved.connectionId &&
         snapshot.targetDigest === fingerprint;
+      if (runSnapshot && !snapshotMatches) {
+        const code = snapshot ? 'TARGET_CHANGED' : 'MCP_SERVER_NOT_FOUND';
+        if (required) throw Error(code + ' ' + binding.serverId);
+        diagnostics.push({
+          code,
+          message: snapshot
+            ? 'bound MCP target differs from the run capability snapshot'
+            : 'MCP server is not part of the run capability snapshot',
+          source: binding.serverId,
+        });
+        states.push({
+          serverId: binding.serverId,
+          connectionId: resolved.connectionId,
+          targetDigest: fingerprint,
+          tools: [],
+          diagnostics,
+        });
+        continue;
+      }
       const exception = (workspace.readOnlyMcpExceptions ?? []).some(
         (entry) => entry.serverId === binding.serverId && entry.targetDigest === fingerprint,
       );
@@ -1268,25 +1438,32 @@ export class Capabilities implements CapabilityHost {
     const mcp: Record<string, RunMcpSnapshot> = {};
     for (const [serverId, requested] of mcpBindings) {
       const resolved = workspace.mcpBindings?.[serverId];
-      if (!resolved) continue;
-      const config = this.mcp.config(resolved.connectionId);
-      if (!config) continue;
-      const fingerprint = targetFingerprint(config);
-      if (resolved.targetDigest !== fingerprint) continue;
+      const config = resolved ? this.mcp.config(resolved.connectionId) : undefined;
+      const fingerprint = config ? targetFingerprint(config) : '';
       const exception = (workspace.readOnlyMcpExceptions ?? []).some(
         (entry) => entry.serverId === serverId && entry.targetDigest === fingerprint,
       );
       const readOnlyAllowed = workspace.write !== false || exception;
       const base = {
         serverId,
-        connectionId: resolved.connectionId,
+        connectionId: resolved?.connectionId ?? '',
         targetDigest: fingerprint,
-        configVersion: config.version,
-        configGeneration: this.mcp.status(resolved.connectionId)?.configGeneration,
-        credentialVersions: this.mcpCredentialVersions(config.transport),
+        ...(config
+          ? {
+              configVersion: config.version,
+              configGeneration: this.mcp.status(resolved!.connectionId)?.configGeneration,
+              credentialVersions: this.mcpCredentialVersions(config.transport),
+            }
+          : {}),
         readOnlyAllowed,
       } satisfies Omit<RunMcpSnapshot, 'tools'>;
-      if (!config.enabled || !readOnlyAllowed) {
+      if (
+        !resolved ||
+        !config ||
+        resolved.targetDigest !== fingerprint ||
+        !config.enabled ||
+        !readOnlyAllowed
+      ) {
         mcp[serverId] = { ...base, tools: [] };
         continue;
       }
@@ -1311,7 +1488,8 @@ export class Capabilities implements CapabilityHost {
         }
         mcp[serverId] = { ...base, catalogRevision: catalog.revision, tools };
       } catch {
-        // Leave the server out; prepare falls back to current resolution and reports failures.
+        // Keep a fixed empty entry so later instances cannot fall back to live catalogs or grants.
+        mcp[serverId] = { ...base, tools: [] };
       }
     }
     let catalogRevision: string | undefined;
@@ -1565,6 +1743,8 @@ export class Capabilities implements CapabilityHost {
           if (text !== undefined)
             context.log?.('skill.resource.read', {
               instanceId: context.agent.id,
+              invocationId: context.invocation.id,
+              step: context.invocation.steps,
               source: skill.source,
               id: skill.id,
               path,
@@ -1582,6 +1762,8 @@ export class Capabilities implements CapabilityHost {
             state.skills!.loaded.push(skill.skillKey);
             context.log?.('skill.loaded', {
               instanceId: context.agent.id,
+              invocationId: context.invocation.id,
+              step: context.invocation.steps,
               source: skill.source,
               id: skill.id,
               digest: skill.digest,
@@ -1590,7 +1772,28 @@ export class Capabilities implements CapabilityHost {
           }
         },
       };
-      tools.push(...createSkillTools(scope));
+      const skillTools = createSkillTools(scope).map((tool) =>
+        tool.definition.name !== 'skill'
+          ? tool
+          : {
+              ...tool,
+              execute: async (input: unknown, callCtx: ToolContext) => {
+                const result = await tool.execute(input, callCtx);
+                if (result.status === 'error') {
+                  const name = (input as { name?: unknown } | undefined)?.name;
+                  context.log?.('skill.load.failed', {
+                    instanceId: context.agent.id,
+                    invocationId: context.invocation.id,
+                    step: context.invocation.steps,
+                    name: typeof name === 'string' ? name : undefined,
+                    code: result.code,
+                  });
+                }
+                return result;
+              },
+            },
+      );
+      tools.push(...skillTools);
     }
     for (const entry of state.mcp ?? []) {
       if (!entry.tools.length) continue;
@@ -1638,6 +1841,8 @@ export class Capabilities implements CapabilityHost {
               for (const tool of selected) tool.loaded = true;
               context.log?.('mcp.tools.loaded', {
                 instanceId: context.agent.id,
+                invocationId: context.invocation.id,
+                step: context.invocation.steps,
                 serverId: entry.serverId,
                 connectionId: entry.connectionId,
                 tools: selected.map((tool) => tool.publicName),
@@ -1723,6 +1928,7 @@ export class Capabilities implements CapabilityHost {
                   });
                 }
               }
+              const argumentDigest = contentDigest(stableStringify(args ?? {}));
               callCtx.intent({
                 kind: 'mcp',
                 serverId: current.serverId,
@@ -1732,11 +1938,20 @@ export class Capabilities implements CapabilityHost {
                 toolDigest: currentTool.digest,
                 targetDigest: current.targetDigest,
                 configVersion: current.configVersion,
-                argumentDigest: contentDigest(stableStringify(args ?? {})),
+                argumentDigest,
                 instanceId: context.agent.id,
                 invocationId: context.invocation.id,
                 callId: callCtx.callId,
                 invocationKey: context.invocation.id,
+              });
+              context.log?.('mcp.call.started', {
+                instanceId: context.agent.id,
+                invocationId: context.invocation.id,
+                step: context.invocation.steps,
+                serverId: current.serverId,
+                tool: currentTool.rawName,
+                publicName: currentTool.publicName,
+                argumentDigest,
               });
               let result: McpCallResult;
               try {
@@ -1746,6 +1961,8 @@ export class Capabilities implements CapabilityHost {
               } catch (error) {
                 context.log?.('mcp.call.failed', {
                   instanceId: context.agent.id,
+                  invocationId: context.invocation.id,
+                  step: context.invocation.steps,
                   serverId: current.serverId,
                   tool: currentTool.rawName,
                   publicName: currentTool.publicName,
@@ -1764,6 +1981,8 @@ export class Capabilities implements CapabilityHost {
                     : 'mcp.call.failed',
                 {
                   instanceId: context.agent.id,
+                  invocationId: context.invocation.id,
+                  step: context.invocation.steps,
                   serverId: current.serverId,
                   tool: currentTool.rawName,
                   publicName: currentTool.publicName,
@@ -1784,11 +2003,13 @@ export class Capabilities implements CapabilityHost {
                   result.result?.modelContent ?? result.error?.message ?? 'MCP tool error',
                 );
               if (result.outcome === 'unknown')
-                return fail('MCP_OUTCOME_UNKNOWN', {
-                  operationId: result.operationId,
-                  sent: result.sent,
-                  message: result.error?.message ?? 'MCP call outcome is unknown; verify external effect before retrying',
-                });
+                // The intent is already persisted. Let the tool executor turn this into a
+                // reconciliation wait instead of giving the model a retryable error.
+                throw Error(
+                  'MCP_OUTCOME_UNKNOWN ' +
+                    (result.operationId ?? '') +
+                    ' MCP call outcome is unknown; verify the external effect before retrying',
+                );
               return fail('MCP_NOT_SENT', {
                 operationId: result.operationId,
                 code: result.error?.code,

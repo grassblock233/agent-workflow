@@ -225,11 +225,17 @@ export function capabilityRoutes(api: Router, service: Service) {
       );
     }),
   );
-  api.get('/skill-roots', (_req, res) => send(res, capabilities.skillRoots()));
-  api.put('/skill-roots', (req, res) => {
-    const body = req.body ?? {};
-    send(res, capabilities.setSkillRoots(body.expectedVersion, body.roots));
-  });
+  api.get(
+    '/skill-roots',
+    wrap((_req, res) => send(res, capabilities.skillRoots())),
+  );
+  api.put(
+    '/skill-roots',
+    wrap((req, res) => {
+      const body = req.body ?? {};
+      send(res, capabilities.setSkillRoots(body.expectedVersion, body.roots));
+    }),
+  );
 
   // ---------------------------------------------------------------------------
   // MCP servers and credentials

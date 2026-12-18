@@ -42,6 +42,8 @@ import {
 import { Events } from './events';
 import { install, business } from './templates';
 import { Capabilities, mirrorCapabilityJob } from './capabilities';
+import { publicToolName } from '@weave/mcp-client';
+import { targetFingerprint } from '@weave/mcp-manager';
 import {
   LocalState,
   Projects,
@@ -649,14 +651,61 @@ export class Service {
   async augmentProjectInfo(info: ProjectInfo) {
     const missing: MissingDependency[] = [...info.missing];
     const keys = new Set(missing.map((entry) => entry.kind + '|' + entry.id));
+    let currentNodeId: string | undefined;
     const add = (entry: MissingDependency) => {
       const key = entry.kind + '|' + entry.id;
       if (keys.has(key)) return;
       keys.add(key);
-      missing.push(entry);
+      missing.push(
+        currentNodeId !== undefined && entry.nodeId === undefined
+          ? { ...entry, nodeId: currentNodeId }
+          : entry,
+      );
     };
+    const roles = new Map<
+      string,
+      { roleId: string; definition: AgentDefinition; nodeId?: string }
+    >();
+    for (const agent of info.agents)
+      roles.set('agent:' + agent.id, { roleId: agent.id, definition: agent.value });
+    const catalog = this.projects.catalog(info.id);
+    const visit = (graph: unknown) => {
+      if (!graph || typeof graph !== 'object') return;
+      for (const raw of (graph as { nodes?: unknown[] }).nodes ?? []) {
+        const node = raw as {
+          id?: unknown;
+          type?: unknown;
+          config?: Record<string, unknown>;
+        };
+        if (!node?.config) continue;
+        if (node.config.graph) visit(node.config.graph);
+        if (node.type !== 'agent') continue;
+        try {
+          if (node.config.template) {
+            const template = String(node.config.template);
+            const def = definition(catalog, node.config);
+            roles.set('template:' + template + ':' + String(node.id), {
+              roleId: template,
+              definition: def,
+              ...(typeof node.id === 'string' ? { nodeId: node.id } : {}),
+            });
+          } else if (node.config.definition) {
+            roles.set('inline:' + String(node.id), {
+              roleId: typeof node.id === 'string' ? node.id : 'inline',
+              definition: node.config.definition as AgentDefinition,
+              ...(typeof node.id === 'string' ? { nodeId: node.id } : {}),
+            });
+          }
+        } catch {
+          // Unresolvable templates are reported by role/module validation.
+        }
+      }
+    };
+    for (const workflow of info.workflows) visit(workflow.value?.graph);
     let skillList: Awaited<ReturnType<Capabilities['skills']>> | undefined;
-    for (const agent of info.agents) {
+    for (const role of roles.values()) {
+      const agent = { id: role.roleId, value: role.definition };
+      currentNodeId = role.nodeId;
       const definition = agent.value;
       if (!definition.skills?.length && !definition.mcp?.length) continue;
       for (const binding of definition.skills ?? []) {
@@ -734,6 +783,18 @@ export class Service {
           });
           continue;
         }
+        const fingerprint = targetFingerprint(config);
+        if (bound.targetDigest !== fingerprint) {
+          add({
+            kind: 'mcp',
+            type: 'mcp',
+            id: binding.serverId,
+            roleId: agent.id,
+            ref: { serverId: binding.serverId },
+            required: binding.required === true,
+            reason: 'TARGET_CHANGED',
+          });
+        }
         if (!config.enabled) {
           add({
             kind: 'mcp',
@@ -743,6 +804,20 @@ export class Service {
             ref: { serverId: binding.serverId },
             required: binding.required === true,
             reason: 'MCP_DISABLED',
+          });
+        }
+        const exception = (workspace.readOnlyMcpExceptions ?? []).some(
+          (entry) => entry.serverId === binding.serverId && entry.targetDigest === fingerprint,
+        );
+        if (workspace.write === false && !exception) {
+          add({
+            kind: 'mcp',
+            type: 'mcp',
+            id: binding.serverId,
+            roleId: agent.id,
+            ref: { serverId: binding.serverId },
+            required: binding.required === true,
+            reason: 'MCP_FORBIDDEN',
           });
         }
         const catalog = this.capabilities.mcpCatalog(bound.connectionId)?.catalog;
@@ -852,7 +927,13 @@ export class Service {
         if (terminal(row.status)) continue;
         try {
           const job = this.load(row.id);
+          const snapshot = (
+            job.capabilities as
+              | { snapshot?: { skills?: Record<string, unknown> } }
+              | undefined
+          )?.snapshot;
           if (
+            snapshot?.skills?.[source + '|' + id] !== undefined ||
             Object.values(job.agents).some((agent) =>
               agent.definition.skills?.some((entry) => entry.source === source && entry.id === id),
             )
@@ -1156,7 +1237,105 @@ export class Service {
         this.projects.workflow(projectId, workflowId).version,
       describe: (catalog: Catalog) => handlers(catalog, this.ext),
       records: this.ext.records,
+      mcpTools: (projectId: string, job: Job) => this.mcpToolChanges(projectId, job),
     };
+  }
+
+  /** Compare the original run's fixed MCP tool definitions with the current catalog and workspace. */
+  private mcpToolChanges(projectId: string, job: Job) {
+    const workspace = this.library.current('workspaces', projectId).value;
+    const old = new Map<
+      string,
+      { serverId: string; rawName: string; digest: string; loading?: string }
+    >();
+    const snapshot = (
+      job.capabilities as
+        | {
+            snapshot?: {
+              mcp?: Record<string, { tools?: { rawName: string; digest: string }[] }>;
+            };
+          }
+        | undefined
+    )?.snapshot;
+    for (const [serverId, entry] of Object.entries(snapshot?.mcp ?? {})) {
+      for (const tool of entry.tools ?? []) {
+        old.set(serverId + '/' + tool.rawName, {
+          serverId,
+          rawName: tool.rawName,
+          digest: tool.digest,
+        });
+      }
+    }
+    for (const agent of Object.values(job.agents)) {
+      const state = agent.capabilities as
+        | {
+            mcp?: {
+              serverId: string;
+              tools?: { rawName: string; digest: string; loading?: string }[];
+            }[];
+          }
+        | undefined;
+      for (const entry of state?.mcp ?? []) {
+        for (const tool of entry.tools ?? []) {
+          old.set(entry.serverId + '/' + tool.rawName, {
+            serverId: entry.serverId,
+            rawName: tool.rawName,
+            digest: tool.digest,
+            ...(tool.loading ? { loading: tool.loading } : {}),
+          });
+        }
+      }
+    }
+    if (!old.size) return [];
+    const currentModes = new Map<string, Set<string>>();
+    const collectDefinitions = (definition: AgentDefinition) => {
+      for (const binding of definition.mcp ?? []) {
+        const bound = workspace.mcpBindings?.[binding.serverId];
+        const config = bound ? this.capabilities.mcpConfig(bound.connectionId) : undefined;
+        const loading =
+          binding.loading ?? (config?.toolLoading === 'on-demand' ? 'on-demand' : 'direct');
+        for (const rawName of binding.tools ?? []) {
+          const key = binding.serverId + '/' + rawName;
+          const set = currentModes.get(key) ?? new Set<string>();
+          set.add(loading);
+          currentModes.set(key, set);
+        }
+      }
+    };
+    const visit = (graph: unknown) => {
+      if (!graph || typeof graph !== 'object') return;
+      for (const node of (graph as { nodes?: unknown[] }).nodes ?? []) {
+        const config = (node as { config?: Record<string, unknown> })?.config;
+        if (config?.definition) collectDefinitions(config.definition as AgentDefinition);
+        if (config?.graph) visit(config.graph);
+      }
+    };
+    const catalog = this.projects.catalog(projectId);
+    for (const row of catalog['agent-templates'] ?? []) collectDefinitions(row.value);
+    for (const row of catalog.projectWorkflows ?? []) visit(row.value?.graph);
+    const changes: string[] = [];
+    for (const [key, tool] of old) {
+      const bound = workspace.mcpBindings?.[tool.serverId];
+      const config = bound ? this.capabilities.mcpConfig(bound.connectionId) : undefined;
+      if (
+        !bound ||
+        !config ||
+        !config.enabled ||
+        targetFingerprint(config) !== bound.targetDigest
+      ) {
+        changes.push(key);
+        continue;
+      }
+      const cached = this.capabilities.mcpCatalog(bound.connectionId);
+      const descriptor = cached?.catalog.tools.find((item) => item.rawName === tool.rawName);
+      if (!descriptor || descriptor.digest !== tool.digest) {
+        changes.push(key);
+        continue;
+      }
+      const modes = currentModes.get(key);
+      if (tool.loading && modes && !modes.has(tool.loading)) changes.push(key);
+    }
+    return changes;
   }
   rerunPreview(projectId: string, runId: string, input: RerunOptions): RerunPreview {
     return previewRerun(projectId, runId, input, {
@@ -1252,6 +1431,10 @@ export class Service {
     const workspace = catalog.workspaces.find((row) => row.id === projectId)?.value;
     const warnings = preview.warnings;
     const initial = new Set(preview.tools.map((tool) => tool.name));
+    const fixedSkills: { source: string; id: string; digest: string; content: string }[] = [];
+    const selectedSkills = new Set(
+      (input.skillSelections ?? []).map((entry) => entry.source + '/' + entry.id),
+    );
     let skillCatalog: unknown = { items: [], complete: true, diagnostics: [], revision: '' };
     if (definition.skills?.length) {
       const listed = await this.capabilities.skills(projectId);
@@ -1260,13 +1443,41 @@ export class Service {
         listed.items.map((item) => [item.source + '/' + item.id, item]),
       );
       for (const binding of definition.skills) {
-        const item = byKey.get(binding.source + '/' + binding.id);
+        const key = binding.source + '/' + binding.id;
+        const item = byKey.get(key);
         if (!item) {
-          warnings.push('技能缺失：' + binding.source + '/' + binding.id);
+          warnings.push('技能缺失：' + key);
           continue;
         }
-        if (!item.enabled) warnings.push('技能已禁用：' + binding.id);
+        if (!item.enabled) {
+          warnings.push('技能已禁用：' + binding.id);
+          continue;
+        }
+        const selected = selectedSkills.has(key);
+        if ((binding.mode === 'manual' || selected) && !item.userInvocable) {
+          warnings.push('技能未允许用户调用：' + binding.id);
+          continue;
+        }
+        if ((binding.mode === 'auto' || binding.mode === 'always') && !item.modelInvocable) {
+          warnings.push('技能未允许模型调用：' + binding.id);
+          continue;
+        }
+        if (binding.mode === 'manual' && binding.required === true && !selected) {
+          warnings.push('必需的手动技能需要在运行表单中选择：' + binding.id);
+          continue;
+        }
         if (binding.mode === 'auto' && item.modelInvocable) initial.add('skill');
+        if (binding.mode === 'always' || selected) {
+          const detail = await this.capabilities.skill(projectId, key);
+          fixedSkills.push({
+            source: detail.source,
+            id: detail.id,
+            digest: detail.digest,
+            content: detail.content,
+          });
+          if (detail.files.some((file) => file.path !== 'SKILL.md') && item.modelInvocable)
+            initial.add('read_skill_resource');
+        }
       }
     }
     const mcpCatalog: { serverId: string; connectionId?: string; enabled: boolean; tools: unknown[]; diagnostics: string[] }[] = [];
@@ -1278,6 +1489,14 @@ export class Service {
       if (!bound) diagnostics.push('服务未在工程中绑定');
       if (bound && !config) diagnostics.push('本机缺少服务配置');
       if (config && !config.enabled) diagnostics.push('服务已停用');
+      const fingerprint = config ? targetFingerprint(config) : '';
+      const targetOk = !!bound && !!config && bound.targetDigest === fingerprint;
+      if (bound && config && !targetOk) diagnostics.push('工程绑定目标与本机配置不一致');
+      const exception = (workspace?.readOnlyMcpExceptions ?? []).some(
+        (entry) => entry.serverId === binding.serverId && entry.targetDigest === fingerprint,
+      );
+      const readOnlyAllowed = workspace?.write !== false || exception;
+      if (!readOnlyAllowed) diagnostics.push('只读工程未允许外部 MCP 调用');
       if (bound && config) {
         const catalogTools = cached?.catalog.tools ?? [];
         const loading = binding.loading ?? (config.toolLoading === 'on-demand' ? 'on-demand' : 'direct');
@@ -1286,19 +1505,30 @@ export class Service {
           const grant = workspace?.mcpGrants?.[binding.serverId]?.[rawName] ?? 'deny';
           if (!tool) diagnostics.push('工具不在最新目录：' + rawName);
           if (grant === 'deny') diagnostics.push('工具未授权：' + rawName);
+          let publicName = '';
+          try {
+            publicName = publicToolName(binding.serverId, rawName);
+          } catch {
+            diagnostics.push('工具名无法规范化：' + rawName);
+          }
           return {
             rawName,
-            publicName: `mcp__${binding.serverId}__${rawName}`,
-            available: !!tool,
+            publicName,
+            available: !!tool && !!config?.enabled && targetOk && readOnlyAllowed,
             loading,
             grant,
             selected: true,
           };
         });
         for (const tool of tools)
-          if (tool.available && tool.grant !== 'deny' && loading === 'direct')
+          if (tool.available && tool.grant !== 'deny' && tool.publicName && loading === 'direct')
             initial.add(tool.publicName);
-        if (tools.some((tool) => tool.available && tool.grant !== 'deny' && loading === 'on-demand'))
+        if (
+          tools.some(
+            (tool) =>
+              tool.available && tool.grant !== 'deny' && tool.publicName && loading === 'on-demand',
+          )
+        )
           initial.add(`mcp__${binding.serverId}__load_tools`);
         mcpCatalog.push({
           serverId: binding.serverId,
@@ -1312,18 +1542,40 @@ export class Service {
           serverId: binding.serverId,
           ...(bound ? { connectionId: bound.connectionId } : {}),
           enabled: false,
-          tools: binding.tools.map((rawName) => ({
-            rawName,
-            publicName: `mcp__${binding.serverId}__${rawName}`,
-            available: false,
-            selected: true,
-          })),
+          tools: binding.tools.map((rawName) => {
+            let publicName = '';
+            try {
+              publicName = publicToolName(binding.serverId, rawName);
+            } catch {
+              diagnostics.push('工具名无法规范化：' + rawName);
+            }
+            return {
+              rawName,
+              publicName,
+              available: false,
+              selected: true,
+            };
+          }),
           diagnostics,
         });
       }
       for (const diagnostic of diagnostics) warnings.push(binding.serverId + '：' + diagnostic);
     }
-    if (warnings.some((warning) => warning.includes('技能缺失') || warning.includes('未授权')))
+    if (
+      warnings.some(
+        (warning) =>
+          warning.includes('技能缺失') ||
+          warning.includes('技能已禁用') ||
+          warning.includes('未授权') ||
+          warning.includes('手工') ||
+          warning.includes('手动技能') ||
+          warning.includes('未允许') ||
+          warning.includes('只读工程') ||
+          warning.includes('不一致') ||
+          warning.includes('不在最新目录') ||
+          warning.includes('工具名无法规范化'),
+      )
+    )
       warnings.push('运行前请补齐必需的能力依赖。');
     const revision =
       (skillCatalog as { revision?: string }).revision ?? '';
@@ -1332,6 +1584,7 @@ export class Service {
       skillCatalog,
       mcpCatalog,
       initialTools: [...initial],
+      ...(fixedSkills.length ? { fixedSkills } : {}),
       catalogRevision: revision,
       estimatedInput: Math.ceil(
         (preview.system.length + JSON.stringify(preview.tools).length + preview.environment.join('').length) / 4,

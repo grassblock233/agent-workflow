@@ -55,7 +55,7 @@
 
 `model_interrupted` 待办返回原因代码、角色和请求额度，若存在对应请求还会提供请求标识及已上报用量。第一题选择“重新请求”或“结束调用”。第二题可通过 `text` 指定从 1 到 `details.maxOutput` 的十进制整数。重新请求使用最近完整步骤，新额度只在这次调用内生效。中断前的片段不作为下一次工具输入。
 
-`POST /api/v1/runs/:id/rerun` 为 `actions` 包含 `rerun` 的失败运行创建新运行。原运行必须保留输入，且没有未决清理和未知外部效果。新运行按当前目录解析工作流、工作区和资源，沿用原交接配置并重新校验。已完成的外部操作也可能再次发生。重跑预览的 `changes` 额外列出 `skills`、`mcpGrants`，工作区变化时 `changes.workspace` 包含 `skills`、`mcpBindings`、`mcpGrants` 与 `mcpExceptions`。
+`POST /api/v1/runs/:id/rerun` 为 `actions` 包含 `rerun` 的失败运行创建新运行。原运行必须保留输入，且没有未决清理和未知外部效果。新运行按当前目录解析工作流、工作区和资源，沿用原交接配置并重新校验。已完成的外部操作也可能再次发生。重跑预览的 `changes` 额外列出 `skills`、`mcpTools`（`服务别名/原始工具名`）与 `mcpGrants`；MCP 绑定、目标、工具目录或加载方式变化会把对应工具列入 `mcpTools`；工作区变化时 `changes.workspace` 包含 `skills`、`mcpBindings`、`mcpGrants` 与 `mcpExceptions`。
 
 ## 9. Shell 授权
 
@@ -140,15 +140,15 @@
 
 Skill 路由位于 `/projects/:id/library/skills`：`GET` 返回 `{revision, complete, items, diagnostics}`，可按 `source` 与 `query` 过滤；`POST /scan` 强制重新扫描；`GET /:skillKey` 返回元数据、正文、文件清单、摘要和 `writable`；`GET /:skillKey/file?path=` 读取受限文本；`POST` 新建，`PUT /:skillKey` 按 `expectedDigest` 替换正文；`POST /import-preview` 与 `/import` 完成导入预览和确认；`GET /:skillKey/references` 返回角色版本、工作流节点和活动运行引用；`DELETE /:skillKey` 需提供 `expectedDigest`，存在角色、工作流节点或活动运行引用时返回 409 `RESOURCE_REFERENCED` 并保留技能。`GET /skill-roots` 返回本机自定义根和版本，`PUT /skill-roots` 用 `expectedVersion` 保存 `alias`、`path` 数组。目录不完整时保留可验证条目并返回诊断；来源缺失、同名冲突、路径越界、内容变化和版本冲突分别以 `SKILL_*` 错误码报告。
 
-MCP 路由位于 `/mcp/servers`：`GET` 返回配置摘要、状态、目录缓存时间、指纹和修订值，不自动建立连接；`POST` 保存配置并默认停用；`GET/PUT/DELETE /:connectionId` 读取、按版本更新和删除配置。`POST /probe` 接收 `draft` 或 `connectionId`，要求 `confirmed: true`，返回 202 和操作标识；`POST /:connectionId/enable` 同样要求确认，`disable`、`restart`、`refresh` 接受 `expectedVersion` 并返回 202。`GET /mcp/operations/:operationId` 返回 `{operationId, status, result?, error?}`，直至 `completed` 或 `failed`；探测结果包含 `connected`、`listed`、`tools`、`truncated` 和关闭结果。`GET /:connectionId/tools` 只返回最近缓存目录、完整性与过期标志，不隐式重连；`/:connectionId/references` 列出本机工程绑定；`/:connectionId/diagnostics` 按游标分页返回脱敏诊断。凭据接口 `GET /mcp/credentials` 只返回引用名、已配置状态和版本，`PUT /mcp/credentials/:ref` 写入密钥，`DELETE` 删除引用；密钥不回显到响应、事件或日志。
+MCP 路由位于 `/mcp/servers`：`GET` 返回配置摘要、状态、目录缓存时间、指纹和修订值，不自动建立连接；`POST` 保存配置并默认停用；`GET/PUT/DELETE /:connectionId` 读取、按版本更新和删除配置。`POST /probe` 接收 `draft` 或 `connectionId`，要求 `confirmed: true`，返回 202 和操作标识；`POST /:connectionId/enable` 同样要求确认，`disable`、`restart`、`refresh` 接受 `expectedVersion` 并返回 202。`GET /mcp/operations/:operationId` 返回 `{operationId, status, result?, error?}`，直至 `completed` 或 `failed`；探测结果包含 `connected`、`listed`、`tools`、`truncated` 和关闭结果。`GET /:connectionId/tools` 只返回最近缓存目录、完整性与过期标志，不隐式重连；`/:connectionId/references` 列出引用该连接的工程与绑定别名；`/:connectionId/diagnostics` 按 `after`/`limit` 截取当前状态中的脱敏诊断，不保存历史诊断流。凭据接口 `GET /mcp/credentials` 只返回引用名、已配置状态和版本，`PUT /mcp/credentials/:ref` 写入密钥，`DELETE` 删除引用；密钥不回显到响应、事件或日志。
 
 工程工作区的扩展字段为 `disabledSkills`、`mcpBindings`、`mcpGrants` 和 `readOnlyMcpExceptions`。服务端按资源标识和版本约束校验这些字段，保存旧客户端省略的字段时保留原值，显式空集合表示撤销。角色 `AgentDefinition` 的 `skills` 与 `mcp` 数组保存来源键、调用模式、工具选择和必需性；旧角色缺省等价于空数组，不会自动获得新权限。`POST /projects/:id/runs` 可额外传 `skillSelections: [{nodeId, source, id}]`，只作用于根图 Agent 节点且不并入 `inputs`；选择结果绑定本次运行，必需的手动技能未选择、目标不是根图 Agent 节点或绑定不存在时启动校验失败。
 
-能力库的 `POST`、`PUT` 与 `DELETE` 动作接受 `Idempotency-Key`：同一会话、路由与键在成功响应后重放返回原状态码与响应体，同一键配不同载荷返回 409 `IDEMPOTENCY_CONFLICT`；失败响应不缓存。MCP 凭据轮换后，已批准或等待中的调用在执行前发现凭据版本变化会返回 `TARGET_CHANGED` 且不发送业务请求，新请求需要重新核对与授权；管理页的敏感字段禁止字面凭据，配置响应只回显引用或脱敏状态。
+能力库能力路由的写动作（含 `PUT /skill-roots`）接受 `Idempotency-Key`：同一会话、路由与键在成功响应后重放返回原状态码与响应体，同一键配不同载荷返回 409 `IDEMPOTENCY_CONFLICT`；失败响应不缓存。MCP 凭据轮换后，已批准或等待中的调用在执行前发现凭据版本变化会返回 `TARGET_CHANGED` 且不发送业务请求，新请求需要重新核对与授权；管理页的敏感字段禁止字面凭据，配置响应只回显引用或脱敏状态。
 
-`Snapshot.capabilityState` 按实例返回 `{instanceId, slotId, role, skills, mcp}`：技能给出来源、标识、模式、摘要与是否已加载，MCP 给出服务别名、连接标识、工具显示名、加载方式与是否已加载；不含正文、资源文本、参数 Schema、凭据或原始外部响应。历史运行镜像保留同一摘要，工程目录不复制完整技能包。
+`Snapshot.capabilityState` 按实例返回 `{instanceId, slotId, role, skills, mcp}`：技能给出来源、标识、模式、摘要与是否已加载，MCP 给出服务别名、连接标识、工具显示名、加载方式与是否已加载；不含正文、资源文本、参数 Schema、凭据或原始外部响应。历史运行镜像保留同一摘要，不复制固定技能正文、资源文本、MCP 工具描述/参数 Schema，并把 MCP 调用参数与原始结果替换为摘要字段；活动运行能力如何进入核对见运行等待。
 
-管理页事件流 `GET /projects/:id/capability-events` 推送 `skills.changed`、`mcp.status`、`mcp.tools.changed` 和 `mcp.operation`，只携带资源标识、修订值、状态或操作标识；订阅后应重新获取全量快照，忽略已处理版本，断线后重新订阅。运行轨迹记录 `skill.loaded`、`skill.resource.read`、`mcp.tools.loaded`、`mcp.call.started`/`completed`/`failed`/`unknown` 的脱敏摘要，不含完整正文、参数或密钥。
+管理页事件流 `GET /projects/:id/capability-events` 推送 `skills.changed`、`mcp.status`、`mcp.tools.changed` 和 `mcp.operation`，只携带资源标识、修订值、状态或操作标识；订阅后应重新获取全量快照，忽略已处理版本，断线后重新订阅。运行轨迹记录 `skill.loaded`、`skill.load.failed`、`skill.resource.read`、`mcp.tools.loaded`、`mcp.call.started`/`completed`/`failed`/`unknown` 的脱敏摘要，事件附带实例标识、调用标识和步骤；不含完整正文、参数或密钥。MCP 调用结果未知时运行进入外部效果核对等待，操作保持 `unknown` 且不会自动重试；明确的服务业务错误按已确认结果结算。
 
 失败响应：参数、技能内容和选择错误返回 400（`INVALID_SKILL`、`INVALID_MCP_CONFIG`、`INVALID_SELECTION` 等）；来源、路径和授权拒绝返回 403（`SKILL_PATH_DENIED`、`MCP_FORBIDDEN`、`TOOL_REVOKED`）；缺失资源返回 404（`SKILL_NOT_FOUND`、`MCP_SERVER_NOT_FOUND`）；版本、摘要、引用、目标和能力变化返回 409（`VERSION_CONFLICT`、`SKILL_DIGEST_CHANGED`、`TARGET_CHANGED`、`MCP_CLEANUP_PENDING` 等）；MCP 暂不可用或等待凭据返回 503（`MCP_UNAVAILABLE`、`MCP_CREDENTIALS_MISSING`）。工具调用的领域结果通过操作结果或运行检查点返回，不能仅凭 HTTP 200/202 判定业务调用成功。
 

@@ -3,7 +3,13 @@ import type { Definition } from '@weave/tool';
 import type { Graph } from '@weave/workflow';
 import type { PromptSection } from '@weave/system-prompt';
 
-export type PromptPreviewRequest = { definition: AgentDefinition; graph?: Graph; nodeId?: string };
+export type PromptPreviewRequest = {
+  definition: AgentDefinition;
+  graph?: Graph;
+  nodeId?: string;
+  /** Optional user skill selections to preview the first request of a planned run. */
+  skillSelections?: { nodeId?: string; source: string; id: string }[];
+};
 
 export type ToolCatalogGroup = { id: string; label: string };
 
@@ -40,4 +46,6 @@ export type PromptPreview = {
   catalogRevision?: string;
   /** Approximate first-request input in tokens for the role system prompt and tools. */
   estimatedInput?: number;
+  /** Fixed skill bodies delivered on the first business request (always or selected manual). */
+  fixedSkills?: { source: string; id: string; digest: string; content: string }[];
 };

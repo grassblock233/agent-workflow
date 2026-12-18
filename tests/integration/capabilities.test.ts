@@ -620,3 +620,132 @@ test('工程运行镜像只保留能力摘要，不复制固定技能正文', as
   const view = s.snapshot(run.id);
   assert.ok(view.capabilityState?.some((entry) => entry.skills.some((skill) => skill.id === 'mirror-skill')));
 });
+
+test('运行镜像不复制 MCP 原始参数/结果与短技能正文', async (t) => {
+  const { s } = environment(t, [
+    answer(
+      '',
+      call('mcp__mock__echo', { text: 'MIRROR-MCP-RAW-ARG-123' }, 'mcp-call'),
+      call('skill', { name: 'short-skill' }, 'short-load'),
+    ),
+    answer('完成'),
+  ]);
+  t.after(() => s.close());
+  const dir = mkdtempSync(join(tmpdir(), 'weave-cap-mirror-mcp-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const project = s.projects.create({ name: '镜像 MCP 工程', path: dir });
+  const skillDir = join(dir, '.agents', 'skills', 'short-skill');
+  mkdirSync(skillDir, { recursive: true });
+  writeFileSync(
+    join(skillDir, 'SKILL.md'),
+    '---\nname: short-skill\ndescription: 短技能\n---\n\n短技能正文\n',
+  );
+  const applied = await s.capabilities.applyMcp({
+    connectionId: 'conn-mirror',
+    name: 'mock',
+    transport: { type: 'stdio', command: process.execPath, args: [fixture] },
+    toolLoading: 'on-demand',
+    enabled: false,
+  });
+  const ws = s.library.current('workspaces', project.id);
+  s.library.publish(
+    'workspaces',
+    {
+      ...ws.value,
+      mcpBindings: { mock: { connectionId: 'conn-mirror', targetDigest: applied.fingerprint } },
+      mcpGrants: { mock: { echo: 'allow' } },
+    },
+    ws.id,
+    ws.version,
+  );
+  await s.capabilities.enableMcp('conn-mirror', 1);
+  s.projects.createAgent(project.id, {
+    id: 'mirror-mcp-role',
+    value: {
+      name: '镜像 MCP 角色',
+      systemPrompt: '使用技能和外部工具。',
+      tools: [],
+      skills: [{ id: 'short-skill', source: 'project-agents', mode: 'auto', required: true }],
+      mcp: [{ serverId: 'mock', tools: ['echo'], loading: 'direct', required: true }],
+    },
+  });
+  const flow = s.projects.createWorkflow(project.id, {
+    id: 'mirror-mcp-flow',
+    value: { name: '镜像 MCP 流程', graph: workflow('mirror-mcp-role') },
+  });
+  const run = s.startProject(project.id, {
+    workflowId: flow.id,
+    inputs: { task: '调用外部工具' },
+  });
+  await s.idle();
+  const view = s.snapshot(run.id);
+  assert.equal(view.status, 'completed', view.reason);
+  const raw = readFileSync(join(dir, '.weave', 'runs', run.id + '.json'), 'utf8');
+  assert.doesNotMatch(raw, /MIRROR-MCP-RAW-ARG-123/);
+  assert.doesNotMatch(raw, /短技能正文/);
+  assert.match(raw, /mcp__mock__echo/);
+  assert.match(raw, /short-skill/);
+});
+
+test('MCP 调用结果未知时进入外部效果核对而不是可重试错误', async (t) => {
+  const { s, workspaceId } = environment(t, [
+    answer('', call('mcp__mock__load_tools', { tools: ['mcp__mock__echo'] }, 'load')),
+    answer('', call('mcp__mock__echo', { text: 'lost-response' }, 'echo-unknown')),
+  ]);
+  t.after(() => s.close());
+  const applied = await s.capabilities.applyMcp({
+    connectionId: 'conn-unknown',
+    name: 'mock',
+    transport: {
+      type: 'stdio',
+      command: process.execPath,
+      args: [fixture],
+      env: { MCP_MOCK_PROFILE: 'drop-after-call' },
+    },
+    toolLoading: 'on-demand',
+    toolCallTimeoutMs: 500,
+    enabled: false,
+  });
+  const ws = s.library.current('workspaces', workspaceId);
+  s.library.publish(
+    'workspaces',
+    {
+      ...ws.value,
+      mcpBindings: { mock: { connectionId: 'conn-unknown', targetDigest: applied.fingerprint } },
+      mcpGrants: { mock: { echo: 'allow' } },
+    },
+    ws.id,
+    ws.version,
+  );
+  await s.capabilities.enableMcp('conn-unknown', 1);
+  const templateId = s.library.publish('agent-templates', {
+    name: '未知结果角色',
+    systemPrompt: '调用外部工具。',
+    tools: [],
+    mcp: [{ serverId: 'mock', tools: ['echo'], loading: 'on-demand', required: true }],
+  }).id;
+  const workflowId = s.library.publish('workflows', { name: '未知结果流程', graph: workflow(templateId) }).id;
+  const id = s.start({ workspaceId, workflowId, inputs: { task: '调用丢失响应的工具' } }).id;
+  await s.idle();
+  const view = s.snapshot(id);
+  assert.equal(view.status, 'waiting', view.reason);
+  const operation = view.operations.find((item) => item.kind === 'mcp');
+  assert.ok(operation);
+  assert.equal(operation.status, 'unknown');
+  assert.ok(
+    view.interactions.some(
+      (item) => item.status === 'Pending' && item.kind === 'reconciliation',
+    ),
+  );
+  const job = s.load(id) as unknown as {
+    operations: Record<string, { evidence?: unknown }>;
+    agents: Record<string, { invocations: { requests: { batch?: { entries: any[] } }[] }[] }>;
+  };
+  assert.equal(job.operations[operation.id]?.evidence, undefined);
+  const entry = Object.values(job.agents)
+    .flatMap((agent) => agent.invocations)
+    .flatMap((invocation) => invocation.requests)
+    .flatMap((request) => request.batch?.entries ?? [])
+    .find((item) => item.call?.name === 'mcp__mock__echo');
+  assert.equal(entry?.result?.wait?.kind, 'reconciliation');
+});

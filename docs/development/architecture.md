@@ -105,7 +105,7 @@ flowchart TD
 | --- | --- | --- |
 | [client](../../packages/client/README.md) | 欢迎页、工程外壳、画布、群聊、审批、交付，以及桌面导航适配器与标题栏外壳 | 以 `import type` 引用 `@weave/contracts`，从 `@weave/workflow/graph` 复用纯图校验；不依赖 Electron |
 | [contracts](../../packages/contracts/README.md) | 客户端、Core 与拆出包共用的公开请求、响应和视图类型 | 只引用 workflow、agent-node、system-prompt、tool、llm-api 的类型 |
-| [core](../../packages/core/README.md) | 应用服务、工程与运行协调、事务调度、宿主适配器与事件源 | projects、runtime、delivery、dao、workflow、workflow-modules、contracts、agent-node、tool、tool-file、llm-api、log |
+| [core](../../packages/core/README.md) | 应用服务、工程与运行协调、事务调度、宿主适配器、能力装配与事件源 | projects、runtime、delivery、dao、workflow、workflow-modules、contracts、agent-node、tool、tool-file、llm-api、log、skill、skill-filesystem、tool-skill、mcp-client、mcp-manager |
 | [delivery](../../packages/delivery/README.md) | 受审 Git 结果核验、受审文件与差异读取、文档登记与导出 | contracts、dao、tool-file、workflow-modules |
 | [http](../../packages/http/README.md) | Express 应用、会话与来源校验、REST 路由、桌面只读定位查询、SSE 编码与背压 | core |
 | [projects](../../packages/projects/README.md) | 工程生命周期、跨进程工程锁、目录迁移、`.weave/` 资源与运行镜像、资源库、模板与本机状态 | contracts、dao、workflow、agent-node |
@@ -121,10 +121,17 @@ flowchart TD
 | [tool-shell](../../packages/tool-shell/README.md) | 本机命令和进程管理 | tool |
 | [tool-ask-user](../../packages/tool-ask-user/README.md) | 业务提问和答案结算 | tool |
 | [tool-agent-manage](../../packages/tool-agent-manage/README.md) | 宿主可注入的角色管理与成员管理操作 | tool |
+| [skill](../../packages/skill/README.md) | 技能来源、候选、目录与绑定解析 | 无 |
+| [skill-filesystem](../../packages/skill-filesystem/README.md) | 受限目录扫描、安全 YAML、确定性快照、监听与受管写入 | skill、yaml |
+| [tool-skill](../../packages/tool-skill/README.md) | 按实例绑定的技能加载与资源读取工具 | skill、tool |
+| [mcp-client](../../packages/mcp-client/README.md) | MCP stdio 与 Streamable HTTP 连接、目录发现、调用与结果转换 | 官方 MCP SDK |
+| [mcp-manager](../../packages/mcp-manager/README.md) | 版本化 MCP 配置、凭据解析、连接用途、重连与清理阻塞 | mcp-client |
 | [dao](../../packages/dao/README.md) | SQLite 事务、回执和检查点 | 无 |
 | [log](../../packages/log/README.md) | 轨迹、脱敏与诊断 | 无 |
 
 通用工具包定义调用与等待。具体工具通过工厂接收宿主能力。议题、任务草稿等操作依赖业务状态，由所属模块提供。讨论主持人使用模块内的 `create_participant`，默认工具目录不挂载角色管理包；声明 `agentManage` 的 Agent 在正式运行的成员管理作用域内由 Runtime 绑定 `agentTeam`，声明 `graphEdit` 的 Agent 绑定图编辑工具。
+
+技能与 MCP 由 [Core 的能力适配器](../../packages/core/src/capabilities.ts) 装配：技能目录来自 `skill-filesystem`，按实例加载通过 `tool-skill`，MCP 连接通过 `mcp-client` 与 `mcp-manager`。Core 以 `CapabilityHost` 窄接口把准备、工具、可见性、策略与释放交给 Runtime，不把连接、凭据或文件系统带进 Runtime。角色文件只保存逻辑绑定，本机服务配置与凭据留在本机状态，工程工作区保存绑定与授权；运行开始时固定能力快照，实例状态保存已加载集合。设计取舍见[能力包与运行时](../../.agents/notes/implemented/architecture/2026-12-19-capability-packages-and-runtime.md)与[能力授权与恢复](../../.agents/notes/implemented/architecture/2026-12-19-capability-authorization-and-recovery.md)。
 
 ## 5. 跨包问题从哪里查
 

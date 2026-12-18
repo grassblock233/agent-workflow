@@ -40,6 +40,8 @@ export type RerunPlanDeps = {
   workflowVersion(projectId: string, workflowId: string): number;
   describe(catalog: Catalog): Describe;
   records?: Record<string, (v: unknown) => boolean>;
+  /** MCP tool names whose presence, definition or loading mode differ from the original run. */
+  mcpTools?(projectId: string, job: Job): string[];
 };
 
 export type RerunPreviewDeps = RerunPlanDeps & {
@@ -304,6 +306,8 @@ export function planRerun(
       if ((beforeGrants.get(key) ?? 'deny') !== (afterGrants.get(key) ?? 'deny'))
         mcpGrantChanges.add(key);
     if (mcpGrantChanges.size) changes.mcpGrants = [...mcpGrantChanges].sort();
+    const mcpToolChanges = deps.mcpTools?.(projectId, job) ?? [];
+    if (mcpToolChanges.length) changes.mcpTools = [...new Set(mcpToolChanges)].sort();
     const grantChanges = new Set<string>();
     for (const key of new Set([
       ...Object.keys(originalWorkspace.grants),

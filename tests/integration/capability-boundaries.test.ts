@@ -1154,3 +1154,56 @@ test('加载超大 MCP Schema 超出模型预算返回 TOOL_BUDGET_EXCEEDED 且�
   assert.ok(!requested.includes('mcp__mock__huge'));
   assert.deepEqual(counterLines(mcp.counter), []);
 });
+
+test('重跑预览报告 MCP 工具目标或定义变化', async (t) => {
+  const { s } = environment(t, [
+    answer('', call('mcp__mock__echo', { text: 'before' }, 'call')),
+    answer('完成'),
+  ]);
+  t.after(() => s.close());
+  const dir = mkdtempSync(join(tmpdir(), 'weave-capability-rerun-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const project = s.projects.create({ name: 'MCP 重跑工程', path: dir });
+  const mcp = await setupMcp(t, s, project.id, {
+    toolLoading: 'on-demand',
+    grant: { mock: { echo: 'allow' } },
+  });
+  s.projects.createAgent(project.id, {
+    id: 'mcp-rerun-role',
+    value: {
+      name: 'MCP 重跑角色',
+      systemPrompt: '调用外部工具。',
+      tools: [],
+      mcp: [{ serverId: 'mock', tools: ['echo'], loading: 'on-demand', required: true }],
+    },
+  });
+  const flow = s.projects.createWorkflow(project.id, {
+    id: 'mcp-rerun-flow',
+    value: { name: 'MCP 重跑流程', graph: workflow('mcp-rerun-role') },
+  });
+  const run = s.startProject(project.id, {
+    workflowId: flow.id,
+    inputs: { task: '调用外部工具' },
+  });
+  await s.idle();
+  const view = s.snapshot(run.runId);
+  assert.equal(view.status, 'completed', view.reason);
+  const slot = view.graph.slots.find((entry) => entry.node === 'agent');
+  assert.ok(slot);
+  const config = s.capabilities.mcpConfig(mcp.connectionId)!;
+  const { version: _version, ...value } = config;
+  await s.capabilities.applyMcp(
+    {
+      ...value,
+      transport: {
+        type: 'stdio',
+        command: process.execPath,
+        args: [counterFixture],
+        env: { MCP_COUNTER: mcp.counter, MCP_CHANGED: '1' },
+      },
+    },
+    config.version,
+  );
+  const preview = s.rerunPreview(project.id, run.runId, { slotId: slot.id });
+  assert.ok(preview.changes.mcpTools?.includes('mock/echo'), JSON.stringify(preview.changes));
+});

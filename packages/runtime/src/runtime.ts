@@ -3,6 +3,7 @@ import { readFileSync, realpathSync } from 'node:fs';
 import {
   advance,
   cancel,
+  capabilityEscalation,
   createInstance,
   dispose,
   enqueue,
@@ -873,6 +874,8 @@ export class Runtime {
         for (const tool of [...(after.tools ?? []), ...(after.optionalTools ?? [])])
           if (WRITE_SHELL_TOOLS.includes(tool) && !allowed.has(tool))
             throw Error('CAPABILITY_ESCALATION ' + tool);
+        const capability = capabilityEscalation(after, editor);
+        if (capability) throw Error('CAPABILITY_ESCALATION ' + capability);
       }
     };
     for (const raw of operations.addNodes ?? []) {
@@ -1152,7 +1155,9 @@ export class Runtime {
                 : entry.result.code === 'SPAWN_FAILED' ||
                     (op.kind === 'mcp' && entry.result.code === 'MCP_NOT_SENT')
                   ? 'absent'
-                  : 'partial';
+                  : op.kind === 'mcp' && entry.result.code === 'MCP_TOOL_ERROR'
+                    ? 'confirmed'
+                    : 'partial';
             if (
               op.kind === 'shell' &&
               op.intent.background &&

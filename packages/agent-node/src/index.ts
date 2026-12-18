@@ -205,6 +205,34 @@ function validField(field: unknown): field is Record<string, unknown> {
 function validType(type: unknown): type is string {
   return typeof type === 'string' && (agentFieldTypes as readonly string[]).includes(type);
 }
+/**
+ * Returns the first capability binding in `child` that is not covered by the manager's
+ * bindings. Callers use this to enforce delegation and graph-edit upper bounds.
+ */
+export function capabilityEscalation(
+  child: AgentDefinition,
+  manager: AgentDefinition,
+): string | undefined {
+  const managerSkills = new Set(
+    (manager.skills ?? []).map((skill) => skill.source + '/' + skill.id),
+  );
+  for (const skill of child.skills ?? []) {
+    const key = skill.source + '/' + skill.id;
+    if (!managerSkills.has(key)) return 'skill ' + key;
+  }
+  const managerMcp = new Map(
+    (manager.mcp ?? []).map((binding) => [binding.serverId, new Set(binding.tools)]),
+  );
+  for (const binding of child.mcp ?? []) {
+    const allowed = managerMcp.get(binding.serverId);
+    if (!allowed) return 'mcp ' + binding.serverId;
+    for (const tool of binding.tools) {
+      if (!allowed.has(tool)) return 'mcp ' + binding.serverId + '/' + tool;
+    }
+  }
+  return undefined;
+}
+
 export function validateAgentDefinition(def: AgentDefinition) {
   if (!def || typeof def !== 'object' || Array.isArray(def)) throw Error('INVALID_AGENT');
   if (
