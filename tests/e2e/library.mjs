@@ -95,21 +95,35 @@ try {
 
   await nav('工具库').click();
   await page.getByRole('heading', { name: '工具库', exact: true }).waitFor();
-  await page.getByRole('heading', { name: '基础提示词', exact: true }).waitFor();
-  await page.getByRole('searchbox', { name: '搜索工具' }).fill('memory_');
-  await page.getByRole('button', { name: 'memory_read', exact: true }).click();
-  await page.getByRole('heading', { name: 'memory_read', exact: true }).waitFor();
-  await page.getByText('画布连线授予只读或读写权限。', { exact: true }).waitFor();
-  await page.getByRole('button', { name: 'memory_write', exact: true }).click();
-  await page.getByRole('heading', { name: 'memory_write', exact: true }).waitFor();
-
-  await page.getByRole('searchbox', { name: '搜索工具' }).fill('xyznotfound');
-  await page.getByRole('status').getByText('没有匹配的工具').waitFor();
-  assert.equal(await page.getByRole('heading', { name: 'memory_write', exact: true }).count(), 0);
-  await page.getByRole('button', { name: '清除搜索' }).click();
-  await page.getByRole('heading', { name: 'memory_write', exact: true }).waitFor();
-  await page.getByRole('searchbox', { name: '搜索工具' }).fill('memory_read');
-  await page.getByRole('heading', { name: 'memory_read', exact: true }).waitFor();
+  const search = page.getByRole('searchbox', { name: '搜索工具' });
+  const groups = page.getByRole('combobox', { name: '工具分组' });
+  await button('查看详情 read_file').waitFor();
+  assert.equal(await page.getByText('基础提示词', { exact: true }).count(), 0);
+  await groups.selectOption('memory');
+  assert.equal(await button('查看详情 read_file').count(), 0);
+  await search.fill('MEMORY_');
+  for (const name of ['memory_read', 'memory_write']) {
+    const opener = button('查看详情 ' + name);
+    await opener.click();
+    const details = page.getByRole('dialog', { name, exact: true });
+    await details.getByRole('heading', { name: '参数', exact: true }).waitFor();
+    await details.getByRole('heading', { name: '单工具指导示例' }).waitFor();
+    assert.deepEqual(await details.getByRole('button').allTextContents(), ['关闭']);
+    if (name === 'memory_read') {
+      await details.getByText('画布连线授予只读或读写权限。', { exact: true }).waitFor();
+      await page.keyboard.press('Escape');
+    } else {
+      await details.getByRole('button', { name: '关闭' }).click();
+    }
+    await details.waitFor({ state: 'detached' });
+    assert.ok(await opener.evaluate((el) => el === document.activeElement));
+  }
+  await search.fill('xyznotfound');
+  await page.getByText('没有匹配的工具').waitFor();
+  assert.equal(await button('查看详情 memory_write').count(), 0);
+  await button('清除筛选').click();
+  await button('查看详情 read_file').waitFor();
+  assert.equal(await search.inputValue(), '');
 
   // Agent 节点库：把工程角色发布为全局，再从另一个工程复制到工程。
   await nav('Agent 节点库').click();
