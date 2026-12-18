@@ -23,10 +23,7 @@ Linux 和 MacOS 环境请参考 [nodejs.org](https://nodejs.org/zh-cn/download)�
 
 ## 编写代码时
 
-AI Agent 应当会自动将 `AGENTS.md` 自动注入上下文，该文档会指导 Agent 去读取相关的 SKILL 、指导 Agent 编写和维护相关的文档
-
-> [!NOTE]
-> 文档应当是在编码的过程中形成的，而不是后面补写的
+从[文档总览](docs/README.md)找到改动涉及的主题，按[文档同步流程](docs/AGENTS.md#随代码同步)随代码更新对应说明。
 
 ## 提交代码前
 

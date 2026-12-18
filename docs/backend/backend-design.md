@@ -1,16 +1,14 @@
 # 本机运行服务
 
-本文界定进程、包依赖和数据所有权。命令参数见[接口参考](api.md)，运行方式见[服务入口](../../apps/server/README.md)。
+本文界定进程职责、服务组装和数据所有权。命令参数见[接口参考](api.md)，运行方式见[服务入口](../../apps/server/README.md)。
 
 ## 1. 组装
 
-两个应用与十四个私有包按[工程结构](../development/architecture.md#4-包分工与源码依赖)分工。Web 挂载 Client，Client 仅从 `@weave/core/public` 导入类型。Server 载入配置、启动 Core、监听回环地址并负责关闭。工作流引擎仅处理定义、依赖、调用与输出，不导入业务处理器。
+Server 载入配置、启动 Core、监听回环地址并负责关闭。应用与包的依赖关系见[架构与包分工](../development/architecture.md#4-包分工与源码依赖)。
 
 Core 为 [Agent](../../packages/agent-node/README.md) 和独立工具节点注入文件、Shell、业务提问工厂。通用执行器管理注册、批次和恢复，不依赖具体工具包。
 
-业务模块按调用提供协作工具。讨论主持人通过 `create_participant` 在当前讨论范围内邀请角色。[角色管理工具包](../../packages/tool-agent-manage/README.md)另提供可注入的创建、停止、回收操作，默认工具目录不公开这三项能力。
-
-[工作区检查](../../scripts/check-boundaries.mjs)限制源码依赖、禁止跨包源码路径、检查导出与 README。每个包提供独立入口。
+业务模块按调用提供协作工具。主持讨论与成员管理的工具来源见[包分工](../development/architecture.md#4-包分工与源码依赖)。
 
 ## 2. 状态归属
 

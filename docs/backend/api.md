@@ -94,9 +94,9 @@
 
 资源库接口 `GET /projects/:id/library/agents` 和 `/modules` 合并工程、用户全局与内置资源，返回作用域、版本和引用位置。`import` 把内置/全局角色复制到工程，`publish` 把工程角色发布为全局或追加版本；`id`、名称与版本冲突分别返回 `AGENT_EXISTS`、`NAME_CONFLICT`、`GLOBAL_EXISTS`、`VERSION_CONFLICT` 或 `BUILTIN_READ_ONLY`。删除被引用工程角色返回 `AGENT_REFERENCED`，带 `replacementId` 时重写受影响工作流后再删除。`ProjectInfo.missing` 每次读取重新计算角色、模型、凭据、模块和模型工具能力问题；依赖缺失允许保存为草稿，启动运行前严格校验。
 
-`GET /projects/:id/library/agents` 的每个条目还带 `value`，为当前版本的 `AgentDefinition`，供编辑器与试运行使用。工程角色定义新增 `inputs`、`outputs`、`contexts`、`agentManage` 和 `graphEdit`；`POST /projects/:id/agents` 与 `PUT /projects/:id/agents/:id` 校验并保存这些字段。Agent 节点端口由角色定义推导，输入/输出的必填、默认值和保留名规则见 [Core Agent 段落](../../packages/core/README.md#agent-定义节点端口与试运行)。
+`GET /projects/:id/library/agents` 的每个条目还带 `value`，为当前版本的 `AgentDefinition`，供编辑器与试运行使用。工程角色定义支持 `inputs`、`outputs`、`contexts`、`agentManage` 和 `graphEdit`；`POST /projects/:id/agents` 与 `PUT /projects/:id/agents/:id` 校验并保存这些字段。Agent 节点端口由角色定义推导，输入/输出的必填、默认值和保留名规则见 [Core Agent 段落](../../packages/core/README.md#agent-定义节点端口与试运行)。
 
-`agentManage` 与 `graphEdit` 只在正式运行的成员管理或图编辑作用域中绑定工具，试运行不绑定。成员管理工具为 `list_agents`、`create_agent`、`assign_agent`、`collect_agent`、`stop_agent`、`remove_agent`；图编辑工具为 `read_graph` 与 `edit_graph`。授权、上限、嵌套深度、模型与工具限制及错误码见 [Core 成员管理](../../packages/core/README.md#成员管理动态执行与图编辑)与[运行时图编辑决策](../../.agents/notes/implemented/feature/2026-12-17-runtime-graph-editing.md)。
+成员管理和图编辑的工具列表、作用域、试运行限制及错误码见 [Core 成员管理](../../packages/core/README.md#成员管理动态执行与图编辑)。图编辑的设计取舍见[运行时图编辑决策](../../.agents/notes/implemented/feature/2026-12-17-runtime-graph-editing.md)。
 
 `POST /projects/:id/agents/test` 接收 `{definition?, agentId?, version?, inputs?}`，优先使用未保存的 `definition`，否则读取工程或本机/内置角色。响应包含 `ok`、`status`、`text`、`outputs`、`missing`、`errors`、`input`、`tools`、`replies`、`steps`、`model` 和 `agent`。试运行使用独立实例，不产生项目运行记录；缺少凭据或引用不到资源时返回错误码；需要审批或用户回答的调用不会等待。模型未指定时依次取工程默认模型和本机默认模型。
 

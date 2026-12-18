@@ -86,7 +86,7 @@ flowchart TD
 
 ## 4. 包分工与源码依赖
 
-工程使用 TypeScript 严格模式、ESM 和 npm workspaces，两个应用与十四个私有包共用根锁文件。§1 的箭头表示运行时调用。源码依赖由[边界检查](../../scripts/check-boundaries.mjs)约束，跨包从公开入口导入。Web 只引用 Client，Server 只引用 Core。
+工程使用 TypeScript 严格模式、ESM 和 npm workspaces，两个应用与十四个私有包共用根锁文件。§1 的箭头表示运行时调用。跨包从公开入口导入。Web 只引用 Client，Server 只引用 Core。
 
 | 包 | 维护的能力 | 可引用的项目包 |
 | --- | --- | --- |
@@ -118,6 +118,6 @@ flowchart TD
 
 ## 6. 工程目录与运行入口
 
-工作台以工程目录组织工作流。`.weave/` 是工程清单、当前工作流与版本化角色、运行镜像的持久来源；本机 SQLite 保存目录授权、供应商模型和实时运行。启动工程运行时，[Core](../../packages/core/README.md#工程目录与工程-api) 把本机资源与工程文件合并成运行专用目录，交给同一套图引擎、Agent 和工具运行时。工程标识同时是本机工作区记录 ID，因此目录授权和"应用到当前分支"等宿主检查沿用原机制。
+工作台以工程目录组织工作流。`.weave/` 是工程清单、当前工作流与版本化角色、运行镜像的持久来源；本机 SQLite 保存目录授权、供应商模型和实时运行。启动工程运行时，[Core](../../packages/core/README.md#工程目录与工程-api) 把本机资源与工程文件合并成运行专用目录，交给同一套图引擎、Agent 和工具运行时。工程标识同时是本机工作区记录 ID，目录授权和“应用到当前分支”均按该标识检查工作区。设计取舍见[工程目录决策](../../.agents/notes/implemented/architecture/2026-12-17-project-directory-model.md)。
 
 工程创建、目录迁移、复制件检测与缺失依赖检查由 Core 的 `Projects` 负责，操作说明见[工程与欢迎页](../guides/projects.md)，界面见[工程工作台](../guides/workbench.md)。运行操作见[运行与交付](../guides/run-and-deliver.md)。
