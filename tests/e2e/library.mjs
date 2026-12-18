@@ -1,6 +1,6 @@
 import { chromium } from 'playwright';
 import { once } from 'node:events';
-import { mkdtemp, rm, mkdir, access, readFile } from 'node:fs/promises';
+import { mkdtemp, rm, mkdir, access } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { spawn } from 'node:child_process';
@@ -10,10 +10,8 @@ import assert from 'node:assert/strict';
 
 const tmp = await mkdtemp(join(tmpdir(), 'Weave 资源库 '));
 const src = join(tmp, 'proj-src');
-const moved = join(tmp, 'proj-moved');
 const second = join(tmp, 'proj-b');
 await mkdir(src, { recursive: true });
-await mkdir(moved, { recursive: true });
 await mkdir(second, { recursive: true });
 const listener = createServer().listen(0, '127.0.0.1');
 await once(listener, 'listening');
@@ -201,7 +199,7 @@ try {
   await moduleDialog.waitFor({ state: 'detached' });
   await page.emulateMedia({ reducedMotion: 'no-preference' });
 
-  // 工程设置：展示缺失依赖、重新检查，迁移目录并核对源/目标与保留副本。
+  // 工程设置保留依赖检查和授权，不再提供目录迁移入口。
   await nav('工程设置').click();
   await page.getByRole('heading', { name: '工程设置' }).waitFor();
   const settingsText = await page.locator('.lib-page').innerText();
@@ -209,26 +207,12 @@ try {
   assert.match(settingsText, /凭据/);
   await page.getByRole('button', { name: /重新检查/ }).click();
   await page.getByText(/重新检查完成/).waitFor();
-  await page.getByRole('button', { name: '选择新目录', exact: true }).click();
-  const moveDialog = page.getByRole('dialog', { name: '选择新的工程目录' });
-  await moveDialog.waitFor();
-  await moveDialog.getByRole('button', { name: 'proj-moved', exact: true }).click();
-  await moveDialog.getByRole('button', { name: '预检此目录', exact: true }).click();
-  await moveDialog.waitFor({ state: 'detached' });
-  const preview = page.locator('.lib-move');
-  await preview.waitFor();
-  const previewText = await preview.innerText();
-  assert.match(previewText, /原位置/);
-  assert.match(previewText, /需要重新授权/);
-  await preview.getByRole('button', { name: '确认迁移到新目录', exact: true }).click();
-  await page.getByText(/工程已迁移到/).waitFor();
-  await access(join(moved, '.weave', 'project.json'));
-  await access(join(second, '.weave.bak', 'project.json'));
-  await assert.rejects(access(join(second, '.weave', 'project.json')));
-  assert.match(await page.locator('.lib-page').innerText(), /proj-moved/);
+  assert.doesNotMatch(settingsText, /更改工程目录|选择新目录/);
+  await page.getByRole('heading', { name: '工具与授权' }).waitFor();
+  await access(join(second, '.weave', 'project.json'));
 
   assert.deepEqual(errors, []);
-  console.log('模型库、Agent 节点库、工具库、模块库、工程设置与目录迁移浏览器验收通过');
+  console.log('模型库、Agent 节点库、工具库、模块库与工程设置浏览器验收通过');
 } finally {
   await browser?.close();
   child.kill('SIGTERM');

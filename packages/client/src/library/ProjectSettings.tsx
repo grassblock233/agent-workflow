@@ -1,13 +1,11 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
-import type { Catalog, MovePreview, ProjectInfo } from '@weave/core/public';
+import type { Catalog, ProjectInfo } from '@weave/core/public';
 import { request } from '../api/index';
 import { projects } from '../api/projects';
 import Icon from '../primitives/Icon';
-import DirectoryDialog from '../projects/DirectoryDialog';
 import {
   cleanErrorMessage,
   describeProjectError,
-  errorCode,
   formatDateTime,
   missingDependencyText,
   missingKindLabel,
@@ -61,11 +59,6 @@ export default function ProjectSettings({
   const [recheckBusy, setRecheckBusy] = useState(false);
   const [recheckNotice, setRecheckNotice] = useState('');
   const [recheckError, setRecheckError] = useState('');
-  const [directoryOpen, setDirectoryOpen] = useState(false);
-  const [preview, setPreview] = useState<MovePreview>();
-  const [moveBusy, setMoveBusy] = useState(false);
-  const [moveNotice, setMoveNotice] = useState('');
-  const [moveError, setMoveError] = useState('');
   const workspace = catalog?.workspaces.find((row) => row.id === projectId);
   const [grants, setGrants] = useState<Record<string, string>>(() => ({
     ...(workspace?.value.grants ?? {}),
@@ -173,39 +166,6 @@ export default function ProjectSettings({
     }
   }
 
-  async function moveDirectory() {
-    if (!preview || moveBusy) return;
-    if (preview.target || preview.activeRuns > 0) return;
-    setMoveBusy(true);
-    setMoveError('');
-    setMoveNotice('');
-    try {
-      const updated = await projects.move(projectId, {
-        path: preview.to,
-        expectedVersion: project.workspaceVersion,
-      });
-      onProjectUpdate(updated);
-      setMoveNotice('工程已迁移到 ' + updated.path + '；源目录的 .weave 已改名为 .weave.bak 保留。');
-      setPreview(undefined);
-      await Promise.resolve(onReloadResources()).catch(() => undefined);
-    } catch (failure) {
-      const text = describeProjectError(failure, 'move');
-      if (errorCode(failure) === 'VERSION_CONFLICT') {
-        setMoveError(text + ' 已重新读取工程，请重新预检后再迁移。');
-        setPreview(undefined);
-        try {
-          await onReloadProject();
-        } catch {
-          // The migration error is already visible; project refresh can be retried.
-        }
-      } else {
-        setMoveError(text);
-      }
-    } finally {
-      setMoveBusy(false);
-    }
-  }
-
   const template = project.template
     ? `${project.template.name}（${project.template.id} · v${project.template.version}）`
     : '未使用模板（空白工程）';
@@ -238,7 +198,7 @@ export default function ProjectSettings({
           <p className="lib-eyebrow">工程</p>
           <h1>工程设置</h1>
           <p>
-            查看工程名称、路径、模板来源与默认模型；检查缺失依赖、调整工具授权、重命名工程或迁移工程目录。
+            查看工程路径、保存状态和模板来源，设置默认模型，重命名工程，检查缺失依赖或调整工具授权。
           </p>
         </div>
       </header>
@@ -481,131 +441,6 @@ export default function ProjectSettings({
           </form>
         )}
       </section>
-
-      <section className="lib-card">
-        <header className="lib-card-head">
-          <div>
-            <h2>更改工程目录</h2>
-            <p>
-              迁移会复制 .weave/ 到新目录、校验后把源目录的 .weave 改名为 .weave.bak
-              保留，源目录业务文件保持不动；工具授权需要在新目录重新确认。
-            </p>
-          </div>
-          <button
-            ref={dirTrigger}
-            type="button"
-            className="proj-btn"
-            disabled={moveBusy}
-            onClick={() => {
-              setMoveError('');
-              setMoveNotice('');
-              setPreview(undefined);
-              setDirectoryOpen(true);
-            }}
-          >
-            <Icon name="folder2" size={14} /> 选择新目录
-          </button>
-        </header>
-        {moveNotice && (
-          <p className="proj-notice" role="status">
-            <Icon name="check-lg" size={13} /> {moveNotice}
-          </p>
-        )}
-        {moveError && (
-          <p className="proj-alert" role="alert">
-            {moveError}
-          </p>
-        )}
-        {!preview && (
-          <p className="proj-hint">
-            当前路径：<code>{project.path}</code>
-            。选择新目录后会先展示迁移预览，确认前不会写入或移动任何文件。
-          </p>
-        )}
-        {preview && (
-          <div className="lib-move">
-            <dl className="lib-kv">
-              <div>
-                <dt>原位置</dt>
-                <dd>
-                  <code>{preview.from}</code>
-                </dd>
-              </div>
-              <div>
-                <dt>新位置</dt>
-                <dd>
-                  <code>{preview.to}</code>
-                </dd>
-              </div>
-              <div>
-                <dt>将复制的内容</dt>
-                <dd>{preview.contents.join('、') || '（空）'}</dd>
-              </div>
-              <div>
-                <dt>保留内容</dt>
-                <dd>
-                  <ul className="lib-inline-list">
-                    {preview.kept.map((item) => (
-                      <li key={item}>{item}</li>
-                    ))}
-                  </ul>
-                </dd>
-              </div>
-              <div>
-                <dt>需要重新授权</dt>
-                <dd>{preview.requiresReauth.join('、') || '无'}</dd>
-              </div>
-            </dl>
-            {preview.target && (
-              <p className="proj-alert" role="alert">
-                目标目录已有工程“{preview.target.name}”（{preview.target.projectId}
-                ），不能在此迁移；请选择其他目录。
-              </p>
-            )}
-            {preview.activeRuns > 0 && (
-              <p className="proj-alert" role="alert">
-                当前还有 {preview.activeRuns} 个运行中的任务，完成或取消后才能迁移。
-              </p>
-            )}
-            <div className="lib-move-actions">
-              <button
-                type="button"
-                className="proj-btn"
-                disabled={moveBusy}
-                onClick={() => setPreview(undefined)}
-              >
-                取消
-              </button>
-              <button
-                type="button"
-                className="proj-btn primary"
-                disabled={moveBusy || !!preview.target || preview.activeRuns > 0}
-                onClick={() => void moveDirectory()}
-              >
-                <Icon name="folder2" size={14} /> {moveBusy ? '正在迁移…' : '确认迁移到新目录'}
-              </button>
-            </div>
-          </div>
-        )}
-      </section>
-
-      {directoryOpen && (
-        <DirectoryDialog
-          trigger={dirTrigger}
-          title="选择新的工程目录"
-          description="浏览并选择目标文件夹。确认后会先展示迁移预览；选择不会立即移动工程。"
-          confirmLabel="预检此目录"
-          confirmingLabel="正在生成迁移预览…"
-          explainError={(error) => describeProjectError(error, 'move')}
-          onClose={() => setDirectoryOpen(false)}
-          onSelect={async (path, signal) => {
-            const result = await projects.movePreview(projectId, path, signal);
-            setPreview(result);
-            setMoveNotice('');
-            setMoveError('');
-          }}
-        />
-      )}
     </div>
   );
 }

@@ -15,7 +15,7 @@ Status: implemented
 - 删除工程角色前先检查引用；没有替换角色时返回 `AGENT_REFERENCED` 并列出位置，带 `replacementId` 时为每个受影响工作流发布新版本并把引用改到替换角色，再删除原角色。替换为工程角色时写入当前版本，替换为全局/内置角色时去掉固定版本。工作流改写不做草稿校验以免阻塞修复。
 - 模型和供应商保存在本机；工程只保存默认模型 ID。凭据保存在本机状态目录，权限 0600，不进入工程文件、资源导出、运行记录或错误详情。`POST /providers/:id/test` 发送一次 `ping` 最小请求，缺凭据时返回 `requestSent:false` 且不调用客户端；失败按 `AUTH_FAILED`、`MODEL_OR_ADDRESS_NOT_FOUND`、`ADDRESS_UNREACHABLE`、`CAPABILITY_MISMATCH` 与 `PROVIDER_ERROR` 分类，响应只带固定中文说明。
 - `ProjectInfo.missing` 每次读取都检查工作流和模块表单引用的角色、模块、模型、凭据以及模型工具能力。缺失依赖不阻止打开、编辑或保存草稿；保存时对依赖类错误容错，启动运行前严格校验，错误定位到节点路径。界面的工程设置、Agent 节点库和模块库提供重新检查与修复入口。
-- 工作台的模型库、Agent 节点库、模块库和工程设置页面分别承担连接测试、复制/发布/删除替换、模块图编辑/版本与引用、缺失依赖/迁移入口；连接测试前后明确是否发送请求。模块库的编辑、封装与调用见[模块与调用](../feature/2026-12-17-modules-and-workflow-calls.md)。
+- 工作台的模型库、Agent 节点库、模块库和工程设置页面分别承担连接测试、复制/发布/删除替换、模块图编辑/版本与引用、缺失依赖/工具授权；连接测试前后明确是否发送请求。模块库的编辑、封装与调用见[模块与调用](../feature/2026-12-17-modules-and-workflow-calls.md)。
 
 ## Alternatives considered
 
@@ -32,4 +32,4 @@ Status: implemented
 
 ## Testing
 
-[库测试](../../../../packages/core/tests/library.test.ts)覆盖合并、作用域与版本、复制/发布冲突、引用与替换删除、模块列表、缺失修复、模型工具能力和连接测试分类；[HTTP 集成测试](../../../../tests/integration/library.test.ts)覆盖库路由、真实本地假 HTTP 供应商和密钥不泄露；[浏览器资源库用例](../../../../tests/e2e/library.mjs)覆盖模型连接测试缺凭据、角色发布与复制、模块库、缺失依赖和目录迁移。
+[库测试](../../../../packages/core/tests/library.test.ts)覆盖合并、作用域与版本、复制/发布冲突、引用与替换删除、模块列表、缺失修复、模型工具能力和连接测试分类；[HTTP 集成测试](../../../../tests/integration/library.test.ts)覆盖库路由、真实本地假 HTTP 供应商和密钥不泄露；[浏览器资源库用例](../../../../tests/e2e/library.mjs)覆盖模型连接测试缺凭据、角色发布与复制、模块库、缺失依赖和工程授权入口。
