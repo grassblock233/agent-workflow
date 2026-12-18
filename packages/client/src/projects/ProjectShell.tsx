@@ -15,6 +15,7 @@ import BottomPanel, { bottomTabs, type BottomTab } from './BottomPanel';
 import ModelLibrary from '../library/ModelLibrary';
 import ModuleLibrary from '../library/ModuleLibrary';
 import NodeCard, { cardTabs, type CardTab } from './NodeCard';
+import { startTabDrag } from './tabDrag';
 import ProjectSettings from '../library/ProjectSettings';
 import RunHistory from '../library/RunHistory';
 import RunDialog from '../run/RunDialog';
@@ -831,6 +832,14 @@ export default function ProjectShell({ projectId, workflowId, view, runId, onNav
                         aria-controls="studio-editor-panel"
                         tabIndex={active ? 0 : -1}
                         className="studio-tab-main"
+                        onPointerDown={(event) => startTabDrag(event, (to) => {
+                          setOpenTabs((current) => {
+                            if (!current.includes(id)) return current;
+                            const next = current.filter((item) => item !== id);
+                            next.splice(to, 0, id);
+                            return next;
+                          });
+                        })}
                         title={name + (dirtyTab ? ' · 有未保存的更改' : '')}
                         onClick={() => {
                           if (view === 'run' || id !== activeId) openWorkflow(id);

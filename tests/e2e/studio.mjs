@@ -353,6 +353,15 @@ try {
   await rename.getByRole('textbox').fill('旁路流程草稿');
   await rename.getByRole('button', { name: '确认重命名' }).click();
   await page.locator('.studio-tab').filter({ hasText: '旁路流程草稿' }).waitFor();
+  const tabNames = page.locator('.studio-tab-name');
+  const mainTab = page.locator('.studio-tab-main').filter({ hasText: '主流程' });
+  const draftTab = page.locator('.studio-tab-main').filter({ hasText: '旁路流程草稿' });
+  await mainTab.dragTo(draftTab, { targetPosition: { x: 90, y: 15 } });
+  assert.deepEqual(await tabNames.allTextContents(), ['旁路流程草稿', '主流程']);
+  assert.equal(await draftTab.getAttribute('aria-selected'), 'true');
+  await mainTab.dragTo(draftTab, { targetPosition: { x: 8, y: 15 } });
+  assert.deepEqual(await tabNames.allTextContents(), ['主流程', '旁路流程草稿']);
+  assert.equal(await draftTab.locator('.studio-dirty-dot').count(), 1);
   await page.locator('.studio-tab').filter({ hasText: '主流程' }).locator('.studio-tab-main').click();
   await page.locator('.studio-tab').filter({ hasText: '主流程' }).waitFor();
   await page.locator('.studio-tab').filter({ hasText: '旁路流程草稿' }).locator('.studio-tab-main').click();
@@ -420,7 +429,7 @@ try {
   const poolName = page.getByRole('textbox', { name: '名称', exact: true });
   await poolName.fill('保留池草稿');
   await page.getByRole('textbox', { name: '初始内容' }).fill('尚未提交');
-  await cardTab('资源').click();
+  await cardTab('节点').click();
   await cardTab('上下文').click();
   await button('收起卡片').click();
   await button('展开右侧卡片').click();
