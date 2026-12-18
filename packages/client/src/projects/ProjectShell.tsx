@@ -670,7 +670,7 @@ export default function ProjectShell({ projectId, workflowId, view, runId, onNav
               title={sidebarCollapsed ? '展开侧栏' : '仅显示图标'}
               onClick={toggleSidebar}
             >
-              <Icon name={sidebarCollapsed ? 'chevron-left' : 'chevron-right'} size={14} />
+              <Icon name={sidebarCollapsed ? 'chevron-right' : 'chevron-left'} size={14} />
             </button>
           )}
         </div>
