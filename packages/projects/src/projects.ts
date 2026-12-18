@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { mkdirSync, readdirSync, realpathSync, renameSync, rmSync, statSync } from 'node:fs';
+import { mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync } from 'node:fs';
 import { join, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { validateAgentDefinition, type AgentDefinition } from '@weave/agent-node';
@@ -34,6 +34,11 @@ import type {
   RecentProject,
   Resource,
   Summary,
+  TemplateUpgradeChange,
+  TemplateUpgradeOptions,
+  TemplateUpgradePreview,
+  TemplateUpgradeResult,
+  TemplateUpgradeSummary,
   Workflow,
   Workspace,
 } from '@weave/contracts';
@@ -51,6 +56,7 @@ import {
   latestVersion,
   listResourceFiles,
   listRunFiles as listRunFilesAt,
+  manifestFile,
   readManifestFrom,
   readResourceFile,
   readRunFile as readRunFileAt,
@@ -69,6 +75,7 @@ import {
   type ProjectRunFile,
   type ResourceKind,
 } from './project-files';
+import { planTemplateUpgrade, type TemplateUpgradePlan } from './template-upgrade';
 
 /** The DAO operations Project files and workspace rows actually use. */
 export type ProjectDatabase = Pick<Database, 'resource' | 'list' | 'publish' | 'runs'>;
@@ -874,6 +881,275 @@ export class Projects {
       if (info && info.projectId === projectId) this.leases.release(leaseId);
     }
     return { id: projectId, closed: true as const };
+  }
+
+  // ---------------------------------------------------------------------------
+  // Project template upgrades
+  // ---------------------------------------------------------------------------
+
+  private upgradeResources(path: string) {
+    return {
+      agents: listResourceFiles<AgentDefinition>(path, 'agent').map((file) => {
+        const latest = latestVersion(file);
+        return { kind: 'agent' as const, id: file.id, version: latest.version, value: latest.value };
+      }),
+      workflows: listResourceFiles<Workflow>(path, 'workflow').map((file) => {
+        const latest = latestVersion(file);
+        return {
+          kind: 'workflow' as const,
+          id: file.id,
+          version: latest.version,
+          value: latest.value,
+        };
+      }),
+    };
+  }
+
+  /**
+   * 读取清单、当前模板与旧模板快照，按同名资源做三路比较。预览与应用共用同一结果，应用时
+   * 在写锁内重新计算，避免把并发保存的字段当成旧模板内容覆盖。
+   */
+  private templateUpgradeAt(path: string, manifest: ProjectManifest): {
+    preview: TemplateUpgradePreview;
+    template?: ProjectTemplate;
+    plan?: TemplateUpgradePlan;
+  } {
+    const emptySummary = (): TemplateUpgradeSummary => ({
+      upgradeable: 0,
+      custom: 0,
+      current: 0,
+      fields: 0,
+    });
+    const ref = manifest.template;
+    if (!ref) {
+      return {
+        preview: {
+          projectId: manifest.id,
+          outdated: false,
+          state: 'no-template',
+          legacyAvailable: false,
+          canApply: false,
+          resources: [],
+          skipped: [],
+          summary: emptySummary(),
+          reason: 'NO_TEMPLATE',
+          message: '工程未使用模板，无法进行模板升级。',
+        },
+      };
+    }
+    const template = this.templates.get(ref.id);
+    if (!template) {
+      return {
+        preview: {
+          projectId: manifest.id,
+          templateId: ref.id,
+          fromVersion: ref.version,
+          outdated: false,
+          state: 'template-missing',
+          legacyAvailable: false,
+          canApply: false,
+          resources: [],
+          skipped: [],
+          summary: emptySummary(),
+          reason: 'TEMPLATE_NOT_FOUND',
+          message: `找不到模板 ${ref.id}（v${ref.version}），模板可能已被移除或改名。`,
+        },
+      };
+    }
+    const legacy = this.templates.legacy(ref.id, ref.version);
+    const toVersion = template.version;
+    const outdated = ref.version < toVersion;
+    const base: TemplateUpgradePreview = {
+      projectId: manifest.id,
+      templateId: ref.id,
+      templateName: template.name,
+      fromVersion: ref.version,
+      toVersion,
+      outdated,
+      state: 'current',
+      legacyAvailable: !!legacy,
+      canApply: false,
+      resources: [],
+      skipped: [],
+      summary: emptySummary(),
+    };
+    if (ref.version > toVersion) {
+      return {
+        preview: {
+          ...base,
+          state: 'unavailable',
+          reason: 'TEMPLATE_VERSION_AHEAD',
+          message: `工程模板版本 v${ref.version} 高于当前可用模板 v${toVersion}，无法升级。`,
+        },
+        template,
+      };
+    }
+    const inputs = this.upgradeResources(path);
+    const plan = planTemplateUpgrade({
+      template,
+      ...(legacy ? { legacy } : {}),
+      projectAgents: inputs.agents,
+      projectWorkflows: inputs.workflows,
+    });
+    if (!outdated && plan.summary.upgradeable === 0) {
+      return {
+        preview: {
+          ...base,
+          message: `工程模板已是最新版本（v${toVersion}）。`,
+        },
+        template,
+        plan,
+      };
+    }
+    const legacyAvailable = legacy !== undefined;
+    // 旧快照缺失时，与当前模板不同的字段只能按自定义保留；仅当全部内容已等于当前模板时，
+    // 才允许只更新版本记录。这样无法确认来源的字段不会被当作旧模板覆盖。
+    const differing = plan.resources.some((resource) => resource.fields.length > 0);
+    const canApply = legacyAvailable || !differing;
+    return {
+      preview: {
+        ...base,
+        state: canApply ? 'upgrade-available' : 'unavailable',
+        legacyAvailable,
+        canApply,
+        resources: plan.resources,
+        skipped: plan.skipped,
+        summary: plan.summary,
+        ...(canApply
+          ? {}
+          : {
+              reason: 'LEGACY_SNAPSHOT_UNAVAILABLE',
+              message:
+                '缺少旧模板快照，无法确认与当前模板不同的字段来源；这些字段将按自定义保留，无法安全升级。',
+            }),
+      },
+      template,
+      plan,
+    };
+  }
+
+  templateUpgradePreview(projectId: string): TemplateUpgradePreview {
+    const { path, manifest } = this.locate(projectId);
+    return this.templateUpgradeAt(path, manifest).preview;
+  }
+
+  /**
+   * 将工程中仍等于旧模板的字段升级到当前模板，用户自定义字段和工程额外资源保持不变。
+   * 变更的 agent 追加版本历史，workflow 也保留升级前版本；清单模板版本与名称同步更新。
+   */
+  applyTemplateUpgrade(
+    projectId: string,
+    options: TemplateUpgradeOptions = {},
+  ): TemplateUpgradeResult {
+    if (!options || typeof options !== 'object' || Array.isArray(options)) throw Error('INVALID_PROJECT');
+    const rawExpected = (options as { expectedVersion?: unknown }).expectedVersion;
+    if (
+      rawExpected !== undefined &&
+      (!Number.isSafeInteger(rawExpected) || (rawExpected as number) < 0)
+    )
+      throw Error('INVALID_VERSION');
+    const expectedVersion = rawExpected as number | undefined;
+    return this.withWritable(projectId, () => {
+      const { path, manifest } = this.locate(projectId);
+      const ref = manifest.template;
+      if (!ref) throw Error('TEMPLATE_UPGRADE_UNAVAILABLE');
+      if (expectedVersion !== undefined && expectedVersion !== ref.version)
+        throw new Conflict('VERSION_CONFLICT', ref.version);
+      const { preview, template, plan } = this.templateUpgradeAt(path, manifest);
+      if (preview.state === 'template-missing' || !template)
+        throw Error('TEMPLATE_NOT_FOUND ' + ref.id);
+      if (preview.state === 'unavailable') throw Error('TEMPLATE_UPGRADE_UNAVAILABLE');
+      const preserved = (plan?.resources ?? [])
+        .filter((resource) => resource.customFields.length > 0)
+        .map((resource) => ({
+          kind: resource.kind,
+          id: resource.id,
+          fields: resource.customFields,
+        }));
+      if (preview.state === 'current' || !preview.canApply) {
+        return {
+          projectId: manifest.id,
+          applied: false,
+          noop: true,
+          fromVersion: ref.version,
+          toVersion: template.version,
+          manifestUpdated: false,
+          changes: [],
+          preserved,
+          skipped: plan?.skipped ?? [],
+        };
+      }
+      const planned = plan?.planned ?? [];
+      const now = new Date().toISOString();
+      const changes: TemplateUpgradeChange[] = [];
+      const originals = new Map<string, string>();
+      let manifestUpdated = false;
+      try {
+        for (const change of planned) {
+          const file = resourceFile(path, change.kind, change.id);
+          originals.set(file, readFileSync(file, 'utf8'));
+          const currentFile = readResourceFile<unknown>(path, change.kind, change.id);
+          if (!currentFile) throw Error('RESOURCE_NOT_FOUND ' + change.kind + '/' + change.id);
+          const latest = latestVersion(currentFile);
+          if (latest.version !== change.version)
+            throw new Conflict('VERSION_CONFLICT', latest.version);
+          const entry = {
+            version: latest.version + 1,
+            createdAt: now,
+            note: `模板升级 v${ref.version} → v${template.version}`,
+            value: structuredClone(change.value),
+          };
+          writeResourceFile(path, {
+            ...currentFile,
+            name: change.name,
+            versions: [...currentFile.versions, entry],
+          });
+          changes.push({
+            kind: change.kind,
+            id: change.id,
+            fromVersion: change.version,
+            toVersion: entry.version,
+            fields: change.fields,
+          });
+        }
+        const nextManifest: ProjectManifest = {
+          ...manifest,
+          template: { id: template.id, name: template.name, version: template.version },
+          updatedAt: now,
+        };
+        if (
+          planned.length > 0 ||
+          ref.version !== template.version ||
+          ref.name !== template.name
+        ) {
+          originals.set(manifestFile(path), readFileSync(manifestFile(path), 'utf8'));
+          writeManifestFile(path, nextManifest);
+          manifestUpdated = true;
+        }
+      } catch (error) {
+        for (const [file, content] of originals) {
+          try {
+            atomicWrite(file, content);
+          } catch {
+            // 回滚已写入的文件；恢复失败时保留原始错误供调用方报告。
+          }
+        }
+        if ((error as NodeJS.ErrnoException)?.code) throw writeError(error);
+        throw error;
+      }
+      const applied = changes.length > 0 || manifestUpdated;
+      return {
+        projectId: manifest.id,
+        applied,
+        noop: !applied,
+        fromVersion: ref.version,
+        toVersion: template.version,
+        manifestUpdated,
+        changes,
+        preserved,
+        skipped: plan?.skipped ?? [],
+      };
+    });
   }
 
   // ---------------------------------------------------------------------------

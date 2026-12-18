@@ -118,3 +118,43 @@
 .graph-bar > .row {
   margin-left: auto;
 }
+
+.template-upgrade-fields {
+  list-style: none;
+  margin: 6px 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+.template-upgrade-field {
+  min-width: 0;
+  padding-top: 6px;
+  border-top: 1px dashed var(--line);
+}
+.template-upgrade-field:first-child {
+  padding-top: 0;
+  border-top: 0;
+}
+.template-upgrade-field-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+  font-size: 12.5px;
+}
+.template-upgrade-field details {
+  margin-top: 4px;
+  min-width: 0;
+}
+.template-upgrade-field summary {
+  cursor: pointer;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.6;
+}
+.template-upgrade-field pre {
+  margin: 4px 0 6px;
+  max-height: 220px;
+}

@@ -1,5 +1,11 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
-import type { Catalog, MovePreview, ProjectInfo } from '@weave/contracts';
+import type {
+  Catalog,
+  MovePreview,
+  ProjectInfo,
+  TemplateUpgradePreview,
+  TemplateUpgradeResult,
+} from '@weave/contracts';
 import { request } from '../api/index';
 import { projects } from '../api/projects';
 import {
@@ -13,6 +19,7 @@ import DirectoryDialog from '../projects/DirectoryDialog';
 import {
   cleanErrorMessage,
   describeProjectError,
+  errorCode,
   formatDateTime,
   missingDependencyText,
   missingKindLabel,
@@ -45,6 +52,225 @@ function fixLabel(kind: string): string {
   return '';
 }
 
+const upgradeKindLabel = { agent: '角色', workflow: '工作流' } as const;
+
+function upgradeFailureText(error: unknown): string {
+  const code = errorCode(error);
+  if (code === 'TEMPLATE_UPGRADE_UNAVAILABLE')
+    return '模板升级不可用：工程未使用模板、模板版本高于当前可用版本，或缺少旧模板快照，无法安全合并。未写入任何内容。';
+  if (code === 'TEMPLATE_NOT_FOUND')
+    return '工程引用的模板不存在，可能模板已被移除或改名；未写入任何内容。';
+  if (code === 'VERSION_CONFLICT') return '工程模板版本已发生变化，请重新检查升级后再应用。';
+  return describeProjectError(error, 'library');
+}
+
+function upgradeValue(value: unknown): string {
+  if (value === undefined) return '（未设置）';
+  if (typeof value === 'string') return value || '（空字符串）';
+  try {
+    return JSON.stringify(value, null, 2) ?? String(value);
+  } catch {
+    return String(value);
+  }
+}
+
+function upgradeResultNotice(result: TemplateUpgradeResult): string {
+  if (result.noop) return '模板已是最新，没有需要应用的升级。';
+  const parts: string[] = [];
+  if (result.changes.length)
+    parts.push(
+      `已升级 ${result.changes.length} 个资源（${result.changes.map((change) => change.id).join('、')}），均生成新版本`,
+    );
+  if (result.manifestUpdated) parts.push(`模板版本已更新为 v${result.toVersion}`);
+  if (result.preserved.length) {
+    const fields = result.preserved.reduce((count, entry) => count + entry.fields.length, 0);
+    parts.push(`${result.preserved.length} 个资源的 ${fields} 个自定义字段已原样保留`);
+  }
+  return parts.join('；') + '。';
+}
+
+type UpgradeReportProps = {
+  preview: TemplateUpgradePreview;
+  applying: boolean;
+  onApply: () => void;
+};
+
+/**
+ * 模板升级预览的展示部分。拆成独立组件，便于只渲染服务端返回的差异而无需触发请求。
+ */
+export function TemplateUpgradeReport({ preview, applying, onApply }: UpgradeReportProps) {
+  if (preview.state === 'no-template')
+    return (
+      <p className="proj-hint" role="status">
+        {preview.message ?? '工程未使用模板，无法进行模板升级。'}
+      </p>
+    );
+  if (preview.state === 'template-missing')
+    return (
+      <p className="proj-alert" role="alert">
+        {preview.message ?? '找不到工程引用的模板，模板可能已被移除或改名。'}
+      </p>
+    );
+  if (preview.state === 'current')
+    return (
+      <p className="proj-notice" role="status">
+        <Icon name="check-lg" size={13} /> {preview.message ?? '工程模板已是最新版本。'}
+      </p>
+    );
+
+  const missing = preview.skipped.filter((entry) => entry.reason === 'missing');
+  const extra = preview.skipped.filter((entry) => entry.reason === 'extra');
+  const customResources = preview.resources.filter((resource) => resource.customFields.length > 0);
+  const upgradeableFields = preview.resources.reduce(
+    (count, resource) => count + resource.upgradeableFields.length,
+    0,
+  );
+  const customFields = customResources.reduce(
+    (count, resource) => count + resource.customFields.length,
+    0,
+  );
+  const skippedHints = (
+    <>
+      {missing.length > 0 && (
+        <p className="proj-hint">
+          工程里已删除的模板资源不会被恢复：
+          {missing
+            .map((entry) => `${upgradeKindLabel[entry.kind]} ${entry.id}`)
+            .join('、')}
+          。
+        </p>
+      )}
+      {extra.length > 0 && (
+        <p className="proj-hint">
+          工程额外资源不会被改动或删除：
+          {extra
+            .map((entry) => `${upgradeKindLabel[entry.kind]} ${entry.id}`)
+            .join('、')}
+          。
+        </p>
+      )}
+    </>
+  );
+  if (preview.state === 'unavailable')
+    return (
+      <>
+        <p className="proj-alert" role="alert">
+          {preview.message ?? '当前工程模板无法安全升级。'}
+        </p>
+        {customResources.length > 0 && (
+          <p className="proj-hint">
+            自定义内容将保留：
+            {customResources
+              .map((resource) => `${resource.name}（${resource.customFields.join('、')}）`)
+              .join('；')}
+            。缺少旧模板快照，无法确认这些字段是否来自旧模板。
+          </p>
+        )}
+        {skippedHints}
+      </>
+    );
+
+  const summary = preview.summary;
+  return (
+    <>
+      <p className="proj-hint">
+        {upgradeableFields > 0
+          ? `可升级 ${summary.upgradeable} 个资源的 ${upgradeableFields} 个字段；`
+          : '没有可升级字段；'}
+        {customResources.length > 0
+          ? `${summary.custom} 个资源的 ${customFields} 个自定义字段将原样保留。`
+          : '未发现自定义内容。'}
+      </p>
+      {customResources.length > 0 && (
+        <p className="proj-notice" role="status">
+          <Icon name="shield-check" size={13} /> 自定义内容将保留：
+          {customResources
+            .map((resource) => `${resource.name}（${resource.customFields.join('、')}）`)
+            .join('；')}
+          。
+        </p>
+      )}
+      {preview.resources.length > 0 && (
+        <ul className="lib-missing-list" aria-label="模板升级差异">
+          {preview.resources.map((resource) => (
+            <li key={resource.kind + ':' + resource.id}>
+              <div>
+                <strong>
+                  <span className="proj-badge">{upgradeKindLabel[resource.kind]}</span>
+                  {resource.name}
+                  <code>{resource.id}</code>
+                  <span className={'proj-badge' + (resource.status === 'custom' ? ' warn' : '')}>
+                    {resource.status === 'upgradeable'
+                      ? '可升级'
+                      : resource.status === 'custom'
+                        ? '仅自定义保留'
+                        : '已是最新'}
+                  </span>
+                </strong>
+                <small>
+                  {resource.fields.length
+                    ? `字段差异 ${resource.fields.length} 处 · 工程版本 v${resource.currentVersion}`
+                    : `与当前模板一致 · 工程版本 v${resource.currentVersion}`}
+                </small>
+                {resource.fields.length > 0 && (
+                  <ul className="template-upgrade-fields">
+                    {resource.fields.map((field) => (
+                      <li key={field.field} className="template-upgrade-field">
+                        <div className="template-upgrade-field-head">
+                          <code>{field.field}</code>
+                          <span
+                            className={'proj-badge' + (field.status === 'custom' ? ' warn' : '')}
+                          >
+                            {field.status === 'upgradeable' ? '可升级' : '自定义保留'}
+                          </span>
+                        </div>
+                        <details>
+                          <summary>
+                            {field.status === 'upgradeable'
+                              ? '查看原值与当前模板值'
+                              : '查看自定义值与当前模板值（升级时保留）'}
+                          </summary>
+                          <p className="proj-hint">
+                            {field.status === 'upgradeable'
+                              ? '原值（旧模板 / 当前工程）'
+                              : '当前工程值（自定义，将保留）'}
+                          </p>
+                          <pre>{upgradeValue(field.before)}</pre>
+                          <p className="proj-hint">
+                            当前模板值{field.status === 'custom' ? '（不会覆盖自定义值）' : ''}
+                          </p>
+                          <pre>{upgradeValue(field.after)}</pre>
+                        </details>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+            </li>
+          ))}
+        </ul>
+      )}
+      {skippedHints}
+      {preview.canApply ? (
+        <div className="lib-move-actions">
+          <button
+            type="button"
+            className="proj-btn primary"
+            disabled={applying}
+            onClick={onApply}
+          >
+            {applying ? '正在应用升级…' : upgradeableFields > 0 ? '确认应用升级' : '更新模板版本'}
+          </button>
+        </div>
+      ) : (
+        <p className="proj-alert" role="alert">
+          缺少旧模板快照，无法安全应用升级；请保留当前工程内容。
+        </p>
+      )}
+    </>
+  );
+}
+
 export default function ProjectSettings({
   projectId,
   project,
@@ -66,6 +292,11 @@ export default function ProjectSettings({
   const [recheckBusy, setRecheckBusy] = useState(false);
   const [recheckNotice, setRecheckNotice] = useState('');
   const [recheckError, setRecheckError] = useState('');
+  const [upgradePreview, setUpgradePreview] = useState<TemplateUpgradePreview>();
+  const [upgradeChecking, setUpgradeChecking] = useState(false);
+  const [upgradeApplying, setUpgradeApplying] = useState(false);
+  const [upgradeNotice, setUpgradeNotice] = useState('');
+  const [upgradeError, setUpgradeError] = useState('');
   const workspace = catalog?.workspaces.find((row) => row.id === projectId);
   const [grants, setGrants] = useState<Record<string, string>>(() => ({
     ...(workspace?.value.grants ?? {}),
@@ -99,7 +330,33 @@ export default function ProjectSettings({
   useEffect(() => {
     setGrantsNotice('');
     setGrantsError('');
+    setUpgradePreview(undefined);
+    setUpgradeChecking(false);
+    setUpgradeApplying(false);
+    setUpgradeNotice('');
+    setUpgradeError('');
   }, [projectId]);
+
+  useEffect(() => {
+    if (!project.template) return;
+    let cancelled = false;
+    setUpgradeChecking(true);
+    setUpgradeError('');
+    projects
+      .upgradePreview(projectId)
+      .then((preview) => {
+        if (!cancelled) setUpgradePreview(preview);
+      })
+      .catch((failure) => {
+        if (!cancelled) setUpgradeError(upgradeFailureText(failure));
+      })
+      .finally(() => {
+        if (!cancelled) setUpgradeChecking(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [projectId, project.template?.id]);
 
   async function rename(event: FormEvent) {
     event.preventDefault();
@@ -217,6 +474,54 @@ export default function ProjectSettings({
     }
   }
 
+  async function checkUpgrade() {
+    if (upgradeChecking || upgradeApplying) return;
+    setUpgradeChecking(true);
+    setUpgradeError('');
+    setUpgradeNotice('');
+    try {
+      const preview = await projects.upgradePreview(projectId);
+      setUpgradePreview(preview);
+    } catch (failure) {
+      setUpgradePreview(undefined);
+      setUpgradeError(upgradeFailureText(failure));
+    } finally {
+      setUpgradeChecking(false);
+    }
+  }
+
+  async function applyUpgrade() {
+    if (!upgradePreview || upgradeApplying) return;
+    setUpgradeApplying(true);
+    setUpgradeError('');
+    setUpgradeNotice('');
+    let result: TemplateUpgradeResult;
+    try {
+      result = await projects.applyUpgrade(projectId, {
+        ...(upgradePreview.fromVersion !== undefined
+          ? { expectedVersion: upgradePreview.fromVersion }
+          : {}),
+      });
+    } catch (failure) {
+      setUpgradeError(upgradeFailureText(failure));
+      setUpgradeApplying(false);
+      return;
+    }
+    setUpgradeNotice(upgradeResultNotice(result));
+    try {
+      await onReloadProject();
+    } catch (failure) {
+      setUpgradeError('升级已写入，但刷新工程失败：' + upgradeFailureText(failure));
+    }
+    try {
+      setUpgradePreview(await projects.upgradePreview(projectId));
+    } catch {
+      // 升级结果已写入；预览刷新失败时保留结果提示并允许再次检查。
+      setUpgradePreview(undefined);
+    }
+    setUpgradeApplying(false);
+  }
+
   async function saveGrants(event: FormEvent) {
     event.preventDefault();
     if (grantsBusy || !workspace) return;
@@ -275,7 +580,7 @@ export default function ProjectSettings({
           <p className="lib-eyebrow">工程</p>
           <h1>工程设置</h1>
           <p>
-            查看工程路径、保存状态和模板来源，设置默认模型，重命名工程，检查缺失依赖或调整工具授权。
+            查看工程路径、保存状态和模板来源，设置默认模型，重命名工程，升级工程模板，检查缺失依赖或调整工具授权。
           </p>
         </div>
       </header>
@@ -430,6 +735,72 @@ export default function ProjectSettings({
           <p className="proj-alert" role="alert">
             {revealProblem}
           </p>
+        )}
+      </section>
+
+      <section className="lib-card">
+        <header className="lib-card-head">
+          <div>
+            <h2>模板升级</h2>
+            <p>
+              比较工程副本、当前模板与旧模板快照，只升级仍等于旧模板的字段；自定义提示词、工具和输入输出保持不变。
+            </p>
+          </div>
+          {project.template && (
+            <button
+              type="button"
+              className="proj-btn"
+              disabled={upgradeChecking || upgradeApplying}
+              onClick={() => void checkUpgrade()}
+            >
+              <Icon name="arrow-clockwise" size={14} /> {upgradeChecking ? '检查中…' : '检查升级'}
+            </button>
+          )}
+        </header>
+        {project.template ? (
+          <dl className="lib-kv">
+            <div>
+              <dt>模板</dt>
+              <dd>
+                {project.template.name}（<code>{project.template.id}</code>）
+              </dd>
+            </div>
+            <div>
+              <dt>当前版本</dt>
+              <dd>v{upgradePreview?.fromVersion ?? project.template.version}</dd>
+            </div>
+            <div>
+              <dt>目标版本</dt>
+              <dd>
+                {upgradePreview?.toVersion !== undefined
+                  ? 'v' + upgradePreview.toVersion
+                  : upgradeChecking
+                    ? '读取中…'
+                    : '点击“检查升级”获取'}
+              </dd>
+            </div>
+          </dl>
+        ) : (
+          <p className="proj-hint" role="status">
+            该工程未使用模板，没有可升级的模板内容。
+          </p>
+        )}
+        {upgradeError && (
+          <p className="proj-alert" role="alert">
+            {upgradeError}
+          </p>
+        )}
+        {upgradeNotice && (
+          <p className="proj-notice" role="status">
+            <Icon name="check-lg" size={13} /> {upgradeNotice}
+          </p>
+        )}
+        {project.template && upgradePreview && (
+          <TemplateUpgradeReport
+            preview={upgradePreview}
+            applying={upgradeApplying}
+            onApply={() => void applyUpgrade()}
+          />
         )}
       </section>
 

@@ -18,6 +18,9 @@ import type {
   Resource,
   Snapshot,
   Summary,
+  TemplateUpgradeOptions,
+  TemplateUpgradePreview,
+  TemplateUpgradeResult,
   Workflow,
 } from '@weave/contracts';
 import { request } from './index';
@@ -84,6 +87,10 @@ export const projects = {
       signal,
     ),
   move: (id: string, body: ProjectMove) => request<ProjectInfo>(project(id) + '/move', body, 'POST'),
+  upgradePreview: (id: string, signal?: AbortSignal) =>
+    request<TemplateUpgradePreview>(project(id) + '/upgrade-preview', undefined, 'GET', signal),
+  applyUpgrade: (id: string, body: TemplateUpgradeOptions = {}, signal?: AbortSignal) =>
+    request<TemplateUpgradeResult>(project(id) + '/upgrade', body, 'POST', signal),
   forgetRecent: (id: string, signal?: AbortSignal) =>
     request<{ projectId: string; forgotten: true }>(
       base + '/recent/' + encodeURIComponent(id),

@@ -14,6 +14,7 @@ kind: "package-reference"
 - [使用本包](#使用本包)
 - [Projects 依赖](#projects-依赖)
 - [文件格式与入口](#文件格式与入口)
+- [模板升级](#模板升级)
 - [跨进程工程锁](#跨进程工程锁)
 - [本机状态与运行镜像](#本机状态与运行镜像)
 - [开发备注](#开发备注)
@@ -76,12 +77,32 @@ console.log(PROJECT_FORMAT, projects.templatesSummary().length);
 | --- | --- |
 | [format.ts](src/format.ts) | `PROJECT_FORMAT`、`RESOURCE_FORMAT`、`RUN_FORMAT`、`LOCAL_FORMAT` 四个格式值 |
 | [project-files.ts](src/project-files.ts) | 原子写入、清单与资源/运行镜像解析、目录定位与错误映射 |
-| [project-templates.ts](src/project-templates.ts) | 从 `<templates>/projects/*.json` 加载工程模板，解析内联或引用的角色与工作流 |
+| [project-templates.ts](src/project-templates.ts) | 从 `<templates>/projects/*.json` 加载工程模板，解析内联或引用的角色与工作流，并按版本读取 `projects/legacy/<version>/` 旧快照 |
+| [template-upgrade.ts](src/template-upgrade.ts) | 工程副本、当前模板与旧模板快照的三路字段比较、可升级/自定义分类与合并计划 |
 | [local-state.ts](src/local-state.ts) | 最近工程列表与凭据文件；省略目录时仅保存在内存 |
 | [leases.ts](src/leases.ts) | `ProjectLeaseRegistry`：跨进程工程根目录锁、引用计数、编辑会话续约与路径身份核对 |
 | [projects.ts](src/projects.ts) | 工程生命周期、目录迁移、资源与资源库、运行目录与缺失依赖 |
 
-工程清单使用 `weave.project/1`，版本化资源使用 `weave.resource/1`，运行镜像使用 `weave.run/1`，本机状态使用 `weave.local/1`。资源 ID 由 `safeId` 校验，写入通过临时文件改名完成。读取不完整的资源或运行文件时跳过该文件，其余条目仍可访问。版本化工作流只保留最新版本，角色与模块保留全部历史。
+工程清单使用 `weave.project/1`，版本化资源使用 `weave.resource/1`，运行镜像使用 `weave.run/1`，本机状态使用 `weave.local/1`。资源 ID 由 `safeId` 校验，写入通过临时文件改名完成。读取不完整的资源或运行文件时跳过该文件，其余条目仍可访问。常规保存的版本化工作流只保留最新版本，模板升级写出的工作流新版本保留升级前版本；角色与模块保留全部历史。
+
+## 模板升级
+
+当前仓库工程模板中，`requirement-analysis`、`group-chat`、`software-development` 与 `agent-execution` 的版本为 `2`；`blank` 没有角色或工作流引用变化，保持 `1`。模板引用的角色提示词在批次 C、D、E 中更新，工程副本不会自动变化，因此提供只读预览与按字段升级。
+
+旧版本模板自包含快照位于 `<templates>/projects/legacy/<version>/`（当前为 `1`），包含 `projects/`、`agents/` 与 `workflows/`，由 `ProjectTemplates.legacy(id, version)` 读取；运行时不依赖 git 或外部网络。快照放在 `projects/` 下而不是独立的 `templates/legacy/`，是为了同时落在桌面打包的模板资源允许清单内。
+
+`Projects.templateUpgradePreview(projectId)` 比较清单模板版本、当前模板、工程资源最新版本与旧模板快照，对模板声明的同名角色/工作流逐字段做三路合并：
+
+| 条件 | 分类 | 升级行为 |
+| --- | --- | --- |
+| 工程字段等于当前模板 | `current` | 不改写 |
+| 工程字段等于旧模板值（且当前模板与旧模板不同） | `upgradeable` | 写入当前模板值 |
+| 工程字段与当前模板、旧模板值都不同，或缺少旧模板快照/旧模板未声明该资源 | `custom` | 原样保留，不覆盖 |
+| 当前模板与旧模板相同、工程字段不同 | `custom` | 原样保留 |
+
+资源状态取字段结果的汇总：有可升级字段为 `upgradeable`，只有自定义字段为 `custom`，否则 `current`。缺失的模板资源（工程已删除）与额外工程资源（模板未声明）只记入 `skipped`，不作为新增或删除目标。预览返回 `fromVersion`、`toVersion`、`outdated`、`state`（`no-template`、`template-missing`、`current`、`upgrade-available`、`unavailable`）、`legacyAvailable`、`canApply`、每个资源的字段差异和 `summary`；已是最新时返回空资源列表。缺少旧模板快照且内容与当前模板不同时，状态为 `unavailable`，差异全部按自定义保留，避免把无法确认来源的内容当成纯旧模板覆盖。
+
+`Projects.applyTemplateUpgrade(projectId, { expectedVersion? })` 在工程写锁内重新计算同一合并计划：只为有可升级字段的同名资源追加新版本（agent 保留全部历史；workflow 升级保留升级前版本），更新 `.weave/project.json` 的 `template.version`、`template.name` 与 `updatedAt`，并保留自定义字段、额外资源与缺失角色。`expectedVersion` 与清单当前模板版本不一致时抛出 `VERSION_CONFLICT`；清单没有模板或无法安全升级返回 `TEMPLATE_UPGRADE_UNAVAILABLE`；当前模板目录中找不到模板引用返回 `TEMPLATE_NOT_FOUND`。写入失败时按已写文件的原始内容回滚；已是目标版本或没有可应用内容时返回 `noop: true`，不写资源版本和清单。新工程创建时直接使用当前 v2 模板内容。
 
 ## 跨进程工程锁
 
@@ -114,7 +135,7 @@ console.log(PROJECT_FORMAT, projects.templatesSummary().length);
 <details>
 <summary>验证方式</summary>
 
-[文件测试](tests/project-files.test.ts)、[本机状态测试](tests/local-state.test.ts)、[模板测试](tests/project-templates.test.ts)、[工程管理测试](tests/projects.test.ts)与[工程锁测试](tests/leases.test.ts)使用临时目录与临时数据库，不依赖 Core、HTTP 或 Runtime。工程锁测试用真实子进程覆盖跨进程互斥、符号链接别名、持有者退出、普通子进程不延长锁、锁工具缺失、权限不足、目录替换与假时钟过期。可从仓库根目录执行 `node --import tsx --test packages/projects/tests/*.test.ts`。
+[文件测试](tests/project-files.test.ts)、[本机状态测试](tests/local-state.test.ts)、[模板测试](tests/project-templates.test.ts)、[工程管理测试](tests/projects.test.ts)与[工程锁测试](tests/leases.test.ts)使用临时目录与临时数据库，不依赖 Core、HTTP 或 Runtime。模板测试覆盖 `projects/legacy/<version>/` 旧快照加载；工程锁测试用真实子进程覆盖跨进程互斥、符号链接别名、持有者退出、普通子进程不延长锁、锁工具缺失、权限不足、目录替换与假时钟过期。[模板升级集成测试](../../tests/integration/template-upgrade.test.ts)覆盖 v2 新工程、旧 v1 工程的三路预览与应用、自定义提示词/工作流布局保留、缺失/额外资源、旧快照缺失、版本冲突与幂等。可从仓库根目录执行 `node --import tsx --test packages/projects/tests/*.test.ts`。
 
 </details>
 

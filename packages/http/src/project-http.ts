@@ -98,6 +98,21 @@ export function projectRoutes(api: Router, service: Service) {
       next(error);
     }
   });
+  api.get('/projects/:id/upgrade-preview', (req, res) =>
+    send(res, service.templateUpgradePreview(String(req.params.id))),
+  );
+  api.post('/projects/:id/upgrade', (req, res) => {
+    const body = req.body ?? {};
+    if (!body || typeof body !== 'object' || Array.isArray(body)) throw Error('INVALID_REQUEST');
+    const expectedVersion = optionalNumeric(body.expectedVersion);
+    send(
+      res,
+      service.applyTemplateUpgrade(
+        String(req.params.id),
+        expectedVersion === undefined ? {} : { expectedVersion },
+      ),
+    );
+  });
   /**
    * 只读定位查询：桌面主进程在调用系统文件管理器前核对真实本机位置。
    * 运行与交付项只返回位于当前工程真实目录内、已存在的文件；虚拟交付项返回 REVEAL_NOT_LOCAL。

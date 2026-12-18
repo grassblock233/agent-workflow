@@ -42,7 +42,7 @@ try {
 
 ## 工程目录与工程 API
 
-`Service` 在构造时创建 `Projects` 和 `LocalState`，二者由 [@weave/projects](../projects/README.md) 提供。`options.stateDir` 指定最近列表与凭据所在目录；省略时只在内存中保存，不写真实目录。`options.templates` 同时提供角色、内置工作流和 `templates/projects/` 下的工程模板。`Projects` 管理 `.weave/` 中的工程清单、当前工作流与版本化角色、运行镜像、模板复制和目录迁移；`LocalState` 管理 `recent.json` 与权限为 `0600` 的 `credentials.json`。运行快照、轨迹与删除由 `Service.projectRunView`、`projectRunTrace` 与 `removeProjectRun` 汇总实时记录和镜像文件。工程文件格式与迁移规则见[工程与欢迎页](../../docs/guides/projects.md)。
+`Service` 在构造时创建 `Projects` 和 `LocalState`，二者由 [@weave/projects](../projects/README.md) 提供。`options.stateDir` 指定最近列表与凭据所在目录；省略时只在内存中保存，不写真实目录。`options.templates` 同时提供角色、内置工作流和 `templates/projects/` 下的工程模板。`Projects` 管理 `.weave/` 中的工程清单、当前工作流与版本化角色、运行镜像、模板复制和目录迁移；`LocalState` 管理 `recent.json` 与权限为 `0600` 的 `credentials.json`。运行快照、轨迹与删除由 `Service.projectRunView`、`projectRunTrace` 与 `removeProjectRun` 汇总实时记录和镜像文件。工程模板升级经 `templateUpgradePreview(projectId)` 与 `applyTemplateUpgrade(projectId, { expectedVersion? })` 委托给 `Projects`，字段级三路合并与旧快照见 [@weave/projects](../projects/README.md#模板升级)。工程文件格式与迁移规则见[工程与欢迎页](../../docs/guides/projects.md)。
 
 `options.leases` 可注入 [@weave/projects](../projects/README.md#跨进程工程锁) 的 `ProjectLeaseRegistry`，省略时每个 `Service` 创建自己的注册表。启动工程运行前，`startProject`、`start` 与重跑在项目路径上取得运行引用；运行引用在终态检查点与镜像写入后释放，等待审批、暂停或仍有未核对外部操作时保留。关闭页面只释放该页面的编辑引用，不释放运行引用；`close()` 在活动任务、文档导出和仓库写入收尾后释放本进程持有的全部工程锁。工程资源写入、运行镜像、文档导出、Git 初始化与交付应用都通过同一锁检查，项目被其他进程占用时返回 409 `PROJECT_BUSY`。
 
