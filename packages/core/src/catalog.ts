@@ -99,6 +99,8 @@ export function workspace(value: Workspace): Workspace {
   };
 }
 export class Library {
+  /** Called after a workspace resource transaction commits. */
+  onWorkspacePublished?: (id: string) => void;
   private credentials = new Map<string, string>();
   constructor(
     readonly db: Database,
@@ -308,6 +310,9 @@ export class Library {
       if (a.model) this.current('models', a.model);
     }
     delete body.builtIn;
-    return this.db.publish(key, id ?? randomUUID(), expected, body);
+    const result = this.db.publish(key, id ?? randomUUID(), expected, body);
+    if (key === 'workspaces')
+      this.db.afterCommit(() => this.onWorkspacePublished?.(result.id));
+    return result;
   }
 }

@@ -223,6 +223,7 @@ export class Service {
     this.db = new Database(options.filename);
     this.local = new LocalState(options.stateDir);
     this.library = new Library(this.db, options.defaults, this.local);
+    this.library.onWorkspacePublished = (id) => this.workspacePolicyChanged(id);
     this.capabilities = new Capabilities({
       local: this.local,
       workspace: (id) => this.library.current('workspaces', id).value,
@@ -914,6 +915,8 @@ export class Service {
   private skillReferenceCount(projectId: string, source: string, id: string) {
     try {
       const catalog = this.projects.catalog(projectId);
+      for (const workflow of catalog.projectWorkflows ?? [])
+        this.library.pinRoles(catalog, workflow.value?.graph);
       let count = 0;
       const roles = new Set<string>();
       for (const row of catalog['agent-templates']) {
@@ -1040,6 +1043,8 @@ export class Service {
   }
   async skillReferences(projectId: string, source: string, id: string) {
     const catalog = this.projects.catalog(projectId);
+    for (const workflow of catalog.projectWorkflows ?? [])
+      this.library.pinRoles(catalog, workflow.value?.graph);
     const roleVersions: { agentId: string; version: number; name: string }[] = [];
     for (const row of catalog['agent-templates']) {
       if (row.value.skills?.some((entry) => entry.source === source && entry.id === id))
@@ -1081,7 +1086,13 @@ export class Service {
       if (terminal(row.status)) continue;
       try {
         const job = this.load(row.id);
+        const snapshot = (
+          job.capabilities as
+            | { snapshot?: { skills?: Record<string, unknown> } }
+            | undefined
+        )?.snapshot;
         if (
+          snapshot?.skills?.[source + '|' + id] !== undefined ||
           Object.values(job.agents).some((agent) =>
             agent.definition.skills?.some((entry) => entry.source === source && entry.id === id),
           )
@@ -1728,6 +1739,15 @@ export class Service {
     });
   }
   control(id: string, expected: number, action: 'pause' | 'resume' | 'cancel') {
+    if (action === 'resume') {
+      let job: Job | undefined;
+      try {
+        job = this.load(id);
+      } catch {
+        job = this.live.get(id)?.job;
+      }
+      if (job && this.requiredSkillDisabled(job)) throw Error('SKILL_DISABLED');
+    }
     return controlCommand(id, expected, action, {
       change: (runId, fn) => this.change(runId, fn),
       afterCommit: (fn) => this.db.afterCommit(fn),
@@ -1740,7 +1760,56 @@ export class Service {
         if (job.workspaceId === id && !terminal(job.run.status))
           this.events.publish({ runId: job.run.id, type: 'workspace.policy', payload: {} });
       }
+      this.pauseAffectedRuns(id);
     });
+  }
+
+  private requiredSkillDisabled(job: Job) {
+    let workspace;
+    try {
+      workspace = this.library.current('workspaces', job.workspaceId).value;
+    } catch {
+      return false;
+    }
+    const disabled = new Set(
+      (workspace.disabledSkills ?? []).map((entry) => entry.source + '/' + entry.id),
+    );
+    if (!disabled.size) return false;
+    const fromAgents = Object.values(job.agents).some((agent) => {
+      const state = agent.capabilities as
+        | { skills?: { bound?: { source: string; id: string; required?: boolean }[] } }
+        | undefined;
+      return state?.skills?.bound?.some(
+        (skill) => skill.required === true && disabled.has(skill.source + '/' + skill.id),
+      );
+    });
+    if (fromAgents) return true;
+    const snapshot = (
+      job.capabilities as
+        | {
+            snapshot?: {
+              skills?: Record<string, { required?: boolean }>;
+            };
+          }
+        | undefined
+    )?.snapshot;
+    return Object.entries(snapshot?.skills ?? {}).some(
+      ([key, skill]) => skill.required === true && disabled.has(key),
+    );
+  }
+
+  /** Pause active runs whose required skill binding has just been disabled. */
+  private pauseAffectedRuns(workspaceId: string) {
+    for (const { job } of [...this.live.values()]) {
+      if (job.workspaceId !== workspaceId || terminal(job.run.status)) continue;
+      if (['pausing', 'paused', 'cancelling'].includes(job.run.status)) continue;
+      if (!this.requiredSkillDisabled(job)) continue;
+      try {
+        this.control(job.run.id, job.version, 'pause');
+      } catch {
+        // A concurrent control or terminal transition already settled the run.
+      }
+    }
   }
   setShellPolicy(id: string, expected: number, mode: ShellPolicy) {
     return setShellPolicyCommand(id, expected, mode, {

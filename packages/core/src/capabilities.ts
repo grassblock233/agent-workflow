@@ -106,6 +106,8 @@ type RunSkillSnapshot = {
   source: SkillSource;
   id: string;
   skillKey: string;
+  mode: string;
+  required: boolean;
   meta: SkillMeta;
   digest: string;
   content: string;
@@ -262,6 +264,48 @@ function projectCapabilityOperations(operations: unknown): unknown {
   return out;
 }
 
+function projectMirrorInteractions(interactions: unknown): unknown {
+  if (!interactions || typeof interactions !== 'object' || Array.isArray(interactions))
+    return interactions;
+  const out: Record<string, unknown> = {};
+  for (const [id, raw] of Object.entries(interactions as Record<string, unknown>)) {
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+      out[id] = raw;
+      continue;
+    }
+    const item = raw as Record<string, unknown>;
+    if (item.kind === 'approval' && /mcp__/.test(String(item.title ?? ''))) {
+      const details = item.details as Record<string, unknown> | undefined;
+      out[id] = {
+        ...item,
+        ...(details
+          ? { details: { ...details, arguments: { omitted: true } } }
+          : {}),
+      };
+      continue;
+    }
+    if (item.kind === 'reconciliation') {
+      const details = item.details as Record<string, unknown> | undefined;
+      if (details?.kind === 'mcp') {
+        out[id] = {
+          ...item,
+          details: {
+            id: details.id,
+            kind: 'mcp',
+            status: details.status,
+            version: details.version,
+            intent: pickMcpIntent(details.intent) ?? { kind: 'mcp' },
+            omitted: true,
+          },
+        };
+        continue;
+      }
+    }
+    out[id] = item;
+  }
+  return out;
+}
+
 /**
  * Project a job snapshot for the project run mirror: keep capability state summaries,
  * operation states and routing metadata, but never copy fixed skill bodies, resources,
@@ -272,6 +316,7 @@ export function mirrorCapabilityJob<T>(job: T): T {
     agents?: Record<string, { capabilities?: StoredCapabilities; definition?: AgentDefinition }>;
     capabilities?: Record<string, unknown>;
     operations?: unknown;
+    interactions?: unknown;
     trace?: unknown;
   };
   if (!source.agents) return job;
@@ -454,11 +499,16 @@ export function mirrorCapabilityJob<T>(job: T): T {
     sanitizedCapabilities = washCapabilityStrings(sanitizedCapabilities, texts) as Record<string, unknown>;
   }
   const projectedOps = projectCapabilityOperations(source.operations);
+  const projectedInteractions = washCapabilityStrings(
+    projectMirrorInteractions(source.interactions),
+    texts,
+  );
   return {
     ...(job as Record<string, unknown>),
     agents,
     ...(sanitizedCapabilities ? { capabilities: sanitizedCapabilities } : {}),
     ...(projectedOps !== source.operations ? { operations: projectedOps } : {}),
+    ...(source.interactions !== undefined ? { interactions: projectedInteractions } : {}),
     ...(source.trace !== undefined ? { trace: washCapabilityStrings(source.trace, texts) } : {}),
   } as T;
 }
@@ -1385,15 +1435,22 @@ export class Capabilities implements CapabilityHost {
     workspace: Workspace,
   ): Promise<RunCapabilitySnapshot | undefined> {
     const definitions = this.jobDefinitions(job);
-    const skillBindings = new Map<string, { source: string; id: string }>();
+    const skillBindings = new Map<
+      string,
+      { source: string; id: string; mode: string; required: boolean }
+    >();
     const mcpBindings = new Map<string, { serverId: string; tools: Set<string> }>();
     for (const definition of definitions) {
       for (const binding of definition.skills ?? []) {
-        if (binding.source && binding.id)
-          skillBindings.set(this.snapshotSkillKey(binding.source, binding.id), {
-            source: binding.source,
-            id: binding.id,
-          });
+        if (!binding.source || !binding.id) continue;
+        const key = this.snapshotSkillKey(binding.source, binding.id);
+        const prior = skillBindings.get(key);
+        skillBindings.set(key, {
+          source: binding.source,
+          id: binding.id,
+          mode: prior?.mode ?? binding.mode,
+          required: prior?.required === true || binding.required === true,
+        });
       }
       for (const binding of definition.mcp ?? []) {
         const entry = mcpBindings.get(binding.serverId) ?? {
@@ -1432,6 +1489,8 @@ export class Capabilities implements CapabilityHost {
           source: skill.source,
           id: skill.id,
           skillKey: skill.skillKey,
+          mode: binding.mode,
+          required: binding.required === true,
           meta: skill.meta,
           digest: skill.digest,
           content: skill.content,

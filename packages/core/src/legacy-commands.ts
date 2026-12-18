@@ -88,7 +88,6 @@ export async function executeLegacyCommand(service: Service, request: LegacyRequ
             body.id as string | undefined,
             version,
           );
-          if (key === 'workspaces') service.workspacePolicyChanged(row.id);
           return { reply: row, owner: key + '/' + row.id };
         }
         if (id && method === 'DELETE' && !verb) {
@@ -111,7 +110,6 @@ export async function executeLegacyCommand(service: Service, request: LegacyRequ
             id,
             version,
           );
-          service.workspacePolicyChanged(id);
           return { reply, owner: key + '/' + id };
         }
       }

@@ -980,7 +980,7 @@ test('技能删除在无引用时成功，被角色、工作流或活动运行�
   assert.equal((await response.json()).code, 'RESOURCE_REFERENCED');
 });
 
-test('禁用必需技能后新运行预检与启动失败，旧运行快照保留旧内容但不可再加载或读取', async (t) => {
+test('禁用必需技能暂停活动运行，恢复后新运行失败而旧运行沿用快照', async (t) => {
   const { s, root, requests } = environment(t, [
     answer('', call('skill', { name: 'live' }, 'live-load')),
     answer(
@@ -1044,29 +1044,18 @@ test('禁用必需技能后新运行预检与启动失败，旧运行快照保�
   updateWorkspace(s, project.id, {
     disabledSkills: [{ source: 'project-agents', id: 'live' }],
   });
-  reply(s, question!, '继续');
   await s.idle();
   view = s.snapshot(started.runId);
-  assert.equal(view.status, 'completed', view.reason);
-  assert.match(entryById(s, started.runId, 'live-read-1').modelContent ?? '', /旧资源/);
-  const secondRead = entryById(s, started.runId, 'live-read-2');
-  assert.equal(secondRead.result?.status, 'success');
-  assert.match(secondRead.modelContent ?? '', /旧资源/);
-  assert.ok(!(secondRead.modelContent ?? '').includes('新资源'));
-  for (const id of ['load-disabled', 'read-disabled']) {
-    const item = entryById(s, started.runId, id);
-    assert.equal(item.result?.status, 'error', id);
-    assert.ok(!(item.modelContent ?? '').includes('旧正文'));
-    assert.ok(!(item.modelContent ?? '').includes('旧资源'));
-    assert.ok(!(item.modelContent ?? '').includes('新正文'));
-    assert.ok(!(item.modelContent ?? '').includes('新资源'));
-  }
-  const job = s.load(started.runId) as unknown as {
-    agents: Record<string, { capabilities?: any }>;
-  };
-  const snapshot = Object.values(job.agents)[0]?.capabilities?.skills;
-  assert.match(snapshot?.bound?.[0]?.content ?? '', /旧正文/);
-  assert.equal(snapshot?.bound?.[0]?.texts?.['references/note.md'], '旧资源');
+  assert.equal(view.status, 'paused');
+  const pausedRequests = requests.length;
+  const pausedQuestion = view.interactions.find(
+    (item) => item.status === 'Pending' && item.kind === 'business',
+  );
+  assert.ok(pausedQuestion, '暂停期间保留待办');
+  assert.throws(
+    () => s.control(started.runId, view.version, 'resume'),
+    /SKILL_DISABLED/,
+  );
   const preflight = await s.preflightRunCapabilities(project.id, 'live-flow');
   assert.equal(preflight.valid, false);
   assert.ok(preflight.issues.some((issue) => issue.code === 'SKILL_DISABLED'));
@@ -1078,7 +1067,33 @@ test('禁用必需技能后新运行预检与启动失败，旧运行快照保�
   const failed = s.snapshot(failedId);
   assert.equal(failed.status, 'failed');
   assert.match(failed.reason ?? '', /SKILL_DISABLED/);
-  assert.ok(requests.length >= 5);
+  assert.equal(requests.length, pausedRequests);
+  // 恢复技能后继续运行；旧实例仍使用运行开始时固定的正文与资源。
+  updateWorkspace(s, project.id, { disabledSkills: [] });
+  await s.idle();
+  reply(s, pausedQuestion!, '继续');
+  await s.idle();
+  let current = s.snapshot(started.runId);
+  if (current.status === 'paused') {
+    s.control(started.runId, current.version, 'resume');
+    await s.idle();
+    current = s.snapshot(started.runId);
+  }
+  assert.equal(current.status, 'completed', current.reason);
+  assert.equal(requests.length, pausedRequests + 2);
+  assert.match(entryById(s, started.runId, 'live-read-1').modelContent ?? '', /旧资源/);
+  const secondRead = entryById(s, started.runId, 'live-read-2');
+  assert.equal(secondRead.result?.status, 'success');
+  assert.match(secondRead.modelContent ?? '', /旧资源/);
+  assert.ok(!(secondRead.modelContent ?? '').includes('新资源'));
+  assert.equal(entryById(s, started.runId, 'read-disabled').result?.status, 'success');
+  assert.match(entryById(s, started.runId, 'read-disabled').modelContent ?? '', /旧资源/);
+  const job = s.load(started.runId) as unknown as {
+    agents: Record<string, { capabilities?: any }>;
+  };
+  const snapshot = Object.values(job.agents)[0]?.capabilities?.skills;
+  assert.match(snapshot?.bound?.[0]?.content ?? '', /旧正文/);
+  assert.equal(snapshot?.bound?.[0]?.texts?.['references/note.md'], '旧资源');
 });
 
 test('加载超大 MCP Schema 超出模型预算返回 TOOL_BUDGET_EXCEEDED 且已加载集合保持原样', async (t) => {

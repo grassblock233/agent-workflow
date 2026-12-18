@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { once } from 'node:events';
 import { fileURLToPath } from 'node:url';
 import { answer, call } from '../fixtures/model';
-import { environment } from '../fixtures/business';
+import { environment, reply } from '../fixtures/business';
 
 const fixture = fileURLToPath(new URL('../../packages/mcp-client/tests/fixtures/stdio-server.mjs', import.meta.url));
 const counterFixture = fileURLToPath(new URL('../fixtures/mcp-counter.mjs', import.meta.url));
@@ -666,7 +666,7 @@ test('运行镜像不复制 MCP 原始参数/结果与短技能正文', async (t
     {
       ...ws.value,
       mcpBindings: { mock: { connectionId: 'conn-mirror', targetDigest: applied.fingerprint } },
-      mcpGrants: { mock: { echo: 'allow' } },
+      mcpGrants: { mock: { echo: 'ask' } },
     },
     ws.id,
     ws.version,
@@ -690,6 +690,17 @@ test('运行镜像不复制 MCP 原始参数/结果与短技能正文', async (t
     workflowId: flow.id,
     inputs: { task: '调用外部工具' },
   });
+  await s.idle();
+  const waiting = s.snapshot(run.id);
+  assert.equal(waiting.status, 'waiting', waiting.reason);
+  const approval = waiting.interactions.find(
+    (item) => item.status === 'Pending' && item.kind === 'approval',
+  );
+  assert.ok(approval);
+  const pendingMirror = readFileSync(join(dir, '.weave', 'runs', run.id + '.json'), 'utf8');
+  assert.doesNotMatch(pendingMirror, /MIRROR-MCP-RAW-ARG-123/);
+  assert.match(pendingMirror, /"arguments":\{\"omitted\":true\}/);
+  reply(s, approval!, '允许');
   await s.idle();
   const view = s.snapshot(run.id);
   assert.equal(view.status, 'completed', view.reason);
@@ -761,4 +772,62 @@ test('MCP 调用结果未知时进入外部效果核对而不是可重试错误'
     .flatMap((request) => request.batch?.entries ?? [])
     .find((item) => item.call?.name === 'mcp__mock__echo');
   assert.equal(entry?.result?.wait?.kind, 'reconciliation');
+});
+
+test('技能引用检查包含工作流固定的旧全局角色版本', async (t) => {
+  const { s, dir } = environment(t, []);
+  t.after(() => s.close());
+  const projectDir = join(dir, 'pinned-project');
+  mkdirSync(projectDir, { recursive: true });
+  const project = s.projects.create({ name: '固定版本工程', path: projectDir });
+  const workspaceId = project.id;
+  const skill = await s.capabilities.createSkill(project.id, {
+    source: 'project',
+    id: 'pinned-skill',
+    content: '---\nname: pinned-skill\ndescription: 固定版本引用\n---\n\n正文\n',
+  });
+  const first = s.library.publish(
+    'agent-templates',
+    {
+      name: '固定版本角色',
+      systemPrompt: '使用技能。',
+      tools: [],
+      skills: [{ id: 'pinned-skill', source: 'project', mode: 'auto', required: true }],
+    },
+    'pinned-role',
+  );
+  s.library.publish(
+    'agent-templates',
+    {
+      name: '固定版本角色',
+      systemPrompt: '不再使用技能。',
+      tools: [],
+    },
+    'pinned-role',
+    first.version,
+  );
+  s.projects.createWorkflow(project.id, {
+    id: 'pinned-flow',
+    value: {
+      name: '固定版本流程',
+      graph: {
+        nodes: [
+          { id: 'start', type: 'start', config: { outputs: { task: 'String' } } },
+          { id: 'agent', type: 'agent', config: { template: 'pinned-role', version: first.version } },
+          { id: 'end', type: 'end', config: { inputs: { text: 'String' } } },
+        ],
+        edges: [
+          { kind: 'data', from: ['start', 'task'], to: ['agent', 'task'] },
+          { kind: 'data', from: ['agent', 'text'], to: ['end', 'text'] },
+        ],
+      },
+    },
+  });
+  const references = await s.skillReferences(workspaceId, 'project', 'pinned-skill');
+  assert.ok(references.roleVersions.some((role) => role.version === first.version));
+  assert.ok(references.nodes.some((node) => node.template === 'pinned-role'));
+  await assert.rejects(
+    () => s.capabilities.deleteSkill(workspaceId, skill.skillKey, skill.digest),
+    /RESOURCE_REFERENCED/,
+  );
 });
