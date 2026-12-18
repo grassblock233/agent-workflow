@@ -34,14 +34,12 @@ export function ModuleMetaDialog({
   const [problem, setProblem] = useState('');
   const busyRef = useRef(false);
   busyRef.current = busy;
-  const requestClose = () => {
-    if (!busyRef.current) onClose();
-  };
-  const onCancel = useModalDialog({
+  const { onCancel, requestClose, close } = useModalDialog({
     dialog,
     trigger,
     initialFocus: nameInput,
-    onClose: requestClose,
+    onClose,
+    beforeDismiss: () => !busyRef.current,
   });
   async function submit(event: FormEvent) {
     event.preventDefault();
@@ -86,7 +84,7 @@ export function ModuleMetaDialog({
         ...(trimmedId ? { id: trimmedId } : {}),
       });
       await onDone(mode === 'copy' ? `已复制模块为“${value.name}”。` : `已新建模块“${value.name}”。`);
-      onClose();
+      close();
     } catch (error) {
       setProblem(describeProjectError(error, 'library'));
     } finally {
@@ -194,7 +192,7 @@ export function ModuleReferencesDialog({
   onClose: () => void;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
-  const onCancel = useModalDialog({ dialog, trigger, onClose });
+  const { onCancel, requestClose } = useModalDialog({ dialog, trigger, onClose });
   return (
     <dialog
       ref={dialog}
@@ -223,7 +221,7 @@ export function ModuleReferencesDialog({
         </div>
         <footer className="proj-dialog-foot">
           <p className="proj-foot-status" />
-          <button type="button" className="proj-btn" onClick={onClose}>
+          <button type="button" className="proj-btn" onClick={requestClose}>
             关闭
           </button>
         </footer>

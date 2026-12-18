@@ -103,7 +103,7 @@ export default function RerunDialog({
   onTargetChange?: (target: RerunDialogTarget) => void;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
-  const onCancel = useModalDialog({ dialog, onClose });
+  const { onCancel } = useModalDialog({ dialog, onClose });
   const [only, setOnly] = useState(target.only);
   const [current, setCurrent] = useState<{ slotId: string; node: string; label?: string }>(() => ({
     slotId: target.slotId,

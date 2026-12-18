@@ -39,10 +39,12 @@ export default function ProviderTestDialog({
   const [problem, setProblem] = useState('');
   const busyRef = useRef(false);
   busyRef.current = busy;
-  const requestClose = () => {
-    if (!busyRef.current) onClose();
-  };
-  const onCancel = useModalDialog({ dialog, trigger, initialFocus: undefined, onClose: requestClose });
+  const { onCancel, requestClose } = useModalDialog({
+    dialog,
+    trigger,
+    onClose,
+    beforeDismiss: () => !busyRef.current,
+  });
 
   async function run() {
     if (busy || !modelId) return;

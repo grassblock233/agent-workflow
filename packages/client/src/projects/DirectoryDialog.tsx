@@ -64,11 +64,12 @@ export default function DirectoryDialog({
   const [problem, setProblem] = useState<Problem>();
   const explain = useRef(explainError);
   explain.current = explainError;
-  const onCancel = useModalDialog({
+  const { onCancel, requestClose, close } = useModalDialog({
     dialog,
     trigger,
     initialFocus: heading,
     onClose,
+    beforeDismiss: () => pending.current?.abort(),
   });
 
   const run = useCallback(
@@ -135,14 +136,14 @@ export default function DirectoryDialog({
     if (!listing) return;
     void run('confirm', listing.path, async (signal) => {
       await onSelect(listing.path, signal);
-      onClose();
+      close();
     });
   }
 
   function runAction(path: string, action: DialogAction) {
     void run('confirm', path, async (signal) => {
       await action.run(signal);
-      onClose();
+      close();
     });
   }
 
@@ -302,7 +303,7 @@ export default function DirectoryDialog({
             ))}
         </div>
         <footer className="proj-dialog-foot">
-          <button type="button" className="proj-btn" onClick={onClose}>
+          <button type="button" className="proj-btn" onClick={requestClose}>
             取消
           </button>
           <button type="button" className="proj-btn primary" disabled={!listing || busy} onClick={confirm}>

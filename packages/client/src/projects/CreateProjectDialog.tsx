@@ -45,14 +45,12 @@ export default function CreateProjectDialog({
   const busyRef = useRef(false);
   busyRef.current = busy;
 
-  const requestClose = () => {
-    if (!busyRef.current) onClose();
-  };
-  const onCancel = useModalDialog({
+  const { onCancel, requestClose, close } = useModalDialog({
     dialog,
     trigger,
     initialFocus: nameInput,
-    onClose: requestClose,
+    onClose,
+    beforeDismiss: () => !busyRef.current,
   });
 
   useEffect(() => {
@@ -97,7 +95,7 @@ export default function CreateProjectDialog({
         },
         controller.signal,
       );
-      onCreated(project);
+      close(() => onCreated(project));
     } catch (error) {
       if (!controller.signal.aborted) setProblem(describeProjectError(error, 'create'));
     } finally {

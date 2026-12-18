@@ -13,11 +13,13 @@ export function useModalDialog({
   trigger,
   initialFocus,
   onClose,
+  beforeDismiss,
 }: {
   dialog: RefObject<HTMLDialogElement | null>;
   trigger?: RefObject<HTMLElement | null>;
   initialFocus?: FocusTarget;
   onClose: () => void;
+  beforeDismiss?: () => boolean | void;
 }) {
   useLayoutEffect(() => {
     const modal = dialog.current!;
@@ -33,8 +35,29 @@ export function useModalDialog({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  return (event: SyntheticEvent<HTMLDialogElement>) => {
+  function close(afterClose = onClose) {
+    const modal = dialog.current;
+    if (!modal?.open || modal.hasAttribute('data-closing')) return;
+    modal.setAttribute('data-closing', '');
+    modal.inert = true;
+    const animations = modal.getAnimations?.() ?? [];
+    if (!animations.length) {
+      afterClose();
+      return;
+    }
+    void Promise.allSettled(animations.map((animation) => animation.finished)).then(() => {
+      if (dialog.current === modal && modal.open) afterClose();
+    });
+  }
+
+  function requestClose() {
+    if (beforeDismiss?.() !== false) close();
+  }
+
+  function onCancel(event: SyntheticEvent<HTMLDialogElement>) {
     event.preventDefault();
-    onClose();
-  };
+    requestClose();
+  }
+
+  return { close, requestClose, onCancel };
 }

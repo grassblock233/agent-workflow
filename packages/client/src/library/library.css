@@ -13,7 +13,7 @@
   scrollbar-width: thin;
   scrollbar-color: var(--line-strong) transparent;
 }
-.lib-page > * {
+.lib-page > :where(:not(dialog)) {
   width: 100%;
   max-width: 1180px;
   margin-inline: auto;
@@ -753,14 +753,14 @@
 }
 
 .agent-editor-dialog {
-  width: min(960px, calc(100vw - 24px));
+  --proj-dialog-width: 960px;
   max-height: min(92dvh, 900px);
 }
 .agent-editor-dialog .proj-dialog-layout {
   max-height: min(92dvh, 900px);
 }
 .agent-test-dialog {
-  width: min(900px, calc(100vw - 24px));
+  --proj-dialog-width: 900px;
   max-height: min(92dvh, 880px);
 }
 .agent-test-dialog .proj-dialog-layout {
@@ -1212,10 +1212,6 @@
   }
 }
 @media (max-width: 520px) {
-  .agent-editor-dialog,
-  .agent-test-dialog {
-    width: calc(100vw - 12px);
-  }
   .agent-form-section {
     padding: 10px;
   }
@@ -1236,9 +1232,8 @@
   overflow-wrap: anywhere;
 }
 .proj-dialog.module-editor-dialog {
-  width: min(1460px, calc(100vw - 24px));
+  --proj-dialog-width: 1460px;
   height: min(92dvh, 960px);
-  max-width: none;
   max-height: min(92dvh, 960px);
 }
 .module-editor-shell {
@@ -1252,7 +1247,7 @@
 }
 .module-editor-dialog .module-editor-meta {
   flex: none;
-  padding: 0 20px 10px;
+  padding: 0 var(--proj-dialog-padding) 10px;
 }
 .module-editor-dialog .module-editor-meta .proj-field {
   gap: 4px;
@@ -1289,11 +1284,7 @@
 }
 @media (max-width: 700px) {
   .proj-dialog.module-editor-dialog {
-    width: calc(100vw - 12px);
     height: min(94dvh, 960px);
     max-height: min(94dvh, 960px);
-  }
-  .module-editor-dialog .module-editor-meta {
-    padding-inline: 14px;
   }
 }

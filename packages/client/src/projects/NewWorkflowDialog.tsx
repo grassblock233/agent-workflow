@@ -42,10 +42,13 @@ export default function NewWorkflowDialog({
   const [problem, setProblem] = useState('');
   const busyRef = useRef(false);
   busyRef.current = busy;
-  const requestClose = () => {
-    if (!busyRef.current) onClose();
-  };
-  const onCancel = useModalDialog({ dialog, trigger, initialFocus: input, onClose: requestClose });
+  const { onCancel, requestClose, close } = useModalDialog({
+    dialog,
+    trigger,
+    initialFocus: input,
+    onClose,
+    beforeDismiss: () => !busyRef.current,
+  });
 
   async function submit(event: FormEvent) {
     event.preventDefault();
@@ -60,6 +63,7 @@ export default function NewWorkflowDialog({
     setProblem('');
     try {
       await onSubmitName(name.trim());
+      close();
     } catch (error) {
       setProblem(simpleError(error, title + '失败，请重试。'));
     } finally {

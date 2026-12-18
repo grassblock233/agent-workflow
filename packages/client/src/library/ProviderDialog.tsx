@@ -25,14 +25,12 @@ export default function ProviderDialog({ trigger, row, credentialFirst, onClose,
   const [problem, setProblem] = useState('');
   const busyRef = useRef(false);
   busyRef.current = busy;
-  const requestClose = () => {
-    if (!busyRef.current) onClose();
-  };
-  const onCancel = useModalDialog({
+  const { onCancel, requestClose, close } = useModalDialog({
     dialog,
     trigger,
     initialFocus: credentialFirst ? keyInput : nameInput,
-    onClose: requestClose,
+    onClose,
+    beforeDismiss: () => !busyRef.current,
   });
 
   async function submit(event: FormEvent) {
@@ -67,7 +65,7 @@ export default function ProviderDialog({ trigger, row, credentialFirst, onClose,
       const saved = await providerApi.save(row, value);
       if (key.trim()) await providerApi.credential(saved.id, saved.version, key);
       await onSaved();
-      onClose();
+      close();
     } catch (error) {
       setProblem(describeProjectError(error, 'library'));
     } finally {
@@ -84,7 +82,7 @@ export default function ProviderDialog({ trigger, row, credentialFirst, onClose,
       const current = row;
       await providerApi.credential(current.id, current.version, '');
       await onSaved();
-      onClose();
+      close();
     } catch (error) {
       setProblem(describeProjectError(error, 'library'));
     } finally {

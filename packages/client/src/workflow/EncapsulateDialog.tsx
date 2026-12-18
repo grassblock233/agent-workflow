@@ -30,13 +30,11 @@ export default function EncapsulateDialog({
   const [problem, setProblem] = useState('');
   const busyRef = useRef(false);
   busyRef.current = busy;
-  const requestClose = () => {
-    if (!busyRef.current) onClose();
-  };
-  const onCancel = useModalDialog({
+  const { onCancel, requestClose, close } = useModalDialog({
     dialog,
     initialFocus: nameInput,
-    onClose: requestClose,
+    onClose,
+    beforeDismiss: () => !busyRef.current,
   });
   const errors = encapsulationFormErrors(name, inputNames, outputNames);
   const blocked = plan.blockers.length > 0;
@@ -61,6 +59,7 @@ export default function EncapsulateDialog({
         inputNames: inputNames.map((value) => value.trim()),
         outputNames: outputNames.map((value) => value.trim()),
       });
+      close();
     } catch (error) {
       setProblem(error instanceof Error ? error.message : String(error));
     } finally {

@@ -25,14 +25,12 @@ export default function UnsavedDialog({
   const [problem, setProblem] = useState('');
   const busyRef = useRef(false);
   busyRef.current = busy;
-  const requestClose = () => {
-    if (!busyRef.current) onCancel();
-  };
-  const onCancelEvent = useModalDialog({
+  const { onCancel: onCancelEvent, requestClose, close } = useModalDialog({
     dialog,
     trigger,
     initialFocus: saveButton,
-    onClose: requestClose,
+    onClose: onCancel,
+    beforeDismiss: () => !busyRef.current,
   });
 
   async function save() {
@@ -87,7 +85,7 @@ export default function UnsavedDialog({
             className="proj-btn danger"
             aria-disabled={busy || undefined}
             onClick={() => {
-              if (!busyRef.current) onDiscard();
+              if (!busyRef.current) close(onDiscard);
             }}
           >
             <Icon name="trash3" size={14} />

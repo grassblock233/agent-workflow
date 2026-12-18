@@ -33,7 +33,7 @@ export default function EdgeEditor({ graph, types, edge, mode, onClose, onDelete
     edge.kind === 'feedback' && edge.limit !== undefined ? String(edge.limit) : '',
   );
   const [problem, setProblem] = useState('');
-  const onCancel = useModalDialog({
+  const { onCancel, requestClose, close } = useModalDialog({
     dialog,
     initialFocus: () => dialog.current?.querySelector<HTMLElement>('select'),
     onClose,
@@ -90,6 +90,7 @@ export default function EdgeEditor({ graph, types, edge, mode, onClose, onDelete
         };
       }
       onSave(next);
+      close();
     } catch (error) {
       setProblem((error as Error).message);
     }
@@ -294,10 +295,10 @@ export default function EdgeEditor({ graph, types, edge, mode, onClose, onDelete
           )}
         </div>
         <footer className="proj-dialog-foot">
-          <button type="button" className="proj-btn danger" onClick={onDelete}>
+          <button type="button" className="proj-btn danger" onClick={() => close(onDelete)}>
             断开连线
           </button>
-          <button type="button" className="proj-btn" onClick={onClose}>
+          <button type="button" className="proj-btn" onClick={requestClose}>
             取消
           </button>
           <button type="submit" className="proj-btn primary">

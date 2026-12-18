@@ -394,7 +394,8 @@ export default function NodeCard({
     String(state?.node?.type) === 'context' ? String(state?.node?.config.poolId ?? '') : undefined;
   return (
     <aside
-      hidden={collapsed}
+      data-collapsed={collapsed}
+      inert={collapsed}
       className="studio-card"
       id="studio-card"
       aria-label="节点与资源卡片"
@@ -465,7 +466,7 @@ export default function NodeCard({
           />
         )}
         {(contextVisible || contextOpened) && (
-          <div hidden={!contextVisible}>
+          <div hidden={tab !== 'context'}>
             <ContextPage
               projectId={project.id}
               contexts={contextList}

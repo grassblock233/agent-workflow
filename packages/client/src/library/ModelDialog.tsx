@@ -31,10 +31,13 @@ export default function ModelDialog({ trigger, row, catalog, onClose, onSaved }:
   const [problem, setProblem] = useState('');
   const busyRef = useRef(false);
   busyRef.current = busy;
-  const requestClose = () => {
-    if (!busyRef.current) onClose();
-  };
-  const onCancel = useModalDialog({ dialog, trigger, initialFocus: nameInput, onClose: requestClose });
+  const { onCancel, requestClose, close } = useModalDialog({
+    dialog,
+    trigger,
+    initialFocus: nameInput,
+    onClose,
+    beforeDismiss: () => !busyRef.current,
+  });
 
   async function submit(event: FormEvent) {
     event.preventDefault();
@@ -89,7 +92,7 @@ export default function ModelDialog({ trigger, row, catalog, onClose, onSaved }:
       };
       await modelApi.save(row, value);
       await onSaved();
-      onClose();
+      close();
     } catch (error) {
       setProblem(describeProjectError(error, 'library'));
     } finally {

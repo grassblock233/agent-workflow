@@ -450,7 +450,6 @@ export default function ProjectShell({ projectId, workflowId, view, runId, onNav
       current ? { ...current, workflows: [...current.workflows, resource] } : current,
     );
     setOpenTabs((previous) => (previous.includes(resource.id) ? previous : [...previous, resource.id]));
-    setNameDialog(undefined);
     onNavigate(projectHash(projectId, resource.id));
   }
 
@@ -646,6 +645,7 @@ export default function ProjectShell({ projectId, workflowId, view, runId, onNav
         id="studio-sidebar"
         data-collapsed={iconsOnly ? 'true' : 'false'}
         data-open={drawer}
+        inert={narrow && !drawer}
         aria-label="工作区导航"
       >
         <div className="studio-side-head">
@@ -726,7 +726,8 @@ export default function ProjectShell({ projectId, workflowId, view, runId, onNav
                 className="studio-workflow-link is-new"
                 onClick={(event) => handleNewWorkflow(event)}
               >
-                <Icon name="plus-lg" size={12} /> 新建工作流
+                <Icon name="plus-lg" size={12} />
+                <span className="studio-workflow-name">新建工作流</span>
               </button>
             </div>
           )}
@@ -1349,7 +1350,6 @@ export default function ProjectShell({ projectId, workflowId, view, runId, onNav
           mode={nameDialog}
           onSubmitName={nameDialog === 'create' ? createWorkflow : async (name) => {
             if (activeId && name !== newWorkflowDefault) actionsRef.current.get(activeId)?.rename(name);
-            setNameDialog(undefined);
           }}
         />
       )}

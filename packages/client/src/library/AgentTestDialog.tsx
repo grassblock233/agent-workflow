@@ -62,17 +62,15 @@ export default function AgentTestDialog({ trigger, projectId, definition, onClos
   const [result, setResult] = useState<AgentTestResult>();
   const busyRef = useRef(false);
   busyRef.current = busy;
-  const requestClose = () => {
-    if (!busyRef.current) onClose();
-  };
-  const onCancel = useModalDialog({
+  const { onCancel, requestClose } = useModalDialog({
     dialog,
     trigger,
     initialFocus: () =>
       dialog.current?.querySelector<HTMLElement>(
         '.proj-dialog-body input, .proj-dialog-body textarea, .proj-dialog-body select',
       ),
-    onClose: requestClose,
+    onClose,
+    beforeDismiss: () => !busyRef.current,
   });
 
   async function submit(event: FormEvent) {
