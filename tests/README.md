@@ -66,3 +66,24 @@ npm run check、npm run build、npm run verify-notes 与 [npm run test:e2e 的�
 ### 回退与跨版本演练
 
 在临时目录用当前实现创建含已完成运行与等待用户回答运行的项目，另存数据库与本机状态副本，再由基线提交 `e59dfbb` 的隔离检出执行 `recover()` 并读取两份快照。基线代码读到的已完成运行状态、版本与输出（`你好，回退！`），以及等待运行的 `waiting` 状态、版本、待办 ID 与修订号，均与新版一致；新版读取旧样本的恢复、回执重放与只读历史由[恢复回归](integration/baseline-recovery.test.ts)覆盖。批次按功能拆分提交，可按逆序 `git revert` 回退；回退保留其他人的工作与现有数据副本，不重建工程、不重写 Git 历史。
+
+## 6. 需求、能力库与桌面版验收
+
+2026-12-19，审查范围为 `dd1e930` 之后至本次提交，以及本验收记录修改。覆盖工作流变更计划 A–E、技能与 MCP 能力库、模板升级和桌面版 T01–T09；未执行项保留为未验证，不以离线夹具结果替代实机结论。
+
+| 项目 | 结果 |
+| --- | --- |
+| 环境 | Linux x86_64，Node.js 24.24.0，Electron 45.8.2，内置 Node SQLite 3.54.1，npm 锁文件安装 |
+| `npm run check` | 通过 |
+| `npm run build` | 通过；Vite 仅提示既有 chunk 体积 |
+| `npm test` | 622 项全部通过，无跳过；含模板升级、能力库、运行镜像、图编辑/生成图能力边界、未知 MCP 结果、工作流旧批准与模块边界、桌面主进程与 Electron 用例 |
+| `npm run test:desktop` | 114 项全部通过；当前显示会话下 Electron 用例实际执行 |
+| `npm run test:e2e` | 6 套全部通过：欢迎页、工作台、资源与设置、Agent 角色、工程交付、能力库 W01–W03 |
+| `npm run desktop:build` | 通过；随包 67 个资源，含 templates/projects/legacy 与完整 Web 构建 |
+| `npm run desktop:deb` | 通过；生成 `release/desktop/weave-desktop_1.0.0_amd64.deb`，大小 103585800 字节，SHA-256 `5d37c49f3f663efb918f0f40e7c23527163384bc97ef521dc223c2f73af394c0` |
+| `npm run desktop:p0a` | 通过；解包程序内 Node 模式、SQLite 建表/事务/重开、模板读取、Host 启动与同库重开 |
+| `npm run verify-notes` | 62 篇笔记树/格式/相对链接与 45 篇归档校验通过 |
+
+浏览器验收新增[能力库 W01–W03](e2e/capabilities.ts)，覆盖技能创建/编辑/摘要冲突/导入预览/同名来源/引用/禁用删除影响/SSE 重连，MCP 草稿探测/启停/绑定/授权/审批前计数/撤权拒绝/SSE 重连，角色能力配置与预览首轮工具一致性、运行表单手动技能、运行能力区与断线补读。桌面 Electron 用例覆盖固定来源与真实 API 代理、原生 EventSource、Blob/附件下载、Host 换代与恢复、统一退出风险/取消/确认、关闭按托盘可用性隐藏或最小化、原生目录、标题栏菜单与快捷键、多窗口去重与跨工程路由。工程运行镜像测试覆盖技能正文、MCP 原始参数/结果不写入 `.weave/runs`；模板升级测试覆盖旧 v1 工程升级、自定义提示词保留、缺失/新增资源和幂等。
+
+未在本轮验证的环境项：真实 `dpkg -i` 安装、应用菜单启动与卸载保留数据；真实系统托盘宿主消失、系统通知原生点击与不同桌面环境/X11/Wayland 组合；默认 SUID 沙箱下的真实窗口启动（窗口冒烟由 Playwright Electron 启动器承担）；真实模型供应商与外部网络/凭据下的完整需求分析、Streamable HTTP MCP 服务与 OAuth；外接显示器热插拔；强制退出后的子进程清理实机演练。上述边界由单元/集成测试或注入夹具覆盖的部分已在对应决策笔记与测试策略中注明，未验证项不作为通过。
