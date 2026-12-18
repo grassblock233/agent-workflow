@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
   ReactFlow,
   ReactFlowProvider,
@@ -13,6 +13,7 @@ import {
   SelectionMode,
   MarkerType,
   getBezierPath,
+  useNodesInitialized,
   useReactFlow,
   useStore,
   type XYPosition,
@@ -266,9 +267,36 @@ function View(props: Props) {
   const manual = useRef(!!memory.viewport);
   const visible = props.visible !== false;
   const shown = useRef(visible);
+  const runtime = frame !== undefined;
+  const nodesInitialized = useNodesInitialized();
+  const fitAutomatically = useCallback(() => {
+    const options = { maxZoom: 1, padding: 0.08 };
+    const viewport = surface.current;
+    const nodes = flow.getNodes();
+    if (runtime && viewport && nodes.length) {
+      const bounds = flow.getNodesBounds(nodes);
+      const readableZoom = 0.8;
+      if (
+        bounds.width * readableZoom > viewport.clientWidth * 0.9 ||
+        bounds.height * readableZoom > viewport.clientHeight * 0.9
+      ) {
+        const anchor = nodes.find((node) => node.selected) ??
+          nodes.find((node) => node.data.kind === 'start' || node.data.kind === 'input') ??
+          nodes[0];
+        return flow.fitView({ nodes: [anchor], ...options });
+      }
+    }
+    return flow.fitView(options);
+  }, [flow, runtime]);
+  useEffect(() => {
+    if (runtime && visible && nodesInitialized && !manual.current) void fitAutomatically();
+  }, [runtime, visible, nodesInitialized, fitAutomatically]);
+  const markFit = () => {
+    manual.current = runtime;
+    if (!runtime) remember({ viewport: undefined });
+  };
   const fit = () => {
-    manual.current = false;
-    remember({ viewport: undefined });
+    markFit();
     return flow.fitView({ maxZoom: 1, padding: 0.08 });
   };
   function focusNode(id: string) {
@@ -282,7 +310,7 @@ function View(props: Props) {
     const observer = new ResizeObserver(() => {
       cancelAnimationFrame(pending);
       pending = requestAnimationFrame(() => {
-        if (!manual.current) void flow.fitView({ maxZoom: 1, padding: 0.08 });
+        if (!manual.current) void fitAutomatically();
       });
     });
     observer.observe(el);
@@ -290,7 +318,7 @@ function View(props: Props) {
       cancelAnimationFrame(pending);
       observer.disconnect();
     };
-  }, [flow, list]);
+  }, [fitAutomatically, list]);
   useEffect(() => {
     if (!visible) {
       shown.current = false;
@@ -302,14 +330,14 @@ function View(props: Props) {
     const first = requestAnimationFrame(() => {
       second = requestAnimationFrame(() => {
         if (manual.current && memory.viewport) void flow.setViewport(memory.viewport);
-        else void flow.fitView({ maxZoom: 1, padding: 0.08 });
+        else void fitAutomatically();
       });
     });
     return () => {
       cancelAnimationFrame(first);
       cancelAnimationFrame(second);
     };
-  }, [visible, flow, memory]);
+  }, [visible, flow, memory, fitAutomatically]);
   useEffect(() => {
     if (!menu) return;
     const close = (event: KeyboardEvent) => {
@@ -325,14 +353,14 @@ function View(props: Props) {
     let second = 0;
     const first = requestAnimationFrame(() => {
       second = requestAnimationFrame(() => {
-        if (!manual.current) void flow.fitView({ maxZoom: 1, padding: 0.08 });
+        if (!manual.current) void fitAutomatically();
       });
     });
     return () => {
       cancelAnimationFrame(first);
       cancelAnimationFrame(second);
     };
-  }, [nodeSet, frame, list, flow]);
+  }, [nodeSet, frame, list, fitAutomatically]);
   const picked = (id: string) => props.selection?.includes(id) ?? selected === id;
   const chosen = edge !== undefined ? g.edges[edge] : undefined;
   const nodes = g.nodes.map((n) => {
@@ -407,14 +435,16 @@ function View(props: Props) {
     const origin = byId.get(from(e))!;
     const running = e.kind !== 'memory' && (origin.state === 'running' || byId.get(to(e))?.state === 'running');
     const stroke =
-      edge === i || running
-        ? 'var(--accent)'
-        : e.kind === 'feedback'
-          ? 'var(--amber)'
-          : !frame && e.kind === 'data'
-            ? portColor(origin.shape.outputs[e.from[1]])
-            : 'var(--muted-2)';
-    const bypass = frame && Math.abs(positionsById.get(from(e))!.y - positionsById.get(to(e))!.y) > 200;
+      e.kind === 'memory'
+        ? 'var(--port-resource)'
+        : edge === i || running
+          ? 'var(--accent)'
+          : e.kind === 'feedback'
+            ? 'var(--amber)'
+            : !frame && e.kind === 'data'
+              ? portColor(origin.shape.outputs[e.from[1]])
+              : 'var(--muted-2)';
+    const bypass = e.kind !== 'memory' && frame && Math.abs(positionsById.get(from(e))!.y - positionsById.get(to(e))!.y) > 200;
     const label =
       e.kind === 'data' && e.when === undefined && selectedCase === undefined
         ? ''
@@ -446,10 +476,12 @@ function View(props: Props) {
         labelStyle: { fill: 'var(--ink-2)' },
         labelBgStyle: { fill: 'var(--surface)' },
         label,
+        className: e.kind === 'memory' ? 'memory-edge' : undefined,
         style: {
           strokeWidth: edge === i || running ? 3 : 1.7,
           stroke,
-          strokeDasharray: e.kind === 'control' || e.kind === 'memory' ? '6 4' : undefined,
+          strokeDasharray: e.kind === 'memory' ? '2 5' : e.kind === 'control' ? '6 4' : undefined,
+          strokeLinecap: e.kind === 'memory' ? ('round' as const) : undefined,
         },
       },
     ];
@@ -578,7 +610,11 @@ function View(props: Props) {
             {g.nodes.length} 个节点 · {g.edges.length} 条连线
           </small>
           {error && <small role="alert">{error}</small>}
-          {!list && <small className="graph-key">实线 数据　虚线 控制</small>}
+          {!list && (
+            <small className="graph-key">
+              实线 数据　虚线 控制　<span className="graph-key-memory">点线 记忆授权</span>
+            </small>
+          )}
           {!list && (
             <div className="row">
               {selected && <button onClick={() => focusNode(selected)}>定位</button>}
@@ -678,7 +714,7 @@ function View(props: Props) {
               edges={edges}
               nodeTypes={nodeTypes}
               edgeTypes={edgeTypes}
-              fitView={!memory.viewport}
+              fitView={!runtime && !memory.viewport}
               defaultViewport={memory.viewport}
               onMoveStart={(event) => {
                 if (event) manual.current = true;
@@ -781,10 +817,7 @@ function View(props: Props) {
                 onZoomOut={() => {
                   manual.current = true;
                 }}
-                onFitView={() => {
-                  manual.current = false;
-                  remember({ viewport: undefined });
-                }}
+                onFitView={markFit}
                 fitViewOptions={{ maxZoom: 1, padding: 0.08 }}
                 showInteractive={false}
               />

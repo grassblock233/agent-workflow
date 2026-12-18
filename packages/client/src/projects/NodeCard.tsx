@@ -6,7 +6,7 @@ import PromptPreview from '../library/PromptPreview';
 import { resolveAgentDefinition } from '../library/agentLogic';
 import { LinkForm } from '../workflow/LinkForm';
 import { Properties } from '../workflow/Properties';
-import { titleFor } from '../workflow/graph';
+import { memoryAccessLabel, nodeTitle, titleFor } from '../workflow/graph';
 import { canEncapsulateSelection } from '../workflow/encapsulate';
 import Icon from '../primitives/Icon';
 import PanelResize from '../layout/PanelResize';
@@ -101,6 +101,7 @@ function NodesTab({
   const groups = useMemo(() => groupNodes(types?.nodes ?? [], search), [types?.nodes, search]);
   if (!types || !state || !actions) return <p className="proj-hint">节点目录尚未就绪，请稍候。</p>;
   const graph = state.graph;
+  const titles = new Map(graph.nodes.map((node) => [node.id, nodeTitle(node, types)]));
   return (
     <div className="stack studio-card-stack">
       <div>
@@ -159,13 +160,17 @@ function NodesTab({
       </div>
       <div className="studio-card-section">
         <h4>连线 · {graph.edges.length}</h4>
+        {graph.edges.some((edge) => edge.kind === 'memory') &&
+          <p className="proj-hint">记忆授权只控制访问权限。执行顺序由业务连线决定。</p>}
         {graph.edges.length ? (
           graph.edges.map((edge, index) => (
             <div className="connection" key={index}>
               <small>
                 {edge.kind === 'data'
                   ? edge.from.join('.') + ' → ' + edge.to.join('.')
-                  : edge.from + ' → ' + edge.to + ' · ' + edge.kind}
+                  : edge.kind === 'memory'
+                    ? `${titles.get(edge.from[0]) ?? edge.from[0]} → ${titles.get(edge.to[0]) ?? edge.to[0]} · 记忆授权 · ${memoryAccessLabel[edge.from[1]]}`
+                    : edge.from + ' → ' + edge.to + ' · ' + edge.kind}
               </small>
               <button
                 type="button"

@@ -498,17 +498,17 @@ function registry(a: Instance, i: Invocation, b: Bindings) {
   }
   return tools;
 }
+export function finishGuidance(outputs: AgentOutputField[] = []) {
+  let delivery = '使用 finish_task 结束任务时，将它作为本响应唯一的工具调用。可在同一响应中发送正文。若提交失败，按返回的问题修正后再提交。';
+  if (outputs.length) {
+    const fields = outputs.map(({ name, required }) => name + (required === false ? '（可选）' : '（必填）'));
+    delivery += ' 在 outputs 中按名称提交：' + fields.join('、') + '。';
+  }
+  return delivery;
+}
 export function agentPrompt(definition: AgentDefinition, tools: Pick<Registry, 'definitions' | 'guidance'>) {
   const available = new Set(tools.definitions().map(({ name }) => name));
-  let delivery = '';
-  if (available.has('finish_task')) {
-    delivery = '使用 finish_task 结束任务时，将它作为本响应唯一的工具调用。可在同一响应中发送正文。若提交失败，按返回的问题修正后再提交。';
-    const outputs = definition.outputs ?? [];
-    if (outputs.length) {
-      const fields = outputs.map(({ name, required }) => name + (required === false ? '（可选）' : '（必填）'));
-      delivery += ' 在 outputs 中按名称提交：' + fields.join('、') + '。';
-    }
-  }
+  const delivery = available.has('finish_task') ? finishGuidance(definition.outputs) : '';
   return assemblePrompt(definition.systemPrompt, available, tools.guidance(), delivery);
 }
 const active = new WeakSet<Instance>();

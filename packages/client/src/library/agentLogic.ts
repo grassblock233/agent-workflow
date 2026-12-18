@@ -39,7 +39,6 @@ function portNameProblem(name: string): string | undefined {
 export type AgentToolGroup = {
   id: string;
   label: string;
-  description: string;
   tools: string[];
 };
 
@@ -48,37 +47,31 @@ export const AGENT_TOOL_GROUPS: AgentToolGroup[] = [
   {
     id: 'read',
     label: '读取文件',
-    description: 'read_file：读取已授权工作区中的文件内容。',
     tools: ['read_file'],
   },
   {
     id: 'search',
     label: '搜索文件',
-    description: 'glob、grep：按文件名或内容搜索工作区。',
     tools: ['glob', 'grep'],
   },
   {
     id: 'create',
     label: '创建文件',
-    description: 'write_file：创建新文件。',
     tools: ['write_file'],
   },
   {
     id: 'patch',
     label: '修改文件',
-    description: 'apply_patch：按补丁修改已有文件。',
     tools: ['apply_patch'],
   },
   {
     id: 'shell',
     label: 'Shell 命令',
-    description: 'shell、shell_stop：执行终端命令，并可停止后台命令。',
     tools: ['shell', 'shell_stop'],
   },
   {
     id: 'ask',
     label: '用户提问',
-    description: 'ask_user：需要用户决定时发起提问。',
     tools: ['ask_user'],
   },
 ];

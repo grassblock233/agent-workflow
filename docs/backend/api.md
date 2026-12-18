@@ -104,8 +104,6 @@
 
 `POST /api/v1/projects/:id/prompt-preview` 接收 `{definition, graph?, nodeId?}`。预览节点时提交节点所在层的图及 ID，服务端校验记忆授权边并按节点覆盖解析模型和工具。响应包含 `{sections, system, environment, tools, warnings}`，基于静态可判定的工具集合，使用现有会话校验与响应脱敏。对当前工程策略禁止或需要确认的工具附加提示。
 
-画布记忆池配置随工作流保存。读写由已连接的 Agent 在运行中完成，运行详情通过 `memoryPools` 查询当前或历史快照。旧版 `/projects/:id/contexts` 路由已移除，旧池文件和历史记录原样保留。
-
 工程模块接口位于 `/projects/:id/modules`：`GET/POST` 列表与创建，`GET/PUT/DELETE /:moduleId` 读取（可带 `?version=`）、保存新版本与删除；POST body `{value, id?, note?}`，PUT body `{value, expectedVersion, note?}`。新模块必须包含有效入口/出口图，公开端口由 `endpoints` 推导；`value` 只接受 `name`、`description`、`graph`、`layout`。`LibraryModule` 增加 `versions`、`inputs/outputs` 和 `editable`；`ProjectInfo` 通过 `moduleHistory` 提供模块历史。
 
 `ProjectInfo.workflows` 每个工作流只包含一条记录。`GET /projects/:id/workflows/:workflowId` 和对应的 `/form` 始终读取当前内容，忽略 `?version=`。PUT 使用 `expectedVersion` 校验并发修改，成功后覆盖工作流并递增内部修订号，冲突返回 409。

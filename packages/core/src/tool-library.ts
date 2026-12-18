@@ -1,4 +1,4 @@
-import { agentPrompt, finishDefinition, validateAgentDefinition } from '@weave/agent-node';
+import { agentPrompt, finishDefinition, finishGuidance, validateAgentDefinition } from '@weave/agent-node';
 import { basePrompt } from '@weave/system-prompt';
 import { askUserDefinition, askUserGuidance } from '@weave/tool-ask-user';
 import {
@@ -139,7 +139,7 @@ export function toolLibrary() {
     guidance:
       guidance?.render(new Set([definition.name])) ||
       (definition.name === 'finish_task'
-        ? '作为该响应唯一的工具调用，按定义提交命名输出，缺项后可修正重交。'
+        ? finishGuidance()
         : '使用说明见工具描述。'),
     ...(group === 'memory'
       ? {

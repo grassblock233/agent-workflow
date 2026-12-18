@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import type { ToolContext } from '@weave/tool';
+import { batch, dispatch, Registry, type ToolContext } from '@weave/tool';
 import type { Execution, Graph, Node } from '@weave/workflow';
 import { memoryTools, type MemoryState } from '../src/memory/tools';
 import { appendMemory, emptyPool, type MemoryEntry } from '../src/memory/pool';
@@ -79,4 +79,51 @@ test('两个调用共享写入顺序，淘汰后重放回执，检查点失败�
   failSave = false;
   await resumed.execute({ text: '丁' }, invocation('retry'));
   assert.deepEqual(persisted.memoryPools?.frame.pool.entries.map(({ text }) => text), ['丙', '丁']);
+});
+
+test('工具结果预算下可逐段读回 Unicode 长条目，并跳过最新条目', async () => {
+  const worker: Node = { id: 'worker', type: 'agent', config: {} };
+  const graph: Graph = {
+    nodes: [worker, { id: 'pool', type: 'memory', config: { name: 'P' } }],
+    edges: [{ kind: 'memory', from: ['pool', 'read'], to: ['worker', 'memory'] }],
+  };
+  const text = '中😀"\\\n'.repeat(100);
+  const state: MemoryState = { memoryPools: { frame: { pool: {
+    entries: [entry('older', '较早短条目'), entry('newest', text)], chars: 506,
+  } } } };
+  const ctx = { node: worker, frame: { id: 'frame', graph } } as Execution;
+  const registry = new Registry(memoryTools(state, ctx, 'invocation', 'reader', (value) => value));
+  const read = async (budget: number, ...inputs: Record<string, unknown>[]) => {
+    const group = batch(registry, inputs.map((args, index) => ({
+      id: 'read-' + index,
+      name: 'memory_read',
+      arguments: args,
+    })), budget);
+    await dispatch(group, registry);
+    const contents = group.entries.map(({ modelContent }) => modelContent!);
+    assert.ok(contents.reduce((size, content) => size + Array.from(content).length, 0) <= budget);
+    return contents;
+  };
+  const [first, other] = (await read(200, { limit: 1 }, { skip: 1, limit: 1 })).map((value) => JSON.parse(value));
+  assert.equal(first.entries[0].id, 'newest');
+  assert.ok(first.nextOffset > 0);
+  assert.equal(first.nextOffset, Array.from(first.entries[0].text).length);
+  assert.equal(other.entries[0].id, 'older');
+  assert.ok(other.entries[0].text.length > 0);
+  const [earlier] = await read(200, { skip: 1, limit: 1 });
+  assert.equal(JSON.parse(earlier).entries[0].text, '较早短条目');
+  let restored = first.entries[0].text;
+  let offset: number | undefined = first.nextOffset;
+  while (offset !== undefined) {
+    const [content] = await read(200, { entryId: 'newest', offset });
+    const result = JSON.parse(content);
+    assert.equal(result.offset, offset);
+    if (result.nextOffset !== undefined)
+      assert.equal(result.nextOffset, offset + Array.from(result.entries[0].text).length);
+    restored += result.entries[0].text;
+    offset = result.nextOffset;
+  }
+  assert.equal(restored, text);
+  const [whole] = await read(5000, { limit: 1 });
+  assert.deepEqual(await read(Array.from(whole).length, { limit: 1 }), [whole]);
 });

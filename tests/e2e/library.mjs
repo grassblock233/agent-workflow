@@ -105,6 +105,14 @@ try {
   await page.getByRole('button', { name: 'memory_write', exact: true }).click();
   await page.getByRole('heading', { name: 'memory_write', exact: true }).waitFor();
 
+  await page.getByRole('searchbox', { name: '搜索工具' }).fill('xyznotfound');
+  await page.getByRole('status').getByText('没有匹配的工具').waitFor();
+  assert.equal(await page.getByRole('heading', { name: 'memory_write', exact: true }).count(), 0);
+  await page.getByRole('button', { name: '清除搜索' }).click();
+  await page.getByRole('heading', { name: 'memory_write', exact: true }).waitFor();
+  await page.getByRole('searchbox', { name: '搜索工具' }).fill('memory_read');
+  await page.getByRole('heading', { name: 'memory_read', exact: true }).waitFor();
+
   // Agent 节点库：把工程角色发布为全局，再从另一个工程复制到工程。
   await nav('Agent 节点库').click();
   await page.getByRole('heading', { name: 'Agent 节点库' }).waitFor();

@@ -14,7 +14,7 @@ import { tmpdir } from 'node:os';
 import assert from 'node:assert/strict';
 import express from 'express';
 import { Service, createHttp } from '@weave/core';
-import type { AgentDefinition } from '@weave/core/public';
+import type { AgentDefinition, Graph } from '@weave/core/public';
 import { model, scripted, answer, call } from '../fixtures/model';
 
 const root = mkdtempSync(join(tmpdir(), 'Weave Agent 浏览器 '));
@@ -30,6 +30,8 @@ const transport = scripted(
   ),
   answer('审查完成', call('finish_task', { outputs: { verdict: { passed: true, issues: [] } } })),
   answer('只有文本'),
+  answer('', call('memory_write', { pool: '共享 A', text: '验收记忆正文' })),
+  answer('写入完成'),
 );
 const service = new Service({
   templates: resolve('templates'),
@@ -230,8 +232,71 @@ try {
   // 试运行不写入项目运行记录。
   assert.deepEqual(readdirSync(join(projectDir, '.weave', 'runs')), []);
   assert.deepEqual(service.projects.runs(project.id), []);
+  const graph: Graph = {
+    nodes: [
+      { id: 'start', type: 'start', config: { outputs: { task: 'String' } } },
+      { id: 'a', type: 'memory', config: { name: '共享 A' } },
+      { id: 'b', type: 'memory', config: { name: '共享 B' } },
+      { id: 'c', type: 'memory', config: { name: '共享 C' } },
+      { id: 'worker', type: 'agent', config: { definition: { name: '验收角色', systemPrompt: '检查记忆', tools: [] } } },
+      { id: 'end', type: 'end', config: { inputs: { text: 'String' } } },
+    ],
+    edges: [
+      { kind: 'data', from: ['start', 'task'], to: ['worker', 'task'] },
+      { kind: 'data', from: ['worker', 'text'], to: ['end', 'text'] },
+      { kind: 'control', from: 'start', to: 'end' },
+      { kind: 'memory', from: ['a', 'write'], to: ['worker', 'memory'] },
+      { kind: 'memory', from: ['b', 'readwrite'], to: ['worker', 'memory'] },
+      { kind: 'memory', from: ['c', 'read'], to: ['worker', 'memory'] },
+    ],
+  };
+  service.projects.createWorkflow(project.id, {
+    id: 'memory-review',
+    value: { name: '记忆验收', graph },
+  });
+  const run = service.startProject(project.id, { workflowId: 'memory-review', inputs: { task: '写入记忆' } });
+  await service.idle();
+  assert.equal(service.snapshot(run.runId).status, 'completed');
+  const runUrl = url + '/#project/' + project.id + '/run/' + run.runId;
+  for (const viewport of [{ width: 1280, height: 720 }, { width: 1440, height: 900 }]) {
+    await p.setViewportSize(viewport);
+    await p.goto(runUrl);
+    await p.evaluate(() => {
+      for (const key of Object.keys(sessionStorage)) {
+        if (key.startsWith('weave.canvas.')) sessionStorage.removeItem(key);
+      }
+    });
+    await p.reload();
+    await p.getByRole('tab', { name: '执行画布', exact: true }).click();
+    await p.locator('.run-view .memory-edge').first().waitFor({ state: 'attached' });
+    await p.waitForFunction(() => {
+      const title = document.querySelector('.run-view [data-id="start"] .node-card > strong');
+      const canvas = title?.closest('.react-flow');
+      if (!title || !canvas) return false;
+      const bounds = canvas.getBoundingClientRect();
+      const { height, left, right, top, bottom } = title.getBoundingClientRect();
+      return height >= 11 && left >= bounds.left && right <= bounds.right &&
+        top >= bounds.top && bottom <= bounds.bottom;
+    });
+    const grants = p.locator('.run-view .memory-edge');
+    assert.equal(await grants.count(), 3);
+    assert.deepEqual(await grants.allTextContents(), ['只写', '读写', '只读']);
+    assert.equal(await grants.first().locator('.react-flow__edge-path')
+      .evaluate((edge) => getComputedStyle(edge).strokeDasharray), '2px, 5px');
+    assert.equal(await p.locator('.run-view .react-flow__edge[data-id="2"] .react-flow__edge-path')
+      .evaluate((edge) => getComputedStyle(edge).strokeDasharray), '6px, 4px');
+    await p.getByRole('button', { name: '适应全图', exact: true }).click();
+    await grants.first().dispatchEvent('click');
+    await p.getByRole('heading', { name: '记忆授权', exact: true }).waitFor();
+    await p.getByText('访问权限：只写。执行顺序由业务连线决定。', { exact: true }).waitFor();
+    await p.locator('.run-view [data-id="a"]').dblclick();
+    const memory = p.getByRole('dialog', { name: '共享 A' });
+    await memory.locator('summary').click();
+    await memory.getByText('验收记忆正文', { exact: true }).waitFor({ state: 'visible' });
+    await memory.getByRole('button', { name: '关闭', exact: true }).click();
+  }
   assert.deepEqual(errors, []);
-  console.log('通过：Agent 角色复制/编辑/重开、试运行工具与输出、缺项提示');
+  console.log('通过：Agent 角色编辑与试运行、双视口记忆授权线与非空历史弹窗');
 } catch (error) {
   console.error(errors, (await p.locator('body').innerText()).slice(0, 2000));
   throw error;

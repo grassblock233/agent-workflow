@@ -565,7 +565,7 @@ export default function AgentEditorDialog({
                       />
                       <span>
                         <strong>{group.label}</strong>
-                        <small>{group.description}</small>
+                        <small>{group.tools.join(' · ')}</small>
                       </span>
                     </label>
                   );

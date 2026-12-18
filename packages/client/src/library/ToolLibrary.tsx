@@ -40,8 +40,11 @@ export default function ToolLibrary() {
       });
     return () => controller.abort();
   }, [attempt]);
-  const tool = catalog?.tools.find(({ id }) => id === selected);
   const query = search.trim().toLowerCase();
+  const matches = catalog?.tools.filter(
+    (entry) => (entry.name + ' ' + entry.description).toLowerCase().includes(query),
+  ) ?? [];
+  const tool = matches.find(({ id }) => id === selected) ?? (query ? matches[0] : undefined);
   return (
     <section className="library-tool-page">
       <h1>工具库</h1>
@@ -66,17 +69,13 @@ export default function ToolLibrary() {
             />
             <button
               type="button"
-              aria-current={selected === 'base' || undefined}
-              onClick={() => select('base')}
+              aria-current={!query && !tool || undefined}
+              onClick={() => { setSearch(''); select('base'); }}
             >
               基础提示词
             </button>
             {catalog.groups.map(({ id, label }) => {
-              const tools = catalog.tools.filter(
-                (entry) =>
-                  entry.group === id &&
-                  (entry.name + ' ' + entry.description).toLowerCase().includes(query),
-              );
+              const tools = matches.filter((entry) => entry.group === id);
               return (
                 tools.length > 0 && (
                   <section key={id} className="stack">
@@ -85,7 +84,7 @@ export default function ToolLibrary() {
                       <button
                         type="button"
                         key={entry.id}
-                        aria-current={entry.id === selected || undefined}
+                        aria-current={entry.id === tool?.id || undefined}
                         onClick={() => select(entry.id)}
                       >
                         {entry.name}
@@ -97,7 +96,12 @@ export default function ToolLibrary() {
             })}
           </nav>
           <article className="stack">
-            {tool ? (
+            {query && !matches.length ? (
+              <>
+                <p role="status">没有匹配的工具</p>
+                <button type="button" onClick={() => setSearch('')}>清除搜索</button>
+              </>
+            ) : tool ? (
               <>
                 <h2>{tool.name}</h2>
                 <p>{tool.description}</p>
@@ -106,7 +110,7 @@ export default function ToolLibrary() {
                 <h3>参数</h3>
                 {tool.example && <p>{tool.example}</p>}
                 <ToolParameters parameters={tool.parameters} />
-                <h3>指导词</h3>
+                <h3>单工具指导示例</h3>
                 <pre className="library-tool-text">{tool.guidance}</pre>
               </>
             ) : (

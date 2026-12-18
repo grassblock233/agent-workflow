@@ -366,6 +366,7 @@ export function nodeKind(n: Node, types: NodeCatalog) {
 }
 
 export function nodeTitle(n: Node, types: NodeCatalog) {
+  if (n.type === 'memory' && typeof n.config.name === 'string') return n.config.name.trim();
   if (String(n.type) === 'call') {
     const target = resolveCallTarget(n.config, types.projectWorkflows);
     if (target.resource) return target.workflowName;

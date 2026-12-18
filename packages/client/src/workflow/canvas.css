@@ -411,3 +411,12 @@
     display: none;
   }
 }
+
+.graph-key-memory::before {
+  content: '';
+  display: inline-block;
+  width: 1.1em;
+  margin-inline-end: 0.3em;
+  border-top: 2px dotted var(--port-resource, currentColor);
+  vertical-align: middle;
+}

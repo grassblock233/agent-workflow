@@ -16,6 +16,7 @@ import type { NodeCatalog } from '../api/index';
 import { portBaseType } from '../library/agentLogic';
 import { nodeLabel, traceLabel, traceLevel, traceSummary, type BottomLevel } from '../projects/bottomLogic';
 import { all as allFrames } from '../shared/frames';
+import { memoryAccessLabel } from '../workflow/graph';
 import { runFrameTitle } from './frameLogic';
 import type { RunFocus, RunTab, TracePage, TraceQuery } from './types';
 
@@ -597,7 +598,7 @@ export function describeEdge(
     ];
     note = '数据边把源槽输出端口的值传给目标槽输入端口。';
   } else if (edge.kind === 'memory') {
-    note = '授予目标 Agent 对本帧记忆池的访问权，不影响执行顺序。';
+    note = '访问权限：' + memoryAccessLabel[edge.from[1]] + '。执行顺序由业务连线决定。';
   } else if (edge.kind === 'control') {
     note = '控制边只表示执行顺序，不传递数据。';
   } else {
