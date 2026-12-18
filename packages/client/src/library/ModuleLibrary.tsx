@@ -10,12 +10,23 @@ import type { Catalog, Ports, ProjectInfo, ProjectModule, Resource } from '@weav
 import type { NodeCatalog } from '../api/index';
 import { libraryApi, type LibraryModule, type LibraryReference } from '../api/library';
 import { projects } from '../api/projects';
-import Icon from '../primitives/Icon';
+import Icon, { type IconName } from '../primitives/Icon';
 import { describeProjectError, missingDependencyText } from '../projects/logic';
 import ModuleEditorDialog from './ModuleEditorDialog';
 import { ModuleMetaDialog, ModuleReferencesDialog } from './ModuleDialogs';
 import { groupByScope, moduleScopeLabel, referenceSummary } from './logic';
 import { copyModuleId, moduleGraphOf, modulePortsOf, projectModuleHistory } from '../workflow/moduleLogic';
+
+const moduleIcons: Record<string, IconName> = {
+  'git-baseline': 'git',
+  'group-chat': 'people',
+  'task-planning': 'list-task',
+  'design-spec': 'file-earmark-ruled',
+  'requirement-analysis': 'clipboard-data',
+  'task-execution': 'check2-circle',
+  'multi-agent-debate': 'chat-dots',
+  'agent-execution': 'robot',
+};
 
 type ModuleCard = {
   id: string;
@@ -304,17 +315,14 @@ export default function ModuleLibrary({
                   {group.label}
                   <span className="studio-count">{group.items.length}</span>
                 </h2>
-                <small>
-                  {group.scope === 'project'
-                    ? '工程专属模块 · 可编辑子图'
-                    : '内置模块 · 仅可配置，子图只读'}
-                </small>
+                {group.scope === 'project' && <small>工程专属模块 · 可编辑子图</small>}
               </header>
               {group.items.length ? (
                 <div className="lib-agent-grid">
                   {group.items.map((card) => (
                     <article className="lib-card lib-agent-card" key={card.scope + ':' + card.id}>
                       <header className="lib-agent-head">
+                        <Icon name={moduleIcons[card.id] ?? 'boxes'} size={26} />
                         <div className="lib-row-title">
                           <strong>{card.name}</strong>
                           <span className="proj-badge">{moduleScopeLabel(card.scope)}</span>
