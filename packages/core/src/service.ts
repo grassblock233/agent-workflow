@@ -13,6 +13,8 @@ import {
   source as edgeSource,
   target as edgeTarget,
   endpoints,
+  kinds,
+  operators,
   prepareRun,
   runInputs,
   terminal,
@@ -32,7 +34,7 @@ import { invalidate, submit, choose, consume, type Answer } from '@weave/tool';
 import { WriteCoordinator } from '@weave/tool-file';
 import { redactor } from '@weave/log';
 import { createClient, message, validateModel, type Model } from '@weave/llm-api';
-import { Library, builtins, defaultGrants, item, resolveModel } from './catalog';
+import { Library, builtins, collections, defaultGrants, item, resolveModel, type Collection } from './catalog';
 import {
   Runtime,
   Limiter,
@@ -44,7 +46,7 @@ import {
   type Config,
   type Job,
 } from './runtime';
-import { handlers, checkGraphMode, type Extensions } from './handlers';
+import { handlers, checkGraphMode, types, type Extensions } from './handlers';
 import { canReconcile, summary, trace, snapshot } from './projection';
 import { Events } from './events';
 import { Repositories } from './repositories';
@@ -52,7 +54,8 @@ import { install, business } from './templates';
 import { LocalState, Projects, type BuiltinModule } from '@weave/projects';
 import { applyAttachments } from './attachments';
 import { checkWorkflowRecursion, modulePortsOf } from './calls';
-import { promptPreview } from './tool-library';
+import { promptPreview, toolLibrary } from './tool-library';
+import { executeLegacyCommand, type LegacyRequest } from './legacy-commands';
 import type {
   Catalog,
   ModelResource,
@@ -334,6 +337,38 @@ export class Service {
   }
   get filter() {
     return redactor(this.library.secrets());
+  }
+  toolCatalog() {
+    return toolLibrary();
+  }
+  nodeCatalog() {
+    return { kinds, operators, nodes: types(this.ext), tools: builtins };
+  }
+  resourceCollections(): readonly Collection[] {
+    return collections;
+  }
+  resourceRows(key: Collection) {
+    return this.library.catalog()[key];
+  }
+  resourceItem(key: Collection, id: string, version?: number) {
+    const item = this.db.resource(key, id, version);
+    if (!item || item.deleted) throw Error('RESOURCE_NOT_FOUND');
+    return item;
+  }
+  runSummaries(): Summary[] {
+    return this.db.runs<Summary>();
+  }
+  artifacts() {
+    return this.db.list('artifacts');
+  }
+  specifications(workspaceId: string) {
+    return this.documents.designs(workspaceId);
+  }
+  specification(workspaceId: string, id: string, version: number) {
+    return this.documents.read(workspaceId, { id, version });
+  }
+  legacyCommand(request: LegacyRequest) {
+    return executeLegacyCommand(this, request);
   }
   private persist(job: Job, event: string, slot?: Slot) {
     if (this.broken.has(job)) throw Error('CHECKPOINT_FAILED');

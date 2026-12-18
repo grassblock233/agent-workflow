@@ -1,6 +1,6 @@
 import { posix } from 'node:path';
 import type { Request, Router } from 'express';
-import type { Command } from '@weave/dao';
+import type { Command } from './legacy-commands';
 import type { Service } from './service';
 
 function version(value: unknown) {

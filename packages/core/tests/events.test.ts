@@ -1,95 +1,76 @@
-import { EventEmitter } from 'node:events';
 import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
-import type { Response } from 'express';
 import { Database } from '@weave/dao';
-import { Events } from '../src/events';
-class Sink extends EventEmitter {
-  frames: string[] = [];
-  blocked = false;
-  ended = false;
-  writeHead() {}
-  flushHeaders() {}
-  write(frame: string) {
-    this.frames.push(frame);
-    return !this.blocked;
-  }
-  end() {
-    this.ended = true;
-  }
-  drain() {
-    this.blocked = false;
-    this.emit('drain');
-  }
-  ids() {
-    return this.frames.flatMap((f) => (f.startsWith('id: ') ? [Number(f.split('\n')[0].slice(4))] : []));
-  }
-}
-function fixture(t: TestContext, capacity = 512) {
+import { Events, type Notice } from '../src/events';
+
+function fixture(t: TestContext) {
   const db = new Database();
-  const stream = new Events(db, capacity);
+  const source = new Events(db);
   t.after(() => {
-    stream.close();
+    source.close();
     db.close();
   });
   let expectedVersion = 0;
   const send = () =>
-    stream.publish(
-      db.save({
-        id: 'r',
-        expectedVersion: expectedVersion++,
-        status: 'running',
-        type: 'run.updated',
-        ready: [],
-        summary: {},
-        snapshot: {},
-      }).event,
-    );
-  const open = (after: number, slow = false) => {
-    const sink = new Sink();
-    sink.blocked = slow;
-    stream.subscribe('r', after, sink as unknown as Response);
-    return sink;
-  };
-  return { send, open, stream };
+    db.save({
+      id: 'r',
+      expectedVersion: expectedVersion++,
+      status: 'running',
+      type: 'run.updated',
+      ready: [],
+      summary: {},
+      snapshot: {},
+    }).event;
+  return { db, source, send };
 }
-test('补读超过一页时加入的新事件排在高水位之后，没有重复和缺号', (t) => {
-  const { send, open } = fixture(t);
-  for (let i = 0; i < 135; i++) send();
-  const sink = open(0, true);
-  assert.deepEqual(sink.ids(), [1]);
-  send();
-  send();
-  sink.drain();
-  send();
-  assert.deepEqual(
-    sink.ids(),
-    Array.from({ length: 138 }, (_, i) => i + 1),
+
+test('事件源：监听接收持久与瞬时通知，取消订阅和关闭通知连接', (t) => {
+  const { source, send } = fixture(t);
+  const received: Notice[] = [];
+  const closes: number[] = [];
+  const unsubscribe = source.listen(
+    'r',
+    (event) => received.push(event),
+    () => closes.push(1),
   );
-  const invalid = open(200);
-  assert.equal(invalid.ended, true);
-  assert.match(invalid.frames[0], /snapshot.required/);
+  const first = send();
+  source.publish(first);
+  const second = send();
+  source.publish(second);
+  source.publish({ runId: 'r', type: 'stream.delta', payload: { invocationId: 'x' } });
+  assert.deepEqual(
+    received.map((event) => event.type),
+    ['run.updated', 'run.updated', 'stream.delta'],
+  );
+  unsubscribe();
+  const third = send();
+  source.publish(third);
+  assert.equal(received.length, 3);
+  const closeAgain = () => {
+    closes.push(2);
+  };
+  const secondUnsubscribe = source.listen('r', () => {}, closeAgain);
+  source.close();
+  assert.deepEqual(closes, [2]);
+  secondUnsubscribe();
 });
-test('慢连接提示瞬时缺口，持久队列满则按最后序号重连，独立订阅不受影响', (t) => {
-  const { send, open, stream } = fixture(t, 2);
-  send();
-  const slow = open(1, true),
-    fast = open(1);
-  const delta = () => stream.publish({ runId: 'r', type: 'stream.delta', payload: { invocationId: 'x' } });
-  delta();
-  delta();
-  delta();
-  delta();
-  slow.drain();
-  assert.match(slow.frames.at(-1)!, /^event: stream.gap/);
-  assert.ok(fast.frames.every((f) => !f.includes('stream.gap')));
-  slow.blocked = true;
-  send();
-  send();
-  send();
-  send();
-  assert.equal(slow.ended, true);
-  assert.deepEqual(slow.ids(), [2]);
-  assert.deepEqual(open(2).ids(), [3, 4, 5]);
-  assert.deepEqual(fast.ids(), [2, 3, 4, 5]);
+
+test('事件源：高水位与分页读取按序覆盖已提交事件', (t) => {
+  const { source, send } = fixture(t);
+  for (let i = 0; i < 5; i++) source.publish(send());
+  assert.equal(source.highWater('r'), 5);
+  assert.deepEqual(
+    source.page('r', 0, 5, 2).map((event) => event.seq),
+    [1, 2],
+  );
+  assert.deepEqual(
+    source.page('r', 2, 5, 2).map((event) => event.seq),
+    [3, 4],
+  );
+  assert.deepEqual(
+    source.page('r', 0, 3, 10).map((event) => event.seq),
+    [1, 2, 3],
+  );
+  assert.equal(source.highWater('missing'), 0);
+  assert.deepEqual(source.page('missing', 0, 0, 10), []);
 });
