@@ -34,3 +34,18 @@
 Node.js 24.24.0。清理前 307 项，清理后 npm test 290 项全部通过。删除旧路由脚本、旧全局轨迹回退及重复文案和参数断言。保留运行、权限、数据隔离、持久化、恢复及交付保护测试。
 
 npm run check、npm run build、npm run verify-notes 与 [npm run test:e2e 的五套回归](e2e/README.md)通过。Vite 提示主包和 ELK 分块超过 500 kB。长期验收条件见[测试策略](../docs/development/testing.md)，真实供应商脚本见[单独运行说明](live/README.md)。
+
+## 4. Core 拆分基线
+
+2026-12-18 在提交 `e59dfbbf5944a9f6ee9a1b4b97fba1eee63d6345` 上建立 Core 拆分的回归基线。基线没有既有失败，验证结果如下。
+
+| 项目 | 结果 |
+| --- | --- |
+| 环境 | Linux，Node.js 24.24.0，npm 11.21.3 |
+| `npm run check` | 通过 |
+| `npm test` | 277 项全部通过，无跳过 |
+| `npm run verify-notes` | 37 篇决策笔记与 45 篇归档校验通过 |
+| `npm run build` | 通过；Vite 提示主包与 ELK 分块超过 500 kB |
+| `npm run test:e2e` | 欢迎页、工程工作台、资源与设置、Agent 角色库、工程交付五套通过 |
+
+[基线样本](fixtures/baseline/README.md)由该提交的实现生成并冻结，记录两个版本的角色、工程模块与工作流、一次已完成运行、一条等待回答的运行、一个旧版命令回执和丢通知副本；[恢复回归](integration/baseline-recovery.test.ts)复制样本到临时目录验证同机恢复、只读历史、回执重放与丢通知续跑，供后续阶段做跨版本演练。[包边界测试](integration/package-boundaries.test.ts)解析工作区源码与清单，检查公开入口、依赖声明、值依赖环和含类型依赖环，并随拆包阶段启用对应方向规则。

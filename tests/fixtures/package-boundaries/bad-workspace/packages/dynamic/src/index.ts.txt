@@ -1,0 +1,4 @@
+// 字符串字面量动态导入也进入依赖图。
+export async function load() {
+  return import('@weave/zeta');
+}

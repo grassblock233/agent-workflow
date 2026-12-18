@@ -1,0 +1,539 @@
+{
+  "format": "weave.baseline-fixture/1",
+  "baselineCommit": "e59dfbbf5944a9f6ee9a1b4b97fba1eee63d6345",
+  "generatedAt": "2026-12-18T14:50:56.843Z",
+  "node": "v24.24.0",
+  "platform": "linux",
+  "root": "/tmp/weave-baseline-fixture",
+  "project": {
+    "id": "649752db-5f3d-4e81-9ec1-8298c6097830",
+    "name": "基线恢复工程",
+    "templateId": "blank",
+    "path": "/tmp/weave-baseline-fixture/project",
+    "workflows": [
+      {
+        "id": "main",
+        "version": 1
+      },
+      {
+        "id": "confirm",
+        "version": 1
+      }
+    ],
+    "agents": [
+      {
+        "id": "reviewer",
+        "versions": [
+          1,
+          2
+        ],
+        "pinnedVersion": 1
+      }
+    ],
+    "modules": [
+      {
+        "id": "draft",
+        "version": 1
+      }
+    ],
+    "files": [
+      "note.txt"
+    ]
+  },
+  "global": {
+    "agents": [
+      {
+        "id": "baseline-writer",
+        "version": 1
+      }
+    ],
+    "workflows": [
+      {
+        "id": "baseline-summary",
+        "version": 1
+      }
+    ]
+  },
+  "completedRun": {
+    "runId": "2de1a4e4-458b-43cc-a608-ee3b91c0e8a9",
+    "status": "completed",
+    "title": "基线已完成运行",
+    "workflowId": "baseline-summary",
+    "workflowVersion": 1,
+    "workspaceId": "649752db-5f3d-4e81-9ec1-8298c6097830",
+    "version": 18,
+    "lastEventSeq": 18,
+    "createdAt": "2026-12-18T14:50:56.777Z",
+    "updatedAt": "2026-12-18T14:50:56.798Z",
+    "pending": 0,
+    "startInputs": {
+      "task": "把标题整理成一行"
+    },
+    "output": {
+      "text": "整理完成"
+    },
+    "writtenFile": {
+      "path": "note.txt",
+      "content": "标题整理完成"
+    },
+    "operations": [
+      {
+        "id": "df4d8935-77c4-445f-b828-26a4024385c4",
+        "kind": "files",
+        "status": "confirmed",
+        "version": 2
+      }
+    ],
+    "events": [
+      {
+        "seq": 1,
+        "type": "run.created"
+      },
+      {
+        "seq": 2,
+        "type": "node.completed"
+      },
+      {
+        "seq": 3,
+        "type": "node.claimed"
+      },
+      {
+        "seq": 4,
+        "type": "agent.created"
+      },
+      {
+        "seq": 5,
+        "type": "node.checkpoint"
+      },
+      {
+        "seq": 6,
+        "type": "node.checkpoint"
+      },
+      {
+        "seq": 7,
+        "type": "operation.intent"
+      },
+      {
+        "seq": 8,
+        "type": "tool.checkpoint"
+      },
+      {
+        "seq": 9,
+        "type": "tool.checkpoint"
+      },
+      {
+        "seq": 10,
+        "type": "node.checkpoint"
+      },
+      {
+        "seq": 11,
+        "type": "node.checkpoint"
+      },
+      {
+        "seq": 12,
+        "type": "node.checkpoint"
+      },
+      {
+        "seq": 13,
+        "type": "tool.checkpoint"
+      },
+      {
+        "seq": 14,
+        "type": "tool.checkpoint"
+      },
+      {
+        "seq": 15,
+        "type": "node.checkpoint"
+      },
+      {
+        "seq": 16,
+        "type": "node.completed"
+      },
+      {
+        "seq": 17,
+        "type": "node.completed"
+      },
+      {
+        "seq": 18,
+        "type": "run.completed"
+      }
+    ]
+  },
+  "waitingRun": {
+    "runId": "7b5917af-eb03-495e-b009-07251ab944c9",
+    "status": "waiting",
+    "title": "基线等待运行",
+    "workflowId": "confirm",
+    "workflowVersion": 1,
+    "workspaceId": "649752db-5f3d-4e81-9ec1-8298c6097830",
+    "version": 17,
+    "lastEventSeq": 17,
+    "createdAt": "2026-12-18T14:50:56.800Z",
+    "updatedAt": "2026-12-18T14:50:56.813Z",
+    "pending": 1,
+    "startInputs": {
+      "task": "确认后继续"
+    },
+    "pinnedRole": {
+      "id": "reviewer",
+      "version": 1
+    },
+    "interaction": {
+      "id": "22a5f465-79a0-4393-953a-763a6e284715",
+      "kind": "business",
+      "title": "需要你的回答",
+      "status": "Pending",
+      "revision": 1,
+      "question": {
+        "id": "c01f5a17-56a3-4991-9b07-ce4cf6c50155",
+        "type": "text",
+        "question": "请确认是否继续？"
+      }
+    },
+    "events": [
+      {
+        "seq": 1,
+        "type": "run.created"
+      },
+      {
+        "seq": 2,
+        "type": "node.completed"
+      },
+      {
+        "seq": 3,
+        "type": "node.claimed"
+      },
+      {
+        "seq": 4,
+        "type": "node.expanded"
+      },
+      {
+        "seq": 5,
+        "type": "node.completed"
+      },
+      {
+        "seq": 6,
+        "type": "node.claimed"
+      },
+      {
+        "seq": 7,
+        "type": "node.completed"
+      },
+      {
+        "seq": 8,
+        "type": "node.completed"
+      },
+      {
+        "seq": 9,
+        "type": "node.completed"
+      },
+      {
+        "seq": 10,
+        "type": "node.claimed"
+      },
+      {
+        "seq": 11,
+        "type": "agent.created"
+      },
+      {
+        "seq": 12,
+        "type": "node.checkpoint"
+      },
+      {
+        "seq": 13,
+        "type": "node.checkpoint"
+      },
+      {
+        "seq": 14,
+        "type": "tool.checkpoint"
+      },
+      {
+        "seq": 15,
+        "type": "node.checkpoint"
+      },
+      {
+        "seq": 16,
+        "type": "node.waiting"
+      },
+      {
+        "seq": 17,
+        "type": "run.waiting"
+      }
+    ]
+  },
+  "commandReceipt": {
+    "subject": "local",
+    "command": "POST runs",
+    "target": "649752db-5f3d-4e81-9ec1-8298c6097830",
+    "key": "baseline-start-completed-v1",
+    "body": {
+      "workflowId": "baseline-summary",
+      "workspaceId": "649752db-5f3d-4e81-9ec1-8298c6097830",
+      "version": 1,
+      "inputs": {
+        "task": "把标题整理成一行"
+      },
+      "title": "基线已完成运行"
+    },
+    "reply": {
+      "id": "2de1a4e4-458b-43cc-a608-ee3b91c0e8a9",
+      "version": 1,
+      "lastEventSeq": 1,
+      "status": "running",
+      "title": "基线已完成运行",
+      "workspaceId": "649752db-5f3d-4e81-9ec1-8298c6097830",
+      "workflowId": "baseline-summary",
+      "workflowVersion": 1,
+      "createdAt": "2026-12-18T14:50:56.777Z",
+      "updatedAt": "2026-12-18T14:50:56.778Z",
+      "pending": 0,
+      "runId": "2de1a4e4-458b-43cc-a608-ee3b91c0e8a9"
+    }
+  },
+  "lostNotification": {
+    "runId": "7b5917af-eb03-495e-b009-07251ab944c9",
+    "interactionId": "22a5f465-79a0-4393-953a-763a6e284715",
+    "questionId": "c01f5a17-56a3-4991-9b07-ce4cf6c50155",
+    "answer": {
+      "c01f5a17-56a3-4991-9b07-ce4cf6c50155": {
+        "text": "继续执行"
+      }
+    },
+    "answeredRevision": 2,
+    "answerVersion": 19,
+    "answerLastEventSeq": 19,
+    "dbRowStatus": "running",
+    "runStatus": "running",
+    "interactionStatus": "Answered",
+    "events": [
+      {
+        "seq": 1,
+        "type": "run.created"
+      },
+      {
+        "seq": 2,
+        "type": "node.completed"
+      },
+      {
+        "seq": 3,
+        "type": "node.claimed"
+      },
+      {
+        "seq": 4,
+        "type": "node.expanded"
+      },
+      {
+        "seq": 5,
+        "type": "node.completed"
+      },
+      {
+        "seq": 6,
+        "type": "node.claimed"
+      },
+      {
+        "seq": 7,
+        "type": "node.completed"
+      },
+      {
+        "seq": 8,
+        "type": "node.completed"
+      },
+      {
+        "seq": 9,
+        "type": "node.completed"
+      },
+      {
+        "seq": 10,
+        "type": "node.claimed"
+      },
+      {
+        "seq": 11,
+        "type": "agent.created"
+      },
+      {
+        "seq": 12,
+        "type": "node.checkpoint"
+      },
+      {
+        "seq": 13,
+        "type": "node.checkpoint"
+      },
+      {
+        "seq": 14,
+        "type": "tool.checkpoint"
+      },
+      {
+        "seq": 15,
+        "type": "node.checkpoint"
+      },
+      {
+        "seq": 16,
+        "type": "node.waiting"
+      },
+      {
+        "seq": 17,
+        "type": "run.waiting"
+      },
+      {
+        "seq": 18,
+        "type": "node.ready"
+      },
+      {
+        "seq": 19,
+        "type": "interaction.answered"
+      }
+    ],
+    "eventsAfterAnswer": [
+      {
+        "seq": 18,
+        "type": "node.ready"
+      },
+      {
+        "seq": 19,
+        "type": "interaction.answered"
+      }
+    ]
+  },
+  "recovery": {
+    "clean": {
+      "answer": {
+        "c01f5a17-56a3-4991-9b07-ce4cf6c50155": {
+          "text": "继续执行"
+        }
+      },
+      "continuationModelReply": {
+        "text": "已按确认完成",
+        "finish": true
+      },
+      "expectedOutput": {
+        "text": "已按确认完成"
+      },
+      "rolePrompt": {
+        "version": 1,
+        "marker": "基线复核角色 v1：整理草稿，必要时向用户确认。",
+        "newerMarker": "基线复核角色 v2：整理草稿，确认后交付。"
+      }
+    },
+    "lost": {
+      "continuationModelReply": {
+        "text": "已按确认完成",
+        "finish": true
+      },
+      "expectedOutput": {
+        "text": "已按确认完成"
+      }
+    }
+  },
+  "frozen": {
+    "clean": {
+      "files": [
+        "project/.weave/runs/2de1a4e4-458b-43cc-a608-ee3b91c0e8a9.json",
+        "project/.weave/runs/7b5917af-eb03-495e-b009-07251ab944c9.json",
+        "stateDir/recent.json"
+      ],
+      "cells": 3
+    },
+    "lostNotification": {
+      "files": [
+        "project/.weave/runs/2de1a4e4-458b-43cc-a608-ee3b91c0e8a9.json",
+        "project/.weave/runs/7b5917af-eb03-495e-b009-07251ab944c9.json",
+        "stateDir/recent.json"
+      ],
+      "cells": 3
+    }
+  },
+  "inventory": {
+    "clean": [
+      {
+        "path": "project/.weave/agents/reviewer.json",
+        "bytes": 727
+      },
+      {
+        "path": "project/.weave/modules/draft.json",
+        "bytes": 1466
+      },
+      {
+        "path": "project/.weave/project.json",
+        "bytes": 303
+      },
+      {
+        "path": "project/.weave/runs/2de1a4e4-458b-43cc-a608-ee3b91c0e8a9.json",
+        "bytes": 10408
+      },
+      {
+        "path": "project/.weave/runs/7b5917af-eb03-495e-b009-07251ab944c9.json",
+        "bytes": 12751
+      },
+      {
+        "path": "project/.weave/workflows/confirm.json",
+        "bytes": 1868
+      },
+      {
+        "path": "project/.weave/workflows/main.json",
+        "bytes": 1040
+      },
+      {
+        "path": "project/note.txt",
+        "bytes": 18
+      },
+      {
+        "path": "state.db",
+        "bytes": 98304
+      },
+      {
+        "path": "stateDir/credentials.json",
+        "bytes": 53
+      },
+      {
+        "path": "stateDir/recent.json",
+        "bytes": 226
+      }
+    ],
+    "lostNotification": [
+      {
+        "path": "project/.weave/agents/reviewer.json",
+        "bytes": 727
+      },
+      {
+        "path": "project/.weave/modules/draft.json",
+        "bytes": 1466
+      },
+      {
+        "path": "project/.weave/project.json",
+        "bytes": 303
+      },
+      {
+        "path": "project/.weave/runs/2de1a4e4-458b-43cc-a608-ee3b91c0e8a9.json",
+        "bytes": 10408
+      },
+      {
+        "path": "project/.weave/runs/7b5917af-eb03-495e-b009-07251ab944c9.json",
+        "bytes": 12826
+      },
+      {
+        "path": "project/.weave/workflows/confirm.json",
+        "bytes": 1868
+      },
+      {
+        "path": "project/.weave/workflows/main.json",
+        "bytes": 1040
+      },
+      {
+        "path": "project/note.txt",
+        "bytes": 18
+      },
+      {
+        "path": "state.db",
+        "bytes": 98304
+      },
+      {
+        "path": "stateDir/credentials.json",
+        "bytes": 53
+      },
+      {
+        "path": "stateDir/recent.json",
+        "bytes": 226
+      }
+    ]
+  }
+}

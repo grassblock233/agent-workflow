@@ -1,0 +1,6 @@
+{
+  "name": "fixture-bad-workspace",
+  "private": true,
+  "type": "module",
+  "workspaces": ["packages/*"]
+}

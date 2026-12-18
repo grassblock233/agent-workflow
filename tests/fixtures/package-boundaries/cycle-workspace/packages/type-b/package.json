@@ -1,0 +1,10 @@
+{
+  "name": "@weave/type-b",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "exports": { ".": "./src/index.ts" },
+  "dependencies": {
+    "@weave/type-a": "1.0.0"
+  }
+}

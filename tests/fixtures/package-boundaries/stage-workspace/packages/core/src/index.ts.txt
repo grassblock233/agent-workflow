@@ -1,0 +1,4 @@
+// P3：Core 不得导入 HTTP 或 Express。
+import express from 'express';
+import { createHttp } from '@weave/http';
+export const core = createHttp(express);

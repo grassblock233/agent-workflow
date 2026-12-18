@@ -1,0 +1,2 @@
+// 较长环的另一环。
+export { a } from '@weave/cycle-a';

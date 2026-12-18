@@ -1,0 +1,16 @@
+// P3：HTTP 不得访问 DAO、Job 或 Runtime。
+import express, { type Request } from 'express';
+import type { Service } from '@weave/core';
+import type { Job } from '@weave/core';
+import type { Runtime } from '@weave/core';
+import type { Command } from '@weave/dao';
+import type { RuntimeThing } from '@weave/runtime';
+export function createHttp(
+  service: Service,
+  job: Job,
+  runtimeType: Runtime,
+  command: Command,
+  runtime: RuntimeThing,
+) {
+  return express();
+}

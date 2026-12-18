@@ -1,0 +1,3 @@
+// 跨包相对路径：绕过 exports 和 dependencies 声明。
+import { beta } from '../../beta/src/index';
+export const alpha = beta;

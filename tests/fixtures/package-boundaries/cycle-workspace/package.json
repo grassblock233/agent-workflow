@@ -1,0 +1,6 @@
+{
+  "name": "fixture-cycle-workspace",
+  "private": true,
+  "type": "module",
+  "workspaces": ["packages/*"]
+}

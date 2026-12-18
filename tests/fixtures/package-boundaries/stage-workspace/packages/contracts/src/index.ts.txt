@@ -1,0 +1,5 @@
+// P1：Contracts 只能类型引用底层包。
+import type { Workflow } from '@weave/workflow';
+import { toolBase } from '@weave/tool';
+import type { CoreThing } from '@weave/core';
+export type ContractThing = { workflow: Workflow; tool: typeof toolBase; core: CoreThing };

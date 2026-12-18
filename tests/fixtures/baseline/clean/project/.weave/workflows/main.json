@@ -1,0 +1,51 @@
+{
+  "format": "weave.resource/1",
+  "kind": "workflow",
+  "id": "main",
+  "name": "主流程",
+  "versions": [
+    {
+      "version": 1,
+      "createdAt": "2026-12-18T14:50:56.741Z",
+      "note": "来自模板 空白工程",
+      "value": {
+        "name": "主流程",
+        "graph": {
+          "nodes": [
+            {
+              "id": "start",
+              "type": "start",
+              "config": {
+                "outputs": {
+                  "task": "String"
+                }
+              }
+            },
+            {
+              "id": "end",
+              "type": "end",
+              "config": {
+                "inputs": {
+                  "task": "String"
+                }
+              }
+            }
+          ],
+          "edges": [
+            {
+              "kind": "data",
+              "from": [
+                "start",
+                "task"
+              ],
+              "to": [
+                "end",
+                "task"
+              ]
+            }
+          ]
+        }
+      }
+    }
+  ]
+}

@@ -1,0 +1,13 @@
+{
+  "format": "weave.project/1",
+  "id": "649752db-5f3d-4e81-9ec1-8298c6097830",
+  "name": "基线恢复工程",
+  "createdAt": "2026-12-18T14:50:56.741Z",
+  "updatedAt": "2026-12-18T14:50:56.741Z",
+  "template": {
+    "id": "blank",
+    "name": "空白工程",
+    "version": 1
+  },
+  "handoffs": []
+}

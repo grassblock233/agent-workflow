@@ -1,0 +1,3 @@
+// 包内测试也参与依赖检查。
+import { beta } from '@weave/beta';
+export const ownerTest = beta;
