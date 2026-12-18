@@ -336,6 +336,7 @@ test('能力库 HTTP 接口可管理技能、MCP 配置、探测、启停与凭�
     assert.ok(response.ok, JSON.stringify(data));
     return data;
   };
+  await json(await request('POST', `projects/${workspaceId}/library/skills/scan`));
   const created = await json(
     await request('POST', `projects/${workspaceId}/library/skills`, {
       source: 'project',
@@ -471,6 +472,18 @@ test('工程缺失依赖与提示词预览报告能力绑定问题', async (t) =
   assert.ok(preview.warnings.some((warning) => warning.includes('absent')));
   assert.equal(typeof preview.estimatedInput, 'number');
   assert.equal(typeof preview.catalogRevision, 'string');
+  const selected = await s.previewPrompt(workspaceId, {
+    definition: {
+      name: '手动技能预览',
+      systemPrompt: '处理任务。',
+      tools: [],
+      skills: [{ id: 'ready-skill', source: 'project-agents', mode: 'manual', required: true }],
+    },
+    skillSelections: [{ nodeId: 'agent', source: 'project-agents', id: 'ready-skill' }],
+  });
+  assert.equal(selected.fixedSkills?.length, 1);
+  assert.match(selected.fixedSkills?.[0]?.content ?? '', /正文/);
+  assert.ok(!selected.warnings.some((warning) => warning.includes('手动技能')));
 });
 
 test('工程迁移清除 MCP 绑定与授权但保留技能禁用项', async (t) => {

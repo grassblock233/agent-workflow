@@ -130,6 +130,8 @@ type RunMcpSnapshot = {
   configGeneration?: number;
   credentialVersions?: Record<string, number>;
   readOnlyAllowed: boolean;
+  /** Catalog acquisition code captured at snapshot time; later instances must not re-resolve live. */
+  error?: string;
   tools: RunMcpToolSnapshot[];
 };
 type RunCapabilitySnapshot = {
@@ -712,6 +714,7 @@ export class Capabilities implements CapabilityHost {
       id: input.id,
       content: input.content,
     });
+    await state.provider.refresh();
     return { ...(await this.skill(workspaceId, skillKey(result.source, result.id))) };
   }
 
@@ -724,6 +727,7 @@ export class Capabilities implements CapabilityHost {
       content: input.content,
       expectedDigest: input.expectedDigest,
     });
+    await state.provider.refresh();
     return { ...(await this.skill(workspaceId, skillKey(result.source, result.id))) };
   }
 
@@ -780,6 +784,7 @@ export class Capabilities implements CapabilityHost {
   async importConfirm(workspaceId: string, input: { previewId: string; expectedDigest: string }) {
     const state = this.providerState(workspaceId);
     const result = await state.writer.confirmImport(input);
+    await state.provider.refresh();
     return { ...(await this.skill(workspaceId, skillKey(result.source, result.id))) };
   }
 
@@ -1222,6 +1227,12 @@ export class Capabilities implements CapabilityHost {
         states.push({ serverId: binding.serverId, connectionId: resolved.connectionId, targetDigest: fingerprint, readOnlyAllowedBaseline: false, tools: [], diagnostics: [{ code: 'MCP_FORBIDDEN', message: 'read-only workspace does not allow external MCP calls' }] });
         continue;
       }
+      if (snapshotMatches && snapshot?.error) {
+        if (required) throw Error(snapshot.error + ' ' + binding.serverId);
+        diagnostics.push({ code: snapshot.error, message: 'MCP catalog was unavailable in the run snapshot', source: binding.serverId });
+        states.push({ serverId: binding.serverId, connectionId: resolved.connectionId, targetDigest: fingerprint, catalogRevision: snapshot.catalogRevision, readOnlyAllowedBaseline: readOnlyAllowed, tools: [], diagnostics });
+        continue;
+      }
       let catalog: McpToolCatalog;
       let snapshotTools: RunMcpToolSnapshot[] | undefined;
       if (snapshotMatches && snapshot) {
@@ -1487,9 +1498,13 @@ export class Capabilities implements CapabilityHost {
           });
         }
         mcp[serverId] = { ...base, catalogRevision: catalog.revision, tools };
-      } catch {
+      } catch (error) {
         // Keep a fixed empty entry so later instances cannot fall back to live catalogs or grants.
-        mcp[serverId] = { ...base, tools: [] };
+        const code =
+          (error as { code?: string }).code ??
+          (error instanceof Error ? error.message.match(/^[A-Z_]{3,}/)?.[0] : undefined) ??
+          'MCP_UNAVAILABLE';
+        mcp[serverId] = { ...base, error: code, tools: [] };
       }
     }
     let catalogRevision: string | undefined;

@@ -43,6 +43,7 @@ import { Events } from './events';
 import { install, business } from './templates';
 import { Capabilities, mirrorCapabilityJob } from './capabilities';
 import { publicToolName } from '@weave/mcp-client';
+import { skillKey } from '@weave/skill';
 import { targetFingerprint } from '@weave/mcp-manager';
 import {
   LocalState,
@@ -90,6 +91,9 @@ import type {
   RerunPreview,
   RerunRequest,
   Summary,
+  TemplateUpgradeOptions,
+  TemplateUpgradePreview,
+  TemplateUpgradeResult,
   Workspace,
   ShellPolicy,
   ShellDecision,
@@ -853,6 +857,19 @@ export class Service {
     }
     return { ...info, missing };
   }
+
+  /** 只读比较工程副本、当前模板与旧模板快照；升级写入由 Projects 在工程锁内完成。 */
+  templateUpgradePreview(projectId: string): TemplateUpgradePreview {
+    return this.projects.templateUpgradePreview(projectId);
+  }
+
+  applyTemplateUpgrade(
+    projectId: string,
+    options: TemplateUpgradeOptions = {},
+  ): TemplateUpgradeResult {
+    return this.projects.applyTemplateUpgrade(projectId, options);
+  }
+
   private capabilityCredentialRefs(transport: unknown) {
     const value = transport as { env?: Record<string, string>; headers?: Record<string, string> };
     const fields =
@@ -1468,7 +1485,10 @@ export class Service {
         }
         if (binding.mode === 'auto' && item.modelInvocable) initial.add('skill');
         if (binding.mode === 'always' || selected) {
-          const detail = await this.capabilities.skill(projectId, key);
+          const detail = await this.capabilities.skill(
+            projectId,
+            skillKey(binding.source, binding.id),
+          );
           fixedSkills.push({
             source: detail.source,
             id: detail.id,
