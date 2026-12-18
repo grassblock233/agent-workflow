@@ -10,7 +10,6 @@ import {
   RemoveAgentDialog,
 } from './AgentDialogs';
 import AgentEditorDialog, { type AgentEditorMode } from './AgentEditorDialog';
-import AgentTestDialog from './AgentTestDialog';
 import { agentScopeLabel, groupByScope, referenceLabel, referenceSummary, versionList } from './logic';
 
 const agentIcons: Record<string, IconName> = {
@@ -43,8 +42,7 @@ type DialogState =
   | { kind: 'publish'; agent: LibraryAgent }
   | { kind: 'references'; agent: LibraryAgent }
   | { kind: 'remove'; agent: LibraryAgent; references: LibraryReference[]; message?: string }
-  | { kind: 'editor'; mode: AgentEditorMode; agent?: LibraryAgent }
-  | { kind: 'test'; agent: LibraryAgent };
+  | { kind: 'editor'; mode: AgentEditorMode; agent?: LibraryAgent };
 
 function replacementPool(agents: LibraryAgent[], target: LibraryAgent): LibraryAgent[] {
   const seen = new Set<string>();
@@ -122,16 +120,6 @@ export default function AgentLibrary({ project, catalog, onReloadProject }: Prop
     setNotice('');
     setProblem('');
     setDialog({ kind: 'editor', mode, ...(agent ? { agent } : {}) });
-  }
-
-  function openTest(agent: LibraryAgent, event: ReactMouseEvent<HTMLButtonElement>) {
-    if (!agent.value || typeof agent.value !== 'object') {
-      setProblem('角色库缺少该角色的最新定义，请刷新后重试。');
-      return;
-    }
-    trigger.current = event.currentTarget;
-    setProblem('');
-    setDialog({ kind: 'test', agent });
   }
 
   async function removeAgent(agent: LibraryAgent, event: ReactMouseEvent<HTMLButtonElement>) {
@@ -342,13 +330,6 @@ export default function AgentLibrary({ project, catalog, onReloadProject }: Prop
                             <button
                               type="button"
                               className="proj-btn"
-                              onClick={(event) => openTest(agent, event)}
-                            >
-                              <Icon name="play-fill" size={13} /> 试运行
-                            </button>
-                            <button
-                              type="button"
-                              className="proj-btn"
                               onClick={(event) => {
                                 trigger.current = event.currentTarget;
                                 setDialog({ kind: 'publish', agent });
@@ -383,13 +364,6 @@ export default function AgentLibrary({ project, catalog, onReloadProject }: Prop
                               onClick={(event) => openImport(agent, event)}
                             >
                               <Icon name="copy" size={13} /> 复制到工程
-                            </button>
-                            <button
-                              type="button"
-                              className="proj-btn"
-                              onClick={(event) => openTest(agent, event)}
-                            >
-                              <Icon name="play-fill" size={13} /> 试运行
                             </button>
                             <button
                               type="button"
@@ -488,14 +462,6 @@ export default function AgentLibrary({ project, catalog, onReloadProject }: Prop
             setNotice(message);
             await refresh();
           }}
-        />
-      )}
-      {dialog?.kind === 'test' && dialog.agent.value && (
-        <AgentTestDialog
-          trigger={trigger}
-          projectId={project.id}
-          definition={dialog.agent.value}
-          onClose={() => setDialog(undefined)}
         />
       )}
     </div>

@@ -68,8 +68,8 @@ await dispose(agent, 'review');
 | `inputs` | 外部输入端口声明：名称、类型（String/Number/Boolean/JSON/File/Directory）、必填、说明和默认值；名称唯一 |
 | `outputs` | 命名输出声明：名称、类型、必填、说明和种类（reply/text/json/files/plan/worktree）；不能使用保留名 `text`/`data` |
 | `contexts` | 上下文接口声明：名称、访问权限（read/write/readwrite）和说明，按权限生成 `ContextRead?`/`ContextWrite?`/`ContextReadWrite?` 输入端口；名称与 inputs 不冲突 |
-| `agentManage` | 是否声明成员管理能力；正式运行于成员管理作用域时由宿主绑定成员管理工具，试运行不绑定，见 [Core 成员管理](../core/README.md#成员管理动态执行与图编辑) |
-| `graphEdit` | 是否声明子图编辑能力；正式运行于图编辑作用域时由宿主绑定 `read_graph` 与 `edit_graph`，试运行不绑定 |
+| `agentManage` | 是否声明成员管理能力；正式运行于成员管理作用域时由宿主绑定成员管理工具，见 [Core 成员管理](../core/README.md#成员管理动态执行与图编辑) |
+| `graphEdit` | 是否声明子图编辑能力；正式运行于图编辑作用域时由宿主绑定 `read_graph` 与 `edit_graph` |
 
 `createInstance` 复制定义和模型。独立宿主可预先调用 `binding(definition, model, tools)` 验证。`advance` 在运行时重新绑定，并检查模型来源。`Bindings.additionalTools` 是宿主为当前调用注入的工具名称，也必须在注册表内。显式空工具列表不移除这些协作工具或内置完成工具。
 

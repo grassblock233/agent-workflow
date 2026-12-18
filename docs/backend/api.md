@@ -94,11 +94,9 @@
 
 资源库接口 `GET /projects/:id/library/agents` 和 `/modules` 合并工程、用户全局与内置资源，返回作用域、版本和引用位置。`import` 把内置/全局角色复制到工程，`publish` 把工程角色发布为全局或追加版本；`id`、名称与版本冲突分别返回 `AGENT_EXISTS`、`NAME_CONFLICT`、`GLOBAL_EXISTS`、`VERSION_CONFLICT` 或 `BUILTIN_READ_ONLY`。删除被引用工程角色返回 `AGENT_REFERENCED`，带 `replacementId` 时重写受影响工作流后再删除。`ProjectInfo.missing` 每次读取重新计算角色、模型、凭据、模块和模型工具能力问题；依赖缺失允许保存为草稿，启动运行前严格校验。
 
-`GET /projects/:id/library/agents` 的每个条目还带 `value`，为当前版本的 `AgentDefinition`，供编辑器与试运行使用。工程角色定义支持 `inputs`、`outputs`、`contexts`、`agentManage` 和 `graphEdit`；`POST /projects/:id/agents` 与 `PUT /projects/:id/agents/:id` 校验并保存这些字段。Agent 节点端口由角色定义推导，输入/输出的必填、默认值和保留名规则见 [Core Agent 段落](../../packages/core/README.md#agent-定义节点端口与试运行)。
+`GET /projects/:id/library/agents` 的每个条目还带 `value`，为当前版本的 `AgentDefinition`，供编辑器使用。工程角色定义支持 `inputs`、`outputs`、`contexts`、`agentManage` 和 `graphEdit`；`POST /projects/:id/agents` 与 `PUT /projects/:id/agents/:id` 校验并保存这些字段。Agent 节点端口由角色定义推导，输入/输出的必填、默认值和保留名规则见 [Core Agent 段落](../../packages/core/README.md#agent-定义与节点端口)。
 
-成员管理和图编辑的工具列表、作用域、试运行限制及错误码见 [Core 成员管理](../../packages/core/README.md#成员管理动态执行与图编辑)。图编辑的设计取舍见[运行时图编辑决策](../../.agents/notes/implemented/feature/2026-12-17-runtime-graph-editing.md)。
-
-`POST /projects/:id/agents/test` 接收 `{definition?, agentId?, version?, inputs?}`，优先使用未保存的 `definition`，否则读取工程或本机/内置角色。响应包含 `ok`、`status`、`text`、`outputs`、`missing`、`errors`、`input`、`tools`、`replies`、`steps`、`model` 和 `agent`。试运行使用独立实例，不产生项目运行记录；缺少凭据或引用不到资源时返回错误码；需要审批或用户回答的调用不会等待。模型未指定时依次取工程默认模型和本机默认模型。
+成员管理和图编辑的工具列表、作用域及错误码见 [Core 成员管理](../../packages/core/README.md#成员管理动态执行与图编辑)。图编辑的设计取舍见[运行时图编辑决策](../../.agents/notes/implemented/feature/2026-12-17-runtime-graph-editing.md)。
 
 上下文池接口位于 `/projects/:id/contexts`。`GET` 列出资源，`PUT /:contextId` 可创建或更新配置（body `{value, expectedVersion?}`；缺 `entries` 时保留现有条目，已有资源版本不符返回 `VERSION_CONFLICT`）。`POST .../entries`、`PUT .../entries/:entryId`、`DELETE .../entries/:entryId` 管理条目，`key` 相同不重复追加，更新与删除携带 `expectedVersion`。`POST .../clear` 要求 `{confirm: true, scope}` 且 `scope` 与池范围一致，否则返回 `CLEAR_CONFIRMATION_REQUIRED` 或 `SCOPE_MISMATCH`；确认后移除全部条目。`GET .../preview` 返回字符、容量、估算 Token、固定条目与可压缩数；`POST .../compress` 可带 `{model?, prompt?}` 覆盖压缩设置，成功返回 `{context, compressed: true, removed, summary}`，失败返回 `{context, compressed: false, removed: [], warning: 'COMPRESSION_FAILED', message}` 并保留原文。
 

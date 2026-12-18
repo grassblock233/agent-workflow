@@ -64,9 +64,9 @@
 
 软件开发模板在需求分析完成后把设计规格交给任务执行工作流。任务执行流程需要本机 Git 仓库；新建阶段不检查 Git，运行前按[执行与交付](run-and-deliver.md#3-从需求交接到执行)核对基线。
 
-Agent 节点库另提供内置的只读审查者与代码编写者示例。它们声明了外部输入、命名输出和工具范围，可复制到工程后修改提示词、工具组与端口，也可在角色库或编辑器中试运行。试运行使用独立实例，不写入工程运行记录。
+Agent 节点库另提供内置的只读审查者与代码编写者示例。它们声明了外部输入、命名输出和工具范围，可复制到工程后修改提示词、工具组与端口。
 
-群聊与动态执行模板分别演示[主持讨论](../../packages/workflow-modules/docs/group-chat.md)和[动态组建成员](../../packages/workflow-modules/docs/agent-execution.md)。配置角色时，按需分别授权成员管理和图编辑。两项能力的作用域和试运行限制见 [Core 成员管理与图编辑](../../packages/core/README.md#成员管理动态执行与图编辑)。
+群聊与动态执行模板分别演示[主持讨论](../../packages/workflow-modules/docs/group-chat.md)和[动态组建成员](../../packages/workflow-modules/docs/agent-execution.md)。配置角色时，按需分别授权成员管理和图编辑。两项能力的作用域见 [Core 成员管理与图编辑](../../packages/core/README.md#成员管理动态执行与图编辑)。
 
 ## 6. 边界
 

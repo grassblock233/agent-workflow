@@ -21,13 +21,15 @@ const defaults = {
 };
 function setup(t: TestContext) {
   const root = mkdtempSync(join(tmpdir(), 'weave core agent '));
-  t.after(() => rmSync(root, { recursive: true, force: true }));
   const service = new Service({
     filename: join(root, 'state.db'),
     stateDir: join(root, 'local'),
     defaults,
   });
-  t.after(() => service.close());
+  t.after(async () => {
+    await service.close();
+    rmSync(root, { recursive: true, force: true });
+  });
   const dir = (name: string) => {
     const path = join(root, name);
     mkdirSync(path, { recursive: true });

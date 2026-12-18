@@ -20,7 +20,6 @@ const defaults = {
 };
 function harness(t: TestContext, ...responses: (Reply | ((r: Request) => Reply))[]) {
   const dir = mkdtempSync(join(tmpdir(), 'weave agent run '));
-  t.after(() => rmSync(dir, { recursive: true, force: true }));
   writeFileSync(join(dir, 'a.txt'), 'alpha\nbeta\n');
   const { client, requests } = scripted(...responses);
   const service = new Service({
@@ -29,7 +28,10 @@ function harness(t: TestContext, ...responses: (Reply | ((r: Request) => Reply))
     defaults,
     client: (m: Model) => ({ ...client, model: m }),
   });
-  t.after(() => service.close());
+  t.after(async () => {
+    await service.close();
+    rmSync(dir, { recursive: true, force: true });
+  });
   const workspace = service.library.publish('workspaces', {
     name: '工作区',
     path: dir,

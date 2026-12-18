@@ -126,9 +126,9 @@ flowchart TD
 | 资源库 | [库测试](../../packages/core/tests/library.test.ts) | 作用域合并与引用归属、复制/发布/冲突、被引用删除与替换、模块列表、缺失依赖修复、连接测试分类与密钥隔离 |
 | 基础流程 | [流程集成](../../tests/integration/base-flow.test.ts) | 输入/模板/结果两次运行、草稿保存与运行前校验、文件附件授权、提问与确认重启后只消费一次 |
 | 基础节点 | [节点引擎](../../packages/workflow/tests/base-nodes.test.ts) · [客户端图](../../packages/client/tests/base-graph.test.ts) | 常量与连线优先级、分支跳过、合并不等待跳过分支、反馈上限、禁用节点、端口类型与分支连线规则 |
-| Agent 角色 | [角色引擎](../../packages/agent-node/tests/outputs.test.ts) · [核心角色](../../packages/core/tests/agent.test.ts) · [运行集成](../../tests/integration/agent-run.test.ts) · [试运行集成](../../tests/integration/agent-test.test.ts) · [客户端角色](../../packages/client/tests/agent.test.ts) | 输入/输出声明与校验、端口推导、finish_task 命名输出与缺项、工具范围与撤权、只读角色伪造写入被拒、试运行工具/回复/输出、不写运行记录、复制/编辑/重开一致性 |
+| Agent 角色 | [角色引擎](../../packages/agent-node/tests/outputs.test.ts) · [核心角色](../../packages/core/tests/agent.test.ts) · [运行集成](../../tests/integration/agent-run.test.ts) · [客户端角色](../../packages/client/tests/agent.test.ts) | 输入/输出声明与校验、端口推导、finish_task 命名输出与缺项、工具范围与撤权、复制/编辑/重开一致性 |
 | 上下文池 | [上下文集成](../../tests/integration/contexts.test.ts) · [客户端上下文](../../packages/client/tests/context.test.ts) · [代理任务上下文](../../packages/core/tests/agent.test.ts) | 读写/只读/只写权限与工具暴露、自动注入 first/each/manual、自动写入触发、四种作用域与重置、并发追加与恢复去重、容量告警与压缩失败/成功、pinned 保留、清空确认、版本冲突、注入快照与密钥过滤 |
 | 模块与调用 | [调用集成](../../tests/integration/calls.test.ts) · [客户端模块](../../packages/client/tests/module.test.ts) | 工程模块 CRUD/版本/公开端口/固定旧版、call 输出映射与升级断边、A↔B 及经模块/子图的递归路径、模块实例局部 run 池隔离与显式工程池共享、子流程等待/取消/结果、封装边界/端口/改接/布局与撤销所需状态 |
-| 浏览器 | [欢迎页](../../tests/e2e/welcome.mjs) · [工作台](../../tests/e2e/studio.mjs) · [资源库](../../tests/e2e/library.mjs) · [Agent 角色库](../../tests/e2e/agent.ts) | 创建/打开、模板、多标签草稿与视口、节点/连线工具栏、拖线兼容节点、运行表单与历史、模型/角色/模块库、缺失依赖与目录迁移、角色复制/编辑/试运行、Agent 节点命名输出分别连线 |
+| 浏览器 | [欢迎页](../../tests/e2e/welcome.mjs) · [工作台](../../tests/e2e/studio.mjs) · [资源库](../../tests/e2e/library.mjs) · [Agent 角色库](../../tests/e2e/agent.ts) | 创建/打开、模板、多标签草稿与视口、节点/连线工具栏、拖线兼容节点、运行表单与历史、模型/角色/模块库、缺失依赖与目录迁移、角色复制/编辑、Agent 节点命名输出分别连线 |
 
 工程与工作台用例使用临时目录、临时 SQLite、临时状态目录和固定模型响应；连接测试成功与失败分类由离线 fixture 和本地假 HTTP 服务覆盖，真实供应商测试单独记录。

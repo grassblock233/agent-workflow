@@ -2,22 +2,8 @@ import { randomUUID } from 'node:crypto';
 import { accessSync, constants as fsConstants, realpathSync, statSync } from 'node:fs';
 import { isAbsolute, resolve } from 'node:path';
 import { inspectGit, verifyTree, type Tree } from '@weave/workflow-modules/task-execution';
-import { ok, fail, Registry, type Finished, type Host, type Policy } from '@weave/tool';
-import {
-  advance,
-  agentOutputs,
-  binding,
-  createInstance,
-  dispose,
-  invoke,
-  waits,
-  validateAgentDefinition,
-  type AgentDefinition,
-  type Instance,
-  type Invocation,
-} from '@weave/agent-node';
-import { askUser } from '@weave/tool-ask-user';
-import { createShellTools } from '@weave/tool-shell';
+import { ok, type Finished } from '@weave/tool';
+import type { AgentDefinition } from '@weave/agent-node';
 import { Documents } from './documents';
 import type { Document, Ref } from '@weave/workflow-modules/shared';
 import { Database, Conflict } from '@weave/dao';
@@ -39,10 +25,10 @@ import {
   checkValue,
 } from '@weave/workflow';
 import { invalidate, submit, choose, consume, type Answer } from '@weave/tool';
-import { createFileTools, WriteCoordinator } from '@weave/tool-file';
+import { WriteCoordinator } from '@weave/tool-file';
 import { redactor } from '@weave/log';
-import { createClient, message, validateModel, type Client, type Model } from '@weave/llm-api';
-import { Library, builtins, defaultGrants, item, resolveModel } from './catalog';
+import { createClient, message, validateModel, type Model } from '@weave/llm-api';
+import { Library, item, resolveModel } from './catalog';
 import {
   Runtime,
   Limiter,
@@ -61,7 +47,6 @@ import { install, business } from './templates';
 import { LocalState } from './local-state';
 import { Projects } from './projects';
 import { applyAttachments } from './attachments';
-import { agentTask } from './agent-helpers';
 import { checkWorkflowRecursion } from './calls';
 import {
   applyCompression,
@@ -71,10 +56,6 @@ import {
   readContextAt,
 } from './contexts';
 import type {
-  AgentTestReply,
-  AgentTestRequest,
-  AgentTestResult,
-  AgentTestTool,
   Catalog,
   ContextCompressResult,
   ModelResource,
@@ -1316,251 +1297,6 @@ export class Service {
         durationMs: Date.now() - started,
       };
     }
-  }
-  async testAgent(projectId: string, input: AgentTestRequest = {}): Promise<AgentTestResult> {
-    if (!input || typeof input !== 'object' || Array.isArray(input)) throw Error('INVALID_AGENT_TEST');
-    const catalog = this.projects.catalog(projectId);
-    let def: AgentDefinition;
-    if (input.definition !== undefined) {
-      validateAgentDefinition(input.definition);
-      def = structuredClone(input.definition);
-    } else {
-      const agentId = typeof input.agentId === 'string' ? input.agentId.trim() : '';
-      if (!agentId) throw Error('INVALID_AGENT_SOURCE');
-      const version = input.version;
-      if (version !== undefined && (!Number.isSafeInteger(version) || version < 1))
-        throw Error('INVALID_VERSION');
-      let stored: AgentDefinition;
-      if (this.projects.roleIds(projectId).has(agentId)) {
-        stored = this.projects.agent(projectId, agentId, version).value;
-      } else {
-        const row = this.db.resource<AgentDefinition>('agent-templates', agentId, version);
-        if (!row || row.deleted)
-          throw Error(
-            'RESOURCE_NOT_FOUND agent-templates/' +
-              agentId +
-              (version !== undefined ? '@' + version : ''),
-          );
-        stored = row.value;
-      }
-      validateAgentDefinition(stored);
-      def = structuredClone(stored);
-    }
-    // A draft (or a built-in/global role tested inside a project) uses the project's
-    // default model when it does not pin one, matching the editor's "工程默认模型".
-    if (!def.model) {
-      const manifest = this.projects.manifest(projectId);
-      if (manifest.defaultModelId) def.model = manifest.defaultModelId;
-    }
-    const inputs = input.inputs ?? {};
-    if (!inputs || typeof inputs !== 'object' || Array.isArray(inputs)) throw Error('INVALID_VALUES');
-    const { task, values } = agentTask(def, inputs);
-    const model = modelFor(catalog, def);
-    validateModel(model);
-    const providerId = model.credential!;
-    const provider = item(catalog, 'providers', providerId).value;
-    const current = this.library.current('providers', providerId).value;
-    if (current.baseURL !== provider.baseURL || current.protocol !== provider.protocol)
-      throw Error('PROVIDER_REVOKED');
-    const credential = this.library.credential(providerId, provider);
-    if (!this.options.client && !credential) throw Error('MISSING_CREDENTIAL ' + providerId);
-    const checkModel = () => {
-      validateModel(model);
-      const live = this.library.current('providers', providerId).value;
-      if (live.baseURL !== provider.baseURL || live.protocol !== provider.protocol)
-        throw Error('PROVIDER_REVOKED');
-      if (!this.options.client && !this.library.credential(providerId, provider))
-        throw Error('MISSING_CREDENTIAL ' + providerId);
-    };
-    const workspace = this.projects.ensureWorkspace(projectId).value;
-    const runtimeDef: AgentDefinition = { ...def, maxSteps: def.maxSteps ?? 20 };
-    const scope = 'test:' + randomUUID();
-    const shell = createShellTools({
-      cwd: workspace.path,
-      stream: this.filter.stream,
-      owner: { id: 'test', notify() {} },
-    });
-    const tools = new Registry([
-      ...createFileTools(
-        { cwd: workspace.path, roots: workspace.roots, writable: workspace.write !== false },
-        this.config.locks,
-      ),
-      askUser(),
-      ...shell.tools,
-    ]);
-    binding(def, model, tools);
-    const raw = this.options.client?.(model) ?? createClient(model, { apiKey: credential });
-    const client: Client = {
-      model,
-      stream: (request) =>
-        this.config.limit.call(() => {
-          checkModel();
-          return raw.stream(request);
-        }),
-      complete: (request) =>
-        this.config.limit.call(() => {
-          checkModel();
-          return raw.complete(request);
-        }),
-    };
-    const policy = (name: string): Policy => {
-      if (name === 'shell') return workspace.grants.shell ?? 'ask';
-      if ((name === 'write_file' || name === 'apply_patch') && workspace.write === false)
-        return 'deny';
-      if (!builtins.includes(name)) return 'allow';
-      return workspace.grants[name] ?? defaultGrants[name] ?? 'deny';
-    };
-    const signal = AbortSignal.any([this.shutdown.signal, AbortSignal.timeout(120_000)]);
-    const host: Host = {
-      cwd: workspace.path,
-      signal,
-      policy: (call) => policy(call.name),
-      settle: (wait) =>
-        wait.next === 'authorize' ? { approved: false } : fail('TEST_INTERACTION_REQUIRED'),
-      save: () => {},
-      emit: () => {},
-    };
-    let agent: Instance | undefined;
-    let inv: Invocation | undefined;
-    let status: string = 'failed';
-    let reason: string | undefined;
-    let failure: string | undefined;
-    let completion: 'natural' | 'explicit' | undefined;
-    let controlCode: string | undefined;
-    let cleanup = true;
-    try {
-      agent = createInstance(scope, runtimeDef, model, [process.platform, workspace.path]);
-      inv = invoke(agent, task);
-      const cap = runtimeDef.maxSteps ?? 20;
-      for (let round = 0; round < cap * 4 + 10; round++) {
-        await advance(agent, inv.id, { client, tools, host });
-        if (inv.status === 'waiting' && !inv.control && waits(inv).length) continue;
-        break;
-      }
-      status = inv.status;
-      reason = inv.reason;
-      completion = inv.completion;
-      const control = inv.control?.prompt.details as { code?: unknown } | undefined;
-      if (typeof control?.code === 'string') controlCode = control.code;
-      if (inv.status === 'waiting' && !inv.control && waits(inv).length) {
-        failure = 'TEST_ADVANCE_LIMIT';
-        reason ??= failure;
-      }
-    } catch (error) {
-      failure = error instanceof Error ? error.message : String(error);
-      status = 'failed';
-      reason = failure;
-      const control = inv?.control?.prompt.details as { code?: unknown } | undefined;
-      if (typeof control?.code === 'string') controlCode = control.code;
-    } finally {
-      if (agent) {
-        try {
-          cleanup = await dispose(agent, scope, shell.close);
-        } catch {
-          cleanup = false;
-        }
-      } else {
-        try {
-          cleanup = await shell.close();
-        } catch {
-          cleanup = false;
-        }
-      }
-      if (!cleanup) {
-        try {
-          await shell.close();
-        } catch {
-          // The cleanup failure is reported below.
-        }
-      }
-    }
-    const rawData = inv?.output?.data;
-    const data: Record<string, unknown> =
-      rawData && typeof rawData === 'object' && !Array.isArray(rawData)
-        ? (rawData as Record<string, unknown>)
-        : Object.fromEntries(
-            Object.entries(inv?.commits ?? {}).map(([key, entry]) => [key, entry.value]),
-          );
-    const text = inv?.output?.text ?? '';
-    const outputs = agentOutputs(def, text, data);
-    const missing = (def.outputs ?? [])
-      .filter((field) => field.required !== false && !Object.hasOwn(data, 'output:' + field.name))
-      .map((field) => field.name);
-    const errors: string[] = [];
-    for (const field of def.outputs ?? []) {
-      const key = 'output:' + field.name;
-      if (!Object.hasOwn(data, key)) continue;
-      try {
-        checkValue(field.name, field.type, data[key]);
-      } catch (error) {
-        errors.push(error instanceof Error ? error.message : String(error));
-      }
-    }
-    if (failure && !errors.includes(failure)) errors.push(failure);
-    if (status === 'waiting' && controlCode && !errors.includes(controlCode))
-      errors.push(controlCode);
-    if (['failed', 'blocked', 'cancelled'].includes(status) && reason && !errors.includes(reason))
-      errors.push(reason);
-    if (!cleanup && !errors.includes('CLEANUP_UNCONFIRMED')) errors.push('CLEANUP_UNCONFIRMED');
-    const toolRows: AgentTestTool[] = [];
-    for (const step of inv?.requests ?? []) {
-      for (const entry of step.batch?.entries ?? []) {
-        const result = entry.result;
-        const state =
-          !result || result.status === 'waiting'
-            ? 'waiting'
-            : result.status === 'success'
-              ? 'success'
-              : 'error';
-        const code =
-          result?.status === 'error'
-            ? result.code
-            : result?.status === 'cancelled'
-              ? 'CANCELLED'
-              : undefined;
-        const toolText =
-          entry.modelContent ?? (result && 'modelContent' in result ? result.modelContent : undefined);
-        toolRows.push({
-          name: entry.call.name,
-          arguments: entry.call.arguments,
-          status: state,
-          ...(code !== undefined ? { code } : {}),
-          ...(result?.status === 'success' ? { data: result.data } : {}),
-          ...(toolText !== undefined ? { text: toolText } : {}),
-        });
-      }
-    }
-    const replies: AgentTestReply[] = [];
-    for (const step of inv?.requests ?? []) {
-      const reply = step.reply;
-      if (!reply) continue;
-      replies.push({
-        step: step.step ?? 0,
-        kind: step.kind,
-        text: reply.text,
-        status: reply.status,
-        ...(reply.status !== 'completed' ? { code: reply.code } : {}),
-        ...(reply.usage !== undefined ? { usage: reply.usage } : {}),
-      });
-    }
-    const ok = status === 'completed' && missing.length === 0 && errors.length === 0;
-    const result: AgentTestResult = {
-      ok,
-      status,
-      ...(status !== 'completed' && reason !== undefined ? { reason } : {}),
-      ...(status === 'completed' && completion !== undefined ? { completion } : {}),
-      text,
-      outputs,
-      missing,
-      errors,
-      input: { task, values },
-      tools: toolRows,
-      replies,
-      steps: inv?.steps ?? 0,
-      model: model.id,
-      agent: def.name,
-    };
-    return this.filter.clean(result);
   }
   contexts(projectId: string) {
     return this.filter.clean(this.projects.contexts(projectId));

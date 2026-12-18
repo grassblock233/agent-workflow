@@ -6,7 +6,6 @@ import { projects } from '../api/projects';
 import Icon from '../primitives/Icon';
 import { describeProjectError, errorCode, modelOptionLabel } from '../projects/logic';
 import { useModalDialog } from '../projects/useModalDialog';
-import AgentTestDialog from './AgentTestDialog';
 import {
   AGENT_CONTEXT_ACCESS_OPTIONS,
   AGENT_INPUT_TYPE_OPTIONS,
@@ -98,7 +97,6 @@ export default function AgentEditorDialog({
 }: Props) {
   const dialog = useRef<HTMLDialogElement>(null);
   const nameInput = useRef<HTMLInputElement>(null);
-  const testTrigger = useRef<HTMLButtonElement>(null);
   const advancedDetails = useRef<HTMLDetailsElement>(null);
   const [initial] = useState(() => {
     const source: AgentDefinition =
@@ -121,7 +119,6 @@ export default function AgentEditorDialog({
   const [advancedText, setAdvancedText] = useState(() => JSON.stringify(initial.base, null, 2));
   const [advancedError, setAdvancedError] = useState('');
   const [advancedNotice, setAdvancedNotice] = useState('');
-  const [testTarget, setTestTarget] = useState<AgentDefinition>();
   const busyRef = useRef(false);
   busyRef.current = busy;
   const { onCancel, requestClose, close } = useModalDialog({
@@ -240,23 +237,6 @@ export default function AgentEditorDialog({
     setForm(agentToForm(next));
     setAdvancedText(JSON.stringify(next, null, 2));
     setAdvancedNotice('已应用高级 JSON；表单已按新定义刷新，保存后生效。');
-  }
-
-  function openTest() {
-    const errors = agentFormErrors(form);
-    if (errors.length) {
-      setProblem(errors.join(' '));
-      return;
-    }
-    let value: AgentDefinition;
-    try {
-      value = formToAgent(form, base);
-    } catch (error) {
-      setProblem((error as Error).message);
-      return;
-    }
-    setProblem('');
-    setTestTarget(value);
   }
 
   async function submit(event: FormEvent) {
@@ -703,7 +683,7 @@ export default function AgentEditorDialog({
                         value={row.description}
                         disabled={busy}
                         autoComplete="off"
-                        placeholder="显示在节点端口与试运行表单中"
+                        placeholder="显示在节点端口中"
                         onChange={(event) => updateInput(row.key, { description: event.target.value })}
                       />
                     </label>
@@ -809,7 +789,7 @@ export default function AgentEditorDialog({
               <p className="proj-hint">
                 最终回复固定为 text 输出，通用数据输出 data 也已占用；自定义输出不能使用这两个名称。
                 正式成果由 Agent 在结束工具 <code>finish_task({'{outputs: ...}'})</code>{' '}
-                中提交；未提交的必填输出会在运行与试运行时显示缺项。
+                中提交；未提交的必填输出会在工作流运行时显示缺项。
               </p>
               {form.outputs.map((row, index) => (
                 <div className="agent-row" key={row.key}>
@@ -968,9 +948,6 @@ export default function AgentEditorDialog({
             <p className="proj-foot-status" role="status">
               {busy ? '正在保存角色…' : ''}
             </p>
-            <button ref={testTrigger} type="button" className="proj-btn" disabled={busy} onClick={openTest}>
-              <Icon name="play-fill" size={12} /> 试运行
-            </button>
             <button
               type="button"
               className="proj-btn"
@@ -991,14 +968,6 @@ export default function AgentEditorDialog({
           </footer>
         </form>
       </dialog>
-      {testTarget && (
-        <AgentTestDialog
-          trigger={testTrigger}
-          projectId={projectId}
-          definition={testTarget}
-          onClose={() => setTestTarget(undefined)}
-        />
-      )}
     </>
   );
 }
