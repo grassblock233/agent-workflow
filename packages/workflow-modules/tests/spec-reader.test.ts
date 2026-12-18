@@ -21,7 +21,7 @@ test('规格读取只返回固定版本索引、章节或条目，不携带无�
   };
   const design = importDesign('设计', '设计正文', ['保存成功', '拒绝空白']);
   const read = specReaderTools({ requirement, design })[0];
-  const run = (args: any) => read.execute(args, {} as any);
+  const run = (args: any): any => read.execute(args, {} as any);
   const requirementIndex = run({ kind: 'requirement' });
   assert.equal(requirementIndex.status, 'success');
   assert.deepEqual(specIndex(requirement).sections, [
@@ -52,7 +52,7 @@ test('规格读取只返回固定版本索引、章节或条目，不携带无�
 test('缺少所请求的规格时返回 SPEC_UNAVAILABLE', () => {
   const design = importDesign('设计', '正文', ['条件']);
   const read = specReaderTools({ design })[0];
-  const result = read.execute({ kind: 'requirement' } as any, {} as any);
+  const result: any = read.execute({ kind: 'requirement' } as any, {} as any);
   assert.equal(result.status, 'error');
   assert.equal((result as any).code, 'SPEC_UNAVAILABLE');
 });

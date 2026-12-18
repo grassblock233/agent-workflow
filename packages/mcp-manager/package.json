@@ -1,0 +1,12 @@
+{
+  "name": "@weave/mcp-manager",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@weave/mcp-client": "1.0.0"
+  }
+}
