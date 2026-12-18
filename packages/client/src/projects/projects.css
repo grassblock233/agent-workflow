@@ -611,6 +611,17 @@ body {
 .proj-small-dialog .proj-dialog-body:empty {
   display: none;
 }
+.delete-workflow-dialog .proj-dialog-head h2 {
+  font-size: 20px;
+}
+.delete-workflow-dialog .proj-dialog-head p {
+  display: block;
+  font-size: 14px;
+}
+.delete-workflow-dialog .proj-btn,
+.delete-workflow-dialog .proj-alert {
+  font-size: 14px;
+}
 .proj-create-dialog {
   --proj-dialog-width: 680px;
 }

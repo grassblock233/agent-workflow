@@ -464,6 +464,18 @@ try {
   await renameDraft(peer, '已保存旁路');
   await peer.locator('button[title="保存当前工作流"]').click();
   await peer.getByText(/^画布已保存$/).waitFor();
+  const deletion = page.getByRole('dialog', { name: '是否删除工作流', exact: true });
+  async function requestDeletion() {
+    await button('工作流').click();
+    await page.getByRole('menuitem', { name: '删除当前工作流' }).click();
+    await deletion.waitFor();
+  }
+  await requestDeletion();
+  assert.match(await deletion.innerText(), /未保存的更改/);
+  await deletion.getByText('确认删除').click();
+  await deletion.getByRole('alert').getByText(/版本已发生变化/).waitFor();
+  await deletion.getByText('取消').click();
+  await deletion.waitFor({ state: 'detached' });
   await button('保存并运行').click();
   await page.getByText(/工作流已在其他窗口修改/).waitFor();
   assert.equal(await page.getByRole('dialog', { name: '运行工作流' }).count(), 0);
@@ -514,6 +526,36 @@ try {
   assert.match(await page.locator('.lib-page').innerText(), /proj/);
   await page.getByRole('button', { name: /重新检查/ }).click();
   await page.getByText(/重新检查完成/).waitFor();
+
+  // 在临时工程中验证取消、删除文件、切换相邻标签和最后一个工作流的空状态。
+  await page.locator('.studio-workflow-link').filter({ hasText: '主流程' }).click();
+  await requestDeletion();
+  await page.keyboard.press('Escape');
+  await deletion.waitFor({ state: 'detached' });
+  await readFile(join(proj, '.weave', 'workflows', 'main.json'));
+  const currentUrl = page.url();
+  const deleteOther = button('删除工作流：待另存草稿 副本');
+  await deleteOther.click();
+  await deletion.getByText(/将永久删除“待另存草稿 副本”及其所有版本，无法撤销。运行历史会保留。其他工作流中对它的引用可能失效。/).waitFor();
+  await deletion.getByText('取消').click();
+  await deletion.waitFor({ state: 'detached' });
+  assert.equal(await deleteOther.evaluate((el) => el === document.activeElement), true);
+  await deleteOther.click();
+  await deletion.getByText('确认删除').click();
+  await deleteOther.waitFor({ state: 'detached' });
+  assert.equal(page.url(), currentUrl);
+  assert.equal(await mainTab.getAttribute('aria-selected'), 'true');
+  for (let count = 2; count > 0; count--) {
+    await requestDeletion();
+    await deletion.getByText('确认删除').click();
+    await deletion.waitFor({ state: 'detached' });
+    assert.equal(await tabNames.count(), count - 1);
+  }
+  await assert.rejects(readFile(join(proj, '.weave', 'workflows', 'main.json')), { code: 'ENOENT' });
+  await page.getByRole('heading', { name: '这个工程还没有工作流' }).waitFor();
+  await page.locator('.studio-state').getByRole('button', { name: '新建工作流' }).click();
+  await newWorkflow.waitFor();
+  await page.keyboard.press('Escape');
 
   assert.deepEqual(errors, []);
   console.log('工作台、基础节点、运行与多标签浏览器验收通过');

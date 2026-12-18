@@ -30,6 +30,7 @@ import Editor, {
 import Icon from '../primitives/Icon';
 import PanelResize from '../layout/PanelResize';
 import NewWorkflowDialog from './NewWorkflowDialog';
+import DeleteWorkflowDialog from './DeleteWorkflowDialog';
 import UnsavedDialog from './UnsavedDialog';
 import { contextResources } from './contextLogic';
 import { canEncapsulateSelection } from '../workflow/encapsulate';
@@ -102,6 +103,7 @@ export default function ProjectShell({ projectId, workflowId, view, runId, onNav
   const [guard, setGuard] = useState<Guard>();
   const [closing, setClosing] = useState(false);
   const [nameDialog, setNameDialog] = useState<'create' | 'rename'>();
+  const [deleteTarget, setDeleteTarget] = useState<Resource<Workflow>>();
   const [newWorkflowDefault, setNewWorkflowDefault] = useState('新工作流');
   const [runOpen, setRunOpen] = useState(false);
   const [runSnapshot, setRunSnapshot] = useState<{ runId: string; snapshot: RunSnapshot }>();
@@ -136,6 +138,7 @@ export default function ProjectShell({ projectId, workflowId, view, runId, onNav
   const newWorkflowTrigger = useRef<HTMLElement | null>(null);
   const runTrigger = useRef<HTMLButtonElement | null>(null);
   const menuButton = useRef<HTMLButtonElement | null>(null);
+  const deleteTrigger = useRef<HTMLButtonElement | null>(null);
   const navButton = useRef<HTMLButtonElement | null>(null);
   const menuWrap = useRef<HTMLDivElement>(null);
   const sidebar = useRef<HTMLElement>(null);
@@ -182,14 +185,15 @@ export default function ProjectShell({ projectId, workflowId, view, runId, onNav
     }
   }, [projectId]);
 
+  const projectWorkflows = project?.workflows;
   const handleRunSnapshot = useCallback((snapshot: RunSnapshot) => {
     setRunSnapshot({ runId: snapshot.id, snapshot });
-    if (!snapshot.workflowId) return;
+    if (!snapshot.workflowId || !projectWorkflows?.some((item) => item.id === snapshot.workflowId)) return;
     setOpenTabs((previous) =>
       previous.includes(snapshot.workflowId) ? previous : [...previous, snapshot.workflowId],
     );
     lastActive.current = snapshot.workflowId;
-  }, []);
+  }, [projectWorkflows]);
 
   const fetchResources = useCallback(async (signal?: AbortSignal) => {
     try {
@@ -260,7 +264,7 @@ export default function ProjectShell({ projectId, workflowId, view, runId, onNav
     const opener = navButton.current;
     element?.querySelector<HTMLElement>('button')?.focus();
     const key = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') setDrawer(false);
+      if (event.key === 'Escape' && !event.defaultPrevented) setDrawer(false);
     };
     element?.addEventListener('keydown', key);
     return () => {
@@ -294,7 +298,6 @@ export default function ProjectShell({ projectId, workflowId, view, runId, onNav
     () => (resources && project ? mergeProjectCatalog(resources.catalog, project) : resources?.catalog),
     [resources, project],
   );
-  const projectWorkflows = project?.workflows;
   const projectModules = useMemo(
     () => (project ? projectModuleHistory(project) : []),
     [project],
@@ -516,7 +519,7 @@ export default function ProjectShell({ projectId, workflowId, view, runId, onNav
     return !!editorStates[id]?.dirty;
   }
 
-  function closeTabNow(id: string) {
+  function closeTabNow(id: string, navigate = true) {
     const index = openTabs.indexOf(id);
     const remaining = openTabs.filter((tab) => tab !== id);
     setOpenTabs(remaining);
@@ -527,7 +530,7 @@ export default function ProjectShell({ projectId, workflowId, view, runId, onNav
       return next;
     });
     actionsRef.current.delete(id);
-    if (id === activeId) {
+    if (id === activeId && navigate) {
       const next = remaining[index] ?? remaining[index - 1] ?? remaining[0];
       onNavigate(next ? projectHash(projectId, next) : projectHash(projectId));
     }
@@ -701,24 +704,36 @@ export default function ProjectShell({ projectId, workflowId, view, runId, onNav
             <div className="studio-workflow-list" id="studio-workflows">
               {project.workflows.map((workflow) => {
                 const active = workflow.id === activeId && workflowView;
-                const open = openTabs.includes(workflow.id);
                 const name = editorStates[workflow.id]?.draft.name ?? workflow.value.name;
                 return (
-                  <button
-                    key={workflow.id}
-                    type="button"
-                    className={'studio-workflow-link' + (active ? ' is-active' : '')}
-                    aria-current={active ? 'page' : undefined}
-                    title={name}
-                    onClick={() => openWorkflow(workflow.id)}
-                  >
-                    <Icon name="diagram-3" size={12} />
-                    <span className="studio-workflow-name">{name}</span>
-                    {dirtyFor(workflow.id) && (
-                      <span className="studio-dirty-dot" aria-label="有未保存的更改" />
-                    )}
-                    {!open && <Icon name="plus-lg" size={11} />}
-                  </button>
+                  <div className="studio-workflow-row" key={workflow.id}>
+                    <button
+                      type="button"
+                      className={'studio-workflow-link' + (active ? ' is-active' : '')}
+                      aria-current={active ? 'page' : undefined}
+                      title={name}
+                      onClick={() => openWorkflow(workflow.id)}
+                    >
+                      <Icon name="diagram-3" size={12} />
+                      <span className="studio-workflow-name">{name}</span>
+                      {dirtyFor(workflow.id) && (
+                        <span className="studio-dirty-dot" aria-label="有未保存的更改" />
+                      )}
+                    </button>
+                    <button
+                      type="button"
+                      className="studio-icon-btn studio-workflow-delete"
+                      aria-label={`删除工作流：${name}`}
+                      title={`删除工作流：${name}`}
+                      disabled={editorStates[workflow.id]?.busy}
+                      onClick={(event) => {
+                        deleteTrigger.current = event.currentTarget;
+                        setDeleteTarget(workflow);
+                      }}
+                    >
+                      <Icon name="trash3" size={13} />
+                    </button>
+                  </div>
                 );
               })}
               <button
@@ -991,6 +1006,19 @@ export default function ProjectShell({ projectId, workflowId, view, runId, onNav
                       }}
                     >
                       <Icon name="x-lg" size={13} /> 关闭当前标签
+                    </button>
+                    <button
+                      type="button"
+                      role="menuitem"
+                      className="studio-menu-item danger"
+                      disabled={!activeWorkflow || activeState?.busy}
+                      onClick={() => {
+                        setMenuOpen(false);
+                        deleteTrigger.current = menuButton.current;
+                        setDeleteTarget(activeWorkflow);
+                      }}
+                    >
+                      <Icon name="trash3" size={13} /> 删除当前工作流
                     </button>
                   </div>
                 )}
@@ -1337,6 +1365,25 @@ export default function ProjectShell({ projectId, workflowId, view, runId, onNav
             else void closeProject();
           }}
           onCancel={() => setGuard(undefined)}
+        />
+      )}
+      {deleteTarget && (
+        <DeleteWorkflowDialog
+          trigger={deleteTrigger}
+          name={editorStates[deleteTarget.id]?.draft.name ?? deleteTarget.value.name}
+          savedName={deleteTarget.value.name}
+          dirty={dirtyFor(deleteTarget.id)}
+          onClose={() => setDeleteTarget(undefined)}
+          onDelete={async () => {
+            const { id, version } = deleteTarget;
+            await projects.removeWorkflow(projectId, id, version);
+            setProject((current) => current && {
+              ...current,
+              workflows: current.workflows.filter((workflow) => workflow.id !== id),
+            });
+            closeTabNow(id, view === 'workflow');
+            void reloadProject().catch(() => undefined);
+          }}
         />
       )}
       {nameDialog && (

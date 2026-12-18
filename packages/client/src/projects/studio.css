@@ -162,6 +162,23 @@
   display: flex;
   color: var(--muted);
 }
+.studio-workflow-row {
+  position: relative;
+}
+.studio-workflow-row .studio-workflow-link {
+  padding-right: 34px;
+}
+.studio-workflow-row .studio-workflow-delete {
+  position: absolute;
+  top: 50%;
+  right: 2px;
+  transform: translateY(-50%);
+  color: var(--muted);
+}
+.studio-workflow-row .studio-workflow-delete:is(:hover, :focus-visible):not(:disabled) {
+  color: var(--danger, #b42318);
+  background: var(--surface-fill);
+}
 .studio-workflow-link {
   display: flex;
   align-items: center;
@@ -472,6 +489,9 @@
 .studio-menu-item.is-active {
   color: var(--accent);
   font-weight: 600;
+}
+.studio-menu-item.danger:not(:disabled) {
+  color: var(--danger, #b42318);
 }
 .studio-menu-item:disabled {
   opacity: 0.5;
