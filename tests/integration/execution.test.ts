@@ -1,15 +1,79 @@
 import test, { type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
-import { writeFileSync, existsSync, readFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync, existsSync, readFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { createHttp } from '@weave/http';
 import { repositoryFixture } from '../fixtures/git';
 import { environment, candidate, design, review, reply } from '../fixtures/business';
 import { executionModel } from '../fixtures/execution';
-import { model } from '../fixtures/model';
+import { answer, model } from '../fixtures/model';
 import type { Service } from '@weave/core';
 import type { Ref } from '@weave/workflow-modules/shared';
+const counterFixture = fileURLToPath(new URL('../fixtures/mcp-counter.mjs', import.meta.url));
+async function bindCapabilities(t: TestContext, s: Service, workspaceId: string, dir: string) {
+  for (const [id, description, body] of [
+    ['auto-skill', '自动技能', '自动技能正文'],
+    ['always-skill', '固定技能', '固定技能正文-不得进入模块角色'],
+  ] as const) {
+    const folder = join(dir, '.agents', 'skills', id);
+    mkdirSync(folder, { recursive: true });
+    writeFileSync(
+      join(folder, 'SKILL.md'),
+      `---\nname: ${id}\ndescription: ${description}\nwhenToUse: 测试\n---\n\n${body}\n`,
+    );
+  }
+  const scratch = mkdtempSync(join(tmpdir(), 'weave-execution-capability-'));
+  t.after(() => rmSync(scratch, { recursive: true, force: true }));
+  const applied = await s.capabilities.applyMcp({
+    connectionId: 'conn-execution-cap',
+    name: 'mock',
+    transport: { type: 'stdio', command: process.execPath, args: [counterFixture] },
+    toolLoading: 'on-demand',
+    enabled: false,
+  });
+  const workspace = s.library.current('workspaces', workspaceId);
+  s.library.publish(
+    'workspaces',
+    {
+      ...workspace.value,
+      mcpBindings: { mock: { connectionId: 'conn-execution-cap', targetDigest: applied.fingerprint } },
+      mcpGrants: { mock: { echo: 'allow' } },
+    },
+    workspace.id,
+    workspace.version,
+  );
+  await s.capabilities.enableMcp('conn-execution-cap', 1);
+  return '固定技能正文-不得进入模块角色';
+}
+function capabilityRole(name: string) {
+  return {
+    name,
+    systemPrompt: '按当前材料与工具完成工作。',
+    tools: ['read_file', 'grep', 'glob', 'shell', 'ask_user'],
+    maxSteps: 60,
+    skills: [
+      { id: 'auto-skill', source: 'project-agents', mode: 'auto' as const, required: true },
+      { id: 'always-skill', source: 'project-agents', mode: 'always' as const, required: true },
+    ],
+    mcp: [{ serverId: 'mock', tools: ['echo'], loading: 'on-demand' as const, required: true }],
+  };
+}
+function agentWorkflow(template: string) {
+  return {
+    nodes: [
+      { id: 'start', type: 'start', config: { outputs: { task: 'String' } } },
+      { id: 'agent', type: 'agent', config: { template } },
+      { id: 'end', type: 'end', config: { inputs: { text: 'String' } } },
+    ],
+    edges: [
+      { kind: 'data', from: ['start', 'task'], to: ['agent', 'task'] },
+      { kind: 'data', from: ['agent', 'text'], to: ['end', 'text'] },
+    ],
+  } as any;
+}
 const start = (
   s: Service,
   workspaceId: string,
@@ -546,4 +610,57 @@ test('计划、执行、汇总与审查的默认输入只含规格索引，长�
       role + ' 输入随无关章节正文增长',
     );
   }
+});
+
+test('模块内独立审查者不继承角色技能/MCP 绑定', async (t) => {
+  const m = executionModel({ one: true });
+  const { s, workspaceId, dir, requests } = environment(t, Array(60).fill(m.send));
+  t.after(() => s.close());
+  const marker = await bindCapabilities(t, s, workspaceId, dir);
+  const { git } = repositoryFixture(dir);
+  git('add', '.agents');
+  git('commit', '-m', 'skills');
+  s.library.publish('agent-templates', capabilityRole('绑定审查者'), 'bound-role');
+  const flow = s.library.current('workflows', 'task-execution').value;
+  flow.graph.nodes.find((node: any) => node.id === 'execute')!.config.reviewer = 'bound-role';
+  const workflowId = s.library.publish('workflows', flow).id;
+  const id = s.start({
+    workspaceId,
+    workflowId,
+    inputs: { design: s.documents.import(workspaceId, '标题', '去空格', ['全空白拒绝']) },
+  }).id;
+  await s.idle();
+  reply(s, pending(s, id), '批准');
+  await s.idle();
+  assert.equal(s.snapshot(id).status, 'completed', s.snapshot(id).reason);
+  const reviewer = requests.find((request) =>
+    request.tools?.some((tool) => tool.name === 'submit_review'),
+  )!;
+  assert.ok(reviewer);
+  const names = reviewer.tools?.map((tool) => tool.name) ?? [];
+  assert.ok(!names.includes('skill'), JSON.stringify(names));
+  assert.ok(!names.includes('read_skill_resource'), JSON.stringify(names));
+  assert.ok(!names.some((name) => name.startsWith('mcp__')), JSON.stringify(names));
+  assert.ok(!JSON.stringify(reviewer.messages).includes(marker));
+  assert.ok(!JSON.stringify(reviewer.messages).includes('可用技能目录'));
+});
+
+test('普通 Agent 节点仍按角色绑定加载技能与 MCP 加载器', async (t) => {
+  const { s, dir, workspaceId, requests } = environment(t, [answer('完成')]);
+  t.after(() => s.close());
+  const marker = await bindCapabilities(t, s, workspaceId, dir);
+  s.library.publish('agent-templates', capabilityRole('普通绑定角色'), 'bound-role');
+  const workflowId = s.library.publish('workflows', {
+    name: '普通绑定流程',
+    graph: agentWorkflow('bound-role'),
+  }).id;
+  const id = s.start({ workspaceId, workflowId, inputs: { task: '检查绑定' } }).id;
+  await s.idle();
+  assert.equal(s.snapshot(id).status, 'completed', s.snapshot(id).reason);
+  const names = requests[0].tools?.map((tool) => tool.name) ?? [];
+  assert.ok(names.includes('skill'), JSON.stringify(names));
+  assert.ok(names.includes('mcp__mock__load_tools'), JSON.stringify(names));
+  const text = JSON.stringify(requests[0].messages);
+  assert.ok(text.includes(marker));
+  assert.ok(text.includes('可用技能目录'));
 });

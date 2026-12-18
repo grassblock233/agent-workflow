@@ -89,6 +89,104 @@ const limits = (c: Values) => ({
   members: count(c.members, 8),
   topics: count(c.maxTopics ?? c.topics, 20),
 });
+const COMPACT_TEXT_LIMIT = 240;
+const COMPACT_PREVIEW = 80;
+function record(value: unknown): value is Record<string, any> {
+  return !!value && typeof value === 'object' && !Array.isArray(value);
+}
+function compactSections(sections: unknown) {
+  return Array.isArray(sections)
+    ? sections.map((section) => {
+        if (!record(section)) return compactMaterial(section);
+        return {
+          id: section.id,
+          title: section.title,
+          ...(typeof section.length === 'number'
+            ? { length: section.length }
+            : typeof section.markdown === 'string'
+              ? { length: section.markdown.length }
+              : {}),
+        };
+      })
+    : compactMaterial(sections);
+}
+function compactSpec(value: Record<string, any>) {
+  return {
+    kind: value.kind,
+    id: value.id,
+    version: value.version,
+    title: value.title,
+    sections: compactSections(value.sections),
+    ...(Array.isArray(value.requirements)
+      ? { requirements: value.requirements.map((entry: any) => record(entry) ? entry.id : entry) }
+      : {}),
+    ...(Array.isArray(value.acceptanceCriteria)
+      ? {
+          acceptanceCriteria: value.acceptanceCriteria.map((entry: any) =>
+            record(entry) ? entry.id : entry,
+          ),
+        }
+      : {}),
+    ...(Array.isArray(value.decisions) ? { decisions: compactMaterial(value.decisions) } : {}),
+    ...(record(value.requirementSpec) ? { requirementSpec: compactMaterial(value.requirementSpec) } : {}),
+    note: '材料只含索引；完整需求条目、验收条件与章节正文请按固定版本用 read_spec 读取。',
+  };
+}
+function compactDraft(value: Record<string, any>) {
+  const criteria = Array.isArray(value.criteria)
+    ? value.criteria
+    : Array.isArray(value.acceptanceCriteria)
+      ? value.acceptanceCriteria
+      : undefined;
+  return {
+    sections: compactSections(value.sections),
+    ...(Array.isArray(value.requirements)
+      ? {
+          requirements: value.requirements.map((entry: any) =>
+            record(entry)
+              ? {
+                  id: entry.id,
+                  sectionId: entry.sectionId,
+                  length: typeof entry.text === 'string' ? entry.text.length : undefined,
+                }
+              : entry,
+          ),
+        }
+      : {}),
+    ...(criteria ? { acceptanceCriteria: criteria.map((entry: any) => record(entry) ? entry.id : entry) } : {}),
+    note: '草稿只含索引；旧稿正文与条目可通过 read_spec 读取。',
+  };
+}
+/**
+ * Build the compact view delivered to discussion members. The host still receives the full
+ * material; members get short values plus indexes for long text and specs so repeated roll calls
+ * do not re-inject the complete original text. Full specs stay reachable through memberExtra.
+ */
+export function compactMaterial(value: unknown, depth = 0): unknown {
+  if (value === undefined || value === null) return value;
+  if (typeof value === 'string')
+    return value.length <= COMPACT_TEXT_LIMIT
+      ? value
+      : { omitted: true, length: value.length, preview: value.slice(0, COMPACT_PREVIEW) + '…' };
+  if (typeof value !== 'object') return value;
+  if (Array.isArray(value)) return value.map((entry) => compactMaterial(entry, depth + 1));
+  if (depth > 12) return '…';
+  if (record(value) && (value.kind === 'requirement' || value.kind === 'design') && Array.isArray(value.sections))
+    return compactSpec(value);
+  if (
+    record(value) &&
+    Array.isArray(value.sections) &&
+    (Array.isArray(value.requirements) ||
+      Array.isArray(value.criteria) ||
+      Array.isArray(value.acceptanceCriteria))
+  )
+    return compactDraft(value);
+  return Object.fromEntries(
+    Object.entries(value as Record<string, unknown>)
+      .filter(([, entry]) => entry !== undefined)
+      .map(([key, entry]) => [key, compactMaterial(entry, depth + 1)]),
+  );
+}
 export const discussionForm = {
   rounds: { title: '每题发言上限', type: 'integer', default: 12 },
   members: { title: '参与人数上限', type: 'integer', default: 8 },
@@ -110,7 +208,7 @@ export function validateDebate(c: Values, rt?: ModuleRuntime) {
 }
 function speakerTask(o: Session, d: Debate, t: Topic, p: Member, question: string, extra: Speech[] = []) {
   return JSON.stringify({
-    material: o.material,
+    material: compactMaterial(o.material),
     topic: t,
     question,
     decisions: d.decisions,

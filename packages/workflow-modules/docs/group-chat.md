@@ -19,6 +19,8 @@
 
 表单字段由模块校验：`rounds`、`members` 和 `maxTopics` 必须是正整数，否则报 `INVALID_LIMIT`；`agenda` 的每一项必须是非空字符串且数量不超过 `maxTopics`，否则报 `INVALID_AGENDA` 或 `AGENDA_LIMIT`；`speechRule` 只能是 `host` 或 `round`，否则报 `INVALID_SPEECH_RULE`；`arbitration` 必须是布尔值，否则报 `INVALID_ARBITRATION`；`host` 和 `participants` 引用的角色模板必须存在。模块使用严格表单，未声明的配置字段报 `INVALID_MODULE_FIELD`。
 
+群聊沿用[主持式讨论](multi-agent-debate.md)的受约束角色规则：主持人与成员不继承角色模板上的 `skills` 与 `mcp` 绑定，成员只收到材料的紧凑索引/摘要；需要技能或 MCP 工具的角色应使用画布上的普通 Agent 节点。
+
 ## 2. 预置议题与发言规则
 
 `agenda` 非空时，模块在主持人首次进入前按顺序建立 `T1`、`T2`……议题并记录 `discussion.topic`，主持人直接从第一项未结束的议题推进，不必再次创建；仍可在 `maxTopics` 内用 `create_topic` 补充议题。`agenda` 为空时由主持人自行创建议题。

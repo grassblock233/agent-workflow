@@ -1,6 +1,15 @@
 import { choose } from '@weave/tool';
 import type { Execution, Handler, Outcome, Values } from '@weave/workflow';
-import { count, missing, specIndex, specReaderTools, waiting, type DesignSpec, type ModuleRuntime } from '../shared';
+import {
+  count,
+  missing,
+  restrictedRole,
+  specIndex,
+  specReaderTools,
+  waiting,
+  type DesignSpec,
+  type ModuleRuntime,
+} from '../shared';
 import {
   order,
   round,
@@ -172,13 +181,7 @@ async function summarize(
         candidate: tree.head,
         changes: await git(tree.path, 'diff', '--name-status', s.base.sha, tree.head),
       }),
-      definition: {
-        ...definition,
-        tools: definition.tools?.filter((t) =>
-          ['read_file', 'grep', 'glob', 'shell', 'ask_user'].includes(t),
-        ),
-        optionalTools: [],
-      },
+      definition: restrictedRole(definition, ['read_file', 'grep', 'glob', 'shell', 'ask_user']),
       cwd: tree.path,
       extra: (_, i) => [
         ...specReaderTools({ design: s.design }),

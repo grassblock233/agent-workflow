@@ -38,6 +38,10 @@ type Clarification = {
 };
 type Analysis = {
   id: string;
+  /** State format version. Missing on checkpoints created before approval/clarification revalidation. */
+  format?: number;
+  /** Legacy runs may skip the newer clarification gate so they can continue or fall back cleanly. */
+  legacy?: boolean;
   host?: string;
   attempt: number;
   draft: Draft;
@@ -94,6 +98,85 @@ function clarifyTool(rt: ModuleRuntime, ctx: Execution, s: Analysis, inv: Invoca
 }
 const host = (c: Values) => String(c.host ?? 'analyst');
 const reviewer = (c: Values) => String(c.reviewer ?? 'requirements-reviewer');
+const decisionKey = (decision: Decision) =>
+  JSON.stringify([decision.id, decision.answerRef, decision.text]);
+function sameRequirementContent(
+  a: RequirementSpec | undefined,
+  b: RequirementSpec | undefined,
+): boolean {
+  return (
+    !!a &&
+    !!b &&
+    a.kind === 'requirement' &&
+    b.kind === 'requirement' &&
+    a.id === b.id &&
+    a.version === b.version &&
+    a.title === b.title &&
+    JSON.stringify(a.sections) === JSON.stringify(b.sections) &&
+    JSON.stringify(a.requirements) === JSON.stringify(b.requirements)
+  );
+}
+/**
+ * Prove that the stored approval satisfies the current delivery rule: the last review has no
+ * issues and reviewed exactly the approved requirement content. Decisions are compared as a
+ * subset because review-time decisions are appended to the approved spec after the candidate
+ * snapshot was taken.
+ */
+function approvalProblem(s: Analysis, approved: RequirementSpec): string | undefined {
+  if (approved.kind !== 'requirement') return 'INVALID_APPROVED';
+  if (approved.version !== s.round) return 'VERSION_MISMATCH';
+  const review = s.reviews.at(-1);
+  if (!review || !review.report) return 'REVIEW_MISSING';
+  if (!Array.isArray(review.report.issues)) return 'REVIEW_INVALID';
+  if (review.report.issues.length) return 'ISSUES_PRESENT';
+  if (!sameRequirementContent(review.candidate, approved)) return 'CANDIDATE_MISMATCH';
+  const known = new Set((approved.decisions ?? []).map(decisionKey));
+  const reviewed = Array.isArray(review.candidate.decisions) ? review.candidate.decisions : [];
+  if (reviewed.some((decision) => !known.has(decisionKey(decision)))) return 'DECISION_MISMATCH';
+  return undefined;
+}
+function preservedCandidate(
+  s: Analysis,
+  approved: RequirementSpec,
+  review?: Review,
+): RequirementSpec {
+  for (const proposal of [s.candidate, review?.candidate]) {
+    if (!proposal) continue;
+    if (
+      sameRequirementContent(proposal, approved) ||
+      sameRequirementContent(proposal, review?.candidate)
+    )
+      return proposal;
+  }
+  return review?.candidate ?? approved;
+}
+async function analysisRound(
+  rt: ModuleRuntime,
+  ctx: Execution,
+  s: Analysis,
+  session: Parameters<typeof discuss>[2],
+) {
+  try {
+    return await discuss(rt, ctx, session);
+  } catch (error) {
+    // Old approvals released the analysis host. If an approval is revoked on recovery, start a
+    // fresh host from the preserved draft, reviews and decisions instead of failing the run.
+    if (
+      session.reuse &&
+      error instanceof Error &&
+      /INSTANCE_(DISPOSED|FAULTED)/.test(error.message)
+    ) {
+      rt.log(ctx.slot, 'requirements.host.replaced', {
+        previous: session.reuse,
+        round: s.round,
+        reason: error.message,
+      });
+      delete s.host;
+      return discuss(rt, ctx, { ...session, reuse: undefined });
+    }
+    throw error;
+  }
+}
 export function requirements(rt?: ModuleRuntime): Handler {
   return {
     version: 1,
@@ -125,6 +208,7 @@ export function requirements(rt?: ModuleRuntime): Handler {
         slot = ctx.slot,
         minSpeakers = count(c.minSpeakers, 2);
       const s = (slot.state.analysis ??= {
+        format: 2,
         id: randomUUID(),
         attempt: 0,
         round: 1,
@@ -133,12 +217,46 @@ export function requirements(rt?: ModuleRuntime): Handler {
         decisions: [],
       }) as Analysis;
       if (!String(ctx.input.brief).trim()) throw Error('EMPTY_BRIEF');
+      s.id ??= randomUUID();
+      s.attempt ??= 0;
+      s.round ??= 1;
+      s.draft ??= draft();
+      s.reviews ??= [];
+      s.decisions ??= [];
+      if (s.format === undefined) {
+        s.format = 2;
+        s.legacy = true;
+        rt!.log(slot, 'requirements.compat.legacy', {
+          round: s.round,
+          approved: !!s.approved,
+        });
+      }
+      if (s.approved) {
+        const problem = approvalProblem(s, s.approved);
+        if (problem) {
+          const approved = s.approved;
+          const review = s.reviews.at(-1);
+          delete s.approved;
+          rt!.log(slot, 'requirements.approval.revoked', {
+            version: approved.version,
+            round: s.round,
+            reason: problem,
+          });
+          // Keep the authored draft, review history and user decisions; start a fresh round so
+          // discussion and review keys do not collide with the unproven approval.
+          s.draft = draft(preservedCandidate(s, approved, review));
+          s.round = Math.max(s.round, approved.version, s.reviews.length) + 1;
+          delete s.candidate;
+          delete s.clarification;
+          ctx.save('requirements.approval.revoked');
+        }
+      }
       while (!s.approved) {
         if (ctx.signal.aborted || ctx.paused()) return { status: 'paused' };
         if (!s.candidate) {
           const v = { id: s.id, version: s.round };
           const priorReview = s.reviews.at(-1);
-          const r = await discuss(rt!, ctx, {
+          const r = await analysisRound(rt!, ctx, s, {
             key: 'analysis-' + s.round,
             template: host(c),
             material: {
@@ -167,7 +285,7 @@ export function requirements(rt?: ModuleRuntime): Handler {
             preserve: true,
             minSpeakers,
             agendaGate: () =>
-              s.clarification?.round === s.round && s.clarification.sufficient
+              s.legacy || (s.clarification?.round === s.round && s.clarification.sufficient)
                 ? undefined
                 : 'CLARIFICATION_REQUIRED',
             extra: (inv, decisions) => [

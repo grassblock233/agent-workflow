@@ -10,6 +10,8 @@ Status: implemented
 
 [需求分析](../../../../packages/workflow-modules/docs/requirement-analysis.md)的首次分析和每次审查退回都进入澄清阶段。原主持人调用 `clarify_requirement` 记录 `sufficient`、摘要和缺口；未确认充分时 `create_topic` 返回 `CLARIFICATION_REQUIRED`。声明缺口后必须实际调用 `ask_user` 并取得回答，才能重新确认充分；否则返回 `USER_ANSWER_REQUIRED`。澄清记录按轮保存在需求状态中，等待回答可恢复，退回后的新一轮只追问新增缺口。审查组仍只接收原始需求、候选稿和已有决定。
 
+缺少状态格式版本的旧检查点按兼容运行处理，跳过该澄清门槛以使其继续或退回，避免旧运行因缺少新状态字段直接失败；新创建和已升级的后续运行仍要求澄清。旧批准被撤销后的退回同样沿用该兼容判定，见[审查问题清零后才允许交付](../bug-fix/2026-12-19-clear-issues-before-delivery.md)。
+
 [任务编排](../../../../packages/workflow-modules/docs/task-planning.md)新增 `ask_plan_question`：记录具体问题、影响和可选方案，生成绑定当前计划版本的 `plan_question` 交互并等待用户回答。存在未回答问题时 `finalize_plan` 返回 `UNRESOLVED_PLAN_QUESTION`，同一轮不能同时保留多个未回答问题。回答保存为带问题标识、计划版本和问题文本的决定，写入 `TaskPlan.decisions`，后续重编排与执行阶段继续使用，`task.md` 同步导出决定列表。普通依赖、遗漏和格式错误仍返回 `INVALID_PLAN`，由编排器修正草稿。
 
 计划工具不改写固定设计版本。用户要求修改设计或验收条件时，必须生成新的设计版本并重新编排、重新校验；当前设计引用保持不变，计划对新条件的未知引用会被拒绝。
@@ -28,4 +30,4 @@ Status: implemented
 
 ## Testing
 
-[需求测试](../../../../tests/integration/requirements.test.ts)覆盖详细需求零提问、议程前澄清门槛、缺口列表与提问配对、回答后重新确认、重启恢复原等待及审查退回后的重新澄清；[编排测试](../../../../tests/integration/planner.test.ts)覆盖提问等待、重启沿用回答、未回答问题时拒绝发布及计划决定记录；[执行测试](../../../../tests/integration/execution.test.ts)验证重启后的新编排器读取先前决定。真实模型对信息是否充分的判断仍需单独抽测。
+[需求测试](../../../../tests/integration/requirements.test.ts)覆盖详细需求零提问、议程前澄清门槛、缺口列表与提问配对、回答后重新确认、重启恢复原等待、审查退回后的重新澄清，以及旧版未批准运行缺少澄清状态时继续退回修订；[编排测试](../../../../tests/integration/planner.test.ts)覆盖提问等待、重启沿用回答、未回答问题时拒绝发布及计划决定记录；[执行测试](../../../../tests/integration/execution.test.ts)验证重启后的新编排器读取先前决定。真实模型对信息是否充分的判断仍需单独抽测。

@@ -1,5 +1,9 @@
-import test from 'node:test';
+import test, { type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { answer, call } from '../fixtures/model';
 import {
   candidate,
@@ -9,6 +13,7 @@ import {
   reply,
   selection,
   startDebate,
+  startAnalysis,
   closeTopic,
   finishDiscussion,
   clarify,
@@ -20,7 +25,67 @@ import {
   type DesignSpec,
   type RequirementSpec,
 } from '@weave/workflow-modules/shared';
+import type { Service } from '@weave/core';
+import type { Request } from '@weave/llm-api';
+const counterFixture = fileURLToPath(new URL('../fixtures/mcp-counter.mjs', import.meta.url));
 const issue = { item: 'R-1', reason: '缺少空白行为', blocking: true };
+function taskOf(request: Request) {
+  const message = [...request.messages]
+    .reverse()
+    .find(
+      (entry) => entry.role === 'user' && entry.content[0]?.type === 'text' && entry.content[0].text.startsWith('{'),
+    );
+  return message ? JSON.parse((message.content[0] as any).text) : undefined;
+}
+const memberTasks = (requests: Request[]) => {
+  const seen = new Set<string>();
+  return requests
+    .map((request) => ({ request, task: taskOf(request) }))
+    .filter(({ task }) => {
+      if (!task || !('topic' in task) || !('question' in task) || 'limits' in task) return false;
+      const key = JSON.stringify(task);
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    });
+};
+async function bindCapabilities(t: TestContext, s: Service, workspaceId: string, dir: string) {
+  for (const [id, description, body] of [
+    ['auto-skill', '自动技能', '自动技能正文'],
+    ['always-skill', '固定技能', '固定技能正文-不得进入模块角色'],
+  ] as const) {
+    const folder = join(dir, '.agents', 'skills', id);
+    mkdirSync(folder, { recursive: true });
+    writeFileSync(
+      join(folder, 'SKILL.md'),
+      `---\nname: ${id}\ndescription: ${description}\nwhenToUse: 测试\n---\n\n${body}\n`,
+    );
+  }
+  const scratch = mkdtempSync(join(tmpdir(), 'weave-requirement-capability-'));
+  t.after(() => rmSync(scratch, { recursive: true, force: true }));
+  const applied = await s.capabilities.applyMcp({
+    connectionId: 'conn-requirement-cap',
+    name: 'mock',
+    transport: { type: 'stdio', command: process.execPath, args: [counterFixture] },
+    toolLoading: 'on-demand',
+    enabled: false,
+  });
+  const workspace = s.library.current('workspaces', workspaceId);
+  s.library.publish(
+    'workspaces',
+    {
+      ...workspace.value,
+      mcpBindings: {
+        mock: { connectionId: 'conn-requirement-cap', targetDigest: applied.fingerprint },
+      },
+      mcpGrants: { mock: { echo: 'allow' } },
+    },
+    workspace.id,
+    workspace.version,
+  );
+  await s.capabilities.enableMcp('conn-requirement-cap', 1);
+  return '固定技能正文-不得进入模块角色';
+}
 test('需求退回两次保持主持人，独立审查后只交付获准版本', async (t) => {
   const { s, input } = environment(t, [
     ...candidate(),
@@ -723,4 +788,296 @@ test('需求主持人先澄清再讨论，有缺口时提问并在重启后沿�
   assert.ok(after.invocations.some((inv) =>
     inv.requests.some((r) => r.batch?.entries.some((e) => e.call.name === 'ask_user' && e.result?.status === 'success')),
   ));
+});
+
+const legacyAnalysisRound = () => [
+  startDebate(),
+  answer('拒绝保存'),
+  answer('', secondSelection()),
+  answer('测试角色也认为应当拒绝'),
+  answer(
+    '拒绝空白标题',
+    closeTopic(),
+    finishDiscussion(),
+    call('update_section', { id: 'S1' }),
+    call('add_requirement', { text: '去空格，拒绝全空白', sectionId: 'S1', id: 'R-1' }),
+    call('finalize_requirement_spec', { title: '笔记' }),
+  ),
+  answer('已提交'),
+];
+
+for (const mode of ['issues', 'mismatch', 'version'] as const) {
+  test(
+    '旧版批准检查点未经复核不得交付：' +
+      (mode === 'issues' ? '非阻塞问题' : mode === 'mismatch' ? '候选不匹配' : '版本不匹配'),
+    async (t) => {
+      const { s, create, input } = environment(t, [
+        ...candidate(),
+        ...review(),
+        ...legacyAnalysisRound(),
+        ...review(),
+        ...design(),
+      ]);
+      let mutated = false,
+        cut = false;
+      const original = s.db.save.bind(s.db);
+      s.db.save = (w) => {
+        const state = (w.snapshot as any).run.root.slots.analysis.state.analysis;
+        if (!mutated && w.type === 'requirements.decision' && state?.approved) {
+          mutated = true;
+          if (mode === 'issues') {
+            state.reviews.at(-1).report.issues = [{ ...issue, blocking: false }];
+            state.attempt = 1;
+          } else if (mode === 'mismatch') {
+            state.approved.title = '旧版批准但未经审查的标题';
+          } else {
+            state.approved.version = 99;
+          }
+          delete state.format;
+          delete state.clarification;
+          return original(w);
+        }
+        if (mutated && !cut) {
+          cut = true;
+          throw Error('SIMULATED_RESTART');
+        }
+        return original(w);
+      };
+      const id = s.start(input).id;
+      await s.idle();
+      assert.ok(mutated && cut, mode);
+      assert.equal(s.snapshot(id).status, 'running');
+      await s.close();
+      const next = create();
+      t.after(() => next.close());
+      next.recover();
+      await next.idle();
+      const v = next.snapshot(id);
+      assert.equal(v.status, 'completed', v.reason);
+      const req = v.output!.requirement as RequirementSpec;
+      assert.equal(req.version, mode === 'version' ? 100 : 2, mode);
+      assert.notEqual(req.title, '旧版批准但未经审查的标题');
+      assert.equal((v.output!.design as DesignSpec).requirementSpec!.version, req.version);
+      const job = next.load(id);
+      const revoked = job.trace.filter((e) => e.type === 'requirements.approval.revoked');
+      assert.equal(revoked.length, 1);
+      assert.equal(
+        (revoked[0].detail as any).reason,
+        mode === 'issues'
+          ? 'ISSUES_PRESENT'
+          : mode === 'mismatch'
+            ? 'CANDIDATE_MISMATCH'
+            : 'VERSION_MISMATCH',
+      );
+      assert.equal(job.trace.filter((e) => e.type === 'review.result').length, 2);
+      const hosts = Object.values(job.agents).filter((a) => a.definition.name === '需求主持人');
+      assert.equal(hosts.length, 2, '旧批准回收的主持人由新实例接替修订轮');
+      assert.ok(job.trace.some((e) => e.type === 'requirements.host.replaced'));
+      const revision = hosts.find(
+        (agent) => JSON.parse(agent.invocations[0].input).material.version === req.version,
+      )!;
+      assert.ok(revision);
+      assert.equal(revision.invocations.length, 1);
+      const material = JSON.parse(revision.invocations[0].input).material;
+      assert.ok(material.draft.sections.some((x: any) => x.id === 'S1'));
+      assert.ok(material.draft.requirements.some((r: any) => r.id === 'R-1'));
+    },
+  );
+}
+
+test('旧版未批准运行缺少澄清状态时退回修订并继续，不因新门槛崩溃', async (t) => {
+  const { s, create, input } = environment(t, [
+    ...candidate(),
+    ...review([issue]),
+    ...legacyAnalysisRound(),
+    ...review(),
+    ...design(),
+  ]);
+  let mutated = false,
+    cut = false;
+  const original = s.db.save.bind(s.db);
+  s.db.save = (w) => {
+    const state = (w.snapshot as any).run.root.slots.analysis.state.analysis;
+    if (!mutated && w.type === 'requirements.reviewed' && state?.reviews?.length) {
+      mutated = true;
+      delete state.format;
+      delete state.clarification;
+      return original(w);
+    }
+    if (mutated && !cut) {
+      cut = true;
+      throw Error('SIMULATED_RESTART');
+    }
+    return original(w);
+  };
+  const id = s.start(input).id;
+  await s.idle();
+  assert.ok(mutated && cut);
+  assert.equal(s.snapshot(id).status, 'running');
+  await s.close();
+  const next = create();
+  t.after(() => next.close());
+  next.recover();
+  await next.idle();
+  const v = next.snapshot(id);
+  assert.equal(v.status, 'completed', v.reason);
+  const req = v.output!.requirement as RequirementSpec;
+  assert.equal(req.version, 2);
+  const job = next.load(id);
+  assert.ok(job.trace.some((e) => e.type === 'requirements.compat.legacy'));
+  assert.equal(job.trace.filter((e) => e.type === 'review.result').length, 2);
+  const hosts = Object.values(job.agents).filter((a) => a.definition.name === '需求主持人');
+  assert.equal(hosts.length, 1);
+  assert.equal(hosts[0].invocations.length, 2);
+});
+
+test('旧版已批准且审查干净的检查点在重启后仍直接交付', async (t) => {
+  const { s, create, input } = environment(t, [...candidate(), ...review(), ...design()]);
+  let mutated = false,
+    cut = false;
+  const original = s.db.save.bind(s.db);
+  s.db.save = (w) => {
+    const state = (w.snapshot as any).run.root.slots.analysis.state.analysis;
+    if (!mutated && w.type === 'requirements.decision' && state?.approved) {
+      mutated = true;
+      delete state.format;
+      delete state.clarification;
+      return original(w);
+    }
+    if (mutated && !cut) {
+      cut = true;
+      throw Error('SIMULATED_RESTART');
+    }
+    return original(w);
+  };
+  const id = s.start(input).id;
+  await s.idle();
+  assert.ok(mutated && cut);
+  await s.close();
+  const next = create();
+  t.after(() => next.close());
+  next.recover();
+  await next.idle();
+  const v = next.snapshot(id);
+  assert.equal(v.status, 'completed', v.reason);
+  const req = v.output!.requirement as RequirementSpec;
+  assert.equal(req.version, 1);
+  assert.equal((v.output!.design as DesignSpec).requirementSpec!.version, 1);
+  const job = next.load(id);
+  assert.ok(job.trace.some((e) => e.type === 'requirements.compat.legacy'));
+  assert.equal(job.trace.filter((e) => e.type === 'requirements.approval.revoked').length, 0);
+  const hosts = Object.values(job.agents).filter((a) => a.definition.name === '需求主持人');
+  assert.equal(hosts.length, 1);
+});
+
+test('长简报与长需求只向成员交付紧凑索引，成员仍可通过 read_spec 取得正文', async (t) => {
+  const longBrief = '需求简报长文。'.repeat(2000);
+  const longSection = '章节正文长文。'.repeat(2000);
+  const longRequirement = '需求条目长文。'.repeat(2000);
+  const { s, input, requests } = environment(t, [
+    startAnalysis(),
+    answer('拒绝保存'),
+    answer('', secondSelection()),
+    answer('测试角色也认为应当拒绝'),
+    answer(
+      longSection,
+      closeTopic(),
+      finishDiscussion(),
+      call('submit_section', { title: '标题' }),
+      call('add_requirement', { text: longRequirement, sectionId: 'S1' }),
+      call('finalize_requirement_spec', { title: '笔记' }),
+    ),
+    answer('已提交'),
+    startDebate(),
+    answer('', call('read_spec', { kind: 'requirement', section: 'S1' }, 'read-s1')),
+    answer('独立测试'),
+    answer('', secondSelection()),
+    answer('测试角色认为通过'),
+    answer('', closeTopic(), finishDiscussion()),
+    answer('审查完成'),
+    ...design(),
+  ]);
+  t.after(() => s.close());
+  const id = s.start({ ...input, inputs: { brief: longBrief } }).id;
+  await s.idle();
+  const v = s.snapshot(id);
+  assert.equal(v.status, 'completed', v.reason);
+  const req = v.output!.requirement as RequirementSpec;
+  assert.equal(req.sections[0].markdown, longSection);
+  assert.equal(req.requirements[0].text, longRequirement);
+  // 主持人材料保持完整结构。
+  assert.ok(requests.some((request) => JSON.stringify(request.messages).includes(longBrief)));
+  assert.ok(requests.some((request) => JSON.stringify(request.messages).includes(longRequirement)));
+  const members = memberTasks(requests);
+  assert.equal(members.length, 4);
+  const candidateMembers = members.filter(({ task }) => task.material?.draft);
+  assert.equal(candidateMembers.length, 2);
+  for (const { task } of candidateMembers) {
+    assert.equal(task.material.brief.omitted, true);
+    assert.equal(task.material.brief.length, longBrief.length);
+    assert.ok(!JSON.stringify(task).includes(longBrief));
+  }
+  const reviewMembers = members.filter(({ task }) => task.material?.candidate);
+  assert.equal(reviewMembers.length, 2);
+  for (const { request, task } of reviewMembers) {
+    assert.ok((request.tools ?? []).some((tool) => tool.name === 'read_spec'));
+    assert.ok(!JSON.stringify(task).includes(longBrief));
+    assert.ok(!JSON.stringify(task).includes(longRequirement));
+    assert.ok(!JSON.stringify(task).includes(longSection));
+    assert.deepEqual(task.material.candidate.requirements, ['R-1']);
+    assert.deepEqual(task.material.candidate.sections, [
+      { id: 'S1', title: '标题', length: longSection.length },
+    ]);
+  }
+  assert.ok(
+    requests.some(
+      (request) =>
+        JSON.stringify(request.messages).includes('read-s1') &&
+        JSON.stringify(request.messages).includes(longSection),
+    ),
+    '成员可通过 read_spec 取得固定版本章节正文',
+  );
+});
+
+test('模块内需求主持人与审查角色不继承角色技能/MCP 绑定', async (t) => {
+  const { s, input, dir, workspaceId, requests } = environment(t, [
+    ...candidate(),
+    ...review(),
+    ...design(),
+  ]);
+  t.after(() => s.close());
+  const marker = await bindCapabilities(t, s, workspaceId, dir);
+  s.library.publish(
+    'agent-templates',
+    {
+      name: '绑定能力角色',
+      systemPrompt: '按当前材料与工具完成工作。',
+      tools: ['ask_user'],
+      maxSteps: 60,
+      skills: [
+        { id: 'auto-skill', source: 'project-agents', mode: 'auto', required: true },
+        { id: 'always-skill', source: 'project-agents', mode: 'always', required: true },
+      ],
+      mcp: [{ serverId: 'mock', tools: ['echo'], loading: 'on-demand', required: true }],
+    },
+    'bound-role',
+  );
+  const flow = s.library.current('workflows', input.workflowId).value;
+  const analysis = flow.graph.nodes.find((node: any) => node.id === 'analysis')!;
+  analysis.config.host = 'bound-role';
+  analysis.config.reviewer = 'bound-role';
+  flow.graph.nodes.find((node: any) => node.id === 'design')!.config.author = 'bound-role';
+  const workflowId = s.library.publish('workflows', flow).id;
+  const id = s.start({ ...input, workflowId }).id;
+  await s.idle();
+  assert.equal(s.snapshot(id).status, 'completed', s.snapshot(id).reason);
+  assert.ok(requests.length > 0);
+  for (const request of requests) {
+    const names = request.tools?.map((tool) => tool.name) ?? [];
+    assert.ok(!names.includes('skill'), JSON.stringify(names));
+    assert.ok(!names.includes('read_skill_resource'), JSON.stringify(names));
+    assert.ok(!names.some((name) => name.startsWith('mcp__')), JSON.stringify(names));
+    assert.ok(!JSON.stringify(request.messages).includes(marker));
+    assert.ok(!JSON.stringify(request.messages).includes('可用技能目录'));
+  }
 });
