@@ -790,7 +790,14 @@ export default function Editor({
           </span>
         </div>
       )}
-      {notice && <p className="notice">{notice}</p>}
+      {notice && (
+        <p className="notice editor-notice">
+          <span role="status">{notice}</span>
+          <button type="button" className="editor-notice-close" aria-label="关闭提示" onClick={() => info('')}>
+            <Icon name="x-lg" size={11} />
+          </button>
+        </p>
+      )}
       <Canvas
         key={path.join('/')}
         graph={g}

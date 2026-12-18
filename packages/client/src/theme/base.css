@@ -242,6 +242,32 @@ input {
   background: var(--amber-soft);
   overflow-wrap: anywhere;
 }
+.notice.editor-notice {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 32px;
+  padding-block: 3px;
+}
+.editor-notice-close {
+  display: grid;
+  flex: none;
+  place-items: center;
+  line-height: 1;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: inherit;
+}
+.editor-notice-close .bi {
+  transform: translateY(-1px);
+}
+.editor-notice-close:hover {
+  background: var(--amber-soft);
+}
 .theme-picker {
   margin-left: auto;
   display: flex;

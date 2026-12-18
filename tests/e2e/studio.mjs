@@ -145,6 +145,8 @@ try {
   await button('保存并运行').waitFor();
   await page.locator('button[title="保存当前工作流"]').click();
   await page.getByText(/^已保存$/).waitFor();
+  await page.getByRole('button', { name: '关闭提示', exact: true }).click();
+  await page.getByText(/^已保存$/).waitFor({ state: 'detached' });
   assert.equal(await page.locator('.studio-tab').filter({ hasText: /\bv\d+\b/ }).count(), 0);
   await sidebarDot.waitFor({ state: 'detached' });
   await tabDot.waitFor({ state: 'detached' });
