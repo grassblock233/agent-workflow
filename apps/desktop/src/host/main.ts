@@ -1,4 +1,3 @@
-import { randomBytes } from 'node:crypto';
 import {
   accessSync,
   constants as fsConstants,
@@ -19,6 +18,7 @@ import {
   type HostPaths,
   type HostStage,
   type InitMessage,
+  type NoticeMessage,
   type PreparedMessage,
   type QuitSummary,
   type ReadyMessage,
@@ -34,9 +34,26 @@ import {
 const DEFAULT_LIMITS: Required<HostLimits> = { active: 4, nodes: 8, models: 4 };
 const UNKNOWN_QUIT_SUMMARY: QuitSummary = {
   activeRuns: null,
+  pausedRuns: null,
+  pendingApprovals: null,
   pendingInteractions: null,
-  pendingBackground: null,
+  backgroundProcesses: null,
+  projects: null,
+  runs: null,
   revision: 0,
+};
+
+type NoticeIntent = {
+  projectId: string;
+  projectName?: string;
+  runId: string;
+  kind: NoticeMessage['kind'];
+  eventKey: string;
+  interactionId?: string;
+  terminalSeq?: number;
+  summary: string;
+  reasonCode?: string;
+  seq: number;
 };
 
 type PathCheck =
@@ -254,6 +271,53 @@ function writeFatalStderr(stage: HostStage, code: string, diagnosticId: string):
   process.stderr.write(`[weave-host] stage=${stage} code=${code} diagnostic=${diagnosticId}\n`);
 }
 
+function sendNotice(notice: NoticeIntent): void {
+  if (stopping || lifecycle.state === 'stopping' || lifecycle.state === 'stopped') return;
+  const message: NoticeMessage = {
+    type: 'notice',
+    protocol: PROTOCOL_VERSION,
+    generation: generation!,
+    projectId: notice.projectId,
+    ...(notice.projectName ? { projectName: notice.projectName } : {}),
+    runId: notice.runId,
+    kind: notice.kind,
+    eventKey: notice.eventKey,
+    ...(notice.interactionId ? { interactionId: notice.interactionId } : {}),
+    ...(notice.terminalSeq !== undefined ? { terminalSeq: notice.terminalSeq } : {}),
+    ...(notice.summary ? { summary: notice.summary } : {}),
+    ...(notice.reasonCode ? { reasonCode: notice.reasonCode } : {}),
+  };
+  logEvent('INFO', 'host.notice', {
+    projectId: notice.projectId,
+    runId: notice.runId,
+    kind: notice.kind,
+    seq: notice.seq,
+  });
+  sendToParent(message);
+}
+
+function readQuitSummary(): { known: boolean; summary: QuitSummary } {
+  if (!server) return { known: false, summary: UNKNOWN_QUIT_SUMMARY };
+  let summary: QuitSummary;
+  try {
+    summary = server.quitSummary();
+  } catch {
+    logEvent('ERROR', 'host.quitSummary.failed', {});
+    return { known: false, summary: UNKNOWN_QUIT_SUMMARY };
+  }
+  const known =
+    summary.activeRuns !== null &&
+    summary.pausedRuns !== null &&
+    summary.pendingApprovals !== null &&
+    summary.pendingInteractions !== null &&
+    summary.backgroundProcesses !== null &&
+    summary.projects !== null &&
+    summary.runs !== null;
+  return known
+    ? { known: true, summary }
+    : { known: false, summary: UNKNOWN_QUIT_SUMMARY };
+}
+
 async function reportFatal(
   code: string,
   stage: HostStage,
@@ -363,6 +427,7 @@ async function initialize(message: InitMessage): Promise<void> {
       listen: { host: '127.0.0.1', port: 0 },
       auth: 'bridge',
       credential: message.credential,
+      onNotice: (notice) => sendNotice(notice),
     });
     if (stopping) {
       await handle.close().catch(() => undefined);
@@ -424,30 +489,56 @@ function rejectInvalidState(): void {
   void failAndExit('INVALID_STATE', 'stop');
 }
 
-function onPrepareStop(requestId: string): void {
-  if (lifecycle.state === 'ready') {
+async function onPrepareStop(requestId: string): Promise<void> {
+  if (lifecycle.state === 'preparing' && prepared && server) {
+    try {
+      const again = await server.prepareStop();
+      prepared = { ...prepared, requestId, token: again.token, summary: again.summary };
+      sendToParent(prepared);
+      return;
+    } catch {
+      rejectInvalidState();
+      return;
+    }
+  }
+  if (lifecycle.state !== 'ready' || !server) {
+    rejectInvalidState();
+    return;
+  }
+  try {
+    const result = await server.prepareStop();
+    if (lifecycle.state !== 'ready' || !server) {
+      rejectInvalidState();
+      return;
+    }
+    lifecycle.transition('preparing');
     prepared = {
       type: 'prepared',
       protocol: PROTOCOL_VERSION,
       generation: generation!,
       requestId,
-      token: randomBytes(32).toString('hex'),
-      summary: UNKNOWN_QUIT_SUMMARY,
+      token: result.token,
+      summary: result.summary,
     };
-    lifecycle.transition('preparing');
     sendToParent(prepared);
-    logEvent('INFO', 'host.prepareStop', { requestId, known: false });
-    return;
+    logEvent('INFO', 'host.prepareStop', {
+      requestId,
+      known: result.summary.activeRuns !== null,
+    });
+  } catch (error) {
+    logEvent('ERROR', 'host.prepareStop.failed', { errorCode: errorCodeOf(error) });
+    await failAndExit('HOST_PREPARE_FAILED', 'stop');
   }
-  if (lifecycle.state === 'preparing' && prepared) {
-    sendToParent({ ...prepared, requestId });
-    return;
-  }
-  rejectInvalidState();
 }
 
 function onResume(requestId: string): void {
-  if (lifecycle.state === 'preparing') {
+  if (lifecycle.state === 'preparing' && server) {
+    try {
+      server.resume();
+    } catch {
+      rejectInvalidState();
+      return;
+    }
     prepared = undefined;
     lifecycle.transition('ready');
     sendToParent({
@@ -476,18 +567,19 @@ function onInspectQuit(requestId: string): void {
     rejectInvalidState();
     return;
   }
+  const { known, summary } = readQuitSummary();
   sendToParent({
     type: 'quitSummary',
     protocol: PROTOCOL_VERSION,
     generation: generation!,
     requestId,
-    known: false,
-    summary: UNKNOWN_QUIT_SUMMARY,
+    known,
+    summary,
   });
 }
 
 async function onStop(requestId: string, token: string): Promise<void> {
-  if (lifecycle.state !== 'preparing' || !prepared) {
+  if (lifecycle.state !== 'preparing' || !prepared || !server) {
     await reportFatal('INVALID_STATE', 'stop');
     return;
   }
@@ -497,6 +589,7 @@ async function onStop(requestId: string, token: string): Promise<void> {
   }
   prepared = undefined;
   lifecycle.transition('stopping');
+  stopping = true;
   logEvent('INFO', 'host.stop.begin', { requestId });
   const stopped: StoppedMessage = {
     type: 'stopped',
@@ -504,6 +597,14 @@ async function onStop(requestId: string, token: string): Promise<void> {
     generation: generation!,
     requestId,
   };
+  try {
+    await server.stop(token);
+  } catch (error) {
+    logEvent('ERROR', 'host.stop.failed', { errorCode: errorCodeOf(error) });
+    await reportFatal('HOST_STOP_FAILED', 'stop');
+    await shutdown(1);
+    return;
+  }
   await shutdown(0, stopped);
 }
 
@@ -535,7 +636,7 @@ async function handleMessage(raw: unknown): Promise<void> {
   }
   switch (message.type) {
     case 'prepareStop':
-      onPrepareStop(message.requestId);
+      await onPrepareStop(message.requestId);
       break;
     case 'resume':
       onResume(message.requestId);

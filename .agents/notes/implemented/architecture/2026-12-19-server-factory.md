@@ -13,6 +13,7 @@ Status: implemented
 - 页面资源通过 `web` 注入：`{ static }` 挂载静态目录与 SPA 回退，`{ mount(app, http) }` 在 API 路由后挂载开发中间件并可返回清理函数；省略 `web` 时只提供 API。
 - Web 入口 [`apps/server/src/index.ts`](../../../../apps/server/src/index.ts) 保留 `dotenv`、环境变量解析、`--production` 选择 `dist`、Vite 创建、`SIGINT`/`SIGTERM` 处理与启动日志，通过 `@weave/server/factory` 调用工厂；现有 `npm run dev`、`npm run build`、`npm start` 的默认端口、环境变量与日志行为不变。
 - 鉴权模式为 `auth?: 'web' | 'bridge'`。`web` 与现有 Web 流程相同；`bridge` 要求 64 位十六进制 `credential`，工厂在创建数据库与 Service 前校验缺失或格式错误，并把模式与凭证传给 `@weave/http`。`bridge` 的凭证头校验、来源与会话规则见[桌面通信决策](2026-12-19-desktop-transport-bridge.md)。工厂只接受回环监听地址。
+- 同一 `ServerHandle` 额外提供真实退出摘要、写入冻结、通知意图订阅与 `prepareStop`/`resume`/`stop` 幂等状态机；`ServerConfig.onNotice` 在恢复检查前注册。HTTP 写入门与只读例外、冻结与摘要的 Core 语义、桌面退出状态机见[后台任务与异常恢复决策](2026-12-19-desktop-background-lifecycle.md)，字段与调用约定见[服务说明](../../../../apps/server/README.md#停止摘要与通知)。
 - 包导出同时提供 `@weave/server/factory` 与原有 `@weave/server` 入口；禁止桌面 Host 导入会自行监听的 Web 入口。
 - HTTP 路由与 SSE 传输的职责边界仍由[HTTP 与 SSE 传输包](2026-12-18-http-and-sse-package.md)维护。
 
@@ -30,4 +31,4 @@ Status: implemented
 
 ## Testing
 
-[服务工厂测试](../../../../apps/server/tests/factory.test.ts)覆盖随机回环端口、显式模板与路径、环境隔离、`bridge` 凭证校验与会话/CSRF、Web 忽略凭证头、静态与中间件注入以及重复和并发关闭；[Web 入口测试](../../../../apps/server/tests/web-entry.test.ts)覆盖环境变量、Vite 中间件与 SIGTERM 关闭。[服务集成](../../../../tests/integration/service.test.ts)与[关闭集成](../../../../tests/integration/shutdown.test.ts)覆盖原有恢复、会话与关闭行为；桌面通信验证见[桌面通信决策](2026-12-19-desktop-transport-bridge.md)。
+[服务工厂测试](../../../../apps/server/tests/factory.test.ts)覆盖随机回环端口、显式模板与路径、环境隔离、`bridge` 凭证校验与会话/CSRF、Web 忽略凭证头、静态与中间件注入、停止状态机与写入冻结以及重复和并发关闭；[Web 入口测试](../../../../apps/server/tests/web-entry.test.ts)覆盖环境变量、Vite 中间件与 SIGTERM 关闭。[服务集成](../../../../tests/integration/service.test.ts)、[退出摘要](../../../../tests/integration/quit-summary.test.ts)、[通知意图](../../../../tests/integration/notifications.test.ts)、[写入冻结](../../../../tests/integration/freeze.test.ts)与[关闭集成](../../../../tests/integration/shutdown.test.ts)覆盖退出摘要、通知、冻结与原有恢复/关闭行为；桌面通信验证见[桌面通信决策](2026-12-19-desktop-transport-bridge.md)。

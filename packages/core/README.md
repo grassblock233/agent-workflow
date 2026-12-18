@@ -179,6 +179,16 @@ Agent 按连线授权获得 `memory_read` 或 `memory_write`。当相应操作�
 
 调度写入失败后，服务阻止该内存实例继续保存并关闭其进程。重启先按工程取得恢复引用，再恢复未决文件路径的锁、导出和调度；未取得工程引用的工程保留检查点进入待处理列表。日志中的 `scheduler.error` 指示需要检查存储与最后一次有效快照。
 
+### 退出摘要、写入冻结与通知意图
+
+`quitSummary()` 汇总全部非终态根运行，包括因工程被占用或路径失效而尚未载入内存的运行：`activeRuns` 是运行总数，`pausedRuns`、`pendingApprovals`、`pendingInteractions` 与 `backgroundProcesses` 是其中可重叠的子集，不能相加当作运行数；`projects` 列出涉及的工程，`runs` 按运行给出状态与三项计数，`revision` 在提交、删除和恢复后递增。待审批包含 `shell_approval` 与 `approval` 交互；后台进程是尚未确认退出的后台 Shell 操作。读取快照失败时方法抛出错误，由调用方转成“未知”，不能当作零任务。
+
+`freezeExternalWrites(frozen = true)` 与 `externalWritesAccepted()` 只控制新的外部写请求是否被接受，不停止运行、不阻止已开始的检查点、镜像、工具进程或数据库写入；HTTP 层据此返回 `HOST_STOPPING`。恢复写请求由 `freezeExternalWrites(false)` 完成，最终关闭仍由 `close()` 负责。
+
+`subscribeNotices(listener)` 在业务状态提交后产生通知意图，返回取消订阅函数。意图只在当前进程内产生且不持久化：新审批进入待处理时给出 `approval-pending` 与 `interactionId`；根运行进入 `completed` 时给出 `run-completed`，进入 `failed` 或 `blocked` 时给出 `run-failed`，两者携带终态事件序号 `terminalSeq`。同一审批只通知一次，后续与它无关的检查点不重复；恢复、回放与重连不补发历史审批或已完成/失败事件。父子图只按根运行终态通知；意图携带工程 ID/名称、运行 ID、事件键、经脱敏过滤并截断的摘要与可选原因码，不含命令正文、路径、密钥或模型输出。订阅者抛错只记录 `notice.listener_failed`，不影响已提交状态、镜像和其他订阅者。
+
+通知的系统展示、去重与点击路由由桌面主进程负责；本包的契约见[后台任务与异常恢复决策](../../.agents/notes/implemented/architecture/2026-12-19-desktop-background-lifecycle.md)。验证见[退出摘要集成](../../tests/integration/quit-summary.test.ts)、[通知意图集成](../../tests/integration/notifications.test.ts)与[写入冻结集成](../../tests/integration/freeze.test.ts)。
+
 ## 终态和历史子图补证
 
 操作的 `canReconcile` 为真时可提交 `{expectedVersion, remark?}`，版本取自操作，说明最多 4096 个字符。Git 核验在事务外只读执行，工作树内的文件须先验证创建登记与当前树身份。命令提交时再比较工作区和操作版本。无法核实时，有说明就追加到 `remarks` 并保留未知状态，空说明返回 `INSUFFICIENT_EVIDENCE`。补证不会唤醒运行，只有核实的文件结果才会在事务成功后释放路径锁。

@@ -33,6 +33,8 @@
 
 参数错误返回 400，来源与授权错误返回 403，缺失资源返回 404，版本、幂等、工程占用或工程路径冲突返回 409，锁工具不可用返回 503。响应中的 `code` 标识原因，`currentVersion` 可用时指出服务端版本。工程锁竞争为 `PROJECT_BUSY`；目录权限不足、锁工具不可用、路径被替换与清单身份不符分别为 `PROJECT_LOCK_PERMISSION`（403）、`PROJECT_LOCK_UNAVAILABLE`（503）、`PROJECT_PATH_CHANGED`（409）与 `PROJECT_IDENTITY_MISMATCH`（409），失效或过期的页面句柄为 `PROJECT_LEASE_INVALID`、`PROJECT_LEASE_EXPIRED` 或 `PROJECT_LEASE_MISSING`。状态命令成功只表示已受理。运行的最终状态从最新快照读取。界面重连见[浏览器同步](../reference/browser-sync.md)。
 
+桌面 Host 在退出准备与停止期间会冻结新的外部写请求：非安全方法返回 503 与 `code: HOST_STOPPING`，读取、只读校验与预览、已接收的有限请求和既有事件流继续收尾。页面收到该错误时应停止发起新写入；退出被取消后 Host 恢复接收写入。冻结范围与内部检查点写入见[桌面 Host 退出与通知意图](#14-桌面-host-退出与通知意图)。
+
 ## 4. 规格和导出
 
 设计规格通过工作区 ID、规格 ID 和版本定位。导入、查阅、重试以及保留用户文件的命令见 [Core 规格和交付](../../packages/core/README.md#规格和交付)。`artifact.changed` 提醒重新读取导出状态，不推进运行事件游标。
@@ -147,3 +149,9 @@ MCP 路由位于 `/mcp/servers`：`GET` 返回配置摘要、状态、目录缓�
 管理页事件流 `GET /projects/:id/capability-events` 推送 `skills.changed`、`mcp.status`、`mcp.tools.changed` 和 `mcp.operation`，只携带资源标识、修订值、状态或操作标识；订阅后应重新获取全量快照，忽略已处理版本，断线后重新订阅。运行轨迹记录 `skill.loaded`、`skill.resource.read`、`mcp.tools.loaded`、`mcp.call.started`/`completed`/`failed`/`unknown` 的脱敏摘要，不含完整正文、参数或密钥。
 
 失败响应：参数、技能内容和选择错误返回 400（`INVALID_SKILL`、`INVALID_MCP_CONFIG`、`INVALID_SELECTION` 等）；来源、路径和授权拒绝返回 403（`SKILL_PATH_DENIED`、`MCP_FORBIDDEN`、`TOOL_REVOKED`）；缺失资源返回 404（`SKILL_NOT_FOUND`、`MCP_SERVER_NOT_FOUND`）；版本、摘要、引用、目标和能力变化返回 409（`VERSION_CONFLICT`、`SKILL_DIGEST_CHANGED`、`TARGET_CHANGED`、`MCP_CLEANUP_PENDING` 等）；MCP 暂不可用或等待凭据返回 503（`MCP_UNAVAILABLE`、`MCP_CREDENTIALS_MISSING`）。工具调用的领域结果通过操作结果或运行检查点返回，不能仅凭 HTTP 200/202 判定业务调用成功。
+
+## 14. 桌面 Host 退出与通知意图
+
+桌面 Host 通过私有 IPC 控制消息管理退出与通知，不经页面 HTTP 或 SSE 暴露。`inspectQuit` 与 `prepareStop` 的摘要包含 `activeRuns`（全部非终态根运行）、`pausedRuns`、`pendingApprovals`、`pendingInteractions`、`backgroundProcesses`、涉及的 `projects` 与逐运行 `runs`，以及摘要修订 `revision`；这些分类与运行总数重叠，不能相加。查询超时、失败或任一字段为 `null` 时主进程按无法确定处理，不能当作空闲；建议 2 秒查询超时。`prepareStop` 冻结新的外部写请求并排空已接收的有限请求，返回令牌与摘要；`resume` 撤销准备并恢复写入；`stop` 校验令牌后等待 Host 的一次 `Service.close` 并回报完成。重复调用保持幂等，未知状态与停止超时的处理见[后台任务与异常恢复决策](../../.agents/notes/implemented/architecture/2026-12-19-desktop-background-lifecycle.md)。
+
+Host 在业务状态提交后发出通知意图，只有新审批进入待处理、根运行完成和根运行失败三类；审批以交互 ID、终态以事件序号标识，父子图只按根运行终态通知。历史恢复、回放与重连不补发，主进程按工程、运行、类型及交互 ID 或终态序号去重，再决定是否发送系统通知；页面不各自根据事件流弹通知。系统通知只使用固定文案与安全的工程名，不含命令正文、密钥、完整路径或模型输出；点击只打开对应运行或待办并展示当前快照，不执行审批。摘要与冻结字段见 [@weave/core](../../packages/core/README.md#退出摘要写入冻结与通知意图)，Host 控制契约与状态机见 [@weave/server](../../apps/server/README.md#停止摘要与通知)。

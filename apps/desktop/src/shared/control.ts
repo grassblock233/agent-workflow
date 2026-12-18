@@ -37,10 +37,36 @@ export type StartupStage = HostStage | 'config' | 'paths';
 export type HostLimits = { active?: number; nodes?: number; models?: number };
 export type HostPaths = { [K in (typeof PATH_KEYS)[number]]: string };
 export type RecoverySummary = { pendingProjects: number | null };
+/** 非终态根运行状态；`cancelled`、`completed`、`failed`、`blocked`、`superseded` 不属于退出风险摘要。 */
+export const QUIT_RUN_STATUSES = [
+  'running',
+  'waiting',
+  'pausing',
+  'paused',
+  'cancelling',
+] as const;
+export type QuitRunStatus = (typeof QUIT_RUN_STATUSES)[number];
+export type QuitProject = { projectId: string; name?: string };
+export type QuitRun = {
+  projectId: string;
+  runId: string;
+  status: QuitRunStatus;
+  pendingApprovals: number;
+  pendingInteractions: number;
+  backgroundProcesses: number;
+};
+/**
+ * 退出风险摘要。计数均为可空整数：`null` 表示无法确定，调用方不能当作零。
+ * `activeRuns` 是非终态根运行总数（含暂停），其余分类与它重叠，不能相加。
+ */
 export type QuitSummary = {
   activeRuns: number | null;
+  pausedRuns: number | null;
+  pendingApprovals: number | null;
   pendingInteractions: number | null;
-  pendingBackground: number | null;
+  backgroundProcesses: number | null;
+  projects: QuitProject[] | null;
+  runs: QuitRun[] | null;
   revision: number;
 };
 
@@ -69,15 +95,22 @@ export type FatalMessage = {
   diagnosticId: string;
   message?: string;
 };
+/** Host 业务提交后的通知意图类型；页面各自根据 SSE 弹窗不在协议范围内。 */
+export const HOST_NOTICE_KINDS = ['approval-pending', 'run-completed', 'run-failed'] as const;
+export type HostNoticeKind = (typeof HOST_NOTICE_KINDS)[number];
 export type NoticeMessage = {
   type: 'notice';
   protocol: number;
   generation: string;
   projectId: string;
+  projectName?: string;
   runId: string;
-  kind: string;
+  kind: HostNoticeKind;
   eventKey: string;
   interactionId?: string;
+  terminalSeq?: number;
+  summary?: string;
+  reasonCode?: string;
 };
 export type PreparedMessage = {
   type: 'prepared';
@@ -243,19 +276,78 @@ function parseQuitSummary(value: unknown): ParseResult<QuitSummary> {
   const raw = recordOf(value);
   if (!raw) return failure('INVALID_SUMMARY');
   const activeRuns = nullableCount(raw.activeRuns);
+  const pausedRuns = nullableCount(raw.pausedRuns);
+  const pendingApprovals = nullableCount(raw.pendingApprovals);
   const pendingInteractions = nullableCount(raw.pendingInteractions);
-  const pendingBackground = nullableCount(raw.pendingBackground);
+  const backgroundProcesses = nullableCount(raw.backgroundProcesses);
   if (
     !activeRuns.ok ||
+    !pausedRuns.ok ||
+    !pendingApprovals.ok ||
     !pendingInteractions.ok ||
-    !pendingBackground.ok ||
+    !backgroundProcesses.ok ||
     !nonNegativeInteger(raw.revision)
   )
     return failure('INVALID_SUMMARY');
+  let projects: QuitProject[] | null = null;
+  if (raw.projects !== null) {
+    if (!Array.isArray(raw.projects) || raw.projects.length > 1000)
+      return failure('INVALID_SUMMARY');
+    projects = [];
+    for (const entry of raw.projects) {
+      const item = recordOf(entry);
+      if (!item) return failure('INVALID_SUMMARY');
+      const projectId = identifier(item.projectId);
+      if (!projectId) return failure('INVALID_SUMMARY');
+      let name: string | undefined;
+      if (item.name !== undefined) {
+        const parsed = text(item.name, 1, 120);
+        if (parsed === null) return failure('INVALID_SUMMARY');
+        name = parsed;
+      }
+      projects.push({ projectId, ...(name !== undefined ? { name } : {}) });
+    }
+  }
+  let runs: QuitRun[] | null = null;
+  if (raw.runs !== null) {
+    if (!Array.isArray(raw.runs) || raw.runs.length > 1000)
+      return failure('INVALID_SUMMARY');
+    runs = [];
+    for (const entry of raw.runs) {
+      const item = recordOf(entry);
+      if (!item) return failure('INVALID_SUMMARY');
+      const projectId = identifier(item.projectId);
+      const runId = identifier(item.runId);
+      const status = QUIT_RUN_STATUSES.includes(item.status as QuitRunStatus)
+        ? (item.status as QuitRunStatus)
+        : null;
+      if (
+        !projectId ||
+        !runId ||
+        !status ||
+        !nonNegativeInteger(item.pendingApprovals) ||
+        !nonNegativeInteger(item.pendingInteractions) ||
+        !nonNegativeInteger(item.backgroundProcesses)
+      )
+        return failure('INVALID_SUMMARY');
+      runs.push({
+        projectId,
+        runId,
+        status,
+        pendingApprovals: item.pendingApprovals,
+        pendingInteractions: item.pendingInteractions,
+        backgroundProcesses: item.backgroundProcesses,
+      });
+    }
+  }
   return success({
     activeRuns: activeRuns.value,
+    pausedRuns: pausedRuns.value,
+    pendingApprovals: pendingApprovals.value,
     pendingInteractions: pendingInteractions.value,
-    pendingBackground: pendingBackground.value,
+    backgroundProcesses: backgroundProcesses.value,
+    projects,
+    runs,
     revision: raw.revision,
   });
 }
@@ -354,24 +446,58 @@ export function parseHostToMain(
     case 'notice': {
       const projectId = identifier(obj.projectId);
       const runId = identifier(obj.runId);
-      const kind = text(obj.kind, 1, 64, /^[a-z][a-z0-9-]{0,63}$/);
+      const kind = HOST_NOTICE_KINDS.includes(obj.kind as HostNoticeKind)
+        ? (obj.kind as HostNoticeKind)
+        : null;
       const eventKey = text(obj.eventKey, 1, 256);
       if (!projectId || !runId || !kind || !eventKey) return failure('INVALID_MESSAGE');
+      let projectName: string | undefined;
+      if (obj.projectName !== undefined) {
+        const parsed = text(obj.projectName, 1, 120);
+        if (parsed === null) return failure('INVALID_MESSAGE');
+        projectName = parsed;
+      }
       let interactionId: string | undefined;
       if (obj.interactionId !== undefined) {
         const parsed = identifier(obj.interactionId);
         if (!parsed) return failure('INVALID_MESSAGE');
         interactionId = parsed;
       }
+      let terminalSeq: number | undefined;
+      if (obj.terminalSeq !== undefined) {
+        if (!nonNegativeInteger(obj.terminalSeq)) return failure('INVALID_MESSAGE');
+        terminalSeq = obj.terminalSeq;
+      }
+      if (kind === 'approval-pending') {
+        if (!interactionId || terminalSeq !== undefined) return failure('INVALID_MESSAGE');
+      } else if (terminalSeq === undefined || interactionId !== undefined) {
+        return failure('INVALID_MESSAGE');
+      }
+      let summary: string | undefined;
+      if (obj.summary !== undefined) {
+        const parsed = text(obj.summary, 0, 200);
+        if (parsed === null) return failure('INVALID_MESSAGE');
+        summary = parsed;
+      }
+      let reasonCode: string | undefined;
+      if (obj.reasonCode !== undefined) {
+        const parsed = text(obj.reasonCode, 3, 64, CODE_PATTERN);
+        if (!parsed) return failure('INVALID_MESSAGE');
+        reasonCode = parsed;
+      }
       return success({
         type: 'notice',
         protocol: env.value.protocol,
         generation: env.value.generation,
         projectId,
+        ...(projectName !== undefined ? { projectName } : {}),
         runId,
         kind,
         eventKey,
         ...(interactionId ? { interactionId } : {}),
+        ...(terminalSeq !== undefined ? { terminalSeq } : {}),
+        ...(summary !== undefined ? { summary } : {}),
+        ...(reasonCode !== undefined ? { reasonCode } : {}),
       });
     }
     case 'prepared': {

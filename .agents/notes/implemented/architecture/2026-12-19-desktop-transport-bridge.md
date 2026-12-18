@@ -11,7 +11,7 @@ Status: implemented
 - **Host 桥接鉴权。** `ServerConfig` 增加 `auth: 'bridge'` 与 `credential`；主进程每次启动生成 32 字节随机凭证，只经私有 IPC 的 `init` 交给 Host，不进入命令行、环境变量、URL 或日志。Host 以 `bridge` 启动，`createHttp` 在来源检查、JSON 解析与 session 之前用 SHA-256 摘要做常量时间比较校验 `x-weave-desktop-token`，失败返回 `403 BRIDGE_AUTH_REQUIRED`。普通 Web 模式不注册该分支并忽略该头，原有 Host、Origin、会话与 CSRF 规则不变；`bridge` 通过凭证校验后仍要求会话 Cookie 与非 GET 的 CSRF。主进程与 Host 的内部就绪检查都改用凭证访问 `/api/v1/session` 与 `/api/v1/projects/recovery`。工厂在创建数据库与 Service 前校验凭证缺失或格式错误。
 - **固定页面来源。** 主进程在默认持久会话中把 `weave-app://app/` 注册为标准、安全、支持 fetch 与流式响应的协议，只处理固定主机 `app`。静态资源只按随包 `resources/manifest.json` 的 `web/` 清单读取；点段、百分号编码、反斜杠、空段、控制字符、未知主机/协议、未登记资源与缺失文件都返回明确拒绝，缺失脚本不回退为 HTML；HTML 响应附带最小内容安全策略，保留 React 内联样式例外。加载页与故障页继续从本地 `pages/` 加载，`pages/index.html` 只保留为无协议入口时的骨架占位。
 - **API 代理。** 只有 `/api/v1/` 下通过路径校验的请求交给当前 Host 代理；固定连接已验证的回环地址与端口，只允许 `GET`、`HEAD`、`POST`、`PUT`、`DELETE`，查询原样传递，请求体只接受 4 MB 内的 `application/json`。代理丢弃页面传入的 `Cookie`、`Authorization`、代理头、逐跳头与 `Sec-Fetch-*`，按允许列表转发 `X-Weave-CSRF`、`Idempotency-Key` 与 `Last-Event-ID`，按真实目标构造 `Host` 与 `Origin`，添加内部凭证头。上游重定向不跟随，`3xx` 转为 `502 HOST_REDIRECT_BLOCKED` 且不返回 `Location`；响应过滤 `Set-Cookie`、内部头、逐跳头与可触发新导航的头，保留状态码、业务错误体、内容类型、`Content-Disposition` 与长度。
-- **私有会话与换代。** 主进程在每代 `HostProxy` 的内存中保存 `weave_session` 与 CSRF，页面只从 `GET /api/v1/session` 得到 `{"csrf"}`，后续请求由代理补 Cookie；上游以 `SESSION_REQUIRED` 拒绝时清除已存会话，下次 session 请求用凭证重新建立。Host 停止、重启、换代或意外退出时，代理清空会话并中止所有在途请求与事件流，旧代请求返回 `503` 与 `{"code":"HOST_UNAVAILABLE"}`；页面通用 Cookie 存储始终不出现内部会话。运行中的 Host 意外退出时保留已加载页面与内存草稿，回收代理并提供最小“重试/退出”提示；重试在旧进程退出后建立新世代、重新取得会话并继续使用原页面，统一恢复提示与退出复核留给 T07。
+- **私有会话与换代。** 主进程在每代 `HostProxy` 的内存中保存 `weave_session` 与 CSRF，页面只从 `GET /api/v1/session` 得到 `{"csrf"}`，后续请求由代理补 Cookie；上游以 `SESSION_REQUIRED` 拒绝时清除已存会话，下次 session 请求用凭证重新建立。Host 停止、重启、换代或意外退出时，代理清空会话并中止所有在途请求与事件流，旧代请求返回 `503` 与 `{"code":"HOST_UNAVAILABLE"}`；页面通用 Cookie 存储始终不出现内部会话。运行中的 Host 意外退出时保留已加载页面与内存草稿，回收代理并提供最小“重试/退出”提示；重试在旧进程退出后建立新世代、重新取得会话并继续使用原页面。统一恢复分类、退出复核、托盘与通知由[后台任务与异常恢复决策](2026-12-19-desktop-background-lifecycle.md)提供可注入模块，主进程接线与 T05/T06 的窗口模型一起完成。
 - **流与下载。** 代理把上游响应体作为 Web 流直接交给页面，SSE 保持 `text/event-stream`、事件边界与增量到达，不聚合正文；`after` 与 `Last-Event-ID` 原样透传，既有事件顺序、缺口、快照与重连语义不变。页面取消读取、窗口关闭或切换运行会取消响应流并中止上游连接，背压经 Web 流传递。下载保留状态码与响应头并流式透传；下载来源只允许 `weave-app://app/` 及该来源创建的 `blob:`，外部 URL 与 `data:` 不进入下载流程，也不作为外部导航。保存对话框与取消后的临时文件清理沿用 Electron 默认下载流程。
 - **实测结论。** 当前锁定的 Electron 45.8.2 对 `weave-app://app/` 的原生 `EventSource` 能按块增量收到事件，`fetch` 流式读取、带 `Content-Disposition` 的协议下载与页面 Blob 下载均正常，下载不会触发外部导航。因此不需要引入同源 fetch 事件适配器或轮询，也不修改客户端的事件消费逻辑。
 
@@ -27,7 +27,7 @@ Status: implemented
 ## Consequences
 
 - 收益：桌面页面来源稳定，布局偏好与本地存储可复用；页面和预加载不接触桌面凭证、会话 Cookie 或内部请求头；Host 即使被同机其他客户端访问，没有凭证也不会建立会话；SSE 与下载保留流式体验；Host 换代时页面与草稿保留，旧请求得到可辨识的 `HOST_UNAVAILABLE`。
-- 代价与边界：Host 的 `bridge` 模式与主进程代理成为新契约，新增 Host 鉴权路径与客户端请求规则需同步维护两处常量；运行中的 Host 故障目前只提供最小重试/退出提示，统一恢复提示、退出复核、托盘与多窗口工程路由仍由 T05/T07 接入；页面 CSP 的最小例外随业务页面需求变化需重新验证；保存对话框与下载取消清理由 Electron 默认行为承担，安装后场景仍需 T08/T09 验证；同账户下能控制主进程或直接读取其内存的进程不在独立凭证的防护范围内。
+- 代价与边界：Host 的 `bridge` 模式与主进程代理成为新契约，新增 Host 鉴权路径与客户端请求规则需同步维护两处常量；运行中的 Host 故障与退出流程使用[后台任务与异常恢复决策](2026-12-19-desktop-background-lifecycle.md)提供的恢复分类、托盘与通知辅助模块，`main.ts` 接线与多窗口工程路由由 T05/T06 完成后接入；页面 CSP 的最小例外随业务页面需求变化需重新验证；保存对话框与下载取消清理由 Electron 默认行为承担，安装后场景仍需 T08/T09 验证；同账户下能控制主进程或直接读取其内存的进程不在独立凭证的防护范围内。
 
 ## Testing
 

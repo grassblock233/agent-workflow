@@ -1,4 +1,11 @@
 export { Service, type Options } from './service';
+export type {
+  HostNoticeIntent,
+  HostNoticeKind,
+  QuitProjectSummary,
+  QuitRunSummary,
+  QuitSummary,
+} from './service';
 export { describeError, type ErrorDescription } from './errors';
 export type { Command } from './legacy-commands';
 export type { Notice, PersistedEvent, RunEventSource } from './events';

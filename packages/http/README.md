@@ -36,6 +36,8 @@ try {
 
 `createHttp(service, { auth, credential })` 支持 `web`（默认）与 `bridge`。`bridge` 要求 64 位十六进制凭证，并在来源检查、JSON 解析与 session 之前校验 `BRIDGE_TOKEN_HEADER`（`x-weave-desktop-token`）；缺失或错误的凭证返回 `403` 与 `BRIDGE_AUTH_REQUIRED`，校验通过后仍需正常会话 Cookie 与 CSRF。`web` 模式忽略该头，不会把它当作认证替代。凭证只由桌面主进程经私有 IPC 传给 Host，不进入页面或公开 API；桌面代理与 `HOST_UNAVAILABLE` 约定见[桌面应用](../../apps/desktop/README.md#通信与代理)。
 
+`createHttp(service, { gate })` 还可传入 `HttpRequestGate`，由 Server 工厂绑定 `Service` 的写入冻结状态。门为关闭时，已通过会话校验且不属于只读动作的非安全方法返回 `503` 与 `{code:'HOST_STOPPING'}`；`GET`/`HEAD` 与只读的 `POST /workflows/validate`、`POST /providers/:id/test`、`POST /projects/:id/validate`、`POST /projects/:id/prompt-preview`、`POST /projects/:id/runs/:runId/rerun-preview` 仍可用。门同时登记已进入应用的有限请求（返回请求令牌）并单独标记 `/runs/:id/events` 与 `/projects/:id/capability-events` 事件流长连接，供 Server 在退出准备时只排空已接收的有限请求；停止时由 `Service.close()` 结束事件流。未传入门时（Web 入口与既有调用方）路由行为不变。`HOST_STOPPING_CODE` 由本包导出。
+
 ## 本机 API
 
 前缀 `/api/v1`。先访问 `GET /session` 获得 HttpOnly 会话 Cookie 和 CSRF 值。非 GET 请求携带 `X-Weave-CSRF`。各类命令的幂等键要求和版本来源见[身份与版本](../../docs/backend/api.md#1-身份与版本)。版本冲突为 409。服务只允许本机来源，不应向公共网络代理。请求体上限为 4 MB。

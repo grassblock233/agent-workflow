@@ -28,8 +28,12 @@ const paths: HostPaths = {
 
 const summary: QuitSummary = {
   activeRuns: null,
+  pausedRuns: null,
+  pendingApprovals: null,
   pendingInteractions: null,
-  pendingBackground: null,
+  backgroundProcesses: null,
+  projects: null,
+  runs: null,
   revision: 0,
 };
 
@@ -371,4 +375,167 @@ test('主进程到 Host 消息：准备退出、恢复、停止与令牌', () =>
     ),
     { ok: false, code: 'REQUEST_ID_MISMATCH' },
   );
+});
+
+test('退出摘要校验真实计数、工程与运行列表，未知值不当作零', () => {
+  const known: QuitSummary = {
+    activeRuns: 2,
+    pausedRuns: 1,
+    pendingApprovals: 1,
+    pendingInteractions: 2,
+    backgroundProcesses: 1,
+    projects: [
+      { projectId: 'project-1', name: '工程 A' },
+      { projectId: 'project-2' },
+    ],
+    runs: [
+      {
+        projectId: 'project-1',
+        runId: 'run-1',
+        status: 'paused',
+        pendingApprovals: 1,
+        pendingInteractions: 1,
+        backgroundProcesses: 0,
+      },
+      {
+        projectId: 'project-2',
+        runId: 'run-2',
+        status: 'waiting',
+        pendingApprovals: 0,
+        pendingInteractions: 1,
+        backgroundProcesses: 1,
+      },
+    ],
+    revision: 4,
+  };
+  const parsed = parseHostToMain(
+    {
+      type: 'prepared',
+      protocol: PROTOCOL_VERSION,
+      generation,
+      requestId,
+      token,
+      summary: known,
+    },
+    { generation, requestId },
+  );
+  assert.equal(parsed.ok, true);
+  if (parsed.ok && parsed.value.type === 'prepared') {
+    assert.deepEqual(parsed.value.summary, known);
+  }
+
+  // 部分或全部 null 表示未知，解析必须保留 null 而不是补零。
+  const unknown: QuitSummary = {
+    activeRuns: null,
+    pausedRuns: null,
+    pendingApprovals: null,
+    pendingInteractions: null,
+    backgroundProcesses: null,
+    projects: null,
+    runs: null,
+    revision: 0,
+  };
+  const unknownQuit = parseHostToMain(
+    {
+      type: 'quitSummary',
+      protocol: PROTOCOL_VERSION,
+      generation,
+      requestId,
+      known: false,
+      summary: unknown,
+    },
+    { generation, requestId },
+  );
+  assert.equal(unknownQuit.ok, true);
+  if (unknownQuit.ok && unknownQuit.value.type === 'quitSummary') {
+    assert.equal(unknownQuit.value.known, false);
+    assert.equal(unknownQuit.value.summary.activeRuns, null);
+    assert.equal(unknownQuit.value.summary.projects, null);
+  }
+
+  for (const bad of [
+    { ...known, activeRuns: -1 },
+    { ...known, pausedRuns: '1' },
+    { ...known, projects: 'project-1' },
+    { ...known, projects: [{ projectId: 'bad id' }] },
+    { ...known, runs: [{ ...known.runs![0], status: 'completed' }] },
+    { ...known, runs: [{ ...known.runs![0], pendingApprovals: -1 }] },
+    { ...known, revision: -1 },
+  ]) {
+    assert.deepEqual(
+      parseHostToMain(
+        {
+          type: 'quitSummary',
+          protocol: PROTOCOL_VERSION,
+          generation,
+          requestId,
+          known: true,
+          summary: bad,
+        },
+        { generation, requestId },
+      ),
+      { ok: false, code: 'INVALID_SUMMARY' },
+    );
+  }
+});
+
+test('通知消息校验工程名、摘要、交互与终态序号，拒绝混杂与未知类型', () => {
+  const base = {
+    type: 'notice',
+    protocol: PROTOCOL_VERSION,
+    generation,
+    projectId: 'project-1',
+    runId: 'run-1',
+  };
+  const approval = parseHostToMain(
+    {
+      ...base,
+      projectName: '工程 A',
+      kind: 'approval-pending',
+      eventKey: 'approval-pending:i-1',
+      interactionId: 'i-1',
+      summary: '需要执行终端命令',
+    },
+    { generation },
+  );
+  assert.equal(approval.ok, true);
+  if (approval.ok && approval.value.type === 'notice') {
+    assert.equal(approval.value.projectName, '工程 A');
+    assert.equal(approval.value.summary, '需要执行终端命令');
+    assert.equal(approval.value.terminalSeq, undefined);
+  }
+  const completed = parseHostToMain(
+    {
+      ...base,
+      projectName: '工程 A',
+      kind: 'run-completed',
+      eventKey: 'run-completed:7',
+      terminalSeq: 7,
+      summary: '工作流验证',
+      reasonCode: 'BACKGROUND_EXIT_UNKNOWN',
+    },
+    { generation },
+  );
+  assert.equal(completed.ok, true);
+  if (completed.ok && completed.value.type === 'notice') {
+    assert.equal(completed.value.kind, 'run-completed');
+    assert.equal(completed.value.terminalSeq, 7);
+    assert.equal(completed.value.reasonCode, 'BACKGROUND_EXIT_UNKNOWN');
+  }
+
+  for (const bad of [
+    { ...base, kind: 'unknown-kind', eventKey: 'x', interactionId: 'i-1' },
+    { ...base, kind: 'approval-pending', eventKey: 'x' },
+    { ...base, kind: 'approval-pending', eventKey: 'x', interactionId: 'i-1', terminalSeq: 2 },
+    { ...base, kind: 'run-failed', eventKey: 'x', terminalSeq: 3, interactionId: 'i-1' },
+    { ...base, kind: 'run-failed', eventKey: 'x', terminalSeq: -1 },
+    { ...base, kind: 'approval-pending', eventKey: 'x', interactionId: 'i-1', summary: 'x'.repeat(201) },
+    { ...base, kind: 'approval-pending', eventKey: 'x', interactionId: 'i-1', projectName: '' },
+    { ...base, kind: 'run-failed', eventKey: 'x', terminalSeq: 3, reasonCode: 'lowercase' },
+  ]) {
+    assert.deepEqual(parseHostToMain(bad, { generation }), {
+      ok: false,
+      code: 'INVALID_MESSAGE',
+    });
+  }
 });

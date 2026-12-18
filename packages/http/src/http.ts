@@ -17,13 +17,51 @@ function numeric(value: unknown, fallback = 0) {
 
 /** 主进程代理使用的内部鉴权头；页面、preload 与普通 Web 客户端不持有它。 */
 export const BRIDGE_TOKEN_HEADER = 'x-weave-desktop-token';
+/** 退出准备或停止期间拒绝新的外部写请求时返回的稳定错误码。 */
+export const HOST_STOPPING_CODE = 'HOST_STOPPING';
 export type HttpAuthMode = 'web' | 'bridge';
+export type HttpRequestGate = {
+  /** 是否接受新的外部写请求；返回 false 时非安全方法返回 503 与 HOST_STOPPING。 */
+  acceptsWrites(): boolean;
+  /**
+   * 已通过鉴权的请求进入应用；longLived 表示事件流这类不参与有限请求排空的连接。
+   * 可返回一个令牌，完成时原样传回，便于调用方等待“已接收的”有限请求而不被之后到达的读请求拖延。
+   */
+  started(longLived: boolean): number | undefined;
+  /** 请求完成或连接关闭；每个已登记请求只会调用一次。 */
+  finished(longLived: boolean, token?: number): void;
+};
 export type HttpOptions = {
   auth?: HttpAuthMode;
   credential?: string;
+  /** 可选的写入冻结与有限请求追踪门；Web 与桌面默认行为不变。 */
+  gate?: HttpRequestGate;
 };
 
 const CREDENTIAL_PATTERN = /^[0-9a-f]{64}$/;
+
+/**
+ * 不以 GET 传输但只读的 API：校验、预览与连接测试。退出冻结期间仍允许，
+ * 其余非安全方法一律拒绝，避免新运行、审批、保存或迁移在退出确认后开始。
+ */
+function isReadOnlyPost(req: Request): boolean {
+  if (req.method !== 'POST') return false;
+  return (
+    req.path === '/workflows/validate' ||
+    /^\/providers\/[^/]+\/test$/.test(req.path) ||
+    /^\/projects\/[^/]+\/(validate|prompt-preview)$/.test(req.path) ||
+    /^\/projects\/[^/]+\/runs\/[^/]+\/rerun-preview$/.test(req.path)
+  );
+}
+
+/** 事件流不参与有限请求排空；停止阶段由 Service.close 结束连接。 */
+function isLongLivedRequest(req: Request): boolean {
+  if (req.method !== 'GET') return false;
+  return (
+    /^\/runs\/[^/]+\/events$/.test(req.path) ||
+    /^\/projects\/[^/]+\/capability-events$/.test(req.path)
+  );
+}
 
 /**
  * 比较凭证摘要，避免按前缀耗时泄露长度或内容。调用方仍须先校验模式与凭证格式。
@@ -48,6 +86,7 @@ export function createHttp(service: Service, options: HttpOptions = {}) {
   }
   const app = express(),
     api = express.Router();
+  const gate = options.gate;
   const cookie = randomBytes(32).toString('hex'),
     csrf = randomBytes(32).toString('hex');
   app.disable('x-powered-by');
@@ -93,6 +132,28 @@ export function createHttp(service: Service, options: HttpOptions = {}) {
       res.status(403).json({ code: 'SESSION_REQUIRED' });
       return;
     }
+    next();
+  });
+  api.use((req, res, next) => {
+    const write = !['GET', 'HEAD', 'OPTIONS'].includes(req.method);
+    if (write && !isReadOnlyPost(req) && gate && !gate.acceptsWrites()) {
+      res.status(503).json({ code: HOST_STOPPING_CODE });
+      return;
+    }
+    if (!gate) {
+      next();
+      return;
+    }
+    const longLived = isLongLivedRequest(req);
+    const token = gate.started(longLived);
+    let finished = false;
+    const finish = () => {
+      if (finished) return;
+      finished = true;
+      gate.finished(longLived, token ?? undefined);
+    };
+    res.once('finish', finish);
+    res.once('close', finish);
     next();
   });
   const send = (res: Response, body: unknown) => res.json(service.filter.clean(body));

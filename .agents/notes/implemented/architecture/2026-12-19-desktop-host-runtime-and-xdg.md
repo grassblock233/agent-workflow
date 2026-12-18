@@ -26,8 +26,8 @@ Status: implemented
 ## Consequences
 
 - 收益：桌面与 Web 共用 Server 工厂、Core、模板与工程格式；主进程与 Host 分别处理窗口和服务生命周期，Host 可独立重启并在故障页重试；XDG 数据与 Web 分开；Host 不依赖系统 Node 或仓库依赖链接。
-- 代价与边界：Host 运行时与 Electron 版本耦合，升级 Electron 后需要重新执行 [P0-A 探针](../../../../apps/desktop/scripts/p0a.mjs)；Host 只提供本机 API，固定来源、会话代理、SSE 与下载由[桌面通信](2026-12-19-desktop-transport-bridge.md)负责；`inspectQuit` 与 `prepareStop` 的计数在 T02 返回未知（`null`/`known: false`），真实退出摘要和冻结写入由 T07 接 Core；XDG 解析与私有权限修复只在主进程做，Host 对收到的路径再次校验但不回退。
+- 代价与边界：Host 运行时与 Electron 版本耦合，升级 Electron 后需要重新执行 [P0-A 探针](../../../../apps/desktop/scripts/p0a.mjs)；Host 只提供本机 API，固定来源、会话代理、SSE 与下载由[桌面通信](2026-12-19-desktop-transport-bridge.md)负责；`inspectQuit` 与 `prepareStop` 现在经 Server 工厂读取 Core 的真实退出摘要、冻结新写入并订阅通知意图，未知状态保持 `null`/`known: false`，见[后台任务与异常恢复决策](2026-12-19-desktop-background-lifecycle.md)；XDG 解析与私有权限修复只在主进程做，Host 对收到的路径再次校验但不回退。
 
 ## Testing
 
-[桌面路径与配置测试](../../../../apps/desktop/tests/paths.test.ts)覆盖默认/绝对/相对/空值 XDG、私有权限、损坏配置保留与保存拒绝；[控制协议测试](../../../../apps/desktop/tests/control.test.ts)覆盖版本、generation、requestId、地址、凭证、限制与状态机；[Host 测试](../../../../apps/desktop/tests/host.test.ts)以真实子进程覆盖握手、恢复摘要、准备退出/恢复、超时、意外退出、父进程断连、启动失败、重复 init 与 `bridge` 凭证访问；[日志测试](../../../../apps/desktop/tests/log.test.ts)覆盖脱敏与轮转；[故障页测试](../../../../apps/desktop/tests/fault-page.test.ts)覆盖诊断信息与动作；[Electron 窗口测试](../../../../apps/desktop/tests/electron-app.test.ts)在显示会话可用时检查桥接受限、单实例激活、退出收尾与桌面通信流程，通信细节见[桌面通信决策](2026-12-19-desktop-transport-bridge.md)。
+[桌面路径与配置测试](../../../../apps/desktop/tests/paths.test.ts)覆盖默认/绝对/相对/空值 XDG、私有权限、损坏配置保留与保存拒绝；[控制协议测试](../../../../apps/desktop/tests/control.test.ts)覆盖版本、generation、requestId、地址、凭证、限制、状态机、真实退出摘要与通知消息；[Host 测试](../../../../apps/desktop/tests/host.test.ts)以真实子进程覆盖握手、恢复摘要、真实退出摘要与写入冻结、准备退出/恢复、超时、意外退出、父进程断连、启动失败、重复 init 与 `bridge` 凭证访问；[日志测试](../../../../apps/desktop/tests/log.test.ts)覆盖脱敏与轮转；[故障页测试](../../../../apps/desktop/tests/fault-page.test.ts)覆盖诊断信息与动作；[Electron 窗口测试](../../../../apps/desktop/tests/electron-app.test.ts)在显示会话可用时检查桥接受限、单实例激活、退出收尾与桌面通信流程，通信细节见[桌面通信决策](2026-12-19-desktop-transport-bridge.md)。后台任务、通知、托盘与统一退出的契约与验证见[后台任务与异常恢复决策](2026-12-19-desktop-background-lifecycle.md)。

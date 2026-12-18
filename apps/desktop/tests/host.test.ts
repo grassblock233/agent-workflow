@@ -14,7 +14,7 @@ import { join, resolve } from 'node:path';
 import { connect } from 'node:net';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { PROTOCOL_VERSION } from '../src/shared/control';
+import { PROTOCOL_VERSION, type NoticeMessage } from '../src/shared/control';
 import { BRIDGE_TOKEN_HEADER, openHostSession } from '../src/shared/host-http';
 import { HostSession, type HostFault, type HostSessionEvents } from '../src/main/host-session';
 import {
@@ -243,11 +243,16 @@ test('Host 握手成功：恢复后监听，报告端口与摘要，支持准备
     const prepared = await session.prepareStop();
     assert.match(prepared.token, /^[0-9a-f]{64}$/);
     assert.equal(session.state, 'preparing');
-    assert.equal(prepared.summary.activeRuns, null);
-    assert.equal(prepared.summary.pendingInteractions, null);
+    assert.equal(prepared.summary.activeRuns, 0);
+    assert.equal(prepared.summary.pausedRuns, 0);
+    assert.equal(prepared.summary.pendingApprovals, 0);
+    assert.equal(prepared.summary.pendingInteractions, 0);
+    assert.equal(prepared.summary.backgroundProcesses, 0);
+    assert.deepEqual(prepared.summary.projects, []);
+    assert.deepEqual(prepared.summary.runs, []);
     const summary = await session.inspectQuit();
-    assert.equal(summary.known, false);
-    assert.equal(summary.summary.pendingBackground, null);
+    assert.equal(summary.known, true);
+    assert.equal(summary.summary.activeRuns, 0);
     await session.resume();
     assert.equal(session.state, 'ready');
     const again = await session.prepareStop();
@@ -485,5 +490,248 @@ test('重复 init 被 Host 拒绝为错误', async (t) => {
     await waitUntil(() => exited, 5000, 'Host 退出');
   } finally {
     child.kill('SIGKILL');
+  }
+});
+
+test('Host 退出控制消息返回真实摘要，prepareStop 冻结写入并允许读，resume 恢复', async (t) => {
+  const { root, hostPaths } = makeWorkspace(t);
+  const { session, credential } = makeSession({ paths: hostPaths });
+  const waitGraph = {
+    nodes: [
+      { id: 'in', type: 'start', config: { outputs: {} } },
+      {
+        id: 'q',
+        type: 'tool',
+        config: { name: 'ask_user', arguments: { questions: [{ question: '继续？', type: 'text' }] } },
+      },
+      { id: 'out', type: 'end', config: { inputs: { text: 'String' } } },
+    ],
+    edges: [
+      { kind: 'control', from: 'in', to: 'q' },
+      { kind: 'data', from: ['q', 'text'], to: ['out', 'text'] },
+    ],
+  };
+  try {
+    const ready = await session.start();
+    const httpSession = await openHostSession(ready.address, credential, { timeoutMs: 3000 });
+    const headers = {
+      Cookie: httpSession.cookie,
+      [BRIDGE_TOKEN_HEADER]: credential,
+      'Content-Type': 'application/json',
+      'X-Weave-CSRF': httpSession.csrf,
+    };
+    const call = (method: string, route: string, body?: unknown) =>
+      fetch(ready.address + '/api/v1/' + route, {
+        method,
+        headers,
+        ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+      });
+
+    const projectDir = join(root, 'host-project');
+    mkdirSync(projectDir, { recursive: true });
+    const created = await call('POST', 'projects', {
+      name: '主机工程',
+      path: projectDir,
+      templateId: 'blank',
+    });
+    assert.equal(created.status, 200);
+    const project = (await created.json()) as { id: string };
+    const workflow = await call('POST', `projects/${project.id}/workflows`, {
+      id: 'wait-flow',
+      value: { name: '等待流程', graph: waitGraph },
+    });
+    assert.equal(workflow.status, 200);
+    const started = await call('POST', `projects/${project.id}/runs`, {
+      workflowId: 'wait-flow',
+      inputs: {},
+    });
+    assert.equal(started.status, 200);
+    const { runId } = (await started.json()) as { runId: string };
+    await waitUntil(
+      async () => {
+        const response = await call('GET', `runs/${runId}`);
+        if (response.status !== 200) return false;
+        return ((await response.json()) as { status: string }).status === 'waiting';
+      },
+      8000,
+      '运行进入等待',
+    );
+
+    const inspected = await session.inspectQuit();
+    assert.equal(inspected.known, true);
+    assert.equal(inspected.summary.activeRuns, 1);
+    assert.equal(inspected.summary.pausedRuns, 0);
+    assert.equal(inspected.summary.pendingApprovals, 0);
+    assert.equal(inspected.summary.pendingInteractions, 1);
+    assert.equal(inspected.summary.backgroundProcesses, 0);
+    assert.deepEqual(inspected.summary.projects, [{ projectId: project.id, name: '主机工程' }]);
+    assert.equal(inspected.summary.runs?.[0]?.runId, runId);
+    assert.equal(inspected.summary.runs?.[0]?.status, 'waiting');
+    assert.equal(inspected.summary.runs?.[0]?.pendingInteractions, 1);
+
+    const prepared = await session.prepareStop();
+    assert.equal(session.state, 'preparing');
+    assert.equal(prepared.summary.activeRuns, 1);
+    assert.equal(prepared.summary.pendingInteractions, 1);
+    assert.equal(prepared.summary.projects?.[0]?.name, '主机工程');
+
+    const blocked = await call('POST', 'projects', {
+      name: '冻结期间不可创建',
+      path: join(root, 'blocked-project'),
+      templateId: 'blank',
+    });
+    assert.equal(blocked.status, 503);
+    assert.deepEqual(await blocked.json(), { code: 'HOST_STOPPING' });
+
+    const reads = await call('GET', 'runs');
+    assert.equal(reads.status, 200);
+    assert.ok(((await reads.json()) as { id: string }[]).some((row) => row.id === runId));
+    const snapshot = await call('GET', `runs/${runId}`);
+    assert.equal(snapshot.status, 200);
+    assert.equal(((await snapshot.json()) as { status: string }).status, 'waiting');
+    const readOnlyPost = await call('POST', 'workflows/validate', {
+      graph: { nodes: [], edges: [] },
+    });
+    assert.notEqual(readOnlyPost.status, 503);
+    await readOnlyPost.body?.cancel().catch(() => undefined);
+
+    const during = await session.inspectQuit();
+    assert.equal(during.known, true);
+    assert.equal(during.summary.activeRuns, 1);
+    assert.equal(during.summary.pendingInteractions, 1);
+
+    await session.resume();
+    assert.equal(session.state, 'ready');
+    mkdirSync(join(root, 'after-resume'), { recursive: true });
+    const allowed = await call('POST', 'projects', {
+      name: '恢复后可创建',
+      path: join(root, 'after-resume'),
+      templateId: 'blank',
+    });
+    assert.equal(allowed.status, 200);
+    await allowed.body?.cancel().catch(() => undefined);
+
+    const secondPrepared = await session.prepareStop();
+    assert.notEqual(secondPrepared.token, prepared.token);
+    assert.equal(secondPrepared.summary.activeRuns, 1);
+    await session.stop(secondPrepared.token);
+    assert.equal(session.state, 'stopped');
+    assert.equal(await portOpen(ready.address), false);
+  } finally {
+    await session.terminate().catch(() => undefined);
+  }
+});
+
+test('Host 将新审批与根运行终态通知意图转发给主进程', async (t) => {
+  const { root, hostPaths } = makeWorkspace(t);
+  const notices: NoticeMessage[] = [];
+  const { session, credential } = makeSession({
+    paths: hostPaths,
+    events: { onNotice: (notice) => notices.push(notice) },
+  });
+  try {
+    const ready = await session.start();
+    const httpSession = await openHostSession(ready.address, credential, { timeoutMs: 3000 });
+    const headers = {
+      Cookie: httpSession.cookie,
+      [BRIDGE_TOKEN_HEADER]: credential,
+      'Content-Type': 'application/json',
+      'X-Weave-CSRF': httpSession.csrf,
+    };
+    const call = (method: string, route: string, body?: unknown, extra: Record<string, string> = {}) =>
+      fetch(ready.address + '/api/v1/' + route, {
+        method,
+        headers: { ...headers, ...extra },
+        ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+      });
+    const projectDir = join(root, 'notice-project');
+    mkdirSync(projectDir, { recursive: true });
+    const created = await call('POST', 'projects', {
+      name: '通知工程',
+      path: projectDir,
+      templateId: 'blank',
+    });
+    assert.equal(created.status, 200);
+    const project = (await created.json()) as { id: string };
+    const workflow = await call('POST', `projects/${project.id}/workflows`, {
+      id: 'notice-flow',
+      value: {
+        name: '通知流程',
+        graph: {
+          nodes: [
+            { id: 'in', type: 'start', config: { outputs: {} } },
+            {
+              id: 's',
+              type: 'tool',
+              config: { name: 'shell', arguments: { command: 'echo host-notice-secret' } },
+            },
+            { id: 'out', type: 'end', config: { inputs: { text: 'String' } } },
+          ],
+          edges: [
+            { kind: 'control', from: 'in', to: 's' },
+            { kind: 'data', from: ['s', 'text'], to: ['out', 'text'] },
+          ],
+        },
+      },
+    });
+    assert.equal(workflow.status, 200);
+    const started = await call('POST', `projects/${project.id}/runs`, {
+      workflowId: 'notice-flow',
+      inputs: {},
+    });
+    assert.equal(started.status, 200);
+    const { runId } = (await started.json()) as { runId: string };
+    await waitUntil(
+      () => notices.some((notice) => notice.kind === 'approval-pending'),
+      8000,
+      '审批通知',
+    );
+    const approval = notices.find((notice) => notice.kind === 'approval-pending');
+    assert.ok(approval);
+    assert.equal(approval?.generation, session.generation);
+    assert.equal(approval?.projectId, project.id);
+    assert.equal(approval?.projectName, '通知工程');
+    assert.equal(approval?.runId, runId);
+    assert.match(String(approval?.interactionId), /^[0-9a-f-]{8,}$/);
+    assert.equal(approval?.terminalSeq, undefined);
+    assert.equal(approval?.eventKey, 'approval-pending:' + approval?.interactionId);
+    assert.equal(approval?.summary, '需要执行终端命令');
+    assert.equal(JSON.stringify(approval).includes('echo host-notice-secret'), false);
+
+    const snapshot = await call('GET', `runs/${runId}`);
+    assert.equal(snapshot.status, 200);
+    const view = (await snapshot.json()) as {
+      status: string;
+      interactions: { id: string; revision: number; kind: string; status: string }[];
+    };
+    assert.equal(view.status, 'waiting');
+    const pending = view.interactions.find((item) => item.status === 'Pending');
+    assert.equal(pending?.kind, 'shell_approval');
+    const answered = await call(
+      'POST',
+      `interactions/${pending!.id}/answer`,
+      { expectedVersion: pending!.revision, decision: 'approve' },
+      { 'Idempotency-Key': 'approve-notice-run' },
+    );
+    assert.equal(answered.status, 200);
+    await waitUntil(
+      () => notices.some((notice) => notice.kind === 'run-completed'),
+      8000,
+      '完成通知',
+    );
+    const completed = notices.find((notice) => notice.kind === 'run-completed');
+    assert.ok(completed);
+    assert.equal(completed?.generation, session.generation);
+    assert.equal(completed?.projectId, project.id);
+    assert.equal(completed?.runId, runId);
+    assert.equal(completed?.interactionId, undefined);
+    assert.equal(typeof completed?.terminalSeq, 'number');
+    assert.equal(completed?.eventKey, 'run-completed:' + completed?.terminalSeq);
+    assert.equal(typeof completed?.summary, 'string');
+    assert.equal(JSON.stringify(completed).includes('echo host-notice-secret'), false);
+    assert.equal(notices.filter((notice) => notice.kind === 'approval-pending').length, 1);
+    assert.equal(notices.filter((notice) => notice.kind === 'run-completed').length, 1);
+  } finally {
+    await session.terminate().catch(() => undefined);
   }
 });
