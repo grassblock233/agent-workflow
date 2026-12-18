@@ -4,10 +4,51 @@
 
 ## 1. 阅读入口
 
+### 1.1 架构总览
+
+从工作台发起运行后，Core 绑定工程资源，Workflow 按依赖调度节点。实线表示运行时调用或消息传递，虚线展开[任务执行模板](../packages/workflow-modules/docs/task-execution.md)中的一次交付。
+
+```mermaid
+flowchart TD
+    UI("Web · client 工作台") -->|REST 命令| Core("Server · core 应用服务")
+    Core -->|SSE 事件| UI
+    Core --> DB[("dao · SQLite")]
+    Core --> Log("log · 轨迹与诊断")
+    Core --> W("workflow · 图调度")
+    W --> M("workflow-modules · 业务流程")
+    W --> A("agent-node · Agent 循环")
+    M --> A
+    W -->|独立工具节点| T("tool · 工具执行器")
+    A --> P("system-prompt · 系统消息")
+    A --> C[("context · 实例上下文")]
+    A --> L("llm-api · 模型调用")
+    C -->|压缩| L
+    A --> T
+    T --> F("文件与 Shell")
+    T --> Q("用户提问与成员管理")
+
+    M -.-> Planner("编排 Agent")
+    Planner -.->|提交并校验| Plan["正式任务计划"]
+    Plan -.->|导出| Doc["task.md"]
+    Plan -.->|按配置确认| Graph["执行子图"]
+    Graph -.->|分配 Git 工作树| Coder("编码 Agent")
+    Coder -.-> Result["代码提交与任务总结"]
+    Result -.-> Review["汇总与独立审查"]
+
+    classDef component fill:#edf3ff,stroke:#91afff,color:#203659
+    classDef state fill:#f3edff,stroke:#ad91ec,color:#49306e
+    class UI,Core,Log,W,M,A,P,L,T,F,Q,Planner,Coder component
+    class DB,C state
+```
+
+编排 Agent 和编码 Agent 共用同一套 Agent 循环，各自持有独立上下文。执行子图和 `task.md` 都来自正式任务计划，编辑导出的文件不会改变调度。详见[模板交接](development/architecture.md#3-两套内置工作流如何交接)。
+
+### 1.2 按问题查阅
+
 | 要查或更新的事实 | 主文档 |
 | --- | --- |
 | 跨包调用、节点选择、模板交接与源码依赖 | [架构与包分工](development/architecture.md) |
-| 单个包的公开用法、参数、限制和示例 | [包分工表](development/architecture.md#4-包分工与源码依赖)链接的包 README 和专题 |
+| 单个包的公开用法、参数、限制和示例 | 从[包索引](../packages/README.md)进入各包 README 和专题 |
 | 可重复的跨模块验收条件 | [测试策略](development/testing.md) |
 | 实测环境、结果和覆盖缺口 | [测试记录](../tests/README.md) |
 | 设计依据、被放弃的方案与代价 | [决策笔记](../.agents/notes/) |
