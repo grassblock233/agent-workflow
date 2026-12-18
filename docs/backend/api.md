@@ -29,7 +29,7 @@
 
 ## 3. 失败与重试
 
-参数错误返回 400，来源与授权错误返回 403，缺失资源返回 404，版本或幂等冲突返回 409。响应中的 `code` 标识原因，`currentVersion` 可用时指出服务端版本。状态命令成功只表示已受理。运行的最终状态从最新快照读取。界面重连见[浏览器同步](../reference/browser-sync.md)。
+参数错误返回 400，来源与授权错误返回 403，缺失资源返回 404，版本、幂等、工程占用或工程路径冲突返回 409，锁工具不可用返回 503。响应中的 `code` 标识原因，`currentVersion` 可用时指出服务端版本。工程锁竞争为 `PROJECT_BUSY`；目录权限不足、锁工具不可用、路径被替换与清单身份不符分别为 `PROJECT_LOCK_PERMISSION`（403）、`PROJECT_LOCK_UNAVAILABLE`（503）、`PROJECT_PATH_CHANGED`（409）与 `PROJECT_IDENTITY_MISMATCH`（409），失效或过期的页面句柄为 `PROJECT_LEASE_INVALID`、`PROJECT_LEASE_EXPIRED` 或 `PROJECT_LEASE_MISSING`。状态命令成功只表示已受理。运行的最终状态从最新快照读取。界面重连见[浏览器同步](../reference/browser-sync.md)。
 
 ## 4. 规格和导出
 
@@ -93,6 +93,10 @@
 ## 12. 工程、资源库与连接测试
 
 工程路由以 `/api/v1/projects` 开头，由 [@weave/http](../../packages/http/README.md#工程与仓库路由)挂载；[Projects](../../packages/projects/README.md) 管理工程生命周期、资源和运行表单，[Core](../../packages/core/README.md#工程目录与工程-api) 负责启动运行和查询历史，路径和请求形状以[HTTP 接口表](../../packages/http/README.md#工程与仓库路由)为准。工程目录、本机状态和迁移行为见[工程与欢迎页](../guides/projects.md)。
+
+工程根目录由跨进程锁保护。`POST /projects`、`POST /projects/open` 的 body 可带页面会话标识 `session`，成功后 `ProjectInfo.leaseId` 返回该编辑会话句柄；`POST /projects/:id/lease` 为刷新或深链接重新登记（body `{owner}`），`POST /projects/:id/lease/renew` 按 `{leaseId}` 续约，`POST /projects/:id/close` 携带 `{leaseId}` 只释放该句柄。没有提供句柄的旧关闭请求不释放其他持有者；没有提供 `session` 的旧打开与写入只使用本次操作期间的临时锁。另一窗口或进程持有工程锁时，打开、写入、运行启动、目录迁移和恢复返回 409 `PROJECT_BUSY`。
+
+`GET /projects/recovery` 返回本机待处理恢复列表，条目包含 `projectId`、可选 `name`/`path`、原因码 `code` 与 `message`；`POST /projects/recovery/retry` 可按 `{projectId}` 或全部重试，返回最新列表。被占用、路径失效或清单不匹配的工程在待处理期间不调度运行、不写运行镜像、不改写任务状态；解除后重试重新校验工程身份、资源版本与待核对操作，成功后同一运行只恢复一次。运行引用覆盖终态、检查点与镜像写入，等待审批、暂停或未核对外部操作时保留；关闭页面只释放编辑引用。
 
 资源库接口 `GET /projects/:id/library/agents` 和 `/modules` 合并工程、用户全局与内置资源，返回作用域、版本和引用位置。`import` 把内置/全局角色复制到工程，`publish` 把工程角色发布为全局或追加版本；`id`、名称与版本冲突分别返回 `AGENT_EXISTS`、`NAME_CONFLICT`、`GLOBAL_EXISTS`、`VERSION_CONFLICT` 或 `BUILTIN_READ_ONLY`。删除被引用工程角色返回 `AGENT_REFERENCED`，带 `replacementId` 时重写受影响工作流后再删除。`ProjectInfo.missing` 每次读取重新计算角色、模型、凭据、模块和模型工具能力问题；依赖缺失允许保存为草稿，启动运行前严格校验。
 

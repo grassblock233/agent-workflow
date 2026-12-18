@@ -40,7 +40,12 @@ import {
 } from '@weave/runtime/host';
 import { Events } from './events';
 import { install, business } from './templates';
-import { LocalState, Projects, type BuiltinModule } from '@weave/projects';
+import {
+  LocalState,
+  Projects,
+  type BuiltinModule,
+  type ProjectLeaseRegistry,
+} from '@weave/projects';
 import { executeLegacyCommand, type LegacyRequest } from './legacy-commands';
 import {
   control as controlCommand,
@@ -74,6 +79,7 @@ import type {
   ProviderTest,
   ProviderTestResult,
   PromptPreviewRequest,
+  ProjectRecoveryPending,
   RerunOptions,
   RerunPreview,
   RerunRequest,
@@ -96,6 +102,8 @@ export type Options = {
   models?: number;
   feedbackLimit?: number;
   log?: (event: string, fields: Record<string, string | number>) => void;
+  /** 可注入的工程锁注册表，供桌面 Host 共享或测试使用假时钟。 */
+  leases?: ProjectLeaseRegistry;
 };
 type Session = { job: Job; rt: Runtime; engine: ReturnType<typeof createWorkflow> };
 const format = 'weave/1;engine/1;agent/1;tool/1;presenters/lines-v1,search-v1,shell-v1';
@@ -132,6 +140,10 @@ export class Service {
   private stopping = false;
   private broken = new WeakSet<Job>();
   private shutdown = new AbortController();
+  private runLeases = new Map<string, string>();
+  private recoveryPendingMap = new Map<string, ProjectRecoveryPending>();
+  private recoveredRuns = new Set<string>();
+  private recoveryDocLeases: string[] = [];
   constructor(private options: Options = {}) {
     this.db = new Database(options.filename);
     this.local = new LocalState(options.stateDir);
@@ -144,6 +156,7 @@ export class Service {
       (id) => this.library.current('workspaces', id),
       (id) => this.reviewedRun(id),
       (id) => this.events.publish({ runId: id, type: 'delivery.changed', payload: {} }),
+      (workspaceId, run) => this.guardWorkspaceWrite(workspaceId, run),
     );
     this.config = {
       library: {
@@ -164,6 +177,7 @@ export class Service {
       (id) => this.library.current('workspaces', id),
       this.config.locks,
       (runId) => this.events.publish({ runId, type: 'artifact.changed', payload: {} }),
+      (workspaceId, run) => this.guardWorkspaceWrite(workspaceId, run),
     );
     this.projects = new Projects({
       db: this.db,
@@ -203,10 +217,18 @@ export class Service {
         this.validateProject(projectId, graph, mode);
       },
       workspacePolicyChanged: (id) => this.workspacePolicyChanged(id),
+      leases: options.leases,
     });
   }
   get hasClientFixture() {
     return !!this.options.client;
+  }
+  private guardWorkspaceWrite<T>(workspaceId: string, run: () => Promise<T>): Promise<T> {
+    const cls = this.projects.classifyWorkspace(workspaceId);
+    if (cls.kind === 'legacy') return Promise.resolve().then(run);
+    if (cls.kind === 'unavailable')
+      return Promise.reject(Error(cls.code + ' ' + cls.message));
+    return this.projects.withWritableAsync(workspaceId, run);
   }
   get filter() {
     return redactor(this.library.secrets());
@@ -286,9 +308,21 @@ export class Service {
             run: run.run.id,
             code: String((error as Error)?.message ?? error).slice(0, 120),
           });
+        } finally {
+          if (
+            terminal(run.run.status) &&
+            !Object.values(run.operations).some((operation) => operation.status === 'unknown')
+          )
+            this.releaseRunLease(run.run.id);
         }
       },
     });
+  }
+  private releaseRunLease(runId: string) {
+    const handle = this.runLeases.get(runId);
+    if (!handle) return;
+    this.runLeases.delete(runId);
+    this.projects.releaseLease(handle);
   }
   private build(job: Job) {
     const rt = new Runtime(job, this.config);
@@ -350,16 +384,158 @@ export class Service {
     return row.snapshot;
   }
   recover() {
-    recoverRuns({
-      runs: () => this.db.runs<Summary>(),
-      load: (id) => this.load(id),
-      holdLocks: (paths) => this.config.locks.hold(paths),
-      recoverDocuments: () => this.documents.recover(),
-      session: (id) => this.session(id),
-      persist: (job, event) => this.persist(job, event),
-      liveDelete: (id) => this.live.delete(id),
-      schedule: (id) => this.schedule(id),
-    });
+    this.runRecovery();
+  }
+
+  /** 本机待处理工程列表：被占用、路径失效或清单不匹配，等待解除后重试恢复。 */
+  recoveryPending(): ProjectRecoveryPending[] {
+    return [...this.recoveryPendingMap.values()].map((entry) => ({ ...entry }));
+  }
+
+  retryRecovery(projectId?: string): ProjectRecoveryPending[] {
+    if (projectId !== undefined) {
+      if (this.recoveryPendingMap.has(projectId)) this.runRecovery(new Set([projectId]));
+    } else if (this.recoveryPendingMap.size) {
+      this.runRecovery(new Set([...this.recoveryPendingMap.keys()]));
+    }
+    return this.recoveryPending();
+  }
+
+  private runRecovery(only?: Set<string>) {
+    const rows = this.db.runs<Summary>();
+    const artifacts = this.db.list<{ workspaceId?: string; status?: string }>('artifacts');
+    const workspaceIds = new Set<string>();
+    for (const row of rows) if (row.workspaceId) workspaceIds.add(row.workspaceId);
+    for (const artifact of artifacts)
+      if (artifact.value?.workspaceId) workspaceIds.add(artifact.value.workspaceId);
+    const docWork = new Set<string>();
+    for (const artifact of artifacts)
+      if (
+        artifact.value?.workspaceId &&
+        ['queued', 'writing'].includes(String(artifact.value.status))
+      )
+        docWork.add(artifact.value.workspaceId);
+    const scoped = new Set<string>();
+    for (const id of workspaceIds) if (!only || only.has(id)) scoped.add(id);
+    if (only) for (const id of only) scoped.add(id);
+    const blocked = new Set<string>();
+    const acquired = new Map<string, string>();
+    for (const workspaceId of scoped) {
+      const cls = this.projects.classifyWorkspace(workspaceId);
+      if (cls.kind === 'legacy') continue;
+      const needs = this.needsRecovery(workspaceId, rows, docWork);
+      if (cls.kind === 'unavailable') {
+        if (needs || this.recoveryPendingMap.has(workspaceId))
+          this.recoveryPendingMap.set(workspaceId, {
+            projectId: workspaceId,
+            ...(cls.path ? { path: cls.path } : {}),
+            code: cls.code,
+            message: cls.message,
+          });
+        blocked.add(workspaceId);
+        continue;
+      }
+      if (!needs) {
+        this.recoveryPendingMap.delete(workspaceId);
+        continue;
+      }
+      try {
+        const handle = this.projects.acquireProjectLease(
+          workspaceId,
+          'recovery',
+          'recovery:' + workspaceId,
+        );
+        acquired.set(workspaceId, handle);
+        this.recoveryPendingMap.delete(workspaceId);
+      } catch (error) {
+        const message = (error as Error)?.message ?? String(error);
+        const code = /^[A-Z_]{3,}/.exec(message)?.[0] ?? 'PROJECT_UNAVAILABLE';
+        this.recoveryPendingMap.set(workspaceId, {
+          projectId: workspaceId,
+          name: cls.manifest.name,
+          path: cls.path,
+          code,
+          message,
+        });
+        blocked.add(workspaceId);
+      }
+    }
+    const allowed = (workspaceId: string) => {
+      if (blocked.has(workspaceId)) return false;
+      if (only && !only.has(workspaceId)) return false;
+      return true;
+    };
+    try {
+      recoverRuns({
+        runs: () => rows,
+        load: (id) => this.load(id),
+        allowed,
+        processed: (id) => this.recoveredRuns.has(id),
+        markProcessed: (id) => this.recoveredRuns.add(id),
+        holdLocks: (paths) => this.config.locks.hold(paths),
+        recoverDocuments: () => {
+          if (only) {
+            for (const id of scoped) if (!blocked.has(id)) this.documents.recover(id);
+          } else {
+            this.documents.recoverExcluding(blocked);
+          }
+        },
+        session: (id) => this.session(id),
+        persist: (job, event) => this.persist(job, event),
+        liveDelete: (id) => this.live.delete(id),
+        schedule: (id) => this.schedule(id),
+        retainRun: (runId, workspaceId) => {
+          if (this.runLeases.has(runId)) return;
+          const recoveryHandle = acquired.get(workspaceId);
+          if (!recoveryHandle) return;
+          this.runLeases.set(
+            runId,
+            this.projects.retainLease(recoveryHandle, 'run', 'run:' + runId),
+          );
+        },
+      });
+    } finally {
+      for (const [workspaceId, handle] of acquired) {
+        if (docWork.has(workspaceId) && !blocked.has(workspaceId)) {
+          this.recoveryDocLeases.push(handle);
+        } else {
+          this.projects.releaseLease(handle);
+        }
+      }
+      if (this.recoveryDocLeases.length) {
+        const handles = [...this.recoveryDocLeases];
+        const release = () => {
+          for (const handle of handles) this.projects.releaseLease(handle);
+          this.recoveryDocLeases = this.recoveryDocLeases.filter((item) => !handles.includes(item));
+        };
+        void this.documents.idle().then(release, release);
+      }
+    }
+  }
+
+  private needsRecovery(
+    workspaceId: string,
+    rows: Summary[],
+    docWork: Set<string>,
+  ): boolean {
+    if (docWork.has(workspaceId)) return true;
+    const related = rows.filter((row) => row.workspaceId === workspaceId);
+    if (related.some((row) => !terminal(row.status))) return true;
+    for (const row of related) {
+      if (this.recoveredRuns.has(row.id)) continue;
+      try {
+        const job = this.load(row.id);
+        if (
+          Object.values(job.operations).some(
+            (operation) => operation.kind === 'files' && operation.status === 'unknown',
+          )
+        )
+          return true;
+      } catch {
+        // Unreadable checkpoints are handled by the existing recovery path when they need writes.
+      }
+    }
+    return false;
   }
   private projectCatalog(projectId: string) {
     return {
@@ -370,47 +546,77 @@ export class Service {
   private permissiveRecords() {
     return Object.fromEntries(Object.keys(this.ext.records ?? {}).map((key) => [key, () => true] as const));
   }
-  start(input: Start, explicit?: Catalog, protectedRoles?: Set<string>, prepared?: Prepared) {
-    const { job, graph } = prepareStartJob(input, explicit, protectedRoles, prepared, {
-      catalog: () => this.library.catalog(),
-      pinRoles: (catalog, graph, protect) => this.library.pinRoles(catalog, graph, protect),
-      format,
-    });
-    const session = this.build(job);
-    session.rt.current();
-    const inputs = resolveStartInputs(input, prepared, graph, job, {
-      design: (workspaceId, ref) => this.documents.design(workspaceId, ref),
-      readDocument: (workspaceId, ref) => this.documents.read(workspaceId, ref),
-    });
-    job.run = session.engine.create(graph, inputs);
-    this.persist(job, 'run.created');
-    this.db.afterCommit(() => {
-      this.live.set(job.run.id, session);
-      this.schedule(job.run.id);
-    });
-    return { ...summary(job), runId: job.run.id };
+  start(
+    input: Start,
+    explicit?: Catalog,
+    protectedRoles?: Set<string>,
+    prepared?: Prepared,
+    providedLease?: string,
+  ) {
+    let lease = providedLease;
+    if (!lease) {
+      const cls = this.projects.classifyWorkspace(input.workspaceId);
+      if (cls.kind === 'unavailable') throw Error(cls.code + ' ' + cls.message);
+      if (cls.kind === 'project')
+        lease = this.projects.acquireProjectLease(
+          input.workspaceId,
+          'run',
+          'run:start:' + input.workspaceId,
+        );
+    }
+    try {
+      const { job, graph } = prepareStartJob(input, explicit, protectedRoles, prepared, {
+        catalog: () => this.library.catalog(),
+        pinRoles: (catalog, graph, protect) => this.library.pinRoles(catalog, graph, protect),
+        format,
+      });
+      const session = this.build(job);
+      session.rt.current();
+      const inputs = resolveStartInputs(input, prepared, graph, job, {
+        design: (workspaceId, ref) => this.documents.design(workspaceId, ref),
+        readDocument: (workspaceId, ref) => this.documents.read(workspaceId, ref),
+      });
+      job.run = session.engine.create(graph, inputs);
+      this.persist(job, 'run.created');
+      if (lease) this.runLeases.set(job.run.id, lease);
+      this.db.afterCommit(() => {
+        this.live.set(job.run.id, session);
+        this.schedule(job.run.id);
+      });
+      return { ...summary(job), runId: job.run.id };
+    } catch (error) {
+      if (lease) this.projects.releaseLease(lease);
+      throw error;
+    }
   }
   startProject(projectId: string, input: ProjectRunStart) {
-    const { catalog, protectedRoles, prepared, handoff } = prepareProjectStart(projectId, input, {
-      projectCatalog: (id) => this.projectCatalog(id),
-      manifest: (id) => this.projects.manifest(id),
-      ensureWorkspace: (id) => this.projects.ensureWorkspace(id),
-      describe: (catalog) => handlers(catalog, this.ext),
-      records: this.permissiveRecords(),
-    });
-    return this.start(
-      {
-        workflowId: input.workflowId,
-        version: input.version,
-        workspaceId: projectId,
-        inputs: input.inputs ?? {},
-        title: input.title,
-        ...(handoff ? { handoff } : {}),
-      },
-      catalog,
-      protectedRoles,
-      prepared,
-    );
+    const lease = this.projects.acquireProjectLease(projectId, 'run', 'run:start:' + projectId);
+    try {
+      const { catalog, protectedRoles, prepared, handoff } = prepareProjectStart(projectId, input, {
+        projectCatalog: (id) => this.projectCatalog(id),
+        manifest: (id) => this.projects.manifest(id),
+        ensureWorkspace: (id) => this.projects.ensureWorkspace(id),
+        describe: (catalog) => handlers(catalog, this.ext),
+        records: this.permissiveRecords(),
+      });
+      return this.start(
+        {
+          workflowId: input.workflowId,
+          version: input.version,
+          workspaceId: projectId,
+          inputs: input.inputs ?? {},
+          title: input.title,
+          ...(handoff ? { handoff } : {}),
+        },
+        catalog,
+        protectedRoles,
+        prepared,
+        lease,
+      );
+    } catch (error) {
+      this.projects.releaseLease(lease);
+      throw error;
+    }
   }
   private findProjectRun(
     projectId: string,
@@ -439,15 +645,27 @@ export class Service {
     return { job: found.job, version: found.version };
   }
   private launchRun(next: Job) {
-    const session = this.build(next);
-    session.rt.current();
-    session.engine.restore(next.run);
-    this.persist(next, 'run.created');
-    this.db.afterCommit(() => {
-      this.live.set(next.run.id, session);
-      this.schedule(next.run.id);
-    });
-    return { ...summary(next), runId: next.run.id };
+    const cls = this.projects.classifyWorkspace(next.workspaceId);
+    if (cls.kind === 'unavailable') throw Error(cls.code + ' ' + cls.message);
+    const lease =
+      cls.kind === 'project'
+        ? this.projects.acquireProjectLease(next.workspaceId, 'run', 'run:' + next.run.id)
+        : undefined;
+    try {
+      const session = this.build(next);
+      session.rt.current();
+      session.engine.restore(next.run);
+      this.persist(next, 'run.created');
+      if (lease) this.runLeases.set(next.run.id, lease);
+      this.db.afterCommit(() => {
+        this.live.set(next.run.id, session);
+        this.schedule(next.run.id);
+      });
+      return { ...summary(next), runId: next.run.id };
+    } catch (error) {
+      if (lease) this.projects.releaseLease(lease);
+      throw error;
+    }
   }
   private rerunPlanDeps() {
     return {
@@ -589,6 +807,11 @@ export class Service {
       await Promise.all(this.active.values());
     }
     await this.documents.idle();
+    if (this.recoveryDocLeases.length) {
+      const handles = this.recoveryDocLeases;
+      this.recoveryDocLeases = [];
+      for (const handle of handles) this.projects.releaseLease(handle);
+    }
   }
   snapshot(id: string) {
     return runSnapshot(id, {
@@ -744,6 +967,7 @@ export class Service {
     this.db.afterCommit(() => {
       this.live.delete(id);
       this.projects.removeRunFile(job.workspaceId, id);
+      this.releaseRunLease(id);
     });
     return { id, deleted: true };
   }
@@ -757,6 +981,9 @@ export class Service {
     for (const { rt } of this.live.values()) await rt.close(false);
     await this.documents.idle();
     await this.repositories.close();
+    for (const handle of this.runLeases.values()) this.projects.releaseLease(handle);
+    this.runLeases.clear();
+    this.projects.closeAllLeases();
     this.db.close();
   }
 }

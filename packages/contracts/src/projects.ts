@@ -22,6 +22,8 @@ export type ProjectInfo = {
   runs: ProjectRun[];
   missing: MissingDependency[];
   workspaceVersion: number;
+  /** 当前调用登记的编辑会话句柄；由 `open`、`create` 或 `saveAs` 在带会话标识时返回。 */
+  leaseId?: string;
 };
 
 export type MovePreview = {
@@ -40,9 +42,32 @@ export type ProjectCreate = {
   path: string;
   templateId?: string;
   defaultModelId?: string;
+  /** 页面或工程窗口的会话标识；提供时打开结果为编辑会话保留工程锁。 */
+  session?: string;
 };
 
-export type ProjectOpen = { path: string; saveAs?: boolean };
+export type ProjectOpen = { path: string; saveAs?: boolean; session?: string };
+
+export type ProjectLease = {
+  leaseId: string;
+  projectId: string;
+  path: string;
+  expiresAt?: number;
+};
+
+export type ProjectRecoveryPending = {
+  projectId: string;
+  name?: string;
+  path?: string;
+  /** 待处理原因码，例如 `PROJECT_BUSY`、`PROJECT_PATH_CHANGED`、`PROJECT_IDENTITY_MISMATCH`。 */
+  code: string;
+  message: string;
+};
+
+export type ProjectRecoveryRetry = {
+  pending: ProjectRecoveryPending[];
+  recovered: string[];
+};
 
 export type ProjectUpdate = {
   name?: string;

@@ -28,16 +28,43 @@ export function projectRoutes(api: Router, service: Service) {
 
   api.get('/projects/recent', (_req, res) => send(res, projects.recent()));
   api.delete('/projects/recent/:id', (req, res) => send(res, projects.forget(String(req.params.id))));
+  api.get('/projects/recovery', (_req, res) => send(res, service.recoveryPending()));
+  api.post('/projects/recovery/retry', (req, res) => {
+    const body = req.body ?? {};
+    send(
+      res,
+      service.retryRecovery(typeof body.projectId === 'string' && body.projectId ? body.projectId : undefined),
+    );
+  });
 
   api.post('/projects', (req, res) => send(res, projects.create(req.body ?? {})));
   api.post('/projects/open', (req, res) => send(res, projects.open(req.body ?? {})));
+
+  api.post('/projects/:id/lease', (req, res) => {
+    const body = req.body ?? {};
+    if (typeof body.owner !== 'string' || !body.owner.trim()) throw Error('INVALID_REQUEST');
+    send(res, projects.registerLease(String(req.params.id), body.owner.trim()));
+  });
+  api.post('/projects/:id/lease/renew', (req, res) => {
+    const body = req.body ?? {};
+    send(res, projects.renewLease(String(req.params.id), String(body.leaseId ?? '')));
+  });
 
   api.get('/projects/:id', (req, res) => send(res, projects.info(String(req.params.id))));
   api.post('/projects/:id/prompt-preview', (req, res) =>
     send(res, service.previewPrompt(String(req.params.id), req.body)),
   );
   api.put('/projects/:id', (req, res) => send(res, projects.update(String(req.params.id), req.body ?? {})));
-  api.post('/projects/:id/close', (req, res) => send(res, projects.close(String(req.params.id))));
+  api.post('/projects/:id/close', (req, res) => {
+    const body = req.body ?? {};
+    const leaseId =
+      typeof body.leaseId === 'string'
+        ? body.leaseId
+        : typeof req.query.leaseId === 'string'
+          ? req.query.leaseId
+          : undefined;
+    send(res, projects.close(String(req.params.id), leaseId));
+  });
 
   api.get('/projects/:id/move-preview', (req, res) =>
     send(res, projects.movePreview(String(req.params.id), text(req.query.path))),

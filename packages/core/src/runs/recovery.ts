@@ -5,6 +5,11 @@ import type { Summary } from '../public';
 export type RecoveryDeps = {
   runs(): Summary[];
   load(id: string): Job;
+  /** 本工程是否已取得恢复引用或属于旧版工作区；被占用、路径失效的工程被排除在恢复之外。 */
+  allowed(workspaceId: string): boolean;
+  /** 该运行是否已经完成过一次恢复；重试只处理尚未恢复的运行。 */
+  processed(id: string): boolean;
+  markProcessed(id: string): void;
   holdLocks(paths: string[]): void;
   recoverDocuments(): void;
   session(id: string): {
@@ -14,13 +19,20 @@ export type RecoveryDeps = {
   persist(job: Job, event: string): void;
   liveDelete(id: string): void;
   schedule(id: string): void;
+  /** 为非终态运行保留工程锁引用，直至终态、检查点与镜像写完。 */
+  retainRun(id: string, workspaceId: string): void;
 };
 
-/** Restore file locks, documents and non-terminal runs while keeping one scheduler state holder. */
+/**
+ * Restore file locks, documents and non-terminal runs while keeping one scheduler state holder.
+ * Workspaces that are occupied, moved or have a mismatched manifest are left untouched by the
+ * caller (`allowed` returns false), preserving their checkpoints for a later retry.
+ */
 export function recoverRuns(deps: RecoveryDeps): void {
   const rows = deps.runs();
-  for (const { id } of rows) {
-    const job = deps.load(id);
+  for (const row of rows) {
+    if (!deps.allowed(row.workspaceId)) continue;
+    const job = deps.load(row.id);
     for (const op of Object.values(job.operations))
       if (op.status === 'unknown' && op.kind === 'files')
         deps.holdLocks(op.intent.paths as string[]);
@@ -28,6 +40,8 @@ export function recoverRuns(deps: RecoveryDeps): void {
   deps.recoverDocuments();
   for (const row of rows) {
     if (terminal(row.status)) continue;
+    if (!deps.allowed(row.workspaceId)) continue;
+    if (deps.processed(row.id)) continue;
     try {
       const { job, engine } = deps.session(row.id);
       if (
@@ -43,11 +57,16 @@ export function recoverRuns(deps: RecoveryDeps): void {
         job.run.reason = 'BACKGROUND_EXIT_UNKNOWN';
         deps.persist(job, 'run.failed');
         deps.liveDelete(row.id);
+        if (Object.values(job.operations).some((operation) => operation.status === 'unknown'))
+          deps.retainRun(row.id, row.workspaceId);
+        deps.markProcessed(row.id);
         continue;
       }
       for (const q of Object.values(job.interactions))
         if (q.status === 'Answered') engine.wake(job.run, q.id);
       if (job.run.status !== 'paused' && job.run.status !== 'waiting') deps.schedule(row.id);
+      deps.markProcessed(row.id);
+      if (!terminal(job.run.status)) deps.retainRun(row.id, row.workspaceId);
     } catch (e) {
       const job = deps.load(row.id);
       job.run.status = 'failed';
@@ -56,6 +75,7 @@ export function recoverRuns(deps: RecoveryDeps): void {
         ? cause
         : 'INCOMPATIBLE_CHECKPOINT ' + cause;
       deps.persist(job, 'run.failed');
+      deps.markProcessed(row.id);
     }
   }
 }

@@ -108,7 +108,7 @@ flowchart TD
 | [core](../../packages/core/README.md) | 应用服务、工程与运行协调、事务调度、宿主适配器与事件源 | projects、runtime、delivery、dao、workflow、workflow-modules、contracts、agent-node、tool、tool-file、llm-api、log |
 | [delivery](../../packages/delivery/README.md) | 受审 Git 结果核验、受审文件与差异读取、文档登记与导出 | contracts、dao、tool-file、workflow-modules |
 | [http](../../packages/http/README.md) | Express 应用、会话与来源校验、REST 路由、SSE 编码与背压 | core |
-| [projects](../../packages/projects/README.md) | 工程生命周期、目录迁移、`.weave/` 资源与运行镜像、资源库、模板与本机状态 | contracts、dao、workflow、agent-node |
+| [projects](../../packages/projects/README.md) | 工程生命周期、跨进程工程锁、目录迁移、`.weave/` 资源与运行镜像、资源库、模板与本机状态 | contracts、dao、workflow、agent-node |
 | [runtime](../../packages/runtime/README.md) | 节点处理器注册与执行、Agent 调用宿主、成员与记忆池、图编辑、运行投影 | contracts、workflow、workflow-modules、agent-node、system-prompt、tool 与工具包、llm-api、log |
 | [workflow](../../packages/workflow/README.md) | 图定义、依赖、节点执行与存储接口 | 无 |
 | [workflow-modules](../../packages/workflow-modules/README.md) | 主持讨论、群聊、规格、任务计划、动态 Agent 执行和 Git 工作树 | workflow、agent-node、tool、tool-file |
@@ -138,6 +138,8 @@ flowchart TD
 ## 6. 工程目录与运行入口
 
 工作台以工程目录组织工作流。`.weave/` 是工程清单、当前工作流与版本化角色、运行镜像的持久来源；本机 SQLite 保存目录授权、供应商模型和实时运行。启动工程运行时，[Core](../../packages/core/README.md#工程目录与工程-api) 调用 Projects 合并本机资源与工程文件，固定本次运行的资源版本，交给同一套图引擎、Agent 和工具运行时。工程标识同时是本机工作区记录 ID，目录授权和“应用到当前分支”均按该标识检查工作区。设计取舍见[工程目录决策](../../.agents/notes/implemented/architecture/2026-12-17-project-directory-model.md)。
+
+同一工程目录在 Web 服务与桌面 Host 之间由根目录跨进程锁互斥：`Projects` 持有 `ProjectLeaseRegistry`，页面编辑会话、运行、恢复、写入与目录迁移分别持有引用；写入前核对路径、锁描述符与工程清单身份。运行引用由 Core 在启动前取得并持续到终态、检查点与镜像写入或外部操作核对完成，恢复先按工程取得引用再执行文档、文件操作锁和调度恢复。具体协议、失败码与兼容边界见[工程互斥决策](../../.agents/notes/implemented/architecture/2026-12-19-project-lease-protocol.md)。
 
 工程创建、目录迁移、复制件检测与缺失依赖检查由 [@weave/projects](../../packages/projects/README.md) 的 `Projects` 负责，操作说明见[工程与欢迎页](../guides/projects.md)，界面见[工程工作台](../guides/workbench.md)。Core 注入目录授权、业务表单与模块元数据，并持有运行快照、轨迹与删除。运行操作见[运行与交付](../guides/run-and-deliver.md)。
 

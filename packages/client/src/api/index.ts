@@ -14,6 +14,7 @@ export type DirectoryListing = {
 export type RequestError = Error & {
   code?: string;
   currentVersion?: number;
+  status?: number;
   details?: Record<string, unknown>;
 };
 export const prefix = '/api/v1/';
@@ -79,7 +80,7 @@ export async function request<T>(
       continue;
     }
     if (!response.ok) {
-      const conflict = response.status === 409 && result.code !== 'PROJECT_COPY_DETECTED';
+      const conflict = response.status === 409 && result.code === 'VERSION_CONFLICT';
       const message = conflict
         ? '版本发生变化，请重新载入或另存副本。' + (result.message ?? '')
         : (result.message ?? result.code ?? '请求失败');
@@ -87,6 +88,7 @@ export async function request<T>(
       throw Object.assign(new Error(message), {
         code: result.code,
         currentVersion: result.currentVersion,
+        status: response.status,
         details: result,
       }) satisfies RequestError;
     }

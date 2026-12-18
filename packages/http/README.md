@@ -148,9 +148,11 @@ sequenceDiagram
 | 接口 | 约定 |
 | --- | --- |
 | `GET /project-templates` | 工程模板摘要：工作流、角色与运行前提 |
-| `GET /projects/recent`、`DELETE /projects/recent/:id` | 最近工程，删除记录不删除目录 |
-| `POST /projects`、`POST /projects/open` | 创建或打开工程。`open` 支持 `saveAs` 处理复制件 |
-| `GET /projects/:id`、`PUT /projects/:id`、`POST /projects/:id/close` | 工程信息、名称与默认模型、关闭 |
+| `GET /projects/recent`、`DELETE /projects/recent/:id` | 最近工程，只读探测目录，不占工程锁；删除记录不删除目录 |
+| `GET /projects/recovery`、`POST /projects/recovery/retry` | 待处理恢复列表与按工程重试；`retry` 可带 `{projectId}`，返回最新列表 |
+| `POST /projects`、`POST /projects/open` | 创建或打开工程。`open` 支持 `saveAs` 处理复制件；body 可带页面会话标识 `session`，成功结果附带该编辑会话的 `leaseId` |
+| `POST /projects/:id/lease`、`POST /projects/:id/lease/renew` | 为页面或窗口登记编辑会话并返回 `{leaseId, projectId, path, expiresAt}`，以及按 `{leaseId}` 续约；超过 120 秒未续约回收该编辑引用 |
+| `GET /projects/:id`、`PUT /projects/:id`、`POST /projects/:id/close` | 工程信息、名称与默认模型、关闭；`close` 可带 `{leaseId}`，只释放该句柄，未提供句柄时不批量释放未知持有者 |
 | `GET /projects/:id/move-preview`、`POST /projects/:id/move` | 目录迁移预览与执行 |
 | `GET/POST /projects/:id/workflows`、`GET/PUT/DELETE /projects/:id/workflows/:id` | 当前工作流与布局 |
 | `GET /projects/:id/workflows/:id/form` | 运行表单字段，包含入口端口与公开输入节点 |
@@ -169,6 +171,8 @@ sequenceDiagram
 | `POST /projects/:id/runs/:runId/rerun-preview`、`POST .../rerun` | 局部重跑或单节点试跑的预览与执行；新运行带 `rerunOf` 来源，原运行不变 |
 
 仓库路由提供 `GET/POST /workspaces/:id/git` 与 `/runs/:id/delivery` 下的概览、文件列表、单文件、差异、下载、预览和应用。确认参数、下载名称、内容类型与预览安全头由本包决定；受审内容读取、Git 命令与结果核验由 [Delivery](../delivery/README.md) 提供。文件与差异直接来自 Git 对象，HTML 预览带沙箱 Content-Security-Policy。
+
+工程锁竞争返回 HTTP 409 与 `PROJECT_BUSY`；锁权限不足为 403 `PROJECT_LOCK_PERMISSION`，锁工具不可用为 503 `PROJECT_LOCK_UNAVAILABLE`，目录在持锁期间被替换为 409 `PROJECT_PATH_CHANGED`，清单身份不符为 409 `PROJECT_IDENTITY_MISMATCH`。旧调用方不传 `session` 时，打开与写入仅使用本次操作期间的临时锁，保持既有接口行为；错误或过期句柄的关闭、续约不会关闭其他页面或运行持有的引用。恢复待处理的工程在列表中给出 `code`、`message`、`path` 与可选名称，解除占用后重试由 Core 校验工程身份与资源版本。
 
 ## 开发备注
 

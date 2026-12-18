@@ -3,6 +3,7 @@ import type { ModelResource, ProjectInfo, ProjectTemplateSummary, Resource } fro
 import { projects } from '../api/projects';
 import Icon from '../primitives/Icon';
 import DirectoryDialog from './DirectoryDialog';
+import { clientSessionId } from './lease';
 import { createProjectProblem, describeProjectError, modelOptionLabel, prerequisiteLabel } from './logic';
 import { useModalDialog } from './useModalDialog';
 
@@ -90,6 +91,7 @@ export default function CreateProjectDialog({
           path,
           ...(templateId ? { templateId } : {}),
           ...(modelId ? { defaultModelId: modelId } : {}),
+          session: clientSessionId(),
         },
         controller.signal,
       );

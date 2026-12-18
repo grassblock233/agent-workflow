@@ -44,6 +44,10 @@ try {
 
 `Service` 在构造时创建 `Projects` 和 `LocalState`，二者由 [@weave/projects](../projects/README.md) 提供。`options.stateDir` 指定最近列表与凭据所在目录；省略时只在内存中保存，不写真实目录。`options.templates` 同时提供角色、内置工作流和 `templates/projects/` 下的工程模板。`Projects` 管理 `.weave/` 中的工程清单、当前工作流与版本化角色、运行镜像、模板复制和目录迁移；`LocalState` 管理 `recent.json` 与权限为 `0600` 的 `credentials.json`。运行快照、轨迹与删除由 `Service.projectRunView`、`projectRunTrace` 与 `removeProjectRun` 汇总实时记录和镜像文件。工程文件格式与迁移规则见[工程与欢迎页](../../docs/guides/projects.md)。
 
+`options.leases` 可注入 [@weave/projects](../projects/README.md#跨进程工程锁) 的 `ProjectLeaseRegistry`，省略时每个 `Service` 创建自己的注册表。启动工程运行前，`startProject`、`start` 与重跑在项目路径上取得运行引用；运行引用在终态检查点与镜像写入后释放，等待审批、暂停或仍有未核对外部操作时保留。关闭页面只释放该页面的编辑引用，不释放运行引用；`close()` 在活动任务、文档导出和仓库写入收尾后释放本进程持有的全部工程锁。工程资源写入、运行镜像、文档导出、Git 初始化与交付应用都通过同一锁检查，项目被其他进程占用时返回 409 `PROJECT_BUSY`。
+
+恢复由 `recover()` 按工程先解析需要写入的工程并取得恢复引用，再恢复文档、未知文件操作和非终态运行；文档恢复按工程过滤，原文件操作锁与工程锁互不替代。被占用、路径失效或清单不匹配的工程进入本机待处理列表，`recoveryPending()` 返回原因与路径，`retryRecovery(projectId?)` 在解除后重新校验工程身份、资源版本与待核对操作并只恢复尚未处理的运行；待处理期间不调度、不写镜像、不改写任务状态。没有清单的旧版本地工作区走单独兼容路径，不绕过已识别工程的锁。
+
 每个工程以自身 ID 作为本机 `workspaces` 记录 ID，记录目录与工具授权。工程资源不进入 SQLite 资源表；`projects.catalog(projectId)` 把本机 providers、models、工作区、全局角色与工程文件中的工作流、角色合并成一次运行专用的目录，工程文件中的同 ID 资源优先。`startProject(projectId, {workflowId, version?, inputs, title?})` 在启动前用 `runInputs` 汇总顶层入口端口与 `input`、`file`、`directory` 节点，`prepareRun` 校验并注入本次输入节点值，`applyAttachments` 解析文件/目录路径并核对存在性、类型、读取权限与工作区授权，随后把核对后的真实路径写入运行副本和表单值，再以固定版本的图启动运行。原图和默认值不改；`startInputs` 保存表单实际值。`validateProject(projectId, graph, mode)` 在 `mode: 'run'` 时执行完整校验，在 `'draft'` 时允许缺少必填连接和不可达节点；保存工程工作流使用 draft，启动运行使用完整校验。
 
 工程路由、仓库路由与旧版命令路由由 [@weave/http](../http/README.md#工程与仓库路由) 挂载；请求会话、CSRF、幂等键与错误格式见[本机 API](../http/README.md#本机-api)，错误分类与脱敏由本包的 `describeError` 提供。
@@ -173,7 +177,7 @@ Agent 按连线授权获得 `memory_read` 或 `memory_write`。当相应操作�
 
 `close()` 停止派发，通知模型请求中断并清理所有活动和待答实例的 Shell。中断回复通过原调用转成交互，重新请求需用户选择。进程退出凭证和工具结果分开登记，恢复可按同一 `process_id` 和已确认的退出记录结算。后台仅有启动成功记录且没有可靠退出凭证时，恢复报告 `BACKGROUND_EXIT_UNKNOWN` 并保留未决操作。服务不按旧 PID 接管或重跑进程。参见[关服测试](../../tests/integration/shutdown.test.ts)。
 
-调度写入失败后，服务阻止该内存实例继续保存并关闭其进程。重启先恢复未决文件路径的锁，再恢复导出和调度。日志中的 `scheduler.error` 指示需要检查存储与最后一次有效快照。
+调度写入失败后，服务阻止该内存实例继续保存并关闭其进程。重启先按工程取得恢复引用，再恢复未决文件路径的锁、导出和调度；未取得工程引用的工程保留检查点进入待处理列表。日志中的 `scheduler.error` 指示需要检查存储与最后一次有效快照。
 
 ## 终态和历史子图补证
 

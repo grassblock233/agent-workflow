@@ -35,7 +35,12 @@ export class Repositories {
     private readonly readWorkspace: (id: string) => Versioned<Workspace>,
     private readonly reviewed: (run: string) => ReviewedRun,
     private readonly changed: (run: string) => void,
+    private readonly write?: <T>(workspaceId: string, run: () => Promise<T>) => Promise<T>,
   ) {}
+
+  private guarded<T>(workspaceId: string, run: () => Promise<T>): Promise<T> {
+    return this.write ? this.write(workspaceId, run) : run();
+  }
 
   async close() {
     this.closing = true;
@@ -100,7 +105,8 @@ export class Repositories {
       command,
       'workspaces/' + id,
       () => this.workspace(id, version).root,
-      async (state, save) => {
+      async (state, save) =>
+        this.guarded(id, async () => {
         const workspace = this.workspace(id, version);
         if (workspace.root !== state.root) throw Error('WORKSPACE_REVOKED');
         if (!workspace.writable) throw Error('WORKSPACE_READ_ONLY');
@@ -144,8 +150,8 @@ export class Repositories {
         }
         const finalized = await inspectWorkspace(root, version);
         if (finalized.status !== (kind === 'init' ? 'unborn' : 'ready')) throw Error('GIT_RESULT_UNKNOWN');
-        return finalized;
-      },
+          return finalized;
+        }),
     );
   }
 
@@ -180,7 +186,7 @@ export class Repositories {
       throw Error('DELIVERY_NOT_FOUND');
     const { root, writable } = this.workspace(source.workspaceId);
     if (base.root !== root) throw Error('WORKSPACE_REVOKED');
-    return { version: source.version, base, sha, branch, root, writable };
+    return { version: source.version, workspaceId: source.workspaceId, base, sha, branch, root, writable };
   }
 
   private async checkedDelivery(id: string, expected?: number) {
@@ -276,7 +282,7 @@ export class Repositories {
       () => this.delivery(id, expectedVersion).root,
       async (saved, save) => {
         const delivery = await this.checkedDelivery(id, expectedVersion);
-        const { root, sha } = delivery;
+        const { root, sha, workspaceId } = delivery;
         if (root !== saved.root || sha !== reviewedSha) throw Error('DELIVERY_CHANGED');
         const result = { branch: expectedBranch, before: expectedHead, sha, merged: true };
         const current = await this.target(delivery);
@@ -289,21 +295,23 @@ export class Repositories {
         if (current.currentBranch !== expectedBranch || current.currentHead !== expectedHead)
           throw new Conflict('CURRENT_BRANCH_MOVED', expectedVersion);
         if (current.applyError) throw new Conflict(current.applyError, expectedVersion);
-        const fresh = this.delivery(id, expectedVersion);
-        if (fresh.root !== root || !fresh.writable) throw Error('WORKSPACE_REVOKED');
-        save({ ...saved, candidate: sha });
-        if ((await branchAt(root)) !== expectedBranch || (await head(root)) !== expectedHead)
-          throw new Conflict('CURRENT_BRANCH_MOVED', expectedVersion);
-        if (this.delivery(id, expectedVersion).root !== root) throw Error('WORKSPACE_REVOKED');
-        try {
-          await git(root, 'merge', '--ff-only', '--no-autostash', '--no-overwrite-ignore', sha);
-        } catch (error) {
+        return this.guarded(workspaceId, async () => {
+          const fresh = this.delivery(id, expectedVersion);
+          if (fresh.root !== root || !fresh.writable) throw Error('WORKSPACE_REVOKED');
+          save({ ...saved, candidate: sha });
+          if ((await branchAt(root)) !== expectedBranch || (await head(root)) !== expectedHead)
+            throw new Conflict('CURRENT_BRANCH_MOVED', expectedVersion);
+          if (this.delivery(id, expectedVersion).root !== root) throw Error('WORKSPACE_REVOKED');
+          try {
+            await git(root, 'merge', '--ff-only', '--no-autostash', '--no-overwrite-ignore', sha);
+          } catch (error) {
+            if ((await branchAt(root)) !== expectedBranch || (await head(root)) !== sha)
+              throw Error('FAST_FORWARD_FAILED: ' + String((error as { stderr?: unknown }).stderr ?? ''));
+          }
           if ((await branchAt(root)) !== expectedBranch || (await head(root)) !== sha)
-            throw Error('FAST_FORWARD_FAILED: ' + String((error as { stderr?: unknown }).stderr ?? ''));
-        }
-        if ((await branchAt(root)) !== expectedBranch || (await head(root)) !== sha)
-          throw Error('GIT_RESULT_UNKNOWN');
-        return result;
+            throw Error('GIT_RESULT_UNKNOWN');
+          return result;
+        });
       },
       () => this.changed(id),
     );

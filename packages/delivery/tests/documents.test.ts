@@ -112,3 +112,25 @@ test('导出冲突：保留、覆盖、复制与重试，写文件复用共享�
   assert.equal(await act('overwrite'), 'written');
   assert.equal(readFileSync(path, 'utf8'), '新版正文');
 });
+
+test('文档恢复支持按工程过滤与排除，未选中的工程保持待处理状态', async (t) => {
+  const { db, documents } = setup(t);
+  db.publish(
+    'artifacts',
+    'pending-artifact',
+    0,
+    { workspaceId: 'ws', status: 'queued' } as unknown as Artifact,
+  );
+  documents.recover('other-workspace');
+  await documents.idle();
+  assert.equal(
+    db.resource<Artifact>('artifacts', 'pending-artifact')!.value.status,
+    'queued',
+  );
+  documents.recoverExcluding(new Set(['ws']));
+  await documents.idle();
+  assert.equal(
+    db.resource<Artifact>('artifacts', 'pending-artifact')!.value.status,
+    'queued',
+  );
+});

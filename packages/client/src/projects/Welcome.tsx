@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type {
   ModelResource,
   ProjectInfo,
+  ProjectRecoveryPending,
   ProjectTemplateSummary,
   RecentProject,
   Resource,
@@ -17,10 +18,12 @@ import {
   entryWorkflowId,
   errorCode,
   formatOpenedAt,
+  recoveryPendingMessage,
   simpleError,
   sortRecent,
   templateSourceLabel,
 } from './logic';
+import { clientSessionId } from './lease';
 
 type Props = {
   onEnter: (projectId: string, workflowId?: string) => void;
@@ -37,6 +40,9 @@ export default function Welcome({ onEnter }: Props) {
   const [recentError, setRecentError] = useState('');
   const [recentProblem, setRecentProblem] = useState<RecentProblem>();
   const [recentNotice, setRecentNotice] = useState('');
+  const [recovery, setRecovery] = useState<ProjectRecoveryPending[]>([]);
+  const [recoveryError, setRecoveryError] = useState('');
+  const [retryingRecovery, setRetryingRecovery] = useState<string>();
   const [models, setModels] = useState<Resource<ModelResource>[]>();
   const [modelsError, setModelsError] = useState('');
   const [chooser, setChooser] = useState<Chooser>();
@@ -84,13 +90,26 @@ export default function Welcome({ onEnter }: Props) {
     }
   }, []);
 
+  const loadRecovery = useCallback(async (signal?: AbortSignal) => {
+    try {
+      const list = await projects.recovery(signal);
+      if (!signal?.aborted) {
+        setRecovery(list);
+        setRecoveryError('');
+      }
+    } catch (error) {
+      if (!signal?.aborted) setRecoveryError(simpleError(error, '无法读取待处理的工程恢复，请重试。'));
+    }
+  }, []);
+
   useEffect(() => {
     const controller = new AbortController();
     void loadTemplates(controller.signal);
     void loadRecent(controller.signal);
     void loadModels(controller.signal);
+    void loadRecovery(controller.signal);
     return () => controller.abort();
-  }, [loadTemplates, loadRecent, loadModels]);
+  }, [loadTemplates, loadRecent, loadModels, loadRecovery]);
 
   function enter(project: ProjectInfo) {
     onEnter(project.id, entryWorkflowId(project, templates));
@@ -98,7 +117,7 @@ export default function Welcome({ onEnter }: Props) {
 
   async function openAt(path: string, saveAs = false, signal?: AbortSignal): Promise<void> {
     try {
-      const project = await projects.open({ path, saveAs }, signal);
+      const project = await projects.open({ path, saveAs, session: clientSessionId() }, signal);
       enter(project);
     } catch (error) {
       if (!saveAs && errorCode(error) === 'PROJECT_COPY_DETECTED') {
@@ -120,7 +139,7 @@ export default function Welcome({ onEnter }: Props) {
     signal?: AbortSignal,
   ): Promise<void> {
     try {
-      const project = await projects.open({ path, saveAs }, signal);
+      const project = await projects.open({ path, saveAs, session: clientSessionId() }, signal);
       if (project.id !== record.projectId)
         await projects.forgetRecent(record.projectId).catch(() => undefined);
       enter(project);
@@ -142,7 +161,7 @@ export default function Welcome({ onEnter }: Props) {
     setRecentNotice('');
     setOpeningId(record.projectId);
     try {
-      const project = await projects.open({ path: record.path, saveAs });
+      const project = await projects.open({ path: record.path, saveAs, session: clientSessionId() });
       enter(project);
     } catch (error) {
       if (!saveAs && errorCode(error) === 'PROJECT_COPY_DETECTED') {
@@ -177,6 +196,20 @@ export default function Welcome({ onEnter }: Props) {
       });
     } finally {
       setForgettingId((current) => (current === record.projectId ? undefined : current));
+    }
+  }
+
+  async function retryRecovery(record: ProjectRecoveryPending): Promise<void> {
+    setRecoveryError('');
+    setRetryingRecovery(record.projectId);
+    try {
+      const pending = await projects.retryRecovery(record.projectId);
+      setRecovery(pending);
+      await loadRecent();
+    } catch (error) {
+      setRecoveryError(simpleError(error, '重试恢复失败，请稍后再试。'));
+    } finally {
+      setRetryingRecovery((current) => (current === record.projectId ? undefined : current));
     }
   }
 
@@ -385,6 +418,57 @@ export default function Welcome({ onEnter }: Props) {
             </>
           )}
         </section>
+        {(recovery.length > 0 || recoveryError) && (
+          <section className="welcome-panel" aria-labelledby="welcome-recovery-title">
+            <div className="welcome-panel-head">
+              <h2 id="welcome-recovery-title">待处理的工程恢复</h2>
+              {recovery.length > 0 && <small>{recovery.length} 个</small>}
+            </div>
+            {recoveryError && (
+              <p className="proj-alert proj-inline-alert" role="alert">
+                <span>{recoveryError}</span>
+                <button type="button" className="proj-btn" onClick={() => void loadRecovery()}>
+                  重试
+                </button>
+              </p>
+            )}
+            {recovery.length > 0 && (
+              <ul className="recent-list" aria-label="待处理的工程恢复">
+                {recovery.map((record) => {
+                  const retrying = retryingRecovery === record.projectId;
+                  return (
+                    <li key={record.projectId} className="recent-row is-missing">
+                      <div className="recent-main">
+                        <span className="recent-name-row">
+                          <strong>{record.name ?? record.projectId}</strong>
+                          <span className="proj-badge warn">
+                            <Icon name="exclamation-triangle" size={11} /> {record.code}
+                          </span>
+                        </span>
+                        {record.path && (
+                          <code className="recent-path" title={record.path}>
+                            {record.path}
+                          </code>
+                        )}
+                        <span className="recent-meta">{recoveryPendingMessage(record)}</span>
+                      </div>
+                      <div className="recent-actions">
+                        <button
+                          type="button"
+                          className="proj-btn"
+                          disabled={retrying}
+                          onClick={() => void retryRecovery(record)}
+                        >
+                          {retrying ? '重试中…' : '重试恢复'}
+                        </button>
+                      </div>
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+          </section>
+        )}
       </main>
       {chooser?.kind === 'open' && (
         <DirectoryDialog

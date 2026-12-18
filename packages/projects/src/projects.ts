@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { mkdirSync, readdirSync, realpathSync, renameSync, rmSync } from 'node:fs';
+import { mkdirSync, readdirSync, realpathSync, renameSync, rmSync, statSync } from 'node:fs';
 import { join, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { validateAgentDefinition, type AgentDefinition } from '@weave/agent-node';
@@ -38,6 +38,7 @@ import type {
   Workspace,
 } from '@weave/contracts';
 import { PROJECT_FORMAT, RESOURCE_FORMAT, RUN_FORMAT } from './format';
+import { ProjectLeaseRegistry, ProjectLeaseError, type LeaseReason } from './leases';
 import type { LocalState } from './local-state';
 import { ProjectTemplates, type ProjectTemplate } from './project-templates';
 import {
@@ -107,6 +108,11 @@ export type ProjectDeps = {
   hasClientFixture: () => boolean;
   validate: (projectId: string, graph: Graph, mode?: 'run' | 'draft') => void;
   workspacePolicyChanged: (id: string) => void;
+  /**
+   * 跨进程工程锁注册表。省略时每个 Projects 实例创建自己的注册表；同一进程内的多个
+   * Service 因此仍通过操作系统 flock 互斥。
+   */
+  leases?: ProjectLeaseRegistry;
 };
 
 export type WorkflowCreate = { value: Workflow; id?: string; note?: string };
@@ -172,9 +178,173 @@ function rewriteAgentReferences(
  */
 export class Projects {
   private readonly templates: ProjectTemplates;
+  readonly leases: ProjectLeaseRegistry;
+  private readonly writeScopes = new Map<string, number>();
 
   constructor(private readonly deps: ProjectDeps) {
     this.templates = new ProjectTemplates(deps.templates ?? bundledTemplates);
+    this.leases = deps.leases ?? new ProjectLeaseRegistry();
+  }
+
+  private sessionOwner(session: unknown): string | undefined {
+    if (typeof session !== 'string') return undefined;
+    const value = session.trim();
+    return value ? 'session:' + value.slice(0, 200) : undefined;
+  }
+
+  /**
+   * 为一次创建/打开/另存为操作取得根目录锁。带页面会话标识时登记一个可续约的编辑引用，
+   * 否则只作为本次操作期间的临时引用，保持旧调用方无锁语义。
+   */
+  private beginOperation(path: string, session: unknown) {
+    const owner = this.sessionOwner(session);
+    if (owner) {
+      const existing = this.leases.find(owner, 'editor', path);
+      if (existing) {
+        this.leases.renew(existing, this.leases.editorTtlMs);
+        return { handle: existing, session: owner, created: false };
+      }
+    }
+    const handle = this.leases.acquire(path, owner ?? 'legacy-operation', {
+      projectId: null,
+      reason: owner ? 'editor' : 'open',
+      ...(owner
+        ? { ttlMs: this.leases.editorTtlMs, dedupe: true }
+        : {}),
+    });
+    return { handle, session: owner, created: true };
+  }
+
+  private withOperationLock<T extends { id: string }>(
+    path: string,
+    session: unknown,
+    fn: (handle: string, editor: boolean) => T,
+  ): T {
+    const { handle, session: owner, created } = this.beginOperation(path, session);
+    try {
+      const result = fn(handle, !!owner);
+      this.leases.bind(handle, result.id);
+      if (!owner) this.leases.release(handle);
+      return owner ? { ...result, leaseId: handle } : result;
+    } catch (error) {
+      if (!owner || created) this.leases.release(handle);
+      throw error;
+    }
+  }
+
+  private withWritable<T>(projectId: string, fn: () => T): T {
+    const depth = this.writeScopes.get(projectId) ?? 0;
+    if (depth > 0) {
+      this.writeScopes.set(projectId, depth + 1);
+      try {
+        return fn();
+      } finally {
+        if (depth === 1) this.writeScopes.delete(projectId);
+        else this.writeScopes.set(projectId, depth);
+      }
+    }
+    const held = this.leases.referenceCount(projectId) > 0;
+    let handle: string | undefined;
+    try {
+      if (!held) {
+        const { path } = this.locate(projectId);
+        handle = this.leases.acquire(path, 'legacy-write', {
+          projectId,
+          reason: 'write',
+        });
+      }
+      this.writeScopes.set(projectId, 1);
+      try {
+        return this.leases.withWrite(projectId, fn);
+      } finally {
+        this.writeScopes.delete(projectId);
+      }
+    } finally {
+      if (handle) this.leases.release(handle);
+    }
+  }
+
+  /** 异步写入（后台文档导出、Git 初始化与交付应用）在持锁期间运行并在结束前保持引用。 */
+  async withWritableAsync<T>(projectId: string, fn: () => Promise<T> | T): Promise<T> {
+    const depth = this.writeScopes.get(projectId) ?? 0;
+    if (depth > 0) return fn();
+    const { path } = this.locate(projectId);
+    const handle = this.leases.acquire(path, 'write:' + projectId + ':' + randomUUID(), {
+      projectId,
+      reason: 'write',
+    });
+    try {
+      this.leases.assertWritable(projectId);
+      return await fn();
+    } finally {
+      this.leases.release(handle);
+    }
+  }
+
+  /** 当前进程是否已持有某工程的引用。 */
+  hasLease(projectId: string): boolean {
+    return this.leases.referenceCount(projectId) > 0;
+  }
+
+  /** 登记编辑会话引用；同一页面会话刷新或重复登记时复用并续约同一句柄。 */
+  registerLease(projectId: string, owner: string): {
+    leaseId: string;
+    projectId: string;
+    path: string;
+    expiresAt: number;
+  } {
+    const { path } = this.locate(projectId);
+    const handle = this.leases.acquire(path, 'session:' + owner.slice(0, 200), {
+      projectId,
+      reason: 'editor',
+      ttlMs: this.leases.editorTtlMs,
+      dedupe: true,
+    });
+    this.leases.bind(handle, projectId);
+    const info = this.leases.info(handle);
+    return {
+      leaseId: handle,
+      projectId,
+      path,
+      expiresAt: info.expiresAt ?? this.leases.renew(handle, this.leases.editorTtlMs),
+    };
+  }
+
+  renewLease(projectId: string, leaseId: string): { leaseId: string; expiresAt: number } {
+    if (typeof leaseId !== 'string' || !leaseId)
+      throw new ProjectLeaseError('PROJECT_LEASE_INVALID', '缺少工程会话句柄', 409);
+    let info;
+    try {
+      info = this.leases.info(leaseId);
+    } catch {
+      throw new ProjectLeaseError('PROJECT_LEASE_INVALID', '工程会话句柄无效或已关闭', 409);
+    }
+    if (info.projectId !== projectId)
+      throw new ProjectLeaseError('PROJECT_LEASE_INVALID', '工程会话句柄不属于当前工程', 409);
+    const expiresAt = this.leases.renew(leaseId, this.leases.editorTtlMs);
+    return { leaseId, expiresAt };
+  }
+
+  /** 释放指定句柄；过期或不属于当前工程的句柄不会关闭其他会话。 */
+  releaseLease(leaseId: string) {
+    const info = this.leases.describe(leaseId);
+    if (!info) return false;
+    this.leases.release(leaseId);
+    return true;
+  }
+
+  /** 为运行、恢复或迁移登记工程引用，返回新的会话句柄。 */
+  retainLease(handle: string, reason: LeaseReason, owner?: string): string {
+    return this.leases.retain(handle, reason, owner ? { owner } : {});
+  }
+
+  acquireProjectLease(projectId: string, reason: LeaseReason, owner: string): string {
+    const { path } = this.locate(projectId);
+    return this.leases.acquire(path, owner, { projectId, reason });
+  }
+
+  closeAllLeases() {
+    this.leases.close();
   }
 
   templatesSummary() {
@@ -225,6 +395,96 @@ export class Projects {
     } catch {
       return false;
     }
+  }
+
+  /**
+   * 恢复前区分工程目录、旧版无清单工作区与失效工程。存在 `.weave/project.json` 但身份不符或
+   * 无法读取时返回失效原因，不把已识别工程降级为旧版工作区而绕过工程锁。
+   */
+  classifyWorkspace(projectId: string):
+    | { kind: 'project'; path: string; manifest: ProjectManifest }
+    | { kind: 'legacy' }
+    | { kind: 'unavailable'; code: string; message: string; path?: string } {
+    if (typeof projectId !== 'string' || !projectId) return { kind: 'legacy' };
+    try {
+      const { path, manifest } = this.locate(projectId);
+      return { kind: 'project', path, manifest };
+    } catch {
+      // Fall through to distinguish moved, mismatched and legacy workspaces.
+    }
+    const candidates = new Set<string>();
+    const workspace = this.deps.store.workspace(projectId);
+    if (workspace) candidates.add(workspace.value.path);
+    const recent = this.deps.local.entry(projectId);
+    if (recent) candidates.add(recent.path);
+    let sawLegacyDirectory = false;
+    for (const candidate of candidates) {
+      let real: string;
+      try {
+        real = realpathSync(candidate);
+      } catch {
+        continue;
+      }
+      let isDir = false;
+      try {
+        isDir = statSync(real).isDirectory();
+      } catch {
+        isDir = false;
+      }
+      if (!isDir) continue;
+      if (existsPath(weaveDir(real))) {
+        const manifest = tryManifestAt(real);
+        if (manifest && manifest.id === projectId)
+          return { kind: 'project', path: real, manifest };
+        if (manifest)
+          return {
+            kind: 'unavailable',
+            code: 'PROJECT_IDENTITY_MISMATCH',
+            message: '目录清单的工程标识与当前工程不一致',
+            path: real,
+          };
+        const projectLayout = ['project.json', 'workflows', 'agents', 'runs', 'modules'].some(
+          (name) => existsPath(join(weaveDir(real), name)),
+        );
+        // 旧版工作区可能只留下规格导出目录 `.weave/specs/`；没有工程清单或其他工程布局时
+        // 按无清单旧工作区兼容，有工程布局或最近记录却缺清单时进入待处理。
+        if (!projectLayout && !recent)
+          sawLegacyDirectory = true;
+        else
+          return {
+            kind: 'unavailable',
+            code: 'PROJECT_FORMAT_UNKNOWN',
+            message: '工程目录清单不存在或无法读取',
+            path: real,
+          };
+      } else {
+        sawLegacyDirectory = true;
+      }
+    }
+    if (workspace && !sawLegacyDirectory) {
+      let pathExists = false;
+      try {
+        pathExists = statSync(workspace.value.path).isDirectory();
+      } catch {
+        pathExists = false;
+      }
+      if (!pathExists)
+        return {
+          kind: 'unavailable',
+          code: 'PROJECT_PATH_CHANGED',
+          message: '工程目录已移动或无法访问',
+          path: workspace.value.path,
+        };
+    }
+    if (recent && !workspace) {
+      return {
+        kind: 'unavailable',
+        code: 'PROJECT_PATH_CHANGED',
+        message: '最近工程目录已不可用',
+        path: recent.path,
+      };
+    }
+    return { kind: 'legacy' };
   }
 
   ensureWorkspace(projectId: string): Versioned<Workspace> {
@@ -291,6 +551,8 @@ export class Projects {
     const name = typeof input.name === 'string' ? input.name.trim() : '';
     if (!name) throw Error('INVALID_NAME');
     const path = existingDirectory(input.path, true);
+    return this.withOperationLock(path, input.session, (handle) => {
+      this.leases.verify(handle);
     let templateId: string | undefined;
     if (input.templateId !== undefined) {
       if (typeof input.templateId !== 'string') throw Error('INVALID_TEMPLATE');
@@ -381,7 +643,8 @@ export class Projects {
       }
       throw error;
     }
-    return this.info(id);
+      return this.info(id);
+    });
   }
 
   private writeTemplateResource(
@@ -418,13 +681,16 @@ export class Projects {
   open(input: ProjectOpen): ProjectInfo {
     if (!input || typeof input !== 'object') throw Error('INVALID_DIRECTORY');
     const path = existingDirectory(input.path);
-    const manifest = tryManifestAt(path);
-    if (!manifest) throw Error('PROJECT_FORMAT_UNKNOWN');
-    const saveAs = input.saveAs === true;
-    const old = this.existingCopy(manifest.id, path);
-    if (old && !saveAs) throw new Conflict('PROJECT_COPY_DETECTED ' + old.path);
-    if (old && saveAs) return this.saveAsCopy(manifest, path);
-    return this.adopt(manifest, path);
+    return this.withOperationLock(path, input.session, (handle) => {
+      this.leases.verify(handle);
+      const manifest = tryManifestAt(path);
+      if (!manifest) throw Error('PROJECT_FORMAT_UNKNOWN');
+      const saveAs = input.saveAs === true;
+      const old = this.existingCopy(manifest.id, path);
+      if (old && !saveAs) throw new Conflict('PROJECT_COPY_DETECTED ' + old.path);
+      if (old && saveAs) return this.saveAsCopy(manifest, path, handle);
+      return this.adopt(manifest, path);
+    });
   }
 
   private existingCopy(projectId: string, path: string): { path: string } | undefined {
@@ -447,9 +713,10 @@ export class Projects {
     return undefined;
   }
 
-  private saveAsCopy(manifest: ProjectManifest, path: string): ProjectInfo {
+  private saveAsCopy(manifest: ProjectManifest, path: string, handle: string): ProjectInfo {
     const weave = weaveDir(path);
     ensureWritable(weave);
+    this.leases.verify(handle);
     const now = new Date().toISOString();
     const id = randomUUID();
     const next: ProjectManifest = { ...manifest, id, createdAt: now, updatedAt: now };
@@ -538,7 +805,8 @@ export class Projects {
 
   update(projectId: string, input: ProjectUpdate): ProjectInfo {
     if (!input || typeof input !== 'object') throw Error('INVALID_PROJECT');
-    const { path, manifest } = this.locate(projectId);
+    return this.withWritable(projectId, () => {
+      const { path, manifest } = this.locate(projectId);
     const next: ProjectManifest = { ...manifest, handoffs: [...manifest.handoffs] };
     if (input.name !== undefined) {
       const name = typeof input.name === 'string' ? input.name.trim() : '';
@@ -587,10 +855,16 @@ export class Projects {
         templateId: next.template?.id,
       });
     }
-    return this.info(projectId);
+      return this.info(projectId);
+    });
   }
 
-  close(projectId: string) {
+  close(projectId: string, leaseId?: string) {
+    // 旧调用方未提供句柄时只确认关闭请求，不批量释放未知持有者。
+    if (typeof leaseId === 'string' && leaseId) {
+      const info = this.leases.describe(leaseId);
+      if (info && info.projectId === projectId) this.leases.release(leaseId);
+    }
     return { id: projectId, closed: true as const };
   }
 
@@ -625,107 +899,142 @@ export class Projects {
     const { path: from, manifest } = this.locate(projectId);
     const to = existingDirectory(targetInput);
     if (to === from || to.startsWith(weaveDir(from) + sep)) throw Error('INVALID_DIRECTORY');
-    const ws = this.ensureWorkspaceAt(projectId, from, manifest);
-    if (expectedVersion !== ws.version) throw new Conflict('VERSION_CONFLICT', ws.version);
-    const targetWeave = weaveDir(to);
-    if (existsPath(targetWeave)) {
-      const target = tryManifestAt(to);
-      if (target) throw new Conflict('PROJECT_EXISTS ' + target.id);
-      throw new Conflict('PROJECT_PATH_OCCUPIED');
-    }
-    if (this.activeRuns(projectId) > 0) throw new Conflict('RUN_ACTIVE');
-    ensureWritable(to);
-    const temp = join(to, '.weave.tmp-' + randomUUID());
-    const previousRecent = this.deps.local.entry(projectId);
-    let targetCreated = false;
-    let backupName: string | undefined;
-    let workspaceUpdated = false;
-    const restoreWorkspace = () => {
-      if (!workspaceUpdated) return;
-      try {
-        const current = this.deps.db.resource<Workspace>('workspaces', projectId);
-        if (current && !current.deleted)
-          this.deps.db.publish('workspaces', projectId, current.version, ws.value);
-      } catch {
-        // Best effort rollback of the workspace path.
-      }
-    };
+    let sourceHandle: string | undefined;
+    let targetHandle: string | undefined;
     try {
-      copyWeaveDirectory(weaveDir(from), temp);
-      const copied = readManifestFrom(temp);
-      if (!copied || copied.id !== manifest.id) throw Error('COPY_VERIFY_FAILED');
+      // 保留源锁（已有编辑会话引用时复用），再非阻塞取得目标根目录锁。
+      if (!this.leases.hasProject(projectId))
+        sourceHandle = this.leases.acquire(from, 'move-source:' + projectId, {
+          projectId,
+          reason: 'move',
+        });
+      this.leases.assertWritable(projectId);
+      targetHandle = this.leases.acquire(to, 'move-target:' + projectId, {
+        projectId: null,
+        reason: 'move',
+      });
+      this.leases.verify(targetHandle);
+
+      const ws = this.ensureWorkspaceAt(projectId, from, manifest);
+      if (expectedVersion !== ws.version) throw new Conflict('VERSION_CONFLICT', ws.version);
+      const targetWeave = weaveDir(to);
       if (existsPath(targetWeave)) {
         const target = tryManifestAt(to);
-        throw target ? new Conflict('PROJECT_EXISTS ' + target.id) : new Conflict('PROJECT_PATH_OCCUPIED');
+        if (target) throw new Conflict('PROJECT_EXISTS ' + target.id);
+        throw new Conflict('PROJECT_PATH_OCCUPIED');
       }
-      renameSync(temp, targetWeave);
-      targetCreated = true;
-      let backup = join(from, '.weave.bak');
-      if (existsPath(backup)) {
-        const stamp = Date.now();
-        backup = join(from, '.weave.bak-' + stamp);
-        for (let i = 1; existsPath(backup); i++) backup = join(from, '.weave.bak-' + stamp + '-' + i);
-      }
-      renameSync(weaveDir(from), backup);
-      backupName = backup;
-      const value: Workspace = {
-        write: ws.value.write,
-        name: manifest.name,
-        path: to,
-        grants: { ...this.deps.defaultGrants },
+      if (this.activeRuns(projectId) > 0) throw new Conflict('RUN_ACTIVE');
+      ensureWritable(to);
+      const temp = join(to, '.weave.tmp-' + randomUUID());
+      const previousRecent = this.deps.local.entry(projectId);
+      let targetCreated = false;
+      let backupName: string | undefined;
+      let workspaceUpdated = false;
+      const restoreWorkspace = () => {
+        if (!workspaceUpdated) return;
+        try {
+          const current = this.deps.db.resource<Workspace>('workspaces', projectId);
+          if (current && !current.deleted)
+            this.deps.db.publish('workspaces', projectId, current.version, ws.value);
+        } catch {
+          // Best effort rollback of the workspace path.
+        }
       };
-      this.deps.store.publishWorkspace(value, projectId, ws.version);
-      workspaceUpdated = true;
-      this.deps.local.touchRecent({
-        projectId,
-        path: to,
-        name: manifest.name,
-        templateId: manifest.template?.id,
-      });
-    } catch (error) {
-      restoreWorkspace();
-      if (backupName) {
-        try {
-          renameSync(backupName, weaveDir(from));
-        } catch {
-          // The source backup remains at its .weave.bak name if it cannot be restored.
-        }
-      }
-      if (targetCreated) {
-        try {
-          rmSync(targetWeave, { recursive: true, force: true });
-        } catch {
-          // Best effort rollback of the copied directory.
-        }
-      }
+      let result: ProjectInfo;
       try {
-        rmSync(temp, { recursive: true, force: true });
-      } catch {
-        // Ignore.
-      }
-      try {
-        if (previousRecent)
-          this.deps.local.touchRecent({
-            projectId,
-            path: previousRecent.path,
-            name: previousRecent.name,
-            lastOpenedAt: previousRecent.lastOpenedAt,
-            templateId: previousRecent.templateId,
+        copyWeaveDirectory(weaveDir(from), temp);
+        const copied = readManifestFrom(temp);
+        if (!copied || copied.id !== manifest.id) throw Error('COPY_VERIFY_FAILED');
+        if (existsPath(targetWeave)) {
+          const target = tryManifestAt(to);
+          throw target ? new Conflict('PROJECT_EXISTS ' + target.id) : new Conflict('PROJECT_PATH_OCCUPIED');
+        }
+        renameSync(temp, targetWeave);
+        targetCreated = true;
+        let backup = join(from, '.weave.bak');
+        if (existsPath(backup)) {
+          const stamp = Date.now();
+          backup = join(from, '.weave.bak-' + stamp);
+          for (let i = 1; existsPath(backup); i++) backup = join(from, '.weave.bak-' + stamp + '-' + i);
+        }
+        renameSync(weaveDir(from), backup);
+        backupName = backup;
+        const value: Workspace = {
+          write: ws.value.write,
+          name: manifest.name,
+          path: to,
+          grants: { ...this.deps.defaultGrants },
+        };
+        this.deps.store.publishWorkspace(value, projectId, ws.version);
+        workspaceUpdated = true;
+        this.deps.local.touchRecent({
+          projectId,
+          path: to,
+          name: manifest.name,
+          templateId: manifest.template?.id,
+        });
+        result = this.info(projectId);
+        // 成功切换后把源锁上的全部引用转移到目标根目录锁并关闭源锁。
+        this.leases.transferProject(projectId, targetHandle);
+      } catch (error) {
+        restoreWorkspace();
+        if (backupName) {
+          try {
+            renameSync(backupName, weaveDir(from));
+          } catch {
+            // The source backup remains at its .weave.bak name if it cannot be restored.
+          }
+        }
+        if (targetCreated) {
+          try {
+            rmSync(targetWeave, { recursive: true, force: true });
+          } catch {
+            // Best effort rollback of the copied directory.
+          }
+        }
+        try {
+          rmSync(temp, { recursive: true, force: true });
+        } catch {
+          // Ignore.
+        }
+        try {
+          if (previousRecent)
+            this.deps.local.touchRecent({
+              projectId,
+              path: previousRecent.path,
+              name: previousRecent.name,
+              lastOpenedAt: previousRecent.lastOpenedAt,
+              templateId: previousRecent.templateId,
+            });
+          else this.deps.local.forget(projectId);
+        } catch {
+          // Best effort recent restore.
+        }
+        const residual = backupName && existsPath(backupName) ? backupName : undefined;
+        let failure: Error;
+        if (
+          error instanceof Error &&
+          /^[A-Z_]{3,}/.test(error.message) &&
+          !(error as NodeJS.ErrnoException).code
+        )
+          failure = error;
+        else failure = writeError(error);
+        if (residual) {
+          const marked = new Error(`${failure.message} 残留备份：${residual}`);
+          Object.assign(marked, {
+            ...(failure as Error & { status?: number; currentVersion?: number }),
           });
-        else this.deps.local.forget(projectId);
-      } catch {
-        // Best effort recent restore.
+          marked.stack = failure.stack;
+          failure = marked;
+        }
+        throw failure;
       }
-      if (
-        error instanceof Error &&
-        /^[A-Z_]{3,}/.test(error.message) &&
-        !(error as NodeJS.ErrnoException).code
-      )
-        throw error;
-      throw writeError(error);
+      this.deps.workspacePolicyChanged(projectId);
+      return result;
+    } finally {
+      if (targetHandle) this.leases.release(targetHandle);
+      if (sourceHandle) this.leases.release(sourceHandle);
     }
-    this.deps.workspacePolicyChanged(projectId);
-    return this.info(projectId);
   }
 
   // ---------------------------------------------------------------------------
@@ -779,7 +1088,7 @@ export class Projects {
     const value = this.workflowValue(input?.value);
     this.validateDraft(projectId, value.graph);
     const id = input?.id !== undefined ? safeId(input.id) : randomUUID();
-    const saved = this.saveResource<Workflow>(path, 'workflow', {
+    const saved = this.saveResource<Workflow>(projectId, path, 'workflow', {
       id,
       value,
       note: input?.note,
@@ -793,7 +1102,7 @@ export class Projects {
     this.validateDraft(projectId, value.graph);
     this.versionNumber(input?.expectedVersion);
     const id = safeId(workflowId);
-    const saved = this.saveResource<Workflow>(path, 'workflow', {
+    const saved = this.saveResource<Workflow>(projectId, path, 'workflow', {
       id,
       value,
       expectedVersion: input.expectedVersion,
@@ -805,13 +1114,13 @@ export class Projects {
   deleteWorkflow(projectId: string, workflowId: string, expectedVersion?: number) {
     const { path } = this.locate(projectId);
     if (expectedVersion !== undefined) this.versionNumber(expectedVersion);
-    return this.deleteResource(path, 'workflow', workflowId, expectedVersion);
+    return this.deleteResource(projectId, path, 'workflow', workflowId, expectedVersion);
   }
 
   createAgent(projectId: string, input: AgentCreate): Resource<AgentDefinition> {
     const { path } = this.locate(projectId);
     const value = this.agentValue(input?.value);
-    return this.saveResource<AgentDefinition>(path, 'agent', {
+    return this.saveResource<AgentDefinition>(projectId, path, 'agent', {
       id: input?.id,
       value,
       note: input?.note,
@@ -822,7 +1131,7 @@ export class Projects {
     const { path } = this.locate(projectId);
     const value = this.agentValue(input?.value);
     this.versionNumber(input?.expectedVersion);
-    return this.saveResource<AgentDefinition>(path, 'agent', {
+    return this.saveResource<AgentDefinition>(projectId, path, 'agent', {
       id: safeId(agentId),
       value,
       expectedVersion: input.expectedVersion,
@@ -833,7 +1142,7 @@ export class Projects {
   deleteAgent(projectId: string, agentId: string, expectedVersion?: number) {
     const { path } = this.locate(projectId);
     if (expectedVersion !== undefined) this.versionNumber(expectedVersion);
-    return this.deleteResource(path, 'agent', agentId, expectedVersion);
+    return this.deleteResource(projectId, path, 'agent', agentId, expectedVersion);
   }
 
   // ---------------------------------------------------------------------------
@@ -863,7 +1172,7 @@ export class Projects {
   createModule(projectId: string, input: ModuleCreate): Resource<ProjectModule> {
     const { path } = this.locate(projectId);
     const value = this.moduleValue(projectId, input?.value);
-    return this.saveResource<ProjectModule>(path, 'module', {
+    return this.saveResource<ProjectModule>(projectId, path, 'module', {
       id: input?.id,
       value,
       note: input?.note,
@@ -874,7 +1183,7 @@ export class Projects {
     const { path } = this.locate(projectId);
     const value = this.moduleValue(projectId, input?.value);
     this.versionNumber(input?.expectedVersion);
-    return this.saveResource<ProjectModule>(path, 'module', {
+    return this.saveResource<ProjectModule>(projectId, path, 'module', {
       id: safeId(moduleId),
       value,
       expectedVersion: input.expectedVersion,
@@ -885,7 +1194,7 @@ export class Projects {
   deleteModule(projectId: string, moduleId: string, expectedVersion?: number) {
     const { path } = this.locate(projectId);
     if (expectedVersion !== undefined) this.versionNumber(expectedVersion);
-    return this.deleteResource(path, 'module', moduleId, expectedVersion);
+    return this.deleteResource(projectId, path, 'module', moduleId, expectedVersion);
   }
 
   // ---------------------------------------------------------------------------
@@ -1045,7 +1354,7 @@ export class Projects {
       if (clash) throw new Conflict('NAME_CONFLICT');
     }
     const value = portableAgent({ ...source.value, name });
-    return this.saveResource<AgentDefinition>(path, 'agent', {
+    return this.saveResource<AgentDefinition>(projectId, path, 'agent', {
       id: targetId,
       value,
       note: `从${input.scope === 'builtin' ? '内置' : '全局'}角色 ${sourceId} v${source.version} 复制`,
@@ -1143,7 +1452,7 @@ export class Projects {
         if (!affected.has(workflow.id)) continue;
         const next = structuredClone(workflow.value);
         rewriteAgentReferences(next.graph, agentId, replacementId, replacementVersion);
-        const saved = this.saveResource<Workflow>(path, 'workflow', {
+        const saved = this.saveResource<Workflow>(projectId, path, 'workflow', {
           id: workflow.id,
           value: next,
           expectedVersion: workflow.version,
@@ -1152,7 +1461,7 @@ export class Projects {
         updated.push({ id: workflow.id, version: saved.version });
       }
     }
-    this.deleteResource(path, 'agent', agentId, expected);
+    this.deleteResource(projectId, path, 'agent', agentId, expected);
     return { id: agentId, deleted: true, workflows: updated };
   }
 
@@ -1226,10 +1535,12 @@ export class Projects {
   }
 
   private saveResource<T extends { name: string }>(
+    projectId: string,
     path: string,
     kind: 'workflow' | 'agent' | 'module',
     options: { id?: string; value: T; expectedVersion?: number; note?: string },
   ): Resource<T> {
+    return this.withWritable(projectId, () => {
     ensureWritable(weaveDir(path));
     const id = options.id !== undefined ? safeId(options.id) : randomUUID();
     const file = resourceFile(path, kind, id);
@@ -1264,15 +1575,18 @@ export class Projects {
     } catch (error) {
       throw writeError(error);
     }
-    return { id, version, value: structuredClone(options.value) };
+      return { id, version, value: structuredClone(options.value) };
+    });
   }
 
   private deleteResource(
+    projectId: string,
     path: string,
     kind: 'workflow' | 'agent' | 'module',
     idInput: string,
     expectedVersion?: number,
   ) {
+    return this.withWritable(projectId, () => {
     ensureWritable(weaveDir(path));
     const id = safeId(idInput);
     const current = readResourceFile<unknown>(path, kind, id);
@@ -1285,7 +1599,8 @@ export class Projects {
     } catch (error) {
       throw writeError(error);
     }
-    return { id, deleted: true as const };
+      return { id, deleted: true as const };
+    });
   }
 
   private workflowValue(value: unknown): Workflow {
@@ -1666,14 +1981,16 @@ export class Projects {
     try {
       const { path } = this.locate(projectId);
       try {
-        removeRunFileAt(path, runId);
+        this.withWritable(projectId, () => removeRunFileAt(path, runId));
       } catch (error) {
+        if (error instanceof ProjectLeaseError) throw error;
         this.deps.log?.('project.run.remove_failed', {
           run: runId,
           code: String((error as Error)?.message ?? error).slice(0, 120),
         });
       }
-    } catch {
+    } catch (error) {
+      if (error instanceof ProjectLeaseError) throw error;
       // The project may no longer be locatable; there is no mirror file to remove.
     }
   }
@@ -1699,7 +2016,7 @@ export class Projects {
         summary,
         snapshot,
       };
-      writeRunFileAt(workspace.value.path, file);
+      this.withWritable(projectId, () => writeRunFileAt(workspace.value.path, file));
     } catch (error) {
       this.deps.log?.('project.run.mirror_failed', {
         run: run.id,

@@ -277,6 +277,15 @@ const projectErrorText: Record<string, string> = {
   MODEL_NOT_FOUND: '所选模型不存在，请重新选择模型或改用默认模型。',
   PROJECT_NOT_FOUND: '工程不存在，可能已被移动或删除。',
   PROJECT_PATH_OCCUPIED: '目标目录已被其他工程占用，请换一个目录。',
+  PROJECT_BUSY: '工程已被其他窗口、进程或桌面端占用，请先关闭另一方后再试。',
+  PROJECT_LEASE_INVALID: '当前页面的工程会话句柄已失效，请重新取得工程锁。',
+  PROJECT_LEASE_EXPIRED: '当前页面的工程会话已过期，请重新取得工程锁后再保存。',
+  PROJECT_LEASE_MISSING: '当前页面没有持有该工程的编辑引用，无法写入。',
+  PROJECT_LOCK_UNAVAILABLE: '无法确认工程目录的跨进程互斥能力，已拒绝写入；请安装 util-linux flock 或更换受支持的目录。',
+  PROJECT_LOCK_PERMISSION: '没有打开或锁定工程目录的权限，请修复目录权限后重试。',
+  PROJECT_PATH_CHANGED: '工程目录已被移动、替换或无法访问，请重新打开。',
+  PROJECT_IDENTITY_MISMATCH: '工程目录的清单与当前工程身份不一致，请重新打开并核对目录。',
+  PROJECT_RECOVERY_PENDING: '工程被其他进程占用或目录不可用，恢复任务已保留，解除后请重试。',
   RUN_ACTIVE: '还有运行中的任务，暂时无法完成该操作。',
   VERSION_CONFLICT: '版本已发生变化，请重新载入或另存副本。',
   IDEMPOTENCY_CONFLICT: '上次命令的回执不一致，请重试。',
@@ -371,6 +380,12 @@ export function describeProjectError(error: unknown, context: ProjectErrorContex
   if (detail) return detail;
   if (raw && raw !== code && !/^[A-Z][A-Z0-9_]{2,}$/.test(raw)) return raw;
   return code ? `${projectErrorFallback[context]}（${code}）` : projectErrorFallback[context];
+}
+
+export function recoveryPendingMessage(entry: { code: string; message: string }): string {
+  if (projectErrorText[entry.code]) return projectErrorText[entry.code];
+  const detail = cleanErrorMessage(entry.message);
+  return detail || entry.code;
 }
 
 export function simpleError(error: unknown, fallback: string): string {

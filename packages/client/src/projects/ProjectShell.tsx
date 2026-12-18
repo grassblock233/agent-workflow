@@ -48,6 +48,7 @@ import {
   type ProjectView,
 } from './logic';
 import { bottomPendingTotal } from './bottomLogic';
+import { ProjectLeaseKeeper, clientSessionId } from './lease';
 
 type Props = {
   projectId: string;
@@ -94,6 +95,8 @@ const bottomTabValues: BottomTab[] = ['logs', 'pending', 'agents', 'delivery', '
 export default function ProjectShell({ projectId, workflowId, view, runId, onNavigate, onWelcome }: Props) {
   const [project, setProject] = useState<ProjectInfo>();
   const [projectError, setProjectError] = useState('');
+  const [leaseState, setLeaseState] = useState<'idle' | 'active' | 'lost' | 'unsupported'>('idle');
+  const [leaseError, setLeaseError] = useState('');
   const [resources, setResources] = useState<Resources>();
   const [resourcesError, setResourcesError] = useState('');
   const [openTabs, setOpenTabs] = useState<string[]>([]);
@@ -146,6 +149,9 @@ export default function ProjectShell({ projectId, workflowId, view, runId, onNav
   const lastSelected = useRef<string | undefined>(undefined);
   const lastActive = useRef<string | undefined>(undefined);
   const runFocusAt = useRef(0);
+  const leaseKeeper = useRef<ProjectLeaseKeeper | undefined>(undefined);
+  const editorStatesRef = useRef(editorStates);
+  editorStatesRef.current = editorStates;
 
   const loadProject = useCallback(
     async (signal?: AbortSignal) => {
@@ -171,6 +177,48 @@ export default function ProjectShell({ projectId, workflowId, view, runId, onNav
       throw error;
     }
   }, [loadProject]);
+
+  useEffect(() => {
+    const keeper = new ProjectLeaseKeeper({
+      projectId,
+      owner: clientSessionId(),
+      transport: {
+        acquire: (id, owner) => projects.lease(id, owner),
+        renew: (id, leaseId) => projects.renewLease(id, leaseId),
+        release: (id, leaseId) => projects.close(id, leaseId),
+      },
+      onState: (state, error) => {
+        setLeaseState(state);
+        setLeaseError(state === 'lost' && error ? describeProjectError(error, 'open') : '');
+      },
+      onNeedsReload: () => {
+        const dirty = Object.values(editorStatesRef.current).some((state) => state.dirty);
+        if (!dirty) void reloadProject().catch(() => undefined);
+      },
+    });
+    leaseKeeper.current = keeper;
+    void keeper.start();
+    const visibility = () => {
+      if (document.visibilityState === 'visible') void keeper.resume();
+    };
+    document.addEventListener('visibilitychange', visibility);
+    return () => {
+      document.removeEventListener('visibilitychange', visibility);
+      keeper.stop();
+      if (leaseKeeper.current === keeper) leaseKeeper.current = undefined;
+    };
+  }, [projectId, reloadProject]);
+
+  function leaseGuard() {
+    if (leaseKeeper.current?.blocked)
+      throw Error('PROJECT_BUSY 工程会话已失效，当前更改已保留但禁止保存；请重新取得工程锁。');
+  }
+
+  function retryLease() {
+    setLeaseError('');
+    const keeper = leaseKeeper.current;
+    if (keeper) void keeper.start();
+  }
 
   // Run summaries change while a workflow is being edited in another tab; keep the
   // sidebar/bottom pending counts and run-view origin fresh without reloading project files.
@@ -429,6 +477,7 @@ export default function ProjectShell({ projectId, workflowId, view, runId, onNav
   }
 
   async function createWorkflow(name: string) {
+    leaseGuard();
     const resource = await projects.createWorkflow(projectId, { value: { name, graph: blank() } });
     setProject((current) =>
       current ? { ...current, workflows: [...current.workflows, resource] } : current,
@@ -442,9 +491,14 @@ export default function ProjectShell({ projectId, workflowId, view, runId, onNav
       validate: async (graph) => {
         await projects.validate(projectId, graph);
       },
-      save: (value, expectedVersion) =>
-        projects.saveWorkflow(projectId, workflow.id, { value, expectedVersion }),
-      copy: (value) => projects.createWorkflow(projectId, { value }),
+      save: async (value, expectedVersion) => {
+        leaseGuard();
+        return projects.saveWorkflow(projectId, workflow.id, { value, expectedVersion });
+      },
+      copy: async (value) => {
+        leaseGuard();
+        return projects.createWorkflow(projectId, { value });
+      },
       reload: async () => {
         const fresh = await projects.workflow(projectId, workflow.id);
         setProject((current) =>
@@ -519,7 +573,9 @@ export default function ProjectShell({ projectId, workflowId, view, runId, onNav
     closingRef.current = true;
     setClosing(true);
     try {
-      await projects.close(projectId);
+      const keeper = leaseKeeper.current;
+      if (keeper && keeper.state !== 'unsupported') await keeper.close();
+      else await projects.close(projectId);
     } catch {
       // Leaving the project is still useful when the local close notification fails.
     }
@@ -795,6 +851,16 @@ export default function ProjectShell({ projectId, workflowId, view, runId, onNav
             </div>
           )}
         </header>
+        {leaseState === 'lost' && (
+          <div className="proj-alert proj-inline-alert" role="alert">
+            <span>
+              {leaseError || '工程已被其他会话占用，当前更改已保留但禁止保存。'}
+            </span>
+            <button type="button" className="proj-btn" onClick={retryLease}>
+              重新取得工程锁
+            </button>
+          </div>
+        )}
         {workspaceView && project && (
           <div className="studio-actionbar">
             <div className="studio-tabbar">
