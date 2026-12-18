@@ -104,7 +104,7 @@ Agent 按连线授权获得 `memory_read` 或 `memory_write`。当相应操作�
 
 `control` 对整次运行发出暂停、继续或取消。`answer` 使用交互自身修订号，草稿只保存，正式回答登记继续资格。运行快照和事件在同一事务提交，调度以数据库为准。启动检查未终结运行、已保存回答和原调用，校验工作区、模型及检查点格式。写入意图先于文件操作落盘。只有意图时通过实际内容摘要核对，未知状态保留资源占用。
 
-执行环境由 [@weave/runtime](../runtime/README.md) 的 `Runtime` 提供，绑定当前工作目录和实例，处理工具权限、模型请求并发、用户交互与退出通知；Core 通过构造参数注入工作区、供应商与凭据查询、通知函数、并发限制、文件锁与停止信号。宿主可通过 `extensions.modules` 注册业务处理器，`records` 增加端口记录校验器。`options.client` 可注入离线模型。移除扩展后自定义图仍可运行。Core 根入口继续转发 `types` 与 `Extensions` 类型。
+执行环境由 [@weave/runtime](../runtime/README.md) 的 `Runtime` 提供，绑定当前工作目录和实例，处理工具权限、模型请求并发、用户交互与退出通知；Core 通过构造参数注入工作区、供应商与凭据查询、通知函数、并发限制、文件锁与停止信号。宿主可通过 `extensions.modules` 注册业务处理器，`records` 增加端口记录校验器。`options.client` 可注入离线模型。移除扩展后自定义图仍可运行。Core 根入口继续转发 `types` 函数与 `Extensions` 类型。
 
 ## 本机 API
 

@@ -1,6 +1,6 @@
 # 规格版本与 Markdown 交付
 
-规格组件管理章节、需求、决定、验收条件及不可变版本。[规格工具](../src/shared/spec.ts)校验和渲染正式版本，[Core](../../core/README.md) 负责调度写入和处理冲突。下游取得内部版本与正文，而不是读取 `.weave/specs/`。
+规格组件管理章节、需求、决定、验收条件及不可变版本。[规格工具](../src/shared/spec.ts)校验和渲染正式版本，[Delivery](../../delivery/README.md) 负责调度导出和处理写入冲突。下游取得内部版本与正文，而不是读取 `.weave/specs/`。
 
 ## 数据契约
 

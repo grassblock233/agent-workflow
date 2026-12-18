@@ -11,11 +11,11 @@ Status: implemented
 新增只含类型的私有 workspace `@weave/contracts`，作为客户端、Core 与拆出包共用的公开数据结构来源。
 
 - `resources.ts` 定义资源、工作区、供应商、模型与节点类型；`project-model.ts` 定义工程引用、模板摘要、模块和缺失依赖；`catalog.ts` 组合运行目录；`runs.ts` 定义运行摘要、快照、轨迹、重跑预览、公开记忆视图与审批类型；`projects.ts` 定义工程信息、工程表单与资源库命令；`tools.ts` 定义工具目录、提示词预览及其请求；`delivery.ts` 定义仓库与受审文件。
-- `tools.ts` 显式声明 `ToolLibrary` 与 `PromptPreview`，并保留与实现结果的双向可赋值检查；`MemoryEntry` 按公开字段定义，记忆池实现引用同一类型。`ToolLibrary`、`PromptPreview` 不再使用 `ReturnType` 推导。
+- `tools.ts` 显式声明 `ToolLibrary` 与 `PromptPreview`，实现按公开返回类型编译，兼容入口与 Contracts 之间保留双向可赋值检查；`MemoryEntry` 按公开字段定义，记忆池实现引用同一类型。`ToolLibrary`、`PromptPreview` 不再使用 `ReturnType` 推导。
 - `index.ts` 只做类型导出，并转发 `@weave/workflow`、`@weave/agent-node`、`@weave/tool`、`@weave/llm-api` 的既有公开类型。包内文件直接从定义文件导入，不绕回总入口。
 - `@weave/core/public` 转发 Contracts 的全部类型，并单独保留 `PROJECT_FORMAT`、`RESOURCE_FORMAT`、`RUN_FORMAT`、`LOCAL_FORMAT` 四个值导出；`@weave/core` 根入口保留原有工程类型与常量导出。兼容入口只转发，不重复定义。
 - 客户端改为从 `@weave/contracts` 导入类型，包清单不再声明 `@weave/core`。浏览器产物只包含类型擦除后的客户端代码，不引入 Core、Express、SQLite 或文件系统实现。
-- 包边界测试扫描工作区源码，检查公开入口、清单依赖、值依赖环与含类型依赖环，并随后续拆包启用对应方向的约束。
+- 包边界测试扫描工作区源码，检查公开入口、清单依赖、值依赖环与含类型依赖环，实际工作区须启用 P1 至 P5 全部规则，避免遗漏包时静默跳过对应检查。
 
 ## Alternatives considered
 
@@ -28,8 +28,8 @@ Status: implemented
 
 客户端与服务端实现共享同一组公开字段，拆出包可以直接声明对 Contracts 的依赖而不引用 Core。Contracts 是纯类型包，运行时模块为空，不持有状态，也不参与事务、校验或序列化。
 
-在后续包迁出前，Core 的 `public.ts`、`project-types.ts` 与根入口同时作为兼容转发；修改公开类型时需确认兼容入口仍然导出，直到调用方全部迁移。项目格式常量已由 [@weave/projects](../../../../packages/projects/README.md) 定义，Core 入口继续转发四个值。新增与删除类型会改变客户端、HTTP 和服务端的共同构造面，需要同步检查属性测试与快照。包边界测试以源码解析结果为准，移动文件或改变入口时先更新包清单与 `exports`。
+Core 的 `public.ts`、`project-types.ts` 与根入口同时作为兼容转发；修改公开类型时需确认兼容入口仍然导出，直到调用方全部迁移。项目格式常量已由 [@weave/projects](../../../../packages/projects/README.md) 定义，Core 入口继续转发四个值。新增与删除类型会改变客户端、HTTP 和服务端的共同构造面，需要同步检查属性测试与快照。包边界测试以源码解析结果为准，移动文件或改变入口时先更新包清单与 `exports`。
 
 ## Testing
 
-[契约类型测试](../../../../packages/contracts/tests/contracts.test.ts)验证直接导入与运行时为空；[Core 契约兼容测试](../../../../packages/core/tests/contracts.test.ts)对照工具库、提示词预览、记忆授权与旧入口常量；[包边界测试](../../../../tests/integration/package-boundaries.test.ts)验证公开入口、依赖声明与值/类型依赖方向。客户端生产构建与[浏览器回归](../../../../tests/e2e/README.md)验证类型切换未改变界面行为。
+`npm run check` 编译[公开契约样例](../../../../packages/contracts/tests/examples.ts)，避免用样例自身的字段值验证手写常量。[运行时测试](../../../../packages/contracts/tests/contracts.test.ts)验证模块没有值导出；[Core 契约兼容测试](../../../../packages/core/tests/contracts.test.ts)对照工具库、提示词预览、记忆授权与旧入口常量；[包边界测试](../../../../tests/integration/package-boundaries.test.ts)验证公开入口、依赖声明与值/类型依赖方向。客户端生产构建与[浏览器回归](../../../../tests/e2e/README.md)验证类型切换未改变界面行为。

@@ -20,13 +20,14 @@ kind: "package-reference"
 
 ```ts
 import { Database } from '@weave/dao';
+import type { Workspace } from '@weave/contracts';
 import { WriteCoordinator } from '@weave/tool-file';
 import { Documents, Repositories } from '@weave/delivery';
 
 const db = new Database(':memory:');
 const locks = new WriteCoordinator();
 const workspace = (id: string) => {
-  const row = db.resource('workspaces', id);
+  const row = db.resource<Workspace>('workspaces', id);
   if (!row || row.deleted) throw Error('RESOURCE_NOT_FOUND workspaces/' + id);
   return row;
 };

@@ -67,7 +67,7 @@ if ((await dispatch(step, tools)) === 'completed') {
 | `shell_stop` | 允许，仍核对进程归属 | 独占 |
 | `ask_user` | 允许发起业务提问 | 独占 |
 
-[Core](../core/README.md) 核对当前工作区和运行权限。目录限制只适用于文件工具，允许 Shell 就可能访问这些目录之外的资源。Agent 自带的 `finish_task({})` 必须是该响应唯一的工具调用，混用时只有这一项报错。独立工具节点不能调用它。
+[Runtime](../runtime/README.md) 核对当前工作区和运行权限。目录限制只适用于文件工具，允许 Shell 就可能访问这些目录之外的资源。Agent 自带的 `finish_task({})` 必须是该响应唯一的工具调用，混用时只有这一项报错。独立工具节点不能调用它。
 
 ### 从五次调用看分组
 

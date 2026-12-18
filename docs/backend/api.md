@@ -4,7 +4,9 @@
 
 ## 1. 身份与版本
 
-浏览器同源访问 `/api/v1/session`。后续请求带会话 Cookie，写入命令再带 `X-Weave-CSRF` 和 `Idempotency-Key`。同一命令超时后保持原键与载荷重发。
+浏览器同源访问 `/api/v1/session`。后续请求带会话 Cookie，非 GET 请求还需携带 `X-Weave-CSRF`。
+
+旧版写命令、仓库初始化、首次提交和应用交付要求 `Idempotency-Key`，超时重发时保持原键和载荷。工程路由直接执行操作，不按此键重放回执。启动工程运行后若响应丢失，先刷新运行列表核对结果，重复提交可能创建多次运行。
 
 编辑资源时校验 `expectedVersion`。创建工作流时的 `value` 包含名称、图与可选布局。启动传入 `workflowId`、`workspaceId` 和 `inputs`，可用 `version` 校验当前工作流版本。服务端从当前目录固定本次运行使用的资源。
 
@@ -90,7 +92,7 @@
 
 ## 12. 工程、资源库与连接测试
 
-工程路由以 `/api/v1/projects` 开头，由 [@weave/http](../../packages/http/README.md#工程与仓库路由)挂载；创建、打开、最近记录、目录迁移、工作流/角色资源、运行表单、运行启动与历史的业务规则由 [Core 工程层](../../packages/core/README.md#工程目录与工程-api)维护，路径和请求形状以[HTTP 接口表](../../packages/http/README.md#工程与仓库路由)为准。工程目录、本机状态和迁移行为见[工程与欢迎页](../guides/projects.md)。
+工程路由以 `/api/v1/projects` 开头，由 [@weave/http](../../packages/http/README.md#工程与仓库路由)挂载；[Projects](../../packages/projects/README.md) 管理工程生命周期、资源和运行表单，[Core](../../packages/core/README.md#工程目录与工程-api) 负责启动运行和查询历史，路径和请求形状以[HTTP 接口表](../../packages/http/README.md#工程与仓库路由)为准。工程目录、本机状态和迁移行为见[工程与欢迎页](../guides/projects.md)。
 
 资源库接口 `GET /projects/:id/library/agents` 和 `/modules` 合并工程、用户全局与内置资源，返回作用域、版本和引用位置。`import` 把内置/全局角色复制到工程，`publish` 把工程角色发布为全局或追加版本；`id`、名称与版本冲突分别返回 `AGENT_EXISTS`、`NAME_CONFLICT`、`GLOBAL_EXISTS`、`VERSION_CONFLICT` 或 `BUILTIN_READ_ONLY`。删除被引用工程角色返回 `AGENT_REFERENCED`，带 `replacementId` 时重写受影响工作流后再删除。`ProjectInfo.missing` 每次读取重新计算角色、模型、凭据、模块和模型工具能力问题；依赖缺失允许保存为草稿，启动运行前严格校验。
 

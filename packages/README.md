@@ -19,7 +19,7 @@
 
 ## 应用入口与依赖
 
-[Web](../apps/web/README.md) 挂载 Client，[Server](../apps/server/README.md) 启动 Core。包名采用 `@weave/<目录名>`，公开入口由各包的 `package.json` 中的 `exports` 声明。
+[Web](../apps/web/README.md) 挂载 Client，[Server](../apps/server/README.md) 启动 Core 并挂载 [HTTP](http/README.md) 应用。包名采用 `@weave/<目录名>`，公开入口由各包的 `package.json` 中的 `exports` 声明。
 
 运行时调用方向和源码依赖方向可以不同。例如，Workflow 通过宿主提供的接口保存检查点，Core 负责接入 DAO。核对导入关系时查[源码依赖表](../docs/development/architecture.md#4-包分工与源码依赖)。
 

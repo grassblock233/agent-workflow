@@ -7,7 +7,7 @@ kind: "package-reference"
 
 ## 概述
 
-只含类型的私有包，汇集工程、资源、运行、工具目录与交付的公开数据结构。客户端通过 `import type` 使用本包，[Core](../core/README.md) 及后续拆出的包从同一处引用。本包不含运行时导出，不读写工程文件、数据库或网络；校验、事务与持久化由实现包负责。
+只含类型的私有包，汇集工程、资源、运行、工具目录与交付的公开数据结构。客户端通过 `import type` 使用本包，[Core](../core/README.md) 及其他使用方从同一处引用。本包不含运行时导出，不读写工程文件、数据库或网络；校验、事务与持久化由实现包负责。
 
 ## 目录
 
@@ -44,13 +44,13 @@ function showSnapshot(snapshot: Snapshot) {
 
 ## 依赖边界
 
-本包只引用 `@weave/workflow`、`@weave/agent-node`、`@weave/tool`、`@weave/llm-api`、`@weave/system-prompt` 的类型，不依赖 Core、HTTP、DAO 或任何运行实现。工具目录与提示词预览的显式类型接受实际实现的赋值检查；修改公开字段时同步修改实现与[契约类型测试](tests/contracts.test.ts)。
+本包只引用 `@weave/workflow`、`@weave/agent-node`、`@weave/tool`、`@weave/llm-api`、`@weave/system-prompt` 的类型，不依赖 Core、HTTP、DAO 或任何运行实现。工具目录与提示词预览的显式类型接受实际实现的赋值检查；修改公开字段时同步核对实现与[类型样例](tests/examples.ts)。
 
 ## 开发备注
 
 <details>
 <summary>验证方式</summary>
 
-[契约类型测试](tests/contracts.test.ts)验证直接导入与运行时为空；[Core 契约兼容测试](../core/tests/contracts.test.ts)对照工具库、提示词预览、记忆授权与旧入口常量；[包边界测试](../../tests/integration/package-boundaries.test.ts)检查公开入口与依赖方向。可从仓库根目录执行 `node --import tsx --test packages/contracts/tests/*.test.ts`。
+`npm run check` 编译[公开类型样例](tests/examples.ts)，[运行时测试](tests/contracts.test.ts)确认模块没有值导出；[Core 契约兼容测试](../core/tests/contracts.test.ts)对照工具库、提示词预览、记忆授权与旧入口常量；[包边界测试](../../tests/integration/package-boundaries.test.ts)检查公开入口与依赖方向。可从仓库根目录执行 `node --import tsx --test packages/contracts/tests/*.test.ts`。
 
 </details>

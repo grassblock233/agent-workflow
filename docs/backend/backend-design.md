@@ -6,7 +6,7 @@
 
 Server 载入配置、启动 Core、挂载 [@weave/http](../../packages/http/README.md) 提供的 Express 应用、监听回环地址并负责关闭。应用与包的依赖关系见[架构与包分工](../development/architecture.md#4-包分工与源码依赖)。
 
-Core 为 [Agent](../../packages/agent-node/README.md) 和独立工具节点注入文件、Shell、业务提问工厂。通用执行器管理注册、批次和恢复，不依赖具体工具包。
+[Runtime](../../packages/runtime/README.md) 为 [Agent](../../packages/agent-node/README.md) 和独立工具节点注入文件、Shell、业务提问工厂。通用执行器管理注册、批次和恢复，不依赖具体工具包。
 
 业务模块按调用提供协作工具。主持讨论与成员管理的工具来源见[包分工](../development/architecture.md#4-包分工与源码依赖)。
 
@@ -22,7 +22,7 @@ Core 为 [Agent](../../packages/agent-node/README.md) 和独立工具节点注�
 
 [任务工作树](../../packages/workflow-modules/README.md#仓库和工作树)按运行、计划版本和任务隔离。各任务通过真实前置提交取得代码。Git 操作使用参数数组并登记意图，未核实的结果会保留现场。工作树用于隔离文件变更，Shell 仍拥有本机进程权限。
 
-工作区初始化、首次提交与交付快进使用[仓库命令](../../packages/delivery/src/repositories.ts)。命令回执关联持久化意图，候选提交与完成结果分别保存。Core 在进程内按工作区根路径串行处理这三类写入。同键重送会检查已保存结果或候选与现场的对应关系。外部 Git 进程仍可能在最终检查与实际写入之间改变仓库，结果不确定时应先核对实际分支和 HEAD。
+工作区初始化、首次提交与交付快进使用[仓库命令](../../packages/delivery/src/repositories.ts)。命令回执关联持久化意图，候选提交与完成结果分别保存。Delivery 在进程内按工作区根路径串行处理这三类写入。同键重送会检查已保存结果或候选与现场的对应关系。外部 Git 进程仍可能在最终检查与实际写入之间改变仓库，结果不确定时应先核对实际分支和 HEAD。
 
 ## 5. 命令与通知
 

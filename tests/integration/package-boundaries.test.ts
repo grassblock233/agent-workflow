@@ -5,7 +5,6 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
-  PHASE_TRIGGER_PACKAGES,
   analyzeWorkspace,
   formatCycle,
   formatCycleList,
@@ -77,12 +76,7 @@ test('基线：包边界与依赖清单通过，值图和含类型图均无环',
   );
   assert.deepEqual(baseline.cycles, { value: [], type: [] }, '依赖图出现环：\n' + formatCycleList([...baseline.cycles.value, ...baseline.cycles.type]));
 
-  // 规则在新包出现时自动开启：当前工作区已建立 @weave/contracts，P1 自动生效；P0 基线阶段则保持关闭。
-  for (const [phase, packageName] of Object.entries(PHASE_TRIGGER_PACKAGES) as [Phase, string][]) {
-    if (baseline.packageByName.has(packageName)) {
-      assert.ok(baseline.activePhases.includes(phase), `存在 ${packageName} 时 ${phase} 规则应自动开启`);
-    }
-  }
+  assert.deepEqual(baseline.activePhases, ['P1', 'P2', 'P3', 'P4', 'P5']);
 
   // 结构约束：图的节点来自已发现的工作区包，值依赖图是含类型依赖图的子集。
   assert.deepEqual(

@@ -22,6 +22,7 @@ kind: "package-reference"
 ```ts
 import { PROJECT_FORMAT, LocalState, Projects } from '@weave/projects';
 import { Database } from '@weave/dao';
+import type { Workspace } from '@weave/contracts';
 
 const db = new Database();
 const local = new LocalState();
@@ -29,7 +30,7 @@ const projects = new Projects({
   db,
   store: {
     workspace: (id) => {
-      const row = db.resource('workspaces', id);
+      const row = db.resource<Workspace>('workspaces', id);
       return row && !row.deleted ? row : undefined;
     },
     catalog: () => ({ workspaces: [], providers: [], models: [], 'agent-templates': [], workflows: [] }),
@@ -60,7 +61,7 @@ console.log(PROJECT_FORMAT, projects.templatesSummary().length);
 | --- | --- |
 | `db` | 只使用 DAO 的 `resource`、`list`、`publish`、`runs` 操作 |
 | `store` | 读取当前工作区与目录、发布工作区与全局角色模板、判断凭据是否可用 |
-| `defaultGrants`、`builtins` | 新建或恢复工作区时的默认授权，以及角色工具名校验 |
+| `defaultGrants`、`builtins` | 新建或重新绑定工作区时的默认授权，以及角色工具名校验 |
 | `form` | 工程工作流的运行表单，由 Core 复用当前处理器与扩展解析 |
 | `builtinModules`、`modulePorts` | 内置业务模块的标题、版本、表单与端口，模块公开端口推导 |
 | `validate`、`hasClientFixture`、`workspacePolicyChanged`、`log` | 草稿校验、凭据夹具判断、目录变更通知与诊断记录 |
@@ -83,7 +84,7 @@ console.log(PROJECT_FORMAT, projects.templatesSummary().length);
 
 `LocalState` 的目录包含 `recent.json` 与权限为 `0600` 的 `credentials.json`。最近列表只引用工程 ID 与路径；读取时以对应目录的工程清单核验 ID，缺失或 ID 不同的目录显示为不存在。删除最近记录只更新本机列表，不删除工程目录。凭据与工程文件分开保存，不进入 `.weave/`、模板或运行镜像。
 
-运行提交后，Core 把最新快照与摘要交给 `Projects.writeRun` 写入 `.weave/runs/<runId>.json`；写入失败只记录诊断，不中断运行。读取历史时优先使用实时数据库记录，镜像文件补充仅存在于目录中的运行；`readRunAnywhere` 遍历已知工作区并核验外部清单、工作区 ID、文件 ID 与快照中的工作区 ID。
+运行提交后，Core 把对应检查点的快照与摘要交给 `Projects.writeRun` 写入 `.weave/runs/<runId>.json`；写入失败只记录诊断，不中断运行。读取历史时优先使用实时数据库记录，镜像文件补充仅存在于目录中的运行；`readRunAnywhere` 遍历已知工作区并核验外部清单、工作区 ID、文件 ID 与快照中的工作区 ID。
 
 ## 开发备注
 

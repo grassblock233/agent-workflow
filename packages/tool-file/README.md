@@ -7,7 +7,7 @@ kind: "package-reference"
 
 ## 概述
 
-本包为 Agent 和独立工作流节点提供文本读取、路径查找、内容搜索、完整写入和上下文补丁。所有操作都检查实际路径。[工具执行器](../tool/README.md)控制本次派发与审批，[Core](../core/README.md)注入工作区权限和共享写入协调器。目录限制不适用于[本机 Shell](../tool-shell/README.md)。
+本包为 Agent 和独立工作流节点提供文本读取、路径查找、内容搜索、完整写入和上下文补丁。所有操作都检查实际路径。[工具执行器](../tool/README.md)控制本次派发与审批，[Runtime](../runtime/README.md)核对工作区权限并传入 [Core](../core/README.md) 创建的共享写入协调器。目录限制不适用于[本机 Shell](../tool-shell/README.md)。
 
 ## 目录
 

@@ -150,7 +150,7 @@ sequenceDiagram
 <a id="further-exploration"></a>
 ## 进一步探索
 
-- [Core](../core/README.md)维护检查点兼容性、重启扫描、答复资格、历史补证和受审交付。
+- [Core](../core/README.md)维护检查点兼容性、重启扫描、答复资格、历史补证。[Delivery](../delivery/README.md) 负责受审交付。
 - [Agent](../agent-node/README.md)管理实例、调用与批次。[上下文](../context/README.md)维护生效摘要和注入进度。
 - [业务模块](../workflow-modules/README.md)区分编排版本、任务工作树与交付证据。[日志包](../log/README.md)独立处理诊断文件。
 

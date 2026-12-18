@@ -2,19 +2,19 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { deepseek } from '@weave/llm-api';
 import type * as Contracts from '@weave/contracts';
-import type * as Legacy from '../src/public';
-import { PROJECT_FORMAT, LOCAL_FORMAT, RESOURCE_FORMAT, RUN_FORMAT } from '../src/index';
-import * as legacyPublic from '../src/public';
+import type * as Legacy from '@weave/core/public';
+import { PROJECT_FORMAT, LOCAL_FORMAT, RESOURCE_FORMAT, RUN_FORMAT } from '@weave/core';
+import * as legacyPublic from '@weave/core/public';
 import { toolLibrary, promptPreview, builtins } from '@weave/runtime';
 
 type Assert<T extends true> = T;
 type Extends<A, B> = [A] extends [B] ? true : false;
 type Equal<A, B> = Extends<A, B> extends true ? Extends<B, A> : false;
 
-type _ToolLibraryForward = Assert<Extends<Legacy.ToolLibrary, Contracts.ToolLibrary>>;
-type _ToolLibraryBack = Assert<Extends<Contracts.ToolLibrary, Legacy.ToolLibrary>>;
-type _PromptPreviewForward = Assert<Extends<Legacy.PromptPreview, Contracts.PromptPreview>>;
-type _PromptPreviewBack = Assert<Extends<Contracts.PromptPreview, Legacy.PromptPreview>>;
+type _ToolLibrary = Assert<Equal<Legacy.ToolLibrary, Contracts.ToolLibrary>>;
+type _PromptPreview = Assert<Equal<Legacy.PromptPreview, Contracts.PromptPreview>>;
+type _Rerun = Assert<Equal<Legacy.RerunPreview, Contracts.RerunPreview>>;
+type _Interaction = Assert<Equal<Legacy.Interaction, Contracts.Interaction>>;
 type _Summary = Assert<Equal<Legacy.Summary, Contracts.Summary>>;
 type _Snapshot = Assert<Equal<Legacy.Snapshot, Contracts.Snapshot>>;
 type _ProjectInfo = Assert<Equal<Legacy.ProjectInfo, Contracts.ProjectInfo>>;
@@ -27,10 +27,8 @@ type _Agent = Assert<Equal<Legacy.AgentDefinition, Contracts.AgentDefinition>>;
 
 const model = deepseek('fixture', 128000, 8000);
 
-test('工具库与提示词预览的显式契约与实现双向一致', () => {
+test('工具目录的分组与默认工具完整，提示词预览包含所选工具', () => {
   const library: Contracts.ToolLibrary = toolLibrary();
-  const legacy: Legacy.ToolLibrary = library;
-  assert.equal(legacy, library);
   assert.deepEqual(Object.keys(library).sort(), ['basePrompt', 'groups', 'tools']);
   assert.ok(library.basePrompt.length > 0);
   assert.ok(library.groups.length > 0);
@@ -55,8 +53,6 @@ test('工具库与提示词预览的显式契约与实现双向一致', () => {
     definition,
     model,
   }));
-  const legacyPreview: Legacy.PromptPreview = preview;
-  assert.equal(legacyPreview, preview);
   assert.deepEqual(Object.keys(preview).sort(), ['environment', 'sections', 'system', 'tools', 'warnings']);
   assert.equal(preview.tools[0].name, 'read_file');
   assert.ok(preview.system.includes('请阅读后回答。'));
@@ -92,6 +88,8 @@ test('原入口保留格式常量的值导出', () => {
   assert.equal(RESOURCE_FORMAT, 'weave.resource/1');
   assert.equal(RUN_FORMAT, 'weave.run/1');
   assert.equal(LOCAL_FORMAT, 'weave.local/1');
-  assert.equal((legacyPublic as Record<string, unknown>).PROJECT_FORMAT, PROJECT_FORMAT);
-  assert.equal((legacyPublic as Record<string, unknown>).LOCAL_FORMAT, LOCAL_FORMAT);
+  assert.equal(legacyPublic.PROJECT_FORMAT, PROJECT_FORMAT);
+  assert.equal(legacyPublic.LOCAL_FORMAT, LOCAL_FORMAT);
+  assert.equal(legacyPublic.RESOURCE_FORMAT, RESOURCE_FORMAT);
+  assert.equal(legacyPublic.RUN_FORMAT, RUN_FORMAT);
 });

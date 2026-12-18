@@ -32,15 +32,18 @@ try {
 }
 ```
 
-`createHttp(service)` 只创建应用和路由，不监听端口。完整的监听、Vite 与关闭顺序见 [Server 入口](../../apps/server/src/index.ts)。服务端需求以下场景时使用本包；只创建、恢复、执行和关闭 `Service` 不需要 Express。
+`createHttp(service)` 只创建应用和路由，不监听端口。完整的监听、Vite 与关闭顺序见 [Server 入口](../../apps/server/src/index.ts)。只创建、恢复、执行和关闭 `Service` 不需要 Express。
 
 ## 本机 API
 
-前缀 `/api/v1`。先访问 `GET /session` 获得 HttpOnly 会话 Cookie 和 CSRF 值。变更携带 `X-Weave-CSRF`、`Idempotency-Key` 和 JSON 正文。已有目标带 `expectedVersion`。同键重送需保持原载荷。版本冲突为 409。服务只允许本机来源，不应向公共网络代理。请求体上限为 4 MB。
+前缀 `/api/v1`。先访问 `GET /session` 获得 HttpOnly 会话 Cookie 和 CSRF 值。非 GET 请求携带 `X-Weave-CSRF`。各类命令的幂等键要求和版本来源见[身份与版本](../../docs/backend/api.md#1-身份与版本)。版本冲突为 409。服务只允许本机来源，不应向公共网络代理。请求体上限为 4 MB。
 
 | 接口 | 约定 |
 | --- | --- |
-| `GET /node-types` | 返回节点种类、工具定义、模块表单、端口和条件运算符 |
+| `GET /tool-library` | 基础提示词、工具分组和工具定义 |
+| `GET /node-types` | 返回节点种类、默认工具名、模块表单、端口和条件运算符 |
+| `GET /specs`、`GET /specs/:id`、`POST /specs/import` | 列出设计规格、按版本读取或导入 |
+| `GET /artifacts`、`POST /artifacts/:id/retry` | 查看导出记录、重试或处理冲突 |
 | `GET /directories` | 浏览本机目录。选择目录后另行绑定工作区 |
 | `GET /providers`、`/models`、`/workspaces`、`/agent-templates`、`/workflows` | 列当前目录，追加 ID 和可选 version 查指定版本 |
 | `POST /{集合}`、`DELETE /{集合}/:id` | 发布 `{value,id?,expectedVersion?}` 或写入删除标记 |
@@ -55,7 +58,7 @@ try {
 | `PUT /interactions/:id/draft`、`POST /interactions/:id/answer` | 普通问答用 answers，Shell 审批用 decision |
 | `GET /runs/:id/operations/:op`、`POST /runs/:id/operations/:op/reconcile` | 查效果和补证。不会重新执行原命令 |
 
-旧版命令由 HTTP 构造 `subject`、`command`、`target`、请求键与原始载荷，交给 Core 查询回执、执行事务、绑定 owner 并在提交后调度。`POST runs` 还支持在事务外进行只读 Git 补证探测，原回执仍然优先。
+旧版命令由 HTTP 传入 `command`、`target`、请求键与原始载荷。Core 使用 `subject: local` 查询回执、执行事务、绑定 owner 并在提交后调度。`POST /runs/:id/operations/:op/reconcile` 在事务外进行只读 Git 补证探测，原回执仍然优先。
 
 SSE 初次使用 `after`，重连优先 `Last-Event-ID`。持久事件有连续序号，`stream.delta`、`stream.gap`、`artifact.changed`、`workspace.policy` 和 `delivery.changed` 不更新游标。断线重连时要主动查询这些状态。游标越过持久事件高水位时收到 `snapshot.required`。慢连接的处理见[事件补读与背压](#事件补读与背压)。
 
@@ -140,7 +143,7 @@ sequenceDiagram
 
 ## 工程与仓库路由
 
-工程路由挂载在旧版命令路由之前，请求会话、CSRF、幂等键与错误格式沿用[本机 API](#本机-api)。工程业务规则与资源版本由 [Core 工程层](../core/README.md#工程目录与工程-api)维护，路径与请求形状如下：
+工程路由挂载在旧版命令路由之前，会话、CSRF 与错误格式沿用[本机 API](#本机-api)。工程资源由 [Projects](../projects/README.md) 管理，运行启动与历史查询由 [Core](../core/README.md#工程目录与工程-api) 协调：
 
 | 接口 | 约定 |
 | --- | --- |
@@ -151,6 +154,7 @@ sequenceDiagram
 | `GET /projects/:id/move-preview`、`POST /projects/:id/move` | 目录迁移预览与执行 |
 | `GET/POST /projects/:id/workflows`、`GET/PUT/DELETE /projects/:id/workflows/:id` | 当前工作流与布局 |
 | `GET /projects/:id/workflows/:id/form` | 运行表单字段，包含入口端口与公开输入节点 |
+| `POST /projects/:id/prompt-preview` | 预览角色提示词、可用工具、环境和授权提示 |
 | `POST /projects/:id/validate` | 整图校验；保存时由服务端做 draft 校验；传 `workflowId` 且 `mode:'run'` 时检查调用环 |
 | `GET/POST/PUT/DELETE /projects/:id/agents[/:id]` | 工程角色定义与版本 |
 | `GET/POST/PUT/DELETE /projects/:id/modules[/:id]` | 工程模块图与版本；新模块需要包含入口/出口的有效图，公开端口由 `endpoints` 推导 |
@@ -164,7 +168,7 @@ sequenceDiagram
 | `POST /projects/:id/runs/:runId/save-module` | 把根图或带子帧的节点槽当前图另存为工程模块，原工作流不变 |
 | `POST /projects/:id/runs/:runId/rerun-preview`、`POST .../rerun` | 局部重跑或单节点试跑的预览与执行；新运行带 `rerunOf` 来源，原运行不变 |
 
-仓库路由提供 `GET/POST /workspaces/:id/git` 与 `/runs/:id/delivery` 下的概览、文件列表、单文件、差异、下载、预览和应用。确认参数、下载名称、内容类型与预览安全头由本包决定；受审内容读取、Git 命令与结果核验由 Core 的仓库与交付模块提供。文件与差异直接来自 Git 对象，HTML 预览带沙箱 Content-Security-Policy。
+仓库路由提供 `GET/POST /workspaces/:id/git` 与 `/runs/:id/delivery` 下的概览、文件列表、单文件、差异、下载、预览和应用。确认参数、下载名称、内容类型与预览安全头由本包决定；受审内容读取、Git 命令与结果核验由 [Delivery](../delivery/README.md) 提供。文件与差异直接来自 Git 对象，HTML 预览带沙箱 Content-Security-Policy。
 
 ## 开发备注
 

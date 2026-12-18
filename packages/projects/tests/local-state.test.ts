@@ -338,12 +338,7 @@ test('本机状态与工程文件分开存放', (t) => {
 
   assert.deepEqual(readdirSync(projectPath), ['.weave']);
   assert.deepEqual(readdirSync(join(projectPath, '.weave')), ['project.json']);
-  assert.equal(existsSync(join(projectPath, 'recent.json')), false);
-  assert.equal(existsSync(join(projectPath, 'credentials.json')), false);
-  assert.equal(existsSync(join(projectPath, '.weave', 'recent.json')), false);
-  assert.equal(existsSync(join(projectPath, '.weave', 'credentials.json')), false);
   assert.deepEqual(readdirSync(stateDir).sort(), ['credentials.json', 'recent.json']);
-  assert.equal(existsSync(join(stateDir, '.weave')), false);
   assert.equal(
     readFileSync(join(projectPath, '.weave', 'project.json'), 'utf8').includes('project-independent-key'),
     false,
