@@ -10,7 +10,7 @@ import {
   type Node,
 } from '@weave/workflow';
 import { handlers } from '../src/handlers';
-import type { Catalog } from '../src/public';
+import type { Catalog } from '@weave/contracts';
 
 const catalog = {
   providers: [],

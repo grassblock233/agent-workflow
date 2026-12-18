@@ -12,7 +12,7 @@ Status: implemented
 
 - 端口仍以类型字符串保存；类型集合增加 `File`、`Directory`、`Model`、`Tool`、`Agent`、`Context`、`Subgraph` 和 `GitWorktree`，旧的 `String`、`Number`、`Boolean`、`JSON` 及业务规格类型保留。`NodeType.portInfo` 可以补充端口说明；普通数据输入默认一个来源，输出可以分发。
 - 执行信号、数据与反馈继续使用控制边、数据边和反馈边。`when` 只来自条件节点，`case` 只来自分支节点的出口名；反馈边可带独立迭代上限，未写时沿用运行级上限。引擎按分支出口跳过未命中节点，合并不等待被跳过的分支。
-- 基础节点处理器位于 `packages/core/src/base-nodes.ts`：用户输入、文件、目录、文本、模板、结果展示、文本拼接、JSON 提取、条件、分支、合并、等待、循环、提问、人工确认和注释。文本模板按 `{{name}}`/`{{name?}}` 生成输入端口；结果展示收集文本或 JSON；分支输出命中名称与回退名称；提问和人工确认通过现有交互队列等待，重启后只消费一次答复。
+- 基础节点处理器位于 `packages/runtime/src/base-nodes.ts`：用户输入、文件、目录、文本、模板、结果展示、文本拼接、JSON 提取、条件、分支、合并、等待、循环、提问、人工确认和注释。文本模板按 `{{name}}`/`{{name?}}` 生成输入端口；结果展示收集文本或 JSON；分支输出命中名称与回退名称；提问和人工确认通过现有交互队列等待，重启后只消费一次答复。
 - 顶层公开输入由根图中的 `start` 端口和 `input`/`file`/`directory` 节点汇总。`runInputs` 计算表单字段，同名字段用节点标识消歧；`prepareRun` 校验本次值并注入运行图副本中的输入节点，原图和保存的默认值不变；`startInputs` 保存表单实际值。`applyAttachments` 解析文件/目录输入并核对存在性、类型、读取权限与工作区授权，把核对后的真实路径写回运行副本。
 - 节点配置可用 `constants` 提供端口常量，连线值覆盖常量。草稿模式跳过必填输入和可达性检查，运行前递归执行严格校验；保存工程工作流使用 draft，点击“校验”和启动运行使用严格校验。修改端口后若会使已有连线失效，编辑器先列出受影响连线并阻止应用。
 - 节点与连线工具栏由画布渲染：节点提供编辑、复制、禁用、删除，连线提供编辑、改接、插入中转节点、断开。工具栏在节点或连线靠近画布边缘时改换位置；从输出端口拖到空白处列出兼容节点并一次创建节点与连线。`disabled` 节点在校验和调度时跳过，不要求补齐必填输入。
@@ -33,4 +33,4 @@ Status: implemented
 
 ## Testing
 
-[图引擎测试](../../../../packages/workflow/tests/base-nodes.test.ts)覆盖常量、分支、跳过、反馈上限、禁用和端口类型；[输入测试](../../../../packages/workflow/tests/inputs.test.ts)覆盖同名消歧、默认值、类型拒绝和注入运行；[处理器测试](../../../../packages/core/tests/base-nodes.test.ts)覆盖模板、拼接、JSON 提取、合并和非法配置；[集成测试](../../../../tests/integration/base-flow.test.ts)覆盖两次运行、草稿保存、文件附件授权、提问与确认重启；[浏览器工作台用例](../../../../tests/e2e/studio.mjs)覆盖节点/连线工具栏、拖线兼容节点和两次运行。
+[图引擎测试](../../../../packages/workflow/tests/base-nodes.test.ts)覆盖常量、分支、跳过、反馈上限、禁用和端口类型；[输入测试](../../../../packages/workflow/tests/inputs.test.ts)覆盖同名消歧、默认值、类型拒绝和注入运行；[处理器测试](../../../../packages/runtime/tests/base-nodes.test.ts)覆盖模板、拼接、JSON 提取、合并和非法配置；[集成测试](../../../../tests/integration/base-flow.test.ts)覆盖两次运行、草稿保存、文件附件授权、提问与确认重启；[浏览器工作台用例](../../../../tests/e2e/studio.mjs)覆盖节点/连线工具栏、拖线兼容节点和两次运行。

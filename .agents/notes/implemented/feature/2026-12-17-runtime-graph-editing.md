@@ -14,7 +14,7 @@ Status: implemented
 - 操作按“移除节点（连同关联边）→ 更新节点配置/标签 → 增加节点 → 删除边 → 增加边”的顺序应用到克隆图；节点配置为整体替换，标签传 `null` 删除；删除边按完整边对象匹配。`start`/`end` 等端点节点不允许增删改，端口与环由引擎校验。
 - 全部操作应用到候选图后执行一次 run 模式的 `validate`（含处理器校验、端口类型、重复来源、环和可达性）；校验失败直接抛错，原图与槽位不变。校验通过后才替换 `frame.graph`，为新增节点建立 `fresh` 槽位，删除被移除节点的槽位；已完成槽位保持不动，因此不会重放。
 - 每次成功编辑记录 `GraphEditRecord`：时间、编辑者角色名、执行编辑的节点槽 ID、可选原因、前后节点/边数量，以及新增/修改/删除节点的摘要与前后配置、增删的完整边。记录追加到 `frame.edits`，`PublicFrame.edits` 与运行交付都包含它，轨迹追加 `graph.edit` 事件。
-- [Core 运行时](../../../../packages/core/src/runtime.ts)只在 Agent 声明 `graphEdit` 且本调用没有被显式关闭图工具时绑定 `read_graph` 与 `edit_graph`。绑定前由宿主做能力检查：新增或修改 `module`、`call`、`subgraph` 节点被拒绝；新增或修改 `tool`/`agent` 节点涉及写入与 Shell 工具时，工具必须是编辑者自身已具备的；`agent` 节点配置不得新授予 `agentManage` 或 `graphEdit`；端点节点禁止增删改。检查失败以 `ENDPOINT_NODE_FORBIDDEN`、`NODE_EDIT_FORBIDDEN` 或 `CAPABILITY_ESCALATION` 返回，校验失败从错误信息提取 `CYCLE`、`INVALID_PORT` 等代码并保留完整消息。
+- [Runtime](../../../../packages/runtime/src/runtime.ts)只在 Agent 声明 `graphEdit` 且本调用没有被显式关闭图工具时绑定 `read_graph` 与 `edit_graph`。绑定前由宿主做能力检查：新增或修改 `module`、`call`、`subgraph` 节点被拒绝；新增或修改 `tool`/`agent` 节点涉及写入与 Shell 工具时，工具必须是编辑者自身已具备的；`agent` 节点配置不得新授予 `agentManage` 或 `graphEdit`；端点节点禁止增删改。检查失败以 `ENDPOINT_NODE_FORBIDDEN`、`NODE_EDIT_FORBIDDEN` 或 `CAPABILITY_ESCALATION` 返回，校验失败从错误信息提取 `CYCLE`、`INVALID_PORT` 等代码并保留完整消息。
 - `read_graph` 返回当前子图的图、可编辑节点与正在执行的节点。`edit_graph` 的工具参数是上述操作批次，失败时返回错误码与消息，模型可修正后重试。
 - 另存模块：`POST /projects/:id/runs/:runId/save-module`，请求体 `{name, description?, nodeInvocationId?}`；`nodeInvocationId` 定位运行中带 `child` 子帧的节点槽并保存该子帧当前图，省略时保存根图。保存复用工程模块创建（新模块必须有恰好一个入口和至少一个出口、整图通过 draft 校验），只新增模块资源，不修改原工作流或模板。响应为新建的 `Resource<ProjectModule>`。
 - 客户端运行详情展示根图与带子帧的节点槽、图变更历史，并为每帧提供“另存为模块”表单；另存成功后刷新工程模块库。

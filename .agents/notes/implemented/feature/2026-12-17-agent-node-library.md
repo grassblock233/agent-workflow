@@ -33,4 +33,4 @@ Status: implemented
 
 ## Testing
 
-[角色引擎测试](../../../../packages/agent-node/tests/outputs.test.ts)覆盖端口、校验、`finish_task` 命名输出、缺项重试和能力限制；[核心角色测试](../../../../packages/core/tests/agent.test.ts)覆盖任务拼装与工程角色字段；[运行集成](../../../../tests/integration/agent-run.test.ts)覆盖动态端口、任务拼装、命名输出映射与缺项定位；[客户端测试](../../../../packages/client/tests/agent.test.ts)覆盖端口推导、工具组与表单转换；[浏览器角色库用例](../../../../tests/e2e/agent.ts)覆盖复制/编辑/重开，以及 `text` 与 `verdict` 分别连线到结果节点。
+[角色引擎测试](../../../../packages/agent-node/tests/outputs.test.ts)覆盖端口、校验、`finish_task` 命名输出、缺项重试和能力限制；[任务拼装测试](../../../../packages/runtime/tests/agent-helpers.test.ts)与[工程角色测试](../../../../packages/core/tests/agent.test.ts)覆盖任务文本、端口驱动与工程角色字段；[运行集成](../../../../tests/integration/agent-run.test.ts)覆盖动态端口、任务拼装、命名输出映射与缺项定位；[客户端测试](../../../../packages/client/tests/agent.test.ts)覆盖端口推导、工具组与表单转换；[浏览器角色库用例](../../../../tests/e2e/agent.ts)覆盖复制/编辑/重开，以及 `text` 与 `verdict` 分别连线到结果节点。

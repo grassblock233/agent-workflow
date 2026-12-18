@@ -14,7 +14,7 @@ import {
   kinds,
   endpoints,
 } from '@weave/workflow';
-import type { Catalog, NodeType } from './public';
+import type { Catalog, NodeType } from '@weave/contracts';
 import { definition, modelFor, type Runtime } from './runtime';
 import { builtins } from './catalog';
 import { baseHandler } from './base-nodes';

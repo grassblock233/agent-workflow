@@ -26,4 +26,4 @@ Status: implemented
 
 ## Testing
 
-[工作流](../../../../packages/workflow/tests/memory.test.ts)覆盖授权端点、重复名称和业务输入隔离。[容量测试](../../../../packages/core/tests/memory.test.ts)覆盖码点和多次淘汰。[运行集成](../../../../tests/integration/memory-pools.test.ts)捕获请求的实际工具和环境，覆盖等待重启、权限、脱敏和新运行。[浏览器工作台](../../../../tests/e2e/studio.mjs)覆盖从节点库添加、打开弹窗、修改容量与取消。
+[工作流](../../../../packages/workflow/tests/memory.test.ts)覆盖授权端点、重复名称和业务输入隔离。[容量测试](../../../../packages/runtime/tests/memory.test.ts)覆盖码点和多次淘汰。[运行集成](../../../../tests/integration/memory-pools.test.ts)捕获请求的实际工具和环境，覆盖等待重启、权限、脱敏和新运行。[浏览器工作台](../../../../tests/e2e/studio.mjs)覆盖从节点库添加、打开弹窗、修改容量与取消。

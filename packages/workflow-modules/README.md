@@ -64,7 +64,7 @@ await service.close();
 
 ### 动态 Agent 执行
 
-[Agent 执行模块](src/agent-execution/index.ts)在编排阶段以 `module:<节点槽 ID>` 作用域运行编排 Agent，通过 `deliver_task_document` 与 `deliver_execution_plan` 收集任务文档、总结和可执行子图；模块校验子图后生成执行前预览，经 `execution_preview` 交互确认再展开执行帧。成员管理工具由运行时按 `agentManage` 绑定到当前帧或模块作用域，图编辑工具按 `graphEdit` 绑定到当前子图；管理限制、嵌套深度、模型与工具约束由 [Core 运行时](../core/README.md#成员管理动态执行与图编辑)实现。子帧完成后交付任务文档、总结、最终图、出口结果、成员视图、全部作用域与图变更记录；`GET/POST` 运行接口之外，`POST /projects/:id/runs/:runId/save-module` 可把根图或节点槽子帧另存为工程模块。详见[Agent 执行说明](docs/agent-execution.md)。
+[Agent 执行模块](src/agent-execution/index.ts)在编排阶段以 `module:<节点槽 ID>` 作用域运行编排 Agent，通过 `deliver_task_document` 与 `deliver_execution_plan` 收集任务文档、总结和可执行子图；模块校验子图后生成执行前预览，经 `execution_preview` 交互确认再展开执行帧。成员管理工具由运行时按 `agentManage` 绑定到当前帧或模块作用域，图编辑工具按 `graphEdit` 绑定到当前子图；管理限制、嵌套深度、模型与工具约束由 [Runtime](../runtime/README.md)实现。子帧完成后交付任务文档、总结、最终图、出口结果、成员视图、全部作用域与图变更记录；`GET/POST` 运行接口之外，`POST /projects/:id/runs/:runId/save-module` 可把根图或节点槽子帧另存为工程模块。详见[Agent 执行说明](docs/agent-execution.md)。
 
 ### 需求和设计
 

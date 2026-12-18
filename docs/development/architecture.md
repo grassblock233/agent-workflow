@@ -6,7 +6,7 @@
 
 [Web](../../apps/web/README.md) 挂载工作台。[Server](../../apps/server/README.md) 在回环地址提供页面和 API。浏览器可以在任务执行期间关闭，运行服务负责调度与恢复。
 
-工作流引擎按连线调度节点。主持人点名、审查退回等流程由 `workflow-modules` 管理，模块和普通节点共用同一套 Agent 运行机制。群聊复用主持式讨论；动态执行由编排 Agent 组建成员并交付可执行子图，运行中的成员管理与图编辑由 Core 绑定到普通 Agent 的工具完成。
+工作流引擎按连线调度节点。主持人点名、审查退回等流程由 `workflow-modules` 管理，模块和普通节点共用同一套 Agent 运行机制。群聊复用主持式讨论；动态执行由编排 Agent 组建成员并交付可执行子图，运行中的成员管理与图编辑由 Runtime 绑定到普通 Agent 的工具完成。
 
 ```mermaid
 flowchart TD
@@ -14,14 +14,16 @@ flowchart TD
     H -->|SSE 进度| UI
     H -->|命令与查询| Core["core · 应用服务"]
     Core -->|已提交事件| H
+    Core -->|组装执行环境| R["runtime · 节点执行环境"]
     Core --> W["workflow · 图调度"]
     Core --> D["dao · 运行存储"]
     Core --> Log["log · 轨迹与诊断"]
     D --> DB[(SQLite)]
     W -.->|保存检查点| D
-    W --> M["workflow-modules · 复杂流程"]
-    W --> A["agent-node · Agent 循环"]
-    W -->|独立工具节点| T["tool · 工具执行器"]
+    W -.->|调用已注册处理器| R
+    R --> M["workflow-modules · 复杂流程"]
+    R --> A["agent-node · Agent 循环"]
+    R -->|独立工具节点| T["tool · 工具执行器"]
     M --> A
     M --> T
     A --> C["context · 实例上下文"]
@@ -34,7 +36,7 @@ flowchart TD
     T -.-> R["角色管理（按需注入）"]
     classDef main fill:#edf2ff,stroke:#88a7ef,color:#203659
     classDef store fill:#f3edff,stroke:#aa8ce8,color:#49306e
-    class Core,W,M,A,T main
+    class Core,R,W,M,A,T main
     class D,DB,C store
 ```
 
@@ -88,15 +90,16 @@ flowchart TD
 
 ## 4. 包分工与源码依赖
 
-工程使用 TypeScript 严格模式、ESM 和 npm workspaces，两个应用与十八个私有包共用根锁文件。§1 的箭头表示运行时调用。跨包从公开入口导入。Web 只引用 Client，Server 引用 Core 与 HTTP。公共请求、响应和视图类型由 Contracts 统一声明，[包边界测试](../../tests/integration/package-boundaries.test.ts)按源码解析公开入口与依赖方向。
+工程使用 TypeScript 严格模式、ESM 和 npm workspaces，两个应用与十九个私有包共用根锁文件。§1 的箭头表示运行时调用。跨包从公开入口导入。Web 只引用 Client，Server 引用 Core 与 HTTP。公共请求、响应和视图类型由 Contracts 统一声明，[包边界测试](../../tests/integration/package-boundaries.test.ts)按源码解析公开入口与依赖方向。
 
 | 包 | 维护的能力 | 可引用的项目包 |
 | --- | --- | --- |
 | [client](../../packages/client/README.md) | 欢迎页、工程外壳、画布、群聊、审批和交付 | 以 `import type` 引用 `@weave/contracts`，从 `@weave/workflow/graph` 复用纯图校验 |
 | [contracts](../../packages/contracts/README.md) | 客户端、Core 与拆出包共用的公开请求、响应和视图类型 | 只引用 workflow、agent-node、system-prompt、tool、llm-api 的类型 |
-| [core](../../packages/core/README.md) | 资源绑定、事件源、运行快照、调度、成员管理作用域与宿主适配器 | 下列包中的运行组件（含 tool-agent-manage） |
+| [core](../../packages/core/README.md) | 应用服务、工程与运行协调、事务调度、宿主适配器与事件源 | projects、runtime、dao、workflow、workflow-modules、contracts、agent-node、tool、tool-file、llm-api、log |
 | [http](../../packages/http/README.md) | Express 应用、会话与来源校验、REST 路由、SSE 编码与背压 | core 与 express |
 | [projects](../../packages/projects/README.md) | 工程生命周期、目录迁移、`.weave/` 资源与运行镜像、资源库、模板与本机状态 | contracts、dao、workflow、agent-node |
+| [runtime](../../packages/runtime/README.md) | 节点处理器注册与执行、Agent 调用宿主、成员与记忆池、图编辑、运行投影 | contracts、workflow、workflow-modules、agent-node、system-prompt、tool 与工具包、llm-api、log |
 | [workflow](../../packages/workflow/README.md) | 图定义、依赖、节点执行与存储接口 | 无 |
 | [workflow-modules](../../packages/workflow-modules/README.md) | 主持讨论、群聊、规格、任务计划、动态 Agent 执行和 Git 工作树 | workflow、agent-node、tool、tool-file |
 | [agent-node](../../packages/agent-node/README.md) | 实例、调用与模型步骤 | context、llm-api、system-prompt、tool |
@@ -111,7 +114,7 @@ flowchart TD
 | [dao](../../packages/dao/README.md) | SQLite 事务、回执和检查点 | 无 |
 | [log](../../packages/log/README.md) | 轨迹、脱敏与诊断 | 无 |
 
-通用工具包定义调用与等待。具体工具通过工厂接收宿主能力。议题、任务草稿等操作依赖业务状态，由所属模块提供。讨论主持人使用模块内的 `create_participant`，默认工具目录不挂载角色管理包；声明 `agentManage` 的 Agent 在正式运行的成员管理作用域内由 Core 绑定 `agentTeam`，声明 `graphEdit` 的 Agent 绑定图编辑工具。
+通用工具包定义调用与等待。具体工具通过工厂接收宿主能力。议题、任务草稿等操作依赖业务状态，由所属模块提供。讨论主持人使用模块内的 `create_participant`，默认工具目录不挂载角色管理包；声明 `agentManage` 的 Agent 在正式运行的成员管理作用域内由 Runtime 绑定 `agentTeam`，声明 `graphEdit` 的 Agent 绑定图编辑工具。
 
 ## 5. 跨包问题从哪里查
 

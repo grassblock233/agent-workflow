@@ -5,8 +5,7 @@ import type * as Contracts from '@weave/contracts';
 import type * as Legacy from '../src/public';
 import { PROJECT_FORMAT, LOCAL_FORMAT, RESOURCE_FORMAT, RUN_FORMAT } from '../src/index';
 import * as legacyPublic from '../src/public';
-import { toolLibrary, promptPreview } from '../src/tool-library';
-import { builtins } from '../src/catalog';
+import { toolLibrary, promptPreview, builtins } from '@weave/runtime';
 
 type Assert<T extends true> = T;
 type Extends<A, B> = [A] extends [B] ? true : false;

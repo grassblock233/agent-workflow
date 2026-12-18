@@ -12,7 +12,7 @@ Status: implemented
 
 `AgentDefinition` 的 `agentManage` 与 `graphEdit` 是两项独立授权。运行时只在 Agent 运行于成员管理作用域或图编辑作用域时绑定对应工具；普通 Agent 的定义和端口不受影响。
 
-- 成员管理工具由 [@weave/tool-agent-manage](../../../../packages/tool-agent-manage/src/index.ts) 的 `agentTeam` 提供：`list_agents`、`create_agent`、`assign_agent`、`collect_agent`、`stop_agent`、`remove_agent`。授权、上限与生命周期由 [Core 运行时](../../../../packages/core/src/runtime.ts)实现。
+- 成员管理工具由 [@weave/tool-agent-manage](../../../../packages/tool-agent-manage/src/index.ts) 的 `agentTeam` 提供：`list_agents`、`create_agent`、`assign_agent`、`collect_agent`、`stop_agent`、`remove_agent`。授权、上限与生命周期由 [Runtime](../../../../packages/runtime/src/runtime.ts)实现。
 - 作用域键：根帧和普通子帧使用 `frameId`；模块编排使用 `module:<slotId>`；成员嵌套管理使用 `<parentScope>#<memberId>`。嵌套作用域的 owner 是成员实例，深度逐层减一，成员 ID 使用 Job 级递增序号 `M<n>`，在不同作用域中全局唯一。
 - 帧策略 `FramePolicy` 由 `expand` 结果携带并随父帧继承；`agent-execution` 模块从表单得到 `{members, depth, templates, models}` 并传给执行帧。默认值：成员上限 8、嵌套深度 0、模板为全部工程角色、模型为管理者模型。
 - `create_agent` 先检查模板白名单、成员上限、模型与工具：成员模型默认只能是管理者当前模型，可在帧策略中放开；成员工具受工程 grants 约束，写入与 Shell 工具必须也是管理者自身已具备的工具，临时角色固定为只读工具；模板带 `agentManage` 或 `graphEdit` 时要求嵌套深度至少 1，`graphEdit` 还要求管理者自身具备该能力。对应错误码为 `MEMBER_LIMIT`、`TEMPLATE_FORBIDDEN`、`MODEL_FORBIDDEN`、`TOOL_FORBIDDEN`（详情区分 `BEYOND_MANAGER` 与 `PROJECT_GRANT`）、`NESTED_MANAGE_DISABLED` 与 `CAPABILITY_ESCALATION`。

@@ -59,14 +59,15 @@ import type {
   Catalog,
   Interaction,
   Operation,
+  Provider,
+  Snapshot,
   Workspace,
   Workflow,
   Trace,
   ShellPolicy,
   RerunOrigin,
-} from './public';
-import { Library, item, resolveModel, builtins } from './catalog';
-import type { Events } from './events';
+} from '@weave/contracts';
+import { item, resolveModel, builtins } from './catalog';
 import { graphEditingTools } from './graph-tools';
 import { memoryEnvironment, memoryGrants } from './memory/authorization';
 import { memoryTools, type MemoryState } from './memory/tools';
@@ -90,15 +91,22 @@ export type Job = MemoryState & {
   title: string;
   startInputs?: Values;
   shellPolicy?: ShellPolicy;
-  handoff?: import('./public').Snapshot['handoff'];
+  handoff?: Snapshot['handoff'];
   cleanup?: string[];
   teams?: Record<string, TeamState>;
   teamSerial?: number;
   rerunOf?: RerunOrigin;
 };
+export type RuntimeLibrary = {
+  secrets(): string[];
+  workspace(id: string): { value: Workspace };
+  provider(id: string): { value: Provider };
+  credential(id: string, provider: Provider): string | undefined;
+};
+export type RuntimeNotice = { runId: string; type: 'stream.delta'; payload: unknown };
 export type Config = {
-  library: Library;
-  events: Events;
+  library: RuntimeLibrary;
+  notify: (notice: RuntimeNotice) => void;
   client?: (model: Model) => Client;
   limit: Limiter;
   shutdown: AbortSignal;
@@ -329,7 +337,7 @@ export class Runtime {
     return getWorkspace(this.job);
   }
   current() {
-    const w = this.config.library.current('workspaces', this.job.workspaceId).value;
+    const w = this.config.library.workspace(this.job.workspaceId).value;
     if (w.path !== this.ws.path || realpathSync(w.path) !== w.path) throw Error('WORKSPACE_REVOKED');
     return w;
   }
@@ -880,7 +888,7 @@ export class Runtime {
     validateModel(m);
     const id = m.credential!;
     const provider = item(this.job.catalog, 'providers', id).value;
-    const current = this.config.library.current('providers', id).value;
+    const current = this.config.library.provider(id).value;
     if (current.baseURL !== provider.baseURL || current.protocol !== provider.protocol)
       throw Error('PROVIDER_REVOKED');
     if (!this.config.client && !this.config.library.credential(id, provider))
@@ -1054,7 +1062,7 @@ export class Runtime {
       paused: ctx.paused,
       policy: (call) => this.policy(call.name),
       emit: (payload) =>
-        this.config.events.publish({
+        this.config.notify({
           runId: this.job.run.id,
           type: 'stream.delta',
           payload: filter.clean({ invocationId, payload }),

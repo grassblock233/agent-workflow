@@ -2,7 +2,7 @@ import { terminal, frames, slots, memoryConfig, type Frame, type Slot } from '@w
 import { emptyPool } from './memory/pool';
 import { usage } from '@weave/log';
 import { getWorkspace, type Job } from './runtime';
-import type { Operation, PublicFrame, PublicSlot, Summary, Snapshot, Trace } from './public';
+import type { Operation, PublicFrame, PublicSlot, Summary, Snapshot, Trace } from '@weave/contracts';
 export function graph(f: Frame): PublicFrame {
   const project = (s: Slot): PublicSlot => ({
     node: s.node,

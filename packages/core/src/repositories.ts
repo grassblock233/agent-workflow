@@ -3,8 +3,7 @@ import { realpathSync } from 'node:fs';
 import { Conflict, type Command } from '@weave/dao';
 import { ancestor, common, git, gitBytes, head, type Base } from '@weave/workflow-modules/task-execution';
 import type { Library } from './catalog';
-import { reviewedDelivery } from './projection';
-import type { Job } from './runtime';
+import { reviewedDelivery, type Job } from '@weave/runtime/host';
 import { fileChanges, fileText, reviewedDiff, reviewedFile, tree } from './repository-files';
 import {
   branchAt,

@@ -7,7 +7,7 @@ kind: "package-reference"
 
 ## 概述
 
-本地应用的组合入口。`new Service(options)` 组装工程目录、工作区、版本库、SQLite、运行调度、实例与工具。服务启动后调用 `recover()`，关闭时等待 `close()`。HTTP 应用、REST 路由与 SSE 传输由 [@weave/http](../http/README.md) 提供；Core 提供查询、命令、错误分类与事件源，不依赖 Express。公开类型由 [Contracts](../contracts/README.md) 定义，`@weave/core/public` 在兼容期转发这些类型并保留四个格式常量的值导出。参考[集成用例](../../tests/integration/service.test.ts)和[工程测试](tests/projects.test.ts)。
+本地应用的组合入口。`new Service(options)` 组装工程目录、工作区、版本库、SQLite、运行调度与宿主适配；节点执行环境由 [@weave/runtime](../runtime/README.md) 提供。服务启动后调用 `recover()`，关闭时等待 `close()`。HTTP 应用、REST 路由与 SSE 传输由 [@weave/http](../http/README.md) 提供；Core 提供查询、命令、错误分类与事件源，不依赖 Express。公开类型由 [Contracts](../contracts/README.md) 定义，`@weave/core/public` 在兼容期转发这些类型并保留四个格式常量的值导出。参考[集成用例](../../tests/integration/service.test.ts)和[工程测试](tests/projects.test.ts)。
 
 ## 目录
 
@@ -104,7 +104,7 @@ Agent 按连线授权获得 `memory_read` 或 `memory_write`。当相应操作�
 
 `control` 对整次运行发出暂停、继续或取消。`answer` 使用交互自身修订号，草稿只保存，正式回答登记继续资格。运行快照和事件在同一事务提交，调度以数据库为准。启动检查未终结运行、已保存回答和原调用，校验工作区、模型及检查点格式。写入意图先于文件操作落盘。只有意图时通过实际内容摘要核对，未知状态保留资源占用。
 
-`Runtime` 绑定当前工作目录和实例，处理工具权限、模型请求并发、用户交互与退出通知。宿主可通过 `extensions.modules` 注册业务处理器，`records` 增加端口记录校验器。`options.client` 可注入离线模型。移除扩展后自定义图仍可运行。
+执行环境由 [@weave/runtime](../runtime/README.md) 的 `Runtime` 提供，绑定当前工作目录和实例，处理工具权限、模型请求并发、用户交互与退出通知；Core 通过构造参数注入工作区、供应商与凭据查询、通知函数、并发限制、文件锁与停止信号。宿主可通过 `extensions.modules` 注册业务处理器，`records` 增加端口记录校验器。`options.client` 可注入离线模型。移除扩展后自定义图仍可运行。Core 根入口继续转发 `types` 与 `Extensions` 类型。
 
 ## 本机 API
 

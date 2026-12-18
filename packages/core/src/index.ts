@@ -2,7 +2,7 @@ export { Service, type Options } from './service';
 export { describeError, type ErrorDescription } from './errors';
 export type { Command } from './legacy-commands';
 export type { Notice, PersistedEvent, RunEventSource } from './events';
-export { types, type Extensions } from './handlers';
+export { types, type Extensions } from '@weave/runtime';
 export { defaultGrants } from './catalog';
 export { LocalState, Projects } from '@weave/projects';
 export { LOCAL_FORMAT, PROJECT_FORMAT, RESOURCE_FORMAT, RUN_FORMAT } from './project-types';

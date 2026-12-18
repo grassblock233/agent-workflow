@@ -14,13 +14,15 @@ flowchart TD
     H -->|SSE 事件| UI
     H -->|命令与查询| Core("core · 应用服务")
     Core -->|事件| H
+    Core --> R("runtime · 节点执行环境")
     Core --> DB[("dao · SQLite")]
     Core --> Log("log · 轨迹与诊断")
     Core --> W("workflow · 图调度")
-    W --> M("workflow-modules · 业务流程")
-    W --> A("agent-node · Agent 循环")
+    W -.->|调用已注册处理器| R
+    R --> M("workflow-modules · 业务流程")
+    R --> A("agent-node · Agent 循环")
     M --> A
-    W -->|独立工具节点| T("tool · 工具执行器")
+    R -->|独立工具节点| T("tool · 工具执行器")
     A --> P("system-prompt · 系统消息")
     A --> C[("context · 实例上下文")]
     A --> L("llm-api · 模型调用")
@@ -39,7 +41,7 @@ flowchart TD
 
     classDef component fill:#edf3ff,stroke:#91afff,color:#203659
     classDef state fill:#f3edff,stroke:#ad91ec,color:#49306e
-    class UI,H,Core,Log,W,M,A,P,L,T,F,Q,Planner,Coder component
+    class UI,H,R,Core,Log,W,M,A,P,L,T,F,Q,Planner,Coder component
     class DB,C state
 ```
 
@@ -78,7 +80,7 @@ flowchart TD
 | 本机 REST、SSE 和运行快照 | [请求、事件与响应字段](backend/api.md) · [浏览器重连与状态合并](reference/browser-sync.md) | [HTTP](../packages/http/README.md) · [Core](../packages/core/README.md) |
 | 节点、端口、依赖、暂停和恢复 | [图引擎](../packages/workflow/README.md) | [可执行样例](../packages/workflow/tests/graph.test.ts) |
 | 工具授权、目录范围与 Shell 审批 | [工程与欢迎页](guides/projects.md#3-本机状态与授权) · [Shell 授权](backend/api.md#9-shell-授权) | [Shell](../packages/tool-shell/README.md) · [文件](../packages/tool-file/README.md) |
-| 实例所有权、系统消息与任务输入 | [角色来源](backend/agent-prompt-sources.md) | [Agent](../packages/agent-node/README.md) · [提示词组装](../packages/system-prompt/README.md) |
+| 实例所有权、系统消息与任务输入 | [角色来源](backend/agent-prompt-sources.md) | [Runtime](../packages/runtime/README.md) · [Agent](../packages/agent-node/README.md) · [提示词组装](../packages/system-prompt/README.md) |
 | 模型协议和连接 | [模型配置](backend/deepseek-api.md) | [模型客户端](../packages/llm-api/README.md) |
 | 估算、压缩、程序注入 | [实例上下文](../packages/context/README.md) | [预算和切分测试](../packages/context/tests/context.test.ts) |
 | 审批、提问、文件、命令和角色 | [通用工具执行器](../packages/tool/README.md) | [文件](../packages/tool-file/README.md) · [Shell](../packages/tool-shell/README.md) · [业务提问](../packages/tool-ask-user/README.md) · [角色管理](../packages/tool-agent-manage/README.md) |

@@ -16,7 +16,7 @@ import {
   type DesignSpec,
   type Ref,
 } from '@weave/workflow-modules/shared';
-import { getWorkspace, type Job } from './runtime';
+import { getWorkspace, type Job } from '@weave/runtime/host';
 import type { Library } from './catalog';
 type Target = { generation: number; artifact: string; lastHash?: string; lastSource?: Ref };
 type Source = Document & { workspaceId: string; runId?: string };

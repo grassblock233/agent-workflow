@@ -1,5 +1,5 @@
 import { endpoints, type Graph, type Ports } from '@weave/workflow';
-import type { Catalog, ProjectModule, Resource, Workflow } from './public';
+import type { Catalog, ProjectModule, Resource, Workflow } from '@weave/contracts';
 
 export type ProjectModuleTarget = {
   id: string;

@@ -11,7 +11,7 @@
 | 03 多标签 | [工作台](e2e/studio.mjs)验证草稿、视口、撤销、关闭与折叠。内置浏览器检查 1366×768 深色与 1920×1080 浅色，页面宽度未溢出 | 冲突支持重载或另存。双页冲突另存已覆盖，键盘操作未全部复测 |
 | 04 资源库 | [模型与角色](integration/library.test.ts)覆盖凭据、发布、版本与替换删除。真实默认模型连接复测成功 | [工程库](../packages/client/src/api/library.ts)提供角色全局发布。模块缺少对应的全局发布、跨工程导入及替换删除流程。缺失依赖需分别修复 |
 | 05 画布与端口 | 浏览器验证添加、连线、键盘删除、保存重开。自动回归覆盖工具栏、拖线与撤销 | 没有持久节点分组。Model、Tool、Agent 缺少可直接接线的资源节点。全部端口变更的影响预览未证实 |
-| 06 基础流程 | [基础节点](../packages/core/tests/base-nodes.test.ts)、[运行输入](integration/base-flow.test.ts)及甲乙两次实测。重启待办恢复另有离线断言 | 附件越权、反馈上限和多分支主要由离线用例覆盖 |
+| 06 基础流程 | [基础节点](../packages/runtime/tests/base-nodes.test.ts)、[运行输入](integration/base-flow.test.ts)及甲乙两次实测。重启待办恢复另有离线断言 | 附件越权、反馈上限和多分支主要由离线用例覆盖 |
 | 07 Agent | [角色回归](e2e/agent.ts)验证复制、保存、重开和命名输出连线。[运行集成](integration/agent-run.test.ts)验证输出映射与缺项 | 角色编辑使用表单，未实现与工作流相同的组合画布 |
 | 08 上下文 | 旧版 `integration/contexts.test.ts`覆盖三种权限、并行同名子图池隔离、持久化、压缩失败、冲突和注入 | 多池顺序不能手动调整。容量告警后需显式压缩。真实供应商下的多池协作和手动压缩未走通全程 |
 | 09 模块与调用 | [封装](../packages/client/tests/module.test.ts)及[调用](integration/calls.test.ts)覆盖数据边、版本、递归、局部池与取消。真实子图另存后模块库可见 | 缺模块试运行、双击实例进入模块图、逐边升级定位。封装限制跨界控制、反馈和条件边。另存不能自动将全部临时常量参数化 |
@@ -57,3 +57,4 @@ npm run check、npm run build、npm run verify-notes 与 [npm run test:e2e 的�
 | P1 | 新增 `@weave/contracts`；Core 原入口转发类型并保留四个格式常量的值导出；客户端改用 Contracts 导入类型 | `npm run check` 通过；`npm test` 292 项通过；`npm run verify-notes` 通过；`npm run build` 通过；五套浏览器回归通过。旧 `@weave/core/public` 与根入口常量仍可用，基线样本恢复通过，客户端产物未包含 Core、Express、SQLite 或文件系统实现 |
 | P2 | 工程文件、模板、本机状态、格式常量与 `Projects` 类迁入 `@weave/projects`；依赖收窄为 DAO、Workflow、Contracts、Agent Node 与注入接口；Core 统一运行快照、轨迹与删除 | `npm run check` 通过；`npm test` 333 项通过（含项目包 41 项）；`npm run verify-notes` 通过；`npm run build` 通过；五套浏览器回归通过。旧工程样本恢复、目录迁移、回执重放与只读历史通过 |
 | P3 | HTTP 路由、SSE 传输与旧版命令分派迁出为 `@weave/http`；Core 提供查询、命令、错误分类与事件源并移除 Express 依赖；Server、集成与 E2E 改用新入口 | `npm run check` 通过；`npm test` 335 项通过；`npm run verify-notes` 通过；`npm run build` 通过；五套浏览器回归通过。Core 可在无 Express 下创建与运行，SSE 补读、背压与命令回执重放通过 |
+| P4a/b | 新增 `@weave/runtime`，迁入节点处理器、Agent 调用宿主、成员与记忆池、图编辑、工具目录与运行投影；`Config` 收窄为工作区/供应商/凭据/通知接口；Core 经包入口与 `/host` 导入 | `npm run check` 通过；`npm test` 335 项通过；`npm run verify-notes` 41 篇通过；`npm run build` 通过；五套浏览器回归通过。Runtime 包内测试不依赖 Core，P4 依赖规则生效 |

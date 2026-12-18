@@ -34,7 +34,20 @@ import { invalidate, submit, choose, consume, type Answer } from '@weave/tool';
 import { WriteCoordinator } from '@weave/tool-file';
 import { redactor } from '@weave/log';
 import { createClient, message, validateModel, type Model } from '@weave/llm-api';
-import { Library, builtins, collections, defaultGrants, item, resolveModel, type Collection } from './catalog';
+import { Library, collections, defaultGrants, type Collection } from './catalog';
+import {
+  handlers,
+  checkGraphMode,
+  types,
+  promptPreview,
+  toolLibrary,
+  checkWorkflowRecursion,
+  modulePortsOf,
+  builtins,
+  item,
+  resolveModel,
+  type Extensions,
+} from '@weave/runtime';
 import {
   Runtime,
   Limiter,
@@ -43,18 +56,18 @@ import {
   evidence,
   getWorkspace,
   modelFor,
+  canReconcile,
+  summary,
+  trace,
+  snapshot,
   type Config,
   type Job,
-} from './runtime';
-import { handlers, checkGraphMode, types, type Extensions } from './handlers';
-import { canReconcile, summary, trace, snapshot } from './projection';
+} from '@weave/runtime/host';
 import { Events } from './events';
 import { Repositories } from './repositories';
 import { install, business } from './templates';
 import { LocalState, Projects, type BuiltinModule } from '@weave/projects';
 import { applyAttachments } from './attachments';
-import { checkWorkflowRecursion, modulePortsOf } from './calls';
-import { promptPreview, toolLibrary } from './tool-library';
 import { executeLegacyCommand, type LegacyRequest } from './legacy-commands';
 import type {
   Catalog,
@@ -281,8 +294,13 @@ export class Service {
       (id) => this.events.publish({ runId: id, type: 'delivery.changed', payload: {} }),
     );
     this.config = {
-      library: this.library,
-      events: this.events,
+      library: {
+        secrets: () => this.library.secrets(),
+        workspace: (id) => this.library.current('workspaces', id),
+        provider: (id) => this.library.current('providers', id),
+        credential: (id, provider) => this.library.credential(id, provider),
+      },
+      notify: (notice) => this.events.publish(notice),
       shutdown: this.shutdown.signal,
       limit: new Limiter(options.models),
       client: options.client,
