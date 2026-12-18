@@ -373,9 +373,6 @@
   color: var(--muted);
   font-size: 12.5px;
 }
-.studio-tab-add {
-  flex: none;
-}
 .studio-actions {
   display: flex;
   flex-wrap: wrap;

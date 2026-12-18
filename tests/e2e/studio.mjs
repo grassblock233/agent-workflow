@@ -312,7 +312,9 @@ try {
   await page.locator('button[aria-label="撤销"]').click();
 
   // 多标签：新建第二个工作流，草稿在标签切换后保留，可撤销/重做；放弃更改后关闭标签保留文件。
-  await page.locator('button[aria-label="新建工作流"]').click();
+  assert.equal(await page.locator('.studio-tabbar button[title="新建工作流"]').count(), 0);
+  await button('工作流').click();
+  await page.getByRole('menuitem', { name: '新建工作流' }).click();
   const newWorkflow = page.getByRole('dialog', { name: '新建工作流' });
   await newWorkflow.waitFor();
   await newWorkflow.locator('#proj-new-workflow-name').fill('旁路流程');

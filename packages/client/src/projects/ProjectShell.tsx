@@ -854,15 +854,6 @@ export default function ProjectShell({ projectId, workflowId, view, runId, onNav
                 })}
                 {!openTabs.length && <span className="studio-tabs-empty">没有打开的工作流标签</span>}
               </div>
-              <button
-                type="button"
-                className="studio-icon-btn studio-tab-add"
-                aria-label="新建工作流"
-                title="新建工作流"
-                onClick={(event) => handleNewWorkflow(event)}
-              >
-                <Icon name="plus-lg" size={15} />
-              </button>
             </div>
             {view === 'run' ? (
               <div className="studio-actions studio-run-actions">
