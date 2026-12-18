@@ -46,13 +46,23 @@ export function reply(s: Service, q: Interaction, label: string, text?: string) 
     ...(text ? { [next.id]: { text } } : {}),
   });
 }
-export const selection = () =>
-  call('select_speaker', { topic: 'T1', member: 'P1', question: '空白标题应如何处理？' });
+export const selection = (member = 'P1', id = 'select_speaker') =>
+  call('select_speaker', { topic: 'T1', member, question: '空白标题应如何处理？' }, id);
+export const secondSelection = () => selection('P2', 'select_speaker_2');
 export const startDebate = () =>
   answer(
     '',
-    call('create_topic', { title: '标题' }),
-    call('create_participant', { role: '测试' }),
+    call('create_topic', { title: '标题' }, 'create_topic'),
+    call('create_participant', { role: '产品' }, 'create_participant_1'),
+    call('create_participant', { role: '测试' }, 'create_participant_2'),
+    selection(),
+  );
+// 单人脚本只用于反例：门槛未满足时不能总结本题。
+export const singleRoleStart = () =>
+  answer(
+    '',
+    call('create_topic', { title: '标题' }, 'create_topic'),
+    call('create_participant', { role: '测试' }, 'create_participant_1'),
     selection(),
   );
 export const closeTopic = () =>
@@ -63,6 +73,8 @@ export function candidate(update = false) {
   return [
     startDebate(),
     answer('拒绝保存'),
+    answer('', secondSelection()),
+    answer('测试角色也认为应当拒绝'),
     answer(
       '拒绝空白标题',
       closeTopic(),
@@ -81,6 +93,8 @@ export function candidate(update = false) {
 export const review = (issues: unknown[] = []) => [
   startDebate(),
   answer('独立测试'),
+  answer('', secondSelection()),
+  answer('测试角色认为通过'),
   answer('', closeTopic(), finishDiscussion(issues)),
   answer('审查完成'),
 ];

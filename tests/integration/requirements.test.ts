@@ -136,10 +136,12 @@ test('导入外部设计要求正文与可验收条件，内部引用只能来�
 });
 
 test('同次响应缺少正文或同时提交多章时保留草稿，单章成功后只发布一次', async (t) => {
-  const [open, speech, , finish] = candidate();
+  const [open, speech, pickSecond, secondSpeech, , finish] = candidate();
   const { s, input } = environment(t, [
     open,
     speech,
+    pickSecond,
+    secondSpeech,
     answer('旧正文', closeTopic(), finishDiscussion()),
     answer('', call('submit_section', { title: '空白' })),
     answer(
@@ -271,16 +273,372 @@ test('单名额下依次在点名、发言、回填、退回和修订调用创�
   await current.idle();
   const v = current.snapshot(id);
   assert.equal(v.status, 'completed', v.reason);
-  assert.equal(requests.length, 18);
+  assert.equal(requests.length, 26);
   const j = current.load(id);
   const hosts = Object.values(j.agents).filter((a) => a.definition.name === '需求主持人');
   assert.equal(hosts.length, 1);
   assert.equal(hosts[0].invocations.length, 2);
   assert.equal((v.output!.requirement as RequirementSpec).version, 2);
   const speeches = j.trace.filter((x) => x.type === 'discussion.speech');
-  assert.equal(speeches.length, 4);
-  assert.equal(new Set(speeches.map((x) => (x.detail as any).invocationId)).size, 4);
-  assert.ok(speeches.every((x) => (x.detail as any).round === 1));
+  assert.equal(speeches.length, 8);
+  assert.equal(new Set(speeches.map((x) => (x.detail as any).invocationId)).size, 8);
+  assert.equal(speeches.filter((x) => (x.detail as any).round === 1).length, 4);
+  assert.equal(speeches.filter((x) => (x.detail as any).round === 2).length, 4);
   assert.equal(j.trace.filter((x) => x.type === 'review.result').length, 2);
   assert.equal(v.artifacts.length, 2);
+});
+
+const toolEntry = (agent: any, id: string) =>
+  agent.invocations
+    .flatMap((inv: any) => inv.requests.flatMap((req: any) => req.batch?.entries ?? []))
+    .find((entry: any) => entry.call.id === id);
+const toolCode = (entry: any) =>
+  entry?.result?.status === 'error' ? entry.result.code : entry?.result?.status;
+function debateWorkflow(config: Record<string, unknown>) {
+  return {
+    nodes: [
+      { id: 'start', type: 'start', config: { outputs: { goal: 'String' } } },
+      { id: 'discuss', type: 'module', config: { name: 'multi-agent-debate', ...config } },
+      { id: 'end', type: 'end', config: { inputs: { discussion: 'JSON' } } },
+    ],
+    edges: [
+      { kind: 'data', from: ['start', 'goal'], to: ['discuss', 'goal'] },
+      { kind: 'data', from: ['discuss', 'discussion'], to: ['end', 'discussion'] },
+    ],
+  };
+}
+const strictStart = (prefix: string) =>
+  answer(
+    '',
+    call('create_topic', { title: '标题' }, prefix + '-topic'),
+    call('create_participant', { role: '测试' }, prefix + '-p1'),
+    call('create_participant', { role: ' 测试 ' }, prefix + '-dup'),
+    call('create_participant', { role: '产品' }, prefix + '-p2'),
+    call('select_speaker', { topic: 'T1', member: 'P1', question: '空白标题应如何处理？' }, prefix + '-s1'),
+  );
+const strictSecond = (prefix: string) =>
+  answer(
+    '',
+    call('create_participant', { role: '第三人' }, prefix + '-late'),
+    call('select_speaker', { topic: 'T1', member: 'P2', question: '空白标题应如何处理？' }, prefix + '-s2'),
+  );
+test('需求主持人与独立审查都要求先议程、角色不重复，开场后不再追加成员', async (t) => {
+  const { s, input } = environment(t, [
+    answer('', call('create_participant', { role: '测试' }, 'analysis-early')),
+    strictStart('analysis'),
+    answer('拒绝保存'),
+    strictSecond('analysis'),
+    answer('也拒绝'),
+    answer(
+      '拒绝空白标题',
+      closeTopic(),
+      finishDiscussion(),
+      call('submit_section', { title: '标题' }),
+      call('add_requirement', { text: '去空格，拒绝全空白', sectionId: 'S1' }),
+      call('finalize_requirement_spec', { title: '笔记' }),
+    ),
+    answer('已提交'),
+    answer('', call('create_participant', { role: '审查角色' }, 'review-early')),
+    strictStart('review'),
+    answer('独立测试通过'),
+    strictSecond('review'),
+    answer('也通过'),
+    answer('', closeTopic(), finishDiscussion()),
+    answer('审查完成'),
+    ...design(),
+  ]);
+  t.after(() => s.close());
+  const id = s.start(input).id;
+  await s.idle();
+  const v = s.snapshot(id);
+  assert.equal(v.status, 'completed', v.reason);
+  const agents = Object.values(s.load(id).agents);
+  for (const [name, prefix] of [
+    ['需求主持人', 'analysis'],
+    ['需求审查主持人', 'review'],
+  ] as const) {
+    const agent = agents.find((a) => a.definition.name === name)!;
+    assert.equal(toolCode(toolEntry(agent, prefix + '-early')), 'AGENDA_REQUIRED', name);
+    assert.equal(toolCode(toolEntry(agent, prefix + '-dup')), 'DUPLICATE_PARTICIPANT', name);
+    assert.equal(toolCode(toolEntry(agent, prefix + '-late')), 'ROSTER_LOCKED', name);
+    assert.equal(toolCode(toolEntry(agent, prefix + '-s1')), 'success', name);
+    assert.equal(toolCode(toolEntry(agent, prefix + '-s2')), 'success', name);
+  }
+  const speeches = v.discussion.filter((e) => e.type === 'discussion.speech');
+  assert.equal(speeches.length, 4);
+});
+test('模板角色按模板标识去重', async (t) => {
+  const { s, workspaceId } = environment(t, [
+    answer(
+      '',
+      call('create_topic', { title: '标题' }),
+      call('create_participant', { template: 'analyst' }, 'template-1'),
+      call('create_participant', { template: 'analyst' }, 'template-2'),
+      call('create_participant', { role: '另一职责' }, 'role-2'),
+      call('select_speaker', { topic: 'T1', member: 'P1', question: '议题' }),
+    ),
+    answer('观点'),
+    answer('', selection('P2', 'second')),
+    answer('另一观点'),
+    answer('', closeTopic(), finishDiscussion()),
+    answer('完成'),
+  ]);
+  t.after(() => s.close());
+  const workflowId = s.library.publish('workflows', {
+    name: '严格讨论',
+    graph: debateWorkflow({ minSpeakers: 2, participants: ['analyst'], rounds: 4 }),
+  }).id;
+  const id = s.start({ workspaceId, workflowId, inputs: { goal: '标题' } }).id;
+  await s.idle();
+  assert.equal(s.snapshot(id).status, 'completed', s.snapshot(id).reason);
+  const host = Object.values(s.load(id).agents).find((a) => a.definition.name === '讨论主持人')!;
+  assert.equal(toolCode(toolEntry(host, 'template-1')), 'success');
+  assert.equal(toolCode(toolEntry(host, 'template-2')), 'DUPLICATE_PARTICIPANT');
+});
+test('单人重复发言消耗轮次但不增加人数，最后可用次数只允许未发言角色', async (t) => {
+  const { s, workspaceId } = environment(t, [
+    answer(
+      '',
+      call('create_topic', { title: '标题' }, 't1'),
+      call('create_participant', { role: '甲' }, 'p1'),
+      call('create_participant', { role: '乙' }, 'p2'),
+      call('select_speaker', { topic: 'T1', member: 'P1', question: '议题' }, 's1'),
+    ),
+    answer('观点一'),
+    answer('', selection('P1', 's2')),
+    answer('补充'),
+    answer('', selection('P1', 's3')),
+    answer('', selection('P2', 's4')),
+    answer('同意'),
+    answer('', closeTopic(), finishDiscussion()),
+    answer('完成'),
+  ]);
+  t.after(() => s.close());
+  const workflowId = s.library.publish('workflows', {
+    name: '严格讨论',
+    graph: debateWorkflow({ minSpeakers: 2, rounds: 3 }),
+  }).id;
+  const id = s.start({ workspaceId, workflowId, inputs: { goal: '标题' } }).id;
+  await s.idle();
+  const v = s.snapshot(id);
+  assert.equal(v.status, 'completed', v.reason);
+  const host = Object.values(s.load(id).agents).find((a) => a.definition.name === '讨论主持人')!;
+  assert.equal(toolCode(toolEntry(host, 's1')), 'success');
+  assert.equal(toolCode(toolEntry(host, 's2')), 'success');
+  assert.equal(toolCode(toolEntry(host, 's3')), 'NEW_SPEAKER_REQUIRED');
+  assert.equal(toolCode(toolEntry(host, 's4')), 'success');
+  const d = v.output!.discussion as any;
+  assert.equal(d.speeches.length, 3);
+  assert.equal(d.topics[0].round, 3);
+});
+test('只有一名发言角色时，重复发言后也不能总结或结束讨论', async (t) => {
+  const { s, workspaceId } = environment(t, [
+    answer(
+      '',
+      call('create_topic', { title: '标题' }, 't1'),
+      call('create_participant', { role: '甲' }, 'p1'),
+      call('create_participant', { role: '乙' }, 'p2'),
+      call('select_speaker', { topic: 'T1', member: 'P1', question: '议题' }, 's1'),
+    ),
+    answer('观点一'),
+    answer('', selection('P1', 's2')),
+    answer('补充'),
+    answer('', closeTopic()),
+    answer('', finishDiscussion()),
+    answer('结束'),
+  ]);
+  t.after(() => s.close());
+  const workflowId = s.library.publish('workflows', {
+    name: '严格讨论',
+    graph: debateWorkflow({ minSpeakers: 2, rounds: 3 }),
+  }).id;
+  const id = s.start({ workspaceId, workflowId, inputs: { goal: '标题' } }).id;
+  await s.idle();
+  assert.equal(s.snapshot(id).status, 'failed');
+  const host = Object.values(s.load(id).agents).find((a) => a.definition.name === '讨论主持人')!;
+  assert.equal(toolCode(toolEntry(host, 's1')), 'success');
+  assert.equal(toolCode(toolEntry(host, 's2')), 'success');
+  const entries = host.invocations.flatMap((inv) =>
+    inv.requests.flatMap((req) => req.batch?.entries ?? []),
+  );
+  assert.equal(
+    entries.find((e) => e.call.name === 'finish_topic')?.result?.status === 'error'
+      ? (entries.find((e) => e.call.name === 'finish_topic')!.result as any).code
+      : '',
+    'PARTICIPATION_REQUIRED',
+  );
+  assert.equal(
+    entries.find((e) => e.call.name === 'finish_discussion')?.result?.status === 'error'
+      ? (entries.find((e) => e.call.name === 'finish_discussion')!.result as any).code
+      : '',
+    'UNFINISHED_TOPICS',
+  );
+});
+test('参与门槛超过人数或发言上限时在启动前拒绝', async (t) => {
+  const { s, input } = environment(t, []);
+  t.after(() => s.close());
+  const flow = s.library.current('workflows', input.workflowId).value;
+  const config = flow.graph.nodes.find((n: any) => n.id === 'analysis').config;
+  config.minSpeakers = 13;
+  assert.throws(() => s.validate(flow.graph), /INVALID_PARTICIPATION_LIMIT/);
+  config.minSpeakers = 3;
+  config.rounds = 2;
+  assert.throws(() => s.validate(flow.graph), /INVALID_PARTICIPATION_LIMIT/);
+  config.rounds = 12;
+  config.members = 2;
+  config.minSpeakers = 3;
+  assert.throws(() => s.validate(flow.graph), /INVALID_PARTICIPATION_LIMIT/);
+});
+test('末轮收敛直接总结，末轮分歧只裁决一次并在重启后沿用回答', async (t) => {
+  const converging = environment(t, [
+    answer(
+      '',
+      call('create_topic', { title: '标题' }, 't1'),
+      call('create_participant', { role: '甲' }, 'p1'),
+      call('create_participant', { role: '乙' }, 'p2'),
+      call('select_speaker', { topic: 'T1', member: 'P1', question: '议题' }, 's1'),
+    ),
+    answer('同意'),
+    answer('', selection('P2', 's2')),
+    answer('也同意'),
+    answer('', closeTopic(), finishDiscussion()),
+    answer('完成'),
+  ]);
+  t.after(() => converging.s.close());
+  const wf1 = converging.s.library.publish('workflows', {
+    name: '收敛讨论',
+    graph: debateWorkflow({ minSpeakers: 2, rounds: 2 }),
+  }).id;
+  const run1 = converging.s.start({
+    workspaceId: converging.workspaceId,
+    workflowId: wf1,
+    inputs: { goal: '标题' },
+  }).id;
+  await converging.s.idle();
+  const v1 = converging.s.snapshot(run1);
+  assert.equal(v1.status, 'completed', v1.reason);
+  assert.equal(v1.interactions.length, 0);
+  assert.equal((v1.output!.discussion as any).topics[0].round, 2);
+
+  const { s, create, workspaceId } = environment(t, [
+    answer(
+      '',
+      call('create_topic', { title: '标题' }, 't1'),
+      call('create_participant', { role: '甲' }, 'p1'),
+      call('create_participant', { role: '乙' }, 'p2'),
+      call('select_speaker', { topic: 'T1', member: 'P1', question: '议题' }, 's1'),
+    ),
+    answer('同意'),
+    answer('', selection('P2', 's2')),
+    answer('反对'),
+    answer(
+      '',
+      call('finish_topic', {
+        topic: 'T1',
+        converged: false,
+        conclusion: '是否拒绝？',
+        options: ['拒绝保存', '使用默认标题'],
+      }),
+    ),
+    answer(
+      '',
+      call('finish_topic', { topic: 'T1', converged: false, conclusion: '按裁决执行' }),
+      call('finish_discussion', { summary: '已核对' }),
+    ),
+    answer('完成'),
+  ]);
+  const workflowId = s.library.publish('workflows', {
+    name: '分歧讨论',
+    graph: debateWorkflow({ minSpeakers: 2, rounds: 2 }),
+  }).id;
+  const id = s.start({ workspaceId, workflowId, inputs: { goal: '标题' } }).id;
+  await s.idle();
+  const pending = s.snapshot(id);
+  assert.equal(pending.status, 'waiting');
+  const q = pending.interactions[0];
+  assert.equal(q.kind, 'arbitration');
+  await s.close();
+  const next = create();
+  t.after(() => next.close());
+  next.recover();
+  reply(next, q, '拒绝保存');
+  await next.idle();
+  const done = next.snapshot(id);
+  assert.equal(done.status, 'completed', done.reason);
+  assert.equal(done.interactions.length, 1);
+  const d = done.output!.discussion as any;
+  assert.equal(d.decisions.length, 1);
+  assert.match(d.topics[0].conclusion, /用户裁决.*拒绝保存/);
+  assert.equal(d.speeches.length, 2);
+  assert.throws(() => reply(next, q, '使用默认标题'), /CONFLICT|ANSWERED|INVALID/);
+});
+test('需求主持人与审查主持人的末轮分歧各只裁决一次，重启后沿用回答', async (t) => {
+  const { s, create, input, workspaceId } = environment(t, [
+    strictStart('analysis'),
+    answer('同意'),
+    strictSecond('analysis'),
+    answer('反对'),
+    answer(
+      '',
+      call(
+        'finish_topic',
+        { topic: 'T1', converged: false, conclusion: '是否拒绝？', options: ['拒绝保存', '使用默认标题'] },
+        'analysis-arb',
+      ),
+    ),
+    answer(
+      '按裁决执行',
+      call('finish_topic', { topic: 'T1', converged: false, conclusion: '按裁决执行' }, 'analysis-finish'),
+      finishDiscussion(),
+      call('submit_section', { title: '标题' }),
+      call('add_requirement', { text: '去空格，拒绝全空白', sectionId: 'S1' }),
+      call('finalize_requirement_spec', { title: '笔记' }),
+    ),
+    answer('已提交'),
+    strictStart('review'),
+    answer('通过'),
+    strictSecond('review'),
+    answer('反对'),
+    answer(
+      '',
+      call(
+        'finish_topic',
+        { topic: 'T1', converged: false, conclusion: '是否通过？', options: ['通过', '驳回'] },
+        'review-arb',
+      ),
+    ),
+    answer(
+      '按裁决通过',
+      call('finish_topic', { topic: 'T1', converged: false, conclusion: '按裁决通过' }, 'review-finish'),
+      finishDiscussion(),
+    ),
+    answer('审查完成'),
+    ...design(),
+  ]);
+  let current = s;
+  t.after(() => current.close());
+  const flow = s.library.current('workflows', input.workflowId).value;
+  flow.graph.nodes.find((n: any) => n.id === 'analysis').config.rounds = 2;
+  const workflowId = s.library.publish('workflows', flow).id;
+  const id = s.start({ ...input, workflowId }).id;
+  const answers: string[] = [];
+  for (const label of ['拒绝保存', '通过']) {
+    await current.idle();
+    const q = current.snapshot(id).interactions.find((x) => x.status === 'Pending');
+    assert.equal(q?.kind, 'arbitration');
+    answers.push(q!.id);
+    await current.close();
+    current = create();
+    current.recover();
+    reply(current, q!, label);
+  }
+  await current.idle();
+  const v = current.snapshot(id);
+  assert.equal(v.status, 'completed', v.reason);
+  assert.equal(v.interactions.length, 2);
+  assert.ok(v.interactions.every((q) => q.kind === 'arbitration'));
+  const req = v.output!.requirement as RequirementSpec;
+  assert.equal(req.decisions.filter((d) => answers.includes(d.answerRef)).length, 2);
+  assert.equal(v.discussion.filter((e) => e.type === 'discussion.speech').length, 4);
+  assert.equal(v.discussion.filter((e) => e.type === 'discussion.decision').length, 2);
 });

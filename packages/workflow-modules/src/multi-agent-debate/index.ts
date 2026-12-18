@@ -13,7 +13,14 @@ export type Topic = {
   decision?: Decision;
   arbitration?: string;
 };
-type Member = { id: string; role: string; agent: string; definition: AgentDefinition; cursor: number };
+type Member = {
+  id: string;
+  role: string;
+  template?: string;
+  agent: string;
+  definition: AgentDefinition;
+  cursor: number;
+};
 export type Speech = {
   topic: string;
   member: string;
@@ -63,6 +70,8 @@ type Session = {
   speechRule?: SpeechRule;
   arbitration?: boolean;
   hostPrompt?: string;
+  /** Require an agenda, distinct roles and this many speaking roles per topic. */
+  minSpeakers?: number;
   extra?: (inv: Invocation, decisions: Decision[]) => Tool[];
 };
 const limits = (c: Values) => ({
@@ -212,7 +221,16 @@ export const debateDefinitions = [
 function team(rt: ModuleRuntime, ctx: Execution, d: Debate, o: Session, inv: Invocation): Tool[] {
   const c = ctx.node.config,
     max = limits(c),
-    current = () => d.topics.find((t) => !t.conclusion);
+    current = () => d.topics.find((t) => !t.conclusion),
+    normalized = (name: string) => name.trim().toLowerCase(),
+    spoken = (topic: Topic) =>
+      new Set(
+        d.speeches
+          .filter((speech) => speech.topic === topic.id && speech.text.trim())
+          .map((speech) => speech.member),
+      ),
+    enough = (min: number) =>
+      d.members.length >= min && new Set(d.members.map((m) => normalized(m.role))).size >= min;
   const log = (type: string, detail: Values) =>
     rt.log(ctx.slot, 'discussion.' + type, {
       discussion: d.id,
@@ -228,6 +246,8 @@ function team(rt: ModuleRuntime, ctx: Execution, d: Debate, o: Session, inv: Inv
             if (!t || t.id !== topic || t.arbitration || d.roundRun) return fail('INVALID_SELECTION');
             if (t.round >= max.rounds) return fail('ROUND_LIMIT');
             if (!d.members.length) return fail('NO_PARTICIPANTS');
+            if (o.minSpeakers !== undefined && t.round === 0 && !enough(o.minSpeakers))
+              return fail('INSUFFICIENT_PARTICIPANTS');
             d.roundRun = {
               call: call.key,
               topic,
@@ -257,6 +277,15 @@ function team(rt: ModuleRuntime, ctx: Execution, d: Debate, o: Session, inv: Inv
               p = d.members.find((p) => p.id === member);
             if (!p || !t || t.id !== topic || t.arbitration) return fail('INVALID_SELECTION');
             if (t.round >= max.rounds) return fail('ROUND_LIMIT');
+            if (o.minSpeakers !== undefined) {
+              if (t.round === 0 && !enough(o.minSpeakers)) return fail('INSUFFICIENT_PARTICIPANTS');
+              const spokenHere = spoken(t),
+                needed = Math.max(0, o.minSpeakers - spokenHere.size),
+                remaining = max.rounds - t.round;
+              if (remaining < needed) return fail('INSUFFICIENT_ROUNDS');
+              if (remaining === needed && needed > 0 && spokenHere.has(p.id))
+                return fail('NEW_SPEAKER_REQUIRED');
+            }
             const task = speakerTask(o, d, t, p, question);
             d.selection = { id: call.key, member, topic, task };
             log('selection', { topic, agent: p.role, text: question });
@@ -299,15 +328,29 @@ function team(rt: ModuleRuntime, ctx: Execution, d: Debate, o: Session, inv: Inv
       const def = template
         ? readonlyRole(rt.role(template), false)
         : {
-            name: role,
-            systemPrompt: '你是讨论参与者。只用公开正文回答定向问题并说明依据。角色职责为 ' + role,
+            name: String(role).trim(),
+            systemPrompt: '你是讨论参与者。只用公开正文回答定向问题并说明依据。角色职责为 ' + String(role).trim(),
             model: rt.role(o.template).model ?? 'default',
             tools: [],
           };
+      if (o.minSpeakers !== undefined) {
+        if (!d.topics.length) return fail('AGENDA_REQUIRED');
+        const t = current();
+        if (t && (t.round > 0 || d.speeches.some((s) => s.topic === t.id && s.text.trim())))
+          return fail('ROSTER_LOCKED');
+        if (
+          d.members.some(
+            (m) =>
+              normalized(m.role) === normalized(def.name) || (!!template && m.template === template),
+          )
+        )
+          return fail('DUPLICATE_PARTICIPANT');
+      }
       const id = 'P' + (d.members.length + 1);
       d.members.push({
         id,
         role: def.name,
+        ...(template ? { template: String(template) } : {}),
         definition: def,
         agent: rt.createRole(ctx.slot, def),
         cursor: 0,
@@ -322,6 +365,14 @@ function team(rt: ModuleRuntime, ctx: Execution, d: Debate, o: Session, inv: Inv
         const t = current();
         if (!t || t.id !== topic || !t.round || (t.arbitration && !t.decision))
           return fail('TOPIC_NOT_READY');
+        if (o.minSpeakers !== undefined) {
+          const spokenHere = spoken(t).size;
+          if (spokenHere < o.minSpeakers)
+            return fail(
+              'PARTICIPATION_REQUIRED',
+              '每题至少需要 ' + o.minSpeakers + ' 个不同角色有效发言，当前 ' + spokenHere + ' 个',
+            );
+        }
         if (!converged && !t.decision) {
           if (t.round < max.rounds) return fail('CONTINUE_DISCUSSION');
           if (o.arbitration === false) {
@@ -622,9 +673,13 @@ export function debate(rt?: ModuleRuntime): Handler {
         default: 'facilitator',
       },
       ...discussionForm,
+      minSpeakers: { type: 'integer', title: '每题最少有效发言角色' },
     },
     validate(c) {
       validateDebate(c, rt);
+      const min = c.minSpeakers === undefined ? undefined : count(c.minSpeakers, 2);
+      if (min !== undefined && (min > count(c.members, 8) || min > count(c.rounds, 12)))
+        throw Error('INVALID_PARTICIPATION_LIMIT');
       rt?.role(String(c.host ?? 'facilitator'));
     },
     async execute(ctx) {
@@ -633,6 +688,10 @@ export function debate(rt?: ModuleRuntime): Handler {
           key: 'discussion',
           material: ctx.input,
           template: String(ctx.node.config.host ?? 'facilitator'),
+          minSpeakers:
+            ctx.node.config.minSpeakers === undefined
+              ? undefined
+              : count(ctx.node.config.minSpeakers, 2),
         })
       ).outcome;
     },

@@ -51,17 +51,22 @@ export function requirements(rt?: ModuleRuntime): Handler {
         default: 'requirements-reviewer',
       },
       returns: { type: 'integer', title: '询问用户前的退回次数', default: 3 },
+      minSpeakers: { type: 'integer', title: '每题最少有效发言角色', default: 2 },
       ...discussionForm,
     },
     validate(c) {
       validateDebate(c, rt);
       count(c.returns, 3);
+      const min = count(c.minSpeakers, 2);
+      if (min > count(c.members, 8) || min > count(c.rounds, 12))
+        throw Error('INVALID_PARTICIPATION_LIMIT');
       rt?.role(host(c));
       rt?.role(reviewer(c));
     },
     async execute(ctx): Promise<Outcome> {
       const c = ctx.node.config,
-        slot = ctx.slot;
+        slot = ctx.slot,
+        minSpeakers = count(c.minSpeakers, 2);
       const s = (slot.state.analysis ??= {
         id: randomUUID(),
         attempt: 0,
@@ -86,6 +91,7 @@ export function requirements(rt?: ModuleRuntime): Handler {
             },
             reuse: s.host,
             preserve: true,
+            minSpeakers,
             extra: (inv, decisions) => specTools(inv, s.draft, v, decisions),
           });
           if (r.outcome.status !== 'completed') return r.outcome;
@@ -105,6 +111,7 @@ export function requirements(rt?: ModuleRuntime): Handler {
             template: reviewer(c),
             material: { brief: ctx.input.brief, candidate, decisions: s.decisions },
             review: true,
+            minSpeakers,
           });
           if (r.outcome.status !== 'completed') return r.outcome;
           review = { candidate, report: r.discussion! };

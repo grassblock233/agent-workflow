@@ -41,7 +41,7 @@ test('群聊预览只标记点名发言的正文，保留调用身份并按行�
   const view = s.snapshot(run.id);
   assert.equal(view.status, 'completed', view.reason);
   const speeches = view.discussion.filter((entry) => entry.type === 'discussion.speech');
-  assert.equal(live.size, 2);
+  assert.equal(live.size, 4);
   assert.equal(speeches.length, live.size);
   for (const entry of speeches) {
     const { invocationId, discussion, topic, role } = entry.detail as Values;
