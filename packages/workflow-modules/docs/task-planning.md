@@ -21,6 +21,15 @@
 ## 任务契约
 
 ```ts
+type Verification =
+  | string
+  | {
+      criterion: string;
+      method: string;
+      kind?: 'static' | 'behavior' | 'manual';
+      command?: string;
+    };
+
 interface Task {
   id: string;
   title: string;
@@ -29,18 +38,18 @@ interface Task {
   dependencies: string[];
   agent: AgentSource;
   acceptanceCriteria: string[];
-  verification: string[];
+  verification: Verification[];
   reuse?: { planVersion: number; taskId: string; commit: string; evidenceRefs: string[] };
   scope?: { paths: string[] };
 }
 ```
 
-首次编排不允许 `reuse`。修复编排中的 `reuse` 只引用同一运行的已确认成果，由宿主核对实际依赖、适用条件和提交，不授予旧任务继续执行的权利。`acceptanceCriteria` 引用固定[设计规格](spec.md)的条件 ID，`verification` 说明如何收集证据。`scope.paths` 说明分工，不替代文件授权或隔离 Shell。标识由程序分配。所属运行、计划版本、执行实例、工作树、结果、产出提交和阻塞记录由程序关联，不让编排器预测执行结果。
+首次编排不允许 `reuse`。修复编排中的 `reuse` 只引用同一运行的已确认成果，由宿主核对实际依赖、适用条件和提交，不授予旧任务继续执行的权利。`acceptanceCriteria` 引用固定[设计规格](spec.md)的条件 ID，`verification` 说明每条验收条件的验证方式与证据类型。旧式字符串条目覆盖任务的全部验收条件；结构化条目按 `criterion` 映射，必须逐条覆盖且不得重复。行为条件设置 `kind: 'behavior'` 时可在 `command` 写明应运行的命令，审查通过时必须提供该命令的成功证据；静态条件使用相关读取或命令证据；手动条件需本次用户确认。`scope.paths` 说明分工，不替代文件授权或隔离 Shell。标识由程序分配。所属运行、计划版本、执行实例、工作树、结果、产出提交和阻塞记录由程序关联，不让编排器预测执行结果。旧版或外部设计缺少验证方式时由编排器补齐计划。
 
 ## 发布和修订
 
 1. `finalize_plan` 要求至少一项任务，标识唯一，依赖存在、不指向自身且无环。
-2. 在固定的资源目录内解析角色和模型，检查能力授权。逐项核验验收引用。未覆盖条件必须列出说明和后续验证责任人，缺失时返回遗漏清单。有说明只允许推迟到独立审查验证，不豁免验收。
+2. 在固定的资源目录内解析角色和模型，检查能力授权。逐项核验验收引用与验证方式覆盖，缺少映射返回 `MISSING_VERIFICATION`，未知或重复映射分别返回 `UNKNOWN_VERIFICATION_CRITERION`、`DUPLICATE_VERIFICATION`。未覆盖条件必须列出说明和后续验证责任人，缺失时返回遗漏清单。有说明只允许推迟到独立审查验证，不豁免验收。
 3. 校验通过后发布不可变版本。草稿工具不能再改这个版本。用户确认、提出修改意见或取消，不直接改正式任务。
 4. 例如用户要求把测试拆成单独任务，编排模块按原角色定义从 v1 派生草稿，重新提交 v2，重新确认。v1 和轨迹保留。这不是新的业务重编排，也不消耗修复次数。
 
@@ -98,7 +107,7 @@ flowchart TD
 
 ## 验收场景
 
-两轮使用相同工具名时不能跨轮修改草稿。提交遇到循环依赖时不启动执行，修正后无需重建其他任务。编排器提问时运行暂停等待回答，回答前不能发布计划；重启后沿用原回答，后续新编排器仍能看到该决定。
+两轮使用相同工具名时不能跨轮修改草稿。提交遇到循环依赖时不启动执行，修正后无需重建其他任务。结构化验证方式缺项、重复或指向不属于任务的验收条件时提交被拒绝；旧式字符串验证方式继续可用。编排器提问时运行暂停等待回答，回答前不能发布计划；重启后沿用原回答，后续新编排器仍能看到该决定。
 
 ## 实现入口
 

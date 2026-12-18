@@ -14,6 +14,14 @@ import {
   type DesignSpec,
 } from '../shared';
 export type Reuse = { planVersion: number; taskId: string; commit: string; evidenceRefs: string[] };
+export type VerificationKind = 'static' | 'behavior' | 'manual';
+export type VerificationSpec = {
+  criterion: string;
+  method: string;
+  kind?: VerificationKind;
+  command?: string;
+};
+export type TaskVerification = string | VerificationSpec;
 export type Task = {
   id: string;
   title: string;
@@ -22,10 +30,55 @@ export type Task = {
   dependencies: string[];
   agent: AgentSource;
   acceptanceCriteria: string[];
-  verification: string[];
+  verification: TaskVerification[];
   scope?: { paths: string[] };
   reuse?: Reuse;
 };
+export function taskVerification(task: Task): {
+  criterion: string;
+  method: string;
+  kind: VerificationKind | 'any';
+  command?: string;
+}[] {
+  if (task.verification.every((entry) => typeof entry === 'string'))
+    return task.acceptanceCriteria.map((criterion) => ({
+      criterion,
+      method: task.verification.join('；'),
+      kind: 'any' as const,
+    }));
+  const entries = task.verification.filter(
+    (entry): entry is VerificationSpec => typeof entry === 'object' && entry !== null,
+  );
+  return entries.map((entry) => ({
+    criterion: entry.criterion,
+    method: entry.method,
+    kind: entry.kind ?? 'any',
+    ...(entry.command ? { command: entry.command } : {}),
+  }));
+}
+export function planVerification(plan: TaskPlan, design: DesignSpec) {
+  const map = new Map<
+    string,
+    { methods: string[]; kind: VerificationKind | 'any'; commands: string[] }
+  >();
+  for (const criterion of design.acceptanceCriteria) {
+    const methods: string[] = [],
+      commands: string[] = [];
+    let kind: VerificationKind | 'any' = 'any';
+    for (const task of plan.tasks) {
+      if (!task.acceptanceCriteria.includes(criterion.id)) continue;
+      for (const entry of taskVerification(task)) {
+        if (entry.criterion !== criterion.id) continue;
+        methods.push(entry.method);
+        if (entry.command) commands.push(entry.command);
+        const rank = { any: 0, static: 1, manual: 2, behavior: 3 } as const;
+        if (entry.kind && rank[entry.kind] > rank[kind]) kind = entry.kind;
+      }
+    }
+    map.set(criterion.id, { methods, kind, commands });
+  }
+  return map;
+}
 type Deferral = { criterion: string; reason: string; owner: string };
 export type TaskPlan = Ref & {
   design: Ref;
@@ -49,6 +102,20 @@ export function resolveExecutor(rt: ModuleRuntime, source: AgentSource): AgentDe
   return d;
 }
 const required = { ...strings, minItems: 1 };
+const verificationItem = {
+  anyOf: [
+    text,
+    schema(
+      {
+        criterion: text,
+        method: text,
+        kind: { enum: ['static', 'behavior', 'manual'] },
+        command: text,
+      },
+      ['criterion', 'method'],
+    ),
+  ],
+};
 const role = {
   oneOf: [
     schema({ type: { const: 'template' }, templateId: text }),
@@ -74,7 +141,7 @@ const fields = {
   dependencies: strings,
   agent: role,
   acceptanceCriteria: strings,
-  verification: required,
+  verification: { type: 'array', minItems: 1, items: verificationItem },
   scope: schema({ paths: strings }),
   reuse: schema({
     planVersion: { type: 'integer', minimum: 1 },
@@ -110,7 +177,8 @@ export function checkPlan(plan: TaskPlan, design: DesignSpec, validate: (t: Task
   if (plan.design.id !== design.id || plan.design.version !== design.version) throw Error('WRONG_DESIGN');
   const all = new Set(design.acceptanceCriteria.map((c) => c.id)),
     remaining = new Set(all);
-  for (const t of order(plan.tasks)) {
+  const tasks = order(plan.tasks);
+  for (const t of tasks) {
     validate(t);
     for (const id of t.acceptanceCriteria) {
       if (!all.has(id)) throw Error('UNKNOWN_CRITERION ' + t.id + ' ' + id);
@@ -122,6 +190,21 @@ export function checkPlan(plan: TaskPlan, design: DesignSpec, validate: (t: Task
       throw Error('INVALID_DEFERRAL ' + d.criterion);
   }
   if (remaining.size) throw Error('UNCOVERED_CRITERIA ' + [...remaining].join(' '));
+  for (const t of tasks) {
+    const structured = t.verification.some((entry) => typeof entry === 'object');
+    const mapped = new Set<string>();
+    for (const entry of t.verification) {
+      if (typeof entry === 'string') continue;
+      if (!t.acceptanceCriteria.includes(entry.criterion))
+        throw Error('UNKNOWN_VERIFICATION_CRITERION ' + t.id + ' ' + entry.criterion);
+      if (mapped.has(entry.criterion))
+        throw Error('DUPLICATE_VERIFICATION ' + t.id + ' ' + entry.criterion);
+      mapped.add(entry.criterion);
+    }
+    if (structured)
+      for (const id of t.acceptanceCriteria)
+        if (!mapped.has(id)) throw Error('MISSING_VERIFICATION ' + t.id + ' ' + id);
+  }
 }
 const createTaskDefinition = {
   name: 'create_task',
@@ -304,7 +387,14 @@ export function renderPlan(plan: TaskPlan) {
       '依赖 ' + (t.dependencies.join('、') || '无'),
       '交付物 ' + t.deliverables.join('、'),
       '验收条件 ' + t.acceptanceCriteria.join('、'),
-      '验证方式\n' + t.verification.map((v) => '- ' + v).join('\n'),
+      '验证方式\n' +
+        t.verification
+          .map((v) =>
+            typeof v === 'string'
+              ? '- ' + v
+              : '- ' + v.criterion + '：' + v.method + (v.kind ? ' [' + v.kind + ']' : '') + (v.command ? ' (' + v.command + ')' : ''),
+          )
+          .join('\n'),
     );
     if (t.reuse) lines.push('复用 ' + t.reuse.commit);
   }

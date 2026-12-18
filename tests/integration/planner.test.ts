@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs';
 import { answer, call } from '../fixtures/model';
 import { environment, taskData, reply } from '../fixtures/business';
 import { order, toGraph, checkPlan, type TaskPlan } from '@weave/workflow-modules/task-planning';
+import { importDesign } from '@weave/workflow-modules/shared';
 import type { Service } from '@weave/core';
 function start(s: Service, workspaceId: string) {
   const workflowId = s.library.publish('workflows', {
@@ -60,7 +61,10 @@ test('草稿循环可局部修复，发布后封闭，按稳定拓扑生成三�
   assert.match(md, /T2 测试/);
   assert.throws(() => order([plan.tasks[1]]), /INVALID_DEPENDENCY/);
   const d = s.documents.design(workspaceId, plan.design);
-  for (const t of plan.tasks) t.acceptanceCriteria = [];
+  for (const t of plan.tasks) {
+    t.acceptanceCriteria = [];
+    t.verification = [];
+  }
   assert.throws(() => checkPlan(plan, d, () => {}), /UNCOVERED_CRITERIA/);
   plan.deferred = [{ criterion: 'AC-1', owner: '审查人', reason: '集成后检查' }];
   checkPlan(plan, d, () => {});
@@ -142,4 +146,75 @@ test('存在未回答的计划问题时 finalize_plan 被拒绝', async () => {
   const result = await finalize.execute({}, {} as any);
   assert.equal(result.status, 'error');
   assert.equal((result as any).code, 'UNRESOLVED_PLAN_QUESTION');
+});
+
+test('计划的验证方式必须逐条覆盖任务的验收条件', () => {
+  const design = importDesign('标题', '正文', ['条件一', '条件二']);
+  const task = { ...taskData('实现', [], ['AC-1', 'AC-2']), id: 'T1' };
+  const plan = {
+    id: 'p',
+    version: 1,
+    design: { id: design.id, version: 1 },
+    tasks: [task],
+    deferred: [],
+  };
+  checkPlan(plan, design, () => {});
+  assert.throws(
+    () =>
+      checkPlan(
+        {
+          ...plan,
+          tasks: [
+            {
+              ...task,
+              verification: [{ criterion: 'AC-1', method: '检查', kind: 'static' as const }],
+            },
+          ],
+        },
+        design,
+        () => {},
+      ),
+    /MISSING_VERIFICATION/,
+  );
+  assert.throws(
+    () =>
+      checkPlan(
+        {
+          ...plan,
+          tasks: [
+            {
+              ...task,
+              verification: [
+                { criterion: 'AC-1', method: '检查', kind: 'static' as const },
+                { criterion: 'AC-1', method: '再检查', kind: 'static' as const },
+              ],
+            },
+          ],
+        },
+        design,
+        () => {},
+      ),
+    /DUPLICATE_VERIFICATION/,
+  );
+  assert.throws(
+    () =>
+      checkPlan(
+        {
+          ...plan,
+          tasks: [
+            {
+              ...task,
+              verification: [
+                { criterion: 'AC-1', method: '检查', kind: 'static' as const },
+                { criterion: 'AC-2', method: '检查', kind: 'static' as const },
+                { criterion: 'AC-9', method: '检查', kind: 'static' as const },
+              ],
+            },
+          ],
+        },
+        design,
+        () => {},
+      ),
+    /UNKNOWN_VERIFICATION_CRITERION/,
+  );
 });

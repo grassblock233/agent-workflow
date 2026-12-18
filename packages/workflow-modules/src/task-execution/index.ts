@@ -32,7 +32,16 @@ import {
   type Review,
 } from './reports';
 export * from './git';
-export { executionReportDefinitions } from './reports';
+export {
+  executionReportDefinitions,
+  validateChecks,
+  reviewAccepted,
+  facts,
+  type Check,
+  type EvidenceFact,
+  type Review,
+  type VerificationContext,
+} from './reports';
 export { stages } from './stages';
 export function baseline(rt?: ModuleRuntime): Handler {
   return {

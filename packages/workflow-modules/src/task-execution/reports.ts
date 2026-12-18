@@ -1,15 +1,39 @@
 import { commit, type Invocation } from '@weave/agent-node';
 import { schema, implement, ok, fail, type Tool } from '@weave/tool';
 import { nonempty as text, strings, ref, type DesignSpec, type Ref } from '../shared';
-import type { Task, TaskPlan, Reuse } from '../task-planning';
+import {
+  planVerification,
+  taskVerification,
+  type Task,
+  type TaskPlan,
+  type VerificationKind,
+  type Reuse,
+} from '../task-planning';
 import { changes, verifyTree, type Tree } from './git';
 export type Check = {
   criterion: string;
+  verification: string;
+  expected: string;
+  actual: string;
   passed: boolean;
-  summary: string;
+  pending?: boolean;
+  summary?: string;
   evidenceRefs: string[];
   commit?: string;
 };
+export type EvidenceFact = {
+  ref: string;
+  tool: string;
+  request: string;
+  arguments: unknown;
+  success: boolean;
+  code?: number;
+  confirmed?: boolean;
+};
+export type VerificationContext = Map<
+  string,
+  { methods: string[]; kind: VerificationKind | 'any'; commands: string[] }
+>;
 export type Submission = { summary: string; files: string[]; checks: Check[] };
 export type Result = Submission & {
   taskId: string;
@@ -35,30 +59,48 @@ export type Review = {
 };
 const checks = {
   type: 'array',
-  items: schema({
-    criterion: text,
-    passed: { type: 'boolean' },
-    summary: text,
-    evidenceRefs: { ...strings, minItems: 1 },
-  }),
+  items: schema(
+    {
+      criterion: text,
+      verification: text,
+      expected: text,
+      actual: text,
+      passed: { type: 'boolean' },
+      pending: { type: 'boolean' },
+      summary: text,
+      evidenceRefs: strings,
+    },
+    ['criterion', 'verification', 'expected', 'actual', 'passed', 'evidenceRefs'],
+  ),
 };
-function facts(inv: Invocation) {
+export function facts(inv: Invocation): EvidenceFact[] {
   return inv.requests.flatMap(
     (r) =>
       r.batch?.entries.flatMap((e) => {
+        const name = e.call.name;
         if (
-          !['read_file', 'glob', 'grep', 'shell', 'write_file', 'apply_patch'].includes(e.call.name) ||
+          ![
+            'read_file',
+            'glob',
+            'grep',
+            'shell',
+            'write_file',
+            'apply_patch',
+            'ask_user',
+          ].includes(name) ||
           e.result?.status !== 'success'
         )
           return [];
-        const data = e.result.data as { code?: number; confirmed?: boolean };
-        if (e.call.name === 'shell' && (data.code !== 0 || !data.confirmed)) return [];
+        const data = e.result.data as { code?: number; confirmed?: boolean } | undefined;
+        const success = name === 'shell' ? data?.code === 0 && data?.confirmed === true : true;
         return [
           {
             ref: e.key,
-            tool: e.call.name,
+            tool: name,
             request: r.requestId,
             arguments: e.call.arguments,
+            success,
+            ...(name === 'shell' ? { code: data?.code, confirmed: !!data?.confirmed } : {}),
           },
         ];
       }) ?? [],
@@ -66,7 +108,8 @@ function facts(inv: Invocation) {
 }
 const listEvidenceDefinition = {
   name: 'list_evidence',
-  description: '列出本次调用已成功的文件和前台命令证据。使用 ref 作为 evidenceRefs。',
+  description:
+    '列出本次调用已完成的文件读取、目录、命令和用户问答证据，包含命令退出码与是否成功。使用 ref 作为 evidenceRefs；通过结论只能引用成功命令和有效读取结果。',
   parameters: schema({}),
 };
 
@@ -84,7 +127,7 @@ const reportBlockerDefinition = {
 const submitTaskResultDefinition = {
   name: 'submit_task_result',
   description:
-    '先 list_evidence。提交实际变更文件相对路径与逐条验收检查，宿主负责提交。纯检查时 files 为空。',
+    '先 list_evidence。提交实际变更文件相对路径与逐条验收检查，每项包含条件 ID、验证动作、预期结果、实际结果和本次证据引用；宿主负责提交。纯检查时 files 为空。',
   parameters: schema({ summary: text, files: strings, checks }),
 };
 
@@ -106,7 +149,8 @@ const reportIssueDefinition = {
 
 const submitReviewDefinition = {
   name: 'submit_review',
-  description: '核对受审 SHA，先 list_evidence，再逐条提交验收结论。',
+  description:
+    '核对受审 SHA，先 list_evidence，再逐条提交验收结论。每项包含条件 ID、验证动作、预期结果、实际结果、本次证据引用和候选 SHA。目录枚举只能定位文件，行为条件须提供声明的命令及结果，手动确认须引用本次用户回答；无法验证的项标记 pending。',
   parameters: schema({
     candidate: text,
     passed: { type: 'boolean' },
@@ -120,9 +164,11 @@ export const reportGuidance = {
   order: 400,
   render(available: ReadonlySet<string>) {
     return Object.entries({
-      submit_task_result: '提交实际变更和验收结论前，核对当前证据与文件清单。',
+      submit_task_result:
+        '提交实际变更和验收结论前，核对当前证据与文件清单；每项检查写明验证动作、预期、实际与本次证据引用。',
       submit_integration: '核对合入和冲突状态，验证实际变更后提交集成报告。',
-      submit_review: '保持审查只读，核对受审 SHA 和验收证据再提交结论。',
+      submit_review:
+        '保持审查只读，核对受审 SHA、验证动作、预期与实际结果和本次证据；行为条件须有命令结果，目录枚举不能单独证明行为，无法确认的项标记 pending。',
     })
       .filter(([name]) => available.has(name))
       .map(([, text]) => text)
@@ -141,6 +187,64 @@ export const executionReportDefinitions = [
 
 function factsTool(inv: Invocation) {
   return implement(listEvidenceDefinition, () => ok(facts(inv)));
+}
+export function validateChecks(
+  required: string[],
+  items: Check[],
+  evidence: EvidenceFact[],
+  context?: VerificationContext,
+  candidate?: string,
+) {
+  const remaining = new Set(required),
+    available = new Map(evidence.map((fact) => [fact.ref, fact]));
+  for (const c of items) {
+    if (!remaining.delete(c.criterion)) throw Error('INVALID_EVIDENCE ' + c.criterion);
+    if (
+      !c.verification?.trim() ||
+      !c.expected?.trim() ||
+      !c.actual?.trim() ||
+      typeof c.passed !== 'boolean'
+    )
+      throw Error('INVALID_EVIDENCE ' + c.criterion);
+    if (c.pending) {
+      if (c.passed) throw Error('PENDING_CHECK_PASSED ' + c.criterion);
+      if (candidate !== undefined && c.commit !== candidate)
+        throw Error('STALE_EVIDENCE ' + c.criterion);
+      continue;
+    }
+    if (!c.evidenceRefs?.length) throw Error('MISSING_EVIDENCE ' + c.criterion);
+    if (candidate !== undefined && c.commit !== candidate)
+      throw Error('STALE_EVIDENCE ' + c.criterion);
+    const refs = c.evidenceRefs.map((reference) => available.get(reference));
+    if (refs.some((fact) => !fact)) throw Error('INVALID_EVIDENCE ' + c.criterion);
+    const found = refs as EvidenceFact[];
+    if (!c.passed) continue;
+    if (found.some((fact) => !fact.success)) throw Error('FAILED_EVIDENCE ' + c.criterion);
+    const proof = found.some(
+      (fact) => fact.success && ['read_file', 'grep', 'shell', 'ask_user'].includes(fact.tool),
+    );
+    if (!proof) throw Error('INVALID_EVIDENCE ' + c.criterion);
+    const kind = context?.get(c.criterion)?.kind ?? 'any';
+    if (kind === 'behavior') {
+      const shells = found.filter((fact) => fact.tool === 'shell' && fact.success);
+      if (!shells.length) throw Error('MISSING_VERIFICATION_COMMAND ' + c.criterion);
+      const commands = context?.get(c.criterion)?.commands ?? [];
+      if (
+        commands.length &&
+        !shells.some((fact) =>
+          commands.some((command) => JSON.stringify(fact.arguments).includes(command)),
+        )
+      )
+        throw Error('VERIFICATION_COMMAND_MISMATCH ' + c.criterion);
+    } else if (kind === 'manual') {
+      if (!found.some((fact) => fact.tool === 'ask_user' && fact.success))
+        throw Error('MANUAL_CONFIRMATION_REQUIRED ' + c.criterion);
+    } else if (kind === 'static') {
+      if (!found.some((fact) => ['read_file', 'grep', 'shell'].includes(fact.tool) && fact.success))
+        throw Error('INVALID_EVIDENCE ' + c.criterion);
+    }
+  }
+  if (remaining.size) throw Error('MISSING_CHECKS ' + [...remaining].join(','));
 }
 export function reviewAccepted(
   review: Review,
@@ -164,25 +268,17 @@ export function reviewAccepted(
     if (
       !required.has(check.criterion) ||
       seen.has(check.criterion) ||
+      check.pending ||
       !check.passed ||
-      check.commit !== candidate
+      check.commit !== candidate ||
+      !check.verification?.trim() ||
+      !check.expected?.trim() ||
+      !check.actual?.trim()
     )
       return false;
     seen.add(check.criterion);
   }
   return seen.size === required.size;
-}
-export function validateChecks(required: string[], items: Check[], refs: string[]) {
-  const remaining = new Set(required);
-  for (const c of items) {
-    if (
-      !remaining.delete(c.criterion) ||
-      !c.evidenceRefs.length ||
-      c.evidenceRefs.some((r) => !refs.includes(r))
-    )
-      throw Error('INVALID_EVIDENCE ' + c.criterion);
-  }
-  if (remaining.size) throw Error('MISSING_CHECKS ' + [...remaining].join(','));
 }
 export function blockerTool(inv: Invocation) {
   return implement(reportBlockerDefinition, (input: Blocker, call) =>
@@ -190,6 +286,16 @@ export function blockerTool(inv: Invocation) {
   );
 }
 export function executionTools(inv: Invocation, task: Task, tree: Tree): Tool[] {
+  const context: VerificationContext = new Map(
+    taskVerification(task).map((entry) => [
+      entry.criterion,
+      {
+        methods: [entry.method],
+        kind: entry.kind,
+        commands: entry.command ? [entry.command] : [],
+      },
+    ]),
+  );
   return [
     factsTool(inv),
     blockerTool(inv),
@@ -198,11 +304,7 @@ export function executionTools(inv: Invocation, task: Task, tree: Tree): Tool[] 
       async (input: Submission, call) => {
         if (inv.commits.blocker) return fail('TASK_CLOSED');
         try {
-          validateChecks(
-            task.acceptanceCriteria,
-            input.checks,
-            facts(inv).map((f) => f.ref),
-          );
+          validateChecks(task.acceptanceCriteria, input.checks, facts(inv), context);
           await verifyTree(tree, tree.start);
           const actual = (await changes(tree.path)).map((c) => c.slice(3));
           if (actual.length !== input.files.length || actual.some((path) => !input.files.includes(path)))
@@ -242,7 +344,8 @@ export function reviewTools(
   candidate: string,
   issues: Issue[],
 ): Tool[] {
-  const ids = design.acceptanceCriteria.map((a) => a.id);
+  const ids = design.acceptanceCriteria.map((a) => a.id),
+    context = planVerification(plan, design);
   return [
     factsTool(inv),
     implement(reportIssueDefinition, (issue: Issue) => {
@@ -254,29 +357,32 @@ export function reviewTools(
     implement(
       submitReviewDefinition,
       (input: Pick<Review, 'candidate' | 'checks' | 'summary' | 'passed'>, call) => {
+        if (inv.commits.review) return fail('REVIEW_CLOSED');
         if (input.candidate !== candidate) return fail('STALE_CANDIDATE');
+        const report = input.checks.map((check) => ({ ...check, commit: candidate }));
         try {
-          validateChecks(
-            ids,
-            input.checks,
-            facts(inv).map((f) => f.ref),
-          );
+          validateChecks(ids, report, facts(inv), context, candidate);
         } catch (e) {
           return fail('INVALID_REVIEW', (e as Error).message);
         }
-        if (input.passed && (issues.length || input.checks.some((c) => !c.passed)))
+        if (
+          input.passed &&
+          (issues.length || report.some((check) => !check.passed || check.pending))
+        )
           return fail(
             'REVIEW_BLOCKED',
-            '存在未解决问题或未通过的验收项，不能提交通过报告。保留已登记问题并提交 passed=false 的失败报告。',
+            '存在未解决问题、未通过的验收项或待确认项，不能提交通过报告。保留已登记问题并提交 passed=false 的失败报告。',
           );
-        if (!input.passed && !issues.length && input.checks.every((c) => c.passed))
+        if (
+          !input.passed &&
+          !issues.length &&
+          report.every((check) => check.passed) &&
+          report.every((check) => !check.pending)
+        )
           return fail('MISSING_ISSUE');
         return commit(inv, 'review', call.key, {
           ...input,
-          checks: input.checks.map((check) => ({
-            ...check,
-            commit: candidate,
-          })),
+          checks: report,
           issues,
           design: ref(design),
           plan: ref(plan),

@@ -15,6 +15,7 @@ export function executionModel(
     stale?: boolean;
     soft?: number;
     failCheck?: number;
+    pendingCheck?: number;
     askPlan?: boolean;
   } = {},
 ) {
@@ -111,7 +112,17 @@ export function executionModel(
       return answer(
         '',
         call('submit_review', {
-          checks: [{ criterion: 'AC-1', passed: true, summary: '核验标题', evidenceRefs: softRefs }],
+          checks: [
+            {
+              criterion: 'AC-1',
+              verification: '读取 save.ts 并核对实现',
+              expected: '保存时去掉标题首尾空白',
+              actual: '已实现',
+              passed: true,
+              summary: '核验标题',
+              evidenceRefs: softRefs,
+            },
+          ],
           summary: '未能全部通过',
           candidate: input.candidate,
           passed: false,
@@ -122,6 +133,27 @@ export function executionModel(
     if (!evidence) return answer('结束');
     const refs = JSON.parse(evidence.content).map((x: any) => x.ref);
     softRefs = refs;
+    if (review && opts.pendingCheck && opts.pendingCheck-- > 0) {
+      return answer(
+        '',
+        call('submit_review', {
+          checks: [
+            {
+              criterion: 'AC-1',
+              verification: '人工确认保存行为',
+              expected: '保存时去掉首尾空白',
+              actual: '尚待人工确认',
+              passed: false,
+              pending: true,
+              evidenceRefs: refs,
+            },
+          ],
+          summary: '存在待确认项',
+          candidate: input.candidate,
+          passed: false,
+        }),
+      );
+    }
     let passed = !(review && opts.reject && opts.reject-- > 0);
     let issue: { criterion: string; blocking: boolean; reason: string } | undefined = passed
       ? undefined
@@ -134,7 +166,17 @@ export function executionModel(
       softAwaiting = true;
       issue = { criterion: 'AC-1', blocking: false, reason: '说明可以更完整' };
     }
-    const checks = [{ criterion: 'AC-1', passed, summary: '核验标题', evidenceRefs: refs }];
+    const checks = [
+      {
+        criterion: 'AC-1',
+        verification: '读取 save.ts 并核对实现',
+        expected: '保存时去掉标题首尾空白',
+        actual: passed ? '已实现' : '未满足',
+        passed,
+        summary: '核验标题',
+        evidenceRefs: refs,
+      },
+    ];
     if (review) {
       const report = { checks, summary: '验收记录', candidate: input.candidate, passed };
       return answer(

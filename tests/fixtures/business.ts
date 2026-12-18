@@ -131,7 +131,7 @@ export const taskData = (title: string, dependencies: string[] = [], criteria = 
   dependencies,
   agent: { type: 'template', templateId: 'executor' },
   acceptanceCriteria: criteria,
-  verification: ['核查文件内容'],
+  verification: criteria.map((criterion) => ({ criterion, method: '核查文件内容', kind: 'static' })),
 });
 export const planResponse = (...tasks: unknown[]) => [
   answer('', ...tasks.map((task, i) => call('create_task', task, 'create' + i)), call('finalize_plan')),

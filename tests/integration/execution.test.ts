@@ -383,7 +383,7 @@ for (const step of ['commit', 'remove'])
   });
 
 test('审查仅剩非阻塞问题、存在阻塞问题或验收失败时都不交付，修复后只交付受审 SHA', async (t) => {
-  for (const mode of ['soft', 'reject', 'failCheck'] as const) {
+  for (const mode of ['soft', 'reject', 'failCheck', 'pendingCheck'] as const) {
     const m = executionModel({ one: true, [mode]: 1 });
     const { s, workspaceId, dir } = environment(t, Array(60).fill(m.send));
     t.after(() => s.close());
@@ -407,9 +407,10 @@ test('审查仅剩非阻塞问题、存在阻塞问题或验收失败时都不�
     );
     assert.equal(planners.length, 2, mode);
     const reason = JSON.parse(planners[1].invocations[0].input).reason;
-    if (mode === 'failCheck') {
+    if (mode === 'failCheck' || mode === 'pendingCheck') {
       assert.equal(reason.review.issues.length, 0);
       assert.equal(reason.failedChecks.length, 1);
+      if (mode === 'pendingCheck') assert.equal(reason.failedChecks[0].pending, true);
     } else {
       assert.ok(reason.review.issues.length >= 1);
       assert.equal(reason.review.issues[0].blocking, mode === 'reject');
