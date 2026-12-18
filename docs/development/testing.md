@@ -105,7 +105,8 @@ flowchart TD
 
 ## 6. 架构边界回归
 
-- [包边界测试](../../tests/integration/package-boundaries.test.ts)解析源码的公开入口、清单依赖与值/类型依赖图；[契约类型测试](../../packages/contracts/tests/contracts.test.ts)与 [Core 契约兼容测试](../../packages/core/tests/contracts.test.ts)核对类型来源、工具目录与提示词预览。
+- [基线恢复测试](../../tests/integration/baseline-recovery.test.ts)模拟一次回答中的第二次镜像写入失败，核对保留的摘要与快照版本一致，并验证单个监听器抛错后其他订阅和运行续跑仍然有效。
+- [包边界测试](../../tests/integration/package-boundaries.test.ts)解析源码的公开入口、清单依赖与值/类型依赖图，限制跨包使用 `@weave/runtime/host` 的调用方为 Core。[服务集成测试](../../tests/integration/service.test.ts)核对角色编辑器工具分组与服务端默认工具名的一致性。[契约类型测试](../../packages/contracts/tests/contracts.test.ts)与 [Core 契约兼容测试](../../packages/core/tests/contracts.test.ts)核对类型来源、工具目录与提示词预览。
 - 连续退回两次，断言需求主持人的实例 ID 不变、三次调用 ID 不同，审查组每轮独立。审查者看不到需求主持人的私有工具结果。
 - 在退回意见落库和修订开始后分别重启，重复投递同一审查结果。原实例只收到一次意见，计数只增加一次，恢复沿用原修订调用。结束或取消后释放主持人。
 - 移除所有内置模板与业务模块，用自定义图验证保存、执行、等待和恢复。恶意脚本字段、未知模块和活实例引用必须在执行前被拒绝。
@@ -127,7 +128,7 @@ flowchart TD
 | 交付与文档 | [仓库测试](../../packages/delivery/tests/repositories.test.ts) · [文档导出测试](../../packages/delivery/tests/documents.test.ts) · [执行与交付](../../tests/integration/execution.test.ts) · [文件历史交付](../../tests/integration/file-delivery.test.ts) | 受审提交与基线/审查/工作区核验、文件、差异、ZIP 与预览、确认快进与拒绝不安全应用；规格导入、登记导出、冲突保留/覆盖/复制与重试 |
 | 资源库 | [库测试](../../packages/core/tests/library.test.ts) | 作用域合并与引用归属、复制/发布/冲突、被引用删除与替换、模块列表、缺失依赖修复、连接测试分类与密钥隔离 |
 | 基础流程 | [流程集成](../../tests/integration/base-flow.test.ts) | 输入/模板/结果两次运行、草稿保存与运行前校验、文件附件授权、提问与确认重启后只消费一次 |
-| HTTP 与事件 | [传输测试](../../packages/http/tests/events.test.ts) · [事件源测试](../../packages/core/tests/events.test.ts) · [服务集成](../../tests/integration/service.test.ts) | 订阅先于高水位、补读分页与去重、瞬时缺口与持久溢出、慢连接隔离、会话与来源、命令回执重放 |
+| HTTP 与事件 | [传输测试](../../packages/http/tests/events.test.ts) · [事件源测试](../../packages/core/tests/events.test.ts) · [服务集成](../../tests/integration/service.test.ts) | 订阅先于高水位、补读分页与去重、瞬时缺口与持久溢出、慢连接隔离、重复取消、关闭回调隔离、会话与来源、命令回执重放 |
 | 基础节点 | [节点引擎](../../packages/workflow/tests/base-nodes.test.ts) · [客户端图](../../packages/client/tests/base-graph.test.ts) | 常量与连线优先级、分支跳过、合并不等待跳过分支、反馈上限、禁用节点、端口类型与分支连线规则 |
 | Agent 角色 | [角色引擎](../../packages/agent-node/tests/outputs.test.ts) · [任务拼装](../../packages/runtime/tests/agent-helpers.test.ts) · [工程角色](../../packages/core/tests/agent.test.ts) · [运行集成](../../tests/integration/agent-run.test.ts) · [客户端角色](../../packages/client/tests/agent.test.ts) | 输入/输出声明与校验、端口推导、finish_task 命名输出与缺项、工具范围与撤权、复制/编辑/重开一致性 |
 | 动态系统提示词 | [组装](../../packages/system-prompt/tests/assemble.test.ts) · [模型请求](../../packages/agent-node/tests/prompt.test.ts) | 段顺序、角色原文、工具与指导一致、命名输出、预算估算、工具变化与无工具模型 |

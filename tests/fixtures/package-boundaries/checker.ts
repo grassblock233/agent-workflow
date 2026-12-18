@@ -875,6 +875,23 @@ export function analyzeWorkspace(rootInput: string, options: AnalysisOptions = {
   );
   for (const { file, ref, target } of resolvedRefs) {
     const owner = file.owner;
+    if (
+      active.has('P4') &&
+      ref.specifier === '@weave/runtime/host' &&
+      owner !== '@weave/core' &&
+      owner !== '@weave/runtime'
+    ) {
+      report({
+        code: 'P4-runtime-host-restricted',
+        message: '只有 Core 宿主可以跨包访问 @weave/runtime/host',
+        package: owner ?? undefined,
+        target: '@weave/runtime',
+        file: file.rel,
+        line: ref.line,
+        specifier: ref.specifier,
+        kind: ref.kind,
+      });
+    }
     if (!owner) continue;
     const crossTarget = target && target !== owner ? target : null;
     const base = {

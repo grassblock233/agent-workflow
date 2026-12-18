@@ -10,7 +10,7 @@ Status: implemented
 
 建立 `@weave/runtime`，由它拥有节点处理器、Agent 调用宿主、成员作用域、记忆池、图编辑与运行投影；Core 继续拥有应用服务、调度、持久事件、事务、恢复位置与工程协调。
 
-- 迁入 `runtime.ts`、`handlers.ts`、`base-nodes.ts`、`agent-helpers.ts`、`calls.ts`、`graph-tools.ts`、`tool-library.ts`、`projection.ts` 与 `memory/`。`Job`、`Runtime`、`Config` 与投影函数通过受限子路径 `@weave/runtime/host` 导出，只有 Core 宿主导入；HTTP 与客户端不导入该子路径。
+- 迁入 `runtime.ts`、`handlers.ts`、`base-nodes.ts`、`agent-helpers.ts`、`calls.ts`、`graph-tools.ts`、`tool-library.ts`、`projection.ts` 与 `memory/`。`Job`、`Runtime`、`Config` 与投影函数通过受限子路径 `@weave/runtime/host` 导出，只有 Core 宿主跨包导入。[包边界测试](../../../../tests/integration/package-boundaries.test.ts)检查该子路径的值导入、类型导入、类型查询、重新导出和字面量动态导入。
 - `Config.library` 改为 `RuntimeLibrary`，只暴露 `secrets`、当前工作区、当前供应商与凭据查询；`Config.events` 改为 `notify(notice)`，只发布运行瞬时通知。Core 在构造时适配现有 `Library` 与 `Events`；`limit`、`locks`、`shutdown` 仍由 Core 创建并在运行间共享。
 - `builtins`、`item` 与 `resolveModel` 移到 Runtime 的 `catalog.ts` 作为单一实现，Core 从 `@weave/runtime` 导入；Runtime 不再依赖 `@weave/core` 的 `catalog`、`events` 或 `public`。业务处理器与表单由 Core 通过 `handlers(catalog, extensions)` 传给 `createWorkflow`；默认业务扩展仍由 Core 的 `templates.ts` 装配；工具目录仍读取 Workflow Modules 的公开子路径。
 - Core 根入口继续转发 `types` 与 `Extensions`；`@weave/runtime` 包入口提供处理器注册、调用与递归解析、工具目录与提示词预览、Agent 任务拼装与纯目录查询。运行内部状态只从 `/host` 暴露。

@@ -15,6 +15,8 @@ Status: implemented
 - Core 的新查询入口为 `toolCatalog`、`nodeCatalog`、`resourceCollections`、`resourceRows`、`resourceItem`、`runSummaries`、`artifacts`、`specifications` 与 `specification`。旧版命令的构造仍由 HTTP 完成：HTTP 生成 `command`、`target`、请求键与原始载荷，交给 `Service.legacyCommand`；回执查询、事务内业务执行、owner 绑定、回滚、提交后动作和 Git 补证探测留在 Core。
 - 错误分类由 Core 的 `describeError` 提供，返回脱敏后的 `status`、`code`、`message` 与冲突的 `currentVersion`；HTTP 错误中间件只负责发送。`Command` 类型由 Core 导出给仓库路由使用，HTTP 不再依赖 DAO 类型。
 - 事件拆成两层：Core 的 `Events` 实现 `RunEventSource`，提供 `publish`、`listen`、`highWater`、`page` 与 `close`，只负责持久事件读取、实时通知分发和关服通知；HTTP 的 `subscribeEventStream` 持有 `Response`、补读循环、128 条分页、512 条/2 MiB 队列、`drain` 等待、15 秒心跳与连接清理。HTTP 先登记监听再读取高水位，行为仍遵守序号去重、缺号断开、`snapshot.required`、瞬时 `stream.gap` 与持久溢出断开。
+- SSE 在发送响应头前通过 `Service.requireRun` 检查运行存在性。DAO 只查询记录是否存在，HTTP 无需接收完整运行快照。
+- 每个订阅独立取消和关闭，取消可重复调用。发送回调同步抛错时先注销，再通知该订阅关闭。关闭回调的异常也在订阅内处理。数据库已经提交，若让异常穿透提交回调，会跳过其他通知、镜像和调度。诊断只记录运行 ID 和失败阶段，连接可按持久游标重新补读。
 - Core 删除 `createHttp` 导出与 Express 依赖；调用方（Server、集成测试、E2E 与示例）改为导入 `@weave/http`。基线生成脚本固定指向基线提交与旧入口，不随拆包改写。
 
 ## Alternatives considered

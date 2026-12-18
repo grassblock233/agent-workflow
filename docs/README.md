@@ -14,14 +14,17 @@ flowchart TD
     H -->|SSE 事件| UI
     H -->|命令与查询| Core("core · 应用服务")
     Core -->|事件| H
+    Core -->|工程资源与运行镜像| Proj("projects · 工程管理")
+    Proj --> Files[(".weave · 工程目录")]
     Core --> R("runtime · 节点执行环境")
     Core --> Del("delivery · 受审交付")
     Del --> Git[("Git · 受审提交")]
     Core --> DB[("dao · SQLite")]
+    Proj --> DB
     Del --> DB
     Core --> Log("log · 轨迹与诊断")
     Core --> W("workflow · 图调度")
-    W -.->|调用已注册处理器| R
+    W -->|调用已注册处理器| R
     R --> M("workflow-modules · 业务流程")
     R --> A("agent-node · Agent 循环")
     M --> A
@@ -44,8 +47,8 @@ flowchart TD
 
     classDef component fill:#edf3ff,stroke:#91afff,color:#203659
     classDef state fill:#f3edff,stroke:#ad91ec,color:#49306e
-    class UI,H,R,Del,Core,Log,W,M,A,P,L,T,F,Q,Planner,Coder component
-    class DB,Git,C state
+    class UI,H,R,Proj,Del,Core,Log,W,M,A,P,L,T,F,Q,Planner,Coder component
+    class DB,Git,Files,C state
 ```
 
 编排 Agent 和编码 Agent 共用同一套 Agent 循环，各自持有独立上下文。执行子图和 `task.md` 都来自正式任务计划，编辑导出的文件不会改变调度。详见[模板交接](development/architecture.md#3-两套内置工作流如何交接)。

@@ -1,6 +1,6 @@
 import test, { type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
-import { copyFileSync, mkdirSync, mkdtempSync, readdirSync, rmSync } from 'node:fs';
+import { copyFileSync, writeFileSync, mkdirSync, mkdtempSync, readdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -441,5 +441,24 @@ test('自测：显式阶段表可只开启指定阶段规则', (t) => {
       { code: 'P2-projects-forbidden-dependency', package: '@weave/projects', line: 3 },
       { code: 'P2-projects-forbidden-dependency', package: '@weave/projects', line: 4 },
     ],
+  );
+});
+
+test('P4 将 Runtime 宿主子路径限制在 Core 和 Runtime，包括类型查询与转发', (t) => {
+  const root = materialize(t, 'stage-workspace');
+  const sample = [
+    "import { Runtime } from '@weave/runtime/host';",
+    "import type { Job } from '@weave/runtime/host';",
+    "type State = import('@weave/runtime/host').Job;",
+    "export type { Job as StateView } from '@weave/runtime/host';",
+    "export * from '@weave/runtime/host';",
+    "const host = import('@weave/runtime/host');",
+  ].join('\n');
+  for (const pkg of ['tool', 'core', 'runtime'])
+    writeFileSync(join(root, 'packages', pkg, 'src', 'probe.ts'), sample);
+  const errors = analyzeWorkspace(root).violations.filter((v) => v.code === 'P4-runtime-host-restricted');
+  assert.deepEqual(
+    errors.map((v) => [v.package, v.line]),
+    [1, 2, 3, 4, 5, 6].map((line) => ['@weave/tool', line]),
   );
 });

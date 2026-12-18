@@ -53,6 +53,7 @@ try {
 | --- | --- |
 | `publish(collection, id, expected, value, deleted?)` | 首次发布传版本 0，后续发布校验当前版本。删除写入新版本的墓碑 |
 | `resource(collection, id, version?)`、`list(collection)` | 查询指定或最新版本，列表仅含最新未删除资源 |
+| `hasRun(id)` | 只检查运行记录是否存在，无需解析快照 |
 | `save(write)`、`load(id)` | 保存完整运行快照与恢复位置，返回新版本和事件。读取时返回最新状态 |
 | `runs()`、`ready()` | 分别读取摘要和待调度位置。`ready()` 不领取任务 |
 | `lookup(category, id)` | 按交互或外部操作标识查所属运行 |

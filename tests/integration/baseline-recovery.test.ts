@@ -746,3 +746,46 @@ test('基线样本元数据自洽：基线提交、占位根与运行/命令/待
   assert.equal(relocateText(FIXTURE_ROOT + '/project', FIXTURE_ROOT, '/tmp/elsewhere'), '/tmp/elsewhere/project');
   assert.equal(relocateText('no path here', FIXTURE_ROOT, '/tmp/elsewhere'), 'no path here');
 });
+
+test('一次回答的第二次镜像写入失败时，前一次摘要与快照仍属于同一检查点', async (t) => {
+  const h = harness(t);
+  const transport = scripted(continuation);
+  const service = h.service(openService(copyFixture(h, 'clean'), transport));
+  service.recover();
+  const write = service.projects.writeRun.bind(service.projects);
+  let writes = 0;
+  service.projects.writeRun = (...args) => {
+    if (++writes === 2) throw Error('MIRROR_WRITE_FAILED');
+    write(...args);
+  };
+  service.answer(interaction.id, interaction.revision, metadata.recovery.clean.answer);
+  const file = service.projects.readRun(projectId, waitingRunId)!;
+  const snapshot = file.snapshot as { version: number; seq: number; updatedAt: string };
+  await service.idle();
+  assert.equal(service.snapshot(waitingRunId).status, 'completed');
+  assert.equal(file.summary.version, metadata.waitingRun.version + 1);
+  assert.equal(snapshot.version, file.summary.version);
+  assert.equal(snapshot.seq, file.summary.lastEventSeq);
+  assert.equal(snapshot.updatedAt, file.updatedAt);
+});
+
+test('事件监听异常不影响正式回答、其他订阅、镜像与续跑', async (t) => {
+  const h = harness(t);
+  const transport = scripted(continuation);
+  const service = h.service(openService(copyFixture(h, 'clean'), transport));
+  service.recover();
+  let closed = 0;
+  const received: number[] = [];
+  service.events.listen(waitingRunId, () => { throw Error('SEND_FAILED'); }, () => closed++);
+  service.events.listen(waitingRunId, (event) => {
+    if ('seq' in event) received.push(event.seq);
+  }, () => {});
+  service.answer(interaction.id, interaction.revision, metadata.recovery.clean.answer);
+  await service.idle();
+  const result = service.snapshot(waitingRunId);
+  assert.equal(result.status, 'completed');
+  assert.equal(transport.requests.length, 1);
+  assert.equal(closed, 1);
+  assert.deepEqual(received, service.db.events(waitingRunId, baselineHighWater).map((e) => e.seq));
+  assert.equal(service.projects.readRun(projectId, waitingRunId)?.summary.version, result.version);
+});

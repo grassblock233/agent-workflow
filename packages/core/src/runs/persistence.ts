@@ -69,6 +69,7 @@ export function persistCheckpoint(
   deps.afterCommit(() => {
     deps.publish(result.event);
     deps.log(event, { run: run.id, seq: job.seq, status: run.status });
-    deps.writeMirror(job, savedSummary);
+    // One answer can commit node.ready and interaction.answered together.
+    deps.writeMirror(next, savedSummary);
   });
 }

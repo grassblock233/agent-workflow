@@ -74,3 +74,29 @@ test('事件源：高水位与分页读取按序覆盖已提交事件', (t) => {
   assert.equal(source.highWater('missing'), 0);
   assert.deepEqual(source.page('missing', 0, 0, 10), []);
 });
+
+test('重复取消旧订阅不会移除同一运行的新订阅', (t) => {
+  const { source, send } = fixture(t);
+  const cancel = source.listen('r', () => {}, () => {});
+  cancel();
+  let received = 0;
+  source.listen('r', () => received++, () => {});
+  cancel();
+  source.publish(send());
+  assert.equal(received, 1);
+});
+
+test('关闭回调独立执行，重复关闭不再通知，关闭后不再广播', (t) => {
+  const { source, send } = fixture(t);
+  let closes = 0;
+  let received = 0;
+  const shared = () => closes++;
+  source.listen('r', () => {}, () => { throw Error('CLOSE_FAILED'); });
+  source.listen('r', () => received++, shared);
+  source.listen('other', () => {}, shared);
+  source.close();
+  source.close();
+  source.publish(send());
+  assert.equal(closes, 2);
+  assert.equal(received, 0);
+});

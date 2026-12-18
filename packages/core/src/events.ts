@@ -17,27 +17,59 @@ export type RunEventSource = {
   page(runId: string, after: number, through: number, limit: number): PersistedEvent[];
 };
 
+type Subscription = {
+  send(event: Notice): void;
+  close(): void;
+};
+
 export class Events implements RunEventSource {
-  private subscribers = new Map<string, Set<(e: Notice) => void>>();
-  private closers = new Set<() => void>();
-  constructor(private database: Database) {}
+  private subscribers = new Map<string, Set<Subscription>>();
+  constructor(
+    private database: Database,
+    private log?: (event: string, fields: Record<string, string | number>) => void,
+  ) {}
+  private report(runId: string, phase: 'send' | 'close') {
+    try {
+      this.log?.('event.listener_failed', { run: runId, phase });
+    } catch {
+      // Diagnostics must not interrupt post-commit callbacks or shutdown.
+    }
+  }
   publish(e: Notice) {
-    for (const send of this.subscribers.get(e.runId) ?? []) send(e);
+    for (const listener of this.subscribers.get(e.runId) ?? []) {
+      try {
+        listener.send(e);
+      } catch {
+        listener.close();
+        this.report(e.runId, 'send');
+      }
+    }
   }
   close() {
-    for (const end of [...this.closers]) end();
+    for (const listeners of this.subscribers.values())
+      for (const listener of listeners) listener.close();
   }
   listen(runId: string, onEvent: (event: Notice) => void, onClose: () => void): () => void {
-    const listeners = this.subscribers.get(runId) ?? new Set();
+    const listeners = this.subscribers.get(runId) ?? new Set<Subscription>();
     this.subscribers.set(runId, listeners);
-    const listener = (event: Notice) => onEvent(event);
-    listeners.add(listener);
-    this.closers.add(onClose);
-    return () => {
-      listeners.delete(listener);
-      this.closers.delete(onClose);
+    const unsubscribe = () => {
+      if (!listeners.delete(listener)) return false;
       if (!listeners.size) this.subscribers.delete(runId);
+      return true;
     };
+    const listener: Subscription = {
+      send: onEvent,
+      close: () => {
+        if (!unsubscribe()) return;
+        try {
+          onClose();
+        } catch {
+          this.report(runId, 'close');
+        }
+      },
+    };
+    listeners.add(listener);
+    return unsubscribe;
   }
   highWater(runId: string): number {
     return this.database.load(runId)?.seq ?? 0;

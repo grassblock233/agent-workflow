@@ -138,7 +138,7 @@ export class Service {
     this.library = new Library(this.db, options.defaults, this.local);
     this.ext = options.extensions ?? (options.templates ? business : {});
     if (options.templates) install(this.db, options.templates);
-    this.events = new Events(this.db);
+    this.events = new Events(this.db, options.log);
     this.repositories = new Repositories(
       this.db,
       (id) => this.library.current('workspaces', id),
@@ -340,6 +340,9 @@ export class Service {
   private reviewedRun(id: string): ReviewedRun {
     const job = this.deliveryRun(id);
     return { version: job.version, workspaceId: job.workspaceId, delivery: reviewedDelivery(job) };
+  }
+  requireRun(id: string): void {
+    if (!this.db.hasRun(id)) throw Error('RUN_NOT_FOUND');
   }
   load(id: string) {
     const row = this.db.load<Job>(id);

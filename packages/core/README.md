@@ -48,7 +48,7 @@ try {
 
 工程路由、仓库路由与旧版命令路由由 [@weave/http](../http/README.md#工程与仓库路由) 挂载；请求会话、CSRF、幂等键与错误格式见[本机 API](../http/README.md#本机-api)，错误分类与脱敏由本包的 `describeError` 提供。
 
-运行检查点提交后，服务把最新 Job 与摘要写入 `.weave/runs/<runId>.json`；镜像写入失败只记日志，不中断运行。工程运行沿用 `/runs/:id/events`、运行控制和交互回答路由。`Service.start` 与 `validate` 仍接受显式目录参数，旧版工作区和模板接口保持原有行为。
+运行检查点提交后，服务按保存顺序将同一版本的快照与摘要写入 `.weave/runs/<runId>.json`；镜像写入失败只记日志，不中断运行。工程运行沿用 `/runs/:id/events`、运行控制和交互回答路由。`Service.start` 与 `validate` 仍接受显式目录参数，旧版工作区和模板接口保持原有行为。
 
 ### 资源库与连接测试
 
@@ -110,7 +110,7 @@ Agent 按连线授权获得 `memory_read` 或 `memory_write`。当相应操作�
 
 本机 REST 前缀 `/api/v1`、会话 Cookie、CSRF、来源限制、请求体上限、路由顺序、错误状态映射与 SSE 传输由 [@weave/http](../http/README.md#本机-api) 提供。Core 侧提供对应能力：`toolCatalog` 与 `nodeCatalog` 返回工具和节点目录，`resourceCollections`、`resourceRows` 与 `resourceItem` 读取资源版本，`runSummaries`、`artifacts` 与 `specifications` 提供查询，`legacyCommand` 处理旧版命令的回执、事务与 owner 绑定，`describeError` 输出脱敏后的错误分类、状态与当前版本。
 
-事件源由 `Service.events` 持有：`publish` 广播持久事件与瞬时通知，`listen` 登记监听并返回取消订阅函数，`highWater` 与 `page` 提供高水位和分页读取，`close` 在关服时通知所有连接。HTTP 连接、补读循环、队列与编码在 [@weave/http](../http/README.md#事件补读与背压) 实现。
+事件源由 `Service.events` 持有：`publish` 广播持久事件与瞬时通知，`listen` 登记监听并返回取消订阅函数，`highWater` 与 `page` 提供高水位和分页读取，`close` 在关服时通知所有连接。取消订阅可重复调用。监听器同步抛错时，事件源移除该订阅并通知其关闭。发送或关闭失败时记录 `event.listener_failed`，其他订阅、镜像写入和运行调度继续执行。HTTP 连接、补读循环、队列与编码在 [@weave/http](../http/README.md#事件补读与背压) 实现。
 
 ## 内置目录
 

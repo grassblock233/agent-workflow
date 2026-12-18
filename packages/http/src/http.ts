@@ -96,7 +96,7 @@ export function createHttp(service: Service) {
     ),
   );
   api.get('/runs/:id/events', (req, res) => {
-    service.load(req.params.id);
+    service.requireRun(req.params.id);
     const last = req.get('Last-Event-ID');
     subscribeEventStream(
       service.events,
