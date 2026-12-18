@@ -157,14 +157,20 @@ try {
   const beforeSave = await canvas.boundingBox();
   assert.ok(beforeSave);
   await page.locator('button[title="保存当前工作流"]').click();
-  const savedToast = page.getByText('画布已保存', { exact: true });
-  await savedToast.waitFor();
-  assert.deepEqual(await canvas.boundingBox(), beforeSave);
-  const toastBox = await savedToast.boundingBox();
-  assert.ok(toastBox && toastBox.y >= beforeSave.y);
-  assert.ok(Math.abs(toastBox.x + toastBox.width / 2 - beforeSave.x - beforeSave.width / 2) < 1);
-  await savedToast.waitFor({ state: 'detached', timeout: 5000 });
-  assert.deepEqual(await canvas.boundingBox(), beforeSave);
+  const checkCanvasToast = async (message) => {
+    const toast = page.getByText(message, { exact: true });
+    await toast.waitFor();
+    assert.deepEqual(await canvas.boundingBox(), beforeSave);
+    const toastBox = await toast.boundingBox();
+    assert.ok(toastBox && toastBox.y >= beforeSave.y);
+    assert.ok(Math.abs(toastBox.x + toastBox.width / 2 - beforeSave.x - beforeSave.width / 2) < 1);
+    await toast.waitFor({ state: 'detached', timeout: 5000 });
+    assert.deepEqual(await canvas.boundingBox(), beforeSave);
+  };
+  await checkCanvasToast('画布已保存');
+  await button('工作流').click();
+  await page.getByRole('menuitem', { name: '校验当前工作流' }).click();
+  await checkCanvasToast('定义校验通过');
   assert.equal(await page.locator('.studio-tab').filter({ hasText: /\bv\d+\b/ }).count(), 0);
   await sidebarDot.waitFor({ state: 'detached' });
   await tabDot.waitFor({ state: 'detached' });

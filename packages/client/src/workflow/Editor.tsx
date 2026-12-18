@@ -183,7 +183,7 @@ export default function Editor({
   const [edge, setEdge] = useState<number>();
   const [edgeEdit, setEdgeEdit] = useState<{ index: number; mode: 'edit' | 'reconnect' }>();
   const [error, problem] = useState(''),
-    [notice, info] = useState<string | { kind: 'saved' }>(''),
+    [notice, info] = useState<string | { toast: string }>(''),
     [conflict, setConflict] = useState(''),
     [query, filter] = useState(''),
     [panel, show] = useState<'add' | 'link' | 'edit'>('add');
@@ -643,14 +643,14 @@ export default function Editor({
       if (fieldError) throw Error('请先修正配置格式。');
       if (action === 'check') {
         await project.validate(draft.graph);
-        info('定义校验通过');
+        info({ toast: '定义校验通过' });
         return true;
       }
       // 工程保存使用 draft 校验，允许暂缺必填输入和未完成连线；运行前再严格校验。
       if (action === 'save') {
         const saved = await project.save(projectWorkflow(draft), initial.version);
         project.saved(saved, 'save');
-        info({ kind: 'saved' });
+        info({ toast: '画布已保存' });
         return true;
       }
       const saved = await project.copy(projectWorkflow({ ...draft, name: action.copyName }));
@@ -796,9 +796,9 @@ export default function Editor({
         </div>
       )}
       {typeof notice !== 'string' ? (
-        <div className="canvas-save-toast" role="status">
+        <div className="canvas-success-toast" role="status">
           <Icon name="check-lg" size={16} />
-          画布已保存
+          {notice.toast}
         </div>
       ) : notice && (
         <p className="notice editor-notice">
