@@ -11,7 +11,7 @@ Status: implemented
 工程目录下的 `.weave/` 是新版工程数据的唯一来源，本机 SQLite 继续保存机器级状态和实时运行。
 
 - `.weave/project.json` 保存工程标识、名称、模板来源、默认模型和交接表，格式标识为 `weave.project/1`。
-- `.weave/workflows/<id>.json`、`agents/`、`modules/`、`contexts/` 保存带版本历史的工程资源；资源文件标识为 `weave.resource/1`，每个版本包含 `version`、`createdAt`、`note` 和完整的值。
+- `.weave/workflows/<id>.json`、`agents/`、`modules/` 保存带版本历史的工程资源；资源文件标识为 `weave.resource/1`，每个版本包含 `version`、`createdAt`、`note` 和完整的值。
 - `.weave/runs/<runId>.json` 保存运行的摘要、快照和可核对报告，标识为 `weave.run/1`。运行每次提交检查点后覆盖写入，文件是跨机器复制的历史来源。
 - `.weave/specs/` 继续由规格导出复用；`.weave/` 之外的用户文件不随工程迁移改动。
 - 本机 SQLite 保存供应商、模型、全局角色与模块、每个工程的目录授权（以工程 ID 作为工作区 ID）以及实时运行。实时运行仍由现有 `Service` 调度，`Runtime`、审批、外部操作核对和 Git 交付不变。

@@ -15,7 +15,6 @@ import {
   type Step,
 } from '@weave/agent-node';
 import { createClient, validateModel, type Model, type Client, type Request } from '@weave/llm-api';
-import { Conflict } from '@weave/dao';
 import { redactor } from '@weave/log';
 import {
   Registry,
@@ -26,8 +25,6 @@ import {
   choose,
   ok,
   fail,
-  define,
-  schema,
   batch,
   dispatch,
   type Host,
@@ -60,14 +57,8 @@ import {
 } from '@weave/workflow';
 import type {
   Catalog,
-  ContextEntry,
-  ContextEntrySource,
-  ContextRunPool,
-  ContextScope,
   Interaction,
   Operation,
-  ProjectContext,
-  Resource,
   Workspace,
   Workflow,
   Trace,
@@ -75,23 +66,6 @@ import type {
   RerunOrigin,
 } from './public';
 import { Library, item, resolveModel, builtins } from './catalog';
-import {
-  capability,
-  CONTEXT_DEFAULTS,
-  contextAddEntry,
-  contextAppendEntries,
-  contextDeleteEntry,
-  contextFromConfig,
-  contextPoolFromValue,
-  contextProjectPath,
-  contextUpdateEntry,
-  normalizeContextNodeConfig,
-  readContextAt,
-  saveContextAt,
-  type ContextPoolConfig as RuntimeContextPoolConfig,
-  type ContextGrant,
-  type ContextRef,
-} from './contexts';
 import type { Events } from './events';
 import { graphEditingTools } from './graph-tools';
 import { memoryEnvironment, memoryGrants } from './memory/authorization';
@@ -118,8 +92,6 @@ export type Job = MemoryState & {
   shellPolicy?: ShellPolicy;
   handoff?: import('./public').Snapshot['handoff'];
   cleanup?: string[];
-  contexts?: Record<string, ContextRunPool>;
-  contextConfig?: Record<string, RuntimeContextPoolConfig>;
   teams?: Record<string, TeamState>;
   teamSerial?: number;
   rerunOf?: RerunOrigin;
@@ -277,7 +249,6 @@ type AgentOptions = {
   blocked?: () => string | undefined;
   reuse?: string;
   publicSpeaker?: { discussion: string; topic: string };
-  contexts?: ContextGrant[];
   /** Management scope for member tools; defaults to the current frame. */
   scope?: string;
   /** Limits used when the management scope is created. */
@@ -366,505 +337,6 @@ export class Runtime {
     const w = this.config.library.current('workspaces', this.job.workspaceId).value;
     if (w.path !== this.ws.path || realpathSync(w.path) !== w.path) throw Error('WORKSPACE_REVOKED');
     return w;
-  }
-  private contextProjectPath() {
-    return contextProjectPath(this.job.workspaceId, this.ws.path);
-  }
-  private contextMaps() {
-    this.job.contexts ??= {};
-    this.job.contextConfig ??= {};
-    return { pools: this.job.contexts, configs: this.job.contextConfig };
-  }
-  private poolConfig(
-    value: ProjectContext,
-    id: string,
-    persistent: boolean,
-    frameId?: string,
-  ): RuntimeContextPoolConfig {
-    return {
-      id,
-      name: value.name,
-      scope: value.scope,
-      capacity: value.capacity,
-      rules: structuredClone(value.rules),
-      ...(value.compression ? { compression: structuredClone(value.compression) } : {}),
-      ...(value.workflowId ? { workflowId: value.workflowId } : {}),
-      persistent,
-      ...(frameId !== undefined ? { frameId } : {}),
-    };
-  }
-  private poolValue(config: RuntimeContextPoolConfig, state?: ContextRunPool): ProjectContext {
-    const pool = state ?? this.job.contexts?.[config.id];
-    return {
-      name: config.name,
-      scope: config.scope,
-      capacity: config.capacity,
-      rules: structuredClone(config.rules),
-      ...(config.compression ? { compression: structuredClone(config.compression) } : {}),
-      ...(config.workflowId ? { workflowId: config.workflowId } : {}),
-      entries: structuredClone(pool?.entries ?? []),
-      ...(pool?.warning !== undefined ? { warning: pool.warning } : {}),
-      ...(pool?.updatedAt !== undefined ? { updatedAt: pool.updatedAt } : {}),
-    };
-  }
-  private setJobPool(poolId: string, value: ProjectContext) {
-    const { pools } = this.contextMaps();
-    pools[poolId] = contextPoolFromValue(poolId, value);
-  }
-  private contextPoolState(poolId: string, scope: ContextScope): {
-    config: RuntimeContextPoolConfig;
-    value: ProjectContext;
-    resource?: Resource<ProjectContext>;
-    mirrorChanged: boolean;
-  } {
-    const path = this.contextProjectPath();
-    const { pools, configs } = this.contextMaps();
-    const before = pools[poolId] ? JSON.stringify(pools[poolId]) : '';
-    let config = configs[poolId];
-    if (!config) {
-      const resource = path ? readContextAt(path, poolId) : undefined;
-      if (resource) {
-        const persistent =
-          !!path && (resource.value.scope === 'project' || resource.value.scope === 'workflow');
-        config = this.poolConfig(resource.value, poolId, persistent);
-        configs[poolId] = config;
-        if (persistent) this.setJobPool(poolId, resource.value);
-        else if (!pools[poolId]) this.setJobPool(poolId, resource.value);
-        else {
-          pools[poolId].name = resource.value.name;
-          pools[poolId].capacity = resource.value.capacity;
-          pools[poolId].scope = resource.value.scope;
-        }
-      } else {
-        const value = contextFromConfig({
-          poolId,
-          name: poolId,
-          scope,
-          capacity: CONTEXT_DEFAULTS.capacity,
-          rules: structuredClone(CONTEXT_DEFAULTS.rules),
-        });
-        config = this.poolConfig(value, poolId, false);
-        configs[poolId] = config;
-        if (!pools[poolId]) this.setJobPool(poolId, value);
-      }
-    }
-    if (config.persistent && path) {
-      const resource = readContextAt(path, poolId);
-      if (resource) {
-        const next = this.poolConfig(resource.value, poolId, true, config.frameId);
-        configs[poolId] = next;
-        this.setJobPool(poolId, resource.value);
-        return {
-          config: next,
-          value: resource.value,
-          resource,
-          mirrorChanged: before !== JSON.stringify(pools[poolId]),
-        };
-      }
-    }
-    const pool = pools[poolId] ?? contextPoolFromValue(poolId, this.poolValue(config));
-    pools[poolId] ??= pool;
-    return {
-      config,
-      value: this.poolValue(config, pool),
-      mirrorChanged: before !== JSON.stringify(pools[poolId]),
-    };
-  }
-  private contextCommit(
-    config: RuntimeContextPoolConfig,
-    state: { resource?: Resource<ProjectContext> },
-    value: ProjectContext,
-  ): ProjectContext {
-    const path = this.contextProjectPath();
-    if (config.persistent && path) {
-      const saved = saveContextAt(path, config.id, value, {
-        ...(state.resource ? { expectedVersion: state.resource.version } : {}),
-      });
-      const next = this.poolConfig(saved.value, config.id, true, config.frameId);
-      this.contextMaps().configs[config.id] = next;
-      this.setJobPool(config.id, saved.value);
-      return saved.value;
-    }
-    const { configs } = this.contextMaps();
-    const next: RuntimeContextPoolConfig = {
-      ...config,
-      name: value.name,
-      scope: value.scope,
-      capacity: value.capacity,
-      rules: structuredClone(value.rules),
-      ...(value.compression ? { compression: structuredClone(value.compression) } : {}),
-      ...(value.workflowId ? { workflowId: value.workflowId } : {}),
-    };
-    configs[config.id] = next;
-    this.setJobPool(config.id, value);
-    return value;
-  }
-  contextNode(ctx: Execution, node: Node): { read: ContextRef; write: ContextRef; readwrite: ContextRef } {
-    const config = normalizeContextNodeConfig(node.config, node.label);
-    const poolId = config.poolId;
-    const path = this.contextProjectPath();
-    const existing = path ? readContextAt(path, poolId) : undefined;
-    const scope: ContextScope = existing?.value.scope ?? config.scope;
-    const runtimeKey =
-      (scope === 'run' || scope === 'subgraph') && ctx.frame !== this.job.run.root
-        ? `${ctx.frame.id}:${poolId}`
-        : poolId;
-    let value: ProjectContext;
-    let persistent = false;
-    if (scope === 'project' || scope === 'workflow') {
-      if (path) {
-        if (existing) {
-          value = existing.value;
-          if (scope === 'workflow' && !value.workflowId) {
-            value = saveContextAt(
-              path,
-              poolId,
-              { ...value, workflowId: this.job.workflowId },
-              { expectedVersion: existing.version },
-            ).value;
-          }
-        } else {
-          value = saveContextAt(
-            path,
-            poolId,
-            contextFromConfig({ ...config, scope }, this.job.workflowId),
-            { expectedVersion: 0, note: '来自工作流上下文节点' },
-          ).value;
-        }
-        persistent = true;
-      } else {
-        value = contextFromConfig({ ...config, scope }, this.job.workflowId);
-      }
-    } else {
-      value = existing
-        ? existing.value
-        : contextFromConfig({ ...config, scope }, this.job.workflowId);
-    }
-    const { pools, configs } = this.contextMaps();
-    const previous = configs[runtimeKey];
-    const nextConfig = this.poolConfig(
-      value,
-      runtimeKey,
-      persistent,
-      scope === 'subgraph' ? ctx.frame.id : undefined,
-    );
-    configs[runtimeKey] = nextConfig;
-    if (persistent) {
-      this.setJobPool(runtimeKey, value);
-    } else {
-      const reset =
-        scope === 'subgraph' ? previous?.frameId !== ctx.frame.id : !pools[runtimeKey];
-      if (reset) this.setJobPool(runtimeKey, value);
-      else {
-        pools[runtimeKey].name = value.name;
-        pools[runtimeKey].capacity = value.capacity;
-        pools[runtimeKey].scope = scope;
-      }
-      if (scope === 'subgraph') nextConfig.frameId = ctx.frame.id;
-    }
-    return {
-      read: { pool: runtimeKey, access: 'read', scope },
-      write: { pool: runtimeKey, access: 'write', scope },
-      readwrite: { pool: runtimeKey, access: 'readwrite', scope },
-    };
-  }
-  private contextBeforePrepare(agent: Instance, inv: Invocation, grants: ContextGrant[]) {
-    for (const grant of grants) {
-      if (!capability(grant.access).read) continue;
-      const state = this.contextPoolState(grant.pool, grant.scope);
-      const rule = state.config.rules.read;
-      if (rule === 'manual') continue;
-      if (rule === 'first' && inv.steps !== 0) continue;
-      const source = 'context:' + this.redact.text(state.value.name);
-      for (const entry of state.value.entries) {
-        enqueue(agent, {
-          id: `context:${inv.id}:${grant.pool}:${entry.id}:${entry.version}`,
-          source,
-          poolId: grant.pool,
-          text: this.redact.text(`[${entry.writer} · ${entry.source}] ${entry.text}`),
-        });
-      }
-    }
-  }
-  private contextRecord(ctx: Execution, agent: Instance, inv: Invocation, grants: ContextGrant[]) {
-    if (!grants.length) return;
-    const writes = grants.filter((grant) => capability(grant.access).write);
-    if (!writes.length) return;
-    const writer = agent.definition.name;
-    const candidates: {
-      key?: string;
-      text: string;
-      writer: string;
-      source: ContextEntrySource;
-    }[] = [
-      { key: `user:${inv.id}`, text: inv.input, writer: '用户输入', source: 'user_input' },
-    ];
-    const business = inv.requests.filter((step) => step.kind === 'business');
-    const last = business.at(-1);
-    for (const step of business) {
-      const reply = step.reply;
-      if (!reply || reply.status !== 'completed' || !reply.text.trim()) continue;
-      const final = inv.status === 'completed' && step === last;
-      candidates.push({
-        key: final ? `reply:${inv.id}:final` : `reply:${inv.id}:${step.requestId}:intermediate`,
-        text: reply.text,
-        writer,
-        source: final ? 'final_reply' : 'intermediate_reply',
-      });
-    }
-    for (const step of inv.requests)
-      for (const entry of step.batch?.entries ?? []) {
-        const args = JSON.stringify(entry.call.arguments ?? {});
-        candidates.push({
-          key: `tool:${inv.id}:${entry.key}:call`,
-          text: `工具调用 ${entry.call.name}：${args}`,
-          writer,
-          source: 'tool_call',
-        });
-        const result = entry.result;
-        if (!result || result.status === 'waiting' || result.status === 'cancelled') continue;
-        const content =
-          entry.modelContent ??
-          ('modelContent' in result ? result.modelContent : JSON.stringify(result));
-        candidates.push({
-          key: `tool:${inv.id}:${entry.key}:result`,
-          text: `工具结果 ${entry.call.name}：${content}`,
-          writer,
-          source: 'tool_result',
-        });
-      }
-    let changed = false;
-    for (const grant of writes) {
-      const state = this.contextPoolState(grant.pool, grant.scope);
-      const rules = state.value.rules.write;
-      const selected = candidates.filter((candidate) =>
-        (rules as readonly string[]).includes(candidate.source),
-      );
-      if (!selected.length) {
-        if (state.mirrorChanged) changed = true;
-        continue;
-      }
-      const appended = contextAppendEntries(
-        state.value,
-        selected.map((candidate) => ({
-          text: this.redact.text(candidate.text),
-          writer: candidate.writer,
-          source: candidate.source,
-          ...(candidate.key ? { key: candidate.key } : {}),
-        })),
-      );
-      if (appended.added.length) {
-        this.contextCommit(state.config, state, appended.value);
-        changed = true;
-      } else if (state.mirrorChanged) changed = true;
-    }
-    if (changed) ctx.save('context.updated');
-  }
-  private contextTools(agent: Instance, inv: Invocation, grants: ContextGrant[]): Tool[] {
-    if (!grants.length || agent.model.tools === false) return [];
-    const reads = grants.filter((grant) => capability(grant.access).read);
-    const writes = grants.filter((grant) => capability(grant.access).write);
-    const pick = (eligible: ContextGrant[], requested: unknown): ContextGrant | Finished => {
-      if (requested !== undefined) {
-        if (typeof requested !== 'string' || !requested.trim()) return fail('INVALID_ARGUMENTS');
-        const name = requested.trim();
-        const matches = grants.filter((grant) => grant.name === name || grant.pool === name);
-        if (!matches.length) return fail('CONTEXT_NOT_FOUND ' + name);
-        return matches.find((grant) => eligible.includes(grant)) ?? fail('FORBIDDEN');
-      }
-      if (eligible.length === 1) return eligible[0];
-      return fail('CONTEXT_REQUIRED');
-    };
-    const params = (
-      eligible: ContextGrant[],
-      properties: Record<string, unknown>,
-      required: string[],
-    ) =>
-      schema(
-        {
-          context: {
-            type: 'string',
-            minLength: 1,
-            description:
-              '上下文接口名：' +
-              eligible.map((grant) => grant.name).join('、') +
-              (eligible.length > 1 ? '（多接口时必须指定）' : '（单接口时可省略）'),
-          },
-          ...properties,
-        },
-        eligible.length > 1 ? ['context', ...required] : required,
-      );
-    const toolError = (error: unknown): Finished => {
-      if (error instanceof Conflict)
-        return fail('VERSION_CONFLICT', { currentVersion: error.currentVersion });
-      const message = error instanceof Error ? error.message : String(error);
-      return fail(message.split(' ')[0] || 'CONTEXT_ERROR', { message });
-    };
-    const clean = (data: unknown) => this.redact.clean(data);
-    const tools: Tool[] = [];
-    if (reads.length) {
-      tools.push(
-        define<{ query: string; limit?: number; context?: string }>(
-          'context_search',
-          '在已授权的上下文池条目中搜索关键词，返回匹配条目。',
-          params(
-            reads,
-            {
-              query: { type: 'string', minLength: 1 },
-              limit: { type: 'integer', minimum: 1 },
-            },
-            ['query'],
-          ),
-          (input) => {
-            const grant = pick(reads, input.context);
-            if ('status' in grant) return grant;
-            try {
-              const needle = input.query.trim().toLowerCase();
-              if (!needle) return fail('INVALID_ARGUMENTS');
-              const state = this.contextPoolState(grant.pool, grant.scope);
-              const matched = state.value.entries.filter((entry) =>
-                [entry.text, entry.writer, entry.source, entry.key ?? ''].some((text) =>
-                  text.toLowerCase().includes(needle),
-                ),
-              );
-              const data = clean({ entries: matched.slice(0, input.limit ?? 20) });
-              return ok(data, JSON.stringify(data));
-            } catch (error) {
-              return toolError(error);
-            }
-          },
-          { concurrency: 'parallel' },
-        ),
-        define<{ ids?: string[]; limit?: number; context?: string }>(
-          'context_read',
-          '读取已授权的上下文池条目，可用 ids 指定条目，limit 限制返回数量。',
-          params(
-            reads,
-            {
-              ids: { type: 'array', items: { type: 'string', minLength: 1 } },
-              limit: { type: 'integer', minimum: 1 },
-            },
-            [],
-          ),
-          (input) => {
-            const grant = pick(reads, input.context);
-            if ('status' in grant) return grant;
-            try {
-              const state = this.contextPoolState(grant.pool, grant.scope);
-              const limit = input.limit ?? 50;
-              let entries: ContextEntry[];
-              if (input.ids) {
-                const byId = new Map(state.value.entries.map((entry) => [entry.id, entry]));
-                entries = input.ids
-                  .map((id) => byId.get(id))
-                  .filter((entry): entry is ContextEntry => !!entry);
-              } else {
-                entries = state.value.entries.slice(-limit);
-              }
-              const data = clean({ entries: entries.slice(0, limit) });
-              return ok(data, JSON.stringify(data));
-            } catch (error) {
-              return toolError(error);
-            }
-          },
-          { concurrency: 'parallel' },
-        ),
-      );
-    }
-    if (writes.length) {
-      tools.push(
-        define<{ text: string; pinned?: boolean; context?: string }>(
-          'context_add',
-          '向已授权的上下文池追加一条内容；pinned 为 true 时固定保留。',
-          params(
-            writes,
-            {
-              text: { type: 'string', minLength: 1 },
-              pinned: { type: 'boolean' },
-            },
-            ['text'],
-          ),
-          (input, tool) => {
-            const grant = pick(writes, input.context);
-            if ('status' in grant) return grant;
-            try {
-              if (!input.text.trim()) return fail('INVALID_TEXT');
-              const state = this.contextPoolState(grant.pool, grant.scope);
-              const result = contextAddEntry(state.value, {
-                text: this.redact.text(input.text),
-                ...(input.pinned !== undefined ? { pinned: input.pinned } : {}),
-                key: `tool:${inv.id}:${tool.key}`,
-                writer: agent.definition.name,
-                source: 'tool_call',
-              });
-              if (result.added) this.contextCommit(state.config, state, result.value);
-              const entry = clean(result.entry);
-              return ok({ entry }, JSON.stringify({ entry }));
-            } catch (error) {
-              return toolError(error);
-            }
-          },
-        ),
-        define<{ id: string; text: string; expectedVersion: number; pinned?: boolean; context?: string }>(
-          'context_update',
-          '按 id 与 expectedVersion 更新上下文池条目。',
-          params(
-            writes,
-            {
-              id: { type: 'string', minLength: 1 },
-              text: { type: 'string', minLength: 1 },
-              expectedVersion: { type: 'integer', minimum: 1 },
-              pinned: { type: 'boolean' },
-            },
-            ['id', 'text', 'expectedVersion'],
-          ),
-          (input) => {
-            const grant = pick(writes, input.context);
-            if ('status' in grant) return grant;
-            try {
-              if (!input.text.trim()) return fail('INVALID_TEXT');
-              const state = this.contextPoolState(grant.pool, grant.scope);
-              const result = contextUpdateEntry(state.value, input.id, {
-                text: this.redact.text(input.text),
-                ...(input.pinned !== undefined ? { pinned: input.pinned } : {}),
-                expectedVersion: input.expectedVersion,
-              });
-              this.contextCommit(state.config, state, result.value);
-              const entry = clean(result.entry);
-              return ok({ entry }, JSON.stringify({ entry }));
-            } catch (error) {
-              return toolError(error);
-            }
-          },
-        ),
-        define<{ id: string; expectedVersion?: number; context?: string }>(
-          'context_delete',
-          '按 id 删除上下文池条目，可带 expectedVersion 校验。',
-          params(
-            writes,
-            {
-              id: { type: 'string', minLength: 1 },
-              expectedVersion: { type: 'integer', minimum: 1 },
-            },
-            ['id'],
-          ),
-          (input) => {
-            const grant = pick(writes, input.context);
-            if ('status' in grant) return grant;
-            try {
-              const state = this.contextPoolState(grant.pool, grant.scope);
-              const result = contextDeleteEntry(state.value, input.id, input.expectedVersion);
-              this.contextCommit(state.config, state, result.value);
-              const data = { removed: input.id };
-              return ok(data, JSON.stringify(data));
-            } catch (error) {
-              return toolError(error);
-            }
-          },
-        ),
-      );
-    }
-    return tools;
   }
   private ensureScope(ctx: Execution, scopeId: string, policy?: FramePolicy): TeamState {
     const map = (this.job.teams ??= {});
@@ -1748,7 +1220,6 @@ export class Runtime {
     const agent = this.job.agents[ref.id];
     if (agent.scope !== ctx.slot.id) throw Error('FOREIGN_INSTANCE');
     const inv = agent.invocations.find((i) => i.id === ref.invocation)!;
-    const grants = o.contexts ?? [];
     const wasEnded = ended(inv);
     let paused = false;
     const memberWaits: string[] = [];
@@ -1758,7 +1229,6 @@ export class Runtime {
       );
       const extra = [
         ...(o.extra?.(agent, inv) ?? []),
-        ...this.contextTools(agent, inv, grants),
         ...memory,
       ];
       if (agent.definition.agentManage === true)
@@ -1830,7 +1300,6 @@ export class Runtime {
           host,
           save: ctx.save,
           blocked: o.blocked,
-          beforePrepare: () => this.contextBeforePrepare(agent, inv, grants),
           beforeRequest: () => {
             this.current();
             for (const name of agent.definition.tools ?? [])
@@ -1855,7 +1324,6 @@ export class Runtime {
                     : 'end';
           },
         });
-        this.contextRecord(ctx, agent, inv, grants);
         return result;
       };
       for (;;) {
@@ -1897,8 +1365,6 @@ export class Runtime {
           publish(requestId, type, text);
         }
       }
-    } else if (grants.length) {
-      this.contextRecord(ctx, agent, inv, grants);
     }
     let outcome: Outcome;
     if (inv.status === 'waiting' && memberWaits.length)

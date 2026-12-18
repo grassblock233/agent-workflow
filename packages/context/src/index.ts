@@ -19,7 +19,7 @@ export type Policy = {
   safety?: number;
 };
 export type Group = { id: string; messages: Message[]; summary?: boolean; linked?: string };
-export type Injection = { id: string; source: string; text: string; poolId?: string };
+export type Injection = { id: string; source: string; text: string };
 export type Baseline = { requestId: string; source: string; local: number; input: number };
 export type Memory = {
   base: Message[];

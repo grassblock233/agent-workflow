@@ -1,7 +1,6 @@
-import { useEffect, useMemo, useState, type RefObject } from 'react';
+import { useMemo, useState, type RefObject } from 'react';
 import type { Catalog, Kind, ProjectInfo } from '@weave/core/public';
 import { status, type NodeCatalog } from '../api/index';
-import type { ContextResource } from '../api/projects';
 import type { EditorActions, EditorState } from '../workflow/Editor';
 import PromptPreview from '../library/PromptPreview';
 import { resolveAgentDefinition } from '../library/agentLogic';
@@ -11,11 +10,9 @@ import { titleFor } from '../workflow/graph';
 import { canEncapsulateSelection } from '../workflow/encapsulate';
 import Icon from '../primitives/Icon';
 import PanelResize from '../layout/PanelResize';
-import ContextPage from './ContextPage';
-import { contextResources } from './contextLogic';
 import { formatOpenedAt, modelOptionLabel, type ProjectPageView } from './logic';
 
-export type CardTab = 'nodes' | 'properties' | 'context' | 'resources' | 'run';
+export type CardTab = 'nodes' | 'properties' | 'resources' | 'run';
 
 export const cardTabs: {
   id: CardTab;
@@ -25,7 +22,6 @@ export const cardTabs: {
 }[] = [
   { id: 'nodes', label: '节点', title: '添加节点与连线', icon: 'boxes' },
   { id: 'properties', label: '属性', title: '节点属性', icon: 'sliders' },
-  { id: 'context', label: '上下文', title: '上下文池与共享记忆', icon: 'collection' },
   { id: 'resources', label: '资源', title: '工程资源与依赖', icon: 'cpu' },
   { id: 'run', label: '运行', title: '最近运行', icon: 'play-fill' },
 ];
@@ -37,8 +33,6 @@ type Props = {
   project: ProjectInfo;
   catalog?: Catalog;
   types?: NodeCatalog;
-  contexts?: readonly ContextResource[];
-  workflowId?: string;
   state?: EditorState;
   actions?: EditorActions;
   panelRef: RefObject<HTMLElement | null>;
@@ -48,7 +42,6 @@ type Props = {
   onOpenPage: (view: ProjectPageView) => void;
   onRun: () => void;
   onOpenRun: (runId: string) => void;
-  onReloadProject?: () => Promise<unknown> | unknown;
 };
 
 const nodeGroups: Record<Kind, string> = {
@@ -56,7 +49,6 @@ const nodeGroups: Record<Kind, string> = {
   end: '基础',
   note: '基础',
   agent: 'Agent',
-  context: '上下文池',
   memory: '记忆池',
   tool: '工具',
   module: '模块',
@@ -196,14 +188,12 @@ function PropertiesTab({
   projectId,
   catalog,
   types,
-  contexts,
   state,
   actions,
 }: {
   projectId: string;
   catalog?: Catalog;
   types?: NodeCatalog;
-  contexts?: readonly ContextResource[];
   state?: EditorState;
   actions?: EditorActions;
 }) {
@@ -234,7 +224,6 @@ function PropertiesTab({
             node={state.node}
             types={types}
             catalog={catalog}
-            contexts={contexts}
             connected={connected}
             edges={state.graph.edges}
             enter={() => actions.enter(state.node!.id)}
@@ -381,8 +370,6 @@ export default function NodeCard({
   project,
   catalog,
   types,
-  contexts,
-  workflowId,
   state,
   actions,
   panelRef,
@@ -392,17 +379,7 @@ export default function NodeCard({
   onOpenPage,
   onRun,
   onOpenRun,
-  onReloadProject,
 }: Props) {
-  // Mount on first visit and keep unsaved pool settings and entry text across card switches.
-  const [contextOpened, setContextOpened] = useState(false);
-  useEffect(() => {
-    if (tab === 'context' && !collapsed) setContextOpened(true);
-  }, [tab, collapsed]);
-  const contextVisible = tab === 'context' && !collapsed;
-  const contextList = useMemo(() => contexts ?? contextResources(project), [contexts, project]);
-  const preferredPoolId =
-    String(state?.node?.type) === 'context' ? String(state?.node?.config.poolId ?? '') : undefined;
   return (
     <aside
       data-collapsed={collapsed}
@@ -472,24 +449,9 @@ export default function NodeCard({
             projectId={project.id}
             catalog={catalog}
             types={types}
-            contexts={contextList}
             state={state}
             actions={actions}
           />
-        )}
-        {(contextVisible || contextOpened) && (
-          <div hidden={tab !== 'context'}>
-            <ContextPage
-              projectId={project.id}
-              contexts={contextList}
-              workflow={state?.draft}
-              workflowId={workflowId}
-              catalog={catalog}
-              preferredPoolId={contextVisible ? preferredPoolId : undefined}
-              onReloadProject={onReloadProject}
-              onOpenRun={onOpenRun}
-            />
-          </div>
         )}
         {tab === 'resources' && (
           <ResourcesTab project={project} catalog={catalog} onOpenPage={onOpenPage} />

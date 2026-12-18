@@ -26,7 +26,7 @@ kind: "package-reference"
 ### 生命周期
 
 1. `memory(system, environment)` 创建独立的 `Memory`。调用 `task(m, text)` 设置当前任务。切换任务时，上次任务随已完成调用进入普通历史。
-2. `inject(m, {id, source, text, poolId?})` 按事件 ID 去重。`poolId` 是共享上下文池的可选归属标记，随 `step.injections` 进入运行快照；模型消息只使用 `source` 与 `text`。`prepare(m, client, {tools, output, policy})` 取出本次待交付事件副本，组装消息并返回估算值及可选压缩记录。
+2. `inject(m, {id, source, text})` 按事件 ID 去重。模型消息使用 `source` 与 `text`，实际交付的事件随 `step.injections` 返回。`prepare(m, client, {tools, output, policy})` 取出本次待交付事件副本，组装消息并返回估算值及可选压缩记录。
 3. 保存请求检查点后调用模型。若响应含工具，等收齐全部结果再调用 `accept(m, request, model, id, reply, results)`。只消费这次请求实际携带的事件，保留等待期间新到达的通知。
 
 ### 预算算例

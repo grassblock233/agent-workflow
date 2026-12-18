@@ -55,7 +55,6 @@ const project = (overrides: Partial<ProjectInfo> = {}): ProjectInfo => ({
   workflows: [],
   agents: [],
   modules: [],
-  contexts: [],
   runs: [],
   missing: [],
   workspaceVersion: 1,

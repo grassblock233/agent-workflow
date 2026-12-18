@@ -912,12 +912,6 @@
 .agent-row-wide {
   grid-column: 1 / -1;
 }
-.agent-row-grid-context {
-  grid-template-columns: minmax(0, 1.3fr) minmax(120px, 0.7fr);
-}
-.agent-row-grid-context .agent-row-wide {
-  grid-column: 1 / -1;
-}
 .agent-row-grid-output {
   grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr) minmax(0, 0.9fr) auto;
 }
@@ -1197,7 +1191,6 @@
 @media (max-width: 760px) {
   .agent-form-grid,
   .agent-row-grid,
-  .agent-row-grid-context,
   .agent-row-grid-output,
   .agent-test-cols,
   .agent-test-tool-cols {
@@ -1217,7 +1210,6 @@
   }
   .agent-form-grid,
   .agent-row-grid,
-  .agent-row-grid-context,
   .agent-row-grid-output {
     grid-template-columns: minmax(0, 1fr);
   }

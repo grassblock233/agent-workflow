@@ -45,7 +45,7 @@ export type ProjectResourceFile<T> = {
   versions: ResourceVersion<T>[];
 };
 
-export type ResourceKind = 'workflow' | 'agent' | 'module' | 'context';
+export type ResourceKind = 'workflow' | 'agent' | 'module';
 
 export type ProjectRunFile = {
   format: typeof RUN_FORMAT;
@@ -204,9 +204,7 @@ export function resourceCollection(kind: ResourceKind) {
     ? 'workflows'
     : kind === 'agent'
       ? 'agents'
-      : kind === 'module'
-        ? 'modules'
-        : 'contexts';
+      : 'modules';
 }
 
 export function resourceDir(projectPath: string, kind: ResourceKind) {

@@ -404,7 +404,6 @@ test('HTTP：试运行端点、内置角色模板、LibraryAgent.value 与发布
     tools: ['read_file'],
     inputs: [{ name: 'task', type: 'String', required: true }],
     outputs: [{ name: 'verdict', type: 'JSON', required: true, kind: 'json' }],
-    contexts: [{ name: 'memory', access: 'read' }],
     agentManage: true,
   };
   response = await http('POST', `projects/${project.id}/agents`, { id: 'custom', value: custom });
@@ -413,7 +412,6 @@ test('HTTP：试运行端点、内置角色模板、LibraryAgent.value 与发布
   assert.equal(created.version, 1);
   assert.deepEqual(created.value.inputs, custom.inputs);
   assert.deepEqual(created.value.outputs, custom.outputs);
-  assert.deepEqual(created.value.contexts, custom.contexts);
   assert.equal(created.value.agentManage, true);
 
   response = await http('POST', `projects/${project.id}/library/agents/publish`, {
@@ -425,7 +423,6 @@ test('HTTP：试运行端点、内置角色模板、LibraryAgent.value 与发布
   assert.equal(published.version, 1);
   assert.equal('builtIn' in published.value, false);
   assert.deepEqual(published.value.outputs, custom.outputs);
-  assert.deepEqual(published.value.contexts, custom.contexts);
   assert.equal(published.value.agentManage, true);
 
   response = await http('POST', `projects/${project.id}/library/agents/import`, {
@@ -439,7 +436,6 @@ test('HTTP：试运行端点、内置角色模板、LibraryAgent.value 与发布
   assert.equal(copied.value.name, '副本审查');
   assert.deepEqual(copied.value.inputs, custom.inputs);
   assert.deepEqual(copied.value.outputs, custom.outputs);
-  assert.deepEqual(copied.value.contexts, custom.contexts);
   assert.equal(copied.value.agentManage, true);
 
   agents = (await (await http('GET', `projects/${project.id}/library/agents`)).json()).agents;

@@ -15,15 +15,20 @@ export default function PromptPreview({
   projectId: string;
   value: PromptPreviewRequest;
 }) {
-  const [submitted, submit] = useState<string>();
+  return (
+    <PreviewForDraft key={JSON.stringify([projectId, value])} projectId={projectId} value={value} />
+  );
+}
+
+function PreviewForDraft({ projectId, value }: { projectId: string; value: PromptPreviewRequest }) {
+  const [attempt, submit] = useState(0);
   const [result, setResult] = useState<{
-    key: string;
     preview?: Preview;
     error?: string;
   }>();
   const key = JSON.stringify(value);
   useEffect(() => {
-    if (submitted !== key) return;
+    if (!attempt) return;
     const controller = new AbortController();
     const load = async () => {
       try {
@@ -33,34 +38,32 @@ export default function PromptPreview({
           'POST',
           controller.signal,
         );
-        if (!controller.signal.aborted) setResult({ key, preview });
+        if (!controller.signal.aborted) setResult({ preview });
       } catch (error) {
-        if (!controller.signal.aborted) setResult({ key, error: (error as Error).message });
+        if (!controller.signal.aborted) setResult({ error: (error as Error).message });
       }
     };
     void load();
     return () => controller.abort();
-  }, [projectId, submitted, key]);
-  const fresh = result?.key === key ? result : undefined;
+  }, [projectId, attempt, key]);
+  const pending = !!attempt && !result;
   return (
     <details className="stack">
       <summary>完整提示词预览</summary>
       <button
         type="button"
-        disabled={!value.definition.systemPrompt.trim() || (submitted === key && !fresh)}
+        disabled={!value.definition.systemPrompt.trim() || pending}
         onClick={() => {
-          if (submitted === key) {
-            setResult(undefined);
-            submit(undefined);
-          } else submit(key);
+          setResult(undefined);
+          submit(result?.preview ? 0 : attempt + 1);
         }}
       >
-        {submitted === key && !fresh ? '正在生成' : fresh ? '清除预览' : '生成预览'}
+        {pending ? '正在生成' : result?.preview ? '清除预览' : result?.error ? '重试' : '生成预览'}
       </button>
-      {fresh?.error && <p role="alert">预览失败。{fresh.error}</p>}
-      {fresh?.preview && (
+      {result?.error && <p role="alert">预览失败。{result.error}</p>}
+      {result?.preview && (
         <>
-          {fresh.preview.sections.map(({ id, source, text }) => (
+          {result.preview.sections.map(({ id, source, text }) => (
             <details key={id} open={source === 'role'}>
               <summary>
                 {sources[source]}
@@ -69,16 +72,16 @@ export default function PromptPreview({
               <pre className="library-tool-text">{text}</pre>
             </details>
           ))}
-          {fresh.preview.environment.length > 0 && (
+          {result.preview.environment.length > 0 && (
             <details>
               <summary>环境信息</summary>
-              <pre className="library-tool-text">{fresh.preview.environment.join('\n')}</pre>
+              <pre className="library-tool-text">{result.preview.environment.join('\n')}</pre>
             </details>
           )}
-          {fresh.preview.tools.length > 0 && (
-            <p>可见工具 {fresh.preview.tools.map(({ name }) => name).join('、')}</p>
+          {result.preview.tools.length > 0 && (
+            <p>可见工具 {result.preview.tools.map(({ name }) => name).join('、')}</p>
           )}
-          {fresh.preview.warnings.map((warning) => (
+          {result.preview.warnings.map((warning) => (
             <p key={warning} className="proj-hint">
               {warning}
             </p>

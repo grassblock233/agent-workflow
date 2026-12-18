@@ -1,5 +1,4 @@
 import type {
-  AgentContextField,
   AgentDefinition,
   AgentInputField,
   AgentOutputField,
@@ -41,10 +40,8 @@ export type LibraryAgent = {
 };
 
 export type AgentOutputKind = NonNullable<AgentOutputField['kind']>;
-export type AgentContextAccess = NonNullable<AgentContextField['access']>;
 export type AgentInputDefinition = AgentInputField;
 export type AgentOutputDefinition = AgentOutputField;
-export type AgentContextDefinition = AgentContextField;
 
 export type LibraryModule = {
   id: string;

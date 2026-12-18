@@ -59,11 +59,6 @@ export function ports(n: Node, types: NodeCatalog): Shape {
     if (derived) return derived;
     return { inputs: { task: 'String' }, outputs: { text: 'String', data: 'JSON' } };
   }
-  if (String(n.type) === 'context')
-    return {
-      inputs: {},
-      outputs: { read: 'ContextRead', write: 'ContextWrite', readwrite: 'ContextReadWrite' },
-    };
   if (String(n.type) === 'call') {
     const target = resolveCallTarget(config, types.projectWorkflows);
     return target.resource
@@ -367,16 +362,10 @@ export function nodeKind(n: Node, types: NodeCatalog) {
   );
   return meta
     ? titleFor(meta)
-    : String(n.type) === 'context'
-      ? '上下文池'
-      : ({ 'task-prepare': '准备任务', 'task-collect': '收集成果' }[String(n.config.name)] ?? '模块');
+    : ({ 'task-prepare': '准备任务', 'task-collect': '收集成果' }[String(n.config.name)] ?? '模块');
 }
 
 export function nodeTitle(n: Node, types: NodeCatalog) {
-  if (String(n.type) === 'context') {
-    const name = typeof n.config.name === 'string' ? n.config.name.trim() : '';
-    if (name) return name;
-  }
   if (String(n.type) === 'call') {
     const target = resolveCallTarget(n.config, types.projectWorkflows);
     if (target.resource) return target.workflowName;

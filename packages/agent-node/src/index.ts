@@ -51,11 +51,6 @@ export type AgentOutputField = {
   description?: string;
   kind?: 'reply' | 'text' | 'json' | 'files' | 'plan' | 'worktree';
 };
-export type AgentContextField = {
-  name: string;
-  access?: 'read' | 'write' | 'readwrite';
-  description?: string;
-};
 export type AgentOutputs = { text: string; data?: unknown; [key: string]: unknown };
 export type AgentDefinition = {
   name: string;
@@ -74,7 +69,6 @@ export type AgentDefinition = {
   parallel?: number;
   inputs?: AgentInputField[];
   outputs?: AgentOutputField[];
-  contexts?: AgentContextField[];
   agentManage?: boolean;
   graphEdit?: boolean;
 };
@@ -156,7 +150,6 @@ export type Bindings = {
 };
 const agentFieldTypes = ['String', 'Number', 'Boolean', 'JSON', 'File', 'Directory'] as const;
 const outputKinds = ['reply', 'text', 'json', 'files', 'plan', 'worktree'] as const;
-const contextAccess = ['read', 'write', 'readwrite'] as const;
 const portName = /^[\p{L}\p{N}_:.-]+$/u;
 const validPortName = (name: unknown): name is string =>
   typeof name === 'string' && portName.test(name) && !Object.hasOwn(Object.prototype, name);
@@ -257,22 +250,6 @@ export function validateAgentDefinition(def: AgentDefinition) {
       names.add(field.name);
     }
   }
-  if (def.contexts !== undefined) {
-    if (!Array.isArray(def.contexts)) throw Error('INVALID_AGENT');
-    const taken = new Set<string>(def.inputs?.length ? inputNames : ['task']);
-    for (const field of def.contexts) {
-      if (!validField(field)) throw Error('INVALID_AGENT');
-      if (!validPortName(field.name) || taken.has(field.name)) throw Error('INVALID_AGENT');
-      if (
-        field.access !== undefined &&
-        !(contextAccess as readonly string[]).includes(field.access as string)
-      )
-        throw Error('INVALID_AGENT');
-      if (field.description !== undefined && typeof field.description !== 'string')
-        throw Error('INVALID_AGENT');
-      taken.add(field.name);
-    }
-  }
   if (def.agentManage !== undefined && typeof def.agentManage !== 'boolean')
     throw Error('INVALID_AGENT');
   if (def.graphEdit !== undefined && typeof def.graphEdit !== 'boolean')
@@ -288,13 +265,6 @@ export function agentPorts(def: AgentDefinition): {
       inputs[field.name] =
         field.type + (field.required === false || field.defaultValue !== undefined ? '?' : '');
   } else inputs.task = 'String';
-  for (const field of def.contexts ?? [])
-    inputs[field.name] =
-      field.access === 'read'
-        ? 'ContextRead?'
-        : field.access === 'write'
-          ? 'ContextWrite?'
-          : 'ContextReadWrite?';
   const outputs: Record<string, string> = { text: 'String' };
   if (def.outputs?.length)
     for (const field of def.outputs)

@@ -1,7 +1,5 @@
 import type { Ports, Shape } from '@weave/core/public';
 import type {
-  AgentContextAccess,
-  AgentContextDefinition,
   AgentDefinition,
   AgentInputDefinition,
   AgentOutputDefinition,
@@ -37,12 +35,6 @@ function portNameProblem(name: string): string | undefined {
     return '只能包含字母、数字、下划线、冒号、点和连字符，且不能是保留字';
   return undefined;
 }
-
-export const AGENT_CONTEXT_ACCESS_OPTIONS: { value: AgentContextAccess; label: string }[] = [
-  { value: 'read', label: '只读' },
-  { value: 'write', label: '只写' },
-  { value: 'readwrite', label: '读写' },
-];
 
 export type AgentToolGroup = {
   id: string;
@@ -95,10 +87,6 @@ const groupedToolNames = new Set(AGENT_TOOL_GROUPS.flatMap((group) => group.tool
 
 /** Resource ports are connection-only and cannot be filled with literal constants. */
 export const RESOURCE_PORT_TYPES = new Set([
-  'Context',
-  'ContextRead',
-  'ContextWrite',
-  'ContextReadWrite',
   'Model',
   'Tool',
   'Agent',
@@ -159,13 +147,6 @@ export type AgentOutputFormRow = {
   description: string;
 };
 
-export type AgentContextFormRow = {
-  key: string;
-  name: string;
-  access: AgentContextAccess;
-  description: string;
-};
-
 export type AgentForm = {
   name: string;
   description: string;
@@ -177,7 +158,6 @@ export type AgentForm = {
   tools: string[];
   inputs: AgentInputFormRow[];
   outputs: AgentOutputFormRow[];
-  contexts: AgentContextFormRow[];
 };
 
 export function nextRowKey(rows: { key: string }[], prefix: string): string {
@@ -195,10 +175,6 @@ export function newOutputRow(key: string): AgentOutputFormRow {
   return { key, name: '', type: 'String', required: true, kind: '', description: '' };
 }
 
-export function newContextRow(key: string): AgentContextFormRow {
-  return { key, name: '', access: 'read', description: '' };
-}
-
 export function blankAgentForm(): AgentForm {
   return {
     name: '新 Agent',
@@ -211,7 +187,6 @@ export function blankAgentForm(): AgentForm {
     tools: [],
     inputs: [],
     outputs: [],
-    contexts: [],
   };
 }
 
@@ -267,7 +242,6 @@ export function agentToForm(definition: AgentDefinition): AgentForm {
   const source = definition as unknown as Record<string, unknown>;
   const inputs: unknown[] = Array.isArray(source.inputs) ? source.inputs : [];
   const outputs: unknown[] = Array.isArray(source.outputs) ? source.outputs : [];
-  const contexts: unknown[] = Array.isArray(source.contexts) ? source.contexts : [];
   return {
     name: typeof source.name === 'string' ? source.name : '',
     description: typeof source.description === 'string' ? source.description : '',
@@ -302,17 +276,6 @@ export function agentToForm(definition: AgentDefinition): AgentForm {
         type: typeof item.type === 'string' && item.type ? item.type : 'String',
         required: item.required !== false,
         kind: isKnownOutputKind(item.kind) ? item.kind : '',
-        description: typeof item.description === 'string' ? item.description : '',
-      };
-    }),
-    contexts: contexts.map((row, index) => {
-      const item = isRecord(row) ? row : {};
-      const access =
-        item.access === 'write' || item.access === 'readwrite' ? item.access : ('read' as const);
-      return {
-        key: 'context-' + (index + 1),
-        name: typeof item.name === 'string' ? item.name : '',
-        access,
         description: typeof item.description === 'string' ? item.description : '',
       };
     }),
@@ -379,18 +342,6 @@ export function formToAgent(form: AgentForm, base: AgentDefinition): AgentDefini
   if (outputs.length) next.outputs = outputs;
   else delete next.outputs;
 
-  const contexts: AgentContextDefinition[] = [];
-  for (const row of form.contexts) {
-    const name = row.name.trim();
-    const item = baseRow<AgentContextDefinition>(base.contexts, name) as AgentContextDefinition;
-    item.name = name;
-    item.access = row.access;
-    if (row.description.trim()) item.description = row.description;
-    else delete item.description;
-    contexts.push(item);
-  }
-  if (contexts.length) next.contexts = contexts;
-  else delete next.contexts;
   return next;
 }
 
@@ -440,25 +391,6 @@ export function agentFormErrors(form: AgentForm): string[] {
       errors.push(`${label}的类型无效，请选择 String、Number、Boolean、JSON、File 或 Directory。`);
     if (row.kind && !outputKindValues.has(row.kind)) errors.push(`${label}的输出种类无效。`);
   });
-  const contextNames = new Set<string>();
-  const contextTaken = new Set<string>(form.inputs.length ? inputNames : ['task']);
-  form.contexts.forEach((row, index) => {
-    const name = row.name.trim();
-    const label = name ? `上下文“${name}”` : `第 ${index + 1} 个上下文`;
-    if (!name) errors.push(`第 ${index + 1} 个上下文缺少名称。`);
-    else if (contextNames.has(name)) errors.push(`上下文名称“${name}”重复。`);
-    else if (contextTaken.has(name))
-      errors.push(
-        `上下文名称“${name}”与${inputNames.has(name) ? '输入' : '默认 task 输入'}同名，端口会冲突。`,
-      );
-    else {
-      const problem = portNameProblem(name);
-      if (problem) errors.push(`上下文名称“${name}”${problem}。`);
-    }
-    if (name) contextNames.add(name);
-    if (name) contextTaken.add(name);
-    if (!['read', 'write', 'readwrite'].includes(row.access)) errors.push(`${label}的访问权限无效。`);
-  });
   return errors;
 }
 
@@ -502,11 +434,6 @@ export function agentInputPorts(definition: AgentDefinition): Ports {
   for (const row of rows) {
     const type = typeof row.type === 'string' && row.type ? row.type : 'String';
     ports[row.name] = type + (agentInputOptional(row) ? '?' : '');
-  }
-  for (const context of Array.isArray(definition.contexts) ? definition.contexts : []) {
-    const access = context.access === 'read' ? 'read' : context.access === 'write' ? 'write' : 'readwrite';
-    ports[context.name] =
-      access === 'read' ? 'ContextRead?' : access === 'write' ? 'ContextWrite?' : 'ContextReadWrite?';
   }
   return ports;
 }

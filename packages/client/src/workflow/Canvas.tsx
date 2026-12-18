@@ -20,9 +20,7 @@ import {
 } from '@xyflow/react';
 import type { Graph, Edge, Workflow, PublicFrame, NodeType, MemoryPoolView } from '@weave/core/public';
 import { status, type NodeCatalog } from '../api/index';
-import type { ContextResource } from '../api/projects';
 import PanelResize from '../layout/PanelResize';
-import { contextNodeStats } from '../projects/contextLogic';
 import { executionEdges, memoryConfig, type MemoryConfig } from '@weave/workflow/graph';
 import { from, to, checkEdge, ports, place, nodeKind, nodeTitle, titleFor, memoryConnection, memoryAccessLabel, memoryHandle, memoryHandleFor } from './graph';
 import { resolveCallTarget, resolveProjectModuleTarget } from './moduleLogic';
@@ -180,7 +178,6 @@ type Props = {
   onError?: (message: string) => void;
   onNodeAction?: (action: 'edit' | 'duplicate' | 'remove' | 'toggleDisabled', id: string) => void;
   onEdgeAction?: (action: 'edit' | 'reconnect' | 'insert' | 'remove', index: number) => void;
-  contexts?: readonly ContextResource[];
   memoryPools?: readonly MemoryPoolView[];
   onMemoryChange?: (id: string, value: MemoryConfig) => void;
   onConnectCreate?: (
@@ -193,7 +190,7 @@ type Props = {
   children?: ReactNode;
 };
 function View(props: Props) {
-  const { types, graph: g, layout, frame, selected, onSelect, onMove, onLink, onAdd, contexts } = props;
+  const { types, graph: g, layout, frame, selected, onSelect, onMove, onLink, onAdd } = props;
   const { memory, remember } = useCanvasMemory(frame?.id, props.memory, props.layer);
   const narrow = matchMedia('(max-width:700px)').matches;
   const [list, setList] = useState(memory.narrow === narrow ? (memory.list ?? narrow) : narrow);
@@ -341,7 +338,6 @@ function View(props: Props) {
   const nodes = g.nodes.map((n) => {
     const slot = frame?.slots.find((s) => s.node === n.id);
     const state = slot?.status;
-    const contextStats = String(n.type) === 'context' ? contextNodeStats(n.config, contexts) : undefined;
     const pool = n.type === 'memory' ? memoryDisplayConfig(n.config) : undefined;
     const callTarget =
       String(n.type) === 'call' ? resolveCallTarget(n.config, types.projectWorkflows) : undefined;
@@ -358,14 +354,13 @@ function View(props: Props) {
       round: slot?.round,
       reason: slot?.reason,
       label: moduleTarget?.known ? '工程模块' : nodeKind(n, types),
-      name: moduleName ?? callName ?? pool?.name ?? contextStats?.name ?? nodeTitle(n, types),
+      name: moduleName ?? callName ?? pool?.name ?? nodeTitle(n, types),
       memoryConfig: pool,
       memoryView: pools.get(n.id),
       activeInput: chosen?.kind === 'data' && to(chosen) === n.id ? chosen.to[1] : undefined,
       activeOutput: chosen?.kind === 'data' && from(chosen) === n.id ? chosen.from[1] : undefined,
       kind: n.type,
       state,
-      contextStats,
       shape: ports(n, types),
       compatible: source
         ? Object.keys(ports(n, types).inputs ?? {}).filter((port) => {

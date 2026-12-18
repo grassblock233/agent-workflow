@@ -24,7 +24,6 @@ export type Kind =
   | 'loop'
   | 'question'
   | 'confirm'
-  | 'context'
   | 'memory'
   | 'note';
 export type Node = { id: string; type: Kind; config: Values; label?: string };
@@ -130,7 +129,6 @@ export const kinds: Kind[] = [
   'loop',
   'question',
   'confirm',
-  'context',
   'memory',
   'note',
 ];
@@ -145,30 +143,17 @@ export const builtinTypes = [
   'Model',
   'Tool',
   'Agent',
-  'Context',
-  'ContextRead',
-  'ContextWrite',
-  'ContextReadWrite',
   'Subgraph',
   'GitWorktree',
 ];
 const resource = (v: unknown) =>
   typeof v === 'string' || (!!v && typeof v === 'object' && !Array.isArray(v));
-const contextRef = (access: string[]) => (v: unknown) => {
-  if (!v || typeof v !== 'object' || Array.isArray(v)) return false;
-  const ref = v as { pool?: unknown; access?: unknown };
-  return typeof ref.pool === 'string' && ref.pool.trim().length > 0 && access.includes(String(ref.access));
-};
 export const builtinRecords: Record<string, (v: unknown) => boolean> = {
   File: (v) => typeof v === 'string' && v.length > 0,
   Directory: (v) => typeof v === 'string' && v.length > 0,
   Model: resource,
   Tool: resource,
   Agent: resource,
-  Context: resource,
-  ContextRead: contextRef(['read', 'readwrite']),
-  ContextWrite: contextRef(['write', 'readwrite']),
-  ContextReadWrite: contextRef(['read', 'write', 'readwrite']),
   Subgraph: resource,
   GitWorktree: resource,
 };
@@ -404,6 +389,8 @@ export function validate(
   const nodes = new Map<string, Node>();
   const shapes = new Map<string, Shape>();
   for (const n of graph.nodes) {
+    if ((n?.type as string) === 'context')
+      fail('UNSUPPORTED_NODE_TYPE context ' + n.id + '：请用画布记忆池重建节点和连线');
     if (
       !valid(n?.id) ||
       Object.keys(n).some((k) => !['id', 'type', 'label', 'config'].includes(k)) ||

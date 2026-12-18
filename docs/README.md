@@ -19,7 +19,7 @@
 | 目标 | 入口和边界 |
 | --- | --- |
 | 创建、打开和迁移工程 | [工程与欢迎页](guides/projects.md)负责目录、模板、本机状态和迁移；交互见[工程工作台](guides/workbench.md) |
-| 在工程工作台搭建工作流、管理角色、记忆池与模块并运行 | [工程工作台](guides/workbench.md)覆盖欢迎页、编辑器、Agent、记忆池、上下文、模块、运行视图、底栏与验收场景；[工程与欢迎页](guides/projects.md)负责目录、模板与迁移 |
+| 在工程工作台搭建工作流、管理角色、记忆池与模块并运行 | [工程工作台](guides/workbench.md)覆盖欢迎页、编辑器、Agent、工具库、记忆池、模块、运行视图、底栏与验收场景；[工程与欢迎页](guides/projects.md)负责目录、模板与迁移 |
 | 从空白图到交付 | [运行与交付](guides/run-and-deliver.md)介绍文本流程、软件开发交接和受审成果 |
 | 在群聊模板中按议题发言并裁决，或让编排 Agent 组建成员、确认并执行动态子图 | [群聊模块](../packages/workflow-modules/docs/group-chat.md) · [Agent 执行模块](../packages/workflow-modules/docs/agent-execution.md)；运行图变更与另存见[工程与欢迎页](guides/projects.md) |
 | 在运行视图中定位节点与边、过滤日志、处理待办与审批、局部重跑并核对交付 | [工程工作台](guides/workbench.md#52-运行视图与调试) · [接口参考](backend/api.md#12-工程资源库与连接测试) |

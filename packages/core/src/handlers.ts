@@ -19,7 +19,6 @@ import { definition, modelFor, type Runtime } from './runtime';
 import { builtins } from './catalog';
 import { baseHandler } from './base-nodes';
 import { agentTask } from './agent-helpers';
-import { contextGrants, normalizeContextNodeConfig } from './contexts';
 import { resolveProjectModule, resolveProjectWorkflow } from './calls';
 
 export type Extensions = {
@@ -77,13 +76,11 @@ export function handlers(c: Catalog, ext: Extensions = {}, rt?: Runtime) {
         async execute(ctx) {
           const d = definition(c, node.config);
           const { task } = agentTask(d, ctx.input);
-          const contexts = contextGrants(d, ctx.input);
           const { agent, outcome } = await rt!.agent(ctx, {
             key: 'agent',
             nodeMemory: true,
             task,
             definition: d,
-            contexts,
           });
           if (
             ['completed', 'failed', 'blocked'].includes(outcome.status) &&
@@ -96,25 +93,6 @@ export function handlers(c: Catalog, ext: Extensions = {}, rt?: Runtime) {
               output: agentOutputs(d, outcome.output.text as string | undefined, outcome.output.data),
             };
           return outcome;
-        },
-      };
-    if (node.type === 'context')
-      return {
-        version: 1,
-        ports: () => ({
-          inputs: {},
-          outputs: {
-            read: 'ContextRead',
-            write: 'ContextWrite',
-            readwrite: 'ContextReadWrite',
-          },
-        }),
-        validate(config) {
-          normalizeContextNodeConfig(config, node.label);
-        },
-        execute: (ctx) => {
-          if (!rt) throw Error('RUNTIME_REQUIRED');
-          return { status: 'completed', output: rt.contextNode(ctx, node) };
         },
       };
     if (node.type === 'call') {
@@ -522,35 +500,6 @@ export function types(ext: Extensions): NodeType[] {
         outputs: {
           confirmed: { description: '用户是否选择确认' },
           answer: { description: '用户选择的按钮文字' },
-        },
-      },
-    },
-    {
-      type: 'context',
-      name: 'context',
-      title: '上下文池',
-      version: 1,
-      inputs: {},
-      outputs: {
-        read: 'ContextRead',
-        write: 'ContextWrite',
-        readwrite: 'ContextReadWrite',
-      },
-      defaults: {
-        poolId: '',
-        name: '上下文池',
-        description: '',
-        scope: 'run',
-        capacity: 4000,
-        initial: '',
-        rules: { read: 'each', write: ['user_input', 'final_reply'] },
-        compression: { model: '', prompt: '' },
-      },
-      portInfo: {
-        outputs: {
-          read: { description: '只读接口：读取与搜索池条目' },
-          write: { description: '只写接口：追加、更新与删除条目' },
-          readwrite: { description: '读写接口：同时具备读取与写入能力' },
         },
       },
     },

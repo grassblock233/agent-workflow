@@ -105,7 +105,7 @@
 .run-request-body { display: grid; gap: 6px; margin-top: 6px; min-width: 0; }
 .run-request-body h5 { margin: 0; font-size: 12px; color: var(--ink-2); }
 .run-extra-tools summary { cursor: pointer; font-size: 12px; color: var(--ink-2); }
-.run-context-list, .run-context-tools { margin: 0; padding-left: 16px; display: grid; gap: 4px; font-size: 12px; overflow-wrap: anywhere; }
+.run-context-list { margin: 0; padding-left: 16px; display: grid; gap: 4px; font-size: 12px; overflow-wrap: anywhere; }
 .run-context-list details { margin-top: 2px; }
 .run-context-list summary { cursor: pointer; color: var(--accent); font-size: 12px; }
 .run-edge-endpoints, .run-edge-state, .run-edge-condition { margin: 0; overflow-wrap: anywhere; font-size: 12px; }
@@ -248,12 +248,6 @@
 .run-rerun-json { border: 1px solid var(--line); border-radius: 9px; padding: 7px 9px; display: grid; gap: 6px; }
 .run-rerun-json summary { cursor: pointer; font-size: 12px; color: var(--ink-2); }
 .run-rerun-json textarea { border: 1px solid var(--line-strong); border-radius: 9px; padding: 8px 10px; background: var(--surface); color: var(--ink); font: inherit; font-size: 12px; resize: vertical; width: 100%; min-width: 0; }
-.run-contexts h4 { margin: 0 0 6px; font-size: 12px; color: var(--ink-2); }
-.run-contexts section { display: grid; gap: 8px; }
-.run-context-entries { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
-.run-context-entries li { display: grid; gap: 2px; min-width: 0; }
-.run-context-entries small { color: var(--muted); font-size: 11.5px; overflow-wrap: anywhere; }
-.run-context-entries pre { margin: 0; padding: 6px 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); white-space: pre-wrap; overflow-wrap: anywhere; font-size: 12px; }
 
 @media (max-width: 900px) {
   .run-head { flex-direction: column; }

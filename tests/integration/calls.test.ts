@@ -10,7 +10,7 @@ import type {
   Graph,
 } from '@weave/core/public';
 import type { Model, Request } from '@weave/llm-api';
-import { answer, scripted } from '../fixtures/model';
+import { answer, call, scripted } from '../fixtures/model';
 
 const defaults = {
   provider: { name: 'fixture', baseURL: 'https://api.deepseek.com', protocol: 'chat' as const },
@@ -558,8 +558,14 @@ test('递归检测：A↔B、自调用、经工程模块与子图的环在启动
   );
 });
 
-test('同一模块调用两次：局部 run 上下文池按模块实例隔离，互不注入对方条目', async (t) => {
-  const transport = scripted(answer('甲结果'), answer('乙结果'));
+test('同一模块调用两次：画布记忆池按模块实例隔离', async (t) => {
+  const transport = scripted(
+    answer('', call('memory_write', { text: '甲记忆' }, 'write-a')),
+    answer('甲结果'),
+    answer('', call('memory_read', {}, 'read-b')),
+    answer('', call('memory_write', { text: '乙记忆' }, 'write-b')),
+    answer('乙结果'),
+  );
   const { service, project } = setup(t, {
     client: (m) => ({ ...transport.client, model: m }),
   });
@@ -568,14 +574,8 @@ test('同一模块调用两次：局部 run 上下文池按模块实例隔离，
       { id: 'in', type: 'start', config: { outputs: { task: 'String' } } },
       {
         id: 'pool',
-        type: 'context',
-        config: {
-          poolId: 'local',
-          name: '局部池',
-          scope: 'run',
-          initial: 'L0',
-          rules: { read: 'each', write: ['final_reply'] },
-        },
+        type: 'memory',
+        config: { name: '局部池' },
       },
       {
         id: 'agent',
@@ -586,7 +586,6 @@ test('同一模块调用两次：局部 run 上下文池按模块实例隔离，
             systemPrompt: '模块代理',
             tools: [],
             inputs: [{ name: 'task', type: 'String', required: true }],
-            contexts: [{ name: 'shared', access: 'readwrite' }],
           },
         },
       },
@@ -594,7 +593,7 @@ test('同一模块调用两次：局部 run 上下文池按模块实例隔离，
     ],
     edges: [
       { kind: 'data', from: ['in', 'task'], to: ['agent', 'task'] },
-      { kind: 'data', from: ['pool', 'readwrite'], to: ['agent', 'shared'] },
+      { kind: 'memory', from: ['pool', 'readwrite'], to: ['agent', 'memory'] },
       { kind: 'data', from: ['agent', 'text'], to: ['out', 'text'] },
     ],
   };
@@ -636,130 +635,15 @@ test('同一模块调用两次：局部 run 上下文池按模块实例隔离，
   const view = service.snapshot(run.runId);
   assert.equal(view.status, 'completed', view.reason);
   assert.deepEqual(view.output, { a: '甲结果', b: '乙结果' });
-  assert.equal(transport.requests.length, 2);
-  assert.match(requestText(transport.requests[0]), /L0/);
-  const loaded = service.load(view.id);
-  const agents = Object.values(loaded.agents);
-  const first = agents.find((agent) => agent.invocations[0].input === '甲任务')!;
-  const second = agents.find((agent) => agent.invocations[0].input === '甲结果')!;
-  assert.ok(first && second, '两个模块实例应各自创建 Agent 实例');
-  const firstInjections = first.invocations[0].requests[0].injections ?? [];
-  const secondInjections = second.invocations[0].requests[0].injections ?? [];
-  assert.ok(firstInjections.some((row) => row.text.includes('L0')));
-  assert.ok(secondInjections.some((row) => row.text.includes('L0')));
-  assert.equal(secondInjections.some((row) => row.text.includes('甲结果')), false);
-  const pools = view.contexts ?? [];
-  const byText = (text: string) =>
-    pools.filter((pool) => pool.entries.some((entry) => entry.text === text));
-  const poolsA = byText('甲结果');
-  const poolsB = byText('乙结果');
-  assert.equal(poolsA.length, 1);
-  assert.equal(poolsB.length, 1);
-  assert.notEqual(poolsA[0].id, poolsB[0].id);
-  assert.match(poolsA[0].id, /:local$/);
-  assert.match(poolsB[0].id, /:local$/);
-  assert.equal(poolsA[0].entries.some((entry) => entry.text === '乙结果'), false);
-  assert.equal(poolsB[0].entries.some((entry) => entry.text === '甲结果'), false);
-});
-
-test('模块实例显式连接同一工程池时共享条目，不按实例隔离', async (t) => {
-  const transport = scripted(answer('共享甲'), answer('共享乙'));
-  const { service, project } = setup(t, {
-    client: (m) => ({ ...transport.client, model: m }),
-  });
-  const moduleGraph: Graph = {
-    nodes: [
-      { id: 'in', type: 'start', config: { outputs: { task: 'String' } } },
-      {
-        id: 'pool',
-        type: 'context',
-        config: {
-          poolId: 'sharedpool',
-          name: '共享池',
-          scope: 'project',
-          initial: 'S0',
-          rules: { read: 'each', write: ['final_reply'] },
-        },
-      },
-      {
-        id: 'agent',
-        type: 'agent',
-        config: {
-          definition: {
-            name: '共享代理',
-            systemPrompt: '共享代理',
-            tools: [],
-            inputs: [{ name: 'task', type: 'String', required: true }],
-            contexts: [{ name: 'shared', access: 'readwrite' }],
-          },
-        },
-      },
-      { id: 'out', type: 'end', config: { inputs: { text: 'String' } } },
-    ],
-    edges: [
-      { kind: 'data', from: ['in', 'task'], to: ['agent', 'task'] },
-      { kind: 'data', from: ['pool', 'readwrite'], to: ['agent', 'shared'] },
-      { kind: 'data', from: ['agent', 'text'], to: ['out', 'text'] },
-    ],
-  };
-  service.projects.createModule(project.id, {
-    id: 'sharedmod',
-    value: { name: '共享模块', graph: moduleGraph },
-  });
-  const workflow: Graph = {
-    nodes: [
-      { id: 'in', type: 'start', config: { outputs: { task: 'String' } } },
-      {
-        id: 'm1',
-        type: 'module',
-        config: { name: 'sharedmod', implementation: 1, projectModule: true },
-      },
-      {
-        id: 'm2',
-        type: 'module',
-        config: { name: 'sharedmod', implementation: 1, projectModule: true },
-      },
-      { id: 'out', type: 'end', config: { inputs: { a: 'String', b: 'String' } } },
-    ],
-    edges: [
-      { kind: 'data', from: ['in', 'task'], to: ['m1', 'task'] },
-      { kind: 'data', from: ['m1', 'text'], to: ['m2', 'task'] },
-      { kind: 'data', from: ['m1', 'text'], to: ['out', 'a'] },
-      { kind: 'data', from: ['m2', 'text'], to: ['out', 'b'] },
-    ],
-  };
-  service.projects.createWorkflow(project.id, {
-    id: 'shared-wf',
-    value: { name: '共享池模块', graph: workflow },
-  });
-  const run = service.startProject(project.id, {
-    workflowId: 'shared-wf',
-    inputs: { task: '甲任务' },
-  });
-  await service.idle();
-  const view = service.snapshot(run.runId);
-  assert.equal(view.status, 'completed', view.reason);
-  assert.deepEqual(view.output, { a: '共享甲', b: '共享乙' });
-  const loaded = service.load(view.id);
-  const agents = Object.values(loaded.agents);
-  const second = agents.find((agent) => agent.invocations[0].input === '共享甲')!;
-  const secondInjections = second.invocations[0].requests[0].injections ?? [];
-  assert.ok(secondInjections.some((row) => row.text.includes('S0')));
-  assert.ok(secondInjections.some((row) => row.text.includes('共享甲')));
-  const resource = service.context(project.id, 'sharedpool').value;
-  assert.deepEqual(
-    resource.entries.map((entry) => entry.text),
-    ['S0', '共享甲', '共享乙'],
-  );
-  const pool = view.contexts!.find((row) => row.id === 'sharedpool')!;
-  assert.deepEqual(
-    pool.entries.map((entry) => entry.text),
-    ['S0', '共享甲', '共享乙'],
-  );
-  assert.equal(
-    (view.contexts ?? []).some((row) => row.id.includes(':sharedpool')),
-    false,
-  );
+  assert.equal(transport.requests.length, 5);
+  assert.doesNotMatch(requestText(transport.requests[3]), /甲记忆/);
+  const pools = view.memoryPools ?? [];
+  assert.equal(pools.length, 2);
+  assert.notEqual(pools[0].frameId, pools[1].frameId);
+  assert.deepEqual(pools.map((pool) => pool.entries.map((entry) => entry.text)).sort(), [
+    ['乙记忆'],
+    ['甲记忆'],
+  ]);
 });
 
 test('call/module 展开后的等待、最终结果与取消状态可追踪', async (t) => {
@@ -820,7 +704,6 @@ test('call/module 展开后的等待、最终结果与取消状态可追踪', as
   const doneCall = view.graph.slots.find((slot) => slot.node === 'call')!;
   assert.equal(doneCall.status, 'completed');
   assert.deepEqual(doneCall.output, { answer: '继续' });
-  assert.equal(view.contextInjections, undefined);
 
   const cancelledRun = service.startProject(project.id, {
     workflowId: 'CALL-ASK',

@@ -11,8 +11,6 @@ import type {
   Values,
 } from '@weave/core/public';
 import type { NodeCatalog } from '../api/index';
-import type { ContextResource } from '../api/projects';
-import { newContextPoolConfig } from '../projects/contextLogic';
 import NewWorkflowDialog from '../projects/NewWorkflowDialog';
 import { describeValidation } from './validation';
 import Canvas, { type CanvasMemory } from './Canvas';
@@ -126,10 +124,8 @@ function newNode(t: NodeType, c: Catalog): Node {
   ].includes(type);
   const config: Values = builtinBase && t.defaults
     ? structuredClone(t.defaults)
-    : String(type) === 'context'
-      ? newContextPoolConfig()
-      : String(type) === 'call'
-        ? { workflowId: '' }
+    : String(type) === 'call'
+      ? { workflowId: '' }
       : type === 'agent'
       ? {
           definition: { name: '分析员', systemPrompt: '根据输入给出分析结论。' },
@@ -153,7 +149,6 @@ export default function Editor({
   initial,
   catalog,
   types,
-  contexts,
   done,
   project,
   embedded,
@@ -166,7 +161,6 @@ export default function Editor({
   initial: Resource<Workflow>;
   catalog: Catalog;
   types: NodeCatalog;
-  contexts?: readonly ContextResource[];
   done?: () => void;
   project: EditorProject;
   embedded?: boolean;
@@ -826,7 +820,6 @@ export default function Editor({
         revision={draft}
         layout={layerLayout(draft.layout, path)}
         types={types}
-        contexts={contexts}
         selected={selected}
         memory={views.current}
         layer={path.join('/')}
@@ -921,7 +914,6 @@ export default function Editor({
                     node={node}
                     types={types}
                     catalog={catalog}
-                    contexts={contexts}
                     connected={Object.fromEntries(
                       g.edges
                         .filter((e) => e.kind === 'data' && e.to[0] === node.id)

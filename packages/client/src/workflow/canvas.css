@@ -360,28 +360,6 @@
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.node-context-stats {
-  display: flex;
-  flex-direction: column;
-  gap: 1px;
-  margin-top: 4px;
-  min-width: 0;
-}
-.node-context-stats small {
-  color: var(--muted);
-  font-size: 10.5px;
-  line-height: 1.45;
-  overflow-wrap: anywhere;
-}
-.node-context-stats .node-context-pending {
-  color: var(--amber);
-}
-.node-context-stats .node-context-warning {
-  color: var(--amber);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
 .node-card.running,
 .node-card.expanded {
   border-color: var(--accent);

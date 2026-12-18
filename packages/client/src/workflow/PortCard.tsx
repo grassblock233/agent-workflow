@@ -11,7 +11,6 @@ import { useEffect, useRef } from 'react';
 import Icon from '../primitives/Icon';
 import type { Shape, Ports, Kind, MemoryPoolView } from '@weave/core/public';
 import { status } from '../api/index';
-import type { ContextNodeStats } from '../projects/contextLogic';
 import { memoryAccess, type MemoryConfig } from '@weave/workflow/graph';
 import { memoryAccessLabel, memoryHandle, memoryHandleFor } from './graph';
 
@@ -30,7 +29,6 @@ export type Card = {
   activeOutput?: string;
   disabled?: boolean;
   multi?: boolean;
-  contextStats?: ContextNodeStats;
   memoryConfig?: MemoryConfig;
   memoryView?: MemoryPoolView;
   actions?: {
@@ -64,7 +62,6 @@ const categories: Record<string, string> = {
   question: '提问',
   confirm: '确认',
   note: '注释',
-  context: '上下文池',
   memory: '记忆池',
   call: '流程调用',
 };
@@ -91,7 +88,6 @@ const icons = {
   question: 'chat-square-text',
   confirm: 'check-lg',
   note: 'chat-square-text',
-  context: 'collection',
   memory: 'collection',
   call: 'diagram-3',
 } as const;
@@ -112,10 +108,6 @@ export function portColor(type: string) {
     case 'Model':
     case 'Tool':
     case 'Agent':
-    case 'Context':
-    case 'ContextRead':
-    case 'ContextWrite':
-    case 'ContextReadWrite':
     case 'Subgraph':
     case 'GitWorktree':
       return 'var(--port-resource)';
@@ -140,7 +132,6 @@ export function PortCard({ data }: NodeProps) {
     activeOutput,
     disabled,
     multi,
-    contextStats,
     memoryConfig,
     memoryView,
     actions,
@@ -291,20 +282,6 @@ export function PortCard({ data }: NodeProps) {
         {kind !== 'memory' && <small>{kind === 'subgraph' ? '双击进入' : '■ 控制'}</small>}
       </header>
       <strong title={name}>{name}</strong>
-      {contextStats && (
-        <div className="node-context-stats">
-          <small>
-            {contextStats.scopeLabel} · {contextStats.entries} 条 · {contextStats.chars}/
-            {contextStats.capacity} 字
-          </small>
-          {contextStats.pending && <small className="node-context-pending">未保存到工程</small>}
-          {(contextStats.warning || contextStats.over) && (
-            <small className="node-context-warning" title={contextStats.warning || '当前内容已超出容量'}>
-              ⚠ {contextStats.warning || '超出容量'}
-            </small>
-          )}
-        </div>
-      )}
       {disabled && <small className="node-disabled">已禁用</small>}
       <div className="port-grid">
         {handles(shape.inputs, true)}

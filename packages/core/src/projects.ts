@@ -18,7 +18,6 @@ import type {
   LibraryReference,
   MissingDependency,
   MovePreview,
-  ProjectContext,
   ProjectCreate,
   ProjectInfo,
   ProjectModule,
@@ -36,20 +35,6 @@ import type { Job } from './runtime';
 import { trace as projectTrace } from './projection';
 import { LocalState } from './local-state';
 import { ProjectTemplates, type ProjectTemplate } from './project-templates';
-import {
-  contextAddEntry,
-  contextClear,
-  contextDeleteEntry,
-  contextPreview,
-  contextUpdateEntry,
-  ensureWorkflowContexts,
-  listContextResources,
-  normalizeContext,
-  readContextAt,
-  saveContextAt,
-  syncWarning,
-  validateWorkflowContexts,
-} from './contexts';
 import { modulePortsOf } from './calls';
 import {
   atomicWrite,
@@ -114,12 +99,10 @@ const agentDefinitionKeys = [
   'enableFinishTask',
   'maxOutput',
   'temperature',
-  'context',
   'resultBudget',
   'parallel',
   'inputs',
   'outputs',
-  'contexts',
   'agentManage',
   'graphEdit',
 ] as const;
@@ -268,7 +251,6 @@ export class Projects {
       agents: this.resources<AgentDefinition>(path, 'agent'),
       modules: this.resources<ProjectModule>(path, 'module'),
       moduleHistory: this.resourceHistory<ProjectModule>(path, 'module'),
-      contexts: this.contexts(projectId),
       runs: this.runsAt(projectId, path),
       missing: this.missing(manifest, path),
       workspaceVersion: workspace.version,
@@ -776,13 +758,11 @@ export class Projects {
     const value = this.workflowValue(input?.value);
     this.validateDraft(projectId, value.graph);
     const id = input?.id !== undefined ? safeId(input.id) : randomUUID();
-    validateWorkflowContexts(path, id, value.graph);
     const saved = this.saveResource<Workflow>(path, 'workflow', {
       id,
       value,
       note: input?.note,
     });
-    ensureWorkflowContexts(path, saved.id, value.graph);
     return saved;
   }
 
@@ -792,14 +772,12 @@ export class Projects {
     this.validateDraft(projectId, value.graph);
     this.versionNumber(input?.expectedVersion);
     const id = safeId(workflowId);
-    validateWorkflowContexts(path, id, value.graph);
     const saved = this.saveResource<Workflow>(path, 'workflow', {
       id,
       value,
       expectedVersion: input.expectedVersion,
       note: input?.note,
     });
-    ensureWorkflowContexts(path, saved.id, value.graph);
     return saved;
   }
 
@@ -887,144 +865,6 @@ export class Projects {
     const { path } = this.locate(projectId);
     if (expectedVersion !== undefined) this.versionNumber(expectedVersion);
     return this.deleteResource(path, 'module', moduleId, expectedVersion);
-  }
-
-  // ---------------------------------------------------------------------------
-  // Context pools: project resources, entries, preview and clearing
-  // ---------------------------------------------------------------------------
-
-  contexts(projectId: string): Resource<ProjectContext>[] {
-    const { path } = this.locate(projectId);
-    return listContextResources(path);
-  }
-
-  context(projectId: string, contextId: string, version?: number): Resource<ProjectContext> {
-    const { path } = this.locate(projectId);
-    const id = safeId(contextId);
-    if (version !== undefined) this.versionNumber(version);
-    const file = readResourceFile<ProjectContext>(path, 'context', id);
-    if (!file) throw Error('RESOURCE_NOT_FOUND context/' + id);
-    if (version !== undefined) {
-      const found = file.versions.find((entry) => entry.version === version);
-      if (!found) throw Error('VERSION_UNAVAILABLE context/' + id + '@' + version);
-      return { id: file.id, version: found.version, value: normalizeContext(found.value) };
-    }
-    return readContextAt(path, id)!;
-  }
-
-  upsertContext(
-    projectId: string,
-    contextId: string,
-    input: unknown,
-    expectedVersion?: number,
-  ): Resource<ProjectContext> {
-    const { path } = this.locate(projectId);
-    const id = safeId(contextId);
-    if (expectedVersion !== undefined) this.versionNumber(expectedVersion);
-    if (!input || typeof input !== 'object' || Array.isArray(input))
-      throw Error('INVALID_CONTEXT');
-    const current = readContextAt(path, id);
-    if (current && expectedVersion !== undefined && current.version !== expectedVersion)
-      throw new Conflict('VERSION_CONFLICT', current.version);
-    if (!current && expectedVersion !== undefined && expectedVersion !== 0)
-      throw new Conflict('VERSION_CONFLICT', 0);
-    const next = current
-      ? normalizeContext(input, current.value)
-      : normalizeContext(input);
-    syncWarning(next);
-    return saveContextAt(path, id, next, {
-      expectedVersion: current ? expectedVersion ?? current.version : expectedVersion ?? 0,
-    });
-  }
-
-  /** Persist an already-normalized value (used by compression). */
-  saveContextValue(
-    projectId: string,
-    contextId: string,
-    value: ProjectContext,
-    expectedVersion?: number,
-  ): Resource<ProjectContext> {
-    const { path } = this.locate(projectId);
-    const id = safeId(contextId);
-    const current = readContextAt(path, id);
-    if (!current) throw Error('RESOURCE_NOT_FOUND context/' + id);
-    if (expectedVersion !== undefined && current.version !== expectedVersion)
-      throw new Conflict('VERSION_CONFLICT', current.version);
-    const next = normalizeContext(value);
-    if (next.entries.length === 0 && next.warning) delete next.warning;
-    return saveContextAt(path, id, next, { expectedVersion: current.version });
-  }
-
-  previewContext(projectId: string, contextId: string) {
-    const { path } = this.locate(projectId);
-    const current = readContextAt(path, safeId(contextId));
-    if (!current) throw Error('RESOURCE_NOT_FOUND context/' + contextId);
-    return contextPreview(current.value);
-  }
-
-  addContextEntry(
-    projectId: string,
-    contextId: string,
-    input: {
-      text?: unknown;
-      pinned?: unknown;
-      key?: unknown;
-      writer?: unknown;
-      source?: unknown;
-    },
-  ) {
-    const { path } = this.locate(projectId);
-    const id = safeId(contextId);
-    const current = readContextAt(path, id);
-    if (!current) throw Error('RESOURCE_NOT_FOUND context/' + id);
-    const result = contextAddEntry(current.value, input);
-    if (!result.added) return { context: current, entry: result.entry };
-    const saved = saveContextAt(path, id, result.value, { expectedVersion: current.version });
-    return { context: saved, entry: result.entry };
-  }
-
-  updateContextEntry(
-    projectId: string,
-    contextId: string,
-    entryId: string,
-    input: { text?: unknown; pinned?: unknown; expectedVersion?: unknown },
-  ) {
-    const { path } = this.locate(projectId);
-    const id = safeId(contextId);
-    const current = readContextAt(path, id);
-    if (!current) throw Error('RESOURCE_NOT_FOUND context/' + id);
-    const result = contextUpdateEntry(current.value, entryId, {
-      text: input.text,
-      pinned: input.pinned,
-      expectedVersion: input.expectedVersion,
-    });
-    const saved = saveContextAt(path, id, result.value, { expectedVersion: current.version });
-    return { context: saved, entry: result.entry };
-  }
-
-  deleteContextEntry(
-    projectId: string,
-    contextId: string,
-    entryId: string,
-    expectedVersion?: number,
-  ) {
-    const { path } = this.locate(projectId);
-    const id = safeId(contextId);
-    const current = readContextAt(path, id);
-    if (!current) throw Error('RESOURCE_NOT_FOUND context/' + id);
-    const result = contextDeleteEntry(current.value, entryId, expectedVersion);
-    const saved = saveContextAt(path, id, result.value, { expectedVersion: current.version });
-    return { context: saved, removed: entryId };
-  }
-
-  clearContext(projectId: string, contextId: string, input: { confirm?: unknown; scope?: unknown }) {
-    const { path } = this.locate(projectId);
-    const id = safeId(contextId);
-    const current = readContextAt(path, id);
-    if (!current) throw Error('RESOURCE_NOT_FOUND context/' + id);
-    const next = contextClear(current.value, input);
-    const saved = saveContextAt(path, id, next, { expectedVersion: current.version });
-    return { context: saved };
   }
 
   // ---------------------------------------------------------------------------

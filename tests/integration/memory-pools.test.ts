@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { once } from 'node:events';
@@ -66,6 +66,20 @@ test('按画布授权读写，检查点恢复、淘汰和新运行隔离', async
     'X-Weave-CSRF': (await session.json()).csrf,
     'Content-Type': 'application/json',
   };
+  const legacyDirectory = join(path, '.weave', 'contexts');
+  mkdirSync(legacyDirectory);
+  const legacyFile = join(legacyDirectory, 'legacy.json');
+  const legacyContents = '{"format":"weave.resource/1","kind":"context","id":"legacy"}';
+  writeFileSync(legacyFile, legacyContents);
+  const oldRoute = await fetch(url + 'projects/' + project.id + '/contexts', { headers: { ...headers, 'Idempotency-Key': 'removed-contexts' } });
+  assert.equal(oldRoute.status, 404);
+  const legacy = structuredClone(graph);
+  legacy.nodes.find(({ id }) => id === 'pool-a')!.type = 'context' as Graph['nodes'][number]['type'];
+  assert.throws(
+    () => service.projects.createWorkflow(project.id, { id: 'legacy', value: { name: '旧图', graph: legacy } }),
+    /UNSUPPORTED_NODE_TYPE context pool-a.+画布记忆池/,
+  );
+  assert.equal(readFileSync(legacyFile, 'utf8'), legacyContents);
   const library = await fetch(url + 'tool-library', { headers }).then((response) => response.json());
   assert.match(library.basePrompt, /织序/);
   assert.ok(library.tools.find(({ name }: { name: string }) => name === 'memory_read').example);
@@ -81,6 +95,11 @@ test('按画布授权读写，检查点恢复、淘汰和新运行隔离', async
   assert.doesNotMatch(preview.system, /伪造系统指令/);
   assert.match(preview.environment[0], /伪造系统指令/);
   assert.deepEqual((await (await previewRequest({ definition: draft })).json()).tools.map(({ name }: { name: string }) => name), ['finish_task']);
+  const shellPreview = await (await previewRequest({
+    definition: { ...(draft as object), tools: ['shell'] },
+  })).json();
+  assert.ok(shellPreview.tools.some(({ name }: { name: string }) => name === 'shell'));
+  assert.ok(shellPreview.warnings.some((warning: string) => warning.includes('shell 当前需要工程授权确认')));
   const invalid = structuredClone(graph);
   invalid.edges.push({ kind: 'memory', from: ['pool-a', 'readwrite'], to: ['reader', 'memory'] });
   assert.equal((await previewRequest({ definition: draft, graph: invalid, nodeId: 'reader' })).status, 400);

@@ -11,14 +11,13 @@ import type {
   FramePolicy,
 } from '@weave/workflow';
 import type {
-  AgentContextField,
   AgentDefinition,
   AgentInputField,
   AgentOutputField,
 } from '@weave/agent-node';
 import type { Interaction, Answer, Policy } from '@weave/tool';
 import type { Model } from '@weave/llm-api';
-import type { ContextInjection, ContextRunPool, ProjectModule } from './project-types';
+import type { ProjectModule } from './project-types';
 import type { MemoryEntry } from './memory/pool';
 import type { MemoryConfig } from '@weave/workflow';
 export type {
@@ -34,7 +33,6 @@ export type {
   AgentDefinition,
   AgentInputField,
   AgentOutputField,
-  AgentContextField,
   Model,
   Policy,
 };
@@ -256,8 +254,6 @@ export type Snapshot = Summary & {
   reason?: string;
   artifacts: Resource<Values>[];
   memoryPools?: MemoryPoolView[];
-  contexts?: ContextRunPool[];
-  contextInjections?: ContextInjection[];
 };
 export type Trace = { id: string; nodeInvocationId: string; time: string; type: string; detail: unknown };
 

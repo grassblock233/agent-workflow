@@ -1,8 +1,6 @@
 import type { Catalog, Edge, Node, Values } from '@weave/core/public';
 import type { NodeCatalog } from '../api/index';
-import type { ContextResource } from '../api/projects';
 import { isResourcePortType, resolveAgentDefinition } from '../library/agentLogic';
-import { contextNodeStats } from '../projects/contextLogic';
 import { JsonField } from '../primitives/JsonField';
 import { from, ports, to } from './graph';
 import {
@@ -15,7 +13,6 @@ export function Properties({
   node: n,
   catalog,
   types,
-  contexts,
   change,
   enter,
   connected = {},
@@ -24,7 +21,6 @@ export function Properties({
   node: Node;
   catalog: Catalog;
   types: NodeCatalog;
-  contexts?: readonly ContextResource[];
   change: (node: Node) => void;
   enter: () => void;
   connected?: Record<string, boolean>;
@@ -35,7 +31,6 @@ export function Properties({
   const meta = types.nodes.find((t) => t.name === c.name && t.type === n.type);
   const typeInfo = types.nodes.find((t) => t.type === n.type)?.portInfo;
   const shape = ports(n, types);
-  const contextStats = String(n.type) === 'context' ? contextNodeStats(c, contexts) : undefined;
   const callTarget =
     String(n.type) === 'call'
       ? resolveCallTarget(c, types.projectWorkflows ?? catalog.workflows)
@@ -51,10 +46,7 @@ export function Properties({
   const portDescription = (direction: 'inputs' | 'outputs', key: string): string | undefined => {
     if (agentDefinition) {
       if (direction === 'inputs')
-        return (
-          agentDefinition.inputs?.find((item) => item.name === key)?.description ??
-          agentDefinition.contexts?.find((item) => item.name === key)?.description
-        );
+        return agentDefinition.inputs?.find((item) => item.name === key)?.description;
       return agentDefinition.outputs?.find((item) => item.name === key)?.description;
     }
     return typeInfo?.[direction]?.[key]?.description;
@@ -81,41 +73,6 @@ export function Properties({
         <input value={n.label ?? ''} onChange={(e) => change({ ...n, label: e.target.value })} />
       </label>
       <small>{n.id}</small>
-      {String(n.type) === 'context' && contextStats && (
-        <fieldset className="context-props">
-          <legend>上下文池信息</legend>
-          <div className="context-prop-row">
-            <small>名称</small>
-            <span>{contextStats.name}</span>
-          </div>
-          <div className="context-prop-row">
-            <small>作用范围</small>
-            <span>{contextStats.scopeLabel}</span>
-          </div>
-          <div className="context-prop-row">
-            <small>容量</small>
-            <span>{contextStats.capacity} 字符</span>
-          </div>
-          <div className="context-prop-row">
-            <small>Pool ID</small>
-            <code>{contextStats.poolId || '未设置'}</code>
-          </div>
-          <div className="context-prop-row">
-            <small>当前内容</small>
-            <span>
-              {contextStats.pending
-                ? '尚未保存到工程；保存工作流或在上下文页保存设置后创建'
-                : `${contextStats.entries} 条 · ${contextStats.chars}/${contextStats.capacity} 字`}
-            </span>
-          </div>
-          {(contextStats.warning || contextStats.over) && (
-            <p className="proj-alert" role="alert">
-              {contextStats.warning || '当前内容已超出容量，请在上下文页压缩或调整容量。'}
-            </p>
-          )}
-          <small>初始内容、自动规则、压缩与条目在右侧卡片的“上下文”页管理；此处仅显示当前统计。</small>
-        </fieldset>
-      )}
       {String(n.type) === 'call' && (
         <fieldset className="agent-ports">
           <legend>工作流调用</legend>
@@ -290,7 +247,6 @@ export function Properties({
             ))}
             <small>
               最终回复固定为 text；正式成果由 Agent 用 finish_task 提交，未提交的必填输出会显示缺项。
-              上下文端口需连接到上下文池。
             </small>
           </fieldset>
           {!c.template && (

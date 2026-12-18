@@ -63,7 +63,6 @@ test('Agent 节点动态端口：任务拼装、工具调用与命名输出映�
       { name: 'verdict', type: 'JSON', required: true },
       { name: 'report', type: 'String', required: false, kind: 'text' },
     ],
-    contexts: [{ name: 'memory', access: 'read' }],
   };
   const graph: Graph = {
     nodes: [

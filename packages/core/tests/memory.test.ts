@@ -1,5 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import type { ToolContext } from '@weave/tool';
+import type { Execution, Graph, Node } from '@weave/workflow';
+import { memoryTools, type MemoryState } from '../src/memory/tools';
 import { appendMemory, emptyPool, type MemoryEntry } from '../src/memory/pool';
 
 const entry = (id: string, text: string): MemoryEntry => ({
@@ -25,4 +28,55 @@ test('双重容量按 Unicode 码点整条淘汰，拒绝超长时保持已有�
   assert.deepEqual(three.entries.map(({ id }) => id), ['second', 'third']);
   const byCount = appendMemory(three, entry('fourth', 'a'), { ...small, maxChars: 100 });
   assert.deepEqual(byCount.entries.map(({ id }) => id), ['third', 'fourth']);
+});
+
+test('两个调用共享写入顺序，淘汰后重放回执，检查点失败可重试', async () => {
+  const first = { id: 'first', type: 'agent', config: {} } as const;
+  const second = { id: 'second', type: 'agent', config: {} } as const;
+  const graph: Graph = {
+    nodes: [first, second, { id: 'pool', type: 'memory', config: { name: '共享', maxEntries: 2 } }],
+    edges: [
+      { kind: 'memory', from: ['pool', 'write'], to: ['first', 'memory'] },
+      { kind: 'memory', from: ['pool', 'write'], to: ['second', 'memory'] },
+    ],
+  };
+  const state: MemoryState = {};
+  let persisted: MemoryState = {};
+  let failSave = false;
+  const writer = (node: Node, invocationId: string, snapshot: MemoryState) =>
+    memoryTools(snapshot, {
+      node,
+      frame: { id: 'frame', graph },
+      save() {
+        if (failSave) throw Error('CHECKPOINT_FAILED');
+        persisted = structuredClone(snapshot);
+      },
+    } as Execution, invocationId, node.id, (text) => text)[0];
+  const invocation = (key: string): ToolContext => ({
+    key,
+    callId: key,
+    signal: new AbortController().signal,
+    afterSave() {},
+    intent() {},
+  });
+  const a = writer(first, 'a', state);
+  const b = writer(second, 'b', state);
+  const [receipt] = await Promise.all([
+    Promise.resolve().then(() => a.execute({ text: '甲' }, invocation('same'))),
+    Promise.resolve().then(() => b.execute({ text: '乙' }, invocation('same'))),
+  ]);
+  assert.deepEqual(persisted.memoryPools?.frame.pool.entries.map(({ text }) => text), ['甲', '乙']);
+  await b.execute({ text: '丙' }, invocation('third'));
+  assert.deepEqual(persisted.memoryPools?.frame.pool.entries.map(({ text }) => text), ['乙', '丙']);
+
+  const recovered = structuredClone(persisted);
+  const resumed = writer(first, 'a', recovered);
+  assert.deepEqual(await resumed.execute({ text: '甲' }, invocation('same')), receipt);
+  assert.deepEqual(recovered, persisted);
+  failSave = true;
+  await assert.rejects(async () => resumed.execute({ text: '丁' }, invocation('retry')), /CHECKPOINT_FAILED/);
+  assert.deepEqual(recovered, persisted);
+  failSave = false;
+  await resumed.execute({ text: '丁' }, invocation('retry'));
+  assert.deepEqual(persisted.memoryPools?.frame.pool.entries.map(({ text }) => text), ['丙', '丁']);
 });

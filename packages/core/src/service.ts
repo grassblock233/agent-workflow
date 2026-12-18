@@ -68,20 +68,12 @@ import { applyAttachments } from './attachments';
 import { agentTask } from './agent-helpers';
 import { checkWorkflowRecursion } from './calls';
 import { promptPreview } from './tool-library';
-import {
-  applyCompression,
-  compressionPrompt,
-  compressionTargets,
-  contextPoolFromValue,
-  readContextAt,
-} from './contexts';
 import type {
   AgentTestReply,
   AgentTestRequest,
   AgentTestResult,
   AgentTestTool,
   Catalog,
-  ContextCompressResult,
   ModelResource,
   Operation,
   ProjectRunStart,
@@ -451,7 +443,7 @@ export class Service {
   load(id: string) {
     const row = this.db.load<Job>(id);
     if (!row) throw Error('RUN_NOT_FOUND');
-    return this.refreshJobContexts(row.snapshot);
+    return row.snapshot;
   }
   recover() {
     const rows = this.db.runs<Summary>();
@@ -1320,12 +1312,25 @@ export class Service {
   previewPrompt(projectId: string, input: PromptPreviewRequest) {
     const catalog = this.projects.catalog(projectId);
     const { defaultModelId } = this.projects.manifest(projectId);
-    return promptPreview(input, (draft, config) => {
+    const preview = promptPreview(input, (draft, config) => {
       const definition = config
         ? nodeDefinition(catalog, { ...config, template: undefined, version: undefined, definition: draft })
         : draft;
       return { definition, model: modelFor(catalog, { ...definition, model: definition.model || defaultModelId }) };
     });
+    const workspace = catalog.workspaces.find(({ id }) => id === projectId)?.value;
+    if (workspace) {
+      for (const { name } of preview.tools) {
+        if (!builtins.includes(name)) continue;
+        const policy =
+          workspace.write === false && (name === 'write_file' || name === 'apply_patch')
+            ? 'deny'
+            : workspace.grants[name] ?? 'deny';
+        if (policy === 'deny') preview.warnings.push(name + ' 当前被工程策略禁止。');
+        if (policy === 'ask') preview.warnings.push(name + ' 当前需要工程授权确认。');
+      }
+    }
+    return preview;
   }
   async testAgent(projectId: string, input: AgentTestRequest = {}): Promise<AgentTestResult> {
     if (!input || typeof input !== 'object' || Array.isArray(input)) throw Error('INVALID_AGENT_TEST');
@@ -1572,154 +1577,6 @@ export class Service {
     };
     return this.filter.clean(result);
   }
-  contexts(projectId: string) {
-    return this.filter.clean(this.projects.contexts(projectId));
-  }
-  context(projectId: string, contextId: string, version?: number) {
-    return this.filter.clean(this.projects.context(projectId, contextId, version));
-  }
-  upsertContext(
-    projectId: string,
-    contextId: string,
-    input: { value?: unknown; expectedVersion?: number },
-  ) {
-    if (!input || typeof input !== 'object' || Array.isArray(input)) throw Error('INVALID_CONTEXT');
-    if (
-      input.expectedVersion !== undefined &&
-      (!Number.isSafeInteger(input.expectedVersion) || input.expectedVersion < 0)
-    )
-      throw Error('INVALID_VERSION');
-    const value = input.value === undefined ? undefined : this.filter.clean(input.value);
-    return this.filter.clean(
-      this.projects.upsertContext(projectId, contextId, value, input.expectedVersion),
-    );
-  }
-  addContextEntry(projectId: string, contextId: string, input: Record<string, unknown>) {
-    if (!input || typeof input !== 'object' || Array.isArray(input)) throw Error('INVALID_CONTEXT');
-    return this.filter.clean(
-      this.projects.addContextEntry(projectId, contextId, this.filter.clean(input)),
-    );
-  }
-  updateContextEntry(
-    projectId: string,
-    contextId: string,
-    entryId: string,
-    input: Record<string, unknown>,
-  ) {
-    if (!input || typeof input !== 'object' || Array.isArray(input)) throw Error('INVALID_CONTEXT');
-    return this.filter.clean(
-      this.projects.updateContextEntry(projectId, contextId, entryId, this.filter.clean(input)),
-    );
-  }
-  deleteContextEntry(
-    projectId: string,
-    contextId: string,
-    entryId: string,
-    expectedVersion?: number,
-  ) {
-    if (
-      expectedVersion !== undefined &&
-      (!Number.isSafeInteger(expectedVersion) || expectedVersion < 1)
-    )
-      throw Error('INVALID_VERSION');
-    return this.filter.clean(
-      this.projects.deleteContextEntry(projectId, contextId, entryId, expectedVersion),
-    );
-  }
-  clearContext(projectId: string, contextId: string, input: { confirm?: unknown; scope?: unknown }) {
-    if (!input || typeof input !== 'object' || Array.isArray(input)) throw Error('INVALID_CONTEXT');
-    return this.filter.clean(this.projects.clearContext(projectId, contextId, input));
-  }
-  previewContext(projectId: string, contextId: string) {
-    return this.filter.clean(this.projects.previewContext(projectId, contextId));
-  }
-  async compressContext(
-    projectId: string,
-    contextId: string,
-    input: { model?: unknown; prompt?: unknown } = {},
-  ): Promise<ContextCompressResult> {
-    if (!input || typeof input !== 'object' || Array.isArray(input)) throw Error('INVALID_CONTEXT');
-    const resource = this.projects.context(projectId, contextId);
-    const value = resource.value;
-    const targets = compressionTargets(value);
-    if (!targets.length) {
-      return {
-        context: this.filter.clean(resource),
-        compressed: false,
-        removed: [],
-        ...(value.warning !== undefined ? { warning: value.warning } : {}),
-        message: 'NO_COMPRESSIBLE_ENTRIES',
-      };
-    }
-    const removed = targets.map((entry) => entry.id);
-    let summaryText: string;
-    try {
-      const modelId =
-        typeof input.model === 'string' && input.model.trim()
-          ? input.model.trim()
-          : value.compression?.model ?? 'default';
-      const customPrompt =
-        typeof input.prompt === 'string' ? input.prompt : value.compression?.prompt;
-      const prompt = compressionPrompt(
-        targets.map((entry) => ({ ...entry, text: this.filter.text(entry.text) })),
-        customPrompt ? this.filter.text(customPrompt) : undefined,
-      );
-      const catalog = this.projects.catalog(projectId);
-      const model = modelFor(catalog, { model: modelId } as AgentDefinition);
-      validateModel(model);
-      const providerId = model.credential!;
-      const provider = item(catalog, 'providers', providerId).value;
-      const current = this.library.current('providers', providerId).value;
-      if (current.baseURL !== provider.baseURL || current.protocol !== provider.protocol)
-        throw Error('PROVIDER_REVOKED');
-      const credential = this.library.credential(providerId, provider);
-      if (!this.options.client && !credential) throw Error('MISSING_CREDENTIAL ' + providerId);
-      const raw = this.options.client?.(model) ?? createClient(model, { apiKey: credential });
-      const reply = await this.config.limit.call(() =>
-        raw.complete({
-          messages: [message(prompt.system, 'system'), message(prompt.material)],
-          maxOutput: Math.min(model.maxOutput, 8192),
-          signal: this.shutdown.signal,
-        }),
-      );
-      if (
-        reply.status !== 'completed' ||
-        !reply.text.trim() ||
-        reply.blocks.some((block) => block.type === 'tool-call')
-      )
-        throw Error('COMPRESSION_FAILED');
-      summaryText = this.filter.text(reply.text.trim());
-    } catch (error) {
-      const reason = error instanceof Error ? error.message : String(error);
-      const latest = this.projects.context(projectId, contextId);
-      const failed = this.projects.saveContextValue(
-        projectId,
-        contextId,
-        { ...latest.value, warning: 'COMPRESSION_FAILED', updatedAt: new Date().toISOString() },
-        latest.version,
-      );
-      return {
-        context: this.filter.clean(failed),
-        compressed: false,
-        removed: [],
-        warning: 'COMPRESSION_FAILED',
-        message: this.filter.text(reason),
-      };
-    }
-    const applied = applyCompression(value, removed, summaryText);
-    const saved = this.projects.saveContextValue(
-      projectId,
-      contextId,
-      applied.value,
-      resource.version,
-    );
-    return {
-      context: this.filter.clean(saved),
-      compressed: true,
-      removed,
-      summary: this.filter.clean(applied.summary),
-    };
-  }
   private schedule(id: string) {
     if (this.stopping) return;
     this.pending.add(id);
@@ -1763,39 +1620,8 @@ export class Service {
     }
     await this.documents.idle();
   }
-  private refreshJobContexts(job: Job) {
-    if (!job.contextConfig) return job;
-    let path: string;
-    try {
-      path = this.projects.locate(job.workspaceId).path;
-    } catch {
-      return job;
-    }
-    for (const [poolId, config] of Object.entries(job.contextConfig)) {
-      if (!config.persistent) continue;
-      const resource = readContextAt(path, poolId);
-      if (!resource) continue;
-      job.contexts ??= {};
-      job.contexts[poolId] = contextPoolFromValue(poolId, resource.value);
-      job.contextConfig[poolId] = {
-        ...config,
-        name: resource.value.name,
-        scope: resource.value.scope,
-        capacity: resource.value.capacity,
-        rules: structuredClone(resource.value.rules),
-        ...(resource.value.compression
-          ? { compression: structuredClone(resource.value.compression) }
-          : {}),
-        ...(resource.value.workflowId ? { workflowId: resource.value.workflowId } : {}),
-      };
-    }
-    return job;
-  }
   snapshot(id: string) {
     const job = this.load(id);
-    const live = this.live.get(id);
-    if (live) this.refreshJobContexts(live.job);
-    this.refreshJobContexts(job);
     const view = snapshot(job);
     const workspace = this.db.resource<Workspace>('workspaces', job.workspaceId);
     const mode =

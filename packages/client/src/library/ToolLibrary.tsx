@@ -2,6 +2,26 @@ import { useEffect, useState } from 'react';
 import type { ToolLibrary as Catalog } from '@weave/core/public';
 import { request } from '../api/index';
 
+function ToolParameters({ parameters }: { parameters: Record<string, unknown> }) {
+  const properties = Object.entries((parameters.properties ?? {}) as Record<string, unknown>);
+  const required = Array.isArray(parameters.required) ? parameters.required : [];
+  if (!properties.length) return <p>无参数</p>;
+  return (
+    <table>
+      <thead><tr><th>名称</th><th>必填</th><th>约束</th></tr></thead>
+      <tbody>
+        {properties.map(([name, schema]) => (
+          <tr key={name}>
+            <th scope="row"><code>{name}</code></th>
+            <td>{required.includes(name) ? '是' : '否'}</td>
+            <td><pre className="library-tool-text">{JSON.stringify(schema, null, 2)}</pre></td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  );
+}
+
 export default function ToolLibrary() {
   const [catalog, setCatalog] = useState<Catalog>();
   const [error, setError] = useState('');
@@ -85,7 +105,7 @@ export default function ToolLibrary() {
                 <p>{tool.activation}</p>
                 <h3>参数</h3>
                 {tool.example && <p>{tool.example}</p>}
-                <pre className="library-tool-text">{JSON.stringify(tool.parameters, null, 2)}</pre>
+                <ToolParameters parameters={tool.parameters} />
                 <h3>指导词</h3>
                 <pre className="library-tool-text">{tool.guidance}</pre>
               </>
