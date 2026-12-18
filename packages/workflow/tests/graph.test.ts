@@ -9,6 +9,8 @@ import {
   type Handler,
   type Edge,
   type Values,
+  type Predicate,
+  type Outcome,
 } from '@weave/workflow';
 const node = (id: string, type: Node['type'], config: Values = {}): Node => ({ id, type, config });
 const data = (a: string, b: string, port = 'task', to = port): Edge => ({
@@ -226,4 +228,123 @@ test('单次检查点写入失败中断同根并发分支并等待退出，恢�
   assert.equal(snapshot.root.slots.display.status, 'running');
   const restart = createWorkflow({ handlers: pass, store });
   assert.equal((await restart.pump(restart.restore(snapshot))).status, 'completed');
+});
+
+const conditionGraph = (type: string, predicate: Predicate): Graph => ({
+  nodes: [
+    node('in', 'start', { outputs: { task: type } }),
+    node('check', 'condition', { inputs: { task: type }, predicate }),
+    node('out', 'end', { inputs: { task: type } }),
+  ],
+  edges: [data('in', 'check'), data('check', 'out')],
+});
+test('条件谓词在定义阶段校验端口类型和比较值', () => {
+  for (const op of ['and', 'or', 'not']) {
+    const broken = { op, input: 'task', value: 'x' } as Predicate;
+    assert.throws(() => validate(conditionGraph('String', broken), pass), /INVALID_PREDICATE/);
+  }
+  const invalid: [string, Predicate][] = [
+    ['String', { op: 'gt', input: 'task', value: 5 }],
+    ['String', { op: 'eq', input: 'task', value: 5 }],
+    ['String', { op: 'contains', input: 'task', value: 5 }],
+    ['Number', { op: 'lt', input: 'task', value: '5' }],
+    ['Boolean', { op: 'eq', input: 'task', value: 'true' }],
+    ['File', { op: 'gt', input: 'task', value: 5 }],
+  ];
+  for (const [type, predicate] of invalid)
+    assert.throws(() => validate(conditionGraph(type, predicate), pass), /INVALID_CONDITION_TYPE/);
+  const valid: [string, Predicate][] = [
+    ['File', { op: 'contains', input: 'task', value: '.ts' }],
+    ['Directory', { op: 'contains', input: 'task', value: 'src' }],
+    ['String', { op: 'eq', input: 'task', value: 'x' }],
+    ['String', { op: 'contains', input: 'task', value: 'x' }],
+    ['Number', { op: 'gte', input: 'task', value: 5 }],
+    ['Boolean', { op: 'exists', input: 'task' }],
+    ['JSON', { op: 'gt', input: 'task', value: 5 }],
+  ];
+  for (const [type, predicate] of valid) validate(conditionGraph(type, predicate), pass);
+});
+test('控制边按来源、目标和分支条件去重', () => {
+  const split = conditionGraph('String', { op: 'exists', input: 'task' });
+  for (const when of [true, false])
+    split.edges.push({ kind: 'control', from: 'check', to: 'out', when });
+  validate(split, pass);
+  const graph = base();
+  graph.edges.push({ kind: 'control', from: 'save', to: 'display' });
+  graph.edges.push({ kind: 'control', from: 'save', to: 'display' });
+  assert.throws(() => validate(graph, pass), /DUPLICATE_EDGE/);
+});
+test('等待 ID 和扩展版本在执行前校验', async () => {
+  const invalid: [unknown[], RegExp][] = [
+    [[], /MISSING_WAIT_SOURCE/],
+    [[''], /INVALID_WAIT_SOURCE/],
+    [['a', 'a'], /INVALID_WAIT_SOURCE/],
+    [[1], /INVALID_WAIT_SOURCE/],
+  ];
+  for (const [waits, reason] of invalid) {
+    const engine = createWorkflow({
+      handlers: handler(({ node, input }) =>
+        node.id === 'save'
+          ? ({ status: 'waiting', waits: waits as string[] } as Outcome)
+          : ({ status: 'completed', output: input } as Outcome),
+      ),
+    });
+    const run = await engine.start(base(), input);
+    assert.equal(run.status, 'failed');
+    assert.match(run.reason!, reason);
+  }
+  const engine = createWorkflow({
+    handlers: handler(({ node, input }) =>
+      node.id === 'join'
+        ? ({ status: 'expand', graph: base(), input, version: 0 } as Outcome)
+        : ({ status: 'completed', output: input } as Outcome),
+    ),
+  });
+  const run = await engine.start(base(), input);
+  assert.equal(run.status, 'failed');
+  assert.match(run.reason!, /INVALID_VERSION/);
+});
+test('处理器返回未知状态时按失败处理', async () => {
+  for (const result of [null, undefined, 42, { status: 'unknown' }]) {
+    const engine = createWorkflow({
+      handlers: handler(() => result as unknown as Outcome),
+    });
+    const run = await engine.start(base(), input);
+    assert.equal(run.status, 'failed');
+    assert.match(run.reason!, /INVALID_OUTCOME/);
+  }
+});
+test('drain 只能列出可继续的当前节点', async () => {
+  const child: Graph = {
+    nodes: [
+      node('cin', 'start', { outputs: { task: 'String' } }),
+      node('block', 'agent'),
+      node('cout', 'end', { inputs: { task: 'String' } }),
+    ],
+    edges: [data('cin', 'block'), data('block', 'cout')],
+  };
+  const graph: Graph = {
+    nodes: [begin, node('parent', 'module'), end],
+    edges: [data('in', 'parent'), data('parent', 'out')],
+  };
+  let calls = 0;
+  const engine = createWorkflow({
+    handlers: handler(({ node, input }) => {
+      if (node.id !== 'parent') return { status: 'blocked', reason: 'STOP' };
+      calls++;
+      return calls === 1
+        ? { status: 'expand', graph: child, input, version: 1 }
+        : { status: 'drain', nodes: ['block'] };
+    }),
+  });
+  const run = await engine.start(graph, input);
+  assert.equal(run.status, 'failed');
+  assert.match(run.reason!, /INVALID_DRAIN/);
+});
+test('反馈额度必须是正整数', () => {
+  for (const limit of [0, -1, 1.5, '1'])
+    assert.throws(
+      () => createWorkflow({ handlers: pass, feedbackLimit: limit as number }),
+      /INVALID_FEEDBACK_LIMIT/,
+    );
 });

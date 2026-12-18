@@ -95,8 +95,8 @@ flowchart LR
 ### 连线约束
 
 - `data` 以 `[节点 ID, 端口名]` 为端点，既传值又建立依赖。输入有且只有一个来源，可选输入可以不接。`String`、`Number`、`Boolean`、`JSON` 和宿主注册的业务类型去掉可选后缀 `?` 后必须相同。
-- `control` 以节点 ID 为端点，只决定执行资格。两类普通边的 `when` 只允许从条件节点发出。条件使用 `eq ne lt lte gt gte contains exists` 及 `and or not` 组合。大小比较只接受数字。
-- 校验拒绝重复 ID、悬空端口、类型冲突、不可达节点和普通环。嵌套错误带父节点路径。图中不得传递活实例、密钥、脚本、函数或进程句柄。运行时缺少必需值分别报告 `MISSING_REQUIRED_INPUT` 或 `MISSING_REQUIRED_OUTPUT`。
+- `control` 以节点 ID 为端点，只决定执行资格。两类普通边的 `when` 只允许从条件节点发出。条件使用 `eq ne lt lte gt gte contains exists` 及 `and or not` 组合。大小比较只接受数字。`lt`、`lte`、`gt`、`gte` 在定义校验时要求内置输入端口为 `Number` 或 `JSON`、比较值为数字。业务类型的实际值在运行时检查。`contains` 支持在 `String`、`File`、`Directory` 上查找子串，也支持 `JSON` 字符串和数组。缺少子谓词的组合报 `INVALID_PREDICATE`；`eq`、`ne`、`contains` 也拒绝与 `String`、`Number`、`Boolean` 等内置类型明显不符的常量，错误为 `INVALID_CONDITION_TYPE`。
+- 校验拒绝重复 ID、悬空端口、类型冲突、不可达节点和普通环，并拒绝同一来源、目标和分支条件的重复 `control` 边（`DUPLICATE_EDGE`）。嵌套错误带父节点路径。图中不得传递活实例、密钥、脚本、函数或进程句柄。运行时缺少必需值分别报告 `MISSING_REQUIRED_INPUT` 或 `MISSING_REQUIRED_OUTPUT`。
 
 ### 反馈回路
 
@@ -106,7 +106,7 @@ flowchart LR
 {"kind":"feedback","from":"check","to":"revise","when":false,"map":{"task":"text"}}
 ```
 
-首轮使用普通输入。反馈重置目标及所有普通后继，旧调用进入 `history`，新调用取得新 ID 和递增轮次。若重置范围仍有执行中、等待中或已展开的调用，报 `UNSTABLE_FEEDBACK`。每个图帧的迭代数与运行的 `feedbackLimit` 比较，默认 100。到限后等待宿主决定，按等待 ID 唤醒可增加一组额度。业务模块的退回和修复次数另计。
+首轮使用普通输入。反馈重置目标及所有普通后继，旧调用进入 `history`，新调用取得新 ID 和递增轮次。若重置范围仍有执行中、等待中或已展开的调用，报 `UNSTABLE_FEEDBACK`。每个图帧的迭代数与运行的 `feedbackLimit` 比较，默认 100；`feedbackLimit` 须为正安全整数。到限后等待宿主决定，按等待 ID 唤醒可增加一组额度。业务模块的退回和修复次数另计。
 
 ## 调度与恢复
 
@@ -114,7 +114,7 @@ flowchart LR
 
 1. `create` 校验并复制图和输入。`pump` 对同一根运行合并并发推进请求，推进到终态、暂停或无可派发工作。
 2. 检查所有普通前驱。条件不匹配或控制前驱已跳过，目标也跳过。无条件数据边的来源若跳过，就忽略该边。全部路径跳过则传播跳过，否则检查必需输入。
-3. 就绪节点先保存 `node.claimed`，再执行处理器。处理器把可序列化的继续位置写入 `slot.state`，用 `ctx.save` 提交安全点。返回 `waiting` 时必须列出等待 ID，并释放计算名额。
+3. 就绪节点先保存 `node.claimed`，再执行处理器。处理器把可序列化的继续位置写入 `slot.state`，用 `ctx.save` 提交安全点。返回 `waiting` 时必须列出非空、不重复的等待 ID，并释放计算名额；返回 `expand` 时版本须为正安全整数，返回 `drain` 时节点须位于当前子图且未失败、阻塞、取消、跳过或被替换。
 4. 校验输出并同步调用 `store.save` 提交结果与事件。全部生效分支收尾且恰好一个出口生效时才完成运行。
 
 例如 C 同时依赖 A、B。A 等用户时 B 可以先完成，C 仍等待 A。若 A 失败，停止新派发，记录在途任务的真实结果。正式业务阻塞可以交由父模块处理，模型断流或缺少输出不会自动触发重编排。
@@ -144,7 +144,7 @@ flowchart LR
 
 ### 冻结后的收尾
 
-子图阻塞后，父处理器可以返回 `drain` 并列出允许继续的已启动节点及收集节点。其他等待保持不可唤醒。集合终结后，父处理器再次看到阻塞状态。参见[任务执行](../workflow-modules/README.md)对独立任务的处理。
+子图阻塞后，父处理器可以返回 `drain` 并列出允许继续的已启动节点及收集节点；列表中的节点必须属于当前子图并处于可继续状态，其他等待保持不可唤醒。集合终结后，父处理器再次看到阻塞状态。参见[任务执行](../workflow-modules/README.md)对独立任务的处理。
 
 ### 检查点异常
 
@@ -169,4 +169,4 @@ flowchart LR
 
 ## 开发备注
 
-在仓库根目录运行 `node --import tsx --test packages/workflow/tests/*.ts`。[图引擎测试](tests/graph.test.ts)覆盖无模板运行、单名额恢复、双子图共享额度、反馈、失败顺序和取消。
+在仓库根目录运行 `node --import tsx --test packages/workflow/tests/*.ts`。[图引擎测试](tests/graph.test.ts)覆盖无模板运行、单名额恢复、双子图共享额度、反馈、失败顺序和取消，以及条件谓词、等待与扩展版本、drain 和配置项校验。

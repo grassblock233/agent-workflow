@@ -220,19 +220,43 @@ export function evaluate(p: Predicate, input: Values): boolean {
       throw Error('INVALID_PREDICATE');
   }
 }
+export const baseType = (v: string) => v.replace(/\?$/, '');
 export function checkPredicate(p: Predicate, ports: Ports) {
   if (!p || !operators.includes(p.op)) throw Error('INVALID_PREDICATE');
-  if ('args' in p) {
-    if (!['and', 'or'].includes(p.op) || !Array.isArray(p.args) || !p.args.length)
+  if (p.op === 'and' || p.op === 'or') {
+    if ('arg' in p || !Array.isArray(p.args) || !p.args.length)
       throw Error('INVALID_PREDICATE');
     for (const sub of p.args) checkPredicate(sub, ports);
-  } else if ('arg' in p) {
-    if (p.op !== 'not') throw Error('INVALID_PREDICATE');
+  } else if (p.op === 'not') {
+    if ('args' in p) throw Error('INVALID_PREDICATE');
     checkPredicate(p.arg, ports);
-  } else if (!Object.hasOwn(ports, p.input) || (p.op !== 'exists' && !Object.hasOwn(p, 'value')))
-    throw Error('INVALID_CONDITION_INPUT');
+  } else {
+    if (!('input' in p) || typeof p.input !== 'string' || 'arg' in p || 'args' in p)
+      throw Error('INVALID_PREDICATE');
+    if (!Object.hasOwn(ports, p.input) || (p.op !== 'exists' && !Object.hasOwn(p, 'value')))
+      throw Error('INVALID_CONDITION_INPUT');
+    if (p.op === 'exists') return;
+    const type = baseType(ports[p.input]);
+    const value = p.value;
+    const builtin = builtinTypes.includes(type);
+    const stringType = ['String', 'File', 'Directory'].includes(type);
+    if (['lt', 'lte', 'gt', 'gte'].includes(p.op)) {
+      if (typeof value !== 'number' || (builtin && type !== 'Number' && type !== 'JSON'))
+        throw Error('INVALID_CONDITION_TYPE ' + p.input);
+    } else if (p.op === 'contains') {
+      if (
+        (builtin && !stringType && type !== 'JSON') ||
+        (stringType && typeof value !== 'string')
+      )
+        throw Error('INVALID_CONDITION_TYPE ' + p.input);
+    } else if (
+      (type === 'String' && typeof value !== 'string') ||
+      (type === 'Number' && typeof value !== 'number') ||
+      (type === 'Boolean' && typeof value !== 'boolean')
+    )
+      throw Error('INVALID_CONDITION_TYPE ' + p.input);
+  }
 }
-export const baseType = (v: string) => v.replace(/\?$/, '');
 export function checkValue(
   key: string,
   type: string,
@@ -375,7 +399,8 @@ export function validate(
   const connected = new Set<string>(),
     adj = new Map<string, string[]>(),
     indeg = new Map<string, number>();
-  const feedback = new Set<string>();
+  const feedback = new Set<string>(),
+    controls = new Set<string>();
   for (const e of graph.edges) {
     if (e && e.kind !== 'feedback' && e.when !== undefined && e.case !== undefined)
       fail('INVALID_EDGE');
@@ -404,6 +429,11 @@ export function validate(
       (typeof e.case !== 'string' || !e.case || from!.type !== 'branch')
     )
       fail('INVALID_BRANCH ' + a);
+    if (e.kind === 'control') {
+      const key = JSON.stringify([a, b, e.when, e.case]);
+      if (controls.has(key)) fail('DUPLICATE_EDGE ' + a + ' ' + b);
+      controls.add(key);
+    }
     const outputs = shapes.get(a)!.outputs,
       inputs = shapes.get(b)!.inputs;
     function check(out: string, input: string) {

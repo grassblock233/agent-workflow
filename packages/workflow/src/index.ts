@@ -121,6 +121,7 @@ export function memoryStore() {
 }
 export const terminal = (status: string) =>
   ['cancelled', 'completed', 'failed', 'blocked', 'superseded'].includes(status);
+const drainable = new Set<NodeStatus>(['pending', 'running', 'waiting', 'paused', 'completed', 'expanded']);
 export const slots = (f: Frame) => Object.values(f.slots);
 function stable(value: unknown): string {
   if (value === null || typeof value !== 'object') return JSON.stringify(value);
@@ -218,6 +219,8 @@ function feedback(f: Frame, edge: Extract<Edge, { kind: 'feedback' }>, out: Valu
 export function createWorkflow(opts: Options) {
   const { handlers, records = {}, concurrency = 8 } = opts;
   if (!Number.isSafeInteger(concurrency) || concurrency < 1) throw Error('INVALID_CONCURRENCY');
+  const feedbackLimit = opts.feedbackLimit ?? 100;
+  if (!Number.isSafeInteger(feedbackLimit) || feedbackLimit < 1) throw Error('INVALID_FEEDBACK_LIMIT');
   const controllers = new Map<string, AbortController>();
   const drains = new Map<string, Promise<Run>>();
   const save = (run: Run, event: string, s?: Slot) => {
@@ -238,7 +241,7 @@ export function createWorkflow(opts: Options) {
       root: frame(graph, input),
       revision: 0,
       status: 'running',
-      feedbackLimit: opts.feedbackLimit ?? 100,
+      feedbackLimit,
     };
   }
   function restore(run: Run) {
@@ -285,6 +288,7 @@ export function createWorkflow(opts: Options) {
     result: Extract<Outcome, { status: 'expand' }>,
     parentPolicy?: FramePolicy,
   ) {
+    if (!Number.isSafeInteger(result.version) || result.version < 1) throw Error('INVALID_VERSION');
     if (s.version != null && s.version >= result.version) throw Error('STALE_VERSION');
     if (s.child?.status === 'running') throw Error('CHILD_STILL_RUNNING');
     if (result.limit !== undefined && (!Number.isSafeInteger(result.limit) || result.limit <= 0))
@@ -323,26 +327,42 @@ export function createWorkflow(opts: Options) {
     try {
       const result = await handlers(n).execute(ctx);
       if (signal.aborted || run.status === 'cancelling') s.status = 'cancelled';
+      else if (!result || typeof result !== 'object') throw Error('INVALID_OUTCOME');
       else if (result.status === 'completed') publish(run, f, n, s, result.output);
       else if (result.status === 'waiting') {
-        if (!result.waits.length) throw Error('MISSING_WAIT_SOURCE');
+        if (!Array.isArray(result.waits) || !result.waits.length)
+          throw Error('MISSING_WAIT_SOURCE');
+        if (
+          result.waits.some((id) => typeof id !== 'string' || !id) ||
+          new Set(result.waits).size !== result.waits.length
+        )
+          throw Error('INVALID_WAIT_SOURCE');
         s.status = 'waiting';
         s.waits = result.waits;
         s.reason = result.reason;
       } else if (result.status === 'cancelled') control(run, 'cancel', checkpoint);
       else if (result.status === 'paused') s.status = 'paused';
       else if (result.status === 'drain') {
+        const child = s.child;
+        if (!child || child.status !== 'blocked') throw Error('INVALID_DRAIN');
         if (
-          s.child?.status !== 'blocked' ||
+          !Array.isArray(result.nodes) ||
           !result.nodes.length ||
-          result.nodes.some((id) => !s.child?.slots[id])
+          result.nodes.some(
+            (id) =>
+              typeof id !== 'string' ||
+              !Object.hasOwn(child.slots, id) ||
+              !drainable.has(child.slots[id].status),
+          )
         )
           throw Error('INVALID_DRAIN');
-        s.child.draining = result.nodes;
-        s.child.status = 'running';
+        child.draining = result.nodes;
+        child.status = 'running';
         s.status = 'expanded';
       } else if (result.status === 'expand') expand(run, s, result, f.policy);
-      else fail(run, f, s, result.reason, result.status === 'blocked');
+      else if (result.status === 'failed' || result.status === 'blocked')
+        fail(run, f, s, result.reason, result.status === 'blocked');
+      else throw Error('INVALID_OUTCOME');
     } catch (error) {
       if (signal.aborted) s.status = 'cancelled';
       else fail(run, f, s, (error as Error).message);
@@ -542,8 +562,8 @@ export function createWorkflow(opts: Options) {
                 e.from === s.node &&
                 e.when === (s.output?.result as boolean),
             );
-            if (back?.limit !== undefined) back.limit += opts.feedbackLimit ?? 100;
-            else run.feedbackLimit += opts.feedbackLimit ?? 100;
+            if (back?.limit !== undefined) back.limit += feedbackLimit;
+            else run.feedbackLimit += feedbackLimit;
           }
           s.status = 'pending';
           if (run.status === 'waiting') run.status = 'running';
