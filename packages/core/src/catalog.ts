@@ -6,7 +6,7 @@ import { DEFAULT_MAX_OUTPUT, validateModel, type Model } from '@weave/llm-api';
 import { validateAgentDefinition } from '@weave/agent-node';
 import { json, type Graph, type Values } from '@weave/workflow';
 import type { Catalog, Resources, Workspace, ModelResource, Provider } from './public';
-import type { LocalState } from './local-state';
+import type { LocalState } from '@weave/projects';
 export const collections = ['providers', 'models', 'workspaces', 'agent-templates', 'workflows'] as const;
 export type Collection = (typeof collections)[number];
 export const builtins = [

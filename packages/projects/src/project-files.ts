@@ -15,14 +15,8 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { basename, dirname, isAbsolute, join } from 'node:path';
-import type { Summary } from './public';
-import {
-  PROJECT_FORMAT,
-  RESOURCE_FORMAT,
-  RUN_FORMAT,
-  type ProjectHandoff,
-  type ProjectTemplateRef,
-} from './project-types';
+import type { ProjectHandoff, ProjectTemplateRef, Summary } from '@weave/contracts';
+import { PROJECT_FORMAT, RESOURCE_FORMAT, RUN_FORMAT } from './format';
 
 export type ProjectManifest = {
   format: typeof PROJECT_FORMAT;

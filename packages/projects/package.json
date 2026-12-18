@@ -1,0 +1,12 @@
+{
+  "name": "@weave/projects",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@weave/contracts": "1.0.0"
+  }
+}

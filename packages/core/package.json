@@ -13,6 +13,7 @@
     "@weave/dao": "1.0.0",
     "@weave/llm-api": "1.0.0",
     "@weave/log": "1.0.0",
+    "@weave/projects": "1.0.0",
     "@weave/system-prompt": "1.0.0",
     "@weave/tool": "1.0.0",
     "@weave/tool-agent-manage": "1.0.0",

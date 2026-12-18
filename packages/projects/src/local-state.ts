@@ -1,6 +1,7 @@
 import { mkdirSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { LOCAL_FORMAT, type RecentProject } from './project-types';
+import type { RecentProject } from '@weave/contracts';
+import { LOCAL_FORMAT } from './format';
 import { atomicWrite, existsPath, tryManifestAt } from './project-files';
 
 type StoredRecent = {

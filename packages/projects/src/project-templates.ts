@@ -1,8 +1,11 @@
 import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
-import type { AgentDefinition } from '@weave/agent-node';
-import type { Workflow } from './public';
-import type { ProjectHandoff, ProjectTemplateSummary } from './project-types';
+import type {
+  AgentDefinition,
+  ProjectHandoff,
+  ProjectTemplateSummary,
+  Workflow,
+} from '@weave/contracts';
 import { safeId } from './project-files';
 
 export const TEMPLATE_FORMAT = 'weave.project-template/1';

@@ -33,8 +33,6 @@ import type {
 import { PROJECT_FORMAT, RESOURCE_FORMAT, RUN_FORMAT } from './project-types';
 import type { Job } from './runtime';
 import { trace as projectTrace } from './projection';
-import { LocalState } from './local-state';
-import { ProjectTemplates, type ProjectTemplate } from './project-templates';
 import { modulePortsOf } from './calls';
 import {
   atomicWrite,
@@ -59,11 +57,14 @@ import {
   writeManifestFile,
   writeResourceFile,
   writeRunFile as writeRunFileAt,
+  ProjectTemplates,
+  type LocalState,
   type ProjectManifest,
   type ProjectResourceFile,
   type ProjectRunFile,
+  type ProjectTemplate,
   type ResourceKind,
-} from './project-files';
+} from '@weave/projects';
 
 export type ProjectDeps = {
   library: Library;

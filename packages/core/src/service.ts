@@ -48,7 +48,7 @@ import { canReconcile, summary, trace, snapshot } from './projection';
 import { Events } from './events';
 import { Repositories } from './repositories';
 import { install, business } from './templates';
-import { LocalState } from './local-state';
+import { LocalState } from '@weave/projects';
 import { Projects } from './projects';
 import { applyAttachments } from './attachments';
 import { checkWorkflowRecursion } from './calls';
