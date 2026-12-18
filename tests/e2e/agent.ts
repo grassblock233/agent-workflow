@@ -214,7 +214,7 @@ try {
   await link.getByRole('button', { name: '连接', exact: true }).click();
   await p.waitForFunction(() => document.querySelectorAll('.react-flow__edge').length === 3);
   await p.locator('button[title="保存当前工作流"]').click();
-  await p.getByText(/^已保存$/).waitFor({ timeout: 10000 });
+  await p.getByText(/^画布已保存$/).waitFor({ timeout: 10000 });
   const flowFile = JSON.parse(
     readFileSync(join(projectDir, '.weave', 'workflows', 'main.json'), 'utf8'),
   ) as { versions: { value: { graph: { edges: { from: string[]; to: string[] }[] } } }[] };

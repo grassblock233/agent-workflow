@@ -183,12 +183,17 @@ export default function Editor({
   const [edge, setEdge] = useState<number>();
   const [edgeEdit, setEdgeEdit] = useState<{ index: number; mode: 'edit' | 'reconnect' }>();
   const [error, problem] = useState(''),
-    [notice, info] = useState(''),
+    [notice, info] = useState<string | { kind: 'saved' }>(''),
     [conflict, setConflict] = useState(''),
     [query, filter] = useState(''),
     [panel, show] = useState<'add' | 'link' | 'edit'>('add');
   const [copyOpen, setCopyOpen] = useState(false);
   const [busy, pending] = useState(false);
+  useEffect(() => {
+    if (typeof notice === 'string') return;
+    const timer = window.setTimeout(() => info(''), 2500);
+    return () => window.clearTimeout(timer);
+  }, [notice]);
   const [encapsulation, setEncapsulation] = useState<{
     plan: EncapsulationPlan;
     labels: Record<string, string>;
@@ -645,7 +650,7 @@ export default function Editor({
       if (action === 'save') {
         const saved = await project.save(projectWorkflow(draft), initial.version);
         project.saved(saved, 'save');
-        info('已保存');
+        info({ kind: 'saved' });
         return true;
       }
       const saved = await project.copy(projectWorkflow({ ...draft, name: action.copyName }));
@@ -790,7 +795,12 @@ export default function Editor({
           </span>
         </div>
       )}
-      {notice && (
+      {typeof notice !== 'string' ? (
+        <div className="canvas-save-toast" role="status">
+          <Icon name="check-lg" size={16} />
+          画布已保存
+        </div>
+      ) : notice && (
         <p className="notice editor-notice">
           <span role="status">{notice}</span>
           <button type="button" className="editor-notice-close" aria-label="关闭提示" onClick={() => info('')}>

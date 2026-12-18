@@ -153,10 +153,18 @@ try {
 
   // 保存后撤销和重做仍可跨过保存点。
   await button('保存并运行').waitFor();
+  const canvas = page.locator('.flow:visible');
+  const beforeSave = await canvas.boundingBox();
+  assert.ok(beforeSave);
   await page.locator('button[title="保存当前工作流"]').click();
-  await page.getByText(/^已保存$/).waitFor();
-  await page.getByRole('button', { name: '关闭提示', exact: true }).click();
-  await page.getByText(/^已保存$/).waitFor({ state: 'detached' });
+  const savedToast = page.getByText('画布已保存', { exact: true });
+  await savedToast.waitFor();
+  assert.deepEqual(await canvas.boundingBox(), beforeSave);
+  const toastBox = await savedToast.boundingBox();
+  assert.ok(toastBox && toastBox.y >= beforeSave.y);
+  assert.ok(Math.abs(toastBox.x + toastBox.width / 2 - beforeSave.x - beforeSave.width / 2) < 1);
+  await savedToast.waitFor({ state: 'detached', timeout: 5000 });
+  assert.deepEqual(await canvas.boundingBox(), beforeSave);
   assert.equal(await page.locator('.studio-tab').filter({ hasText: /\bv\d+\b/ }).count(), 0);
   await sidebarDot.waitFor({ state: 'detached' });
   await tabDot.waitFor({ state: 'detached' });
@@ -410,7 +418,7 @@ try {
   await renameDraft(page, '待另存草稿');
   await renameDraft(peer, '已保存旁路');
   await peer.locator('button[title="保存当前工作流"]').click();
-  await peer.getByText(/^已保存$/).waitFor();
+  await peer.getByText(/^画布已保存$/).waitFor();
   await button('保存并运行').click();
   await page.getByText(/工作流已在其他窗口修改/).waitFor();
   assert.equal(await page.getByRole('dialog', { name: '运行工作流' }).count(), 0);
