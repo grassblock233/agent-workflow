@@ -62,3 +62,7 @@ npm run check、npm run build、npm run verify-notes 与 [npm run test:e2e 的�
 | P4c（启动与命令） | `Service` 拆出 `runs/start.ts`、`runs/handoff.ts` 与 `commands.ts`；启动绑定、规格解析、自动交接、暂停/继续/取消、Shell 策略、交互回答与补证改为窄依赖委托；调度与恢复状态仍由 Service 单一持有 | `npm run check` 通过；`npm test` 335 项通过；`npm run verify-notes` 42 篇通过；启动、交接保存点、审批、补证与重跑行为保持不变 |
 | P4c（持久化与恢复） | `Service` 拆出 `runs/persistence.ts` 与 `runs/recovery.ts`；检查点提交与提交后事件/镜像、恢复与后台 Shell 核验改为窄依赖委托；调度队列与状态仍由 Service 单一持有 | `npm run check` 通过；`npm test` 335 项通过；`npm run verify-notes` 42 篇通过；检查点失败、交接保存点、恢复、镜像失败与关闭行为保持不变 |
 | P5 | 交付模块先移入 `packages/core/src/delivery/` 并解除对 `Job`/`Library` 的访问，再按四项条件评审并提取为 `@weave/delivery`；Core 注入数据库、当前工作区、受审结果与导出通知，`Documents.register` 接收显式工作区/运行/文档值 | `npm run check` 通过；`npm test` 340 项通过（含交付包 5 项）；`npm run verify-notes` 43 篇通过；`npm run build` 通过；五套浏览器回归通过。交付包测试脱离 Service 运行，P5 依赖规则生效，交付入口与 Git 快进约束保持不变 |
+
+### 回退与跨版本演练
+
+在临时目录用当前实现创建含已完成运行与等待用户回答运行的项目，另存数据库与本机状态副本，再由基线提交 `e59dfbb` 的隔离检出执行 `recover()` 并读取两份快照。基线代码读到的已完成运行状态、版本与输出（`你好，回退！`），以及等待运行的 `waiting` 状态、版本、待办 ID 与修订号，均与新版一致；新版读取旧样本的恢复、回执重放与只读历史由[恢复回归](integration/baseline-recovery.test.ts)覆盖。批次按功能拆分提交，可按逆序 `git revert` 回退；回退保留其他人的工作与现有数据副本，不重建工程、不重写 Git 历史。
