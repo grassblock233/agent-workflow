@@ -719,6 +719,14 @@
   padding-top: 10px;
   border-top: 1px solid var(--line);
 }
+.studio-card-stack .proj-search {
+  flex-direction: row;
+}
+.studio-card-stack .proj-search input[type='search'] {
+  padding-inline: 0;
+  border: 0;
+  background: transparent;
+}
 .studio-node-list {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));

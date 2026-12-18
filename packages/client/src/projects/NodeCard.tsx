@@ -65,14 +65,16 @@ function NodesTab({
     <div className="stack studio-card-stack">
       <div>
         <h3>添加节点</h3>
-        <input
-          type="search"
-          aria-label="搜索节点"
-          placeholder="搜索节点"
-          value={query}
-          onChange={(event) => setQuery(event.target.value)}
-        />
-        <small>拖入画布或点击添加。按住 Shift 框选，Ctrl / ⌘ 点选多个节点。</small>
+        <label className="proj-search">
+          <Icon name="search" size={14} />
+          <input
+            type="search"
+            aria-label="搜索节点"
+            placeholder="搜索节点"
+            value={query}
+            onChange={(event) => setQuery(event.target.value)}
+          />
+        </label>
       </div>
       <div className="studio-node-list">
         {types.nodes.map((type, index) =>
