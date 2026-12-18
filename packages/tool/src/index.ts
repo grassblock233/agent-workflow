@@ -1,5 +1,6 @@
 import { Ajv } from 'ajv';
 import { randomUUID } from 'node:crypto';
+import type { Guidance } from '@weave/system-prompt';
 import { choose, type Prompt } from './interaction';
 export * from './interaction';
 
@@ -46,6 +47,7 @@ export type Presenter = {
 };
 export type Tool<I = any> = {
   definition: Definition;
+  guidance?: Guidance;
   concurrency: 'parallel' | 'exclusive';
   policy?: Policy;
   presenter?: Presenter;
@@ -70,13 +72,18 @@ export function define<I>(
 const ajv = new Ajv({ strict: false, ownProperties: true, allErrors: true });
 export class Registry {
   private tools = new Map<string, Tool>();
+  private guides = new Map<string, Guidance>();
   constructor(tools: Tool[] = []) {
     for (const t of tools) this.add(t);
   }
   add(tool: Tool) {
     const { name, parameters } = tool.definition;
     if (this.tools.has(name) || !/^[a-zA-Z0-9_-]+$/.test(name)) throw Error('INVALID_TOOL ' + name);
+    const guide = tool.guidance;
+    const existing = guide && this.guides.get(guide.id);
+    if (existing && existing !== guide) throw Error('GUIDANCE_CONFLICT ' + guide.id);
     ajv.compile(parameters);
+    if (guide) this.guides.set(guide.id, guide);
     this.tools.set(name, tool);
     return this;
   }
@@ -89,6 +96,9 @@ export class Registry {
   }
   definitions() {
     return [...this.tools.values()].map((t) => t.definition);
+  }
+  guidance() {
+    return [...this.guides.values()];
   }
 }
 export type Entry = {

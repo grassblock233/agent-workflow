@@ -171,6 +171,7 @@ export type SummaryTrace = {
 };
 type Options = {
   tools: Definition[];
+  system?: string;
   output: number;
   policy?: Policy;
   signal?: AbortSignal;
@@ -263,9 +264,10 @@ async function summarize(
 export async function prepare(m: Memory, client: Client, o: Options): Promise<Prepared> {
   const p = o.policy ?? {};
   const injections = structuredClone(m.pending);
+  const base = o.system === undefined ? m.base : [message(o.system, 'system'), ...m.base.slice(1)];
   const build = (groups: Group[], taskStart: number) => {
     const messages = [
-      ...m.base,
+      ...base,
       ...groups.slice(0, taskStart).flatMap((g) => g.messages),
       ...(m.task ? [m.task] : []),
       ...groups.slice(taskStart).flatMap((g) => g.messages),

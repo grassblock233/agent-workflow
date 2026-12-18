@@ -1,3 +1,4 @@
+import { shellGuidance } from './guidance';
 import { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { realpath, stat } from 'node:fs/promises';
@@ -282,6 +283,7 @@ export function createShellTools(o: Options) {
     execute,
     {
       presenter,
+      guidance: shellGuidance,
       policy: 'ask',
       preflight: async (input) => JSON.stringify(await plan(input)),
       approval: (target) => choose('shell_approval', '需要执行终端命令', ['允许', '拒绝'], JSON.parse(target)),
@@ -300,6 +302,7 @@ export function createShellTools(o: Options) {
         ? ok({ process_id, reason: row.reason, code: row.code })
         : fail('CLEANUP_UNCONFIRMED');
     },
+    { guidance: shellGuidance },
   );
   return {
     tools: o.owner ? [shell, stop] : [shell],

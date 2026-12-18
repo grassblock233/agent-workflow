@@ -60,6 +60,15 @@ export function graphEditingTools(host: GraphToolHost): Tool[] {
           return fail(code, { message }, code + ' ' + message);
         }
       },
+      {
+        guidance: {
+          id: 'graph-editing',
+          order: 350,
+          render: (available) =>
+            (available.has('read_graph') ? '变更前先读取当前子图。' : '') +
+            '按一组完整操作修改图，检查校验结果和返回的图后再推进。',
+        },
+      },
     ),
   ];
 }

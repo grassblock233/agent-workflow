@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
+import { assemblePrompt } from '@weave/system-prompt';
 import {
   sourceOf,
   type Model,
@@ -102,6 +103,7 @@ export type Step = {
   reply?: Reply;
   batch?: Batch;
   estimate?: Prepared['estimate'];
+  promptSections?: string[];
   injections?: Injection[];
   compression?: Prepared['compression'];
   segment?: unknown;
@@ -515,6 +517,19 @@ function registry(a: Instance, i: Invocation, b: Bindings) {
   }
   return tools;
 }
+export function agentPrompt(definition: AgentDefinition, tools: Registry) {
+  const available = new Set(tools.definitions().map(({ name }) => name));
+  let delivery = '';
+  if (available.has('finish_task')) {
+    delivery = '使用 finish_task 结束任务时，将它作为本响应唯一的工具调用。可在同一响应中发送正文。若提交失败，按返回的问题修正后再提交。';
+    const outputs = definition.outputs ?? [];
+    if (outputs.length) {
+      const fields = outputs.map(({ name, required }) => name + (required === false ? '（可选）' : '（必填）'));
+      delivery += ' 在 outputs 中按名称提交：' + fields.join('、') + '。';
+    }
+  }
+  return assemblePrompt(definition.systemPrompt, available, tools.guidance(), delivery);
+}
 const active = new WeakSet<Instance>();
 export async function advance(a: Instance, invocationId: string, b: Bindings): Promise<Invocation> {
   const i = a.invocations.find((inv) => inv.id === invocationId);
@@ -531,12 +546,18 @@ export async function advance(a: Instance, invocationId: string, b: Bindings): P
 }
 async function run(a: Instance, i: Invocation, b: Bindings): Promise<Invocation> {
   const tools = registry(a, i, b);
+  const definitions = tools.definitions();
   const signal = b.host?.signal;
   const stop = () => {
     cancel(a);
     return i;
   };
-  const request = async (kind: Step['kind'], r: Request, prepared?: Prepared, segment?: unknown) => {
+  const request = async (
+    kind: Step['kind'],
+    r: Request,
+    business?: { prepared: Prepared; sections: string[] },
+    segment?: unknown,
+  ) => {
     b.beforeRequest?.();
     const step: Step = {
       kind,
@@ -546,9 +567,11 @@ async function run(a: Instance, i: Invocation, b: Bindings): Promise<Invocation>
       maxOutput: r.maxOutput,
       segment,
     };
-    if (prepared) {
+    if (business) {
+      const { prepared, sections } = business;
       step.step = ++i.steps;
       step.estimate = prepared.estimate;
+      step.promptSections = sections;
       step.injections = structuredClone(prepared.injections);
       step.compression = prepared.compression;
       step.retryOf = i.retryOf;
@@ -621,10 +644,12 @@ async function run(a: Instance, i: Invocation, b: Bindings): Promise<Invocation>
           { steps: i.steps },
         );
       await b.beforePrepare?.();
+      const prompt = agentPrompt(a.definition, tools);
       let prepared: Prepared;
       try {
         prepared = await prepare(a.memory, b.client, {
-          tools: tools.definitions(),
+          tools: definitions,
+          system: prompt.system,
           output,
           policy: a.definition.context,
           signal,
@@ -647,11 +672,11 @@ async function run(a: Instance, i: Invocation, b: Bindings): Promise<Invocation>
         'business',
         {
           messages: prepared.messages,
-          tools: tools.definitions(),
+          tools: definitions,
           maxOutput: output,
           temperature: a.definition.temperature,
         },
-        prepared,
+        { prepared, sections: prompt.sections.map(({ id }) => id) },
       );
       if (signal?.aborted || reply.status === 'cancelled') return stop();
       if (reply.status === 'failed' && reply.code === 'CONTEXT_LENGTH_EXCEEDED') {

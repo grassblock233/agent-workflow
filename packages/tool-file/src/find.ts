@@ -1,3 +1,4 @@
+import { fileGuidance } from './guidance';
 import { Worker } from 'node:worker_threads';
 import { define, ok, fail, schema, type Presenter, type Result } from '@weave/tool';
 import type { FileAccess } from './paths';
@@ -88,6 +89,6 @@ export function finder(access: FileAccess, kind: 'glob' | 'grep') {
         signal.addEventListener('abort', abort, { once: true });
         if (signal.aborted) abort();
       }),
-    { concurrency: 'parallel', presenter },
+    { concurrency: 'parallel', presenter, guidance: fileGuidance },
   );
 }

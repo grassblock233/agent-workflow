@@ -73,6 +73,17 @@ export type TeamScope = {
   remove: (input: { id: string }) => Finished | Promise<Finished>;
 };
 
+const teamGuidance = {
+  id: 'agent-team',
+  order: 340,
+  render(available: ReadonlySet<string>) {
+    const instructions: string[] = [];
+    if (available.has('assign_agent')) instructions.push('分派时明确成员职责、输入和可核对的交付要求。');
+    if (available.has('collect_agent')) instructions.push('收集成员结果时检查状态、缺项和相互矛盾的结论，再整合成果。');
+    return instructions.join('');
+  },
+};
+
 /**
  * Tools for a SuperAgent that manages members of its current subgraph. A host binds them only
  * when the AgentDefinition declares `agentManage` and the enclosing frame allows management.
@@ -98,13 +109,14 @@ export function agentTeam(scope: TeamScope): Tool[] {
       '向成员分派任务并等待完成，返回成员正文与命名输出。同一成员同一时间只运行一个任务。',
       schema({ id, task }, ['id', 'task']),
       (input, call) => scope.assign(input, { key: call.key }),
-      { concurrency: 'parallel' },
+      { concurrency: 'parallel', guidance: teamGuidance },
     ),
     define<{ id: string }>(
       'collect_agent',
       '读取成员最近一次任务的结果；任务仍运行或待执行时返回当前状态。',
       schema({ id }),
       (input) => scope.collect(input),
+      { guidance: teamGuidance },
     ),
     define<{ id: string }>(
       'stop_agent',

@@ -1,3 +1,4 @@
+import { fileGuidance } from './guidance';
 import { define, fail, ok, schema, type Presenter, type Finished } from '@weave/tool';
 import { code, load, target, type FileAccess } from './paths';
 type Position = { offset: number; columnOffset: number; mark: string };
@@ -77,6 +78,6 @@ export function read(access: FileAccess) {
         return fail(code(e));
       }
     },
-    { presenter, concurrency: 'parallel' },
+    { presenter, concurrency: 'parallel', guidance: fileGuidance },
   );
 }

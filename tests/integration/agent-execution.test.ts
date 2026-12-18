@@ -657,7 +657,9 @@ test('移除忙碌成员先停止再回收并保留历史，主管恢复后继�
         call('ask_user', { questions: [{ type: 'text', question: '需要补充信息' }] }, 'ask'),
       );
     }
-    if (text.includes('检查')) {
+    if (request.messages.some((message) =>
+      message.role === 'user' && message.content.some((block) => block.type === 'text' && block.text === '检查'),
+    )) {
       watchCalls++;
       if (watchCalls === 1) return answer('查看成员', call('list_agents', {}, 'list'));
       if (watchCalls === 2) return answer('移除忙碌成员', call('remove_agent', { id: 'M1' }, 'remove'));

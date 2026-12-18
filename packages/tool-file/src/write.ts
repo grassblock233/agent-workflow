@@ -1,3 +1,4 @@
+import { fileGuidance } from './guidance';
 import { mkdir, rename, unlink, writeFile, stat, chmod } from 'node:fs/promises';
 import { dirname } from 'node:path';
 import { randomUUID } from 'node:crypto';
@@ -95,6 +96,7 @@ export function writes(access: FileAccess, locks = sharedWrites) {
     ops: (args: T) => Op[],
   ) {
     return define<T>(name, description, parameters, (args, ctx) => apply(access, ops(args), ctx, locks), {
+      guidance: fileGuidance,
       async preflight(args) {
         try {
           return (await prepare(access, ops(args))).signature;
