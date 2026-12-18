@@ -17,6 +17,8 @@ import {
   ref,
   renderSpec,
   specTools,
+  specIndex,
+  specReaderTools,
   checkSpec,
   nonempty as text,
   strings,
@@ -135,16 +137,31 @@ export function requirements(rt?: ModuleRuntime): Handler {
         if (ctx.signal.aborted || ctx.paused()) return { status: 'paused' };
         if (!s.candidate) {
           const v = { id: s.id, version: s.round };
+          const priorReview = s.reviews.at(-1);
           const r = await discuss(rt!, ctx, {
             key: 'analysis-' + s.round,
             template: host(c),
             material: {
               brief: ctx.input.brief,
-              previous: s.reviews.at(-1),
-              draft: s.draft,
+              version: s.round,
+              previous: priorReview
+                ? {
+                    candidate: specIndex(priorReview.candidate),
+                    summary: priorReview.report.summary,
+                    issues: priorReview.report.issues,
+                  }
+                : undefined,
+              draft: {
+                sections: s.draft.sections.map(({ id, title, markdown }) => ({
+                  id,
+                  title,
+                  length: markdown.length,
+                })),
+                requirements: s.draft.requirements,
+                acceptanceCriteria: s.draft.criteria,
+              },
               decisions: s.decisions,
               clarification: s.clarification,
-              version: s.round,
             },
             reuse: s.host,
             preserve: true,
@@ -155,8 +172,12 @@ export function requirements(rt?: ModuleRuntime): Handler {
                 : 'CLARIFICATION_REQUIRED',
             extra: (inv, decisions) => [
               clarifyTool(rt!, ctx, s, inv),
+              ...(priorReview ? specReaderTools({ requirement: priorReview.candidate }) : []),
               ...specTools(inv, s.draft, v, decisions),
             ],
+            ...(priorReview
+              ? { memberExtra: () => specReaderTools({ requirement: priorReview.candidate }) }
+              : {}),
           });
           if (r.outcome.status !== 'completed') return r.outcome;
           const candidate = r.inv!.commits.requirement?.value as RequirementSpec | undefined;
@@ -173,9 +194,15 @@ export function requirements(rt?: ModuleRuntime): Handler {
           const r = await discuss(rt!, ctx, {
             key: 'review-' + s.round,
             template: reviewer(c),
-            material: { brief: ctx.input.brief, candidate, decisions: s.decisions },
+            material: {
+              brief: ctx.input.brief,
+              candidate: specIndex(candidate),
+              decisions: s.decisions,
+            },
             review: true,
             minSpeakers,
+            extra: () => specReaderTools({ requirement: candidate }),
+            memberExtra: () => specReaderTools({ requirement: candidate }),
           });
           if (r.outcome.status !== 'completed') return r.outcome;
           review = { candidate, report: r.discussion! };
@@ -264,9 +291,16 @@ export function design(rt?: ModuleRuntime): Handler {
       };
       const { agent, inv, outcome } = await rt!.agent(ctx, {
         key: 'design',
-        task: JSON.stringify(req),
+        task: JSON.stringify({
+          requirement: specIndex(req),
+          decisions: req.decisions,
+          goal: '为已获准需求编写设计规格与可观察验收条件',
+        }),
         definition: readonlyRole(rt!.role(String(ctx.node.config.author ?? 'designer'))),
-        extra: (_, i) => specTools(i, d.draft, { id: d.id, version: 1 }, [], req),
+        extra: (_, i) => [
+          ...specReaderTools({ requirement: req }),
+          ...specTools(i, d.draft, { id: d.id, version: 1 }, [], req),
+        ],
       });
       if (outcome.status !== 'completed') return outcome;
       await rt!.releaseRole(agent.id, ctx.slot.id);

@@ -80,6 +80,8 @@ type Session = {
   minSpeakers?: number;
   /** Return an error code while creating the first topic is not yet allowed. */
   agendaGate?: () => string | undefined;
+  /** Extra read-only tools made available to discussion members. */
+  memberExtra?: () => Tool[];
   extra?: (inv: Invocation, decisions: Decision[]) => Tool[];
 };
 const limits = (c: Values) => ({
@@ -113,7 +115,7 @@ function speakerTask(o: Session, d: Debate, t: Topic, p: Member, question: strin
     question,
     decisions: d.decisions,
     conclusions: d.topics.filter((x) => x.conclusion),
-    messages: [...d.speeches.slice(p.cursor).filter((m) => p.cursor > 0 || m.topic === t.id), ...extra],
+    messages: [...d.speeches.slice(p.cursor).filter((m) => m.topic === t.id), ...extra],
   });
 }
 const runRoundDefinition = {
@@ -520,6 +522,7 @@ export async function discuss(
           r.question,
           r.speeches.map((x) => x.speech),
         ),
+        extra: () => o.memberExtra?.() ?? [],
       });
       if (child.outcome.status !== 'completed') return child.outcome;
       if (ctx.signal.aborted) return { status: 'paused' };
@@ -587,6 +590,7 @@ export async function discuss(
             : { discussion: d.id, topic },
         definition: p.definition,
         task,
+        extra: () => o.memberExtra?.() ?? [],
       });
       if (child.outcome.status !== 'completed') return { outcome: child.outcome };
       if (ctx.signal.aborted) return { outcome: { status: 'paused' } };

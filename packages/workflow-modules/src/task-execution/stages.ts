@@ -1,5 +1,5 @@
 import type { Execution, Handler, Outcome, Frame, Slot } from '@weave/workflow';
-import { missing, type DesignSpec, type ModuleRuntime } from '../shared';
+import { missing, specIndex, specReaderTools, type DesignSpec, type ModuleRuntime } from '../shared';
 import { order, resolveExecutor, type Task, type TaskPlan, type Planning } from '../task-planning';
 import type { Decision } from '../multi-agent-debate';
 import {
@@ -23,6 +23,7 @@ import {
   type Review,
   type Issue,
 } from './reports';
+import { planSummary, resultReaderTool, resultSummary, taskDesignContext } from './context';
 export type Cycle = {
   plan: TaskPlan;
   approved?: boolean;
@@ -140,7 +141,8 @@ export async function integrate(
     const { agent, inv, outcome } = await rt.agent(ctx, {
       key: 'resolve-' + c.plan.version + '-' + conflict,
       task: JSON.stringify({
-        design: s.design,
+        design: specIndex(s.design),
+        plan: planSummary(c.plan),
         inputs,
         conflict,
         paths: tree.conflicts,
@@ -148,7 +150,11 @@ export async function integrate(
       }),
       definition: rt.role(s.integrator),
       cwd: tree.path,
-      extra: (_, i) => integrationTools(i, true),
+      extra: (_, i) => [
+        ...specReaderTools({ design: s.design }),
+        resultReaderTool(c.results),
+        ...integrationTools(i, true),
+      ],
     });
     if (outcome.status !== 'completed') return outcome;
     await rt.releaseRole(agent.id, ctx.slot.id);
@@ -221,13 +227,17 @@ export function stages(rt: ModuleRuntime): Record<string, Handler> {
           key: 'task',
           task: JSON.stringify({
             task,
-            design: state.design,
+            ...taskDesignContext(state.design, task),
             start: tree.start,
-            dependencies: task.dependencies.map((id) => c.results[id]),
+            dependencies: task.dependencies.map((id) => resultSummary(c.results[id])),
           }),
           definition,
           cwd: tree.path,
-          extra: (_, i) => executionTools(i, task, tree),
+          extra: (_, i) => [
+            ...specReaderTools({ design: state.design }),
+            resultReaderTool(c.results),
+            ...executionTools(i, task, tree),
+          ],
         });
         if (outcome.status !== 'completed') return outcome;
         await rt.releaseRole(agent.id, ctx.slot.id);

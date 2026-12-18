@@ -500,3 +500,50 @@ test('编排器提问的回答在重启和新编排器中沿用', async (t) => {
   assert.equal(v.status, 'completed', v.reason);
   assert.equal((v.output!.delivery as any).repairs, 1);
 });
+
+test('计划、执行、汇总与审查的默认输入只含规格索引，长章节正文按需读取', async (t) => {
+  const small = '设计正文';
+  const large = '无关章节正文'.repeat(50000);
+  async function measure(text: string) {
+    const m = executionModel({ one: true });
+    const { s, create, workspaceId, dir, requests } = environment(t, Array(80).fill(m.send));
+    repositoryFixture(dir);
+    const design = s.documents.import(workspaceId, '标题', text, ['拒绝全部空白']);
+    const id = s.start({ workspaceId, workflowId: 'task-execution', inputs: { design } }).id;
+    await s.idle();
+    reply(s, pending(s, id), '批准');
+    await s.idle();
+    assert.equal(s.snapshot(id).status, 'completed', s.snapshot(id).reason);
+    const byTool = (name: string) => requests.find((r) => r.tools?.some((tool) => tool.name === name))!;
+    const roles = {
+      planner: byTool('finalize_plan'),
+      executor: byTool('submit_task_result'),
+      integrator: byTool('submit_integration'),
+      reviewer: byTool('submit_review'),
+    };
+    const result = Object.fromEntries(
+      Object.entries(roles).map(([role, request]) => [
+        role,
+        {
+          size: JSON.stringify(request.messages).length,
+          tools: request.tools!.map((tool) => tool.name),
+          text: JSON.stringify(request.messages),
+        },
+      ]),
+    );
+    await s.close();
+    void create;
+    return result;
+  }
+  const smallResult = await measure(small);
+  const largeResult = await measure(large);
+  for (const role of ['planner', 'executor', 'integrator', 'reviewer'] as const) {
+    assert.ok(largeResult[role].tools.includes('read_spec'), role);
+    assert.ok(largeResult[role].text.includes('拒绝全部空白'), role);
+    assert.ok(!largeResult[role].text.includes('无关章节正文'), role);
+    assert.ok(
+      largeResult[role].size - smallResult[role].size < 2000,
+      role + ' 输入随无关章节正文增长',
+    );
+  }
+});

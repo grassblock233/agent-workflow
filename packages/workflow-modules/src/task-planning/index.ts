@@ -11,6 +11,8 @@ import {
   readonlyRole,
   type ModuleRuntime,
   type Ref,
+  specIndex,
+  specReaderTools,
   type DesignSpec,
 } from '../shared';
 export type Reuse = { planVersion: number; taskId: string; commit: string; evidenceRefs: string[] };
@@ -475,7 +477,8 @@ export async function planTasks(
   const { agent, inv, outcome } = await rt.agent(ctx, {
     key: 'plan-' + s.version,
     task: JSON.stringify({
-      design,
+      goal: '拆分任务并覆盖全部验收条件，提交可执行计划',
+      design: specIndex(design),
       version: s.version,
       reason: s.reason,
       draft: s.draft.tasks,
@@ -484,7 +487,10 @@ export async function planTasks(
       questions: s.questions ?? [],
     }),
     definition: readonlyRole(rt.role(String(ctx.node.config.planner ?? 'planner'))),
-    extra: (_, i) => planningTools(i, s.draft, ref(s), design, validate, s),
+    extra: (_, i) => [
+      ...specReaderTools({ design }),
+      ...planningTools(i, s.draft, ref(s), design, validate, s),
+    ],
     settle,
   });
   if (outcome.status !== 'completed') return outcome;

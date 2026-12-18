@@ -41,6 +41,9 @@ test('需求退回两次保持主持人，独立审查后只交付获准版本',
   assert.equal(hosts[0].invocations.length, 3);
   assert.equal(agents.filter((a) => a.definition.name === '需求审查主持人').length, 3);
   assert.ok(agents.every((a) => a.state === 'disposed'));
+  const reviewHost = agents.find((a) => a.definition.name === '需求审查主持人')!;
+  assert.match(reviewHost.invocations[0].input, /"kind":"requirement"/);
+  assert.ok(!reviewHost.invocations[0].input.includes('拒绝空白标题'));
   const req = view.output!.requirement as RequirementSpec,
     d = view.output!.design as DesignSpec;
   assert.equal(req.version, 3);
@@ -296,7 +299,7 @@ const toolEntry = (agent: any, id: string) =>
     .find((entry: any) => entry.call.id === id);
 const toolCode = (entry: any) =>
   entry?.result?.status === 'error' ? entry.result.code : entry?.result?.status;
-function debateWorkflow(config: Record<string, unknown>) {
+function debateWorkflow(config: Record<string, unknown>): any {
   return {
     nodes: [
       { id: 'start', type: 'start', config: { outputs: { goal: 'String' } } },
@@ -481,7 +484,7 @@ test('参与门槛超过人数或发言上限时在启动前拒绝', async (t) =
   const { s, input } = environment(t, []);
   t.after(() => s.close());
   const flow = s.library.current('workflows', input.workflowId).value;
-  const config = flow.graph.nodes.find((n: any) => n.id === 'analysis').config;
+  const config = flow.graph.nodes.find((n: any) => n.id === 'analysis')!.config;
   config.minSpeakers = 13;
   assert.throws(() => s.validate(flow.graph), /INVALID_PARTICIPATION_LIMIT/);
   config.minSpeakers = 3;
@@ -621,7 +624,7 @@ test('需求主持人与审查主持人的末轮分歧各只裁决一次，重�
   let current = s;
   t.after(() => current.close());
   const flow = s.library.current('workflows', input.workflowId).value;
-  flow.graph.nodes.find((n: any) => n.id === 'analysis').config.rounds = 2;
+  flow.graph.nodes.find((n: any) => n.id === 'analysis')!.config.rounds = 2;
   const workflowId = s.library.publish('workflows', flow).id;
   const id = s.start({ ...input, workflowId }).id;
   const answers: string[] = [];

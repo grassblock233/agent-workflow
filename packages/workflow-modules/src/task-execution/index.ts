@@ -1,6 +1,6 @@
 import { choose } from '@weave/tool';
 import type { Execution, Handler, Outcome, Values } from '@weave/workflow';
-import { count, missing, waiting, type DesignSpec, type ModuleRuntime } from '../shared';
+import { count, missing, specIndex, specReaderTools, waiting, type DesignSpec, type ModuleRuntime } from '../shared';
 import {
   order,
   round,
@@ -31,6 +31,7 @@ import {
   type Blocker,
   type Review,
 } from './reports';
+import { planSummary, resultReaderTool, resultSummary } from './context';
 export * from './git';
 export {
   executionReportDefinitions,
@@ -129,15 +130,19 @@ async function summarize(
     const { agent, inv, outcome } = await rt.agent(ctx, {
       key: 'integrate-' + version,
       task: JSON.stringify({
-        design: s.design,
-        plan: c.plan,
-        results,
+        design: specIndex(s.design),
+        plan: planSummary(c.plan),
+        results: results.map(resultSummary),
         candidate: tree.head,
         merges: tree.merges,
       }),
       definition: rt.role(s.integrator),
       cwd: tree.path,
-      extra: (_, i) => integrationTools(i, false),
+      extra: (_, i) => [
+        ...specReaderTools({ design: s.design }),
+        resultReaderTool(c.results),
+        ...integrationTools(i, false),
+      ],
     });
     if (outcome.status !== 'completed') return outcome;
     await rt.releaseRole(agent.id, ctx.slot.id);
@@ -159,11 +164,13 @@ async function summarize(
     const { agent, inv, outcome } = await rt.agent(ctx, {
       key: 'review-' + version,
       task: JSON.stringify({
-        design: s.design,
-        plan: c.plan,
-        results,
+        design: specIndex(s.design),
+        acceptance: s.design.acceptanceCriteria,
+        plan: planSummary(c.plan),
+        results: results.map(resultSummary),
         summary: c.summary,
         candidate: tree.head,
+        changes: await git(tree.path, 'diff', '--name-status', s.base.sha, tree.head),
       }),
       definition: {
         ...definition,
@@ -173,7 +180,11 @@ async function summarize(
         optionalTools: [],
       },
       cwd: tree.path,
-      extra: (_, i) => reviewTools(i, s.design, c.plan, tree.head, c.issues),
+      extra: (_, i) => [
+        ...specReaderTools({ design: s.design }),
+        resultReaderTool(c.results),
+        ...reviewTools(i, s.design, c.plan, tree.head, c.issues),
+      ],
     });
     if (outcome.status !== 'completed') return outcome;
     await rt.releaseRole(agent.id, ctx.slot.id);

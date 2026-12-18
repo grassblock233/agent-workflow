@@ -12,6 +12,8 @@
 
 ## 向用户提问与设计变更
 
+编排器默认接收固定设计规格的完整索引（章节标题、长度与全部验收条件）、完整任务草稿、模板、本轮目标和已有决定，不使用整段设计正文。需要某个章节或验收条目详情时调用只读 `read_spec`，按固定 `kind`、`section` 或 `item` 读取；没有可靠章节映射时仍保留完整索引与取回能力。
+
 设计验收条件冲突、缺少必要业务决定或无法形成可执行计划时，编排器调用 `ask_plan_question`，提交具体问题、影响和可选方案。工具生成本轮计划版本下的问题标识，以 `plan_question` 交互展示，并把问题列表保存在计划状态中。未回答的问题存在时，`finalize_plan` 返回 `UNRESOLVED_PLAN_QUESTION`；同一轮也不能再提出第二个未回答问题。
 
 用户回答作为决定保存，包含回答标识、计划版本、问题和答案文本。决定进入本轮 `TaskPlan.decisions`，后续重编排和新的编排器都能读取；`task.md` 同时导出这些决定。重启恢复原来的计划问题等待，回答只消费一次。正常任务依赖、遗漏或格式错误由 `finalize_plan` 返回 `INVALID_PLAN`，先由编排器修正草稿，不生成用户问题。
@@ -113,6 +115,6 @@ flowchart TD
 
 [编排器](../src/task-planning/index.ts)接收 `design: DesignSpec` 与可选的 `reason: JSON`。计划包含 `id`、`version`、`design` 版本引用、`tasks` 与 `deferred`。角色可用 `{type: 'template', templateId: 'executor'}` 或 `{type: 'temporary', definition: {name, systemPrompt, tools}}`。执行前重新检查角色权限。
 
-`order` 按拓扑层级、任务编号的数值顺序排列。`checkPlan` 核对设计版本和验收覆盖，每个延期项需包含 `criterion`、`reason`、`owner`。失败时工具返回 `INVALID_PLAN` 及具体原因。发布后写操作返回 `PLAN_SEALED`。计划问题与回答保存在 `Planning.questions` 与 `Planning.decisions`，发布的 `TaskPlan` 携带决定列表；`planTasks` 同时把已有决定和问题交给模型。`toGraph` 为每个任务建立 `prepare-T1 → T1 → collect-T1` 形式的链路，前置成果使用任务 ID 作为输入名。转换本身不会启动模型或创建工作树。参见[编排测试](../../../tests/integration/planner.test.ts)。
+`order` 按拓扑层级、任务编号的数值顺序排列。`checkPlan` 核对设计版本和验收覆盖，每个延期项需包含 `criterion`、`reason`、`owner`。失败时工具返回 `INVALID_PLAN` 及具体原因。发布后写操作返回 `PLAN_SEALED`。计划问题与回答保存在 `Planning.questions` 与 `Planning.decisions`，发布的 `TaskPlan` 携带决定列表；`planTasks` 同时把已有决定、问题、规格索引和 `read_spec` 工具交给模型，历史证据只在需要时读取。`toGraph` 为每个任务建立 `prepare-T1 → T1 → collect-T1` 形式的链路，前置成果使用任务 ID 作为输入名。转换本身不会启动模型或创建工作树。参见[编排测试](../../../tests/integration/planner.test.ts)。
 
 [返回模块目录](../README.md)
