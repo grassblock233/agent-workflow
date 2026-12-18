@@ -217,6 +217,16 @@ try {
   await page.locator('.node-disabled').waitFor({ state: 'detached' });
   await page.locator('.react-flow__edge-path').first().click({ force: true });
   await page.locator('div.react-flow__edge-toolbar').waitFor();
+  const highlighted = page.locator('.react-flow__node .node-card.selected');
+  assert.equal(await highlighted.count(), 2);
+  assert.equal(await page.locator('.react-flow__node-toolbar').count(), 0);
+  await highlighted.first().click();
+  await page.locator('.react-flow__node-toolbar').waitFor();
+  assert.equal(await highlighted.count(), 1);
+  assert.equal(await page.locator('div.react-flow__edge-toolbar').count(), 0);
+  await page.locator('.react-flow__edge-path').first().click({ force: true });
+  await page.locator('div.react-flow__edge-toolbar').waitFor();
+  assert.equal(await page.locator('.react-flow__node-toolbar').count(), 0);
   await page.locator('div.react-flow__edge-toolbar').getByRole('button', { name: '编辑', exact: true }).click();
   const edgeDialog = page.getByRole('dialog', { name: '编辑连线' });
   await edgeDialog.waitFor();
