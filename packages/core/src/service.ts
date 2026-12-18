@@ -1,5 +1,5 @@
 import type { AgentDefinition } from '@weave/agent-node';
-import { Documents } from './delivery/documents';
+import { Documents, Repositories, type ReviewedRun } from '@weave/delivery';
 import { Database, Conflict, type Versioned } from '@weave/dao';
 import {
   createWorkflow,
@@ -39,7 +39,6 @@ import {
   type Job,
 } from '@weave/runtime/host';
 import { Events } from './events';
-import { Repositories, type ReviewedRun } from './delivery/repositories';
 import { install, business } from './templates';
 import { LocalState, Projects, type BuiltinModule } from '@weave/projects';
 import { executeLegacyCommand, type LegacyRequest } from './legacy-commands';

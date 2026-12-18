@@ -15,10 +15,14 @@ flowchart TD
     H -->|命令与查询| Core["core · 应用服务"]
     Core -->|已提交事件| H
     Core -->|组装执行环境| R["runtime · 节点执行环境"]
+    Core -->|受审交付| Del["delivery · 受审交付"]
     Core --> W["workflow · 图调度"]
     Core --> D["dao · 运行存储"]
     Core --> Log["log · 轨迹与诊断"]
     D --> DB[(SQLite)]
+    Del --> D
+    Del --> M
+    Del --> Git[("Git · 受审提交")]
     W -.->|保存检查点| D
     W -.->|调用已注册处理器| R
     R --> M["workflow-modules · 复杂流程"]
@@ -36,8 +40,8 @@ flowchart TD
     T -.-> R["角色管理（按需注入）"]
     classDef main fill:#edf2ff,stroke:#88a7ef,color:#203659
     classDef store fill:#f3edff,stroke:#aa8ce8,color:#49306e
-    class Core,R,W,M,A,T main
-    class D,DB,C store
+    class Core,R,Del,W,M,A,T main
+    class D,DB,Git,C store
 ```
 
 实线表示运行时调用或消息传递。虚线表示宿主注入的能力，包括运行存储接口和可选的角色管理操作。工具执行结果由 Agent 按调用 ID 写回自己的上下文。
@@ -90,13 +94,14 @@ flowchart TD
 
 ## 4. 包分工与源码依赖
 
-工程使用 TypeScript 严格模式、ESM 和 npm workspaces，两个应用与十九个私有包共用根锁文件。§1 的箭头表示运行时调用。跨包从公开入口导入。Web 只引用 Client，Server 引用 Core 与 HTTP。公共请求、响应和视图类型由 Contracts 统一声明，[包边界测试](../../tests/integration/package-boundaries.test.ts)按源码解析公开入口与依赖方向。
+工程使用 TypeScript 严格模式、ESM 和 npm workspaces，两个应用与二十个私有包共用根锁文件。§1 的箭头表示运行时调用。跨包从公开入口导入。Web 只引用 Client，Server 引用 Core 与 HTTP。公共请求、响应和视图类型由 Contracts 统一声明，[包边界测试](../../tests/integration/package-boundaries.test.ts)按源码解析公开入口与依赖方向。
 
 | 包 | 维护的能力 | 可引用的项目包 |
 | --- | --- | --- |
 | [client](../../packages/client/README.md) | 欢迎页、工程外壳、画布、群聊、审批和交付 | 以 `import type` 引用 `@weave/contracts`，从 `@weave/workflow/graph` 复用纯图校验 |
 | [contracts](../../packages/contracts/README.md) | 客户端、Core 与拆出包共用的公开请求、响应和视图类型 | 只引用 workflow、agent-node、system-prompt、tool、llm-api 的类型 |
-| [core](../../packages/core/README.md) | 应用服务、工程与运行协调、事务调度、宿主适配器与事件源 | projects、runtime、dao、workflow、workflow-modules、contracts、agent-node、tool、tool-file、llm-api、log |
+| [core](../../packages/core/README.md) | 应用服务、工程与运行协调、事务调度、宿主适配器与事件源 | projects、runtime、delivery、dao、workflow、workflow-modules、contracts、agent-node、tool、tool-file、llm-api、log |
+| [delivery](../../packages/delivery/README.md) | 受审 Git 结果核验、受审文件与差异读取、文档登记与导出 | contracts、dao、tool-file、workflow-modules |
 | [http](../../packages/http/README.md) | Express 应用、会话与来源校验、REST 路由、SSE 编码与背压 | core 与 express |
 | [projects](../../packages/projects/README.md) | 工程生命周期、目录迁移、`.weave/` 资源与运行镜像、资源库、模板与本机状态 | contracts、dao、workflow、agent-node |
 | [runtime](../../packages/runtime/README.md) | 节点处理器注册与执行、Agent 调用宿主、成员与记忆池、图编辑、运行投影 | contracts、workflow、workflow-modules、agent-node、system-prompt、tool 与工具包、llm-api、log |

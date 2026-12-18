@@ -124,6 +124,7 @@ flowchart TD
 | 层 | 入口 | 核对内容 |
 | --- | --- | --- |
 | 工程目录 | [工程包测试](../../packages/projects/tests/projects.test.ts) · [工程测试](../../packages/core/tests/projects.test.ts) | 模板复制隔离、真实路径与符号链接、复制件另存为、迁移回滚、只读目标、运行镜像与最近记录 |
+| 交付与文档 | [仓库测试](../../packages/delivery/tests/repositories.test.ts) · [文档导出测试](../../packages/delivery/tests/documents.test.ts) · [执行与交付](../../tests/integration/execution.test.ts) · [文件历史交付](../../tests/integration/file-delivery.test.ts) | 受审提交与基线/审查/工作区核验、文件、差异、ZIP 与预览、确认快进与拒绝不安全应用；规格导入、登记导出、冲突保留/覆盖/复制与重试 |
 | 资源库 | [库测试](../../packages/core/tests/library.test.ts) | 作用域合并与引用归属、复制/发布/冲突、被引用删除与替换、模块列表、缺失依赖修复、连接测试分类与密钥隔离 |
 | 基础流程 | [流程集成](../../tests/integration/base-flow.test.ts) | 输入/模板/结果两次运行、草稿保存与运行前校验、文件附件授权、提问与确认重启后只消费一次 |
 | HTTP 与事件 | [传输测试](../../packages/http/tests/events.test.ts) · [事件源测试](../../packages/core/tests/events.test.ts) · [服务集成](../../tests/integration/service.test.ts) | 订阅先于高水位、补读分页与去重、瞬时缺口与持久溢出、慢连接隔离、会话与来源、命令回执重放 |

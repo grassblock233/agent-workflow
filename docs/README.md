@@ -15,7 +15,10 @@ flowchart TD
     H -->|命令与查询| Core("core · 应用服务")
     Core -->|事件| H
     Core --> R("runtime · 节点执行环境")
+    Core --> Del("delivery · 受审交付")
+    Del --> Git[("Git · 受审提交")]
     Core --> DB[("dao · SQLite")]
+    Del --> DB
     Core --> Log("log · 轨迹与诊断")
     Core --> W("workflow · 图调度")
     W -.->|调用已注册处理器| R
@@ -41,8 +44,8 @@ flowchart TD
 
     classDef component fill:#edf3ff,stroke:#91afff,color:#203659
     classDef state fill:#f3edff,stroke:#ad91ec,color:#49306e
-    class UI,H,R,Core,Log,W,M,A,P,L,T,F,Q,Planner,Coder component
-    class DB,C state
+    class UI,H,R,Del,Core,Log,W,M,A,P,L,T,F,Q,Planner,Coder component
+    class DB,Git,C state
 ```
 
 编排 Agent 和编码 Agent 共用同一套 Agent 循环，各自持有独立上下文。执行子图和 `task.md` 都来自正式任务计划，编辑导出的文件不会改变调度。详见[模板交接](development/architecture.md#3-两套内置工作流如何交接)。
@@ -78,6 +81,7 @@ flowchart TD
 | 工作台、图标和布局 | [工作台布局与交互](guides/workbench.md) · [图标规范](reference/icons.md) | [Web 入口](../apps/web/README.md) · [Client](../packages/client/README.md) |
 | 进程和工作区 | [后端设计](backend/backend-design.md) | [Server](../apps/server/README.md) |
 | 本机 REST、SSE 和运行快照 | [请求、事件与响应字段](backend/api.md) · [浏览器重连与状态合并](reference/browser-sync.md) | [HTTP](../packages/http/README.md) · [Core](../packages/core/README.md) |
+| 受审交付与规格导出 | [仓库和受审文件](backend/api.md#10-仓库和受审文件) · [应用到当前分支](backend/api.md#11-应用到当前分支) | [Delivery](../packages/delivery/README.md) · [Core](../packages/core/README.md#受审交付) |
 | 节点、端口、依赖、暂停和恢复 | [图引擎](../packages/workflow/README.md) | [可执行样例](../packages/workflow/tests/graph.test.ts) |
 | 工具授权、目录范围与 Shell 审批 | [工程与欢迎页](guides/projects.md#3-本机状态与授权) · [Shell 授权](backend/api.md#9-shell-授权) | [Shell](../packages/tool-shell/README.md) · [文件](../packages/tool-file/README.md) |
 | 实例所有权、系统消息与任务输入 | [角色来源](backend/agent-prompt-sources.md) | [Runtime](../packages/runtime/README.md) · [Agent](../packages/agent-node/README.md) · [提示词组装](../packages/system-prompt/README.md) |

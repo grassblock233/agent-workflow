@@ -11,6 +11,7 @@
     "@weave/agent-node": "1.0.0",
     "@weave/contracts": "1.0.0",
     "@weave/dao": "1.0.0",
+    "@weave/delivery": "1.0.0",
     "@weave/llm-api": "1.0.0",
     "@weave/log": "1.0.0",
     "@weave/projects": "1.0.0",
