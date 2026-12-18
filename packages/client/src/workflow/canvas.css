@@ -133,9 +133,9 @@
   overflow-wrap: anywhere;
 }
 .node-list button.picked {
-  border: 1px solid var(--accent);
-  border-radius: 8px;
-  background: var(--accent-soft);
+  border-style: solid;
+  border-color: var(--accent);
+  background-color: var(--accent-soft);
 }
 .details {
   position: relative;
