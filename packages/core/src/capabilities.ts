@@ -95,9 +95,131 @@ type StoredMcpState = {
 };
 type StoredCapabilities = {
   version: 1;
+  /** Original role prompt before runtime capability material was appended (mirror-only). */
+  baseSystemPrompt?: string;
   skills?: StoredSkillState;
   mcp?: StoredMcpState[];
 };
+
+function mirrorCapabilityTexts(caps: StoredCapabilities): string[] {
+  const texts = new Set<string>();
+  for (const skill of caps.skills?.bound ?? []) {
+    if (skill.content.length >= 16) texts.add(skill.content);
+    for (const value of Object.values(skill.texts ?? {})) if (value.length >= 16) texts.add(value);
+  }
+  return [...texts];
+}
+
+function washCapabilityStrings(value: unknown, texts: string[]): unknown {
+  if (typeof value === 'string') {
+    let out = value;
+    for (const text of texts) if (out.includes(text)) out = out.split(text).join('[技能正文已省略]');
+    return out;
+  }
+  if (Array.isArray(value)) return value.map((item) => washCapabilityStrings(item, texts));
+  if (value && typeof value === 'object') {
+    const out: Record<string, unknown> = {};
+    for (const [key, item] of Object.entries(value as Record<string, unknown>))
+      out[key] = washCapabilityStrings(item, texts);
+    return out;
+  }
+  return value;
+}
+
+/**
+ * Project a job snapshot for the project run mirror: keep capability state summaries and
+ * metadata, but never copy fixed skill bodies, resources, MCP tool schemas or the appended
+ * capability prompt into the shared project directory.
+ */
+export function mirrorCapabilityJob<T>(job: T): T {
+  const source = job as unknown as {
+    agents?: Record<string, { capabilities?: StoredCapabilities; definition?: AgentDefinition }>;
+    trace?: unknown;
+  };
+  if (!source.agents) return job;
+  const allTexts = new Set<string>();
+  let changed = false;
+  const agents: Record<string, unknown> = {};
+  for (const [id, agent] of Object.entries(source.agents)) {
+    const caps = agent.capabilities;
+    if (!caps) {
+      agents[id] = agent;
+      continue;
+    }
+    changed = true;
+    const texts = mirrorCapabilityTexts(caps);
+    for (const text of texts) allTexts.add(text);
+    const projected: Record<string, unknown> = { version: 1 };
+    if (caps.skills) {
+      projected.skills = {
+        modelTools: caps.skills.modelTools,
+        loaded: caps.skills.loaded,
+        diagnostics: caps.skills.diagnostics,
+        ...(caps.skills.catalogRevision !== undefined ? { catalogRevision: caps.skills.catalogRevision } : {}),
+        bound: caps.skills.bound.map((skill) => ({
+          source: skill.source,
+          id: skill.id,
+          mode: skill.mode,
+          required: skill.required,
+          selected: skill.selected,
+          skillKey: skill.skillKey,
+          meta: skill.meta,
+          digest: skill.digest,
+          files: skill.files,
+          resources: skill.resources.map(({ path, bytes, digest, binary }) => ({ path, bytes, digest, binary })),
+          ...(skill.skillRevision !== undefined ? { skillRevision: skill.skillRevision } : {}),
+        })),
+      };
+    }
+    if (caps.mcp) {
+      projected.mcp = caps.mcp.map((entry) => ({
+        serverId: entry.serverId,
+        connectionId: entry.connectionId,
+        targetDigest: entry.targetDigest,
+        ...(entry.catalogRevision !== undefined ? { catalogRevision: entry.catalogRevision } : {}),
+        ...(entry.configVersion !== undefined ? { configVersion: entry.configVersion } : {}),
+        ...(entry.configGeneration !== undefined ? { configGeneration: entry.configGeneration } : {}),
+        diagnostics: entry.diagnostics,
+        tools: entry.tools.map(({ rawName, publicName, digest, loading, required, loaded, grantBaseline }) => ({
+          rawName,
+          publicName,
+          digest,
+          loading,
+          required,
+          loaded,
+          grantBaseline,
+        })),
+      }));
+    }
+    const definition = agent.definition
+      ? {
+          ...agent.definition,
+          systemPrompt:
+            caps.baseSystemPrompt ??
+            agent.definition.systemPrompt
+              .replace(/\n*<fixed_skill[\s\S]*?<\/fixed_skill>/g, '')
+              .replace(/\n*可用技能目录[\s\S]*$/m, '')
+              .replace(/\n*MCP 服务 [\s\S]*$/m, ''),
+        }
+      : undefined;
+    const washed = washCapabilityStrings(
+      {
+        ...agent,
+        ...(definition ? { definition } : {}),
+        capabilities: projected,
+      },
+      texts,
+    ) as Record<string, unknown>;
+    agents[id] = washed;
+  }
+  if (!changed) return job;
+  const texts = [...allTexts];
+  return {
+    ...(job as Record<string, unknown>),
+    agents,
+    ...(source.trace !== undefined ? { trace: washCapabilityStrings(source.trace, texts) } : {}),
+  } as T;
+}
 
 const policyRank: Record<Policy, number> = { allow: 0, ask: 1, deny: 2 };
 export const stricterPolicy = (a: Policy, b: Policy): Policy =>
@@ -918,6 +1040,7 @@ export class Capabilities implements CapabilityHost {
     const mcp = await this.prepareMcp(context, workspace, model.tools);
     const capabilities: StoredCapabilities = {
       version: 1,
+      baseSystemPrompt: def.systemPrompt,
       ...(skills ? { skills } : {}),
       ...(mcp ? { mcp } : {}),
     };

@@ -41,7 +41,7 @@ import {
 } from '@weave/runtime/host';
 import { Events } from './events';
 import { install, business } from './templates';
-import { Capabilities } from './capabilities';
+import { Capabilities, mirrorCapabilityJob } from './capabilities';
 import {
   LocalState,
   Projects,
@@ -319,7 +319,7 @@ export class Service {
             run.workspaceId,
             { id: run.run.id, createdAt: run.createdAt, updatedAt: run.updatedAt },
             saved,
-            run,
+            mirrorCapabilityJob(run),
           );
         } catch (error) {
           this.options.log?.('project.run.mirror_failed', {

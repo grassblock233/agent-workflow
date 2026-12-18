@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { once } from 'node:events';
@@ -578,4 +578,45 @@ test('预检和校验不启动 MCP 进程', async (t) => {
   assert.equal(result.ok ? '' : result.code, 'MCP_CATALOG_INCOMPLETE');
   const { existsSync } = await import('node:fs');
   assert.equal(existsSync(marker), false);
+});
+
+test('工程运行镜像只保留能力摘要，不复制固定技能正文', async (t) => {
+  const { s } = environment(t, [
+    answer('', call('skill', { name: 'mirror-skill' }, 'load')),
+    answer('完成'),
+  ]);
+  t.after(() => s.close());
+  const dir = mkdtempSync(join(tmpdir(), 'weave-cap-mirror-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const project = s.projects.create({ name: '镜像工程', path: dir });
+  const skillDir = join(dir, '.agents', 'skills', 'mirror-skill');
+  mkdirSync(skillDir, { recursive: true });
+  const secret = 'MIRROR-ONLY-SECRET-9f2c7a41';
+  writeFileSync(
+    join(skillDir, 'SKILL.md'),
+    '---\nname: mirror-skill\ndescription: 镜像检查\n---\n\n' + secret + '\n',
+  );
+  s.projects.createAgent(project.id, {
+    id: 'mirror-role',
+    value: {
+      name: '镜像角色',
+      systemPrompt: '处理任务。',
+      tools: [],
+      skills: [{ id: 'mirror-skill', source: 'project-agents', mode: 'auto', required: true }],
+    },
+  });
+  const flow = s.projects.createWorkflow(project.id, {
+    id: 'mirror-flow',
+    value: { name: '镜像流程', graph: workflow('mirror-role') },
+  });
+  const run = s.startProject(project.id, {
+    workflowId: flow.id,
+    inputs: { task: '执行镜像检查' },
+  });
+  await s.idle();
+  const raw = readFileSync(join(dir, '.weave', 'runs', run.id + '.json'), 'utf8');
+  assert.doesNotMatch(raw, /MIRROR-ONLY-SECRET/);
+  assert.match(raw, /"id":"mirror-skill"|"id": "mirror-skill"/);
+  const view = s.snapshot(run.id);
+  assert.ok(view.capabilityState?.some((entry) => entry.skills.some((skill) => skill.id === 'mirror-skill')));
 });
