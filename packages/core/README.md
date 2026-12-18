@@ -81,7 +81,7 @@ try {
 
 工程角色保存在 `.weave/agents/`，全局与内置角色保存在本机 `agent-templates`。`projects.libraryAgents` 同时返回两类条目：工程与全局同 id 时两者都列出，引用位置归实际生效的工程副本；`import` 复制时接受 `targetId` 与 `name` 用于解决 id 或同名冲突，`publish` 以 `expectedVersion` 区分新建与追加版本，内置资源只读。删除工程角色前先查看引用；`remove` 没有替换角色时拒绝被引用的删除，带替换角色时为每个受影响工作流发布新版本并更新引用。`ProjectInfo.missing` 每次读取都重新计算角色、模型、凭据、模块和模型工具能力等问题；保存工作流时依赖缺失允许作为草稿保存，运行前严格校验。
 
-`POST /providers/:id/test` 接收 `modelId` 或候选 `model`。缺少凭据时不发送请求并返回 `requestSent:false`；有 fixture 客户端时优先检查凭据，凭据存在才使用 fixture 或真实客户端，请求只发送一条 `ping` 和 16 Token 输出上限。失败码分为 `AUTH_FAILED`、`MODEL_OR_ADDRESS_NOT_FOUND`、`ADDRESS_UNREACHABLE`、`CAPABILITY_MISMATCH` 与 `PROVIDER_ERROR`；响应、日志和错误详情不包含上游错误正文或凭据。
+`POST /providers/:id/test` 接收 `modelId` 或候选 `model`。缺少凭据时不发送请求并返回 `requestSent:false`；有 fixture 客户端时优先检查凭据，凭据存在才使用 fixture 或真实客户端，请求只发送一条 `ping`，输出上限取 128 与模型 `maxOutput` 中的较小值。失败码分为 `AUTH_FAILED`、`MODEL_OR_ADDRESS_NOT_FOUND`、`ADDRESS_UNREACHABLE`、`CAPABILITY_MISMATCH` 与 `PROVIDER_ERROR`；响应、日志和错误详情不包含上游错误正文或凭据。
 
 ### Agent 定义、节点端口与试运行
 

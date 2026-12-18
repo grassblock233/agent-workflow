@@ -4,7 +4,7 @@
 
 ## 1. 测试分层
 
-从仓库根目录执行 `npm test` 运行包内和跨包测试。浏览器测试先执行 `npm run build`，再执行 `npm run test:e2e`。安装和截图方法见[浏览器回归](../../tests/e2e/README.md)。
+从仓库根目录执行 `npm test` 运行包内和跨包测试。浏览器测试先执行 `npm run build`，再执行 `npm run test:e2e`。浏览器条件与覆盖范围见[浏览器回归](../../tests/e2e/README.md)。
 
 | 层 | 位置与输入 | 核心断言 |
 | --- | --- | --- |
@@ -30,7 +30,7 @@ Chat Completions 与 Responses 分别运行流式、非流式四组样本。覆�
 | [群聊](../../tests/integration/group-chat.test.ts) | 预置议题与两种发言规则；轮次上限触发用户裁决后交付公开记录与结论，关闭裁决时直接总结；`round` 规则重启不重复计轮 |
 | [动态执行](../../tests/integration/agent-execution.test.ts) | 成员创建、并行分派与收集；停止恢复与移除忙碌成员；嵌套、跨作用域与越权拒绝；执行预览确认；运行时图编辑失败回滚与另存模块独立运行 |
 | [局部重跑](../../tests/integration/rerun.test.ts) | 从中间节点重跑复用上游、单节点试跑跳过后代；缺失输入/文件、活动运行、部分反馈环与未核对操作给出阻塞原因；新运行关联原运行且原运行不变 |
-| [运行视图](../../packages/client/tests/runLogic.test.ts) | 完成运行默认交付并显示输出；trace 按运行/节点/级别过滤与增量分页、节点与边检查器、focus 定位、上下文摘要、底栏跨运行待办与问题、历史工作流筛选、重跑弹窗改选上游节点 |
+| [运行视图](../../packages/client/tests/runLogic.test.ts) · [运行视图渲染](../../packages/client/tests/runView.test.ts) · [底栏](../../packages/client/tests/bottom.test.ts) · [运行历史](../../packages/client/tests/history.test.ts) | 完成运行默认交付并显示输出；trace 按运行/节点/级别过滤与增量分页、节点与边检查器、focus 定位、上下文摘要、底栏跨运行待办与问题、历史工作流筛选、重跑弹窗改选上游节点 |
 | [文件历史交付](../../tests/integration/file-delivery.test.ts) | 按已知工程目录外部清单校验运行文件；无数据库记录的交付运行读取差异、文件、下载、预览并按确认应用 |
 | [整体验收](../../tests/integration/acceptance.test.ts) | 两工程重开隔离；无模型/无 Git 文本流程迁移后重跑；群聊与动态执行模板工程资源；项目级等待重启后回答只消费一次 |
 | [任务执行](../../tests/integration/execution.test.ts) | 并行修改校验和文档，后置测试能看到前置代码。遗漏空格用例时审查退回，修订后只复用有效提交 |

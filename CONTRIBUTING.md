@@ -2,7 +2,7 @@
 
 ## 环境配置
 
-编写代码前，请先本地配置 Nodejs 环境，本项目需要 Nodejs 22+，推荐使用 24
+编写代码前，请先本地配置 Nodejs 环境，本项目需要 Node.js 22.13 以上版本，推荐使用 24
 
 Windows 环境可前往 [nodejs.org](https://nodejs.org/zh-cn/download) 下载 msi 安装包，安装过程中请注意需将 nodejs 添加到环境变量
 

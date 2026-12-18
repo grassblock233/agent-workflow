@@ -8,7 +8,7 @@
 
 首次建库使用 `WEAVE_PROVIDER_URL`、`WEAVE_PROTOCOL`、`DEEPSEEK_MODEL`、`WEAVE_MODEL_WINDOW`、`WEAVE_OUTPUT_LIMIT` 初始化供应商和模型。地址填写协议根地址。`WEAVE_PROTOCOL=responses` 选择 Responses，其他值使用 Chat Completions。默认模型为 `deepseek-flash`，窗口为 128,000 Token，单次输出为 65,536 Token。详见[环境示例](../../.env.example)和[预算算例](../../packages/context/README.md#预算算例)。
 
-[资源目录](../../packages/core/src/catalog.ts)仅在以下条件同时成立时升级默认模型。当前记录未删除、版本为 1、单次输出为 8,192，其他字段及字段数量与启动默认值相符，新输出设置为 65,536。默认供应商须存在且模型校验通过。升级发布新版本，旧运行保留原绑定。修改环境变量不会覆盖其他既有资源，请通过资源设置发布新值。
+[资源目录](../../packages/core/src/catalog.ts)仅在以下条件同时成立时升级默认模型。当前记录未删除、版本为 1、单次输出为 8,192，其他字段及字段数量与启动默认值相符，新输出设置为 65,536。默认供应商须存在且模型校验通过。升级发布新版本，旧运行保留原绑定。修改环境变量不会覆盖其他既有资源，请通过模型库发布新值。
 
 `DEEPSEEK_API_KEY` 只供匹配默认供应商地址和协议的连接使用。
 

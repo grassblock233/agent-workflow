@@ -7,7 +7,7 @@ kind: "package-reference"
 
 ## 概述
 
-Weave 的 React 工作台。公开入口是 [ProjectApp](src/projects/ProjectApp.tsx)。[Web 应用](../../apps/web/README.md)负责挂载并按路由选择入口。客户端只从 [Core 公开契约](../core/src/public.ts)导入类型，运行数据通过同源 REST 和 SSE 获取。工程与欢迎页操作见[工程工作台](../../docs/guides/workbench.md)，启动、交接与断线恢复见[浏览器同步](../../docs/reference/browser-sync.md)。
+Weave 的 React 工作台。公开入口是 [ProjectApp](src/projects/ProjectApp.tsx)。[Web 应用](../../apps/web/README.md)负责挂载。客户端只从 [Core 公开契约](../core/src/public.ts)导入类型，运行数据通过同源 REST 和 SSE 获取。工程与欢迎页操作见[工程工作台](../../docs/guides/workbench.md)，启动、交接与断线恢复见[浏览器同步](../../docs/reference/browser-sync.md)。
 
 ## 目录
 
@@ -36,7 +36,7 @@ Agent 节点库提供新建、复制、编辑、试运行、发布全局、查�
 欢迎页提供新建工程、打开已有工程、最近工程和模板预览。创建工程后进入工作台：左侧切换工作流、模型库、Agent 节点库、模块库、运行历史、工程设置和全局设置；右侧卡片提供节点、属性、上下文、资源和运行五页；底部面板提供运行日志、待处理、Agent 对话、输出与交付和问题。详细交互见[工程工作台](../../docs/guides/workbench.md)。
 
 
-主题可跟随系统，或固定浅色、深色。新工作台的侧栏、卡片、底部面板偏好保存在本机浏览器。
+主题可跟随系统，或固定浅色、深色。侧栏、卡片和底部面板偏好保存在本机浏览器。
 
 ## 图编辑速查
 
@@ -52,7 +52,7 @@ Agent 节点库提供新建、复制、编辑、试运行、发布全局、查�
 | 进入子图 | 双击子图或点击“进入子图”，通过面包屑回到父图。各层视口独立 |
 | 节点与连线工具栏 | 选中节点提供编辑、复制、禁用、删除；选中连线提供编辑、改接、插入节点、断开。工具栏在画布边缘自动换侧 |
 | 输入常量 | 未连接的输入端口可在“属性”中填写常量，连线优先；模板占位符自动生成端口 |
-| 保存 | 工程工作流按版本保存，保存使用 draft 校验；顶部“校验”执行完整校验。旧工作台内置图保存副本，个人图按版本发布 |
+| 保存 | 工程工作流按版本保存，保存使用 draft 校验；顶部“校验”执行完整校验 |
 
 ## 查看运行
 
@@ -66,9 +66,9 @@ Agent 节点库提供新建、复制、编辑、试运行、发布全局、查�
 | [api](src/api/) | 会话、读取、写命令回执与重试 |
 | [projects](src/projects/) | 欢迎页、工程创建与打开、工程外壳、未保存确认和工程样式 |
 | [library](src/library/) | 模型库、Agent 节点库、模块库、运行历史、工程设置和全局设置 |
-| [run](src/run/) | 运行表单与运行详情 |
-| [layout](src/layout/)、[theme](src/theme/)、[primitives](src/primitives/) | 工作台、断点、语义配色、图标、复制、Markdown 和 JSON 输入 |
+| [run](src/run/) | 运行表单、运行视图、轨迹与报告 |
+| [layout](src/layout/)、[theme](src/theme/)、[primitives](src/primitives/) | 面板分隔条与断点、语义配色、图标、复制、Markdown 和 JSON 输入 |
 | [workflow](src/workflow/)、[shared](src/shared/) | 端口、图操作、编辑历史、视口与展开图遍历 |
-| [conversation](src/conversation/)、[approval](src/approval/)、[delivery](src/delivery/) | 群聊、报告、审批、规格和受审文件 |
+| [conversation](src/conversation/)、[approval](src/approval/)、[delivery](src/delivery/) | 讨论与公开发言、审批与待办、规格与受审文件 |
 
 在仓库根目录运行 `npm run build`、`npm test` 和 `npm run test:e2e`。浏览器前置条件和场景见[端到端测试](../../tests/e2e/README.md)。
