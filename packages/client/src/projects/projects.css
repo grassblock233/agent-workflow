@@ -251,12 +251,6 @@ body {
 .welcome-secondary {
   background: var(--surface);
 }
-.welcome-grid {
-  display: grid;
-  grid-template-columns: minmax(0, 1.55fr) minmax(0, 1fr);
-  align-items: start;
-  gap: 18px;
-}
 .welcome-panel {
   min-width: 0;
   display: flex;
@@ -443,65 +437,6 @@ body {
   font-size: 12px;
 }
 
-/* 模板预览 */
-.welcome-templates {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-}
-.welcome-template {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  min-width: 0;
-  padding: 12px;
-  border: 1px solid var(--line);
-  border-radius: 12px;
-  background: var(--surface-soft);
-}
-.welcome-template header {
-  display: block;
-}
-.welcome-template header h3 {
-  font-size: 13.5px;
-  font-weight: 650;
-  line-height: 1.45;
-  overflow-wrap: anywhere;
-}
-.welcome-template header p {
-  margin-top: 2px;
-  color: var(--muted);
-  font-size: 12px;
-  line-height: 1.6;
-  overflow-wrap: anywhere;
-}
-.welcome-template dl {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  font-size: 12px;
-  line-height: 1.55;
-}
-.welcome-template dl > div {
-  display: flex;
-  gap: 8px;
-  min-width: 0;
-}
-.welcome-template dt {
-  flex: none;
-  width: 54px;
-  color: var(--muted);
-}
-.welcome-template dd {
-  min-width: 0;
-  color: var(--ink-2);
-  overflow-wrap: anywhere;
-}
-.welcome-template > .proj-btn {
-  align-self: flex-start;
-  margin-top: 2px;
-}
-
 /* ── 弹窗 ─────────────────────────────────────────────── */
 .proj-dialog {
   --proj-dialog-margin: clamp(16px, 6vw, 96px);
@@ -623,7 +558,16 @@ body {
   font-size: 14px;
 }
 .proj-create-dialog {
-  --proj-dialog-width: 680px;
+  --proj-dialog-width: 1080px;
+}
+.proj-create-dialog .proj-dialog-layout {
+  height: min(88dvh, 780px);
+}
+.proj-create-dialog .proj-dialog-body {
+  scrollbar-gutter: stable;
+}
+.proj-create-dialog .proj-field {
+  flex: none;
 }
 .proj-dir-dialog {
   --proj-dialog-width: 600px;
@@ -735,13 +679,14 @@ body {
 }
 .proj-template-choices {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
-  gap: 8px;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr));
+  grid-auto-rows: 1fr;
+  gap: 12px;
   min-width: 0;
 }
 .proj-template-choice {
   display: flex;
-  align-items: flex-start;
+  align-items: stretch;
   gap: 8px;
   min-width: 0;
   padding: 9px 10px;
@@ -762,13 +707,14 @@ body {
 }
 .proj-template-choice input {
   flex: none;
+  align-self: flex-start;
   margin-top: 3px;
   accent-color: var(--accent);
 }
 .proj-template-choice > span {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: 4px;
   min-width: 0;
 }
 .proj-template-choice strong {
@@ -778,9 +724,14 @@ body {
 }
 .proj-template-choice small {
   color: var(--muted);
-  font-size: 11.5px;
+  font-size: 12px;
   line-height: 1.5;
   overflow-wrap: anywhere;
+}
+.proj-template-choice .proj-template-counts {
+  margin-top: auto;
+  padding-top: 4px;
+  color: var(--ink-2);
 }
 .proj-template-detail {
   min-width: 0;
@@ -1235,11 +1186,6 @@ body {
 }
 
 /* 弹窗中的滚动区与窄屏 */
-@media (max-width: 980px) {
-  .welcome-grid {
-    grid-template-columns: minmax(0, 1fr);
-  }
-}
 @media (max-width: 720px) {
   .welcome-top {
     padding: 14px 16px 0;

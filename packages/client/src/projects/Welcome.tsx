@@ -17,7 +17,6 @@ import {
   entryWorkflowId,
   errorCode,
   formatOpenedAt,
-  prerequisiteLabel,
   simpleError,
   sortRecent,
   templateSourceLabel,
@@ -42,12 +41,11 @@ export default function Welcome({ onEnter }: Props) {
   const [modelsError, setModelsError] = useState('');
   const [chooser, setChooser] = useState<Chooser>();
   const [createOpen, setCreateOpen] = useState(false);
-  const [createTemplateId, setCreateTemplateId] = useState<string>();
   const [openingId, setOpeningId] = useState<string>();
   const [forgettingId, setForgettingId] = useState<string>();
   const openTrigger = useRef<HTMLButtonElement>(null);
   const relocateTrigger = useRef<HTMLButtonElement>(null);
-  const createTrigger = useRef<HTMLElement>(null);
+  const createTrigger = useRef<HTMLButtonElement>(null);
   const recentHeading = useRef<HTMLHeadingElement>(null);
 
   const loadTemplates = useCallback(async (signal?: AbortSignal) => {
@@ -96,12 +94,6 @@ export default function Welcome({ onEnter }: Props) {
 
   function enter(project: ProjectInfo) {
     onEnter(project.id, entryWorkflowId(project, templates));
-  }
-
-  function openCreate(templateId?: string, trigger?: HTMLElement | null) {
-    createTrigger.current = trigger ?? null;
-    setCreateTemplateId(templateId);
-    setCreateOpen(true);
   }
 
   async function openAt(path: string, saveAs = false, signal?: AbortSignal): Promise<void> {
@@ -215,8 +207,9 @@ export default function Welcome({ onEnter }: Props) {
           <div className="welcome-actions">
             <button
               type="button"
+              ref={createTrigger}
               className="proj-btn primary welcome-primary"
-              onClick={(event) => openCreate(undefined, event.currentTarget)}
+              onClick={() => setCreateOpen(true)}
             >
               <Icon name="plus-lg" size={15} />
               新建工程
@@ -232,247 +225,166 @@ export default function Welcome({ onEnter }: Props) {
             </button>
           </div>
         </section>
-        <div className="welcome-grid">
-          <section className="welcome-panel" aria-labelledby="welcome-recent-title">
-            <div className="welcome-panel-head">
-              <h2 id="welcome-recent-title" ref={recentHeading} tabIndex={-1}>
-                最近工程
-              </h2>
-              {!!recent?.length && <small>{recent.length} 个</small>}
+        <section className="welcome-panel" aria-labelledby="welcome-recent-title">
+          <div className="welcome-panel-head">
+            <h2 id="welcome-recent-title" ref={recentHeading} tabIndex={-1}>
+              最近工程
+            </h2>
+            {!!recent?.length && <small>{recent.length} 个</small>}
+          </div>
+          {recentNotice && (
+            <p className="proj-notice" role="status">
+              <Icon name="check-lg" size={13} /> {recentNotice}
+            </p>
+          )}
+          {recentProblem && (
+            <div className="proj-alert proj-inline-alert" role="alert">
+              <span>{recentProblem.message}</span>
+              {recentProblem.action && (
+                <button
+                  type="button"
+                  className="proj-btn"
+                  onClick={() => runRecentAction(recentProblem.action!)}
+                >
+                  {recentProblem.action.label}
+                </button>
+              )}
+              <button
+                type="button"
+                className="proj-btn quiet"
+                onClick={() => setRecentProblem(undefined)}
+              >
+                关闭
+              </button>
             </div>
-            {recentNotice && (
-              <p className="proj-notice" role="status">
-                <Icon name="check-lg" size={13} /> {recentNotice}
-              </p>
-            )}
-            {recentProblem && (
-              <div className="proj-alert proj-inline-alert" role="alert">
-                <span>{recentProblem.message}</span>
-                {recentProblem.action && (
+          )}
+          {recentError && !recent ? (
+            <div className="proj-alert proj-inline-alert" role="alert">
+              <span>无法读取最近工程：{recentError}</span>
+              <button
+                type="button"
+                className="proj-btn"
+                onClick={() => {
+                  setRecentError('');
+                  void loadRecent();
+                }}
+              >
+                重试
+              </button>
+            </div>
+          ) : !recent ? (
+            <p className="proj-hint" role="status">
+              正在读取最近工程…
+            </p>
+          ) : recentRows.length === 0 ? (
+            <div className="welcome-empty">
+              <span className="welcome-empty-icon">
+                <Icon name="folder2" size={22} />
+              </span>
+              <div>
+                <strong>还没有最近工程</strong>
+                <p>点击“新建工程”从空白或模板开始，或打开已有工程目录。</p>
+              </div>
+            </div>
+          ) : (
+            <>
+              {recentError && (
+                <div className="proj-alert proj-inline-alert" role="alert">
+                  <span>重新读取最近工程失败：{recentError}</span>
                   <button
                     type="button"
                     className="proj-btn"
-                    onClick={() => runRecentAction(recentProblem.action!)}
+                    onClick={() => {
+                      setRecentError('');
+                      void loadRecent();
+                    }}
                   >
-                    {recentProblem.action.label}
+                    重试
                   </button>
-                )}
-                <button
-                  type="button"
-                  className="proj-btn quiet"
-                  onClick={() => setRecentProblem(undefined)}
-                >
-                  关闭
-                </button>
-              </div>
-            )}
-            {recentError && !recent ? (
-              <div className="proj-alert proj-inline-alert" role="alert">
-                <span>无法读取最近工程：{recentError}</span>
-                <button
-                  type="button"
-                  className="proj-btn"
-                  onClick={() => {
-                    setRecentError('');
-                    void loadRecent();
-                  }}
-                >
-                  重试
-                </button>
-              </div>
-            ) : !recent ? (
-              <p className="proj-hint" role="status">
-                正在读取最近工程…
-              </p>
-            ) : recentRows.length === 0 ? (
-              <div className="welcome-empty">
-                <span className="welcome-empty-icon">
-                  <Icon name="folder2" size={22} />
-                </span>
-                <div>
-                  <strong>还没有最近工程</strong>
-                  <p>点击“新建工程”从空白或模板开始，或打开已有工程目录。</p>
                 </div>
-              </div>
-            ) : (
-              <>
-                {recentError && (
-                  <div className="proj-alert proj-inline-alert" role="alert">
-                    <span>重新读取最近工程失败：{recentError}</span>
-                    <button
-                      type="button"
-                      className="proj-btn"
-                      onClick={() => {
-                        setRecentError('');
-                        void loadRecent();
-                      }}
+              )}
+              <ul className="recent-list" aria-label="最近工程">
+                {recentRows.map((record) => {
+                  const source = templateSourceLabel(record.templateId, templates);
+                  const opening = openingId === record.projectId;
+                  const forgetting = forgettingId === record.projectId;
+                  return (
+                    <li
+                      key={record.projectId}
+                      className={'recent-row' + (record.exists ? '' : ' is-missing')}
                     >
-                      重试
-                    </button>
-                  </div>
-                )}
-                <ul className="recent-list" aria-label="最近工程">
-                  {recentRows.map((record) => {
-                    const source = templateSourceLabel(record.templateId, templates);
-                    const opening = openingId === record.projectId;
-                    const forgetting = forgettingId === record.projectId;
-                    return (
-                      <li
-                        key={record.projectId}
-                        className={'recent-row' + (record.exists ? '' : ' is-missing')}
+                      <button
+                        type="button"
+                        className="recent-open"
+                        disabled={!record.exists || opening || forgetting}
+                        aria-busy={opening || undefined}
+                        title={record.exists ? '打开工程' : '目录不可用，请重新定位或移除最近记录'}
+                        onClick={() => void openRecent(record)}
                       >
-                        <button
-                          type="button"
-                          className="recent-open"
-                          disabled={!record.exists || opening || forgetting}
-                          aria-busy={opening || undefined}
-                          title={record.exists ? '打开工程' : '目录不可用，请重新定位或移除最近记录'}
-                          onClick={() => void openRecent(record)}
-                        >
-                          <span className="recent-icon" aria-hidden="true">
-                            <Icon name={record.exists ? 'folder-fill' : 'folder2'} size={20} />
-                          </span>
-                          <span className="recent-main">
-                            <span className="recent-name-row">
-                              <strong>{record.name}</strong>
-                              {record.templateId && source && (
-                                <span className="proj-badge">模板 · {source}</span>
-                              )}
-                              {!record.exists && (
-                                <span className="proj-badge warn">
-                                  <Icon name="exclamation-triangle" size={11} /> 目录不可用
-                                </span>
-                              )}
-                            </span>
-                            <code className="recent-path" title={record.path}>
-                              {record.path}
-                            </code>
-                            <span className="recent-meta">
-                              <span>
-                                <Icon name="clock-history" size={12} />{' '}
-                                {formatOpenedAt(record.lastOpenedAt)}
+                        <span className="recent-icon" aria-hidden="true">
+                          <Icon name={record.exists ? 'folder-fill' : 'folder2'} size={20} />
+                        </span>
+                        <span className="recent-main">
+                          <span className="recent-name-row">
+                            <strong>{record.name}</strong>
+                            {record.templateId && source && (
+                              <span className="proj-badge">模板 · {source}</span>
+                            )}
+                            {!record.exists && (
+                              <span className="proj-badge warn">
+                                <Icon name="exclamation-triangle" size={11} /> 目录不可用
                               </span>
-                              {opening && <span role="status">正在打开…</span>}
-                            </span>
+                            )}
                           </span>
-                          {record.exists && (
-                            <span className="recent-arrow" aria-hidden="true">
-                              <Icon name="chevron-right" size={14} />
+                          <code className="recent-path" title={record.path}>
+                            {record.path}
+                          </code>
+                          <span className="recent-meta">
+                            <span>
+                              <Icon name="clock-history" size={12} />{' '}
+                              {formatOpenedAt(record.lastOpenedAt)}
                             </span>
-                          )}
-                        </button>
-                        <div className="recent-actions">
-                          {!record.exists && (
-                            <button
-                              type="button"
-                              className="proj-btn"
-                              aria-label={`重新定位工程：${record.name}`}
-                              onClick={(event) => {
-                                relocateTrigger.current = event.currentTarget;
-                                setChooser({ kind: 'relocate', record });
-                              }}
-                            >
-                              <Icon name="search" size={14} /> 重新定位
-                            </button>
-                          )}
+                            {opening && <span role="status">正在打开…</span>}
+                          </span>
+                        </span>
+                        {record.exists && (
+                          <span className="recent-arrow" aria-hidden="true">
+                            <Icon name="chevron-right" size={14} />
+                          </span>
+                        )}
+                      </button>
+                      <div className="recent-actions">
+                        {!record.exists && (
                           <button
                             type="button"
-                            className="proj-btn danger"
-                            disabled={forgetting || opening}
-                            aria-label={`移除最近记录：${record.name}`}
-                            title="只移除最近记录，不删除目录内容"
-                            onClick={() => void forget(record)}
+                            className="proj-btn"
+                            aria-label={`重新定位工程：${record.name}`}
+                            onClick={(event) => {
+                              relocateTrigger.current = event.currentTarget;
+                              setChooser({ kind: 'relocate', record });
+                            }}
                           >
-                            <Icon name="trash3" size={14} /> {forgetting ? '移除中…' : '移除'}
+                            <Icon name="search" size={14} /> 重新定位
                           </button>
-                        </div>
-                      </li>
-                    );
-                  })}
-                </ul>
-              </>
-            )}
-          </section>
-          <section className="welcome-panel" aria-labelledby="welcome-templates-title">
-            <div className="welcome-panel-head">
-              <h2 id="welcome-templates-title">从模板开始</h2>
-              <small>模板内容会复制到新工程</small>
-            </div>
-            {templatesError && !templates ? (
-              <div className="proj-alert proj-inline-alert" role="alert">
-                <span>无法读取工程模板：{templatesError}</span>
-                <button
-                  type="button"
-                  className="proj-btn"
-                  onClick={() => {
-                    setTemplatesError('');
-                    void loadTemplates();
-                  }}
-                >
-                  重试
-                </button>
-              </div>
-            ) : !templates ? (
-              <p className="proj-hint" role="status">
-                正在读取工程模板…
-              </p>
-            ) : templates.length === 0 ? (
-              <div className="welcome-empty">
-                <span className="welcome-empty-icon">
-                  <Icon name="diagram-3" size={22} />
-                </span>
-                <div>
-                  <strong>暂无可用模板</strong>
-                  <p>你仍然可以新建空白工程，再在工程内添加工作流。</p>
-                </div>
-              </div>
-            ) : (
-              <div className="welcome-templates">
-                {templates.map((template) => (
-                  <article className="welcome-template" key={template.id}>
-                    <header>
-                      <h3>{template.name}</h3>
-                      <p>{template.description}</p>
-                    </header>
-                    <dl>
-                      <div>
-                        <dt>工作流</dt>
-                        <dd>
-                          {template.workflows.length
-                            ? template.workflows.map((workflow) => workflow.name).join('、')
-                            : '无'}
-                        </dd>
+                        )}
+                        <button
+                          type="button"
+                          className="proj-btn danger"
+                          disabled={forgetting || opening}
+                          aria-label={`移除最近记录：${record.name}`}
+                          title="只移除最近记录，不删除目录内容"
+                          onClick={() => void forget(record)}
+                        >
+                          <Icon name="trash3" size={14} /> {forgetting ? '移除中…' : '移除'}
+                        </button>
                       </div>
-                      <div>
-                        <dt>角色</dt>
-                        <dd>
-                          {template.agents.length
-                            ? template.agents.map((agent) => agent.name).join('、')
-                            : '无'}
-                        </dd>
-                      </div>
-                      <div>
-                        <dt>运行前提</dt>
-                        <dd>
-                          {template.prerequisites.length
-                            ? template.prerequisites.map(prerequisiteLabel).join('；')
-                            : '无额外前提'}
-                        </dd>
-                      </div>
-                    </dl>
-                    <button
-                      type="button"
-                      className="proj-btn"
-                      onClick={(event) => openCreate(template.id, event.currentTarget)}
-                    >
-                      <Icon name="diagram-3" size={14} /> 使用此模板
-                    </button>
-                  </article>
-                ))}
-              </div>
-            )}
-          </section>
-        </div>
+                    </li>
+                  );
+                })}
+              </ul>
+            </>
+          )}
+        </section>
       </main>
       {chooser?.kind === 'open' && (
         <DirectoryDialog
@@ -513,7 +425,6 @@ export default function Welcome({ onEnter }: Props) {
             setModelsError('');
             void loadModels();
           }}
-          initialTemplateId={createTemplateId}
           onClose={() => setCreateOpen(false)}
           onCreated={(project) => {
             setCreateOpen(false);
