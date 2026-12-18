@@ -7,10 +7,22 @@ export function material(r: Request) {
   return JSON.parse(m.content[0].text);
 }
 export function executionModel(
-  opts: { reject?: number; block?: number; delay?: boolean; one?: boolean; stale?: boolean } = {},
+  opts: {
+    reject?: number;
+    block?: number;
+    delay?: boolean;
+    one?: boolean;
+    stale?: boolean;
+    soft?: number;
+    failCheck?: number;
+  } = {},
 ) {
   const failures: string[] = [];
   const visits: string[] = [];
+  let softLeft = opts.soft ?? 0;
+  let softAwaiting = false;
+  let softRefs: string[] = [];
+  let failCheckLeft = opts.failCheck ?? 0;
   function send(r: Request): Reply {
     const input = material(r);
     const tool = (name: string) => r.tools!.some((t) => t.name === name);
@@ -69,17 +81,40 @@ export function executionModel(
       visits.push('review-' + input.plan.version);
       return answer('', call('read_file', { path: 'save.ts' }), call('list_evidence'));
     }
+    if (review && softAwaiting) {
+      softAwaiting = false;
+      return answer(
+        '',
+        call('submit_review', {
+          checks: [{ criterion: 'AC-1', passed: true, summary: '核验标题', evidenceRefs: softRefs }],
+          summary: '未能全部通过',
+          candidate: input.candidate,
+          passed: false,
+        }),
+      );
+    }
     const evidence = last.find((t) => t.callId === 'list_evidence');
     if (!evidence) return answer('结束');
     const refs = JSON.parse(evidence.content).map((x: any) => x.ref);
-    const passed = !(review && opts.reject && opts.reject-- > 0);
+    softRefs = refs;
+    let passed = !(review && opts.reject && opts.reject-- > 0);
+    let issue: { criterion: string; blocking: boolean; reason: string } | undefined = passed
+      ? undefined
+      : { criterion: 'AC-1', blocking: true, reason: '遗漏空白' };
+    if (review && passed && failCheckLeft > 0) {
+      failCheckLeft--;
+      passed = false;
+    } else if (review && passed && softLeft > 0) {
+      softLeft--;
+      softAwaiting = true;
+      issue = { criterion: 'AC-1', blocking: false, reason: '说明可以更完整' };
+    }
     const checks = [{ criterion: 'AC-1', passed, summary: '核验标题', evidenceRefs: refs }];
     if (review) {
       const report = { checks, summary: '验收记录', candidate: input.candidate, passed };
-      const issue = { criterion: 'AC-1', blocking: true, reason: '遗漏空白' };
       return answer(
         '',
-        ...(!passed ? [call('report_issue', issue)] : []),
+        ...(issue ? [call('report_issue', issue)] : []),
         ...(opts.stale
           ? [
               call('submit_review', { ...report, candidate: 'old' }, 'stale'),
@@ -87,7 +122,7 @@ export function executionModel(
             ]
           : []),
         call('submit_review', report),
-        ...(opts.stale ? [call('report_issue', issue, 'late')] : []),
+        ...(opts.stale ? [call('report_issue', issue ?? { criterion: 'AC-1', blocking: true, reason: '遗漏空白' }, 'late')] : []),
       );
     }
     return answer('', call('submit_task_result', { files: [input.task.title], checks, summary: '已保存' }));

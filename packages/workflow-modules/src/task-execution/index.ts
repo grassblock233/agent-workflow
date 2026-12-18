@@ -24,7 +24,13 @@ import {
   git,
   type Base,
 } from './git';
-import { integrationTools, reviewTools, type Blocker, type Review } from './reports';
+import {
+  integrationTools,
+  reviewTools,
+  reviewAccepted,
+  type Blocker,
+  type Review,
+} from './reports';
 export * from './git';
 export { executionReportDefinitions } from './reports';
 export { stages } from './stages';
@@ -176,11 +182,9 @@ async function delivery(rt: ModuleRuntime, ctx: Execution, s: Process, c: Cycle)
   const reviewed = c.review!;
   const result = { branch: tree.branch, sha: reviewed.candidate };
   const check = async () => {
-    if (
-      !reviewed.passed ||
-      reviewed.plan.version !== c.plan.version ||
-      (await git(s.base.root, 'rev-parse', '--verify', 'refs/heads/' + tree.branch)) !== result.sha
-    )
+    if (!reviewAccepted(reviewed, s.design, c.plan, result.sha))
+      throw Error('REVIEW_NOT_ACCEPTED');
+    if ((await git(s.base.root, 'rev-parse', '--verify', 'refs/heads/' + tree.branch)) !== result.sha)
       throw Error('CANDIDATE_CHANGED');
   };
   await check();
@@ -237,6 +241,8 @@ async function execute(rt: ModuleRuntime, ctx: Execution): Promise<Outcome> {
     };
   }
   const s = slot.state.process as Process;
+  const accepted = (c: Cycle) =>
+    !!c.review && reviewAccepted(c.review, s.design, c.plan, c.review.candidate);
   for (;;) {
     if (ctx.signal.aborted) return { status: 'cancelled' };
     if (ctx.paused()) return { status: 'paused' };
@@ -321,10 +327,10 @@ async function execute(rt: ModuleRuntime, ctx: Execution): Promise<Outcome> {
         await rt.invalidate(Object.values(f.slots).map((s) => s.id));
         c.trigger = f.reason ?? 'BLOCKED';
       } else if (f.status === 'completed') {
-        if (c.review?.passed) return delivery(rt, ctx, s, c);
+        if (accepted(c)) return delivery(rt, ctx, s, c);
         const outcome = await summarize(rt, ctx, s, c);
         if (outcome && outcome.status !== 'blocked') return outcome;
-        if (c.review?.passed) return delivery(rt, ctx, s, c);
+        if (accepted(c)) return delivery(rt, ctx, s, c);
         c.trigger = outcome?.reason ?? 'REVIEW_FAILED';
       } else throw Error('INVALID_CHILD_STATE');
       ctx.save('execution.repair');
@@ -348,6 +354,8 @@ async function execute(rt: ModuleRuntime, ctx: Execution): Promise<Outcome> {
       results: c.results,
       blockers: c.blockers,
       review: c.review,
+      issues: c.issues,
+      failedChecks: c.review?.checks.filter((check) => !check.passed) ?? [],
     });
     ctx.save('plan.repair');
   }

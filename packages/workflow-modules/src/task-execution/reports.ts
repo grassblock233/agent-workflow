@@ -3,7 +3,13 @@ import { schema, implement, ok, fail, type Tool } from '@weave/tool';
 import { nonempty as text, strings, ref, type DesignSpec, type Ref } from '../shared';
 import type { Task, TaskPlan, Reuse } from '../task-planning';
 import { changes, verifyTree, type Tree } from './git';
-export type Check = { criterion: string; passed: boolean; summary: string; evidenceRefs: string[] };
+export type Check = {
+  criterion: string;
+  passed: boolean;
+  summary: string;
+  evidenceRefs: string[];
+  commit?: string;
+};
 export type Submission = { summary: string; files: string[]; checks: Check[] };
 export type Result = Submission & {
   taskId: string;
@@ -136,6 +142,36 @@ export const executionReportDefinitions = [
 function factsTool(inv: Invocation) {
   return implement(listEvidenceDefinition, () => ok(facts(inv)));
 }
+export function reviewAccepted(
+  review: Review,
+  design: DesignSpec,
+  plan: TaskPlan,
+  candidate: string,
+): boolean {
+  if (
+    !review.passed ||
+    review.issues.length ||
+    review.candidate !== candidate ||
+    review.design.id !== design.id ||
+    review.design.version !== design.version ||
+    review.plan.id !== plan.id ||
+    review.plan.version !== plan.version
+  )
+    return false;
+  const required = new Set(design.acceptanceCriteria.map((criterion) => criterion.id)),
+    seen = new Set<string>();
+  for (const check of review.checks) {
+    if (
+      !required.has(check.criterion) ||
+      seen.has(check.criterion) ||
+      !check.passed ||
+      check.commit !== candidate
+    )
+      return false;
+    seen.add(check.criterion);
+  }
+  return seen.size === required.size;
+}
 export function validateChecks(required: string[], items: Check[], refs: string[]) {
   const remaining = new Set(required);
   for (const c of items) {
@@ -228,8 +264,11 @@ export function reviewTools(
         } catch (e) {
           return fail('INVALID_REVIEW', (e as Error).message);
         }
-        if (input.passed && (issues.some((i) => i.blocking) || input.checks.some((c) => !c.passed)))
-          return fail('REVIEW_BLOCKED');
+        if (input.passed && (issues.length || input.checks.some((c) => !c.passed)))
+          return fail(
+            'REVIEW_BLOCKED',
+            '存在未解决问题或未通过的验收项，不能提交通过报告。保留已登记问题并提交 passed=false 的失败报告。',
+          );
         if (!input.passed && !issues.length && input.checks.every((c) => c.passed))
           return fail('MISSING_ISSUE');
         return commit(inv, 'review', call.key, {

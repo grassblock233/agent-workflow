@@ -119,6 +119,11 @@ test('第三次退回有阻塞问题时不能直接接受，取消不调用设�
   reply(s, q, '取消');
   await s.idle();
   assert.equal(s.snapshot(id).status, 'cancelled');
+  assert.equal(
+    Object.values(s.load(id).agents).filter((a) => a.invocations.some((i) => i.commits.design))
+      .length,
+    0,
+  );
   await s.close();
 });
 test('导入外部设计要求正文与可验收条件，内部引用只能来自固定版本', () => {
@@ -189,10 +194,12 @@ test('无凭据仍可检查角色目录，拒绝未知模板及未声明模块�
   assert.throws(() => s.validate(g), /INVALID_MODULE_FIELD/);
 });
 
-test('明确接受的非阻塞意见随获准版本交给设计者，保留原候选', async (t) => {
+test('仅有非阻塞问题也不能直接通过，继续修订后重新审查', async (t) => {
   const { s, input } = environment(t, [
     ...candidate(),
     ...review([{ ...issue, blocking: false }]),
+    ...candidate(true),
+    ...review(),
     ...design(),
   ]);
   t.after(() => s.close());
@@ -201,19 +208,22 @@ test('明确接受的非阻塞意见随获准版本交给设计者，保留原�
   const id = s.start({ ...input, workflowId: s.library.publish('workflows', flow).id }).id;
   await s.idle();
   const q = s.snapshot(id).interactions[0];
-  reply(s, q, '接受非阻塞问题', '下一版再处理');
+  assert.equal(q.kind, 'revision');
+  assert.ok(!q.questions[0].options.some((o) => o.label.includes('接受')));
+  reply(s, q, '继续修订', '补充空白规则');
   await s.idle();
   const v = s.snapshot(id);
   assert.equal(v.status, 'completed', v.reason);
   const req = v.output!.requirement as RequirementSpec;
+  assert.equal(req.version, 2);
   assert.equal(req.decisions.length, 1);
   assert.equal(req.decisions[0].answerRef, q.id);
-  assert.match(req.decisions[0].text, /需求 v1.*下一版再处理/);
+  assert.match(req.decisions[0].text, /需求 v1.*补充空白规则/);
   assert.match(req.decisions[0].text, /R-1.*缺少空白行为/);
   const job = s.load(id);
   const original = (job.run.root.slots.analysis.state.analysis as any).reviews[0].candidate;
   assert.deepEqual(original.decisions, []);
-  assert.match(s.documents.read(input.workspaceId, req).markdown, /下一版再处理/);
+  assert.match(s.documents.read(input.workspaceId, req).markdown, /补充空白规则/);
   const designer = Object.values(job.agents).find((a) => a.invocations.some((i) => i.commits.design))!;
   assert.deepEqual(JSON.parse(designer.invocations[0].input).decisions, req.decisions);
 });

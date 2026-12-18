@@ -381,3 +381,88 @@ for (const step of ['commit', 'remove'])
     assert.equal(delivery.sha, delivery.review.candidate);
     assert.deepEqual(delivery.retained, []);
   });
+
+test('审查仅剩非阻塞问题、存在阻塞问题或验收失败时都不交付，修复后只交付受审 SHA', async (t) => {
+  for (const mode of ['soft', 'reject', 'failCheck'] as const) {
+    const m = executionModel({ one: true, [mode]: 1 });
+    const { s, workspaceId, dir } = environment(t, Array(60).fill(m.send));
+    t.after(() => s.close());
+    repositoryFixture(dir);
+    const id = start(s, workspaceId);
+    await s.idle();
+    reply(s, pending(s, id), '批准');
+    await s.idle();
+    reply(s, pending(s, id), '批准');
+    await s.idle();
+    const v = s.snapshot(id);
+    assert.equal(v.status, 'completed', mode + ':' + v.reason);
+    const d = v.output!.delivery as any;
+    assert.equal(d.repairs, 1, mode);
+    assert.equal(d.review.passed, true);
+    assert.deepEqual(d.review.issues, []);
+    assert.ok(d.review.checks.every((c: any) => c.passed));
+    assert.equal(d.sha, d.review.candidate);
+    const planners = Object.values(s.load(id).agents).filter(
+      (a) => a.definition.name === '任务编排器',
+    );
+    assert.equal(planners.length, 2, mode);
+    const reason = JSON.parse(planners[1].invocations[0].input).reason;
+    if (mode === 'failCheck') {
+      assert.equal(reason.review.issues.length, 0);
+      assert.equal(reason.failedChecks.length, 1);
+    } else {
+      assert.ok(reason.review.issues.length >= 1);
+      assert.equal(reason.review.issues[0].blocking, mode === 'reject');
+    }
+  }
+});
+
+test('旧版带问题的通过报告在重启后不会直接交付', async (t) => {
+  const m = executionModel({ one: true, reject: 1 });
+  const { s, create, workspaceId, dir } = environment(t, Array(80).fill(m.send));
+  const { git } = repositoryFixture(dir);
+  const id = start(s, workspaceId);
+  await s.idle();
+  const original = s.db.save.bind(s.db);
+  let mutated = false,
+    cut = false;
+  s.db.save = (w) => {
+    const job = w.snapshot as any;
+    const slot = job.run.root.slots.execute;
+    const review = slot?.state?.process?.cycles?.at(-1)?.review;
+    if (!mutated && w.type === 'execution.reviewed' && review) {
+      mutated = true;
+      assert.equal(review.passed, false);
+      assert.ok(review.issues.length);
+      review.passed = true;
+      return original(w);
+    }
+    if (mutated && !cut) {
+      cut = true;
+      throw Error('SIMULATED_RESTART');
+    }
+    return original(w);
+  };
+  reply(s, pending(s, id), '批准');
+  await s.idle();
+  assert.ok(mutated && cut);
+  assert.equal(s.snapshot(id).status, 'running');
+  await s.close();
+  const next = create();
+  t.after(() => next.close());
+  next.recover();
+  await next.idle();
+  const pendingPlan = next.snapshot(id).interactions.find((q) => q.status === 'Pending');
+  assert.equal(pendingPlan?.kind, 'plan');
+  reply(next, pendingPlan, '批准');
+  await next.idle();
+  const v = next.snapshot(id);
+  assert.equal(v.status, 'completed', v.reason);
+  const d = v.output!.delivery as any;
+  assert.equal(d.repairs, 1);
+  assert.equal(d.review.passed, true);
+  assert.deepEqual(d.review.issues, []);
+  assert.equal(d.sha, d.review.candidate);
+  assert.equal(git('rev-parse', d.branch), d.sha);
+  assert.equal(next.load(id).trace.filter((e) => e.type === 'execution.review').length, 2);
+});

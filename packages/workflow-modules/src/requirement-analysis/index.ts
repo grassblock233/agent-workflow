@@ -125,12 +125,7 @@ export function requirements(rt?: ModuleRuntime): Handler {
           const prompt = choose(
             'revision',
             '需求已多次退回，请决定如何处理',
-            [
-              '继续修订',
-              '调整需求',
-              ...(!issues.some((i) => i.blocking) ? ['接受非阻塞问题'] : []),
-              '取消',
-            ],
+            ['继续修订', '调整需求', '取消'],
             { version: s.round, issues },
           );
           prompt.questions.push({ type: 'text', question: '调整内容或补充意见', required: false });
@@ -152,7 +147,6 @@ export function requirements(rt?: ModuleRuntime): Handler {
           };
           s.decisions.push(decision);
           rt!.log(slot, 'discussion.decision', { ...decision, version: s.round });
-          accepted = action === '接受非阻塞问题' && !issues.some((i) => i.blocking);
           s.attempt = 0;
         }
         if (accepted) {
