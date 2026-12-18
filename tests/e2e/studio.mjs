@@ -216,6 +216,7 @@ try {
   // 编辑输入名称与模板正文。
   await page.locator('.react-flow__node').filter({ hasText: '用户输入' }).first().click();
   await page.getByLabel('输入名称').fill('称呼');
+  assert.equal(await page.getByRole('button', { name: '封装为模块' }).count(), 0);
   await page.locator('.react-flow__node').filter({ hasText: '文本模板' }).first().click();
   await page.getByLabel('模板文本').fill('你好，{{称呼}}！');
   await page.getByText('当前输入：称呼 · String').waitFor();
@@ -248,6 +249,7 @@ try {
   };
   await checkCanvasToast('画布已保存');
   await button('工作流').click();
+  assert.equal(await page.getByRole('menuitem', { name: '封装为模块' }).count(), 0);
   await page.getByRole('menuitem', { name: '校验当前工作流' }).click();
   await checkCanvasToast('定义校验通过');
   assert.equal(await page.locator('.studio-tab').filter({ hasText: /\bv\d+\b/ }).count(), 0);

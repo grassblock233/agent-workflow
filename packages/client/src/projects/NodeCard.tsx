@@ -6,7 +6,6 @@ import PromptPreview from '../library/PromptPreview';
 import { resolveAgentDefinition } from '../library/agentLogic';
 import { Properties } from '../workflow/Properties';
 import { titleFor } from '../workflow/graph';
-import { canEncapsulateSelection } from '../workflow/encapsulate';
 import Icon from '../primitives/Icon';
 import PanelResize from '../layout/PanelResize';
 
@@ -201,14 +200,6 @@ function PropertiesTab({
         </>
       )}
       <div className="row">
-        <button
-          type="button"
-          disabled={!canEncapsulateSelection(state.graph, state.selection)}
-          title="选中至少一个非开始/结束节点后可封装为模块"
-          onClick={() => actions.encapsulate()}
-        >
-          封装为模块
-        </button>
         <button type="button" onClick={() => actions.duplicateSelected()}>
           复制节点
         </button>

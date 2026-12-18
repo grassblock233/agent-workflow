@@ -33,7 +33,6 @@ import PanelResize from '../layout/PanelResize';
 import NewWorkflowDialog from './NewWorkflowDialog';
 import DeleteWorkflowDialog from './DeleteWorkflowDialog';
 import UnsavedDialog from './UnsavedDialog';
-import { canEncapsulateSelection } from '../workflow/encapsulate';
 import {
   projectModuleHistory,
   withProjectModuleTypes,
@@ -327,10 +326,6 @@ export default function ProjectShell({ projectId, workflowId, view, runId, onNav
   const activeEditor = useRef(activeId);
   activeEditor.current = activeId;
   const activeState = activeId ? editorStates[activeId] : undefined;
-  const canEncapsulate =
-    !!activeState &&
-    !activeState.busy &&
-    canEncapsulateSelection(activeState.graph, activeState.selection);
   const currentRunSnapshot =
     view === 'run' && runId && runSnapshot?.runId === runId ? runSnapshot.snapshot : undefined;
   const pending = project
@@ -455,18 +450,6 @@ export default function ProjectShell({ projectId, workflowId, view, runId, onNav
       save: (value, expectedVersion) =>
         projects.saveWorkflow(projectId, workflow.id, { value, expectedVersion }),
       copy: (value) => projects.createWorkflow(projectId, { value }),
-      createModule: async (value, id) => {
-        const created = await projects.createModule(projectId, {
-          value,
-          ...(id ? { id } : {}),
-        });
-        try {
-          await reloadProject();
-        } catch {
-          // The module exists; the palette can refresh on the next project load.
-        }
-        return created;
-      },
       reload: async () => {
         const fresh = await projects.workflow(projectId, workflow.id);
         setProject((current) =>
@@ -971,19 +954,6 @@ export default function ProjectShell({ projectId, workflowId, view, runId, onNav
                       }}
                     >
                       <Icon name="check-lg" size={13} /> 校验当前工作流
-                    </button>
-                    <button
-                      type="button"
-                      role="menuitem"
-                      className="studio-menu-item"
-                      disabled={!canEncapsulate}
-                      title="选中至少一个非开始/结束节点后可封装为模块"
-                      onClick={() => {
-                        setMenuOpen(false);
-                        actionsRef.current.get(activeId ?? '')?.encapsulate();
-                      }}
-                    >
-                      <Icon name="boxes" size={13} /> 封装为模块
                     </button>
                     <button
                       type="button"

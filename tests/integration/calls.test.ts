@@ -30,7 +30,6 @@ function setup(
   } = {},
 ) {
   const root = mkdtempSync(join(tmpdir(), 'weave calls '));
-  t.after(() => rmSync(root, { recursive: true, force: true }));
   const dir = (name: string) => {
     const path = join(root, name);
     mkdirSync(path, { recursive: true });
@@ -43,7 +42,10 @@ function setup(
     defaults,
     ...(options.client ? { client: options.client } : {}),
   });
-  t.after(() => service.close());
+  t.after(async () => {
+    await service.close();
+    rmSync(root, { recursive: true, force: true });
+  });
   const project = service.projects.create({
     name: '调用工程',
     path: dir('project'),
