@@ -182,3 +182,7 @@ sequenceDiagram
 [事件传输测试](tests/events.test.ts)使用假的 Core 事件源覆盖补读、去重、快慢连接隔离、瞬时缺口和持久队列溢出；[Core 事件源测试](../core/tests/events.test.ts)覆盖监听、取消订阅、关闭通知、高水位与分页。HTTP 行为和会话、路由顺序、仓库与工程路由由 [集成用例](../../tests/integration/)与[浏览器回归](../../tests/e2e/README.md)覆盖。可从仓库根目录执行 `node --import tsx --test packages/http/tests/*.test.ts`。
 
 </details>
+
+## 能力库路由
+
+`capabilityRoutes` 在工程和运行路由之后、旧版命令兜底之前注册 `/projects/:id/library/skills`、`/skill-roots`、`/mcp/servers`、`/mcp/operations/:operationId` 与 `/mcp/credentials`，并为管理页提供 `/projects/:id/capability-events` SSE。异步动作返回 202 与操作标识，凭据读取只返回配置状态，响应统一经过服务过滤器脱敏。完整方法与失败语义见[接口参考](../../docs/backend/api.md#13-能力库技能与-mcp)。

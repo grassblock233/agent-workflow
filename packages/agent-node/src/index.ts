@@ -52,6 +52,20 @@ export type AgentOutputField = {
   kind?: 'reply' | 'text' | 'json' | 'files' | 'plan' | 'worktree';
 };
 export type AgentOutputs = { text: string; data?: unknown; [key: string]: unknown };
+export type SkillMode = 'auto' | 'always' | 'manual';
+export type SkillBinding = {
+  id: string;
+  source: string;
+  mode: SkillMode;
+  required?: boolean;
+};
+export type McpLoading = 'direct' | 'on-demand';
+export type McpBinding = {
+  serverId: string;
+  tools: string[];
+  loading?: McpLoading;
+  required?: boolean;
+};
 export type AgentDefinition = {
   name: string;
   description?: string;
@@ -60,6 +74,10 @@ export type AgentDefinition = {
   model?: string;
   tools?: string[];
   optionalTools?: string[];
+  /** Skills explicitly bound to this role. Missing means no skill access. */
+  skills?: SkillBinding[];
+  /** MCP tool selections bound to this role. Missing means no MCP access. */
+  mcp?: McpBinding[];
   maxSteps?: number;
   enableFinishTask?: boolean;
   maxOutput?: number;
@@ -102,6 +120,8 @@ export type Step = {
   compression?: Prepared['compression'];
   segment?: unknown;
   accepted?: boolean;
+  /** Extra tool names bound for this step; omitted for legacy checkpoints. */
+  toolNames?: string[];
 };
 type Control = { id: string; prompt: Prompt };
 export type Decision = 'retry' | 'end' | 'unlimited' | { add: number } | { output: number };
@@ -132,6 +152,8 @@ export type Instance = {
   invocations: Invocation[];
   state: 'idle' | 'busy' | 'faulted' | 'disposed';
   injections: Injection[];
+  /** Capability loader state persisted with the instance (loaded skills and MCP tools). */
+  capabilities?: Record<string, unknown>;
 };
 export type Bindings = {
   client: Client;
@@ -147,6 +169,8 @@ export type Bindings = {
   beforePrepare?: () => void | Promise<void>;
   close?: () => Promise<boolean>;
   blocked?: () => string | undefined;
+  /** Resolve additional tool names for one step; replaces additionalTools when present. */
+  toolNames?: (agent: Instance, invocation: Invocation, step?: Step) => string[] | undefined;
 };
 const agentFieldTypes = ['String', 'Number', 'Boolean', 'JSON', 'File', 'Directory'] as const;
 const outputKinds = ['reply', 'text', 'json', 'files', 'plan', 'worktree'] as const;
@@ -205,6 +229,47 @@ export function validateAgentDefinition(def: AgentDefinition) {
   if ([...(def.tools ?? []), ...(def.optionalTools ?? [])].some(
     (name) => name === 'memory_read' || name === 'memory_write',
   )) throw Error('MEMORY_TOOL_REQUIRES_CONNECTION');
+  if (def.skills !== undefined) {
+    if (!Array.isArray(def.skills)) throw Error('INVALID_AGENT');
+    const keys = new Set<string>();
+    for (const skill of def.skills) {
+      if (
+        !skill ||
+        typeof skill.id !== 'string' ||
+        !skill.id.trim() ||
+        typeof skill.source !== 'string' ||
+        !skill.source.trim() ||
+        !['auto', 'always', 'manual'].includes(skill.mode) ||
+        (skill.required !== undefined && typeof skill.required !== 'boolean')
+      )
+        throw Error('INVALID_AGENT');
+      const key = skill.source.trim() + '/' + skill.id.trim();
+      if (keys.has(key)) throw Error('INVALID_AGENT');
+      keys.add(key);
+    }
+  }
+  if (def.mcp !== undefined) {
+    if (!Array.isArray(def.mcp)) throw Error('INVALID_AGENT');
+    const servers = new Set<string>();
+    for (const server of def.mcp) {
+      if (
+        !server ||
+        typeof server.serverId !== 'string' ||
+        !server.serverId.trim() ||
+        !Array.isArray(server.tools) ||
+        !server.tools.length ||
+        server.tools.some(
+          (name) => typeof name !== 'string' || !name.trim() || name === '*' || /[*?]/.test(name),
+        ) ||
+        new Set(server.tools).size !== server.tools.length ||
+        (server.loading !== undefined && !['direct', 'on-demand'].includes(server.loading)) ||
+        (server.required !== undefined && typeof server.required !== 'boolean') ||
+        servers.has(server.serverId.trim())
+      )
+        throw Error('INVALID_AGENT');
+      servers.add(server.serverId.trim());
+    }
+  }
   const inputNames = new Set<string>();
   if (def.inputs !== undefined) {
     if (!Array.isArray(def.inputs)) throw Error('INVALID_AGENT');
@@ -526,8 +591,9 @@ export async function advance(a: Instance, invocationId: string, b: Bindings): P
   }
 }
 async function run(a: Instance, i: Invocation, b: Bindings): Promise<Invocation> {
-  const tools = registry(a, i, b);
-  const definitions = tools.definitions();
+  const makeTools = (names?: string[]): Registry =>
+    names === undefined ? registry(a, i, b) : registry(a, i, { ...b, additionalTools: names });
+  const baseTools = makeTools();
   const signal = b.host?.signal;
   const stop = () => {
     cancel(a);
@@ -538,6 +604,7 @@ async function run(a: Instance, i: Invocation, b: Bindings): Promise<Invocation>
     r: Request,
     business?: { prepared: Prepared; sections: string[] },
     segment?: unknown,
+    toolNames?: string[],
   ) => {
     b.beforeRequest?.();
     const step: Step = {
@@ -547,6 +614,7 @@ async function run(a: Instance, i: Invocation, b: Bindings): Promise<Invocation>
       retries: [],
       maxOutput: r.maxOutput,
       segment,
+      ...(toolNames ? { toolNames } : {}),
     };
     if (business) {
       const { prepared, sections } = business;
@@ -615,6 +683,13 @@ async function run(a: Instance, i: Invocation, b: Bindings): Promise<Invocation>
     i.status = 'running';
     delete i.reason;
     if (!i.pending) {
+      let stepTools = baseTools;
+      let stepNames: string[] | undefined;
+      if (b.toolNames) {
+        stepNames = b.toolNames(a, i) ?? b.additionalTools ?? [];
+        stepTools = makeTools(stepNames);
+      }
+      const definitions = stepTools.definitions();
       const output = i.retryOutput ?? a.definition.maxOutput ?? a.model.maxOutput;
       if (i.limit !== undefined && i.steps >= i.limit)
         return control(
@@ -625,7 +700,7 @@ async function run(a: Instance, i: Invocation, b: Bindings): Promise<Invocation>
           { steps: i.steps },
         );
       await b.beforePrepare?.();
-      const prompt = agentPrompt(a.definition, tools);
+      const prompt = agentPrompt(a.definition, stepTools);
       let prepared: Prepared;
       try {
         prepared = await prepare(a.memory, b.client, {
@@ -659,6 +734,8 @@ async function run(a: Instance, i: Invocation, b: Bindings): Promise<Invocation>
           temperature: a.definition.temperature,
         },
         { prepared, sections: prompt.sections.map(({ id }) => id) },
+        undefined,
+        stepNames,
       );
       if (signal?.aborted || reply.status === 'cancelled') return stop();
       if (reply.status === 'failed' && reply.code === 'CONTEXT_LENGTH_EXCEEDED') {
@@ -675,17 +752,19 @@ async function run(a: Instance, i: Invocation, b: Bindings): Promise<Invocation>
         i.exceeded = false;
         const calls = reply.blocks.filter((c) => c.type === 'tool-call');
         if (calls.length)
-          i.requests.at(-1)!.batch = batch(tools, calls, a.definition.resultBudget, a.definition.parallel);
+          i.requests.at(-1)!.batch = batch(stepTools, calls, a.definition.resultBudget, a.definition.parallel);
         b.save?.();
       }
     }
     const step = i.requests.at(-1)!;
+    const stepTools =
+      step.toolNames !== undefined ? makeTools(step.toolNames) : baseTools;
     const reply = step.reply;
     if (!reply || reply.status === 'incomplete')
       return interrupted(a, i, reply?.code ?? 'CHECKPOINT_INTERRUPTED', step);
     if (reply.status !== 'completed') return end(a, i, 'failed', reply.code);
     if (step.batch) {
-      const status = await dispatch(step.batch, tools, {
+      const status = await dispatch(step.batch, stepTools, {
         ...b.host,
         save: (e) => {
           if (b.host?.save) b.host.save(e);

@@ -37,8 +37,20 @@ export function projectRoutes(api: Router, service: Service) {
     );
   });
 
-  api.post('/projects', (req, res) => send(res, projects.create(req.body ?? {})));
-  api.post('/projects/open', (req, res) => send(res, projects.open(req.body ?? {})));
+  api.post('/projects', async (req, res, next) => {
+    try {
+      send(res, await service.augmentProjectInfo(projects.create(req.body ?? {})));
+    } catch (error) {
+      next(error);
+    }
+  });
+  api.post('/projects/open', async (req, res, next) => {
+    try {
+      send(res, await service.augmentProjectInfo(projects.open(req.body ?? {})));
+    } catch (error) {
+      next(error);
+    }
+  });
 
   api.post('/projects/:id/lease', (req, res) => {
     const body = req.body ?? {};
@@ -50,10 +62,20 @@ export function projectRoutes(api: Router, service: Service) {
     send(res, projects.renewLease(String(req.params.id), String(body.leaseId ?? '')));
   });
 
-  api.get('/projects/:id', (req, res) => send(res, projects.info(String(req.params.id))));
-  api.post('/projects/:id/prompt-preview', (req, res) =>
-    send(res, service.previewPrompt(String(req.params.id), req.body)),
-  );
+  api.get('/projects/:id', async (req, res, next) => {
+    try {
+      send(res, await service.augmentProjectInfo(projects.info(String(req.params.id))));
+    } catch (error) {
+      next(error);
+    }
+  });
+  api.post('/projects/:id/prompt-preview', async (req, res, next) => {
+    try {
+      send(res, await service.previewPrompt(String(req.params.id), req.body));
+    } catch (error) {
+      next(error);
+    }
+  });
   api.put('/projects/:id', (req, res) => send(res, projects.update(String(req.params.id), req.body ?? {})));
   api.post('/projects/:id/close', (req, res) => {
     const body = req.body ?? {};
@@ -229,6 +251,15 @@ export function projectRoutes(api: Router, service: Service) {
         version: body.version == null ? undefined : numeric(body.version),
         inputs,
         title: typeof body.title === 'string' ? body.title : undefined,
+        ...(Array.isArray(body.skillSelections)
+          ? {
+              skillSelections: body.skillSelections.map((item: any) => ({
+                nodeId: String(item?.nodeId ?? ''),
+                source: String(item?.source ?? ''),
+                id: String(item?.id ?? ''),
+              })),
+            }
+          : {}),
       }),
     );
   });

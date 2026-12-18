@@ -74,11 +74,15 @@ export type ProjectUpdate = {
   defaultModelId?: string | null;
 };
 
+export type SkillSelection = { nodeId: string; source: string; id: string };
+
 export type ProjectRunStart = {
   workflowId: string;
   version?: number;
   inputs: Values;
   title?: string;
+  /** Explicit user-selected skills for root agent nodes; never merged into workflow inputs. */
+  skillSelections?: SkillSelection[];
 };
 
 export type LibraryReference = {

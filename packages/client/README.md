@@ -74,3 +74,7 @@ Agent 节点库提供新建、复制、编辑、发布全局、查看引用和�
 | [conversation](src/conversation/)、[approval](src/approval/)、[delivery](src/delivery/) | 讨论与公开发言、审批与待办、规格与受审文件 |
 
 在仓库根目录运行 `npm run build`、`npm test` 和 `npm run test:e2e`。浏览器前置条件和场景见[端到端测试](../../tests/e2e/README.md)。
+
+## 能力库与能力绑定
+
+能力库沿用原工具库的路由与导航，默认显示“内置工具”，另提供 “Skills” 与 “MCP 服务”页签：技能页支持目录搜索、刷新、查看正文/文件、受管副本的新建/编辑/删除和启用禁用；MCP 页支持配置编辑、探测、启停、刷新目录、手动重启、工具目录、工程别名绑定、按工具授权和凭据写入。角色编辑器增加能力配置区，运行表单按根图 Agent 节点列出用户可调用技能并单独提交 `skillSelections`。预览和缺失依赖从后端返回并显示原因，界面不自行推断授权。

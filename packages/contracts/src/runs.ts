@@ -136,6 +136,9 @@ export type RerunPreview = {
     workflowVersion?: { original: number; current?: number; changed: boolean };
     workspace?: string[];
     grants?: string[];
+    skills?: string[];
+    mcpTools?: string[];
+    mcpGrants?: string[];
   };
   operations: {
     unresolved: RerunPreviewOperation[];

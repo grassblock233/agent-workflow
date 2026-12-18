@@ -782,6 +782,9 @@ export class Projects {
           name: manifest.name,
           path,
           grants: { ...this.deps.defaultGrants },
+          ...(existing.value.disabledSkills
+            ? { disabledSkills: structuredClone(existing.value.disabledSkills) }
+            : {}),
         };
         this.deps.store.publishWorkspace(value, manifest.id, existing.version);
         moved = true;
@@ -964,6 +967,9 @@ export class Projects {
           name: manifest.name,
           path: to,
           grants: { ...this.deps.defaultGrants },
+          ...(ws.value.disabledSkills
+            ? { disabledSkills: structuredClone(ws.value.disabledSkills) }
+            : {}),
         };
         this.deps.store.publishWorkspace(value, projectId, ws.version);
         workspaceUpdated = true;

@@ -30,4 +30,14 @@ export type PromptPreview = {
   tools: Definition[];
   environment: string[];
   warnings: string[];
+  /** Bound skill catalog and availability details when the preview includes a project. */
+  skillCatalog?: unknown;
+  /** MCP catalogs for bound servers, including grants and loading modes. */
+  mcpCatalog?: unknown;
+  /** Tool names available on the first request, including role-bound capability tools. */
+  initialTools?: string[];
+  /** Deterministic revision across skill and MCP catalogs used for the preview. */
+  catalogRevision?: string;
+  /** Approximate first-request input in tokens for the role system prompt and tools. */
+  estimatedInput?: number;
 };

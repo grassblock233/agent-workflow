@@ -1060,3 +1060,12 @@
   font-size: 12.5px;
   line-height: 1.65;
 }
+
+.lib-tabs { display: flex; gap: 8px; margin: 12px 0; }
+.lib-skill-layout { display: grid; grid-template-columns: minmax(220px, 320px) 1fr; gap: 16px; align-items: start; }
+.lib-skill-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.lib-skill-row { width: 100%; text-align: left; display: flex; flex-direction: column; gap: 2px; padding: 8px 10px; border: 1px solid var(--border, #d0d7de); border-radius: 6px; background: transparent; cursor: pointer; }
+.lib-skill-row.active { border-color: var(--accent, #4f7cff); }
+.lib-skill-row small { opacity: 0.75; }
+.lib-skill-detail { min-width: 0; }
+@media (max-width: 900px) { .lib-skill-layout { grid-template-columns: 1fr; } }

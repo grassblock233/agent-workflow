@@ -184,3 +184,9 @@ Agent 按连线授权获得 `memory_read` 或 `memory_write`。当相应操作�
 操作的 `canReconcile` 为真时可提交 `{expectedVersion, remark?}`，版本取自操作，说明最多 4096 个字符。Git 核验在事务外只读执行，工作树内的文件须先验证创建登记与当前树身份。命令提交时再比较工作区和操作版本。无法核实时，有说明就追加到 `remarks` 并保留未知状态，空说明返回 `INSUFFICIENT_EVIDENCE`。补证不会唤醒运行，只有核实的文件结果才会在事务成功后释放路径锁。
 
 轨迹可通过 `evidence` 精确筛选包含指定证据引用的请求。每个模型请求记录实例、模型和调用标识。工具条目同时保留 `result` 与实际回填的 `modelContent`。独立工具节点的报告也覆盖反馈历史和已替换的子图。
+
+## 能力库装配
+
+Core 通过 `Capabilities` 适配器装配 [@weave/skill](../skill/README.md)、[@weave/skill-filesystem](../skill-filesystem/README.md)、[@weave/tool-skill](../tool-skill/README.md)、[@weave/mcp-client](../mcp-client/README.md) 与 [@weave/mcp-manager](../mcp-manager/README.md)，并把窄接口作为 `Config.capabilities` 交给 Runtime。适配器按工程解析技能来源（工程受管、工程 `.agents`、自定义根、本机、用户和随包目录），为角色实例固定所需技能正文、资源清单与 MCP 工具描述；本机服务配置、凭据、自定义根和授权版本保存在工作区或本机状态。服务启动只加载配置索引，显式测试或启用才建立 MCP 连接；运行按实例获取业务连接引用，成员释放或运行结束释放连接。
+
+技能管理、MCP 配置与凭据的接口和校验见[能力库 API](../../docs/backend/api.md#13-能力库技能与-mcp)，工作台交互见[能力库](../../docs/guides/workbench.md#63-能力库)。错误以 `SKILL_*`、`MCP_*`、`TARGET_CHANGED`、`TOOL_REVOKED` 等代码报告；凭据只写不回读，响应经统一脱敏过滤。

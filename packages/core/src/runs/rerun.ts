@@ -271,7 +271,39 @@ export function planRerun(
     if (!sameJson(current.grants, originalWorkspace.grants)) workspaceChanged.push('grants');
     const writeChanged = (current.write !== false) !== (originalWorkspace.write !== false);
     if (writeChanged) workspaceChanged.push('write');
+    if (!sameJson(current.disabledSkills ?? [], originalWorkspace.disabledSkills ?? []))
+      workspaceChanged.push('skills');
+    if (!sameJson(current.mcpBindings ?? {}, originalWorkspace.mcpBindings ?? {}))
+      workspaceChanged.push('mcpBindings');
+    if (!sameJson(current.mcpGrants ?? {}, originalWorkspace.mcpGrants ?? {}))
+      workspaceChanged.push('mcpGrants');
+    if (!sameJson(current.readOnlyMcpExceptions ?? [], originalWorkspace.readOnlyMcpExceptions ?? []))
+      workspaceChanged.push('mcpExceptions');
     if (workspaceChanged.length) changes.workspace = workspaceChanged;
+    const skillChanges = new Set<string>();
+    for (const key of new Set([
+      ...(originalWorkspace.disabledSkills ?? []).map((entry) => entry.source + '/' + entry.id),
+      ...(current.disabledSkills ?? []).map((entry) => entry.source + '/' + entry.id),
+    ]))
+      if (
+        (originalWorkspace.disabledSkills ?? []).some((entry) => entry.source + '/' + entry.id === key) !==
+        (current.disabledSkills ?? []).some((entry) => entry.source + '/' + entry.id === key)
+      )
+        skillChanges.add(key);
+    if (skillChanges.size) changes.skills = [...skillChanges].sort();
+    const mcpGrantChanges = new Set<string>();
+    const grantRows = (value: Workspace['mcpGrants']) =>
+      new Map(
+        Object.entries(value ?? {}).flatMap(([server, tools]) =>
+          Object.entries(tools ?? {}).map(([tool, grant]) => [server + '/' + tool, grant] as const),
+        ),
+      );
+    const beforeGrants = grantRows(originalWorkspace.mcpGrants);
+    const afterGrants = grantRows(current.mcpGrants);
+    for (const key of new Set([...beforeGrants.keys(), ...afterGrants.keys()]))
+      if ((beforeGrants.get(key) ?? 'deny') !== (afterGrants.get(key) ?? 'deny'))
+        mcpGrantChanges.add(key);
+    if (mcpGrantChanges.size) changes.mcpGrants = [...mcpGrantChanges].sort();
     const grantChanges = new Set<string>();
     for (const key of new Set([
       ...Object.keys(originalWorkspace.grants),

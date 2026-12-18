@@ -19,6 +19,7 @@ type StoredRecent = {
 export class LocalState {
   private recentEntries: StoredRecent[] = [];
   private credentials: Record<string, string> = {};
+  private settings = new Map<string, unknown>();
 
   constructor(private readonly dir?: string) {
     if (!dir) return;
@@ -199,5 +200,41 @@ export class LocalState {
 
   credentialValues(): string[] {
     return Object.values(this.credentials);
+  }
+
+  credentialKeys(): string[] {
+    return Object.keys(this.credentials);
+  }
+
+  deleteCredential(key: string): boolean {
+    if (!(key in this.credentials)) return false;
+    const next = { ...this.credentials };
+    delete next[key];
+    this.credentials = next;
+    this.persistCredentials();
+    return true;
+  }
+
+  /** Read a machine-local JSON setting such as skill roots or MCP server definitions. */
+  read<T>(name: string, fallback: T): T {
+    if (!/^[a-z0-9-]+$/.test(name)) throw Error('INVALID_STATE_NAME');
+    if (this.settings.has(name)) return structuredClone(this.settings.get(name) as T);
+    if (!this.dir) return structuredClone(fallback);
+    const file = this.file(name + '.json');
+    if (!existsPath(file)) return structuredClone(fallback);
+    try {
+      const value = JSON.parse(readFileSync(file, 'utf8')) as T;
+      this.settings.set(name, value);
+      return structuredClone(value);
+    } catch {
+      return structuredClone(fallback);
+    }
+  }
+
+  write(name: string, value: unknown): void {
+    if (!/^[a-z0-9-]+$/.test(name)) throw Error('INVALID_STATE_NAME');
+    this.settings.set(name, structuredClone(value));
+    if (!this.dir) return;
+    atomicWrite(this.file(name + '.json'), JSON.stringify(value, null, 2) + '\n', 0o600);
   }
 }

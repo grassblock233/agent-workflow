@@ -117,3 +117,7 @@ console.log(PROJECT_FORMAT, projects.templatesSummary().length);
 [文件测试](tests/project-files.test.ts)、[本机状态测试](tests/local-state.test.ts)、[模板测试](tests/project-templates.test.ts)、[工程管理测试](tests/projects.test.ts)与[工程锁测试](tests/leases.test.ts)使用临时目录与临时数据库，不依赖 Core、HTTP 或 Runtime。工程锁测试用真实子进程覆盖跨进程互斥、符号链接别名、持有者退出、普通子进程不延长锁、锁工具缺失、权限不足、目录替换与假时钟过期。可从仓库根目录执行 `node --import tsx --test packages/projects/tests/*.test.ts`。
 
 </details>
+
+## 能力相关本机状态
+
+`LocalState` 除了最近工程与供应商凭据，还提供按名称保存本机设置的读写接口，用于自定义技能根、MCP 服务配置和凭据版本；MCP 凭据沿用 `credentials.json` 并以 `mcp:` 前缀保存，参与统一脱敏。工程工作区的扩展字段（技能禁用、MCP 绑定、MCP 授权和只读例外）通过 Core 的工作区校验保存，目录迁移时绑定和外部授权清除而技能禁用保留。工程角色文件原样保存技能的 `skills`/`mcp` 绑定，由 Agent 定义校验约束字段形状。

@@ -4,11 +4,23 @@ import type { Policy } from '@weave/tool';
 
 export type Resource<T> = { id: string; version: number; value: T };
 
+export type SkillDisabledKey = { source: string; id: string };
+export type McpBindingRef = { connectionId: string; targetDigest: string };
+export type ReadOnlyMcpException = { serverId: string; targetDigest: string };
+
 export type Workspace = {
   name: string;
   path: string;
   grants: Record<string, Policy>;
   write?: boolean;
+  /** Skill source keys disabled for this project. */
+  disabledSkills?: SkillDisabledKey[];
+  /** Logical server alias -> local connection and confirmed target digest. */
+  mcpBindings?: Record<string, McpBindingRef>;
+  /** Logical server alias -> tool grant, default deny. */
+  mcpGrants?: Record<string, Record<string, Policy>>;
+  /** Explicit read-only workspace exceptions bound to a confirmed target digest. */
+  readOnlyMcpExceptions?: ReadOnlyMcpException[];
 };
 
 export type Provider = {

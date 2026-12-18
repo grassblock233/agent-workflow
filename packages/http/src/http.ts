@@ -5,6 +5,7 @@ import { dirname, join } from 'node:path';
 import { readdirSync, realpathSync } from 'node:fs';
 import { repositoryRoutes } from './repository-http';
 import { projectRoutes } from './project-http';
+import { capabilityRoutes } from './capability-http';
 import { subscribeEventStream } from './stream';
 import { describeError, type Service } from '@weave/core';
 
@@ -124,6 +125,7 @@ export function createHttp(service: Service) {
   api.get('/artifacts', (_, res) => send(res, service.artifacts()));
   repositoryRoutes(api, service);
   projectRoutes(api, service);
+  capabilityRoutes(api, service);
   api.use(async (req, res) => {
     const [name, id, verb, operation, action] = req.path.slice(1).split('/');
     const body = req.body ?? {};

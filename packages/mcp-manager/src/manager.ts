@@ -276,6 +276,43 @@ export class McpManager {
     if (!Number.isFinite(this.probeTimeoutMs) || this.probeTimeoutMs <= 0) throw new McpManagerError('MCP_INVALID_CONFIG', 'probeTimeoutMs must be a positive finite number');
   }
 
+  /** Return a defensive copy of one stored configuration without opening connections. */
+  config(connectionId: string): McpServerConfig | undefined {
+    const record = this.records.get(connectionId);
+    return record === undefined ? undefined : structuredClone(record.config);
+  }
+
+  /** Return defensive copies of all stored configurations in insertion order. */
+  configs(): McpServerConfig[] {
+    return [...this.records.values()].map((record) => structuredClone(record.config));
+  }
+
+  /**
+   * Restore persisted configurations without resolving credentials or opening connections.
+   * Invalid entries are skipped and reported in the returned diagnostics.
+   */
+  hydrate(inputs: readonly unknown[]): McpDiagnostic[] {
+    const diagnostics: McpDiagnostic[] = [];
+    for (const input of inputs) {
+      const validation = validateServerConfig(input);
+      if (!validation.ok || validation.config === undefined) {
+        diagnostics.push(...validation.diagnostics);
+        continue;
+      }
+      if (this.records.has(validation.config.connectionId)) {
+        diagnostics.push({
+          code: 'MCP_INVALID_CONFIG',
+          message: `duplicate persisted MCP configuration "${validation.config.connectionId}"`,
+          field: 'connectionId',
+        });
+        continue;
+      }
+      const record = this.createRecord(validation.config);
+      this.records.set(validation.config.connectionId, record);
+    }
+    return diagnostics;
+  }
+
   /** Validate one versioned config without resolving credentials or opening connections. */
   validate(input: unknown): McpValidationResult {
     return validateServerConfig(input);
@@ -333,7 +370,10 @@ export class McpManager {
   }
 
   /** Update versioned config. Only matching entries rebuild; name-only updates keep live connections. */
-  async apply(input: McpServerConfigInput | unknown, options: { expectedVersion?: number } = {}): Promise<McpApplyResult> {
+  async apply(
+    input: McpServerConfigInput | unknown,
+    options: { expectedVersion?: number; connect?: boolean } = {},
+  ): Promise<McpApplyResult> {
     if (this.disposed) throw new McpManagerError('MCP_DISPOSED', 'MCP manager is disposed');
     const validation = validateServerConfig(input);
     if (!validation.ok || validation.config === undefined) {
@@ -351,7 +391,7 @@ export class McpManager {
       const record = this.createRecord(config);
       this.records.set(config.connectionId, record);
       this.emitStatus(record);
-      if (config.enabled) await this.startEnabledRecord(record);
+      if (config.enabled && options.connect !== false) await this.startEnabledRecord(record);
       return { config, status: this.buildStatus(record), fingerprint: record.fingerprint };
     }
     const current = existing.config;
@@ -390,6 +430,10 @@ export class McpManager {
       return { config, status: this.buildStatus(existing), fingerprint: existing.fingerprint };
     }
     if (!wasEnabled || targetChanged) {
+      if (options.connect === false) {
+        this.emitStatus(existing);
+        return { config, status: this.buildStatus(existing), fingerprint: existing.fingerprint };
+      }
       if (existing.cleanupPending.length > 0) {
         this.emitStatus(existing);
         return { config, status: this.buildStatus(existing), fingerprint: existing.fingerprint };

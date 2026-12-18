@@ -84,7 +84,7 @@ const isNarrow = () => typeof window !== 'undefined' && window.matchMedia(narrow
 const navItems = [
   { view: 'models', label: '模型库', icon: 'cpu' },
   { view: 'agents', label: 'Agent 节点库', icon: 'person' },
-  { view: 'tools', label: '工具库', icon: 'wrench' },
+  { view: 'tools', label: '能力库', icon: 'wrench' },
   { view: 'modules', label: '模块库', icon: 'boxes' },
   { view: 'runs', label: '运行历史', icon: 'clock-history' },
   { view: 'settings', label: '工程设置', icon: 'sliders' },
@@ -1274,7 +1274,7 @@ export default function ProjectShell({ projectId, workflowId, view, runId, onNav
               {view === 'agents' && (
                 <AgentLibrary project={project} catalog={catalog} onReloadProject={reloadProject} />
               )}
-              {view === 'tools' && <ToolLibrary />}
+              {view === 'tools' && <ToolLibrary projectId={projectId} />}
               {view === 'modules' && (
                 <ModuleLibrary
                   project={project}

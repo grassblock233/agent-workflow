@@ -1,0 +1,474 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { once } from 'node:events';
+import { fileURLToPath } from 'node:url';
+import { answer, call } from '../fixtures/model';
+import { environment } from '../fixtures/business';
+
+const fixture = fileURLToPath(new URL('../../packages/mcp-client/tests/fixtures/stdio-server.mjs', import.meta.url));
+const counterFixture = fileURLToPath(new URL('../fixtures/mcp-counter.mjs', import.meta.url));
+function workflow(template: string) {
+  return {
+    nodes: [
+      { id: 'start', type: 'start', config: { outputs: { task: 'String' } } },
+      { id: 'agent', type: 'agent', config: { template } },
+      { id: 'end', type: 'end', config: { inputs: { text: 'String' } } },
+    ],
+    edges: [
+      { kind: 'data', from: ['start', 'task'], to: ['agent', 'task'] },
+      { kind: 'data', from: ['agent', 'text'], to: ['end', 'text'] },
+    ],
+  } as any;
+}
+const toolNames = (request: any) => request.tools?.map((tool: any) => tool.name) ?? [];
+test('角色按自动模式加载技能正文并暴露固定资源读取工具', async (t) => {
+  const { s, dir, workspaceId, requests } = environment(t, [
+    answer('', call('skill', { name: 'code-review' }, 'load')),
+    answer('审查完成'),
+  ]);
+  t.after(() => s.close());
+  const skillDir = join(dir, '.agents', 'skills', 'code-review');
+  mkdirSync(join(skillDir, 'references'), { recursive: true });
+  writeFileSync(
+    join(skillDir, 'SKILL.md'),
+    '---\nname: code-review\ndescription: 审查代码变更\nwhenToUse: 审查实现\n---\n\n先阅读变更与测试。\n',
+  );
+  writeFileSync(join(skillDir, 'references', 'severity.md'), '分级规则正文');
+  const templateId = s.library.publish('agent-templates', {
+    name: '技能审查者',
+    systemPrompt: '按需加载技能完成审查。',
+    tools: [],
+    skills: [{ id: 'code-review', source: 'project-agents', mode: 'auto', required: true }],
+  }).id;
+  const workflowId = s.library.publish('workflows', { name: '技能流程', graph: workflow(templateId) }).id;
+  const id = s.start({ workspaceId, workflowId, inputs: { task: '审查保存逻辑' } }).id;
+  await s.idle();
+  const view = s.snapshot(id);
+  assert.equal(view.status, 'completed', view.reason);
+  assert.ok(toolNames(requests[0]).includes('skill'));
+  assert.ok(!toolNames(requests[0]).includes('read_skill_resource'));
+  assert.match(JSON.stringify(requests[0].messages), /审查代码变更/);
+  assert.ok(toolNames(requests[1]).includes('skill'));
+  assert.ok(toolNames(requests[1]).includes('read_skill_resource'));
+  assert.match(JSON.stringify(requests[1].messages), /先阅读变更与测试/);
+  const job = s.load(id);
+  const agent = Object.values(job.agents)[0] as any;
+  assert.equal(agent.capabilities.skills.loaded.length, 1);
+  assert.match(agent.capabilities.skills.bound[0].content, /先阅读变更与测试/);
+});
+test('MCP 工具按需加载在下一轮出现，并按授权调用一次', async (t) => {
+  const { s, workspaceId, requests } = environment(t, [
+    answer('', call('mcp__mock__load_tools', { tools: ['mcp__mock__echo'] }, 'load')),
+    answer('', call('mcp__mock__echo', { text: 'hello' }, 'call')),
+    answer('完成'),
+  ]);
+  t.after(() => s.close());
+  const applied = await s.capabilities.applyMcp({
+    connectionId: 'conn-mcp',
+    name: 'mock',
+    transport: { type: 'stdio', command: process.execPath, args: [fixture] },
+    toolLoading: 'on-demand',
+    enabled: false,
+  });
+  const ws = s.library.current('workspaces', workspaceId);
+  s.library.publish(
+    'workspaces',
+    {
+      ...ws.value,
+      mcpBindings: { mock: { connectionId: 'conn-mcp', targetDigest: applied.fingerprint } },
+      mcpGrants: { mock: { echo: 'allow' } },
+    },
+    ws.id,
+    ws.version,
+  );
+  await s.capabilities.enableMcp('conn-mcp', 1);
+  const templateId = s.library.publish('agent-templates', {
+    name: 'MCP 审查者',
+    systemPrompt: '按需加载 MCP 工具。',
+    tools: [],
+    mcp: [{ serverId: 'mock', tools: ['echo'], loading: 'on-demand', required: true }],
+  }).id;
+  const workflowId = s.library.publish('workflows', { name: 'MCP 流程', graph: workflow(templateId) }).id;
+  const id = s.start({ workspaceId, workflowId, inputs: { task: '调用远程工具' } }).id;
+  await s.idle();
+  const view = s.snapshot(id);
+  assert.equal(view.status, 'completed', view.reason);
+  assert.ok(toolNames(requests[0]).includes('mcp__mock__load_tools'));
+  assert.ok(!toolNames(requests[0]).includes('mcp__mock__echo'));
+  assert.ok(toolNames(requests[1]).includes('mcp__mock__echo'));
+  assert.match(JSON.stringify(requests[2].messages), /hello/);
+});
+
+test('MCP 审批前不发业务请求，重启后批准只调用一次', async (t) => {
+  const counter = join(
+    (await import('node:os')).tmpdir(),
+    'weave-mcp-counter-' + process.pid + '-' + Date.now() + '.log',
+  );
+  const stateDir = mkdtempSync(join(tmpdir(), 'weave-capability-state-'));
+  t.after(() => rmSync(stateDir, { recursive: true, force: true }));
+  const { s, create, workspaceId, requests } = environment(
+    t,
+    [
+      answer('', call('mcp__mock__load_tools', { tools: ['mcp__mock__echo'] }, 'load')),
+      answer('', call('mcp__mock__echo', { text: 'approved' }, 'call')),
+      answer('完成'),
+    ],
+    { stateDir },
+  );
+  const applied = await s.capabilities.applyMcp({
+    connectionId: 'conn-ask',
+    name: 'mock',
+    transport: {
+      type: 'stdio',
+      command: process.execPath,
+      args: [counterFixture],
+      env: { MCP_COUNTER: counter },
+    },
+    toolLoading: 'on-demand',
+    enabled: false,
+  });
+  const ws = s.library.current('workspaces', workspaceId);
+  s.library.publish(
+    'workspaces',
+    {
+      ...ws.value,
+      mcpBindings: { mock: { connectionId: 'conn-ask', targetDigest: applied.fingerprint } },
+      mcpGrants: { mock: { echo: 'ask' } },
+    },
+    ws.id,
+    ws.version,
+  );
+  await s.capabilities.enableMcp('conn-ask', 1);
+  const templateId = s.library.publish('agent-templates', {
+    name: 'MCP 审批者',
+    systemPrompt: '调用 MCP 工具。',
+    tools: [],
+    mcp: [{ serverId: 'mock', tools: ['echo'], loading: 'on-demand', required: true }],
+  }).id;
+  const workflowId = s.library.publish('workflows', { name: '审批流程', graph: workflow(templateId) }).id;
+  const id = s.start({ workspaceId, workflowId, inputs: { task: '调用工具' } }).id;
+  await s.idle();
+  const waiting = s.snapshot(id);
+  assert.equal(waiting.status, 'waiting');
+  const approval = waiting.interactions.find((item) => item.kind === 'approval');
+  assert.ok(approval);
+  const { readFileSync, existsSync } = await import('node:fs');
+  assert.equal(existsSync(counter), false);
+  await s.close();
+  const next = create();
+  t.after(() => next.close());
+  next.recover();
+  await next.idle();
+  assert.equal(next.snapshot(id).interactions.find((item) => item.kind === 'approval')?.status, 'Pending');
+  const { reply } = await import('../fixtures/business');
+  reply(next, next.snapshot(id).interactions.find((item) => item.kind === 'approval')!, '允许');
+  await next.idle();
+  const done = next.snapshot(id);
+  assert.equal(done.status, 'completed', done.reason);
+  assert.equal(readFileSync(counter, 'utf8').trim().split('\n').length, 1);
+  assert.equal(done.interactions.filter((item) => item.kind === 'approval').length, 1);
+  assert.match(JSON.stringify(requests.at(-1)?.messages ?? []), /approved/);
+});
+test('审批等待期间撤权后不发送业务请求', async (t) => {
+  const counter = join(
+    (await import('node:os')).tmpdir(),
+    'weave-mcp-revoke-' + process.pid + '-' + Date.now() + '.log',
+  );
+  const { s, workspaceId, requests } = environment(t, [
+    answer('', call('mcp__mock__load_tools', { tools: ['mcp__mock__write_note'] }, 'load')),
+    answer('', call('mcp__mock__write_note', { text: 'blocked' }, 'call')),
+    answer('完成'),
+  ]);
+  t.after(() => s.close());
+  const applied = await s.capabilities.applyMcp({
+    connectionId: 'conn-revoke',
+    name: 'mock',
+    transport: { type: 'stdio', command: process.execPath, args: [counterFixture], env: { MCP_COUNTER: counter } },
+    toolLoading: 'on-demand',
+    enabled: false,
+  });
+  const ws = s.library.current('workspaces', workspaceId);
+  s.library.publish(
+    'workspaces',
+    {
+      ...ws.value,
+      mcpBindings: { mock: { connectionId: 'conn-revoke', targetDigest: applied.fingerprint } },
+      mcpGrants: { mock: { write_note: 'ask' } },
+    },
+    ws.id,
+    ws.version,
+  );
+  await s.capabilities.enableMcp('conn-revoke', 1);
+  const templateId = s.library.publish('agent-templates', {
+    name: 'MCP 撤权者',
+    systemPrompt: '调用 MCP 工具。',
+    tools: [],
+    mcp: [{ serverId: 'mock', tools: ['write_note'], loading: 'on-demand', required: true }],
+  }).id;
+  const workflowId = s.library.publish('workflows', { name: '撤权流程', graph: workflow(templateId) }).id;
+  const id = s.start({ workspaceId, workflowId, inputs: { task: '写入' } }).id;
+  await s.idle();
+  const approval = s.snapshot(id).interactions.find((item) => item.kind === 'approval');
+  assert.ok(approval);
+  const current = s.library.current('workspaces', workspaceId);
+  s.library.publish(
+    'workspaces',
+    { ...current.value, mcpGrants: { mock: { write_note: 'deny' } } },
+    current.id,
+    current.version,
+  );
+  const { reply } = await import('../fixtures/business');
+  reply(s, approval, '允许');
+  await s.idle();
+  const { existsSync } = await import('node:fs');
+  assert.equal(existsSync(counter), false);
+  assert.match(JSON.stringify(requests.at(-1)?.messages ?? []), /TOOL_REVOKED|FORBIDDEN|完成/);
+});
+
+test('运行固定技能正文，编辑后旧运行仍读旧资源、新运行读取新版本', async (t) => {
+  const { s, dir, workspaceId, requests } = environment(t, [
+    answer('', call('skill', { name: 'code-review' }, 'load')),
+    answer('', call('ask_user', { questions: [{ type: 'text', question: '暂停' }] }, 'pause')),
+    answer('', call('read_skill_resource', { name: 'code-review', path: 'references/severity.md' }, 'read-old')),
+    answer('完成'),
+    answer('', call('skill', { name: 'code-review' }, 'load-new')),
+    answer('', call('read_skill_resource', { name: 'code-review', path: 'references/severity.md' }, 'read-new')),
+    answer('完成'),
+  ]);
+  t.after(() => s.close());
+  const skillDir = join(dir, '.agents', 'skills', 'code-review');
+  mkdirSync(join(skillDir, 'references'), { recursive: true });
+  const write = (body: string, severity: string) => {
+    writeFileSync(
+      join(skillDir, 'SKILL.md'),
+      '---\nname: code-review\ndescription: 审查代码变更\n---\n\n' + body + '\n',
+    );
+    writeFileSync(join(skillDir, 'references', 'severity.md'), severity);
+  };
+  write('旧正文', '旧分级规则');
+  const templateId = s.library.publish('agent-templates', {
+    name: '固定技能审查者',
+    systemPrompt: '完成审查。',
+    tools: ['ask_user'],
+    skills: [{ id: 'code-review', source: 'project-agents', mode: 'auto', required: true }],
+  }).id;
+  const workflowId = s.library.publish('workflows', { name: '固定技能流程', graph: workflow(templateId) }).id;
+  const first = s.start({ workspaceId, workflowId, inputs: { task: '审查旧版本' } }).id;
+  await s.idle();
+  const q = s.snapshot(first).interactions.find((item) => item.kind === 'business');
+  assert.ok(q);
+  write('新正文', '新分级规则');
+  const { reply } = await import('../fixtures/business');
+  reply(s, q, '继续');
+  await s.idle();
+  assert.equal(s.snapshot(first).status, 'completed', s.snapshot(first).reason);
+  assert.match(JSON.stringify(requests.at(-1)?.messages ?? []), /旧分级规则/);
+  assert.ok(!JSON.stringify(requests.at(-1)?.messages ?? []).includes('新分级规则'));
+  const second = s.start({ workspaceId, workflowId, inputs: { task: '审查新版本' } }).id;
+  await s.idle();
+  assert.equal(s.snapshot(second).status, 'completed', s.snapshot(second).reason);
+  assert.match(JSON.stringify(requests.at(-1)?.messages ?? []), /新分级规则/);
+});
+test('必需的手动技能未选择时阻止启动，显式选择后首轮交付正文', async (t) => {
+  const { s, dir, workspaceId, requests } = environment(t, [answer('完成'), answer('完成')]);
+  t.after(() => s.close());
+  const skillDir = join(dir, '.agents', 'skills', 'release-check');
+  mkdirSync(skillDir, { recursive: true });
+  writeFileSync(
+    join(skillDir, 'SKILL.md'),
+    '---\nname: release-check\ndescription: 发布前检查\nuser-invocable: true\ndisable-model-invocation: true\n---\n\n逐项核对发布清单。\n',
+  );
+  const templateId = s.library.publish('agent-templates', {
+    name: '手动技能角色',
+    systemPrompt: '执行发布检查。',
+    tools: [],
+    skills: [{ id: 'release-check', source: 'project-agents', mode: 'manual', required: true }],
+  }).id;
+  const workflowId = s.library.publish('workflows', { name: '手动技能流程', graph: workflow(templateId) }).id;
+  const missing = s.start({ workspaceId, workflowId, inputs: { task: '检查' } }).id;
+  await s.idle();
+  assert.equal(s.snapshot(missing).status, 'failed');
+  assert.match(s.snapshot(missing).reason ?? '', /SKILL_SELECTION_REQUIRED/);
+  const selected = s.start({
+    workspaceId,
+    workflowId,
+    inputs: { task: '检查' },
+    skillSelections: [{ nodeId: 'agent', source: 'project-agents', id: 'release-check' }],
+  }).id;
+  await s.idle();
+  const view = s.snapshot(selected);
+  assert.equal(view.status, 'completed', view.reason);
+  assert.match(JSON.stringify(requests[0]?.messages ?? []), /逐项核对发布清单/);
+  assert.ok(!toolNames(requests[0]).includes('skill'));
+});
+
+test('能力库 HTTP 接口可管理技能、MCP 配置、探测、启停与凭据', async (t) => {
+  const { createHttp } = await import('@weave/http');
+  const { s, workspaceId } = environment(t, []);
+  t.after(() => s.close());
+  const server = createHttp(s).listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  t.after(() => {
+    server.closeAllConnections();
+    server.close();
+  });
+  const address = server.address();
+  assert.ok(address && typeof address !== 'string');
+  const base = `http://127.0.0.1:${address.port}/api/v1/`;
+  const session = await fetch(base + 'session');
+  const cookie = session.headers.get('set-cookie')!.split(';')[0];
+  const { csrf } = await session.json();
+  const request = (method: string, route: string, body?: object) =>
+    fetch(base + route, {
+      method,
+      headers: {
+        Cookie: cookie,
+        'X-Weave-CSRF': csrf,
+        ...(body ? { 'Content-Type': 'application/json' } : {}),
+      },
+      ...(body ? { body: JSON.stringify(body) } : {}),
+    });
+  const json = async (response: Response) => {
+    const data = await response.json();
+    assert.ok(response.ok, JSON.stringify(data));
+    return data;
+  };
+  const created = await json(
+    await request('POST', `projects/${workspaceId}/library/skills`, {
+      source: 'project',
+      id: 'http-review',
+      content: '---\nname: http-review\ndescription: 接口创建的技能\n---\n\n第一版正文\n',
+    }),
+  );
+  assert.equal(created.id, 'http-review');
+  assert.equal(created.source, 'project');
+  const list = await json(await request('GET', `projects/${workspaceId}/library/skills`));
+  assert.ok(list.items.some((item: any) => item.id === 'http-review'));
+  const detail = await json(await request('GET', `projects/${workspaceId}/library/skills/${created.skillKey}`));
+  assert.match(detail.content, /第一版正文/);
+  const edited = await json(
+    await request('PUT', `projects/${workspaceId}/library/skills/${created.skillKey}`, {
+      expectedDigest: created.digest,
+      content: '---\nname: http-review\ndescription: 接口创建的技能\n---\n\n第二版正文\n',
+    }),
+  );
+  assert.notEqual(edited.digest, created.digest);
+  const conflict = await request('PUT', `projects/${workspaceId}/library/skills/${created.skillKey}`, {
+    expectedDigest: created.digest,
+    content: '---\nname: http-review\ndescription: 接口创建的技能\n---\n\n第三版\n',
+  });
+  assert.equal(conflict.status, 409);
+  const file = await json(
+    await request('GET', `projects/${workspaceId}/library/skills/${created.skillKey}/file?path=SKILL.md`),
+  );
+  assert.match(file.text, /第二版正文/);
+  const removed = await json(
+    await request('DELETE', `projects/${workspaceId}/library/skills/${created.skillKey}`, {
+      expectedDigest: edited.digest,
+    }),
+  );
+  assert.equal(removed.removed, true);
+
+  const roots = await json(await request('GET', 'skill-roots'));
+  const changedRoots = await json(
+    await request('PUT', 'skill-roots', { expectedVersion: roots.version, roots: [] }),
+  );
+  assert.equal(changedRoots.version, roots.version + 1);
+
+  const config = {
+    connectionId: 'conn-http',
+    name: 'mock',
+    transport: { type: 'stdio', command: process.execPath, args: [fixture] },
+    toolLoading: 'on-demand',
+    enabled: false,
+  };
+  const saved = await json(await request('POST', 'mcp/servers', { value: config }));
+  assert.equal(saved.config.version, 1);
+  const servers = await json(await request('GET', 'mcp/servers'));
+  assert.ok(servers.servers.some((entry: any) => entry.connectionId === 'conn-http'));
+  const probed = (await request('POST', 'mcp/servers/probe', { draft: config, confirmed: true })).status;
+  assert.equal(probed, 202);
+  const probeList = await json(await request('GET', 'mcp/servers'));
+  assert.equal(probeList.servers.length, 1);
+  const enableResponse = await request('POST', 'mcp/servers/conn-http/enable', {
+    expectedVersion: 1,
+    confirmed: true,
+  });
+  assert.equal(enableResponse.status, 202);
+  const enableOp = await enableResponse.json();
+  const wait = async (operationId: string) => {
+    for (let i = 0; i < 200; i++) {
+      const status = await json(await request('GET', `mcp/operations/${operationId}`));
+      if (status.status !== 'running') return status;
+      await new Promise((resolve) => setTimeout(resolve, 25));
+    }
+    throw Error('operation timeout');
+  };
+  const completed = await wait(enableOp.operationId);
+  assert.equal(completed.status, 'completed', JSON.stringify(completed));
+  const tools = await json(await request('GET', 'mcp/servers/conn-http/tools'));
+  assert.ok(tools.tools.some((tool: any) => tool.rawName === 'echo'));
+  const credential = await json(
+    await request('PUT', 'mcp/credentials/token', { secret: 'secret-value', expectedVersion: 0 }),
+  );
+  assert.equal(credential.configured, true);
+  const credentials = await json(await request('GET', 'mcp/credentials'));
+  assert.ok(credentials.credentials.some((entry: any) => entry.ref === 'token' && entry.configured));
+  assert.ok(!JSON.stringify(credentials).includes('secret-value'));
+  const deleted = await json(
+    await request('DELETE', 'mcp/credentials/token?expectedVersion=1'),
+  );
+  assert.equal(deleted.configured, false);
+});
+
+test('工程缺失依赖与提示词预览报告能力绑定问题', async (t) => {
+  const { s } = environment(t, []);
+  t.after(() => s.close());
+  const projectDir = mkdtempSync(join(tmpdir(), 'weave-cap-project-'));
+  t.after(() => rmSync(projectDir, { recursive: true, force: true }));
+  const project = s.projects.create({ name: '能力工程', path: projectDir });
+  const workspaceId = project.id;
+  const skillDir = join(projectDir, '.agents', 'skills', 'ready-skill');
+  mkdirSync(skillDir, { recursive: true });
+  writeFileSync(
+    join(skillDir, 'SKILL.md'),
+    '---\nname: ready-skill\ndescription: 可用技能\n---\n\n正文\n',
+  );
+  s.projects.createAgent(workspaceId, {
+    id: 'missing-skill-role',
+    value: {
+      name: '缺失技能角色',
+      systemPrompt: '处理任务。',
+      tools: [],
+      skills: [{ id: 'not-there', source: 'project-agents', mode: 'auto', required: true }],
+    },
+  });
+  const info = await s.augmentProjectInfo(s.projects.info(workspaceId));
+  const missing = info.missing.find((entry) => entry.kind === 'skill');
+  assert.ok(missing);
+  assert.equal(missing.id, 'project-agents/not-there');
+  assert.equal(missing.roleId, 'missing-skill-role');
+  assert.equal(missing.required, true);
+  const preview = await s.previewPrompt(workspaceId, {
+    definition: {
+      name: '预览角色',
+      systemPrompt: '处理任务。',
+      tools: [],
+      skills: [
+        { id: 'ready-skill', source: 'project-agents', mode: 'auto', required: true },
+        { id: 'not-there', source: 'project-agents', mode: 'manual', required: true },
+      ],
+      mcp: [{ serverId: 'absent', tools: ['echo'], loading: 'on-demand', required: true }],
+    },
+  });
+  assert.ok((preview.skillCatalog as any).items.some((item: any) => item.id === 'ready-skill'));
+  assert.ok(preview.initialTools?.includes('skill'));
+  assert.ok(preview.mcpCatalog);
+  assert.ok(preview.warnings.some((warning) => warning.includes('not-there')));
+  assert.ok(preview.warnings.some((warning) => warning.includes('absent')));
+  assert.equal(typeof preview.estimatedInput, 'number');
+  assert.equal(typeof preview.catalogRevision, 'string');
+});

@@ -73,6 +73,7 @@ flowchart TD
 | 在工程工作台搭建工作流、管理角色、记忆池与模块并运行 | [工程工作台](guides/workbench.md)覆盖欢迎页、编辑器、Agent、工具库、记忆池、模块、运行视图、底栏与验收场景；[工程与欢迎页](guides/projects.md)负责目录、模板与迁移 |
 | 从空白图到交付 | [运行与交付](guides/run-and-deliver.md)介绍文本流程、软件开发交接和受审成果 |
 | 在群聊模板中按议题发言并裁决，或让编排 Agent 组建成员、确认并执行动态子图 | [群聊模块](../packages/workflow-modules/docs/group-chat.md) · [Agent 执行模块](../packages/workflow-modules/docs/agent-execution.md)；运行图变更与另存见[工程与欢迎页](guides/projects.md) |
+| 在能力库管理技能与 MCP 服务、给角色绑定能力并在运行前选择技能 | [工程工作台](guides/workbench.md#63-能力库) · [能力库、技能与 MCP 接口](backend/api.md#13-能力库技能与-mcp) |
 | 在运行视图中定位节点与边、过滤日志、处理待办与审批、局部重跑并核对交付 | [工程工作台](guides/workbench.md#52-运行视图与调试) · [接口参考](backend/api.md#12-工程资源库与连接测试) |
 | 运行工程端到端测试 | [浏览器回归](../tests/e2e/README.md)说明浏览器条件与覆盖范围 |
 
@@ -91,6 +92,7 @@ flowchart TD
 | 模型协议和连接 | [模型配置](backend/deepseek-api.md) | [模型客户端](../packages/llm-api/README.md) |
 | 估算、压缩、程序注入 | [实例上下文](../packages/context/README.md) | [预算和切分测试](../packages/context/tests/context.test.ts) |
 | 审批、提问、文件、命令和角色 | [通用工具执行器](../packages/tool/README.md) | [文件](../packages/tool-file/README.md) · [Shell](../packages/tool-shell/README.md) · [业务提问](../packages/tool-ask-user/README.md) · [角色管理](../packages/tool-agent-manage/README.md) |
+| 技能发现、MCP 连接与工具授权 | [能力库接口](backend/api.md#13-能力库技能与-mcp) · [工程与工作台](guides/workbench.md#63-能力库) | [Skill](../packages/skill/README.md) · [Skill 文件系统](../packages/skill-filesystem/README.md) · [Tool Skill](../packages/tool-skill/README.md) · [MCP Client](../packages/mcp-client/README.md) · [MCP Manager](../packages/mcp-manager/README.md) |
 | 落盘和可观测性 | [SQLite 存储](../packages/dao/README.md) | [日志与脱敏](../packages/log/README.md) |
 
 ## 4. 内置工作流

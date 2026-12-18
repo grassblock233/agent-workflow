@@ -19,3 +19,5 @@ export {
 export { toolLibrary, promptPreview } from './tool-library';
 export { builtins, item, resolveModel, type CatalogKey } from './catalog';
 export { agentTask, type AgentTask } from './agent-helpers';
+
+export type { CapabilityContext, CapabilityHost, CapabilityPreparation, CapabilityPrepareContext } from './capabilities';

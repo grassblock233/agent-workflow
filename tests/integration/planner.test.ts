@@ -131,9 +131,9 @@ test('存在未回答的计划问题时 finalize_plan 被拒绝', async () => {
   const { importDesign } = await import('@weave/workflow-modules/shared');
   const design = importDesign('标题', '正文', ['条件']);
   const task = taskData('保存');
-  const draft = { serial: 1, tasks: [task] };
+  const draft: any = { serial: 1, tasks: [task] };
   const inv = { status: 'running', commits: {}, requests: [] } as any;
-  const state = {
+  const state: any = {
     id: 'p',
     version: 1,
     draft,
@@ -151,7 +151,7 @@ test('存在未回答的计划问题时 finalize_plan 被拒绝', async () => {
 test('计划的验证方式必须逐条覆盖任务的验收条件', () => {
   const design = importDesign('标题', '正文', ['条件一', '条件二']);
   const task = { ...taskData('实现', [], ['AC-1', 'AC-2']), id: 'T1' };
-  const plan = {
+  const plan: any = {
     id: 'p',
     version: 1,
     design: { id: design.id, version: 1 },

@@ -20,8 +20,11 @@
 | `stream.gap` | 清空不完整片段，提示查看报告，保留持久事件游标 |
 | `workspace.policy` | 重新读取运行快照，刷新有效权限 |
 | `artifact.changed`、`delivery.changed` | 分别更新导出状态、受审文件和分支状态 |
+| 运行轨迹 `skill.loaded`、`skill.resource.read`、`mcp.*` | 节点详情与日志按脱敏摘要刷新，不携带完整正文或参数 |
 
 工程路由记录当前运行 ID。讨论区按运行保存阅读位置，查看工具记录时按工程、运行、节点和调用筛选轨迹。
+
+能力库订阅 `GET /projects/:id/capability-events` 获取 `skills.changed`、`mcp.status`、`mcp.tools.changed` 与 `mcp.operation`，只携带资源标识、修订值、状态或操作标识；订阅后重新读取技能目录、服务列表和操作结果，忽略已处理版本，断线后重新订阅。MCP 的测试、启用、停用、重启和刷新返回操作标识，页面按操作回执更新状态，不把 202 当作业务调用成功。
 
 ## 4. 待办、审批和恢复
 

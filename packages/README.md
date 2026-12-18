@@ -13,6 +13,7 @@
 | 图与业务流程 | [workflow](workflow/README.md) 判断依赖、调度节点和子图，[workflow-modules](workflow-modules/README.md) 管理讨论、任务计划、工作树和审查 |
 | 节点执行与宿主 | [runtime](runtime/README.md) 注册并执行节点处理器，提供 Agent 调用宿主、成员、记忆、图编辑与运行投影 |
 | Agent 与模型 | [agent-node](agent-node/README.md) 推进单个实例的调用，[system-prompt](system-prompt/README.md) 组装系统消息，[context](context/README.md) 管理历史与预算，[llm-api](llm-api/README.md) 适配模型协议 |
+| 技能与 MCP | [skill](skill/README.md) 定义技能来源、候选与解析，[skill-filesystem](skill-filesystem/README.md) 扫描、解析、监听与受管写入，[tool-skill](tool-skill/README.md) 提供按实例绑定的加载与资源读取，[mcp-client](mcp-client/README.md) 封装双传输连接、目录与调用适配，[mcp-manager](mcp-manager/README.md) 管理版本化配置、凭据、连接用途与重连 |
 | 工具执行 | [tool](tool/README.md) 处理授权、批次和等待，[tool-file](tool-file/README.md) 读写文件，[tool-shell](tool-shell/README.md) 执行命令并管理进程 |
 | 用户与成员交互 | [tool-ask-user](tool-ask-user/README.md) 收集用户答复，[tool-agent-manage](tool-agent-manage/README.md) 提供由宿主按权限绑定的角色和成员管理操作 |
 | 存储与诊断 | [dao](dao/README.md) 在 SQLite 中保存运行状态与检查点，[log](log/README.md) 记录轨迹并脱敏 |

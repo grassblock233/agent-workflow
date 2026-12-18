@@ -34,12 +34,14 @@ import {
   allSlots,
   reviewedDelivery,
   getWorkspace,
+  definition,
   summary,
   type Config,
   type Job,
 } from '@weave/runtime/host';
 import { Events } from './events';
 import { install, business } from './templates';
+import { Capabilities } from './capabilities';
 import {
   LocalState,
   Projects,
@@ -74,7 +76,9 @@ import {
 } from './queries';
 import type {
   Catalog,
+  MissingDependency,
   ModelResource,
+  ProjectInfo,
   ProjectRunStart,
   ProviderTest,
   ProviderTestResult,
@@ -133,6 +137,7 @@ export class Service {
   readonly ext: Extensions;
   readonly local: LocalState;
   readonly projects: Projects;
+  readonly capabilities: Capabilities;
   private config: Config;
   private live = new Map<string, Session>();
   private pending = new Set<string>();
@@ -144,10 +149,20 @@ export class Service {
   private recoveryPendingMap = new Map<string, ProjectRecoveryPending>();
   private recoveredRuns = new Set<string>();
   private recoveryDocLeases: string[] = [];
+  private capabilitySubscribers = new Set<{ send(event: unknown): void; close(): void }>();
+  private capabilityRevision = 0;
   constructor(private options: Options = {}) {
     this.db = new Database(options.filename);
     this.local = new LocalState(options.stateDir);
     this.library = new Library(this.db, options.defaults, this.local);
+    this.capabilities = new Capabilities({
+      local: this.local,
+      workspace: (id) => this.library.current('workspaces', id).value,
+      templates: options.templates,
+      stateDir: options.stateDir,
+      log: options.log,
+      onChange: (event) => this.publishCapability(event),
+    });
     this.ext = options.extensions ?? (options.templates ? business : {});
     if (options.templates) install(this.db, options.templates);
     this.events = new Events(this.db, options.log);
@@ -171,6 +186,7 @@ export class Service {
       client: options.client,
       locks: new WriteCoordinator(),
       worktrees: options.worktrees,
+      capabilities: this.capabilities,
     };
     this.documents = new Documents(
       this.db,
@@ -546,6 +562,263 @@ export class Service {
   private permissiveRecords() {
     return Object.fromEntries(Object.keys(this.ext.records ?? {}).map((key) => [key, () => true] as const));
   }
+  async augmentProjectInfo(info: ProjectInfo) {
+    const missing: MissingDependency[] = [...info.missing];
+    const keys = new Set(missing.map((entry) => entry.kind + '|' + entry.id));
+    const add = (entry: MissingDependency) => {
+      const key = entry.kind + '|' + entry.id;
+      if (keys.has(key)) return;
+      keys.add(key);
+      missing.push(entry);
+    };
+    let skillList: Awaited<ReturnType<Capabilities['skills']>> | undefined;
+    for (const agent of info.agents) {
+      const definition = agent.value;
+      if (!definition.skills?.length && !definition.mcp?.length) continue;
+      for (const binding of definition.skills ?? []) {
+        if (!skillList) skillList = await this.capabilities.skills(info.id);
+        const item = skillList.items.find(
+          (entry) => entry.source === binding.source && entry.id === binding.id,
+        );
+        const ref = { source: binding.source, id: binding.id };
+        if (!item)
+          add({
+            kind: 'skill',
+            type: 'skill',
+            id: binding.source + '/' + binding.id,
+            roleId: agent.id,
+            ref,
+            required: binding.required === true,
+            reason: 'SKILL_NOT_FOUND',
+          });
+        else if (!item.enabled && binding.required === true)
+          add({
+            kind: 'skill',
+            type: 'skill',
+            id: binding.source + '/' + binding.id,
+            roleId: agent.id,
+            ref,
+            required: true,
+            reason: 'SKILL_DISABLED',
+          });
+        else if ((binding.mode === 'auto' || binding.mode === 'always') && !item.modelInvocable)
+          add({
+            kind: 'skill',
+            type: 'skill',
+            id: binding.source + '/' + binding.id,
+            roleId: agent.id,
+            ref,
+            required: binding.required === true,
+            reason: 'SKILL_NOT_MODEL_INVOCABLE',
+          });
+        else if (binding.mode === 'manual' && !item.userInvocable)
+          add({
+            kind: 'skill',
+            type: 'skill',
+            id: binding.source + '/' + binding.id,
+            roleId: agent.id,
+            ref,
+            required: binding.required === true,
+            reason: 'SKILL_NOT_USER_INVOCABLE',
+          });
+      }
+      for (const binding of definition.mcp ?? []) {
+        const workspace = this.library.current('workspaces', info.id).value;
+        const bound = workspace.mcpBindings?.[binding.serverId];
+        if (!bound) {
+          add({
+            kind: 'mcp',
+            type: 'mcp',
+            id: binding.serverId,
+            roleId: agent.id,
+            ref: { serverId: binding.serverId },
+            required: binding.required === true,
+            reason: 'MCP_SERVER_NOT_BOUND',
+          });
+          continue;
+        }
+        const config = this.capabilities.mcpConfig(bound.connectionId);
+        if (!config) {
+          add({
+            kind: 'mcp',
+            type: 'mcp',
+            id: binding.serverId,
+            roleId: agent.id,
+            ref: { serverId: binding.serverId },
+            required: binding.required === true,
+            reason: 'MCP_SERVER_NOT_FOUND',
+          });
+          continue;
+        }
+        if (!config.enabled) {
+          add({
+            kind: 'mcp',
+            type: 'mcp',
+            id: binding.serverId,
+            roleId: agent.id,
+            ref: { serverId: binding.serverId },
+            required: binding.required === true,
+            reason: 'MCP_DISABLED',
+          });
+        }
+        const catalog = this.capabilities.mcpCatalog(bound.connectionId)?.catalog;
+        for (const tool of binding.tools) {
+          const exists = catalog?.tools.some((entry) => entry.rawName === tool);
+          const grant = workspace.mcpGrants?.[binding.serverId]?.[tool] ?? 'deny';
+          if (!exists || grant === 'deny')
+            add({
+              kind: 'mcpTool',
+              type: 'mcpTool',
+              id: binding.serverId + '/' + tool,
+              roleId: agent.id,
+              ref: { serverId: binding.serverId, tool },
+              required: binding.required === true,
+              reason: !exists ? 'MCP_TOOL_NOT_FOUND' : 'MCP_FORBIDDEN',
+            });
+        }
+        const refs = this.capabilityCredentialRefs(config.transport);
+        for (const ref of refs) {
+          if (this.capabilities.mcpCredentials().some((entry) => entry.ref === ref && entry.configured))
+            continue;
+          add({
+            kind: 'credential',
+            type: 'capability',
+            id: 'mcp:' + ref,
+            roleId: agent.id,
+            ref: { serverId: binding.serverId },
+            required: binding.required === true,
+            reason: 'MCP_CREDENTIALS_MISSING',
+          });
+        }
+      }
+    }
+    return { ...info, missing };
+  }
+  private capabilityCredentialRefs(transport: unknown) {
+    const value = transport as { env?: Record<string, string>; headers?: Record<string, string> };
+    const fields =
+      value?.env && typeof value.env === 'object'
+        ? Object.values(value.env)
+        : value?.headers && typeof value.headers === 'object'
+          ? Object.values(value.headers)
+          : [];
+    const refs = new Set<string>();
+    for (const field of fields)
+      if (typeof field === 'string')
+        for (const match of field.matchAll(/\$\{credential:([A-Za-z0-9][A-Za-z0-9._-]{0,63})\}/g))
+          refs.add(match[1]!);
+    return [...refs];
+  }
+  publishCapability(event: { type: string; workspaceId?: string; connectionId?: string }) {
+    this.capabilityRevision++;
+    const record = { ...event, revision: this.capabilityRevision };
+    for (const subscriber of [...this.capabilitySubscribers]) {
+      try {
+        subscriber.send(record);
+      } catch {
+        subscriber.close();
+      }
+    }
+  }
+  listenCapabilities(onEvent: (event: unknown) => void, onClose: () => void) {
+    const subscription = {
+      send: onEvent,
+      close: () => {
+        if (!this.capabilitySubscribers.delete(subscription)) return;
+        try {
+          onClose();
+        } catch {
+          // Closing a client connection must not break other subscribers.
+        }
+      },
+    };
+    this.capabilitySubscribers.add(subscription);
+    return () => void this.capabilitySubscribers.delete(subscription);
+  }
+  async skillReferences(projectId: string, source: string, id: string) {
+    const catalog = this.projects.catalog(projectId);
+    const roleVersions: { agentId: string; version: number; name: string }[] = [];
+    for (const row of catalog['agent-templates']) {
+      if (row.value.skills?.some((entry) => entry.source === source && entry.id === id))
+        roleVersions.push({ agentId: row.id, version: row.version, name: row.value.name });
+    }
+    const nodes: { workflowId: string; nodeId: string; template?: string; version?: number }[] = [];
+    for (const workflow of catalog.projectWorkflows ?? []) {
+      const visit = (graph: Graph | undefined) => {
+        if (!graph || !Array.isArray(graph.nodes)) return;
+        for (const node of graph.nodes) {
+          if (node?.type === 'subgraph' && node.config?.graph) visit(node.config.graph as Graph);
+          if (node?.type === 'agent' && typeof node.config?.template === 'string') {
+            if (roleVersions.some((role) => role.agentId === node.config?.template))
+              nodes.push({
+                workflowId: workflow.id,
+                nodeId: node.id,
+                template: String(node.config.template),
+                version:
+                  node.config?.version != null && Number.isSafeInteger(Number(node.config.version))
+                    ? Number(node.config.version)
+                    : undefined,
+              });
+          }
+          if (
+            node?.type === 'agent' &&
+            node.config?.definition &&
+            typeof node.config.definition === 'object' &&
+            (node.config.definition as AgentDefinition).skills?.some(
+              (entry) => entry.source === source && entry.id === id,
+            )
+          )
+            nodes.push({ workflowId: workflow.id, nodeId: node.id });
+        }
+      };
+      visit(workflow.value?.graph);
+    }
+    let activeRuns = 0;
+    for (const row of this.db.runs<Summary>()) {
+      if (terminal(row.status)) continue;
+      try {
+        const job = this.load(row.id);
+        if (
+          Object.values(job.agents).some((agent) =>
+            agent.definition.skills?.some((entry) => entry.source === source && entry.id === id),
+          )
+        )
+          activeRuns++;
+      } catch {
+        // Unreadable checkpoints are counted only when their run snapshot proves usage.
+      }
+    }
+    return { source, id, scope: 'current-project', roleVersions, nodes, activeRuns };
+  }
+  private validateSkillSelections(job: Job, graph: Graph) {
+    const selections = job.capabilities?.skillSelections as
+      | { nodeId: string; source: string; id: string }[]
+      | undefined;
+    if (!selections?.length) return;
+    const seen = new Set<string>();
+    for (const selection of selections) {
+      if (
+        !selection ||
+        typeof selection.nodeId !== 'string' ||
+        typeof selection.source !== 'string' ||
+        typeof selection.id !== 'string' ||
+        !selection.nodeId.trim() ||
+        !selection.source.trim() ||
+        !selection.id.trim()
+      )
+        throw Error('INVALID_SELECTION');
+      const key = selection.nodeId + '\u0000' + selection.source + '/' + selection.id;
+      if (seen.has(key)) throw Error('INVALID_SELECTION');
+      seen.add(key);
+      const node = graph.nodes.find((entry) => entry.id === selection.nodeId);
+      if (!node || node.type !== 'agent') throw Error('INVALID_SELECTION');
+      const def = node.config.template
+        ? definition(job.catalog, node.config)
+        : (node.config.definition as AgentDefinition | undefined);
+      if (!def?.skills?.some((item) => item.source === selection.source && item.id === selection.id))
+        throw Error('INVALID_SELECTION');
+    }
+  }
   start(
     input: Start,
     explicit?: Catalog,
@@ -570,6 +843,7 @@ export class Service {
         pinRoles: (catalog, graph, protect) => this.library.pinRoles(catalog, graph, protect),
         format,
       });
+      this.validateSkillSelections(job, graph);
       const session = this.build(job);
       session.rt.current();
       const inputs = resolveStartInputs(input, prepared, graph, job, {
@@ -606,6 +880,7 @@ export class Service {
           workspaceId: projectId,
           inputs: input.inputs ?? {},
           title: input.title,
+          ...(input.skillSelections ? { skillSelections: input.skillSelections } : {}),
           ...(handoff ? { handoff } : {}),
         },
         catalog,
@@ -759,11 +1034,102 @@ export class Service {
       client: this.options.client,
     });
   }
-  previewPrompt(projectId: string, input: PromptPreviewRequest) {
-    return buildPromptPreview(projectId, input, {
+  async previewPrompt(projectId: string, input: PromptPreviewRequest) {
+    const preview = buildPromptPreview(projectId, input, {
       catalog: (id) => this.projects.catalog(id),
       defaultModelId: (id) => this.projects.manifest(id).defaultModelId,
     });
+    const definition = input?.definition as AgentDefinition | undefined;
+    if (!definition || Array.isArray(definition) || typeof definition !== 'object') return preview;
+    const catalog = this.projects.catalog(projectId);
+    const workspace = catalog.workspaces.find((row) => row.id === projectId)?.value;
+    const warnings = preview.warnings;
+    const initial = new Set(preview.tools.map((tool) => tool.name));
+    let skillCatalog: unknown = { items: [], complete: true, diagnostics: [], revision: '' };
+    if (definition.skills?.length) {
+      const listed = await this.capabilities.skills(projectId);
+      skillCatalog = listed;
+      const byKey = new Map(
+        listed.items.map((item) => [item.source + '/' + item.id, item]),
+      );
+      for (const binding of definition.skills) {
+        const item = byKey.get(binding.source + '/' + binding.id);
+        if (!item) {
+          warnings.push('技能缺失：' + binding.source + '/' + binding.id);
+          continue;
+        }
+        if (!item.enabled) warnings.push('技能已禁用：' + binding.id);
+        if (binding.mode === 'auto' && item.modelInvocable) initial.add('skill');
+      }
+    }
+    const mcpCatalog: { serverId: string; connectionId?: string; enabled: boolean; tools: unknown[]; diagnostics: string[] }[] = [];
+    for (const binding of definition.mcp ?? []) {
+      const bound = workspace?.mcpBindings?.[binding.serverId];
+      const config = bound ? this.capabilities.mcpConfig(bound.connectionId) : undefined;
+      const cached = bound ? this.capabilities.mcpCatalog(bound.connectionId) : undefined;
+      const diagnostics: string[] = [];
+      if (!bound) diagnostics.push('服务未在工程中绑定');
+      if (bound && !config) diagnostics.push('本机缺少服务配置');
+      if (config && !config.enabled) diagnostics.push('服务已停用');
+      if (bound && config) {
+        const catalogTools = cached?.catalog.tools ?? [];
+        const loading = binding.loading ?? (config.toolLoading === 'on-demand' ? 'on-demand' : 'direct');
+        const tools = binding.tools.map((rawName) => {
+          const tool = catalogTools.find((entry) => entry.rawName === rawName);
+          const grant = workspace?.mcpGrants?.[binding.serverId]?.[rawName] ?? 'deny';
+          if (!tool) diagnostics.push('工具不在最新目录：' + rawName);
+          if (grant === 'deny') diagnostics.push('工具未授权：' + rawName);
+          return {
+            rawName,
+            publicName: `mcp__${binding.serverId}__${rawName}`,
+            available: !!tool,
+            loading,
+            grant,
+            selected: true,
+          };
+        });
+        for (const tool of tools)
+          if (tool.available && tool.grant !== 'deny' && loading === 'direct')
+            initial.add(tool.publicName);
+        if (tools.some((tool) => tool.available && tool.grant !== 'deny' && loading === 'on-demand'))
+          initial.add(`mcp__${binding.serverId}__load_tools`);
+        mcpCatalog.push({
+          serverId: binding.serverId,
+          connectionId: bound.connectionId,
+          enabled: !!config?.enabled,
+          tools,
+          diagnostics,
+        });
+      } else {
+        mcpCatalog.push({
+          serverId: binding.serverId,
+          ...(bound ? { connectionId: bound.connectionId } : {}),
+          enabled: false,
+          tools: binding.tools.map((rawName) => ({
+            rawName,
+            publicName: `mcp__${binding.serverId}__${rawName}`,
+            available: false,
+            selected: true,
+          })),
+          diagnostics,
+        });
+      }
+      for (const diagnostic of diagnostics) warnings.push(binding.serverId + '：' + diagnostic);
+    }
+    if (warnings.some((warning) => warning.includes('技能缺失') || warning.includes('未授权')))
+      warnings.push('运行前请补齐必需的能力依赖。');
+    const revision =
+      (skillCatalog as { revision?: string }).revision ?? '';
+    return {
+      ...preview,
+      skillCatalog,
+      mcpCatalog,
+      initialTools: [...initial],
+      catalogRevision: revision,
+      estimatedInput: Math.ceil(
+        (preview.system.length + JSON.stringify(preview.tools).length + preview.environment.join('').length) / 4,
+      ),
+    };
   }
   private schedule(id: string) {
     if (this.stopping) return;
@@ -984,6 +1350,9 @@ export class Service {
     for (const handle of this.runLeases.values()) this.projects.releaseLease(handle);
     this.runLeases.clear();
     this.projects.closeAllLeases();
+    for (const subscriber of [...this.capabilitySubscribers]) subscriber.close();
+    this.capabilitySubscribers.clear();
+    await this.capabilities.close();
     this.db.close();
   }
 }

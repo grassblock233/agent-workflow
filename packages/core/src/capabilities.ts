@@ -1,0 +1,1196 @@
+import { homedir } from 'node:os';
+import { dirname, isAbsolute, join, resolve } from 'node:path';
+import { promises as fs } from 'node:fs';
+import type { AgentDefinition, Instance, Invocation } from '@weave/agent-node';
+import type { Workspace } from '@weave/contracts';
+import { fail, implement, ok, schema, type Call, type Policy, type Tool, type ToolContext } from '@weave/tool';
+import {
+  isWritableSource,
+  skillKey,
+  type SkillCandidate,
+  type SkillCatalog,
+  type SkillDefinition,
+  type SkillDiagnostic,
+  type SkillMeta,
+  type SkillProviderObservation,
+  type SkillSource,
+} from '@weave/skill';
+import {
+  createFilesystemProvider,
+  createManagedWriter,
+  type FilesystemRoot,
+  type FilesystemSkillProvider,
+  type ManagedSkillWriter,
+} from '@weave/skill-filesystem';
+import {
+  createSkillTools,
+  type BoundSkill,
+  type SkillToolScope,
+} from '@weave/tool-skill';
+import { McpManager, targetFingerprint } from '@weave/mcp-manager';
+import {
+  publicToolName,
+  type McpCallResult,
+  type McpToolCatalog,
+  type McpToolDescriptor,
+} from '@weave/mcp-client';
+import type { LocalState } from '@weave/projects';
+import type {
+  CapabilityContext,
+  CapabilityHost,
+  CapabilityPreparation,
+  CapabilityPrepareContext,
+} from '@weave/runtime';
+
+export type SkillRootEntry = { alias: string; path: string };
+export type SkillRootConfig = { version: number; roots: SkillRootEntry[] };
+
+type StoredSkill = {
+  source: SkillSource;
+  id: string;
+  mode: 'auto' | 'always' | 'manual';
+  required: boolean;
+  selected: boolean;
+  skillKey: string;
+  meta: SkillMeta;
+  digest: string;
+  content: string;
+  files: { path: string; bytes: number; digest: string; binary?: boolean }[];
+  resources: { path: string; bytes: number; digest: string; binary?: boolean }[];
+  texts: Record<string, string>;
+  skillRevision?: string;
+};
+type StoredSkillState = {
+  bound: StoredSkill[];
+  loaded: string[];
+  diagnostics: SkillDiagnostic[];
+  catalogRevision?: string;
+  modelTools: boolean;
+};
+type StoredMcpTool = {
+  rawName: string;
+  publicName: string;
+  description: string;
+  inputSchema: Record<string, unknown>;
+  digest: string;
+  loading: 'direct' | 'on-demand';
+  required: boolean;
+  loaded: boolean;
+  grantBaseline: Policy;
+};
+type StoredMcpState = {
+  serverId: string;
+  connectionId: string;
+  targetDigest: string;
+  catalogRevision?: string;
+  configVersion?: number;
+  tools: StoredMcpTool[];
+  diagnostics: SkillDiagnostic[];
+};
+type StoredCapabilities = {
+  version: 1;
+  skills?: StoredSkillState;
+  mcp?: StoredMcpState[];
+};
+
+const policyRank: Record<Policy, number> = { allow: 0, ask: 1, deny: 2 };
+export const stricterPolicy = (a: Policy, b: Policy): Policy =>
+  policyRank[a] >= policyRank[b] ? a : b;
+
+type ProviderState = {
+  workspacePath: string;
+  rootsVersion: number;
+  provider: FilesystemSkillProvider;
+  writer: ManagedSkillWriter;
+};
+
+export type CapabilitiesOptions = {
+  local: LocalState;
+  workspace: (workspaceId: string) => Workspace;
+  templates?: string;
+  stateDir?: string;
+  log?: (event: string, fields: Record<string, string | number>) => void;
+  onChange?: (event: { type: string; workspaceId?: string; connectionId?: string }) => void;
+  skillReferences?: (workspaceId: string, source: string, id: string) => number;
+};
+
+export class Capabilities implements CapabilityHost {
+  readonly mcp: McpManager;
+  private readonly providers = new Map<string, ProviderState>();
+  private readonly writers = new Map<string, ManagedSkillWriter>();
+  private readonly leases = new Map<string, import('@weave/mcp-manager').McpLease>();
+  private rootConfig: SkillRootConfig;
+  private readonly options: CapabilitiesOptions;
+  private readonly operations = new Map<
+    string,
+    { operationId: string; status: 'running' | 'completed' | 'failed'; result?: unknown; error?: { code: string; message: string }; cleanup?: unknown }
+  >();
+  private operationSeq = 0;
+
+  constructor(options: CapabilitiesOptions) {
+    this.options = options;
+    this.rootConfig = this.readRoots();
+    this.mcp = new McpManager({
+      credentialResolver: (ref) => options.local.credential('mcp:' + ref),
+      stableResetMs: 60_000,
+      onEvent: (event) => {
+        if (event.type === 'catalog') options.onChange?.({ type: 'mcp.tools.changed', connectionId: event.connectionId });
+        else options.onChange?.({ type: 'mcp.status', connectionId: event.connectionId });
+      },
+    });
+    const saved = options.local.read<unknown[]>('mcp-servers', []);
+    if (Array.isArray(saved)) this.mcp.hydrate(saved);
+  }
+
+  async close() {
+    for (const lease of this.leases.values()) await lease.release().catch(() => undefined);
+    this.leases.clear();
+    for (const state of this.providers.values()) await state.provider.dispose().catch(() => undefined);
+    this.providers.clear();
+    await this.mcp.dispose().catch(() => undefined);
+  }
+
+  // ---------------------------------------------------------------------------
+  // Skill roots and filesystem providers
+  // ---------------------------------------------------------------------------
+
+  private readRoots(): SkillRootConfig {
+    const stored = this.options.local.read<SkillRootConfig>('skill-roots', { version: 1, roots: [] });
+    if (
+      !stored ||
+      typeof stored.version !== 'number' ||
+      !Array.isArray(stored.roots) ||
+      stored.roots.some(
+        (entry) =>
+          !entry ||
+          typeof entry.alias !== 'string' ||
+          typeof entry.path !== 'string' ||
+          !/^[A-Za-z0-9][A-Za-z0-9._-]{0,31}$/.test(entry.alias) ||
+          !isAbsolute(entry.path),
+      )
+    )
+      return { version: 1, roots: [] };
+    return { version: stored.version, roots: stored.roots.map((entry) => ({ ...entry })) };
+  }
+
+  skillRoots(): SkillRootConfig {
+    return { version: this.rootConfig.version, roots: this.rootConfig.roots.map((entry) => ({ ...entry })) };
+  }
+
+  setSkillRoots(expectedVersion: unknown, roots: unknown): SkillRootConfig {
+    if (expectedVersion !== this.rootConfig.version) throw Error('VERSION_CONFLICT');
+    if (!Array.isArray(roots)) throw Error('INVALID_SKILL_ROOTS');
+    const seen = new Set<string>();
+    const entries: SkillRootEntry[] = [];
+    for (const raw of roots) {
+      if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw Error('INVALID_SKILL_ROOTS');
+      const { alias, path } = raw as { alias?: unknown; path?: unknown };
+      if (
+        typeof alias !== 'string' ||
+        !/^[A-Za-z0-9][A-Za-z0-9._-]{0,31}$/.test(alias) ||
+        seen.has(alias) ||
+        typeof path !== 'string' ||
+        !path.trim() ||
+        !isAbsolute(path)
+      )
+        throw Error('INVALID_SKILL_ROOTS');
+      seen.add(alias);
+      entries.push({ alias, path });
+    }
+    this.rootConfig = { version: this.rootConfig.version + 1, roots: entries };
+    this.options.local.write('skill-roots', this.rootConfig);
+    this.providers.clear();
+    this.writers.clear();
+    this.options.onChange?.({ type: 'skills.changed' });
+    return this.skillRoots();
+  }
+
+  private rootsFor(workspace: Workspace): FilesystemRoot[] {
+    const roots: FilesystemRoot[] = [
+      { source: 'project', path: join(workspace.path, '.weave', 'skills'), optional: true },
+      { source: 'project-agents', path: join(workspace.path, '.agents', 'skills'), optional: true },
+      ...this.rootConfig.roots.map((entry, index) => ({
+        source: (`custom:${entry.alias}` as SkillSource),
+        path: entry.path,
+        order: index,
+      })),
+    ];
+    if (this.options.stateDir)
+      roots.push({ source: 'local', path: join(this.options.stateDir, 'skills'), optional: true });
+    roots.push({ source: 'user-agents', path: join(homedir(), '.agents', 'skills'), optional: true });
+    if (this.options.templates)
+      roots.push({ source: 'builtin', path: join(this.options.templates, 'skills'), optional: true });
+    return roots;
+  }
+
+  private providerState(workspaceId: string): ProviderState {
+    const workspace = this.options.workspace(workspaceId);
+    const cached = this.providers.get(workspaceId);
+    if (cached && cached.workspacePath === workspace.path && cached.rootsVersion === this.rootConfig.version)
+      return cached;
+    if (cached) void cached.provider.dispose().catch(() => undefined);
+    const roots = this.rootsFor(workspace);
+    const provider = createFilesystemProvider({ roots, watch: false });
+    const writer = createManagedWriter({
+      roots,
+      onChange: () => {
+        void provider.refresh();
+        this.options.onChange?.({ type: 'skills.changed', workspaceId });
+      },
+    });
+    const state = { workspacePath: workspace.path, rootsVersion: this.rootConfig.version, provider, writer };
+    this.providers.set(workspaceId, state);
+    return state;
+  }
+
+  private async observation(workspaceId: string, refresh = false): Promise<{
+    catalog: SkillCatalog;
+    provider: FilesystemSkillProvider;
+    workspace: Workspace;
+  }> {
+    const workspace = this.options.workspace(workspaceId);
+    const state = this.providerState(workspaceId);
+    if (refresh) await state.provider.refresh();
+    const { SkillRegistry } = await import('@weave/skill');
+    const catalog = await new SkillRegistry([state.provider]).list();
+    return { catalog, provider: state.provider, workspace };
+  }
+
+  async skills(workspaceId: string, refresh = false) {
+    const { catalog, workspace } = await this.observation(workspaceId, refresh);
+    const disabled = new Set((workspace.disabledSkills ?? []).map((entry) => entry.source + '/' + entry.id));
+    const items = catalog.items.map((item) => {
+      const candidate = item.candidate;
+      return {
+        skillKey: candidate.skillKey,
+        id: candidate.id,
+        source: candidate.source,
+        description: candidate.meta.description,
+        modelInvocable: candidate.meta.modelInvocable,
+        userInvocable: candidate.meta.userInvocable,
+        enabled: !disabled.has(candidate.source + '/' + candidate.id),
+        writable: isWritableSource(candidate.source),
+        digest: candidate.digest,
+        references: this.options.skillReferences?.(workspaceId, candidate.source, candidate.id) ?? 0,
+        alternatives: item.alternatives.map((alternative) => ({
+          source: alternative.source,
+          id: alternative.id,
+          skillKey: alternative.skillKey,
+        })),
+      };
+    });
+    return {
+      revision: catalog.revision,
+      complete: catalog.complete,
+      items,
+      diagnostics: catalog.diagnostics,
+    };
+  }
+
+  async resolveSkill(workspaceId: string, keyOrRef: string | { source?: string; id: string }) {
+    const state = this.providerState(workspaceId);
+    const { SkillRegistry } = await import('@weave/skill');
+    const registry = new SkillRegistry([state.provider]);
+    const resolution = await registry.resolve(
+      typeof keyOrRef === 'string' ? keyOrRef : { ...keyOrRef, source: keyOrRef.source as SkillSource },
+    );
+    if (!resolution.ok) {
+      const code = resolution.diagnostics[0]?.code ?? 'SKILL_NOT_FOUND';
+      throw Error(code);
+    }
+    return { resolution, provider: state.provider, workspace: this.options.workspace(workspaceId) };
+  }
+
+  async skill(workspaceId: string, key: string) {
+    const { resolution, workspace } = await this.resolveSkill(workspaceId, key);
+    const skill = resolution.skill;
+    const disabled = (workspace.disabledSkills ?? []).some(
+      (entry) => entry.source === skill.source && entry.id === skill.id,
+    );
+    return {
+      skillKey: skill.skillKey,
+      id: skill.id,
+      source: skill.source,
+      description: skill.meta.description,
+      modelInvocable: skill.meta.modelInvocable,
+      userInvocable: skill.meta.userInvocable,
+      enabled: !disabled,
+      writable: isWritableSource(skill.source),
+      digest: skill.digest,
+      files: skill.files,
+      content: skill.content,
+      meta: skill.meta,
+    };
+  }
+
+  async skillFile(workspaceId: string, key: string, path: string) {
+    const { resolution, provider } = await this.resolveSkill(workspaceId, key);
+    const skill = resolution.skill;
+    if (path === 'SKILL.md' || path === '')
+      return { path: 'SKILL.md', text: skill.content, bytes: Buffer.byteLength(skill.content), binary: false };
+    if (!skill.resources.some((entry) => entry.path === path)) throw Error('SKILL_RESOURCE_NOT_FOUND');
+    const read = await provider.readResource(skill, path);
+    if (!read || read.binary) throw Error('SKILL_RESOURCE_UNSUPPORTED');
+    return { path, text: read.text, bytes: read.bytes, binary: false };
+  }
+
+  async createSkill(workspaceId: string, input: { source: string; id: string; content: string }) {
+    const state = this.providerState(workspaceId);
+    const result = await state.writer.create({
+      source: input.source as SkillSource,
+      id: input.id,
+      content: input.content,
+    });
+    return { ...(await this.skill(workspaceId, skillKey(result.source, result.id))) };
+  }
+
+  async editSkill(workspaceId: string, key: string, input: { content: string; expectedDigest: string }) {
+    const { resolution } = await this.resolveSkill(workspaceId, key);
+    const state = this.providerState(workspaceId);
+    const result = await state.writer.edit({
+      source: resolution.skill.source,
+      id: resolution.skill.id,
+      content: input.content,
+      expectedDigest: input.expectedDigest,
+    });
+    return { ...(await this.skill(workspaceId, skillKey(result.source, result.id))) };
+  }
+
+  async deleteSkill(workspaceId: string, key: string, expectedDigest: string) {
+    const { resolution, workspace } = await this.resolveSkill(workspaceId, key);
+    const skill = resolution.skill;
+    if (!isWritableSource(skill.source)) throw Error('SKILL_SOURCE_READONLY');
+    if (skill.digest !== expectedDigest) throw Error('DIGEST_CHANGED');
+    const state = this.providerState(workspaceId);
+    const roots = this.rootsFor(workspace);
+    const root = roots.find((entry) => entry.source === skill.source);
+    if (!root) throw Error('SKILL_SOURCE_MISSING');
+    const rootPath = resolve(root.path);
+    const target = skill.path ? resolve(skill.path) : undefined;
+    if (!target || !(target === rootPath || target.startsWith(rootPath + '/'))) throw Error('SKILL_PATH_DENIED');
+    if (target.endsWith('SKILL.md')) await fs.rm(resolve(target, '..'), { recursive: true, force: false });
+    else await fs.unlink(target);
+    await state.provider.refresh();
+    this.options.onChange?.({ type: 'skills.changed', workspaceId });
+    return { removed: true };
+  }
+
+  async importPreview(
+    workspaceId: string,
+    input: { path?: string; fromSkillKey?: string; targetSource: string; targetId?: string },
+  ) {
+    const state = this.providerState(workspaceId);
+    let path = input.path;
+    if (!path && input.fromSkillKey) {
+      const { resolution } = await this.resolveSkill(workspaceId, input.fromSkillKey);
+      const source = resolution.skill.path;
+      if (!source) throw Error('SKILL_SOURCE_MISSING');
+      path = source.endsWith('SKILL.md') ? dirname(source) : source;
+    }
+    if (!path) throw Error('INVALID_IMPORT_SOURCE');
+    const preview = await state.writer.previewImport({
+      path,
+      targetSource: input.targetSource as SkillSource,
+      ...(input.targetId ? { targetId: input.targetId } : {}),
+    });
+    return {
+      previewId: preview.previewId,
+      target: preview.target,
+      digest: preview.digest,
+      files: preview.files,
+      bytes: preview.bytes,
+      issues: preview.issues,
+    };
+  }
+
+  async importConfirm(workspaceId: string, input: { previewId: string; expectedDigest: string }) {
+    const state = this.providerState(workspaceId);
+    const result = await state.writer.confirmImport(input);
+    return { ...(await this.skill(workspaceId, skillKey(result.source, result.id))) };
+  }
+
+  // ---------------------------------------------------------------------------
+  // MCP configuration, credentials and status
+  // ---------------------------------------------------------------------------
+
+  private saveMcp() {
+    this.options.local.write('mcp-servers', this.mcp.configs());
+  }
+
+  mcpServers() {
+    return this.mcp.status();
+  }
+
+  mcpConfig(connectionId: string) {
+    return this.mcp.config(connectionId);
+  }
+
+  mcpFingerprint(connectionId: string) {
+    const config = this.mcp.config(connectionId);
+    return config ? targetFingerprint(config) : undefined;
+  }
+
+  async applyMcp(input: unknown, expectedVersion?: unknown) {
+    const result = await this.mcp.apply(input, {
+      ...(expectedVersion === undefined ? {} : { expectedVersion: Number(expectedVersion) }),
+    });
+    this.saveMcp();
+    return result;
+  }
+
+  async removeMcp(connectionId: string, expectedVersion?: unknown) {
+    await this.mcp.remove(connectionId, {
+      ...(expectedVersion === undefined ? {} : { expectedVersion: Number(expectedVersion) }),
+    });
+    this.saveMcp();
+  }
+
+  async enableMcp(connectionId: string, expectedVersion?: unknown) {
+    const config = this.mcp.config(connectionId);
+    if (!config) throw Error('MCP_SERVER_NOT_FOUND');
+    const { version: _version, ...value } = config;
+    const result = await this.mcp.apply(
+      { ...value, enabled: true },
+      expectedVersion === undefined ? {} : { expectedVersion: Number(expectedVersion) },
+    );
+    this.saveMcp();
+    return result;
+  }
+
+  async disableMcp(connectionId: string, expectedVersion?: unknown) {
+    const config = this.mcp.config(connectionId);
+    if (!config) throw Error('MCP_SERVER_NOT_FOUND');
+    const { version: _version, ...value } = config;
+    const result = await this.mcp.apply(
+      { ...value, enabled: false },
+      expectedVersion === undefined ? {} : { expectedVersion: Number(expectedVersion) },
+    );
+    this.saveMcp();
+    return result;
+  }
+
+  async restartMcp(connectionId: string) {
+    return this.mcp.restart(connectionId);
+  }
+
+  async refreshMcp(connectionId: string) {
+    const catalog = await this.mcp.refresh(connectionId);
+    this.saveMcp();
+    return catalog;
+  }
+
+  async probeMcp(input: unknown, options: { signal?: AbortSignal; timeoutMs?: number } = {}) {
+    return this.mcp.probe(input, options);
+  }
+
+  startOperation(kind: string, run: () => Promise<unknown>) {
+    const operationId = kind + '-' + ++this.operationSeq;
+    const record: {
+      operationId: string;
+      status: 'running' | 'completed' | 'failed';
+      result?: unknown;
+      error?: { code: string; message: string };
+    } = { operationId, status: 'running' };
+    this.operations.set(operationId, record);
+    void (async () => {
+      try {
+        record.result = await run();
+        record.status = 'completed';
+      } catch (error) {
+        record.status = 'failed';
+        record.error = {
+          code: (error as { code?: string }).code ?? 'INVALID_REQUEST',
+          message: error instanceof Error ? error.message : String(error),
+        };
+      }
+      this.options.onChange?.({ type: 'mcp.operation' });
+    })();
+    return { operationId, status: 'running' as const };
+  }
+
+  operation(operationId: string) {
+    return this.operations.get(operationId);
+  }
+
+  mcpCatalog(connectionId: string) {
+    return this.mcp.catalog(connectionId);
+  }
+
+  mcpCredentials() {
+    const meta = this.options.local.read<Record<string, { version: number }>>('mcp-credentials', {});
+    const keys = this.options.local
+      .credentialKeys()
+      .filter((key) => key.startsWith('mcp:'))
+      .map((key) => key.slice(4));
+    const refs = new Set([...keys, ...Object.keys(meta)]);
+    return [...refs]
+      .sort()
+      .map((ref) => ({
+        ref,
+        configured: !!this.options.local.credential('mcp:' + ref),
+        version: meta[ref]?.version ?? 1,
+      }));
+  }
+
+  setMcpCredential(ref: string, secret: unknown, expectedVersion?: unknown) {
+    if (typeof ref !== 'string' || !/^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/.test(ref)) throw Error('INVALID_CREDENTIAL_REF');
+    if (typeof secret !== 'string' || !secret) throw Error('INVALID_CREDENTIAL');
+    const meta = this.options.local.read<Record<string, { version: number }>>('mcp-credentials', {});
+    const current = meta[ref]?.version ?? 0;
+    if (expectedVersion !== undefined && Number(expectedVersion) !== current) throw Error('VERSION_CONFLICT');
+    this.options.local.setCredential('mcp:' + ref, secret);
+    meta[ref] = { version: current + 1 };
+    this.options.local.write('mcp-credentials', meta);
+    void this.mcp.credentialsChanged(ref);
+    return { ref, configured: true, version: current + 1 };
+  }
+
+  deleteMcpCredential(ref: string, expectedVersion?: unknown) {
+    const meta = this.options.local.read<Record<string, { version: number }>>('mcp-credentials', {});
+    const current = meta[ref]?.version ?? 0;
+    if (expectedVersion !== undefined && Number(expectedVersion) !== current) throw Error('VERSION_CONFLICT');
+    this.options.local.deleteCredential('mcp:' + ref);
+    meta[ref] = { version: current + 1 };
+    this.options.local.write('mcp-credentials', meta);
+    void this.mcp.credentialsChanged(ref);
+    return { ref, configured: false, version: current + 1 };
+  }
+
+  // ---------------------------------------------------------------------------
+  // CapabilityHost: prepare, tools, visibility, policy, release
+  // ---------------------------------------------------------------------------
+
+  private modelInfo(context: CapabilityPrepareContext) {
+    const id = context.definition.model ?? 'default';
+    const model = context.job.catalog.models.find((entry) => entry.id === id)?.value;
+    return {
+      tools: model?.tools !== false,
+      chars: model
+        ? Math.max(2000, Math.floor((model.window - (context.definition.maxOutput ?? model.maxOutput)) * 2))
+        : 8000,
+    };
+  }
+
+  private async prepareSkills(
+    context: CapabilityPrepareContext,
+    workspace: Workspace,
+    modelTools: boolean,
+  ): Promise<StoredSkillState | undefined> {
+    const bindings = context.definition.skills ?? [];
+    if (!bindings.length) return undefined;
+    const selections = ((context.job.capabilities?.skillSelections as unknown[]) ?? []).filter(
+      (entry): entry is { nodeId?: string; source?: string; id?: string } =>
+        !!entry && typeof entry === 'object' && (entry as { nodeId?: string }).nodeId === context.nodeId,
+    );
+    const state = this.providerState(context.workspaceId);
+    await state.provider.refresh();
+    const { SkillRegistry } = await import('@weave/skill');
+    const registry = new SkillRegistry([state.provider]);
+    const bound: StoredSkill[] = [];
+    const diagnostics: SkillDiagnostic[] = [];
+    const loaded: string[] = [];
+    for (const binding of bindings) {
+      const required = binding.required === true;
+      const selected = selections.some((entry) => entry.source === binding.source && entry.id === binding.id);
+      const disabled = (workspace.disabledSkills ?? []).some(
+        (entry) => entry.source === binding.source && entry.id === binding.id,
+      );
+      if (disabled) {
+        if (required) throw Error('SKILL_DISABLED ' + binding.source + '/' + binding.id);
+        diagnostics.push({ code: 'SKILL_DISABLED', message: 'skill is disabled', source: binding.source, id: binding.id });
+        continue;
+      }
+      const resolution = await registry.resolve({ source: binding.source as SkillSource, id: binding.id });
+      if (!resolution.ok) {
+        const diagnostic = resolution.diagnostics[0] ?? { code: 'SKILL_NOT_FOUND', message: 'skill not found' };
+        if (required) throw Error(diagnostic.code + ' ' + binding.source + '/' + binding.id);
+        diagnostics.push(diagnostic);
+        continue;
+      }
+      const skill = resolution.skill;
+      if ((binding.mode === 'manual' || selected) && !skill.meta.userInvocable) {
+        if (required || selected) throw Error('SKILL_NOT_USER_INVOCABLE ' + binding.id);
+        diagnostics.push({ code: 'SKILL_NOT_USER_INVOCABLE', message: 'skill is not user invocable', source: skill.source, id: skill.id });
+        continue;
+      }
+      if ((binding.mode === 'auto' || binding.mode === 'always') && !skill.meta.modelInvocable) {
+        if (required) throw Error('SKILL_NOT_MODEL_INVOCABLE ' + binding.id);
+        diagnostics.push({ code: 'SKILL_NOT_MODEL_INVOCABLE', message: 'skill is not model invocable', source: skill.source, id: skill.id });
+        continue;
+      }
+      if (!modelTools && binding.mode === 'auto') {
+        if (required) throw Error('TOOLS_NOT_SUPPORTED ' + binding.id);
+        diagnostics.push({ code: 'SKILL_TOOLS_NOT_SUPPORTED', message: 'model has no tool support', source: skill.source, id: skill.id });
+        continue;
+      }
+      if (binding.mode === 'manual' && required && !selected)
+        throw Error('SKILL_SELECTION_REQUIRED ' + skill.id);
+      const texts: Record<string, string> = {};
+      for (const resource of skill.resources) {
+        if (resource.binary) continue;
+        try {
+          const read = await state.provider.readResource(skill, resource.path);
+          if (read && !read.binary) texts[resource.path] = read.text;
+        } catch {
+          // A resource that cannot be snapshotted stays listed but unreadable.
+        }
+      }
+      const entry: StoredSkill = {
+        source: skill.source,
+        id: skill.id,
+        mode: binding.mode,
+        required,
+        selected,
+        skillKey: skill.skillKey,
+        meta: skill.meta,
+        digest: skill.digest,
+        content: skill.content,
+        files: skill.files.map((file) => ({ ...file })),
+        resources: skill.resources.map((file) => ({ ...file })),
+        texts,
+        skillRevision: resolution.catalogRevision,
+      };
+      bound.push(entry);
+      if (binding.mode === 'always' || selected) loaded.push(entry.skillKey);
+    }
+    // A role must not bind two definitions with the same id.
+    const ids = new Set<string>();
+    for (const entry of bound) {
+      if (ids.has(entry.id)) throw Error('SKILL_DUPLICATE_BINDING ' + entry.id);
+      ids.add(entry.id);
+    }
+    return { bound, loaded, diagnostics, catalogRevision: (await registry.list()).revision, modelTools };
+  }
+
+  private async mcpCatalogFor(connectionId: string, context: CapabilityPrepareContext) {
+    const cached = this.mcp.catalog(connectionId);
+    if (cached && !cached.stale && cached.catalog.complete) return cached.catalog;
+    const lease = await this.mcp.acquire({
+      connectionId,
+      purpose: 'catalog',
+      workspaceId: context.workspaceId,
+      runId: context.runId,
+    });
+    try {
+      return lease.catalog;
+    } finally {
+      await lease.release().catch(() => undefined);
+    }
+  }
+
+  private async prepareMcp(
+    context: CapabilityPrepareContext,
+    workspace: Workspace,
+    modelTools: boolean,
+  ): Promise<StoredMcpState[] | undefined> {
+    const bindings = context.definition.mcp ?? [];
+    if (!bindings.length) return undefined;
+    const states: StoredMcpState[] = [];
+    for (const binding of bindings) {
+      const required = binding.required === true;
+      const diagnostics: SkillDiagnostic[] = [];
+      const resolved = workspace.mcpBindings?.[binding.serverId];
+      if (!resolved) {
+        if (required) throw Error('MCP_SERVER_NOT_FOUND ' + binding.serverId);
+        states.push({
+          serverId: binding.serverId,
+          connectionId: '',
+          targetDigest: '',
+          tools: [],
+          diagnostics: [{ code: 'MCP_SERVER_NOT_FOUND', message: 'server is not bound in this workspace', source: binding.serverId }],
+        });
+        continue;
+      }
+      const config = this.mcp.config(resolved.connectionId);
+      if (!config) {
+        if (required) throw Error('MCP_SERVER_NOT_FOUND ' + resolved.connectionId);
+        states.push({ serverId: binding.serverId, connectionId: resolved.connectionId, targetDigest: '', tools: [], diagnostics: [{ code: 'MCP_SERVER_NOT_FOUND', message: 'local MCP config not found' }] });
+        continue;
+      }
+      if (!config.enabled) {
+        if (required) throw Error('MCP_DISABLED ' + resolved.connectionId);
+        states.push({ serverId: binding.serverId, connectionId: resolved.connectionId, targetDigest: '', tools: [], diagnostics: [{ code: 'MCP_DISABLED', message: 'MCP server is disabled' }] });
+        continue;
+      }
+      const fingerprint = targetFingerprint(config);
+      if (resolved.targetDigest !== fingerprint) {
+        if (required) throw Error('TARGET_CHANGED ' + binding.serverId);
+        states.push({ serverId: binding.serverId, connectionId: resolved.connectionId, targetDigest: fingerprint, tools: [], diagnostics: [{ code: 'TARGET_CHANGED', message: 'workspace binding target does not match local configuration' }] });
+        continue;
+      }
+      if (!modelTools) {
+        if (required) throw Error('TOOLS_NOT_SUPPORTED ' + binding.serverId);
+        diagnostics.push({ code: 'MCP_TOOLS_NOT_SUPPORTED', message: 'model has no tool support' });
+        states.push({ serverId: binding.serverId, connectionId: resolved.connectionId, targetDigest: fingerprint, tools: [], diagnostics });
+        continue;
+      }
+      if (workspace.write === false) {
+        const exception = (workspace.readOnlyMcpExceptions ?? []).some(
+          (entry) => entry.serverId === binding.serverId && entry.targetDigest === fingerprint,
+        );
+        if (!exception && required) throw Error('MCP_FORBIDDEN ' + binding.serverId);
+        if (!exception) {
+          states.push({ serverId: binding.serverId, connectionId: resolved.connectionId, targetDigest: fingerprint, tools: [], diagnostics: [{ code: 'MCP_FORBIDDEN', message: 'read-only workspace does not allow external MCP calls' }] });
+          continue;
+        }
+      }
+      let catalog: McpToolCatalog;
+      try {
+        catalog = await this.mcpCatalogFor(resolved.connectionId, context);
+      } catch (error) {
+        const code = (error as { code?: string }).code ?? 'MCP_UNAVAILABLE';
+        if (required) throw Error(code + ' ' + binding.serverId);
+        diagnostics.push({ code, message: error instanceof Error ? error.message : String(error), source: binding.serverId });
+        states.push({ serverId: binding.serverId, connectionId: resolved.connectionId, targetDigest: fingerprint, tools: [], diagnostics });
+        continue;
+      }
+      if (!catalog.complete) {
+        const incomplete = { code: 'MCP_CATALOG_INCOMPLETE', message: 'MCP tool catalog is incomplete', source: binding.serverId };
+        if (required) throw Error('MCP_CATALOG_INCOMPLETE ' + binding.serverId);
+        diagnostics.push(incomplete);
+        states.push({ serverId: binding.serverId, connectionId: resolved.connectionId, targetDigest: fingerprint, catalogRevision: catalog.revision, tools: [], diagnostics });
+        continue;
+      }
+      const loading: 'direct' | 'on-demand' =
+        binding.loading ?? (config.toolLoading === 'on-demand' ? 'on-demand' : 'direct');
+      const tools: StoredMcpTool[] = [];
+      const names = new Set<string>();
+      const loader = `mcp__${binding.serverId}__load_tools`;
+      if (loader.length > 64) {
+        if (required) throw Error('MCP_TOOL_NAME_INVALID ' + binding.serverId);
+        continue;
+      }
+      let unsupported = false;
+      for (const rawName of binding.tools) {
+        const descriptor = catalog.tools.find((tool) => tool.rawName === rawName);
+        if (!descriptor) {
+          if (required) throw Error('MCP_TOOL_NOT_FOUND ' + binding.serverId + '/' + rawName);
+          diagnostics.push({ code: 'MCP_TOOL_NOT_FOUND', message: 'tool is not present in the catalog', source: binding.serverId, id: rawName });
+          continue;
+        }
+        const grant = workspace.mcpGrants?.[binding.serverId]?.[rawName] ?? 'deny';
+        if (grant === 'deny') {
+          if (required) throw Error('MCP_FORBIDDEN ' + binding.serverId + '/' + rawName);
+          diagnostics.push({ code: 'MCP_FORBIDDEN', message: 'tool is not granted in this workspace', source: binding.serverId, id: rawName });
+          continue;
+        }
+        let publicName: string;
+        try {
+          publicName = publicToolName(binding.serverId, rawName);
+        } catch {
+          if (required) throw Error('MCP_TOOL_NAME_INVALID ' + rawName);
+          diagnostics.push({ code: 'MCP_TOOL_NAME_INVALID', message: 'tool name cannot be normalized', source: binding.serverId, id: rawName });
+          continue;
+        }
+        if (publicName === loader || names.has(publicName)) {
+          unsupported = true;
+          diagnostics.push({ code: 'MCP_TOOL_NAME_CONFLICT', message: 'normalized tool name collides with another tool', source: binding.serverId, id: rawName });
+          continue;
+        }
+        names.add(publicName);
+        tools.push({
+          rawName,
+          publicName,
+          description: descriptor.description,
+          inputSchema: structuredClone(descriptor.inputSchema),
+          digest: descriptor.digest,
+          loading,
+          required,
+          loaded: loading === 'direct',
+          grantBaseline: grant,
+        });
+      }
+      if (unsupported && required) throw Error('MCP_TOOL_NAME_CONFLICT ' + binding.serverId);
+      states.push({
+        serverId: binding.serverId,
+        connectionId: resolved.connectionId,
+        targetDigest: fingerprint,
+        catalogRevision: catalog.revision,
+        configVersion: config.version,
+        tools,
+        diagnostics,
+      });
+    }
+    return states;
+  }
+
+  async prepare(context: CapabilityPrepareContext): Promise<CapabilityPreparation | undefined> {
+    const def = context.definition;
+    if (!def.skills?.length && !def.mcp?.length) return undefined;
+    const model = this.modelInfo(context);
+    const workspace = context.workspace;
+    const skills = await this.prepareSkills(context, workspace, model.tools);
+    const mcp = await this.prepareMcp(context, workspace, model.tools);
+    const capabilities: StoredCapabilities = {
+      version: 1,
+      ...(skills ? { skills } : {}),
+      ...(mcp ? { mcp } : {}),
+    };
+    const appended: string[] = [];
+    if (skills) {
+      for (const entry of skills.bound) {
+        if (entry.mode === 'always' || entry.selected) {
+          const text =
+            `<fixed_skill name="${entry.id}" source="${entry.source}" digest="${entry.digest}">\n` +
+            entry.content +
+            `\n</fixed_skill>`;
+          if (text.length > model.chars) throw Error('SKILL_TOO_LARGE ' + entry.id);
+          appended.push(text);
+        }
+      }
+      const auto = skills.bound.filter((entry) => entry.mode === 'auto' && !entry.selected);
+      if (auto.length) {
+        appended.push(
+          '可用技能目录（按需用 skill 工具加载正文）：\n' +
+            auto
+              .map((entry) => '- ' + entry.id + '（' + entry.source + '）：' + entry.meta.description)
+              .join('\n'),
+        );
+      }
+    }
+    if (mcp) {
+      for (const entry of mcp) {
+        const onDemand = entry.tools.filter((tool) => tool.loading === 'on-demand');
+        if (!onDemand.length) continue;
+        appended.push(
+          `MCP 服务 ${entry.serverId} 可按需加载：` +
+            entry.tools.map((tool) => tool.publicName + '（' + tool.description + '）').join('；'),
+        );
+      }
+    }
+    const definition: AgentDefinition =
+      appended.length > 0
+        ? { ...def, systemPrompt: def.systemPrompt + '\n\n' + appended.join('\n\n') }
+        : def;
+    return {
+      ...(appended.length > 0 ? { definition } : {}),
+      capabilities: capabilities as unknown as Record<string, unknown>,
+    };
+  }
+
+  private state(context: CapabilityContext): StoredCapabilities {
+    return (context.agent.capabilities ?? { version: 1 }) as unknown as StoredCapabilities;
+  }
+
+  private effectiveMcpPolicy(context: CapabilityContext, entry: StoredMcpState, tool: StoredMcpTool): Policy {
+    const workspace = context.workspace;
+    const binding = workspace.mcpBindings?.[entry.serverId];
+    if (!binding || binding.connectionId !== entry.connectionId || binding.targetDigest !== entry.targetDigest)
+      return 'deny';
+    const config = this.mcp.config(entry.connectionId);
+    if (!config?.enabled || targetFingerprint(config) !== entry.targetDigest) return 'deny';
+    if (workspace.write === false) {
+      const exception = (workspace.readOnlyMcpExceptions ?? []).some(
+        (item) => item.serverId === entry.serverId && item.targetDigest === entry.targetDigest,
+      );
+      if (!exception) return 'deny';
+    }
+    const current = workspace.mcpGrants?.[entry.serverId]?.[tool.rawName] ?? 'deny';
+    return stricterPolicy(tool.grantBaseline, current);
+  }
+
+  private findMcpTool(context: CapabilityContext, name: string) {
+    const state = this.state(context);
+    for (const entry of state.mcp ?? []) {
+      for (const tool of entry.tools)
+        if (tool.publicName === name) return { entry, tool };
+    }
+  }
+
+  tools(context: CapabilityContext): Tool[] {
+    const state = this.state(context);
+    const tools: Tool[] = [];
+    if (state.skills && state.skills.bound.length) {
+      const bound: BoundSkill[] = state.skills.bound.map((entry) => ({
+        source: entry.source,
+        id: entry.id,
+        skillKey: entry.skillKey,
+        meta: entry.meta,
+        digest: entry.digest,
+        content: entry.content,
+        resources: entry.resources,
+        enabled: true,
+      }));
+      const scope: SkillToolScope = {
+        skills: bound,
+        allowModelInvocation: (skill) => {
+          const entry = state.skills!.bound.find((item) => item.skillKey === skill.skillKey);
+          if (!entry) return false;
+          if (entry.mode === 'auto' || entry.mode === 'always') return true;
+          return state.skills!.loaded.includes(entry.skillKey);
+        },
+        readResource: (skill, path) => {
+          const entry = state.skills!.bound.find((item) => item.skillKey === skill.skillKey);
+          const text = entry?.texts[path];
+          if (text !== undefined)
+            context.log?.('skill.resource.read', {
+              instanceId: context.agent.id,
+              source: skill.source,
+              id: skill.id,
+              path,
+              digest: skill.digest,
+            });
+          return text === undefined ? undefined : { text, bytes: Buffer.byteLength(text), binary: false };
+        },
+        budget: (request) => {
+          const model = context.job.catalog.models.find(
+            (item) => item.id === (context.definition.model ?? 'default'),
+          )?.value;
+          const max = model
+            ? Math.max(2000, Math.floor((model.window - (context.definition.maxOutput ?? model.maxOutput)) * 2))
+            : 8000;
+          return { allowed: request.requestedChars <= max, maxChars: max };
+        },
+        isLoaded: (key) => state.skills!.loaded.includes(key),
+        onLoaded: (skill) => {
+          if (!state.skills!.loaded.includes(skill.skillKey)) {
+            state.skills!.loaded.push(skill.skillKey);
+            context.log?.('skill.loaded', {
+              instanceId: context.agent.id,
+              source: skill.source,
+              id: skill.id,
+              digest: skill.digest,
+              skillKey: skill.skillKey,
+            });
+          }
+        },
+      };
+      tools.push(...createSkillTools(scope));
+    }
+    for (const entry of state.mcp ?? []) {
+      if (!entry.tools.length) continue;
+      const onDemand = entry.tools.filter((tool) => tool.loading === 'on-demand');
+      if (onDemand.length) {
+        const loaderName = `mcp__${entry.serverId}__load_tools`;
+        tools.push(
+          implement(
+            {
+              name: loaderName,
+              description:
+                `加载 MCP 服务 ${entry.serverId} 中已授权的工具定义，使它们在下一轮请求可用。当前可选：` +
+                entry.tools.map((tool) => tool.publicName + '=' + tool.rawName).join('、'),
+              parameters: schema({
+                tools: { type: 'array', items: { type: 'string', minLength: 1 }, minItems: 1, uniqueItems: true },
+              }),
+            },
+            ({ tools: names }: { tools: string[] }) => {
+              const selected: StoredMcpTool[] = [];
+              for (const name of names) {
+                const tool = entry.tools.find(
+                  (item) => item.publicName === name || item.rawName === name,
+                );
+                if (!tool) return fail('MCP_TOOL_NOT_BOUND', { name, serverId: entry.serverId });
+                if (this.effectiveMcpPolicy(context, entry, tool) === 'deny')
+                  return fail('MCP_FORBIDDEN', { name, serverId: entry.serverId });
+                selected.push(tool);
+              }
+              for (const tool of selected) tool.loaded = true;
+              context.log?.('mcp.tools.loaded', {
+                instanceId: context.agent.id,
+                serverId: entry.serverId,
+                connectionId: entry.connectionId,
+                tools: selected.map((tool) => tool.publicName),
+              });
+              return ok({
+                serverId: entry.serverId,
+                loaded: selected.map((tool) => tool.publicName),
+                tools: entry.tools.filter((tool) => tool.loaded).map((tool) => tool.publicName),
+              });
+            },
+            { concurrency: 'exclusive' },
+          ),
+        );
+      }
+      for (const tool of entry.tools) {
+        tools.push(
+          implement(
+            {
+              name: tool.publicName,
+              description: `[MCP ${entry.serverId}] ${tool.description}`,
+              parameters: tool.inputSchema,
+            },
+            async (args: Record<string, unknown>, callCtx: ToolContext) => {
+              const current = this.state(context).mcp?.find((item) => item.serverId === entry.serverId);
+              const currentTool = current?.tools.find((item) => item.publicName === tool.publicName);
+              if (!current || !currentTool) return fail('TOOL_REVOKED', { tool: tool.publicName });
+              if (this.effectiveMcpPolicy(context, current, currentTool) === 'deny')
+                return fail('TOOL_REVOKED', { tool: tool.publicName });
+              if (callCtx.permission && !callCtx.permission()) return fail('POLICY_CHANGED');
+              callCtx.intent({
+                kind: 'mcp',
+                serverId: current.serverId,
+                connectionId: current.connectionId,
+                tool: currentTool.rawName,
+                publicName: currentTool.publicName,
+                targetDigest: current.targetDigest,
+                configVersion: current.configVersion,
+              });
+              let lease: import('@weave/mcp-manager').McpLease;
+              const key = context.runId + ':' + context.agent.id + ':' + current.connectionId;
+              try {
+                let existing = this.leases.get(key);
+                if (existing && (existing.released || existing.connectionId !== current.connectionId)) {
+                  this.leases.delete(key);
+                  existing = undefined;
+                }
+                if (!existing) {
+                  existing = await this.mcp.acquire({
+                    connectionId: current.connectionId,
+                    purpose: 'business',
+                    workspaceId: context.workspaceId,
+                    runId: context.runId,
+                    instanceId: context.agent.id,
+                    expectedCatalogRevision: current.catalogRevision,
+                    signal: callCtx.signal,
+                  });
+                  this.leases.set(key, existing);
+                } else if (
+                  current.catalogRevision !== undefined &&
+                  existing.catalog.revision !== current.catalogRevision
+                ) {
+                  return fail('MCP_CATALOG_CHANGED', { serverId: current.serverId });
+                }
+                lease = existing;
+              } catch (error) {
+                const code = (error as { code?: string }).code ?? 'MCP_UNAVAILABLE';
+                return fail(code, { serverId: current.serverId, message: error instanceof Error ? error.message : String(error) });
+              }
+              let result: McpCallResult;
+              try {
+                result = await lease.callTool(currentTool.rawName, (args ?? {}) as Record<string, unknown>, {
+                  signal: callCtx.signal,
+                });
+              } catch (error) {
+                context.log?.('mcp.call.failed', {
+                  instanceId: context.agent.id,
+                  serverId: current.serverId,
+                  tool: currentTool.rawName,
+                  publicName: currentTool.publicName,
+                  sent: false,
+                });
+                return fail('MCP_UNAVAILABLE', {
+                  serverId: current.serverId,
+                  message: error instanceof Error ? error.message : String(error),
+                });
+              }
+              context.log?.(
+                result.outcome === 'completed' || result.outcome === 'business_error'
+                  ? 'mcp.call.completed'
+                  : result.outcome === 'unknown'
+                    ? 'mcp.call.unknown'
+                    : 'mcp.call.failed',
+                {
+                  instanceId: context.agent.id,
+                  serverId: current.serverId,
+                  tool: currentTool.rawName,
+                  publicName: currentTool.publicName,
+                  outcome: result.outcome,
+                  operationId: result.operationId,
+                  sent: result.sent,
+                },
+              );
+              if (result.outcome === 'completed')
+                return ok(
+                  { outcome: result.outcome, operationId: result.operationId, result: result.result },
+                  result.result?.modelContent ?? '',
+                );
+              if (result.outcome === 'business_error')
+                return fail(
+                  'MCP_TOOL_ERROR',
+                  { operationId: result.operationId, code: result.error?.code, message: result.error?.message },
+                  result.result?.modelContent ?? result.error?.message ?? 'MCP tool error',
+                );
+              if (result.outcome === 'unknown')
+                return fail('MCP_OUTCOME_UNKNOWN', {
+                  operationId: result.operationId,
+                  sent: result.sent,
+                  message: result.error?.message ?? 'MCP call outcome is unknown; verify external effect before retrying',
+                });
+              return fail('MCP_NOT_SENT', {
+                operationId: result.operationId,
+                code: result.error?.code,
+                message: result.error?.message ?? 'MCP call was not sent',
+              });
+            },
+            { concurrency: 'exclusive' },
+          ),
+        );
+      }
+    }
+    return tools;
+  }
+
+  visible(context: CapabilityContext, step?: unknown): string[] {
+    const state = this.state(context);
+    const names: string[] = [];
+    if (state.skills) {
+      const disabled = new Set(
+        (context.workspace.disabledSkills ?? []).map((entry) => entry.source + '/' + entry.id),
+      );
+      if (state.skills.modelTools) {
+        if (
+          state.skills.bound.some(
+            (entry) => entry.mode === 'auto' && !disabled.has(entry.source + '/' + entry.id),
+          )
+        )
+          names.push('skill');
+        if (
+          state.skills.loaded.some((key) => {
+            const entry = state.skills!.bound.find((item) => item.skillKey === key);
+            return !!entry?.resources.length && !disabled.has(entry.source + '/' + entry.id);
+          })
+        )
+          names.push('read_skill_resource');
+      }
+    }
+    for (const entry of state.mcp ?? []) {
+      const allowed = entry.tools.filter(
+        (tool) => this.effectiveMcpPolicy(context, entry, tool) !== 'deny',
+      );
+      if (!allowed.length) continue;
+      if (allowed.some((tool) => tool.loading === 'on-demand'))
+        names.push(`mcp__${entry.serverId}__load_tools`);
+      for (const tool of allowed)
+        if (tool.loaded || tool.loading === 'direct') names.push(tool.publicName);
+    }
+    void step;
+    return names;
+  }
+
+  policy(context: CapabilityContext, call: Call): Policy | undefined {
+    const state = this.state(context);
+    const name = call.name;
+    if (name === 'skill' || name === 'read_skill_resource') {
+      if (!state.skills) return 'deny';
+      const args = call.arguments as { name?: unknown } | undefined;
+      const entry = state.skills.bound.find((item) => item.id === args?.name);
+      if (!entry) return 'deny';
+      if (
+        (context.workspace.disabledSkills ?? []).some(
+          (item) => item.source === entry.source && item.id === entry.id,
+        )
+      )
+        return 'deny';
+      return 'allow';
+    }
+    if (name.startsWith('mcp__')) {
+      for (const entry of state.mcp ?? []) {
+        const loader = `mcp__${entry.serverId}__load_tools`;
+        if (name === loader) return 'allow';
+        const tool = entry.tools.find((item) => item.publicName === name);
+        if (tool) return this.effectiveMcpPolicy(context, entry, tool);
+      }
+      return 'deny';
+    }
+    return undefined;
+  }
+
+  release(context: CapabilityContext): void {
+    const prefix = context.runId + ':' + context.agent.id + ':';
+    for (const [key, lease] of this.leases) {
+      if (!key.startsWith(prefix)) continue;
+      this.leases.delete(key);
+      void lease.release().catch(() => undefined);
+    }
+  }
+}
