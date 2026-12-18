@@ -727,7 +727,30 @@
   border: 0;
   background: transparent;
 }
+.studio-node-group h4 {
+  margin: 0;
+}
+.studio-node-group h4 button {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  border: 0;
+  padding: 3px 0;
+  background: transparent;
+  color: var(--ink-2);
+  font: inherit;
+  cursor: pointer;
+}
+.studio-node-group h4 button:disabled {
+  opacity: 1;
+  cursor: default;
+}
+.studio-node-group h4 button:enabled:hover {
+  color: var(--accent);
+}
 .studio-node-list {
+  margin-top: 5px;
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 5px;
@@ -747,6 +770,9 @@
   line-height: 1.35;
   text-align: left;
   cursor: pointer;
+}
+.studio-node-item:only-child {
+  grid-column: 1 / -1;
 }
 .studio-node-item:hover {
   border-color: var(--accent-line);
