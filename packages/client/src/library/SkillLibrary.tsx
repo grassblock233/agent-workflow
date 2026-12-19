@@ -1,3 +1,4 @@
+import Icon from '../primitives/Icon';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { Resource, Workspace } from '@weave/contracts';
 import { request } from '../api/index';
@@ -425,8 +426,9 @@ export default function SkillLibrary({ projectId }: { projectId: string }) {
   const referenced = referenceCount(impact?.references);
   return (
     <div className="lib-skill-page">
-      <div className="lib-toolbar">
-        <label className="proj-field">
+      <div className="cap-bar">
+        <label className="proj-field cap-search">
+          <Icon name="search" size={15} />
           <input
             type="search"
             aria-label="搜索技能"
@@ -443,34 +445,37 @@ export default function SkillLibrary({ projectId }: { projectId: string }) {
             ))}
           </select>
         </label>
-        <button type="button" className="proj-btn" onClick={() => void reload()}>刷新</button>
-        <button
-          type="button"
-          className="proj-btn primary"
-          onClick={() =>
-            startDraft({
-              mode: 'new',
-              source: 'project',
-              id: '',
-              content: '---\nname: new-skill\ndescription: 技能描述\n---\n\n技能正文\n',
-            })
-          }
-        >
-          新建
-        </button>
-        <button
-          type="button"
-          className="proj-btn"
-          onClick={() => {
-            setImportOpen((open) => !open);
-            setImportPreview(undefined);
-          }}
-        >
-          导入
-        </button>
+        <div className="cap-actions">
+          <button type="button" className="proj-btn" onClick={() => void reload()}><Icon name="arrow-clockwise" size={14} />刷新</button>
+          <button
+            type="button"
+            className="proj-btn"
+            onClick={() => {
+              setImportOpen((open) => !open);
+              setImportPreview(undefined);
+            }}
+          >
+            <Icon name="arrow-up" size={14} />导入
+          </button>
+          <button
+            type="button"
+            className="proj-btn primary"
+            onClick={() =>
+              startDraft({
+                mode: 'new',
+                source: 'project',
+                id: '',
+                content: '---\nname: new-skill\ndescription: 技能描述\n---\n\n技能正文\n',
+              })
+            }
+          >
+            <Icon name="plus-lg" size={14} />新建
+          </button>
+        </div>
       </div>
       {importOpen && (
         <section className="lib-section" aria-label="导入技能">
+          <h3>导入技能</h3>
           <div className="lib-toolbar">
             <label className="proj-field">
               <span>本机技能目录或 .md 文件</span>
@@ -647,6 +652,7 @@ export default function SkillLibrary({ projectId }: { projectId: string }) {
       )}
       {draft && (
         <section className="lib-section" aria-label="技能编辑">
+          <h3>{draft.mode === 'new' ? '新建技能' : '编辑技能'}</h3>
           <div className="lib-toolbar">
             <label className="proj-field">
               <span>来源</span>
@@ -707,30 +713,34 @@ export default function SkillLibrary({ projectId }: { projectId: string }) {
         </section>
       )}
       <div className="lib-skill-layout">
-        <ul className="lib-skill-list" aria-label="技能列表">
-          {items.map((item) => (
-            <li key={item.skillKey}>
-              <button
-                type="button"
-                className={'lib-skill-row' + (selected === item.skillKey ? ' active' : '')}
-                onClick={() => void choose(item.skillKey)}
-              >
-                <strong>{item.id}</strong>
-                <small>
-                  {item.source} · {item.enabled ? '启用' : '已禁用'} · 引用 {item.references}
-                  {(item.alternatives?.length ?? 0) > 0 ? ' · 同名来源 ' + item.alternatives!.length : ''}
-                </small>
-              </button>
-            </li>
-          ))}
-          {!items.length && (
-            <li className="lib-hint">
-              {!list ? '正在加载技能…' : filtered ? '没有匹配的技能' : '还没有发现技能'}
-            </li>
-          )}
-        </ul>
+        <div className="cap-directory">
+          <h3>技能列表 <span className="studio-count">{items.length}</span></h3>
+          <ul className="lib-skill-list" aria-label="技能列表">
+            {items.map((item) => (
+              <li key={item.skillKey}>
+                <button
+                  type="button"
+                  className={'lib-skill-row' + (selected === item.skillKey ? ' active' : '')}
+                  onClick={() => void choose(item.skillKey)}
+                >
+                  <strong><Icon name="file-earmark-text" size={15} />{item.id}</strong>
+                  <small>
+                    <span className="cap-state" data-enabled={item.enabled}>{item.enabled ? '启用' : '已禁用'}</span>
+                    {item.source} · 引用 {item.references}
+                    {(item.alternatives?.length ?? 0) > 0 ? ' · 同名来源 ' + item.alternatives!.length : ''}
+                  </small>
+                </button>
+              </li>
+            ))}
+            {!items.length && (
+              <li className="lib-hint">
+                {!list ? '正在加载技能…' : filtered ? '没有匹配的技能' : '还没有发现技能'}
+              </li>
+            )}
+          </ul>
+        </div>
         <section className="lib-skill-detail" aria-label="技能详情">
-          {!detail && <p className="proj-hint">从左侧选择一个技能查看正文、来源和引用。</p>}
+          {!detail && <p className="cap-placeholder"><Icon name="file-earmark-text" size={30} />选择技能，查看正文、来源和引用。</p>}
           {detail && (
             <>
               <header className="lib-section-head">
@@ -846,6 +856,7 @@ export default function SkillLibrary({ projectId }: { projectId: string }) {
                   <p className="proj-hint">正在读取引用关系…</p>
                 )}
               </section>
+              <h4>技能文件</h4>
               {detail.files.length > 0 && (
                 <ul className="lib-toolbar" aria-label="技能文件">
                   {detail.files.map((file) => (

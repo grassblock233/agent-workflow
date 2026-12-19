@@ -161,20 +161,12 @@ export default function AgentLibrary({ project, catalog, onReloadProject }: Prop
     <div className="lib-page">
       <header className="lib-head">
         <div>
-          <p className="lib-eyebrow">资源</p>
           <h1>Agent 节点库</h1>
           <p>
             内置、用户全局与工程专属角色。复制到工程后可独立修改；发布全局需主动操作；引用位置按最新工作流计算。
           </p>
         </div>
         <div className="lib-head-actions">
-          <button
-            type="button"
-            className="proj-btn primary"
-            onClick={(event) => openEditor('new', undefined, event)}
-          >
-            <Icon name="plus-lg" size={14} /> 新建 Agent
-          </button>
           <button
             type="button"
             className="proj-btn"
@@ -185,6 +177,13 @@ export default function AgentLibrary({ project, catalog, onReloadProject }: Prop
             }}
           >
             <Icon name="arrow-clockwise" size={14} /> 刷新
+          </button>
+          <button
+            type="button"
+            className="proj-btn primary"
+            onClick={(event) => openEditor('new', undefined, event)}
+          >
+            <Icon name="plus-lg" size={14} /> 新建 Agent
           </button>
         </div>
       </header>
@@ -270,7 +269,7 @@ export default function AgentLibrary({ project, catalog, onReloadProject }: Prop
                   {group.items.map((agent) => (
                     <article className="lib-card lib-agent-card" key={agent.scope + ':' + agent.id}>
                       <header className="lib-agent-head">
-                        <Icon name={agentIcons[agent.id] ?? 'person'} size={26} />
+                        <Icon name={agentIcons[agent.id] ?? 'person'} size={17} />
                         <div className="lib-row-title">
                           <strong>{agent.name}</strong>
                           <span className="proj-badge">{agentScopeLabel(agent.scope)}</span>

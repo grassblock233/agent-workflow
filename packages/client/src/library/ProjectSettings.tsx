@@ -577,7 +577,6 @@ export default function ProjectSettings({
     <div className="lib-page">
       <header className="lib-head">
         <div>
-          <p className="lib-eyebrow">工程</p>
           <h1>工程设置</h1>
           <p>
             查看工程路径、保存状态和模板来源，设置默认模型，重命名工程，升级工程模板，检查缺失依赖或调整工具授权。
@@ -588,7 +587,7 @@ export default function ProjectSettings({
       <section className="lib-card">
         <header className="lib-card-head">
           <div>
-            <h2>工程概览</h2>
+            <h2><Icon name="folder2" size={17} /> 工程概览</h2>
             <p>工程数据保存在路径下的 .weave/ 目录；本机授权与实时运行不随目录迁移自动恢复。</p>
           </div>
         </header>
@@ -599,7 +598,7 @@ export default function ProjectSettings({
           </div>
           <div>
             <dt>路径</dt>
-            <dd>
+            <dd className="lib-path-actions">
               <code>{project.path}</code>
               {desktop && (
                 <button
@@ -741,7 +740,7 @@ export default function ProjectSettings({
       <section className="lib-card">
         <header className="lib-card-head">
           <div>
-            <h2>模板升级</h2>
+            <h2><Icon name="arrow-up" size={17} /> 模板升级</h2>
             <p>
               比较工程副本、当前模板与旧模板快照，只升级仍等于旧模板的字段；自定义提示词、工具和输入输出保持不变。
             </p>
@@ -808,7 +807,7 @@ export default function ProjectSettings({
         <section className="lib-card">
           <header className="lib-card-head">
             <div>
-              <h2>重命名工程</h2>
+              <h2><Icon name="pencil-square" size={17} /> 重命名工程</h2>
               <p>名称会保存在工程清单与本机最近工程中；工作流与运行记录不受影响。</p>
             </div>
           </header>
@@ -849,7 +848,7 @@ export default function ProjectSettings({
         <section className="lib-card">
           <header className="lib-card-head">
             <div>
-              <h2>缺失依赖</h2>
+              <h2><Icon name="boxes" size={17} /> 缺失依赖</h2>
               <p>缺失项由工程角色、工作流引用与模型/凭据状态推导；修复后点击重新检查。</p>
             </div>
             <button
@@ -906,7 +905,7 @@ export default function ProjectSettings({
       <section className="lib-card">
         <header className="lib-card-head">
           <div>
-            <h2>工具与授权</h2>
+            <h2><Icon name="shield-check" size={17} /> 工具与授权</h2>
             <p>
               授权保存在本机工作区，按当前工程目录生效；目录迁移后需要重新确认。Shell
               直接在本机运行，自动执行前请评估风险。

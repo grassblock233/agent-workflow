@@ -29,6 +29,7 @@ import Editor, {
 } from '../workflow/Editor';
 import Icon from '../primitives/Icon';
 import PanelResize from '../layout/PanelResize';
+import { OVERDRAG_COLLAPSE_DISTANCE } from '../layout/panelOverscroll';
 import NewWorkflowDialog from './NewWorkflowDialog';
 import DeleteWorkflowDialog from './DeleteWorkflowDialog';
 import ProjectCloseDialog from './ProjectCloseDialog';
@@ -180,6 +181,7 @@ export default function ProjectShell({
   const navButton = useRef<HTMLButtonElement | null>(null);
   const menuWrap = useRef<HTMLDivElement>(null);
   const sidebar = useRef<HTMLElement>(null);
+  const sidebarToggle = useRef<HTMLButtonElement>(null);
   const card = useRef<HTMLElement>(null);
   const actionsRef = useRef(new Map<string, EditorActions>());
   const actionBinders = useRef(new Map<string, (actions: EditorActions | undefined) => void>());
@@ -453,6 +455,11 @@ export default function ProjectShell({
     const next = !sidebarCollapsed;
     setSidebarCollapsed(next);
     writePref('sidebar', next ? 'icons' : 'full');
+  }
+  function collapseSidebarByDrag() {
+    setSidebarCollapsed(true);
+    writePref('sidebar', 'icons');
+    sidebarToggle.current?.focus({ preventScroll: true });
   }
   function bindActionsFor(id: string) {
     let binder = actionBinders.current.get(id);
@@ -971,6 +978,7 @@ export default function ProjectShell({
         </div>
         {!narrow && (
           <button
+            ref={sidebarToggle}
             type="button"
             className="studio-nav-item studio-collapse"
             aria-label={iconsOnly ? '展开侧栏' : '收起侧栏'}
@@ -1104,6 +1112,10 @@ export default function ProjectShell({
             widthProperty="--studio-side-width"
             minWidth={180}
             maxWidth={360}
+            collapse={{
+              distance: OVERDRAG_COLLAPSE_DISTANCE,
+              onCollapse: collapseSidebarByDrag,
+            }}
           />
         )}
       </aside>

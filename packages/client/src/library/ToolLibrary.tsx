@@ -147,66 +147,53 @@ export default function ToolLibrary({ projectId }: { projectId: string }) {
     <div className="lib-page lib-tool-page">
       <header className="lib-head">
         <div>
-          <p className="lib-eyebrow">资源</p>
           <h1>能力库</h1>
           <p>
             管理内置工具、工程技能与 MCP 服务；实际可用范围取决于角色绑定、工程授权和运行阶段。
           </p>
         </div>
-        {tab === 'tools' && catalog && (
-          <div className="lib-head-actions lib-tool-filters">
-            <label className="proj-field">
-              <input
-                type="search"
-                aria-label="搜索工具"
-                placeholder="搜索名称、用途或分组"
-                value={search}
-                onChange={(event) => setSearch(event.target.value)}
-              />
-            </label>
-            <label className="proj-field">
-              <select
-                aria-label="工具分组"
-                value={group}
-                onChange={(event) => setGroup(event.target.value)}
-              >
-                <option value="">全部分组</option>
-                {catalog.groups.map(({ id, label }) => (
-                  <option key={id} value={id}>
-                    {label}
-                  </option>
-                ))}
-              </select>
-            </label>
-          </div>
-        )}
       </header>
       <nav className="lib-tabs" aria-label="能力库页签">
-        <button
-          type="button"
-          className={'proj-btn' + (tab === 'tools' ? ' primary' : '')}
-          aria-pressed={tab === 'tools'}
-          onClick={() => setTab('tools')}
-        >
-          内置工具
-        </button>
-        <button
-          type="button"
-          className={'proj-btn' + (tab === 'skills' ? ' primary' : '')}
-          aria-pressed={tab === 'skills'}
-          onClick={() => setTab('skills')}
-        >
-          Skills
-        </button>
-        <button
-          type="button"
-          className={'proj-btn' + (tab === 'mcp' ? ' primary' : '')}
-          aria-pressed={tab === 'mcp'}
-          onClick={() => setTab('mcp')}
-        >
-          MCP 服务
-        </button>
+        {([
+          ['tools', 'wrench', '内置工具'],
+          ['skills', 'file-earmark-text', 'Skills'],
+          ['mcp', 'diagram-3', 'MCP 服务'],
+        ] as const).map(([id, icon, label]) => (
+          <button key={id} type="button" aria-pressed={tab === id} onClick={() => setTab(id)}>
+            <Icon name={icon} size={16} />
+            {label}
+          </button>
+        ))}
       </nav>
+      {tab === 'tools' && catalog && (
+        <div className="cap-bar">
+          <label className="proj-field cap-search">
+            <Icon name="search" size={15} />
+            <input
+              type="search"
+              aria-label="搜索工具"
+              placeholder="搜索名称、用途或分组"
+              value={search}
+              onChange={(event) => setSearch(event.target.value)}
+            />
+          </label>
+          <label className="proj-field">
+            <select
+              aria-label="工具分组"
+              value={group}
+              onChange={(event) => setGroup(event.target.value)}
+            >
+              <option value="">全部分组</option>
+              {catalog.groups.map(({ id, label }) => (
+                <option key={id} value={id}>
+                  {label}
+                </option>
+              ))}
+            </select>
+          </label>
+          <span className="cap-summary">共 {groups?.reduce((sum, group) => sum + group.tools.length, 0)} 个工具</span>
+        </div>
+      )}
       {tab === 'skills' && <SkillLibrary projectId={projectId} />}
       {tab === 'mcp' && <McpLibrary projectId={projectId} />}
       {tab === 'tools' && (<>
@@ -235,36 +222,27 @@ export default function ToolLibrary({ projectId }: { projectId: string }) {
               <span className="studio-count">{tools.length}</span>
             </h2>
           </header>
-          <div className="lib-agent-grid lib-tool-cards">
+          <div className="lib-tool-cards">
             {tools.map((tool) => (
-              <article className="lib-card lib-agent-card" key={tool.id}>
-                <header className="lib-agent-head">
-                  <Icon name={icons[id] ?? "wrench"} size={26} />
-                  <div className="lib-row-title">
-                    <strong>{tool.name}</strong>
-                  </div>
-                  <span className="lib-code">
-                    {parametersOf(tool).length} 个参数
-                  </span>
+              <article className="lib-card cap-tool" key={tool.id}>
+                <header>
+                  <Icon name={icons[id] ?? "wrench"} size={17} />
+                  <strong>{tool.name}</strong>
+                  <span>{parametersOf(tool).length} 个参数</span>
                 </header>
                 <p className="lib-hint">{tool.description}</p>
-                <dl className="lib-agent-meta">
-                  <div>
-                    <dt>启用条件</dt>
-                    <dd>{tool.activation}</dd>
-                  </div>
-                </dl>
-                <div className="lib-agent-actions">
+                <footer>
+                  <span title="启用条件" role="img" aria-label="启用条件"><Icon name="shield-check" size={14} /></span>
+                  <span>{tool.activation}</span>
                   <button
                     type="button"
-                    className="proj-btn"
                     aria-label={"查看详情 " + tool.name}
                     aria-haspopup="dialog"
                     onClick={() => select(tool)}
                   >
-                    <Icon name="eye" size={14} /> 查看详情
+                    查看详情 <Icon name="arrow-right" size={14} />
                   </button>
-                </div>
+                </footer>
               </article>
             ))}
           </div>

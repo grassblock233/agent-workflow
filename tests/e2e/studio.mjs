@@ -525,6 +525,79 @@ try {
   await workflowGroup.click();
   assert.deepEqual(await sidebarIcons(), openIcons);
   assert.equal(page.url(), originalUrl);
+
+  // 从默认宽度连续拖过最小宽度，松手前可撤回。
+  const sidebarWidth = () =>
+    page.locator('.studio-sidebar').evaluate((element) => element.getBoundingClientRect().width);
+  const dragHandle = page.locator('.studio-side-resize');
+  const dragSidebar = async (distance) => {
+    const box = await dragHandle.boundingBox();
+    assert.ok(box);
+    const x = box.x + box.width / 2;
+    const y = box.y + box.height / 2;
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await page.mouse.move(x + distance, y, { steps: 8 });
+    return { x, y };
+  };
+  await page.waitForFunction(() => {
+    const sidebar = document.querySelector('.studio-sidebar');
+    return sidebar?.dataset.collapsed === 'false' &&
+      Math.abs(sidebar.getBoundingClientRect().width - 228) < 0.5;
+  });
+  await dragHandle.evaluate((handle) => {
+    handle.addEventListener('pointermove', function interrupt(event) {
+      if (!handle.dataset.collapseReady) return;
+      handle.removeEventListener('pointermove', interrupt);
+      handle.releasePointerCapture(event.pointerId);
+    });
+  });
+  await dragSidebar(-138);
+  await page.mouse.up();
+  await page.waitForFunction(() => document.querySelector('.studio-sidebar')?.offsetWidth === 228);
+  assert.equal(await dragHandle.getAttribute('aria-valuetext'), null);
+
+  const start = await dragSidebar(-48);
+  assert.ok(Math.abs((await sidebarWidth()) - 180) < 0.5);
+  assert.equal(await dragHandle.getAttribute('data-collapse-ready'), null);
+  await page.mouse.move(start.x - 78, start.y);
+  const resisted = await sidebarWidth();
+  assert.ok(resisted > 150 && resisted < 180);
+  assert.equal(await dragHandle.getAttribute('data-collapse-ready'), null);
+  await page.mouse.move(start.x - 96, start.y);
+  const previewWidth = await sidebarWidth();
+  assert.ok(previewWidth < resisted && previewWidth > 132);
+  assert.equal(await dragHandle.getAttribute('data-collapse-ready'), 'true');
+  assert.equal(await dragHandle.getAttribute('aria-valuetext'), '松开以收起');
+  await page.mouse.up();
+  await page.locator('.studio-sidebar[data-collapsed="true"]').waitFor();
+  await page.waitForFunction(() => document.activeElement?.getAttribute('aria-label') === '展开侧栏');
+  assert.equal(await page.evaluate(() => localStorage.getItem('--studio-side-width')), '180');
+
+  await button('展开侧栏').click();
+  await page.waitForFunction(() => {
+    const sidebar = document.querySelector('.studio-sidebar');
+    return sidebar?.dataset.collapsed === 'false' &&
+      Math.abs(sidebar.getBoundingClientRect().width - 180) < 0.5;
+  });
+  const dragBack = await dragSidebar(-80);
+  assert.equal(await dragHandle.getAttribute('data-collapse-ready'), 'true');
+  await page.mouse.move(dragBack.x - 24, dragBack.y);
+  assert.equal(await dragHandle.getAttribute('data-collapse-ready'), null);
+  await page.mouse.up();
+  await page.waitForFunction(() => {
+    const sidebar = document.querySelector('.studio-sidebar');
+    return sidebar?.dataset.collapsed === 'false' &&
+      Math.abs(sidebar.getBoundingClientRect().width - 180) < 0.5;
+  });
+  await dragSidebar(48);
+  await page.mouse.up();
+  await page.waitForFunction(() => {
+    const sidebar = document.querySelector('.studio-sidebar');
+    return sidebar?.dataset.collapsed === 'false' &&
+      Math.abs(sidebar.getBoundingClientRect().width - 228) < 0.5;
+  });
+
   // 并排和覆盖布局中，收放动画与展开按钮共用同一条上沿。
   const originalViewport = page.viewportSize();
   for (const width of [originalViewport.width, 768, 390]) {
