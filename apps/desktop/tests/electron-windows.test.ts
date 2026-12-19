@@ -560,13 +560,13 @@ test('Electron 多窗口：Ctrl+O、别名去重、跨工程路由限制与帮�
     await stubOpenDialog(app, { canceled: false, filePaths: [dirB] });
     await pageA.bringToFront();
     await pageA.keyboard.press('Control+o');
+    const isProjectB = (page: Page) => page.url().includes('#project/') && page.url() !== pageA.url();
     await waitUntil(async () => {
       const infos = await windowInfos(app!);
-      return infos.filter((info) => info.url.includes('#project/')).length === 2;
+      return infos.filter((info) => info.url.includes('#project/')).length === 2 &&
+        app!.windows().some(isProjectB);
     }, 15_000, '两个工程窗口');
-    const pageB = app.windows().find(
-      (page) => page.url().includes('#project/') && page.url() !== pageA.url(),
-    );
+    const pageB = app.windows().find(isProjectB);
     assert.ok(pageB, '应出现第二个工程窗口');
     await pageB.locator('.studio-shell').waitFor({ timeout: 15_000 });
     const idB = await projectIdOf(pageB);

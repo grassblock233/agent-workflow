@@ -39,12 +39,12 @@ test('构建清单：资源齐全、哈希一致且应用标识统一', (t) => {
   const stagePackage = JSON.parse(readFileSync(join(BUILD_DIR, 'package.json'), 'utf8'));
   assert.equal(manifest.format, 1);
   assert.equal(manifest.protocolVersion, 1);
-  assert.equal(manifest.platform, process.platform);
-  assert.equal(manifest.arch, process.platform === 'win32' ? 'x64' : 'amd64');
+  assert.equal(manifest.platform, 'linux');
+  assert.equal(manifest.arch, 'amd64');
   assert.deepEqual(manifest.app, {
     name: '织序 Weave',
     packageName: 'weave-desktop',
-    executable: process.platform === 'win32' ? 'weave-desktop.exe' : 'weave-desktop',
+    executable: 'weave-desktop',
     desktopName: 'com.weave.app',
     appId: 'com.weave.app',
     version: stagePackage.version,
@@ -219,6 +219,7 @@ test('electron-builder 配置与应用标识、锁定版本一致', () => {
   const electronVersion = JSON.parse(
     readFileSync(join(REPO_ROOT, 'node_modules', 'electron', 'package.json'), 'utf8'),
   ).version;
+  assert.doesNotMatch(yml, /^(win|nsis):/m);
   assert.match(yml, /^appId: com\.weave\.app$/m);
   assert.match(yml, /^productName: weave-desktop$/m);
   assert.match(yml, new RegExp('^electronVersion: ' + electronVersion.replaceAll('.', '\\.') + '$', 'm'));
@@ -236,45 +237,13 @@ test('electron-builder 配置与应用标识、锁定版本一致', () => {
   assert.match(yml, /^  - "!node_modules\/\*\*"$/m);
 });
 
-test('原生打包仅接受同平台 x64 目标', async () => {
+test('桌面构建只接受 Linux x64 解包和 DEB', async () => {
   const { desktopTarget } = await import(new URL('../scripts/build.mjs', import.meta.url).href);
-  const win = desktopTarget('win32', 'x64', 'win');
-  assert.equal(win.selector, '--win');
-  assert.equal(win.unpacked, 'win-unpacked');
-  assert.equal(win.suffix, '_x64.exe');
+  assert.equal(desktopTarget('linux', 'x64', 'pack').unpacked, 'linux-unpacked');
   assert.equal(desktopTarget('linux', 'x64', 'deb').suffix, '_amd64.deb');
   assert.throws(() => desktopTarget('linux', 'x64', 'win'), /不支持/);
-  assert.throws(() => desktopTarget('win32', 'x64', 'deb'), /不支持/);
-  assert.throws(() => desktopTarget('win32', 'arm64', 'pack'), /不支持/);
+  assert.throws(() => desktopTarget('linux', 'arm64', 'deb'), /不支持/);
+  assert.throws(() => desktopTarget('win32', 'x64', 'win'), /不支持/);
+  assert.throws(() => desktopTarget('win32', 'x64', 'pack'), /不支持/);
   assert.throws(() => desktopTarget('darwin', 'x64', 'pack'), /不支持/);
-});
-
-test('NSIS 使用未签名的当前用户安装向导和桌面、开始菜单快捷方式', () => {
-  const config = readFileSync(join(DESKTOP_DIR, 'electron-builder.yml'), 'utf8');
-  assert.match(config, /^win:\s+target:\s+- target: nsis\s+arch:\s+- x64$/m);
-  assert.match(config, /^  signExecutable: false$/m);
-  assert.match(config, /^nsis:\s+artifactName: weave-desktop_\$\{version\}_x64\.exe$/m);
-  for (const key of ['oneClick', 'perMachine', 'allowElevation']) assert.ok(config.includes(key + ': false'));
-  for (const key of ['createDesktopShortcut', 'createStartMenuShortcut']) assert.ok(config.includes(key + ': true'));
-});
-
-test('Windows NSIS 安装器与解包资源完整，摘要和版本一致', (t) => {
-  const output = join(REPO_ROOT, 'release', 'desktop');
-  const version = JSON.parse(readFileSync(join(DESKTOP_DIR, 'package.json'), 'utf8')).version;
-  const filename = `weave-desktop_${version}_x64.exe`;
-  const installer = join(output, filename);
-  if (!existsSync(installer)) return t.skip('请先在 Windows x64 上运行 npm run desktop:win');
-  const bytes = readFileSync(installer);
-  assert.equal(bytes.toString('ascii', 0, 2), 'MZ');
-  assert.equal(bytes.toString('ascii', bytes.readUInt32LE(60), bytes.readUInt32LE(60) + 4), 'PE\0\0');
-  assert.equal(readFileSync(installer + '.sha256', 'utf8').trim(), sha256(installer) + '  ' + filename);
-  const unpacked = join(output, 'win-unpacked');
-  assert.ok(existsSync(join(unpacked, 'weave-desktop.exe')));
-  const resources = join(unpacked, 'resources');
-  assert.ok(existsSync(join(resources, 'app.asar')));
-  const manifest = JSON.parse(readFileSync(join(resources, 'manifest.json'), 'utf8'));
-  assert.equal(manifest.platform, 'win32');
-  assert.equal(manifest.arch, 'x64');
-  assert.equal(manifest.app.version, version);
-  for (const entry of manifest.files) assert.equal(sha256(join(resources, entry.path)), entry.sha256);
 });

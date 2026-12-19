@@ -18,7 +18,6 @@
     "dev": "node scripts/dev.mjs",
     "pack": "node scripts/package.mjs pack",
     "deb": "node scripts/package.mjs deb",
-    "win": "node scripts/package.mjs win",
     "p0a": "node scripts/p0a.mjs"
   },
   "dependencies": {

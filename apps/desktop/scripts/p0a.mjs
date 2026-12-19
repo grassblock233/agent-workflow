@@ -7,7 +7,7 @@ import { APP_IDENTITY, REPO_ROOT, desktopTarget } from './build.mjs';
 import {
   ensureDesktopDirectories,
   hostPathsFor,
-  resolveDesktopPaths,
+  resolveXdgPaths,
 } from '../src/main/paths.ts';
 import { spawnHostProcess } from '../src/main/host-process.ts';
 import { HostSession } from '../src/main/host-session.ts';
@@ -135,7 +135,7 @@ try {
     }
 
     const home = join(root, 'home');
-    const paths = resolveDesktopPaths({}, home);
+    const paths = resolveXdgPaths({}, home);
     ensureDesktopDirectories(paths);
     const hostEntry = join(resources, 'host', 'host.mjs');
     const first = await withHost(

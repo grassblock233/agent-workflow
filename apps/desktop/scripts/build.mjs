@@ -29,7 +29,7 @@ export const RESOURCES_DIR = join(BUILD_DIR, 'resources');
 export const APP_IDENTITY = {
   productName: '织序 Weave',
   packageName: 'weave-desktop',
-  executableName: process.platform === 'win32' ? 'weave-desktop.exe' : 'weave-desktop',
+  executableName: 'weave-desktop',
   desktopName: 'com.weave.app',
   appId: 'com.weave.app',
 };
@@ -56,17 +56,15 @@ function sha256(buffer) {
 }
 
 export function desktopTarget(platform = process.platform, arch = process.arch, mode = 'pack') {
-  const windows = platform === 'win32';
-  const installer = windows ? 'win' : 'deb';
-  if (arch !== 'x64' || (!windows && platform !== 'linux') || (mode !== 'pack' && mode !== installer)) {
-    throw Error(`不支持在 ${platform} ${arch} 上构建 ${mode}，请使用对应的 Linux 或 Windows x64 主机`);
+  if (platform !== 'linux' || arch !== 'x64' || !['pack', 'deb'].includes(mode)) {
+    throw Error(`不支持在 ${platform} ${arch} 上构建 ${mode}，仅支持 Linux x64 的 pack 和 deb`);
   }
   return {
     platform,
-    arch: windows ? 'x64' : 'amd64',
-    unpacked: windows ? 'win-unpacked' : 'linux-unpacked',
-    selector: windows ? '--win' : '--linux',
-    suffix: windows ? '_x64.exe' : '_amd64.deb',
+    arch: 'amd64',
+    unpacked: 'linux-unpacked',
+    selector: '--linux',
+    suffix: '_amd64.deb',
   };
 }
 
@@ -374,9 +372,7 @@ function assertNoBuildTools(result, label) {
 }
 
 function scanForPrivatePaths() {
-  const needles = [REPO_ROOT, homedir()].filter((value) => value.length > 1)
-    .flatMap((path) => process.platform === 'win32'
-      ? [path, path.replaceAll('\\', '/'), path.replaceAll('\\', '\\\\')] : [path]);
+  const needles = [REPO_ROOT, homedir()].filter((value) => value.length > 1);
   const textExtensions = /\.(?:m?js|cjs|json|html|css|sql|txt)$/;
   for (const rel of walkFiles(RESOURCES_DIR)) {
     if (rel === 'manifest.json') continue;
@@ -390,7 +386,6 @@ function scanForPrivatePaths() {
 }
 
 function normalizePermissions() {
-  if (process.platform === 'win32') return;
   const walk = (dir) => {
     chmodSync(dir, 0o755);
     for (const entry of readdirSync(dir, { withFileTypes: true })) {
@@ -520,7 +515,7 @@ export async function buildDesktop(options = {}) {
   const electronVersion = readElectronVersion();
   desktopTarget();
   ensureElectronBinary();
-  // 直接执行 JS 入口，在 Windows 上无需通过 shell 运行 .cmd 包装器。
+
   if (check) run(process.execPath, [join(REPO_ROOT, 'node_modules/typescript/bin/tsc'), '--noEmit']);
   if (web) run(process.execPath, [join(REPO_ROOT, 'node_modules/vite/bin/vite.js'), 'build']);
   else if (!existsSync(join(REPO_ROOT, 'dist', 'index.html')))
