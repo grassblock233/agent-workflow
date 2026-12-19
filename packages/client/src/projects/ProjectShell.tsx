@@ -44,7 +44,6 @@ import { lastFrameDecision } from '../workflow/moduleNav';
 import { lastRunStatuses, nodeStatuses, type NodeOverlay } from '../workflow/nodeStatus';
 import Icon from '../primitives/Icon';
 import PanelResize from '../layout/PanelResize';
-import { OVERDRAG_COLLAPSE_DISTANCE } from '../layout/panelOverscroll';
 import NewWorkflowDialog from './NewWorkflowDialog';
 import DeleteWorkflowDialog from './DeleteWorkflowDialog';
 import ProjectMenu, { SettingsDialog, type SettingsPage } from './ProjectMenu';
@@ -926,10 +925,9 @@ export default function ProjectShell({
     setSidebarCollapsed(next);
     writePref('sidebar', next ? 'icons' : 'full');
   }
-  function collapseSidebarByDrag() {
-    setSidebarCollapsed(true);
-    writePref('sidebar', 'icons');
-    sidebarToggle.current?.focus({ preventScroll: true });
+  function commitSidebarDrag(collapsed: boolean) {
+    writePref('sidebar', collapsed ? 'icons' : 'full');
+    if (collapsed) sidebarToggle.current?.focus({ preventScroll: true });
   }
   function bindActionsFor(id: string) {
     let binder = actionBinders.current.get(id);
@@ -1870,7 +1868,7 @@ export default function ProjectShell({
             requestProjectClose(drawer ? navButton.current : trigger);
           }}
         />
-        {!iconsOnly && !narrow && (
+        {!narrow && (
           <PanelResize
             panel={sidebar}
             side="right"
@@ -1881,8 +1879,9 @@ export default function ProjectShell({
             minWidth={180}
             maxWidth={360}
             collapse={{
-              distance: OVERDRAG_COLLAPSE_DISTANCE,
-              onCollapse: collapseSidebarByDrag,
+              collapsed: iconsOnly,
+              onPreview: setSidebarCollapsed,
+              onCommit: commitSidebarDrag,
             }}
           />
         )}

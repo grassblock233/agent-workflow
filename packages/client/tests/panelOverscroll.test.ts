@@ -1,36 +1,20 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {
-  OVERDRAG_COLLAPSE_DISTANCE,
-  OVERDRAG_INSET_LIMIT,
-  previewPanelOverscroll,
-} from '../src/layout/panelOverscroll';
+import { sidebarSnap } from '../src/layout/panelOverscroll';
 
-test('面板越界拖拽：最小宽度内不变，越界后宽度按阻尼衰减', () => {
-  assert.deepEqual(previewPanelOverscroll(220, 180), {
-    width: 220,
-    overdrag: 0,
-    collapseReady: false,
-  });
-
-  const first = previewPanelOverscroll(160, 180);
-  const second = previewPanelOverscroll(140, 180);
-  assert.equal(first.overdrag, 20);
-  assert.equal(second.overdrag, 40);
-  assert.ok(first.width < 180 && first.width > 160);
-  assert.ok(second.width < first.width);
-  assert.ok(180 - second.width < 40);
-  assert.ok(second.width >= 180 - OVERDRAG_INSET_LIMIT);
-  assert.equal(second.collapseReady, false);
+test('缩到最小宽度后多拖 68px 收起，回拉时忽略小幅抖动', () => {
+  const snap = (width: number) => sidebarSnap(width, 180, false, 228);
+  assert.equal(snap(180).collapsed, false);
+  assert.equal(snap(113).collapsed, false);
+  assert.deepEqual(snap(112), { collapsed: true, anchor: 112 });
+  assert.equal(sidebarSnap(155, 180, true, 112).collapsed, true);
+  assert.equal(sidebarSnap(156, 180, true, 112).collapsed, false);
 });
 
-test('面板越界拖拽：松开位置达到距离才收起，拖回后取消', () => {
-  const before = previewPanelOverscroll(180 - OVERDRAG_COLLAPSE_DISTANCE + 1, 180);
-  const at = previewPanelOverscroll(180 - OVERDRAG_COLLAPSE_DISTANCE, 180);
-  const beyond = previewPanelOverscroll(-100_000, 180);
-  assert.equal(before.collapseReady, false);
-  assert.equal(at.collapseReady, true);
-  assert.equal(beyond.collapseReady, true);
-  assert.ok(beyond.width >= 180 - OVERDRAG_INSET_LIMIT);
-  assert.equal(previewPanelOverscroll(181, 180).collapseReady, false);
+test('图标栏右拉 44px 展开，继续拖动不会立即收回', () => {
+  assert.equal(sidebarSnap(99, 180, true, 56).collapsed, true);
+  assert.deepEqual(sidebarSnap(100, 180, true, 56), { collapsed: false, anchor: 100 });
+  assert.equal(sidebarSnap(101, 180, false, 100).collapsed, false);
+  assert.equal(sidebarSnap(57, 180, false, 100).collapsed, false);
+  assert.equal(sidebarSnap(56, 180, false, 100).collapsed, true);
 });

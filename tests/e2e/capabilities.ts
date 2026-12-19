@@ -1018,6 +1018,15 @@ try {
   await preserveRow.waitFor({ state: 'detached' });
   assert.equal(service.capabilities.mcpConfig('preserve'), undefined);
 
+  // 只填写名称也能保存，纯数字名称在 YAML 中仍是字符串。
+  await button('Skills').click();
+  draft = await openSkillDraft();
+  await draft.getByLabel('名称').pressSequentially('132');
+  assert.match(await draft.getByLabel('SKILL.md').inputValue(), /^name: "132"$/m);
+  await draft.getByRole('button', { name: '保存', exact: true }).click();
+  await page.getByText('技能已创建。').waitFor();
+  await skillDetail.locator('h2').filter({ hasText: '132' }).waitFor();
+
   // -------------------------------------------------------------------------
   // 问题卡：分页、必答定位、草稿关闭/从待处理重开、多工作流队列与按工作流终止
   // -------------------------------------------------------------------------

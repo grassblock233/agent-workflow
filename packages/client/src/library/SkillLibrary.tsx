@@ -70,6 +70,19 @@ function nodeLocationLabel(node: SkillReferences['nodes'][number]): string {
   return where + path + ' · 节点 ' + node.nodeId;
 }
 type Draft = { mode: 'new' | 'edit'; source: string; id: string; content: string; digest?: string };
+
+function skillHeader(id: string) {
+  return '---\nname: ' + JSON.stringify(id) + '\n';
+}
+
+function renameDraft(draft: Draft, id: string): Draft {
+  const header = skillHeader(draft.id);
+  // 只同步模板生成的名称，保留用户粘贴的自定义 frontmatter。
+  const content = draft.content.startsWith(header)
+    ? skillHeader(id) + draft.content.slice(header.length)
+    : draft.content;
+  return { ...draft, id, content };
+}
 type Impact = {
   kind: 'disable' | 'delete';
   item: SkillDetail;
@@ -85,7 +98,7 @@ function skillError(cause: unknown, fallback: 'save' | 'library') {
   if (code === 'RESOURCE_REFERENCED') return '技能仍被角色、工作流或活动运行引用，无法删除；请先解除引用。';
   if (code === 'SKILL_SOURCE_READONLY') return '该来源只读，不能修改或删除；可复制到工程或本机来源后再编辑。';
   if (code === 'SKILL_CONFLICT') return '该来源已存在同名技能，请修改目标名称或来源后重试。';
-  if (code === 'SKILL_INVALID') return '技能正文或元数据无效，请检查 frontmatter 后重试。';
+  if (code === 'SKILL_INVALID') return '请检查 SKILL.md 的元数据和正文。name 必须与名称一致，纯数字名称请加引号。';
   return describeProjectError(cause, fallback);
 }
 
@@ -492,7 +505,7 @@ export default function SkillLibrary({ projectId }: { projectId: string }) {
                 mode: 'new',
                 source: 'project',
                 id: '',
-                content: '---\nname: new-skill\ndescription: 技能描述\n---\n\n技能正文\n',
+                content: skillHeader('') + 'description: 技能描述\n---\n\n技能正文\n',
               })
             }
           >
@@ -699,7 +712,7 @@ export default function SkillLibrary({ projectId }: { projectId: string }) {
                 value={draft.id}
                 disabled={draft.mode === 'edit'}
                 placeholder="code-review"
-                onChange={(event) => setDraft({ ...draft, id: event.target.value })}
+                onChange={(event) => setDraft(renameDraft(draft, event.target.value))}
               />
             </label>
             {draft.mode === 'edit' && (
