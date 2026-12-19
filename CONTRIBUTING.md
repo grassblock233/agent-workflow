@@ -19,7 +19,7 @@ Linux 和 MacOS 环境请参考 [nodejs.org](https://nodejs.org/zh-cn/download)�
 
 ## 安装依赖
 
-在命令行中使用 `cd` 命令，将工作目录切换到本仓库的目录，再运行 `npm install` 安装依赖
+在命令行中使用 `cd` 命令，将工作目录切换到本仓库的目录，再运行 `npm ci` 安装锁定依赖。支持 `allowScripts` 的 npm 仅允许 `esbuild@0.28.2` 执行安装脚本，拒绝 `electron-winstaller` 的脚本。升级 esbuild 时请复核新版本的安装脚本，同步根 `package.json` 的授权并用 `npm install-scripts ls` 检查。
 
 ## 编写代码时
 

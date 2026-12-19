@@ -8,6 +8,8 @@ Status: implemented
 
 ## Decision
 
+- 根 `allowScripts` 仅按锁定版本允许 esbuild 准备构建二进制文件。electron-builder 间接引入的 electron-winstaller 为 Squirrel.Windows 选择 7-Zip，本项目不构建 Squirrel 安装包，因此拒绝该脚本。升级 esbuild 需重新审查授权。
+
 - [构建脚本](../../../../apps/desktop/scripts/build.mjs)先执行根 `npm run check` 与根 Vite 构建，再把根 `dist` 复制到独立的 `apps/desktop/.desktop-build/resources/web`，不覆盖根 `dist`。主进程与预加载用 esbuild 打包为 CJS，只保留 `electron` 为外部依赖；Host 与工具 Worker 打包为 ESM，保留 Node 内建模块，并注入 `createRequire(import.meta.url)` 以兼容被 bundle 的 CJS 依赖中的动态 `require`。DAO 的 `001.sql` 复制到 Host 目录，搜索 Worker 改为从 `packages/tool-file/src/search.ts` 编译为独立 ESM 文件，以避免依赖 `tsx`。
 - Host 资源采用允许清单：`host/`、`web/`、`templates/`、`pages/`、`icons/` 与 `licenses/`。模板逐文件只复制 JSON 并与源码枚举核对；构建脚本生成随包 npm 组件的第三方声明，复制 Electron 与 Chromium 许可证，写入 `resources/manifest.json`，记录应用标识、版本、Electron 版本及每个资源的尺寸与 SHA-256。构建校验必需资源、Web 入口引用、禁止路径（`.env`、`.git`、`node_modules`、测试、`data/`、`logs/`、隐藏文件和 source map）、符号链接与构建机绝对路径；构建目录资源归一化为 0644/0755。
 - [打包脚本](../../../../apps/desktop/scripts/package.mjs)提示检查 `.desktop-build/resources` 清单后，以 `.desktop-build` 为应用目录调用 electron-builder，只生成 linux deb x64，输出到 `release/desktop`。`electronDist` 指向根 `node_modules/electron/dist` 中已验证的 Electron 解包目录；`files` 只允许 main、preload 与 package.json，并使用 `!node_modules/**` 排除工作区依赖收集；`extraResources` 把资源放到应用 `resources/`。`desktop:pack` 生成 `linux-unpacked` 供无源码验证；`desktop:deb` 生成 `weave-desktop_<version>_amd64.deb` 与同名 `.sha256`，并在 `dpkg-deb` 可用时检查包元数据和文件清单。脚本设置进程 umask 为 022，并在构建阶段归一化权限。
