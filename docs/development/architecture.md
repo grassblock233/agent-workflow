@@ -110,7 +110,7 @@ flowchart TD
 | [delivery](../../packages/delivery/README.md) | 受审 Git 结果核验、受审文件与差异读取、文档登记与导出 | contracts、dao、tool-file、workflow-modules |
 | [http](../../packages/http/README.md) | Express 应用、会话与来源校验、REST 路由、终端事件与读取、桌面只读定位查询、SSE 编码与背压 | core、terminal |
 | [projects](../../packages/projects/README.md) | 工程生命周期、跨进程工程锁、目录迁移、`.weave/` 单份资源与公开运行镜像、资源库、模板与本机状态 | contracts、dao、workflow、agent-node |
-| [runtime](../../packages/runtime/README.md) | 节点处理器注册与执行、Agent 调用宿主、成员与记忆池、图编辑、运行投影 | contracts、workflow、workflow-modules、agent-node、system-prompt、tool 与工具包、llm-api、log |
+| [runtime](../../packages/runtime/README.md) | 节点处理器注册与执行、Agent 调用宿主、成员与记忆池、图编辑、运行投影 | contracts、workflow、workflow-modules、agent-node、context、system-prompt、tool 与工具包、llm-api、log |
 | [workflow](../../packages/workflow/README.md) | 图定义、依赖、节点执行与存储接口 | 无 |
 | [workflow-modules](../../packages/workflow-modules/README.md) | 主持讨论、群聊、规格、任务计划、动态 Agent 执行和 Git 工作树 | workflow、agent-node、tool、tool-file |
 | [agent-node](../../packages/agent-node/README.md) | 实例、调用与模型步骤 | context、llm-api、system-prompt、tool |

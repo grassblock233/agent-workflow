@@ -214,6 +214,13 @@ function ExecutionPreview({ data }: { data: Values }) {
 export default function PromptDetails({ item }: { item: Interaction }) {
   if (item.details == null) return null;
   const data = item.details as Values;
+  if (item.kind === 'judge_unresolved' && data.materials && typeof data.materials === 'object')
+    return <>
+      <p>判断结果不明确。选择是或否只决定工作流走向，不会授予交付权限。</p>
+      {Object.entries(data.materials).map(([key, text]) => (
+        <details key={key} open><summary>{key}</summary><pre>{String(text)}</pre></details>
+      ))}
+    </>;
   if (item.kind === 'execution_preview') {
     if (data && typeof data === 'object' && !Array.isArray(data)) return <ExecutionPreview data={data} />;
     return <pre>{toText(item.details)}</pre>;

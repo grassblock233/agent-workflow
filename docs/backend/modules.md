@@ -93,6 +93,8 @@
 
 ### 4.1 二元条件和回边
 
+`agent` 的 `mode: "judge"` 使用必填的 `question` 与文本 `inputs`，多输入必须指定 `passThrough`。完整回复只接受一个 JSON 对象，唯一字段 `result` 的值为布尔值或 `null`。布尔值选中对应分支并透传原文，`null` 直接进入[判断裁决](../guides/interactions.md#3-审批核对与输出)。重复键、额外字段、裸 `null`、工具调用和截断正文不产生分支。格式错误默认重试一次，`retries` 允许 0 至 3 次，耗尽后等待裁决。
+
 `condition` 按 `predicate.input` 对指定端口执行 `exists`、`empty`、`nonempty`、`eq`、`ne` 或 `contains`。空串存在且为空。`passThrough` 选择命中时透传的原文，单输入可以省略。数据只沿 `yes` 或 `no` 之一传递。控制边从判断器发出时必须指定 `branch`。未选中的直接消费者跳过，`merge` 选择唯一生效的数据，`wait` 等待生效的前驱并逐名透传。没有生效出口时运行失败。
 
 `feedback` 从判断分支返回同层祖先的反馈口，首轮可省略该口或采用默认值，后续仅替换该口。循环范围和额度见[反馈回路](../../packages/workflow/README.md#反馈回路)。离开循环体的依赖必须同时受退出分支放行，跨层、重叠、没有出口和两路都退回的图不能运行。

@@ -5,6 +5,7 @@ import { createFileTools } from '@weave/tool-file';
 import { Registry } from '@weave/tool';
 import {
   textTool,
+  binaryShape,
   textHandlers,
   prepareTextGraph,
   hasTextPorts,
@@ -114,6 +115,19 @@ export function handlers(c: Catalog, ext: Extensions = {}, rt?: Runtime) {
       throw Error('INTERNAL_STAGE');
     const base = baseHandler(node, rt);
     if (base) return base;
+    if (node.type === 'agent' && node.config.mode === 'judge' && node.config.binary === true) {
+      const model = modelFor(c, {
+        name: '判断',
+        systemPrompt: '',
+        model: node.config.model as string | undefined,
+      });
+      return {
+        version: 1,
+        ports: (config) => binaryShape(config.inputs as Ports, config.passThrough),
+        validate: () => rt?.checkModelForValidation(model),
+        execute: (ctx) => rt!.judge(ctx, model),
+      };
+    }
     if (node.type === 'agent')
       return {
         version: 1,

@@ -1,4 +1,5 @@
 import {
+  binaryShape,
   checkValues,
   json,
   validGraphId,
@@ -46,6 +47,7 @@ export type TextGraph = {
       | 'call'
       | 'tool'
       | 'condition'
+      | 'agent'
       | 'merge'
       | 'wait';
   })[];
@@ -161,6 +163,8 @@ export function textShape(node: Node, bindings: TextBindings, path = node.id, dr
       }
       break;
     }
+    case 'agent':
+      return binaryShape(node.config.inputs as Ports, node.config.passThrough);
     case 'merge':
       return { inputs: node.config.inputs as Ports, outputs: { text: 'String' } };
     case 'wait':
@@ -219,6 +223,22 @@ export function prepareTextGraph(
             }
           }
           return { ...node, config: { outputs: types } };
+        }
+        case 'agent': {
+          fields(c, ['mode', 'inputs', 'question', 'passThrough', 'model', 'retries'], at);
+          if (
+            c.mode !== 'judge' ||
+            typeof c.question !== 'string' ||
+            !c.question.trim() ||
+            (c.model !== undefined && (typeof c.model !== 'string' || !c.model.trim())) ||
+            (c.retries !== undefined &&
+              (!Number.isSafeInteger(c.retries) || Number(c.retries) < 0 || Number(c.retries) > 3))
+          )
+            throw Error(at + ' INVALID_JUDGE');
+          const { types, defaults } = ports(c.inputs, at);
+          const keys = Object.keys(types);
+          const passThrough = c.passThrough ?? (keys.length === 1 ? keys[0] : undefined);
+          return { ...node, config: { ...c, inputs: types, constants: defaults, passThrough, binary: true } };
         }
         case 'condition': {
           fields(c, ['inputs', 'predicate', 'passThrough'], at);

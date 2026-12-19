@@ -52,6 +52,8 @@ console.log(reply.status, reply.text);
 
 ### 请求时限
 
+请求的 `jsonObject: true` 在 Chat 中映射到 `response_format`，在 Responses 中映射到 `text.format`，两者的类型均为 `json_object`。不传时省略该选项。内容结构与字段合法性由调用方检查。
+
 | 客户端选项 | 默认值 | 作用 |
 | --- | ---: | --- |
 | `firstMs` | 120,000 ms | 每次尝试到首个有效输出的等待时间 |

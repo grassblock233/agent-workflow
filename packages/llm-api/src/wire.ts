@@ -49,6 +49,7 @@ export function encode(model: Model, r: Request, stream: boolean): Row {
     return {
       ...common,
       messages: input,
+      ...(r.jsonObject ? { response_format: { type: 'json_object' } } : {}),
       stream_options: stream ? { include_usage: true } : undefined,
       [model.provider === 'deepseek' ? 'max_tokens' : 'max_completion_tokens']: limit,
       ...(model.thinking != null && model.provider === 'deepseek'
@@ -59,6 +60,7 @@ export function encode(model: Model, r: Request, stream: boolean): Row {
     ...common,
     input,
     max_output_tokens: limit,
+    ...(r.jsonObject ? { text: { format: { type: 'json_object' } } } : {}),
     store: false,
     include: ['reasoning.encrypted_content'],
   };

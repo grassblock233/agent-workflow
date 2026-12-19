@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { judgeRequest, decision } from './judge';
 import { readFileSync, realpathSync } from 'node:fs';
 import {
   advance,
@@ -43,6 +44,7 @@ import { createShellTools, interpreter } from '@weave/tool-shell';
 import { createFileTools, digest, WriteCoordinator } from '@weave/tool-file';
 import {
   frames,
+  binaryOutput,
   slots,
   type Run,
   type Frame,
@@ -1229,6 +1231,40 @@ export class Runtime {
         ctx.save(entry?.intent !== undefined && !entry.result ? 'operation.intent' : 'tool.checkpoint');
       },
     };
+  }
+  async judge(ctx: Execution, model: Model): Promise<Outcome> {
+    const state = ctx.slot.state as { result?: boolean | null; invalid?: number };
+    const config = ctx.node.config;
+    const retries = Number(config.retries ?? 1);
+    while (state.result === undefined) {
+      const request = judgeRequest(ctx, model);
+      let reply;
+      try {
+        reply = await this.client(model).complete(request);
+      } catch (error) {
+        return this.pauseModel(ctx, error, model);
+      }
+      if (ctx.signal.aborted || reply.status === 'cancelled') return { status: 'cancelled' };
+      if (this.config.shutdown.aborted) return { status: 'paused' };
+      if (reply.status === 'failed') return this.pauseModel(ctx, Error(reply.code), model);
+      const result = decision(reply);
+      if (result !== undefined) state.result = result;
+      else {
+        state.invalid = (state.invalid ?? 0) + 1;
+        if (state.invalid > retries) state.result = null;
+      }
+      ctx.save('judge.replied');
+    }
+    if (state.result === null) {
+      const id = ctx.slot.id + ':judge';
+      const prompt = choose('judge_unresolved', String(config.question), ['是','否','终止'], { materials: ctx.input });
+      const answer = this.result(ctx.slot, id, prompt);
+      if (!answer) return this.waiting(ctx,[{kind:'interaction',id,next:'settle',prompt}]);
+      if (answer[0][0] === '终止') return {status:'cancelled'};
+      state.result = answer[0][0] === '是';
+      ctx.save('judge.resolved');
+    }
+    return {status:'completed',output:binaryOutput(ctx.input,String(config.passThrough),state.result)};
   }
   async independent(ctx: Execution, bound?: Values): Promise<Outcome> {
     const state = ctx.slot.state as { batch?: Batch };

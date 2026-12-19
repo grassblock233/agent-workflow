@@ -56,6 +56,7 @@ export type Progress =
   | { type: 'retry'; attempt: number; delay: number }
   | { type: 'usage'; usage: Usage };
 export type Request = {
+  jsonObject?: boolean;
   messages: Message[];
   tools?: Definition[];
   maxOutput?: number;

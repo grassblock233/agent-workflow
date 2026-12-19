@@ -12,6 +12,7 @@ const titles: Record<string, string> = {
   model_interrupted: '模型中断',
   step_limit: '步骤上限',
   feedback_limit: '反馈轮次',
+  judge_unresolved: '判断裁决',
   revision: '修订确认',
   freeze: '执行暂停',
   repair: '修复额度',
