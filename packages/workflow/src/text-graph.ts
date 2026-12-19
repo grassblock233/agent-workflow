@@ -35,10 +35,24 @@ export type TextPort = {
   default?: string;
 };
 export type TextGraph = {
-  nodes: (Node & { type: 'input' | 'start' | 'end' | 'concat' | 'template' | 'module' | 'call' | 'tool' })[];
+  nodes: (Node & {
+    type:
+      | 'input'
+      | 'start'
+      | 'end'
+      | 'concat'
+      | 'template'
+      | 'module'
+      | 'call'
+      | 'tool'
+      | 'condition'
+      | 'merge'
+      | 'wait';
+  })[];
   edges: ({ id: string } & (
     | { kind: 'data'; from: [string, string]; to: [string, string] }
-    | { kind: 'control'; from: string; to: string }
+    | { kind: 'control'; from: string; to: string; branch?: 'yes' | 'no' }
+    | { kind: 'feedback'; from: [string, 'yes' | 'no']; to: [string, string]; limit?: number }
   ))[];
 };
 export type TextParameter = {
@@ -147,6 +161,10 @@ export function textShape(node: Node, bindings: TextBindings, path = node.id, dr
       }
       break;
     }
+    case 'merge':
+      return { inputs: node.config.inputs as Ports, outputs: { text: 'String' } };
+    case 'wait':
+      return { inputs: node.config.inputs as Ports, outputs: node.config.inputs as Ports };
     case 'concat':
       if (node.config.separator !== undefined && typeof node.config.separator !== 'string')
         throw Error(path + ' INVALID_SEPARATOR');
@@ -202,6 +220,46 @@ export function prepareTextGraph(
           }
           return { ...node, config: { outputs: types } };
         }
+        case 'condition': {
+          fields(c, ['inputs', 'predicate', 'passThrough'], at);
+          const { types, defaults } = ports(c.inputs, at);
+          const keys = Object.keys(types);
+          const passThrough = c.passThrough ?? (keys.length === 1 ? keys[0] : undefined);
+          fields(c.predicate, ['input', 'op', 'value'], at);
+          const { input: name, op, value } = c.predicate;
+          if (
+            typeof name !== 'string' ||
+            !Object.hasOwn(types, name) ||
+            !['empty', 'nonempty', 'exists', 'eq', 'ne', 'contains'].includes(String(op)) ||
+            (['eq', 'ne', 'contains'].includes(String(op)) ? typeof value !== 'string' : value !== undefined)
+          )
+            throw Error(at + ' INVALID_PREDICATE');
+          const predicate =
+            op === 'empty'
+              ? { op: 'eq', input: name, value: '' }
+              : op === 'nonempty'
+                ? {
+                    op: 'and',
+                    args: [
+                      { op: 'exists', input: name },
+                      { op: 'ne', input: name, value: '' },
+                    ],
+                  }
+                : structuredClone(c.predicate);
+          return {
+            ...node,
+            config: { inputs: types, constants: defaults, passThrough, predicate, binary: true },
+          };
+        }
+        case 'merge':
+        case 'wait': {
+          fields(c, ['inputs'], at);
+          const { types, defaults } = ports(c.inputs, at);
+          if (!Object.keys(types).length || (node.type === 'merge' && Object.keys(defaults).length))
+            throw Error(at + ' INVALID_INPUTS');
+          if (node.type === 'merge') for (const k in types) types[k] = 'String?';
+          return { ...node, config: { inputs: types, constants: defaults, textJoin: true } };
+        }
         case 'end':
         case 'concat': {
           fields(c, node.type === 'end' ? ['inputs'] : ['inputs', 'separator'], at);
@@ -245,7 +303,17 @@ export function prepareTextGraph(
       throw Error(path + ' INVALID_ENDPOINTS');
     const ids = new Set<string>();
     const edges = source.edges.map((edge): Edge => {
-      fields(edge, ['id', 'kind', 'from', 'to'], path);
+      fields(
+        edge,
+        [
+          'id',
+          'kind',
+          'from',
+          'to',
+          ...(edge?.kind === 'control' ? ['branch'] : edge?.kind === 'feedback' ? ['limit'] : []),
+        ],
+        path,
+      );
       const { id, ...rest } = edge;
       const endpoint = (v: unknown) =>
         Array.isArray(v) && v.length === 2 && validGraphId(v[0]) && validGraphId(v[1]);
@@ -254,7 +322,7 @@ export function prepareTextGraph(
         ids.has(id) ||
         !(rest.kind === 'control'
           ? validGraphId(rest.from) && validGraphId(rest.to)
-          : rest.kind === 'data' && endpoint(rest.from) && endpoint(rest.to))
+          : (rest.kind === 'data' || rest.kind === 'feedback') && endpoint(rest.from) && endpoint(rest.to))
       )
         throw Error(path + ' INVALID_EDGE ' + id);
       const from = rest.kind === 'control' ? rest.from : rest.from[0];
@@ -262,6 +330,18 @@ export function prepareTextGraph(
       if (!nodeIds.has(from) || !nodeIds.has(to))
         throw Error(path + ' INVALID_EDGE ' + id + ' ' + from + ' -> ' + to);
       ids.add(id);
+      const binary = nodes.find((n) => n.id === from)?.config.binary === true;
+      const branch = rest.kind === 'control' ? rest.branch : rest.from[1];
+      if (binary) {
+        if (branch !== 'yes' && branch !== 'no') throw Error(path + ' INVALID_BRANCH ' + id);
+        const when = branch === 'yes';
+        if (rest.kind === 'feedback')
+          return { kind: 'feedback', from, to, when, map: { [rest.to[1]]: branch }, limit: rest.limit ?? 3 };
+        if (rest.kind === 'control') return { kind: 'control', from, to, when };
+        return { ...structuredClone(rest), when };
+      }
+      if (rest.kind === 'feedback' || (rest.kind === 'control' && rest.branch !== undefined))
+        throw Error(path + ' INVALID_BRANCH ' + id);
       return structuredClone(rest);
     });
     stack.delete(source);

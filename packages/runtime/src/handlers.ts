@@ -5,6 +5,7 @@ import { createFileTools } from '@weave/tool-file';
 import { Registry } from '@weave/tool';
 import {
   textTool,
+  textHandlers,
   prepareTextGraph,
   hasTextPorts,
   type TextGraph,
@@ -82,6 +83,8 @@ export function compileWorkflow(catalog: Catalog, graph: Graph, mode: 'draft' | 
 export function handlers(c: Catalog, ext: Extensions = {}, rt?: Runtime) {
   const modules = ext.modules?.(rt) ?? {};
   const handler = (node: Node): Handler => {
+    if ((node.type === 'wait' || node.type === 'merge') && node.config.textJoin === true)
+      return textHandlers()(node);
     if (rt?.job.run && ext.stages && node.config.projectModule !== true) {
       const stages = ext.stages(rt);
       const key =

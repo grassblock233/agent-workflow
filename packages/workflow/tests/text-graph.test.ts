@@ -196,3 +196,121 @@ test('草稿拒绝伪造内部节点、重复端口和非字符串默认值', ()
   Object.assign(invalid.nodes[0], { type: 'subgraph', config: { graph: fixture() } });
   assert.throws(() => prepareTextGraph(invalid, {}, 'draft'), /UNSUPPORTED_TEXT_NODE/);
 });
+
+test('D03 D04 文本判断只发布命中分支，回边按节点范围恢复', async () => {
+  const graph: TextGraph = {
+    nodes: [
+      { id: 'in', type: 'start', config: { outputs: [{ id: 'review', label: '审查', default: '默认' }] } },
+      {
+        id: 'judge',
+        type: 'condition',
+        config: {
+          inputs: [{ id: 'review', label: '审查' }],
+          predicate: { input: 'review', op: 'nonempty' },
+          passThrough: 'review',
+        },
+      },
+      { id: 'out', type: 'end', config: { inputs: [{ id: 'result', label: '结果' }] } },
+    ],
+    edges: [
+      { id: 'a', kind: 'data', from: ['in', 'review'], to: ['judge', 'review'] },
+      { id: 'b', kind: 'data', from: ['judge', 'yes'], to: ['out', 'result'] },
+    ],
+  };
+  const prepared = prepareTextGraph(graph);
+  const run = await createWorkflow({ handlers: textHandlers() }).start(prepared.graph, { review: '通过' });
+  assert.equal(run.status, 'completed');
+  assert.equal(run.root.output?.result, '通过');
+});
+
+test('D05 D06 D10 回边保留设计原文、只重跑体内工具，单轮许可恢复不重放判断', async () => {
+  const source: TextGraph = {
+    nodes: [
+      { id: 'design', type: 'input', config: { value: '原始设计' } },
+      {
+        id: 'edit',
+        type: 'tool',
+        config: { name: 'revise', params: { design: { source: 'edge' }, feedback: { source: 'edge' } } },
+      },
+      {
+        id: 'check',
+        type: 'condition',
+        config: { inputs: [port('review')], predicate: { op: 'eq', input: 'review', value: '通过' } },
+      },
+      { id: 'write', type: 'tool', config: { name: 'save', params: { content: { source: 'edge' } } } },
+      { id: 'out', type: 'end', config: { inputs: [port('result')] } },
+    ],
+    edges: [
+      data('design', ['design', 'value'], ['edit', 'design']),
+      data('review', ['edit', 'text'], ['check', 'review']),
+      { id: 'retry', kind: 'feedback', from: ['check', 'no'], to: ['edit', 'feedback'], limit: 0 },
+      data('content', ['edit', 'text'], ['write', 'content']),
+      { id: 'allow', kind: 'control', from: 'check', branch: 'yes', to: 'write' },
+      data('receipt', ['write', 'text'], ['out', 'result']),
+    ],
+  };
+  const bindings: TextBindings = {
+    tools: new Map<string, Record<string, import('@weave/workflow').TextParameter>>([
+      ['revise', { design: { type: 'string' }, feedback: { type: 'string', optional: true } }],
+      ['save', { content: { type: 'string' } }],
+    ]),
+  };
+  const { graph, input } = prepareTextGraph(source, bindings);
+  const calls: unknown[] = [];
+  const host = createWorkflow({
+    handlers: textHandlers(bindings, async (name, args) => {
+      calls.push(args);
+      return name === 'save' ? '已写入' : calls.length === 3 ? '通过' : '退回' + calls.length;
+    }),
+  });
+  const run = await host.start(graph, input);
+  const writeId = run.root.slots.write.id;
+  for (let i = 1; i <= 2; i++) {
+    assert.equal(run.status, 'waiting');
+    const id = run.root.slots.check.id;
+    assert.equal(host.wake(run, id), true);
+    assert.equal(host.wake(run, id), false);
+    host.restore(run);
+    await host.pump(run);
+  }
+  assert.equal(run.status, 'completed', run.reason);
+  assert.equal(run.root.slots.write.id, writeId);
+  assert.deepEqual(run.root.feedbackCounts, { check: 2 });
+  assert.deepEqual(calls, [
+    { design: '原始设计' },
+    { design: '原始设计', feedback: '退回1' },
+    { design: '原始设计', feedback: '退回2' },
+    { content: '通过' },
+  ]);
+  source.edges = source.edges.filter((e) => e.id !== 'allow');
+  assert.throws(() => prepareTextGraph(source, bindings), /INVALID_FEEDBACK/);
+});
+
+test('D03 D08 空串可被选中并合并，未命中分支跳过普通消费者', async () => {
+  const source: TextGraph = {
+    nodes: [
+      { id: 'i', type: 'input', config: { value: '' } },
+      {
+        id: 'check',
+        type: 'condition',
+        config: { inputs: [port('v')], predicate: { op: 'exists', input: 'v' } },
+      },
+      { id: 'skip', type: 'template', config: { template: '{{v}}{{other}}' } },
+      { id: 'merge', type: 'merge', config: { inputs: [port('a'), port('b')] } },
+      { id: 'out', type: 'end', config: { inputs: [port('text')] } },
+    ],
+    edges: [
+      data('v', ['i', 'value'], ['check', 'v']),
+      data('other', ['i', 'value'], ['skip', 'other']),
+      data('no', ['check', 'no'], ['skip', 'v']),
+      data('yes', ['check', 'yes'], ['merge', 'a']),
+      data('b', ['skip', 'text'], ['merge', 'b']),
+      data('out', ['merge', 'text'], ['out', 'text']),
+    ],
+  };
+  const { graph, input } = prepareTextGraph(source);
+  const run = await engine.start(graph, input);
+  assert.equal(run.status, 'completed', run.reason);
+  assert.deepEqual(run.root.output, { text: '' });
+  assert.equal(run.root.slots.skip.status, 'skipped');
+});

@@ -476,7 +476,7 @@ export class Service {
       promptFeedback: (runId, waiting) =>
         this.live
           .get(runId)!
-          .rt.prompt(waiting, waiting.id, choose('feedback_limit', '已达到反馈轮次上限', ['增加额度', '终止'])),
+          .rt.prompt(waiting, waiting.id, choose('feedback_limit', '已达到反馈轮次上限', ['再执行一轮', '终止'])),
       clean: (value) => this.filter.clean(value),
       transaction: (fn) => this.db.transaction(fn),
       save: (write) => this.db.save(write),

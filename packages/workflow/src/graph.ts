@@ -146,8 +146,7 @@ export const builtinTypes = [
   'Subgraph',
   'GitWorktree',
 ];
-const resource = (v: unknown) =>
-  typeof v === 'string' || (!!v && typeof v === 'object' && !Array.isArray(v));
+const resource = (v: unknown) => typeof v === 'string' || (!!v && typeof v === 'object' && !Array.isArray(v));
 export const builtinRecords: Record<string, (v: unknown) => boolean> = {
   File: (v) => typeof v === 'string' && v.length > 0,
   Directory: (v) => typeof v === 'string' && v.length > 0,
@@ -162,7 +161,8 @@ export const allRecords = (records: Record<string, (v: unknown) => boolean> = {}
   ...records,
 });
 export const operators = ['eq', 'ne', 'lt', 'lte', 'gt', 'gte', 'contains', 'exists', 'and', 'or', 'not'];
-export const source = (edge: Edge) => (edge.kind === 'data' || edge.kind === 'memory' ? edge.from[0] : edge.from);
+export const source = (edge: Edge) =>
+  edge.kind === 'data' || edge.kind === 'memory' ? edge.from[0] : edge.from;
 export const target = (edge: Edge) => (edge.kind === 'data' || edge.kind === 'memory' ? edge.to[0] : edge.to);
 export const executionEdges = (graph: Graph) =>
   graph.edges.filter((edge): edge is Exclude<Edge, MemoryEdge> => edge?.kind !== 'memory');
@@ -175,19 +175,28 @@ export function memoryConfig(config: Values): MemoryConfig {
   if (typeof name !== 'string' || !name.trim()) throw Error('INVALID_MEMORY_NAME');
   if (description !== undefined && typeof description !== 'string') throw Error('INVALID_MEMORY_DESCRIPTION');
   if (
-    typeof maxEntries !== 'number' || !Number.isSafeInteger(maxEntries) || maxEntries < 1 ||
-    typeof maxChars !== 'number' || !Number.isSafeInteger(maxChars) || maxChars < 1
-  ) throw Error('INVALID_MEMORY_CAPACITY');
+    typeof maxEntries !== 'number' ||
+    !Number.isSafeInteger(maxEntries) ||
+    maxEntries < 1 ||
+    typeof maxChars !== 'number' ||
+    !Number.isSafeInteger(maxChars) ||
+    maxChars < 1
+  )
+    throw Error('INVALID_MEMORY_CAPACITY');
   return { name: name.trim(), ...(description === undefined ? {} : { description }), maxEntries, maxChars };
 }
 
 export function validateMemoryEdge(graph: Graph, edge: MemoryEdge, peers: readonly Edge[] = graph.edges) {
   if (
     Object.keys(edge).some((key) => !['kind', 'from', 'to'].includes(key)) ||
-    !Array.isArray(edge.from) || edge.from.length !== 2 ||
-    !Array.isArray(edge.to) || edge.to.length !== 2 ||
-    !memoryAccess.includes(edge.from[1]) || edge.to[1] !== 'memory'
-  ) throw Error('INVALID_MEMORY_EDGE');
+    !Array.isArray(edge.from) ||
+    edge.from.length !== 2 ||
+    !Array.isArray(edge.to) ||
+    edge.to.length !== 2 ||
+    !memoryAccess.includes(edge.from[1]) ||
+    edge.to[1] !== 'memory'
+  )
+    throw Error('INVALID_MEMORY_EDGE');
   const pool = graph.nodes.find(({ id }) => id === source(edge));
   const agent = graph.nodes.find(({ id }) => id === target(edge));
   if (pool?.type !== 'memory' || agent?.type !== 'agent') throw Error('INVALID_MEMORY_EDGE');
@@ -258,8 +267,7 @@ export const baseType = (v: string) => v.replace(/\?$/, '');
 export function checkPredicate(p: Predicate, ports: Ports) {
   if (!p || !operators.includes(p.op)) throw Error('INVALID_PREDICATE');
   if (p.op === 'and' || p.op === 'or') {
-    if ('arg' in p || !Array.isArray(p.args) || !p.args.length)
-      throw Error('INVALID_PREDICATE');
+    if ('arg' in p || !Array.isArray(p.args) || !p.args.length) throw Error('INVALID_PREDICATE');
     for (const sub of p.args) checkPredicate(sub, ports);
   } else if (p.op === 'not') {
     if ('args' in p) throw Error('INVALID_PREDICATE');
@@ -278,10 +286,7 @@ export function checkPredicate(p: Predicate, ports: Ports) {
       if (typeof value !== 'number' || (builtin && type !== 'Number' && type !== 'JSON'))
         throw Error('INVALID_CONDITION_TYPE ' + p.input);
     } else if (p.op === 'contains') {
-      if (
-        (builtin && !stringType && type !== 'JSON') ||
-        (stringType && typeof value !== 'string')
-      )
+      if ((builtin && !stringType && type !== 'JSON') || (stringType && typeof value !== 'string'))
         throw Error('INVALID_CONDITION_TYPE ' + p.input);
     } else if (
       (type === 'String' && typeof value !== 'string') ||
@@ -350,6 +355,7 @@ export function shape(n: Node, describe: Describe): Shape {
     case 'condition': {
       const inputs = c.inputs as Ports;
       checkPredicate(c.predicate as Predicate, inputs);
+      if (c.binary === true) return binaryShape(inputs, c.passThrough);
       return { inputs, outputs: { ...inputs, result: 'Boolean' } };
     }
     case 'subgraph':
@@ -366,6 +372,25 @@ export function shape(n: Node, describe: Describe): Shape {
     }
   }
 }
+export function binaryShape(inputs: Ports, pass: unknown): Shape {
+  if (typeof pass !== 'string' || !Object.hasOwn(inputs, pass)) throw Error('INVALID_PASS_THROUGH');
+  return { inputs, outputs: { yes: 'String?', no: 'String?', result: 'Boolean' } };
+}
+
+export function binaryOutput(input: Values, pass: string, result: boolean): Values {
+  return Object.hasOwn(input, pass) ? { result, [result ? 'yes' : 'no']: input[pass] } : { result };
+}
+
+export type BackEdge = Extract<Edge, { kind: 'feedback' }>;
+export function loopBody(graph: Graph, back: BackEdge) {
+  const edges = executionEdges(graph).filter((e) => e.kind !== 'feedback');
+  const downstream = new Set([back.to]),
+    upstream = new Set([back.from]);
+  for (const id of downstream) for (const e of edges) if (source(e) === id) downstream.add(target(e));
+  for (const id of upstream) for (const e of edges) if (target(e) === id) upstream.add(source(e));
+  return new Set([...downstream].filter((id) => upstream.has(id)));
+}
+
 export const validGraphId = (id: unknown): id is string =>
   typeof id === 'string' && /^[\p{L}\p{N}_:.-]+$/u.test(id) && !Object.hasOwn(Object.prototype, id);
 export function validate(
@@ -402,8 +427,7 @@ export function validate(
     )
       fail('INVALID_NODE ' + n?.id);
     nodes.set(n.id, n);
-    if (n.type === 'subgraph')
-      validate(n.config.graph as Graph, describe, records, path + '/' + n.id, mode);
+    if (n.type === 'subgraph') validate(n.config.graph as Graph, describe, records, path + '/' + n.id, mode);
     try {
       const s = shape(n, describe);
       const known = allRecords(records);
@@ -450,8 +474,7 @@ export function validate(
     authorizations.push(e);
   }
   for (const e of executionEdges(graph)) {
-    if (e && e.kind !== 'feedback' && e.when !== undefined && e.case !== undefined)
-      fail('INVALID_EDGE');
+    if (e && e.kind !== 'feedback' && e.when !== undefined && e.case !== undefined) fail('INVALID_EDGE');
     if (
       !e ||
       !['data', 'control', 'feedback'].includes(e.kind) ||
@@ -470,7 +493,9 @@ export function validate(
       to = nodes.get(b);
     if (!from || !to || from.type === 'end' || to.type === 'start') fail('INVALID_EDGE ' + a + ' ' + b);
     if (from?.type === 'memory' || to?.type === 'memory') fail('INVALID_MEMORY_EDGE');
-    if (e.when !== undefined && (typeof e.when !== 'boolean' || from!.type !== 'condition'))
+    const binary =
+      from!.config.binary === true && (from!.type === 'condition' || from!.config.mode === 'judge');
+    if (e.when !== undefined && (typeof e.when !== 'boolean' || (from!.type !== 'condition' && !binary)))
       fail('INVALID_BRANCH ' + a);
     if (
       e.kind !== 'feedback' &&
@@ -494,18 +519,20 @@ export function validate(
         fail('INVALID_PORT ' + a + '.' + out + ' -> ' + b + '.' + input);
     }
     if (e.kind === 'feedback') {
-      if (from!.type !== 'condition' || typeof e.when !== 'boolean' || feedback.has(a) || !e.map)
+      if ((from!.type !== 'condition' && !binary) || typeof e.when !== 'boolean' || feedback.has(a) || !e.map)
         fail('INVALID_FEEDBACK ' + a);
-      if (
-        e.limit !== undefined &&
-        (!Number.isSafeInteger(e.limit) || (e.limit as number) < 1)
-      )
+      if (e.limit !== undefined && (!Number.isSafeInteger(e.limit) || (e.limit as number) < 0))
         fail('INVALID_FEEDBACK ' + a);
       feedback.add(a);
       for (const [input, out] of Object.entries(e.map)) check(out, input);
-      if (mode === 'run')
-        for (const [k, t] of Object.entries(inputs))
-          if (!t.endsWith('?') && !Object.hasOwn(e.map, k)) fail('FEEDBACK_INPUT ' + b + '.' + k);
+      if (binary)
+        for (const key of Object.keys(e.map)) {
+          const port = JSON.stringify([b, key]);
+          if (connected.has(port)) fail('MULTIPLE_SOURCES ' + port);
+          if (!inputs[key].endsWith('?') && !Object.hasOwn(to!.config.constants ?? {}, key))
+            fail('FEEDBACK_INPUT ' + b + '.' + key);
+          connected.add(port);
+        }
     } else {
       adj.set(a, [...(adj.get(a) ?? []), b]);
       indeg.set(b, (indeg.get(b) ?? 0) + 1);
@@ -560,14 +587,31 @@ export function validate(
     }
     return false;
   }
+  const assigned = new Set<string>();
   for (const e of graph.edges)
     if (e.kind === 'feedback') {
       if (
         !reaches(e.to, e.from) ||
         e.to === e.from ||
-        executionEdges(graph).some((other) => other !== e && source(other) === e.from && other.when !== !e.when)
+        executionEdges(graph).some(
+          (other) => other !== e && source(other) === e.from && other.when !== !e.when,
+        )
       )
         fail('INVALID_FEEDBACK ' + e.from);
+      const body = loopBody(graph, e);
+      const exits = executionEdges(graph).filter(
+        (other) => other.kind !== 'feedback' && source(other) === e.from && other.when === !e.when,
+      );
+      if (!exits.length) fail('INVALID_FEEDBACK ' + e.from + ' MISSING_EXIT');
+      for (const id of body) {
+        if (assigned.has(id)) fail('INVALID_FEEDBACK ' + id + ' OVERLAP');
+        assigned.add(id);
+      }
+      for (const other of executionEdges(graph)) {
+        if (other.kind === 'feedback' || !body.has(source(other)) || body.has(target(other))) continue;
+        if (!exits.some((exit) => target(exit) === target(other)))
+          fail('INVALID_FEEDBACK ' + e.from + ' UNGUARDED_EXIT ' + target(other));
+      }
     }
   return graph;
 }

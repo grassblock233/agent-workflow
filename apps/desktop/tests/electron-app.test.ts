@@ -27,7 +27,7 @@ function skipReason(): string | null {
 
 function temp(t: TestContext): string {
   const root = mkdtempSync(join(tmpdir(), 'weave desktop electron '));
-  t.after(() => rmSync(root, { recursive: true, force: true }));
+  t.after(() => rmSync(root, { recursive: true, force: true, maxRetries: 4, retryDelay: 100 }));
   return root;
 }
 

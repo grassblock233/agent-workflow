@@ -15,6 +15,14 @@ export function textHandlers(
       const input = ctx.input as Record<string, string>;
       let text: string;
       switch (node.type) {
+        case 'wait':
+          return { status: 'completed', output: input };
+        case 'merge': {
+          const values = Object.values(input);
+          if (values.length !== 1) throw Error('AMBIGUOUS_MERGE');
+          text = values[0];
+          break;
+        }
         case 'input':
           return { status: 'completed', output: { value: config.value } };
         case 'template':
