@@ -6,6 +6,8 @@
 
 从仓库根目录执行 `npm test` 运行包内、应用和跨包测试。浏览器测试先执行 `npm run build`，再执行 `npm run test:e2e`。桌面测试可用 `npm run test:desktop` 执行；需要构建清单、DEB 或解包应用的用例要先运行 `desktop:build` 或 `desktop:deb`，产物缺失时跳过并说明原因。桌面测试也包含在 `npm test` 的 `apps/*/tests/*.test.ts` 中。浏览器条件与覆盖范围见[浏览器回归](../../tests/e2e/README.md)。
 
+DEB 用例可独立检查已有安装包及其校验文件。桌面构建暂存目录中存在 Host 文件时，用例还会逐字节比对安装包内的 Host。
+
 | 层 | 位置与输入 | 核心断言 |
 | --- | --- | --- |
 | 单元 | 各包 `tests/`，可控时钟、临时目录、内存存储 | 预算边界、调用分组、补丁匹配、状态机和作用域 |

@@ -103,13 +103,9 @@ test('MCP 工具按需加载在下一轮出现，并按授权调用一次', asyn
 });
 
 test('MCP 审批前不发业务请求，重启后批准只调用一次', async (t) => {
-  const counter = join(
-    (await import('node:os')).tmpdir(),
-    'weave-mcp-counter-' + process.pid + '-' + Date.now() + '.log',
-  );
   const stateDir = mkdtempSync(join(tmpdir(), 'weave-capability-state-'));
   t.after(() => rmSync(stateDir, { recursive: true, force: true }));
-  const { s, create, workspaceId, requests } = environment(
+  const { s, root, create, workspaceId, requests } = environment(
     t,
     [
       answer('', call('mcp__mock__load_tools', { tools: ['mcp__mock__echo'] }, 'load')),
@@ -118,6 +114,7 @@ test('MCP 审批前不发业务请求，重启后批准只调用一次', async (
     ],
     { stateDir },
   );
+  const counter = join(root, 'mcp-counter.log');
   const applied = await s.capabilities.applyMcp({
     connectionId: 'conn-ask',
     name: 'mock',
@@ -173,16 +170,13 @@ test('MCP 审批前不发业务请求，重启后批准只调用一次', async (
   assert.match(JSON.stringify(requests.at(-1)?.messages ?? []), /approved/);
 });
 test('审批等待期间撤权后不发送业务请求', async (t) => {
-  const counter = join(
-    (await import('node:os')).tmpdir(),
-    'weave-mcp-revoke-' + process.pid + '-' + Date.now() + '.log',
-  );
-  const { s, workspaceId, requests } = environment(t, [
+  const { s, root, workspaceId, requests } = environment(t, [
     answer('', call('mcp__mock__load_tools', { tools: ['mcp__mock__write_note'] }, 'load')),
     answer('', call('mcp__mock__write_note', { text: 'blocked' }, 'call')),
     answer('完成'),
   ]);
   t.after(() => s.close());
+  const counter = join(root, 'mcp-counter.log');
   const applied = await s.capabilities.applyMcp({
     connectionId: 'conn-revoke',
     name: 'mock',
