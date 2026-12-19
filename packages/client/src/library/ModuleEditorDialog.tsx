@@ -1,3 +1,4 @@
+import { useSuccessToast } from '../primitives/SuccessToasts';
 import { useRef, useState, type RefObject } from 'react';
 import type { Catalog, ProjectModule, Resource, Workflow } from '@weave/contracts';
 import type { LibraryReference } from '../api/library';
@@ -37,8 +38,9 @@ export default function ModuleEditorDialog({
   types?: NodeCatalog;
   references?: LibraryReference[];
   onClose: () => void;
-  onSaved: (message: string) => Promise<void> | void;
+  onSaved: () => Promise<void> | void;
 }) {
+  const notify = useSuccessToast();
   const dialog = useRef<HTMLDialogElement>(null);
   const [source, setSource] = useState(module);
   const [description, setDescription] = useState(module.value.description ?? '');
@@ -113,9 +115,11 @@ export default function ModuleEditorDialog({
         kind === 'copy'
           ? `已复制模块“${resource.value.name}”。`
           : `已保存模块“${resource.value.name}”的当前定义。`;
-      void Promise.resolve(onSaved(message))
-        .catch(() => undefined)
-        .finally(() => close());
+      close(() => {
+        onClose();
+        notify(message);
+        void Promise.resolve(onSaved()).catch(() => undefined);
+      });
     },
   };
   return (

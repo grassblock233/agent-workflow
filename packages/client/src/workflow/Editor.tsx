@@ -1,3 +1,4 @@
+import { useSuccessToast } from '../primitives/SuccessToasts';
 import { useEffect, useRef, useState } from 'react';
 import type {
   Catalog,
@@ -188,18 +189,13 @@ export default function Editor({
   const [edge, setEdge] = useState<number>();
   const [edgeEdit, setEdgeEdit] = useState<{ index: number; mode: 'edit' | 'reconnect' }>();
   const [error, problem] = useState(''),
-    [notice, info] = useState<string | { toast: string }>(''),
     [conflict, setConflict] = useState(''),
     [query, filter] = useState(''),
     [panel, show] = useState<'add' | 'link' | 'edit'>('add');
   const [copyOpen, setCopyOpen] = useState(false);
   const [clipboardVersion, setClipboardVersion] = useState(0);
   const [busy, pending] = useState(false);
-  useEffect(() => {
-    if (typeof notice === 'string') return;
-    const timer = window.setTimeout(() => info(''), 2500);
-    return () => window.clearTimeout(timer);
-  }, [notice]);
+  const notify = useSuccessToast();
   const validation = /^root[ /]/.test(error) ? describeValidation(error, draft.graph) : undefined;
   const dirty = JSON.stringify(draft) !== JSON.stringify(initial.value);
   const stateRef = useRef(onState);
@@ -243,7 +239,7 @@ export default function Editor({
     copy: () => {
       if (blocked() || !selection.length) return;
       copy();
-      info('已复制 ' + selection.length + ' 个节点，可在当前工作流中粘贴');
+      notify('已复制 ' + selection.length + ' 个节点，可在当前工作流中粘贴');
     },
     paste: () => {
       if (!blocked()) paste();
@@ -254,7 +250,6 @@ export default function Editor({
       resetDraft();
       setConflict('');
       problem('');
-      info('');
       setClipboardVersion((value) => value + 1);
     },
     addNode: (index, position) => {
@@ -339,7 +334,6 @@ export default function Editor({
   function reset() {
     setEdge(undefined);
     problem('');
-    info('');
     insertion.current = undefined;
   }
   function set(next: Workflow) {
@@ -557,7 +551,7 @@ export default function Editor({
         if (key === 'z' || key === 'y') restore(event.shiftKey || key === 'y');
         else if (key === 'c' && selection.length && !window.getSelection()?.toString()) {
           copy();
-          info('已复制 ' + selection.length + ' 个节点，可在当前工作流中粘贴');
+          notify('已复制 ' + selection.length + ' 个节点，可在当前工作流中粘贴');
         } else if (key === 'v' && clipboard.current) paste();
         else return;
       } else if (key === 'delete' || key === 'backspace') remove();
@@ -633,7 +627,6 @@ export default function Editor({
     if (locked) return false;
     pending(true);
     problem('');
-    info('');
     if (typeof action === 'string') setConflict('');
     try {
       const fieldError = pane
@@ -644,14 +637,13 @@ export default function Editor({
       if (fieldError) throw Error('请先修正配置格式。');
       if (action === 'check') {
         await project.validate(draft.graph);
-        info({ toast: '定义校验通过' });
+        notify('定义校验通过');
         return true;
       }
       // 工程保存使用 draft 校验，允许暂缺必填输入和未完成连线；运行前再严格校验。
       if (action === 'save') {
         const saved = await project.save(projectWorkflow(draft), initial.version);
         project.saved(saved, 'save');
-        info({ toast: '画布已保存' });
         return true;
       }
       const saved = await project.copy(projectWorkflow({ ...draft, name: action.copyName }));
@@ -674,7 +666,6 @@ export default function Editor({
     if (!confirm('重新载入会放弃本地未保存的更改，继续？')) return;
     pending(true);
     problem('');
-    info('');
     try {
       await project.reload();
     } catch (e) {
@@ -786,19 +777,6 @@ export default function Editor({
             </button>
           </span>
         </div>
-      )}
-      {typeof notice !== 'string' ? (
-        <div className="canvas-success-toast" role="status">
-          <Icon name="check-lg" size={16} />
-          {notice.toast}
-        </div>
-      ) : notice && (
-        <p className="notice editor-notice">
-          <span role="status">{notice}</span>
-          <button type="button" className="editor-notice-close" aria-label="关闭提示" onClick={() => info('')}>
-            <Icon name="x-lg" size={11} />
-          </button>
-        </p>
       )}
       <Canvas
         key={path.join('/')}

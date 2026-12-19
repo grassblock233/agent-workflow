@@ -213,7 +213,24 @@ try {
   await moduleDialog.getByRole('button', { name: '创建模块', exact: true }).click();
   await moduleDialog.waitFor({ state: 'detached' });
   assert.equal(await page.locator('body').getAttribute('data-module-transition'), 'exit');
-  await page.locator('.lib-agent-card').filter({ hasText: '弹窗验收模块' }).waitFor();
+  const card = page.locator('.lib-agent-card').filter({ hasText: '弹窗验收模块' });
+  await card.waitFor();
+  const created = page.getByText('已新建模块“弹窗验收模块”。', { exact: true });
+  await created.waitFor();
+  await card.getByRole('button', { name: '编辑', exact: true }).click();
+  const editor = page.locator('dialog.module-editor-dialog');
+  await editor.getByLabel('模块说明').fill('编辑后保存');
+  await sleep(800);
+  await editor.getByRole('button', { name: '保存', exact: true }).click();
+  await editor.waitFor({ state: 'detached' });
+  const saved = page.getByText('已保存模块“弹窗验收模块”的当前定义。', { exact: true });
+  await saved.waitFor();
+  assert.equal(await page.getByText('画布已保存', { exact: true }).count(), 0);
+  assert.ok(await created.isVisible());
+  await created.waitFor({ state: 'detached', timeout: 5000 });
+  const box = await saved.boundingBox();
+  assert.ok(box && box.y >= 0 && box.y <= 16 && Math.abs(box.x + box.width / 2 - page.viewportSize().width / 2) < 1);
+  await saved.waitFor({ state: 'detached', timeout: 5000 });
 
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await openModule.click();

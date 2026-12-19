@@ -1,3 +1,4 @@
+import { useSuccessToast } from '../primitives/SuccessToasts';
 import { useState } from 'react';
 import type { Answer, Interaction } from '@weave/contracts';
 import { request, toText } from '../api/index';
@@ -47,12 +48,11 @@ export function Todo({
   const [answers, set] = useState<Answer>(item.draft ?? {});
   const [version, rev] = useState(item.revision);
   const [error, problem] = useState(''),
-    [busy, pending] = useState(false),
-    [notice, saved] = useState('');
+    [busy, pending] = useState(false);
+  const notify = useSuccessToast();
   async function send(draft = false) {
     pending(true);
     problem('');
-    saved('');
     try {
       const result = await request<Interaction>(
         'interactions/' + item.id + '/' + (draft ? 'draft' : 'answer'),
@@ -61,7 +61,7 @@ export function Todo({
       );
       if (!draft) onEdit();
       rev(result.revision);
-      saved(draft ? '草稿已保存' : '回答已提交');
+      notify(draft ? '草稿已保存' : '回答已提交');
       refresh();
     } catch (e) {
       problem((e as Error).message);
@@ -116,7 +116,6 @@ export function Todo({
         {item.questions.map((q) => {
           const a = answers[q.id] ?? {};
           const change = (v: typeof a) => {
-            saved('');
             const next = { ...answers, [q.id]: { ...a, ...v } };
             set(next);
             onEdit(next);
@@ -180,7 +179,6 @@ export function Todo({
         {error && <p role="alert">{error}</p>}
       </div>
       <footer>
-        <small role="status">{notice}</small>
         <button
           type="button"
           disabled={busy || !online || item.revision > version}

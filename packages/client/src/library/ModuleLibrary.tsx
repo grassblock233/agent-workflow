@@ -1,3 +1,4 @@
+import { useSuccessToast } from '../primitives/SuccessToasts';
 import {
   useCallback,
   useEffect,
@@ -130,7 +131,7 @@ export default function ModuleLibrary({
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [problem, setProblem] = useState('');
-  const [notice, setNotice] = useState('');
+  const notify = useSuccessToast();
   const [busyKey, setBusyKey] = useState('');
   const [dialog, setDialog] = useState<DialogState>();
   const trigger = useRef<HTMLElement | null>(null);
@@ -182,10 +183,9 @@ export default function ModuleLibrary({
       return;
     setBusyKey('remove:' + card.id);
     setProblem('');
-    setNotice('');
     try {
       await projects.removeModule(project.id, card.id, card.resource.version);
-      setNotice(`已删除模块“${card.name}”。`);
+      notify(`已删除模块“${card.name}”。`);
       await refresh();
     } catch (failure) {
       setProblem(describeProjectError(failure, 'library'));
@@ -216,7 +216,6 @@ export default function ModuleLibrary({
             type="button"
             className="proj-btn"
             onClick={() => {
-              setNotice('');
               setProblem('');
               setLoading(true);
               void load();
@@ -233,11 +232,6 @@ export default function ModuleLibrary({
           </button>
         </div>
       </header>
-      {notice && (
-        <p className="proj-notice" role="status">
-          <Icon name="check-lg" size={13} /> {notice}
-        </p>
-      )}
       {problem && (
         <p className="proj-alert" role="alert">
           {problem}
@@ -437,7 +431,7 @@ export default function ModuleLibrary({
           mode="new"
           onClose={() => setDialog(undefined)}
           onDone={async (message) => {
-            setNotice(message);
+            notify(message);
             await refresh();
           }}
         />
@@ -451,7 +445,7 @@ export default function ModuleLibrary({
           initialId={copyModuleId(dialog.card.id, existingIds)}
           onClose={() => setDialog(undefined)}
           onDone={async (message) => {
-            setNotice(message);
+            notify(message);
             await refresh();
           }}
         />
@@ -473,10 +467,7 @@ export default function ModuleLibrary({
           types={types}
           references={dialog.references}
           onClose={() => setDialog(undefined)}
-          onSaved={async (message) => {
-            setNotice(message);
-            await refresh();
-          }}
+          onSaved={refresh}
         />
       )}
     </div>

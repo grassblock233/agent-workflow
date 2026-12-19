@@ -1,3 +1,4 @@
+import { useSuccessToast } from '../primitives/SuccessToasts';
 import { useRef, useState } from 'react';
 import type { Catalog, ModelResource, ProjectInfo, Provider, Resource } from '@weave/contracts';
 import { modelApi, providerApi } from '../api/library';
@@ -33,7 +34,7 @@ export default function ModelLibrary({
   const [providerDialog, setProviderDialog] = useState<ProviderTarget>();
   const [modelDialog, setModelDialog] = useState<ModelTarget>();
   const [testDialog, setTestDialog] = useState<TestTarget>();
-  const [notice, setNotice] = useState('');
+  const notify = useSuccessToast();
   const [problem, setProblem] = useState('');
   const [busyKey, setBusyKey] = useState('');
   const [defaultBusy, setDefaultBusy] = useState(false);
@@ -50,7 +51,6 @@ export default function ModelLibrary({
   async function setDefault(value: string) {
     setDefaultBusy(true);
     setProblem('');
-    setNotice('');
     try {
       const updated = await projects.update(project.id, { defaultModelId: value || null });
       onProjectUpdate(updated);
@@ -58,7 +58,7 @@ export default function ModelLibrary({
         value === ''
           ? '使用默认模型'
           : (catalog?.models.find((model) => model.id === value)?.value.name ?? value);
-      setNotice('已更新工程默认模型：' + label);
+      notify('已更新工程默认模型：' + label);
     } catch (error) {
       setProblem(describeProjectError(error, 'library'));
     } finally {
@@ -79,11 +79,10 @@ export default function ModelLibrary({
       return;
     setBusyKey('provider:' + row.id);
     setProblem('');
-    setNotice('');
     try {
       await providerApi.remove(row.id, row.version);
       await refresh();
-      setNotice('已删除供应商“' + row.value.name + '”。');
+      notify('已删除供应商“' + row.value.name + '”。');
     } catch (error) {
       setProblem(describeProjectError(error, 'library'));
     } finally {
@@ -102,11 +101,10 @@ export default function ModelLibrary({
       return;
     setBusyKey('model:' + row.id);
     setProblem('');
-    setNotice('');
     try {
       await modelApi.remove(row.id, row.version);
       await refresh();
-      setNotice('已删除模型“' + row.value.name + '”。');
+      notify('已删除模型“' + row.value.name + '”。');
     } catch (error) {
       setProblem(describeProjectError(error, 'library'));
     } finally {
@@ -139,11 +137,6 @@ export default function ModelLibrary({
           </button>
         </div>
       </header>
-      {notice && (
-        <p className="proj-notice" role="status">
-          <Icon name="check-lg" size={13} /> {notice}
-        </p>
-      )}
       {problem && (
         <p className="proj-alert" role="alert">
           {problem}
@@ -417,7 +410,7 @@ export default function ModelLibrary({
           onClose={() => setProviderDialog(undefined)}
           onSaved={async () => {
             await refresh();
-            setNotice(providerDialog.row ? '已更新供应商。' : '已创建供应商。');
+            notify(providerDialog.row ? '已更新供应商。' : '已创建供应商。');
           }}
         />
       )}
@@ -429,7 +422,7 @@ export default function ModelLibrary({
           onClose={() => setModelDialog(undefined)}
           onSaved={async () => {
             await refresh();
-            setNotice(modelDialog.row ? '已更新模型。' : '已创建模型。');
+            notify(modelDialog.row ? '已更新模型。' : '已创建模型。');
           }}
         />
       )}

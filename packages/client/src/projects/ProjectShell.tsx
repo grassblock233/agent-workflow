@@ -1,3 +1,4 @@
+import { useSuccessToast } from '../primitives/SuccessToasts';
 import {
   useCallback,
   useEffect,
@@ -269,6 +270,7 @@ export default function ProjectShell({
       return {};
     }
   });
+  const notify = useSuccessToast();
   const [notice, setNotice] = useState('');
   const [gitRefreshKey, setGitRefreshKey] = useState(0);
   const [retrySnapshot, setRetrySnapshot] = useState(0);
@@ -1069,6 +1071,7 @@ export default function ProjectShell({
         }));
       },
       saved: (resource, kind) => {
+        notify(kind === 'copy' ? `已另存工作流“${resource.value.name}”。` : '画布已保存');
         setProject((current) =>
           current
             ? {

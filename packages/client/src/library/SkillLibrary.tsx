@@ -1,3 +1,4 @@
+import { useSuccessToast } from '../primitives/SuccessToasts';
 import Icon from '../primitives/Icon';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { Resource, Workspace } from '@weave/contracts';
@@ -142,7 +143,7 @@ export default function SkillLibrary({ projectId }: { projectId: string }) {
   const [fileText, setFileText] = useState('');
   const [draft, setDraft] = useState<Draft>();
   const [error, setError] = useState('');
-  const [notice, setNotice] = useState('');
+  const notify = useSuccessToast();
   const [busy, setBusy] = useState(false);
   const [conflict, setConflict] = useState(false);
   const [importOpen, setImportOpen] = useState(false);
@@ -236,7 +237,6 @@ export default function SkillLibrary({ projectId }: { projectId: string }) {
     selectedRef.current = key;
     setSelected(key);
     setError('');
-    setNotice('');
     setImpact(undefined);
     setConflict(false);
     setFileText('');
@@ -264,7 +264,6 @@ export default function SkillLibrary({ projectId }: { projectId: string }) {
   function startDraft(next: Draft) {
     setConflict(false);
     setError('');
-    setNotice('');
     setImpact(undefined);
     setDraft(next);
   }
@@ -272,7 +271,6 @@ export default function SkillLibrary({ projectId }: { projectId: string }) {
     if (!draft || busy) return;
     setBusy(true);
     setError('');
-    setNotice('');
     setConflict(false);
     let savedKey: string | undefined = selectedRef.current;
     try {
@@ -286,7 +284,7 @@ export default function SkillLibrary({ projectId }: { projectId: string }) {
         selectedRef.current = created.skillKey;
         setSelected(created.skillKey);
         setDetail(created);
-        setNotice('技能已创建。');
+        notify('技能已创建。');
       } else {
         const edited = await request<SkillDetail>(
           projectBase(projectId) + '/' + encodeURIComponent(selectedRef.current ?? ''),
@@ -294,7 +292,7 @@ export default function SkillLibrary({ projectId }: { projectId: string }) {
           'PUT',
         );
         setDetail(edited);
-        setNotice('技能正文已保存。');
+        notify('技能正文已保存。');
       }
       setDraft(undefined);
       await reload(savedKey);
@@ -310,7 +308,6 @@ export default function SkillLibrary({ projectId }: { projectId: string }) {
     if (!selected) return;
     setBusy(true);
     setError('');
-    setNotice('');
     try {
       const latest = await request<SkillDetail>(
         projectBase(projectId) + '/' + encodeURIComponent(selected),
@@ -326,7 +323,7 @@ export default function SkillLibrary({ projectId }: { projectId: string }) {
       setConflict(false);
       setFilePath('SKILL.md');
       setFileText('');
-      setNotice('已载入磁盘上的最新正文；请核对后再保存。');
+      notify('已载入磁盘上的最新正文；请核对后再保存。');
       await readReferences(selected);
       await reload();
     } catch (cause) {
@@ -339,7 +336,6 @@ export default function SkillLibrary({ projectId }: { projectId: string }) {
     if (busy) return;
     setBusy(true);
     setError('');
-    setNotice('');
     try {
       const rows = await request<Resource<Workspace>[]>('workspaces');
       const workspace = rows.find((row) => row.id === projectId);
@@ -355,7 +351,7 @@ export default function SkillLibrary({ projectId }: { projectId: string }) {
         'POST',
       );
       setImpact(undefined);
-      setNotice(
+      notify(
         disabled
           ? '已禁用该技能：后续加载与资源读取会被拒绝；已发给模型的内容无法收回。'
           : '已恢复该技能。',
@@ -370,7 +366,6 @@ export default function SkillLibrary({ projectId }: { projectId: string }) {
   async function askImpact(kind: Impact['kind'], item: SkillDetail) {
     if (busy) return;
     setError('');
-    setNotice('');
     const current = references && detail?.skillKey === item.skillKey ? references : undefined;
     const refs = current ?? (await readReferences(item.skillKey));
     setImpact({ kind, item, ...(refs ? { references: refs } : {}) });
@@ -384,14 +379,13 @@ export default function SkillLibrary({ projectId }: { projectId: string }) {
     if (referenceCount(impact.references) > 0) return;
     setBusy(true);
     setError('');
-    setNotice('');
     try {
       await request(
         projectBase(projectId) + '/' + encodeURIComponent(impact.item.skillKey),
         { expectedDigest: impact.item.digest },
         'DELETE',
       );
-      setNotice('技能已删除。');
+      notify('技能已删除。');
       setImpact(undefined);
       setSelected(undefined);
       setDetail(undefined);
@@ -411,7 +405,6 @@ export default function SkillLibrary({ projectId }: { projectId: string }) {
   }
   async function previewImport() {
     setError('');
-    setNotice('');
     if (!importPath.trim()) {
       setError('请选择本机技能目录或填写 .md 文件路径。');
       return;
@@ -432,13 +425,12 @@ export default function SkillLibrary({ projectId }: { projectId: string }) {
     if (!importPreview || busy) return;
     setBusy(true);
     setError('');
-    setNotice('');
     try {
       const created = await request<SkillDetail>(projectBase(projectId) + '/import', {
         previewId: importPreview.previewId,
         expectedDigest: importPreview.digest,
       });
-      setNotice('技能已导入。');
+      notify('技能已导入。');
       setImportOpen(false);
       setImportPreview(undefined);
       setImportPath('');
@@ -622,7 +614,6 @@ export default function SkillLibrary({ projectId }: { projectId: string }) {
           )}
         </div>
       )}
-      {notice && <p className="proj-hint" role="status">{notice}</p>}
       {list && !list.complete && <p className="proj-alert">部分技能来源不可读，已保留可验证的条目。</p>}
       {list && list.diagnostics.length > 0 && (
         <div className="proj-hint">
