@@ -6,6 +6,10 @@
 
 提交校验只决定草稿能否成为正式计划，不控制 Agent 循环。提交成功或失败都按普通工具回填。若模型未提交就自然结束或显式完成，草稿仍是草稿。不从末次正文生成计划，不自动请求模型补交。
 
+## 编排子图
+
+`task-planning` 展开固定执行子图：入口 `design`、`reason` → 准备编排材料 → 编排 Agent → 核验正式计划 → 出口 `plan`。准备节点检查设计规格并整理章节索引、验收条件、可用模板、已有决定和可选的 `reason`，不写入资源库。编排 Agent 在共享草稿上使用编排工具，问题与决定保存在本轮计划状态。`finalize_plan` 在工具调用内校验依赖、循环、角色和验收覆盖，失败回填给同一实例修正；未回答的问题阻止正式提交。核验节点不调用模型，只读取已经提交的正式计划，核对其与本轮设计一致、覆盖和角色有效，并在通过后生成任务文档记录。出口只在核验通过后返回 `TaskPlan`。任务执行图仍由 `toGraph` 与[执行模块](task-execution.md)单独启动，编排子图不代替任务执行开始编码工作。
+
 ## 草稿到提交
 
 工厂绑定本轮草稿。`create_task` 创建任务并返回程序分配的标识，`update_task` 和 `remove_task` 操作已有任务，`get_task` 查询单项，`list_tasks` 读取当前草稿。修改操作独占，连续只读查询可并行。`finalize_plan` 独占，检查依赖引用及环。失败返回可定位的问题，保留草稿，成功只发布不可变计划版本，编排调用正常结束且节点校验通过后才输出给下游。`ask_plan_question` 记录业务问题并等待用户回答。`task.md` 从计划输出，不参与校验。
@@ -115,8 +119,8 @@ flowchart TD
 
 ## 实现入口
 
-[编排器](../src/task-planning/index.ts)接收 `design: DesignSpec` 与可选的 `reason: JSON`。计划包含 `id`、`version`、`design` 版本引用、`tasks` 与 `deferred`。角色可用 `{type: 'template', templateId: 'executor'}` 或 `{type: 'temporary', definition: {name, systemPrompt, tools}}`。执行前重新检查角色权限。
+[编排模块](../src/task-planning/index.ts)接收 `design: DesignSpec` 与可选的 `reason: JSON`。计划包含 `id`、`version`、`design` 版本引用、`tasks` 与 `deferred`。角色可用 `{type: 'template', templateId: 'executor'}` 或 `{type: 'temporary', definition: {name, systemPrompt, tools}}`。执行前重新检查角色权限。
 
-`order` 按拓扑层级、任务编号的数值顺序排列。`checkPlan` 核对设计版本和验收覆盖，每个延期项需包含 `criterion`、`reason`、`owner`。失败时工具返回 `INVALID_PLAN` 及具体原因。发布后写操作返回 `PLAN_SEALED`。计划问题与回答保存在 `Planning.questions` 与 `Planning.decisions`，发布的 `TaskPlan` 携带决定列表；`planTasks` 同时把已有决定、问题、规格索引和 `read_spec` 工具交给模型，历史证据只在需要时读取。`toGraph` 为每个任务建立 `prepare-T1 → T1 → collect-T1` 形式的链路，前置成果使用任务 ID 作为输入名。转换本身不会启动模型或创建工作树。参见[编排测试](../../../tests/integration/planner.test.ts)。
+`order` 按拓扑层级、任务编号的数值顺序排列。`checkPlan` 核对设计版本和验收覆盖，每个延期项需包含 `criterion`、`reason`、`owner`。失败时工具返回 `INVALID_PLAN` 及具体原因。发布后写操作返回 `PLAN_SEALED`。计划问题与回答保存在 `Planning.questions` 与 `Planning.decisions`，发布的 `TaskPlan` 携带决定列表；`planDraft` 同时把已有决定、问题、规格索引、准备材料和 `read_spec` 工具交给模型，历史证据只在需要时读取。`planning` 按上述阶段展开子帧，`planTasks` 保留给[执行模块](task-execution.md)的内部重编排使用；两者共用同一套 Agent 调用与计划校验。内部阶段节点携带显式 `inputs`/`outputs` 与 `planId`、`planVersion`，只能在该模块的子帧中运行。`toGraph` 为每个任务建立 `prepare-T1 → T1 → collect-T1` 形式的链路，前置成果使用任务 ID 作为输入名。转换本身不会启动模型或创建工作树。参见[编排测试](../../../tests/integration/planner.test.ts)。
 
 [返回模块目录](../README.md)

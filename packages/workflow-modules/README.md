@@ -7,7 +7,7 @@ kind: "package-reference"
 
 ## 概述
 
-本包为 [Workflow](../workflow/README.md) 提供讨论、群聊、需求审查、设计编写、任务编排、动态 Agent 执行、Git 基线和执行交付等业务模块。图中保存模块名称、实现版本和公开配置。角色实例、成员作用域、工作树及交互等待由运行时管理。
+本包为 [Workflow](../workflow/README.md) 提供讨论、群聊、需求审查、设计编写、任务编排、动态 Agent 执行、Git 基线和执行交付等业务模块。图中保存模块名称和公开配置，节点按当前模块定义解析。角色实例、成员作用域、工作树及交互等待由运行时管理。
 
 ## 目录
 
@@ -42,14 +42,14 @@ await service.close();
 | [group-chat](docs/group-chat.md) | `goal: String`、`material: JSON?` | `record: JSON`、`conclusion: JSON` | 预置议题、成员、发言、轮次和用户决定 |
 | [agent-execution](docs/agent-execution.md) | `task: String`、`context: JSON?`、`graph: Subgraph?` | `delivery: JSON` | 编排交付、执行预览、成员作用域、执行子图与图编辑历史 |
 | [requirement-analysis](docs/requirement-analysis.md) | `brief: String` | `requirement: RequirementSpec` | 需求主持人、待审版本、澄清记录和退回次数 |
-| [design-spec](docs/spec.md) | `requirement: RequirementSpec` | `design: DesignSpec` | 章节、验收条件和需求引用 |
+| [design-spec](docs/spec.md) | `requirement: RequirementSpec` | `design: DesignSpec` | 需求校验、设计编写与正式交付；章节、验收条件和需求引用 |
 | [git-baseline](docs/task-execution.md#基线和工作树归属) | `design: DesignSpec` | `base: RepositoryBase`、`design: DesignSpec` | 工作区、仓库公共目录和固定提交 |
-| [task-planning](docs/task-planning.md) | `design: DesignSpec`、`reason: JSON?` | `plan: TaskPlan` | 当前草稿、版本、修订原因、计划问题与决定 |
+| [task-planning](docs/task-planning.md) | `design: DesignSpec`、`reason: JSON?` | `plan: TaskPlan` | 准备材料与正式计划核验；当前草稿、版本、修订原因、计划问题与决定 |
 | [task-execution](docs/task-execution.md) | `design: DesignSpec`、`base: RepositoryBase`、`plan: TaskPlan` | `delivery: JSON` | 每轮确认、任务、工作树、提交及审查证据 |
 
 ## 理解实现
 
-[包入口](src/index.ts)导出 `modules(runtime)`、`records` 和 `stages(runtime)`。`modules()` 可读取公开端口、表单和实现版本，执行时须绑定 [ModuleRuntime](src/shared/index.ts)。`records` 提供记录端口检查，发布和执行前还要核验具体引用、依赖和权限。`stages` 为任务子图提供内部准备、执行和收集处理器，不能作为公开节点导入。
+[包入口](src/index.ts)导出 `modules(runtime)`、`records` 和 `stages(runtime)`。`modules()` 提供公开端口、表单和内部实现描述，执行时须绑定 [ModuleRuntime](src/shared/index.ts)。`records` 提供记录端口检查，发布和执行前还要核验具体引用、依赖和权限。`stages` 为任务、设计和编排子图提供内部阶段处理器，不能作为公开节点导入。
 
 处理器通过 `slot.state` 保存可序列化的继续位置。宿主按调用绑定角色、工具、交互和工作区，登记公开事件、文档与外部操作。密钥、进程句柄和 Promise 留在进程内。角色归属当前模块，同一实例串行调用。恢复时沿用已登记的实例、工具键和等待位置。
 
@@ -64,11 +64,11 @@ await service.close();
 
 ### 动态 Agent 执行
 
-[Agent 执行模块](src/agent-execution/index.ts)在编排阶段以 `module:<节点槽 ID>` 作用域运行编排 Agent，通过 `deliver_task_document` 与 `deliver_execution_plan` 收集任务文档、总结和可执行子图；模块校验子图后生成执行前预览，经 `execution_preview` 交互确认再展开执行帧。成员管理工具由运行时按 `agentManage` 绑定到当前帧或模块作用域，图编辑工具按 `graphEdit` 绑定到当前子图；管理限制、嵌套深度、模型与工具约束由 [Runtime](../runtime/README.md)实现。子帧完成后交付任务文档、总结、最终图、出口结果、成员视图、全部作用域与图变更记录；`GET/POST` 运行接口之外，`POST /projects/:id/runs/:runId/save-module` 可把根图或节点槽子帧另存为工程模块。详见[Agent 执行说明](docs/agent-execution.md)。
+[Agent 执行模块](src/agent-execution/index.ts)在编排阶段以 `module:<节点槽 ID>` 作用域运行编排 Agent，通过 `deliver_task_document` 与 `deliver_execution_plan` 收集任务文档、总结和可执行子图；模块校验子图后生成执行前预览，经 `execution_preview` 交互确认再展开执行帧。成员管理工具由运行时按 `agentManage` 绑定到当前帧或模块作用域，图编辑工具按 `graphEdit` 绑定到当前子图；管理限制、嵌套深度、模型与工具约束由 [Runtime](../runtime/README.md)实现。子帧完成后交付任务文档、总结、最终图、出口结果、成员视图、全部作用域与图变更记录；`GET/POST` 运行接口之外，本机未结束运行可通过 `POST /projects/:id/runs/:runId/save-module` 把根图或节点槽子帧另存为工程模块，终态与镜像只读。详见[Agent 执行说明](docs/agent-execution.md)。
 
 ### 需求和设计
 
-[需求分析](src/requirement-analysis/index.ts) 持有需求主持人。每轮讨论前先记录澄清阶段，信息不足时通过 `ask_user` 提问并等待回答；议程创建要求本轮已确认充分。每轮审查获得自己的角色和上下文，只接收明确交付的简报、决定和待审版本。退回会复制草稿，原主持人重新进入澄清阶段并开启新调用。默认每三次退回询问用户，任何未解决问题都不能通过。`design-spec` 节点由独立角色将获准的 `RequirementSpec` 转成 `DesignSpec`。
+[需求分析](src/requirement-analysis/index.ts) 持有需求主持人。每轮讨论前先记录澄清阶段，信息不足时通过 `ask_user` 提问并等待回答；议程创建要求本轮已确认充分。每轮审查获得自己的角色和上下文，只接收明确交付的简报、决定和待审版本。退回会复制草稿，原主持人重新进入澄清阶段并开启新调用。默认每三次退回询问用户，任何未解决问题都不能通过。`design-spec` 由[设计子图](docs/requirement-analysis.md#从审查退回到交付)展开固定阶段：校验获准需求、由独立 `author` 角色编写、按原需求校验并交付设计；无效需求不启动编写者，未正式提交的设计不能凭聊天正文交付。
 
 [规格工具](src/shared/spec.ts)将章节绑定到同次响应的正文。需求条目引用章节，验收条件引用需求。程序维护标识和顺序，发布前检查正文、引用及覆盖。外部导入创建独立设计，内部需求引用为空。详见[规格版本与 Markdown 交付](docs/spec.md)。
 
@@ -80,7 +80,7 @@ await service.close();
 
 ### 编排协作
 
-[编排器](src/task-planning/index.ts)逐项维护草稿与验证方式，拒绝缺少逐条验证映射的结构化计划。`ask_plan_question` 记录业务问题、影响与可选方案并等待用户回答，未回答时 `finalize_plan` 拒绝发布；回答作为带版本的决定随计划保存并在后续重编排中沿用。`finalize_plan` 检查依赖、角色、验收覆盖和每条条件的验证方式，普通错误返回可修正的草稿问题。计划获准后，`toGraph` 为每个任务生成准备、执行和收集节点，前置成果通过命名端口交付。参见[展开图](docs/task-planning.md#一轮实际展开的任务图)。
+[编排器](src/task-planning/index.ts)逐项维护草稿与验证方式，拒绝缺少逐条验证映射的结构化计划。`ask_plan_question` 记录业务问题、影响与可选方案并等待用户回答，未回答时 `finalize_plan` 拒绝发布；回答作为带版本的决定随计划保存并在后续重编排中沿用。`finalize_plan` 检查依赖、角色、验收覆盖和每条条件的验证方式，普通错误返回可修正的草稿问题。`task-planning` 展开[编排子图](docs/task-planning.md#编排子图)：准备材料、编排 Agent 和独立核验正式计划。计划获准后，`toGraph` 为每个任务生成准备、执行和收集节点，前置成果通过命名端口交付，任务执行图由执行模块单独启动。参见[展开图](docs/task-planning.md#一轮实际展开的任务图)。
 
 </details>
 

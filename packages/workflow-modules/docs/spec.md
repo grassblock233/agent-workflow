@@ -138,7 +138,7 @@ flowchart TD
 
 ## 校验与恢复入口
 
-`checkSpec` 依次核对章节序号、正文、条目引用和覆盖范围。`WRONG_REQUIREMENT_VERSION` 表示设计引用了不同的需求版本，`UNCOVERED_REQUIREMENTS` 列出遗漏的需求。`importDesign` 为外部设计分配新 ID、版本 1 和章节 `S1`，按输入顺序生成 `AC-1` 等条件。
+`checkSpec` 依次核对章节序号、正文、条目引用和覆盖范围。`WRONG_REQUIREMENT_VERSION` 表示设计引用了不同的需求版本，`UNCOVERED_REQUIREMENTS` 列出遗漏的需求。`checkDesignLocal` 在没有引用需求正文时核对设计自身的章节、验收条件结构以及条件引用形态，供编排准备节点使用。`importDesign` 为外部设计分配新 ID、版本 1 和章节 `S1`，按输入顺序生成 `AC-1` 等条件。
 
 导出前记录预期摘要与原摘要。若程序在替换后、记录成功前中断，重开时发现内容已等于预期即可确认写入。参见[导出与冲突测试](../../../tests/integration/documents.test.ts)。
 

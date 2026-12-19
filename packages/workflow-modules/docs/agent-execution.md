@@ -74,7 +74,7 @@
 
 子帧阻塞或失败时模块原样返回对应状态，不生成交付；运行取消时模块随之取消。轨迹记录 `agent-execution.document`、`agent-execution.plan`、`agent-execution.preview`、`agent-execution.delivered` 以及团队事件 `team.created`、`team.assigned`、`team.running`、`team.waiting`、`team.completed`、`team.stopped`、`team.failed`、`team.removed` 和图编辑事件 `graph.edit`。
 
-运行结束后，可以用 `POST /projects/:id/runs/:runId/save-module` 把根图或某个带子帧的节点槽当前图另存为工程模块；保存执行子图时传入该模块节点槽 ID。另存只新增工程模块资源，不修改原工作流或模板，详见[接口参考](../../../docs/backend/api.md#12-工程资源库与连接测试)。
+本机运行尚未结束时，可以用 `POST /projects/:id/runs/:runId/save-module` 把根图或某个带子帧的节点槽当前图另存为工程模块；保存执行子图时传入该模块节点槽 ID。另存只新增工程模块资源，不修改原工作流或模板。进入终态或仅存在于 `.weave/runs` 的历史记录只读，不提供该操作；请求返回 `RUN_TERMINAL`。详见[接口参考](../../../docs/backend/api.md#12-工程资源库与连接测试)。
 
 ## 6. 模板与验收场景
 

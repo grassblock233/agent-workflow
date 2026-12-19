@@ -109,3 +109,4 @@ export function restrictedRole(
 }
 export * from './spec';
 export * from './export';
+export * from './stage';
