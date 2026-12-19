@@ -2,13 +2,12 @@ import { spawn } from 'node:child_process';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
-import { APP_IDENTITY, REPO_ROOT } from './build.mjs';
+import { join, resolve } from 'node:path';
+import { APP_IDENTITY, REPO_ROOT, desktopTarget } from './build.mjs';
 import {
   ensureDesktopDirectories,
   hostPathsFor,
-  resolveXdgPaths,
+  resolveDesktopPaths,
 } from '../src/main/paths.ts';
 import { spawnHostProcess } from '../src/main/host-process.ts';
 import { HostSession } from '../src/main/host-session.ts';
@@ -28,7 +27,7 @@ function runProbe(executable, args, cwd) {
     child.stdout.on('data', (chunk) => (stdout += chunk));
     child.stderr.on('data', (chunk) => (stderr += chunk));
     child.on('error', reject);
-    child.on('exit', (code) => {
+    child.on('close', (code) => {
       if (code !== 0) {
         reject(Error(`探针失败（退出码 ${code}）：${stderr.slice(-1000)}`));
         return;
@@ -81,7 +80,7 @@ async function withHost(executable, entry, generation, paths, templates) {
 }
 
 async function main() {
-  const unpacked = join(REPO_ROOT, 'release', 'desktop', 'linux-unpacked');
+  const unpacked = join(REPO_ROOT, 'release', 'desktop', desktopTarget().unpacked);
   const executable = join(unpacked, APP_IDENTITY.executableName);
   const resources = join(unpacked, 'resources');
   if (!existsSync(executable)) {
@@ -136,7 +135,7 @@ try {
     }
 
     const home = join(root, 'home');
-    const paths = resolveXdgPaths({}, home);
+    const paths = resolveDesktopPaths({}, home);
     ensureDesktopDirectories(paths);
     const hostEntry = join(resources, 'host', 'host.mjs');
     const first = await withHost(

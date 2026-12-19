@@ -4,9 +4,9 @@
 
 ## 1. 测试分层
 
-从仓库根目录执行 `npm test` 运行包内、应用和跨包测试。浏览器测试先执行 `npm run build`，再执行 `npm run test:e2e`。桌面测试可用 `npm run test:desktop` 执行；需要构建清单、DEB 或解包应用的用例要先运行 `desktop:build` 或 `desktop:deb`，产物缺失时跳过并说明原因。桌面测试也包含在 `npm test` 的 `apps/*/tests/*.test.ts` 中。浏览器条件与覆盖范围见[浏览器回归](../../tests/e2e/README.md)。
+从仓库根目录执行 `npm test` 运行包内、应用和跨包测试。浏览器测试先执行 `npm run build`，再执行 `npm run test:e2e`。桌面测试可用 `npm run test:desktop` 执行；按目标运行 `desktop:build`、`desktop:pack`、Linux 的 `desktop:deb` 或 Windows 的 `desktop:win` 后再检查相应产物，产物缺失时跳过并说明原因。桌面测试也包含在 `npm test` 的 `apps/*/tests/*.test.ts` 中。浏览器条件与覆盖范围见[浏览器回归](../../tests/e2e/README.md)。
 
-DEB 用例可独立检查已有安装包及其校验文件。桌面构建暂存目录中存在 Host 文件时，用例还会逐字节比对安装包内的 Host。
+Windows 用例检查 NSIS 配置、安装程序 PE 文件头、SHA-256、解包程序和资源清单。DEB 用例可独立检查已有安装包及其校验文件。桌面构建暂存目录中存在 Host 文件时，用例还会逐字节比对安装包内的 Host。
 
 | 层 | 位置与输入 | 核心断言 |
 | --- | --- | --- |
@@ -14,7 +14,7 @@ DEB 用例可独立检查已有安装包及其校验文件。桌面构建暂存�
 | 契约 | `tests/fixtures/`，规范化消息与协议原始样本 | 两协议各自的流式与非流式结果具有一致语义；错误不伪装成成功 |
 | 集成 | `tests/integration/`，模拟模型、临时 SQLite 和 Git 仓库 | 真实存储、调度、交互、工具与恢复路径能组合 |
 | 端到端 | `tests/e2e/`，本地服务与浏览器、临时工作区 | 画布、重连、审批、交付及可追踪性；不靠模板 ID 特判 |
-| 桌面 | `apps/desktop/tests/`，隔离 XDG 根、真实 Host 子进程、假 Host 代理夹具、构建产物与 DEB | XDG 路径与配置损坏、控制协议、真实退出摘要与通知意图、Host 写入冻结与幂等停止、Host 握手/超时/断连与 bridge 鉴权、固定来源静态规则、会话/CSRF/SSE/下载代理、Host 换代、日志脱敏轮转、故障页、窗口表/路由/几何、草稿协调、定位核对、托盘检测与关闭隐藏/最小化、通知去重与点击路由、统一退出确认/取消/强制退出、恢复分类与合并、资源清单与打包元数据、Electron 多窗口、标题栏、退出复核与托盘分支 |
+| 桌面 | `apps/desktop/tests/`，隔离 XDG 根、真实 Host 子进程、假 Host 代理夹具、构建产物与 DEB、NSIS | Windows 用户目录、XDG 路径与配置损坏、控制协议、真实退出摘要与通知意图、Host 写入冻结与幂等停止、Host 握手/超时/断连与 bridge 鉴权、固定来源静态规则、会话/CSRF/SSE/下载代理、Host 换代、日志脱敏轮转、故障页、窗口表/路由/几何、草稿协调、定位核对、托盘检测与关闭隐藏/最小化、通知去重与点击路由、统一退出确认/取消/强制退出、恢复分类与合并、资源清单与打包元数据、Electron 多窗口、标题栏、退出复核与托盘分支 |
 
 ### 1.1 模型协议
 

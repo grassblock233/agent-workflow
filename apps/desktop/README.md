@@ -1,12 +1,14 @@
 # @weave/desktop
 
-织序 Weave 的 Linux 桌面外壳与随包 Host。本包负责单实例、XDG 应用目录、多窗口与工程窗口路由、自定义标题栏与菜单、原生目录/定位/下载、窗口几何与主题、Host 子进程生命周期、固定来源协议与通信代理、托盘与系统通知、统一退出与异常恢复，以及主进程、预加载脚本和 Host 的构建与 DEB 打包。公共工作台见 [@weave/client](../../packages/client/README.md)，Web 服务入口见 [@weave/server](../../apps/server/README.md)，进程与包边界见[架构说明](../../docs/development/architecture.md#7-桌面应用与-host-边界)。
+织序 Weave 的 Linux 和 Windows 桌面外壳与随包 Host。本包负责单实例、应用私有目录、多窗口与工程窗口路由、自定义标题栏与菜单、原生目录/定位/下载、窗口几何与主题、Host 子进程生命周期、固定来源协议与通信代理、托盘与系统通知、统一退出与异常恢复，以及主进程、预加载脚本和 Host 的构建与 DEB、NSIS 打包。公共工作台见 [@weave/client](../../packages/client/README.md)，Web 服务入口见 [@weave/server](../../apps/server/README.md)，进程与包边界见[架构说明](../../docs/development/architecture.md#7-桌面应用与-host-边界)。
 
 ## 进程与启动
 
 主进程在创建窗口和启动 Host 前取得 Electron 单实例锁。第二实例向主实例发送激活意图后退出；主实例恢复最近聚焦的有效窗口，没有窗口时创建欢迎页。主进程不读取 Web 的 `.env`、数据库、最近工程或供应商密钥。
 
-XDG 四个根只接受绝对路径，未设置、空值或相对路径回退为 `~/.config/weave`、`~/.local/share/weave`、`~/.local/state/weave` 与 `~/.cache/weave`。`desktop.json` 与桌面偏好位于配置目录，`workflows.sqlite`、`recent.json`、`credentials.json` 与持久 Chromium 配置位于数据目录 `electron/`，日志与任务工作树位于状态目录，可丢弃缓存位于缓存目录的 `electron/`。应用私有目录按 0700 创建，权限过宽的已有目录会尝试修复并记录；损坏的 `desktop.json` 保留原件并显示故障页，在重新读取成功前拒绝覆盖。Host 通过配置消息收到这些绝对路径，不使用工作目录或环境变量推导位置。
+Linux 的 XDG 四个根只接受绝对路径，未设置、空值或相对路径回退为 `~/.config/weave`、`~/.local/share/weave`、`~/.local/state/weave` 与 `~/.cache/weave`。Windows 使用 `%APPDATA%\weave` 保存配置，数据、状态、缓存分别位于 `%LOCALAPPDATA%\weave` 下的 `data`、`state`、`cache`。对应环境变量缺失或不是完整绝对路径时，分别使用用户主目录下的 `AppData\Roaming` 和 `AppData\Local`。
+
+`desktop.json` 与桌面偏好位于配置目录，`workflows.sqlite`、`recent.json`、`credentials.json` 位于数据目录，持久 Chromium 配置位于其 `electron/` 子目录，日志与任务工作树位于状态目录，可丢弃缓存位于缓存目录的 `electron/`。Windows 私有目录继承用户目录 ACL，Linux 私有目录按 0700 创建，权限过宽的已有目录会尝试修复并记录；损坏的 `desktop.json` 保留原件并显示故障页，在重新读取成功前拒绝覆盖。Host 通过配置消息收到这些绝对路径，不使用工作目录或环境变量推导位置。
 
 冷启动顺序如下：
 
@@ -89,15 +91,15 @@ SSE 响应保持 `text/event-stream`、原事件边界与增量到达，不先�
 
 | 位置 | 内容 |
 | --- | --- |
-| `src/main/` | 单实例、XDG 路径与 `desktop.json`、窗口表与窗口管理（`windows.ts`）、路由格式（`window-route.ts`）、窗口几何（`window-geometry.ts`）、故障页、受限桥接与草稿协调（`bridge.ts`、`draft-coordinator.ts`）、定位核对（`reveal.ts`）、Host 进程与握手、固定来源协议与静态清单（`app-protocol.ts`）、会话与 API 代理（`host-proxy.ts`）、路径规则（`transport-path.ts`）、来源与下载策略、托盘（`tray.ts`、`tray-electron.ts`）、通知（`notifications.ts`、`notifications-electron.ts`）、统一退出与恢复（`quit.ts`、`recovery.ts`、`lifecycle.ts`）、日志与启动收尾（`main.ts`） |
+| `src/main/` | 单实例、平台路径与 `desktop.json`、窗口表与窗口管理（`windows.ts`）、路由格式（`window-route.ts`）、窗口几何（`window-geometry.ts`）、故障页、受限桥接与草稿协调（`bridge.ts`、`draft-coordinator.ts`）、定位核对（`reveal.ts`）、Host 进程与握手、固定来源协议与静态清单（`app-protocol.ts`）、会话与 API 代理（`host-proxy.ts`）、路径规则（`transport-path.ts`）、来源与下载策略、托盘（`tray.ts`、`tray-electron.ts`）、通知（`notifications.ts`、`notifications-electron.ts`）、统一退出与恢复（`quit.ts`、`recovery.ts`、`lifecycle.ts`）、日志与启动收尾（`main.ts`） |
 | `src/preload/` | `contextBridge` 暴露的限量 `window.weave` 方法，不暴露 `ipcRenderer`、Node 或通用 IPC |
 | `src/host/` | 独立 Host 入口，读取私有 IPC 的 `init`、装配 Server 工厂、报告 hello/ready/fatal、处理停止与父进程断连 |
 | `src/shared/` | 桥接类型、控制协议与状态机、脱敏轮转日志、Host 本机就绪探测 |
 | `pages/` | 加载页与故障页（本地回退，无内联脚本，声明 CSP）、骨架占位页、故障页脚本、本地页面标题条脚本（`chrome.js`）与样式 |
 | `assets/` | 多尺寸应用图标与平台图标源 |
-| `electron-builder.yml` | 仅 linux deb x64 的打包配置、应用标识、应用目录与资源允许清单 |
-| `scripts/` | 资源构建、解包与 DEB 打包、开发启动、P0-A 运行时探针 |
-| `tests/` | XDG/配置、协议、日志、窗口表、窗口路由、窗口几何、草稿协调、定位核对、桥接参数、Host 真实子进程握手与 bridge 鉴权、固定来源静态规则、会话/CSRF/SSE/下载代理、Host 换代、故障页、构建清单、DEB 元数据与 Electron 多窗口集成 |
+| `electron-builder.yml` | Linux x64 DEB 和 Windows x64 NSIS 的打包配置、应用标识、应用目录与资源允许清单 |
+| `scripts/` | 资源构建、解包与平台安装包构建、开发启动、P0-A 运行时探针 |
+| `tests/` | 平台目录与配置、协议、日志、窗口表、窗口路由、窗口几何、草稿协调、定位核对、桥接参数、Host 真实子进程握手与 bridge 鉴权、固定来源静态规则、会话/CSRF/SSE/下载代理、Host 换代、故障页、构建清单、DEB 元数据、NSIS 产物与 Electron 多窗口集成 |
 
 根命令 `npm run desktop:build` 生成 `apps/desktop/.desktop-build`：主进程与预加载为 CJS，Host 与工具 Worker 为 ESM，另含 `001.sql`、Web 构建产物、模板、页面、图标、许可证与资源清单 `resources/manifest.json`。`electron-builder` 以该暂存目录为应用目录，输出到独立的 `release/desktop`；根 `dist` 只承担 Web 构建。
 
@@ -107,16 +109,29 @@ SSE 响应保持 `text/event-stream`、原事件边界与增量到达，不先�
 | --- | --- |
 | `npm run desktop:build` | 运行根类型检查与 Web 构建，再把主进程、预加载、Host、Worker 与允许清单内的资源打包到 `apps/desktop/.desktop-build` |
 | `npm run desktop:dev` | 构建后以 `.desktop-dev` 下隔离的 XDG 根启动开发实例，设置 `WEAVE_DESKTOP_DEV=1` 使用独立桌面标识，不读取正式用户数据 |
-| `npm run desktop:pack` | 重新构建并用 electron-builder 生成 `release/desktop/linux-unpacked`，供无源码与自动化验证 |
-| `npm run desktop:deb` | 重新构建、校验资源清单、生成唯一 linux amd64 DEB 与 `.sha256`，并用 `dpkg-deb` 检查包元数据与清单 |
-| `npm run desktop:p0a` | 在 `linux-unpacked` 的真实可执行程序上以 Node 模式核对运行时版本、SQLite 建表/事务/重开、模板读取，并通过私有 IPC 启动与重启 Host |
-| `npm run test:desktop` | 运行 `apps/desktop/tests/*.test.ts`；依赖构建产物或 DEB 的用例在对应产物缺失时跳过 |
+| `npm run desktop:pack` | 重新构建并用 electron-builder 在 `release/desktop` 下生成 `linux-unpacked` 或 `win-unpacked`，供无源码与自动化验证 |
+| `npm run desktop:deb` | 重新构建、校验资源清单、生成唯一 Linux amd64 DEB 与 `.sha256`，并用 `dpkg-deb` 检查包元数据与清单 |
+| `npm run desktop:win` | 仅在 Windows x64 上生成未签名的 NSIS 安装程序与 `.sha256` |
+| `npm run desktop:p0a` | 在当前平台解包目录 的真实可执行程序上以 Node 模式核对运行时版本、SQLite 建表/事务/重开、模板读取，并通过私有 IPC 启动与重启 Host |
+| `npm run test:desktop` | 运行 `apps/desktop/tests/*.test.ts`；依赖构建产物或安装包 的用例在对应产物缺失时跳过 |
 
 `desktop:dev` 支持可选环境变量 `WEAVE_DESKTOP_NO_SANDBOX=1`，仅在开发机无法使用 Electron SUID 沙箱辅助程序时为进程追加 `--no-sandbox`；它不改变发布包的窗口安全配置。构建脚本可从任意当前目录调用，命令内部使用仓库根路径。构建清单测试需要先执行 `desktop:build`，DEB 元数据测试需要先执行 `desktop:deb`，Electron 窗口与多窗口冒烟需要构建产物与可用显示会话，缺少条件时对应测试跳过并给出原因；纯单元测试（窗口表、路由、几何、草稿协调、定位、安全与协议）不依赖显示会话。持续集成需要 `dpkg-deb` 才能执行 DEB 元数据断言。
 
 ## 打包与标识
 
-应用显示名固定为“织序 Weave”，包名与可执行文件名为 `weave-desktop`，反向域名标识为 `com.weave.app`。打包配置与暂存的 `package.json` 同时写入 `desktopName: com.weave.app`，并启用 `linux.syncDesktopName`，使窗口的 Electron app_id/WM_CLASS、桌面条目 `StartupWMClass` 与安装的 `/usr/share/applications/com.weave.app.desktop` 一致。DEB 产物名为 `weave-desktop_<version>_amd64.deb`，旁边的 `.sha256` 记录文件摘要。应用图标、Electron/Chromium 许可证、随包 npm 组件的第三方声明与资源清单都进入 `resources/`；仓库没有声明应用自身许可证，当前包内只包含第三方组件声明。
+仅在目标系统的 x64 主机上本地构建，不交叉打包。命令显式关闭自动发布。Windows 在仓库根目录执行以下命令，首次构建需要下载 Electron 和 NSIS 等工具。
+
+```powershell
+npm ci
+npm run desktop:pack
+npm run desktop:p0a
+npm run desktop:win
+node --import tsx --test apps/desktop/tests/manifest.test.ts apps/desktop/tests/paths.test.ts
+```
+
+Windows 产物为 `release/desktop/weave-desktop_<version>_x64.exe` 和同名 `.sha256`。安装向导默认面向当前用户，不请求提权，创建桌面和开始菜单快捷方式。安装程序未签名，系统可能显示未知发布者提示。手动验收时以普通用户安装，从快捷方式启动，检查欢迎页、工程打开与退出重启，再通过系统设置卸载。
+
+应用显示名固定为“织序 Weave”，包名为 `weave-desktop`，Windows 可执行文件为 `weave-desktop.exe`，Linux 为 `weave-desktop`，反向域名标识为 `com.weave.app`。打包配置与暂存的 `package.json` 同时写入 `desktopName: com.weave.app`。Windows 使用同一 AppUserModelID。Linux 启用 `linux.syncDesktopName`，使窗口的 Electron app_id/WM_CLASS、桌面条目 `StartupWMClass` 与安装的 `/usr/share/applications/com.weave.app.desktop` 一致。DEB 产物名为 `weave-desktop_<version>_amd64.deb`，旁边的 `.sha256` 记录文件摘要。应用图标、Electron/Chromium 许可证、随包 npm 组件的第三方声明与资源清单都进入 `resources/`；仓库没有声明应用自身许可证，当前包内只包含第三方组件声明。
 
 打包前构建脚本建立资源允许清单：`host/`、`web/`、`templates/`、`pages/`、`icons/` 与 `licenses/`，并拒绝 `.env`、`.git`、`node_modules`、测试、`data/`、`logs/`、隐藏文件、source map 与构建机绝对路径。清单记录每个资源的尺寸和 SHA-256。Host 入口打包 workspace 包与 npm 生产依赖，保留 Node 内建模块，并处理 DAO 的 `001.sql` 与 `tool-file` 搜索 Worker 两处动态路径；打包结果不依赖 `tsx`、Vite 或仓库 `node_modules` 链接。electron-builder 以仓库内已安装的 Electron 解包目录作为 `electronDist`，并关闭自动收集工作区依赖。
 
@@ -129,7 +144,7 @@ SSE 响应保持 `text/event-stream`、原事件边界与增量到达，不先�
 - 原生目录只返回用户选择或取消；定位请求先确认当前窗口登记工程，再由 Host 只读解析真实路径，主进程复核清单身份、目录包含关系与文件存在后才交给系统文件管理器；虚拟交付项与越界路径拒绝。外部链接只接受用户主动触发且经校验的 HTTP(S) 地址，由系统浏览器打开，不携带应用会话。
 - 主进程只向 Host 传递白名单系统环境（路径、用户、区域、临时目录等），不传递 `WEAVE_*`、`PORT`、`NODE_OPTIONS` 与供应商密钥；Host 不读取 `.env`、命令行或环境变量中的配置，启动失败只输出稳定错误码、阶段与诊断编号。
 - 日志为 JSON 行，按 5 MiB 文件轮转并保留 5 份，脱敏 `init`、凭证、Cookie、Bearer 与供应商密钥样式的文本；代理与协议不记录请求头、Cookie、CSRF、查询串或请求正文，故障页不依赖 Host，日志写入失败时仍显示诊断编号。
-- 工程目录的跨端写入互斥仍由 [@weave/projects](../../packages/projects/README.md) 的工程锁与 [Core](../../packages/core/README.md) 的运行引用负责；XDG 目录与 Web 数据目录互不导入。
+- 工程目录的跨端写入互斥仍由 [@weave/projects](../../packages/projects/README.md) 的工程锁与 [Core](../../packages/core/README.md) 的运行引用负责；桌面私有目录与 Web 数据目录互不导入。
 
 ## 后台任务、托盘与退出
 

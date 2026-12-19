@@ -18,6 +18,7 @@ import {
   ensureDesktopDirectories,
   ensurePrivateDirectory,
   pathIssueIsFatal,
+  resolveDesktopPaths,
   resolveXdgPaths,
 } from '../src/main/paths';
 
@@ -27,7 +28,7 @@ function temp(t: TestContext): string {
   return dir;
 }
 
-test('XDG 默认目录与绝对路径覆盖', () => {
+test('XDG 默认目录与绝对路径覆盖', { skip: process.platform === 'win32' }, () => {
   const defaults = resolveXdgPaths({}, '/home/example');
   assert.equal(defaults.configDir, '/home/example/.config/weave');
   assert.equal(defaults.dataDir, '/home/example/.local/share/weave');
@@ -55,7 +56,7 @@ test('XDG 默认目录与绝对路径覆盖', () => {
   assert.equal(custom.cacheDir, '/tmp/weave-cache/weave');
 });
 
-test('XDG 逐项拒绝空值、相对路径与非法字符', () => {
+test('XDG 逐项拒绝空值、相对路径与非法字符', { skip: process.platform === 'win32' }, () => {
   const paths = resolveXdgPaths(
     {
       XDG_CONFIG_HOME: '',
@@ -73,7 +74,7 @@ test('XDG 逐项拒绝空值、相对路径与非法字符', () => {
   assert.equal(paths.cacheDir, '/home/example/.cache/weave');
 });
 
-test('私有目录按 0700 创建，过宽权限被修复并报告', (t) => {
+test('私有目录按 0700 创建，过宽权限被修复并报告', { skip: process.platform === 'win32' }, (t) => {
   const root = temp(t);
   const created = join(root, 'fresh', 'nested');
   assert.equal(ensurePrivateDirectory(created), null);
@@ -94,7 +95,7 @@ test('私有目录按 0700 创建，过宽权限被修复并报告', (t) => {
   assert.equal(pathIssueIsFatal(notDir!), true);
 });
 
-test('桌面私有目录集合全部建立为 0700', (t) => {
+test('桌面私有目录全部建立，Linux 权限为 0700', (t) => {
   const root = temp(t);
   const paths = resolveXdgPaths({}, join(root, 'home'));
   const issues = ensureDesktopDirectories(paths);
@@ -109,7 +110,7 @@ test('桌面私有目录集合全部建立为 0700', (t) => {
     paths.electronCacheDir,
   ]) {
     assert.equal(statSync(dir).isDirectory(), true);
-    assert.equal(statSync(dir).mode & 0o777, 0o700, dir);
+    if (process.platform !== 'win32') assert.equal(statSync(dir).mode & 0o777, 0o700, dir);
   }
 });
 
@@ -165,4 +166,23 @@ test('配置目录缺失时不会凭空写入文件', (t) => {
   const store = new DesktopConfigStore(file);
   assert.equal(store.ok, true);
   assert.equal(existsSync(file), false);
+});
+
+test('Windows 使用独立的漫游配置与本地数据目录，拒绝相对路径', () => {
+  const home = 'C:\\Users\\测试 用户';
+  const env = { APPDATA: 'D:\\Roaming', LOCALAPPDATA: 'E:\\Local', XDG_DATA_HOME: '/ignore' };
+  const paths = resolveDesktopPaths(env, home, 'win32');
+  assert.equal(paths.desktopConfigFile, 'D:\\Roaming\\weave\\desktop.json');
+  assert.equal(paths.databaseFile, 'E:\\Local\\weave\\data\\workflows.sqlite');
+  assert.equal(paths.logsDir, 'E:\\Local\\weave\\state\\logs');
+  assert.equal(paths.electronCacheDir, 'E:\\Local\\weave\\cache\\electron');
+  const defaults = resolveDesktopPaths({ APPDATA: 'D:relative', LOCALAPPDATA: '\\rooted' }, home, 'win32');
+  assert.equal(defaults.configDir, home + '\\AppData\\Roaming\\weave');
+  assert.equal(defaults.dataDir, home + '\\AppData\\Local\\weave\\data');
+});
+
+test('Windows 开发实例仍使用开发脚本指定的隔离目录', () => {
+  const root = join(tmpdir(), '.desktop-dev');
+  const paths = resolveDesktopPaths({ WEAVE_DESKTOP_DEV: '1', XDG_DATA_HOME: root }, tmpdir(), 'win32');
+  assert.equal(paths.dataDir, join(root, 'weave'));
 });

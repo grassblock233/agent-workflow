@@ -124,7 +124,7 @@ function isFile(path: string): boolean {
 function isPrivateDirectory(path: string): boolean {
   try {
     const stat = statSync(path);
-    return stat.isDirectory() && (stat.mode & 0o077) === 0;
+    return stat.isDirectory() && (process.platform === 'win32' || (stat.mode & 0o077) === 0);
   } catch {
     return false;
   }

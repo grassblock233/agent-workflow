@@ -29,7 +29,7 @@ export const RESOURCES_DIR = join(BUILD_DIR, 'resources');
 export const APP_IDENTITY = {
   productName: '织序 Weave',
   packageName: 'weave-desktop',
-  executableName: 'weave-desktop',
+  executableName: process.platform === 'win32' ? 'weave-desktop.exe' : 'weave-desktop',
   desktopName: 'com.weave.app',
   appId: 'com.weave.app',
 };
@@ -51,17 +51,19 @@ function sha256(buffer) {
   return createHash('sha256').update(buffer).digest('hex');
 }
 
-function npmCommand() {
-  return process.platform === 'win32' ? 'npm.cmd' : 'npm';
-}
-
-function viteCommand() {
-  return join(
-    REPO_ROOT,
-    'node_modules',
-    '.bin',
-    process.platform === 'win32' ? 'vite.cmd' : 'vite',
-  );
+export function desktopTarget(platform = process.platform, arch = process.arch, mode = 'pack') {
+  const windows = platform === 'win32';
+  const installer = windows ? 'win' : 'deb';
+  if (arch !== 'x64' || (!windows && platform !== 'linux') || (mode !== 'pack' && mode !== installer)) {
+    throw Error(`不支持在 ${platform} ${arch} 上构建 ${mode}，请使用对应的 Linux 或 Windows x64 主机`);
+  }
+  return {
+    platform,
+    arch: windows ? 'x64' : 'amd64',
+    unpacked: windows ? 'win-unpacked' : 'linux-unpacked',
+    selector: windows ? '--win' : '--linux',
+    suffix: windows ? '_x64.exe' : '_amd64.deb',
+  };
 }
 
 function run(command, args, options = {}) {
@@ -327,7 +329,9 @@ function assertNoBuildTools(result, label) {
 }
 
 function scanForPrivatePaths() {
-  const needles = [REPO_ROOT, homedir()].filter((value) => value.length > 1);
+  const needles = [REPO_ROOT, homedir()].filter((value) => value.length > 1)
+    .flatMap((path) => process.platform === 'win32'
+      ? [path, path.replaceAll('\\', '/'), path.replaceAll('\\', '\\\\')] : [path]);
   const textExtensions = /\.(?:m?js|cjs|json|html|css|sql|txt)$/;
   for (const rel of walkFiles(RESOURCES_DIR)) {
     if (rel === 'manifest.json') continue;
@@ -341,6 +345,7 @@ function scanForPrivatePaths() {
 }
 
 function normalizePermissions() {
+  if (process.platform === 'win32') return;
   const walk = (dir) => {
     chmodSync(dir, 0o755);
     for (const entry of readdirSync(dir, { withFileTypes: true })) {
@@ -402,8 +407,8 @@ function buildManifest(metafiles) {
       appId: APP_IDENTITY.appId,
       version: APP_VERSION,
     },
-    platform: 'linux',
-    arch: 'amd64',
+    platform: process.platform,
+    arch: desktopTarget().arch,
     electronVersion: readElectronVersion(),
     files: files.sort().map((rel) => {
       const buffer = readFileSync(join(RESOURCES_DIR, rel));
@@ -422,7 +427,7 @@ export function verifyStage(stageDir = BUILD_DIR) {
   const manifest = JSON.parse(readFileSync(manifestPath, 'utf8'));
   if (manifest.format !== 1) throw Error('资源清单格式不正确');
   if (manifest.protocolVersion !== 1) throw Error('资源清单协议版本不正确');
-  if (manifest.platform !== 'linux' || manifest.arch !== 'amd64') {
+  if (manifest.platform !== process.platform || manifest.arch !== desktopTarget().arch) {
     throw Error('资源清单平台或架构不正确');
   }
   for (const [key, value] of Object.entries(APP_IDENTITY)) {
@@ -468,8 +473,11 @@ export async function buildDesktop(options = {}) {
   const check = options.check ?? true;
   const web = options.web ?? true;
   const electronVersion = readElectronVersion();
-  if (check) run(npmCommand(), ['run', 'check'], { cwd: REPO_ROOT });
-  if (web) run(viteCommand(), ['build'], { cwd: REPO_ROOT });
+  desktopTarget();
+  ensureElectronBinary();
+  // 直接执行 JS 入口，在 Windows 上无需通过 shell 运行 .cmd 包装器。
+  if (check) run(process.execPath, [join(REPO_ROOT, 'node_modules/typescript/bin/tsc'), '--noEmit']);
+  if (web) run(process.execPath, [join(REPO_ROOT, 'node_modules/vite/bin/vite.js'), 'build']);
   else if (!existsSync(join(REPO_ROOT, 'dist', 'index.html')))
     throw Error('未指定跳过 Web 构建，但根 dist 不存在');
 

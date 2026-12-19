@@ -1,12 +1,12 @@
 import { chmodSync, mkdirSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { isAbsolute, join, resolve } from 'node:path';
+import { isAbsolute, join, resolve, win32 } from 'node:path';
 import type { HostPaths } from '../shared/control';
 
 /** 应用私有目录名，与 Web 的 data/、logs/ 用途分开。 */
 export const APP_DIRECTORY = 'weave';
 
-export type DesktopPaths = {
+type DesktopRoots = {
   configHome: string;
   dataHome: string;
   stateHome: string;
@@ -15,6 +15,9 @@ export type DesktopPaths = {
   dataDir: string;
   stateDir: string;
   cacheDir: string;
+};
+
+export type DesktopPaths = DesktopRoots & {
   logsDir: string;
   databaseFile: string;
   worktreesDir: string;
@@ -54,15 +57,44 @@ export function resolveXdgPaths(
   const dataDir = join(dataHome, APP_DIRECTORY);
   const stateDir = join(stateHome, APP_DIRECTORY);
   const cacheDir = join(cacheHome, APP_DIRECTORY);
+  return completePaths(
+    { configHome, dataHome, stateHome, cacheHome, configDir, dataDir, stateDir, cacheDir },
+    join,
+  );
+}
+
+export function resolveDesktopPaths(
+  env: NodeJS.ProcessEnv,
+  home = homedir(),
+  platform = process.platform,
+): DesktopPaths {
+  if (platform !== 'win32' || env.WEAVE_DESKTOP_DEV === '1') return resolveXdgPaths(env, home);
+  // 盘符相对路径和仅以反斜杠开头的路径均依赖工作目录或当前盘符。
+  const root = (value: string | undefined, fallback: string) =>
+    value && !value.includes('\0') && win32.isAbsolute(value) && win32.parse(value).root.length > 1
+      ? win32.normalize(value)
+      : win32.join(home, 'AppData', fallback);
+  const configHome = root(env.APPDATA, 'Roaming');
+  const local = win32.join(root(env.LOCALAPPDATA, 'Local'), APP_DIRECTORY);
+  return completePaths(
+    {
+      configHome,
+      dataHome: local,
+      stateHome: local,
+      cacheHome: local,
+      configDir: win32.join(configHome, APP_DIRECTORY),
+      dataDir: win32.join(local, 'data'),
+      stateDir: win32.join(local, 'state'),
+      cacheDir: win32.join(local, 'cache'),
+    },
+    win32.join,
+  );
+}
+
+function completePaths(roots: DesktopRoots, join: typeof win32.join): DesktopPaths {
+  const { configDir, dataDir, stateDir, cacheDir } = roots;
   return {
-    configHome,
-    dataHome,
-    stateHome,
-    cacheHome,
-    configDir,
-    dataDir,
-    stateDir,
-    cacheDir,
+    ...roots,
     logsDir: join(stateDir, 'logs'),
     databaseFile: join(dataDir, 'workflows.sqlite'),
     worktreesDir: join(stateDir, 'worktrees'),
@@ -86,7 +118,7 @@ export function hostPathsFor(paths: DesktopPaths, templatesDir: string): HostPat
 }
 
 /**
- * 创建应用私有目录并收紧到 0700。已有目录权限过宽时尝试修复并返回可记录的提示；
+ * Windows 继承用户目录 ACL，Linux 创建应用私有目录并收紧到 0700。已有目录权限过宽时尝试修复并返回可记录的提示；
  * 真正的创建或权限失败由调用方按启动故障处理。
  */
 export function ensurePrivateDirectory(dir: string): PathIssue | null {
@@ -94,7 +126,7 @@ export function ensurePrivateDirectory(dir: string): PathIssue | null {
     mkdirSync(dir, { recursive: true, mode: 0o700 });
     const stat = statSync(dir);
     if (!stat.isDirectory()) return { code: 'DIR_NOT_DIRECTORY', path: dir };
-    if ((stat.mode & 0o077) !== 0) {
+    if (process.platform !== 'win32' && (stat.mode & 0o077) !== 0) {
       try {
         chmodSync(dir, 0o700);
       } catch {
