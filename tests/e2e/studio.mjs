@@ -61,8 +61,14 @@ try {
   await page.addInitScript(() => localStorage.setItem('weave.theme', 'light'));
   await page.emulateMedia({ colorScheme: 'dark' });
   const scheme = () => page.locator('html').evaluate((el) => getComputedStyle(el).colorScheme);
+  const brandColors = () => page.locator('.proj-brand-mark').evaluate((mark) => {
+    const style = getComputedStyle(mark);
+    return [style.backgroundColor, style.color];
+  });
   await page.goto(url);
   await page.locator('.welcome').waitFor();
+  const darkBrand = await brandColors();
+  assert.deepEqual(darkBrand, ['rgb(24, 58, 54)', 'rgb(113, 221, 201)']);
   assert.equal(await scheme(), 'dark');
   assert.equal(await page.getByLabel('外观主题').count(), 0);
   await button('新建工程').click();
@@ -78,8 +84,10 @@ try {
   assert.equal(await nav('全局设置').count(), 0);
   assert.equal(await page.locator('.studio-side-foot').count(), 0);
   assert.equal(await scheme(), 'dark');
+  assert.deepEqual(await brandColors(), darkBrand);
   await page.emulateMedia({ colorScheme: 'light' });
   assert.equal(await scheme(), 'light');
+  assert.deepEqual(await brandColors(), ['rgb(234, 244, 242)', 'rgb(15, 118, 110)']);
   await page.locator('.studio-tab').filter({ hasText: '主流程' }).waitFor();
   const projectId = page.url().match(/#project\/([^/]+)\//)[1];
 

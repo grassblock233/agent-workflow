@@ -119,6 +119,8 @@ SSE 响应保持 `text/event-stream`、原事件边界与增量到达，不先�
 
 ## 打包与标识
 
+欢迎页、工程侧栏和自定义标题栏的节点标志随界面主题切换，配色见[浅色版](assets/icon.png)和[深色版](assets/icon-dark.png)。系统应用图标、窗口图标和托盘图标固定使用浅色版，打包时从 `assets/icons/` 读取对应尺寸。
+
 仅在目标系统的 x64 主机上本地构建，不交叉打包。命令显式关闭自动发布。Windows 在仓库根目录执行以下命令，首次构建需要下载 Electron 和 NSIS 等工具。
 
 ```powershell
