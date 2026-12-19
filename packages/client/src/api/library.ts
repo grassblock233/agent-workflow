@@ -19,15 +19,14 @@ export type LibraryReference = {
   workflowName?: string;
   nodeId: string;
   label?: string;
-  version?: number;
 };
 
 export type LibraryAgent = {
   id: string;
   name: string;
   scope: AgentScope;
+  /** Internal current-definition version used only for expectedVersion concurrency checks. */
   version: number;
-  versions: number[];
   builtIn?: boolean;
   modelId?: string;
   /** Latest role definition. */
@@ -43,8 +42,8 @@ export type LibraryModule = {
   id: string;
   name: string;
   scope: ModuleScope;
+  /** Internal current-definition version used only for expectedVersion concurrency checks. */
   version?: number;
-  versions?: number[];
   inputs?: Ports;
   outputs?: Ports;
   editable?: boolean;
@@ -54,14 +53,12 @@ export type LibraryModule = {
 export type AgentImport = {
   id: string;
   scope: 'builtin' | 'global';
-  version?: number;
   targetId?: string;
   name?: string;
 };
 
 export type AgentPublish = {
   agentId: string;
-  version?: number;
   globalId?: string;
   name?: string;
   expectedVersion?: number;

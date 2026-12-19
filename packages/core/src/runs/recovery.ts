@@ -19,6 +19,10 @@ export type RecoveryDeps = {
   persist(job: Job, event: string): void;
   liveDelete(id: string): void;
   schedule(id: string): void;
+  /** 系统暂停原因已解除时由运行服务恢复原根运行。 */
+  resume(id: string): void;
+  /** 当前暂停原因是否已解除。 */
+  pauseResolved(job: Job): boolean;
   /** 为非终态运行保留工程锁引用，直至终态、检查点与镜像写完。 */
   retainRun(id: string, workspaceId: string): void;
 };
@@ -64,6 +68,13 @@ export function recoverRuns(deps: RecoveryDeps): void {
       }
       for (const q of Object.values(job.interactions))
         if (q.status === 'Answered') engine.wake(job.run, q.id);
+      if (job.run.status === 'paused' && deps.pauseResolved(job)) {
+        try {
+          deps.resume(row.id);
+        } catch {
+          // 并发控制已改变状态；下次恢复继续核对。
+        }
+      }
       if (job.run.status !== 'paused' && job.run.status !== 'waiting') deps.schedule(row.id);
       deps.markProcessed(row.id);
       if (!terminal(job.run.status)) deps.retainRun(row.id, row.workspaceId);

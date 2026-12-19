@@ -108,7 +108,7 @@ test('Agent 节点按定义推导端口：默认回退与自定义输入输出',
   );
 });
 
-test('模板与固定版本解析：缺省取最新版本，缺失版本或模板回退默认端口', () => {
+test('模板解析使用当前定义：忽略固定版本字段，模板缺失回退默认端口', () => {
   const v1: AgentDefinition = {
     name: '审查者',
     systemPrompt: 'v1',
@@ -128,13 +128,17 @@ test('模板与固定版本解析：缺省取最新版本，缺失版本或模�
   assert.deepEqual(ports(agentNode({ template: 'reviewer' }), catalog(agents)).inputs, {
     latest: 'String',
   });
+  // Old pinned-version fields are ignored; the current definition is always used.
   assert.deepEqual(ports(agentNode({ template: 'reviewer', version: 1 }), catalog(agents)), {
-    inputs: { old: 'String' },
-    outputs: { text: 'String', result: 'String' },
+    inputs: { latest: 'String' },
+    outputs: { text: 'String', verdict: 'JSON' },
   });
-  // A pinned version must not silently use another version.
-  assert.deepEqual(ports(agentNode({ template: 'reviewer', version: 9 }), catalog(agents)), fallback);
-  assert.deepEqual(ports(agentNode({ template: 'reviewer', version: 1 }), catalog([agents[1]])), fallback);
+  assert.deepEqual(ports(agentNode({ template: 'reviewer', version: 9 }), catalog(agents)), {
+    inputs: { latest: 'String' },
+    outputs: { text: 'String', verdict: 'JSON' },
+  });
+  // A missing template still falls back to the default ports.
+  assert.deepEqual(ports(agentNode({ template: 'missing' }), catalog(agents)), fallback);
   // Inline definitions take precedence over a template reference.
   assert.deepEqual(
     ports(

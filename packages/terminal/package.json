@@ -1,0 +1,12 @@
+{
+  "name": "@weave/terminal",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "node-pty": "^1.1.0"
+  }
+}

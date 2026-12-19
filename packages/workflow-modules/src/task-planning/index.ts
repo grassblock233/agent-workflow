@@ -1,11 +1,12 @@
 import { randomUUID } from 'node:crypto';
 import { commit, type AgentDefinition, type AgentSource, type Invocation } from '@weave/agent-node';
 import { choose, implement, schema, ok, fail, type Finished, type Tool, type Wait } from '@weave/tool';
-import type { Graph, Execution, Handler, Outcome } from '@weave/workflow';
+import type { Graph, Execution, Handler, Outcome, Values } from '@weave/workflow';
 import type { Decision } from '../multi-agent-debate';
 import {
   strings,
   nonempty as text,
+  jsonSafe,
   missing,
   ref,
   readonlyRole,
@@ -15,6 +16,7 @@ import {
   specReaderTools,
   type DesignSpec,
 } from '../shared';
+import { planningGraph } from './graph';
 export type Reuse = { planVersion: number; taskId: string; commit: string; evidenceRefs: string[] };
 export type VerificationKind = 'static' | 'behavior' | 'manual';
 export type VerificationSpec = {
@@ -413,6 +415,8 @@ export type Planning = {
   reason?: unknown;
   questions?: PlanQuestion[];
   decisions?: Decision[];
+  /** Delivery marker for the formal plan once the verify stage has registered its document. */
+  delivered?: { id: string; version: number };
 };
 export function round(
   previous?: TaskPlan,
@@ -433,20 +437,52 @@ export function round(
     decisions: structuredClone(decisions),
   };
 }
-export async function planTasks(
+export type PlanningMaterial = {
+  design: ReturnType<typeof specIndex>;
+  acceptance: DesignSpec['acceptanceCriteria'];
+  templates: string[];
+  decisions: Decision[];
+  reason?: unknown;
+};
+/** Materials prepared once for this planning round from the fixed design and run bindings. */
+export function planningMaterial(
   rt: ModuleRuntime,
-  ctx: Execution,
-  s: Planning,
   design: DesignSpec,
-  validateReuse?: (t: Task) => void,
-): Promise<Outcome> {
-  const validate = (t: Task) => {
+  s: Planning,
+): PlanningMaterial {
+  return {
+    design: jsonSafe(specIndex(design)),
+    acceptance: jsonSafe(design.acceptanceCriteria),
+    templates: rt.roles(),
+    decisions: jsonSafe(structuredClone(s.decisions ?? [])),
+    ...(s.reason !== undefined ? { reason: s.reason } : {}),
+  };
+}
+export function taskValidator(rt: ModuleRuntime, validateReuse?: (t: Task) => void) {
+  return (t: Task) => {
     resolveExecutor(rt, t.agent);
     if (t.reuse) {
       if (!validateReuse) throw Error('INVALID_REUSE');
       validateReuse(t);
     }
   };
+}
+/**
+ * Run one planning agent invocation against the shared round state. Questions, answers and
+ * decisions stay on that state so a restart reuses the same instance and consumes an answer once.
+ */
+export async function planDraft(
+  rt: ModuleRuntime,
+  ctx: Execution,
+  s: Planning,
+  design: DesignSpec,
+  options: {
+    material?: PlanningMaterial;
+    planner?: string;
+    validateReuse?: (t: Task) => void;
+  } = {},
+): Promise<Outcome> {
+  const validate = taskValidator(rt, options.validateReuse);
   const settle = (wait: Wait): Finished | undefined => {
     if (wait.kind !== 'interaction') return;
     const question = s.questions?.find((item) => item.id === wait.id);
@@ -476,19 +512,23 @@ export async function planTasks(
     }
     return ok({ decision: question.decision, action: '记录用户决定后继续完善计划' });
   };
+  const material = options.material;
   const { agent, inv, outcome } = await rt.agent(ctx, {
     key: 'plan-' + s.version,
     task: JSON.stringify({
       goal: '拆分任务并覆盖全部验收条件，提交可执行计划',
-      design: specIndex(design),
+      design: material?.design ?? specIndex(design),
       version: s.version,
       reason: s.reason,
       draft: s.draft.tasks,
-      templates: rt.roles(),
-      decisions: s.decisions ?? [],
+      templates: material?.templates ?? rt.roles(),
+      decisions: s.decisions?.length ? s.decisions : (material?.decisions ?? []),
       questions: s.questions ?? [],
+      ...(material ? { acceptance: material.acceptance } : {}),
     }),
-    definition: readonlyRole(rt.role(String(ctx.node.config.planner ?? 'planner'))),
+    definition: readonlyRole(
+      rt.role(String(options.planner ?? ctx.node.config.planner ?? 'planner')),
+    ),
     extra: (_, i) => [
       ...specReaderTools({ design }),
       ...planningTools(i, s.draft, ref(s), design, validate, s),
@@ -497,9 +537,25 @@ export async function planTasks(
   });
   if (outcome.status !== 'completed') return outcome;
   await rt.releaseRole(agent.id, ctx.slot.id);
+  // Chat text alone never counts: only finalize_plan commits a formal plan.
   const plan = inv.commits.plan?.value as TaskPlan | undefined;
   if (!plan) return missing;
-  checkPlan(plan, design, validate);
+  return { status: 'completed', output: { plan } };
+}
+export async function planTasks(
+  rt: ModuleRuntime,
+  ctx: Execution,
+  s: Planning,
+  design: DesignSpec,
+  validateReuse?: (t: Task) => void,
+): Promise<Outcome> {
+  const outcome = await planDraft(rt, ctx, s, design, {
+    planner: String(ctx.node.config.planner ?? 'planner'),
+    ...(validateReuse ? { validateReuse } : {}),
+  });
+  if (outcome.status !== 'completed') return outcome;
+  const plan = (outcome.output as Values).plan as TaskPlan;
+  checkPlan(plan, design, taskValidator(rt, validateReuse));
   rt.document(ctx, {
     source: ref(plan),
     group: design.requirementSpec?.id ?? design.id,
@@ -508,7 +564,7 @@ export async function planTasks(
     markdown: renderPlan(plan),
     value: plan,
   });
-  return { status: 'completed', output: { plan } };
+  return outcome;
 }
 export const plannerForm = {
   planner: {
@@ -530,16 +586,37 @@ export function planning(rt?: ModuleRuntime): Handler {
     validate(c) {
       rt?.role(String(c.planner ?? 'planner'));
     },
-    execute(ctx) {
-      return planTasks(
-        rt!,
-        ctx,
-        (ctx.slot.state.planning ??= round(undefined, ctx.input.reason)) as Planning,
-        ctx.input.design as DesignSpec,
-      );
+    async execute(ctx) {
+      if (ctx.signal.aborted) return { status: 'cancelled' };
+      if (ctx.paused()) return { status: 'paused' };
+      const design = ctx.input.design as DesignSpec;
+      const state = (ctx.slot.state.planning ??= round(undefined, ctx.input.reason)) as Planning;
+      const child = ctx.slot.child;
+      if (!child) {
+        if (ctx.paused()) return { status: 'paused' };
+        return {
+          status: 'expand',
+          graph: planningGraph(state.id, state.version),
+          input: {
+            design,
+            ...(ctx.input.reason !== undefined ? { reason: ctx.input.reason } : {}),
+          },
+          version: 1,
+          limit: 1,
+        };
+      }
+      if (child.status === 'cancelled') return { status: 'cancelled' };
+      if (child.status === 'blocked') return { status: 'blocked', reason: child.reason ?? 'BLOCKED' };
+      if (child.status !== 'completed') return { status: 'failed', reason: child.reason ?? 'CHILD_FAILED' };
+      // The exit only publishes a plan that passed the independent verification stage.
+      const plan = child.output?.plan as TaskPlan | undefined;
+      if (!plan) return { status: 'failed', reason: 'MISSING_REQUIRED_OUTPUT' };
+      checkPlan(plan, design, taskValidator(rt!));
+      return { status: 'completed', output: { plan } };
     },
   };
 }
+export { planningGraph } from './graph';
 export function toGraph(plan: TaskPlan): Graph {
   const tasks = order(plan.tasks);
   const g: Graph = {
@@ -557,7 +634,6 @@ export function toGraph(plan: TaskPlan): Graph {
   for (const t of tasks) {
     const id = t.id;
     const config = {
-      implementation: 1,
       taskId: id,
       planId: plan.id,
       version: plan.version,

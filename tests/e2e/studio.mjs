@@ -1,9 +1,9 @@
 import { chromium } from 'playwright';
 import { once } from 'node:events';
-import { mkdtemp, rm, mkdir, readFile } from 'node:fs/promises';
+import { mkdtemp, rm, mkdir, readFile, writeFile, realpath } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
-import { spawn } from 'node:child_process';
+import { spawn, execFileSync } from 'node:child_process';
 import { createServer } from 'node:net';
 import { setTimeout as sleep } from 'node:timers/promises';
 import assert from 'node:assert/strict';
@@ -11,6 +11,15 @@ import assert from 'node:assert/strict';
 const tmp = await mkdtemp(join(tmpdir(), 'Weave 工作台 '));
 const proj = join(tmp, 'proj');
 await mkdir(proj, { recursive: true });
+// 临时工程放进真实 Git 仓库：隔离工作台中的 Git 清单与真实终端场景。
+execFileSync('git', ['init', '-b', 'main'], { cwd: proj, stdio: 'ignore' });
+execFileSync('git', ['config', 'user.name', 'Weave Fixture'], { cwd: proj, stdio: 'ignore' });
+execFileSync('git', ['config', 'user.email', 'fixture@example.invalid'], { cwd: proj, stdio: 'ignore' });
+execFileSync('git', ['config', 'commit.gpgSign', 'false'], { cwd: proj, stdio: 'ignore' });
+await writeFile(join(proj, '.gitignore'), '.weave/\n');
+await writeFile(join(proj, 'note.txt'), '旧标题\n');
+execFileSync('git', ['add', '.gitignore', 'note.txt'], { cwd: proj, stdio: 'ignore' });
+execFileSync('git', ['commit', '-m', 'baseline'], { cwd: proj, stdio: 'ignore' });
 const listener = createServer().listen(0, '127.0.0.1');
 await once(listener, 'listening');
 const port = listener.address().port;
@@ -163,6 +172,8 @@ try {
   assert.equal(await page.locator('.studio-card-tools button').count(), 1);
   // 切换底部页签时，所有按钮的位置和尺寸应保持不变。
   const panelTabs = page.getByRole('tablist', { name: '底部面板页签' }).getByRole('tab');
+  const bottomTab = (name) => panelTabs.filter({ hasText: name });
+  assert.deepEqual(await panelTabs.allInnerTexts(), ['待处理', '问题', '输出与交付', '终端']);
   await page.evaluate(() => document.fonts.ready);
   await panelTabs.first().click({ trial: true });
   const tabBounds = () => panelTabs.evaluateAll((tabs) => tabs.map((tab) => {
@@ -170,10 +181,11 @@ try {
     return [x, y, width, height];
   }));
   const initialBounds = await tabBounds();
-  for (const name of ['待处理', 'Agent 对话', '输出与交付', '问题', '运行日志']) {
-    await panelTabs.filter({ hasText: name }).click();
+  for (const name of ['待处理', '问题', '输出与交付', '终端']) {
+    await bottomTab(name).click();
     assert.deepEqual(await tabBounds(), initialBounds, name);
   }
+  await bottomTab('待处理').click();
   // 拖入可见范围内时，入口的屏幕位置和画布坐标都保持稳定。
   const startNode = page.locator('.react-flow__node[data-id="start"]');
   const surface = page.locator('.flow');
@@ -322,10 +334,11 @@ try {
   await button('运行').waitFor();
   await tabDot.waitFor({ state: 'detached' });
   const stored = JSON.parse(await readFile(join(proj, '.weave', 'workflows', 'main.json'), 'utf8'));
-  assert.equal(stored.versions.length, 1);
-  assert.equal(stored.versions[0].value.graph.nodes.some((n) => n.type === 'start'), false);
+  assert.equal(stored.format, 'weave.resource/2');
+  assert.equal('versions' in stored, false);
+  assert.equal(stored.value.graph.nodes.some((n) => n.type === 'start'), false);
 
-  // 第一次运行：甲。
+  // 第一次运行：甲。运行留在当前工作流画布中，不打开独立运行页。
   const startRun = async (value) => {
     await page.locator('.studio-actions .studio-run-btn').click();
     const dialog = page.getByRole('dialog', { name: '运行工作流' });
@@ -333,17 +346,27 @@ try {
     await dialog.getByLabel(/称呼/).fill(value);
     await dialog.getByRole('button', { name: '启动运行', exact: true }).click();
     await dialog.waitFor({ state: 'detached' });
-    await page.waitForURL(/#project\/[^/]+\/run\/[^/]+/);
-    await page.locator('.run-view').waitFor();
-    await page.getByText('你好，' + value + '！').waitFor();
+    assert.match(page.url(), /#project\/[^/]+\/workflow\/main$/);
+    assert.equal(await page.locator('.run-view').count(), 0);
+    // 运行结束后回到编辑画布，侧卡“运行”保留上一轮该节点的实际输入输出。
+    await page.locator('.studio-tab-pane:visible .react-flow__node').first().waitFor();
+    assert.equal(await page.getByRole('button', { name: '终止', exact: true }).count(), 0);
+    await page.locator('.studio-tab-pane:visible .react-flow__node').filter({ hasText: '结果展示' }).click();
+    await cardTab('运行').click();
+    await page.locator('.studio-card-body').getByText('你好，' + value + '！').waitFor();
+    // 当前工作流的“输出与交付”只显示该工作流绑定运行的结果。
+    await bottomTab('输出与交付').click();
+    await page.locator('.studio-bottom-body').getByText(/运行 [0-9a-f]{8} · 已完成/).waitFor();
+    await page.locator('.studio-bottom-body .run-result-overview pre')
+      .filter({ hasText: '你好，' + value + '！' }).waitFor();
   };
   await startRun('甲');
-  await page.locator('.studio-workflow-link').filter({ hasText: '主流程' }).click();
-  await page.locator('.studio-shell').waitFor();
+  // 同一次运行后仍停留在同一工作流画布，可直接开始下一轮。
   await page.locator('.studio-tab').filter({ hasText: '主流程' }).waitFor();
+  await page.locator('.studio-tab-pane:visible .react-flow__node').first().waitFor();
   await startRun('乙');
 
-  // 运行历史展示两次运行，并能重新打开其中一次。
+  // 运行历史只列已结束记录，并能打开某一次的只读快照。
   await nav('运行历史').click();
   await page.locator('.lib-page').waitFor();
   await page.locator('.lib-run-list .lib-row').first().waitFor();
@@ -351,16 +374,77 @@ try {
   assert.equal(await page.locator('.lib-run-list .lib-row').filter({ hasText: '主流程' }).count(), 2);
   await page.locator('.lib-run-list .lib-row').first().locator('.lib-run-open').click();
   await page.waitForURL(/#project\/[^/]+\/run\/[^/]+/);
-  await page.locator('.run-view').waitFor();
-  await page.getByText(/你好，[甲乙]！/).waitFor();
-
-  await page.getByRole('tab', { name: '执行画布' }).click();
-  const historicalPool = page.locator('.run-view .react-flow__node[data-id^="memory-"]');
+  assert.equal(await page.locator('.run-view').count(), 0);
+  await page.locator('.studio-canvas-run').waitFor();
+  await page.getByText(/只读快照 · 运行/).waitFor();
+  assert.deepEqual(await page.locator('.studio-card-tabs').getByRole('tab').allInnerTexts(), ['节点', '属性', '运行']);
+  assert.deepEqual(await page.locator('.studio-bottom-tabs').getByRole('tab').allInnerTexts(), ['待处理', '问题', '输出与交付']);
+  assert.equal(await page.getByRole('button', { name: '终止', exact: true }).count(), 0);
+  assert.equal(await page.getByRole('button', { name: '运行', exact: true }).count(), 0);
+  // 快照使用快照自己的图：当时存在的记忆池可查看，但不能写入或回答。
+  const historicalPool = page.locator('.studio-canvas-run .react-flow__node[data-id^="memory-"]');
   await historicalPool.dblclick();
   const historicalMemory = page.getByRole('dialog', { name: '验收记忆池' });
   await historicalMemory.getByText('本次运行暂无记忆').waitFor();
   assert.equal(await historicalMemory.getByRole('textbox').count(), 0);
   await historicalMemory.getByRole('button', { name: '关闭', exact: true }).click();
+  await historicalMemory.waitFor({ state: 'detached' });
+  // 退出快照回到当前工作流草稿。
+  await page.locator('.studio-workflow-link').filter({ hasText: '主流程' }).click();
+  await page.locator('.studio-snapshot-badge').waitFor({ state: 'detached' });
+  await page.locator('.studio-tab-pane:visible .react-flow__node[data-id^="memory-"]').waitFor();
+
+  // 右侧 Git 页签：只列当前工程目录的未提交变更；不提供暂存、提交或内容查看。
+  await cardTab('Git').click();
+  const gitPanel = page.locator('.weave-git-changes');
+  await gitPanel.waitFor();
+  await gitPanel.getByText('当前目录没有文件变更').waitFor();
+  await writeFile(join(proj, 'note.txt'), '修改后\n');
+  await writeFile(join(proj, 'untracked.txt'), '新文件\n');
+  await page.getByRole('button', { name: '刷新 Git 变更' }).click();
+  await page.locator('.weave-git-row').filter({ hasText: 'note.txt' }).waitFor();
+  await page.locator('.weave-git-row').filter({ hasText: 'untracked.txt' }).waitFor();
+  assert.equal(await page.locator('.weave-git-row').count(), 2);
+  assert.match(await page.locator('.weave-git-row').filter({ hasText: 'note.txt' }).innerText(), /已修改/);
+  assert.match(await page.locator('.weave-git-row').filter({ hasText: 'untracked.txt' }).innerText(), /未跟踪/);
+  assert.doesNotMatch(await gitPanel.innerText(), /修改后|新文件/);
+  assert.equal(await gitPanel.getByRole('button', { name: /暂存|提交|还原|初始化/ }).count(), 0);
+
+  // 底部终端：真实本机 shell（非降级模式），起始目录即工程目录，键盘输入不落到画布。
+  await bottomTab('终端').click();
+  const terminal = page.locator('.weave-terminal');
+  await terminal.waitFor();
+  await page.waitForFunction(() => document.querySelector('.weave-terminal')?.getAttribute('data-phase') === 'online', null, { timeout: 30000 });
+  assert.equal(await page.locator('.weave-terminal-degraded').count(), 0);
+  const sessionSelect = page.getByLabel('选择终端会话');
+  const sessionId = await sessionSelect.inputValue();
+  assert.ok(sessionId);
+  assert.match(await sessionSelect.locator('option:checked').innerText(), /bash/);
+  const nodesBeforeTerminal = await page.locator('.studio-tab-pane:visible .react-flow__node').count();
+  await page.locator('.weave-terminal-host').click();
+  await page.keyboard.type('pwd > .probe-cwd.txt && echo WEAVE_TERMINAL_OK\n');
+  await page.locator('.weave-terminal-host').getByText('WEAVE_TERMINAL_OK', { exact: true }).waitFor({ timeout: 15000 });
+  let probeCwd = '';
+  for (let i = 0; i < 50; i++) {
+    try {
+      probeCwd = (await readFile(join(proj, '.probe-cwd.txt'), 'utf8')).trim();
+      break;
+    } catch {
+      await sleep(100);
+    }
+  }
+  assert.equal(probeCwd, await realpath(proj));
+  assert.equal(
+    await page.locator('.studio-tab-pane:visible .react-flow__node').count(),
+    nodesBeforeTerminal,
+    '终端内的键盘输入不应触发画布快捷键或改动工作流',
+  );
+  // 切换底部页签再回来，仍是同一终端会话且内容保留。
+  await bottomTab('待处理').click();
+  await bottomTab('终端').click();
+  assert.equal(await page.getByLabel('选择终端会话').inputValue(), sessionId);
+  await page.locator('.weave-terminal-host').getByText('WEAVE_TERMINAL_OK', { exact: true }).waitFor();
+  await cardTab('节点').click();
 
   // 节点与连线工具栏：复制、禁用、编辑、插入中转节点和断开均可撤销。
   await page.locator('.studio-workflow-link').filter({ hasText: '主流程' }).click();
@@ -682,7 +766,7 @@ try {
   const originalViewport = page.viewportSize();
   for (const width of [originalViewport.width, 768, 390]) {
     await page.setViewportSize({ ...originalViewport, width });
-    const card = page.locator('.studio-editor-pane:visible > .studio-card');
+    const card = page.locator('.studio-canvas-area > .studio-card');
     const restore = button('展开右侧卡片');
     await button('收起卡片').click({ trial: true });
     const { y } = await card.boundingBox();
@@ -698,7 +782,7 @@ try {
     assert.deepEqual(await sampleTop(), [y], `收起卡片时上沿移动，窗口宽度 ${width}`);
     assert.equal((await restore.boundingBox()).y, y);
     assert.equal(await page.locator('.graph-bar, .node-list').count(), 0);
-    await page.locator('.studio-editor-pane:visible .react-flow__pane').waitFor();
+    await page.locator('.studio-tab-pane:visible .react-flow__pane').waitFor();
     await button('适应全图').click({ trial: true });
     await restore.click();
     assert.deepEqual(await sampleTop(), [y]);
@@ -722,11 +806,12 @@ try {
   });
   await collapsePanel.click();
   assert.ok(await waitForSlide());
-  await page.locator('.studio-bottom').waitFor({ state: 'detached' });
+  // 收起后内容保持挂载但不可见，以便保留终端会话和未提交内容。
+  await page.locator('.studio-bottom').waitFor({ state: 'hidden' });
   const expandBox = await expandPanel.boundingBox();
   const workspace = page.locator('.studio-workspace');
   const bounds = await workspace.boundingBox();
-  assert.equal(await workspace.locator('.studio-bottom-strip, .studio-bottom').count(), 0);
+  assert.equal(await workspace.locator('.studio-bottom-strip, .studio-bottom:visible').count(), 0);
   assert.equal((await workspace.locator('.studio-workarea').boundingBox()).height, bounds.height);
   assert.ok(Math.abs(expandBox.x + expandBox.width / 2 - bounds.x - bounds.width / 2) < 1);
   await expandPanel.click();
@@ -744,7 +829,7 @@ try {
   assert.equal(await waitForSlide(), 0);
   await page.emulateMedia({ reducedMotion: 'no-preference' });
 
-  assert.deepEqual(await page.locator('.studio-card-tabs').getByRole('tab').allTextContents(), ['节点', '属性']);
+  assert.deepEqual(await page.locator('.studio-card-tabs').getByRole('tab').allTextContents(), ['节点', '属性', '运行', 'Git']);
 
   // 窄窗口中的卡片应给画布按钮留出实际点击空间。
   await cardTab('节点').click();
@@ -762,8 +847,11 @@ try {
   }
   await page.setViewportSize({ width: 1463, height: 743 });
   await page.locator('.studio-workflow-link').filter({ hasText: '旁路流程' }).click();
-  await page.getByRole('tab', { name: '输出与交付' }).click();
-  await page.getByText(/工程最近运行 · 主流程/).waitFor();
+  await page.locator('.studio-tab').filter({ hasText: '旁路流程' }).waitFor();
+  await bottomTab('输出与交付').click();
+  await page.locator('.studio-bottom-body').getByText('当前工作流还没有运行').waitFor();
+  assert.doesNotMatch(await page.locator('.studio-bottom-body').innerText(), /你好，[甲乙]！/);
+  assert.equal(await page.getByText(/工程最近运行/).count(), 0);
 
   // 保存冲突时可先取消再另存，两页修改分别进入原工作流和独立副本。
   const peer = await context.newPage();
@@ -825,16 +913,11 @@ try {
   await button('保存并运行').click();
   await runForm.getByRole('textbox').fill(multiline);
   await button('启动运行').click();
-  await page.locator('.run-view').getByRole('tab', { name: '交付', exact: true }).click();
-  const result = page.locator('.run-view pre').first();
+  await bottomTab('输出与交付').click();
+  const result = page.locator('.studio-bottom-body .run-delivery pre').first();
   assert.equal(JSON.parse(await result.innerText()).task, multiline);
-  await page.getByRole('tab', { name: '执行画布' }).click();
-  await button('适应全图').click();
-  await page.waitForFunction(() => {
-    const end = document.querySelector('.run-view [aria-label="出口"]');
-    const panel = document.querySelector('.studio-bottom');
-    return end && panel && end.getBoundingClientRect().bottom <= panel.getBoundingClientRect().top;
-  });
+  // 运行结束后画布回到可编辑草稿，出口节点仍在编辑画布中。
+  await page.locator('.studio-tab-pane:visible .react-flow__node[aria-label="出口"]').waitFor();
 
   // 工程设置不占用工作区，切换分类保留未提交的表单。
   const beforeSettings = page.url();
@@ -865,7 +948,7 @@ try {
   const deleteOther = button('删除工作流：待另存草稿 副本');
   await deleteOther.locator('..').hover();
   await deleteOther.click();
-  await deletion.getByText(/将永久删除“待另存草稿 副本”及其所有版本，无法撤销。运行历史会保留。其他工作流中对它的引用可能失效。/).waitFor();
+  await deletion.getByText(/将永久删除“待另存草稿 副本”.*当前定义，无法撤销。运行历史会保留。其他工作流中对它的引用可能失效。/).waitFor();
   await deletion.getByText('取消').click();
   await deletion.waitFor({ state: 'detached' });
   assert.equal(await deleteOther.evaluate((el) => el === document.activeElement), true);

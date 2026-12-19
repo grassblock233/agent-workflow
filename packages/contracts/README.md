@@ -35,12 +35,14 @@ function showSnapshot(snapshot: Snapshot) {
 | [resources.ts](src/resources.ts) | 资源、工作区、供应商、模型、工作流与节点类型 |
 | [project-model.ts](src/project-model.ts) | 工程引用、模板摘要、工程模块、最近工程与缺失依赖 |
 | [catalog.ts](src/catalog.ts) | 运行目录与资源集合 |
-| [runs.ts](src/runs.ts) | 运行摘要、快照、公开帧、轨迹、重跑预览、审批与公开记忆视图 |
-| [projects.ts](src/projects.ts) | 工程信息、工程表单、资源库命令与连接测试结果 |
+| [runs.ts](src/runs.ts) | 运行摘要、公开快照与帧、轨迹、归档状态、审批与公开记忆视图 |
+| [projects.ts](src/projects.ts) | 工程信息、工程表单、当前资源库命令与连接测试结果 |
 | [tools.ts](src/tools.ts) | 工具目录、提示词预览及其请求 |
 | [delivery.ts](src/delivery.ts) | 仓库状态、受审文件与交付仓库 |
 
 总入口 [index.ts](src/index.ts) 只做类型转发，同时导出 `@weave/workflow`、`@weave/agent-node`、`@weave/tool` 和 `@weave/llm-api` 中被公开接口引用的底层类型。包内文件直接从定义文件导入，不绕回总入口。
+
+资源类型中的 `version` 是当前正文的内部并发校验值，不表示可枚举的历史版本；公开类型不包含模板升级、局部重跑、固定资源版本或终端会话结构。终端会话类型由 `@weave/terminal` 与客户端请求层各自维护，不进入运行快照契约。
 
 ## 依赖边界
 

@@ -768,7 +768,7 @@ test('MCP 调用结果未知时进入外部效果核对而不是可重试错误'
   assert.equal(entry?.result?.wait?.kind, 'reconciliation');
 });
 
-test('技能引用检查包含工作流固定的旧全局角色版本', async (t) => {
+test('技能引用检查按当前角色与工作流节点统计，旧版本节点被拒绝', async (t) => {
   const { s, dir } = environment(t, []);
   t.after(() => s.close());
   const projectDir = join(dir, 'pinned-project');
@@ -790,24 +790,51 @@ test('技能引用检查包含工作流固定的旧全局角色版本', async (t
     },
     'pinned-role',
   );
+  // The current role still uses the skill after an edit; no history is consulted.
   s.library.publish(
     'agent-templates',
     {
       name: '固定版本角色',
-      systemPrompt: '不再使用技能。',
+      systemPrompt: '仍然使用技能。',
       tools: [],
+      skills: [{ id: 'pinned-skill', source: 'project', mode: 'auto', required: true }],
     },
     'pinned-role',
     first.version,
   );
+  assert.throws(
+    () =>
+      s.projects.createWorkflow(project.id, {
+        id: 'versioned-flow',
+        value: {
+          name: '旧版本流程',
+          graph: {
+            nodes: [
+              { id: 'start', type: 'start', config: { outputs: { task: 'String' } } },
+              {
+                id: 'agent',
+                type: 'agent',
+                config: { template: 'pinned-role', version: first.version },
+              },
+              { id: 'end', type: 'end', config: { inputs: { text: 'String' } } },
+            ],
+            edges: [
+              { kind: 'data', from: ['start', 'task'], to: ['agent', 'task'] },
+              { kind: 'data', from: ['agent', 'text'], to: ['end', 'text'] },
+            ],
+          },
+        },
+      }),
+    /INVALID_VERSION/,
+  );
   s.projects.createWorkflow(project.id, {
-    id: 'pinned-flow',
+    id: 'current-flow',
     value: {
       name: '固定版本流程',
       graph: {
         nodes: [
           { id: 'start', type: 'start', config: { outputs: { task: 'String' } } },
-          { id: 'agent', type: 'agent', config: { template: 'pinned-role', version: first.version } },
+          { id: 'agent', type: 'agent', config: { template: 'pinned-role' } },
           { id: 'end', type: 'end', config: { inputs: { text: 'String' } } },
         ],
         edges: [
@@ -818,10 +845,31 @@ test('技能引用检查包含工作流固定的旧全局角色版本', async (t
     },
   });
   const references = await s.skillReferences(workspaceId, 'project', 'pinned-skill');
-  assert.ok(references.roleVersions.some((role) => role.version === first.version));
-  assert.ok(references.nodes.some((node) => node.template === 'pinned-role'));
+  assert.deepEqual(references.roles, [
+    { scope: 'global', agentId: 'pinned-role', name: '固定版本角色' },
+  ]);
+  assert.equal('roleVersions' in references, false);
+  assert.ok(
+    references.nodes.some(
+      (node) => node.template === 'pinned-role' && !('version' in node),
+    ),
+  );
   await assert.rejects(
     () => s.capabilities.deleteSkill(workspaceId, skill.skillKey, skill.digest),
     /RESOURCE_REFERENCED/,
+  );
+  // Removing the current skill binding releases the reference; old versions are not counted.
+  s.library.publish(
+    'agent-templates',
+    { name: '固定版本角色', systemPrompt: '不再使用技能。', tools: [] },
+    'pinned-role',
+    first.version + 1,
+  );
+  const released = await s.skillReferences(workspaceId, 'project', 'pinned-skill');
+  assert.deepEqual(released.roles, []);
+  assert.deepEqual(released.nodes, []);
+  assert.equal(
+    (await s.capabilities.deleteSkill(workspaceId, skill.skillKey, skill.digest)).removed,
+    true,
   );
 });

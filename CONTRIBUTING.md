@@ -19,7 +19,7 @@ Linux 和 MacOS 环境请参考 [nodejs.org](https://nodejs.org/zh-cn/download)�
 
 ## 安装依赖
 
-在命令行中使用 `cd` 命令，将工作目录切换到本仓库的目录，再运行 `npm ci` 安装锁定依赖。支持 `allowScripts` 的 npm 仅允许 `esbuild@0.28.2` 执行安装脚本，拒绝 `electron-winstaller` 的脚本。升级 esbuild 时请复核新版本的安装脚本，同步根 `package.json` 的授权并用 `npm install-scripts ls` 检查。
+在命令行中使用 `cd` 命令，将工作目录切换到本仓库的目录，再运行 `npm ci` 安装锁定依赖。支持 `allowScripts` 的 npm 仅允许 `esbuild@0.28.2` 与 `node-pty@1.1.0` 执行安装脚本，拒绝 `electron-winstaller` 的脚本。`node-pty` 用于工程终端的原生 PTY，安装时可能需要本机编译工具链或匹配的预编译包；安装失败时先核对 Node 版本与构建工具，不要通过关闭安装脚本来绕过。升级任一允许脚本的依赖时，请复核新版本的安装脚本，同步根 `package.json` 的授权并用 `npm install-scripts ls` 检查。
 
 ## 编写代码时
 
@@ -27,7 +27,7 @@ Linux 和 MacOS 环境请参考 [nodejs.org](https://nodejs.org/zh-cn/download)�
 
 ## 提交代码前
 
-贡献代码前，请先检查你的代码是否能通过项目中的单元测试，使用 `npm run test` 运行测试，检查所有测试是否通过。你也需要使用 `npm run dev` 启动开发服务器，检查 WebUI 中的功能是否全部正常
+贡献代码前，请先检查你的代码是否能通过项目中的单元测试，使用 `npm test` 运行离线测试。涉及文档或决策笔记时运行 `npm run verify-notes`，提交前运行 `npm run check` 检查类型。浏览器回归需要先执行 `npm run build` 并安装 Chromium，再运行 `npm run test:e2e`；桌面测试使用 `npm run test:desktop`，依赖构建产物或显示会话的用例在条件不足时跳过。终端用例会启动真实本机 shell，请在隔离的临时工程中验证。你也需要使用 `npm run dev` 启动开发服务器，检查 WebUI 中的功能是否全部正常
 
 > [!NOTE]
 > 在启动开发服务器前，请先配置环境变量，请参见 [README](README.md)

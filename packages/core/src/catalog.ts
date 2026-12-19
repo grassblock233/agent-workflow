@@ -4,7 +4,7 @@ import { isAbsolute } from 'node:path';
 import { Database, Conflict } from '@weave/dao';
 import { DEFAULT_MAX_OUTPUT, validateModel } from '@weave/llm-api';
 import { validateAgentDefinition } from '@weave/agent-node';
-import { json, type Graph, type Values } from '@weave/workflow';
+import { json, type Values } from '@weave/workflow';
 import { builtins, resolveModel } from '@weave/runtime';
 import type { Catalog, Resources, Workspace, ModelResource, Provider } from './public';
 import type { LocalState } from '@weave/projects';
@@ -101,6 +101,8 @@ export function workspace(value: Workspace): Workspace {
 export class Library {
   /** Called after a workspace resource transaction commits. */
   onWorkspacePublished?: (id: string) => void;
+  /** Called after any library resource transaction commits. */
+  onChanged?: (key: Collection, id: string) => void;
   private credentials = new Map<string, string>();
   constructor(
     readonly db: Database,
@@ -164,6 +166,7 @@ export class Library {
       } catch {
         // Keep the in-memory credential when the machine state directory cannot be written.
       }
+      this.onChanged?.('providers', id);
     });
     return { id, version: result.version, available: !!key };
   }
@@ -176,27 +179,6 @@ export class Library {
     const out = Object.fromEntries(collections.map((k) => [k, this.db.list(k)])) as unknown as Catalog;
     for (const p of out.providers) p.value.available = !!this.credential(p.id, p.value);
     return out;
-  }
-  pinRoles(catalog: Catalog, g: Graph, protect?: Set<string>) {
-    if (!Array.isArray(g?.nodes)) return catalog;
-    for (const node of g.nodes) {
-      if (node?.type === 'subgraph' && node.config?.graph)
-        this.pinRoles(catalog, node.config.graph as Graph);
-      if (node?.type !== 'agent' || !node.config?.template || node.config.version == null) continue;
-      const id = String(node.config.template),
-        version = Number(node.config.version);
-      if (protect?.has(id)) continue;
-      const list = catalog['agent-templates'];
-      if (
-        !list.some((r) => r.id === id) ||
-        !Number.isSafeInteger(version) ||
-        list.some((r) => r.id === id && r.version === version)
-      )
-        continue;
-      const r = this.db.resource<Resources['agent-templates']>('agent-templates', id, version);
-      if (r && !r.deleted) list.push(r);
-    }
-    return catalog;
   }
   publish<K extends Collection>(key: K, value: Resources[K], id?: string, expected = 0) {
     if (
@@ -313,6 +295,7 @@ export class Library {
     const result = this.db.publish(key, id ?? randomUUID(), expected, body);
     if (key === 'workspaces')
       this.db.afterCommit(() => this.onWorkspacePublished?.(result.id));
+    this.db.afterCommit(() => this.onChanged?.(key, result.id));
     return result;
   }
 }

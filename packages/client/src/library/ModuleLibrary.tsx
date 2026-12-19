@@ -15,7 +15,7 @@ import { describeProjectError, missingDependencyText } from '../projects/logic';
 import ModuleEditorDialog from './ModuleEditorDialog';
 import { ModuleMetaDialog, ModuleReferencesDialog } from './ModuleDialogs';
 import { groupByScope, moduleScopeLabel, referenceSummary } from './logic';
-import { copyModuleId, moduleGraphOf, modulePortsOf, projectModuleHistory } from '../workflow/moduleLogic';
+import { copyModuleId, currentProjectModules, moduleGraphOf, modulePortsOf } from '../workflow/moduleLogic';
 
 const moduleIcons: Record<string, IconName> = {
   'git-baseline': 'git',
@@ -33,8 +33,6 @@ type ModuleCard = {
   name: string;
   scope: 'builtin' | 'project';
   description?: string;
-  version?: number;
-  versions: number[];
   inputs: Ports;
   outputs: Ports;
   references: LibraryReference[];
@@ -59,15 +57,13 @@ function portText(ports: Ports): string {
 
 function buildCards(
   library: LibraryModule[] | undefined,
-  history: Resource<ProjectModule>[],
+  current: Resource<ProjectModule>[],
   types: NodeCatalog | undefined,
 ): ModuleCard[] {
   const latestById = new Map<string, Resource<ProjectModule>>();
-  const versionsById = new Map<string, number[]>();
-  for (const row of history) {
+  for (const row of current) {
     const existing = latestById.get(row.id);
     if (!existing || row.version > existing.version) latestById.set(row.id, row);
-    versionsById.set(row.id, [...new Set([...(versionsById.get(row.id) ?? []), row.version])]);
   }
   const cards: ModuleCard[] = [];
   const seen = new Set<string>();
@@ -76,20 +72,11 @@ function buildCards(
     const value = resource?.value;
     const graph = value ? moduleGraphOf(value) : undefined;
     const shape = graph ? modulePortsOf(value) : undefined;
-    const versions = (
-      versionsById.get(id)?.length
-        ? versionsById.get(id)!
-        : (entry?.versions ?? [entry?.version].filter((item): item is number => item != null))
-    )
-      .slice()
-      .sort((a, b) => b - a);
     return {
       id,
       name: value?.name || entry?.name || id,
       scope: 'project',
       ...(value?.description ? { description: value.description } : {}),
-      version: resource?.version ?? entry?.version,
-      versions,
       inputs: shape?.inputs ?? entry?.inputs ?? {},
       outputs: shape?.outputs ?? entry?.outputs ?? {},
       references: entry?.references ?? [],
@@ -100,18 +87,10 @@ function buildCards(
   };
   const builtinCard = (entry: LibraryModule): ModuleCard => {
     const node = types?.nodes.find((item) => item.type === 'module' && item.name === entry.id);
-    const version = entry.version ?? node?.version;
-    const versions = (
-      entry.versions?.length ? entry.versions : [version].filter((item): item is number => item != null)
-    )
-      .slice()
-      .sort((a, b) => b - a);
     return {
       id: entry.id,
       name: entry.name || node?.title || entry.id,
       scope: 'builtin',
-      version,
-      versions,
       inputs: entry.inputs ?? node?.inputs ?? {},
       outputs: entry.outputs ?? node?.outputs ?? {},
       references: entry.references ?? [],
@@ -180,8 +159,8 @@ export default function ModuleLibrary({
     return () => controller.abort();
   }, [load]);
 
-  const history = useMemo(() => projectModuleHistory(project), [project]);
-  const cards = useMemo(() => buildCards(modules, history, types), [modules, history, types]);
+  const current = useMemo(() => currentProjectModules(project), [project]);
+  const cards = useMemo(() => buildCards(modules, current, types), [modules, current, types]);
   const groups = groupByScope(cards, ['builtin', 'project'], moduleScopeLabel);
   const missing = project.missing.filter((item) => item.kind === 'module');
 
@@ -229,7 +208,7 @@ export default function ModuleLibrary({
         <div>
           <h1>模块库</h1>
           <p>
-            内置模块与工程专属模块。工程模块可从空白创建或复制，并编辑公开图与版本；内置特殊模块只读，仅能在工作流节点中配置。
+            内置模块与工程专属模块。工程模块可从空白创建或复制，并编辑公开图与当前定义；内置特殊模块只读，仅能在工作流节点中配置。
           </p>
         </div>
         <div className="lib-head-actions">
@@ -325,7 +304,6 @@ export default function ModuleLibrary({
                         <div className="lib-row-title">
                           <strong>{card.name}</strong>
                           <span className="proj-badge">{moduleScopeLabel(card.scope)}</span>
-                          {card.version != null && <span className="proj-badge">v{card.version}</span>}
                           {card.builtIn ? (
                             <span className="proj-badge">仅可配置</span>
                           ) : (
@@ -337,15 +315,6 @@ export default function ModuleLibrary({
                       </header>
                       {card.description && <p className="lib-hint">{card.description}</p>}
                       <dl className="lib-agent-meta">
-                        <div>
-                          <dt>版本</dt>
-                          <dd>
-                            {card.version != null ? `当前 v${card.version}` : '未知版本'}
-                            {card.versions.length > 1
-                              ? ` · 可用 ${card.versions.map((version) => 'v' + version).join('、')}`
-                              : ''}
-                          </dd>
-                        </div>
                         <div>
                           <dt>输入</dt>
                           <dd>{portText(card.inputs)}</dd>
@@ -362,7 +331,7 @@ export default function ModuleLibrary({
                       {!card.callable && !card.builtIn && (
                         <p className="proj-hint">
                           {card.resource
-                            ? '这个模块缺少包含入口与出口的有效图，暂不可调用；可点击“编辑”修复图后保存新版本。'
+                            ? '这个模块缺少包含入口与出口的有效图，暂不可调用；可点击“编辑”修复图后保存当前定义。'
                             : '缺少模块资源信息，请刷新模块库后重试。'}
                         </p>
                       )}
@@ -385,7 +354,7 @@ export default function ModuleLibrary({
                               className="proj-btn primary"
                               disabled={!card.resource || !catalog || !types}
                               title={
-                                !card.resource ? '缺少模块资源，请刷新后重试' : '编辑模块图并保存新版本'
+                                !card.resource ? '缺少模块资源，请刷新后重试' : '编辑模块图并保存当前定义'
                               }
                               onClick={(event) =>
                                 open(event, {

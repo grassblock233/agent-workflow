@@ -158,7 +158,7 @@ function PreviewForDraft({ projectId, value }: { projectId: string; value: Promp
           )}
           {(preview.catalogRevision !== undefined || preview.estimatedInput !== undefined) && (
             <p className="lib-hint">
-              目录版本 {preview.catalogRevision || '未提供'} · 首轮输入估算 {preview.estimatedInput ?? '未知'} Token
+              目录修订 {preview.catalogRevision || '未提供'} · 首轮输入估算 {preview.estimatedInput ?? '未知'} Token
             </p>
           )}
           <section aria-label="首轮工具">

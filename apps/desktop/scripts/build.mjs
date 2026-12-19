@@ -29,7 +29,7 @@ export const RESOURCES_DIR = join(BUILD_DIR, 'resources');
 export const APP_IDENTITY = {
   productName: '织序 Weave',
   packageName: 'weave-desktop',
-  executableName: process.platform === 'win32' ? 'weave-desktop.exe' : 'weave-desktop',
+  executableName: 'weave-desktop',
   desktopName: 'com.weave.app',
   appId: 'com.weave.app',
 };
@@ -37,6 +37,7 @@ export const APP_IDENTITY = {
 const APP_VERSION = JSON.parse(readFileSync(join(APP_DIR, 'package.json'), 'utf8')).version;
 const ALLOWED_RESOURCE_PATTERNS = [
   /^host\/(host\.mjs|001\.sql|worker\.mjs)$/,
+  /^host\/node_modules\/node-pty\/(?:package\.json|LICENSE|lib\/(?:[A-Za-z0-9._-]+\/)*[A-Za-z0-9._-]+\.js|build\/Release\/[A-Za-z0-9._-]+)$/,
   /^web\/[A-Za-z0-9._@/-]+$/,
   /^templates\/(agents|projects|workflows)\/[A-Za-z0-9._@/-]+\.json$/,
   /^pages\/(loading\.html|fault\.html|index\.html|fault\.js|chrome\.js|pages\.css)$/,
@@ -44,25 +45,26 @@ const ALLOWED_RESOURCE_PATTERNS = [
   /^licenses\/[A-Za-z0-9._-]+$/,
 ];
 const FORBIDDEN_PATH =
-  /(^|\/)(\.env(\.|$)|\.git($|\/)|node_modules($|\/)|tests?($|\/)|data($|\/)|logs($|\/)|\.desktop-build($|\/)|\.desktop-dev($|\/))|\.map$/i;
-const NOTICE_PREFIXES = ['licenses/', 'web/', 'pages/', 'templates/'];
+  /(^|\/)(\.env(\.|$)|\.git($|\/)|\.desktop-build($|\/)|\.desktop-dev($|\/)|node_modules($|\/)|tests?($|\/)|data($|\/)|logs($|\/))|\.map$/i;
+const NODE_PTY_PATH =
+  /^host\/node_modules\/node-pty\/(?:package\.json|LICENSE|lib\/(?:[A-Za-z0-9._-]+\/)*[A-Za-z0-9._-]+\.js|build\/Release\/[A-Za-z0-9._-]+)$/;
+const forbiddenResource = (path) => FORBIDDEN_PATH.test(path) && !NODE_PTY_PATH.test(path);
+const NOTICE_PREFIXES = ['licenses/', 'web/', 'pages/', 'templates/', 'host/node_modules/node-pty/'];
 
 function sha256(buffer) {
   return createHash('sha256').update(buffer).digest('hex');
 }
 
 export function desktopTarget(platform = process.platform, arch = process.arch, mode = 'pack') {
-  const windows = platform === 'win32';
-  const installer = windows ? 'win' : 'deb';
-  if (arch !== 'x64' || (!windows && platform !== 'linux') || (mode !== 'pack' && mode !== installer)) {
-    throw Error(`不支持在 ${platform} ${arch} 上构建 ${mode}，请使用对应的 Linux 或 Windows x64 主机`);
+  if (platform !== 'linux' || arch !== 'x64' || !['pack', 'deb'].includes(mode)) {
+    throw Error(`不支持在 ${platform} ${arch} 上构建 ${mode}，仅支持 Linux x64 的 pack 和 deb`);
   }
   return {
     platform,
-    arch: windows ? 'x64' : 'amd64',
-    unpacked: windows ? 'win-unpacked' : 'linux-unpacked',
-    selector: windows ? '--win' : '--linux',
-    suffix: windows ? '_x64.exe' : '_amd64.deb',
+    arch: 'amd64',
+    unpacked: 'linux-unpacked',
+    selector: '--linux',
+    suffix: '_amd64.deb',
   };
 }
 
@@ -138,6 +140,47 @@ function copyTemplates() {
     throw Error('模板资源不完整');
   }
   return copied.sort();
+}
+
+function copyNodePty() {
+  const source = join(REPO_ROOT, 'node_modules', 'node-pty');
+  const target = join(RESOURCES_DIR, 'host', 'node_modules', 'node-pty');
+  if (!existsSync(source)) throw Error('缺少 node-pty 依赖，请先执行 npm ci');
+  const copied = [];
+  const copy = (rel) => {
+    const from = join(source, ...rel.split('/'));
+    const to = join(target, ...rel.split('/'));
+    if (!existsSync(from)) return;
+    mkdirSync(dirname(to), { recursive: true });
+    copyFileSync(from, to);
+    copied.push(rel);
+  };
+  copy('package.json');
+  copy('LICENSE');
+  const walk = (dir, rel) => {
+    for (const entry of readdirSync(join(source, ...dir.split('/')), { withFileTypes: true })) {
+      const next = [...dir.split('/'), entry.name];
+      const relPath = next.join('/');
+      if (entry.isDirectory()) {
+        if (entry.name === 'tests' || entry.name.startsWith('.')) continue;
+        walk(relPath, relPath);
+        continue;
+      }
+      if (!entry.isFile() || !/\.js$/.test(entry.name) || /\.test\.js$/.test(entry.name)) continue;
+      copy(relPath);
+    }
+  };
+  walk('lib', 'lib');
+  const release = join(source, 'build', 'Release');
+  if (existsSync(release)) {
+    for (const entry of readdirSync(release, { withFileTypes: true })) {
+      if (!entry.isFile() || entry.name.startsWith('.') || /\.(?:map|mk|Makefile)$/.test(entry.name)) continue;
+      copy('build/Release/' + entry.name);
+    }
+  }
+  if (!copied.some((entry) => entry.startsWith('build/Release/') || entry.startsWith('prebuilds/')))
+    throw Error('node-pty 缺少目标平台的原生模块，请在本机重新安装依赖');
+  return copied;
 }
 
 function copyWeb() {
@@ -220,7 +263,7 @@ function bundledPackageNames(metafiles) {
   return [...names].sort();
 }
 
-function writeLicenses(metafiles) {
+function writeLicenses(metafiles, extras = []) {
   const target = join(RESOURCES_DIR, 'licenses');
   mkdirSync(target, { recursive: true });
   const electronDir = join(REPO_ROOT, 'node_modules', 'electron');
@@ -239,7 +282,7 @@ function writeLicenses(metafiles) {
     }
   }
   const electronVersion = readElectronVersion();
-  const names = bundledPackageNames(metafiles);
+  const names = [...new Set([...bundledPackageNames(metafiles), ...extras])].sort();
   const rows = [`| electron | ${electronVersion} | MIT |`];
   const texts = [
     '# 织序 Weave 桌面版第三方组件声明',
@@ -329,9 +372,7 @@ function assertNoBuildTools(result, label) {
 }
 
 function scanForPrivatePaths() {
-  const needles = [REPO_ROOT, homedir()].filter((value) => value.length > 1)
-    .flatMap((path) => process.platform === 'win32'
-      ? [path, path.replaceAll('\\', '/'), path.replaceAll('\\', '\\\\')] : [path]);
+  const needles = [REPO_ROOT, homedir()].filter((value) => value.length > 1);
   const textExtensions = /\.(?:m?js|cjs|json|html|css|sql|txt)$/;
   for (const rel of walkFiles(RESOURCES_DIR)) {
     if (rel === 'manifest.json') continue;
@@ -345,7 +386,6 @@ function scanForPrivatePaths() {
 }
 
 function normalizePermissions() {
-  if (process.platform === 'win32') return;
   const walk = (dir) => {
     chmodSync(dir, 0o755);
     for (const entry of readdirSync(dir, { withFileTypes: true })) {
@@ -360,7 +400,7 @@ function normalizePermissions() {
 function buildManifest(metafiles) {
   const files = walkFiles(RESOURCES_DIR).filter((file) => file !== 'manifest.json');
   for (const rel of files) {
-    if (FORBIDDEN_PATH.test(rel)) throw Error('资源包含禁止打包的路径：' + rel);
+    if (forbiddenResource(rel)) throw Error('资源包含禁止打包的路径：' + rel);
     if (!ALLOWED_RESOURCE_PATTERNS.some((pattern) => pattern.test(rel))) {
       throw Error('资源不在允许清单内：' + rel);
     }
@@ -453,7 +493,7 @@ export function verifyStage(stageDir = BUILD_DIR) {
     }
     if (listed.has(entry.path)) throw Error('资源清单包含重复路径：' + entry.path);
     listed.add(entry.path);
-    if (FORBIDDEN_PATH.test(entry.path)) throw Error('资源清单包含禁止路径：' + entry.path);
+    if (forbiddenResource(entry.path)) throw Error('资源清单包含禁止路径：' + entry.path);
     const full = join(resources, ...entry.path.split('/'));
     if (!existsSync(full)) throw Error('资源清单条目不存在：' + entry.path);
     const stat = lstatSync(full);
@@ -475,7 +515,7 @@ export async function buildDesktop(options = {}) {
   const electronVersion = readElectronVersion();
   desktopTarget();
   ensureElectronBinary();
-  // 直接执行 JS 入口，在 Windows 上无需通过 shell 运行 .cmd 包装器。
+
   if (check) run(process.execPath, [join(REPO_ROOT, 'node_modules/typescript/bin/tsc'), '--noEmit']);
   if (web) run(process.execPath, [join(REPO_ROOT, 'node_modules/vite/bin/vite.js'), 'build']);
   else if (!existsSync(join(REPO_ROOT, 'dist', 'index.html')))
@@ -576,15 +616,19 @@ export async function buildDesktop(options = {}) {
     join(RESOURCES_DIR, 'host', '001.sql'),
   );
   const templateFiles = copyTemplates();
+  const ptyFiles = copyNodePty();
   const webFiles = copyWeb();
   const pageFiles = copyPages();
   const iconFiles = copyIcons();
-  const licenses = writeLicenses([
-    mainResult.metafile,
-    preloadResult.metafile,
-    hostResult.metafile,
-    workerResult.metafile,
-  ]);
+  const licenses = writeLicenses(
+    [
+      mainResult.metafile,
+      preloadResult.metafile,
+      hostResult.metafile,
+      workerResult.metafile,
+    ],
+    ['node-pty'],
+  );
 
   const stagePackage = {
     name: APP_IDENTITY.packageName,

@@ -1,147 +1,65 @@
-# 测试策略与验收场景
+# 测试策略
 
-本文按[架构边界](architecture.md)列出可复用的验收条件。各项实际覆盖范围、运行环境和结果见[测试记录](../../tests/README.md)。默认测试使用临时工作区与固定模型响应。[真实供应商测试](../../tests/live/README.md)单独启用，可能产生费用。
+本文说明测试分层、运行入口与覆盖边界。可重复的跨模块行为契约由[工作台验收场景](acceptance.md)维护，实测环境与结果记录在[测试记录](../../tests/README.md)，浏览器场景说明见[浏览器回归](../../tests/e2e/README.md)。
 
-## 1. 测试分层
+## 1. 分层与入口
 
-从仓库根目录执行 `npm test` 运行包内、应用和跨包测试。浏览器测试先执行 `npm run build`，再执行 `npm run test:e2e`。桌面测试可用 `npm run test:desktop` 执行；按目标运行 `desktop:build`、`desktop:pack`、Linux 的 `desktop:deb` 或 Windows 的 `desktop:win` 后再检查相应产物，产物缺失时跳过并说明原因。桌面测试也包含在 `npm test` 的 `apps/*/tests/*.test.ts` 中。浏览器条件与覆盖范围见[浏览器回归](../../tests/e2e/README.md)。
-
-Windows 用例检查 NSIS 配置、安装程序 PE 文件头、SHA-256、解包程序和资源清单。DEB 用例可独立检查已有安装包及其校验文件。桌面构建暂存目录中存在 Host 文件时，用例还会逐字节比对安装包内的 Host。
-
-| 层 | 位置与输入 | 核心断言 |
+| 层 | 位置 | 依赖与职责 |
 | --- | --- | --- |
-| 单元 | 各包 `tests/`，可控时钟、临时目录、内存存储 | 预算边界、调用分组、补丁匹配、状态机和作用域 |
-| 契约 | `tests/fixtures/`，规范化消息与协议原始样本 | 两协议各自的流式与非流式结果具有一致语义；错误不伪装成成功 |
-| 集成 | `tests/integration/`，模拟模型、临时 SQLite 和 Git 仓库 | 真实存储、调度、交互、工具与恢复路径能组合 |
-| 端到端 | `tests/e2e/`，本地服务与浏览器、临时工作区 | 画布、重连、审批、交付及可追踪性；不靠模板 ID 特判 |
-| 桌面 | `apps/desktop/tests/`，隔离 XDG 根、真实 Host 子进程、假 Host 代理夹具、构建产物与 DEB、NSIS | Windows 用户目录、XDG 路径与配置损坏、控制协议、真实退出摘要与通知意图、Host 写入冻结与幂等停止、Host 握手/超时/断连与 bridge 鉴权、固定来源静态规则、会话/CSRF/SSE/下载代理、Host 换代、日志脱敏轮转、故障页、窗口表/路由/几何、草稿协调、定位核对、托盘检测与关闭隐藏/最小化、通知去重与点击路由、统一退出确认/取消/强制退出、恢复分类与合并、资源清单与打包元数据、Electron 多窗口、标题栏、退出复核与托盘分支 |
+| 包内单元 | `packages/*/tests/` | 不启动浏览器；覆盖纯逻辑、存储、协议、资源、图引擎、能力与终端宿主 |
+| 跨包集成 | `tests/integration/` | 临时工程、临时数据库、本机状态目录与脚本模型，验证真实服务与模块 |
+| 浏览器回归 | `tests/e2e/` | 构建产物上的 Chromium 交互，覆盖布局、键盘、拖动、焦点、终端尺寸与原生进程 |
+| 桌面 | `apps/desktop/tests/` 与 `npm run test:desktop` | Host、代理、窗口、托盘、通知、退出、构建清单与 Electron 用例 |
+| 真实供应商 | `tests/live/` | 需要单独启用并产生费用，不进入常规回归 |
 
-### 1.1 模型协议
+常用命令：
 
-Chat Completions 与 Responses 分别运行流式、非流式四组样本。覆盖同一响应正文与多个工具、交错参数分片、同名调用逆序返回、推理摘要与续传信息、缺失用量、首事件前限流、有效输出后断流、取消及截断。只比较规范化语义，不假设原始协议字段相同。没有完整参数不得派发；重试不能重复执行工具。
-
-## 2. 验收场景
-
-以“保存笔记时去掉标题首尾空格”为共同输入。单个组件可以使用固定夹具。核对自动交接时，任务执行必须使用需求分析发布的设计版本。表内链接指向对应测试入口，具体断言以用例为准。
-
-| 范围 | 输入与观察点 |
-| --- | --- |
-| [单个 Agent](../../tests/integration/agent.test.ts) | 无需 HTTP 和数据库。读取笔记，询问空标题规则，正式回答后写入并运行命令。第二个实例独立结束 |
-| [内存图](../../packages/workflow/tests/graph.test.ts) | 不加载业务模板，两个分支分别检查保存与展示。单支提问时另一支继续，答复后只汇合一次。模板变动不影响旧运行 |
-| [本机服务](../../tests/integration/service.test.ts) | 以 SQLite 保存图。分别在待答、答案提交和外部写入后未登记结果时退出，核对恢复位置和实际执行次数 |
-| [需求分析](../../tests/integration/requirements.test.ts) | 讨论空标题，用户裁决拒绝保存。审查退回后复用原主持人修订，发布可追溯规格。点名后重启不重复计轮 |
-| [群聊](../../tests/integration/group-chat.test.ts) | 预置议题与两种发言规则；轮次上限触发用户裁决后交付公开记录与结论，关闭裁决时直接总结；`round` 规则重启不重复计轮 |
-| [动态执行](../../tests/integration/agent-execution.test.ts) | 成员创建、并行分派与收集；停止恢复与移除忙碌成员；嵌套、跨作用域与越权拒绝；执行预览确认；运行时图编辑失败回滚与另存模块独立运行 |
-| [局部重跑](../../tests/integration/rerun.test.ts) | 从中间节点重跑复用上游、单节点试跑跳过后代；缺失输入/文件、活动运行、部分反馈环与未核对操作给出阻塞原因；新运行关联原运行且原运行不变 |
-| [运行视图](../../packages/client/tests/runLogic.test.ts) · [运行视图渲染](../../packages/client/tests/runView.test.ts) · [底栏](../../packages/client/tests/bottom.test.ts) · [运行历史](../../packages/client/tests/history.test.ts) | 完成运行默认交付并显示输出；trace 按运行/节点/级别过滤与增量分页、节点与边检查器、focus 定位、上下文摘要、底栏跨运行待办与问题、历史工作流筛选、重跑弹窗改选上游节点 |
-| [文件历史交付](../../tests/integration/file-delivery.test.ts) | 按已知工程目录外部清单校验运行文件；无数据库记录的交付运行读取差异、文件、下载、预览并按确认应用 |
-| [整体验收](../../tests/integration/acceptance.test.ts) | 两工程重开隔离；无模型/无 Git 文本流程迁移后重跑；群聊与动态执行模板工程资源；项目级等待重启后回答只消费一次 |
-| [任务执行](../../tests/integration/execution.test.ts) | 并行修改校验和文档，后置测试能看到前置代码。遗漏空格用例时审查退回，修订后只复用有效提交 |
-| [工程交付](../../tests/e2e/business.ts) | 核对 Git 基线和计划审批、差异、下载、隔离预览、取消与确认快进 |
-
-## 3. 等待与恢复的对照实验
-
-```mermaid
-flowchart TD
-    M[模拟模型] --> A[创建 Agent]
-    A --> R[同一步读取 A、询问 B、写入 C]
-    R --> P[保存等待检查点，关闭应用]
-    P --> U[恢复并正式回答 B]
-    U --> W[按原参数与授权完成 C]
-    W --> S[下一步执行测试并记录真实结果]
-    S --> F[末步正文和唯一工具 finish_task]
-    F --> O[发布端口结果并核对轨迹]
+```sh
+npm test          # 包内、跨包与桌面单元测试
+npm run check     # TypeScript 类型检查
+npm run build     # 类型检查与 Web 构建
+npm run verify-notes
+npm run test:e2e  # 需要先构建；首次运行前安装 Chromium
 ```
 
-对照未重启基线验证：A 只执行一次，B 只正式消费一次，C 的参数、调用 ID 和审批规则不变；一条响应只分配一次字符预算；恢复不增加业务步骤。另跑无 `finish_task` 的自然结束路径、混合完成调用返回错误的路径和中途触发压缩的路径。第二个实例不能读到第一个实例私有历史。
+## 2. 单元与包内覆盖
 
-## 4. 故障注入与负例
-
-| 注入点 | 必须观察到 | 禁止行为 |
+| 主题 | 入口 | 核对内容 |
 | --- | --- | --- |
-| 写文件后、结果落库前中断 | 只有执行意图，恢复核对实际效果 | 缺记录即重写 |
-| 工具抛错且其他并行调用成功 | 按 ID 同时保留成功与错误 | 异常吞掉整批或自动重放 |
-| 两窗口提交、回答保存后崩溃 | 一个正式答案、一个继续位置 | 覆盖答案、重复提问 |
-| 流式有效输出后断开 | 未完成片段、可显式重新请求 | 执行半截调用、静默续发 |
-| 总结中断、切换事务前后退出 | 恢复旧版或完整新版，已提交注入只出现一次 | 将半份候选当摘要 |
-| 达到步骤上限或请求暂停 | 已生成工具继续按相应安全点规则处理 | 把等待当成功，跳过未完成项 |
-| 动态计划成环、没有正式输出 | 定位任务或 `MISSING_REQUIRED_OUTPUT` | 启动未获批准的任务 |
-| 合并冲突、候选发生变化 | 保留工作树，重新验证受审版本 | 自动覆盖用户分支 |
-| 磁盘不足、导出遇到同名外部编辑 | 明确失败位置或覆盖请求，已提交数据仍可查 | 假报落盘成功、修改用户文件 |
+| 资源存储 | [DAO](../../packages/dao/tests/database.test.ts) · [项目文件](../../packages/projects/tests/project-files.test.ts) · [工程管理](../../packages/projects/tests/projects.test.ts) | 每个身份只保留当前正文与内部并发校验；旧格式不被改写；模板只影响新建工程；锁与迁移 |
+| 模板加载 | [模板测试](../../packages/projects/tests/project-templates.test.ts) | 共用角色/工作流引用、模板内容隔离与非法条目跳过 |
+| 图引擎 | [图](../../packages/workflow/tests/graph.test.ts) · [基础节点](../../packages/workflow/tests/base-nodes.test.ts) · [输入](../../packages/workflow/tests/inputs.test.ts) · [记忆](../../packages/workflow/tests/memory.test.ts) | 依赖、并发、等待、子图、反馈、取消、检查点失败与输入校验 |
+| 运行时 | [Agent 辅助](../../packages/runtime/tests/agent-helpers.test.ts) · [基础节点](../../packages/runtime/tests/base-nodes.test.ts) · [记忆池](../../packages/runtime/tests/memory.test.ts) | 处理器注册、Agent 调用、成员与记忆池、图编辑、模型不可用时暂停 |
+| 业务模块 | [模块阶段](../../packages/workflow-modules/tests/stages.test.ts) · [模板检查](../../packages/workflow-modules/tests/reports.test.ts) · [规格读取](../../packages/workflow-modules/tests/spec-reader.test.ts) | 设计与编排真实子帧、阶段输入输出、验证证据与规格读取 |
+| 能力库 | [技能](../../packages/skill/tests/skill.test.ts) · [文件系统](../../packages/skill-filesystem/tests/filesystem.test.ts) · [MCP](../../packages/mcp-client/tests/mcp-client.test.ts) · [MCP 管理](../../packages/mcp-manager/tests/manager.test.ts) | 目录扫描、摘要、绑定、工具目录、配置写入校验与清理 |
+| 终端宿主 | [终端管理](../../packages/terminal/tests/manager.test.ts) · [宿主实现](../../packages/terminal/tests/host.test.ts) | 会话归属、输入顺序、输出回滚与分片、缺口、尺寸、关闭清理；真实 PTY 与无 PTY 时的受限降级 |
+| 客户端逻辑 | `packages/client/tests/` | 运行绑定与阶段判定、节点状态、问题队列与草稿、快照与导航、能力库引用、设置与桌面外壳 |
+| 桌面主进程 | `apps/desktop/tests/` | 协议、目录、窗口、托盘、通知、退出、构建清单与原生交互 |
 
-## 5. 跨模块回归矩阵
+## 3. 跨包集成场景
 
-同一场景分别跑不中断和指定位置重启两条路径。对比最终状态、版本、调用键、实际外部操作次数及端口发布次数，不要求墙钟时间或网络尝试数相同。
-
-| 范围 | 场景 | 必须观察到 |
+| 主题 | 入口 | 核对内容 |
 | --- | --- | --- |
-| Agent | 首项已完整、次项断流；重复 ID；参数错误但 ID 有效 | 前两种不交付可执行调用，最后一种只标记对应项；并验证真实派发次数 |
-| Agent | 假宿主分别返回批准、正式答案和子调用结果；重复投递 | 批准后执行一次，另两种只结算；无宿主时拒绝必需绑定 |
-| Agent | 两补丁反向列出同组文件；续页时源文件改变；首个匹配超长 | 无互锁，后写重新预检；检测到变化明确报错，长片段可推进 |
-| Agent | 负差量、配对数量相等但 ID 错误、连续超窗、用户明确重发 | 回退完整估算；拒绝非法切点；超窗只在压缩有进展后新发一次；新请求计步 |
-| 图调度 | 空业务目录运行两支并行图，单支提问 | 另一支继续，回答后只汇合一次 |
-| 本机服务 | 写入抛错且影响未知；核对后、后续派发前中断 | 未核对不提交后项，已核对不重做前项，终止仍保留未知事实 |
-| 本机服务 | 回答提交后通知丢失；恢复时展示器不兼容、授权撤销、来源运行删除 | 无浏览器也能推进；不兼容和撤权分别报错，跨运行版本仍可追溯 |
-| 本机服务 | 单计算名额下子调用完成后重启两次；两个子图同时各展开 8 项 | 子调用与结算各一次；共享根预算；四个全等待运行不阻塞第五个 |
-| 本机服务 | 两支一败一成交换顺序，另测互斥分支、迟到结果和重启 | 失败时不启动汇合，未选路径跳过，成功时下游只启动一次 |
-| 需求分析 | 空白发言、末轮恰好收敛、裁决后重启、规格提交后调用失败 | 空白不计轮；收敛零提问，否则一次裁决；失败无端口发布 |
-| 任务执行 | 旧版迟到批准、手动恢复、进程未清理；菱形依赖与冲突 | 旧版不派发，未释放路径不交接，共同祖先只整合一次，冲突后继不启动 |
-| 任务执行 | 旧 SHA 证据、漏验条件、通过后追加问题、提交后取消 | 不能以旧证据或缺失条件通过，问题集封闭，取消不交付 |
-| 群聊 | 预置议题、`host`/`round` 规则、末轮裁决开关、轮内重启 | 预置议题只创建一次；`round` 整轮计轮且恢复不重复发言；裁决只消费一次并写入结论；关闭裁决时无交互 |
-| 动态执行 | 成员上限、模板/模型/写入越权、嵌套深度、跨作用域移除、自我移除、忙碌成员移除、停止恢复 | 各错误码明确；已完成成员不重复创建；忙碌成员先停止、取消挂起交互、唤醒等待者并保留历史 |
-| 动态执行 | 图编辑追加节点、非法环、追加模块或写入 Agent、整图校验失败 | 合法编辑生效且已完成节点不重放；非法编辑整次失败并保留原图；另存模块不修改原工作流且可独立运行 |
-| 运行视图 | 运行 A 时编辑 B 并出现审批；暂停时提交回答后继续；断线后刷新并动态扩图 | 底栏收起只显示展开按钮，展开后可在待处理页查看数量并定位节点；回答只消费一次；恢复后快照与日志状态一致，能按节点与级别定位调用 |
-| 局部重跑 | 中间节点重跑、单节点试跑、缺失输入/文件、授权变化、未知写入、部分反馈环 | 复用上游且已完成节点不重放；阻塞项有明确原因且不创建新运行；补充输入或核对后可启动；新运行关联原运行，原运行不变 |
-| 整体验收 | 新数据目录创建两个工程并重开；无 Git/无模型完成文本流程并迁移；模板工程与临时 Git 仓库隔离预览；模拟中断后重开 | 工程专属资源与运行历史互不可见；迁移后在新目录可继续运行；确认前当前分支不变、历史运行交付可读；无重复外部操作 |
-| 工作台 | 补读时产生新事件、慢客户端、合成敏感标记跨块、旧导出重试 | 持久事件无缺口，瞬时缺口有提示，已知敏感标记不泄露，标准文件不回退 |
-| 工作台 | 清空页面内存后只查询快照和公开资源 | 能区分待核对、重发、修订、冻结及已替换状态，并只提供合法操作 |
+| 资源与运行 | [工作台契约](../../tests/integration/workbench-contract.test.ts) · [工程](../../tests/integration/projects.test.ts) · [资源库](../../tests/integration/library.test.ts) | 单份定义、拒绝旧版本参数、重复启动返回原运行、归档释放、只读历史与保存为模块限制 |
+| 终止、恢复与暂停 | [能力边界](../../tests/integration/capability-boundaries.test.ts) · [恢复与通知](../../tests/integration/notifications.test.ts) · [停机](../../tests/integration/shutdown.test.ts) | 系统暂停自动恢复、终止优先、通知去重、检查点失败与恢复 |
+| 真实子图 | [模块子图](../../tests/integration/module-subgraphs.test.ts) · [规划](../../tests/integration/planner.test.ts) · [需求](../../tests/integration/requirements.test.ts) | 设计校验与编写、正式提交、计划问题、重启复用、失败路径与内部阶段不可导入 |
+| 运行流程 | [基础流程](../../tests/integration/base-flow.test.ts) · [执行](../../tests/integration/execution.test.ts) · [Agent](../../tests/integration/agent-run.test.ts) · [记忆池](../../tests/integration/memory-pools.test.ts) | 并行、等待、重试、上下文、命名输出与帧内记忆隔离 |
+| 调用与模块 | [调用](../../tests/integration/calls.test.ts) | 模块与工作流调用的当前定义、端口变化、递归路径与子流程等待 |
+| 交付与 Git | [Git](../../tests/integration/git.test.ts) · [交付](../../tests/integration/file-delivery.test.ts) · [文档](../../tests/integration/documents.test.ts) | 基线、工作树、受审文件、差异、下载、导出冲突与快进保护 |
+| 终端会话 | [终端管理](../../packages/terminal/tests/manager.test.ts) · [HTTP 终端](../../packages/http/tests/terminal.test.ts) | 会话生命周期与归属、输入顺序与重复序号、事件流补读/缺口与长连接、关闭工程清理、跨工程隔离、重启后不恢复 |
+| Git 清单 | [工作区](../../tests/integration/workspace.test.ts) | 工程根与子目录 Git 范围、重命名跨界、特殊路径、空/无仓库与只读 HTTP 路由 |
+| 能力库 | [能力库](../../tests/integration/capabilities.test.ts) · [能力边界](../../tests/integration/capability-boundaries.test.ts) | 技能与 MCP 绑定、预检、审批、撤权、未知结果核对与引用计数 |
+| 整体验收 | [验收流程](../../tests/integration/acceptance.test.ts) | 两工程隔离、无模型文本流程、模板工程资源与项目级等待只消费一次 |
 
-### 5.1 工作台与运行服务
+## 4. 浏览器与桌面核对
 
-| 场景 | 核对内容 |
-| --- | --- |
-| 默认资源升级与角色绑定 | 未修改的初始模型发布新版本，旧运行版本可查，自定义上限不被覆盖，各角色默认请求传入 65,536 Token |
-| 连续超窗 | 自动强制压缩最多一次，随后等待用户。调低输出额度后检查新输入预算和已执行工具次数 |
-| 并行 Shell 与重启 | 关闭弹窗、刷新、同时回答、运行免审批、撤回和工作区禁止不改变旧命令的独立授权 |
-| 首次提交与快进 | 暂存变化拒绝旧确认。分支移动、未跟踪文件和分叉均阻止应用，原文件保留 |
-| 工作树回收后 | 文件与差异来自受审 SHA，HTML 预览不执行脚本，无法通过脚本调用本机服务 |
+浏览器回归按欢迎页、统一工作台、资源与设置、Agent 角色、工程交付与能力库组织，覆盖真实构建产物上的界面交互；统一画布、侧卡四页签、底部面板、问题卡分页与队列、只读快照、Git 清单、终端与多标签的浏览器场景归工作台套件维护，具体套件与运行边界见[浏览器回归](../../tests/e2e/README.md)。桌面测试另核对 Host 子进程、桥接认证、窗口路由、托盘与通知、退出确认、终端会话清理与打包资源清单。
 
-## 6. 架构边界回归
+场景编号与操作步骤以[工作台验收场景](acceptance.md)为准：资源 R、画布与恢复 C、模块 M、提问与历史 Q/H、终端与客户端 T/G/U。某次执行结论只写入[测试记录](../../tests/README.md)，不写回契约。
 
-- [基线恢复测试](../../tests/integration/baseline-recovery.test.ts)模拟一次回答中的第二次镜像写入失败，核对保留的摘要与快照版本一致，并验证单个监听器抛错后其他订阅和运行续跑仍然有效。
-- [包边界测试](../../tests/integration/package-boundaries.test.ts)解析源码的公开入口、清单依赖与值/类型依赖图，限制跨包使用 `@weave/runtime/host` 的调用方为 Core。[服务集成测试](../../tests/integration/service.test.ts)核对角色编辑器工具分组与服务端默认工具名的一致性。
-- `npm run check` 编译[契约样例](../../packages/contracts/tests/examples.ts)，[运行时测试](../../packages/contracts/tests/contracts.test.ts)检查 Contracts 没有值导出。[Core 契约兼容测试](../../packages/core/tests/contracts.test.ts)核对旧入口、工具目录与提示词预览。
-- [服务工厂测试](../../apps/server/tests/factory.test.ts)核对显式配置、模板与路径、随机回环端口、进程环境隔离、`bridge` 凭证与会话/CSRF 校验、Web 忽略凭证头以及幂等关闭；[Web 入口测试](../../apps/server/tests/web-entry.test.ts)核对环境变量、Vite 挂载与 SIGTERM 关闭。
-- [桌面测试](../../apps/desktop/tests/)覆盖 XDG 路径默认/绝对/相对与私有权限、`desktop.json` 损坏保留、协议版本/generation/requestId/重复 init/非法消息、真实退出摘要与可空未知、通知消息校验、Host 真实子进程握手/超时/意外退出/父进程断连、`inspectQuit`/`prepareStop`/`resume`/`stop` 的真实计数与写入冻结、`bridge` 无凭证拒绝与凭证不经命令行/环境变量/日志、不读取 `.env` 与环境供应商密钥、日志脱敏与 5 MiB×5 轮转、故障页、构建清单敏感文件与模板/Web 资源齐全、DEB 元数据与控制脚本。固定来源协议与代理测试覆盖静态清单允许与越界拒绝、缺失脚本不回退 HTML、会话私有与 CSRF 转发、请求头过滤、请求体类型与大小限制、重定向拦截、SSE 增量与取消、下载头与内容、`HOST_UNAVAILABLE`、Host 换代清会话和凭证不泄漏；真实 Host 集成核对仓库会话、带 CSRF 的工程创建与 SSE `ready`，假 Host 夹具核对精确转发的头与中止上游连接。窗口模型测试覆盖真实路径去重、最近聚焦顺序、路由格式、显示器回退与工作区裁剪、窗口几何存储、随机定位核对与越界拒绝、下载来源/发起方校验、外部链接校验以及草稿查询/保存/放弃/超时/异常响应；客户端桌面测试覆盖导航适配器、菜单定义与键盘辅助、目录选择、后台任务聚合与主题样式。托盘、通知、退出与恢复模块的单测覆盖 StatusNotifier 宿主/指示器归属与超时、无总线/工具缺失、托盘菜单与点击恢复、隐藏后托盘消失、系统通知去重/聚焦抑制/脱敏文案/点击路由/拒绝回落、保存失败、未知摘要、二次确认、重复退出入口、停止等待与强制退出二次确认、故障分类与合并。存在显示会话且已构建产物时，Electron 测试核对 `weave-app://app/` 欢迎页与 localStorage 来源复用、真实 API 代理、CSRF 写入、原生 EventSource、缺失脚本拒绝、Blob 下载与取消结果、Host 意外退出保留页面草稿与换代重试、统一退出风险提示/取消后继续写入/新窗口门禁/确认后收尾、关闭窗口按托盘可用性隐藏或最小化且页面草稿保留，以及原生目录新建工程、标题栏菜单与快捷键、窄窗菜单收纳、双击最大化、主题广播、草稿关闭与重新打开、`Ctrl+O` 取消返回、别名去重、跨工程路由限制、帮助/定位与关于弹窗；显示会话不可用时这些用例明确跳过，纯单元测试仍执行。真实桌面会话中的系统通知点击、托盘宿主消失、强制退出等待与不同桌面环境组合仍需实机验收。共享协议与状态机见[桌面 Host 决策](../../.agents/notes/implemented/architecture/2026-12-19-desktop-host-runtime-and-xdg.md)，构建清单与 DEB 规则见[桌面构建决策](../../.agents/notes/implemented/process/2026-12-19-desktop-build-and-deb.md)，桥接鉴权与通信代理见[桌面通信决策](../../.agents/notes/implemented/architecture/2026-12-19-desktop-transport-bridge.md)，多窗口与导航见[桌面窗口模型](../../.agents/notes/implemented/feature/2026-12-19-desktop-window-model-and-navigation.md)，标题栏与原生交互见[桌面标题栏决策](../../.agents/notes/implemented/feature/2026-12-19-desktop-titlebar-and-native-interactions.md)。
-- 连续退回两次，断言需求主持人的实例 ID 不变、三次调用 ID 不同，审查组每轮独立。审查者看不到需求主持人的私有工具结果。
-- 在退回意见落库和修订开始后分别重启，重复投递同一审查结果。原实例只收到一次意见，计数只增加一次，恢复沿用原修订调用。结束或取消后释放主持人。
-- 移除所有内置模板与业务模块，用自定义图验证保存、执行、等待和恢复。恶意脚本字段、未知模块和活实例引用必须在执行前被拒绝。
-- 相同角色并行处理两个任务，分别记录私有上下文和工作树。跨模块停止、回收他人实例必须失败。模块退出后无遗留进程。
-- 在点名提交后、发言落库后、主持人收到结果后三处分别重启。每次只出现一个发言调用、一份公开正文和一次计轮。
-- 编辑导出的 `task.md` 后继续执行。任务依赖、编码输入和审查依据必须仍来自获批版本。
+## 5. 边界与限制
 
-## 7. 平台与记录
-
-逐平台核对 Linux、macOS、Windows 上的中文与空格路径、BOM、混合换行、超长行续读、路径授权与符号链接、解释器选择、进程树清理、Git 工作树、SQLite 并发写入和浏览器断线。用隔离的临时目录执行实际写入，保存失败的调用序列、错误码与版本，不把凭据带入报告。测试计时用可控时钟；真实进程清理和平台差异必须另有本机验证。
-
-每组场景保留可独立复跑的最小样例。验收报告区分通过、失败、未执行与不适用，未接入真实模型不能写成供应商兼容已通过。
-
-## 8. 工程、资源库与工作台
-
-| 层 | 入口 | 核对内容 |
-| --- | --- | --- |
-| 工程目录 | [工程包测试](../../packages/projects/tests/projects.test.ts) · [工程测试](../../packages/core/tests/projects.test.ts) | 模板复制隔离、真实路径与符号链接、复制件另存为、迁移回滚、只读目标、运行镜像与最近记录 |
-| 交付与文档 | [仓库测试](../../packages/delivery/tests/repositories.test.ts) · [文档导出测试](../../packages/delivery/tests/documents.test.ts) · [执行与交付](../../tests/integration/execution.test.ts) · [文件历史交付](../../tests/integration/file-delivery.test.ts) | 受审提交与基线/审查/工作区核验、文件、差异、ZIP 与预览、确认快进与拒绝不安全应用；规格导入、登记导出、冲突保留/覆盖/复制与重试 |
-| 资源库 | [库测试](../../packages/core/tests/library.test.ts) | 作用域合并与引用归属、复制/发布/冲突、被引用删除与替换、模块列表、缺失依赖修复、连接测试分类与密钥隔离 |
-| 基础流程 | [流程集成](../../tests/integration/base-flow.test.ts) | 输入/模板/结果两次运行、草稿保存与运行前校验、文件附件授权、提问与确认重启后只消费一次 |
-| HTTP 与事件 | [传输测试](../../packages/http/tests/events.test.ts) · [事件源测试](../../packages/core/tests/events.test.ts) · [服务集成](../../tests/integration/service.test.ts) | 订阅先于高水位、补读分页与去重、瞬时缺口与持久溢出、慢连接隔离、重复取消、关闭回调隔离、会话与来源、命令回执重放 |
-| 基础节点 | [节点引擎](../../packages/workflow/tests/base-nodes.test.ts) · [客户端图](../../packages/client/tests/base-graph.test.ts) | 常量与连线优先级、分支跳过、合并不等待跳过分支、反馈上限、禁用节点、端口类型与分支连线规则 |
-| Agent 角色 | [角色引擎](../../packages/agent-node/tests/outputs.test.ts) · [任务拼装](../../packages/runtime/tests/agent-helpers.test.ts) · [工程角色](../../packages/core/tests/agent.test.ts) · [运行集成](../../tests/integration/agent-run.test.ts) · [客户端角色](../../packages/client/tests/agent.test.ts) | 输入/输出声明与校验、端口推导、finish_task 命名输出与缺项、工具范围与撤权、复制/编辑/重开一致性 |
-| 动态系统提示词 | [组装](../../packages/system-prompt/tests/assemble.test.ts) · [模型请求](../../packages/agent-node/tests/prompt.test.ts) | 段顺序、角色原文、工具与指导一致、命名输出、预算估算、工具变化与无工具模型 |
-| 工具库与预览 | [运行集成](../../tests/integration/memory-pools.test.ts) · [浏览器资源库](../../tests/e2e/library.mjs) · [角色编辑器](../../tests/e2e/agent.ts) | 鉴权、静态读取、草稿和节点预览、预览与实际模型请求的系统消息和工具一致 |
-| 技能与 MCP | [能力集成](../../tests/integration/capabilities.test.ts) · [能力边界](../../tests/integration/capability-boundaries.test.ts) · [Skill](../../packages/skill/tests/skill.test.ts) · [文件系统](../../packages/skill-filesystem/tests/filesystem.test.ts) · [Tool Skill](../../packages/tool-skill/tests/tool-skill.test.ts) · [MCP 客户端](../../packages/mcp-client/tests/mcp-client.test.ts) · [MCP 管理器](../../packages/mcp-manager/tests/manager.test.ts) | 来源扫描与冲突、受管写入与摘要冲突、按实例加载与资源预算、MCP 配置/凭据/探测/重连/引用计数、运行级能力快照与授权上限、动态成员/图编辑/生成执行图能力边界、提交后外部调用、审批与撤权、凭据轮换、未知结果进入外部效果核对、迁移清授权、删除引用、运行镜像不复制技能正文或 MCP 原始参数/结果、预检不建立连接、幂等与能力库 HTTP |
-| 画布记忆池 | [图授权](../../packages/workflow/tests/memory.test.ts) · [容量与读取预算](../../packages/runtime/tests/memory.test.ts) · [运行集成](../../tests/integration/memory-pools.test.ts) · [模块实例隔离](../../tests/integration/calls.test.ts) · [工作台空池弹窗](../../tests/e2e/studio.mjs) · [双视口与非空弹窗](../../tests/e2e/agent.ts) | 专用端口、重复与同名冲突、执行隔离、双上限、Unicode 续读、模型实际可见权限、等待重启、历史弹窗、并发写入、回执重放、模块实例和新运行隔离、画布配置弹窗 |
-| 模块与调用 | [调用集成](../../tests/integration/calls.test.ts) · [客户端模块](../../packages/client/tests/module.test.ts) | 工程模块 CRUD/版本/公开端口/固定旧版、call 输出映射与升级断边、A↔B 及经模块/子图的递归路径、模块实例记忆池隔离、子流程等待/取消/结果、模块目录合并及复制节点时的记忆授权 |
-| 浏览器 | [欢迎页](../../tests/e2e/welcome.mjs) · [工作台](../../tests/e2e/studio.mjs) · [资源库](../../tests/e2e/library.mjs) · [Agent 角色库](../../tests/e2e/agent.ts) | 创建/打开、模板、标签拖拽、工作流删除、多标签草稿与视口、侧栏越界收起、节点/连线工具栏、拖线兼容节点、运行表单与历史、模型/角色/模块库、缺失依赖重新检查、工具授权与工程路径、角色复制/编辑与提示词预览、Agent 节点命名输出分别连线 |
-
-工程与工作台用例使用临时目录、临时 SQLite、临时状态目录和固定模型响应；连接测试成功与失败分类由离线 fixture 和本地假 HTTP 服务覆盖，真实供应商测试单独记录。
+- 离线测试使用脚本模型、临时目录与本机进程，不访问真实供应商网络；真实模型行为只在 `tests/live/` 单独验证。
+- 终端的真实 PTY 行为依赖宿主平台：Linux 使用伪终端，缺少 PTY 时使用受限会话并在结果中标记；Windows 与 macOS 的交互程序、窗口尺寸与清理需在对应平台复测。
+- 桌面通知点击、托盘宿主消失、强制退出等待与不同桌面环境组合需实机验证。
+- 浏览器回归不承诺覆盖所有键盘组合、所有窄屏断点与系统减少动态效果设置；对应的键盘与无障碍断言保留在组件测试中。

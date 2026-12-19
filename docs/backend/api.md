@@ -10,12 +10,12 @@
 
 旧版写命令、仓库初始化、首次提交和应用交付要求 `Idempotency-Key`，超时重发时保持原键和载荷。工程路由直接执行操作，不按此键重放回执。启动工程运行后若响应丢失，先刷新运行列表核对结果，重复提交可能创建多次运行。
 
-编辑资源时校验 `expectedVersion`。创建工作流时的 `value` 包含名称、图与可选布局。启动传入 `workflowId`、`workspaceId` 和 `inputs`，可用 `version` 校验当前工作流版本。服务端从当前目录固定本次运行使用的资源。
+编辑资源时校验 `expectedVersion`，它是资源当前内容的内部并发校验值，不是可选择的历史版本。创建工作流时的 `value` 包含名称、图与可选布局。启动传入 `workflowId`、`workspaceId` 和 `inputs`；服务端从当前目录固定本次运行使用的资源。请求携带工作流、角色或模块版本参数时返回 `INVALID_VERSION`，不读取或生成历史定义。
 
 | 操作 | `expectedVersion` 来源 |
 | --- | --- |
-| 编辑资源、授权、初始化仓库 | 对应资源的 `version` |
-| 运行控制、调整 Shell 策略、重新运行、应用交付 | 运行的 `version` |
+| 编辑资源、授权、初始化仓库 | 对应资源的当前 `version` |
+| 运行控制、调整 Shell 策略、应用交付 | 运行的 `version` |
 | 草稿、正式回答、Shell 决定 | 待办的 `revision` |
 | 核对外部效果、处理导出 | 对应操作或导出记录的 `version` |
 
@@ -45,17 +45,21 @@
 
 ## 6. 模板校验与权限
 
-图中的 `template` 可以配合 `version` 引用仍在目录中的角色旧版。省略版本时以启动时目录为准。模块角色通过表单的 `resource` 标识，保存前校验其存在和模型能力，启动时再检查凭据及授权。重复导入运行结果、内部任务阶段或带未声明字段的内置模块会被拒绝。撤权与检查点不兼容分别报告。
+图中的 `template` 引用角色当前定义，不支持指定历史版本。模块角色通过表单的 `resource` 标识，保存前校验其存在和模型能力，启动时再检查凭据及授权。重复导入运行结果、内部任务阶段或带未声明字段的内置模块会被拒绝。撤权与检查点不兼容分别报告。
 
 ## 7. 外部操作核对
 
 依据运行快照中操作的 `canReconcile` 判断是否允许[终态和历史子图补证](../../packages/core/README.md#终态和历史子图补证)。仍在等待核对的活动调用使用交互回答入口。说明与实测结果分别保存。只有重新核验取得可靠结果时才能改变未知状态。
 
-## 8. 运行中断与重新运行
+## 8. 运行中断、系统暂停与终止
 
 `model_interrupted` 待办返回原因代码、角色和请求额度，若存在对应请求还会提供请求标识及已上报用量。第一题选择“重新请求”或“结束调用”。第二题可通过 `text` 指定从 1 到 `details.maxOutput` 的十进制整数。重新请求使用最近完整步骤，新额度只在这次调用内生效。中断前的片段不作为下一次工具输入。
 
-`POST /api/v1/runs/:id/rerun` 为 `actions` 包含 `rerun` 的失败运行创建新运行。原运行必须保留输入，且没有未决清理和未知外部效果。新运行按当前目录解析工作流、工作区和资源，沿用原交接配置并重新校验。已完成的外部操作也可能再次发生。重跑预览的 `changes` 额外列出 `skills`、`mcpTools`（`服务别名/原始工具名`）与 `mcpGrants`；MCP 绑定、目标、工具目录或加载方式变化会把对应工具列入 `mcpTools`；工作区变化时 `changes.workspace` 包含 `skills`、`mcpBindings`、`mcpGrants` 与 `mcpExceptions`。
+必需技能被停用或授权撤销时，运行服务把受影响根运行置为系统暂停，原因写入快照的 `reason`，该运行不再调度新节点。条件恢复后服务按[恢复条件](runs.md#23-谁负责恢复)重新核验并自动恢复原根运行；工作台不提供手动暂停或继续。等待中的其他交互保留，终止请求优先于迟到的恢复通知。终态运行不接受运行控制或恢复请求。
+
+运行控制仅提供终止：`POST /api/v1/runs/:id/cancel` 请求取消当前根运行。响应是受理结果，最终状态从最新快照读取。`POST /projects/:id/runs` 发现同工程与工作流已有未结束根运行时返回该运行，不创建第二个；自动交接的目标工作流正忙时记录交接错误，不替换已有执行。
+
+工程镜像与终态历史记录只读：`GET /projects/:id/runs/:runId` 返回 `live: false` 或终态时，`actions` 不提供运行控制、运行删除、保存为模块或资源写入；对终态运行请求保存为模块返回 `RUN_TERMINAL`，对工程镜像请求删除返回 `RUN_READ_ONLY`。本机运行归档后 `archive.state` 为 `done`；公开镜像写入失败时保留归档所需材料并返回 `archive.state: 'pending'` 与原因，由恢复流程重试。
 
 ## 9. Shell 授权
 
@@ -104,9 +108,9 @@
 
 桌面端“在文件管理器中显示”使用只读查询 `GET /projects/:id/reveal`：`kind=project` 返回工程真实目录；`kind=run` 配合 `runId` 只返回工程 `.weave/runs/` 内存在的运行镜像；`kind=delivery` 配合 `artifactId` 只返回属于该工程且状态为 `written`、`kept`、`copy` 或 `conflict` 的本机文件。越界、缺失或虚拟交付项分别返回 `REVEAL_NOT_LOCAL`、`REVEAL_PATH_NOT_FOUND` 或 `ARTIFACT_NOT_FOUND`，`kind` 与标识非法返回 `INVALID_ARGUMENT`；该路由只供桌面主进程调用，主进程仍会再次核对清单身份、真实路径与文件存在后再交给系统文件管理器，Git 受审文件继续通过下载取得。
 
-资源库接口 `GET /projects/:id/library/agents` 和 `/modules` 合并工程、用户全局与内置资源，返回作用域、版本和引用位置。`import` 把内置/全局角色复制到工程，`publish` 把工程角色发布为全局或追加版本；`id`、名称与版本冲突分别返回 `AGENT_EXISTS`、`NAME_CONFLICT`、`GLOBAL_EXISTS`、`VERSION_CONFLICT` 或 `BUILTIN_READ_ONLY`。删除被引用工程角色返回 `AGENT_REFERENCED`，带 `replacementId` 时重写受影响工作流后再删除。`ProjectInfo.missing` 每次读取重新计算角色、模型、凭据、模块和模型工具能力问题；依赖缺失允许保存为草稿，启动运行前严格校验。
+资源库接口 `GET /projects/:id/library/agents` 和 `/modules` 合并工程、用户全局与内置资源，返回作用域、名称、当前内部修订值 `version` 与引用位置；不提供历史版本列表、可用版本或按号读取。`import` 把内置/全局角色当前定义复制到工程，`publish` 把工程角色发布为全局当前定义；`id`、名称与并发冲突分别返回 `AGENT_EXISTS`、`NAME_CONFLICT`、`GLOBAL_EXISTS`、`VERSION_CONFLICT` 或 `BUILTIN_READ_ONLY`。向已存在的全局目标发布时必须带目标当前 `expectedVersion` 或提供新的 `globalId`，确认后目标变化时重新核对。删除被引用工程角色返回 `AGENT_REFERENCED`，带 `replacementId` 时重写受影响工作流后再删除；多份工作流替换在失败时回滚，不留下半替换结果。`ProjectInfo.missing` 每次读取重新计算角色、模型、凭据、模块和模型工具能力问题；依赖缺失允许保存为草稿，启动运行前严格校验。
 
-`GET /projects/:id/library/agents` 的每个条目还带 `value`，为当前版本的 `AgentDefinition`，供编辑器使用。工程角色定义支持 `inputs`、`outputs`、`agentManage` 和 `graphEdit`；`POST /projects/:id/agents` 与 `PUT /projects/:id/agents/:id` 校验并保存这些字段。Agent 节点端口由角色定义推导，输入/输出的必填、默认值和保留名规则见 [Core Agent 段落](../../packages/core/README.md#agent-定义与节点端口)。
+`GET /projects/:id/library/agents` 的每个条目还带 `value`，为当前定义的 `AgentDefinition`，供编辑器使用。工程角色定义支持 `inputs`、`outputs`、`agentManage` 和 `graphEdit`；`POST /projects/:id/agents` 与 `PUT /projects/:id/agents/:id` 校验并保存这些字段。Agent 节点端口由角色定义推导，输入/输出的必填、默认值和保留名规则见 [Core Agent 段落](../../packages/core/README.md#agent-定义与节点端口)。
 
 成员管理和图编辑的工具列表、作用域及错误码见 [Core 成员管理](../../packages/core/README.md#成员管理动态执行与图编辑)。图编辑的设计取舍见[运行时图编辑决策](../../.agents/notes/implemented/feature/2026-12-17-runtime-graph-editing.md)。
 
@@ -114,39 +118,35 @@
 
 `POST /api/v1/projects/:id/prompt-preview` 接收 `{definition, graph?, nodeId?}`。预览节点时提交节点所在层的图及 ID，服务端校验记忆授权边并按节点覆盖解析模型和工具。响应包含 `{sections, system, environment, tools, warnings}`，基于静态可判定的工具集合，使用现有会话校验与响应脱敏。对当前工程策略禁止或需要确认的工具附加提示。定义包含 `skills` 或 `mcp` 时，响应还返回 `skillCatalog`、`mcpCatalog`、`initialTools`、`catalogRevision` 与 `estimatedInput`；缺失、禁用和未授权的能力写入 `warnings`，`initialTools` 列出首轮会绑定的内置工具和角色能力工具，`estimatedInput` 为系统消息、工具定义和环境材料的近似输入 Token 数。
 
-工程模块接口位于 `/projects/:id/modules`：`GET/POST` 列表与创建，`GET/PUT/DELETE /:moduleId` 读取（可带 `?version=`）、保存新版本与删除；POST body `{value, id?, note?}`，PUT body `{value, expectedVersion, note?}`。新模块必须包含有效入口/出口图，公开端口由 `endpoints` 推导；`value` 只接受 `name`、`description`、`graph`、`layout`。`LibraryModule` 增加 `versions`、`inputs/outputs` 和 `editable`；`ProjectInfo` 通过 `moduleHistory` 提供模块历史。
+工程模块接口位于 `/projects/:id/modules`：`GET/POST` 列表与创建，`GET/PUT/DELETE /:moduleId` 读取、保存替换与删除；POST body `{value, id?, note?}`，PUT body `{value, expectedVersion, note?}`。新模块必须包含有效入口/出口图，公开端口由 `endpoints` 推导；`value` 只接受 `name`、`description`、`graph`、`layout`。`LibraryModule` 提供 `version`、`inputs/outputs` 和 `editable`；`ProjectInfo.modules` 只列当前定义，不提供模块历史。`GET /projects/:id/modules/:moduleId` 与 `/agents/:agentId` 携带 `?version=` 时返回 `INVALID_VERSION`。
 
-`ProjectInfo.workflows` 每个工作流只包含一条记录。`GET /projects/:id/workflows/:workflowId` 和对应的 `/form` 始终读取当前内容，忽略 `?version=`。PUT 使用 `expectedVersion` 校验并发修改，成功后覆盖工作流并递增内部修订号，冲突返回 409。
+`GET /projects/:id/workflows/:workflowId` 和对应的 `/form` 始终读取当前内容；携带 `?version=` 时返回 `INVALID_VERSION`。PUT 使用 `expectedVersion` 校验并发修改，成功后覆盖工作流并递增内部修订号，冲突返回 409。
 
-`POST /projects/:id/runs/:runId/save-module` 把运行中的图另存为工程模块，请求体为 `{name, description?, nodeInvocationId?}`，返回新建的 `Resource<ProjectModule>`。带 `nodeInvocationId` 时定位该节点槽的子帧并保存其当前图（含运行时图编辑结果）；省略时保存根图。保存复用模块创建校验，只新增模块资源，不修改原工作流或模板；节点槽不存在返回 `NODE_INVOCATION_NOT_FOUND`，槽位没有子帧返回 `NO_CHILD_FRAME`。
+`POST /projects/:id/runs/:runId/save-module` 只对本机未结束运行生效，把运行中的图另存为工程模块，请求体为 `{name, description?, nodeInvocationId?}`，返回新建的 `Resource<ProjectModule>`。带 `nodeInvocationId` 时定位该节点槽的子帧并保存其当前图（含运行时图编辑结果）；省略时保存根图。保存复用模块创建校验，只新增模块资源，不修改原工作流或模板；终态或工程镜像运行返回 `RUN_TERMINAL`，节点槽不存在返回 `NODE_INVOCATION_NOT_FOUND`，槽位没有子帧返回 `NO_CHILD_FRAME`。
 
 运行快照的公开帧带可选的 `policy` 与 `edits`：`policy` 是该帧从模块或父帧继承的管理限制，`edits` 是运行时图编辑的记录列表（编辑者、节点槽、前后数量、增删改节点与边）。轨迹包含 `graph.edit` 与 `team.created`、`team.assigned`、`team.running`、`team.waiting`、`team.completed`、`team.stopped`、`team.failed`、`team.removed` 事件。Agent 执行模块的确认交互 `execution_preview` 在 `details` 中提供 `summary`、可选 `taskDocument`、`members`、`agents`、`tools`、`dependencies` 与 `confirmations`；通过普通交互回答提交“批准”或“取消”，见[Agent 执行](../../packages/workflow-modules/docs/agent-execution.md#3-执行前预览与确认)。
 
-运行摘要的 `version` 表示快照版本，`workflowVersion` 表示启动时的工作流版本。运行历史按工作流名称展示，不显示修订号。
+运行摘要的 `version` 表示快照版本。运行历史按工作流名称展示。
 
 运行轨迹接口 `GET /projects/:id/runs/:runId/trace` 支持 `after`、`limit`、`node`（节点槽 ID）、`invocation` 与 `evidence` 查询，返回 `{entries, more, next}`；单页最多 500 条，客户端以 `next` 作为下一页 `after` 增量读取全部记录。实时运行沿用 `/runs/:id/events` 事件流并按 `lastEventSeq` 补读；只存在于 `.weave/runs` 的历史运行没有事件流，只能读取快照与轨迹。
 
 运行快照的 `memoryPools` 数组按 `frameId` 与 `nodeId` 标识池，包含配置、`count`、`chars` 和脱敏后的 `entries`。该信息适用于运行与历史画布，包含未写入的空池。写入回执键属于运行检查点。
 
-局部重跑接口 `POST /projects/:id/runs/:runId/rerun-preview`（body `{slotId, only?, inputs?}`）与 `POST /projects/:id/runs/:runId/rerun`（body 另加 `expectedVersion`）。两者共同规划：`slotId` 定位根帧节点槽，`only` 只试跑目标并跳过后代。预览返回 `reusable`、`reset`、`skipped`、`upstream`、`inputs`、`input`、`issues`、`changes`、`operations` 与 `executable`；阻塞问题包括 `RUN_ACTIVE`、`MISSING_INPUT`、`INVALID_INPUTS`、`MISSING_FILE`、`UNRESOLVED_OPERATION`、`FEEDBACK_PARTIAL_RERUN`、`WORKSPACE_REVOKED` 与 `INVALID_DIRECTORY`，`changes` 与 `operations.repeated` 只作提示。执行成功返回 `Summary & {runId}`，新运行的 `rerunOf` 记录原运行与目标槽，标题和 `rerun.created` 轨迹标明重跑来源；版本不匹配返回 409，存在阻塞问题时以首个问题的 `CODE: message` 失败且不创建运行。完整规则见[局部重跑决策](../../.agents/notes/implemented/feature/2026-12-18-run-node-rerun.md)。
-
-`POST /projects/:id/validate` 支持 body `{graph, mode?, workflowId?}`；带 `workflowId` 且 `mode` 为 `run`（缺省）时遍历工程工作流、工程模块与子图检测调用环，错误为 `WORKFLOW_RECURSION <名称 (id)> -> ...`；`#draft` 模式跳过。工作流保存仍为 draft，启动运行和浏览器“校验”可触发递归检查；`call` 节点按当前工作流解析，忽略旧配置中的 `version`。目标删去已连接的端口时由端口校验报错。校验还返回 `{valid, issues, warnings}` 列出根图 Agent 节点的技能与 MCP 绑定问题；校验只读已缓存目录，不启动服务或建立远端连接，未缓存或过期目录作为问题或警告。`POST /projects/:id/runs` 在创建运行前对必需能力做同样预检，必需能力缺失、禁用、未授权或目标不匹配时返回 400 且不创建运行；显式 `skillSelections` 参与检查。
+`POST /projects/:id/validate` 支持 body `{graph, mode?, workflowId?}`；带 `workflowId` 且 `mode` 为 `run`（缺省）时遍历工程工作流、工程模块与子图检测调用环，错误为 `WORKFLOW_RECURSION <名称 (id)> -> ...`；`#draft` 模式跳过。工作流保存仍为 draft，启动运行和浏览器“校验”可触发递归检查；`call` 节点按当前工作流解析，携带旧版本字段时返回 `INVALID_VERSION`。目标删去已连接的端口时由端口校验报错。校验还返回 `{valid, issues, warnings}` 列出根图 Agent 节点的技能与 MCP 绑定问题；校验只读已缓存目录，不启动服务或建立远端连接，未缓存或过期目录作为问题或警告。`POST /projects/:id/runs` 在创建运行前对必需能力做同样预检，必需能力缺失、禁用、未授权或目标不匹配时返回 400 且不创建运行；显式 `skillSelections` 参与检查。
 
 `POST /api/v1/providers/:id/test` 对指定模型发送一次最小请求。缺少凭据返回 HTTP 200 的 `{ok:false, code:'MISSING_CREDENTIAL', requestSent:false}`；失败码包括 `AUTH_FAILED`、`MODEL_OR_ADDRESS_NOT_FOUND`、`ADDRESS_UNREACHABLE`、`CAPABILITY_MISMATCH` 和 `PROVIDER_ERROR`。响应只包含固定中文说明，不含上游错误正文或凭据。
 
-模板升级使用两个工程路由。`GET /projects/:id/upgrade-preview` 只读比较清单模板版本、当前模板、工程资源与旧模板快照，返回 `projectId`、可选 `templateId`/`templateName`、`fromVersion`/`toVersion`、`outdated`、`state`（`no-template`、`template-missing`、`current`、`upgrade-available`、`unavailable`）、`legacyAvailable`、`canApply`、可选 `reason`/`message`、`resources`、`skipped` 与 `summary`。`resources` 只列模板声明的同名资源，每项包含 `kind`（`agent`/`workflow`）、`id`、`name`、`status`（`current`/`upgradeable`/`custom`）、`currentVersion`、`upgradeableFields`、`customFields` 与 `fields`；字段差异带 `field`、`status`、工程当前值 `before`、当前模板值 `after` 和可选旧模板值 `legacy`。工程已删除的模板资源与模板未声明的工程资源分别以 `missing`、`extra` 写入 `skipped`，不作为新增或删除目标。无模板、模板缺失、已是最新或版本高于当前模板时仍返回 200 和只读状态；已是最新时 `resources` 为空。缺少旧模板快照且工程内容与当前模板不同时返回 `unavailable` 与 `reason:'LEGACY_SNAPSHOT_UNAVAILABLE'`，差异全部按自定义保留。
-
-`POST /projects/:id/upgrade` 接收可选 `{expectedVersion}`，其中 `expectedVersion` 是预览时的清单模板版本（不是工作区版本）。成功返回 `{projectId, applied, noop, fromVersion, toVersion, manifestUpdated, changes, preserved, skipped}`：`changes` 列出新增资源版本（`kind`、`id`、`fromVersion`、`toVersion`、`fields`），`preserved` 列出保留的自定义字段。只为仍等于旧模板值的同名字段写入当前模板值；自定义字段、已删除的模板角色和额外工程资源保持不变。变更的 agent 追加版本历史，变更的 workflow 保留升级前版本；清单同步更新模板版本、名称与 `updatedAt`。`expectedVersion` 与当前清单模板版本不符返回 409 `VERSION_CONFLICT` 和 `currentVersion`；模板不在当前模板目录返回 404 `TEMPLATE_NOT_FOUND`；工程没有模板、模板版本高于可用版本或缺少旧快照且存在无法确认来源的差异返回 400 `TEMPLATE_UPGRADE_UNAVAILABLE`；请求体为数组返回 400 `INVALID_REQUEST`，`expectedVersion` 不是非负整数返回 400 `INVALID_NUMBER`。已是目标版本或没有可应用内容时返回 200 与 `noop:true`，不写资源版本或清单；写入失败回滚已写文件。
+工程终端与 Git 只读清单的路由、请求字段与宿主职责见[工程接入与接口边界](../development/integration.md#3-终端会话接口)与[工程接入与接口边界](../development/integration.md#4-git-文件清单)。终端事件流不属于运行事件流，游标与重连规则独立；Git 清单不初始化仓库、不提交、不返回文件正文。
 
 ## 13. 能力库、技能与 MCP
 
 能力库接口沿用[身份与版本](#1-身份与版本)、会话、CSRF、`no-store`、4 MiB JSON 请求限制和响应脱敏。Skill 配置使用 `version`/`expectedVersion`，技能正文使用 `digest`/`expectedDigest`，目录使用 `revision`。`skillKey` 是服务端对 `source` 与 `id` 的不透明 URL 安全编码，仅用于寻址；服务端仍校验工程归属、来源和写入能力。
 
-Skill 路由位于 `/projects/:id/library/skills`：`GET` 返回 `{revision, complete, items, diagnostics}`，可按 `source` 与 `query` 过滤；`POST /scan` 强制重新扫描；`GET /:skillKey` 返回元数据、正文（不含 frontmatter）、文件清单、摘要和 `writable`；`GET /:skillKey/file?path=` 读取受限文本（`SKILL.md` 返回正文）；`POST` 新建与 `PUT /:skillKey` 编辑都接收含 frontmatter 的完整 `SKILL.md` 内容并按摘要校验；`POST /import-preview` 与 `/import` 完成导入预览和确认；`GET /:skillKey/references` 返回角色版本、工作流节点和活动运行引用；`DELETE /:skillKey` 需提供 `expectedDigest`，存在角色、工作流节点或活动运行引用时返回 409 `RESOURCE_REFERENCED` 并保留技能。`GET /skill-roots` 返回本机自定义根和版本，`PUT /skill-roots` 用 `expectedVersion` 保存 `alias`、`path` 数组。目录不完整时保留可验证条目并返回诊断；来源缺失、同名冲突、路径越界、内容变化和版本冲突分别以 `SKILL_*` 错误码报告。
+Skill 路由位于 `/projects/:id/library/skills`：`GET` 返回 `{revision, complete, items, diagnostics}`，可按 `source` 与 `query` 过滤；`POST /scan` 强制重新扫描；`GET /:skillKey` 返回元数据、正文（不含 frontmatter）、文件清单、摘要和 `writable`；`GET /:skillKey/file?path=` 读取受限文本（`SKILL.md` 返回正文）；`POST` 新建与 `PUT /:skillKey` 编辑都接收含 frontmatter 的完整 `SKILL.md` 内容并按摘要校验；`POST /import-preview` 与 `/import` 完成导入预览和确认；`GET /:skillKey/references` 按作用域与角色 ID 返回当前角色、按位置返回工作流与模块节点，以及受影响的活动运行引用；`DELETE /:skillKey` 需提供 `expectedDigest`，存在角色、工作流节点或活动运行引用时返回 409 `RESOURCE_REFERENCED` 并保留技能。`GET /skill-roots` 返回本机自定义根和版本，`PUT /skill-roots` 用 `expectedVersion` 保存 `alias`、`path` 数组。目录不完整时保留可验证条目并返回诊断；来源缺失、同名冲突、路径越界、内容变化和版本冲突分别以 `SKILL_*` 错误码报告。
 
 MCP 路由位于 `/mcp/servers`：`GET` 返回配置摘要、状态、目录缓存时间、指纹和修订值，不自动建立连接；`POST` 保存配置并默认停用；`GET/PUT/DELETE /:connectionId` 读取、按版本更新和删除配置。`POST /probe` 接收 `draft` 或 `connectionId`，要求 `confirmed: true`，返回 202 和操作标识；`POST /:connectionId/enable` 同样要求确认，`disable`、`restart`、`refresh` 接受 `expectedVersion` 并返回 202。`GET /mcp/operations/:operationId` 返回 `{operationId, status, result?, error?}`，直至 `completed` 或 `failed`；探测结果包含 `connected`、`listed`、`tools`、`truncated` 和关闭结果。`GET /:connectionId/tools` 只返回最近缓存目录、完整性与过期标志，不隐式重连；`/:connectionId/references` 列出引用该连接的工程与绑定别名；`/:connectionId/diagnostics` 按 `after`/`limit` 截取当前状态中的脱敏诊断，不保存历史诊断流。凭据接口 `GET /mcp/credentials` 只返回引用名、已配置状态和版本，`PUT /mcp/credentials/:ref` 写入密钥，`DELETE` 删除引用；密钥不回显到响应、事件或日志。
 
-工程工作区的扩展字段为 `disabledSkills`、`mcpBindings`、`mcpGrants` 和 `readOnlyMcpExceptions`。服务端按资源标识和版本约束校验这些字段，保存旧客户端省略的字段时保留原值，显式空集合表示撤销。角色 `AgentDefinition` 的 `skills` 与 `mcp` 数组保存来源键、调用模式、工具选择和必需性；旧角色缺省等价于空数组，不会自动获得新权限。`POST /projects/:id/runs` 可额外传 `skillSelections: [{nodeId, source, id}]`，只作用于根图 Agent 节点且不并入 `inputs`；选择结果绑定本次运行，必需的手动技能未选择、目标不是根图 Agent 节点或绑定不存在时启动校验失败。
+工程工作区的扩展字段为 `disabledSkills`、`mcpBindings`、`mcpGrants` 和 `readOnlyMcpExceptions`。服务端按资源标识和当前配置约束校验这些字段，保存旧客户端省略的字段时保留原值，显式空集合表示撤销。角色 `AgentDefinition` 的 `skills` 与 `mcp` 数组保存来源键、调用模式、工具选择和必需性；旧角色缺省等价于空数组，不会自动获得新权限。`POST /projects/:id/runs` 可额外传 `skillSelections: [{nodeId, source, id}]`，只作用于根图 Agent 节点且不并入 `inputs`；选择结果绑定本次运行，必需的手动技能未选择、目标不是根图 Agent 节点或绑定不存在时启动校验失败。
 
 能力库能力路由的写动作（含 `PUT /skill-roots`）接受 `Idempotency-Key`：同一会话、路由与键在成功响应后重放返回原状态码与响应体，同一键配不同载荷返回 409 `IDEMPOTENCY_CONFLICT`；失败响应不缓存。MCP 凭据轮换后，已批准或等待中的调用在执行前发现凭据版本变化会返回 `TARGET_CHANGED` 且不发送业务请求，新请求需要重新核对与授权；管理页的敏感字段禁止字面凭据，配置响应只回显引用或脱敏状态。
 

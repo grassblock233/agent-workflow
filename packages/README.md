@@ -1,14 +1,15 @@
 # Weave 包索引
 
-这里按职责列出 `packages/*` 下的私有 npm 工作区包。点击包名查看公开用法和限制。一次运行如何跨包推进见[架构总览](../docs/README.md#11-架构总览)，修改包时参见[维护约定](AGENTS.md)。
+这里按职责列出 `packages/*` 下的私有 npm 工作区包。点击包名查看公开用法和限制。一次运行如何跨包推进见[架构总览](../docs/README.md#4-架构总览)，修改包时参见[维护约定](AGENTS.md)。
 
 ## 按职责找包
 
 | 职责 | 包与入口 |
 | --- | --- |
 | 共享类型 | [contracts](contracts/README.md) 定义客户端、Core 与拆出包共用的公开请求、响应和视图类型 |
-| 工作台与本机服务 | [client](client/README.md) 展示画布、运行进度与待办，[core](core/README.md) 提供工程 API、绑定资源并启动或恢复运行，[http](http/README.md) 提供 Express 应用、REST 路由与 SSE 传输 |
-| 工程目录与本机状态 | [projects](projects/README.md) 读写 `.weave/` 清单、版本化资源、运行镜像、模板与本机最近列表/凭据 |
+| 工作台与本机服务 | [client](client/README.md) 展示统一画布、侧卡过程、待处理与终端，[core](core/README.md) 提供工程 API、绑定当前资源并启动或恢复运行，[http](http/README.md) 提供 Express 应用、REST 路由、终端事件与 SSE 传输 |
+| 工程目录与本机状态 | [projects](projects/README.md) 读写 `.weave/` 清单、单份当前资源、公开运行镜像、模板与本机最近列表/凭据 |
+| 工程终端 | [terminal](terminal/README.md) 管理按工程与用户会话归属的交互终端、输出回滚游标与进程树清理 |
 | 受审交付与规格导出 | [delivery](delivery/README.md) 核验受审 Git 结果、读取受审文件并登记与导出规格文档 |
 | 图与业务流程 | [workflow](workflow/README.md) 判断依赖、调度节点和子图，[workflow-modules](workflow-modules/README.md) 管理讨论、任务计划、工作树和审查 |
 | 节点执行与宿主 | [runtime](runtime/README.md) 注册并执行节点处理器，提供 Agent 调用宿主、成员、记忆、图编辑与运行投影 |

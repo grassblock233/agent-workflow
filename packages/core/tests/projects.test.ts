@@ -151,7 +151,7 @@ test('模板摘要与模板工程创建：结构、业务文件不变、复制�
   assert.deepEqual(readdirSync(blankDir).sort(), ['.weave', '业务文件.txt']);
   assert.equal(blank.path, blankDir);
   assert.deepEqual(blank.handoffs, []);
-  assert.deepEqual(blank.template, { id: 'blank', name: '空白工程', version: 1 });
+  assert.deepEqual(blank.template, { id: 'blank', name: '空白工程' });
   assert.deepEqual(
     blank.workflows.map((row) => row.id),
     ['main'],
@@ -166,7 +166,7 @@ test('模板摘要与模板工程创建：结构、业务文件不变、复制�
     'workflows',
   ]);
   const blankManifest = JSON.parse(readFileSync(join(blankDir, '.weave/project.json'), 'utf8'));
-  assert.equal(blankManifest.format, 'weave.project/1');
+  assert.equal(blankManifest.format, 'weave.project/2');
   assert.equal(blankManifest.id, blank.id);
   assert.equal(blankManifest.name, '空白工程');
   const main = blank.workflows[0];
@@ -178,10 +178,11 @@ test('模板摘要与模板工程创建：结构、业务文件不变、复制�
     { kind: 'data', from: ['start', 'task'], to: ['end', 'task'] },
   ]);
   const blankResource = JSON.parse(readFileSync(join(blankDir, '.weave/workflows/main.json'), 'utf8'));
-  assert.equal(blankResource.format, 'weave.resource/1');
+  assert.equal(blankResource.format, 'weave.resource/2');
   assert.equal(blankResource.kind, 'workflow');
   assert.equal(blankResource.id, 'main');
-  assert.equal(blankResource.versions.length, 1);
+  assert.equal(blankResource.version, 1);
+  assert.equal('versions' in blankResource, false);
 
   const reqDir = dir('req');
   const req = service.projects.create({
@@ -204,7 +205,6 @@ test('模板摘要与模板工程创建：结构、业务文件不变、复制�
   assert.deepEqual(req.template, {
     id: 'requirement-analysis',
     name: '需求分析',
-    version: 2,
   });
 
   const swDir = dir('sw');
@@ -231,7 +231,7 @@ test('模板摘要与模板工程创建：结构、业务文件不变、复制�
   });
   assert.equal(edited.version, 2);
   assert.equal(service.projects.agent(req.id, 'analyst').id, 'analyst');
-  assert.equal(service.projects.agent(req.id, 'analyst', 1).value.name, '需求主持人');
+  assert.equal(service.projects.agent(req.id, 'analyst').value.name, '改写后的主持');
   assert.equal(
     service.projects.agent(sw.id, 'analyst').value.name,
     '需求主持人',
@@ -338,7 +338,7 @@ test('缺少依赖：模型、凭据、角色按工程目录与本机 catalog �
     true,
   );
 
-  // Missing agent template and a pinned version that only existed in history.
+  // A referenced role resolves to its current definition; old version selectors are rejected.
   const flow = withKey.projects.createWorkflow(customProject.id, {
     id: 'uses-role',
     value: {
@@ -349,7 +349,7 @@ test('缺少依赖：模型、凭据、角色按工程目录与本机 catalog �
           {
             id: 'agent',
             type: 'agent',
-            config: { template: 'reviewer', version: 1 },
+            config: { template: 'reviewer' },
           },
           { id: 'out', type: 'end', config: { inputs: { text: 'String' } } },
         ],
@@ -372,14 +372,35 @@ test('缺少依赖：模型、凭据、角色按工程目录与本机 catalog �
     value: { name: '临时', systemPrompt: '临时指令', tools: ['read_file'], model: 'custom' },
   });
   assert.equal(role.version, 1);
-  const pinned = withKey.projects.createWorkflow(customProject.id, {
-    id: 'pinned-role',
+  assert.throws(
+    () =>
+      withKey.projects.createWorkflow(customProject.id, {
+        id: 'pinned-role',
+        value: {
+          name: '固定版本',
+          graph: {
+            nodes: [
+              { id: 'in', type: 'start', config: { outputs: { task: 'String' } } },
+              { id: 'agent', type: 'agent', config: { template: 'temp', version: 1 } },
+              { id: 'out', type: 'end', config: { inputs: { text: 'String' } } },
+            ],
+            edges: [
+              { kind: 'data', from: ['in', 'task'], to: ['agent', 'task'] },
+              { kind: 'data', from: ['agent', 'text'], to: ['out', 'text'] },
+            ],
+          },
+        },
+      }),
+    /INVALID_VERSION/,
+  );
+  const current = withKey.projects.createWorkflow(customProject.id, {
+    id: 'current-role',
     value: {
-      name: '固定版本',
+      name: '当前角色',
       graph: {
         nodes: [
           { id: 'in', type: 'start', config: { outputs: { task: 'String' } } },
-          { id: 'agent', type: 'agent', config: { template: 'temp', version: 1 } },
+          { id: 'agent', type: 'agent', config: { template: 'temp' } },
           { id: 'out', type: 'end', config: { inputs: { text: 'String' } } },
         ],
         edges: [
@@ -389,7 +410,7 @@ test('缺少依赖：模型、凭据、角色按工程目录与本机 catalog �
       },
     },
   });
-  assert.equal(pinned.version, 1);
+  assert.equal(current.version, 1);
   const updatedRole = withKey.projects.updateAgent(customProject.id, 'temp', {
     value: { ...role.value, name: '临时二' },
     expectedVersion: 1,
@@ -398,10 +419,10 @@ test('缺少依赖：模型、凭据、角色按工程目录与本机 catalog �
   assert.equal(
     withKey.projects.info(customProject.id).missing.some((row) => row.kind === 'agent'),
     false,
-    '固定旧版本仍应可用',
+    '引用按当前定义解析',
   );
-  assert.deepEqual(withKey.projects.agent(customProject.id, 'temp', 1).value.name, '临时');
-  // Removing the role makes the pinned reference miss.
+  assert.equal(withKey.projects.agent(customProject.id, 'temp').value.name, '临时二');
+  // Removing the role makes the reference miss.
   withKey.projects.deleteAgent(customProject.id, 'temp', 2);
   const missing = withKey.projects.info(customProject.id).missing;
   assert.ok(missing.some((row) => row.kind === 'agent' && row.id === 'temp'));
@@ -516,7 +537,7 @@ test('目录被移动后重新打开：更新 workspace、清空旧授权与最�
   assert.match(failure(() => service.projects.open({ path: oldDir })).message, /INVALID_DIRECTORY/);
 });
 
-test('读取旧工作流只取最新内容，连续保存只保留一份定义', (t) => {
+test('单份资源文件：连续保存只保留一份当前定义，旧格式文件被拒绝且原样保留', (t) => {
   const { dir, create } = setup(t);
   const service = create();
   t.after(() => service.close());
@@ -524,21 +545,36 @@ test('读取旧工作流只取最新内容，连续保存只保留一份定义',
   const { id } = service.projects.create({ name: '旧工程', path, templateId: 'blank' });
   const file = join(path, '.weave/workflows/main.json');
   const read = () => JSON.parse(readFileSync(file, 'utf8'));
-  const legacy = read();
-  const first = legacy.versions[0];
-  legacy.versions.push({ ...first, version: 5, value: { ...first.value, name: '当前内容' } });
-  writeFileSync(file, JSON.stringify(legacy));
-  assert.equal(service.projects.workflow(id, 'main').value.name, '当前内容');
-  assert.deepEqual(service.projects.catalog(id).projectWorkflows?.map((r) => r.version), [5]);
-  assert.deepEqual(read(), legacy);
+  const current = read();
+  assert.equal(current.format, 'weave.resource/2');
+  assert.equal(current.version, 1);
+  assert.equal('versions' in current, false);
   for (let i = 1; i <= 10; i++) {
-    const value = { ...first.value, name: '保存' + i };
-    service.projects.updateWorkflow(id, 'main', { value, expectedVersion: 4 + i });
-    const { versions } = read();
-    assert.equal(versions.length, 1);
-    assert.equal(versions[0].version, 5 + i);
-    assert.deepEqual(versions[0].value, value);
+    const value = { ...current.value, name: '保存' + i };
+    service.projects.updateWorkflow(id, 'main', { value, expectedVersion: i });
+    const saved = read();
+    assert.equal(saved.format, 'weave.resource/2');
+    assert.equal(saved.version, 1 + i);
+    assert.equal('versions' in saved, false);
+    assert.deepEqual(saved.value, value);
+    assert.deepEqual(readdirSync(join(path, '.weave/workflows')), ['main.json']);
   }
+  // An old-format sample is reported as unsupported and left untouched, never auto-reset.
+  const legacy = {
+    format: 'weave.resource/1',
+    kind: 'workflow',
+    id: 'main',
+    name: '旧格式',
+    versions: [{ version: 11, value: current.value }],
+  };
+  writeFileSync(file, JSON.stringify(legacy, null, 2));
+  const before = readFileSync(file, 'utf8');
+  assert.match(failure(() => service.projects.workflows(id)).message, /RESOURCE_FORMAT_UNSUPPORTED/);
+  assert.match(
+    failure(() => service.projects.workflow(id, 'main')).message,
+    /RESOURCE_NOT_FOUND|RESOURCE_FORMAT_UNSUPPORTED/,
+  );
+  assert.equal(readFileSync(file, 'utf8'), before);
 });
 
 test('工作流覆盖保存，冲突、非法值和只读错误不破坏已保存内容', async (t) => {
@@ -563,8 +599,10 @@ test('工作流覆盖保存，冲突、非法值和只读错误不破坏已保�
   });
   assert.deepEqual(saved, { id: 'main', version: 2, value: nextValue });
   const file = JSON.parse(readFileSync(join(projectDir, '.weave/workflows/main.json'), 'utf8'));
-  assert.equal(file.versions.length, 1);
-  assert.equal(file.versions[0].note, '第二版');
+  assert.equal(file.format, 'weave.resource/2');
+  assert.equal(file.version, 2);
+  assert.equal('versions' in file, false);
+  assert.equal(file.value.name, '改写主流程');
   assert.equal(service.projects.workflow(info.id, 'main').value.name, '改写主流程');
   const stale = failure(() =>
     service.projects.updateWorkflow(info.id, 'main', { value: nextValue, expectedVersion: 1 }),
@@ -915,7 +953,7 @@ test('运行镜像：提交后写入 .weave/runs、列表合并、仅文件恢�
   const file = join(projectDir, '.weave/runs', first.runId + '.json');
   assert.equal(existsSync(file), true);
   const record = JSON.parse(readFileSync(file, 'utf8'));
-  assert.equal(record.format, 'weave.run/1');
+  assert.equal(record.format, 'weave.run/2');
   assert.equal(record.id, first.runId);
   assert.equal(record.projectId, info.id);
   assert.equal(record.summary.status, 'completed');
@@ -1261,11 +1299,11 @@ test('工程运行表单：input/template/result 无需 start，默认值进入 
   const view = service.snapshot(started.runId);
   assert.equal(view.status, 'completed');
   assert.deepEqual(view.output, { text: '你好，世界！' });
-  assert.deepEqual(service.load(started.runId).startInputs, { name: '世界', tone: '！' });
+  assert.equal('startInputs' in service.load(started.runId), false, '归档后释放私有执行输入');
   const record = service.projects.readRun(info.id, started.runId);
   assert.equal(record?.summary.status, 'completed');
   const saved = JSON.parse(readFileSync(join(projectDir, '.weave/runs', started.runId + '.json'), 'utf8'));
-  assert.deepEqual(saved.snapshot.startInputs, { name: '世界', tone: '！' });
+  assert.equal('startInputs' in saved.snapshot, false, '公开镜像不包含私有执行输入');
   const userNode = saved.snapshot.workflow.graph.nodes.find((node: { id: string }) => node.id === 'user');
   assert.equal(userNode.config.value, '世界', '镜像记录保存注入后的图');
   assert.equal(
@@ -1297,7 +1335,7 @@ test('入口 start 与 input 节点独立或并存：保持旧模板行为并消
   await service.idle();
   assert.equal(service.snapshot(mainRun.runId).status, 'completed');
   assert.deepEqual(service.snapshot(mainRun.runId).output, { task: '旧模板' });
-  assert.deepEqual(service.load(mainRun.runId).startInputs, { task: '旧模板' });
+  assert.equal('startInputs' in service.load(mainRun.runId), false, '归档后释放私有执行输入');
 
   const mixed: Graph = {
     nodes: [
@@ -1329,20 +1367,20 @@ test('入口 start 与 input 节点独立或并存：保持旧模板行为并消
   const view = service.snapshot(run.runId);
   assert.equal(view.status, 'completed');
   assert.deepEqual(view.output, { text: '入口-输入' });
-  assert.deepEqual(service.load(run.runId).startInputs, { name: '入口', 'user.name': '输入' });
+  assert.equal('startInputs' in service.load(run.runId), false, '归档后释放私有执行输入');
   assert.match(
     failure(() => service.startProject(info.id, { workflowId: 'mixed', inputs: { name: '入口' } })).message,
     /MISSING_REQUIRED_INPUT/,
   );
 });
 
-test('工程失败运行按当前工作流与已保存表单值重新准备后重跑', async (t) => {
+test('工程失败运行后按当前工作流启动全新运行，不提供重跑入口', async (t) => {
   const { dir, create } = setup(t);
   const service = create({ client: false });
   t.after(() => service.close());
   const info = service.projects.create({
-    name: '重跑工程',
-    path: dir('rerun-project'),
+    name: '再次运行工程',
+    path: dir('new-run-project'),
     templateId: 'blank',
   });
   const graph: Graph = {
@@ -1361,11 +1399,11 @@ test('工程失败运行按当前工作流与已保存表单值重新准备后�
   await service.idle();
   const failed = service.snapshot(first.runId);
   assert.equal(failed.status, 'failed');
-  assert.ok(failed.actions.includes('rerun'));
-  const rerun = service.rerun(first.runId, failed.version);
-  assert.notEqual(rerun.id, first.runId);
-  assert.equal(rerun.workspaceId, info.id);
+  assert.deepEqual(failed.actions, [], '终态运行不提供控制或重跑动作');
+  const next = service.startProject(info.id, { workflowId: 'failing', inputs: {} });
+  assert.notEqual(next.runId, first.runId);
+  assert.equal(service.snapshot(next.runId).workspaceId, info.id);
   await service.idle();
-  assert.equal(service.snapshot(rerun.runId).status, 'failed');
+  assert.equal(service.snapshot(next.runId).status, 'failed');
   assert.equal(service.projects.runs(info.id).length, 2);
 });

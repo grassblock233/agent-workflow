@@ -84,8 +84,8 @@ export default function ModuleEditorDialog({
           referenced.length
             ? '当前引用：' + referenced.map(referenceLabel).join('；')
             : '当前没有被工作流引用。',
-          '固定旧版本的模块节点与调用仍解析旧版本；使用“跟随最新”或新版本的引用可能需要修复端口与连线。',
-          `保存将创建新版本 v${expectedVersion + 1}。仍要保存吗？`,
+          '保存后模块使用当前定义；引用它的节点可能需要修复端口与连线。',
+          '仍要保存吗？',
         ].join('\n');
         if (!confirm(message)) throw Error('已取消保存，模块图未修改。');
       }
@@ -112,7 +112,7 @@ export default function ModuleEditorDialog({
       const message =
         kind === 'copy'
           ? `已复制模块“${resource.value.name}”。`
-          : `已保存模块“${resource.value.name}”的 v${resource.version}。`;
+          : `已保存模块“${resource.value.name}”的当前定义。`;
       void Promise.resolve(onSaved(message))
         .catch(() => undefined)
         .finally(() => close());
@@ -128,7 +128,7 @@ export default function ModuleEditorDialog({
       <div className="module-editor-shell">
         <header className="proj-dialog-head">
           <h2 id="module-editor-title">编辑模块 · {source.value.name || source.id}</h2>
-          <p>模块图编辑会创建新的模块版本；名称在工具栏中修改，保存后模块库与工作流节点端口会刷新。</p>
+          <p>模块图编辑会更新模块当前定义；名称在工具栏中修改，保存后模块库与工作流节点端口会刷新。</p>
         </header>
         <div className="module-editor-meta">
           <label className="proj-field">

@@ -7,7 +7,7 @@ kind: "package-reference"
 
 ## 概述
 
-`@weave/http` 组装本机回环服务使用的 Express 应用：来源与会话校验、JSON 限制、REST 路由、仓库与工程路由、SSE 编码和连接队列。业务判断、事务、回执、错误分类和数据来源由 [Core](../core/README.md) 提供，本包不导入 DAO、Runtime 或运行状态类型。监听端口、静态页面与进程信号由 [Server](../../apps/server/README.md) 装配。
+`@weave/http` 组装本机回环服务使用的 Express 应用：来源与会话校验、JSON 限制、REST 路由、仓库与工程路由、终端事件与读取、SSE 编码和连接队列。业务判断、事务、回执、错误分类和数据来源由 [Core](../core/README.md) 提供，终端消息类型与错误码来自 [Terminal](../terminal/README.md)，本包不导入 DAO、Runtime 或运行状态类型。监听端口、静态页面与进程信号由 [Server](../../apps/server/README.md) 装配。
 
 ## 目录
 
@@ -36,7 +36,7 @@ try {
 
 `createHttp(service, { auth, credential })` 支持 `web`（默认）与 `bridge`。`bridge` 要求 64 位十六进制凭证，并在来源检查、JSON 解析与 session 之前校验 `BRIDGE_TOKEN_HEADER`（`x-weave-desktop-token`）；缺失或错误的凭证返回 `403` 与 `BRIDGE_AUTH_REQUIRED`，校验通过后仍需正常会话 Cookie 与 CSRF。`web` 模式忽略该头，不会把它当作认证替代。凭证只由桌面主进程经私有 IPC 传给 Host，不进入页面或公开 API；桌面代理与 `HOST_UNAVAILABLE` 约定见[桌面应用](../../apps/desktop/README.md#通信与代理)。
 
-`createHttp(service, { gate })` 还可传入 `HttpRequestGate`，由 Server 工厂绑定 `Service` 的写入冻结状态。门为关闭时，已通过会话校验且不属于只读动作的非安全方法返回 `503` 与 `{code:'HOST_STOPPING'}`；`GET`/`HEAD` 与只读的 `POST /workflows/validate`、`POST /providers/:id/test`、`POST /projects/:id/validate`、`POST /projects/:id/prompt-preview`、`POST /projects/:id/runs/:runId/rerun-preview` 仍可用。门同时登记已进入应用的有限请求（返回请求令牌）并单独标记 `/runs/:id/events` 与 `/projects/:id/capability-events` 事件流长连接，供 Server 在退出准备时只排空已接收的有限请求；停止时由 `Service.close()` 结束事件流。未传入门时（Web 入口与既有调用方）路由行为不变。`HOST_STOPPING_CODE` 由本包导出。
+`createHttp(service, { gate })` 还可传入 `HttpRequestGate`，由 Server 工厂绑定 `Service` 的写入冻结状态。门为关闭时，已通过会话校验且不属于只读动作的非安全方法返回 `503` 与 `{code:'HOST_STOPPING'}`；`GET`/`HEAD` 与只读的 `POST /workflows/validate`、`POST /providers/:id/test`、`POST /projects/:id/validate`、`POST /projects/:id/prompt-preview` 仍可用。门同时登记已进入应用的有限请求（返回请求令牌）并单独标记 `/runs/:id/events`、`/projects/:id/capability-events` 与 `/projects/:id/terminals/:terminalId/events` 事件流长连接，供 Server 在退出准备时只排空已接收的有限请求；停止时由 `Service.close()` 结束事件流与终端会话。未传入门时（Web 入口与既有调用方）路由行为不变。`HOST_STOPPING_CODE` 由本包导出。
 
 ## 本机 API
 
@@ -49,15 +49,16 @@ try {
 | `GET /specs`、`GET /specs/:id`、`POST /specs/import` | 列出设计规格、按版本读取或导入 |
 | `GET /artifacts`、`POST /artifacts/:id/retry` | 查看导出记录、重试或处理冲突 |
 | `GET /directories` | 浏览本机目录。选择目录后另行绑定工作区 |
-| `GET /providers`、`/models`、`/workspaces`、`/agent-templates`、`/workflows` | 列当前目录，追加 ID 和可选 version 查指定版本 |
+| `GET /providers`、`/models`、`/workspaces`、`/agent-templates`、`/workflows` | 列当前目录；追加 ID 读取当前正文，携带 `version` 只核对内部修订值，不再返回历史版本 |
 | `POST /{集合}`、`DELETE /{集合}/:id` | 发布 `{value,id?,expectedVersion?}` 或写入删除标记 |
 | `PUT /providers/:id/credential`、`/workspaces/:id/grants` | 会话凭据和工作区授权，凭据不入库，不回传原值 |
 | `POST /workflows/validate` | 检查 `{graph}` 的嵌套结构、资源引用和端口 |
 | `POST /runs`、`GET /runs`、`GET /runs/:id` | 启动、查询历史和快照 |
-| `DELETE /runs/:id`、`POST /runs/:id/rerun` | 终态删除与失败重开，资格见快照 `actions` |
+| `DELETE /runs/:id` | 已结束的本机运行删除，资格见快照 `actions`；工程镜像只读 |
 | `PUT /runs/:id/shell-policy` | 运行级策略，参数和优先级见 [Shell 授权](../../docs/backend/api.md#9-shell-授权) |
 | `GET /workspaces/:id/git`、`POST /workspaces/:id/git` | 查看基线或确认初始化、首次提交，见[仓库接口](../../docs/backend/api.md#10-仓库和受审文件) |
-| `POST /runs/:id/pause`、`resume`、`cancel` | 返回已受理状态。最终结果以快照为准 |
+| `GET /workspaces/:id/git/changes` | 只读工程目录内的文件级 Git 变更；按工程相对路径裁剪，不要求仓库根目录，不返回文件正文 |
+| `POST /runs/:id/cancel` | 请求终止当前根运行并返回受理状态。最终结果以快照为准；工作台不提供手动暂停或继续，系统暂停由服务按条件恢复 |
 | `GET /runs/:id/graph`、`trace`、`events` | 展开图、调用分页和 SSE。trace 可带 node、after 和 limit |
 | `PUT /interactions/:id/draft`、`POST /interactions/:id/answer` | 普通问答用 answers，Shell 审批用 decision |
 | `GET /runs/:id/operations/:op`、`POST /runs/:id/operations/:op/reconcile` | 查效果和补证。不会重新执行原命令 |
@@ -94,7 +95,7 @@ sequenceDiagram
     C->>W: 请求恢复对应分支
 ```
 
-下面的工作流有一个名为 `task` 的文本输入。示例省略同源会话 Cookie。工作区、图版本和待办标识需替换为实际值。
+下面的工作流有一个名为 `task` 的文本输入。示例省略同源会话 Cookie。工作区与待办标识需替换为实际值。
 
 ```http
 POST /api/v1/runs
@@ -102,7 +103,7 @@ Idempotency-Key: start-17
 X-Weave-CSRF: <session-csrf>
 Content-Type: application/json
 
-{"workflowId":"custom-notes","version":4,"workspaceId":"ws-1","inputs":{"task":"核对标题规则"}}
+{"workflowId":"custom-notes","workspaceId":"ws-1","inputs":{"task":"核对标题规则"}}
 ```
 
 使用返回的 `runId` 读取快照。假设待办 `i-42` 的 `revision` 为 3，问题 `q-1` 提供 `reject-empty` 选项。正式提交时使用新的命令键。
@@ -116,7 +117,7 @@ Content-Type: application/json
 {"expectedVersion":3,"answers":{"q-1":{"selected":["reject-empty"]}}}
 ```
 
-同一回答重试时保持原键与载荷。另一个窗口以旧修订号提交不同回答时，重新读取当前待办。暂停时可以保存回答，解除暂停后才继续执行。其他命令的版本来源见[身份与版本](../../docs/backend/api.md#1-身份与版本)。
+同一回答重试时保持原键与载荷。另一个窗口以旧修订号提交不同回答时，重新读取当前待办。等待回答期间可以保存草稿，系统暂停解除后由服务复核并恢复原调用。其他命令的版本来源见[身份与版本](../../docs/backend/api.md#1-身份与版本)。
 
 ### 事件补读与背压
 
@@ -158,27 +159,26 @@ sequenceDiagram
 | `POST /projects/:id/lease`、`POST /projects/:id/lease/renew` | 为页面或窗口登记编辑会话并返回 `{leaseId, projectId, path, expiresAt}`，以及按 `{leaseId}` 续约；超过 120 秒未续约回收该编辑引用 |
 | `GET /projects/:id`、`PUT /projects/:id`、`POST /projects/:id/close` | 工程信息、名称与默认模型、关闭；`close` 可带 `{leaseId}`，只释放该句柄，未提供句柄时不批量释放未知持有者 |
 | `GET /projects/:id/move-preview`、`POST /projects/:id/move` | 目录迁移预览与执行 |
-| `GET /projects/:id/upgrade-preview`、`POST /projects/:id/upgrade` | 模板升级只读差异与确认应用；`POST` 可带 `{expectedVersion}` 校验清单模板版本，错误码见[接口参考](../../docs/backend/api.md#12-工程资源库与连接测试) |
 | `GET /projects/:id/reveal` | 只读定位查询（桌面主进程）：`kind=project\|run\|delivery`，另带 `runId` 或 `artifactId`，返回 `{kind, path}`，越界/缺失/虚拟交付返回 `REVEAL_NOT_LOCAL`、`REVEAL_PATH_NOT_FOUND` 或 `ARTIFACT_NOT_FOUND` |
 | `GET/POST /projects/:id/workflows`、`GET/PUT/DELETE /projects/:id/workflows/:id` | 当前工作流与布局 |
+| `/projects/:id/terminals` 集合与 `/:terminalId` 子路径 | 工程终端会话列出、创建、事件流、输入、尺寸与关闭；事件流按会话游标补读并报告缺口，属于长连接；关闭与迁移工程的路由先回收所属终端并返回清理结果 |
 | `GET /projects/:id/workflows/:id/form` | 运行表单字段，包含入口端口与公开输入节点 |
 | `POST /projects/:id/prompt-preview` | 预览角色提示词、可用工具、环境和授权提示 |
 | `POST /projects/:id/validate` | 整图校验；保存时由服务端做 draft 校验；传 `workflowId` 且 `mode:'run'` 时检查调用环 |
-| `GET/POST/PUT/DELETE /projects/:id/agents[/:id]` | 工程角色定义与版本 |
-| `GET/POST/PUT/DELETE /projects/:id/modules[/:id]` | 工程模块图与版本；新模块需要包含入口/出口的有效图，公开端口由 `endpoints` 推导 |
-| `GET /projects/:id/library/agents` | 合并工程、全局与内置角色，返回作用域、版本、引用位置和最新定义 |
-| `POST /projects/:id/library/agents/import`、`publish` | 从内置/全局复制到工程，或把工程角色发布到全局；处理 id、名称与版本冲突 |
+| `GET/POST/PUT/DELETE /projects/:id/agents[/:id]` | 工程角色当前定义；`?version=` 或按旧版本写入返回 `INVALID_VERSION` |
+| `GET/POST/PUT/DELETE /projects/:id/modules[/:id]` | 工程模块当前图；新模块需要包含入口/出口的有效图，公开端口由 `endpoints` 推导，不提供历史版本 |
+| `GET /projects/:id/library/agents` | 合并工程、全局与内置角色，返回作用域、当前内部版本、引用位置和当前定义 |
+| `POST /projects/:id/library/agents/import`、`publish` | 从内置/全局复制当前定义到工程，或把工程角色发布为全局当前定义；处理 id、名称与并发冲突 |
 | `GET /projects/:id/library/agents/:id/references`、`POST .../remove` | 查看引用；被引用时要求替换角色或取消，替换后覆盖保存工作流 |
 | `GET /projects/:id/library/modules` | 内置与工程模块及工作流引用位置 |
 | `POST /providers/:id/test` | 向供应商发送一次最小模型请求并分类返回地址、认证、模型或能力问题 |
 | `GET /projects/:id/runs`、`POST /projects/:id/runs` | 工程运行列表与启动 |
-| `GET /projects/:id/runs/:runId`、`GET .../trace`、`DELETE .../:runId` | 快照、报告与历史删除；无本机数据库记录时读取 `.weave/runs/` |
-| `POST /projects/:id/runs/:runId/save-module` | 把根图或带子帧的节点槽当前图另存为工程模块，原工作流不变 |
-| `POST /projects/:id/runs/:runId/rerun-preview`、`POST .../rerun` | 局部重跑或单节点试跑的预览与执行；新运行带 `rerunOf` 来源，原运行不变 |
+| `GET /projects/:id/runs/:runId`、`GET .../trace`、`DELETE .../:runId` | 快照、报告与本机历史删除；无本机数据库记录时读取 `.weave/runs/`，终态/镜像只读 |
+| `POST /projects/:id/runs/:runId/save-module` | 仅本机未结束运行可把根图或带子帧的节点槽当前图另存为工程模块；终态与镜像返回 `RUN_TERMINAL`，原工作流不变 |
 
-仓库路由提供 `GET/POST /workspaces/:id/git` 与 `/runs/:id/delivery` 下的概览、文件列表、单文件、差异、下载、预览和应用。确认参数、下载名称、内容类型与预览安全头由本包决定；受审内容读取、Git 命令与结果核验由 [Delivery](../delivery/README.md) 提供。文件与差异直接来自 Git 对象，HTML 预览带沙箱 Content-Security-Policy。
+仓库路由提供 `GET/POST /workspaces/:id/git`、`GET /workspaces/:id/git/changes` 与 `/runs/:id/delivery` 下的概览、文件列表、单文件、差异、下载、预览和应用。`git/changes` 只返回当前工程目录内、按工程相对路径排列的文件级状态，不要求工程位于仓库根；原 `git` 基线与交付接口保留仓库根目录要求。确认参数、下载名称、内容类型与预览安全头由本包决定；受审内容读取、Git 命令与结果核验由 [Delivery](../delivery/README.md) 提供。文件与差异直接来自 Git 对象，HTML 预览带沙箱 Content-Security-Policy。
 
-工程锁竞争返回 HTTP 409 与 `PROJECT_BUSY`；锁权限不足为 403 `PROJECT_LOCK_PERMISSION`，锁工具不可用为 503 `PROJECT_LOCK_UNAVAILABLE`，目录在持锁期间被替换为 409 `PROJECT_PATH_CHANGED`，清单身份不符为 409 `PROJECT_IDENTITY_MISMATCH`。旧调用方不传 `session` 时，打开与写入仅使用本次操作期间的临时锁，保持既有接口行为；错误或过期句柄的关闭、续约不会关闭其他页面或运行持有的引用。恢复待处理的工程在列表中给出 `code`、`message`、`path` 与可选名称，解除占用后重试由 Core 校验工程身份与资源版本。
+工程锁竞争返回 HTTP 409 与 `PROJECT_BUSY`；锁权限不足为 403 `PROJECT_LOCK_PERMISSION`，锁工具不可用为 503 `PROJECT_LOCK_UNAVAILABLE`，目录在持锁期间被替换为 409 `PROJECT_PATH_CHANGED`，清单身份不符为 409 `PROJECT_IDENTITY_MISMATCH`。旧调用方不传 `session` 时，打开与写入仅使用本次操作期间的临时锁，保持既有接口行为；错误或过期句柄的关闭、续约不会关闭其他页面或运行持有的引用。恢复待处理的工程在列表中给出 `code`、`message`、`path` 与可选名称，解除占用后重试由 Core 校验工程身份、当前资源与待核对操作。
 
 ## 开发备注
 

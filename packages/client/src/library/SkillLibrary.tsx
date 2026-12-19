@@ -38,10 +38,37 @@ type SkillReferences = {
   source: string;
   id: string;
   scope?: string;
-  roleVersions: { agentId: string; version: number; name?: string }[];
-  nodes: { workflowId: string; nodeId: string; template?: string; version?: number }[];
+  roles: { scope: 'project' | 'global' | 'builtin'; agentId: string; name?: string }[];
+  nodes: {
+    workflowId?: string;
+    moduleId?: string;
+    nodeId: string;
+    path?: string[];
+    template?: string;
+    role?: { scope: string; agentId: string };
+  }[];
   activeRuns: number;
 };
+
+const roleScopeText: Record<string, string> = {
+  project: '工程专属',
+  global: '用户全局',
+  builtin: '内置',
+};
+
+function roleScopeLabel(scope: string): string {
+  return roleScopeText[scope] ?? scope;
+}
+
+function nodeLocationLabel(node: SkillReferences['nodes'][number]): string {
+  const where = node.workflowId
+    ? '工作流 ' + node.workflowId
+    : node.moduleId
+      ? '模块 ' + node.moduleId
+      : '工程';
+  const path = node.path?.length ? ' › ' + node.path.join(' › ') : '';
+  return where + path + ' · 节点 ' + node.nodeId;
+}
 type Draft = { mode: 'new' | 'edit'; source: string; id: string; content: string; digest?: string };
 type Impact = {
   kind: 'disable' | 'delete';
@@ -65,7 +92,7 @@ function skillError(cause: unknown, fallback: 'save' | 'library') {
 function referenceCount(references: SkillReferences | undefined) {
   if (!references) return 0;
   return (
-    (references.roleVersions?.length ?? 0) +
+    (references.roles?.length ?? 0) +
     (references.nodes?.length ?? 0) +
     (references.activeRuns ?? 0)
   );
@@ -575,7 +602,7 @@ export default function SkillLibrary({ projectId }: { projectId: string }) {
           <span>{error}</span>
           {conflict ? (
             <button type="button" className="proj-btn" disabled={busy} onClick={() => void reloadLatest()}>
-              重新载入最新版本
+              重新读取当前内容
             </button>
           ) : (
             <button type="button" className="proj-btn" onClick={() => void reload()}>重试</button>
@@ -611,20 +638,21 @@ export default function SkillLibrary({ projectId }: { projectId: string }) {
           )}
           <div className="proj-hint">
             <p>
-              当前工程引用范围：角色版本 {impact.references?.roleVersions?.length ?? '未知'} · 工作流节点{' '}
+              当前工程引用范围：角色 {impact.references?.roles?.length ?? '未知'} · 工作流节点{' '}
               {impact.references?.nodes?.length ?? '未知'} · 活动运行 {impact.references?.activeRuns ?? '未知'}（仅当前工程）
             </p>
             {!impact.references && (
               <p className="proj-alert">未能读取引用范围；删除将由服务端最终校验，禁用仍会生效。</p>
             )}
-            {(impact.references?.roleVersions ?? []).map((role) => (
-              <p key={role.agentId + ':' + role.version}>
-                受影响角色 {role.name || role.agentId} v{role.version}
+            {(impact.references?.roles ?? []).map((role) => (
+              <p key={role.scope + ':' + role.agentId}>
+                受影响角色 {role.name || role.agentId}（{roleScopeLabel(role.scope)}）
               </p>
             ))}
             {(impact.references?.nodes ?? []).map((node, index) => (
               <p key={index}>
-                受影响工作流 {node.workflowId} · 节点 {node.nodeId}
+                受影响节点 {nodeLocationLabel(node)}
+                {node.role ? ' · 角色 ' + (node.role.agentId) + '（' + roleScopeLabel(node.role.scope) + '）' : ''}
               </p>
             ))}
             {(impact.references?.activeRuns ?? 0) > 0 && (
@@ -809,12 +837,12 @@ export default function SkillLibrary({ projectId }: { projectId: string }) {
                 {references ? (
                   <>
                     <p className="proj-hint">
-                      当前工程引用：角色版本 {references.roleVersions?.length ?? 0} · 工作流节点{' '}
+                      当前工程引用：角色 {references.roles?.length ?? 0} · 工作流节点{' '}
                       {references.nodes?.length ?? 0} · 活动运行 {references.activeRuns ?? 0}
                     </p>
-                    {references.roleVersions?.map((role) => (
-                      <p key={role.agentId + ':' + role.version} className="proj-hint">
-                        角色 {role.name || role.agentId} v{role.version}{' '}
+                    {references.roles?.map((role) => (
+                      <p key={role.scope + ':' + role.agentId} className="proj-hint">
+                        角色 {role.name || role.agentId}（{roleScopeLabel(role.scope)}）{' '}
                         <a
                           className="proj-btn"
                           style={{ textDecoration: 'none' }}
@@ -826,25 +854,28 @@ export default function SkillLibrary({ projectId }: { projectId: string }) {
                     ))}
                     {references.nodes?.map((node, index) => (
                       <p key={index} className="proj-hint">
-                        工作流 {node.workflowId} · 节点 {node.nodeId}
-                        {node.template ? ' · 角色 ' + node.template : ''}{' '}
-                        <a
-                          className="proj-btn"
-                          style={{ textDecoration: 'none' }}
-                          href={'#' + projectHash(projectId, node.workflowId)}
-                        >
-                          打开工作流
-                        </a>
+                        {nodeLocationLabel(node)}
+                        {node.role ? ' · 角色 ' + node.role.agentId + '（' + roleScopeLabel(node.role.scope) + '）' : ''}
+                        {node.template ? ' · 模板 ' + node.template : ''}{' '}
+                        {node.workflowId && (
+                          <a
+                            className="proj-btn"
+                            style={{ textDecoration: 'none' }}
+                            href={'#' + projectHash(projectId, node.workflowId)}
+                          >
+                            打开工作流
+                          </a>
+                        )}
                       </p>
                     ))}
-                    {(references.roleVersions?.length ?? 0) +
+                    {(references.roles?.length ?? 0) +
                       (references.nodes?.length ?? 0) +
                       (references.activeRuns ?? 0) ===
                       0 && <p className="proj-hint">当前工程没有角色或工作流引用。</p>}
-                    {(references.roleVersions?.length ?? 0) > 0 ||
+                    {(references.roles?.length ?? 0) > 0 ||
                     (references.nodes?.length ?? 0) > 0 ? (
                       <p className="lib-hint">
-                        当前路由只能打开对应角色库或工作流，尚不能自动定位到具体角色版本或节点。
+                        引用按当前角色与节点位置统计；角色按作用域与 ID 去重，节点按所在位置列出。
                       </p>
                     ) : null}
                     {(references.activeRuns ?? 0) > 0 && (

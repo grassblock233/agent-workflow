@@ -18,7 +18,6 @@ export type ProjectTemplate = {
   id: string;
   name: string;
   description: string;
-  version: number;
   defaultWorkflow: string;
   prerequisites: string[];
   handoffs: ProjectHandoff[];
@@ -56,15 +55,6 @@ export class ProjectTemplates {
     return this.load().find((template) => template.id === id);
   }
 
-  /**
-   * 读取某个历史版本的模板快照。快照放在 `projects/legacy/<version>/` 下，保持与当前模板
-   * 相同的自包含布局，使工程升级在三路合并时无需访问 git 或外部网络。
-   */
-  legacy(id: string, version: number): ProjectTemplate | undefined {
-    if (!this.root || !Number.isSafeInteger(version) || version < 1) return;
-    return new ProjectTemplates(join(this.root, 'projects', 'legacy', String(version))).get(id);
-  }
-
   private load(): ProjectTemplate[] {
     if (!this.root) return [];
     const dir = join(this.root, 'projects');
@@ -83,7 +73,6 @@ export class ProjectTemplates {
           id?: unknown;
           name?: unknown;
           description?: unknown;
-          version?: unknown;
           defaultWorkflow?: unknown;
           prerequisites?: unknown;
           agents?: unknown;
@@ -104,7 +93,6 @@ export class ProjectTemplates {
     id?: unknown;
     name?: unknown;
     description?: unknown;
-    version?: unknown;
     defaultWorkflow?: unknown;
     prerequisites?: unknown;
     agents?: unknown;
@@ -115,8 +103,6 @@ export class ProjectTemplates {
     const id = safeId(raw.id);
     const name = typeof raw.name === 'string' && raw.name.trim() ? raw.name.trim() : id;
     const description = typeof raw.description === 'string' ? raw.description : '';
-    const version =
-      Number.isSafeInteger(raw.version) && (raw.version as number) > 0 ? (raw.version as number) : 1;
     const prerequisites = Array.isArray(raw.prerequisites)
       ? raw.prerequisites.filter((value): value is string => typeof value === 'string')
       : [];
@@ -159,7 +145,7 @@ export class ProjectTemplates {
       typeof raw.defaultWorkflow === 'string' && raw.defaultWorkflow
         ? safeId(raw.defaultWorkflow)
         : (workflows[0]?.id ?? '');
-    return { id, name, description, version, defaultWorkflow, prerequisites, handoffs, agents, workflows };
+    return { id, name, description, defaultWorkflow, prerequisites, handoffs, agents, workflows };
   }
 
   private agent(entry: RawAgent): { id: string; value: AgentDefinition } | undefined {

@@ -66,7 +66,6 @@ import type {
   Workflow,
   Trace,
   ShellPolicy,
-  RerunOrigin,
 } from '@weave/contracts';
 import type { CapabilityHost } from './capabilities';
 import { item, resolveModel, builtins } from './catalog';
@@ -83,7 +82,6 @@ export type Job = MemoryState & {
   run: Run;
   workflowId: string;
   workflow: Workflow;
-  workflowVersion: number;
   workspaceId: string;
   catalog: Catalog;
   interactions: Record<string, Interaction>;
@@ -97,9 +95,14 @@ export type Job = MemoryState & {
   cleanup?: string[];
   teams?: Record<string, TeamState>;
   teamSerial?: number;
-  rerunOf?: RerunOrigin;
   /** Fixed capability metadata for this run (bound skill snapshots, MCP bindings and selections). */
   capabilities?: Record<string, unknown>;
+  /** 归档时固化的公开轨迹与统计，释放私有实例上下文后历史仍可读取。 */
+  frozenTrace?: Trace[];
+  frozenUsage?: Snapshot['usage'];
+  frozenCapabilityState?: Snapshot['capabilityState'];
+  privateReleased?: boolean;
+  archiveError?: string;
 };
 export type RuntimeLibrary = {
   secrets(): string[];
@@ -159,6 +162,15 @@ const errorCode = (error: unknown) => {
   const message = errorMessage(error);
   return /^[A-Z][A-Z0-9_]*/.exec(message)?.[0] ?? (message.split(' ')[0] || 'ERROR');
 };
+/** 模型、凭据或供应商目标暂时不可用时可安全暂停，条件恢复后从原调用继续。 */
+const modelPauseCode = (error: unknown) => {
+  const message = errorMessage(error);
+  const match = /^(MISSING_CREDENTIAL|PROVIDER_REVOKED|PROVIDER_NOT_FOUND|MODEL_NOT_FOUND)\b/.exec(message);
+  if (match) return match[1]!;
+  if (/^RESOURCE_NOT_FOUND models\//.test(message)) return 'MODEL_NOT_FOUND';
+  if (/^RESOURCE_NOT_FOUND providers\//.test(message)) return 'PROVIDER_NOT_FOUND';
+  return undefined;
+};
 const statusOfMember = (member: TeamMember) => member.status;
 const statusOfAssignment = (assignment: TeamAssignment) => assignment.status;
 export class Limiter {
@@ -188,12 +200,9 @@ export function modelFor(c: Catalog, d: AgentDefinition) {
   return resolveModel(m, item(c, 'providers', m.providerId).value);
 }
 export function definition(c: Catalog, config: Values): AgentDefinition {
-  const row = config.template
-    ? config.version == null
-      ? item(c, 'agent-templates', String(config.template))
-      : c['agent-templates'].find((r) => r.id === config.template && r.version === config.version)
-    : undefined;
-  if (config.template && !row) throw Error('VERSION_UNAVAILABLE ' + config.template);
+  if (config.version !== undefined) throw Error('INVALID_VERSION');
+  const row = config.template ? item(c, 'agent-templates', String(config.template)) : undefined;
+  if (config.template && !row) throw Error('AGENT_NOT_FOUND ' + config.template);
 
   const def = structuredClone((row?.value ?? config.definition) as AgentDefinition);
   if (!def) throw Error('MISSING_AGENT');
@@ -954,8 +963,55 @@ export class Runtime {
     const current = this.config.library.provider(id).value;
     if (current.baseURL !== provider.baseURL || current.protocol !== provider.protocol)
       throw Error('PROVIDER_REVOKED');
-    if (!this.config.client && !this.config.library.credential(id, provider))
-      throw Error('MISSING_CREDENTIAL ' + id);
+    if (this.config.library.credential(id, provider)) return;
+    // 测试注入的模型替身不要求真实凭据；但启动时已有凭据的供应商在凭据丢失时仍按系统暂停处理。
+    const availableAtStart = (provider as { available?: unknown }).available === true;
+    if (!this.config.client || availableAtStart) throw Error('MISSING_CREDENTIAL ' + id);
+  }
+  /**
+   * 节点校验阶段使用：启动前要求模型、供应商与凭据完整；运行中若仅有凭据或目标临时不可用，
+   * 交给实际调用模型前的核对转为系统暂停，不在调度校验处直接判为节点失败。
+   */
+  checkModelForValidation(m: Model) {
+    if (!this.job.run) {
+      this.checkModel(m);
+      return;
+    }
+    validateModel(m);
+    item(this.job.catalog, 'providers', m.credential!).value;
+  }
+  /** 解析与结构检查；凭据与临时可用性在真正调用模型前由 agent() 核对并转为系统暂停。 */
+  private checkModelShape(m: Model) {
+    validateModel(m);
+    item(this.job.catalog, 'providers', m.credential!).value;
+  }
+  /** 暂停发生在模型请求尚未收到回复时撤回该临时步骤，恢复后重新准备同一调用。 */
+  private rollbackPendingRequest(inv: Invocation) {
+    const pendingId = inv.pending?.requestId;
+    if (!pendingId) return;
+    const index = inv.requests.findIndex((step) => step.requestId === pendingId);
+    if (index >= 0) {
+      const step = inv.requests[index]!;
+      if (!step.reply) {
+        inv.requests.splice(index, 1);
+        if (step.kind === 'business' || step.kind === 'summary')
+          inv.steps = Math.max(0, inv.steps - 1);
+      }
+    }
+    delete inv.pending;
+  }
+  private pauseModel(ctx: Execution, error: unknown, model?: Model) {
+    const message = errorMessage(error);
+    const code = modelPauseCode(error) ?? 'MODEL_UNAVAILABLE';
+    const id = model?.credential ?? model?.id ?? message.split(' ').slice(1).join(' ');
+    this.job.run.status = 'pausing';
+    this.job.run.reason = 'MODEL_UNAVAILABLE ' + code + ' ' + (id || '');
+    try {
+      ctx.save('model.unavailable');
+    } catch {
+      // 保存失败时由正常检查点失败路径处理。
+    }
+    return { status: 'paused' as const };
   }
   private tools(ctx: Execution, cwd: string, agent?: Instance, extra: Tool[] = []) {
     const current = this.current();
@@ -1236,7 +1292,7 @@ export class Runtime {
   }
   checkRole(d: AgentDefinition) {
     const model = modelFor(this.job.catalog, d);
-    this.checkModel(model);
+    this.checkModelShape(model);
     if (model.tools === false) throw Error('TOOLS_NOT_SUPPORTED');
     if (!d.name?.trim() || !d.systemPrompt?.trim()) throw Error('INVALID_ROLE');
     for (const name of d.tools ?? [])
@@ -1245,13 +1301,13 @@ export class Runtime {
   role(template: string) {
     const d = definition(this.job.catalog, { template });
     const model = modelFor(this.job.catalog, d);
-    this.checkModel(model);
+    this.checkModelShape(model);
     if (model.tools === false) throw Error('TOOLS_NOT_SUPPORTED');
     return d;
   }
   createRole(slot: Slot, d: AgentDefinition, env?: string[]) {
     const model = modelFor(this.job.catalog, d);
-    this.checkModel(model);
+    this.checkModelShape(model);
     const agent = createInstance(slot.id, d, model, env ?? [process.platform, this.ws.path]);
     this.job.agents[agent.id] = agent;
     return agent.id;
@@ -1290,8 +1346,21 @@ export class Runtime {
         if (prepared?.definition) definition = prepared.definition;
         preparedCapabilities = prepared?.capabilities;
       }
-      const model = modelFor(this.job.catalog, definition);
-      this.checkModel(model);
+      let model: Model;
+      try {
+        model = modelFor(this.job.catalog, definition);
+        this.checkModel(model);
+      } catch (error) {
+        if (modelPauseCode(error)) {
+          const paused = this.pauseModel(ctx, error) as { status: 'paused' };
+          return {
+            agent: undefined as unknown as Instance,
+            inv: undefined as unknown as Invocation,
+            outcome: paused,
+          };
+        }
+        throw error;
+      }
       const env = [process.platform, cwd];
       if (definition.tools?.includes('shell')) env.push(interpreter());
       const a = o.reuse ? this.job.agents[o.reuse] : createInstance(ctx.slot.id, definition, model, env);
@@ -1452,13 +1521,30 @@ export class Runtime {
         return result;
       };
       for (;;) {
-        await advanceOnce();
+        try {
+          await advanceOnce();
+        } catch (error) {
+          if (!ctx.signal.aborted && modelPauseCode(error)) {
+            this.rollbackPendingRequest(inv);
+            return { agent, inv, outcome: this.pauseModel(ctx, error, agent.model) };
+          }
+          throw error;
+        }
         if (
           waits(inv).some(
             (w) => w.kind === 'reconciliation' && this.proof(this.job.operations[w.id], cwd),
           )
-        )
-          await advanceOnce();
+        ) {
+          try {
+            await advanceOnce();
+          } catch (error) {
+            if (!ctx.signal.aborted && modelPauseCode(error)) {
+              this.rollbackPendingRequest(inv);
+              return { agent, inv, outcome: this.pauseModel(ctx, error, agent.model) };
+            }
+            throw error;
+          }
+        }
         if (ctx.signal.aborted || inv.status !== 'waiting') break;
         if (ctx.paused()) {
           paused = true;

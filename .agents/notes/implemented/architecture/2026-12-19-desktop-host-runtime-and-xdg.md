@@ -1,4 +1,4 @@
-# Agent Note: 桌面 Host 复用 Electron Node 模式与平台私有目录
+# Agent Note: 桌面 Host 复用 Electron Node 模式与 XDG 私有目录
 
 Status: implemented
 
@@ -8,14 +8,15 @@ Status: implemented
 
 ## Decision
 
+桌面平台范围见[仅支持 Linux x64](../simplification/2026-12-19-linux-only-desktop.md)。
+
 - 桌面 Host 以 Electron 的 Node 模式运行（`ELECTRON_RUN_AS_NODE=1`），入口不导入 Electron API，也可由普通 Node 启动。当前锁定的 Electron 45.8.2 在 Node 模式下报告 Node 24.24.0 与 `node:sqlite` 3.54.1，满足仓库 `engines` 的 Node >=22.13；解包应用中的 [P0-A 探针](../../../../apps/desktop/scripts/p0a.mjs) 核对运行时版本、SQLite 建表/事务/关闭重开与随包模板读取，并通过私有 IPC 启动和重启 Host。
 - 主进程生成启动代号 generation 与 32 字节随机凭证，以命令行参数传入代号、以私有 IPC 的 `init` 传入绝对路径与凭证。Host 校验模板、数据库与私有目录权限后调用 `@weave/server/factory`，显式提供 templates、database、stateDir、worktrees、默认模型、并发限制与日志回调，监听 `127.0.0.1:0`；不读取 dotenv、命令行或供应商环境变量。默认模型描述在首次建库时写入，凭据为空。
 - `src/shared/control.ts` 定义协议版本 `1`、消息解析与状态机。主进程与 Host 校验协议、generation、requestId 与子进程 PID；Host 报告 hello/ready/fatal，主进程验证 ready 的回环地址、端口与恢复摘要。状态为 `starting`、`ready`、`preparing`、`stopping`、`stopped`，启动失败、协议错误或异常退出进入 `fault`。启动等待默认 30 秒；重试先等待旧进程退出再启动新世代；父进程断连或收到停止信号时 Host 关闭监听并退出。
-- Windows 配置使用 `%APPDATA%\weave`，数据、状态和缓存使用 `%LOCALAPPDATA%\weave` 下的 `data`、`state`、`cache`。主进程与 Host 依赖用户目录继承的 ACL 和实际读写检查，避免用 Windows 上不能表达 ACL 的 POSIX 模式位判断访问权限。开发实例继续使用脚本指定的隔离目录，探针在临时用户根下执行。
 - Linux XDG 四根只接受绝对路径；未设置、空值或相对路径逐项回退到 `~/.config/weave`、`~/.local/share/weave`、`~/.local/state/weave` 与 `~/.cache/weave`。Linux 私有目录按 0700 创建，已有目录权限过宽时修复并记录。`desktop.json` 损坏时保留原件并进入故障页，在重新读取成功前拒绝保存覆盖。`workflows.sqlite`、`recent.json` 与 `credentials.json` 位于数据目录，日志与任务工作树位于状态目录，持久 Chromium 配置在数据目录 `electron/`，可重建缓存放在缓存目录的 `electron/`。工程目录的跨端互斥仍由[工程目录模型](2026-12-17-project-directory-model.md)和[工程锁协议](2026-12-19-project-lease-protocol.md)维护，XDG 数据不参与工程锁。
 - Host 只继承白名单系统环境，供应商密钥、`WEAVE_*`、`PORT`、`NODE_OPTIONS` 与 Electron 开发变量不会进入子进程。Host 在工厂中以 `auth: 'bridge'` 和主进程经私有 IPC 下发的凭证启动；主进程与 Host 的内部就绪探测通过凭证访问 `/api/v1/session` 与 `/api/v1/projects/recovery`。桥接凭证校验、固定来源、会话代理与请求转发见[桌面通信决策](2026-12-19-desktop-transport-bridge.md)；[HTTP 与 SSE 包](2026-12-18-http-and-sse-package.md)的来源、会话和 CSRF 规则在普通 Web 模式保持不变。
 - 主进程与 Host 分别写入 JSON 行日志，按 5 MiB 文件轮转并保留 5 份。日志脱敏 `init`、凭证、Cookie、Bearer、会话 Cookie 与供应商密钥样式文本，不记录 init 消息或请求正文；写入失败不抛出，故障页仍显示独立生成的诊断编号。故障页与加载页从随包本地文件加载，不依赖 Host；业务页面由[桌面通信](2026-12-19-desktop-transport-bridge.md)的固定来源协议提供。
-- 主进程与预加载、Host 的独立构建资源与平台安装包见[桌面构建与打包](../process/2026-12-19-desktop-build-and-deb.md)；本决策只覆盖运行时进程、平台私有目录与鉴权边界。
+- 主进程与预加载、Host 的独立构建资源与 DEB 安装包见[桌面构建与打包](../process/2026-12-19-desktop-build-and-deb.md)；本决策只覆盖运行时进程、XDG 私有目录与鉴权边界。
 
 ## Alternatives considered
 

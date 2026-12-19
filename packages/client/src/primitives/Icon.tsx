@@ -68,7 +68,18 @@ export type IconName =
   | 'chevron-up'
   | 'square'
   | 'fullscreen-exit'
-  | 'lock';
+  | 'lock'
+  | 'circle'
+  | 'arrow-repeat'
+  | 'hourglass-split'
+  | 'pause-circle'
+  | 'check-circle'
+  | 'exclamation-octagon'
+  | 'slash-circle'
+  | 'stop-circle'
+  | 'x-circle'
+  | 'bar-chart-steps'
+  | 'signpost-2';
 
 export default function Icon({ name, size = 20 }: { name: IconName; size?: number }) {
   return <i className={`bi bi-${name}`} style={{ fontSize: size }} aria-hidden="true" />;

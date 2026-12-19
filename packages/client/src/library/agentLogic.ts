@@ -380,7 +380,11 @@ export function agentPortsFromDefinition(definition: AgentDefinition): Shape {
 
 export type AgentResourceLike = { id: string; version: number; value: AgentDefinition };
 
-/** Resolve the role definition referenced by an Agent node config (inline, template, pinned). */
+/**
+ * Resolve the role definition referenced by an Agent node config (inline or template).
+ * A legacy fixed-version field in old configs is ignored: nodes always use the current role
+ * definition, matching the single-current-resource contract.
+ */
 export function resolveAgentDefinition(
   config: Record<string, unknown>,
   agents?: readonly AgentResourceLike[],
@@ -391,12 +395,6 @@ export function resolveAgentDefinition(
   if (typeof template !== 'string' || !template) return undefined;
   const list = (agents ?? []).filter((row) => row && row.id === template && isRecord(row.value));
   if (!list.length) return undefined;
-  const rawVersion = config.version;
-  if (rawVersion !== undefined && rawVersion !== null) {
-    const version = Number(rawVersion);
-    if (!Number.isFinite(version)) return undefined;
-    return list.find((row) => row.version === version)?.value;
-  }
   return list.reduce((latest, row) => (row.version > latest.version ? row : latest)).value;
 }
 

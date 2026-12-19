@@ -21,6 +21,7 @@ flowchart TD
     Core --> W["workflow · 图调度"]
     Core --> D["dao · 运行存储"]
     Core --> Log["log · 轨迹与诊断"]
+    Core --> Term["terminal · 工程终端"]
     D --> DB[(SQLite)]
     Proj --> D
     Del --> D
@@ -52,7 +53,7 @@ flowchart TD
 
 | 层次 | 谁作决定 | 何时交还控制 |
 | --- | --- | --- |
-| 应用 | Core 接收命令、固定资源版本并提交检查点 | 启动或唤醒运行后，向界面返回已提交状态 |
+| 应用 | Core 接收命令、绑定本次资源并提交检查点 | 启动或唤醒运行后，向界面返回已提交状态 |
 | 执行环境 | Runtime 解析处理器，在派发时核对工作区、模型与工具授权 | 向图引擎返回节点结果或等待位置 |
 | 工作流 | Workflow 判断依赖、选择分支、调度子图 | 节点完成后检查输出，再推进下游 |
 | 工作流模块 | TypeScript 代码决定议题、下一位发言人、计划校验或工作树准备 | 返回结果、保存等待位置或报告失败 |
@@ -66,7 +67,7 @@ flowchart TD
 - 内部控制依赖运行中的业务状态，使用 `module`。主持人可以换人发言，用户在画布上只需配置参与者和轮次。普通辅助函数直接留在所属模块。
 - 需要 Agent 在运行中按授权组建成员或修改当前子图，使用声明 `agentManage` 或 `graphEdit` 的普通 `agent` 节点，或 `agent-execution` 模块；两项能力单独授予，范围与限制由当前帧策略决定。
 
-[图引擎](../../packages/workflow/README.md)还提供开始、结束和条件节点。工作流定义只使用注册的节点类型。角色、模型和工具在启动时绑定，运行中的权限仍由宿主核对。编辑模板不改写运行快照。暂停和取消作用于整次运行，等待用户只阻塞相关调用。
+[图引擎](../../packages/workflow/README.md)还提供开始、结束和条件节点。工作流定义只使用注册的节点类型。角色、模型和工具在启动时绑定，运行中的权限仍由宿主核对。编辑资源不改写运行快照。取消作用于整次运行；系统暂停由运行服务在条件恢复后重新核验并继续，等待用户只阻塞相关调用。
 
 ## 3. 两套内置工作流如何交接
 
@@ -99,16 +100,16 @@ flowchart TD
 
 ## 4. 包分工与源码依赖
 
-工程使用 TypeScript 严格模式、ESM 和 npm workspaces，三个应用与二十五个私有包共用根锁文件。§1 的箭头表示运行时调用。跨包从公开入口导入。只有 Core 可跨包引用 `@weave/runtime/host`。Web 只引用 Client，Server 引用 Core 与 HTTP；桌面应用的 Host 入口经 `@weave/server/factory` 与 `@weave/llm-api` 等公开入口装配，主进程与预加载只引用本包源码。公共请求、响应和视图类型由 Contracts 统一声明，[包边界测试](../../tests/integration/package-boundaries.test.ts)按源码解析公开入口与依赖方向。
+工程使用 TypeScript 严格模式、ESM 和 npm workspaces，三个应用与二十六个私有包共用根锁文件。§1 的箭头表示运行时调用。跨包从公开入口导入。只有 Core 可跨包引用 `@weave/runtime/host`。Web 只引用 Client，Server 引用 Core 与 HTTP；Core 与 HTTP 分别使用 Terminal 管理会话和挂载终端路由，客户端只保留同形类型与请求封装，不依赖 Node 终端实现。桌面应用的 Host 入口经 `@weave/server/factory` 与 `@weave/llm-api` 等公开入口装配，主进程与预加载只引用本包源码。公共请求、响应和视图类型由 Contracts 统一声明，[包边界测试](../../tests/integration/package-boundaries.test.ts)按源码解析公开入口与依赖方向。
 
 | 包 | 维护的能力 | 可引用的项目包 |
 | --- | --- | --- |
 | [client](../../packages/client/README.md) | 欢迎页、工程外壳、画布、群聊、审批、交付，以及桌面导航适配器与标题栏外壳 | 以 `import type` 引用 `@weave/contracts`，从 `@weave/workflow/graph` 复用纯图校验；不依赖 Electron |
 | [contracts](../../packages/contracts/README.md) | 客户端、Core 与拆出包共用的公开请求、响应和视图类型 | 只引用 workflow、agent-node、system-prompt、tool、llm-api 的类型 |
-| [core](../../packages/core/README.md) | 应用服务、工程与运行协调、事务调度、宿主适配器、能力装配与事件源 | projects、runtime、delivery、dao、workflow、workflow-modules、contracts、agent-node、tool、tool-file、llm-api、log、skill、skill-filesystem、tool-skill、mcp-client、mcp-manager |
+| [core](../../packages/core/README.md) | 应用服务、工程与运行协调、事务调度、宿主适配器、能力装配、工程终端、Git 清单与事件源 | projects、runtime、delivery、dao、workflow、workflow-modules、contracts、agent-node、tool、tool-file、llm-api、log、skill、skill-filesystem、tool-skill、mcp-client、mcp-manager、terminal |
 | [delivery](../../packages/delivery/README.md) | 受审 Git 结果核验、受审文件与差异读取、文档登记与导出 | contracts、dao、tool-file、workflow-modules |
-| [http](../../packages/http/README.md) | Express 应用、会话与来源校验、REST 路由、桌面只读定位查询、SSE 编码与背压 | core |
-| [projects](../../packages/projects/README.md) | 工程生命周期、跨进程工程锁、目录迁移、`.weave/` 资源与运行镜像、资源库、模板与本机状态 | contracts、dao、workflow、agent-node |
+| [http](../../packages/http/README.md) | Express 应用、会话与来源校验、REST 路由、终端事件与读取、桌面只读定位查询、SSE 编码与背压 | core、terminal |
+| [projects](../../packages/projects/README.md) | 工程生命周期、跨进程工程锁、目录迁移、`.weave/` 单份资源与公开运行镜像、资源库、模板与本机状态 | contracts、dao、workflow、agent-node |
 | [runtime](../../packages/runtime/README.md) | 节点处理器注册与执行、Agent 调用宿主、成员与记忆池、图编辑、运行投影 | contracts、workflow、workflow-modules、agent-node、system-prompt、tool 与工具包、llm-api、log |
 | [workflow](../../packages/workflow/README.md) | 图定义、依赖、节点执行与存储接口 | 无 |
 | [workflow-modules](../../packages/workflow-modules/README.md) | 主持讨论、群聊、规格、任务计划、动态 Agent 执行和 Git 工作树 | workflow、agent-node、tool、tool-file |
@@ -125,7 +126,8 @@ flowchart TD
 | [skill-filesystem](../../packages/skill-filesystem/README.md) | 受限目录扫描、安全 YAML、确定性快照、监听与受管写入 | skill、yaml |
 | [tool-skill](../../packages/tool-skill/README.md) | 按实例绑定的技能加载与资源读取工具 | skill、tool |
 | [mcp-client](../../packages/mcp-client/README.md) | MCP stdio 与 Streamable HTTP 连接、目录发现、调用与结果转换 | 官方 MCP SDK |
-| [mcp-manager](../../packages/mcp-manager/README.md) | 版本化 MCP 配置、凭据解析、连接用途、重连与清理阻塞 | mcp-client |
+| [mcp-manager](../../packages/mcp-manager/README.md) | MCP 当前配置、写入校验、凭据解析、连接用途、重连与清理阻塞 | mcp-client |
+| [terminal](../../packages/terminal/README.md) | 按工程与用户会话管理的交互终端：真实 PTY 或降级 shell、输入顺序、输出回滚与游标、尺寸、进程树清理 | node-pty |
 | [dao](../../packages/dao/README.md) | SQLite 事务、回执和检查点 | 无 |
 | [log](../../packages/log/README.md) | 轨迹、脱敏与诊断 | 无 |
 
@@ -139,22 +141,22 @@ flowchart TD
 | --- | --- |
 | 等待结束后执行工具还是直接结算？ | [工具批次](../../packages/tool/README.md)与[外部效果核对](../backend/api.md#7-外部操作核对) |
 | 一条分支失败，汇合节点能否启动？ | [图调度](../../packages/workflow/README.md) |
-| 旧审批和新版本如何区分？ | [交互版本](../backend/api.md#1-身份与版本)与[业务模块](../../packages/workflow-modules/README.md) |
-| 模型超窗、断流或事件丢失后怎样恢复？ | [上下文预算](../../packages/context/README.md)、[模型中断](../backend/api.md#8-运行中断与重新运行)与[浏览器同步](../reference/browser-sync.md) |
+| 旧审批和交互修订如何区分？ | [身份与版本](../backend/api.md#1-身份与版本)与[业务模块](../../packages/workflow-modules/README.md) |
+| 模型超窗、断流或事件丢失后怎样恢复？ | [上下文预算](../../packages/context/README.md)、[模型中断](../backend/api.md#8-运行中断系统暂停与终止)与[浏览器同步](../reference/browser-sync.md) |
 
 ## 6. 工程目录与运行入口
 
-工作台以工程目录组织工作流。`.weave/` 是工程清单、当前工作流与版本化角色、运行镜像的持久来源；本机 SQLite 保存目录授权、供应商模型和实时运行。启动工程运行时，[Core](../../packages/core/README.md#工程目录与工程-api) 调用 Projects 合并本机资源与工程文件，固定本次运行的资源版本，交给同一套图引擎、Agent 和工具运行时。工程标识同时是本机工作区记录 ID，目录授权和“应用到当前分支”均按该标识检查工作区。设计取舍见[工程目录决策](../../.agents/notes/implemented/architecture/2026-12-17-project-directory-model.md)。
+工作台以工程目录组织工作流。`.weave/` 是工程清单、当前工作流、当前角色与公开运行镜像的持久来源；本机 SQLite 保存目录授权、供应商模型、当前全局资源与实时运行检查点。启动工程运行时，[Core](../../packages/core/README.md#工程目录与工程-api) 调用 Projects 合并本机资源与工程文件，绑定本次运行使用的资源内容，交给同一套图引擎、Agent 和工具运行时。工程标识同时是本机工作区记录 ID，目录授权和“应用到当前分支”均按该标识检查工作区。设计取舍见[工程目录决策](../../.agents/notes/implemented/architecture/2026-12-17-project-directory-model.md)。
 
 同一工程目录在 Web 服务与桌面 Host 之间由根目录跨进程锁互斥：`Projects` 持有 `ProjectLeaseRegistry`，页面编辑会话、运行、恢复、写入与目录迁移分别持有引用；写入前核对路径、锁描述符与工程清单身份。运行引用由 Core 在启动前取得并持续到终态、检查点与镜像写入或外部操作核对完成，恢复先按工程取得引用再执行文档、文件操作锁和调度恢复。具体协议、失败码与兼容边界见[工程互斥决策](../../.agents/notes/implemented/architecture/2026-12-19-project-lease-protocol.md)。
 
-工程创建、目录迁移、复制件检测与缺失依赖检查由 [@weave/projects](../../packages/projects/README.md) 的 `Projects` 负责，操作说明见[工程与欢迎页](../guides/projects.md)，界面见[工程工作台](../guides/workbench.md)。Core 注入目录授权、业务表单与模块元数据，并持有运行快照、轨迹与删除。运行操作见[运行与交付](../guides/run-and-deliver.md)。
+工程创建、目录迁移、复制件检测与缺失依赖检查由 [@weave/projects](../../packages/projects/README.md) 的 `Projects` 负责，操作说明见[工程与欢迎页](../guides/projects.md)，界面见[工程工作台](../guides/workbench.md)。Core 注入目录授权、业务表单与模块元数据，并持有运行快照、轨迹归档与清理。运行操作见[画布与运行控制](../guides/canvas.md)与[运行生命周期与快照](../backend/runs.md)。
 
 本机 REST 与 SSE 入口由 [@weave/http](../../packages/http/README.md) 组装。[Server](../../apps/server/README.md) 提供按显式配置装配、监听和关闭的服务工厂，Web 入口负责读取 `.env`、解析命令行、挂载 Vite 或静态页面并处理进程信号；工厂边界见[服务工厂决策](../../.agents/notes/implemented/architecture/2026-12-19-server-factory.md)。Core 可以在没有 Express 的进程中使用，路由与事件传输由 HTTP 包接入。
 
 ## 7. 桌面应用与 Host 边界
 
-[桌面应用](../../apps/desktop/README.md) 复用同一套工作台构建产物和 Core 服务，但不复用 Web 入口的 `.env`、数据库、本机状态或进程信号。Electron 主进程负责单实例、平台私有目录、窗口表与工程窗口路由、标题栏命令分发、草稿协调、故障页、窗口几何、原生目录/定位/下载、托盘与系统通知、统一退出与恢复协调；随包 Host 作为独立 Node 进程运行 Server 工厂，初始化并恢复 Service 后才报告就绪。主进程与 Host 通过私有 IPC 交换 hello、init、ready、fatal、notice 与退出控制消息，浏览器和页面不接触该通道。
+[桌面应用](../../apps/desktop/README.md) 复用同一套工作台构建产物和 Core 服务，但不复用 Web 入口的 `.env`、数据库、本机状态或进程信号。Electron 主进程负责单实例、XDG 私有目录、窗口表与工程窗口路由、标题栏命令分发、草稿协调、故障页、窗口几何、原生目录/定位/下载、托盘与系统通知、统一退出与恢复协调；随包 Host 作为独立 Node 进程运行 Server 工厂，初始化并恢复 Service 后才报告就绪。主进程与 Host 通过私有 IPC 交换 hello、init、ready、fatal、notice 与退出控制消息，浏览器和页面不接触该通道。
 
 ```mermaid
 flowchart LR
@@ -178,7 +180,7 @@ flowchart LR
     Server --> WebStore[("Web 本机数据")]
 ```
 
-桌面主进程在 `src/main/`，预加载在 `src/preload/`，Host 在 `src/host/`，共享协议与脱敏日志在 `src/shared/`。主进程与预加载由 esbuild 打成仅保留 Electron 外部依赖的 CJS；Host 打成 ESM 并随包携带 Web 构建、模板、页面、图标、许可证与资源清单。在目标平台本地生成 Linux amd64 DEB 或 Windows x64 未签名 NSIS 安装程序，输出到独立的 `release/desktop`，不覆盖根 `dist`；构建入口与允许清单见[桌面构建决策](../../.agents/notes/implemented/process/2026-12-19-desktop-build-and-deb.md)，Host 运行时与私有目录边界见[桌面 Host 决策](../../.agents/notes/implemented/architecture/2026-12-19-desktop-host-runtime-and-xdg.md)。
+桌面主进程在 `src/main/`，预加载在 `src/preload/`，Host 在 `src/host/`，共享协议与脱敏日志在 `src/shared/`。主进程与预加载由 esbuild 打成仅保留 Electron 外部依赖的 CJS；Host 打成 ESM 并随包携带 Web 构建、模板、页面、图标、许可证与资源清单。仅在 Linux x64 主机本地生成 amd64 DEB，输出到独立的 `release/desktop`，不覆盖根 `dist`；构建入口与允许清单见[桌面构建决策](../../.agents/notes/implemented/process/2026-12-19-desktop-build-and-deb.md)，Host 运行时与私有目录边界见[桌面 Host 决策](../../.agents/notes/implemented/architecture/2026-12-19-desktop-host-runtime-and-xdg.md)。
 
 桌面页面固定由主进程注册的 `weave-app://app/` 提供：静态资源只从随包资源清单读取，`/api/v1/` 请求由主进程代理到本次 Host。代理只在私有内存中持有该代 Host 的会话 Cookie，向页面只返回 CSRF，并按允许列表转发方法、路径、查询、请求体、CSRF、幂等键与 `Last-Event-ID`，清除页面传入的 Cookie、授权头、代理头与逐跳头；SSE 与下载保持流式，重定向不自动跟随。主机停止、重启或换代时，旧代会话与在途连接立即失效，页面保留内存草稿并由恢复入口重新建立连接；具体规则见[桌面应用](../../apps/desktop/README.md#通信与代理)。
 

@@ -37,7 +37,6 @@ function writeAlpha(write: (file: string, value: unknown) => string) {
     id: 'alpha',
     name: '  Alpha 工程  ',
     description: '综合模板',
-    version: 2,
     defaultWorkflow: 'flat',
     prerequisites: ['model', 'credential', 42, null, 'git'],
     handoffs: [
@@ -120,7 +119,6 @@ test('模板加载：内联与引用角色/工作流、handoff/prerequisites、l
   assert.equal(alpha.id, 'alpha');
   assert.equal(alpha.name, 'Alpha 工程');
   assert.equal(alpha.description, '综合模板');
-  assert.equal(alpha.version, 2);
   assert.equal(alpha.defaultWorkflow, 'flat');
   assert.deepEqual(alpha.prerequisites, ['model', 'credential', 'git']);
   assert.deepEqual(alpha.handoffs, [
@@ -155,7 +153,6 @@ test('模板元数据缺省与默认工作流回退', (t) => {
     id: 'gamma',
     name: '   ',
     description: 7,
-    version: '3',
     defaultWorkflow: '',
     prerequisites: 'model',
     handoffs: {},
@@ -168,7 +165,6 @@ test('模板元数据缺省与默认工作流回退', (t) => {
     format: TEMPLATE_FORMAT,
     id: 'delta',
     name: '增量',
-    version: 0,
     defaultWorkflow: 5,
     workflows: [
       { id: 'first', value: { name: '第一', graph: graph(1) } },
@@ -219,7 +215,6 @@ test('模板元数据缺省与默认工作流回退', (t) => {
   assert.ok(beta);
   assert.equal(beta.name, 'beta');
   assert.equal(beta.description, '');
-  assert.equal(beta.version, 1);
   assert.equal(beta.defaultWorkflow, '');
   assert.deepEqual(beta.workflows, []);
   assert.deepEqual(beta.agents, []);
@@ -230,7 +225,6 @@ test('模板元数据缺省与默认工作流回退', (t) => {
   assert.ok(gamma);
   assert.equal(gamma.name, 'gamma');
   assert.equal(gamma.description, '');
-  assert.equal(gamma.version, 1);
   assert.equal(gamma.defaultWorkflow, 'zeta');
   assert.equal(gamma.workflows[0].value.name, 'zeta');
   assert.deepEqual(gamma.prerequisites, []);
@@ -238,7 +232,6 @@ test('模板元数据缺省与默认工作流回退', (t) => {
 
   const delta = templates.get('delta');
   assert.ok(delta);
-  assert.equal(delta.version, 1);
   assert.equal(delta.defaultWorkflow, 'first');
 
   // 未配置模板根目录或目录缺失时返回空列表。
@@ -374,13 +367,12 @@ test('重复 ID：模板内角色/工作流先出现者胜；重复模板文件�
   ]);
 });
 
-test('legacy：按版本读取自包含旧快照，不进入当前模板列表', (t) => {
+test('旧模板快照目录不参与当前模板加载，模板只提供当前定义', (t) => {
   const { root, write } = setup(t);
   write('projects/alpha.json', {
     format: TEMPLATE_FORMAT,
     id: 'alpha',
     name: 'Alpha 工程',
-    version: 2,
     agents: [{ id: 'role', ref: 'role' }],
     workflows: [{ id: 'flow', ref: 'flow' }],
   });
@@ -390,7 +382,6 @@ test('legacy：按版本读取自包含旧快照，不进入当前模板列表',
     format: TEMPLATE_FORMAT,
     id: 'alpha',
     name: 'Alpha 工程',
-    version: 1,
     agents: [{ id: 'role', ref: 'role' }],
     workflows: [{ id: 'flow', ref: 'flow' }],
   });
@@ -402,12 +393,10 @@ test('legacy：按版本读取自包含旧快照，不进入当前模板列表',
     templates.list().map((row) => row.id),
     ['alpha'],
   );
-  const legacy = templates.legacy('alpha', 1);
-  assert.ok(legacy);
-  assert.equal(legacy.version, 1);
-  assert.deepEqual(legacy.agents, [{ id: 'role', value: agent('旧角色', '旧提示') }]);
-  assert.deepEqual(legacy.workflows, [{ id: 'flow', value: workflow('旧流程', 2) }]);
-  assert.equal(templates.legacy('alpha', 2), undefined);
-  assert.equal(templates.legacy('missing', 1), undefined);
-  assert.equal(templates.legacy('alpha', 0), undefined);
+  const alpha = templates.get('alpha');
+  assert.ok(alpha);
+  assert.equal('version' in alpha, false);
+  assert.deepEqual(alpha.agents, [{ id: 'role', value: agent('新角色', '新提示') }]);
+  assert.deepEqual(alpha.workflows, [{ id: 'flow', value: workflow('新流程', 1) }]);
+  assert.equal('legacy' in templates, false, '不提供按版本读取旧模板快照');
 });

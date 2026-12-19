@@ -10,7 +10,7 @@ import {
   RemoveAgentDialog,
 } from './AgentDialogs';
 import AgentEditorDialog, { type AgentEditorMode } from './AgentEditorDialog';
-import { agentScopeLabel, groupByScope, referenceLabel, referenceSummary, versionList } from './logic';
+import { agentScopeLabel, groupByScope, referenceLabel, referenceSummary } from './logic';
 
 const agentIcons: Record<string, IconName> = {
   'analyst': 'chat-square-text',
@@ -33,7 +33,7 @@ type Props = {
   onReloadProject: () => Promise<unknown> | unknown;
 };
 
-type ImportSource = Pick<LibraryAgent, 'id' | 'name' | 'scope' | 'version' | 'versions'> & {
+type ImportSource = Pick<LibraryAgent, 'id' | 'name' | 'scope'> & {
   scope: 'builtin' | 'global';
 };
 
@@ -261,7 +261,7 @@ export default function AgentLibrary({ project, catalog, onReloadProject }: Prop
                 </h2>
                 {group.scope === 'global' && <small>只读；如需修改请复制到工程</small>}
                 {group.scope === 'project' && (
-                  <small>工程内可修改、发布或删除；引用位置按最新版工作流计算</small>
+                  <small>工程内可修改、发布或删除；引用位置按当前工作流计算</small>
                 )}
               </header>
               {group.items.length ? (
@@ -273,20 +273,11 @@ export default function AgentLibrary({ project, catalog, onReloadProject }: Prop
                         <div className="lib-row-title">
                           <strong>{agent.name}</strong>
                           <span className="proj-badge">{agentScopeLabel(agent.scope)}</span>
-                          <span className="proj-badge">v{agent.version}</span>
                           {agent.builtIn && <span className="proj-badge">内置只读</span>}
                         </div>
                         <code className="lib-code">{agent.id}</code>
                       </header>
                       <dl className="lib-agent-meta">
-                        <div>
-                          <dt>可用版本</dt>
-                          <dd>
-                            {versionList(agent)
-                              .map((value) => 'v' + value)
-                              .join('、')}
-                          </dd>
-                        </div>
                         <div>
                           <dt>模型</dt>
                           <dd>{agent.modelId ?? '使用工程默认模型'}</dd>

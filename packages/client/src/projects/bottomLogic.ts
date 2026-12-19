@@ -2,6 +2,7 @@ import type { Operation, PublicFrame, Snapshot, Trace, Values } from '@weave/con
 import type { NodeCatalog } from '../api/index';
 import type { RunSnapshot } from '../run/types';
 import { nodeTitle } from '../workflow/graph';
+import { runResultOutputs } from '../run/runLogic';
 
 export type BottomLevel = 'info' | 'warn' | 'error';
 
@@ -17,6 +18,8 @@ export type BottomNodeRef = {
 
 export type BottomPending = {
   runId: string;
+  workflowId: string;
+  workflowName?: string;
   runTitle: string;
   interactionId: string;
   title: string;
@@ -58,7 +61,7 @@ export type BottomIssue = {
   runId?: string;
   node?: string;
   slotId?: string;
-  action?: 'delivery' | 'settings' | 'node';
+  action?: 'delivery' | 'settings' | 'node' | 'run';
 };
 
 /** Root frame, current child frames, and superseded/history frames in depth-first order. */
@@ -123,6 +126,8 @@ function pendingFrom(snapshot: RunSnapshot, refs: Map<string, BottomNodeRef>): B
       const slot = refs.get(item.source);
       return {
         runId: snapshot.id,
+        workflowId: snapshot.workflowId,
+        ...(snapshot.workflow?.name ? { workflowName: snapshot.workflow.name } : {}),
         runTitle,
         interactionId: item.id,
         title: item.title,
@@ -198,6 +203,7 @@ export function deliveryOf(snapshot: Snapshot): BottomDelivery {
     snapshot.delivery !== undefined ||
     snapshot.specifications.length > 0 ||
     artifacts.length > 0 ||
+    runResultOutputs(snapshot.graph).length > 0 ||
     unknownOperations.length > 0 ||
     cleanups.length > 0;
   return {
@@ -242,6 +248,17 @@ export function issuesFor(
   }
   if (!snapshot) return out;
   const refs = nodeRefs(snapshot, nodes);
+  if (snapshot.reason && ['paused', 'pausing'].includes(snapshot.status)) {
+    out.push({
+      id: 'run-paused',
+      severity: 'warn',
+      code: 'RUN_PAUSED',
+      title: '运行已暂停：' + snapshot.reason,
+      detail: '解除阻塞后会由服务重新核验并恢复；无需手动继续。',
+      runId: snapshot.id,
+      action: 'run',
+    });
+  }
   if (snapshot.reason && ['failed', 'blocked', 'cancelled'].includes(snapshot.status)) {
     const statusLabel =
       snapshot.status === 'blocked'
@@ -347,7 +364,6 @@ const traceLabels: Record<string, string> = {
   'operation.reconciled': '外部操作核对',
   'artifact.exported': '导出写入',
   'artifact.failed': '导出失败',
-  'rerun.created': '局部重跑创建',
   'graph.edit': '运行时图编辑',
   'team.created': '创建成员',
   'team.assigned': '分派成员',

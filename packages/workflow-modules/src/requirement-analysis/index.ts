@@ -12,7 +12,6 @@ import {
 import {
   count,
   missing,
-  readonlyRole,
   draft,
   ref,
   renderSpec,
@@ -24,7 +23,6 @@ import {
   strings,
   waiting,
   type RequirementSpec,
-  type DesignSpec,
   type Draft,
   type ModuleRuntime,
 } from '../shared';
@@ -389,51 +387,4 @@ export function requirements(rt?: ModuleRuntime): Handler {
     },
   };
 }
-export function design(rt?: ModuleRuntime): Handler {
-  return {
-    version: 1,
-    title: '设计与验收条件',
-    ports: () => ({ inputs: { requirement: 'RequirementSpec' }, outputs: { design: 'DesignSpec' } }),
-    form: {
-      author: { type: 'string', resource: 'agent-templates', title: '设计编写者', default: 'designer' },
-    },
-    validate(c) {
-      rt?.role(String(c.author ?? 'designer'));
-    },
-    async execute(ctx) {
-      const req = ctx.input.requirement as RequirementSpec;
-      checkSpec(req);
-      const d = (ctx.slot.state.design ??= { draft: draft(), id: randomUUID() }) as {
-        draft: Draft;
-        id: string;
-      };
-      const { agent, inv, outcome } = await rt!.agent(ctx, {
-        key: 'design',
-        task: JSON.stringify({
-          requirement: specIndex(req),
-          decisions: req.decisions,
-          goal: '为已获准需求编写设计规格与可观察验收条件',
-        }),
-        definition: readonlyRole(rt!.role(String(ctx.node.config.author ?? 'designer'))),
-        extra: (_, i) => [
-          ...specReaderTools({ requirement: req }),
-          ...specTools(i, d.draft, { id: d.id, version: 1 }, [], req),
-        ],
-      });
-      if (outcome.status !== 'completed') return outcome;
-      await rt!.releaseRole(agent.id, ctx.slot.id);
-      const design = inv.commits.design?.value as DesignSpec | undefined;
-      if (!design) return missing;
-      checkSpec(design, req);
-      rt!.document(ctx, {
-        source: ref(design),
-        group: req.id,
-        title: design.title,
-        kind: 'design',
-        markdown: renderSpec(design),
-        value: design,
-      });
-      return { status: 'completed', output: { design } };
-    },
-  };
-}
+export { design, designGraph, designStages, type DesignState } from './design';

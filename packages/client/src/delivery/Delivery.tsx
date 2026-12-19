@@ -41,6 +41,7 @@ export function Delivery({
   v,
   online,
   canExport,
+  readOnly = false,
   refresh,
   inspect,
   revision,
@@ -51,6 +52,8 @@ export function Delivery({
   v: Snapshot;
   online: boolean;
   canExport: boolean;
+  /** 只读快照：隐藏应用、重试、覆盖与受审文件控件。 */
+  readOnly?: boolean;
   refresh: () => void;
   openRun?: (runId: string) => void;
 }) {
@@ -80,7 +83,9 @@ export function Delivery({
     <>
       {d?.sha && d.review?.candidate === d.sha && d.review.passed && Array.isArray(d.review.checks) && (
         <>
-          <ReviewedFiles key={d.sha} id={v.id} sha={d.sha} online={online} revision={revision} />
+          {!readOnly && (
+            <ReviewedFiles key={d.sha} id={v.id} sha={d.sha} online={online} revision={revision} />
+          )}
           <article className="stack outcome">
             <h2>独立审查通过</h2>
             <p>
@@ -165,27 +170,29 @@ export function Delivery({
             </strong>
             <code>{String(item.copy ?? item.path)}</code>
             {item.reason != null && <small>{String(item.reason)}</small>}
-            <div className="row">
-              {Object.entries({
-                ...(s !== 'stale' ? { retry: '重试导出' } : {}),
-                ...(s === 'conflict' ? { keep: '保留本地文件', overwrite: '确认覆盖' } : {}),
-                copy: '另存一份',
-              }).map(([action, label]) => (
-                <button
-                  key={action}
-                  disabled={!canExport || busy || ['queued', 'writing'].includes(s)}
-                  className={action === 'overwrite' ? 'danger' : ''}
-                  onClick={() => act(row.id, row.version, action)}
-                >
-                  {label}
-                </button>
-              ))}
-              {desktopBridge() && ['written', 'kept', 'copy', 'conflict'].includes(s) && (
-                <button type="button" onClick={() => void revealArtifact(row.id)}>
-                  在文件管理器中显示
-                </button>
-              )}
-            </div>
+            {!readOnly && (
+              <div className="row">
+                {Object.entries({
+                  ...(s !== 'stale' ? { retry: '重试导出' } : {}),
+                  ...(s === 'conflict' ? { keep: '保留本地文件', overwrite: '确认覆盖' } : {}),
+                  copy: '另存一份',
+                }).map(([action, label]) => (
+                  <button
+                    key={action}
+                    disabled={!canExport || busy || ['queued', 'writing'].includes(s)}
+                    className={action === 'overwrite' ? 'danger' : ''}
+                    onClick={() => act(row.id, row.version, action)}
+                  >
+                    {label}
+                  </button>
+                ))}
+                {desktopBridge() && ['written', 'kept', 'copy', 'conflict'].includes(s) && (
+                  <button type="button" onClick={() => void revealArtifact(row.id)}>
+                    在文件管理器中显示
+                  </button>
+                )}
+              </div>
+            )}
           </div>
         );
       })}

@@ -41,20 +41,3 @@ deb:
   compression: xz
   priority: optional
   maintainer: Weave Maintainers <weave-maintainers@localhost>
-win:
-  target:
-    - target: nsis
-      arch:
-        - x64
-  icon: resources/icons/512x512.png
-  executableName: weave-desktop
-  signExecutable: false
-nsis:
-  artifactName: weave-desktop_${version}_x64.exe
-  oneClick: false
-  perMachine: false
-  allowElevation: false
-  createDesktopShortcut: true
-  createStartMenuShortcut: true
-  shortcutName: 织序 Weave
-  differentialPackage: false

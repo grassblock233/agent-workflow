@@ -93,6 +93,7 @@ export default function RunDelivery({
   view,
   live,
   online,
+  snapshot = false,
   deliveryRevision,
   refresh,
   onOpenRun,
@@ -100,8 +101,11 @@ export default function RunDelivery({
 }: {
   runId: string;
   view: RunSnapshot;
+  /** 本机活动运行的实时订阅是否在线；已结束的本地记录为 false。 */
   live: boolean;
   online: boolean;
+  /** 只读历史快照不提供写入、应用、导出与核对控件。 */
+  snapshot?: boolean;
   deliveryRevision: number;
   refresh: () => void;
   onOpenRun?: (runId: string) => void;
@@ -113,6 +117,10 @@ export default function RunDelivery({
   const unresolved = view.operations.filter(
     (operation) => operation.status === 'unknown' || operation.status === 'partial',
   );
+  // Only read-only history snapshots hide write/apply/retry/reconcile controls. A local ended
+  // run keeps its post-run delivery controls; it just has no live SSE subscription.
+  const readOnly = snapshot === true || view.live === false;
+  const connected = !readOnly && (live ? online : true);
   const hasStructured =
     hasRootOutput ||
     view.delivery != null ||
@@ -140,8 +148,9 @@ export default function RunDelivery({
         {hasStructured && (
           <Delivery
             v={view}
-            online={!live || online}
-            canExport={live && online}
+            online={connected}
+            canExport={connected}
+            readOnly={readOnly}
             refresh={refresh}
             inspect={inspect}
             revision={deliveryRevision}
@@ -163,8 +172,8 @@ export default function RunDelivery({
                 <OperationReconcile
                   runId={runId}
                   operation={operation}
-                  live={live}
-                  online={online}
+                  live={!readOnly}
+                  online={connected}
                   onDone={refresh}
                 />
               </article>

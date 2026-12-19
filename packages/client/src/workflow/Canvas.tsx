@@ -36,6 +36,7 @@ function memoryDisplayConfig(config: Parameters<typeof memoryConfig>[0]) {
 export { layerLayout } from './graph';
 import { PortCard, portColor, type Card } from './PortCard';
 import { useCanvasMemory, type CanvasMemory } from './viewport';
+import type { NodeOverlay } from './nodeStatus';
 export type { CanvasMemory } from './viewport';
 const nodeTypes = { card: PortCard };
 type EdgeInfo = {
@@ -186,16 +187,22 @@ type Props = {
     source: { node: string; port: string; control: boolean },
     targetPort?: string,
   ) => void;
+  /** Explicit edit lock: pan/zoom/select/enter stay available while all mutations are disabled. */
+  readOnly?: boolean;
+  /** Execution status overlay keyed by node id (current frame, or previous round projected on draft). */
+  statusByNode?: Map<string, NodeOverlay>;
   visible?: boolean;
   children?: ReactNode;
 };
 function View(props: Props) {
   const { types, graph: g, layout, frame, selected, onSelect, onMove, onLink, onAdd } = props;
+  const readOnly = props.readOnly === true;
   const { memory, remember } = useCanvasMemory(frame?.id, props.memory, props.layer);
   const [sizes, setSizes] = useState<Record<string, { width: number; height: number }>>({});
   const [local, setLocal] = useState(memory.positions ?? {});
   const reconnecting = useRef(false);
   function move(positions: Record<string, XYPosition>) {
+    if (readOnly || frame) return;
     if (frame) {
       const next = { ...local, ...positions };
       setLocal(next);
@@ -352,7 +359,7 @@ function View(props: Props) {
   const chosen = edge !== undefined ? g.edges[edge] : undefined;
   const nodes = g.nodes.map((n) => {
     const slot = frame?.slots.find((s) => s.node === n.id);
-    const state = slot?.status;
+    const overlay = props.statusByNode?.get(n.id);
     const pool = n.type === 'memory' ? memoryDisplayConfig(n.config) : undefined;
     const callTarget =
       String(n.type) === 'call' ? resolveCallTarget(n.config, types.projectWorkflows) : undefined;
@@ -362,12 +369,10 @@ function View(props: Props) {
       ? `${callTarget.workflowName || callTarget.workflowId}${callTarget.missing ? '（不可用）' : ''}`
       : undefined;
     const moduleName = moduleTarget?.known
-      ? `${moduleTarget.moduleName || moduleTarget.name || '模块'}${moduleTarget.version != null ? ' · v' + moduleTarget.version : ''}${moduleTarget.missing ? '（不可用）' : ''}`
+      ? `${moduleTarget.moduleName || moduleTarget.name || '模块'}${moduleTarget.missing ? '（不可用）' : ''}`
       : undefined;
     const data: Card = {
       id: n.id,
-      round: slot?.round,
-      reason: slot?.reason,
       label: moduleTarget?.known ? '工程模块' : nodeKind(n, types),
       name: moduleName ?? callName ?? pool?.name ?? nodeTitle(n, types),
       memoryConfig: pool,
@@ -375,7 +380,7 @@ function View(props: Props) {
       activeInput: chosen?.kind === 'data' && to(chosen) === n.id ? chosen.to[1] : undefined,
       activeOutput: chosen?.kind === 'data' && from(chosen) === n.id ? chosen.from[1] : undefined,
       kind: n.type,
-      state,
+      ...(overlay ? { overlay } : {}),
       shape: ports(n, types),
       compatible: source
         ? Object.keys(ports(n, types).inputs ?? {}).filter((port) => {
@@ -420,7 +425,9 @@ function View(props: Props) {
     if (frame && paths.has(key)) return [];
     paths.add(key);
     const origin = byId.get(from(e))!;
-    const running = e.kind !== 'memory' && (origin.state === 'running' || byId.get(to(e))?.state === 'running');
+    const running =
+      e.kind !== 'memory' &&
+      (origin.overlay?.status === 'running' || byId.get(to(e))?.overlay?.status === 'running');
     const stroke =
       e.kind === 'memory'
         ? 'var(--port-resource)'
@@ -442,7 +449,7 @@ function View(props: Props) {
     return [
       {
         id: String(i),
-        reconnectable: !frame && !!props.onReconnect && e.kind !== 'feedback',
+        reconnectable: !readOnly && !frame && !!props.onReconnect && e.kind !== 'feedback',
         source: from(e),
         target: to(e),
         type: bypass ? 'bypass' : frame ? 'smoothstep' : 'toolbar',
@@ -457,8 +464,10 @@ function View(props: Props) {
                 selected: edge === i,
                 onAction: props.onEdgeAction,
               },
-        sourceHandle: frame ? 'out' : e.kind === 'memory' ? memoryHandleFor(e.from[1]) : e.kind === 'data' ? e.from[1] : '$control',
-        targetHandle: frame ? 'in' : e.kind === 'memory' ? memoryHandle : e.kind === 'data' ? e.to[1] : '$control',
+        sourceHandle:
+          e.kind === 'memory' ? memoryHandleFor(e.from[1]) : e.kind === 'data' ? e.from[1] : '$control',
+        targetHandle:
+          e.kind === 'memory' ? memoryHandle : e.kind === 'data' ? e.to[1] : '$control',
         markerEnd: { type: MarkerType.ArrowClosed, color: stroke },
         labelStyle: { fill: 'var(--ink-2)' },
         labelBgStyle: { fill: 'var(--surface)' },
@@ -474,6 +483,7 @@ function View(props: Props) {
     ];
   });
   const connect = (c: Connection) => {
+    if (readOnly) return;
     if (!c.sourceHandle || !c.targetHandle) return;
     try {
       const authorization = memoryConnection(c);
@@ -491,8 +501,7 @@ function View(props: Props) {
   };
   function candidateConfig(type: NodeType): Record<string, unknown> | undefined {
     if (String(type.type) === 'call') return undefined;
-    if (type.type === 'module')
-      return { name: type.name, implementation: type.version, ...(type.defaults ?? {}) };
+    if (type.type === 'module') return { name: type.name, ...(type.defaults ?? {}) };
     if (type.defaults) return structuredClone(type.defaults);
     if (type.type === 'agent')
       return {
@@ -508,7 +517,16 @@ function View(props: Props) {
   }
   function connectEnd(event: MouseEvent | TouchEvent, state: FinalConnectionState) {
     connecting(undefined);
-    if (reconnecting.current || frame || !props.onConnectCreate || !state.fromNode || !state.fromHandle || state.toNode) return;
+    if (
+      readOnly ||
+      reconnecting.current ||
+      frame ||
+      !props.onConnectCreate ||
+      !state.fromNode ||
+      !state.fromHandle ||
+      state.toNode
+    )
+      return;
     if (state.fromHandle.id?.startsWith(memoryHandle + ':')) return;
     const sourceId = state.fromNode.id;
     const sourceNode = g.nodes.find((n) => n.id === sourceId);
@@ -562,11 +580,12 @@ function View(props: Props) {
             openMemory(id);
           }}
           onDoubleClick={(e) => {
-            if ((e.target as HTMLElement).classList.contains('react-flow__pane'))
+            if (!readOnly && (e.target as HTMLElement).classList.contains('react-flow__pane'))
               props.onSearch?.(flow.screenToFlowPosition({ x: e.clientX, y: e.clientY }));
           }}
           onDragOver={(e) => e.preventDefault()}
           onDrop={(e) => {
+            if (readOnly) return;
             const index = e.dataTransfer.getData('application/weave');
             if (index && types.nodes[Number(index)])
               onAdd?.(Number(index), flow.screenToFlowPosition({ x: e.clientX, y: e.clientY }));
@@ -578,7 +597,9 @@ function View(props: Props) {
               'controls.zoomIn.ariaLabel': '放大',
               'controls.zoomOut.ariaLabel': '缩小',
               'controls.fitView.ariaLabel': '适应全图',
-              'node.a11yDescription.default': '按 Enter 或空格选择节点，方向键移动节点。',
+              'node.a11yDescription.default': readOnly
+                ? '按 Enter 或空格选择节点。'
+                : '按 Enter 或空格选择节点，方向键移动节点。',
             }}
             nodes={nodes}
             edges={edges}
@@ -592,9 +613,9 @@ function View(props: Props) {
             onMoveEnd={(_, viewport) => {
               if (manual.current) remember({ viewport });
             }}
-            zoomOnDoubleClick={!props.onSearch}
+            zoomOnDoubleClick={!readOnly && !props.onSearch}
             onPaneContextMenu={
-              props.onSearch
+              props.onSearch && !readOnly
                 ? (e) => {
                     e.preventDefault();
                     props.onSearch?.(flow.screenToFlowPosition({ x: e.clientX, y: e.clientY }));
@@ -602,23 +623,25 @@ function View(props: Props) {
                 : undefined
             }
             selectionMode={SelectionMode.Partial}
-            multiSelectionKeyCode={frame ? null : ['Control', 'Meta']}
-            selectionKeyCode={frame ? null : 'Shift'}
+            multiSelectionKeyCode={readOnly ? null : frame ? null : ['Control', 'Meta']}
+            selectionKeyCode={readOnly ? null : frame ? null : 'Shift'}
             fitViewOptions={{ maxZoom: 1, padding: 0.08 }}
             minZoom={0.1}
             maxZoom={2}
-            nodesConnectable={!!onLink}
+            nodesDraggable={!readOnly && !frame}
+            nodesConnectable={!readOnly && !!onLink}
             onConnectStart={(_, p) => {
+              if (readOnly) return;
               setMenu(undefined);
               if (p.nodeId && p.handleType === 'source' && p.handleId && p.handleId !== '$control' && !p.handleId.startsWith(memoryHandle + ':'))
                 connecting([p.nodeId, p.handleId]);
             }}
             onConnectEnd={connectEnd}
             onConnect={connect}
-            edgesReconnectable={!frame && !!props.onReconnect}
+            edgesReconnectable={!readOnly && !frame && !!props.onReconnect}
             onReconnectStart={() => { reconnecting.current = true; }}
             onReconnectEnd={() => { reconnecting.current = false; }}
-            onReconnect={props.onReconnect && !frame
+            onReconnect={props.onReconnect && !frame && !readOnly
               ? (edge, connection) => props.onReconnect?.(Number(edge.id), connection)
               : undefined}
             deleteKeyCode={null}
@@ -631,8 +654,12 @@ function View(props: Props) {
                 openMemory(n.id);
                 return;
               }
+              const moduleEntry =
+                frame && (n.data.kind === 'module' || n.data.kind === 'subgraph' || n.data.kind === 'call');
               if (
-                frame ? frame.slots.some((s) => s.node === n.id && s.child) : n.data.kind === 'subgraph'
+                frame
+                  ? moduleEntry || frame.slots.some((s) => s.node === n.id && s.child)
+                  : n.data.kind === 'subgraph' || n.data.kind === 'module' || n.data.kind === 'call'
               )
                 props.onEnter?.(n.id);
             }}
@@ -651,6 +678,7 @@ function View(props: Props) {
                   changed = true;
                 }
                 if (c.type === 'position' && c.position) {
+                  if (readOnly || frame) continue;
                   positions[c.id] = c.position;
                   if (c.dragging) dragging = true;
                 }

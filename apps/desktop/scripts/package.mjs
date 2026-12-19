@@ -78,14 +78,12 @@ async function main() {
   const filename = 'weave-desktop_' + version + target.suffix;
   const installer = join(OUTPUT_DIR, filename);
   const bytes = readFileSync(installer);
-  if (mode === 'win' && bytes.toString('ascii', 0, 2) !== 'MZ')
-    throw Error('无效的 Windows 安装程序');
   const hash = createHash('sha256').update(bytes).digest('hex');
   const shaFile = installer + '.sha256';
   writeFileSync(shaFile, hash + '  ' + filename + '\n');
 
   const dpkg = '/usr/bin/dpkg-deb';
-  if (mode === 'deb' && existsSync(dpkg)) {
+  if (existsSync(dpkg)) {
     const info = spawnSync(dpkg, ['-I', installer], { encoding: 'utf8' });
     if (info.status !== 0) throw Error('dpkg-deb -I 失败：' + (info.stderr || 'unknown'));
     if (!/^\s*Package: weave-desktop$/m.test(info.stdout)) throw Error('DEB Package 字段不正确');

@@ -21,7 +21,7 @@ Agent 的私有 `Memory` 只属于一个实例：同模板创建的两个实例�
 - 自动写入在每次 Agent 推进返回后和终态执行，按 `rules.write` 选择事件：用户输入、最终回复、其余业务回复、工具调用和工具结果。写入键为 `user:<inv>`、`reply:<inv>:final`、`reply:<inv>:<requestId>:intermediate`、`tool:<inv>:<entryKey>:call|result`，同键已存在时不重复追加；变化后写入检查点，确保等待/重启恢复不重复。并发追加在进程内同步提交，重复加载后条目保持一致。
 - 容量按 Unicode 字符数计算，pinned 条目在压缩中保留。超容量时保留全部原文并设置 `warning='OVER_CAPACITY'`；压缩由 `POST .../compress` 显式触发，使用配置的压缩模型/提示词把未固定条目替换成一条 `source:'summary'` 条目，成功清除告警，失败保留原文并设置 `warning='COMPRESSION_FAILED'`。自动写入不隐式调用压缩模型。手动清空要求 `confirm:true` 且 `scope` 与池范围一致，确认后移除全部条目（包括 pinned）。
 - `Snapshot.contexts` 保存池的只读副本，`Snapshot.contextInjections` 从各请求的 `Step.injections` 提取带 `poolId` 的注入，按 Agent、请求、估算输入和文本展示。历史快照与仍可写的工程池分开；工具和快照输出都经 redactor 过滤已登记凭据。
-- 工作台上下文页列出工程池和当前工作流中尚未创建资源的节点占位池；管理设置、条目、清空、压缩预览/执行，并读取最近运行快照展示逐请求注入。节点卡片显示名称、作用域、条目数/容量和告警；Agent 属性页显示上下文接口端口。上下文接口不连接时不会缺项。
+- 工作台上下文页列出工程池和当前工作流中尚未创建资源的节点占位池；管理设置、条目、清空、压缩预览/执行，并读取当前运行快照展示逐请求注入。节点卡片显示名称、作用域、条目数/容量和告警；Agent 属性页显示上下文接口端口。上下文接口不连接时不会缺项。
 
 ## Alternatives considered
 

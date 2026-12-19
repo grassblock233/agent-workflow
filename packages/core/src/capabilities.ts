@@ -168,6 +168,59 @@ function collectMirrorStrings(value: unknown, into: Set<string>, depth = 0): voi
   }
 }
 
+/**
+ * 身份、状态与结构字段不参与正文擦除：MCP 参数或结果中偶然出现角色名、槽位标识、工具名等
+ * 短字符串时，不能因此改写快照中的实例、槽位、服务别名和工具身份。
+ */
+const WASH_PROTECTED_KEYS = new Set([
+  'id',
+  'instanceId',
+  'invocationId',
+  'requestId',
+  'callId',
+  'key',
+  'type',
+  'kind',
+  'name',
+  'role',
+  'instance',
+  'agent',
+  'source',
+  'sourceNode',
+  'node',
+  'nodeInvocationId',
+  'slot',
+  'slotId',
+  'scope',
+  'serverId',
+  'connectionId',
+  'tool',
+  'tools',
+  'rawName',
+  'publicName',
+  'toolDigest',
+  'targetDigest',
+  'argumentDigest',
+  'digest',
+  'configVersion',
+  'configGeneration',
+  'catalogRevision',
+  'credentialVersions',
+  'status',
+  'code',
+  'reason',
+  'version',
+  'omitted',
+  'cwd',
+  'runId',
+  'workspaceId',
+  'workflowId',
+  'workflowVersion',
+  'operationId',
+  'command',
+  'interpreter',
+]);
+
 function washCapabilityStrings(value: unknown, texts: string[]): unknown {
   if (typeof value === 'string') {
     let out = value;
@@ -178,7 +231,7 @@ function washCapabilityStrings(value: unknown, texts: string[]): unknown {
   if (value && typeof value === 'object') {
     const out: Record<string, unknown> = {};
     for (const [key, item] of Object.entries(value as Record<string, unknown>))
-      out[key] = washCapabilityStrings(item, texts);
+      out[key] = WASH_PROTECTED_KEYS.has(key) ? item : washCapabilityStrings(item, texts);
     return out;
   }
   return value;

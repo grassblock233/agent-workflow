@@ -15,16 +15,14 @@
         "id": "baseline",
         "type": "module",
         "config": {
-          "name": "git-baseline",
-          "implementation": 1
+          "name": "git-baseline"
         }
       },
       {
         "id": "plan",
         "type": "module",
         "config": {
-          "name": "task-planning",
-          "implementation": 1
+          "name": "task-planning"
         }
       },
       {
@@ -32,7 +30,6 @@
         "type": "module",
         "config": {
           "name": "task-execution",
-          "implementation": 1,
           "confirm": true,
           "concurrency": 4,
           "repairs": 3
@@ -51,33 +48,69 @@
     "edges": [
       {
         "kind": "data",
-        "from": ["input", "design"],
-        "to": ["baseline", "design"]
+        "from": [
+          "input",
+          "design"
+        ],
+        "to": [
+          "baseline",
+          "design"
+        ]
       },
       {
         "kind": "data",
-        "from": ["baseline", "design"],
-        "to": ["plan", "design"]
+        "from": [
+          "baseline",
+          "design"
+        ],
+        "to": [
+          "plan",
+          "design"
+        ]
       },
       {
         "kind": "data",
-        "from": ["baseline", "design"],
-        "to": ["execute", "design"]
+        "from": [
+          "baseline",
+          "design"
+        ],
+        "to": [
+          "execute",
+          "design"
+        ]
       },
       {
         "kind": "data",
-        "from": ["baseline", "base"],
-        "to": ["execute", "base"]
+        "from": [
+          "baseline",
+          "base"
+        ],
+        "to": [
+          "execute",
+          "base"
+        ]
       },
       {
         "kind": "data",
-        "from": ["plan", "plan"],
-        "to": ["execute", "plan"]
+        "from": [
+          "plan",
+          "plan"
+        ],
+        "to": [
+          "execute",
+          "plan"
+        ]
       },
       {
         "kind": "data",
-        "from": ["execute", "delivery"],
-        "to": ["output", "delivery"]
+        "from": [
+          "execute",
+          "delivery"
+        ],
+        "to": [
+          "output",
+          "delivery"
+        ]
       }
     ]
   }

@@ -14,7 +14,6 @@
     "desktop:build": "node apps/desktop/scripts/build.mjs",
     "desktop:pack": "node apps/desktop/scripts/package.mjs pack",
     "desktop:deb": "node apps/desktop/scripts/package.mjs deb",
-    "desktop:win": "node apps/desktop/scripts/package.mjs win",
     "desktop:p0a": "node --import tsx apps/desktop/scripts/p0a.mjs",
     "test:desktop": "node --import tsx --test \"apps/desktop/tests/*.test.ts\"",
     "test": "node --import tsx --test \"tests/**/*.test.ts\" \"packages/*/tests/*.test.ts\" \"apps/*/tests/*.test.ts\"",
@@ -55,6 +54,7 @@
   ],
   "allowScripts": {
     "esbuild@0.28.2": true,
+    "node-pty@1.1.0": true,
     "electron-winstaller": false
   }
 }

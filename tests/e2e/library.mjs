@@ -139,6 +139,12 @@ try {
   await publish.getByRole('button', { name: '发布到全局', exact: true }).click();
   await publish.waitFor({ state: 'detached' });
   await page.locator('.lib-section').filter({ hasText: '用户全局' }).locator('.lib-agent-card').filter({ hasText: '全局验收角色' }).waitFor();
+  // 角色卡不再显示版本徽标或可用版本行。
+  const agentCardsText = await page.locator('.lib-agent-card').allInnerTexts();
+  assert.ok(agentCardsText.length > 0);
+  for (const text of agentCardsText) {
+    assert.doesNotMatch(text, /可用版本|版本徽标|版本 \d+|\bv\d+\b/);
+  }
 
   await button('工程菜单').click();
   await button('关闭工程').click();
@@ -164,6 +170,8 @@ try {
   const modules = await page.locator('.lib-page').innerText();
   assert.match(modules, /内置/);
   assert.match(modules, /任务计划|需求讨论与独立审查|执行、汇总与独立验收/);
+  // 模块卡去掉标题旁版本徽标、独立版本行和引用里的固定版本。
+  assert.doesNotMatch(modules, /版本|固定版本|可用版本/);
 
   // 新建模块弹窗的进入与退场、窄屏留白和减少动态效果。
   const openModule = button('新建模块').first();
@@ -220,6 +228,9 @@ try {
   const settingsText = await page.locator('.project-settings').innerText();
   assert.match(settingsText, /缺失|依赖/);
   assert.match(settingsText, /凭据/);
+  // 工程设置不再提供模板升级区、说明或升级操作。
+  assert.doesNotMatch(settingsText, /模板升级|升级检查|应用升级|升级到/);
+  assert.equal(await page.getByRole('button', { name: /升级/ }).count(), 0);
   await page.getByRole('button', { name: /重新检查/ }).click();
   await page.getByText(/重新检查完成/).waitFor();
   assert.match(settingsText, /迁移工程目录/);

@@ -141,7 +141,6 @@ function blankGraph(): Graph {
 
 function agentGraph(
   template: string,
-  version?: number,
   label?: string,
   nodeId = 'agent',
 ): Graph {
@@ -152,7 +151,7 @@ function agentGraph(
         id: nodeId,
         type: 'agent',
         ...(label ? { label } : {}),
-        config: { template, ...(version !== undefined ? { version } : {}) },
+        config: { template },
       },
       { id: 'end', type: 'end', config: { inputs: { text: 'String' } } },
     ],
@@ -392,7 +391,6 @@ test('templatesSummary：省略 templates 时读取仓库模板，自定义目�
     id: 'alpha',
     name: '  Alpha 工程  ',
     description: '自定义模板',
-    version: 3,
     defaultWorkflow: 'flow',
     prerequisites: ['model'],
     handoffs: [{ from: 'flow', output: 'result', to: 'next', input: 'task' }],
@@ -408,7 +406,6 @@ test('templatesSummary：省略 templates 时读取仓库模板，自定义目�
     format: TEMPLATE_FORMAT,
     id: 'blank',
     name: '自定义空白',
-    version: 1,
     defaultWorkflow: 'main',
     workflows: [{ id: 'main', value: { name: '自定义主流程', graph: blankGraph() } }],
     agents: [],
@@ -443,7 +440,7 @@ test('templatesSummary：省略 templates 时读取仓库模板，自定义目�
   });
   assert.equal(alpha.name, '自定义工程');
   assert.equal(alpha.path, realpathSync(projectPath));
-  assert.deepEqual(alpha.template, { id: 'alpha', name: 'Alpha 工程', version: 3 });
+  assert.deepEqual(alpha.template, { id: 'alpha', name: 'Alpha 工程' });
   assert.deepEqual(alpha.handoffs, [{ from: 'flow', output: 'result', to: 'next', input: 'task' }]);
   assert.deepEqual(
     alpha.workflows.map((row) => [row.id, row.version, row.value.name]),
@@ -455,19 +452,21 @@ test('templatesSummary：省略 templates 时读取仓库模板，自定义目�
   );
   const flowFile = readJson(join(projectPath, '.weave', 'workflows', 'flow.json'));
   assert.equal(flowFile.format, RESOURCE_FORMAT);
-  assert.equal(flowFile.versions[0].note, '来自模板 Alpha 工程');
+  assert.equal(flowFile.value.name, '自定义流程');
+  assert.equal(flowFile.version, 1);
+  assert.equal('versions' in flowFile, false);
   assert.equal(readFileSync(join(customRoot, 'projects', 'alpha.json'), 'utf8'), alphaTemplateBytes);
 
   const defaultPath = custom.dir('custom-default');
   const fallback = custom.projects.create({ name: '默认模板', path: defaultPath });
-  assert.deepEqual(fallback.template, { id: 'blank', name: '自定义空白', version: 1 });
+  assert.deepEqual(fallback.template, { id: 'blank', name: '自定义空白' });
   assert.deepEqual(
     fallback.workflows.map((row) => row.value.name),
     ['自定义主流程'],
   );
 });
 
-test('create：复制模板到 .weave、清单与资源版本、workspace/最近记录、模板源隔离', (t) => {
+test('create：复制模板到 .weave、单份资源文件、workspace/最近记录、模板源隔离', (t) => {
   const h = setup(t, { builtins: ['ask_user', 'read_file', 'write_file', 'grep'] });
   const projectPath = h.dir('template-project');
   writeFileSync(join(projectPath, '业务文件.txt'), '不要改动');
@@ -491,7 +490,7 @@ test('create：复制模板到 .weave、清单与资源版本、workspace/最近
   assert.equal(info.path, realpathSync(projectPath));
   assert.equal(info.name, '需求工程');
   assert.equal(info.defaultModelId, 'default');
-  assert.deepEqual(info.template, { id: 'requirement-analysis', name: '需求分析', version: 2 });
+  assert.deepEqual(info.template, { id: 'requirement-analysis', name: '需求分析' });
   assert.deepEqual(info.handoffs, []);
   assert.deepEqual(info.workflows.map((row) => row.id), ['requirement-analysis']);
   assert.deepEqual(info.workflows[0].value, templateWorkflow);
@@ -519,7 +518,6 @@ test('create：复制模板到 .weave、清单与资源版本、workspace/最近
   assert.deepEqual(manifest.template, {
     id: 'requirement-analysis',
     name: '需求分析',
-    version: 2,
   });
   assert.deepEqual(manifest.handoffs, []);
   assert.equal(manifest.createdAt, info.createdAt);
@@ -531,15 +529,15 @@ test('create：复制模板到 .weave、清单与资源版本、workspace/最近
   assert.equal(workflowFile.kind, 'workflow');
   assert.equal(workflowFile.id, 'requirement-analysis');
   assert.equal(workflowFile.name, '需求分析');
-  assert.equal(workflowFile.versions.length, 1);
-  assert.equal(workflowFile.versions[0].version, 1);
-  assert.equal(workflowFile.versions[0].note, '来自模板 需求分析');
-  assert.deepEqual(workflowFile.versions[0].value, templateWorkflow);
+  assert.equal(workflowFile.version, 1);
+  assert.equal('versions' in workflowFile, false);
+  assert.deepEqual(workflowFile.value, templateWorkflow);
   const agentFile = readJson(join(projectPath, '.weave', 'agents', 'analyst.json'));
   assert.equal(agentFile.format, RESOURCE_FORMAT);
   assert.equal(agentFile.kind, 'agent');
-  assert.equal(agentFile.versions[0].note, '来自模板 需求分析');
-  assert.deepEqual(agentFile.versions[0].value, templateAgent);
+  assert.equal(agentFile.version, 1);
+  assert.equal('versions' in agentFile, false);
+  assert.deepEqual(agentFile.value, templateAgent);
 
   const workspace = h.db.resource<Workspace>('workspaces', info.id);
   assert.equal(workspace?.version, 1);
@@ -569,7 +567,7 @@ test('create：复制模板到 .weave、清单与资源版本、workspace/最近
   });
   assert.equal(edited.version, 2);
   assert.equal(h.projects.agent(info.id, 'analyst').value.name, '工程内改写');
-  assert.equal(h.projects.agent(info.id, 'analyst', 1).value.name, templateAgent.name);
+  assert.equal(h.projects.agent(info.id, 'analyst').version, 2);
   const otherPath = h.dir('other-project');
   const other = h.projects.create({
     name: '另一工程',
@@ -628,7 +626,7 @@ test('create 失败：输入与目录校验、已有工程/外来 .weave、只�
 
   const blankFallback = h.dir('blank-fallback');
   const fallback = h.projects.create({ name: '空白回退', path: blankFallback, templateId: '   ' });
-  assert.deepEqual(fallback.template, { id: 'blank', name: '空白工程', version: 1 });
+  assert.deepEqual(fallback.template, { id: 'blank', name: '空白工程' });
   assert.deepEqual(fallback.workflows.map((row) => row.id), ['main']);
 
   const readonly = h.dir('readonly-create');
@@ -725,7 +723,7 @@ test('open：真实路径与符号链接、复制件冲突、saveAs、最近记�
   assert.notEqual(saved.id, original.id);
   assert.equal(saved.path, realpathSync(copyPath));
   assert.equal(saved.name, '原件');
-  assert.deepEqual(saved.template, { id: 'blank', name: '空白工程', version: 1 });
+  assert.deepEqual(saved.template, { id: 'blank', name: '空白工程' });
   assert.deepEqual(saved.workflows.map((row) => row.id), ['main']);
   assert.deepEqual(
     saved.runs.map((row) => [row.id, row.live]),
@@ -737,7 +735,7 @@ test('open：真实路径与符号链接、复制件冲突、saveAs、最近记�
   assert.equal(copyManifest.name, '原件');
   assert.notEqual(copyManifest.createdAt, original.createdAt);
   assert.notEqual(copyManifest.updatedAt, original.updatedAt);
-  assert.deepEqual(copyManifest.template, { id: 'blank', name: '空白工程', version: 1 });
+  assert.deepEqual(copyManifest.template, { id: 'blank', name: '空白工程' });
   assert.equal(h.projects.recent().length, 2);
   assert.deepEqual(
     h.projects
@@ -954,7 +952,7 @@ test('locate/manifest/isProjectWorkspace：最近记录回退、失效 workspace
   assert.equal(locatedInfo.path, main.path);
 });
 
-test('workflow CRUD：草稿校验放行/拒绝、覆盖保存、版本冲突、删除与注入 form', (t) => {
+test('workflow CRUD：草稿校验放行/拒绝、单份覆盖保存、冲突、删除与注入 form', (t) => {
   const h = setup(t);
   h.seedWorkflow('base-flow', { name: '全局流程', graph: blankGraph() });
   const project = h.projects.create({
@@ -978,10 +976,9 @@ test('workflow CRUD：草稿校验放行/拒绝、覆盖保存、版本冲突、
   assert.equal(file.kind, 'workflow');
   assert.equal(file.id, 'flow');
   assert.equal(file.name, '流程一');
-  assert.equal(file.versions.length, 1);
-  assert.equal(file.versions[0].version, 1);
-  assert.equal(file.versions[0].note, '初版');
-  assert.deepEqual(file.versions[0].value, flowValue);
+  assert.equal(file.version, 1);
+  assert.equal('versions' in file, false);
+  assert.deepEqual(file.value, flowValue);
   assert.deepEqual(
     h.projects.workflows(project.id).map((row) => row.id),
     ['flow', 'main'],
@@ -1074,9 +1071,9 @@ test('workflow CRUD：草稿校验放行/拒绝、覆盖保存、版本冲突、
   assert.equal(updated.version, 2);
   assert.equal(updated.value.name, '流程一更新');
   const updatedFile = readJson(join(project.path, '.weave', 'workflows', 'flow.json'));
-  assert.equal(updatedFile.versions.length, 1);
-  assert.equal(updatedFile.versions[0].version, 2);
-  assert.equal(updatedFile.versions[0].note, '第二版');
+  assert.equal(updatedFile.version, 2);
+  assert.equal('versions' in updatedFile, false);
+  assert.equal(updatedFile.value.name, '流程一更新');
   h.control.validate = () => {
     throw Error('MISSING_REQUIRED_INPUT task');
   };
@@ -1192,7 +1189,7 @@ test('workflow CRUD：草稿校验放行/拒绝、覆盖保存、版本冲突、
   );
 });
 
-test('agent CRUD：注入 builtins 校验、版本历史、冲突与删除', (t) => {
+test('agent CRUD：注入 builtins 校验、单份当前定义、冲突与删除', (t) => {
   const h = setup(t, { builtins: ['read_file', 'custom_tool'] });
   const project = h.projects.create({
     name: '角色工程',
@@ -1218,11 +1215,11 @@ test('agent CRUD：注入 builtins 校验、版本历史、冲突与删除', (t)
   assert.equal(file.kind, 'agent');
   assert.equal(file.id, 'role');
   assert.equal(file.name, '角色');
-  assert.equal(file.versions.length, 1);
-  assert.equal(file.versions[0].note, '初版');
+  assert.equal(file.version, 1);
+  assert.equal('versions' in file, false);
+  assert.deepEqual(file.value, roleValue);
   assert.deepEqual(h.projects.agents(project.id), [role]);
   assert.deepEqual(h.projects.agent(project.id, 'role'), role);
-  assert.deepEqual(h.projects.agent(project.id, 'role', 1), role);
 
   const generated = h.projects.createAgent(project.id, {
     value: { name: '自动角色', systemPrompt: '自动提示', tools: ['read_file'] },
@@ -1278,22 +1275,11 @@ test('agent CRUD：注入 builtins 校验、版本历史、冲突与删除', (t)
     note: '第二版',
   });
   assert.deepEqual(updated, { id: 'role', version: 2, value: updatedValue });
-  const history = readJson(join(project.path, '.weave', 'agents', 'role.json'));
-  assert.equal(history.versions.length, 2);
-  assert.equal(history.versions[0].note, '初版');
-  assert.equal(history.versions[1].note, '第二版');
-  assert.deepEqual(history.versions[0].value, roleValue);
-  assert.deepEqual(history.versions[1].value, updatedValue);
-  assert.equal(h.projects.agent(project.id, 'role', 1).value.name, '角色');
-  assert.equal(h.projects.agent(project.id, 'role', 2).value.name, '角色二');
-  assert.equal(
-    failure(() => h.projects.agent(project.id, 'role', 99)).message,
-    'VERSION_UNAVAILABLE agent/role@99',
-  );
-  assert.equal(
-    failure(() => h.projects.agent(project.id, 'role', -1)).message,
-    'VERSION_UNAVAILABLE agent/role@-1',
-  );
+  const currentFile = readJson(join(project.path, '.weave', 'agents', 'role.json'));
+  assert.equal(currentFile.version, 2);
+  assert.equal('versions' in currentFile, false);
+  assert.deepEqual(currentFile.value, updatedValue);
+  assert.equal(h.projects.agent(project.id, 'role').value.name, '角色二');
 
   const stale = failure(() =>
     h.projects.updateAgent(project.id, 'role', {
@@ -1353,7 +1339,7 @@ test('agent CRUD：注入 builtins 校验、版本历史、冲突与删除', (t)
   assert.deepEqual(h.projects.agents(project.id), []);
 });
 
-test('module CRUD：图端点校验、历史版本、草稿校验、冲突与删除', (t) => {
+test('module CRUD：图端点校验、单份当前定义、草稿校验、冲突与删除', (t) => {
   const h = setup(t);
   const project = h.projects.create({
     name: '模块工程',
@@ -1384,9 +1370,9 @@ test('module CRUD：图端点校验、历史版本、草稿校验、冲突与删
   assert.equal(file.kind, 'module');
   assert.equal(file.id, 'mod');
   assert.equal(file.name, '模块');
-  assert.equal(file.versions.length, 1);
-  assert.equal(file.versions[0].note, '初版');
-  assert.deepEqual(file.versions[0].value, firstValue);
+  assert.equal(file.version, 1);
+  assert.equal('versions' in file, false);
+  assert.deepEqual(file.value, firstValue);
   assert.deepEqual(h.projects.module(project.id, 'mod'), mod);
 
   const plain = h.projects.createModule(project.id, {
@@ -1491,24 +1477,11 @@ test('module CRUD：图端点校验、历史版本、草稿校验、冲突与删
     note: '第二版',
   });
   assert.deepEqual(updated, { id: 'mod', version: 2, value: secondValue });
-  const history = readJson(join(project.path, '.weave', 'modules', 'mod.json'));
-  assert.equal(history.versions.length, 2);
-  assert.equal(history.versions[0].note, '初版');
-  assert.deepEqual(history.versions[0].value, firstValue);
-  assert.equal(history.versions[1].note, '第二版');
-  assert.deepEqual(history.versions[1].value, secondValue);
-  assert.deepEqual(h.projects.module(project.id, 'mod', 1).value, firstValue);
-  assert.deepEqual(h.projects.module(project.id, 'mod', 2).value, secondValue);
-  assert.equal(
-    failure(() => h.projects.module(project.id, 'mod', 99)).message,
-    'VERSION_UNAVAILABLE module/mod@99',
-  );
-  for (const version of [-1, 1.5, '1']) {
-    assert.equal(
-      failure(() => h.projects.module(project.id, 'mod', version as unknown as number)).message,
-      'INVALID_VERSION',
-    );
-  }
+  const currentFile = readJson(join(project.path, '.weave', 'modules', 'mod.json'));
+  assert.equal(currentFile.version, 2);
+  assert.equal('versions' in currentFile, false);
+  assert.deepEqual(currentFile.value, secondValue);
+  assert.deepEqual(h.projects.module(project.id, 'mod').value, secondValue);
   const info = h.projects.info(project.id);
   assert.deepEqual(
     info.modules.map((row) => [row.id, row.version]).sort(),
@@ -1518,10 +1491,7 @@ test('module CRUD：图端点校验、历史版本、草稿校验、冲突与删
       ['tolerated', 1],
     ],
   );
-  assert.deepEqual(
-    info.moduleHistory?.filter((row) => row.id === 'mod').map((row) => row.version),
-    [1, 2],
-  );
+  assert.equal('moduleHistory' in info, false);
 
   const stale = failure(() =>
     h.projects.updateModule(project.id, 'mod', {
@@ -1581,7 +1551,7 @@ test('module CRUD：图端点校验、历史版本、草稿校验、冲突与删
   assert.equal(h.projects.modules(project.id).some((row) => row.id === 'mod'), false);
 });
 
-test('libraryAgents：工程/全局/内置角色、版本、引用归工程与覆盖归属', (t) => {
+test('libraryAgents：工程/全局/内置角色、当前定义、引用归工程与覆盖归属', (t) => {
   const h = setup(t);
   h.seedAgent('analyst', storedAgent('需求主持人', { model: 'default', builtIn: true }));
   h.seedAgent('reviewer', storedAgent('内置审查者', { model: 'default', builtIn: true }));
@@ -1606,14 +1576,14 @@ test('libraryAgents：工程/全局/内置角色、版本、引用归工程与�
 
   h.projects.createWorkflow(project.id, {
     id: 'direct',
-    value: { name: '直接引用', graph: agentGraph('local', 1, '本地节点') },
+    value: { name: '直接引用', graph: agentGraph('local', '本地节点') },
   });
   const nestedGraph: Graph = {
     nodes: [
       {
         id: 'sub',
         type: 'subgraph',
-        config: { graph: agentGraph('local', 2, '子图节点') },
+        config: { graph: agentGraph('local', '子图节点') },
       },
     ],
     edges: [],
@@ -1624,28 +1594,32 @@ test('libraryAgents：工程/全局/内置角色、版本、引用归工程与�
   });
   h.projects.createWorkflow(project.id, {
     id: 'builtin-ref',
-    value: { name: '内置引用', graph: agentGraph('reviewer', undefined, '内置节点') },
+    value: { name: '内置引用', graph: agentGraph('reviewer', '内置节点') },
   });
   h.projects.createWorkflow(project.id, {
     id: 'analyst-ref',
-    value: { name: '覆盖引用', graph: agentGraph('analyst', 1, '覆盖节点') },
+    value: { name: '覆盖引用', graph: agentGraph('analyst', '覆盖节点') },
   });
   h.projects.createWorkflow(project.id, {
     id: 'global-ref',
-    value: { name: '全局覆盖引用', graph: agentGraph('global-a', 1, '全局覆盖节点') },
+    value: { name: '全局覆盖引用', graph: agentGraph('global-a', '全局覆盖节点') },
   });
 
   const agents = h.projects.libraryAgents(project.id).agents;
   assert.deepEqual(
-    agents.map((row) => [row.id, row.scope, row.version, row.versions]),
+    agents.map((row) => [row.id, row.scope, row.version]),
     [
-      ['analyst', 'project', 1, [1]],
-      ['global-a', 'project', 1, [1]],
-      ['local', 'project', 2, [1, 2]],
-      ['analyst', 'builtin', 1, [1]],
-      ['global-a', 'global', 2, [1, 2]],
-      ['reviewer', 'builtin', 1, [1]],
+      ['analyst', 'project', 1],
+      ['global-a', 'project', 1],
+      ['local', 'project', 2],
+      ['analyst', 'builtin', 1],
+      ['global-a', 'global', 2],
+      ['reviewer', 'builtin', 1],
     ],
+  );
+  assert.equal(
+    agents.every((row) => !('versions' in row)),
+    true,
   );
 
   const projectLocal = agents.find((row) => row.id === 'local');
@@ -1655,11 +1629,11 @@ test('libraryAgents：工程/全局/内置角色、版本、引用归工程与�
   assert.deepEqual(projectLocal.value, localV2.value);
   assert.deepEqual(
     projectLocal.references
-      .map((row) => [row.workflowId, row.workflowName, row.nodeId, row.label, row.version])
+      .map((row) => [row.workflowId, row.workflowName, row.nodeId, row.label])
       .sort(),
     [
-      ['direct', '直接引用', 'agent', '本地节点', 1],
-      ['nested', '子图引用', 'agent', '子图节点', 2],
+      ['direct', '直接引用', 'agent', '本地节点'],
+      ['nested', '子图引用', 'agent', '子图节点'],
     ],
   );
 
@@ -1669,13 +1643,8 @@ test('libraryAgents：工程/全局/内置角色、版本、引用归工程与�
   assert.ok(projectAnalyst);
   assert.equal('builtIn' in projectAnalyst.value, false);
   assert.deepEqual(
-    projectAnalyst.references.map((row) => [
-      row.workflowId,
-      row.nodeId,
-      row.label,
-      row.version,
-    ]),
-    [['analyst-ref', 'agent', '覆盖节点', 1]],
+    projectAnalyst.references.map((row) => [row.workflowId, row.nodeId, row.label]),
+    [['analyst-ref', 'agent', '覆盖节点']],
   );
   const builtinAnalyst = analystEntries.find((row) => row.scope === 'builtin');
   assert.ok(builtinAnalyst);
@@ -1711,7 +1680,7 @@ test('libraryAgents：工程/全局/内置角色、版本、引用归工程与�
   assert.ok(libraryGlobal);
   assert.equal(libraryGlobal.name, '全局角色二');
   assert.equal(libraryGlobal.version, 2);
-  assert.deepEqual(libraryGlobal.versions, [1, 2]);
+  assert.equal('versions' in libraryGlobal, false);
   assert.deepEqual(libraryGlobal.references, []);
   assert.equal('builtIn' in libraryGlobal, false);
   assert.equal(libraryGlobal.modelId, 'default');
@@ -1793,7 +1762,7 @@ test('libraryModules：内置元数据与端口、工程模块覆盖、引用归
             id: 'm',
             type: 'module',
             label: '自定义节点',
-            config: { name: 'custom', implementation: 1 },
+            config: { name: 'custom' },
           },
         ],
         edges: [],
@@ -1815,7 +1784,7 @@ test('libraryModules：内置元数据与端口、工程模块覆盖、引用归
                   {
                     id: 'inner-module',
                     type: 'module',
-                    config: { name: 'requirement-analysis', implementation: 2 },
+                    config: { name: 'requirement-analysis' },
                   },
                 ],
                 edges: [],
@@ -1847,16 +1816,20 @@ test('libraryModules：内置元数据与端口、工程模块覆盖、引用归
 
   const modules = h.projects.libraryModules(project.id).modules;
   assert.deepEqual(
-    modules.map((row) => [row.id, row.scope, row.version, row.versions, row.editable]),
+    modules.map((row) => [row.id, row.scope, row.version, row.editable]),
     [
-      ['requirement-analysis', 'builtin', 2, [2], false],
-      ['debate', 'builtin', 1, [1], false],
-      ['broken-ports', 'builtin', 1, [1], false],
-      ['fallback-meta', 'builtin', 1, [1], false],
-      ['custom', 'project', 1, [1], true],
-      ['plain', 'project', 1, [1], true],
-      ['requirement-analysis', 'project', 2, [1, 2], true],
+      ['requirement-analysis', 'builtin', 2, false],
+      ['debate', 'builtin', 1, false],
+      ['broken-ports', 'builtin', 1, false],
+      ['fallback-meta', 'builtin', 1, false],
+      ['custom', 'project', 1, true],
+      ['plain', 'project', 1, true],
+      ['requirement-analysis', 'project', 2, true],
     ],
+  );
+  assert.equal(
+    modules.every((row) => !('versions' in row)),
+    true,
   );
 
   const builtinRequirement = modules.find(
@@ -1908,7 +1881,6 @@ test('libraryModules：内置元数据与端口、工程模块覆盖、引用归
       workflowName: '自定义流程',
       nodeId: 'm',
       label: '自定义节点',
-      version: 1,
     },
   ]);
 
@@ -1918,7 +1890,7 @@ test('libraryModules：内置元数据与端口、工程模块覆盖、引用归
   assert.ok(projectRequirement);
   assert.equal(projectRequirement.name, '工程需求模块');
   assert.equal(projectRequirement.version, 2);
-  assert.deepEqual(projectRequirement.versions, [1, 2]);
+  assert.equal('versions' in projectRequirement, false);
   assert.deepEqual(projectRequirement.inputs, { req: 'String' });
   assert.deepEqual(projectRequirement.outputs, { spec: 'String' });
   assert.deepEqual(projectRequirement.references, [
@@ -1926,7 +1898,6 @@ test('libraryModules：内置元数据与端口、工程模块覆盖、引用归
       workflowId: 'nested-flow',
       workflowName: '嵌套流程',
       nodeId: 'inner-module',
-      version: 2,
     },
   ]);
 
@@ -1941,7 +1912,7 @@ test('libraryModules：内置元数据与端口、工程模块覆盖、引用归
   );
 });
 
-test('importAgent：内置/全局复制、版本选择、目标冲突、名称与作用域校验', (t) => {
+test('importAgent：内置/全局复制当前正文、旧版本拒绝、目标冲突、名称与作用域校验', (t) => {
   const h = setup(t);
   h.seedAgent('analyst', storedAgent('需求主持人', { builtIn: true, systemPrompt: '分析指令' }));
   h.seedAgent('designer', storedAgent('设计编写者', { builtIn: true }));
@@ -1957,7 +1928,12 @@ test('importAgent：内置/全局复制、版本选择、目标冲突、名称�
   assert.equal(imported.value.systemPrompt, '分析指令');
   assert.equal('builtIn' in imported.value, false);
   const stored = readJson(join(project.path, '.weave', 'agents', 'analyst.json'));
-  assert.equal(stored.versions[0].note, '从内置角色 analyst v1 复制');
+  assert.equal(stored.format, RESOURCE_FORMAT);
+  assert.equal(stored.kind, 'agent');
+  assert.equal(stored.id, 'analyst');
+  assert.equal(stored.version, 1);
+  assert.equal('versions' in stored, false);
+  assert.equal(stored.value.name, '需求主持人');
   let agents = h.projects.libraryAgents(project.id).agents;
   assert.equal(agents.filter((row) => row.id === 'analyst').length, 2);
   assert.equal(
@@ -2027,25 +2003,27 @@ test('importAgent：内置/全局复制、版本选择、目标冲突、名称�
   const v1 = h.projects.importAgent(project.id, {
     id: 'gversion',
     scope: 'global',
-    version: 1,
     targetId: 'gv1',
     name: '版本一',
   });
   assert.equal(v1.value.name, '版本一');
-  assert.equal(v1.value.systemPrompt, '第一版');
+  assert.equal(v1.value.systemPrompt, '第二版');
+  const gv1 = readJson(join(project.path, '.weave', 'agents', 'gv1.json'));
+  assert.equal(gv1.version, 1);
+  assert.equal('versions' in gv1, false);
+  assert.equal(gv1.value.systemPrompt, '第二版');
+  // Old version selectors are rejected instead of resolving historical definitions.
   assert.equal(
-    readJson(join(project.path, '.weave', 'agents', 'gv1.json')).versions[0].note,
-    '从全局角色 gversion v1 复制',
+    failure(() =>
+      h.projects.importAgent(project.id, {
+        id: 'gversion',
+        scope: 'global',
+        version: 1,
+        targetId: 'gv2',
+      } as never),
+    ).message,
+    'INVALID_VERSION',
   );
-  const v2 = h.projects.importAgent(project.id, {
-    id: 'gversion',
-    scope: 'global',
-    targetId: 'gv2',
-    name: '版本二',
-  });
-  assert.equal(v2.value.name, '版本二');
-  assert.equal(v2.value.systemPrompt, '第二版');
-  assert.equal('builtIn' in v2.value, false);
 
   const cases: [unknown, string | RegExp][] = [
     [null, 'INVALID_AGENT_TEMPLATE'],
@@ -2055,10 +2033,7 @@ test('importAgent：内置/全局复制、版本选择、目标冲突、名称�
     [{ id: 'analyst', scope: 'global' }, 'RESOURCE_NOT_FOUND agent-templates/analyst'],
     [{ id: 'gversion', scope: 'builtin' }, 'RESOURCE_NOT_FOUND agent-templates/gversion'],
     [{ id: 'analyst', scope: 'builtin', version: 1.5 }, 'INVALID_VERSION'],
-    [
-      { id: 'analyst', scope: 'builtin', version: 99 },
-      'RESOURCE_NOT_FOUND agent-templates/analyst@99',
-    ],
+    [{ id: 'analyst', scope: 'builtin', version: 99 }, 'INVALID_VERSION'],
     [{ id: '../escape', scope: 'global' }, 'INVALID_RESOURCE_ID'],
   ];
   for (const [input, expected] of cases) {
@@ -2073,7 +2048,7 @@ test('importAgent：内置/全局复制、版本选择、目标冲突、名称�
   }
 });
 
-test('publishAgent：新建/追加版本、内置只读、expectedVersion 与便携字段', (t) => {
+test('publishAgent：覆盖当前正文、内置只读、expectedVersion 与便携字段', (t) => {
   const h = setup(t);
   h.seedAgent('analyst', storedAgent('内置主持', { builtIn: true }));
   const project = h.projects.create({ name: '发布工程', path: h.dir('publish-project'), templateId: 'blank' });
@@ -2131,9 +2106,19 @@ test('publishAgent：新建/追加版本、内置只读、expectedVersion 与便
   assert.ok(conflict instanceof Conflict);
   assert.match(conflict.message, /VERSION_CONFLICT/);
   assert.equal((conflict as Conflict).currentVersion, 1);
+  assert.equal(
+    failure(() =>
+      h.projects.publishAgent(project.id, {
+        agentId: 'pub',
+        version: 2,
+        globalId: 'global-pub',
+        expectedVersion: 1,
+      } as never),
+    ).message,
+    'INVALID_VERSION',
+  );
   const v2 = h.projects.publishAgent(project.id, {
     agentId: 'pub',
-    version: 2,
     globalId: 'global-pub',
     expectedVersion: 1,
   });
@@ -2152,18 +2137,19 @@ test('publishAgent：新建/追加版本、内置只读、expectedVersion 与便
   assert.equal(v3.value.name, '全局新名');
   const listed = h.projects.libraryAgents(project.id).agents.find((row) => row.id === 'global-pub');
   assert.equal(listed?.version, 3);
-  assert.deepEqual(listed?.versions, [1, 2, 3]);
+  assert.equal(listed !== undefined && 'versions' in listed, false);
   assert.equal(listed?.name, '全局新名');
-
-  const old = h.projects.publishAgent(project.id, {
-    agentId: 'pub',
-    version: 1,
-    globalId: 'global-old',
-  });
-  assert.equal(old.version, 1);
-  assert.equal(old.value.name, '发布角色');
-  assert.equal(old.value.systemPrompt, '第一版');
-  assert.equal('builtIn' in old.value, false);
+  assert.equal(
+    failure(() =>
+      h.projects.publishAgent(project.id, {
+        agentId: 'pub',
+        version: 1,
+        globalId: 'global-old',
+      } as never),
+    ).message,
+    'INVALID_VERSION',
+  );
+  assert.equal(h.db.resource('agent-templates', 'global-old'), undefined);
 
   for (const name of ['   ', 7]) {
     const error = failure(() =>
@@ -2193,13 +2179,13 @@ test('publishAgent：新建/追加版本、内置只读、expectedVersion 与便
   );
   for (const version of [-1, 1.5]) {
     assert.equal(
-      failure(() => h.projects.publishAgent(project.id, { agentId: 'pub', version })).message,
+      failure(() => h.projects.publishAgent(project.id, { agentId: 'pub', version } as never)).message,
       'INVALID_VERSION',
     );
   }
   assert.equal(
-    failure(() => h.projects.publishAgent(project.id, { agentId: 'pub', version: 99 })).message,
-    'VERSION_UNAVAILABLE agent/pub@99',
+    failure(() => h.projects.publishAgent(project.id, { agentId: 'pub', version: 99 } as never)).message,
+    'INVALID_VERSION',
   );
   assert.equal(
     failure(() =>
@@ -2237,7 +2223,7 @@ test('publishAgent：新建/追加版本、内置只读、expectedVersion 与便
   assert.equal((deletedTarget as Conflict).currentVersion, gone.version + 1);
 });
 
-test('removeAgent：引用拒绝、替换工程/全局/内置角色并重写子图、版本校验', (t) => {
+test('removeAgent：引用拒绝、替换工程/全局/内置角色并重写子图、并发校验', (t) => {
   const h = setup(t);
   h.seedAgent('reviewer', storedAgent('内置审查者', { builtIn: true }));
   const project = h.projects.create({ name: '删除工程', path: h.dir('remove-project'), templateId: 'blank' });
@@ -2269,7 +2255,7 @@ test('removeAgent：引用拒绝、替换工程/全局/内置角色并重写子�
 
   h.projects.createWorkflow(project.id, {
     id: 'wf-direct',
-    value: { name: '直接引用', graph: agentGraph('target', 1, '直接节点') },
+    value: { name: '直接引用', graph: agentGraph('target', '直接节点') },
   });
   h.projects.createWorkflow(project.id, {
     id: 'wf-sub',
@@ -2280,7 +2266,7 @@ test('removeAgent：引用拒绝、替换工程/全局/内置角色并重写子�
           {
             id: 'sub',
             type: 'subgraph',
-            config: { graph: agentGraph('target', 1, '子图节点', 'inner') },
+            config: { graph: agentGraph('target', '子图节点', 'inner') },
           },
         ],
         edges: [],
@@ -2289,25 +2275,25 @@ test('removeAgent：引用拒绝、替换工程/全局/内置角色并重写子�
   });
   h.projects.createWorkflow(project.id, {
     id: 'wf-other',
-    value: { name: '无关流程', graph: agentGraph('keep', 1) },
+    value: { name: '无关流程', graph: agentGraph('keep') },
   });
   h.projects.createWorkflow(project.id, {
     id: 'wf-g',
-    value: { name: '全局替换流程', graph: agentGraph('target-g', 1) },
+    value: { name: '全局替换流程', graph: agentGraph('target-g') },
   });
   h.projects.createWorkflow(project.id, {
     id: 'wf-g2',
-    value: { name: '内置替换流程', graph: agentGraph('target-g2', 1) },
+    value: { name: '内置替换流程', graph: agentGraph('target-g2') },
   });
 
   const references = h.projects.agentReferences(project.id, 'target').references;
   assert.deepEqual(
     references
-      .map((row) => [row.workflowId, row.workflowName, row.nodeId, row.label, row.version])
+      .map((row) => [row.workflowId, row.workflowName, row.nodeId, row.label])
       .sort(),
     [
-      ['wf-direct', '直接引用', 'agent', '直接节点', 1],
-      ['wf-sub', '子图引用', 'inner', '子图节点', 1],
+      ['wf-direct', '直接引用', 'agent', '直接节点'],
+      ['wf-sub', '子图引用', 'inner', '子图节点'],
     ],
   );
   const blocked = failure(() => h.projects.removeAgent(project.id, 'target'));
@@ -2374,7 +2360,7 @@ test('removeAgent：引用拒绝、替换工程/全局/内置角色并重写子�
   assert.equal(direct.version, 2);
   const directNode = direct.value.graph.nodes.find((node) => node.id === 'agent');
   assert.ok(directNode);
-  assert.deepEqual(directNode.config, { template: 'replacement', version: 2 });
+  assert.deepEqual(directNode.config, { template: 'replacement' });
   assert.equal(directNode.label, '直接节点');
   const sub = h.projects.workflow(project.id, 'wf-sub');
   assert.equal(sub.version, 2);
@@ -2382,7 +2368,7 @@ test('removeAgent：引用拒绝、替换工程/全局/内置角色并重写子�
     sub.value.graph.nodes.find((node) => node.id === 'sub')?.config.graph as Graph
   ).nodes.find((node) => node.id === 'inner');
   assert.ok(inner);
-  assert.deepEqual(inner.config, { template: 'replacement', version: 2 });
+  assert.deepEqual(inner.config, { template: 'replacement' });
   assert.equal(inner.label, '子图节点');
   assert.equal(h.projects.workflow(project.id, 'wf-other').version, 1);
   assert.equal(
@@ -2407,7 +2393,7 @@ test('removeAgent：引用拒绝、替换工程/全局/内置角色并重写子�
     false,
   );
 
-  // 替换为全局角色时去掉固定版本；替换为内置角色时同理。
+  // 替换为全局或内置角色时节点引用不写版本字段。
   const removedGlobal = h.projects.removeAgent(project.id, 'target-g', {
     expectedVersion: 1,
     replacementId: 'global-replacement',
@@ -2441,7 +2427,7 @@ test('removeAgent：引用拒绝、替换工程/全局/内置角色并重写子�
   );
 });
 
-test('catalog：工程资源覆盖全局、默认模型注入、全部模块历史与基础资源透传', (t) => {
+test('catalog：工程资源覆盖全局、默认模型注入、单份模块当前定义与基础资源透传', (t) => {
   const h = setup(t);
   h.seedModel('other', { name: '其他模型' });
   h.seedWorkflow('w-shared', { name: '全局共享流程', graph: blankGraph() });
@@ -2503,7 +2489,6 @@ test('catalog：工程资源覆盖全局、默认模型注入、全部模块历�
     [
       ['builtin-one', 1, '工程覆盖内置', 'default'],
       ['shared', 2, '工程共享角色二', 'other'],
-      ['shared', 1, '工程共享角色', 'default'],
       ['base-only', 1, '仅全局角色', undefined],
     ],
   );
@@ -2514,15 +2499,12 @@ test('catalog：工程资源覆盖全局、默认模型注入、全部模块历�
   );
   assert.equal(
     catalog['agent-templates'].filter((row) => row.id === 'shared').length,
-    2,
+    1,
     '全局 shared 被工程 shared 完整覆盖',
   );
   assert.deepEqual(
     catalog.projectModules?.map((row) => [row.id, row.version, row.value.name]),
-    [
-      ['mod', 1, '模块一'],
-      ['mod', 2, '模块二'],
-    ],
+    [['mod', 2, '模块二']],
   );
   assert.deepEqual(
     catalog.models.map((row) => row.id),
@@ -2601,7 +2583,7 @@ test('ProjectInfo.missing：模型、凭据、Provider 与工具能力，受 has
   ]);
 });
 
-test('ProjectInfo.missing：Agent/模块引用、固定版本、子图、内联角色与模块表单默认值', (t) => {
+test('ProjectInfo.missing：Agent/模块引用、子图、内联角色与模块表单默认值', (t) => {
   const builtinModules: Record<string, BuiltinModule> = {
     'known-module': {
       title: '已知模块',
@@ -2643,12 +2625,12 @@ test('ProjectInfo.missing：Agent/模块引用、固定版本、子图、内联�
       {
         id: 'pinned-project',
         type: 'agent',
-        config: { template: 'project-role', version: 2 },
+        config: { template: 'project-role' },
       },
       {
         id: 'pinned-global',
         type: 'agent',
-        config: { template: 'global-role', version: 2 },
+        config: { template: 'global-role' },
       },
       { id: 'ok-project', type: 'agent', config: { template: 'project-role' } },
       { id: 'ok-global', type: 'agent', config: { template: 'global-role' } },
@@ -2712,13 +2694,11 @@ test('ProjectInfo.missing：Agent/模块引用、固定版本、子图、内联�
     'agent|form-default-a|AGENT_NOT_FOUND',
     'agent|form-default-b|AGENT_NOT_FOUND',
     'agent|ghost-role|AGENT_NOT_FOUND',
-    'agent|global-role|AGENT_VERSION_MISSING v2',
-    'agent|project-role|AGENT_VERSION_MISSING v2',
     'model|ghost-inline-model|MODEL_NOT_FOUND inline-agent',
     'module|ghost-module|MODULE_NOT_FOUND',
   ]);
 
-  // 补齐固定版本与缺失模块后，missing 按当前目录与 catalog 重新计算。
+  // 补齐缺失模块并改写角色后，missing 按当前目录与 catalog 重新计算。
   h.projects.updateAgent(project.id, 'project-role', {
     value: { name: '工程角色', systemPrompt: '提示', model: 'default' },
     expectedVersion: 1,
@@ -2732,7 +2712,6 @@ test('ProjectInfo.missing：Agent/模块引用、固定版本、子图、内联�
     'agent|form-default-a|AGENT_NOT_FOUND',
     'agent|form-default-b|AGENT_NOT_FOUND',
     'agent|ghost-role|AGENT_NOT_FOUND',
-    'agent|global-role|AGENT_VERSION_MISSING v2',
     'model|ghost-inline-model|MODEL_NOT_FOUND inline-agent',
   ]);
 });
@@ -2808,7 +2787,7 @@ test('运行镜像：writeRun 落盘、readRun/list/runs 合并、数据库优�
   assert.equal(noWorkspaceLog?.fields.run, 'no-workspace');
   assert.equal(noWorkspaceLog?.fields.code, 'RESOURCE_NOT_FOUND workspaces/unknown-project');
 
-  // workspace 指向无清单或清单 id 不一致的目录：静默跳过，不写文件也不记失败日志。
+  // workspace 指向无清单或清单 id 不一致的目录：报告镜像失败，不写文件。
   const emptyWorkspaceDir = h.dir('empty-workspace');
   h.seedWorkspace('ghost-ws', emptyWorkspaceDir);
   const logsBeforeGhost = h.calls.log.length;
@@ -2818,7 +2797,10 @@ test('运行镜像：writeRun 落盘、readRun/list/runs 合并、数据库优�
     runSummary('ghost-run', 'ghost-ws', '2026-03-04T00:00:00.000Z'),
     {},
   );
-  assert.equal(h.calls.log.length, logsBeforeGhost);
+  assert.equal(h.calls.log.length, logsBeforeGhost + 1);
+  assert.equal(h.calls.log.at(-1)?.event, 'project.run.mirror_failed');
+  assert.equal(h.calls.log.at(-1)?.fields.run, 'ghost-run');
+  assert.equal(h.calls.log.at(-1)?.fields.code, 'PROJECT_FORMAT_UNKNOWN');
   assert.equal(existsSync(join(emptyWorkspaceDir, '.weave')), false);
 
   const wrongManifestDir = h.dir('wrong-manifest-ws');
@@ -2838,7 +2820,10 @@ test('运行镜像：writeRun 落盘、readRun/list/runs 合并、数据库优�
     runSummary('wrong-run', 'wrong-manifest-ws', '2026-03-04T00:00:00.000Z'),
     {},
   );
-  assert.equal(h.calls.log.length, logsBeforeWrong);
+  assert.equal(h.calls.log.length, logsBeforeWrong + 1);
+  assert.equal(h.calls.log.at(-1)?.event, 'project.run.mirror_failed');
+  assert.equal(h.calls.log.at(-1)?.fields.run, 'wrong-run');
+  assert.equal(h.calls.log.at(-1)?.fields.code, 'PROJECT_FORMAT_UNKNOWN');
   assert.equal(
     existsSync(join(wrongManifestDir, '.weave', 'runs', 'wrong-run.json')),
     false,

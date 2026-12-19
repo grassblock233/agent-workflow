@@ -6,6 +6,7 @@ import { readdirSync, realpathSync } from 'node:fs';
 import { repositoryRoutes } from './repository-http';
 import { projectRoutes } from './project-http';
 import { capabilityRoutes } from './capability-http';
+import { terminalRoutes } from './terminal-http';
 import { subscribeEventStream } from './stream';
 import { describeError, type Service } from '@weave/core';
 
@@ -49,8 +50,7 @@ function isReadOnlyPost(req: Request): boolean {
   return (
     req.path === '/workflows/validate' ||
     /^\/providers\/[^/]+\/test$/.test(req.path) ||
-    /^\/projects\/[^/]+\/(validate|prompt-preview)$/.test(req.path) ||
-    /^\/projects\/[^/]+\/runs\/[^/]+\/rerun-preview$/.test(req.path)
+    /^\/projects\/[^/]+\/(validate|prompt-preview)$/.test(req.path)
   );
 }
 
@@ -59,7 +59,8 @@ function isLongLivedRequest(req: Request): boolean {
   if (req.method !== 'GET') return false;
   return (
     /^\/runs\/[^/]+\/events$/.test(req.path) ||
-    /^\/projects\/[^/]+\/capability-events$/.test(req.path)
+    /^\/projects\/[^/]+\/capability-events$/.test(req.path) ||
+    /^\/projects\/[^/]+\/terminals\/[^/]+\/events$/.test(req.path)
   );
 }
 
@@ -89,6 +90,8 @@ export function createHttp(service: Service, options: HttpOptions = {}) {
   const gate = options.gate;
   const cookie = randomBytes(32).toString('hex'),
     csrf = randomBytes(32).toString('hex');
+  // 本机 HTTP 鉴权会话标识；终端会话绑定到该标识与工程，重启后随新 Cookie 失效。
+  const terminalOwner = createHash('sha256').update(cookie).digest('hex');
   app.disable('x-powered-by');
   if (auth === 'bridge') {
     // 必须在来源检查、JSON 解析与 session 之前统一校验；普通 Web 模式不注册该分支。
@@ -169,16 +172,10 @@ export function createHttp(service: Service, options: HttpOptions = {}) {
   });
   for (const key of service.resourceCollections()) {
     api.get('/' + key, (_, res) => send(res, service.resourceRows(key)));
-    api.get('/' + key + '/:id', (req, res) =>
-      send(
-        res,
-        service.resourceItem(
-          key,
-          String(req.params.id),
-          req.query.version ? numeric(req.query.version) : undefined,
-        ),
-      ),
-    );
+    api.get('/' + key + '/:id', (req, res) => {
+      if (req.query.version !== undefined) throw Error('INVALID_VERSION');
+      send(res, service.resourceItem(key, String(req.params.id)));
+    });
   }
   api.post('/workflows/validate', (req, res) => send(res, service.validate(req.body.graph)));
   api.get('/runs', (_, res) => send(res, service.runSummaries()));
@@ -225,6 +222,52 @@ export function createHttp(service: Service, options: HttpOptions = {}) {
   );
   api.get('/artifacts', (_, res) => send(res, service.artifacts()));
   repositoryRoutes(api, service);
+  terminalRoutes(api, service, { owner: terminalOwner });
+  // 关闭工程必须同时结束所属终端；这里先于 projectRoutes 注册，响应附带终端清理结果。
+  api.post('/projects/:id/close', async (req, res, next) => {
+    try {
+      const body = req.body ?? {};
+      const leaseId =
+        typeof body.leaseId === 'string'
+          ? body.leaseId
+          : typeof req.query.leaseId === 'string'
+            ? req.query.leaseId
+            : undefined;
+      send(res, await service.closeProject(String(req.params.id), leaseId));
+    } catch (error) {
+      next(error);
+    }
+  });
+  // 成功取得/续约工程编辑会话代表工程已重新打开；清除关闭工程时置位的禁止新建标记。
+  api.use((req, res, next) => {
+    const match =
+      req.method === 'POST' ? /^\/projects\/([^/]+)\/lease(?:\/renew)?$/.exec(req.path) : null;
+    if (match) {
+      res.once('finish', () => {
+        if (res.statusCode >= 400) return;
+        let projectId = match[1]!;
+        try {
+          projectId = decodeURIComponent(projectId);
+        } catch {
+          // 保留原始段。
+        }
+        service.terminals.openProject(projectId);
+      });
+    }
+    next();
+  });
+  // 迁移工程前结束所属终端；清理失败时取消迁移并报告残留（取代 projectRoutes 的同名路由）。
+  api.post('/projects/:id/move', async (req, res, next) => {
+    try {
+      const body = req.body ?? {};
+      send(
+        res,
+        await service.moveProject(String(req.params.id), body.path, numeric(body.expectedVersion)),
+      );
+    } catch (error) {
+      next(error);
+    }
+  });
   projectRoutes(api, service);
   capabilityRoutes(api, service);
   api.use(async (req, res) => {

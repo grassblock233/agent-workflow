@@ -15,7 +15,7 @@ function chatGraph(config: Values = {}): Graph {
   return {
     nodes: [
       { id: 'start', type: 'start', config: { outputs: { goal: 'String', material: 'JSON?' } } },
-      { id: 'chat', type: 'module', config: { name: 'group-chat', implementation: 1, ...config } },
+      { id: 'chat', type: 'module', config: { name: 'group-chat', ...config } },
       { id: 'result', type: 'end', config: { inputs: { record: 'JSON', conclusion: 'JSON' } } },
     ],
     edges: [
@@ -275,7 +275,6 @@ test('群聊工程模板复用既有角色模板，内置工作流通过校验�
     const graph = structuredClone(workflow.value.graph);
     graph.nodes.find((node) => node.id === 'chat')!.config = {
       name: 'group-chat',
-      implementation: 1,
       ...config,
     };
     return graph;

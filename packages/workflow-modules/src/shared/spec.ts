@@ -73,6 +73,35 @@ export function checkSpec(s: Spec, req?: RequirementSpec) {
   }
   if (remaining.size) throw Error('UNCOVERED_REQUIREMENTS ' + [...remaining].join(','));
 }
+/**
+ * Validate the local structure of a DesignSpec when its referenced RequirementSpec body is not part
+ * of the module input. Criterion requirement ids are still checked for shape, uniqueness and
+ * non-emptiness when the design references a requirement, but their existence cannot be verified.
+ */
+export function checkDesignLocal(s: DesignSpec) {
+  if (
+    !validRef(s) ||
+    !filled(s.title) ||
+    !validIds(s.sections) ||
+    s.sections.some((x, i) => x.order !== i + 1 || !filled(x.title) || !filled(x.markdown))
+  )
+    throw Error('INVALID_SECTIONS');
+  if (s.kind !== 'design' || !validIds(s.acceptanceCriteria))
+    throw Error('MISSING_ACCEPTANCE_CRITERIA');
+  if (s.requirementSpec !== undefined && !validRef(s.requirementSpec))
+    throw Error('INVALID_REQUIREMENT_REFERENCE');
+  for (const ac of s.acceptanceCriteria) {
+    if (
+      !filled(ac.text) ||
+      !Array.isArray(ac.requirementIds) ||
+      new Set(ac.requirementIds).size !== ac.requirementIds.length ||
+      ac.requirementIds.some((id) => !filled(id)) ||
+      (s.requirementSpec && !ac.requirementIds.length) ||
+      ac.requirementIds.some((id) => typeof id !== 'string')
+    )
+      throw Error('INVALID_CRITERION');
+  }
+}
 export function importDesign(title: string, markdown: string, criteria: string[]): DesignSpec {
   if (!Array.isArray(criteria)) throw Error('MISSING_ACCEPTANCE_CRITERIA');
   const s: DesignSpec = {

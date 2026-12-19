@@ -5,16 +5,23 @@
       {
         "id": "input",
         "type": "start",
-        "config": { "outputs": { "task": "String" } }
+        "config": {
+          "outputs": {
+            "task": "String"
+          }
+        }
       },
       {
         "id": "execute",
         "type": "module",
         "config": {
           "name": "agent-execution",
-          "implementation": 1,
           "orchestrator": "super-agent",
-          "participants": ["super-agent", "graph-editor", "readonly-reviewer"],
+          "participants": [
+            "super-agent",
+            "graph-editor",
+            "readonly-reviewer"
+          ],
           "members": 6,
           "depth": 0,
           "confirm": true,
@@ -24,12 +31,36 @@
       {
         "id": "output",
         "type": "end",
-        "config": { "inputs": { "delivery": "JSON" } }
+        "config": {
+          "inputs": {
+            "delivery": "JSON"
+          }
+        }
       }
     ],
     "edges": [
-      { "kind": "data", "from": ["input", "task"], "to": ["execute", "task"] },
-      { "kind": "data", "from": ["execute", "delivery"], "to": ["output", "delivery"] }
+      {
+        "kind": "data",
+        "from": [
+          "input",
+          "task"
+        ],
+        "to": [
+          "execute",
+          "task"
+        ]
+      },
+      {
+        "kind": "data",
+        "from": [
+          "execute",
+          "delivery"
+        ],
+        "to": [
+          "output",
+          "delivery"
+        ]
+      }
     ]
   }
 }

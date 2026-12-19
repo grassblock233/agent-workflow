@@ -360,8 +360,7 @@ export function shape(n: Node, describe: Describe): Shape {
     default: {
       const handler = describe(n);
       if (!handler) throw Error('UNKNOWN_HANDLER');
-      if (c.implementation !== undefined && c.implementation !== handler.version)
-        throw Error('VERSION_UNAVAILABLE');
+      if (c.implementation !== undefined) throw Error('INVALID_VERSION');
       handler.validate?.(c);
       return handler.ports(c);
     }

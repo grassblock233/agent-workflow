@@ -46,7 +46,7 @@ const run = await engine.start(
 
 ```mermaid
 flowchart LR
-    T[JSON 模板] --> V[校验并固定版本]
+    T[JSON 模板] --> V[校验并复制当前图]
     R[注册表] --> V
     V --> S[选择就绪节点]
     S --> N[调用处理器]
@@ -72,15 +72,15 @@ flowchart LR
 | `agent` | 宿主解析角色、模型与工具，管理实例和调用 |
 | `tool` | 宿主校验工具及参数，执行前复核授权 |
 | `module` | 内置特殊模块由宿主提供可恢复的业务处理器；工程模块图由宿主解析为可编辑子图并展开，图只读取公开输出 |
-| `call` | 调用同工程目标工作流及其版本；公开端口来自目标图入口/出口，展开子帧并在完成后发布结果 |
+| `call` | 调用同工程目标工作流的当前保存内容；公开端口来自目标图入口/出口，展开子帧并在完成后发布结果 |
 
-后三类由 `handlers(node)` 解析，返回实现版本、端口、可选的表单和校验函数，以及 `execute`。`config.implementation` 用于指定处理器实现版本。`execute` 返回 `expand` 的节点在子帧结束后由引擎发布子帧输出：`subgraph` 固定如此，其他节点由处理器在描述中设置 `auto: true` 启用；未设置 `auto` 的模块仍手动管理自己的 child 帧。`call` 与工程模块 handler 设置 `auto`，内置 task-execution 等保留原有手动机制；启动前检查调用环，不在图引擎内部递归展开。下面的 [Core](../core/README.md) 示例另用 `version` 选择角色模板版本。假定角色库提供第 1 版 `analyst` 和默认模型，`tools: []` 清空角色的常规工具列表。
+后三类由 `handlers(node)` 解析，返回端口、可选的表单和校验函数，以及 `execute`。节点不再选择处理器实现版本；配置携带 `implementation` 时返回 `INVALID_VERSION`。`execute` 返回 `expand` 的节点在子帧结束后由引擎发布子帧输出：`subgraph` 固定如此，其他节点由处理器在描述中设置 `auto: true` 启用；未设置 `auto` 的模块仍手动管理自己的 child 帧。`call` 与工程模块 handler 设置 `auto`，内置 task-execution 等保留原有手动机制；启动前检查调用环，不在图引擎内部递归展开。下面的 [Core](../core/README.md) 示例使用当前角色目录中的 `analyst` 与默认模型，`tools: []` 清空角色的常规工具列表。
 
 ```json
 {
   "nodes": [
     {"id":"in","type":"start","config":{"outputs":{"task":"String"}}},
-    {"id":"read","type":"agent","config":{"template":"analyst","version":1,"tools":[]}},
+    {"id":"read","type":"agent","config":{"template":"analyst","tools":[]}},
     {"id":"out","type":"end","config":{"inputs":{"answer":"String"}}}
   ],
   "edges": [
@@ -126,13 +126,13 @@ flowchart LR
 | 触发 | 宿主操作与恢复位置 |
 | --- | --- |
 | 提问、审批或点名结束 | 保存结果后按 ID 调用 `wake`，再 `pump`。重复通知不会重复领取 |
-| 主动暂停 | `command` 暂停根及所有子图的新派发。在途调用到达安全点，暂停期间可登记回答，显式 `resume` 后再推进 |
+| 服务内部暂停 | `command` 暂停根及所有子图的新派发。在途调用到达安全点，条件恢复后由宿主复核并调用 `resume`；工作台只提供终止 |
 | 取消 | 取消命令先登记状态，持久化宿主用 `afterCommit` 在事务成功后通知中断。内存宿主可直接通知。外部效果保留 |
 | 服务停止 | `stopping` 阻止新派发，在途调用到达安全点后保存 `run.suspended` |
 | 服务重启 | 读取快照后 `restore` 重查当前图树、释放旧领取，保留显式暂停和阻塞约束。未知外部效果交给宿主核对 |
 | 浏览器重连 | 由宿主提供快照和事件补读，不改变调度状态 |
 
-`wake` 只恢复原图的等待。失败后重新运行由宿主从原输入建立新实例，不沿用失败实例的节点输出、待办或运行级授权。
+`wake` 只恢复原图的等待。每次新运行由宿主从当前定义建立新实例，不沿用旧运行的节点输出、待办或运行级授权。
 
 ### 动态版本替换
 

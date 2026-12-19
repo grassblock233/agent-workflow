@@ -11,5 +11,5 @@
 
 ## 验证与同步
 
-- 包内测试放在 `packages/<包名>/tests/*.test.ts`，跨包运行与恢复场景放在 [tests/integration](../tests/integration/)。从仓库根目录执行 `npm run check` 和 `npm test`。涉及工作台交互时按[测试策略](../docs/development/testing.md#1-测试分层)核对浏览器场景。
+- 包内测试放在 `packages/<包名>/tests/*.test.ts`，跨包运行与恢复场景放在 [tests/integration](../tests/integration/)。从仓库根目录执行 `npm run check` 和 `npm test`。涉及工作台交互时按[测试策略](../docs/development/testing.md#1-分层与入口)核对浏览器场景。
 - 公开行为变化时，按[包 README 的内容](README.md#包-readme-的内容)和[文档同步流程](../docs/AGENTS.md#随代码同步)更新对应说明、示例和决策笔记。增删或改名时同步包索引、源码依赖表及受影响的链接。

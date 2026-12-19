@@ -20,6 +20,10 @@ function command(req: Request, name: string, target: string): Command {
 
 export function repositoryRoutes(api: Router, service: Service) {
   const repos = service.repositories;
+  // 工程目录内的只读变更清单；与 `/workspaces/:id/git` 的仓库根目录基线要求相互独立。
+  api.get('/workspaces/:id/git/changes', async (req, res) =>
+    res.json(service.filter.clean(await service.workspaceChanges(req.params.id))),
+  );
   api.get('/workspaces/:id/git', async (req, res) =>
     res.json(service.filter.clean(await repos.inspect(req.params.id))),
   );

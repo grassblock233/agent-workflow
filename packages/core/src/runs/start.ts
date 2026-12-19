@@ -1,4 +1,3 @@
-import { Conflict } from '@weave/dao';
 import { checkWorkflowRecursion, item } from '@weave/runtime';
 import { prepareRun, type Describe, type Graph, type Values } from '@weave/workflow';
 import type { Job } from '@weave/runtime/host';
@@ -17,7 +16,6 @@ export type StartInput = {
   handoff?: Handoff;
   workflowId: string;
   workspaceId: string;
-  version?: number;
   inputs: Values;
   title?: string;
   skillSelections?: { nodeId: string; source: string; id: string }[];
@@ -27,7 +25,6 @@ export type Prepared = { graph: Graph; input: Values; resolved: Values };
 
 export type StartJobDeps = {
   catalog(): Catalog;
-  pinRoles(catalog: Catalog, graph: Graph, protectedRoles?: Set<string>): void;
   format: string;
 };
 
@@ -41,14 +38,10 @@ export function prepareStartJob(
   const catalog = explicit ?? deps.catalog();
   const workspace = item(catalog, 'workspaces', input.workspaceId);
   const workflow = item(catalog, 'workflows', input.workflowId);
-  deps.pinRoles(catalog, workflow.value.graph, protectedRoles);
-  if (input.version != null && input.version !== workflow.version)
-    throw new Conflict('VERSION_CONFLICT', workflow.version);
   const graph = prepared?.graph ?? workflow.value.graph;
   checkWorkflowRecursion(catalog, {
     id: input.workflowId,
     name: workflow.value.name,
-    version: workflow.version,
     graph,
   });
   const now = new Date().toISOString();
@@ -59,7 +52,6 @@ export function prepareStartJob(
   const job: Job = {
     format: deps.format,
     workflowId: workflow.id,
-    workflowVersion: workflow.version,
     workflow: prepared ? { ...workflow.value, graph } : workflow.value,
     workspaceId: workspace.id,
     version: 0,
@@ -81,7 +73,6 @@ export function prepareStartJob(
     validateHandoff(catalog, graph, input.handoff);
     job.handoff = {
       workflowId: input.handoff.workflowId,
-      version: input.handoff.version,
       input: input.handoff.input,
       output: input.handoff.output,
     };
@@ -137,11 +128,10 @@ export function prepareProjectStart(
   handoff?: Handoff;
   prepared: Prepared;
 } {
+  if ((input as { version?: unknown }).version !== undefined) throw Error('INVALID_VERSION');
   const workspace = deps.ensureWorkspace(projectId).value;
   const { catalog, protectedRoles } = deps.projectCatalog(projectId);
   const workflow = item(catalog, 'workflows', input.workflowId);
-  if (input.version != null && input.version !== workflow.version)
-    throw new Conflict('VERSION_CONFLICT', workflow.version);
   const manifest = deps.manifest(projectId);
   const prepared = applyAttachments(
     prepareRun(

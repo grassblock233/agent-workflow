@@ -98,21 +98,6 @@ export function projectRoutes(api: Router, service: Service) {
       next(error);
     }
   });
-  api.get('/projects/:id/upgrade-preview', (req, res) =>
-    send(res, service.templateUpgradePreview(String(req.params.id))),
-  );
-  api.post('/projects/:id/upgrade', (req, res) => {
-    const body = req.body ?? {};
-    if (!body || typeof body !== 'object' || Array.isArray(body)) throw Error('INVALID_REQUEST');
-    const expectedVersion = optionalNumeric(body.expectedVersion);
-    send(
-      res,
-      service.applyTemplateUpgrade(
-        String(req.params.id),
-        expectedVersion === undefined ? {} : { expectedVersion },
-      ),
-    );
-  });
   /**
    * 只读定位查询：桌面主进程在调用系统文件管理器前核对真实本机位置。
    * 运行与交付项只返回位于当前工程真实目录内、已存在的文件；虚拟交付项返回 REVEAL_NOT_LOCAL。
@@ -186,12 +171,14 @@ export function projectRoutes(api: Router, service: Service) {
   });
 
   api.get('/projects/:id/workflows', (req, res) => send(res, projects.workflows(String(req.params.id))));
-  api.get('/projects/:id/workflows/:workflowId/form', (req, res) =>
-    send(res, projects.workflowForm(String(req.params.id), String(req.params.workflowId))),
-  );
-  api.get('/projects/:id/workflows/:workflowId', (req, res) =>
-    send(res, projects.workflow(String(req.params.id), String(req.params.workflowId))),
-  );
+  api.get('/projects/:id/workflows/:workflowId/form', (req, res) => {
+    if (req.query.version !== undefined) throw Error('INVALID_VERSION');
+    send(res, projects.workflowForm(String(req.params.id), String(req.params.workflowId)));
+  });
+  api.get('/projects/:id/workflows/:workflowId', (req, res) => {
+    if (req.query.version !== undefined) throw Error('INVALID_VERSION');
+    send(res, projects.workflow(String(req.params.id), String(req.params.workflowId)));
+  });
   api.post('/projects/:id/workflows', (req, res) =>
     send(res, projects.createWorkflow(String(req.params.id), req.body ?? {})),
   );
@@ -219,16 +206,10 @@ export function projectRoutes(api: Router, service: Service) {
   api.get('/projects/:id/modules', (req, res) =>
     send(res, projects.modules(String(req.params.id))),
   );
-  api.get('/projects/:id/modules/:moduleId', (req, res) =>
-    send(
-      res,
-      projects.module(
-        String(req.params.id),
-        String(req.params.moduleId),
-        optionalNumeric(req.query.version),
-      ),
-    ),
-  );
+  api.get('/projects/:id/modules/:moduleId', (req, res) => {
+    if (req.query.version !== undefined) throw Error('INVALID_VERSION');
+    send(res, projects.module(String(req.params.id), String(req.params.moduleId)));
+  });
   api.post('/projects/:id/modules', (req, res) =>
     send(res, projects.createModule(String(req.params.id), req.body ?? {})),
   );
@@ -254,12 +235,10 @@ export function projectRoutes(api: Router, service: Service) {
   );
 
   api.get('/projects/:id/agents', (req, res) => send(res, projects.agents(String(req.params.id))));
-  api.get('/projects/:id/agents/:agentId', (req, res) =>
-    send(
-      res,
-      projects.agent(String(req.params.id), String(req.params.agentId), optionalNumeric(req.query.version)),
-    ),
-  );
+  api.get('/projects/:id/agents/:agentId', (req, res) => {
+    if (req.query.version !== undefined) throw Error('INVALID_VERSION');
+    send(res, projects.agent(String(req.params.id), String(req.params.agentId)));
+  });
   api.post('/projects/:id/agents', (req, res) =>
     send(res, projects.createAgent(String(req.params.id), req.body ?? {})),
   );
@@ -354,11 +333,11 @@ export function projectRoutes(api: Router, service: Service) {
         const first = preflight.issues[0]!;
         throw Error(first.code + ' ' + first.message);
       }
+      if (body.version !== undefined) throw Error('INVALID_VERSION');
       send(
         res,
         service.startProject(String(req.params.id), {
           workflowId: body.workflowId,
-          version: body.version == null ? undefined : numeric(body.version),
           inputs,
           title: typeof body.title === 'string' ? body.title : undefined,
           ...(skillSelections.length ? { skillSelections } : {}),
@@ -372,16 +351,6 @@ export function projectRoutes(api: Router, service: Service) {
     const body = req.body ?? {};
     if (!body || typeof body !== 'object' || Array.isArray(body)) throw Error('INVALID_REQUEST');
     send(res, service.saveRunModule(String(req.params.id), String(req.params.runId), body));
-  });
-  api.post('/projects/:id/runs/:runId/rerun-preview', (req, res) => {
-    const body = req.body ?? {};
-    if (!body || typeof body !== 'object' || Array.isArray(body)) throw Error('INVALID_REQUEST');
-    send(res, service.rerunPreview(String(req.params.id), String(req.params.runId), body));
-  });
-  api.post('/projects/:id/runs/:runId/rerun', (req, res) => {
-    const body = req.body ?? {};
-    if (!body || typeof body !== 'object' || Array.isArray(body)) throw Error('INVALID_REQUEST');
-    send(res, service.rerunFrom(String(req.params.id), String(req.params.runId), body));
   });
   api.get('/projects/:id/runs/:runId', (req: Request, res: Response) => {
     const projectId = String(req.params.id);

@@ -113,6 +113,7 @@ test('DEB 元数据、控制脚本与文件清单符合发布约束', (t) => {
   const forbidden =
     /(^|\/)(\.env(\.|$)|\.git($|\/)|node_modules($|\/)|tests?($|\/)|data($|\/)|logs($|\/))|\.map$/i;
   for (const file of files) {
+    if (/^host\/node_modules\/node-pty\//.test(file)) continue;
     assert.equal(forbidden.test(file), false, 'DEB 资源包含禁止路径：' + file);
     assert.equal(
       file.split('/').some((segment) => segment.startsWith('.')),

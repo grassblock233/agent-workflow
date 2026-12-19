@@ -1,8 +1,9 @@
-import type { PublicFrame, Trace, Values } from '@weave/contracts';
+import type { Interaction, PublicFrame, Trace, Values } from '@weave/contracts';
 import type { NodeCatalog } from '../api/index';
 import { status, toText } from '../api/index';
 import Icon from '../primitives/Icon';
 import { runFrameTitle } from './frameLogic';
+import ProcessView from './ProcessView';
 import {
   describeEdge,
   formatDuration,
@@ -13,15 +14,11 @@ import {
   type NodeTraceSummary,
 } from './runLogic';
 import { TraceTools } from './RunTrace';
+import NodeStatusBadge from '../workflow/NodeStatusBadge';
+import type { NodeOverlay } from '../workflow/nodeStatus';
+import type { Live } from '../conversation/discussionRows';
 import type { RunSnapshot } from './types';
 import { useRunTrace } from './useRunTrace';
-
-export type RunRerunTarget = {
-  slotId: string;
-  node: string;
-  label?: string;
-  only: boolean;
-};
 
 function StateBadge({ state }: { state: string }) {
   return (
@@ -152,7 +149,7 @@ function RequestBlock({ request }: { request: NodeTraceRequest }) {
     estimate?.value !== undefined && estimate.window ? (estimate.value / estimate.window) * 100 : undefined;
   const state = request.status ?? 'unknown';
   return (
-    <details className="run-request" open>
+    <details className="run-request">
       <summary>
         <strong>
           {request.kind === 'summary' ? '上下文摘要' : '模型请求'}
@@ -180,12 +177,6 @@ function RequestBlock({ request }: { request: NodeTraceRequest }) {
             请求错误：{request.error}
           </p>
         )}
-        {request.text && (
-          <details>
-            <summary>模型回复</summary>
-            <pre>{request.text}</pre>
-          </details>
-        )}
         {request.tools.length > 0 && (
           <>
             <h5>工具调用与结果</h5>
@@ -203,7 +194,9 @@ function RequestBlock({ request }: { request: NodeTraceRequest }) {
   );
 }
 
-function NodeInspector({
+export type RunTabMode = 'run' | 'snapshot' | 'last';
+
+export function NodeInspector({
   projectId,
   runId,
   view,
@@ -213,9 +206,12 @@ function NodeInspector({
   refreshKey,
   live,
   online,
+  overlay,
+  fragments,
+  mode,
   onSelect,
   onEnter,
-  onRerun,
+  onShowCurrentDefinition,
 }: {
   projectId: string;
   runId: string;
@@ -226,16 +222,17 @@ function NodeInspector({
   refreshKey: number;
   live: boolean;
   online: boolean;
+  overlay?: NodeOverlay;
+  fragments?: Live;
+  mode: RunTabMode;
   onSelect: (node?: string) => void;
-  onEnter: (nodeId: string) => void;
-  onRerun: (target: RunRerunTarget) => void;
+  onEnter?: (nodeId: string) => void;
+  onShowCurrentDefinition?: () => void;
 }) {
   const node = frame.graph.nodes.find((item) => item.id === selected);
   const slot = frame.slots.find((item) => item.node === selected);
   const title = runFrameTitle(node, selected, nodes);
-  const isRoot = frame.id === view.graph.id;
-  const canRerun = live && online;
-  const pending = slot
+  const pending: Interaction[] = slot
     ? view.interactions.filter((item) => item.status === 'Pending' && item.source === slot.id)
     : [];
   const { entries, loading, error, reload } = useRunTrace(
@@ -259,13 +256,16 @@ function NodeInspector({
   const blockReasons: string[] = [];
   if (slot?.reason) blockReasons.push('槽位原因：' + slot.reason);
   if (pending.length) blockReasons.push('等待用户处理：' + pending.map((item) => item.title).join('、'));
-  // 已完成的槽位不再把历史失败事件当作“当前阻塞”；等待/失败/阻塞时保留能力失败线索。
   if (slot && ['waiting', 'failed', 'blocked'].includes(slot.status))
     for (const step of capabilitySteps)
       if (/失败|结果未知/.test(step)) blockReasons.push(step);
   const mcpOperations = slot
     ? (view.operations ?? []).filter((operation) => operation.kind === 'mcp')
     : [];
+  const fromLastRun = mode === 'last' || overlay?.fromLastRun === true;
+  const changed = overlay?.changed === true;
+  const noTools = !summary.requests.length && !summary.tools.length;
+  const only = mode === 'last';
 
   return (
     <div className="run-inspector">
@@ -281,10 +281,25 @@ function NodeInspector({
           关闭
         </button>
       </header>
+      <p className="run-inspector-meta">
+        <small>
+          {view.workflow.name || '工作流'} · 运行 <code title={view.id}>{shortRunId(view.id)}</code>
+          {slot ? ' · 第 ' + slot.round + ' 轮' : ''}
+          {mode === 'snapshot' ? ' · 只读快照' : fromLastRun ? ' · 来自上次运行' : ''}
+        </small>
+      </p>
+      {fromLastRun && (
+        <p className="run-inspector-origin" role="note">
+          {changed
+            ? '草稿中的节点内容已修改；这里保留的是上次运行的实际输入、输出与过程。'
+            : '以下为该工作流上一轮的实际记录；重命名或移动节点不会改变这里的当时名称。'}
+          {overlay?.runName && overlay.runName !== title ? ' 当时名称：' + overlay.runName : ''}
+        </p>
+      )}
       {slot ? (
         <>
           <div className="run-inspector-state">
-            <StateBadge state={slot.status} />
+            <NodeStatusBadge overlay={overlay ?? { status: slot.status, round: slot.round }} />
             <small>第 {slot.round} 轮</small>
           </div>
           {slot.reason && (
@@ -299,14 +314,23 @@ function NodeInspector({
           )}
           {slot.child && (
             <div className="run-inspector-actions">
-              <button type="button" className="proj-btn" onClick={() => onEnter(slot.node)}>
-                <Icon name="diagram-3" size={13} /> 展开子图
+              <button type="button" className="proj-btn" onClick={() => onEnter?.(slot.node)}>
+                <Icon name="diagram-3" size={13} /> {only ? '查看上次执行子图' : '展开子图'}
               </button>
+              {onShowCurrentDefinition && (
+                <button type="button" className="proj-btn" onClick={onShowCurrentDefinition}>
+                  查看当前定义
+                </button>
+              )}
             </div>
           )}
         </>
       ) : (
-        <p className="run-hint">该节点当前没有活动槽位。</p>
+        <p className="run-hint">
+          {fromLastRun
+            ? '该节点在上次运行中没有活动槽位（新增、替换或尚未执行）。'
+            : '该节点当前没有活动槽位；等待到达或查看其他节点。'}
+        </p>
       )}
       <section className="run-inspector-section" aria-label="节点输入输出">
         <JsonBlock label="输入" value={slot?.input} empty="（无输入）" />
@@ -316,39 +340,36 @@ function NodeInspector({
           empty={slot?.status === 'skipped' ? '（已跳过）' : '（尚未产生输出）'}
         />
       </section>
-      <section className="run-inspector-section" aria-label="节点操作">
-        {isRoot ? (
-          slot ? (
-            <div className="run-inspector-rerun">
-              <button
-                type="button"
-                className="proj-btn"
-                disabled={!canRerun}
-                onClick={() => onRerun({ slotId: slot.id, node: slot.node, label: title, only: false })}
-              >
-                从此节点运行
-              </button>
-              <button
-                type="button"
-                className="proj-btn"
-                disabled={!canRerun}
-                onClick={() => onRerun({ slotId: slot.id, node: slot.node, label: title, only: true })}
-              >
-                单节点试跑
-              </button>
-              {!canRerun && (
-                <p className="run-hint">
-                  {live ? '正在重新连接，恢复后可局部重跑。' : '历史运行只读，不能局部重跑。'}
-                </p>
-              )}
-            </div>
-          ) : (
-            <p className="run-hint">没有槽位，无法从此节点运行。</p>
-          )
-        ) : (
-          <p className="run-hint">仅根帧节点支持局部重跑；当前为子帧节点，请返回根帧选择。</p>
-        )}
-      </section>
+      {slot && (
+        <section className="run-inspector-section" aria-label="节点过程">
+          <header className="run-inspector-section-head">
+            <h4>执行过程</h4>
+            <small>
+              {noTools && !loading
+                ? '没有发生工具调用'
+                : loading && !entries.length
+                  ? '正在读取'
+                  : summary.tools.length
+                    ? '工具 ' + summary.tools.length + ' 次'
+                    : ''}
+            </small>
+          </header>
+          <ProcessView
+            entries={entries}
+            discussion={view.discussion}
+            interactions={view.interactions}
+            slotId={slot.id}
+            fragments={fragments}
+            running={live && online && slot.status === 'running'}
+            loading={loading}
+            error={error}
+            onRetry={reload}
+          />
+          {!loading && !error && !entries.length && (
+            <p className="run-hint">还没有调用记录（记录可能尚未到达，或该节点不调用模型）。</p>
+          )}
+        </section>
+      )}
       <section className="run-inspector-section" aria-label="模型调用与工具">
         <header className="run-inspector-section-head">
           <h4>模型调用与工具</h4>
@@ -366,12 +387,9 @@ function NodeInspector({
             </button>
           </>
         )}
-        {slot &&
-          !loading &&
-          !error &&
-          !summary.invocations.length &&
-          !summary.requests.length &&
-          !summary.tools.length && <p className="run-hint">该节点暂无模型调用记录。</p>}
+        {slot && !loading && !error && noTools && (
+          <p className="run-hint">该节点暂无模型调用记录。</p>
+        )}
         {summary.invocations.length > 0 && (
           <div className="run-invocations">
             {summary.invocations.map((invocation) => (
@@ -404,9 +422,7 @@ function NodeInspector({
             <ul className="run-context-list">
               {summary.injections.map((injection) => (
                 <li key={injection.id}>
-                  <small>
-                    {injection.source}
-                  </small>
+                  <small>{injection.source}</small>
                   <details>
                     <summary>注入内容</summary>
                     <pre>{injection.text}</pre>
@@ -462,7 +478,7 @@ function NodeInspector({
                 {instance.skills.map((skill) => (
                   <p key={skill.source + '/' + skill.id} className="run-hint">
                     技能 <strong>{skill.id}</strong> · 来源 {skill.source} · 加载方式{' '}
-                    {skillModeLabel[skill.mode] ?? skill.mode} · 固定版本 {shortDigest(skill.digest)} ·{' '}
+                    {skillModeLabel[skill.mode] ?? skill.mode} · 内容摘要 {shortDigest(skill.digest)} ·{' '}
                     {skill.loaded ? '已加载' : '未加载'}
                   </p>
                 ))}
@@ -485,7 +501,7 @@ function NodeInspector({
                           工具 {tool.publicName}（原名 {tool.rawName}） · 加载方式{' '}
                           {mcpLoadingLabel[tool.loading] ?? tool.loading} · {tool.loaded ? '已加载' : '未加载'}
                           {callDigests.has(tool.rawName)
-                            ? ' · 固定工具摘要 ' + shortDigest(callDigests.get(tool.rawName))
+                            ? ' · 工具摘要 ' + shortDigest(callDigests.get(tool.rawName))
                             : ''}
                         </p>
                       ))}
@@ -502,9 +518,6 @@ function NodeInspector({
                                 {String(intent.publicName ?? intent.tool ?? '')} · 目标摘要{' '}
                                 {shortDigest(intent.targetDigest)} · 工具摘要{' '}
                                 {shortDigest(intent.toolDigest)}
-                                {intent.configVersion !== undefined
-                                  ? ' · 配置 v' + String(intent.configVersion)
-                                  : ''}
                               </p>
                             );
                           })}
@@ -535,7 +548,7 @@ function NodeInspector({
           })}
           {!instances.length && <p className="run-hint">该节点没有能力绑定记录。</p>}
           <p className="run-hint">
-            能力计数与固定摘要来自运行快照和已记录操作；阻塞原因取自槽位、待办与轨迹事件，快照未包含能力诊断明细。
+            能力计数与摘要来自运行快照和已记录操作；阻塞原因取自槽位、待办与轨迹事件，快照未包含能力诊断明细。
           </p>
         </section>
       )}
@@ -543,7 +556,7 @@ function NodeInspector({
   );
 }
 
-function EdgeInspector({
+export function EdgeInspector({
   frame,
   edge,
   nodes,
@@ -661,10 +674,13 @@ export default function RunInspector({
   refreshKey,
   live,
   online,
+  overlay,
+  fragments,
+  mode = 'run',
   onSelect,
   onEnter,
   onEdgeClose,
-  onRerun,
+  onShowCurrentDefinition,
 }: {
   projectId: string;
   runId: string;
@@ -676,13 +692,15 @@ export default function RunInspector({
   refreshKey: number;
   live: boolean;
   online: boolean;
+  overlay?: NodeOverlay;
+  fragments?: Live;
+  mode?: RunTabMode;
   onSelect: (node?: string) => void;
-  onEnter: (nodeId: string) => void;
+  onEnter?: (nodeId: string) => void;
   onEdgeClose: () => void;
-  onRerun: (target: RunRerunTarget) => void;
+  onShowCurrentDefinition?: () => void;
 }) {
-  if (edge !== undefined)
-    return <EdgeInspector frame={frame} edge={edge} nodes={nodes} onClose={onEdgeClose} />;
+  if (edge !== undefined) return <EdgeInspector frame={frame} edge={edge} nodes={nodes} onClose={onEdgeClose} />;
   if (selected)
     return (
       <NodeInspector
@@ -695,15 +713,17 @@ export default function RunInspector({
         refreshKey={refreshKey}
         live={live}
         online={online}
+        overlay={overlay}
+        fragments={fragments}
+        mode={mode}
         onSelect={onSelect}
         onEnter={onEnter}
-        onRerun={onRerun}
+        onShowCurrentDefinition={onShowCurrentDefinition}
       />
     );
   return (
     <div className="run-inspector run-inspector-empty">
-      <h3>检查器</h3>
-      <p className="run-hint">点击节点查看输入输出、模型调用与工具；点击连线查看传递值。</p>
+      <p className="run-hint">在画布上选择节点，查看执行过程。</p>
     </div>
   );
 }

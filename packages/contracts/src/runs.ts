@@ -38,14 +38,6 @@ export type ShellApprovalDetails = {
   node?: string;
 };
 
-export type RerunOrigin = {
-  runId: string;
-  slotId: string;
-  node: string;
-  label?: string;
-  only?: boolean;
-};
-
 export type Summary = {
   id: string;
   version: number;
@@ -54,11 +46,9 @@ export type Summary = {
   title: string;
   workspaceId: string;
   workflowId: string;
-  workflowVersion?: number;
   createdAt: string;
   updatedAt: string;
   pending: number;
-  rerunOf?: RerunOrigin;
 };
 
 export type Operation = {
@@ -73,78 +63,6 @@ export type Operation = {
   status: 'unknown' | 'confirmed' | 'partial' | 'absent';
   evidence?: unknown;
   version: number;
-};
-
-export type RerunOptions = {
-  slotId: string;
-  only?: boolean;
-  inputs?: Values;
-};
-
-export type RerunRequest = RerunOptions & { expectedVersion: number };
-
-export type RerunPreviewNode = {
-  node: string;
-  label?: string;
-  status: NodeStatus;
-};
-
-export type RerunPreviewInput = {
-  port: string;
-  type: string;
-  required: boolean;
-  supplied: boolean;
-  source?: 'original' | 'upstream' | 'constant' | 'override';
-};
-
-export type RerunPreviewIssue = {
-  code: string;
-  message: string;
-  node?: string;
-  port?: string;
-  path?: string;
-  ports?: string[];
-  operation?: string;
-  kind?: string;
-  status?: string;
-  sourceNode?: string;
-};
-
-export type RerunPreviewOperation = {
-  id: string;
-  kind: string;
-  node?: string;
-  sourceNode?: string;
-  status: Operation['status'];
-};
-
-export type RerunPreview = {
-  projectId: string;
-  runId: string;
-  slotId: string;
-  node: string;
-  label?: string;
-  only: boolean;
-  reusable: RerunPreviewNode[];
-  reset: RerunPreviewNode[];
-  skipped: RerunPreviewNode[];
-  upstream: RerunPreviewNode[];
-  inputs: RerunPreviewInput[];
-  input?: Values;
-  issues: RerunPreviewIssue[];
-  changes: {
-    workflowVersion?: { original: number; current?: number; changed: boolean };
-    workspace?: string[];
-    grants?: string[];
-    skills?: string[];
-    mcpTools?: string[];
-    mcpGrants?: string[];
-  };
-  operations: {
-    unresolved: RerunPreviewOperation[];
-    repeated: RerunPreviewOperation[];
-  };
-  executable: boolean;
 };
 
 export type PublicSlot = {
@@ -171,7 +89,7 @@ export type PublicFrame = {
   edits?: GraphEditRecord[];
 };
 
-export type Handoff = { workflowId: string; version: number; output: string; input: string };
+export type Handoff = { workflowId: string; output: string; input: string };
 
 export type CapabilityInstanceState = {
   instanceId: string;
@@ -202,7 +120,6 @@ export type Snapshot = Summary & {
   specifications: Values[];
   cleanup?: string[];
   workflow: Workflow;
-  workflowVersion: number;
   workspace: Workspace;
   graph: PublicFrame;
   interactions: Interaction[];
@@ -213,6 +130,7 @@ export type Snapshot = Summary & {
   artifacts: Resource<Values>[];
   memoryPools?: MemoryPoolView[];
   capabilityState?: CapabilityInstanceState[];
+  archive?: { state: 'pending' | 'done'; error?: string };
 };
 
 export type Trace = { id: string; nodeInvocationId: string; time: string; type: string; detail: unknown };

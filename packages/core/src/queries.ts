@@ -101,6 +101,7 @@ export function runTrace(
 export type ProjectRunViewDeps = {
   findProjectRun(projectId: string, runId: string): { job: Job; live: boolean } | undefined;
   snapshot(id: string): Snapshot;
+  clean<T>(value: T): T;
 };
 
 export type ProjectRunTraceDeps = {
@@ -119,9 +120,8 @@ export type ProjectRunTraceDeps = {
 export function projectRunView(projectId: string, runId: string, deps: ProjectRunViewDeps) {
   const found = deps.findProjectRun(projectId, runId);
   if (!found) throw Error('RUN_NOT_FOUND');
-  return found.live
-    ? { ...deps.snapshot(runId), live: true }
-    : { ...projectSnapshot(found.job), live: false };
+  if (!found.live) return deps.clean({ ...projectSnapshot(found.job), live: false, actions: [] });
+  return { ...deps.snapshot(runId), live: true };
 }
 
 export function projectRunTrace(

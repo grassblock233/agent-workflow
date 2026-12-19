@@ -1,11 +1,15 @@
-import { baseline, execution } from './task-execution';
-export { stages } from './task-execution';
+import { baseline, execution, stages as taskStages } from './task-execution';
 import { planning } from './task-planning';
+import { planningStages } from './task-planning/stages';
 import { debate } from './multi-agent-debate';
 import { agentExecution } from './agent-execution';
 import { groupChat } from './group-chat';
 import { requirements, design } from './requirement-analysis';
+import { designStages } from './requirement-analysis/design';
 import { validRef, checkSpec, type ModuleRuntime } from './shared';
+export function stages(rt: ModuleRuntime) {
+  return { ...taskStages(rt), ...designStages(rt), ...planningStages(rt) };
+}
 export function modules(rt?: ModuleRuntime) {
   return {
     'multi-agent-debate': debate(rt),

@@ -19,7 +19,7 @@ export type RecentProject = {
   templateId?: string;
 };
 
-export type ProjectTemplateRef = { id: string; name: string; version: number };
+export type ProjectTemplateRef = { id: string; name: string };
 export type ProjectHandoff = { from: string; output: string; to: string; input: string };
 
 export type ProjectModule = {

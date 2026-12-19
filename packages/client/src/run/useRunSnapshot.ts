@@ -9,10 +9,21 @@ import type { RunSnapshot } from './types';
 const TERMINAL = ['completed', 'failed', 'cancelled', 'blocked'];
 
 /**
- * Live project run snapshot. SSE is used only when the route marks the run `live: true`;
- * historical runs (`live: false`) are loaded once and never polled or controlled.
+ * Project run snapshot keyed by run identity.
+ *
+ * `enabled: false` keeps the hook idle (no workflow run selected). `live: false` forces a
+ * one-shot read for read-only snapshots. A local run is streamed only while it is non-terminal:
+ * once it reaches a terminal status (even when the server still marks it `live: true`) the SSE
+ * source is closed and polling stops, leaving the last snapshot and process readable.
  */
-export function useRunSnapshot(projectId: string, runId: string) {
+export function useRunSnapshot(
+  projectId: string,
+  runId: string | undefined,
+  options: { enabled?: boolean; live?: boolean; refreshKey?: number } = {},
+) {
+  const enabled = options.enabled !== false && !!runId;
+  const allowLive = options.live !== false;
+  const externalRefresh = options.refreshKey ?? 0;
   const [view, setView] = useState<RunSnapshot>();
   const [online, setOnline] = useState(false);
   const [notice, notify] = useState('');
@@ -25,15 +36,24 @@ export function useRunSnapshot(projectId: string, runId: string) {
   const refresh = useCallback(() => bump((value) => value + 1), []);
 
   useEffect(() => {
+    if (!enabled || !runId) return;
     setView(undefined);
     setOnline(false);
     notify('');
     setLoadingError('');
     setFragments({});
     setDeliveryRevision(0);
-  }, [projectId, runId]);
+  }, [projectId, runId, enabled]);
 
   useEffect(() => {
+    if (!enabled || !runId) {
+      setView(undefined);
+      setOnline(false);
+      setLoadingError('');
+      setFragments({});
+      return;
+    }
+    const id = runId;
     let removed = false;
     let source: EventSource | undefined;
     let retryTimer = 0;
@@ -105,7 +125,7 @@ export function useRunSnapshot(projectId: string, runId: string) {
     function openStream(after: number) {
       if (removed || typeof EventSource === 'undefined') return;
       lastEventSeq = after;
-      const next = new EventSource(prefix + runStreamPath(runId, after));
+      const next = new EventSource(prefix + runStreamPath(id, after));
       source = next;
       next.onopen = () => {
         if (removed || source !== next) return;
@@ -133,14 +153,15 @@ export function useRunSnapshot(projectId: string, runId: string) {
     async function load() {
       const current = ++requestSeq;
       try {
-        const snap = await projects.run(projectId, runId);
+        const snap = await projects.run(projectId, id);
         if (removed || current !== requestSeq) return;
-        const isLive = snap.live === true;
+        const terminal = TERMINAL.includes(snap.status);
+        const isLive = allowLive && snap.live === true && !terminal;
         liveRun = isLive;
         loadAttempt = 0;
         setView((old) => (old && old.version >= snap.version && old.live === snap.live ? old : snap));
         setLoadingError('');
-        if (!isLive) {
+        if (!isLive || terminal) {
           closeSource();
           return;
         }
@@ -164,7 +185,11 @@ export function useRunSnapshot(projectId: string, runId: string) {
     pollTimer = window.setInterval(() => {
       if (removed || !liveRun || pollBusy) return;
       const status = viewRef.current?.status;
-      if (status && TERMINAL.includes(status)) return;
+      if (status && TERMINAL.includes(status)) {
+        liveRun = false;
+        closeSource();
+        return;
+      }
       pollBusy = true;
       void load().finally(() => {
         pollBusy = false;
@@ -180,7 +205,7 @@ export function useRunSnapshot(projectId: string, runId: string) {
       source = undefined;
     };
     // refreshToken intentionally re-runs the loader to reconnect from a fresh snapshot.
-  }, [projectId, runId, refreshToken]);
+  }, [projectId, runId, refreshToken, externalRefresh, enabled, allowLive]);
 
   return { view, online, notice, notify, loadingError, fragments, deliveryRevision, refresh };
 }

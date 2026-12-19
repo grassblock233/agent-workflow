@@ -72,7 +72,6 @@ function executionWorkflow(config: Values = {}): Graph {
         type: 'module',
         config: {
           name: 'agent-execution',
-          implementation: 1,
           orchestrator: 'manager',
           participants: ['worker'],
           members: 2,
@@ -314,7 +313,8 @@ test('图编辑 Agent 追加测试节点，非法循环整次失败，运行子�
     },
   };
   // 第一段运行：编排交付含 editor 的子图；editor 先追加测试节点，再尝试形成环；随后子图执行新增节点。
-  // 第二段运行：另存模块后独立运行，editor 直接完成。
+  // 第二段运行：运行中另存模块后独立运行，editor 直接完成。
+  let releaseEditor = () => {};
   const transport = scripted(
     answer('规划', call('deliver_execution_plan', { summary: '执行', graph }, 'plan')),
     answer('规划完成'),
@@ -329,7 +329,10 @@ test('图编辑 Agent 追加测试节点，非法循环整次失败，运行子�
       ),
       call('edit_graph', { addNodes: [writeAgent] }, 'edit-write'),
     ),
-    answer('编辑完成'),
+    () =>
+      new Promise<Reply>((resolve) => {
+        releaseEditor = () => resolve(answer('编辑完成'));
+      }),
     answer('再次完成'),
   );
   const { service, project } = setup(t, {
@@ -353,6 +356,32 @@ test('图编辑 Agent 追加测试节点，非法循环整次失败，运行子�
     value: { name: '动态图流程', graph: executionWorkflow({ participants: ['editor'] }) },
   });
   const started = service.startProject(project.id, { workflowId: 'dynamic', inputs: { task: '编辑' } });
+  while (transport.requests.length < 5) await new Promise((resolve) => setTimeout(resolve, 10));
+  // 运行尚未结束时可以保存执行子图为工程模块，原工作流不变。
+  const activeView = service.snapshot(started.runId);
+  const activeSlot = activeView.graph.slots.find((slot) => slot.node === 'run')!;
+  assert.ok(activeSlot.child);
+  const saved = service.saveRunModule(project.id, started.runId, {
+    name: '动态执行子图',
+    description: '含运行时新增的测试节点',
+    nodeInvocationId: activeSlot.id,
+  }) as Resource<ProjectModule>;
+  assert.equal(saved.version, 1);
+  assert.equal(saved.value.name, '动态执行子图');
+  assert.deepEqual(
+    saved.value.graph?.nodes.map((node) => node.id),
+    ['in', 'edit', 'out', 'extra', 'seen'],
+  );
+  assert.deepEqual(
+    service.projects.workflow(project.id, 'dynamic').value.graph.nodes.map((node) => node.id),
+    ['start', 'run', 'end'],
+  );
+  assert.ok(
+    service.projects
+      .libraryModules(project.id)
+      .modules.some((entry) => entry.id === saved.id && entry.editable),
+  );
+  releaseEditor();
   await service.idle();
   const view = service.snapshot(started.runId);
   assert.equal(view.status, 'completed', view.reason);
@@ -391,26 +420,10 @@ test('图编辑 Agent 追加测试节点，非法循环整次失败，运行子�
   assert.equal(codeOf('edit-write'), 'CAPABILITY_ESCALATION');
   assert.equal(tools.filter((tool) => tool.name === 'edit_graph').length, 4);
   assert.equal(transport.requests.length, 5);
-  // 保存运行中的执行子图为工程模块，原工作流不变，模块可独立打开并运行。
-  const saved = service.saveRunModule(project.id, started.runId, {
-    name: '动态执行子图',
-    description: '含运行时新增的测试节点',
-    nodeInvocationId: runSlot.id,
-  }) as Resource<ProjectModule>;
-  assert.equal(saved.version, 1);
-  assert.equal(saved.value.name, '动态执行子图');
-  assert.deepEqual(
-    saved.value.graph?.nodes.map((node) => node.id),
-    ['in', 'edit', 'out', 'extra', 'seen'],
-  );
-  assert.deepEqual(
-    service.projects.workflow(project.id, 'dynamic').value.graph.nodes.map((node) => node.id),
-    ['start', 'run', 'end'],
-  );
-  assert.ok(
-    service.projects
-      .libraryModules(project.id)
-      .modules.some((entry) => entry.id === saved.id && entry.editable),
+  // 终态运行不能再保存为模块。
+  assert.throws(
+    () => service.saveRunModule(project.id, started.runId, { name: '历史模块' }),
+    /RUN_TERMINAL/,
   );
   const caller: Graph = {
     nodes: [

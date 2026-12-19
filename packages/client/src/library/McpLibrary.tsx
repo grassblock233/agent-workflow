@@ -200,7 +200,7 @@ function mcpError(cause: unknown, fallback: 'save' | 'library') {
   if (code === 'MCP_CREDENTIALS_MISSING' || code === 'MCP_CREDENTIALS_UNAVAILABLE')
     return '缺少引用的本机凭据，请先在“凭据引用”中配置后重试。';
   if (code === 'MCP_VERSION_CONFLICT' || code === 'VERSION_CONFLICT')
-    return '服务配置版本已变化，请刷新后重新载入；当前草稿已保留。';
+    return '服务配置已变化，请重新读取当前配置；当前草稿已保留。';
   if (code === 'MCP_IN_USE') return '仍有活动连接或使用中的实例，暂时无法删除该服务。';
   if (code === 'MCP_CLEANUP_PENDING') return '上一次连接清理尚未确认，暂不能重启或再次探测；请稍后重试。';
   if (code === 'MCP_UNAVAILABLE') return '无法连接 MCP 服务，请检查配置与凭据后重新测试。';
@@ -1033,7 +1033,7 @@ export default function McpLibrary({ projectId }: { projectId: string }) {
               <section className="lib-section" aria-label="服务状态">
                 <h4>状态与诊断</h4>
                 <p className="lib-hint">
-                  连接状态 {stateText(detail)} · 配置版本 v{detail.config.version} · 本机指纹{' '}
+                  连接状态 {stateText(detail)} · 本机指纹{' '}
                   {detail.fingerprint ? detail.fingerprint.slice(0, 19) + '…' : '未提供'}
                 </p>
                 <p className="lib-hint">
@@ -1141,7 +1141,7 @@ export default function McpLibrary({ projectId }: { projectId: string }) {
                 </div>
                 <ul className="lib-hint">
                   {credentials.map((entry) => (
-                    <li key={entry.ref}>{entry.ref} · {entry.configured ? '已配置' : '未配置'} · v{entry.version}</li>
+                    <li key={entry.ref}>{entry.ref} · {entry.configured ? '已配置' : '未配置'}</li>
                   ))}
                 </ul>
               </section>

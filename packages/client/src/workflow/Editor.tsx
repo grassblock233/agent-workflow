@@ -38,6 +38,7 @@ import { LinkForm } from './LinkForm';
 import { Properties } from './Properties';
 import EdgeEditor from './EdgeEditor';
 import Icon from '../primitives/Icon';
+import type { NodeOverlay } from './nodeStatus';
 
 export const blank = (): Graph => ({
   nodes: [
@@ -70,6 +71,8 @@ export type EditorActions = {
   duplicateSelected: () => void;
   rename: (name: string) => void;
   enter: (id: string) => void;
+  /** Select one node (or clear the selection) without changing the current subgraph path. */
+  select: (id?: string) => void;
 };
 export type EditorState = {
   validation?: string;
@@ -126,7 +129,7 @@ function newNode(t: NodeType, c: Catalog): Node {
       : type === 'tool'
         ? { name: t.name, inputs: {}, arguments: {} }
         : type === 'module'
-          ? { name: t.name, implementation: t.version, ...t.defaults }
+          ? { name: t.name, ...t.defaults }
           : type === 'subgraph'
             ? { graph: blank() }
             : type === 'condition'
@@ -148,6 +151,9 @@ export default function Editor({
   pane,
   onState,
   bindActions,
+  locked = false,
+  statusOverlay,
+  onEnterNode,
 }: {
   initial: Resource<Workflow>;
   catalog: Catalog;
@@ -160,6 +166,16 @@ export default function Editor({
   pane?: string;
   onState?: (state: EditorState) => void;
   bindActions?: (actions: EditorActions | undefined) => void;
+  /** Locked while starting/running/paused/cancelling: all edit mutations and shortcuts are disabled. */
+  locked?: boolean;
+  /** Previous-round statuses projected onto the editable draft after a run ends. */
+  statusOverlay?: Map<string, NodeOverlay>;
+  /** Decide what a double-click on a module-like node opens (current definition vs last frame). */
+  onEnterNode?: (
+    nodeId: string,
+    kind: 'subgraph' | 'module' | 'call',
+    enterDraft: () => void,
+  ) => void;
 }) {
   const { draft, commit, path, navigate, selection, select, travel, reset: resetDraft, canUndo, canRedo } =
     useEditorHistory(initial.value);
@@ -206,44 +222,64 @@ export default function Editor({
     });
   }, [draft, path, selected, selection, canUndo, canRedo, dirty, busy, validation, clipboardVersion]);
   const actionsRef = useRef<EditorActions | undefined>(undefined);
+  const blocked = () => locked || busy;
   actionsRef.current = {
-    openCopy: () => setCopyOpen(true),
+    openCopy: () => {
+      if (!blocked()) setCopyOpen(true);
+    },
     save: (action) => save(action),
     locate,
-    undo: () => restore(false),
-    redo: () => restore(true),
+    undo: () => {
+      if (!blocked()) restore(false);
+    },
+    redo: () => {
+      if (!blocked()) restore(true);
+    },
     cut: () => {
-      if (!selection.length) return;
+      if (blocked() || !selection.length) return;
       copy();
       remove();
     },
     copy: () => {
-      if (!selection.length) return;
+      if (blocked() || !selection.length) return;
       copy();
       info('已复制 ' + selection.length + ' 个节点，可在当前工作流中粘贴');
     },
-    paste: () => paste(),
+    paste: () => {
+      if (!blocked()) paste();
+    },
     selectAll: () => select(subgraph(draft, path).nodes.map((node) => node.id)),
     discard: () => {
+      if (blocked()) return;
       resetDraft();
       setConflict('');
       problem('');
       info('');
       setClipboardVersion((value) => value + 1);
     },
-    addNode: (index, position) => add(index, position),
-    updateNode: (value) =>
-      update((v) => {
-        const index = v.nodes.findIndex((n) => n.id === value.id);
-        if (index >= 0) v.nodes[index] = value;
-      }),
-    removeSelected: () => remove(),
+    addNode: (index, position) => {
+      if (!blocked()) add(index, position);
+    },
+    updateNode: (value) => {
+      if (!blocked())
+        update((v) => {
+          const index = v.nodes.findIndex((n) => n.id === value.id);
+          if (index >= 0) v.nodes[index] = value;
+        });
+    },
+    removeSelected: () => {
+      if (!blocked()) remove();
+    },
     duplicateSelected: () => {
+      if (blocked()) return;
       copy();
       paste();
     },
-    rename: (name) => set({ ...draft, name }),
+    rename: (name) => {
+      if (!blocked()) set({ ...draft, name });
+    },
     enter: (id) => enter(id),
+    select: (id) => choose(id),
   };
   useEffect(() => {
     if (!bindActions) return;
@@ -264,6 +300,7 @@ export default function Editor({
       duplicateSelected: () => actionsRef.current!.duplicateSelected(),
       rename: (name) => actionsRef.current!.rename(name),
       enter: (id) => actionsRef.current!.enter(id),
+      select: (id) => actionsRef.current!.select(id),
     };
     bindActions(stable);
     return () => bindActions(undefined);
@@ -323,6 +360,19 @@ export default function Editor({
     navigate([...path, id]);
     choose();
     reset();
+  }
+  function enterFromCanvas(id: string) {
+    const target = g.nodes.find((item) => item.id === id);
+    const enterDraft = () => enter(id);
+    if (target && target.type !== 'subgraph' && String(target.type) !== 'module' && String(target.type) !== 'call')
+      return;
+    if (onEnterNode)
+      onEnterNode(
+        id,
+        target?.type === 'subgraph' ? 'subgraph' : String(target?.type) === 'call' ? 'call' : 'module',
+        enterDraft,
+      );
+    else if (target?.type === 'subgraph') enterDraft();
   }
   function addMenu(pos?: { x: number; y: number }) {
     choose();
@@ -498,6 +548,11 @@ export default function Editor({
       )
         return;
       const key = event.key.toLowerCase();
+      if (locked) {
+        // Locking keeps selection and subgraph navigation available but blocks every edit key.
+        if (key === 'escape') choose();
+        return;
+      }
       if (event.ctrlKey || event.metaKey) {
         if (key === 'z' || key === 'y') restore(event.shiftKey || key === 'y');
         else if (key === 'c' && selection.length && !window.getSelection()?.toString()) {
@@ -575,6 +630,7 @@ export default function Editor({
     }
   }
   async function save(action: 'check' | 'save' | { copyName: string }): Promise<boolean> {
+    if (locked) return false;
     pending(true);
     problem('');
     info('');
@@ -755,7 +811,7 @@ export default function Editor({
         selection={selection}
         onSelection={chooseMany}
         onSearch={addMenu}
-        onEnter={enter}
+        onEnter={enterFromCanvas}
         onMemoryChange={(id, config) =>
           update((graph) => {
             const pool = graph.nodes.find((node) => node.id === id && node.type === 'memory')!;
@@ -795,6 +851,8 @@ export default function Editor({
         onEdgeAction={edgeAction}
         onConnectCreate={addConnected}
         visible={visible}
+        readOnly={locked}
+        statusByNode={statusOverlay}
       >
         {!embedded && (
         <>

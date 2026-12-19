@@ -4,21 +4,16 @@ import type {
   Interaction,
   PublicFrame,
   PublicSlot,
-  RerunPreview,
-  RerunPreviewInput,
-  RerunPreviewIssue,
-  RerunPreviewNode,
   Snapshot,
   Trace,
   Values,
 } from '@weave/contracts';
 import type { NodeCatalog } from '../api/index';
-import { portBaseType } from '../library/agentLogic';
 import { nodeLabel, traceLabel, traceLevel, traceSummary, type BottomLevel } from '../projects/bottomLogic';
 import { all as allFrames } from '../shared/frames';
 import { memoryAccessLabel } from '../workflow/graph';
 import { runFrameTitle } from './frameLogic';
-import type { RunFocus, RunTab, TracePage, TraceQuery } from './types';
+import type { RunFocus, TracePage, TraceQuery } from './types';
 
 /** Re-exported so the run view and the bottom panel classify trace rows identically. */
 export { traceLabel, traceLevel, traceSummary };
@@ -126,7 +121,7 @@ export function frameTrail(
 /* ------------------------------------------------------------------- focus */
 
 export type RunFocusTarget = {
-  tab?: RunTab;
+  tab?: 'canvas' | 'run';
   frameId?: string;
   node?: string;
   slotId?: string;
@@ -134,14 +129,22 @@ export type RunFocusTarget = {
   missing?: 'node' | 'slot' | 'interaction';
 };
 
-/** Resolve a shell focus request into a tab, frame/node and interaction selection. */
+/**
+ * Resolve a shell/deep-link focus request into a run tab, frame, node and interaction.
+ * Selecting a node or question while a run is shown opens the side-card 运行 tab; pending jumps
+ * also carry the interaction id so the shell can reopen the question card / pending control.
+ */
 export function resolveRunFocus(
   root: PublicFrame,
   focus: RunFocus | null | undefined,
   interactions: Interaction[] = [],
 ): RunFocusTarget {
   if (!focus) return {};
-  const target: RunFocusTarget = focus.tab ? { tab: focus.tab } : {};
+  const target: RunFocusTarget = {};
+  const frames = runFrames(root);
+  const explicitFrame = focus.frameId ? frames.find((frame) => frame.id === focus.frameId) : undefined;
+  if (focus.tab) target.tab = focus.tab;
+  if (explicitFrame) target.frameId = explicitFrame.id;
   const wantsCanvas = !!(focus.interactionId || focus.node || focus.slotId);
   let found: SlotLocation | undefined;
   let missing: RunFocusTarget['missing'];
@@ -149,20 +152,33 @@ export function resolveRunFocus(
   if (focus.interactionId) {
     target.interactionId = focus.interactionId;
     const item = interactions.find((row) => row.id === focus.interactionId);
-    if (item) found = findSlot(root, item.source);
+    if (item) {
+      found = findSlot(root, item.source);
+      if (!found && explicitFrame) {
+        const slot = explicitFrame.slots.find((row) => row.id === item.source);
+        if (slot) found = { frame: explicitFrame, slot };
+      }
+    }
     if (!found) missing = 'interaction';
   } else if (focus.slotId) {
     found = findSlot(root, focus.slotId);
     if (!found && focus.node) found = findSlotByNode(root, focus.node);
     if (!found) missing = 'slot';
   } else if (focus.node) {
-    found = findSlotByNode(root, focus.node);
-    if (!found) {
-      const frame = runFrames(root).find((item) => item.graph.nodes.some((node) => node.id === focus.node));
-      if (frame) {
-        target.frameId = frame.id;
-        target.node = focus.node;
-      } else missing = 'node';
+    if (explicitFrame && explicitFrame.graph.nodes.some((node) => node.id === focus.node)) {
+      target.frameId = explicitFrame.id;
+      target.node = focus.node;
+    } else {
+      found = findSlotByNode(root, focus.node);
+      if (!found) {
+        const frame = frames.find((item) =>
+          item.graph.nodes.some((node) => node.id === focus.node),
+        );
+        if (frame) {
+          target.frameId = frame.id;
+          target.node = focus.node;
+        } else missing = 'node';
+      }
     }
   }
 
@@ -173,7 +189,7 @@ export function resolveRunFocus(
   }
   if (wantsCanvas) {
     if (missing) target.missing = missing;
-    target.tab = 'canvas';
+    target.tab = focus.tab ?? 'run';
   }
   return target;
 }
@@ -644,251 +660,6 @@ export function describeEdge(
   };
 }
 
-/* ------------------------------------------------------------------- rerun */
-
-const rerunIssueTexts: Record<string, string> = {
-  MISSING_INPUT: '缺少必填输入',
-  INVALID_INPUTS: '输入值不符合端口类型',
-  MISSING_FILE: '引用的文件或目录不存在',
-  UNRESOLVED_OPERATION: '存在尚未核对的外部操作',
-  FEEDBACK_PARTIAL_RERUN: '反馈环需要整体重跑',
-  RUN_ACTIVE: '原运行仍有进行中的节点，请先结束或暂停',
-  WORKSPACE_REVOKED: '工作区授权已失效',
-  INVALID_DIRECTORY: '工作区目录不可用',
-  INCOMPATIBLE_CHECKPOINT: '原运行检查点不兼容',
-  SLOT_NOT_FOUND: '找不到目标节点槽',
-  SLOT_NOT_IN_ROOT: '只能从根帧节点局部重跑',
-  UNSUPPORTED_FRAME: '该子帧不支持局部重跑',
-};
-
-const rerunIssueHintTexts: Record<string, string> = {
-  MISSING_INPUT: '可在下方填写缺失输入，或展开“高级：编辑 inputs JSON”编辑后重新预览。',
-  INVALID_INPUTS: '请按端口类型修正输入值后重新预览。',
-  MISSING_FILE: '可在“改选目标节点”中改选上游节点重跑，或在下方覆盖文件/目录输入后重新预览。',
-  UNRESOLVED_OPERATION: '请先在“交付”页核对这些外部操作，或在“改选目标节点”中改选上游节点重跑。',
-  FEEDBACK_PARTIAL_RERUN: '反馈环需要连同环上的上游节点一起重跑。',
-  RUN_ACTIVE: '原运行仍有进行中的节点，请等待结束或暂停后再试。',
-  WORKSPACE_REVOKED: '请先在工程设置中重新授权工作区。',
-  INVALID_DIRECTORY: '请先在工程设置中修复工作区目录。',
-};
-
-/** Friendly message for one rerun preview issue. */
-export function rerunIssueText(issue: RerunPreviewIssue): string {
-  const friendly = rerunIssueTexts[issue.code] ?? issue.code ?? '无法局部重跑';
-  const where = [
-    issue.node ? '节点 ' + issue.node : '',
-    issue.port ? '端口 ' + issue.port : '',
-    ...(issue.ports ?? []).map((port) => '端口 ' + port),
-    issue.path ?? '',
-    issue.operation ? '操作 ' + issue.operation : '',
-    issue.kind ? '类型 ' + issue.kind : '',
-    issue.status ? '状态 ' + issue.status : '',
-    issue.sourceNode ? '来源节点 ' + issue.sourceNode : '',
-  ]
-    .filter(Boolean)
-    .join(' · ');
-  const head = friendly + (where ? '（' + where + '）' : '');
-  if (!issue.message || issue.message === issue.code || issue.message === friendly) return head;
-  return head.includes(issue.message) ? head : head + '：' + issue.message;
-}
-
-/** Actionable guidance for the blocking issue codes present in a preview. */
-export function rerunIssueHints(issues: RerunPreviewIssue[]): string[] {
-  const hints: string[] = [];
-  for (const issue of issues) {
-    const hint = rerunIssueHintTexts[issue.code];
-    if (hint && !hints.includes(hint)) hints.push(hint);
-  }
-  return hints;
-}
-
-export type RerunUpstreamChoice = {
-  node: string;
-  label?: string;
-  status?: string;
-  slotId?: string;
-  disabled: boolean;
-  reason?: string;
-};
-
-/**
- * Resolve each upstream preview entry to its root-frame slot. Entries without a current root
- * slot cannot become a rerun target and are returned disabled with a reason.
- */
-export function rerunUpstreamChoices(
-  upstream: readonly RerunPreviewNode[],
-  rootSlots: readonly PublicSlot[],
-): RerunUpstreamChoice[] {
-  const slots = new Map(rootSlots.map((slot) => [slot.node, slot]));
-  return upstream.map((item) => {
-    const slot = slots.get(item.node);
-    if (!slot) {
-      return {
-        node: item.node,
-        ...(item.label ? { label: item.label } : {}),
-        ...(item.status ? { status: item.status } : {}),
-        disabled: true,
-        reason: '根帧缺少该节点的活动槽位，无法从此节点重跑。',
-      };
-    }
-    return {
-      node: item.node,
-      ...(item.label ? { label: item.label } : {}),
-      ...(item.status ? { status: item.status } : {}),
-      slotId: slot.id,
-      disabled: false,
-    };
-  });
-}
-
-export type RerunSwitchDraft = {
-  target: { slotId: string; node: string; label?: string; only: boolean };
-  /** Request body for recomputing the preview of the new target. */
-  request: { slotId: string; only: boolean; inputs: Values };
-  values: Record<string, string>;
-  dirty: Record<string, boolean>;
-  jsonText: string;
-  overrides: Values;
-};
-
-/**
- * Plan a target switch: keep the current `only` choice, clear inputs that belonged to the old
- * target, and drop overrides so the next preview recomputes from scratch.
- */
-export function rerunSwitchDraft(
-  choice: RerunUpstreamChoice,
-  only: boolean,
-): RerunSwitchDraft | { error: string } {
-  if (choice.disabled || !choice.slotId) {
-    return { error: choice.reason ?? '根帧缺少该节点的活动槽位，无法从此节点重跑。' };
-  }
-  return {
-    target: {
-      slotId: choice.slotId,
-      node: choice.node,
-      ...(choice.label ? { label: choice.label } : {}),
-      only,
-    },
-    request: { slotId: choice.slotId, only, inputs: {} },
-    values: {},
-    dirty: {},
-    jsonText: '',
-    overrides: {},
-  };
-}
-
-/** A preview is runnable only when it reports no blocking issue. */
-export function rerunExecutable(preview: RerunPreview | undefined): boolean {
-  return !!preview && preview.executable && preview.issues.length === 0;
-}
-
-/** String representation used by the rerun dialog input fields. */
-export function rerunInputText(type: string, value: unknown): string {
-  if (value === undefined || value === null) return '';
-  const base = portBaseType(type);
-  if (base === 'Boolean') return value === true || value === 'true' ? 'true' : 'false';
-  if (base === 'Number') return typeof value === 'number' ? String(value) : String(value ?? '');
-  if (base === 'String' || base === 'File' || base === 'Directory')
-    return typeof value === 'string' ? value : valueText(value);
-  return typeof value === 'string' ? value : valueText(value);
-}
-
-/** Parse rerun input overrides for the supplied ports. Empty values are treated as unset. */
-export function parseRerunInputs(
-  inputs: RerunPreviewInput[],
-  raw: Record<string, string>,
-): { values: Values; errors: string[] } {
-  const values: Values = {};
-  const errors: string[] = [];
-  for (const input of inputs) {
-    const value = raw[input.port];
-    if (value === undefined || value === '') continue;
-    const base = portBaseType(input.type);
-    if (base === 'Boolean') {
-      if (value === 'true') values[input.port] = true;
-      else if (value === 'false') values[input.port] = false;
-      else errors.push('端口 ' + input.port + ' 的输入需要是 true 或 false。');
-      continue;
-    }
-    if (base === 'Number') {
-      const parsed = Number(value);
-      if (value.trim() === '' || !Number.isFinite(parsed))
-        errors.push('端口 ' + input.port + ' 的输入需要是数字。');
-      else values[input.port] = parsed;
-      continue;
-    }
-    if (base === 'String') {
-      values[input.port] = value;
-      continue;
-    }
-    if (base === 'File' || base === 'Directory') {
-      values[input.port] = value.trim();
-      continue;
-    }
-    try {
-      values[input.port] = JSON.parse(value);
-    } catch {
-      errors.push('端口 ' + input.port + ' 的输入需要是合法 JSON。');
-    }
-  }
-  return { values, errors };
-}
-
-/** Merge rerun overrides over the candidate input returned by the preview. */
-export function mergeRerunInput(preview: Pick<RerunPreview, 'input'>, overrides: Values): Values {
-  return { ...(preview.input ?? {}), ...overrides };
-}
-
-export type RerunJsonDraft = {
-  values: Record<string, string>;
-  dirty: Record<string, boolean>;
-  overrides: Values;
-  errors: string[];
-};
-
-/**
- * Apply an edited inputs JSON object to the rerun form. Ports present in the JSON become typed
- * overrides; omitted ports fall back to the preview's current input without overriding it.
- */
-export function applyRerunJson(
-  preview: Pick<RerunPreview, 'inputs' | 'input'>,
-  text: string,
-): RerunJsonDraft {
-  const empty: RerunJsonDraft = { values: {}, dirty: {}, overrides: {}, errors: [] };
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(text);
-  } catch {
-    return { ...empty, errors: ['inputs 需要是合法 JSON 对象。'] };
-  }
-  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
-    return { ...empty, errors: ['inputs 需要是 JSON 对象（端口名 → 值）。'] };
-  }
-  const object = parsed as Values;
-  const known = new Set(preview.inputs.map((input) => input.port));
-  const unknown = Object.keys(object).filter((port) => !known.has(port));
-  if (unknown.length) {
-    return {
-      ...empty,
-      errors: unknown.map((port) => '未知输入端口：' + port),
-    };
-  }
-  const values: Record<string, string> = {};
-  const dirty: Record<string, boolean> = {};
-  for (const input of preview.inputs) {
-    if (Object.hasOwn(object, input.port)) {
-      values[input.port] = rerunInputText(input.type, object[input.port]);
-      dirty[input.port] = true;
-    } else {
-      values[input.port] = rerunInputText(input.type, preview.input?.[input.port]);
-    }
-  }
-  const raw: Record<string, string> = {};
-  for (const [port, changed] of Object.entries(dirty)) if (changed) raw[port] = values[port] ?? '';
-  const parsedOverrides = parseRerunInputs(preview.inputs, raw);
-  return { values, dirty, overrides: parsedOverrides.values, errors: parsedOverrides.errors };
-}
-
 /* -------------------------------------------------------------------- tabs */
 
 export type RunOutput = { label: string; text: string };
@@ -926,32 +697,6 @@ export function deliveryAvailable(view: Snapshot): boolean {
   );
 }
 
-function hasDiscussionEntries(view: Snapshot, nodes?: NodeCatalog): boolean {
-  if (view.discussion.length > 0) return true;
-  if (!nodes) return false;
-  return [view.workflow.graph, view.graph.graph].some((graph) =>
-    graph.nodes.some((node) =>
-      nodes.nodes.some(
-        (type) => type.name === node.config.name && (type.outputs.requirement || type.outputs.discussion),
-      ),
-    ),
-  );
-}
-
-/** Tabs available for a run snapshot, in display order. */
-export function runTabs(view: Snapshot, nodes?: NodeCatalog): RunTab[] {
-  const tabs: RunTab[] = ['canvas', 'logs'];
-  if (hasDiscussionEntries(view, nodes)) tabs.push('discussion');
-  if (deliveryAvailable(view)) tabs.push('delivery');
-  tabs.push('frames');
-  return tabs;
-}
-
-/** Default tab: completed runs open their delivery/output view; everything else starts on canvas. */
-export function defaultRunTab(view: Pick<Snapshot, 'status'>, tabs: readonly RunTab[]): RunTab {
-  return view.status === 'completed' && tabs.includes('delivery') ? 'delivery' : 'canvas';
-}
-
 /* --------------------------------------------------------------------- SSE */
 
 /** EventSource event names consumed by the run view live stream. */
@@ -973,7 +718,6 @@ export const RUN_STREAM_EVENTS = [
   'run.cancelled',
   'run.failed',
   'run.blocked',
-  'rerun.created',
   'agent.created',
   'agent.injection',
   'node.ready',

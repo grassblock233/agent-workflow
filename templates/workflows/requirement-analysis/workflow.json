@@ -16,7 +16,6 @@
         "type": "module",
         "config": {
           "name": "requirement-analysis",
-          "implementation": 1,
           "host": "analyst",
           "reviewer": "requirements-reviewer",
           "rounds": 12,
@@ -28,7 +27,6 @@
         "type": "module",
         "config": {
           "name": "design-spec",
-          "implementation": 1,
           "author": "designer"
         }
       },
@@ -46,23 +44,47 @@
     "edges": [
       {
         "kind": "data",
-        "from": ["brief", "brief"],
-        "to": ["analysis", "brief"]
+        "from": [
+          "brief",
+          "brief"
+        ],
+        "to": [
+          "analysis",
+          "brief"
+        ]
       },
       {
         "kind": "data",
-        "from": ["analysis", "requirement"],
-        "to": ["design", "requirement"]
+        "from": [
+          "analysis",
+          "requirement"
+        ],
+        "to": [
+          "design",
+          "requirement"
+        ]
       },
       {
         "kind": "data",
-        "from": ["analysis", "requirement"],
-        "to": ["result", "requirement"]
+        "from": [
+          "analysis",
+          "requirement"
+        ],
+        "to": [
+          "result",
+          "requirement"
+        ]
       },
       {
         "kind": "data",
-        "from": ["design", "design"],
-        "to": ["result", "design"]
+        "from": [
+          "design",
+          "design"
+        ],
+        "to": [
+          "result",
+          "design"
+        ]
       }
     ]
   }

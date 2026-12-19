@@ -25,7 +25,7 @@ import {
   ensurePrivateDirectory,
   hostPathsFor,
   pathIssueIsFatal,
-  resolveDesktopPaths,
+  resolveXdgPaths,
   type PathIssue,
 } from './paths';
 import { registerBridgeHandlers } from './bridge';
@@ -73,7 +73,7 @@ const EMPTY_QUIT_SUMMARY: QuitSummary = {
   revision: 0,
 };
 
-const paths = resolveDesktopPaths(process.env);
+const paths = resolveXdgPaths(process.env);
 const preIssues: PathIssue[] = [];
 const preIssue = ensurePrivateDirectory(paths.electronDataDir);
 if (preIssue) preIssues.push(preIssue);
@@ -112,7 +112,7 @@ function isHostFault(value: unknown): value is HostFault {
   );
 }
 
-/** 退出准备期间禁止从页面发起新的运行/重跑请求；只匹配会创建运行的路由。 */
+/** 退出准备期间禁止从页面发起新的运行请求；只匹配会创建运行的路由。 */
 function isNewRunRequest(request: Request): boolean {
   if (request.method !== 'POST') return false;
   let path: string;
@@ -121,19 +121,14 @@ function isNewRunRequest(request: Request): boolean {
   } catch {
     return false;
   }
-  return (
-    path === '/api/v1/runs' ||
-    /^\/api\/v1\/projects\/[^/]+\/runs$/.test(path) ||
-    /^\/api\/v1\/runs\/[^/]+\/rerun$/.test(path)
-  );
+  return path === '/api/v1/runs' || /^\/api\/v1\/projects\/[^/]+\/runs$/.test(path);
 }
 
 function runPrimary(): void {
   app.setName(APP_DISPLAY_NAME);
   registerAppScheme();
   try {
-    if (process.platform === 'win32') app.setAppUserModelId(DESKTOP_NAME);
-    else app.setDesktopName(DESKTOP_NAME);
+    app.setDesktopName(DESKTOP_NAME);
   } catch {
     // 桌面条目标识属于系统集成交接点；无法设置时仍以窗口标题和日志定位。
   }
@@ -786,7 +781,7 @@ function runPrimary(): void {
     log('INFO', 'app.activate', { reason: 'activate', windowId });
   });
   app.on('window-all-closed', () => {
-    if (process.platform !== 'darwin') app.quit();
+    app.quit();
   });
   app.on('before-quit', (event) => {
     if (shutdownComplete) return;

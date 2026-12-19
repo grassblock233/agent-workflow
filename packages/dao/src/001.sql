@@ -2,7 +2,7 @@ CREATE TABLE IF NOT EXISTS metadata (name TEXT PRIMARY KEY, value TEXT NOT NULL)
 CREATE TABLE resources (
  collection TEXT NOT NULL, id TEXT NOT NULL, version INTEGER NOT NULL,
  deleted INTEGER NOT NULL DEFAULT 0, body TEXT NOT NULL CHECK(json_valid(body)),
- PRIMARY KEY(collection, id, version)
+ PRIMARY KEY(collection, id)
 ) STRICT;
 CREATE TABLE runs (
  id TEXT PRIMARY KEY, version INTEGER NOT NULL, seq INTEGER NOT NULL, status TEXT NOT NULL,
@@ -27,4 +27,4 @@ CREATE TABLE receipts (
  digest TEXT NOT NULL, reply TEXT, owner TEXT, PRIMARY KEY(subject,command,target,key)
 ) STRICT;
 CREATE INDEX by_owner ON receipts(owner);
-PRAGMA user_version = 1;
+PRAGMA user_version = 2;

@@ -94,7 +94,7 @@ export async function executeLegacyCommand(service: Service, request: LegacyRequ
           const current = service.library.current(key, id);
           if ('builtIn' in current.value && current.value.builtIn) throw Error('BUILTIN_READ_ONLY');
           service.db.publish(name, id, version, null, true);
-          if (key === 'workspaces') service.workspacePolicyChanged(id);
+          service.libraryChanged(key, id);
           return { reply: { id, deleted: true } };
         }
         if (method === 'PUT' && id && key === 'providers' && verb === 'credential')
@@ -123,10 +123,6 @@ export async function executeLegacyCommand(service: Service, request: LegacyRequ
             reply: service.setShellPolicy(id, version, body.mode as ShellPolicy),
             owner: 'runs/' + id,
           };
-        if (id && method === 'POST' && verb === 'rerun') {
-          const result = service.rerun(id, version);
-          return { reply: result, owner: 'runs/' + result.id };
-        }
         if (id && method === 'DELETE' && !verb) return { reply: service.remove(id, version) };
         if (id && method === 'POST' && ['pause', 'resume', 'cancel'].includes(verb ?? ''))
           return {

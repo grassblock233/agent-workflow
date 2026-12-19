@@ -17,7 +17,7 @@ Status: implemented
 - 事件拆成两层：Core 的 `Events` 实现 `RunEventSource`，提供 `publish`、`listen`、`highWater`、`page` 与 `close`，只负责持久事件读取、实时通知分发和关服通知；HTTP 的 `subscribeEventStream` 持有 `Response`、补读循环、128 条分页、512 条/2 MiB 队列、`drain` 等待、15 秒心跳与连接清理。HTTP 先登记监听再读取高水位，行为仍遵守序号去重、缺号断开、`snapshot.required`、瞬时 `stream.gap` 与持久溢出断开。
 - SSE 在发送响应头前通过 `Service.requireRun` 检查运行存在性。DAO 只查询记录是否存在，HTTP 无需接收完整运行快照。
 - 每个订阅独立取消和关闭，取消可重复调用。发送回调同步抛错时先注销，再通知该订阅关闭。关闭回调的异常也在订阅内处理。数据库已经提交，若让异常穿透提交回调，会跳过其他通知、镜像和调度。诊断只记录运行 ID 和失败阶段，连接可按持久游标重新补读。
-- Core 删除 `createHttp` 导出与 Express 依赖；调用方（Server、集成测试、E2E 与示例）改为导入 `@weave/http`。基线生成脚本固定指向基线提交与旧入口，不随拆包改写。
+- Core 删除 `createHttp` 导出与 Express 依赖；调用方（Server、集成测试、E2E 与示例）改为导入 `@weave/http`。旧格式基线生成脚本与样本已随单份资源格式退出，不随拆包改写。
 
 ## Alternatives considered
 
@@ -32,7 +32,7 @@ Core 可以在没有 Express 的进程中创建、恢复、执行和关闭；本
 
 路由路径与请求字段仍需在 HTTP 包内维护；新增业务查询或命令时在 Core 增加入口，再由 HTTP 调用，避免路由重新读取 DAO 或运行对象。错误状态映射集中在 `describeError`，修改错误码与冲突语义时同步检查它和 `docs/backend/api.md`。[Server 工厂](../../../../apps/server/src/factory.ts)仍依赖 Express 提供静态资源，因此 Express 仍是根锁文件中的依赖。
 
-事件源测试与传输测试分开：传输用假的 `RunEventSource` 验证分页、去重、队列、缺口与独立连接；集成和浏览器回归验证真实运行、重连、审批与恢复。基线生成脚本以基线提交为运行前提，不属于新入口的调用方；[基线样本](../../../../tests/fixtures/baseline/README.md)保持冻结。
+事件源测试与传输测试分开：传输用假的 `RunEventSource` 验证分页、去重、队列、缺口与独立连接；集成和浏览器回归验证真实运行、重连、审批与恢复。旧格式基线脚本与样本已退出，不属于新入口的调用方；当前资源、归档与只读历史的验证见[工作台契约测试](../../../../tests/integration/workbench-contract.test.ts)与[测试策略](../../../../docs/development/testing.md)。
 
 ## Testing
 

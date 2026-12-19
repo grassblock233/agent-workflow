@@ -56,8 +56,10 @@ p.on('pageerror', (error) => errors.push(error));
 function readAgent(id: string): AgentDefinition {
   const file = JSON.parse(
     readFileSync(join(projectDir, '.weave', 'agents', id + '.json'), 'utf8'),
-  ) as { versions: { version: number; value: AgentDefinition }[] };
-  return file.versions.at(-1)!.value;
+  ) as { format: string; version: number; value: AgentDefinition };
+  assert.equal(file.format, 'weave.resource/2');
+  assert.equal('versions' in file, false);
+  return file.value;
 }
 
 try {
@@ -166,8 +168,8 @@ try {
   await p.getByText(/^画布已保存$/).waitFor({ timeout: 10000 });
   const flowFile = JSON.parse(
     readFileSync(join(projectDir, '.weave', 'workflows', 'main.json'), 'utf8'),
-  ) as { versions: { value: { graph: { edges: { from: string[]; to: string[] }[] } } }[] };
-  const edges = flowFile.versions.at(-1)!.value.graph.edges;
+  ) as { value: { graph: { edges: { from: string[]; to: string[] }[] } } };
+  const edges = flowFile.value.graph.edges;
   assert.ok(edges.some((edge) => edge.from[0] === agentId && edge.from[1] === 'text'));
   assert.ok(edges.some((edge) => edge.from[0] === agentId && edge.from[1] === 'verdict'));
 
@@ -206,10 +208,17 @@ try {
       }
     });
     await p.reload();
-    await p.getByRole('tab', { name: '执行画布', exact: true }).click();
-    await p.locator('.run-view .memory-edge').first().waitFor({ state: 'attached' });
+    await p.locator('.studio-canvas-run').waitFor();
+    await p.getByText(/只读快照 · 运行/).waitFor();
+    // 已结束运行通过深链进入只读快照，不再有独立运行页或“执行画布”页签。
+    assert.equal(await p.locator('.run-view').count(), 0);
+    assert.equal(await p.getByRole('tab', { name: '执行画布', exact: true }).count(), 0);
+    assert.equal(await p.getByRole('tab', { name: '终端', exact: true }).count(), 0);
+    assert.equal(await p.getByRole('tab', { name: 'Git', exact: true }).count(), 0);
+    assert.equal(await p.getByRole('button', { name: '终止', exact: true }).count(), 0);
+    await p.locator('.studio-canvas-run .memory-edge').first().waitFor({ state: 'attached' });
     await p.waitForFunction(() => {
-      const title = document.querySelector('.run-view [data-id="start"] .node-card > strong');
+      const title = document.querySelector('.studio-canvas-run [data-id="start"] .node-card > strong');
       const canvas = title?.closest('.react-flow');
       if (!title || !canvas) return false;
       const bounds = canvas.getBoundingClientRect();
@@ -217,18 +226,20 @@ try {
       return height >= 11 && left >= bounds.left && right <= bounds.right &&
         top >= bounds.top && bottom <= bounds.bottom;
     });
-    const grants = p.locator('.run-view .memory-edge');
+    const grants = p.locator('.studio-canvas-run .memory-edge');
     assert.equal(await grants.count(), 3);
     assert.deepEqual(await grants.allTextContents(), ['只写', '读写', '只读']);
     assert.equal(await grants.first().locator('.react-flow__edge-path')
       .evaluate((edge) => getComputedStyle(edge).strokeDasharray), '2px, 5px');
-    assert.equal(await p.locator('.run-view .react-flow__edge[data-id="2"] .react-flow__edge-path')
+    assert.equal(await p.locator('.studio-canvas-run .react-flow__edge[data-id="2"] .react-flow__edge-path')
       .evaluate((edge) => getComputedStyle(edge).strokeDasharray), '6px, 4px');
     await p.getByRole('button', { name: '适应全图', exact: true }).click();
+    // 连线详情只在侧卡“运行”页展示；侧卡停留在别的页签时先切回运行。
+    await p.locator('.studio-card-tabs').getByRole('tab', { name: '运行', exact: true }).click();
     await grants.first().dispatchEvent('click');
     await p.getByRole('heading', { name: '记忆授权', exact: true }).waitFor();
     await p.getByText('访问权限：只写。执行顺序由业务连线决定。', { exact: true }).waitFor();
-    await p.locator('.run-view [data-id="a"]').dblclick();
+    await p.locator('.studio-canvas-run [data-id="a"]').dblclick();
     const memory = p.getByRole('dialog', { name: '共享 A' });
     await memory.locator('summary').click();
     await memory.getByText('验收记忆正文', { exact: true }).waitFor({ state: 'visible' });
