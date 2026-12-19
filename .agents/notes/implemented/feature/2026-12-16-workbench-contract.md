@@ -42,7 +42,7 @@ Status: implemented
 
 ## 外观偏好
 
-原有手动主题选择由[系统配色与侧栏简化](../simplification/2026-12-18-system-theme.md)取代。主题变量覆盖工作台、原生控件和浮层，交付 HTML 保留自身样式。
+主题选择遵循[工程菜单与外观偏好](2026-12-19-project-menu-appearance.md)。主题变量覆盖工作台、原生控件和浮层，交付 HTML 保留自身样式。
 
 ## 新建任务和基线
 

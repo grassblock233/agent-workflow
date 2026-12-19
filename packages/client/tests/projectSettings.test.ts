@@ -81,7 +81,7 @@ test('工程设置展示工作区工具授权与只读开关', () => {
   assert.doesNotMatch(html, /在文件管理器中显示/);
 });
 
-test('工程设置展示模板升级入口、当前版本与目标版本提示', () => {
+test('工程设置仅在有模板时展示升级入口和版本摘要', () => {
   const withTemplate = {
     ...project(),
     template: { id: 'requirement-analysis', name: '需求分析', version: 1 },
@@ -99,13 +99,11 @@ test('工程设置展示模板升级入口、当前版本与目标版本提示',
     }),
   );
   assert.match(html, /模板升级/);
-  assert.match(html, /比较工程副本/);
   assert.match(html, /需求分析/);
   assert.match(html, /requirement-analysis/);
   assert.match(html, /当前版本/);
   assert.match(html, /v1/);
-  assert.match(html, /目标版本/);
-  assert.match(html, /点击“检查升级”获取/);
+  assert.doesNotMatch(html, /目标版本|已是最新版本/);
   assert.match(html, /检查升级/);
 
   const withoutTemplate = renderToStaticMarkup(
@@ -120,7 +118,7 @@ test('工程设置展示模板升级入口、当前版本与目标版本提示',
       onOpenPage: () => undefined,
     }),
   );
-  assert.match(withoutTemplate, /未使用模板/);
+  assert.doesNotMatch(withoutTemplate, /模板升级|工程概览|创建时间|保存状态/);
   assert.doesNotMatch(withoutTemplate, /检查升级/);
 });
 

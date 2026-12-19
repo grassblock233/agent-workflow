@@ -5,9 +5,6 @@ import type { Layout } from './graph';
 export type CanvasMemory = {
   viewport?: Viewport;
   positions?: Layout;
-  list?: boolean;
-  narrow?: boolean;
-  scroll?: number;
 };
 
 export function useCanvasMemory(frame?: string, layers?: Map<string, CanvasMemory>, layer = '') {

@@ -154,7 +154,7 @@ flowchart TD
 
 ## 7. 桌面应用与 Host 边界
 
-[桌面应用](../../apps/desktop/README.md) 复用同一套工作台构建产物和 Core 服务，但不复用 Web 入口的 `.env`、数据库、本机状态或进程信号。Electron 主进程负责单实例、XDG 应用目录、窗口表与工程窗口路由、标题栏命令分发、草稿协调、故障页、窗口几何、原生目录/定位/下载、托盘与系统通知、统一退出与恢复协调；随包 Host 作为独立 Node 进程运行 Server 工厂，初始化并恢复 Service 后才报告就绪。主进程与 Host 通过私有 IPC 交换 hello、init、ready、fatal、notice 与退出控制消息，浏览器和页面不接触该通道。
+[桌面应用](../../apps/desktop/README.md) 复用同一套工作台构建产物和 Core 服务，但不复用 Web 入口的 `.env`、数据库、本机状态或进程信号。Electron 主进程负责单实例、平台私有目录、窗口表与工程窗口路由、标题栏命令分发、草稿协调、故障页、窗口几何、原生目录/定位/下载、托盘与系统通知、统一退出与恢复协调；随包 Host 作为独立 Node 进程运行 Server 工厂，初始化并恢复 Service 后才报告就绪。主进程与 Host 通过私有 IPC 交换 hello、init、ready、fatal、notice 与退出控制消息，浏览器和页面不接触该通道。
 
 ```mermaid
 flowchart LR
@@ -169,20 +169,20 @@ flowchart LR
     Host --> Factory["@weave/server/factory"]
     Factory --> Core["core · 应用服务"]
     Core --> Projects["projects · 工程管理与跨进程锁"]
-    Core --> DB[("XDG 数据目录 · SQLite")]
+    Core --> DB[("桌面数据目录 · SQLite")]
     Projects --> Files[(".weave · 工程目录")]
-    Main --> XDG["XDG 配置/数据/状态/缓存"]
+    Main --> XDG["平台配置/数据/状态/缓存"]
     Host --> XDG
     Web["浏览器"] -->|"Web 入口"| Server["apps/server · 独立 Web 服务"]
     Server --> Factory
     Server --> WebStore[("Web 本机数据")]
 ```
 
-桌面主进程在 `src/main/`，预加载在 `src/preload/`，Host 在 `src/host/`，共享协议与脱敏日志在 `src/shared/`。主进程与预加载由 esbuild 打成仅保留 Electron 外部依赖的 CJS；Host 打成 ESM 并随包携带 Web 构建、模板、页面、图标、许可证与资源清单。打包只生成 linux amd64 DEB，输出到独立的 `release/desktop`，不覆盖根 `dist`；构建入口与允许清单见[桌面构建决策](../../.agents/notes/implemented/process/2026-12-19-desktop-build-and-deb.md)，Host 运行时与 XDG 边界见[桌面 Host 决策](../../.agents/notes/implemented/architecture/2026-12-19-desktop-host-runtime-and-xdg.md)。
+桌面主进程在 `src/main/`，预加载在 `src/preload/`，Host 在 `src/host/`，共享协议与脱敏日志在 `src/shared/`。主进程与预加载由 esbuild 打成仅保留 Electron 外部依赖的 CJS；Host 打成 ESM 并随包携带 Web 构建、模板、页面、图标、许可证与资源清单。在目标平台本地生成 Linux amd64 DEB 或 Windows x64 未签名 NSIS 安装程序，输出到独立的 `release/desktop`，不覆盖根 `dist`；构建入口与允许清单见[桌面构建决策](../../.agents/notes/implemented/process/2026-12-19-desktop-build-and-deb.md)，Host 运行时与私有目录边界见[桌面 Host 决策](../../.agents/notes/implemented/architecture/2026-12-19-desktop-host-runtime-and-xdg.md)。
 
 桌面页面固定由主进程注册的 `weave-app://app/` 提供：静态资源只从随包资源清单读取，`/api/v1/` 请求由主进程代理到本次 Host。代理只在私有内存中持有该代 Host 的会话 Cookie，向页面只返回 CSRF，并按允许列表转发方法、路径、查询、请求体、CSRF、幂等键与 `Last-Event-ID`，清除页面传入的 Cookie、授权头、代理头与逐跳头；SSE 与下载保持流式，重定向不自动跟随。主机停止、重启或换代时，旧代会话与在途连接立即失效，页面保留内存草稿并由恢复入口重新建立连接；具体规则见[桌面应用](../../apps/desktop/README.md#通信与代理)。
 
-桌面 Host 经工厂以 `auth: 'bridge'` 启动，每次启动由主进程经私有 IPC 下发 32 字节随机凭证，Host 在来源检查、JSON 解析与 session 之前校验内部凭证头；普通 Web 实例不接受该头作为认证替代，原有来源、会话与 CSRF 规则不变。主进程与 Host 的内部就绪检查也通过凭证访问 `/api/v1/session` 与 `/api/v1/projects/recovery`。桌面与 Web 打开同一工程目录时的写入互斥继续由 [工程目录模型](../../.agents/notes/implemented/architecture/2026-12-17-project-directory-model.md) 与[工程锁协议](../../.agents/notes/implemented/architecture/2026-12-19-project-lease-protocol.md) 约束，不依赖 XDG 目录或 Electron 单实例锁。桥接鉴权、固定来源与代理的取舍见[桌面通信决策](../../.agents/notes/implemented/architecture/2026-12-19-desktop-transport-bridge.md)。
+桌面 Host 经工厂以 `auth: 'bridge'` 启动，每次启动由主进程经私有 IPC 下发 32 字节随机凭证，Host 在来源检查、JSON 解析与 session 之前校验内部凭证头；普通 Web 实例不接受该头作为认证替代，原有来源、会话与 CSRF 规则不变。主进程与 Host 的内部就绪检查也通过凭证访问 `/api/v1/session` 与 `/api/v1/projects/recovery`。桌面与 Web 打开同一工程目录时的写入互斥继续由 [工程目录模型](../../.agents/notes/implemented/architecture/2026-12-17-project-directory-model.md) 与[工程锁协议](../../.agents/notes/implemented/architecture/2026-12-19-project-lease-protocol.md) 约束，不依赖桌面私有目录或 Electron 单实例锁。桥接鉴权、固定来源与代理的取舍见[桌面通信决策](../../.agents/notes/implemented/architecture/2026-12-19-desktop-transport-bridge.md)。
 
 多窗口由主进程与客户端导航适配器共同约束。`packages/client` 中的 `ProjectApp` 通过可注入适配器获取路由：浏览器继续使用 hash；桌面检测到 `window.weave` 后改用桌面适配器，欢迎页的进入动作交给 `activateProject`，工程窗口只接受本工程路由，跨工程导航改为请求主进程打开或聚焦目标工程窗口。主进程先用 Host 只读 API 核对工程存在、真实目录与清单身份，再按工程 ID 与实际路径去重建窗；新窗口首帧成功后才隐藏欢迎页，临时编辑引用由欢迎页回收。显式关闭工程先处理草稿与运行占用，再释放编辑引用，成功后销毁窗口并显示欢迎页。窗口草稿通过 `DraftCoordinator` 与页面 RPC 查询、保存或放弃，供统一退出流程复用；细节见[桌面窗口模型](../../.agents/notes/implemented/feature/2026-12-19-desktop-window-model-and-navigation.md)。
 

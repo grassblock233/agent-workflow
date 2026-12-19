@@ -121,7 +121,6 @@ export default function ModelLibrary({
     <div className="lib-page">
       <header className="lib-head">
         <div>
-          <p className="lib-eyebrow">资源</p>
           <h1>模型库</h1>
           <p>
             管理本机供应商、模型与凭据。凭据只保存在本机服务，不会写入工程目录；页面只显示“已设置/缺少”，不回显原文。
@@ -168,7 +167,7 @@ export default function ModelLibrary({
           <section className="lib-card">
             <header className="lib-card-head">
               <div>
-                <h2>工程默认模型</h2>
+                <h2><Icon name="sliders" size={17} /> 工程默认模型</h2>
                 <p>新角色和未显式指定模型的运行会优先使用它；可随时在模型库或工程设置中调整。</p>
               </div>
             </header>
@@ -203,7 +202,7 @@ export default function ModelLibrary({
           <section className="lib-card">
             <header className="lib-card-head">
               <div>
-                <h2>供应商</h2>
+                <h2><Icon name="diagram-3" size={17} /> 供应商</h2>
                 <p>连接地址、协议与凭据状态。连接测试会发送一次最小模型请求。</p>
               </div>
               <button
@@ -304,7 +303,7 @@ export default function ModelLibrary({
           <section className="lib-card">
             <header className="lib-card-head">
               <div>
-                <h2>模型</h2>
+                <h2><Icon name="cpu" size={17} /> 模型</h2>
                 <p>模型 ID、上下文窗口、输出上限与工具能力。默认模型可在上方选择。</p>
               </div>
               <button

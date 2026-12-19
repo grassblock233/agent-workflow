@@ -61,8 +61,14 @@ try {
   await page.addInitScript(() => localStorage.setItem('weave.theme', 'light'));
   await page.emulateMedia({ colorScheme: 'dark' });
   const scheme = () => page.locator('html').evaluate((el) => getComputedStyle(el).colorScheme);
+  const brandColors = () => page.locator('.proj-brand-mark').evaluate((mark) => {
+    const style = getComputedStyle(mark);
+    return [style.backgroundColor, style.color];
+  });
   await page.goto(url);
   await page.locator('.welcome').waitFor();
+  const darkBrand = await brandColors();
+  assert.deepEqual(darkBrand, ['rgb(24, 58, 54)', 'rgb(113, 221, 201)']);
   assert.equal(await scheme(), 'dark');
   assert.equal(await page.getByLabel('外观主题').count(), 0);
   await button('新建工程').click();
@@ -78,10 +84,58 @@ try {
   assert.equal(await nav('全局设置').count(), 0);
   assert.equal(await page.locator('.studio-side-foot').count(), 0);
   assert.equal(await scheme(), 'dark');
+  assert.deepEqual(await brandColors(), darkBrand);
   await page.emulateMedia({ colorScheme: 'light' });
   assert.equal(await scheme(), 'light');
+  assert.deepEqual(await brandColors(), ['rgb(234, 244, 242)', 'rgb(15, 118, 110)']);
   await page.locator('.studio-tab').filter({ hasText: '主流程' }).waitFor();
+  assert.equal(await button('菜单').locator('i').count(), 1);
+  assert.equal(await button('菜单').innerText(), '');
+  await button('工程菜单').click();
+  const projectMenu = page.getByRole('group', { name: '工程操作' });
+  assert.ok((await projectMenu.innerText()).includes(proj));
+  assert.ok((await projectMenu.innerText()).includes('工作台验收工程'));
+  await page.evaluate(() => {
+    window.open = (url) => { window.__helpUrl = String(url); return null; };
+  });
+  await button('帮助').click();
+  assert.equal(await page.evaluate(() => window.__helpUrl), 'https://github.com/grassblock233/agent-workflow');
+  await button('工程菜单').click();
+  await button('设置').click();
+  const appearance = page.getByRole('dialog', { name: '设置', exact: true });
+  const theme = name => appearance.getByRole('radio', { name });
+  assert.equal(await theme('跟随系统').isChecked(), true);
+  await theme('深色').check();
+  assert.equal(await scheme(), 'dark');
+  await page.reload();
+  await page.locator('.studio-shell').waitFor();
+  assert.equal(await scheme(), 'dark');
+  await button('工程菜单').click();
+  await button('设置').click();
+  await theme('浅色').check();
+  await page.emulateMedia({ colorScheme: 'dark' });
+  assert.equal(await scheme(), 'light');
+  await theme('跟随系统').check();
+  assert.equal(await scheme(), 'dark');
+  await page.keyboard.press('Escape');
+  await appearance.waitFor({ state: 'detached' });
+  await page.emulateMedia({ colorScheme: 'light' });
   const projectId = page.url().match(/#project\/([^/]+)\//)[1];
+
+  await page.goto(url + '#project/' + projectId + '/settings');
+  await appearance.getByRole('heading', { name: '工程设置' }).waitFor();
+  await button('关闭设置').click();
+  await page.waitForURL(/workflow\/main/);
+  await page.setViewportSize({ width: 375, height: 680 });
+  await button('打开导航').click();
+  await button('工程菜单').click();
+  await button('设置').click();
+  await button('工程设置').click();
+  await appearance.getByRole('heading', { name: '工程设置' }).waitFor();
+  assert.ok(await appearance.evaluate(el => el.scrollWidth <= el.clientWidth));
+  await page.keyboard.press('Escape');
+  await appearance.waitFor({ state: 'detached' });
+  await page.setViewportSize({ width: 1440, height: 900 });
 
   // 导航抽屉只在窄屏出现，Esc 和切回宽屏都会恢复主区交互。
   const navToggle = button('打开导航');
@@ -223,7 +277,7 @@ try {
 
   await cardTab('节点').click();
   assert.doesNotMatch(await page.locator('.studio-card').innerText(), /连接端口|连线 ·/);
-  await button('适应').click();
+  await button('适应全图').click();
   const nodePort = (name, id) => page.locator('.react-flow__node').filter({ hasText: name })
     .locator(`.react-flow__handle[data-handleid="${id}"]`);
   await nodePort('用户输入', 'value').dragTo(nodePort('文本模板', '称呼'));
@@ -404,12 +458,19 @@ try {
   // 从输出端口拖到空白处，选择兼容节点后一次创建节点与连线。
   const templateNode = page.locator('.react-flow__node').filter({ hasText: '文本模板' }).first();
   const handle = templateNode.locator('.react-flow__handle[data-handleid="text"]').first();
-  const handleBox = await handle.boundingBox();
-  const canvasBox = await page.locator('.flow').boundingBox();
-  assert.ok(handleBox && canvasBox);
-  await page.mouse.move(handleBox.x + handleBox.width / 2, handleBox.y + handleBox.height / 2);
+  const blank = await canvas.evaluate((element) => {
+    const { left, top, width, height } = element.getBoundingClientRect();
+    for (const y of [0.75, 0.25, 0.5]) {
+      for (const x of [0.5, 0.3, 0.7]) {
+        const point = { x: left + width * x, y: top + height * y };
+        if (document.elementFromPoint(point.x, point.y)?.matches('.react-flow__pane')) return point;
+      }
+    }
+  });
+  assert.ok(blank, '画布中应有可拖入连线的空白处');
+  await handle.hover();
   await page.mouse.down();
-  await page.mouse.move(canvasBox.x + canvasBox.width * 0.52, canvasBox.y + canvasBox.height * 0.72, { steps: 10 });
+  await page.mouse.move(blank.x, blank.y, { steps: 10 });
   await page.mouse.up();
   await page.locator('.connect-menu').waitFor();
   await page.locator('.connect-menu').getByRole('menuitem', { name: /结果展示/ }).click();
@@ -501,7 +562,14 @@ try {
       }));
   const workflowGroup = button('工作流分组');
   assert.equal(await workflowGroup.locator('.bi-diagram-3').count(), 1);
-  assert.equal(await page.locator('.studio-workflow-link .bi-diagram-3').count(), 2);
+  assert.equal(await page.locator('.studio-workflow-link .bi-diagram-3').count(), 0);
+  assert.equal(await page.locator('.studio-workflow-list > :first-child').innerText(), '新建工作流');
+  const firstRow = page.locator('.studio-workflow-row').first();
+  const trashOpacity = () => firstRow.locator('.studio-workflow-delete').evaluate(el => getComputedStyle(el).opacity);
+  await workflowGroup.hover();
+  assert.equal(await trashOpacity(), '0');
+  await firstRow.hover();
+  assert.equal(await trashOpacity(), '1');
   const originalUrl = page.url();
   const openIcons = await sidebarIcons();
   assert.equal(await workflowGroup.getAttribute('aria-expanded'), 'true');
@@ -512,12 +580,24 @@ try {
   assert.equal(await page.locator('.studio-workflow-link').count(), 0);
   assert.equal(page.url(), originalUrl);
   const expandedIcons = await sidebarIcons();
-  assert.deepEqual(expandedIcons.slice(0, 3), openIcons.slice(0, 3));
-  assert.ok(expandedIcons[3][1] < openIcons[3][1]);
-  assert.equal(expandedIcons.length, 10);
+  assert.deepEqual(expandedIcons.slice(0, 2), openIcons.slice(0, 2));
+  assert.ok(expandedIcons[2][1] < openIcons[2][1]);
+  assert.equal(expandedIcons.length, 8);
+  const logo = page.locator('.studio-side-head .proj-brand-mark');
+  const toggle = page.locator('.studio-side-head .studio-collapse');
+  assert.equal(await toggle.innerText(), '');
+  const toggleBox = await toggle.boundingBox();
+  const logoBox = await logo.boundingBox();
+  assert.equal(toggleBox.y + toggleBox.height / 2, logoBox.y + logoBox.height / 2);
   await button('收起侧栏').click();
   await page.locator('.studio-sidebar[data-collapsed="true"]').waitFor();
   assert.deepEqual(await sidebarIcons(), expandedIcons);
+  assert.deepEqual(await toggle.boundingBox(), await logo.boundingBox());
+  await toggle.hover();
+  assert.equal(await logo.isVisible(), false);
+  assert.equal(await toggle.evaluate((el) => getComputedStyle(el).opacity), '1');
+  await workflowGroup.hover();
+  assert.equal(await logo.isVisible(), true);
   await button('展开侧栏').click();
   await page.locator('.studio-sidebar[data-collapsed="false"]').waitFor();
   assert.deepEqual(await sidebarIcons(), expandedIcons);
@@ -525,6 +605,79 @@ try {
   await workflowGroup.click();
   assert.deepEqual(await sidebarIcons(), openIcons);
   assert.equal(page.url(), originalUrl);
+
+  // 从默认宽度连续拖过最小宽度，松手前可撤回。
+  const sidebarWidth = () =>
+    page.locator('.studio-sidebar').evaluate((element) => element.getBoundingClientRect().width);
+  const dragHandle = page.locator('.studio-side-resize');
+  const dragSidebar = async (distance) => {
+    const box = await dragHandle.boundingBox();
+    assert.ok(box);
+    const x = box.x + box.width / 2;
+    const y = box.y + box.height / 2;
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await page.mouse.move(x + distance, y, { steps: 8 });
+    return { x, y };
+  };
+  await page.waitForFunction(() => {
+    const sidebar = document.querySelector('.studio-sidebar');
+    return sidebar?.dataset.collapsed === 'false' &&
+      Math.abs(sidebar.getBoundingClientRect().width - 228) < 0.5;
+  });
+  await dragHandle.evaluate((handle) => {
+    handle.addEventListener('pointermove', function interrupt(event) {
+      if (!handle.dataset.collapseReady) return;
+      handle.removeEventListener('pointermove', interrupt);
+      handle.releasePointerCapture(event.pointerId);
+    });
+  });
+  await dragSidebar(-138);
+  await page.mouse.up();
+  await page.waitForFunction(() => document.querySelector('.studio-sidebar')?.offsetWidth === 228);
+  assert.equal(await dragHandle.getAttribute('aria-valuetext'), null);
+
+  const start = await dragSidebar(-48);
+  assert.ok(Math.abs((await sidebarWidth()) - 180) < 0.5);
+  assert.equal(await dragHandle.getAttribute('data-collapse-ready'), null);
+  await page.mouse.move(start.x - 78, start.y);
+  const resisted = await sidebarWidth();
+  assert.ok(resisted > 150 && resisted < 180);
+  assert.equal(await dragHandle.getAttribute('data-collapse-ready'), null);
+  await page.mouse.move(start.x - 96, start.y);
+  const previewWidth = await sidebarWidth();
+  assert.ok(previewWidth < resisted && previewWidth > 132);
+  assert.equal(await dragHandle.getAttribute('data-collapse-ready'), 'true');
+  assert.equal(await dragHandle.getAttribute('aria-valuetext'), '松开以收起');
+  await page.mouse.up();
+  await page.locator('.studio-sidebar[data-collapsed="true"]').waitFor();
+  await page.waitForFunction(() => document.activeElement?.getAttribute('aria-label') === '展开侧栏');
+  assert.equal(await page.evaluate(() => localStorage.getItem('--studio-side-width')), '180');
+
+  await button('展开侧栏').click();
+  await page.waitForFunction(() => {
+    const sidebar = document.querySelector('.studio-sidebar');
+    return sidebar?.dataset.collapsed === 'false' &&
+      Math.abs(sidebar.getBoundingClientRect().width - 180) < 0.5;
+  });
+  const dragBack = await dragSidebar(-80);
+  assert.equal(await dragHandle.getAttribute('data-collapse-ready'), 'true');
+  await page.mouse.move(dragBack.x - 24, dragBack.y);
+  assert.equal(await dragHandle.getAttribute('data-collapse-ready'), null);
+  await page.mouse.up();
+  await page.waitForFunction(() => {
+    const sidebar = document.querySelector('.studio-sidebar');
+    return sidebar?.dataset.collapsed === 'false' &&
+      Math.abs(sidebar.getBoundingClientRect().width - 180) < 0.5;
+  });
+  await dragSidebar(48);
+  await page.mouse.up();
+  await page.waitForFunction(() => {
+    const sidebar = document.querySelector('.studio-sidebar');
+    return sidebar?.dataset.collapsed === 'false' &&
+      Math.abs(sidebar.getBoundingClientRect().width - 228) < 0.5;
+  });
+
   // 并排和覆盖布局中，收放动画与展开按钮共用同一条上沿。
   const originalViewport = page.viewportSize();
   for (const width of [originalViewport.width, 768, 390]) {
@@ -544,8 +697,9 @@ try {
     await button('收起卡片').click();
     assert.deepEqual(await sampleTop(), [y], `收起卡片时上沿移动，窗口宽度 ${width}`);
     assert.equal((await restore.boundingBox()).y, y);
-    if (width <= 700) await page.locator('.graph-bar:visible').getByRole('button', { name: '画布' }).click();
-    await button('适应').click({ trial: true });
+    assert.equal(await page.locator('.graph-bar, .node-list').count(), 0);
+    await page.locator('.studio-editor-pane:visible .react-flow__pane').waitFor();
+    await button('适应全图').click({ trial: true });
     await restore.click();
     assert.deepEqual(await sampleTop(), [y]);
   }
@@ -554,12 +708,41 @@ try {
   const expandPanel = button('展开底部面板');
   await collapsePanel.click({ trial: true });
   const collapseBox = await collapsePanel.boundingBox();
-  assert.ok(collapseBox.x + collapseBox.width <= (await panelTabs.first().boundingBox()).x);
+  const lastTab = await panelTabs.last().boundingBox();
+  assert.ok(collapseBox.x >= lastTab.x + lastTab.width);
+  assert.equal(await collapsePanel.locator('.bi-x-lg').count(), 1);
+  const grip = page.getByRole('separator', { name: '调整底部面板高度' });
+  await grip.press('ArrowUp');
+  const slot = page.locator('.studio-bottom-slot');
+  const panelHeight = (await slot.boundingBox()).height;
+  const waitForSlide = () => slot.evaluate(async (element) => {
+    const transitions = element.getAnimations();
+    await Promise.all(transitions.map((transition) => transition.finished));
+    return transitions.length;
+  });
   await collapsePanel.click();
+  assert.ok(await waitForSlide());
+  await page.locator('.studio-bottom').waitFor({ state: 'detached' });
   const expandBox = await expandPanel.boundingBox();
-  for (const key of ['x', 'width', 'height']) assert.equal(expandBox[key], collapseBox[key]);
+  const workspace = page.locator('.studio-workspace');
+  const bounds = await workspace.boundingBox();
+  assert.equal(await workspace.locator('.studio-bottom-strip, .studio-bottom').count(), 0);
+  assert.equal((await workspace.locator('.studio-workarea').boundingBox()).height, bounds.height);
+  assert.ok(Math.abs(expandBox.x + expandBox.width / 2 - bounds.x - bounds.width / 2) < 1);
   await expandPanel.click();
-  await page.locator('.studio-bottom').waitFor();
+  assert.ok(await waitForSlide());
+  assert.equal((await slot.boundingBox()).height, panelHeight);
+  await collapsePanel.click();
+  await expandPanel.click();
+  await waitForSlide();
+  assert.equal((await slot.boundingBox()).height, panelHeight);
+  await grip.press('ArrowDown');
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await collapsePanel.click();
+  assert.equal(await waitForSlide(), 0);
+  await expandPanel.click();
+  assert.equal(await waitForSlide(), 0);
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
 
   assert.deepEqual(await page.locator('.studio-card-tabs').getByRole('tab').allTextContents(), ['节点', '属性']);
 
@@ -575,8 +758,7 @@ try {
     assert.ok((await operations.boundingBox()).x < (await page.locator('.studio-tabs').boundingBox()).x);
     await page.keyboard.press('Escape');
     await menu.waitFor({ state: 'hidden' });
-    await button('适应').click();
-    await button('重新布局').click({ trial: true });
+    await button('适应全图').click();
   }
   await page.setViewportSize({ width: 1463, height: 743 });
   await page.locator('.studio-workflow-link').filter({ hasText: '旁路流程' }).click();
@@ -624,7 +806,9 @@ try {
   await peer.close();
 
   // 同一错误在编辑器、问题页和运行弹窗分别标明草稿或保存版本。
-  await page.getByRole('group', { name: 'Edge from in to out', exact: true }).dispatchEvent('click');
+  const copiedEdge = page.getByRole('group', { name: 'Edge from in to out', exact: true });
+  await copiedEdge.waitFor({ state: 'visible' });
+  await copiedEdge.dispatchEvent('click');
   await page.locator('div.react-flow__edge-toolbar').getByRole('button', { name: '断开', exact: true }).click();
   await button('菜单').click();
   await page.getByRole('menuitem', { name: '校验当前工作流' }).click();
@@ -645,20 +829,31 @@ try {
   const result = page.locator('.run-view pre').first();
   assert.equal(JSON.parse(await result.innerText()).task, multiline);
   await page.getByRole('tab', { name: '执行画布' }).click();
-  await button('适应').click();
+  await button('适应全图').click();
   await page.waitForFunction(() => {
     const end = document.querySelector('.run-view [aria-label="出口"]');
     const panel = document.querySelector('.studio-bottom');
     return end && panel && end.getBoundingClientRect().bottom <= panel.getBoundingClientRect().top;
   });
 
-  // 工程设置展示名称、路径与撤销不了的状态；重新检查依赖。
-  await nav('工程设置').click();
-  await page.getByRole('heading', { name: '工程设置' }).waitFor();
-  assert.match(await page.locator('.lib-page').innerText(), /工作台验收工程/);
-  assert.match(await page.locator('.lib-page').innerText(), /proj/);
-  await page.getByRole('button', { name: /重新检查/ }).click();
-  await page.getByText(/重新检查完成/).waitFor();
+  // 工程设置不占用工作区，切换分类保留未提交的表单。
+  const beforeSettings = page.url();
+  assert.equal(await nav('工程设置').count(), 0);
+  await button('工程菜单').click();
+  await button('设置').click();
+  await button('工程设置').click();
+  const projectName = appearance.getByLabel('工程名称', { exact: true });
+  assert.equal(await projectName.inputValue(), '工作台验收工程');
+  assert.ok((await appearance.innerText()).includes(proj));
+  await projectName.fill('暂存名称');
+  await button('通用设置').click();
+  await button('工程设置').click();
+  assert.equal(await projectName.inputValue(), '暂存名称');
+  await button('重新检查').click();
+  await appearance.getByText(/重新检查完成/).waitFor();
+  await button('关闭设置').click();
+  await appearance.waitFor({ state: 'detached' });
+  assert.equal(page.url(), beforeSettings);
 
   // 在临时工程中验证取消、删除文件、切换相邻标签和最后一个工作流的空状态。
   await page.locator('.studio-workflow-link').filter({ hasText: '主流程' }).click();
@@ -668,11 +863,13 @@ try {
   await readFile(join(proj, '.weave', 'workflows', 'main.json'));
   const currentUrl = page.url();
   const deleteOther = button('删除工作流：待另存草稿 副本');
+  await deleteOther.locator('..').hover();
   await deleteOther.click();
   await deletion.getByText(/将永久删除“待另存草稿 副本”及其所有版本，无法撤销。运行历史会保留。其他工作流中对它的引用可能失效。/).waitFor();
   await deletion.getByText('取消').click();
   await deletion.waitFor({ state: 'detached' });
   assert.equal(await deleteOther.evaluate((el) => el === document.activeElement), true);
+  await deleteOther.locator('..').hover();
   await deleteOther.click();
   await deletion.getByText('确认删除').click();
   await deleteOther.waitFor({ state: 'detached' });

@@ -12,7 +12,7 @@ export type DesktopConfigLoad =
   | { ok: true; value: DesktopConfig }
   | { ok: false; code: 'CONFIG_CORRUPT' | 'CONFIG_UNREADABLE'; path: string };
 
-function isTheme(value: unknown): value is DesktopTheme {
+export function isTheme(value: unknown): value is DesktopTheme {
   return typeof value === 'string' && (DESKTOP_THEMES as readonly string[]).includes(value);
 }
 

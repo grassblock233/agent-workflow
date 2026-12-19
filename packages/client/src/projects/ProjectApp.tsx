@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import 'bootstrap-icons/font/bootstrap-icons.css';
 import '@xyflow/react/dist/style.css';
 import '../theme/tokens.css';
@@ -12,6 +12,7 @@ import './projects.css';
 import './studio.css';
 import '../library/library.css';
 import '../desktop/desktop.css';
+import { appearanceKey, restoreWebAppearance } from './ProjectMenu';
 import ProjectShell from './ProjectShell';
 import Welcome from './Welcome';
 import { projectHash, projectRunHash, type ProjectRoute } from './logic';
@@ -51,6 +52,16 @@ export function ProjectApp() {
   const focusSequence = useRef(0);
   const noticeSequence = useRef(0);
   const noticeTimer = useRef<number | undefined>(undefined);
+
+  useLayoutEffect(() => {
+    if (desktop) return;
+    restoreWebAppearance();
+    const sync = (event: StorageEvent) => {
+      if (event.key === appearanceKey || event.key === null) restoreWebAppearance();
+    };
+    window.addEventListener('storage', sync);
+    return () => window.removeEventListener('storage', sync);
+  }, [desktop]);
 
   useEffect(() => adapter.subscribe(setRoute), [adapter]);
   useEffect(

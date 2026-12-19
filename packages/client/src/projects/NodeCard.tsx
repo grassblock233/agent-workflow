@@ -167,7 +167,7 @@ function PropertiesTab({
     return (
       <div className="studio-empty">
         <Icon name="sliders" size={20} />
-        <p>在画布、列表或“节点”页签中选择一个节点后，这里会显示它的属性与端口。</p>
+        <p>在画布上选择一个节点后，这里会显示它的属性与端口。</p>
       </div>
     );
   const connected = Object.fromEntries(

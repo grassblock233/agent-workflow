@@ -25,7 +25,7 @@ import {
   ensurePrivateDirectory,
   hostPathsFor,
   pathIssueIsFatal,
-  resolveXdgPaths,
+  resolveDesktopPaths,
   type PathIssue,
 } from './paths';
 import { registerBridgeHandlers } from './bridge';
@@ -73,7 +73,7 @@ const EMPTY_QUIT_SUMMARY: QuitSummary = {
   revision: 0,
 };
 
-const paths = resolveXdgPaths(process.env);
+const paths = resolveDesktopPaths(process.env);
 const preIssues: PathIssue[] = [];
 const preIssue = ensurePrivateDirectory(paths.electronDataDir);
 if (preIssue) preIssues.push(preIssue);
@@ -132,7 +132,8 @@ function runPrimary(): void {
   app.setName(APP_DISPLAY_NAME);
   registerAppScheme();
   try {
-    app.setDesktopName(DESKTOP_NAME);
+    if (process.platform === 'win32') app.setAppUserModelId(DESKTOP_NAME);
+    else app.setDesktopName(DESKTOP_NAME);
   } catch {
     // 桌面条目标识属于系统集成交接点；无法设置时仍以窗口标题和日志定位。
   }
@@ -933,6 +934,12 @@ function runPrimary(): void {
           drafts,
           actions: {
             requestQuit,
+            setTheme(theme) {
+              config.save({ theme });
+              applyTheme();
+              // 从跟随系统切到同色固定主题时，Electron 不一定触发 updated。
+              windows?.broadcastWindowStates();
+            },
             faultAction: handleFaultAction,
             diagnosticId: () => latestDiagnosticId,
             getHostReveal: hostReveal,

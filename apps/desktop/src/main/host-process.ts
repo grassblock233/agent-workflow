@@ -36,6 +36,9 @@ export const HOST_ENV_ALLOWLIST = [
   'TMP',
   'TEMP',
   'XDG_RUNTIME_DIR',
+  ...(process.platform === 'win32'
+    ? ['SystemRoot', 'WINDIR', 'COMSPEC', 'PATHEXT', 'USERPROFILE', 'APPDATA', 'LOCALAPPDATA']
+    : []),
 ] as const;
 
 export function buildHostEnv(

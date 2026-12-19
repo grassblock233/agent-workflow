@@ -1,3 +1,4 @@
+import Icon from '../primitives/Icon';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { Resource, Workspace } from '@weave/contracts';
 import { request } from '../api/index';
@@ -764,10 +765,11 @@ export default function McpLibrary({ projectId }: { projectId: string }) {
 
   return (
     <div className="lib-mcp-page">
-      <div className="lib-toolbar">
-        <button type="button" className="proj-btn" onClick={() => void load({ preserveDraft: true })}>刷新</button>
+      <div className="cap-bar">
+        <span className="cap-summary">本机共享服务</span>
+        <button type="button" className="proj-btn" onClick={() => void load({ preserveDraft: true })}><Icon name="arrow-clockwise" size={14} />刷新</button>
         <button type="button" className="proj-btn primary" onClick={addService}>
-          添加服务
+          <Icon name="plus-lg" size={14} />添加服务
         </button>
       </div>
       {error && (
@@ -895,35 +897,39 @@ export default function McpLibrary({ projectId }: { projectId: string }) {
         </section>
       )}
       <div className="lib-skill-layout">
-        <ul className="lib-skill-list" aria-label="MCP 服务列表">
-          {servers.map((server) => {
-            const rowAliases = boundAliasesFor(server.connectionId);
-            const rowRoles = rolesForAliases(rowAliases);
-            return (
-              <li key={server.connectionId}>
-                <button
-                  type="button"
-                  className={'lib-skill-row' + (selected === server.connectionId ? ' active' : '')}
-                  onClick={() => void select(server.connectionId, servers)}
-                >
-                  <strong>{server.name}</strong>
-                  <small>
-                    {server.config.transport.type} · {stateText(server)} · 工具{' '}
-                    {server.catalog?.toolCount ?? 0} · 工程绑定 {rowAliases.length} · 角色 {rowRoles.length}
-                  </small>
-                </button>
-              </li>
-            );
-          })}
-          {!servers.length && <li className="lib-hint">尚未配置 MCP 服务</li>}
-        </ul>
+        <div className="cap-directory">
+          <h3>服务列表 <span className="studio-count">{servers.length}</span></h3>
+          <ul className="lib-skill-list" aria-label="MCP 服务列表">
+            {servers.map((server) => {
+              const rowAliases = boundAliasesFor(server.connectionId);
+              const rowRoles = rolesForAliases(rowAliases);
+              return (
+                <li key={server.connectionId}>
+                  <button
+                    type="button"
+                    className={'lib-skill-row' + (selected === server.connectionId ? ' active' : '')}
+                    onClick={() => void select(server.connectionId, servers)}
+                  >
+                    <strong><Icon name="diagram-3" size={15} />{server.name}</strong>
+                    <small>
+                      <span className="cap-state" data-enabled={server.enabled}>{stateText(server)}</span>
+                      {server.config.transport.type} · 工具{' '}
+                      {server.catalog?.toolCount ?? 0} · 工程绑定 {rowAliases.length} · 角色 {rowRoles.length}
+                    </small>
+                  </button>
+                </li>
+              );
+            })}
+            {!servers.length && <li className="lib-hint">尚未配置 MCP 服务</li>}
+          </ul>
+        </div>
         <section className="lib-skill-detail" aria-label="MCP 服务详情">
           <h3>{detail ? '编辑服务 ' + detail.connectionId : '添加 MCP 服务'}</h3>
           <h4>本机共享配置</h4>
           <p className="lib-hint">
             以下配置保存在本机状态并在多个工程间共享；凭据只写入本机引用，回读只显示是否已配置。保存新服务时默认停用。
           </p>
-          <div className="lib-toolbar">
+          <div className="cap-fields">
             <label className="proj-field">
               <span>连接标识</span>
               <input value={form.connectionId} disabled={!!detail} onChange={(event) => updateForm({ connectionId: event.target.value })} />
@@ -950,37 +956,39 @@ export default function McpLibrary({ projectId }: { projectId: string }) {
               </select>
             </label>
           </div>
-          {form.type === 'stdio' ? (
-            <>
-              <label className="proj-field">
-                <span>程序</span>
-                <input value={form.command} onChange={(event) => updateForm({ command: event.target.value })} />
-              </label>
-              <label className="proj-field">
-                <span>参数（空格分隔）</span>
-                <input value={form.args} onChange={(event) => updateForm({ args: event.target.value })} />
-              </label>
-              <label className="proj-field">
-                <span>工作目录（可选）</span>
-                <input value={form.cwd} placeholder="留空继承本机服务进程工作目录" onChange={(event) => updateForm({ cwd: event.target.value })} />
-              </label>
-              <label className="proj-field">
-                <span>环境变量 JSON（可用 {'${credential:引用名}'}）</span>
-                <textarea rows={3} value={form.env} onChange={(event) => updateForm({ env: event.target.value })} />
-              </label>
-            </>
-          ) : (
-            <>
-              <label className="proj-field">
-                <span>URL</span>
-                <input value={form.url} onChange={(event) => updateForm({ url: event.target.value })} />
-              </label>
-              <label className="proj-field">
-                <span>请求头 JSON（可用 {'${credential:引用名}'}）</span>
-                <textarea rows={3} value={form.headers} onChange={(event) => updateForm({ headers: event.target.value })} />
-              </label>
-            </>
-          )}
+          <div className="cap-fields">
+            {form.type === 'stdio' ? (
+              <>
+                <label className="proj-field">
+                  <span>程序</span>
+                  <input value={form.command} onChange={(event) => updateForm({ command: event.target.value })} />
+                </label>
+                <label className="proj-field">
+                  <span>参数（空格分隔）</span>
+                  <input value={form.args} onChange={(event) => updateForm({ args: event.target.value })} />
+                </label>
+                <label className="proj-field cap-wide">
+                  <span>工作目录（可选）</span>
+                  <input value={form.cwd} placeholder="留空继承本机服务进程工作目录" onChange={(event) => updateForm({ cwd: event.target.value })} />
+                </label>
+                <label className="proj-field">
+                  <span>环境变量 JSON（可用 {'${credential:引用名}'}）</span>
+                  <textarea rows={3} value={form.env} onChange={(event) => updateForm({ env: event.target.value })} />
+                </label>
+              </>
+            ) : (
+              <>
+                <label className="proj-field cap-wide">
+                  <span>URL</span>
+                  <input value={form.url} onChange={(event) => updateForm({ url: event.target.value })} />
+                </label>
+                <label className="proj-field">
+                  <span>请求头 JSON（可用 {'${credential:引用名}'}）</span>
+                  <textarea rows={3} value={form.headers} onChange={(event) => updateForm({ headers: event.target.value })} />
+                </label>
+              </>
+            )}
+          </div>
           {!draft && view.error && <p className="proj-alert">{view.error}</p>}
           {needsProbe && draft && !probeFresh && (
             <p className="proj-hint">

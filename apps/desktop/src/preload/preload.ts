@@ -26,6 +26,7 @@ function subscribe<T>(channel: string, listener: (value: T) => void): () => void
 }
 
 const api: WeaveBridge = {
+  setTheme: (theme) => ipcRenderer.invoke(BRIDGE_CHANNELS.setTheme, theme) as Promise<BridgeResult<void>>,
   windowState: () => ipcRenderer.invoke(BRIDGE_CHANNELS.windowState) as Promise<BridgeResult<WindowState>>,
   windowAction: (action: WindowAction) =>
     ipcRenderer.invoke(BRIDGE_CHANNELS.windowAction, action) as Promise<BridgeResult<WindowState>>,

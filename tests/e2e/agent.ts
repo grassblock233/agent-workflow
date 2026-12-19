@@ -156,7 +156,7 @@ try {
     .filter({ hasText: '结果展示' })
     .evaluateAll((nodes) => nodes.map((node) => node.getAttribute('data-id')));
   assert.equal(resultIds.length, 2);
-  await p.getByRole('button', { name: '适应', exact: true }).click();
+  await p.getByRole('button', { name: '适应全图', exact: true }).click();
   const nodePort = (id: string, port: string) =>
     p.locator(`.react-flow__node[data-id="${id}"] .react-flow__handle[data-handleid="${port}"]`);
   await nodePort(agentId, 'text').dragTo(nodePort(resultIds[0]!, 'text'));

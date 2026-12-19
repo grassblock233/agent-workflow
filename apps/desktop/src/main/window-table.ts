@@ -190,7 +190,7 @@ export class WindowTable {
     return undefined;
   }
 
-  static stateOf(record: WindowRecord): Omit<WindowState, 'theme'> {
+  static stateOf(record: WindowRecord): Omit<WindowState, 'theme' | 'themeSource'> {
     return {
       windowId: record.windowId,
       role: record.role,

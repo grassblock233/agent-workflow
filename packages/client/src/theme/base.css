@@ -1,3 +1,10 @@
+.proj-brand-mark,
+.desktop-titlebar__mark {
+  background: var(--accent-soft);
+  color: var(--accent);
+  box-shadow: inset 0 0 0 1px var(--accent-line);
+}
+
 button:disabled {
   cursor: not-allowed;
   opacity: 0.6;
@@ -16,7 +23,6 @@ button,
 .pending,
 .report button,
 .stack button,
-.graph-bar button,
 .connection button,
 .run-shell article button {
   border: 1px solid var(--line-strong);
@@ -131,7 +137,6 @@ button[aria-pressed='true'],
 .toolbar,
 .resource-row,
 .connection,
-.graph-bar,
 .todo header,
 .todo footer,
 .report header,
@@ -151,7 +156,6 @@ article header {
 .stack label.row,
 .resource-row,
 .connection,
-.graph-bar,
 .todo header,
 .report header,
 article header,

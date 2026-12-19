@@ -93,9 +93,6 @@
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.graph-bar {
-  flex-wrap: wrap;
-}
 
 .conflict-answers {
   max-height: 36dvh;
@@ -112,12 +109,6 @@
   box-shadow: 0 0 0 5px #0f766e38;
 }
 
-.node-list button small {
-  text-align: right;
-}
-.graph-bar > .row {
-  margin-left: auto;
-}
 
 .template-upgrade-fields {
   list-style: none;

@@ -35,8 +35,6 @@
   height: 22px;
   margin-right: 4px;
   border-radius: 6px;
-  background: var(--accent);
-  color: var(--on-accent);
   -webkit-app-region: no-drag;
 }
 

@@ -227,20 +227,12 @@ export default function ModuleLibrary({
     <div className="lib-page">
       <header className="lib-head">
         <div>
-          <p className="lib-eyebrow">资源</p>
           <h1>模块库</h1>
           <p>
             内置模块与工程专属模块。工程模块可从空白创建或复制，并编辑公开图与版本；内置特殊模块只读，仅能在工作流节点中配置。
           </p>
         </div>
         <div className="lib-head-actions">
-          <button
-            type="button"
-            className="proj-btn primary"
-            onClick={(event) => open(event, { kind: 'create' })}
-          >
-            <Icon name="plus-lg" size={14} /> 新建模块
-          </button>
           <button
             type="button"
             className="proj-btn"
@@ -252,6 +244,13 @@ export default function ModuleLibrary({
             }}
           >
             <Icon name="arrow-clockwise" size={14} /> 刷新
+          </button>
+          <button
+            type="button"
+            className="proj-btn primary"
+            onClick={(event) => open(event, { kind: 'create' })}
+          >
+            <Icon name="plus-lg" size={14} /> 新建模块
           </button>
         </div>
       </header>
@@ -322,7 +321,7 @@ export default function ModuleLibrary({
                   {group.items.map((card) => (
                     <article className="lib-card lib-agent-card" key={card.scope + ':' + card.id}>
                       <header className="lib-agent-head">
-                        <Icon name={moduleIcons[card.id] ?? 'boxes'} size={26} />
+                        <Icon name={moduleIcons[card.id] ?? 'boxes'} size={17} />
                         <div className="lib-row-title">
                           <strong>{card.name}</strong>
                           <span className="proj-badge">{moduleScopeLabel(card.scope)}</span>
