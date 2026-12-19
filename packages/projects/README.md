@@ -82,11 +82,11 @@ console.log(PROJECT_FORMAT, projects.templatesSummary().length);
 | [leases.ts](src/leases.ts) | `ProjectLeaseRegistry`：跨进程工程根目录锁、引用计数、编辑会话续约与路径身份核对 |
 | [projects.ts](src/projects.ts) | 工程生命周期、目录迁移、资源与资源库、运行目录与缺失依赖 |
 
-工程清单使用 `weave.project/2`，资源文件使用 `weave.resource/2`，运行镜像使用 `weave.run/2`，本机状态使用 `weave.local/1`。资源 ID 由 `safeId` 校验，写入通过临时文件改名完成。资源文件直接保存 `{format, kind, id, name, version, value}`：同一身份只有一份当前正文，`version` 仅作内部并发校验；旧 `versions` 数组格式、未知格式或文件名与 ID 不符的内容报 `RESOURCE_FORMAT_UNSUPPORTED`，保留原文件而不自动迁移。[单份资源与引用](../../docs/backend/resources.md)规定保存、冲突与引用语义。
+工程清单使用 `weave.project/3`，资源文件使用 `weave.resource/3`，运行镜像使用 `weave.run/3`，本机状态使用 `weave.local/1`。资源 ID 由 `safeId` 校验，写入通过临时文件改名完成。资源文件直接保存 `{format, kind, id, name, version, value}`：同一身份只有一份当前正文，`version` 仅作内部并发校验；旧 `versions` 数组格式、未知格式或文件名与 ID 不符的内容报 `RESOURCE_FORMAT_UNSUPPORTED`，保留原文件而不自动迁移。[单份资源与引用](../../docs/backend/resources.md)规定保存、冲突与引用语义。
 
 ## 单份资源与模板
 
-工程模板从 `<templates>/projects/*.json` 以 `weave.project-template/1` 加载，当前模板不携带版本字段，也没有 `projects/legacy/` 历史快照或三路合并。新建工程时把模板引用的角色与工作流复制为独立工程资源，工程清单只保留模板来源 `{id, name}` 用于识别；之后模板内容更新只影响新建工程。工程设置不提供升级预览或应用。
+工程模板从 `<templates>/projects/*.json` 以 `weave.project-template/2` 加载，当前模板不携带版本字段，也没有 `projects/legacy/` 历史快照或三路合并。新建工程时把模板引用的角色与工作流复制为独立工程资源，工程清单只保留模板来源 `{id, name}` 用于识别；之后模板内容更新只影响新建工程。工程设置不提供升级预览或应用。
 
 `Projects` 对工程资源执行当前正文替换：保存时核对内部 `version` 与写入前身份，成功后递增版本；读取只返回当前正文，按旧版本号读取或选择旧实现会被拒绝。工程资源的旧版本不保留，删除被引用资源、替换角色、公开端口变化与缺失依赖检查仍按当前引用关系处理。发布工程角色到全局时覆盖或另存为独立身份，其余规则见[@weave/contracts](../contracts/README.md)与 Core 的资源库说明。
 

@@ -167,7 +167,7 @@ test('模板摘要与模板工程创建：结构、业务文件不变、复制�
     'workflows',
   ]);
   const blankManifest = JSON.parse(readFileSync(join(blankDir, '.weave/project.json'), 'utf8'));
-  assert.equal(blankManifest.format, 'weave.project/2');
+  assert.equal(blankManifest.format, 'weave.project/3');
   assert.equal(blankManifest.id, blank.id);
   assert.equal(blankManifest.name, '空白工程');
   const main = blank.workflows[0];
@@ -179,7 +179,7 @@ test('模板摘要与模板工程创建：结构、业务文件不变、复制�
     { kind: 'data', from: ['start', 'task'], to: ['end', 'task'] },
   ]);
   const blankResource = JSON.parse(readFileSync(join(blankDir, '.weave/workflows/main.json'), 'utf8'));
-  assert.equal(blankResource.format, 'weave.resource/2');
+  assert.equal(blankResource.format, 'weave.resource/3');
   assert.equal(blankResource.kind, 'workflow');
   assert.equal(blankResource.id, 'main');
   assert.equal(blankResource.version, 1);
@@ -546,14 +546,14 @@ test('单份资源文件：连续保存只保留一份当前定义，旧格式�
   const file = join(path, '.weave/workflows/main.json');
   const read = () => JSON.parse(readFileSync(file, 'utf8'));
   const current = read();
-  assert.equal(current.format, 'weave.resource/2');
+  assert.equal(current.format, 'weave.resource/3');
   assert.equal(current.version, 1);
   assert.equal('versions' in current, false);
   for (let i = 1; i <= 10; i++) {
     const value = { ...current.value, name: '保存' + i };
     service.projects.updateWorkflow(id, 'main', { value, expectedVersion: i });
     const saved = read();
-    assert.equal(saved.format, 'weave.resource/2');
+    assert.equal(saved.format, 'weave.resource/3');
     assert.equal(saved.version, 1 + i);
     assert.equal('versions' in saved, false);
     assert.deepEqual(saved.value, value);
@@ -599,7 +599,7 @@ test('工作流覆盖保存，冲突、非法值和只读错误不破坏已保�
   });
   assert.deepEqual(saved, { id: 'main', version: 2, value: nextValue });
   const file = JSON.parse(readFileSync(join(projectDir, '.weave/workflows/main.json'), 'utf8'));
-  assert.equal(file.format, 'weave.resource/2');
+  assert.equal(file.format, 'weave.resource/3');
   assert.equal(file.version, 2);
   assert.equal('versions' in file, false);
   assert.equal(file.value.name, '改写主流程');
@@ -955,7 +955,7 @@ test('运行镜像：提交后写入 .weave/runs、列表合并、仅文件恢�
   const file = join(projectDir, '.weave/runs', first.runId + '.json');
   assert.equal(existsSync(file), true);
   const record = JSON.parse(readFileSync(file, 'utf8'));
-  assert.equal(record.format, 'weave.run/2');
+  assert.equal(record.format, 'weave.run/3');
   assert.equal(record.id, first.runId);
   assert.equal(record.projectId, info.id);
   assert.equal(record.summary.status, 'completed');

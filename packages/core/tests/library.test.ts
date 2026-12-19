@@ -86,7 +86,7 @@ function agentGraph(template: string, label?: string): Graph {
 }
 function resourceFile(kind: 'workflow' | 'module', id: string, name: string, value: unknown, version = 1) {
   return {
-    format: 'weave.resource/2',
+    format: 'weave.resource/3',
     kind,
     id,
     name,
@@ -239,7 +239,7 @@ test('从内置/全局复制角色：当前正文、旧版本拒绝、id/名称�
   assert.equal('builtIn' in imported.value, false);
   assert.equal(imported.value.name, '需求主持人');
   const stored = JSON.parse(readFileSync(join(info.path, '.weave/agents/analyst.json'), 'utf8'));
-  assert.equal(stored.format, 'weave.resource/2');
+  assert.equal(stored.format, 'weave.resource/3');
   assert.equal(stored.kind, 'agent');
   assert.equal(stored.id, 'analyst');
   assert.equal(stored.name, '需求主持人');

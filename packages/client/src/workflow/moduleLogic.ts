@@ -1,3 +1,4 @@
+import { portTypes } from '@weave/workflow/graph';
 import type {
   Graph,
   NodeType,
@@ -34,8 +35,8 @@ export function currentProjectModules(project: ProjectInfo): Resource<ProjectMod
 export function graphEndpoints(graph: Graph | undefined): Shape {
   if (!graph || !Array.isArray(graph.nodes)) return { inputs: {}, outputs: {} };
   const ends = graph.nodes.filter((node) => node?.type === 'end');
-  const inputs = (graph.nodes.find((node) => node?.type === 'start')?.config.outputs as Ports) ?? {};
-  const outputs = (ends[0]?.config.inputs as Ports) ?? {};
+  const inputs = portTypes(graph.nodes.find((node) => node?.type === 'start')?.config.outputs);
+  const outputs = portTypes(ends[0]?.config.inputs);
   for (const end of ends.slice(1)) {
     if (
       JSON.stringify(Object.entries(end.config.inputs ?? {}).sort()) !==

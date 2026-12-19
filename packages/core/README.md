@@ -48,7 +48,9 @@ try {
 
 恢复由 `recover()` 按工程先解析需要写入的工程并取得恢复引用，再恢复文档、未知文件操作和非终态运行；文档恢复按工程过滤，原文件操作锁与工程锁互不替代。被占用、路径失效或清单不匹配的工程进入本机待处理列表，`recoveryPending()` 返回原因与路径，`retryRecovery(projectId?)` 在解除后重新校验工程身份、当前资源与待核对操作并只恢复尚未处理的运行；待处理期间不调度、不写镜像、不改写任务状态。没有清单的旧版本地工作区走单独兼容路径，不绕过已识别工程的锁。
 
-每个工程以自身 ID 作为本机 `workspaces` 记录 ID，记录目录与工具授权。工程资源不进入 SQLite 资源表；`projects.catalog(projectId)` 把本机 providers、models、工作区、全局角色与工程文件中的工作流、角色、模块合并成一次运行专用的目录，工程文件中的同 ID 资源优先。`await service.startProject(projectId, {workflowId, inputs, title?})` 在启动前用 `runInputs` 汇总顶层入口端口与 `input`、`file`、`directory` 节点，`prepareRun` 校验并注入本次输入节点值，`applyAttachments` 解析文件/目录路径并核对存在性、类型、读取权限与工作区授权，随后把核对后的真实路径写入运行副本和表单值，再以启动时绑定的图和内容启动运行；请求携带旧 `version` 返回 `INVALID_VERSION`。同一工作流已有活动根运行时再次启动返回该运行，不重复创建。原图和默认值不改；`startInputs` 保存表单实际值。`validateProject(projectId, graph, mode)` 在 `mode: 'run'` 时执行完整校验，在 `'draft'` 时允许缺少必填连接和不可达节点；保存工程工作流使用 draft，启动运行使用完整校验。
+[文本图](../../docs/backend/modules.md#4-文本图边界)使用 `await service.startProject(projectId, { workflowId })`，本地输入与入口默认值从保存的定义读取。运行时解析工程内调用并冻结各个子帧。该入口不接受 `inputs`。
+
+每个工程以自身 ID 作为本机 `workspaces` 记录 ID，记录目录与工具授权。工程资源不进入 SQLite 资源表；`projects.catalog(projectId)` 把本机 providers、models、工作区、全局角色与工程文件中的工作流、角色、模块合并成一次运行专用的目录，工程文件中的同 ID 资源优先。带表单工作流的 `await service.startProject(projectId, {workflowId, inputs, title?})` 在启动前用 `runInputs` 汇总顶层入口端口与 `input`、`file`、`directory` 节点，`prepareRun` 校验并注入本次输入节点值，`applyAttachments` 解析文件/目录路径并核对存在性、类型、读取权限与工作区授权，随后把核对后的真实路径写入运行副本和表单值，再以启动时绑定的图和内容启动运行；请求携带旧 `version` 返回 `INVALID_VERSION`。同一工作流已有活动根运行时再次启动返回该运行，不重复创建。原图和默认值不改；`startInputs` 保存表单实际值。`validateProject(projectId, graph, mode)` 在 `mode: 'run'` 时执行完整校验，在 `'draft'` 时允许缺少必填连接和不可达节点；保存工程工作流使用 draft，启动运行使用完整校验。
 
 工程路由、仓库路由与旧版命令路由由 [@weave/http](../http/README.md#工程与仓库路由) 挂载；请求会话、CSRF、幂等键与错误格式见[本机 API](../http/README.md#本机-api)，错误分类与脱敏由本包的 `describeError` 提供。
 

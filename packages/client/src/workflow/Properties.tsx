@@ -365,7 +365,13 @@ export function Properties({
           <JsonField label="比较条件" value={c.predicate} change={(v) => patch({ predicate: v })} />
         </>
       )}
-      {(n.type === 'input' || n.type === 'file' || n.type === 'directory') && (
+      {n.type === 'input' && typeof c.value === 'string' && (
+        <label>
+          输入正文
+          <textarea rows={8} value={c.value} onChange={(e) => patch({ value: e.target.value })} />
+        </label>
+      )}
+      {((n.type === 'input' && typeof c.value !== 'string') || n.type === 'file' || n.type === 'directory') && (
         <>
           <label>
             输入名称

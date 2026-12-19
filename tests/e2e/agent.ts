@@ -59,7 +59,7 @@ function readAgent(id: string): AgentDefinition {
   const file = JSON.parse(
     readFileSync(join(projectDir, '.weave', 'agents', id + '.json'), 'utf8'),
   ) as { format: string; version: number; value: AgentDefinition };
-  assert.equal(file.format, 'weave.resource/2');
+  assert.equal(file.format, 'weave.resource/3');
   assert.equal('versions' in file, false);
   return file.value;
 }

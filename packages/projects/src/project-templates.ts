@@ -7,7 +7,7 @@ import type {
 } from '@weave/contracts';
 import { safeId } from './project-files';
 
-export const TEMPLATE_FORMAT = 'weave.project-template/1';
+export const TEMPLATE_FORMAT = 'weave.project-template/2';
 
 type RawAgent = { id?: unknown; ref?: unknown; value?: unknown };
 type RawWorkflow = { id?: unknown; ref?: unknown; value?: unknown };

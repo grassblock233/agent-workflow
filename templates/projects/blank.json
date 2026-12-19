@@ -1,5 +1,5 @@
 {
-  "format": "weave.project-template/1",
+  "format": "weave.project-template/2",
   "id": "blank",
   "name": "空白工程",
   "description": "从一个只有入口和出口的主流程开始，按需添加节点、角色和工作流。",

@@ -216,7 +216,7 @@ export function baseHandler(node: Node, runtime?: Runtime): Handler | undefined 
           outputs: { text: 'String' },
         }),
         validate(config) {
-          allowed(node, ['inputs', 'separator']);
+          allowed(node, ['inputs', 'separator', 'order']);
           if (Object.keys(configuredInputs(node, { a: 'String', b: 'String' })).length === 0)
             throw Error('EMPTY_INPUTS');
           if (config.separator !== undefined && typeof config.separator !== 'string')
@@ -224,7 +224,8 @@ export function baseHandler(node: Node, runtime?: Runtime): Handler | undefined 
         },
         execute: ({ input, node: n }) => {
           const separator = typeof n.config.separator === 'string' ? n.config.separator : '';
-          const text = Object.keys(configuredInputs(n, { a: 'String', b: 'String' }))
+          const keys = Object.keys(configuredInputs(n, { a: 'String', b: 'String' }));
+          const text = ((n.config.order as string[] | undefined) ?? keys)
             .map((key) => input[key])
             .filter((value) => value !== undefined)
             .map((value) => (typeof value === 'string' ? value : JSON.stringify(value) ?? String(value)))

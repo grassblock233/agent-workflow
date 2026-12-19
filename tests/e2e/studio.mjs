@@ -347,7 +347,7 @@ try {
   await button('运行').waitFor();
   await tabDot.waitFor({ state: 'detached' });
   const stored = JSON.parse(await readFile(join(proj, '.weave', 'workflows', 'main.json'), 'utf8'));
-  assert.equal(stored.format, 'weave.resource/2');
+  assert.equal(stored.format, 'weave.resource/3');
   assert.equal('versions' in stored, false);
   assert.equal(stored.value.graph.nodes.some((n) => n.type === 'start'), false);
 

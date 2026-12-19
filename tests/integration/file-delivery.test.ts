@@ -19,7 +19,7 @@ import type { Values } from '@weave/core/public';
 import { repositoryFixture } from '../fixtures/git';
 
 const TEMPLATES = fileURLToPath(new URL('../../templates', import.meta.url));
-const format = 'weave/1;engine/1;agent/1;tool/1;presenters/lines-v1,search-v1,shell-v1';
+const format = 'weave/2;engine/2;agent/1;tool/1;presenters/lines-v1,search-v1,shell-v1';
 
 function setup(t: TestContext) {
   const root = mkdtempSync(join(tmpdir(), 'weave file delivery '));
@@ -109,7 +109,7 @@ test('readRunAnywhere 校验外部工程清单并忽略非法、伪造与跨工�
     title: '历史运行',
   };
   const file = {
-    format: 'weave.run/2',
+    format: 'weave.run/3',
     id: runId,
     projectId: project.id,
     createdAt: now,
@@ -145,7 +145,7 @@ test('readRunAnywhere 校验外部工程清单并忽略非法、伪造与跨工�
     templateId: 'blank',
   });
   const otherRuns = join(realpathSync(otherDir), '.weave', 'runs');
-  writeFileSync(join(runs, 'broken-run.json'), '{"format":"weave.run/2"');
+  writeFileSync(join(runs, 'broken-run.json'), '{"format":"weave.run/3"');
   writeFileSync(
     join(runs, 'wrong-owner-run.json'),
     JSON.stringify({
@@ -283,7 +283,7 @@ test('无数据库记录的历史运行可通过交付接口读取差异、文�
   writeFileSync(
     join(projectDir, '.weave', 'runs', runId + '.json'),
     JSON.stringify({
-      format: 'weave.run/2',
+      format: 'weave.run/3',
       id: runId,
       projectId: project.id,
       createdAt: now,

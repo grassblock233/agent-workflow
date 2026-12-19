@@ -1,5 +1,5 @@
 import type { Graph, Node, Edge, Workflow, Shape, Ports, Values } from '@weave/contracts';
-import { source, target, executionEdges, memoryAccess, validateMemoryEdge, type MemoryEdge } from '@weave/workflow/graph';
+import { portTypes, source, target, executionEdges, memoryAccess, validateMemoryEdge, type MemoryEdge } from '@weave/workflow/graph';
 import type { NodeCatalog } from '../api/index';
 import { agentPortsFromConfig, resolveAgentDefinition } from '../library/agentLogic';
 import {
@@ -11,6 +11,7 @@ const placeholder = /\{\{\s*([\p{L}\p{N}_:.-]+)(\?)?\s*\}\}/gu;
 function configuredInputs(n: Node, fallback: Ports): Ports {
   const value = n.config.inputs;
   if (value === undefined) return fallback;
+  if (Array.isArray(value)) return portTypes(value);
   if (!value || typeof value !== 'object' || Array.isArray(value)) return fallback;
   const result: Ports = {};
   for (const [k, v] of Object.entries(value)) if (typeof v === 'string') result[k] = v;
@@ -51,6 +52,13 @@ export function nextMemoryName(nodes: readonly Node[]) {
 }
 export function ports(n: Node, types: NodeCatalog): Shape {
   const config = n.config;
+  if (n.type === 'module' && config.kind === 'composite') return safeGraphEndpoints(config.graph as Graph);
+  if (n.type === 'tool' && config.params) {
+    const inputs: Ports = {};
+    for (const [key, param] of Object.entries(config.params as Record<string, {source: string}>))
+      if (param.source === 'edge') inputs[key] = 'String';
+    return { inputs, outputs: { text: 'String' } };
+  }
   if (n.type === 'memory') return { inputs: {}, outputs: {} };
   if (n.type === 'agent' && config.execution)
     return { inputs: { work: 'JSON' }, outputs: { submission: 'JSON' } };
@@ -85,8 +93,8 @@ export function ports(n: Node, types: NodeCatalog): Shape {
     };
   if (n.type === 'module' && config.name === 'task-collect')
     return { inputs: { submission: 'JSON' }, outputs: { result: 'JSON' } };
-  if (n.type === 'start') return { inputs: {}, outputs: (config.outputs as Ports) ?? {} };
-  if (n.type === 'end') return { inputs: (config.inputs as Ports) ?? {}, outputs: {} };
+  if (n.type === 'start') return { inputs: {}, outputs: portTypes(config.outputs) };
+  if (n.type === 'end') return { inputs: portTypes(config.inputs), outputs: {} };
   if (n.type === 'condition')
     return {
       inputs: (config.inputs as Ports) ?? {},

@@ -330,7 +330,7 @@ export function projectRoutes(api: Router, service: Service) {
         res,
         await service.startProject(String(req.params.id), {
           workflowId: body.workflowId,
-          inputs,
+          ...('inputs' in body ? { inputs } : {}),
           title: typeof body.title === 'string' ? body.title : undefined,
           ...(skillSelections.length ? { skillSelections } : {}),
         }),

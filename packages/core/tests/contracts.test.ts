@@ -83,9 +83,9 @@ test('记忆授权影响提示词预览的环境与工具', () => {
 });
 
 test('原入口保留格式常量的值导出', () => {
-  assert.equal(PROJECT_FORMAT, 'weave.project/2');
-  assert.equal(RESOURCE_FORMAT, 'weave.resource/2');
-  assert.equal(RUN_FORMAT, 'weave.run/2');
+  assert.equal(PROJECT_FORMAT, 'weave.project/3');
+  assert.equal(RESOURCE_FORMAT, 'weave.resource/3');
+  assert.equal(RUN_FORMAT, 'weave.run/3');
   assert.equal(LOCAL_FORMAT, 'weave.local/1');
   assert.equal(legacyPublic.PROJECT_FORMAT, PROJECT_FORMAT);
   assert.equal(legacyPublic.LOCAL_FORMAT, LOCAL_FORMAT);

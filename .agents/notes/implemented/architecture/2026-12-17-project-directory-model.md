@@ -10,9 +10,9 @@ Status: implemented
 
 工程目录下的 `.weave/` 是新版工程数据的唯一来源，本机 SQLite 继续保存机器级状态和实时运行。
 
-- `.weave/project.json` 保存工程标识、名称、模板来源（`id` 与名称，不含版本）、默认模型和交接表，格式标识为 `weave.project/2`。
-- `.weave/workflows/<id>.json`、`agents/`、`modules/` 每个身份只保存当前定义；资源文件标识为 `weave.resource/2`，包含内部并发 `version` 和当前 `value`，不保存历史数组。
-- `.weave/runs/<runId>.json` 保存公开摘要、快照与可核对报告，标识为 `weave.run/2`。运行每次提交检查点后覆盖写入；归档确认后只保留公开内容，私有恢复材料由本机释放。
+- `.weave/project.json` 保存工程标识、名称、模板来源（`id` 与名称，不含版本）、默认模型，格式标识为 `weave.project/3`。
+- `.weave/workflows/<id>.json`、`agents/`、`modules/` 每个身份只保存当前定义；资源文件标识为 `weave.resource/3`，包含内部并发 `version` 和当前 `value`，不保存历史数组。
+- `.weave/runs/<runId>.json` 保存公开摘要、快照与可核对报告，标识为 `weave.run/3`。运行每次提交检查点后覆盖写入；归档确认后只保留公开内容，私有恢复材料由本机释放。
 - `.weave/specs/` 继续由规格导出复用；`.weave/` 之外的用户文件不随工程迁移改动。
 - 本机 SQLite 保存供应商、模型、全局角色与模块、每个工程的目录授权（以工程 ID 作为工作区 ID）以及实时运行。实时运行仍由现有 `Service` 调度，`Runtime`、审批、外部操作核对和 Git 交付不变。
 - 本机状态目录保存最近工程列表和凭据（`recent.json`、`credentials.json`，权限 0600）。最近列表只引用工程 ID 和路径，删除记录不删除目录。凭据不进入工程文件或导出的资源。

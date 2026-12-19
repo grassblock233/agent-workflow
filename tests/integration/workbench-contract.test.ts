@@ -101,9 +101,9 @@ test('资源只保存当前定义，读取旧版本与选择旧实现被拒绝',
   const raw = JSON.parse(readFileSync(join(h.dir('resource-project'), '.weave', 'workflows', 'main.json'), 'utf8')) as Record<string, unknown>;
   assert.equal('versions' in raw, false);
   assert.equal(raw.version, 3);
-  assert.equal(raw.format, 'weave.resource/2');
+  assert.equal(raw.format, 'weave.resource/3');
   const manifest = JSON.parse(readFileSync(join(h.dir('resource-project'), '.weave', 'project.json'), 'utf8')) as Record<string, unknown>;
-  assert.equal(manifest.format, 'weave.project/2');
+  assert.equal(manifest.format, 'weave.project/3');
   assert.equal('version' in ((manifest.template as Record<string, unknown>) ?? {}), false);
 
   assert.throws(

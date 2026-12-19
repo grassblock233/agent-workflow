@@ -12,7 +12,7 @@ import type {
 export type StartInput = {
   workflowId: string;
   workspaceId: string;
-  inputs: Values;
+  inputs?: Values;
   title?: string;
   skillSelections?: { nodeId: string; source: string; id: string }[];
 };

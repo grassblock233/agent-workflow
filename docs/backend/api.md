@@ -41,7 +41,7 @@
 
 ## 5. 启动与报告
 
-启动拒绝 `handoff`（`INVALID_HANDOFF`）。未初始化、没有提交、目录不是仓库根分别返回 `GIT_NOT_INITIALIZED`、`GIT_INITIAL_COMMIT_REQUIRED`、`WORKSPACE_NOT_REPOSITORY_ROOT`。绑定变化（`RUN_BINDING_CHANGED`）时刷新定义后再启动。详见[启动与执行](runs.md#2-启动与执行)。报告可同时按节点调用和角色调用过滤，`after` 为过滤后的条目偏移量。
+[文本图](modules.md#4-文本图边界)使用 `POST /projects/:id/runs` 提交 `workflowId`，传入 `inputs` 时返回 `INVALID_RUN_INPUTS`。启动拒绝 `handoff`（`INVALID_HANDOFF`）。未初始化、没有提交、目录不是仓库根分别返回 `GIT_NOT_INITIALIZED`、`GIT_INITIAL_COMMIT_REQUIRED`、`WORKSPACE_NOT_REPOSITORY_ROOT`。绑定变化（`RUN_BINDING_CHANGED`）时刷新定义后再启动。详见[启动与执行](runs.md#2-启动与执行)。报告可同时按节点调用和角色调用过滤，`after` 为过滤后的条目偏移量。
 
 ## 6. 模板校验与权限
 

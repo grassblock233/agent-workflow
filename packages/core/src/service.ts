@@ -23,6 +23,8 @@ import { Library, collections, defaultGrants, type Collection } from './catalog'
 import {
   handlers,
   checkGraphMode,
+  compileWorkflow,
+  item,
   types,
   toolLibrary,
   checkWorkflowRecursion,
@@ -176,7 +178,7 @@ function reasonCodeOf(reason: string | undefined): string | undefined {
   return match ? match[0] : undefined;
 }
 type Session = { job: Job; rt: Runtime; engine: ReturnType<typeof createWorkflow> };
-const format = 'weave/1;engine/1;agent/1;tool/1;presenters/lines-v1,search-v1,shell-v1';
+const format = 'weave/2;engine/2;agent/1;tool/1;presenters/lines-v1,search-v1,shell-v1';
 function findInvocation(root: Frame, id: string): Slot | undefined {
   const visit = (frame: Frame): Slot | undefined => {
     for (const slot of [...slots(frame), ...frame.history]) {
@@ -1387,10 +1389,17 @@ export class Service {
         const workspace = this.library.current('workspaces', workspaceId);
         if (workspace.version !== git.version || workspace.value.path !== git.root || !isDeepStrictEqual(bound, current))
           throw new Conflict('RUN_BINDING_CHANGED');
-        const prepared = project ? prepareProjectStart(workspace.value, input, current.catalog, {
-          describe: (catalog) => handlers(catalog, this.ext),
-          records: this.permissiveRecords(),
-        }) : undefined;
+        const source = item(current.catalog, 'workflows', workflowId).value.graph;
+        const compiled = compileWorkflow(current.catalog, source);
+        if (compiled && 'inputs' in input) throw Error('INVALID_RUN_INPUTS');
+        const prepared = compiled
+          ? { ...compiled, resolved: {} }
+          : project
+            ? prepareProjectStart(workspace.value, input, current.catalog, {
+                describe: (catalog) => handlers(catalog, this.ext),
+                records: this.permissiveRecords(),
+              })
+            : undefined;
         const { job, graph } = prepareStartJob(input, current.catalog, prepared, format);
         job.repository = repository;
         this.validateSkillSelections(job, graph);
@@ -1439,7 +1448,7 @@ export class Service {
   }
   validate(graph: Graph, catalog?: Catalog, mode: 'run' | 'draft' = 'run') {
     const target = catalog ?? this.library.catalog();
-    checkGraphMode(target, graph, this.ext, undefined, mode);
+    checkGraphMode(target, compileWorkflow(target, graph, mode)?.graph ?? graph, this.ext, undefined, mode);
     return { valid: true };
   }
   validateProject(
@@ -1449,6 +1458,7 @@ export class Service {
     workflowId?: string,
   ) {
     const catalog = this.projects.catalog(projectId);
+    graph = compileWorkflow(catalog, graph, mode)?.graph ?? graph;
     checkGraphMode(catalog, graph, this.ext, undefined, mode);
     if (mode === 'run' && typeof workflowId === 'string' && workflowId.trim()) {
       const id = workflowId.trim();

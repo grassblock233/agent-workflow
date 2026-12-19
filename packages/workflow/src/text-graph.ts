@@ -10,6 +10,17 @@ import {
   type Values,
 } from './graph';
 
+export function hasTextPorts(graph: Graph) {
+  return graph.nodes.some((node) =>
+    (node?.type === 'end' && Array.isArray(node.config?.inputs)) ||
+    (node?.type === 'start' && Array.isArray(node.config?.outputs)) ||
+    (node?.type === 'module' && node.config?.kind === 'composite'));
+}
+
+export function portTypes(value: unknown): Ports {
+  return Array.isArray(value) ? ports(value, 'ports').types : (value as Ports) ?? {};
+}
+
 export type TextPort = {
   id: string;
   label: string;

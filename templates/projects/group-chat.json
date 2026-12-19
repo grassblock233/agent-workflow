@@ -1,5 +1,5 @@
 {
-  "format": "weave.project-template/1",
+  "format": "weave.project-template/2",
   "id": "group-chat",
   "name": "群聊",
   "description": "由主持人组织多名角色按议题逐轮发言并汇总结论，支持预置议题与末轮用户裁决。",

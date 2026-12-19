@@ -48,7 +48,7 @@ export type Edge =
       map: Record<string, string>;
       limit?: number;
     };
-export type Graph = { nodes: Node[]; edges: Edge[] };
+export type Graph = { nodes: Node[]; edges: (Edge & { id?: string })[] };
 /** Limits attached to a frame for runtime member management and graph editing. */
 export type FramePolicy = {
   /** Maximum members per management scope. */

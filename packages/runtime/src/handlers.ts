@@ -5,6 +5,9 @@ import { createFileTools } from '@weave/tool-file';
 import { Registry } from '@weave/tool';
 import {
   textTool,
+  prepareTextGraph,
+  hasTextPorts,
+  type TextGraph,
   type TextParameter,
   type Handler,
   type Kind,
@@ -38,8 +41,7 @@ const toolRegistry = new Registry([
     owner: { id: 'catalog', notify() {} },
   }).tools,
 ]);
-function standaloneBinding(node: Node) {
-  const name = String(node.config.name);
+function standaloneParameters(name: string) {
   const tool = toolRegistry.get(name);
   if (!tool || name === 'shell_stop') throw Error('UNKNOWN_INDEPENDENT_TOOL ' + name);
   const schema = tool.definition.parameters;
@@ -61,7 +63,21 @@ function standaloneBinding(node: Node) {
         (typeof v !== 'string' || v.length >= (value.minLength ?? 0)),
     };
   }
-  return textTool(node, { tools: new Map([[name, parameters]]) }, node.id);
+  return parameters;
+}
+const tools = new Map(
+  builtins.filter((name) => name !== 'shell_stop').map((name) => [name, standaloneParameters(name)]),
+);
+function standaloneBinding(node: Node) {
+  return textTool(node, { tools }, node.id);
+}
+
+export function compileWorkflow(catalog: Catalog, graph: Graph, mode: 'draft' | 'run' = 'run') {
+  if (!hasTextPorts(graph)) return;
+  const workflows = new Map(
+    (catalog.projectWorkflows ?? catalog.workflows).map((row) => [row.id, row.value.graph as TextGraph]),
+  );
+  return prepareTextGraph(graph as TextGraph, { tools, workflows }, mode);
 }
 export function handlers(c: Catalog, ext: Extensions = {}, rt?: Runtime) {
   const modules = ext.modules?.(rt) ?? {};

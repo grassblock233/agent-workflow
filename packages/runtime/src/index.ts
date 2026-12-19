@@ -1,5 +1,6 @@
 export {
   handlers,
+  compileWorkflow,
   checkGraph,
   checkGraphMode,
   types,

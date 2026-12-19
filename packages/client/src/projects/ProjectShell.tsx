@@ -29,6 +29,7 @@ import { startTabDrag } from './tabDrag';
 import ProjectSettings from '../library/ProjectSettings';
 import RunHistory from '../library/RunHistory';
 import RunDialog from '../run/RunDialog';
+import { hasTextPorts } from '@weave/workflow/graph';
 import { useProjectGit } from './ProjectGit';
 import RunTraceDialog from '../run/RunTrace';
 import { useRunSnapshot } from '../run/useRunSnapshot';
@@ -1382,6 +1383,25 @@ export default function ProjectShell({
     if (!(await git.refresh()) || activeEditor.current !== activeWorkflow.id) {
       updateBottomTab('pending');
       updateBottomCollapsed(false);
+      return;
+    }
+    if (hasTextPorts(activeState.draft.graph)) {
+      const workflowId = activeWorkflow.id;
+      setStarting(workflowId);
+      try {
+        const started = await projects.startRun(projectId, { workflowId });
+        handleStarted(workflowId, started.runId);
+      } catch (error) {
+        const runs = await projects.runs(projectId).catch(() => []);
+        const active = runs.find((run) => run.workflowId === workflowId && run.live !== false &&
+          ['running', 'waiting', 'pausing', 'paused', 'cancelling'].includes(run.status));
+        if (active) handleStarted(workflowId, active.id);
+        else {
+          setStarting(undefined);
+          setNotice(simpleError(error, '启动失败，请核对运行历史。'));
+          actionsRef.current.get(workflowId)?.locate((error as Error).message);
+        }
+      }
       return;
     }
     if (trigger) runTrigger.current = trigger as HTMLButtonElement;

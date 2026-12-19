@@ -326,3 +326,49 @@ test('C05 C07 独立工具按原文复制文件，非法编码与超限不触发
     await s.close();
   }
 });
+
+test('A02 A04 A06 工程保存文本图，兄弟调用区分默认值与空串', async () => {
+  const s = service('text-project');
+  const dir = join(root, 'text-project-files');
+  mkdirSync(dir);
+  try {
+    const { id } = s.projects.create({ name: '文本', path: dir, templateId: 'blank' });
+    emptyRepository(dir);
+    const graph = JSON.parse(readFileSync('packages/workflow/tests/fixtures/text.json', 'utf8'));
+    const workflowId = createWorkflow(s, id, graph).id;
+    await assert.rejects(s.startProject(id, { workflowId, inputs: {} }), /INVALID_RUN_INPUTS/);
+    const parent = {
+      nodes: [
+        { id: 'empty', type: 'input', config: { value: '' } },
+        { id: 'left', type: 'call', config: { workflowId } },
+        { id: 'right', type: 'call', config: { workflowId } },
+        {
+          id: 'out',
+          type: 'end',
+          config: {
+            inputs: [
+              { id: 'a', label: '甲' },
+              { id: 'b', label: '乙' },
+            ],
+          },
+        },
+      ],
+      edges: [
+        { id: 's', kind: 'data', from: ['empty', 'value'], to: ['right', 'title'] },
+        { id: 'a', kind: 'data', from: ['left', 'result'], to: ['out', 'a'] },
+        { id: 'b', kind: 'data', from: ['right', 'result'], to: ['out', 'b'] },
+      ],
+    } as Graph;
+    const main = createWorkflow(s, id, parent);
+    const run = await s.startProject(id, { workflowId: main.id });
+    await s.idle();
+    const snap = s.snapshot(run.runId);
+    assert.equal(snap.status, 'completed', snap.reason);
+    assert.deepEqual(snap.graph.slots.find((slot) => slot.node === 'out')?.input, {
+      a: '默认|正文',
+      b: '|正文',
+    });
+  } finally {
+    await s.close();
+  }
+});

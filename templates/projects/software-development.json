@@ -1,5 +1,5 @@
 {
-  "format": "weave.project-template/1",
+  "format": "weave.project-template/2",
   "id": "software-development",
   "name": "软件开发",
   "description": "在需求分析之后接续任务编排与执行，覆盖规划、实现、审查与集成。",

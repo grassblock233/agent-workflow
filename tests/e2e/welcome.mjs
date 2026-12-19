@@ -103,7 +103,7 @@ try {
   const workflowFile = JSON.parse(
     await readFile(join(projA, '.weave', 'workflows', 'main.json'), 'utf8'),
   );
-  assert.equal(workflowFile.format, 'weave.resource/2');
+  assert.equal(workflowFile.format, 'weave.resource/3');
   assert.equal(workflowFile.kind, 'workflow');
   assert.equal(workflowFile.id, 'main');
   assert.equal(workflowFile.version, 1);
@@ -121,7 +121,7 @@ try {
   await page.getByText(/^画布已保存$/).waitFor();
   assert.equal(await page.locator('.studio-tab').filter({ hasText: /\bv\d+\b/ }).count(), 0);
   const saved = JSON.parse(await readFile(join(projA, '.weave', 'workflows', 'main.json'), 'utf8'));
-  assert.equal(saved.format, 'weave.resource/2');
+  assert.equal(saved.format, 'weave.resource/3');
   assert.equal('versions' in saved, false);
   assert.equal(saved.version, 2);
   assert.equal(saved.name, '主流程（已编辑）');
@@ -163,7 +163,7 @@ try {
   const copied = JSON.parse(
     await readFile(join(projB, '.weave', 'workflows', 'requirement-analysis.json'), 'utf8'),
   );
-  assert.equal(copied.format, 'weave.resource/2');
+  assert.equal(copied.format, 'weave.resource/3');
   assert.equal('versions' in copied, false);
   assert.equal(copied.value.name, '需求分析');
   const original = JSON.parse(

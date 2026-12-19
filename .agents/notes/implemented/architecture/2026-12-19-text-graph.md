@@ -14,7 +14,7 @@ Status: implemented
 
 ## 相关决定
 
-[多类型端口](2026-12-17-typed-ports-and-base-nodes.md)中的公开类型和表单规则仍适用于工程入口，文本图入口单独收窄。沿用[统一调度](2026-12-16-graph-scheduling.md)和[工作流调用](../feature/2026-12-17-modules-and-workflow-calls.md)的帧隔离与递归检查。现有谓词、动态编辑、记忆授权、工作台交互和 Git 工作树决策不涉及这次文本转换。
+[多类型端口](2026-12-17-typed-ports-and-base-nodes.md)中的表单规则不适用于文本图。工程服务和工作台按保存的正文启动文本图。沿用[统一调度](2026-12-16-graph-scheduling.md)和[工作流调用](../feature/2026-12-17-modules-and-workflow-calls.md)的帧隔离与递归检查。现有谓词、动态编辑、记忆授权、工作台交互和 Git 工作树决策不涉及这次文本转换。
 
 ## Alternatives considered
 
@@ -22,4 +22,4 @@ Status: implemented
 
 ## Consequences
 
-文本流可以在无模型和数据库的宿主中执行，工具也能在产生外部效果前拒绝非法参数。代价是多次调用同一目标会复制执行图，宿主还须保留源定义用于编辑，并在恢复时提供对应的工具声明与授权检查。[引擎用例](../../../../packages/workflow/tests/text-graph.test.ts)覆盖原文、空串覆盖、调用隔离、恢复和转换失败，实际文件写入与工程服务不在这些用例内。
+文本流可以在无模型和数据库的宿主中执行，工具也能在产生外部效果前拒绝非法参数。代价是多次调用同一目标会复制执行图，宿主还须保留源定义用于编辑，并在恢复时提供对应的工具声明与授权检查。[引擎用例](../../../../packages/workflow/tests/text-graph.test.ts)覆盖原文、空串覆盖、调用隔离、恢复和转换失败，[工程用例](../../../../tests/integration/base-flow.test.ts)覆盖调用与[独立文件读写](../feature/2026-12-19-workflow-file-text.md)。[目录模型](2026-12-17-project-directory-model.md)使用新的格式标识隔离定义和运行镜像，避免旧检查点按新的输入语义恢复。
