@@ -1,4 +1,4 @@
-import { useMemo, useState, type RefObject } from 'react';
+import { useLayoutEffect, useMemo, useState, type RefObject } from 'react';
 import type { Catalog, Kind, ProjectInfo } from '@weave/contracts';
 import type { NodeCatalog } from '../api/index';
 import type { EditorActions, EditorState } from '../workflow/Editor';
@@ -11,7 +11,7 @@ import Icon from '../primitives/Icon';
 import PanelResize from '../layout/PanelResize';
 import RunInspector from '../run/RunInspector';
 import type { RunSnapshot } from '../run/types';
-import type { Live } from '../conversation/discussionRows';
+import type { FragmentStore } from '../conversation/discussionRows';
 import { lastRunStatuses, nodeStatuses } from '../workflow/nodeStatus';
 import type { WorkbenchMode } from './runBinding';
 import GitChanges from './GitChanges';
@@ -60,7 +60,7 @@ type Props = {
   refreshKey: number;
   live: boolean;
   online: boolean;
-  fragments?: Live;
+  fragments?: FragmentStore;
   gitRefreshKey: number;
   panelRef: RefObject<HTMLElement | null>;
   onTab: (tab: CardTab) => void;
@@ -378,6 +378,20 @@ export default function SideCard({
   const [folded, setFolded] = useState<string[]>([]);
   const tabs = useMemo(() => cardTabs.filter((item) => visibleCardTabs(snapshot).includes(item.id)), [snapshot]);
   const activeTab: CardTab = tabs.some((item) => item.id === tab) ? tab : 'properties';
+  // The question card is a sibling. Reserve the actual width after responsive clamping.
+  useLayoutEffect(() => {
+    const card = panelRef.current;
+    const area = card?.parentElement;
+    if (!card || !area) return;
+    const observer = new ResizeObserver(() => {
+      area.style.setProperty('--card-space', card.offsetWidth + 'px');
+    });
+    observer.observe(card);
+    return () => {
+      observer.disconnect();
+      area.style.removeProperty('--card-space');
+    };
+  }, [panelRef]);
   const root = view?.graph;
   const frame = useMemo(() => {
     if (!root || !view) return undefined;
@@ -467,6 +481,7 @@ export default function SideCard({
       data-collapsed={collapsed}
       inert={collapsed}
       className="studio-card"
+      data-tab={activeTab}
       id="studio-card"
       aria-label="节点、属性、运行与 Git 卡片"
       ref={panelRef}
@@ -479,7 +494,7 @@ export default function SideCard({
         controls="studio-card"
         widthProperty="--studio-card-width"
         minWidth={260}
-        maxWidth={480}
+        maxWidth={920}
       />
       <header className="studio-card-head">
         <div className="studio-card-tabs" role="tablist" aria-label="卡片页签">
@@ -614,7 +629,7 @@ export default function SideCard({
                 }}
               />
             ) : (
-              <div className="studio-empty">
+              <div className="studio-empty run-empty">
                 <Icon name="play-fill" size={20} />
                 <p>
                   {mode === 'edit'

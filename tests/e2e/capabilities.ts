@@ -694,6 +694,12 @@ try {
   // 侧卡“运行”能力区：实例、来源、内容摘要、加载方式、计数、步骤与阻塞原因。
   await page.locator('.studio-canvas-run .react-flow__node[data-id="worker"]').click();
   const capability = page.locator('.studio-card-body .run-inspector section[aria-label="能力"]');
+  const diagnostics = page.locator('.run-diagnostics > summary');
+  const toolGroup = page.locator('.process-tools-head').first();
+  await toolGroup.click();
+  await page.locator('.process-tools-body .run-trace-tool > summary').first().click();
+  await page.locator('.process-tools-body .run-trace-tool[open] pre').first().waitFor();
+  await diagnostics.click();
   await capability.waitFor();
   const capabilityText = await capability.innerText();
   assert.match(capabilityText, /能力验收角色/);
@@ -761,6 +767,7 @@ try {
   // 完成后能力区：在编辑画布选择 worker，侧卡“运行”查看上一轮已加载计数、操作摘要与步骤。
   await page.locator('.studio-tab-pane:visible .react-flow__node[data-id="worker"]').click();
   await cardTab('运行').click();
+  await diagnostics.click();
   await capability.waitFor();
   const doneCapability = await capability.innerText();
   assert.match(doneCapability, /MCP 已加载 1 \/ 已授权 1/);
@@ -1072,6 +1079,18 @@ try {
   assert.equal(await card.locator('.question-card-count').innerText(), '1/3');
   assert.match(await card.innerText(), /文档放在哪里？/);
   assert.equal(await page.getByRole('button', { name: '终止', exact: true }).count(), 1);
+  const canvas = page.locator('.studio-canvas-run:visible');
+  const q1 = canvas.locator('.react-flow__node[data-id="q1"]');
+  const q2 = canvas.locator('.react-flow__node[data-id="q2"]');
+  await q1.click();
+  assert.ok((await q1.boundingBox())!.x < (await q2.boundingBox())!.x);
+  const handle = page.getByRole('separator', { name: '调整卡片宽度' });
+  await handle.press('End');
+  await page.waitForFunction(() => {
+    const panel = document.querySelector('.studio-card')!.getBoundingClientRect();
+    const prompt = document.querySelector('.question-card')!.getBoundingClientRect();
+    return panel.width > 480 && prompt.right <= panel.left;
+  });
   await card.getByLabel('文档放在哪里？').fill('docs/');
   await card.getByRole('button', { name: '下一步', exact: true }).click();
   assert.equal(await card.locator('.question-card-count').innerText(), '2/3');
@@ -1089,6 +1108,7 @@ try {
   // 第一组回答后同一次运行继续显示第二组队首问题。
   await card.getByText(/第二轮问题？/).waitFor({ timeout: 20000 });
   assert.equal(await card.locator('.question-card-count').innerText(), '1/1');
+  await page.locator('.process-user').filter({ hasText: 'docs/' }).waitFor();
   await card.getByLabel('第二轮问题？').fill('草稿内容');
   await sleep(900);
   // 关闭只保存草稿，不产生回答；通过“待处理”重开并恢复草稿。

@@ -13,7 +13,7 @@ import type {
   Trace,
 } from '@weave/contracts';
 import type { RunSnapshot } from '../src/run/types';
-import { TraceEntry } from '../src/run/RunTrace';
+import { TraceEntry, TraceTools } from '../src/run/RunTrace';
 import RunInspector from '../src/run/RunInspector';
 import ProcessView from '../src/run/ProcessView';
 import { processSegments, filterProcessSegments, speakerLabels } from '../src/run/processModel';
@@ -185,13 +185,17 @@ test('检查器：节点显示公开过程、输入输出与子图入口，不�
   const rootHtml = render();
   assert.match(rootHtml, /编码/);
   assert.match(rootHtml, /第 2 轮/);
-  assert.match(rootHtml, /写代码/);
-  assert.match(rootHtml, /完成/);
   assert.match(rootHtml, /展开子图/);
   assert.match(rootHtml, /执行过程/);
-  assert.match(rootHtml, /节点耗时/);
-  assert.match(rootHtml, /该节点暂无模型调用记录/);
-  assert.match(rootHtml, /流程 · 运行 <code title="run-1">run-1<\/code>/);
+  assert.match(rootHtml, /运行详情/);
+  assert.doesNotMatch(rootHtml, /写代码|节点耗时|模型调用记录/);
+  const input = frame('input', { nodes: [node('a', 'start')], edges: [] }, root.slots);
+  const details = render({ frame: input });
+  assert.match(details, /写代码/);
+  assert.match(details, /完成/);
+  assert.match(details, /节点耗时/);
+  assert.match(details, /该节点暂无模型调用记录/);
+  assert.match(details, /流程 · 运行 <code title="run-1">run-1<\/code>/);
   assert.doesNotMatch(rootHtml, /从此节点运行|单节点试跑|重新运行|局部重跑/);
 
   // Viewing the previous round (edit + last run) marks the origin and the changed draft content.
@@ -327,8 +331,8 @@ test('过程模型：工具按实例分组、发言者过滤不拼接两组，�
   assert.match(html, /执行了 1 条命令/);
   assert.match(html, /重复记录要覆盖还是跳过/);
   assert.match(html, /待回答/);
-  // Tool groups are collapsed by default, so individual tool names are not rendered yet.
-  assert.doesNotMatch(html, /read_file/);
+  assert.match(html, /read_file/);
+  assert.doesNotMatch(html, /npm test|src\/routes.ts/);
 
   const single = renderToStaticMarkup(
     createElement(ProcessView, {
@@ -375,4 +379,48 @@ test('过程模型：进行中的工具组给出活动摘要，同角色不同�
   const labels = speakerLabels(segments);
   assert.equal(labels.get('inst-1'), '审查者 · inst-1');
   assert.equal(labels.get('inst-2'), '审查者 · inst-2');
+});
+
+test('运行对话按调用识别发言者，问题和用户回答留在后续发言之前', () => {
+  const row = (id: string, type: string, detail: unknown): Trace => ({
+    id, type, detail, nodeInvocationId: 'analysis', time: '2026-12-19T10:00:00Z',
+  });
+  const invocationId = '12345678-0000-0000-0000-000000000000';
+  const question = { id: 'q', type: 'text' as const, question: '目标读者是谁？', options: [] };
+  const entries = [
+    row(invocationId, 'invocation', { agent: '主持人', instance: 'host' }),
+    row('request', 'business', { invocationId, tools: [
+      { name: 'ask_user', id: 'ask', arguments: { questions: [question] }, status: 'success' },
+    ] }),
+    row('reply', 'discussion.speech', { invocationId, text: '将补充游览路线。' }),
+  ];
+  const interactions: Interaction[] = [{
+    id: 'question', source: 'analysis', kind: 'business', title: '需要你的回答',
+    revision: 2, status: 'Consumed', questions: [question], answer: { q: { text: '游客' } },
+  }];
+  const discussion = [{ ...row('foreign', 'discussion.speech', { text: '其他节点' }), nodeInvocationId: 'design' }];
+  const html = renderToStaticMarkup(createElement(ProcessView, {
+    entries, discussion, interactions, slotId: 'analysis', brief: '介绍西湖',
+  }));
+  assert.match(html, /process-user.*介绍西湖.*主持人.*目标读者.*process-user.*游客.*将补充游览路线/s);
+  assert.match(html, /向你提问/);
+  assert.doesNotMatch(html, /12345678|其他节点/);
+  const round = processSegments({ entries: [row('round', 'business', {
+    tools: [{ id: 'r', name: 'run_round', status: 'success' }],
+  })] })[0];
+  assert.equal(round.kind === 'tools' && round.summary, '组织一轮讨论');
+});
+
+test('失败的提交只标记状态，折叠时不渲染大参数，后续成功单独说明', () => {
+  const tools = [
+    { id: 'a', name: 'finish_task', status: 'error', arguments: { outputs: { conclusion: '长正文' } },
+      result: { status: 'error', code: 'UNKNOWN_OUTPUT conclusion' } },
+    { id: 'b', name: 'finish_task', status: 'success' },
+  ];
+  const details = renderToStaticMarkup(createElement(TraceTools, { tools }));
+  assert.match(details, /当前角色未声明输出字段「conclusion」/);
+  assert.doesNotMatch(details, /长正文|<pre>/);
+  const entries = [{ id: 'req', type: 'business', time: '', nodeInvocationId: 'slot', detail: { tools } }];
+  const html = renderToStaticMarkup(createElement(ProcessView, { entries }));
+  assert.match(html, /提交任务结果.*1 次失败.*最后一次成功/);
 });
