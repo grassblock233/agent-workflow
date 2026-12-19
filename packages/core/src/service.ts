@@ -1,6 +1,8 @@
 import type { AgentDefinition } from '@weave/agent-node';
 import { Documents, Repositories, type ReviewedRun } from '@weave/delivery';
 import { Database, Conflict, type Versioned } from '@weave/dao';
+import { realpathSync, statSync } from 'node:fs';
+import { TerminalManager, type TerminalManagerOptions } from '@weave/terminal';
 import {
   createWorkflow,
   kinds,
@@ -36,6 +38,8 @@ import {
   getWorkspace,
   definition,
   summary,
+  snapshot as publicSnapshot,
+  trace as publicTrace,
   type Config,
   type Job,
 } from '@weave/runtime/host';
@@ -58,7 +62,6 @@ import {
   answer as answerCommand,
   prepareReconciliation as prepareReconciliationCommand,
 } from './commands';
-import { previewRerun, executeRerun } from './runs/rerun';
 import { persistCheckpoint } from './runs/persistence';
 import { recoverRuns } from './runs/recovery';
 import { completeHandoff } from './runs/handoff';
@@ -77,23 +80,19 @@ import {
   projectRunView as queryProjectRunView,
   projectRunTrace as queryProjectRunTrace,
 } from './queries';
+import { projectGitChanges, type GitChanges } from './workspace-git';
 import type {
   Catalog,
   MissingDependency,
   ModelResource,
   ProjectInfo,
   ProjectRunStart,
+  Provider,
   ProviderTest,
   ProviderTestResult,
   PromptPreviewRequest,
   ProjectRecoveryPending,
-  RerunOptions,
-  RerunPreview,
-  RerunRequest,
   Summary,
-  TemplateUpgradeOptions,
-  TemplateUpgradePreview,
-  TemplateUpgradeResult,
   Workspace,
   ShellPolicy,
   ShellDecision,
@@ -114,6 +113,8 @@ export type Options = {
   log?: (event: string, fields: Record<string, string | number>) => void;
   /** 可注入的工程锁注册表，供桌面 Host 共享或测试使用假时钟。 */
   leases?: ProjectLeaseRegistry;
+  /** 终端宿主选项；测试可注入假 PTY 或缩短清理时限。 */
+  terminal?: Omit<TerminalManagerOptions, 'resolveProject'>;
 };
 export type QuitProjectSummary = { projectId: string; name?: string };
 export type QuitRunSummary = {
@@ -164,6 +165,9 @@ const NON_TERMINAL_RUN_STATUSES = new Set([
   'cancelling',
 ]);
 const APPROVAL_KINDS = new Set(['shell_approval', 'approval']);
+const requiredSkillPause = (reason: string | undefined) => !!reason && reason.startsWith('SKILL_DISABLED');
+const systemPauseReason = (reason: string | undefined) =>
+  !!reason && (reason.startsWith('SKILL_DISABLED') || reason.startsWith('MODEL_UNAVAILABLE'));
 function isApprovalKind(kind: string): boolean {
   return APPROVAL_KINDS.has(kind);
 }
@@ -190,9 +194,18 @@ function findInvocation(root: Frame, id: string): Slot | undefined {
   };
   return visit(root);
 }
+
+function projectDirectoryInvalid(): Error & { code: string; status: number } {
+  return Object.assign(new Error('PROJECT_DIRECTORY_INVALID 工程目录不可用'), {
+    code: 'PROJECT_DIRECTORY_INVALID',
+    status: 404,
+  });
+}
+
 export class Service {
   readonly db: Database;
   readonly repositories: Repositories;
+  readonly terminals: TerminalManager;
   readonly library: Library;
   readonly events: Events;
   readonly documents: Documents;
@@ -217,6 +230,7 @@ export class Service {
   private noticeListeners = new Set<(notice: HostNoticeIntent) => void>();
   private notifiedApprovals = new Set<string>();
   private notifiedTerminals = new Set<string>();
+  private archiveSkipping = new Set<string>();
   private recovering = false;
   private quitRevision = 0;
   constructor(private options: Options = {}) {
@@ -224,6 +238,10 @@ export class Service {
     this.local = new LocalState(options.stateDir);
     this.library = new Library(this.db, options.defaults, this.local);
     this.library.onWorkspacePublished = (id) => this.workspacePolicyChanged(id);
+    this.library.onChanged = (key, id) => {
+      if (key === 'workspaces') return;
+      this.db.afterCommit(() => this.recheckSystemPauses());
+    };
     this.capabilities = new Capabilities({
       local: this.local,
       workspace: (id) => this.library.current('workspaces', id).value,
@@ -306,6 +324,10 @@ export class Service {
       workspacePolicyChanged: (id) => this.workspacePolicyChanged(id),
       leases: options.leases,
     });
+    this.terminals = new TerminalManager({
+      ...(options.terminal ?? {}),
+      resolveProject: (projectId) => ({ path: this.projectDirectory(projectId) }),
+    });
   }
   get hasClientFixture() {
     return !!this.options.client;
@@ -326,14 +348,107 @@ export class Service {
   nodeCatalog() {
     return { kinds, operators, nodes: types(this.ext), tools: builtins };
   }
+  /**
+   * 解析已授权工程的实际目录。工程清单优先；旧版无清单工作区按工作区记录路径核对。
+   * 目录缺失、失效或不是目录时给出明确错误，不扩大读取范围。
+   */
+  private projectDirectory(projectId: string): string {
+    if (typeof projectId !== 'string' || !projectId)
+      throw Object.assign(new Error('PROJECT_NOT_FOUND'), { code: 'PROJECT_NOT_FOUND' });
+    const cls = this.projects.classifyWorkspace(projectId);
+    if (cls.kind === 'unavailable') {
+      const error = new Error(cls.code + (cls.message ? ' ' + cls.message : '')) as Error & {
+        code?: string;
+      };
+      error.code = cls.code;
+      throw error;
+    }
+    let path: string;
+    if (cls.kind === 'project') {
+      path = cls.path;
+    } else {
+      const row = this.db.resource<Workspace>('workspaces', projectId);
+      if (!row || row.deleted)
+        throw Object.assign(new Error('PROJECT_NOT_FOUND'), { code: 'PROJECT_NOT_FOUND' });
+      let real: string;
+      try {
+        real = realpathSync(row.value.path);
+      } catch {
+        throw projectDirectoryInvalid();
+      }
+      if (real !== row.value.path)
+        throw Object.assign(new Error('WORKSPACE_REVOKED'), { code: 'WORKSPACE_REVOKED' });
+      path = real;
+    }
+    let real: string;
+    try {
+      real = realpathSync(path);
+    } catch {
+      throw projectDirectoryInvalid();
+    }
+    let directory = false;
+    try {
+      directory = statSync(real).isDirectory();
+    } catch {
+      directory = false;
+    }
+    if (!directory) throw projectDirectoryInvalid();
+    return real;
+  }
+  /** 工程目录内文件级 Git 变更清单；只读、不初始化、不返回文件正文。 */
+  async workspaceChanges(projectId: string): Promise<GitChanges> {
+    const path = this.projectDirectory(projectId);
+    return projectGitChanges(projectId, path);
+  }
+  /** 显式关闭工程：释放编辑引用并结束所属终端，报告未完成清理的会话。 */
+  async closeProject(projectId: string, leaseId?: string) {
+    const closed = this.projects.close(projectId, leaseId);
+    const terminals = await this.terminals.closeProject(projectId);
+    return { ...closed, terminals };
+  }
+  /**
+   * 迁移工程目录前结束所属终端；清理未完成时取消迁移并报告残留，
+   * 迁移失败时保持工程在原目录并允许重新创建终端。
+   */
+  async moveProject(projectId: string, target: unknown, expectedVersion: number) {
+    // 先核对迁移的阻塞条件，避免因活动运行或目标已有工程而在结束终端后才发现无法迁移。
+    const preview = this.projects.movePreview(projectId, target);
+    if (preview.activeRuns > 0) throw new Conflict('RUN_ACTIVE');
+    // 目标根目录被其他进程或页面占用时优先报告 PROJECT_BUSY，而不是把已有工程当作冲突目标；
+    // 探测只短暂持有目标锁，不移动文件，也不结束所属终端。
+    let probe: string | undefined;
+    try {
+      probe = this.projects.leases.acquire(preview.to, 'move-target-probe:' + projectId, {
+        projectId: null,
+        reason: 'move',
+      });
+    } finally {
+      if (probe) this.projects.leases.release(probe);
+    }
+    if (preview.target) throw new Conflict('PROJECT_EXISTS ' + preview.target.projectId);
+    const cleanup = await this.terminals.closeProject(projectId);
+    if (cleanup.failed.length) {
+      this.terminals.openProject(projectId);
+      const detail = cleanup.failed.map((entry) => entry.id + '：' + entry.message).join('；');
+      throw Object.assign(
+        new Error('TERMINAL_CLEANUP_INCOMPLETE 终端清理未完成，迁移已取消：' + detail),
+        { code: 'TERMINAL_CLEANUP_INCOMPLETE', status: 409 },
+      );
+    }
+    try {
+      return this.projects.move(projectId, target, expectedVersion);
+    } finally {
+      this.terminals.openProject(projectId);
+    }
+  }
   resourceCollections(): readonly Collection[] {
     return collections;
   }
   resourceRows(key: Collection) {
     return this.library.catalog()[key];
   }
-  resourceItem(key: Collection, id: string, version?: number) {
-    const item = this.db.resource(key, id, version);
+  resourceItem(key: Collection, id: string) {
+    const item = this.db.resource(key, id);
     if (!item || item.deleted) throw Error('RESOURCE_NOT_FOUND');
     return item;
   }
@@ -385,28 +500,109 @@ export class Service {
         this.onCheckpointCommitted(job);
       },
       log: (name, fields) => this.options.log?.(name, fields),
-      writeMirror: (run, saved) => {
-        try {
-          this.projects.writeRun(
-            run.workspaceId,
-            { id: run.run.id, createdAt: run.createdAt, updatedAt: run.updatedAt },
-            saved,
-            mirrorCapabilityJob(run),
-          );
-        } catch (error) {
-          this.options.log?.('project.run.mirror_failed', {
-            run: run.run.id,
-            code: String((error as Error)?.message ?? error).slice(0, 120),
-          });
-        } finally {
-          if (
-            terminal(run.run.status) &&
-            !Object.values(run.operations).some((operation) => operation.status === 'unknown')
-          )
-            this.releaseRunLease(run.run.id);
-        }
-      },
+      writeMirror: (run, saved) => this.archiveRun(run, saved),
     });
+  }
+  /** 公开运行镜像：只保留公开快照、轨迹与统计，不复制私有实例上下文和恢复材料。 */
+  private publicJob(job: Job): Job {
+    // 先经能力脱敏：技能正文、动态注入文本、MCP 原始参数与结果在冻结轨迹前替换为摘要。
+    const sanitized = mirrorCapabilityJob(job) as Job;
+    const frozenTrace = sanitized.frozenTrace ?? publicTrace(sanitized);
+    const frozenUsage = sanitized.frozenUsage ?? publicSnapshot(sanitized).usage;
+    const frozenCapabilityState =
+      sanitized.frozenCapabilityState ?? publicSnapshot(sanitized).capabilityState;
+    const copy: Job = {
+      ...sanitized,
+      agents: {},
+      frozenTrace,
+      frozenUsage,
+      ...(frozenCapabilityState ? { frozenCapabilityState } : {}),
+      ...(terminal(sanitized.run.status) ? { privateReleased: true } : {}),
+    };
+    delete copy.capabilities;
+    delete copy.teams;
+    delete copy.startInputs;
+    return copy;
+  }
+  private archiveReady(job: Job): boolean {
+    if (!terminal(job.run.status)) return false;
+    if (job.cleanup?.length) return false;
+    if (Object.values(job.operations).some((operation) => operation.status === 'unknown')) return false;
+    if (job.handoff && !job.handoff.runId && !job.handoff.error) return false;
+    return true;
+  }
+  private mirrorRun(job: Job, saved: Summary, mirror: Job): boolean {
+    try {
+      return this.projects.writeRun(
+        job.workspaceId,
+        { id: job.run.id, createdAt: job.createdAt, updatedAt: job.updatedAt },
+        saved,
+        this.filter.clean(mirrorCapabilityJob(mirror)),
+      );
+    } catch (error) {
+      this.options.log?.('project.run.mirror_failed', {
+        run: job.run.id,
+        code: String((error as Error)?.message ?? error).slice(0, 120),
+      });
+      return false;
+    }
+  }
+  /**
+   * 写入公共镜像并管理归档：先确认公共快照可独立读取，再释放私有恢复材料；写入失败时保留
+   * 完成归档所需的本机材料并记录原因，由恢复或后续核对重试。
+   */
+  private archiveRun(run: Job, saved: Summary) {
+    if (this.archiveSkipping.delete(run.run.id)) return;
+    const mirror = this.publicJob(run);
+    const ok = this.mirrorRun(run, saved, mirror);
+    if (!terminal(run.run.status)) return;
+    if (!ok) {
+      if (!run.archiveError) {
+        run.archiveError = 'ARCHIVE_WRITE_FAILED';
+        run.privateReleased = false;
+        this.archiveSkipping.add(run.run.id);
+        try {
+          this.persist(run, 'run.archive_failed');
+        } catch {
+          this.archiveSkipping.delete(run.run.id);
+        }
+      }
+      return;
+    }
+    if (run.archiveError) {
+      run.archiveError = undefined;
+      this.persist(run, 'run.archive_retry');
+      return;
+    }
+    if (!run.privateReleased && this.archiveReady(run)) this.releasePrivate(run);
+    if (
+      run.privateReleased &&
+      !Object.values(run.operations).some((operation) => operation.status === 'unknown') &&
+      !run.cleanup?.length
+    )
+      this.releaseRunLease(run.run.id);
+  }
+  private releasePrivate(run: Job) {
+    if (run.privateReleased || !this.archiveReady(run)) return;
+    const released = this.publicJob(run);
+    delete released.archiveError;
+    const cleaned = this.filter.clean(released) as Job;
+    // Object.assign 不会删除重建副本里已移除的键；先显式清掉私有字段再合并公开内容。
+    delete run.archiveError;
+    delete run.capabilities;
+    delete run.teams;
+    delete run.startInputs;
+    Object.assign(run, cleaned);
+    this.persist(run, 'run.archived');
+  }
+  private scheduleArchive(runId: string) {
+    try {
+      const job = this.load(runId);
+      if (job.privateReleased) return;
+      this.archiveRun(job, summary(job));
+    } catch {
+      // 运行镜像或记录不可读时保持现有检查点，等待下一次恢复核对。
+    }
   }
   private releaseRunLease(runId: string) {
     const handle = this.runLeases.get(runId);
@@ -591,6 +787,11 @@ export class Service {
         persist: (job, event) => this.persist(job, event),
         liveDelete: (id) => this.live.delete(id),
         schedule: (id) => this.schedule(id),
+        resume: (id) => {
+          const job = this.live.get(id)?.job ?? this.load(id);
+          this.control(id, job.version, 'resume');
+        },
+        pauseResolved: (job) => systemPauseReason(job.run.reason) && this.systemPauseResolved(job),
         retainRun: (runId, workspaceId) => {
           if (this.runLeases.has(runId)) return;
           const recoveryHandle = acquired.get(workspaceId);
@@ -601,6 +802,15 @@ export class Service {
           );
         },
       });
+      for (const row of rows) {
+        if (!terminal(row.status) || !allowed(row.workspaceId)) continue;
+        try {
+          const job = this.load(row.id);
+          if (!job.privateReleased) this.archiveRun(job, summary(job));
+        } catch {
+          // 损坏或不兼容的终态记录保持原件，不影响其他恢复。
+        }
+      }
     } finally {
       for (const [workspaceId, handle] of acquired) {
         if (docWork.has(workspaceId) && !blocked.has(workspaceId)) {
@@ -859,18 +1069,6 @@ export class Service {
     return { ...info, missing };
   }
 
-  /** 只读比较工程副本、当前模板与旧模板快照；升级写入由 Projects 在工程锁内完成。 */
-  templateUpgradePreview(projectId: string): TemplateUpgradePreview {
-    return this.projects.templateUpgradePreview(projectId);
-  }
-
-  applyTemplateUpgrade(
-    projectId: string,
-    options: TemplateUpgradeOptions = {},
-  ): TemplateUpgradeResult {
-    return this.projects.applyTemplateUpgrade(projectId, options);
-  }
-
   private capabilityCredentialRefs(transport: unknown) {
     const value = transport as { env?: Record<string, string>; headers?: Record<string, string> };
     const fields =
@@ -886,6 +1084,10 @@ export class Service {
           refs.add(match[1]!);
     return [...refs];
   }
+  libraryChanged(key: string, id: string) {
+    if (key === 'workspaces') this.workspacePolicyChanged(id);
+    else this.db.afterCommit(() => this.recheckSystemPauses());
+  }
   publishCapability(event: { type: string; workspaceId?: string; connectionId?: string }) {
     this.capabilityRevision++;
     const record = { ...event, revision: this.capabilityRevision };
@@ -896,6 +1098,8 @@ export class Service {
         subscriber.close();
       }
     }
+    if (/^skills\.|^mcp\./.test(event.type))
+      this.db.afterCommit(() => this.recheckSystemPauses(event.workspaceId));
   }
   listenCapabilities(onEvent: (event: unknown) => void, onClose: () => void) {
     const subscription = {
@@ -914,56 +1118,8 @@ export class Service {
   }
   private skillReferenceCount(projectId: string, source: string, id: string) {
     try {
-      const catalog = this.projects.catalog(projectId);
-      for (const workflow of catalog.projectWorkflows ?? [])
-        this.library.pinRoles(catalog, workflow.value?.graph);
-      let count = 0;
-      const roles = new Set<string>();
-      for (const row of catalog['agent-templates']) {
-        if (row.value.skills?.some((entry) => entry.source === source && entry.id === id)) {
-          count++;
-          roles.add(row.id);
-        }
-      }
-      for (const workflow of catalog.projectWorkflows ?? []) {
-        const visit = (graph: Graph | undefined) => {
-          if (!graph || !Array.isArray(graph.nodes)) return;
-          for (const node of graph.nodes) {
-            if (node?.type === 'subgraph' && node.config?.graph) visit(node.config.graph as Graph);
-            if (
-              node?.type === 'agent' &&
-              ((typeof node.config?.template === 'string' && roles.has(node.config.template)) ||
-                (node.config?.definition &&
-                  (node.config.definition as AgentDefinition).skills?.some(
-                    (entry) => entry.source === source && entry.id === id,
-                  )))
-            )
-              count++;
-          }
-        };
-        visit(workflow.value?.graph);
-      }
-      for (const row of this.db.runs<Summary>()) {
-        if (terminal(row.status)) continue;
-        try {
-          const job = this.load(row.id);
-          const snapshot = (
-            job.capabilities as
-              | { snapshot?: { skills?: Record<string, unknown> } }
-              | undefined
-          )?.snapshot;
-          if (
-            snapshot?.skills?.[source + '|' + id] !== undefined ||
-            Object.values(job.agents).some((agent) =>
-              agent.definition.skills?.some((entry) => entry.source === source && entry.id === id),
-            )
-          )
-            count++;
-        } catch {
-          // Ignore unreadable checkpoints in the fast reference count.
-        }
-      }
-      return count;
+      const refs = this.collectSkillReferences(projectId, source, id);
+      return refs.roles.length + refs.nodes.length + refs.activeRuns;
     } catch {
       return 0;
     }
@@ -1041,49 +1197,82 @@ export class Service {
       ? { valid: issues.length === 0, issues, warnings }
       : { valid: true };
   }
-  async skillReferences(projectId: string, source: string, id: string) {
-    const catalog = this.projects.catalog(projectId);
-    for (const workflow of catalog.projectWorkflows ?? [])
-      this.library.pinRoles(catalog, workflow.value?.graph);
-    const roleVersions: { agentId: string; version: number; name: string }[] = [];
-    for (const row of catalog['agent-templates']) {
-      if (row.value.skills?.some((entry) => entry.source === source && entry.id === id))
-        roleVersions.push({ agentId: row.id, version: row.version, name: row.value.name });
+  private collectSkillReferences(projectId: string, source: string, id: string) {
+    const project = this.projects.catalog(projectId);
+    const projectAgents = this.projects.agents(projectId);
+    const roles: { scope: 'project' | 'global' | 'builtin'; agentId: string; name: string }[] = [];
+    const seenRoles = new Set<string>();
+    const addRole = (scope: 'project' | 'global' | 'builtin', agentId: string, name: string) => {
+      const key = scope + '|' + agentId;
+      if (seenRoles.has(key)) return;
+      seenRoles.add(key);
+      roles.push({ scope, agentId, name });
+    };
+    for (const file of projectAgents) {
+      if (file.value.skills?.some((entry) => entry.source === source && entry.id === id))
+        addRole('project', file.id, file.value.name || file.id);
     }
-    const nodes: { workflowId: string; nodeId: string; template?: string; version?: number }[] = [];
-    for (const workflow of catalog.projectWorkflows ?? []) {
-      const visit = (graph: Graph | undefined) => {
-        if (!graph || !Array.isArray(graph.nodes)) return;
-        for (const node of graph.nodes) {
-          if (node?.type === 'subgraph' && node.config?.graph) visit(node.config.graph as Graph);
-          if (node?.type === 'agent' && typeof node.config?.template === 'string') {
-            if (roleVersions.some((role) => role.agentId === node.config?.template))
-              nodes.push({
-                workflowId: workflow.id,
-                nodeId: node.id,
-                template: String(node.config.template),
-                version:
-                  node.config?.version != null && Number.isSafeInteger(Number(node.config.version))
-                    ? Number(node.config.version)
-                    : undefined,
-              });
-          }
-          if (
-            node?.type === 'agent' &&
-            node.config?.definition &&
-            typeof node.config.definition === 'object' &&
-            (node.config.definition as AgentDefinition).skills?.some(
-              (entry) => entry.source === source && entry.id === id,
-            )
-          )
-            nodes.push({ workflowId: workflow.id, nodeId: node.id });
+    const projectIds = new Set(projectAgents.map((file) => file.id));
+    for (const row of project['agent-templates'] ?? []) {
+      if (projectIds.has(row.id)) continue;
+      if (!row.value.skills?.some((entry) => entry.source === source && entry.id === id)) continue;
+      addRole(
+        (row.value as { builtIn?: unknown }).builtIn ? 'builtin' : 'global',
+        row.id,
+        row.value.name || row.id,
+      );
+    }
+    const nodes: {
+      workflowId?: string;
+      moduleId?: string;
+      nodeId: string;
+      path?: string[];
+      template?: string;
+      role?: { scope: 'project' | 'global' | 'builtin'; agentId: string };
+    }[] = [];
+    const roleOf = (template: string) => roles.find((role) => role.agentId === template);
+    const visit = (
+      graph: Graph | undefined,
+      position: { workflowId?: string; moduleId?: string },
+      path: string[],
+    ) => {
+      if (!graph || !Array.isArray(graph.nodes)) return;
+      for (const node of graph.nodes) {
+        if (node?.type === 'subgraph' && node.config?.graph)
+          visit(node.config.graph as Graph, position, [...path, node.id]);
+        if (node?.type === 'agent' && typeof node.config?.template === 'string') {
+          const role = roleOf(String(node.config.template));
+          if (role)
+            nodes.push({
+              ...position,
+              nodeId: node.id,
+              ...(path.length ? { path } : {}),
+              template: String(node.config.template),
+              role: { scope: role.scope, agentId: role.agentId },
+            });
         }
-      };
-      visit(workflow.value?.graph);
-    }
+        if (
+          node?.type === 'agent' &&
+          node.config?.definition &&
+          typeof node.config.definition === 'object' &&
+          (node.config.definition as AgentDefinition).skills?.some(
+            (entry) => entry.source === source && entry.id === id,
+          )
+        )
+          nodes.push({
+            ...position,
+            nodeId: node.id,
+            ...(path.length ? { path } : {}),
+          });
+      }
+    };
+    for (const workflow of project.projectWorkflows ?? [])
+      visit(workflow.value?.graph, { workflowId: workflow.id }, []);
+    for (const module of project.projectModules ?? [])
+      visit(module.value?.graph, { moduleId: module.id }, []);
     let activeRuns = 0;
     for (const row of this.db.runs<Summary>()) {
-      if (terminal(row.status)) continue;
+      if (row.workspaceId !== projectId || terminal(row.status)) continue;
       try {
         const job = this.load(row.id);
         const snapshot = (
@@ -1102,7 +1291,10 @@ export class Service {
         // Unreadable checkpoints are counted only when their run snapshot proves usage.
       }
     }
-    return { source, id, scope: 'current-project', roleVersions, nodes, activeRuns };
+    return { source, id, scope: 'current-project' as const, roles, nodes, activeRuns };
+  }
+  async skillReferences(projectId: string, source: string, id: string) {
+    return this.collectSkillReferences(projectId, source, id);
   }
   private validateSkillSelections(job: Job, graph: Graph) {
     const selections = job.capabilities?.skillSelections as
@@ -1140,6 +1332,9 @@ export class Service {
     prepared?: Prepared,
     providedLease?: string,
   ) {
+    if ((input as { version?: unknown }).version !== undefined) throw Error('INVALID_VERSION');
+    const running = this.activeRun(input.workspaceId, input.workflowId);
+    if (running) throw Error('WORKFLOW_BUSY ' + running.id);
     let lease = providedLease;
     if (!lease) {
       const cls = this.projects.classifyWorkspace(input.workspaceId);
@@ -1154,7 +1349,6 @@ export class Service {
     try {
       const { job, graph } = prepareStartJob(input, explicit, protectedRoles, prepared, {
         catalog: () => this.library.catalog(),
-        pinRoles: (catalog, graph, protect) => this.library.pinRoles(catalog, graph, protect),
         format,
       });
       this.validateSkillSelections(job, graph);
@@ -1178,7 +1372,20 @@ export class Service {
       throw error;
     }
   }
+  private activeRun(workspaceId: string, workflowId: string) {
+    return this.db
+      .runs<Summary>()
+      .find(
+        (row) =>
+          row.workspaceId === workspaceId &&
+          row.workflowId === workflowId &&
+          !terminal(row.status),
+      );
+  }
   startProject(projectId: string, input: ProjectRunStart) {
+    if ((input as { version?: unknown }).version !== undefined) throw Error('INVALID_VERSION');
+    const running = this.activeRun(projectId, input.workflowId);
+    if (running) return { ...running, runId: running.id };
     const lease = this.projects.acquireProjectLease(projectId, 'run', 'run:start:' + projectId);
     try {
       const { catalog, protectedRoles, prepared, handoff } = prepareProjectStart(projectId, input, {
@@ -1191,7 +1398,6 @@ export class Service {
       return this.start(
         {
           workflowId: input.workflowId,
-          version: input.version,
           workspaceId: projectId,
           inputs: input.inputs ?? {},
           title: input.title,
@@ -1228,189 +1434,8 @@ export class Service {
     }
     return undefined;
   }
-  private loadProjectRun(projectId: string, runId: string): { job: Job; version: number } {
-    const found = this.findProjectRun(projectId, runId);
-    if (!found) throw Error('RUN_NOT_FOUND');
-    if (found.job.format !== format) throw Error('INCOMPATIBLE_CHECKPOINT');
-    return { job: found.job, version: found.version };
-  }
-  private launchRun(next: Job) {
-    const cls = this.projects.classifyWorkspace(next.workspaceId);
-    if (cls.kind === 'unavailable') throw Error(cls.code + ' ' + cls.message);
-    const lease =
-      cls.kind === 'project'
-        ? this.projects.acquireProjectLease(next.workspaceId, 'run', 'run:' + next.run.id)
-        : undefined;
-    try {
-      const session = this.build(next);
-      session.rt.current();
-      session.engine.restore(next.run);
-      this.capabilities.primeRun(next);
-      this.persist(next, 'run.created');
-      if (lease) this.runLeases.set(next.run.id, lease);
-      this.db.afterCommit(() => {
-        this.live.set(next.run.id, session);
-        this.schedule(next.run.id);
-      });
-      return { ...summary(next), runId: next.run.id };
-    } catch (error) {
-      if (lease) this.projects.releaseLease(lease);
-      throw error;
-    }
-  }
-  private rerunPlanDeps() {
-    return {
-      workspace: (projectId: string) => this.library.current('workspaces', projectId),
-      workflowVersion: (projectId: string, workflowId: string) =>
-        this.projects.workflow(projectId, workflowId).version,
-      describe: (catalog: Catalog) => handlers(catalog, this.ext),
-      records: this.ext.records,
-      mcpTools: (projectId: string, job: Job) => this.mcpToolChanges(projectId, job),
-    };
-  }
-
-  /** Compare the original run's fixed MCP tool definitions with the current catalog and workspace. */
-  private mcpToolChanges(projectId: string, job: Job) {
-    const workspace = this.library.current('workspaces', projectId).value;
-    const old = new Map<
-      string,
-      { serverId: string; rawName: string; digest: string; loading?: string }
-    >();
-    const snapshot = (
-      job.capabilities as
-        | {
-            snapshot?: {
-              mcp?: Record<string, { tools?: { rawName: string; digest: string }[] }>;
-            };
-          }
-        | undefined
-    )?.snapshot;
-    for (const [serverId, entry] of Object.entries(snapshot?.mcp ?? {})) {
-      for (const tool of entry.tools ?? []) {
-        old.set(serverId + '/' + tool.rawName, {
-          serverId,
-          rawName: tool.rawName,
-          digest: tool.digest,
-        });
-      }
-    }
-    for (const agent of Object.values(job.agents)) {
-      const state = agent.capabilities as
-        | {
-            mcp?: {
-              serverId: string;
-              tools?: { rawName: string; digest: string; loading?: string }[];
-            }[];
-          }
-        | undefined;
-      for (const entry of state?.mcp ?? []) {
-        for (const tool of entry.tools ?? []) {
-          old.set(entry.serverId + '/' + tool.rawName, {
-            serverId: entry.serverId,
-            rawName: tool.rawName,
-            digest: tool.digest,
-            ...(tool.loading ? { loading: tool.loading } : {}),
-          });
-        }
-      }
-    }
-    if (!old.size) return [];
-    const currentModes = new Map<string, Set<string>>();
-    const collectDefinitions = (definition: AgentDefinition) => {
-      for (const binding of definition.mcp ?? []) {
-        const bound = workspace.mcpBindings?.[binding.serverId];
-        const config = bound ? this.capabilities.mcpConfig(bound.connectionId) : undefined;
-        const loading =
-          binding.loading ?? (config?.toolLoading === 'on-demand' ? 'on-demand' : 'direct');
-        for (const rawName of binding.tools ?? []) {
-          const key = binding.serverId + '/' + rawName;
-          const set = currentModes.get(key) ?? new Set<string>();
-          set.add(loading);
-          currentModes.set(key, set);
-        }
-      }
-    };
-    const visit = (graph: unknown) => {
-      if (!graph || typeof graph !== 'object') return;
-      for (const node of (graph as { nodes?: unknown[] }).nodes ?? []) {
-        const config = (node as { config?: Record<string, unknown> })?.config;
-        if (config?.definition) collectDefinitions(config.definition as AgentDefinition);
-        if (config?.graph) visit(config.graph);
-      }
-    };
-    const catalog = this.projects.catalog(projectId);
-    for (const row of catalog['agent-templates'] ?? []) collectDefinitions(row.value);
-    for (const row of catalog.projectWorkflows ?? []) visit(row.value?.graph);
-    const changes: string[] = [];
-    for (const [key, tool] of old) {
-      const bound = workspace.mcpBindings?.[tool.serverId];
-      const config = bound ? this.capabilities.mcpConfig(bound.connectionId) : undefined;
-      if (
-        !bound ||
-        !config ||
-        !config.enabled ||
-        targetFingerprint(config) !== bound.targetDigest
-      ) {
-        changes.push(key);
-        continue;
-      }
-      const cached = this.capabilities.mcpCatalog(bound.connectionId);
-      const descriptor = cached?.catalog.tools.find((item) => item.rawName === tool.rawName);
-      if (!descriptor || descriptor.digest !== tool.digest) {
-        changes.push(key);
-        continue;
-      }
-      const modes = currentModes.get(key);
-      if (tool.loading && modes && !modes.has(tool.loading)) changes.push(key);
-    }
-    return changes;
-  }
-  rerunPreview(projectId: string, runId: string, input: RerunOptions): RerunPreview {
-    return previewRerun(projectId, runId, input, {
-      ...this.rerunPlanDeps(),
-      load: (projectId, runId) => this.loadProjectRun(projectId, runId),
-      clean: (value) => this.filter.clean(value),
-    });
-  }
-  rerunFrom(projectId: string, runId: string, input: RerunRequest): Summary & { runId: string } {
-    return executeRerun(projectId, runId, input, {
-      ...this.rerunPlanDeps(),
-      load: (projectId, runId) => this.loadProjectRun(projectId, runId),
-      launch: (job) => this.launchRun(job),
-    });
-  }
-  rerun(id: string, expected: number) {
-    const job = this.load(id);
-    if (job.version !== expected) throw new Conflict('VERSION_CONFLICT', job.version);
-    if (
-      job.run.status !== 'failed' ||
-      !job.startInputs ||
-      job.cleanup?.length ||
-      Object.values(job.operations).some((op) => op.status === 'unknown')
-    )
-      throw Error('RERUN_UNAVAILABLE');
-    if (this.projects.isProjectWorkspace(job.workspaceId))
-      return this.startProject(job.workspaceId, {
-        workflowId: job.workflowId,
-        inputs: job.startInputs,
-        title: job.title,
-      });
-    return this.start({
-      workflowId: job.workflowId,
-      workspaceId: job.workspaceId,
-      inputs: job.startInputs,
-      title: job.title,
-      handoff: job.handoff && {
-        workflowId: job.handoff.workflowId,
-        version: job.handoff.version,
-        output: job.handoff.output,
-        input: job.handoff.input,
-      },
-    });
-  }
   validate(graph: Graph, catalog?: Catalog, mode: 'run' | 'draft' = 'run') {
     const target = catalog ?? this.library.catalog();
-    this.library.pinRoles(target, graph);
     checkGraphMode(target, graph, this.ext, undefined, mode);
     return { valid: true };
   }
@@ -1421,19 +1446,11 @@ export class Service {
     workflowId?: string,
   ) {
     const catalog = this.projects.catalog(projectId);
-    this.library.pinRoles(catalog, graph, this.projects.roleIds(projectId));
     checkGraphMode(catalog, graph, this.ext, undefined, mode);
     if (mode === 'run' && typeof workflowId === 'string' && workflowId.trim()) {
       const id = workflowId.trim();
-      const root = (catalog.projectWorkflows ?? [])
-        .filter((row) => row.id === id)
-        .sort((a, b) => b.version - a.version)[0];
-      checkWorkflowRecursion(catalog, {
-        id,
-        name: root?.value?.name ?? id,
-        ...(root ? { version: root.version } : {}),
-        graph,
-      });
+      const root = (catalog.projectWorkflows ?? []).find((row) => row.id === id);
+      checkWorkflowRecursion(catalog, { id, name: root?.value?.name ?? id, graph });
     }
     return { valid: true };
   }
@@ -1640,7 +1657,9 @@ export class Service {
         .pump(job.run)
         .then(() => {
           if (terminal(job.run.status)) this.live.delete(id);
-          else if (job.run.status === 'waiting') {
+          else if (job.run.status === 'paused') {
+            if (requiredSkillPause(job.run.reason)) this.recheckSystemPauses(job.workspaceId);
+          } else if (job.run.status === 'waiting') {
             for (const q of Object.values(job.interactions))
               if (q.status === 'Answered' && engine.wake(job.run, q.id)) this.schedule(id);
           }
@@ -1689,6 +1708,7 @@ export class Service {
     return queryProjectRunView(projectId, runId, {
       findProjectRun: (project, run) => this.findProjectRun(project, run),
       snapshot: (id) => this.snapshot(id),
+      clean: (value) => this.filter.clean(value),
     });
   }
   /** Trace of a live project run or a mirror-only historical run. */
@@ -1714,8 +1734,7 @@ export class Service {
     if (row && row.snapshot.workspaceId === projectId) return this.remove(runId, row.version);
     const file = this.projects.readRun(projectId, runId);
     if (!file) throw Error('RUN_NOT_FOUND');
-    this.projects.removeRunFile(projectId, runId);
-    return { id: runId, deleted: true };
+    throw Error('RUN_READ_ONLY');
   }
   // A command can touch a live slot while an independent branch is awaiting I/O.
   // Restore the same objects on rollback so that those pending callbacks keep valid references.
@@ -1738,7 +1757,7 @@ export class Service {
       return fn(session);
     });
   }
-  control(id: string, expected: number, action: 'pause' | 'resume' | 'cancel') {
+  control(id: string, expected: number, action: 'pause' | 'resume' | 'cancel', reason?: string) {
     if (action === 'resume') {
       let job: Job | undefined;
       try {
@@ -1748,11 +1767,17 @@ export class Service {
       }
       if (job && this.requiredSkillDisabled(job)) throw Error('SKILL_DISABLED');
     }
-    return controlCommand(id, expected, action, {
-      change: (runId, fn) => this.change(runId, fn),
-      afterCommit: (fn) => this.db.afterCommit(fn),
-      schedule: (runId) => this.schedule(runId),
-    });
+    return controlCommand(
+      id,
+      expected,
+      action,
+      {
+        change: (runId, fn) => this.change(runId, fn),
+        afterCommit: (fn) => this.db.afterCommit(fn),
+        schedule: (runId) => this.schedule(runId),
+      },
+      action === 'pause' && reason !== undefined ? reason : undefined,
+    );
   }
   workspacePolicyChanged(id: string) {
     this.db.afterCommit(() => {
@@ -1763,69 +1788,128 @@ export class Service {
       this.pauseAffectedRuns(id);
     });
   }
+  /**
+   * 系统暂停的解除由运行服务复核，不依赖手动继续。只在已核实的阻塞原因全部解除后推进原根运行；
+   * 处于终止流程或已进入终态的运行不因迟到通知重新唤醒。
+   */
+  private recheckSystemPauses(workspaceId?: string) {
+    if (this.stopping) return;
+    for (const { job } of [...this.live.values()]) {
+      if (terminal(job.run.status) || job.run.status === 'cancelling') continue;
+      if (workspaceId && job.workspaceId !== workspaceId) continue;
+      if (!systemPauseReason(job.run.reason)) continue;
+      if (!this.systemPauseResolved(job)) continue;
+      if (job.run.status === 'paused') {
+        try {
+          this.control(job.run.id, job.version, 'resume');
+        } catch {
+          // 并发控制或终态竞争已改变状态，交给下一次核对。
+        }
+      } else if (job.run.status === 'pausing') {
+        // 进入暂停过程中条件已恢复时，暂停完成后的复查会重新调度。
+      }
+    }
+  }
+  /** 当前系统暂停原因是否已全部解除；只认可核实的恢复条件。 */
+  private systemPauseResolved(job: Job): boolean {
+    const reason = job.run.reason ?? '';
+    if (requiredSkillPause(reason)) return !this.requiredSkillDisabled(job);
+    if (reason.startsWith('MODEL_UNAVAILABLE')) {
+      const [, code, id] = reason.split(' ');
+      return this.modelPauseResolved(job, code ?? '', id ?? '');
+    }
+    return false;
+  }
+  private modelPauseResolved(job: Job, code: string, id: string): boolean {
+    const snapshotProvider = (providerId: string) =>
+      job.catalog.providers.find((row) => row.id === providerId)?.value;
+    const currentProvider = (providerId: string) => {
+      const row = this.db.resource<Provider>('providers', providerId);
+      return row && !row.deleted ? row.value : undefined;
+    };
+    if (code === 'MISSING_CREDENTIAL') {
+      const snapshot = snapshotProvider(id);
+      const current = currentProvider(id);
+      if (!snapshot || !current || current.baseURL !== snapshot.baseURL || current.protocol !== snapshot.protocol)
+        return false;
+      if (this.library.credential(id, snapshot) !== undefined) return true;
+      const availableAtStart = (snapshot as { available?: unknown }).available === true;
+      return !!this.options.client && !availableAtStart;
+    }
+    if (code === 'PROVIDER_REVOKED') {
+      const snapshot = snapshotProvider(id);
+      const current = currentProvider(id);
+      return !!snapshot && !!current && current.baseURL === snapshot.baseURL && current.protocol === snapshot.protocol;
+    }
+    if (code === 'PROVIDER_NOT_FOUND') return !!currentProvider(id);
+    if (code === 'MODEL_NOT_FOUND') {
+      const model = this.db.resource<{ providerId?: string }>('models', id);
+      if (!model || model.deleted) return false;
+      return !!currentProvider(String(model.value.providerId ?? ''));
+    }
+    return false;
+  }
 
   private requiredSkillDisabled(job: Job) {
+    return this.disabledRequiredSkills(job).length > 0;
+  }
+  /** 按当前能力状态核对：先解除已恢复的系统暂停，再暂停新近失效的活动运行。 */
+  private pauseAffectedRuns(workspaceId: string) {
+    this.recheckSystemPauses(workspaceId);
+    for (const { job } of [...this.live.values()]) {
+      if (job.workspaceId !== workspaceId || terminal(job.run.status)) continue;
+      if (['pausing', 'paused', 'cancelling'].includes(job.run.status)) continue;
+      const disabled = this.disabledRequiredSkills(job);
+      if (!disabled.length) continue;
+      try {
+        this.control(job.run.id, job.version, 'pause', 'SKILL_DISABLED ' + disabled.join(', '));
+      } catch {
+        // A concurrent control or terminal transition already settled the run.
+      }
+    }
+  }
+  private disabledRequiredSkills(job: Job): string[] {
+    const names = new Set<string>();
     let workspace;
     try {
       workspace = this.library.current('workspaces', job.workspaceId).value;
     } catch {
-      return false;
+      return [];
     }
     const disabled = new Set(
       (workspace.disabledSkills ?? []).map((entry) => entry.source + '/' + entry.id),
     );
-    if (!disabled.size) return false;
-    const fromAgents = Object.values(job.agents).some((agent) => {
+    if (!disabled.size) return [];
+    for (const agent of Object.values(job.agents)) {
       const state = agent.capabilities as
         | { skills?: { bound?: { source: string; id: string; required?: boolean }[] } }
         | undefined;
-      return state?.skills?.bound?.some(
-        (skill) => skill.required === true && disabled.has(skill.source + '/' + skill.id),
-      );
-    });
-    if (fromAgents) return true;
-    const visit = (graph: unknown): boolean => {
-      if (!graph || typeof graph !== 'object') return false;
+      for (const skill of state?.skills?.bound ?? [])
+        if (skill.required === true && disabled.has(skill.source + '/' + skill.id))
+          names.add(skill.source + '/' + skill.id);
+    }
+    const visit = (graph: unknown): void => {
+      if (!graph || typeof graph !== 'object') return;
       for (const raw of (graph as { nodes?: unknown[] }).nodes ?? []) {
-        const node = raw as {
-          type?: unknown;
-          config?: Record<string, unknown>;
-        };
+        const node = raw as { type?: unknown; config?: Record<string, unknown> };
         if (node?.type === 'agent') {
           try {
             const def = node.config?.template
               ? definition(job.catalog, node.config)
               : (node.config?.definition as AgentDefinition | undefined);
-            if (
-              def?.skills?.some(
-                (skill) => skill.required === true && disabled.has(skill.source + '/' + skill.id),
-              )
-            )
-              return true;
+            for (const skill of def?.skills ?? [])
+              if (skill.required === true && disabled.has(skill.source + '/' + skill.id))
+                names.add(skill.source + '/' + skill.id);
           } catch {
             // Unresolvable templates are reported by the normal execution path.
           }
         }
-        if (node?.type === 'subgraph' && node.config?.graph && visit(node.config.graph))
-          return true;
+        if (node?.type === 'subgraph' && node.config?.graph) visit(node.config.graph);
       }
-      return false;
     };
-    return visit(job.workflow?.graph) || visit(job.run.root.graph);
-  }
-
-  /** Pause active runs whose required skill binding has just been disabled. */
-  private pauseAffectedRuns(workspaceId: string) {
-    for (const { job } of [...this.live.values()]) {
-      if (job.workspaceId !== workspaceId || terminal(job.run.status)) continue;
-      if (['pausing', 'paused', 'cancelling'].includes(job.run.status)) continue;
-      if (!this.requiredSkillDisabled(job)) continue;
-      try {
-        this.control(job.run.id, job.version, 'pause');
-      } catch {
-        // A concurrent control or terminal transition already settled the run.
-      }
-    }
+    visit(job.workflow?.graph);
+    visit(job.run.root.graph);
+    return [...names];
   }
   setShellPolicy(id: string, expected: number, mode: ShellPolicy) {
     return setShellPolicyCommand(id, expected, mode, {
@@ -1851,7 +1935,10 @@ export class Service {
       current: (job) => new Runtime(job, this.config).current(),
       afterCommit: (fn) => this.db.afterCommit(fn),
       clearLocks: (paths) => this.config.locks.clear(paths),
-      liveDelete: (runId) => this.live.delete(runId),
+      liveDelete: (runId) => {
+        this.live.delete(runId);
+        this.scheduleArchive(runId);
+      },
       change: (runId, fn) => this.change(runId, fn),
       persist: (job, event) => this.persist(job, event),
     });
@@ -1871,6 +1958,7 @@ export class Service {
     const found = this.findProjectRun(projectId, runId);
     if (!found) throw Error('RUN_NOT_FOUND');
     const job = found.job;
+    if (!found.live || terminal(job.run.status)) throw Error('RUN_TERMINAL');
     const invocationId =
       typeof input.nodeInvocationId === 'string' ? input.nodeInvocationId.trim() : '';
     let graph: Graph;
@@ -1892,8 +1980,11 @@ export class Service {
   }
   remove(id: string, expected: number) {
     const job = this.load(id);
-    const view = this.snapshot(id);
-    if (!view.actions.includes('delete')) throw new Conflict('RUN_ACTIVE');
+    const deletable =
+      terminal(job.run.status) &&
+      !job.cleanup?.length &&
+      !Object.values(job.operations).some((operation) => operation.status === 'unknown');
+    if (!deletable) throw new Conflict('RUN_ACTIVE');
     this.db.remove(id, expected);
     this.db.afterCommit(() => {
       this.quitRevision++;
@@ -2094,6 +2185,14 @@ export class Service {
     for (const { rt } of this.live.values()) await rt.close(false);
     await this.documents.idle();
     await this.repositories.close();
+    try {
+      const terminals = await this.terminals.closeAll();
+      if (terminals.failed.length)
+        this.options.log?.('terminal.cleanup_failed', { count: terminals.failed.length });
+    } catch {
+      // 终端清理失败不阻断服务关闭；残留项已由 closeAll 汇总，关闭流程继续释放数据库。
+      this.options.log?.('terminal.cleanup_failed', { count: 1 });
+    }
     for (const handle of this.runLeases.values()) this.projects.releaseLease(handle);
     this.runLeases.clear();
     this.projects.closeAllLeases();

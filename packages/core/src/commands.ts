@@ -26,9 +26,12 @@ export function control(
   expected: number,
   action: 'pause' | 'resume' | 'cancel',
   deps: ChangeDeps & { afterCommit(fn: () => void): void; schedule(id: string): void },
+  reason?: string,
 ): Summary {
   return deps.change(id, ({ job, engine }) => {
     if (job.version !== expected) throw new Conflict('VERSION_CONFLICT', job.version);
+    if (action === 'pause' && reason !== undefined) job.run.reason = reason;
+    else if (action === 'resume') job.run.reason = undefined;
     engine.command(job.run, action);
     deps.afterCommit(() => deps.schedule(id));
     return summary(job);

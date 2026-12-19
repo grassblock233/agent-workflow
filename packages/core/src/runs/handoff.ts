@@ -6,11 +6,10 @@ import type { ProjectManifest } from '@weave/projects';
 import type { Catalog, Handoff } from '../public';
 
 export function validateHandoff(catalog: Catalog, graph: Graph, handoff: Handoff): void {
-  const { workflowId, version, input: port, output } = handoff;
+  const { workflowId, input: port, output } = handoff;
   const target = item(catalog, 'workflows', workflowId);
   const shape = endpoints(target.value.graph);
   if (
-    target.version !== version ||
     endpoints(graph).outputs[output] !== 'DesignSpec' ||
     shape.inputs[port] !== 'DesignSpec' ||
     Object.entries(shape.inputs).some(([k, t]) => k !== port && !t.endsWith('?'))
@@ -27,7 +26,7 @@ export function projectHandoff(
   if (!row) return;
   const target = catalog.workflows.find((candidate) => candidate.id === row.to);
   if (!target) throw Error('INVALID_HANDOFF');
-  return { workflowId: row.to, version: target.version, input: row.input, output: row.output };
+  return { workflowId: row.to, input: row.input, output: row.output };
 }
 
 export type HandoffCompletionDeps = {
@@ -38,7 +37,6 @@ export type HandoffCompletionDeps = {
     input: {
       workflowId: string;
       workspaceId: string;
-      version?: number;
       title?: string;
       inputs: Values;
       handoff?: Handoff;
@@ -63,7 +61,6 @@ export function completeHandoff(job: Job, deps: HandoffCompletionDeps): void {
           {
             workflowId: handoff.workflowId,
             workspaceId: job.workspaceId,
-            version: handoff.version,
             title: job.title + ' · 执行',
             inputs: { [handoff.input]: { id: source.id, version: source.version } },
           },

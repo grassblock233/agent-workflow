@@ -36,11 +36,9 @@ export function summary(j: Job): Summary {
     title: j.title,
     workspaceId: j.workspaceId,
     workflowId: j.workflowId,
-    workflowVersion: j.workflowVersion,
     createdAt: j.createdAt,
     updatedAt: j.updatedAt,
     pending: Object.values(j.interactions).filter((i) => i.status === 'Pending').length,
-    ...(j.rerunOf ? { rerunOf: structuredClone(j.rerunOf) } : {}),
   };
 }
 export function canReconcile(j: Job, o: Operation) {
@@ -93,7 +91,9 @@ export function snapshot(j: Job): Snapshot {
       ? [value as Record<string, unknown>]
       : [];
   });
-  const invocations = Object.values(j.agents).flatMap((agent) => agent.invocations);
+  const invocations = j.frozenUsage
+    ? []
+    : Object.values(j.agents).flatMap((agent) => agent.invocations);
   const requests = invocations.flatMap((invocation) => invocation.requests);
   const context = invocations
     .flatMap((invocation) => invocation.requests.filter((step) => step.estimate))
@@ -101,7 +101,9 @@ export function snapshot(j: Job): Snapshot {
       (latest, step) => !latest || step.startedAt >= latest.startedAt ? step : latest,
       undefined,
     )?.estimate;
-  const capabilityState = Object.values(j.agents)
+  const computedCapabilityState = j.frozenCapabilityState
+    ? undefined
+    : Object.values(j.agents)
     .map((agent) => {
       const state = agent.capabilities as
         | {
@@ -148,9 +150,10 @@ export function snapshot(j: Job): Snapshot {
       return instance;
     })
     .filter((entry): entry is CapabilityInstanceState => entry !== undefined);
+  const capabilityState = j.frozenCapabilityState ?? computedCapabilityState ?? [];
   return {
     ...summary(j),
-    usage: { ...usage(requests.map((step) => ({ usage: step.reply?.usage }))), context },
+    usage: j.frozenUsage ?? { ...usage(requests.map((step) => ({ usage: step.reply?.usage }))), context },
     ...(capabilityState.length ? { capabilityState } : {}),
     delivery,
     specifications,
@@ -158,26 +161,24 @@ export function snapshot(j: Job): Snapshot {
     cleanup: j.cleanup,
     discussion: j.trace.filter((t) => t.type.startsWith('discussion.') || t.type === 'review.result'),
     workflow: j.workflow,
-    workflowVersion: j.workflowVersion,
     workspace: getWorkspace(j),
     graph: graph(j.run.root),
     interactions: Object.values(j.interactions).filter((i) => i.status !== 'Pending' || enabled.has(i.id)),
     operations: Object.values(j.operations).map((o) => ({ ...o, canReconcile: canReconcile(j, o) })),
     actions: terminal(status)
-      ? j.cleanup?.length || Object.values(j.operations).some((o) => o.status === 'unknown')
+      ? []
+      : status === 'cancelling'
         ? []
-        : ['delete', ...(status === 'failed' && j.startInputs ? ['rerun'] : [])]
-      : status === 'paused'
-        ? ['resume', 'cancel']
-        : status === 'pausing'
-          ? ['cancel']
-          : status === 'cancelling'
-            ? []
-            : ['pause', 'cancel'],
+        : ['cancel'],
     output: j.run.root.output,
     reason: j.run.reason,
     artifacts: [],
     memoryPools: memorySnapshots(j),
+    ...(j.archiveError
+      ? { archive: { state: 'pending' as const, error: j.archiveError } }
+      : j.privateReleased
+        ? { archive: { state: 'done' as const } }
+        : {}),
   };
 }
 function memorySnapshots(j: Job): NonNullable<Snapshot['memoryPools']> {
@@ -214,6 +215,7 @@ function* historicalSlots(f: Frame): Generator<Slot> {
   }
 }
 export function trace(j: Job) {
+  if (j.frozenTrace) return structuredClone(j.frozenTrace);
   const rows: Trace[] = [...j.trace];
   for (const a of Object.values(j.agents)) {
     for (const i of a.invocations) {

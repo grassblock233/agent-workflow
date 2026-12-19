@@ -66,7 +66,7 @@ function setup(t: TestContext) {
   };
   return { root, dir, createService };
 }
-function agentGraph(template: string, version?: number, label?: string): Graph {
+function agentGraph(template: string, label?: string): Graph {
   return {
     nodes: [
       { id: 'in', type: 'start', config: { outputs: { task: 'String' } } },
@@ -74,7 +74,7 @@ function agentGraph(template: string, version?: number, label?: string): Graph {
         id: 'agent',
         type: 'agent',
         ...(label ? { label } : {}),
-        config: { template, ...(version !== undefined ? { version } : {}) },
+        config: { template },
       },
       { id: 'out', type: 'end', config: { inputs: { text: 'String' } } },
     ],
@@ -84,19 +84,14 @@ function agentGraph(template: string, version?: number, label?: string): Graph {
     ],
   };
 }
-function resourceFile(kind: 'workflow' | 'module', id: string, name: string, value: unknown, versions = 1) {
+function resourceFile(kind: 'workflow' | 'module', id: string, name: string, value: unknown, version = 1) {
   return {
-    format: 'weave.resource/1',
+    format: 'weave.resource/2',
     kind,
     id,
     name,
-    versions: [
-      {
-        version: versions,
-        createdAt: new Date().toISOString(),
-        value,
-      },
-    ],
+    version,
+    value,
   };
 }
 
@@ -115,7 +110,7 @@ test('工程库合并：工程覆盖全局、作用域/版本、引用位置含�
     true,
   );
   assert.equal(
-    initial.every((row) => row.versions.length === 1 && row.version === 1),
+    initial.every((row) => row.version === 1 && !('versions' in row)),
     true,
   );
   for (const id of [
@@ -148,10 +143,10 @@ test('工程库合并：工程覆盖全局、作用域/版本、引用位置含�
   });
   service.projects.createWorkflow(info.id, {
     id: 'direct',
-    value: { name: '直接引用', graph: agentGraph('local', 1, '本地节点') },
+    value: { name: '直接引用', graph: agentGraph('local', '本地节点') },
   });
   const nestedGraph: Graph = {
-    nodes: [{ id: 'sub', type: 'subgraph', config: { graph: agentGraph('local', 2, '子图节点') } }],
+    nodes: [{ id: 'sub', type: 'subgraph', config: { graph: agentGraph('local', '子图节点') } }],
     edges: [],
   };
   service.projects.createWorkflow(info.id, {
@@ -160,7 +155,7 @@ test('工程库合并：工程覆盖全局、作用域/版本、引用位置含�
   });
   service.projects.createWorkflow(info.id, {
     id: 'builtin-ref',
-    value: { name: '内置引用', graph: agentGraph('reviewer', 1, '内置节点') },
+    value: { name: '内置引用', graph: agentGraph('reviewer', '内置节点') },
   });
 
   let agents = service.projects.libraryAgents(info.id).agents;
@@ -168,15 +163,15 @@ test('工程库合并：工程覆盖全局、作用域/版本、引用位置含�
   assert.equal(localEntry.scope, 'project');
   assert.equal(localEntry.name, '本地角色二');
   assert.equal(localEntry.version, 2);
-  assert.deepEqual(localEntry.versions, [1, 2]);
+  assert.equal('versions' in localEntry, false);
   assert.equal(localEntry.modelId, 'default');
   assert.deepEqual(
     localEntry.references
-      .map((row) => [row.workflowId, row.workflowName, row.nodeId, row.label, row.version])
+      .map((row) => [row.workflowId, row.workflowName, row.nodeId, row.label])
       .sort(),
     [
-      ['direct', '直接引用', 'agent', '本地节点', 1],
-      ['nested', '子图引用', 'agent', '子图节点', 2],
+      ['direct', '直接引用', 'agent', '本地节点'],
+      ['nested', '子图引用', 'agent', '子图节点'],
     ],
   );
   const builtinReviewer = agents.find((row) => row.id === 'reviewer')!;
@@ -187,7 +182,6 @@ test('工程库合并：工程覆盖全局、作用域/版本、引用位置含�
       workflowName: '内置引用',
       nodeId: 'agent',
       label: '内置节点',
-      version: 1,
     },
   ]);
   assert.deepEqual(service.projects.agentReferences(info.id, 'local'), {
@@ -205,11 +199,11 @@ test('工程库合并：工程覆盖全局、作用域/版本、引用位置含�
   const shared = agents.find((row) => row.id === 'shared')!;
   assert.equal(shared.scope, 'global');
   assert.equal('builtIn' in shared, false);
-  assert.deepEqual(shared.versions, [1]);
+  assert.equal('versions' in shared, false);
   assert.equal(shared.modelId, 'default');
   service.projects.createWorkflow(info.id, {
     id: 'shared-ref',
-    value: { name: '共享引用', graph: agentGraph('shared', 1, '共享节点') },
+    value: { name: '共享引用', graph: agentGraph('shared', '共享节点') },
   });
   assert.equal(
     service.projects.libraryAgents(info.id).agents.find((row) => row.id === 'shared')!.references.length,
@@ -234,7 +228,7 @@ test('工程库合并：工程覆盖全局、作用域/版本、引用位置含�
   assert.equal(service.projects.agentReferences(info.id, 'shared').references.length, 1);
 });
 
-test('从内置/全局复制角色：版本选择、id/名称冲突与覆盖', async (t) => {
+test('从内置/全局复制角色：当前正文、旧版本拒绝、id/名称冲突与覆盖', async (t) => {
   const { dir, createService } = setup(t);
   const service = createService();
   t.after(() => service.close());
@@ -245,9 +239,13 @@ test('从内置/全局复制角色：版本选择、id/名称冲突与覆盖', a
   assert.equal('builtIn' in imported.value, false);
   assert.equal(imported.value.name, '需求主持人');
   const stored = JSON.parse(readFileSync(join(info.path, '.weave/agents/analyst.json'), 'utf8'));
-  const note = String(stored.versions[0].note);
-  assert.match(note, /内置/);
-  assert.match(note, /analyst/);
+  assert.equal(stored.format, 'weave.resource/2');
+  assert.equal(stored.kind, 'agent');
+  assert.equal(stored.id, 'analyst');
+  assert.equal(stored.name, '需求主持人');
+  assert.equal(stored.version, 1);
+  assert.equal('versions' in stored, false);
+  assert.equal(stored.value.name, '需求主持人');
   let agents = service.projects.libraryAgents(info.id).agents;
   assert.equal(agents.filter((row) => row.id === 'analyst').length, 2);
   assert.equal(agents.find((row) => row.id === 'analyst' && row.scope === 'project')!.scope, 'project');
@@ -292,7 +290,7 @@ test('从内置/全局复制角色：版本选择、id/名称冲突与覆盖', a
   });
   assert.equal(renamed.value.name, '新引导者');
 
-  // Global versions can be selected and copied.
+  // Publishing and copying always use the current definition; old version selectors are rejected.
   const source = service.projects.createAgent(info.id, {
     id: 'pub-source',
     value: { name: '发布源', systemPrompt: '第一版', tools: ['read_file'] },
@@ -301,35 +299,44 @@ test('从内置/全局复制角色：版本选择、id/名称冲突与覆盖', a
     value: { ...source.value, name: '发布源二', systemPrompt: '第二版' },
     expectedVersion: 1,
   });
-  service.projects.publishAgent(info.id, {
+  const publishedSource = service.projects.publishAgent(info.id, {
     agentId: 'pub-source',
-    version: 1,
     globalId: 'gversion',
   });
-  service.projects.publishAgent(info.id, {
-    agentId: 'pub-source',
-    version: 2,
-    globalId: 'gversion',
-    expectedVersion: 1,
-  });
+  assert.equal(publishedSource.version, 1);
+  assert.equal(publishedSource.value.name, '发布源二');
+  assert.match(
+    failure(() =>
+      service.projects.publishAgent(info.id, {
+        agentId: 'pub-source',
+        version: 1,
+        globalId: 'gversion-old',
+      } as never),
+    ).message,
+    /INVALID_VERSION/,
+  );
+  assert.equal(service.db.resource('agent-templates', 'gversion-old'), undefined);
   const v1 = service.projects.importAgent(info.id, {
     id: 'gversion',
     scope: 'global',
-    version: 1,
     targetId: 'gv1',
     name: '版本一',
   });
   assert.equal(v1.value.name, '版本一');
-  assert.equal(v1.value.systemPrompt, '第一版');
-  const v2 = service.projects.importAgent(info.id, {
-    id: 'gversion',
-    scope: 'global',
-    targetId: 'gv2',
-    name: '版本二',
-  });
-  assert.equal(v2.value.name, '版本二');
-  assert.equal(v2.value.systemPrompt, '第二版');
-  assert.equal('builtIn' in v2.value, false);
+  assert.equal(v1.value.systemPrompt, '第二版');
+  assert.equal('builtIn' in v1.value, false);
+  assert.match(
+    failure(() =>
+      service.projects.importAgent(info.id, {
+        id: 'gversion',
+        scope: 'global',
+        version: 1,
+        targetId: 'gv2',
+        name: '版本二',
+      } as never),
+    ).message,
+    /INVALID_VERSION/,
+  );
 
   assert.match(
     failure(() => service.projects.importAgent(info.id, { id: 'ghost', scope: 'global' })).message,
@@ -339,14 +346,9 @@ test('从内置/全局复制角色：版本选择、id/名称冲突与覆盖', a
     failure(() => service.projects.importAgent(info.id, { id: 'analyst', scope: 'global' })).message,
     /RESOURCE_NOT_FOUND/,
   );
-  assert.match(
-    failure(() => service.projects.importAgent(info.id, { id: 'analyst', scope: 'builtin', version: 99 }))
-      .message,
-    /RESOURCE_NOT_FOUND/,
-  );
 });
 
-test('发布角色到全局：新建/追加版本、内置只读、版本冲突与凭据拒绝', async (t) => {
+test('发布角色到全局：覆盖当前正文、内置只读、并发校验与凭据拒绝', async (t) => {
   const { dir, createService } = setup(t);
   const service = createService({ key: 'fixture-key' });
   t.after(() => service.close());
@@ -377,7 +379,7 @@ test('发布角色到全局：新建/追加版本、内置只读、版本冲突�
   const globalEntry = agents.find((row) => row.id === 'global-pub')!;
   assert.equal(globalEntry.scope, 'global');
   assert.equal(globalEntry.version, 1);
-  assert.deepEqual(globalEntry.versions, [1]);
+  assert.equal('versions' in globalEntry, false);
   assert.equal('builtIn' in globalEntry, false);
 
   const second = service.projects.updateAgent(info.id, 'pub', {
@@ -400,9 +402,19 @@ test('发布角色到全局：新建/追加版本、内置只读、版本冲突�
   );
   assert.match(conflict.message, /VERSION_CONFLICT/);
   assert.equal((conflict as Error & { currentVersion?: number }).currentVersion, 1);
+  assert.match(
+    failure(() =>
+      service.projects.publishAgent(info.id, {
+        agentId: 'pub',
+        version: 2,
+        globalId: 'global-pub',
+        expectedVersion: 1,
+      } as never),
+    ).message,
+    /INVALID_VERSION/,
+  );
   const v2 = service.projects.publishAgent(info.id, {
     agentId: 'pub',
-    version: 2,
     globalId: 'global-pub',
     expectedVersion: 1,
   });
@@ -420,17 +432,8 @@ test('发布角色到全局：新建/追加版本、内置只读、版本冲突�
   agents = service.projects.libraryAgents(info.id).agents;
   const listed = agents.find((row) => row.id === 'global-pub')!;
   assert.equal(listed.version, 3);
-  assert.deepEqual(listed.versions, [1, 2, 3]);
+  assert.equal('versions' in listed, false);
   assert.equal(listed.name, '全局新名');
-
-  const old = service.projects.publishAgent(info.id, {
-    agentId: 'pub',
-    version: 1,
-    globalId: 'global-old',
-  });
-  assert.equal(old.version, 1);
-  assert.equal(old.value.name, '发布角色');
-  assert.equal(old.value.systemPrompt, '第一版');
 
   // Built-in targets stay read-only, whether the id is the default or explicit.
   service.projects.createAgent(info.id, {
@@ -482,10 +485,10 @@ test('角色引用查询与删除替换：拒绝被引用、替换为工程角�
   });
   service.projects.createWorkflow(info.id, {
     id: 'wf-direct',
-    value: { name: '直接工作流', graph: agentGraph('target', 1, '直接节点') },
+    value: { name: '直接工作流', graph: agentGraph('target', '直接节点') },
   });
   const nested: Graph = {
-    nodes: [{ id: 'sub', type: 'subgraph', config: { graph: agentGraph('target', 1) } }],
+    nodes: [{ id: 'sub', type: 'subgraph', config: { graph: agentGraph('target') } }],
     edges: [],
   };
   service.projects.createWorkflow(info.id, {
@@ -493,9 +496,9 @@ test('角色引用查询与删除替换：拒绝被引用、替换为工程角�
     value: { name: '子图工作流', graph: nested },
   });
   const references = service.projects.agentReferences(info.id, 'target').references;
-  assert.deepEqual(references.map((row) => [row.workflowId, row.nodeId, row.version]).sort(), [
-    ['wf-direct', 'agent', 1],
-    ['wf-sub', 'agent', 1],
+  assert.deepEqual(references.map((row) => [row.workflowId, row.nodeId]).sort(), [
+    ['wf-direct', 'agent'],
+    ['wf-sub', 'agent'],
   ]);
 
   const blocked = failure(() => service.projects.removeAgent(info.id, 'target'));
@@ -540,7 +543,6 @@ test('角色引用查询与删除替换：拒绝被引用、替换为工程角�
   assert.equal(direct.version, 2);
   assert.deepEqual(direct.value.graph.nodes.find((node) => node.id === 'agent')!.config, {
     template: 'replacement',
-    version: 2,
   });
   assert.equal(direct.value.graph.nodes.find((node) => node.id === 'agent')!.label, '直接节点');
   const subgraph = service.projects.workflow(info.id, 'wf-sub');
@@ -548,7 +550,7 @@ test('角色引用查询与删除替换：拒绝被引用、替换为工程角�
   const inner = (
     subgraph.value.graph.nodes.find((node) => node.id === 'sub')!.config.graph as Graph
   ).nodes.find((node) => node.id === 'agent')!;
-  assert.deepEqual(inner.config, { template: 'replacement', version: 2 });
+  assert.deepEqual(inner.config, { template: 'replacement' });
   assert.deepEqual(
     service.projects
       .agentReferences(info.id, 'replacement')
@@ -574,7 +576,7 @@ test('角色引用查询与删除替换：拒绝被引用、替换为工程角�
   assert.match(failure(() => service.projects.agent(info.id, 'lone')).message, /RESOURCE_NOT_FOUND/);
 });
 
-test('删除角色替换为全局或内置角色时去掉固定版本', async (t) => {
+test('删除角色替换为全局或内置角色时节点引用不带版本', async (t) => {
   const { dir, createService } = setup(t);
   const service = createService();
   t.after(() => service.close());
@@ -589,7 +591,7 @@ test('删除角色替换为全局或内置角色时去掉固定版本', async (t
   });
   service.projects.createWorkflow(info.id, {
     id: 'wf-g',
-    value: { name: '全局替换流程', graph: agentGraph('target-g', 1) },
+    value: { name: '全局替换流程', graph: agentGraph('target-g') },
   });
   const removed = service.projects.removeAgent(info.id, 'target-g', { replacementId: 'reviewer' });
   assert.deepEqual(removed.workflows, [{ id: 'wf-g', version: 2 }]);
@@ -609,7 +611,7 @@ test('删除角色替换为全局或内置角色时去掉固定版本', async (t
   });
   service.projects.createWorkflow(info.id, {
     id: 'wf-g2',
-    value: { name: '自定义全局替换', graph: agentGraph('target-g2', 1) },
+    value: { name: '自定义全局替换', graph: agentGraph('target-g2') },
   });
   const removed2 = service.projects.removeAgent(info.id, 'target-g2', {
     replacementId: 'global-replacement',
@@ -659,19 +661,16 @@ test('模块库：内置模块、工程模块覆盖与引用位置', async (t) =
     workflowId: 'requirement-analysis',
     workflowName: '需求分析',
     nodeId: 'analysis',
-    version: 1,
   });
   assert.deepEqual(byId('design-spec').references[0], {
     workflowId: 'requirement-analysis',
     workflowName: '需求分析',
     nodeId: 'design',
-    version: 1,
   });
   assert.deepEqual(byId('task-execution').references[0], {
     workflowId: 'task-execution',
     workflowName: '任务编排与执行',
     nodeId: 'execute',
-    version: 1,
   });
   assert.deepEqual(byId('multi-agent-debate').references, []);
 
@@ -710,7 +709,7 @@ test('模块库：内置模块、工程模块覆盖与引用位置', async (t) =
         {
           name: '自定义流程',
           graph: {
-            nodes: [{ id: 'm', type: 'module', config: { name: 'custom', implementation: 1 } }],
+            nodes: [{ id: 'm', type: 'module', config: { name: 'custom' } }],
             edges: [],
           },
         },
@@ -740,7 +739,6 @@ test('模块库：内置模块、工程模块覆盖与引用位置', async (t) =
       workflowId: 'custom-flow',
       workflowName: '自定义流程',
       nodeId: 'm',
-      version: 1,
     },
   ]);
   assert.equal(
@@ -832,7 +830,7 @@ test('缺失角色可修复：缺失时仍可保存，复制角色后校验通�
   });
   const workflow = service.projects.createWorkflow(info.id, {
     id: 'wf',
-    value: { name: '引用流程', graph: agentGraph('temp', 1) },
+    value: { name: '引用流程', graph: agentGraph('temp') },
   });
   // Simulate a missing role (e.g. an older copy or a hard delete of the resource file).
   service.projects.deleteAgent(info.id, 'temp', 1);

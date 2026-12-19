@@ -53,7 +53,17 @@ export function handlers(c: Catalog, ext: Extensions = {}, rt?: Runtime) {
       node.config.execution !== undefined ||
       (node.type === 'module' &&
         node.config.projectModule !== true &&
-        ['task-prepare', 'task-collect', 'task-agent'].includes(String(node.config.name)))
+        [
+          'task-prepare',
+          'task-collect',
+          'task-agent',
+          'design-check',
+          'design-author',
+          'design-commit',
+          'plan-prepare',
+          'plan-author',
+          'plan-verify',
+        ].includes(String(node.config.name)))
     )
       throw Error('INTERNAL_STAGE');
     const base = baseHandler(node, rt);
@@ -63,12 +73,13 @@ export function handlers(c: Catalog, ext: Extensions = {}, rt?: Runtime) {
         version: 1,
         ports: (config) => agentPorts(definition(c, config)),
         validate(config) {
+          if (config.version !== undefined) throw Error('INVALID_VERSION');
           if (Boolean(config.template) === Boolean(config.definition)) throw Error('INVALID_AGENT_SOURCE');
           const d = definition(c, config);
           const model = modelFor(c, d);
           binding(d, model, toolRegistry);
           if (rt) {
-            rt.checkModel(model);
+            rt.checkModelForValidation(model);
             for (const name of d.tools ?? [])
               if (rt.policy(name) === 'deny') throw Error('TOOL_REVOKED ' + name);
           }
@@ -117,9 +128,9 @@ export function handlers(c: Catalog, ext: Extensions = {}, rt?: Runtime) {
         auto: true,
         ports: () => ports,
         validate(config) {
+          if (config.version !== undefined) throw Error('INVALID_VERSION');
           for (const key of Object.keys(config))
-            if (!['workflowId', 'version', 'constants'].includes(key))
-              throw Error('INVALID_CALL_FIELD ' + key);
+            if (!['workflowId', 'constants'].includes(key)) throw Error('INVALID_CALL_FIELD ' + key);
           if (typeof config.workflowId !== 'string' || !config.workflowId.trim())
             throw Error('INVALID_WORKFLOW');
           if (
@@ -165,11 +176,9 @@ export function handlers(c: Catalog, ext: Extensions = {}, rt?: Runtime) {
         execute: (ctx) => rt!.independent(ctx),
       };
     if (node.type === 'module') {
-      const projectModule = resolveProjectModule(
-        c,
-        node.config?.name,
-        node.config?.implementation,
-      );
+      if (node.config?.implementation !== undefined || node.config?.version !== undefined)
+        throw Error('INVALID_VERSION');
+      const projectModule = resolveProjectModule(c, node.config?.name);
       if (projectModule) {
         const graph = projectModule.graph;
         let ports: { inputs: Ports; outputs: Ports };
@@ -185,19 +194,12 @@ export function handlers(c: Catalog, ext: Extensions = {}, rt?: Runtime) {
           ports: () => ports,
           validate(config) {
             for (const key of Object.keys(config))
-              if (!['name', 'implementation', 'projectModule', 'constants'].includes(key))
+              if (!['name', 'projectModule', 'constants'].includes(key))
                 throw Error('INVALID_MODULE_FIELD ' + key);
             if (typeof config.name !== 'string' || config.name.trim() !== projectModule.id)
               throw Error('INVALID_MODULE_FIELD name');
             if (config.projectModule !== undefined && typeof config.projectModule !== 'boolean')
               throw Error('INVALID_MODULE_FIELD projectModule');
-            if (
-              config.implementation !== undefined &&
-              config.implementation !== projectModule.version
-            )
-              throw Error(
-                'VERSION_UNAVAILABLE ' + projectModule.id + '@' + String(config.implementation),
-              );
             if (
               config.constants !== undefined &&
               (!config.constants ||
@@ -224,7 +226,7 @@ export function handlers(c: Catalog, ext: Extensions = {}, rt?: Runtime) {
           handler.validate?.(config);
           const form = handler.form ?? {};
           for (const key of Object.keys(config))
-            if (!['name', 'implementation'].includes(key) && !Object.hasOwn(form, key))
+            if (!['name'].includes(key) && !Object.hasOwn(form, key))
               throw Error('INVALID_MODULE_FIELD ' + key);
           for (const [k, desc] of Object.entries(form)) {
             const field = desc as Values,
@@ -234,7 +236,7 @@ export function handlers(c: Catalog, ext: Extensions = {}, rt?: Runtime) {
               if (typeof template !== 'string' || !template) throw Error('INVALID_TEMPLATE ' + k);
               const role = definition(c, { template }),
                 model = modelFor(c, role);
-              rt?.checkModel(model);
+              rt?.checkModelForValidation(model);
               if (model.tools === false) throw Error('TOOLS_NOT_SUPPORTED ' + template);
               binding(role, model, toolRegistry);
             }

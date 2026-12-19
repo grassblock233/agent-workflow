@@ -46,36 +46,14 @@ export function modulePortsOf(value: unknown): { inputs: Ports; outputs: Ports }
 export function resolveProjectModule(
   catalog: Catalog,
   name: unknown,
-  version?: unknown,
 ): ProjectModuleTarget | undefined {
   if (typeof name !== 'string' || !name.trim()) return;
   const id = name.trim();
-  const valid = (catalog.projectModules ?? []).filter(
+  const found = (catalog.projectModules ?? []).find(
     (row) => row.id === id && !!moduleGraphOf(row.value),
   );
-  if (!valid.length) return;
-  if (version !== undefined) {
-    if (
-      !Number.isSafeInteger(version) ||
-      (version as number) < 1 ||
-      !valid.some((row) => row.version === version)
-    )
-      throw Error('VERSION_UNAVAILABLE ' + id + '@' + String(version));
-    const found = valid.find((row) => row.version === version)!;
-    return {
-      id,
-      version: found.version,
-      value: found.value,
-      graph: moduleGraphOf(found.value)!,
-    };
-  }
-  const latest = valid.reduce((best, row) => (row.version > best.version ? row : best));
-  return {
-    id,
-    version: latest.version,
-    value: latest.value,
-    graph: moduleGraphOf(latest.value)!,
-  };
+  if (!found) return;
+  return { id, version: found.version, value: found.value, graph: moduleGraphOf(found.value)! };
 }
 
 export function resolveProjectWorkflow(
@@ -102,22 +80,17 @@ export function moduleCallLabel(id: string, name?: unknown): string {
   return base === id ? '模块 ' + id : '模块 ' + base;
 }
 
-export type RecursionRoot = { id: string; name?: string; version?: number; graph: Graph };
+export type RecursionRoot = { id: string; name?: string; graph: Graph };
 
 /**
  * Detect call/module recursion before a workflow starts. Missing targets and versions are
  * reported with the same codes used by normal graph validation.
  */
 export function checkWorkflowRecursion(catalog: Catalog, root: RecursionRoot): void {
-  type Frame = {
-    key: string;
-    kind: 'workflow' | 'module';
-    id: string;
-    version?: number;
-    label: string;
-  };
-  const active: Frame[] = [{ key: '', kind: 'workflow', id: root.id, version: root.version, label: workflowCallLabel(root.id, root.name) }];
-  active[0].key = `workflow:${root.id}@${root.version ?? '*'}`;
+  type Frame = { key: string; kind: 'workflow' | 'module'; id: string; label: string };
+  const active: Frame[] = [
+    { key: `workflow:${root.id}`, kind: 'workflow', id: root.id, label: workflowCallLabel(root.id, root.name) },
+  ];
   const done = new Set<string>();
   const visit = (graph: Graph | undefined) => {
     if (!Array.isArray(graph?.nodes)) return;
@@ -132,49 +105,33 @@ export function checkWorkflowRecursion(catalog: Catalog, root: RecursionRoot): v
         enter({
           kind: 'workflow',
           id: target.id,
-          version: target.version,
           label: workflowCallLabel(target.id, target.value?.name),
           graph: target.value?.graph as Graph,
         });
         continue;
       }
       if (node.type === 'module') {
-        const target = resolveProjectModule(catalog, node.config?.name, node.config?.implementation);
+        if (node.config?.implementation !== undefined) throw Error('INVALID_VERSION');
+        const target = resolveProjectModule(catalog, node.config?.name);
         if (!target) continue;
         enter({
           kind: 'module',
           id: target.id,
-          version: target.version,
           label: moduleCallLabel(target.id, target.value?.name),
           graph: target.graph,
         });
       }
     }
   };
-  const enter = (next: {
-    kind: 'workflow' | 'module';
-    id: string;
-    version?: number;
-    label: string;
-    graph: Graph;
-  }) => {
-    const key = `${next.kind}:${next.id}@${next.version}`;
-    let at = active.findIndex((entry) => entry.key === key);
-    if (
-      at < 0 &&
-      root.version === undefined &&
-      next.kind === 'workflow' &&
-      next.id === root.id
-    )
-      at = active.findIndex(
-        (entry) => entry.kind === 'workflow' && entry.id === root.id && entry.version === undefined,
-      );
+  const enter = (next: { kind: 'workflow' | 'module'; id: string; label: string; graph: Graph }) => {
+    const key = `${next.kind}:${next.id}`;
+    const at = active.findIndex((entry) => entry.key === key);
     if (at >= 0) {
       const path = [...active.map((entry) => entry.label), next.label];
       throw Error('WORKFLOW_RECURSION ' + path.join(' -> '));
     }
     if (done.has(key)) return;
-    active.push({ key, kind: next.kind, id: next.id, version: next.version, label: next.label });
+    active.push({ key, kind: next.kind, id: next.id, label: next.label });
     visit(next.graph);
     active.pop();
     done.add(key);

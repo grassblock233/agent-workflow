@@ -45,14 +45,14 @@ Core 作为宿主从 `@weave/runtime/host` 读取运行内部状态与投影函�
 | 模块 | 职责 |
 | --- | --- |
 | [runtime.ts](src/runtime.ts) | 运行宿主与实例调用、工具绑定、成员与分派、记忆池、检查点回调、图编辑 |
-| [handlers.ts](src/handlers.ts) | 节点处理器注册与校验，复用工作流、Agent 与业务模块适配 |
+| [handlers.ts](src/handlers.ts) | 节点处理器注册与校验，复用工作流、Agent、工程模块与业务模块适配；内部设计与编排阶段不能作为公开节点导入 |
 | [base-nodes.ts](src/base-nodes.ts) | 输入、模板、分支、合并、循环与提问等基础节点 |
 | [agent-helpers.ts](src/agent-helpers.ts) | Agent 任务与附加输入拼装 |
-| [calls.ts](src/calls.ts) | 工程模块与工作流调用的解析、标签与递归检查 |
+| [calls.ts](src/calls.ts) | 工程模块与工作流调用按当前定义解析、标签与递归检查；不按旧实现版本解析 |
 | [tool-library.ts](src/tool-library.ts) | 工具目录、分组与提示词预览，业务工具定义来自 Workflow Modules 公开子路径 |
 | [graph-tools.ts](src/graph-tools.ts) | `read_graph` 与 `edit_graph` 工具实现 |
 | [memory/](src/memory/) | 记忆授权、提示词与读写工具；池状态随运行检查点保存 |
-| [projection.ts](src/projection.ts) | 将 Job 投影为公开帧、快照、摘要、轨迹与交付视图 |
+| [projection.ts](src/projection.ts) | 将 Job 投影为公开帧、快照、摘要、轨迹与交付视图；归档后使用冻结的公开轨迹、用量与能力摘要，并给出 `archive` 状态 |
 | [catalog.ts](src/catalog.ts) | `builtins`、`item` 与 `resolveModel` 单一实现，供 Runtime 与 Core 共用 |
 
 本包依赖 `contracts`、`workflow`、`workflow-modules`、`agent-node`、`tool` 及工具包、`system-prompt`、`llm-api`、`log`。节点处理器由 Core 传给 `createWorkflow`；Runtime 只注册与执行处理器，不持有调度队列或数据库事务。

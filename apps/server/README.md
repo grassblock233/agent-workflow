@@ -39,7 +39,7 @@
 | `stop(token, options?)` | 校验令牌后进入 `stopping`：停止接受新连接、等待已接收有限请求（默认最多 5 秒）、关闭长连接并只调用一次 `Service.close()`，最后进入 `stopped`；重复调用与令牌不匹配分别幂等返回或拒绝。 |
 | `stopState()` | 当前停止状态：`ready`、`preparing`、`stopping` 或 `stopped`。 |
 
-直接调用 `close()` 仍可用于 Web 入口与测试：它先冻结写入，再停止监听并共享同一次最终关闭；`stop` 与 `close` 不会重复执行收尾。事件流不参与有限请求排空，停止时随 `Service.close()` 结束。通知意图、退出摘要和冻结的 Core 语义见 [@weave/core](../../packages/core/README.md#退出摘要写入冻结与通知意图)，HTTP 门与只读例外见 [@weave/http](../../packages/http/README.md#使用本包)，桌面侧状态机见[后台任务与异常恢复决策](../../.agents/notes/implemented/architecture/2026-12-19-desktop-background-lifecycle.md)。
+直接调用 `close()` 仍可用于 Web 入口与测试：它先冻结写入，再停止监听并共享同一次最终关闭；`stop` 与 `close` 不会重复执行收尾。运行、能力库与终端事件流不参与有限请求排空，停止时随 `Service.close()` 结束；`Service.close()` 同时结束本进程持有的工程终端会话并释放工程锁。通知意图、退出摘要和冻结的 Core 语义见 [@weave/core](../../packages/core/README.md#退出摘要写入冻结与通知意图)，HTTP 门与只读例外见 [@weave/http](../../packages/http/README.md#使用本包)，桌面侧状态机见[后台任务与异常恢复决策](../../.agents/notes/implemented/architecture/2026-12-19-desktop-background-lifecycle.md)。
 
 验证覆盖见[工厂测试](tests/factory.test.ts)的状态机、冻结、只读例外、`resume`、幂等停止与事件流收尾，以及 [Core 退出摘要集成](../../tests/integration/quit-summary.test.ts)、[通知意图集成](../../tests/integration/notifications.test.ts)、[写入冻结集成](../../tests/integration/freeze.test.ts)与[Host 控制消息测试](../../apps/desktop/tests/host.test.ts)。
 
