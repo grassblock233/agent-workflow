@@ -1371,39 +1371,47 @@
 }
 .studio-menu.project-menu {
   top: auto;
-  bottom: calc(100% - 2px);
-  left: var(--side-inset);
-  width: min(max(100% - 16px, 252px), 90vw);
+  bottom: calc(100% - 4px);
+  inset-inline: var(--side-inset);
+  width: auto;
   max-height: calc(100dvh - 90px);
-  padding: 7px;
+  gap: 0;
+  padding: 4px;
+  border-radius: 15px;
+  box-shadow: 0 6px 20px -6px rgb(7 16 25 / 22%);
+}
+.studio-sidebar[data-collapsed='true'] .project-menu {
+  width: min(212px, 90vw);
 }
 .project-menu-info {
   display: grid;
-  gap: 3px;
-  padding: 7px 9px 10px;
-  margin-bottom: 4px;
+  gap: 1px;
+  padding: 5px 0 7px;
+  margin: 0 7px 4px;
   border-bottom: 1px solid var(--line);
+  line-height: 1.35;
   overflow-wrap: anywhere;
   user-select: text;
 }
 .project-menu-info strong {
-  font-size: 14px;
-  font-weight: 600;
+  font-size: 13px;
+  font-weight: 550;
 }
 .project-menu-info span {
-  font-size: 12px;
+  font-size: 11.5px;
   color: var(--muted);
-  max-height: 6em;
+  max-height: 4.05em;
   overflow: auto;
 }
 .project-menu hr {
-  margin: 4px 0;
+  margin: 4px 7px;
   border: 0;
   border-top: 1px solid var(--line);
 }
 .project-menu .studio-menu-item {
-  min-height: 36px;
-  font-size: 13.5px;
+  min-height: 29px;
+  padding: 4px 7px;
+  font-size: 13px;
   gap: 10px;
 }
 .proj-dialog.appearance-dialog {
