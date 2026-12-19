@@ -8,7 +8,7 @@ Status: implemented
 
 ## Decision
 
-按职责拆成五个包：[@weave/skill](../../../../packages/skill/README.md) 合并来源与候选、解析元数据，不访问文件系统；[@weave/skill-filesystem](../../../../packages/skill-filesystem/README.md) 负责受限目录扫描、安全 YAML、确定性快照、监听和受管写入；[@weave/tool-skill](../../../../packages/tool-skill/README.md) 把实例已绑定的固定技能暴露为加载与资源读取工具；[@weave/mcp-client](../../../../packages/mcp-client/README.md) 封装官方 SDK 的双传输、分页发现、结果转换和错误分类；[@weave/mcp-manager](../../../../packages/mcp-manager/README.md) 管理版本化配置、凭据引用、连接用途、重连和清理阻塞。依赖方向保持从通用工具到具体适配器，包索引见[包说明](../../../../packages/README.md)。
+按职责拆成五个包：[@weave/skill](../../../../packages/skill/README.md) 合并来源与候选、解析元数据，不访问文件系统；[@weave/skill-filesystem](../../../../packages/skill-filesystem/README.md) 负责受限目录扫描、安全 YAML、确定性快照、监听和受管写入；[@weave/tool-skill](../../../../packages/tool-skill/README.md) 把实例已绑定的固定技能暴露为加载与资源读取工具；[@weave/mcp-client](../../../../packages/mcp-client/README.md) 封装官方 SDK 的双传输、分页发现、结果转换和错误分类；[@weave/mcp-manager](../../../../packages/mcp-manager/README.md) 管理当前配置、凭据引用、连接用途、重连和清理阻塞。依赖方向保持从通用工具到具体适配器，包索引见[包说明](../../../../packages/README.md)。
 
 [Core 能力适配器](../../../../packages/core/src/capabilities.ts) 装配注册表、文件提供方、管理器和凭据解析，向 [Runtime](../../../../packages/runtime/src/capabilities.ts) 注入窄的 `CapabilityHost`（`prepare`、`tools`、`visible`、`policy`、`release`）。角色定义只保存来源键、模式、工具选择和必需性；本机服务配置与凭据留在本机状态，工程工作区保存技能禁用、服务别名绑定、工具授权和只读例外。连接、取消信号和活动租约不序列化。
 
@@ -22,7 +22,7 @@ Status: implemented
 - 把所有远端工具始终放入角色工具列表：实现最接近静态工具，但目录和未授权工具会进入首轮上下文与模型可见范围；改为按步骤可见并在加载或直接模式下绑定。
 - 让 Runtime 直接依赖 Core、SQLite 或文件系统：会破坏现有依赖方向和宿主复用；改为 Core 注入窄接口，Runtime 只管理实例状态与调度。
 - 恢复批次时重新计算可见工具：服务升级或加载状态变化会让同一工具调用换定义；改为持久化 `Step.toolNames` 并沿用它。
-- 在上下文中长期缓存技能正文：正文会绕过固定版本和压缩规则；改为实例状态保存固定快照，正文按模式交付或通过加载工具读取。
+- 在上下文中长期缓存技能正文：正文会绕过运行快照和压缩规则；改为实例状态保存固定快照，正文按模式交付或通过加载工具读取。
 
 ## Consequences
 

@@ -1,4 +1,4 @@
-# Agent Note: 运行时以整图校验原子编辑子图并另存模块
+# Agent Note: 运行时以整图校验原子编辑子图
 
 Status: implemented
 
@@ -16,8 +16,8 @@ Status: implemented
 - 每次成功编辑记录 `GraphEditRecord`：时间、编辑者角色名、执行编辑的节点槽 ID、可选原因、前后节点/边数量，以及新增/修改/删除节点的摘要与前后配置、增删的完整边。记录追加到 `frame.edits`，`PublicFrame.edits` 与运行交付都包含它，轨迹追加 `graph.edit` 事件。
 - [Runtime](../../../../packages/runtime/src/runtime.ts)只在 Agent 声明 `graphEdit` 且本调用没有被显式关闭图工具时绑定 `read_graph` 与 `edit_graph`。绑定前由宿主做能力检查：新增或修改 `module`、`call`、`subgraph` 节点被拒绝；新增或修改 `tool`/`agent` 节点涉及写入与 Shell 工具时，工具必须是编辑者自身已具备的；`agent` 节点配置不得新授予 `agentManage` 或 `graphEdit`；端点节点禁止增删改。检查失败以 `ENDPOINT_NODE_FORBIDDEN`、`NODE_EDIT_FORBIDDEN` 或 `CAPABILITY_ESCALATION` 返回，校验失败从错误信息提取 `CYCLE`、`INVALID_PORT` 等代码并保留完整消息。
 - `read_graph` 返回当前子图的图、可编辑节点与正在执行的节点。`edit_graph` 的工具参数是上述操作批次，失败时返回错误码与消息，模型可修正后重试。
-- 另存模块：`POST /projects/:id/runs/:runId/save-module`，请求体 `{name, description?, nodeInvocationId?}`；`nodeInvocationId` 定位运行中带 `child` 子帧的节点槽并保存该子帧当前图，省略时保存根图。保存复用工程模块创建（新模块必须有恰好一个入口和至少一个出口、整图通过 draft 校验），只新增模块资源，不修改原工作流或模板。响应为新建的 `Resource<ProjectModule>`。
-- 客户端运行详情展示根图与带子帧的节点槽、图变更历史，并为每帧提供“另存为模块”表单；另存成功后刷新工程模块库。
+- 另存模块：`POST /projects/:id/runs/:runId/save-module` 只对本机未结束运行生效，请求体 `{name, description?, nodeInvocationId?}`；`nodeInvocationId` 定位运行中带 `child` 子帧的节点槽并保存该子帧当前图，省略时保存根图。保存复用工程模块创建（新模块必须有恰好一个入口和至少一个出口、整图通过 draft 校验），只新增当前模块资源，不修改原工作流或模板；终态运行与工程镜像返回 `RUN_TERMINAL`。响应为新建的 `Resource<ProjectModule>`。
+- 客户端画布通过面包屑、帧选择与侧卡展示根图、带子帧的节点槽与图变更历史；不再提供运行详情页或逐帧“另存为模块”表单，历史快照只读。当前统一画布与终态只读见[统一画布和运行时隔离](../architecture/2026-12-19-unified-workbench.md)。
 
 ## Alternatives considered
 
@@ -28,8 +28,8 @@ Status: implemented
 
 ## Consequences
 
-运行时图编辑只能追加或修改未执行节点及其入边；不能增删改入口、出口、用户输入、文件、目录节点，不能增改模块、工作流调用和内联子图节点，也不能删除已完成或运行中的节点。已跳过节点可被移除但不会被重新激活；已完成节点不会因为新连线重跑。反馈边只能在目标节点未执行时增删。图编辑需要 Agent 自身具备对应的写入、Shell 或管理工具；只读 Agent 可以追加只读节点与普通文本/结果节点，但不能借编辑授予自己或后继节点写入、Shell、管理能力。没有 `agentManage` 的 Agent 即使调用 `edit_graph` 也只会得到 `TOOL_UNAVAILABLE`。每次编辑整批成功或整批失败，没有部分生效。另存模块依赖保存帧具备单个入口和至少一个出口，运行时编辑不允许增删端点，因此执行子图在进入运行前就应满足该结构；保存只追加新模块版本，不更新任何工作流引用。
+运行时图编辑只能追加或修改未执行节点及其入边；不能增删改入口、出口、用户输入、文件、目录节点，不能增改模块、工作流调用和内联子图节点，也不能删除已完成或运行中的节点。已跳过节点可被移除但不会被重新激活；已完成节点不会因为新连线重跑。反馈边只能在目标节点未执行时增删。图编辑需要 Agent 自身具备对应的写入、Shell 或管理工具；只读 Agent 可以追加只读节点与普通文本/结果节点，但不能借编辑授予自己或后继节点写入、Shell、管理能力。没有 `agentManage` 的 Agent 即使调用 `edit_graph` 也只会得到 `TOOL_UNAVAILABLE`。每次编辑整批成功或整批失败，没有部分生效。另存模块依赖保存帧具备单个入口和至少一个出口，运行时编辑不允许增删端点，因此执行子图在进入运行前就应满足该结构；保存只新增当前模块，不更新任何工作流引用或历史版本。
 
 ## Testing
 
-[动态执行集成测试](../../../../tests/integration/agent-execution.test.ts)覆盖：图编辑 Agent 追加模板与结果节点后新节点实际执行、已完成节点不重放；形成环、追加模块节点、追加写入 Agent 三种非法编辑整次失败并保留原图；运行子图另存为模块后原工作流不变、模块出现在模块库并可被新工作流独立调用运行。客户端[运行详情测试](../../../../packages/client/tests/run.test.ts)与[审批渲染测试](../../../../packages/client/tests/approval.test.ts)覆盖子帧收集、变更摘要、另存请求与执行预览渲染。
+[动态执行集成测试](../../../../tests/integration/agent-execution.test.ts)覆盖：图编辑 Agent 追加模板与结果节点后新节点实际执行、已完成节点不重放；形成环、追加模块节点、追加写入 Agent 三种非法编辑整次失败并保留原图；在途运行子图另存为模块后原工作流不变、模块出现在模块库并可被新工作流独立调用运行，终态运行拒绝另存。客户端[运行测试](../../../../packages/client/tests/run.test.ts)、[运行界面测试](../../../../packages/client/tests/runView.test.ts)与[审批渲染测试](../../../../packages/client/tests/approval.test.ts)覆盖子帧收集、变更摘要与执行预览渲染；[工作台契约测试](../../../../tests/integration/workbench-contract.test.ts)覆盖终态只读与拒绝保存模块。

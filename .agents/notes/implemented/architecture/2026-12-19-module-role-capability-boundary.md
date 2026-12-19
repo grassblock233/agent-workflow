@@ -17,7 +17,7 @@ Status: implemented
 - 任务编排：编排器使用 `readonlyRole`；见[任务编排](../../../../packages/workflow-modules/docs/task-planning.md)。
 - 任务执行：独立审查者改用 `restrictedRole`，仅保留 `read_file`、`grep`、`glob`、`shell`、`ask_user` 与模块审查工具，不继承能力绑定；执行者和汇总者按普通角色解析，仍按角色绑定加载能力。见[任务执行](../../../../packages/workflow-modules/docs/task-execution.md)。
 
-需要技能或 MCP 工具的审查角色应使用画布上的普通 Agent 节点（或普通角色调用），而不是绑定在模块内部受约束角色上。工作台角色说明同步标注这一点，见[工作台指南](../../../../docs/guides/workbench.md#62-agent-节点库)。能力授权与恢复的其余规则不变，见[能力授权与恢复](2026-12-19-capability-authorization-and-recovery.md)；模块输入裁剪见[按角色裁剪业务输入](2026-12-19-role-context-and-read-only-spec.md)。
+需要技能或 MCP 工具的审查角色应使用画布上的普通 Agent 节点（或普通角色调用），而不是绑定在模块内部受约束角色上。工作台角色说明同步标注这一点，见[工作台指南](../../../../docs/guides/workbench.md#52-agent-节点库)。能力授权与恢复的其余规则不变，见[能力授权与恢复](2026-12-19-capability-authorization-and-recovery.md)；模块输入裁剪见[按角色裁剪业务输入](2026-12-19-role-context-and-read-only-spec.md)。
 
 ## Alternatives considered
 

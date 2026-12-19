@@ -10,7 +10,7 @@ Status: implemented
 
 新增只含类型的私有 workspace `@weave/contracts`，作为客户端、Core 与拆出包共用的公开数据结构来源。
 
-- `resources.ts` 定义资源、工作区、供应商、模型与节点类型；`project-model.ts` 定义工程引用、模板摘要、模块和缺失依赖；`catalog.ts` 组合运行目录；`runs.ts` 定义运行摘要、快照、轨迹、重跑预览、公开记忆视图与审批类型；`projects.ts` 定义工程信息、工程表单与资源库命令；`tools.ts` 定义工具目录、提示词预览及其请求；`delivery.ts` 定义仓库与受审文件。
+- `resources.ts` 定义资源、工作区、供应商、模型与节点类型；`project-model.ts` 定义工程引用、不带版本的模板摘要、模块和缺失依赖；`catalog.ts` 组合运行目录；`runs.ts` 定义运行摘要、公开快照、轨迹、归档状态、公开记忆视图与审批类型；`projects.ts` 定义工程信息、工程表单与当前资源库命令；`tools.ts` 定义工具目录、提示词预览及其请求；`delivery.ts` 定义仓库与受审文件。
 - `tools.ts` 显式声明 `ToolLibrary` 与 `PromptPreview`，实现按公开返回类型编译，兼容入口与 Contracts 之间保留双向可赋值检查；`MemoryEntry` 按公开字段定义，记忆池实现引用同一类型。`ToolLibrary`、`PromptPreview` 不再使用 `ReturnType` 推导。
 - `index.ts` 只做类型导出，并转发 `@weave/workflow`、`@weave/agent-node`、`@weave/tool`、`@weave/llm-api` 的既有公开类型。包内文件直接从定义文件导入，不绕回总入口。
 - `@weave/core/public` 转发 Contracts 的全部类型，并单独保留 `PROJECT_FORMAT`、`RESOURCE_FORMAT`、`RUN_FORMAT`、`LOCAL_FORMAT` 四个值导出；`@weave/core` 根入口保留原有工程类型与常量导出。兼容入口只转发，不重复定义。
@@ -27,6 +27,8 @@ Status: implemented
 ## Consequences
 
 客户端与服务端实现共享同一组公开字段，拆出包可以直接声明对 Contracts 的依赖而不引用 Core。Contracts 是纯类型包，运行时模块为空，不持有状态，也不参与事务、校验或序列化。
+
+资源类型中的 `version` 只表示当前正文的内部并发校验值；公共类型不包含历史版本列表、固定资源版本、模板升级或局部重跑类型。终端会话与 Git 清单类型由 `@weave/terminal`、Core 与客户端请求层各自维护，不进入运行快照契约。
 
 Core 的 `public.ts`、`project-types.ts` 与根入口同时作为兼容转发；修改公开类型时需确认兼容入口仍然导出，直到调用方全部迁移。项目格式常量已由 [@weave/projects](../../../../packages/projects/README.md) 定义，Core 入口继续转发四个值。新增与删除类型会改变客户端、HTTP 和服务端的共同构造面，需要同步检查属性测试与快照。包边界测试以源码解析结果为准，移动文件或改变入口时先更新包清单与 `exports`。
 
