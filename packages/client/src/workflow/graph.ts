@@ -1,5 +1,5 @@
 import type { Graph, Node, Edge, Workflow, Shape, Ports, Values } from '@weave/contracts';
-import { portTypes, source, target, executionEdges, memoryAccess, validateMemoryEdge, type MemoryEdge } from '@weave/workflow/graph';
+import { hasTextPorts, prepareTextGraph, textParameters, type TextGraph, portTypes, source, target, executionEdges, memoryAccess, validateMemoryEdge, type MemoryEdge } from '@weave/workflow/graph';
 import type { NodeCatalog } from '../api/index';
 import { agentPortsFromConfig, resolveAgentDefinition } from '../library/agentLogic';
 import {
@@ -39,8 +39,17 @@ export function layerLayout(layout: Workflow['layout'], path: string[]) {
       .map(([id, pos]) => [id.slice(prefix.length), pos]),
   );
 }
-export const from = source;
-export const to = target;
+export const from = (e: Edge) => Array.isArray(e.from) ? e.from[0] : source(e);
+export const to = (e: Edge) => Array.isArray(e.to) ? e.to[0] : target(e);
+export const binaryNode = (n: Node) => n.config.mode === 'judge' || (n.type === 'condition' && (Array.isArray(n.config.inputs) || n.config.binary === true));
+export function textBranch(e: Edge) {
+  return e.kind === 'control' ? (e as {branch?:string}).branch : e.kind === 'feedback' && Array.isArray(e.from) ? e.from[1] : undefined;
+}
+export function validateTextLinks(g: Graph, types: NodeCatalog) {
+  const tools = new Map(types.nodes.filter(t => t.type === 'tool' && t.form).map(t => [t.name, textParameters(t.name, t.form!)]));
+  const workflows = new Map(types.projectWorkflows?.map(w => [w.id, w.value.graph as TextGraph]));
+  prepareTextGraph(g as TextGraph, { tools, workflows }, 'draft');
+}
 export const memoryHandle = '$memory';
 export const memoryHandleFor = (access: string) => memoryHandle + ':' + access;
 export const memoryAccessLabel = { read: '只读', write: '只写', readwrite: '读写' };
@@ -52,6 +61,8 @@ export function nextMemoryName(nodes: readonly Node[]) {
 }
 export function ports(n: Node, types: NodeCatalog): Shape {
   const config = n.config;
+  if (binaryNode(n)) return {inputs: portTypes(config.inputs), outputs:{yes:'String?',no:'String?'}};
+  if (n.type === 'merge' && (Array.isArray(config.inputs) || config.textJoin)) return {inputs:portTypes(config.inputs),outputs:{text:'String'}};
   if (n.type === 'module' && config.kind === 'composite') return safeGraphEndpoints(config.graph as Graph);
   if (n.type === 'tool' && config.params) {
     const inputs: Ports = {};
@@ -194,6 +205,10 @@ export function reconnectEdge(
   return next;
 }
 export function checkEdge(g: Graph, e: Edge, types: NodeCatalog) {
+  if (hasTextPorts(g)) {
+    validateTextLinks({...g,edges:[...g.edges, {...e, id:(e as {id?:string}).id ?? crypto.randomUUID()}]}, types);
+    return;
+  }
   if (e.kind === 'memory') return validateMemoryEdge(g, e);
   const a = g.nodes.find((n) => n.id === from(e)),
     b = g.nodes.find((n) => n.id === to(e));
@@ -350,12 +365,12 @@ export function pasteNodes(draft: Workflow, path: string[], selection: Selection
   }
   for (const e of graph.edges) {
     if (e.id) e.id = crypto.randomUUID();
-    if (e.kind === 'data' || e.kind === 'memory') {
+    if (Array.isArray(e.from) && Array.isArray(e.to)) {
       e.from[0] = ids.get(e.from[0])!;
       e.to[0] = ids.get(e.to[0])!;
     } else {
-      e.from = ids.get(e.from)!;
-      e.to = ids.get(e.to)!;
+      e.from = ids.get(from(e))!;
+      e.to = ids.get(to(e))!;
     }
   }
   current.nodes.push(...graph.nodes);

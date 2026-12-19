@@ -378,3 +378,25 @@ export function prepareTextGraph(
   );
   return result;
 }
+
+export function textParameters(name: string, schema: Record<string, unknown>) {
+  const parameters: Record<string, TextParameter> = {};
+  for (const [key, value] of Object.entries(
+    schema.properties as Record<string, { type: string; minLength?: number }>,
+  )) {
+    parameters[key] = {
+      type:
+        value.type === 'integer'
+          ? 'number'
+          : value.type === 'string' || value.type === 'boolean' || value.type === 'number'
+            ? value.type
+            : 'json',
+      optional: !((schema.required ?? []) as string[]).includes(key),
+      accepts: (v) =>
+        !(key === 'background' && name === 'shell' && v === true) &&
+        (value.type !== 'integer' || Number.isInteger(v)) &&
+        (typeof v !== 'string' || v.length >= (value.minLength ?? 0)),
+    };
+  }
+  return parameters;
+}

@@ -1,13 +1,15 @@
 import { useState } from 'react';
 import type { TextPort } from '@weave/workflow/graph';
-import type { Values } from '@weave/contracts';
+import type { Catalog, Values } from '@weave/contracts';
 
 export function PortFields({
   list,
+  merge,
   change,
   remove,
 }: {
   list: TextPort[];
+  merge?: boolean;
   change: (list: TextPort[]) => void;
   remove?: (id: string, target?: string) => void;
 }) {
@@ -37,27 +39,31 @@ export function PortFields({
               说明
               <input value={p.description ?? ''} onChange={(e) => patch({ description: e.target.value })} />
             </label>
-            <label className="choice">
-              <input
-                type="checkbox"
-                checked={p.required !== false}
-                onChange={(e) => patch({ required: e.target.checked })}
-              />
-              必填
-            </label>
-            <label className="choice">
-              <input
-                type="checkbox"
-                checked={p.default !== undefined}
-                onChange={(e) => patch({ default: e.target.checked ? '' : undefined })}
-              />
-              设置默认值
-            </label>
-            {p.default !== undefined && (
-              <label>
-                默认正文
-                <textarea value={p.default} onChange={(e) => patch({ default: e.target.value })} />
-              </label>
+            {!merge && (
+              <>
+                <label className="choice">
+                  <input
+                    type="checkbox"
+                    checked={p.required !== false}
+                    onChange={(e) => patch({ required: e.target.checked })}
+                  />
+                  必填
+                </label>
+                <label className="choice">
+                  <input
+                    type="checkbox"
+                    checked={p.default !== undefined}
+                    onChange={(e) => patch({ default: e.target.checked ? '' : undefined })}
+                  />
+                  设置默认值
+                </label>
+                {p.default !== undefined && (
+                  <label>
+                    默认正文
+                    <textarea value={p.default} onChange={(e) => patch({ default: e.target.value })} />
+                  </label>
+                )}
+              </>
             )}
             <div className="row">
               <button type="button" disabled={!i} onClick={() => move(i - 1)}>
@@ -180,5 +186,125 @@ export function ToolFields({
         );
       })}
     </>
+  );
+}
+
+export function DecisionFields({
+  config,
+  models,
+  patch,
+}: {
+  config: Values;
+  models: Catalog['models'];
+  patch: (value: Values) => void;
+}) {
+  const inputs = config.inputs as TextPort[];
+  const choices = inputs.map((p) => (
+    <option key={p.id} value={p.id}>
+      {p.label}
+    </option>
+  ));
+  const predicate = config.predicate as Values;
+  const compare = (op: string) => ['contains', 'eq', 'ne'].includes(op);
+  return (
+    <fieldset>
+      <legend>二元判断</legend>
+      {config.mode === 'judge' ? (
+        <>
+          <label>
+            判断问题
+            <textarea value={String(config.question)} onChange={(e) => patch({ question: e.target.value })} />
+          </label>
+          <label>
+            模型
+            <select
+              value={String(config.model ?? '')}
+              onChange={(e) => patch({ model: e.target.value || undefined })}
+            >
+              <option value="">默认模型</option>
+              {models.map((m) => (
+                <option key={m.id} value={m.id}>
+                  {m.value.name}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label>
+            格式重试次数
+            <select
+              value={Number(config.retries ?? 1)}
+              onChange={(e) => patch({ retries: Number(e.target.value) })}
+            >
+              {[0, 1, 2, 3].map((n) => (
+                <option key={n}>{n}</option>
+              ))}
+            </select>
+          </label>
+          <small>仅使用本次输入，无工具和历史。无法判断时请求人工裁决。</small>
+        </>
+      ) : (
+        <>
+          <label>
+            判断输入
+            <select
+              value={String(predicate.input)}
+              onChange={(e) => patch({ predicate: { ...predicate, input: e.target.value } })}
+            >
+              {choices}
+            </select>
+          </label>
+          <label>
+            比较方式
+            <select
+              value={String(predicate.op)}
+              onChange={(e) => {
+                const op = e.target.value;
+                patch({
+                  predicate: {
+                    input: predicate.input,
+                    op,
+                    ...(compare(op) ? { value: predicate.value ?? '' } : {}),
+                  },
+                });
+              }}
+            >
+              {Object.entries({
+                exists: '已提供',
+                empty: '为空',
+                nonempty: '非空',
+                eq: '等于',
+                ne: '不等于',
+                contains: '包含',
+              }).map(([k, v]) => (
+                <option key={k} value={k}>
+                  {v}
+                </option>
+              ))}
+            </select>
+          </label>
+          {compare(String(predicate.op)) && (
+            <label>
+              比较正文
+              <textarea
+                value={String(predicate.value ?? '')}
+                onChange={(e) => patch({ predicate: { ...predicate, value: e.target.value } })}
+              />
+            </label>
+          )}
+        </>
+      )}
+      <label>
+        透传来源
+        <select
+          value={String(config.passThrough ?? (inputs.length === 1 ? inputs[0].id : ''))}
+          onChange={(e) => patch({ passThrough: e.target.value })}
+        >
+          <option value="" disabled>
+            选择输入
+          </option>
+          {choices}
+        </select>
+      </label>
+    </fieldset>
   );
 }

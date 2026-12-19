@@ -16,6 +16,7 @@ import NodeStatusBadge from './NodeStatusBadge';
 import type { NodeOverlay } from './nodeStatus';
 
 export type Card = {
+  judge?: boolean;
   id: string;
   round?: number;
   reason?: string;
@@ -229,7 +230,7 @@ export function PortCard({ data }: NodeProps) {
           >
             复制
           </button>
-          {kind !== 'memory' && (
+          {kind !== 'memory' && actions.toggleDisabled && (
             <button
               type="button"
               title={disabled ? '启用节点' : '禁用后跳过执行'}
@@ -278,7 +279,7 @@ export function PortCard({ data }: NodeProps) {
         {handles(shape.inputs, true)}
         {handles(shape.outputs, false)}
       </div>
-      {kind === 'agent' && (
+      {kind === 'agent' && !(data as Card).judge && (
         <div className="port">
           <Handle type="target" position={Position.Left} id={memoryHandle} className="data-port" />
           <small>记忆</small>

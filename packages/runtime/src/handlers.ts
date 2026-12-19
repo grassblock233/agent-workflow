@@ -10,7 +10,7 @@ import {
   prepareTextGraph,
   hasTextPorts,
   type TextGraph,
-  type TextParameter,
+  textParameters,
   type Handler,
   type Kind,
   type Node,
@@ -47,25 +47,7 @@ function standaloneParameters(name: string) {
   const tool = toolRegistry.get(name);
   if (!tool || name === 'shell_stop') throw Error('UNKNOWN_INDEPENDENT_TOOL ' + name);
   const schema = tool.definition.parameters;
-  const parameters: Record<string, TextParameter> = {};
-  for (const [key, value] of Object.entries(
-    schema.properties as Record<string, { type: string; minLength?: number }>,
-  )) {
-    parameters[key] = {
-      type:
-        value.type === 'integer'
-          ? 'number'
-          : value.type === 'string' || value.type === 'boolean' || value.type === 'number'
-            ? value.type
-            : 'json',
-      optional: !(schema.required as string[]).includes(key),
-      accepts: (v) =>
-        !(key === 'background' && name === 'shell' && v === true) &&
-        (value.type !== 'integer' || Number.isInteger(v)) &&
-        (typeof v !== 'string' || v.length >= (value.minLength ?? 0)),
-    };
-  }
-  return parameters;
+  return textParameters(name, schema);
 }
 const tools = new Map(
   builtins.filter((name) => name !== 'shell_stop').map((name) => [name, standaloneParameters(name)]),

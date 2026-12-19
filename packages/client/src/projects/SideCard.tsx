@@ -101,12 +101,14 @@ const nodeGroups: Record<Kind, string> = {
   confirm: '人工交互',
 };
 
-function groupNodes(nodes: NodeCatalog['nodes'], query: string) {
+function groupNodes(nodes: NodeCatalog['nodes'], query: string, text?: NodeCatalog) {
   const groups = new Map<string, { index: number; title: string; type: Kind }[]>();
   for (const label of Object.values(nodeGroups)) groups.set(label, []);
   nodes.forEach((node, index) => {
     const label = nodeGroups[node.type] ?? '其他';
-    const title = titleFor(node);
+    if (text && !['start','end','agent','condition','merge','wait','call','template','input','concat','tool'].includes(node.type) &&
+      !(node.type==='module' && text.projectModules?.some(m=>m.id===node.name && m.value.graph && hasTextPorts(m.value.graph)))) return;
+    const title = text && node.type==='agent'?'判断 Agent':text && node.type==='condition'?'条件判断':titleFor(node);
     if (![label, title, node.name, node.type].some((value) => value.toLowerCase().includes(query))) {
       return;
     }
@@ -135,7 +137,7 @@ function NodesTab({
 }) {
   const [query, setQuery] = useState('');
   const search = query.trim().toLowerCase();
-  const groups = useMemo(() => groupNodes(types?.nodes ?? [], search), [types?.nodes, search]);
+  const groups = useMemo(() => groupNodes(types?.nodes ?? [], search, state && hasTextPorts(state.graph) ? types : undefined), [types, state?.graph, search]);
   if (snapshot)
     return (
       <div className="studio-empty">
@@ -294,7 +296,8 @@ function PropertiesTab({
               复制节点
             </button>
             {hasTextPorts(state.graph) && (
-              <button type="button" disabled={state.busy} onClick={actions.wrapSelected}>封装为组合模块</button>
+              <><button type="button" disabled={state.busy} onClick={actions.addLink}>添加连线</button>
+              <button type="button" disabled={state.busy} onClick={actions.wrapSelected}>封装为组合模块</button></>
             )}
             {state.selection.length === 1 && state.node.config.kind === 'composite' && (
               <button type="button" disabled={state.busy} onClick={actions.saveInstance}>另存到模块库</button>

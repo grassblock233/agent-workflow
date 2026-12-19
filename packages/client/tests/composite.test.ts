@@ -77,3 +77,66 @@ test('C02 删除端口同时预览父子连线，可改接到空闲端口且不�
   assert.equal(deleted.effects.length, 3);
   assert.throws(() => prepareTextGraph(deleted.draft.graph as TextGraph), /MISSING_REQUIRED_INPUT/);
 });
+
+test('D04 回边在编辑器与运行定义中共用校验，复制、改接与删除保留作用域', async () => {
+  const { checkEdge, checkReplacement, from, to, removeNodes } = await import('../src/workflow/graph');
+  const definition: TextGraph = {
+    nodes: [
+      {
+        id: 'a',
+        type: 'concat',
+        config: {
+          inputs: [
+            { id: 'review', label: '审查', required: false },
+            { id: 'other', label: '建议', required: false },
+            { id: 'fixed', label: '原文' },
+          ],
+        },
+      },
+      {
+        id: 'b',
+        type: 'agent',
+        config: { mode: 'judge', question: '通过？', inputs: [{ id: 'doc', label: '文档' }] },
+      },
+      { id: 'c', type: 'end', config: { inputs: [{ id: 'out', label: '结果' }] } },
+    ],
+    edges: [
+      { kind: 'data', id: 'forward', from: ['a', 'text'], to: ['b', 'doc'] },
+      { kind: 'data', id: 'exit', from: ['b', 'yes'], to: ['c', 'out'] },
+    ],
+  };
+  const draft: Workflow = { name: '回路', graph: definition as Workflow['graph'] };
+  const feedback = {
+    kind: 'feedback',
+    id: 'back',
+    from: ['b', 'no'],
+    to: ['a', 'review'],
+    limit: 0,
+  } as unknown as Workflow['graph']['edges'][number];
+  const graph = draft.graph;
+  checkEdge(graph, feedback, types);
+  assert.throws(
+    () => checkEdge(graph, { kind: 'data', from: ['b', 'no'], to: ['a', 'review'] }, types),
+    /CYCLE/,
+  );
+  assert.throws(
+    () => checkEdge(graph, { ...feedback, to: ['a', 'fixed'] } as typeof feedback, types),
+    /FEEDBACK_INPUT/,
+  );
+  graph.edges.push(feedback);
+  assert.throws(
+    () => checkEdge(graph, { ...feedback, id: 'again' } as typeof feedback, types),
+    /INVALID_FEEDBACK/,
+  );
+  checkReplacement(graph, 2, { ...feedback, limit: 1 } as typeof feedback, types);
+  const remapped = removePort(draft, [], 'a', 'review', 'other');
+  assert.deepEqual(remapped.draft.graph.edges[2].to, ['a', 'other']);
+  const selection = copyNodes(draft, [], ['a', 'b'], { a: { x: 0, y: 0 }, b: { x: 1, y: 1 } });
+  const [a, b] = pasteNodes(draft, [], selection, 16);
+  const pasted = graph.edges.at(-1)!;
+  assert.equal(from(pasted), b);
+  assert.equal(to(pasted), a);
+  assert.notEqual(pasted.id, feedback.id);
+  removeNodes(draft, [], [a, b]);
+  assert.equal(graph.edges.length, 3);
+});

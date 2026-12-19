@@ -2,7 +2,7 @@ import type { Catalog, Edge, Node, Values } from '@weave/contracts';
 import type { NodeCatalog } from '../api/index';
 import { isResourcePortType, resolveAgentDefinition } from '../library/agentLogic';
 import { JsonField } from '../primitives/JsonField';
-import { PortFields, ToolFields } from './TextFields';
+import { DecisionFields, PortFields, ToolFields } from './TextFields';
 import { from, ports, to } from './graph';
 import {
   resolveCallTarget,
@@ -81,7 +81,7 @@ export function Properties({
       <small>{n.id}</small>
       {n.type === 'module' && c.kind === 'composite' && <button type="button" onClick={enter}>进入编辑</button>}
       {n.type === 'start' && Array.isArray(c.outputs) && <PortFields list={c.outputs} remove={deletePort} change={outputs => patch({ outputs })} />}
-      {(n.type === 'end' || n.type === 'concat') && Array.isArray(c.inputs) && <PortFields list={c.inputs} remove={deletePort} change={inputs => patch({ inputs })} />}
+      {Array.isArray(c.inputs) && <PortFields merge={n.type==='merge'} list={c.inputs} remove={deletePort} change={inputs => patch({ inputs })} />}
       {String(n.type) === 'call' && (
         <fieldset className="agent-ports">
           <legend>工作流调用</legend>
@@ -163,7 +163,8 @@ export function Properties({
           <small>公开端口来自模块当前定义；修改模块定义后请重新核对连线。</small>
         </fieldset>
       )}
-      {n.type === 'agent' && (
+      {(n.type==='condition'||c.mode==='judge') && Array.isArray(c.inputs) && <DecisionFields config={c} models={catalog.models} patch={patch}/> }
+      {n.type === 'agent' && c.mode!=='judge' && (
         <>
           <label>
             角色模板
@@ -366,7 +367,7 @@ export function Properties({
           />
         </>
       )}
-      {n.type === 'condition' && (
+      {n.type === 'condition' && !Array.isArray(c.inputs) && (
         <>
           <small>可用运算符 · {types.operators.join('、')}</small>
           <JsonField label="比较条件" value={c.predicate} change={(v) => patch({ predicate: v })} />
@@ -520,7 +521,7 @@ export function Properties({
       {(n.type === 'merge' || n.type === 'wait' || n.type === 'loop') && (
         <small>
           {n.type === 'merge'
-            ? '等待所有未被跳过、已连接的入线，再向下游传递收到的值。'
+            ? Array.isArray(c.inputs)?'只传递唯一命中分支的正文，多路同时命中时报告冲突。':'等待所有未被跳过、已连接的入线，再向下游传递收到的值。'
             : n.type === 'wait'
               ? '等待已连接的上游全部完成或跳过后继续。'
               : '循环体标记；反馈连线从条件节点返回循环入口。'}

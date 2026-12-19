@@ -930,6 +930,21 @@ try {
   const localInput = page.locator('.studio-tab-pane:visible .react-flow__node[data-id="in"]');
   await localInput.click();
   await cardTab('属性').click();
+  await cardTab('节点').click();
+  await page.getByLabel('搜索节点').fill('判断 Agent');
+  await page.locator('.studio-node-item').filter({hasText:'判断 Agent'}).click();
+  await cardTab('属性').click();
+  await page.getByLabel('判断问题').fill('是否通过复核？');
+  await page.getByLabel('格式重试次数').selectOption('0');
+  await button('添加连线').click();
+  const connection=page.getByRole('dialog',{name:'添加连线'});
+  await connection.getByLabel('连线类型').selectOption('feedback');
+  await connection.getByLabel('分支').selectOption('no');
+  await connection.getByLabel('自动退回次数').fill('0');
+  await connection.getByRole('button',{name:'取消'}).click();
+  await connection.waitFor({state:'detached'});
+  for (let i=0;i<3;i++) await button('撤销').click();
+  await localInput.click();
   const wrap = button('封装为组合模块');
   for (const accept of [false, true]) {
     const response = page.waitForEvent('dialog').then(async dialog => {

@@ -1,6 +1,6 @@
 import test, { type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
-import { spawn, type ChildProcess } from 'node:child_process';
+import { execFileSync, spawn, type ChildProcess } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
@@ -584,6 +584,8 @@ test('Electron 窗口：统一退出提示风险、取消保留写入与门禁�
   const log = () => readLog(root);
   const projectDir = join(root, 'quit-project');
   mkdirSync(projectDir);
+  execFileSync('git', ['init', '--quiet'], {cwd:projectDir});
+  execFileSync('git', ['-c','user.name=Weave','-c','user.email=test@example.invalid','commit','--quiet','--allow-empty','-m','initial'], {cwd:projectDir});
   let app: ElectronApplication | null = null;
   try {
     app = await launch(t, root, electronPath);
@@ -616,20 +618,20 @@ test('Electron 窗口：统一退出提示风险、取消保留写入与门禁�
               name: '退出等待流程',
               graph: {
                 nodes: [
-                  { id: 'in', type: 'start', config: { outputs: {} } },
+                  { id: 'in', type: 'start', config: { outputs: [] } },
                   {
                     id: 'q',
                     type: 'tool',
                     config: {
                       name: 'ask_user',
-                      arguments: { questions: [{ question: '继续？', type: 'text' }] },
+                      params: { questions: {source:'literal',value:[{ question: '继续？', type: 'text' }]} },
                     },
                   },
-                  { id: 'out', type: 'end', config: { inputs: { text: 'String' } } },
+                  { id: 'out', type: 'end', config: { inputs: [{id:'text',label:'回答'}] } },
                 ],
                 edges: [
-                  { kind: 'control', from: 'in', to: 'q' },
-                  { kind: 'data', from: ['q', 'text'], to: ['out', 'text'] },
+                  { id:'begin',kind: 'control', from: 'in', to: 'q' },
+                  { id:'answer',kind: 'data', from: ['q', 'text'], to: ['out', 'text'] },
                 ],
               },
             },
@@ -643,7 +645,7 @@ test('Electron 窗口：统一退出提示风险、取消保留写入与门禁�
         {
           method: 'POST',
           headers,
-          body: JSON.stringify({ workflowId: 'quit-wait', inputs: {} }),
+          body: JSON.stringify({ workflowId: 'quit-wait' }),
         },
       );
       const run = (await runResponse.json()) as { runId?: string; code?: string };
@@ -724,7 +726,7 @@ test('Electron 窗口：统一退出提示风险、取消保留写入与门禁�
             'Content-Type': 'application/json',
             'X-Weave-CSRF': session.csrf,
           },
-          body: JSON.stringify({ workflowId: 'quit-wait', inputs: {} }),
+          body: JSON.stringify({ workflowId: 'quit-wait' }),
         },
       );
       return {

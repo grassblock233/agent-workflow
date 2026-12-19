@@ -16,6 +16,8 @@ import Canvas, { type CanvasMemory } from './Canvas';
 import {
   from,
   to,
+  binaryNode,
+  validateTextLinks,
   checkEdge,
   checkReplacement,
   reconnectEdge,
@@ -37,6 +39,7 @@ import { wrapSelection, removePort } from './composite';
 import { useEditorHistory } from './useEditorHistory';
 import { LinkForm } from './LinkForm';
 import { Properties } from './Properties';
+import { TextEdgeEditor } from './TextEdgeEditor';
 import EdgeEditor from './EdgeEditor';
 import Icon from '../primitives/Icon';
 import type { NodeOverlay } from './nodeStatus';
@@ -71,6 +74,7 @@ export type EditorActions = {
   updateNode: (node: Node) => void;
   removeSelected: () => void;
   duplicateSelected: () => void;
+  addLink: () => void;
   wrapSelected: () => void;
   saveInstance: () => void;
   deletePort: (id: string, target?: string) => void;
@@ -191,6 +195,7 @@ export default function Editor({
   const search = useRef<HTMLInputElement>(null);
   const insertion = useRef<{ x: number; y: number }>(undefined);
   const [edge, setEdge] = useState<number>();
+  const [pendingLink,setPendingLink] = useState<Edge>();
   const [edgeEdit, setEdgeEdit] = useState<{ index: number; mode: 'edit' | 'reconnect' }>();
   const [error, problem] = useState(''),
     [notice, info] = useState<string | { toast: string }>(''),
@@ -281,6 +286,7 @@ export default function Editor({
       copy();
       paste();
     },
+    addLink: () => setPendingLink({kind:'data',from:[selected ?? '', ''],to:['','']}),
     wrapSelected,
     deletePort,
     saveInstance: () => {
@@ -313,6 +319,7 @@ export default function Editor({
       updateNode: (value) => actionsRef.current!.updateNode(value),
       removeSelected: () => actionsRef.current!.removeSelected(),
       duplicateSelected: () => actionsRef.current!.duplicateSelected(),
+      addLink: () => actionsRef.current!.addLink(),
       wrapSelected: () => actionsRef.current!.wrapSelected(),
       saveInstance: () => actionsRef.current!.saveInstance(),
       deletePort: (id, target) => actionsRef.current!.deletePort(id, target),
@@ -517,7 +524,7 @@ export default function Editor({
       id: nodeId,
       type: 'wait',
       label: '中转',
-      config: type ? { inputs: { value: type } } : {},
+      config: hasTextPorts(g) ? {inputs:[{id:'value',label:'正文',required:!!type}]} : type ? { inputs: { value: type } } : {},
     });
     const sourcePos = next.layout[layoutKey(a)];
     const targetPos = next.layout[layoutKey(b)];
@@ -542,9 +549,13 @@ export default function Editor({
       graph.edges.splice(
         index,
         1,
-        { kind: 'control', from: targetEdge.from, to: nodeId, ...condition },
+        { ...targetEdge, to: nodeId },
         { kind: 'control', from: nodeId, to: targetEdge.to },
       );
+    }
+    if (hasTextPorts(g)) {
+      for (const e of graph.edges) e.id ??= crypto.randomUUID();
+      try { validateTextLinks(graph, types); } catch (error) { problem((error as Error).message); return; }
     }
     set(next);
     setEdge(undefined);
@@ -627,10 +638,18 @@ export default function Editor({
   function instantiate(type: NodeType) {
     const n = newNode(type, catalog);
     if (!hasTextPorts(g)) return n;
+    if (n.type === 'start') n.config={outputs:[]};
+    if (n.type === 'end') n.config={inputs:[]};
+    if (n.type === 'condition' || n.type === 'agent') {
+      const inputs=[{id:'value',label:'判断材料'}];
+      n.config=n.type==='condition'?{inputs,passThrough:'value',predicate:{input:'value',op:'nonempty'}}:{mode:'judge',inputs,passThrough:'value',question:'材料是否符合要求？',retries:1};
+      n.label=n.type==='condition'?'条件判断':'判断 Agent';
+    }
+    if (n.type === 'merge'||n.type==='wait') n.config={inputs:['a','b'].map(id=>({id,label:id,required:n.type==='wait'}))};
     if (n.type === 'input') n.config = { value: '' };
     if (n.type === 'template') n.config = { template: '{{text}}' };
     if (n.type === 'concat') n.config = { inputs: ['a','b'].map(id => ({id,label:id})), separator: '' };
-    if (n.type === 'tool') n.config = { name: type.name, params: {} };
+    if (n.type === 'tool') n.config = { name: type.name, params: type.name==='write_file'?{path:{source:'literal',value:''},content:{source:'edge'}}:{} };
     if (n.type === 'module') {
       const resource = types.projectModules?.find(row => row.id === type.name);
       if (resource?.value.graph && hasTextPorts(resource.value.graph)) {
@@ -684,6 +703,20 @@ export default function Editor({
   }
   function link(e: Edge) {
     try {
+      if (hasTextPorts(g)) {
+        const src=g.nodes.find(n=>n.id===from(e));
+        if (src && binaryNode(src)) {
+          if (e.kind==='control') return setPendingLink(e);
+          if (e.kind==='data') {
+            const ancestors=new Set([src.id]);
+            for(const id of ancestors) for(const edge of g.edges) if(edge.kind!=='feedback' && to(edge)===id) ancestors.add(from(edge));
+            if(ancestors.has(to(e))) return setPendingLink({...e,kind:'feedback',limit:3} as unknown as Edge);
+          }
+        }
+        checkEdge(g,e,types);
+        update(v=>v.edges.push(e));
+        return;
+      }
       // 改接到已占用的数据输入时先移除旧边再整体校验；失败不修改当前图。
       const occupied =
         e.kind === 'data'
@@ -1030,7 +1063,12 @@ export default function Editor({
         </>
         )}
       </Canvas>
-      {edgeEdit && g.edges[edgeEdit.index] && (
+      {hasTextPorts(g) && (pendingLink || edgeEdit) && <TextEdgeEditor graph={g} types={types}
+        index={edgeEdit?.index ?? -1} edge={pendingLink ?? g.edges[edgeEdit!.index]}
+        onClose={()=>{setPendingLink(undefined);setEdgeEdit(undefined)}}
+        remove={edgeEdit ? ()=>removeEdgeAt(edgeEdit.index) : undefined}
+        save={value=>edgeEdit ? applyEdge(edgeEdit.index,value) : update(v=>v.edges.push(value))} />}
+      {!hasTextPorts(g) && edgeEdit && g.edges[edgeEdit.index] && (
         <EdgeEditor
           key={edgeEdit.index + ':' + edgeEdit.mode}
           graph={g}

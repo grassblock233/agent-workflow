@@ -22,8 +22,8 @@ import {
 import type { Graph, Edge, Workflow, PublicFrame, NodeType, MemoryPoolView } from '@weave/contracts';
 import type { NodeCatalog } from '../api/index';
 import PanelResize from '../layout/PanelResize';
-import { memoryConfig, type MemoryConfig } from '@weave/workflow/graph';
-import { from, to, checkEdge, ports, place, nodeKind, nodeTitle, titleFor, memoryConnection, memoryAccessLabel, memoryHandle, memoryHandleFor } from './graph';
+import { hasTextPorts, memoryConfig, type MemoryConfig } from '@weave/workflow/graph';
+import { binaryNode, textBranch, from, to, checkEdge, ports, place, nodeKind, nodeTitle, titleFor, memoryConnection, memoryAccessLabel, memoryHandle, memoryHandleFor } from './graph';
 import { resolveCallTarget, resolveProjectModuleTarget } from './moduleLogic';
 import MemoryDialog from './MemoryDialog';
 function memoryDisplayConfig(config: Parameters<typeof memoryConfig>[0]) {
@@ -376,8 +376,9 @@ function View(props: Props) {
     const data: Card = {
       labels: {
         inputs: labels(child ? child.nodes.find(v => v.type === 'start')?.config.outputs : n.config.inputs),
-        outputs: labels(child ? child.nodes.find(v => v.type === 'end')?.config.inputs : n.config.outputs),
+        outputs: binaryNode(n)?{yes:'是',no:'否'}:labels(child ? child.nodes.find(v => v.type === 'end')?.config.inputs : n.config.outputs),
       },
+      judge: n.config.mode==='judge',
       id: n.id,
       label: moduleTarget?.known ? '工程模块' : nodeKind(n, types),
       name: moduleName ?? callName ?? pool?.name ?? nodeTitle(n, types),
@@ -406,7 +407,7 @@ function View(props: Props) {
             edit: () => n.type === 'memory' ? openMemory(n.id) : props.onNodeAction!('edit', n.id),
             duplicate: () => props.onNodeAction!('duplicate', n.id),
             remove: () => props.onNodeAction!('remove', n.id),
-            toggleDisabled: () => props.onNodeAction!('toggleDisabled', n.id),
+            toggleDisabled: hasTextPorts(g) ? undefined : () => props.onNodeAction!('toggleDisabled', n.id),
           }
         : undefined,
     };
@@ -445,7 +446,8 @@ function View(props: Props) {
               ? portColor(origin.shape.outputs[e.from[1]])
               : 'var(--muted-2)';
     const bypass = e.kind !== 'memory' && frame && Math.abs(positionsById.get(from(e))!.y - positionsById.get(to(e))!.y) > 200;
-    const label =
+    const branch = textBranch(e);
+    const label = branch ? (branch==='yes'?'是':'否')+(e.kind==='feedback'?' · 退回 · 上限 '+(e.limit??3):' · 控制') :
       e.kind === 'data' && e.when === undefined && selectedCase === undefined
         ? ''
         : (e.kind === 'data' ? e.from[1] : e.kind === 'memory' ? memoryAccessLabel[e.from[1]] : e.kind === 'feedback' ? '反馈' : '控制') +
@@ -471,9 +473,9 @@ function View(props: Props) {
                 onAction: props.onEdgeAction,
               },
         sourceHandle:
-          e.kind === 'memory' ? memoryHandleFor(e.from[1]) : e.kind === 'data' ? e.from[1] : '$control',
+          e.kind === 'memory' ? memoryHandleFor(e.from[1]) : Array.isArray(e.from) ? e.from[1] : '$control',
         targetHandle:
-          e.kind === 'memory' ? memoryHandle : e.kind === 'data' ? e.to[1] : '$control',
+          e.kind === 'memory' ? memoryHandle : Array.isArray(e.to) ? e.to[1] : '$control',
         markerEnd: { type: MarkerType.ArrowClosed, color: stroke },
         labelStyle: { fill: 'var(--ink-2)' },
         labelBgStyle: { fill: 'var(--surface)' },
