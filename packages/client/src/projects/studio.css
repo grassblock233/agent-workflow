@@ -22,30 +22,33 @@
   background: var(--paper);
   border-right: 1px solid var(--line);
 }
+/* 分隔条用居中的强调线表示焦点，避免浏览器描出整个拖动热区。 */
+.studio-sidebar > .studio-side-resize:focus {
+  outline: none;
+}
+@media (forced-colors: active) {
+  .studio-sidebar > .studio-side-resize:focus-visible {
+    outline: 1px solid Highlight;
+  }
+}
 .studio-sidebar[data-collapsed='true'] {
   width: calc(var(--rail-width) + 1px);
 }
 @media (min-width: 1101px) {
-  .studio-sidebar:not(:has(.studio-side-resize[data-resizing])) {
+  .studio-sidebar:not(:has(.studio-side-resize[data-resizing='free'])) {
     transition: width var(--studio-panel-duration) var(--ease);
   }
 }
-.studio-sidebar > .studio-side-resize[data-collapse-ready] {
-  background: linear-gradient(90deg, transparent 2px, var(--accent) 2px 6px, transparent 6px);
+@media (min-width: 1101px) and (prefers-reduced-motion: no-preference) {
+  .studio-sidebar[data-collapsed='false'] :is(.studio-wordmark, .studio-nav-label, .studio-count, .studio-workflow-arrow, .studio-workflow-list) {
+    animation: sidebar-reveal 140ms ease-out both;
+  }
 }
-.studio-side-resize[data-collapse-ready]::after {
-  content: attr(aria-valuetext);
-  position: absolute;
-  top: 50%;
-  left: 12px;
-  transform: translateY(-50%);
-  padding: 5px 9px;
-  border-radius: 6px;
-  background: var(--ink);
-  color: var(--paper);
-  font-size: 12px;
-  white-space: nowrap;
-  pointer-events: none;
+@keyframes sidebar-reveal {
+  from {
+    opacity: 0;
+    transform: translateX(-4px);
+  }
 }
 .studio-side-head {
   position: relative;
