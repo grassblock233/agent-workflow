@@ -1047,6 +1047,7 @@ export class Runtime {
     const files = createFileTools(
       { cwd, writable: this.ws.write !== false && current.write !== false },
       this.config.locks,
+      agent ? 'agent' : 'workflow',
     );
     return new Registry([...files, askUser(), ...shell.tools, ...extra]);
   }
@@ -1229,12 +1230,12 @@ export class Runtime {
       },
     };
   }
-  async independent(ctx: Execution): Promise<Outcome> {
+  async independent(ctx: Execution, bound?: Values): Promise<Outcome> {
     const state = ctx.slot.state as { batch?: Batch };
     const name = String(ctx.node.config.name);
     const cwd = this.ws.path;
     const registry = this.tools(ctx, cwd).bind([name]);
-    const args = { ...(ctx.node.config.arguments as Values), ...ctx.input };
+    const args = bound ?? { ...(ctx.node.config.arguments as Values), ...ctx.input };
     const b = (state.batch ??= batch(registry, [{ id: ctx.slot.id, name, arguments: args }], null));
     const host = this.host(ctx, cwd, ctx.slot.id);
     let status = await dispatch(b, registry, host);
@@ -1249,6 +1250,7 @@ export class Runtime {
         status: 'failed',
         reason: first.result?.status === 'error' ? first.result.code : 'CANCELLED',
       };
+    if (bound) return { status: 'completed', output: { text: first.result.modelContent } };
     return { status: 'completed', output: { result: first.result.data, text: first.modelContent ?? '' } };
   }
   document(ctx: Execution, doc: import('@weave/workflow-modules/shared').Document) {

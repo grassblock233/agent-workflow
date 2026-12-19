@@ -4,6 +4,8 @@ import { createShellTools } from '@weave/tool-shell';
 import { createFileTools } from '@weave/tool-file';
 import { Registry } from '@weave/tool';
 import {
+  textTool,
+  type TextParameter,
   type Handler,
   type Kind,
   type Node,
@@ -28,7 +30,7 @@ export type Extensions = {
   records?: Record<string, (v: unknown) => boolean>;
 };
 const toolRegistry = new Registry([
-  ...createFileTools({ cwd: '.' }),
+  ...createFileTools({ cwd: '.' }, undefined, 'workflow'),
   askUser(),
   ...createShellTools({
     cwd: '.',
@@ -36,6 +38,31 @@ const toolRegistry = new Registry([
     owner: { id: 'catalog', notify() {} },
   }).tools,
 ]);
+function standaloneBinding(node: Node) {
+  const name = String(node.config.name);
+  const tool = toolRegistry.get(name);
+  if (!tool || name === 'shell_stop') throw Error('UNKNOWN_INDEPENDENT_TOOL ' + name);
+  const schema = tool.definition.parameters;
+  const parameters: Record<string, TextParameter> = {};
+  for (const [key, value] of Object.entries(
+    schema.properties as Record<string, { type: string; minLength?: number }>,
+  )) {
+    parameters[key] = {
+      type:
+        value.type === 'integer'
+          ? 'number'
+          : value.type === 'string' || value.type === 'boolean' || value.type === 'number'
+            ? value.type
+            : 'json',
+      optional: !(schema.required as string[]).includes(key),
+      accepts: (v) =>
+        !(key === 'background' && name === 'shell' && v === true) &&
+        (value.type !== 'integer' || Number.isInteger(v)) &&
+        (typeof v !== 'string' || v.length >= (value.minLength ?? 0)),
+    };
+  }
+  return textTool(node, { tools: new Map([[name, parameters]]) }, node.id);
+}
 export function handlers(c: Catalog, ext: Extensions = {}, rt?: Runtime) {
   const modules = ext.modules?.(rt) ?? {};
   const handler = (node: Node): Handler => {
@@ -109,12 +136,7 @@ export function handlers(c: Catalog, ext: Extensions = {}, rt?: Runtime) {
     if (node.type === 'call') {
       const target = resolveProjectWorkflow(c, node.config?.workflowId);
       const graph = target.value?.graph as Graph;
-      if (
-        !graph ||
-        typeof graph !== 'object' ||
-        !Array.isArray(graph.nodes) ||
-        !Array.isArray(graph.edges)
-      )
+      if (!graph || typeof graph !== 'object' || !Array.isArray(graph.nodes) || !Array.isArray(graph.edges))
         throw Error('INVALID_WORKFLOW_GRAPH ' + target.id);
       let ports: { inputs: Ports; outputs: Ports };
       try {
@@ -135,9 +157,7 @@ export function handlers(c: Catalog, ext: Extensions = {}, rt?: Runtime) {
             throw Error('INVALID_WORKFLOW');
           if (
             config.constants !== undefined &&
-            (!config.constants ||
-              typeof config.constants !== 'object' ||
-              Array.isArray(config.constants))
+            (!config.constants || typeof config.constants !== 'object' || Array.isArray(config.constants))
           )
             throw Error('INVALID_CONSTANTS');
         },
@@ -147,6 +167,17 @@ export function handlers(c: Catalog, ext: Extensions = {}, rt?: Runtime) {
           input: ctx.input,
           version: target.version,
         }),
+      };
+    }
+    if (node.type === 'tool' && node.config.params !== undefined) {
+      const binding = standaloneBinding(node);
+      return {
+        version: 1,
+        ports: () => ({ inputs: binding.inputs, outputs: { text: 'String' } }),
+        validate() {
+          if (rt?.policy(binding.name) === 'deny') throw Error('TOOL_REVOKED ' + binding.name);
+        },
+        execute: (ctx) => rt!.independent(ctx, binding.args(ctx.input)),
       };
     }
     if (node.type === 'tool')
@@ -202,9 +233,7 @@ export function handlers(c: Catalog, ext: Extensions = {}, rt?: Runtime) {
               throw Error('INVALID_MODULE_FIELD projectModule');
             if (
               config.constants !== undefined &&
-              (!config.constants ||
-                typeof config.constants !== 'object' ||
-                Array.isArray(config.constants))
+              (!config.constants || typeof config.constants !== 'object' || Array.isArray(config.constants))
             )
               throw Error('INVALID_CONSTANTS');
           },
@@ -319,7 +348,9 @@ export function types(ext: Extensions): NodeType[] {
       inputs: {},
       outputs: { value: 'File' },
       defaults: { name: '文件', description: '', required: true, order: 0 },
-      portInfo: { outputs: { value: { description: '经授权核对的真实文件路径' } } },
+      portInfo: {
+        outputs: { value: { description: '经授权核对的真实文件路径' } },
+      },
     },
     {
       type: 'directory',
@@ -329,7 +360,9 @@ export function types(ext: Extensions): NodeType[] {
       inputs: {},
       outputs: { value: 'Directory' },
       defaults: { name: '目录', description: '', required: true, order: 0 },
-      portInfo: { outputs: { value: { description: '经授权核对的真实目录路径' } } },
+      portInfo: {
+        outputs: { value: { description: '经授权核对的真实目录路径' } },
+      },
     },
     {
       type: 'text',
@@ -375,7 +408,10 @@ export function types(ext: Extensions): NodeType[] {
       outputs: { text: 'String' },
       defaults: { inputs: { a: 'String', b: 'String' }, separator: '' },
       portInfo: {
-        inputs: { a: { description: '第一段文本' }, b: { description: '第二段文本' } },
+        inputs: {
+          a: { description: '第一段文本' },
+          b: { description: '第二段文本' },
+        },
         outputs: { text: { description: '按分隔符拼接后的文本' } },
       },
     },
@@ -404,7 +440,12 @@ export function types(ext: Extensions): NodeType[] {
       outputs: { value: 'String', result: 'String' },
       defaults: {
         inputs: { value: 'String' },
-        cases: [{ name: 'yes', predicate: { op: 'eq', input: 'value', value: 'yes' } }],
+        cases: [
+          {
+            name: 'yes',
+            predicate: { op: 'eq', input: 'value', value: 'yes' },
+          },
+        ],
         fallback: 'no',
       },
       portInfo: {

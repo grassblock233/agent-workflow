@@ -36,6 +36,8 @@ console.log(types({}).length, toolLibrary().tools.length, typeof describe);
 
 ## 宿主接口
 
+独立工具的 `config.params` 逐参数指定 `literal` 或 `edge`。处理器按工具声明生成文本输入并转换参数，执行器仍检查完整参数、策略与目标。独立文件节点使用[文件工具的完整文本模式](../tool-file/README.md#读取文件)，Agent 保留分页和补丁语义。
+
 Core 作为宿主从 `@weave/runtime/host` 读取运行内部状态与投影函数：`Runtime`、`Limiter`、`Job`、`Config`、`allSlots`、`definition`、`modelFor`、`getWorkspace`、`evidence` 以及 `snapshot`、`summary`、`trace`、`canReconcile`、`reviewedDelivery`、`graph`。[包边界测试](../../tests/integration/package-boundaries.test.ts)只允许 Core 跨包导入该子路径。
 
 `Config` 接收宿主的能力适配：`library` 只提供密钥列表、当前工作区、当前供应商与凭据查询；`notify` 只发布运行瞬时通知；`limit`、`locks`、`shutdown` 由宿主创建并在运行间共享；`client`、`worktrees` 可注入离线模型与工作树目录。派发模型请求、执行工具、访问工程与应用 Git 结果时，Runtime 通过 `library` 核验当前工作区、供应商与授权，不把凭据写入运行状态。

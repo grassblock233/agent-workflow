@@ -56,17 +56,13 @@ test('公开输入经文本模板进入结果展示，两次运行分别保留�
     await s.idle();
     const one = s.snapshot(first.runId),
       two = s.snapshot(second.runId);
-    const text = (snap: Snapshot) =>
-      snap.graph.slots.find((slot) => slot.node === 'show')?.input?.text;
+    const text = (snap: Snapshot) => snap.graph.slots.find((slot) => slot.node === 'show')?.input?.text;
     assert.equal(one.status, 'completed');
     assert.equal(two.status, 'completed');
     assert.equal(text(one), '你好，甲！');
     assert.equal(text(two), '你好，乙！');
     const stored = JSON.parse(
-      (await import('node:fs')).readFileSync(
-        join(proj, '.weave', 'runs', first.runId + '.json'),
-        'utf8',
-      ),
+      (await import('node:fs')).readFileSync(join(proj, '.weave', 'runs', first.runId + '.json'), 'utf8'),
     );
     assert.equal(stored.summary.status, 'completed');
     // 两次运行都包含各自的实际输入，图中的默认值不被改写。
@@ -274,6 +270,58 @@ test('File/Directory 运行输入在启动前校验存在、类型与授权，�
     assert.equal(s.projects.runs(projectId).length, 1);
     const stored = JSON.parse(readFileSync(join(dir, '.weave', 'runs', started.runId + '.json'), 'utf8'));
     assert.equal('startInputs' in stored.snapshot, false, '公开镜像不保存私有执行输入');
+  } finally {
+    await s.close();
+  }
+});
+
+test('C05 C07 独立工具按原文复制文件，非法编码与超限不触发写入', async () => {
+  const s = service('exact');
+  const dir = join(root, 'exact-files');
+  mkdirSync(dir);
+  try {
+    const { id } = s.projects.create({ name: '文件复制', path: dir, templateId: 'blank' });
+    emptyRepository(dir);
+    const path = (value: string) => ({ source: 'literal', value });
+    const graph: Graph = {
+      nodes: [
+        { id: 'read', type: 'tool', config: { name: 'read_file', params: { path: path('source') } } },
+        {
+          id: 'write',
+          type: 'tool',
+          config: { name: 'write_file', params: { path: path('dest'), content: { source: 'edge' } } },
+        },
+        { id: 'end', type: 'end', config: { inputs: { receipt: 'String' } } },
+      ],
+      edges: [
+        { kind: 'data', from: ['read', 'text'], to: ['write', 'content'] },
+        { kind: 'data', from: ['write', 'text'], to: ['end', 'receipt'] },
+      ],
+    };
+    const workflowId = createWorkflow(s, id, graph).id;
+    const source = join(dir, 'source'),
+      dest = join(dir, 'dest');
+    async function run(bytes: Buffer) {
+      writeFileSync(source, bytes);
+      const { runId } = await s.startProject(id, { workflowId, inputs: {} });
+      await s.idle();
+      return s.snapshot(runId);
+    }
+    const bom = String.fromCharCode(0xfeff),
+      lf = String.fromCharCode(10),
+      crlf = String.fromCharCode(13, 10);
+    for (const text of [bom + ('中文' + crlf + 'a' + lf).repeat(2100) + '字'.repeat(6000), '正文' + lf, '']) {
+      const bytes = Buffer.from(text);
+      const snap = await run(bytes);
+      assert.equal(snap.status, 'completed', JSON.stringify(snap.graph.slots.map((x) => x.reason)));
+      assert.deepEqual(readFileSync(dest), bytes);
+    }
+    writeFileSync(dest, '原件');
+    for (const bytes of [Buffer.from([0xff]), Buffer.alloc(4194305, 65)]) {
+      const snap = await run(bytes);
+      assert.notEqual(snap.status, 'completed');
+      assert.equal(readFileSync(dest, 'utf8'), '原件');
+    }
   } finally {
     await s.close();
   }
