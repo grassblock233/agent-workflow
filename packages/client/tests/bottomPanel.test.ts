@@ -71,6 +71,7 @@ const snapshot = (over: Partial<Snapshot> = {}): RunSnapshot => ({
 function render(tab: BottomTab, run?: RunSnapshot, p = project([])) {
   return renderToStaticMarkup(
     createElement(BottomPanel, {
+      collapsed: false,
       project: p,
       projectId: 'project-1',
       tab,
@@ -83,7 +84,7 @@ function render(tab: BottomTab, run?: RunSnapshot, p = project([])) {
   );
 }
 
-test('底栏待办页列出待办标题、节点与运行名，收起时由外层保留计数', () => {
+test('底栏待办页列出待办标题、节点与运行名', () => {
   const html = render('pending', snapshot());
   assert.match(html, /确认执行计划/);
   assert.match(html, /一次运行 · 审查 · plan/);

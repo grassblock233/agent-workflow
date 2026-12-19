@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { ProjectInfo, Trace, Values } from '@weave/contracts';
 import { request, status, toText, type NodeCatalog } from '../api/index';
 import { projects } from '../api/projects';
@@ -22,7 +22,7 @@ import VerticalResize from './VerticalResize';
 
 export type BottomTab = 'logs' | 'pending' | 'agents' | 'delivery' | 'issues';
 
-export const bottomTabs: {
+const bottomTabs: {
   id: BottomTab;
   label: string;
   icon: 'terminal' | 'clock-history' | 'chat-square-text' | 'file-earmark-text' | 'exclamation-triangle';
@@ -86,7 +86,38 @@ const artifactLabels: Record<string, string> = {
   stale: '已有更新版本',
 };
 
-export default function BottomPanel({
+export default function BottomPanel({ collapsed, ...props }: Props & { collapsed: boolean }) {
+  const slot = useRef<HTMLDivElement>(null);
+  const [mounted, setMounted] = useState(!collapsed);
+
+  // Keep the content at its measured height until the slide finishes, then stop polling.
+  useLayoutEffect(() => {
+    if (!collapsed) {
+      setMounted(true);
+      return;
+    }
+    const animations = slot.current?.getAnimations?.() ?? [];
+    if (!animations.length) {
+      setMounted(false);
+      return;
+    }
+    let cancelled = false;
+    void Promise.allSettled(animations.map((animation) => animation.finished)).then(() => {
+      if (!cancelled) setMounted(false);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [collapsed]);
+
+  return (
+    <div className="studio-bottom-slot" ref={slot} data-collapsed={collapsed} inert={collapsed}>
+      <div>{(!collapsed || mounted) && <PanelContent {...props} />}</div>
+    </div>
+  );
+}
+
+function PanelContent({
   project,
   projectId,
   nodes,
@@ -98,7 +129,6 @@ export default function BottomPanel({
   validation,
   onFocusRun,
 }: Props) {
-  const panel = useRef<HTMLElement>(null);
   const [pendingSnapshots, setPendingSnapshots] = useState<Record<string, RunSnapshot>>({});
   const [latest, setLatest] = useState<{ runId: string; snapshot: RunSnapshot }>();
   const [trace, setTrace] = useState<{ runId: string; entries: Trace[]; more: boolean }>();
@@ -244,21 +274,17 @@ export default function BottomPanel({
   }
 
   return (
-    <section className="studio-bottom" ref={panel} aria-label="底部面板">
+    <section className="studio-bottom" aria-label="底部面板">
       <VerticalResize
-        panel={panel}
         storageKey="weave.studio.bottomHeight"
         minHeight={120}
-        maxHeight={() =>
-          Math.max(160, Math.round((panel.current?.parentElement?.clientHeight ?? 700) * 0.65))
+        maxHeight={(panel) =>
+          Math.max(160, Math.round((panel.closest('.studio-workspace')?.clientHeight ?? 700) * 0.65))
         }
         label="调整底部面板高度"
         controls="studio-bottom-panel"
       />
       <header className="studio-bottom-head">
-        <button type="button" className="proj-btn" onClick={onCollapse}>
-          <Icon name="chevron-down" size={13} /> 收起底部面板
-        </button>
         <div className="studio-bottom-tabs" role="tablist" aria-label="底部面板页签">
           {bottomTabs.map((item) => (
             <button
@@ -275,6 +301,15 @@ export default function BottomPanel({
             </button>
           ))}
         </div>
+        <button
+          type="button"
+          className="studio-icon-btn"
+          aria-label="收起底部面板"
+          title="收起底部面板"
+          onClick={onCollapse}
+        >
+          <Icon name="x-lg" size={14} />
+        </button>
       </header>
       <div className="studio-bottom-body" id="studio-bottom-panel" role="tabpanel">
         {tab === 'logs' && (

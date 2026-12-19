@@ -12,7 +12,6 @@
     "@weave/workflow": "1.0.0",
     "@xyflow/react": "^12.10.0",
     "bootstrap-icons": "^1.13.2",
-    "elkjs": "^0.12.2",
     "react": "^19.2.0",
     "react-dom": "^19.2.0",
     "react-markdown": "^10.1.0",

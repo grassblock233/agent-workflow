@@ -362,7 +362,7 @@ const projectErrorText: Record<string, string> = {
   RUN_NOT_FOUND: '运行记录不存在，可能已被删除。',
   INVALID_HANDOFF: '交接配置无效，请检查模板或工作流。',
   INVALID_WORKFLOW: '工作流定义无效，请检查名称等必填项。',
-  INVALID_LAYOUT: '工作流布局无效，请重新布局后保存。',
+  INVALID_LAYOUT: '工作流布局无效，请调整节点位置后保存。',
   WORKFLOW_RECURSION: '工作流或模块调用形成了递归环，请检查调用路径。',
   VERSION_UNAVAILABLE: '指定的固定版本不可用；请重新选择最新版本或检查模块库。',
   INVALID_MODULE_FIELD: '模块包含不支持的配置字段，请刷新后重试。',

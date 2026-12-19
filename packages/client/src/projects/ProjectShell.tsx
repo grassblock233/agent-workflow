@@ -11,7 +11,7 @@ import { api, type NodeCatalog } from '../api/index';
 import { projects } from '../api/projects';
 import AgentLibrary from '../library/AgentLibrary';
 import ToolLibrary from '../library/ToolLibrary';
-import BottomPanel, { bottomTabs, type BottomTab } from './BottomPanel';
+import BottomPanel, { type BottomTab } from './BottomPanel';
 import ModelLibrary from '../library/ModelLibrary';
 import ModuleLibrary from '../library/ModuleLibrary';
 import NodeCard, { cardTabs, type CardTab } from './NodeCard';
@@ -51,7 +51,6 @@ import {
   type ProjectPageView,
   type ProjectView,
 } from './logic';
-import { bottomPendingTotal } from './bottomLogic';
 import { ProjectLeaseKeeper, clientSessionId } from './lease';
 import {
   desktopBridge,
@@ -262,7 +261,7 @@ export default function ProjectShell({
   }
 
   // Run summaries change while a workflow is being edited in another tab; keep the
-  // sidebar/bottom pending counts and run-view origin fresh without reloading project files.
+  // bottom panel pending count and run-view origin fresh without reloading project files.
   const refreshRuns = useCallback(async () => {
     try {
       const runs = await projects.runs(projectId);
@@ -416,9 +415,6 @@ export default function ProjectShell({
   const activeState = activeId ? editorStates[activeId] : undefined;
   const currentRunSnapshot =
     view === 'run' && runId && runSnapshot?.runId === runId ? runSnapshot.snapshot : undefined;
-  const pending = project
-    ? bottomPendingTotal(project.runs, currentRunSnapshot)
-    : 0;
   const workspaceView = view === 'workflow' || view === 'run';
   const latestRunForActive = project?.runs.find((run) => run.workflowId === activeId);
 
@@ -975,22 +971,21 @@ export default function ProjectShell({
               织序 <small>WEAVE</small>
             </span>
           )}
+          {!narrow && (
+            <button
+              ref={sidebarToggle}
+              type="button"
+              className="studio-collapse"
+              aria-label={iconsOnly ? '展开侧栏' : '收起侧栏'}
+              aria-expanded={!iconsOnly}
+              aria-controls="studio-navigation"
+              title={iconsOnly ? '展开侧栏' : '收起侧栏'}
+              onClick={toggleSidebar}
+            >
+              <Icon name="layout-sidebar" size={15} />
+            </button>
+          )}
         </div>
-        {!narrow && (
-          <button
-            ref={sidebarToggle}
-            type="button"
-            className="studio-nav-item studio-collapse"
-            aria-label={iconsOnly ? '展开侧栏' : '收起侧栏'}
-            aria-expanded={!iconsOnly}
-            aria-controls="studio-navigation"
-            title={iconsOnly ? '展开侧栏' : '收起侧栏'}
-            onClick={toggleSidebar}
-          >
-            <Icon name={iconsOnly ? 'chevron-right' : 'chevron-left'} size={16} />
-            {!iconsOnly && <span className="studio-nav-label">收起侧栏</span>}
-          </button>
-        )}
         <nav className="studio-nav" id="studio-navigation">
           <button
             type="button"
@@ -1534,39 +1529,27 @@ export default function ProjectShell({
                     )}
                   </div>
                 </div>
-                {bottomCollapsed ? (
-                  <div className="studio-bottom-strip">
-                    <button type="button" className="proj-btn" onClick={() => updateBottomCollapsed(false)}>
-                      <Icon name="chevron-up" size={13} /> 展开底部面板
-                    </button>
-                    <span className="studio-bottom-strip-tab">
-                      {bottomTabs.find((item) => item.id === bottomTab)?.label ?? '运行日志'}
-                    </span>
-                    <button
-                      type="button"
-                      className="studio-bottom-strip-pending"
-                      title="展开底部面板并查看待处理事项"
-                      onClick={() => {
-                        updateBottomCollapsed(false);
-                        updateBottomTab('pending');
-                      }}
-                    >
-                      {pending > 0 ? `待处理 ${pending}` : '无待处理'}
-                    </button>
-                  </div>
-                ) : (
-                  <BottomPanel
-                    project={project}
-                    projectId={projectId}
-                    nodes={nodeTypes}
-                    tab={bottomTab}
-                    onTab={updateBottomTab}
-                    onCollapse={() => updateBottomCollapsed(true)}
-                    onOpenPage={goPage}
-                    run={currentRunSnapshot}
-                    validation={view === 'workflow' ? activeState?.validation : undefined}
-                    onFocusRun={focusRun}
-                  />
+                <BottomPanel
+                  collapsed={bottomCollapsed}
+                  project={project}
+                  projectId={projectId}
+                  nodes={nodeTypes}
+                  tab={bottomTab}
+                  onTab={updateBottomTab}
+                  onCollapse={() => updateBottomCollapsed(true)}
+                  onOpenPage={goPage}
+                  run={currentRunSnapshot}
+                  validation={view === 'workflow' ? activeState?.validation : undefined}
+                  onFocusRun={focusRun}
+                />
+                {bottomCollapsed && (
+                  <button
+                    type="button"
+                    className="proj-btn studio-bottom-restore"
+                    onClick={() => updateBottomCollapsed(false)}
+                  >
+                    <Icon name="chevron-up" size={13} /> 展开底部面板
+                  </button>
                 )}
               </section>
               {view === 'models' && (

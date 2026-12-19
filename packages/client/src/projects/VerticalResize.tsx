@@ -1,26 +1,24 @@
-import { useEffect, useRef, type RefObject } from 'react';
+import { useLayoutEffect, useRef } from 'react';
 
-// Drags the top edge of a bottom panel to change its height and keeps the size locally.
+// Drags the top edge of the parent panel to change its height and keeps the size locally.
 export default function VerticalResize({
-  panel,
   storageKey,
   minHeight,
   maxHeight,
   label,
   controls,
 }: {
-  panel: RefObject<HTMLElement | null>;
   storageKey: string;
   minHeight: number;
-  maxHeight: number | (() => number);
+  maxHeight: number | ((panel: HTMLElement) => number);
   label: string;
   controls?: string;
 }) {
   const handle = useRef<HTMLDivElement>(null);
   const drag = useRef<{ pointerId: number; startY: number; startHeight: number } | null>(null);
 
-  const limit = () => {
-    const max = typeof maxHeight === 'function' ? maxHeight() : maxHeight;
+  const limit = (element: HTMLElement) => {
+    const max = typeof maxHeight === 'function' ? maxHeight(element) : maxHeight;
     return Math.max(minHeight, max);
   };
   const save = (height: number) => {
@@ -31,15 +29,15 @@ export default function VerticalResize({
     }
   };
   const size = (height: number, persist: boolean) => {
-    const element = panel.current;
+    const element = handle.current?.parentElement;
     if (!element) return;
-    const next = Math.min(limit(), Math.max(minHeight, height));
+    const next = Math.min(limit(element), Math.max(minHeight, height));
     element.style.height = next + 'px';
     if (persist) save(next);
   };
 
-  useEffect(() => {
-    const element = panel.current;
+  useLayoutEffect(() => {
+    const element = handle.current?.parentElement;
     const grip = handle.current;
     if (!element || !grip) return;
     let saved = 0;
@@ -49,9 +47,9 @@ export default function VerticalResize({
       saved = 0;
     }
     if (Number.isFinite(saved) && saved >= minHeight)
-      element.style.height = Math.min(limit(), saved) + 'px';
+      element.style.height = Math.min(limit(element), saved) + 'px';
     const sync = () => {
-      grip.setAttribute('aria-valuemax', String(limit()));
+      grip.setAttribute('aria-valuemax', String(limit(element)));
       grip.setAttribute('aria-valuenow', String(Math.round(element.offsetHeight)));
     };
     const observer = new ResizeObserver(sync);
@@ -73,13 +71,14 @@ export default function VerticalResize({
       aria-controls={controls}
       aria-valuemin={minHeight}
       onPointerDown={(event) => {
-        if (!panel.current || drag.current || event.button !== 0) return;
+        const element = event.currentTarget.parentElement;
+        if (!element || drag.current || event.button !== 0) return;
         event.currentTarget.focus({ preventScroll: true });
         event.currentTarget.setPointerCapture(event.pointerId);
         drag.current = {
           pointerId: event.pointerId,
           startY: event.clientY,
-          startHeight: panel.current.offsetHeight,
+          startHeight: element.offsetHeight,
         };
         event.currentTarget.dataset.resizing = '';
       }}
@@ -92,10 +91,11 @@ export default function VerticalResize({
         if (drag.current?.pointerId !== event.pointerId) return;
         drag.current = null;
         delete event.currentTarget.dataset.resizing;
-        if (panel.current) save(panel.current.offsetHeight);
+        const element = event.currentTarget.parentElement;
+        if (element) save(element.offsetHeight);
       }}
       onKeyDown={(event) => {
-        const element = panel.current;
+        const element = handle.current?.parentElement;
         if (!element) return;
         const height = element.offsetHeight;
         switch (event.key) {
@@ -109,7 +109,7 @@ export default function VerticalResize({
             size(minHeight, true);
             break;
           case 'End':
-            size(limit(), true);
+            size(limit(element), true);
             break;
           default:
             return;

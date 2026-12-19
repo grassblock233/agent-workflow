@@ -223,7 +223,7 @@ try {
 
   await cardTab('节点').click();
   assert.doesNotMatch(await page.locator('.studio-card').innerText(), /连接端口|连线 ·/);
-  await button('适应').click();
+  await button('适应全图').click();
   const nodePort = (name, id) => page.locator('.react-flow__node').filter({ hasText: name })
     .locator(`.react-flow__handle[data-handleid="${id}"]`);
   await nodePort('用户输入', 'value').dragTo(nodePort('文本模板', '称呼'));
@@ -404,12 +404,19 @@ try {
   // 从输出端口拖到空白处，选择兼容节点后一次创建节点与连线。
   const templateNode = page.locator('.react-flow__node').filter({ hasText: '文本模板' }).first();
   const handle = templateNode.locator('.react-flow__handle[data-handleid="text"]').first();
-  const handleBox = await handle.boundingBox();
-  const canvasBox = await page.locator('.flow').boundingBox();
-  assert.ok(handleBox && canvasBox);
-  await page.mouse.move(handleBox.x + handleBox.width / 2, handleBox.y + handleBox.height / 2);
+  const blank = await canvas.evaluate((element) => {
+    const { left, top, width, height } = element.getBoundingClientRect();
+    for (const y of [0.75, 0.25, 0.5]) {
+      for (const x of [0.5, 0.3, 0.7]) {
+        const point = { x: left + width * x, y: top + height * y };
+        if (document.elementFromPoint(point.x, point.y)?.matches('.react-flow__pane')) return point;
+      }
+    }
+  });
+  assert.ok(blank, '画布中应有可拖入连线的空白处');
+  await handle.hover();
   await page.mouse.down();
-  await page.mouse.move(canvasBox.x + canvasBox.width * 0.52, canvasBox.y + canvasBox.height * 0.72, { steps: 10 });
+  await page.mouse.move(blank.x, blank.y, { steps: 10 });
   await page.mouse.up();
   await page.locator('.connect-menu').waitFor();
   await page.locator('.connect-menu').getByRole('menuitem', { name: /结果展示/ }).click();
@@ -512,12 +519,24 @@ try {
   assert.equal(await page.locator('.studio-workflow-link').count(), 0);
   assert.equal(page.url(), originalUrl);
   const expandedIcons = await sidebarIcons();
-  assert.deepEqual(expandedIcons.slice(0, 3), openIcons.slice(0, 3));
-  assert.ok(expandedIcons[3][1] < openIcons[3][1]);
-  assert.equal(expandedIcons.length, 10);
+  assert.deepEqual(expandedIcons.slice(0, 2), openIcons.slice(0, 2));
+  assert.ok(expandedIcons[2][1] < openIcons[2][1]);
+  assert.equal(expandedIcons.length, 9);
+  const logo = page.locator('.studio-side-head .proj-brand-mark');
+  const toggle = page.locator('.studio-side-head .studio-collapse');
+  assert.equal(await toggle.innerText(), '');
+  const toggleBox = await toggle.boundingBox();
+  const logoBox = await logo.boundingBox();
+  assert.equal(toggleBox.y + toggleBox.height / 2, logoBox.y + logoBox.height / 2);
   await button('收起侧栏').click();
   await page.locator('.studio-sidebar[data-collapsed="true"]').waitFor();
   assert.deepEqual(await sidebarIcons(), expandedIcons);
+  assert.deepEqual(await toggle.boundingBox(), await logo.boundingBox());
+  await toggle.hover();
+  assert.equal(await logo.isVisible(), false);
+  assert.equal(await toggle.evaluate((el) => getComputedStyle(el).opacity), '1');
+  await workflowGroup.hover();
+  assert.equal(await logo.isVisible(), true);
   await button('展开侧栏').click();
   await page.locator('.studio-sidebar[data-collapsed="false"]').waitFor();
   assert.deepEqual(await sidebarIcons(), expandedIcons);
@@ -617,8 +636,9 @@ try {
     await button('收起卡片').click();
     assert.deepEqual(await sampleTop(), [y], `收起卡片时上沿移动，窗口宽度 ${width}`);
     assert.equal((await restore.boundingBox()).y, y);
-    if (width <= 700) await page.locator('.graph-bar:visible').getByRole('button', { name: '画布' }).click();
-    await button('适应').click({ trial: true });
+    assert.equal(await page.locator('.graph-bar, .node-list').count(), 0);
+    await page.locator('.studio-editor-pane:visible .react-flow__pane').waitFor();
+    await button('适应全图').click({ trial: true });
     await restore.click();
     assert.deepEqual(await sampleTop(), [y]);
   }
@@ -627,12 +647,41 @@ try {
   const expandPanel = button('展开底部面板');
   await collapsePanel.click({ trial: true });
   const collapseBox = await collapsePanel.boundingBox();
-  assert.ok(collapseBox.x + collapseBox.width <= (await panelTabs.first().boundingBox()).x);
+  const lastTab = await panelTabs.last().boundingBox();
+  assert.ok(collapseBox.x >= lastTab.x + lastTab.width);
+  assert.equal(await collapsePanel.locator('.bi-x-lg').count(), 1);
+  const grip = page.getByRole('separator', { name: '调整底部面板高度' });
+  await grip.press('ArrowUp');
+  const slot = page.locator('.studio-bottom-slot');
+  const panelHeight = (await slot.boundingBox()).height;
+  const waitForSlide = () => slot.evaluate(async (element) => {
+    const transitions = element.getAnimations();
+    await Promise.all(transitions.map((transition) => transition.finished));
+    return transitions.length;
+  });
   await collapsePanel.click();
+  assert.ok(await waitForSlide());
+  await page.locator('.studio-bottom').waitFor({ state: 'detached' });
   const expandBox = await expandPanel.boundingBox();
-  for (const key of ['x', 'width', 'height']) assert.equal(expandBox[key], collapseBox[key]);
+  const workspace = page.locator('.studio-workspace');
+  const bounds = await workspace.boundingBox();
+  assert.equal(await workspace.locator('.studio-bottom-strip, .studio-bottom').count(), 0);
+  assert.equal((await workspace.locator('.studio-workarea').boundingBox()).height, bounds.height);
+  assert.ok(Math.abs(expandBox.x + expandBox.width / 2 - bounds.x - bounds.width / 2) < 1);
   await expandPanel.click();
-  await page.locator('.studio-bottom').waitFor();
+  assert.ok(await waitForSlide());
+  assert.equal((await slot.boundingBox()).height, panelHeight);
+  await collapsePanel.click();
+  await expandPanel.click();
+  await waitForSlide();
+  assert.equal((await slot.boundingBox()).height, panelHeight);
+  await grip.press('ArrowDown');
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await collapsePanel.click();
+  assert.equal(await waitForSlide(), 0);
+  await expandPanel.click();
+  assert.equal(await waitForSlide(), 0);
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
 
   assert.deepEqual(await page.locator('.studio-card-tabs').getByRole('tab').allTextContents(), ['节点', '属性']);
 
@@ -648,8 +697,7 @@ try {
     assert.ok((await operations.boundingBox()).x < (await page.locator('.studio-tabs').boundingBox()).x);
     await page.keyboard.press('Escape');
     await menu.waitFor({ state: 'hidden' });
-    await button('适应').click();
-    await button('重新布局').click({ trial: true });
+    await button('适应全图').click();
   }
   await page.setViewportSize({ width: 1463, height: 743 });
   await page.locator('.studio-workflow-link').filter({ hasText: '旁路流程' }).click();
@@ -718,7 +766,7 @@ try {
   const result = page.locator('.run-view pre').first();
   assert.equal(JSON.parse(await result.innerText()).task, multiline);
   await page.getByRole('tab', { name: '执行画布' }).click();
-  await button('适应').click();
+  await button('适应全图').click();
   await page.waitForFunction(() => {
     const end = document.querySelector('.run-view [aria-label="出口"]');
     const panel = document.querySelector('.studio-bottom');

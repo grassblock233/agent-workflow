@@ -747,7 +747,6 @@ export default function Editor({
       <Canvas
         key={path.join('/')}
         graph={g}
-        revision={draft}
         layout={layerLayout(draft.layout, path)}
         types={types}
         selected={selected}

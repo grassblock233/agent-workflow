@@ -29,9 +29,6 @@
     height: max(340px, 55dvh);
     flex: none;
   }
-  .node-list {
-    max-height: 55dvh;
-  }
   .tasks-panel-resize {
     display: none;
   }
@@ -40,9 +37,6 @@
   }
   .toolbar {
     padding: 7px 12px;
-  }
-  .graph-bar {
-    padding: 6px;
   }
   .pending-panel {
     width: calc(100% - 16px);

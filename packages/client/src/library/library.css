@@ -1009,9 +1009,6 @@
   flex: 1;
   min-height: 0;
 }
-.module-editor-dialog .module-editor-canvas .node-list {
-  max-height: none;
-}
 @media (max-width: 700px) {
   .proj-dialog.module-editor-dialog {
     height: min(94dvh, 960px);
