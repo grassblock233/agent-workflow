@@ -19,6 +19,22 @@ kind: "package-reference"
 
 ## 使用本包
 
+### 文本图
+
+[文本图样例](tests/fixtures/text.json)可以直接在内存中运行。浏览器可从 `@weave/workflow/graph` 导入 `prepareTextGraph` 校验定义。默认按运行条件检查，第三个参数传 `'draft'` 可检查缺线草稿。执行前必须按运行条件重新编译。端口和调用规则见[文本图边界](../../docs/backend/modules.md#4-文本图边界)。
+
+```ts
+import { readFileSync } from 'node:fs';
+import { createWorkflow, prepareTextGraph, textHandlers } from '@weave/workflow';
+
+const source = JSON.parse(readFileSync('packages/workflow/tests/fixtures/text.json', 'utf8'));
+const { graph, input } = prepareTextGraph(source);
+const run = await createWorkflow({ handlers: textHandlers() }).start(graph, input);
+console.log(run.root.output?.result); // 默认|正文
+```
+
+调用工作流时，把 `workflows` 映射传入第二个参数。使用独立工具时，编译和 `textHandlers(bindings, invoke)` 共用宿主固定的 `bindings.tools` 声明。只登记可独立调用的工具。宿主在 `invoke` 内核验权限、处理取消和外部操作回执，成功返回文本，失败抛错。缺少调用宿主时工具节点失败。示例见[文本图测试](tests/text-graph.test.ts)。
+
 ### 最小图
 
 ```ts

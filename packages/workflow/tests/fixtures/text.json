@@ -1,0 +1,21 @@
+{
+  "nodes": [
+    { "id": "local", "type": "input", "config": { "value": "正文" } },
+    {
+      "id": "in",
+      "type": "start",
+      "config": { "outputs": [{ "id": "title", "label": "标题", "default": "默认" }] }
+    },
+    { "id": "format", "type": "template", "config": { "template": "{{title}}|{{body}}" } },
+    {
+      "id": "out",
+      "type": "end",
+      "config": { "inputs": [{ "id": "result", "label": "结果", "required": true }] }
+    }
+  ],
+  "edges": [
+    { "id": "a", "kind": "data", "from": ["local", "value"], "to": ["format", "body"] },
+    { "id": "b", "kind": "data", "from": ["in", "title"], "to": ["format", "title"] },
+    { "id": "c", "kind": "data", "from": ["format", "text"], "to": ["out", "result"] }
+  ]
+}

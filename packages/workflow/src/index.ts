@@ -18,8 +18,9 @@ import {
   type Values,
   type Edge,
 } from './graph';
-export * from './graph';
+export * from './graph-api';
 export * from './inputs';
+export * from './text-workflow';
 
 export type NodeStatus =
   | 'pending'

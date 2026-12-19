@@ -366,7 +366,7 @@ export function shape(n: Node, describe: Describe): Shape {
     }
   }
 }
-const valid = (id: string) =>
+export const validGraphId = (id: unknown): id is string =>
   typeof id === 'string' && /^[\p{L}\p{N}_:.-]+$/u.test(id) && !Object.hasOwn(Object.prototype, id);
 export function validate(
   graph: Graph,
@@ -391,7 +391,7 @@ export function validate(
     if ((n?.type as string) === 'context')
       fail('UNSUPPORTED_NODE_TYPE context ' + n.id + '：请用画布记忆池重建节点和连线');
     if (
-      !valid(n?.id) ||
+      !validGraphId(n?.id) ||
       Object.keys(n).some((k) => !['id', 'type', 'label', 'config'].includes(k)) ||
       (n.label !== undefined && typeof n.label !== 'string') ||
       nodes.has(n.id) ||
@@ -411,7 +411,7 @@ export function validate(
         if (!ports || typeof ports !== 'object' || Array.isArray(ports)) throw Error('INVALID_PORTS');
         for (const [k, v] of Object.entries(ports)) {
           if (
-            !valid(k) ||
+            !validGraphId(k) ||
             typeof v !== 'string' ||
             (!builtinTypes.includes(baseType(v)) && !Object.hasOwn(known, baseType(v)))
           )

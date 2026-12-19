@@ -1,0 +1,263 @@
+import {
+  checkValues,
+  json,
+  validGraphId,
+  validate,
+  type Edge,
+  type Graph,
+  type Node,
+  type Ports,
+  type Values,
+} from './graph';
+
+export type TextPort = {
+  id: string;
+  label: string;
+  description?: string;
+  required?: boolean;
+  default?: string;
+};
+export type TextGraph = {
+  nodes: (Node & { type: 'input' | 'start' | 'end' | 'concat' | 'template' | 'module' | 'call' | 'tool' })[];
+  edges: ({ id: string } & (
+    | { kind: 'data'; from: [string, string]; to: [string, string] }
+    | { kind: 'control'; from: string; to: string }
+  ))[];
+};
+export type TextParameter = {
+  type: 'string' | 'boolean' | 'number' | 'json';
+  optional?: boolean;
+  accepts?: (value: unknown) => boolean;
+};
+export type TextBindings = {
+  workflows?: ReadonlyMap<string, TextGraph>;
+  tools?: ReadonlyMap<string, Record<string, TextParameter>>;
+};
+
+function fields(value: unknown, allowed: string[], path: string): asserts value is Values {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) throw Error(path + ' INVALID_OBJECT');
+  for (const key of Object.keys(value))
+    if (!allowed.includes(key)) throw Error(path + ' INVALID_FIELD ' + key);
+}
+function ports(list: unknown, path: string) {
+  if (!Array.isArray(list)) throw Error(path + ' INVALID_PORTS');
+  const types: Ports = {},
+    defaults: Record<string, string> = {};
+  for (const p of list) {
+    fields(p, ['id', 'label', 'required', 'description', 'default'], path);
+    if (
+      !validGraphId(p.id) ||
+      Object.hasOwn(types, p.id) ||
+      typeof p.label !== 'string' ||
+      !p.label.trim() ||
+      (p.required !== undefined && typeof p.required !== 'boolean') ||
+      (p.description !== undefined && typeof p.description !== 'string') ||
+      (p.default !== undefined && typeof p.default !== 'string')
+    )
+      throw Error(path + ' INVALID_PORT ' + p.id);
+    types[p.id] = p.required === false ? 'String?' : 'String';
+    if (p.default !== undefined) defaults[p.id] = p.default;
+  }
+  return { types, defaults };
+}
+
+function parameter(spec: TextParameter, value: unknown, edge: boolean, path: string) {
+  try {
+    if (edge && spec.type !== 'string') {
+      if (typeof value !== 'string' || (spec.type === 'boolean' && value !== 'true' && value !== 'false'))
+        throw Error();
+      value = JSON.parse(value);
+    }
+    json(value);
+    if ((spec.type !== 'json' && typeof value !== spec.type) || (spec.accepts && !spec.accepts(value)))
+      throw Error();
+    return value;
+  } catch {
+    throw Error(path + ' INVALID_PARAMETER');
+  }
+}
+
+// Only explicitly registered standalone tools can contribute ports.
+export function textTool(node: Node, bindings: TextBindings, path: string, draft = false) {
+  fields(node.config, ['name', 'params'], path);
+  const { name, params } = node.config;
+  const schema = typeof name === 'string' && bindings.tools?.get(name);
+  if (!schema) throw Error(path + ' UNKNOWN_TOOL');
+  fields(params, Object.keys(schema), path);
+  const inputs: Ports = {},
+    literals: Values = {};
+  for (const [key, spec] of Object.entries(schema)) {
+    const at = path + '.' + key;
+    if (!validGraphId(key)) throw Error(at + ' INVALID_PARAMETER');
+    if (!Object.hasOwn(params, key)) {
+      if (!draft && !spec.optional) throw Error(at + ' MISSING_PARAMETER');
+      continue;
+    }
+    const binding = params[key];
+    fields(binding, ['source', 'value'], at);
+    if (binding.source === 'edge' && !Object.hasOwn(binding, 'value'))
+      inputs[key] = spec.optional ? 'String?' : 'String';
+    else if (binding.source === 'literal') literals[key] = parameter(spec, binding.value, false, at);
+    else throw Error(at + ' INVALID_BINDING');
+  }
+  return {
+    name,
+    inputs,
+    args(input: Values) {
+      const args = structuredClone(literals);
+      for (const [key, value] of Object.entries(input))
+        args[key] = parameter(schema[key], value, true, path + '.' + key);
+      return args;
+    },
+  };
+}
+
+export const placeholder = /\{\{\s*([\p{L}\p{N}_:.-]+)(\?)?\s*\}\}/gu;
+
+export function textShape(node: Node, bindings: TextBindings, path = node.id, draft = false) {
+  const inputs: Ports = {};
+  switch (node.type) {
+    case 'input':
+      fields(node.config, ['value'], path);
+      if (typeof node.config.value !== 'string') throw Error(path + ' INVALID_INPUT value');
+      return { inputs, outputs: { value: 'String' } as Ports };
+    case 'template': {
+      fields(node.config, ['template'], path);
+      if (typeof node.config.template !== 'string') throw Error(path + ' INVALID_TEMPLATE');
+      for (const [, key, opt] of node.config.template.matchAll(placeholder)) {
+        if (!validGraphId(key)) throw Error(path + ' INVALID_PORT ' + key);
+        if (!opt || !Object.hasOwn(inputs, key)) inputs[key] = opt ? 'String?' : 'String';
+      }
+      break;
+    }
+    case 'concat':
+      if (node.config.separator !== undefined && typeof node.config.separator !== 'string')
+        throw Error(path + ' INVALID_SEPARATOR');
+      return { inputs: node.config.inputs as Ports, outputs: { text: 'String' } };
+    case 'tool':
+      return { inputs: textTool(node, bindings, path, draft).inputs, outputs: { text: 'String' } };
+    default:
+      throw Error(path + ' UNSUPPORTED_TEXT_NODE ' + node.type);
+  }
+  return { inputs, outputs: { text: 'String' } };
+}
+
+/** Resolve definitions before scheduling. Child defaults are overridden only by present edge values. */
+export function prepareTextGraph(
+  definition: TextGraph,
+  bindings: TextBindings = {},
+  mode: 'run' | 'draft' = 'run',
+) {
+  const draft = mode === 'draft';
+  const stack = new Set<TextGraph>();
+  function compile(
+    source: TextGraph,
+    path: string,
+    composite = false,
+  ): { graph: Graph; input: Record<string, string> } {
+    if (stack.has(source)) throw Error(path + ' RECURSIVE_CALL');
+    if (!composite) json(source);
+    stack.add(source);
+    fields(source, ['nodes', 'edges'], path);
+    if (!Array.isArray(source.nodes) || !Array.isArray(source.edges)) throw Error(path + ' INVALID_GRAPH');
+    const nodeIds = new Set<string>();
+    let input: Record<string, string> = {};
+    let starts = 0,
+      ends = 0;
+    const nodes = source.nodes.map((node): Node => {
+      fields(node, ['type', 'config', 'label', 'id'], path);
+      const at = path + '/' + node.id;
+      if (!validGraphId(node.id) || nodeIds.has(node.id)) throw Error(at + ' INVALID_NODE');
+      nodeIds.add(node.id);
+      const c = node.config;
+      switch (node.type) {
+        case 'start': {
+          fields(c, ['outputs'], at);
+          const { types, defaults } = ports(c.outputs, at);
+          input = defaults;
+          starts++;
+          if (!draft && path === 'root') {
+            try {
+              checkValues(types, input, false);
+            } catch (e) {
+              throw Error(at + ' ' + (e as Error).message);
+            }
+          }
+          return { ...node, config: { outputs: types } };
+        }
+        case 'end':
+        case 'concat': {
+          fields(c, node.type === 'end' ? ['inputs'] : ['inputs', 'separator'], at);
+          const { types, defaults } = ports(c.inputs, at);
+          if (node.type === 'end') ends++;
+          return {
+            ...node,
+            config: {
+              ...c,
+              inputs: types,
+              constants: defaults,
+              ...(node.type === 'concat' ? { order: (c.inputs as TextPort[]).map((p) => p.id) } : {}),
+            },
+          };
+        }
+        case 'module':
+        case 'call': {
+          const inline = node.type === 'module';
+          fields(c, inline ? ['kind', 'graph', 'layout', 'sourceId'] : ['workflowId'], at);
+          if (
+            inline &&
+            (c.kind !== 'composite' || (c.sourceId !== undefined && typeof c.sourceId !== 'string'))
+          )
+            throw Error(at + ' INVALID_MODULE');
+          const target = inline
+            ? (c.graph as TextGraph)
+            : typeof c.workflowId === 'string' && bindings.workflows?.get(c.workflowId);
+          if (!target) throw Error(at + ' MISSING_GRAPH');
+          const child = compile(target, at, inline);
+          return { ...node, type: 'subgraph', config: { graph: child.graph, constants: child.input } };
+        }
+        case 'tool':
+        case 'input':
+        case 'template':
+          return structuredClone(node);
+        default:
+          throw Error(at + ' UNSUPPORTED_TEXT_NODE');
+      }
+    });
+    if (starts > 1 || ends > 1 || (!draft && (ends !== 1 || (composite && starts !== 1))))
+      throw Error(path + ' INVALID_ENDPOINTS');
+    const ids = new Set<string>();
+    const edges = source.edges.map((edge): Edge => {
+      fields(edge, ['id', 'kind', 'from', 'to'], path);
+      const { id, ...rest } = edge;
+      const endpoint = (v: unknown) =>
+        Array.isArray(v) && v.length === 2 && validGraphId(v[0]) && validGraphId(v[1]);
+      if (
+        !validGraphId(id) ||
+        ids.has(id) ||
+        !(rest.kind === 'control'
+          ? validGraphId(rest.from) && validGraphId(rest.to)
+          : rest.kind === 'data' && endpoint(rest.from) && endpoint(rest.to))
+      )
+        throw Error(path + ' INVALID_EDGE ' + id);
+      const from = rest.kind === 'control' ? rest.from : rest.from[0];
+      const to = rest.kind === 'control' ? rest.to : rest.to[0];
+      if (!nodeIds.has(from) || !nodeIds.has(to))
+        throw Error(path + ' INVALID_EDGE ' + id + ' ' + from + ' -> ' + to);
+      ids.add(id);
+      return structuredClone(rest);
+    });
+    stack.delete(source);
+    return { graph: { nodes, edges }, input };
+  }
+
+  const result = compile(definition, 'root');
+  validate(
+    result.graph,
+    (n) => ({ version: 1, ports: () => textShape(n, bindings, n.id, draft) }),
+    {},
+    'root',
+    mode,
+  );
+  return result;
+}
