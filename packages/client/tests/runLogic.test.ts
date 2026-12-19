@@ -22,7 +22,6 @@ import {
   loadTraceMore,
   loadTraceRefresh,
   mergeTraceEntries,
-  nodeTraceSummary,
   reconnectDelay,
   resolveRunFocus,
   runResultOutputs,
@@ -83,7 +82,6 @@ const snapshot = (over: Partial<Snapshot> = {}): Snapshot => {
 };
 
 const t0 = '2026-12-18T00:00:00.000Z';
-const after = (ms: number) => new Date(Date.parse(t0) + ms).toISOString();
 
 const trace = (id: string, type: string, detail: unknown, time = t0): Trace => ({
   id,
@@ -123,141 +121,6 @@ test('trace 级别、类型标签与摘要与底部面板保持一致', () => {
     'read_file、grep',
   );
   assert.equal(traceSummary(trace('p', 'agent-execution.plan', { summary: '计划已生成' })), '计划已生成');
-});
-
-test('节点调用汇总提取 invocation、请求耗时、工具与上下文来源', () => {
-  const rows: Trace[] = [
-    trace(
-      'inv-1',
-      'invocation',
-      {
-        agent: '编码者',
-        status: 'completed',
-        steps: 2,
-        completion: 'natural',
-        usage: { input: 100, output: 20, cachedInput: 5, incomplete: false, cacheUnknown: false },
-        injections: [{ id: 'inj-1', source: 'project', text: '上下文 A', poolId: 'pool-1' }],
-      },
-      after(-100),
-    ),
-    trace('req-1', 'business', {
-      invocationId: 'inv-1',
-      step: 1,
-      model: 'm1',
-      startedAt: t0,
-      endedAt: after(2000),
-      estimate: { value: 50, window: 1000, occupancy: 0.05, input: 900 },
-      reply: { status: 'completed', text: '第一步', usage: { input: 60, output: 10, cachedInput: 2 } },
-      tools: [
-        {
-          id: 'call-1',
-          name: 'read_file',
-          arguments: { path: 'a.txt' },
-          status: 'success',
-          result: { status: 'success', data: { ok: true } },
-          modelContent: 'ok',
-          evidenceRef: 'ev-1',
-        },
-        {
-          id: 'call-2',
-          name: 'memory_write',
-          arguments: { query: '规范' },
-          status: 'success',
-          result: { status: 'success', data: { items: [] } },
-          modelContent: '[]',
-          evidenceRef: 'ev-2',
-        },
-      ],
-      injections: [{ id: 'inj-1', source: 'project', text: '上下文 A', poolId: 'pool-1' }],
-    }),
-    trace('req-2', 'business', {
-      invocationId: 'inv-1',
-      step: 2,
-      model: 'm1',
-      startedAt: after(1000),
-      endedAt: after(5000),
-      reply: { status: 'failed', code: 'MODEL_ERROR' },
-      tools: [
-        {
-          id: 'call-3',
-          name: 'memory_read',
-          arguments: { id: 'e-1' },
-          status: 'error',
-          result: { status: 'error', code: 'NOT_FOUND' },
-          modelContent: 'NOT_FOUND',
-          evidenceRef: 'ev-3',
-        },
-      ],
-      injections: [{ id: 'inj-2', source: 'manual', text: '上下文 B' }],
-    }),
-    trace('batch-1', 'tool', {
-      entries: [
-        {
-          call: { id: 'call-4', name: 'shell', arguments: { command: 'ls' } },
-          result: { status: 'error', code: 'DENIED' },
-          modelContent: 'DENIED',
-          key: 'ev-4',
-        },
-      ],
-    }),
-  ];
-  const summary = nodeTraceSummary(rows, Date.parse(after(5000)));
-  assert.equal(summary.status, 'completed');
-  assert.equal(summary.steps, 2);
-  assert.equal(summary.durationMs, 5000);
-  assert.equal(summary.invocations.length, 1);
-  assert.equal(summary.invocations[0].agent, '编码者');
-  assert.equal(summary.invocations[0].durationMs, 5000);
-  assert.equal(summary.invocations[0].outputText, undefined);
-  assert.equal(summary.invocations[0].completion, 'natural');
-  assert.equal(summary.requests.length, 2);
-  assert.equal(summary.requests[0].durationMs, 2000);
-  assert.equal(summary.requests[0].model, 'm1');
-  assert.equal(summary.requests[0].estimate?.value, 50);
-  assert.equal(summary.requests[0].estimate?.window, 1000);
-  assert.equal(summary.requests[0].status, 'completed');
-  assert.equal(summary.requests[0].text, '第一步');
-  assert.equal(summary.requests[1].durationMs, 4000);
-  assert.equal(summary.requests[1].status, 'failed');
-  assert.equal(summary.requests[1].error, 'MODEL_ERROR');
-  assert.deepEqual(
-    summary.tools.map((tool) => tool.name),
-    ['read_file', 'memory_write', 'memory_read', 'shell'],
-  );
-  assert.deepEqual(summary.tools[0].arguments, { path: 'a.txt' });
-  assert.equal(summary.tools[3].evidenceRef, 'ev-4');
-  assert.deepEqual(
-    summary.injections.map((item) => item.id),
-    ['inj-1', 'inj-2'],
-  );
-  assert.equal(summary.usage.input, 100);
-  assert.equal(summary.usage.output, 20);
-  assert.equal(summary.usage.cachedInput, 5);
-  assert.equal(summary.usage.incomplete, true);
-  assert.deepEqual(summary.errors, ['模型回复：MODEL_ERROR']);
-});
-
-test('节点调用汇总：无 invocation 行时按请求汇总用量，进行中的请求计入当前耗时', () => {
-  const rows: Trace[] = [
-    trace('req-1', 'business', {
-      startedAt: t0,
-      endedAt: after(1500),
-      reply: { status: 'completed', usage: { input: 30, output: 4, cachedInput: 1 } },
-    }),
-    trace('req-2', 'business', {
-      startedAt: after(2000),
-      reply: { status: 'running' },
-    }),
-  ];
-  const now = Date.parse(after(3500));
-  const summary = nodeTraceSummary(rows, now);
-  assert.equal(summary.durationMs, 3500);
-  assert.equal(summary.requests[1].durationMs, 1500);
-  assert.equal(summary.usage.input, 30);
-  assert.equal(summary.usage.output, 4);
-  assert.equal(summary.usage.cachedInput, 1);
-  assert.equal(summary.usage.incomplete, true);
-  assert.equal(summary.invocations.length, 0);
 });
 
 test('连线传递值：数据边、控制边与反馈边', () => {

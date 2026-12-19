@@ -348,12 +348,13 @@ try {
     await dialog.waitFor({ state: 'detached' });
     assert.match(page.url(), /#project\/[^/]+\/workflow\/main$/);
     assert.equal(await page.locator('.run-view').count(), 0);
-    // 运行结束后回到编辑画布，侧卡“运行”保留上一轮该节点的实际输入输出。
+    // 运行结束后回到编辑画布，侧卡“运行”保留上一轮该节点的状态。
     await page.locator('.studio-tab-pane:visible .react-flow__node').first().waitFor();
     assert.equal(await page.getByRole('button', { name: '终止', exact: true }).count(), 0);
     await page.locator('.studio-tab-pane:visible .react-flow__node').filter({ hasText: '结果展示' }).click();
     await cardTab('运行').click();
-    await page.locator('.studio-card-body').getByText('你好，' + value + '！').waitFor();
+    await page.locator('.studio-card-body .run-inspector-origin').waitFor();
+    assert.equal(await page.locator('.run-diagnostics').count(), 0);
     // 当前工作流的“输出与交付”只显示该工作流绑定运行的结果。
     await bottomTab('输出与交付').click();
     await page.locator('.studio-bottom-body').getByText(/运行 [0-9a-f]{8} · 已完成/).waitFor();

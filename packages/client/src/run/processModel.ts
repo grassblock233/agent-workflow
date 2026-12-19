@@ -114,6 +114,34 @@ export function toolCategory(name: string): ToolCategory {
   return 'other';
 }
 
+const toolLabels = new Map([
+  ...discussionActions,
+  ['grep', '搜索内容'], ['glob', '查找文件'], ['apply_patch', '修改文件'],
+  ['web_search', '网页搜索'], ['web_fetch', '网页获取'],
+  ['skill', '加载技能'], ['load_mcp_tools', '加载 MCP 工具'],
+]);
+
+function activityLabel(name: string) {
+  return name.endsWith('__load_tools') ? '加载 MCP 工具' : toolLabels.get(name);
+}
+
+export function toolActivity(tool: TraceTool) {
+  const args = record(tool.arguments);
+  const category = toolCategory(tool.name);
+  const label = activityLabel(tool.name) ?? ({
+    command: '运行命令', read: '读取文件', write: '写入文件', other: tool.name,
+  })[category];
+  const description = text(args?.description) ?? text(args?.purpose) ?? text(args?.summary)
+    ?? text(args?.question) ?? text(args?.title) ?? text(args?.query) ?? text(args?.url)
+    ?? text(args?.pattern) ?? text(args?.command) ?? text(args?.cmd) ?? text(args?.path)
+    ?? text(args?.file_path) ?? text(args?.file) ?? text(args?.member) ?? text(args?.topic)
+    ?? text(args?.name) ?? text(args?.id)
+    ?? (Array.isArray(args?.tools) ? args.tools.filter((item) => typeof item === 'string').join('、') : undefined);
+  const output = text(tool.modelContent) ?? text(record(tool.result)?.modelContent) ?? text(tool.result);
+  const result = output && output !== description && !/^\s*[\[{]/.test(output) ? output : undefined;
+  return { label, description, category, result };
+}
+
 function toolNoun(category: ToolCategory): string {
   switch (category) {
     case 'read':
@@ -170,6 +198,10 @@ export function toolGroupSummary(
     return { summary: (active ? '正在' : '') + summary + count, tone };
   }
   if (active) return { summary: activeToolText(tools), tone };
+  if (tools.some((tool) => activityLabel(tool.name))) {
+    const labels = [...new Set(tools.map((tool) => toolActivity(tool).label))];
+    return { summary: labels.join('，'), tone };
+  }
   const counts = { read: 0, write: 0, command: 0, other: 0 };
   for (const tool of tools) counts[toolCategory(tool.name)] += 1;
   const parts: string[] = [];
@@ -339,7 +371,8 @@ export function processSpeakers(segments: readonly ProcessSegment[]): ProcessSpe
   for (const segment of segments) {
     if (segment.kind === 'interaction' || !segment.speaker) continue;
     if (speakers.has(segment.speaker)) continue;
-    const label = segment.speakerLabel ?? segment.speaker;
+    const role = segment.speakerLabel?.split(/[：:]/, 1)[0].trim();
+    const label = role || segment.speakerLabel || segment.speaker;
     speakers.set(segment.speaker, {
       id: segment.speaker,
       label,

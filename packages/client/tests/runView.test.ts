@@ -15,7 +15,8 @@ import type {
 import type { RunSnapshot } from '../src/run/types';
 import { TraceEntry, TraceTools } from '../src/run/RunTrace';
 import RunInspector from '../src/run/RunInspector';
-import ProcessView from '../src/run/ProcessView';
+import MarkdownText from '../src/primitives/MarkdownText';
+import ProcessView, { ToolActivityList } from '../src/run/ProcessView';
 import { processSegments, filterProcessSegments, speakerLabels } from '../src/run/processModel';
 
 const node = (id: string, type: Node['type'] = 'agent', label?: string): Node => ({
@@ -142,7 +143,7 @@ test('检查器：数据边显示端点、轮次与传递值', () => {
   assert.match(html, /数据边把源槽输出端口的值传给目标槽输入端口/);
 });
 
-test('检查器：节点显示公开过程、输入输出与子图入口，不再出现重跑或试跑', () => {
+test('检查器：节点显示公开过程与子图入口，不再出现重跑或试跑', () => {
   const root = frame('root', { nodes: [node('a', 'agent', '编码')], edges: [] }, [
     slot('slot-a', 'a', 'completed', { round: 2, input: { task: '写代码' }, output: { text: '完成' } }),
   ]);
@@ -187,15 +188,11 @@ test('检查器：节点显示公开过程、输入输出与子图入口，不�
   assert.match(rootHtml, /第 2 轮/);
   assert.match(rootHtml, /展开子图/);
   assert.match(rootHtml, /执行过程/);
-  assert.match(rootHtml, /运行详情/);
+  assert.doesNotMatch(rootHtml, /运行详情|run-diagnostics/);
   assert.doesNotMatch(rootHtml, /写代码|节点耗时|模型调用记录/);
   const input = frame('input', { nodes: [node('a', 'start')], edges: [] }, root.slots);
   const details = render({ frame: input });
-  assert.match(details, /写代码/);
-  assert.match(details, /完成/);
-  assert.match(details, /节点耗时/);
-  assert.match(details, /该节点暂无模型调用记录/);
-  assert.match(details, /流程 · 运行 <code title="run-1">run-1<\/code>/);
+  assert.doesNotMatch(details, /运行详情|写代码|节点耗时|模型调用记录|run-diagnostics/);
   assert.doesNotMatch(rootHtml, /从此节点运行|单节点试跑|重新运行|局部重跑/);
 
   // Viewing the previous round (edit + last run) marks the origin and the changed draft content.
@@ -331,7 +328,7 @@ test('过程模型：工具按实例分组、发言者过滤不拼接两组，�
   assert.match(html, /执行了 1 条命令/);
   assert.match(html, /重复记录要覆盖还是跳过/);
   assert.match(html, /待回答/);
-  assert.match(html, /read_file/);
+  assert.doesNotMatch(html, /read_file/);
   assert.doesNotMatch(html, /npm test|src\/routes.ts/);
 
   const single = renderToStaticMarkup(
@@ -353,7 +350,7 @@ test('过程模型：进行中的工具组给出活动摘要，同角色不同�
       time: '2026-12-18T00:00:01.000Z',
       type: 'business',
       detail: {
-        agent: '审查者',
+        agent: '审查者：检查代码',
         instance: 'inst-1',
         invocationId: 'inv-1',
         tools: [{ id: 't1', name: 'read_file', arguments: { path: 'src/a.ts' } }],
@@ -365,7 +362,7 @@ test('过程模型：进行中的工具组给出活动摘要，同角色不同�
       time: '2026-12-18T00:00:02.000Z',
       type: 'business',
       detail: {
-        agent: '审查者',
+        agent: '审查者: 核对质量',
         instance: 'inst-2',
         invocationId: 'inv-2',
         tools: [{ id: 't2', name: 'grep', arguments: { pattern: 'foo' } }],
@@ -379,6 +376,22 @@ test('过程模型：进行中的工具组给出活动摘要，同角色不同�
   const labels = speakerLabels(segments);
   assert.equal(labels.get('inst-1'), '审查者 · inst-1');
   assert.equal(labels.get('inst-2'), '审查者 · inst-2');
+});
+
+test('工具活动用动作和说明展示，隐藏证据编号和原始参数', () => {
+  const html = renderToStaticMarkup(createElement(ToolActivityList, { tools: [
+    { id: 'a', name: 'select_speaker', arguments: { question: '请复核布局' },
+      evidenceRef: 'private-id', status: 'error', result: { code: 'CANCELLED' } },
+    { id: 'b', name: 'shell', arguments: { command: 'npm test', description: '验证布局' }, status: 'success' },
+  ] }));
+  assert.match(html, /选择发言人.*请复核布局.*已取消.*运行命令.*验证布局/s);
+  assert.doesNotMatch(html, /private-id|select_speaker|npm test|<pre>/);
+});
+
+test('Markdown 保留可滚动代码和表格，移除复制操作', () => {
+  const html = renderToStaticMarkup(createElement(MarkdownText, { text: '    hello\n\n|列|\n|---|\n|值|' }));
+  assert.match(html, /<pre.*hello.*markdown-table.*<table>/s);
+  assert.doesNotMatch(html, /复制|<button/);
 });
 
 test('运行对话按调用识别发言者，问题和用户回答留在后续发言之前', () => {

@@ -86,28 +86,6 @@
 .run-inspector-rerun .proj-btn { min-height: 28px; padding: 3px 8px; font-size: 12px; }
 .run-inspector-section { border-top: 1px solid var(--line); padding-top: 8px; display: grid; gap: 6px; min-width: 0; }
 .run-inspector-section h4 { margin: 0; font-size: 12px; color: var(--ink-2); }
-.run-inspector-section h5 { margin: 0; font-size: 12px; color: var(--ink-2); }
-.run-inspector-section-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
-.run-inspector-section-head h4 { margin: 0; }
-.run-inspector-section-head small { color: var(--muted); font-size: 12px; }
-.run-json { border: 1px solid var(--line); border-radius: 8px; background: var(--surface-soft); padding: 5px 8px; min-width: 0; }
-.run-json summary { cursor: pointer; font-size: 12px; color: var(--ink-2); }
-.run-json pre { margin: 6px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 12px; max-height: 220px; overflow: auto; }
-.run-usage-line { display: block; color: var(--muted); font-size: 12px; }
-.run-invocations, .run-requests { display: grid; gap: 6px; }
-.run-invocation { border: 1px solid var(--line); border-radius: 8px; padding: 6px 8px; display: grid; gap: 4px; background: var(--surface-soft); min-width: 0; }
-.run-invocation-head { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; font-size: 12px; }
-.run-invocation-head small { color: var(--muted); }
-.run-request { border: 1px solid var(--line); border-radius: 8px; padding: 5px 8px; background: var(--surface-soft); min-width: 0; }
-.run-request > summary { cursor: pointer; display: grid; gap: 2px; }
-.run-request > summary strong { font-size: 12px; color: var(--ink-2); }
-.run-request > summary small { color: var(--muted); font-size: 12px; display: flex; align-items: center; gap: 4px; flex-wrap: wrap; }
-.run-request-body { display: grid; gap: 6px; margin-top: 6px; min-width: 0; }
-.run-request-body h5 { margin: 0; font-size: 12px; color: var(--ink-2); }
-.run-extra-tools summary { cursor: pointer; font-size: 12px; color: var(--ink-2); }
-.run-context-list { margin: 0; padding-left: 16px; display: grid; gap: 4px; font-size: 12px; overflow-wrap: anywhere; }
-.run-context-list details { margin-top: 2px; }
-.run-context-list summary { cursor: pointer; color: var(--accent); font-size: 12px; }
 .run-edge-endpoints, .run-edge-state, .run-edge-condition { margin: 0; overflow-wrap: anywhere; font-size: 12px; }
 .run-edge-endpoints code { font-size: 12px; }
 .run-edge-condition { color: var(--ink-2); }

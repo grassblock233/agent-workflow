@@ -3,14 +3,15 @@ import type { Interaction, Trace } from '@weave/contracts';
 import { createFragmentStore, type FragmentStore } from '../conversation/discussionRows';
 import Icon from '../primitives/Icon';
 import MarkdownText from '../primitives/MarkdownText';
-import { TraceTools } from './RunTrace';
+import { toolFailure } from './RunTrace';
 import {
   filterProcessSegments,
   processHistory,
   withLiveFragments,
   processSpeakers,
   speakerLabels,
-  type ProcessSegment,
+  toolActivity,
+  type ProcessToolGroupSegment,
 } from './processModel';
 
 const emptyStream = createFragmentStore();
@@ -24,9 +25,35 @@ function Speaker({ name, index }: { name: string; index: number }) {
   );
 }
 
-function toolNames(segment: Extract<ProcessSegment, { kind: 'tools' }>) {
-  const names = [...new Set(segment.tools.map((tool) => tool.name))];
-  return names.slice(0, 2).join('、') + (names.length > 2 ? ' 等' : '');
+export function ToolActivityList({ tools }: Pick<ProcessToolGroupSegment, 'tools'>) {
+  return (
+    <div className="process-tools-body">
+      {tools.map((tool, index) => {
+        const { label, description, category, result } = toolActivity(tool);
+        const failed = /fail|error|exception|denied/.test(tool.status ?? '');
+        const state = failed ? (toolFailure(tool) === 'CANCELLED' ? '已取消' : toolFailure(tool) || '失败')
+          : /waiting|paused|pending|unknown/.test(tool.status ?? '') ? '等待处理'
+          : tool.status === 'cancelled' ? '已取消'
+          : !tool.status || tool.status === 'running' ? '进行中' : '';
+        const icon = { command: 'terminal', read: 'file-earmark-text', write: 'vector-pen', other: 'wrench' } as const;
+        const key = tool.evidenceRef ?? tool.id + ':' + index;
+        const row = <>
+          <Icon name={icon[category]} size={14} />
+          <span>{label}</span>
+          {description && <span className="process-tool-preview">· {description}</span>}
+          {state && <span className={failed ? 'tool-failed' : undefined}>{state}</span>}
+        </>;
+        if (!description && !result) return <div key={key} className="process-tool-row">{row}</div>;
+        return (
+          <details className="process-tool" key={key}>
+            <summary className="process-tool-row">{row}</summary>
+            {description && <p>{description}</p>}
+            {result && <p>{result}</p>}
+          </details>
+        );
+      })}
+    </div>
+  );
 }
 
 /**
@@ -174,7 +201,7 @@ export default function ProcessView({
         {brief && <div className="process-user" aria-label="我的需求">{brief}</div>}
         {loading && !segments.length && <p role="status" className="run-hint">正在读取调用记录…</p>}
         {!loading && !segments.length && (
-          <p className="run-hint">{running ? '等待首条回复…' : '暂无公开发言，可展开运行详情查看输入和输出。'}</p>
+          <p className="run-hint">{running ? '等待首条回复…' : '暂无公开发言。'}</p>
         )}
         {visible.map((segment) => {
           const id = segment.speaker;
@@ -217,14 +244,9 @@ export default function ProcessView({
                     {segment.tone === 'warn' && ' · 等待处理'}
                     {failures > 0 && <span className="tool-failed"> · {failures} 次失败</span>}
                     {failures > 0 && segment.tools.at(-1)?.status === 'success' && ' · 最后一次成功'}
-                    <small>{toolNames(segment)}</small>
                   </span>
                 </button>
-                {expanded && (
-                  <div className="process-tools-body">
-                    <TraceTools tools={segment.tools} />
-                  </div>
-                )}
+                {expanded && <ToolActivityList tools={segment.tools} />}
               </section>
             );
           }

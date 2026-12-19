@@ -48,7 +48,7 @@ function toolTarget(tool: Values) {
   return typeof target === 'string' ? <code className="tool-target">{target}</code> : null;
 }
 
-function toolFailure(tool: Values) {
+export function toolFailure(tool: Values) {
   const code = (tool.result as Values | undefined)?.code;
   if (typeof code !== 'string') return '';
   if (tool.name === 'finish_task' && code.startsWith('UNKNOWN_OUTPUT '))
