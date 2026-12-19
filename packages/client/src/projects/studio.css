@@ -1416,8 +1416,14 @@
 }
 .proj-dialog.appearance-dialog {
   --proj-dialog-width: 850px;
+  height: min(88dvh, 720px);
   border-radius: 22px;
-  overflow: auto;
+  overflow: hidden;
+}
+.appearance-dialog > div {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  height: 100%;
 }
 .appearance-dialog::backdrop {
   background: rgb(10 16 19 / 28%);
@@ -1431,20 +1437,38 @@
 .appearance-body {
   display: grid;
   grid-template-columns: 170px minmax(0, 1fr);
-  align-items: start;
   gap: 24px;
-  padding: 8px 12px 20px;
+  padding-left: 12px;
   grid-template-rows: minmax(0, 1fr);
-  max-height: min(74dvh, 660px);
 }
 .appearance-body > section {
   overflow: auto;
-  max-height: inherit;
-  padding: 0 12px 8px 4px;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+  padding: 8px 22px 24px 4px;
   overflow-wrap: anywhere;
+}
+.appearance-body > section::-webkit-scrollbar {
+  width: 5px;
+  background: transparent;
+}
+.appearance-body > section::-webkit-scrollbar-thumb {
+  background: color-mix(in srgb, var(--ink) 12%, transparent);
+  border-radius: 999px;
+}
+.appearance-body > section::-webkit-scrollbar-thumb:hover {
+  background: color-mix(in srgb, var(--ink) 28%, transparent);
+}
+@supports not selector(::-webkit-scrollbar) {
+  .appearance-body > section {
+    scrollbar-width: thin;
+    scrollbar-color: var(--line-strong) transparent;
+  }
 }
 .appearance-body nav {
   display: grid;
+  align-self: start;
+  padding-top: 8px;
   gap: 4px;
 }
 .appearance-body nav button {
@@ -1541,12 +1565,16 @@
 @media (max-width: 680px) {
   .appearance-body {
     grid-template-columns: minmax(0, 1fr);
-    padding: 0 16px 20px;
+    grid-template-rows: auto minmax(0, 1fr);
+    gap: 12px;
+    padding-left: 0;
   }
-  .appearance-body { grid-template-rows: auto minmax(0, 1fr); gap: 12px; }
-  .appearance-body nav { grid-template-columns: 1fr 1fr; }
+  .appearance-body nav {
+    grid-template-columns: 1fr 1fr;
+    padding: 0 16px;
+  }
   .appearance-body nav button { justify-content: center; padding: 8px 2px; }
-  .appearance-body > section { max-height: min(60dvh, 560px); padding-right: 4px; }
+  .appearance-body > section { padding: 0 15px 20px 20px; }
   .appearance-dialog fieldset { padding: 10px; }
   .appearance-options { gap: 4px; font-size: 12px; }
 }
