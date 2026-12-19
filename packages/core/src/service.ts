@@ -1230,7 +1230,7 @@ export class Service {
     ) => {
       if (!graph || !Array.isArray(graph.nodes)) return;
       for (const node of graph.nodes) {
-        if (node?.type === 'subgraph' && node.config?.graph)
+        if ((node?.type === 'subgraph' || node?.config?.kind === 'composite') && node.config?.graph)
           visit(node.config.graph as Graph, position, [...path, node.id]);
         if (node?.type === 'agent' && typeof node.config?.template === 'string') {
           const role = roleOf(String(node.config.template));
@@ -1936,7 +1936,7 @@ export class Service {
             // Unresolvable templates are reported by the normal execution path.
           }
         }
-        if (node?.type === 'subgraph' && node.config?.graph) visit(node.config.graph);
+        if ((node?.type === 'subgraph' || node?.config?.kind === 'composite') && node.config?.graph) visit(node.config.graph);
       }
     };
     visit(job.workflow?.graph);

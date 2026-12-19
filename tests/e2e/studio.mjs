@@ -926,9 +926,29 @@ try {
   await peer.getByRole('tab', { name: '已保存旁路' }).waitFor();
   await peer.close();
 
-  // 同一错误在编辑器、问题页和运行弹窗分别标明草稿或保存版本。
+  // 文本图的断线阻止启动，编辑保存的输入直接进入工作流。
+  const localInput = page.locator('.studio-tab-pane:visible .react-flow__node[data-id="in"]');
+  await localInput.click();
+  await cardTab('属性').click();
+  const wrap = button('封装为组合模块');
+  for (const accept of [false, true]) {
+    const response = page.waitForEvent('dialog').then(async dialog => {
+      assert.match(dialog.message(), /模块失败/);
+      if (accept) await dialog.accept();
+      else await dialog.dismiss();
+    });
+    await Promise.all([response, wrap.click()]);
+    if (!accept) await localInput.waitFor();
+  }
+  await button('另存到模块库').click();
+  const saveModuleDialog = page.getByRole('dialog', {name:'另存到模块库'});
+  await saveModuleDialog.getByRole('textbox').fill('文本副本');
+  await saveModuleDialog.getByRole('button',{name:'保存模块'}).click();
+  await saveModuleDialog.waitFor({state:'detached'});
+  await button('撤销').click();
+  await localInput.waitFor();
   const copiedEdge = page.locator('.studio-tab-pane:visible .react-flow__edge[aria-label="Edge from in to out"]');
-  await copiedEdge.waitFor({ state: 'visible' });
+  await copiedEdge.waitFor({ state: 'attached' });
   await copiedEdge.dispatchEvent('click');
   await page.locator('div.react-flow__edge-toolbar').getByRole('button', { name: '断开', exact: true }).click();
   await button('菜单').click();
@@ -937,15 +957,14 @@ try {
   await page.locator('.studio-bottom').getByText(/草稿校验.*出口.*task/).waitFor();
   const runForm = page.getByRole('dialog', { name: '运行工作流' });
   await button('保存并运行').click();
-  await runForm.getByRole('textbox').fill('测试断线');
-  await button('启动运行').click();
-  await runForm.getByText(/已保存的工作流.*出口.*task/).waitFor();
-  await button('返回编辑并定位问题').click();
+  await page.getByText(/MISSING_REQUIRED_INPUT/).first().waitFor();
+  assert.equal(await runForm.count(), 0);
   await button('撤销').click();
   const multiline = '甲行\n\n  乙行\n丙行';
+  await page.locator('.studio-tab-pane:visible .react-flow__node[data-id="in"]').click();
+  await page.getByLabel('输入正文').fill(multiline);
   await button('保存并运行').click();
-  await runForm.getByRole('textbox').fill(multiline);
-  await button('启动运行').click();
+  assert.equal(await runForm.count(), 0);
   await bottomTab('输出与交付').click();
   const result = page.locator('.studio-bottom-body .run-delivery pre').first();
   assert.equal(JSON.parse(await result.innerText()).task, multiline);

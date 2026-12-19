@@ -341,12 +341,15 @@ export function pasteNodes(draft: Workflow, path: string[], selection: Selection
   const names = [...current.nodes];
   for (const n of graph.nodes) {
     n.id = ids.get(n.id)!;
+    const owner = n.config.ownerNodeId;
+    if (typeof owner === 'string' && ids.has(owner)) n.config.ownerNodeId = ids.get(owner);
     if (n.type === 'memory') {
       n.config.name = nextMemoryName(names);
       names.push(n);
     }
   }
   for (const e of graph.edges) {
+    if (e.id) e.id = crypto.randomUUID();
     if (e.kind === 'data' || e.kind === 'memory') {
       e.from[0] = ids.get(e.from[0])!;
       e.to[0] = ids.get(e.to[0])!;

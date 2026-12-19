@@ -11,14 +11,20 @@ import {
 } from './graph';
 
 export function hasTextPorts(graph: Graph) {
-  return graph.nodes.some((node) =>
-    (node?.type === 'end' && Array.isArray(node.config?.inputs)) ||
-    (node?.type === 'start' && Array.isArray(node.config?.outputs)) ||
-    (node?.type === 'module' && node.config?.kind === 'composite'));
+  return graph.nodes.some(
+    (node) =>
+      (node?.type === 'end' && Array.isArray(node.config?.inputs)) ||
+      (node?.type === 'start' && Array.isArray(node.config?.outputs)) ||
+      (node?.type === 'module' && node.config?.kind === 'composite'),
+  );
 }
 
 export function portTypes(value: unknown): Ports {
-  return Array.isArray(value) ? ports(value, 'ports').types : (value as Ports) ?? {};
+  if (!Array.isArray(value)) return (value as Ports) ?? {};
+  // A draft may have a temporarily blank label while the user edits it.
+  return Object.fromEntries(
+    value.filter((p) => validGraphId(p?.id)).map((p) => [p.id, p.required === false ? 'String?' : 'String']),
+  );
 }
 
 export type TextPort = {

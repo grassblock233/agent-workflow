@@ -47,3 +47,5 @@ Status: implemented
 独立宿主的[文本图入口](../architecture/2026-12-19-text-graph.md)限定公开值为字符串，复用调度器和调用帧，工程工作流入口仍沿用原有契约。
 
 根运行的启动条件和隐式交接规则以[根运行启动检查](../architecture/2026-12-19-root-run-admission.md)为准。
+
+文本图的选区转换由[内联封装](../feature/2026-12-19-inline-selection.md)取代。工程资源的创建仍是独立操作。

@@ -32,7 +32,8 @@ import {
   nextMemoryName,
   type Selection,
 } from './graph';
-import { validateMemoryEdge } from '@weave/workflow/graph';
+import { hasTextPorts, validateMemoryEdge } from '@weave/workflow/graph';
+import { wrapSelection, removePort } from './composite';
 import { useEditorHistory } from './useEditorHistory';
 import { LinkForm } from './LinkForm';
 import { Properties } from './Properties';
@@ -42,12 +43,13 @@ import type { NodeOverlay } from './nodeStatus';
 
 export const blank = (): Graph => ({
   nodes: [
-    { id: 'in', type: 'start', config: { outputs: { task: 'String' } } },
-    { id: 'out', type: 'end', config: { inputs: { task: 'String' } } },
+    { id: 'in', type: 'input', label: '用户输入', config: { value: '' } },
+    { id: 'out', type: 'end', config: { inputs: [{ id: 'task', label: '正文' }] } },
   ],
-  edges: [{ kind: 'data', from: ['in', 'task'], to: ['out', 'task'] }],
+  edges: [{ id: 'body', kind: 'data', from: ['in', 'value'], to: ['out', 'task'] }],
 });
 export type EditorProject = {
+  saveModule?: (value: Workflow) => Promise<void>;
   validate: (graph: Graph) => Promise<void>;
   save: (value: Workflow, expectedVersion: number) => Promise<Resource<Workflow>>;
   copy: (value: Workflow) => Promise<Resource<Workflow>>;
@@ -69,6 +71,9 @@ export type EditorActions = {
   updateNode: (node: Node) => void;
   removeSelected: () => void;
   duplicateSelected: () => void;
+  wrapSelected: () => void;
+  saveInstance: () => void;
+  deletePort: (id: string, target?: string) => void;
   rename: (name: string) => void;
   enter: (id: string) => void;
   /** Select one node (or clear the selection) without changing the current subgraph path. */
@@ -193,6 +198,7 @@ export default function Editor({
     [query, filter] = useState(''),
     [panel, show] = useState<'add' | 'link' | 'edit'>('add');
   const [copyOpen, setCopyOpen] = useState(false);
+  const [moduleCopy, setModuleCopy] = useState<Workflow>();
   const [clipboardVersion, setClipboardVersion] = useState(0);
   const [busy, pending] = useState(false);
   useEffect(() => {
@@ -275,6 +281,15 @@ export default function Editor({
       copy();
       paste();
     },
+    wrapSelected,
+    deletePort,
+    saveInstance: () => {
+      if (blocked() || !node || node.config.kind !== 'composite' || !project.saveModule) return;
+      const prefix = layoutKey(node.id) + '/';
+      const layout = Object.fromEntries(Object.entries(draft.layout ?? {})
+        .filter(([key]) => key.startsWith(prefix)).map(([key, pos]) => [key.slice(prefix.length), pos]));
+      setModuleCopy(structuredClone({ name: node.label || '组合模块', graph: node.config.graph as Graph, layout }));
+    },
     rename: (name) => {
       if (!blocked()) set({ ...draft, name });
     },
@@ -298,6 +313,9 @@ export default function Editor({
       updateNode: (value) => actionsRef.current!.updateNode(value),
       removeSelected: () => actionsRef.current!.removeSelected(),
       duplicateSelected: () => actionsRef.current!.duplicateSelected(),
+      wrapSelected: () => actionsRef.current!.wrapSelected(),
+      saveInstance: () => actionsRef.current!.saveInstance(),
+      deletePort: (id, target) => actionsRef.current!.deletePort(id, target),
       rename: (name) => actionsRef.current!.rename(name),
       enter: (id) => actionsRef.current!.enter(id),
       select: (id) => actionsRef.current!.select(id),
@@ -321,7 +339,7 @@ export default function Editor({
     const ids = root.split('/').slice(1);
     let graph = draft.graph;
     for (const id of ids) {
-      const child = graph.nodes.find((n) => n.id === id && n.type === 'subgraph');
+      const child = graph.nodes.find((n) => n.id === id && (n.type === 'subgraph' || n.config.kind === 'composite'));
       if (!child) return;
       graph = child.config.graph as Graph;
     }
@@ -343,6 +361,9 @@ export default function Editor({
     insertion.current = undefined;
   }
   function set(next: Workflow) {
+    if (hasTextPorts(next.graph)) {
+      for (const edge of nested(next).edges) edge.id ??= crypto.randomUUID();
+    }
     commit(next);
     reset();
   }
@@ -363,6 +384,7 @@ export default function Editor({
   }
   function enterFromCanvas(id: string) {
     const target = g.nodes.find((item) => item.id === id);
+    if (target?.type === 'module' && target.config.kind === 'composite') return enter(id);
     const enterDraft = () => enter(id);
     if (target && target.type !== 'subgraph' && String(target.type) !== 'module' && String(target.type) !== 'call')
       return;
@@ -373,6 +395,40 @@ export default function Editor({
         enterDraft,
       );
     else if (target?.type === 'subgraph') enterDraft();
+  }
+  const latest = useRef({ draft, path, locked });
+  function deletePort(id: string, target?: string) {
+    if (blocked() || !node) return;
+    try {
+      const result = removePort(draft, path, node.id, id, target);
+      if (result.effects.length && !confirm([target ? '以下连线将改接' : '以下连线将断开', ...result.effects].join(String.fromCharCode(10)))) return;
+      set(result.draft);
+    } catch (error) {
+      problem((error as Error).message);
+    }
+  }
+  latest.current = { draft, path, locked };
+  async function wrapSelected() {
+    if (blocked()) return;
+    pending(true);
+    try {
+      const result = wrapSelection(draft, path, selection, types);
+      await project.validate(result.draft.graph);
+      if (latest.current.draft !== draft || latest.current.path !== path || latest.current.locked) return;
+      const preview = [
+        '将 ' + selection.length + ' 个节点封装为组合模块？',
+        '输入（' + result.inputs.length + '）' + result.inputs.map(p => p.label).join('、'),
+        '输出（' + result.outputs.length + '）' + result.outputs.map(p => p.label).join('、'),
+        '外部写入等下游操作会等模块成功后再执行。模块失败时不会执行这些操作。',
+      ];
+      if (!confirm(preview.join(String.fromCharCode(10)))) return;
+      set(result.draft);
+      choose(result.id);
+    } catch (error) {
+      problem((error as Error).message);
+    } finally {
+      pending(false);
+    }
   }
   function addMenu(pos?: { x: number; y: number }) {
     choose();
@@ -568,11 +624,33 @@ export default function Editor({
     window.addEventListener('keydown', shortcut);
     return () => window.removeEventListener('keydown', shortcut);
   });
+  function instantiate(type: NodeType) {
+    const n = newNode(type, catalog);
+    if (!hasTextPorts(g)) return n;
+    if (n.type === 'input') n.config = { value: '' };
+    if (n.type === 'template') n.config = { template: '{{text}}' };
+    if (n.type === 'concat') n.config = { inputs: ['a','b'].map(id => ({id,label:id})), separator: '' };
+    if (n.type === 'tool') n.config = { name: type.name, params: {} };
+    if (n.type === 'module') {
+      const resource = types.projectModules?.find(row => row.id === type.name);
+      if (resource?.value.graph && hasTextPorts(resource.value.graph)) {
+        n.config = { kind: 'composite', sourceId: resource.id, graph: structuredClone(resource.value.graph) };
+      }
+    }
+    return n;
+  }
+  function install(next: Workflow, n: Node) {
+    nested(next).nodes.push(n);
+    if (n.config.kind !== 'composite') return;
+    const resource = types.projectModules?.find(row => row.id === n.config.sourceId);
+    for (const [key, point] of Object.entries(resource?.value.layout ?? {}))
+      (next.layout ??= {})[layoutKey(n.id) + '/' + key] = { ...point };
+  }
   function add(index: number, position?: { x: number; y: number }) {
-    const n = newNode(types.nodes[index], catalog);
+    const n = instantiate(types.nodes[index]);
     if (n.type === 'memory') n.config.name = nextMemoryName(g.nodes);
     const next = draftForAddition(draft, path, types);
-    nested(next).nodes.push(n);
+    install(next, n);
     next.layout[layoutKey(n.id)] = position ?? nextNodePosition(g, layerLayout(next.layout, path), types);
     set(next);
     choose(n.id);
@@ -586,7 +664,7 @@ export default function Editor({
     const type = types.nodes[index];
     if (!type) return;
     if (!source.control && !targetPort) return;
-    const n = newNode(type, catalog);
+    const n = instantiate(type);
     const edge: Edge = source.control
       ? { kind: 'control', from: source.node, to: n.id }
       : { kind: 'data', from: [source.node, source.port], to: [n.id, targetPort!] };
@@ -598,7 +676,7 @@ export default function Editor({
     }
     const next = draftForAddition(draft, path, types);
     const graph = nested(next);
-    graph.nodes.push(n);
+    install(next, n);
     graph.edges.push(edge);
     next.layout[layoutKey(n.id)] = position;
     set(next);
@@ -692,6 +770,11 @@ export default function Editor({
   };
   return (
     <>
+      {moduleCopy && project.saveModule && (
+        <NewWorkflowDialog mode="module" defaultName={moduleCopy.name}
+          onClose={() => setModuleCopy(undefined)}
+          onSubmitName={name => project.saveModule!({ ...moduleCopy, name })} />
+      )}
       {copyOpen && (
         <NewWorkflowDialog
           mode="copy"
@@ -899,6 +982,7 @@ export default function Editor({
                   <h3>节点属性</h3>
                   <Properties
                     node={node}
+                    deletePort={deletePort}
                     types={types}
                     catalog={catalog}
                     connected={Object.fromEntries(
@@ -922,6 +1006,7 @@ export default function Editor({
                 >
                   复制节点
                 </button>
+                {hasTextPorts(g) && <button disabled={blocked()} onClick={wrapSelected}>封装为组合模块</button>}
                 <button className="danger" onClick={remove}>
                   删除节点
                 </button>

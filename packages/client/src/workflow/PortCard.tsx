@@ -22,6 +22,7 @@ export type Card = {
   name: string;
   kind: Kind;
   shape: Shape;
+  labels?: { inputs: Record<string, string>; outputs: Record<string, string> };
   label: string;
   selected: boolean;
   compatible?: string[];
@@ -180,7 +181,7 @@ export function PortCard({ data }: NodeProps) {
                   : '')
               }
             />
-            <b>{k}</b>
+            <b>{(data as Card).labels?.[input ? 'inputs' : 'outputs'][k] || k}</b>
             <small>
               {String(t)}
               {!String(t).endsWith('?') ? ' *' : ''}

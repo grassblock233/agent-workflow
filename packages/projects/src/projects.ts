@@ -159,7 +159,7 @@ function portableAgent(value: AgentDefinition): AgentDefinition {
 function rewriteAgentReferences(graph: Graph | undefined, from: string, to: string) {
   if (!Array.isArray(graph?.nodes)) return;
   for (const node of graph.nodes) {
-    if (node?.type === 'subgraph' && node.config?.graph)
+    if ((node?.type === 'subgraph' || node?.config?.kind === 'composite') && node.config?.graph)
       rewriteAgentReferences(node.config.graph as Graph, from, to);
     if (node?.type !== 'agent' || node.config?.template !== from) continue;
     const config: Record<string, unknown> = { ...node.config, template: to };
@@ -1194,7 +1194,7 @@ export class Projects {
       const visit = (graph: Graph | undefined) => {
         if (!Array.isArray(graph?.nodes)) return;
         for (const node of graph.nodes) {
-          if (node?.type === 'subgraph' && node.config?.graph) visit(node.config.graph as Graph);
+          if ((node?.type === 'subgraph' || node?.config?.kind === 'composite') && node.config?.graph) visit(node.config.graph as Graph);
           if (node?.type === 'agent') {
             const template = node.config?.template;
             if (typeof template !== 'string' || !template) continue;
@@ -1716,7 +1716,7 @@ export class Projects {
     const visit = (graph: Graph | undefined) => {
       if (!Array.isArray(graph?.nodes)) return;
       for (const node of graph.nodes) {
-        if (node?.type === 'subgraph' && node.config?.graph) visit(node.config.graph as Graph);
+        if ((node?.type === 'subgraph' || node?.config?.kind === 'composite') && node.config?.graph) visit(node.config.graph as Graph);
         if (node?.type === 'module') {
           const name = node.config?.name;
           if (typeof name === 'string' && name.trim()) {

@@ -371,7 +371,13 @@ function View(props: Props) {
     const moduleName = moduleTarget?.known
       ? `${moduleTarget.moduleName || moduleTarget.name || '模块'}${moduleTarget.missing ? '（不可用）' : ''}`
       : undefined;
+    const child = n.config.kind === 'composite' ? n.config.graph as Graph : callTarget?.resource?.value.graph;
+    const labels = (list: unknown) => Object.fromEntries(Array.isArray(list) ? list.map(p => [p.id, p.label]) : []);
     const data: Card = {
+      labels: {
+        inputs: labels(child ? child.nodes.find(v => v.type === 'start')?.config.outputs : n.config.inputs),
+        outputs: labels(child ? child.nodes.find(v => v.type === 'end')?.config.inputs : n.config.outputs),
+      },
       id: n.id,
       label: moduleTarget?.known ? '工程模块' : nodeKind(n, types),
       name: moduleName ?? callName ?? pool?.name ?? nodeTitle(n, types),

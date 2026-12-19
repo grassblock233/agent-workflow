@@ -1045,6 +1045,12 @@ export default function ProjectShell({
 
   function editorProjectFor(workflow: Resource<Workflow>): EditorProject {
     return {
+      saveModule: async (value) => {
+        leaseGuard();
+        if (projectModules.some(row => row.value.name === value.name)) throw Error('模块名称已存在');
+        const saved = await projects.createModule(projectId, { value });
+        setProject(current => current ? { ...current, modules: [...(current.modules ?? []), saved] } : current);
+      },
       validate: async (graph) => {
         await projects.validate(projectId, graph);
       },

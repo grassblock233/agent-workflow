@@ -6,6 +6,7 @@ import PromptPreview from '../library/PromptPreview';
 import { resolveAgentDefinition } from '../library/agentLogic';
 import { Properties } from '../workflow/Properties';
 import { titleFor } from '../workflow/graph';
+import { hasTextPorts } from '@weave/workflow/graph';
 import { nodeRefs } from './bottomLogic';
 import Icon from '../primitives/Icon';
 import PanelResize from '../layout/PanelResize';
@@ -270,6 +271,7 @@ function PropertiesTab({
             <h3>节点属性</h3>
             <Properties
               node={state.node}
+              deletePort={actions.deletePort}
               types={types}
               catalog={catalog}
               connected={connected}
@@ -291,6 +293,12 @@ function PropertiesTab({
             <button type="button" onClick={() => actions.duplicateSelected()}>
               复制节点
             </button>
+            {hasTextPorts(state.graph) && (
+              <button type="button" disabled={state.busy} onClick={actions.wrapSelected}>封装为组合模块</button>
+            )}
+            {state.selection.length === 1 && state.node.config.kind === 'composite' && (
+              <button type="button" disabled={state.busy} onClick={actions.saveInstance}>另存到模块库</button>
+            )}
             <button type="button" className="danger" onClick={() => actions.removeSelected()}>
               删除节点
             </button>

@@ -2,6 +2,7 @@ import type { Catalog, Edge, Node, Values } from '@weave/contracts';
 import type { NodeCatalog } from '../api/index';
 import { isResourcePortType, resolveAgentDefinition } from '../library/agentLogic';
 import { JsonField } from '../primitives/JsonField';
+import { PortFields, ToolFields } from './TextFields';
 import { from, ports, to } from './graph';
 import {
   resolveCallTarget,
@@ -11,6 +12,7 @@ import {
 
 export function Properties({
   node: n,
+  deletePort,
   catalog,
   types,
   change,
@@ -20,6 +22,7 @@ export function Properties({
   readOnly = false,
 }: {
   node: Node;
+  deletePort?: (id: string, target?: string) => void;
   catalog: Catalog;
   types: NodeCatalog;
   change: (node: Node) => void;
@@ -61,7 +64,7 @@ export function Properties({
   // Resource ports are supplied by connections; only literal-capable inputs get constants.
   const constantInputs = Object.entries(shape.inputs).filter(([, type]) => !isResourcePortType(type));
   const constantsAllowed =
-    !['start', 'end', 'tool', 'condition', 'subgraph'].includes(n.type) &&
+    !Array.isArray(c.inputs) && !['start', 'end', 'tool', 'condition', 'subgraph'].includes(n.type) &&
     (n.type !== 'module' || !!projectModule);
   const setConstant = (key: string, value: unknown) => {
     const next = { ...constants };
@@ -76,6 +79,9 @@ export function Properties({
         <input value={n.label ?? ''} onChange={(e) => change({ ...n, label: e.target.value })} />
       </label>
       <small>{n.id}</small>
+      {n.type === 'module' && c.kind === 'composite' && <button type="button" onClick={enter}>进入编辑</button>}
+      {n.type === 'start' && Array.isArray(c.outputs) && <PortFields list={c.outputs} remove={deletePort} change={outputs => patch({ outputs })} />}
+      {(n.type === 'end' || n.type === 'concat') && Array.isArray(c.inputs) && <PortFields list={c.inputs} remove={deletePort} change={inputs => patch({ inputs })} />}
       {String(n.type) === 'call' && (
         <fieldset className="agent-ports">
           <legend>工作流调用</legend>
@@ -348,7 +354,8 @@ export function Properties({
           </small>
         </>
       )}
-      {n.type === 'tool' && (
+      {n.type === 'tool' && c.params !== undefined && <ToolFields form={meta?.form ?? {}} params={c.params as Values} connected={connected} change={params => patch({ params })} />}
+      {n.type === 'tool' && c.params === undefined && (
         <>
           <small>参数名 · {Object.keys(meta?.form?.properties ?? {}).join('、')}</small>
           <JsonField label="固定参数" value={c.arguments ?? {}} change={(v) => patch({ arguments: v })} />
