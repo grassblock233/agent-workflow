@@ -42,7 +42,9 @@ export type ProcessInteractionSegment = {
   interactionId: string;
   at?: string;
   title: string;
-  status: 'pending' | 'answered';
+  status: 'pending' | 'answered' | 'closed';
+  speaker?: string;
+  speakerLabel?: string;
   questions: { id: string; question: string; answer?: string }[];
 };
 
@@ -82,9 +84,25 @@ function speakerOf(detail: Values | undefined, fallbackInstance?: string): Proce
   };
 }
 
+const discussionActions = new Map([
+  ['finish_task', '提交任务结果'],
+  ['clarify_requirement', '核对需求完整性'],
+  ['ask_user', '向你提问'],
+  ['run_round', '组织一轮讨论'],
+  ['select_speaker', '选择发言人'],
+  ['create_topic', '创建议题'],
+  ['list_topics', '查看议题'],
+  ['update_topic', '更新议题'],
+  ['create_participant', '添加讨论成员'],
+  ['list_participants', '查看讨论成员'],
+  ['finish_topic', '结束议题'],
+  ['finish_discussion', '汇总讨论结果'],
+]);
+
 type ToolCategory = 'read' | 'write' | 'command' | 'other';
 
 export function toolCategory(name: string): ToolCategory {
+  if (discussionActions.has(name)) return 'other';
   const lower = name.toLowerCase();
   if (
     /^(read|glob|grep|list|search|find|open|cat|view|load)/.test(lower) ||
@@ -94,6 +112,34 @@ export function toolCategory(name: string): ToolCategory {
   if (/write|patch|edit|apply|create|delete|remove|move|rename/.test(lower)) return 'write';
   if (/shell|bash|command|exec|run|terminal|pty/.test(lower)) return 'command';
   return 'other';
+}
+
+const toolLabels = new Map([
+  ...discussionActions,
+  ['grep', '搜索内容'], ['glob', '查找文件'], ['apply_patch', '修改文件'],
+  ['web_search', '网页搜索'], ['web_fetch', '网页获取'],
+  ['skill', '加载技能'], ['load_mcp_tools', '加载 MCP 工具'],
+]);
+
+function activityLabel(name: string) {
+  return name.endsWith('__load_tools') ? '加载 MCP 工具' : toolLabels.get(name);
+}
+
+export function toolActivity(tool: TraceTool) {
+  const args = record(tool.arguments);
+  const category = toolCategory(tool.name);
+  const label = activityLabel(tool.name) ?? ({
+    command: '运行命令', read: '读取文件', write: '写入文件', other: tool.name,
+  })[category];
+  const description = text(args?.description) ?? text(args?.purpose) ?? text(args?.summary)
+    ?? text(args?.question) ?? text(args?.title) ?? text(args?.query) ?? text(args?.url)
+    ?? text(args?.pattern) ?? text(args?.command) ?? text(args?.cmd) ?? text(args?.path)
+    ?? text(args?.file_path) ?? text(args?.file) ?? text(args?.member) ?? text(args?.topic)
+    ?? text(args?.name) ?? text(args?.id)
+    ?? (Array.isArray(args?.tools) ? args.tools.filter((item) => typeof item === 'string').join('、') : undefined);
+  const output = text(tool.modelContent) ?? text(record(tool.result)?.modelContent) ?? text(tool.result);
+  const result = output && output !== description && !/^\s*[\[{]/.test(output) ? output : undefined;
+  return { label, description, category, result };
 }
 
 function toolNoun(category: ToolCategory): string {
@@ -123,7 +169,7 @@ function toolObject(category: ToolCategory): string {
 }
 
 function activeToolText(tools: readonly TraceTool[]): string {
-  const first = tools[0];
+  const first = tools.find((tool) => !tool.status || tool.status === 'running') ?? tools[0];
   if (!first) return '正在调用工具';
   const category = toolCategory(first.name);
   const args = record(first.arguments);
@@ -145,14 +191,24 @@ export function toolGroupSummary(
   const failed = statuses.some((status) => /fail|error|exception|denied/.test(status));
   const waiting = statuses.some((status) => /waiting|paused|pending|unknown/.test(status));
   const tone = failed ? 'error' : waiting ? 'warn' : 'info';
-  if (active) return { summary: activeToolText(tools), tone: waiting ? 'warn' : 'info' };
+  const actions = [...new Set(tools.map((tool) => discussionActions.get(tool.name)))];
+  if (actions.every((action) => action !== undefined)) {
+    const summary = actions.slice(0, 2).join('、') + (actions.length > 2 ? '等' : '');
+    const count = tools.length > 1 ? ' · ' + tools.length + ' 次调用' : '';
+    return { summary: (active ? '正在' : '') + summary + count, tone };
+  }
+  if (active) return { summary: activeToolText(tools), tone };
+  if (tools.some((tool) => activityLabel(tool.name))) {
+    const labels = [...new Set(tools.map((tool) => toolActivity(tool).label))];
+    return { summary: labels.join('，'), tone };
+  }
   const counts = { read: 0, write: 0, command: 0, other: 0 };
   for (const tool of tools) counts[toolCategory(tool.name)] += 1;
   const parts: string[] = [];
   if (counts.read) parts.push('读取了 ' + counts.read + ' 个文件');
   if (counts.write) parts.push('写入了 ' + counts.write + ' 个文件');
   if (counts.command) parts.push('执行了 ' + counts.command + ' 条命令');
-  if (counts.other) parts.push('调用了 ' + counts.other + ' 个工具');
+  if (counts.other) parts.push('调用工具 ' + counts.other + ' 次');
   return { summary: parts.join('，'), tone };
 }
 
@@ -174,18 +230,18 @@ function interactionSegments(
   if (!slotId) return [];
   return interactions
     .filter((item) => item.source === slotId && item.kind === 'business' && item.questions.length > 0)
-    .map((item) => ({
+    .map((item): ProcessInteractionSegment => ({
       kind: 'interaction' as const,
       id: 'interaction:' + item.id + ':' + item.revision,
       interactionId: item.id,
       title: item.title,
-      status: item.status === 'Pending' ? ('pending' as const) : ('answered' as const),
+      status: item.status === 'Pending' ? 'pending' : item.answer ? 'answered' : 'closed',
       questions: item.questions.map((question) => ({
         id: question.id,
         question: question.question,
-        ...(item.status === 'Pending'
+        ...(!item.answer
           ? {}
-          : { answer: answerText(item, question.id) ?? '未回答' }),
+          : { answer: answerText(item, question.id) }),
       })),
     }));
 }
@@ -200,184 +256,113 @@ function interactionSegments(
  *   instances keeps distinct speakers (instance id), so filtering never merges them.
  */
 export function processSegments(input: ProcessInput): ProcessSegment[] {
-  type Timed = { at: string; order: number; segment: ProcessSegment };
-  const timed: Timed[] = [];
-  let order = 0;
-  let group: ProcessToolGroupSegment | undefined;
-  let groupTime = '';
-  let groupIndex = -1;
-  const closeGroup = () => {
-    group = undefined;
-    groupIndex = -1;
-  };
-  const push = (segment: ProcessSegment, at?: string) => {
-    timed.push({ at: at ?? '', order: order++, segment });
-  };
-  const pushTool = (tool: TraceTool, speaker: ProcessSpeaker | undefined, at?: string) => {
-    const speakerId = speaker?.id;
-    const same =
-      group &&
-      group.speaker === speakerId &&
-      group.at === at &&
-      groupIndex === timed.length - 1;
-    if (same && group) {
-      group.tools.push(tool);
-      group.summary = toolGroupSummary(group.tools, group.active).summary;
-      return;
-    }
-    closeGroup();
-    group = {
-      kind: 'tools',
-      id: 'tools:' + order,
-      ...(speakerId ? { speaker: speakerId } : {}),
-      ...(speaker?.label ? { speakerLabel: speaker.label } : {}),
-      ...(speaker?.instance ? { instanceId: speaker.instance } : {}),
-      ...(at ? { at } : {}),
-      tools: [tool],
-      summary: '',
-      tone: 'info',
-      active: /waiting|pending|unknown|running|paused|^$/.test(String(tool.status ?? '')),
-    };
-    groupIndex = timed.length;
-    groupTime = at ?? '';
-    push(group, at);
-  };
-  const flushGroup = () => {
-    if (group) {
-      const result = toolGroupSummary(group.tools, group.active);
-      group.summary = result.summary;
-      group.tone = result.tone;
-      group.active = group.active && group.tools.every((tool) => !tool.status);
-    }
-    closeGroup();
-  };
+  return withLiveFragments(processHistory(input), input.fragments);
+}
 
-  const rows = [...input.entries].sort((left, right) => {
-    const delta = timeValue(left.time) - timeValue(right.time);
-    return delta !== 0 ? delta : 0;
-  });
-  let lastRound: string | undefined;
+export function processHistory(input: Omit<ProcessInput, 'fragments'>) {
+  const segments: ProcessSegment[] = [];
+  const questions = interactionSegments(input.interactions ?? [], input.slotId);
+  const seen = new Set(input.entries.map((row) => row.id));
+  const rows = [...input.entries];
+  for (const row of input.discussion ?? []) {
+    if (seen.has(row.id) || (input.slotId && row.nodeInvocationId !== input.slotId)) continue;
+    if (!row.type.startsWith('discussion.') && row.type !== 'review.result') continue;
+    seen.add(row.id);
+    rows.push(row);
+  }
+  rows.sort((a, b) => timeValue(a.time) - timeValue(b.time));
+
+  // Invocation rows use their own id. Public speeches can carry only that id.
+  const invocations = new Map<string, ProcessSpeaker>();
+  for (const row of rows) {
+    const detail = record(row.detail);
+    const id = row.type === 'invocation' ? row.id : text(detail?.invocationId);
+    const speaker = speakerOf(detail, id);
+    if (!id || !speaker) continue;
+    const previous = invocations.get(id);
+    if (!previous || (speaker.role && (!previous.role || detail?.instance))) {
+      invocations.set(id, speaker);
+    }
+  }
+
+  let group: ProcessToolGroupSegment | undefined;
   for (const row of rows) {
     const detail = record(row.detail) ?? {};
     if (row.type === 'invocation') {
-      // Invocation boundaries start a new speaker; nothing to render by themselves.
-      flushGroup();
-      lastRound = text(detail.invocationId) ?? text(detail.instance) ?? lastRound;
+      group = undefined;
       continue;
     }
+    const invocation = text(detail.invocationId);
+    const speaker = (invocation && invocations.get(invocation)) || speakerOf(detail);
+    const identity = speaker && {
+      speaker: speaker.id, speakerLabel: speaker.label, instanceId: speaker.instance,
+    };
+    let body: string | undefined;
+    const tools: TraceTool[] = [];
     if (row.type === 'business' || row.type === 'summary') {
-      const speaker = speakerOf(detail, text(detail.invocationId));
-      const reply = record(detail.reply) ?? {};
-      const body = text(reply.text);
-      flushGroup();
-      if (body) push({ kind: 'text', id: row.id + ':' + order, ...(speaker ? { speaker: speaker.id, speakerLabel: speaker.label } : {}), ...(speaker?.instance ? { instanceId: speaker.instance } : {}), ...(row.time ? { at: row.time } : {}), text: body }, row.time);
-      const tools = Array.isArray(detail.tools) ? (detail.tools as TraceTool[]) : [];
-      for (const tool of tools) pushTool(tool, speaker, row.time);
-      flushGroup();
-      continue;
-    }
-    if (row.type === 'tool') {
-      const speaker = speakerOf(detail, text(detail.invocationId));
-      const entries = Array.isArray(detail.entries) ? (detail.entries as Values[]) : [];
-      for (const raw of entries) {
+      body = text(record(detail.reply)?.text);
+      if (Array.isArray(detail.tools)) tools.push(...detail.tools);
+    } else if (row.type === 'tool' && Array.isArray(detail.entries)) {
+      for (const raw of detail.entries) {
         const call = record(raw?.call);
         const name = text(call?.name);
         if (!name) continue;
-        const result = record(raw?.result);
-        pushTool(
-          {
-            id: text(call?.id) ?? name,
-            name,
-            ...(call?.arguments !== undefined ? { arguments: call.arguments } : {}),
-            ...(text(result?.status) ? { status: text(result?.status) } : {}),
-            ...(raw?.result !== undefined ? { result: raw.result } : {}),
-            ...(typeof raw?.modelContent === 'string' ? { modelContent: raw.modelContent } : {}),
-            ...(text(raw?.key) ? { evidenceRef: text(raw.key) } : {}),
-          },
-          speaker,
-          row.time,
-        );
+        tools.push({
+          id: text(call?.id) ?? name, name, arguments: call?.arguments,
+          status: text(record(raw.result)?.status), result: raw.result,
+          modelContent: text(raw.modelContent), evidenceRef: text(raw.key),
+        });
       }
-      continue;
+    } else if (row.type.startsWith('discussion.') || row.type === 'review.result') {
+      body = text(detail.text) ?? text(detail.summary) ?? text(detail.question);
     }
-    if (row.type.startsWith('discussion.') || row.type === 'review.result') {
-      const speech = speakerOf(detail, text(detail.invocationId));
-      const body = text(detail.text) ?? text(detail.summary) ?? text(detail.question);
-      flushGroup();
-      if (body)
-        push(
-          {
-            kind: 'text',
-            id: row.id + ':' + order,
-            ...(speech ? { speaker: speech.id, speakerLabel: speech.label } : {}),
-            ...(speech?.instance ? { instanceId: speech.instance } : {}),
-            ...(row.time ? { at: row.time } : {}),
-            text: body,
-          },
-          row.time,
-        );
-      continue;
+    if (body) {
+      group = undefined;
+      segments.push({ kind: 'text', id: row.id, ...identity, at: row.time, text: body });
+    }
+    for (const tool of tools) {
+      if (!group || group.speaker !== speaker?.id) {
+        group = {
+          kind: 'tools', id: 'tools:' + row.id + ':' + tool.id, ...identity, at: row.time,
+          tools: [], summary: '', tone: 'info', active: false,
+        };
+        segments.push(group);
+      }
+      group.tools.push(tool);
+      if (tool.name !== 'ask_user') continue;
+      // Interactions lack timestamps. Match the ordered prompts within this slot only.
+      const prompts = record(tool.arguments)?.questions;
+      const index = questions.findIndex((item) => Array.isArray(prompts) &&
+        prompts.length === item.questions.length &&
+        item.questions.every((q, i) => q.question === prompts[i]?.question));
+      if (index >= 0) segments.push({ ...questions.splice(index, 1)[0], ...identity });
+      group = undefined;
     }
   }
-  flushGroup();
-  void groupTime;
-
-  // Standalone discussion speeches (when provided separately from node trace entries).
-  for (const row of input.discussion ?? []) {
-    if (!row.type.startsWith('discussion.') && row.type !== 'review.result') continue;
-    if (input.entries.some((entry) => entry.id === row.id)) continue;
-    const detail = record(row.detail) ?? {};
-    const speech = speakerOf(detail, text(detail.invocationId));
-    const body = text(detail.text) ?? text(detail.summary) ?? text(detail.question);
-    if (!body) continue;
-    push(
-      {
-        kind: 'text',
-        id: row.id + ':' + order,
-        ...(speech ? { speaker: speech.id, speakerLabel: speech.label } : {}),
-        ...(speech?.instance ? { instanceId: speech.instance } : {}),
-        ...(row.time ? { at: row.time } : {}),
-        text: body,
-      },
-      row.time,
-    );
+  for (const item of segments) {
+    if (item.kind !== 'tools') continue;
+    item.active = item.tools.some((tool) => !tool.status || tool.status === 'running');
+    Object.assign(item, toolGroupSummary(item.tools, item.active));
   }
+  segments.push(...questions);
 
-  // Inline ask_user interactions: pending ones at the end, answered ones after their slot trace.
-  for (const segment of interactionSegments(input.interactions ?? [], input.slotId)) {
-    push(segment);
-  }
+  return { segments, invocations, slotId: input.slotId };
+}
 
-  // Live streaming fragments belonging to this node. A late fragment for another node is dropped.
-  const invocationIds = new Set<string>();
-  for (const row of rows) {
-    const detail = record(row.detail) ?? {};
-    const invocation = text(detail.invocationId);
-    if (invocation) invocationIds.add(invocation);
-  }
-  for (const [invocationId, fragment] of Object.entries<Fragment>(input.fragments ?? {})) {
+export function withLiveFragments(history: ReturnType<typeof processHistory>, fragments?: Live) {
+  const { invocations, slotId } = history;
+  const live: ProcessSegment[] = [];
+  for (const [invocationId, fragment] of Object.entries<Fragment>(fragments ?? {})) {
     const speaker = fragment.publicSpeaker;
-    const belongs = speaker?.nodeInvocationId
-      ? speaker.nodeInvocationId === input.slotId
-      : invocationIds.has(invocationId);
-    if (!belongs || !fragment.text) continue;
-    push({
-      kind: 'text',
-      id: 'live:' + invocationId,
-      ...(speaker ? { speaker: speaker.role || invocationId } : {}),
-      text: fragment.text,
-      streaming: true,
+    const known = invocations.get(invocationId);
+    if (speaker ? speaker.nodeInvocationId !== slotId : !known) continue;
+    if (!fragment.text) continue;
+    live.push({
+      kind: 'text', id: 'live:' + invocationId, speaker: known?.id ?? invocationId,
+      speakerLabel: known?.label ?? speaker?.role, text: fragment.text, streaming: true,
     });
   }
-
-  return timed
-    .map((item, index) => ({ item, index }))
-    .sort((left, right) => {
-      const delta = timeValue(left.item.at) - timeValue(right.item.at);
-      return delta !== 0 ? delta : left.index - right.index;
-    })
-    .map(({ item }) => item.segment)
-    .map((segment, index) => ({ ...segment, id: segment.id || 'segment:' + index }));
+  return live.length ? history.segments.concat(live) : history.segments;
 }
 
 /** Distinct speakers in first-appearance order, based on the full segment list before filtering. */
@@ -386,7 +371,8 @@ export function processSpeakers(segments: readonly ProcessSegment[]): ProcessSpe
   for (const segment of segments) {
     if (segment.kind === 'interaction' || !segment.speaker) continue;
     if (speakers.has(segment.speaker)) continue;
-    const label = segment.speakerLabel ?? segment.speaker;
+    const role = segment.speakerLabel?.split(/[：:]/, 1)[0].trim();
+    const label = role || segment.speakerLabel || segment.speaker;
     speakers.set(segment.speaker, {
       id: segment.speaker,
       label,
@@ -409,8 +395,11 @@ export function speakerLabels(
   for (const speaker of speakers) {
     const duplicate = (roleCount.get(speaker.label) ?? 0) > 1;
     // Same-named roles are told apart by their execution instance (never merged into one voice).
-    const suffix = speaker.instance ?? speaker.id;
-    labels.set(speaker.id, duplicate ? speaker.label + ' · ' + suffix : speaker.label);
+    const identifier = speaker.instance ?? speaker.id;
+    const number = labels.size + 1;
+    const suffix = identifier.length > 16 ? number : identifier;
+    const name = speaker.label === identifier && identifier.length > 16 ? '成员 ' + number : speaker.label;
+    labels.set(speaker.id, duplicate ? name + ' · ' + suffix : name);
   }
   return labels;
 }

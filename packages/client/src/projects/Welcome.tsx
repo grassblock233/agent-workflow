@@ -1,3 +1,4 @@
+import { useSuccessToast } from '../primitives/SuccessToasts';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type {
   ModelResource,
@@ -48,7 +49,7 @@ export default function Welcome({ onEnter, desktop = false, onRegisterCommands }
   const [recent, setRecent] = useState<RecentProject[]>();
   const [recentError, setRecentError] = useState('');
   const [recentProblem, setRecentProblem] = useState<RecentProblem>();
-  const [recentNotice, setRecentNotice] = useState('');
+  const notify = useSuccessToast();
   const [recovery, setRecovery] = useState<ProjectRecoveryPending[]>([]);
   const [recoveryError, setRecoveryError] = useState('');
   const [retryingRecovery, setRetryingRecovery] = useState<string>();
@@ -223,7 +224,6 @@ export default function Welcome({ onEnter, desktop = false, onRegisterCommands }
 
   async function openRecent(record: RecentProject, saveAs = false): Promise<void> {
     setRecentProblem(undefined);
-    setRecentNotice('');
     setOpeningId(record.projectId);
     try {
       const project = await projects.open({ path: record.path, saveAs, session: clientSessionId() });
@@ -247,12 +247,11 @@ export default function Welcome({ onEnter, desktop = false, onRegisterCommands }
 
   async function forget(record: RecentProject): Promise<void> {
     setRecentProblem(undefined);
-    setRecentNotice('');
     setForgettingId(record.projectId);
     try {
       await projects.forgetRecent(record.projectId);
       setRecent((list) => list?.filter((item) => item.projectId !== record.projectId));
-      setRecentNotice(`已从最近记录移除“${record.name}”；目录内容保持不变。`);
+      notify(`已从最近记录移除“${record.name}”；目录内容保持不变。`);
       requestAnimationFrame(() => recentHeading.current?.focus());
     } catch (error) {
       setRecentProblem({
@@ -340,7 +339,6 @@ export default function Welcome({ onEnter, desktop = false, onRegisterCommands }
 
   async function startRelocate(record: RecentProject, trigger: HTMLElement | null): Promise<void> {
     setRecentProblem(undefined);
-    setRecentNotice('');
     if (trigger) relocateTrigger.current = trigger as HTMLButtonElement;
     if (!desktop || !bridge) {
       setChooser({ kind: 'relocate', record });
@@ -473,11 +471,6 @@ export default function Welcome({ onEnter, desktop = false, onRegisterCommands }
             </h2>
             {!!recent?.length && <small>{recent.length} 个</small>}
           </div>
-          {recentNotice && (
-            <p className="proj-notice" role="status">
-              <Icon name="check-lg" size={13} /> {recentNotice}
-            </p>
-          )}
           {recentProblem && (
             <div className="proj-alert proj-inline-alert" role="alert">
               <span>{recentProblem.message}</span>

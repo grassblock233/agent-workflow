@@ -1,4 +1,4 @@
-import { useMemo, useState, type RefObject } from 'react';
+import { useLayoutEffect, useMemo, useState, type RefObject } from 'react';
 import type { Catalog, Kind, ProjectInfo } from '@weave/contracts';
 import type { NodeCatalog } from '../api/index';
 import type { EditorActions, EditorState } from '../workflow/Editor';
@@ -11,7 +11,7 @@ import Icon from '../primitives/Icon';
 import PanelResize from '../layout/PanelResize';
 import RunInspector from '../run/RunInspector';
 import type { RunSnapshot } from '../run/types';
-import type { Live } from '../conversation/discussionRows';
+import type { FragmentStore } from '../conversation/discussionRows';
 import { lastRunStatuses, nodeStatuses } from '../workflow/nodeStatus';
 import type { WorkbenchMode } from './runBinding';
 import GitChanges from './GitChanges';
@@ -60,7 +60,7 @@ type Props = {
   refreshKey: number;
   live: boolean;
   online: boolean;
-  fragments?: Live;
+  fragments?: FragmentStore;
   gitRefreshKey: number;
   panelRef: RefObject<HTMLElement | null>;
   onTab: (tab: CardTab) => void;
@@ -238,7 +238,7 @@ function PropertiesTab({
   frame?: import('@weave/contracts').PublicFrame;
   selected?: string;
   mode: WorkbenchMode;
-  onShowLastFrame: (frameId: string) => void;
+  onShowLastFrame?: (frameId: string) => void;
   onShowCurrentDefinition?: () => void;
   lastSlotFrameId?: string;
 }) {
@@ -335,12 +335,132 @@ function PropertiesTab({
           <Icon name="pencil-square" size={13} /> 查看当前定义
         </button>
       )}
-      {lastSlotFrameId && (
+      {lastSlotFrameId && onShowLastFrame && (
         <button type="button" className="proj-btn" onClick={() => onShowLastFrame(lastSlotFrameId)}>
           <Icon name="diagram-3" size={13} /> 查看上次执行子图
         </button>
       )}
     </div>
+  );
+}
+
+type CardFrameProps = Pick<Props,
+  'collapsed' | 'panelRef' | 'onTab' | 'onCollapse' | 'types' | 'state' | 'actions' | 'locked' | 'snapshot'
+> & {
+  id: string;
+  tabs: typeof cardTabs;
+  activeTab: CardTab;
+  children: React.ReactNode;
+};
+
+function CardFrame({
+  id, tabs, activeTab, collapsed, panelRef, onTab, onCollapse, types, state, actions, locked, snapshot, children,
+}: CardFrameProps) {
+  const [folded, setFolded] = useState<string[]>([]);
+  function toggleGroup(label: string) {
+    setFolded((groups) =>
+      groups.includes(label) ? groups.filter((group) => group !== label) : [...groups, label],
+    );
+  }
+
+  return (
+    <aside
+      data-collapsed={collapsed}
+      inert={collapsed}
+      className="studio-card"
+      data-tab={activeTab}
+      id={id}
+      aria-label={id === 'studio-card' ? '节点、属性、运行与 Git 卡片' : '模块节点与属性卡片'}
+      ref={panelRef}
+    >
+      <PanelResize
+        panel={panelRef}
+        side="left"
+        className="left-resize"
+        label="调整卡片宽度"
+        controls={id}
+        widthProperty="--studio-card-width"
+        minWidth={260}
+        maxWidth={920}
+      />
+      <header className="studio-card-head">
+        <div className="studio-card-tabs" role="tablist" aria-label="卡片页签">
+          {tabs.map((item) => (
+            <button
+              key={item.id}
+              type="button"
+              role="tab"
+              aria-selected={activeTab === item.id}
+              id={id + '-tab-' + item.id}
+              aria-controls={id + '-body'}
+              className={activeTab === item.id ? 'is-active' : ''}
+              title={item.title}
+              onClick={() => onTab(item.id)}
+            >
+              <Icon name={item.icon} size={14} />
+              <span>{item.label}</span>
+            </button>
+          ))}
+        </div>
+        <div className="studio-card-tools">
+          <button
+            type="button"
+            className="studio-icon-btn"
+            aria-label="收起卡片"
+            title="收起卡片"
+            onClick={onCollapse}
+          >
+            <Icon name="chevron-right" size={14} />
+          </button>
+        </div>
+      </header>
+      <div
+        className="studio-card-body"
+        id={id + '-body'}
+        role="tabpanel"
+        aria-labelledby={id + '-tab-' + activeTab}
+      >
+        {activeTab === 'nodes' && (
+          <NodesTab
+            types={types}
+            state={state}
+            actions={actions}
+            folded={folded}
+            onToggle={toggleGroup}
+            snapshot={snapshot}
+            locked={locked}
+          />
+        )}
+        {children}
+      </div>
+    </aside>
+  );
+}
+
+export function ModuleCardPanel({
+  projectId, catalog, tab, ...props
+}: Pick<Props, 'projectId' | 'catalog' | 'tab' | 'collapsed' | 'panelRef' | 'onTab' | 'onCollapse' |
+  'types' | 'state' | 'actions' | 'locked'>) {
+  return (
+    <CardFrame
+      {...props}
+      id="module-card"
+      tabs={cardTabs.filter(({ id }) => id === 'nodes' || id === 'properties')}
+      activeTab={tab}
+      snapshot={false}
+    >
+      {tab === 'properties' && (
+        <PropertiesTab
+          projectId={projectId}
+          catalog={catalog}
+          types={props.types}
+          state={props.state}
+          actions={props.actions}
+          readonly={props.locked}
+          mode="edit"
+        />
+      )}
+    </CardFrame>
   );
 }
 
@@ -375,9 +495,22 @@ export default function SideCard({
   onShowCurrentDefinition,
   onNotice,
 }: Props) {
-  const [folded, setFolded] = useState<string[]>([]);
   const tabs = useMemo(() => cardTabs.filter((item) => visibleCardTabs(snapshot).includes(item.id)), [snapshot]);
   const activeTab: CardTab = tabs.some((item) => item.id === tab) ? tab : 'properties';
+  // The question card is a sibling. Reserve the actual width after responsive clamping.
+  useLayoutEffect(() => {
+    const card = panelRef.current;
+    const area = card?.parentElement;
+    if (!card || !area) return;
+    const observer = new ResizeObserver(() => {
+      area.style.setProperty('--card-space', card.offsetWidth + 'px');
+    });
+    observer.observe(card);
+    return () => {
+      observer.disconnect();
+      area.style.removeProperty('--card-space');
+    };
+  }, [panelRef]);
   const root = view?.graph;
   const frame = useMemo(() => {
     if (!root || !view) return undefined;
@@ -456,79 +589,21 @@ export default function SideCard({
   }, [lastView, selected]);
   const hasLast = !!lastView && (mode === 'edit' || mode === 'starting');
 
-  function toggleGroup(label: string) {
-    setFolded((groups) =>
-      groups.includes(label) ? groups.filter((group) => group !== label) : [...groups, label],
-    );
-  }
-
   return (
-    <aside
-      data-collapsed={collapsed}
-      inert={collapsed}
-      className="studio-card"
+    <CardFrame
       id="studio-card"
-      aria-label="节点、属性、运行与 Git 卡片"
-      ref={panelRef}
+      tabs={tabs}
+      activeTab={activeTab}
+      collapsed={collapsed}
+      panelRef={panelRef}
+      onTab={onTab}
+      onCollapse={onCollapse}
+      types={types}
+      state={state}
+      actions={actions}
+      locked={locked}
+      snapshot={snapshot}
     >
-      <PanelResize
-        panel={panelRef}
-        side="left"
-        className="left-resize"
-        label="调整卡片宽度"
-        controls="studio-card"
-        widthProperty="--studio-card-width"
-        minWidth={260}
-        maxWidth={480}
-      />
-      <header className="studio-card-head">
-        <div className="studio-card-tabs" role="tablist" aria-label="卡片页签">
-          {tabs.map((item) => (
-            <button
-              key={item.id}
-              type="button"
-              role="tab"
-              aria-selected={activeTab === item.id}
-              id={'studio-card-tab-' + item.id}
-              aria-controls="studio-card-body"
-              className={activeTab === item.id ? 'is-active' : ''}
-              title={item.title}
-              onClick={() => onTab(item.id)}
-            >
-              <Icon name={item.icon} size={14} />
-              <span>{item.label}</span>
-            </button>
-          ))}
-        </div>
-        <div className="studio-card-tools">
-          <button
-            type="button"
-            className="studio-icon-btn"
-            aria-label="收起卡片"
-            title="收起卡片"
-            onClick={onCollapse}
-          >
-            <Icon name="chevron-right" size={14} />
-          </button>
-        </div>
-      </header>
-      <div
-        className="studio-card-body"
-        id="studio-card-body"
-        role="tabpanel"
-        aria-labelledby={'studio-card-tab-' + activeTab}
-      >
-        {activeTab === 'nodes' && (
-          <NodesTab
-            types={types}
-            state={state}
-            actions={actions}
-            folded={folded}
-            onToggle={toggleGroup}
-            snapshot={snapshot}
-            locked={locked}
-          />
-        )}
         {activeTab === 'properties' && (
           <PropertiesTab
             projectId={projectId}
@@ -614,7 +689,7 @@ export default function SideCard({
                 }}
               />
             ) : (
-              <div className="studio-empty">
+              <div className="studio-empty run-empty">
                 <Icon name="play-fill" size={20} />
                 <p>
                   {mode === 'edit'
@@ -629,7 +704,6 @@ export default function SideCard({
         {activeTab === 'git' && !snapshot && (
           <GitChanges projectId={projectId} active={!collapsed} refreshKey={gitRefreshKey} />
         )}
-      </div>
-    </aside>
+    </CardFrame>
   );
 }

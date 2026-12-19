@@ -1,3 +1,4 @@
+import { SuccessToasts } from '../primitives/SuccessToasts';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import 'bootstrap-icons/font/bootstrap-icons.css';
 import '@xyflow/react/dist/style.css';
@@ -300,7 +301,12 @@ export function ProjectApp() {
     />
   );
 
-  if (!desktop) return shell || welcome;
+  const content = (
+    <SuccessToasts key={route.screen === 'project' ? route.projectId : 'welcome'}>
+      {shell || welcome}
+    </SuccessToasts>
+  );
+  if (!desktop) return content;
 
   const role = route.screen === 'welcome' ? 'welcome' : 'project';
   return (
@@ -316,7 +322,7 @@ export function ProjectApp() {
         onAboutClose={() => setAboutOpen(false)}
         onNotice={(text) => showNotice(text)}
       >
-        {shell || welcome}
+        {content}
       </DesktopFrame>
     </>
   );

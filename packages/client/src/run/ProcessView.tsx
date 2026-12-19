@@ -1,25 +1,59 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import type { Interaction, Trace } from '@weave/contracts';
-import type { Live } from '../conversation/discussionRows';
+import { createFragmentStore, type FragmentStore } from '../conversation/discussionRows';
 import Icon from '../primitives/Icon';
 import MarkdownText from '../primitives/MarkdownText';
-import { TraceTools } from './RunTrace';
+import { toolFailure } from './RunTrace';
 import {
   filterProcessSegments,
-  processSegments,
+  processHistory,
+  withLiveFragments,
   processSpeakers,
   speakerLabels,
-  type ProcessSegment,
-  type ProcessSpeaker,
+  toolActivity,
+  type ProcessToolGroupSegment,
 } from './processModel';
 
-function speakerName(
-  segment: ProcessSegment,
-  labels: Map<string, string>,
-  speakers: Map<string, ProcessSpeaker>,
-): string | undefined {
-  if (segment.kind === 'interaction' || !segment.speaker) return undefined;
-  return labels.get(segment.speaker) ?? speakers.get(segment.speaker)?.label ?? segment.speaker;
+const emptyStream = createFragmentStore();
+
+function Speaker({ name, index }: { name: string; index: number }) {
+  return (
+    <div className="process-speaker" data-color={index % 6}>
+      <span aria-hidden="true">{name.startsWith('成员 ') ? index + 1 : Array.from(name)[0]}</span>
+      <strong>{name}</strong>
+    </div>
+  );
+}
+
+export function ToolActivityList({ tools }: Pick<ProcessToolGroupSegment, 'tools'>) {
+  return (
+    <div className="process-tools-body">
+      {tools.map((tool, index) => {
+        const { label, description, category, result } = toolActivity(tool);
+        const failed = /fail|error|exception|denied/.test(tool.status ?? '');
+        const state = failed ? (toolFailure(tool) === 'CANCELLED' ? '已取消' : toolFailure(tool) || '失败')
+          : /waiting|paused|pending|unknown/.test(tool.status ?? '') ? '等待处理'
+          : tool.status === 'cancelled' ? '已取消'
+          : !tool.status || tool.status === 'running' ? '进行中' : '';
+        const icon = { command: 'terminal', read: 'file-earmark-text', write: 'vector-pen', other: 'wrench' } as const;
+        const key = tool.evidenceRef ?? tool.id + ':' + index;
+        const row = <>
+          <Icon name={icon[category]} size={14} />
+          <span>{label}</span>
+          {description && <span className="process-tool-preview">· {description}</span>}
+          {state && <span className={failed ? 'tool-failed' : undefined}>{state}</span>}
+        </>;
+        if (!description && !result) return <div key={key} className="process-tool-row">{row}</div>;
+        return (
+          <details className="process-tool" key={key}>
+            <summary className="process-tool-row">{row}</summary>
+            {description && <p>{description}</p>}
+            {result && <p>{result}</p>}
+          </details>
+        );
+      })}
+    </div>
+  );
 }
 
 /**
@@ -32,32 +66,36 @@ function speakerName(
  */
 export default function ProcessView({
   entries,
+  brief,
   discussion,
   interactions,
   slotId,
-  fragments,
+  fragments = emptyStream,
   running = false,
   loading = false,
   error,
   onRetry,
 }: {
+  brief?: string;
   entries: readonly Trace[];
   discussion?: readonly Trace[];
   interactions?: readonly Interaction[];
   slotId?: string;
-  fragments?: Live;
+  fragments?: FragmentStore;
   running?: boolean;
   loading?: boolean;
   error?: string;
   onRetry?: () => void;
 }) {
-  const segments = useMemo(
-    () => processSegments({ entries, discussion, interactions, slotId, fragments }),
-    [entries, discussion, interactions, slotId, fragments],
+  const history = useMemo(
+    () => processHistory({ entries, discussion, interactions, slotId }),
+    [entries, discussion, interactions, slotId],
   );
+  const live = useSyncExternalStore(fragments.subscribe, fragments.getSnapshot, fragments.getSnapshot);
+  const segments = useMemo(() => withLiveFragments(history, live), [history, live]);
   const speakers = useMemo(() => processSpeakers(segments), [segments]);
   const labels = useMemo(() => speakerLabels(segments), [segments]);
-  const speakerMap = useMemo(() => new Map(speakers.map((speaker) => [speaker.id, speaker])), [speakers]);
+  const positions = useMemo(() => new Map(speakers.map((speaker, i) => [speaker.id, i])), [speakers]);
   const [filter, setFilter] = useState<string>('');
   const [open, setOpen] = useState<Set<string>>(() => new Set());
   const [follow, setFollow] = useState(true);
@@ -72,6 +110,8 @@ export default function ProcessView({
     if (filter && !speakers.some((speaker) => speaker.id === filter)) setFilter('');
   }, [filter, speakers]);
 
+  const last = visible.at(-1);
+  const tail = last?.kind === 'text' ? last.text : last?.kind === 'tools' ? last.summary : last?.id;
   useEffect(() => {
     const element = body.current;
     if (!element) return;
@@ -82,7 +122,7 @@ export default function ProcessView({
       return;
     }
     if (delta > 0) setUnread((value) => value + delta);
-  }, [visible.length, follow]);
+  }, [visible.length, follow, tail, filter]);
 
   useEffect(() => {
     previousCount.current = 0;
@@ -138,6 +178,7 @@ export default function ProcessView({
               onChange={(event) => {
                 setFilter(event.target.value);
                 setUnread(0);
+                setFollow(true);
                 // Filtering re-renders a shorter list; treat it as a fresh reading position.
                 requestAnimationFrame(() => {
                   const element = body.current;
@@ -154,76 +195,72 @@ export default function ProcessView({
             </select>
           </label>
         )}
-        {running && <small className="process-running">实时</small>}
       </div>
       <div className="process-body" ref={body} onScroll={onScroll} tabIndex={0} aria-label="节点公开过程">
+        {brief && <div className="process-user" aria-label="我的需求">{brief}</div>}
         {loading && !segments.length && <p role="status" className="run-hint">正在读取调用记录…</p>}
         {!loading && !segments.length && (
-          <p className="run-hint">没有公开回复、工具活动或提问记录；输入、输出与状态见上方。</p>
+          <p className="run-hint">{running ? '等待首条回复…' : '暂无公开发言。'}</p>
         )}
         {visible.map((segment) => {
+          const id = segment.speaker;
+          const name = (id && labels.get(id)) || segment.speakerLabel || '助手';
+          const index = (id && positions.get(id)) || 0;
           if (segment.kind === 'text') {
-            const name = speakerName(segment, labels, speakerMap);
             return (
-              <article key={segment.id} className={'process-segment process-text' + (segment.streaming ? ' is-streaming' : '')}>
-                {name && <strong className="process-speaker">{name}</strong>}
-                {multi && !name && segment.speaker && (
-                  <strong className="process-speaker">{labels.get(segment.speaker) ?? segment.speaker}</strong>
-                )}
-                <MarkdownText text={segment.text} />
-                {segment.streaming && <small className="process-streaming">正在接收…</small>}
+              <article key={segment.id} className="process-segment process-text">
+                <Speaker name={name} index={index} />
+                <div className="process-bubble">
+                  <MarkdownText text={segment.text} />
+                  {segment.streaming && <small className="process-streaming">正在接收…</small>}
+                </div>
               </article>
             );
           }
           if (segment.kind === 'tools') {
-            const name = speakerName(segment, labels, speakerMap);
             const expanded = open.has(segment.id);
+            const failures = segment.tools.filter((tool) => /fail|error|exception|denied/.test(tool.status ?? '')).length;
             return (
               <section key={segment.id} className={'process-segment process-tools is-' + segment.tone}>
                 <button
                   type="button"
                   className="process-tools-head"
                   aria-expanded={expanded}
-                  onClick={() =>
+                  onClick={() => {
+                    if (!expanded) setFollow(false);
                     setOpen((current) => {
                       const next = new Set(current);
                       if (next.has(segment.id)) next.delete(segment.id);
                       else next.add(segment.id);
                       return next;
-                    })
-                  }
+                    });
+                  }}
                 >
-                  <Icon name={segment.active ? 'arrow-repeat' : expanded ? 'chevron-down' : 'chevron-right'} size={12} />
-                  <span>{segment.summary}</span>
-                  {name && <small className="process-speaker">{name}</small>}
+                  <Icon name={segment.active ? 'arrow-repeat' : expanded ? 'chevron-down' : 'chevron-right'} size={13} />
+                  <span>
+                    {multi && id && name + ' · '}
+                    {segment.summary}
+                    {segment.tone === 'warn' && ' · 等待处理'}
+                    {failures > 0 && <span className="tool-failed"> · {failures} 次失败</span>}
+                    {failures > 0 && segment.tools.at(-1)?.status === 'success' && ' · 最后一次成功'}
+                  </span>
                 </button>
-                {expanded && (
-                  <div className="process-tools-body">
-                    <TraceTools tools={segment.tools as unknown as never[]} />
-                  </div>
-                )}
+                {expanded && <ToolActivityList tools={segment.tools} />}
               </section>
             );
           }
           return (
-            <section
-              key={segment.id}
-              className={'process-segment process-interaction is-' + segment.status}
-              aria-label={segment.title}
-            >
-              <header>
-                <Icon name="question-circle" size={13} />
-                <strong>{segment.title}</strong>
-                <small>{segment.status === 'pending' ? '待回答' : '已记录'}</small>
-              </header>
-              <ul>
-                {segment.questions.map((question) => (
-                  <li key={question.id}>
-                    <span>{question.question}</span>
-                    {question.answer !== undefined && <small>回答：{question.answer}</small>}
-                  </li>
-                ))}
-              </ul>
+            <section key={segment.id} className="process-segment process-interaction" aria-label={segment.title}>
+              <Speaker name={id ? name : '提问'} index={index} />
+              {segment.questions.map((question) => (
+                <div className="process-pair" key={question.id}>
+                  <div className="process-bubble">{question.question}</div>
+                  {question.answer && <div className="process-user" aria-label="我的回答">{question.answer}</div>}
+                </div>
+              ))}
+              {segment.status !== 'answered' && (
+                <small>{segment.status === 'pending' ? '待回答' : '提问已结束'}</small>
+              )}
             </section>
           );
         })}

@@ -247,13 +247,14 @@ test('运行页：编辑态无记录时显示说明；有上一轮时展示过�
   });
   assert.match(last, /来自上次运行/);
   assert.match(last, /编码/);
-  assert.match(last, /写代码/);
-  assert.match(last, /完成/);
+  assert.doesNotMatch(last, /运行详情|run-diagnostics/);
+  assert.doesNotMatch(last, /写代码/);
   assert.doesNotMatch(last, /从此节点运行|单节点试跑|重新运行/);
 
   const live = render({ tab: 'run', mode: 'running', view, frame: runFrame, selected: 'a' });
   assert.match(live, /执行过程/);
-  assert.match(live, /节点耗时/);
+  assert.doesNotMatch(live, /运行详情|run-diagnostics/);
+  assert.doesNotMatch(live, /节点耗时/);
   assert.doesNotMatch(live, /从此节点运行|单节点试跑|重新运行/);
 
   const snap = render({ tab: 'run', mode: 'snapshot', snapshot: true, view, frame: runFrame, selected: 'a' });

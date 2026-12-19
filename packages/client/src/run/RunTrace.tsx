@@ -1,4 +1,4 @@
-import { useRef } from 'react';
+import { memo, useRef, useState } from 'react';
 import type { Trace, Values } from '@weave/contracts';
 import { toText } from '../api/index';
 import { RequestUsage } from '../approval/PromptDetails';
@@ -42,38 +42,64 @@ function toolStatus(tool: Values): string {
   return toolState[raw] ?? raw;
 }
 
+function toolTarget(tool: Values) {
+  const args = tool.arguments as Values | undefined;
+  const target = args?.command ?? args?.cmd ?? args?.path ?? args?.file_path ?? args?.pattern;
+  return typeof target === 'string' ? <code className="tool-target">{target}</code> : null;
+}
+
+export function toolFailure(tool: Values) {
+  const code = (tool.result as Values | undefined)?.code;
+  if (typeof code !== 'string') return '';
+  if (tool.name === 'finish_task' && code.startsWith('UNKNOWN_OUTPUT '))
+    return '当前角色未声明输出字段「' + code.slice('UNKNOWN_OUTPUT '.length) + '」，本次提交未被接受。';
+  return code;
+}
+
+const ToolDetails = memo(function ToolDetails({ tool }: { tool: Values }) {
+  const [open, setOpen] = useState(false);
+  const status = toolStatus(tool);
+  const reason = status === '失败' ? toolFailure(tool) : '';
+  return (
+    <details className="run-trace-tool" onToggle={(event) => setOpen(event.currentTarget.open)}>
+      <summary>
+        <strong>{String(tool.name ?? '工具')}</strong>
+        <small className={status === '失败' ? 'tool-failed' : undefined}>
+          {status}{reason && ' · ' + reason}
+        </small>
+        {toolTarget(tool)}
+      </summary>
+      {open && <>
+        {tool.evidenceRef ? <small>证据 {String(tool.evidenceRef)}</small> : null}
+        {tool.arguments !== undefined && (
+          <>
+            <h4>参数</h4>
+            <pre>{toText(tool.arguments)}</pre>
+          </>
+        )}
+        {tool.result !== undefined && (
+          <>
+            <h4>工具结果</h4>
+            <pre>{toText(tool.result)}</pre>
+          </>
+        )}
+        {tool.modelContent != null && (
+          <>
+            <h4>实际回填</h4>
+            <pre>{String(tool.modelContent)}</pre>
+          </>
+        )}
+      </>}
+    </details>
+  );
+});
+
 export function TraceTools({ tools }: { tools: Values[] }) {
   if (!tools.length) return null;
   return (
     <div className="run-trace-tools">
       {tools.map((tool, index) => (
-        <details key={String(tool.id ?? index)} className="run-trace-tool">
-          <summary>
-            <strong>{String(tool.name ?? '工具')}</strong>
-            <small>
-              {toolStatus(tool)}
-              {tool.evidenceRef ? ' · 证据 ' + String(tool.evidenceRef) : ''}
-            </small>
-          </summary>
-          {tool.arguments !== undefined && (
-            <>
-              <h4>参数</h4>
-              <pre>{toText(tool.arguments)}</pre>
-            </>
-          )}
-          {tool.result !== undefined && (
-            <>
-              <h4>工具结果</h4>
-              <pre>{toText(tool.result)}</pre>
-            </>
-          )}
-          {tool.modelContent != null && (
-            <>
-              <h4>实际回填</h4>
-              <pre>{String(tool.modelContent)}</pre>
-            </>
-          )}
-        </details>
+        <ToolDetails key={String(tool.evidenceRef ?? tool.id ?? index)} tool={tool} />
       ))}
     </div>
   );

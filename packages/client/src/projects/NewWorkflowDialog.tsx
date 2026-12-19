@@ -9,6 +9,7 @@ type Props = {
   defaultName: string;
   onClose: () => void;
   onSubmitName: (name: string) => Promise<void>;
+  onSubmitError?: (error: unknown) => void;
 };
 
 export default function NewWorkflowDialog({
@@ -17,6 +18,7 @@ export default function NewWorkflowDialog({
   defaultName,
   onClose,
   onSubmitName,
+  onSubmitError,
 }: Props) {
   const { title, description, submitLabel } = {
     create: {
@@ -65,7 +67,8 @@ export default function NewWorkflowDialog({
       await onSubmitName(name.trim());
       close();
     } catch (error) {
-      setProblem(simpleError(error, title + '失败，请重试。'));
+      if (onSubmitError) onSubmitError(error);
+      else setProblem(simpleError(error, title + '失败，请重试。'));
     } finally {
       setBusy(false);
     }

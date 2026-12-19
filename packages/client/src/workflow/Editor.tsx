@@ -1,3 +1,4 @@
+import { useErrorToast, useSuccessToast } from '../primitives/SuccessToasts';
 import { useEffect, useRef, useState } from 'react';
 import type {
   Catalog,
@@ -11,7 +12,7 @@ import type {
 } from '@weave/contracts';
 import type { NodeCatalog } from '../api/index';
 import NewWorkflowDialog from '../projects/NewWorkflowDialog';
-import { describeValidation } from './validation';
+import { describeEditorError } from './validation';
 import Canvas, { type CanvasMemory } from './Canvas';
 import {
   from,
@@ -139,6 +140,14 @@ function newNode(t: NodeType, c: Catalog): Node {
                 : { inputs: { text: 'String' } };
   return { id: type + '-' + crypto.randomUUID().slice(0, 6), type, label: titleFor(t), config };
 }
+export function exportGraphJson(draft: Workflow) {
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([JSON.stringify(draft, null, 2)], { type: 'application/json' }));
+  a.download = draft.name + '.json';
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}
+
 export default function Editor({
   initial,
   catalog,
@@ -146,6 +155,7 @@ export default function Editor({
   done,
   project,
   embedded,
+  onOpenNodes,
   visible = true,
   active = true,
   pane,
@@ -161,6 +171,7 @@ export default function Editor({
   done?: () => void;
   project: EditorProject;
   embedded?: boolean;
+  onOpenNodes?: () => void;
   visible?: boolean;
   active?: boolean;
   pane?: string;
@@ -187,20 +198,25 @@ export default function Editor({
   const insertion = useRef<{ x: number; y: number }>(undefined);
   const [edge, setEdge] = useState<number>();
   const [edgeEdit, setEdgeEdit] = useState<{ index: number; mode: 'edit' | 'reconnect' }>();
-  const [error, problem] = useState(''),
-    [notice, info] = useState<string | { toast: string }>(''),
+  const [validation, setValidation] = useState<string>(),
     [conflict, setConflict] = useState(''),
     [query, filter] = useState(''),
     [panel, show] = useState<'add' | 'link' | 'edit'>('add');
   const [copyOpen, setCopyOpen] = useState(false);
   const [clipboardVersion, setClipboardVersion] = useState(0);
   const [busy, pending] = useState(false);
-  useEffect(() => {
-    if (typeof notice === 'string') return;
-    const timer = window.setTimeout(() => info(''), 2500);
-    return () => window.clearTimeout(timer);
-  }, [notice]);
-  const validation = /^root[ /]/.test(error) ? describeValidation(error, draft.graph) : undefined;
+  const notify = useSuccessToast();
+  const report = useErrorToast();
+  const dismiss = useRef<(() => void) | undefined>(undefined);
+  useEffect(() => () => dismiss.current?.(), [active]);
+  function problem(message: string) {
+    dismiss.current?.();
+    dismiss.current = undefined;
+    const detail = message ? describeEditorError(message, draft.graph) : undefined;
+    const canLocate = /^root[ /]/.test(message);
+    setValidation(canLocate ? detail : undefined);
+    if (detail) dismiss.current = report(detail, canLocate ? () => locate(message) : undefined);
+  }
   const dirty = JSON.stringify(draft) !== JSON.stringify(initial.value);
   const stateRef = useRef(onState);
   stateRef.current = onState;
@@ -243,7 +259,7 @@ export default function Editor({
     copy: () => {
       if (blocked() || !selection.length) return;
       copy();
-      info('已复制 ' + selection.length + ' 个节点，可在当前工作流中粘贴');
+      notify('已复制 ' + selection.length + ' 个节点，可在当前工作流中粘贴');
     },
     paste: () => {
       if (!blocked()) paste();
@@ -254,11 +270,10 @@ export default function Editor({
       resetDraft();
       setConflict('');
       problem('');
-      info('');
       setClipboardVersion((value) => value + 1);
     },
     addNode: (index, position) => {
-      if (!blocked()) add(index, position);
+      if (!blocked()) add(index, position ?? insertion.current);
     },
     updateNode: (value) => {
       if (!blocked())
@@ -339,7 +354,6 @@ export default function Editor({
   function reset() {
     setEdge(undefined);
     problem('');
-    info('');
     insertion.current = undefined;
   }
   function set(next: Workflow) {
@@ -378,6 +392,7 @@ export default function Editor({
     choose();
     filter('');
     insertion.current = pos;
+    onOpenNodes?.();
     requestAnimationFrame(() => search.current?.focus());
   }
   function restore(redo: boolean) {
@@ -557,7 +572,7 @@ export default function Editor({
         if (key === 'z' || key === 'y') restore(event.shiftKey || key === 'y');
         else if (key === 'c' && selection.length && !window.getSelection()?.toString()) {
           copy();
-          info('已复制 ' + selection.length + ' 个节点，可在当前工作流中粘贴');
+          notify('已复制 ' + selection.length + ' 个节点，可在当前工作流中粘贴');
         } else if (key === 'v' && clipboard.current) paste();
         else return;
       } else if (key === 'delete' || key === 'backspace') remove();
@@ -633,7 +648,6 @@ export default function Editor({
     if (locked) return false;
     pending(true);
     problem('');
-    info('');
     if (typeof action === 'string') setConflict('');
     try {
       const fieldError = pane
@@ -644,14 +658,13 @@ export default function Editor({
       if (fieldError) throw Error('请先修正配置格式。');
       if (action === 'check') {
         await project.validate(draft.graph);
-        info({ toast: '定义校验通过' });
+        notify('定义校验通过');
         return true;
       }
       // 工程保存使用 draft 校验，允许暂缺必填输入和未完成连线；运行前再严格校验。
       if (action === 'save') {
         const saved = await project.save(projectWorkflow(draft), initial.version);
         project.saved(saved, 'save');
-        info({ toast: '画布已保存' });
         return true;
       }
       const saved = await project.copy(projectWorkflow({ ...draft, name: action.copyName }));
@@ -674,7 +687,6 @@ export default function Editor({
     if (!confirm('重新载入会放弃本地未保存的更改，继续？')) return;
     pending(true);
     problem('');
-    info('');
     try {
       await project.reload();
     } catch (e) {
@@ -683,18 +695,12 @@ export default function Editor({
       pending(false);
     }
   }
-  const exportJson = () => {
-    const a = document.createElement('a');
-    a.href = URL.createObjectURL(new Blob([JSON.stringify(draft, null, 2)], { type: 'application/json' }));
-    a.download = draft.name + '.json';
-    a.click();
-    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
-  };
   return (
     <>
       {copyOpen && (
         <NewWorkflowDialog
           mode="copy"
+          onSubmitError={(error) => problem((error as Error).message)}
           defaultName={draft.name + ' 副本'}
           onClose={() => setCopyOpen(false)}
           onSubmitName={async (name) => {
@@ -736,7 +742,7 @@ export default function Editor({
         </button>
         <button onClick={() => addMenu()}>添加节点</button>
         <button onClick={() => show('link')}>连线</button>
-        <button onClick={exportJson}>导出 JSON</button>
+        <button onClick={() => exportGraphJson(draft)}>导出 JSON</button>
         <button onClick={() => void save('check')}>校验</button>
         <button disabled={busy} onClick={() => setCopyOpen(true)}>
           另存副本
@@ -766,11 +772,6 @@ export default function Editor({
           ))}
         </div>
       )}
-      {error && (
-        <p className="notice" role="alert">
-          {validation ?? error} {validation && <button onClick={() => locate(error)}>定位问题</button>}
-        </p>
-      )}
       {conflict && (
         <div className="notice editor-conflict" role="alert">
           <span>{conflict}</span>
@@ -786,19 +787,6 @@ export default function Editor({
             </button>
           </span>
         </div>
-      )}
-      {typeof notice !== 'string' ? (
-        <div className="canvas-success-toast" role="status">
-          <Icon name="check-lg" size={16} />
-          {notice.toast}
-        </div>
-      ) : notice && (
-        <p className="notice editor-notice">
-          <span role="status">{notice}</span>
-          <button type="button" className="editor-notice-close" aria-label="关闭提示" onClick={() => info('')}>
-            <Icon name="x-lg" size={11} />
-          </button>
-        </p>
       )}
       <Canvas
         key={path.join('/')}

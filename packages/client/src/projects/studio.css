@@ -1302,7 +1302,7 @@
     flex: none;
     align-self: stretch;
     margin: var(--studio-card-inset) var(--studio-card-inset) var(--studio-card-inset) 0;
-    max-width: 42%;
+    max-width: min(68%, calc(100% - 300px));
     transition:
       opacity var(--studio-panel-duration) var(--ease),
       visibility var(--studio-panel-duration),

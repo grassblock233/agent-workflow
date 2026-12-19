@@ -1,3 +1,4 @@
+import { useSuccessToast } from '../primitives/SuccessToasts';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import type {
   Catalog,
@@ -61,10 +62,9 @@ export default function ProjectSettings({
 }: Props) {
   const [name, setName] = useState(project.name);
   const [nameBusy, setNameBusy] = useState(false);
-  const [nameNotice, setNameNotice] = useState('');
+  const notify = useSuccessToast();
   const [nameError, setNameError] = useState('');
   const [modelBusy, setModelBusy] = useState(false);
-  const [modelNotice, setModelNotice] = useState('');
   const [modelError, setModelError] = useState('');
   const [recheckBusy, setRecheckBusy] = useState(false);
   const [recheckNotice, setRecheckNotice] = useState('');
@@ -75,15 +75,12 @@ export default function ProjectSettings({
   }));
   const [workspaceWrite, setWorkspaceWrite] = useState(() => workspace?.value.write !== false);
   const [grantsBusy, setGrantsBusy] = useState(false);
-  const [grantsNotice, setGrantsNotice] = useState('');
   const [grantsError, setGrantsError] = useState('');
-  const [revealNotice, setRevealNotice] = useState('');
   const [revealProblem, setRevealProblem] = useState('');
   const [movePreview, setMovePreview] = useState<MovePreview>();
   const [moveChooser, setMoveChooser] = useState(false);
   const [moveFallback, setMoveFallback] = useState(false);
   const [moveBusy, setMoveBusy] = useState(false);
-  const [moveNotice, setMoveNotice] = useState('');
   const [moveError, setMoveError] = useState('');
   const moveTrigger = useRef<HTMLButtonElement>(null);
   const desktop = desktopBridge() !== undefined;
@@ -100,7 +97,6 @@ export default function ProjectSettings({
   }, [workspace?.id, workspace?.version]);
 
   useEffect(() => {
-    setGrantsNotice('');
     setGrantsError('');
   }, [projectId]);
 
@@ -113,11 +109,10 @@ export default function ProjectSettings({
     }
     setNameBusy(true);
     setNameError('');
-    setNameNotice('');
     try {
       const updated = await projects.update(projectId, { name: name.trim() });
       onProjectUpdate(updated);
-      setNameNotice('工程已重命名为“' + updated.name + '”。');
+      notify('工程已重命名为“' + updated.name + '”。');
     } catch (failure) {
       setNameError(describeProjectError(failure, 'library'));
     } finally {
@@ -129,11 +124,10 @@ export default function ProjectSettings({
     if (modelBusy) return;
     setModelBusy(true);
     setModelError('');
-    setModelNotice('');
     try {
       const updated = await projects.update(projectId, { defaultModelId: value || null });
       onProjectUpdate(updated);
-      setModelNotice('默认模型已更新。');
+      notify('默认模型已更新。');
     } catch (failure) {
       setModelError(describeProjectError(failure, 'library'));
     } finally {
@@ -142,24 +136,21 @@ export default function ProjectSettings({
   }
 
   async function revealProject() {
-    setRevealNotice('');
     setRevealProblem('');
     const result = await revealDesktopProject(projectId);
-    if (result.ok) setRevealNotice('已在文件管理器中显示工程目录。');
+    if (result.ok) notify('已在文件管理器中显示工程目录。');
     else
       setRevealProblem(result.code === 'UNAVAILABLE' ? result.message : revealError(result.code));
   }
 
   async function loadMovePreview(target: string): Promise<void> {
     setMoveError('');
-    setMoveNotice('');
     const preview = await projects.movePreview(projectId, target);
     setMovePreview(preview);
   }
 
   async function startMove(): Promise<void> {
     setMoveError('');
-    setMoveNotice('');
     setMovePreview(undefined);
     const bridge = desktopBridge();
     if (!bridge) {
@@ -192,7 +183,7 @@ export default function ProjectSettings({
         expectedVersion: project.workspaceVersion,
       });
       setMovePreview(undefined);
-      setMoveNotice(`工程已迁移到 ${updated.path}；原目录保留 .weave.bak 备份。`);
+      notify(`工程已迁移到 ${updated.path}；原目录保留 .weave.bak 备份。`);
       onProjectUpdate(updated);
       await onReloadProject().catch(() => undefined);
     } catch (error) {
@@ -209,11 +200,11 @@ export default function ProjectSettings({
     setRecheckNotice('');
     try {
       const updated = await onReloadProject();
-      setRecheckNotice(
-        updated.missing.length
-          ? `重新检查完成：仍有 ${updated.missing.length} 项依赖缺失。`
-          : '重新检查完成：依赖检查通过。',
-      );
+      if (updated.missing.length) {
+        setRecheckNotice(`重新检查完成：仍有 ${updated.missing.length} 项依赖缺失。`);
+      } else {
+        notify('重新检查完成：依赖检查通过。');
+      }
     } catch (failure) {
       setRecheckError(describeProjectError(failure, 'library'));
     } finally {
@@ -225,7 +216,6 @@ export default function ProjectSettings({
     event.preventDefault();
     if (grantsBusy || !workspace) return;
     setGrantsBusy(true);
-    setGrantsNotice('');
     setGrantsError('');
     try {
       await request('workspaces', {
@@ -239,7 +229,7 @@ export default function ProjectSettings({
         expectedVersion: workspace.version,
       });
       await onReloadResources();
-      setGrantsNotice('工具授权已保存；新请求按当前授权检查，已提交的等待仍需再次核对。');
+      notify('工具授权已保存；新请求按当前授权检查，已提交的等待仍需再次核对。');
     } catch (failure) {
       setGrantsError(describeProjectError(failure, 'save'));
     } finally {
@@ -297,11 +287,6 @@ export default function ProjectSettings({
             {nameBusy ? '正在保存…' : '保存名称'}
           </button>
         </form>
-        {nameNotice && (
-          <p className="proj-notice" role="status">
-            <Icon name="check-lg" size={13} /> {nameNotice}
-          </p>
-        )}
         {nameError && (
           <p className="proj-alert" role="alert">
             {nameError}
@@ -407,29 +392,14 @@ export default function ProjectSettings({
             </div>
           </div>
         )}
-        {moveNotice && (
-          <p className="proj-notice" role="status">
-            <Icon name="check-lg" size={13} /> {moveNotice}
-          </p>
-        )}
         {moveError && (
           <p className="proj-alert" role="alert">
             {moveError}
           </p>
         )}
-        {modelNotice && (
-          <p className="proj-notice" role="status">
-            <Icon name="check-lg" size={13} /> {modelNotice}
-          </p>
-        )}
         {modelError && (
           <p className="proj-alert" role="alert">
             {modelError}
-          </p>
-        )}
-        {revealNotice && (
-          <p className="proj-notice" role="status">
-            <Icon name="check-lg" size={13} /> {revealNotice}
           </p>
         )}
         {revealProblem && (
@@ -542,11 +512,6 @@ export default function ProjectSettings({
               />
               允许文件写入（关闭后文件写入、补丁与 Shell 请求按只读处理）
             </label>
-            {grantsNotice && (
-              <p className="proj-notice" role="status">
-                <Icon name="check-lg" size={13} /> {grantsNotice}
-              </p>
-            )}
             {grantsError && (
               <p className="proj-alert" role="alert">
                 {grantsError}

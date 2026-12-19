@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { appendFragment, discussionGroups } from '../src/conversation/discussionRows';
+import { appendFragment, createFragmentStore, discussionGroups } from '../src/conversation/discussionRows';
 
 test('提前建题、重命名、独立审查复用 T1 时，各条发言保留原议题归属', () => {
   const row = (id: string, type: string, discussion?: string, topic?: string, text?: string) => ({
@@ -39,4 +39,23 @@ test('同一调用的重试片段不会拼接上次正文，非公开请求不�
   assert.deepEqual(retry.one, { requestId: '2', text: '新请求' });
   const other = appendFragment(second, 'two', { requestId: '3', text: '另一调用' });
   assert.equal(other.one.text, '发言');
+});
+
+test('文本片段按批通知订阅者，取消订阅和清空不影响其他运行', () => {
+  const store = createFragmentStore();
+  const other = createFragmentStore();
+  let updates = 0;
+  const unsubscribe = store.subscribe(() => updates++);
+  store.publish(Array.from({ length: 100 }, () => ['a', { requestId: 'r', text: '文' }]));
+  assert.equal(updates, 1);
+  assert.equal(store.getSnapshot().a.text, '文'.repeat(100));
+  assert.deepEqual(other.getSnapshot(), {});
+  const snapshot = store.getSnapshot();
+  store.clear();
+  assert.equal(updates, 2);
+  assert.deepEqual(store.getSnapshot(), {});
+  assert.equal(snapshot.a.text.length, 100);
+  unsubscribe();
+  store.publish([['b', { requestId: 'next', text: '下一轮' }]]);
+  assert.equal(updates, 2);
 });

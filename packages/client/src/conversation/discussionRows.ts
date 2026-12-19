@@ -14,6 +14,29 @@ export function appendFragment(old: Live, invocation: string, part: Fragment): L
   return { ...Object.fromEntries(recent), [invocation]: { ...part, text: text.slice(-4096) } };
 }
 
+// Keep high-frequency text updates local to the reader, outside the canvas render tree.
+export function createFragmentStore() {
+  let current: Live = {};
+  const listeners = new Set<() => void>();
+  return {
+    getSnapshot: () => current,
+    subscribe(listener: () => void) {
+      listeners.add(listener);
+      return () => { listeners.delete(listener); };
+    },
+    publish(batch: readonly [string, Fragment][]) {
+      current = batch.reduce((live, [key, part]) => appendFragment(live, key, part), current);
+      for (const listener of listeners) listener();
+    },
+    clear() {
+      current = {};
+      for (const listener of listeners) listener();
+    },
+  };
+}
+
+export type FragmentStore = ReturnType<typeof createFragmentStore>;
+
 export function discussionGroups(entries: Trace[]) {
   const groups = new Map<string, { title: string; rows: Trace[] }>();
   const current = new Map<string, string>();

@@ -1,3 +1,4 @@
+import { useSuccessToast } from '../primitives/SuccessToasts';
 import Icon from '../primitives/Icon';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { Resource, Workspace } from '@weave/contracts';
@@ -230,7 +231,7 @@ export default function McpLibrary({ projectId }: { projectId: string }) {
   const [secret, setSecret] = useState('');
   const [credentials, setCredentials] = useState<{ ref: string; configured: boolean; version: number }[]>([]);
   const [error, setError] = useState('');
-  const [notice, setNotice] = useState('');
+  const notify = useSuccessToast();
   const [busy, setBusy] = useState(false);
   const [probeState, setProbeState] = useState<ProbeState>();
   const [confirm, setConfirm] = useState<ConfirmAction>();
@@ -391,7 +392,6 @@ export default function McpLibrary({ projectId }: { projectId: string }) {
   function updateForm(patch: Partial<FormState>) {
     dirtyRef.current = true;
     setError('');
-    setNotice('');
     setProbeState(undefined);
     setConfirm(undefined);
     setForm((current) => ({ ...current, ...patch }));
@@ -456,7 +456,6 @@ export default function McpLibrary({ projectId }: { projectId: string }) {
   function openProbe() {
     if (busy) return;
     setError('');
-    setNotice('');
     if (!draft) {
       setError(view.error ?? '请先补全服务配置。');
       return;
@@ -497,7 +496,6 @@ export default function McpLibrary({ projectId }: { projectId: string }) {
     if (!confirm || confirm.kind !== 'probe' || busy) return;
     setBusy(true);
     setError('');
-    setNotice('');
     const key = probeKey(confirm.draft);
     setConfirm(undefined);
     try {
@@ -541,7 +539,7 @@ export default function McpLibrary({ projectId }: { projectId: string }) {
         draft: !detail,
       });
       if (ok) {
-        setNotice(
+        notify(
           '测试连接成功：连接成功 · 工具 ' +
             tools.length +
             ' 个' +
@@ -576,7 +574,6 @@ export default function McpLibrary({ projectId }: { projectId: string }) {
     if (busy) return;
     setBusy(true);
     setError('');
-    setNotice('');
     setConfirm(undefined);
     try {
       if (detail) {
@@ -585,10 +582,10 @@ export default function McpLibrary({ projectId }: { projectId: string }) {
           { expectedVersion: detail.config.version, value: config },
           'PUT',
         );
-        setNotice('MCP 服务配置已保存；目标变化后需要重新确认工程授权。');
+        notify('MCP 服务配置已保存；目标变化后需要重新确认工程授权。');
       } else {
         await request('mcp/servers', { value: config });
-        setNotice('MCP 服务已保存，默认停用；测试成功后可启用。');
+        notify('MCP 服务已保存，默认停用；测试成功后可启用。');
       }
       dirtyRef.current = false;
       await load({ selectId: String(config.connectionId) });
@@ -616,7 +613,6 @@ export default function McpLibrary({ projectId }: { projectId: string }) {
     if (!detail || busy) return;
     setBusy(true);
     setError('');
-    setNotice('');
     setConfirm(undefined);
     try {
       if (kind === 'delete') {
@@ -625,7 +621,7 @@ export default function McpLibrary({ projectId }: { projectId: string }) {
           undefined,
           'DELETE',
         );
-        setNotice('MCP 服务配置已删除。');
+        notify('MCP 服务配置已删除。');
         selectedRef.current = undefined;
         setSelected(undefined);
         setDetail(undefined);
@@ -643,7 +639,7 @@ export default function McpLibrary({ projectId }: { projectId: string }) {
       );
       const operation = await waitOperation(started.operationId);
       if (operation.status === 'failed') throw Error(operation.error?.message ?? '操作失败');
-      setNotice(
+      notify(
         kind === 'enable'
           ? '服务已启用；连接与工具目录会随状态刷新。'
           : '服务已停用；新运行按预检和启动校验处理，活动连接会断开。',
@@ -660,7 +656,6 @@ export default function McpLibrary({ projectId }: { projectId: string }) {
     if (busy || !detail) return;
     setBusy(true);
     setError('');
-    setNotice('');
     try {
       const started = await request<{ operationId: string }>(
         'mcp/servers/' + encodeURIComponent(detail.connectionId) + '/' + action,
@@ -668,7 +663,7 @@ export default function McpLibrary({ projectId }: { projectId: string }) {
       );
       const operation = await waitOperation(started.operationId);
       if (operation.status === 'failed') throw Error(operation.error?.message ?? '操作失败');
-      setNotice(action === 'restart' ? '重启操作已完成。' : '工具目录已刷新。');
+      notify(action === 'restart' ? '重启操作已完成。' : '工具目录已刷新。');
       await load({ preserveDraft: true });
     } catch (cause) {
       setError(mcpError(cause, 'save'));
@@ -685,7 +680,6 @@ export default function McpLibrary({ projectId }: { projectId: string }) {
   async function bind() {
     if (!detail || !workspace || !alias.trim() || busy) return;
     setError('');
-    setNotice('');
     try {
       if (!detail.fingerprint) throw Error('服务指纹尚未就绪，请刷新后重试。');
       const next: Workspace = {
@@ -697,7 +691,7 @@ export default function McpLibrary({ projectId }: { projectId: string }) {
         mcpGrants: { ...(workspace.value.mcpGrants ?? {}), [alias.trim()]: workspace.value.mcpGrants?.[alias.trim()] ?? {} },
       };
       await updateWorkspace(next);
-      setNotice('工程已绑定别名 ' + alias.trim() + '。');
+      notify('工程已绑定别名 ' + alias.trim() + '。');
       setAlias('');
     } catch (cause) {
       setError(mcpError(cause, 'save'));
@@ -706,7 +700,6 @@ export default function McpLibrary({ projectId }: { projectId: string }) {
   async function saveGrant(serverId: string, tool: string, grant: string) {
     if (!workspace || busy) return;
     setError('');
-    setNotice('');
     try {
       await updateWorkspace({
         ...workspace.value,
@@ -715,7 +708,7 @@ export default function McpLibrary({ projectId }: { projectId: string }) {
           [serverId]: { ...(workspace.value.mcpGrants?.[serverId] ?? {}), [tool]: grant as any },
         },
       });
-      setNotice('工具授权已保存：' + serverId + ' / ' + tool + ' → ' + (GRANT_LABEL[grant] ?? grant) + '。');
+      notify('工具授权已保存：' + serverId + ' / ' + tool + ' → ' + (GRANT_LABEL[grant] ?? grant) + '。');
     } catch (cause) {
       setError(mcpError(cause, 'save'));
     }
@@ -723,7 +716,6 @@ export default function McpLibrary({ projectId }: { projectId: string }) {
   async function saveCredential() {
     if (!secretRef.trim() || !secret) return;
     setError('');
-    setNotice('');
     try {
       const existing = credentials.find((entry) => entry.ref === secretRef.trim());
       await request(
@@ -732,7 +724,7 @@ export default function McpLibrary({ projectId }: { projectId: string }) {
         'PUT',
       );
       setSecret('');
-      setNotice('凭据已保存，仅显示配置状态。');
+      notify('凭据已保存，仅显示配置状态。');
       await load({ preserveDraft: true });
     } catch (cause) {
       setError(mcpError(cause, 'save'));
@@ -750,7 +742,6 @@ export default function McpLibrary({ projectId }: { projectId: string }) {
     setProbeState(undefined);
     setConfirm(undefined);
     setError('');
-    setNotice('');
     setAlias('');
   }
 
@@ -778,7 +769,6 @@ export default function McpLibrary({ projectId }: { projectId: string }) {
           <button type="button" className="proj-btn" onClick={() => void load({ preserveDraft: true })}>重试</button>
         </div>
       )}
-      {notice && <p className="proj-hint" role="status">{notice}</p>}
       {confirm?.kind === 'probe' && (
         <section className="lib-section" aria-label="测试连接确认">
           <h3>测试连接确认（保存前测试草稿）</h3>

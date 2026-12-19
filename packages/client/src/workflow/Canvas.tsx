@@ -136,27 +136,7 @@ function ToolbarEdge({
     </>
   );
 }
-function Bypass({
-  sourceX: x,
-  sourceY: y,
-  targetX: tx,
-  targetY: ty,
-  style,
-  markerEnd,
-  data,
-  id,
-}: EdgeProps) {
-  const lane = Number(data?.lane);
-  return (
-    <BaseEdge
-      id={id}
-      style={style}
-      markerEnd={markerEnd}
-      path={['M', x, y, 'V', y + 15, 'H', lane, 'V', ty - 15, 'H', tx, 'V', ty].join(' ')}
-    />
-  );
-}
-const edgeTypes = { bypass: Bypass, toolbar: ToolbarEdge };
+const edgeTypes = { toolbar: ToolbarEdge };
 type Props = {
   graph: Graph;
   types: NodeCatalog;
@@ -257,23 +237,8 @@ function View(props: Props) {
   const nodesInitialized = useNodesInitialized();
   const fitAutomatically = useCallback(() => {
     const options = { maxZoom: 1, padding: 0.08 };
-    const viewport = surface.current;
-    const nodes = flow.getNodes();
-    if (runtime && viewport && nodes.length) {
-      const bounds = flow.getNodesBounds(nodes);
-      const readableZoom = 0.8;
-      if (
-        bounds.width * readableZoom > viewport.clientWidth * 0.9 ||
-        bounds.height * readableZoom > viewport.clientHeight * 0.9
-      ) {
-        const anchor = nodes.find((node) => node.selected) ??
-          nodes.find((node) => node.data.kind === 'start' || node.data.kind === 'input') ??
-          nodes[0];
-        return flow.fitView({ nodes: [anchor], ...options });
-      }
-    }
     return flow.fitView(options);
-  }, [flow, runtime]);
+  }, [flow]);
   useEffect(() => {
     if (runtime && visible && nodesInitialized && !manual.current) void fitAutomatically();
   }, [runtime, visible, nodesInitialized, fitAutomatically]);
@@ -324,7 +289,7 @@ function View(props: Props) {
     window.addEventListener('keydown', close);
     return () => window.removeEventListener('keydown', close);
   }, [menu]);
-  const positions = useMemo(() => place(g, types, !!frame), [g, types, !!frame]);
+  const positions = useMemo(() => place(g, types, false), [g, types]);
   const nodeSet = useMemo(() => g.nodes.map((n) => n.id).join('\u0000'), [g]);
   const previousCount = useRef(g.nodes.length);
   useEffect(() => {
@@ -415,15 +380,8 @@ function View(props: Props) {
     };
   });
   const byId = new Map(nodes.map((n) => [n.id, n.data]));
-  const positionsById = new Map(nodes.map((n) => [n.id, n.position]));
-  const right = Math.max(...nodes.map((n) => n.position.x)) + 250;
-  const paths = new Set<string>();
-  let lane = 0;
-  const edges = g.edges.flatMap((e, i) => {
+  const edges = g.edges.map((e, i) => {
     const selectedCase = 'case' in e ? e.case : undefined;
-    const key = JSON.stringify([e.kind, from(e), to(e), e.when, selectedCase, e.kind === 'memory' ? e.from[1] : null]);
-    if (frame && paths.has(key)) return [];
-    paths.add(key);
     const origin = byId.get(from(e))!;
     const running =
       e.kind !== 'memory' &&
@@ -435,10 +393,9 @@ function View(props: Props) {
           ? 'var(--accent)'
           : e.kind === 'feedback'
             ? 'var(--amber)'
-            : !frame && e.kind === 'data'
+            : e.kind === 'data'
               ? portColor(origin.shape.outputs[e.from[1]])
               : 'var(--muted-2)';
-    const bypass = e.kind !== 'memory' && frame && Math.abs(positionsById.get(from(e))!.y - positionsById.get(to(e))!.y) > 200;
     const label =
       e.kind === 'data' && e.when === undefined && selectedCase === undefined
         ? ''
@@ -446,41 +403,37 @@ function View(props: Props) {
           (e.when === undefined ? '' : e.when ? ' · 是' : ' · 否') +
           (selectedCase === undefined ? '' : ' · ' + selectedCase) +
           (e.kind === 'feedback' && e.limit !== undefined ? ' · 上限 ' + e.limit : '');
-    return [
-      {
-        id: String(i),
-        reconnectable: !readOnly && !frame && !!props.onReconnect && e.kind !== 'feedback',
-        source: from(e),
-        target: to(e),
-        type: bypass ? 'bypass' : frame ? 'smoothstep' : 'toolbar',
-        animated: running && e.kind === 'control',
-        data: bypass
-          ? { lane: right + 12 * lane++ }
-          : frame
-            ? undefined
-            : {
-                index: i,
-                label,
-                selected: edge === i,
-                onAction: props.onEdgeAction,
-              },
-        sourceHandle:
-          e.kind === 'memory' ? memoryHandleFor(e.from[1]) : e.kind === 'data' ? e.from[1] : '$control',
-        targetHandle:
-          e.kind === 'memory' ? memoryHandle : e.kind === 'data' ? e.to[1] : '$control',
-        markerEnd: { type: MarkerType.ArrowClosed, color: stroke },
-        labelStyle: { fill: 'var(--ink-2)' },
-        labelBgStyle: { fill: 'var(--surface)' },
-        label,
-        className: e.kind === 'memory' ? 'memory-edge' : undefined,
-        style: {
-          strokeWidth: edge === i || running ? 3 : 1.7,
-          stroke,
-          strokeDasharray: e.kind === 'memory' ? '2 5' : e.kind === 'control' ? '6 4' : undefined,
-          strokeLinecap: e.kind === 'memory' ? ('round' as const) : undefined,
-        },
+    return {
+      id: String(i),
+      reconnectable: !readOnly && !frame && !!props.onReconnect && e.kind !== 'feedback',
+      source: from(e),
+      target: to(e),
+      type: frame ? 'default' : 'toolbar',
+      animated: running && e.kind === 'control',
+      data: frame
+        ? undefined
+        : {
+            index: i,
+            label,
+            selected: edge === i,
+            onAction: props.onEdgeAction,
+          },
+      sourceHandle:
+        e.kind === 'memory' ? memoryHandleFor(e.from[1]) : e.kind === 'data' ? e.from[1] : '$control',
+      targetHandle:
+        e.kind === 'memory' ? memoryHandle : e.kind === 'data' ? e.to[1] : '$control',
+      markerEnd: { type: MarkerType.ArrowClosed, color: stroke },
+      labelStyle: { fill: 'var(--ink-2)' },
+      labelBgStyle: { fill: 'var(--surface)' },
+      label,
+      className: e.kind === 'memory' ? 'memory-edge' : undefined,
+      style: {
+        strokeWidth: edge === i || running ? 3 : 1.7,
+        stroke,
+        strokeDasharray: e.kind === 'memory' ? '2 5' : e.kind === 'control' ? '6 4' : undefined,
+        strokeLinecap: e.kind === 'memory' ? ('round' as const) : undefined,
       },
-    ];
+    };
   });
   const connect = (c: Connection) => {
     if (readOnly) return;
@@ -702,13 +655,13 @@ function View(props: Props) {
               pannable
               zoomable
               style={{ width: 138, height: 90 }}
-              position={frame ? 'bottom-left' : 'bottom-right'}
+              position="bottom-right"
               nodeColor={(n) => (n.selected ? 'var(--accent)' : 'var(--muted-2)')}
               nodeBorderRadius={9}
             />
             <Controls
-              position={frame ? 'bottom-right' : 'bottom-left'}
-              orientation={frame ? 'horizontal' : 'vertical'}
+              position="bottom-left"
+              orientation="vertical"
               onZoomIn={() => {
                 manual.current = true;
               }}

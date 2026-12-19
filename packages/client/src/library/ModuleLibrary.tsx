@@ -1,3 +1,4 @@
+import { useSuccessToast } from '../primitives/SuccessToasts';
 import {
   useCallback,
   useEffect,
@@ -12,7 +13,7 @@ import { libraryApi, type LibraryModule, type LibraryReference } from '../api/li
 import { projects } from '../api/projects';
 import Icon, { type IconName } from '../primitives/Icon';
 import { describeProjectError, missingDependencyText } from '../projects/logic';
-import ModuleEditorDialog from './ModuleEditorDialog';
+import type { ModuleSelection } from './ModuleEditor';
 import { ModuleMetaDialog, ModuleReferencesDialog } from './ModuleDialogs';
 import { groupByScope, moduleScopeLabel, referenceSummary } from './logic';
 import { copyModuleId, currentProjectModules, moduleGraphOf, modulePortsOf } from '../workflow/moduleLogic';
@@ -44,8 +45,7 @@ type ModuleCard = {
 type DialogState =
   | { kind: 'create' }
   | { kind: 'copy'; card: ModuleCard }
-  | { kind: 'references'; card: ModuleCard }
-  | { kind: 'edit'; resource: Resource<ProjectModule>; references: LibraryReference[] };
+  | { kind: 'references'; card: ModuleCard };
 
 function portText(ports: Ports): string {
   return (
@@ -120,8 +120,10 @@ export default function ModuleLibrary({
   catalog,
   types,
   onReloadProject,
+  onEdit,
 }: {
   project: ProjectInfo;
+  onEdit: (selection: ModuleSelection) => void;
   catalog?: Catalog;
   types?: NodeCatalog;
   onReloadProject?: () => Promise<unknown> | unknown;
@@ -130,7 +132,7 @@ export default function ModuleLibrary({
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [problem, setProblem] = useState('');
-  const [notice, setNotice] = useState('');
+  const notify = useSuccessToast();
   const [busyKey, setBusyKey] = useState('');
   const [dialog, setDialog] = useState<DialogState>();
   const trigger = useRef<HTMLElement | null>(null);
@@ -182,10 +184,9 @@ export default function ModuleLibrary({
       return;
     setBusyKey('remove:' + card.id);
     setProblem('');
-    setNotice('');
     try {
       await projects.removeModule(project.id, card.id, card.resource.version);
-      setNotice(`已删除模块“${card.name}”。`);
+      notify(`已删除模块“${card.name}”。`);
       await refresh();
     } catch (failure) {
       setProblem(describeProjectError(failure, 'library'));
@@ -216,7 +217,6 @@ export default function ModuleLibrary({
             type="button"
             className="proj-btn"
             onClick={() => {
-              setNotice('');
               setProblem('');
               setLoading(true);
               void load();
@@ -233,11 +233,6 @@ export default function ModuleLibrary({
           </button>
         </div>
       </header>
-      {notice && (
-        <p className="proj-notice" role="status">
-          <Icon name="check-lg" size={13} /> {notice}
-        </p>
-      )}
       {problem && (
         <p className="proj-alert" role="alert">
           {problem}
@@ -356,13 +351,7 @@ export default function ModuleLibrary({
                               title={
                                 !card.resource ? '缺少模块资源，请刷新后重试' : '编辑模块图并保存当前定义'
                               }
-                              onClick={(event) =>
-                                open(event, {
-                                  kind: 'edit',
-                                  resource: card.resource!,
-                                  references: card.references,
-                                })
-                              }
+                              onClick={() => onEdit({ resource: card.resource!, references: card.references })}
                             >
                               <Icon name="pencil-square" size={13} /> 编辑
                             </button>
@@ -437,7 +426,7 @@ export default function ModuleLibrary({
           mode="new"
           onClose={() => setDialog(undefined)}
           onDone={async (message) => {
-            setNotice(message);
+            notify(message);
             await refresh();
           }}
         />
@@ -451,7 +440,7 @@ export default function ModuleLibrary({
           initialId={copyModuleId(dialog.card.id, existingIds)}
           onClose={() => setDialog(undefined)}
           onDone={async (message) => {
-            setNotice(message);
+            notify(message);
             await refresh();
           }}
         />
@@ -462,21 +451,6 @@ export default function ModuleLibrary({
           title={dialog.card.name}
           references={dialog.card.references}
           onClose={() => setDialog(undefined)}
-        />
-      )}
-      {dialog?.kind === 'edit' && (
-        <ModuleEditorDialog
-          trigger={trigger}
-          projectId={project.id}
-          module={dialog.resource}
-          catalog={catalog}
-          types={types}
-          references={dialog.references}
-          onClose={() => setDialog(undefined)}
-          onSaved={async (message) => {
-            setNotice(message);
-            await refresh();
-          }}
         />
       )}
     </div>

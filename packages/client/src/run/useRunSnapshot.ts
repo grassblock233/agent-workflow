@@ -1,7 +1,7 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { prefix } from '../api/index';
 import { projects } from '../api/projects';
-import { appendFragment, type Fragment, type Live } from '../conversation/discussionRows';
+import { createFragmentStore, type Fragment } from '../conversation/discussionRows';
 import { simpleError } from '../projects/logic';
 import { RUN_POLL_MS, RUN_STREAM_EVENTS, reconnectDelay, runStreamPath } from './runLogic';
 import type { RunSnapshot } from './types';
@@ -28,7 +28,7 @@ export function useRunSnapshot(
   const [online, setOnline] = useState(false);
   const [notice, notify] = useState('');
   const [loadingError, setLoadingError] = useState('');
-  const [fragments, setFragments] = useState<Live>({});
+  const fragments = useMemo(createFragmentStore, [projectId, runId, enabled]);
   const [deliveryRevision, setDeliveryRevision] = useState(0);
   const [refreshToken, bump] = useState(0);
   const viewRef = useRef<RunSnapshot | undefined>(undefined);
@@ -41,7 +41,6 @@ export function useRunSnapshot(
     setOnline(false);
     notify('');
     setLoadingError('');
-    setFragments({});
     setDeliveryRevision(0);
   }, [projectId, runId, enabled]);
 
@@ -50,7 +49,6 @@ export function useRunSnapshot(
       setView(undefined);
       setOnline(false);
       setLoadingError('');
-      setFragments({});
       return;
     }
     const id = runId;
@@ -59,6 +57,15 @@ export function useRunSnapshot(
     let retryTimer = 0;
     let debounce = 0;
     let pollTimer = 0;
+    let fragmentTimer = 0;
+    let pending: [string, Fragment][] = [];
+
+    function publishFragments() {
+      fragmentTimer = 0;
+      const batch = pending;
+      pending = [];
+      fragments.publish(batch);
+    }
     let requestSeq = 0;
     let streamAttempt = 0;
     let loadAttempt = 0;
@@ -89,7 +96,10 @@ export function useRunSnapshot(
         return;
       }
       if (name === 'stream.gap') {
-        setFragments({});
+        clearTimeout(fragmentTimer);
+        fragmentTimer = 0;
+        pending = [];
+        fragments.clear();
         notify('部分实时内容未能显示，请以最终结果为准。');
         return;
       }
@@ -100,8 +110,11 @@ export function useRunSnapshot(
           };
           const invocationId = data.payload?.invocationId;
           const part = data.payload?.payload;
-          if (invocationId && part?.type === 'text' && part.text)
-            setFragments((old) => appendFragment(old, invocationId, part as Fragment));
+          if (invocationId && part?.type === 'text' && part.text) {
+            // Batch text only. Control events and interactions still arrive immediately.
+            pending.push([invocationId, part as Fragment]);
+            if (!fragmentTimer) fragmentTimer = window.setTimeout(publishFragments, 64);
+          }
         } catch {
           // Ignore a malformed live fragment; the final trace still has the complete reply.
         }
@@ -200,12 +213,13 @@ export function useRunSnapshot(
       removed = true;
       clearTimeout(retryTimer);
       clearTimeout(debounce);
+      clearTimeout(fragmentTimer);
       clearInterval(pollTimer);
       source?.close();
       source = undefined;
     };
     // refreshToken intentionally re-runs the loader to reconnect from a fresh snapshot.
-  }, [projectId, runId, refreshToken, externalRefresh, enabled, allowLive]);
+  }, [projectId, runId, refreshToken, externalRefresh, enabled, allowLive, fragments]);
 
   return { view, online, notice, notify, loadingError, fragments, deliveryRevision, refresh };
 }

@@ -1,3 +1,4 @@
+import { useSuccessToast } from '../primitives/SuccessToasts';
 import {
   useCallback,
   useEffect,
@@ -14,6 +15,7 @@ import ToolLibrary from '../library/ToolLibrary';
 import BottomPanel, { type BottomTab } from './BottomPanel';
 import ModelLibrary from '../library/ModelLibrary';
 import ModuleLibrary from '../library/ModuleLibrary';
+import ModuleEditor, { type ModuleEditorHandle, type ModuleSelection } from '../library/ModuleEditor';
 import SideCard, { cardTabs, type CardTab } from './SideCard';
 import RunCanvasView from './RunCanvasView';
 import PendingInteraction from '../approval/PendingInteraction';
@@ -269,6 +271,7 @@ export default function ProjectShell({
       return {};
     }
   });
+  const notify = useSuccessToast();
   const [notice, setNotice] = useState('');
   const [gitRefreshKey, setGitRefreshKey] = useState(0);
   const [retrySnapshot, setRetrySnapshot] = useState(0);
@@ -550,6 +553,9 @@ export default function ProjectShell({
   activeEditor.current = activeId;
   const activeState = activeId ? editorStates[activeId] : undefined;
   const workspaceView = view === 'workflow';
+  const [moduleSelection, setModuleSelection] = useState<ModuleSelection>();
+  const moduleEditor = useRef<ModuleEditorHandle>(null);
+  const editingModule = view === 'modules' && !!moduleSelection;
 
   // ---- run binding, streams and mode -------------------------------------------------
   const boundRunId = activeId ? bindings[activeId] : undefined;
@@ -1069,6 +1075,7 @@ export default function ProjectShell({
         }));
       },
       saved: (resource, kind) => {
+        notify(kind === 'copy' ? `已另存工作流“${resource.value.name}”。` : '画布已保存');
         setProject((current) =>
           current
             ? {
@@ -1195,6 +1202,7 @@ export default function ProjectShell({
 
   function requestProjectClose(trigger?: HTMLElement | null) {
     if (closingRef.current) return;
+    if (moduleEditor.current && !moduleEditor.current.canLeave()) return;
     closeTrigger.current =
       trigger ?? (document.activeElement instanceof HTMLElement ? document.activeElement : null);
     const dirtyIds = openTabs.filter((id) => dirtyFor(id));
@@ -1230,8 +1238,9 @@ export default function ProjectShell({
       }
       return true;
     }
-    if (view !== 'workflow' || !activeId || mode !== 'edit') return true;
-    const actions = actionsRef.current.get(activeId);
+    const actions = editingModule
+      ? moduleEditor.current?.actions
+      : workspaceView && activeId && mode === 'edit' ? actionsRef.current.get(activeId) : undefined;
     if (!actions) return true;
     if (action === 'undo') actions.undo();
     else if (action === 'redo') actions.redo();
@@ -1340,11 +1349,16 @@ export default function ProjectShell({
     if (command.type === 'request') return handleDraftRequest(command.request);
     switch (command.action) {
       case 'save':
+        if (editingModule) return moduleEditor.current?.actions?.save('save') ?? true;
         return saveActiveWorkflow();
       case 'close-project':
         requestProjectClose();
         return true;
       case 'close-tab':
+        if (editingModule) {
+          if (moduleEditor.current?.canLeave()) setModuleSelection(undefined);
+          return true;
+        }
         return handleCloseTab();
       case 'undo':
       case 'redo':
@@ -2278,7 +2292,7 @@ export default function ProjectShell({
                                   project={editorProjectFor(workflow)}
                                   embedded
                                   visible={editing && !snapshot}
-                                  active={active && mode === 'edit'}
+                                  active={workspaceView && active && mode === 'edit'}
                                   pane={id}
                                   locked={active ? mode !== 'edit' : false}
                                   statusOverlay={id === activeId ? editOverlay : undefined}
@@ -2546,8 +2560,21 @@ export default function ProjectShell({
                 <AgentLibrary project={project} catalog={catalog} onReloadProject={reloadProject} />
               )}
               {view === 'tools' && <ToolLibrary projectId={projectId} />}
-              {view === 'modules' && (
+              {moduleSelection && catalog && nodeTypes && (
+                <ModuleEditor
+                  selection={moduleSelection}
+                  editorRef={moduleEditor}
+                  active={editingModule}
+                  projectId={projectId}
+                  catalog={catalog}
+                  types={nodeTypes}
+                  onClose={() => setModuleSelection(undefined)}
+                  onSaved={reloadProject}
+                />
+              )}
+              {view === 'modules' && !moduleSelection && (
                 <ModuleLibrary
+                  onEdit={setModuleSelection}
                   project={project}
                   catalog={catalog}
                   types={nodeTypes}

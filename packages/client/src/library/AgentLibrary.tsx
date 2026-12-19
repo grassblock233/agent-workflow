@@ -1,3 +1,4 @@
+import { useSuccessToast } from '../primitives/SuccessToasts';
 import { useCallback, useEffect, useRef, useState, type MouseEvent as ReactMouseEvent } from 'react';
 import type { Catalog, ProjectInfo } from '@weave/contracts';
 import { libraryApi, type LibraryAgent, type LibraryReference } from '../api/library';
@@ -61,7 +62,7 @@ export default function AgentLibrary({ project, catalog, onReloadProject }: Prop
   const [agents, setAgents] = useState<LibraryAgent[]>();
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
-  const [notice, setNotice] = useState('');
+  const notify = useSuccessToast();
   const [problem, setProblem] = useState('');
   const [busyKey, setBusyKey] = useState('');
   const [dialog, setDialog] = useState<DialogState>();
@@ -117,7 +118,6 @@ export default function AgentLibrary({ project, catalog, onReloadProject }: Prop
     event: ReactMouseEvent<HTMLButtonElement>,
   ) {
     trigger.current = event.currentTarget;
-    setNotice('');
     setProblem('');
     setDialog({ kind: 'editor', mode, ...(agent ? { agent } : {}) });
   }
@@ -131,10 +131,9 @@ export default function AgentLibrary({ project, catalog, onReloadProject }: Prop
     if (busyKey) return;
     setBusyKey('remove:' + agent.id);
     setProblem('');
-    setNotice('');
     try {
       await libraryApi.removeAgent(project.id, agent.id, { expectedVersion: agent.version });
-      setNotice('已删除工程角色“' + agent.name + '”。');
+      notify('已删除工程角色“' + agent.name + '”。');
       await refresh();
     } catch (failure) {
       if (errorCode(failure) === 'AGENT_REFERENCED') {
@@ -171,7 +170,6 @@ export default function AgentLibrary({ project, catalog, onReloadProject }: Prop
             type="button"
             className="proj-btn"
             onClick={() => {
-              setNotice('');
               setProblem('');
               void refresh();
             }}
@@ -187,11 +185,6 @@ export default function AgentLibrary({ project, catalog, onReloadProject }: Prop
           </button>
         </div>
       </header>
-      {notice && (
-        <p className="proj-notice" role="status">
-          <Icon name="check-lg" size={13} /> {notice}
-        </p>
-      )}
       {problem && (
         <p className="proj-alert" role="alert">
           {problem}
@@ -398,7 +391,7 @@ export default function AgentLibrary({ project, catalog, onReloadProject }: Prop
           source={importSource}
           onClose={() => setDialog(undefined)}
           onDone={async () => {
-            setNotice('已复制角色到工程。');
+            notify('已复制角色到工程。');
             await refresh();
           }}
         />
@@ -410,7 +403,7 @@ export default function AgentLibrary({ project, catalog, onReloadProject }: Prop
           agent={dialog.agent}
           onClose={() => setDialog(undefined)}
           onDone={async () => {
-            setNotice('已发布全局角色。');
+            notify('已发布全局角色。');
             await refresh();
           }}
         />
@@ -433,7 +426,7 @@ export default function AgentLibrary({ project, catalog, onReloadProject }: Prop
           replacements={replacementPool(agents ?? [], removeDialog.agent)}
           onClose={() => setDialog(undefined)}
           onDone={async () => {
-            setNotice('已删除工程角色“' + removeDialog.agent.name + '”。');
+            notify('已删除工程角色“' + removeDialog.agent.name + '”。');
             await refresh();
           }}
         />
@@ -449,7 +442,7 @@ export default function AgentLibrary({ project, catalog, onReloadProject }: Prop
           existingIds={(agents ?? []).map((agent) => agent.id)}
           onClose={() => setDialog(undefined)}
           onDone={async (message) => {
-            setNotice(message);
+            notify(message);
             await refresh();
           }}
         />
