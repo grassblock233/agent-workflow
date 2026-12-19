@@ -101,7 +101,6 @@ test('readRunAnywhere 校验外部工程清单并忽略非法、伪造与跨工�
     updatedAt: now,
     run: { id: runId, revision: 1, status: 'completed', feedbackLimit: 100, root: {} },
     workflowId: 'text',
-    workflowVersion: 1,
     workspaceId: project.id,
     interactions: {},
     agents: {},
@@ -110,7 +109,7 @@ test('readRunAnywhere 校验外部工程清单并忽略非法、伪造与跨工�
     title: '历史运行',
   };
   const file = {
-    format: 'weave.run/1',
+    format: 'weave.run/2',
     id: runId,
     projectId: project.id,
     createdAt: now,
@@ -146,7 +145,7 @@ test('readRunAnywhere 校验外部工程清单并忽略非法、伪造与跨工�
     templateId: 'blank',
   });
   const otherRuns = join(realpathSync(otherDir), '.weave', 'runs');
-  writeFileSync(join(runs, 'broken-run.json'), '{"format":"weave.run/1"');
+  writeFileSync(join(runs, 'broken-run.json'), '{"format":"weave.run/2"');
   writeFileSync(
     join(runs, 'wrong-owner-run.json'),
     JSON.stringify({
@@ -267,7 +266,6 @@ test('无数据库记录的历史运行可通过交付接口读取差异、文�
       },
     },
     workflowId: 'task-execution',
-    workflowVersion: 1,
     workspaceId: project.id,
     catalog: {
       providers: [],
@@ -285,7 +283,7 @@ test('无数据库记录的历史运行可通过交付接口读取差异、文�
   writeFileSync(
     join(projectDir, '.weave', 'runs', runId + '.json'),
     JSON.stringify({
-      format: 'weave.run/1',
+      format: 'weave.run/2',
       id: runId,
       projectId: project.id,
       createdAt: now,

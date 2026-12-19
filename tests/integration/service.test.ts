@@ -75,7 +75,6 @@ function setup(t: TestContext) {
   const input = {
     workflowId: flow.id,
     workspaceId: w.id,
-    version: 1,
     inputs: { task: '去掉标题首尾空格' },
   };
   t.after(() => rmSync(dir, { recursive: true, force: true }));
@@ -231,9 +230,7 @@ test('回答和控制命令写入后回执失败，原内存实例仍可按原�
 test('四次运行全等待后第五次运行仍可推进', async (t) => {
   const { s, input } = setup(t);
   t.after(() => s.close());
-  const flow = s.library.publish('workflows', {
-    name: '等回答',
-    graph: {
+  const graph: Graph = {
       nodes: [
         { id: 'in', type: 'start', config: { outputs: {} } },
         {
@@ -247,9 +244,18 @@ test('四次运行全等待后第五次运行仍可推进', async (t) => {
         { kind: 'control', from: 'in', to: 'q' },
         { kind: 'data', from: ['q', 'text'], to: ['out', 'text'] },
       ],
-    },
-  });
-  const ids = Array.from({ length: 5 }, () => s.start({ ...input, workflowId: flow.id, inputs: {} }).id);
+    };
+  // 同一工作流只允许一个活动根运行，因此用五个独立工作流验证调度上限后的推进。
+  const flows = Array.from({ length: 5 }, (_, index) =>
+    s.library.publish('workflows', { name: '等回答' + index, graph }),
+  );
+  const ids = flows.map((flow) => s.start({ ...input, workflowId: flow.id, inputs: {} }).id);
+  assert.equal(new Set(ids).size, 5);
+  // 同一工作流已有活动根运行时不再创建第二个。
+  assert.throws(
+    () => s.start({ ...input, workflowId: flows[0].id, inputs: {} }),
+    /WORKFLOW_BUSY/,
+  );
   await s.idle();
   assert.deepEqual(
     ids.map((id) => s.snapshot(id).status),
@@ -261,22 +267,33 @@ test('四次运行全等待后第五次运行仍可推进', async (t) => {
   assert.equal(s.snapshot(ids[4]).status, 'completed');
 });
 
-test('固定旧角色版本，模板更新不改变已保存的图，内部阶段和非法角色配置不能导入', async (t) => {
-  const { s, input } = setup(t);
+test('角色按当前定义解析，旧运行保留启动内容，旧版本节点与内部阶段不能导入', async (t) => {
+  const { s, input, requests } = setup(t);
   t.after(() => s.close());
   const d = { name: '甲', systemPrompt: '原系统指令', tools: ['read_file', 'ask_user', 'write_file'] };
   const role = s.library.publish('agent-templates', d);
   const g = structuredClone(graph);
-  const c = (g.nodes[1].config = { template: role.id, version: 1 } as Record<string, unknown>);
-  const saved = s.library.publish('workflows', { graph: g, name: '指定旧版本' });
-  s.library.publish('agent-templates', { ...d, systemPrompt: '改后系统指令' }, role.id, 1);
+  const c = (g.nodes[1].config = { template: role.id } as Record<string, unknown>);
+  const saved = s.library.publish('workflows', { graph: g, name: '当前定义' });
   assert.deepEqual(s.validate(g), { valid: true });
   const id = s.start({ ...input, workflowId: saved.id }).id;
   await s.idle();
   assert.equal(Object.values(s.load(id).agents)[0].definition.systemPrompt, d.systemPrompt);
-  c.version = 3;
-  assert.throws(() => s.validate(g), /VERSION_UNAVAILABLE/);
+  // 更新角色后，旧运行固定启动时的内容；新运行读取当前定义。
+  s.library.publish('agent-templates', { ...d, systemPrompt: '改后系统指令' }, role.id, 1);
+  const latestFlow = s.library.publish('workflows', { graph: g, name: '当前定义二' });
+  const latest = s.start({ ...input, workflowId: latestFlow.id }).id;
+  await s.idle();
+  assert.equal(Object.values(s.load(id).agents)[0].definition.systemPrompt, d.systemPrompt);
+  assert.equal(
+    JSON.stringify(requests[1].messages).includes('改后系统指令'),
+    true,
+  );
+  assert.equal(requests.length, 2);
+  // 节点固定旧版本或使用内部阶段仍被拒绝。
   c.version = 1;
+  assert.throws(() => s.validate(g), /INVALID_VERSION/);
+  delete c.version;
   c.execution = true;
   assert.throws(() => s.validate(g), /INTERNAL_STAGE/);
   delete c.execution;
@@ -418,7 +435,7 @@ test('终态补证要求操作版本，同键只追加一次说明，文件恢�
   assert.equal(confirmed.status, 'confirmed');
   assert.deepEqual(await (await post('four', first.version)).json(), confirmed);
   assert.equal(next.snapshot(id).status, 'cancelled');
-  assert.deepEqual(next.snapshot(id).actions, ['delete']);
+  assert.deepEqual(next.snapshot(id).actions, []);
   assert.equal(requests.length, 1);
 });
 
@@ -442,7 +459,15 @@ test('旧默认模型以新版本提升额度，历史与显式能力限制保�
   });
   const service = create();
   assert.equal(service.library.current('models', 'default').version, 2);
-  assert.equal(service.db.resource<typeof defaults.model>('models', 'default', 1)?.value.maxOutput, 8192);
+  assert.equal(
+    service.library.current('models', 'default').value.maxOutput,
+    65_536,
+  );
+  assert.equal(
+    service.db.resource<typeof defaults.model>('models', 'default', 1),
+    undefined,
+    '单份当前定义不保留旧模型版本',
+  );
   assert.equal(service.library.current('models', custom.id).value.maxOutput, 8192);
   assert.throws(
     () => service.library.publish('models', { ...defaults.model, outputCapability: 8192, maxOutput: 65_536 }),

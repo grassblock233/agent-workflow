@@ -25,7 +25,7 @@ function start(s: Service, workspaceId: string) {
   return s.start({ workflowId, workspaceId, inputs: { design } }).id;
 }
 test('草稿循环可局部修复，发布后封闭，按稳定拓扑生成三步任务和依赖端口', async (t) => {
-  const { s, workspaceId } = environment(t, [
+  const { s, workspaceId, requests } = environment(t, [
     answer(
       '',
       call('create_task', taskData('保存', ['T2']), 'c1'),
@@ -59,6 +59,42 @@ test('草稿循环可局部修复，发布后封闭，按稳定拓扑生成三�
   );
   const md = readFileSync(view.artifacts[0].value.path as string, 'utf8');
   assert.match(md, /T2 测试/);
+  // 编排模块展开真实子帧：准备材料、编排 Agent、核验正式计划各有实际输入输出。
+  const parent = view.graph.slots.find((slot) => slot.node === 'b')!;
+  assert.equal(parent.status, 'completed');
+  assert.ok(parent.child);
+  const child = parent.child!;
+  assert.equal(child.status, 'completed');
+  assert.deepEqual(
+    child.graph.nodes.map((node) => node.id),
+    ['in', 'prepare', 'author', 'verify', 'out'],
+  );
+  const labels = Object.fromEntries(child.graph.nodes.map((node) => [node.id, node.label]));
+  assert.equal(labels.prepare, '准备编排材料');
+  assert.equal(labels.author, '编排 Agent');
+  assert.equal(labels.verify, '核验正式计划');
+  const childSlots = new Map(child.slots.map((slot) => [slot.node, slot]));
+  assert.equal(childSlots.get('prepare')?.status, 'completed');
+  assert.equal((childSlots.get('prepare')!.input as any).design.id, plan.design.id);
+  assert.equal((childSlots.get('prepare')!.output as any).material.design.id, plan.design.id);
+  assert.ok((childSlots.get('prepare')!.output as any).material.templates.includes('executor'));
+  assert.equal(childSlots.get('author')?.status, 'completed');
+  assert.equal((childSlots.get('author')!.input as any).material.design.id, plan.design.id);
+  assert.equal((childSlots.get('author')!.output as any).plan.id, plan.id);
+  assert.equal(childSlots.get('verify')?.status, 'completed');
+  assert.equal((childSlots.get('verify')!.input as any).plan.id, plan.id);
+  assert.equal((childSlots.get('verify')!.output as any).plan.id, plan.id);
+  const planState = (s.load(id).run.root.slots.b.state as any).planning;
+  for (const node of child.graph.nodes.filter((node) => node.type === 'module')) {
+    assert.equal(node.config.planId, planState.id);
+    assert.equal(node.config.planVersion, 1);
+  }
+  // 准备与核验节点不调用模型：只有编排者一个实例，模型调用次数等于脚本回复数。
+  const agents = Object.values(s.load(id).agents);
+  assert.equal(agents.length, 1);
+  assert.equal(agents[0].definition.name, '任务编排器');
+  assert.equal(agents[0].scope, childSlots.get('author')!.id);
+  assert.equal(requests.length, 3);
   assert.throws(() => order([plan.tasks[1]]), /INVALID_DEPENDENCY/);
   const d = s.documents.design(workspaceId, plan.design);
   for (const t of plan.tasks) {
@@ -86,11 +122,20 @@ test('模型只声称完成不产生正式计划，授权之外的角色不能�
   assert.equal(view.reason, 'MISSING_REQUIRED_OUTPUT');
   assert.equal(view.artifacts.length, 0);
   assert.match(JSON.stringify(s.trace(id)), /INVALID_PLAN/);
+  const parent = view.graph.slots.find((slot) => slot.node === 'b')!;
+  assert.equal(parent.status, 'expanded');
+  assert.ok(parent.child);
+  assert.equal(parent.child!.status, 'failed');
+  assert.equal(parent.child!.reason, 'MISSING_REQUIRED_OUTPUT');
+  const childSlots = new Map(parent.child!.slots.map((slot) => [slot.node, slot]));
+  assert.equal(childSlots.get('author')?.status, 'failed');
+  assert.equal(childSlots.get('author')?.reason, 'MISSING_REQUIRED_OUTPUT');
+  assert.equal(childSlots.get('verify')?.status, 'pending');
   await s.close();
 });
 
 test('编排器遇到业务决定先询问用户，回答前不能发布计划，重启后沿用回答', async (t) => {
-  const { s, create, workspaceId } = environment(t, [
+  const { s, create, workspaceId, requests } = environment(t, [
     answer(
       '',
       call('create_task', taskData('保存'), 'make0'),
@@ -125,6 +170,17 @@ test('编排器遇到业务决定先询问用户，回答前不能发布计划�
   assert.equal((decisions[0].detail as any).answerRef, q.id);
   assert.equal((decisions[0].detail as any).version, 1);
   assert.match((decisions[0].detail as any).text, /按原验收/);
+  // 等待归属于编排子帧的 Agent 节点；恢复后仍复用同一实例，只消费一次回答。
+  const child = done.graph.slots.find((slot) => slot.node === 'b')!.child!;
+  const author = child.slots.find((slot) => slot.node === 'author')!;
+  assert.equal(author.status, 'completed');
+  assert.equal(child.slots.find((slot) => slot.node === 'verify')?.status, 'completed');
+  assert.equal(next.load(id).interactions[q.id].source, author.id);
+  const agents = Object.values(next.load(id).agents);
+  assert.equal(agents.length, 1);
+  assert.equal(agents[0].scope, author.id);
+  assert.equal(requests.length, 3);
+  assert.throws(() => reply(next, q, '修改验收'), /CONFLICT|ANSWERED|INVALID/);
 });
 test('存在未回答的计划问题时 finalize_plan 被拒绝', async () => {
   const { planningTools } = await import('@weave/workflow-modules/task-planning');

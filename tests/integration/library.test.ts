@@ -23,7 +23,7 @@ const defaults = {
     maxOutput: model.maxOutput,
   },
 };
-function agentGraph(template: string, version?: number, label?: string): Graph {
+function agentGraph(template: string, label?: string): Graph {
   return {
     nodes: [
       { id: 'in', type: 'start', config: { outputs: { task: 'String' } } },
@@ -31,7 +31,7 @@ function agentGraph(template: string, version?: number, label?: string): Graph {
         id: 'agent',
         type: 'agent',
         ...(label ? { label } : {}),
-        config: { template, ...(version !== undefined ? { version } : {}) },
+        config: { template },
       },
       { id: 'out', type: 'end', config: { inputs: { text: 'String' } } },
     ],
@@ -199,7 +199,7 @@ test('HTTP：角色与模块库合并、复制、发布、引用与替换删除'
 
   response = await call('POST', `projects/${info.id}/workflows`, {
     id: 'wf',
-    value: { name: '角色流程', graph: agentGraph('analyst', 1, '流程节点') },
+    value: { name: '角色流程', graph: agentGraph('analyst', '流程节点') },
   });
   assert.equal(response.status, 200);
   response = await call('GET', `projects/${info.id}/library/agents/analyst/references`);
@@ -207,7 +207,7 @@ test('HTTP：角色与模块库合并、复制、发布、引用与替换删除'
   body = await response.json();
   assert.equal(body.agentId, 'analyst');
   assert.deepEqual(body.references, [
-    { workflowId: 'wf', workflowName: '角色流程', nodeId: 'agent', label: '流程节点', version: 1 },
+    { workflowId: 'wf', workflowName: '角色流程', nodeId: 'agent', label: '流程节点' },
   ]);
   response = await call('GET', `projects/${info.id}/library/agents`);
   assert.equal(
@@ -243,7 +243,7 @@ test('HTTP：角色与模块库合并、复制、发布、引用与替换删除'
   assert.equal(workflow.version, 2);
   const node = workflow.value.graph.nodes.find((row: { id: string }) => row.id === 'agent');
   assert.equal(node.config.template, 'reviewer-copy');
-  assert.equal(node.config.version, 1);
+  assert.equal('version' in node.config, false);
   assert.equal(node.label, '流程节点');
   assert.equal((await call('GET', `projects/${info.id}/agents/analyst`)).status, 404);
 

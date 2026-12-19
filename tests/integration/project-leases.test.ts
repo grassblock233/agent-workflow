@@ -167,7 +167,11 @@ test('Web 两端打开同一目录只有一端可写，关闭句柄后可重试�
     `projects/${info.id}/close`,
   );
   assert.equal(legacyClose.status, 200);
-  assert.deepEqual(legacyClose.body, { id: info.id, closed: true });
+  assert.deepEqual(legacyClose.body, {
+    id: info.id,
+    closed: true,
+    terminals: { projectId: info.id, closed: [], failed: [] },
+  });
   assert.equal(serviceA.projects.leases.referenceCount(info.id), 1);
   assert.equal(
     (await serverB.json('POST', 'projects/open', { path: projectDir, session: 'page-b' })).status,

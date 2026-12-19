@@ -60,7 +60,6 @@ test('公开输入经文本模板进入结果展示，两次运行分别保留�
     assert.equal(two.status, 'completed');
     assert.equal(text(one), '你好，甲！');
     assert.equal(text(two), '你好，乙！');
-    assert.equal(one.workflowVersion, workflow.version);
     const stored = JSON.parse(
       (await import('node:fs')).readFileSync(
         join(proj, '.weave', 'runs', first.runId + '.json'),
@@ -75,7 +74,9 @@ test('公开输入经文本模板进入结果展示，两次运行分别保留�
         'utf8',
       ),
     );
-    assert.equal(file.versions.at(-1).value.graph.nodes[0].config.value, undefined);
+    assert.equal(file.version, 1);
+    assert.equal('versions' in file, false);
+    assert.equal(file.value.graph.nodes[0].config.value, undefined);
   } finally {
     await s.close();
   }
@@ -266,7 +267,7 @@ test('File/Directory 运行输入在启动前校验存在、类型与授权，�
     // 失败的启动不产生运行记录。
     assert.equal(s.projects.runs(projectId).length, 1);
     const stored = JSON.parse(readFileSync(join(dir, '.weave', 'runs', started.runId + '.json'), 'utf8'));
-    assert.equal(stored.snapshot.startInputs.文件, join(dir, 'note.txt'));
+    assert.equal('startInputs' in stored.snapshot, false, '公开镜像不保存私有执行输入');
   } finally {
     await s.close();
   }

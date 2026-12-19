@@ -1,6 +1,6 @@
 import test, { type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { once } from 'node:events';
@@ -104,7 +104,7 @@ function echoGraph(template: string): Graph {
     ],
   };
 }
-function moduleCallerGraph(module: string, implementation?: number): Graph {
+function moduleCallerGraph(module: string): Graph {
   return {
     nodes: [
       { id: 'in', type: 'start', config: { outputs: { task: 'String' } } },
@@ -113,7 +113,6 @@ function moduleCallerGraph(module: string, implementation?: number): Graph {
         type: 'module',
         config: {
           name: module,
-          ...(implementation !== undefined ? { implementation } : {}),
           projectModule: true,
         },
       },
@@ -125,14 +124,14 @@ function moduleCallerGraph(module: string, implementation?: number): Graph {
     ],
   };
 }
-function callGraph(workflowId: string, version?: number): Graph {
+function callGraph(workflowId: string): Graph {
   return {
     nodes: [
       { id: 'in', type: 'start', config: { outputs: { task: 'String' } } },
       {
         id: 'call',
         type: 'call',
-        config: { workflowId, ...(version !== undefined ? { version } : {}) },
+        config: { workflowId },
       },
       { id: 'after', type: 'template', config: { template: 'A:{{text}}' } },
       { id: 'out', type: 'end', config: { inputs: { text: 'String' } } },
@@ -157,7 +156,7 @@ function renamedOutputGraph(template: string, output: string): Graph {
     ],
   };
 }
-function resourceFile(kind: 'module' | 'workflow', id: string, name: string, value: unknown) {
+function legacyResourceFile(kind: 'module' | 'workflow', id: string, name: string, value: unknown) {
   return {
     format: 'weave.resource/1',
     kind,
@@ -167,7 +166,7 @@ function resourceFile(kind: 'module' | 'workflow', id: string, name: string, val
   };
 }
 
-test('工程模块：CRUD/版本历史/端口/库条目/旧资源兼容与固定旧版本调用', async (t) => {
+test('工程模块：CRUD/单份当前定义/端口/库条目/旧格式拒绝与当前定义调用', async (t) => {
   const { service, project, projectPath } = setup(t);
   const { call: http } = await serve(t, service);
   const graphV1 = echoGraph('v1:{{task}}');
@@ -217,67 +216,83 @@ test('工程模块：CRUD/版本历史/端口/库条目/旧资源兼容与固定
   assert.equal((await response.json()).code, 'VERSION_CONFLICT');
 
   assert.equal((await (await http('GET', `projects/${project.id}/modules`)).json()).length, 1);
-  assert.equal(
-    (await (await http('GET', `projects/${project.id}/modules/echo?version=1`)).json()).value.name,
-    '回显模块',
-  );
+  const versionedModule = await http('GET', `projects/${project.id}/modules/echo?version=1`);
+  assert.equal(versionedModule.status, 400);
+  assert.equal((await versionedModule.json()).code, 'INVALID_VERSION');
   assert.equal(
     (await (await http('GET', `projects/${project.id}/modules/echo`)).json()).version,
     2,
   );
   const info = service.projects.info(project.id);
   assert.deepEqual(info.modules.map((row) => [row.id, row.version]), [['echo', 2]]);
-  assert.deepEqual(
-    info.moduleHistory?.map((row) => [row.id, row.version]),
-    [
-      ['echo', 1],
-      ['echo', 2],
-    ],
-  );
+  assert.equal('moduleHistory' in info, false);
   assert.equal('workflowHistory' in info, false);
 
   let modules = service.projects.libraryModules(project.id).modules;
   const echo = modules.find((row) => row.id === 'echo')!;
   assert.equal(echo.scope, 'project');
   assert.equal(echo.version, 2);
-  assert.deepEqual(echo.versions, [1, 2]);
+  assert.equal('versions' in echo, false);
   assert.equal(echo.editable, true);
   assert.deepEqual(echo.inputs, { task: 'String' });
   assert.deepEqual(echo.outputs, { text: 'String' });
   const builtin = modules.find((row) => row.id === 'requirement-analysis')!;
   assert.equal(builtin.scope, 'builtin');
   assert.equal(builtin.editable, false);
-  assert.deepEqual(builtin.versions, [1]);
+  assert.equal('versions' in builtin, false);
   assert.deepEqual(builtin.inputs, { brief: 'String' });
   assert.deepEqual(builtin.outputs, { requirement: 'RequirementSpec' });
 
+  // Old multi-version resources are rejected and left untouched, never auto-reset.
   mkdirSync(join(projectPath, '.weave', 'modules'), { recursive: true });
-  writeFileSync(
-    join(projectPath, '.weave', 'modules', 'legacy.json'),
-    JSON.stringify(resourceFile('module', 'legacy', '旧模块', { name: '旧模块', description: '旧' })),
+  const legacyFile = join(projectPath, '.weave', 'modules', 'legacy.json');
+  const legacyBytes = JSON.stringify(
+    legacyResourceFile('module', 'legacy', '旧模块', { name: '旧模块', description: '旧' }),
+    null,
+    2,
   );
-  const legacyInfo = service.projects.info(project.id);
-  assert.ok(legacyInfo.modules.some((row) => row.id === 'legacy'));
-  assert.ok(legacyInfo.moduleHistory?.some((row) => row.id === 'legacy' && row.version === 1));
-  modules = service.projects.libraryModules(project.id).modules;
-  const legacy = modules.find((row) => row.id === 'legacy')!;
-  assert.equal(legacy.editable, true);
-  assert.deepEqual(legacy.versions, [1]);
-  assert.equal(legacy.inputs, undefined);
-  assert.equal(legacy.outputs, undefined);
+  writeFileSync(legacyFile, legacyBytes);
+  assert.throws(
+    () => service.projects.info(project.id),
+    /RESOURCE_FORMAT_UNSUPPORTED module\/legacy/,
+  );
+  assert.throws(
+    () => service.projects.libraryModules(project.id),
+    /RESOURCE_FORMAT_UNSUPPORTED module\/legacy/,
+  );
+  assert.equal(readFileSync(legacyFile, 'utf8'), legacyBytes);
+  rmSync(legacyFile);
+
+  // Old implementation/version selectors in node configs are rejected.
+  const pinnedGraph: Graph = {
+    nodes: [
+      { id: 'in', type: 'start', config: { outputs: { task: 'String' } } },
+      {
+        id: 'mod',
+        type: 'module',
+        config: { name: 'echo', implementation: 1, projectModule: true },
+      },
+      { id: 'out', type: 'end', config: { inputs: { text: 'String' } } },
+    ],
+    edges: [
+      { kind: 'data', from: ['in', 'task'], to: ['mod', 'task'] },
+      { kind: 'data', from: ['mod', 'text'], to: ['out', 'text'] },
+    ],
+  };
+  assert.throws(
+    () =>
+      service.projects.createWorkflow(project.id, {
+        id: 'pinned-wf',
+        value: { name: '固定旧版调用', graph: pinnedGraph },
+      }),
+    /INVALID_VERSION/,
+  );
 
   service.projects.createWorkflow(project.id, {
-    id: 'pinned-wf',
-    value: { name: '固定旧版调用', graph: moduleCallerGraph('echo', 1) },
+    id: 'current-wf',
+    value: { name: '当前定义调用', graph: moduleCallerGraph('echo') },
   });
-  let run = service.startProject(project.id, { workflowId: 'pinned-wf', inputs: { task: 'hello' } });
-  await service.idle();
-  assert.deepEqual(service.snapshot(run.runId).output, { text: 'v1:hello' });
-  service.projects.createWorkflow(project.id, {
-    id: 'latest-wf',
-    value: { name: '最新版调用', graph: moduleCallerGraph('echo') },
-  });
-  run = service.startProject(project.id, { workflowId: 'latest-wf', inputs: { task: 'hello' } });
+  let run = service.startProject(project.id, { workflowId: 'current-wf', inputs: { task: 'hello' } });
   await service.idle();
   assert.deepEqual(service.snapshot(run.runId).output, { text: 'v2:hello' });
   service.projects.createWorkflow(project.id, {
@@ -291,7 +306,6 @@ test('工程模块：CRUD/版本历史/端口/库条目/旧资源兼容与固定
             type: 'module',
             config: {
               name: 'echo',
-              implementation: 1,
               projectModule: true,
               constants: { task: '常量' },
             },
@@ -304,22 +318,21 @@ test('工程模块：CRUD/版本历史/端口/库条目/旧资源兼容与固定
   });
   run = service.startProject(project.id, { workflowId: 'const-wf', inputs: {} });
   await service.idle();
-  assert.deepEqual(service.snapshot(run.runId).output, { text: 'v1:常量' });
+  assert.deepEqual(service.snapshot(run.runId).output, { text: 'v2:常量' });
   const refs = service.projects
     .libraryModules(project.id)
     .modules.find((row) => row.id === 'echo')!.references;
-  assert.ok(refs.some((row) => row.workflowId === 'pinned-wf' && row.nodeId === 'mod'));
-  assert.ok(refs.some((row) => row.workflowId === 'latest-wf' && row.nodeId === 'mod'));
+  assert.ok(refs.some((row) => row.workflowId === 'current-wf' && row.nodeId === 'mod'));
   assert.ok(refs.some((row) => row.workflowId === 'const-wf' && row.nodeId === 'mod'));
 
   service.projects.createWorkflow(project.id, {
-    id: 'legacy-wf',
+    id: 'missing-wf',
     value: {
-      name: '旧模块调用',
+      name: '缺失模块调用',
       graph: {
         nodes: [
           { id: 'in', type: 'start', config: { outputs: { task: 'String' } } },
-          { id: 'mod', type: 'module', config: { name: 'legacy', projectModule: true } },
+          { id: 'mod', type: 'module', config: { name: 'missing', projectModule: true } },
           { id: 'out', type: 'end', config: { inputs: { text: 'String' } } },
         ],
         edges: [
@@ -330,7 +343,7 @@ test('工程模块：CRUD/版本历史/端口/库条目/旧资源兼容与固定
     },
   });
   assert.throws(
-    () => service.startProject(project.id, { workflowId: 'legacy-wf', inputs: { task: 'x' } }),
+    () => service.startProject(project.id, { workflowId: 'missing-wf', inputs: { task: 'x' } }),
     /UNKNOWN_HANDLER|INVALID_MODULE/,
   );
 
@@ -341,7 +354,7 @@ test('工程模块：CRUD/版本历史/端口/库条目/旧资源兼容与固定
   assert.equal((await http('GET', `projects/${project.id}/modules/temp`)).status, 404);
 });
 
-test('call 节点：A 调 B 输出映射、忽略旧版固定配置并检测目标端口变化', async (t) => {
+test('call 节点：A 调 B 输出映射、旧版本拒绝并检测目标端口变化', async (t) => {
   const { service, project } = setup(t);
   const { call: http } = await serve(t, service);
   const callType = types(service.ext).find((node) => node.type === 'call')!;
@@ -352,16 +365,29 @@ test('call 节点：A 调 B 输出映射、忽略旧版固定配置并检测目�
     id: 'B',
     value: { name: 'B流程', graph: echoGraph('B1:{{task}}') },
   });
+  const versionedCall: Graph = structuredClone(callGraph('B'));
+  versionedCall.nodes.find((node) => node.id === 'call')!.config = {
+    ...versionedCall.nodes.find((node) => node.id === 'call')!.config,
+    version: 1,
+  };
+  assert.throws(
+    () =>
+      service.projects.createWorkflow(project.id, {
+        id: 'versioned-call',
+        value: { name: '旧版调用', graph: versionedCall },
+      }),
+    /INVALID_VERSION/,
+  );
   service.projects.createWorkflow(project.id, {
     id: 'A',
-    value: { name: 'A流程', graph: callGraph('B', 1) },
+    value: { name: 'A流程', graph: callGraph('B') },
   });
   let run = service.startProject(project.id, { workflowId: 'A', inputs: { task: 'hello' } });
   await service.idle();
   let view = service.snapshot(run.runId);
   assert.equal(view.status, 'completed', view.reason);
   assert.deepEqual(view.output, { text: 'A:B1:hello' });
-  assert.deepEqual(service.validateProject(project.id, callGraph('B', 1), 'run', 'A'), {
+  assert.deepEqual(service.validateProject(project.id, callGraph('B'), 'run', 'A'), {
     valid: true,
   });
 
@@ -395,8 +421,8 @@ test('call 节点：A 调 B 输出映射、忽略旧版固定配置并检测目�
     /RESOURCE_NOT_FOUND/,
   );
   assert.throws(
-    () => service.validateProject(project.id, callGraph('B', 99), 'run', 'A'),
-    /INVALID_PORT/,
+    () => service.validateProject(project.id, versionedCall, 'run', 'A'),
+    /INVALID_VERSION/,
   );
   service.projects.createWorkflow(project.id, {
     id: 'const-call',
@@ -404,7 +430,7 @@ test('call 节点：A 调 B 输出映射、忽略旧版固定配置并检测目�
       name: '常量调用',
       graph: {
         nodes: [
-          { id: 'call', type: 'call', config: { workflowId: 'B', version: 1, constants: { task: '常量' } } },
+          { id: 'call', type: 'call', config: { workflowId: 'B', constants: { task: '常量' } } },
           { id: 'out', type: 'end', config: { inputs: { result: 'String' } } },
         ],
         edges: [{ kind: 'data', from: ['call', 'result'], to: ['out', 'result'] }],
@@ -416,14 +442,14 @@ test('call 节点：A 调 B 输出映射、忽略旧版固定配置并检测目�
   assert.deepEqual(service.snapshot(run.runId).output, { result: 'B2:常量' });
 });
 
-function directCallGraph(workflowId: string, version?: number): Graph {
+function directCallGraph(workflowId: string): Graph {
   return {
     nodes: [
       { id: 'in', type: 'start', config: { outputs: { task: 'String' } } },
       {
         id: 'call',
         type: 'call',
-        config: { workflowId, ...(version !== undefined ? { version } : {}) },
+        config: { workflowId },
       },
       { id: 'out', type: 'end', config: { inputs: { text: 'String' } } },
     ],
@@ -610,12 +636,12 @@ test('同一模块调用两次：画布记忆池按模块实例隔离', async (t
       {
         id: 'm1',
         type: 'module',
-        config: { name: 'localmod', implementation: 1, projectModule: true },
+        config: { name: 'localmod', projectModule: true },
       },
       {
         id: 'm2',
         type: 'module',
-        config: { name: 'localmod', implementation: 1, projectModule: true },
+        config: { name: 'localmod', projectModule: true },
       },
       { id: 'out', type: 'end', config: { inputs: { a: 'String', b: 'String' } } },
     ],

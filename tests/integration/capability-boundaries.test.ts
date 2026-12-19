@@ -7,6 +7,7 @@ import { once } from 'node:events';
 import { fileURLToPath } from 'node:url';
 import { validateAgentDefinition } from '@weave/agent-node';
 import type { Extensions, Service } from '@weave/core';
+import type { Values } from '@weave/core/public';
 import type { Request } from '@weave/llm-api';
 import { modules, records, stages } from '@weave/workflow-modules';
 import type { ModuleRuntime } from '@weave/workflow-modules/shared';
@@ -70,7 +71,7 @@ function moduleWorkflow(template: string, moduleName: string) {
   return {
     nodes: [
       { id: 'start', type: 'start', config: { outputs: { task: 'String' } } },
-      { id: 'run', type: 'module', config: { name: moduleName, implementation: 1 } },
+      { id: 'run', type: 'module', config: { name: moduleName } },
       { id: 'end', type: 'end', config: { inputs: { text: 'String' } } },
     ],
     edges: [
@@ -933,7 +934,10 @@ test('技能删除在无引用时成功，被角色、工作流或活动运行�
     },
   });
   let references = await s.skillReferences(project.id, 'project', 'held');
-  assert.equal(references.roleVersions.length, 1);
+  assert.deepEqual(references.roles, [
+    { scope: 'project', agentId: 'holder', name: '持有角色' },
+  ]);
+  assert.equal('roleVersions' in references, false);
   let response = await remove();
   assert.equal(response.status, 409);
   assert.equal((await response.json()).code, 'RESOURCE_REFERENCED');
@@ -965,8 +969,11 @@ test('技能删除在无引用时成功，被角色、工作流或活动运行�
     value: { name: '持有流程', graph },
   });
   references = await s.skillReferences(project.id, 'project', 'held');
-  assert.equal(references.roleVersions.length, 0);
+  assert.deepEqual(references.roles, []);
   assert.equal(references.nodes.length, 1);
+  assert.equal(references.nodes[0].workflowId, 'hold-flow');
+  assert.equal(references.nodes[0].nodeId, 'agent');
+  assert.equal('version' in references.nodes[0], false);
   response = await remove();
   assert.equal(response.status, 409);
   assert.equal((await response.json()).code, 'RESOURCE_REFERENCED');
@@ -1059,41 +1066,51 @@ test('禁用必需技能暂停活动运行，恢复后新运行失败而旧运�
   const preflight = await s.preflightRunCapabilities(project.id, 'live-flow');
   assert.equal(preflight.valid, false);
   assert.ok(preflight.issues.some((issue) => issue.code === 'SKILL_DISABLED'));
-  const failedId = s.startProject(project.id, {
+  // 同一工作流仍有未结束根运行：重复启动返回已有运行，不创建失败的新运行。
+  const duplicate = s.startProject(project.id, {
     workflowId: 'live-flow',
     inputs: { task: '禁用后新运行' },
-  }).runId;
+  });
+  assert.equal(duplicate.runId, started.runId);
   await s.idle();
-  const failed = s.snapshot(failedId);
-  assert.equal(failed.status, 'failed');
-  assert.match(failed.reason ?? '', /SKILL_DISABLED/);
+  view = s.snapshot(started.runId);
+  assert.equal(view.status, 'paused');
+  assert.equal(s.projects.runs(project.id).length, 1);
   assert.equal(requests.length, pausedRequests);
   // 恢复技能后继续运行；旧实例仍使用运行开始时固定的正文与资源。
   updateWorkspace(s, project.id, { disabledSkills: [] });
   await s.idle();
+  assert.equal(s.snapshot(started.runId).status, 'waiting', '恢复后自动回到等待原问题');
   reply(s, pausedQuestion!, '继续');
   await s.idle();
-  let current = s.snapshot(started.runId);
-  if (current.status === 'paused') {
-    s.control(started.runId, current.version, 'resume');
-    await s.idle();
-    current = s.snapshot(started.runId);
-  }
+  const current = s.snapshot(started.runId);
   assert.equal(current.status, 'completed', current.reason);
   assert.equal(requests.length, pausedRequests + 2);
-  assert.match(entryById(s, started.runId, 'live-read-1').modelContent ?? '', /旧资源/);
-  const secondRead = entryById(s, started.runId, 'live-read-2');
-  assert.equal(secondRead.result?.status, 'success');
-  assert.match(secondRead.modelContent ?? '', /旧资源/);
-  assert.ok(!(secondRead.modelContent ?? '').includes('新资源'));
-  assert.equal(entryById(s, started.runId, 'read-disabled').result?.status, 'success');
-  assert.match(entryById(s, started.runId, 'read-disabled').modelContent ?? '', /旧资源/);
+  // 原运行继续使用启动时固定的技能正文与资源，不读取库内新内容。
+  const sent = JSON.stringify(requests);
+  assert.match(sent, /旧正文/);
+  assert.match(sent, /旧资源/);
+  assert.doesNotMatch(sent, /新正文|新资源/);
+  // 归档后释放私有实例与完整技能副本，但公开工具轨迹仍可读。
   const job = s.load(started.runId) as unknown as {
-    agents: Record<string, { capabilities?: any }>;
+    agents: Record<string, unknown>;
+    privateReleased?: boolean;
+    frozenTrace?: unknown[];
   };
-  const snapshot = Object.values(job.agents)[0]?.capabilities?.skills;
-  assert.match(snapshot?.bound?.[0]?.content ?? '', /旧正文/);
-  assert.equal(snapshot?.bound?.[0]?.texts?.['references/note.md'], '旧资源');
+  assert.deepEqual(job.agents, {});
+  assert.equal(job.privateReleased, true);
+  assert.ok(Array.isArray(job.frozenTrace));
+  const traceTools = s
+    .trace(started.runId, 0, 500)
+    .entries.flatMap((entry) => {
+      const tools = (entry.detail as Values | undefined)?.tools;
+      return Array.isArray(tools) ? (tools as Values[]) : [];
+    });
+  assert.ok(
+    traceTools.some(
+      (tool) => tool.name === 'read_skill_resource' && tool.status === 'success',
+    ),
+  );
 });
 
 test('加载超大 MCP Schema 超出模型预算返回 TOOL_BUDGET_EXCEEDED 且已加载集合保持原样', async (t) => {
@@ -1170,59 +1187,6 @@ test('加载超大 MCP Schema 超出模型预算返回 TOOL_BUDGET_EXCEEDED 且�
   assert.deepEqual(counterLines(mcp.counter), []);
 });
 
-test('重跑预览报告 MCP 工具目标或定义变化', async (t) => {
-  const { s } = environment(t, [
-    answer('', call('mcp__mock__echo', { text: 'before' }, 'call')),
-    answer('完成'),
-  ]);
-  t.after(() => s.close());
-  const dir = mkdtempSync(join(tmpdir(), 'weave-capability-rerun-'));
-  t.after(() => rmSync(dir, { recursive: true, force: true }));
-  const project = s.projects.create({ name: 'MCP 重跑工程', path: dir });
-  const mcp = await setupMcp(t, s, project.id, {
-    toolLoading: 'on-demand',
-    grant: { mock: { echo: 'allow' } },
-  });
-  s.projects.createAgent(project.id, {
-    id: 'mcp-rerun-role',
-    value: {
-      name: 'MCP 重跑角色',
-      systemPrompt: '调用外部工具。',
-      tools: [],
-      mcp: [{ serverId: 'mock', tools: ['echo'], loading: 'on-demand', required: true }],
-    },
-  });
-  const flow = s.projects.createWorkflow(project.id, {
-    id: 'mcp-rerun-flow',
-    value: { name: 'MCP 重跑流程', graph: workflow('mcp-rerun-role') },
-  });
-  const run = s.startProject(project.id, {
-    workflowId: flow.id,
-    inputs: { task: '调用外部工具' },
-  });
-  await s.idle();
-  const view = s.snapshot(run.runId);
-  assert.equal(view.status, 'completed', view.reason);
-  const slot = view.graph.slots.find((entry) => entry.node === 'agent');
-  assert.ok(slot);
-  const config = s.capabilities.mcpConfig(mcp.connectionId)!;
-  const { version: _version, ...value } = config;
-  await s.capabilities.applyMcp(
-    {
-      ...value,
-      transport: {
-        type: 'stdio',
-        command: process.execPath,
-        args: [counterFixture],
-        env: { MCP_COUNTER: mcp.counter, MCP_CHANGED: '1' },
-      },
-    },
-    config.version,
-  );
-  const preview = s.rerunPreview(project.id, run.runId, { slotId: slot.id });
-  assert.ok(preview.changes.mcpTools?.includes('mock/echo'), JSON.stringify(preview.changes));
-});
-
 test('必需技能禁用时暂停尚未创建实例的等待运行', async (t) => {
   const { s } = environment(t, [answer('完成')]);
   t.after(() => s.close());
@@ -1281,13 +1245,9 @@ test('必需技能禁用时暂停尚未创建实例的等待运行', async (t) =
   assert.throws(() => s.control(run.runId, view.version, 'resume'), /SKILL_DISABLED/);
   updateWorkspace(s, project.id, { disabledSkills: [] });
   await s.idle();
+  assert.equal(s.snapshot(run.runId).status, 'waiting');
   reply(s, question!, '继续');
   await s.idle();
-  if (s.snapshot(run.runId).status === 'paused') {
-    const paused = s.snapshot(run.runId);
-    s.control(run.runId, paused.version, 'resume');
-    await s.idle();
-  }
   view = s.snapshot(run.runId);
   assert.equal(view.status, 'completed', view.reason);
 });

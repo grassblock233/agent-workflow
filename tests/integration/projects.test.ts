@@ -104,7 +104,7 @@ function harness(t: TestContext) {
   return { root, dir, create, serve };
 }
 
-test('HTTP：模板、工程创建更新、工作流与角色版本、校验、关闭与最近记录', async (t) => {
+test('HTTP：模板、工程创建更新、工作流与角色当前定义、校验、关闭与最近记录', async (t) => {
   const { dir, create, serve } = harness(t);
   const service = create();
   const { base, call } = await serve(service);
@@ -188,10 +188,9 @@ test('HTTP：模板、工程创建更新、工作流与角色版本、校验、�
   const conflictBody = await conflict.json();
   assert.equal(conflictBody.code, 'VERSION_CONFLICT');
   assert.equal(conflictBody.currentVersion, 2);
-  assert.equal(
-    (await (await call('GET', `projects/${info.id}/workflows/extra?version=1`)).json()).value.name,
-    '额外流程二',
-  );
+  const versionedFlow = await call('GET', `projects/${info.id}/workflows/extra?version=1`);
+  assert.equal(versionedFlow.status, 400);
+  assert.equal((await versionedFlow.json()).code, 'INVALID_VERSION');
 
   const createdAgent = await call('POST', `projects/${info.id}/agents`, {
     id: 'role',
@@ -231,6 +230,7 @@ test('HTTP：模板、工程创建更新、工作流与角色版本、校验、�
   assert.deepEqual(await (await call('POST', `projects/${info.id}/close`)).json(), {
     id: info.id,
     closed: true,
+    terminals: { projectId: info.id, closed: [], failed: [] },
   });
   assert.deepEqual(await (await call('DELETE', `projects/recent/${info.id}`)).json(), {
     projectId: info.id,
@@ -424,12 +424,11 @@ test('HTTP：运行启动、镜像、实时优先、仅文件恢复与活动运�
   assert.equal(fileWait.live, false);
   assert.equal(fileWait.status, 'failed');
 
-  // File-only records can be deleted from the copy.
-  assert.equal(
-    (await freshServer.call('DELETE', `projects/${info.id}/runs/${agentRun.runId}`)).status,
-    200,
-  );
-  assert.equal(existsSync(freshAgentFile), false);
+  // Mirror-only records are read-only, including direct delete requests.
+  const mirrorDelete = await freshServer.call('DELETE', `projects/${info.id}/runs/${agentRun.runId}`);
+  assert.equal(mirrorDelete.status, 403);
+  assert.equal((await mirrorDelete.json()).code, 'RUN_READ_ONLY');
+  assert.equal(existsSync(freshAgentFile), true);
   assert.equal(existsSync(agentFile), true);
 
   // The original machine still has its database run and can cancel, then delete it.
@@ -460,7 +459,7 @@ test('HTTP：运行启动、镜像、实时优先、仅文件恢复与活动运�
   assert.equal((await call('GET', `projects/${info.id}/runs/${waitRun.runId}`)).status, 404);
 });
 
-test('HTTP：草稿保存、运行表单、input/template/result 与混合入口运行、工程重跑', async (t) => {
+test('HTTP：草稿保存、运行表单、input/template/result 与混合入口运行、重新启动', async (t) => {
   const { dir, create, serve } = harness(t);
   const service = create();
   const { call } = await serve(service);
@@ -541,8 +540,12 @@ test('HTTP：草稿保存、运行表单、input/template/result 与混合入口
       ['tone', 'input', '！'],
     ],
   );
-  assert.equal((await call('GET', `${flowBase}/form-flow/form?version=1`)).status, 200);
-  assert.deepEqual(await (await call('GET', `${flowBase}/form-flow/form?version=99`)).json(), form);
+  const versionedForm = await call('GET', `${flowBase}/form-flow/form?version=1`);
+  assert.equal(versionedForm.status, 400);
+  assert.equal((await versionedForm.json()).code, 'INVALID_VERSION');
+  const staleForm = await call('GET', `${flowBase}/form-flow/form?version=99`);
+  assert.equal(staleForm.status, 400);
+  assert.equal((await staleForm.json()).code, 'INVALID_VERSION');
   const formRun = await (
     await call('POST', `projects/${info.id}/runs`, {
       workflowId: 'form-flow',
@@ -556,7 +559,7 @@ test('HTTP：草稿保存、运行表单、input/template/result 与混合入口
   const formFile = JSON.parse(
     readFileSync(join(projectDir, '.weave/runs', formRun.runId + '.json'), 'utf8'),
   );
-  assert.deepEqual(formFile.snapshot.startInputs, { name: '世界', tone: '！' });
+  assert.equal('startInputs' in formFile.snapshot, false, '公开镜像不保存私有执行输入');
   assert.equal(
     formFile.snapshot.workflow.graph.nodes.find((node: { id: string }) => node.id === 'user').config.value,
     '世界',
@@ -627,7 +630,7 @@ test('HTTP：草稿保存、运行表单、input/template/result 与混合入口
   assert.equal(mainView.status, 'completed');
   assert.deepEqual(mainView.output, { task: '旧模板' });
 
-  // A failed project run reruns through the project input preparation path.
+  // A failed project run can only be followed by a brand-new run from the current definition.
   const failingGraph = {
     nodes: [
       { id: 'start', type: 'start', config: { outputs: {} } },
@@ -654,16 +657,19 @@ test('HTTP：草稿保存、运行表单、input/template/result 与混合入口
   await service.idle();
   const failed = await (await call('GET', `projects/${info.id}/runs/${failedRun.runId}`)).json();
   assert.equal(failed.status, 'failed');
+  assert.deepEqual(failed.actions, []);
   const rerunRes = await call(
     'POST',
     `runs/${failedRun.runId}/rerun`,
     { expectedVersion: failed.version },
     { 'Idempotency-Key': 'rerun-project-run' },
   );
-  assert.equal(rerunRes.status, 200);
-  const rerun = await rerunRes.json();
-  assert.notEqual(rerun.runId, failedRun.runId);
-  assert.equal(rerun.workspaceId, info.id);
+  assert.equal(rerunRes.status, 404);
+  const freshRun = await (
+    await call('POST', `projects/${info.id}/runs`, { workflowId: 'failing', inputs: {} })
+  ).json();
+  assert.notEqual(freshRun.runId, failedRun.runId);
+  assert.equal(freshRun.workspaceId, info.id);
   await service.idle();
-  assert.equal((await service.snapshot(rerun.runId)).status, 'failed');
+  assert.equal((await service.snapshot(freshRun.runId)).status, 'failed');
 });
