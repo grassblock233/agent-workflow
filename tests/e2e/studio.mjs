@@ -11,15 +11,6 @@ import assert from 'node:assert/strict';
 const tmp = await mkdtemp(join(tmpdir(), 'Weave 工作台 '));
 const proj = join(tmp, 'proj');
 await mkdir(proj, { recursive: true });
-// 临时工程放进真实 Git 仓库：隔离工作台中的 Git 清单与真实终端场景。
-execFileSync('git', ['init', '-b', 'main'], { cwd: proj, stdio: 'ignore' });
-execFileSync('git', ['config', 'user.name', 'Weave Fixture'], { cwd: proj, stdio: 'ignore' });
-execFileSync('git', ['config', 'user.email', 'fixture@example.invalid'], { cwd: proj, stdio: 'ignore' });
-execFileSync('git', ['config', 'commit.gpgSign', 'false'], { cwd: proj, stdio: 'ignore' });
-await writeFile(join(proj, '.gitignore'), '.weave/\n');
-await writeFile(join(proj, 'note.txt'), '旧标题\n');
-execFileSync('git', ['add', '.gitignore', 'note.txt'], { cwd: proj, stdio: 'ignore' });
-execFileSync('git', ['commit', '-m', 'baseline'], { cwd: proj, stdio: 'ignore' });
 const listener = createServer().listen(0, '127.0.0.1');
 await once(listener, 'listening');
 const port = listener.address().port;
@@ -90,6 +81,28 @@ try {
   await create.waitFor({ state: 'detached' });
   await page.waitForURL(/#project\/[^/]+\/workflow\/main/);
   await page.locator('.studio-shell').waitFor();
+  // 初始化与首次提交分别确认，创建工程时不自动修改仓库。
+  await button('Git 待处理').click();
+  const gitPending = page.getByRole('region', { name: '工程 Git 待处理' });
+  await gitPending.getByText('当前工程尚未初始化 Git 仓库').waitFor();
+  assert.ok(await page.locator('.studio-run-btn').isDisabled());
+  assert.ok(await button('保存').isEnabled());
+  await button('初始化 Git 仓库').click();
+  await button('确认初始化 Git 仓库').click();
+  await button('创建首次空提交').waitFor();
+  assert.ok(await page.locator('.studio-run-btn').isDisabled());
+  execFileSync('git', ['config', 'user.name', 'Weave Fixture'], { cwd: proj, stdio: 'ignore' });
+  execFileSync('git', ['config', 'user.email', 'fixture@example.invalid'], { cwd: proj, stdio: 'ignore' });
+  execFileSync('git', ['config', 'commit.gpgSign', 'false'], { cwd: proj, stdio: 'ignore' });
+  await writeFile(join(proj, '.gitignore'), '.weave/\n');
+  await writeFile(join(proj, 'note.txt'), '旧标题\n');
+  execFileSync('git', ['add', '.gitignore', 'note.txt'], { cwd: proj, stdio: 'ignore' });
+  await gitPending.getByRole('button', { name: '重新检查' }).click();
+  await gitPending.getByText('note.txt').waitFor();
+  await button('创建首次提交').click();
+  await button('确认创建首次提交').click();
+  await gitPending.waitFor({ state: 'detached' });
+  assert.equal(execFileSync('git', ['ls-tree', '--name-only', 'HEAD'], {cwd:proj,encoding:'utf8'}).trim(), '.gitignore\nnote.txt');
   assert.equal(await nav('全局设置').count(), 0);
   assert.equal(await page.locator('.studio-side-foot').count(), 0);
   assert.equal(await scheme(), 'dark');
@@ -914,7 +927,7 @@ try {
   await peer.close();
 
   // 同一错误在编辑器、问题页和运行弹窗分别标明草稿或保存版本。
-  const copiedEdge = page.getByRole('group', { name: 'Edge from in to out', exact: true });
+  const copiedEdge = page.locator('.studio-tab-pane:visible .react-flow__edge[aria-label="Edge from in to out"]');
   await copiedEdge.waitFor({ state: 'visible' });
   await copiedEdge.dispatchEvent('click');
   await page.locator('div.react-flow__edge-toolbar').getByRole('button', { name: '断开', exact: true }).click();

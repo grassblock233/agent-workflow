@@ -75,7 +75,7 @@
 
 仅当响应含 `action` 且用户确认时，向同一路径发送 POST 请求。正文使用 `expectedVersion`、`kind` 和 `confirmation`，后两项分别取自 `action.kind` 和 `action.confirmation`。
 
-`init` 只创建仓库。`initial-commit` 基于当前暂存区创建首次提交，允许空树，不会自动暂存文件。仓库、分支或暂存状态改变导致 `GIT_STATE_CHANGED` 时，重新查询并再次确认。
+`init` 只创建仓库。`initial-commit` 基于当前暂存区创建首次提交，允许空树，不会自动暂存文件。确认绑定实际目录身份，首次提交还绑定仓库公共目录身份、分支和暂存区。现场改变导致 `GIT_STATE_CHANGED` 时，重新查询并再次确认。
 
 [交付查询](../../packages/core/README.md#受审交付)读取已通过审查的提交。单文件路径使用仓库内相对路径，拒绝空段、`.`、`..` 和 NUL。读取和单文件下载限 8 MiB 以内的普通文件，符号链接和子模块仅列出条目。含 NUL 或无法按 UTF-8 解码时 `text` 为 `null`。
 

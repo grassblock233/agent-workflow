@@ -5,7 +5,7 @@ import { ancestor, common, git, gitBytes, head, type Base } from '@weave/workflo
 import { fileChanges, fileText, reviewedDiff, reviewedFile, tree } from './repository-files';
 import {
   branchAt,
-  fingerprint,
+  initialConfirmation,
   inspectWorkspace,
   operationInProgress,
   trackedStatus,
@@ -129,7 +129,7 @@ export class Repositories {
             const entries = await git(root, 'ls-tree', '-r', '-z', indexTree);
             return entries.replace(/(^|\0)([0-7]+) (?:blob|commit) ([0-9a-f]+)\t/g, '$1$2 $3 0\t');
           };
-          if (confirmation !== fingerprint(branch + '\0' + index) || index !== (await staged()))
+          if (confirmation !== (await initialConfirmation(root, branch, index)) || index !== (await staged()))
             throw new Conflict('GIT_STATE_CHANGED', version);
           const candidate = await git(root, 'commit-tree', indexTree, '-m', 'Initial commit');
           save({ ...state, candidate });

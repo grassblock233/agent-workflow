@@ -62,14 +62,6 @@ const PRIORITY: Record<GitChangeStatus, number> = {
   copied: 1,
 };
 
-/**
- * 工程内部状态目录（`.weave/` 及其迁移备份）不属于用户的待提交变更。
- * 清单只回答用户工作文件的状态，避免把工程清单、运行镜像与规格导出混入 Git 页签。
- */
-function internalProjectPath(path: string): boolean {
-  return path.split('/').some((segment) => segment === '.weave' || segment.startsWith('.weave.'));
-}
-
 function gitError(code: string, status: number, detail?: string) {
   const error = new Error(detail ? code + ' ' + detail : code) as Error & {
     code: string;
@@ -270,7 +262,6 @@ export async function projectGitChanges(projectId: string, projectDirectory: str
     if (xy === '??') {
       if (!inScope(path)) continue;
       const target = projectPath(path);
-      if (internalProjectPath(target)) continue;
       add({ path: target, status: 'untracked', index: x, worktree: y });
       continue;
     }
@@ -279,8 +270,8 @@ export async function projectGitChanges(projectId: string, projectDirectory: str
       const oldInScope = inScope(oldPath);
       const newPath = newInScope ? projectPath(path) : undefined;
       const originalPath = oldInScope ? projectPath(oldPath) : undefined;
-      const newVisible = newPath !== undefined && !internalProjectPath(newPath);
-      const oldVisible = originalPath !== undefined && !internalProjectPath(originalPath);
+      const newVisible = newPath !== undefined;
+      const oldVisible = originalPath !== undefined;
       if (newVisible && oldVisible) {
         add({
           path: newPath,
@@ -314,7 +305,6 @@ export async function projectGitChanges(projectId: string, projectDirectory: str
     }
     if (!inScope(path)) continue;
     const target = projectPath(path);
-    if (internalProjectPath(target)) continue;
     if (UNMERGED.has(xy)) {
       add({ path: target, status: 'conflict', index: x, worktree: y });
       continue;

@@ -4,6 +4,7 @@
  * 使用进程内 Service、脚本模型和 tests/fixtures/mcp-counter.mjs，不访问真实网络或密钥；
  * 临时 HOME、数据库与状态目录与现有 e2e 一致。页面读取真实构建产物 dist。
  */
+import { repositoryFixture } from '../fixtures/git';
 import { chromium } from 'playwright';
 import { once } from 'node:events';
 import { resolve, join } from 'node:path';
@@ -24,6 +25,7 @@ const marker = join(root, 'mcp-marker.log');
 const fixturePath = resolve('tests/fixtures/mcp-counter.mjs');
 
 mkdirSync(projectDir, { recursive: true });
+repositoryFixture(projectDir);
 mkdirSync(join(projectDir, '.agents', 'skills', 'code-review'), { recursive: true });
 mkdirSync(join(externalDir, 'references'), { recursive: true });
 writeFileSync(

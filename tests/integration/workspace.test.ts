@@ -8,6 +8,7 @@ import {
   mkdirSync,
   mkdtempSync,
   realpathSync,
+  renameSync,
   rmSync,
   writeFileSync,
 } from 'node:fs';
@@ -33,6 +34,7 @@ function initRepo(dir: string) {
   git(dir, 'config', 'user.name', 'Weave Test');
   git(dir, 'config', 'user.email', 'weave-test@example.invalid');
   git(dir, 'config', 'commit.gpgSign', 'false');
+  write(dir, '.git/info/exclude', '.weave/\n');
 }
 
 function commitAll(dir: string, message = 'baseline') {
@@ -105,7 +107,7 @@ async function startHttp(t: TestContext, service: Service) {
   return { base, cookie };
 }
 
-test('根工程变更清单：暂存/未暂存合并、删除、重命名、未跟踪、冲突与特殊路径，排除工程内部目录', async (t) => {
+test('根工程变更清单：暂存/未暂存合并、删除、重命名、未跟踪、冲突与特殊路径，遵循仓库忽略规则', async (t) => {
   const h = await harness(t);
   const dir = h.makeDir('repo');
   initRepo(dir);
@@ -233,7 +235,7 @@ test('子目录工程按路径组件限定范围：app/ 不匹配 app-old/，仅
   const appProject = h.project(join(repo, 'app'), '子目录工程');
   const emptyProject = h.project(join(repo, 'empty'), '空范围工程');
 
-  // 工程外改动不进入清单（app/.weave 等工程内部状态同样不列出）。
+  // 工程外改动不进入清单。
   write(repo, 'app-old/main.ts', 'changed outside\n');
   write(repo, 'backend/server.ts', 'changed outside\n');
   assert.deepEqual((await h.service.workspaceChanges(appProject.id)).changes, []);
@@ -431,4 +433,48 @@ test('HTTP：只读清单路由按工程返回，并保留原基线接口的仓�
     ((await baseline.json()) as { code: string }).code,
     'WORKSPACE_NOT_REPOSITORY_ROOT',
   );
+});
+
+test('B06 工程元数据按实际状态显示，忽略规则不影响已跟踪文件', async (t) => {
+  const h = await harness(t);
+  const dir = h.makeDir('metadata');
+  initRepo(dir);
+  write(dir, '.git/info/exclude', '');
+  const project = h.project(dir);
+  const paths = async () => (await h.service.workspaceChanges(project.id)).changes.map(c => c.path);
+  assert.ok((await paths()).includes('.weave/project.json'));
+  write(dir, '.weave/owned.txt', 'first');
+  git(dir, 'add', '.weave/owned.txt');
+  git(dir, 'commit', '-m', 'track one file');
+  write(dir, '.git/info/exclude', '.weave/\n');
+  assert.deepEqual(await paths(), []);
+  write(dir, '.weave/owned.txt', 'second');
+  write(dir, 'new.txt', 'local');
+  assert.deepEqual(await paths(), ['.weave/owned.txt', 'new.txt']);
+});
+
+test('B04 原路径替换仓库后原确认失效，显式空提交不包含未跟踪文件', async (t) => {
+  const h = await harness(t);
+  const dir = h.makeDir('replacement');
+  initRepo(dir);
+  const { id } = h.project(dir);
+  const repos = h.service.repositories;
+  const before = await repos.inspect(id);
+  const submit = (state: typeof before, key: string) => {
+    const body = { kind: 'initial-commit', confirmation: state.action!.confirmation, expectedVersion: state.version };
+    return repos.initialize(id, state.version, body.kind, body.confirmation, {
+      subject: 'local', command: 'POST workspace/git', target: id, body, key,
+    });
+  };
+  renameSync(join(dir, '.git'), join(h.root, 'backup'));
+  initRepo(dir);
+  await assert.rejects(submit(before, 'stale'), /GIT_STATE_CHANGED/);
+  const after = await repos.inspect(id);
+  assert.equal(after.status, 'unborn');
+  write(dir, 'private.txt', 'local');
+  const committed = await submit(after, 'empty');
+  assert.equal(committed.status, 'ready');
+  assert.equal(git(dir, 'ls-tree', '--name-only', 'HEAD'), '');
+  assert.deepEqual(await submit(after, 'empty'), committed);
+  assert.equal(git(dir, 'rev-list', '--count', 'HEAD'), '1');
 });

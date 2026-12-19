@@ -25,7 +25,7 @@ Weave 的 React 工作台。主入口导出 [ProjectApp](src/projects/ProjectApp
 
 [Web 入口](../../apps/web/src/index.tsx)从 `@weave/client` 导入 `ProjectApp`。应用依赖本机服务提供的同源会话。启动与调试见[Web 应用](../../apps/web/README.md)，视觉基准和断点见[工程工作台](../../docs/guides/workbench.md)。
 
-底部「终端」复用 [TerminalPanel](src/projects/TerminalPanel.tsx)，右侧「Git」页签复用 [GitChanges](src/projects/GitChanges.tsx)。终端面板通过 `@xterm/xterm` 与 `@xterm/addon-fit` 渲染 ANSI 输出并同步窗口行列；两个组件经 [workspaceApi](src/api/workspace.ts) 访问 `projects/:id/terminals` 与 `workspaces/:id/git/changes`。终端输入在结果不确定时不自动重发，也不写入运行快照、模型上下文、日志或审批；Git 清单只读且不返回文件正文。接口与交互规则见[工程终端与 Git 变更](../../docs/guides/workspace.md)。
+[工程 Git 待处理](src/projects/ProjectGit.tsx)由工程外壳统一检查，在底部面板分别确认初始化和首次提交。底部「终端」复用 [TerminalPanel](src/projects/TerminalPanel.tsx)，右侧「Git」页签复用 [GitChanges](src/projects/GitChanges.tsx)。终端面板通过 `@xterm/xterm` 与 `@xterm/addon-fit` 渲染 ANSI 输出并同步窗口行列；两个组件经 [workspaceApi](src/api/workspace.ts) 访问 `projects/:id/terminals` 与 `workspaces/:id/git/changes`。终端输入在结果不确定时不自动重发，也不写入运行快照、模型上下文、日志或审批；Git 清单只读且不返回文件正文。接口与交互规则见[工程终端与 Git 变更](../../docs/guides/workspace.md)。
 
 ## 工程入口
 

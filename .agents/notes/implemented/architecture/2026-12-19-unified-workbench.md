@@ -52,3 +52,5 @@ Status: implemented
 ## Testing
 
 单元与包内测试覆盖单份资源替换与拒绝旧版本、图校验与调用环、真实子帧、系统暂停自动恢复与终止传播、归档释放与重试、终端生命周期与清理、Git 清单范围与特殊路径。跨包集成覆盖真实子帧、运行恢复、权限与交付；浏览器与桌面分别核对键盘、拖动、焦点、终端尺寸与原生进程清理。仓库入口为 `npm run check`、`npm test` 与 `npm run verify-notes`，场景编号见[工作台验收场景](../../../../docs/development/acceptance.md)。
+
+工作流共享的[工程 Git 待办](../feature/2026-12-19-project-git-readiness.md)独立于运行交互。

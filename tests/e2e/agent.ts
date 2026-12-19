@@ -1,3 +1,4 @@
+import { repositoryFixture } from '../fixtures/git';
 import { chromium } from 'playwright';
 import { once } from 'node:events';
 import { resolve, join } from 'node:path';
@@ -14,6 +15,7 @@ const root = mkdtempSync(join(tmpdir(), 'Weave Agent 浏览器 '));
 mkdirSync(root, { recursive: true });
 const projectDir = join(root, 'Agent 工程');
 mkdirSync(projectDir);
+repositoryFixture(projectDir);
 const transport = scripted(
   answer('', call('memory_write', { pool: '共享 A', text: '验收记忆正文' })),
   answer('写入完成'),

@@ -1,5 +1,6 @@
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import type { ProjectInfo, Values } from '@weave/contracts';
+import { ProjectGitTask, type ProjectGitState } from './ProjectGit';
 import { status, type NodeCatalog } from '../api/index';
 import { projects } from '../api/projects';
 import Icon, { type IconName } from '../primitives/Icon';
@@ -39,6 +40,7 @@ export function visibleBottomTabs(snapshot: boolean): BottomTab[] {
 
 type Props = {
   project: ProjectInfo;
+  git?: ProjectGitState;
   projectId: string;
   nodes?: NodeCatalog;
   tab: BottomTab;
@@ -97,6 +99,7 @@ export default function BottomPanel({ collapsed, ...props }: Props & { collapsed
 }
 
 function PanelContent({
+  git,
   project,
   projectId,
   nodes,
@@ -176,7 +179,8 @@ function PanelContent({
     };
   }, [projectId, run?.id, pendingCounts, snapshot]);
 
-  const pendingTotal = bottomPendingTotal(project.runs, run);
+  const gitTask = !snapshot && git?.reason ? git : undefined;
+  const pendingTotal = bottomPendingTotal(project.runs, run) + (gitTask ? 1 : 0);
   const pendingList = useMemo(() => {
     const items = new Map<string, BottomPending>();
     const add = (snapshotRow: RunSnapshot) => {
@@ -279,16 +283,17 @@ function PanelContent({
       </header>
       <div className="studio-bottom-body" id="studio-bottom-panel" role="tabpanel">
         {tab === 'pending' &&
-          (pendingList.length || pendingRunsNotLoaded.length ? (
+          (gitTask || pendingList.length || pendingRunsNotLoaded.length ? (
             <>
               {snapshot && (
                 <p className="studio-bottom-note">只读快照仅显示记录时的待处理事项，不能在此回答或审批。</p>
               )}
               {!snapshot && (
                 <p className="studio-bottom-note">
-                  当前工程待处理 {pendingTotal} 项；点击条目会切换工作流并定位到所属节点或问题。
+                  当前工程待处理 {pendingTotal} 项。点击运行条目可定位到所属节点或问题。
                 </p>
               )}
+              {gitTask && <ProjectGitTask state={gitTask} />}
               <div className="studio-log-list">
                 {pendingList.map((item) => {
                   const content = (

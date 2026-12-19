@@ -29,6 +29,7 @@ import { startTabDrag } from './tabDrag';
 import ProjectSettings from '../library/ProjectSettings';
 import RunHistory from '../library/RunHistory';
 import RunDialog from '../run/RunDialog';
+import { useProjectGit } from './ProjectGit';
 import RunTraceDialog from '../run/RunTrace';
 import { useRunSnapshot } from '../run/useRunSnapshot';
 import { findSlot, resolveRunFocus, runFrames, shortRunId } from '../run/runLogic';
@@ -271,6 +272,7 @@ export default function ProjectShell({
   });
   const [notice, setNotice] = useState('');
   const [gitRefreshKey, setGitRefreshKey] = useState(0);
+  const git = useProjectGit(projectId, project?.workspaceVersion);
   const [retrySnapshot, setRetrySnapshot] = useState(0);
 
   const tabsInitialized = useRef(false);
@@ -1377,6 +1379,11 @@ export default function ProjectShell({
       const saved = await actionsRef.current.get(activeWorkflow.id)?.save('save');
       if (!saved || activeEditor.current !== activeWorkflow.id) return;
     }
+    if (!(await git.refresh()) || activeEditor.current !== activeWorkflow.id) {
+      updateBottomTab('pending');
+      updateBottomCollapsed(false);
+      return;
+    }
     if (trigger) runTrigger.current = trigger as HTMLButtonElement;
     setRunOpen(true);
   }
@@ -2169,18 +2176,24 @@ export default function ProjectShell({
                 >
                   <Icon name="check-lg" size={13} /> {activeState?.dirty ? '保存*' : '保存'}
                 </button>
+                {git.reason && (
+                  <button type="button" className="proj-btn" title={git.reason}
+                    onClick={() => { updateBottomTab('pending'); updateBottomCollapsed(false); }}>
+                    Git 待处理
+                  </button>
+                )}
                 <button
                   ref={runTrigger}
                   type="button"
                   className="proj-btn studio-run-btn"
-                  disabled={mode !== 'edit' || !activeWorkflow || !activeState || activeState.busy}
-                  title={
+                  disabled={!!git.reason || git.busy || mode !== 'edit' || !activeWorkflow || !activeState || activeState.busy}
+                  title={git.reason || (
                     mode === 'starting'
                       ? '正在启动，请等待确认'
                       : activeState?.dirty
                         ? '保存当前工作流并打开运行表单'
                         : '打开运行表单'
-                  }
+                  )}
                   onClick={(event) => openRunDialog(event.currentTarget)}
                 >
                   <Icon name="play-fill" size={13} />{' '}
@@ -2497,6 +2510,7 @@ export default function ProjectShell({
                   </div>
                 </div>
                 <BottomPanel
+                  git={git}
                   collapsed={bottomCollapsed}
                   project={project}
                   projectId={projectId}
