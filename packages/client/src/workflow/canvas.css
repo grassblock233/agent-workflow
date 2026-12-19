@@ -155,13 +155,13 @@
   overflow-wrap: anywhere;
 }
 .flow {
-  --canvas-dot: #d6e1df;
-  --port-json: #8059bf;
-  --port-number: #366fc2;
-  --port-record: #b34579;
-  --port-file: #a16207;
-  --port-directory: #0e7490;
-  --port-resource: #6d28d9;
+  --canvas-dot: light-dark(#d6e1df, #3d514f);
+  --port-json: light-dark(#8059bf, #b99be8);
+  --port-number: light-dark(#366fc2, #7eb2ff);
+  --port-record: light-dark(#b34579, #f48fb8);
+  --port-file: light-dark(#a16207, #f0c36b);
+  --port-directory: light-dark(#0e7490, #66d4e8);
+  --port-resource: light-dark(#6d28d9, #c4a7ff);
   --xy-controls-button-background-color: var(--surface);
   --xy-controls-button-background-color-hover: var(--accent-soft);
   --xy-controls-button-color: var(--ink-2);
@@ -172,17 +172,6 @@
   --xy-minimap-mask-stroke-color: var(--accent);
   --xy-selection-background-color: color-mix(in srgb, var(--accent) 10%, transparent);
   --xy-selection-border: 1px solid var(--accent);
-}
-@media (prefers-color-scheme: dark) {
-  .flow {
-    --canvas-dot: #3d514f;
-    --port-json: #b99be8;
-    --port-number: #7eb2ff;
-    --port-record: #f48fb8;
-    --port-file: #f0c36b;
-    --port-directory: #66d4e8;
-    --port-resource: #c4a7ff;
-  }
 }
 .flow .react-flow__controls,
 .flow .react-flow__minimap {

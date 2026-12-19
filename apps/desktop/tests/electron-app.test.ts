@@ -196,6 +196,7 @@ test('Electron 窗口：桥接受限、单实例激活与退出收尾', async (t
       'resetZoom',
       'respond',
       'revealItem',
+      'setTheme',
       'showWelcome',
       'windowAction',
       'windowState',

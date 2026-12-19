@@ -16,6 +16,8 @@ Status: implemented
 
 ## Consequences
 
+[工程菜单与外观偏好](../feature/2026-12-19-project-menu-appearance.md)取代底部单按钮和只跟随系统的限制。移除全局设置路由、忽略旧 `weave.theme` 值的决定仍有效。
+
 直接进入工程也能同步系统配色。用户无法固定主题或一键恢复默认布局，已有面板偏好与工程数据保持不变。
 
 本决定更新[工作台契约](../feature/2026-12-16-workbench-contract.md)的主题规则、[欢迎页与工程外壳](../feature/2026-12-17-welcome-and-project-shell.md)的主题入口及[工作台](../feature/2026-12-17-studio-workbench.md)的导航范围。已拒绝的多智能体设计方案与界面配色无关。

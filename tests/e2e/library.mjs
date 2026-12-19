@@ -140,7 +140,8 @@ try {
   await publish.waitFor({ state: 'detached' });
   await page.locator('.lib-section').filter({ hasText: '用户全局' }).locator('.lib-agent-card').filter({ hasText: '全局验收角色' }).waitFor();
 
-  await button('返回欢迎页').click();
+  await button('工程菜单').click();
+  await button('关闭工程').click();
   await page.locator('.welcome').waitFor();
   await createProject('第二工程', 'proj-b', 'blank');
   await page.waitForURL(/#project\/[^/]+\/workflow\/main/);
@@ -213,15 +214,15 @@ try {
   await moduleDialog.waitFor({ state: 'detached' });
   await page.emulateMedia({ reducedMotion: 'no-preference' });
 
-  // 工程设置保留依赖检查和授权，不再提供目录迁移入口。
-  await nav('工程设置').click();
+  // 缺失依赖入口直达工程设置。
+  await page.locator('.studio-missing').click();
   await page.getByRole('heading', { name: '工程设置' }).waitFor();
-  const settingsText = await page.locator('.lib-page').innerText();
+  const settingsText = await page.locator('.project-settings').innerText();
   assert.match(settingsText, /缺失|依赖/);
   assert.match(settingsText, /凭据/);
   await page.getByRole('button', { name: /重新检查/ }).click();
   await page.getByText(/重新检查完成/).waitFor();
-  assert.doesNotMatch(settingsText, /更改工程目录|选择新目录/);
+  assert.match(settingsText, /迁移工程目录/);
   await page.getByRole('heading', { name: '工具与授权' }).waitFor();
   await access(join(second, '.weave', 'project.json'));
 

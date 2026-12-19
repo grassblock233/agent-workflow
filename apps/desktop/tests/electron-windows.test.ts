@@ -350,6 +350,23 @@ test('Electron 多窗口：欢迎页原生建工程、标题栏菜单与快捷�
     );
     assert.equal(lightBackground, 'rgb(251, 252, 252)');
 
+    const invalidTheme = await projectA.evaluate(() =>
+      (window as unknown as { weave: { setTheme(value: string): Promise<unknown> } }).weave.setTheme('invalid'),
+    );
+    assert.deepEqual(invalidTheme, { ok: false, code: 'INVALID_ARGUMENT' });
+    await projectA.getByRole('button', { name: '工程菜单' }).click();
+    await projectA.getByRole('button', { name: '设置', exact: true }).click();
+    const appearance = projectA.getByRole('dialog', { name: '设置', exact: true });
+    await appearance.getByRole('radio', { name: '深色' }).click();
+    await welcome.waitForFunction(() => document.documentElement.dataset.theme === 'dark');
+    await projectA.waitForFunction(() => document.documentElement.dataset.theme === 'dark');
+    const configFile = join(root, 'config', 'weave', 'desktop.json');
+    assert.equal(JSON.parse(readFileSync(configFile, 'utf8')).theme, 'dark');
+    await appearance.getByRole('radio', { name: '跟随系统' }).click();
+    await waitUntil(() => JSON.parse(readFileSync(configFile, 'utf8')).theme === 'system', 5000, '恢复系统主题');
+    await appearance.getByRole('button', { name: '关闭设置' }).click();
+    await appearance.waitFor({ state: 'detached' });
+
     // 空白区双击切换最大化；窄窗口把菜单收纳为单个入口并保留系统按钮。
     await projectA.locator('.desktop-titlebar__drag').dblclick();
     await waitUntil(

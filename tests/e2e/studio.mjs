@@ -89,7 +89,53 @@ try {
   assert.equal(await scheme(), 'light');
   assert.deepEqual(await brandColors(), ['rgb(234, 244, 242)', 'rgb(15, 118, 110)']);
   await page.locator('.studio-tab').filter({ hasText: '主流程' }).waitFor();
+  assert.equal(await button('菜单').locator('i').count(), 1);
+  assert.equal(await button('菜单').innerText(), '');
+  await button('工程菜单').click();
+  const projectMenu = page.getByRole('group', { name: '工程操作' });
+  assert.ok((await projectMenu.innerText()).includes(proj));
+  assert.ok((await projectMenu.innerText()).includes('工作台验收工程'));
+  await page.evaluate(() => {
+    window.open = (url) => { window.__helpUrl = String(url); return null; };
+  });
+  await button('帮助').click();
+  assert.equal(await page.evaluate(() => window.__helpUrl), 'https://github.com/grassblock233/agent-workflow');
+  await button('工程菜单').click();
+  await button('设置').click();
+  const appearance = page.getByRole('dialog', { name: '设置', exact: true });
+  const theme = name => appearance.getByRole('radio', { name });
+  assert.equal(await theme('跟随系统').isChecked(), true);
+  await theme('深色').check();
+  assert.equal(await scheme(), 'dark');
+  await page.reload();
+  await page.locator('.studio-shell').waitFor();
+  assert.equal(await scheme(), 'dark');
+  await button('工程菜单').click();
+  await button('设置').click();
+  await theme('浅色').check();
+  await page.emulateMedia({ colorScheme: 'dark' });
+  assert.equal(await scheme(), 'light');
+  await theme('跟随系统').check();
+  assert.equal(await scheme(), 'dark');
+  await page.keyboard.press('Escape');
+  await appearance.waitFor({ state: 'detached' });
+  await page.emulateMedia({ colorScheme: 'light' });
   const projectId = page.url().match(/#project\/([^/]+)\//)[1];
+
+  await page.goto(url + '#project/' + projectId + '/settings');
+  await appearance.getByRole('heading', { name: '工程设置' }).waitFor();
+  await button('关闭设置').click();
+  await page.waitForURL(/workflow\/main/);
+  await page.setViewportSize({ width: 375, height: 680 });
+  await button('打开导航').click();
+  await button('工程菜单').click();
+  await button('设置').click();
+  await button('工程设置').click();
+  await appearance.getByRole('heading', { name: '工程设置' }).waitFor();
+  assert.ok(await appearance.evaluate(el => el.scrollWidth <= el.clientWidth));
+  await page.keyboard.press('Escape');
+  await appearance.waitFor({ state: 'detached' });
+  await page.setViewportSize({ width: 1440, height: 900 });
 
   // 导航抽屉只在窄屏出现，Esc 和切回宽屏都会恢复主区交互。
   const navToggle = button('打开导航');
@@ -516,7 +562,14 @@ try {
       }));
   const workflowGroup = button('工作流分组');
   assert.equal(await workflowGroup.locator('.bi-diagram-3').count(), 1);
-  assert.equal(await page.locator('.studio-workflow-link .bi-diagram-3').count(), 2);
+  assert.equal(await page.locator('.studio-workflow-link .bi-diagram-3').count(), 0);
+  assert.equal(await page.locator('.studio-workflow-list > :first-child').innerText(), '新建工作流');
+  const firstRow = page.locator('.studio-workflow-row').first();
+  const trashOpacity = () => firstRow.locator('.studio-workflow-delete').evaluate(el => getComputedStyle(el).opacity);
+  await workflowGroup.hover();
+  assert.equal(await trashOpacity(), '0');
+  await firstRow.hover();
+  assert.equal(await trashOpacity(), '1');
   const originalUrl = page.url();
   const openIcons = await sidebarIcons();
   assert.equal(await workflowGroup.getAttribute('aria-expanded'), 'true');
@@ -529,7 +582,7 @@ try {
   const expandedIcons = await sidebarIcons();
   assert.deepEqual(expandedIcons.slice(0, 2), openIcons.slice(0, 2));
   assert.ok(expandedIcons[2][1] < openIcons[2][1]);
-  assert.equal(expandedIcons.length, 9);
+  assert.equal(expandedIcons.length, 8);
   const logo = page.locator('.studio-side-head .proj-brand-mark');
   const toggle = page.locator('.studio-side-head .studio-collapse');
   assert.equal(await toggle.innerText(), '');
@@ -753,7 +806,9 @@ try {
   await peer.close();
 
   // 同一错误在编辑器、问题页和运行弹窗分别标明草稿或保存版本。
-  await page.getByRole('group', { name: 'Edge from in to out', exact: true }).dispatchEvent('click');
+  const copiedEdge = page.getByRole('group', { name: 'Edge from in to out', exact: true });
+  await copiedEdge.waitFor({ state: 'visible' });
+  await copiedEdge.dispatchEvent('click');
   await page.locator('div.react-flow__edge-toolbar').getByRole('button', { name: '断开', exact: true }).click();
   await button('菜单').click();
   await page.getByRole('menuitem', { name: '校验当前工作流' }).click();
@@ -781,13 +836,24 @@ try {
     return end && panel && end.getBoundingClientRect().bottom <= panel.getBoundingClientRect().top;
   });
 
-  // 工程设置展示名称、路径与撤销不了的状态；重新检查依赖。
-  await nav('工程设置').click();
-  await page.getByRole('heading', { name: '工程设置' }).waitFor();
-  assert.match(await page.locator('.lib-page').innerText(), /工作台验收工程/);
-  assert.match(await page.locator('.lib-page').innerText(), /proj/);
-  await page.getByRole('button', { name: /重新检查/ }).click();
-  await page.getByText(/重新检查完成/).waitFor();
+  // 工程设置不占用工作区，切换分类保留未提交的表单。
+  const beforeSettings = page.url();
+  assert.equal(await nav('工程设置').count(), 0);
+  await button('工程菜单').click();
+  await button('设置').click();
+  await button('工程设置').click();
+  const projectName = appearance.getByLabel('工程名称', { exact: true });
+  assert.equal(await projectName.inputValue(), '工作台验收工程');
+  assert.ok((await appearance.innerText()).includes(proj));
+  await projectName.fill('暂存名称');
+  await button('通用设置').click();
+  await button('工程设置').click();
+  assert.equal(await projectName.inputValue(), '暂存名称');
+  await button('重新检查').click();
+  await appearance.getByText(/重新检查完成/).waitFor();
+  await button('关闭设置').click();
+  await appearance.waitFor({ state: 'detached' });
+  assert.equal(page.url(), beforeSettings);
 
   // 在临时工程中验证取消、删除文件、切换相邻标签和最后一个工作流的空状态。
   await page.locator('.studio-workflow-link').filter({ hasText: '主流程' }).click();
@@ -797,11 +863,13 @@ try {
   await readFile(join(proj, '.weave', 'workflows', 'main.json'));
   const currentUrl = page.url();
   const deleteOther = button('删除工作流：待另存草稿 副本');
+  await deleteOther.locator('..').hover();
   await deleteOther.click();
   await deletion.getByText(/将永久删除“待另存草稿 副本”及其所有版本，无法撤销。运行历史会保留。其他工作流中对它的引用可能失效。/).waitFor();
   await deletion.getByText('取消').click();
   await deletion.waitFor({ state: 'detached' });
   assert.equal(await deleteOther.evaluate((el) => el === document.activeElement), true);
+  await deleteOther.locator('..').hover();
   await deleteOther.click();
   await deletion.getByText('确认删除').click();
   await deleteOther.waitFor({ state: 'detached' });

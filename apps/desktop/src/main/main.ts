@@ -934,6 +934,12 @@ function runPrimary(): void {
           drafts,
           actions: {
             requestQuit,
+            setTheme(theme) {
+              config.save({ theme });
+              applyTheme();
+              // 从跟随系统切到同色固定主题时，Electron 不一定触发 updated。
+              windows?.broadcastWindowStates();
+            },
             faultAction: handleFaultAction,
             diagnosticId: () => latestDiagnosticId,
             getHostReveal: hostReveal,

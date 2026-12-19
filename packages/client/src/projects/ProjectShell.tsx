@@ -32,6 +32,7 @@ import PanelResize from '../layout/PanelResize';
 import { OVERDRAG_COLLAPSE_DISTANCE } from '../layout/panelOverscroll';
 import NewWorkflowDialog from './NewWorkflowDialog';
 import DeleteWorkflowDialog from './DeleteWorkflowDialog';
+import ProjectMenu, { SettingsDialog, type SettingsPage } from './ProjectMenu';
 import ProjectCloseDialog from './ProjectCloseDialog';
 import UnsavedDialog from './UnsavedDialog';
 import {
@@ -109,7 +110,6 @@ const navItems = [
   { view: 'tools', label: '能力库', icon: 'wrench' },
   { view: 'modules', label: '模块库', icon: 'boxes' },
   { view: 'runs', label: '运行历史', icon: 'clock-history' },
-  { view: 'settings', label: '工程设置', icon: 'sliders' },
 ] as const;
 
 const bottomTabValues: BottomTab[] = ['logs', 'pending', 'agents', 'delivery', 'issues'];
@@ -117,7 +117,7 @@ const bottomTabValues: BottomTab[] = ['logs', 'pending', 'agents', 'delivery', '
 export default function ProjectShell({
   projectId,
   workflowId,
-  view,
+  view: routeView,
   runId,
   onNavigate,
   onWelcome,
@@ -126,6 +126,9 @@ export default function ProjectShell({
   onRegisterCommands,
   onShellState,
 }: Props) {
+  const view = routeView === 'settings' ? 'workflow' : routeView;
+  const [settings, setSettings] = useState<SettingsPage>();
+  const settingsTrigger = useRef<HTMLElement | null>(null);
   const [project, setProject] = useState<ProjectInfo>();
   const [projectError, setProjectError] = useState('');
   const [leaseState, setLeaseState] = useState<'idle' | 'active' | 'lost' | 'unsupported'>('idle');
@@ -350,7 +353,9 @@ export default function ProjectShell({
     const opener = navButton.current;
     element?.querySelector<HTMLElement>('button')?.focus();
     const key = (event: KeyboardEvent) => {
-      if (event.key === 'Escape' && !event.defaultPrevented) setDrawer(false);
+      if (event.key !== 'Escape' || event.defaultPrevented) return;
+      if (element?.querySelector('dialog[open], .project-menu')) return;
+      setDrawer(false);
     };
     element?.addEventListener('keydown', key);
     return () => {
@@ -544,6 +549,12 @@ export default function ProjectShell({
   function goPage(target: ProjectPageView) {
     if (narrow) setDrawer(false);
     setMenuOpen(false);
+    if (target === 'settings') {
+      settingsTrigger.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+      setSettings('project');
+      return;
+    }
+    setSettings(undefined);
     onNavigate(projectPageHash(projectId, target));
   }
 
@@ -1013,6 +1024,14 @@ export default function ProjectShell({
           </button>
           {showWorkflows && project && (
             <div className="studio-workflow-list" id="studio-workflows">
+              <button
+                type="button"
+                className="studio-workflow-link is-new"
+                onClick={(event) => openNewWorkflow(event.currentTarget)}
+              >
+                <Icon name="plus-lg" size={12} />
+                <span className="studio-workflow-name">新建工作流</span>
+              </button>
               {project.workflows.map((workflow) => {
                 const active = workflow.id === activeId && workflowView;
                 const name = editorStates[workflow.id]?.draft.name ?? workflow.value.name;
@@ -1025,7 +1044,6 @@ export default function ProjectShell({
                       title={name}
                       onClick={() => openWorkflow(workflow.id)}
                     >
-                      <Icon name="diagram-3" size={12} />
                       <span className="studio-workflow-name">{name}</span>
                       {dirtyFor(workflow.id) && (
                         <span className="studio-dirty-dot" aria-label="有未保存的更改" />
@@ -1047,14 +1065,6 @@ export default function ProjectShell({
                   </div>
                 );
               })}
-              <button
-                type="button"
-                className="studio-workflow-link is-new"
-                onClick={(event) => openNewWorkflow(event.currentTarget)}
-              >
-                <Icon name="plus-lg" size={12} />
-                <span className="studio-workflow-name">新建工作流</span>
-              </button>
             </div>
           )}
           {navItems.map((item) => (
@@ -1072,31 +1082,20 @@ export default function ProjectShell({
             </button>
           ))}
         </nav>
-        <div className="studio-side-footer">
-          <button
-            type="button"
-            className="studio-nav-item"
-            title={
-              closing
-                ? '正在关闭…'
-                : desktop
-                  ? '处理草稿并释放编辑会话后关闭工程，返回欢迎页'
-                  : '返回欢迎页'
-            }
-            disabled={closing}
-            onClick={(event) => {
-              if (drawer) setDrawer(false);
-              requestProjectClose(drawer ? navButton.current : event.currentTarget);
-            }}
-          >
-            <Icon name="arrow-left" size={16} />
-            {!iconsOnly && (
-              <span className="studio-nav-label">
-                {closing ? '正在关闭…' : desktop ? '关闭工程' : '返回欢迎页'}
-              </span>
-            )}
-          </button>
-        </div>
+        <ProjectMenu
+          project={project}
+          iconsOnly={iconsOnly}
+          closing={closing}
+          onSettings={(trigger) => {
+            settingsTrigger.current = drawer ? navButton.current : trigger;
+            setDrawer(false);
+            setSettings('general');
+          }}
+          onCloseProject={(trigger) => {
+            if (drawer) setDrawer(false);
+            requestProjectClose(drawer ? navButton.current : trigger);
+          }}
+        />
         {!iconsOnly && !narrow && (
           <PanelResize
             panel={sidebar}
@@ -1171,13 +1170,15 @@ export default function ProjectShell({
                 <div className="studio-menu-wrap" ref={menuWrap}>
                   <button
                     ref={menuButton}
+                    aria-label="菜单"
+                    title="菜单"
                     type="button"
                     className="proj-btn"
                     aria-haspopup="menu"
                     aria-expanded={menuOpen}
                     onClick={() => setMenuOpen((open) => !open)}
                   >
-                    <Icon name="list" size={14} /> 菜单 <Icon name="chevron-down" size={11} />
+                    <Icon name="list" size={17} />
                   </button>
                   {menuOpen && (
                     <div className="studio-menu" role="menu" aria-label="菜单">
@@ -1582,22 +1583,33 @@ export default function ProjectShell({
                   onOpenWorkflow={goWorkflow}
                 />
               )}
-              {view === 'settings' && (
-                <ProjectSettings
-                  projectId={projectId}
-                  project={project}
-                  catalog={catalog}
-                  tools={nodeTypes?.tools}
-                  onProjectUpdate={(next) => setProject(next)}
-                  onReloadProject={reloadProject}
-                  onReloadResources={reloadResources}
-                  onOpenPage={goPage}
-                />
-              )}
             </>
           )}
         </div>
       </div>
+      {(settings || routeView === 'settings') && (
+        <SettingsDialog
+          initialPage={settings ?? 'project'}
+          trigger={settingsTrigger}
+          onClose={() => {
+            setSettings(undefined);
+            if (routeView === 'settings') goWorkflow();
+          }}
+        >
+          {project ? (
+            <ProjectSettings
+              projectId={projectId}
+              project={project}
+              catalog={catalog}
+              tools={nodeTypes?.tools}
+              onProjectUpdate={(next) => setProject(next)}
+              onReloadProject={reloadProject}
+              onReloadResources={reloadResources}
+              onOpenPage={goPage}
+            />
+          ) : <p role="status">{projectError || '正在读取工程…'}</p>}
+        </SettingsDialog>
+      )}
       {guard && (
         <UnsavedDialog
           trigger={guardTrigger}

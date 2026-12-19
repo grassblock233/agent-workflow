@@ -122,7 +122,8 @@ try {
   assert.equal(saved.versions[0].value.name, '主流程（已编辑）');
 
   // 关闭工程回到欢迎页，最近列表应出现该工程及模板来源。
-  await button('返回欢迎页').click();
+  await button('工程菜单').click();
+  await button('关闭工程').click();
   await page.locator('.welcome').waitFor();
   await page.locator('.recent-row').filter({ hasText: '浏览器验收工程' }).waitFor();
   assert.match(await page.locator('.recent-list').innerText(), /模板 · 空白工程/);
@@ -133,7 +134,8 @@ try {
   await page.locator('.recent-row').filter({ hasText: '浏览器验收工程' }).locator('.recent-open').click();
   await page.waitForURL(new RegExp('#project/' + projectId + '/workflow/main'));
   await page.locator('.studio-tab').filter({ hasText: '主流程（已编辑）' }).waitFor();
-  await button('返回欢迎页').click();
+  await button('工程菜单').click();
+  await button('关闭工程').click();
   await page.locator('.welcome').waitFor();
 
   // 使用需求分析模板在另一个目录创建工程：模板角色、工作流复制到工程目录。
@@ -161,7 +163,8 @@ try {
   );
   assert.equal(original.versions[0].value.name, '主流程（已编辑）');
 
-  await button('返回欢迎页').click();
+  await button('工程菜单').click();
+  await button('关闭工程').click();
   await page.locator('.welcome').waitFor();
   const recentRows = page.locator('.recent-row');
   await recentRows.nth(1).waitFor();

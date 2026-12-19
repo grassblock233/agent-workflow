@@ -454,6 +454,7 @@ export class WindowManager {
   stateOf(record: WindowRecord): WindowState {
     return {
       ...WindowTable.stateOf(record),
+      themeSource: nativeTheme.themeSource,
       theme: nativeTheme.shouldUseDarkColors ? 'dark' : 'light',
     };
   }

@@ -179,6 +179,7 @@ test('构建清单：主进程与预加载只暴露受限桥接', (t) => {
   assert.equal(/exposeInMainWorld\([^)]*ipcRenderer/.test(preload), false);
   for (const channel of [
     'weave:window-state',
+    'weave:set-theme',
     'weave:window-action',
     'weave:show-welcome',
     'weave:activate-project',

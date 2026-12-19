@@ -45,6 +45,7 @@ export type DesktopWindowState = {
   maximized: boolean;
   fullScreen: boolean;
   theme: 'light' | 'dark';
+  themeSource: 'system' | 'light' | 'dark';
 };
 
 export type DesktopDirectoryChoice =
@@ -111,6 +112,7 @@ export type DesktopAppInfo = {
 };
 
 export type DesktopBridge = {
+  setTheme(theme: DesktopWindowState['themeSource']): Promise<DesktopResult<void>>;
   windowState(): Promise<DesktopResult<DesktopWindowState>>;
   windowAction(action: DesktopWindowAction): Promise<DesktopResult<DesktopWindowState>>;
   showWelcome(): Promise<DesktopResult<{ windowId: string }>>;

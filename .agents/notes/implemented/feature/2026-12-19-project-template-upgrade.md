@@ -30,7 +30,7 @@ Status: implemented
 - 同步更新 `.weave/project.json` 的 `template.version`、`template.name` 与 `updatedAt`；交接表、默认模型和工程其他字段不变。成功返回 `changes`、`preserved`、`skipped`、`manifestUpdated` 与 `noop`。
 - 已是目标版本或没有可应用内容时返回 `noop: true`，不写资源版本或清单；重复应用幂等。写入中途失败时按已写资源与清单的原始内容回滚。
 - 错误码稳定：未知模板 `TEMPLATE_NOT_FOUND`（404）；无模板、版本高于当前模板、或缺少旧快照且存在未确认差异 `TEMPLATE_UPGRADE_UNAVAILABLE`（400）；期望版本不符 `VERSION_CONFLICT`（409）。
-- 引擎入口为 `POST /projects/:id/upgrade`，body 可带 `{expectedVersion}`；客户端方法为 `projects.upgradePreview` 与 `projects.applyUpgrade`。工程设置的“模板升级”区域显示模板标识、当前版本与目标版本，打开设置时读取预览并可通过“检查升级”重新检查，展示条目、字段差异与“自定义内容将保留”，有可应用内容时确认后刷新工程；无模板、已是最新或不可用状态只读展示，错误保留页面。
+- 引擎入口为 `POST /projects/:id/upgrade`，body 可带 `{expectedVersion}`；客户端方法为 `projects.upgradePreview` 与 `projects.applyUpgrade`。工程设置的“模板升级”区域显示模板标识、当前版本与目标版本，进入工程设置时读取预览并可通过“检查升级”重新检查，展示条目、字段差异与“自定义内容将保留”，有可应用内容时确认后刷新工程；无模板时隐藏此区域，已是最新时合并版本摘要，不可用时展示原因，错误保留页面。
 
 ## Alternatives considered
 

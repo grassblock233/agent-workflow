@@ -24,6 +24,7 @@ import {
   validateWindowAction,
   validateWorkflowId,
 } from './bridge-validation';
+import { isTheme, type DesktopTheme } from './config';
 import type { DraftCoordinator } from './draft-coordinator';
 import { resolveReveal, type RevealHost } from './reveal';
 import type { NavigationPolicy } from './security';
@@ -31,6 +32,7 @@ import type { WindowRecord } from './window-table';
 import type { WindowManager } from './windows';
 
 export type BridgeActions = {
+  setTheme: (theme: DesktopTheme) => void;
   requestQuit: () => void;
   faultAction: (action: FaultAction) => Promise<void> | void;
   /** 当前启动/最近故障的诊断编号，供“复制诊断编号”使用。 */
@@ -71,6 +73,18 @@ export function registerBridgeHandlers(options: RegisterBridgeOptions): void {
   const reject = (channel: string, code: string) => {
     log('WARN', 'bridge.rejected', { channel, code });
   };
+
+  ipcMain.handle(BRIDGE_CHANNELS.setTheme, (event, theme: unknown): BridgeResult<void> => {
+    if (!trusted(event)) return { ok: false, code: 'UNTRUSTED_SENDER' };
+    if (!isTheme(theme)) return { ok: false, code: 'INVALID_ARGUMENT' };
+    try {
+      actions.setTheme(theme);
+      return { ok: true, value: undefined };
+    } catch {
+      log('WARN', 'theme.save.failed', {});
+      return { ok: false, code: 'THEME_SAVE_FAILED' };
+    }
+  });
 
   ipcMain.handle(
     BRIDGE_CHANNELS.windowState,

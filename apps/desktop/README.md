@@ -83,7 +83,7 @@ SSE 响应保持 `text/event-stream`、原事件边界与增量到达，不先�
 
 ## 主题与窗口几何
 
-主进程在 `WindowState` 中附带当前生效配色，`nativeTheme` 变化时广播给所有窗口；页面把配色写入 `document.documentElement.dataset.theme`，工作台 `tokens.css` 与加载/故障页 `pages.css` 同时提供 `data-theme` 覆盖和 `prefers-color-scheme` 默认值。标题栏、工作台、加载页与故障页共用变量，浅色与深色都提供可见的焦点描边与菜单对比。加载页与故障页的本机标题条由 `pages/chrome.js` 驱动窗口控制、最大化状态与主题同步。
+侧栏底部菜单的“设置” → “通用设置”通过 `setTheme` 请求主进程保存 `system`、`light` 或 `dark` 到 `desktop.json`。主进程验证来源和主题值，保存成功后更新 `nativeTheme.themeSource`。`WindowState.themeSource` 表示用户选择，`theme` 表示实际生效的配色。即使切换前后实际配色相同，窗口也会收到偏好更新。`nativeTheme` 变化时广播给所有窗口；页面把配色写入 `document.documentElement.dataset.theme`，工作台 `tokens.css` 与加载/故障页 `pages.css` 同时提供 `data-theme` 覆盖和 `prefers-color-scheme` 默认值。标题栏、工作台、加载页与故障页共用变量，浅色与深色都提供可见的焦点描边与菜单对比。加载页与故障页的本机标题条由 `pages/chrome.js` 驱动窗口控制、最大化状态与主题同步。
 
 欢迎窗口按角色、工程窗口按工程 ID 把正常尺寸、位置与最大化状态保存到配置目录 `window-state.json`。恢复前在工作区集合上核对可见区域：仍在可见区域时限制到所选工作区；外接屏移除、越界或可见区域过小时回落到主工作区居中；尺寸不低于最小尺寸且不超过工作区。最大化状态随窗口记录恢复。全局布局偏好继续使用现有 `weave.studio.*` 等本机键；打开标签、选区与视口保持各窗口内存状态，不写入跨窗口共享的工程级键。
 
@@ -142,7 +142,7 @@ Windows 产物为 `release/desktop/weave-desktop_<version>_x64.exe` 和同名 `.
 - 窗口启用 `contextIsolation`、`sandbox`，禁用 `nodeIntegration`、`nodeIntegrationInWorker`、`nodeIntegrationInSubFrames`、`webviewTag` 与不安全内容；拒绝新窗口、`will-attach-webview`、非受信页面导航与重定向。业务页面来源限定为 `weave-app://app/` 的根入口，本地回退页面限定为随包 `pages/` 目录。
 - 固定来源只从随包资源清单读取静态文件；API 路径、方法、请求体类型与转发头均按允许列表处理，上游重定向与页面传入的 Cookie、授权头、代理头不会改变目标。
 - 会话默认拒绝权限请求、权限检查与设备权限；下载同时限制下载地址与发起方来源为固定应用页面，进度/结果只发给发起窗口；Host 会话 Cookie 只保存在主进程内存，页面只读取 CSRF。
-- 预加载只暴露 `windowState`、`windowAction`、`showWelcome`、`activateProject`、`chooseDirectory`、`revealItem`、`requestQuit`、`onWindowState`、`onCommand`、`respond`、`closeProjectWindow`、`newProject`、`openProjectDialog`、`cancelOpenProject`、`appInfo`、`copyDiagnosticId`、`openExternal`、`editAction`、`resetZoom` 与故障页内部动作 `faultAction`。主进程核对调用窗口已登记、来自顶层框架和受信任 URL，并逐项校验枚举、长度、请求 ID 与响应形状；未知参数返回稳定错误码，不把原始 IPC 通道交给页面。桌面凭证、Host 会话 Cookie 与内部请求头不进入预加载或页面。
+- 预加载只暴露 `windowState`、`setTheme`、`windowAction`、`showWelcome`、`activateProject`、`chooseDirectory`、`revealItem`、`requestQuit`、`onWindowState`、`onCommand`、`respond`、`closeProjectWindow`、`newProject`、`openProjectDialog`、`cancelOpenProject`、`appInfo`、`copyDiagnosticId`、`openExternal`、`editAction`、`resetZoom` 与故障页内部动作 `faultAction`。主进程核对调用窗口已登记、来自顶层框架和受信任 URL，并逐项校验枚举、长度、请求 ID 与响应形状；未知参数返回稳定错误码，不把原始 IPC 通道交给页面。桌面凭证、Host 会话 Cookie 与内部请求头不进入预加载或页面。
 - 原生目录只返回用户选择或取消；定位请求先确认当前窗口登记工程，再由 Host 只读解析真实路径，主进程复核清单身份、目录包含关系与文件存在后才交给系统文件管理器；虚拟交付项与越界路径拒绝。外部链接只接受用户主动触发且经校验的 HTTP(S) 地址，由系统浏览器打开，不携带应用会话。
 - 主进程只向 Host 传递白名单系统环境（路径、用户、区域、临时目录等），不传递 `WEAVE_*`、`PORT`、`NODE_OPTIONS` 与供应商密钥；Host 不读取 `.env`、命令行或环境变量中的配置，启动失败只输出稳定错误码、阶段与诊断编号。
 - 日志为 JSON 行，按 5 MiB 文件轮转并保留 5 份，脱敏 `init`、凭证、Cookie、Bearer 与供应商密钥样式的文本；代理与协议不记录请求头、Cookie、CSRF、查询串或请求正文，故障页不依赖 Host，日志写入失败时仍显示诊断编号。

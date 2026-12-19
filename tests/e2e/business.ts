@@ -125,7 +125,8 @@ try {
   const runHash = new URL(p.url()).hash;
   // The project root is locked while the page holds an editing session; leave it before
   // reopening the same directory with a separate database and no event stream.
-  await button('返回欢迎页').click();
+  await button('工程菜单').click();
+  await button('关闭工程').click();
   await p.locator('.welcome').waitFor();
   // Reopen the same project without the live database or event stream.
   const archive = new Service({ filename: join(root, 'archive.db'), templates: resolve('templates') });
