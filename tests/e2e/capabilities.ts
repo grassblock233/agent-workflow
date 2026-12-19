@@ -54,6 +54,8 @@ const responses = [
   answer('', call('mcp__mock__load_tools', { tools: ['mcp__mock__echo'] }, 'load-mcp')),
   answer('', call('mcp__mock__echo', { text: 'approved' }, 'call-echo')),
   answer('完成能力验收。'),
+  // 系统暂停场景：智能体调用 ask_user 进入等待，随后禁用其必需技能触发暂停。
+  answer('', call('ask_user', { questions: [{ type: 'text', question: '暂停期间的待办' }] }, 'pause-probe')),
 ];
 const fixture = scripted(...responses);
 const service = new Service({
@@ -111,6 +113,12 @@ const waitButton = (name: string, disabled: boolean) =>
     { name, disabled },
   );
 const nav = (name: string) => page.locator('.studio-nav-item').filter({ hasText: name }).first();
+const cardTab = (name: string) =>
+  page.locator('.studio-card-tabs').getByRole('tab', { name, exact: true });
+const bottomTab = (name: string) =>
+  page.locator('.studio-bottom-tabs').getByRole('tab').filter({ hasText: name });
+const pendingRow = (text: string | RegExp) =>
+  page.locator('.studio-bottom-body .studio-run-row').filter({ hasText: text });
 const counterLines = () =>
   existsSync(counter)
     ? readFileSync(counter, 'utf8').trim().split('\n').filter(Boolean)
@@ -119,6 +127,56 @@ const markerCount = () =>
   existsSync(marker) ? readFileSync(marker, 'utf8').trim().split('\n').filter(Boolean).length : 0;
 const requestToolNames = (request: { tools?: { name?: string }[] }) =>
   (request.tools ?? []).map((tool) => tool.name ?? '').filter(Boolean).sort();
+/** 两个连续 ask_user 工具节点：第一组 3 题（文本/单选/多选），第二组 1 题。 */
+function askWorkflow(name: string, first: string, second: string) {
+  return {
+    name,
+    graph: {
+      nodes: [
+        { id: 'in', type: 'start', config: { outputs: {} } },
+        {
+          id: 'q1',
+          type: 'tool',
+          config: {
+            name: 'ask_user',
+            arguments: {
+              questions: [
+                { type: 'text', question: first },
+                {
+                  type: 'single_select',
+                  question: '冲突如何处理？',
+                  options: [{ label: '覆盖' }, { label: '跳过', recommended: true }],
+                },
+                {
+                  type: 'multi_select',
+                  question: '需要哪些通知？',
+                  required: false,
+                  allow_custom: true,
+                  options: [{ label: '邮件' }, { label: '站内信' }],
+                },
+              ],
+            },
+          },
+        },
+        {
+          id: 'q2',
+          type: 'tool',
+          config: {
+            name: 'ask_user',
+            arguments: { questions: [{ type: 'text', question: second }] },
+          },
+        },
+        { id: 'out', type: 'end', config: { inputs: { text: 'String' } } },
+      ],
+      edges: [
+        { kind: 'control', from: 'in', to: 'q1' },
+        { kind: 'control', from: 'q1', to: 'q2' },
+        { kind: 'control', from: 'q2', to: 'out' },
+        { kind: 'data', from: ['q2', 'text'], to: ['out', 'text'] },
+      ],
+    },
+  };
+}
 
 const codeReviewFirst =
   '---\nname: code-review\ndescription: 审查代码变更\n---\n\n审查变更并给出结论。\nFIRST_VERSION_MARKER\n';
@@ -176,6 +234,7 @@ try {
   await page.getByText('技能已创建。').waitFor();
   await skillDetail.locator('h2').filter({ hasText: 'code-review' }).waitFor();
   assert.match(await skillDetail.innerText(), /同名来源/);
+  await skillList.getByText(/同名来源 1/).first().waitFor({ timeout: 10000 });
   assert.match(await skillList.innerText(), /同名来源 1/);
 
   // 同名来源可切换查看。
@@ -328,6 +387,8 @@ try {
   await mcp.getByRole('heading', { name: '编辑服务 mock', exact: true }).waitFor();
   await mockRow.filter({ hasText: '已停用' }).waitFor();
   await mcp.getByText('测试结果：成功').waitFor();
+  // MCP 配置详情不再显示配置版本编号。
+  assert.doesNotMatch(await mcp.innerText(), /配置版本/);
   assert.equal(service.capabilities.mcpConfig('mock')?.enabled, false);
 
   // 启用需要确认，并展示已知影响范围。
@@ -396,6 +457,12 @@ try {
   await capabilitySection.getByRole('button', { name: '添加 MCP 绑定', exact: true }).click();
   const mcpRow = capabilitySection.locator('.agent-row').filter({ hasText: 'MCP 绑定 1' });
   await mcpRow.waitFor();
+  // 角色编辑器异步读取工程 MCP 绑定与服务工具目录；等绑定与目录到位后再断言。
+  await capabilitySection
+    .locator('.agent-row')
+    .filter({ hasText: 'MCP 绑定 1' })
+    .filter({ hasText: '目录 2 项' })
+    .waitFor({ timeout: 15000 });
   assert.match(await mcpRow.innerText(), /已选 0 项 \/ 目录 2 项/);
   assert.match(await mcpRow.innerText(), /禁止项：/);
   assert.match(await mcpRow.innerText(), /echo（未授权）/);
@@ -485,6 +552,11 @@ try {
     'section[aria-labelledby="agent-editor-capabilities"]',
   );
   const editMcpRow = editCapabilities.locator('.agent-row').filter({ hasText: 'MCP 绑定 1' });
+  await editCapabilities
+    .locator('.agent-row')
+    .filter({ hasText: 'MCP 绑定 1' })
+    .filter({ hasText: '已授权：每次询问' })
+    .waitFor({ timeout: 15000 });
   assert.match(await editMcpRow.innerText(), /已授权：每次询问/);
   assert.match(await editMcpRow.innerText(), /禁止项：write_note（未授权）/);
   assert.doesNotMatch(await editMcpRow.innerText(), /echo（未授权）/);
@@ -597,20 +669,31 @@ try {
     .check();
   await runDialog.getByRole('button', { name: '启动运行', exact: true }).click();
   await runDialog.waitFor({ state: 'detached' });
-  await page.waitForURL(/#project\/[^/]+\/run\/[^/]+/);
-  await page.locator('.run-view').waitFor();
+  // 运行留在当前工作流画布中，不进入独立运行页；等待中显示“终止”与待办角标。
+  assert.match(page.url(), /#project\/[^/]+\/workflow\/cap-flow$/);
+  await page.locator('.studio-canvas-run').waitFor();
+  assert.equal(await page.locator('.run-view').count(), 0);
+  assert.equal(await page.getByRole('button', { name: '终止', exact: true }).count(), 1);
+  assert.equal(await page.getByText('最近运行', { exact: true }).count(), 0);
+  await page.locator('.studio-run-mode').filter({ hasText: '等待中' }).waitFor();
 
-  // 等待审批：审批前业务调用计数为 0。
-  const pendingChip = page
-    .locator('.run-pending .run-pending-chip')
-    .filter({ hasText: /允许执行 mcp__mock__echo/ });
-  await pendingChip.waitFor({ timeout: 25000 });
+  // 等待审批：待办在底部“待处理”，审批前业务调用计数为 0。
+  await bottomTab('待处理').click();
+  const pendingChip = pendingRow(/允许执行 mcp__mock__echo/);
+  await pendingChip.first().waitFor({ timeout: 25000 });
+  await page
+    .locator('.studio-tab')
+    .filter({ hasText: '能力验收流程' })
+    .locator('.studio-tab-pending')
+    .filter({ hasText: '1' })
+    .first()
+    .waitFor();
   assert.deepEqual(counterLines(), [], '审批前不应发送 MCP 业务调用');
   assert.equal(fixture.requests.length, 3);
 
-  // 运行视图能力区：实例、来源、固定摘要、加载方式、计数、步骤与阻塞原因。
-  await page.locator('.run-view .react-flow__node[data-id="worker"]').click();
-  const capability = page.locator('.run-inspector section[aria-label="能力"]');
+  // 侧卡“运行”能力区：实例、来源、内容摘要、加载方式、计数、步骤与阻塞原因。
+  await page.locator('.studio-canvas-run .react-flow__node[data-id="worker"]').click();
+  const capability = page.locator('.studio-card-body .run-inspector section[aria-label="能力"]');
   await capability.waitFor();
   const capabilityText = await capability.innerText();
   assert.match(capabilityText, /能力验收角色/);
@@ -619,7 +702,8 @@ try {
   assert.match(capabilityText, /MCP 已加载 1 \/ 已授权 1/);
   assert.match(capabilityText, /技能\s*code-review/);
   assert.match(capabilityText, /来源 project/);
-  assert.match(capabilityText, /固定版本/);
+  assert.match(capabilityText, /内容摘要 sha256:[0-9a-f]/);
+  assert.doesNotMatch(capabilityText, /固定版本/);
   assert.match(capabilityText, /加载方式 自动调用（按需加载）/);
   assert.match(capabilityText, /加载方式 仅用户显式选择/);
   assert.match(capabilityText, /当前阻塞原因：.*等待用户处理：允许执行 mcp__mock__echo/);
@@ -635,22 +719,25 @@ try {
     await sleep(100);
   assert.ok(runStreamAttempts >= 2, '断开后应重新建立运行事件流');
   assert.ok(snapshotGets > snapshotsBefore, 'SSE 重连后应重新拉取运行快照');
-  await page.locator('.run-head .run-state.is-online').waitFor({ timeout: 25000 });
-  await pendingChip.waitFor();
+  await bottomTab('待处理').click();
+  await pendingChip.first().waitFor({ timeout: 25000 });
   assert.equal(
-    await page.locator('.run-pending .run-pending-chip').filter({ hasText: /允许执行 mcp__mock__echo/ }).count(),
+    await pendingChip.count(),
     1,
     '重连后待办不应重复',
   );
   await page.unroute(/\/api\/v1\/runs\/[^/]+\/events/);
 
-  // 浏览器完成审批：批准后业务调用只发生一次。
-  await pendingChip.click();
-  const todo = page.locator('.todo').filter({ hasText: '允许执行 mcp__mock__echo？' });
-  await todo.waitFor();
-  await todo.getByRole('radio', { name: '允许', exact: true }).check();
-  await todo.getByRole('button', { name: '提交回答', exact: true }).click();
-  await page.locator('.run-head .run-state.is-completed').waitFor({ timeout: 30000 });
+  // 浏览器完成审批：点击待办打开审批控件，显式允许后业务调用只发生一次。
+  await pendingChip.first().click();
+  const approvalDialog = page.locator('dialog.pending-interaction');
+  await approvalDialog.waitFor();
+  await approvalDialog.getByText('允许执行 mcp__mock__echo？').first().waitFor();
+  await approvalDialog.getByRole('radio', { name: '允许', exact: true }).check();
+  await approvalDialog.getByRole('button', { name: '提交回答', exact: true }).click();
+  await approvalDialog.waitFor({ state: 'detached' });
+  // 运行结束后工具栏恢复编辑操作。
+  await page.locator('.studio-actions .studio-run-btn').waitFor({ timeout: 30000 });
   for (let i = 0; i < 80 && counterLines().length === 0; i++) await sleep(100);
   assert.deepEqual(counterLines(), ['echo'], '批准后业务调用应恰好发生一次');
   assert.equal(fixture.requests.length, 4);
@@ -671,15 +758,15 @@ try {
   assert.match(secondRequest, /EXTERNAL_CONFLICT_MARKER/);
   assert.match(JSON.stringify(fixture.requests[3]!.messages), /approved/);
 
-  // 完成后能力区：已加载计数、操作固定摘要与加载步骤。
-  await page.getByRole('tab', { name: '执行画布', exact: true }).click();
-  await page.locator('.run-view .react-flow__node[data-id="worker"]').click();
+  // 完成后能力区：在编辑画布选择 worker，侧卡“运行”查看上一轮已加载计数、操作摘要与步骤。
+  await page.locator('.studio-tab-pane:visible .react-flow__node[data-id="worker"]').click();
+  await cardTab('运行').click();
   await capability.waitFor();
   const doneCapability = await capability.innerText();
   assert.match(doneCapability, /MCP 已加载 1 \/ 已授权 1/);
   assert.match(doneCapability, /操作 confirmed · 工具 mcp__mock__echo/);
   assert.match(doneCapability, /目标摘要/);
-  assert.match(doneCapability, /固定工具摘要/);
+  assert.match(doneCapability, /工具摘要 sha256:[0-9a-f]/);
   assert.match(doneCapability, /MCP 调用完成 mcp__mock__echo/);
   assert.match(doneCapability, /当前阻塞原因：无/);
 
@@ -746,9 +833,11 @@ try {
   await skillList.locator('.lib-skill-row').filter({ hasText: 'code-review' }).waitFor();
   await skillList.locator('.lib-skill-row').filter({ hasText: 'code-review' }).click();
   const references = page.locator('section[aria-label="技能引用"]');
-  await references.getByText(/角色 能力验收角色 v1/).waitFor();
+  await references.getByText(/角色 能力验收角色（工程专属）/).waitFor();
   await references.getByText(/工作流 cap-flow · 节点 worker/).waitFor();
-  assert.match(await references.innerText(), /当前工程引用：角色版本 1 · 工作流节点 1/);
+  assert.match(await references.innerText(), /当前工程引用：角色 1 · 工作流节点 1/);
+  // 引用按角色与节点位置统计，不再出现角色版本号。
+  assert.doesNotMatch(await references.innerText(), /角色版本|roleVersions/);
   const roleLink = references.getByRole('link', { name: '打开角色库', exact: true });
   const workflowLink = references.getByRole('link', { name: '打开工作流', exact: true });
   assert.match(await roleLink.getAttribute('href') ?? '', /\/agents$/);
@@ -759,8 +848,8 @@ try {
   const deletePanel = page.locator('section[aria-label="删除技能确认"]');
   await deletePanel.waitFor();
   const deleteText = await deletePanel.innerText();
-  assert.match(deleteText, /受影响角色 能力验收角色 v1/);
-  assert.match(deleteText, /受影响工作流 cap-flow · 节点 worker/);
+  assert.match(deleteText, /受影响角色 能力验收角色（工程专属）/);
+  assert.match(deleteText, /受影响节点 工作流 cap-flow · 节点 worker/);
   assert.match(deleteText, /仍有引用/);
   assert.equal(await deletePanel.getByRole('button', { name: '确认删除', exact: true }).isDisabled(), true);
   await deletePanel.getByRole('button', { name: '取消', exact: true }).click();
@@ -771,7 +860,7 @@ try {
   await disableSkillPanel.waitFor();
   const disableSkillText = await disableSkillPanel.innerText();
   assert.match(disableSkillText, /已经发给模型的内容无法收回/);
-  assert.match(disableSkillText, /受影响角色 能力验收角色 v1/);
+  assert.match(disableSkillText, /受影响角色 能力验收角色（工程专属）/);
   assert.match(disableSkillText, /活动运行 0/);
   await disableSkillPanel.getByRole('button', { name: '确认禁用', exact: true }).click();
   await page.getByText(/已禁用该技能/).waitFor();
@@ -929,9 +1018,202 @@ try {
   await preserveRow.waitFor({ state: 'detached' });
   assert.equal(service.capabilities.mcpConfig('preserve'), undefined);
 
+  // -------------------------------------------------------------------------
+  // 问题卡：分页、必答定位、草稿关闭/从待处理重开、多工作流队列与按工作流终止
+  // -------------------------------------------------------------------------
+  service.projects.createWorkflow(projectId, {
+    id: 'qa-a',
+    value: askWorkflow('问答流程甲', '文档放在哪里？', '第二轮问题？') as never,
+  });
+  service.projects.createWorkflow(projectId, {
+    id: 'qa-b',
+    value: askWorkflow('问答流程乙', '后台问题一？', '后台问题二？') as never,
+  });
+  await page.goto(url + '/#project/' + encodeURIComponent(projectId) + '/workflow/qa-a');
+  await page.reload();
+  await page.locator('.studio-shell').waitFor();
+  await page.locator('.studio-tab').filter({ hasText: '问答流程甲' }).waitFor();
+
+  const startRunNow = async () => {
+    await page.locator('.studio-actions .studio-run-btn').click();
+    const dialog = page.getByRole('dialog', { name: '运行工作流' });
+    await dialog.waitFor();
+    await dialog.getByRole('button', { name: '启动运行', exact: true }).click();
+    await dialog.waitFor({ state: 'detached' });
+  };
+  const card = page.locator('.question-card');
+  const runOf = (workflowId: string) =>
+    service.projects.runs(projectId).find((row) => row.workflowId === workflowId);
+  const statusOf = (workflowId: string) => {
+    const run = runOf(workflowId);
+    return run ? service.snapshot(run.id).status : undefined;
+  };
+  const waitStatus = async (workflowId: string, statuses: string[], label: string) => {
+    for (let i = 0; i < 150; i++) {
+      if (statuses.includes(statusOf(workflowId) ?? '')) return;
+      await sleep(100);
+    }
+    throw Error('等待运行状态超时：' + label + ' / ' + statusOf(workflowId));
+  };
+  const tabBadge = (name: string) =>
+    page.locator('.studio-tab').filter({ hasText: name }).locator('.studio-tab-pending');
+
+  await startRunNow();
+  await card.waitFor({ timeout: 20000 });
+  assert.equal(await card.locator('.question-card-count').innerText(), '1/3');
+  assert.match(await card.innerText(), /文档放在哪里？/);
+  assert.equal(await page.getByRole('button', { name: '终止', exact: true }).count(), 1);
+  await card.getByLabel('文档放在哪里？').fill('docs/');
+  await card.getByRole('button', { name: '下一步', exact: true }).click();
+  assert.equal(await card.locator('.question-card-count').innerText(), '2/3');
+  await card.getByRole('button', { name: '下一步', exact: true }).click();
+  assert.equal(await card.locator('.question-card-count').innerText(), '3/3');
+  // 必答项缺项时定位到首个缺项，不提交半份回答。
+  await card.getByRole('button', { name: '提交', exact: true }).click();
+  await card.locator('.question-card-error').waitFor();
+  assert.match(await card.locator('.question-card-error').innerText(), /请先完成第 2 题：冲突如何处理？/);
+  assert.equal(await card.locator('.question-card-count').innerText(), '2/3');
+  await card.locator('.question-card-option').filter({ hasText: '跳过' }).locator('input').check();
+  await card.getByRole('button', { name: '下一步', exact: true }).click();
+  await card.locator('.question-card-option').filter({ hasText: '邮件' }).locator('input').check();
+  await card.getByRole('button', { name: '提交', exact: true }).click();
+  // 第一组回答后同一次运行继续显示第二组队首问题。
+  await card.getByText(/第二轮问题？/).waitFor({ timeout: 20000 });
+  assert.equal(await card.locator('.question-card-count').innerText(), '1/1');
+  await card.getByLabel('第二轮问题？').fill('草稿内容');
+  await sleep(900);
+  // 关闭只保存草稿，不产生回答；通过“待处理”重开并恢复草稿。
+  await card.getByRole('button', { name: '关闭问题卡（保留草稿）' }).click();
+  await card.waitFor({ state: 'detached' });
+  await bottomTab('待处理').click();
+  const pendingA = page.locator('.studio-bottom-body .studio-run-row').filter({ hasText: '问答流程甲' });
+  await pendingA.first().waitFor();
+  await pendingA.first().click();
+  await card.waitFor();
+  assert.equal(await card.getByLabel('第二轮问题？').inputValue(), '草稿内容');
+
+  // 后台工作流提问只更新角标与待处理计数，不抢当前工作流的问题卡。
+  await page.locator('.studio-workflow-link').filter({ hasText: '问答流程乙' }).click();
+  await page.locator('.studio-tab').filter({ hasText: '问答流程乙' }).waitFor();
+  await startRunNow();
+  await card.getByText(/后台问题一？/).waitFor({ timeout: 20000 });
+  await tabBadge('问答流程甲').waitFor();
+  assert.equal(await tabBadge('问答流程甲').getAttribute('aria-label'), '1 项待处理');
+  await page.waitForFunction(() => {
+    const tab = [...document.querySelectorAll('.studio-bottom-tabs [role="tab"]')].find((el) =>
+      el.textContent?.includes('待处理'),
+    );
+    return tab?.querySelector('.studio-count')?.textContent === '2';
+  });
+  await bottomTab('待处理').click();
+  await page.locator('.studio-bottom-body .studio-run-row').filter({ hasText: '问答流程乙' }).waitFor();
+  assert.equal(await page.locator('.studio-bottom-body .studio-run-row').count(), 2);
+  const pendingText = await page.locator('.studio-bottom-body').innerText();
+  assert.match(pendingText, /问答流程甲/);
+  assert.match(pendingText, /问答流程乙/);
+
+  // 切回甲：显示甲自己的队首与草稿，不消费乙的问题。
+  await page.locator('.studio-tab-main').filter({ hasText: '问答流程甲' }).click();
+  await card.waitFor();
+  await card.getByText(/第二轮问题？/).waitFor();
+  assert.equal(await card.getByLabel('第二轮问题？').inputValue(), '草稿内容');
+  await waitStatus('qa-a', ['waiting'], '问答流程甲等待');
+  // 终止只作用于当前工作流；乙继续等待并保留待办。
+  await page.getByRole('button', { name: '终止', exact: true }).click();
+  await waitStatus('qa-a', ['cancelled'], '终止问答流程甲');
+  await page.locator('.studio-actions .studio-run-btn').waitFor({ timeout: 20000 });
+  assert.equal(statusOf('qa-b'), 'waiting');
+  await page.locator('.studio-tab').filter({ hasText: '问答流程乙' }).locator('.studio-tab-pending').waitFor();
+
+  // 关闭工作流标签不等于终止运行；从侧栏重开仍连接原运行与问题。
+  await page.locator('.studio-tab-main').filter({ hasText: '问答流程乙' }).click();
+  await card.getByText(/后台问题一？/).waitFor();
+  await page.locator('.studio-tab').filter({ hasText: '问答流程乙' }).locator('.studio-tab-close').click();
+  await page.locator('.studio-tab').filter({ hasText: '问答流程乙' }).waitFor({ state: 'detached' });
+  assert.equal(statusOf('qa-b'), 'waiting');
+  await page
+    .locator('.studio-workflow-row')
+    .filter({ hasText: '问答流程乙' })
+    .locator('.studio-tab-pending')
+    .waitFor();
+  await page.locator('.studio-workflow-link').filter({ hasText: '问答流程乙' }).click();
+  await page.locator('.studio-tab').filter({ hasText: '问答流程乙' }).waitFor();
+  await card.waitFor();
+  await card.getByText(/后台问题一？/).waitFor();
+  await page.getByRole('button', { name: '终止', exact: true }).click();
+  await waitStatus('qa-b', ['cancelled'], '终止问答流程乙');
+  await page.locator('.studio-actions .studio-run-btn').waitFor({ timeout: 20000 });
+
+  // -------------------------------------------------------------------------
+  // 系统暂停：必需技能被禁用后运行暂停，保留问题卡与“问题”原因，仍可终止
+  // -------------------------------------------------------------------------
+  service.projects.createAgent(projectId, {
+    id: 'pause-viewer',
+    value: {
+      name: '暂停验收角色',
+      systemPrompt: '加载必需技能并等待用户回答。',
+      tools: ['ask_user'],
+      skills: [{ id: 'code-review', source: 'project', mode: 'auto', required: true }],
+    },
+  } as never);
+  service.projects.createWorkflow(projectId, {
+    id: 'pause-flow',
+    value: {
+      name: '暂停验收流程',
+      graph: {
+        nodes: [
+          { id: 'start', type: 'start', config: { outputs: { task: 'String' } } },
+          { id: 'worker', type: 'agent', config: { template: 'pause-viewer' } },
+          { id: 'end', type: 'end', config: { inputs: { text: 'String' } } },
+        ],
+        edges: [
+          { kind: 'data', from: ['start', 'task'], to: ['worker', 'task'] },
+          { kind: 'data', from: ['worker', 'text'], to: ['end', 'text'] },
+        ],
+      },
+    } as never,
+  });
+  await page.goto(url + '/#project/' + encodeURIComponent(projectId) + '/workflow/pause-flow');
+  await page.reload();
+  await page.locator('.studio-shell').waitFor();
+  await page.locator('.studio-tab').filter({ hasText: '暂停验收流程' }).waitFor();
+  await page.locator('.studio-actions .studio-run-btn').click();
+  const pauseDialog = page.getByRole('dialog', { name: '运行工作流' });
+  await pauseDialog.waitFor();
+  await pauseDialog.locator('textarea').first().fill('执行暂停验收');
+  await pauseDialog.getByRole('button', { name: '启动运行', exact: true }).click();
+  await pauseDialog.waitFor({ state: 'detached' });
+  await card.getByText(/暂停期间的待办/).waitFor({ timeout: 25000 });
+  await page.locator('.studio-run-mode').filter({ hasText: '等待中' }).waitFor();
+  await waitStatus('pause-flow', ['waiting'], '暂停场景等待');
+  const wsNow = service.library.current('workspaces', projectId);
+  service.library.publish(
+    'workspaces',
+    {
+      ...wsNow.value,
+      disabledSkills: [
+        ...((wsNow.value as { disabledSkills?: { source: string; id: string }[] }).disabledSkills ?? []),
+        { source: 'project', id: 'code-review' },
+      ],
+    } as never,
+    wsNow.id,
+    wsNow.version,
+  );
+  await waitStatus('pause-flow', ['paused'], '禁用必需技能触发系统暂停');
+  await page.locator('.studio-run-mode').filter({ hasText: '已暂停' }).waitFor({ timeout: 20000 });
+  assert.equal(await page.getByRole('button', { name: '终止', exact: true }).count(), 1);
+  assert.equal(await card.count(), 1, '系统暂停期间保留问题卡与待办');
+  await bottomTab('问题').click();
+  await page.locator('.studio-bottom-body').getByText(/运行已暂停：.*SKILL_DISABLED/).waitFor();
+  // 暂停中仍可终止；终止后回到编辑状态且不再显示问题卡。
+  await page.getByRole('button', { name: '终止', exact: true }).click();
+  await waitStatus('pause-flow', ['cancelled'], '暂停中终止');
+  await page.locator('.studio-actions .studio-run-btn').waitFor({ timeout: 20000 });
+  assert.equal(await card.count(), 0);
+
   assert.deepEqual(errors, []);
   console.log(
-    '能力库 W01–W03 浏览器验收通过：技能创建/编辑/冲突/导入/引用、MCP 探测/启停/授权/审批、预览与运行能力区、SSE 重连与影响范围',
+    '能力库 W01–W03 浏览器验收通过：技能创建/编辑/冲突/导入/引用、MCP 探测/启停/授权/审批、预览与运行能力区、SSE 重连与影响范围、问题卡与系统暂停',
   );
 } finally {
   await context.close().catch(() => undefined);
