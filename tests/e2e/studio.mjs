@@ -308,8 +308,8 @@ try {
     await toast.waitFor();
     assert.deepEqual(await canvas.boundingBox(), beforeSave);
     const toastBox = await toast.boundingBox();
-    assert.ok(toastBox && toastBox.y >= beforeSave.y);
-    assert.ok(Math.abs(toastBox.x + toastBox.width / 2 - beforeSave.x - beforeSave.width / 2) < 1);
+    assert.ok(toastBox && toastBox.y >= 0 && toastBox.y <= 16);
+    assert.ok(Math.abs(toastBox.x + toastBox.width / 2 - page.viewportSize().width / 2) < 1);
     await toast.waitFor({ state: 'detached', timeout: 5000 });
     assert.deepEqual(await canvas.boundingBox(), beforeSave);
   };

@@ -23,9 +23,11 @@
   container-type: inline-size;
 }
 .canvas-success-toast {
-  position: absolute;
-  align-self: center;
-  margin-top: 64px;
+  position: fixed;
+  top: 12px;
+  inset-inline: 0;
+  width: fit-content;
+  margin-inline: auto;
   z-index: 10;
   display: flex;
   align-items: center;
