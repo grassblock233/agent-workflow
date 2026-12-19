@@ -30,13 +30,13 @@ export type ProjectManifest = {
   source?: string;
 };
 
-export type ResourceVersion<T> = { version: number; createdAt: string; note?: string; value: T };
 export type ProjectResourceFile<T> = {
   format: typeof RESOURCE_FORMAT;
   kind: ResourceKind;
   id: string;
   name: string;
-  versions: ResourceVersion<T>[];
+  version: number;
+  value: T;
 };
 
 export type ResourceKind = 'workflow' | 'agent' | 'module';
@@ -145,8 +145,8 @@ export function parseManifest(value: unknown): ProjectManifest | undefined {
   let template: ProjectTemplateRef | undefined;
   if (v.template && typeof v.template === 'object' && !Array.isArray(v.template)) {
     const t = v.template as Record<string, unknown>;
-    if (typeof t.id === 'string' && typeof t.name === 'string' && Number.isSafeInteger(t.version))
-      template = { id: t.id, name: t.name, version: t.version as number };
+    if (typeof t.id === 'string' && typeof t.name === 'string')
+      template = { id: t.id, name: t.name };
   }
   return {
     format: PROJECT_FORMAT,
@@ -216,25 +216,17 @@ export function parseResourceFile<T>(
   if (!value || typeof value !== 'object' || Array.isArray(value)) return;
   const v = value as Record<string, unknown>;
   if (v.format !== RESOURCE_FORMAT || v.kind !== kind) return;
-  if (typeof v.id !== 'string' || typeof v.name !== 'string' || !Array.isArray(v.versions)) return;
-  const versions = v.versions.flatMap((entry) => {
-    if (!entry || typeof entry !== 'object') return [];
-    const r = entry as Record<string, unknown>;
-    if (!Number.isSafeInteger(r.version) || (r.version as number) < 1 || typeof r.createdAt !== 'string')
-      return [];
-    if (!('value' in r)) return [];
-    return [
-      {
-        version: r.version as number,
-        createdAt: r.createdAt,
-        ...(typeof r.note === 'string' ? { note: r.note } : {}),
-        value: r.value as T,
-      },
-    ];
-  });
-  if (!versions.length) return;
-  versions.sort((a, b) => a.version - b.version);
-  return { format: RESOURCE_FORMAT, kind, id: v.id, name: v.name, versions };
+  if (typeof v.id !== 'string' || typeof v.name !== 'string') return;
+  if (!Number.isSafeInteger(v.version) || (v.version as number) < 1) return;
+  if (!('value' in v) || 'versions' in v) return;
+  return {
+    format: RESOURCE_FORMAT,
+    kind,
+    id: v.id,
+    name: v.name,
+    version: v.version as number,
+    value: v.value as T,
+  };
 }
 
 export function readResourceFile<T>(
@@ -266,20 +258,18 @@ export function listResourceFiles<T>(projectPath: string, kind: ResourceKind): P
   const out: ProjectResourceFile<T>[] = [];
   for (const name of names.sort()) {
     if (!name.endsWith('.json') || name.startsWith('.')) continue;
+    const id = name.slice(0, -5);
+    let parsed: ProjectResourceFile<T> | undefined;
     try {
-      const parsed = parseResourceFile<T>(JSON.parse(readFileSync(join(dir, name), 'utf8')), kind);
-      if (parsed && parsed.id === name.slice(0, -5)) out.push(parsed);
+      parsed = parseResourceFile<T>(JSON.parse(readFileSync(join(dir, name), 'utf8')), kind);
     } catch {
-      // Ignore unreadable resource files; callers can still access the rest of the project.
+      throw Error('RESOURCE_FORMAT_UNSUPPORTED ' + kind + '/' + id);
     }
+    if (!parsed || parsed.id !== id)
+      throw Error('RESOURCE_FORMAT_UNSUPPORTED ' + kind + '/' + id);
+    out.push(parsed);
   }
   return out;
-}
-
-export function latestVersion<T>(file: ProjectResourceFile<T>): ResourceVersion<T> {
-  const latest = file.versions.at(-1);
-  if (!latest) throw Error('RESOURCE_NOT_FOUND');
-  return latest;
 }
 
 export function writeResourceFile<T>(projectPath: string, file: ProjectResourceFile<T>) {

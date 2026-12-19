@@ -50,9 +50,9 @@ export class Database {
         .prepare("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'")
         .all();
       if (
-        (version !== 0 && version !== 1) ||
+        (version !== 0 && version !== 2) ||
         (version === 0 && tables.length) ||
-        (version === 1 && !tables.some((t) => t.name === 'metadata'))
+        (version === 2 && !tables.some((t) => t.name === 'metadata'))
       )
         throw Error('INCOMPATIBLE_DATABASE');
       if (filename !== ':memory:' && process.platform !== 'win32') chmodSync(filename, 0o600);
@@ -150,23 +150,20 @@ export class Database {
   }
   resource<T>(collection: string, id: string, version?: number): Versioned<T> | undefined {
     const row = this.sql
-      .prepare(
-        'SELECT version,body,deleted FROM resources WHERE collection=? AND id=? AND (? IS NULL OR version=?) ORDER BY version DESC LIMIT 1',
-      )
-      .get(collection, id, version ?? null, version ?? null);
-    if (row)
-      return {
-        id,
-        version: Number(row.version),
-        value: JSON.parse(String(row.body)),
-        deleted: !!row.deleted,
-      };
+      .prepare('SELECT version,body,deleted FROM resources WHERE collection=? AND id=?')
+      .get(collection, id);
+    if (!row) return;
+    if (version !== undefined && Number(row.version) !== version) return;
+    return {
+      id,
+      version: Number(row.version),
+      value: JSON.parse(String(row.body)),
+      deleted: !!row.deleted,
+    };
   }
   list<T>(collection: string): Versioned<T>[] {
     return this.sql
-      .prepare(
-        'SELECT id,version,body FROM resources r WHERE collection=? AND deleted=0 AND version=(SELECT MAX(version) FROM resources WHERE collection=r.collection AND id=r.id) ORDER BY id',
-      )
+      .prepare('SELECT id,version,body FROM resources WHERE collection=? AND deleted=0 ORDER BY id')
       .all(collection)
       .map((r) => ({
         id: String(r.id),
@@ -181,7 +178,9 @@ export class Database {
       if ((prior?.version ?? 0) !== expected || prior?.deleted)
         throw new Conflict('VERSION_CONFLICT', prior?.version ?? 0);
       this.sql
-        .prepare('INSERT INTO resources VALUES (?,?,?,?,?)')
+        .prepare(
+          'INSERT INTO resources(collection,id,version,deleted,body) VALUES (?,?,?,?,?) ON CONFLICT(collection,id) DO UPDATE SET version=excluded.version, deleted=excluded.deleted, body=excluded.body',
+        )
         .run(collection, id, expected + 1, Number(deleted), JSON.stringify(value));
       if (deleted) this.retire(collection + '/' + id);
       return { id, version: expected + 1, value, deleted };

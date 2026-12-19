@@ -3,14 +3,30 @@
   "id": "group-chat",
   "name": "群聊",
   "description": "由主持人组织多名角色按议题逐轮发言并汇总结论，支持预置议题与末轮用户裁决。",
-  "version": 2,
   "defaultWorkflow": "group-chat",
-  "prerequisites": ["model", "credential"],
-  "agents": [
-    { "id": "facilitator", "ref": "facilitator" },
-    { "id": "analyst", "ref": "analyst" },
-    { "id": "designer", "ref": "designer" }
+  "prerequisites": [
+    "model",
+    "credential"
   ],
-  "workflows": [{ "id": "group-chat", "ref": "group-chat" }],
+  "agents": [
+    {
+      "id": "facilitator",
+      "ref": "facilitator"
+    },
+    {
+      "id": "analyst",
+      "ref": "analyst"
+    },
+    {
+      "id": "designer",
+      "ref": "designer"
+    }
+  ],
+  "workflows": [
+    {
+      "id": "group-chat",
+      "ref": "group-chat"
+    }
+  ],
   "handoffs": []
 }

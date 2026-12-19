@@ -26,7 +26,6 @@ import {
   existingDirectory,
   existsPath,
   isDirectory,
-  latestVersion,
   listResourceFiles,
   listRunFiles,
   manifestFile,
@@ -142,7 +141,7 @@ test('parseManifest：补全缺省字段、默认时间并拒绝非法清单', (
   assert.equal(full.createdAt, '2026-01-02T03:04:05.000Z');
   assert.equal(full.updatedAt, '2026-01-02T03:04:05.000Z');
   assert.equal(full.defaultModelId, 'model-1');
-  assert.deepEqual(full.template, { id: 'blank', name: '空白', version: 2 });
+  assert.deepEqual(full.template, { id: 'blank', name: '空白' });
   assert.deepEqual(full.handoffs, [{ from: 'a', output: 'done', to: 'b', input: 'in' }]);
   assert.equal(full.source, '/some/path');
 
@@ -161,7 +160,7 @@ test('parseManifest：补全缺省字段、默认时间并拒绝非法清单', (
     id: 'p4',
     name: '过滤',
     defaultModelId: '',
-    template: { id: 'blank', name: '空白', version: 1.5 },
+    template: { id: 'blank', version: 1 },
     handoffs: 'not-array',
     source: 7,
   });
@@ -172,9 +171,9 @@ test('parseManifest：补全缺省字段、默认时间并拒绝非法清单', (
   assert.equal(filtered.source, undefined);
 
   for (const template of [
-    { id: 'blank', name: '空白', version: '1' },
     { id: 'blank', version: 1 },
-    { id: 7, name: '空白', version: 1 },
+    { id: 7, name: '空白' },
+    { id: 'blank', name: 7 },
     [],
     null,
   ])
@@ -190,6 +189,12 @@ test('parseManifest：补全缺省字段、默认时间并拒绝非法清单', (
     'manifest',
     [],
     {},
+    {
+      format: 'weave.project/1',
+      id: 'p',
+      name: 'n',
+      template: { id: 'blank', name: '空白', version: 1 },
+    },
     { format: 'weave.project/0', id: 'p', name: 'n' },
     { format: PROJECT_FORMAT, id: '  ', name: 'n' },
     { format: PROJECT_FORMAT, id: 'p', name: '' },
@@ -263,7 +268,7 @@ test('safeId 拒绝非法 ID，资源与运行路径按类型和安全 ID 定位
   assert.throws(() => runFile(project, 'a/b'), { message: 'INVALID_RESOURCE_ID' });
 });
 
-test('资源文件：版本解析排序、读写列举、损坏跳过与最新版本', (t) => {
+test('资源文件：当前定义解析、读写列举与旧格式/损坏内容拒绝', (t) => {
   const { dir } = setup(t);
   const project = dir('project');
 
@@ -273,18 +278,8 @@ test('资源文件：版本解析排序、读写列举、损坏跳过与最新�
       kind: 'workflow',
       id: 'flow',
       name: '流程',
-      versions: [
-        { version: 3, createdAt: 'c3', note: '第三版', value: { title: '三' } },
-        { version: 0, createdAt: 'c0', value: { title: '零' } },
-        { version: 1.5, createdAt: 'c1', value: { title: '小数' } },
-        { version: 2, createdAt: 'c2' },
-        { version: 2, value: { title: '缺时间' } },
-        { version: 2, createdAt: 7, value: { title: '时间非字符串' } },
-        { version: 1, createdAt: 'c1', value: { title: '一' } },
-        null,
-        'bad',
-        { version: 2, createdAt: 'c2', note: 5, value: { title: '二' } },
-      ],
+      version: 3,
+      value: { title: '三' },
     },
     'workflow',
   );
@@ -293,25 +288,58 @@ test('资源文件：版本解析排序、读写列举、损坏跳过与最新�
   assert.equal(parsed.kind, 'workflow');
   assert.equal(parsed.id, 'flow');
   assert.equal(parsed.name, '流程');
-  assert.deepEqual(
-    parsed.versions.map((version) => [version.version, version.createdAt, version.note, version.value]),
-    [
-      [1, 'c1', undefined, { title: '一' }],
-      [2, 'c2', undefined, { title: '二' }],
-      [3, 'c3', '第三版', { title: '三' }],
-    ],
-  );
+  assert.equal(parsed.version, 3);
+  assert.deepEqual(parsed.value, { title: '三' });
   assert.equal(parseResourceFile({ ...parsed, kind: 'agent' }, 'workflow'), undefined);
   assert.equal(parseResourceFile({ ...parsed, format: 'other' }, 'workflow'), undefined);
-  assert.equal(parseResourceFile({ ...parsed, versions: [] }, 'workflow'), undefined);
+  // Only a single current body with a positive safe-integer revision is accepted.
+  assert.equal(parseResourceFile({ ...parsed, version: 0 }, 'workflow'), undefined);
+  assert.equal(parseResourceFile({ ...parsed, version: 1.5 }, 'workflow'), undefined);
+  assert.equal(parseResourceFile({ ...parsed, version: '3' }, 'workflow'), undefined);
   assert.equal(
     parseResourceFile(
-      { format: RESOURCE_FORMAT, kind: 'workflow', id: 'x', name: 'x', versions: 'bad' },
+      { format: RESOURCE_FORMAT, kind: 'workflow', id: 'flow', name: '流程', value: {} },
       'workflow',
     ),
     undefined,
   );
-  for (const value of [undefined, null, 0, 'x', []])
+  assert.equal(
+    parseResourceFile(
+      { format: RESOURCE_FORMAT, kind: 'workflow', id: 'flow', name: '流程', version: 1 },
+      'workflow',
+    ),
+    undefined,
+  );
+  // Old multi-version bodies are never accepted, even with the current format marker.
+  assert.equal(
+    parseResourceFile(
+      {
+        format: RESOURCE_FORMAT,
+        kind: 'workflow',
+        id: 'flow',
+        name: '流程',
+        versions: [{ version: 3, createdAt: 'c3', value: { title: '三' } }],
+      },
+      'workflow',
+    ),
+    undefined,
+  );
+  assert.equal(
+    parseResourceFile(
+      {
+        format: RESOURCE_FORMAT,
+        kind: 'workflow',
+        id: 'flow',
+        name: '流程',
+        version: 1,
+        value: {},
+        versions: [{ version: 1, value: {} }],
+      },
+      'workflow',
+    ),
+    undefined,
+  );
+  for (const value of [undefined, null, 0, 'x', [], {}])
     assert.equal(parseResourceFile(value, 'workflow'), undefined);
 
   const flow: ProjectResourceFile<{ title: string }> = {
@@ -319,27 +347,58 @@ test('资源文件：版本解析排序、读写列举、损坏跳过与最新�
     kind: 'workflow',
     id: 'main',
     name: '主流程',
-    versions: [
-      { version: 1, createdAt: '2026-01-01T00:00:00.000Z', value: { title: '第一版' } },
-      { version: 2, createdAt: '2026-01-02T00:00:00.000Z', note: '第二版', value: { title: '第二版' } },
-    ],
+    version: 2,
+    value: { title: '第二版' },
   };
   writeResourceFile(project, flow);
   const flowFile = resourceFile(project, 'workflow', 'main');
   assert.equal(existsSync(flowFile), true);
   assert.equal(readFileSync(flowFile, 'utf8').endsWith('\n'), true);
   assert.deepEqual(readResourceFile(project, 'workflow', 'main'), flow);
-  assert.deepEqual(latestVersion(flow), flow.versions[1]);
-  assert.throws(() => latestVersion({ ...flow, versions: [] }), { message: 'RESOURCE_NOT_FOUND' });
 
   assert.equal(readResourceFile(project, 'workflow', 'missing'), undefined);
+  // Old-format files are reported as unsupported and left untouched.
+  const legacyFile = join(resourceDir(project, 'workflow'), 'legacy.json');
+  writeFileSync(
+    legacyFile,
+    JSON.stringify(
+      {
+        format: 'weave.resource/1',
+        kind: 'workflow',
+        id: 'legacy',
+        name: '旧格式',
+        versions: [{ version: 1, createdAt: '2026-01-01T00:00:00.000Z', value: { title: '旧' } }],
+      },
+      null,
+      2,
+    ),
+  );
+  const legacyBytes = readFileSync(legacyFile, 'utf8');
+  assert.equal(readResourceFile(project, 'workflow', 'legacy'), undefined);
+  assert.throws(
+    () => listResourceFiles(project, 'workflow'),
+    /RESOURCE_FORMAT_UNSUPPORTED workflow\/legacy/,
+  );
+  assert.equal(readFileSync(legacyFile, 'utf8'), legacyBytes);
+  rmSync(legacyFile);
+
   writeFileSync(resourceFile(project, 'workflow', 'broken'), '{not json');
   assert.equal(readResourceFile(project, 'workflow', 'broken'), undefined);
+  assert.throws(
+    () => listResourceFiles(project, 'workflow'),
+    /RESOURCE_FORMAT_UNSUPPORTED workflow\/broken/,
+  );
+  rmSync(resourceFile(project, 'workflow', 'broken'));
   writeFileSync(
     resourceFile(project, 'workflow', 'wrong-kind'),
     JSON.stringify({ ...flow, id: 'wrong-kind', kind: 'agent' }),
   );
   assert.equal(readResourceFile(project, 'workflow', 'wrong-kind'), undefined);
+  assert.throws(
+    () => listResourceFiles(project, 'workflow'),
+    /RESOURCE_FORMAT_UNSUPPORTED workflow\/wrong-kind/,
+  );
+  rmSync(resourceFile(project, 'workflow', 'wrong-kind'));
 
   const agentFile = (
     id: string,
@@ -349,9 +408,8 @@ test('资源文件：版本解析排序、读写列举、损坏跳过与最新�
     kind: 'agent',
     id,
     name,
-    versions: [
-      { version: 1, createdAt: '2026-01-01T00:00:00.000Z', value: { name, systemPrompt: '提示' } },
-    ],
+    version: 1,
+    value: { name, systemPrompt: '提示' },
   });
   writeResourceFile(project, agentFile('reviewer', '审查者'));
   writeResourceFile(project, agentFile('analyst', '分析者'));
@@ -360,7 +418,22 @@ test('资源文件：版本解析排序、读写列举、损坏跳过与最新�
   writeFileSync(join(agentsDir, 'mismatch.json'), JSON.stringify(agentFile('real', '错位')));
   writeFileSync(join(agentsDir, '.hidden.json'), JSON.stringify(agentFile('hidden', '隐藏')));
   writeFileSync(join(agentsDir, 'notes.txt'), 'x');
+  assert.throws(
+    () => listResourceFiles(project, 'agent'),
+    /RESOURCE_FORMAT_UNSUPPORTED agent\/broken/,
+  );
+  rmSync(join(agentsDir, 'broken.json'));
+  assert.throws(
+    () => listResourceFiles(project, 'agent'),
+    /RESOURCE_FORMAT_UNSUPPORTED agent\/mismatch/,
+  );
+  rmSync(join(agentsDir, 'mismatch.json'));
   mkdirSync(join(agentsDir, 'folder.json'));
+  assert.throws(
+    () => listResourceFiles(project, 'agent'),
+    /RESOURCE_FORMAT_UNSUPPORTED agent\/folder/,
+  );
+  rmSync(join(agentsDir, 'folder.json'), { recursive: true });
   assert.deepEqual(
     listResourceFiles(project, 'agent').map((resource) => resource.id),
     ['analyst', 'reviewer'],

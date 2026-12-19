@@ -1,5 +1,5 @@
 ---
-description: "用 SQLite 保存版本化资源、运行检查点、持久事件与命令回执。"
+description: "用 SQLite 保存当前资源正文、运行检查点、持久事件与命令回执。"
 kind: "package-reference"
 ---
 
@@ -7,7 +7,7 @@ kind: "package-reference"
 
 ## 概述
 
-`@weave/dao` 基于 `node:sqlite` 保存版本化资源、运行快照、恢复位置、顺序事件和幂等回执。[Core](../core/README.md) 负责将业务对象映射到这些记录，判断运行是否可以调度，并核对数据库之外的实际效果。
+`@weave/dao` 基于 `node:sqlite` 保存当前资源正文、运行快照、恢复位置、顺序事件和幂等回执。资源只保留每个身份的一份当前正文与内部并发版本，不保存历史正文；[Core](../core/README.md) 负责将业务对象映射到这些记录，判断运行是否可以调度，并核对数据库之外的实际效果。
 
 ## 目录
 
@@ -51,8 +51,8 @@ try {
 
 | 入口 | 用途 |
 | --- | --- |
-| `publish(collection, id, expected, value, deleted?)` | 首次发布传版本 0，后续发布校验当前版本。删除写入新版本的墓碑 |
-| `resource(collection, id, version?)`、`list(collection)` | 查询指定或最新版本，列表仅含最新未删除资源 |
+| `publish(collection, id, expected, value, deleted?)` | 首次发布传版本 0，后续发布校验当前版本；成功后替换当前正文并递增内部版本。删除写入同身份的墓碑 |
+| `resource(collection, id, version?)`、`list(collection)` | 查询当前正文，可带内部版本核对；版本不符返回空。列表仅含未删除资源 |
 | `hasRun(id)` | 只检查运行记录是否存在，无需解析快照 |
 | `save(write)`、`load(id)` | 保存完整运行快照与恢复位置，返回新版本和事件。读取时返回最新状态 |
 | `runs()`、`ready()` | 分别读取摘要和待调度位置。`ready()` 不领取任务 |
@@ -60,7 +60,7 @@ try {
 | `events(id, after, through, limit)` | 按序读取 `(after, through]`，默认最多 500 条 |
 | `remove(id, expected)` | 校验运行版本与终态，删除运行及其关联事件、待调度位置和索引 |
 
-运行版本约束并发写，事件序号用于补读。两者随 `save` 各增加 1。资源版本独立计数。资源已删除时，旧版仍能按版本检索，但不能沿用原 ID 再次发布。
+运行版本约束并发写，事件序号用于补读。两者随 `save` 各增加 1。资源版本独立计数且只服务当前正文的并发校验；删除后不能沿用原 ID 再次发布。
 
 ### 事务和通知
 
@@ -87,7 +87,7 @@ try {
 | 表 | 记录与约束 |
 | --- | --- |
 | `metadata` | 记录计算载荷摘要使用的随机盐值 |
-| `resources` | 以集合、资源 ID 和版本为联合主键，保存 JSON 正文与删除标记 |
+| `resources` | 以集合与资源 ID 为主键，保存当前 JSON 正文、内部版本与删除标记；同一身份只存在一行 |
 | `runs` | 每个运行保留一份当前状态、列表摘要、完整快照、版本和序号 |
 | `events` | 以运行和序号为主键，保存事件类型、时间与载荷 |
 | `ready` | 每次保存替换该运行的全部待推进位置，按运行和位置去重，带所属版本 |
@@ -178,7 +178,7 @@ sequenceDiagram
 
 ### 存储检查
 
-空数据库首次使用时应用迁移并设置 `user_version = 1`。其他版本、已有用户表的版本 0 或缺少 `metadata` 的版本 1 会报 `INCOMPATIBLE_DATABASE`。保留原文件，核对路径与版本。完整备份前应停止写入进程，避免只复制仍有 WAL 写入的主文件。SQLite 的 WAL 检查点和应用恢复位置相互独立。
+空数据库首次使用时应用迁移并设置 `user_version = 2`。其他版本、已有用户表的版本 0 或缺少 `metadata` 的版本 2 会报 `INCOMPATIBLE_DATABASE`；旧版本数据库不被自动迁移，保留原文件并核对路径。完整备份前应停止写入进程，避免只复制仍有 WAL 写入的主文件。SQLite 的 WAL 检查点和应用恢复位置相互独立。
 
 [实现](src/index.ts)和[双连接测试](tests/database.test.ts)覆盖幂等重送、重开、版本冲突、保存点和退役回执。[服务恢复测试](../../tests/integration/service.test.ts)覆盖回答丢通知、文件写入中断、撤权与补证。
 

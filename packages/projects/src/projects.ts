@@ -34,11 +34,6 @@ import type {
   RecentProject,
   Resource,
   Summary,
-  TemplateUpgradeChange,
-  TemplateUpgradeOptions,
-  TemplateUpgradePreview,
-  TemplateUpgradeResult,
-  TemplateUpgradeSummary,
   Workflow,
   Workspace,
 } from '@weave/contracts';
@@ -53,7 +48,6 @@ import {
   ensureWritable,
   existingDirectory,
   existsPath,
-  latestVersion,
   listResourceFiles,
   listRunFiles as listRunFilesAt,
   manifestFile,
@@ -75,7 +69,6 @@ import {
   type ProjectRunFile,
   type ResourceKind,
 } from './project-files';
-import { planTemplateUpgrade, type TemplateUpgradePlan } from './template-upgrade';
 
 /** The DAO operations Project files and workspace rows actually use. */
 export type ProjectDatabase = Pick<Database, 'resource' | 'list' | 'publish' | 'runs'>;
@@ -163,20 +156,14 @@ function portableAgent(value: AgentDefinition): AgentDefinition {
   return out as unknown as AgentDefinition;
 }
 
-function rewriteAgentReferences(
-  graph: Graph | undefined,
-  from: string,
-  to: string,
-  projectVersion?: number,
-) {
+function rewriteAgentReferences(graph: Graph | undefined, from: string, to: string) {
   if (!Array.isArray(graph?.nodes)) return;
   for (const node of graph.nodes) {
     if (node?.type === 'subgraph' && node.config?.graph)
-      rewriteAgentReferences(node.config.graph as Graph, from, to, projectVersion);
+      rewriteAgentReferences(node.config.graph as Graph, from, to);
     if (node?.type !== 'agent' || node.config?.template !== from) continue;
     const config: Record<string, unknown> = { ...node.config, template: to };
-    if (projectVersion !== undefined) config.version = projectVersion;
-    else delete config.version;
+    delete config.version;
     node.config = config;
   }
 }
@@ -514,19 +501,11 @@ export class Projects {
   }
 
   private resources<T>(path: string, kind: ResourceKind): Resource<T>[] {
-    return listResourceFiles<T>(path, kind).map((file) => {
-      const latest = latestVersion(file);
-      return { id: file.id, version: latest.version, value: latest.value };
-    });
-  }
-  private resourceHistory<T>(path: string, kind: ResourceKind): Resource<T>[] {
-    return listResourceFiles<T>(path, kind).flatMap((file) =>
-      file.versions.map((entry) => ({
-        id: file.id,
-        version: entry.version,
-        value: entry.value,
-      })),
-    );
+    return listResourceFiles<T>(path, kind).map((file) => ({
+      id: file.id,
+      version: file.version,
+      value: file.value,
+    }));
   }
 
   info(projectId: string): ProjectInfo {
@@ -544,7 +523,6 @@ export class Projects {
       workflows: this.resources<Workflow>(path, 'workflow'),
       agents: this.resources<AgentDefinition>(path, 'agent'),
       modules: this.resources<ProjectModule>(path, 'module'),
-      moduleHistory: this.resourceHistory<ProjectModule>(path, 'module'),
       runs: this.runsAt(projectId, path),
       missing: this.missing(manifest, path),
       workspaceVersion: workspace.version,
@@ -592,9 +570,7 @@ export class Projects {
       createdAt: now,
       updatedAt: now,
       ...(defaultModelId ? { defaultModelId } : {}),
-      ...(template
-        ? { template: { id: template.id, name: template.name, version: template.version } }
-        : {}),
+      ...(template ? { template: { id: template.id, name: template.name } } : {}),
       handoffs: template ? structuredClone(template.handoffs) : [],
     };
     const temp = join(path, '.weave.tmp-' + randomUUID());
@@ -661,8 +637,8 @@ export class Projects {
     kind: 'workflow' | 'agent',
     id: string,
     value: unknown,
-    now: string,
-    templateName: string,
+    _now: string,
+    _templateName: string,
   ) {
     const resourceId = safeId(id);
     const raw = value as { name?: unknown } | null;
@@ -672,14 +648,8 @@ export class Projects {
       kind,
       id: resourceId,
       name,
-      versions: [
-        {
-          version: 1,
-          createdAt: now,
-          note: '来自模板 ' + templateName,
-          value: structuredClone(value),
-        },
-      ],
+      version: 1,
+      value: structuredClone(value),
     };
     atomicWrite(
       join(weave, resourceCollection(kind), resourceId + '.json'),
@@ -884,275 +854,6 @@ export class Projects {
   }
 
   // ---------------------------------------------------------------------------
-  // Project template upgrades
-  // ---------------------------------------------------------------------------
-
-  private upgradeResources(path: string) {
-    return {
-      agents: listResourceFiles<AgentDefinition>(path, 'agent').map((file) => {
-        const latest = latestVersion(file);
-        return { kind: 'agent' as const, id: file.id, version: latest.version, value: latest.value };
-      }),
-      workflows: listResourceFiles<Workflow>(path, 'workflow').map((file) => {
-        const latest = latestVersion(file);
-        return {
-          kind: 'workflow' as const,
-          id: file.id,
-          version: latest.version,
-          value: latest.value,
-        };
-      }),
-    };
-  }
-
-  /**
-   * 读取清单、当前模板与旧模板快照，按同名资源做三路比较。预览与应用共用同一结果，应用时
-   * 在写锁内重新计算，避免把并发保存的字段当成旧模板内容覆盖。
-   */
-  private templateUpgradeAt(path: string, manifest: ProjectManifest): {
-    preview: TemplateUpgradePreview;
-    template?: ProjectTemplate;
-    plan?: TemplateUpgradePlan;
-  } {
-    const emptySummary = (): TemplateUpgradeSummary => ({
-      upgradeable: 0,
-      custom: 0,
-      current: 0,
-      fields: 0,
-    });
-    const ref = manifest.template;
-    if (!ref) {
-      return {
-        preview: {
-          projectId: manifest.id,
-          outdated: false,
-          state: 'no-template',
-          legacyAvailable: false,
-          canApply: false,
-          resources: [],
-          skipped: [],
-          summary: emptySummary(),
-          reason: 'NO_TEMPLATE',
-          message: '工程未使用模板，无法进行模板升级。',
-        },
-      };
-    }
-    const template = this.templates.get(ref.id);
-    if (!template) {
-      return {
-        preview: {
-          projectId: manifest.id,
-          templateId: ref.id,
-          fromVersion: ref.version,
-          outdated: false,
-          state: 'template-missing',
-          legacyAvailable: false,
-          canApply: false,
-          resources: [],
-          skipped: [],
-          summary: emptySummary(),
-          reason: 'TEMPLATE_NOT_FOUND',
-          message: `找不到模板 ${ref.id}（v${ref.version}），模板可能已被移除或改名。`,
-        },
-      };
-    }
-    const legacy = this.templates.legacy(ref.id, ref.version);
-    const toVersion = template.version;
-    const outdated = ref.version < toVersion;
-    const base: TemplateUpgradePreview = {
-      projectId: manifest.id,
-      templateId: ref.id,
-      templateName: template.name,
-      fromVersion: ref.version,
-      toVersion,
-      outdated,
-      state: 'current',
-      legacyAvailable: !!legacy,
-      canApply: false,
-      resources: [],
-      skipped: [],
-      summary: emptySummary(),
-    };
-    if (ref.version > toVersion) {
-      return {
-        preview: {
-          ...base,
-          state: 'unavailable',
-          reason: 'TEMPLATE_VERSION_AHEAD',
-          message: `工程模板版本 v${ref.version} 高于当前可用模板 v${toVersion}，无法升级。`,
-        },
-        template,
-      };
-    }
-    const inputs = this.upgradeResources(path);
-    const plan = planTemplateUpgrade({
-      template,
-      ...(legacy ? { legacy } : {}),
-      projectAgents: inputs.agents,
-      projectWorkflows: inputs.workflows,
-    });
-    if (!outdated && plan.summary.upgradeable === 0) {
-      return {
-        preview: {
-          ...base,
-          message: `工程模板已是最新版本（v${toVersion}）。`,
-        },
-        template,
-        plan,
-      };
-    }
-    const legacyAvailable = legacy !== undefined;
-    // 旧快照缺失时，与当前模板不同的字段只能按自定义保留；仅当全部内容已等于当前模板时，
-    // 才允许只更新版本记录。这样无法确认来源的字段不会被当作旧模板覆盖。
-    const differing = plan.resources.some((resource) => resource.fields.length > 0);
-    const canApply = legacyAvailable || !differing;
-    return {
-      preview: {
-        ...base,
-        state: canApply ? 'upgrade-available' : 'unavailable',
-        legacyAvailable,
-        canApply,
-        resources: plan.resources,
-        skipped: plan.skipped,
-        summary: plan.summary,
-        ...(canApply
-          ? {}
-          : {
-              reason: 'LEGACY_SNAPSHOT_UNAVAILABLE',
-              message:
-                '缺少旧模板快照，无法确认与当前模板不同的字段来源；这些字段将按自定义保留，无法安全升级。',
-            }),
-      },
-      template,
-      plan,
-    };
-  }
-
-  templateUpgradePreview(projectId: string): TemplateUpgradePreview {
-    const { path, manifest } = this.locate(projectId);
-    return this.templateUpgradeAt(path, manifest).preview;
-  }
-
-  /**
-   * 将工程中仍等于旧模板的字段升级到当前模板，用户自定义字段和工程额外资源保持不变。
-   * 变更的 agent 追加版本历史，workflow 也保留升级前版本；清单模板版本与名称同步更新。
-   */
-  applyTemplateUpgrade(
-    projectId: string,
-    options: TemplateUpgradeOptions = {},
-  ): TemplateUpgradeResult {
-    if (!options || typeof options !== 'object' || Array.isArray(options)) throw Error('INVALID_PROJECT');
-    const rawExpected = (options as { expectedVersion?: unknown }).expectedVersion;
-    if (
-      rawExpected !== undefined &&
-      (!Number.isSafeInteger(rawExpected) || (rawExpected as number) < 0)
-    )
-      throw Error('INVALID_VERSION');
-    const expectedVersion = rawExpected as number | undefined;
-    return this.withWritable(projectId, () => {
-      const { path, manifest } = this.locate(projectId);
-      const ref = manifest.template;
-      if (!ref) throw Error('TEMPLATE_UPGRADE_UNAVAILABLE');
-      if (expectedVersion !== undefined && expectedVersion !== ref.version)
-        throw new Conflict('VERSION_CONFLICT', ref.version);
-      const { preview, template, plan } = this.templateUpgradeAt(path, manifest);
-      if (preview.state === 'template-missing' || !template)
-        throw Error('TEMPLATE_NOT_FOUND ' + ref.id);
-      if (preview.state === 'unavailable') throw Error('TEMPLATE_UPGRADE_UNAVAILABLE');
-      const preserved = (plan?.resources ?? [])
-        .filter((resource) => resource.customFields.length > 0)
-        .map((resource) => ({
-          kind: resource.kind,
-          id: resource.id,
-          fields: resource.customFields,
-        }));
-      if (preview.state === 'current' || !preview.canApply) {
-        return {
-          projectId: manifest.id,
-          applied: false,
-          noop: true,
-          fromVersion: ref.version,
-          toVersion: template.version,
-          manifestUpdated: false,
-          changes: [],
-          preserved,
-          skipped: plan?.skipped ?? [],
-        };
-      }
-      const planned = plan?.planned ?? [];
-      const now = new Date().toISOString();
-      const changes: TemplateUpgradeChange[] = [];
-      const originals = new Map<string, string>();
-      let manifestUpdated = false;
-      try {
-        for (const change of planned) {
-          const file = resourceFile(path, change.kind, change.id);
-          originals.set(file, readFileSync(file, 'utf8'));
-          const currentFile = readResourceFile<unknown>(path, change.kind, change.id);
-          if (!currentFile) throw Error('RESOURCE_NOT_FOUND ' + change.kind + '/' + change.id);
-          const latest = latestVersion(currentFile);
-          if (latest.version !== change.version)
-            throw new Conflict('VERSION_CONFLICT', latest.version);
-          const entry = {
-            version: latest.version + 1,
-            createdAt: now,
-            note: `模板升级 v${ref.version} → v${template.version}`,
-            value: structuredClone(change.value),
-          };
-          writeResourceFile(path, {
-            ...currentFile,
-            name: change.name,
-            versions: [...currentFile.versions, entry],
-          });
-          changes.push({
-            kind: change.kind,
-            id: change.id,
-            fromVersion: change.version,
-            toVersion: entry.version,
-            fields: change.fields,
-          });
-        }
-        const nextManifest: ProjectManifest = {
-          ...manifest,
-          template: { id: template.id, name: template.name, version: template.version },
-          updatedAt: now,
-        };
-        if (
-          planned.length > 0 ||
-          ref.version !== template.version ||
-          ref.name !== template.name
-        ) {
-          originals.set(manifestFile(path), readFileSync(manifestFile(path), 'utf8'));
-          writeManifestFile(path, nextManifest);
-          manifestUpdated = true;
-        }
-      } catch (error) {
-        for (const [file, content] of originals) {
-          try {
-            atomicWrite(file, content);
-          } catch {
-            // 回滚已写入的文件；恢复失败时保留原始错误供调用方报告。
-          }
-        }
-        if ((error as NodeJS.ErrnoException)?.code) throw writeError(error);
-        throw error;
-      }
-      const applied = changes.length > 0 || manifestUpdated;
-      return {
-        projectId: manifest.id,
-        applied,
-        noop: !applied,
-        fromVersion: ref.version,
-        toVersion: template.version,
-        manifestUpdated,
-        changes,
-        preserved,
-        skipped: plan?.skipped ?? [],
-      };
-    });
-  }
-
-  // ---------------------------------------------------------------------------
   // Directory moves
   // ---------------------------------------------------------------------------
 
@@ -1350,27 +1051,16 @@ export class Projects {
     return this.resources<AgentDefinition>(path, 'agent');
   }
 
-  agent(projectId: string, agentId: string, version?: number): Resource<AgentDefinition> {
-    return this.resource<AgentDefinition>(projectId, 'agent', agentId, version);
+  agent(projectId: string, agentId: string): Resource<AgentDefinition> {
+    return this.resource<AgentDefinition>(projectId, 'agent', agentId);
   }
 
-  private resource<T>(
-    projectId: string,
-    kind: ResourceKind,
-    idInput: string,
-    version?: number,
-  ): Resource<T> {
+  private resource<T>(projectId: string, kind: ResourceKind, idInput: string): Resource<T> {
     const { path } = this.locate(projectId);
     const id = safeId(idInput);
     const file = readResourceFile<T>(path, kind, id);
     if (!file) throw Error('RESOURCE_NOT_FOUND ' + kind + '/' + id);
-    if (version !== undefined) {
-      const found = file.versions.find((entry) => entry.version === version);
-      if (!found) throw Error('VERSION_UNAVAILABLE ' + kind + '/' + id + '@' + version);
-      return { id: file.id, version: found.version, value: found.value };
-    }
-    const latest = latestVersion(file);
-    return { id: file.id, version: latest.version, value: latest.value };
+    return { id: file.id, version: file.version, value: file.value };
   }
 
   createWorkflow(projectId: string, input: WorkflowCreate): Resource<Workflow> {
@@ -1444,19 +1134,12 @@ export class Projects {
     return this.resources<ProjectModule>(path, 'module');
   }
 
-  module(projectId: string, moduleId: string, version?: number): Resource<ProjectModule> {
+  module(projectId: string, moduleId: string): Resource<ProjectModule> {
     const { path } = this.locate(projectId);
     const id = safeId(moduleId);
     const file = readResourceFile<ProjectModule>(path, 'module', id);
     if (!file) throw Error('RESOURCE_NOT_FOUND module/' + id);
-    if (version !== undefined) {
-      this.versionNumber(version);
-      const found = file.versions.find((entry) => entry.version === version);
-      if (!found) throw Error('VERSION_UNAVAILABLE module/' + id + '@' + version);
-      return { id: file.id, version: found.version, value: found.value };
-    }
-    const latest = latestVersion(file);
-    return { id: file.id, version: latest.version, value: latest.value };
+    return { id: file.id, version: file.version, value: file.value };
   }
 
   createModule(projectId: string, input: ModuleCreate): Resource<ProjectModule> {
@@ -1491,24 +1174,13 @@ export class Projects {
   // Project library: merged agents/modules, copy/publish, references and removal
   // ---------------------------------------------------------------------------
 
-  private libraryAgentHistory() {
-    const latest = this.deps.db.list<AgentDefinition>('agent-templates');
-    return latest.map((row) => {
-      const versions: number[] = [];
-      const rows: { version: number; value: AgentDefinition }[] = [];
-      for (let version = 1; version <= row.version; version++) {
-        const entry = this.deps.db.resource<AgentDefinition>('agent-templates', row.id, version);
-        if (!entry || entry.deleted) continue;
-        versions.push(entry.version);
-        rows.push({ version: entry.version, value: entry.value });
-      }
-      return {
-        id: row.id,
-        builtIn: rows.some((entry) => !!(entry.value as { builtIn?: unknown })?.builtIn),
-        versions,
-        rows,
-      };
-    });
+  private libraryAgentRows() {
+    return this.deps.db.list<AgentDefinition>('agent-templates').map((row) => ({
+      id: row.id,
+      version: row.version,
+      builtIn: !!(row.value as { builtIn?: unknown })?.builtIn,
+      value: row.value,
+    }));
   }
 
   private workflowReferences(path: string) {
@@ -1528,32 +1200,20 @@ export class Projects {
           if (node?.type === 'agent') {
             const template = node.config?.template;
             if (typeof template !== 'string' || !template) continue;
-            const rawVersion = node.config?.version;
-            const version =
-              rawVersion != null && Number.isSafeInteger(Number(rawVersion))
-                ? Number(rawVersion)
-                : undefined;
             add(agents, template, {
               workflowId: workflow.id,
               workflowName,
               nodeId: node.id,
               ...(typeof node.label === 'string' && node.label ? { label: node.label } : {}),
-              ...(version !== undefined ? { version } : {}),
             });
           } else if (node?.type === 'module') {
             const name = node.config?.name;
             if (typeof name !== 'string' || !name.trim()) continue;
-            const rawVersion = node.config?.implementation;
-            const version =
-              rawVersion != null && Number.isSafeInteger(Number(rawVersion))
-                ? Number(rawVersion)
-                : undefined;
             add(modules, name.trim(), {
               workflowId: workflow.id,
               workflowName,
               nodeId: node.id,
               ...(typeof node.label === 'string' && node.label ? { label: node.label } : {}),
-              ...(version !== undefined ? { version } : {}),
             });
           }
         }
@@ -1570,36 +1230,29 @@ export class Projects {
     const projectIds = new Set(projectFiles.map((file) => file.id));
     const agents: LibraryAgent[] = [];
     for (const file of projectFiles) {
-      const latest = latestVersion(file);
-      const value = latest.value;
+      const value = file.value;
       agents.push({
         id: file.id,
         name: value.name || file.name || file.id,
         scope: 'project',
-        version: latest.version,
-        versions: file.versions.map((entry) => entry.version).sort((a, b) => a - b),
+        version: file.version,
         ...(typeof value.model === 'string' && value.model ? { modelId: value.model } : {}),
         references: references.get(file.id) ?? [],
         value: structuredClone(value),
       });
     }
-    for (const history of this.libraryAgentHistory()) {
-      if (!history.rows.length) continue;
-      const latest = history.rows[history.rows.length - 1];
-      const overridden = projectIds.has(history.id);
-      const value = structuredClone(latest.value) as AgentDefinition & { builtIn?: unknown };
-      if (history.builtIn) delete value.builtIn;
+    for (const row of this.libraryAgentRows()) {
+      const overridden = projectIds.has(row.id);
+      const value = structuredClone(row.value) as AgentDefinition & { builtIn?: unknown };
+      if (row.builtIn) delete value.builtIn;
       agents.push({
-        id: history.id,
-        name: latest.value.name || history.id,
-        scope: history.builtIn ? 'builtin' : 'global',
-        version: latest.version,
-        versions: history.versions,
-        ...(history.builtIn ? { builtIn: true } : {}),
-        ...(typeof latest.value.model === 'string' && latest.value.model
-          ? { modelId: latest.value.model }
-          : {}),
-        references: overridden ? [] : (references.get(history.id) ?? []),
+        id: row.id,
+        name: row.value.name || row.id,
+        scope: row.builtIn ? 'builtin' : 'global',
+        version: row.version,
+        ...(row.builtIn ? { builtIn: true } : {}),
+        ...(typeof row.value.model === 'string' && row.value.model ? { modelId: row.value.model } : {}),
+        references: overridden ? [] : (references.get(row.id) ?? []),
         value,
       });
     }
@@ -1608,57 +1261,42 @@ export class Projects {
 
   importAgent(projectId: string, input: LibraryAgentImport): Resource<AgentDefinition> {
     if (!input || typeof input !== 'object' || Array.isArray(input)) throw Error('INVALID_AGENT_TEMPLATE');
+    if ((input as { version?: unknown }).version !== undefined) throw Error('INVALID_VERSION');
     const sourceId = safeId(input.id);
     if (input.scope !== 'builtin' && input.scope !== 'global') throw Error('INVALID_SCOPE');
     const { path } = this.locate(projectId);
-    const history = this.libraryAgentHistory().find((row) => row.id === sourceId);
-    if (!history) throw Error('RESOURCE_NOT_FOUND agent-templates/' + sourceId);
-    if ((input.scope === 'builtin') !== history.builtIn)
+    const row = this.libraryAgentRows().find((item) => item.id === sourceId);
+    if (!row) throw Error('RESOURCE_NOT_FOUND agent-templates/' + sourceId);
+    if ((input.scope === 'builtin') !== row.builtIn)
       throw Error('RESOURCE_NOT_FOUND agent-templates/' + sourceId);
-    let source: { version: number; value: AgentDefinition } | undefined;
-    if (input.version !== undefined) {
-      const version = this.versionNumber(input.version);
-      source = history.rows.find((entry) => entry.version === version);
-    } else {
-      source = history.rows[history.rows.length - 1];
-    }
-    if (!source)
-      throw Error(
-        'RESOURCE_NOT_FOUND agent-templates/' +
-          sourceId +
-          (input.version !== undefined ? '@' + String(input.version) : ''),
-      );
     const targetId = input.targetId !== undefined ? safeId(input.targetId) : sourceId;
     const existing = readResourceFile<AgentDefinition>(path, 'agent', targetId);
-    if (existing) throw new Conflict('AGENT_EXISTS', latestVersion(existing).version);
+    if (existing) throw new Conflict('AGENT_EXISTS', existing.version);
     const explicitName = input.name !== undefined;
-    let name = source.value.name;
+    let name = row.value.name;
     if (explicitName) {
       if (typeof input.name !== 'string' || !input.name.trim()) throw Error('INVALID_RESOURCE');
       name = input.name.trim();
     }
     if (!explicitName) {
       const clash = listResourceFiles<AgentDefinition>(path, 'agent').some(
-        (file) => (latestVersion(file).value.name ?? '').trim() === (name ?? '').trim(),
+        (file) => (file.value.name ?? '').trim() === (name ?? '').trim(),
       );
       if (clash) throw new Conflict('NAME_CONFLICT');
     }
-    const value = portableAgent({ ...source.value, name });
+    const value = portableAgent({ ...row.value, name });
     return this.saveResource<AgentDefinition>(projectId, path, 'agent', {
       id: targetId,
       value,
-      note: `从${input.scope === 'builtin' ? '内置' : '全局'}角色 ${sourceId} v${source.version} 复制`,
     });
   }
 
   publishAgent(projectId: string, input: LibraryAgentPublish): Resource<AgentDefinition> {
     if (!input || typeof input !== 'object' || Array.isArray(input)) throw Error('INVALID_AGENT_TEMPLATE');
     this.locate(projectId);
+    if ((input as { version?: unknown }).version !== undefined) throw Error('INVALID_VERSION');
     const agentId = safeId(input.agentId);
-    const source =
-      input.version !== undefined
-        ? this.resource<AgentDefinition>(projectId, 'agent', agentId, this.versionNumber(input.version))
-        : this.resource<AgentDefinition>(projectId, 'agent', agentId);
+    const source = this.resource<AgentDefinition>(projectId, 'agent', agentId);
     const globalId = input.globalId !== undefined ? safeId(input.globalId) : agentId;
     let expectedVersion: number | undefined;
     if (input.expectedVersion !== undefined) expectedVersion = this.versionNumber(input.expectedVersion);
@@ -1706,11 +1344,10 @@ export class Projects {
     const agentId = safeId(agentIdInput);
     const file = readResourceFile<AgentDefinition>(path, 'agent', agentId);
     if (!file) throw Error('RESOURCE_NOT_FOUND agent/' + agentId);
-    const latest = latestVersion(file);
     let expected: number | undefined;
     if (input?.expectedVersion !== undefined) expected = this.versionNumber(input.expectedVersion);
-    if (expected !== undefined && latest.version !== expected)
-      throw new Conflict('VERSION_CONFLICT', latest.version);
+    if (expected !== undefined && file.version !== expected)
+      throw new Conflict('VERSION_CONFLICT', file.version);
     const references = this.workflowReferences(path).agents.get(agentId) ?? [];
     let replacementId: string | undefined;
     if (input?.replacementId !== undefined) {
@@ -1719,12 +1356,9 @@ export class Projects {
       replacementId = safeId(input.replacementId);
       if (replacementId === agentId) throw Error('INVALID_REPLACEMENT');
     }
-    let replacementVersion: number | undefined;
     if (replacementId) {
       const projectReplacement = readResourceFile<AgentDefinition>(path, 'agent', replacementId);
-      if (projectReplacement) {
-        replacementVersion = latestVersion(projectReplacement).version;
-      } else {
+      if (!projectReplacement) {
         const global = this.deps.db.resource<AgentDefinition>('agent-templates', replacementId);
         if (!global || global.deleted) throw Error('RESOURCE_NOT_FOUND agent-templates/' + replacementId);
       }
@@ -1738,20 +1372,43 @@ export class Projects {
         throw new Conflict('AGENT_REFERENCED ' + affected);
       }
       const affected = new Set(references.map((reference) => reference.workflowId));
-      for (const workflow of this.resources<Workflow>(path, 'workflow')) {
-        if (!affected.has(workflow.id)) continue;
-        const next = structuredClone(workflow.value);
-        rewriteAgentReferences(next.graph, agentId, replacementId, replacementVersion);
-        const saved = this.saveResource<Workflow>(projectId, path, 'workflow', {
-          id: workflow.id,
-          value: next,
-          expectedVersion: workflow.version,
-          note: `将角色 ${agentId} 的引用替换为 ${replacementId}`,
+      // 先完整计算所有受影响工作流的新内容并记录原文件，任何一份写入或并发校验失败都回滚，
+      // 不给引用修复留下半替换结果。
+      const planned = this.resources<Workflow>(path, 'workflow')
+        .filter((workflow) => affected.has(workflow.id))
+        .map((workflow) => {
+          const next = structuredClone(workflow.value);
+          rewriteAgentReferences(next.graph, agentId, replacementId);
+          return { workflow, next };
         });
-        updated.push({ id: workflow.id, version: saved.version });
+      const originals = new Map<string, string>();
+      try {
+        for (const { workflow, next } of planned) {
+          const filePath = resourceFile(path, 'workflow', workflow.id);
+          originals.set(filePath, readFileSync(filePath, 'utf8'));
+          const saved = this.saveResource<Workflow>(projectId, path, 'workflow', {
+            id: workflow.id,
+            value: next,
+            expectedVersion: workflow.version,
+            note: `将角色 ${agentId} 的引用替换为 ${replacementId}`,
+          });
+          updated.push({ id: workflow.id, version: saved.version });
+        }
+        originals.set(resourceFile(path, 'agent', agentId), readFileSync(resourceFile(path, 'agent', agentId), 'utf8'));
+        this.deleteResource(projectId, path, 'agent', agentId, expected ?? file.version);
+      } catch (error) {
+        for (const [filePath, content] of originals) {
+          try {
+            atomicWrite(filePath, content);
+          } catch {
+            // 回滚失败时保留原始错误；后续重开可看到哪份文件仍含替换后的引用。
+          }
+        }
+        throw error;
       }
+    } else {
+      this.deleteResource(projectId, path, 'agent', agentId, expected ?? file.version);
     }
-    this.deleteResource(projectId, path, 'agent', agentId, expected);
     return { id: agentId, deleted: true, workflows: updated };
   }
 
@@ -1762,14 +1419,12 @@ export class Projects {
     const projectById = new Map(projectFiles.map((file) => [file.id, file]));
     const modules: LibraryModule[] = [];
     const addProject = (file: ProjectResourceFile<ProjectModule>) => {
-      const latest = latestVersion(file);
-      const ports = this.deps.modulePorts(latest.value);
+      const ports = this.deps.modulePorts(file.value);
       modules.push({
         id: file.id,
-        name: typeof latest.value?.name === 'string' && latest.value.name ? latest.value.name : file.id,
+        name: typeof file.value?.name === 'string' && file.value.name ? file.value.name : file.id,
         scope: 'project',
-        version: latest.version,
-        versions: file.versions.map((entry) => entry.version).sort((a, b) => a - b),
+        version: file.version,
         ...(ports ? { inputs: ports.inputs, outputs: ports.outputs } : {}),
         editable: true,
         references: references.get(file.id) ?? [],
@@ -1783,13 +1438,11 @@ export class Projects {
       } catch {
         ports = undefined;
       }
-      const version = Number.isSafeInteger(handler.version) ? handler.version : 1;
       modules.push({
         id,
         name: typeof handler.title === 'string' && handler.title ? handler.title : id,
         scope: 'builtin',
-        version,
-        versions: [version],
+        version: Number.isSafeInteger(handler.version) ? handler.version : 1,
         ...(ports ? { inputs: ports.inputs, outputs: ports.outputs } : {}),
         editable: false,
         references: project ? [] : (references.get(id) ?? []),
@@ -1831,40 +1484,33 @@ export class Projects {
     options: { id?: string; value: T; expectedVersion?: number; note?: string },
   ): Resource<T> {
     return this.withWritable(projectId, () => {
-    ensureWritable(weaveDir(path));
-    const id = options.id !== undefined ? safeId(options.id) : randomUUID();
-    const file = resourceFile(path, kind, id);
-    const current = readResourceFile<T>(path, kind, id);
-    if (!current && existsPath(file)) throw Error('INVALID_RESOURCE');
-    const latest = current ? latestVersion(current) : undefined;
-    if (options.expectedVersion !== undefined) {
-      if (!current || !latest) throw Error('RESOURCE_NOT_FOUND ' + kind + '/' + id);
-      if (latest.version !== options.expectedVersion)
-        throw new Conflict('VERSION_CONFLICT', latest.version);
-    } else if (current) {
-      throw new Conflict('VERSION_CONFLICT', latest!.version);
-    }
-    if (options.note !== undefined && typeof options.note !== 'string') throw Error('INVALID_NOTE');
-    const version = (latest?.version ?? 0) + 1;
-    const now = new Date().toISOString();
-    const entry = {
-      version,
-      createdAt: now,
-      ...(options.note ? { note: options.note } : {}),
-      value: structuredClone(options.value),
-    };
-    const next: ProjectResourceFile<T> = current
-      ? {
-          ...current,
-          name: options.value.name,
-          versions: kind === 'workflow' ? [entry] : [...current.versions, entry],
-        }
-      : { format: RESOURCE_FORMAT, kind, id, name: options.value.name, versions: [entry] };
-    try {
-      writeResourceFile(path, next);
-    } catch (error) {
-      throw writeError(error);
-    }
+      ensureWritable(weaveDir(path));
+      const id = options.id !== undefined ? safeId(options.id) : randomUUID();
+      const file = resourceFile(path, kind, id);
+      const current = readResourceFile<T>(path, kind, id);
+      if (!current && existsPath(file)) throw Error('INVALID_RESOURCE');
+      if (options.expectedVersion !== undefined) {
+        if (!current) throw Error('RESOURCE_NOT_FOUND ' + kind + '/' + id);
+        if (current.version !== options.expectedVersion)
+          throw new Conflict('VERSION_CONFLICT', current.version);
+      } else if (current) {
+        throw new Conflict('VERSION_CONFLICT', current.version);
+      }
+      if (options.note !== undefined && typeof options.note !== 'string') throw Error('INVALID_NOTE');
+      const version = (current?.version ?? 0) + 1;
+      const next: ProjectResourceFile<T> = {
+        format: RESOURCE_FORMAT,
+        kind,
+        id,
+        name: options.value.name,
+        version,
+        value: structuredClone(options.value),
+      };
+      try {
+        writeResourceFile(path, next);
+      } catch (error) {
+        throw writeError(error);
+      }
       return { id, version, value: structuredClone(options.value) };
     });
   }
@@ -1877,18 +1523,17 @@ export class Projects {
     expectedVersion?: number,
   ) {
     return this.withWritable(projectId, () => {
-    ensureWritable(weaveDir(path));
-    const id = safeId(idInput);
-    const current = readResourceFile<unknown>(path, kind, id);
-    if (!current) throw Error('RESOURCE_NOT_FOUND ' + kind + '/' + id);
-    const latest = latestVersion(current);
-    if (expectedVersion !== undefined && latest.version !== expectedVersion)
-      throw new Conflict('VERSION_CONFLICT', latest.version);
-    try {
-      removeResourceFile(path, kind, id);
-    } catch (error) {
-      throw writeError(error);
-    }
+      ensureWritable(weaveDir(path));
+      const id = safeId(idInput);
+      const current = readResourceFile<unknown>(path, kind, id);
+      if (!current) throw Error('RESOURCE_NOT_FOUND ' + kind + '/' + id);
+      if (expectedVersion !== undefined && current.version !== expectedVersion)
+        throw new Conflict('VERSION_CONFLICT', current.version);
+      try {
+        removeResourceFile(path, kind, id);
+      } catch (error) {
+        throw writeError(error);
+      }
       return { id, deleted: true as const };
     });
   }
@@ -2026,17 +1671,15 @@ export class Projects {
     const { path, manifest } = this.locate(projectId);
     const base = this.deps.store.catalog();
     const workflows = this.resources<Workflow>(path, 'workflow');
-    const moduleHistory = this.resourceHistory<ProjectModule>(path, 'module');
+    const projectModules = this.resources<ProjectModule>(path, 'module');
     const agentFiles = listResourceFiles<AgentDefinition>(path, 'agent');
     const projectWorkflowIds = new Set(workflows.map((row) => row.id));
     const projectAgentIds = new Set(agentFiles.map((file) => file.id));
     const agents: Resource<AgentDefinition>[] = [];
     for (const file of [...agentFiles].sort((a, b) => a.id.localeCompare(b.id))) {
-      for (const version of [...file.versions].sort((a, b) => b.version - a.version)) {
-        const value = structuredClone(version.value);
-        if (!value.model && manifest.defaultModelId) value.model = manifest.defaultModelId;
-        agents.push({ id: file.id, version: version.version, value });
-      }
+      const value = structuredClone(file.value);
+      if (!value.model && manifest.defaultModelId) value.model = manifest.defaultModelId;
+      agents.push({ id: file.id, version: file.version, value });
     }
     return {
       providers: base.providers,
@@ -2048,7 +1691,7 @@ export class Projects {
       ],
       workflows: [...workflows, ...base.workflows.filter((row) => !projectWorkflowIds.has(row.id))],
       projectWorkflows: workflows,
-      projectModules: moduleHistory,
+      projectModules,
     };
   }
 
@@ -2069,7 +1712,7 @@ export class Projects {
       listResourceFiles<AgentDefinition>(path, 'agent').map((file) => [file.id, file]),
     );
     const moduleHandlers = this.deps.builtinModules();
-    const referenced: { id: string; version?: number }[] = [];
+    const referenced: { id: string }[] = [];
     const moduleReferenced: string[] = [];
     const inlineRoles: { id: string; value: AgentDefinition }[] = [];
     const visit = (graph: Graph | undefined) => {
@@ -2100,10 +1743,7 @@ export class Projects {
         if (node?.type !== 'agent') continue;
         const template = node.config?.template;
         if (typeof template === 'string' && template) {
-          const rawVersion = node.config?.version;
-          const version =
-            rawVersion != null && Number.isSafeInteger(Number(rawVersion)) ? Number(rawVersion) : undefined;
-          referenced.push({ id: template, version });
+          referenced.push({ id: template });
         } else if (node.config?.definition && typeof node.config.definition === 'object') {
           const definition = node.config.definition as AgentDefinition;
           inlineRoles.push({ id: node.id, value: definition });
@@ -2112,28 +1752,13 @@ export class Projects {
     };
     for (const workflow of this.resources<Workflow>(path, 'workflow')) visit(workflow.value?.graph);
     const roles = new Map<string, Role>();
-    const projectRole = (
-      file: ProjectResourceFile<AgentDefinition>,
-      version?: number,
-    ): Role | undefined => {
-      if (version !== undefined) {
-        const found = file.versions.find((entry) => entry.version === version);
-        return found
-          ? { id: file.id, version: found.version, value: found.value, project: true }
-          : undefined;
-      }
-      const latest = file.versions.at(-1);
-      return latest
-        ? { id: file.id, version: latest.version, value: latest.value, project: true }
-        : undefined;
-    };
-    const libraryRole = (id: string, version?: number): Role | undefined => {
-      if (version !== undefined) {
-        const row = this.deps.db.resource<AgentDefinition>('agent-templates', id, version);
-        return row && !row.deleted
-          ? { id, version: row.version, value: row.value, project: false }
-          : undefined;
-      }
+    const projectRole = (file: ProjectResourceFile<AgentDefinition>): Role => ({
+      id: file.id,
+      version: file.version,
+      value: file.value,
+      project: true,
+    });
+    const libraryRole = (id: string): Role | undefined => {
       const latest = libraryAgents.get(id);
       return latest ? { id, version: latest.version, value: latest.value, project: false } : undefined;
     };
@@ -2141,31 +1766,19 @@ export class Projects {
       const file = projectsAgents.get(ref.id);
       let found: Role | undefined;
       if (file) {
-        found = projectRole(file, ref.version);
-        if (!found) {
-          add(
-            'agent',
-            ref.id,
-            ref.version !== undefined ? `AGENT_VERSION_MISSING v${ref.version}` : 'AGENT_NOT_FOUND',
-          );
-          continue;
-        }
+        found = projectRole(file);
       } else {
-        found = libraryRole(ref.id, ref.version);
+        found = libraryRole(ref.id);
         if (!found) {
-          add(
-            'agent',
-            ref.id,
-            ref.version !== undefined ? `AGENT_VERSION_MISSING v${ref.version}` : 'AGENT_NOT_FOUND',
-          );
+          add('agent', ref.id, 'AGENT_NOT_FOUND');
           continue;
         }
       }
-      roles.set(`${found.project ? 'p' : 'l'}|${found.id}|${found.version}`, found);
+      roles.set(`${found.project ? 'p' : 'l'}|${found.id}`, found);
     }
     for (const file of projectsAgents.values()) {
       const found = projectRole(file);
-      if (found) roles.set(`p|${found.id}|${found.version}`, found);
+      roles.set(`p|${found.id}`, found);
     }
     const checkRole = (roleId: string, value: AgentDefinition, project: boolean) => {
       const modelId = value.model ?? (project ? manifest.defaultModelId : undefined) ?? 'default';
@@ -2291,12 +1904,12 @@ export class Projects {
     run: { id: string; createdAt: string; updatedAt: string },
     summary: Summary,
     snapshot: unknown,
-  ) {
+  ): boolean {
     try {
       const workspace = this.deps.store.workspace(projectId);
       if (!workspace) throw Error('RESOURCE_NOT_FOUND workspaces/' + projectId);
       const manifest = tryManifestAt(workspace.value.path);
-      if (!manifest || manifest.id !== projectId) return;
+      if (!manifest || manifest.id !== projectId) throw Error('PROJECT_FORMAT_UNKNOWN');
       const file: ProjectRunFile = {
         format: RUN_FORMAT,
         id: run.id,
@@ -2307,11 +1920,13 @@ export class Projects {
         snapshot,
       };
       this.withWritable(projectId, () => writeRunFileAt(workspace.value.path, file));
+      return true;
     } catch (error) {
       this.deps.log?.('project.run.mirror_failed', {
         run: run.id,
         code: String((error as Error)?.message ?? error).slice(0, 120),
       });
+      return false;
     }
   }
 }

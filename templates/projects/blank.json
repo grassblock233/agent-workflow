@@ -3,7 +3,6 @@
   "id": "blank",
   "name": "空白工程",
   "description": "从一个只有入口和出口的主流程开始，按需添加节点、角色和工作流。",
-  "version": 1,
   "defaultWorkflow": "main",
   "prerequisites": [],
   "agents": [],
@@ -17,15 +16,35 @@
             {
               "id": "start",
               "type": "start",
-              "config": { "outputs": { "task": "String" } }
+              "config": {
+                "outputs": {
+                  "task": "String"
+                }
+              }
             },
             {
               "id": "end",
               "type": "end",
-              "config": { "inputs": { "task": "String" } }
+              "config": {
+                "inputs": {
+                  "task": "String"
+                }
+              }
             }
           ],
-          "edges": [{ "kind": "data", "from": ["start", "task"], "to": ["end", "task"] }]
+          "edges": [
+            {
+              "kind": "data",
+              "from": [
+                "start",
+                "task"
+              ],
+              "to": [
+                "end",
+                "task"
+              ]
+            }
+          ]
         }
       }
     }
