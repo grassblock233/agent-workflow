@@ -10,9 +10,10 @@ import {
 import { useEffect, useRef } from 'react';
 import Icon from '../primitives/Icon';
 import type { Shape, Ports, Kind, MemoryPoolView } from '@weave/contracts';
-import { status } from '../api/index';
 import { memoryAccess, type MemoryConfig } from '@weave/workflow/graph';
 import { memoryAccessLabel, memoryHandle, memoryHandleFor } from './graph';
+import NodeStatusBadge from './NodeStatusBadge';
+import type { NodeOverlay } from './nodeStatus';
 
 export type Card = {
   id: string;
@@ -21,7 +22,6 @@ export type Card = {
   name: string;
   kind: Kind;
   shape: Shape;
-  state?: string;
   label: string;
   selected: boolean;
   compatible?: string[];
@@ -31,6 +31,8 @@ export type Card = {
   multi?: boolean;
   memoryConfig?: MemoryConfig;
   memoryView?: MemoryPoolView;
+  /** Current-round execution state. Absent when the node has no record in this round. */
+  overlay?: NodeOverlay;
   actions?: {
     edit?: () => void;
     duplicate?: () => void;
@@ -122,7 +124,7 @@ export function PortCard({ data }: NodeProps) {
     name,
     kind,
     shape,
-    state,
+    overlay,
     label,
     selected,
     round,
@@ -161,32 +163,6 @@ export function PortCard({ data }: NodeProps) {
       {name === label ? categories[kind] : label}
     </span>
   );
-  if (state)
-    return (
-      <div className={'node-card compact ' + (selected ? 'selected ' : '') + state}>
-        <Handle type="target" position={Position.Top} id="in" />
-        <header>
-          {title}
-          <small>第 {round} 轮</small>
-        </header>
-        <strong title={name}>{name}</strong>
-        {memoryConfig ? (
-          <label>
-            {memoryView?.count ?? 0}/{memoryConfig.maxEntries} 条 · {memoryView?.chars ?? 0}/{memoryConfig.maxChars} 字
-            <progress max={1} value={Math.max(
-              (memoryView?.count ?? 0) / memoryConfig.maxEntries,
-              (memoryView?.chars ?? 0) / memoryConfig.maxChars,
-            )} />
-          </label>
-        ) : (
-          <small title={reason}>
-            {state === 'completed' ? '✓' : state === 'failed' ? '⚠' : '●'} {status(state)}
-            {reason ? ' · ' + reason : ''}
-          </small>
-        )}
-        <Handle type="source" position={Position.Bottom} id="out" />
-      </div>
-    );
   function handles(ports: Ports, input: boolean) {
     return (
       <div className="ports">
@@ -215,7 +191,14 @@ export function PortCard({ data }: NodeProps) {
     );
   }
   return (
-    <div className={'node-card ' + (selected ? 'selected' : '')}>
+    <div
+      className={
+        'node-card ' +
+        (selected ? 'selected ' : '') +
+        (disabled ? 'disabled ' : '') +
+        (overlay?.waiting ? 'is-waiting ' : '')
+      }
+    >
       {selected && !multi && actions && (
         <NodeToolbar
           nodeId={id}
@@ -245,16 +228,18 @@ export function PortCard({ data }: NodeProps) {
           >
             复制
           </button>
-          {kind !== 'memory' && <button
-            type="button"
-            title={disabled ? '启用节点' : '禁用后跳过执行'}
-            onClick={(event) => {
-              event.stopPropagation();
-              actions.toggleDisabled?.();
-            }}
-          >
-            {disabled ? '启用' : '禁用'}
-          </button>}
+          {kind !== 'memory' && (
+            <button
+              type="button"
+              title={disabled ? '启用节点' : '禁用后跳过执行'}
+              onClick={(event) => {
+                event.stopPropagation();
+                actions.toggleDisabled?.();
+              }}
+            >
+              {disabled ? '启用' : '禁用'}
+            </button>
+          )}
           <button
             type="button"
             className="danger"
@@ -279,10 +264,15 @@ export function PortCard({ data }: NodeProps) {
       )}
       <header>
         {title}
-        {kind !== 'memory' && <small>{kind === 'subgraph' ? '双击进入' : '■ 控制'}</small>}
+        <NodeStatusBadge overlay={overlay} />
       </header>
       <strong title={name}>{name}</strong>
       {disabled && <small className="node-disabled">已禁用</small>}
+      {(overlay?.reason || overlay?.childWaiting) && (
+        <small className="node-status-detail" title={overlay.reason ?? '子图内有等待中的节点'}>
+          {overlay.reason ?? '子图等待中'}
+        </small>
+      )}
       <div className="port-grid">
         {handles(shape.inputs, true)}
         {handles(shape.outputs, false)}
@@ -295,11 +285,20 @@ export function PortCard({ data }: NodeProps) {
       )}
       {kind === 'memory' && (
         <>
-          {memoryConfig && <small>上限 {memoryConfig.maxEntries} 条 · {memoryConfig.maxChars} 字</small>}
+          {memoryConfig && (
+            <small>
+              上限 {memoryConfig.maxEntries} 条 · {memoryConfig.maxChars} 字
+            </small>
+          )}
           {memoryAccess.map((access) => (
             <div className="port" key={access}>
               <small>{memoryAccessLabel[access]}</small>
-              <Handle type="source" position={Position.Right} id={memoryHandleFor(access)} className="data-port" />
+              <Handle
+                type="source"
+                position={Position.Right}
+                id={memoryHandleFor(access)}
+                className="data-port"
+              />
             </div>
           ))}
         </>

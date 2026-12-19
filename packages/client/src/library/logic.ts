@@ -157,8 +157,7 @@ export function groupByScope<T extends { scope: string }>(
 export function referenceLabel(reference: LibraryReference): string {
   const workflow = reference.workflowName ?? reference.workflowId;
   const node = reference.label ?? reference.nodeId;
-  const version = reference.version != null ? ` · 固定 v${reference.version}` : '';
-  return `${workflow} · ${node}${version}`;
+  return `${workflow} · ${node}`;
 }
 
 export function referenceSummary(references: LibraryReference[]): string {
@@ -167,13 +166,6 @@ export function referenceSummary(references: LibraryReference[]): string {
     .slice(0, 3)
     .map(referenceLabel)
     .join('；')}${references.length > 3 ? ' 等' : ''}`;
-}
-
-export function versionList(agent: { version: number; versions?: number[] }): number[] {
-  const values = [...(agent.versions ?? []), agent.version].filter(
-    (value): value is number => typeof value === 'number' && Number.isFinite(value),
-  );
-  return [...new Set(values)].sort((a, b) => b - a);
 }
 
 export type RunFilter = 'all' | 'active' | 'completed' | 'failed' | 'cancelled';

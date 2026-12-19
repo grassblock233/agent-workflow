@@ -347,8 +347,7 @@ export default function AgentEditorDialog({
       const current = (error as { currentVersion?: number }).currentVersion;
       if (code === 'VERSION_CONFLICT') {
         setProblem(
-          '版本已发生变化，另一处保存了更新的内容。' +
-            (current != null ? `最新版本为 v${current}。` : '') +
+          '当前定义已发生变化，另一处保存了更新的内容。' +
             '请关闭后刷新角色库重新编辑。',
         );
       } else if (code === 'AGENT_EXISTS') {
@@ -363,7 +362,7 @@ export default function AgentEditorDialog({
     }
     const message =
       mode === 'edit'
-        ? `已保存角色“${value.name}”的新版本。`
+        ? `已保存角色“${value.name}”的当前定义。`
         : mode === 'copy'
           ? `已复制角色为“${value.name}”。`
           : `已新建角色“${value.name}”。`;
@@ -384,7 +383,7 @@ export default function AgentEditorDialog({
         : '新建 Agent';
   const description =
     mode === 'edit'
-      ? `修改工程角色并保存为新版本；当前版本 v${agent?.version ?? 1}。版本冲突时会提示最新版本。`
+      ? '修改工程角色并保存当前定义；若其他窗口已更新，会保留本地草稿并提示重新载入当前内容。'
       : mode === 'copy'
         ? '基于现有角色创建独立的工程副本；保存后原角色和其他副本不受影响。'
         : '创建一个工程专属 Agent，可配置模型、提示词、工具、外部输入和命名输出。';
@@ -479,7 +478,7 @@ export default function AgentEditorDialog({
                   <div className="proj-field">
                     <span className="proj-label">工程内 ID</span>
                     <code className="lib-code">{agent?.id}</code>
-                    <small>保存会为这个角色创建新版本，节点引用默认跟随最新版本。</small>
+                    <small>保存会更新这个角色的当前定义，引用它的节点使用当前定义。</small>
                   </div>
                 ) : (
                   <div className="proj-field">
@@ -1275,7 +1274,7 @@ export default function AgentEditorDialog({
               {busy
                 ? '正在保存…'
                 : mode === 'edit'
-                  ? '保存版本'
+                  ? '保存'
                   : mode === 'copy'
                     ? '保存副本'
                     : '创建角色'}

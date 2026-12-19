@@ -1,5 +1,7 @@
 import type {
+  Answer,
   Graph,
+  Interaction,
   MovePreview,
   ProjectCreate,
   ProjectInfo,
@@ -12,15 +14,9 @@ import type {
   ProjectTemplateSummary,
   ProjectUpdate,
   RecentProject,
-  RerunOptions,
-  RerunPreview,
-  RerunRequest,
   Resource,
   Snapshot,
   Summary,
-  TemplateUpgradeOptions,
-  TemplateUpgradePreview,
-  TemplateUpgradeResult,
   Workflow,
 } from '@weave/contracts';
 import { request } from './index';
@@ -40,10 +36,6 @@ export type AgentCreate = { value: AgentDefinition; id?: string; note?: string }
 export type AgentSave = { value: AgentDefinition; expectedVersion: number; note?: string };
 export type ModuleCreate = { value: ProjectModule; id?: string; note?: string };
 export type ModuleSave = { value: ProjectModule; expectedVersion: number; note?: string };
-export type RunModuleSave = { name: string; description?: string; nodeInvocationId?: string };
-
-export type {
-};
 
 export const projects = {
   templates: (signal?: AbortSignal) =>
@@ -87,10 +79,6 @@ export const projects = {
       signal,
     ),
   move: (id: string, body: ProjectMove) => request<ProjectInfo>(project(id) + '/move', body, 'POST'),
-  upgradePreview: (id: string, signal?: AbortSignal) =>
-    request<TemplateUpgradePreview>(project(id) + '/upgrade-preview', undefined, 'GET', signal),
-  applyUpgrade: (id: string, body: TemplateUpgradeOptions = {}, signal?: AbortSignal) =>
-    request<TemplateUpgradeResult>(project(id) + '/upgrade', body, 'POST', signal),
   forgetRecent: (id: string, signal?: AbortSignal) =>
     request<{ projectId: string; forgotten: true }>(
       base + '/recent/' + encodeURIComponent(id),
@@ -118,12 +106,9 @@ export const projects = {
     request<RunStartResult>(project(projectId) + '/runs', body, 'POST', signal),
   agents: (projectId: string, signal?: AbortSignal) =>
     request<Resource<AgentDefinition>[]>(project(projectId) + '/agents', undefined, 'GET', signal),
-  agent: (projectId: string, agentId: string, version?: number, signal?: AbortSignal) =>
+  agent: (projectId: string, agentId: string, signal?: AbortSignal) =>
     request<Resource<AgentDefinition>>(
-      project(projectId) +
-        '/agents/' +
-        encodeURIComponent(agentId) +
-        (version != null ? '?version=' + encodeURIComponent(String(version)) : ''),
+      project(projectId) + '/agents/' + encodeURIComponent(agentId),
       undefined,
       'GET',
       signal,
@@ -139,12 +124,9 @@ export const projects = {
     ),
   modules: (projectId: string, signal?: AbortSignal) =>
     request<Resource<ProjectModule>[]>(project(projectId) + '/modules', undefined, 'GET', signal),
-  module: (projectId: string, moduleId: string, version?: number, signal?: AbortSignal) =>
+  module: (projectId: string, moduleId: string, signal?: AbortSignal) =>
     request<Resource<ProjectModule>>(
-      project(projectId) +
-        '/modules/' +
-        encodeURIComponent(moduleId) +
-        (version != null ? '?version=' + encodeURIComponent(String(version)) : ''),
+      project(projectId) + '/modules/' + encodeURIComponent(moduleId),
       undefined,
       'GET',
       signal,
@@ -198,24 +180,37 @@ export const projects = {
       signal,
     );
   },
-  rerunPreview: (projectId: string, runId: string, body: RerunOptions, signal?: AbortSignal) =>
-    request<RerunPreview>(
-      project(projectId) + '/runs/' + encodeURIComponent(runId) + '/rerun-preview',
-      body,
+  /** Terminate the active root run (covers active descendants, even from a subgraph). */
+  cancelRun: (runId: string, expectedVersion: number, signal?: AbortSignal) =>
+    request<{ status?: string; version?: number }>(
+      'runs/' + encodeURIComponent(runId) + '/cancel',
+      { expectedVersion },
       'POST',
       signal,
     ),
-  rerunFrom: (projectId: string, runId: string, body: RerunRequest, signal?: AbortSignal) =>
-    request<RunStartResult>(
-      project(projectId) + '/runs/' + encodeURIComponent(runId) + '/rerun',
-      body,
-      'POST',
+  /** Persist a business question draft without submitting an answer. */
+  interactionDraft: (
+    interactionId: string,
+    answers: Answer,
+    expectedVersion: number,
+    signal?: AbortSignal,
+  ) =>
+    request<Interaction>(
+      'interactions/' + encodeURIComponent(interactionId) + '/draft',
+      { answers, expectedVersion },
+      'PUT',
       signal,
     ),
-  saveRunModule: (projectId: string, runId: string, body: RunModuleSave, signal?: AbortSignal) =>
-    request<Resource<ProjectModule>>(
-      project(projectId) + '/runs/' + encodeURIComponent(runId) + '/save-module',
-      body,
+  /** Submit formal business answers; only called after local validation. */
+  interactionAnswer: (
+    interactionId: string,
+    answers: Answer,
+    expectedVersion: number,
+    signal?: AbortSignal,
+  ) =>
+    request<Interaction>(
+      'interactions/' + encodeURIComponent(interactionId) + '/answer',
+      { answers, expectedVersion },
       'POST',
       signal,
     ),

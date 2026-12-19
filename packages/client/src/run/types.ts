@@ -1,27 +1,4 @@
-import type {
-  Snapshot,
-  Trace,
-  RerunOrigin,
-  RerunOptions,
-  RerunRequest,
-  RerunPreview,
-  RerunPreviewNode,
-  RerunPreviewInput,
-  RerunPreviewIssue,
-  RerunPreviewOperation,
-} from '@weave/contracts';
-import type { NodeCatalog } from '../api/index';
-
-export type {
-  RerunOrigin,
-  RerunOptions,
-  RerunRequest,
-  RerunPreview,
-  RerunPreviewNode,
-  RerunPreviewInput,
-  RerunPreviewIssue,
-  RerunPreviewOperation,
-};
+import type { Snapshot, Trace } from '@weave/contracts';
 
 export type RunInputField = {
   key: string;
@@ -39,32 +16,16 @@ export type RunInputField = {
 /** Project run snapshot plus the live flag returned by the project run route. */
 export type RunSnapshot = Snapshot & { live?: boolean };
 
-export type RunTab = 'canvas' | 'logs' | 'discussion' | 'delivery' | 'frames';
-
-/** Cross-component request to focus a run, a node, or a pending interaction. */
+/** Side-card target for a cross-component focus request. */
 export type RunFocus = {
   node?: string;
   slotId?: string;
   interactionId?: string;
-  tab?: RunTab;
+  frameId?: string;
+  /** `run` opens the side card 运行 tab; `canvas` only locates the node/frame. */
+  tab?: 'canvas' | 'run';
   /** Monotonic token so repeated focuses of the same target still apply. */
   at?: number;
-};
-
-export type RunViewProps = {
-  projectId: string;
-  runId: string;
-  nodes?: NodeCatalog;
-  focus?: RunFocus | null;
-  /** Switch back to the editor of the run's workflow. */
-  onEdit?: () => void;
-  onOpenHistory?: () => void;
-  onOpenRun?: (runId: string) => void;
-  onSavedModule?: () => void | Promise<unknown>;
-  /** Called whenever a new snapshot is loaded so the shell and bottom panel stay in sync. */
-  onSnapshot?: (snapshot: RunSnapshot) => void;
-  /** Called after control/rerun/delete/save actions that change project run summaries. */
-  onRunChanged?: () => void;
 };
 
 export type TraceQuery = {

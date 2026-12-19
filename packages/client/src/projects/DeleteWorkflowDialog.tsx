@@ -49,7 +49,7 @@ export default function DeleteWorkflowDialog({ trigger, name, savedName, dirty, 
         <header className="proj-dialog-head">
           <h2 id="delete-workflow-title">是否删除工作流</h2>
           <p id="delete-workflow-description">
-            将永久删除“{name}”{name !== savedName && `（保存名为“${savedName}”）`}及其所有版本，无法撤销。
+            将永久删除“{name}”{name !== savedName && `（保存名为“${savedName}”）`}及其当前定义，无法撤销。
             {dirty && '当前未保存的更改也会丢失。'}
             运行历史会保留。其他工作流中对它的引用可能失效。
           </p>

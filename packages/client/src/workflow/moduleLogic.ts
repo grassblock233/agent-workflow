@@ -13,21 +13,18 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return !!value && typeof value === 'object' && !Array.isArray(value);
 }
 
-function mergeHistory<T>(
-  history: readonly Resource<T>[] | undefined,
-  latest: readonly Resource<T>[] | undefined,
-) {
-  const map = new Map<string, Resource<T>>();
-  for (const row of [...(history ?? []), ...(latest ?? [])]) {
+/**
+ * Current project module definitions. Resources are single current definitions; `version` is an
+ * internal concurrency token and is never a selectable history.
+ */
+export function currentProjectModules(project: ProjectInfo): Resource<ProjectModule>[] {
+  const map = new Map<string, Resource<ProjectModule>>();
+  for (const row of project.modules ?? []) {
     if (!row || typeof row.id !== 'string') continue;
-    map.set(row.id + '@' + row.version, row);
+    const existing = map.get(row.id);
+    if (!existing || row.version >= existing.version) map.set(row.id, row);
   }
-  return [...map.values()].sort((a, b) => a.id.localeCompare(b.id) || a.version - b.version);
-}
-
-/** All versions of project modules, falling back to the latest list on older servers. */
-export function projectModuleHistory(project: ProjectInfo): Resource<ProjectModule>[] {
-  return mergeHistory(project.moduleHistory, project.modules);
+  return [...map.values()].sort((a, b) => a.id.localeCompare(b.id));
 }
 
 /**
@@ -110,16 +107,12 @@ export function resolveCallTarget(
 export type ProjectModuleTarget = {
   name: string;
   moduleName: string;
-  versions: number[];
-  latest?: number;
-  version?: number;
-  pinned: boolean;
   resource?: Resource<ProjectModule>;
   known: boolean;
   missing: boolean;
 };
 
-/** Resolve a module node's project module/version. Only callable graphs are considered. */
+/** Resolve a module node to its current project module definition. Only callable graphs count. */
 export function resolveProjectModuleTarget(
   config: Record<string, unknown>,
   modules: readonly Resource<ProjectModule>[] | undefined,
@@ -127,49 +120,29 @@ export function resolveProjectModuleTarget(
   const name = typeof config.name === 'string' ? config.name.trim() : '';
   const explicit = config.projectModule === true;
   const valid = (modules ?? []).filter((row) => row && row.id === name && !!moduleGraphOf(row.value));
-  const versions = [...new Set(valid.map((row) => row.version))].sort((a, b) => b - a);
-  const latest = versions[0];
-  const latestRow = valid.find((row) => row.version === latest);
-  const rawVersion = config.implementation;
-  const pinned = rawVersion !== undefined && rawVersion !== null && rawVersion !== '';
-  const requested = pinned ? Number(rawVersion) : undefined;
-  const resource = pinned ? valid.find((row) => row.version === requested) : latestRow;
+  const resource = valid.reduce<Resource<ProjectModule> | undefined>(
+    (best, row) => (!best || row.version >= best.version ? row : best),
+    undefined,
+  );
+  // Generated internal stage nodes (design-check, plan-author, ...) embed their own public
+  // ports in config and must not be reported as a missing project module.
+  const embedded = isRecord(config.inputs) || isRecord(config.outputs);
   const known = explicit || valid.length > 0;
+  if (!known && embedded) return { name, moduleName: name, known: false, missing: false };
   if (!known)
     return {
       name,
       moduleName: name,
-      versions: [],
-      pinned,
       known: false,
       missing: true,
     };
-  const version = resource?.version ?? (pinned && Number.isFinite(requested) ? requested : latest);
   return {
     name,
-    moduleName: resource?.value?.name || latestRow?.value?.name || name,
-    versions,
-    ...(latest !== undefined ? { latest } : {}),
-    ...(version !== undefined ? { version } : {}),
-    pinned,
+    moduleName: resource?.value?.name || name,
     ...(resource ? { resource } : {}),
     known: true,
     missing: !resource,
   };
-}
-
-export function moduleVersions(
-  modules: readonly Resource<ProjectModule>[] | undefined,
-  id: string,
-  validOnly = false,
-): number[] {
-  return [
-    ...new Set(
-      (modules ?? [])
-        .filter((row) => row && row.id === id && (!validOnly || !!moduleGraphOf(row.value)))
-        .map((row) => row.version),
-    ),
-  ].sort((a, b) => b - a);
 }
 
 /**
@@ -180,16 +153,16 @@ export function withProjectModuleTypes(
   nodes: readonly NodeType[],
   modules: readonly Resource<ProjectModule>[] | undefined,
 ): NodeType[] {
-  const latest = new Map<string, Resource<ProjectModule>>();
+  const current = new Map<string, Resource<ProjectModule>>();
   for (const row of modules ?? []) {
     if (!row || !moduleGraphOf(row.value)) continue;
-    const existing = latest.get(row.id);
-    if (!existing || row.version > existing.version) latest.set(row.id, row);
+    const existing = current.get(row.id);
+    if (!existing || row.version > existing.version) current.set(row.id, row);
   }
-  if (!latest.size) return [...nodes];
-  const ids = new Set(latest.keys());
+  if (!current.size) return [...nodes];
+  const ids = new Set(current.keys());
   const result = nodes.filter((node) => !(node.type === 'module' && ids.has(node.name)));
-  for (const [id, resource] of latest) {
+  for (const [id, resource] of current) {
     const shape = safeGraphEndpoints(moduleGraphOf(resource.value));
     result.push({
       type: 'module',

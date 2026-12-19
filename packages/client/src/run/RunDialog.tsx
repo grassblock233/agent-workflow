@@ -23,6 +23,7 @@ export default function RunDialog({
   onClose,
   onLocate,
   onStarted,
+  onStarting,
 }: {
   projectId: string;
   workflow: Resource<Workflow>;
@@ -30,6 +31,8 @@ export default function RunDialog({
   onClose: () => void;
   onLocate: (message: string) => void;
   onStarted: (runId: string) => void;
+  /** Locks the canvas while the start request is in flight; cleared on failure/cancel. */
+  onStarting?: (starting: boolean) => void;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const first = useRef<HTMLInputElement>(null);
@@ -163,6 +166,7 @@ export default function RunDialog({
     event.preventDefault();
     if (busy || !form) return;
     setBusy(true);
+    onStarting?.(true);
     setError('');
     try {
       const inputs: Record<string, unknown> = {};
@@ -184,13 +188,33 @@ export default function RunDialog({
         .map(({ nodeId, source, id }) => ({ nodeId, source, id }));
       const started = await projects.startRun(projectId, {
         workflowId: workflow.id,
-        version: workflow.version,
         inputs,
         ...(skillSelections.length ? { skillSelections } : {}),
       });
       onClose();
+      onStarting?.(false);
       onStarted(started.runId);
     } catch (e) {
+      // A lost response must not create a duplicate run: verify whether the server already
+      // accepted this workflow's start before offering a retry.
+      try {
+        const runs = await projects.runs(projectId);
+        const active = runs.find(
+          (run) =>
+            run.workflowId === workflow.id &&
+            run.live !== false &&
+            ['running', 'waiting', 'pausing', 'paused', 'cancelling'].includes(run.status),
+        );
+        if (active) {
+          onClose();
+          onStarting?.(false);
+          onStarted(active.id);
+          return;
+        }
+      } catch {
+        // Verification failed too; keep the form and let the user retry explicitly.
+      }
+      onStarting?.(false);
       setError((e as Error).message);
     } finally {
       setBusy(false);

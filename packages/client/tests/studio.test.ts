@@ -14,7 +14,6 @@ import {
   referenceLabel,
   referenceSummary,
   runStatusGroup,
-  versionList,
 } from '../src/library/logic';
 import {
   mergeProjectCatalog,
@@ -131,7 +130,7 @@ test('连接测试结果按后端 code 分类，并展示请求发送情况', ()
   assert.equal(offline.requestSent, false);
 });
 
-test('角色/模块分组、引用摘要与版本列表', () => {
+test('角色/模块分组与引用摘要（无固定版本展示）', () => {
   assert.equal(agentScopeLabel('builtin'), '内置');
   assert.equal(agentScopeLabel('global'), '用户全局');
   assert.equal(agentScopeLabel('project'), '工程专属');
@@ -161,13 +160,10 @@ test('角色/模块分组、引用摘要与版本列表', () => {
     workflowName: '主流程',
     nodeId: 'agent-1',
     label: '分析员',
-    version: 2,
   };
-  assert.equal(referenceLabel(reference), '主流程 · 分析员 · 固定 v2');
+  assert.equal(referenceLabel(reference), '主流程 · 分析员');
   assert.equal(referenceSummary([]), '未被工作流引用');
   assert.match(referenceSummary([reference, { workflowId: 'other', nodeId: 'n2' }]), /被 2 处引用/);
-  assert.deepEqual(versionList({ version: 2, versions: [1, 2, 3] }), [3, 2, 1]);
-  assert.deepEqual(versionList({ version: 4 }), [4]);
 });
 
 test('运行过滤与待处理汇总', () => {

@@ -57,7 +57,6 @@ const snapshot = (over: Partial<Snapshot> = {}): Snapshot => ({
   discussion: [],
   specifications: [],
   workflow: { name: '流程', graph: minimal.graph },
-  workflowVersion: 2,
   workspace: { name: '工程', path: '/tmp/project-1', grants: {} },
   graph: minimal,
   interactions: [],
@@ -114,6 +113,8 @@ test('pendingItems 解析来源节点与运行标题，nodeRefs 提供兜底标�
   assert.deepEqual(items, [
     {
       runId: 'run-1',
+      workflowId: 'wf-1',
+      workflowName: '流程',
       runTitle: '一次运行',
       interactionId: 'q-1',
       title: '需要你的回答',

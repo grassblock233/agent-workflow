@@ -4,6 +4,7 @@ import { status } from '../api/index';
 import { projects } from '../api/projects';
 import Icon from '../primitives/Icon';
 import { formatDateTime, formatOpenedAt, simpleError } from '../projects/logic';
+import { isActiveRunStatus, isLiveRootRun } from '../projects/runBinding';
 import { filterRuns, filterRunsByWorkflow, pendingTotal, runStatusGroup, type RunFilter } from './logic';
 
 const runIcons = {
@@ -15,12 +16,15 @@ const runIcons = {
 
 const filters: { id: RunFilter; label: string }[] = [
   { id: 'all', label: '全部' },
-  { id: 'active', label: '进行中' },
   { id: 'completed', label: '已完成' },
   { id: 'failed', label: '失败或阻塞' },
   { id: 'cancelled', label: '已取消' },
 ];
 
+/**
+ * Ended local runs and project mirrors. Active local runs stay on their workflow tab; opening a
+ * history entry always enters the read-only snapshot in the same canvas.
+ */
 export default function RunHistory({
   projectId,
   workflows,
@@ -54,19 +58,24 @@ export default function RunHistory({
     void load();
   }, [load]);
 
-  const hasActive = !!runs?.some((run) => runStatusGroup(run.status) === 'active');
+  // Mirrors can still record a non-terminal status; poll while any listed run may still change.
+  const hasRecordedActive = !!runs?.some(
+    (run) => !isLiveRootRun(run) && isActiveRunStatus(run.status),
+  );
   useEffect(() => {
-    if (!hasActive) return;
-    const timer = window.setInterval(() => void load(), 3000);
+    if (!hasRecordedActive) return;
+    const timer = window.setInterval(() => void load(), 5000);
     return () => window.clearInterval(timer);
-  }, [hasActive, load]);
+  }, [hasRecordedActive, load]);
 
-  const scoped = filterRunsByWorkflow(runs ?? [], workflow);
+  const history = (runs ?? []).filter((run) => !isLiveRootRun(run));
+  const scoped = filterRunsByWorkflow(history, workflow);
   const visible = filterRuns(scoped, filter);
   const pending = pendingTotal(scoped);
   const count = (id: RunFilter) =>
     id === 'all' ? scoped.length : scoped.filter((run) => runStatusGroup(run.status) === id).length;
   const workflowName = (id: string) => workflows?.find((row) => row.id === id)?.value.name ?? id;
+  const activeHidden = (runs ?? []).filter((run) => isLiveRootRun(run)).length;
 
   return (
     <div className="lib-page">
@@ -74,8 +83,7 @@ export default function RunHistory({
         <div>
           <h1>运行历史</h1>
           <p>
-            工程目录 .weave/runs/
-            与本机实时运行合并展示。打开运行可查看执行画布、节点与边详情、日志轨迹、交付与待处理事项；可按工作流和状态筛选。
+            已结束的本机运行与工程镜像记录。打开记录会在工作台画布中查看当时的只读快照（节点状态、过程、交付与问题）；进行中的运行从左侧工作流标签进入。
           </p>
         </div>
       </header>
@@ -119,6 +127,9 @@ export default function RunHistory({
             <Icon name="clock-history" size={11} /> {pending} 项待处理
           </span>
         )}
+        {activeHidden > 0 && (
+          <span className="proj-hint">另有 {activeHidden} 条进行中的运行，请从工作流标签进入并终止。</span>
+        )}
         <div className="lib-head-actions">
           <button
             type="button"
@@ -156,14 +167,8 @@ export default function RunHistory({
                           : '')
                       }
                     >
-                      {status(run.status)}
+                      {isLiveRootRun(run) ? status(run.status) : '记录时 ' + status(run.status)}
                     </span>
-                    {run.live && <span className="proj-badge">实时</span>}
-                    {run.rerunOf && (
-                      <span className="proj-badge" title={'原运行 ' + run.rerunOf.runId}>
-                        {run.rerunOf.only ? '试跑' : '局部重跑'}
-                      </span>
-                    )}
                     {run.pending > 0 && <span className="proj-badge warn">{run.pending} 待处理</span>}
                   </span>
                   <small>

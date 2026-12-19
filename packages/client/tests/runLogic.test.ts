@@ -10,35 +10,23 @@ import type {
   Snapshot,
   Trace,
 } from '@weave/contracts';
-import type { RerunPreview, RerunPreviewInput } from '@weave/contracts';
 import {
   RUN_POLL_MS,
   RUN_STREAM_EVENTS,
   TRACE_PAGE_MAX,
   TRACE_PAGE_SIZE,
-  applyRerunJson,
-  defaultRunTab,
   describeEdge,
   findSlot,
   formatDuration,
   frameTrail,
   loadTraceMore,
   loadTraceRefresh,
-  mergeRerunInput,
   mergeTraceEntries,
   nodeTraceSummary,
-  parseRerunInputs,
   reconnectDelay,
-  rerunExecutable,
-  rerunInputText,
-  rerunIssueHints,
-  rerunIssueText,
-  rerunSwitchDraft,
-  rerunUpstreamChoices,
   resolveRunFocus,
   runResultOutputs,
   runStreamPath,
-  runTabs,
   shortRunId,
   traceLabel,
   traceLevel,
@@ -84,8 +72,7 @@ const snapshot = (over: Partial<Snapshot> = {}): Snapshot => {
     discussion: [],
     specifications: [],
     workflow: { name: '流程', graph: { nodes: [], edges: [] } },
-    workflowVersion: 2,
-    workspace: { name: '工程', path: '/tmp/project-1', grants: {} },
+      workspace: { name: '工程', path: '/tmp/project-1', grants: {} },
     graph,
     interactions: [],
     operations: [],
@@ -373,38 +360,45 @@ test('focus 目标解析：节点、节点槽、交互与 tab，以及缺失目�
     },
   ];
   assert.deepEqual(resolveRunFocus(root, { node: 'n1' }), {
-    tab: 'canvas',
+    tab: 'run',
     frameId: 'root',
     slotId: 's-root',
     node: 'n1',
   });
   assert.deepEqual(resolveRunFocus(root, { slotId: 's-child' }), {
-    tab: 'canvas',
+    tab: 'run',
     frameId: 'child',
     slotId: 's-child',
     node: 'c1',
   });
   assert.deepEqual(resolveRunFocus(root, { interactionId: 'q-1' }, interactions), {
-    tab: 'canvas',
+    tab: 'run',
     interactionId: 'q-1',
     frameId: 'child',
     slotId: 's-child',
     node: 'c1',
   });
   assert.deepEqual(resolveRunFocus(root, { interactionId: 'missing' }, interactions), {
-    tab: 'canvas',
+    tab: 'run',
     interactionId: 'missing',
     missing: 'interaction',
   });
-  assert.deepEqual(resolveRunFocus(root, { tab: 'logs' }), { tab: 'logs' });
-  assert.deepEqual(resolveRunFocus(root, { node: 'n1', tab: 'logs' }), {
+  assert.deepEqual(resolveRunFocus(root, { tab: 'canvas' }), { tab: 'canvas' });
+  assert.deepEqual(resolveRunFocus(root, { node: 'n1', tab: 'canvas' }), {
     tab: 'canvas',
     frameId: 'root',
     slotId: 's-root',
     node: 'n1',
   });
-  assert.deepEqual(resolveRunFocus(root, { node: 'none' }), { tab: 'canvas', missing: 'node' });
-  assert.deepEqual(resolveRunFocus(root, { slotId: 'none' }), { tab: 'canvas', missing: 'slot' });
+  assert.deepEqual(resolveRunFocus(root, { frameId: 'child' }), { frameId: 'child' });
+  assert.deepEqual(resolveRunFocus(root, { node: 'n1', frameId: 'child' }), {
+    tab: 'run',
+    frameId: 'root',
+    slotId: 's-root',
+    node: 'n1',
+  });
+  assert.deepEqual(resolveRunFocus(root, { node: 'none' }), { tab: 'run', missing: 'node' });
+  assert.deepEqual(resolveRunFocus(root, { slotId: 'none' }), { tab: 'run', missing: 'slot' });
   assert.deepEqual(resolveRunFocus(root, null), {});
 });
 
@@ -438,207 +432,6 @@ test('帧面包屑与节点槽查找覆盖子帧和 past 旧帧', () => {
   assert.equal(findSlot(root, 'missing'), undefined);
 });
 
-test('Rerun 预览：可执行性、问题提示、输入格式化/合并与解析', () => {
-  const preview = (over: Partial<RerunPreview> = {}): RerunPreview => ({
-    projectId: 'project-1',
-    runId: 'run-1',
-    slotId: 's-1',
-    node: 'n1',
-    only: false,
-    reusable: [],
-    reset: [],
-    skipped: [],
-    upstream: [],
-    inputs: [],
-    issues: [],
-    changes: {},
-    operations: { unresolved: [], repeated: [] },
-    executable: true,
-    ...over,
-  });
-  assert.equal(rerunExecutable(undefined), false);
-  assert.equal(rerunExecutable(preview()), true);
-  assert.equal(rerunExecutable(preview({ executable: false })), false);
-  assert.equal(
-    rerunExecutable(preview({ issues: [{ code: 'MISSING_INPUT', message: '缺少输入', ports: ['task'] }] })),
-    false,
-  );
-
-  assert.match(
-    rerunIssueText({ code: 'MISSING_INPUT', message: '缺少 task', ports: ['task'], node: 'n1' }),
-    /缺少必填输入.*节点 n1.*端口 task.*缺少 task/,
-  );
-  assert.match(
-    rerunIssueText({ code: 'FEEDBACK_PARTIAL_RERUN', message: '需要整体重跑' }),
-    /反馈环需要整体重跑/,
-  );
-  assert.match(rerunIssueText({ code: 'UNKNOWN_CODE', message: '后端说明' }), /后端说明/);
-  assert.match(rerunIssueText({ code: 'BROKEN', message: '' }), /BROKEN/);
-  assert.match(
-    rerunIssueText({
-      code: 'UNRESOLVED_OPERATION',
-      message: '操作结果未知',
-      operation: 'op-1',
-      kind: 'files',
-      status: 'unknown',
-      sourceNode: 'n1',
-    }),
-    /存在尚未核对的外部操作.*操作 op-1.*类型 files.*状态 unknown.*来源节点 n1/,
-  );
-  assert.deepEqual(
-    rerunIssueHints([
-      { code: 'MISSING_INPUT', message: '缺少输入', ports: ['task'] },
-      { code: 'MISSING_FILE', message: '文件不存在', node: 'n1', port: 'source', path: '/tmp/x' },
-      { code: 'UNRESOLVED_OPERATION', message: '操作未知', operation: 'op-1' },
-      { code: 'MISSING_INPUT', message: '仍缺少输入', ports: ['count'] },
-      { code: 'UNKNOWN_CODE', message: '无提示' },
-    ]),
-    [
-      '可在下方填写缺失输入，或展开“高级：编辑 inputs JSON”编辑后重新预览。',
-      '可在“改选目标节点”中改选上游节点重跑，或在下方覆盖文件/目录输入后重新预览。',
-      '请先在“交付”页核对这些外部操作，或在“改选目标节点”中改选上游节点重跑。',
-    ],
-  );
-
-  assert.equal(rerunInputText('String', '原文'), '原文');
-  assert.equal(rerunInputText('Number', 3), '3');
-  assert.equal(rerunInputText('Boolean', true), 'true');
-  assert.equal(rerunInputText('Boolean', false), 'false');
-  assert.equal(rerunInputText('JSON', { a: 1 }), '{\n  "a": 1\n}');
-  assert.equal(rerunInputText('String', undefined), '');
-
-  const inputs: RerunPreviewInput[] = [
-    { port: 'task', type: 'String', required: true, supplied: false },
-    { port: 'count', type: 'Number', required: false, supplied: true, source: 'upstream' },
-    { port: 'flag', type: 'Boolean', required: false, supplied: false },
-    { port: 'meta', type: 'JSON', required: false, supplied: false },
-    { port: 'source', type: 'File', required: false, supplied: false },
-    { port: 'empty', type: 'String', required: false, supplied: false },
-  ];
-  const parsed = parseRerunInputs(inputs, {
-    task: '检查文件',
-    count: '3',
-    flag: 'true',
-    meta: '{"a":1}',
-    source: ' /tmp/a.txt ',
-  });
-  assert.deepEqual(parsed.errors, []);
-  assert.deepEqual(parsed.values, {
-    task: '检查文件',
-    count: 3,
-    flag: true,
-    meta: { a: 1 },
-    source: '/tmp/a.txt',
-  });
-  const invalid = parseRerunInputs(inputs, { count: 'many', flag: 'maybe', meta: '{bad' });
-  assert.deepEqual(Object.keys(invalid.values), []);
-  assert.equal(invalid.errors.length, 3);
-  assert.match(invalid.errors.join(' '), /端口 count 的输入需要是数字/);
-  assert.match(invalid.errors.join(' '), /端口 flag 的输入需要是 true 或 false/);
-  assert.match(invalid.errors.join(' '), /端口 meta 的输入需要是合法 JSON/);
-
-  assert.deepEqual(mergeRerunInput({ input: { task: '旧值', count: 1 } }, { task: '新值' }), {
-    task: '新值',
-    count: 1,
-  });
-  assert.deepEqual(mergeRerunInput({}, { task: '新值' }), { task: '新值' });
-
-  const jsonPreview = {
-    inputs,
-    input: { task: '旧值', count: 1, flag: false },
-  };
-  const applied = applyRerunJson(
-    jsonPreview,
-    JSON.stringify({ task: '新值', count: 2, flag: true, meta: { a: 1 } }),
-  );
-  assert.deepEqual(applied.errors, []);
-  assert.deepEqual(applied.dirty, { task: true, count: true, flag: true, meta: true });
-  assert.deepEqual(applied.values, {
-    task: '新值',
-    count: '2',
-    flag: 'true',
-    meta: '{\n  "a": 1\n}',
-    source: '',
-    empty: '',
-  });
-  assert.deepEqual(applied.overrides, { task: '新值', count: 2, flag: true, meta: { a: 1 } });
-  // Omitted ports keep the preview value and do not override the original input.
-  const partial = applyRerunJson(jsonPreview, JSON.stringify({ task: '只改任务' }));
-  assert.deepEqual(partial.errors, []);
-  assert.deepEqual(partial.dirty, { task: true });
-  assert.deepEqual(partial.values, {
-    task: '只改任务',
-    count: '1',
-    flag: 'false',
-    meta: '',
-    source: '',
-    empty: '',
-  });
-  assert.deepEqual(partial.overrides, { task: '只改任务' });
-  assert.match(applyRerunJson(jsonPreview, '{bad').errors[0], /合法 JSON 对象/);
-  assert.match(applyRerunJson(jsonPreview, '[]').errors[0], /端口名 → 值/);
-  assert.match(applyRerunJson(jsonPreview, '{"unknown":1}').errors[0], /未知输入端口：unknown/);
-  assert.match(
-    applyRerunJson(jsonPreview, JSON.stringify({ count: 'many' })).errors[0],
-    /端口 count 的输入需要是数字/,
-  );
-});
-
-test('默认 tab 与结果输出：完成且有输出时打开交付视图', () => {
-  const resultRoot = frame('root', { nodes: [node('result', 'result', '结果展示')], edges: [] }, [
-    slot('s-result', 'result', 'completed', { input: { text: '你好，甲！' } }),
-  ]);
-  const withResult = snapshot({ graph: resultRoot, status: 'completed' });
-  assert.deepEqual(runResultOutputs(resultRoot), [{ label: '结果展示', text: '你好，甲！' }]);
-  assert.deepEqual(runTabs(withResult), ['canvas', 'logs', 'delivery', 'frames']);
-  assert.equal(defaultRunTab(withResult, runTabs(withResult)), 'delivery');
-  assert.equal(defaultRunTab({ status: 'running' }, runTabs(withResult)), 'canvas');
-
-  const pendingResultRoot = frame('root', { nodes: [node('result', 'result', '结果展示')], edges: [] }, [
-    slot('s-result', 'result', 'pending', { input: { text: '未完成' } }),
-  ]);
-  assert.deepEqual(runResultOutputs(pendingResultRoot), []);
-  assert.deepEqual(runTabs(snapshot({ graph: pendingResultRoot })), ['canvas', 'logs', 'frames']);
-
-  const withOutput = snapshot({
-    graph: frame('root', { nodes: [], edges: [] }),
-    output: { text: '完成' },
-    status: 'completed',
-  });
-  assert.deepEqual(runTabs(withOutput), ['canvas', 'logs', 'delivery', 'frames']);
-  assert.equal(defaultRunTab(withOutput, runTabs(withOutput)), 'delivery');
-
-  const withDiscussion = snapshot({
-    status: 'running',
-    discussion: [trace('d-1', 'discussion.speech', { text: '发言' })],
-  });
-  assert.deepEqual(runTabs(withDiscussion), ['canvas', 'logs', 'discussion', 'frames']);
-  assert.equal(defaultRunTab(withDiscussion, runTabs(withDiscussion)), 'canvas');
-
-  const discussionModule = {
-    nodes: [
-      {
-        type: 'module' as const,
-        name: 'discuss',
-        title: '群聊',
-        version: 1,
-        inputs: {},
-        outputs: { discussion: 'JSON' },
-      },
-    ],
-    operators: [],
-    tools: [],
-  };
-  const moduleRun = snapshot({
-    workflow: {
-      name: '流程',
-      graph: { nodes: [{ id: 'm', type: 'module', config: { name: 'discuss' } }], edges: [] },
-    },
-  });
-  assert.ok(runTabs(moduleRun, discussionModule).includes('discussion'));
-  assert.ok(!runTabs(moduleRun).includes('discussion'));
-});
-
 test('SSE 辅助：事件清单、流地址、重连延迟、轮询间隔与 trace 查询串', () => {
   const events: readonly string[] = RUN_STREAM_EVENTS;
   for (const name of [
@@ -651,7 +444,6 @@ test('SSE 辅助：事件清单、流地址、重连延迟、轮询间隔与 tra
     'run.completed',
     'node.waiting',
     'interaction.answered',
-    'rerun.created',
   ])
     assert.ok(events.includes(name), 'missing stream event ' + name);
   assert.equal(runStreamPath('run/1', 12), 'runs/run%2F1/events?after=12');
@@ -673,52 +465,6 @@ test('SSE 辅助：事件清单、流地址、重连延迟、轮询间隔与 tra
   assert.equal(formatDuration(65_000), '1 分 5 秒');
   assert.equal(shortRunId('1234567890'), '12345678');
   assert.equal(shortRunId('abc'), 'abc');
-});
-
-test('重跑弹窗上游切换：解析根帧槽、缺失槽禁用、保留 only 并清空输入', () => {
-  const rootSlots = [slot('slot-a', 'A', 'completed'), slot('slot-c', 'C', 'completed')];
-  const choices = rerunUpstreamChoices(
-    [
-      { node: 'A', label: '节点 A', status: 'completed' },
-      { node: 'B', label: '节点 B', status: 'completed' },
-      { node: 'C', status: 'skipped' },
-    ],
-    rootSlots,
-  );
-  assert.deepEqual(choices, [
-    {
-      node: 'A',
-      label: '节点 A',
-      status: 'completed',
-      slotId: 'slot-a',
-      disabled: false,
-    },
-    {
-      node: 'B',
-      label: '节点 B',
-      status: 'completed',
-      disabled: true,
-      reason: '根帧缺少该节点的活动槽位，无法从此节点重跑。',
-    },
-    { node: 'C', status: 'skipped', slotId: 'slot-c', disabled: false },
-  ]);
-
-  const switched = rerunSwitchDraft(choices[0], true);
-  if ('error' in switched) throw new Error(switched.error);
-  assert.deepEqual(switched, {
-    target: { slotId: 'slot-a', node: 'A', label: '节点 A', only: true },
-    request: { slotId: 'slot-a', only: true, inputs: {} },
-    values: {},
-    dirty: {},
-    jsonText: '',
-    overrides: {},
-  });
-  const switchedOff = rerunSwitchDraft(choices[2], false);
-  assert.ok(!('error' in switchedOff));
-  if (!('error' in switchedOff)) assert.equal(switchedOff.target.only, false);
-  assert.deepEqual(rerunSwitchDraft(choices[1], true), {
-    error: '根帧缺少该节点的活动槽位，无法从此节点重跑。',
-  });
 });
 
 test('trace 增量分页：after 递增，可加载超过 500 条且无重复', async () => {

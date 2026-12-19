@@ -1,4 +1,4 @@
-import type { Graph, Node, Edge, Workflow, Shape, Ports } from '@weave/contracts';
+import type { Graph, Node, Edge, Workflow, Shape, Ports, Values } from '@weave/contracts';
 import { source, target, executionEdges, memoryAccess, validateMemoryEdge, type MemoryEdge } from '@weave/workflow/graph';
 import type { NodeCatalog } from '../api/index';
 import { agentPortsFromConfig, resolveAgentDefinition } from '../library/agentLogic';
@@ -71,6 +71,9 @@ export function ports(n: Node, types: NodeCatalog): Shape {
       return target.resource
         ? safeGraphEndpoints(target.resource.value.graph)
         : { inputs: {}, outputs: {} };
+    // Generated stage nodes (design-check / plan-author / ...) embed their ports in config.
+    const embedded = embeddedPorts(config);
+    if (embedded) return embedded;
   }
   if (n.type === 'module' && config.name === 'task-prepare')
     return {
@@ -382,9 +385,26 @@ export function nodeKind(n: Node, types: NodeCatalog) {
   const meta = types.nodes.find(
     (t) => t.type === n.type && ((n.type !== 'module' && n.type !== 'tool') || n.config.name === t.name),
   );
+  // Internal generated stage modules carry their own embedded ports and display label.
+  if (!meta && n.type === 'module' && n.label?.trim() && embeddedPorts(n.config)) return n.label.trim();
   return meta
     ? titleFor(meta)
     : ({ 'task-prepare': '准备任务', 'task-collect': '收集成果' }[String(n.config.name)] ?? '模块');
+}
+
+/** Embedded public ports of internal stage module nodes; absent for user payload configs. */
+function embeddedPorts(config: Values): Shape | undefined {
+  const inputs = config.inputs;
+  const outputs = config.outputs;
+  const valid = (value: unknown): value is Ports =>
+    !!value &&
+    typeof value === 'object' &&
+    !Array.isArray(value) &&
+    Object.values(value as Record<string, unknown>).every((item) => typeof item === 'string');
+  if (inputs === undefined && outputs === undefined) return undefined;
+  if (inputs !== undefined && !valid(inputs)) return undefined;
+  if (outputs !== undefined && !valid(outputs)) return undefined;
+  return { inputs: { ...(inputs as Ports | undefined) }, outputs: { ...(outputs as Ports | undefined) } };
 }
 
 export function nodeTitle(n: Node, types: NodeCatalog) {
@@ -397,6 +417,7 @@ export function nodeTitle(n: Node, types: NodeCatalog) {
   if (n.type === 'module') {
     const target = resolveProjectModuleTarget(n.config, types.projectModules);
     if (target.known) return target.moduleName || n.label || nodeKind(n, types);
+    if (n.label && n.label.trim()) return n.label.trim();
   }
   if (n.label) return n.label;
   if (n.type === 'agent') {

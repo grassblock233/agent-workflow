@@ -4,9 +4,9 @@ import { libraryApi } from '../api/library';
 import Icon from '../primitives/Icon';
 import { describeProjectError, errorCode } from '../projects/logic';
 import { useModalDialog } from '../projects/useModalDialog';
-import { agentScopeLabel, referenceLabel, versionList } from './logic';
+import { agentScopeLabel, referenceLabel } from './logic';
 
-type ImportSource = Pick<LibraryAgent, 'id' | 'name' | 'scope' | 'version' | 'versions'> & {
+type ImportSource = Pick<LibraryAgent, 'id' | 'name' | 'scope'> & {
   scope: 'builtin' | 'global';
 };
 
@@ -27,8 +27,6 @@ export function ImportAgentDialog({
   const targetInput = useRef<HTMLInputElement>(null);
   const [targetId, setTargetId] = useState(source.id);
   const [name, setName] = useState(source.name);
-  const versions = versionList(source);
-  const [version, setVersion] = useState(String(source.version));
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState('');
   const busyRef = useRef(false);
@@ -55,7 +53,6 @@ export function ImportAgentDialog({
       await libraryApi.importAgent(projectId, {
         id: source.id,
         scope: source.scope,
-        version: Number(version) || undefined,
         targetId: targetId.trim(),
         name: name.trim() || undefined,
       });
@@ -87,7 +84,7 @@ export function ImportAgentDialog({
         <header className="proj-dialog-head">
           <h2 id="agent-import-title">复制角色到工程</h2>
           <p>
-            来源：{source.name} · {agentScopeLabel(source.scope)} · v{source.version}
+            来源：{source.name} · {agentScopeLabel(source.scope)}
           </p>
         </header>
         <div className="proj-dialog-body">
@@ -128,24 +125,7 @@ export function ImportAgentDialog({
               }}
             />
           </div>
-          <div className="proj-field">
-            <label className="proj-label" htmlFor="agent-import-version">
-              来源版本
-            </label>
-            <select
-              id="agent-import-version"
-              value={version}
-              disabled={busy}
-              onChange={(event) => setVersion(event.target.value)}
-            >
-              {versions.map((item) => (
-                <option key={item} value={item}>
-                  v{item}
-                </option>
-              ))}
-            </select>
-            <small>复制后独立修改，不影响全局/内置角色和原版本。</small>
-          </div>
+          <p className="proj-hint">复制使用当前定义；复制后独立修改，不影响全局/内置角色。</p>
         </div>
         <footer className="proj-dialog-foot">
           <p className="proj-foot-status" role="status">
@@ -185,7 +165,7 @@ export function PublishAgentDialog({
   const globalInput = useRef<HTMLInputElement>(null);
   const [globalId, setGlobalId] = useState(agent.id);
   const [name, setName] = useState(agent.name);
-  const [expectedVersion, setExpectedVersion] = useState('');
+  const [overwriteVersion, setOverwriteVersion] = useState<number>();
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState('');
   const busyRef = useRef(false);
@@ -206,19 +186,14 @@ export function PublishAgentDialog({
       globalInput.current?.focus();
       return;
     }
-    if (expectedVersion.trim() !== '' && !Number.isSafeInteger(Number(expectedVersion))) {
-      setProblem('覆盖版本号需要是非负整数，或留空表示新建全局角色。');
-      return;
-    }
     setBusy(true);
     setProblem('');
     try {
       await libraryApi.publishAgent(projectId, {
         agentId: agent.id,
-        version: agent.version,
         globalId: globalId.trim(),
         name: name.trim() || undefined,
-        ...(expectedVersion.trim() !== '' ? { expectedVersion: Number(expectedVersion) } : {}),
+        ...(overwriteVersion !== undefined ? { expectedVersion: overwriteVersion } : {}),
       });
       await onDone();
       close();
@@ -227,9 +202,9 @@ export function PublishAgentDialog({
       const current = (error as { currentVersion?: number }).currentVersion;
       const text = describeProjectError(error, 'library');
       if ((code === 'GLOBAL_EXISTS' || code === 'VERSION_CONFLICT') && current != null) {
-        setExpectedVersion(String(current));
+        setOverwriteVersion(current);
         setProblem(
-          text + ` 已填入当前全局版本 v${current}：修改全局 ID/名称可另存为副本；确认覆盖请再次点击发布。`,
+          text + ' 当前全局定义已被修改或已存在；确认覆盖会写入当前定义，或修改全局 ID/名称另存为副本。',
         );
       } else setProblem(text);
     } finally {
@@ -248,8 +223,7 @@ export function PublishAgentDialog({
         <header className="proj-dialog-head">
           <h2 id="agent-publish-title">发布为全局角色</h2>
           <p>
-            工程角色 {agent.name} · v{agent.version}
-            。发布后其他工程可复制使用；凭据与私人上下文不会随角色发布。
+            工程角色 {agent.name}。发布使用当前定义；发布后其他工程可复制使用，凭据与私人上下文不会随角色发布。
           </p>
         </header>
         <div className="proj-dialog-body">
@@ -270,6 +244,7 @@ export function PublishAgentDialog({
               autoComplete="off"
               onChange={(event) => {
                 setGlobalId(event.target.value);
+                setOverwriteVersion(undefined);
                 if (problem) setProblem('');
               }}
             />
@@ -289,23 +264,24 @@ export function PublishAgentDialog({
               }}
             />
           </div>
-          <div className="proj-field">
-            <label className="proj-label" htmlFor="agent-publish-version">
-              覆盖已有全局版本 <small>可选</small>
-            </label>
-            <input
-              id="agent-publish-version"
-              type="number"
-              min={0}
-              value={expectedVersion}
-              disabled={busy}
-              placeholder="留空表示新建全局角色；冲突后会自动填入当前版本"
-              onChange={(event) => setExpectedVersion(event.target.value)}
-            />
-            <small>
-              已有同名全局角色时，填写其当前版本号可覆盖；不想覆盖请修改全局 ID 或名称另存为副本。
-            </small>
-          </div>
+          {overwriteVersion !== undefined && (
+            <div className="proj-notice">
+              <Icon name="exclamation-triangle" size={14} />
+              <span>
+                将覆盖现有全局角色（当前定义已核对）。
+                <button
+                  type="button"
+                  className="proj-btn quiet"
+                  onClick={() => {
+                    setOverwriteVersion(undefined);
+                    setProblem('');
+                  }}
+                >
+                  改为另存副本
+                </button>
+              </span>
+            </div>
+          )}
         </div>
         <footer className="proj-dialog-foot">
           <p className="proj-foot-status" role="status">
@@ -320,7 +296,7 @@ export function PublishAgentDialog({
             取消
           </button>
           <button type="submit" className="proj-btn primary" disabled={busy}>
-            {busy ? '正在发布…' : '发布到全局'}
+            {busy ? '正在发布…' : overwriteVersion !== undefined ? '确认覆盖全局角色' : '发布到全局'}
           </button>
         </footer>
       </form>
@@ -374,7 +350,7 @@ export function AgentReferencesDialog({
         <header className="proj-dialog-head">
           <h2 id="agent-references-title">引用位置</h2>
           <p>
-            {agent.name} · {agentScopeLabel(agent.scope)} · v{agent.version}
+            {agent.name} · {agentScopeLabel(agent.scope)}
           </p>
         </header>
         <div className="proj-dialog-body">
@@ -511,7 +487,7 @@ export function RemoveAgentDialog({
         <header className="proj-dialog-head">
           <h2 id="agent-remove-title">删除工程角色</h2>
           <p>
-            {agent.name} · v{agent.version}。只删除工程内的这份角色副本，不影响内置或全局角色。
+            {agent.name}。只删除工程内的这份角色副本，不影响内置或全局角色。
           </p>
         </header>
         <div className="proj-dialog-body">

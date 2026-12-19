@@ -265,7 +265,7 @@ test('模块默认名与帧策略摘要', () => {
 });
 
 
-test('项目 trace 与局部重跑 API 使用约定路径、查询参数与请求体', async () => {
+test('项目 trace、终止运行与交互草稿/回答 API 使用约定路径与请求体', async () => {
   const storage = new Map<string, string>();
   const fakeStorage = {
     getItem: (key: string) => storage.get(key) ?? null,
@@ -324,56 +324,56 @@ test('项目 trace 与局部重跑 API 使用约定路径、查询参数与请�
     assert.equal(hit.url, '/api/v1/projects/p1/runs/r1/trace');
     assert.equal(hit.init?.method, 'GET');
 
-    reply = {
-      status: 200,
-      body: {
-        projectId: 'p1',
-        runId: 'r1',
-        slotId: 'slot-1',
-        node: 'n1',
-        only: true,
-        reusable: [],
-        reset: [],
-        skipped: [],
-        upstream: [],
-        inputs: [],
-        input: {},
-        issues: [],
-        changes: {},
-        operations: { unresolved: [], repeated: [] },
-        executable: true,
-      },
-    };
-    hit = await call(() =>
-      projects.rerunPreview('p1', 'r1', { slotId: 'slot-1', only: true, inputs: { task: '检查' } }),
-    );
-    assert.equal(hit.url, '/api/v1/projects/p1/runs/r1/rerun-preview');
+    reply = { status: 200, body: { status: 'cancelling', version: 5 } };
+    hit = await call(() => projects.cancelRun('r 1', 4));
+    assert.equal(hit.url, '/api/v1/runs/r%201/cancel');
     assert.equal(hit.init?.method, 'POST');
+    assert.deepEqual(JSON.parse(String(hit.init?.body)), { expectedVersion: 4 });
+
+    reply = { status: 200, body: { id: 'i1', revision: 3 } };
+    hit = await call(() =>
+      projects.interactionDraft('i/1', { q1: { text: '草稿' } }, 2),
+    );
+    assert.equal(hit.url, '/api/v1/interactions/i%2F1/draft');
+    assert.equal(hit.init?.method, 'PUT');
     assert.deepEqual(JSON.parse(String(hit.init?.body)), {
-      slotId: 'slot-1',
-      only: true,
-      inputs: { task: '检查' },
+      answers: { q1: { text: '草稿' } },
+      expectedVersion: 2,
     });
 
-    reply = { status: 200, body: { id: 'r2', runId: 'r2', version: 1 } };
+    reply = { status: 200, body: { id: 'i1', revision: 4, status: 'Answered' } };
     hit = await call(() =>
-      projects.rerunFrom('p1', 'r1', {
-        slotId: 'slot-1',
-        inputs: { task: '检查' },
-        expectedVersion: 3,
-      }),
+      projects.interactionAnswer('i1', { q1: { selected: ['o1'] } }, 3),
     );
-    assert.equal(hit.url, '/api/v1/projects/p1/runs/r1/rerun');
+    assert.equal(hit.url, '/api/v1/interactions/i1/answer');
     assert.equal(hit.init?.method, 'POST');
     assert.deepEqual(JSON.parse(String(hit.init?.body)), {
-      slotId: 'slot-1',
-      inputs: { task: '检查' },
+      answers: { q1: { selected: ['o1'] } },
       expectedVersion: 3,
     });
 
+    // New runs start from the current definition: no version in the request body.
+    reply = { status: 200, body: { id: 'r2', runId: 'r2', version: 1 } };
+    hit = await call(() =>
+      projects.startRun('p1', { workflowId: 'wf', inputs: { task: '检查' } }),
+    );
+    assert.equal(hit.url, '/api/v1/projects/p1/runs');
+    assert.equal(hit.init?.method, 'POST');
+    assert.deepEqual(JSON.parse(String(hit.init?.body)), {
+      workflowId: 'wf',
+      inputs: { task: '检查' },
+    });
+
+    // Library reads never request an old definition by number.
+    reply = { status: 200, body: {} };
+    hit = await call(() => projects.agent('p1', 'a 1'));
+    assert.equal(hit.url, '/api/v1/projects/p1/agents/a%201');
+    hit = await call(() => projects.module('p1', 'm 1'));
+    assert.equal(hit.url, '/api/v1/projects/p1/modules/m%201');
+
     reply = { status: 409, body: { code: 'VERSION_CONFLICT', currentVersion: 4, message: '版本冲突' } };
     await assert.rejects(
-      () => projects.rerunFrom('p1', 'r1', { slotId: 'slot-1', expectedVersion: 3 }),
+      () => projects.cancelRun('r1', 3),
       (error: Error & { code?: string; currentVersion?: number }) =>
         error.code === 'VERSION_CONFLICT' && error.currentVersion === 4,
     );

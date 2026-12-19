@@ -102,10 +102,11 @@ test('工程 hash 路由与编码可以往返，未知 hash 回到欢迎页', ()
     projectId: 'p1',
     view: 'settings',
   });
+  // `/run/:runId` is a deep link: it resolves to the workflow canvas (active) or snapshot.
   assert.deepEqual(parseHash('#project/p1/run/r%201'), {
     screen: 'project',
     projectId: 'p1',
-    view: 'run',
+    view: 'workflow',
     runId: 'r 1',
   });
   assert.equal(projectPageHash('p1', 'agents'), 'project/p1/agents');
@@ -113,14 +114,14 @@ test('工程 hash 路由与编码可以往返，未知 hash 回到欢迎页', ()
   assert.deepEqual(parseHash('#' + projectRunHash('p1', 'r/1')), {
     screen: 'project',
     projectId: 'p1',
-    view: 'run',
+    view: 'workflow',
     runId: 'r/1',
   });
 });
 
 test('首开工作流优先使用模板的默认工作流，否则回退到列表首个', () => {
   const withDefault = project({
-    template: { id: 'software-development', name: '软件开发', version: 1 },
+    template: { id: 'software-development', name: '软件开发' },
     workflows: [workflow('task-execution', '任务执行'), workflow('requirement-analysis', '需求分析')],
   });
   const templates = [template('software-development', 'requirement-analysis'), template('blank', 'main')];
@@ -128,7 +129,7 @@ test('首开工作流优先使用模板的默认工作流，否则回退到列�
   assert.equal(entryWorkflowId(withDefault), 'task-execution');
   assert.equal(
     entryWorkflowId(
-      project({ template: { id: 'blank', name: '空白', version: 1 }, workflows: [workflow('main')] }),
+      project({ template: { id: 'blank', name: '空白' }, workflows: [workflow('main')] }),
       templates,
     ),
     'main',
@@ -136,7 +137,7 @@ test('首开工作流优先使用模板的默认工作流，否则回退到列�
   assert.equal(entryWorkflowId(project({ workflows: [] }), templates), undefined);
   assert.equal(
     entryWorkflowId(
-      project({ template: { id: 'blank', name: '空白', version: 1 }, workflows: [workflow('x')] }),
+      project({ template: { id: 'blank', name: '空白' }, workflows: [workflow('x')] }),
       [template('blank', 'main')],
     ),
     'x',

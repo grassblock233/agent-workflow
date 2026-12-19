@@ -2,13 +2,21 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import type { Edge, Graph, Node, PublicFrame, PublicSlot, Snapshot, Trace } from '@weave/contracts';
+import type {
+  Edge,
+  Graph,
+  Interaction,
+  Node,
+  PublicFrame,
+  PublicSlot,
+  Snapshot,
+  Trace,
+} from '@weave/contracts';
 import type { RunSnapshot } from '../src/run/types';
-import { RerunUpstreamList } from '../src/run/RerunDialog';
 import { TraceEntry } from '../src/run/RunTrace';
-import RunFrames from '../src/run/RunFrames';
 import RunInspector from '../src/run/RunInspector';
-import RunLogs from '../src/run/RunLogs';
+import ProcessView from '../src/run/ProcessView';
+import { processSegments, filterProcessSegments, speakerLabels } from '../src/run/processModel';
 
 const node = (id: string, type: Node['type'] = 'agent', label?: string): Node => ({
   id,
@@ -46,7 +54,6 @@ const snapshot = (over: Partial<Snapshot> = {}): RunSnapshot => ({
   discussion: [],
   specifications: [],
   workflow: { name: '流程', graph: { nodes: [], edges: [] } },
-  workflowVersion: 2,
   workspace: { name: '工程', path: '/tmp/project-1', grants: {} },
   graph: frame('root', { nodes: [], edges: [] }),
   interactions: [],
@@ -124,7 +131,6 @@ test('检查器：数据边显示端点、轮次与传递值', () => {
       onSelect: () => {},
       onEnter: () => {},
       onEdgeClose: () => {},
-      onRerun: () => {},
     }),
   );
   assert.match(html, /数据连线/);
@@ -136,7 +142,7 @@ test('检查器：数据边显示端点、轮次与传递值', () => {
   assert.match(html, /数据边把源槽输出端口的值传给目标槽输入端口/);
 });
 
-test('检查器：根帧节点显示输入输出与重跑按钮，子帧节点提示不可重跑', () => {
+test('检查器：节点显示公开过程、输入输出与子图入口，不再出现重跑或试跑', () => {
   const root = frame('root', { nodes: [node('a', 'agent', '编码')], edges: [] }, [
     slot('slot-a', 'a', 'completed', { round: 2, input: { task: '写代码' }, output: { text: '完成' } }),
   ]);
@@ -158,176 +164,215 @@ test('检查器：根帧节点显示输入输出与重跑按钮，子帧节点�
       ],
     },
   });
-  const rootHtml = renderToStaticMarkup(
-    createElement(RunInspector, {
-      projectId: 'project-1',
-      runId: 'run-1',
-      view,
-      frame: view.graph,
-      selected: 'a',
-      refreshKey: 3,
-      live: true,
-      online: true,
-      onSelect: () => {},
-      onEnter: () => {},
-      onEdgeClose: () => {},
-      onRerun: () => {},
-    }),
-  );
+  const render = (over: Record<string, unknown> = {}) =>
+    renderToStaticMarkup(
+      createElement(RunInspector, {
+        projectId: 'project-1',
+        runId: 'run-1',
+        view,
+        frame: view.graph,
+        selected: 'a',
+        refreshKey: 3,
+        live: true,
+        online: true,
+        mode: 'run',
+        onSelect: () => {},
+        onEnter: () => {},
+        onEdgeClose: () => {},
+        ...over,
+      }),
+    );
+  const rootHtml = render();
   assert.match(rootHtml, /编码/);
   assert.match(rootHtml, /第 2 轮/);
   assert.match(rootHtml, /写代码/);
   assert.match(rootHtml, /完成/);
-  assert.match(rootHtml, /从此节点运行/);
-  assert.match(rootHtml, /单节点试跑/);
   assert.match(rootHtml, /展开子图/);
+  assert.match(rootHtml, /执行过程/);
   assert.match(rootHtml, /节点耗时/);
   assert.match(rootHtml, /该节点暂无模型调用记录/);
+  assert.match(rootHtml, /流程 · 运行 <code title="run-1">run-1<\/code>/);
+  assert.doesNotMatch(rootHtml, /从此节点运行|单节点试跑|重新运行|局部重跑/);
 
-  const historyHtml = renderToStaticMarkup(
-    createElement(RunInspector, {
-      projectId: 'project-1',
-      runId: 'run-1',
-      view,
-      frame: view.graph,
-      selected: 'a',
-      refreshKey: 3,
-      live: false,
-      online: false,
-      onSelect: () => {},
-      onEnter: () => {},
-      onEdgeClose: () => {},
-      onRerun: () => {},
-    }),
-  );
-  assert.match(historyHtml, /历史运行只读，不能局部重跑/);
+  // Viewing the previous round (edit + last run) marks the origin and the changed draft content.
+  const lastHtml = render({
+    mode: 'last',
+    live: false,
+    online: false,
+    overlay: {
+      status: 'completed',
+      round: 2,
+      fromLastRun: true,
+      changed: true,
+      runName: '旧名称',
+    },
+    onShowCurrentDefinition: () => {},
+  });
+  assert.match(lastHtml, /来自上次运行/);
+  assert.match(lastHtml, /草稿中的节点内容已修改/);
+  assert.match(lastHtml, /查看当前定义/);
 
-  const childHtml = renderToStaticMarkup(
-    createElement(RunInspector, {
-      projectId: 'project-1',
-      runId: 'run-1',
-      view,
-      frame: child,
-      selected: 'c1',
-      refreshKey: 3,
-      live: true,
-      online: true,
-      onSelect: () => {},
-      onEnter: () => {},
-      onEdgeClose: () => {},
-      onRerun: () => {},
-    }),
-  );
-  assert.match(childHtml, /仅根帧节点支持局部重跑/);
-  assert.doesNotMatch(childHtml, /从此节点运行/);
+  // Snapshot reading is read-only, with no current-definition jump.
+  const snapshotHtml = render({ mode: 'snapshot', live: false, online: false });
+  assert.match(snapshotHtml, /只读快照/);
+  assert.doesNotMatch(snapshotHtml, /查看当前定义/);
 });
 
-
-test('子图与模块 tab 保留根帧、子帧、图变更记录与另存为模块', () => {
-  const child = frame(
-    'child',
-    { nodes: [node('c1', 'agent', '子任务')], edges: [] },
-    [slot('slot-c', 'c1', 'completed')],
+test('过程模型：工具按实例分组、发言者过滤不拼接两组，问题在原位置展示', () => {
+  const entries: Trace[] = [
     {
-      edits: [
-        {
-          id: 'edit-1',
-          at: '2026-12-18T00:00:00.000Z',
-          by: '编排器',
-          nodeInvocationId: 'slot-m',
-          before: { nodes: 1, edges: 0 },
-          after: { nodes: 2, edges: 1 },
-          changes: {
-            addedNodes: [{ id: 'c1', type: 'agent', label: '子任务' }],
-            updatedNodes: [],
-            removedNodes: [],
-            addedEdges: [{ kind: 'data', from: ['c1', 'text'], to: ['c1', 'task'] }],
-            removedEdges: [],
-          },
-        },
+      id: 'inv-1',
+      nodeInvocationId: 'slot-a',
+      time: '2026-12-18T00:00:00.000Z',
+      type: 'invocation',
+      detail: { agent: '需求主持人', instance: 'inst-host', invocationId: 'inv-1', status: 'completed' },
+    },
+    {
+      id: 'req-1',
+      nodeInvocationId: 'slot-a',
+      time: '2026-12-18T00:00:01.000Z',
+      type: 'business',
+      detail: {
+        agent: '需求主持人',
+        instance: 'inst-host',
+        invocationId: 'inv-1',
+        reply: { status: 'completed', text: '我先核对现有的导入入口。' },
+        tools: [
+          { id: 't1', name: 'read_file', arguments: { path: 'src/import.ts' }, status: 'success' },
+          { id: 't2', name: 'read_file', arguments: { path: 'src/routes.ts' }, status: 'success' },
+        ],
+      },
+    },
+    {
+      id: 'inv-2',
+      nodeInvocationId: 'slot-a',
+      time: '2026-12-18T00:00:03.000Z',
+      type: 'invocation',
+      detail: { agent: '独立审查者', instance: 'inst-review', invocationId: 'inv-2', status: 'completed' },
+    },
+    {
+      id: 'req-2',
+      nodeInvocationId: 'slot-a',
+      time: '2026-12-18T00:00:04.000Z',
+      type: 'business',
+      detail: {
+        agent: '独立审查者',
+        instance: 'inst-review',
+        invocationId: 'inv-2',
+        reply: { status: 'completed', text: '还需要说明遇到重复记录时如何处理。' },
+        tools: [{ id: 't3', name: 'shell', arguments: { command: 'npm test' }, status: 'success' }],
+      },
+    },
+    {
+      id: 'inv-3',
+      nodeInvocationId: 'slot-a',
+      time: '2026-12-18T00:00:06.000Z',
+      type: 'invocation',
+      detail: { agent: '需求主持人', instance: 'inst-host', invocationId: 'inv-3', status: 'completed' },
+    },
+    {
+      id: 'req-3',
+      nodeInvocationId: 'slot-a',
+      time: '2026-12-18T00:00:07.000Z',
+      type: 'business',
+      detail: {
+        agent: '需求主持人',
+        instance: 'inst-host',
+        invocationId: 'inv-3',
+        reply: { status: 'completed', text: '规范需要明确重复记录的合并规则。' },
+      },
+    },
+  ];
+  const interactions: Interaction[] = [
+    {
+      id: 'q-1',
+      source: 'slot-a',
+      kind: 'business',
+      title: '重复记录要覆盖还是跳过？',
+      revision: 1,
+      status: 'Pending',
+      questions: [
+        { id: 'qu-1', type: 'single_select', question: '重复记录要覆盖还是跳过？', required: true, options: [] },
       ],
     },
+  ];
+  const segments = processSegments({ entries, interactions, slotId: 'slot-a' });
+  assert.deepEqual(
+    segments.map((segment) => segment.kind),
+    ['text', 'tools', 'text', 'tools', 'text', 'interaction'],
   );
-  const root = frame('root', { nodes: [node('m', 'module', '执行模块')], edges: [] }, [
-    { ...slot('slot-m', 'm', 'expanded'), child },
-  ]);
-  const view = snapshot({ graph: root, workflow: { name: '主流程', graph: root.graph } });
+  const groups = segments.filter((segment) => segment.kind === 'tools');
+  assert.equal(groups.length, 2);
+  assert.equal(groups[0].kind === 'tools' && groups[0].summary, '读取了 2 个文件');
+  assert.equal(groups[1].kind === 'tools' && groups[1].summary, '执行了 1 条命令');
+  assert.equal((groups[0] as { speaker?: string }).speaker, 'inst-host');
+  assert.equal((groups[1] as { speaker?: string }).speaker, 'inst-review');
+  const labels = speakerLabels(segments);
+  assert.equal(labels.get('inst-host'), '需求主持人');
+  assert.equal(labels.get('inst-review'), '独立审查者');
+  // Filtering leaves the middle speaker out without concatenating the surrounding tool groups.
+  assert.deepEqual(
+    filterProcessSegments(segments, 'inst-host').map((segment) => segment.kind),
+    ['text', 'tools', 'text', 'interaction'],
+  );
+
   const html = renderToStaticMarkup(
-    createElement(RunFrames, {
-      projectId: 'project-1',
-      runId: 'run-1',
-      view,
-      onSavedModule: () => {},
+    createElement(ProcessView, { entries, interactions, slotId: 'slot-a', running: false }),
+  );
+  assert.match(html, /全部 Agent/);
+  assert.match(html, /需求主持人/);
+  assert.match(html, /独立审查者/);
+  assert.match(html, /我先核对现有的导入入口/);
+  assert.match(html, /读取了 2 个文件/);
+  assert.match(html, /执行了 1 条命令/);
+  assert.match(html, /重复记录要覆盖还是跳过/);
+  assert.match(html, /待回答/);
+  // Tool groups are collapsed by default, so individual tool names are not rendered yet.
+  assert.doesNotMatch(html, /read_file/);
+
+  const single = renderToStaticMarkup(
+    createElement(ProcessView, {
+      entries: entries.slice(0, 2),
+      slotId: 'slot-a',
+      running: true,
     }),
   );
-  assert.match(html, /子图与模块/);
-  assert.match(html, /主流程/);
-  assert.match(html, /执行模块/);
-  assert.match(html, /图变更记录（1）/);
-  assert.match(html, /新增节点 子任务/);
-  assert.match(html, /新增连线 c1\.text → c1\.task/);
-  assert.match(html, /另存为模块/);
+  assert.match(single, /角色：需求主持人/);
+  assert.doesNotMatch(single, /全部 Agent/);
 });
 
-test('日志 tab 渲染运行选择、节点与级别过滤、空状态和实时片段', () => {
-  const root = frame('root', { nodes: [node('a', 'agent', '编码')], edges: [] }, [
-    slot('slot-a', 'a', 'running'),
-  ]);
-  const running = snapshot({
-    graph: root,
-    status: 'running',
-    title: '实时运行',
-    live: true,
-  });
-  const html = renderToStaticMarkup(
-    createElement(RunLogs, {
-      projectId: 'project-1',
-      runId: 'run-1',
-      view: running,
-      selectedSlotId: 'slot-a',
-      selectedLabel: '编码',
-      fragments: { 'inv-1': { requestId: 'req-1', text: '正在生成正文' } },
-      refreshKey: 3,
-      onLocate: () => {},
-      onOpenRun: () => {},
-    }),
-  );
-  assert.match(html, /日志与轨迹/);
-  assert.match(html, /选择运行/);
-  assert.match(html, /实时运行 · 运行中 · 实时 · run-1/);
-  assert.match(html, /按节点过滤/);
-  assert.match(html, /编码 · 第 1 轮 · slot-a/);
-  assert.match(html, /全部级别/);
-  assert.match(html, /只看选中节点：编码/);
-  assert.match(html, /实时片段/);
-  assert.match(html, /正在生成正文/);
-  assert.match(html, /这次运行还没有调用记录/);
-});
-
-test('重跑弹窗上游列表：可用项可切换，缺失根帧槽的项禁用并给出原因', () => {
-  const html = renderToStaticMarkup(
-    createElement(RerunUpstreamList, {
-      choices: [
-        { node: 'A', label: '节点 A', status: 'completed', slotId: 'slot-a', disabled: false },
-        {
-          node: 'B',
-          label: '节点 B',
-          status: 'completed',
-          disabled: true,
-          reason: '根帧缺少该节点的活动槽位，无法从此节点重跑。',
-        },
-      ],
-      onSwitch: () => {},
-    }),
-  );
-  assert.match(html, /节点 A/);
-  assert.match(html, /已完成/);
-  assert.match(html, /改从此节点重跑/);
-  assert.match(html, /节点 B/);
-  assert.match(html, /根帧缺少该节点的活动槽位，无法从此节点重跑/);
-  assert.equal((html.match(/改从此节点重跑/g) ?? []).length, 1);
-  assert.match(
-    renderToStaticMarkup(createElement(RerunUpstreamList, { choices: [], onSwitch: () => {} })),
-    /当前目标没有上游节点/,
-  );
+test('过程模型：进行中的工具组给出活动摘要，同角色不同实例保持独立身份', () => {
+  const entries: Trace[] = [
+    {
+      id: 'req-a',
+      nodeInvocationId: 'slot-a',
+      time: '2026-12-18T00:00:01.000Z',
+      type: 'business',
+      detail: {
+        agent: '审查者',
+        instance: 'inst-1',
+        invocationId: 'inv-1',
+        tools: [{ id: 't1', name: 'read_file', arguments: { path: 'src/a.ts' } }],
+      },
+    },
+    {
+      id: 'req-b',
+      nodeInvocationId: 'slot-a',
+      time: '2026-12-18T00:00:02.000Z',
+      type: 'business',
+      detail: {
+        agent: '审查者',
+        instance: 'inst-2',
+        invocationId: 'inv-2',
+        tools: [{ id: 't2', name: 'grep', arguments: { pattern: 'foo' } }],
+      },
+    },
+  ];
+  const segments = processSegments({ entries, slotId: 'slot-a' });
+  assert.equal(segments.length, 2);
+  assert.equal(segments[0].kind === 'tools' && segments[0].active, true);
+  assert.match(segments[0].kind === 'tools' ? segments[0].summary : '', /正在读取 a\.ts/);
+  const labels = speakerLabels(segments);
+  assert.equal(labels.get('inst-1'), '审查者 · inst-1');
+  assert.equal(labels.get('inst-2'), '审查者 · inst-2');
 });

@@ -17,6 +17,7 @@ export function Properties({
   enter,
   connected = {},
   edges = [],
+  readOnly = false,
 }: {
   node: Node;
   catalog: Catalog;
@@ -25,6 +26,8 @@ export function Properties({
   enter: () => void;
   connected?: Record<string, boolean>;
   edges?: Edge[];
+  /** Execution/snapshot views show the run-time public configuration without write controls. */
+  readOnly?: boolean;
 }) {
   const c = n.config;
   const patch = (v: Values) => change({ ...n, config: { ...c, ...v } });
@@ -67,7 +70,7 @@ export function Properties({
     patch({ constants: Object.keys(next).length ? next : undefined });
   };
   return (
-    <>
+    <fieldset className="properties" disabled={readOnly}>
       <label>
         显示名称
         <input value={n.label ?? ''} onChange={(e) => change({ ...n, label: e.target.value })} />
@@ -82,7 +85,7 @@ export function Properties({
               value={String(c.workflowId ?? '')}
               onChange={(e) => {
                 const workflowId = e.target.value;
-                patch({ workflowId, version: undefined });
+                patch({ workflowId });
               }}
             >
               <option value="">请选择目标工作流</option>
@@ -130,44 +133,13 @@ export function Properties({
               模块 ID：<code>{String(c.name ?? '')}</code>
             </small>
           </div>
-          <label>
-            模块版本
-            <select
-              value={c.implementation == null ? '' : String(c.implementation)}
-              onChange={(e) =>
-                patch({
-                  implementation: e.target.value === '' ? undefined : Number(e.target.value),
-                  projectModule: true,
-                })
-              }
-            >
-              <option value="">
-                跟随最新
-                {projectModule.latest != null ? `（当前 v${projectModule.latest}）` : ''}
-              </option>
-              {projectModule.versions.map((version) => (
-                <option key={version} value={String(version)}>
-                  固定 v{version}
-                </option>
-              ))}
-              {c.implementation != null &&
-                !projectModule.versions.includes(Number(c.implementation)) && (
-                  <option value={String(c.implementation)}>
-                    v{String(c.implementation)}（不可用）
-                  </option>
-                )}
-            </select>
-          </label>
+          <small>模块节点使用当前工程定义，不提供历史版本选择。</small>
           {projectModule.resource?.value.description && (
             <small>{projectModule.resource.value.description}</small>
           )}
           {projectModule.missing && (
             <p className="proj-alert" role="alert">
-              找不到工程模块
-              {projectModule.versions.length
-                ? `的固定版本 v${String(c.implementation ?? '')}`
-                : ''}
-              ，当前端口为空；请切换版本或检查模块库。
+              找不到工程模块，当前端口为空；请检查模块库。
             </p>
           )}
           <small>
@@ -182,7 +154,7 @@ export function Properties({
               .map(([key, type]) => key + ' · ' + type)
               .join('，') || '无'}
           </small>
-          <small>公开端口随所选版本变化；连线只使用当前版本的公开端口。</small>
+          <small>公开端口来自模块当前定义；修改模块定义后请重新核对连线。</small>
         </fieldset>
       )}
       {n.type === 'agent' && (
@@ -190,37 +162,25 @@ export function Properties({
           <label>
             角色模板
             <select
-              value={
-                c.template &&
-                c.version != null &&
-                c.version !== catalog['agent-templates'].find((r) => r.id === c.template)?.version
-                  ? 'pinned/' + String(c.template)
-                  : String(c.template ?? '')
-              }
+              value={String(c.template ?? '')}
               onChange={(e) => {
-                if (e.target.value.startsWith('pinned/')) return;
                 const row = catalog['agent-templates'].find((r) => r.id === e.target.value);
                 change({
                   ...n,
                   config: row
-                    ? { template: row.id, version: row.version }
+                    ? { template: row.id }
                     : { definition: { name: '临时角色', systemPrompt: '请完成所给任务。' } },
                 });
               }}
             >
               <option value="">临时角色</option>
               {!!c.template &&
-                c.version != null &&
-                c.version !== catalog['agent-templates'].find((r) => r.id === c.template)?.version && (
-                  <option value={'pinned/' + String(c.template)}>
-                    {catalog['agent-templates'].find((r) => r.id === c.template)?.value.name ??
-                      String(c.template)}{' '}
-                    · 固定 v{String(c.version)}
-                  </option>
+                !catalog['agent-templates'].some((r) => r.id === c.template) && (
+                  <option value={String(c.template)}>{String(c.template)}（不可用）</option>
                 )}
               {catalog['agent-templates'].map((r) => (
                 <option key={r.id} value={r.id}>
-                  {r.value.name} v{r.version}
+                  {r.value.name}
                 </option>
               ))}
             </select>
@@ -302,7 +262,7 @@ export function Properties({
       {n.type === 'module' && meta && !projectModule && (
         <>
           <strong>
-            {meta.title} · v{meta.version}
+            {meta.title}
           </strong>
           {Object.entries(meta.form ?? {}).map(([key, field]) => {
             const f = field as Values,
@@ -367,7 +327,7 @@ export function Properties({
                 <select value={String(value)} onChange={(e) => patch({ [key]: e.target.value })}>
                   {catalog['agent-templates'].map((row) => (
                     <option key={row.id} value={row.id}>
-                      {row.value.name} · v{row.version}
+                      {row.value.name}
                     </option>
                   ))}
                 </select>
@@ -698,7 +658,9 @@ export function Properties({
           </fieldset>
         )}
       {n.type === 'subgraph' ? (
-        <button onClick={enter}>进入子图</button>
+        <button type="button" onClick={enter}>
+          进入子图
+        </button>
       ) : (
         <>
           {!['start', 'end', 'agent', 'module', 'subgraph', 'call'].includes(n.type) && (
@@ -759,6 +721,6 @@ export function Properties({
           </details>
         </>
       )}
-    </>
+    </fieldset>
   );
 }

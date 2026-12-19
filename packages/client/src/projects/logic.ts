@@ -22,10 +22,9 @@ export function mergeProjectCatalog(base: Catalog, project: ProjectInfo): Catalo
   };
 }
 
-export type ProjectView =
-  'workflow' | 'models' | 'agents' | 'tools' | 'modules' | 'runs' | 'settings' | 'run';
+export type ProjectView = 'workflow' | 'models' | 'agents' | 'tools' | 'modules' | 'runs' | 'settings';
 
-export type ProjectPageView = Exclude<ProjectView, 'workflow' | 'run'>;
+export type ProjectPageView = Exclude<ProjectView, 'workflow'>;
 
 export type ProjectRoute =
   | { screen: 'welcome' }
@@ -49,8 +48,10 @@ export function parseHash(hash: string): ProjectRoute {
   const parts = raw.split('/');
   if (parts[0] !== 'project' || !parts[1]) return { screen: 'welcome' };
   const projectId = decode(parts[1]);
+  // `#project/:id/run/:runId` remains a deep link: the workbench resolves it to the workflow's
+  // active canvas or a read-only snapshot instead of rendering a separate run page.
   if (parts[2] === 'run' && parts[3])
-    return { screen: 'project', projectId, view: 'run', runId: decode(parts[3]) };
+    return { screen: 'project', projectId, view: 'workflow', runId: decode(parts[3]) };
   if (parts[2] === 'workflow' && parts[3])
     return { screen: 'project', projectId, workflowId: decode(parts[3]), view: 'workflow' };
   if (
@@ -237,7 +238,7 @@ const missingReasonText: Record<string, string> = {
   MODEL_TOOLS_UNSUPPORTED: '模型不支持工具调用',
   PROVIDER_NOT_FOUND: '模型引用的供应商不存在',
   AGENT_NOT_FOUND: '找不到角色',
-  AGENT_VERSION_MISSING: '找不到指定版本的角色',
+  AGENT_VERSION_MISSING: '找不到角色',
   MODULE_NOT_FOUND: '找不到模块',
   TOOL_NOT_FOUND: '模型或工具不满足要求',
   GIT_NOT_FOUND: '未找到可用的 Git 仓库',
@@ -355,7 +356,7 @@ const projectErrorText: Record<string, string> = {
   INVALID_MODEL: '模型配置无效，请检查模型 ID、窗口和输出上限。',
   INVALID_CREDENTIAL: '凭据无效，请重新输入。',
   COPY_VERIFY_FAILED: '目标目录复制校验失败，未完成迁移。请重试或选择其他目录。',
-  RESOURCE_NOT_FOUND: '资源不存在，可能已被删除或版本不可用。',
+  RESOURCE_NOT_FOUND: '资源不存在，可能已被删除。',
   ENDPOINT_NOT_FOUND: '本机服务尚未提供该接口，请更新服务后重试。',
   MISSING_CREDENTIAL: '供应商缺少凭据，请在模型库中设置。',
   PROVIDER_NOT_FOUND: '模型引用的供应商不存在，请在模型库中修复。',
@@ -364,7 +365,6 @@ const projectErrorText: Record<string, string> = {
   INVALID_WORKFLOW: '工作流定义无效，请检查名称等必填项。',
   INVALID_LAYOUT: '工作流布局无效，请调整节点位置后保存。',
   WORKFLOW_RECURSION: '工作流或模块调用形成了递归环，请检查调用路径。',
-  VERSION_UNAVAILABLE: '指定的固定版本不可用；请重新选择最新版本或检查模块库。',
   INVALID_MODULE_FIELD: '模块包含不支持的配置字段，请刷新后重试。',
   INVALID_MODULE_GRAPH: '模块图无效：需要恰好一个开始节点、至少一个结束节点，并保持公开端口一致。',
   INVALID_CALL_FIELD: '工作流调用节点包含不支持的配置字段，请重新选择目标工作流。',
@@ -411,16 +411,9 @@ export function describeProjectError(error: unknown, context: ProjectErrorContex
     return '这个目录里没有找到可打开的 Weave 工程，请选择包含 .weave/project.json 的目录。';
   if (code === 'PROJECT_FORMAT_UNKNOWN' && context === 'create')
     return '该目录中的 .weave 数据格式无法识别，请选择空目录或其他目录。';
-  if (code === 'WORKFLOW_RECURSION' || code === 'VERSION_UNAVAILABLE') {
+  if (code === 'WORKFLOW_RECURSION') {
     const detail = cleanErrorMessage(raw);
-    if (detail)
-      return (
-        (code === 'WORKFLOW_RECURSION'
-          ? '工作流或模块调用形成了递归环：'
-          : '指定的固定版本不可用：') +
-        detail +
-        (code === 'VERSION_UNAVAILABLE' ? '。请重新选择版本。' : '')
-      );
+    if (detail) return '工作流或模块调用形成了递归环：' + detail;
   }
   if (code && projectErrorText[code]) return projectErrorText[code];
   if (/failed to fetch|networkerror|load failed|fetch failed/i.test(raw))

@@ -3,7 +3,6 @@ import CopyButton from '../primitives/CopyButton';
 import { useEffect, useMemo, useState } from 'react';
 import type { DeliveryFile, DeliveryRepository } from '@weave/contracts';
 import { prefix, request } from '../api/index';
-import './reviewed-files.css';
 
 const blocked: Record<string, string> = {
   WORKSPACE_READ_ONLY: '工作区仅允许读取。',
