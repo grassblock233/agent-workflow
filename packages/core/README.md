@@ -38,11 +38,15 @@ try {
 }
 ```
 
-这个示例只创建并恢复内存服务，不监听端口，也不需要 HTTP。需要本机接口时使用 [@weave/http](../http/README.md) 的 `createHttp(service)` 创建应用，完整配置、模板装载和监听顺序见[服务入口](../../apps/server/src/index.ts)。在宿主中使用时，数据库和事件源由同一进程持有，浏览器离线不会暂停运行。
+这个示例只创建并恢复内存服务，不监听端口，也不需要 HTTP。需要本机接口时使用 [@weave/http](../http/README.md) 的 `createHttp(service)` 创建应用，完整配置、模板装载和监听顺序见[服务工厂](../../apps/server/src/factory.ts)，环境变量与开发、生产入口见 [Web 入口](../../apps/server/src/index.ts)。在宿主中使用时，数据库和事件源由同一进程持有，浏览器离线不会暂停运行。
 
 ## 工程目录与工程 API
 
-`Service` 在构造时创建 `Projects` 和 `LocalState`，二者由 [@weave/projects](../projects/README.md) 提供。`options.stateDir` 指定最近列表与凭据所在目录；省略时只在内存中保存，不写真实目录。`options.templates` 同时提供角色、内置工作流和 `templates/projects/` 下的工程模板。`Projects` 管理 `.weave/` 中的工程清单、当前工作流与版本化角色、运行镜像、模板复制和目录迁移；`LocalState` 管理 `recent.json` 与权限为 `0600` 的 `credentials.json`。运行快照、轨迹与删除由 `Service.projectRunView`、`projectRunTrace` 与 `removeProjectRun` 汇总实时记录和镜像文件。工程文件格式与迁移规则见[工程与欢迎页](../../docs/guides/projects.md)。
+`Service` 在构造时创建 `Projects` 和 `LocalState`，二者由 [@weave/projects](../projects/README.md) 提供。`options.stateDir` 指定最近列表与凭据所在目录；省略时只在内存中保存，不写真实目录。`options.templates` 同时提供角色、内置工作流和 `templates/projects/` 下的工程模板。`Projects` 管理 `.weave/` 中的工程清单、当前工作流与版本化角色、运行镜像、模板复制和目录迁移；`LocalState` 管理 `recent.json` 与权限为 `0600` 的 `credentials.json`。运行快照、轨迹与删除由 `Service.projectRunView`、`projectRunTrace` 与 `removeProjectRun` 汇总实时记录和镜像文件。工程模板升级经 `templateUpgradePreview(projectId)` 与 `applyTemplateUpgrade(projectId, { expectedVersion? })` 委托给 `Projects`，字段级三路合并与旧快照见 [@weave/projects](../projects/README.md#模板升级)。工程文件格式与迁移规则见[工程与欢迎页](../../docs/guides/projects.md)。
+
+`options.leases` 可注入 [@weave/projects](../projects/README.md#跨进程工程锁) 的 `ProjectLeaseRegistry`，省略时每个 `Service` 创建自己的注册表。启动工程运行前，`startProject`、`start` 与重跑在项目路径上取得运行引用；运行引用在终态检查点与镜像写入后释放，等待审批、暂停或仍有未核对外部操作时保留。关闭页面只释放该页面的编辑引用，不释放运行引用；`close()` 在活动任务、文档导出和仓库写入收尾后释放本进程持有的全部工程锁。工程资源写入、运行镜像、文档导出、Git 初始化与交付应用都通过同一锁检查，项目被其他进程占用时返回 409 `PROJECT_BUSY`。
+
+恢复由 `recover()` 按工程先解析需要写入的工程并取得恢复引用，再恢复文档、未知文件操作和非终态运行；文档恢复按工程过滤，原文件操作锁与工程锁互不替代。被占用、路径失效或清单不匹配的工程进入本机待处理列表，`recoveryPending()` 返回原因与路径，`retryRecovery(projectId?)` 在解除后重新校验工程身份、资源版本与待核对操作并只恢复尚未处理的运行；待处理期间不调度、不写镜像、不改写任务状态。没有清单的旧版本地工作区走单独兼容路径，不绕过已识别工程的锁。
 
 每个工程以自身 ID 作为本机 `workspaces` 记录 ID，记录目录与工具授权。工程资源不进入 SQLite 资源表；`projects.catalog(projectId)` 把本机 providers、models、工作区、全局角色与工程文件中的工作流、角色合并成一次运行专用的目录，工程文件中的同 ID 资源优先。`startProject(projectId, {workflowId, version?, inputs, title?})` 在启动前用 `runInputs` 汇总顶层入口端口与 `input`、`file`、`directory` 节点，`prepareRun` 校验并注入本次输入节点值，`applyAttachments` 解析文件/目录路径并核对存在性、类型、读取权限与工作区授权，随后把核对后的真实路径写入运行副本和表单值，再以固定版本的图启动运行。原图和默认值不改；`startInputs` 保存表单实际值。`validateProject(projectId, graph, mode)` 在 `mode: 'run'` 时执行完整校验，在 `'draft'` 时允许缺少必填连接和不可达节点；保存工程工作流使用 draft，启动运行使用完整校验。
 
@@ -173,10 +177,26 @@ Agent 按连线授权获得 `memory_read` 或 `memory_write`。当相应操作�
 
 `close()` 停止派发，通知模型请求中断并清理所有活动和待答实例的 Shell。中断回复通过原调用转成交互，重新请求需用户选择。进程退出凭证和工具结果分开登记，恢复可按同一 `process_id` 和已确认的退出记录结算。后台仅有启动成功记录且没有可靠退出凭证时，恢复报告 `BACKGROUND_EXIT_UNKNOWN` 并保留未决操作。服务不按旧 PID 接管或重跑进程。参见[关服测试](../../tests/integration/shutdown.test.ts)。
 
-调度写入失败后，服务阻止该内存实例继续保存并关闭其进程。重启先恢复未决文件路径的锁，再恢复导出和调度。日志中的 `scheduler.error` 指示需要检查存储与最后一次有效快照。
+调度写入失败后，服务阻止该内存实例继续保存并关闭其进程。重启先按工程取得恢复引用，再恢复未决文件路径的锁、导出和调度；未取得工程引用的工程保留检查点进入待处理列表。日志中的 `scheduler.error` 指示需要检查存储与最后一次有效快照。
+
+### 退出摘要、写入冻结与通知意图
+
+`quitSummary()` 汇总全部非终态根运行，包括因工程被占用或路径失效而尚未载入内存的运行：`activeRuns` 是运行总数，`pausedRuns`、`pendingApprovals`、`pendingInteractions` 与 `backgroundProcesses` 是其中可重叠的子集，不能相加当作运行数；`projects` 列出涉及的工程，`runs` 按运行给出状态与三项计数，`revision` 在提交、删除和恢复后递增。待审批包含 `shell_approval` 与 `approval` 交互；后台进程是尚未确认退出的后台 Shell 操作。读取快照失败时方法抛出错误，由调用方转成“未知”，不能当作零任务。
+
+`freezeExternalWrites(frozen = true)` 与 `externalWritesAccepted()` 只控制新的外部写请求是否被接受，不停止运行、不阻止已开始的检查点、镜像、工具进程或数据库写入；HTTP 层据此返回 `HOST_STOPPING`。恢复写请求由 `freezeExternalWrites(false)` 完成，最终关闭仍由 `close()` 负责。
+
+`subscribeNotices(listener)` 在业务状态提交后产生通知意图，返回取消订阅函数。意图只在当前进程内产生且不持久化：新审批进入待处理时给出 `approval-pending` 与 `interactionId`；根运行进入 `completed` 时给出 `run-completed`，进入 `failed` 或 `blocked` 时给出 `run-failed`，两者携带终态事件序号 `terminalSeq`。同一审批只通知一次，后续与它无关的检查点不重复；恢复、回放与重连不补发历史审批或已完成/失败事件。父子图只按根运行终态通知；意图携带工程 ID/名称、运行 ID、事件键、经脱敏过滤并截断的摘要与可选原因码，不含命令正文、路径、密钥或模型输出。订阅者抛错只记录 `notice.listener_failed`，不影响已提交状态、镜像和其他订阅者。
+
+通知的系统展示、去重与点击路由由桌面主进程负责；本包的契约见[后台任务与异常恢复决策](../../.agents/notes/implemented/architecture/2026-12-19-desktop-background-lifecycle.md)。验证见[退出摘要集成](../../tests/integration/quit-summary.test.ts)、[通知意图集成](../../tests/integration/notifications.test.ts)与[写入冻结集成](../../tests/integration/freeze.test.ts)。
 
 ## 终态和历史子图补证
 
 操作的 `canReconcile` 为真时可提交 `{expectedVersion, remark?}`，版本取自操作，说明最多 4096 个字符。Git 核验在事务外只读执行，工作树内的文件须先验证创建登记与当前树身份。命令提交时再比较工作区和操作版本。无法核实时，有说明就追加到 `remarks` 并保留未知状态，空说明返回 `INSUFFICIENT_EVIDENCE`。补证不会唤醒运行，只有核实的文件结果才会在事务成功后释放路径锁。
 
 轨迹可通过 `evidence` 精确筛选包含指定证据引用的请求。每个模型请求记录实例、模型和调用标识。工具条目同时保留 `result` 与实际回填的 `modelContent`。独立工具节点的报告也覆盖反馈历史和已替换的子图。
+
+## 能力库装配
+
+Core 通过 `Capabilities` 适配器装配 [@weave/skill](../skill/README.md)、[@weave/skill-filesystem](../skill-filesystem/README.md)、[@weave/tool-skill](../tool-skill/README.md)、[@weave/mcp-client](../mcp-client/README.md) 与 [@weave/mcp-manager](../mcp-manager/README.md)，并把窄接口作为 `Config.capabilities` 交给 Runtime。适配器按工程解析技能来源（工程受管、工程 `.agents`、自定义根、本机、用户和随包目录），在运行开始时固定所需技能正文、资源清单、MCP 工具描述与授权上限，并为角色实例从快照准备；本机服务配置、凭据、自定义根和授权版本保存在工作区或本机状态。服务启动只加载配置索引，显式测试或启用才建立 MCP 连接；运行按实例获取业务连接引用，成员释放或运行结束释放连接。
+
+技能管理、MCP 配置与凭据的接口和校验见[能力库 API](../../docs/backend/api.md#13-能力库技能与-mcp)，工作台交互见[能力库](../../docs/guides/workbench.md#63-能力库)。错误以 `SKILL_*`、`MCP_*`、`TARGET_CHANGED`、`TOOL_REVOKED` 等代码报告；凭据只写不回读，响应经统一脱敏过滤。

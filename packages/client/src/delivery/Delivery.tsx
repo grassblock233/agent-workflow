@@ -3,6 +3,7 @@ import { useState } from 'react';
 import { ReviewedFiles } from './ReviewedFiles';
 import type { Snapshot, Values } from '@weave/contracts';
 import { request, toText } from '../api/index';
+import { desktopBridge, revealDesktopArtifact } from '../desktop/bridge';
 import MarkdownText from '../primitives/MarkdownText';
 type Paper = {
   kind: string;
@@ -67,6 +68,11 @@ export function Delivery({
     } finally {
       wait(false);
     }
+  }
+  async function revealArtifact(id: string) {
+    problem('');
+    const result = await revealDesktopArtifact(v.workspaceId, id);
+    if (!result.ok) problem(result.message);
   }
   const papers = v.specifications as Paper[];
   const d = v.delivery as Verification | undefined;
@@ -174,6 +180,11 @@ export function Delivery({
                   {label}
                 </button>
               ))}
+              {desktopBridge() && ['written', 'kept', 'copy', 'conflict'].includes(s) && (
+                <button type="button" onClick={() => void revealArtifact(row.id)}>
+                  在文件管理器中显示
+                </button>
+              )}
             </div>
           </div>
         );

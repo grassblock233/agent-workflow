@@ -1,4 +1,4 @@
-import type { AgentDefinition } from '@weave/agent-node';
+import { capabilityEscalation, type AgentDefinition } from '@weave/agent-node';
 import { choose, implement, fail, ok, schema, type Tool } from '@weave/tool';
 import {
   endpoints,
@@ -28,7 +28,14 @@ export type ExecutionPreview = {
     model?: string;
     status: string;
   }[];
-  agents: { node: string; role: string; tools: string[]; model?: string }[];
+  agents: {
+    node: string;
+    role: string;
+    tools: string[];
+    model?: string;
+    skills?: { source: string; id: string; mode: string; required: boolean }[];
+    mcp?: { serverId: string; tools: string[]; loading: string; required: boolean }[];
+  }[];
   tools: string[];
   dependencies: { node: string; label?: string; requires: string[] }[];
   confirmations: { node: string; kind: string; title?: string }[];
@@ -89,7 +96,12 @@ function executionPolicy(config: Values): FramePolicy {
   };
 }
 
-function checkGraph(rt: ModuleRuntime, graph: unknown, generated = false): Graph {
+function checkGraph(
+  rt: ModuleRuntime,
+  graph: unknown,
+  generated = false,
+  manager?: AgentDefinition,
+): Graph {
   if (!graph || typeof graph !== 'object' || Array.isArray(graph)) throw Error('INVALID_GRAPH');
   const candidate = graph as Graph;
   if (!Array.isArray(candidate.nodes) || !Array.isArray(candidate.edges)) throw Error('INVALID_GRAPH');
@@ -108,6 +120,13 @@ function checkGraph(rt: ModuleRuntime, graph: unknown, generated = false): Graph
       if (current.edges.some((edge) => edge?.kind === 'memory'))
         throw Error('CAPABILITY_ESCALATION memory');
       for (const node of current.nodes) {
+        if (node?.type === 'agent' && manager) {
+          const role = nodeRole(rt, node);
+          if (role) {
+            const violation = capabilityEscalation(role, manager);
+            if (violation) throw Error('CAPABILITY_ESCALATION ' + violation);
+          }
+        }
         if (node?.type === 'subgraph') pending.push(node.config.graph as Graph);
       }
     }
@@ -147,11 +166,25 @@ function preview(rt: ModuleRuntime, state: State): ExecutionPreview {
       if (definition) {
         const list = [...(definition.tools ?? [])];
         for (const tool of list) tools.add(tool);
+        const skills = (definition.skills ?? []).map((skill) => ({
+          source: skill.source,
+          id: skill.id,
+          mode: skill.mode,
+          required: skill.required === true,
+        }));
+        const mcp = (definition.mcp ?? []).map((binding) => ({
+          serverId: binding.serverId,
+          tools: [...binding.tools],
+          loading: binding.loading ?? '',
+          required: binding.required === true,
+        }));
         agents.push({
           node: node.id,
           role: definition.name,
           tools: list,
           ...(definition.model ? { model: definition.model } : {}),
+          ...(skills.length ? { skills } : {}),
+          ...(mcp.length ? { mcp } : {}),
         });
         if (list.includes('shell'))
           confirmations.push({
@@ -264,7 +297,8 @@ function deliveryTools(rt: ModuleRuntime, ctx: Execution, state: State, provided
         let next: Graph | undefined;
         if (graph !== undefined) {
           try {
-            next = checkGraph(rt, graph, true);
+            const manager = rt.role(String(ctx.node.config.orchestrator ?? 'super-agent'));
+            next = checkGraph(rt, graph, true, manager);
           } catch (error) {
             const message = error instanceof Error ? error.message : String(error);
             return fail('INVALID_EXECUTION_GRAPH', { message }, 'INVALID_EXECUTION_GRAPH ' + message);

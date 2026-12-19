@@ -4,7 +4,9 @@
 
 ## 1. 测试分层
 
-从仓库根目录执行 `npm test` 运行包内和跨包测试。浏览器测试先执行 `npm run build`，再执行 `npm run test:e2e`。浏览器条件与覆盖范围见[浏览器回归](../../tests/e2e/README.md)。
+从仓库根目录执行 `npm test` 运行包内、应用和跨包测试。浏览器测试先执行 `npm run build`，再执行 `npm run test:e2e`。桌面测试可用 `npm run test:desktop` 执行；需要构建清单、DEB 或解包应用的用例要先运行 `desktop:build` 或 `desktop:deb`，产物缺失时跳过并说明原因。桌面测试也包含在 `npm test` 的 `apps/*/tests/*.test.ts` 中。浏览器条件与覆盖范围见[浏览器回归](../../tests/e2e/README.md)。
+
+DEB 用例可独立检查已有安装包及其校验文件。桌面构建暂存目录中存在 Host 文件时，用例还会逐字节比对安装包内的 Host。
 
 | 层 | 位置与输入 | 核心断言 |
 | --- | --- | --- |
@@ -12,6 +14,7 @@
 | 契约 | `tests/fixtures/`，规范化消息与协议原始样本 | 两协议各自的流式与非流式结果具有一致语义；错误不伪装成成功 |
 | 集成 | `tests/integration/`，模拟模型、临时 SQLite 和 Git 仓库 | 真实存储、调度、交互、工具与恢复路径能组合 |
 | 端到端 | `tests/e2e/`，本地服务与浏览器、临时工作区 | 画布、重连、审批、交付及可追踪性；不靠模板 ID 特判 |
+| 桌面 | `apps/desktop/tests/`，隔离 XDG 根、真实 Host 子进程、假 Host 代理夹具、构建产物与 DEB | XDG 路径与配置损坏、控制协议、真实退出摘要与通知意图、Host 写入冻结与幂等停止、Host 握手/超时/断连与 bridge 鉴权、固定来源静态规则、会话/CSRF/SSE/下载代理、Host 换代、日志脱敏轮转、故障页、窗口表/路由/几何、草稿协调、定位核对、托盘检测与关闭隐藏/最小化、通知去重与点击路由、统一退出确认/取消/强制退出、恢复分类与合并、资源清单与打包元数据、Electron 多窗口、标题栏、退出复核与托盘分支 |
 
 ### 1.1 模型协议
 
@@ -108,6 +111,8 @@ flowchart TD
 - [基线恢复测试](../../tests/integration/baseline-recovery.test.ts)模拟一次回答中的第二次镜像写入失败，核对保留的摘要与快照版本一致，并验证单个监听器抛错后其他订阅和运行续跑仍然有效。
 - [包边界测试](../../tests/integration/package-boundaries.test.ts)解析源码的公开入口、清单依赖与值/类型依赖图，限制跨包使用 `@weave/runtime/host` 的调用方为 Core。[服务集成测试](../../tests/integration/service.test.ts)核对角色编辑器工具分组与服务端默认工具名的一致性。
 - `npm run check` 编译[契约样例](../../packages/contracts/tests/examples.ts)，[运行时测试](../../packages/contracts/tests/contracts.test.ts)检查 Contracts 没有值导出。[Core 契约兼容测试](../../packages/core/tests/contracts.test.ts)核对旧入口、工具目录与提示词预览。
+- [服务工厂测试](../../apps/server/tests/factory.test.ts)核对显式配置、模板与路径、随机回环端口、进程环境隔离、`bridge` 凭证与会话/CSRF 校验、Web 忽略凭证头以及幂等关闭；[Web 入口测试](../../apps/server/tests/web-entry.test.ts)核对环境变量、Vite 挂载与 SIGTERM 关闭。
+- [桌面测试](../../apps/desktop/tests/)覆盖 XDG 路径默认/绝对/相对与私有权限、`desktop.json` 损坏保留、协议版本/generation/requestId/重复 init/非法消息、真实退出摘要与可空未知、通知消息校验、Host 真实子进程握手/超时/意外退出/父进程断连、`inspectQuit`/`prepareStop`/`resume`/`stop` 的真实计数与写入冻结、`bridge` 无凭证拒绝与凭证不经命令行/环境变量/日志、不读取 `.env` 与环境供应商密钥、日志脱敏与 5 MiB×5 轮转、故障页、构建清单敏感文件与模板/Web 资源齐全、DEB 元数据与控制脚本。固定来源协议与代理测试覆盖静态清单允许与越界拒绝、缺失脚本不回退 HTML、会话私有与 CSRF 转发、请求头过滤、请求体类型与大小限制、重定向拦截、SSE 增量与取消、下载头与内容、`HOST_UNAVAILABLE`、Host 换代清会话和凭证不泄漏；真实 Host 集成核对仓库会话、带 CSRF 的工程创建与 SSE `ready`，假 Host 夹具核对精确转发的头与中止上游连接。窗口模型测试覆盖真实路径去重、最近聚焦顺序、路由格式、显示器回退与工作区裁剪、窗口几何存储、随机定位核对与越界拒绝、下载来源/发起方校验、外部链接校验以及草稿查询/保存/放弃/超时/异常响应；客户端桌面测试覆盖导航适配器、菜单定义与键盘辅助、目录选择、后台任务聚合与主题样式。托盘、通知、退出与恢复模块的单测覆盖 StatusNotifier 宿主/指示器归属与超时、无总线/工具缺失、托盘菜单与点击恢复、隐藏后托盘消失、系统通知去重/聚焦抑制/脱敏文案/点击路由/拒绝回落、保存失败、未知摘要、二次确认、重复退出入口、停止等待与强制退出二次确认、故障分类与合并。存在显示会话且已构建产物时，Electron 测试核对 `weave-app://app/` 欢迎页与 localStorage 来源复用、真实 API 代理、CSRF 写入、原生 EventSource、缺失脚本拒绝、Blob 下载与取消结果、Host 意外退出保留页面草稿与换代重试、统一退出风险提示/取消后继续写入/新窗口门禁/确认后收尾、关闭窗口按托盘可用性隐藏或最小化且页面草稿保留，以及原生目录新建工程、标题栏菜单与快捷键、窄窗菜单收纳、双击最大化、主题广播、草稿关闭与重新打开、`Ctrl+O` 取消返回、别名去重、跨工程路由限制、帮助/定位与关于弹窗；显示会话不可用时这些用例明确跳过，纯单元测试仍执行。真实桌面会话中的系统通知点击、托盘宿主消失、强制退出等待与不同桌面环境组合仍需实机验收。共享协议与状态机见[桌面 Host 决策](../../.agents/notes/implemented/architecture/2026-12-19-desktop-host-runtime-and-xdg.md)，构建清单与 DEB 规则见[桌面构建决策](../../.agents/notes/implemented/process/2026-12-19-desktop-build-and-deb.md)，桥接鉴权与通信代理见[桌面通信决策](../../.agents/notes/implemented/architecture/2026-12-19-desktop-transport-bridge.md)，多窗口与导航见[桌面窗口模型](../../.agents/notes/implemented/feature/2026-12-19-desktop-window-model-and-navigation.md)，标题栏与原生交互见[桌面标题栏决策](../../.agents/notes/implemented/feature/2026-12-19-desktop-titlebar-and-native-interactions.md)。
 - 连续退回两次，断言需求主持人的实例 ID 不变、三次调用 ID 不同，审查组每轮独立。审查者看不到需求主持人的私有工具结果。
 - 在退回意见落库和修订开始后分别重启，重复投递同一审查结果。原实例只收到一次意见，计数只增加一次，恢复沿用原修订调用。结束或取消后释放主持人。
 - 移除所有内置模板与业务模块，用自定义图验证保存、执行、等待和恢复。恶意脚本字段、未知模块和活实例引用必须在执行前被拒绝。
@@ -134,6 +139,7 @@ flowchart TD
 | Agent 角色 | [角色引擎](../../packages/agent-node/tests/outputs.test.ts) · [任务拼装](../../packages/runtime/tests/agent-helpers.test.ts) · [工程角色](../../packages/core/tests/agent.test.ts) · [运行集成](../../tests/integration/agent-run.test.ts) · [客户端角色](../../packages/client/tests/agent.test.ts) | 输入/输出声明与校验、端口推导、finish_task 命名输出与缺项、工具范围与撤权、复制/编辑/重开一致性 |
 | 动态系统提示词 | [组装](../../packages/system-prompt/tests/assemble.test.ts) · [模型请求](../../packages/agent-node/tests/prompt.test.ts) | 段顺序、角色原文、工具与指导一致、命名输出、预算估算、工具变化与无工具模型 |
 | 工具库与预览 | [运行集成](../../tests/integration/memory-pools.test.ts) · [浏览器资源库](../../tests/e2e/library.mjs) · [角色编辑器](../../tests/e2e/agent.ts) | 鉴权、静态读取、草稿和节点预览、预览与实际模型请求的系统消息和工具一致 |
+| 技能与 MCP | [能力集成](../../tests/integration/capabilities.test.ts) · [能力边界](../../tests/integration/capability-boundaries.test.ts) · [Skill](../../packages/skill/tests/skill.test.ts) · [文件系统](../../packages/skill-filesystem/tests/filesystem.test.ts) · [Tool Skill](../../packages/tool-skill/tests/tool-skill.test.ts) · [MCP 客户端](../../packages/mcp-client/tests/mcp-client.test.ts) · [MCP 管理器](../../packages/mcp-manager/tests/manager.test.ts) | 来源扫描与冲突、受管写入与摘要冲突、按实例加载与资源预算、MCP 配置/凭据/探测/重连/引用计数、运行级能力快照与授权上限、动态成员/图编辑/生成执行图能力边界、提交后外部调用、审批与撤权、凭据轮换、未知结果进入外部效果核对、迁移清授权、删除引用、运行镜像不复制技能正文或 MCP 原始参数/结果、预检不建立连接、幂等与能力库 HTTP |
 | 画布记忆池 | [图授权](../../packages/workflow/tests/memory.test.ts) · [容量与读取预算](../../packages/runtime/tests/memory.test.ts) · [运行集成](../../tests/integration/memory-pools.test.ts) · [模块实例隔离](../../tests/integration/calls.test.ts) · [工作台空池弹窗](../../tests/e2e/studio.mjs) · [双视口与非空弹窗](../../tests/e2e/agent.ts) | 专用端口、重复与同名冲突、执行隔离、双上限、Unicode 续读、模型实际可见权限、等待重启、历史弹窗、并发写入、回执重放、模块实例和新运行隔离、画布配置弹窗 |
 | 模块与调用 | [调用集成](../../tests/integration/calls.test.ts) · [客户端模块](../../packages/client/tests/module.test.ts) | 工程模块 CRUD/版本/公开端口/固定旧版、call 输出映射与升级断边、A↔B 及经模块/子图的递归路径、模块实例记忆池隔离、子流程等待/取消/结果、模块目录合并及复制节点时的记忆授权 |
 | 浏览器 | [欢迎页](../../tests/e2e/welcome.mjs) · [工作台](../../tests/e2e/studio.mjs) · [资源库](../../tests/e2e/library.mjs) · [Agent 角色库](../../tests/e2e/agent.ts) | 创建/打开、模板、标签拖拽、工作流删除、多标签草稿与视口、节点/连线工具栏、拖线兼容节点、运行表单与历史、模型/角色/模块库、缺失依赖重新检查、工具授权与工程路径、角色复制/编辑与提示词预览、Agent 节点命名输出分别连线 |

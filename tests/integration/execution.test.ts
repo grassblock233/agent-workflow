@@ -1,15 +1,79 @@
 import test, { type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
-import { writeFileSync, existsSync, readFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync, existsSync, readFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { createHttp } from '@weave/http';
 import { repositoryFixture } from '../fixtures/git';
 import { environment, candidate, design, review, reply } from '../fixtures/business';
 import { executionModel } from '../fixtures/execution';
-import { model } from '../fixtures/model';
+import { answer, model } from '../fixtures/model';
 import type { Service } from '@weave/core';
 import type { Ref } from '@weave/workflow-modules/shared';
+const counterFixture = fileURLToPath(new URL('../fixtures/mcp-counter.mjs', import.meta.url));
+async function bindCapabilities(t: TestContext, s: Service, workspaceId: string, dir: string) {
+  for (const [id, description, body] of [
+    ['auto-skill', '自动技能', '自动技能正文'],
+    ['always-skill', '固定技能', '固定技能正文-不得进入模块角色'],
+  ] as const) {
+    const folder = join(dir, '.agents', 'skills', id);
+    mkdirSync(folder, { recursive: true });
+    writeFileSync(
+      join(folder, 'SKILL.md'),
+      `---\nname: ${id}\ndescription: ${description}\nwhenToUse: 测试\n---\n\n${body}\n`,
+    );
+  }
+  const scratch = mkdtempSync(join(tmpdir(), 'weave-execution-capability-'));
+  t.after(() => rmSync(scratch, { recursive: true, force: true }));
+  const applied = await s.capabilities.applyMcp({
+    connectionId: 'conn-execution-cap',
+    name: 'mock',
+    transport: { type: 'stdio', command: process.execPath, args: [counterFixture] },
+    toolLoading: 'on-demand',
+    enabled: false,
+  });
+  const workspace = s.library.current('workspaces', workspaceId);
+  s.library.publish(
+    'workspaces',
+    {
+      ...workspace.value,
+      mcpBindings: { mock: { connectionId: 'conn-execution-cap', targetDigest: applied.fingerprint } },
+      mcpGrants: { mock: { echo: 'allow' } },
+    },
+    workspace.id,
+    workspace.version,
+  );
+  await s.capabilities.enableMcp('conn-execution-cap', 1);
+  return '固定技能正文-不得进入模块角色';
+}
+function capabilityRole(name: string) {
+  return {
+    name,
+    systemPrompt: '按当前材料与工具完成工作。',
+    tools: ['read_file', 'grep', 'glob', 'shell', 'ask_user'],
+    maxSteps: 60,
+    skills: [
+      { id: 'auto-skill', source: 'project-agents', mode: 'auto' as const, required: true },
+      { id: 'always-skill', source: 'project-agents', mode: 'always' as const, required: true },
+    ],
+    mcp: [{ serverId: 'mock', tools: ['echo'], loading: 'on-demand' as const, required: true }],
+  };
+}
+function agentWorkflow(template: string) {
+  return {
+    nodes: [
+      { id: 'start', type: 'start', config: { outputs: { task: 'String' } } },
+      { id: 'agent', type: 'agent', config: { template } },
+      { id: 'end', type: 'end', config: { inputs: { text: 'String' } } },
+    ],
+    edges: [
+      { kind: 'data', from: ['start', 'task'], to: ['agent', 'task'] },
+      { kind: 'data', from: ['agent', 'text'], to: ['end', 'text'] },
+    ],
+  } as any;
+}
 const start = (
   s: Service,
   workspaceId: string,
@@ -381,3 +445,222 @@ for (const step of ['commit', 'remove'])
     assert.equal(delivery.sha, delivery.review.candidate);
     assert.deepEqual(delivery.retained, []);
   });
+
+test('审查仅剩非阻塞问题、存在阻塞问题或验收失败时都不交付，修复后只交付受审 SHA', async (t) => {
+  for (const mode of ['soft', 'reject', 'failCheck', 'pendingCheck'] as const) {
+    const m = executionModel({ one: true, [mode]: 1 });
+    const { s, workspaceId, dir } = environment(t, Array(60).fill(m.send));
+    t.after(() => s.close());
+    repositoryFixture(dir);
+    const id = start(s, workspaceId);
+    await s.idle();
+    reply(s, pending(s, id), '批准');
+    await s.idle();
+    reply(s, pending(s, id), '批准');
+    await s.idle();
+    const v = s.snapshot(id);
+    assert.equal(v.status, 'completed', mode + ':' + v.reason);
+    const d = v.output!.delivery as any;
+    assert.equal(d.repairs, 1, mode);
+    assert.equal(d.review.passed, true);
+    assert.deepEqual(d.review.issues, []);
+    assert.ok(d.review.checks.every((c: any) => c.passed));
+    assert.equal(d.sha, d.review.candidate);
+    const planners = Object.values(s.load(id).agents).filter(
+      (a) => a.definition.name === '任务编排器',
+    );
+    assert.equal(planners.length, 2, mode);
+    const reason = JSON.parse(planners[1].invocations[0].input).reason;
+    if (mode === 'failCheck' || mode === 'pendingCheck') {
+      assert.equal(reason.review.issues.length, 0);
+      assert.equal(reason.failedChecks.length, 1);
+      if (mode === 'pendingCheck') assert.equal(reason.failedChecks[0].pending, true);
+    } else {
+      assert.ok(reason.review.issues.length >= 1);
+      assert.equal(reason.review.issues[0].blocking, mode === 'reject');
+    }
+  }
+});
+
+test('旧版带问题的通过报告在重启后不会直接交付', async (t) => {
+  const m = executionModel({ one: true, reject: 1 });
+  const { s, create, workspaceId, dir } = environment(t, Array(80).fill(m.send));
+  const { git } = repositoryFixture(dir);
+  const id = start(s, workspaceId);
+  await s.idle();
+  const original = s.db.save.bind(s.db);
+  let mutated = false,
+    cut = false;
+  s.db.save = (w) => {
+    const job = w.snapshot as any;
+    const slot = job.run.root.slots.execute;
+    const review = slot?.state?.process?.cycles?.at(-1)?.review;
+    if (!mutated && w.type === 'execution.reviewed' && review) {
+      mutated = true;
+      assert.equal(review.passed, false);
+      assert.ok(review.issues.length);
+      review.passed = true;
+      return original(w);
+    }
+    if (mutated && !cut) {
+      cut = true;
+      throw Error('SIMULATED_RESTART');
+    }
+    return original(w);
+  };
+  reply(s, pending(s, id), '批准');
+  await s.idle();
+  assert.ok(mutated && cut);
+  assert.equal(s.snapshot(id).status, 'running');
+  await s.close();
+  const next = create();
+  t.after(() => next.close());
+  next.recover();
+  await next.idle();
+  const pendingPlan = next.snapshot(id).interactions.find((q) => q.status === 'Pending');
+  assert.equal(pendingPlan?.kind, 'plan');
+  reply(next, pendingPlan, '批准');
+  await next.idle();
+  const v = next.snapshot(id);
+  assert.equal(v.status, 'completed', v.reason);
+  const d = v.output!.delivery as any;
+  assert.equal(d.repairs, 1);
+  assert.equal(d.review.passed, true);
+  assert.deepEqual(d.review.issues, []);
+  assert.equal(d.sha, d.review.candidate);
+  assert.equal(git('rev-parse', d.branch), d.sha);
+  assert.equal(next.load(id).trace.filter((e) => e.type === 'execution.review').length, 2);
+});
+
+test('编排器提问的回答在重启和新编排器中沿用', async (t) => {
+  const m = executionModel({ one: true, reject: 1, askPlan: true });
+  const { s, create, workspaceId, dir } = environment(t, Array(100).fill(m.send));
+  repositoryFixture(dir);
+  const id = start(s, workspaceId);
+  await s.idle();
+  const q = pending(s, id);
+  assert.equal(q.kind, 'plan_question');
+  await s.close();
+  const next = create();
+  t.after(() => next.close());
+  next.recover();
+  reply(next, q, '按拒绝全空白实现', '在任务中体现');
+  await next.idle();
+  assert.equal(pending(next, id).kind, 'plan');
+  reply(next, pending(next, id), '批准');
+  await next.idle();
+  const planners = Object.values(next.load(id).agents).filter(
+    (a) => a.definition.name === '任务编排器',
+  );
+  assert.equal(planners.length, 2);
+  const input = JSON.parse(planners[1].invocations[0].input);
+  assert.equal(input.decisions.length, 1);
+  assert.equal(input.decisions[0].answerRef, q.id);
+  assert.equal(input.decisions[0].version, 1);
+  assert.match(input.decisions[0].text, /按拒绝全空白实现/);
+  reply(next, pending(next, id), '批准');
+  await next.idle();
+  const v = next.snapshot(id);
+  assert.equal(v.status, 'completed', v.reason);
+  assert.equal((v.output!.delivery as any).repairs, 1);
+});
+
+test('计划、执行、汇总与审查的默认输入只含规格索引，长章节正文按需读取', async (t) => {
+  const small = '设计正文';
+  const large = '无关章节正文'.repeat(50000);
+  async function measure(text: string) {
+    const m = executionModel({ one: true });
+    const { s, create, workspaceId, dir, requests } = environment(t, Array(80).fill(m.send));
+    repositoryFixture(dir);
+    const design = s.documents.import(workspaceId, '标题', text, ['拒绝全部空白']);
+    const id = s.start({ workspaceId, workflowId: 'task-execution', inputs: { design } }).id;
+    await s.idle();
+    reply(s, pending(s, id), '批准');
+    await s.idle();
+    assert.equal(s.snapshot(id).status, 'completed', s.snapshot(id).reason);
+    const byTool = (name: string) => requests.find((r) => r.tools?.some((tool) => tool.name === name))!;
+    const roles = {
+      planner: byTool('finalize_plan'),
+      executor: byTool('submit_task_result'),
+      integrator: byTool('submit_integration'),
+      reviewer: byTool('submit_review'),
+    };
+    const result = Object.fromEntries(
+      Object.entries(roles).map(([role, request]) => [
+        role,
+        {
+          size: JSON.stringify(request.messages).length,
+          tools: request.tools!.map((tool) => tool.name),
+          text: JSON.stringify(request.messages),
+        },
+      ]),
+    );
+    await s.close();
+    void create;
+    return result;
+  }
+  const smallResult = await measure(small);
+  const largeResult = await measure(large);
+  for (const role of ['planner', 'executor', 'integrator', 'reviewer'] as const) {
+    assert.ok(largeResult[role].tools.includes('read_spec'), role);
+    assert.ok(largeResult[role].text.includes('拒绝全部空白'), role);
+    assert.ok(!largeResult[role].text.includes('无关章节正文'), role);
+    assert.ok(
+      largeResult[role].size - smallResult[role].size < 2000,
+      role + ' 输入随无关章节正文增长',
+    );
+  }
+});
+
+test('模块内独立审查者不继承角色技能/MCP 绑定', async (t) => {
+  const m = executionModel({ one: true });
+  const { s, workspaceId, dir, requests } = environment(t, Array(60).fill(m.send));
+  t.after(() => s.close());
+  const marker = await bindCapabilities(t, s, workspaceId, dir);
+  const { git } = repositoryFixture(dir);
+  git('add', '.agents');
+  git('commit', '-m', 'skills');
+  s.library.publish('agent-templates', capabilityRole('绑定审查者'), 'bound-role');
+  const flow = s.library.current('workflows', 'task-execution').value;
+  flow.graph.nodes.find((node: any) => node.id === 'execute')!.config.reviewer = 'bound-role';
+  const workflowId = s.library.publish('workflows', flow).id;
+  const id = s.start({
+    workspaceId,
+    workflowId,
+    inputs: { design: s.documents.import(workspaceId, '标题', '去空格', ['全空白拒绝']) },
+  }).id;
+  await s.idle();
+  reply(s, pending(s, id), '批准');
+  await s.idle();
+  assert.equal(s.snapshot(id).status, 'completed', s.snapshot(id).reason);
+  const reviewer = requests.find((request) =>
+    request.tools?.some((tool) => tool.name === 'submit_review'),
+  )!;
+  assert.ok(reviewer);
+  const names = reviewer.tools?.map((tool) => tool.name) ?? [];
+  assert.ok(!names.includes('skill'), JSON.stringify(names));
+  assert.ok(!names.includes('read_skill_resource'), JSON.stringify(names));
+  assert.ok(!names.some((name) => name.startsWith('mcp__')), JSON.stringify(names));
+  assert.ok(!JSON.stringify(reviewer.messages).includes(marker));
+  assert.ok(!JSON.stringify(reviewer.messages).includes('可用技能目录'));
+});
+
+test('普通 Agent 节点仍按角色绑定加载技能与 MCP 加载器', async (t) => {
+  const { s, dir, workspaceId, requests } = environment(t, [answer('完成')]);
+  t.after(() => s.close());
+  const marker = await bindCapabilities(t, s, workspaceId, dir);
+  s.library.publish('agent-templates', capabilityRole('普通绑定角色'), 'bound-role');
+  const workflowId = s.library.publish('workflows', {
+    name: '普通绑定流程',
+    graph: agentWorkflow('bound-role'),
+  }).id;
+  const id = s.start({ workspaceId, workflowId, inputs: { task: '检查绑定' } }).id;
+  await s.idle();
+  assert.equal(s.snapshot(id).status, 'completed', s.snapshot(id).reason);
+  const names = requests[0].tools?.map((tool) => tool.name) ?? [];
+  assert.ok(names.includes('skill'), JSON.stringify(names));
+  assert.ok(names.includes('mcp__mock__load_tools'), JSON.stringify(names));
+  const text = JSON.stringify(requests[0].messages);
+  assert.ok(text.includes(marker));
+  assert.ok(text.includes('可用技能目录'));
+});

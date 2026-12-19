@@ -3,7 +3,7 @@
   "id": "software-development",
   "name": "软件开发",
   "description": "在需求分析之后接续任务编排与执行，覆盖规划、实现、审查与集成。",
-  "version": 1,
+  "version": 2,
   "defaultWorkflow": "requirement-analysis",
   "prerequisites": ["model", "credential", "git"],
   "agents": [

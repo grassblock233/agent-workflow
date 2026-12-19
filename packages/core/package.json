@@ -19,6 +19,11 @@
     "@weave/tool": "1.0.0",
     "@weave/tool-file": "1.0.0",
     "@weave/workflow": "1.0.0",
-    "@weave/workflow-modules": "1.0.0"
+    "@weave/workflow-modules": "1.0.0",
+    "@weave/skill": "1.0.0",
+    "@weave/skill-filesystem": "1.0.0",
+    "@weave/tool-skill": "1.0.0",
+    "@weave/mcp-client": "1.0.0",
+    "@weave/mcp-manager": "1.0.0"
   }
 }

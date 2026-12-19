@@ -69,9 +69,43 @@ export function count(value: unknown, fallback: number) {
   if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < 1) throw Error('INVALID_LIMIT');
   return value;
 }
-export function readonlyRole(role: AgentDefinition, ask = true) {
+export type CapabilityGrant = {
+  skills?: NonNullable<AgentDefinition['skills']>;
+  mcp?: NonNullable<AgentDefinition['mcp']>;
+};
+/**
+ * Remove capability bindings from a module-constrained role. Skills and MCP are never inherited:
+ * a module may only pass an explicit grant when a constrained role is intentionally allowed to
+ * load them. Capability loaders and business tools therefore stay out of module read-only roles.
+ */
+export function stripCapabilities(role: AgentDefinition, granted?: CapabilityGrant): AgentDefinition {
+  const skills = granted?.skills ?? [];
+  const mcp = granted?.mcp ?? [];
+  const next: AgentDefinition = { ...role };
+  if (skills.length) next.skills = structuredClone(skills);
+  else delete next.skills;
+  if (mcp.length) next.mcp = structuredClone(mcp);
+  else delete next.mcp;
+  return next;
+}
+export function readonlyRole(role: AgentDefinition, ask = true, granted?: CapabilityGrant) {
   const allowed = ['read_file', 'glob', 'grep', ...(ask ? ['ask_user'] : [])];
-  return { ...role, tools: (role.tools ?? []).filter((x) => allowed.includes(x)), optionalTools: [] };
+  return stripCapabilities(
+    { ...role, tools: (role.tools ?? []).filter((x) => allowed.includes(x)), optionalTools: [] },
+    granted,
+  );
+}
+/** Constrain a module-internal role to an explicit built-in tool allowlist and clear capabilities. */
+export function restrictedRole(
+  role: AgentDefinition,
+  tools: readonly string[],
+  granted?: CapabilityGrant,
+) {
+  const allowed = new Set(tools);
+  return stripCapabilities(
+    { ...role, tools: (role.tools ?? []).filter((x) => allowed.has(x)), optionalTools: [] },
+    granted,
+  );
 }
 export * from './spec';
 export * from './export';

@@ -7,7 +7,7 @@ kind: "package-reference"
 
 ## 概述
 
-`@weave/http` 组装本机回环服务使用的 Express 应用：来源与会话校验、JSON 限制、REST 路由、仓库与工程路由、SSE 编码和连接队列。业务判断、事务、回执、错误分类和数据来源由 [Core](../core/README.md) 提供，本包不导入 DAO、Runtime 或运行状态类型。监听端口、静态页面与进程信号由 [Server](../../apps/server/README.md) 负责。
+`@weave/http` 组装本机回环服务使用的 Express 应用：来源与会话校验、JSON 限制、REST 路由、仓库与工程路由、SSE 编码和连接队列。业务判断、事务、回执、错误分类和数据来源由 [Core](../core/README.md) 提供，本包不导入 DAO、Runtime 或运行状态类型。监听端口、静态页面与进程信号由 [Server](../../apps/server/README.md) 装配。
 
 ## 目录
 
@@ -32,7 +32,11 @@ try {
 }
 ```
 
-`createHttp(service)` 只创建应用和路由，不监听端口。完整的监听、Vite 与关闭顺序见 [Server 入口](../../apps/server/src/index.ts)。只创建、恢复、执行和关闭 `Service` 不需要 Express。
+`createHttp(service)` 只创建应用和路由，不监听端口。完整的监听、页面中间件与关闭顺序见 [Server 工厂](../../apps/server/src/factory.ts) 与 [Web 入口](../../apps/server/src/index.ts)。只创建、恢复、执行和关闭 `Service` 不需要 Express。
+
+`createHttp(service, { auth, credential })` 支持 `web`（默认）与 `bridge`。`bridge` 要求 64 位十六进制凭证，并在来源检查、JSON 解析与 session 之前校验 `BRIDGE_TOKEN_HEADER`（`x-weave-desktop-token`）；缺失或错误的凭证返回 `403` 与 `BRIDGE_AUTH_REQUIRED`，校验通过后仍需正常会话 Cookie 与 CSRF。`web` 模式忽略该头，不会把它当作认证替代。凭证只由桌面主进程经私有 IPC 传给 Host，不进入页面或公开 API；桌面代理与 `HOST_UNAVAILABLE` 约定见[桌面应用](../../apps/desktop/README.md#通信与代理)。
+
+`createHttp(service, { gate })` 还可传入 `HttpRequestGate`，由 Server 工厂绑定 `Service` 的写入冻结状态。门为关闭时，已通过会话校验且不属于只读动作的非安全方法返回 `503` 与 `{code:'HOST_STOPPING'}`；`GET`/`HEAD` 与只读的 `POST /workflows/validate`、`POST /providers/:id/test`、`POST /projects/:id/validate`、`POST /projects/:id/prompt-preview`、`POST /projects/:id/runs/:runId/rerun-preview` 仍可用。门同时登记已进入应用的有限请求（返回请求令牌）并单独标记 `/runs/:id/events` 与 `/projects/:id/capability-events` 事件流长连接，供 Server 在退出准备时只排空已接收的有限请求；停止时由 `Service.close()` 结束事件流。未传入门时（Web 入口与既有调用方）路由行为不变。`HOST_STOPPING_CODE` 由本包导出。
 
 ## 本机 API
 
@@ -148,10 +152,14 @@ sequenceDiagram
 | 接口 | 约定 |
 | --- | --- |
 | `GET /project-templates` | 工程模板摘要：工作流、角色与运行前提 |
-| `GET /projects/recent`、`DELETE /projects/recent/:id` | 最近工程，删除记录不删除目录 |
-| `POST /projects`、`POST /projects/open` | 创建或打开工程。`open` 支持 `saveAs` 处理复制件 |
-| `GET /projects/:id`、`PUT /projects/:id`、`POST /projects/:id/close` | 工程信息、名称与默认模型、关闭 |
+| `GET /projects/recent`、`DELETE /projects/recent/:id` | 最近工程，只读探测目录，不占工程锁；删除记录不删除目录 |
+| `GET /projects/recovery`、`POST /projects/recovery/retry` | 待处理恢复列表与按工程重试；`retry` 可带 `{projectId}`，返回最新列表 |
+| `POST /projects`、`POST /projects/open` | 创建或打开工程。`open` 支持 `saveAs` 处理复制件；body 可带页面会话标识 `session`，成功结果附带该编辑会话的 `leaseId` |
+| `POST /projects/:id/lease`、`POST /projects/:id/lease/renew` | 为页面或窗口登记编辑会话并返回 `{leaseId, projectId, path, expiresAt}`，以及按 `{leaseId}` 续约；超过 120 秒未续约回收该编辑引用 |
+| `GET /projects/:id`、`PUT /projects/:id`、`POST /projects/:id/close` | 工程信息、名称与默认模型、关闭；`close` 可带 `{leaseId}`，只释放该句柄，未提供句柄时不批量释放未知持有者 |
 | `GET /projects/:id/move-preview`、`POST /projects/:id/move` | 目录迁移预览与执行 |
+| `GET /projects/:id/upgrade-preview`、`POST /projects/:id/upgrade` | 模板升级只读差异与确认应用；`POST` 可带 `{expectedVersion}` 校验清单模板版本，错误码见[接口参考](../../docs/backend/api.md#12-工程资源库与连接测试) |
+| `GET /projects/:id/reveal` | 只读定位查询（桌面主进程）：`kind=project\|run\|delivery`，另带 `runId` 或 `artifactId`，返回 `{kind, path}`，越界/缺失/虚拟交付返回 `REVEAL_NOT_LOCAL`、`REVEAL_PATH_NOT_FOUND` 或 `ARTIFACT_NOT_FOUND` |
 | `GET/POST /projects/:id/workflows`、`GET/PUT/DELETE /projects/:id/workflows/:id` | 当前工作流与布局 |
 | `GET /projects/:id/workflows/:id/form` | 运行表单字段，包含入口端口与公开输入节点 |
 | `POST /projects/:id/prompt-preview` | 预览角色提示词、可用工具、环境和授权提示 |
@@ -170,6 +178,8 @@ sequenceDiagram
 
 仓库路由提供 `GET/POST /workspaces/:id/git` 与 `/runs/:id/delivery` 下的概览、文件列表、单文件、差异、下载、预览和应用。确认参数、下载名称、内容类型与预览安全头由本包决定；受审内容读取、Git 命令与结果核验由 [Delivery](../delivery/README.md) 提供。文件与差异直接来自 Git 对象，HTML 预览带沙箱 Content-Security-Policy。
 
+工程锁竞争返回 HTTP 409 与 `PROJECT_BUSY`；锁权限不足为 403 `PROJECT_LOCK_PERMISSION`，锁工具不可用为 503 `PROJECT_LOCK_UNAVAILABLE`，目录在持锁期间被替换为 409 `PROJECT_PATH_CHANGED`，清单身份不符为 409 `PROJECT_IDENTITY_MISMATCH`。旧调用方不传 `session` 时，打开与写入仅使用本次操作期间的临时锁，保持既有接口行为；错误或过期句柄的关闭、续约不会关闭其他页面或运行持有的引用。恢复待处理的工程在列表中给出 `code`、`message`、`path` 与可选名称，解除占用后重试由 Core 校验工程身份与资源版本。
+
 ## 开发备注
 
 <details>
@@ -178,3 +188,7 @@ sequenceDiagram
 [事件传输测试](tests/events.test.ts)使用假的 Core 事件源覆盖补读、去重、快慢连接隔离、瞬时缺口和持久队列溢出；[Core 事件源测试](../core/tests/events.test.ts)覆盖监听、取消订阅、关闭通知、高水位与分页。HTTP 行为和会话、路由顺序、仓库与工程路由由 [集成用例](../../tests/integration/)与[浏览器回归](../../tests/e2e/README.md)覆盖。可从仓库根目录执行 `node --import tsx --test packages/http/tests/*.test.ts`。
 
 </details>
+
+## 能力库路由
+
+`capabilityRoutes` 在工程和运行路由之后、旧版命令兜底之前注册 `/projects/:id/library/skills`、`/skill-roots`、`/mcp/servers`、`/mcp/operations/:operationId` 与 `/mcp/credentials`，并为管理页提供 `/projects/:id/capability-events` SSE。异步动作返回 202 与操作标识，凭据读取只返回配置状态，响应统一经过服务过滤器脱敏。完整方法与失败语义见[接口参考](../../docs/backend/api.md#13-能力库技能与-mcp)。

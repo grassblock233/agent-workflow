@@ -352,3 +352,107 @@ export function renderSpec(s: Spec) {
     );
   return content.join('\n\n') + '\n';
 }
+
+export function specIndex(s: Spec) {
+  const base = {
+    kind: s.kind,
+    id: s.id,
+    version: s.version,
+    title: s.title,
+    sections: s.sections.map((section) => ({
+      id: section.id,
+      title: section.title,
+      length: section.markdown.length,
+    })),
+  };
+  if (s.kind === 'requirement')
+    return {
+      ...base,
+      requirements: s.requirements,
+      decisions: s.decisions,
+    };
+  return {
+    ...base,
+    acceptanceCriteria: s.acceptanceCriteria,
+    requirementSpec: s.requirementSpec,
+  };
+}
+const readSpecDefinition = {
+  name: 'read_spec',
+  description:
+    '按固定版本读取规格的完整索引、章节正文或条目详情。传 kind 与 section 读取章节正文，传 kind 与 item 读取需求条目或验收条件，只传 kind 返回完整索引。读取范围仅限本次固定的规格，不暴露其他实例的私有对话。',
+  parameters: schema(
+    {
+      kind: { enum: ['requirement', 'design'] },
+      section: text,
+      item: text,
+    },
+    ['kind'],
+  ),
+};
+const readSpecGuidance = {
+  id: 'spec-reader',
+  order: 430,
+  render(available: ReadonlySet<string>) {
+    return available.has('read_spec')
+      ? '默认材料只含规格索引，需要正文或条目详情时调用 read_spec，按固定的 kind、section 或 item 读取。'
+      : '';
+  },
+};
+export function specReaderTools(specs: {
+  requirement?: RequirementSpec;
+  design?: DesignSpec;
+}): Tool[] {
+  return [
+    implement(
+      readSpecDefinition,
+      ({ kind, section, item }: { kind: 'requirement' | 'design'; section?: string; item?: string }) => {
+        if (kind === 'design') {
+          const spec = specs.design;
+          if (!spec) return fail('SPEC_UNAVAILABLE');
+          if (section) {
+            const found = spec.sections.find((entry) => entry.id === section || entry.title === section);
+            if (!found)
+              return fail(
+                'UNKNOWN_SECTION',
+                '可用章节：' + spec.sections.map((entry) => entry.id + ' ' + entry.title).join('、'),
+              );
+            return ok({ kind, id: spec.id, version: spec.version, section: found });
+          }
+          if (item) {
+            const found = spec.acceptanceCriteria.find((entry) => entry.id === item);
+            if (!found)
+              return fail(
+                'UNKNOWN_ITEM',
+                '可用条目：' + spec.acceptanceCriteria.map((entry) => entry.id).join('、'),
+              );
+            return ok({ kind, id: spec.id, version: spec.version, item: found });
+          }
+          return ok(specIndex(spec));
+        }
+        const spec = specs.requirement;
+        if (!spec) return fail('SPEC_UNAVAILABLE');
+        if (section) {
+          const found = spec.sections.find((entry) => entry.id === section || entry.title === section);
+          if (!found)
+            return fail(
+              'UNKNOWN_SECTION',
+              '可用章节：' + spec.sections.map((entry) => entry.id + ' ' + entry.title).join('、'),
+            );
+          return ok({ kind, id: spec.id, version: spec.version, section: found });
+        }
+        if (item) {
+          const found = spec.requirements.find((entry) => entry.id === item);
+          if (!found)
+            return fail(
+              'UNKNOWN_ITEM',
+              '可用条目：' + spec.requirements.map((entry) => entry.id).join('、'),
+            );
+          return ok({ kind, id: spec.id, version: spec.version, item: found });
+        }
+        return ok(specIndex(spec));
+      },
+      { guidance: readSpecGuidance, concurrency: 'parallel' },
+    ),
+  ];
+}

@@ -39,8 +39,12 @@ export default function UnsavedDialog({
     setProblem('');
     try {
       await onSave();
-    } catch {
-      setProblem('保存失败，请关闭此提示后查看编辑器中的错误信息。');
+    } catch (error) {
+      setProblem(
+        error instanceof Error && error.message
+          ? error.message
+          : '保存失败，请关闭此提示后查看编辑器中的错误信息。',
+      );
     } finally {
       setBusy(false);
     }

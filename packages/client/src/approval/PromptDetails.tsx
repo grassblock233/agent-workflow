@@ -111,10 +111,14 @@ function ExecutionPreview({ data }: { data: Values }) {
               const role = previewText(agent.role);
               const model = previewText(agent.model);
               const agentTools = previewTextList(agent.tools);
+              const agentSkills = Array.isArray(agent.skills) ? agent.skills.length : 0;
+              const agentMcp = Array.isArray(agent.mcp) ? agent.mcp.length : 0;
               const detail = [
                 node && role ? '节点 ' + node : '',
                 model ? '模型 ' + model : '',
                 '工具 ' + (agentTools.join('、') || '无'),
+                agentSkills ? '技能 ' + agentSkills : '',
+                agentMcp ? 'MCP ' + agentMcp : '',
               ]
                 .filter(Boolean)
                 .join(' · ');

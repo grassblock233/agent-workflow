@@ -8,11 +8,32 @@
 
 ## 草稿到提交
 
-工厂绑定本轮草稿。`create_task` 创建任务并返回程序分配的标识，`update_task` 和 `remove_task` 操作已有任务，`get_task` 查询单项，`list_tasks` 读取当前草稿。修改操作独占，连续只读查询可并行。`finalize_plan` 独占，检查依赖引用及环。失败返回可定位的问题，保留草稿，成功只发布不可变计划版本，编排调用正常结束且节点校验通过后才输出给下游。`task.md` 从计划输出，不参与校验。
+工厂绑定本轮草稿。`create_task` 创建任务并返回程序分配的标识，`update_task` 和 `remove_task` 操作已有任务，`get_task` 查询单项，`list_tasks` 读取当前草稿。修改操作独占，连续只读查询可并行。`finalize_plan` 独占，检查依赖引用及环。失败返回可定位的问题，保留草稿，成功只发布不可变计划版本，编排调用正常结束且节点校验通过后才输出给下游。`ask_plan_question` 记录业务问题并等待用户回答。`task.md` 从计划输出，不参与校验。
+
+## 向用户提问与设计变更
+
+编排器默认接收固定设计规格的完整索引（章节标题、长度与全部验收条件）、完整任务草稿、模板、本轮目标和已有决定，不使用整段设计正文。需要某个章节或验收条目详情时调用只读 `read_spec`，按固定 `kind`、`section` 或 `item` 读取；没有可靠章节映射时仍保留完整索引与取回能力。
+
+编排器属于模块内部受约束角色，不继承角色模板上的 `skills` 与 `mcp` 绑定；需要技能或 MCP 工具的编排角色应使用画布上的普通 Agent 节点。
+
+设计验收条件冲突、缺少必要业务决定或无法形成可执行计划时，编排器调用 `ask_plan_question`，提交具体问题、影响和可选方案。工具生成本轮计划版本下的问题标识，以 `plan_question` 交互展示，并把问题列表保存在计划状态中。未回答的问题存在时，`finalize_plan` 返回 `UNRESOLVED_PLAN_QUESTION`；同一轮也不能再提出第二个未回答问题。
+
+用户回答作为决定保存，包含回答标识、计划版本、问题和答案文本。决定进入本轮 `TaskPlan.decisions`，后续重编排和新的编排器都能读取；`task.md` 同时导出这些决定。重启恢复原来的计划问题等待，回答只消费一次。正常任务依赖、遗漏或格式错误由 `finalize_plan` 返回 `INVALID_PLAN`，先由编排器修正草稿，不生成用户问题。
+
+设计规格与验收条件以固定版本引用传入，计划工具不会改写它们。用户要求修改设计或验收条件时，需要生成新的设计版本（重新走需求修订或导入新设计），再重新编排并按新版本校验；原版本保持不变，计划中对新条件的未知引用会被拒绝。
 
 ## 任务契约
 
 ```ts
+type Verification =
+  | string
+  | {
+      criterion: string;
+      method: string;
+      kind?: 'static' | 'behavior' | 'manual';
+      command?: string;
+    };
+
 interface Task {
   id: string;
   title: string;
@@ -21,18 +42,18 @@ interface Task {
   dependencies: string[];
   agent: AgentSource;
   acceptanceCriteria: string[];
-  verification: string[];
+  verification: Verification[];
   reuse?: { planVersion: number; taskId: string; commit: string; evidenceRefs: string[] };
   scope?: { paths: string[] };
 }
 ```
 
-首次编排不允许 `reuse`。修复编排中的 `reuse` 只引用同一运行的已确认成果，由宿主核对实际依赖、适用条件和提交，不授予旧任务继续执行的权利。`acceptanceCriteria` 引用固定[设计规格](spec.md)的条件 ID，`verification` 说明如何收集证据。`scope.paths` 说明分工，不替代文件授权或隔离 Shell。标识由程序分配。所属运行、计划版本、执行实例、工作树、结果、产出提交和阻塞记录由程序关联，不让编排器预测执行结果。
+首次编排不允许 `reuse`。修复编排中的 `reuse` 只引用同一运行的已确认成果，由宿主核对实际依赖、适用条件和提交，不授予旧任务继续执行的权利。`acceptanceCriteria` 引用固定[设计规格](spec.md)的条件 ID，`verification` 说明每条验收条件的验证方式与证据类型。旧式字符串条目覆盖任务的全部验收条件；结构化条目按 `criterion` 映射，必须逐条覆盖且不得重复。行为条件设置 `kind: 'behavior'` 时必须用 `command` 写明应运行的命令，缺失时提交被拒绝；审查通过时必须提供该命令的成功证据；静态条件使用相关读取或命令证据；手动条件需本次用户确认。`scope.paths` 说明分工，不替代文件授权或隔离 Shell。标识由程序分配。所属运行、计划版本、执行实例、工作树、结果、产出提交和阻塞记录由程序关联，不让编排器预测执行结果。旧版或外部设计缺少验证方式时由编排器补齐计划。
 
 ## 发布和修订
 
 1. `finalize_plan` 要求至少一项任务，标识唯一，依赖存在、不指向自身且无环。
-2. 在固定的资源目录内解析角色和模型，检查能力授权。逐项核验验收引用。未覆盖条件必须列出说明和后续验证责任人，缺失时返回遗漏清单。有说明只允许推迟到独立审查验证，不豁免验收。
+2. 在固定的资源目录内解析角色和模型，检查能力授权。逐项核验验收引用与验证方式覆盖，缺少映射返回 `MISSING_VERIFICATION`，未知或重复映射分别返回 `UNKNOWN_VERIFICATION_CRITERION`、`DUPLICATE_VERIFICATION`。未覆盖条件必须列出说明和后续验证责任人，缺失时返回遗漏清单。有说明只允许推迟到独立审查验证，不豁免验收。
 3. 校验通过后发布不可变版本。草稿工具不能再改这个版本。用户确认、提出修改意见或取消，不直接改正式任务。
 4. 例如用户要求把测试拆成单独任务，编排模块按原角色定义从 v1 派生草稿，重新提交 v2，重新确认。v1 和轨迹保留。这不是新的业务重编排，也不消耗修复次数。
 
@@ -90,12 +111,12 @@ flowchart TD
 
 ## 验收场景
 
-两轮使用相同工具名时不能跨轮修改草稿。提交遇到循环依赖时不启动执行，修正后无需重建其他任务。
+两轮使用相同工具名时不能跨轮修改草稿。提交遇到循环依赖时不启动执行，修正后无需重建其他任务。结构化验证方式缺项、重复、行为条件缺少 `command` 或指向不属于任务的验收条件时提交被拒绝；旧式字符串验证方式继续可用。编排器提问时运行暂停等待回答，回答前不能发布计划；重启后沿用原回答，后续新编排器仍能看到该决定。
 
 ## 实现入口
 
 [编排器](../src/task-planning/index.ts)接收 `design: DesignSpec` 与可选的 `reason: JSON`。计划包含 `id`、`version`、`design` 版本引用、`tasks` 与 `deferred`。角色可用 `{type: 'template', templateId: 'executor'}` 或 `{type: 'temporary', definition: {name, systemPrompt, tools}}`。执行前重新检查角色权限。
 
-`order` 按拓扑层级、任务编号的数值顺序排列。`checkPlan` 核对设计版本和验收覆盖，每个延期项需包含 `criterion`、`reason`、`owner`。失败时工具返回 `INVALID_PLAN` 及具体原因。发布后写操作返回 `PLAN_SEALED`。`toGraph` 为每个任务建立 `prepare-T1 → T1 → collect-T1` 形式的链路，前置成果使用任务 ID 作为输入名。转换本身不会启动模型或创建工作树。参见[编排测试](../../../tests/integration/planner.test.ts)。
+`order` 按拓扑层级、任务编号的数值顺序排列。`checkPlan` 核对设计版本和验收覆盖，每个延期项需包含 `criterion`、`reason`、`owner`。失败时工具返回 `INVALID_PLAN` 及具体原因。发布后写操作返回 `PLAN_SEALED`。计划问题与回答保存在 `Planning.questions` 与 `Planning.decisions`，发布的 `TaskPlan` 携带决定列表；`planTasks` 同时把已有决定、问题、规格索引和 `read_spec` 工具交给模型，历史证据只在需要时读取。`toGraph` 为每个任务建立 `prepare-T1 → T1 → collect-T1` 形式的链路，前置成果使用任务 ID 作为输入名。转换本身不会启动模型或创建工作树。参见[编排测试](../../../tests/integration/planner.test.ts)。
 
 [返回模块目录](../README.md)

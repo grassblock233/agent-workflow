@@ -1,10 +1,8 @@
-import { createServer } from 'node:http';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import express from 'express';
 import { config } from 'dotenv';
-import { Service, diagnostics, DEFAULT_MAX_OUTPUT } from '@weave/core';
-import { createHttp } from '@weave/http';
+import { diagnostics, DEFAULT_MAX_OUTPUT } from '@weave/core';
+import { startServer } from './factory';
 
 const root = fileURLToPath(new URL('../../../', import.meta.url));
 config({ path: resolve(root, '.env'), quiet: true });
@@ -17,9 +15,10 @@ const number = (key: string, fallback: number) => {
 const port = number('PORT', 3000);
 const key = env.DEEPSEEK_API_KEY?.trim();
 const logger = diagnostics(resolve(root, 'logs'), { known: key ? [key] : [] });
-const service = new Service({
+const production = process.argv.includes('--production');
+const server = await startServer({
   templates: resolve(root, 'templates'),
-  filename: env.WEAVE_DB || resolve(root, 'data/workflows.sqlite'),
+  database: env.WEAVE_DB || resolve(root, 'data/workflows.sqlite'),
   stateDir: env.WEAVE_STATE_DIR || resolve(root, 'data'),
   defaults: {
     key,
@@ -39,38 +38,36 @@ const service = new Service({
     },
   },
   log: (event, fields) => logger('INFO', event, fields),
-  active: number('WEAVE_ACTIVE_RUNS', 4),
-  nodes: number('WEAVE_COMPUTE_NODES', 8),
-  models: number('WEAVE_MODEL_REQUESTS', 4),
+  limits: {
+    active: number('WEAVE_ACTIVE_RUNS', 4),
+    nodes: number('WEAVE_COMPUTE_NODES', 8),
+    models: number('WEAVE_MODEL_REQUESTS', 4),
+  },
+  listen: { host: '127.0.0.1', port },
+  web: production
+    ? { static: resolve(root, 'dist') }
+    : {
+        mount: async (app, http) => {
+          const vite = await import('vite').then((v) =>
+            v.createServer({
+              root: resolve(root, 'apps/web'),
+              configFile: resolve(root, 'vite.config.ts'),
+              server: { middlewareMode: true, hmr: { server: http } },
+              appType: 'spa',
+            }),
+          );
+          app.use(vite.middlewares);
+          return () => vite.close();
+        },
+      },
+  auth: 'web',
 });
-const app = createHttp(service);
-const http = createServer(app);
-const production = process.argv.includes('--production');
-const vite = production
-  ? null
-  : await import('vite').then((v) =>
-      v.createServer({
-        root: resolve(root, 'apps/web'),
-        configFile: resolve(root, 'vite.config.ts'),
-        server: { middlewareMode: true, hmr: { server: http } },
-        appType: 'spa',
-      }),
-    );
-if (vite) app.use(vite.middlewares);
-else {
-  app.use(express.static(resolve(root, 'dist')));
-  app.get('/{*path}', (_, res) => res.sendFile(resolve(root, 'dist/index.html')));
-}
-service.recover();
-http.listen(port, '127.0.0.1', () => console.log('Weave http://127.0.0.1:' + port));
-let stopping = false;
-async function close() {
-  if (stopping) return;
-  stopping = true;
-  http.close();
-  await vite?.close();
-  await service.close();
-  http.closeAllConnections();
-}
+console.log('Weave ' + server.address);
+const close = () => {
+  void server.close().catch((error) => {
+    console.error(error);
+    process.exitCode = 1;
+  });
+};
 process.on('SIGINT', close);
 process.on('SIGTERM', close);

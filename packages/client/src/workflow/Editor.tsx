@@ -59,6 +59,11 @@ export type EditorActions = {
   locate: (message: string) => void;
   undo: () => void;
   redo: () => void;
+  cut: () => void;
+  copy: () => void;
+  paste: () => void;
+  selectAll: () => void;
+  discard: () => void;
   addNode: (index: number, position?: { x: number; y: number }) => void;
   updateNode: (node: Node) => void;
   removeSelected: () => void;
@@ -78,6 +83,7 @@ export type EditorState = {
   canRedo: boolean;
   dirty: boolean;
   busy: boolean;
+  clipboardReady: boolean;
 };
 // Project workflow files only store name, graph and layout; builtIn belongs to the legacy library.
 function projectWorkflow(value: Workflow): Workflow {
@@ -155,9 +161,8 @@ export default function Editor({
   onState?: (state: EditorState) => void;
   bindActions?: (actions: EditorActions | undefined) => void;
 }) {
-  const { draft, commit, path, navigate, selection, select, travel, canUndo, canRedo } = useEditorHistory(
-    initial.value,
-  );
+  const { draft, commit, path, navigate, selection, select, travel, reset: resetDraft, canUndo, canRedo } =
+    useEditorHistory(initial.value);
   const selected = selection.at(-1);
   const views = useRef(new Map<string, CanvasMemory>());
   const clipboard = useRef<Selection>(undefined);
@@ -172,6 +177,7 @@ export default function Editor({
     [query, filter] = useState(''),
     [panel, show] = useState<'add' | 'link' | 'edit'>('add');
   const [copyOpen, setCopyOpen] = useState(false);
+  const [clipboardVersion, setClipboardVersion] = useState(0);
   const [busy, pending] = useState(false);
   useEffect(() => {
     if (typeof notice === 'string') return;
@@ -196,8 +202,9 @@ export default function Editor({
       canRedo,
       dirty,
       busy,
+      clipboardReady: !!clipboard.current,
     });
-  }, [draft, path, selected, selection, canUndo, canRedo, dirty, busy, validation]);
+  }, [draft, path, selected, selection, canUndo, canRedo, dirty, busy, validation, clipboardVersion]);
   const actionsRef = useRef<EditorActions | undefined>(undefined);
   actionsRef.current = {
     openCopy: () => setCopyOpen(true),
@@ -205,6 +212,25 @@ export default function Editor({
     locate,
     undo: () => restore(false),
     redo: () => restore(true),
+    cut: () => {
+      if (!selection.length) return;
+      copy();
+      remove();
+    },
+    copy: () => {
+      if (!selection.length) return;
+      copy();
+      info('已复制 ' + selection.length + ' 个节点，可在当前工作流中粘贴');
+    },
+    paste: () => paste(),
+    selectAll: () => select(subgraph(draft, path).nodes.map((node) => node.id)),
+    discard: () => {
+      resetDraft();
+      setConflict('');
+      problem('');
+      info('');
+      setClipboardVersion((value) => value + 1);
+    },
     addNode: (index, position) => add(index, position),
     updateNode: (value) =>
       update((v) => {
@@ -227,6 +253,11 @@ export default function Editor({
       locate: (message) => actionsRef.current!.locate(message),
       undo: () => actionsRef.current!.undo(),
       redo: () => actionsRef.current!.redo(),
+      cut: () => actionsRef.current!.cut(),
+      copy: () => actionsRef.current!.copy(),
+      paste: () => actionsRef.current!.paste(),
+      selectAll: () => actionsRef.current!.selectAll(),
+      discard: () => actionsRef.current!.discard(),
       addNode: (index, position) => actionsRef.current!.addNode(index, position),
       updateNode: (value) => actionsRef.current!.updateNode(value),
       removeSelected: () => actionsRef.current!.removeSelected(),
@@ -308,6 +339,7 @@ export default function Editor({
   function copy() {
     clipboard.current = copyNodes(draft, path, selection, place(g, types, false));
     pasteOffset.current = 0;
+    setClipboardVersion((value) => value + 1);
   }
   function paste() {
     if (!clipboard.current) return;

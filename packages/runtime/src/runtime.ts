@@ -3,6 +3,7 @@ import { readFileSync, realpathSync } from 'node:fs';
 import {
   advance,
   cancel,
+  capabilityEscalation,
   createInstance,
   dispose,
   enqueue,
@@ -67,6 +68,7 @@ import type {
   ShellPolicy,
   RerunOrigin,
 } from '@weave/contracts';
+import type { CapabilityHost } from './capabilities';
 import { item, resolveModel, builtins } from './catalog';
 import { graphEditingTools } from './graph-tools';
 import { memoryEnvironment, memoryGrants } from './memory/authorization';
@@ -96,6 +98,8 @@ export type Job = MemoryState & {
   teams?: Record<string, TeamState>;
   teamSerial?: number;
   rerunOf?: RerunOrigin;
+  /** Fixed capability metadata for this run (bound skill snapshots, MCP bindings and selections). */
+  capabilities?: Record<string, unknown>;
 };
 export type RuntimeLibrary = {
   secrets(): string[];
@@ -112,6 +116,7 @@ export type Config = {
   shutdown: AbortSignal;
   locks: WriteCoordinator;
   worktrees?: string;
+  capabilities?: CapabilityHost;
 };
 type TeamAssignment = {
   id: string;
@@ -463,6 +468,62 @@ export class Runtime {
           template: template ?? definition.name,
         });
     }
+    if (definition.skills) {
+      const managerSkills = new Map(
+        (manager.definition.skills ?? []).map((skill) => [skill.source + '/' + skill.id, skill]),
+      );
+      const kept: NonNullable<AgentDefinition['skills']> = [];
+      for (const skill of definition.skills) {
+        if (managerSkills.has(skill.source + '/' + skill.id)) kept.push(skill);
+        else if (skill.required)
+          return fail('CAPABILITY_ESCALATION', {
+            capability: 'skill',
+            skill: skill.source + '/' + skill.id,
+            template: template ?? definition.name,
+          });
+      }
+      if (kept.length) definition = { ...definition, skills: kept };
+      else {
+        const { skills: _skills, ...rest } = definition;
+        definition = rest;
+      }
+    }
+    if (definition.mcp) {
+      const managerMcp = new Map(
+        (manager.definition.mcp ?? []).map((binding) => [
+          binding.serverId,
+          new Set(binding.tools),
+        ]),
+      );
+      const kept: NonNullable<AgentDefinition['mcp']> = [];
+      for (const binding of definition.mcp) {
+        const allowed = managerMcp.get(binding.serverId);
+        if (!allowed) {
+          if (binding.required)
+            return fail('CAPABILITY_ESCALATION', {
+              capability: 'mcp',
+              serverId: binding.serverId,
+              template: template ?? definition.name,
+            });
+          continue;
+        }
+        const tools = binding.tools.filter((tool) => allowed.has(tool));
+        const removed = binding.tools.length - tools.length;
+        if (removed > 0 && binding.required)
+          return fail('CAPABILITY_ESCALATION', {
+            capability: 'mcp',
+            serverId: binding.serverId,
+            template: template ?? definition.name,
+          });
+        if (!tools.length) continue;
+        kept.push({ ...binding, tools });
+      }
+      if (kept.length) definition = { ...definition, mcp: kept };
+      else {
+        const { mcp: _mcp, ...rest } = definition;
+        definition = rest;
+      }
+    }
     let model: Model;
     try {
       model = modelFor(this.job.catalog, definition);
@@ -813,6 +874,8 @@ export class Runtime {
         for (const tool of [...(after.tools ?? []), ...(after.optionalTools ?? [])])
           if (WRITE_SHELL_TOOLS.includes(tool) && !allowed.has(tool))
             throw Error('CAPABILITY_ESCALATION ' + tool);
+        const capability = capabilityEscalation(after, editor);
+        if (capability) throw Error('CAPABILITY_ESCALATION ' + capability);
       }
     };
     for (const raw of operations.addNodes ?? []) {
@@ -1089,9 +1152,12 @@ export class Runtime {
             op.status =
               entry.result.status === 'success'
                 ? 'confirmed'
-                : entry.result.code === 'SPAWN_FAILED'
+                : entry.result.code === 'SPAWN_FAILED' ||
+                    (op.kind === 'mcp' && entry.result.code === 'MCP_NOT_SENT')
                   ? 'absent'
-                  : 'partial';
+                  : op.kind === 'mcp' && entry.result.code === 'MCP_TOOL_ERROR'
+                    ? 'confirmed'
+                    : 'partial';
             if (
               op.kind === 'shell' &&
               op.intent.background &&
@@ -1203,12 +1269,34 @@ export class Runtime {
     let ref = map[o.key];
     const cwd = o.cwd ?? this.ws.path;
     if (!ref) {
-      const model = modelFor(this.job.catalog, o.definition);
+      let definition = o.definition;
+      if (definition.optionalTools?.length) {
+        const optionalTools = definition.optionalTools.filter(
+          (name) => !['skill', 'read_skill_resource'].includes(name) && !name.startsWith('mcp__'),
+        );
+        definition = { ...definition, optionalTools };
+      }
+      let preparedCapabilities: Record<string, unknown> | undefined;
+      if (!o.reuse && this.config.capabilities) {
+        const prepared = await this.config.capabilities.prepare({
+          job: this.job,
+          workspaceId: this.job.workspaceId,
+          runId: this.job.run.id,
+          slotId: ctx.slot.id,
+          nodeId: ctx.node.id,
+          workspace: this.current(),
+          definition,
+        });
+        if (prepared?.definition) definition = prepared.definition;
+        preparedCapabilities = prepared?.capabilities;
+      }
+      const model = modelFor(this.job.catalog, definition);
       this.checkModel(model);
       const env = [process.platform, cwd];
-      if (o.definition.tools?.includes('shell')) env.push(interpreter());
-      const a = o.reuse ? this.job.agents[o.reuse] : createInstance(ctx.slot.id, o.definition, model, env);
+      if (definition.tools?.includes('shell')) env.push(interpreter());
+      const a = o.reuse ? this.job.agents[o.reuse] : createInstance(ctx.slot.id, definition, model, env);
       if (!a || a.scope !== ctx.slot.id) throw Error('FOREIGN_INSTANCE');
+      if (!o.reuse && preparedCapabilities) a.capabilities = preparedCapabilities;
       this.job.agents[a.id] = a;
       const inv = invoke(a, o.task);
       ref = map[o.key] = { id: a.id, invocation: inv.id };
@@ -1224,8 +1312,26 @@ export class Runtime {
       const memory = !o.nodeMemory || agent.model.tools === false ? [] : memoryTools(
         this.job, ctx, inv.id, agent.definition.name, this.redact.text,
       );
+      const runtime = this;
+      const capabilityContext = {
+        job: this.job,
+        workspaceId: this.job.workspaceId,
+        runId: this.job.run.id,
+        slotId: ctx.slot.id,
+        nodeId: ctx.node.id,
+        get workspace() {
+          return runtime.current();
+        },
+        definition: agent.definition,
+        agent,
+        invocation: inv,
+        log: (type: string, detail: unknown) => this.log(ctx.slot, type, detail),
+      };
+      const capabilityTools = this.config.capabilities?.tools(capabilityContext) ?? [];
+      const capabilityNames = new Set(capabilityTools.map((tool) => tool.definition.name));
       const extra = [
         ...(o.extra?.(agent, inv) ?? []),
+        ...capabilityTools,
         ...memory,
       ];
       if (agent.definition.agentManage === true)
@@ -1253,6 +1359,9 @@ export class Runtime {
             edit: (operations, reason) => this.editFrameGraph(ctx, agent, operations, reason),
           }),
         );
+      const staticNames = extra
+        .map((tool) => tool.definition.name)
+        .filter((name) => !capabilityNames.has(name));
       const tools = this.tools(ctx, cwd, agent, extra);
       const signal = o.signal ? AbortSignal.any([ctx.signal, o.signal]) : ctx.signal;
       const host = this.host(
@@ -1263,11 +1372,19 @@ export class Runtime {
         signal,
       );
       const policy = host.policy!;
-      host.policy = (call) =>
-        (inv.commits.result || inv.commits.blocker || inv.commits.review) &&
-        ['shell', 'write_file', 'apply_patch'].includes(call.name)
-          ? 'deny'
-          : policy(call);
+      host.policy = (call) => {
+        if (
+          (inv.commits.result || inv.commits.blocker || inv.commits.review) &&
+          (['shell', 'write_file', 'apply_patch'].includes(call.name) ||
+            call.name.startsWith('mcp__'))
+        )
+          return 'deny';
+        const capabilityPolicy = this.config.capabilities?.policy(
+          { ...capabilityContext, step: inv.requests.at(-1) },
+          call,
+        );
+        return capabilityPolicy ?? policy(call);
+      };
       const streams = new Map<string, ReturnType<Runtime['redact']['stream']>>();
       const publish = (requestId: string, type: string, text: string) => {
         const speaker = o.publicSpeaker && type === 'text' &&
@@ -1290,7 +1407,18 @@ export class Runtime {
         const result = await advance(agent, inv.id, {
           client: this.client(agent.model),
           tools,
-          additionalTools: extra.map((t) => t.definition.name),
+          additionalTools: staticNames,
+          ...(this.config.capabilities
+            ? {
+                toolNames: (_agent: Instance, _inv: Invocation, step?: import('@weave/agent-node').Step) => [
+                  ...staticNames,
+                  ...(this.config.capabilities!.visible(
+                    { ...capabilityContext, agent: _agent, invocation: _inv, step },
+                    step,
+                  ) ?? []),
+                ],
+              }
+            : {}),
           environment: memory.length
             ? this.redact.clean(memoryEnvironment(memoryGrants(ctx.frame.graph, ctx.node.id)))
             : undefined,
@@ -1379,7 +1507,25 @@ export class Runtime {
     return { agent, inv, outcome };
   }
   async release(a: Instance, scope: string) {
-    return dispose(a, scope, this.shells.get(a.id)?.close);
+    const released = await dispose(a, scope, this.shells.get(a.id)?.close);
+    if (this.config.capabilities?.release && a.invocations.length) {
+      try {
+        await this.config.capabilities.release({
+          job: this.job,
+          workspaceId: this.job.workspaceId,
+          runId: this.job.run.id,
+          slotId: scope,
+          nodeId: '',
+          workspace: this.current(),
+          definition: a.definition,
+          agent: a,
+          invocation: a.invocations.at(-1)!,
+        });
+      } catch {
+        // Capability cleanup is best effort; process ownership and checkpoints stay authoritative.
+      }
+    }
+    return released;
   }
   async stopProcesses() {
     await Promise.all([...this.shells.values()].map((s) => s.close()));

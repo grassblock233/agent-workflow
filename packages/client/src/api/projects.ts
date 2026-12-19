@@ -3,8 +3,10 @@ import type {
   MovePreview,
   ProjectCreate,
   ProjectInfo,
+  ProjectLease,
   ProjectOpen,
   ProjectModule,
+  ProjectRecoveryPending,
   ProjectRun,
   ProjectRunStart,
   ProjectTemplateSummary,
@@ -16,6 +18,9 @@ import type {
   Resource,
   Snapshot,
   Summary,
+  TemplateUpgradeOptions,
+  TemplateUpgradePreview,
+  TemplateUpgradeResult,
   Workflow,
 } from '@weave/contracts';
 import { request } from './index';
@@ -49,8 +54,31 @@ export const projects = {
     request<ProjectInfo>(base + '/open', body, 'POST', signal),
   get: (id: string, signal?: AbortSignal) => request<ProjectInfo>(project(id), undefined, 'GET', signal),
   update: (id: string, body: ProjectUpdate) => request<ProjectInfo>(project(id), body, 'PUT'),
-  close: (id: string, signal?: AbortSignal) =>
-    request<{ id: string; closed: true }>(project(id) + '/close', undefined, 'POST', signal),
+  close: (id: string, leaseId?: string, signal?: AbortSignal) =>
+    request<{ id: string; closed: true }>(
+      project(id) + '/close',
+      leaseId ? { leaseId } : undefined,
+      'POST',
+      signal,
+    ),
+  lease: (id: string, owner: string, signal?: AbortSignal) =>
+    request<ProjectLease>(project(id) + '/lease', { owner }, 'POST', signal),
+  renewLease: (id: string, leaseId: string, signal?: AbortSignal) =>
+    request<{ leaseId: string; expiresAt: number }>(
+      project(id) + '/lease/renew',
+      { leaseId },
+      'POST',
+      signal,
+    ),
+  recovery: (signal?: AbortSignal) =>
+    request<ProjectRecoveryPending[]>(base + '/recovery', undefined, 'GET', signal),
+  retryRecovery: (projectId?: string, signal?: AbortSignal) =>
+    request<ProjectRecoveryPending[]>(
+      base + '/recovery/retry',
+      projectId ? { projectId } : {},
+      'POST',
+      signal,
+    ),
   movePreview: (id: string, path: string, signal?: AbortSignal) =>
     request<MovePreview>(
       project(id) + '/move-preview?path=' + encodeURIComponent(path),
@@ -59,6 +87,10 @@ export const projects = {
       signal,
     ),
   move: (id: string, body: ProjectMove) => request<ProjectInfo>(project(id) + '/move', body, 'POST'),
+  upgradePreview: (id: string, signal?: AbortSignal) =>
+    request<TemplateUpgradePreview>(project(id) + '/upgrade-preview', undefined, 'GET', signal),
+  applyUpgrade: (id: string, body: TemplateUpgradeOptions = {}, signal?: AbortSignal) =>
+    request<TemplateUpgradeResult>(project(id) + '/upgrade', body, 'POST', signal),
   forgetRecent: (id: string, signal?: AbortSignal) =>
     request<{ projectId: string; forgotten: true }>(
       base + '/recent/' + encodeURIComponent(id),

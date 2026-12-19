@@ -20,6 +20,7 @@ export type StartInput = {
   version?: number;
   inputs: Values;
   title?: string;
+  skillSelections?: { nodeId: string; source: string; id: string }[];
 };
 
 export type Prepared = { graph: Graph; input: Values; resolved: Values };
@@ -74,6 +75,8 @@ export function prepareStartJob(
     title,
     run: undefined!,
   };
+  if (input.skillSelections?.length)
+    job.capabilities = { skillSelections: structuredClone(input.skillSelections) };
   if (input.handoff) {
     validateHandoff(catalog, graph, input.handoff);
     job.handoff = {

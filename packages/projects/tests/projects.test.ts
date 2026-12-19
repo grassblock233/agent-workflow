@@ -491,7 +491,7 @@ test('create：复制模板到 .weave、清单与资源版本、workspace/最近
   assert.equal(info.path, realpathSync(projectPath));
   assert.equal(info.name, '需求工程');
   assert.equal(info.defaultModelId, 'default');
-  assert.deepEqual(info.template, { id: 'requirement-analysis', name: '需求分析', version: 1 });
+  assert.deepEqual(info.template, { id: 'requirement-analysis', name: '需求分析', version: 2 });
   assert.deepEqual(info.handoffs, []);
   assert.deepEqual(info.workflows.map((row) => row.id), ['requirement-analysis']);
   assert.deepEqual(info.workflows[0].value, templateWorkflow);
@@ -519,7 +519,7 @@ test('create：复制模板到 .weave、清单与资源版本、workspace/最近
   assert.deepEqual(manifest.template, {
     id: 'requirement-analysis',
     name: '需求分析',
-    version: 1,
+    version: 2,
   });
   assert.deepEqual(manifest.handoffs, []);
   assert.equal(manifest.createdAt, info.createdAt);

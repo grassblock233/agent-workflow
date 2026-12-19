@@ -1,4 +1,6 @@
 import { useEffect, useRef, useState } from "react";
+import McpLibrary from './McpLibrary';
+import SkillLibrary from './SkillLibrary';
 import type { ToolLibrary as Catalog } from "@weave/contracts";
 import { request } from "../api/index";
 import Icon, { type IconName } from "../primitives/Icon";
@@ -105,7 +107,8 @@ function ToolDetails({ tool, onClose }: { tool: Tool; onClose: () => void }) {
   );
 }
 
-export default function ToolLibrary() {
+export default function ToolLibrary({ projectId }: { projectId: string }) {
+  const [tab, setTab] = useState<'tools' | 'skills' | 'mcp'>('tools');
   const [catalog, setCatalog] = useState<Catalog>();
   const [error, setError] = useState("");
   const [attempt, retry] = useState(0);
@@ -145,13 +148,12 @@ export default function ToolLibrary() {
       <header className="lib-head">
         <div>
           <p className="lib-eyebrow">资源</p>
-          <h1>工具库</h1>
+          <h1>能力库</h1>
           <p>
-            只读目录，展示 Agent
-            可用的工具及其启用条件。实际可用范围取决于角色、工程权限和运行阶段。
+            管理内置工具、工程技能与 MCP 服务；实际可用范围取决于角色绑定、工程授权和运行阶段。
           </p>
         </div>
-        {catalog && (
+        {tab === 'tools' && catalog && (
           <div className="lib-head-actions lib-tool-filters">
             <label className="proj-field">
               <input
@@ -179,9 +181,38 @@ export default function ToolLibrary() {
           </div>
         )}
       </header>
+      <nav className="lib-tabs" aria-label="能力库页签">
+        <button
+          type="button"
+          className={'proj-btn' + (tab === 'tools' ? ' primary' : '')}
+          aria-pressed={tab === 'tools'}
+          onClick={() => setTab('tools')}
+        >
+          内置工具
+        </button>
+        <button
+          type="button"
+          className={'proj-btn' + (tab === 'skills' ? ' primary' : '')}
+          aria-pressed={tab === 'skills'}
+          onClick={() => setTab('skills')}
+        >
+          Skills
+        </button>
+        <button
+          type="button"
+          className={'proj-btn' + (tab === 'mcp' ? ' primary' : '')}
+          aria-pressed={tab === 'mcp'}
+          onClick={() => setTab('mcp')}
+        >
+          MCP 服务
+        </button>
+      </nav>
+      {tab === 'skills' && <SkillLibrary projectId={projectId} />}
+      {tab === 'mcp' && <McpLibrary projectId={projectId} />}
+      {tab === 'tools' && (<>
       {error && (
         <div className="proj-alert" role="alert">
-          <span>读取工具库失败：{error}</span>
+          <span>读取能力库失败：{error}</span>
           <button
             type="button"
             className="proj-btn"
@@ -193,7 +224,7 @@ export default function ToolLibrary() {
       )}
       {!error && !catalog && (
         <p className="proj-hint" role="status">
-          正在加载工具库…
+          正在加载能力库…
         </p>
       )}
       {groups?.map(({ id, label, tools }) => (
@@ -259,6 +290,7 @@ export default function ToolLibrary() {
       {selected && (
         <ToolDetails tool={selected} onClose={() => select(undefined)} />
       )}
+      </>)}
     </div>
   );
 }

@@ -3,7 +3,13 @@ import { commit, waits, type AgentDefinition, type Invocation } from '@weave/age
 import { implement, fail, ok, schema, type Finished, type Tool, type Wait } from '@weave/tool';
 import type { Handler, Execution, Outcome, Values } from '@weave/workflow';
 import { count, nonempty as text, strings, readonlyRole, missing, type ModuleRuntime } from '../shared';
-export type Decision = { id: string; answerRef: string; text: string };
+export type Decision = {
+  id: string;
+  answerRef: string;
+  text: string;
+  version?: number;
+  question?: string;
+};
 export type Topic = {
   id: string;
   title: string;
@@ -13,7 +19,14 @@ export type Topic = {
   decision?: Decision;
   arbitration?: string;
 };
-type Member = { id: string; role: string; agent: string; definition: AgentDefinition; cursor: number };
+type Member = {
+  id: string;
+  role: string;
+  template?: string;
+  agent: string;
+  definition: AgentDefinition;
+  cursor: number;
+};
 export type Speech = {
   topic: string;
   member: string;
@@ -63,6 +76,12 @@ type Session = {
   speechRule?: SpeechRule;
   arbitration?: boolean;
   hostPrompt?: string;
+  /** Require an agenda, distinct roles and this many speaking roles per topic. */
+  minSpeakers?: number;
+  /** Return an error code while creating the first topic is not yet allowed. */
+  agendaGate?: () => string | undefined;
+  /** Extra read-only tools made available to discussion members. */
+  memberExtra?: () => Tool[];
   extra?: (inv: Invocation, decisions: Decision[]) => Tool[];
 };
 const limits = (c: Values) => ({
@@ -70,6 +89,104 @@ const limits = (c: Values) => ({
   members: count(c.members, 8),
   topics: count(c.maxTopics ?? c.topics, 20),
 });
+const COMPACT_TEXT_LIMIT = 240;
+const COMPACT_PREVIEW = 80;
+function record(value: unknown): value is Record<string, any> {
+  return !!value && typeof value === 'object' && !Array.isArray(value);
+}
+function compactSections(sections: unknown) {
+  return Array.isArray(sections)
+    ? sections.map((section) => {
+        if (!record(section)) return compactMaterial(section);
+        return {
+          id: section.id,
+          title: section.title,
+          ...(typeof section.length === 'number'
+            ? { length: section.length }
+            : typeof section.markdown === 'string'
+              ? { length: section.markdown.length }
+              : {}),
+        };
+      })
+    : compactMaterial(sections);
+}
+function compactSpec(value: Record<string, any>) {
+  return {
+    kind: value.kind,
+    id: value.id,
+    version: value.version,
+    title: value.title,
+    sections: compactSections(value.sections),
+    ...(Array.isArray(value.requirements)
+      ? { requirements: value.requirements.map((entry: any) => record(entry) ? entry.id : entry) }
+      : {}),
+    ...(Array.isArray(value.acceptanceCriteria)
+      ? {
+          acceptanceCriteria: value.acceptanceCriteria.map((entry: any) =>
+            record(entry) ? entry.id : entry,
+          ),
+        }
+      : {}),
+    ...(Array.isArray(value.decisions) ? { decisions: compactMaterial(value.decisions) } : {}),
+    ...(record(value.requirementSpec) ? { requirementSpec: compactMaterial(value.requirementSpec) } : {}),
+    note: '材料只含索引；完整需求条目、验收条件与章节正文请按固定版本用 read_spec 读取。',
+  };
+}
+function compactDraft(value: Record<string, any>) {
+  const criteria = Array.isArray(value.criteria)
+    ? value.criteria
+    : Array.isArray(value.acceptanceCriteria)
+      ? value.acceptanceCriteria
+      : undefined;
+  return {
+    sections: compactSections(value.sections),
+    ...(Array.isArray(value.requirements)
+      ? {
+          requirements: value.requirements.map((entry: any) =>
+            record(entry)
+              ? {
+                  id: entry.id,
+                  sectionId: entry.sectionId,
+                  length: typeof entry.text === 'string' ? entry.text.length : undefined,
+                }
+              : entry,
+          ),
+        }
+      : {}),
+    ...(criteria ? { acceptanceCriteria: criteria.map((entry: any) => record(entry) ? entry.id : entry) } : {}),
+    note: '草稿只含索引；旧稿正文与条目可通过 read_spec 读取。',
+  };
+}
+/**
+ * Build the compact view delivered to discussion members. The host still receives the full
+ * material; members get short values plus indexes for long text and specs so repeated roll calls
+ * do not re-inject the complete original text. Full specs stay reachable through memberExtra.
+ */
+export function compactMaterial(value: unknown, depth = 0): unknown {
+  if (value === undefined || value === null) return value;
+  if (typeof value === 'string')
+    return value.length <= COMPACT_TEXT_LIMIT
+      ? value
+      : { omitted: true, length: value.length, preview: value.slice(0, COMPACT_PREVIEW) + '…' };
+  if (typeof value !== 'object') return value;
+  if (Array.isArray(value)) return value.map((entry) => compactMaterial(entry, depth + 1));
+  if (depth > 12) return '…';
+  if (record(value) && (value.kind === 'requirement' || value.kind === 'design') && Array.isArray(value.sections))
+    return compactSpec(value);
+  if (
+    record(value) &&
+    Array.isArray(value.sections) &&
+    (Array.isArray(value.requirements) ||
+      Array.isArray(value.criteria) ||
+      Array.isArray(value.acceptanceCriteria))
+  )
+    return compactDraft(value);
+  return Object.fromEntries(
+    Object.entries(value as Record<string, unknown>)
+      .filter(([, entry]) => entry !== undefined)
+      .map(([key, entry]) => [key, compactMaterial(entry, depth + 1)]),
+  );
+}
 export const discussionForm = {
   rounds: { title: '每题发言上限', type: 'integer', default: 12 },
   members: { title: '参与人数上限', type: 'integer', default: 8 },
@@ -91,12 +208,12 @@ export function validateDebate(c: Values, rt?: ModuleRuntime) {
 }
 function speakerTask(o: Session, d: Debate, t: Topic, p: Member, question: string, extra: Speech[] = []) {
   return JSON.stringify({
-    material: o.material,
+    material: compactMaterial(o.material),
     topic: t,
     question,
     decisions: d.decisions,
     conclusions: d.topics.filter((x) => x.conclusion),
-    messages: [...d.speeches.slice(p.cursor).filter((m) => p.cursor > 0 || m.topic === t.id), ...extra],
+    messages: [...d.speeches.slice(p.cursor).filter((m) => m.topic === t.id), ...extra],
   });
 }
 const runRoundDefinition = {
@@ -212,7 +329,16 @@ export const debateDefinitions = [
 function team(rt: ModuleRuntime, ctx: Execution, d: Debate, o: Session, inv: Invocation): Tool[] {
   const c = ctx.node.config,
     max = limits(c),
-    current = () => d.topics.find((t) => !t.conclusion);
+    current = () => d.topics.find((t) => !t.conclusion),
+    normalized = (name: string) => name.trim().toLowerCase(),
+    spoken = (topic: Topic) =>
+      new Set(
+        d.speeches
+          .filter((speech) => speech.topic === topic.id && speech.text.trim())
+          .map((speech) => speech.member),
+      ),
+    enough = (min: number) =>
+      d.members.length >= min && new Set(d.members.map((m) => normalized(m.role))).size >= min;
   const log = (type: string, detail: Values) =>
     rt.log(ctx.slot, 'discussion.' + type, {
       discussion: d.id,
@@ -228,6 +354,8 @@ function team(rt: ModuleRuntime, ctx: Execution, d: Debate, o: Session, inv: Inv
             if (!t || t.id !== topic || t.arbitration || d.roundRun) return fail('INVALID_SELECTION');
             if (t.round >= max.rounds) return fail('ROUND_LIMIT');
             if (!d.members.length) return fail('NO_PARTICIPANTS');
+            if (o.minSpeakers !== undefined && t.round === 0 && !enough(o.minSpeakers))
+              return fail('INSUFFICIENT_PARTICIPANTS');
             d.roundRun = {
               call: call.key,
               topic,
@@ -257,6 +385,15 @@ function team(rt: ModuleRuntime, ctx: Execution, d: Debate, o: Session, inv: Inv
               p = d.members.find((p) => p.id === member);
             if (!p || !t || t.id !== topic || t.arbitration) return fail('INVALID_SELECTION');
             if (t.round >= max.rounds) return fail('ROUND_LIMIT');
+            if (o.minSpeakers !== undefined) {
+              if (t.round === 0 && !enough(o.minSpeakers)) return fail('INSUFFICIENT_PARTICIPANTS');
+              const spokenHere = spoken(t),
+                needed = Math.max(0, o.minSpeakers - spokenHere.size),
+                remaining = max.rounds - t.round;
+              if (remaining < needed) return fail('INSUFFICIENT_ROUNDS');
+              if (remaining === needed && needed > 0 && spokenHere.has(p.id))
+                return fail('NEW_SPEAKER_REQUIRED');
+            }
             const task = speakerTask(o, d, t, p, question);
             d.selection = { id: call.key, member, topic, task };
             log('selection', { topic, agent: p.role, text: question });
@@ -269,6 +406,8 @@ function team(rt: ModuleRuntime, ctx: Execution, d: Debate, o: Session, inv: Inv
         );
   const tools: Tool[] = [
     implement(createTopicDefinition, ({ title }) => {
+      const blocked = o.agendaGate?.();
+      if (blocked) return fail(blocked);
       if (d.topics.length >= max.topics) return fail('TOPIC_LIMIT');
       const topic = {
         id: 'T' + (d.topics.length + 1),
@@ -299,15 +438,29 @@ function team(rt: ModuleRuntime, ctx: Execution, d: Debate, o: Session, inv: Inv
       const def = template
         ? readonlyRole(rt.role(template), false)
         : {
-            name: role,
-            systemPrompt: '你是讨论参与者。只用公开正文回答定向问题并说明依据。角色职责为 ' + role,
+            name: String(role).trim(),
+            systemPrompt: '你是讨论参与者。只用公开正文回答定向问题并说明依据。角色职责为 ' + String(role).trim(),
             model: rt.role(o.template).model ?? 'default',
             tools: [],
           };
+      if (o.minSpeakers !== undefined) {
+        if (!d.topics.length) return fail('AGENDA_REQUIRED');
+        const t = current();
+        if (t && (t.round > 0 || d.speeches.some((s) => s.topic === t.id && s.text.trim())))
+          return fail('ROSTER_LOCKED');
+        if (
+          d.members.some(
+            (m) =>
+              normalized(m.role) === normalized(def.name) || (!!template && m.template === template),
+          )
+        )
+          return fail('DUPLICATE_PARTICIPANT');
+      }
       const id = 'P' + (d.members.length + 1);
       d.members.push({
         id,
         role: def.name,
+        ...(template ? { template: String(template) } : {}),
         definition: def,
         agent: rt.createRole(ctx.slot, def),
         cursor: 0,
@@ -322,6 +475,14 @@ function team(rt: ModuleRuntime, ctx: Execution, d: Debate, o: Session, inv: Inv
         const t = current();
         if (!t || t.id !== topic || !t.round || (t.arbitration && !t.decision))
           return fail('TOPIC_NOT_READY');
+        if (o.minSpeakers !== undefined) {
+          const spokenHere = spoken(t).size;
+          if (spokenHere < o.minSpeakers)
+            return fail(
+              'PARTICIPATION_REQUIRED',
+              '每题至少需要 ' + o.minSpeakers + ' 个不同角色有效发言，当前 ' + spokenHere + ' 个',
+            );
+        }
         if (!converged && !t.decision) {
           if (t.round < max.rounds) return fail('CONTINUE_DISCUSSION');
           if (o.arbitration === false) {
@@ -415,10 +576,12 @@ export async function discuss(
     if (w.kind !== 'interaction' || !['business', 'arbitration'].includes(w.prompt.kind)) return;
     const answer = rt.result(ctx.slot, w.id, w.prompt);
     if (!answer) return;
+    const topic = d.topics.find((t) => t.arbitration === w.id);
     const decision = {
       id: 'D-' + w.id,
       answerRef: w.id,
       text: answer.map((a, i) => w.prompt.questions[i].question + ' ' + a.join('、')).join('\n'),
+      ...(topic ? { version: topic.version, question: w.prompt.questions[0]?.question } : {}),
     };
     if (!d.decisions.some((x) => x.answerRef === w.id)) {
       d.decisions.push(decision);
@@ -457,6 +620,7 @@ export async function discuss(
           r.question,
           r.speeches.map((x) => x.speech),
         ),
+        extra: () => o.memberExtra?.() ?? [],
       });
       if (child.outcome.status !== 'completed') return child.outcome;
       if (ctx.signal.aborted) return { status: 'paused' };
@@ -524,6 +688,7 @@ export async function discuss(
             : { discussion: d.id, topic },
         definition: p.definition,
         task,
+        extra: () => o.memberExtra?.() ?? [],
       });
       if (child.outcome.status !== 'completed') return { outcome: child.outcome };
       if (ctx.signal.aborted) return { outcome: { status: 'paused' } };
@@ -622,9 +787,13 @@ export function debate(rt?: ModuleRuntime): Handler {
         default: 'facilitator',
       },
       ...discussionForm,
+      minSpeakers: { type: 'integer', title: '每题最少有效发言角色' },
     },
     validate(c) {
       validateDebate(c, rt);
+      const min = c.minSpeakers === undefined ? undefined : count(c.minSpeakers, 2);
+      if (min !== undefined && (min > count(c.members, 8) || min > count(c.rounds, 12)))
+        throw Error('INVALID_PARTICIPATION_LIMIT');
       rt?.role(String(c.host ?? 'facilitator'));
     },
     async execute(ctx) {
@@ -633,6 +802,10 @@ export function debate(rt?: ModuleRuntime): Handler {
           key: 'discussion',
           material: ctx.input,
           template: String(ctx.node.config.host ?? 'facilitator'),
+          minSpeakers:
+            ctx.node.config.minSpeakers === undefined
+              ? undefined
+              : count(ctx.node.config.minSpeakers, 2),
         })
       ).outcome;
     },

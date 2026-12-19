@@ -16,7 +16,7 @@ Status: implemented
 - `runs/start.ts` 持有启动资源绑定与输入解析：`prepareStartJob` 固定目录、图、版本与交接校验，`resolveStartInputs` 在会话建立并核对工作区后解析设计规格与需求规格，`prepareProjectStart` 准备附件、工程目录与清单交接。`runs/handoff.ts` 持有交接校验、工程清单交接触发与完成事务内的目标启动 `completeHandoff`；目标创建用保存点保护，失败只记录原错误。
 - `commands.ts` 持有暂停/继续/取消、Shell 策略、交互回答（含草稿与 Shell 审批）与外部操作补证。它通过宿主的 `change` 回调保持事务与回滚对象身份，通过 `persist`、`afterCommit`、`schedule`、`lookupInteraction`、`workspace`、`current`、`clearLocks` 等窄回调访问状态；补证在事务外只读探测，事务内重新核对操作版本与工作区版本。
 - `runs/persistence.ts` 的 `persistCheckpoint` 构造检查点快照、待调度位置与交互/操作链接，在单个数据库事务内登记文档导出并完成自动交接，再保存运行；提交后发布持久事件、写诊断与运行镜像。事务、保存与提交后动作由宿主回调提供，镜像失败仍只记录日志。一次回答可以在同一事务内连续保存 `node.ready` 和 `interaction.answered`。提交回调使用各次保存的 `next` 和摘要，避免后一次版本号覆盖前一次快照，确保第二次写入失败时磁盘上的版本仍自洽。[基线恢复测试](../../../../tests/integration/baseline-recovery.test.ts)覆盖这一故障。
-- `runs/recovery.ts` 的 `recoverRuns` 恢复文件锁、文档与非终态运行：后台 Shell 的未知退出凭证转为失败，已答交互唤醒等待，暂停或等待中的运行不重新调度，无法恢复的检查点保留失败原因。它通过回调使用 Service 的会话、持久化与调度入口。
+- `runs/recovery.ts` 的 `recoverRuns` 恢复文件锁、文档与非终态运行：后台 Shell 的未知退出凭证转为失败，已答交互唤醒等待，暂停或等待中的运行不重新调度，无法恢复的检查点保留失败原因。它通过回调使用 Service 的会话、持久化、调度、工程允许判断、已处理集合与运行引用保留入口；按工程取得恢复引用、过滤文档写入和待处理重试由 Service 组合，见[工程互斥协议](2026-12-19-project-lease-protocol.md)。
 - `Service` 保留 `rerunPreview`、`rerunFrom`、`previewPrompt`、`snapshot`、`trace`、`projectRunView`、`projectRunTrace` 与 `testProvider` 作为公开入口；`launchRun` 集中创建会话、恢复新运行图、持久化并登记 live 与调度，供重跑执行调用。
 - `start`、`startProject`、`control`、`setShellPolicy`、`answer` 与 `prepareReconciliation` 仍由 Service 暴露，内部委托到上述模块；事务、回执、调度队列、恢复位置、工程路由与资源库由 Service 及其现有模块持有。调度队列 `schedule`、`drain`、`idle` 与 `live`、`pending`、`active`、`broken`、`stopping` 状态保留在 Service，避免拆出第二个调度状态持有者；这里的提取只改变组织结构，不改变 REST、事件、检查点、重跑或启动行为。
 

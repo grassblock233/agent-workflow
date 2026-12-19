@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type FormEvent, type RefObject } from 'rea
 import PromptPreview from './PromptPreview';
 import type { Catalog, ModelResource, Resource } from '@weave/contracts';
 import type { AgentDefinition, LibraryAgent } from '../api/library';
-import { api } from '../api/index';
+import { api, request } from '../api/index';
 import { projects } from '../api/projects';
 import Icon from '../primitives/Icon';
 import { describeProjectError, errorCode, modelOptionLabel } from '../projects/logic';
@@ -117,6 +117,20 @@ export default function AgentEditorDialog({
   const [advancedText, setAdvancedText] = useState(() => JSON.stringify(initial.base, null, 2));
   const [advancedError, setAdvancedError] = useState('');
   const [advancedNotice, setAdvancedNotice] = useState('');
+  const [skillItems, setSkillItems] = useState<
+    { source: string; id: string; description: string; modelInvocable: boolean; userInvocable: boolean }[]
+  >([]);
+  const [mcpBindings, setMcpBindings] = useState<
+    {
+      serverId: string;
+      connectionId: string;
+      tools: string[];
+      configured: boolean;
+      enabled: boolean;
+      targetOk: boolean;
+      grants: Record<string, string>;
+    }[]
+  >([]);
   const busyRef = useRef(false);
   busyRef.current = busy;
   const { onCancel, requestClose, close } = useModalDialog({
@@ -146,6 +160,72 @@ export default function AgentEditorDialog({
     };
   }, [catalog]);
 
+  useEffect(() => {
+    let alive = true;
+    void Promise.all([
+      request<{ items: { source: string; id: string; description: string; modelInvocable: boolean; userInvocable: boolean }[] }>(
+        'projects/' + encodeURIComponent(projectId) + '/library/skills',
+      ),
+      request<{
+        servers: {
+          connectionId: string;
+          enabled: boolean;
+          fingerprint?: string;
+          config: { transport: { type: string } };
+        }[];
+      }>('mcp/servers'),
+      request<{
+        id: string;
+        value: {
+          mcpBindings?: Record<string, { connectionId: string; targetDigest?: string }>;
+          mcpGrants?: Record<string, Record<string, string>>;
+        };
+      }[]>('workspaces'),
+    ])
+      .then(async ([skills, servers, workspaces]) => {
+        if (!alive) return;
+        setSkillItems(skills.items);
+        const workspace = workspaces.find((row) => row.id === projectId);
+        const serverById = new Map(servers.servers.map((server) => [server.connectionId, server]));
+        const bindings: typeof mcpBindings = [];
+        for (const [serverId, bound] of Object.entries(workspace?.value.mcpBindings ?? {})) {
+          let tools: string[] = [];
+          try {
+            const catalog = await request<{ tools: { rawName: string }[] }>(
+              'mcp/servers/' + encodeURIComponent(bound.connectionId) + '/tools',
+            );
+            tools = catalog.tools.map((tool) => tool.rawName);
+          } catch {
+            tools = [];
+          }
+          const server = serverById.get(bound.connectionId);
+          const configured = !!server;
+          const targetOk =
+            configured && !!bound.targetDigest && server?.fingerprint === bound.targetDigest;
+          if (alive)
+            bindings.push({
+              serverId,
+              connectionId: bound.connectionId,
+              tools,
+              configured,
+              enabled: configured && server?.enabled === true,
+              targetOk,
+              grants: { ...(workspace?.value.mcpGrants?.[serverId] ?? {}) },
+            });
+        }
+        if (alive) setMcpBindings(bindings);
+      })
+      .catch(() => undefined);
+    return () => {
+      alive = false;
+    };
+  }, [projectId]);
+
+  function updateCapabilities(patch: { skills?: unknown[]; mcp?: unknown[] }) {
+    const next = { ...base, ...patch } as AgentDefinition;
+    setBase(next);
+    setAdvancedText(JSON.stringify(next, null, 2));
+  }
   function updateForm(update: (current: AgentForm) => AgentForm) {
     setForm((current) => update(current));
     if (problem) setProblem('');
@@ -593,6 +673,333 @@ export default function AgentEditorDialog({
                   )}
                 </p>
               )}
+            </section>
+
+            <section className="agent-form-section" aria-labelledby="agent-editor-capabilities">
+              <h3 id="agent-editor-capabilities">能力配置</h3>
+              <p className="proj-hint">
+                角色只保存显式选择的技能与 MCP 工具；工程授权与本机连接分别管理。未授权的绑定可保存为草稿，运行前预览会给出提示。
+              </p>
+              <h4>技能</h4>
+              {((base as any).skills ?? []).map((skill: any, index: number) => (
+                <div className="agent-row" key={'skill-' + index}>
+                  <div className="agent-row-head">
+                    <strong>技能 {index + 1}</strong>
+                    <button
+                      type="button"
+                      className="proj-btn danger"
+                      onClick={() =>
+                        updateCapabilities({
+                          skills: ((base as any).skills ?? []).filter((_: unknown, i: number) => i !== index),
+                        })
+                      }
+                    >
+                      移除
+                    </button>
+                  </div>
+                  <label className="proj-field">
+                    <span>来源与名称</span>
+                    <select
+                      value={skill.source + '|' + skill.id}
+                      onChange={(event) => {
+                        const [source, id] = event.target.value.split('|');
+                        const item = skillItems.find(
+                          (entry) => entry.source === source && entry.id === id,
+                        );
+                        const next = [...(((base as any).skills ?? []) as any[])];
+                        let mode = next[index].mode;
+                        // 元数据禁止的模式不能继续保留：切换技能后自动落到仍允许的调用方式。
+                        if (item && mode !== 'manual' && !item.modelInvocable) mode = 'manual';
+                        if (item && mode === 'manual' && !item.userInvocable && item.modelInvocable)
+                          mode = 'auto';
+                        next[index] = { ...next[index], source, id, mode };
+                        updateCapabilities({ skills: next });
+                      }}
+                    >
+                      {!skillItems.some((item) => item.source === skill.source && item.id === skill.id) && (
+                        <option value={skill.source + '|' + skill.id}>{skill.source}/{skill.id}（缺失）</option>
+                      )}
+                      {skillItems.map((item) => (
+                        <option key={item.source + '/' + item.id} value={item.source + '|' + item.id}>
+                          {item.source}/{item.id} · {item.description}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <label className="proj-field">
+                    <span>调用方式</span>
+                    <select
+                      value={skill.mode}
+                      onChange={(event) => {
+                        const next = [...(((base as any).skills ?? []) as any[])];
+                        next[index] = { ...next[index], mode: event.target.value };
+                        updateCapabilities({ skills: next });
+                      }}
+                    >
+                      <option
+                        value="auto"
+                        disabled={
+                          skillItems.find(
+                            (item) => item.source === skill.source && item.id === skill.id,
+                          )?.modelInvocable === false
+                        }
+                      >
+                        自动调用（模型按需加载）
+                      </option>
+                      <option
+                        value="always"
+                        disabled={
+                          skillItems.find(
+                            (item) => item.source === skill.source && item.id === skill.id,
+                          )?.modelInvocable === false
+                        }
+                      >
+                        固定加载
+                      </option>
+                      <option
+                        value="manual"
+                        disabled={
+                          skillItems.find(
+                            (item) => item.source === skill.source && item.id === skill.id,
+                          )?.userInvocable === false
+                        }
+                      >
+                        仅用户显式选择
+                      </option>
+                    </select>
+                  </label>
+                  <p className="proj-hint">
+                    {(() => {
+                      const item = skillItems.find(
+                        (entry) => entry.source === skill.source && entry.id === skill.id,
+                      );
+                      if (!item) return '技能当前不可用，保存后运行前需要修复。';
+                      const reasons: string[] = [];
+                      if (!item.modelInvocable) reasons.push('禁止模型调用');
+                      if (!item.userInvocable) reasons.push('禁止用户调用');
+                      return reasons.length ? '元数据限制：' + reasons.join('、') : '';
+                    })()}
+                  </p>
+                  <label className="run-field run-choice">
+                    <input
+                      type="checkbox"
+                      checked={skill.required === true}
+                      onChange={(event) => {
+                        const next = [...(((base as any).skills ?? []) as any[])];
+                        next[index] = { ...next[index], required: event.target.checked };
+                        updateCapabilities({ skills: next });
+                      }}
+                    />
+                    <span>必需（不可用时阻止启动）</span>
+                  </label>
+                </div>
+              ))}
+              <button
+                type="button"
+                className="proj-btn"
+                disabled={skillItems.every((item) =>
+                  ((base as any).skills ?? []).some(
+                    (skill: any) => skill.source === item.source && skill.id === item.id,
+                  ),
+                )}
+                onClick={() => {
+                  const used = new Set(
+                    (((base as any).skills ?? []) as any[]).map((skill) => skill.source + '|' + skill.id),
+                  );
+                  const first = skillItems.find((item) => !used.has(item.source + '|' + item.id));
+                  if (!first) return;
+                  updateCapabilities({
+                    skills: [
+                      ...(((base as any).skills ?? []) as any[]),
+                      {
+                        source: first.source,
+                        id: first.id,
+                        mode: first.modelInvocable ? 'auto' : 'manual',
+                        required: false,
+                      },
+                    ],
+                  });
+                }}
+              >
+                添加技能
+              </button>
+              <h4>MCP 工具</h4>
+              {((base as any).mcp ?? []).map((binding: any, index: number) => {
+                const info = mcpBindings.find((item) => item.serverId === binding.serverId);
+                const selectedTools: string[] = Array.isArray(binding.tools) ? binding.tools : [];
+                const catalogTools = info?.tools ?? [];
+                const missingTools = selectedTools.filter((tool) => !catalogTools.includes(tool));
+                const toolRows = catalogTools.map((tool) => {
+                  const reasons: string[] = [];
+                  if (!info) reasons.push('服务未在当前工程绑定');
+                  else {
+                    if (!info.configured) reasons.push('本机缺少服务配置');
+                    if (info.configured && !info.enabled) reasons.push('服务已停用');
+                    if (info.configured && !info.targetOk) reasons.push('工程绑定目标与本机配置不一致');
+                    if ((info.grants[tool] ?? 'deny') === 'deny') reasons.push('未授权');
+                  }
+                  return { tool, reasons };
+                });
+                const forbidden = [
+                  ...toolRows
+                    .filter((row) => row.reasons.length > 0)
+                    .map((row) => row.tool + '（' + row.reasons.join('、') + '）'),
+                  ...missingTools.map((tool) => tool + '（不在最新目录）'),
+                ];
+                const loadingLabel =
+                  binding.loading === 'direct'
+                    ? '首轮直接加载'
+                    : binding.loading === 'on-demand'
+                      ? '按需加载'
+                      : '继承服务配置';
+                return (
+                  <div className="agent-row" key={'mcp-' + index}>
+                    <div className="agent-row-head">
+                      <strong>MCP 绑定 {index + 1}</strong>
+                      <button
+                        type="button"
+                        className="proj-btn danger"
+                        onClick={() =>
+                          updateCapabilities({
+                            mcp: ((base as any).mcp ?? []).filter((_: unknown, i: number) => i !== index),
+                          })
+                        }
+                      >
+                        移除
+                      </button>
+                    </div>
+                    <label className="proj-field">
+                      <span>工程服务别名</span>
+                      <select
+                        value={binding.serverId}
+                        onChange={(event) => {
+                          const next = [...(((base as any).mcp ?? []) as any[])];
+                          next[index] = { ...next[index], serverId: event.target.value };
+                          updateCapabilities({ mcp: next });
+                        }}
+                      >
+                        {!mcpBindings.some((item) => item.serverId === binding.serverId) && (
+                          <option value={binding.serverId}>{binding.serverId}（未绑定）</option>
+                        )}
+                        {mcpBindings.map((item) => (
+                          <option key={item.serverId} value={item.serverId}>{item.serverId}</option>
+                        ))}
+                      </select>
+                    </label>
+                    <p className="lib-hint">
+                      已选 {selectedTools.length} 项 / 目录 {catalogTools.length} 项 · 加载方式 {loadingLabel} ·{' '}
+                      {binding.required === true ? '必需' : '可选'} ·{' '}
+                      {!info
+                        ? '服务未绑定当前工程'
+                        : !info.configured
+                          ? '本机缺少服务配置'
+                          : info.enabled
+                            ? '服务已启用'
+                            : '服务已停用'}
+                    </p>
+                    {forbidden.length > 0 && (
+                      <p className="proj-alert">
+                        禁止项：{forbidden.join('；')}。仍可保存为草稿；运行前预览会提示缺失或未授权。
+                      </p>
+                    )}
+                    <div className="lib-hint">
+                      {catalogTools.map((tool) => {
+                        const grant = info?.grants[tool] ?? 'deny';
+                        const status = !info
+                          ? '服务未绑定'
+                          : !info.configured
+                            ? '缺少配置'
+                            : !info.enabled
+                              ? '服务已停用'
+                              : !info.targetOk
+                                ? '目标不一致'
+                                : grant === 'deny'
+                                  ? '未授权'
+                                  : '已授权：' + (grant === 'ask' ? '每次询问' : '允许');
+                        return (
+                          <label key={tool} className="run-field run-choice">
+                            <input
+                              type="checkbox"
+                              checked={selectedTools.includes(tool)}
+                              onChange={(event) => {
+                                const next = [...(((base as any).mcp ?? []) as any[])];
+                                const tools = new Set<string>(next[index].tools ?? []);
+                                if (event.target.checked) tools.add(tool);
+                                else tools.delete(tool);
+                                next[index] = { ...next[index], tools: [...tools] };
+                                updateCapabilities({ mcp: next });
+                              }}
+                            />
+                            <span>
+                              {tool} <small>{status}</small>
+                            </span>
+                          </label>
+                        );
+                      })}
+                      {!catalogTools.length && (
+                        <p className="proj-hint">
+                          该服务没有缓存的工具目录；请先在“MCP 服务”中启用并刷新目录，或保存为草稿后修复。
+                        </p>
+                      )}
+                    </div>
+                    {missingTools.length > 0 && (
+                      <p className="proj-hint">已选但不在最新目录：{missingTools.join('、')}</p>
+                    )}
+                    <label className="proj-field">
+                      <span>加载方式</span>
+                      <select
+                        value={binding.loading ?? ''}
+                        onChange={(event) => {
+                          const next = [...(((base as any).mcp ?? []) as any[])];
+                          next[index] = {
+                            ...next[index],
+                            ...(event.target.value ? { loading: event.target.value } : { loading: undefined }),
+                          };
+                          updateCapabilities({ mcp: next });
+                        }}
+                      >
+                        <option value="">继承服务配置</option>
+                        <option value="direct">首轮直接加载</option>
+                        <option value="on-demand">按需加载</option>
+                      </select>
+                    </label>
+                    <label className="run-field run-choice">
+                      <input
+                        type="checkbox"
+                        checked={binding.required === true}
+                        onChange={(event) => {
+                          const next = [...(((base as any).mcp ?? []) as any[])];
+                          next[index] = { ...next[index], required: event.target.checked };
+                          updateCapabilities({ mcp: next });
+                        }}
+                      />
+                      <span>必需（工具不可用或未授权时阻止启动）</span>
+                    </label>
+                  </div>
+                );
+              })}
+              <button
+                type="button"
+                className="proj-btn"
+                disabled={mcpBindings.every((item) =>
+                  ((base as any).mcp ?? []).some((binding: any) => binding.serverId === item.serverId),
+                )}
+                onClick={() => {
+                  const used = new Set(
+                    (((base as any).mcp ?? []) as any[]).map((binding) => binding.serverId),
+                  );
+                  const first = mcpBindings.find((item) => !used.has(item.serverId));
+                  if (!first) return;
+                  updateCapabilities({
+                    mcp: [
+                      ...(((base as any).mcp ?? []) as any[]),
+                      { serverId: first.serverId, tools: [], loading: 'on-demand', required: false },
+                    ],
+                  });
+                }}
+              >
+                添加 MCP 绑定
+              </button>
             </section>
 
             <section className="agent-form-section" aria-labelledby="agent-editor-inputs">

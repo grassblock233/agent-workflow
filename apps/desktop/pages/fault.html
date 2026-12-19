@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; style-src 'self'; script-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'none'"
+    />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>织序 Weave · 启动失败</title>
+    <link rel="stylesheet" href="pages.css" />
+  </head>
+  <body class="now-fault">
+    <header class="page-bar" aria-label="窗口控制">
+      <span class="page-bar__title">织序 Weave</span>
+      <div class="page-bar__controls">
+        <button type="button" class="page-bar__control" data-window-action="minimize" aria-label="最小化" title="最小化">—</button>
+        <button type="button" class="page-bar__control" data-window-action="toggleMaximize" aria-label="最大化" title="最大化">□</button>
+        <button type="button" class="page-bar__control page-bar__control--close" data-window-action="requestClose" aria-label="关闭" title="关闭">×</button>
+      </div>
+    </header>
+    <main class="card">
+      <div class="badge">启动未完成</div>
+      <h1>无法启动织序 Weave</h1>
+      <p class="muted">桌面服务没有完成初始化。请检查下方信息，修复后重试。</p>
+      <dl class="diag">
+        <dt>阶段</dt>
+        <dd id="stage">—</dd>
+        <dt>错误码</dt>
+        <dd><code id="code">—</code></dd>
+        <dt>诊断编号</dt>
+        <dd><code id="diagnostic">—</code></dd>
+        <dt>日志目录</dt>
+        <dd id="log-directory">—</dd>
+      </dl>
+      <div class="actions">
+        <button id="retry" type="button" class="primary">重试</button>
+        <button id="showLogs" type="button">打开日志目录</button>
+        <button id="quit" type="button">退出</button>
+      </div>
+      <p id="status" class="muted" role="status"></p>
+    </main>
+    <script src="chrome.js"></script>
+    <script src="fault.js"></script>
+  </body>
+</html>

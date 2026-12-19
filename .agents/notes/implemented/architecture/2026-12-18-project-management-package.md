@@ -11,6 +11,7 @@ Status: implemented
 建立 `@weave/projects`，由它拥有工程目录与本机状态的数据规则，Core 保留应用服务、运行含义与事务调度。
 
 - 格式常量、清单/资源/运行镜像读写、工程模板加载与 `LocalState` 迁入 `@weave/projects`。`@weave/core` 根入口继续导出 `Projects` 和 `LocalState`。根入口与 `@weave/core/public` 都转发四个格式常量。
+- 工程模板的旧版本快照读取、字段级三路比较与升级应用由 `Projects.templateUpgradePreview` 与 `Projects.applyTemplateUpgrade` 承担，Core 只转委托；规则与取舍见[模板升级](../feature/2026-12-19-project-template-upgrade.md)。
 - `Projects` 类迁入本包，负责创建、打开、更新、复制件处理、目录迁移、版本化工作流/角色/模块、资源库导入发布与引用替换、工程目录合并、缺失依赖检查，以及运行镜像的读写与来源核验。
 - `ProjectDeps` 只接收窄接口：`db` 收窄为 DAO 的 `resource`、`list`、`publish`、`runs`；`store` 提供当前工作区、目录、发布工作区与全局角色模板、凭据可用性；默认授权与内置工具清单由 Core 传入；`form`、`builtinModules`、`modulePorts` 由 Core 复用当前处理器、扩展与图解析逻辑；保留 `validate`、`hasClientFixture`、`workspacePolicyChanged`、`log` 回调。
 - 本包只引用 `@weave/contracts`、`@weave/dao`、`@weave/workflow`、`@weave/agent-node`，不导入 Core、HTTP 或 Runtime。包边界测试在 `@weave/projects` 出现后自动开启 P2 方向规则。

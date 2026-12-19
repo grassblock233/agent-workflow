@@ -25,6 +25,10 @@ npm start
 
 使用 `npm test` 执行离线测试，`npm run check` 仅检查 TypeScript 类型，`npm run verify-notes` 验证决策记录。浏览器测试需要执行 `npx playwright install chromium`。生产构建后运行 `npm run test:e2e`。
 
+## 桌面版
+
+Linux x86_64 桌面版复用同一套工作台构建产物和 Server 服务工厂，通过 Electron 主进程与随包 Host 启动，使用独立的 XDG 配置、数据、状态和缓存目录，不读取 Web 的 `.env`、数据库或供应商密钥。初次安装或开发前在仓库根执行 `npm ci` 安装锁定的 Electron、electron-builder 与 esbuild；`npm run desktop:build` 执行类型检查、Web 构建并生成 `apps/desktop/.desktop-build`，`npm run desktop:dev` 在仓库内隔离目录启动开发实例，`npm run desktop:pack` 生成解包应用，`npm run desktop:deb` 在 `release/desktop` 生成 linux amd64 DEB 与 SHA-256，`npm run desktop:p0a` 在解包应用上验证 Electron Node 模式与 SQLite，`npm run test:desktop` 运行桌面测试。桌面主窗口以固定来源 `weave-app://app/` 加载随包工作台并只通过主进程代理访问 API；Host 以独立凭证鉴权，主进程私有持有会话并代理 SSE 与下载。桌面版支持多窗口与标题栏交互、托盘后台驻留、系统通知、统一退出确认以及 Host/渲染器故障恢复；托盘与关闭隐藏按 StatusNotifier 可用性回退到最小化，退出时在处理草稿与运行风险后冻结写入并等待 Host 收尾。目录、通信约束、安全边界与接线见[桌面应用](apps/desktop/README.md)。
+
 ## 工程入口
 
 从[文档总览](docs/README.md)查找教程与接口，按[架构与包分工](docs/development/architecture.md#4-包分工与源码依赖)进入各包说明。[测试策略](docs/development/testing.md)列出跨模块验收场景。[贡献指南](CONTRIBUTING.md)说明本地开发与提交约定。

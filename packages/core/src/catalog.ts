@@ -20,6 +20,23 @@ export const defaultGrants: Workspace['grants'] = {
   write_file: 'allow',
   apply_patch: 'allow',
 };
+function policyMap(value: unknown, where: string) {
+  if (value === undefined) return {};
+  if (!value || typeof value !== 'object' || Array.isArray(value)) throw Error('INVALID_' + where);
+  const out: Record<string, Record<string, 'allow' | 'ask' | 'deny'>> = {};
+  for (const [server, tools] of Object.entries(value as Record<string, unknown>)) {
+    if (!server.trim() || server.length > 64) throw Error('INVALID_' + where);
+    if (!tools || typeof tools !== 'object' || Array.isArray(tools)) throw Error('INVALID_' + where);
+    const row: Record<string, 'allow' | 'ask' | 'deny'> = {};
+    for (const [tool, policy] of Object.entries(tools as Record<string, unknown>)) {
+      if (!tool.trim() || !['allow', 'ask', 'deny'].includes(policy as string))
+        throw Error('INVALID_' + where);
+      row[tool] = policy as 'allow' | 'ask' | 'deny';
+    }
+    out[server] = row;
+  }
+  return out;
+}
 export function workspace(value: Workspace): Workspace {
   const path = realpathSync(value.path);
   if (!isAbsolute(value.path) || !statSync(path).isDirectory()) throw Error('INVALID_DIRECTORY');
@@ -28,9 +45,62 @@ export function workspace(value: Workspace): Workspace {
     Object.entries(grants).some(([k, v]) => !builtins.includes(k) || !['allow', 'ask', 'deny'].includes(v))
   )
     throw Error('INVALID_GRANTS');
-  return { name: value.name, path, grants, write: value.write !== false };
+  const disabledSkills = value.disabledSkills ?? [];
+  if (
+    !Array.isArray(disabledSkills) ||
+    disabledSkills.some(
+      (entry) =>
+        !entry ||
+        typeof entry.source !== 'string' ||
+        !entry.source.trim() ||
+        typeof entry.id !== 'string' ||
+        !entry.id.trim(),
+    ) ||
+    new Set(disabledSkills.map((entry) => entry.source + '/' + entry.id)).size !== disabledSkills.length
+  )
+    throw Error('INVALID_DISABLED_SKILLS');
+  const mcpBindings = value.mcpBindings ?? {};
+  if (!mcpBindings || typeof mcpBindings !== 'object' || Array.isArray(mcpBindings))
+    throw Error('INVALID_MCP_BINDINGS');
+  for (const [alias, binding] of Object.entries(mcpBindings)) {
+    if (
+      !alias.trim() ||
+      !binding ||
+      typeof binding.connectionId !== 'string' ||
+      !binding.connectionId.trim() ||
+      typeof binding.targetDigest !== 'string' ||
+      !binding.targetDigest.trim()
+    )
+      throw Error('INVALID_MCP_BINDINGS');
+  }
+  const mcpGrants = policyMap(value.mcpGrants, 'MCP_GRANTS');
+  const readOnlyMcpExceptions = value.readOnlyMcpExceptions ?? [];
+  if (
+    !Array.isArray(readOnlyMcpExceptions) ||
+    readOnlyMcpExceptions.some(
+      (entry) =>
+        !entry ||
+        typeof entry.serverId !== 'string' ||
+        !entry.serverId.trim() ||
+        typeof entry.targetDigest !== 'string' ||
+        !entry.targetDigest.trim(),
+    )
+  )
+    throw Error('INVALID_READONLY_MCP_EXCEPTIONS');
+  return {
+    name: value.name,
+    path,
+    grants,
+    write: value.write !== false,
+    disabledSkills: structuredClone(disabledSkills),
+    mcpBindings: structuredClone(mcpBindings),
+    mcpGrants,
+    readOnlyMcpExceptions: structuredClone(readOnlyMcpExceptions),
+  };
 }
 export class Library {
+  /** Called after a workspace resource transaction commits. */
+  onWorkspacePublished?: (id: string) => void;
   private credentials = new Map<string, string>();
   constructor(
     readonly db: Database,
@@ -161,7 +231,26 @@ export class Library {
       if (Object.keys(value).some((k) => !['name', 'graph', 'layout', 'builtIn'].includes(k)))
         throw Error('INVALID_WORKFLOW_FIELD');
     }
-    if (key === 'workspaces') body = workspace(value as Workspace);
+    if (key === 'workspaces') {
+      const raw = value as Workspace;
+      const existing = id ? this.db.resource<Workspace>('workspaces', id) : undefined;
+      const prior = existing && !existing.deleted ? existing.value : undefined;
+      body = workspace({
+        ...raw,
+        ...(raw.disabledSkills === undefined && prior?.disabledSkills !== undefined
+          ? { disabledSkills: prior.disabledSkills }
+          : {}),
+        ...(raw.mcpBindings === undefined && prior?.mcpBindings !== undefined
+          ? { mcpBindings: prior.mcpBindings }
+          : {}),
+        ...(raw.mcpGrants === undefined && prior?.mcpGrants !== undefined
+          ? { mcpGrants: prior.mcpGrants }
+          : {}),
+        ...(raw.readOnlyMcpExceptions === undefined && prior?.readOnlyMcpExceptions !== undefined
+          ? { readOnlyMcpExceptions: prior.readOnlyMcpExceptions }
+          : {}),
+      });
+    }
     if (key === 'providers') {
       if (
         Object.keys(value).some((k) => !['name', 'vendor', 'protocol', 'baseURL', 'available'].includes(k))
@@ -221,6 +310,9 @@ export class Library {
       if (a.model) this.current('models', a.model);
     }
     delete body.builtIn;
-    return this.db.publish(key, id ?? randomUUID(), expected, body);
+    const result = this.db.publish(key, id ?? randomUUID(), expected, body);
+    if (key === 'workspaces')
+      this.db.afterCommit(() => this.onWorkspacePublished?.(result.id));
+    return result;
   }
 }

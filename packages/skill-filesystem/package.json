@@ -1,0 +1,13 @@
+{
+  "name": "@weave/skill-filesystem",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@weave/skill": "1.0.0",
+    "yaml": "^2.8.0"
+  }
+}

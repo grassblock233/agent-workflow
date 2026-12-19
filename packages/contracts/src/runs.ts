@@ -136,6 +136,9 @@ export type RerunPreview = {
     workflowVersion?: { original: number; current?: number; changed: boolean };
     workspace?: string[];
     grants?: string[];
+    skills?: string[];
+    mcpTools?: string[];
+    mcpGrants?: string[];
   };
   operations: {
     unresolved: RerunPreviewOperation[];
@@ -170,6 +173,18 @@ export type PublicFrame = {
 
 export type Handoff = { workflowId: string; version: number; output: string; input: string };
 
+export type CapabilityInstanceState = {
+  instanceId: string;
+  slotId: string;
+  role: string;
+  skills: { source: string; id: string; mode: string; loaded: boolean; digest: string }[];
+  mcp: {
+    serverId: string;
+    connectionId: string;
+    tools: { rawName: string; publicName: string; loading: string; loaded: boolean }[];
+  }[];
+};
+
 export type Snapshot = Summary & {
   live?: boolean;
   shell?: { override: ShellPolicy; effective: Policy };
@@ -197,6 +212,7 @@ export type Snapshot = Summary & {
   reason?: string;
   artifacts: Resource<Values>[];
   memoryPools?: MemoryPoolView[];
+  capabilityState?: CapabilityInstanceState[];
 };
 
 export type Trace = { id: string; nodeInvocationId: string; time: string; type: string; detail: unknown };

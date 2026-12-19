@@ -1,0 +1,27 @@
+{
+  "name": "@weave/desktop",
+  "version": "1.0.0",
+  "private": true,
+  "description": "织序 Weave 桌面应用外壳与 Host 进程",
+  "productName": "织序 Weave",
+  "desktopName": "com.weave.app",
+  "homepage": "https://github.com/grassblock233/agent-workflow",
+  "type": "module",
+  "main": ".desktop-build/main/main.cjs",
+  "author": {
+    "name": "Weave Maintainers",
+    "email": "weave-maintainers@localhost"
+  },
+  "license": "UNLICENSED",
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "dev": "node scripts/dev.mjs",
+    "pack": "node scripts/package.mjs pack",
+    "deb": "node scripts/package.mjs deb",
+    "p0a": "node scripts/p0a.mjs"
+  },
+  "dependencies": {
+    "@weave/llm-api": "1.0.0",
+    "@weave/server": "1.0.0"
+  }
+}

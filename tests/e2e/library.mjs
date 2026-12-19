@@ -93,8 +93,8 @@ try {
   await testDialog.getByRole('button', { name: '关闭', exact: true }).click();
   await testDialog.waitFor({ state: 'detached' });
 
-  await nav('工具库').click();
-  await page.getByRole('heading', { name: '工具库', exact: true }).waitFor();
+  await nav('能力库').click();
+  await page.getByRole('heading', { name: '能力库', exact: true }).waitFor();
   const search = page.getByRole('searchbox', { name: '搜索工具' });
   const groups = page.getByRole('combobox', { name: '工具分组' });
   await button('查看详情 read_file').waitFor();
@@ -226,7 +226,7 @@ try {
   await access(join(second, '.weave', 'project.json'));
 
   assert.deepEqual(errors, []);
-  console.log('模型库、Agent 节点库、工具库、模块库与工程设置浏览器验收通过');
+  console.log('模型库、Agent 节点库、能力库、模块库与工程设置浏览器验收通过');
 } finally {
   await browser?.close();
   child.kill('SIGTERM');

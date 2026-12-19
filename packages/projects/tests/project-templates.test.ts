@@ -373,3 +373,41 @@ test('重复 ID：模板内角色/工作流先出现者胜；重复模板文件�
     { id: 'same-flow', value: { name: '先出现的流程', graph: graph(1) } },
   ]);
 });
+
+test('legacy：按版本读取自包含旧快照，不进入当前模板列表', (t) => {
+  const { root, write } = setup(t);
+  write('projects/alpha.json', {
+    format: TEMPLATE_FORMAT,
+    id: 'alpha',
+    name: 'Alpha 工程',
+    version: 2,
+    agents: [{ id: 'role', ref: 'role' }],
+    workflows: [{ id: 'flow', ref: 'flow' }],
+  });
+  write('agents/role.json', agent('新角色', '新提示'));
+  write('workflows/flow/workflow.json', workflow('新流程', 1));
+  write('projects/legacy/1/projects/alpha.json', {
+    format: TEMPLATE_FORMAT,
+    id: 'alpha',
+    name: 'Alpha 工程',
+    version: 1,
+    agents: [{ id: 'role', ref: 'role' }],
+    workflows: [{ id: 'flow', ref: 'flow' }],
+  });
+  write('projects/legacy/1/agents/role.json', agent('旧角色', '旧提示'));
+  write('projects/legacy/1/workflows/flow/workflow.json', workflow('旧流程', 2));
+
+  const templates = new ProjectTemplates(root);
+  assert.deepEqual(
+    templates.list().map((row) => row.id),
+    ['alpha'],
+  );
+  const legacy = templates.legacy('alpha', 1);
+  assert.ok(legacy);
+  assert.equal(legacy.version, 1);
+  assert.deepEqual(legacy.agents, [{ id: 'role', value: agent('旧角色', '旧提示') }]);
+  assert.deepEqual(legacy.workflows, [{ id: 'flow', value: workflow('旧流程', 2) }]);
+  assert.equal(templates.legacy('alpha', 2), undefined);
+  assert.equal(templates.legacy('missing', 1), undefined);
+  assert.equal(templates.legacy('alpha', 0), undefined);
+});

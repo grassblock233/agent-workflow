@@ -2,12 +2,19 @@ import { useEffect, useRef, useState, type FormEvent, type RefObject } from 'rea
 import type { Resource, Workflow } from '@weave/contracts';
 import { projects } from '../api/projects';
 import Icon from '../primitives/Icon';
-import { toText } from '../api/index';
+import { request, toText } from '../api/index';
+import { libraryApi } from '../api/library';
 import type { RunInputField } from './types';
+import { projectPageHash } from '../projects/logic';
 import { describeValidation } from '../workflow/validation';
 import './run.css';
 
 const base = (type: string) => type.replace(/\?$/, '');
+const skillModeLabel: Record<string, string> = {
+  auto: '自动调用（模型按需加载）',
+  always: '固定加载',
+  manual: '仅用户显式选择',
+};
 
 export default function RunDialog({
   projectId,
@@ -31,6 +38,19 @@ export default function RunDialog({
   const [error, setError] = useState('');
   const [loading, setLoading] = useState('');
   const [busy, setBusy] = useState(false);
+  const [skillOptions, setSkillOptions] = useState<
+    {
+      key: string;
+      nodeId: string;
+      nodeName: string;
+      source: string;
+      id: string;
+      description: string;
+      mode: string;
+      required: boolean;
+    }[]
+  >([]);
+  const [pickedSkills, setPickedSkills] = useState<Record<string, boolean>>({});
   const opener = trigger?.current ?? null;
 
   useEffect(() => {
@@ -45,6 +65,52 @@ export default function RunDialog({
   useEffect(() => {
     const controller = new AbortController();
     setLoading('正在读取运行表单…');
+    setSkillOptions([]);
+    setPickedSkills({});
+    void Promise.all([
+      libraryApi.agents(projectId, controller.signal),
+      request<{ items: { source: string; id: string; description: string; userInvocable: boolean; enabled: boolean }[] }>(
+        'projects/' + encodeURIComponent(projectId) + '/library/skills',
+        undefined,
+        'GET',
+        controller.signal,
+      ),
+    ])
+      .then(([agents, catalog]) => {
+        if (controller.signal.aborted) return;
+        const options: typeof skillOptions = [];
+        for (const node of workflow.value.graph.nodes) {
+          if (node.type !== 'agent') continue;
+          const definition = node.config?.template
+            ? agents.find((agent) => agent.id === node.config?.template)?.value
+            : (node.config?.definition as { name?: string; skills?: unknown[] } | undefined);
+          if (!definition || !Array.isArray((definition as any).skills)) continue;
+          for (const raw of (definition as any).skills as {
+            source?: string;
+            id?: string;
+            mode?: string;
+            required?: boolean;
+          }[]) {
+            if (!raw.source || !raw.id) continue;
+            const item = catalog.items.find(
+              (entry) => entry.source === raw.source && entry.id === raw.id,
+            );
+            if (!item || !item.userInvocable || item.enabled === false) continue;
+            options.push({
+              key: node.id + '|' + raw.source + '|' + raw.id,
+              nodeId: node.id,
+              nodeName: node.label || definition.name || node.id,
+              source: raw.source,
+              id: raw.id,
+              description: item.description,
+              mode: raw.mode ?? 'auto',
+              required: raw.required === true && raw.mode === 'manual',
+            });
+          }
+        }
+        setSkillOptions(options);
+      })
+      .catch(() => undefined);
     projects.workflowForm(projectId, workflow.id, controller.signal)
       .then((fields) => {
         if (controller.signal.aborted) return;
@@ -109,10 +175,18 @@ export default function RunDialog({
         }
         inputs[field.key] = value;
       }
+      const requiredMissing = skillOptions.find(
+        (option) => option.required && !pickedSkills[option.key],
+      );
+      if (requiredMissing) throw Error('请选择必需的技能：' + requiredMissing.id);
+      const skillSelections = skillOptions
+        .filter((option) => pickedSkills[option.key])
+        .map(({ nodeId, source, id }) => ({ nodeId, source, id }));
       const started = await projects.startRun(projectId, {
         workflowId: workflow.id,
         version: workflow.version,
         inputs,
+        ...(skillSelections.length ? { skillSelections } : {}),
       });
       onClose();
       onStarted(started.runId);
@@ -157,6 +231,16 @@ export default function RunDialog({
               <button type="button" className="proj-btn" onClick={() => onLocate(error)}>
                 返回编辑并定位问题
               </button>
+            )}
+            {/^(MCP_|SKILL_|TOOL_|TARGET_CHANGED|CAPABILITY_|POLICY_|FORBIDDEN)/.test(error) && (
+              <a
+                className="proj-btn"
+                style={{ textDecoration: 'none' }}
+                href={'#' + projectPageHash(projectId, 'tools')}
+                onClick={() => onClose()}
+              >
+                打开能力库修复
+              </a>
             )}
           </p>
         )}
@@ -218,6 +302,32 @@ export default function RunDialog({
             <p className="run-hint">
               <Icon name="exclamation-triangle" size={12} /> 运行输入会随本次运行保存；项目中的图与默认值保持不变。
             </p>
+          </div>
+        )}
+        {skillOptions.length > 0 && (
+          <div className="run-fields" aria-label="本次运行技能选择">
+            <p className="run-hint">
+              技能调用（仅作用于本次运行的目标节点；手动技能需显式选择后才会交付正文）：
+            </p>
+            {skillOptions.map((option) => (
+              <label className="run-field run-choice" key={option.key}>
+                <input
+                  type="checkbox"
+                  checked={pickedSkills[option.key] === true}
+                  onChange={(event) =>
+                    setPickedSkills((old) => ({ ...old, [option.key]: event.target.checked }))
+                  }
+                />
+                <span>
+                  {option.nodeName} · {option.id}
+                  <small>
+                    {' '}
+                    {option.source} · {skillModeLabel[option.mode] ?? option.mode}
+                    {option.required ? ' · 必需' : ''} · {option.description}
+                  </small>
+                </span>
+              </label>
+            ))}
           </div>
         )}
         <footer className="run-dialog-foot">

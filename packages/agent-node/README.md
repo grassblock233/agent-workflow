@@ -191,3 +191,7 @@ node --import tsx --test packages/agent-node/tests/*.ts tests/integration/agent.
 ```
 
 </details>
+
+## 能力字段与按步骤工具
+
+`AgentDefinition` 可选保存 `skills` 与 `mcp` 绑定，创建实例时由宿主解析并保存在 `Instance.capabilities`。`Bindings.toolNames` 在每个业务步骤前返回额外的工具名集合，`Step.toolNames` 持久化该映射；未提供该回调时沿用 `additionalTools`。恢复待处理批次时按 `Step.toolNames` 重建同一批工具，新步骤再按当前实例状态重新计算可见工具。这样加载器工具在成功加载后可以让业务工具在下一轮出现，同时不会把未授权工具暴露给模型。

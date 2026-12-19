@@ -32,7 +32,23 @@ export type ProjectModule = {
 };
 
 export type MissingDependency = {
-  kind: 'model' | 'credential' | 'agent' | 'module' | 'tool' | 'git' | 'file';
+  kind:
+    | 'model'
+    | 'credential'
+    | 'agent'
+    | 'module'
+    | 'tool'
+    | 'git'
+    | 'file'
+    | 'skill'
+    | 'mcp'
+    | 'mcpTool';
   id: string;
   reason: string;
+  /** Capability category for clients that distinguish skill and MCP repairs. */
+  type?: 'skill' | 'mcp' | 'mcpTool' | 'capability';
+  roleId?: string;
+  ref?: string | { source: string; id: string } | { serverId: string; tool?: string };
+  required?: boolean;
+  nodeId?: string;
 };

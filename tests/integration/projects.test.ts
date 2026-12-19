@@ -309,7 +309,7 @@ test('HTTP：复制件冲突、另存为、目录迁移预览与执行', async (
 });
 
 test('HTTP：运行启动、镜像、实时优先、仅文件恢复与活动运行删除限制', async (t) => {
-  const { dir, create, serve } = harness(t);
+  const { root, dir, create, serve } = harness(t);
   const service = create();
   const { call } = await serve(service);
   const projectDir = dir('runs-http');
@@ -386,9 +386,13 @@ test('HTTP：运行启动、镜像、实时优先、仅文件恢复与活动运�
   assert.equal((await activeDelete.json()).code, 'RUN_ACTIVE');
 
   // A fresh machine sees only the mirror files.
+  // 新机器对应独立目录副本；原目录仍有等待中的运行持有工程锁。
+  const freshDir = join(root, 'fresh-project');
+  cpSync(projectDir, freshDir, { recursive: true });
+  const freshAgentFile = join(freshDir, '.weave/runs', agentRun.runId + '.json');
   const fresh = create({ db: 'fresh.db', stateDir: 'fresh-local', client: false });
   const freshServer = await serve(fresh);
-  const opened = await (await freshServer.call('POST', 'projects/open', { path: projectDir })).json();
+  const opened = await (await freshServer.call('POST', 'projects/open', { path: freshDir })).json();
   assert.equal(opened.id, info.id);
   const fileRuns = (await (await freshServer.call('GET', `projects/${info.id}/runs`)).json()) as {
     id: string;
@@ -425,7 +429,8 @@ test('HTTP：运行启动、镜像、实时优先、仅文件恢复与活动运�
     (await freshServer.call('DELETE', `projects/${info.id}/runs/${agentRun.runId}`)).status,
     200,
   );
-  assert.equal(existsSync(agentFile), false);
+  assert.equal(existsSync(freshAgentFile), false);
+  assert.equal(existsSync(agentFile), true);
 
   // The original machine still has its database run and can cancel, then delete it.
   const view = await (await call('GET', `projects/${info.id}/runs/${waitRun.runId}`)).json();

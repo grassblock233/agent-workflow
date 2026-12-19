@@ -27,6 +27,7 @@ export class Documents {
     private readWorkspace: (id: string) => Versioned<Workspace>,
     private locks: WriteCoordinator,
     private notify: (id: string) => void,
+    private guard?: <T>(workspaceId: string, run: () => Promise<T>) => Promise<T>,
   ) {}
   import(workspaceId: string, title: string, markdown: string, criteria: string[]) {
     this.readWorkspace(workspaceId);
@@ -114,9 +115,21 @@ export class Documents {
     if (value.status === 'queued') this.db.afterCommit(() => this.enqueue(id));
     return row;
   }
-  recover() {
+  recover(workspaceId?: string) {
     for (const a of this.db.list<Artifact>('artifacts'))
-      if (['queued', 'writing'].includes(a.value.status)) this.enqueue(a.id);
+      if (
+        (workspaceId === undefined || a.value.workspaceId === workspaceId) &&
+        ['queued', 'writing'].includes(a.value.status)
+      )
+        this.enqueue(a.id);
+  }
+  recoverExcluding(excluded?: ReadonlySet<string>) {
+    for (const a of this.db.list<Artifact>('artifacts'))
+      if (
+        !excluded?.has(a.value.workspaceId) &&
+        ['queued', 'writing'].includes(a.value.status)
+      )
+        this.enqueue(a.id);
   }
   private enqueue(id: string) {
     const work = this.write(id)
@@ -145,46 +158,51 @@ export class Documents {
       path = v.copy ?? v.path;
     const release = await this.locks.acquire([v.path, path]);
     try {
-      const ws = this.readWorkspace(v.workspaceId).value;
-      if (!v.writable || ws.write === false || ws.path !== v.root) throw Error('WORKSPACE_READ_ONLY');
-      const target = this.db.resource<Target>('targets', v.path)!;
-      const doc = this.read(v.workspaceId, v.source);
-      const finish = (status: Artifact['status']) =>
-        this.db.publish('artifacts', id, a.version, { ...v, status });
-      if (!v.copy && (target.value.artifact !== id || target.value.generation !== v.generation))
-        return void finish('stale');
-      directories(v.root, path);
-      const current = fingerprint(path),
-        hash = digest(doc.markdown);
-      const uncertain = v.status === 'writing';
-      if (!(uncertain && v.expected === hash && current === hash)) {
-        const allowed = uncertain
-          ? current === v.before
-          : v.copy
-            ? current === 'missing'
-            : v.mode === 'overwrite'
-              ? current === v.observed
-              : current === 'missing' || current === target.value.lastHash;
-        if (!allowed) {
-          v.observed = current;
-          return void finish('conflict');
+      const body = async () => {
+        const ws = this.readWorkspace(v.workspaceId).value;
+        if (!v.writable || ws.write === false || ws.path !== v.root)
+          throw Error('WORKSPACE_READ_ONLY');
+        const target = this.db.resource<Target>('targets', v.path)!;
+        const doc = this.read(v.workspaceId, v.source);
+        const finish = (status: Artifact['status']) =>
+          this.db.publish('artifacts', id, a.version, { ...v, status });
+        if (!v.copy && (target.value.artifact !== id || target.value.generation !== v.generation))
+          return void finish('stale');
+        directories(v.root, path);
+        const current = fingerprint(path),
+          hash = digest(doc.markdown);
+        const uncertain = v.status === 'writing';
+        if (!(uncertain && v.expected === hash && current === hash)) {
+          const allowed = uncertain
+            ? current === v.before
+            : v.copy
+              ? current === 'missing'
+              : v.mode === 'overwrite'
+                ? current === v.observed
+                : current === 'missing' || current === target.value.lastHash;
+          if (!allowed) {
+            v.observed = current;
+            return void finish('conflict');
+          }
+          v.before = current;
+          v.expected = hash;
+          a.version = finish('writing').version;
+          replaceFile(v.root, path, doc.markdown, current);
+          if (fingerprint(path) !== hash) throw Error('EXPORT_UNCONFIRMED');
         }
-        v.before = current;
-        v.expected = hash;
-        a.version = finish('writing').version;
-        replaceFile(v.root, path, doc.markdown, current);
-        if (fingerprint(path) !== hash) throw Error('EXPORT_UNCONFIRMED');
-      }
-      this.db.transaction(() => {
-        v.hash = hash;
-        finish(v.copy ? 'copy' : 'written');
-        if (!v.copy)
-          this.db.publish<Target>('targets', v.path, target.version, {
-            ...target.value,
-            lastHash: hash,
-            lastSource: v.source,
-          });
-      });
+        this.db.transaction(() => {
+          v.hash = hash;
+          finish(v.copy ? 'copy' : 'written');
+          if (!v.copy)
+            this.db.publish<Target>('targets', v.path, target.version, {
+              ...target.value,
+              lastHash: hash,
+              lastSource: v.source,
+            });
+        });
+      };
+      if (this.guard) await this.guard(v.workspaceId, body);
+      else await body();
     } finally {
       release();
     }

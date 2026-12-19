@@ -1,6 +1,15 @@
 import { choose } from '@weave/tool';
 import type { Execution, Handler, Outcome, Values } from '@weave/workflow';
-import { count, missing, waiting, type DesignSpec, type ModuleRuntime } from '../shared';
+import {
+  count,
+  missing,
+  restrictedRole,
+  specIndex,
+  specReaderTools,
+  waiting,
+  type DesignSpec,
+  type ModuleRuntime,
+} from '../shared';
 import {
   order,
   round,
@@ -24,9 +33,25 @@ import {
   git,
   type Base,
 } from './git';
-import { integrationTools, reviewTools, type Blocker, type Review } from './reports';
+import {
+  integrationTools,
+  reviewTools,
+  reviewAccepted,
+  type Blocker,
+  type Review,
+} from './reports';
+import { planSummary, resultReaderTool, resultSummary } from './context';
 export * from './git';
-export { executionReportDefinitions } from './reports';
+export {
+  executionReportDefinitions,
+  validateChecks,
+  reviewAccepted,
+  facts,
+  type Check,
+  type EvidenceFact,
+  type Review,
+  type VerificationContext,
+} from './reports';
 export { stages } from './stages';
 export function baseline(rt?: ModuleRuntime): Handler {
   return {
@@ -114,15 +139,19 @@ async function summarize(
     const { agent, inv, outcome } = await rt.agent(ctx, {
       key: 'integrate-' + version,
       task: JSON.stringify({
-        design: s.design,
-        plan: c.plan,
-        results,
+        design: specIndex(s.design),
+        plan: planSummary(c.plan),
+        results: results.map(resultSummary),
         candidate: tree.head,
         merges: tree.merges,
       }),
       definition: rt.role(s.integrator),
       cwd: tree.path,
-      extra: (_, i) => integrationTools(i, false),
+      extra: (_, i) => [
+        ...specReaderTools({ design: s.design }),
+        resultReaderTool(c.results),
+        ...integrationTools(i, false),
+      ],
     });
     if (outcome.status !== 'completed') return outcome;
     await rt.releaseRole(agent.id, ctx.slot.id);
@@ -144,21 +173,21 @@ async function summarize(
     const { agent, inv, outcome } = await rt.agent(ctx, {
       key: 'review-' + version,
       task: JSON.stringify({
-        design: s.design,
-        plan: c.plan,
-        results,
+        design: specIndex(s.design),
+        acceptance: s.design.acceptanceCriteria,
+        plan: planSummary(c.plan),
+        results: results.map(resultSummary),
         summary: c.summary,
         candidate: tree.head,
+        changes: await git(tree.path, 'diff', '--name-status', s.base.sha, tree.head),
       }),
-      definition: {
-        ...definition,
-        tools: definition.tools?.filter((t) =>
-          ['read_file', 'grep', 'glob', 'shell', 'ask_user'].includes(t),
-        ),
-        optionalTools: [],
-      },
+      definition: restrictedRole(definition, ['read_file', 'grep', 'glob', 'shell', 'ask_user']),
       cwd: tree.path,
-      extra: (_, i) => reviewTools(i, s.design, c.plan, tree.head, c.issues),
+      extra: (_, i) => [
+        ...specReaderTools({ design: s.design }),
+        resultReaderTool(c.results),
+        ...reviewTools(i, s.design, c.plan, tree.head, c.issues),
+      ],
     });
     if (outcome.status !== 'completed') return outcome;
     await rt.releaseRole(agent.id, ctx.slot.id);
@@ -176,11 +205,9 @@ async function delivery(rt: ModuleRuntime, ctx: Execution, s: Process, c: Cycle)
   const reviewed = c.review!;
   const result = { branch: tree.branch, sha: reviewed.candidate };
   const check = async () => {
-    if (
-      !reviewed.passed ||
-      reviewed.plan.version !== c.plan.version ||
-      (await git(s.base.root, 'rev-parse', '--verify', 'refs/heads/' + tree.branch)) !== result.sha
-    )
+    if (!reviewAccepted(reviewed, s.design, c.plan, result.sha))
+      throw Error('REVIEW_NOT_ACCEPTED');
+    if ((await git(s.base.root, 'rev-parse', '--verify', 'refs/heads/' + tree.branch)) !== result.sha)
       throw Error('CANDIDATE_CHANGED');
   };
   await check();
@@ -234,9 +261,12 @@ async function execute(rt: ModuleRuntime, ctx: Execution): Promise<Outcome> {
       repairs: 0,
       integrator: integrator(cfg),
       reviewer: reviewer(cfg),
+      decisions: Array.isArray(initial.decisions) ? structuredClone(initial.decisions) : [],
     };
   }
   const s = slot.state.process as Process;
+  const accepted = (c: Cycle) =>
+    !!c.review && reviewAccepted(c.review, s.design, c.plan, c.review.candidate);
   for (;;) {
     if (ctx.signal.aborted) return { status: 'cancelled' };
     if (ctx.paused()) return { status: 'paused' };
@@ -245,6 +275,10 @@ async function execute(rt: ModuleRuntime, ctx: Execution): Promise<Outcome> {
         reuse(s, t);
       });
       if (planned.status !== 'completed') return planned;
+      s.decisions ??= [];
+      for (const decision of s.planning.decisions ?? [])
+        if (!s.decisions.some((item) => item.answerRef === decision.answerRef))
+          s.decisions.push(decision);
       s.cycles.push(cycle(planned.output.plan as TaskPlan));
       delete s.planning;
       ctx.save('plan.revised');
@@ -266,7 +300,7 @@ async function execute(rt: ModuleRuntime, ctx: Execution): Promise<Outcome> {
         if (answer[0][0] === '取消') return { status: 'cancelled' };
         if (answer[0][0] === '提出修改') {
           c.amendment = answer[1][0] ?? '重新检查任务分解';
-          s.planning = round(plan, c.amendment, true);
+          s.planning = round(plan, c.amendment, true, s.decisions);
           ctx.save('plan.amendment');
           continue;
         }
@@ -321,10 +355,10 @@ async function execute(rt: ModuleRuntime, ctx: Execution): Promise<Outcome> {
         await rt.invalidate(Object.values(f.slots).map((s) => s.id));
         c.trigger = f.reason ?? 'BLOCKED';
       } else if (f.status === 'completed') {
-        if (c.review?.passed) return delivery(rt, ctx, s, c);
+        if (accepted(c)) return delivery(rt, ctx, s, c);
         const outcome = await summarize(rt, ctx, s, c);
         if (outcome && outcome.status !== 'blocked') return outcome;
-        if (c.review?.passed) return delivery(rt, ctx, s, c);
+        if (accepted(c)) return delivery(rt, ctx, s, c);
         c.trigger = outcome?.reason ?? 'REVIEW_FAILED';
       } else throw Error('INVALID_CHILD_STATE');
       ctx.save('execution.repair');
@@ -342,13 +376,21 @@ async function execute(rt: ModuleRuntime, ctx: Execution): Promise<Outcome> {
       if (answer[0][0] === '取消') return { status: 'cancelled' };
     }
     s.repairs++;
-    s.planning = round(plan, {
-      trigger: c.trigger,
+    s.planning = round(
       plan,
-      results: c.results,
-      blockers: c.blockers,
-      review: c.review,
-    });
+      {
+        trigger: c.trigger,
+        plan,
+        results: c.results,
+        blockers: c.blockers,
+        review: c.review,
+        issues: c.issues,
+        failedChecks: c.review?.checks.filter((check) => !check.passed) ?? [],
+        decisions: s.decisions ?? [],
+      },
+      false,
+      s.decisions,
+    );
     ctx.save('plan.repair');
   }
 }

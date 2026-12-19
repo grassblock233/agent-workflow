@@ -3,7 +3,7 @@
   "id": "agent-execution",
   "name": "Agent 动态执行",
   "description": "由编排 Agent 组建成员、交付任务文档与可执行子图，经确认后动态执行并记录运行中的图变更。",
-  "version": 1,
+  "version": 2,
   "defaultWorkflow": "agent-execution",
   "prerequisites": ["model", "credential"],
   "agents": [

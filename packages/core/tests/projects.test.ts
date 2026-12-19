@@ -204,7 +204,7 @@ test('模板摘要与模板工程创建：结构、业务文件不变、复制�
   assert.deepEqual(req.template, {
     id: 'requirement-analysis',
     name: '需求分析',
-    version: 1,
+    version: 2,
   });
 
   const swDir = dir('sw');
