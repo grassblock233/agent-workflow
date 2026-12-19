@@ -51,6 +51,8 @@ await service.close();
 
 ## 理解实现
 
+[任务板](src/team/board.ts)维护不可变计划预览、任务修订、团队代次与收件箱。确认与分派条件见[模块说明](../../docs/backend/modules.md#12-编排任务板)。
+
 [包入口](src/index.ts)导出 `modules(runtime)`、`records` 和 `stages(runtime)`。`modules()` 提供公开端口、表单和内部实现描述，执行时须绑定 [ModuleRuntime](src/shared/index.ts)。`records` 提供记录端口检查，发布和执行前还要核验具体引用、依赖和权限。`stages` 为任务、设计和编排子图提供内部阶段处理器，不能作为公开节点导入。
 
 处理器通过 `slot.state` 保存可序列化的继续位置。宿主按调用绑定角色、工具、交互和工作区，登记公开事件、文档与外部操作。密钥、进程句柄和 Promise 留在进程内。角色归属当前模块，同一实例串行调用。恢复时沿用已登记的实例、工具键和等待位置。
