@@ -126,6 +126,7 @@ export type Step = {
 type Control = { id: string; prompt: Prompt };
 export type Decision = 'retry' | 'end' | 'unlimited' | { add: number } | { output: number };
 export type Invocation = {
+  finalizing?: boolean;
   id: string;
   input: string;
   steps: number;
@@ -156,6 +157,7 @@ export type Instance = {
   capabilities?: Record<string, unknown>;
 };
 export type Bindings = {
+  requireFinalText?: boolean;
   client: Client;
   tools: Registry;
   additionalTools?: string[];
@@ -620,7 +622,7 @@ export async function advance(a: Instance, invocationId: string, b: Bindings): P
 }
 async function run(a: Instance, i: Invocation, b: Bindings): Promise<Invocation> {
   const makeTools = (names?: string[]): Registry =>
-    names === undefined ? registry(a, i, b) : registry(a, i, { ...b, additionalTools: names });
+    i.finalizing ? new Registry() : names === undefined ? registry(a, i, b) : registry(a, i, { ...b, additionalTools: names });
   const baseTools = makeTools();
   const signal = b.host?.signal;
   const stop = () => {
@@ -711,15 +713,15 @@ async function run(a: Instance, i: Invocation, b: Bindings): Promise<Invocation>
     i.status = 'running';
     delete i.reason;
     if (!i.pending) {
-      let stepTools = baseTools;
+      let stepTools = i.finalizing ? new Registry() : baseTools;
       let stepNames: string[] | undefined;
-      if (b.toolNames) {
+      if (b.toolNames && !i.finalizing) {
         stepNames = b.toolNames(a, i) ?? b.additionalTools ?? [];
         stepTools = makeTools(stepNames);
       }
       const definitions = stepTools.definitions();
       const output = i.retryOutput ?? a.definition.maxOutput ?? a.model.maxOutput;
-      if (i.limit !== undefined && i.steps >= i.limit)
+      if (!i.finalizing && i.limit !== undefined && i.steps >= i.limit)
         return control(
           i,
           'step_limit',
@@ -745,6 +747,7 @@ async function run(a: Instance, i: Invocation, b: Bindings): Promise<Invocation>
         if (signal?.aborted) return stop();
         if (!(e instanceof Error) || !/^CONTEXT_CAPACITY|^NO_INPUT_BUDGET|^CANCELLED/.test(e.message))
           throw e;
+        if (b.requireFinalText) return end(a, i, 'failed', 'INPUT_CONTEXT_EXCEEDED ' + e.message);
         return interrupted(a, i, e.message, i.requests.at(-1));
       }
       if (signal?.aborted) return stop();
@@ -786,11 +789,12 @@ async function run(a: Instance, i: Invocation, b: Bindings): Promise<Invocation>
     }
     const step = i.requests.at(-1)!;
     const stepTools =
-      step.toolNames !== undefined ? makeTools(step.toolNames) : baseTools;
+      i.finalizing ? new Registry() : step.toolNames !== undefined ? makeTools(step.toolNames) : baseTools;
     const reply = step.reply;
     if (!reply || reply.status === 'incomplete')
       return interrupted(a, i, reply?.code ?? 'CHECKPOINT_INTERRUPTED', step);
     if (reply.status !== 'completed') return end(a, i, 'failed', reply.code);
+    if (i.finalizing && step.batch) return end(a, i, 'failed', 'FINAL_TEXT_MISSING');
     if (step.batch) {
       const status = await dispatch(step.batch, stepTools, {
         ...b.host,
@@ -817,8 +821,18 @@ async function run(a: Instance, i: Invocation, b: Bindings): Promise<Invocation>
         only.result?.status === 'success')
     ) {
       i.completion = step.batch ? 'explicit' : 'natural';
+      const text = b.requireFinalText
+        ? reply.blocks.map(block => block.type === 'text' ? block.text : '').join('')
+        : reply.text;
+      if (b.requireFinalText && !text.trim()) {
+        if (i.finalizing) return end(a, i, 'failed', 'FINAL_TEXT_MISSING');
+        i.finalizing = true;
+        enqueue(a, {id: i.id + '/final', source: '宿主', text: '根据已有材料补写完整的最终正文。仅输出正文，不调用工具。'});
+        b.save?.();
+        continue;
+      }
       i.output = {
-        text: reply.text,
+        text,
         data: Object.fromEntries(Object.entries(i.commits).map(([k, v]) => [k, v.value])),
       };
       return end(a, i, 'completed');

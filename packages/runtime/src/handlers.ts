@@ -110,6 +110,31 @@ export function handlers(c: Catalog, ext: Extensions = {}, rt?: Runtime) {
         execute: (ctx) => rt!.judge(ctx, model),
       };
     }
+    if (node.type === 'agent' && node.config.mode === 'normal') {
+      const d = definition(c, node.config);
+      const model = modelFor(c,d);
+      return {
+        version:1,
+        ports:()=>({inputs:node.config.inputs as Ports,outputs:{text:'String'}}),
+        validate() {
+          binding(d, model, toolRegistry);
+          rt?.checkModelForValidation(model);
+          for (const name of d.tools ?? []) if (rt?.policy(name)==='deny') throw Error('TOOL_REVOKED '+name);
+        },
+        async execute(ctx) {
+          const parts=[String(node.config.task ?? '按角色职责完成任务，输出完整的最终正文。')];
+          for (const p of node.config.materials as {id:string;label:string}[]) {
+            if (!Object.hasOwn(ctx.input,p.id)) continue;
+            const text=String(ctx.input[p.id]);
+            parts.push('输入材料 '+JSON.stringify(p.label)+'（'+text.length+' 个 UTF-16 码元）\n'+text);
+          }
+          const {agent,outcome}=await rt!.agent(ctx,{key:'agent', task:parts.join('\n\n'),definition:d,requireFinalText:true,nodeMemory:true});
+          if (['completed','failed','blocked'].includes(outcome.status) && !(await rt!.release(agent,ctx.slot.id)))
+            return {status:'failed',reason:'CLEANUP_UNCONFIRMED'};
+          return outcome.status==='completed'?{status:'completed',output:{text:outcome.output.text}}:outcome;
+        },
+      };
+    }
     if (node.type === 'agent')
       return {
         version: 1,

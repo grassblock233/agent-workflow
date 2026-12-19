@@ -61,6 +61,7 @@ export function nextMemoryName(nodes: readonly Node[]) {
 }
 export function ports(n: Node, types: NodeCatalog): Shape {
   const config = n.config;
+  if (config.mode==='normal' && n.type==='agent') return {inputs:portTypes(config.inputs),outputs:{text:'String'}};
   if (binaryNode(n)) return {inputs: portTypes(config.inputs), outputs:{yes:'String?',no:'String?'}};
   if (n.type === 'merge' && (Array.isArray(config.inputs) || config.textJoin)) return {inputs:portTypes(config.inputs),outputs:{text:'String'}};
   if (n.type === 'module' && config.kind === 'composite') return safeGraphEndpoints(config.graph as Graph);

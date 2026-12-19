@@ -28,6 +28,8 @@ import {
 import { startTabDrag } from './tabDrag';
 import ProjectSettings from '../library/ProjectSettings';
 import RunHistory from '../library/RunHistory';
+import {manualSkills,SkillChoices,type Choice} from '../run/SkillChoices';
+import type {SkillSelection} from '@weave/contracts';
 import RunDialog from '../run/RunDialog';
 import { hasTextPorts } from '@weave/workflow/graph';
 import { useProjectGit } from './ProjectGit';
@@ -248,6 +250,7 @@ export default function ProjectShell({
 
   // Unified workbench state.
   const [bindings, setBindings] = useState<Record<string, string>>({});
+  const [skillPrompt,setSkillPrompt]=useState<{workflowId:string;choices:Choice[]}>();
   const [starting, setStarting] = useState<string>();
   const [cancelling, setCancelling] = useState<string>();
   const [snapshot, setSnapshot] = useState<SnapshotContext>();
@@ -537,7 +540,8 @@ export default function ProjectShell({
             agents: catalog?.['agent-templates'] ?? [],
             projectWorkflows: project?.workflows,
             projectModules,
-            nodes: withProjectModuleTypes(resources.types.nodes, projectModules),
+            nodes: [...withProjectModuleTypes(resources.types.nodes, projectModules),
+              {type:'agent' as const,name:'judge',title:'判断 Agent',version:1,inputs:{value:'String'},outputs:{yes:'String?',no:'String?'}}],
           }
         : undefined,
     [resources, catalog, project?.workflows, projectModules],
@@ -1393,9 +1397,19 @@ export default function ProjectShell({
     }
     if (hasTextPorts(activeState.draft.graph)) {
       const workflowId = activeWorkflow.id;
+      const choices = nodeTypes ? manualSkills(activeState.draft.graph,nodeTypes) : [];
+      if(choices.length) return setSkillPrompt({workflowId,choices});
+      return startTextRun(workflowId);
+    }
+    if (trigger) runTrigger.current = trigger as HTMLButtonElement;
+    setRunOpen(true);
+  }
+
+  async function startTextRun(workflowId:string,skillSelections?:SkillSelection[]) {
+      setSkillPrompt(undefined);
       setStarting(workflowId);
       try {
-        const started = await projects.startRun(projectId, { workflowId });
+        const started = await projects.startRun(projectId, { workflowId, skillSelections });
         handleStarted(workflowId, started.runId);
       } catch (error) {
         const runs = await projects.runs(projectId).catch(() => []);
@@ -1408,10 +1422,6 @@ export default function ProjectShell({
           actionsRef.current.get(workflowId)?.locate((error as Error).message);
         }
       }
-      return;
-    }
-    if (trigger) runTrigger.current = trigger as HTMLButtonElement;
-    setRunOpen(true);
   }
 
   function handleStarted(workflowIdKey: string, startedRunId: string) {
@@ -2755,6 +2765,7 @@ export default function ProjectShell({
           }}
         />
       )}
+      {skillPrompt && <SkillChoices choices={skillPrompt.choices} onClose={()=>setSkillPrompt(undefined)} start={picked=>startTextRun(skillPrompt.workflowId,picked)}/>}
       {runOpen && activeWorkflow && (
         <RunDialog
           projectId={projectId}

@@ -7,6 +7,8 @@ kind: "package-reference"
 
 ## 概述
 
+文本图按展开后的调用路径检查技能和 MCP。手动技能选择绑定本次运行的节点路径。
+
 本地应用的组合入口。`new Service(options)` 组装工程目录、工作区、当前资源、SQLite、运行调度、工程终端与宿主适配；节点执行环境由 [@weave/runtime](../runtime/README.md) 提供，交互终端由 [@weave/terminal](../terminal/README.md) 提供。服务启动后调用 `recover()`，关闭时等待 `close()`。HTTP 应用、REST 路由与 SSE 传输由 [@weave/http](../http/README.md) 提供；Core 提供查询、命令、错误分类与事件源，不依赖 Express。公开类型由 [Contracts](../contracts/README.md) 定义，`@weave/core/public` 在兼容期转发这些类型并保留四个格式常量的值导出。参考[集成用例](../../tests/integration/service.test.ts)和[工程测试](tests/projects.test.ts)。
 
 ## 目录

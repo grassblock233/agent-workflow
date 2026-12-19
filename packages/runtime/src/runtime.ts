@@ -193,6 +193,14 @@ export class Limiter {
     }
   }
 }
+function nodeLocation(frame: Frame, target: Frame, id: string): string | undefined {
+  if (frame === target) return id;
+  for (const slot of slots(frame)) {
+    if (!slot.child) continue;
+    const child = nodeLocation(slot.child, target, id);
+    if (child) return slot.node + '/' + child;
+  }
+}
 export const allSlots = (job: Job) => [...frames(job.run.root)].flatMap((f) => [...slots(f), ...f.history]);
 export function getWorkspace(job: Job) {
   return item(job.catalog, 'workspaces', job.workspaceId).value;
@@ -220,6 +228,14 @@ export function definition(c: Catalog, config: Values): AgentDefinition {
     'parallel',
   ] as const)
     if (Object.hasOwn(config, key)) Object.assign(def, { [key]: config[key] });
+  if (config.mode === 'normal') {
+    delete def.inputs;
+    delete def.outputs;
+    if (config.model === undefined && config.followRole !== true) delete def.model;
+    if (typeof config.prompt === 'string') def.systemPrompt = config.prompt;
+    def.agentManage = false;
+    def.graphEdit = false;
+  }
   return def;
 }
 function paths(intent: Values) {
@@ -258,6 +274,7 @@ export function evidence(op: Operation, workspace: Workspace): Finished | undefi
     : fail(rows.every((x) => x === 'absent') ? 'NOT_APPLIED' : 'PARTIAL', rows);
 }
 type AgentOptions = {
+  requireFinalText?: boolean;
   nodeMemory?: boolean;
   key: string;
   task: string;
@@ -1377,7 +1394,7 @@ export class Runtime {
           workspaceId: this.job.workspaceId,
           runId: this.job.run.id,
           slotId: ctx.slot.id,
-          nodeId: ctx.node.id,
+          nodeId: nodeLocation(ctx.run.root,ctx.frame,ctx.node.id) ?? ctx.node.id,
           workspace: this.current(),
           definition,
         });
@@ -1425,7 +1442,7 @@ export class Runtime {
         workspaceId: this.job.workspaceId,
         runId: this.job.run.id,
         slotId: ctx.slot.id,
-        nodeId: ctx.node.id,
+        nodeId: nodeLocation(ctx.run.root,ctx.frame,ctx.node.id) ?? ctx.node.id,
         get workspace() {
           return runtime.current();
         },
@@ -1512,6 +1529,7 @@ export class Runtime {
       };
       const advanceOnce = async () => {
         const result = await advance(agent, inv.id, {
+          requireFinalText: o.requireFinalText,
           client: this.client(agent.model),
           tools,
           additionalTools: staticNames,

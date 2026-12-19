@@ -78,7 +78,7 @@ export type ProjectRunStart = {
   workflowId: string;
   inputs?: Values;
   title?: string;
-  /** Explicit user-selected skills for root agent nodes; never merged into workflow inputs. */
+  /** Explicit user-selected skills by slash-separated agent invocation path; never merged into workflow inputs. */
   skillSelections?: SkillSelection[];
 };
 

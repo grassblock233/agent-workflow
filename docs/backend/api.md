@@ -132,7 +132,7 @@
 
 运行快照的 `memoryPools` 数组按 `frameId` 与 `nodeId` 标识池，包含配置、`count`、`chars` 和脱敏后的 `entries`。该信息适用于运行与历史画布，包含未写入的空池。写入回执键属于运行检查点。
 
-`POST /projects/:id/validate` 支持 body `{graph, mode?, workflowId?}`；带 `workflowId` 且 `mode` 为 `run`（缺省）时遍历工程工作流、工程模块与子图检测调用环，错误为 `WORKFLOW_RECURSION <名称 (id)> -> ...`；`#draft` 模式跳过。工作流保存仍为 draft，启动运行和浏览器“校验”可触发递归检查；`call` 节点按当前工作流解析，携带旧版本字段时返回 `INVALID_VERSION`。目标删去已连接的端口时由端口校验报错。校验还返回 `{valid, issues, warnings}` 列出根图 Agent 节点的技能与 MCP 绑定问题；校验只读已缓存目录，不启动服务或建立远端连接，未缓存或过期目录作为问题或警告。`POST /projects/:id/runs` 在创建运行前对必需能力做同样预检，必需能力缺失、禁用、未授权或目标不匹配时返回 400 且不创建运行；显式 `skillSelections` 参与检查。
+`POST /projects/:id/validate` 支持 body `{graph, mode?, workflowId?}`；带 `workflowId` 且 `mode` 为 `run`（缺省）时遍历工程工作流、工程模块与子图检测调用环，错误为 `WORKFLOW_RECURSION <名称 (id)> -> ...`；`#draft` 模式跳过。工作流保存仍为 draft，启动运行和浏览器“校验”可触发递归检查；`call` 节点按当前工作流解析，携带旧版本字段时返回 `INVALID_VERSION`。目标删去已连接的端口时由端口校验报错。校验还返回 `{valid, issues, warnings}` 列出各层 Agent 节点的技能与 MCP 绑定问题；校验只读已缓存目录，不启动服务或建立远端连接，未缓存或过期目录作为问题或警告。`POST /projects/:id/runs` 在创建运行前对必需能力做同样预检，必需能力缺失、禁用、未授权或目标不匹配时返回 400 且不创建运行；显式 `skillSelections` 参与检查。
 
 `POST /api/v1/providers/:id/test` 对指定模型发送一次最小请求。缺少凭据返回 HTTP 200 的 `{ok:false, code:'MISSING_CREDENTIAL', requestSent:false}`；失败码包括 `AUTH_FAILED`、`MODEL_OR_ADDRESS_NOT_FOUND`、`ADDRESS_UNREACHABLE`、`CAPABILITY_MISMATCH` 和 `PROVIDER_ERROR`。响应只包含固定中文说明，不含上游错误正文或凭据。
 
@@ -146,7 +146,7 @@ Skill 路由位于 `/projects/:id/library/skills`：`GET` 返回 `{revision, com
 
 MCP 路由位于 `/mcp/servers`：`GET` 返回配置摘要、状态、目录缓存时间、指纹和修订值，不自动建立连接；`POST` 保存配置并默认停用；`GET/PUT/DELETE /:connectionId` 读取、按版本更新和删除配置。`POST /probe` 接收 `draft` 或 `connectionId`，要求 `confirmed: true`，返回 202 和操作标识；`POST /:connectionId/enable` 同样要求确认，`disable`、`restart`、`refresh` 接受 `expectedVersion` 并返回 202。`GET /mcp/operations/:operationId` 返回 `{operationId, status, result?, error?}`，直至 `completed` 或 `failed`；探测结果包含 `connected`、`listed`、`tools`、`truncated` 和关闭结果。`GET /:connectionId/tools` 只返回最近缓存目录、完整性与过期标志，不隐式重连；`/:connectionId/references` 列出引用该连接的工程与绑定别名；`/:connectionId/diagnostics` 按 `after`/`limit` 截取当前状态中的脱敏诊断，不保存历史诊断流。凭据接口 `GET /mcp/credentials` 只返回引用名、已配置状态和版本，`PUT /mcp/credentials/:ref` 写入密钥，`DELETE` 删除引用；密钥不回显到响应、事件或日志。
 
-工程工作区的扩展字段为 `disabledSkills`、`mcpBindings`、`mcpGrants` 和 `readOnlyMcpExceptions`。服务端按资源标识和当前配置约束校验这些字段，保存旧客户端省略的字段时保留原值，显式空集合表示撤销。角色 `AgentDefinition` 的 `skills` 与 `mcp` 数组保存来源键、调用模式、工具选择和必需性；旧角色缺省等价于空数组，不会自动获得新权限。`POST /projects/:id/runs` 可额外传 `skillSelections: [{nodeId, source, id}]`，只作用于根图 Agent 节点且不并入 `inputs`；选择结果绑定本次运行，必需的手动技能未选择、目标不是根图 Agent 节点或绑定不存在时启动校验失败。
+工程工作区的扩展字段为 `disabledSkills`、`mcpBindings`、`mcpGrants` 和 `readOnlyMcpExceptions`。服务端按资源标识和当前配置约束校验这些字段，保存旧客户端省略的字段时保留原值，显式空集合表示撤销。角色 `AgentDefinition` 的 `skills` 与 `mcp` 数组保存来源键、调用模式、工具选择和必需性；旧角色缺省等价于空数组，不会自动获得新权限。`POST /projects/:id/runs` 可额外传 `skillSelections: [{nodeId, source, id}]`，按斜杠分隔的调用路径定位且不并入 `inputs`；选择结果绑定本次运行，必需的手动技能未选择、目标路径没有对应 Agent 节点或绑定不存在时启动校验失败。
 
 能力库能力路由的写动作（含 `PUT /skill-roots`）接受 `Idempotency-Key`：同一会话、路由与键在成功响应后重放返回原状态码与响应体，同一键配不同载荷返回 409 `IDEMPOTENCY_CONFLICT`；失败响应不缓存。MCP 凭据轮换后，已批准或等待中的调用在执行前发现凭据版本变化会返回 `TARGET_CHANGED` 且不发送业务请求，新请求需要重新核对与授权；管理页的敏感字段禁止字面凭据，配置响应只回显引用或脱敏状态。
 

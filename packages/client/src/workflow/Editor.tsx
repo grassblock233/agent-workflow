@@ -640,7 +640,11 @@ export default function Editor({
     if (!hasTextPorts(g)) return n;
     if (n.type === 'start') n.config={outputs:[]};
     if (n.type === 'end') n.config={inputs:[]};
-    if (n.type === 'condition' || n.type === 'agent') {
+    if (n.type === 'agent' && type.name !== 'judge') n.config={
+      mode:'normal', definition:{name:'普通 Agent',systemPrompt:'根据输入材料完成任务，直接给出完整正文。'},
+      inputs:[{id:'task',label:'任务材料'}],
+    };
+    if (n.type === 'condition' || (n.type === 'agent' && type.name==='judge')) {
       const inputs=[{id:'value',label:'判断材料'}];
       n.config=n.type==='condition'?{inputs,passThrough:'value',predicate:{input:'value',op:'nonempty'}}:{mode:'judge',inputs,passThrough:'value',question:'材料是否符合要求？',retries:1};
       n.label=n.type==='condition'?'条件判断':'判断 Agent';

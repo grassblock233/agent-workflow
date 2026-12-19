@@ -331,7 +331,7 @@ export async function prepare(m: Memory, client: Client, o: Options): Promise<Pr
     problem = 'NO_COMPRESSION_GAIN';
     cut += Math.max(1, Math.ceil((all.length - cut) / 2));
   }
-  if (o.force || before > input || m.degraded >= 2) throw Error('CONTEXT_CAPACITY ' + problem);
+  if (o.force || before > input || m.degraded >= 2) throw Error('CONTEXT_CAPACITY ' + problem + ' required=' + before + ' available=' + input);
   m.degraded++;
   return { ...original, compression: { ...meta, warning: problem } };
 }

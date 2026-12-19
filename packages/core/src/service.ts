@@ -204,6 +204,15 @@ function projectDirectoryInvalid(): Error & { code: string; status: number } {
   });
 }
 
+function agentLocations(graph: Graph, prefix=''): Graph['nodes'] {
+  return graph.nodes.flatMap(node => {
+    const id=prefix+node.id;
+    if (node.type==='agent') return [{...node,id}];
+    if (node.type==='subgraph' && node.config.graph) return agentLocations(node.config.graph as Graph,id+'/');
+    return [];
+  });
+}
+
 export class Service {
   readonly db: Database;
   readonly repositories: Repositories;
@@ -1131,7 +1140,8 @@ export class Service {
       required: boolean;
     }[] = [];
     const warnings: string[] = [];
-    for (const node of workflow.graph.nodes) {
+    const bound = compileWorkflow(catalog,workflow.graph)?.graph ?? workflow.graph;
+    for (const node of agentLocations(bound)) {
       if (node.type !== 'agent') continue;
       const def = node.config?.template
         ? definition(catalog, node.config)
@@ -1166,8 +1176,8 @@ export class Service {
       required: boolean;
     }[] = [];
     const warnings: string[] = [];
-    for (const node of graph.nodes) {
-      if (node.type !== 'agent') continue;
+    const bound = compileWorkflow(catalog,graph,mode)?.graph ?? graph;
+    for (const node of agentLocations(bound)) {
       const def = node.config?.template
         ? definition(catalog, node.config)
         : (node.config?.definition as AgentDefinition | undefined);
@@ -1308,7 +1318,7 @@ export class Service {
       const key = selection.nodeId + '\u0000' + selection.source + '/' + selection.id;
       if (seen.has(key)) throw Error('INVALID_SELECTION');
       seen.add(key);
-      const node = graph.nodes.find((entry) => entry.id === selection.nodeId);
+      const node = agentLocations(graph).find((entry) => entry.id === selection.nodeId);
       if (!node || node.type !== 'agent') throw Error('INVALID_SELECTION');
       const def = node.config.template
         ? definition(job.catalog, node.config)

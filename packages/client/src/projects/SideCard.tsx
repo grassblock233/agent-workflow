@@ -108,7 +108,8 @@ function groupNodes(nodes: NodeCatalog['nodes'], query: string, text?: NodeCatal
     const label = nodeGroups[node.type] ?? '其他';
     if (text && !['start','end','agent','condition','merge','wait','call','template','input','concat','tool'].includes(node.type) &&
       !(node.type==='module' && text.projectModules?.some(m=>m.id===node.name && m.value.graph && hasTextPorts(m.value.graph)))) return;
-    const title = text && node.type==='agent'?'判断 Agent':text && node.type==='condition'?'条件判断':titleFor(node);
+    if (!text && node.type==='agent' && node.name==='judge') return;
+    const title = text && node.type==='condition'?'条件判断':titleFor(node);
     if (![label, title, node.name, node.type].some((value) => value.toLowerCase().includes(query))) {
       return;
     }

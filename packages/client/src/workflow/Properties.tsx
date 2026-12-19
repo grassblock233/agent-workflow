@@ -33,7 +33,11 @@ export function Properties({
   readOnly?: boolean;
 }) {
   const c = n.config;
-  const patch = (v: Values) => change({ ...n, config: { ...c, ...v } });
+  const patch = (v: Values) => {
+    const config = {...c,...v};
+    for(const key of Object.keys(v)) if (v[key]===undefined) delete config[key];
+    change({...n,config});
+  };
   const meta = types.nodes.find((t) => t.name === c.name && t.type === n.type);
   const typeInfo = types.nodes.find((t) => t.type === n.type)?.portInfo;
   const shape = ports(n, types);
@@ -172,6 +176,10 @@ export function Properties({
               value={String(c.template ?? '')}
               onChange={(e) => {
                 const row = catalog['agent-templates'].find((r) => r.id === e.target.value);
+                if (c.mode==='normal') {
+                  patch({template:row?.id,definition:row?undefined:{name:'临时角色',systemPrompt:'请完成所给任务。'},tools:undefined,prompt:undefined});
+                  return;
+                }
                 change({
                   ...n,
                   config: row
@@ -192,7 +200,11 @@ export function Properties({
               ))}
             </select>
           </label>
-          <fieldset className="agent-ports">
+          {c.mode==='normal' ? <>
+            <label>本次任务<textarea value={String(c.task??'')} onChange={e=>patch({task:e.target.value||undefined})}/></label>
+            {!!c.template && <label>覆盖角色提示词<textarea placeholder="留空跟随模板" value={String(c.prompt??'')} onChange={e=>patch({prompt:e.target.value||undefined})}/></label>}
+            <small>输出为最后一条回复的完整正文。空白时自动补写一次。</small>
+          </> : <fieldset className="agent-ports">
             <legend>当前角色端口</legend>
             {(['inputs', 'outputs'] as const).map((direction) => (
               <div className="agent-port-group" key={direction}>
@@ -215,7 +227,7 @@ export function Properties({
             <small>
               最终回复固定为 text；正式成果由 Agent 用 finish_task 提交，未提交的必填输出会显示缺项。
             </small>
-          </fieldset>
+          </fieldset>}
           {!c.template && (
             <label>
               系统提示词
@@ -230,10 +242,11 @@ export function Properties({
           <label>
             模型
             <select
-              value={String(c.model ?? '')}
-              onChange={(e) => patch({ model: e.target.value || undefined })}
+              value={c.followRole?'$role':String(c.model ?? '')}
+              onChange={(e) => patch({ model: e.target.value==='$role'?undefined:e.target.value || undefined,followRole:e.target.value==='$role'?true:undefined })}
             >
-              <option value="">角色默认</option>
+              <option value="">{c.mode==='normal'?'工程默认':'角色默认'}</option>
+              {c.mode==='normal' && !!c.template && <option value="$role">跟随角色</option>}
               {catalog.models.map((m) => (
                 <option key={m.id} value={m.id}>
                   {m.value.name}

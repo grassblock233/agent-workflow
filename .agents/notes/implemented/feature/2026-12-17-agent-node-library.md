@@ -27,6 +27,8 @@ Status: implemented
 
 ## Consequences
 
+文本图普通节点的输入和输出规则由[终结正文](../architecture/2026-12-20-agent-final-text.md)更新。
+
 自定义输入/输出的角色需要模型支持工具调用并保留 `finish_task`；模型不支持工具、关闭 `finish_task` 或声明必填输出但无法提交时，绑定或运行会报错。旧角色没有新字段时继续使用默认 `task → text/data` 端口。运行以角色原文作为[动态系统提示词](../architecture/2026-12-18-dynamic-system-prompts.md)的角色段。
 
 上下文接口已接入[上下文池与共享记忆](2026-12-17-context-pools.md)：按访问权连接池端口，运行中自动注入与上下文工具按该权限工作。`agentManage` 与 `graphEdit` 在正式运行的成员管理或图编辑作用域内绑定管理工具。客户端按当前目录中的角色定义推导端口；目录缺少该角色时回退默认端口，节点携带旧固定版本字段不再影响解析。

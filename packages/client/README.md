@@ -7,6 +7,8 @@ kind: "package-reference"
 
 ## 概述
 
+文本图为普通 Agent 和判断 Agent 分别提供属性编辑。启动前的[手动技能选择](src/run/SkillChoices.tsx)只提交本次选择的节点路径和技能来源。
+
 Weave 的 React 工作台。主入口导出 [ProjectApp](src/projects/ProjectApp.tsx)。`@weave/client/agent-tools` 单独导出[角色编辑器工具分组](src/library/agentTools.ts)，可在不加载页面样式的情况下核对服务端目录。[Web 应用](../../apps/web/README.md)负责挂载；同一构建在桌面固定来源下运行时通过预加载桥接启用导航适配器、标题栏与原生交互，不依赖 Electron 模块。客户端只从 [Contracts](../contracts/README.md)导入类型，运行数据通过同源 REST 和 SSE 获取，终端会话与 Git 清单通过同源请求读取。[工程工作台](../../docs/guides/workbench.md)说明外壳与资源页面，[画布与运行控制](../../docs/guides/canvas.md)、[侧卡与 Agent 过程](../../docs/guides/inspector.md)、[提问、待处理与交付](../../docs/guides/interactions.md)和[工程终端与 Git 变更](../../docs/guides/workspace.md)说明统一工作台的交互。
 
 ## 目录

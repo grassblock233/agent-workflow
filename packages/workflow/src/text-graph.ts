@@ -164,6 +164,7 @@ export function textShape(node: Node, bindings: TextBindings, path = node.id, dr
       break;
     }
     case 'agent':
+      if (node.config.mode === 'normal') return {inputs: node.config.inputs as Ports,outputs:{text:'String'}};
       return binaryShape(node.config.inputs as Ports, node.config.passThrough);
     case 'merge':
       return { inputs: node.config.inputs as Ports, outputs: { text: 'String' } };
@@ -225,6 +226,17 @@ export function prepareTextGraph(
           return { ...node, config: { outputs: types } };
         }
         case 'agent': {
+          if (c.mode === 'normal') {
+            fields(c, ['mode','definition','template','inputs','task','prompt','model','followRole','tools'], at);
+            if (Boolean(c.template) === Boolean(c.definition) ||
+                (c.template !== undefined && (typeof c.template !== 'string' || !c.template.trim())) ||
+                (c.followRole !== undefined && typeof c.followRole !== 'boolean') ||
+                (c.followRole && c.model !== undefined) ||
+                ['task','prompt','model'].some(k => c[k] !== undefined && (typeof c[k] !== 'string' || !c[k].trim())))
+              throw Error(at + ' INVALID_AGENT');
+            const {types,defaults} = ports(c.inputs,at);
+            return {...node,config:{...structuredClone(c),inputs:types,materials:c.inputs,constants:defaults}};
+          }
           fields(c, ['mode', 'inputs', 'question', 'passThrough', 'model', 'retries'], at);
           if (
             c.mode !== 'judge' ||
