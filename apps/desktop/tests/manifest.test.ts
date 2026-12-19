@@ -139,7 +139,13 @@ test('构建清单：排除敏感文件与构建机路径，Host 不依赖开发
   const manifest = JSON.parse(readFileSync(MANIFEST, 'utf8'));
   const forbidden =
     /(^|\/)(\.env(\.|$)|\.git($|\/)|node_modules($|\/)|tests?($|\/)|data($|\/)|logs($|\/)|\.desktop-build($|\/)|\.desktop-dev($|\/))|\.map$/i;
+  const ptyAllowed =
+    /^host\/node_modules\/node-pty\/(?:package\.json|LICENSE|lib\/(?:[A-Za-z0-9._-]+\/)*[A-Za-z0-9._-]+\.js|build\/Release\/[A-Za-z0-9._-]+)$/;
   for (const entry of manifest.files) {
+    if (/^host\/node_modules\/node-pty\//.test(entry.path)) {
+      assert.equal(ptyAllowed.test(entry.path), true, '包含未允许的 node-pty 文件：' + entry.path);
+      continue;
+    }
     assert.equal(forbidden.test(entry.path), false, '包含禁止打包的路径：' + entry.path);
     assert.equal(
       entry.path.split('/').some((segment: string) => segment.startsWith('.')),

@@ -1,6 +1,6 @@
 # @weave/desktop
 
-织序 Weave 的 Linux 和 Windows 桌面外壳与随包 Host。本包负责单实例、应用私有目录、多窗口与工程窗口路由、自定义标题栏与菜单、原生目录/定位/下载、窗口几何与主题、Host 子进程生命周期、固定来源协议与通信代理、托盘与系统通知、统一退出与异常恢复，以及主进程、预加载脚本和 Host 的构建与 DEB、NSIS 打包。公共工作台见 [@weave/client](../../packages/client/README.md)，Web 服务入口见 [@weave/server](../../apps/server/README.md)，进程与包边界见[架构说明](../../docs/development/architecture.md#7-桌面应用与-host-边界)。
+织序 Weave 的 Linux 和 Windows 桌面外壳与随包 Host。本包负责单实例、应用私有目录、多窗口与工程窗口路由、自定义标题栏与菜单、原生目录/定位/下载、窗口几何与主题、Host 子进程生命周期、固定来源协议与通信代理、托盘与系统通知、统一退出与异常恢复，以及主进程、预加载脚本和 Host 的构建与 DEB、NSIS 打包。公共工作台见 [@weave/client](../../packages/client/README.md)，Web 服务入口见 [@weave/server](../../apps/server/README.md)，工程终端与 Git 清单行为见[工程终端与 Git 变更](../../docs/guides/workspace.md)，进程与包边界见[架构说明](../../docs/development/architecture.md#7-桌面应用与-host-边界)。
 
 ## 进程与启动
 
@@ -19,7 +19,7 @@ Linux 的 XDG 四个根只接受绝对路径，未设置、空值或相对路径
 
 启动等待 30 秒，失败或超时显示本地故障页，给出阶段、稳定错误码、诊断编号、日志目录，以及重试、打开日志目录、退出三个动作。重试会先通过 `prepareStop`/`stop` 或强制终止确认旧 Host 已退出，再建立新世代。Host 在父进程断连、收到 `SIGTERM`/`SIGINT` 或正常 `stop` 时关闭监听并退出。正常关闭窗口按托盘可用性隐藏或最小化；所有退出入口汇入统一退出流程，`window-all-closed`、`before-quit` 与桥接 `requestQuit` 不再直接结束进程。
 
-控制消息定义、解析校验和状态机位于 `src/shared/control.ts`。协议版本为 `1`，状态依次为 `starting`、`ready`、`preparing`、`stopping`、`stopped`，异常退出或协议错误进入 `fault`。`inspectQuit` 与 `prepareStop` 读取 Core 的真实退出摘要：`activeRuns` 是非终态根运行总数，暂停、待审批、待处理交互与后台进程为可重叠子集，另有涉及工程与逐运行列表；查询失败或未知时保持 `null`/`known: false`，主进程按无法确定处理。`prepareStop`/`resume`/`stop` 在 Host 侧冻结新写入、排空已接收有限请求并幂等关闭 Service；Host 提交后的通知意图经 `notice` 消息交给主进程。Host 以 `bridge` 鉴权启动；`bridge` 在来源检查、JSON 解析与 session 之前校验内部凭证头，普通 Web 模式不注册该分支，也不接受该头替代会话或 CSRF。主进程与 Host 的内部就绪检查通过凭证访问 API，不再建立普通本机 Web 会话。
+控制消息定义、解析校验和状态机位于 `src/shared/control.ts`。协议版本为 `1`，状态依次为 `starting`、`ready`、`preparing`、`stopping`、`stopped`，异常退出或协议错误进入 `fault`。`inspectQuit` 与 `prepareStop` 读取 Core 的真实退出摘要：`activeRuns` 是非终态根运行总数，暂停、待审批、待处理交互与后台进程为可重叠子集，另有涉及工程与逐运行列表；查询失败或未知时保持 `null`/`known: false`，主进程按无法确定处理。`prepareStop`/`resume`/`stop` 在 Host 侧冻结新写入、排空已接收有限请求并幂等关闭 Service；`Service.close()` 同时结束 Host 持有的工程终端会话。Host 提交后的通知意图经 `notice` 消息交给主进程。Host 以 `bridge` 鉴权启动；`bridge` 在来源检查、JSON 解析与 session 之前校验内部凭证头，普通 Web 模式不注册该分支，也不接受该头替代会话或 CSRF。主进程与 Host 的内部就绪检查通过凭证访问 API，不再建立普通本机 Web 会话。
 
 ## 通信与代理
 
@@ -43,6 +43,10 @@ SSE 响应保持 `text/event-stream`、原事件边界与增量到达，不先�
 
 下载响应同样流式透传，保留状态码、`Content-Type`、`Content-Disposition`、长度与内容。页面创建的 Blob 下载继续可用；下载策略同时核对下载 URL 必须为 `weave-app://app/` 或该来源创建的 `blob:`，发起方来源必须为 `weave-app://app`，外部 URL 与 `data:` URL 不进入下载流程，也不会被当作外部导航。保存位置、原生保存对话框与取消后的临时文件清理由 Electron 默认下载流程处理；进度与取消/完成/失败结果只发送给发起下载的窗口，日志不记录保存路径。
 
+### 工程终端
+
+工程终端由 Host 内的 [@weave/terminal](../../packages/terminal/README.md) 管理，页面通过代理访问 `/api/v1/projects/:id/terminals` 及其事件流，沿用会话 Cookie、CSRF 与代理允许列表规则。终端会话绑定 Host 代次的登录会话与工程；Host 换代、重启或停止后旧会话列表为空，不伪装为在线。关闭工程或迁移目录时 Host 先结束所属终端并报告未完成清理；服务停止时回收全部会话。终端输入、输出、环境与窗口尺寸不进入运行快照、轨迹、诊断日志、通知或退出摘要，退出摘要的“后台进程”只统计 Agent 的后台 Shell 操作。桌面端真实 PTY 的打包条件见[打包与标识](#打包与标识)。
+
 ## 窗口与路由
 
 主进程维护至多一个欢迎窗口、一份工程窗口表与最近聚焦顺序。窗口记录包含窗口 ID、角色、Host 核验后的工程 ID、真实目录身份（`realpath`）、工程名、编辑引用状态、原生显示状态与最近路由；欢迎页记录单独保存。启动默认显示欢迎页，不自动批量重开上次工程；第二实例激活最近聚焦的有效窗口，没有窗口时创建欢迎页。
@@ -53,7 +57,7 @@ SSE 响应保持 `text/event-stream`、原事件边界与增量到达，不先�
 
 桌面客户端通过可注入导航适配器工作：浏览器继续使用 `parseHash` 与 `projectHash`；桌面欢迎页的进入动作只调用 `activateProject`，不写 hash；工程窗口以初始 hash 作为登记工程，窗口内工作流、视图与运行仍以 hash 表达。尝试导航到其他工程时改为调用 `activateProject` 并保持当前窗口路由；直接改动 hash 会被适配器恢复。主进程在页面加载与页内 hash 变化时再次核对路由，发现与登记工程不一致时发送导航命令恢复，仍未恢复则回退到窗口登记地址；欢迎页窗口不接受工程 hash。
 
-显式关闭工程时，客户端先刷新运行摘要：仍有非终态运行或待处理交互时显示“关闭后任务会继续，当前工程仍由桌面版占用”，提供返回工程与继续关闭。随后释放当前页面的编辑引用；释放成功才请求主进程先显示/聚焦欢迎页再销毁工程窗口，释放失败保留窗口、编辑句柄与续约并显示重试弹窗。欢迎页读取 `/api/v1/runs`，把非终态或仍有待处理交互的运行按工程聚合为“后台任务”，提供返回工程入口。
+显式关闭工程时，客户端先刷新运行摘要：仍有非终态运行或待处理交互时显示“关闭后任务会继续，当前工程仍由桌面版占用”，提供返回工程与继续关闭。随后释放当前页面的编辑引用；服务端在关闭工程时同时结束所属终端会话并在响应中返回清理结果。释放成功才请求主进程先显示/聚焦欢迎页再销毁工程窗口，释放失败保留窗口、编辑句柄与续约并显示重试弹窗。欢迎页读取 `/api/v1/runs`，把非终态或仍有待处理交互的运行按工程聚合为“后台任务”，提供返回工程入口。
 
 工程窗口的草稿通过受限 RPC 与主进程交互：主进程发送 `dirty-tabs`、`save-dirty` 或 `discard-dirty`，页面用 `window.weave.respond(requestId, result)` 回复，只有发起窗口可以完成请求；`DraftCoordinator` 聚合所有工程窗口（含隐藏窗口），超时、失联或结果形状异常返回 `UNCONFIRMED`/`FAILED`。保存逐个标签执行并复用编辑器保存与版本冲突提示，失败时切到失败标签并返回失败 ID 与名称；放弃只在最终确认后清空草稿。该协议不依赖渲染器定时器维持任务，供统一退出流程复用。
 
@@ -77,7 +81,7 @@ SSE 响应保持 `text/event-stream`、原事件边界与增量到达，不先�
 
 桌面新建工程、打开工程、最近工程重新定位与工程目录迁移使用所属窗口的原生目录选择器；同一窗口连续触发时复用未结束的请求。取消直接返回，不调用 API，也不清空表单；选择结果仍由 Host 校验目录存在性、可写性与工程身份。原生对话框失败或桥接不可用时回退页面内目录选择，并在弹窗描述中明确提示当前选择方式。工程目录迁移先读取预览，显示旧/新路径、保留内容、需重新授权项、活动运行数与目标占用；确认后才调用迁移接口，成功后原目录保留 `.weave.bak` 备份。
 
-“在文件管理器中显示”只定位当前窗口已登记工程的目录、主进程日志目录，或 Host 已核对的本机文件。主进程向 Host 只读查询 `/api/v1/projects/:id/reveal`：工程返回真实目录；运行只认可工程 `.weave/runs/` 内存在的镜像文件；交付项只认可属于该工程且状态为已写入/保留/另存的 artifact 文件；主进程再次核对清单身份、真实路径位于工程目录内与文件存在后，目录用 `shell.openPath`、文件用 `shell.showItemInFolder`。未知项、不属于当前工程、路径越界或虚拟交付项返回稳定错误码；Git 受审交付文件继续通过下载取得，不把仓库相对路径交给系统打开。工程设置、运行视图与交付 artifact 行在桌面提供定位入口。
+“在文件管理器中显示”只定位当前窗口已登记工程的目录、主进程日志目录，或 Host 已核对的本机文件。主进程向 Host 只读查询 `/api/v1/projects/:id/reveal`：工程返回真实目录；运行只认可工程 `.weave/runs/` 内存在的镜像文件；交付项只认可属于该工程且状态为已写入/保留/另存的 artifact 文件；主进程再次核对清单身份、真实路径位于工程目录内与文件存在后，目录用 `shell.openPath`、文件用 `shell.showItemInFolder`。未知项、不属于当前工程、路径越界或虚拟交付项返回稳定错误码；Git 受审交付文件继续通过下载取得，不把仓库相对路径交给系统打开。工程设置与交付 artifact 行在桌面提供定位入口。
 
 外部链接仅由用户在页面中主动触发，经桥接交给主进程校验为不含用户信息的 HTTP(S) 地址后由系统浏览器打开，不携带应用会话；新窗口、`file:`、`javascript:`、`data:` 与其他协议被拒绝。帮助菜单的“关于织序”显示应用版本、平台架构、Electron 版本、日志目录与当前诊断编号；“复制诊断编号”只把该编号写入剪贴板；“打开日志目录”复用日志目录定位。
 
@@ -135,7 +139,9 @@ Windows 产物为 `release/desktop/weave-desktop_<version>_x64.exe` 和同名 `.
 
 应用显示名固定为“织序 Weave”，包名为 `weave-desktop`，Windows 可执行文件为 `weave-desktop.exe`，Linux 为 `weave-desktop`，反向域名标识为 `com.weave.app`。打包配置与暂存的 `package.json` 同时写入 `desktopName: com.weave.app`。Windows 使用同一 AppUserModelID。Linux 启用 `linux.syncDesktopName`，使窗口的 Electron app_id/WM_CLASS、桌面条目 `StartupWMClass` 与安装的 `/usr/share/applications/com.weave.app.desktop` 一致。DEB 产物名为 `weave-desktop_<version>_amd64.deb`，旁边的 `.sha256` 记录文件摘要。应用图标、Electron/Chromium 许可证、随包 npm 组件的第三方声明与资源清单都进入 `resources/`；仓库没有声明应用自身许可证，当前包内只包含第三方组件声明。
 
-打包前构建脚本建立资源允许清单：`host/`、`web/`、`templates/`、`pages/`、`icons/` 与 `licenses/`，并拒绝 `.env`、`.git`、`node_modules`、测试、`data/`、`logs/`、隐藏文件、source map 与构建机绝对路径。清单记录每个资源的尺寸和 SHA-256。Host 入口打包 workspace 包与 npm 生产依赖，保留 Node 内建模块，并处理 DAO 的 `001.sql` 与 `tool-file` 搜索 Worker 两处动态路径；打包结果不依赖 `tsx`、Vite 或仓库 `node_modules` 链接。electron-builder 以仓库内已安装的 Electron 解包目录作为 `electronDist`，并关闭自动收集工作区依赖。
+打包前构建脚本建立资源允许清单：`host/`、`web/`、`templates/`、`pages/`、`icons/` 与 `licenses/`，并拒绝 `.env`、`.git`、一般 `node_modules`、测试、`data/`、`logs/`、隐藏文件、source map 与构建机绝对路径；唯一例外是随包终端需要的 `host/node_modules/node-pty/`（`package.json`、`LICENSE`、`lib/` 非测试 JS 与 `build/Release/` 目标平台原生模块）。清单记录每个资源的尺寸和 SHA-256，`node-pty` 的许可证进入 `THIRD-PARTY-NOTICES.md`。Host 入口打包 workspace 包与 npm 生产依赖，保留 Node 内建模块，并处理 DAO 的 `001.sql`、`tool-file` 搜索 Worker 与 `node-pty` 原生模块三处动态路径；打包结果不依赖 `tsx`、Vite 或仓库 `node_modules` 链接。electron-builder 以仓库内已安装的 Electron 解包目录作为 `electronDist`，并关闭自动收集工作区依赖。
+
+随包 Host 携带目标平台的 `node-pty` 运行时，`@weave/terminal` 通过运行时 `require` 从 `resources/host/node_modules/node-pty` 加载真实 PTY，终端工具栏显示正常 PTY 模式。原生模块缺失、ABI 不匹配或启动失败时才退回持久 shell 并标记“降级 shell”，这是错误恢复路径而非常规桌面形态；Web 与开发服务同样从仓库依赖加载真实 PTY。`npm ci` 需允许 `node-pty@1.1.0` 安装脚本，并在目标平台重新安装依赖以获得对应原生模块。DEB/NSIS 的元数据、摘要和大小随资源清单与原生模块变化，发布记录以实际构建产物为准。
 
 ## 安全边界
 
@@ -154,7 +160,7 @@ Windows 产物为 `release/desktop/weave-desktop_<version>_x64.exe` 和同名 `.
 
 Host 在业务状态提交后发出通知意图，主进程按工程、运行、类型及交互 ID 或终态序号去重。审批只在首次进入待处理时通知，根运行完成或失败以提交后的终态事件序号标识；父子图只按根运行终态通知。历史恢复、回放与重连不补发已存在的待审批、已完成或失败事件；用户正聚焦对应运行时不发系统通知，只保留页内提示。系统通知不可用、被拒绝或发送失败时回落到待处理数量，托盘与欢迎页仍可看到待处理任务。系统通知只使用固定文案与安全工程名，不含命令正文、密钥、完整路径或模型输出；点击只打开对应工程窗口并定位运行或待办，目标无法打开时回到欢迎页，不会执行审批，已处理目标打开当前快照。
 
-所有正常退出入口（菜单、托盘、标题栏 `Ctrl+Q`、桥接 `requestQuit`、`before-quit`）汇入同一退出协调器，重复请求合并为同一流程。进入退出准备后通过 `beforeOpenWindow` 阻止新的工程/欢迎窗口，并在代理入口拒绝新的运行或重跑请求（`503 HOST_STOPPING`），尚不终止运行。流程先查询所有工程窗口（含隐藏窗口）的未保存标签，选择全部保存、放弃修改或取消；保存失败或版本冲突时定位首个失败项并取消，不冻结也不放弃其他草稿；放弃动作推迟到最终确认。随后读取 Host 真实退出摘要：查询超时、失败或未知不当作零任务，提示“无法确定运行状态”；有风险时列出涉及工程、运行数、重叠计数与中断后果并默认取消，取消不改变运行状态。`prepareStop` 冻结新写入后再次查询，发现新增运行或既有运行待审批/待办/后台进程增加时重新询问，取消则发送 `resume`。最终确认后执行推迟的放弃动作并发送 `stop`，等待 Host 完成一次 `Service.close`；15 秒未完成时显示当前等待阶段和“继续等待/强制退出”，强制退出前再次提示检查点、外部进程与未保存内容的风险并默认取消，只有明确确认后才终止仍在收尾的 Host。Host 停止并回报后才销毁托盘、解除关闭拦截并调用 `app.quit()`；Host 不可用或已处于故障态时退出按已知空闲走完，不启动新 Host。
+所有正常退出入口（菜单、托盘、标题栏 `Ctrl+Q`、桥接 `requestQuit`、`before-quit`）汇入同一退出协调器，重复请求合并为同一流程。进入退出准备后通过 `beforeOpenWindow` 阻止新的工程/欢迎窗口，并在代理入口拒绝新的运行请求（`503 HOST_STOPPING`），尚不终止运行。流程先查询所有工程窗口（含隐藏窗口）的未保存标签，选择全部保存、放弃修改或取消；保存失败或版本冲突时定位首个失败项并取消，不冻结也不放弃其他草稿；放弃动作推迟到最终确认。随后读取 Host 真实退出摘要：查询超时、失败或未知不当作零任务，提示“无法确定运行状态”；有风险时列出涉及工程、运行数、重叠计数与中断后果并默认取消，取消不改变运行状态。`prepareStop` 冻结新写入后再次查询，发现新增运行或既有运行待审批/待办/后台进程增加时重新询问，取消则发送 `resume`。最终确认后执行推迟的放弃动作并发送 `stop`，等待 Host 完成一次 `Service.close`；15 秒未完成时显示当前等待阶段和“继续等待/强制退出”，强制退出前再次提示检查点、外部进程与未保存内容的风险并默认取消，只有明确确认后才终止仍在收尾的 Host。Host 停止并回报后才销毁托盘、解除关闭拦截并调用 `app.quit()`；Host 不可用或已处于故障态时退出按已知空闲走完，不启动新 Host。
 
 Host 意外退出时所有已加载窗口保留页面与内存草稿，Host 故障经恢复协调器合并为一次提示，确认旧进程退出后重试会建立新世代并重新取得会话；单个渲染器崩溃只对该窗口显示重新加载或关闭提示，Host 与其他窗口继续，重新加载可能丢失内存中未保存的修改。主进程失联时 Host 自行停止监听与收尾，新实例先确认数据目录和单实例权；工程被占用或移动只进入待处理列表，其他工程继续。恢复分类、合并与强制退出风险文案由 `recovery.ts`/`quit.ts` 提供，主进程负责原生对话框与窗口路由。
 

@@ -112,7 +112,7 @@ function isHostFault(value: unknown): value is HostFault {
   );
 }
 
-/** 退出准备期间禁止从页面发起新的运行/重跑请求；只匹配会创建运行的路由。 */
+/** 退出准备期间禁止从页面发起新的运行请求；只匹配会创建运行的路由。 */
 function isNewRunRequest(request: Request): boolean {
   if (request.method !== 'POST') return false;
   let path: string;
@@ -121,11 +121,7 @@ function isNewRunRequest(request: Request): boolean {
   } catch {
     return false;
   }
-  return (
-    path === '/api/v1/runs' ||
-    /^\/api\/v1\/projects\/[^/]+\/runs$/.test(path) ||
-    /^\/api\/v1\/runs\/[^/]+\/rerun$/.test(path)
-  );
+  return path === '/api/v1/runs' || /^\/api\/v1\/projects\/[^/]+\/runs$/.test(path);
 }
 
 function runPrimary(): void {

@@ -24,6 +24,7 @@
     "@weave/skill-filesystem": "1.0.0",
     "@weave/tool-skill": "1.0.0",
     "@weave/mcp-client": "1.0.0",
-    "@weave/mcp-manager": "1.0.0"
+    "@weave/mcp-manager": "1.0.0",
+    "@weave/terminal": "1.0.0"
   }
 }
