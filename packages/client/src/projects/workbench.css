@@ -236,10 +236,6 @@ fieldset.properties[disabled] {
 .process-head {
   flex-wrap: wrap;
 }
-.process-head .process-running {
-  margin-left: auto;
-  color: var(--accent-strong);
-}
 
 .process-view {
   display: flex;
@@ -254,8 +250,7 @@ fieldset.properties[disabled] {
   gap: 8px;
   flex: none;
 }
-.process-role,
-.process-running {
+.process-role {
   color: var(--muted);
   font-size: 12px;
 }

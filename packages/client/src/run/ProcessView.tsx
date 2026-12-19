@@ -195,7 +195,6 @@ export default function ProcessView({
             </select>
           </label>
         )}
-        {running && <small className="process-running">实时</small>}
       </div>
       <div className="process-body" ref={body} onScroll={onScroll} tabIndex={0} aria-label="节点公开过程">
         {brief && <div className="process-user" aria-label="我的需求">{brief}</div>}
