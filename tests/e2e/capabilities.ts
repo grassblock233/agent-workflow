@@ -929,6 +929,15 @@ try {
   await preserveRow.waitFor({ state: 'detached' });
   assert.equal(service.capabilities.mcpConfig('preserve'), undefined);
 
+  // 只填写名称也能保存，纯数字名称在 YAML 中仍是字符串。
+  await button('Skills').click();
+  draft = await openSkillDraft();
+  await draft.getByLabel('名称').pressSequentially('132');
+  assert.match(await draft.getByLabel('SKILL.md').inputValue(), /^name: "132"$/m);
+  await draft.getByRole('button', { name: '保存', exact: true }).click();
+  await page.getByText('技能已创建。').waitFor();
+  await skillDetail.locator('h2').filter({ hasText: '132' }).waitFor();
+
   assert.deepEqual(errors, []);
   console.log(
     '能力库 W01–W03 浏览器验收通过：技能创建/编辑/冲突/导入/引用、MCP 探测/启停/授权/审批、预览与运行能力区、SSE 重连与影响范围',
