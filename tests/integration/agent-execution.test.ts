@@ -1,3 +1,4 @@
+import { emptyRepository } from '../fixtures/git';
 import test, { type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
@@ -39,6 +40,7 @@ function setup(
   });
   t.after(() => service.close());
   const project = service.projects.create({ name: '动态执行工程', path, templateId: 'blank' });
+  emptyRepository(project.path);
   return { service, project };
 }
 function requestText(request: Request): string {
@@ -144,7 +146,7 @@ test('只授予成员管理的 Agent 创建两名成员、分派并收集结果�
     id: 'run-members',
     value: { name: '成员管理流程', graph: executionWorkflow() },
   });
-  const started = service.startProject(project.id, {
+  const started = await service.startProject(project.id, {
     workflowId: 'run-members',
     inputs: { task: '整理报告' },
   });
@@ -239,7 +241,7 @@ test('成员管理限制：模板、成员上限、嵌套管理、模型与临�
       }),
     },
   });
-  const started = service.startProject(project.id, { workflowId: 'guarded', inputs: { task: '限制' } });
+  const started = await service.startProject(project.id, { workflowId: 'guarded', inputs: { task: '限制' } });
   await service.idle();
   const view = service.snapshot(started.runId);
   assert.equal(view.status, 'completed', view.reason);
@@ -355,7 +357,7 @@ test('图编辑 Agent 追加测试节点，非法循环整次失败，运行子�
     id: 'dynamic',
     value: { name: '动态图流程', graph: executionWorkflow({ participants: ['editor'] }) },
   });
-  const started = service.startProject(project.id, { workflowId: 'dynamic', inputs: { task: '编辑' } });
+  const started = await service.startProject(project.id, { workflowId: 'dynamic', inputs: { task: '编辑' } });
   while (transport.requests.length < 5) await new Promise((resolve) => setTimeout(resolve, 10));
   // 运行尚未结束时可以保存执行子图为工程模块，原工作流不变。
   const activeView = service.snapshot(started.runId);
@@ -440,7 +442,7 @@ test('图编辑 Agent 追加测试节点，非法循环整次失败，运行子�
     id: 'reopen',
     value: { name: '重开模块', graph: caller },
   });
-  const rerun = service.startProject(project.id, {
+  const rerun = await service.startProject(project.id, {
     workflowId: 'reopen',
     inputs: { task: '再次' },
   });
@@ -491,7 +493,7 @@ test('执行前预览列出成员、工具、依赖与所需确认，确认后�
       graph: executionWorkflow({ participants: ['worker'], confirm: true }),
     },
   });
-  const started = service.startProject(project.id, { workflowId: 'preview', inputs: { task: '预览' } });
+  const started = await service.startProject(project.id, { workflowId: 'preview', inputs: { task: '预览' } });
   await service.idle();
   let view = service.snapshot(started.runId);
   assert.equal(view.status, 'waiting', view.reason);
@@ -590,7 +592,7 @@ test('停止并恢复运行后，已完成成员不重复创建，成员继续�
       graph: executionWorkflow({ participants: ['worker', 'helper'], members: 2 }),
     },
   });
-  const started = service.startProject(project.id, { workflowId: 'resume', inputs: { task: '恢复' } });
+  const started = await service.startProject(project.id, { workflowId: 'resume', inputs: { task: '恢复' } });
   await service.idle();
   let view = service.snapshot(started.runId);
   assert.equal(view.status, 'waiting', view.reason);
@@ -716,7 +718,7 @@ test('移除忙碌成员先停止再回收并保留历史，主管恢复后继�
       }),
     },
   });
-  const started = service.startProject(project.id, { workflowId: 'busy', inputs: { task: '核对' } });
+  const started = await service.startProject(project.id, { workflowId: 'busy', inputs: { task: '核对' } });
   await service.idle();
   let view = service.snapshot(started.runId);
   assert.equal(view.status, 'waiting', view.reason);
@@ -820,7 +822,7 @@ test('嵌套管理：成员不能移除自己或父范围成员，子范围超�
       }),
     },
   });
-  const started = service.startProject(project.id, { workflowId: 'nested', inputs: { task: '嵌套' } });
+  const started = await service.startProject(project.id, { workflowId: 'nested', inputs: { task: '嵌套' } });
   await service.idle();
   const view = service.snapshot(started.runId);
   assert.equal(view.status, 'completed', view.reason);
@@ -913,7 +915,7 @@ test('图编辑不能为子图 Agent 新增管理者未绑定的技能', async (
     id: 'bounded',
     value: { name: '能力边界图', graph: executionWorkflow({ participants: ['editor'] }) },
   });
-  const started = service.startProject(project.id, { workflowId: 'bounded', inputs: { task: '编辑' } });
+  const started = await service.startProject(project.id, { workflowId: 'bounded', inputs: { task: '编辑' } });
   await service.idle();
   const tools = toolResults(service, started.runId);
   const edit = tools.find((tool) => tool.name === 'edit_graph' && tool.id === 'edit-bad');
@@ -968,7 +970,7 @@ test('生成执行子图不能声明编排者未绑定的技能', async (t) => {
     id: 'generated-bound',
     value: { name: '生成图边界', graph: executionWorkflow({ participants: [] }) },
   });
-  const started = service.startProject(project.id, {
+  const started = await service.startProject(project.id, {
     workflowId: 'generated-bound',
     inputs: { task: '规划' },
   });

@@ -1,19 +1,15 @@
 import { checkWorkflowRecursion, item } from '@weave/runtime';
 import { prepareRun, type Describe, type Graph, type Values } from '@weave/workflow';
 import type { Job } from '@weave/runtime/host';
-import type { ProjectManifest } from '@weave/projects';
 import type { Ref } from '@weave/workflow-modules/shared';
 import { applyAttachments } from '../attachments';
 import type {
   Catalog,
-  Handoff,
   ProjectRunStart,
   Workspace,
 } from '../public';
-import { projectHandoff, validateHandoff } from './handoff';
 
 export type StartInput = {
-  handoff?: Handoff;
   workflowId: string;
   workspaceId: string;
   inputs: Values;
@@ -23,19 +19,12 @@ export type StartInput = {
 
 export type Prepared = { graph: Graph; input: Values; resolved: Values };
 
-export type StartJobDeps = {
-  catalog(): Catalog;
-  format: string;
-};
-
 export function prepareStartJob(
   input: StartInput,
-  explicit: Catalog | undefined,
-  protectedRoles: Set<string> | undefined,
+  catalog: Catalog,
   prepared: Prepared | undefined,
-  deps: StartJobDeps,
+  format: string,
 ): { job: Job; graph: Graph } {
-  const catalog = explicit ?? deps.catalog();
   const workspace = item(catalog, 'workspaces', input.workspaceId);
   const workflow = item(catalog, 'workflows', input.workflowId);
   const graph = prepared?.graph ?? workflow.value.graph;
@@ -50,7 +39,7 @@ export function prepareStartJob(
     .trim()
     .slice(0, 160);
   const job: Job = {
-    format: deps.format,
+    format,
     workflowId: workflow.id,
     workflow: prepared ? { ...workflow.value, graph } : workflow.value,
     workspaceId: workspace.id,
@@ -69,14 +58,6 @@ export function prepareStartJob(
   };
   if (input.skillSelections?.length)
     job.capabilities = { skillSelections: structuredClone(input.skillSelections) };
-  if (input.handoff) {
-    validateHandoff(catalog, graph, input.handoff);
-    job.handoff = {
-      workflowId: input.handoff.workflowId,
-      input: input.handoff.input,
-      output: input.handoff.output,
-    };
-  }
   return { job, graph };
 }
 
@@ -110,38 +91,15 @@ export function resolveStartInputs(
   return inputs;
 }
 
-export type ProjectStartDeps = {
-  projectCatalog(projectId: string): { catalog: Catalog; protectedRoles: Set<string> };
-  manifest(projectId: string): ProjectManifest;
-  ensureWorkspace(projectId: string): { value: Workspace };
-  describe(catalog: Catalog): Describe;
-  records: Record<string, (value: unknown) => boolean>;
-};
-
 export function prepareProjectStart(
-  projectId: string,
+  workspace: Workspace,
   input: ProjectRunStart,
-  deps: ProjectStartDeps,
-): {
-  catalog: Catalog;
-  protectedRoles: Set<string>;
-  handoff?: Handoff;
-  prepared: Prepared;
-} {
-  if ((input as { version?: unknown }).version !== undefined) throw Error('INVALID_VERSION');
-  const workspace = deps.ensureWorkspace(projectId).value;
-  const { catalog, protectedRoles } = deps.projectCatalog(projectId);
+  catalog: Catalog,
+  deps: { describe(catalog: Catalog): Describe; records: Record<string, (value: unknown) => boolean> },
+): Prepared {
   const workflow = item(catalog, 'workflows', input.workflowId);
-  const manifest = deps.manifest(projectId);
-  const prepared = applyAttachments(
-    prepareRun(
-      workflow.value.graph,
-      deps.describe(catalog),
-      deps.records,
-      input.inputs ?? {},
-    ),
+  return applyAttachments(
+    prepareRun(workflow.value.graph, deps.describe(catalog), deps.records, input.inputs ?? {}),
     workspace,
   ) as Prepared;
-  const handoff = projectHandoff(manifest, catalog, input.workflowId);
-  return { catalog, protectedRoles, ...(handoff ? { handoff } : {}), prepared };
 }

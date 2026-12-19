@@ -37,9 +37,10 @@ export async function request<T>(
   timeoutMs = 30000,
 ): Promise<T> {
   const payload = body === undefined ? undefined : JSON.stringify(body);
+  const projectStart = method === 'POST' && /^projects[/][^/]+[/]runs$/.test(path);
   // Retain only an opaque key and digest while the server result is uncertain.
   let slot = '';
-  if (method !== 'GET' && !path.endsWith('/credential') && path !== 'workflows/validate' && !path.endsWith('/prompt-preview')) {
+  if (!projectStart && method !== 'GET' && !path.endsWith('/credential') && path !== 'workflows/validate' && !path.endsWith('/prompt-preview')) {
     const digest = await crypto.subtle.digest(
       'SHA-256',
       new TextEncoder().encode(JSON.stringify([method, path, payload])),
@@ -65,6 +66,7 @@ export async function request<T>(
       result = await response.json();
     } catch (e) {
       if (signal?.aborted) throw e;
+      if (projectStart) throw Error('未收到启动结果，请先核对运行历史。');
       if (retry) throw slot ? Error('尚未收到命令回执。请保留原内容重试，系统将核对同一条命令。') : e;
       continue;
     }

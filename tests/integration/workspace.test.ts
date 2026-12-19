@@ -478,3 +478,28 @@ test('B04 原路径替换仓库后原确认失效，显式空提交不包含未�
   assert.deepEqual(await submit(after, 'empty'), committed);
   assert.equal(git(dir, 'rev-list', '--count', 'HEAD'), '1');
 });
+
+test('B01 B02 无仓库和空仓库在 Core 和 HTTP 启动前拒绝，脏目录仍可运行文本图', async (t) => {
+  const h = await harness(t);
+  const dir = h.makeDir('start');
+  const project = h.project(dir);
+  const {base,cookie} = await startHttp(t,h.service);
+  const { csrf } = await (await fetch(base+'session',{headers:{cookie}})).json();
+  const input = { workflowId:'main', inputs:{task:'原文'} };
+  const start = () => h.service.startProject(project.id,input);
+  for (const code of ['GIT_NOT_INITIALIZED','GIT_INITIAL_COMMIT_REQUIRED']) {
+    await assert.rejects(start(),new RegExp(code));
+    await assert.rejects(h.service.start({...input,workspaceId:project.id}),new RegExp(code));
+    for(const path of ['projects/'+project.id+'/runs','runs']) {
+      const response = await fetch(base+path, { method:'POST', headers:{cookie,'Content-Type':'application/json','X-Weave-CSRF':csrf,'Idempotency-Key':crypto.randomUUID()},body:JSON.stringify({...input,workspaceId:project.id}) });
+      assert.equal((await response.json()).code,code);
+    }
+    assert.equal(h.service.projects.runs(project.id).length,0);
+    if (code==='GIT_NOT_INITIALIZED') initRepo(dir);
+  }
+  git(dir,'commit','--allow-empty','-m','initial');
+  write(dir,'dirty.txt','untracked');
+  const run=await start();
+  await h.service.idle();
+  assert.deepEqual(h.service.snapshot(run.id).output,{task:'原文'});
+});

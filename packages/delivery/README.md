@@ -7,7 +7,7 @@ kind: "package-reference"
 
 ## 概述
 
-`@weave/delivery` 负责正式交付的仓库核验与文档导出：检查受审提交与基线、工作区、审查结论的身份关系，读取受审文件、差异、下载与 ZIP，处理应用到当前分支的确认与快进保护，并把正式规格文档登记到目标目录。它不决定运行是否可以交付、何时交接或如何调度；受审结果与当前工作区由 Core 注入，事务、文件锁与提交后通知沿用宿主提供的数据库与协调器。
+`@weave/delivery` 负责正式交付的仓库核验与文档导出：检查受审提交与基线、工作区、审查结论的身份关系，读取受审文件、差异、下载与 ZIP，处理应用到当前分支的确认与快进保护，并把正式规格文档登记到目标目录。它不决定运行是否可以交付或如何调度；受审结果与当前工作区由 Core 注入，事务、文件锁与提交后通知沿用宿主提供的数据库与协调器。
 
 ## 目录
 
@@ -52,13 +52,13 @@ void documents;
 
 ## 文档导出
 
-`Documents` 接收数据库、工作区查询、文件写入协调器与导出变更通知。`import` 创建设计规格版本，`read`/`designs`/`design` 读取指定工作区内的规格，`register` 由 Core 在检查点事务内传入工作区、运行 ID 与文档，登记目标代次与导出记录；`retry` 处理保留、覆盖、复制与重试，导出写入沿用共享 `WriteCoordinator`，不重新执行原运行或触发交接。
+`Documents` 接收数据库、工作区查询、文件写入协调器与导出变更通知。`import` 创建设计规格版本，`read`/`designs`/`design` 读取指定工作区内的规格，`register` 由 Core 在检查点事务内传入工作区、运行 ID 与文档，登记目标代次与导出记录；`retry` 处理保留、覆盖、复制与重试，导出写入沿用共享 `WriteCoordinator`，不重新执行原运行。
 
 ## 开发备注
 
 <details>
 <summary>验证方式</summary>
 
-[仓库测试](tests/repositories.test.ts)与[文档导出测试](tests/documents.test.ts)使用临时 Git 仓库、临时目录与内存数据库，不构造 Service；[工程交付集成](../../tests/integration/execution.test.ts)、[文件历史交付](../../tests/integration/file-delivery.test.ts)与[浏览器回归](../../tests/e2e/business.ts)覆盖审批、交接、ZIP、预览与快进。可从仓库根目录执行 `node --import tsx --test packages/delivery/tests/*.test.ts`。
+[仓库测试](tests/repositories.test.ts)与[文档导出测试](tests/documents.test.ts)使用临时 Git 仓库、临时目录与内存数据库，不构造 Service；[工程交付集成](../../tests/integration/execution.test.ts)、[文件历史交付](../../tests/integration/file-delivery.test.ts)与[浏览器回归](../../tests/e2e/business.ts)覆盖审批、ZIP、预览与快进。可从仓库根目录执行 `node --import tsx --test packages/delivery/tests/*.test.ts`。
 
 </details>

@@ -74,11 +74,11 @@ function agentWorkflow(template: string) {
     ],
   } as any;
 }
-const start = (
+const start = async (
   s: Service,
   workspaceId: string,
   design = s.documents.import(workspaceId, '标题', '去空格', ['全空白拒绝']),
-) => s.start({ workspaceId, workflowId: 'task-execution', inputs: { design } }).id;
+) => (await s.start({ workspaceId, workflowId: 'task-execution', inputs: { design } })).id;
 const pending = (s: Service, id: string) => {
   const v = s.snapshot(id),
     q = v.interactions.find((q) => q.status === 'Pending');
@@ -109,7 +109,7 @@ async function repositoryApi(t: TestContext, s: Service) {
 }
 
 test('初始化需要确定的仓库状态，首次提交只包含已暂存文件', async (t) => {
-  const { s, workspaceId, dir } = environment(t, []);
+  const { s, workspaceId, dir } = environment(t, [], {}, false);
   t.after(() => s.close());
   const { get, post } = await repositoryApi(t, s);
   const route = `workspaces/${workspaceId}/git`;
@@ -148,7 +148,7 @@ test('工作树回收后可访问受审交付，快进须确认版本及分支�
   git('add', 'demo.html');
   git('commit', '-m', 'demo');
   const base = git('rev-parse', 'HEAD');
-  const id = start(s, workspaceId);
+  const id = await start(s, workspaceId);
   await s.idle();
   reply(s, pending(s, id), '批准');
   await s.idle();
@@ -206,7 +206,7 @@ test('工作树回收后可访问受审交付，快进须确认版本及分支�
   assert.equal(git('status', '--porcelain'), '');
   assert.deepEqual(await (await post(route + '/apply', 'apply', apply)).json(), result);
 });
-test('从需求版本交接，业务角色统一使用 64K，脏仓库仅使用 HEAD 并固定 SHA 交付', async (t) => {
+test('从设计版本显式启动，业务角色统一使用 64K，脏仓库仅使用 HEAD 并固定 SHA 交付', async (t) => {
   const m = executionModel({ stale: true });
   const { s, create, workspaceId, dir, input, root, requests } = environment(t, [
     ...candidate(),
@@ -221,10 +221,10 @@ test('从需求版本交接，业务角色统一使用 64K，脏仓库仅使用 
   });
   const { git, base } = repositoryFixture(dir);
   writeFileSync(join(dir, 'note.txt'), '未提交');
-  const source = s.start(input).id;
+  const source = (await s.start(input)).id;
   await s.idle();
   const spec = s.snapshot(source).output!.design as Ref;
-  const id = start(s, workspaceId, spec);
+  const id = await start(s, workspaceId, spec);
   await s.idle();
   assert.equal(pending(s, id).kind, 'baseline');
   reply(s, pending(s, id), '仅使用已提交的 HEAD');
@@ -274,7 +274,7 @@ test('用户修订与业务返工分开计数，旧授权失效，阻塞与审�
   const m = executionModel({ one: true, block: 1, reject: 1 });
   const { s, workspaceId, dir } = environment(t, Array(100).fill(m.send));
   repositoryFixture(dir);
-  const id = start(s, workspaceId);
+  const id = await start(s, workspaceId);
   await s.idle();
   const q = pending(s, id);
   reply(s, q, '提出修改', '修改保存逻辑');
@@ -348,7 +348,7 @@ test('冻结等待独立任务，重启后只收集原任务，下一轮按证�
   };
   const { s, create, workspaceId, dir } = environment(t, Array(80).fill(send));
   const { git } = repositoryFixture(dir);
-  const id = start(s, workspaceId);
+  const id = await start(s, workspaceId);
   await s.idle();
   reply(s, pending(s, id), '批准');
   await s.idle();
@@ -381,11 +381,11 @@ test('耗尽修复次数后，每次用户决定只允许一个新版本', async
   const flow = s.library.current('workflows', 'task-execution').value;
   Object.assign(flow.graph.nodes.find((n) => n.id === 'execute')!.config, { repairs: 1, confirm: false });
   const workflowId = s.library.publish('workflows', flow).id;
-  const id = s.start({
+  const id = (await s.start({
     workspaceId,
     workflowId,
     inputs: { design: s.documents.import(workspaceId, '保存', '标题', ['拒绝全空白']) },
-  }).id;
+  })).id;
   await s.idle();
   assert.equal(pending(s, id).kind, 'repair');
   assert.equal(m.visits.filter((v) => v.startsWith('plan-')).length, 2);
@@ -406,7 +406,7 @@ for (const step of ['commit', 'remove'])
       Array(50).fill(executionModel({ one: true }).send),
     );
     const { git } = repositoryFixture(dir);
-    const id = start(s, workspaceId);
+    const id = await start(s, workspaceId);
     await s.idle();
     let cut = false;
     const save = s.db.save.bind(s.db);
@@ -452,7 +452,7 @@ test('审查仅剩非阻塞问题、存在阻塞问题或验收失败时都不�
     const { s, workspaceId, dir } = environment(t, Array(60).fill(m.send));
     t.after(() => s.close());
     repositoryFixture(dir);
-    const id = start(s, workspaceId);
+    const id = await start(s, workspaceId);
     await s.idle();
     reply(s, pending(s, id), '批准');
     await s.idle();
@@ -486,7 +486,7 @@ test('旧版带问题的通过报告在重启后不会直接交付', async (t) =
   const m = executionModel({ one: true, reject: 1 });
   const { s, create, workspaceId, dir } = environment(t, Array(80).fill(m.send));
   const { git } = repositoryFixture(dir);
-  const id = start(s, workspaceId);
+  const id = await start(s, workspaceId);
   await s.idle();
   const original = s.db.save.bind(s.db);
   let mutated = false,
@@ -536,7 +536,7 @@ test('编排器提问的回答在重启和新编排器中沿用', async (t) => {
   const m = executionModel({ one: true, reject: 1, askPlan: true });
   const { s, create, workspaceId, dir } = environment(t, Array(100).fill(m.send));
   repositoryFixture(dir);
-  const id = start(s, workspaceId);
+  const id = await start(s, workspaceId);
   await s.idle();
   const q = pending(s, id);
   assert.equal(q.kind, 'plan_question');
@@ -573,7 +573,7 @@ test('计划、执行、汇总与审查的默认输入只含规格索引，长�
     const { s, create, workspaceId, dir, requests } = environment(t, Array(80).fill(m.send));
     repositoryFixture(dir);
     const design = s.documents.import(workspaceId, '标题', text, ['拒绝全部空白']);
-    const id = s.start({ workspaceId, workflowId: 'task-execution', inputs: { design } }).id;
+    const id = (await s.start({ workspaceId, workflowId: 'task-execution', inputs: { design } })).id;
     await s.idle();
     reply(s, pending(s, id), '批准');
     await s.idle();
@@ -624,11 +624,11 @@ test('模块内独立审查者不继承角色技能/MCP 绑定', async (t) => {
   const flow = s.library.current('workflows', 'task-execution').value;
   flow.graph.nodes.find((node: any) => node.id === 'execute')!.config.reviewer = 'bound-role';
   const workflowId = s.library.publish('workflows', flow).id;
-  const id = s.start({
+  const id = (await s.start({
     workspaceId,
     workflowId,
     inputs: { design: s.documents.import(workspaceId, '标题', '去空格', ['全空白拒绝']) },
-  }).id;
+  })).id;
   await s.idle();
   reply(s, pending(s, id), '批准');
   await s.idle();
@@ -654,7 +654,7 @@ test('普通 Agent 节点仍按角色绑定加载技能与 MCP 加载器', async
     name: '普通绑定流程',
     graph: agentWorkflow('bound-role'),
   }).id;
-  const id = s.start({ workspaceId, workflowId, inputs: { task: '检查绑定' } }).id;
+  const id = (await s.start({ workspaceId, workflowId, inputs: { task: '检查绑定' } })).id;
   await s.idle();
   assert.equal(s.snapshot(id).status, 'completed', s.snapshot(id).reason);
   const names = requests[0].tools?.map((tool) => tool.name) ?? [];

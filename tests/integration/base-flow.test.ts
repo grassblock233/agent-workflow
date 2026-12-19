@@ -1,3 +1,4 @@
+import { emptyRepository } from '../fixtures/git';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -36,6 +37,7 @@ test('公开输入经文本模板进入结果展示，两次运行分别保留�
   const s = service();
   try {
     const { id: projectId } = s.projects.create({ name: '基础流程工程', path: proj, templateId: 'blank' });
+    emptyRepository(proj);
     const graph: Graph = {
       nodes: [
         { id: 'who', type: 'input', config: { name: '称呼', order: 0 } },
@@ -48,9 +50,9 @@ test('公开输入经文本模板进入结果展示，两次运行分别保留�
       ],
     };
     const workflow = createWorkflow(s, projectId, graph);
-    const first = s.startProject(projectId, { workflowId: workflow.id, inputs: { 称呼: '甲' } });
+    const first = await s.startProject(projectId, { workflowId: workflow.id, inputs: { 称呼: '甲' } });
     await s.idle();
-    const second = s.startProject(projectId, { workflowId: workflow.id, inputs: { 称呼: '乙' } });
+    const second = await s.startProject(projectId, { workflowId: workflow.id, inputs: { 称呼: '乙' } });
     await s.idle();
     const one = s.snapshot(first.runId),
       two = s.snapshot(second.runId);
@@ -88,6 +90,7 @@ test('保存草稿允许缺连线，启动运行前报出缺项；补全后可�
   mkdirSync(dir, { recursive: true });
   try {
     const { id: projectId } = s.projects.create({ name: '草稿工程', path: dir, templateId: 'blank' });
+    emptyRepository(dir);
     const incomplete: Graph = {
       nodes: [
         { id: 'who', type: 'input', config: { name: '称呼', required: true } },
@@ -98,7 +101,7 @@ test('保存草稿允许缺连线，启动运行前报出缺项；补全后可�
     };
     const draft = s.projects.createWorkflow(projectId, { value: { name: '草稿', graph: incomplete } });
     assert.equal(draft.version, 1);
-    assert.throws(
+    await assert.rejects(
       () => s.startProject(projectId, { workflowId: draft.id, inputs: { 称呼: '甲' } }),
       /MISSING_REQUIRED_INPUT/,
     );
@@ -118,7 +121,7 @@ test('保存草稿允许缺连线，启动运行前报出缺项；补全后可�
       expectedVersion: draft.version,
     });
     assert.equal(saved.version, 2);
-    const run = s.startProject(projectId, { workflowId: saved.id, inputs: { 称呼: '甲' } });
+    const run = await s.startProject(projectId, { workflowId: saved.id, inputs: { 称呼: '甲' } });
     await s.idle();
     assert.equal(s.snapshot(run.runId).status, 'completed');
   } finally {
@@ -132,6 +135,7 @@ test('提问节点重启后等待仍在，回答一次只继续一次', async ()
   mkdirSync(dir, { recursive: true });
   try {
     const { id: projectId } = s.projects.create({ name: '提问工程', path: dir, templateId: 'blank' });
+    emptyRepository(dir);
     const graph: Graph = {
       nodes: [
         {
@@ -144,7 +148,7 @@ test('提问节点重启后等待仍在，回答一次只继续一次', async ()
       edges: [{ kind: 'data', from: ['ask', 'answer'], to: ['show', 'text'] }],
     };
     const workflow = createWorkflow(s, projectId, graph);
-    const started = s.startProject(projectId, { workflowId: workflow.id, inputs: {} });
+    const started = await s.startProject(projectId, { workflowId: workflow.id, inputs: {} });
     await waitFor(
       () => s.snapshot(started.runId).interactions.find((item) => item.status === 'Pending'),
       '提问待办',
@@ -177,6 +181,7 @@ test('人工确认节点只接受一次选择并继续后续节点', async () =>
   mkdirSync(dir, { recursive: true });
   try {
     const { id: projectId } = s.projects.create({ name: '确认工程', path: dir, templateId: 'blank' });
+    emptyRepository(dir);
     const graph: Graph = {
       nodes: [
         {
@@ -189,7 +194,7 @@ test('人工确认节点只接受一次选择并继续后续节点', async () =>
       edges: [{ kind: 'data', from: ['check', 'answer'], to: ['show', 'text'] }],
     };
     const workflow = createWorkflow(s, projectId, graph);
-    const started = s.startProject(projectId, { workflowId: workflow.id, inputs: {} });
+    const started = await s.startProject(projectId, { workflowId: workflow.id, inputs: {} });
     const pending = await waitFor(
       () => s.snapshot(started.runId).interactions.find((item) => item.status === 'Pending'),
       '确认待办',
@@ -218,6 +223,7 @@ test('File/Directory 运行输入在启动前校验存在、类型与授权，�
   writeFileSync(join(outside, 'secret.txt'), 'outside');
   try {
     const { id: projectId } = s.projects.create({ name: '附件工程', path: dir, templateId: 'blank' });
+    emptyRepository(dir);
     const graph: Graph = {
       nodes: [
         { id: 'file', type: 'file', config: { name: '文件', required: true } },
@@ -230,7 +236,7 @@ test('File/Directory 运行输入在启动前校验存在、类型与授权，�
       ],
     };
     const workflow = createWorkflow(s, projectId, graph);
-    const started = s.startProject(projectId, {
+    const started = await s.startProject(projectId, {
       workflowId: workflow.id,
       inputs: { 文件: 'note.txt', 目录: 'sub' },
     });
@@ -240,7 +246,7 @@ test('File/Directory 运行输入在启动前校验存在、类型与授权，�
     const input = snap.graph.slots.find((slot) => slot.node === 'show')?.input;
     assert.equal(input?.file, join(dir, 'note.txt'));
     assert.equal(input?.dir, join(dir, 'sub'));
-    assert.throws(
+    await assert.rejects(
       () =>
         s.startProject(projectId, {
           workflowId: workflow.id,
@@ -248,7 +254,7 @@ test('File/Directory 运行输入在启动前校验存在、类型与授权，�
         }),
       /ATTACHMENT_NOT_AUTHORIZED/,
     );
-    assert.throws(
+    await assert.rejects(
       () =>
         s.startProject(projectId, {
           workflowId: workflow.id,
@@ -256,7 +262,7 @@ test('File/Directory 运行输入在启动前校验存在、类型与授权，�
         }),
       /ATTACHMENT_NOT_FOUND/,
     );
-    assert.throws(
+    await assert.rejects(
       () =>
         s.startProject(projectId, {
           workflowId: workflow.id,

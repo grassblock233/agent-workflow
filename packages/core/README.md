@@ -17,7 +17,7 @@ kind: "package-reference"
 - [内置目录](#内置目录)
 - [规格和交付](#规格和交付)
 - [受审交付](#受审交付)
-- [自动交接与公开快照](#自动交接与公开快照)
+- [启动资格与公开快照](#启动资格与公开快照)
 - [命令边界](#命令边界)
 - [命令失败](#命令失败)
 - [角色与授权](#角色与授权)
@@ -48,7 +48,7 @@ try {
 
 恢复由 `recover()` 按工程先解析需要写入的工程并取得恢复引用，再恢复文档、未知文件操作和非终态运行；文档恢复按工程过滤，原文件操作锁与工程锁互不替代。被占用、路径失效或清单不匹配的工程进入本机待处理列表，`recoveryPending()` 返回原因与路径，`retryRecovery(projectId?)` 在解除后重新校验工程身份、当前资源与待核对操作并只恢复尚未处理的运行；待处理期间不调度、不写镜像、不改写任务状态。没有清单的旧版本地工作区走单独兼容路径，不绕过已识别工程的锁。
 
-每个工程以自身 ID 作为本机 `workspaces` 记录 ID，记录目录与工具授权。工程资源不进入 SQLite 资源表；`projects.catalog(projectId)` 把本机 providers、models、工作区、全局角色与工程文件中的工作流、角色、模块合并成一次运行专用的目录，工程文件中的同 ID 资源优先。`startProject(projectId, {workflowId, inputs, title?})` 在启动前用 `runInputs` 汇总顶层入口端口与 `input`、`file`、`directory` 节点，`prepareRun` 校验并注入本次输入节点值，`applyAttachments` 解析文件/目录路径并核对存在性、类型、读取权限与工作区授权，随后把核对后的真实路径写入运行副本和表单值，再以启动时绑定的图和内容启动运行；请求携带旧 `version` 返回 `INVALID_VERSION`。同一工作流已有活动根运行时再次启动返回该运行，不重复创建。原图和默认值不改；`startInputs` 保存表单实际值。`validateProject(projectId, graph, mode)` 在 `mode: 'run'` 时执行完整校验，在 `'draft'` 时允许缺少必填连接和不可达节点；保存工程工作流使用 draft，启动运行使用完整校验。
+每个工程以自身 ID 作为本机 `workspaces` 记录 ID，记录目录与工具授权。工程资源不进入 SQLite 资源表；`projects.catalog(projectId)` 把本机 providers、models、工作区、全局角色与工程文件中的工作流、角色、模块合并成一次运行专用的目录，工程文件中的同 ID 资源优先。`await service.startProject(projectId, {workflowId, inputs, title?})` 在启动前用 `runInputs` 汇总顶层入口端口与 `input`、`file`、`directory` 节点，`prepareRun` 校验并注入本次输入节点值，`applyAttachments` 解析文件/目录路径并核对存在性、类型、读取权限与工作区授权，随后把核对后的真实路径写入运行副本和表单值，再以启动时绑定的图和内容启动运行；请求携带旧 `version` 返回 `INVALID_VERSION`。同一工作流已有活动根运行时再次启动返回该运行，不重复创建。原图和默认值不改；`startInputs` 保存表单实际值。`validateProject(projectId, graph, mode)` 在 `mode: 'run'` 时执行完整校验，在 `'draft'` 时允许缺少必填连接和不可达节点；保存工程工作流使用 draft，启动运行使用完整校验。
 
 工程路由、仓库路由与旧版命令路由由 [@weave/http](../http/README.md#工程与仓库路由) 挂载；请求会话、CSRF、幂等键与错误格式见[本机 API](../http/README.md#本机-api)，错误分类与脱敏由本包的 `describeError` 提供。
 
@@ -80,7 +80,7 @@ Agent 按连线授权获得 `memory_read` 或 `memory_write`。当相应操作�
 
 `module` 节点优先解析工程模块（先于内置特殊模块）：`config` 为 `{name, projectModule?, constants?}`，节点按当前模块定义解析，不再保存或接受 `implementation` 版本；端点为模块图 endpoints，执行返回展开子帧并在子帧完成后自动发布结果（`Description.auto`），子流程等待/取消沿用引擎子帧机制。内置模块仍按原处理器和手动 child 管理。旧无 graph 模块可列出/编辑但不能作为节点调用；与内置同名且无有效图时回退内置。
 
-`call` 节点 `config = {workflowId, constants?}`，目标解析自同工程 `projectWorkflows`，使用当前保存的内容；端口与执行同工程模块一样来自目标图 endpoints 并自动展开。`Service.start`（含 `startProject` 与 handoff）和带 `workflowId` 的严格 `validateProject` 在启动前调用 `checkWorkflowRecursion`，遍历根图、子图、call 目标与工程模块图，按 `(kind,id)` 判环并报 `WORKFLOW_RECURSION <名称 (id)> -> ...`；draft 保存和 draft 校验跳过递归检测。工作流调用的目标删除已连接的端口时由图校验报错。
+`call` 节点 `config = {workflowId, constants?}`，目标解析自同工程 `projectWorkflows`，使用当前保存的内容；端口与执行同工程模块一样来自目标图 endpoints 并自动展开。`Service.start`（含 `startProject`）和带 `workflowId` 的严格 `validateProject` 在启动前调用 `checkWorkflowRecursion`，遍历根图、子图、call 目标与工程模块图，按 `(kind,id)` 判环并报 `WORKFLOW_RECURSION <名称 (id)> -> ...`；draft 保存和 draft 校验跳过递归检测。工作流调用的目标删除已连接的端口时由图校验报错。
 
 ### 成员管理、动态执行与图编辑
 
@@ -102,7 +102,7 @@ Agent 按连线授权获得 `memory_read` 或 `memory_write`。当相应操作�
 
 ## 运行与恢复
 
-`library.publish` 以版本 0 新建资源，服务生成 ID；对已有身份发布时校验内部版本并替换当前正文。`start({workflowId, workspaceId, inputs})` 在当前工程与工作流上启动全新运行，绑定本次可访问的目录、图、角色、工具和模型定义，先提交再调度；传入 `version` 返回 `INVALID_VERSION`。`startProject` 在同一工作流已有活动根运行时返回该运行；多个工作流可并行，默认最多 4 个活跃运行、每根 8 个计算节点、全局 4 个模型请求。`idle()` 等待当前可执行工作收尾，等待用户的实例仍保留。
+`library.publish` 以版本 0 新建资源，服务生成 ID；对已有身份发布时校验内部版本并替换当前正文。`await service.start({workflowId, workspaceId, inputs})` 在当前工程与工作流上启动全新运行，绑定本次可访问的目录、图、角色、工具和模型定义，先提交再调度；传入 `version` 返回 `INVALID_VERSION`。`startProject` 在同一工作流已有活动根运行时返回该运行；多个工作流可并行，默认最多 4 个活跃运行、每根 8 个计算节点、全局 4 个模型请求。`idle()` 等待当前可执行工作收尾，等待用户的实例仍保留。
 
 `control` 提供取消与内部暂停/继续命令；工作台不暴露手动暂停或继续按钮。必需能力失效时运行进入系统暂停并写入原因，条件恢复后由服务重新核验并自动唤醒原根运行，终止请求优先于迟到的恢复通知；规则见[运行生命周期与快照](../../docs/backend/runs.md#23-谁负责恢复)。`answer` 使用交互自身修订号，草稿只保存，正式回答登记继续资格。运行快照和事件在同一事务提交，调度以数据库为准。启动检查未终结运行、已保存回答和原调用，校验工作区、模型及检查点格式。写入意图先于文件操作落盘。只有意图时通过实际内容摘要核对，未知状态保留资源占用。
 
@@ -122,7 +122,7 @@ Agent 按连线授权获得 `memory_read` 或 `memory_write`。当相应操作�
 
 ## 规格和交付
 
-`POST /specs/import` 接收 `workspaceId`、`title`、`markdown` 和非空字符串数组 `criteria`，返回固定的 `{id,version}`。`GET /specs?workspaceId=…` 列出可交接设计，`GET /specs/:id?workspaceId=…&version=…` 返回指定快照。运行入口的规格端口接收版本引用，服务从已绑定的工作区读取正文。
+`POST /specs/import` 接收 `workspaceId`、`title`、`markdown` 和非空字符串数组 `criteria`，返回固定的 `{id,version}`。`GET /specs?workspaceId=…` 列出已发布设计，`GET /specs/:id?workspaceId=…&version=…` 返回指定快照。运行入口的规格端口接收版本引用，服务从已绑定的工作区读取正文。
 
 `GET /artifacts` 与运行快照展示独立的导出结果。`POST /artifacts/:id/retry` 接收 `expectedVersion` 和 `action`，支持 `retry`、`copy`、`keep` 和仅限冲突状态的 `overwrite`。重试无需模型请求。导出操作的响应只表示受理，可再次获取状态。
 
@@ -144,9 +144,9 @@ Agent 按连线授权获得 `memory_read` 或 `memory_write`。当相应操作�
 
 [仓库路由](../http/src/repository-http.ts)对文件、差异和下载直接返回提交中的内容。交付文件不会经过诊断日志脱敏，分享前需自行核对内容。验证用例见[执行和交付](../../tests/integration/execution.test.ts)。
 
-## 自动交接与公开快照
+## 启动资格与公开快照
 
-启动参数可加 `handoff: {workflowId, version, output, input}`。源输出和目标输入必须同为必需的 DesignSpec，目标图其余输入必须可选。源运行完成时核对工作区内部版本，创建新运行并记录 `handoff.runId`。两者同事务提交，提交后才派发。引用失效等启动错误保留在 `handoff.error`，源结果可单独查阅。重试 Markdown 导出不触发交接。
+`await service.startProject(...)` 和 `await service.start(...)` 共用[启动检查](../../docs/backend/runs.md#2-启动与执行)。命令回执和已有活动运行优先，失败释放新取得的租约。
 
 `Snapshot.specifications` 来自已完成出口的规格类型端口。`delivery` 还要求结果与执行模块的正式输出一致。`discussion` 只包含公开发言、裁决与审查结果。`GET /runs/:id/trace` 可同时用 `node` 筛选节点调用和 `invocation` 筛选单次角色调用。模型私有续传块从公开结果移除，持久记录和实时预览分别提供。
 
@@ -168,7 +168,7 @@ Agent 按连线授权获得 `memory_read` 或 `memory_write`。当相应操作�
 
 ## 命令失败
 
-回答、草稿、核对和控制命令在事务内登记内存回滚动作。回执写入失败时，恢复原运行版本、待办和节点状态，保留独立分支正在使用的对象。交接创建使用保存点，目标创建失败不会遗留调度通知或半份运行。事件源测试见[事件用例](tests/events.test.ts)，补读与慢连接见 [HTTP 事件测试](../http/tests/events.test.ts)。
+回答、草稿、核对和控制命令在事务内登记内存回滚动作。回执写入失败时，恢复原运行版本、待办和节点状态，保留独立分支正在使用的对象。事件源测试见[事件用例](tests/events.test.ts)，补读与慢连接见 [HTTP 事件测试](../http/tests/events.test.ts)。
 
 ## 角色与授权
 

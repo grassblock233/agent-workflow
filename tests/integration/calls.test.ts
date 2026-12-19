@@ -1,3 +1,4 @@
+import { emptyRepository } from '../fixtures/git';
 import test, { type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -52,6 +53,7 @@ function setup(
     path: dir('project'),
     templateId: 'blank',
   });
+  emptyRepository(project.path);
   return { root, service, project, projectPath: project.path };
 }
 async function serve(t: TestContext, service: Service) {
@@ -292,7 +294,7 @@ test('工程模块：CRUD/单份当前定义/端口/库条目/旧格式拒绝与
     id: 'current-wf',
     value: { name: '当前定义调用', graph: moduleCallerGraph('echo') },
   });
-  let run = service.startProject(project.id, { workflowId: 'current-wf', inputs: { task: 'hello' } });
+  let run = await service.startProject(project.id, { workflowId: 'current-wf', inputs: { task: 'hello' } });
   await service.idle();
   assert.deepEqual(service.snapshot(run.runId).output, { text: 'v2:hello' });
   service.projects.createWorkflow(project.id, {
@@ -316,7 +318,7 @@ test('工程模块：CRUD/单份当前定义/端口/库条目/旧格式拒绝与
       },
     },
   });
-  run = service.startProject(project.id, { workflowId: 'const-wf', inputs: {} });
+  run = await service.startProject(project.id, { workflowId: 'const-wf', inputs: {} });
   await service.idle();
   assert.deepEqual(service.snapshot(run.runId).output, { text: 'v2:常量' });
   const refs = service.projects
@@ -342,7 +344,7 @@ test('工程模块：CRUD/单份当前定义/端口/库条目/旧格式拒绝与
       },
     },
   });
-  assert.throws(
+  await assert.rejects(
     () => service.startProject(project.id, { workflowId: 'missing-wf', inputs: { task: 'x' } }),
     /UNKNOWN_HANDLER|INVALID_MODULE/,
   );
@@ -382,7 +384,7 @@ test('call 节点：A 调 B 输出映射、旧版本拒绝并检测目标端口�
     id: 'A',
     value: { name: 'A流程', graph: callGraph('B') },
   });
-  let run = service.startProject(project.id, { workflowId: 'A', inputs: { task: 'hello' } });
+  let run = await service.startProject(project.id, { workflowId: 'A', inputs: { task: 'hello' } });
   await service.idle();
   let view = service.snapshot(run.runId);
   assert.equal(view.status, 'completed', view.reason);
@@ -395,7 +397,7 @@ test('call 节点：A 调 B 输出映射、旧版本拒绝并检测目标端口�
     value: { name: 'B流程二', graph: renamedOutputGraph('B2:{{task}}', 'result') },
     expectedVersion: 1,
   });
-  assert.throws(() => service.startProject(project.id, { workflowId: 'A', inputs: { task: 'hello' } }), /INVALID_PORT/);
+  await assert.rejects(() => service.startProject(project.id, { workflowId: 'A', inputs: { task: 'hello' } }), /INVALID_PORT/);
   assert.deepEqual(service.snapshot(run.runId).output, { text: 'A:B1:hello' });
 
   const latest = callGraph('B');
@@ -437,7 +439,7 @@ test('call 节点：A 调 B 输出映射、旧版本拒绝并检测目标端口�
       },
     },
   });
-  run = service.startProject(project.id, { workflowId: 'const-call', inputs: {} });
+  run = await service.startProject(project.id, { workflowId: 'const-call', inputs: {} });
   await service.idle();
   assert.deepEqual(service.snapshot(run.runId).output, { result: 'B2:常量' });
 });
@@ -490,7 +492,7 @@ test('递归检测：A↔B、自调用、经工程模块与子图的环在启动
   assert.match(error.message, /^WORKFLOW_RECURSION /);
   assert.match(error.message, /A流程 \(A\) -> B流程 \(B\) -> A流程 \(A\)/);
   const runsBefore = service.projects.runs(project.id).length;
-  assert.throws(
+  await assert.rejects(
     () => service.startProject(project.id, { workflowId: 'A', inputs: { task: 'x' } }),
     /WORKFLOW_RECURSION .*A流程 \(A\) -> B流程 \(B\) -> A流程 \(A\)/,
   );
@@ -656,7 +658,7 @@ test('同一模块调用两次：画布记忆池按模块实例隔离', async (t
     id: 'twice',
     value: { name: '同模块两次', graph: workflow },
   });
-  const run = service.startProject(project.id, {
+  const run = await service.startProject(project.id, {
     workflowId: 'twice',
     inputs: { task: '甲任务' },
   });
@@ -711,7 +713,7 @@ test('call/module 展开后的等待、最终结果与取消状态可追踪', as
     id: 'CALL-ASK',
     value: { name: '调用提问流程', graph: callAsk },
   });
-  const started = service.startProject(project.id, {
+  const started = await service.startProject(project.id, {
     workflowId: 'CALL-ASK',
     inputs: { task: '启动' },
   });
@@ -734,7 +736,7 @@ test('call/module 展开后的等待、最终结果与取消状态可追踪', as
   assert.equal(doneCall.status, 'completed');
   assert.deepEqual(doneCall.output, { answer: '继续' });
 
-  const cancelledRun = service.startProject(project.id, {
+  const cancelledRun = await service.startProject(project.id, {
     workflowId: 'CALL-ASK',
     inputs: { task: '取消测试' },
   });
@@ -777,7 +779,7 @@ test('call/module 展开后的等待、最终结果与取消状态可追踪', as
     id: 'MOD-ASK',
     value: { name: '模块提问流程', graph: moduleAsk },
   });
-  const moduleRun = service.startProject(project.id, {
+  const moduleRun = await service.startProject(project.id, {
     workflowId: 'MOD-ASK',
     inputs: { task: '模块启动' },
   });

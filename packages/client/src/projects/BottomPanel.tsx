@@ -201,6 +201,7 @@ function PanelContent({
 
   const delivery = run ? deliveryOf(run) : undefined;
   const issues = issuesFor(project, run, nodes);
+  const [retryError, setRetryError] = useState('');
 
   function issueAction(issue: BottomIssue) {
     if (issue.action === 'settings') {
@@ -351,6 +352,20 @@ function PanelContent({
         {tab === 'issues' && (
           <>
             {validation && <p className="proj-alert">草稿校验 · {validation}</p>}
+            {!snapshot && run?.status === 'paused' && run.reason === 'GIT_BASE_UNAVAILABLE' && (
+              <div>
+                <button className="proj-btn" type="button" onClick={async () => {
+                  setRetryError('');
+                  try {
+                    await projects.retryRecovery(projectId);
+                    onRefreshRun?.();
+                  } catch (error) {
+                    setRetryError((error as Error).message);
+                  }
+                }}>重新核对工程 Git</button>
+                {retryError && <p role="alert">{retryError}</p>}
+              </div>
+            )}
             {run && (
               <div className="studio-bottom-title">
                 <span>
@@ -432,7 +447,6 @@ function PanelContent({
                     snapshot={snapshot}
                     deliveryRevision={deliveryRevision}
                     refresh={() => onRefreshRun?.()}
-                    onOpenRun={(id) => onFocusRun?.(id, { tab: 'run' })}
                     inspect={(evidence) => onInspectEvidence?.(evidence)}
                   />
                 ) : (

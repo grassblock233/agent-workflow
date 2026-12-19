@@ -53,7 +53,7 @@
 | [后端设计](backend/backend-design.md) | 参考 | 进程、存储、持久化与执行目录 |
 | [角色来源](backend/agent-prompt-sources.md) | 参考 | 实例所有权、系统消息与任务输入 |
 | [模型配置](backend/deepseek-api.md) | 参考 | 模型协议与连接 |
-| [架构与包分工](development/architecture.md) | 参考 | 跨包调用、节点选择、模板交接与源码依赖 |
+| [架构与包分工](development/architecture.md) | 参考 | 跨包调用、节点选择、工作流调用与源码依赖 |
 | [工程接入与接口边界](development/integration.md) | 技术参考 | 源码归属、接口语义、终端与 Git 清单职责、文档归属 |
 | [工作台验收场景](development/acceptance.md) | 契约参考 | 前后端、并发、异常、安全和回归场景 |
 | [测试策略](development/testing.md) | 参考 | 测试分层、命令、入口与覆盖边界 |
@@ -121,7 +121,7 @@ flowchart TD
     class DB,Git,Files,C state
 ```
 
-编排 Agent 和编码 Agent 共用同一套 Agent 循环，各自持有独立上下文。执行子图和 `task.md` 都来自正式任务计划，编辑导出的文件不会改变调度。详见[模板交接](development/architecture.md#3-两套内置工作流如何交接)。
+编排 Agent 和编码 Agent 共用同一套 Agent 循环，各自持有独立上下文。执行子图和 `task.md` 都来自正式任务计划，编辑导出的文件不会改变调度。详见[工作流调用](development/architecture.md#3-工作流之间的调用)。
 
 ## 5. 按问题查阅
 
@@ -137,7 +137,7 @@ flowchart TD
 | 模块分类、子图导航与真实执行图 | [模块与执行子图](backend/modules.md) |
 | 启动、系统暂停恢复、快照、归档与历史 | [运行生命周期与快照](backend/runs.md) |
 | 请求字段、错误码与事件语义 | [本地服务接口参考](backend/api.md) · [浏览器重连与状态合并](reference/browser-sync.md) |
-| 跨包调用、节点选择、模板交接与源码依赖 | [架构与包分工](development/architecture.md) · [工程接入与接口边界](development/integration.md) |
+| 跨包调用、节点选择、工作流调用与源码依赖 | [架构与包分工](development/architecture.md) · [工程接入与接口边界](development/integration.md) |
 | 单个包的公开用法、参数、限制和示例 | 从[包索引](../packages/README.md)进入各包 README 和专题 |
 | 可重复的跨模块验收条件 | [工作台验收场景](development/acceptance.md) · [测试策略](development/testing.md) |
 | 实测环境、结果和覆盖缺口 | [测试记录](../tests/README.md) |

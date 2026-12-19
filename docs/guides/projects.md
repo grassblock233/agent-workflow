@@ -14,7 +14,7 @@
 
 | 路径 | 内容 |
 | --- | --- |
-| `.weave/project.json` | 工程标识、名称、时间、模板来源、默认模型和交接表 |
+| `.weave/project.json` | 工程标识、名称、时间、模板来源、默认模型 |
 | `.weave/workflows/<id>.json` | 当前工作流的名称、图与布局 |
 | `.weave/agents/<id>.json` | 当前 Agent 定义，包含技能与 MCP 绑定 |
 | `.weave/skills/` | 工程受管技能；每个技能是 `<name>/SKILL.md` 目录或平铺 `<name>.md`，随工程复制 |
@@ -64,7 +64,7 @@
 | Agent 动态执行 | `agent-execution` | 超级 Agent（成员管理）、图编辑 Agent、只读审查者；需要模型与凭据 |
 | 软件开发 | `requirement-analysis`、`task-execution` | 在上述角色上增加任务编排器、执行者、独立审查者、汇总者；需要模型、凭据与 Git 基线 |
 
-软件开发模板在需求分析完成后把设计规格交给任务执行工作流。任务执行流程需要本机 Git 仓库；新建阶段不检查 Git，运行前按[执行与交付](run-and-deliver.md#3-从需求交接到执行)核对基线。
+新建工程可以使用空目录，启动任一工作流前按[工程 Git 待处理](workspace.md#4-工程-git-待处理)核对仓库与首次提交。
 
 Agent 节点库另提供内置的只读审查者与代码编写者示例。它们声明了外部输入、命名输出和工具范围，可复制到工程后修改提示词、工具组与端口。
 

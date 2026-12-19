@@ -6,7 +6,7 @@ import { environment, taskData, reply } from '../fixtures/business';
 import { order, toGraph, checkPlan, type TaskPlan } from '@weave/workflow-modules/task-planning';
 import { importDesign } from '@weave/workflow-modules/shared';
 import type { Service } from '@weave/core';
-function start(s: Service, workspaceId: string) {
+async function start(s: Service, workspaceId: string) {
   const workflowId = s.library.publish('workflows', {
     name: '独立编排',
     graph: {
@@ -22,7 +22,7 @@ function start(s: Service, workspaceId: string) {
     },
   }).id;
   const design = s.documents.import(workspaceId, '标题', '去空格', ['拒绝空白']);
-  return s.start({ workflowId, workspaceId, inputs: { design } }).id;
+  return (await s.start({ workflowId, workspaceId, inputs: { design } })).id;
 }
 test('草稿循环可局部修复，发布后封闭，按稳定拓扑生成三步任务和依赖端口', async (t) => {
   const { s, workspaceId, requests } = environment(t, [
@@ -40,7 +40,7 @@ test('草稿循环可局部修复，发布后封闭，按稳定拓扑生成三�
     ),
     answer('完成'),
   ]);
-  const id = start(s, workspaceId);
+  const id = await start(s, workspaceId);
   await s.idle();
   const view = s.snapshot(id);
   assert.equal(view.status, 'completed', view.reason);
@@ -115,7 +115,7 @@ test('模型只声称完成不产生正式计划，授权之外的角色不能�
     ),
     answer('完成'),
   ]);
-  const id = start(s, workspaceId);
+  const id = await start(s, workspaceId);
   await s.idle();
   const view = s.snapshot(id);
   assert.equal(view.status, 'failed');
@@ -148,7 +148,7 @@ test('编排器遇到业务决定先询问用户，回答前不能发布计划�
     answer('', call('finalize_plan')),
     answer('完成'),
   ]);
-  const id = start(s, workspaceId);
+  const id = await start(s, workspaceId);
   await s.idle();
   const waiting = s.snapshot(id);
   assert.equal(waiting.status, 'waiting');

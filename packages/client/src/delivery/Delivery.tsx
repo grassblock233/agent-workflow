@@ -45,7 +45,6 @@ export function Delivery({
   refresh,
   inspect,
   revision,
-  openRun,
 }: {
   revision: number;
   inspect: (ref: string) => void;
@@ -55,7 +54,6 @@ export function Delivery({
   /** 只读快照：隐藏应用、重试、覆盖与受审文件控件。 */
   readOnly?: boolean;
   refresh: () => void;
-  openRun?: (runId: string) => void;
 }) {
   const [busy, wait] = useState(false),
     [error, problem] = useState('');
@@ -144,12 +142,6 @@ export function Delivery({
             ))}
         </article>
       ))}
-      {v.handoff?.runId && openRun && (
-        <button type="button" className="notice" onClick={() => openRun(v.handoff!.runId!)}>
-          打开自动交接的执行任务
-        </button>
-      )}
-      {v.handoff?.error && <p role="alert">自动交接失败 · {v.handoff.error}</p>}
       {v.output?.text != null && <MarkdownText text={String(v.output.text)} />}
       {!v.output && <p>{v.reason ?? '尚未产生正式交付，已发布的文件可单独核对。'}</p>}
       {v.output && (

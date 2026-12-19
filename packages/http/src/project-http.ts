@@ -324,19 +324,11 @@ export function projectRoutes(api: Router, service: Service) {
             id: String(item?.id ?? ''),
           }))
         : [];
-      const preflight = await service.preflightRunCapabilities(
-        String(req.params.id),
-        body.workflowId,
-        skillSelections,
-      );
-      if (!preflight.valid) {
-        const first = preflight.issues[0]!;
-        throw Error(first.code + ' ' + first.message);
-      }
+      if ('handoff' in body) throw Error('INVALID_HANDOFF');
       if (body.version !== undefined) throw Error('INVALID_VERSION');
       send(
         res,
-        service.startProject(String(req.params.id), {
+        await service.startProject(String(req.params.id), {
           workflowId: body.workflowId,
           inputs,
           title: typeof body.title === 'string' ? body.title : undefined,

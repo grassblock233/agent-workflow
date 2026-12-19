@@ -111,7 +111,7 @@ test('parseManifest：补全缺省字段、默认时间并拒绝非法清单', (
   assert.equal(minimal.format, PROJECT_FORMAT);
   assert.equal(minimal.id, 'p1');
   assert.equal(minimal.name, '演示工程');
-  assert.deepEqual(minimal.handoffs, []);
+  assert.equal('handoffs' in minimal, false);
   assert.equal(minimal.defaultModelId, undefined);
   assert.equal(minimal.template, undefined);
   assert.equal(minimal.source, undefined);
@@ -127,13 +127,6 @@ test('parseManifest：补全缺省字段、默认时间并拒绝非法清单', (
     createdAt: '2026-01-02T03:04:05.000Z',
     defaultModelId: 'model-1',
     template: { id: 'blank', name: '空白', version: 2 },
-    handoffs: [
-      { from: 'a', output: 'done', to: 'b', input: 'in' },
-      { from: 'a', output: 'done', to: 'b' },
-      null,
-      'bad',
-      { from: 'a', output: 1, to: 'b', input: 'in' },
-    ],
     source: '/some/path',
     extra: 'ignored',
   });
@@ -142,7 +135,7 @@ test('parseManifest：补全缺省字段、默认时间并拒绝非法清单', (
   assert.equal(full.updatedAt, '2026-01-02T03:04:05.000Z');
   assert.equal(full.defaultModelId, 'model-1');
   assert.deepEqual(full.template, { id: 'blank', name: '空白' });
-  assert.deepEqual(full.handoffs, [{ from: 'a', output: 'done', to: 'b', input: 'in' }]);
+  assert.equal('handoffs' in full, false);
   assert.equal(full.source, '/some/path');
 
   const explicitUpdated = parseManifest({
@@ -161,11 +154,10 @@ test('parseManifest：补全缺省字段、默认时间并拒绝非法清单', (
     name: '过滤',
     defaultModelId: '',
     template: { id: 'blank', version: 1 },
-    handoffs: 'not-array',
     source: 7,
   });
   assert.ok(filtered);
-  assert.deepEqual(filtered.handoffs, []);
+  assert.equal('handoffs' in filtered, false);
   assert.equal(filtered.defaultModelId, undefined);
   assert.equal(filtered.template, undefined);
   assert.equal(filtered.source, undefined);
@@ -610,7 +602,6 @@ test('清单读写、目录核验与写入错误映射', (t) => {
     name: '工程',
     createdAt: '2026-01-01T00:00:00.000Z',
     updatedAt: '2026-01-02T00:00:00.000Z',
-    handoffs: [],
   };
   assert.equal(tryManifestAt(project), undefined);
   assert.equal(readManifestFrom(weaveDir(project)), undefined);

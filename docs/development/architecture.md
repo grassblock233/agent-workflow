@@ -69,9 +69,9 @@ flowchart TD
 
 [图引擎](../../packages/workflow/README.md)还提供开始、结束和条件节点。工作流定义只使用注册的节点类型。角色、模型和工具在启动时绑定，运行中的权限仍由宿主核对。编辑资源不改写运行快照。取消作用于整次运行；系统暂停由运行服务在条件恢复后重新核验并继续，等待用户只阻塞相关调用。
 
-## 3. 两套内置工作流如何交接
+## 3. 工作流之间的调用
 
-[需求分析](../../templates/workflows/requirement-analysis/workflow.json)把讨论、独立审查和退回修订封装在模块内。原主持人保留上下文，审查组每轮独立。设计 Agent 根据获准需求编写设计规格。使用软件开发模板时，[自动交接](../../packages/core/README.md#自动交接与公开快照)把正式设计版本交给[任务编排与执行](../../templates/workflows/task-execution/workflow.json)，来源和目标各有自己的运行记录。
+[需求分析](../../templates/workflows/requirement-analysis/workflow.json)把讨论、独立审查和退回修订封装在模块内。原主持人保留上下文，审查组每轮独立。设计 Agent 根据获准需求编写设计规格。需要在同一次执行中使用另一张图时，通过 `call` 引用工程工作流。根运行结束后不会创建其他运行。
 
 编排器和编码 Agent 各自绑定系统提示词、模型、工具和独立上下文。下图以一个编码任务为例。
 

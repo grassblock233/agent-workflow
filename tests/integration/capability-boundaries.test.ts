@@ -1,3 +1,4 @@
+import { emptyRepository } from '../fixtures/git';
 import test, { type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -237,7 +238,7 @@ test('角色保存拒绝非内置工具，内联 optionalTools 不会向模型�
     ],
   } as any;
   const workflowId = s.library.publish('workflows', { name: '内联能力边界', graph }, 'inline-boundary').id;
-  const runId = s.start({ workspaceId, workflowId, inputs: { task: '你好' } }).id;
+  const runId = (await s.start({ workspaceId, workflowId, inputs: { task: '你好' } })).id;
   await s.idle();
   const view = s.snapshot(runId);
   assert.equal(view.status, 'completed', view.reason);
@@ -329,7 +330,7 @@ test('动态成员能力上限：越权必需技能/MCP 拒绝，可选剔除，
     { name: '成员能力上限流程', graph: workflow('manager-role') },
     'member-capability-boundary',
   ).id;
-  const runId = s.start({ workspaceId, workflowId, inputs: { task: '创建成员' } }).id;
+  const runId = (await s.start({ workspaceId, workflowId, inputs: { task: '创建成员' } })).id;
   await s.idle();
   const view = s.snapshot(runId);
   assert.equal(view.status, 'completed', view.reason);
@@ -390,7 +391,7 @@ test('提交 submit_task_result/submit_review/report_blocker 后再调用 MCP �
     { name: '提交边界流程', graph: moduleWorkflow('mcp-committer', 'capability-commit-boundary') },
     'commit-boundary-flow',
   ).id;
-  const runId = s.start({ workspaceId, workflowId, inputs: { task: '检查提交边界' } }).id;
+  const runId = (await s.start({ workspaceId, workflowId, inputs: { task: '检查提交边界' } })).id;
   await s.idle();
   const view = s.snapshot(runId);
   assert.equal(view.status, 'completed', view.reason);
@@ -449,18 +450,18 @@ test('只读工作区默认拒绝 MCP，匹配目标的例外授权后可调用�
     { name: '只读必需流程', graph: workflow('readonly-required') },
     'readonly-required-flow',
   ).id;
-  const start = (workflowId: string) => {
-    const runId = s.start({ workspaceId, workflowId, inputs: { task: '只读检查' } }).id;
+  const start = async (workflowId: string) => {
+    const runId = (await s.start({ workspaceId, workflowId, inputs: { task: '只读检查' } })).id;
     return { runId };
   };
   // 可选绑定在只读工作区无例外时运行继续，但不暴露任何 MCP 工具。
-  const optionalRun = start(optionalFlow).runId;
+  const optionalRun = (await start(optionalFlow)).runId;
   await s.idle();
   assert.equal(s.snapshot(optionalRun).status, 'completed', s.snapshot(optionalRun).reason);
   assert.ok(!toolNames(requests[0]).some((name) => name.startsWith('mcp__')));
   assert.deepEqual(counterLines(mcp.counter), []);
   // 必需绑定默认在预检阶段被拒绝。
-  const blockedRun = start(requiredFlow).runId;
+  const blockedRun = (await start(requiredFlow)).runId;
   await s.idle();
   assert.equal(s.snapshot(blockedRun).status, 'failed');
   assert.match(s.snapshot(blockedRun).reason ?? '', /MCP_FORBIDDEN/);
@@ -468,7 +469,7 @@ test('只读工作区默认拒绝 MCP，匹配目标的例外授权后可调用�
   updateWorkspace(s, workspaceId, {
     readOnlyMcpExceptions: [{ serverId: 'mock', targetDigest: 'wrong-digest' }],
   });
-  const wrongExceptionRun = start(requiredFlow).runId;
+  const wrongExceptionRun = (await start(requiredFlow)).runId;
   await s.idle();
   assert.equal(s.snapshot(wrongExceptionRun).status, 'failed');
   assert.match(s.snapshot(wrongExceptionRun).reason ?? '', /MCP_FORBIDDEN/);
@@ -476,14 +477,14 @@ test('只读工作区默认拒绝 MCP，匹配目标的例外授权后可调用�
   updateWorkspace(s, workspaceId, {
     readOnlyMcpExceptions: [{ serverId: 'mock', targetDigest: mcp.fingerprint }],
   });
-  const allowedRun = start(requiredFlow).runId;
+  const allowedRun = (await start(requiredFlow)).runId;
   await s.idle();
   assert.equal(s.snapshot(allowedRun).status, 'completed', s.snapshot(allowedRun).reason);
   assert.deepEqual(counterLines(mcp.counter), ['echo']);
   assert.equal(entryById(s, allowedRun, 'ro-echo').result?.status, 'success');
   // 撤权后拒绝。
   updateWorkspace(s, workspaceId, { mcpGrants: { mock: { echo: 'deny' } } });
-  const revokedRun = start(requiredFlow).runId;
+  const revokedRun = (await start(requiredFlow)).runId;
   await s.idle();
   assert.equal(s.snapshot(revokedRun).status, 'failed');
   assert.match(s.snapshot(revokedRun).reason ?? '', /MCP_FORBIDDEN/);
@@ -492,7 +493,7 @@ test('只读工作区默认拒绝 MCP，匹配目标的例外授权后可调用�
   updateWorkspace(s, workspaceId, { mcpGrants: { mock: { echo: 'allow' } } });
   const current = s.capabilities.mcpConfig(mcp.connectionId)!;
   await s.capabilities.disableMcp(mcp.connectionId, current.version);
-  const disabledRun = start(requiredFlow).runId;
+  const disabledRun = (await start(requiredFlow)).runId;
   await s.idle();
   assert.equal(s.snapshot(disabledRun).status, 'failed');
   assert.match(s.snapshot(disabledRun).reason ?? '', /MCP_DISABLED/);
@@ -524,7 +525,7 @@ test('MCP 停用后重新启用，同一实例连续调用会重新建立 lease'
     { name: '重新连接流程', graph: workflow('reconnect-role') },
     'reconnect-flow',
   ).id;
-  const runId = s.start({ workspaceId, workflowId, inputs: { task: '重新连接' } }).id;
+  const runId = (await s.start({ workspaceId, workflowId, inputs: { task: '重新连接' } })).id;
   await s.idle();
   const waiting = s.snapshot(runId);
   assert.equal(waiting.status, 'waiting');
@@ -569,7 +570,7 @@ test('修改 MCP 目标指纹后，进行中的调用被拒绝且新运行报 TA
     { name: '目标变更流程', graph: workflow('target-role') },
     'target-flow',
   ).id;
-  const runId = s.start({ workspaceId, workflowId, inputs: { task: '目标变更' } }).id;
+  const runId = (await s.start({ workspaceId, workflowId, inputs: { task: '目标变更' } })).id;
   await s.idle();
   const waiting = s.snapshot(runId);
   assert.equal(waiting.status, 'waiting');
@@ -591,7 +592,7 @@ test('修改 MCP 目标指纹后，进行中的调用被拒绝且新运行报 TA
   const after = entryById(s, runId, 'target-after');
   assert.equal(after.result?.status, 'error');
   assert.deepEqual(counterLines(mcp.counter), ['echo']);
-  const nextRun = s.start({ workspaceId, workflowId, inputs: { task: '新的运行' } }).id;
+  const nextRun = (await s.start({ workspaceId, workflowId, inputs: { task: '新的运行' } })).id;
   await s.idle();
   const failed = s.snapshot(nextRun);
   assert.equal(failed.status, 'failed');
@@ -628,7 +629,7 @@ test('审批等待期间轮换凭据后，旧审批不发送调用，新请求�
     { name: '凭据轮换流程', graph: workflow('credential-role') },
     'credential-flow',
   ).id;
-  const runId = s.start({ workspaceId, workflowId, inputs: { task: '轮换凭据' } }).id;
+  const runId = (await s.start({ workspaceId, workflowId, inputs: { task: '轮换凭据' } })).id;
   await s.idle();
   const waiting = s.snapshot(runId);
   assert.equal(waiting.status, 'waiting');
@@ -695,7 +696,7 @@ test('运行开始后修改技能正文，尚未创建的节点实例应使用�
     { name: '快照固定流程', graph: sequentialWorkflow('snap-viewer') },
     'snapshot-flow',
   ).id;
-  const runId = s.start({ workspaceId, workflowId, inputs: { task: '检查快照' } }).id;
+  const runId = (await s.start({ workspaceId, workflowId, inputs: { task: '检查快照' } })).id;
   await s.idle();
   const waiting = s.snapshot(runId);
   assert.equal(waiting.status, 'waiting');
@@ -750,7 +751,7 @@ test('运行开始后放宽 MCP 授权，尚未创建的节点实例仍受运行
     { name: '授权上限流程', graph: sequentialWorkflow('relax-role') },
     'relax-flow',
   ).id;
-  const runId = s.start({ workspaceId, workflowId, inputs: { task: '检查授权上限' } }).id;
+  const runId = (await s.start({ workspaceId, workflowId, inputs: { task: '检查授权上限' } })).id;
   await s.idle();
   const waiting = s.snapshot(runId);
   assert.equal(waiting.status, 'waiting');
@@ -803,7 +804,7 @@ test('已创建实例复用不继承其他实例的已加载技能集合', async
     { name: '实例复用流程', graph: moduleWorkflow('viewer', 'capability-reuse') },
     'reuse-flow',
   ).id;
-  const runId = s.start({ workspaceId, workflowId, inputs: { task: '检查实例隔离' } }).id;
+  const runId = (await s.start({ workspaceId, workflowId, inputs: { task: '检查实例隔离' } })).id;
   await s.idle();
   const view = s.snapshot(runId);
   assert.equal(view.status, 'completed', view.reason);
@@ -900,6 +901,7 @@ test('技能删除在无引用时成功，被角色、工作流或活动运行�
     true,
   );
   const project = s.projects.create({ name: '技能引用工程', path: projectDir });
+  emptyRepository(project.path);
   const held = await s.capabilities.createSkill(project.id, {
     source: 'project',
     id: 'held',
@@ -977,7 +979,7 @@ test('技能删除在无引用时成功，被角色、工作流或活动运行�
   response = await remove();
   assert.equal(response.status, 409);
   assert.equal((await response.json()).code, 'RESOURCE_REFERENCED');
-  const started = s.startProject(project.id, { workflowId: 'hold-flow', inputs: { task: '等待' } });
+  const started = await s.startProject(project.id, { workflowId: 'hold-flow', inputs: { task: '等待' } });
   await s.idle();
   assert.equal(s.snapshot(started.runId).status, 'waiting');
   references = await s.skillReferences(project.id, 'project', 'held');
@@ -1011,6 +1013,7 @@ test('禁用必需技能暂停活动运行，恢复后新运行失败而旧运�
   const projectDir = join(root, 'skill-disable');
   mkdirSync(projectDir);
   const project = s.projects.create({ name: '技能禁用工程', path: projectDir });
+  emptyRepository(project.path);
   const skillDir = join(projectDir, '.agents', 'skills', 'live');
   mkdirSync(join(skillDir, 'references'), { recursive: true });
   writeFileSync(
@@ -1031,7 +1034,7 @@ test('禁用必需技能暂停活动运行，恢复后新运行失败而旧运�
     id: 'live-flow',
     value: { name: '禁用流程', graph: workflow('live-viewer') },
   });
-  const started = s.startProject(project.id, { workflowId: 'live-flow', inputs: { task: '查看' } });
+  const started = await s.startProject(project.id, { workflowId: 'live-flow', inputs: { task: '查看' } });
   await s.idle();
   let view = s.snapshot(started.runId);
   assert.equal(view.status, 'waiting');
@@ -1067,7 +1070,7 @@ test('禁用必需技能暂停活动运行，恢复后新运行失败而旧运�
   assert.equal(preflight.valid, false);
   assert.ok(preflight.issues.some((issue) => issue.code === 'SKILL_DISABLED'));
   // 同一工作流仍有未结束根运行：重复启动返回已有运行，不创建失败的新运行。
-  const duplicate = s.startProject(project.id, {
+  const duplicate = await s.startProject(project.id, {
     workflowId: 'live-flow',
     inputs: { task: '禁用后新运行' },
   });
@@ -1155,7 +1158,7 @@ test('加载超大 MCP Schema 超出模型预算返回 TOOL_BUDGET_EXCEEDED 且�
     { name: '预算检查流程', graph: workflow('budget-role') },
     'budget-flow',
   ).id;
-  const runId = s.start({ workspaceId, workflowId, inputs: { task: '加载超大工具' } }).id;
+  const runId = (await s.start({ workspaceId, workflowId, inputs: { task: '加载超大工具' } })).id;
   await s.idle();
   const view = s.snapshot(runId);
   assert.equal(view.status, 'completed', view.reason);
@@ -1193,6 +1196,7 @@ test('必需技能禁用时暂停尚未创建实例的等待运行', async (t) =
   const dir = mkdtempSync(join(tmpdir(), 'weave-capability-wait-'));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const project = s.projects.create({ name: '等待后能力工程', path: dir });
+  emptyRepository(project.path);
   const skillDir = join(dir, '.agents', 'skills', 'later-skill');
   mkdirSync(skillDir, { recursive: true });
   writeFileSync(
@@ -1229,7 +1233,7 @@ test('必需技能禁用时暂停尚未创建实例的等待运行', async (t) =
       },
     },
   });
-  const run = s.startProject(project.id, { workflowId: 'later-flow', inputs: {} });
+  const run = await s.startProject(project.id, { workflowId: 'later-flow', inputs: {} });
   await s.idle();
   let view = s.snapshot(run.runId);
   assert.equal(view.status, 'waiting');

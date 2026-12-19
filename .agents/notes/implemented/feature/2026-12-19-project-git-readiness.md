@@ -23,3 +23,5 @@ Status: implemented
 ## Consequences
 
 同一工程切换工作流不会增加待办。现场变更后用户必须重新检查并确认。未忽略的元数据会增加清单长度，仓库忽略策略由用户维护。[工作台验收](../../../../tests/e2e/studio.mjs)覆盖分步确认，[仓库集成](../../../../tests/integration/workspace.test.ts)覆盖目录替换、空提交和元数据可见性。
+
+根运行的启动条件和隐式交接规则以[根运行启动检查](../architecture/2026-12-19-root-run-admission.md)为准。

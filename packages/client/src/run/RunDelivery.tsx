@@ -96,7 +96,6 @@ export default function RunDelivery({
   snapshot = false,
   deliveryRevision,
   refresh,
-  onOpenRun,
   inspect,
 }: {
   runId: string;
@@ -108,7 +107,6 @@ export default function RunDelivery({
   snapshot?: boolean;
   deliveryRevision: number;
   refresh: () => void;
-  onOpenRun?: (runId: string) => void;
   inspect: (evidence: string) => void;
 }) {
   const results = runResultOutputs(view.graph);
@@ -154,7 +152,6 @@ export default function RunDelivery({
             refresh={refresh}
             inspect={inspect}
             revision={deliveryRevision}
-            openRun={onOpenRun}
           />
         )}
         {!!view.cleanup?.length && (

@@ -51,7 +51,6 @@ const project = (overrides: Partial<ProjectInfo> = {}): ProjectInfo => ({
   path: '/tmp/example',
   createdAt: '2026-12-17T00:00:00.000Z',
   updatedAt: '2026-12-17T00:00:00.000Z',
-  handoffs: [],
   workflows: [],
   agents: [],
   modules: [],
@@ -305,6 +304,13 @@ test('新工程 API 使用约定路径，并保留错误码与幂等键', async 
         return true;
       },
     );
+    let attempts = 0;
+    globalThis.fetch = async () => {
+      attempts++;
+      throw Error('connection lost');
+    };
+    await assert.rejects(projects.startRun('p1', { workflowId: 'w1', inputs: {} }), /核对运行历史/);
+    assert.equal(attempts, 1);
   } finally {
     globalThis.fetch = originalFetch;
     if (originalStorage === undefined) delete (globalThis as { sessionStorage?: Storage }).sessionStorage;

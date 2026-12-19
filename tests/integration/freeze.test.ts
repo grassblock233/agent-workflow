@@ -34,7 +34,7 @@ test('冻结新外部写请求后，已开始运行仍可提交内部检查点�
   ]);
   t.after(() => s.close().catch(() => undefined));
   const flow = s.library.publish('workflows', { name: '冻结验证', graph });
-  const run = s.start({ workspaceId, workflowId: flow.id, inputs: { task: '冻结中继续' } });
+  const run = await s.start({ workspaceId, workflowId: flow.id, inputs: { task: '冻结中继续' } });
   await started;
   assert.equal(s.snapshot(run.runId).status, 'running');
 

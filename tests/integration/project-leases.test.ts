@@ -1,3 +1,4 @@
+import { emptyRepository } from '../fixtures/git';
 import test, { type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import {
@@ -298,6 +299,7 @@ test('运行持有引用时关闭页面不释放工程，最后一个引用结�
   const server = await serve(service);
   const projectDir = dir('run-lease');
   const info = await project(server, projectDir, 'page-a');
+  emptyRepository(info.path);
   const runId = await startWaitRun(server, info.id, 'wait');
   await service.idle();
   assert.equal(service.snapshot(runId).status, 'waiting');
@@ -399,6 +401,8 @@ test('恢复早于窗口：占用工程进入待处理，不自动调度或写�
   const otherDir = dir('recover-other');
   const busyProject = await project(serverA, busyDir);
   const otherProject = await project(serverA, otherDir);
+  emptyRepository(busyDir);
+  emptyRepository(otherProject.path);
   const busyRun = await startWaitRun(serverA, busyProject.id, 'wait');
   const otherRun = await startWaitRun(serverA, otherProject.id, 'wait');
   await serviceA.idle();

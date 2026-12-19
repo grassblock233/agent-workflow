@@ -1,3 +1,4 @@
+import { emptyRepository } from '../fixtures/git';
 import test, { type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import {
@@ -99,7 +100,7 @@ function simpleModuleGraph(): Graph {
   };
 }
 async function runText(service: Service, projectId: string, workflowId: string, name: string) {
-  const started = service.startProject(projectId, { workflowId, inputs: { name } });
+  const started = await service.startProject(projectId, { workflowId, inputs: { name } });
   await service.idle();
   return service.snapshot(started.runId);
 }
@@ -145,6 +146,8 @@ test('两个模板工程保存专属资源并重开：角色、工作流、模�
   });
   assert.equal(firstA.id, 'flow-a');
   assert.equal(firstB.id, 'flow-b');
+  emptyRepository(blank.path);
+  emptyRepository(required.path);
   const viewA = await runText(service, blank.id, 'flow-a', '甲');
   const viewB = await runText(service, required.id, 'flow-b', '乙');
   assert.equal(viewA.status, 'completed', viewA.reason);
@@ -216,7 +219,7 @@ test('两个模板工程保存专属资源并重开：角色、工作流、模�
   assert.deepEqual(snapshotTemplates(), templatesBefore);
 });
 
-test('无模型环境纯文本流程运行、迁移目录后重开再次运行，历史保留且不需要 Git', async (t) => {
+test('无模型环境纯文本流程运行、迁移目录后重开再次运行，历史保留且新目录单独检查 Git', async (t) => {
   const h = harness(t);
   const { service } = h;
   const source = h.dir('text-project');
@@ -228,6 +231,8 @@ test('无模型环境纯文本流程运行、迁移目录后重开再次运行�
   });
   writeFileSync(join(project.path, 'keep.txt'), '保留');
   assert.equal(existsSync(join(project.path, '.git')), false);
+  await assert.rejects(runText(service, project.id, 'greet', '世界'), /GIT_NOT_INITIALIZED/);
+  emptyRepository(project.path);
   const first = await runText(service, project.id, 'greet', '世界');
   assert.equal(first.status, 'completed', first.reason);
   assert.equal(first.output!.text, '你好，世界');
@@ -272,6 +277,8 @@ test('无模型环境纯文本流程运行、迁移目录后重开再次运行�
   assert.equal(next.projects.info(project.id).path, realpathSync(moved));
   assert.equal(next.library.current('workspaces', project.id).value.path, realpathSync(moved));
   assert.equal(next.snapshot(first.id).output!.text, '你好，世界');
+  await assert.rejects(runText(next, project.id, 'greet', '迁移后'), /GIT_NOT_INITIALIZED/);
+  emptyRepository(moved);
   const second = await runText(next, project.id, 'greet', '迁移后');
   assert.equal(second.status, 'completed', second.reason);
   assert.equal(second.output!.text, '你好，迁移后');
@@ -279,7 +286,7 @@ test('无模型环境纯文本流程运行、迁移目录后重开再次运行�
     next.projects.runs(project.id).map((entry) => entry.id),
     [second.id, first.id],
   );
-  assert.equal(existsSync(join(moved, '.git')), false);
+  assert.equal(existsSync(join(moved, '.git')), true);
   assert.equal(readFileSync(join(project.path, 'keep.txt'), 'utf8'), '保留');
   assert.equal(existsSync(join(moved, 'keep.txt')), false);
 });
@@ -410,7 +417,8 @@ test('项目级 question 等待后重启 Service，待办仍在，回答只消�
     id: 'ask-flow',
     value: { name: '等待流程', graph },
   });
-  const started = service.startProject(project.id, { workflowId: 'ask-flow', inputs: {} });
+  emptyRepository(project.path);
+  const started = await service.startProject(project.id, { workflowId: 'ask-flow', inputs: {} });
   await service.idle();
   const waiting = service.snapshot(started.runId);
   assert.equal(waiting.status, 'waiting', waiting.reason);

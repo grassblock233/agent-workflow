@@ -96,7 +96,7 @@ test('需求退回两次保持主持人，独立审查后只交付获准版本',
     ...review(),
     ...design(),
   ]);
-  const id = s.start(input).id;
+  const id = (await s.start(input)).id;
   await s.idle();
   const view = s.snapshot(id);
   assert.equal(view.status, 'completed', view.reason);
@@ -145,7 +145,7 @@ test('讨论忽略空白发言，重启时恢复原发言调用，末轮只裁�
       ],
     },
   }).id;
-  const id = s.start({ workspaceId, workflowId, inputs: { goal: '标题' } }).id;
+  const id = (await s.start({ workspaceId, workflowId, inputs: { goal: '标题' } })).id;
   await s.idle();
   const v = s.snapshot(id);
   assert.equal(v.status, 'waiting', v.reason);
@@ -181,7 +181,7 @@ test('第三次退回有阻塞问题时不能直接接受，取消不调用设�
     ...candidate(true),
     ...review([issue]),
   ]);
-  const id = s.start(input).id;
+  const id = (await s.start(input)).id;
   await s.idle();
   const q = s.snapshot(id).interactions[0];
   assert.equal(q.kind, 'revision');
@@ -230,7 +230,7 @@ test('同次响应缺少正文或同时提交多章时保留草稿，单章成�
     ...design(),
   ]);
   t.after(() => s.close());
-  const id = s.start(input).id;
+  const id = (await s.start(input)).id;
   await s.idle();
   const result = s.snapshot(id);
   assert.equal(result.status, 'completed', result.reason);
@@ -277,7 +277,7 @@ test('仅有非阻塞问题也不能直接通过，继续修订后重新审查',
   t.after(() => s.close());
   const flow = s.library.current('workflows', input.workflowId).value;
   flow.graph.nodes[1].config.returns = 1;
-  const id = s.start({ ...input, workflowId: s.library.publish('workflows', flow).id }).id;
+  const id = (await s.start({ ...input, workflowId: s.library.publish('workflows', flow).id })).id;
   await s.idle();
   const q = s.snapshot(id).interactions[0];
   assert.equal(q.kind, 'revision');
@@ -308,7 +308,7 @@ test('单名额下依次在点名、发言、回填、退回和修订调用创�
   );
   let current = s;
   t.after(() => current.close());
-  const id = s.start(input).id;
+  const id = (await s.start(input)).id;
   for (const point of ['selection', 'speech', 'settled', 'review', 'revision']) {
     let stop = false;
     const save = current.db.save.bind(current.db);
@@ -419,7 +419,7 @@ test('需求主持人与独立审查都要求先议程、角色不重复，开�
     ...design(),
   ]);
   t.after(() => s.close());
-  const id = s.start(input).id;
+  const id = (await s.start(input)).id;
   await s.idle();
   const v = s.snapshot(id);
   assert.equal(v.status, 'completed', v.reason);
@@ -459,7 +459,7 @@ test('模板角色按模板标识去重', async (t) => {
     name: '严格讨论',
     graph: debateWorkflow({ minSpeakers: 2, participants: ['analyst'], rounds: 4 }),
   }).id;
-  const id = s.start({ workspaceId, workflowId, inputs: { goal: '标题' } }).id;
+  const id = (await s.start({ workspaceId, workflowId, inputs: { goal: '标题' } })).id;
   await s.idle();
   assert.equal(s.snapshot(id).status, 'completed', s.snapshot(id).reason);
   const host = Object.values(s.load(id).agents).find((a) => a.definition.name === '讨论主持人')!;
@@ -489,7 +489,7 @@ test('单人重复发言消耗轮次但不增加人数，最后可用次数只�
     name: '严格讨论',
     graph: debateWorkflow({ minSpeakers: 2, rounds: 3 }),
   }).id;
-  const id = s.start({ workspaceId, workflowId, inputs: { goal: '标题' } }).id;
+  const id = (await s.start({ workspaceId, workflowId, inputs: { goal: '标题' } })).id;
   await s.idle();
   const v = s.snapshot(id);
   assert.equal(v.status, 'completed', v.reason);
@@ -523,7 +523,7 @@ test('只有一名发言角色时，重复发言后也不能总结或结束讨�
     name: '严格讨论',
     graph: debateWorkflow({ minSpeakers: 2, rounds: 3 }),
   }).id;
-  const id = s.start({ workspaceId, workflowId, inputs: { goal: '标题' } }).id;
+  const id = (await s.start({ workspaceId, workflowId, inputs: { goal: '标题' } })).id;
   await s.idle();
   assert.equal(s.snapshot(id).status, 'failed');
   const host = Object.values(s.load(id).agents).find((a) => a.definition.name === '讨论主持人')!;
@@ -580,11 +580,11 @@ test('末轮收敛直接总结，末轮分歧只裁决一次并在重启后沿�
     name: '收敛讨论',
     graph: debateWorkflow({ minSpeakers: 2, rounds: 2 }),
   }).id;
-  const run1 = converging.s.start({
+  const run1 = (await converging.s.start({
     workspaceId: converging.workspaceId,
     workflowId: wf1,
     inputs: { goal: '标题' },
-  }).id;
+  })).id;
   await converging.s.idle();
   const v1 = converging.s.snapshot(run1);
   assert.equal(v1.status, 'completed', v1.reason);
@@ -622,7 +622,7 @@ test('末轮收敛直接总结，末轮分歧只裁决一次并在重启后沿�
     name: '分歧讨论',
     graph: debateWorkflow({ minSpeakers: 2, rounds: 2 }),
   }).id;
-  const id = s.start({ workspaceId, workflowId, inputs: { goal: '标题' } }).id;
+  const id = (await s.start({ workspaceId, workflowId, inputs: { goal: '标题' } })).id;
   await s.idle();
   const pending = s.snapshot(id);
   assert.equal(pending.status, 'waiting');
@@ -691,7 +691,7 @@ test('需求主持人与审查主持人的末轮分歧各只裁决一次，重�
   const flow = s.library.current('workflows', input.workflowId).value;
   flow.graph.nodes.find((n: any) => n.id === 'analysis')!.config.rounds = 2;
   const workflowId = s.library.publish('workflows', flow).id;
-  const id = s.start({ ...input, workflowId }).id;
+  const id = (await s.start({ ...input, workflowId })).id;
   const answers: string[] = [];
   for (const label of ['拒绝保存', '通过']) {
     await current.idle();
@@ -756,7 +756,7 @@ test('需求主持人先澄清再讨论，有缺口时提问并在重启后沿�
   ]);
   let current = s;
   t.after(() => current.close());
-  const id = s.start(input).id;
+  const id = (await s.start(input)).id;
   await current.idle();
   const waiting = current.snapshot(id);
   assert.equal(waiting.status, 'waiting');
@@ -843,7 +843,7 @@ for (const mode of ['issues', 'mismatch', 'version'] as const) {
         }
         return original(w);
       };
-      const id = s.start(input).id;
+      const id = (await s.start(input)).id;
       await s.idle();
       assert.ok(mutated && cut, mode);
       assert.equal(s.snapshot(id).status, 'running');
@@ -910,7 +910,7 @@ test('旧版未批准运行缺少澄清状态时退回修订并继续，不因�
     }
     return original(w);
   };
-  const id = s.start(input).id;
+  const id = (await s.start(input)).id;
   await s.idle();
   assert.ok(mutated && cut);
   assert.equal(s.snapshot(id).status, 'running');
@@ -950,7 +950,7 @@ test('旧版已批准且审查干净的检查点在重启后仍直接交付', as
     }
     return original(w);
   };
-  const id = s.start(input).id;
+  const id = (await s.start(input)).id;
   await s.idle();
   assert.ok(mutated && cut);
   await s.close();
@@ -998,7 +998,7 @@ test('长简报与长需求只向成员交付紧凑索引，成员仍可通过 r
     ...design(),
   ]);
   t.after(() => s.close());
-  const id = s.start({ ...input, inputs: { brief: longBrief } }).id;
+  const id = (await s.start({ ...input, inputs: { brief: longBrief } })).id;
   await s.idle();
   const v = s.snapshot(id);
   assert.equal(v.status, 'completed', v.reason);
@@ -1068,7 +1068,7 @@ test('模块内需求主持人与审查角色不继承角色技能/MCP 绑定', 
   analysis.config.reviewer = 'bound-role';
   flow.graph.nodes.find((node: any) => node.id === 'design')!.config.author = 'bound-role';
   const workflowId = s.library.publish('workflows', flow).id;
-  const id = s.start({ ...input, workflowId }).id;
+  const id = (await s.start({ ...input, workflowId })).id;
   await s.idle();
   assert.equal(s.snapshot(id).status, 'completed', s.snapshot(id).reason);
   assert.ok(requests.length > 0);

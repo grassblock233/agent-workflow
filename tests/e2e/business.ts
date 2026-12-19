@@ -1,3 +1,4 @@
+import { emptyRepository } from '../fixtures/git';
 import { chromium } from 'playwright';
 import { once } from 'node:events';
 import { resolve, join } from 'node:path';
@@ -93,7 +94,7 @@ try {
   const project = s.projects.create({ name: '测试交付', path: dir, templateId: 'software-development' });
   s.projects.ensureWorkspace(project.id);
   const designRef = s.documents.import(project.id, '标题', '去空格', ['全空白拒绝']);
-  const { runId } = s.startProject(project.id, {
+  const { runId } = await s.startProject(project.id, {
     workflowId: 'task-execution',
     inputs: { design: designRef },
   });
@@ -233,6 +234,7 @@ try {
   // 设计模块同样展开真实子帧：校验获准需求 → 设计编写者 → 校验并交付设计。
   const designDir = join(root, '设计工程');
   mkdirSync(designDir);
+  emptyRepository(designDir);
   const designFixture = scripted(...design());
   const ds = new Service({
     templates: resolve('templates'),
@@ -303,7 +305,7 @@ try {
         },
       } as never,
     });
-    const designRun = ds.startProject(designProject.id, {
+    const designRun = await ds.startProject(designProject.id, {
       workflowId: 'design-flow',
       inputs: { requirement: reqRef },
     });

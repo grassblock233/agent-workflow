@@ -109,7 +109,7 @@ test('跨议题只交付当前议题的公开发言与已结束议题结论', as
     name: '跨议题讨论',
     graph: debateWorkflow({ rounds: 12 }),
   }).id;
-  const id = s.start({ workspaceId, workflowId, inputs: { goal: '讨论' } }).id;
+  const id = (await s.start({ workspaceId, workflowId, inputs: { goal: '讨论' } })).id;
   await s.idle();
   assert.equal(s.snapshot(id).status, 'completed', s.snapshot(id).reason);
   const task = taskOf(requests[6]);
@@ -141,7 +141,7 @@ test('同一成员再次发言只补游标后的当前议题公开发言', async
     name: '连续发言',
     graph: debateWorkflow({ rounds: 12 }),
   }).id;
-  const id = s.start({ workspaceId, workflowId, inputs: { goal: '讨论' } }).id;
+  const id = (await s.start({ workspaceId, workflowId, inputs: { goal: '讨论' } })).id;
   await s.idle();
   assert.equal(s.snapshot(id).status, 'completed', s.snapshot(id).reason);
   const task = taskOf(requests[5]);
@@ -198,7 +198,7 @@ test('长 material 只交付紧凑索引，重复点名与跨议题不重复注�
     name: '长材料讨论',
     graph: debateWorkflow({ rounds: 12 }),
   }).id;
-  const id = s.start({ workspaceId, workflowId, inputs: { goal: '讨论', material } }).id;
+  const id = (await s.start({ workspaceId, workflowId, inputs: { goal: '讨论', material } })).id;
   await s.idle();
   assert.equal(s.snapshot(id).status, 'completed', s.snapshot(id).reason);
   const members = memberTasks(requests);
@@ -258,7 +258,7 @@ test('讨论主持人与模板成员均不继承角色技能/MCP 绑定', async 
     name: '绑定讨论',
     graph: debateWorkflow({ host: 'bound-host', participants: ['bound-member'], rounds: 4 }),
   }).id;
-  const id = s.start({ workspaceId, workflowId, inputs: { goal: '讨论' } }).id;
+  const id = (await s.start({ workspaceId, workflowId, inputs: { goal: '讨论' } })).id;
   await s.idle();
   assert.equal(s.snapshot(id).status, 'completed', s.snapshot(id).reason);
   assert.ok(requests.length >= 3);

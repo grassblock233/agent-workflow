@@ -36,7 +36,7 @@ test('群聊预览只标记点名发言的正文，保留调用身份并按行�
       text: (live.get(invocationId)?.text ?? '') + payload.text,
     });
   };
-  const run = s.start(input);
+  const run = await s.start(input);
   await s.idle();
   const view = s.snapshot(run.id);
   assert.equal(view.status, 'completed', view.reason);

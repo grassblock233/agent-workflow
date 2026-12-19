@@ -2,7 +2,6 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import type {
   AgentDefinition,
-  ProjectHandoff,
   ProjectTemplateSummary,
   Workflow,
 } from '@weave/contracts';
@@ -12,7 +11,6 @@ export const TEMPLATE_FORMAT = 'weave.project-template/1';
 
 type RawAgent = { id?: unknown; ref?: unknown; value?: unknown };
 type RawWorkflow = { id?: unknown; ref?: unknown; value?: unknown };
-type RawHandoff = { from?: unknown; output?: unknown; to?: unknown; input?: unknown };
 
 export type ProjectTemplate = {
   id: string;
@@ -20,7 +18,6 @@ export type ProjectTemplate = {
   description: string;
   defaultWorkflow: string;
   prerequisites: string[];
-  handoffs: ProjectHandoff[];
   agents: { id: string; value: AgentDefinition }[];
   workflows: { id: string; value: Workflow }[];
 };
@@ -77,7 +74,6 @@ export class ProjectTemplates {
           prerequisites?: unknown;
           agents?: unknown;
           workflows?: unknown;
-          handoffs?: unknown;
         };
         if (!raw || typeof raw !== 'object' || raw.format !== TEMPLATE_FORMAT) continue;
         const template = this.resolve(raw);
@@ -97,7 +93,6 @@ export class ProjectTemplates {
     prerequisites?: unknown;
     agents?: unknown;
     workflows?: unknown;
-    handoffs?: unknown;
   }): ProjectTemplate | undefined {
     if (typeof raw.id !== 'string') return;
     const id = safeId(raw.id);
@@ -105,23 +100,6 @@ export class ProjectTemplates {
     const description = typeof raw.description === 'string' ? raw.description : '';
     const prerequisites = Array.isArray(raw.prerequisites)
       ? raw.prerequisites.filter((value): value is string => typeof value === 'string')
-      : [];
-    const handoffs: ProjectHandoff[] = Array.isArray(raw.handoffs)
-      ? (raw.handoffs as RawHandoff[]).flatMap((entry) => {
-          if (!entry || typeof entry !== 'object') return [];
-          return ['from', 'output', 'to', 'input'].every(
-            (key) => typeof entry[key as keyof RawHandoff] === 'string',
-          )
-            ? [
-                {
-                  from: entry.from as string,
-                  output: entry.output as string,
-                  to: entry.to as string,
-                  input: entry.input as string,
-                },
-              ]
-            : [];
-        })
       : [];
     const agentIds = new Set<string>();
     const agents: ProjectTemplate['agents'] = [];
@@ -145,7 +123,7 @@ export class ProjectTemplates {
       typeof raw.defaultWorkflow === 'string' && raw.defaultWorkflow
         ? safeId(raw.defaultWorkflow)
         : (workflows[0]?.id ?? '');
-    return { id, name, description, defaultWorkflow, prerequisites, handoffs, agents, workflows };
+    return { id, name, description, defaultWorkflow, prerequisites, agents, workflows };
   }
 
   private agent(entry: RawAgent): { id: string; value: AgentDefinition } | undefined {

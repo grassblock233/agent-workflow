@@ -393,7 +393,6 @@ test('templatesSummary：省略 templates 时读取仓库模板，自定义目�
     description: '自定义模板',
     defaultWorkflow: 'flow',
     prerequisites: ['model'],
-    handoffs: [{ from: 'flow', output: 'result', to: 'next', input: 'task' }],
     agents: [
       {
         id: 'role',
@@ -441,7 +440,7 @@ test('templatesSummary：省略 templates 时读取仓库模板，自定义目�
   assert.equal(alpha.name, '自定义工程');
   assert.equal(alpha.path, realpathSync(projectPath));
   assert.deepEqual(alpha.template, { id: 'alpha', name: 'Alpha 工程' });
-  assert.deepEqual(alpha.handoffs, [{ from: 'flow', output: 'result', to: 'next', input: 'task' }]);
+  assert.equal('handoffs' in alpha, false);
   assert.deepEqual(
     alpha.workflows.map((row) => [row.id, row.version, row.value.name]),
     [['flow', 1, '自定义流程']],
@@ -491,7 +490,7 @@ test('create：复制模板到 .weave、单份资源文件、workspace/最近记
   assert.equal(info.name, '需求工程');
   assert.equal(info.defaultModelId, 'default');
   assert.deepEqual(info.template, { id: 'requirement-analysis', name: '需求分析' });
-  assert.deepEqual(info.handoffs, []);
+  assert.equal('handoffs' in info, false);
   assert.deepEqual(info.workflows.map((row) => row.id), ['requirement-analysis']);
   assert.deepEqual(info.workflows[0].value, templateWorkflow);
   assert.deepEqual(
@@ -519,7 +518,7 @@ test('create：复制模板到 .weave、单份资源文件、workspace/最近记
     id: 'requirement-analysis',
     name: '需求分析',
   });
-  assert.deepEqual(manifest.handoffs, []);
+  assert.equal('handoffs' in manifest, false);
   assert.equal(manifest.createdAt, info.createdAt);
   assert.equal(manifest.updatedAt, info.updatedAt);
   assert.equal(Number.isNaN(Date.parse(manifest.createdAt)), false);
@@ -773,7 +772,6 @@ test('open：真实路径与符号链接、复制件冲突、saveAs、最近记�
     name: '手工工程',
     createdAt: '2026-01-01T00:00:00.000Z',
     updatedAt: '2026-01-02T00:00:00.000Z',
-    handoffs: [],
   });
   const manual = h.projects.open({ path: manualPath });
   assert.equal(manual.id, 'manual-project');
@@ -2810,7 +2808,6 @@ test('运行镜像：writeRun 落盘、readRun/list/runs 合并、数据库优�
     name: '其他工程',
     createdAt: '2026-01-01T00:00:00.000Z',
     updatedAt: '2026-01-01T00:00:00.000Z',
-    handoffs: [],
   });
   h.seedWorkspace('wrong-manifest-ws', wrongManifestDir);
   const logsBeforeWrong = h.calls.log.length;
@@ -2857,7 +2854,6 @@ test('readRunAnywhere：以外部清单、workspace/文件/快照 ID 校验来�
       name: id,
       createdAt: '2026-01-01T00:00:00.000Z',
       updatedAt: '2026-01-01T00:00:00.000Z',
-      handoffs: [],
     });
   const externalRun = (path: string, record: ProjectRunFile, fileName = record.id) => {
     mkdirSync(join(path, '.weave', 'runs'), { recursive: true });

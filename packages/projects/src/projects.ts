@@ -519,7 +519,6 @@ export class Projects {
       updatedAt: manifest.updatedAt,
       ...(manifest.defaultModelId ? { defaultModelId: manifest.defaultModelId } : {}),
       ...(manifest.template ? { template: manifest.template } : {}),
-      handoffs: manifest.handoffs,
       workflows: this.resources<Workflow>(path, 'workflow'),
       agents: this.resources<AgentDefinition>(path, 'agent'),
       modules: this.resources<ProjectModule>(path, 'module'),
@@ -571,7 +570,6 @@ export class Projects {
       updatedAt: now,
       ...(defaultModelId ? { defaultModelId } : {}),
       ...(template ? { template: { id: template.id, name: template.name } } : {}),
-      handoffs: template ? structuredClone(template.handoffs) : [],
     };
     const temp = join(path, '.weave.tmp-' + randomUUID());
     try {
@@ -792,7 +790,7 @@ export class Projects {
     if (!input || typeof input !== 'object') throw Error('INVALID_PROJECT');
     return this.withWritable(projectId, () => {
       const { path, manifest } = this.locate(projectId);
-    const next: ProjectManifest = { ...manifest, handoffs: [...manifest.handoffs] };
+    const next: ProjectManifest = { ...manifest };
     if (input.name !== undefined) {
       const name = typeof input.name === 'string' ? input.name.trim() : '';
       if (!name) throw Error('INVALID_NAME');

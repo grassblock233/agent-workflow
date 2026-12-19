@@ -46,7 +46,7 @@ test('业务通知意图在新审批与根终态各发一次，额外检查点�
   const unsubscribe = s.subscribeNotices((notice) => notices.push(notice));
   t.after(() => unsubscribe());
 
-  const started = s.start({ workspaceId, workflowId: flow.id, inputs: { task: '审批' } });
+  const started = await s.start({ workspaceId, workflowId: flow.id, inputs: { task: '审批' } });
   await s.idle();
   assert.deepEqual(
     notices.map((notice) => notice.kind),
@@ -93,7 +93,7 @@ test('业务通知意图在新审批与根终态各发一次，额外检查点�
 
   // 根运行失败同样产生终态通知，并以终态事件序号区分。
   const failing = s.library.publish('workflows', { name: '失败验证', graph: failingGraph });
-  const failedRun = s.start({ workspaceId, workflowId: failing.id, inputs: {} });
+  const failedRun = await s.start({ workspaceId, workflowId: failing.id, inputs: {} });
   await s.idle();
   assert.equal(s.snapshot(failedRun.runId).status, 'failed');
   const failed = notices.filter((notice) => notice.kind === 'run-failed');
@@ -112,7 +112,7 @@ test('初次恢复、已完成历史与已有待审批不补发通知，之后�
   let current: Service | undefined = s;
   t.after(() => current?.close().catch(() => undefined));
   const flow = s.library.publish('workflows', { name: '通知恢复', graph: approvalGraph });
-  const started = s.start({ workspaceId, workflowId: flow.id, inputs: { task: '审批' } });
+  const started = await s.start({ workspaceId, workflowId: flow.id, inputs: { task: '审批' } });
   await s.idle();
   assert.equal(s.snapshot(started.runId).status, 'waiting');
   await s.close();
@@ -193,7 +193,7 @@ test('父子图只在根运行终态通知，子图完成不单独产生终态�
   const flow = s.library.publish('workflows', { name: '父子图', graph: outer });
   const notices: HostNoticeIntent[] = [];
   s.subscribeNotices((notice) => notices.push(notice));
-  const started = s.start({ workspaceId, workflowId: flow.id, inputs: {} });
+  const started = await s.start({ workspaceId, workflowId: flow.id, inputs: {} });
   await s.idle();
   assert.equal(s.snapshot(started.runId).status, 'waiting');
   assert.equal(notices.length, 0, '子图等待阶段不产生终态通知');

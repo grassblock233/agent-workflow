@@ -39,9 +39,9 @@
 
 设计规格通过工作区 ID、规格 ID 和版本定位。导入、查阅、重试以及保留用户文件的命令见 [Core 规格和交付](../../packages/core/README.md#规格和交付)。`artifact.changed` 提醒重新读取导出状态，不推进运行事件游标。
 
-## 5. 交接与报告
+## 5. 启动与报告
 
-启动时可显式传入 `handoff` 绑定目标工作流版本和两端的设计规格端口。成功后快照包含新运行 ID，失败时保留原因。约束见 [Core 自动交接](../../packages/core/README.md#自动交接与公开快照)。报告可同时按节点调用和角色调用过滤，`after` 为过滤后的条目偏移量。
+启动拒绝 `handoff`（`INVALID_HANDOFF`）。未初始化、没有提交、目录不是仓库根分别返回 `GIT_NOT_INITIALIZED`、`GIT_INITIAL_COMMIT_REQUIRED`、`WORKSPACE_NOT_REPOSITORY_ROOT`。绑定变化（`RUN_BINDING_CHANGED`）时刷新定义后再启动。详见[启动与执行](runs.md#2-启动与执行)。报告可同时按节点调用和角色调用过滤，`after` 为过滤后的条目偏移量。
 
 ## 6. 模板校验与权限
 
@@ -57,7 +57,7 @@
 
 必需技能被停用或授权撤销时，运行服务把受影响根运行置为系统暂停，原因写入快照的 `reason`，该运行不再调度新节点。条件恢复后服务按[恢复条件](runs.md#23-谁负责恢复)重新核验并自动恢复原根运行；工作台不提供手动暂停或继续。等待中的其他交互保留，终止请求优先于迟到的恢复通知。终态运行不接受运行控制或恢复请求。
 
-运行控制仅提供终止：`POST /api/v1/runs/:id/cancel` 请求取消当前根运行。响应是受理结果，最终状态从最新快照读取。`POST /projects/:id/runs` 发现同工程与工作流已有未结束根运行时返回该运行，不创建第二个；自动交接的目标工作流正忙时记录交接错误，不替换已有执行。
+运行控制仅提供终止：`POST /api/v1/runs/:id/cancel` 请求取消当前根运行。响应是受理结果，最终状态从最新快照读取。`POST /projects/:id/runs` 发现同工程与工作流已有未结束根运行时返回该运行，不创建第二个。
 
 工程镜像与终态历史记录只读：`GET /projects/:id/runs/:runId` 返回 `live: false` 或终态时，`actions` 不提供运行控制、运行删除、保存为模块或资源写入；对终态运行请求保存为模块返回 `RUN_TERMINAL`，对工程镜像请求删除返回 `RUN_READ_ONLY`。本机运行归档后 `archive.state` 为 `done`；公开镜像写入失败时保留归档所需材料并返回 `archive.state: 'pending'` 与原因，由恢复流程重试。
 
@@ -65,7 +65,7 @@
 
 `shell_approval` 携带实际预检命令、目录、解释器、执行方式和超时。通过 `POST /api/v1/interactions/:id/answer` 发送 `decision`，取值为 `approve`、`reject` 或 `approve_run`。依次表示仅允许本次、拒绝、允许本次及本运行后续命令。该类型不接受草稿，不能仅提交普通 `answers`。已排队的其他命令仍需单独处理，关闭弹窗不产生决定。
 
-`PUT /api/v1/runs/:id/shell-policy` 使用运行版本修改 `mode`，可取 `ask`、`allow` 或 `workspace`。分别表示逐次询问、运行免审批和跟随工作区。`shell.override` 是本次运行的设置，`shell.effective` 是实际策略。工作区 `deny` 优先。设置覆盖该根运行及其子图，重启保留，交接与重新运行另起作用域。
+`PUT /api/v1/runs/:id/shell-policy` 使用运行版本修改 `mode`，可取 `ask`、`allow` 或 `workspace`。分别表示逐次询问、运行免审批和跟随工作区。`shell.override` 是本次运行的设置，`shell.effective` 是实际策略。工作区 `deny` 优先。设置覆盖该根运行及其子图，重启保留，重新运行另起作用域。
 
 `PUT /api/v1/workspaces/:id/grants` 发布完整 `grants`，省略项取默认值。修改 `shell` 时需保留其他工具策略。收到 `workspace.policy` 时刷新工作区和运行快照。
 

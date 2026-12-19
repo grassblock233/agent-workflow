@@ -6,7 +6,7 @@ import { environment, candidate, review, design } from '../fixtures/business';
 import type { Artifact, DesignSpec } from '@weave/workflow-modules/shared';
 test('导出来自正式章节，用户改动、再次修改、另存和覆盖分别核对，不重放模型', async (t) => {
   const { s, input, requests, dir } = environment(t, [...candidate(), ...review(), ...design()]);
-  const id = s.start(input).id;
+  const id = (await s.start(input)).id;
   await s.idle();
   const list = s.db.list<Artifact>('artifacts');
   assert.equal(list.length, 2);
@@ -66,7 +66,7 @@ test('规格目录越界时保留内部结果，修复目录后单独重试', as
   mkdirSync(other);
   const symlink = join(dir, '.weave');
   symlinkSync(other, symlink, 'junction');
-  const id = s.start(input).id;
+  const id = (await s.start(input)).id;
   await s.idle();
   assert.equal(s.snapshot(id).status, 'completed');
   const [record] = s.db.list<Artifact>('artifacts');

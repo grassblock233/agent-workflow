@@ -1,3 +1,4 @@
+import { emptyRepository } from '../fixtures/git';
 import test, { type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
@@ -41,6 +42,7 @@ const graph: Graph = {
 };
 function setup(t: TestContext) {
   const dir = mkdtempSync(join(tmpdir(), 'weave service '));
+  emptyRepository(dir);
   const filename = join(dir, 'state.db');
   const path = '笔记.txt';
   writeFileSync(join(dir, path), ' title ');
@@ -83,7 +85,7 @@ function setup(t: TestContext) {
 const replies = (q: Interaction) => ({ [q.questions[0].id]: { text: '拒绝保存' } });
 test('跨进程检查点，提交回答后丢通知，禁止重复消费和重放，重启沿用模板', async (t) => {
   const { s, input, requests, create, path } = setup(t);
-  const id = s.start(input).id;
+  const id = (await s.start(input)).id;
   await s.idle();
   const view = s.snapshot(id);
   assert.equal(view.status, 'waiting', view.reason);
@@ -111,7 +113,7 @@ test('跨进程检查点，提交回答后丢通知，禁止重复消费和重�
 });
 test('故障注入：写入后终态落库前断电，恢复只读核对', async (t) => {
   const { s, input, create, path } = setup(t);
-  const id = s.start(input).id;
+  const id = (await s.start(input)).id;
   await s.idle();
   const q = s.snapshot(id).interactions[0];
   const save = s.db.save.bind(s.db);
@@ -203,7 +205,7 @@ test('HTTP 来源、会话、重复启动、暂停期间提交、游标补读与
 test('回答和控制命令写入后回执失败，原内存实例仍可按原版本答复', async (t) => {
   const { s, input, requests, path } = setup(t);
   t.after(() => s.close());
-  const id = s.start(input).id;
+  const id = (await s.start(input)).id;
   await s.idle();
   const view = s.snapshot(id),
     q = view.interactions[0];
@@ -249,13 +251,10 @@ test('四次运行全等待后第五次运行仍可推进', async (t) => {
   const flows = Array.from({ length: 5 }, (_, index) =>
     s.library.publish('workflows', { name: '等回答' + index, graph }),
   );
-  const ids = flows.map((flow) => s.start({ ...input, workflowId: flow.id, inputs: {} }).id);
+  const ids = await Promise.all(flows.map(async (flow) => (await s.start({ ...input, workflowId: flow.id, inputs: {} })).id));
   assert.equal(new Set(ids).size, 5);
   // 同一工作流已有活动根运行时不再创建第二个。
-  assert.throws(
-    () => s.start({ ...input, workflowId: flows[0].id, inputs: {} }),
-    /WORKFLOW_BUSY/,
-  );
+  assert.equal((await s.start({ ...input, workflowId: flows[0].id, inputs: {} })).id, ids[0]);
   await s.idle();
   assert.deepEqual(
     ids.map((id) => s.snapshot(id).status),
@@ -276,13 +275,13 @@ test('角色按当前定义解析，旧运行保留启动内容，旧版本节�
   const c = (g.nodes[1].config = { template: role.id } as Record<string, unknown>);
   const saved = s.library.publish('workflows', { graph: g, name: '当前定义' });
   assert.deepEqual(s.validate(g), { valid: true });
-  const id = s.start({ ...input, workflowId: saved.id }).id;
+  const id = (await s.start({ ...input, workflowId: saved.id })).id;
   await s.idle();
   assert.equal(Object.values(s.load(id).agents)[0].definition.systemPrompt, d.systemPrompt);
   // 更新角色后，旧运行固定启动时的内容；新运行读取当前定义。
   s.library.publish('agent-templates', { ...d, systemPrompt: '改后系统指令' }, role.id, 1);
   const latestFlow = s.library.publish('workflows', { graph: g, name: '当前定义二' });
-  const latest = s.start({ ...input, workflowId: latestFlow.id }).id;
+  const latest = (await s.start({ ...input, workflowId: latestFlow.id })).id;
   await s.idle();
   assert.equal(Object.values(s.load(id).agents)[0].definition.systemPrompt, d.systemPrompt);
   assert.equal(
@@ -313,7 +312,7 @@ test('重连后的图仍由服务端按端口类型校验', async (t) => {
 });
 test('恢复时单独报告撤权，禁止消费旧授权的写入', async (t) => {
   const { s, create, input, path } = setup(t);
-  const id = s.start(input).id;
+  const id = (await s.start(input)).id;
   await s.idle();
   const w = s.library.current('workspaces', input.workspaceId);
   s.library.publish('workspaces', { ...w.value, write: false }, w.id, w.version);
@@ -367,7 +366,7 @@ test('供应商会话值不写入资源、回执、事件和公开轨迹，增�
   alt.events.publish = (e) => {
     events.push(e);
   };
-  const { id } = alt.start({ ...input, workspaceId: w.id, workflowId: flow.id });
+  const { id } = await alt.start({ ...input, workspaceId: w.id, workflowId: flow.id });
   await alt.idle();
   assert.equal(alt.snapshot(id).status, 'completed');
   const publicData = JSON.stringify([alt.snapshot(id), alt.trace(id), events]);
@@ -377,7 +376,7 @@ test('供应商会话值不写入资源、回执、事件和公开轨迹，增�
 
 test('终态补证要求操作版本，同键只追加一次说明，文件恢复后解锁且运行不复活', async (t) => {
   const { s, input, path, create, requests } = setup(t);
-  const id = s.start(input).id;
+  const id = (await s.start(input)).id;
   await s.idle();
   const q = s.snapshot(id).interactions[0];
   const save = s.db.save.bind(s.db);
@@ -441,6 +440,7 @@ test('终态补证要求操作版本，同键只追加一次说明，文件恢�
 
 test('旧默认模型以新版本提升额度，历史与显式能力限制保留', async (t) => {
   const dir = mkdtempSync(join(tmpdir(), 'weave-output-'));
+  emptyRepository(dir);
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const filename = join(dir, 'state.db');
   const transport = scripted(answer('已完成'));
@@ -475,7 +475,7 @@ test('旧默认模型以新版本提升额度，历史与显式能力限制保�
   );
   const workspace = service.library.publish('workspaces', { name: '工作区', path: dir, grants: defaultGrants });
   const flow = service.library.publish('workflows', { name: '验证模型额度', graph });
-  const run = service.start({ workflowId: flow.id, workspaceId: workspace.id, inputs: { task: '完成' } });
+  const run = await service.start({ workflowId: flow.id, workspaceId: workspace.id, inputs: { task: '完成' } });
   await service.idle();
   assert.equal(transport.requests[0].maxOutput, 65_536);
   assert.equal(service.snapshot(run.id).usage.output, 10);

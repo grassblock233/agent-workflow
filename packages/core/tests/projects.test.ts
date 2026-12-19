@@ -1,3 +1,4 @@
+import { emptyRepository } from '../../../tests/fixtures/git';
 import test, { type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import {
@@ -150,7 +151,7 @@ test('模板摘要与模板工程创建：结构、业务文件不变、复制�
   assert.equal(readFileSync(join(blankDir, '业务文件.txt'), 'utf8'), '不要改动');
   assert.deepEqual(readdirSync(blankDir).sort(), ['.weave', '业务文件.txt']);
   assert.equal(blank.path, blankDir);
-  assert.deepEqual(blank.handoffs, []);
+  assert.equal('handoffs' in blank, false);
   assert.deepEqual(blank.template, { id: 'blank', name: '空白工程' });
   assert.deepEqual(
     blank.workflows.map((row) => row.id),
@@ -218,9 +219,7 @@ test('模板摘要与模板工程创建：结构、业务文件不变、复制�
     ['requirement-analysis', 'task-execution'],
   );
   assert.equal(sw.agents.length, 8);
-  assert.deepEqual(sw.handoffs, [
-    { from: 'requirement-analysis', output: 'design', to: 'task-execution', input: 'design' },
-  ]);
+  assert.equal('handoffs' in sw, false);
 
   // Editing one project must not affect another project or the template source.
   const analyst = req.agents.find((row) => row.id === 'analyst')!;
@@ -438,6 +437,7 @@ test('打开：真实路径、符号链接、复制件冲突与另存为独立�
     path: projectDir,
     templateId: 'blank',
   });
+  emptyRepository(created.path);
   const opened = service.projects.open({ path: projectDir });
   assert.equal(opened.id, created.id);
   assert.equal(service.projects.recent().length, 1);
@@ -452,7 +452,7 @@ test('打开：真实路径、符号链接、复制件冲突与另存为独立�
   assert.equal(service.projects.recent()[0].path, projectDir);
   assert.ok(service.projects.recent()[0].lastOpenedAt >= firstOpenedAt);
 
-  const run = service.startProject(created.id, { workflowId: 'main', inputs: { task: '复制前运行' } });
+  const run = await service.startProject(created.id, { workflowId: 'main', inputs: { task: '复制前运行' } });
   await service.idle();
   assert.equal(service.snapshot(run.id).status, 'completed');
   assert.equal(existsSync(join(projectDir, '.weave/runs', run.id + '.json')), true);
@@ -873,11 +873,12 @@ test('目录迁移：预览、成功、占用、只读、活动运行与失败�
 
   // Active runs pause the move; after cancellation it proceeds.
   const waiting = service.projects.create({ name: '等待运行', path: dir('waiting'), templateId: 'blank' });
+  emptyRepository(waiting.path);
   const waitFlow = service.projects.createWorkflow(waiting.id, {
     id: 'wait',
     value: { name: '等待', graph: waitGraph },
   });
-  const run = service.startProject(waiting.id, { workflowId: waitFlow.id, inputs: {} });
+  const run = await service.startProject(waiting.id, { workflowId: waitFlow.id, inputs: {} });
   await service.idle();
   assert.equal(service.snapshot(run.id).status, 'waiting');
   assert.equal(service.projects.movePreview(waiting.id, dir('wait-target')).activeRuns, 1);
@@ -943,8 +944,9 @@ test('运行镜像：提交后写入 .weave/runs、列表合并、仅文件恢�
   t.after(() => service.close());
   const projectDir = dir('runs-project');
   const info = service.projects.create({ name: '运行记录', path: projectDir, templateId: 'blank' });
+  emptyRepository(info.path);
   const main = service.projects.workflow(info.id, 'main');
-  const first = service.startProject(info.id, {
+  const first = await service.startProject(info.id, {
     workflowId: main.id,
     inputs: { task: '空白任务' },
   });
@@ -965,7 +967,7 @@ test('运行镜像：提交后写入 .weave/runs、列表合并、仅文件恢�
     id: 'agent-flow',
     value: { name: '代理流程', graph: agentGraph },
   });
-  const second = service.startProject(info.id, {
+  const second = await service.startProject(info.id, {
     workflowId: agentFlow.id,
     inputs: { task: '做件事' },
   });
@@ -1178,6 +1180,7 @@ test('工程工作流保存使用 draft 校验，启动前再按表单校验必�
     path: dir('draft-project'),
     templateId: 'blank',
   });
+  emptyRepository(info.path);
   const incomplete: Graph = {
     nodes: [
       { id: 'start', type: 'start', config: { outputs: { task: 'String' } } },
@@ -1211,14 +1214,14 @@ test('工程工作流保存使用 draft 校验，启动前再按表单校验必�
     })),
     [{ key: 'task', source: 'start', required: true, type: 'String' }],
   );
-  assert.match(
-    failure(() => service.startProject(info.id, { workflowId: 'draft', inputs: {} })).message,
+  await assert.rejects(
+    () => service.startProject(info.id, { workflowId: 'draft', inputs: {} }),
     /MISSING_REQUIRED_INPUT task/,
   );
   assert.equal(service.projects.runs(info.id).length, 0);
   // With the form value present, the engine's strict run validation still rejects the draft.
-  assert.match(
-    failure(() => service.startProject(info.id, { workflowId: 'draft', inputs: { task: '补上' } })).message,
+  await assert.rejects(
+    () => service.startProject(info.id, { workflowId: 'draft', inputs: { task: '补上' } }),
     /MISSING_REQUIRED_INPUT|UNREACHABLE/,
   );
   assert.equal(service.projects.runs(info.id).length, 0);
@@ -1230,6 +1233,7 @@ test('工程运行表单：input/template/result 无需 start，默认值进入 
   t.after(() => service.close());
   const projectDir = dir('form-project');
   const info = service.projects.create({ name: '表单工程', path: projectDir, templateId: 'blank' });
+  emptyRepository(info.path);
   const graph: Graph = {
     nodes: [
       { id: 'user', type: 'input', config: { name: 'name', inputType: 'String', description: '名字' } },
@@ -1281,17 +1285,16 @@ test('工程运行表单：input/template/result 无需 start，默认值进入 
       },
     ],
   );
-  assert.match(
-    failure(() => service.startProject(info.id, { workflowId: 'form-flow', inputs: {} })).message,
+  await assert.rejects(
+    () => service.startProject(info.id, { workflowId: 'form-flow', inputs: {} }),
     /MISSING_REQUIRED_INPUT name/,
   );
-  assert.match(
-    failure(() =>
+  await assert.rejects(
+    () =>
       service.startProject(info.id, { workflowId: 'form-flow', inputs: { name: '世界', extra: 'x' } }),
-    ).message,
     /UNDECLARED_PORT extra/,
   );
-  const started = service.startProject(info.id, {
+  const started = await service.startProject(info.id, {
     workflowId: 'form-flow',
     inputs: { name: '世界' },
   });
@@ -1321,6 +1324,7 @@ test('入口 start 与 input 节点独立或并存：保持旧模板行为并消
     path: dir('entry-project'),
     templateId: 'blank',
   });
+  emptyRepository(info.path);
 
   // The blank template keeps the original start-only behavior.
   const mainForm = service.projects.workflowForm(info.id, 'main');
@@ -1328,7 +1332,7 @@ test('入口 start 与 input 节点独立或并存：保持旧模板行为并消
     mainForm.map((row) => ({ key: row.key, source: row.source, required: row.required })),
     [{ key: 'task', source: 'start', required: true }],
   );
-  const mainRun = service.startProject(info.id, {
+  const mainRun = await service.startProject(info.id, {
     workflowId: 'main',
     inputs: { task: '旧模板' },
   });
@@ -1359,7 +1363,7 @@ test('入口 start 与 input 节点独立或并存：保持旧模板行为并消
       { key: 'user.name', source: 'input', node: 'user', name: 'name' },
     ],
   );
-  const run = service.startProject(info.id, {
+  const run = await service.startProject(info.id, {
     workflowId: 'mixed',
     inputs: { name: '入口', 'user.name': '输入' },
   });
@@ -1368,8 +1372,8 @@ test('入口 start 与 input 节点独立或并存：保持旧模板行为并消
   assert.equal(view.status, 'completed');
   assert.deepEqual(view.output, { text: '入口-输入' });
   assert.equal('startInputs' in service.load(run.runId), false, '归档后释放私有执行输入');
-  assert.match(
-    failure(() => service.startProject(info.id, { workflowId: 'mixed', inputs: { name: '入口' } })).message,
+  await assert.rejects(
+    () => service.startProject(info.id, { workflowId: 'mixed', inputs: { name: '入口' } }),
     /MISSING_REQUIRED_INPUT/,
   );
 });
@@ -1383,6 +1387,7 @@ test('工程失败运行后按当前工作流启动全新运行，不提供重�
     path: dir('new-run-project'),
     templateId: 'blank',
   });
+  emptyRepository(info.path);
   const graph: Graph = {
     nodes: [
       { id: 'start', type: 'start', config: { outputs: {} } },
@@ -1395,12 +1400,12 @@ test('工程失败运行后按当前工作流启动全新运行，不提供重�
     ],
   };
   service.projects.createWorkflow(info.id, { id: 'failing', value: { name: '读取失败', graph } });
-  const first = service.startProject(info.id, { workflowId: 'failing', inputs: {} });
+  const first = await service.startProject(info.id, { workflowId: 'failing', inputs: {} });
   await service.idle();
   const failed = service.snapshot(first.runId);
   assert.equal(failed.status, 'failed');
   assert.deepEqual(failed.actions, [], '终态运行不提供控制或重跑动作');
-  const next = service.startProject(info.id, { workflowId: 'failing', inputs: {} });
+  const next = await service.startProject(info.id, { workflowId: 'failing', inputs: {} });
   assert.notEqual(next.runId, first.runId);
   assert.equal(service.snapshot(next.runId).workspaceId, info.id);
   await service.idle();

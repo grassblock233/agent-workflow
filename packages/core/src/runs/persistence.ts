@@ -13,7 +13,6 @@ export type PersistenceDeps = {
   save(write: Write<Job>): { version: number; event: Event };
   afterCommit(fn: () => void): void;
   registerDocument(job: Job, document: Document): void;
-  onCompleted(job: Job): void;
   publish(event: Event): void;
   log(event: string, fields: Record<string, string | number>): void;
   writeMirror(job: Job, summary: Summary): void;
@@ -50,7 +49,6 @@ export function persistCheckpoint(
   const result = deps.transaction(() => {
     if (event === 'document.published' && slot?.state.document)
       deps.registerDocument(job, slot.state.document as Document);
-    if (event === 'run.completed') deps.onCompleted(job);
     return deps.save({
       id: run.id,
       expectedVersion: before,

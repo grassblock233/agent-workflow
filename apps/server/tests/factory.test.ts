@@ -1,3 +1,4 @@
+import { emptyRepository } from '../../../tests/fixtures/git';
 import test, { type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
@@ -374,6 +375,7 @@ test('停止状态机：冻结拒绝写并允许读与只读校验，resume 恢�
 
   const projectDir = join(dir, 'stop-project');
   mkdirSync(projectDir, { recursive: true });
+  emptyRepository(projectDir);
   const created = await call('POST', 'projects', {
     name: '停止验证',
     path: projectDir,

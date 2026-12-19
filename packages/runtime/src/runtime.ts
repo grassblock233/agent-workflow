@@ -91,7 +91,7 @@ export type Job = MemoryState & {
   title: string;
   startInputs?: Values;
   shellPolicy?: ShellPolicy;
-  handoff?: Snapshot['handoff'];
+  repository?: { root: string; branch: string | null; sha: string; common: string };
   cleanup?: string[];
   teams?: Record<string, TeamState>;
   teamSerial?: number;

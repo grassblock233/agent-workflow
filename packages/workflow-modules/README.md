@@ -119,4 +119,4 @@ await service.close();
 node --import tsx --test tests/integration/{public-speech,group-chat,requirements,documents,planner,git,execution}.test.ts
 ```
 
-[群聊测试](../../tests/integration/group-chat.test.ts)覆盖预置议题、两种发言规则、轮次上限裁决、关闭裁决和重启恢复。[需求恢复](../../tests/integration/requirements.test.ts)覆盖点名、正文和修订中断。[编排测试](../../tests/integration/planner.test.ts)检查任务依赖与发布。[执行测试](../../tests/integration/execution.test.ts)覆盖模板交接、旧审批、手改任务文件、过期证据、审查一致性、冻结恢复和成果复用。
+[群聊测试](../../tests/integration/group-chat.test.ts)覆盖预置议题、两种发言规则、轮次上限裁决、关闭裁决和重启恢复。[需求恢复](../../tests/integration/requirements.test.ts)覆盖点名、正文和修订中断。[编排测试](../../tests/integration/planner.test.ts)检查任务依赖与发布。[执行测试](../../tests/integration/execution.test.ts)覆盖独立启动、旧审批、手改任务文件、过期证据、审查一致性、冻结恢复和成果复用。

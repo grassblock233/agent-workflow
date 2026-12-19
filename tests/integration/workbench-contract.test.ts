@@ -1,3 +1,4 @@
+import { emptyRepository } from '../fixtures/git';
 import test, { type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -86,6 +87,7 @@ test('资源只保存当前定义，读取旧版本与选择旧实现被拒绝',
     path: h.dir('resource-project'),
     templateId: 'blank',
   });
+  emptyRepository(project.path);
   const first = h.service.projects.workflow(project.id, 'main');
   const second = h.service.projects.updateWorkflow(project.id, 'main', {
     expectedVersion: first.version,
@@ -108,7 +110,7 @@ test('资源只保存当前定义，读取旧版本与选择旧实现被拒绝',
     () => (h.service.projects as unknown as { module(id: string, name: string, version: number): unknown }).module(project.id, 'missing', 1),
     /INVALID_VERSION|RESOURCE_NOT_FOUND/,
   );
-  assert.throws(
+  await assert.rejects(
     () => h.service.startProject(project.id, { workflowId: 'main', version: 1, inputs: {} } as never),
     /INVALID_VERSION/,
   );
@@ -141,10 +143,11 @@ test('同一工作流已有活动根运行时重复启动返回原运行', async
     path: h.dir('active-project'),
     templateId: 'blank',
   });
+  emptyRepository(project.path);
   h.service.projects.createWorkflow(project.id, { id: 'ask-flow', value: { name: '等待流程', graph: askGraph() } });
-  const first = h.service.startProject(project.id, { workflowId: 'ask-flow', inputs: {} });
+  const first = await h.service.startProject(project.id, { workflowId: 'ask-flow', inputs: {} });
   await h.service.idle();
-  const second = h.service.startProject(project.id, { workflowId: 'ask-flow', inputs: {} });
+  const second = await h.service.startProject(project.id, { workflowId: 'ask-flow', inputs: {} });
   assert.equal(second.runId, first.runId);
   const view = h.service.projectRunView(project.id, first.runId);
   assert.equal(view.status, 'waiting');
@@ -176,12 +179,13 @@ test('终态运行归档释放私有材料，历史只读且不能再保存为�
     path: h.dir('archive-project'),
     templateId: 'blank',
   });
+  emptyRepository(project.path);
   h.service.projects.createAgent(project.id, {
     id: 'assistant',
     value: { name: '助手', systemPrompt: '只输出结果。', tools: [] },
   });
   h.service.projects.createWorkflow(project.id, { id: 'agent-flow', value: { name: 'Agent 流程', graph: agentGraph() } });
-  const started = h.service.startProject(project.id, { workflowId: 'agent-flow', inputs: { task: '测试' } });
+  const started = await h.service.startProject(project.id, { workflowId: 'agent-flow', inputs: { task: '测试' } });
   await h.service.idle();
   const done = h.service.snapshot(started.runId);
   assert.equal(done.status, 'completed', done.reason);
@@ -238,12 +242,13 @@ test('模型凭据失效时系统暂停，恢复凭据后自动继续原调用',
     path: h.dir('pause-project'),
     templateId: 'blank',
   });
+  emptyRepository(project.path);
   service.projects.createAgent(project.id, {
     id: 'assistant',
     value: { name: '助手', systemPrompt: '按需提问。', tools: ['ask_user'] },
   });
   service.projects.createWorkflow(project.id, { id: 'agent-flow', value: { name: 'Agent 流程', graph: agentGraph() } });
-  const started = service.startProject(project.id, { workflowId: 'agent-flow', inputs: { task: '测试' } });
+  const started = await service.startProject(project.id, { workflowId: 'agent-flow', inputs: { task: '测试' } });
   await service.idle();
   const waiting = service.snapshot(started.runId);
   const pending = waiting.interactions.find((item) => item.status === 'Pending' && item.kind === 'business')!;
@@ -264,4 +269,69 @@ test('模型凭据失效时系统暂停，恢复凭据后自动继续原调用',
   assert.equal(resumed.status, 'completed', resumed.reason);
   assert.ok(resumed.version > pausedVersion);
   await service.close();
+});
+
+test('A07 两个启动均通过预检后只创建一个活动运行，预检期间更改定义则拒绝启动', async (t) => {
+  const h = harness(t);
+  const service = h.service;
+  const project = service.projects.create({ name: '启动仲裁', path: h.dir('race'), templateId: 'blank' });
+  emptyRepository(project.path);
+  const flow = service.projects.createWorkflow(project.id, { id: 'ask', value: { name: '等待', graph: askGraph() } });
+  const start = () => service.startProject(project.id, { workflowId: flow.id, inputs: {} });
+  const preflight = service.preflightRunCapabilities.bind(service);
+  let count = 0;
+  let arrive!: () => void;
+  let release!: () => void;
+  const both = new Promise<void>((resolve) => { arrive = resolve; });
+  const ready = new Promise<void>((resolve) => { release = resolve; });
+  service.preflightRunCapabilities = async (...args) => {
+    const result = await preflight(...args);
+    if (++count === 2) arrive();
+    await ready;
+    return result;
+  };
+  const starts = [start(), start()];
+  await both;
+  assert.equal(service.projects.runs(project.id).length, 0);
+  release();
+  const [a,b] = await Promise.all(starts);
+  assert.equal(a.id,b.id);
+  await service.idle();
+  assert.equal(service.projects.runs(project.id).length,1);
+  const bound = service.load(a.id).repository!;
+  assert.equal(bound.root,project.path);
+  assert.equal(bound.sha,(await service.repositories.inspect(project.id)).head);
+  service.control(a.id,service.snapshot(a.id).version,'cancel');
+  await service.idle();
+  service.preflightRunCapabilities = async (...args) => {
+    const result = await preflight(...args);
+    service.projects.updateWorkflow(project.id, flow.id, { expectedVersion:flow.version, value:{...flow.value,name:'已修改'} });
+    return result;
+  };
+  await assert.rejects(start(),/RUN_BINDING_CHANGED/);
+  assert.equal(service.projects.runs(project.id).length,1);
+});
+
+test('等待后找不到原提交时暂停，恢复原仓库后沿用同一次运行', async (t) => {
+  const h = harness(t);
+  const service = h.service;
+  const project = service.projects.create({ name: '恢复', path: h.dir('recover'), templateId: 'blank' });
+  emptyRepository(project.path);
+  service.projects.createWorkflow(project.id, { id: 'ask', value: { name: '提问', graph: askGraph() } });
+  const {id} = await service.startProject(project.id,{workflowId:'ask',inputs:{}});
+  await service.idle();
+  const question=service.snapshot(id).interactions.find(item=>item.status==='Pending')!;
+  const {renameSync}=await import('node:fs');
+  const backup=join(h.root,'original');
+  const git=join(project.path,'.git');
+  renameSync(git,backup);
+  service.answer(question.id,question.revision,{[question.questions[0].id]:{selected:[],text:'继续'}});
+  await service.idle();
+  assert.equal(service.snapshot(id).status,'paused');
+  assert.equal(service.snapshot(id).reason,'GIT_BASE_UNAVAILABLE');
+  renameSync(backup,git);
+  service.retryRecovery(project.id);
+  await service.idle();
+  assert.equal(service.snapshot(id).status,'completed');
+  assert.deepEqual(service.snapshot(id).output,{answer:'继续'});
 });

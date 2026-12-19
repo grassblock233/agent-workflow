@@ -45,3 +45,5 @@ Status: implemented
 [调用集成测试](../../../../tests/integration/calls.test.ts)覆盖工程模块 CRUD/当前定义/端口/库条目、`call` 输出映射与端口变化、A↔B/自调用/经模块/经子图的递归路径、局部 run 池隔离与显式工程池共享、子流程等待/取消/结果；[模块子图测试](../../../../tests/integration/module-subgraphs.test.ts)覆盖设计与编排真实子帧、正式提交、失败路径、恢复与内部阶段不可导入；[工作台契约测试](../../../../tests/integration/workbench-contract.test.ts)覆盖拒绝旧版本读取与选择、终态只读；[客户端模块测试](../../../../packages/client/tests/module.test.ts)与[模块导航测试](../../../../packages/client/tests/moduleNav.test.ts)覆盖端口解析、双击选择、节点复制时的记忆授权和节点目录合并。浏览器用例的职责见[浏览器回归](../../../../tests/e2e/README.md)。
 
 独立宿主的[文本图入口](../architecture/2026-12-19-text-graph.md)限定公开值为字符串，复用调度器和调用帧，工程工作流入口仍沿用原有契约。
+
+根运行的启动条件和隐式交接规则以[根运行启动检查](../architecture/2026-12-19-root-run-admission.md)为准。

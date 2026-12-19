@@ -1,3 +1,4 @@
+import { emptyRepository } from '../fixtures/git';
 import { config } from 'dotenv';
 import { Service, defaultGrants } from '@weave/core';
 import { createClient } from '@weave/llm-api';
@@ -11,6 +12,7 @@ config({ quiet: true });
 const root = mkdtempSync(join(tmpdir(), 'weave-live-')),
   dir = join(root, 'notes');
 mkdirSync(dir);
+emptyRepository(dir);
 const env = process.env;
 let count = 0,
   total = 0;
@@ -70,14 +72,14 @@ try {
       grep: 'deny',
     },
   });
-  const id = service.start({
+  const id = (await service.start({
     workspaceId: w.id,
     workflowId: 'requirement-analysis',
     inputs: {
       brief:
         '新建示例，只有一条需求。JS 保存笔记标题时用 String.trim() 去掉两侧空白，结果为空则拒绝保存并提示标题不能为空。无其他变更，无需提问。讨论及审查每场仅设一个议题且邀请一位测试角色发言一次，每个角色的发言和章节均控制在 100 字内。需求、设计各一章。',
     },
-  }).id;
+  })).id;
   await service.idle();
   const v = service.snapshot(id);
   console.log(

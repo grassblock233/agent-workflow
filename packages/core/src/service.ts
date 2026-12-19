@@ -1,6 +1,6 @@
 import type { AgentDefinition } from '@weave/agent-node';
 import { Documents, Repositories, type ReviewedRun } from '@weave/delivery';
-import { Database, Conflict, type Versioned } from '@weave/dao';
+import { Database, Conflict, type Command, type Versioned } from '@weave/dao';
 import { realpathSync, statSync } from 'node:fs';
 import { TerminalManager, type TerminalManagerOptions } from '@weave/terminal';
 import {
@@ -64,13 +64,13 @@ import {
 } from './commands';
 import { persistCheckpoint } from './runs/persistence';
 import { recoverRuns } from './runs/recovery';
-import { completeHandoff } from './runs/handoff';
+import { common, git as runGit } from '@weave/workflow-modules/task-execution';
+import { isDeepStrictEqual } from 'node:util';
 import {
   prepareStartJob,
   resolveStartInputs,
   prepareProjectStart,
   type StartInput as Start,
-  type Prepared,
 } from './runs/start';
 import { testProvider as runProviderTest } from './providers';
 import {
@@ -218,6 +218,7 @@ export class Service {
   private pending = new Set<string>();
   private active = new Map<string, Promise<void>>();
   private stopping = false;
+  private starting = new Set<Promise<unknown>>();
   private externalWritesFrozen = false;
   private broken = new WeakSet<Job>();
   private shutdown = new AbortController();
@@ -485,16 +486,6 @@ export class Service {
           workspace: getWorkspace(run),
           document,
         }),
-      onCompleted: (run) =>
-        completeHandoff(run, {
-          design: (workspaceId, ref) => this.documents.design(workspaceId, ref),
-          projectCatalog: (projectId) =>
-            this.projects.isProjectWorkspace(projectId)
-              ? this.projectCatalog(projectId)
-              : undefined,
-          savepoint: (fn) => this.db.savepoint(fn),
-          start: (input, catalog, protectedRoles) => this.start(input, catalog, protectedRoles),
-        }),
       publish: (notice) => {
         this.events.publish(notice);
         this.onCheckpointCommitted(job);
@@ -522,13 +513,13 @@ export class Service {
     delete copy.capabilities;
     delete copy.teams;
     delete copy.startInputs;
+    delete copy.repository;
     return copy;
   }
   private archiveReady(job: Job): boolean {
     if (!terminal(job.run.status)) return false;
     if (job.cleanup?.length) return false;
     if (Object.values(job.operations).some((operation) => operation.status === 'unknown')) return false;
-    if (job.handoff && !job.handoff.runId && !job.handoff.error) return false;
     return true;
   }
   private mirrorRun(job: Job, saved: Summary, mirror: Job): boolean {
@@ -695,6 +686,11 @@ export class Service {
   }
 
   retryRecovery(projectId?: string): ProjectRecoveryPending[] {
+    for (const { job } of this.live.values()) {
+      if (projectId && projectId !== job.workspaceId) continue;
+      if (job.run.status === 'paused' && job.run.reason === 'GIT_BASE_UNAVAILABLE')
+        this.control(job.run.id, job.version, 'resume');
+    }
     if (projectId !== undefined) {
       if (this.recoveryPendingMap.has(projectId))
         this.recoveryGuard(() => this.runRecovery(new Set([projectId])));
@@ -853,12 +849,6 @@ export class Service {
       }
     }
     return false;
-  }
-  private projectCatalog(projectId: string) {
-    return {
-      catalog: this.projects.catalog(projectId),
-      protectedRoles: this.projects.roleIds(projectId),
-    };
   }
   private permissiveRecords() {
     return Object.fromEntries(Object.keys(this.ext.records ?? {}).map((key) => [key, () => true] as const));
@@ -1325,53 +1315,6 @@ export class Service {
         throw Error('INVALID_SELECTION');
     }
   }
-  start(
-    input: Start,
-    explicit?: Catalog,
-    protectedRoles?: Set<string>,
-    prepared?: Prepared,
-    providedLease?: string,
-  ) {
-    if ((input as { version?: unknown }).version !== undefined) throw Error('INVALID_VERSION');
-    const running = this.activeRun(input.workspaceId, input.workflowId);
-    if (running) throw Error('WORKFLOW_BUSY ' + running.id);
-    let lease = providedLease;
-    if (!lease) {
-      const cls = this.projects.classifyWorkspace(input.workspaceId);
-      if (cls.kind === 'unavailable') throw Error(cls.code + ' ' + cls.message);
-      if (cls.kind === 'project')
-        lease = this.projects.acquireProjectLease(
-          input.workspaceId,
-          'run',
-          'run:start:' + input.workspaceId,
-        );
-    }
-    try {
-      const { job, graph } = prepareStartJob(input, explicit, protectedRoles, prepared, {
-        catalog: () => this.library.catalog(),
-        format,
-      });
-      this.validateSkillSelections(job, graph);
-      const session = this.build(job);
-      session.rt.current();
-      const inputs = resolveStartInputs(input, prepared, graph, job, {
-        design: (workspaceId, ref) => this.documents.design(workspaceId, ref),
-        readDocument: (workspaceId, ref) => this.documents.read(workspaceId, ref),
-      });
-      job.run = session.engine.create(graph, inputs);
-      this.capabilities.primeRun(job);
-      this.persist(job, 'run.created');
-      if (lease) this.runLeases.set(job.run.id, lease);
-      this.db.afterCommit(() => {
-        this.live.set(job.run.id, session);
-        this.schedule(job.run.id);
-      });
-      return { ...summary(job), runId: job.run.id };
-    } catch (error) {
-      if (lease) this.projects.releaseLease(lease);
-      throw error;
-    }
-  }
   private activeRun(workspaceId: string, workflowId: string) {
     return this.db
       .runs<Summary>()
@@ -1383,35 +1326,95 @@ export class Service {
       );
   }
   startProject(projectId: string, input: ProjectRunStart) {
-    if ((input as { version?: unknown }).version !== undefined) throw Error('INVALID_VERSION');
-    const running = this.activeRun(projectId, input.workflowId);
-    if (running) return { ...running, runId: running.id };
-    const lease = this.projects.acquireProjectLease(projectId, 'run', 'run:start:' + projectId);
+    return this.launch({ ...input, workspaceId: projectId }, true);
+  }
+
+  start(input: Start, command?: Command) {
+    return this.launch(input, false, command);
+  }
+
+  private launch(request: Start, project: boolean, command?: Command) {
+    const start = this.createRun(request, project, command);
+    this.starting.add(start);
+    return start.finally(() => this.starting.delete(start));
+  }
+
+  private async createRun(request: Start, project: boolean, command?: Command) {
+    if (this.stopping) throw Error('SERVICE_STOPPED');
+    const input = structuredClone(request);
+    if ('version' in input) throw Error('INVALID_VERSION');
+    if ('handoff' in input) throw Error('INVALID_HANDOFF');
+    const { workspaceId, workflowId } = input;
+    type Started = Summary & { runId: string };
+    const commit = (create: () => Started) => command
+      ? this.db.command(command, () => {
+          const reply = create();
+          return { reply, owner: 'runs/' + reply.id };
+        })
+      : this.db.transaction(create);
+    const previous = command && this.db.receipt<Started>(command);
+    if (previous) return previous;
+    const existing = this.activeRun(workspaceId, workflowId);
+    if (existing) return commit(() => ({ ...existing, runId: existing.id }));
+    const cls = this.projects.classifyWorkspace(workspaceId);
+    if (cls.kind === 'unavailable') throw Error(cls.code + ' ' + cls.message);
+    if (project && cls.kind !== 'project') throw Error('PROJECT_NOT_FOUND');
+    const lease = cls.kind === 'project'
+      ? this.projects.acquireProjectLease(workspaceId, 'run', 'run:start:' + workspaceId)
+      : undefined;
+    let retained = false;
     try {
-      const { catalog, protectedRoles, prepared, handoff } = prepareProjectStart(projectId, input, {
-        projectCatalog: (id) => this.projectCatalog(id),
-        manifest: (id) => this.projects.manifest(id),
-        ensureWorkspace: (id) => this.projects.ensureWorkspace(id),
-        describe: (catalog) => handlers(catalog, this.ext),
-        records: this.permissiveRecords(),
+      const binding = () => {
+        if (cls.kind !== 'project') return { catalog: this.library.catalog() };
+        if (this.projects.locate(workspaceId).path !== cls.path) throw new Conflict('PROJECT_PATH_CHANGED');
+        return { catalog: this.projects.catalog(workspaceId) };
+      };
+      const bound = binding();
+      const git = await this.repositories.inspect(workspaceId);
+      if (git.status === 'missing') throw Error('GIT_NOT_INITIALIZED');
+      if (!git.head) throw Error('GIT_INITIAL_COMMIT_REQUIRED');
+      if (cls.kind === 'project' && git.root !== cls.path) throw Error('WORKSPACE_REVOKED');
+      const repository = { root: git.root, branch: git.branch, sha: git.head, common: await common(git.root) };
+      if (cls.kind === 'project') {
+        const result = await this.preflightRunCapabilities(workspaceId, workflowId, input.skillSelections);
+        if (!result.valid) throw Error(result.issues[0].code + ' ' + result.issues[0].message);
+      }
+      if (this.stopping) throw Error('SERVICE_STOPPED');
+      return commit(() => {
+        const running = this.activeRun(workspaceId, workflowId);
+        if (running) return { ...running, runId: running.id };
+        const current = binding();
+        const workspace = this.library.current('workspaces', workspaceId);
+        if (workspace.version !== git.version || workspace.value.path !== git.root || !isDeepStrictEqual(bound, current))
+          throw new Conflict('RUN_BINDING_CHANGED');
+        const prepared = project ? prepareProjectStart(workspace.value, input, current.catalog, {
+          describe: (catalog) => handlers(catalog, this.ext),
+          records: this.permissiveRecords(),
+        }) : undefined;
+        const { job, graph } = prepareStartJob(input, current.catalog, prepared, format);
+        job.repository = repository;
+        this.validateSkillSelections(job, graph);
+        const session = this.build(job);
+        session.rt.current();
+        const inputs = resolveStartInputs(input, prepared, graph, job, {
+          design: (id, ref) => this.documents.design(id, ref),
+          readDocument: (id, ref) => this.documents.read(id, ref),
+        });
+        job.run = session.engine.create(graph, inputs);
+        this.persist(job, 'run.created');
+        this.db.afterCommit(() => {
+          if (lease) {
+            retained = true;
+            this.runLeases.set(job.run.id, lease);
+          }
+          this.capabilities.primeRun(job);
+          this.live.set(job.run.id, session);
+          this.schedule(job.run.id);
+        });
+        return { ...summary(job), runId: job.run.id };
       });
-      return this.start(
-        {
-          workflowId: input.workflowId,
-          workspaceId: projectId,
-          inputs: input.inputs ?? {},
-          title: input.title,
-          ...(input.skillSelections ? { skillSelections: input.skillSelections } : {}),
-          ...(handoff ? { handoff } : {}),
-        },
-        catalog,
-        protectedRoles,
-        prepared,
-        lease,
-      );
-    } catch (error) {
-      this.projects.releaseLease(lease);
-      throw error;
+    } finally {
+      if (lease && !retained) this.projects.releaseLease(lease);
     }
   }
   private findProjectRun(
@@ -1639,6 +1642,26 @@ export class Service {
       ),
     };
   }
+  // A resumed or recovered run can use a different current HEAD, never a different repository or base.
+  private async advance({ job, engine, rt }: Session) {
+    const base = job.repository;
+    if (job.run.status === 'running' && base) {
+      try {
+        const root = rt.current().path;
+        if (root !== base.root || (await common(root)) !== base.common ||
+            realpathSync(await runGit(root, 'rev-parse', '--show-toplevel')) !== root ||
+            (await runGit(root, 'rev-parse', '--verify', base.sha + '^{commit}')) !== base.sha)
+          throw Error('REPOSITORY_CHANGED');
+      } catch {
+        if (job.run.status === 'running') {
+          job.run.reason = 'GIT_BASE_UNAVAILABLE';
+          engine.command(job.run, 'pause');
+        }
+      }
+    }
+    return engine.pump(job.run);
+  }
+
   private schedule(id: string) {
     if (this.stopping) return;
     this.pending.add(id);
@@ -1653,8 +1676,7 @@ export class Service {
       const current = this.live.get(id);
       if (!current) continue;
       const { job, engine } = current;
-      const task = engine
-        .pump(job.run)
+      const task = this.advance(current)
         .then(() => {
           if (terminal(job.run.status)) this.live.delete(id);
           else if (job.run.status === 'paused') {
@@ -2180,6 +2202,7 @@ export class Service {
     this.events.close();
     this.shutdown.abort();
     this.pending.clear();
+    await Promise.allSettled(this.starting);
     await Promise.all([...this.live.values()].map(({ rt }) => rt.stopProcesses()));
     await Promise.all([...this.active.values()]);
     for (const { rt } of this.live.values()) await rt.close(false);

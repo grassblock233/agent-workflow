@@ -15,7 +15,6 @@ const project = (): ProjectInfo =>
     path: '/tmp/project-1',
     createdAt: '2026-12-18T00:00:00.000Z',
     updatedAt: '2026-12-18T00:00:00.000Z',
-    handoffs: [],
     workflows: [],
     agents: [],
     modules: [],

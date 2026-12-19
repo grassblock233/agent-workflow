@@ -197,7 +197,7 @@ try {
     id: 'memory-review',
     value: { name: '记忆验收', graph },
   });
-  const run = service.startProject(project.id, { workflowId: 'memory-review', inputs: { task: '写入记忆' } });
+  const run = await service.startProject(project.id, { workflowId: 'memory-review', inputs: { task: '写入记忆' } });
   await service.idle();
   assert.equal(service.snapshot(run.runId).status, 'completed');
   const runUrl = url + '/#project/' + project.id + '/run/' + run.runId;

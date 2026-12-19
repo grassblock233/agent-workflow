@@ -73,7 +73,7 @@ test('设计模块展开真实子帧，校验需求后编写并核验交付设�
   t.after(() => s.close());
   const { ref, spec } = requirement(s, workspaceId);
   const workflowId = designFlow(s);
-  const id = s.start({ workspaceId, workflowId, inputs: { requirement: ref } }).id;
+  const id = (await s.start({ workspaceId, workflowId, inputs: { requirement: ref } })).id;
   await s.idle();
   const view = s.snapshot(id);
   assert.equal(view.status, 'completed', view.reason);
@@ -140,7 +140,7 @@ test('设计编写者未正式提交时子图失败，父槽保留失败路径�
   t.after(() => s.close());
   const { ref } = requirement(s, workspaceId);
   const workflowId = designFlow(s);
-  const id = s.start({ workspaceId, workflowId, inputs: { requirement: ref } }).id;
+  const id = (await s.start({ workspaceId, workflowId, inputs: { requirement: ref } })).id;
   await s.idle();
   const view = s.snapshot(id);
   assert.equal(view.status, 'failed');
@@ -181,7 +181,7 @@ test('无效需求在进入编写者前被拒绝，校验节点报错且不调�
   };
   // 端口类型不允许把无效需求直接接入设计模块。
   const invalidFlow = designFlow(s, 'JSON');
-  assert.throws(
+  await assert.rejects(
     () => s.start({ workspaceId, workflowId: invalidFlow, inputs: { requirement: bad } }),
     /INVALID_PORT/,
   );
@@ -209,7 +209,7 @@ test('无效需求在进入编写者前被拒绝，校验节点报错且不调�
     }
     return original(w);
   };
-  const id = s.start({ workspaceId, workflowId, inputs: { requirement: ref } }).id;
+  const id = (await s.start({ workspaceId, workflowId, inputs: { requirement: ref } })).id;
   await s.idle();
   assert.ok(mutated && cut);
   assert.equal(s.snapshot(id).status, 'running');
@@ -253,7 +253,7 @@ test('设计交付后重启复用原设计身份，不重复登记文档也不�
     }
     return original(w);
   };
-  const id = s.start({ workspaceId, workflowId, inputs: { requirement: ref } }).id;
+  const id = (await s.start({ workspaceId, workflowId, inputs: { requirement: ref } })).id;
   await s.idle();
   assert.ok(cut, '设计交付后、完成前模拟中断');
   const before = s.snapshot(id);
@@ -313,7 +313,7 @@ test('同一设计模块被多次调用时各自拥有独立子帧与设计身�
       ],
     },
   }).id;
-  const id = s.start({ workspaceId, workflowId, inputs: { requirement: ref } }).id;
+  const id = (await s.start({ workspaceId, workflowId, inputs: { requirement: ref } })).id;
   await s.idle();
   const view = s.snapshot(id);
   assert.equal(view.status, 'completed', view.reason);
@@ -370,7 +370,7 @@ test('编排模块把 reason 放进准备材料与编排输入，并只发布核
     },
   }).id;
   const reason = { trigger: '用户要求重新拆分', round: 2 };
-  const id = s.start({ workspaceId, workflowId, inputs: { design: designRef, reason } }).id;
+  const id = (await s.start({ workspaceId, workflowId, inputs: { design: designRef, reason } })).id;
   await s.idle();
   const view = s.snapshot(id);
   assert.equal(view.status, 'completed', view.reason);
@@ -421,7 +421,7 @@ test('编排准备节点校验设计结构，无效设计不启动编排 Agent',
       ],
     },
   }).id;
-  const id = s.start({ workspaceId, workflowId, inputs: { design: designRef } }).id;
+  const id = (await s.start({ workspaceId, workflowId, inputs: { design: designRef } })).id;
   await s.idle();
   const view = s.snapshot(id);
   assert.equal(view.status, 'failed');

@@ -1,3 +1,4 @@
+import { emptyRepository } from '../fixtures/git';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -34,6 +35,7 @@ test('按画布授权读写，检查点恢复、淘汰和新运行隔离', async
   const path = join(root, 'project');
   mkdirSync(path);
   const project = service.projects.create({ name: '记忆池', path, templateId: 'blank' });
+  emptyRepository(project.path);
   const graph: Graph = {
     nodes: [
       { id: 'in', type: 'start', config: { outputs: { task: 'String' } } },
@@ -53,7 +55,7 @@ test('按画布授权读写，检查点恢复、淘汰和新运行隔离', async
     ],
   };
   service.projects.createWorkflow(project.id, { id: 'memory', value: { name: '记忆池', graph } });
-  const start = (host: Service) => host.startProject(project.id, { workflowId: 'memory', inputs: { task: '测试' } }).runId;
+  const start = async (host: Service) => (await host.startProject(project.id, { workflowId: 'memory', inputs: { task: '测试' } })).runId;
   const server = createHttp(service).listen(0, '127.0.0.1');
   await once(server, 'listening');
   t.after(() => { server.closeAllConnections(); server.close(); });
@@ -106,7 +108,7 @@ test('按画布授权读写，检查点恢复、淘汰和新运行隔离', async
   assert.equal((await previewRequest({ definition: draft, graph: invalid, nodeId: 'reader' })).status, 400);
   assert.equal(transport.requests.length, 0);
   assert.deepEqual(service.db.runs(), []);
-  const runId = start(service);
+  const runId = await start(service);
   await service.idle();
   const waiting = service.snapshot(runId);
   assert.equal(waiting.status, 'waiting', waiting.reason);
@@ -154,7 +156,7 @@ test('按画布授权读写，检查点恢复、淘汰和新运行隔离', async
   assert.match(JSON.stringify(resumed.requests[3].messages), /FORBIDDEN/);
   assert.match(JSON.stringify(resumed.requests[4].messages), /DDDDD/);
   assert.doesNotMatch(JSON.stringify(resumed.requests[4].messages), /"text":"CC"/);
-  const nextId = start(next);
+  const nextId = await start(next);
   await next.idle();
   const fresh = next.snapshot(nextId);
   assert.equal(fresh.status, 'completed', fresh.reason);

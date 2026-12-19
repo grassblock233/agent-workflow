@@ -13,3 +13,14 @@ export function repositoryFixture(dir: string) {
   git('commit', '-m', 'baseline');
   return { git, base: git('rev-parse', 'HEAD') };
 }
+
+/** Empty, isolated baseline for tests which do not need tracked files. */
+export function emptyRepository(dir: string) {
+  const git = (...args: string[]) =>
+    execFileSync('git', args, { cwd: dir, stdio: 'pipe' });
+  git('init', '-b', 'main');
+  git('config', 'user.name', 'Weave Fixture');
+  git('config', 'user.email', 'fixture@example.invalid');
+  git('config', 'commit.gpgSign', 'false');
+  git('commit', '--allow-empty', '-m', 'baseline');
+}

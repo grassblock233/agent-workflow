@@ -89,7 +89,6 @@ export type PublicFrame = {
   edits?: GraphEditRecord[];
 };
 
-export type Handoff = { workflowId: string; output: string; input: string };
 
 export type CapabilityInstanceState = {
   instanceId: string;
@@ -114,7 +113,6 @@ export type Snapshot = Summary & {
     cacheUnknown: boolean;
     context?: { value: number; window: number; input: number; occupancy: number };
   };
-  handoff?: Handoff & { runId?: string; error?: string };
   discussion: Trace[];
   delivery?: Values;
   specifications: Values[];

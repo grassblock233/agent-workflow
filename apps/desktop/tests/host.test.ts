@@ -1,3 +1,4 @@
+import { emptyRepository } from '../../../tests/fixtures/git';
 import test, { type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomBytes, randomUUID } from 'node:crypto';
@@ -529,6 +530,7 @@ test('Host 退出控制消息返回真实摘要，prepareStop 冻结写入并允
 
     const projectDir = join(root, 'host-project');
     mkdirSync(projectDir, { recursive: true });
+    emptyRepository(projectDir);
     const created = await call('POST', 'projects', {
       name: '主机工程',
       path: projectDir,
@@ -646,6 +648,7 @@ test('Host 将新审批与根运行终态通知意图转发给主进程', async 
       });
     const projectDir = join(root, 'notice-project');
     mkdirSync(projectDir, { recursive: true });
+    emptyRepository(projectDir);
     const created = await call('POST', 'projects', {
       name: '通知工程',
       path: projectDir,

@@ -157,7 +157,6 @@ export function snapshot(j: Job): Snapshot {
     ...(capabilityState.length ? { capabilityState } : {}),
     delivery,
     specifications,
-    handoff: j.handoff,
     cleanup: j.cleanup,
     discussion: j.trace.filter((t) => t.type.startsWith('discussion.') || t.type === 'review.result'),
     workflow: j.workflow,

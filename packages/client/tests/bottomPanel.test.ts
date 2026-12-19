@@ -13,7 +13,6 @@ const project = (runs: ProjectInfo['runs'], missing: ProjectInfo['missing'] = []
     path: '/tmp/project-1',
     createdAt: '2026-12-18T00:00:00.000Z',
     updatedAt: '2026-12-18T00:00:00.000Z',
-    handoffs: [],
     workflows: [],
     agents: [],
     modules: [],

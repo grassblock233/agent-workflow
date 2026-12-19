@@ -52,13 +52,5 @@
       "id": "task-execution",
       "ref": "task-execution"
     }
-  ],
-  "handoffs": [
-    {
-      "from": "requirement-analysis",
-      "output": "design",
-      "to": "task-execution",
-      "input": "design"
-    }
   ]
 }

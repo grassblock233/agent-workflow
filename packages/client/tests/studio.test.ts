@@ -39,7 +39,6 @@ test('合并工程目录：工程角色/工作流覆盖同名全局与内置资�
     path: '/tmp/p1',
     createdAt: '',
     updatedAt: '',
-    handoffs: [],
     agents: [
       { id: 'shared', version: 3, value: { name: '工程角色', systemPrompt: '工程', model: 'default' } },
       { id: 'project-only', version: 1, value: { name: '仅工程', systemPrompt: '工程' } },

@@ -1,3 +1,4 @@
+import { emptyRepository } from '../fixtures/git';
 import test, { type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
@@ -20,6 +21,7 @@ const defaults = {
 };
 function harness(t: TestContext, ...responses: (Reply | ((r: Request) => Reply))[]) {
   const dir = mkdtempSync(join(tmpdir(), 'weave agent run '));
+  emptyRepository(dir);
   writeFileSync(join(dir, 'a.txt'), 'alpha\nbeta\n');
   const { client, requests } = scripted(...responses);
   const service = new Service({
@@ -90,7 +92,7 @@ test('Agent 节点动态端口：任务拼装、工具调用与命名输出映�
     answer('审查完成', call('finish_task', { outputs: { verdict: { passed: true, issues: [] } } })),
   );
   const flow = service.library.publish('workflows', { name: '审查流程', graph });
-  const started = service.start({
+  const started = await service.start({
     workflowId: flow.id,
     workspaceId: workspace.id,
     inputs: { task: '检查 a.txt', count: 2 },
@@ -129,7 +131,7 @@ test('Agent 节点缺少必填输出时节点失败并可定位到节点', async
   };
   const { service, workspace, requests } = harness(t, answer('审查完毕'));
   const flow = service.library.publish('workflows', { name: '缺输出流程', graph });
-  const started = service.start({
+  const started = await service.start({
     workflowId: flow.id,
     workspaceId: workspace.id,
     inputs: { task: '检查' },

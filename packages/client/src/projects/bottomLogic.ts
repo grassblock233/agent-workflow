@@ -49,7 +49,6 @@ export type BottomDelivery = {
   artifacts: { id: string; status: string; path?: string; reason?: string }[];
   unknownOperations: { id: string; kind: string; status: string }[];
   cleanups: string[];
-  handoff?: Snapshot['handoff'];
 };
 
 export type BottomIssue = {
@@ -214,7 +213,6 @@ export function deliveryOf(snapshot: Snapshot): BottomDelivery {
     artifacts,
     unknownOperations,
     cleanups,
-    ...(snapshot.handoff ? { handoff: snapshot.handoff } : {}),
   };
 }
 
@@ -253,8 +251,10 @@ export function issuesFor(
       id: 'run-paused',
       severity: 'warn',
       code: 'RUN_PAUSED',
-      title: '运行已暂停：' + snapshot.reason,
-      detail: '解除阻塞后会由服务重新核验并恢复；无需手动继续。',
+      title: snapshot.reason === 'GIT_BASE_UNAVAILABLE' ? '无法读取启动时的 Git 仓库或提交' : '运行已暂停：' + snapshot.reason,
+      detail: snapshot.reason === 'GIT_BASE_UNAVAILABLE'
+        ? '请恢复原仓库和提交后重新核对。'
+        : '解除阻塞后会由服务重新核验并恢复；无需手动继续。',
       runId: snapshot.id,
       action: 'run',
     });

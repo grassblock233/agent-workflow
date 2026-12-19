@@ -1,6 +1,6 @@
 import type { AgentDefinition } from '@weave/agent-node';
 import type { Ports, Values } from '@weave/workflow';
-import type { ProjectHandoff, ProjectModule, ProjectTemplateRef, MissingDependency } from './project-model';
+import type { ProjectModule, ProjectTemplateRef, MissingDependency } from './project-model';
 import type { ModelResource, Resource, Workflow } from './resources';
 import type { Summary } from './runs';
 
@@ -14,7 +14,6 @@ export type ProjectInfo = {
   updatedAt: string;
   defaultModelId?: string;
   template?: ProjectTemplateRef;
-  handoffs: ProjectHandoff[];
   workflows: Resource<Workflow>[];
   agents: Resource<AgentDefinition>[];
   modules: Resource<ProjectModule>[];

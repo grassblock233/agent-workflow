@@ -1,3 +1,4 @@
+import { emptyRepository } from '../fixtures/git';
 import test, { type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -313,6 +314,7 @@ test('HTTP：运行启动、镜像、实时优先、仅文件恢复与活动运�
   const service = create();
   const { call } = await serve(service);
   const projectDir = dir('runs-http');
+  emptyRepository(projectDir);
   const info = await (
     await call('POST', 'projects', {
       name: '运行工程',
@@ -464,6 +466,7 @@ test('HTTP：草稿保存、运行表单、input/template/result 与混合入口
   const service = create();
   const { call } = await serve(service);
   const projectDir = dir('flow-http');
+  emptyRepository(projectDir);
   const info = await (
     await call('POST', 'projects', { name: '流程工程', path: projectDir, templateId: 'blank' })
   ).json();

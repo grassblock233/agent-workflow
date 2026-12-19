@@ -25,14 +25,14 @@ function chatGraph(config: Values = {}): Graph {
     ],
   };
 }
-function startChat(
+async function startChat(
   s: Service,
   workspaceId: string,
   config: Values,
   inputs: Values = { goal: '讨论标题保存' },
 ) {
   const workflowId = s.library.publish('workflows', { name: '群聊测试', graph: chatGraph(config) }).id;
-  return s.start({ workspaceId, workflowId, inputs });
+  return await s.start({ workspaceId, workflowId, inputs });
 }
 const requestText = (messages: unknown) => JSON.stringify(messages);
 
@@ -65,7 +65,7 @@ test('群聊预置议题：host 规则达轮次上限请求用户裁决，回答
     { templates: TEMPLATES },
   );
   t.after(() => s.close());
-  const run = startChat(s, workspaceId, {
+  const run = await startChat(s, workspaceId, {
     rounds: 1,
     agenda: ['标题保存'],
     participants: ['analyst'],
@@ -140,7 +140,7 @@ test('群聊关闭末轮裁决时，主持人在轮次上限直接给出结论',
     { templates: TEMPLATES },
   );
   t.after(() => s.close());
-  const run = startChat(s, workspaceId, { rounds: 1, arbitration: false });
+  const run = await startChat(s, workspaceId, { rounds: 1, arbitration: false });
   await s.idle();
   const view = s.snapshot(run.id);
   assert.equal(view.status, 'completed', view.reason);
@@ -191,7 +191,7 @@ test('群聊 round 规则：run_round 依次发言，轮次上限后直接总结
     if (change.type === 'discussion.round.progress') stop = true;
     return result;
   };
-  const run = startChat(s, workspaceId, {
+  const run = await startChat(s, workspaceId, {
     rounds: 2,
     agenda: ['方案选择'],
     speechRule: 'round',

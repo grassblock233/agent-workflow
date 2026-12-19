@@ -30,3 +30,5 @@ Status: implemented
 ## Testing
 
 [file-delivery.test.ts](../../../../tests/integration/file-delivery.test.ts)覆盖 `readRunAnywhere` 对伪造/跨工程/失效路径的拒绝，以及无 DB 记录的历史运行经交付路由读取差异、文件、下载、预览并按确认应用；[acceptance.test.ts](../../../../tests/integration/acceptance.test.ts)覆盖双工程隔离、无模型/无 Git 文本流程迁移重跑、模板工程资源与项目级等待恢复。[runLogic.test.ts](../../../../packages/client/tests/runLogic.test.ts)覆盖轨迹级别、分页与刷新窗口合并；[runView.test.ts](../../../../packages/client/tests/runView.test.ts)覆盖过程分组与检查器；[projectSettings.test.ts](../../../../packages/client/tests/projectSettings.test.ts)覆盖授权设置字段。
+
+根运行的启动条件和隐式交接规则以[根运行启动检查](../architecture/2026-12-19-root-run-admission.md)为准。
