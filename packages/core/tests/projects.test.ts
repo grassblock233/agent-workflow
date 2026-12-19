@@ -119,7 +119,7 @@ test('模板摘要与模板工程创建：结构、业务文件不变、复制�
   const reqSummary = summaries.find((row) => row.id === 'requirement-analysis')!;
   assert.equal(reqSummary.defaultWorkflow, 'requirement-analysis');
   assert.deepEqual(reqSummary.prerequisites, ['model', 'credential']);
-  assert.deepEqual(reqSummary.workflows, [{ id: 'requirement-analysis', name: '需求分析', nodes: 4 }]);
+  assert.deepEqual(reqSummary.workflows, [{ id: 'requirement-analysis', name: '需求分析', nodes: 3 }]);
   assert.deepEqual(
     reqSummary.agents.map((row) => row.id),
     ['analyst', 'designer', 'requirements-reviewer', 'facilitator'],
@@ -138,11 +138,11 @@ test('模板摘要与模板工程创建：结构、业务文件不变、复制�
     'projects/software-development.json',
     'agents/analyst.json',
     'agents/executor.json',
-    'workflows/requirement-analysis/workflow.json',
+    'workflows/requirement-analysis/text.json',
     'workflows/task-execution/workflow.json',
   ].map((file) => [file, readFileSync(join(TEMPLATES, file), 'utf8')] as const);
   const templateWorkflow = JSON.parse(
-    readFileSync(join(TEMPLATES, 'workflows/requirement-analysis/workflow.json'), 'utf8'),
+    readFileSync(join(TEMPLATES, 'workflows/requirement-analysis/text.json'), 'utf8'),
   ) as Workflow;
 
   const blankDir = dir('blank');

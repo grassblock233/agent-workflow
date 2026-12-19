@@ -8,6 +8,7 @@ import {
 } from 'react';
 import type { Catalog, Interaction, ProjectInfo, ProjectRun, Resource, Workflow } from '@weave/contracts';
 import { api, type NodeCatalog } from '../api/index';
+import {libraryApi} from '../api/library';
 import { projects } from '../api/projects';
 import AgentLibrary from '../library/AgentLibrary';
 import ToolLibrary from '../library/ToolLibrary';
@@ -389,7 +390,13 @@ export default function ProjectShell({
 
   const fetchResources = useCallback(async (signal?: AbortSignal) => {
     try {
-      const [catalog, types] = await Promise.all([api.catalog(), api.nodes()]);
+      const [catalog, types, library] = await Promise.all([api.catalog(), api.nodes(),libraryApi.modules(projectId,signal)]);
+      for(const entry of library) {
+        if(entry.scope!=='builtin'||!entry.kind)continue;
+        const defaults=entry.definition?.graph?{kind:'composite',sourceId:entry.id,graph:entry.definition.graph}:
+          {kind:'atomic',name:entry.id,host:entry.id==='review-panel'?'requirements-reviewer':'facilitator',minSpeakers:entry.id==='review-panel'?2:1};
+        types.nodes.push({type:'module',name:entry.id,title:entry.name,version:1,inputs:entry.inputs??{},outputs:entry.outputs??{},defaults});
+      }
       if (!signal?.aborted) {
         setResources({ catalog, types });
         setResourcesError('');
@@ -397,7 +404,7 @@ export default function ProjectShell({
     } catch (error) {
       if (!signal?.aborted) setResourcesError(simpleError(error, '无法读取节点目录与本机资源，请重试。'));
     }
-  }, []);
+  }, [projectId]);
 
   const reloadResources = useCallback(async () => {
     setResourcesError('');

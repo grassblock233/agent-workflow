@@ -27,11 +27,12 @@ export interface ModuleRuntime {
   document(ctx: Execution, doc: import('./export').Document): void;
   checkRole(d: AgentDefinition): void;
   roles(): string[];
-  role(template: string): AgentDefinition;
+  role(template: string, override?: { model?: string }): AgentDefinition;
   agent(
     ctx: Execution,
     o: {
       key: string;
+      requireFinalText?: boolean;
       task: string;
       definition: AgentDefinition;
       cwd?: string;

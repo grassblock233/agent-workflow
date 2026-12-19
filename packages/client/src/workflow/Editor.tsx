@@ -392,6 +392,7 @@ export default function Editor({
   function enterFromCanvas(id: string) {
     const target = g.nodes.find((item) => item.id === id);
     if (target?.type === 'module' && target.config.kind === 'composite') return enter(id);
+    if (target?.config.kind==='atomic') return choose(id);
     const enterDraft = () => enter(id);
     if (target && target.type !== 'subgraph' && String(target.type) !== 'module' && String(target.type) !== 'call')
       return;
@@ -654,6 +655,10 @@ export default function Editor({
     if (n.type === 'template') n.config = { template: '{{text}}' };
     if (n.type === 'concat') n.config = { inputs: ['a','b'].map(id => ({id,label:id})), separator: '' };
     if (n.type === 'tool') n.config = { name: type.name, params: type.name==='write_file'?{path:{source:'literal',value:''},content:{source:'edge'}}:{} };
+    if (n.type === 'module' && type.defaults?.kind) {
+      n.config=structuredClone(type.defaults);
+      return n;
+    }
     if (n.type === 'module') {
       const resource = types.projectModules?.find(row => row.id === type.name);
       if (resource?.value.graph && hasTextPorts(resource.value.graph)) {

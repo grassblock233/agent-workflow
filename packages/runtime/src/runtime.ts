@@ -206,7 +206,7 @@ export function getWorkspace(job: Job) {
   return item(job.catalog, 'workspaces', job.workspaceId).value;
 }
 export function modelFor(c: Catalog, d: AgentDefinition) {
-  const m = item(c, 'models', d.model ?? 'default').value;
+  const m = item(c, 'models', d.model ?? c.defaultModelId ?? 'default').value;
   return resolveModel(m, item(c, 'providers', m.providerId).value);
 }
 export function definition(c: Catalog, config: Values): AgentDefinition {
@@ -1353,8 +1353,9 @@ export class Runtime {
     for (const name of d.tools ?? [])
       if (!builtins.includes(name) || this.policy(name) === 'deny') throw Error('TOOL_REVOKED ' + name);
   }
-  role(template: string) {
+  role(template: string, override?: { model?: string }) {
     const d = definition(this.job.catalog, { template });
+    if (override) d.model = override.model;
     const model = modelFor(this.job.catalog, d);
     this.checkModelShape(model);
     if (model.tools === false) throw Error('TOOLS_NOT_SUPPORTED');

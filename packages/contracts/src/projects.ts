@@ -102,6 +102,10 @@ export type LibraryAgent = {
 };
 
 export type LibraryModule = {
+  category?: string;
+  kind?: 'atomic'|'composite';
+  expandable?:boolean;
+  definition?:ProjectModule;
   id: string;
   name: string;
   scope: 'builtin' | 'project';

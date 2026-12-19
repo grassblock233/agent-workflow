@@ -638,13 +638,11 @@ test('模块库：内置模块、工程模块覆盖与引用位置', async (t) =
   assert.deepEqual(
     modules.map((row) => row.id),
     [
-      'multi-agent-debate',
-      'agent-execution',
-      'group-chat',
       'requirement-analysis',
-      'design-spec',
+      'group-chat',
+      'review-panel',
+      'agent-execution',
       'task-planning',
-      'git-baseline',
       'task-execution',
     ],
   );
@@ -654,25 +652,18 @@ test('模块库：内置模块、工程模块覆盖与引用位置', async (t) =
     assert.ok(row.name);
   }
   const byId = (id: string) => modules.find((row) => row.id === id)!;
-  assert.equal(byId('multi-agent-debate').name, '主持式讨论');
-  assert.equal(byId('requirement-analysis').name, '需求讨论与独立审查');
-  assert.equal(byId('requirement-analysis').references.length, 1);
-  assert.deepEqual(byId('requirement-analysis').references[0], {
-    workflowId: 'requirement-analysis',
-    workflowName: '需求分析',
-    nodeId: 'analysis',
-  });
-  assert.deepEqual(byId('design-spec').references[0], {
-    workflowId: 'requirement-analysis',
-    workflowName: '需求分析',
-    nodeId: 'design',
-  });
+  assert.equal(byId('review-panel').expandable,false);
+  assert.equal(byId('requirement-analysis').name, '需求分析');
+  assert.equal(byId('requirement-analysis').expandable,true);
+  assert.deepEqual(byId('requirement-analysis').outputs,{requirement:'String',design:'String'});
+  assert.deepEqual(byId('requirement-analysis').definition?.graph?.nodes.map(n=>n.id),['in','chat','designer','out']);
+  assert.deepEqual(byId('requirement-analysis').references,[]);
   assert.deepEqual(byId('task-execution').references[0], {
     workflowId: 'task-execution',
     workflowName: '任务编排与执行',
     nodeId: 'execute',
   });
-  assert.deepEqual(byId('multi-agent-debate').references, []);
+  assert.deepEqual(byId('review-panel').references, []);
 
   const modulesDir = join(projectPath, '.weave/modules');
   mkdirSync(modulesDir, { recursive: true });
@@ -728,7 +719,7 @@ test('模块库：内置模块、工程模块覆盖与引用位置', async (t) =
   assert.equal(projectModule.version, 2);
   assert.equal(projectModule.references.length, 1);
   assert.equal(projectModule.references[0].workflowId, 'requirement-analysis');
-  assert.equal(builtinModule.name, '需求讨论与独立审查');
+  assert.equal(builtinModule.name, '需求分析');
   assert.deepEqual(builtinModule.references, [], '模块引用按实际生效来源归工程');
   const custom = modules.find((row) => row.id === 'custom')!;
   assert.equal(custom.scope, 'project');
@@ -743,7 +734,7 @@ test('模块库：内置模块、工程模块覆盖与引用位置', async (t) =
   ]);
   assert.equal(
     modules.some((row) => row.id === 'design-spec' && row.scope === 'builtin'),
-    true,
+    false,
   );
 });
 

@@ -243,7 +243,7 @@ test('工程模块：CRUD/单份当前定义/端口/库条目/旧格式拒绝与
   assert.equal(builtin.editable, false);
   assert.equal('versions' in builtin, false);
   assert.deepEqual(builtin.inputs, { brief: 'String' });
-  assert.deepEqual(builtin.outputs, { requirement: 'RequirementSpec' });
+  assert.deepEqual(builtin.outputs, { requirement: 'String',design:'String' });
 
   // Old multi-version resources are rejected and left untouched, never auto-reset.
   mkdirSync(join(projectPath, '.weave', 'modules'), { recursive: true });

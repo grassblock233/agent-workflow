@@ -308,3 +308,107 @@ export function DecisionFields({
     </fieldset>
   );
 }
+
+export function DiscussionFields({
+  config,
+  catalog,
+  patch,
+}: {
+  config: Values;
+  catalog: Catalog;
+  patch: (fields: Values) => void;
+}) {
+  const participants = (config.participants ?? []) as string[];
+  const models = (config.participantModels ?? {}) as Record<string, string>;
+  const roles = catalog['agent-templates'];
+  function selectModel(label: string, value: string | undefined, change: (id: string) => void) {
+    return (
+      <label>
+        {label}
+        <select value={value ?? ''} onChange={(e) => change(e.target.value)}>
+          <option value="">工程默认</option>
+          {catalog.models.map((row) => (
+            <option key={row.id} value={row.id}>
+              {row.value.name}
+            </option>
+          ))}
+        </select>
+      </label>
+    );
+  }
+  return (
+    <fieldset>
+      <legend>
+        {config.name === 'review-panel'
+          ? '审查团审查'
+          : config.preset === 'requirement'
+            ? '需求讨论'
+            : '群聊讨论'}
+      </legend>
+      <label>
+        主持人
+        <select value={String(config.host)} onChange={(e) => patch({ host: e.target.value })}>
+          {roles.map((row) => (
+            <option key={row.id} value={row.id}>
+              {row.value.name}
+            </option>
+          ))}
+        </select>
+      </label>
+      {selectModel('主持模型', config.model as string | undefined, (id) => patch({ model: id || undefined }))}
+      {(
+        [
+          ['members', '成员上限', 8],
+          [
+            'minSpeakers',
+            '每题最少发言人数',
+            config.preset === 'requirement' || config.name === 'review-panel' ? 2 : 1,
+          ],
+          ['rounds', '每题发言上限', 12],
+          ['maxTopics', '议题上限', 20],
+        ] as const
+      ).map(([key, label, initial]) => (
+        <label key={key}>
+          {label}
+          <input
+            type="number"
+            min={1}
+            value={String(config[key] ?? initial)}
+            onChange={(e) => patch({ [key]: Number(e.target.value) })}
+          />
+        </label>
+      ))}
+      <fieldset>
+        <legend>允许邀请的角色</legend>
+        {roles.map(({ id, value }) => {
+          const enabled = participants.includes(id);
+          function model(model: string) {
+            const next = { ...models };
+            if (model) next[id] = model;
+            else delete next[id];
+            return next;
+          }
+          return (
+            <div key={id}>
+              <label className="choice">
+                <input
+                  type="checkbox"
+                  checked={enabled}
+                  onChange={() =>
+                    patch({
+                      participants: enabled ? participants.filter((v) => v !== id) : participants.concat(id),
+                      participantModels: enabled ? model('') : models,
+                    })
+                  }
+                />
+                {value.name}
+              </label>
+              {enabled &&
+                selectModel(value.name + ' 模型', models[id], (v) => patch({ participantModels: model(v) }))}
+            </div>
+          );
+        })}
+      </fieldset>
+    </fieldset>
+  );
+}

@@ -963,7 +963,11 @@ try {
   await button('撤销').click();
   await localInput.waitFor();
   const copiedEdge = page.locator('.studio-tab-pane:visible .react-flow__edge[aria-label="Edge from in to out"]');
-  await copiedEdge.waitFor({ state: 'attached' });
+  await copiedEdge.waitFor({ state: 'attached' }).catch(async error=>{
+    const pane=page.locator('.studio-tab-pane:visible');
+    console.error(await pane.locator('.react-flow__node,.react-flow__edge').evaluateAll(nodes=>nodes.map(n=>[n.getAttribute('data-id'),n.getAttribute('aria-label'),n.textContent])));
+    throw error;
+  });
   await copiedEdge.dispatchEvent('click');
   await page.locator('div.react-flow__edge-toolbar').getByRole('button', { name: '断开', exact: true }).click();
   await button('菜单').click();

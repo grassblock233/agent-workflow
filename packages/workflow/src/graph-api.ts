@@ -1,6 +1,7 @@
 export * from './graph';
 export {
   prepareTextGraph,
+  discussionPorts,
   textTool,
   textParameters,
   portTypes,

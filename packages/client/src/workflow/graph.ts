@@ -1,5 +1,5 @@
 import type { Graph, Node, Edge, Workflow, Shape, Ports, Values } from '@weave/contracts';
-import { hasTextPorts, prepareTextGraph, textParameters, type TextGraph, portTypes, source, target, executionEdges, memoryAccess, validateMemoryEdge, type MemoryEdge } from '@weave/workflow/graph';
+import { discussionPorts, hasTextPorts, prepareTextGraph, textParameters, type TextGraph, portTypes, source, target, executionEdges, memoryAccess, validateMemoryEdge, type MemoryEdge } from '@weave/workflow/graph';
 import type { NodeCatalog } from '../api/index';
 import { agentPortsFromConfig, resolveAgentDefinition } from '../library/agentLogic';
 import {
@@ -64,6 +64,7 @@ export function ports(n: Node, types: NodeCatalog): Shape {
   if (config.mode==='normal' && n.type==='agent') return {inputs:portTypes(config.inputs),outputs:{text:'String'}};
   if (binaryNode(n)) return {inputs: portTypes(config.inputs), outputs:{yes:'String?',no:'String?'}};
   if (n.type === 'merge' && (Array.isArray(config.inputs) || config.textJoin)) return {inputs:portTypes(config.inputs),outputs:{text:'String'}};
+  if (n.type === 'module' && config.kind === 'atomic') return discussionPorts(config);
   if (n.type === 'module' && config.kind === 'composite') return safeGraphEndpoints(config.graph as Graph);
   if (n.type === 'tool' && config.params) {
     const inputs: Ports = {};

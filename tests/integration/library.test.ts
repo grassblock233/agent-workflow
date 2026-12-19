@@ -253,13 +253,11 @@ test('HTTP：角色与模块库合并、复制、发布、引用与替换删除'
   assert.deepEqual(
     body.modules.map((row: { id: string }) => row.id),
     [
-      'multi-agent-debate',
-      'agent-execution',
-      'group-chat',
       'requirement-analysis',
-      'design-spec',
+      'group-chat',
+      'review-panel',
+      'agent-execution',
       'task-planning',
-      'git-baseline',
       'task-execution',
     ],
   );
@@ -279,7 +277,7 @@ test('HTTP：角色与模块库合并、复制、发布、引用与替换删除'
   }[];
   const requirement = modules.find((row) => row.id === 'requirement-analysis')!;
   assert.equal(requirement.scope, 'builtin');
-  assert.equal(requirement.references.length, 1);
+  assert.equal(requirement.references.length, 0);
 });
 
 test('HTTP：供应商连接测试成功、缺凭据、失败分类与密钥不泄露', async (t) => {

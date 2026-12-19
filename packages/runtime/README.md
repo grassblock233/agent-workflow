@@ -7,6 +7,8 @@ kind: "package-reference"
 
 ## 概述
 
+特殊模块按处理器名称绑定，工程同名资源不能替换它。普通角色和讨论角色未指定模型时使用工程默认模型。
+
 普通 Agent 按节点端口组织材料，绑定当前角色和模型，按调用路径加载技能。终结正文规则见[运行输入](../../docs/backend/agent-prompt-sources.md#3-运行输入)。
 
 `@weave/runtime` 是节点执行环境：为[图引擎](../workflow/README.md)注册内置节点、Agent 与业务模块处理器，运行 Agent 循环与工具批次，管理成员作用域、画布记忆池、运行中图编辑和工具授权，并把内部运行状态投影成公开视图。它只依赖底层运行组件，不导入 [Core](../core/README.md)、[Projects](../projects/README.md)、HTTP 或 DAO；应用级事务、调度、恢复位置与持久事件由 Core 负责。

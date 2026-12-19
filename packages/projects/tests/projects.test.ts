@@ -371,7 +371,7 @@ test('templatesSummary：省略 templates 时读取仓库模板，自定义目�
   const requirement = summaries.find((row) => row.id === 'requirement-analysis');
   assert.deepEqual(requirement?.prerequisites, ['model', 'credential']);
   assert.deepEqual(requirement?.workflows, [
-    { id: 'requirement-analysis', name: '需求分析', nodes: 4 },
+    { id: 'requirement-analysis', name: '需求分析', nodes: 3 },
   ]);
   assert.deepEqual(
     requirement?.agents.map((row) => row.id),
@@ -470,14 +470,14 @@ test('create：复制模板到 .weave、单份资源文件、workspace/最近记
   const projectPath = h.dir('template-project');
   writeFileSync(join(projectPath, '业务文件.txt'), '不要改动');
   const templateAgent = readJson(join(TEMPLATES, 'agents', 'analyst.json'));
-  const templateWorkflow = readJson(join(TEMPLATES, 'workflows', 'requirement-analysis', 'workflow.json'));
+  const templateWorkflow = readJson(join(TEMPLATES, 'workflows', 'requirement-analysis', 'text.json'));
   const sources = [
     'projects/requirement-analysis.json',
     'agents/analyst.json',
     'agents/designer.json',
     'agents/requirements-reviewer.json',
     'agents/facilitator.json',
-    'workflows/requirement-analysis/workflow.json',
+    'workflows/requirement-analysis/text.json',
   ].map((file) => [file, readFileSync(join(TEMPLATES, file), 'utf8')] as const);
 
   const info = h.projects.create({

@@ -154,7 +154,8 @@ export function PortCard({ data }: NodeProps) {
   const toolbarAlign: 'start' | 'center' | 'end' =
     centerX < 110 ? 'start' : centerX > width - 110 ? 'end' : 'center';
   const portNames = JSON.stringify([Object.keys(shape.inputs ?? {}), Object.keys(shape.outputs ?? {})]);
-  const previous = useRef(portNames);
+  // 撤销会复用节点 ID 和尺寸，但重新挂载的端口仍需测量。
+  const previous = useRef<string | undefined>(undefined);
   useEffect(() => {
     if (previous.current !== portNames) update(id);
     previous.current = portNames;

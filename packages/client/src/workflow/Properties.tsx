@@ -2,7 +2,7 @@ import type { Catalog, Edge, Node, Values } from '@weave/contracts';
 import type { NodeCatalog } from '../api/index';
 import { isResourcePortType, resolveAgentDefinition } from '../library/agentLogic';
 import { JsonField } from '../primitives/JsonField';
-import { DecisionFields, PortFields, ToolFields } from './TextFields';
+import { DiscussionFields, DecisionFields, PortFields, ToolFields } from './TextFields';
 import { from, ports, to } from './graph';
 import {
   resolveCallTarget,
@@ -279,7 +279,8 @@ export function Properties({
           </fieldset>
         </>
       )}
-      {n.type === 'module' && meta && !projectModule && (
+      {n.type==='module'&&c.kind==='atomic'&&<DiscussionFields config={c} catalog={catalog} patch={patch}/>}
+      {n.type === 'module' && c.kind!=='atomic' && meta && !projectModule && (
         <>
           <strong>
             {meta.title}

@@ -7,6 +7,8 @@ kind: "package-reference"
 
 ## 概述
 
+模块目录以 `category` 分类，`kind` 区分组合与特殊模块，`expandable` 表示能否展开内部结构。内置组合的 `definition` 可复制到工程。
+
 `SkillSelection.nodeId` 使用斜杠分隔的调用路径。根节点直接使用本地 ID。
 
 只含类型的私有包，汇集工程、资源、运行、工具目录与交付的公开数据结构。客户端通过 `import type` 使用本包，[Core](../core/README.md) 及其他使用方从同一处引用。本包不含运行时导出，不读写工程文件、数据库或网络；校验、事务与持久化由实现包负责。

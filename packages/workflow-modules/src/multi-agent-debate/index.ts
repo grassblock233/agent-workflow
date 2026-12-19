@@ -66,6 +66,7 @@ type Debate = {
   results: Record<string, Finished>;
 };
 type Session = {
+  finalText?:boolean;
   key: string;
   material: unknown;
   template: string;
@@ -436,13 +437,18 @@ function team(rt: ModuleRuntime, ctx: Execution, d: Debate, o: Session, inv: Inv
       )
         return fail('FORBIDDEN');
       const def = template
-        ? readonlyRole(rt.role(template), false)
+        ? readonlyRole(rt.role(template,o.finalText?{model:(c.participantModels as Values)?.[template] as string|undefined}:undefined), false)
         : {
             name: String(role).trim(),
             systemPrompt: '你是讨论参与者。只用公开正文回答定向问题并说明依据。角色职责为 ' + String(role).trim(),
-            model: rt.role(o.template).model ?? 'default',
+            model: o.finalText?'default':rt.role(o.template).model ?? 'default',
             tools: [],
           };
+      if(o.finalText) {
+        def.model=template?(c.participantModels as Values)?.[template] as string|undefined:undefined;
+        def.agentManage=false;def.graphEdit=false;
+        delete def.inputs;delete def.outputs;
+      }
       if (o.minSpeakers !== undefined) {
         if (!d.topics.length) return fail('AGENDA_REQUIRED');
         const t = current();
@@ -490,6 +496,7 @@ function team(rt: ModuleRuntime, ctx: Execution, d: Debate, o: Session, inv: Inv
             log('conclusion', { topic, text: t.conclusion });
             return ok(t);
           }
+          if(o.finalText && (!Array.isArray(options)||options.length<2))return fail('ARBITRATION_OPTIONS_REQUIRED');
           const id = [d.id, t.id, t.version, t.round].join('-');
           t.arbitration = id;
           return {
@@ -528,7 +535,7 @@ function team(rt: ModuleRuntime, ctx: Execution, d: Debate, o: Session, inv: Inv
       { guidance: debateGuidance },
     ),
     implement(
-      finishDiscussionDefinition(o.review === true),
+      o.finalText?{name:'finish_discussion',description:'所有议题结束后记录简短结论，然后在下一条回复中输出完整正文。',parameters:schema({summary:text})}:finishDiscussionDefinition(o.review === true),
       ({ summary, issues = [] }, call) => {
         if (!d.topics.length || current()) return fail('UNFINISHED_TOPICS');
         const result: Discussion = {
@@ -624,7 +631,7 @@ export async function discuss(
       });
       if (child.outcome.status !== 'completed') return child.outcome;
       if (ctx.signal.aborted) return { status: 'paused' };
-      const body = child.inv.output!.text;
+      const body = o.finalText ? child.inv.requests.at(-1)?.reply?.blocks.map(b=>b.type==='text'?b.text:'').join('')??'' : child.inv.output!.text;
       if (!body.trim()) {
         d.results[r.call] = fail('MISSING_REQUIRED_OUTPUT', {
           topic: t.id,
@@ -692,7 +699,7 @@ export async function discuss(
       });
       if (child.outcome.status !== 'completed') return { outcome: child.outcome };
       if (ctx.signal.aborted) return { outcome: { status: 'paused' } };
-      const body = child.inv.output!.text;
+      const body = o.finalText ? child.inv.requests.at(-1)?.reply?.blocks.map(b=>b.type==='text'?b.text:'').join('')??'' : child.inv.output!.text;
       if (body.trim()) {
         const speech = {
           topic,
@@ -737,13 +744,23 @@ export async function discuss(
       d.preset = true;
       ctx.save('discussion.agenda');
     }
-    const definition = readonlyRole(rt.role(o.template));
+    const definition = readonlyRole(rt.role(o.template,o.finalText?{model:ctx.node.config.model as string|undefined}:undefined));
+    if(o.finalText) {
+      definition.model=ctx.node.config.model as string|undefined;
+      definition.agentManage=false;definition.graphEdit=false;
+      delete definition.inputs;delete definition.outputs;
+    }
     if (o.hostPrompt?.trim()) definition.systemPrompt += '\n\n' + o.hostPrompt.trim();
     const { agent, inv, outcome } = await rt.agent(ctx, {
       key: o.key,
+      requireFinalText:o.finalText,
       definition,
       reuse: o.reuse,
-      task: JSON.stringify({
+      task: o.finalText?[
+        '讨论限制 '+JSON.stringify(limits(ctx.node.config)),
+        '可邀请角色 '+JSON.stringify(ctx.node.config.participants??[]),
+        ...Object.entries(ctx.input).map(([k,v])=>k+'\n'+String(v)),
+      ].join('\n\n'):JSON.stringify({
         material: o.material,
         limits: limits(ctx.node.config),
         templates: ctx.node.config.participants ?? [],
@@ -754,6 +771,7 @@ export async function discuss(
       extra: (_, i) => [...team(rt, ctx, d, o, i), ...(o.extra?.(i, d.decisions) ?? [])],
       settle,
     });
+    if (outcome.status==='paused') return {outcome};
     d.host = agent.id;
     if (outcome.status === 'waiting' && waits(inv).some((w) => w.kind === 'childInvocation')) {
       if (!d.selection && !d.roundRun) throw Error('MISSING_SPEAKER');

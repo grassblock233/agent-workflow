@@ -95,6 +95,7 @@ function buildCards(
       outputs: entry.outputs ?? node?.outputs ?? {},
       references: entry.references ?? [],
       builtIn: true,
+      ...(entry.definition?{resource:{id:entry.id,version:entry.version??1,value:entry.definition}}:{}),
       callable: true,
     };
   };
@@ -305,7 +306,7 @@ export default function ModuleLibrary({
                           <strong>{card.name}</strong>
                           <span className="proj-badge">{moduleScopeLabel(card.scope)}</span>
                           {card.builtIn ? (
-                            <span className="proj-badge">仅可配置</span>
+                            <span className="proj-badge">{card.resource?'组合模块':'仅可配置'}</span>
                           ) : (
                             <span className="proj-badge">可编辑</span>
                           )}
@@ -338,7 +339,7 @@ export default function ModuleLibrary({
                       <footer className="lib-agent-actions">
                         {card.builtIn ? (
                           <>
-                            <small className="lib-muted">内置特殊模块仅能在工作流节点中配置。</small>
+                             {card.resource?<button type="button" className="proj-btn" onClick={event=>open(event,{kind:'copy',card})}>复制到工程</button>:<small className="lib-muted">内置特殊模块仅能在工作流节点中配置。</small>}
                             <button
                               type="button"
                               className="proj-btn"

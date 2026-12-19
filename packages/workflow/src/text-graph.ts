@@ -147,9 +147,16 @@ export function textTool(node: Node, bindings: TextBindings, path: string, draft
 
 export const placeholder = /\{\{\s*([\p{L}\p{N}_:.-]+)(\?)?\s*\}\}/gu;
 
+export function discussionPorts(c: Values): {inputs:Ports;outputs:Ports} {
+  const inputs: Ports = c.name==='review-panel'?{material:'String',criteria:'String?'}:
+    c.preset==='requirement'?{brief:'String',feedback:'String?'}:{topic:'String',material:'String?'};
+  return {inputs,outputs:{text:'String'}};
+}
+
 export function textShape(node: Node, bindings: TextBindings, path = node.id, draft = false) {
   const inputs: Ports = {};
   switch (node.type) {
+    case 'module': return discussionPorts(node.config);
     case 'input':
       fields(node.config, ['value'], path);
       if (typeof node.config.value !== 'string') throw Error(path + ' INVALID_INPUT value');
@@ -309,6 +316,24 @@ export function prepareTextGraph(
         }
         case 'module':
         case 'call': {
+          if (node.type==='module' && c.kind==='atomic') {
+            fields(c,['kind','name','preset','host','participants','members','rounds','minSpeakers','maxTopics','speechRule','arbitration','model','participantModels'],at);
+            if (!['group-chat','review-panel'].includes(String(c.name)) ||
+                (c.preset!==undefined && !(c.name==='group-chat' && c.preset==='requirement')) ||
+                (c.speechRule!==undefined && c.speechRule!=='host') ||
+                (c.arbitration!==undefined && c.arbitration!==true)) throw Error(at+' INVALID_DISCUSSION');
+            const host=c.host??(c.preset==='requirement'?'analyst':c.name==='review-panel'?'requirements-reviewer':'facilitator');
+            const participants=c.participants??[];
+            if (typeof host!=='string'||!host.trim()||!Array.isArray(participants)||participants.some(p=>typeof p!=='string'||!p.trim())) throw Error(at+' INVALID_ROLE');
+            if (c.participantModels!==undefined) fields(c.participantModels,participants,at);
+            for (const model of [c.model,...Object.values(c.participantModels??{})])
+              if (model!==undefined && (typeof model!=='string'||!model.trim())) throw Error(at+' INVALID_MODEL');
+            const minSpeakers=c.minSpeakers??(c.preset==='requirement'||c.name==='review-panel'?2:1);
+            for(const n of [minSpeakers,c.members??8,c.rounds??12,c.maxTopics??20])
+              if(!Number.isSafeInteger(n)||Number(n)<1) throw Error(at+' INVALID_LIMIT');
+            if(Number(c.members??8)<Number(minSpeakers)||Number(c.rounds??12)<Number(minSpeakers)) throw Error(at+' INSUFFICIENT_PARTICIPATION');
+            return {...node,config:{...structuredClone(c),host,minSpeakers}};
+          }
           const inline = node.type === 'module';
           fields(c, inline ? ['kind', 'graph', 'layout', 'sourceId'] : ['workflowId'], at);
           if (

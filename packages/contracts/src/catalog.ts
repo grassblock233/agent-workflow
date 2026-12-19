@@ -12,6 +12,7 @@ export type Resources = {
 
 export type Catalog = { [K in keyof Resources]: Resource<Resources[K]>[] } & {
   /** Current workflows and module history injected by Projects.catalog; never DB collections. */
+  defaultModelId?: string;
   projectWorkflows?: Resource<Workflow>[];
   projectModules?: Resource<ProjectModule>[];
 };

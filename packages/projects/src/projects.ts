@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { validateAgentDefinition, type AgentDefinition } from '@weave/agent-node';
 import { Conflict, type Database, type Versioned } from '@weave/dao';
 import {
+  discussionPorts,
   endpoints,
   json,
   terminal,
@@ -161,6 +162,16 @@ function rewriteAgentReferences(graph: Graph | undefined, from: string, to: stri
   for (const node of graph.nodes) {
     if ((node?.type === 'subgraph' || node?.config?.kind === 'composite') && node.config?.graph)
       rewriteAgentReferences(node.config.graph as Graph, from, to);
+    if (node?.type==='module' && node.config.kind==='atomic') {
+      const c=node.config;
+      if(c.host===from)c.host=to;
+      if(Array.isArray(c.participants)&&c.participants.includes(from)){
+        if(c.participants.includes(to))throw Error('DUPLICATE_PARTICIPANT');
+        c.participants=c.participants.map(p=>p===from?to:p);
+        const models=c.participantModels as Values|undefined;
+        if(models&&Object.hasOwn(models,from)){models[to]=models[from];delete models[from]}
+      }
+    }
     if (node?.type !== 'agent' || node.config?.template !== from) continue;
     const config: Record<string, unknown> = { ...node.config, template: to };
     delete config.version;
@@ -1184,6 +1195,7 @@ export class Projects {
   private workflowReferences(path: string) {
     const agents = new Map<string, LibraryReference[]>();
     const modules = new Map<string, LibraryReference[]>();
+    const atomic = new Map<string, LibraryReference[]>();
     const add = (target: Map<string, LibraryReference[]>, id: string, reference: LibraryReference) => {
       const list = target.get(id) ?? [];
       list.push(reference);
@@ -1205,6 +1217,12 @@ export class Projects {
               ...(typeof node.label === 'string' && node.label ? { label: node.label } : {}),
             });
           } else if (node?.type === 'module') {
+            if (node.config.kind==='atomic') {
+              add(atomic,String(node.config.name),{workflowId:workflow.id,workflowName,nodeId:node.id});
+              for(const template of [node.config.host,...(Array.isArray(node.config.participants)?node.config.participants:[])])
+                if(typeof template==='string') add(agents,template,{workflowId:workflow.id,workflowName,nodeId:node.id});
+              continue;
+            }
             const name = node.config?.name;
             if (typeof name !== 'string' || !name.trim()) continue;
             add(modules, name.trim(), {
@@ -1218,7 +1236,7 @@ export class Projects {
       };
       visit(workflow.value?.graph);
     }
-    return { agents, modules };
+    return { agents, modules, atomic };
   }
 
   libraryAgents(projectId: string): { agents: LibraryAgent[] } {
@@ -1412,7 +1430,7 @@ export class Projects {
 
   libraryModules(projectId: string): { modules: LibraryModule[] } {
     const { path } = this.locate(projectId);
-    const references = this.workflowReferences(path).modules;
+    const {modules:references,atomic} = this.workflowReferences(path);
     const projectFiles = listResourceFiles<ProjectModule>(path, 'module');
     const projectById = new Map(projectFiles.map((file) => [file.id, file]));
     const modules: LibraryModule[] = [];
@@ -1422,13 +1440,25 @@ export class Projects {
         id: file.id,
         name: typeof file.value?.name === 'string' && file.value.name ? file.value.name : file.id,
         scope: 'project',
+        category:'自定义模块',kind:'composite',expandable:!!ports,
         version: file.version,
         ...(ports ? { inputs: ports.inputs, outputs: ports.outputs } : {}),
         editable: true,
         references: references.get(file.id) ?? [],
       });
     };
-    for (const [id, handler] of Object.entries(this.deps.builtinModules())) {
+    const builtins = this.deps.builtinModules();
+    const discussion = !!builtins['group-chat'];
+    if (discussion) {
+      const def = this.templates.get('requirement-analysis')?.workflows[0]?.value.graph.nodes.find(n=>n.config.kind==='composite');
+      if(def) {
+        const definition={name:'需求分析',graph:structuredClone(def.config.graph as Graph)};
+        modules.push({id:'requirement-analysis',name:definition.name,scope:'builtin',version:1,category:'群聊讨论',kind:'composite',expandable:true,definition,editable:false,references:[],...this.deps.modulePorts(definition)});
+      }
+      for(const [id,name] of [['group-chat','群聊讨论'],['review-panel','审查团审查']]) modules.push({id,name,scope:'builtin',version:1,category:'群聊讨论',kind:'atomic',expandable:false,editable:false,references:[...(atomic.get(id)??[]),...(projectById.has(id)?[]:references.get(id)??[])],...discussionPorts({name:id})});
+    }
+    for (const [id, handler] of Object.entries(builtins)) {
+      if(discussion && ['group-chat','multi-agent-debate','requirement-analysis','design-spec','git-baseline'].includes(id))continue;
       const project = projectById.get(id);
       let ports: { inputs: Ports; outputs: Ports } | undefined;
       try {
@@ -1688,6 +1718,7 @@ export class Projects {
         ...base['agent-templates'].filter((row) => !projectAgentIds.has(row.id)),
       ],
       workflows: [...workflows, ...base.workflows.filter((row) => !projectWorkflowIds.has(row.id))],
+      ...(manifest.defaultModelId ? {defaultModelId:manifest.defaultModelId}:{}),
       projectWorkflows: workflows,
       projectModules,
     };
@@ -1718,6 +1749,12 @@ export class Projects {
       for (const node of graph.nodes) {
         if ((node?.type === 'subgraph' || node?.config?.kind === 'composite') && node.config?.graph) visit(node.config.graph as Graph);
         if (node?.type === 'module') {
+          if(node.config.kind==='atomic'){
+            const host=node.config.host??(node.config.preset==='requirement'?'analyst':node.config.name==='review-panel'?'requirements-reviewer':'facilitator');
+            for(const id of [host,...(Array.isArray(node.config.participants)?node.config.participants:[])])
+              if(typeof id==='string') referenced.push({id});
+            continue;
+          }
           const name = node.config?.name;
           if (typeof name === 'string' && name.trim()) {
             const moduleName = name.trim();

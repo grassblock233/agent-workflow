@@ -1,4 +1,4 @@
-import { endpoints, type Graph, type Ports } from '@weave/workflow';
+import { portTypes, endpoints, type Graph, type Ports } from '@weave/workflow';
 import type { Catalog, ProjectModule, Resource, Workflow } from '@weave/contracts';
 
 export type ProjectModuleTarget = {
@@ -37,7 +37,8 @@ export function modulePortsOf(value: unknown): { inputs: Ports; outputs: Ports }
   const graph = moduleGraphOf(value);
   if (!graph) return;
   try {
-    return endpoints(graph);
+    const shape=endpoints(graph);
+    return {inputs:portTypes(shape.inputs),outputs:portTypes(shape.outputs)};
   } catch {
     return;
   }
@@ -110,7 +111,7 @@ export function checkWorkflowRecursion(catalog: Catalog, root: RecursionRoot): v
         });
         continue;
       }
-      if (node.type === 'module') {
+      if (node.type === 'module' && node.config.kind !== 'atomic') {
         if (node.config?.implementation !== undefined) throw Error('INVALID_VERSION');
         const target = resolveProjectModule(catalog, node.config?.name);
         if (!target) continue;

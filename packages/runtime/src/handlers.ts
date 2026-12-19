@@ -4,6 +4,7 @@ import { createShellTools } from '@weave/tool-shell';
 import { createFileTools } from '@weave/tool-file';
 import { Registry } from '@weave/tool';
 import {
+  discussionPorts,
   textTool,
   binaryShape,
   textHandlers,
@@ -246,6 +247,22 @@ export function handlers(c: Catalog, ext: Extensions = {}, rt?: Runtime) {
         },
         execute: (ctx) => rt!.independent(ctx),
       };
+    if (node.type==='module' && node.config.kind==='atomic') {
+      const chat=modules['group-chat'];
+      if (!chat || !['group-chat','review-panel'].includes(String(node.config.name))) throw Error('UNKNOWN_DISCUSSION');
+      return {
+        version:1,ports:discussionPorts,
+        validate(config) {
+          for(const id of [config.host as string,...(config.participants as string[]??[])]) {
+            const role=definition(c,{template:id});
+            const model=modelFor(c,{...role,model:(id===config.host?config.model:(config.participantModels as Values)?.[id]) as string|undefined});
+            rt?.checkModelForValidation(model);
+            if(id===config.host && model.tools===false) throw Error('TOOLS_NOT_SUPPORTED '+id);
+          }
+        },
+        execute:chat.execute,
+      };
+    }
     if (node.type === 'module') {
       if (node.config?.implementation !== undefined || node.config?.version !== undefined)
         throw Error('INVALID_VERSION');

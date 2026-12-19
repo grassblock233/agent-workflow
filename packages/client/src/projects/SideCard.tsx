@@ -105,8 +105,10 @@ function groupNodes(nodes: NodeCatalog['nodes'], query: string, text?: NodeCatal
   const groups = new Map<string, { index: number; title: string; type: Kind }[]>();
   for (const label of Object.values(nodeGroups)) groups.set(label, []);
   nodes.forEach((node, index) => {
-    const label = nodeGroups[node.type] ?? '其他';
-    if (text && !['start','end','agent','condition','merge','wait','call','template','input','concat','tool'].includes(node.type) &&
+    const discussion=node.type==='module'&&!!node.defaults?.kind;
+    if(!text&&discussion)return;
+    const label = discussion?'群聊讨论':text&&node.type==='module'?'自定义模块':nodeGroups[node.type] ?? '其他';
+    if (text && !discussion && !['start','end','agent','condition','merge','wait','call','template','input','concat','tool'].includes(node.type) &&
       !(node.type==='module' && text.projectModules?.some(m=>m.id===node.name && m.value.graph && hasTextPorts(m.value.graph)))) return;
     if (!text && node.type==='agent' && node.name==='judge') return;
     const title = text && node.type==='condition'?'条件判断':titleFor(node);

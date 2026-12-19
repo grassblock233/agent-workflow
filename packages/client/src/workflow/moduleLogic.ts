@@ -119,6 +119,7 @@ export function resolveProjectModuleTarget(
   modules: readonly Resource<ProjectModule>[] | undefined,
 ): ProjectModuleTarget {
   const name = typeof config.name === 'string' ? config.name.trim() : '';
+  if(config.kind==='atomic'||config.kind==='composite') return {name,moduleName:name,known:false,missing:false};
   const explicit = config.projectModule === true;
   const valid = (modules ?? []).filter((row) => row && row.id === name && !!moduleGraphOf(row.value));
   const resource = valid.reduce<Resource<ProjectModule> | undefined>(
