@@ -3,8 +3,10 @@ import test from 'node:test';
 import type { Graph, Node, NodeType, ProjectModule, Resource, Workflow } from '@weave/contracts';
 import type { NodeCatalog } from '../src/api/index';
 import { describeProjectError } from '../src/projects/logic';
+import { describeEditorError } from '../src/workflow/validation';
 import {
   blankModuleValue,
+  checkModuleEndpoints,
   copyModuleId,
   graphEndpoints,
   moduleGraphOf,
@@ -21,6 +23,20 @@ const catalog = (extra: Partial<NodeCatalog> = {}): NodeCatalog =>
 
 const node = (id: string, type: string, config: Record<string, unknown> = {}) =>
   ({ id, type, config }) as unknown as Node;
+
+test('模块校验区分入口、出口和端口不一致，画布报错使用中文', () => {
+  const graph: Graph = { nodes: [], edges: [] };
+  assert.throws(() => checkModuleEndpoints(graph), /缺少入口/);
+  graph.nodes.push(node('s', 'start'));
+  assert.throws(() => checkModuleEndpoints(graph), /缺少出口/);
+  graph.nodes.push(node('e', 'end'), node('e2', 'end', { inputs: { task: 'String' } }));
+  assert.throws(() => checkModuleEndpoints(graph), /SUBGRAPH_EXIT_SHAPE/);
+  assert.match(describeEditorError('SUBGRAPH_EXIT_SHAPE', graph), /出口的端口不一致/);
+  assert.match(describeEditorError('INVALID_MODULE_GRAPH', graph), /模块图无效/);
+  assert.match(describeEditorError('root MISSING_REQUIRED_INPUT e.task', graph), /出口.*task.*缺少输入/);
+  assert.match(describeEditorError('root CYCLE s', graph), /循环/);
+  assert.doesNotMatch(describeEditorError('UNEXPECTED_FAILURE', graph), /[A-Z]/);
+});
 
 function workflowResource(
   id: string,

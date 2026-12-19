@@ -13,7 +13,7 @@ import { libraryApi, type LibraryModule, type LibraryReference } from '../api/li
 import { projects } from '../api/projects';
 import Icon, { type IconName } from '../primitives/Icon';
 import { describeProjectError, missingDependencyText } from '../projects/logic';
-import ModuleEditorDialog from './ModuleEditorDialog';
+import type { ModuleSelection } from './ModuleEditor';
 import { ModuleMetaDialog, ModuleReferencesDialog } from './ModuleDialogs';
 import { groupByScope, moduleScopeLabel, referenceSummary } from './logic';
 import { copyModuleId, currentProjectModules, moduleGraphOf, modulePortsOf } from '../workflow/moduleLogic';
@@ -45,8 +45,7 @@ type ModuleCard = {
 type DialogState =
   | { kind: 'create' }
   | { kind: 'copy'; card: ModuleCard }
-  | { kind: 'references'; card: ModuleCard }
-  | { kind: 'edit'; resource: Resource<ProjectModule>; references: LibraryReference[] };
+  | { kind: 'references'; card: ModuleCard };
 
 function portText(ports: Ports): string {
   return (
@@ -121,8 +120,10 @@ export default function ModuleLibrary({
   catalog,
   types,
   onReloadProject,
+  onEdit,
 }: {
   project: ProjectInfo;
+  onEdit: (selection: ModuleSelection) => void;
   catalog?: Catalog;
   types?: NodeCatalog;
   onReloadProject?: () => Promise<unknown> | unknown;
@@ -350,13 +351,7 @@ export default function ModuleLibrary({
                               title={
                                 !card.resource ? '缺少模块资源，请刷新后重试' : '编辑模块图并保存当前定义'
                               }
-                              onClick={(event) =>
-                                open(event, {
-                                  kind: 'edit',
-                                  resource: card.resource!,
-                                  references: card.references,
-                                })
-                              }
+                              onClick={() => onEdit({ resource: card.resource!, references: card.references })}
                             >
                               <Icon name="pencil-square" size={13} /> 编辑
                             </button>
@@ -456,18 +451,6 @@ export default function ModuleLibrary({
           title={dialog.card.name}
           references={dialog.card.references}
           onClose={() => setDialog(undefined)}
-        />
-      )}
-      {dialog?.kind === 'edit' && (
-        <ModuleEditorDialog
-          trigger={trigger}
-          projectId={project.id}
-          module={dialog.resource}
-          catalog={catalog}
-          types={types}
-          references={dialog.references}
-          onClose={() => setDialog(undefined)}
-          onSaved={refresh}
         />
       )}
     </div>

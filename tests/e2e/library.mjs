@@ -218,7 +218,10 @@ try {
   const created = page.getByText('已新建模块“弹窗验收模块”。', { exact: true });
   await created.waitFor();
   await card.getByRole('button', { name: '编辑', exact: true }).click();
-  const editor = page.locator('dialog.module-editor-dialog');
+  const editor = page.locator('.studio-content > .module-editor');
+  await editor.waitFor();
+  assert.equal(await page.locator('dialog[open]').count(), 0);
+  assert.ok(await nav('模块库').isVisible());
   await editor.getByLabel('模块说明').fill('编辑后保存');
   await sleep(800);
   await editor.getByRole('button', { name: '保存', exact: true }).click();
@@ -231,6 +234,44 @@ try {
   const box = await saved.boundingBox();
   assert.ok(box && box.y >= 0 && box.y <= 16 && Math.abs(box.x + box.width / 2 - page.viewportSize().width / 2) < 1);
   await saved.waitFor({ state: 'detached', timeout: 5000 });
+
+  await card.getByRole('button', { name: '编辑', exact: true }).click();
+  assert.equal(await editor.getByLabel('模块说明').inputValue(), '编辑后保存');
+  const panel = editor.locator('.studio-card');
+  assert.deepEqual(await panel.getByRole('tab').allTextContents(), ['节点', '属性']);
+  assert.equal(await panel.getByRole('tabpanel').evaluate((body) => getComputedStyle(body).overflowY), 'auto');
+  await panel.locator('.studio-node-item').filter({ hasText: '入口' }).first().click();
+  const canvas = editor.locator('.studio-canvas-area');
+  const beforeError = await canvas.boundingBox();
+  const warning = page.locator('.success-toasts [role="alert"]');
+  for (const action of ['校验', '保存']) {
+    await editor.getByRole('button', { name: action, exact: true }).click();
+    await warning.filter({ hasText: '模块中有 2 个入口' }).waitFor();
+    assert.equal(await warning.count(), 1);
+    assert.equal(await editor.locator('.notice').count(), 0);
+    assert.deepEqual(await canvas.boundingBox(), beforeError);
+    const bounds = await warning.boundingBox();
+    assert.ok(bounds && bounds.y <= 16 && Math.abs(bounds.x + bounds.width / 2 - 720) < 1);
+    await warning.getByRole('button', { name: '关闭错误提示' }).click();
+    await warning.waitFor({ state: 'detached' });
+  }
+  await editor.getByRole('button', { name: '撤销' }).click();
+  await panel.getByRole('button', { name: /^基础/ }).click();
+  await panel.getByLabel('搜索节点').fill('数据处理');
+  assert.equal(await panel.locator('.studio-node-group').count(), 1);
+  await panel.locator('.studio-node-item').first().click();
+  await panel.getByRole('tab', { name: '属性', selected: true }).waitFor();
+  await editor.getByRole('button', { name: '撤销' }).click();
+  await panel.getByRole('button', { name: '收起卡片' }).click();
+  await editor.getByRole('button', { name: '展开右侧卡片' }).click();
+  await editor.getByLabel('模块名称').fill('未保存模块');
+  await nav('模型库').click();
+  await editor.waitFor({ state: 'hidden' });
+  await nav('模块库').click();
+  assert.equal(await editor.getByLabel('模块名称').inputValue(), '未保存模块');
+  page.once('dialog', (dialog) => dialog.accept());
+  await editor.getByRole('button', { name: '模块库', exact: true }).click();
+  await editor.waitFor({ state: 'detached' });
 
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await openModule.click();

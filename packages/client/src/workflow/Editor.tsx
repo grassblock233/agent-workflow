@@ -1,4 +1,4 @@
-import { useSuccessToast } from '../primitives/SuccessToasts';
+import { useErrorToast, useSuccessToast } from '../primitives/SuccessToasts';
 import { useEffect, useRef, useState } from 'react';
 import type {
   Catalog,
@@ -12,7 +12,7 @@ import type {
 } from '@weave/contracts';
 import type { NodeCatalog } from '../api/index';
 import NewWorkflowDialog from '../projects/NewWorkflowDialog';
-import { describeValidation } from './validation';
+import { describeEditorError } from './validation';
 import Canvas, { type CanvasMemory } from './Canvas';
 import {
   from,
@@ -140,6 +140,14 @@ function newNode(t: NodeType, c: Catalog): Node {
                 : { inputs: { text: 'String' } };
   return { id: type + '-' + crypto.randomUUID().slice(0, 6), type, label: titleFor(t), config };
 }
+export function exportGraphJson(draft: Workflow) {
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([JSON.stringify(draft, null, 2)], { type: 'application/json' }));
+  a.download = draft.name + '.json';
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}
+
 export default function Editor({
   initial,
   catalog,
@@ -147,6 +155,7 @@ export default function Editor({
   done,
   project,
   embedded,
+  onOpenNodes,
   visible = true,
   active = true,
   pane,
@@ -162,6 +171,7 @@ export default function Editor({
   done?: () => void;
   project: EditorProject;
   embedded?: boolean;
+  onOpenNodes?: () => void;
   visible?: boolean;
   active?: boolean;
   pane?: string;
@@ -188,7 +198,7 @@ export default function Editor({
   const insertion = useRef<{ x: number; y: number }>(undefined);
   const [edge, setEdge] = useState<number>();
   const [edgeEdit, setEdgeEdit] = useState<{ index: number; mode: 'edit' | 'reconnect' }>();
-  const [error, problem] = useState(''),
+  const [validation, setValidation] = useState<string>(),
     [conflict, setConflict] = useState(''),
     [query, filter] = useState(''),
     [panel, show] = useState<'add' | 'link' | 'edit'>('add');
@@ -196,7 +206,17 @@ export default function Editor({
   const [clipboardVersion, setClipboardVersion] = useState(0);
   const [busy, pending] = useState(false);
   const notify = useSuccessToast();
-  const validation = /^root[ /]/.test(error) ? describeValidation(error, draft.graph) : undefined;
+  const report = useErrorToast();
+  const dismiss = useRef<(() => void) | undefined>(undefined);
+  useEffect(() => () => dismiss.current?.(), [active]);
+  function problem(message: string) {
+    dismiss.current?.();
+    dismiss.current = undefined;
+    const detail = message ? describeEditorError(message, draft.graph) : undefined;
+    const canLocate = /^root[ /]/.test(message);
+    setValidation(canLocate ? detail : undefined);
+    if (detail) dismiss.current = report(detail, canLocate ? () => locate(message) : undefined);
+  }
   const dirty = JSON.stringify(draft) !== JSON.stringify(initial.value);
   const stateRef = useRef(onState);
   stateRef.current = onState;
@@ -253,7 +273,7 @@ export default function Editor({
       setClipboardVersion((value) => value + 1);
     },
     addNode: (index, position) => {
-      if (!blocked()) add(index, position);
+      if (!blocked()) add(index, position ?? insertion.current);
     },
     updateNode: (value) => {
       if (!blocked())
@@ -372,6 +392,7 @@ export default function Editor({
     choose();
     filter('');
     insertion.current = pos;
+    onOpenNodes?.();
     requestAnimationFrame(() => search.current?.focus());
   }
   function restore(redo: boolean) {
@@ -674,18 +695,12 @@ export default function Editor({
       pending(false);
     }
   }
-  const exportJson = () => {
-    const a = document.createElement('a');
-    a.href = URL.createObjectURL(new Blob([JSON.stringify(draft, null, 2)], { type: 'application/json' }));
-    a.download = draft.name + '.json';
-    a.click();
-    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
-  };
   return (
     <>
       {copyOpen && (
         <NewWorkflowDialog
           mode="copy"
+          onSubmitError={(error) => problem((error as Error).message)}
           defaultName={draft.name + ' 副本'}
           onClose={() => setCopyOpen(false)}
           onSubmitName={async (name) => {
@@ -727,7 +742,7 @@ export default function Editor({
         </button>
         <button onClick={() => addMenu()}>添加节点</button>
         <button onClick={() => show('link')}>连线</button>
-        <button onClick={exportJson}>导出 JSON</button>
+        <button onClick={() => exportGraphJson(draft)}>导出 JSON</button>
         <button onClick={() => void save('check')}>校验</button>
         <button disabled={busy} onClick={() => setCopyOpen(true)}>
           另存副本
@@ -756,11 +771,6 @@ export default function Editor({
             </button>
           ))}
         </div>
-      )}
-      {error && (
-        <p className="notice" role="alert">
-          {validation ?? error} {validation && <button onClick={() => locate(error)}>定位问题</button>}
-        </p>
       )}
       {conflict && (
         <div className="notice editor-conflict" role="alert">

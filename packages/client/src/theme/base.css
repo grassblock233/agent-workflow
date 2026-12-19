@@ -283,6 +283,26 @@ input {
     animation: success-toast var(--ease) both;
   }
 }
+.success-toast[role='alert'] {
+  order: -1;
+  color: var(--amber);
+  border-color: color-mix(in srgb, var(--amber) 45%, var(--line));
+}
+.success-toast button {
+  pointer-events: auto;
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  background: transparent;
+  color: inherit;
+  border: none;
+  padding: 4px;
+  border-radius: 6px;
+  cursor: pointer;
+}
+.success-toast button:hover {
+  background: var(--amber-soft);
+}
 @keyframes success-toast {
   from {
     opacity: 0;

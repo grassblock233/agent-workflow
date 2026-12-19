@@ -5,7 +5,13 @@ import Icon from './Icon';
 
 const SuccessContext = createContext<(text: string) => void>(() => {});
 const duration = 4000;
-type Toast = { id: number; text: string };
+type Toast = { id: number; text: string; error?: boolean; locate?: () => void };
+type ReportError = (text: string, locate?: () => void) => () => void;
+const ErrorContext = createContext<ReportError>(() => () => {});
+
+export function useErrorToast() {
+  return useContext(ErrorContext);
+}
 
 export function useSuccessToast() {
   return useContext(SuccessContext);
@@ -22,6 +28,11 @@ export function SuccessToasts({ children }: { children: ReactNode }) {
   const remove = useCallback((id: number) => {
     setItems((current) => current.filter((item) => item.id !== id));
   }, []);
+  const report = useCallback<ReportError>((text, locate) => {
+    const id = ++sequence.current;
+    setItems((current) => [...current.filter((item) => !item.error), { id, text, error: true, locate }]);
+    return () => remove(id);
+  }, [remove]);
 
   // 新提示需要显示在最近打开的原生模态框上方。
   const latest = items.at(-1)?.id;
@@ -34,11 +45,11 @@ export function SuccessToasts({ children }: { children: ReactNode }) {
 
   return (
     <SuccessContext.Provider value={notify}>
-      {children}
+      <ErrorContext.Provider value={report}>{children}</ErrorContext.Provider>
       {items.length > 0 && (
         <div className="success-toasts" ref={layer} popover="manual">
           {items.map((item) => (
-            <SuccessToast key={item.id} item={item} remove={remove} />
+            <ToastItem key={item.id} item={item} remove={remove} />
           ))}
         </div>
       )}
@@ -46,16 +57,25 @@ export function SuccessToasts({ children }: { children: ReactNode }) {
   );
 }
 
-function SuccessToast({ item, remove }: { item: Toast; remove: (id: number) => void }) {
+function ToastItem({ item, remove }: { item: Toast; remove: (id: number) => void }) {
+  const lifetime = item.error ? 8000 : duration;
   useEffect(() => {
-    const timer = window.setTimeout(() => remove(item.id), duration);
+    const timer = window.setTimeout(() => remove(item.id), lifetime);
     return () => window.clearTimeout(timer);
-  }, [item.id, remove]);
+  }, [item.id, lifetime, remove]);
 
   return (
-    <div className="success-toast" role="status" style={{ animationDuration: duration + 'ms' }}>
-      <Icon name="check-lg" size={16} />
-      {item.text}
+    <div className="success-toast" role={item.error ? 'alert' : 'status'} style={{ animationDuration: lifetime + 'ms' }}>
+      <Icon name={item.error ? 'exclamation-triangle' : 'check-lg'} size={16} />
+      {item.error ? <span>{item.text}</span> : item.text}
+      {item.locate && (
+        <button type="button" onClick={() => { item.locate?.(); remove(item.id); }}>定位问题</button>
+      )}
+      {item.error && (
+        <button type="button" aria-label="关闭错误提示" onClick={() => remove(item.id)}>
+          <Icon name="x-lg" size={13} />
+        </button>
+      )}
     </div>
   );
 }

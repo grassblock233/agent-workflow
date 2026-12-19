@@ -46,6 +46,16 @@ export function graphEndpoints(graph: Graph | undefined): Shape {
   return { inputs: { ...inputs }, outputs: { ...outputs } };
 }
 
+/** 模块公开端口有额外约束，通用工作流校验允许没有入口的图。 */
+export function checkModuleEndpoints(graph: Graph) {
+  const count = graph.nodes.filter((node) => node.type === 'start').length;
+  if (!count) throw Error('模块缺少入口。请从“基础”分类添加一个入口节点。');
+  if (count > 1) throw Error(`模块中有 ${count} 个入口。请删除多余的入口，只保留 1 个。`);
+  if (!graph.nodes.some((node) => node.type === 'end'))
+    throw Error('模块缺少出口。请从“基础”分类添加至少一个出口节点。');
+  graphEndpoints(graph);
+}
+
 export function safeGraphEndpoints(graph: Graph | undefined): Shape {
   try {
     return graphEndpoints(graph);
