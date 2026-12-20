@@ -9,7 +9,7 @@ import { titleFor } from '../workflow/graph';
 import { nodeRefs } from './bottomLogic';
 import Icon from '../primitives/Icon';
 import PanelResize from '../layout/PanelResize';
-import RunInspector from '../run/RunInspector';
+import RunInspector, { RunEmptyState } from '../run/RunInspector';
 import type { RunSnapshot } from '../run/types';
 import type { FragmentStore } from '../conversation/discussionRows';
 import { lastRunStatuses, nodeStatuses } from '../workflow/nodeStatus';
@@ -296,8 +296,7 @@ function PropertiesTab({
             <button type="button" onClick={() => actions.duplicateSelected()}>
               复制节点
             </button>
-              <><button type="button" disabled={state.busy} onClick={actions.addLink}>添加连线</button>
-              <button type="button" disabled={state.busy} onClick={actions.wrapSelected}>封装为组合模块</button></>
+            <button type="button" disabled={state.busy} onClick={actions.addLink}>添加连线</button>
             {state.selection.length === 1 && state.node.config.kind === 'composite' && (
               <button type="button" disabled={state.busy} onClick={actions.saveInstance}>另存到模块库</button>
             )}
@@ -400,6 +399,7 @@ function CardFrame({
               key={item.id}
               type="button"
               role="tab"
+              aria-label={item.label}
               aria-selected={activeTab === item.id}
               id={id + '-tab-' + item.id}
               aria-controls={id + '-body'}
@@ -490,7 +490,7 @@ export default function SideCard({
   frameId,
   selected,
   edge,
-  lastView,
+  lastView: previousView,
   refreshKey,
   live,
   online,
@@ -521,7 +521,9 @@ export default function SideCard({
       area.style.removeProperty('--card-space');
     };
   }, [panelRef]);
-  const root = view?.graph;
+  const needsFrame = activeTab === 'properties' || (activeTab === 'run' && !collapsed);
+  const lastView = needsFrame ? previousView : undefined;
+  const root = needsFrame ? view?.graph : undefined;
   const frame = useMemo(() => {
     if (!root || !view) return undefined;
     if (!frameId) return root;
@@ -538,9 +540,9 @@ export default function SideCard({
   }, [root, view, frameId]);
   const runNode = frame?.graph.nodes.find((node) => node.id === selected);
   const overlays = useMemo(() => {
-    if (!view) return undefined;
+    if (!root || !view) return undefined;
     return nodeStatuses(frame ?? view.graph, view.interactions);
-  }, [view, frame]);
+  }, [view, frame, root]);
   const lastOverlays = useMemo(() => {
     if (!lastView || (mode !== 'edit' && mode !== 'starting') || !state) return undefined;
     return lastRunStatuses(lastView, state.graph);
@@ -558,7 +560,7 @@ export default function SideCard({
     const slot = lastView.graph.slots.find((item) => item.node === selected);
     return slot;
   }, [lastView, selected]);
-  const lastChildFrame = lastSlot?.child
+  const lastChildFrame = activeTab !== 'properties' || !selected ? undefined : lastSlot?.child
     ? lastSlot.child.id
     : lastView
       ? (() => {
@@ -631,7 +633,7 @@ export default function SideCard({
             lastSlotFrameId={lastChildFrame && mode === 'run' ? lastChildFrame : undefined}
           />
         )}
-        {activeTab === 'run' && (
+        {!collapsed && activeTab === 'run' && (
           <>
             {snapshot && view && frame ? (
               <RunInspector
@@ -647,7 +649,6 @@ export default function SideCard({
                 online={false}
                 overlay={selectedOverlay}
                 mode="snapshot"
-                onSelect={onSelect}
                 onEnter={onEnterFrame}
                 onEdgeClose={() => onSelect(undefined)}
               />
@@ -666,7 +667,6 @@ export default function SideCard({
                 overlay={selectedOverlay}
                 fragments={fragments}
                 mode="run"
-                onSelect={onSelect}
                 onEnter={onEnterFrame}
                 onEdgeClose={() => onSelect(undefined)}
               />
@@ -684,10 +684,6 @@ export default function SideCard({
                 overlay={lastSelectedOverlay}
                 mode="last"
                 onEdgeClose={() => onSelect(undefined)}
-                onSelect={(node) => {
-                  if (node) onNotice('在画布上选择节点，查看上一轮过程。');
-                  else onSelect(undefined);
-                }}
                 onEnter={(nodeId) => {
                   const frameForLast = lastSelectedFrame ?? lastView.graph;
                   const slot = frameForLast.slots.find((item) => item.node === nodeId);
@@ -699,15 +695,7 @@ export default function SideCard({
                 }}
               />
             ) : (
-              <div className="studio-empty run-empty">
-                <Icon name="play-fill" size={20} />
-                <p>
-                  {mode === 'edit'
-                    ? '这个工作流还没有已确认的运行。首次启动后，这里会显示所选节点的公开发言、工具活动与提问记录。'
-                    : '在画布上选择节点，查看执行过程。'}
-                </p>
-                <small>运行期间，单击任一节点会自动切到这里并跟随该节点的过程。</small>
-              </div>
+              <RunEmptyState beforeFirstRun={mode === 'edit'} />
             )}
           </>
         )}

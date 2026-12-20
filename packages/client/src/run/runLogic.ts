@@ -339,13 +339,23 @@ export function describeEdge(
 export type RunOutput = { label: string; text: string };
 
 /** Result-node outputs for workflows without an end node (or with an empty root output). */
-export function runResultOutputs(root: PublicFrame): RunOutput[] {
+function* resultSlots(root: PublicFrame) {
   const slots = new Map(root.slots.map((slot) => [slot.node, slot]));
-  const outputs: RunOutput[] = [];
   for (const node of root.graph.nodes) {
     if (node.type !== 'result') continue;
     const slot = slots.get(node.id);
     if (!slot || slot.status === 'pending' || slot.status === 'skipped') continue;
+    yield { node, slot };
+  }
+}
+
+export function hasResultOutput(root: PublicFrame): boolean {
+  return !resultSlots(root).next().done;
+}
+
+export function runResultOutputs(root: PublicFrame): RunOutput[] {
+  const outputs: RunOutput[] = [];
+  for (const { node, slot } of resultSlots(root)) {
     const input = slot.input ?? {};
     const body =
       input.text !== undefined
@@ -365,7 +375,7 @@ export function deliveryAvailable(view: Snapshot): boolean {
     (view.output !== undefined && Object.keys(view.output).length > 0) ||
     view.operations.some((operation) => operation.status === 'unknown' || operation.status === 'partial') ||
     (view.cleanup?.length ?? 0) > 0 ||
-    runResultOutputs(view.graph).length > 0
+    hasResultOutput(view.graph)
   );
 }
 
@@ -501,31 +511,28 @@ export async function loadTraceRefresh(
   wasComplete: boolean,
   signal?: AbortSignal,
 ): Promise<TraceSlice> {
-  let entries: Trace[] = [];
-  let after = 0;
+  const entries: Trace[] = [];
+  const seen = new Set<string>();
   let next = 0;
-  let remaining = loaded > 0 ? loaded : TRACE_PAGE_SIZE;
+  let remaining = loaded || TRACE_PAGE_SIZE;
   let more = false;
-  while (remaining > 0) {
-    const limit = Math.min(TRACE_PAGE_MAX, remaining);
-    const page = await fetchPage(after, limit, signal);
-    entries = mergeTraceEntries(entries, page.entries);
+  do {
+    signal?.throwIfAborted();
+    const limit = remaining > 0 ? Math.min(TRACE_PAGE_MAX, remaining) : TRACE_PAGE_SIZE;
+    const page = await fetchPage(next, limit, signal);
+    signal?.throwIfAborted();
+    for (const row of page.entries) {
+      if (!seen.has(row.id)) entries.push(row);
+      seen.add(row.id);
+    }
+    const after = next;
     next = traceNext(page, after);
-    after = next;
     more = page.more;
     remaining -= page.entries.length;
-    if (!page.more || !page.entries.length) break;
-  }
-  if (wasComplete && more) {
-    while (more) {
-      const page = await fetchPage(after, TRACE_PAGE_SIZE, signal);
-      entries = mergeTraceEntries(entries, page.entries);
-      next = traceNext(page, after);
-      after = next;
-      more = page.more;
-      if (!page.entries.length) break;
-    }
-  }
+    if (!page.entries.length || next <= after) break;
+    if (more && wasComplete && typeof window !== 'undefined')
+      await new Promise(resolve => window.setTimeout(resolve, 0));
+  } while (more && (remaining > 0 || wasComplete));
   return { entries, more, next };
 }
 

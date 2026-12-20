@@ -1,17 +1,30 @@
 import type { PublicSpeaker, Trace, Values } from '@weave/contracts';
 
-export type Fragment = { requestId: string; text: string; publicSpeaker?: PublicSpeaker };
+export type Fragment = {
+  requestId: string;
+  text: string;
+  reasoning?: string;
+  summary?: string;
+  nodeInvocationId?: string;
+  role?: string;
+  publicSpeaker?: PublicSpeaker;
+};
 export type Live = Record<string, Fragment>;
 export function appendFragment(old: Live, invocation: string, part: Fragment): Live {
   const previous = old[invocation];
-  const text =
-    (previous && previous.requestId === part.requestId && !!previous.publicSpeaker === !!part.publicSpeaker
-      ? previous.text
-      : '') + part.text;
+  const prior = previous?.requestId === part.requestId ? previous : undefined;
+  const sameAudience = !!prior?.publicSpeaker === !!part.publicSpeaker;
+  const text = ((sameAudience && prior?.text) || '') + part.text;
+  const combined = { ...prior, ...part, text: text.slice(-4096) };
+  if (part.text && !part.publicSpeaker) delete combined.publicSpeaker;
+  if (!part.text && prior) combined.text = prior.text;
+  for (const field of ['reasoning', 'summary'] as const) {
+    if (part[field]) combined[field] = ((prior?.[field] ?? '') + part[field]).slice(-4096);
+  }
   const recent = Object.entries(old)
     .filter(([id]) => id !== invocation)
     .slice(-15);
-  return { ...Object.fromEntries(recent), [invocation]: { ...part, text: text.slice(-4096) } };
+  return { ...Object.fromEntries(recent), [invocation]: combined };
 }
 
 // Keep high-frequency text updates local to the reader, outside the canvas render tree.

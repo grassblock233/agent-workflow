@@ -51,4 +51,4 @@ Status: implemented
 
 根运行的启动条件和隐式交接规则以[根运行启动检查](../architecture/2026-12-19-root-run-admission.md)为准。
 
-文本图的选区转换由[内联封装](../feature/2026-12-19-inline-selection.md)取代。工程资源的创建仍是独立操作。
+文本图曾通过[内联封装](2026-12-19-inline-selection.md)恢复选区转换，现已[移除选区转组合模块](../simplification/2026-12-20-remove-inline-selection.md)。工程资源的创建仍是独立操作。

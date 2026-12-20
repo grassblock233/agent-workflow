@@ -16,8 +16,18 @@ mkdirSync(root, { recursive: true });
 const projectDir = join(root, 'Agent 工程');
 mkdirSync(projectDir);
 repositoryFixture(projectDir);
+let finishThinking!: () => void;
+const thinking = new Promise<void>((resolve) => { finishThinking = resolve; });
 const transport = scripted(
-  answer('', call('memory_write', { pool: '共享 A', text: '验收记忆正文' })),
+  async (request) => {
+    const timer = setInterval(() => request.onEvent?.({ type: 'reasoning', text: '核对记忆权限\n' }), 150);
+    try {
+      await thinking;
+    } finally {
+      clearInterval(timer);
+    }
+    return answer('', { type: 'reasoning-summary', text: '本机专属摘要' }, call('memory_write', { pool: '共享 A', text: '验收记忆正文' }));
+  },
   answer('写入完成'),
 );
 const service = new Service({
@@ -184,9 +194,28 @@ try {
     value: { name: '记忆验收', graph },
   });
   const run = await service.startProject(project.id, { workflowId: 'memory-review' });
+  const runUrl = url + '/#project/' + project.id + '/run/' + run.runId;
+  await p.goto('about:blank');
+  await p.goto(runUrl);
+  await p.reload();
+  await p.locator('.react-flow__node[data-id="worker"]:visible').click({ timeout: 5000 });
+  await p.locator('.studio-card-tabs').getByRole('tab', { name: '运行', exact: true }).click({ timeout: 5000 });
+  const thinkingGroup = p.locator('.process-tools').filter({ hasText: '正在思考' });
+  await thinkingGroup.locator('.process-avatar').waitFor({ timeout: 5000 });
+  assert.equal(await thinkingGroup.locator('.process-avatar').innerText(), '验');
+  await thinkingGroup.locator('.process-tools-head').click();
+  await p.locator('.process-thought summary').filter({ hasText: '核对记忆权限' }).click({ timeout: 5000 });
+  await p.locator('.process-thought p').filter({ hasText: '核对记忆权限' }).waitFor({ timeout: 5000 });
+  finishThinking();
   await service.idle();
   assert.equal(service.snapshot(run.runId).status, 'completed');
-  const runUrl = url + '/#project/' + project.id + '/run/' + run.runId;
+  assert.doesNotMatch(JSON.stringify(service.projects.readRun(project.id, run.runId)), /核对记忆权限|本机专属摘要|localThought/);
+  assert.doesNotMatch(JSON.stringify(service.trace(run.runId)), /核对记忆权限|localThought/);
+  const worker = service.snapshot(run.runId).graph.slots.find(slot => slot.node === 'worker')!;
+  const history = JSON.stringify(service.projectRunTrace(project.id, run.runId, 0, 100, worker.id));
+  assert.match(history, /核对记忆权限/);
+  assert.match(history, /本机专属摘要/);
+  await p.goto('about:blank');
   for (const viewport of [{ width: 1280, height: 720 }, { width: 1440, height: 900 }]) {
     await p.setViewportSize(viewport);
     await p.goto(runUrl);
@@ -214,6 +243,14 @@ try {
       return height >= 11 && left >= bounds.left && right <= bounds.right &&
         top >= bounds.top && bottom <= bounds.bottom;
     });
+    await p.locator('.studio-canvas-run [data-id="worker"] .node-card > strong').click();
+    await p.locator('.studio-card-tabs').getByRole('tab', { name: '运行', exact: true }).click();
+    await p.locator('.process-tools-head').filter({ hasText: '思考' }).click({ timeout: 5000 });
+    await p.locator('.process-thought summary').filter({ hasText: '核对记忆权限' }).click();
+    await p.locator('.process-thought p').filter({ hasText: '核对记忆权限' }).waitFor();
+    const avatar = p.locator('.process-body .process-avatar').first();
+    await avatar.waitFor({ timeout: 5000 });
+    assert.equal(await avatar.innerText(), '验');
     const grants = p.locator('.studio-canvas-run .memory-edge');
     assert.equal(await grants.count(), 3);
     assert.deepEqual(await grants.allTextContents(), ['只写', '读写', '只读']);
@@ -229,7 +266,6 @@ try {
     await p.getByText('访问权限：只写。执行顺序由业务连线决定。', { exact: true }).waitFor();
     await p.locator('.studio-canvas-run [data-id="a"]').dblclick();
     const memory = p.getByRole('dialog', { name: '共享 A' });
-    await memory.locator('summary').click();
     await memory.getByText('验收记忆正文', { exact: true }).waitFor({ state: 'visible' });
     await memory.getByRole('button', { name: '关闭', exact: true }).click();
   }
@@ -239,6 +275,7 @@ try {
   console.error(errors, (await p.locator('body').innerText()).slice(0, 2000));
   throw error;
 } finally {
+  finishThinking();
   await browser.close();
   server.close();
   await service.close();

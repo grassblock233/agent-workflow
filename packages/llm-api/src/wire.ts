@@ -45,20 +45,25 @@ export function encode(model: Model, r: Request, stream: boolean): Row {
     : undefined;
   const limit = r.maxOutput ?? model.maxOutput;
   const common = { model: model.id, tools, stream, temperature: r.temperature ?? model.temperature };
+  const effort = model.reasoningEffort;
+  const deepseek = model.provider === 'deepseek' || new URL(model.baseURL).origin === 'https://api.deepseek.com';
+  const thinking = effort === undefined ? model.thinking : effort !== 'none';
   if (chat)
     return {
       ...common,
       messages: input,
       ...(r.jsonObject ? { response_format: { type: 'json_object' } } : {}),
       stream_options: stream ? { include_usage: true } : undefined,
-      [model.provider === 'deepseek' ? 'max_tokens' : 'max_completion_tokens']: limit,
-      ...(model.thinking != null && model.provider === 'deepseek'
-        ? { thinking: { type: model.thinking ? 'enabled' : 'disabled' } }
+      [deepseek ? 'max_tokens' : 'max_completion_tokens']: limit,
+      ...(effort && !(deepseek && effort === 'none') ? { reasoning_effort: effort } : {}),
+      ...(thinking != null && deepseek
+        ? { thinking: { type: thinking ? 'enabled' : 'disabled' } }
         : {}),
     };
   return {
     ...common,
     input,
+    ...(effort ? { reasoning: { effort } } : {}),
     max_output_tokens: limit,
     ...(r.jsonObject ? { text: { format: { type: 'json_object' } } } : {}),
     store: false,
@@ -79,7 +84,7 @@ export class Collector {
     private readonly model: Model,
     private event: (event: Progress) => void,
   ) {}
-  private delta(type: 'text' | 'reasoning-summary' | 'arguments', text: string, index?: number) {
+  private delta(type: 'text' | 'reasoning' | 'reasoning-summary' | 'arguments', text: string, index?: number) {
     if (!text) return;
     this.ticks++;
     this.active = true;
@@ -107,9 +112,8 @@ export class Collector {
       if (!choice) return;
       const d = choice.delta ?? choice.message ?? {};
       if (d.content) this.delta('text', d.content);
-      if (d.reasoning_content) {
-        this.ticks++;
-        this.active = true;
+      if (typeof d.reasoning_content === 'string' && d.reasoning_content) {
+        this.delta('reasoning', d.reasoning_content);
         this.reasoning += d.reasoning_content;
       }
       if (d.reasoning_summary) {

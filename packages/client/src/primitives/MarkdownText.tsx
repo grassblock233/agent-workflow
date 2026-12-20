@@ -34,12 +34,20 @@ const components: Components = {
   img: ({ alt }) => <span>{alt || '图片'}</span>,
 };
 
-export default memo(function MarkdownText({ text }: { text: string }) {
-  return (
+export type MarkdownCache = Map<string, React.ReactElement>;
+
+export default memo(function MarkdownText({ text, cache }: { text: string; cache?: MarkdownCache }) {
+  if (!cache) return (
     <div className="markdown-text">
-      <Markdown remarkPlugins={plugins} components={components} skipHtml>
-        {text}
-      </Markdown>
+      <Markdown remarkPlugins={plugins} components={components} skipHtml>{text}</Markdown>
     </div>
   );
+  // Cache the synchronous renderer's output, not an unevaluated JSX tag.
+  let content = cache.get(text);
+  if (!content) {
+    content = Markdown({ remarkPlugins: plugins, components, skipHtml: true, children: text });
+    if (cache.size >= 48) cache.delete(cache.keys().next().value!);
+    cache.set(text, content);
+  }
+  return <div className="markdown-text">{content}</div>;
 });

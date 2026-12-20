@@ -79,7 +79,8 @@ export function runTrace(
   evidenceRef: string | undefined,
   deps: TraceQueryDeps,
 ) {
-  const all = projectTrace(deps.load(id)).filter(
+  const job = deps.load(id);
+  const all = projectTrace(job).filter(
     (r) =>
       (!slot || r.nodeInvocationId === slot) &&
       (!evidenceRef ||
@@ -88,7 +89,10 @@ export function runTrace(
         )) &&
       (!invocation || r.id === invocation || (r.detail as Values)?.invocationId === invocation),
   );
-  const entries = all.slice(after, after + limit);
+  const entries = all.slice(after, after + limit).map(row => {
+    const thought = slot && !invocation && !evidenceRef && row.type === 'business' && job.localThoughts?.[row.id];
+    return thought ? { ...row, detail: { ...(row.detail as Values), localThought: thought } } : row;
+  });
   return deps.clean({
     entries,
     more: after + entries.length < all.length,

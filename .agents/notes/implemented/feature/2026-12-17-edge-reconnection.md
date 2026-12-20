@@ -8,7 +8,7 @@ Status: implemented
 
 ## Decision
 
-编辑器画布启用 React Flow 的边端点重连，拖动源端或目标端后通过 `onReconnect` 把候选连接交给[图操作](../../../../packages/client/src/workflow/graph.ts)中的 `reconnectEdge`。它保留原边的类型（数据或控制）、`when` 和 `case`，要求数据边两端都是数据端口、控制边两端都是控制端口，并以排除旧边后的 `checkEdge` 校验端口类型、目标输入的唯一来源、普通环和重复边。条件边改接到非条件来源时拒绝。拖动与表单共用替换校验，避免拖动一条边时误删目标输入上的另一条边。拖到空白处取消改接，只有从端口新建连线才打开节点菜单。
+编辑器画布启用 React Flow 的边端点重连，拖动源端或目标端后通过 `onReconnect` 把候选连接交给[图操作](../../../../packages/client/src/workflow/graph.ts)中的 `reconnectEdge`。它保留原边的类型（数据或控制）、`when` 和 `case`，要求数据边两端都是数据端口、控制边两端都是控制端口，并以排除旧边后的 `checkEdge` 校验端口类型、目标输入的唯一来源、普通环和重复边。条件边改接到非条件来源时拒绝。拖动与表单共用替换校验，避免拖动一条边时误删目标输入上的另一条边。拖到空白处取消改接。新建连线的空白处拖放规则见[空白处取消连线](../simplification/2026-12-20-cancel-connection-on-blank-drop.md)。
 
 [画布](../../../../packages/client/src/workflow/Canvas.tsx)只在[编辑器](../../../../packages/client/src/workflow/Editor.tsx)路径收到重连回调，运行画布保持只读。反馈边带有 `when` 和目标输入映射，端点变化需要重新配置 `map`，所以编辑器中不提供反馈边的重连端点，仍通过“改接”表单修改。已有连线的端点由 React Flow 显示，数据线与控制线分别沿用原来的端口语义。
 

@@ -5,7 +5,7 @@ import { modelApi, providerApi } from '../api/library';
 import { projects } from '../api/projects';
 import Icon from '../primitives/Icon';
 import { modelOptionLabel, describeProjectError } from '../projects/logic';
-import ModelDialog from './ModelDialog';
+import ModelDialog, { effortLabels, modelEffort } from './ModelDialog';
 import ProviderDialog from './ProviderDialog';
 import ProviderTestDialog from './ProviderTestDialog';
 
@@ -328,7 +328,7 @@ export default function ModelLibrary({
                         <code className="lib-code">{model.value.id}</code>
                         <small>
                           {provider?.value.name ?? model.value.providerId} · 窗口{' '}
-                          {model.value.window} · 最大输出 {model.value.maxOutput}
+                          {model.value.window} · 最大输出 {model.value.maxOutput} · 思考 {effortLabels[modelEffort(model.value)]}
                           {model.value.maxInput != null ? ' · 最大输入 ' + model.value.maxInput : ''}
                           {model.value.outputCapability != null
                             ? ' · 供应商输出上限 ' + model.value.outputCapability

@@ -60,7 +60,7 @@ try {
 | `GET /workspaces/:id/git/changes` | 只读工程目录内的文件级 Git 变更；按工程相对路径裁剪，不要求仓库根目录，不返回文件正文 |
 | `POST /runs/:id/cancel` | 请求终止当前根运行并返回受理状态。最终结果以快照为准；工作台不提供手动暂停或继续，系统暂停由服务按条件恢复 |
 | `GET /runs/:id/graph`、`trace`、`events` | 展开图、调用分页和 SSE。trace 可带 node、after 和 limit |
-| `PUT /interactions/:id/draft`、`POST /interactions/:id/answer` | 普通问答用 answers，Shell 审批用 decision |
+| `PUT /interactions/:id/draft`、`POST /interactions/:id/answer` | 路径段使用编码后的交互 ID，普通问答用 answers，Shell 审批用 decision |
 | `GET /runs/:id/operations/:op`、`POST /runs/:id/operations/:op/reconcile` | 查效果和补证。不会重新执行原命令 |
 
 旧版命令由 HTTP 传入 `command`、`target`、请求键与原始载荷。Core 使用 `subject: local` 查询回执、执行事务、绑定 owner 并在提交后调度。`POST /runs/:id/operations/:op/reconcile` 在事务外进行只读 Git 补证探测，原回执仍然优先。

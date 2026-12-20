@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { InterfaceDialog, affectedLinks } from './InterfaceDialog';
 import type { Catalog, Edge, Node, Values } from '@weave/contracts';
 import type { NodeCatalog } from '../api/index';
+import { QuestionOptions } from './QuestionOptions';
 import { JsonField } from '../primitives/JsonField';
 import {
   InputBody,
@@ -423,17 +424,33 @@ export function Properties({
           </label>
           <label>
             回答类型
-            <select value={String(c.type ?? 'text')} onChange={(e) => patch({ type: e.target.value })}>
+            <select
+              value={String(c.type ?? 'text')}
+              onChange={(e) => {
+                const type = e.target.value;
+                if (type === 'text') patch({ type, allowCustom: undefined });
+                else if (type === 'single_select' && Array.isArray(c.options)) {
+                  const first = c.options.findIndex((item) => item.recommended);
+                  patch({
+                    type,
+                    options: c.options.map((item, i) =>
+                      item.recommended && i !== first ? { ...item, recommended: false } : item,
+                    ),
+                  });
+                } else patch({ type });
+              }}
+            >
               <option value="text">文本</option>
               <option value="single_select">单选</option>
               <option value="multi_select">多选</option>
             </select>
           </label>
           {String(c.type ?? 'text') !== 'text' && (
-            <JsonField
-              label="选项（[{label, recommended?}]）"
-              value={c.options ?? []}
-              change={(value) => patch({ options: value })}
+            <QuestionOptions
+              key={n.id}
+              single={c.type === 'single_select'}
+              options={Array.isArray(c.options) ? c.options : []}
+              change={(options) => patch({ options })}
             />
           )}
           <label>

@@ -23,11 +23,13 @@
 
 [公开类型](../../packages/contracts/README.md)中的 `Summary` 描述列表项，`Snapshot` 提供展开图、待办、允许动作和结果。普通问答的回答以问题标识为键，选择项用选项标识。草稿与正式提交分离。节点报告按调用 ID 与游标查询。
 
+待办草稿和正式回答接口的 `:id` 使用运行快照返回的交互 ID，经 URL 路径段编码后传入。服务端解码后查找待办，支持 `question:<调用 ID>` 等带冒号的 ID。
+
 `Snapshot.usage` 汇总本次运行的业务和总结请求。`input`、`output`、`cachedInput` 只累计已知值，`incomplete` 和 `cacheUnknown` 分别标记输入输出和缓存统计缺失。
 
 `usage.context` 取最近一次有估算的请求，`value` 是估算输入，`window` 是有效窗口，`occupancy` 为两者的比值。`input` 在这个子对象中表示扣除输出预留和安全余量后的可用输入预算。
 
-`stream.delta` 事件的 `payload.invocationId` 关联角色调用。`payload.payload.publicSpeaker` 仅随被点名且未配置工具的参与者业务正文发送，提供 `role`、`nodeInvocationId`、`discussion` 和 `topic`。流式片段只供临时预览，正式发言以 `discussion.speech` 为准。重连时按[事件游标](../../packages/http/README.md#本机-api)补读并刷新快照。
+`stream.delta` 事件的 `payload.invocationId` 关联角色调用。模型片段在 `payload.payload` 中携带 `requestId`、`nodeInvocationId`、`role`、`type` 和 `text`。`text`、`reasoning`、`reasoning-summary` 三种类型分别传递业务正文、模型思考和推理摘要，按请求和类型独立脱敏。`payload.payload.publicSpeaker` 仅随被点名且未配置工具的参与者业务正文发送，提供 `role`、`nodeInvocationId`、`discussion`、`topic` 和可选的 `round`。流式片段只供临时预览，正式发言以 `discussion.speech` 为准。本机轨迹仅按节点过滤且未指定调用或证据时，业务行可带 `detail.localThought`，其中 `reasoning` 是脱敏思考，`summary` 是供应商返回的推理摘要。重连时按[事件游标](../../packages/http/README.md#本机-api)补读并刷新快照。
 
 ## 3. 失败与重试
 

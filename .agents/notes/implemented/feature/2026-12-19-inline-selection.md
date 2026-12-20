@@ -2,6 +2,8 @@
 
 Status: implemented
 
+选区转换已由[移除选区转组合模块](../simplification/2026-12-20-remove-inline-selection.md)取代。组合实例的端口改接、另存与复制继续适用。
+
 ## Problem
 
 [移除选区封装](../simplification/2026-12-18-remove-selection-to-module.md)避免了修改草稿时同步创建工程资源。文本图需要把已有局部流程组织成可继续编辑的层级，手工移动会丢失扇出与端口身份。
@@ -16,4 +18,4 @@ Status: implemented
 
 ## Consequences
 
-同一来源的副本可能逐渐不同。端口接线以稳定身份定位，名称与顺序可变，删除和改接需同时处理父子两层。保留内部控制，跨界控制暂时拒绝。测试见[选区与端口](../../../../packages/client/tests/composite.test.ts)。
+同一来源的副本可能逐渐不同。端口接线以稳定身份定位，名称与顺序可变，删除和改接需同时处理父子两层。保留内部控制，跨界控制暂时拒绝。测试见[组合实例端口](../../../../packages/client/tests/composite.test.ts)。

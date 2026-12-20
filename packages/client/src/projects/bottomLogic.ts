@@ -2,7 +2,7 @@ import type { Operation, PublicFrame, Snapshot, Trace, Values } from '@weave/con
 import type { NodeCatalog } from '../api/index';
 import type { RunSnapshot } from '../run/types';
 import { nodeTitle } from '../workflow/graph';
-import { runResultOutputs } from '../run/runLogic';
+import { hasResultOutput } from '../run/runLogic';
 
 export type BottomLevel = 'info' | 'warn' | 'error';
 
@@ -184,7 +184,7 @@ export function deliveryOf(snapshot: Snapshot): BottomDelivery {
   const has =
     snapshot.output !== undefined ||
     !!snapshot.deliveries?.length ||
-    runResultOutputs(snapshot.graph).length > 0 ||
+    hasResultOutput(snapshot.graph) ||
     unknownOperations.length > 0 ||
     cleanups.length > 0;
   return {

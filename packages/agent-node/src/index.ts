@@ -168,6 +168,7 @@ export type Bindings = {
   stream?: boolean;
   decide?: (control: Control) => Decision | undefined;
   progress?: (event: Progress, step: Step) => void;
+  afterRequest?: (step: Step) => void;
   beforeRequest?: () => void;
   beforePrepare?: () => void | Promise<void>;
   close?: () => Promise<boolean>;
@@ -678,6 +679,7 @@ async function run(a: Instance, i: Invocation, b: Bindings): Promise<Invocation>
       return reply;
     } finally {
       step.endedAt = new Date().toISOString();
+      b.afterRequest?.(step);
     }
   };
   for (;;) {

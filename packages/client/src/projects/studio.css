@@ -700,6 +700,7 @@
   bottom: var(--studio-card-inset);
   z-index: 15;
   width: var(--studio-card-width, 350px);
+  container: studio-card / inline-size;
   max-width: calc(100% - 24px);
   min-width: 0;
   display: flex;
@@ -772,6 +773,11 @@
   background: var(--accent-soft);
   color: var(--accent);
   font-weight: 600;
+}
+@container studio-card (max-width: 300px) {
+  .studio-card-tabs button span {
+    display: none;
+  }
 }
 .studio-card-tools {
   flex: none;

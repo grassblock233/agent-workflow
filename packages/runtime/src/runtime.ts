@@ -101,6 +101,8 @@ export type Job = MemoryState & {
   capabilities?: Record<string, unknown>;
   /** 归档时固化的公开轨迹与统计，释放私有实例上下文后历史仍可读取。 */
   frozenTrace?: Trace[];
+  /** 本机侧卡独占。以业务请求 ID 关联，生成工程镜像前移除。 */
+  localThoughts?: Record<string, { reasoning?: string; summary?: string }>;
   frozenUsage?: Snapshot['usage'];
   frozenCapabilityState?: Snapshot['capabilityState'];
   privateReleased?: boolean;
@@ -289,7 +291,7 @@ type AgentOptions = {
   beforePrepare?: (agent: Instance, inv: Invocation) => void;
   grantedTools?: string[];
   permitted?: (name:string, args:unknown)=>boolean;
-  publicSpeaker?: { discussion: string; topic: string };
+  publicSpeaker?: { discussion: string; topic: string; round?: number };
   /** Management scope for member tools; defaults to the current frame. */
   scope?: string;
   /** Limits used when the management scope is created. */
@@ -1517,19 +1519,24 @@ export class Runtime {
         return capabilityPolicy ?? policy(call);
       };
       const streams = new Map<string, ReturnType<Runtime['redact']['stream']>>();
+      let thought: { reasoning?: string; summary?: string } = {};
       const publish = (requestId: string, type: string, text: string) => {
+        if (type === 'reasoning') thought.reasoning = (thought.reasoning ?? '') + text;
+        if (type === 'reasoning-summary') thought.summary = (thought.summary ?? '') + text;
         const speaker = o.publicSpeaker && type === 'text' &&
           inv.requests.some((s) => s.requestId === requestId && s.kind === 'business')
           ? { ...o.publicSpeaker, role: agent.definition.name, nodeInvocationId: ctx.slot.id }
           : undefined;
-        host.emit?.({ requestId, type, text, ...(speaker && { publicSpeaker: speaker }) });
+        host.emit?.({
+          requestId, type, text, nodeInvocationId: ctx.slot.id, role: agent.definition.name,
+          ...(speaker && { publicSpeaker: speaker }),
+        });
       };
       const progress = (step: Step, type: string, text: string) => {
-        const key = step.requestId + '/' + type;
-        let stream = streams.get(key);
+        let stream = streams.get(type);
         if (!stream) {
           stream = this.redact.stream();
-          streams.set(key, stream);
+          streams.set(type, stream);
         }
         const value = stream.write(text);
         if (value) publish(step.requestId, type, value);
@@ -1564,8 +1571,23 @@ export class Runtime {
             for (const name of agent.definition.tools ?? [])
               if (this.policy(name) === 'deny') throw Error('TOOL_REVOKED ' + name);
           },
+          afterRequest: (step) => {
+            // Keep unfinished lines isolated across interleaved channels until the request ends.
+            for (const [type, stream] of streams) {
+              const tail = stream.end();
+              if (tail) publish(step.requestId, type, tail);
+            }
+            streams.clear();
+            if (step.kind === 'business') {
+              const summary = step.reply?.blocks.map(b => b.type === 'reasoning-summary' ? b.text : '').join('');
+              if (summary) thought.summary = this.redact.text(summary);
+              if (thought.reasoning || thought.summary)
+                (this.job.localThoughts ??= {})[step.requestId] = thought;
+            }
+            thought = {};
+          },
           progress: (e, s) => {
-            if (s.kind === 'business' && (e.type === 'text' || e.type === 'reasoning-summary')) progress(s, e.type, e.text);
+            if (s.kind === 'business' && (e.type === 'text' || e.type === 'reasoning' || e.type === 'reasoning-summary')) progress(s, e.type, e.text);
           },
           decide: (control) => {
             const response = this.result(ctx.slot, control.id, control.prompt);
@@ -1633,13 +1655,6 @@ export class Runtime {
         if (ctx.signal.aborted) break;
         if (ctx.paused()) paused = true;
         if (memberWaits.length || paused) break;
-      }
-      for (const [key, s] of streams) {
-        const text = s.end();
-        if (text) {
-          const [requestId, type] = key.split('/');
-          publish(requestId, type, text);
-        }
       }
     }
     let outcome: Outcome;

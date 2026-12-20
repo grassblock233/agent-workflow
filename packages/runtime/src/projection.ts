@@ -1,9 +1,36 @@
-import { terminal, frames, slots, memoryConfig, type Frame, type Slot } from '@weave/workflow';
+import { terminal, frames, slots, memoryConfig, type Frame, type Graph, type Slot } from '@weave/workflow';
 import { emptyPool } from './memory/pool';
 import { usage } from '@weave/log';
 import { getWorkspace, type Job } from './runtime';
 import type { CapabilityInstanceState, Operation, PublicFrame, PublicSlot, Summary, Snapshot, Trace } from '@weave/contracts';
-export function graph(f: Frame): PublicFrame {
+function portLabels(ports: unknown): Record<string, string> | undefined {
+  if (!Array.isArray(ports) || !ports.length) return undefined;
+  return Object.fromEntries(ports.map(({ id, label }) => [id, label]));
+}
+
+export function graph(f: Frame, definition?: Graph, workflows?: ReadonlyMap<string, Graph>): PublicFrame {
+  const sourceNodes = new Map(definition?.nodes.map((node) => [node.id, node]));
+  const children = new Map<string, Graph>();
+  const labels: NonNullable<PublicFrame['portLabels']> = {};
+  for (const node of f.graph.nodes) {
+    const source = sourceNodes.get(node.id);
+    let inputs: Record<string, string> | undefined;
+    let outputs: Record<string, string> | undefined;
+    if (source && node.type === source.type) {
+      inputs = portLabels(source.config.inputs);
+      outputs = node.type === 'wait' ? inputs : portLabels(source.config.outputs);
+    } else if (node.type === 'subgraph') {
+      const child = source?.type === 'module' && source.config.kind === 'composite'
+        ? source.config.graph as Graph
+        : source?.type === 'call' ? workflows?.get(String(source.config.workflowId)) : undefined;
+      if (child) {
+        children.set(node.id, child);
+        inputs = portLabels(child.nodes.find((item) => item.type === 'start')?.config.outputs);
+        outputs = portLabels(child.nodes.find((item) => item.type === 'end')?.config.inputs);
+      }
+    }
+    if (inputs || outputs) labels[node.id] = { ...(inputs && { inputs }), ...(outputs && { outputs }) };
+  }
   const project = (s: Slot): PublicSlot => ({
     node: s.node,
     id: s.id,
@@ -14,13 +41,14 @@ export function graph(f: Frame): PublicFrame {
     input: s.input,
     output: s.output,
     version: s.version,
-    child: s.child ? graph(s.child) : undefined,
-    past: s.past?.map(graph),
+    child: s.child ? graph(s.child, children.get(s.node), workflows) : undefined,
+    past: s.past?.map((past) => graph(past, children.get(s.node), workflows)),
   });
   return {
     id: f.id,
     status: f.status,
     graph: f.graph,
+    ...(Object.keys(labels).length ? { portLabels: labels } : {}),
     slots: slots(f).map(project),
     history: f.history.map(project),
     ...(f.feedbackCounts ? { feedbackCounts: { ...f.feedbackCounts } } : {}),
@@ -73,6 +101,9 @@ export function reviewedDelivery(j: Job,deliveryId?:string) {
 }
 export function snapshot(j: Job): Snapshot {
   const status = j.run.status;
+  const definition = j.catalog.workflows.find((resource) => resource.id === j.workflowId)?.value.graph;
+  const workflows = new Map((j.catalog.projectWorkflows ?? j.catalog.workflows)
+    .map((resource) => [resource.id, resource.value.graph]));
   const enabled = new Set(
     [...frames(j.run.root)]
       .filter((f) => f.status === 'running')
@@ -167,7 +198,7 @@ export function snapshot(j: Job): Snapshot {
     discussion: j.trace.filter((t) => t.type.startsWith('discussion.') || t.type === 'review.result'),
     workflow: j.workflow,
     workspace: getWorkspace(j),
-    graph: graph(j.run.root),
+    graph: graph(j.run.root, definition, workflows),
     interactions: Object.values(j.interactions).filter((i) => i.status !== 'Pending' || enabled.has(i.id)),
     operations: Object.values(j.operations).map((o) => ({ ...o, canReconcile: canReconcile(j, o) })),
     actions: terminal(status)
@@ -245,6 +276,13 @@ export function trace(j: Job) {
       });
       for (const s of i.requests) {
         const { batch, ...request } = s;
+        // Provider summaries are available through the local node trace only.
+        if (request.reply?.blocks) {
+          request.reply = {
+            ...request.reply,
+            blocks: request.reply.blocks.filter(block => block.type !== 'reasoning-summary'),
+          };
+        }
         rows.push({
           id: s.requestId,
           nodeInvocationId: a.scope,

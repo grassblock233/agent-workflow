@@ -473,6 +473,7 @@ export class Service {
       ...(frozenCapabilityState ? { frozenCapabilityState } : {}),
       ...(terminal(sanitized.run.status) ? { privateReleased: true } : {}),
     };
+    delete copy.localThoughts;
     delete copy.capabilities;
     delete copy.teams;
     delete copy.repository;
@@ -538,6 +539,8 @@ export class Service {
   private releasePrivate(run: Job) {
     if (run.privateReleased || !this.archiveReady(run)) return;
     const released = this.publicJob(run);
+    // Preserve only the redacted display copy in the local database after checkpoint cleanup.
+    if (run.localThoughts) released.localThoughts = run.localThoughts;
     delete released.archiveError;
     const cleaned = this.filter.clean(released) as Job;
     // Object.assign 不会删除重建副本里已移除的键；先显式清掉私有字段再合并公开内容。

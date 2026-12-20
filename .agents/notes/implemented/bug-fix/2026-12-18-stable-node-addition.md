@@ -21,4 +21,4 @@ Status: implemented
 
 ## Testing
 
-`packages/client/tests/graph.test.ts` 检查子图、手动坐标和旧草稿隔离。`npm run build && node tests/e2e/studio.mjs` 检查可见区域拖放前后的入口位置，以及连续添加后所有旧节点的画布坐标。
+`packages/client/tests/graph.test.ts` 检查子图、手动坐标和旧草稿隔离。`npm run build && node --import tsx tests/e2e/studio.mjs` 检查可见区域拖放前后的入口位置，以及连续添加后所有旧节点的画布坐标。

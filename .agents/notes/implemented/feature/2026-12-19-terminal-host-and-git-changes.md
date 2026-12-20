@@ -58,6 +58,7 @@ Status: implemented
 ## Verification
 
 - 终端管理器、真实 PTY/降级 shell 与 HTTP 路由：[manager.test.ts](../../../../packages/terminal/tests/manager.test.ts)、[host.test.ts](../../../../packages/terminal/tests/host.test.ts)、[terminal.test.ts](../../../../packages/http/tests/terminal.test.ts)。
+- 真实 Shell 的宿主测试和工作台浏览器回归使用[隔离夹具](../testing/2026-12-20-isolated-terminal-tests.md)。
 - Git 清单范围、重命名跨界、特殊路径、空仓库/无仓库/读取失败、HTTP 路由与根目录基线：[workspace.test.ts](../../../../tests/integration/workspace.test.ts)。
 - 包边界与依赖声明：[package-boundaries.test.ts](../../../../tests/integration/package-boundaries.test.ts)。
 - 命令：`node --import tsx --test packages/terminal/tests/*.test.ts packages/http/tests/*.test.ts tests/integration/workspace.test.ts` 与 `node --import tsx --test tests/integration/package-boundaries.test.ts`。

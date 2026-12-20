@@ -12,6 +12,18 @@ type Props = {
   onSaved: () => Promise<void> | void;
 };
 
+export const effortLabels = {
+  default: '跟随供应商',
+  none: '关闭',
+  low: '低',
+  high: '高',
+  max: '最大',
+  enabled: '开启（默认强度）',
+};
+export function modelEffort(model?: ModelResource) {
+  return model?.reasoningEffort ?? (model?.thinking == null ? 'default' : model.thinking ? 'enabled' : 'none');
+}
+
 const optionalNumber = (value: string) => (value.trim() === '' ? undefined : Number(value));
 
 export default function ModelDialog({ trigger, row, catalog, onClose, onSaved }: Props) {
@@ -27,6 +39,7 @@ export default function ModelDialog({ trigger, row, catalog, onClose, onSaved }:
     row?.value.outputCapability != null ? String(row.value.outputCapability) : '',
   );
   const [jsonObject, setJsonObject] = useState(row?.value.jsonObject === true);
+  const [effort, setEffort] = useState<keyof typeof effortLabels>(modelEffort(row?.value));
   const [tools, setTools] = useState(row?.value.tools !== false);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState('');
@@ -90,7 +103,7 @@ export default function ModelDialog({ trigger, row, catalog, onClose, onSaved }:
         ...(inputValue !== undefined ? { maxInput: inputValue } : {}),
         ...(capabilityValue !== undefined ? { outputCapability: capabilityValue } : {}),
         ...(row?.value.temperature != null ? { temperature: row.value.temperature } : {}),
-        ...(row?.value.thinking != null ? { thinking: row.value.thinking } : {}),
+        ...(effort === 'enabled' ? { thinking: true } : effort !== 'default' ? { reasoningEffort: effort } : {}),
       };
       await modelApi.save(row, value);
       await onSaved();
@@ -177,6 +190,16 @@ export default function ModelDialog({ trigger, row, catalog, onClose, onSaved }:
             ) : (
               <p className="proj-hint">还没有供应商，请先在模型库新建供应商。</p>
             )}
+          </div>
+          <div className="proj-field">
+            <label className="proj-label" htmlFor="lib-model-effort">默认思考强度</label>
+            <select id="lib-model-effort" value={effort} disabled={busy}
+              onChange={(event) => setEffort(event.target.value as keyof typeof effortLabels)}>
+              {Object.entries(effortLabels).map(([value, label]) =>
+                (value !== 'enabled' || row?.value.thinking) && <option key={value} value={value}>{label}</option>
+              )}
+            </select>
+            <p className="proj-hint">可用档位取决于供应商和模型。跟随供应商时不发送思考参数。</p>
           </div>
           <div className="proj-grid-2">
             <div className="proj-field">

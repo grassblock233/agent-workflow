@@ -40,7 +40,7 @@ export function groupChat(rt?: ModuleRuntime): Handler {
           '先建立非空议程，再建立不同职责的参与者。逐题点名，每题至少 ' +
             c.minSpeakers +
             ' 人有效发言。最后一轮仍有分歧时提交选项和影响，请用户裁决。',
-          '逐题结束后用 finish_discussion 记录简短结论。其 summary 首行用“思考摘要：”开头，简述可公开的证据和取舍，空一行后写结论。不要写内部推理或私密内容。最后一条回复不带摘要，直接输出完整' +
+          '逐题结束后用 finish_discussion 记录简短结论。不要写内部推理或私密内容。最后一条回复直接输出完整' +
             (requirement ? '需求规格' : review ? '审查意见' : '讨论结论') +
             '正文。',
         ].join('\n'),

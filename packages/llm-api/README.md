@@ -40,7 +40,7 @@ const reply = await client.complete({ messages: [message('说明标题规则')] 
 console.log(reply.status, reply.text);
 ```
 
-`complete(request)` 与 `stream(request)` 均返回一个 `Promise<Reply>`。流式调用通过 `onEvent` 收到 `text`、`reasoning-summary`、`arguments`、`usage` 和 `retry` 通知。工具派发必须等待最终结果。`transport(body, signal)` 取代 SDK 请求，流式时返回异步序列。要经过 SDK 验证实际请求编码，可注入 `fetch`。
+`complete(request)` 与 `stream(request)` 均返回一个 `Promise<Reply>`。流式调用通过 `onEvent` 收到 `text`、`reasoning`、`reasoning-summary`、`arguments`、`usage` 和 `retry` 通知。工具派发必须等待最终结果。`transport(body, signal)` 取代 SDK 请求，流式时返回异步序列。要经过 SDK 验证实际请求编码，可注入 `fetch`。
 
 ### 本地模型校验
 
@@ -80,7 +80,10 @@ console.log(reply.status, reply.text);
 | 输出预留 | DeepSeek 使用 `max_tokens`，其他供应商使用 `max_completion_tokens` | `max_output_tokens` |
 | 工具声明 | `function` 包裹定义 | 函数字段直接展开，`strict: false` |
 | 调用与结果 | 调用 `id` 对应结果 `tool_call_id` | `function_call` 与 `function_call_output` 共用 `call_id` |
+| 思考强度 | `reasoning_effort`。DeepSeek 开启时另发 `thinking.type=enabled`，关闭时只发 `thinking.type=disabled` | `reasoning.effort`，关闭时为 `none` |
 | 私有续传 | `reasoning_content` | 请求 `reasoning.encrypted_content`，保留相应推理项 |
+
+DeepSeek 由 `provider=deepseek` 或官方 API 源识别。Chat 的 `reasoning_content` 通过 `reasoning` 事件提供临时预览，完整值保留在同源续传块。摘要增量单独发送，Responses 加密数据仅用于续传。调用方应避免记录原始事件。
 
 Chat 按调用位置合并交错的 ID、名称和参数分片，最终按位置排序。Responses 读取终态的 `output`，缺失时按 `output_index` 整理已取得的项。输出项 ID 不能代替函数的 `call_id`。`encode` 仅将 `provider-data` 发回供应商、根地址、协议和模型 ID 均相同的来源。
 

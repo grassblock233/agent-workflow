@@ -190,3 +190,33 @@ test('判断调用按协议指定 JSON 对象，普通请求不改变输出格�
   assert.equal(encode(chat,req,false).response_format,undefined);
   assert.equal(encode(responses,req,false).text,undefined);
 });
+
+test('模型默认思考强度按协议编码，未设置时保留旧开关', () => {
+  assert.equal(encode(chat, req, true).thinking, undefined);
+  assert.equal(encode(chat, req, false).reasoning_effort, undefined);
+  assert.deepEqual(encode({ ...chat, thinking: true }, req, false).thinking, { type: 'enabled' });
+  assert.throws(() => validateModel({ ...chat, reasoningEffort: 'bad' as never }), /INVALID_MODEL/);
+  for (const effort of ['none', 'low', 'high', 'max'] as const) {
+    const model = { ...chat, reasoningEffort: effort };
+    const body = encode(model, req, true);
+    assert.deepEqual(body.thinking, { type: effort === 'none' ? 'disabled' : 'enabled' });
+    assert.equal(body.reasoning_effort, effort === 'none' ? undefined : effort);
+    const response = encode({ ...model, protocol: 'responses' }, req, false);
+    assert.deepEqual(response.reasoning, { effort });
+    assert.equal(response.thinking, undefined);
+    assert.equal(response.reasoning_effort, undefined);
+    const compatible = encode({ ...model, provider: 'other', baseURL: 'https://example.org' }, req, false);
+    assert.equal(compatible.thinking, undefined);
+    assert.equal(compatible.reasoning_effort, effort);
+  }
+});
+
+test('思考增量与摘要、正文分开传递', async () => {
+  const events: Progress[] = [];
+  const client = createClient(chat, {
+    transport: async () => [frame({ reasoning_content: '思考' }), frame({ reasoning_summary: '摘要' }), frame({ content: '正文' }, 'stop')],
+  });
+  const reply = await client.stream({ ...req, onEvent: (event) => events.push(event) });
+  assert.deepEqual(events.map((event) => event.type), ['reasoning', 'reasoning-summary', 'text']);
+  assert.equal(reply.text, '正文');
+});

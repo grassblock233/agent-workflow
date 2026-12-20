@@ -199,7 +199,7 @@ function PanelContent({
     ? []
     : project.runs.filter((item) => item.pending > 0 && !loadedPendingRuns.has(item.id));
 
-  const delivery = run ? deliveryOf(run) : undefined;
+  const delivery = tab === 'delivery' && run ? deliveryOf(run) : undefined;
   const issues = issuesFor(project, run, nodes);
   const [retryError, setRetryError] = useState('');
 

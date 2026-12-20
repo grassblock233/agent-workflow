@@ -34,7 +34,7 @@ import {
   type Selection,
 } from './graph';
 import { validateMemoryEdge } from '@weave/workflow/graph';
-import { wrapSelection, removePort } from './composite';
+import { removePort } from './composite';
 import { useEditorHistory } from './useEditorHistory';
 import { Properties, PropertyHeading } from './Properties';
 import { TextEdgeEditor } from './TextEdgeEditor';
@@ -72,7 +72,6 @@ export type EditorActions = {
   removeSelected: () => void;
   duplicateSelected: () => void;
   addLink: () => void;
-  wrapSelected: () => void;
   saveInstance: () => void;
   deletePort: (id: string, target?: string) => void;
   rename: (name: string) => void;
@@ -255,7 +254,6 @@ export default function Editor({
       paste();
     },
     addLink: () => setPendingLink({kind:'data',from:[selected ?? '', ''],to:['','']}),
-    wrapSelected,
     deletePort,
     saveInstance: () => {
       if (blocked() || !node || node.config.kind !== 'composite' || !project.saveModule) return;
@@ -288,7 +286,6 @@ export default function Editor({
       removeSelected: () => actionsRef.current!.removeSelected(),
       duplicateSelected: () => actionsRef.current!.duplicateSelected(),
       addLink: () => actionsRef.current!.addLink(),
-      wrapSelected: () => actionsRef.current!.wrapSelected(),
       saveInstance: () => actionsRef.current!.saveInstance(),
       deletePort: (id, target) => actionsRef.current!.deletePort(id, target),
       rename: (name) => actionsRef.current!.rename(name),
@@ -369,7 +366,6 @@ export default function Editor({
       );
     else if (target?.type === 'subgraph') enterDraft();
   }
-  const latest = useRef({ draft, path, locked });
   function deletePort(id: string, target?: string) {
     if (blocked() || !node) return;
     try {
@@ -378,29 +374,6 @@ export default function Editor({
       set(result.draft);
     } catch (error) {
       problem((error as Error).message);
-    }
-  }
-  latest.current = { draft, path, locked };
-  async function wrapSelected() {
-    if (blocked()) return;
-    pending(true);
-    try {
-      const result = wrapSelection(draft, path, selection, types);
-      await project.validate(result.draft.graph);
-      if (latest.current.draft !== draft || latest.current.path !== path || latest.current.locked) return;
-      const preview = [
-        '将 ' + selection.length + ' 个节点封装为组合模块？',
-        '输入（' + result.inputs.length + '）' + result.inputs.map(p => p.label).join('、'),
-        '输出（' + result.outputs.length + '）' + result.outputs.map(p => p.label).join('、'),
-        '外部写入等下游操作会等模块成功后再执行。模块失败时不会执行这些操作。',
-      ];
-      if (!confirm(preview.join(String.fromCharCode(10)))) return;
-      set(result.draft);
-      choose(result.id);
-    } catch (error) {
-      problem((error as Error).message);
-    } finally {
-      pending(false);
     }
   }
   function addMenu(pos?: { x: number; y: number }) {
@@ -653,33 +626,6 @@ export default function Editor({
     set(next);
     choose(n.id);
   }
-  function addConnected(
-    index: number,
-    position: { x: number; y: number },
-    source: { node: string; port: string; control: boolean },
-    targetPort?: string,
-  ) {
-    const type = types.nodes[index];
-    if (!type) return;
-    if (!source.control && !targetPort) return;
-    const n = instantiate(type);
-    const edge: Edge = source.control
-      ? { kind: 'control', from: source.node, to: n.id }
-      : { kind: 'data', from: [source.node, source.port], to: [n.id, targetPort!] };
-    try {
-      checkEdge({ nodes: [...g.nodes, n], edges: g.edges }, edge, types);
-    } catch (error) {
-      problem((error as Error).message);
-      return;
-    }
-    const next = draftForAddition(draft, path, types);
-    const graph = nested(next);
-    install(next, n);
-    graph.edges.push(edge);
-    next.layout[layoutKey(n.id)] = position;
-    set(next);
-    choose(n.id);
-  }
   function link(e: Edge) {
     try {
       {
@@ -915,14 +861,6 @@ export default function Editor({
         }}
         onNodeAction={nodeAction}
         onEdgeAction={edgeAction}
-        candidate={type=>{
-          if(['start','call','memory','note'].includes(type.type))return;
-          if((!['end','agent','condition','merge','wait','template','concat','tool','question','confirm'].includes(type.type)
-             && !(type.type==='module'&&type.defaults?.kind)))return;
-          if(type.type==='end'&&g.nodes.some(n=>n.type==='end'))return;
-          return instantiate(type);
-        }}
-        onConnectCreate={addConnected}
         visible={visible}
         readOnly={locked}
         statusByNode={statusOverlay}
@@ -996,7 +934,6 @@ export default function Editor({
                 >
                   复制节点
                 </button>
-                <button disabled={blocked()} onClick={wrapSelected}>封装为组合模块</button>
                 <button className="danger" onClick={remove}>
                   删除节点
                 </button>

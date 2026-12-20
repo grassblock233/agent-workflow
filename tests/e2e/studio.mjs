@@ -1,46 +1,38 @@
 import { chromium } from 'playwright';
 import { once } from 'node:events';
 import { mkdtemp, rm, mkdir, readFile, writeFile, realpath } from 'node:fs/promises';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import { tmpdir } from 'node:os';
-import { spawn, execFileSync } from 'node:child_process';
-import { createServer } from 'node:net';
-import { setTimeout as sleep } from 'node:timers/promises';
+import { execFileSync } from 'node:child_process';
 import assert from 'node:assert/strict';
+import express from 'express';
+import { Service } from '@weave/core';
+import { createHttp } from '@weave/http';
+import { terminalFixture } from '../fixtures/terminal.ts';
 
 const tmp = await mkdtemp(join(tmpdir(), 'Weave 工作台 '));
 const proj = join(tmp, 'proj');
-await mkdir(proj, { recursive: true });
-const listener = createServer().listen(0, '127.0.0.1');
-await once(listener, 'listening');
-const port = listener.address().port;
-await new Promise((resolve) => listener.close(resolve));
-const url = 'http://127.0.0.1:' + port;
-const child = spawn(process.execPath, ['--import', 'tsx', 'apps/server/src/index.ts', '--production'], {
-  env: {
-    ...process.env,
-    HOME: tmp,
-    USERPROFILE: tmp,
-    WEAVE_DB: join(tmp, 'app.db'),
-    WEAVE_STATE_DIR: join(tmp, 'state'),
-    DEEPSEEK_API_KEY: '',
-    PORT: String(port),
-  },
-  stdio: 'inherit',
-});
+let service;
+let server;
 let browser;
 try {
-  for (let i = 0; i < 100; i++) {
-    if (
-      await fetch(url).then(
-        (r) => r.ok,
-        () => false,
-      )
-    )
-      break;
-    await sleep(100);
-  }
+  await mkdir(proj);
   browser = await chromium.launch({ executablePath: process.env.CHROMIUM });
+  // 同进程的目录选择器和技能扫描从临时 HOME 开始。
+  process.env.HOME = tmp;
+  process.env.USERPROFILE = tmp;
+  service = new Service({
+    templates: resolve('templates'),
+    filename: join(tmp, 'app.db'),
+    stateDir: join(tmp, 'state'),
+    terminal: terminalFixture(join(tmp, 'terminal')),
+  });
+  service.recover();
+  const app = createHttp(service, { auth: 'web' });
+  app.use(express.static(resolve('dist')));
+  server = app.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  const url = 'http://127.0.0.1:' + server.address().port;
   const context = await browser.newContext({ locale: 'zh-CN', viewport: { width: 1440, height: 900 } });
   const page = await context.newPage();
   const errors = [];
@@ -81,6 +73,40 @@ try {
   await create.waitFor({ state: 'detached' });
   await page.waitForURL(/#project\/[^/]+\/workflow\/main/);
   await page.locator('.studio-shell').waitFor();
+  {
+    const nodeSearch = page.getByRole('searchbox', { name: '搜索节点' });
+    await nodeSearch.fill('提问');
+    await page.locator('.studio-node-item').filter({ hasText: '提问' }).first().click();
+    const answerType = page.getByLabel('回答类型');
+    await answerType.selectOption('multi_select');
+    const optionInput = (i) => page.getByRole('textbox', { name: '选项 ' + i, exact: true });
+    const recommend = (i) => page.getByRole('checkbox', { name: '推荐选项 ' + i });
+    await optionInput(1).fill('继续');
+    await optionInput(1).press('Enter');
+    assert.ok(await optionInput(2).evaluate((el) => el === document.activeElement));
+    await optionInput(2).fill('暂停');
+    await recommend(1).check();
+    await recommend(2).check();
+    await answerType.selectOption('single_select');
+    assert.ok(await recommend(1).isChecked());
+    assert.ok(!(await recommend(2).isChecked()));
+    await recommend(2).check();
+    assert.ok(!(await recommend(1).isChecked()));
+    for (let i = 3; i <= 6; i++) {
+      await page.getByRole('button', { name: '添加选项' }).click();
+      await optionInput(i).fill('备用' + i);
+    }
+    assert.equal(await page.locator('.question-option').count(), 6);
+    await button('删除选项 1').click();
+    assert.equal(await optionInput(1).inputValue(), '暂停');
+    assert.ok(await recommend(1).isChecked());
+    const questionNode = page.locator('.react-flow__node[data-id^="question-"]');
+    await questionNode.click();
+    await page.keyboard.press('Delete');
+    await questionNode.waitFor({ state: 'detached' });
+    await page.getByRole('tab', { name: '节点', exact: true }).click();
+    await nodeSearch.clear();
+  }
   // 初始化与首次提交分别确认，创建工程时不自动修改仓库。
   await button('Git 待处理').click();
   const gitPending = page.getByRole('region', { name: '工程 Git 待处理' });
@@ -143,6 +169,18 @@ try {
   await appearance.waitFor({ state: 'detached' });
   await page.emulateMedia({ colorScheme: 'light' });
   const projectId = page.url().match(/#project\/([^/]+)\//)[1];
+  service.projects.createModule(projectId, {
+    value: {
+      name: '组合模块样例',
+      graph: {
+        nodes: [
+          { id: 'start', type: 'start', config: { outputs: [{ id: 'body', label: '正文' }] } },
+          { id: 'end', type: 'end', config: { inputs: [{ id: 'body', label: '正文' }] } },
+        ],
+        edges: [{ id: 'body', kind: 'data', from: ['start', 'body'], to: ['end', 'body'] }],
+      },
+    },
+  });
 
   await page.goto(url + '#project/' + projectId + '/settings');
   await appearance.getByRole('heading', { name: '工程设置' }).waitFor();
@@ -218,6 +256,34 @@ try {
   await page.locator('.react-flow__node[data-id^="memory-"]').waitFor({ state: 'detached' });
   const cardTab = (name) => page.locator('.studio-card-tabs').getByRole('tab', { name, exact: true });
   await cardTab('节点').click();
+  // 桌面视口中缩窄侧卡，页签文字收起，仍可按名称定位并用键盘激活。
+  const cardResize = page.getByRole('separator', { name: '调整卡片宽度' });
+  const nodeTabLabel = cardTab('节点').locator('span');
+  await nodeTabLabel.waitFor({ state: 'visible' });
+  const emptyLayout = async (tab) => {
+    await cardTab(tab).click();
+    return page.locator('#studio-card-body > .studio-empty').evaluate((element) => {
+      const panel = element.parentElement.getBoundingClientRect();
+      const icon = element.querySelector('i').getBoundingClientRect();
+      const text = element.querySelector('p').getBoundingClientRect();
+      return [icon.x - panel.x, icon.y - panel.y, text.x - panel.x, text.y - panel.y];
+    });
+  };
+  assert.deepEqual(await emptyLayout('运行'), await emptyLayout('属性'));
+  await cardTab('节点').click();
+  // Selecting the run tab uses a larger default width until the separator is adjusted.
+  for (let step = 0; step < 4; step++) await cardResize.press('ArrowRight');
+  for (const name of ['节点', '属性', '运行', 'Git']) {
+    const tab = cardTab(name);
+    await tab.locator('span').waitFor({ state: 'hidden' });
+    await tab.locator('i').waitFor({ state: 'visible' });
+  }
+  await cardTab('属性').press('Enter');
+  assert.equal(await cardTab('属性').getAttribute('aria-selected'), 'true');
+  assert.deepEqual(await emptyLayout('运行'), await emptyLayout('属性'));
+  await cardTab('节点').press('Enter');
+  for (let step = 0; step < 4; step++) await cardResize.press('ArrowLeft');
+  await nodeTabLabel.waitFor({ state: 'visible' });
   const groupButtons = page.locator('.studio-node-group h4 button');
   const groupStates = () => groupButtons.evaluateAll((buttons) =>
     buttons.map((button) => button.getAttribute('aria-expanded')),
@@ -292,7 +358,6 @@ try {
   // 编辑输入名称与模板正文。
   await page.locator('.react-flow__node').filter({ hasText: '用户输入' }).first().click();
   await page.getByRole('textbox',{name:'输入正文',exact:true}).fill('甲');
-  assert.equal(await page.getByRole('button', { name: '封装为模块' }).count(), 0);
   await page.locator('.react-flow__node').filter({ hasText: '文本模板' }).first().click();
   await page.getByLabel('模板文本').fill('你好，{{称呼}}！');
   await page.getByText('当前输入：称呼 · String').waitFor();
@@ -444,29 +509,19 @@ try {
   assert.doesNotMatch(await gitPanel.innerText(), /修改后|新文件/);
   assert.equal(await gitPanel.getByRole('button', { name: /暂存|提交|还原|初始化/ }).count(), 0);
 
-  // 底部终端：真实本机 shell（非降级模式），起始目录即工程目录，键盘输入不落到画布。
+  // 底部终端：起始目录即工程目录，键盘输入不落到画布。
   await bottomTab('终端').click();
   const terminal = page.locator('.weave-terminal');
   await terminal.waitFor();
   await page.waitForFunction(() => document.querySelector('.weave-terminal')?.getAttribute('data-phase') === 'online', null, { timeout: 30000 });
-  assert.equal(await page.locator('.weave-terminal-degraded').count(), 0);
   const sessionSelect = page.getByLabel('选择终端会话');
   const sessionId = await sessionSelect.inputValue();
   assert.ok(sessionId);
-  assert.match(await sessionSelect.locator('option:checked').innerText(), /bash/);
   const nodesBeforeTerminal = await page.locator('.studio-tab-pane:visible .react-flow__node').count();
   await page.locator('.weave-terminal-host').click();
-  await page.keyboard.type('pwd > .probe-cwd.txt && echo WEAVE_TERMINAL_OK\n');
+  await page.keyboard.type('node -p "process.cwd()" > .probe-cwd.txt && echo WEAVE_TERMINAL_OK\n');
   await page.locator('.weave-terminal-host').getByText('WEAVE_TERMINAL_OK', { exact: true }).waitFor({ timeout: 15000 });
-  let probeCwd = '';
-  for (let i = 0; i < 50; i++) {
-    try {
-      probeCwd = (await readFile(join(proj, '.probe-cwd.txt'), 'utf8')).trim();
-      break;
-    } catch {
-      await sleep(100);
-    }
-  }
+  const probeCwd = (await readFile(join(proj, '.probe-cwd.txt'), 'utf8')).trim();
   assert.equal(probeCwd, await realpath(proj));
   assert.equal(
     await page.locator('.studio-tab-pane:visible .react-flow__node').count(),
@@ -558,7 +613,7 @@ try {
     await page.mouse.up();
   }
   await dragEndpoint(original.x, original.y + 130);
-  assert.equal(await page.locator('.connect-menu').count(), 0);
+  assert.equal(await page.locator('.react-flow__node').count(), 3);
   await endpoint.hover();
   const inputBox = await inputPort.boundingBox();
   await dragEndpoint(inputBox.x + inputBox.width / 2, inputBox.y + inputBox.height / 2);
@@ -567,7 +622,7 @@ try {
   await page.locator('button[aria-label="撤销"]').click();
   await page.locator('.react-flow__edge[data-id="1"][aria-label^="Edge from template-"]').waitFor();
 
-  // 从输出端口拖到空白处，选择兼容节点后一次创建节点与连线。
+  // 从输出端口拖到空白处松手，取消连线。
   const templateNode = page.locator('.react-flow__node').filter({ hasText: '文本模板' }).first();
   const handle = templateNode.locator('.react-flow__handle[data-handleid="text"]').first();
   const blank = await canvas.evaluate((element) => {
@@ -584,19 +639,9 @@ try {
   await page.mouse.down();
   await page.mouse.move(blank.x, blank.y, { steps: 10 });
   await page.mouse.up();
-  await page.locator('.connect-menu').waitFor();
-  await page.locator('.connect-menu').getByRole('menuitem', { name: /文本模板/ }).click();
-  await page.waitForFunction(
-    () =>
-      document.querySelectorAll('.react-flow__node').length === 4 &&
-      document.querySelectorAll('.react-flow__edge').length === 3,
-  );
-  await page.locator('button[aria-label="撤销"]').click();
-  await page.waitForFunction(
-    () =>
-      document.querySelectorAll('.react-flow__node').length === 3 &&
-      document.querySelectorAll('.react-flow__edge').length === 2,
-  );
+  assert.equal(await page.getByRole('menu', { name: '连接到空白处' }).count(), 0);
+  assert.equal(await page.locator('.react-flow__node').count(), 3);
+  assert.equal(await page.locator('.react-flow__edge').count(), 2);
 
   // 节点移到画布边缘后，工具栏仍可点击。
   const flowBox = await page.locator('.flow').boundingBox();
@@ -960,16 +1005,13 @@ try {
   await connection.waitFor({state:'detached'});
   for (let i=0;i<3;i++) await button('撤销').click();
   await localInput.click();
-  const wrap = button('封装为组合模块');
-  for (const accept of [false, true]) {
-    const response = page.waitForEvent('dialog').then(async dialog => {
-      assert.match(dialog.message(), /模块失败/);
-      if (accept) await dialog.accept();
-      else await dialog.dismiss();
-    });
-    await Promise.all([response, wrap.click()]);
-    if (!accept) await localInput.waitFor();
-  }
+  const localOutput = page.locator('.studio-tab-pane:visible .react-flow__node[data-id="out"]');
+  await localOutput.click({ modifiers: ['Control'] });
+  await page.getByRole('heading', { name: '已选 2 个节点' }).waitFor();
+  assert.equal(await button('封装为组合模块').count(), 0);
+  await cardTab('节点').click();
+  await page.getByLabel('搜索节点').fill('组合模块样例');
+  await page.locator('.studio-node-item').filter({ hasText: '组合模块样例' }).click();
   await button('另存到模块库').click();
   const saveModuleDialog = page.getByRole('dialog', {name:'另存到模块库'});
   await saveModuleDialog.getByRole('textbox').fill('文本副本');
@@ -1060,11 +1102,73 @@ try {
   await newWorkflow.waitFor();
   await page.keyboard.press('Escape');
 
+  // 提问节点的交互 ID 含冒号，经两个 HTTP 路由保存和提交后仍关联同一次调用。
+  const questionFlow = service.projects.createWorkflow(projectId, {
+    id: 'question-flow',
+    value: {
+      name: '提问节点验收',
+      graph: {
+        nodes: [
+          { id: 'in', type: 'start', config: { outputs: [] } },
+          { id: 'q', type: 'question', config: { title: '需要你的回答', question: '请输入回答' } },
+          { id: 'out', type: 'end', config: { inputs: [{ id: 'p-result', label: '回答正文' }] } },
+        ],
+        edges: [
+          { id: 'ask', kind: 'control', from: 'in', to: 'q' },
+          { id: 'deliver', kind: 'data', from: ['q', 'answer'], to: ['out', 'p-result'] },
+        ],
+      },
+    },
+  });
+  const { runId: questionRun } = await service.startProject(projectId, { workflowId: questionFlow.id });
+  await service.idle();
+  assert.equal(service.snapshot(questionRun).status, 'waiting');
+  await page.goto(url + '#project/' + projectId + '/run/' + questionRun);
+  await page.reload();
+  await page.locator('.studio-canvas-run').waitFor();
+  const runOutput = page.locator('.studio-canvas-run .react-flow__node[data-id="out"]');
+  await runOutput.getByText('回答正文', { exact: true }).waitFor();
+  assert.equal(await runOutput.getByText('p-result', { exact: true }).count(), 0);
+  await bottomTab('待处理').click();
+  const questionRow = page.locator('.studio-bottom-body .studio-run-row').filter({ hasText: '需要你的回答' });
+  await questionRow.click();
+  const questionDialog = page.getByRole('dialog', { name: '需要你的回答' });
+  const input = questionDialog.getByRole('textbox');
+  const responseFor = (method, action) => page.waitForResponse((response) =>
+    response.request().method() === method &&
+    new RegExp('/interactions/question%3A[^/]+/' + action + '$', 'i').test(response.url()),
+  );
+  const draftResponse = responseFor('PUT', 'draft');
+  await input.fill('1');
+  const saved = await draftResponse;
+  assert.equal(saved.status(), 200, await saved.text());
+  assert.equal(service.snapshot(questionRun).status, 'waiting');
+  await page.keyboard.press('Escape');
+  await questionDialog.waitFor({ state: 'detached' });
+  await questionRow.click();
+  assert.equal(await input.inputValue(), '1');
+  const answerResponse = responseFor('POST', 'answer');
+  await questionDialog.getByRole('button', { name: '提交回答' }).click();
+  const answered = await answerResponse;
+  assert.equal(answered.status(), 200, await answered.text());
+  await questionDialog.waitFor({ state: 'detached' });
+  await service.idle();
+  assert.equal(service.snapshot(questionRun).output['p-result'], '1');
+
   assert.deepEqual(errors, []);
   console.log('工作台、基础节点、运行与多标签浏览器验收通过');
 } finally {
-  await browser?.close();
-  child.kill('SIGTERM');
-  await once(child, 'exit').catch(() => {});
-  await rm(tmp, { recursive: true, force: true });
+  try {
+    await browser?.close();
+  } finally {
+    const httpClosed = server?.listening
+      ? new Promise((done) => server.close(done))
+      : undefined;
+    try {
+      await service?.close();
+    } finally {
+      await httpClosed;
+      await rm(tmp, { recursive: true, force: true });
+    }
+  }
 }

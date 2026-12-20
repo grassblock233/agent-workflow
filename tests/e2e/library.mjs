@@ -81,6 +81,17 @@ try {
   // 模型库：缺凭据时测试直接报告且不发送请求。
   await nav('模型库').click();
   await page.getByRole('heading', { name: '模型库' }).waitFor();
+  const modelRow = page.locator('.lib-row').filter({ hasText: '最大输出' }).first();
+  for (const [before, after, label] of [['default', 'max', '最大'], ['max', 'default', '跟随供应商']]) {
+    await modelRow.getByRole('button', { name: '编辑', exact: true }).click();
+    const dialog = page.getByRole('dialog', { name: '编辑模型' });
+    const effort = dialog.getByLabel('默认思考强度');
+    assert.equal(await effort.inputValue(), before);
+    await effort.selectOption(after);
+    await dialog.getByRole('button', { name: '保存', exact: true }).click();
+    await dialog.waitFor({ state: 'detached' });
+    await modelRow.getByText('思考 ' + label).waitFor();
+  }
   const provider = page.locator('.lib-row').filter({ hasText: 'DeepSeek' }).first();
   await provider.waitFor();
   assert.doesNotMatch(await page.locator('.lib-page').innerText(), /· v\d+\b/);
@@ -344,9 +355,6 @@ try {
   const settingsText = await page.locator('.project-settings').innerText();
   assert.match(settingsText, /缺失|依赖/);
   assert.match(settingsText, /凭据/);
-  // 工程设置不再提供模板升级区、说明或升级操作。
-  assert.doesNotMatch(settingsText, /模板升级|升级检查|应用升级|升级到/);
-  assert.equal(await page.getByRole('button', { name: /升级/ }).count(), 0);
   await page.getByRole('button', { name: /重新检查/ }).click();
   await page.getByText(/重新检查完成/).waitFor();
   assert.match(settingsText, /迁移工程目录/);

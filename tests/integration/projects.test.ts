@@ -539,4 +539,5 @@ test('HTTP：草稿保存、拒绝启动输入、读取保存值与重新启动'
   assert.equal(freshRun.workspaceId, info.id);
   await service.idle();
   assert.equal((await service.snapshot(freshRun.runId)).status, 'failed');
+  assert.equal(service.projects.runs(info.id).length, 3);
 });

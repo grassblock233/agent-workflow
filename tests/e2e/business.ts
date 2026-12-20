@@ -30,7 +30,7 @@ const finishGate = new Promise<void>((resolve) => {
 });
 const fixture = scripted(
   startAnalysis(),
-  answer('确认'.repeat(1000)),
+  answer('确认'.repeat(1000) + '\n\n| 需求 | 结果 |\n| --- | --- |\n| 检查 | 通过 |'),
   { status: 'failed', code: 'CONTEXT_LENGTH_EXCEEDED', text: '', blocks: [] },
   answer('历史摘要仅用于模型输入'),
   answer('', secondSelection()),
@@ -218,7 +218,20 @@ try {
   await overview.getByText('返回', { exact: true }).click();
   let dialog = await openPending(/确认执行计划 v1/);
   await dialog.getByText(/1 棵逻辑工作树/).waitFor();
-  await dialog.getByText('批准', { exact: true }).click();
+  assert.equal(await dialog.getByRole('button', { name: '保存草稿' }).count(), 0);
+  const savedDraft = p.waitForResponse((response) =>
+    response.request().method() === 'PUT' && /\/interactions\/[^/]+\/draft$/.test(response.url()) &&
+    response.ok(),
+  );
+  const approve = dialog.getByRole('radio', { name: '批准', exact: true });
+  await approve.check();
+  const { revision } = await (await savedDraft).json();
+  await dialog.locator('.todo header small').filter({ hasText: new RegExp('v' + revision + '$') }).waitFor();
+  assert.equal(await approve.evaluate((input) => document.activeElement === input), true);
+  await p.keyboard.press('Escape');
+  await dialog.waitFor({ state: 'detached' });
+  dialog = await openPending(/确认执行计划 v1/);
+  assert.equal(await dialog.getByRole('radio', { name: '批准', exact: true }).isChecked(), true);
   await dialog.getByRole('button', { name: '提交回答', exact: true }).click();
   await dialog.waitFor({ state: 'detached' });
   dialog = await openPending(/确认执行起点/);
@@ -509,6 +522,47 @@ try {
   assert.equal(await roleModel.inputValue(), '$role');
   await role.uncheck();
   await cardTab('运行').click();
+  const topicButton = p.getByLabel('议题列表', { exact: true });
+  await topicButton.click({ timeout: 5000 });
+  const topicCard = p.locator('.run-topic-card');
+  const cardBounds = await topicCard.boundingBox();
+  const headerBounds = await p.locator('.run-node .run-inspector-head').boundingBox();
+  assert.ok(cardBounds && headerBounds && cardBounds.width <= headerBounds.width + 1);
+  assert.ok(Math.abs(cardBounds.x + cardBounds.width - headerBounds.x - headerBounds.width) < 2);
+  await topicCard.getByText('标题', { exact: true }).waitFor({ timeout: 5000 });
+  assert.match(await topicCard.innerText(), /1 \/ 1 已完成/);
+  assert.equal(await topicCard.locator('li small').innerText(), '已完成');
+  assert.equal(await p.locator('.run-node .run-inspector-head [aria-label="关闭"]').count(), 0);
+  assert.equal(await p.locator('.process-divider').getByText('标题', { exact: true }).count(), 0);
+  const narrow = await p.addStyleTag({ content: '.run-node { width: 260px !important; }' });
+  for (const label of [topicCard.locator('li > span'), p.locator('.process-speaker strong').first()]) {
+    assert.ok(await label.evaluate(el => {
+      const original = el.textContent;
+      el.textContent = 'LongName'.repeat(20);
+      const parent = el.parentElement!;
+      const fits = parent.scrollWidth <= parent.clientWidth + 1;
+      el.textContent = original;
+      return fits;
+    }));
+  }
+  await p.keyboard.press('Escape');
+  await topicCard.waitFor({ state: 'hidden', timeout: 3000 });
+  await topicButton.click();
+  await p.locator('.run-node-title').click();
+  await topicCard.waitFor({ state: 'hidden', timeout: 3000 });
+  // The process opens at the latest reply. Scroll back to mount the first round.
+  await p.locator('.process-body').evaluate(el => { el.scrollTop = 0; });
+  const speech = p.locator('.process-text').filter({ hasText: '确认'.repeat(100) }).first();
+  await speech.getByRole('button', { name: '展开全文' }).click({ timeout: 5000 });
+  assert.equal(await speech.locator('.process-preview').count(), 0);
+  await speech.locator('table').waitFor({ timeout: 3000 });
+  assert.ok(await speech.evaluate(el => el.scrollWidth <= el.clientWidth + 1));
+  await narrow.evaluate(el => el.parentNode?.removeChild(el));
+  await speech.getByRole('button', { name: '收起' }).click();
+  assert.equal(await speech.locator('.process-preview').count(), 1);
+  const avatar = speech.locator('.process-avatar');
+  assert.ok(await avatar.isVisible());
+  assert.equal(await avatar.innerText(), Array.from(await speech.locator('.process-speaker strong').innerText())[0]);
   const compression = p.locator('.process-compression');
   await compression.getByText(/上下文已压缩.*2 条历史消息/).click();
   await compression.getByText(/预计输入从/).waitFor();

@@ -2718,7 +2718,7 @@ export default function ProjectShell({
           />
         ) : (
           <PendingInteraction
-            key={pendingInteraction.id + ':' + pendingInteraction.revision}
+            key={pendingInteraction.id}
             item={pendingInteraction}
             online={activeStream.online}
             onClose={() => setPendingTarget(undefined)}
