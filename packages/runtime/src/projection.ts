@@ -67,21 +67,7 @@ function deliveries(j:Job) {
 export function reviewedDelivery(j: Job,deliveryId?:string) {
   const bound=deliveries(j);
   if(deliveryId!==undefined)return bound.find(row=>row.value.deliveryId===deliveryId);
-  if(j.boards?.length)return bound.length===1?bound[0]:undefined;
-  const completed = j.run.status === 'completed' ? Object.values(j.run.root.output ?? {}) : [];
-  return [...frames(j.run.root)].flatMap((f) =>
-    slots(f).flatMap((s) => {
-      const node = f.graph.nodes.find((n) => n.id === s.node);
-      const value = s.output?.delivery;
-      return node?.type === 'module' &&
-        node.config.name === 'task-execution' &&
-        s.status === 'completed' &&
-        value &&
-        completed.some((x) => JSON.stringify(x) === JSON.stringify(value))
-        ? [{ value: value as Record<string, unknown>, base: s.input?.base }]
-        : [];
-    }),
-  )[0];
+  return bound.length===1?bound[0]:undefined;
 }
 export function snapshot(j: Job): Snapshot {
   const status = j.run.status;
@@ -94,16 +80,6 @@ export function snapshot(j: Job): Snapshot {
           .flatMap((s) => s.waits ?? []),
       ),
   );
-  const delivery = reviewedDelivery(j)?.value;
-  const exit = j.run.root.graph.nodes.find(
-    (n) => n.type === 'end' && j.run.root.slots[n.id]?.status === 'completed',
-  );
-  const specifications = Object.entries(exit?.config.inputs ?? {}).flatMap(([name, type]) => {
-    const value = j.run.root.output?.[name];
-    return value && /^(Requirement|Design)Spec\??$/.test(String(type))
-      ? [value as Record<string, unknown>]
-      : [];
-  });
   const invocations = j.frozenUsage
     ? []
     : Object.values(j.agents).flatMap((agent) => agent.invocations);
@@ -184,9 +160,7 @@ export function snapshot(j: Job): Snapshot {
     } : {}),
     usage: j.frozenUsage ?? { ...usage(requests.map((step) => ({ usage: step.reply?.usage }))), context },
     ...(capabilityState.length ? { capabilityState } : {}),
-    delivery,
     deliveries:deliveries(j).map(row=>row.value),
-    specifications,
     cleanup: j.cleanup,
     discussion: j.trace.filter((t) => t.type.startsWith('discussion.') || t.type === 'review.result'),
     workflow: j.workflow,
@@ -201,7 +175,6 @@ export function snapshot(j: Job): Snapshot {
         : ['cancel'],
     output: j.run.root.output,
     reason: j.run.reason,
-    artifacts: [],
     memoryPools: memorySnapshots(j),
     ...(j.archiveError
       ? { archive: { state: 'pending' as const, error: j.archiveError } }

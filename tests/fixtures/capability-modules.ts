@@ -3,7 +3,7 @@ import type { Tool } from '@weave/tool';
 import { implement } from '@weave/tool';
 import type { Handler } from '@weave/workflow';
 import type { ModuleRuntime } from '@weave/workflow-modules/shared';
-import { executionReportDefinitions } from '@weave/workflow-modules/task-execution';
+
 
 const commitSlots: Record<string, string> = {
   submit_task_result: 'result',
@@ -11,14 +11,10 @@ const commitSlots: Record<string, string> = {
   report_blocker: 'blocker',
 };
 
-/** 使用真实任务执行工具定义，最小化实现为写入对应提交槽，用于验证提交后的外部调用边界。 */
 function reportCommitTools(invocation: Invocation): Tool[] {
-  return executionReportDefinitions
-    .filter(({ definition }) => Object.hasOwn(commitSlots, definition.name))
-    .map(({ definition, guidance }) => {
-      const slot = commitSlots[definition.name]!;
-      return implement(definition, (input, call) => commit(invocation, slot, call.key, input), { guidance });
-    });
+  return Object.entries(commitSlots).map(([name,slot])=>implement({
+    name,description:'验证提交后外部调用限制',parameters:{type:'object',additionalProperties:true}
+  },(input,call)=>commit(invocation,slot,call.key,input)));
 }
 
 /**

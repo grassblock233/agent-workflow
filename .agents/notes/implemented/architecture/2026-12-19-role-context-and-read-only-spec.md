@@ -8,7 +8,7 @@ Status: implemented
 
 ## Decision
 
-业务模块的默认模型输入只保留角色所需的结构化材料，长文正文和完整验证记录改为按固定版本读取。[规格共享工具](../../../../packages/workflow-modules/src/shared/spec.ts)新增 `specIndex` 与 `specReaderTools`：索引列出章节标题与长度、完整需求条目或验收条件；`read_spec` 按 `kind`、`section` 或 `item` 返回固定版本的章节正文或条目详情，缺项返回 `UNKNOWN_SECTION`、`UNKNOWN_ITEM` 或 `SPEC_UNAVAILABLE`。工具只读取传入的规格对象，不访问其他实例的对话。
+业务模块的默认模型输入只保留角色所需的结构化材料，长文正文和完整验证记录改为按固定版本读取。规格共享工具（历史实现见 `a092159`）新增 `specIndex` 与 `specReaderTools`：索引列出章节标题与长度、完整需求条目或验收条件；`read_spec` 按 `kind`、`section` 或 `item` 返回固定版本的章节正文或条目详情，缺项返回 `UNKNOWN_SECTION`、`UNKNOWN_ITEM` 或 `SPEC_UNAVAILABLE`。工具只读取传入的规格对象，不访问其他实例的对话。
 
 - **需求分析**：主持人默认得到原始需求、草稿索引、上一版问题与决定摘要；旧稿留在其上下文，需要固定版本正文时用 `read_spec`。审查主持人得到原始需求、候选稿索引和已有决定；设计编写者得到需求索引。讨论成员与审查成员通过 `memberExtra` 注入的 `read_spec` 读取章节与条目。
 - **讨论成员输入**：只接收当前议题、定向问题、相关决定、已结束议题结论、游标后的当前议题公开发言和紧凑材料索引/摘要。主持人仍收到完整 `material`、议程和模板结构；成员输入中的长字符串替换为带长度与短预览的摘要，规格对象只保留章节标题、长度与条目/验收 ID，草稿只保留索引，不重复注入完整简报、需求条目、验收条件或审查摘要。`read_spec` 始终按固定版本返回章节正文或条目详情。
@@ -33,4 +33,4 @@ Status: implemented
 
 ## Testing
 
-[规格读取测试](../../../../packages/workflow-modules/tests/spec-reader.test.ts)覆盖索引不含正文、按章节与条目读取、缺失项诊断；[输入体积测试](../../../../tests/integration/execution.test.ts)用长章节设计比较编排、执行、汇总和审查的首轮输入，确认正文不进入默认材料且完整验收条目可访问；[讨论输入测试](../../../../tests/integration/context-inputs.test.ts)覆盖跨议题公开记录过滤、同一成员再次发言只补游标后消息，以及长 `material` 只向成员交付紧凑索引且重复点名不重复注入原文；需求测试（历史用例见 `a092159`）覆盖长简报与长需求下成员材料不含完整原文、`read_spec` 仍可读取固定章节正文。
+规格读取测试（历史实现见 `a092159`）覆盖索引不含正文、按章节与条目读取、缺失项诊断；[输入体积测试](../../../../tests/integration/execution.test.ts)用长章节设计比较编排、执行、汇总和审查的首轮输入，确认正文不进入默认材料且完整验收条目可访问；[讨论输入测试](../../../../tests/integration/context-inputs.test.ts)覆盖跨议题公开记录过滤、同一成员再次发言只补游标后消息，以及长 `material` 只向成员交付紧凑索引且重复点名不重复注入原文；需求测试（历史用例见 `a092159`）覆盖长简报与长需求下成员材料不含完整原文、`read_spec` 仍可读取固定章节正文。

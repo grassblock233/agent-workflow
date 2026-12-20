@@ -69,17 +69,6 @@ export async function executeLegacyCommand(service: Service, request: LegacyRequ
     { subject: 'local', command, target, key, body },
     (): Change => {
       const version = numeric(body.expectedVersion);
-      if (name === 'specs' && id === 'import' && method === 'POST')
-        return {
-          reply: service.documents.import(
-            body.workspaceId as string,
-            body.title as string,
-            body.markdown as string,
-            body.criteria as string[],
-          ),
-        };
-      if (name === 'artifacts' && id && verb === 'retry' && method === 'POST')
-        return { reply: service.documents.retry(id, version, body.action as string | undefined) };
       if (collections.includes(name as Collection)) {
         const key = name as Collection;
         if (method === 'POST' && !id) {

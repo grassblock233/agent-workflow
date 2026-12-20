@@ -1,5 +1,5 @@
 import type { AgentDefinition } from '@weave/agent-node';
-import { Documents, Repositories, type ReviewedRun } from '@weave/delivery';
+import { Repositories, type ReviewedRun } from '@weave/delivery';
 import { Database, Conflict, type Command, type Versioned } from '@weave/dao';
 import { realpathSync, statSync } from 'node:fs';
 import { TerminalManager, type TerminalManagerOptions } from '@weave/terminal';
@@ -36,7 +36,6 @@ import {
   Limiter,
   allSlots,
   reviewedDelivery,
-  getWorkspace,
   definition,
   summary,
   snapshot as publicSnapshot,
@@ -216,7 +215,6 @@ export class Service {
   readonly terminals: TerminalManager;
   readonly library: Library;
   readonly events: Events;
-  readonly documents: Documents;
   readonly ext: Extensions;
   readonly local: LocalState;
   readonly projects: Projects;
@@ -233,7 +231,6 @@ export class Service {
   private runLeases = new Map<string, string>();
   private recoveryPendingMap = new Map<string, ProjectRecoveryPending>();
   private recoveredRuns = new Set<string>();
-  private recoveryDocLeases: string[] = [];
   private capabilitySubscribers = new Set<{ send(event: unknown): void; close(): void }>();
   private capabilityRevision = 0;
   private noticeListeners = new Set<(notice: HostNoticeIntent) => void>();
@@ -286,13 +283,6 @@ export class Service {
       worktrees: options.worktrees,
       capabilities: this.capabilities,
     };
-    this.documents = new Documents(
-      this.db,
-      (id) => this.library.current('workspaces', id),
-      this.config.locks,
-      (runId) => this.events.publish({ runId, type: 'artifact.changed', payload: {} }),
-      (workspaceId, run) => this.guardWorkspaceWrite(workspaceId, run),
-    );
     this.projects = new Projects({
       db: this.db,
       store: {
@@ -463,15 +453,6 @@ export class Service {
   runSummaries(): Summary[] {
     return this.db.runs<Summary>();
   }
-  artifacts() {
-    return this.db.list('artifacts');
-  }
-  specifications(workspaceId: string) {
-    return this.documents.designs(workspaceId);
-  }
-  specification(workspaceId: string, id: string, version: number) {
-    return this.documents.read(workspaceId, { id, version });
-  }
   legacyCommand(request: LegacyRequest) {
     return executeLegacyCommand(this, request);
   }
@@ -486,13 +467,6 @@ export class Service {
       transaction: (fn) => this.db.transaction(fn),
       save: (write) => this.db.save(write),
       afterCommit: (fn) => this.db.afterCommit(fn),
-      registerDocument: (run, document) =>
-        this.documents.register({
-          workspaceId: run.workspaceId,
-          runId: run.run.id,
-          workspace: getWorkspace(run),
-          document,
-        }),
       publish: (notice) => {
         this.events.publish(notice);
         this.onCheckpointCommitted(job);
@@ -644,21 +618,8 @@ export class Service {
     this.live.set(id, s);
     return s;
   }
-  private deliveryRun(id: string): Job {
-    try {
-      return this.load(id);
-    } catch (error) {
-      const file = this.projects?.readRunAnywhere(id);
-      if (file) {
-        const snapshot = file.snapshot as Partial<Job> | null;
-        if (snapshot && typeof snapshot === 'object' && snapshot.workspaceId === file.projectId)
-          return snapshot as Job;
-      }
-      throw error;
-    }
-  }
   private reviewedRun(id: string,deliveryId?:string): ReviewedRun {
-    const job = this.deliveryRun(id);
+    const job = this.load(id);
     if(deliveryId===undefined&&(job.boards?.filter(b=>b.delivery).length??0)>1)
       throw Error('DELIVERY_ID_REQUIRED');
     return { version: job.version, workspaceId: job.workspaceId, delivery: reviewedDelivery(job,deliveryId) };
@@ -709,18 +670,8 @@ export class Service {
 
   private runRecovery(only?: Set<string>) {
     const rows = this.db.runs<Summary>();
-    const artifacts = this.db.list<{ workspaceId?: string; status?: string }>('artifacts');
     const workspaceIds = new Set<string>();
     for (const row of rows) if (row.workspaceId) workspaceIds.add(row.workspaceId);
-    for (const artifact of artifacts)
-      if (artifact.value?.workspaceId) workspaceIds.add(artifact.value.workspaceId);
-    const docWork = new Set<string>();
-    for (const artifact of artifacts)
-      if (
-        artifact.value?.workspaceId &&
-        ['queued', 'writing'].includes(String(artifact.value.status))
-      )
-        docWork.add(artifact.value.workspaceId);
     const scoped = new Set<string>();
     for (const id of workspaceIds) if (!only || only.has(id)) scoped.add(id);
     if (only) for (const id of only) scoped.add(id);
@@ -729,7 +680,7 @@ export class Service {
     for (const workspaceId of scoped) {
       const cls = this.projects.classifyWorkspace(workspaceId);
       if (cls.kind === 'legacy') continue;
-      const needs = this.needsRecovery(workspaceId, rows, docWork);
+      const needs = this.needsRecovery(workspaceId, rows);
       if (cls.kind === 'unavailable') {
         if (needs || this.recoveryPendingMap.has(workspaceId))
           this.recoveryPendingMap.set(workspaceId, {
@@ -779,13 +730,6 @@ export class Service {
         processed: (id) => this.recoveredRuns.has(id),
         markProcessed: (id) => this.recoveredRuns.add(id),
         holdLocks: (paths) => this.config.locks.hold(paths),
-        recoverDocuments: () => {
-          if (only) {
-            for (const id of scoped) if (!blocked.has(id)) this.documents.recover(id);
-          } else {
-            this.documents.recoverExcluding(blocked);
-          }
-        },
         session: (id) => this.session(id),
         persist: (job, event) => this.persist(job, event),
         liveDelete: (id) => this.live.delete(id),
@@ -815,30 +759,14 @@ export class Service {
         }
       }
     } finally {
-      for (const [workspaceId, handle] of acquired) {
-        if (docWork.has(workspaceId) && !blocked.has(workspaceId)) {
-          this.recoveryDocLeases.push(handle);
-        } else {
-          this.projects.releaseLease(handle);
-        }
-      }
-      if (this.recoveryDocLeases.length) {
-        const handles = [...this.recoveryDocLeases];
-        const release = () => {
-          for (const handle of handles) this.projects.releaseLease(handle);
-          this.recoveryDocLeases = this.recoveryDocLeases.filter((item) => !handles.includes(item));
-        };
-        void this.documents.idle().then(release, release);
-      }
+      for (const handle of acquired.values()) this.projects.releaseLease(handle);
     }
   }
 
   private needsRecovery(
     workspaceId: string,
     rows: Summary[],
-    docWork: Set<string>,
   ): boolean {
-    if (docWork.has(workspaceId)) return true;
     const related = rows.filter((row) => row.workspaceId === workspaceId);
     if (related.some((row) => !terminal(row.status))) return true;
     for (const row of related) {
@@ -1705,18 +1633,11 @@ export class Service {
       this.drain();
       await Promise.all(this.active.values());
     }
-    await this.documents.idle();
-    if (this.recoveryDocLeases.length) {
-      const handles = this.recoveryDocLeases;
-      this.recoveryDocLeases = [];
-      for (const handle of handles) this.projects.releaseLease(handle);
-    }
   }
   snapshot(id: string) {
     return runSnapshot(id, {
       load: (runId) => this.load(runId),
       workspace: (workspaceId) => this.db.resource<Workspace>('workspaces', workspaceId),
-      artifacts: () => this.db.list<Values>('artifacts'),
       clean: (value) => this.filter.clean(value),
     });
   }
@@ -2207,7 +2128,6 @@ export class Service {
     await Promise.all([...this.live.values()].map(({ rt }) => rt.stopProcesses()));
     await Promise.all([...this.active.values()]);
     for (const { rt } of this.live.values()) await rt.close(false);
-    await this.documents.idle();
     await this.repositories.close();
     try {
       const terminals = await this.terminals.closeAll();

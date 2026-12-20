@@ -166,9 +166,7 @@ export type Snapshot = Summary & {
     context?: { value: number; window: number; input: number; occupancy: number };
   };
   discussion: Trace[];
-  delivery?: Values;
   deliveries?: import('./delivery').ReviewedDelivery[];
-  specifications: Values[];
   cleanup?: string[];
   workflow: Workflow;
   workspace: Workspace;
@@ -178,7 +176,6 @@ export type Snapshot = Summary & {
   actions: string[];
   output?: Values;
   reason?: string;
-  artifacts: Resource<Values>[];
   memoryPools?: MemoryPoolView[];
   capabilityState?: CapabilityInstanceState[];
   archive?: { state: 'pending' | 'done'; error?: string };

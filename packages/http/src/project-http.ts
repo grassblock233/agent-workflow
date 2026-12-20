@@ -121,26 +121,6 @@ export function projectRoutes(api: Router, service: Service) {
       res.json(service.filter.clean({ kind, path: file }));
       return;
     }
-    if (kind === 'delivery') {
-      const artifactId = text(req.query.artifactId);
-      if (!REVEAL_ID.test(artifactId)) throw Error('INVALID_ARGUMENT');
-      const artifact = service
-        .artifacts()
-        .find(
-          (row) =>
-            row.id === artifactId &&
-            (row.value as { workspaceId?: unknown } | undefined)?.workspaceId === projectId,
-        );
-      if (!artifact) throw Error('ARTIFACT_NOT_FOUND');
-      const value = artifact.value as Record<string, unknown>;
-      if (!['written', 'kept', 'copy', 'conflict'].includes(String(value.status)))
-        throw Error('REVEAL_NOT_LOCAL');
-      const candidate = typeof value.copy === 'string' ? value.copy : value.path;
-      if (typeof candidate !== 'string' || !candidate) throw Error('REVEAL_NOT_LOCAL');
-      const file = realFileInside(root, candidate, 'REVEAL_NOT_LOCAL');
-      res.json(service.filter.clean({ kind, path: file }));
-      return;
-    }
     throw Error('INVALID_ARGUMENT');
   });
   api.post('/projects/:id/prompt-preview', async (req, res, next) => {

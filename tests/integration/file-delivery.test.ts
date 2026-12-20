@@ -206,7 +206,7 @@ test('readRunAnywhere 校验外部工程清单并忽略非法、伪造与跨工�
   assert.equal((still?.snapshot as { run: { id: string } }).run.id, runId);
 });
 
-test('无数据库记录的历史运行可通过交付接口读取差异、文件、下载、预览并按确认应用', async (t) => {
+test('本机没有受审记录时，磁盘镜像和根输出不能授予交付读取或应用权限', async (t) => {
   const h = setup(t);
   const { service, project, projectDir } = h;
   const { git, base } = repositoryFixture(projectDir);
@@ -316,61 +316,9 @@ test('无数据库记录的历史运行可通过交付接口读取差异、文�
   assert.equal(found.projectId, project.id);
   const { get, post } = await repositoryApi(t, next);
   const route = `runs/${runId}/delivery`;
-  const overviewRes = await get(route);
-  assert.equal(overviewRes.status, 200, await overviewRes.clone().text());
-  const overview = (await overviewRes.json()) as Values;
-  assert.equal(overview.sha, sha);
-  assert.equal(overview.base, base);
-  assert.equal(overview.version, 7);
-  assert.equal(overview.currentBranch, 'refs/heads/main');
-  assert.equal(overview.currentHead, base);
-  assert.ok((overview.changes as Values[]).some((entry) => entry.path === 'note.txt'));
-  assert.ok((overview.changes as Values[]).some((entry) => entry.path === 'demo.html'));
-  const filesRes = await get(route + '/files');
-  assert.equal(filesRes.status, 200, await filesRes.clone().text());
-  const files = ((await filesRes.json()) as Values).files as Values[];
-  assert.ok(files.some((entry) => entry.path === 'note.txt'));
-  assert.ok(files.some((entry) => entry.path === 'demo.html'));
-  const fileRes = await get(route + '/file?path=note.txt');
-  assert.equal(fileRes.status, 200, await fileRes.clone().text());
-  const file = (await fileRes.json()) as Values;
-  assert.equal(file.sha, sha);
-  assert.equal(String(file.text).trim(), '新标题');
-  const diffRes = await get(route + '/diff?path=note.txt');
-  assert.equal(diffRes.status, 200, await diffRes.clone().text());
-  const diff = (await diffRes.json()) as Values;
-  assert.equal(diff.sha, sha);
-  assert.equal(diff.base, base);
-  assert.match(String(diff.patch), /\+新标题/);
-  const zipRes = await get(route + '/download');
-  assert.equal(zipRes.status, 200);
-  assert.equal(
-    Buffer.from(await zipRes.arrayBuffer())
-      .subarray(0, 4)
-      .toString('hex'),
-    '504b0304',
-  );
-  const previewRes = await get(route + '/preview?path=demo.html');
-  assert.equal(previewRes.status, 200, await previewRes.clone().text());
-  assert.match(previewRes.headers.get('content-security-policy')!, /^sandbox; default-src 'none'/);
-  assert.match(await previewRes.text(), /<h1>交付<\/h1>/);
-  const escaped = await get(route + '/file?path=..%2Fnote.txt');
-  assert.equal(escaped.status, 400);
-
-  const apply = {
-    confirmed: true,
-    expectedVersion: overview.version,
-    expectedBranch: overview.currentBranch,
-    expectedHead: overview.currentHead,
-    reviewedSha: overview.sha,
-  };
-  const appliedRes = await post(route + '/apply', 'apply-file-delivery', apply);
-  assert.equal(appliedRes.status, 200, await appliedRes.clone().text());
-  const applied = (await appliedRes.json()) as Values;
-  assert.equal(applied.merged, true);
-  assert.equal(git('rev-parse', 'HEAD'), sha);
-  assert.equal(git('status', '--porcelain'), '');
-  assert.deepEqual(await (await post(route + '/apply', 'apply-file-delivery', apply)).json(), applied);
-  assert.equal(readFileSync(join(projectDir, 'note.txt'), 'utf8'), '新标题\n');
-  assert.equal(existsSync(join(projectDir, 'demo.html')), true);
+  for (const suffix of ['', '/files','/diff','/download','/preview'])
+    assert.ok((await get(route+suffix)).status>=400);
+  const response=await post(route+'/apply','mirror-only',{confirmed:true,expectedVersion:7,expectedBranch:'refs/heads/main',expectedHead:base,reviewedSha:sha});
+  assert.ok(response.status>=400);
+  assert.equal(git('rev-parse','HEAD'),base);
 });

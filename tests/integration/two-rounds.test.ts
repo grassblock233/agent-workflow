@@ -244,7 +244,7 @@ for (const dirty of [false, true])
       s.answer(q.id, q.revision, {}, false, 'approve');
     }
     const second = await pending('team_plan');
-    assert.equal(snap().delivery, undefined);
+    assert.deepEqual(snap().deliveries, []);
     assert.equal(snap().boards![0].teams.length, 1);
     await s.close();
     s = env.create();

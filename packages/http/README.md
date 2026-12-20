@@ -48,8 +48,6 @@ try {
 | --- | --- |
 | `GET /tool-library` | 基础提示词、工具分组和工具定义 |
 | `GET /node-types` | 返回节点种类、默认工具名、模块表单、端口和条件运算符 |
-| `GET /specs`、`GET /specs/:id`、`POST /specs/import` | 列出设计规格、按版本读取或导入 |
-| `GET /artifacts`、`POST /artifacts/:id/retry` | 查看导出记录、重试或处理冲突 |
 | `GET /directories` | 浏览本机目录。选择目录后另行绑定工作区 |
 | `GET /providers`、`/models`、`/workspaces`、`/agent-templates`、`/workflows` | 列当前目录；追加 ID 读取当前正文，携带 `version` 只核对内部修订值，不再返回历史版本 |
 | `POST /{集合}`、`DELETE /{集合}/:id` | 发布 `{value,id?,expectedVersion?}` 或写入删除标记 |
@@ -161,7 +159,7 @@ sequenceDiagram
 | `POST /projects/:id/lease`、`POST /projects/:id/lease/renew` | 为页面或窗口登记编辑会话并返回 `{leaseId, projectId, path, expiresAt}`，以及按 `{leaseId}` 续约；超过 120 秒未续约回收该编辑引用 |
 | `GET /projects/:id`、`PUT /projects/:id`、`POST /projects/:id/close` | 工程信息、名称与默认模型、关闭；`close` 可带 `{leaseId}`，只释放该句柄，未提供句柄时不批量释放未知持有者 |
 | `GET /projects/:id/move-preview`、`POST /projects/:id/move` | 目录迁移预览与执行 |
-| `GET /projects/:id/reveal` | 只读定位查询（桌面主进程）：`kind=project\|run\|delivery`，另带 `runId` 或 `artifactId`，返回 `{kind, path}`，越界/缺失/虚拟交付返回 `REVEAL_NOT_LOCAL`、`REVEAL_PATH_NOT_FOUND` 或 `ARTIFACT_NOT_FOUND` |
+| `GET /projects/:id/reveal` | 只读定位工程目录，或按 `runId` 定位工程内的运行镜像 |
 | `GET/POST /projects/:id/workflows`、`GET/PUT/DELETE /projects/:id/workflows/:id` | 当前工作流与布局 |
 | `/projects/:id/terminals` 集合与 `/:terminalId` 子路径 | 工程终端会话列出、创建、事件流、输入、尺寸与关闭；事件流按会话游标补读并报告缺口，属于长连接；关闭与迁移工程的路由先回收所属终端并返回清理结果 |
 | `POST /projects/:id/prompt-preview` | 预览角色提示词、可用工具、环境和授权提示 |

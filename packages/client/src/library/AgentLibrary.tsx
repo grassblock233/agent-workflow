@@ -18,7 +18,6 @@ const agentIcons: Record<string, IconName> = {
   'designer': 'vector-pen',
   'executor': 'terminal',
   'facilitator': 'mic',
-  'graph-editor': 'diagram-3',
   'integrator': 'collection',
   'planner': 'kanban',
   'readonly-reviewer': 'eye',

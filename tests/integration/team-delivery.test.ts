@@ -100,7 +100,7 @@ test('G05 原图退回后显式复用 h1，仅独立复审的 h2 可交付', asy
     assert.equal(snap().status, 'waiting', snap().reason);
     const q = snap().interactions.find((q) => q.status === 'Pending')!;
     assert.equal(q.kind, 'team_plan');
-    assert.equal(snap().delivery, undefined);
+    assert.deepEqual(snap().deliveries, []);
     reply(s, q, '批准');
   }
   await s.idle();
@@ -109,7 +109,7 @@ test('G05 原图退回后显式复用 h1，仅独立复审的 h2 可交付', asy
   assert.deepEqual(view.output, { summary: '最终总结' });
   assert.match(h1, /^[a-f0-9]{40}$/);
   const delivery = await s.repositories.overview(runId);
-  assert.equal(delivery.sha, view.delivery?.sha);
+  assert.equal(delivery.sha, view.deliveries?.[0]?.sha);
   assert.notEqual(delivery.sha, h1);
   assert.equal(git('rev-parse', delivery.sha + '^'), h1);
   assert.equal(git('rev-parse', 'HEAD'), h0);
@@ -140,7 +140,7 @@ test('G07 审查待核实但判断为是，明确选择未受审后无交付权�
   reply(s, q, '以未受审成果结束');
   await s.idle();
   assert.equal(s.snapshot(runId).status, 'completed');
-  assert.equal(s.snapshot(runId).delivery, undefined);
+  assert.deepEqual(s.snapshot(runId).deliveries, []);
   await assert.rejects(s.repositories.overview(runId), /DELIVERY_NOT_FOUND/);
 });
 
@@ -183,7 +183,6 @@ test('G08 同根两项交付按 ID 隔离文件、预览、下载和快进确认
   await s.idle();
   const view = s.snapshot(runId);
   assert.equal(view.status, 'completed', view.reason);
-  assert.equal(view.delivery, undefined);
   assert.equal(view.deliveries?.length, 2);
   const [one, two] = view.deliveries!;
   const { createHttp } = await import('@weave/http');

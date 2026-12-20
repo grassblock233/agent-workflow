@@ -1,7 +1,6 @@
 import type { Event, Write } from '@weave/dao';
 import { invalidate } from '@weave/tool';
 import { terminal, type Slot } from '@weave/workflow';
-import type { Document } from '@weave/workflow-modules/shared';
 import { allSlots, summary, type Job } from '@weave/runtime/host';
 import type { Summary } from '../public';
 
@@ -12,7 +11,6 @@ export type PersistenceDeps = {
   transaction<T>(fn: () => T): T;
   save(write: Write<Job>): { version: number; event: Event };
   afterCommit(fn: () => void): void;
-  registerDocument(job: Job, document: Document): void;
   publish(event: Event): void;
   log(event: string, fields: Record<string, string | number>): void;
   writeMirror(job: Job, summary: Summary): void;
@@ -47,8 +45,6 @@ export function persistCheckpoint(
   ];
   const savedSummary = deps.clean(summary(next));
   const result = deps.transaction(() => {
-    if (event === 'document.published' && slot?.state.document)
-      deps.registerDocument(job, slot.state.document as Document);
     return deps.save({
       id: run.id,
       expectedVersion: before,

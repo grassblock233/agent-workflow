@@ -10,7 +10,7 @@ import { validateAgentDefinition } from '@weave/agent-node';
 import type { Extensions, Service } from '@weave/core';
 import type { Values } from '@weave/core/public';
 import type { Request } from '@weave/llm-api';
-import { modules, records, stages } from '@weave/workflow-modules';
+import { modules } from '@weave/workflow-modules';
 import type { ModuleRuntime } from '@weave/workflow-modules/shared';
 import { answer, call } from '../fixtures/model';
 import { environment, reply } from '../fixtures/business';
@@ -28,8 +28,6 @@ type TestEntry = {
 function testExtensions(): Extensions {
   return {
     strictForms: true,
-    stages,
-    records,
     modules: (rt) => ({
       ...modules(rt),
       'capability-commit-boundary': commitBoundary(rt as ModuleRuntime),

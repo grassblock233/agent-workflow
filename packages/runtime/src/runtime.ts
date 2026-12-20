@@ -1310,12 +1310,6 @@ export class Runtime {
     if (bound) return { status: 'completed', output: { text: first.result.modelContent } };
     return { status: 'completed', output: { result: first.result.data, text: first.modelContent ?? '' } };
   }
-  document(ctx: Execution, doc: import('@weave/workflow-modules/shared').Document) {
-    if (ctx.signal.aborted) throw Error('CANCELLED');
-    ctx.slot.state.document = doc;
-    ctx.save('document.published');
-    delete ctx.slot.state.document;
-  }
   canClean(path: string) {
     return !Object.values(this.job.operations).some(
       (o) =>

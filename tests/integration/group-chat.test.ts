@@ -5,7 +5,6 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { Service } from '@weave/core';
 import type { Graph, Values } from '@weave/core/public';
-import type { GroupChatConclusion, GroupChatRecord } from '@weave/workflow-modules/group-chat';
 import { environment, reply } from '../fixtures/business';
 import { answer, call } from '../fixtures/model';
 

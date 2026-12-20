@@ -76,13 +76,10 @@ export function validateRevealItem(value: unknown): RevealItem | null {
   const item: RevealItem = { kind: raw.kind as RevealItem['kind'] };
   const projectId = validateProjectId(raw.projectId);
   const runId = validateProjectId(raw.runId);
-  const artifactId = validateProjectId(raw.artifactId);
   if (raw.projectId !== undefined && !projectId) return null;
   if (raw.runId !== undefined && !runId) return null;
-  if (raw.artifactId !== undefined && !artifactId) return null;
   if (projectId) item.projectId = projectId;
   if (runId) item.runId = runId;
-  if (artifactId) item.artifactId = artifactId;
   return item;
 }
 

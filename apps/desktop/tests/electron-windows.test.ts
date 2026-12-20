@@ -708,7 +708,7 @@ test('Electron 多窗口：Ctrl+O、别名去重、跨工程路由限制与帮�
       };
     }, idA);
     assert.equal(rejected.missingArtifact.ok, false);
-    assert.ok(['REVEAL_NOT_FOUND', 'REVEAL_NOT_LOCAL'].includes(rejected.missingArtifact.code ?? ''));
+    assert.equal(rejected.missingArtifact.code,'INVALID_ARGUMENT');
     assert.equal(rejected.missingRun.ok, false);
     assert.equal(rejected.missingRun.code, 'REVEAL_NOT_FOUND');
 

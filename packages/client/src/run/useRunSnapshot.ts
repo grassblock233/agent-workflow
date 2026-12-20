@@ -108,7 +108,7 @@ export function useRunSnapshot(
         return;
       }
       if (name === 'delivery.changed') setDeliveryRevision((value) => value + 1);
-      if (name === 'artifact.changed' || name === 'delivery.changed' || name === 'workspace.policy') {
+      if (name === 'delivery.changed' || name === 'workspace.policy') {
         void load();
         return;
       }

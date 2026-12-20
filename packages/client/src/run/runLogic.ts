@@ -684,13 +684,11 @@ export function runResultOutputs(root: PublicFrame): RunOutput[] {
   return outputs;
 }
 
-/** True when the run has any result, delivery, specification, artifact, unresolved operation or cleanup to inspect. */
+/** True when the run has any result, delivery, unresolved operation or cleanup to inspect. */
 export function deliveryAvailable(view: Snapshot): boolean {
   return (
+    !!view.deliveries?.length ||
     (view.output !== undefined && Object.keys(view.output).length > 0) ||
-    view.delivery != null ||
-    view.specifications.length > 0 ||
-    view.artifacts.length > 0 ||
     view.operations.some((operation) => operation.status === 'unknown' || operation.status === 'partial') ||
     (view.cleanup?.length ?? 0) > 0 ||
     runResultOutputs(view.graph).length > 0
@@ -704,7 +702,6 @@ export const RUN_STREAM_EVENTS = [
   'snapshot.required',
   'stream.gap',
   'stream.delta',
-  'artifact.changed',
   'delivery.changed',
   'workspace.policy',
   'run.created',
@@ -738,14 +735,11 @@ export const RUN_STREAM_EVENTS = [
   'operation.intent',
   'operation.reconciled',
   'operation.confirmed',
-  'artifact.exported',
-  'artifact.failed',
   'module.progress',
   'discussion.spoken',
   'requirements.proposed',
   'requirements.reviewed',
   'requirements.decision',
-  'document.published',
   'integration.completed',
   'execution.reviewed',
   'execution.repair',

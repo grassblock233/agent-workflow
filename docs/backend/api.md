@@ -17,7 +17,7 @@
 | 编辑资源、授权、初始化仓库 | 对应资源的当前 `version` |
 | 运行控制、调整 Shell 策略、应用交付 | 运行的 `version` |
 | 草稿、正式回答、Shell 决定 | 待办的 `revision` |
-| 核对外部效果、处理导出 | 对应操作或导出记录的 `version` |
+| 核对外部效果 | 对应操作的 `version` |
 
 ## 2. 查询与等待
 
@@ -35,9 +35,9 @@
 
 桌面 Host 在退出准备与停止期间会冻结新的外部写请求：非安全方法返回 503 与 `code: HOST_STOPPING`，读取、只读校验与预览、已接收的有限请求和既有事件流继续收尾。页面收到该错误时应停止发起新写入；退出被取消后 Host 恢复接收写入。冻结范围与内部检查点写入见[桌面 Host 退出与通知意图](#14-桌面-host-退出与通知意图)。
 
-## 4. 规格和导出
+## 4. 运行正文与文件
 
-设计规格通过工作区 ID、规格 ID 和版本定位。导入、查阅、重试以及保留用户文件的命令见 [Core 规格和交付](../../packages/core/README.md#规格和交付)。`artifact.changed` 提醒重新读取导出状态，不推进运行事件游标。
+出口按声明的端口名在 `output` 返回正文。需要保存本地文件时，在工作流中显式连接[独立文件节点](modules.md#11-独立文件节点)。文件操作通过运行操作记录和写入回执核对。
 
 ## 5. 启动与报告
 
@@ -81,7 +81,7 @@
 
 [交付查询](../../packages/core/README.md#受审交付)读取已通过审查的提交。单文件路径使用仓库内相对路径，拒绝空段、`.`、`..` 和 NUL。读取和单文件下载限 8 MiB 以内的普通文件，符号链接和子模块仅列出条目。含 NUL 或无法按 UTF-8 解码时 `text` 为 `null`。
 
-交付读取与预览不只支持 SQLite 中的运行：当运行只存在于已知工程工作区的 `.weave/runs` 文件时，服务按工程目录的外部清单定位运行文件并使用快照中的交付基线；工作区必须仍是该工程的当前工作区且目录可用，否则按 `WORKSPACE_REVOKED` 等既有原因失败。运行控制、交互回答与快照事件仍只对 SQLite 中有记录的运行可用；文件历史运行的应用请求同样核对当前工作区、基线根目录与 Git 状态。
+只有本机运行记录中的受审交付可用于仓库查询和应用。工程目录中的运行镜像用于只读回放。伪造出口字段、修改镜像或另存工作流都不能产生受审资格。
 
 预览仅接受可解码的 `.htm` 和 `.html` 文件。响应设置沙箱和内容安全策略，仅放行内联样式、数据图片与数据字体。工作台通过 `sandbox=""` 的 iframe 嵌入预览，脚本与表单提交被禁用。
 
@@ -128,7 +128,7 @@
 
 `POST /projects/:id/runs/:runId/save-module` 只对本机未结束运行生效，把运行中的图另存为工程模块，请求体为 `{name, description?, nodeInvocationId?}`，返回新建的 `Resource<ProjectModule>`。带 `nodeInvocationId` 时定位该节点槽的子帧并保存其当前图（含运行时图编辑结果）；省略时保存根图。保存复用模块创建校验，只新增模块资源，不修改原工作流或模板；终态或工程镜像运行返回 `RUN_TERMINAL`，节点槽不存在返回 `NODE_INVOCATION_NOT_FOUND`，槽位没有子帧返回 `NO_CHILD_FRAME`。
 
-运行快照的公开帧带可选的 `policy` 与 `edits`：`policy` 是该帧从模块或父帧继承的管理限制，`edits` 是运行时图编辑的记录列表（编辑者、节点槽、前后数量、增删改节点与边）。轨迹包含 `graph.edit` 与 `team.created`、`team.assigned`、`team.running`、`team.waiting`、`team.completed`、`team.stopped`、`team.failed`、`team.removed` 事件。Agent 执行模块的确认交互 `execution_preview` 在 `details` 中提供 `summary`、可选 `taskDocument`、`members`、`agents`、`tools`、`dependencies` 与 `confirmations`；通过普通交互回答提交“批准”或“取消”，见[Agent 执行](../../packages/workflow-modules/docs/agent-execution.md#3-执行前预览与确认)。
+运行快照的 `boards` 按帧和编排节点提供计划版本、成员、分派、消息与工作树。计划交互通过待办回答，批准仅对预览版本有效。见[任务板](modules.md#12-编排任务板)。
 
 运行摘要的 `version` 表示快照版本。运行历史按工作流名称展示。
 

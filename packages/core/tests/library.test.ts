@@ -119,7 +119,7 @@ test('工程库合并：工程覆盖全局、作用域/版本、引用位置含�
     'executor',
     'facilitator',
     'integrator',
-    'planner',
+    'super-agent',
     'reviewer',
     'requirements-reviewer',
   ])

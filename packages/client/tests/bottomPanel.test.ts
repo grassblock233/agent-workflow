@@ -34,7 +34,6 @@ const snapshot = (over: Partial<Snapshot> = {}): RunSnapshot => ({
   pending: 1,
   usage: { input: 0, output: 0, cachedInput: 0, incomplete: false, cacheUnknown: false },
   discussion: [],
-  specifications: [],
   workflow: { name: '流程', graph: { nodes: [], edges: [] } },
   workspace: { name: '工程', path: '/tmp/project-1', grants: {} },
   graph: {
@@ -68,7 +67,6 @@ const snapshot = (over: Partial<Snapshot> = {}): RunSnapshot => ({
   ],
   operations: [],
   actions: ['cancel'],
-  artifacts: [],
   live: true,
   ...over,
 });
@@ -146,18 +144,11 @@ test('输出与交付只显示绑定运行，不把其他工作流的最近运�
     pending: 0,
     interactions: [],
     output: { text: '完成结果' },
-    delivery: {
-      branch: 'delivery/run-1',
-      sha: 'abcdef1234567890abcdef1234567890abcdef12',
-      summary: '审查通过',
-      repairs: 0,
-      review: {
-        candidate: 'abcdef1234567890abcdef1234567890abcdef12',
-        passed: true,
-        checks: [{ criterion: '结果正确', passed: true, summary: '通过', evidenceRefs: [] }],
-        design: { version: 1 },
-      },
-    },
+    deliveries: [{
+      deliveryId:'d',ownerNodeId:'lead',runId:'run-1',frameId:'root',round:1,generation:1,
+      branch:'delivery/run-1',sha:'abcdef1234567890abcdef1234567890abcdef12',
+      review:{candidate:'abcdef1234567890abcdef1234567890abcdef12',passed:true,text:'审查通过',evidence:[]}
+    }],
   });
   const html = render('delivery', { run });
   assert.match(html, /流程 · 运行 run-1 · 已完成/);
@@ -232,35 +223,10 @@ test('输出与交付在只读视图隐藏写入控件，活动运行按权限�
     pending: 0,
     interactions: [],
     output: { text: '完成结果' },
-    artifacts: [
-      {
-        id: 'a1',
-        version: 1,
-        value: {
-          status: 'conflict',
-          copy: 'docs/a.md',
-          reason: '本地已修改',
-          source: { version: 1 },
-        },
-      },
-    ],
   });
   const readonly = render('delivery', { run, snapshot: true });
   assert.match(readonly, /完成结果/);
-  assert.match(readonly, /docs\/a.md/);
   assert.doesNotMatch(readonly, /确认覆盖|保留本地文件|另存一份|重试导出/);
   assert.doesNotMatch(readonly, /交付文件/);
 
-  // 已结束的本地运行仍属于当前工作流，可继续处理交付、导出与核对；只有历史快照只读。
-  const ended = render('delivery', { run, snapshot: false, live: false });
-  assert.match(ended, /确认覆盖|另存一份|重试导出/);
-
-  // Active run with a live connection may reconcile/export; offline keeps the controls disabled.
-  const active = render('delivery', {
-    run: { ...run, status: 'waiting', live: true },
-    live: true,
-    online: true,
-  });
-  assert.match(active, /确认覆盖/);
-  assert.match(active, /另存一份/);
 });

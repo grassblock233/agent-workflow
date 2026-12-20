@@ -5,18 +5,14 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
-    "./agent-execution": "./src/agent-execution/index.ts",
     "./group-chat": "./src/group-chat/index.ts",
     "./multi-agent-debate": "./src/multi-agent-debate/index.ts",
-    "./requirement-analysis": "./src/requirement-analysis/index.ts",
-    "./task-execution": "./src/task-execution/index.ts",
-    "./task-planning": "./src/task-planning/index.ts",
+    "./task-execution": "./src/task-execution/git.ts",
     "./shared": "./src/shared/index.ts"
   },
   "dependencies": {
     "@weave/workflow": "1.0.0",
     "@weave/agent-node": "1.0.0",
-    "@weave/tool": "1.0.0",
-    "@weave/tool-file": "1.0.0"
+    "@weave/tool": "1.0.0"
   }
 }

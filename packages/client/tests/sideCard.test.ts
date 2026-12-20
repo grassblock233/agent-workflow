@@ -62,14 +62,12 @@ const snapshot = (graph: PublicFrame): RunSnapshot => ({
   pending: 0,
   usage: { input: 0, output: 0, cachedInput: 0, incomplete: false, cacheUnknown: false },
   discussion: [],
-  specifications: [],
   workflow: { name: '流程', graph: graph.graph },
   workspace: { name: '工程', path: '/tmp/project-1', grants: {} },
   graph,
   interactions: [],
   operations: [],
   actions: [],
-  artifacts: [],
   live: true,
 });
 

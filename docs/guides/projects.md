@@ -20,7 +20,6 @@
 | `.weave/skills/` | 工程受管技能；每个技能是 `<name>/SKILL.md` 目录或平铺 `<name>.md`，随工程复制 |
 | `.weave/modules/<id>.json` | 当前工程模块：入口/出口图与布局；内置特殊模块仍由代码提供 |
 | `.weave/runs/<runId>.json` | 运行摘要与公开快照，每次检查点提交后更新；归档后不含私有执行材料 |
-| `.weave/specs/` | 运行导出的规格文件，沿用任务执行流程 |
 
 工程技能只在已打开工程根目录和用户明确配置的根下扫描：工程 `.weave/skills`、工程 `.agents/skills`、自定义根（按保存顺序）、本机 `<状态目录>/skills`、用户 `~/.agents/skills` 和随包 `templates/skills`。只识别顶层 `<name>/SKILL.md` 或 `<name>.md`，每个根独立扫描并保留诊断；同名跨来源时优先并使用明确的来源绑定，缺失来源不回退。
 

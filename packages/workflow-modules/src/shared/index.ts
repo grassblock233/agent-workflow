@@ -24,7 +24,6 @@ export interface ModuleRuntime {
   operation(key: string, value?: Effect): Effect | undefined;
   invalidate(slots: string[]): Promise<void>;
 
-  document(ctx: Execution, doc: import('./export').Document): void;
   checkRole(d: AgentDefinition): void;
   roles(): string[];
   role(template: string, override?: { model?: string }): AgentDefinition;
@@ -112,6 +111,3 @@ export function restrictedRole(
     granted,
   );
 }
-export * from './spec';
-export * from './export';
-export * from './stage';

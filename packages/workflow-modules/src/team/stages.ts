@@ -18,6 +18,16 @@ import {
 } from '../task-execution/git';
 import { checked, constrained, type ExecutionBoard, type TeamRuntime, type ReviewRecord } from './plan';
 
+const reviewArguments = [
+  'submit_review',
+  '提交结论和本次证据引用。最终回复给出完整审查意见。',
+  schema({ verdict: { type: 'string', enum: ['passed', 'failed', 'pending'] }, evidenceRefs: strings }),
+] as const;
+export const reviewDefinition = {
+  name: reviewArguments[0],
+  description: reviewArguments[1],
+  parameters: reviewArguments[2],
+};
 function source(f: Frame, node: string, input: string) {
   const edges = f.graph.edges.filter((e) => e.kind === 'data' && e.to[0] === node && e.to[1] === input);
   const e = edges[0];
@@ -247,9 +257,7 @@ function reviewTools(t: Tree, inv: Invocation, state: ReviewState, read: boolean
       : []),
     checked('list_evidence', '列出本次审查的证据引用。', schema({}), evidence),
     checked<{ verdict: ReviewRecord['verdict']; evidenceRefs: string[] }>(
-      'submit_review',
-      '提交结论和本次证据引用。最终回复给出完整审查意见。',
-      schema({ verdict: { type: 'string', enum: ['passed', 'failed', 'pending'] }, evidenceRefs: strings }),
+      ...reviewArguments,
       ({ verdict, evidenceRefs }) => {
         if (state.verdict) throw Error('ALREADY_REPORTED');
         if (

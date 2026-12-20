@@ -32,7 +32,6 @@ import { resolveProjectModule, resolveProjectWorkflow } from './calls';
 
 export type Extensions = {
   strictForms?: boolean;
-  stages?: (runtime: Runtime) => Record<string, Handler>;
   modules?: (runtime?: Runtime) => Record<string, Handler>;
   records?: Record<string, (v: unknown) => boolean>;
 };
@@ -70,33 +69,6 @@ export function handlers(c: Catalog, ext: Extensions = {}, rt?: Runtime) {
   const handler = (node: Node): Handler => {
     if ((node.type === 'wait' || node.type === 'merge') && node.config.textJoin === true)
       return textHandlers()(node);
-    if (rt?.job.run && ext.stages && node.config.projectModule !== true) {
-      const stages = ext.stages(rt);
-      const key =
-        node.type === 'agent' && node.config.execution
-          ? 'task-agent'
-          : node.type === 'module'
-            ? String(node.config.name)
-            : '';
-      if (Object.hasOwn(stages, key)) return stages[key];
-    }
-    if (
-      node.config.execution !== undefined ||
-      (node.type === 'module' &&
-        node.config.projectModule !== true &&
-        [
-          'task-prepare',
-          'task-collect',
-          'task-agent',
-          'design-check',
-          'design-author',
-          'design-commit',
-          'plan-prepare',
-          'plan-author',
-          'plan-verify',
-        ].includes(String(node.config.name)))
-    )
-      throw Error('INTERNAL_STAGE');
     const base = baseHandler(node, rt);
     if (base) return base;
     if (node.type === 'agent' && node.config.mode === 'judge' && node.config.binary === true) {

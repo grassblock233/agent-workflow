@@ -44,9 +44,6 @@ export type BottomDiscussion = {
 export type BottomDelivery = {
   has: boolean;
   output?: Values;
-  delivery?: Values;
-  specifications: number;
-  artifacts: { id: string; status: string; path?: string; reason?: string }[];
   unknownOperations: { id: string; kind: string; status: string }[];
   cleanups: string[];
 };
@@ -183,51 +180,21 @@ export function deliveryOf(snapshot: Snapshot): BottomDelivery {
   const unknownOperations = snapshot.operations
     .filter((op) => op.status === 'unknown' || op.status === 'partial')
     .map((op) => ({ id: op.id, kind: op.kind, status: op.status }));
-  const artifacts = snapshot.artifacts.map((row) => {
-    const value = row.value as Values;
-    return {
-      id: row.id,
-      status: String(value.status ?? ''),
-      ...(typeof value.copy === 'string'
-        ? { path: value.copy }
-        : typeof value.path === 'string'
-          ? { path: value.path }
-          : {}),
-      ...(value.reason != null ? { reason: String(value.reason) } : {}),
-    };
-  });
   const cleanups = snapshot.cleanup ?? [];
   const has =
     snapshot.output !== undefined ||
-    snapshot.delivery !== undefined ||
-    snapshot.specifications.length > 0 ||
-    artifacts.length > 0 ||
+    !!snapshot.deliveries?.length ||
     runResultOutputs(snapshot.graph).length > 0 ||
     unknownOperations.length > 0 ||
     cleanups.length > 0;
   return {
     has,
     ...(snapshot.output !== undefined ? { output: snapshot.output } : {}),
-    ...(snapshot.delivery !== undefined ? { delivery: snapshot.delivery } : {}),
-    specifications: snapshot.specifications.length,
-    artifacts,
     unknownOperations,
     cleanups,
   };
 }
 
-const artifactState: Record<string, string> = {
-  written: '已写入',
-  failed: '写入失败',
-  copy: '已另存',
-  kept: '已保留',
-  queued: '等待写入',
-  writing: '写入中',
-  conflict: '文件已被修改',
-  stale: '已有更新版本',
-};
-
-/** Problems worth surfacing in the bottom panel: dependencies, failed nodes, unknown operations, export conflicts. */
 export function issuesFor(
   project: { missing: { kind: string; id: string; reason: string }[] },
   snapshot?: Snapshot,
@@ -317,20 +284,6 @@ export function issuesFor(
       runId: snapshot.id,
       action: 'delivery',
     });
-  for (const row of snapshot.artifacts) {
-    const value = row.value as Values;
-    const status = String(value.status ?? '');
-    if (!['conflict', 'failed', 'stale'].includes(status)) continue;
-    out.push({
-      id: 'artifact:' + row.id,
-      severity: status === 'stale' ? 'warn' : 'error',
-      code: 'ARTIFACT_' + status.toUpperCase(),
-      title: `导出文件${artifactState[status] ?? status}`,
-      detail: [value.copy ?? value.path, value.reason].filter(Boolean).map(String).join(' · '),
-      runId: snapshot.id,
-      action: 'delivery',
-    });
-  }
   return out;
 }
 
@@ -362,8 +315,6 @@ const traceLabels: Record<string, string> = {
   'interaction.draft': '待办草稿',
   'operation.intent': '外部操作登记',
   'operation.reconciled': '外部操作核对',
-  'artifact.exported': '导出写入',
-  'artifact.failed': '导出失败',
   'graph.edit': '运行时图编辑',
   'team.created': '创建成员',
   'team.assigned': '分派成员',
@@ -437,5 +388,3 @@ export function bottomPendingTotal(runs: { id: string; pending?: number }[], act
     .reduce((total, run) => total + (run.pending ?? 0), 0);
   return others + (active?.pending ?? 0);
 }
-
-export { artifactState };
