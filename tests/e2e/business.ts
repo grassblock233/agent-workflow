@@ -218,7 +218,20 @@ try {
   await overview.getByText('返回', { exact: true }).click();
   let dialog = await openPending(/确认执行计划 v1/);
   await dialog.getByText(/1 棵逻辑工作树/).waitFor();
-  await dialog.getByText('批准', { exact: true }).click();
+  assert.equal(await dialog.getByRole('button', { name: '保存草稿' }).count(), 0);
+  const savedDraft = p.waitForResponse((response) =>
+    response.request().method() === 'PUT' && /\/interactions\/[^/]+\/draft$/.test(response.url()) &&
+    response.ok(),
+  );
+  const approve = dialog.getByRole('radio', { name: '批准', exact: true });
+  await approve.check();
+  const { revision } = await (await savedDraft).json();
+  await dialog.locator('.todo header small').filter({ hasText: new RegExp('v' + revision + '$') }).waitFor();
+  assert.equal(await approve.evaluate((input) => document.activeElement === input), true);
+  await p.keyboard.press('Escape');
+  await dialog.waitFor({ state: 'detached' });
+  dialog = await openPending(/确认执行计划 v1/);
+  assert.equal(await dialog.getByRole('radio', { name: '批准', exact: true }).isChecked(), true);
   await dialog.getByRole('button', { name: '提交回答', exact: true }).click();
   await dialog.waitFor({ state: 'detached' });
   dialog = await openPending(/确认执行起点/);

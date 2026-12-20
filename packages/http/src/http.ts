@@ -259,7 +259,9 @@ export function createHttp(service: Service, options: HttpOptions = {}) {
   projectRoutes(api, service);
   capabilityRoutes(api, service);
   api.use(async (req, res) => {
-    const [name, id, verb, operation, action] = req.path.slice(1).split('/');
+    const [name, idSegment, verb, operation, action] = req.path.slice(1).split('/');
+    // Unlike Express route parameters, the segments of req.path are still URL-encoded.
+    const id = name === 'interactions' && idSegment ? decodeURIComponent(idSegment) : idSegment;
     const body = req.body ?? {};
     const method = req.method;
     const command = method + ' ' + name + (verb ? '/' + verb : '') + (action ? '/' + action : '');

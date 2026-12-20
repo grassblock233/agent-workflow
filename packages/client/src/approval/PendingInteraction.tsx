@@ -41,10 +41,10 @@ export default function PendingInteraction({
         </button>
       </header>
       <p className="run-hint">
-        关闭只收起此控件，不会提交回答或表示许可。业务回答与命令审批彼此独立。
+        未提交的输入会自动保存。只有点击「提交回答」才会继续处理此待办。
       </p>
       {!online && <p role="status">正在重新连接，恢复后可继续处理。</p>}
-      <Todo item={item} visible online={online} refresh={refresh} onEdit={() => undefined} />
+      <Todo item={item} online={online} refresh={refresh} />
     </dialog>
   );
 }

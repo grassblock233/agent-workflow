@@ -1,8 +1,9 @@
 import { useSuccessToast } from '../primitives/SuccessToasts';
-import { useState } from 'react';
+import { useEffect, useState, useSyncExternalStore } from 'react';
 import type { Answer, Interaction } from '@weave/contracts';
-import { request, toText } from '../api/index';
+import { toText } from '../api/index';
 import PromptDetails from './PromptDetails';
+import { todoDraft } from './todoDraft';
 
 const titles: Record<string, string> = {
   business: '业务问题',
@@ -38,80 +39,49 @@ export function responses(item: Interaction, values: Answer) {
     .join('\n\n');
 }
 export function Todo({
-  onEdit,
   item,
   refresh,
   online,
-  visible,
 }: {
-  onEdit: (answer?: Answer) => void;
-  visible: boolean;
   item: Interaction;
   refresh: () => void;
   online: boolean;
 }) {
-  const [answers, set] = useState<Answer>(item.draft ?? {});
-  const [version, rev] = useState(item.revision);
-  const [error, problem] = useState(''),
-    [busy, pending] = useState(false);
+  const [draft] = useState(() => todoDraft(item));
+  const { record, server, conflict, saving, submitting, submitted, error, syncError } =
+    useSyncExternalStore(draft.subscribe, draft.snapshot, draft.snapshot);
+  const { answers, baseRevision } = record;
+  const busy = submitting || submitted || item.status !== 'Pending';
   const notify = useSuccessToast();
-  async function send(draft = false) {
-    pending(true);
-    problem('');
-    try {
-      const result = await request<Interaction>(
-        'interactions/' + item.id + '/' + (draft ? 'draft' : 'answer'),
-        { answers, expectedVersion: version },
-        draft ? 'PUT' : 'POST',
-      );
-      if (!draft) onEdit();
-      rev(result.revision);
-      notify(draft ? '草稿已保存' : '回答已提交');
-      refresh();
-    } catch (e) {
-      problem((e as Error).message);
-      refresh();
-    } finally {
-      pending(false);
-    }
-  }
+  useEffect(() => draft.update(item, online, refresh), [draft, item, online, refresh]);
   return (
     <form
       className="todo"
-      hidden={!visible}
       onSubmit={(e) => {
         e.preventDefault();
-        void send();
+        void draft.submit(refresh).then((sent) => { if (sent) notify('回答已提交'); });
       }}
     >
       <header>
         <strong>{item.title}</strong>
         <small>
-          {titles[item.kind] ?? item.kind} · v{version}
+          {titles[item.kind] ?? item.kind} · v{baseRevision}
         </small>
       </header>
       <div className="todo-body stack">
-        {item.revision > version && (
+        {conflict && server.revision > baseRevision && (
           <div className="notice">
-            <p>其他窗口已保存 v{item.revision}。请先核对，当前填写的内容已保留。</p>
-            <pre>{toText(item.draft)}</pre>
+            <p>其他窗口已保存 v{server.revision}。请先核对，当前填写的内容已保留。</p>
+            <pre>{toText(server.draft)}</pre>
             <button
               type="button"
-              onClick={() => {
-                onEdit();
-                set(item.draft ?? {});
-                rev(item.revision);
-                problem('');
-              }}
+              onClick={() => draft.resolveConflict(false)}
             >
               载入新版草稿
             </button>
             <button
               type="button"
-              onClick={() => {
-                rev(item.revision);
-                problem('');
-              }}
+              onClick={() => draft.resolveConflict(true)}
             >
               保留我的内容继续编辑
             </button>
@@ -122,11 +92,10 @@ export function Todo({
           const a = answers[q.id] ?? {};
           const change = (v: typeof a) => {
             const next = { ...answers, [q.id]: { ...a, ...v } };
-            set(next);
-            onEdit(next);
+            draft.edit(next);
           };
           return (
-            <fieldset key={q.id}>
+            <fieldset key={q.id} disabled={busy}>
               <legend>
                 {q.question}
                 {q.required === false ? '（选答）' : ' *'}
@@ -184,14 +153,10 @@ export function Todo({
         {error && <p role="alert">{error}</p>}
       </div>
       <footer>
-        <button
-          type="button"
-          disabled={busy || !online || item.revision > version}
-          onClick={() => send(true)}
-        >
-          保存草稿
-        </button>
-        <button className="primary" disabled={busy || !online || item.revision > version}>
+        {(saving || syncError) && (
+          <small className="run-hint" role="status">{saving ? '正在保存草稿…' : syncError}</small>
+        )}
+        <button className="primary" disabled={busy || !online || conflict}>
           提交回答
         </button>
       </footer>

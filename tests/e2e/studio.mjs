@@ -1068,6 +1068,56 @@ try {
   await newWorkflow.waitFor();
   await page.keyboard.press('Escape');
 
+  // 提问节点的交互 ID 含冒号，经两个 HTTP 路由保存和提交后仍关联同一次调用。
+  const questionFlow = service.projects.createWorkflow(projectId, {
+    id: 'question-flow',
+    value: {
+      name: '提问节点验收',
+      graph: {
+        nodes: [
+          { id: 'in', type: 'start', config: { outputs: [] } },
+          { id: 'q', type: 'question', config: { title: '需要你的回答', question: '请输入回答' } },
+          { id: 'out', type: 'end', config: { inputs: [{ id: 'text', label: '正文' }] } },
+        ],
+        edges: [
+          { id: 'ask', kind: 'control', from: 'in', to: 'q' },
+          { id: 'deliver', kind: 'data', from: ['q', 'answer'], to: ['out', 'text'] },
+        ],
+      },
+    },
+  });
+  const { runId: questionRun } = await service.startProject(projectId, { workflowId: questionFlow.id });
+  await service.idle();
+  assert.equal(service.snapshot(questionRun).status, 'waiting');
+  await page.goto(url + '#project/' + projectId + '/run/' + questionRun);
+  await page.reload();
+  await page.locator('.studio-canvas-run').waitFor();
+  await bottomTab('待处理').click();
+  const questionRow = page.locator('.studio-bottom-body .studio-run-row').filter({ hasText: '需要你的回答' });
+  await questionRow.click();
+  const questionDialog = page.getByRole('dialog', { name: '需要你的回答' });
+  const input = questionDialog.getByRole('textbox');
+  const responseFor = (method, action) => page.waitForResponse((response) =>
+    response.request().method() === method &&
+    new RegExp('/interactions/question%3A[^/]+/' + action + '$', 'i').test(response.url()),
+  );
+  const draftResponse = responseFor('PUT', 'draft');
+  await input.fill('1');
+  const saved = await draftResponse;
+  assert.equal(saved.status(), 200, await saved.text());
+  assert.equal(service.snapshot(questionRun).status, 'waiting');
+  await page.keyboard.press('Escape');
+  await questionDialog.waitFor({ state: 'detached' });
+  await questionRow.click();
+  assert.equal(await input.inputValue(), '1');
+  const answerResponse = responseFor('POST', 'answer');
+  await questionDialog.getByRole('button', { name: '提交回答' }).click();
+  const answered = await answerResponse;
+  assert.equal(answered.status(), 200, await answered.text());
+  await questionDialog.waitFor({ state: 'detached' });
+  await service.idle();
+  assert.equal(service.snapshot(questionRun).output.text, '1');
+
   assert.deepEqual(errors, []);
   console.log('工作台、基础节点、运行与多标签浏览器验收通过');
 } finally {

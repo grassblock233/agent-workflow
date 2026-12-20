@@ -102,8 +102,6 @@ test('Todo 为 execution_preview 提供“确认执行子图”标题并保留�
           },
         ],
       }),
-      onEdit: () => {},
-      visible: true,
       refresh: () => {},
       online: true,
     }),
@@ -114,4 +112,5 @@ test('Todo 为 execution_preview 提供“确认执行子图”标题并保留�
   assert.match(html, /取消/);
   assert.match(html, /将执行 2 个任务/);
   assert.match(html, /执行 Agent/);
+  assert.doesNotMatch(html, /保存草稿/);
 });

@@ -13,6 +13,7 @@ Status: implemented
 - `@weave/http` 提供 `createHttp(service, options)`，持有 `http.ts`、`project-http.ts`、`repository-http.ts` 与 SSE 传输。它只依赖 `@weave/core` 与 Express，不导入 DAO、Runtime 或运行状态类型。Server 提供无副作用的服务工厂，按显式配置装配并监听端口；Web 入口负责挂载 Vite 或静态页面并处理进程信号，边界见[Server 工厂](2026-12-19-server-factory.md)。`options` 的 `auth: 'bridge'` 与 `credential` 在来源、JSON 与 session 之前校验桌面凭证头；普通 Web 模式忽略该头，原有来源、会话与 CSRF 规则不变，取舍见[桌面通信决策](2026-12-19-desktop-transport-bridge.md)。
 - HTTP 只解析路径、查询参数、请求体与响应头，并调用 Core 提供的入口。工程与仓库路由、旧版命令路由的挂载顺序、来源与会话校验、4 MB JSON 限制、CSRF、`Cache-Control`、预览安全头与下载文件名保持不变。
 - Core 的新查询入口为 `toolCatalog`、`nodeCatalog`、`resourceCollections`、`resourceRows`、`resourceItem`、`runSummaries`、`artifacts`、`specifications` 与 `specification`。旧版命令的构造仍由 HTTP 完成：HTTP 生成 `command`、`target`、请求键与原始载荷，交给 `Service.legacyCommand`；回执查询、事务内业务执行、owner 绑定、回滚、提交后动作和 Git 补证探测留在 Core。
+- 待办命令在 HTTP 层拆分路径后解码交互 ID，以同一个原始 ID 构造回执目标并查找运行。`question:<调用 ID>` 等交互 ID 包含分隔用的冒号，路径中使用 `%3A`；运行检查点仍保存原始值。[工作台浏览器回归](../../../../tests/e2e/studio.mjs)覆盖这类 ID 的草稿和正式回答。
 - 错误分类由 Core 的 `describeError` 提供，返回脱敏后的 `status`、`code`、`message` 与冲突的 `currentVersion`；HTTP 错误中间件只负责发送。`Command` 类型由 Core 导出给仓库路由使用，HTTP 不再依赖 DAO 类型。
 - 事件拆成两层：Core 的 `Events` 实现 `RunEventSource`，提供 `publish`、`listen`、`highWater`、`page` 与 `close`，只负责持久事件读取、实时通知分发和关服通知；HTTP 的 `subscribeEventStream` 持有 `Response`、补读循环、128 条分页、512 条/2 MiB 队列、`drain` 等待、15 秒心跳与连接清理。HTTP 先登记监听再读取高水位，行为仍遵守序号去重、缺号断开、`snapshot.required`、瞬时 `stream.gap` 与持久溢出断开。
 - SSE 在发送响应头前通过 `Service.requireRun` 检查运行存在性。DAO 只查询记录是否存在，HTTP 无需接收完整运行快照。
