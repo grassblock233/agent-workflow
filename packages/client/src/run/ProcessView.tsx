@@ -217,6 +217,18 @@ export default function ProcessView({
               </article>
             );
           }
+          if (segment.kind === 'compression') {
+            const count = segment.messages ? segment.messages + ' 条历史消息' : segment.steps + ' 组历史记录';
+            return (
+              <details key={segment.id} className="process-segment process-tools process-compression"
+                onToggle={event => { if (event.currentTarget.open) setFollow(false); }}>
+                <summary>
+                  {multi && id && name + ' · '}上下文已压缩 · {count}（约减少 {(segment.before - segment.after).toLocaleString('zh-CN')} tokens）
+                </summary>
+                <p>预计输入从 {segment.before.toLocaleString('zh-CN')} 降至 {segment.after.toLocaleString('zh-CN')} tokens。原始记录仍可回看。</p>
+              </details>
+            );
+          }
           if (segment.kind === 'tools') {
             const expanded = open.has(segment.id);
             const failures = segment.tools.filter((tool) => /fail|error|exception|denied/.test(tool.status ?? '')).length;

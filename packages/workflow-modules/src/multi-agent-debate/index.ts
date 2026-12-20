@@ -339,6 +339,8 @@ function team(rt: ModuleRuntime, ctx: Execution, d: Debate, o: Session, inv: Inv
       if(o.finalText) {
         if(!follow) def.model=template?(c.participantModels as Values)?.[template] as string|undefined:undefined;
         def.agentManage=false;def.graphEdit=false;
+        // A role may be reused with a different model. Use the shared model budget in discussions.
+        delete def.context;
         delete def.inputs;delete def.outputs;
       }
       if (o.minSpeakers !== undefined) {
@@ -640,12 +642,14 @@ export async function discuss(
     if(o.finalText) {
       if(!ctx.node.config.followRole) definition.model=ctx.node.config.model as string|undefined;
       definition.agentManage=false;definition.graphEdit=false;
+      delete definition.context;
       delete definition.inputs;delete definition.outputs;
     }
     if (o.hostPrompt?.trim()) definition.systemPrompt += '\n\n' + o.hostPrompt.trim();
     const { agent, inv, outcome } = await rt.agent(ctx, {
       key: o.key,
-      requireFinalText:o.finalText,
+      requireFinalText: o.finalText,
+      recoverContext: true,
       definition,
       reuse: o.reuse,
       task: o.finalText?[

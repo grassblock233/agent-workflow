@@ -53,6 +53,7 @@ test('摘要只替换完整前文，注入在业务完成后只消费一次', as
   });
   assert.equal(m.version, 2);
   assert.equal(m.groups.length, 3);
+  assert.equal(req.compression?.messageCount, 5);
   assert.equal(old.groups.length, 6);
   assert.equal(m.pending.length, 1);
   assert.equal(JSON.stringify(req.messages).split('再检查标题').length, 2);

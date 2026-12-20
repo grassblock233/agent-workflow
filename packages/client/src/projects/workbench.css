@@ -354,6 +354,14 @@ fieldset.properties[disabled] {
   margin: 10px 0 0 24px;
   color: var(--muted);
 }
+.process-compression {
+  font-size: 13px;
+  overflow-wrap: anywhere;
+  padding: 6px 10px;
+}
+.process-compression summary { cursor: pointer; }
+.process-compression summary:hover { color: var(--ink); }
+.process-compression p { margin: 5px 0 0 16px; }
 .process-tools.is-warn { color: var(--amber); }
 .process-tools .tool-failed,
 .run-trace-tool > summary small.tool-failed { color: var(--danger); }

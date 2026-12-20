@@ -190,7 +190,7 @@ test('E05 同一角色可分别主持和参与，按位置跟随模板或覆盖�
   const base = s.library.current('models', 'default').value;
   for (const id of ['host', 'participant', 'design'])
     s.library.publish('models', { ...base, id, name: id }, id);
-  s.library.publish('agent-templates', { name: '主持角色', systemPrompt: '主持', model: 'host' }, 'speaker');
+  s.library.publish('agent-templates', { name: '主持角色', systemPrompt: '主持', model: 'host', context: { contextWindowLimit: 9000 } }, 'speaker');
   const graph = structuredClone(s.library.current('workflows', 'requirement-analysis').value.graph);
   graph.nodes[0].config.value = '需求';
   const inner = graph.nodes[1].config.graph as Graph;
@@ -211,4 +211,49 @@ test('E05 同一角色可分别主持和参与，按位置跟随模板或覆盖�
   const view = s.snapshot(runId);
   assert.equal(view.status, 'completed', view.reason);
   assert.deepEqual(seen, ['host', 'participant', 'host', base.id, 'host', 'host', 'design']);
+});
+
+test('群聊主持人超窗后压缩历史，重试的业务请求记录生效的压缩', async t => {
+  const { s, workspaceId } = environment(t, [
+    startAnalysis(),
+    answer('明确取消按钮的行为。'.repeat(500)),
+    { status: 'failed', code: 'CONTEXT_LENGTH_EXCEEDED', text: '', blocks: [] },
+    answer('已建立议程，第一位成员确认取消行为。'),
+    answer('', secondSelection()),
+    answer('取消时保留笔记'),
+    answer('', closeTopic(), finish()),
+    answer(requirement),
+    answer(design),
+  ]);
+  t.after(() => s.close());
+  const graph = structuredClone(s.library.current('workflows', 'requirement-analysis').value.graph);
+  graph.nodes[0].config.value = '删除笔记';
+  const workflowId = s.library.publish('workflows', { name: '压缩群聊', graph }).id;
+  const { runId } = await s.start({ workspaceId, workflowId });
+  await s.idle();
+  const view = s.snapshot(runId);
+  assert.equal(view.status, 'completed', view.reason);
+  const rows = s.trace(runId).entries;
+  const compressed = rows.filter(row => row.type === 'business' && (row.detail as { compression?: unknown }).compression);
+  assert.equal(compressed.length, 1);
+  const { compression, instance } = compressed[0].detail as {
+    compression: { before: number; after: number; messageCount: number }; instance: string;
+  };
+  assert.ok(compression.before > compression.after);
+  assert.equal(compression.messageCount, 2);
+  assert.ok(rows.some(row => row.type === 'summary' && (row.detail as { instance: string }).instance === instance));
+});
+
+test('群聊首条任务超出可用预算时主持人等待用户调整输出额度', async t => {
+  const { s, workspaceId, requests } = environment(t, []);
+  t.after(() => s.close());
+  const graph = structuredClone(s.library.current('workflows', 'group-chat').value.graph);
+  graph.nodes[0].config.value = '主题'.repeat(250000);
+  const workflowId = s.library.publish('workflows', { name: '超限群聊', graph }).id;
+  const { runId } = await s.start({ workspaceId, workflowId });
+  await s.idle();
+  const view = s.snapshot(runId);
+  assert.equal(view.status, 'waiting', view.reason);
+  assert.equal(view.interactions[0].kind, 'model_interrupted');
+  assert.equal(requests.length, 0);
 });

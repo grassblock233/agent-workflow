@@ -435,3 +435,26 @@ test('失败的提交只标记状态，折叠时不渲染大参数，后续成�
   const html = renderToStaticMarkup(createElement(ProcessView, { entries }));
   assert.match(html, /提交任务结果.*1 次失败.*最后一次成功/);
 });
+
+test('运行卡片只在压缩生效时显示一次，按实例筛选，不展示分段摘要', () => {
+  const row = (id: string, type: string, detail: object) => ({
+    id, type, nodeInvocationId: 'chat', time: '', detail: { agent: '主持人', instance: 'host', ...detail },
+  });
+  const entries = [
+    row('first', 'business', { reply: { text: '开始' } }),
+    row('summary1', 'summary', { reply: { text: '内部摘要' } }),
+    row('summary2', 'summary', { reply: { text: '第二段摘要' } }),
+    row('next', 'business', {
+      compression: { before: 5100, after: 2100, covered: ['a', 'b'], messageCount: 4 },
+      reply: { text: '继续讨论' },
+    }),
+    row('failed', 'business', { compression: { before: 20, after: 20, covered: [], warning: 'NO_LEGAL_CUT' } }),
+    row('other', 'business', { agent: '成员', instance: 'other', reply: { text: '成员发言' } }),
+  ];
+  const segments = processSegments({ entries });
+  assert.deepEqual(segments.map(s => s.kind), ['text', 'compression', 'text', 'text']);
+  assert.equal(filterProcessSegments(segments, segments[3].speaker).length, 1);
+  const html = renderToStaticMarkup(createElement(ProcessView, { entries }));
+  assert.match(html, /开始.*主持人 · 上下文已压缩.*4 条历史消息.*3,000 tokens.*5,100.*2,100.*继续讨论/s);
+  assert.doesNotMatch(html, /内部摘要|第二段摘要|NO_LEGAL_CUT/);
+});

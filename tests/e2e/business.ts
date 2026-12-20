@@ -30,7 +30,9 @@ const finishGate = new Promise<void>((resolve) => {
 });
 const fixture = scripted(
   startAnalysis(),
-  answer('确认'),
+  answer('确认'.repeat(1000)),
+  { status: 'failed', code: 'CONTEXT_LENGTH_EXCEEDED', text: '', blocks: [] },
+  answer('历史摘要仅用于模型输入'),
   answer('', secondSelection()),
   answer('可取消'),
   answer('', closeTopic(), call('finish_discussion', { summary: '确认' })),
@@ -456,6 +458,12 @@ try {
   assert.equal(await viewport.getAttribute('style'), transform);
   await button('撤销').click();
   assert.equal(await label.inputValue(), '设计规格编写者');
+  await p.locator('.studio-tab-pane:visible .react-flow__node[data-id="chat"]').click();
+  await cardTab('运行').click();
+  const compression = p.locator('.process-compression');
+  await compression.getByText(/上下文已压缩.*2 条历史消息/).click();
+  await compression.getByText(/预计输入从/).waitFor();
+  assert.doesNotMatch(await p.locator('.process-body').innerText(), /历史摘要仅用于模型输入/);
   assert.deepEqual(errors, []);
   console.log('通过单图软件开发、团队审批、两个组合帧、历史、受审下载与快进确认');
 } catch (e) {

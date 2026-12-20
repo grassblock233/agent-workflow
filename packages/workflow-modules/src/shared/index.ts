@@ -32,6 +32,7 @@ export interface ModuleRuntime {
     o: {
       key: string;
       requireFinalText?: boolean;
+      recoverContext?: boolean;
       task: string;
       definition: AgentDefinition;
       cwd?: string;
