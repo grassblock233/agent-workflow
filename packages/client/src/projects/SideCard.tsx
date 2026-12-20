@@ -88,6 +88,7 @@ const nodeGroups: Record<Kind, string> = {
   merge: '流程控制',
   wait: '流程控制',
   loop: '流程控制',
+  constant: '输入与输出',
   input: '输入与输出',
   file: '输入与输出',
   directory: '输入与输出',
@@ -149,7 +150,7 @@ function NodesTab({
   return (
     <div className="stack studio-card-stack">
       <div>
-        <h3>{disabled ? '节点目录（执行中不可添加）' : '添加节点'}</h3>
+        <h3>{disabled ? '节点目录（只读）' : '添加节点'}</h3>
         <label className="proj-search">
           <Icon name="search" size={14} />
           <input

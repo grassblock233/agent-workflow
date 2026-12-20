@@ -24,6 +24,7 @@ function interaction(
 
 export function baseHandler(node: Node, runtime?: Runtime): Handler | undefined {
   switch (node.type) {
+    case 'constant':
     case 'input':
     case 'template':
     case 'concat':

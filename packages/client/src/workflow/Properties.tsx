@@ -336,8 +336,8 @@ export function Properties({
           change={(params) => patch({ params })}
         />
       )}
-      {n.type === 'input' && typeof c.value === 'string' && (
-        <InputBody value={c.value} description={String(c.description ?? '')} patch={patch} />
+      {(n.type === 'input' || n.type === 'constant') && typeof c.value === 'string' && (
+        <InputBody label={n.type === 'constant' ? '常量值' : '输入正文'} value={c.value} description={String(c.description ?? '')} patch={patch} />
       )}
       {n.type === 'template' && (
         <>

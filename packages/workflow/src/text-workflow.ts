@@ -23,6 +23,7 @@ export function textHandlers(
           text = values[0];
           break;
         }
+        case 'constant':
         case 'input':
           return { status: 'completed', output: { value: config.value } };
         case 'template':

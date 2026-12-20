@@ -213,6 +213,16 @@ export function types(ext: Extensions): NodeType[] {
       portInfo:{outputs:{value:{description:'已保存的输入正文'}}},
     },
     {
+      type: 'constant',
+      name: 'constant',
+      title: '常量',
+      version: 1,
+      inputs: {},
+      outputs: { value: 'String' },
+      defaults: { value: '' },
+      portInfo: { outputs: { value: { description: '原样输出保存的固定文本' } } },
+    },
+    {
       type: 'template',
       name: 'template',
       title: '文本模板',

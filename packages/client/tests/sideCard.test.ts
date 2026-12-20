@@ -178,7 +178,7 @@ test('编辑/执行期间节点目录可浏览但禁用添加', () => {
     clipboardReady: false,
   };
   const html = render({ tab: 'nodes', mode: 'running', locked: true, state });
-  assert.match(html, /节点目录（执行中不可添加）/);
+  assert.match(html, /节点目录（只读）/);
   const edit = render({ tab: 'nodes', mode: 'edit', locked: false, state });
   assert.match(edit, /添加节点/);
 });

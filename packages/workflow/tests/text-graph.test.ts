@@ -358,3 +358,20 @@ test('C05 空文件路径允许先连接正文，但启动前必须通过路径�
   assert.doesNotThrow(()=>prepareTextGraph(graph,bindings,'draft'));
   assert.throws(()=>prepareTextGraph(graph,bindings),/save.path INVALID_PARAMETER/);
 });
+
+test('常量原样输出固定文本，不解析占位符或接受非文本', async () => {
+  const source: TextGraph = {
+    nodes: [
+      { id: 'fixed', type: 'constant', config: { value: '' } },
+      { id: 'out', type: 'end', config: { inputs: [port('result')] } },
+    ],
+    edges: [data('c', ['fixed', 'value'], ['out', 'result'])],
+  };
+  for (const value of ['', '  {{name}}\r\n正文  ']) {
+    source.nodes[0].config.value = value;
+    const { graph, input } = prepareTextGraph(source);
+    assert.deepEqual((await engine.start(graph, input)).root.output, { result: value });
+  }
+  source.nodes[0].config.value = 1;
+  assert.throws(() => prepareTextGraph(source), /INVALID_INPUT/);
+});

@@ -455,7 +455,7 @@ try {
   assert.equal(await label.inputValue(), '临时设计草稿');
   assert.equal(await viewport.getAttribute('style'), transform);
   await button('撤销').click();
-  assert.equal(await label.inputValue(), '设计 Agent');
+  assert.equal(await label.inputValue(), '设计规格编写者');
   assert.deepEqual(errors, []);
   console.log('通过单图软件开发、团队审批、两个组合帧、历史、受审下载与快进确认');
 } catch (e) {

@@ -71,7 +71,7 @@ flowchart TD
 
 ## 3. 工作流之间的调用
 
-[需求分析](../../templates/workflows/requirement-analysis/text.json)在一个组合实例中将群聊的需求原文交给普通设计 Agent。审查团可选，添加后每轮独立讨论。需要在同一次执行中使用另一张图时，通过 `call` 引用工程工作流。根运行结束后不会创建其他运行。
+[需求分析](../../templates/workflows/requirement-analysis/text.json)在一个组合实例中将群聊的需求原文交给普通 Agent「设计规格编写者」。审查团可选，添加后每轮独立讨论。需要在同一次执行中使用另一张图时，通过 `call` 引用工程工作流。根运行结束后不会创建其他运行。
 
 编排器和编码 Agent 各自绑定系统提示词、模型、工具和独立上下文。下图以一个编码任务为例。
 

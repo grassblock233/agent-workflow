@@ -51,6 +51,7 @@ for (const ask of [false, true])
     assert.deepEqual(view.graph.slots.find((n) => n.node === 'out')?.input, { requirement, design });
     assert.equal(requests.length, ask ? 9 : 7);
     assert.match(JSON.stringify(requests.at(-1)?.messages), /删除前允许取消/);
+    assert.match(JSON.stringify(requests.at(-1)?.messages), /将输入的需求规格转化为可供开发和测试直接使用的设计规格/);
     assert.doesNotMatch(JSON.stringify(requests), /submit_section|finalize_requirement_spec/);
   });
 

@@ -67,7 +67,7 @@ export function ports(n: Node, types: NodeCatalog): Shape {
   }
   if (n.type === 'start') return { inputs: {}, outputs: portTypes(config.outputs) };
   if (n.type === 'end') return { inputs: portTypes(config.inputs), outputs: {} };
-  if (n.type === 'input') return { inputs: {}, outputs: { value: 'String' } };
+  if (n.type === 'input' || n.type === 'constant') return { inputs: {}, outputs: { value: 'String' } };
   if (n.type === 'template') return { inputs: templatePorts(n), outputs: { text: 'String' } };
   if (n.type === 'concat') return { inputs: portTypes(config.inputs), outputs: { text: 'String' } };
   if (n.type === 'wait') {

@@ -25,6 +25,7 @@ function workflowResource(resource: Resource<ProjectModule>): Resource<Workflow>
 export type ModuleSelection = {
   resource: Resource<ProjectModule>;
   references: LibraryReference[];
+  readOnly?: boolean;
 };
 
 export type ModuleEditorHandle = {
@@ -33,7 +34,7 @@ export type ModuleEditorHandle = {
 };
 
 export default function ModuleEditor({
-  selection: { resource: module, references },
+  selection: { resource: module, references, readOnly = false },
   projectId,
   catalog,
   types,
@@ -63,7 +64,7 @@ export default function ModuleEditor({
   const busy = !actions || !state || state.busy;
   const dirty = state?.dirty || description !== (source.value.description ?? '');
   const canLeave = () => !busy && (!dirty || confirm('放弃未保存的模块更改并离开？'));
-  useImperativeHandle(editorRef, () => ({ actions, canLeave }));
+  useImperativeHandle(editorRef, () => ({ actions: readOnly ? undefined : actions, canLeave }));
 
   function updateState(next: EditorState) {
     setState(next);
@@ -152,7 +153,7 @@ export default function ModuleEditor({
   };
 
   return (
-    <section className="studio-workspace module-editor" aria-label="编辑模块" hidden={!active}>
+    <section className="studio-workspace module-editor" aria-label={readOnly ? '只读预览模块' : '编辑模块'} hidden={!active}>
       <div className="studio-actionbar">
         <button className="proj-btn" disabled={busy} onClick={() => canLeave() && onClose()}>
           <Icon name="chevron-left" size={14} /> 模块库
@@ -163,7 +164,7 @@ export default function ModuleEditor({
             aria-label="模块名称"
             placeholder="模块名称"
             value={state?.draft.name ?? source.value.name}
-            disabled={busy}
+            disabled={busy || readOnly}
             onChange={(event) => actions?.rename(event.target.value)}
           />
           {dirty && <span className="studio-dirty-dot" aria-label="有未保存的更改" />}
@@ -171,33 +172,35 @@ export default function ModuleEditor({
         <input
           className="module-editor-description"
           aria-label="模块说明"
-          placeholder="添加模块说明"
+          placeholder={readOnly ? '暂无说明' : '添加模块说明'}
           value={description}
-          disabled={busy}
+          disabled={busy || readOnly}
           onChange={(event) => setDescription(event.target.value)}
         />
-        <div className="studio-actions">
-          <button className="proj-btn" disabled={busy || !state?.canUndo} aria-label="撤销"
-            title="撤销（Ctrl / ⌘ + Z）" onClick={() => actions?.undo()}>
-            <Icon name="arrow-counterclockwise" size={14} />
-          </button>
-          <button className="proj-btn" disabled={busy || !state?.canRedo} aria-label="重做"
-            title="重做（Ctrl / ⌘ + Shift + Z）" onClick={() => actions?.redo()}>
-            <Icon name="arrow-clockwise" size={14} />
-          </button>
-          <button className="proj-btn" disabled={busy} onClick={() => state && exportGraphJson(state.draft)}>
-            导出 JSON
-          </button>
-          <button className="proj-btn" disabled={busy} onClick={() => void actions?.save('check')}>
-            校验
-          </button>
-          <button className="proj-btn" disabled={busy} onClick={() => actions?.openCopy()}>
-            <Icon name="copy" size={13} /> 另存副本
-          </button>
-          <button className="proj-btn primary" disabled={busy} onClick={() => void actions?.save('save')}>
-            <Icon name="check-lg" size={13} /> 保存
-          </button>
-        </div>
+        {readOnly ? <span className="proj-badge">只读预览</span> : (
+          <div className="studio-actions">
+            <button className="proj-btn" disabled={busy || !state?.canUndo} aria-label="撤销"
+              title="撤销（Ctrl / ⌘ + Z）" onClick={() => actions?.undo()}>
+              <Icon name="arrow-counterclockwise" size={14} />
+            </button>
+            <button className="proj-btn" disabled={busy || !state?.canRedo} aria-label="重做"
+              title="重做（Ctrl / ⌘ + Shift + Z）" onClick={() => actions?.redo()}>
+              <Icon name="arrow-clockwise" size={14} />
+            </button>
+            <button className="proj-btn" disabled={busy} onClick={() => state && exportGraphJson(state.draft)}>
+              导出 JSON
+            </button>
+            <button className="proj-btn" disabled={busy} onClick={() => void actions?.save('check')}>
+              校验
+            </button>
+            <button className="proj-btn" disabled={busy} onClick={() => actions?.openCopy()}>
+              <Icon name="copy" size={13} /> 另存副本
+            </button>
+            <button className="proj-btn primary" disabled={busy} onClick={() => void actions?.save('save')}>
+              <Icon name="check-lg" size={13} /> 保存
+            </button>
+          </div>
+        )}
       </div>
       <div className="studio-canvas-area" data-editor-pane="module-editor">
         <div className="studio-tab-pane main">
@@ -210,6 +213,7 @@ export default function ModuleEditor({
             pane="module-editor"
             active={active}
             visible={active}
+            locked={readOnly}
             embedded
             onState={updateState}
             bindActions={setActions}
@@ -227,7 +231,7 @@ export default function ModuleEditor({
           types={types}
           state={state}
           actions={actions}
-          locked={busy}
+          locked={busy || readOnly}
           tab={tab}
           collapsed={collapsed}
           onTab={setTab}

@@ -267,7 +267,7 @@ test('从内置/全局复制角色：当前正文、旧版本拒绝、id/名称�
     targetId: 'designer2',
   });
   assert.equal(designer.id, 'designer2');
-  assert.equal(designer.value.name, '设计编写者');
+  assert.equal(designer.value.name, '设计规格编写者');
 
   const facilitator = agents.find((row) => row.id === 'facilitator')!;
   service.projects.createAgent(info.id, {

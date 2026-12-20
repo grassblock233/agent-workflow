@@ -10,6 +10,7 @@ export type Kind =
   | 'call'
   | 'condition'
   | 'subgraph'
+  | 'constant'
   | 'input'
   | 'file'
   | 'directory'
@@ -115,6 +116,7 @@ export const kinds: Kind[] = [
   'call',
   'condition',
   'subgraph',
+  'constant',
   'input',
   'file',
   'directory',

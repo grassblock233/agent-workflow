@@ -14,8 +14,8 @@ import { projects } from '../api/projects';
 import Icon, { type IconName } from '../primitives/Icon';
 import { describeProjectError, missingDependencyText } from '../projects/logic';
 import type { ModuleSelection } from './ModuleEditor';
-import { ModuleMetaDialog, ModuleReferencesDialog } from './ModuleDialogs';
-import { groupByScope, moduleScopeLabel, referenceSummary } from './logic';
+import { ModuleMetaDialog } from './ModuleDialogs';
+import { groupByScope, moduleScopeLabel } from './logic';
 import { copyModuleId, currentProjectModules, moduleGraphOf, modulePortsOf } from '../workflow/moduleLogic';
 
 const moduleIcons: Record<string, IconName> = {
@@ -33,6 +33,7 @@ type ModuleCard = {
   inputs: Ports;
   outputs: Ports;
   references: LibraryReference[];
+  preview?: Resource<ProjectModule>;
   builtIn: boolean;
   callable: boolean;
   resource?: Resource<ProjectModule>;
@@ -40,8 +41,7 @@ type ModuleCard = {
 
 type DialogState =
   | { kind: 'create' }
-  | { kind: 'copy'; card: ModuleCard }
-  | { kind: 'references'; card: ModuleCard };
+  | { kind: 'copy'; card: ModuleCard };
 
 function portText(ports: Ports): string {
   return (
@@ -83,15 +83,29 @@ function buildCards(
   };
   const builtinCard = (entry: LibraryModule): ModuleCard => {
     const node = types?.nodes.find((item) => item.type === 'module' && item.name === entry.id);
+    const resource = entry.definition
+      ? { id: entry.id, version: entry.version ?? 1, value: entry.definition }
+      : undefined;
     return {
       id: entry.id,
       name: entry.name || node?.title || entry.id,
       scope: 'builtin',
+      resource,
+      preview: resource ?? (node && {
+        id: entry.id,
+        version: node.version,
+        value: {
+          name: node.title,
+          graph: {
+            nodes: [{ id: entry.id, type: 'module', label: node.title, config: node.defaults ?? {} }],
+            edges: [],
+          },
+        },
+      }),
       inputs: entry.inputs ?? node?.inputs ?? {},
       outputs: entry.outputs ?? node?.outputs ?? {},
       references: entry.references ?? [],
       builtIn: true,
-      ...(entry.definition?{resource:{id:entry.id,version:entry.version??1,value:entry.definition}}:{}),
       callable: true,
     };
   };
@@ -315,10 +329,6 @@ export default function ModuleLibrary({
                           <dt>输出</dt>
                           <dd>{portText(card.outputs)}</dd>
                         </div>
-                        <div>
-                          <dt>引用</dt>
-                          <dd>{referenceSummary(card.references)}</dd>
-                        </div>
                       </dl>
                       {!card.callable && !card.builtIn && (
                         <p className="proj-hint">
@@ -330,14 +340,16 @@ export default function ModuleLibrary({
                       <footer className="lib-agent-actions">
                         {card.builtIn ? (
                           <>
-                             {card.resource?<button type="button" className="proj-btn" onClick={event=>open(event,{kind:'copy',card})}>复制到工程</button>:<small className="lib-muted">内置特殊模块仅能在工作流节点中配置。</small>}
-                            <button
-                              type="button"
-                              className="proj-btn"
-                              onClick={(event) => open(event, { kind: 'references', card })}
-                            >
-                              查看引用
+                            <button type="button" className="proj-btn primary"
+                              disabled={!card.preview || !catalog || !types}
+                              onClick={() => onEdit({ resource: card.preview!, references: [], readOnly: true })}>
+                              只读预览
                             </button>
+                            {card.resource && (
+                              <button type="button" className="proj-btn" onClick={event=>open(event,{kind:'copy',card})}>
+                                复制到工程
+                              </button>
+                            )}
                           </>
                         ) : (
                           <>
@@ -362,13 +374,6 @@ export default function ModuleLibrary({
                               onClick={(event) => open(event, { kind: 'copy', card })}
                             >
                               <Icon name="copy" size={13} /> 复制
-                            </button>
-                            <button
-                              type="button"
-                              className="proj-btn"
-                              onClick={(event) => open(event, { kind: 'references', card })}
-                            >
-                              查看引用
                             </button>
                             <button
                               type="button"
@@ -440,14 +445,6 @@ export default function ModuleLibrary({
             notify(message);
             await refresh();
           }}
-        />
-      )}
-      {dialog?.kind === 'references' && (
-        <ModuleReferencesDialog
-          trigger={trigger}
-          title={dialog.card.name}
-          references={dialog.card.references}
-          onClose={() => setDialog(undefined)}
         />
       )}
     </div>

@@ -18,7 +18,7 @@ kind: "package-reference"
 | 入口 | 输入与结果 |
 | --- | --- |
 | [群聊](docs/group-chat.md) | 主持人按议题点名，返回讨论结论。审查团独立核对材料和要求 |
-| [需求分析](docs/requirement-analysis.md) | 需求群聊澄清简报，设计 Agent 读取完整需求，实例返回两份原文 |
+| [需求分析](docs/requirement-analysis.md) | 需求群聊澄清简报，「设计规格编写者」读取完整需求，实例返回两份原文 |
 | [团队编排](docs/agent-execution.md) | 编排器依据命名输入维护[计划草稿](docs/task-planning.md)，获准后分派成员 |
 | [任务执行](docs/task-execution.md) | 汇总者整合实际结果，独立审查者取证，判断放行后由原编排器总结 |
 

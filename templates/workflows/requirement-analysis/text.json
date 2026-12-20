@@ -50,10 +50,11 @@
               {
                 "id": "designer",
                 "type": "agent",
-                "label": "设计 Agent",
+                "label": "设计规格编写者",
                 "config": {
                   "mode": "normal",
                   "template": "designer",
+                  "task": "将输入的需求规格转化为可供开发和测试直接使用的设计规格。逐项说明需求对应的交互、模块职责、数据流、接口、异常处理和验收方法。保留已确认的约束，明确标注假设。仅输出完整的设计规格正文，不执行开发任务。",
                   "inputs": [
                     {
                       "id": "requirement",

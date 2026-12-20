@@ -29,6 +29,7 @@ export type TextPort = {
 export type TextGraph = {
   nodes: (Node & {
     type:
+      | 'constant'
       | 'input'
       | 'start'
       | 'end'
@@ -169,6 +170,7 @@ export function textShape(node: Node, bindings: TextBindings, path = node.id, dr
     case 'confirm':
       if (!draft && (typeof node.config.question!=='string'||!node.config.question.trim())) throw Error(path+' INVALID_QUESTION');
       return {inputs, outputs:{answer:'String'} as Ports};
+    case 'constant':
     case 'input':
       fields(node.config, ['value','description'], path);
       if (node.config.description !== undefined && typeof node.config.description !== 'string') throw Error(path+' INVALID_DESCRIPTION');
@@ -396,6 +398,7 @@ export function prepareTextGraph(
         case 'question':
         case 'confirm':
         case 'tool':
+        case 'constant':
         case 'input':
         case 'template':
           return structuredClone(node);

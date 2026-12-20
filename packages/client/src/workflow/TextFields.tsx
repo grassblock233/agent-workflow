@@ -4,10 +4,12 @@ import type { TextPort } from '@weave/workflow/graph';
 import type { Catalog, Values, Workspace } from '@weave/contracts';
 
 export function InputBody({
+  label,
   value,
   description,
   patch,
 }: {
+  label: string;
   value: string;
   description: string;
   patch: (fields: Values) => void;
@@ -22,12 +24,12 @@ export function InputBody({
         说明
         <input value={description} onChange={(e) => patch({ description: e.target.value })} />
       </label>
-      <label>输入正文{body(8)}</label>
+      <label>{label}{body(8)}</label>
       <button type="button" onClick={() => expanded.current?.showModal()}>
         放大编辑
       </button>
-      <dialog aria-label="放大编辑输入正文" ref={expanded} style={{ width: 'min(80vw, 900px)' }}>
-        <label>完整输入正文{body(22)}</label>
+      <dialog aria-label={'放大编辑' + label} ref={expanded} style={{ width: 'min(80vw, 900px)' }}>
+        <label>完整{label}{body(22)}</label>
         <button type="button" onClick={() => expanded.current?.close()}>
           完成
         </button>

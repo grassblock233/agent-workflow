@@ -173,6 +173,23 @@ try {
   // 模块卡去掉标题旁版本徽标、独立版本行和引用里的固定版本。
   assert.doesNotMatch(modules, /版本|固定版本|可用版本/);
 
+  assert.doesNotMatch(modules, /查看引用/);
+  for (const id of ['requirement-analysis', 'group-chat', 'review-panel', 'task-execution']) {
+    const card = page.locator('.lib-agent-card').filter({ has: page.getByText(id, { exact: true }) });
+    await card.getByRole('button', { name: '只读预览' }).click();
+    const preview = page.getByRole('region', { name: '只读预览模块' });
+    const nodeId = id === 'requirement-analysis' ? 'designer' : id === 'task-execution' ? 'lead' : id;
+    await preview.locator('.react-flow__node[data-id="' + nodeId + '"]').click();
+    assert.equal(await preview.getByLabel('模块名称').isDisabled(), true);
+    assert.equal(await preview.getByRole('button', { name: '保存', exact: true }).count(), 0);
+    if (nodeId === 'designer') {
+      const task = preview.getByLabel('本次任务');
+      assert.equal(await task.isDisabled(), true);
+      assert.match(await task.inputValue(), /需求规格转化为.*设计规格/);
+    }
+    await preview.getByRole('button', { name: '模块库', exact: true }).click();
+  }
+
   // 新建模块弹窗的进入与退场、窄屏留白和减少动态效果。
   const openModule = button('新建模块').first();
   const moduleDialog = page.locator('dialog:has(#module-meta-name)');
@@ -242,6 +259,14 @@ try {
   const panel = editor.locator('.studio-card');
   assert.deepEqual(await panel.getByRole('tab').allTextContents(), ['节点', '属性']);
   assert.equal(await panel.getByRole('tabpanel').evaluate((body) => getComputedStyle(body).overflowY), 'auto');
+  await panel.locator('.studio-node-item').filter({ hasText: '常量' }).first().click();
+  await panel.getByRole('textbox', { name: '常量值', exact: true }).fill('固定 {{文本}}');
+  await editor.getByRole('button', { name: '保存', exact: true }).click();
+  await editor.waitFor({ state: 'detached' });
+  await card.getByRole('button', { name: '编辑', exact: true }).click();
+  await editor.locator('.react-flow__node[data-id^="constant-"]').click();
+  assert.equal(await panel.getByRole('textbox', { name: '常量值', exact: true }).inputValue(), '固定 {{文本}}');
+  await panel.getByRole('tab', { name: '节点' }).click();
   await panel.locator('.studio-node-item').filter({ hasText: '入口' }).first().click();
   const canvas = editor.locator('.studio-canvas-area');
   const beforeError = await canvas.boundingBox();
@@ -258,6 +283,7 @@ try {
     await warning.waitFor({ state: 'detached' });
   }
   await editor.getByRole('button', { name: '撤销' }).click();
+  await panel.getByRole('tab', { name: '节点' }).click();
   await panel.getByRole('button', { name: /^基础/ }).click();
   await panel.getByLabel('搜索节点').fill('数据处理');
   assert.equal(await panel.locator('.studio-node-group').count(), 1);
