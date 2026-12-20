@@ -165,6 +165,34 @@ try {
   await importer.waitFor({ state: 'detached' });
   await page.locator('.lib-section').filter({ hasText: '工程专属' }).locator('.lib-agent-card').filter({ hasText: '全局验收角色' }).waitFor();
 
+  await button('新建工作流').click();
+  const createFlow = page.getByRole('dialog', { name: '新建工作流' });
+  const chooser = createFlow.getByRole('combobox', { name: '工作流模板' });
+  assert.equal(await chooser.inputValue(), '');
+  await chooser.selectOption('requirement-analysis');
+  await createFlow.getByRole('textbox').fill('分析副本');
+  await createFlow.getByRole('button', { name: '创建工作流' }).click();
+  await page.locator('.studio-tab-pane:visible .react-flow__node[data-id="analysis"]').waitFor();
+  await nav('工作流模板库').click();
+  const builtin = page.locator('li.lib-row').filter({ hasText: '软件开发' }).first();
+  await builtin.getByRole('button', { name: '只读预览' }).click();
+  const previewFlow = page.getByRole('region', { name: '预览工作流模板' });
+  await previewFlow.locator('.react-flow__node[data-id="analysis"]').waitFor();
+  await previewFlow.getByRole('button', { name: '工作流模板库' }).click();
+  await page.getByLabel('来源工作流').selectOption('main');
+  await page.getByLabel('模板名称').fill('可复用主流程');
+  await button('保存为模板').click();
+  const personal = page.locator('li.lib-row').filter({ hasText: '可复用主流程' });
+  await personal.getByRole('button', { name: '使用模板' }).click();
+  assert.equal(await chooser.locator('option:checked').innerText(), '可复用主流程');
+  await createFlow.getByRole('textbox').fill('独立主流程');
+  await createFlow.getByRole('button', { name: '创建工作流' }).click();
+  await page.locator('.studio-tab').filter({ hasText: '独立主流程' }).waitFor();
+  await nav('工作流模板库').click();
+  page.once('dialog', dialog => dialog.accept());
+  await personal.getByRole('button', { name: '删除' }).click();
+  await personal.waitFor({ state: 'detached' });
+
   // 模块库：展示内置模块。
   await nav('模块库').click();
   await page.getByRole('heading', { name: '模块库' }).waitFor();

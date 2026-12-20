@@ -15,6 +15,7 @@ import { projects } from '../api/projects';
 import AgentLibrary from '../library/AgentLibrary';
 import ToolLibrary from '../library/ToolLibrary';
 import BottomPanel, { type BottomTab } from './BottomPanel';
+import WorkflowTemplates from '../library/WorkflowTemplates';
 import ModelLibrary from '../library/ModelLibrary';
 import ModuleLibrary from '../library/ModuleLibrary';
 import ModuleEditor, { type ModuleEditorHandle, type ModuleSelection } from '../library/ModuleEditor';
@@ -165,6 +166,7 @@ const narrowQuery = '(max-width: 1100px)';
 const isNarrow = () => typeof window !== 'undefined' && window.matchMedia(narrowQuery).matches;
 
 const navItems = [
+  { view: 'templates', label: '工作流模板库', icon: 'collection' },
   { view: 'models', label: '模型库', icon: 'cpu' },
   { view: 'agents', label: 'Agent 节点库', icon: 'person' },
   { view: 'tools', label: '能力库', icon: 'wrench' },
@@ -223,6 +225,7 @@ export default function ProjectShell({
   const [closeState, setCloseState] = useState<
     { phase: 'busy'; activeRuns: number; pending: number } | { phase: 'failed'; message: string }
   >();
+  const [initialTemplate, setInitialTemplate] = useState('');
   const [nameDialog, setNameDialog] = useState<'create' | 'rename'>();
   const [deleteTarget, setDeleteTarget] = useState<Resource<Workflow>>();
   const [newWorkflowDefault, setNewWorkflowDefault] = useState('新工作流');
@@ -1065,15 +1068,18 @@ export default function ProjectShell({
     }
   }
 
-  function openNewWorkflow(trigger?: HTMLElement | null) {
+  function openNewWorkflow(trigger?: HTMLElement | null, templateId = '') {
+    setInitialTemplate(templateId);
     if (trigger) newWorkflowTrigger.current = trigger;
     setNewWorkflowDefault(nextWorkflowName(project?.workflows.map((item) => item.value.name) ?? []));
     setNameDialog('create');
   }
 
-  async function createWorkflow(name: string) {
+  async function createWorkflow(name: string, template?: Workflow) {
     leaseGuard();
-    const resource = await projects.createWorkflow(projectId, { value: { name, graph: blank() } });
+    const value: Workflow = { name, graph: template?.graph ?? blank() };
+    if (template?.layout) value.layout = template.layout;
+    const resource = await projects.createWorkflow(projectId, { value });
     setProject((current) =>
       current ? { ...current, workflows: [...current.workflows, resource] } : current,
     );
@@ -2407,7 +2413,7 @@ export default function ProjectShell({
                           <p>
                             {project.workflows.length
                               ? '从左侧“工作流”列表打开一个标签；关闭标签不会删除工作流文件。'
-                              : '新建一个空白工作流，然后在画布中添加节点并保存。'}
+                              : '可以新建空白工作流，也可以选择模板创建工作流。'}
                           </p>
                           <div className="studio-state-actions">
                             {project.workflows.length > 0 && (
@@ -2647,6 +2653,21 @@ export default function ProjectShell({
                   onProjectUpdate={(next) => setProject(next)}
                 />
               )}
+              {view === 'templates' && (
+                resources && catalog && nodeTypes ? (
+                  <WorkflowTemplates
+                    project={project}
+                    templates={resources.catalog.workflows}
+                    catalog={catalog}
+                    types={nodeTypes}
+                    create={openNewWorkflow}
+                    refresh={reloadResources}
+                    error={resourcesError}
+                  />
+                ) : <div className="lib-page">{resourcesError || '正在读取工作流模板…'}
+                  {resourcesError && <button className="proj-btn" onClick={reloadResources}>重试</button>}
+                </div>
+              )}
               {view === 'agents' && (
                 <AgentLibrary project={project} catalog={catalog} onReloadProject={reloadProject} />
               )}
@@ -2828,6 +2849,8 @@ export default function ProjectShell({
           defaultName={newWorkflowDefault}
           onClose={() => setNameDialog(undefined)}
           mode={nameDialog}
+          templates={resources?.catalog.workflows}
+          initialTemplate={nameDialog === 'create' ? initialTemplate : ''}
           onSubmitName={nameDialog === 'create' ? createWorkflow : async (name) => {
             if (activeId && name !== newWorkflowDefault) actionsRef.current.get(activeId)?.rename(name);
           }}

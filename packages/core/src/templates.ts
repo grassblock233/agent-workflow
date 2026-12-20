@@ -11,10 +11,13 @@ export function install(db: Database, root: string) {
       for (const name of readdirSync(join(root, kind), { withFileTypes: true })) {
         if (kind === 'agents' ? !name.name.endsWith('.json') : !name.isDirectory()) continue;
         const id = name.name.replace(/\.json$/, '');
-        if (db.resource(key, id)) continue;
+        const current = db.resource<{ builtIn?: boolean }>(key, id);
+        if (current && (kind !== 'workflows' || current.deleted || !current.value.builtIn)) continue;
         const file = join(root, kind, name.name, ...(kind === 'agents' ? [] : ['text.json']));
         const value = JSON.parse(readFileSync(file, 'utf8'));
-        db.publish(key, id, 0, { ...value, builtIn: true });
+        const definition = { ...value, builtIn: true };
+        if (!current || JSON.stringify(current.value) !== JSON.stringify(definition))
+          db.publish(key, id, current?.version ?? 0, definition);
       }
     }
   });

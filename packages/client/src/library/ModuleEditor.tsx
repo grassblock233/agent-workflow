@@ -34,6 +34,7 @@ export type ModuleEditorHandle = {
 };
 
 export default function ModuleEditor({
+  templatePreview = false,
   selection: { resource: module, references, readOnly = false },
   projectId,
   catalog,
@@ -43,6 +44,7 @@ export default function ModuleEditor({
   onClose,
   onSaved,
 }: {
+  templatePreview?: boolean;
   selection: ModuleSelection;
   projectId: string;
   catalog: Catalog;
@@ -153,15 +155,15 @@ export default function ModuleEditor({
   };
 
   return (
-    <section className="studio-workspace module-editor" aria-label={readOnly ? '只读预览模块' : '编辑模块'} hidden={!active}>
+    <section className="studio-workspace module-editor" aria-label={templatePreview ? '预览工作流模板' : readOnly ? '只读预览模块' : '编辑模块'} hidden={!active}>
       <div className="studio-actionbar">
         <button className="proj-btn" disabled={busy} onClick={() => canLeave() && onClose()}>
-          <Icon name="chevron-left" size={14} /> 模块库
+          <Icon name="chevron-left" size={14} /> {templatePreview ? '工作流模板库' : '模块库'}
         </button>
         <label className="module-editor-name">
           <Icon name="boxes" size={15} />
           <input
-            aria-label="模块名称"
+            aria-label={templatePreview ? '模板名称' : '模块名称'}
             placeholder="模块名称"
             value={state?.draft.name ?? source.value.name}
             disabled={busy || readOnly}
@@ -169,14 +171,14 @@ export default function ModuleEditor({
           />
           {dirty && <span className="studio-dirty-dot" aria-label="有未保存的更改" />}
         </label>
-        <input
+        {!templatePreview && <input
           className="module-editor-description"
           aria-label="模块说明"
           placeholder={readOnly ? '暂无说明' : '添加模块说明'}
           value={description}
           disabled={busy || readOnly}
           onChange={(event) => setDescription(event.target.value)}
-        />
+        />}
         {readOnly ? <span className="proj-badge">只读预览</span> : (
           <div className="studio-actions">
             <button className="proj-btn" disabled={busy || !state?.canUndo} aria-label="撤销"

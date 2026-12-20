@@ -10,11 +10,11 @@ export type WindowRoute =
       screen: 'project';
       projectId: string;
       workflowId?: string;
-      view?: 'workflow' | 'run' | 'models' | 'agents' | 'tools' | 'modules' | 'runs' | 'settings';
+      view?: 'workflow' | 'run' | 'models' | 'agents' | 'tools' | 'modules' | 'templates' | 'runs' | 'settings';
       runId?: string;
     };
 
-const VIEWS = new Set(['models', 'agents', 'tools', 'modules', 'runs', 'settings']);
+const VIEWS = new Set(['models', 'agents', 'tools', 'modules', 'templates', 'runs', 'settings']);
 
 function decode(value: string): string {
   try {
@@ -38,7 +38,7 @@ export function parseWindowRoute(hash: string): WindowRoute {
     return {
       screen: 'project',
       projectId,
-      view: parts[2] as 'models' | 'agents' | 'tools' | 'modules' | 'runs' | 'settings',
+      view: parts[2] as 'models' | 'agents' | 'tools' | 'modules' | 'templates' | 'runs' | 'settings',
     };
   return { screen: 'project', projectId, view: 'workflow' };
 }

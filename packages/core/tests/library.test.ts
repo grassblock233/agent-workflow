@@ -1006,3 +1006,19 @@ test('供应商连接测试：成功、缺凭据、失败分类与响应不含�
   assert.equal(inlineRequests.length, 1);
   await inlineService.close();
 });
+
+test('重启刷新内置工作流模板，保留同 ID 的个人定义，未变化时不重复写入', t => {
+  const { createService } = setup(t);
+  const seed = createService({ templates: false });
+  const graph = agentGraph('designer');
+  seed.db.publish('workflows', 'requirement-analysis', 0, { name: '旧模板', builtIn: true, graph });
+  seed.db.publish('workflows', 'group-chat', 0, { name: '个人工作流', graph });
+  seed.close();
+  const service = createService();
+  assert.equal(service.library.current('workflows', 'requirement-analysis').value.name, '需求分析');
+  assert.equal(service.library.current('workflows', 'group-chat').value.name, '个人工作流');
+  service.close();
+  const restart = createService();
+  t.after(() => restart.close());
+  assert.equal(restart.library.current('workflows', 'requirement-analysis').version, 2);
+});

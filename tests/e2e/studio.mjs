@@ -694,7 +694,7 @@ try {
   const expandedIcons = await sidebarIcons();
   assert.deepEqual(expandedIcons.slice(0, 2), openIcons.slice(0, 2));
   assert.ok(expandedIcons[2][1] < openIcons[2][1]);
-  assert.equal(expandedIcons.length, 8);
+  assert.equal(expandedIcons.length, 9);
   const logo = page.locator('.studio-side-head .proj-brand-mark');
   const toggle = page.locator('.studio-side-head .studio-collapse');
   assert.equal(await toggle.innerText(), '');
