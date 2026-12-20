@@ -10,7 +10,7 @@ import {
   PublishAgentDialog,
   RemoveAgentDialog,
 } from './AgentDialogs';
-import AgentEditorDialog, { type AgentEditorMode } from './AgentEditorDialog';
+import AgentEditor, { type AgentEditorMode } from './AgentEditor';
 import { agentScopeLabel, groupByScope, referenceLabel, referenceSummary } from './logic';
 
 const agentIcons: Record<string, IconName> = {
@@ -29,6 +29,8 @@ const agentIcons: Record<string, IconName> = {
 
 type Props = {
   project: ProjectInfo;
+  hidden: boolean;
+  onEditing: (editing: boolean) => void;
   catalog?: Catalog;
   onReloadProject: () => Promise<unknown> | unknown;
 };
@@ -56,7 +58,7 @@ function replacementPool(agents: LibraryAgent[], target: LibraryAgent): LibraryA
   return out;
 }
 
-export default function AgentLibrary({ project, catalog, onReloadProject }: Props) {
+export default function AgentLibrary({ hidden, onEditing, project, catalog, onReloadProject }: Props) {
   const trigger = useRef<HTMLElement | null>(null);
   const [agents, setAgents] = useState<LibraryAgent[]>();
   const [loading, setLoading] = useState(true);
@@ -117,6 +119,7 @@ export default function AgentLibrary({ project, catalog, onReloadProject }: Prop
     event: ReactMouseEvent<HTMLButtonElement>,
   ) {
     trigger.current = event.currentTarget;
+    onEditing(true);
     setDialog({ kind: 'editor', mode, ...(agent ? { agent } : {}) });
   }
 
@@ -154,7 +157,8 @@ export default function AgentLibrary({ project, catalog, onReloadProject }: Prop
   const removeDialog = dialog?.kind === 'remove' ? dialog : undefined;
 
   return (
-    <div className="lib-page">
+    <>
+    <div className="lib-page" style={dialog?.kind === 'editor' ? {display: 'none'} : undefined}>
       <header className="lib-head">
         <div>
           <h1>Agent 节点库</h1>
@@ -422,22 +426,27 @@ export default function AgentLibrary({ project, catalog, onReloadProject }: Prop
           }}
         />
       )}
+    </div>
       {dialog?.kind === 'editor' && (
-        <AgentEditorDialog
-          trigger={trigger}
+        <AgentEditor
+          hidden={hidden}
           projectId={project.id}
           defaultModelId={project.defaultModelId}
           catalog={catalog}
           mode={dialog.mode}
           agent={dialog.agent}
           existingIds={(agents ?? []).map((agent) => agent.id)}
-          onClose={() => setDialog(undefined)}
+          onClose={() => {
+            onEditing(false);
+            setDialog(undefined);
+            requestAnimationFrame(() => trigger.current?.focus());
+          }}
           onDone={async (message) => {
             notify(message);
             await refresh();
           }}
         />
       )}
-    </div>
+    </>
   );
 }

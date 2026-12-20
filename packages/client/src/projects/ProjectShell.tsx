@@ -569,6 +569,7 @@ export default function ProjectShell({
   activeEditor.current = activeId;
   const activeState = activeId ? editorStates[activeId] : undefined;
   const workspaceView = view === 'workflow' || (view === 'runs' && !!snapshot);
+  const [editingAgent, setEditingAgent] = useState(false);
   const [moduleSelection, setModuleSelection] = useState<ModuleSelection>();
   const moduleEditor = useRef<ModuleEditorHandle>(null);
   const editingModule = view === 'modules' && !!moduleSelection;
@@ -2725,8 +2726,9 @@ export default function ProjectShell({
                   {resourcesError && <button className="proj-btn" onClick={reloadResources}>重试</button>}
                 </div>
               )}
-              {view === 'agents' && (
-                <AgentLibrary project={project} catalog={catalog} onReloadProject={reloadProject} />
+              {(view === 'agents' || editingAgent) && (
+                <AgentLibrary hidden={view !== 'agents'} onEditing={setEditingAgent}
+                  project={project} catalog={catalog} onReloadProject={reloadProject} />
               )}
               {view === 'tools' && <ToolLibrary projectId={projectId} />}
               {moduleSelection && catalog && nodeTypes && (

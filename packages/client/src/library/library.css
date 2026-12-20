@@ -751,13 +751,7 @@
   overflow-wrap: anywhere;
 }
 
-.agent-editor-dialog {
-  --proj-dialog-width: 960px;
-  max-height: min(92dvh, 900px);
-}
-.agent-editor-dialog .proj-dialog-layout {
-  max-height: min(92dvh, 900px);
-}
+
 
 .agent-form-section {
   display: flex;
@@ -793,7 +787,7 @@
 .agent-form-wide {
   grid-column: 1 / -1;
 }
-.agent-editor-dialog .proj-field > textarea,
+.agent-editor .proj-field > textarea,
 .agent-row .proj-field > textarea,
 .agent-advanced > textarea {
   width: 100%;
@@ -808,7 +802,7 @@
   line-height: 1.5;
   resize: vertical;
 }
-.agent-editor-dialog .proj-field > textarea:disabled,
+.agent-editor .proj-field > textarea:disabled,
 .agent-row .proj-field > textarea:disabled,
 .agent-advanced > textarea:disabled {
   opacity: 0.65;

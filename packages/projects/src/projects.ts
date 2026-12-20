@@ -1569,13 +1569,7 @@ export class Projects {
     });
   }
 
-  private workflowValue(value: unknown): Workflow {
-    if (!value || typeof value !== 'object' || Array.isArray(value)) throw Error('INVALID_RESOURCE');
-    const raw = value as Record<string, unknown>;
-    if (typeof raw.name !== 'string' || !raw.name.trim()) throw Error('INVALID_RESOURCE');
-    if (Object.keys(raw).some((key) => !['name', 'graph', 'layout'].includes(key)))
-      throw Error('INVALID_WORKFLOW_FIELD');
-    const layout = raw.layout;
+  private resourceLayout(layout: unknown) {
     if (
       layout != null &&
       (typeof layout !== 'object' ||
@@ -1586,6 +1580,16 @@ export class Projects {
         }))
     )
       throw Error('INVALID_LAYOUT');
+    return layout;
+  }
+
+  private workflowValue(value: unknown): Workflow {
+    if (!value || typeof value !== 'object' || Array.isArray(value)) throw Error('INVALID_RESOURCE');
+    const raw = value as Record<string, unknown>;
+    if (typeof raw.name !== 'string' || !raw.name.trim()) throw Error('INVALID_RESOURCE');
+    if (Object.keys(raw).some((key) => !['name', 'graph', 'layout'].includes(key)))
+      throw Error('INVALID_WORKFLOW_FIELD');
+    const layout = this.resourceLayout(raw.layout);
     json(value);
     return structuredClone({
       name: raw.name,
@@ -1618,17 +1622,7 @@ export class Projects {
     } catch {
       throw Error('INVALID_MODULE_GRAPH');
     }
-    const layout = raw.layout;
-    if (
-      layout != null &&
-      (typeof layout !== 'object' ||
-        Array.isArray(layout) ||
-        Object.values(layout as Record<string, unknown>).some((point) => {
-          const p = point as Record<string, unknown> | null;
-          return !p || !Number.isFinite(p.x) || !Number.isFinite(p.y);
-        }))
-    )
-      throw Error('INVALID_LAYOUT');
+    const layout = this.resourceLayout(raw.layout);
     json(value);
     this.validateDraft(projectId, g);
     return structuredClone({
@@ -1645,6 +1639,7 @@ export class Projects {
     if (typeof raw.name !== 'string' || !raw.name.trim()) throw Error('INVALID_RESOURCE');
     if (typeof raw.systemPrompt !== 'string' || !raw.systemPrompt.trim())
       throw Error('INVALID_AGENT_TEMPLATE');
+    this.resourceLayout(raw.layout);
     for (const key of ['tools', 'optionalTools'] as const) {
       const list = raw[key];
       if (

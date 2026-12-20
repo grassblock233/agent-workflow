@@ -1,3 +1,5 @@
+import { CanvasControls, canvasDots, canvasDefaults, DisconnectButton } from './CanvasActions';
+import { canvasFit, useCanvasGeometry } from './useCanvasGeometry';
 import { useLayoutEffect, useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { overviewScene, OverviewNode, OverviewLines, type OverviewView } from './WorkflowOverview';
@@ -7,17 +9,13 @@ import {
   Background,
   BaseEdge,
   EdgeLabelRenderer,
-  Panel,
   type EdgeProps,
   type FinalConnectionState,
-  Controls,
-  MiniMap,
   SelectionMode,
   MarkerType,
   useNodesInitialized,
   getBezierPath,
   useReactFlow,
-  useStore,
   type XYPosition,
   type Connection,
 } from '@xyflow/react';
@@ -79,59 +77,6 @@ function LabeledEdge({
   );
 }
 const edgeTypes = { labeled: LabeledEdge };
-function DisconnectButton({ index, anchor, disconnect }: {
-  index: number;
-  anchor?: XYPosition;
-  disconnect: (index: number) => void;
-}) {
-  const ref = useRef<HTMLDivElement>(null);
-  const transform = useStore(s => s.transform);
-  const width = useStore(s => s.width);
-  const height = useStore(s => s.height);
-  useLayoutEffect(() => {
-    const panel = ref.current;
-    const canvas = panel?.closest('.react-flow');
-    if (!panel || !canvas || !width || !height) return;
-    const bounds = canvas.getBoundingClientRect();
-    const path = canvas.querySelector<SVGPathElement>(`.react-flow__edge[data-id="${index}"] .react-flow__edge-path`);
-    const matrix = path?.getScreenCTM();
-    if (!path || !matrix) return;
-    const length = path.getTotalLength();
-    const middle = path.getPointAtLength(length / 2).matrixTransform(matrix);
-    const [tx, ty, zoom] = transform;
-    const x = anchor ? bounds.left + tx + anchor.x * zoom : middle.x;
-    const y = anchor ? bounds.top + ty + anchor.y * zoom : middle.y;
-    const w = panel.offsetWidth, h = panel.offsetHeight;
-    const obstacles = Array.from((canvas.closest('.studio-canvas-area') ?? canvas).querySelectorAll(
-      '.react-flow__node, .flow-edge-label, .react-flow__controls, .react-flow__minimap, .studio-card-restore',
-    ), el => el.getBoundingClientRect());
-    // Sample the selected curve so the button stays beside both horizontal and vertical links.
-    const steps = Math.min(96, Math.ceil(length * zoom / 10));
-    for (let i = 0; i <= steps; i++) {
-      const point = path.getPointAtLength(length * i / (steps || 1)).matrixTransform(matrix);
-      obstacles.push(new DOMRect(point.x, point.y, 1, 1));
-    }
-    const dx = w / 2 + 16, dy = h / 2 + 16;
-    const offsets = [[0, -dy], [0, dy], [dx, 0], [-dx, 0], [dx, -dy], [-dx, -dy], [dx, dy], [-dx, dy]];
-    let best = Infinity;
-    for (const [ox, oy] of offsets) {
-      const left = Math.max(bounds.left + 8, Math.min(x + ox - w / 2, bounds.right - w - 8));
-      const top = Math.max(bounds.top + 8, Math.min(y + oy - h / 2, bounds.bottom - h - 8));
-      const hits = obstacles.filter(r => left < r.right + 6 && left + w > r.left - 6 &&
-        top < r.bottom + 6 && top + h > r.top - 6).length;
-      if (hits >= best) continue;
-      best = hits;
-      panel.style.left = (left - bounds.left) + 'px';
-      panel.style.top = (top - bounds.top) + 'px';
-      if (!hits) break;
-    }
-  }, [index, anchor, transform, width, height]);
-  return (
-    <Panel ref={ref} position="top-left" className="edge-disconnect" style={{ margin: 0 }}>
-      <button type="button" className="danger" onClick={() => disconnect(index)}>断开</button>
-    </Panel>
-  );
-}
 export type CanvasProps = {
   overview?: OverviewView;
   viewKey?: string;
@@ -171,7 +116,7 @@ function View(props: CanvasProps) {
   const readOnly = props.readOnly === true;
   const { memory, remember } = useCanvasMemory(undefined, props.memory, props.layer);
   const overview=props.overview;
-  const [sizes, setSizes] = useState<Record<string, { width: number; height: number }>>({});
+  const { sizes, readChanges } = useCanvasGeometry();
   const [local, setLocal] = useState(memory.positions ?? {});
   const reconnecting = useRef(false);
   function move(positions: Record<string, XYPosition>) {
@@ -205,7 +150,6 @@ function View(props: CanvasProps) {
   useLayoutEffect(() => {
     setBackdrop(props.visible === false ? null : board.current?.closest('.studio-canvas-area') ?? null);
   }, [props.visible]);
-  const dots = { gap: 22, size: 1.2, color: 'var(--canvas-dot)' };
   const flow = useReactFlow();
   const surface = useRef<HTMLDivElement>(null);
   const manual = useRef(!!memory.viewport);
@@ -241,7 +185,7 @@ function View(props: CanvasProps) {
   useEffect(() => {
     if (!initialFit.current || !initialized || props.visible === false) return;
     initialFit.current = false;
-    if (!manual.current && !overview) void flow.fitView({ maxZoom: 1, padding: 0.08 });
+    if (!manual.current && !overview) void flow.fitView(canvasFit);
   }, [initialized, props.visible, flow, overview]);
   // Only user resizing in automatic edit mode should refit an existing diagram.
   const autoResize = useRef(false);
@@ -256,13 +200,16 @@ function View(props: CanvasProps) {
       width = el.clientWidth;
       height = el.clientHeight;
       if (changed && width && height && autoResize.current && !manual.current)
-        void flow.fitView({ maxZoom: 1, padding: 0.08 });
+        void flow.fitView(canvasFit);
     });
     observer.observe(el);
     return () => observer.disconnect();
   }, [flow]);
   const positions = useMemo(() => place(g, types, false), [g, types]);
   const nodeSet = useMemo(() => g.nodes.map((n) => n.id).join('\u0000'), [g]);
+  useEffect(() => {
+    if (selected) setEdge(undefined);
+  }, [selected]);
   const previousCount = useRef(g.nodes.length);
   useEffect(() => {
     const added = g.nodes.length > previousCount.current;
@@ -284,7 +231,7 @@ function View(props: CanvasProps) {
             top + bounds.height * zoom <= el.clientHeight
           ) return;
         }
-        void flow.fitView({maxZoom:1,padding:0.08});
+        void flow.fitView(canvasFit);
       });
     });
     return () => {
@@ -489,8 +436,7 @@ function View(props: CanvasProps) {
             }}
             nodes={scene?.nodes ?? nodes}
             edges={scene ? edges.filter((_,i)=>g.edges[i].kind!=='feedback') : edges}
-            autoPanOnNodeFocus={false}
-            elevateNodesOnSelect={false}
+            {...canvasDefaults}
             nodeTypes={nodeTypes}
             edgeTypes={edgeTypes}
             fitView={!memory.viewport && !scene}
@@ -513,9 +459,6 @@ function View(props: CanvasProps) {
             selectionMode={SelectionMode.Partial}
             multiSelectionKeyCode={readOnly ? null : frame ? null : ['Control', 'Meta']}
             selectionKeyCode={readOnly ? null : frame ? null : 'Shift'}
-            fitViewOptions={{ maxZoom: 1, padding: 0.08 }}
-            minZoom={0.1}
-            maxZoom={2}
             nodesDraggable={!readOnly && !frame}
             nodesConnectable={!readOnly && !!onLink}
             onConnectStart={(_, p) => {
@@ -531,7 +474,6 @@ function View(props: CanvasProps) {
             onReconnect={props.onReconnect && !frame && !readOnly
               ? (edge, connection) => props.onReconnect?.(Number(edge.id), connection)
               : undefined}
-            deleteKeyCode={null}
             onNodeClick={(event, n) => {
               if(scene&&n.type==='overview')return;
               setEdge(undefined);
@@ -558,25 +500,16 @@ function View(props: CanvasProps) {
             onNodesChange={(changes) => {
               const ids = new Set(props.selection);
               let changed = false;
-              const positions: Record<string, XYPosition> = {};
-              const measured: typeof sizes = {};
-              let dragging = false;
+              const { positions, dragging } = readChanges(changes);
               for (const c of changes) {
-                if (c.type === 'dimensions' && c.dimensions) measured[c.id] = c.dimensions;
                 if (c.type === 'select') {
                   if (c.selected) ids.add(c.id);
                   else ids.delete(c.id);
                   changed = true;
                 }
-                if (c.type === 'position' && c.position) {
-                  if (readOnly || frame) continue;
-                  positions[c.id] = c.position;
-                  if (c.dragging) dragging = true;
-                }
               }
-              if (Object.keys(measured).length) setSizes((old) => ({ ...old, ...measured }));
               if (changed && !readOnly && props.onSelection) props.onSelection([...ids]);
-              if (Object.keys(positions).length) {
+              if (!readOnly && !frame && Object.keys(positions).length) {
                 if (dragging) setLocal((old) => ({ ...old, ...positions }));
                 else move(positions);
               }
@@ -589,33 +522,12 @@ function View(props: CanvasProps) {
           >
             {scene && <OverviewLines lines={scene.lines}/>}
             {!readOnly && !frame && chosen && edge !== undefined && props.onDisconnect && (
-              <DisconnectButton index={edge} anchor={edgeAnchor} disconnect={props.onDisconnect} />
+              <DisconnectButton index={edge} anchor={edgeAnchor} disconnect={() => props.onDisconnect?.(edge)} />
             )}
-            <Background id={backgroundId} {...dots} />
+            <Background id={backgroundId} {...canvasDots} />
             {/* Keep the side card gutters on the same viewport without resizing the interactive canvas. */}
-            {backdrop && createPortal(<Background id={backgroundId + '-backdrop'} {...dots} />, backdrop)}
-            <MiniMap
-              ariaLabel="画布缩略图"
-              pannable
-              zoomable
-              style={{ width: 138, height: 90 }}
-              position="bottom-right"
-              nodeColor={(n) => (n.selected ? 'var(--accent)' : 'var(--muted-2)')}
-              nodeBorderRadius={9}
-            />
-            <Controls
-              position="bottom-left"
-              orientation="vertical"
-              onZoomIn={() => {
-                manual.current = true;
-              }}
-              onZoomOut={() => {
-                manual.current = true;
-              }}
-              onFitView={markFit}
-              fitViewOptions={{ maxZoom: 1, padding: 0.08 }}
-              showInteractive={false}
-            />
+            {backdrop && createPortal(<Background id={backgroundId + '-backdrop'} {...canvasDots} />, backdrop)}
+            <CanvasControls onZoom={() => { manual.current = true; }} onFit={markFit} />
           </ReactFlow>
         </div>
       </section>

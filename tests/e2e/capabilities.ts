@@ -284,9 +284,8 @@ try {
   assert.match(reloadedForEdit, /EXTERNAL_CONFLICT_MARKER/);
   assert.doesNotMatch(reloadedForEdit, /DRAFT_CONFLICT_MARKER/);
   await draftSection.getByRole('button', { name: '保存', exact: true }).click();
-  await page.getByText('技能正文已保存。').waitFor();
+  await draftSection.waitFor({ state: 'detached' });
   assert.match(await skillDetail.locator('pre').innerText(), /EXTERNAL_CONFLICT_MARKER/);
-
   // 只允许用户调用的手动技能。
   draft = await openSkillDraft();
   await draft.getByLabel('名称').fill('release-check');
@@ -425,38 +424,39 @@ try {
   await nav('Agent 节点库').click();
   await page.getByRole('heading', { name: 'Agent 节点库', exact: true }).waitFor();
   await button('新建 Agent').click();
-  const editor = page.getByRole('dialog', { name: '新建 Agent', exact: true });
+  const editor = page.getByRole('region', { name: '新建 Agent', exact: true });
   await editor.waitFor();
+  await editor.locator('.studio-card-restore').waitFor();
+  await editor.locator('.react-flow__node[data-id="role"]').click();
   await editor.locator('#agent-editor-id').fill('cap-mcp-role');
   await editor.locator('#agent-editor-name').fill('能力验收角色');
+  await editor.locator('.react-flow__node[data-id="prompt"]').click();
   await editor.locator('#agent-editor-prompt').fill('按需加载技能并调用 MCP 工具完成验收。');
   const capabilitySection = editor.locator(
     'section[aria-labelledby="agent-editor-capabilities"]',
   );
-  await capabilitySection.getByRole('button', { name: '添加技能', exact: true }).click();
-  await capabilitySection.getByRole('button', { name: '添加技能', exact: true }).click();
-  const skillRows = capabilitySection.locator('.agent-row').filter({ hasText: /^技能|技能 / });
-  assert.equal(await skillRows.count(), 2);
-  // 第一行保留自动调用技能 code-review；第二行改绑只允许用户调用的 release-check。
-  assert.equal(
-    await skillRows.nth(0).getByLabel('来源与名称').inputValue(),
-    'project|code-review',
-  );
-  await skillRows.nth(1).getByLabel('来源与名称').selectOption('project|release-check');
-  assert.equal(await skillRows.nth(1).getByLabel('调用方式').inputValue(), 'manual');
+  const choosePart = async (name: string) => {
+    await editor.getByRole('tab', {name:'节点',exact:true}).click();
+    await editor.locator('.studio-node-item').filter({hasText:name}).first().click();
+  };
+  await choosePart('code-review');
+  const skillRows = capabilitySection.locator('.agent-row');
+  assert.equal(await skillRows.getByLabel('来源与名称').inputValue(), 'project|code-review');
+  await choosePart('release-check');
+  assert.equal(await editor.locator('.react-flow__node').filter({hasText:'技能 ·'}).count(), 2);
+  assert.equal(await skillRows.getByLabel('调用方式').inputValue(), 'manual');
   assert.equal(
     await skillRows
-      .nth(1)
       .getByLabel('调用方式')
       .locator('option[value="auto"]')
       .evaluate((option) => (option as HTMLOptionElement).disabled),
     true,
   );
-  assert.match(await skillRows.nth(1).innerText(), /禁止模型调用/);
-  await skillRows.nth(1).getByRole('checkbox', { name: /必需/ }).check();
+  assert.match(await skillRows.innerText(), /禁止模型调用/);
+  await skillRows.getByRole('checkbox', { name: /必需/ }).check();
 
   // 添加 MCP 绑定：显示已选数量、禁止项与工具选择。
-  await capabilitySection.getByRole('button', { name: '添加 MCP 绑定', exact: true }).click();
+  await choosePart('mock');
   const mcpRow = capabilitySection.locator('.agent-row').filter({ hasText: 'MCP 绑定 1' });
   await mcpRow.waitFor();
   // 角色编辑器异步读取工程 MCP 绑定与服务工具目录；等绑定与目录到位后再断言。
@@ -475,6 +475,7 @@ try {
   assert.equal(await mcpRow.getByLabel('加载方式').inputValue(), 'on-demand');
 
   // 预览：首轮工具不含未授权工具的加载器；缺失原因明确列出；手动技能可预览选择。
+  await editor.getByRole('tab', {name:'预览',exact:true}).click();
   await editor.getByText('完整提示词预览', { exact: true }).click();
   await editor.getByRole('button', { name: '生成预览', exact: true }).click();
   const firstToolsSection = editor.locator('section[aria-label="首轮工具"]');
@@ -548,8 +549,9 @@ try {
   await nav('Agent 节点库').click();
   const roleCard = page.locator('.lib-agent-card').filter({ hasText: '能力验收角色' }).first();
   await roleCard.getByRole('button', { name: '编辑', exact: true }).click();
-  const editEditor = page.getByRole('dialog', { name: /编辑 Agent/ });
+  const editEditor = page.getByRole('region', { name: /编辑 Agent/ });
   await editEditor.waitFor();
+  await editEditor.locator('.react-flow__node').filter({hasText:'MCP ·'}).click();
   const editCapabilities = editEditor.locator(
     'section[aria-labelledby="agent-editor-capabilities"]',
   );
@@ -562,6 +564,7 @@ try {
   assert.match(await editMcpRow.innerText(), /已授权：每次询问/);
   assert.match(await editMcpRow.innerText(), /禁止项：write_note（未授权）/);
   assert.doesNotMatch(await editMcpRow.innerText(), /echo（未授权）/);
+  await editEditor.getByRole('tab', {name:'预览',exact:true}).click();
   await editEditor.getByText('完整提示词预览', { exact: true }).click();
   await editEditor.getByRole('button', { name: '生成预览', exact: true }).click();
   const previewFirstTools = editEditor.locator('section[aria-label="首轮工具"]');
@@ -985,7 +988,7 @@ try {
   assert.match(savePanelText, /已绑定角色 0/);
   assert.match(savePanelText, /活动连接 0/);
   await savePanel.getByRole('button', { name: '确认保存修改', exact: true }).click();
-  await page.getByText(/MCP 服务配置已保存/).waitFor();
+  await savePanel.waitFor({ state: 'detached' });
   stored = service.capabilities.mcpConfig('preserve')!;
   assert.deepEqual(
     (stored.transport as unknown as { args?: string[] }).args,
