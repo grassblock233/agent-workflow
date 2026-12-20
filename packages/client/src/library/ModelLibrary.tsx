@@ -227,7 +227,7 @@ export default function ModelLibrary({
                         </div>
                         <code className="lib-code">{provider.value.baseURL}</code>
                         <small>
-                          {provider.id} · v{provider.version} · {count} 个模型
+                          {provider.id} · {count} 个模型
                           {provider.value.vendor ? ' · ' + provider.value.vendor : ''}
                         </small>
                       </div>
@@ -327,7 +327,7 @@ export default function ModelLibrary({
                         </div>
                         <code className="lib-code">{model.value.id}</code>
                         <small>
-                          {provider?.value.name ?? model.value.providerId} · v{model.version} · 窗口{' '}
+                          {provider?.value.name ?? model.value.providerId} · 窗口{' '}
                           {model.value.window} · 最大输出 {model.value.maxOutput}
                           {model.value.maxInput != null ? ' · 最大输入 ' + model.value.maxInput : ''}
                           {model.value.outputCapability != null

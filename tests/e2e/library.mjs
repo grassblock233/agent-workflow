@@ -82,6 +82,8 @@ try {
   await nav('模型库').click();
   await page.getByRole('heading', { name: '模型库' }).waitFor();
   const provider = page.locator('.lib-row').filter({ hasText: 'DeepSeek' }).first();
+  await provider.waitFor();
+  assert.doesNotMatch(await page.locator('.lib-page').innerText(), /· v\d+\b/);
   await provider.getByRole('button', { name: '测试连接', exact: true }).click();
   const testDialog = page.getByRole('dialog', { name: '测试连接' });
   await testDialog.waitFor();
