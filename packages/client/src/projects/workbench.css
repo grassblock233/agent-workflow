@@ -138,6 +138,70 @@
   background: var(--surface);
   font-size: 12.5px;
 }
+.run-breadcrumb,
+.run-breadcrumb > span,
+.run-frame-select {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  gap: 4px;
+  color: var(--muted);
+}
+.run-breadcrumb {
+  flex-wrap: wrap;
+}
+.run-breadcrumb button,
+.run-breadcrumb [aria-current] {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  max-width: 18em;
+  padding: 5px 8px;
+  border-radius: 7px;
+  font: inherit;
+}
+.run-breadcrumb button {
+  border: 0;
+  color: inherit;
+  background: transparent;
+  cursor: pointer;
+}
+.run-breadcrumb button:hover,
+.run-breadcrumb [aria-current] {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+.run-breadcrumb [aria-current] {
+  font-weight: 600;
+}
+.run-frame-select {
+  position: relative;
+  gap: 8px;
+  white-space: nowrap;
+}
+.run-frame-select select {
+  appearance: none;
+  min-width: 0;
+  padding: 5px 28px 5px 10px;
+  border: 1px solid var(--line-strong);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+  cursor: pointer;
+}
+.run-frame-select select:hover,
+.run-frame-select select:focus-visible {
+  border-color: var(--accent);
+}
+.run-frame-select .bi {
+  position: absolute;
+  right: 9px;
+  pointer-events: none;
+}
+.run-canvas-superseded {
+  color: var(--amber);
+}
 .canvas-bar-hint {
   color: var(--muted);
 }

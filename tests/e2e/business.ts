@@ -285,7 +285,11 @@ try {
   await button('查看上次执行子图').click();
   await p.locator('.studio-canvas-run').waitFor();
   await p.getByText(/只读快照 · 运行/).waitFor();
-  await p.locator('.canvas-bar-hint').filter({ hasText: '上次执行子图（只读）' }).waitFor();
+  await p.locator('.success-toast').filter({ hasText: '正在查看上次执行子图（只读）' }).waitFor();
+  const bar = p.locator('.studio-canvas-run .canvas-bar');
+  await bar.locator('[aria-current="page"]').waitFor();
+  assert.doesNotMatch(await bar.innerText(), /节点\s*\d+|边\s*\d+|上次执行子图/);
+  assert.equal(await p.locator('.studio-notice').filter({ hasText: '上次执行子图' }).count(), 0);
   const frameNodes = p.locator('.studio-canvas-run .react-flow__node');
   for (const label of ['编排器', '汇总 Agent', '审查 Agent', '判断 Agent', '原编排器总结']) {
     await frameNodes.filter({ hasText: label }).first().waitFor();
@@ -293,6 +297,13 @@ try {
   const frameOptions = await p.getByLabel('选择子图帧').locator('option').allInnerTexts();
   assert.ok(frameOptions.length >= 2, '应出现根图与执行子帧');
   assert.ok(frameOptions.some((value) => /子图 \d+ · 已完成/.test(value)));
+  const selector = p.getByLabel('选择子图帧');
+  const childId = await selector.inputValue();
+  await bar.locator('.run-breadcrumb button').first().click();
+  await bar.locator('.run-breadcrumb button').waitFor({ state: 'detached' });
+  assert.notEqual(await selector.inputValue(), childId);
+  await selector.selectOption(childId);
+  await frameNodes.filter({ hasText: '编排器' }).first().waitFor();
   // 返回后恢复当前草稿；快照中不显示 Git 与终端页签。
   assert.deepEqual(await p.locator('.studio-card-tabs').getByRole('tab').allInnerTexts(), [
     '节点',

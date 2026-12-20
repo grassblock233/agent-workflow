@@ -1,6 +1,7 @@
 import type { PublicFrame } from '@weave/contracts';
 import type { NodeCatalog } from '../api/index';
 import { status } from '../api/index';
+import Icon from '../primitives/Icon';
 import { frameTrail, shortRunId } from '../run/runLogic';
 
 export type CanvasFrameEntry = { id: string; frame: PublicFrame };
@@ -33,26 +34,19 @@ export default function CanvasBar({
       <nav className="run-breadcrumb" aria-label="运行子图路径">
         {trail.map((step, index) => (
           <span key={step.frameId + ':' + index}>
-            {index > 0 && (
-              <span className="run-breadcrumb-sep" aria-hidden="true">
-                ›
-              </span>
+            {index > 0 && <Icon name="chevron-right" size={11} />}
+            {step.frameId === frameId ? (
+              <span aria-current="page" title={step.title}>{step.title}</span>
+            ) : (
+              <button type="button" title={step.title} onClick={() => onFrame(step.frameId)}>
+                {step.title}
+              </button>
             )}
-            <button
-              type="button"
-              className={step.frameId === frameId ? 'is-current' : undefined}
-              aria-current={step.frameId === frameId ? 'page' : undefined}
-              onClick={() => {
-                if (step.frameId !== frameId) onFrame(step.frameId);
-              }}
-            >
-              {step.title}
-            </button>
           </span>
         ))}
       </nav>
       <label className="run-frame-select">
-        <span>帧</span>
+        <span>执行帧</span>
         <select
           aria-label="选择子图帧"
           value={frameId}
@@ -65,13 +59,8 @@ export default function CanvasBar({
             </option>
           ))}
         </select>
+        <Icon name="chevron-down" size={12} />
       </label>
-      {current && (
-        <small className="run-canvas-count">
-          {status(current.frame.status)} · 节点 {current.frame.graph.nodes.length} · 边{' '}
-          {current.frame.graph.edges.length}
-        </small>
-      )}
       {current?.frame.status === 'superseded' && (
         <small className="run-canvas-superseded">此帧已被替换，仅供查阅。</small>
       )}
