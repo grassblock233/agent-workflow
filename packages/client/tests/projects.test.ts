@@ -267,7 +267,7 @@ test('新工程 API 使用约定路径，并保留错误码与幂等键', async 
     hit = await call(() => projects.validate('p1', graph()));
     assert.equal(hit.url, '/api/v1/projects/p1/validate');
     assert.equal(hit.init?.method, 'POST');
-    hit = await call(() => projects.startRun('p1', { workflowId: 'w1', inputs: { task: '演示' } }));
+    hit = await call(() => projects.startRun('p1', { workflowId: 'w1', title: '检查' }));
     assert.equal(hit.url, '/api/v1/projects/p1/runs');
     assert.equal(hit.init?.method, 'POST');
     hit = await call(() => projects.run('p1', 'r1'));
@@ -309,7 +309,7 @@ test('新工程 API 使用约定路径，并保留错误码与幂等键', async 
       attempts++;
       throw Error('connection lost');
     };
-    await assert.rejects(projects.startRun('p1', { workflowId: 'w1', inputs: {} }), /核对运行历史/);
+    await assert.rejects(projects.startRun('p1', { workflowId: 'w1' }), /核对运行历史/);
     assert.equal(attempts, 1);
   } finally {
     globalThis.fetch = originalFetch;

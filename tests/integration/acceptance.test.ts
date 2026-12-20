@@ -77,30 +77,30 @@ function snapshotTemplates() {
     .map(([name, path]) => [name, readFileSync(path, 'utf8')] as const)
     .sort(([a], [b]) => a.localeCompare(b));
 }
-function textGraph(template = '你好，{{name}}'): Graph {
+function textGraph(name = '世界',template = '你好，{{name}}'): Graph {
   return {
     nodes: [
-      { id: 'start', type: 'start', config: { outputs: { name: 'String' } } },
+      { id: 'start', type: 'start', config: { outputs: [{id:'name',label:'姓名',default:name}] } },
       { id: 'greet', type: 'template', config: { template } },
-      { id: 'end', type: 'end', config: { inputs: { text: 'String' } } },
+      { id: 'end', type: 'end', config: { inputs: [{id:'text',label:'正文'}] } },
     ],
     edges: [
-      { kind: 'data', from: ['start', 'name'], to: ['greet', 'name'] },
-      { kind: 'data', from: ['greet', 'text'], to: ['end', 'text'] },
+      { id: 'e88', kind: 'data', from: ['start', 'name'], to: ['greet', 'name'] },
+      { id: 'e89', kind: 'data', from: ['greet', 'text'], to: ['end', 'text'] },
     ],
   };
 }
 function simpleModuleGraph(): Graph {
   return {
     nodes: [
-      { id: 'start', type: 'start', config: { outputs: { value: 'String' } } },
-      { id: 'end', type: 'end', config: { inputs: { value: 'String' } } },
+      { id: 'start', type: 'start', config: { outputs: [{id:'value',label:'值'}] } },
+      { id: 'end', type: 'end', config: { inputs: [{id:'value',label:'值'}] } },
     ],
-    edges: [{ kind: 'data', from: ['start', 'value'], to: ['end', 'value'] }],
+    edges: [{ id: 'e99', kind: 'data', from: ['start', 'value'], to: ['end', 'value'] }],
   };
 }
-async function runText(service: Service, projectId: string, workflowId: string, name: string) {
-  const started = await service.startProject(projectId, { workflowId, inputs: { name } });
+async function runText(service: Service, projectId: string, workflowId: string) {
+  const started = await service.startProject(projectId, { workflowId });
   await service.idle();
   return service.snapshot(started.runId);
 }
@@ -138,18 +138,18 @@ test('两个模板工程保存专属资源并重开：角色、工作流、模�
   }
   const firstA = service.projects.createWorkflow(blank.id, {
     id: 'flow-a',
-    value: { name: 'A 流程', graph: textGraph() },
+    value: { name: 'A 流程', graph: textGraph('甲') },
   });
   const firstB = service.projects.createWorkflow(required.id, {
     id: 'flow-b',
-    value: { name: 'B 流程', graph: textGraph() },
+    value: { name: 'B 流程', graph: textGraph('乙') },
   });
   assert.equal(firstA.id, 'flow-a');
   assert.equal(firstB.id, 'flow-b');
   emptyRepository(blank.path);
   emptyRepository(required.path);
-  const viewA = await runText(service, blank.id, 'flow-a', '甲');
-  const viewB = await runText(service, required.id, 'flow-b', '乙');
+  const viewA = await runText(service, blank.id, 'flow-a');
+  const viewB = await runText(service, required.id, 'flow-b');
   assert.equal(viewA.status, 'completed', viewA.reason);
   assert.equal(viewA.output!.text, '你好，甲');
   assert.equal(viewB.status, 'completed', viewB.reason);
@@ -231,9 +231,9 @@ test('无模型环境纯文本流程运行、迁移目录后重开再次运行�
   });
   writeFileSync(join(project.path, 'keep.txt'), '保留');
   assert.equal(existsSync(join(project.path, '.git')), false);
-  await assert.rejects(runText(service, project.id, 'greet', '世界'), /GIT_NOT_INITIALIZED/);
+  await assert.rejects(runText(service, project.id, 'greet'), /GIT_NOT_INITIALIZED/);
   emptyRepository(project.path);
-  const first = await runText(service, project.id, 'greet', '世界');
+  const first = await runText(service, project.id, 'greet');
   assert.equal(first.status, 'completed', first.reason);
   assert.equal(first.output!.text, '你好，世界');
   assert.deepEqual(
@@ -277,9 +277,10 @@ test('无模型环境纯文本流程运行、迁移目录后重开再次运行�
   assert.equal(next.projects.info(project.id).path, realpathSync(moved));
   assert.equal(next.library.current('workspaces', project.id).value.path, realpathSync(moved));
   assert.equal(next.snapshot(first.id).output!.text, '你好，世界');
-  await assert.rejects(runText(next, project.id, 'greet', '迁移后'), /GIT_NOT_INITIALIZED/);
+  await assert.rejects(runText(next, project.id, 'greet'), /GIT_NOT_INITIALIZED/);
+  next.projects.updateWorkflow(project.id,'greet',{expectedVersion:1,value:{name:'问候',graph:textGraph('迁移后')}});
   emptyRepository(moved);
-  const second = await runText(next, project.id, 'greet', '迁移后');
+  const second = await runText(next, project.id, 'greet');
   assert.equal(second.status, 'completed', second.reason);
   assert.equal(second.output!.text, '你好，迁移后');
   assert.deepEqual(
@@ -327,17 +328,17 @@ test('项目级 question 等待后重启 Service，待办仍在，回答只消�
   });
   const graph: Graph = {
     nodes: [
-      { id: 'start', type: 'start', config: { outputs: {} } },
+      { id: 'start', type: 'start', config: { outputs: [] } },
       {
         id: 'ask',
         type: 'question',
         config: { question: '继续吗？', type: 'text', title: '请确认' },
       },
-      { id: 'end', type: 'end', config: { inputs: { answer: 'String' } } },
+      { id: 'end', type: 'end', config: { inputs: [{id:'answer',label:'回答'}] } },
     ],
     edges: [
-      { kind: 'control', from: 'start', to: 'ask' },
-      { kind: 'data', from: ['ask', 'answer'], to: ['end', 'answer'] },
+      { id: 'e339', kind: 'control', from: 'start', to: 'ask' },
+      { id: 'e340', kind: 'data', from: ['ask', 'answer'], to: ['end', 'answer'] },
     ],
   };
   service.projects.createWorkflow(project.id, {
@@ -345,7 +346,7 @@ test('项目级 question 等待后重启 Service，待办仍在，回答只消�
     value: { name: '等待流程', graph },
   });
   emptyRepository(project.path);
-  const started = await service.startProject(project.id, { workflowId: 'ask-flow', inputs: {} });
+  const started = await service.startProject(project.id, { workflowId: 'ask-flow' });
   await service.idle();
   const waiting = service.snapshot(started.runId);
   assert.equal(waiting.status, 'waiting', waiting.reason);

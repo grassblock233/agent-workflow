@@ -38,7 +38,7 @@ const service = new Service({ templates: resolve('templates') });
 await service.close();
 ```
 
-[群聊模板](../../templates/workflows/group-chat/workflow.json)以讨论目标和可选材料为输入，交付公开记录与结论。[动态执行模板](../../templates/workflows/agent-execution/workflow.json)接收任务与可选上下文，由编排 Agent 组建成员并交付任务文档、总结和可执行子图，经确认后执行。[需求模板](../../templates/workflows/requirement-analysis/workflow.json)以非空 `brief` 为输入，交付获准的 `requirement` 和 `design`。[执行模板](../../templates/workflows/task-execution/workflow.json)接收当前工作区的固定设计引用，依次核对 Git 基线、编排任务、执行并审查。`base` 和 `plan` 由前置模块生成。
+[群聊模板](../../templates/workflows/group-chat/text.json)交付讨论正文。[动态执行模板](../../templates/workflows/agent-execution/text.json)由编排器组织团队，按批准版本执行。
 
 ## 模块目录
 
@@ -127,6 +127,6 @@ await service.close();
 node --import tsx --test tests/integration/{public-speech,group-chat,requirements,documents,planner,git,execution}.test.ts
 ```
 
-[群聊测试](../../tests/integration/group-chat.test.ts)覆盖预置议题、两种发言规则、轮次上限裁决、关闭裁决和重启恢复。[需求恢复](../../tests/integration/requirements.test.ts)覆盖点名、正文和修订中断。[编排测试](../../tests/integration/planner.test.ts)检查任务依赖与发布。[执行测试](../../tests/integration/execution.test.ts)覆盖独立启动、旧审批、手改任务文件、过期证据、审查一致性、冻结恢复和成果复用。
+[需求测试](../../tests/integration/text-discussion.test.ts)覆盖原文交接和裁决恢复。[团队测试](../../tests/integration/team.test.ts)覆盖计划修订、并发调度和换代。[真实交付](../../tests/integration/two-rounds.test.ts)覆盖工作树移交、审查与快进。
 
 [两轮交付测试](../../tests/integration/two-rounds.test.ts)使用实际 Git 和前台 Node 测试。命令、证据与权限见[独立审查](../../docs/backend/modules.md#13-汇总和独立审查)。

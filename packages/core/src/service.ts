@@ -69,8 +69,6 @@ import { common, git as runGit } from '@weave/workflow-modules/task-execution';
 import { isDeepStrictEqual } from 'node:util';
 import {
   prepareStartJob,
-  resolveStartInputs,
-  prepareProjectStart,
   type StartInput as Start,
 } from './runs/start';
 import { testProvider as runProviderTest } from './providers';
@@ -521,7 +519,6 @@ export class Service {
     };
     delete copy.capabilities;
     delete copy.teams;
-    delete copy.startInputs;
     delete copy.repository;
     return copy;
   }
@@ -591,7 +588,6 @@ export class Service {
     delete run.archiveError;
     delete run.capabilities;
     delete run.teams;
-    delete run.startInputs;
     Object.assign(run, cleaned);
     this.persist(run, 'run.archived');
   }
@@ -860,9 +856,6 @@ export class Service {
       }
     }
     return false;
-  }
-  private permissiveRecords() {
-    return Object.fromEntries(Object.keys(this.ext.records ?? {}).map((key) => [key, () => true] as const));
   }
   async augmentProjectInfo(info: ProjectInfo) {
     const missing: MissingDependency[] = [...info.missing];
@@ -1355,6 +1348,7 @@ export class Service {
     if (this.stopping) throw Error('SERVICE_STOPPED');
     const input = structuredClone(request);
     if ('version' in input) throw Error('INVALID_VERSION');
+    if ('inputs' in input) throw Error('INVALID_RUN_INPUTS');
     if ('handoff' in input) throw Error('INVALID_HANDOFF');
     const { workspaceId, workflowId } = input;
     type Started = Summary & { runId: string };
@@ -1401,25 +1395,12 @@ export class Service {
           throw new Conflict('RUN_BINDING_CHANGED');
         const source = item(current.catalog, 'workflows', workflowId).value.graph;
         const compiled = compileWorkflow(current.catalog, source);
-        if (compiled && 'inputs' in input) throw Error('INVALID_RUN_INPUTS');
-        const prepared = compiled
-          ? { ...compiled, resolved: {} }
-          : project
-            ? prepareProjectStart(workspace.value, input, current.catalog, {
-                describe: (catalog) => handlers(catalog, this.ext),
-                records: this.permissiveRecords(),
-              })
-            : undefined;
-        const { job, graph } = prepareStartJob(input, current.catalog, prepared, format);
+        const { job, graph } = prepareStartJob(input, current.catalog, compiled?.graph ?? source, format);
         job.repository = repository;
         this.validateSkillSelections(job, graph);
         const session = this.build(job);
         session.rt.current();
-        const inputs = resolveStartInputs(input, prepared, graph, job, {
-          design: (id, ref) => this.documents.design(id, ref),
-          readDocument: (id, ref) => this.documents.read(id, ref),
-        });
-        job.run = session.engine.create(graph, inputs);
+        job.run = session.engine.create(graph, compiled?.input ?? {});
         this.persist(job, 'run.created');
         this.db.afterCommit(() => {
           if (lease) {

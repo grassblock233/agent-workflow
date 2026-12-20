@@ -68,6 +68,8 @@ const run = await engine.start(
 );
 ```
 
+公开定义先由 `prepareTextGraph` 生成执行图和入口默认值。下例所用的引擎输入仅供内部调度，服务启动接口不接收该参数。
+
 运行完成后，`run.root.output` 中的 `task` 为“检查标题”。`start` 合并了创建与推进。若需先登记运行，再由宿主决定启动时机，可分开调用 `create` 和 `pump`。`memoryStore()` 只在当前进程保存快照，`load` 返回副本。跨重启恢复需要持久存储，参见 [DAO](../dao/README.md)。
 
 ```mermaid

@@ -21,11 +21,11 @@ test('角色编辑器工具分组完整覆盖服务端默认授权工具', async
 
 const graph: Graph = {
   nodes: [
-    { id: 'in', type: 'start', config: { outputs: { task: 'String' } } },
+    { id: 'in', type: 'start', config: { outputs: [{ id: 'task', label: '任务', default: '去掉标题首尾空格' }] } },
     {
       id: 'agent',
       type: 'agent',
-      config: {
+      config: { mode:'normal',inputs:[{id:'task',label:'任务'}],
         definition: {
           name: 'editor',
           systemPrompt: '编辑标题',
@@ -33,11 +33,11 @@ const graph: Graph = {
         },
       },
     },
-    { id: 'out', type: 'end', config: { inputs: { text: 'String' } } },
+    { id: 'out', type: 'end', config: { inputs: [{id:'text',label:'正文'}] } },
   ],
   edges: [
-    { kind: 'data', from: ['in', 'task'], to: ['agent', 'task'] },
-    { kind: 'data', from: ['agent', 'text'], to: ['out', 'text'] },
+    { id: 'e39', kind: 'data', from: ['in', 'task'], to: ['agent', 'task'] },
+    { id: 'e40', kind: 'data', from: ['agent', 'text'], to: ['out', 'text'] },
   ],
 };
 function setup(t: TestContext) {
@@ -77,7 +77,6 @@ function setup(t: TestContext) {
   const input = {
     workflowId: flow.id,
     workspaceId: w.id,
-    inputs: { task: '去掉标题首尾空格' },
   };
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   return { s, input, create, requests, dir, path: join(dir, path) };
@@ -234,27 +233,26 @@ test('四次运行全等待后第五次运行仍可推进', async (t) => {
   t.after(() => s.close());
   const graph: Graph = {
       nodes: [
-        { id: 'in', type: 'start', config: { outputs: {} } },
+        { id: 'in', type: 'start', config: { outputs: [] } },
         {
           id: 'q',
-          type: 'tool',
-          config: { name: 'ask_user', arguments: { questions: [{ question: '空标题？', type: 'text' }] } },
+          type:'question',config:{question:'空标题？',type:'text'},
         },
-        { id: 'out', type: 'end', config: { inputs: { text: 'String' } } },
+        { id: 'out', type: 'end', config: { inputs: [{id:'text',label:'正文'}] } },
       ],
       edges: [
-        { kind: 'control', from: 'in', to: 'q' },
-        { kind: 'data', from: ['q', 'text'], to: ['out', 'text'] },
+        { id: 'e245', kind: 'control', from: 'in', to: 'q' },
+        { id: 'e246', kind: 'data', from: ['q', 'answer'], to: ['out', 'text'] },
       ],
     };
   // 同一工作流只允许一个活动根运行，因此用五个独立工作流验证调度上限后的推进。
   const flows = Array.from({ length: 5 }, (_, index) =>
     s.library.publish('workflows', { name: '等回答' + index, graph }),
   );
-  const ids = await Promise.all(flows.map(async (flow) => (await s.start({ ...input, workflowId: flow.id, inputs: {} })).id));
+  const ids = await Promise.all(flows.map(async (flow) => (await s.start({ ...input, workflowId: flow.id })).id));
   assert.equal(new Set(ids).size, 5);
   // 同一工作流已有活动根运行时不再创建第二个。
-  assert.equal((await s.start({ ...input, workflowId: flows[0].id, inputs: {} })).id, ids[0]);
+  assert.equal((await s.start({ ...input, workflowId: flows[0].id })).id, ids[0]);
   await s.idle();
   assert.deepEqual(
     ids.map((id) => s.snapshot(id).status),
@@ -272,7 +270,7 @@ test('角色按当前定义解析，旧运行保留启动内容，旧版本节�
   const d = { name: '甲', systemPrompt: '原系统指令', tools: ['read_file', 'ask_user', 'write_file'] };
   const role = s.library.publish('agent-templates', d);
   const g = structuredClone(graph);
-  const c = (g.nodes[1].config = { template: role.id } as Record<string, unknown>);
+  const c = (g.nodes[1].config = { template: role.id,mode:'normal', inputs:[{id:'task',label:'任务'}] } as Record<string, unknown>);
   const saved = s.library.publish('workflows', { graph: g, name: '当前定义' });
   assert.deepEqual(s.validate(g), { valid: true });
   const id = (await s.start({ ...input, workflowId: saved.id })).id;
@@ -291,13 +289,13 @@ test('角色按当前定义解析，旧运行保留启动内容，旧版本节�
   assert.equal(requests.length, 2);
   // 节点固定旧版本或使用内部阶段仍被拒绝。
   c.version = 1;
-  assert.throws(() => s.validate(g), /INVALID_VERSION/);
+  assert.throws(() => s.validate(g), /INVALID_FIELD version/);
   delete c.version;
   c.execution = true;
-  assert.throws(() => s.validate(g), /INTERNAL_STAGE/);
+  assert.throws(() => s.validate(g), /INVALID_FIELD execution/);
   delete c.execution;
   c.parallel = -1;
-  assert.throws(() => s.validate(g), /INVALID_AGENT/);
+  assert.throws(() => s.validate(g), /INVALID_FIELD parallel/);
   assert.throws(() =>
     s.library.publish('workflows', { name: '布局', graph, layout: { a: { x: Infinity, y: 0 } } }),
   );
@@ -306,7 +304,7 @@ test('重连后的图仍由服务端按端口类型校验', async (t) => {
   const { s } = setup(t);
   t.after(() => s.close());
   const changed = structuredClone(graph);
-  changed.edges[1] = { kind: 'data', from: ['agent', 'data'], to: ['out', 'text'] };
+  changed.edges[1] = { id: 'e308', kind: 'data', from: ['agent', 'data'], to: ['out', 'text'] };
   assert.throws(() => s.validate(changed), /INVALID_PORT/);
   assert.deepEqual(s.validate(graph), { valid: true });
 });
@@ -475,7 +473,7 @@ test('旧默认模型以新版本提升额度，历史与显式能力限制保�
   );
   const workspace = service.library.publish('workspaces', { name: '工作区', path: dir, grants: defaultGrants });
   const flow = service.library.publish('workflows', { name: '验证模型额度', graph });
-  const run = await service.start({ workflowId: flow.id, workspaceId: workspace.id, inputs: { task: '完成' } });
+  const run = await service.start({ workflowId: flow.id, workspaceId: workspace.id });
   await service.idle();
   assert.equal(transport.requests[0].maxOutput, 65_536);
   assert.equal(service.snapshot(run.id).usage.output, 10);

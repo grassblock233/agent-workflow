@@ -6,17 +6,17 @@ import { answer } from '../fixtures/model';
 
 const graph: Graph = {
   nodes: [
-    { id: 'in', type: 'start', config: { outputs: { task: 'String' } } },
+    { id: 'in', type: 'start', config: { outputs: [{ id: 'task', label: '任务', default: '去掉标题首尾空格' }] } },
     {
       id: 'a',
       type: 'agent',
-      config: { definition: { name: '冻结验证', systemPrompt: '测试', tools: [] } },
+      config: { mode:'normal',inputs:[{id:'task',label:'任务'}], definition: { name: '冻结验证', systemPrompt: '测试', tools: [] } },
     },
-    { id: 'out', type: 'end', config: { inputs: { text: 'String' } } },
+    { id: 'out', type: 'end', config: { inputs: [{id:'text',label:'正文'}] } },
   ],
   edges: [
-    { kind: 'data', from: ['in', 'task'], to: ['a', 'task'] },
-    { kind: 'data', from: ['a', 'text'], to: ['out', 'text'] },
+    { id: 'e18', kind: 'data', from: ['in', 'task'], to: ['a', 'task'] },
+    { id: 'e19', kind: 'data', from: ['a', 'text'], to: ['out', 'text'] },
   ],
 };
 
@@ -34,7 +34,7 @@ test('冻结新外部写请求后，已开始运行仍可提交内部检查点�
   ]);
   t.after(() => s.close().catch(() => undefined));
   const flow = s.library.publish('workflows', { name: '冻结验证', graph });
-  const run = await s.start({ workspaceId, workflowId: flow.id, inputs: { task: '冻结中继续' } });
+  const run = await s.start({ workspaceId, workflowId: flow.id });
   await started;
   assert.equal(s.snapshot(run.runId).status, 'running');
 

@@ -105,7 +105,7 @@ Idempotency-Key: start-17
 X-Weave-CSRF: <session-csrf>
 Content-Type: application/json
 
-{"workflowId":"custom-notes","workspaceId":"ws-1","inputs":{"task":"核对标题规则"}}
+{"workflowId":"custom-notes","workspaceId":"ws-1","title":"核对标题规则"}
 ```
 
 使用返回的 `runId` 读取快照。假设待办 `i-42` 的 `revision` 为 3，问题 `q-1` 提供 `reject-empty` 选项。正式提交时使用新的命令键。

@@ -21,17 +21,16 @@ const TEMPLATES = fileURLToPath(new URL('../../templates', import.meta.url));
 
 const waitGraph: Graph = {
   nodes: [
-    { id: 'in', type: 'start', config: { outputs: {} } },
+    { id: 'in', type: 'start', config: { outputs: [] } },
     {
       id: 'q',
-      type: 'tool',
-      config: { name: 'ask_user', arguments: { questions: [{ question: '继续？', type: 'text' }] } },
+      type:'question',config:{question:'继续？',type:'text'},
     },
-    { id: 'out', type: 'end', config: { inputs: { text: 'String' } } },
+    { id: 'out', type: 'end', config: { inputs: [{id:'text',label:'正文'}] } },
   ],
   edges: [
-    { kind: 'control', from: 'in', to: 'q' },
-    { kind: 'data', from: ['q', 'text'], to: ['out', 'text'] },
+    { id: 'e33', kind: 'control', from: 'in', to: 'q' },
+    { id: 'e34', kind: 'data', from: ['q', 'answer'], to: ['out', 'text'] },
   ],
 };
 
@@ -138,7 +137,6 @@ async function startWaitRun(
   assert.equal(created.status, 200, JSON.stringify(created.body));
   const started = await server.json<{ runId: string }>('POST', `projects/${projectId}/runs`, {
     workflowId: id,
-    inputs: {},
   });
   assert.equal(started.status, 200, JSON.stringify(started.body));
   return started.body.runId;

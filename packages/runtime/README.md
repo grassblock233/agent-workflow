@@ -74,7 +74,7 @@ Core 作为宿主从 `@weave/runtime/host` 读取运行内部状态与投影函�
 <details>
 <summary>验证方式</summary>
 
-[Agent 任务测试](tests/agent-helpers.test.ts)、[基础节点测试](tests/base-nodes.test.ts)与[记忆测试](tests/memory.test.ts)是脱离 Core 的执行单元测试；运行、恢复、审批与记忆池的跨包场景见[本地服务集成](../../tests/integration/service.test.ts)与[记忆池集成](../../tests/integration/memory-pools.test.ts)。可从仓库根目录执行 `node --import tsx --test packages/runtime/tests/*.test.ts`。
+[Agent 任务测试](tests/agent-helpers.test.ts)与[记忆测试](tests/memory.test.ts)是脱离 Core 的执行单元测试；运行、恢复、审批与记忆池的跨包场景见[本地服务集成](../../tests/integration/service.test.ts)与[记忆池集成](../../tests/integration/memory-pools.test.ts)。可从仓库根目录执行 `node --import tsx --test packages/runtime/tests/*.test.ts`。
 
 </details>
 

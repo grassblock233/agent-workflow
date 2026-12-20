@@ -35,4 +35,4 @@ Status: implemented
 
 ## Testing
 
-[报告单元测试](../../../../packages/workflow-modules/tests/reports.test.ts)覆盖目录枚举不能单独证明、行为命令匹配、失败命令不能支持通过、漏项/重复/跨调用引用、候选 SHA 绑定、待确认项、手动确认和静态源码证据；[编排测试](../../../../tests/integration/planner.test.ts)覆盖结构化验证方式的缺项、重复和未知条件；[执行测试](../../../../tests/integration/execution.test.ts)覆盖待确认检查触发返工且不交付。
+[报告单元测试](../../../../packages/workflow-modules/tests/reports.test.ts)覆盖目录枚举不能单独证明、行为命令匹配、失败命令不能支持通过、漏项/重复/跨调用引用、候选 SHA 绑定、待确认项、手动确认和静态源码证据；编排测试（历史用例见 `a092159`）覆盖结构化验证方式的缺项、重复和未知条件；[执行测试](../../../../tests/integration/execution.test.ts)覆盖待确认检查触发返工且不交付。

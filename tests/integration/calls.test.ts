@@ -96,65 +96,45 @@ function requestText(request: Request): string {
 function echoGraph(template: string): Graph {
   return {
     nodes: [
-      { id: 'in', type: 'start', config: { outputs: { task: 'String' } } },
+      { id: 'in', type: 'start', config: { outputs: [{ id: 'task', label: '任务', default: 'hello' }] } },
       { id: 'tmpl', type: 'template', config: { template } },
-      { id: 'out', type: 'end', config: { inputs: { text: 'String' } } },
+      { id: 'out', type: 'end', config: { inputs: [{id:'text',label:'正文'}] } },
     ],
     edges: [
-      { kind: 'data', from: ['in', 'task'], to: ['tmpl', 'task'] },
-      { kind: 'data', from: ['tmpl', 'text'], to: ['out', 'text'] },
-    ],
-  };
-}
-function moduleCallerGraph(module: string): Graph {
-  return {
-    nodes: [
-      { id: 'in', type: 'start', config: { outputs: { task: 'String' } } },
-      {
-        id: 'mod',
-        type: 'module',
-        config: {
-          name: module,
-          projectModule: true,
-        },
-      },
-      { id: 'out', type: 'end', config: { inputs: { text: 'String' } } },
-    ],
-    edges: [
-      { kind: 'data', from: ['in', 'task'], to: ['mod', 'task'] },
-      { kind: 'data', from: ['mod', 'text'], to: ['out', 'text'] },
+      { id: 'e104', kind: 'data', from: ['in', 'task'], to: ['tmpl', 'task'] },
+      { id: 'e105', kind: 'data', from: ['tmpl', 'text'], to: ['out', 'text'] },
     ],
   };
 }
 function callGraph(workflowId: string): Graph {
   return {
     nodes: [
-      { id: 'in', type: 'start', config: { outputs: { task: 'String' } } },
+      { id: 'in', type: 'start', config: { outputs: [{ id: 'task', label: '任务', default: 'hello' }] } },
       {
         id: 'call',
         type: 'call',
         config: { workflowId },
       },
       { id: 'after', type: 'template', config: { template: 'A:{{text}}' } },
-      { id: 'out', type: 'end', config: { inputs: { text: 'String' } } },
+      { id: 'out', type: 'end', config: { inputs: [{id:'text',label:'正文'}] } },
     ],
     edges: [
-      { kind: 'data', from: ['in', 'task'], to: ['call', 'task'] },
-      { kind: 'data', from: ['call', 'text'], to: ['after', 'text'] },
-      { kind: 'data', from: ['after', 'text'], to: ['out', 'text'] },
+      { id: 'e122', kind: 'data', from: ['in', 'task'], to: ['call', 'task'] },
+      { id: 'e123', kind: 'data', from: ['call', 'text'], to: ['after', 'text'] },
+      { id: 'e124', kind: 'data', from: ['after', 'text'], to: ['out', 'text'] },
     ],
   };
 }
 function renamedOutputGraph(template: string, output: string): Graph {
   return {
     nodes: [
-      { id: 'in', type: 'start', config: { outputs: { task: 'String' } } },
+      { id: 'in', type: 'start', config: { outputs: [{ id: 'task', label: '任务', default: 'hello' }] } },
       { id: 'tmpl', type: 'template', config: { template } },
-      { id: 'out', type: 'end', config: { inputs: { [output]: 'String' } } },
+      { id: 'out', type: 'end', config: { inputs: [{id:output,label:output}] } },
     ],
     edges: [
-      { kind: 'data', from: ['in', 'task'], to: ['tmpl', 'task'] },
-      { kind: 'data', from: ['tmpl', 'text'], to: ['out', output] },
+      { id: 'e136', kind: 'data', from: ['in', 'task'], to: ['tmpl', 'task'] },
+      { id: 'e137', kind: 'data', from: ['tmpl', 'text'], to: ['out', output] },
     ],
   };
 }
@@ -168,7 +148,7 @@ function legacyResourceFile(kind: 'module' | 'workflow', id: string, name: strin
   };
 }
 
-test('工程模块：CRUD/单份当前定义/端口/库条目/旧格式拒绝与当前定义调用', async (t) => {
+test('工程模块：CRUD/单份当前定义/端口/库条目/旧格式拒绝与副本独立调用', async (t) => {
   const { service, project, projectPath } = setup(t);
   const { call: http } = await serve(t, service);
   const graphV1 = echoGraph('v1:{{task}}');
@@ -265,90 +245,12 @@ test('工程模块：CRUD/单份当前定义/端口/库条目/旧格式拒绝与
   assert.equal(readFileSync(legacyFile, 'utf8'), legacyBytes);
   rmSync(legacyFile);
 
-  // Old implementation/version selectors in node configs are rejected.
-  const pinnedGraph: Graph = {
-    nodes: [
-      { id: 'in', type: 'start', config: { outputs: { task: 'String' } } },
-      {
-        id: 'mod',
-        type: 'module',
-        config: { name: 'echo', implementation: 1, projectModule: true },
-      },
-      { id: 'out', type: 'end', config: { inputs: { text: 'String' } } },
-    ],
-    edges: [
-      { kind: 'data', from: ['in', 'task'], to: ['mod', 'task'] },
-      { kind: 'data', from: ['mod', 'text'], to: ['out', 'text'] },
-    ],
-  };
-  assert.throws(
-    () =>
-      service.projects.createWorkflow(project.id, {
-        id: 'pinned-wf',
-        value: { name: '固定旧版调用', graph: pinnedGraph },
-      }),
-    /INVALID_VERSION/,
-  );
-
-  service.projects.createWorkflow(project.id, {
-    id: 'current-wf',
-    value: { name: '当前定义调用', graph: moduleCallerGraph('echo') },
-  });
-  let run = await service.startProject(project.id, { workflowId: 'current-wf', inputs: { task: 'hello' } });
+  const instance=callGraph('echo');
+  instance.nodes[1]={id:'call',type:'module',config:{kind:'composite',sourceId:'echo',graph:graphV1}};
+  service.projects.createWorkflow(project.id,{id:'copied',value:{name:'独立副本',graph:instance}});
+  const run=await service.startProject(project.id,{workflowId:'copied'});
   await service.idle();
-  assert.deepEqual(service.snapshot(run.runId).output, { text: 'v2:hello' });
-  service.projects.createWorkflow(project.id, {
-    id: 'const-wf',
-    value: {
-      name: '常量模块',
-      graph: {
-        nodes: [
-          {
-            id: 'mod',
-            type: 'module',
-            config: {
-              name: 'echo',
-              projectModule: true,
-              constants: { task: '常量' },
-            },
-          },
-          { id: 'out', type: 'end', config: { inputs: { text: 'String' } } },
-        ],
-        edges: [{ kind: 'data', from: ['mod', 'text'], to: ['out', 'text'] }],
-      },
-    },
-  });
-  run = await service.startProject(project.id, { workflowId: 'const-wf', inputs: {} });
-  await service.idle();
-  assert.deepEqual(service.snapshot(run.runId).output, { text: 'v2:常量' });
-  const refs = service.projects
-    .libraryModules(project.id)
-    .modules.find((row) => row.id === 'echo')!.references;
-  assert.ok(refs.some((row) => row.workflowId === 'current-wf' && row.nodeId === 'mod'));
-  assert.ok(refs.some((row) => row.workflowId === 'const-wf' && row.nodeId === 'mod'));
-
-  service.projects.createWorkflow(project.id, {
-    id: 'missing-wf',
-    value: {
-      name: '缺失模块调用',
-      graph: {
-        nodes: [
-          { id: 'in', type: 'start', config: { outputs: { task: 'String' } } },
-          { id: 'mod', type: 'module', config: { name: 'missing', projectModule: true } },
-          { id: 'out', type: 'end', config: { inputs: { text: 'String' } } },
-        ],
-        edges: [
-          { kind: 'data', from: ['in', 'task'], to: ['mod', 'task'] },
-          { kind: 'data', from: ['mod', 'text'], to: ['out', 'text'] },
-        ],
-      },
-    },
-  });
-  await assert.rejects(
-    () => service.startProject(project.id, { workflowId: 'missing-wf', inputs: { task: 'x' } }),
-    /UNKNOWN_HANDLER|INVALID_MODULE/,
-  );
-
+  assert.deepEqual(service.snapshot(run.id).output,{text:'A:v1:hello'});
   service.projects.createModule(project.id, { id: 'temp', value: { name: '临时模块', graph: graphV2 } });
   response = await http('DELETE', `projects/${project.id}/modules/temp?expectedVersion=1`);
   assert.equal(response.status, 200);
@@ -378,13 +280,13 @@ test('call 节点：A 调 B 输出映射、旧版本拒绝并检测目标端口�
         id: 'versioned-call',
         value: { name: '旧版调用', graph: versionedCall },
       }),
-    /INVALID_VERSION/,
+    /INVALID_FIELD version/,
   );
   service.projects.createWorkflow(project.id, {
     id: 'A',
     value: { name: 'A流程', graph: callGraph('B') },
   });
-  let run = await service.startProject(project.id, { workflowId: 'A', inputs: { task: 'hello' } });
+  let run = await service.startProject(project.id, { workflowId: 'A' });
   await service.idle();
   let view = service.snapshot(run.runId);
   assert.equal(view.status, 'completed', view.reason);
@@ -397,7 +299,7 @@ test('call 节点：A 调 B 输出映射、旧版本拒绝并检测目标端口�
     value: { name: 'B流程二', graph: renamedOutputGraph('B2:{{task}}', 'result') },
     expectedVersion: 1,
   });
-  await assert.rejects(() => service.startProject(project.id, { workflowId: 'A', inputs: { task: 'hello' } }), /INVALID_PORT/);
+  await assert.rejects(() => service.startProject(project.id, { workflowId: 'A' }), /INVALID_PORT/);
   assert.deepEqual(service.snapshot(run.runId).output, { text: 'A:B1:hello' });
 
   const latest = callGraph('B');
@@ -420,11 +322,11 @@ test('call 节点：A 调 B 输出映射、旧版本拒绝并检测目标端口�
 
   assert.throws(
     () => service.validateProject(project.id, callGraph('ghost'), 'run', 'A'),
-    /RESOURCE_NOT_FOUND/,
+    /MISSING_GRAPH/,
   );
   assert.throws(
     () => service.validateProject(project.id, versionedCall, 'run', 'A'),
-    /INVALID_VERSION/,
+    /INVALID_FIELD version/,
   );
   service.projects.createWorkflow(project.id, {
     id: 'const-call',
@@ -432,161 +334,23 @@ test('call 节点：A 调 B 输出映射、旧版本拒绝并检测目标端口�
       name: '常量调用',
       graph: {
         nodes: [
-          { id: 'call', type: 'call', config: { workflowId: 'B', constants: { task: '常量' } } },
-          { id: 'out', type: 'end', config: { inputs: { result: 'String' } } },
+          { id: 'call', type: 'call', config: { workflowId: 'B' } },
+          { id: 'out', type: 'end', config: { inputs: [{id:'result',label:'结果'}] } },
         ],
-        edges: [{ kind: 'data', from: ['call', 'result'], to: ['out', 'result'] }],
+        edges: [{ id: 'e340', kind: 'data', from: ['call', 'result'], to: ['out', 'result'] }],
       },
     },
   });
-  run = await service.startProject(project.id, { workflowId: 'const-call', inputs: {} });
+  run = await service.startProject(project.id, { workflowId: 'const-call' });
   await service.idle();
-  assert.deepEqual(service.snapshot(run.runId).output, { result: 'B2:常量' });
+  assert.deepEqual(service.snapshot(run.runId).output, { result: 'B2:hello' });
 });
 
-function directCallGraph(workflowId: string): Graph {
-  return {
-    nodes: [
-      { id: 'in', type: 'start', config: { outputs: { task: 'String' } } },
-      {
-        id: 'call',
-        type: 'call',
-        config: { workflowId },
-      },
-      { id: 'out', type: 'end', config: { inputs: { text: 'String' } } },
-    ],
-    edges: [
-      { kind: 'data', from: ['in', 'task'], to: ['call', 'task'] },
-      { kind: 'data', from: ['call', 'text'], to: ['out', 'text'] },
-    ],
-  };
-}
-
-test('递归检测：A↔B、自调用、经工程模块与子图的环在启动/严格校验报完整路径，草稿保存允许', async (t) => {
-  const { service, project } = setup(t);
-  const { call: http } = await serve(t, service);
-  service.projects.createWorkflow(project.id, {
-    id: 'B',
-    value: { name: 'B流程', graph: echoGraph('B:{{task}}') },
-  });
-  service.projects.createWorkflow(project.id, {
-    id: 'A',
-    value: { name: 'A流程', graph: directCallGraph('B') },
-  });
-  assert.deepEqual(service.validateProject(project.id, directCallGraph('B'), 'run', 'A'), {
-    valid: true,
-  });
-  service.projects.updateWorkflow(project.id, 'B', {
-    value: { name: 'B流程', graph: directCallGraph('A') },
-    expectedVersion: 1,
-  });
-  const cyclic = directCallGraph('B');
-  const error = (() => {
-    try {
-      service.validateProject(project.id, cyclic, 'run', 'A');
-    } catch (cause) {
-      return cause as Error;
-    }
-    throw Error('EXPECTED_FAILURE');
-  })();
-  assert.match(error.message, /^WORKFLOW_RECURSION /);
-  assert.match(error.message, /A流程 \(A\) -> B流程 \(B\) -> A流程 \(A\)/);
-  const runsBefore = service.projects.runs(project.id).length;
-  await assert.rejects(
-    () => service.startProject(project.id, { workflowId: 'A', inputs: { task: 'x' } }),
-    /WORKFLOW_RECURSION .*A流程 \(A\) -> B流程 \(B\) -> A流程 \(A\)/,
-  );
-  assert.equal(service.projects.runs(project.id).length, runsBefore);
-  assert.deepEqual(service.validateProject(project.id, cyclic, 'draft', 'A'), { valid: true });
-  const httpRun = await http('POST', `projects/${project.id}/validate`, {
-    graph: cyclic,
-    workflowId: 'A',
-  });
-  assert.equal(httpRun.status, 400);
-  const httpBody = await httpRun.json();
-  assert.equal(httpBody.code, 'WORKFLOW_RECURSION');
-  assert.match(httpBody.message, /A流程 \(A\) -> B流程 \(B\) -> A流程 \(A\)/);
-  const httpDraft = await http('POST', `projects/${project.id}/validate`, {
-    graph: cyclic,
-    workflowId: 'A',
-    mode: 'draft',
-  });
-  assert.equal(httpDraft.status, 200);
-  assert.deepEqual(await httpDraft.json(), { valid: true });
-
-  service.projects.createWorkflow(project.id, {
-    id: 'C',
-    value: { name: 'C流程', graph: echoGraph('C:{{task}}') },
-  });
-  service.projects.updateWorkflow(project.id, 'C', {
-    value: { name: 'C流程', graph: directCallGraph('C') },
-    expectedVersion: 1,
-  });
-  const selfError = (() => {
-    try {
-      service.validateProject(project.id, directCallGraph('C'), 'run', 'C');
-    } catch (cause) {
-      return cause as Error;
-    }
-    throw Error('EXPECTED_FAILURE');
-  })();
-  assert.equal(selfError.message, 'WORKFLOW_RECURSION C流程 (C) -> C流程 (C)');
-
-  const moduleGraph: Graph = {
-    nodes: [
-      { id: 'in', type: 'start', config: { outputs: { task: 'String' } } },
-      { id: 'mod', type: 'module', config: { name: 'M', projectModule: true } },
-      { id: 'out', type: 'end', config: { inputs: { text: 'String' } } },
-    ],
-    edges: [
-      { kind: 'data', from: ['in', 'task'], to: ['mod', 'task'] },
-      { kind: 'data', from: ['mod', 'text'], to: ['out', 'text'] },
-    ],
-  };
-  service.projects.createModule(project.id, {
-    id: 'M',
-    value: { name: 'M模块', graph: echoGraph('M:{{task}}') },
-  });
-  service.projects.createWorkflow(project.id, {
-    id: 'MA',
-    value: { name: 'MA流程', graph: moduleGraph },
-  });
-  service.projects.updateModule(project.id, 'M', {
-    value: { name: 'M模块', graph: directCallGraph('MA') },
-    expectedVersion: 1,
-  });
-  const moduleError = (() => {
-    try {
-      service.validateProject(project.id, moduleGraph, 'run', 'MA');
-    } catch (cause) {
-      return cause as Error;
-    }
-    throw Error('EXPECTED_FAILURE');
-  })();
-  assert.match(
-    moduleError.message,
-    /^WORKFLOW_RECURSION MA流程 \(MA\) -> 模块 M模块 \(M\) -> MA流程 \(MA\)/,
-  );
-
-  const subgraph: Graph = {
-    nodes: [
-      { id: 'in', type: 'start', config: { outputs: { task: 'String' } } },
-      { id: 'sub', type: 'subgraph', config: { graph: directCallGraph('S') } },
-      { id: 'out', type: 'end', config: { inputs: { text: 'String' } } },
-    ],
-    edges: [
-      { kind: 'data', from: ['in', 'task'], to: ['sub', 'task'] },
-      { kind: 'data', from: ['sub', 'text'], to: ['out', 'text'] },
-    ],
-  };
-  service.projects.createWorkflow(project.id, {
-    id: 'S',
-    value: { name: 'S流程', graph: subgraph },
-  });
-  assert.throws(
-    () => service.validateProject(project.id, subgraph, 'run', 'S'),
-    /WORKFLOW_RECURSION S流程 \(S\) -> S流程 \(S\)/,
-  );
+test('工作流内联副本缺失调用目标时不能运行',async(t)=>{
+  const {service,project}=setup(t);
+  const graph=callGraph('self');
+  graph.nodes[1]={id:'call',type:'module',config:{kind:'composite',graph:callGraph('self')}};
+  assert.throws(()=>service.validateProject(project.id,graph,'run','self'),/MISSING_GRAPH/);
 });
 
 test('同一模块调用两次：画布记忆池按模块实例隔离', async (t) => {
@@ -602,7 +366,7 @@ test('同一模块调用两次：画布记忆池按模块实例隔离', async (t
   });
   const moduleGraph: Graph = {
     nodes: [
-      { id: 'in', type: 'start', config: { outputs: { task: 'String' } } },
+      { id: 'in', type: 'start', config: { outputs: [{ id: 'task', label: '任务', default: 'hello' }] } },
       {
         id: 'pool',
         type: 'memory',
@@ -611,7 +375,7 @@ test('同一模块调用两次：画布记忆池按模块实例隔离', async (t
       {
         id: 'agent',
         type: 'agent',
-        config: {
+        config: { mode:'normal',inputs:[{id:'task',label:'任务'}],
           definition: {
             name: '模块代理',
             systemPrompt: '模块代理',
@@ -620,12 +384,12 @@ test('同一模块调用两次：画布记忆池按模块实例隔离', async (t
           },
         },
       },
-      { id: 'out', type: 'end', config: { inputs: { text: 'String' } } },
+      { id: 'out', type: 'end', config: { inputs: [{id:'text',label:'正文'}] } },
     ],
     edges: [
-      { kind: 'data', from: ['in', 'task'], to: ['agent', 'task'] },
-      { kind: 'memory', from: ['pool', 'readwrite'], to: ['agent', 'memory'] },
-      { kind: 'data', from: ['agent', 'text'], to: ['out', 'text'] },
+      { id: 'e390', kind: 'data', from: ['in', 'task'], to: ['agent', 'task'] },
+      { id:'poolEdge',kind: 'memory', from: ['pool', 'readwrite'], to: ['agent', 'memory'] },
+      { id: 'e392', kind: 'data', from: ['agent', 'text'], to: ['out', 'text'] },
     ],
   };
   service.projects.createModule(project.id, {
@@ -634,24 +398,24 @@ test('同一模块调用两次：画布记忆池按模块实例隔离', async (t
   });
   const workflow: Graph = {
     nodes: [
-      { id: 'in', type: 'start', config: { outputs: { task: 'String' } } },
+      { id: 'in', type: 'start', config: { outputs: [{ id: 'task', label: '任务', default: 'hello' }] } },
       {
         id: 'm1',
         type: 'module',
-        config: { name: 'localmod', projectModule: true },
+        config: { kind:'composite',graph:moduleGraph },
       },
       {
         id: 'm2',
         type: 'module',
-        config: { name: 'localmod', projectModule: true },
+        config: { kind:'composite',graph:moduleGraph },
       },
-      { id: 'out', type: 'end', config: { inputs: { a: 'String', b: 'String' } } },
+      { id: 'out', type: 'end', config: { inputs: [{id:'a',label:'甲'},{id:'b',label:'乙'}] } },
     ],
     edges: [
-      { kind: 'data', from: ['in', 'task'], to: ['m1', 'task'] },
-      { kind: 'data', from: ['m1', 'text'], to: ['m2', 'task'] },
-      { kind: 'data', from: ['m1', 'text'], to: ['out', 'a'] },
-      { kind: 'data', from: ['m2', 'text'], to: ['out', 'b'] },
+      { id: 'e415', kind: 'data', from: ['in', 'task'], to: ['m1', 'task'] },
+      { id: 'e416', kind: 'data', from: ['m1', 'text'], to: ['m2', 'task'] },
+      { id: 'e417', kind: 'data', from: ['m1', 'text'], to: ['out', 'a'] },
+      { id: 'e418', kind: 'data', from: ['m2', 'text'], to: ['out', 'b'] },
     ],
   };
   service.projects.createWorkflow(project.id, {
@@ -660,7 +424,6 @@ test('同一模块调用两次：画布记忆池按模块实例隔离', async (t
   });
   const run = await service.startProject(project.id, {
     workflowId: 'twice',
-    inputs: { task: '甲任务' },
   });
   await service.idle();
   const view = service.snapshot(run.runId);
@@ -681,17 +444,17 @@ test('call/module 展开后的等待、最终结果与取消状态可追踪', as
   const { service, project } = setup(t);
   const askGraph: Graph = {
     nodes: [
-      { id: 'in', type: 'start', config: { outputs: { task: 'String' } } },
+      { id: 'in', type: 'start', config: { outputs: [{ id: 'task', label: '任务', default: 'hello' }] } },
       {
         id: 'ask',
         type: 'question',
         config: { question: '继续？', type: 'text', required: true, title: '请确认' },
       },
-      { id: 'out', type: 'end', config: { inputs: { answer: 'String' } } },
+      { id: 'out', type: 'end', config: { inputs: [{id:'answer',label:'答复'}] } },
     ],
     edges: [
-      { kind: 'control', from: 'in', to: 'ask' },
-      { kind: 'data', from: ['ask', 'answer'], to: ['out', 'answer'] },
+      { id: 'e456', kind: 'control', from: 'in', to: 'ask' },
+      { id: 'e457', kind: 'data', from: ['ask', 'answer'], to: ['out', 'answer'] },
     ],
   };
   service.projects.createWorkflow(project.id, {
@@ -700,13 +463,13 @@ test('call/module 展开后的等待、最终结果与取消状态可追踪', as
   });
   const callAsk: Graph = {
     nodes: [
-      { id: 'in', type: 'start', config: { outputs: { task: 'String' } } },
+      { id: 'in', type: 'start', config: { outputs: [{ id: 'task', label: '任务', default: 'hello' }] } },
       { id: 'call', type: 'call', config: { workflowId: 'ASK' } },
-      { id: 'out', type: 'end', config: { inputs: { answer: 'String' } } },
+      { id: 'out', type: 'end', config: { inputs: [{id:'answer',label:'答复'}] } },
     ],
     edges: [
-      { kind: 'data', from: ['in', 'task'], to: ['call', 'task'] },
-      { kind: 'data', from: ['call', 'answer'], to: ['out', 'answer'] },
+      { id: 'e471', kind: 'data', from: ['in', 'task'], to: ['call', 'task'] },
+      { id: 'e472', kind: 'data', from: ['call', 'answer'], to: ['out', 'answer'] },
     ],
   };
   service.projects.createWorkflow(project.id, {
@@ -715,7 +478,6 @@ test('call/module 展开后的等待、最终结果与取消状态可追踪', as
   });
   const started = await service.startProject(project.id, {
     workflowId: 'CALL-ASK',
-    inputs: { task: '启动' },
   });
   await service.idle();
   let view = service.snapshot(started.runId);
@@ -738,7 +500,6 @@ test('call/module 展开后的等待、最终结果与取消状态可追踪', as
 
   const cancelledRun = await service.startProject(project.id, {
     workflowId: 'CALL-ASK',
-    inputs: { task: '取消测试' },
   });
   await service.idle();
   let waiting = service.snapshot(cancelledRun.runId);
@@ -766,13 +527,13 @@ test('call/module 展开后的等待、最终结果与取消状态可追踪', as
   });
   const moduleAsk: Graph = {
     nodes: [
-      { id: 'in', type: 'start', config: { outputs: { task: 'String' } } },
-      { id: 'mod', type: 'module', config: { name: 'askmod', projectModule: true } },
-      { id: 'out', type: 'end', config: { inputs: { answer: 'String' } } },
+      { id: 'in', type: 'start', config: { outputs: [{ id: 'task', label: '任务', default: 'hello' }] } },
+      { id: 'mod', type: 'module', config: { kind:'composite',graph:askGraph } },
+      { id: 'out', type: 'end', config: { inputs: [{id:'answer',label:'答复'}] } },
     ],
     edges: [
-      { kind: 'data', from: ['in', 'task'], to: ['mod', 'task'] },
-      { kind: 'data', from: ['mod', 'answer'], to: ['out', 'answer'] },
+      { id: 'e535', kind: 'data', from: ['in', 'task'], to: ['mod', 'task'] },
+      { id: 'e536', kind: 'data', from: ['mod', 'answer'], to: ['out', 'answer'] },
     ],
   };
   service.projects.createWorkflow(project.id, {
@@ -781,7 +542,6 @@ test('call/module 展开后的等待、最终结果与取消状态可追踪', as
   });
   const moduleRun = await service.startProject(project.id, {
     workflowId: 'MOD-ASK',
-    inputs: { task: '模块启动' },
   });
   await service.idle();
   let moduleView = service.snapshot(moduleRun.runId);

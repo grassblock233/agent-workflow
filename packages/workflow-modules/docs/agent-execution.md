@@ -1,6 +1,6 @@
 # Agent 执行
 
-`agent-execution` 模块把一次任务交给编排 Agent：它可以在受控范围内创建成员、分派任务并收集结果，交付任务文档、执行总结与可执行子图；模块先列出执行前预览并等待确认，再展开子图运行，最后把子图、成员和运行中图变更作为交付返回。模块不创建 Git 工作树，也不发布规格文档；需要仓库交付时使用[任务执行](task-execution.md)系列模块。实现见 [agent-execution 入口](../src/agent-execution/index.ts)，模板见[动态执行工作流](../../../templates/workflows/agent-execution/workflow.json)。
+`agent-execution` 模块把一次任务交给编排 Agent：它可以在受控范围内创建成员、分派任务并收集结果，交付任务文档、执行总结与可执行子图；模块先列出执行前预览并等待确认，再展开子图运行，最后把子图、成员和运行中图变更作为交付返回。模块不创建 Git 工作树，也不发布规格文档；需要仓库交付时使用[任务执行](task-execution.md)系列模块。实现见 [agent-execution 入口](../src/agent-execution/index.ts)，模板见[动态执行工作流](../../../templates/workflows/agent-execution/text.json)。
 
 ## 1. 输入、输出与配置
 
@@ -78,8 +78,8 @@
 
 ## 6. 模板与验收场景
 
-[动态执行工作流](../../../templates/workflows/agent-execution/workflow.json)从入口接收 `task`，交给 `agent-execution` 模块，并把 `delivery` 连接到出口；默认编排模板为 `super-agent`，允许邀请 `super-agent`、`graph-editor` 与 `readonly-reviewer`，`depth` 为 0，`confirm` 为真。[动态执行工程模板](../../../templates/projects/agent-execution.json)的标识为 `agent-execution`，前提为 `["model","credential"]`，包含上述三个角色与工作流。内置 `super-agent` 声明 `agentManage` 与读写、Shell 工具，可邀请只读模板或具备写入工具的模板；`graph-editor` 只声明 `graphEdit`。
+[动态执行工作流](../../../templates/workflows/agent-execution/text.json)从入口接收 `task`，交给 `agent-execution` 模块，并把 `delivery` 连接到出口；默认编排模板为 `super-agent`，允许邀请 `super-agent`、`graph-editor` 与 `readonly-reviewer`，`depth` 为 0，`confirm` 为真。[动态执行工程模板](../../../templates/projects/agent-execution.json)的标识为 `agent-execution`，前提为 `["model","credential"]`，包含上述三个角色与工作流。内置 `super-agent` 声明 `agentManage` 与读写、Shell 工具，可邀请只读模板或具备写入工具的模板；`graph-editor` 只声明 `graphEdit`。
 
 验收场景：只授予成员管理的 Agent 能创建两个成员、并行分派并收集结果，同时改图被拒绝；只授予图编辑的 Agent 能追加测试节点，追加模块节点、写入 Agent 或形成环时整次编辑失败并保留上一版，已完成节点不重放；停止并恢复运行后已完成成员不重复创建；同帧另一个管理者移除忙碌成员时先停止、取消挂起交互、唤醒等待者并保留历史；成员不能移除自己或父作用域成员，嵌套深度用尽后不能再授权管理；成员上限、模型、越权写入与未知模板均有明确错误码。运行子图另存为模块后原工作流不变，模块可独立打开并在新工作流中调用运行。
 
-参见[动态执行集成测试](../../../tests/integration/agent-execution.test.ts)和[执行前预览渲染](../../../packages/client/src/approval/PromptDetails.tsx)。
+参见[团队执行测试](../../../tests/integration/team.test.ts)和[执行前预览渲染](../../../packages/client/src/approval/PromptDetails.tsx)。

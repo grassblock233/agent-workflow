@@ -7,31 +7,31 @@ import { answer, call } from '../fixtures/model';
 
 const approvalGraph: Graph = {
   nodes: [
-    { id: 'in', type: 'start', config: { outputs: { task: 'String' } } },
+    { id: 'in', type: 'start', config: { outputs: [{ id: 'task', label: '任务', default: '去掉标题首尾空格' }] } },
     {
       id: 'a',
       type: 'agent',
-      config: {
+      config: { mode:'normal',inputs:[{id:'task',label:'任务'}],
         definition: { name: '通知验证', systemPrompt: '测试', tools: ['shell', 'ask_user'] },
       },
     },
-    { id: 'out', type: 'end', config: { inputs: { text: 'String' } } },
+    { id: 'out', type: 'end', config: { inputs: [{id:'text',label:'正文'}] } },
   ],
   edges: [
-    { kind: 'data', from: ['in', 'task'], to: ['a', 'task'] },
-    { kind: 'data', from: ['a', 'text'], to: ['out', 'text'] },
+    { id: 'e21', kind: 'data', from: ['in', 'task'], to: ['a', 'task'] },
+    { id: 'e22', kind: 'data', from: ['a', 'text'], to: ['out', 'text'] },
   ],
 };
 
 const failingGraph: Graph = {
   nodes: [
-    { id: 'in', type: 'start', config: { outputs: {} } },
-    { id: 'read', type: 'tool', config: { name: 'read_file', arguments: { path: 'missing.txt' } } },
-    { id: 'out', type: 'end', config: { inputs: {} } },
+    { id: 'in', type: 'start', config: { outputs: [] } },
+    { id: 'read', type: 'tool', config: { name: 'read_file', params: { path: {source:'literal',value:'missing.txt'} } } },
+    { id: 'out', type: 'end', config: { inputs: [] } },
   ],
   edges: [
-    { kind: 'control', from: 'in', to: 'read' },
-    { kind: 'control', from: 'read', to: 'out' },
+    { id: 'e33', kind: 'control', from: 'in', to: 'read' },
+    { id: 'e34', kind: 'control', from: 'read', to: 'out' },
   ],
 };
 
@@ -46,7 +46,7 @@ test('业务通知意图在新审批与根终态各发一次，额外检查点�
   const unsubscribe = s.subscribeNotices((notice) => notices.push(notice));
   t.after(() => unsubscribe());
 
-  const started = await s.start({ workspaceId, workflowId: flow.id, inputs: { task: '审批' } });
+  const started = await s.start({ workspaceId, workflowId: flow.id, title: "审批" });
   await s.idle();
   assert.deepEqual(
     notices.map((notice) => notice.kind),
@@ -93,7 +93,7 @@ test('业务通知意图在新审批与根终态各发一次，额外检查点�
 
   // 根运行失败同样产生终态通知，并以终态事件序号区分。
   const failing = s.library.publish('workflows', { name: '失败验证', graph: failingGraph });
-  const failedRun = await s.start({ workspaceId, workflowId: failing.id, inputs: {} });
+  const failedRun = await s.start({ workspaceId, workflowId: failing.id });
   await s.idle();
   assert.equal(s.snapshot(failedRun.runId).status, 'failed');
   const failed = notices.filter((notice) => notice.kind === 'run-failed');
@@ -112,7 +112,7 @@ test('初次恢复、已完成历史与已有待审批不补发通知，之后�
   let current: Service | undefined = s;
   t.after(() => current?.close().catch(() => undefined));
   const flow = s.library.publish('workflows', { name: '通知恢复', graph: approvalGraph });
-  const started = await s.start({ workspaceId, workflowId: flow.id, inputs: { task: '审批' } });
+  const started = await s.start({ workspaceId, workflowId: flow.id, title: "审批" });
   await s.idle();
   assert.equal(s.snapshot(started.runId).status, 'waiting');
   await s.close();
@@ -166,34 +166,33 @@ test('父子图只在根运行终态通知，子图完成不单独产生终态�
   t.after(() => s.close().catch(() => undefined));
   const inner: Graph = {
     nodes: [
-      { id: 'in', type: 'start', config: { outputs: {} } },
+      { id: 'in', type: 'start', config: { outputs: [] } },
       {
         id: 'q',
-        type: 'tool',
-        config: { name: 'ask_user', arguments: { questions: [{ question: '继续？', type: 'text' }] } },
+        type:'question',config:{question:'继续？',type:'text'},
       },
-      { id: 'out', type: 'end', config: { inputs: { text: 'String' } } },
+      { id: 'out', type: 'end', config: { inputs: [{id:'text',label:'正文'}] } },
     ],
     edges: [
-      { kind: 'control', from: 'in', to: 'q' },
-      { kind: 'data', from: ['q', 'text'], to: ['out', 'text'] },
+      { id: 'e178', kind: 'control', from: 'in', to: 'q' },
+      { id: 'e179', kind: 'data', from: ['q', 'answer'], to: ['out', 'text'] },
     ],
   };
   const outer: Graph = {
     nodes: [
-      { id: 'in', type: 'start', config: { outputs: {} } },
-      { id: 'sub', type: 'subgraph', config: { graph: inner } },
-      { id: 'out', type: 'end', config: { inputs: { text: 'String' } } },
+      { id: 'in', type: 'start', config: { outputs: [] } },
+      { id: 'sub', type: 'module', config: {kind:'composite', graph: inner } },
+      { id: 'out', type: 'end', config: { inputs: [{id:'text',label:'正文'}] } },
     ],
     edges: [
-      { kind: 'control', from: 'in', to: 'sub' },
-      { kind: 'data', from: ['sub', 'text'], to: ['out', 'text'] },
+      { id: 'e189', kind: 'control', from: 'in', to: 'sub' },
+      { id: 'e190', kind: 'data', from: ['sub', 'text'], to: ['out', 'text'] },
     ],
   };
   const flow = s.library.publish('workflows', { name: '父子图', graph: outer });
   const notices: HostNoticeIntent[] = [];
   s.subscribeNotices((notice) => notices.push(notice));
-  const started = await s.start({ workspaceId, workflowId: flow.id, inputs: {} });
+  const started = await s.start({ workspaceId, workflowId: flow.id, title: "审批" });
   await s.idle();
   assert.equal(s.snapshot(started.runId).status, 'waiting');
   assert.equal(notices.length, 0, '子图等待阶段不产生终态通知');

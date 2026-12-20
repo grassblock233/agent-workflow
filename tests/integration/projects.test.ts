@@ -24,32 +24,31 @@ const defaults = {
 };
 const agentGraph: Graph = {
   nodes: [
-    { id: 'in', type: 'start', config: { outputs: { task: 'String' } } },
+    { id: 'in', type: 'start', config: { outputs: [{ id: 'task', label: '任务', default: '去掉标题首尾空格' }] } },
     {
       id: 'agent',
       type: 'agent',
-      config: { definition: { name: 'editor', systemPrompt: '编辑任务', tools: ['read_file'] } },
+      config: { mode:'normal',inputs:[{id:'task',label:'任务'}], definition: { name: 'editor', systemPrompt: '编辑任务', tools: ['read_file'] } },
     },
-    { id: 'out', type: 'end', config: { inputs: { text: 'String' } } },
+    { id: 'out', type: 'end', config: { inputs: [{id:'text',label:'正文'}] } },
   ],
   edges: [
-    { kind: 'data', from: ['in', 'task'], to: ['agent', 'task'] },
-    { kind: 'data', from: ['agent', 'text'], to: ['out', 'text'] },
+    { id: 'e36', kind: 'data', from: ['in', 'task'], to: ['agent', 'task'] },
+    { id: 'e37', kind: 'data', from: ['agent', 'text'], to: ['out', 'text'] },
   ],
 };
 const waitGraph: Graph = {
   nodes: [
-    { id: 'in', type: 'start', config: { outputs: {} } },
+    { id: 'in', type: 'start', config: { outputs: [] } },
     {
       id: 'q',
-      type: 'tool',
-      config: { name: 'ask_user', arguments: { questions: [{ question: '继续？', type: 'text' }] } },
+      type:'question',config:{question:'继续？',type:'text'},
     },
-    { id: 'out', type: 'end', config: { inputs: { text: 'String' } } },
+    { id: 'out', type: 'end', config: { inputs: [{id:'text',label:'正文'}] } },
   ],
   edges: [
-    { kind: 'control', from: 'in', to: 'q' },
-    { kind: 'data', from: ['q', 'text'], to: ['out', 'text'] },
+    { id: 'e51', kind: 'control', from: 'in', to: 'q' },
+    { id: 'e52', kind: 'data', from: ['q', 'answer'], to: ['out', 'text'] },
   ],
 };
 function harness(t: TestContext) {
@@ -343,7 +342,6 @@ test('HTTP：运行启动、镜像、实时优先、仅文件恢复与活动运�
 
   const agentStart = await call('POST', `projects/${info.id}/runs`, {
     workflowId: 'agent-flow',
-    inputs: { task: '做件事' },
   });
   assert.equal(agentStart.status, 200);
   const agentRun = await agentStart.json();
@@ -351,7 +349,6 @@ test('HTTP：运行启动、镜像、实时优先、仅文件恢复与活动运�
   await service.idle();
   const waitStart = await call('POST', `projects/${info.id}/runs`, {
     workflowId: 'wait-flow',
-    inputs: {},
   });
   const waitRun = await waitStart.json();
   await service.idle();
@@ -475,8 +472,8 @@ test('HTTP：草稿保存、拒绝启动输入、读取保存值与重新启动'
   // Draft graphs may omit required connections; strict validation still rejects them.
   const incomplete = {
     nodes: [
-      { id: 'start', type: 'start', config: { outputs: { task: 'String' } } },
-      { id: 'end', type: 'end', config: { inputs: { text: 'String' } } },
+      { id: 'start', type: 'start', config: { outputs: [{ id: 'task', label: '任务', default: '去掉标题首尾空格' }] } },
+      { id: 'end', type: 'end', config: { inputs: [{id:'text',label:'正文'}] } },
     ],
     edges: [],
   };
@@ -503,13 +500,13 @@ test('HTTP：草稿保存、拒绝启动输入、读取保存值与重新启动'
   // A failed project run can only be followed by a brand-new run from the current definition.
   const failingGraph = {
     nodes: [
-      { id: 'start', type: 'start', config: { outputs: {} } },
-      { id: 'read', type: 'tool', config: { name: 'read_file', arguments: { path: 'missing.txt' } } },
-      { id: 'done', type: 'end', config: { inputs: { text: 'String' } } },
+      { id: 'start', type: 'start', config: { outputs: [] } },
+      { id: 'read', type: 'tool', config: { name: 'read_file', params: { path: {source:'literal',value:'missing.txt'} } } },
+      { id: 'done', type: 'end', config: { inputs: [{id:'text',label:'正文'}] } },
     ],
     edges: [
-      { kind: 'control', from: 'start', to: 'read' },
-      { kind: 'data', from: ['read', 'text'], to: ['done', 'text'] },
+      { id: 'e510', kind: 'control', from: 'start', to: 'read' },
+      { id: 'e511', kind: 'data', from: ['read', 'text'], to: ['done', 'text'] },
     ],
   };
   assert.equal(
@@ -522,7 +519,7 @@ test('HTTP：草稿保存、拒绝启动输入、读取保存值与重新启动'
     200,
   );
   const failedRun = await (
-    await call('POST', `projects/${info.id}/runs`, { workflowId: 'failing', inputs: {} })
+    await call('POST', `projects/${info.id}/runs`, { workflowId: 'failing' })
   ).json();
   await service.idle();
   const failed = await (await call('GET', `projects/${info.id}/runs/${failedRun.runId}`)).json();
@@ -536,7 +533,7 @@ test('HTTP：草稿保存、拒绝启动输入、读取保存值与重新启动'
   );
   assert.equal(rerunRes.status, 404);
   const freshRun = await (
-    await call('POST', `projects/${info.id}/runs`, { workflowId: 'failing', inputs: {} })
+    await call('POST', `projects/${info.id}/runs`, { workflowId: 'failing' })
   ).json();
   assert.notEqual(freshRun.runId, failedRun.runId);
   assert.equal(freshRun.workspaceId, info.id);

@@ -35,32 +35,31 @@ const defaults = {
 };
 const agentGraph: Graph = {
   nodes: [
-    { id: 'in', type: 'start', config: { outputs: { task: 'String' } } },
+    { id: 'in', type: 'start', config: { outputs: [{ id: 'task', label: '任务', default: '去掉标题首尾空格' }] } },
     {
       id: 'agent',
       type: 'agent',
-      config: { definition: { name: 'editor', systemPrompt: '编辑任务', tools: ['read_file'] } },
+      config: { mode:'normal',inputs:[{id:'task',label:'任务'}], definition: { name: 'editor', systemPrompt: '编辑任务', tools: ['read_file'] } },
     },
-    { id: 'out', type: 'end', config: { inputs: { text: 'String' } } },
+    { id: 'out', type: 'end', config: { inputs: [{id:'text',label:'正文'}] } },
   ],
   edges: [
-    { kind: 'data', from: ['in', 'task'], to: ['agent', 'task'] },
-    { kind: 'data', from: ['agent', 'text'], to: ['out', 'text'] },
+    { id: 'e47', kind: 'data', from: ['in', 'task'], to: ['agent', 'task'] },
+    { id: 'e48', kind: 'data', from: ['agent', 'text'], to: ['out', 'text'] },
   ],
 };
 const waitGraph: Graph = {
   nodes: [
-    { id: 'in', type: 'start', config: { outputs: {} } },
+    { id: 'in', type: 'start', config: { outputs: [] } },
     {
       id: 'q',
-      type: 'tool',
-      config: { name: 'ask_user', arguments: { questions: [{ question: '继续？', type: 'text' }] } },
+      type:'question',config:{question:'继续？',type:'text'},
     },
-    { id: 'out', type: 'end', config: { inputs: { text: 'String' } } },
+    { id: 'out', type: 'end', config: { inputs: [{id:'text',label:'正文'}] } },
   ],
   edges: [
-    { kind: 'control', from: 'in', to: 'q' },
-    { kind: 'data', from: ['q', 'text'], to: ['out', 'text'] },
+    { id: 'e62', kind: 'control', from: 'in', to: 'q' },
+    { id: 'e63', kind: 'data', from: ['q', 'answer'], to: ['out', 'text'] },
   ],
 };
 function failure(fn: () => unknown): Error {
@@ -344,17 +343,17 @@ test('缺少依赖：模型、凭据、角色按工程目录与本机 catalog �
       name: '使用角色',
       graph: {
         nodes: [
-          { id: 'in', type: 'start', config: { outputs: { task: 'String' } } },
+          { id: 'in', type: 'start', config: { outputs: [{ id: 'task', label: '任务', default: '去掉标题首尾空格' }] } },
           {
             id: 'agent',
             type: 'agent',
-            config: { template: 'reviewer' },
+            config: { mode:'normal',inputs:[{id:'task',label:'任务'}], template: 'reviewer' },
           },
-          { id: 'out', type: 'end', config: { inputs: { text: 'String' } } },
+          { id: 'out', type: 'end', config: { inputs: [{id:'text',label:'正文'}] } },
         ],
         edges: [
-          { kind: 'data', from: ['in', 'task'], to: ['agent', 'task'] },
-          { kind: 'data', from: ['agent', 'text'], to: ['out', 'text'] },
+          { id: 'e356', kind: 'data', from: ['in', 'task'], to: ['agent', 'task'] },
+          { id: 'e357', kind: 'data', from: ['agent', 'text'], to: ['out', 'text'] },
         ],
       },
     },
@@ -379,18 +378,18 @@ test('缺少依赖：模型、凭据、角色按工程目录与本机 catalog �
           name: '固定版本',
           graph: {
             nodes: [
-              { id: 'in', type: 'start', config: { outputs: { task: 'String' } } },
-              { id: 'agent', type: 'agent', config: { template: 'temp', version: 1 } },
-              { id: 'out', type: 'end', config: { inputs: { text: 'String' } } },
+              { id: 'in', type: 'start', config: { outputs: [{ id: 'task', label: '任务', default: '去掉标题首尾空格' }] } },
+              { id: 'agent', type: 'agent', config: { mode:'normal',inputs:[{id:'task',label:'任务'}], template: 'temp', version: 1 } },
+              { id: 'out', type: 'end', config: { inputs: [{id:'text',label:'正文'}] } },
             ],
             edges: [
-              { kind: 'data', from: ['in', 'task'], to: ['agent', 'task'] },
-              { kind: 'data', from: ['agent', 'text'], to: ['out', 'text'] },
+              { id: 'e387', kind: 'data', from: ['in', 'task'], to: ['agent', 'task'] },
+              { id: 'e388', kind: 'data', from: ['agent', 'text'], to: ['out', 'text'] },
             ],
           },
         },
       }),
-    /INVALID_VERSION/,
+    /INVALID_FIELD version/,
   );
   const current = withKey.projects.createWorkflow(customProject.id, {
     id: 'current-role',
@@ -398,13 +397,13 @@ test('缺少依赖：模型、凭据、角色按工程目录与本机 catalog �
       name: '当前角色',
       graph: {
         nodes: [
-          { id: 'in', type: 'start', config: { outputs: { task: 'String' } } },
-          { id: 'agent', type: 'agent', config: { template: 'temp' } },
-          { id: 'out', type: 'end', config: { inputs: { text: 'String' } } },
+          { id: 'in', type: 'start', config: { outputs: [{ id: 'task', label: '任务', default: '去掉标题首尾空格' }] } },
+          { id: 'agent', type: 'agent', config: { mode:'normal',inputs:[{id:'task',label:'任务'}], template: 'temp' } },
+          { id: 'out', type: 'end', config: { inputs: [{id:'text',label:'正文'}] } },
         ],
         edges: [
-          { kind: 'data', from: ['in', 'task'], to: ['agent', 'task'] },
-          { kind: 'data', from: ['agent', 'text'], to: ['out', 'text'] },
+          { id: 'e406', kind: 'data', from: ['in', 'task'], to: ['agent', 'task'] },
+          { id: 'e407', kind: 'data', from: ['agent', 'text'], to: ['out', 'text'] },
         ],
       },
     },
@@ -628,10 +627,10 @@ test('工作流覆盖保存，冲突、非法值和只读错误不破坏已保�
           name: '坏图',
           graph: {
             nodes: [
-              { id: 'start', type: 'start', config: { outputs: { task: 'String' } } },
-              { id: 'end', type: 'end', config: { inputs: { text: 'String' } } },
+              { id: 'start', type: 'start', config: { outputs: [{ id: 'task', label: '任务', default: '去掉标题首尾空格' }] } },
+              { id: 'end', type: 'end', config: { inputs: [{id:'text',label:'正文'}] } },
             ],
-            edges: [{ kind: 'data', from: ['start', 'task'], to: ['ghost', 'text'] }],
+            edges: [{ id: 'e634', kind: 'data', from: ['start', 'task'], to: ['ghost', 'text'] }],
           },
         },
         expectedVersion: 2,
@@ -753,8 +752,8 @@ test('工作流覆盖保存，冲突、非法值和只读错误不破坏已保�
       name: '保留',
       graph: {
         nodes: [
-          { id: 'start', type: 'start', config: { outputs: {} } },
-          { id: 'end', type: 'end', config: { inputs: {} } },
+          { id: 'start', type: 'start', config: { outputs: [] } },
+          { id: 'end', type: 'end', config: { inputs: [] } },
         ],
         edges: [],
       },
@@ -878,7 +877,7 @@ test('目录迁移：预览、成功、占用、只读、活动运行与失败�
     id: 'wait',
     value: { name: '等待', graph: waitGraph },
   });
-  const run = await service.startProject(waiting.id, { workflowId: waitFlow.id, inputs: {} });
+  const run = await service.startProject(waiting.id, { workflowId: waitFlow.id });
   await service.idle();
   assert.equal(service.snapshot(run.id).status, 'waiting');
   assert.equal(service.projects.movePreview(waiting.id, dir('wait-target')).activeRuns, 1);
@@ -968,7 +967,6 @@ test('运行镜像：提交后写入 .weave/runs、列表合并、仅文件恢�
   });
   const second = await service.startProject(info.id, {
     workflowId: agentFlow.id,
-    inputs: { task: '做件事' },
   });
   await service.idle();
   assert.equal(service.snapshot(second.id).status, 'completed');
@@ -1182,8 +1180,8 @@ test('工程工作流保存使用 draft 校验，启动前严格校验必填输�
   emptyRepository(info.path);
   const incomplete: Graph = {
     nodes: [
-      { id: 'start', type: 'start', config: { outputs: { task: 'String' } } },
-      { id: 'end', type: 'end', config: { inputs: { text: 'String' } } },
+      { id: 'start', type: 'start', config: { outputs: [{ id: 'task', label: '任务', default: '去掉标题首尾空格' }] } },
+      { id: 'end', type: 'end', config: { inputs: [{id:'text',label:'正文'}] } },
     ],
     edges: [],
   };
@@ -1222,22 +1220,22 @@ test('工程失败运行后按当前工作流启动全新运行，不提供重�
   emptyRepository(info.path);
   const graph: Graph = {
     nodes: [
-      { id: 'start', type: 'start', config: { outputs: {} } },
-      { id: 'read', type: 'tool', config: { name: 'read_file', arguments: { path: 'missing.txt' } } },
-      { id: 'done', type: 'end', config: { inputs: { text: 'String' } } },
+      { id: 'start', type: 'start', config: { outputs: [] } },
+      { id: 'read', type: 'tool', config: { name: 'read_file', params: { path: {source:'literal',value:'missing.txt'} } } },
+      { id: 'done', type: 'end', config: { inputs: [{id:'text',label:'正文'}] } },
     ],
     edges: [
-      { kind: 'control', from: 'start', to: 'read' },
-      { kind: 'data', from: ['read', 'text'], to: ['done', 'text'] },
+      { id: 'e1229', kind: 'control', from: 'start', to: 'read' },
+      { id: 'e1230', kind: 'data', from: ['read', 'text'], to: ['done', 'text'] },
     ],
   };
   service.projects.createWorkflow(info.id, { id: 'failing', value: { name: '读取失败', graph } });
-  const first = await service.startProject(info.id, { workflowId: 'failing', inputs: {} });
+  const first = await service.startProject(info.id, { workflowId: 'failing' });
   await service.idle();
   const failed = service.snapshot(first.runId);
   assert.equal(failed.status, 'failed');
   assert.deepEqual(failed.actions, [], '终态运行不提供控制或重跑动作');
-  const next = await service.startProject(info.id, { workflowId: 'failing', inputs: {} });
+  const next = await service.startProject(info.id, { workflowId: 'failing' });
   assert.notEqual(next.runId, first.runId);
   assert.equal(service.snapshot(next.runId).workspaceId, info.id);
   await service.idle();

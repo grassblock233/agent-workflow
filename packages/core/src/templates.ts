@@ -12,7 +12,7 @@ export function install(db: Database, root: string) {
         if (kind === 'agents' ? !name.name.endsWith('.json') : !name.isDirectory()) continue;
         const id = name.name.replace(/\.json$/, '');
         if (db.resource(key, id)) continue;
-        const file = join(root, kind, name.name, ...(kind === 'agents' ? [] : ['workflow.json']));
+        const file = join(root, kind, name.name, ...(kind === 'agents' ? [] : ['text.json']));
         const value = JSON.parse(readFileSync(file, 'utf8'));
         db.publish(key, id, 0, { ...value, builtIn: true });
       }

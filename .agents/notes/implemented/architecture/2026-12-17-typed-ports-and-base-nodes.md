@@ -33,6 +33,6 @@ Status: implemented
 
 ## Testing
 
-[图引擎测试](../../../../packages/workflow/tests/base-nodes.test.ts)覆盖常量、分支、跳过、反馈上限、禁用和端口类型；[输入测试](../../../../packages/workflow/tests/inputs.test.ts)覆盖同名消歧、默认值、类型拒绝和注入运行；[处理器测试](../../../../packages/runtime/tests/base-nodes.test.ts)覆盖模板、拼接、JSON 提取、合并和非法配置；[集成测试](../../../../tests/integration/base-flow.test.ts)覆盖两次运行、草稿保存、文件附件授权、提问与确认重启；[浏览器工作台用例](../../../../tests/e2e/studio.mjs)覆盖节点/连线工具栏、拖线兼容节点和两次运行。
+[图引擎测试](../../../../packages/workflow/tests/base-nodes.test.ts)覆盖常量、分支、跳过、反馈上限、禁用和端口类型；输入测试（历史用例见 `a092159`）覆盖同名消歧、默认值、类型拒绝和注入运行；处理器测试（历史用例见 `a092159`）覆盖模板、拼接、JSON 提取、合并和非法配置；[集成测试](../../../../tests/integration/base-flow.test.ts)覆盖两次运行、草稿保存、文件附件授权、提问与确认重启；[浏览器工作台用例](../../../../tests/e2e/studio.mjs)覆盖节点/连线工具栏、拖线兼容节点和两次运行。
 
 独立宿主的[文本图入口](2026-12-19-text-graph.md)限定公开值为字符串，复用调度器和调用帧，工程工作流入口仍沿用原有契约。

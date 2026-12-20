@@ -14,13 +14,13 @@ const counterFixture = fileURLToPath(new URL('../fixtures/mcp-counter.mjs', impo
 function workflow(template: string) {
   return {
     nodes: [
-      { id: 'start', type: 'start', config: { outputs: { task: 'String' } } },
-      { id: 'agent', type: 'agent', config: { template } },
-      { id: 'end', type: 'end', config: { inputs: { text: 'String' } } },
+      { id: 'start', type: 'start', config: { outputs: [{ id: 'task', label: '任务', default: '去掉标题首尾空格' }] } },
+      { id: 'agent', type: 'agent', config: { mode:'normal',inputs:[{id:'task',label:'任务'}], template } },
+      { id: 'end', type: 'end', config: { inputs: [{id:'text',label:'正文'}] } },
     ],
     edges: [
-      { kind: 'data', from: ['start', 'task'], to: ['agent', 'task'] },
-      { kind: 'data', from: ['agent', 'text'], to: ['end', 'text'] },
+      { id: 'e22', kind: 'data', from: ['start', 'task'], to: ['agent', 'task'] },
+      { id: 'e23', kind: 'data', from: ['agent', 'text'], to: ['end', 'text'] },
     ],
   } as any;
 }
@@ -45,7 +45,7 @@ test('角色按自动模式加载技能正文并暴露固定资源读取工具',
     skills: [{ id: 'code-review', source: 'project-agents', mode: 'auto', required: true }],
   }).id;
   const workflowId = s.library.publish('workflows', { name: '技能流程', graph: workflow(templateId) }).id;
-  const id = (await s.start({ workspaceId, workflowId, inputs: { task: '审查保存逻辑' } })).id;
+  const id = (await s.start({ workspaceId, workflowId })).id;
   await s.idle();
   const view = s.snapshot(id);
   assert.equal(view.status, 'completed', view.reason);
@@ -93,7 +93,7 @@ test('MCP 工具按需加载在下一轮出现，并按授权调用一次', asyn
     mcp: [{ serverId: 'mock', tools: ['echo'], loading: 'on-demand', required: true }],
   }).id;
   const workflowId = s.library.publish('workflows', { name: 'MCP 流程', graph: workflow(templateId) }).id;
-  const id = (await s.start({ workspaceId, workflowId, inputs: { task: '调用远程工具' } })).id;
+  const id = (await s.start({ workspaceId, workflowId })).id;
   await s.idle();
   const view = s.snapshot(id);
   assert.equal(view.status, 'completed', view.reason);
@@ -147,7 +147,7 @@ test('MCP 审批前不发业务请求，重启后批准只调用一次', async (
     mcp: [{ serverId: 'mock', tools: ['echo'], loading: 'on-demand', required: true }],
   }).id;
   const workflowId = s.library.publish('workflows', { name: '审批流程', graph: workflow(templateId) }).id;
-  const id = (await s.start({ workspaceId, workflowId, inputs: { task: '调用工具' } })).id;
+  const id = (await s.start({ workspaceId, workflowId })).id;
   await s.idle();
   const waiting = s.snapshot(id);
   assert.equal(waiting.status, 'waiting');
@@ -204,7 +204,7 @@ test('审批等待期间撤权后不发送业务请求', async (t) => {
     mcp: [{ serverId: 'mock', tools: ['write_note'], loading: 'on-demand', required: true }],
   }).id;
   const workflowId = s.library.publish('workflows', { name: '撤权流程', graph: workflow(templateId) }).id;
-  const id = (await s.start({ workspaceId, workflowId, inputs: { task: '写入' } })).id;
+  const id = (await s.start({ workspaceId, workflowId })).id;
   await s.idle();
   const approval = s.snapshot(id).interactions.find((item) => item.kind === 'approval');
   assert.ok(approval);
@@ -251,7 +251,7 @@ test('运行固定技能正文，编辑后旧运行仍读旧资源、新运行�
     skills: [{ id: 'code-review', source: 'project-agents', mode: 'auto', required: true }],
   }).id;
   const workflowId = s.library.publish('workflows', { name: '固定技能流程', graph: workflow(templateId) }).id;
-  const first = (await s.start({ workspaceId, workflowId, inputs: { task: '审查旧版本' } })).id;
+  const first = (await s.start({ workspaceId, workflowId })).id;
   await s.idle();
   const q = s.snapshot(first).interactions.find((item) => item.kind === 'business');
   assert.ok(q);
@@ -262,7 +262,7 @@ test('运行固定技能正文，编辑后旧运行仍读旧资源、新运行�
   assert.equal(s.snapshot(first).status, 'completed', s.snapshot(first).reason);
   assert.match(JSON.stringify(requests.at(-1)?.messages ?? []), /旧分级规则/);
   assert.ok(!JSON.stringify(requests.at(-1)?.messages ?? []).includes('新分级规则'));
-  const second = (await s.start({ workspaceId, workflowId, inputs: { task: '审查新版本' } })).id;
+  const second = (await s.start({ workspaceId, workflowId })).id;
   await s.idle();
   assert.equal(s.snapshot(second).status, 'completed', s.snapshot(second).reason);
   assert.match(JSON.stringify(requests.at(-1)?.messages ?? []), /新分级规则/);
@@ -283,14 +283,13 @@ test('必需的手动技能未选择时阻止启动，显式选择后首轮交�
     skills: [{ id: 'release-check', source: 'project-agents', mode: 'manual', required: true }],
   }).id;
   const workflowId = s.library.publish('workflows', { name: '手动技能流程', graph: workflow(templateId) }).id;
-  const missing = (await s.start({ workspaceId, workflowId, inputs: { task: '检查' } })).id;
+  const missing = (await s.start({ workspaceId, workflowId })).id;
   await s.idle();
   assert.equal(s.snapshot(missing).status, 'failed');
   assert.match(s.snapshot(missing).reason ?? '', /SKILL_SELECTION_REQUIRED/);
   const selected = (await s.start({
     workspaceId,
     workflowId,
-    inputs: { task: '检查' },
     skillSelections: [{ nodeId: 'agent', source: 'project-agents', id: 'release-check' }],
   })).id;
   await s.idle();
@@ -621,7 +620,6 @@ test('工程运行镜像只保留能力摘要，不复制固定技能正文', as
   });
   const run = await s.startProject(project.id, {
     workflowId: flow.id,
-    inputs: { task: '执行镜像检查' },
   });
   await s.idle();
   const raw = readFileSync(join(dir, '.weave', 'runs', run.id + '.json'), 'utf8');
@@ -686,7 +684,6 @@ test('运行镜像不复制 MCP 原始参数/结果与短技能正文', async (t
   });
   const run = await s.startProject(project.id, {
     workflowId: flow.id,
-    inputs: { task: '调用外部工具' },
   });
   await s.idle();
   const waiting = s.snapshot(run.id);
@@ -747,7 +744,7 @@ test('MCP 调用结果未知时进入外部效果核对而不是可重试错误'
     mcp: [{ serverId: 'mock', tools: ['echo'], loading: 'on-demand', required: true }],
   }).id;
   const workflowId = s.library.publish('workflows', { name: '未知结果流程', graph: workflow(templateId) }).id;
-  const id = (await s.start({ workspaceId, workflowId, inputs: { task: '调用丢失响应的工具' } })).id;
+  const id = (await s.start({ workspaceId, workflowId })).id;
   await s.idle();
   const view = s.snapshot(id);
   assert.equal(view.status, 'waiting', view.reason);
@@ -814,22 +811,22 @@ test('技能引用检查按当前角色与工作流节点统计，旧版本节�
           name: '旧版本流程',
           graph: {
             nodes: [
-              { id: 'start', type: 'start', config: { outputs: { task: 'String' } } },
+              { id: 'start', type: 'start', config: { outputs: [{ id: 'task', label: '任务', default: '去掉标题首尾空格' }] } },
               {
                 id: 'agent',
                 type: 'agent',
-                config: { template: 'pinned-role', version: first.version },
+                config: { mode:'normal',inputs:[{id:'task',label:'任务'}], template: 'pinned-role', version: first.version },
               },
-              { id: 'end', type: 'end', config: { inputs: { text: 'String' } } },
+              { id: 'end', type: 'end', config: { inputs: [{id:'text',label:'正文'}] } },
             ],
             edges: [
-              { kind: 'data', from: ['start', 'task'], to: ['agent', 'task'] },
-              { kind: 'data', from: ['agent', 'text'], to: ['end', 'text'] },
+              { id: 'e823', kind: 'data', from: ['start', 'task'], to: ['agent', 'task'] },
+              { id: 'e824', kind: 'data', from: ['agent', 'text'], to: ['end', 'text'] },
             ],
           },
         },
       }),
-    /INVALID_VERSION/,
+    /INVALID_FIELD version/,
   );
   s.projects.createWorkflow(project.id, {
     id: 'current-flow',
@@ -837,13 +834,13 @@ test('技能引用检查按当前角色与工作流节点统计，旧版本节�
       name: '固定版本流程',
       graph: {
         nodes: [
-          { id: 'start', type: 'start', config: { outputs: { task: 'String' } } },
-          { id: 'agent', type: 'agent', config: { template: 'pinned-role' } },
-          { id: 'end', type: 'end', config: { inputs: { text: 'String' } } },
+          { id: 'start', type: 'start', config: { outputs: [{ id: 'task', label: '任务', default: '去掉标题首尾空格' }] } },
+          { id: 'agent', type: 'agent', config: { mode:'normal',inputs:[{id:'task',label:'任务'}], template: 'pinned-role' } },
+          { id: 'end', type: 'end', config: { inputs: [{id:'text',label:'正文'}] } },
         ],
         edges: [
-          { kind: 'data', from: ['start', 'task'], to: ['agent', 'task'] },
-          { kind: 'data', from: ['agent', 'text'], to: ['end', 'text'] },
+          { id: 'e842', kind: 'data', from: ['start', 'task'], to: ['agent', 'task'] },
+          { id: 'e843', kind: 'data', from: ['agent', 'text'], to: ['end', 'text'] },
         ],
       },
     },

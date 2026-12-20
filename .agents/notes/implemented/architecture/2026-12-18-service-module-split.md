@@ -34,6 +34,6 @@ Status: implemented
 
 ## Testing
 
-[库测试](../../../../packages/core/tests/library.test.ts)覆盖供应商连接测试分类与提示词预览行为；[服务集成](../../../../tests/integration/service.test.ts)与[工程集成](../../../../tests/integration/projects.test.ts)覆盖快照、轨迹、交互回答与工程运行的实时/文件区别；[工作台契约测试](../../../../tests/integration/workbench-contract.test.ts)覆盖单份资源、重复启动与归档恢复；[需求分析](../../../../tests/integration/requirements.test.ts)、[群聊](../../../../tests/integration/group-chat.test.ts)与[任务执行](../../../../tests/integration/execution.test.ts)覆盖启动、审批与补证；[客户端运行逻辑](../../../../packages/client/tests/runLogic.test.ts)与[浏览器回归](../../../../tests/e2e/README.md)验证运行状态与快照界面。
+[库测试](../../../../packages/core/tests/library.test.ts)覆盖供应商连接测试分类与提示词预览行为；[服务集成](../../../../tests/integration/service.test.ts)与[工程集成](../../../../tests/integration/projects.test.ts)覆盖快照、轨迹、交互回答与工程运行的实时/文件区别；[工作台契约测试](../../../../tests/integration/workbench-contract.test.ts)覆盖单份资源、重复启动与归档恢复；需求分析（历史用例见 `a092159`）、[群聊](../../../../tests/integration/group-chat.test.ts)与[任务执行](../../../../tests/integration/execution.test.ts)覆盖启动、审批与补证；[客户端运行逻辑](../../../../packages/client/tests/runLogic.test.ts)与[浏览器回归](../../../../tests/e2e/README.md)验证运行状态与快照界面。
 
 根运行的启动条件和隐式交接规则以[根运行启动检查](../architecture/2026-12-19-root-run-admission.md)为准。

@@ -41,13 +41,13 @@ function testExtensions(): Extensions {
 function workflow(template: string) {
   return {
     nodes: [
-      { id: 'start', type: 'start', config: { outputs: { task: 'String' } } },
-      { id: 'agent', type: 'agent', config: { template } },
-      { id: 'end', type: 'end', config: { inputs: { text: 'String' } } },
+      { id: 'start', type: 'start', config: { outputs: [{ id: 'task', label: '任务', default: '去掉标题首尾空格' }] } },
+      { id: 'agent', type: 'agent', config: { mode:'normal',inputs:[{id:'task',label:'任务'}], template } },
+      { id: 'end', type: 'end', config: { inputs: [{id:'text',label:'正文'}] } },
     ],
     edges: [
-      { kind: 'data', from: ['start', 'task'], to: ['agent', 'task'] },
-      { kind: 'data', from: ['agent', 'text'], to: ['end', 'text'] },
+      { id: 'e49', kind: 'data', from: ['start', 'task'], to: ['agent', 'task'] },
+      { id: 'e50', kind: 'data', from: ['agent', 'text'], to: ['end', 'text'] },
     ],
   } as any;
 }
@@ -55,15 +55,15 @@ function workflow(template: string) {
 function sequentialWorkflow(template: string) {
   return {
     nodes: [
-      { id: 'start', type: 'start', config: { outputs: { task: 'String' } } },
-      { id: 'first', type: 'agent', config: { template } },
-      { id: 'second', type: 'agent', config: { template } },
-      { id: 'end', type: 'end', config: { inputs: { text: 'String' } } },
+      { id: 'start', type: 'start', config: { outputs: [{ id: 'task', label: '任务', default: '去掉标题首尾空格' }] } },
+      { id: 'first', type: 'agent', config: { mode:'normal',inputs:[{id:'task',label:'任务'}], template } },
+      { id: 'second', type: 'agent', config: { mode:'normal',inputs:[{id:'task',label:'任务'}], template } },
+      { id: 'end', type: 'end', config: { inputs: [{id:'text',label:'正文'}] } },
     ],
     edges: [
-      { kind: 'data', from: ['start', 'task'], to: ['first', 'task'] },
-      { kind: 'data', from: ['first', 'text'], to: ['second', 'task'] },
-      { kind: 'data', from: ['second', 'text'], to: ['end', 'text'] },
+      { id: 'e64', kind: 'data', from: ['start', 'task'], to: ['first', 'task'] },
+      { id: 'e65', kind: 'data', from: ['first', 'text'], to: ['second', 'task'] },
+      { id: 'e66', kind: 'data', from: ['second', 'text'], to: ['end', 'text'] },
     ],
   } as any;
 }
@@ -71,12 +71,12 @@ function sequentialWorkflow(template: string) {
 function moduleWorkflow(template: string, moduleName: string) {
   return {
     nodes: [
-      { id: 'start', type: 'start', config: { outputs: { task: 'String' } } },
+      { id: 'start', type: 'template', config: { template: '检查' } },
       { id: 'run', type: 'module', config: { name: moduleName } },
-      { id: 'end', type: 'end', config: { inputs: { text: 'String' } } },
+      { id: 'end', type: 'end', config: { inputs: { text: 'String' as const } } },
     ],
     edges: [
-      { kind: 'data', from: ['start', 'task'], to: ['run', 'task'] },
+      { kind: 'data', from: ['start', 'text'], to: ['run', 'task'] },
       { kind: 'data', from: ['run', 'text'], to: ['end', 'text'] },
     ],
   } as any;
@@ -217,11 +217,11 @@ test('角色保存拒绝非内置工具，内联 optionalTools 不会向模型�
   );
   const graph = {
     nodes: [
-      { id: 'start', type: 'start', config: { outputs: { task: 'String' } } },
+      { id: 'start', type: 'start', config: { outputs: [{ id: 'task', label: '任务', default: '去掉标题首尾空格' }] } },
       {
         id: 'agent',
         type: 'agent',
-        config: {
+        config: { mode:'normal',inputs:[{id:'task',label:'任务'}],
           definition: {
             name: '内联角色',
             systemPrompt: '只使用内置工具。',
@@ -230,15 +230,15 @@ test('角色保存拒绝非内置工具，内联 optionalTools 不会向模型�
           },
         },
       },
-      { id: 'end', type: 'end', config: { inputs: { text: 'String' } } },
+      { id: 'end', type: 'end', config: { inputs: [{id:'text',label:'正文'}] } },
     ],
     edges: [
-      { kind: 'data', from: ['start', 'task'], to: ['agent', 'task'] },
-      { kind: 'data', from: ['agent', 'text'], to: ['end', 'text'] },
+      { id: 'e236', kind: 'data', from: ['start', 'task'], to: ['agent', 'task'] },
+      { id: 'e237', kind: 'data', from: ['agent', 'text'], to: ['end', 'text'] },
     ],
   } as any;
   const workflowId = s.library.publish('workflows', { name: '内联能力边界', graph }, 'inline-boundary').id;
-  const runId = (await s.start({ workspaceId, workflowId, inputs: { task: '你好' } })).id;
+  const runId = (await s.start({ workspaceId, workflowId })).id;
   await s.idle();
   const view = s.snapshot(runId);
   assert.equal(view.status, 'completed', view.reason);
@@ -250,7 +250,7 @@ test('角色保存拒绝非内置工具，内联 optionalTools 不会向模型�
   assert.ok(!names.some((name) => name.startsWith('mcp__')), JSON.stringify(names));
 });
 
-test('动态成员能力上限：越权必需技能/MCP 拒绝，可选剔除，相同绑定可继承', async (t) => {
+test('普通节点即使引用管理角色也不能创建成员或转授技能与 MCP', async (t) => {
   const { s, dir, workspaceId } = environment(t, [
     answer(
       '',
@@ -330,34 +330,15 @@ test('动态成员能力上限：越权必需技能/MCP 拒绝，可选剔除，
     { name: '成员能力上限流程', graph: workflow('manager-role') },
     'member-capability-boundary',
   ).id;
-  const runId = (await s.start({ workspaceId, workflowId, inputs: { task: '创建成员' } })).id;
+  const runId = (await s.start({ workspaceId, workflowId })).id;
   await s.idle();
   const view = s.snapshot(runId);
   assert.equal(view.status, 'completed', view.reason);
-  for (const id of ['s-req', 'm-req']) {
-    const item = entryById(s, runId, id);
-    assert.equal(item.result?.status, 'error', id);
-    assert.equal((item.result as { code?: string } | undefined)?.code, 'CAPABILITY_ESCALATION', id);
+  for (const id of ['s-req','s-opt','s-same','m-req','m-opt','m-same']) {
+    const item=entryById(s,runId,id);
+    assert.equal((item.result as {code?:string})?.code,'TOOL_UNAVAILABLE',id);
   }
-  const created = Object.fromEntries(
-    ['s-opt', 's-same', 'm-opt', 'm-same'].map((id) => [
-      id,
-      ((entryById(s, runId, id).result as { data?: { id?: string } } | undefined)?.data?.id ?? ''),
-    ]),
-  );
-  assert.deepEqual(created, { 's-opt': 'M1', 's-same': 'M2', 'm-opt': 'M3', 'm-same': 'M4' });
-  const job = s.load(runId) as unknown as {
-    teams?: Record<string, { members: { id: string; definition: any }[] }>;
-  };
-  const team = Object.values(job.teams ?? {}).find((scope) =>
-    scope.members.some((member) => member.id === 'M1'),
-  );
-  assert.ok(team, 'missing team');
-  const members = Object.fromEntries(team!.members.map((member) => [member.id, member]));
-  assert.equal(members.M1.definition.skills, undefined);
-  assert.deepEqual(members.M2.definition.skills, definitions['child-skill-same'].skills);
-  assert.equal(members.M3.definition.mcp, undefined);
-  assert.deepEqual(members.M4.definition.mcp, definitions['child-mcp-same'].mcp);
+  assert.equal(Object.keys(s.load(runId).teams??{}).length,0);
   assert.deepEqual(counterLines(mcp.counter), []);
 });
 
@@ -391,7 +372,7 @@ test('提交 submit_task_result/submit_review/report_blocker 后再调用 MCP �
     { name: '提交边界流程', graph: moduleWorkflow('mcp-committer', 'capability-commit-boundary') },
     'commit-boundary-flow',
   ).id;
-  const runId = (await s.start({ workspaceId, workflowId, inputs: { task: '检查提交边界' } })).id;
+  const runId = (await s.start({ workspaceId, workflowId })).id;
   await s.idle();
   const view = s.snapshot(runId);
   assert.equal(view.status, 'completed', view.reason);
@@ -451,7 +432,7 @@ test('只读工作区默认拒绝 MCP，匹配目标的例外授权后可调用�
     'readonly-required-flow',
   ).id;
   const start = async (workflowId: string) => {
-    const runId = (await s.start({ workspaceId, workflowId, inputs: { task: '只读检查' } })).id;
+    const runId = (await s.start({ workspaceId, workflowId })).id;
     return { runId };
   };
   // 可选绑定在只读工作区无例外时运行继续，但不暴露任何 MCP 工具。
@@ -525,7 +506,7 @@ test('MCP 停用后重新启用，同一实例连续调用会重新建立 lease'
     { name: '重新连接流程', graph: workflow('reconnect-role') },
     'reconnect-flow',
   ).id;
-  const runId = (await s.start({ workspaceId, workflowId, inputs: { task: '重新连接' } })).id;
+  const runId = (await s.start({ workspaceId, workflowId })).id;
   await s.idle();
   const waiting = s.snapshot(runId);
   assert.equal(waiting.status, 'waiting');
@@ -570,7 +551,7 @@ test('修改 MCP 目标指纹后，进行中的调用被拒绝且新运行报 TA
     { name: '目标变更流程', graph: workflow('target-role') },
     'target-flow',
   ).id;
-  const runId = (await s.start({ workspaceId, workflowId, inputs: { task: '目标变更' } })).id;
+  const runId = (await s.start({ workspaceId, workflowId })).id;
   await s.idle();
   const waiting = s.snapshot(runId);
   assert.equal(waiting.status, 'waiting');
@@ -592,7 +573,7 @@ test('修改 MCP 目标指纹后，进行中的调用被拒绝且新运行报 TA
   const after = entryById(s, runId, 'target-after');
   assert.equal(after.result?.status, 'error');
   assert.deepEqual(counterLines(mcp.counter), ['echo']);
-  const nextRun = (await s.start({ workspaceId, workflowId, inputs: { task: '新的运行' } })).id;
+  const nextRun = (await s.start({ workspaceId, workflowId })).id;
   await s.idle();
   const failed = s.snapshot(nextRun);
   assert.equal(failed.status, 'failed');
@@ -629,7 +610,7 @@ test('审批等待期间轮换凭据后，旧审批不发送调用，新请求�
     { name: '凭据轮换流程', graph: workflow('credential-role') },
     'credential-flow',
   ).id;
-  const runId = (await s.start({ workspaceId, workflowId, inputs: { task: '轮换凭据' } })).id;
+  const runId = (await s.start({ workspaceId, workflowId })).id;
   await s.idle();
   const waiting = s.snapshot(runId);
   assert.equal(waiting.status, 'waiting');
@@ -696,7 +677,7 @@ test('运行开始后修改技能正文，尚未创建的节点实例应使用�
     { name: '快照固定流程', graph: sequentialWorkflow('snap-viewer') },
     'snapshot-flow',
   ).id;
-  const runId = (await s.start({ workspaceId, workflowId, inputs: { task: '检查快照' } })).id;
+  const runId = (await s.start({ workspaceId, workflowId })).id;
   await s.idle();
   const waiting = s.snapshot(runId);
   assert.equal(waiting.status, 'waiting');
@@ -711,7 +692,7 @@ test('运行开始后修改技能正文，尚未创建的节点实例应使用�
     agents: Record<string, { invocations: { input: string }[]; capabilities?: any }>;
   };
   const second = Object.values(job.agents).find((agent) =>
-    agent.invocations.some((invocation) => invocation.input === '第一个节点完成'),
+    agent.invocations.some((invocation) => invocation.input.includes('第一个节点完成')),
   );
   assert.ok(second, 'missing second node instance');
   assert.match(
@@ -751,7 +732,7 @@ test('运行开始后放宽 MCP 授权，尚未创建的节点实例仍受运行
     { name: '授权上限流程', graph: sequentialWorkflow('relax-role') },
     'relax-flow',
   ).id;
-  const runId = (await s.start({ workspaceId, workflowId, inputs: { task: '检查授权上限' } })).id;
+  const runId = (await s.start({ workspaceId, workflowId })).id;
   await s.idle();
   const waiting = s.snapshot(runId);
   assert.equal(waiting.status, 'waiting');
@@ -804,7 +785,7 @@ test('已创建实例复用不继承其他实例的已加载技能集合', async
     { name: '实例复用流程', graph: moduleWorkflow('viewer', 'capability-reuse') },
     'reuse-flow',
   ).id;
-  const runId = (await s.start({ workspaceId, workflowId, inputs: { task: '检查实例隔离' } })).id;
+  const runId = (await s.start({ workspaceId, workflowId })).id;
   await s.idle();
   const view = s.snapshot(runId);
   assert.equal(view.status, 'completed', view.reason);
@@ -946,11 +927,11 @@ test('技能删除在无引用时成功，被角色、工作流或活动运行�
   s.projects.deleteAgent(project.id, 'holder');
   const graph = {
     nodes: [
-      { id: 'start', type: 'start', config: { outputs: { task: 'String' } } },
+      { id: 'start', type: 'start', config: { outputs: [{ id: 'task', label: '任务', default: '去掉标题首尾空格' }] } },
       {
         id: 'agent',
         type: 'agent',
-        config: {
+        config: { mode:'normal',inputs:[{id:'task',label:'任务'}],
           definition: {
             name: '内联持有者',
             systemPrompt: '使用技能。',
@@ -959,11 +940,11 @@ test('技能删除在无引用时成功，被角色、工作流或活动运行�
           },
         },
       },
-      { id: 'end', type: 'end', config: { inputs: { text: 'String' } } },
+      { id: 'end', type: 'end', config: { inputs: [{id:'text',label:'正文'}] } },
     ],
     edges: [
-      { kind: 'data', from: ['start', 'task'], to: ['agent', 'task'] },
-      { kind: 'data', from: ['agent', 'text'], to: ['end', 'text'] },
+      { id: 'e965', kind: 'data', from: ['start', 'task'], to: ['agent', 'task'] },
+      { id: 'e966', kind: 'data', from: ['agent', 'text'], to: ['end', 'text'] },
     ],
   } as any;
   s.projects.createWorkflow(project.id, {
@@ -979,7 +960,7 @@ test('技能删除在无引用时成功，被角色、工作流或活动运行�
   response = await remove();
   assert.equal(response.status, 409);
   assert.equal((await response.json()).code, 'RESOURCE_REFERENCED');
-  const started = await s.startProject(project.id, { workflowId: 'hold-flow', inputs: { task: '等待' } });
+  const started = await s.startProject(project.id, { workflowId: 'hold-flow' });
   await s.idle();
   assert.equal(s.snapshot(started.runId).status, 'waiting');
   references = await s.skillReferences(project.id, 'project', 'held');
@@ -1034,7 +1015,7 @@ test('禁用必需技能暂停活动运行，恢复后新运行失败而旧运�
     id: 'live-flow',
     value: { name: '禁用流程', graph: workflow('live-viewer') },
   });
-  const started = await s.startProject(project.id, { workflowId: 'live-flow', inputs: { task: '查看' } });
+  const started = await s.startProject(project.id, { workflowId: 'live-flow' });
   await s.idle();
   let view = s.snapshot(started.runId);
   assert.equal(view.status, 'waiting');
@@ -1072,7 +1053,6 @@ test('禁用必需技能暂停活动运行，恢复后新运行失败而旧运�
   // 同一工作流仍有未结束根运行：重复启动返回已有运行，不创建失败的新运行。
   const duplicate = await s.startProject(project.id, {
     workflowId: 'live-flow',
-    inputs: { task: '禁用后新运行' },
   });
   assert.equal(duplicate.runId, started.runId);
   await s.idle();
@@ -1158,7 +1138,7 @@ test('加载超大 MCP Schema 超出模型预算返回 TOOL_BUDGET_EXCEEDED 且�
     { name: '预算检查流程', graph: workflow('budget-role') },
     'budget-flow',
   ).id;
-  const runId = (await s.start({ workspaceId, workflowId, inputs: { task: '加载超大工具' } })).id;
+  const runId = (await s.start({ workspaceId, workflowId })).id;
   await s.idle();
   const view = s.snapshot(runId);
   assert.equal(view.status, 'completed', view.reason);
@@ -1223,17 +1203,17 @@ test('必需技能禁用时暂停尚未创建实例的等待运行', async (t) =
             type: 'question',
             config: { question: '继续吗？', type: 'text', required: true, title: '确认' },
           },
-          { id: 'agent', type: 'agent', config: { template: 'later-role' } },
-          { id: 'end', type: 'end', config: { inputs: { text: 'String' } } },
+          { id: 'agent', type: 'agent', config: { mode:'normal',inputs:[{id:'task',label:'任务'}], template: 'later-role' } },
+          { id: 'end', type: 'end', config: { inputs: [{id:'text',label:'正文'}] } },
         ],
         edges: [
-          { kind: 'data', from: ['ask', 'answer'], to: ['agent', 'task'] },
-          { kind: 'data', from: ['agent', 'text'], to: ['end', 'text'] },
+          { id: 'e1229', kind: 'data', from: ['ask', 'answer'], to: ['agent', 'task'] },
+          { id: 'e1230', kind: 'data', from: ['agent', 'text'], to: ['end', 'text'] },
         ],
       },
     },
   });
-  const run = await s.startProject(project.id, { workflowId: 'later-flow', inputs: {} });
+  const run = await s.startProject(project.id, { workflowId: 'later-flow' });
   await s.idle();
   let view = s.snapshot(run.runId);
   assert.equal(view.status, 'waiting');

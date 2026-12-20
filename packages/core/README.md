@@ -54,7 +54,7 @@ try {
 
 [文本图](../../docs/backend/modules.md#4-文本图边界)使用 `await service.startProject(projectId, { workflowId })`，本地输入与入口默认值从保存的定义读取。运行时解析工程内调用并冻结各个子帧。该入口不接受 `inputs`。
 
-每个工程以自身 ID 作为本机 `workspaces` 记录 ID，记录目录与工具授权。工程资源不进入 SQLite 资源表；`projects.catalog(projectId)` 把本机 providers、models、工作区、全局角色与工程文件中的工作流、角色、模块合并成一次运行专用的目录，工程文件中的同 ID 资源优先。带表单工作流的 `await service.startProject(projectId, {workflowId, inputs, title?})` 在启动前用 `runInputs` 汇总顶层入口端口与 `input`、`file`、`directory` 节点，`prepareRun` 校验并注入本次输入节点值，`applyAttachments` 解析文件/目录路径并核对存在性、类型、读取权限与工作区授权，随后把核对后的真实路径写入运行副本和表单值，再以启动时绑定的图和内容启动运行；请求携带旧 `version` 返回 `INVALID_VERSION`。同一工作流已有活动根运行时再次启动返回该运行，不重复创建。原图和默认值不改；`startInputs` 保存表单实际值。`validateProject(projectId, graph, mode)` 在 `mode: 'run'` 时执行完整校验，在 `'draft'` 时允许缺少必填连接和不可达节点；保存工程工作流使用 draft，启动运行使用完整校验。
+每个工程以自身 ID 作为本机 `workspaces` 记录 ID，记录目录与工具授权。工程资源不进入 SQLite 资源表；`projects.catalog(projectId)` 把本机 providers、models、工作区、全局角色与工程文件中的工作流、角色、模块合并成一次运行专用的目录，工程文件中的同 ID 资源优先。两个启动入口都在查询活动运行前拒绝旧的 `inputs`、`handoff` 和 `version` 字段。省略标题时使用工作流名称。同一工作流已有活动根运行时再次启动返回该运行，不重复创建。`validateProject(projectId, graph, mode)` 在 `mode: 'run'` 时执行完整校验，在 `'draft'` 时允许缺少必填连接和不可达节点；保存工程工作流使用 draft，启动运行使用完整校验。
 
 工程路由、仓库路由与旧版命令路由由 [@weave/http](../http/README.md#工程与仓库路由) 挂载；请求会话、CSRF、幂等键与错误格式见[本机 API](../http/README.md#本机-api)，错误分类与脱敏由本包的 `describeError` 提供。
 
@@ -108,7 +108,7 @@ Agent 按连线授权获得 `memory_read` 或 `memory_write`。当相应操作�
 
 ## 运行与恢复
 
-`library.publish` 以版本 0 新建资源，服务生成 ID；对已有身份发布时校验内部版本并替换当前正文。`await service.start({workflowId, workspaceId, inputs})` 在当前工程与工作流上启动全新运行，绑定本次可访问的目录、图、角色、工具和模型定义，先提交再调度；传入 `version` 返回 `INVALID_VERSION`。`startProject` 在同一工作流已有活动根运行时返回该运行；多个工作流可并行，默认最多 4 个活跃运行、每根 8 个计算节点、全局 4 个模型请求。`idle()` 等待当前可执行工作收尾，等待用户的实例仍保留。
+`library.publish` 以版本 0 新建资源，服务生成 ID；对已有身份发布时校验内部版本并替换当前正文。`await service.start({workflowId, workspaceId})` 在当前工程与工作流上启动全新运行，绑定本次可访问的目录、图、角色、工具和模型定义，先提交再调度；传入 `version` 返回 `INVALID_VERSION`。`startProject` 在同一工作流已有活动根运行时返回该运行；多个工作流可并行，默认最多 4 个活跃运行、每根 8 个计算节点、全局 4 个模型请求。`idle()` 等待当前可执行工作收尾，等待用户的实例仍保留。
 
 `control` 提供取消与内部暂停/继续命令；工作台不暴露手动暂停或继续按钮。必需能力失效时运行进入系统暂停并写入原因，条件恢复后由服务重新核验并自动唤醒原根运行，终止请求优先于迟到的恢复通知；规则见[运行生命周期与快照](../../docs/backend/runs.md#23-谁负责恢复)。`answer` 使用交互自身修订号，草稿只保存，正式回答登记继续资格。运行快照和事件在同一事务提交，调度以数据库为准。启动检查未终结运行、已保存回答和原调用，校验工作区、模型及检查点格式。写入意图先于文件操作落盘。只有意图时通过实际内容摘要核对，未知状态保留资源占用。
 

@@ -91,7 +91,6 @@ export type Job = MemoryState & {
   operations: Record<string, Operation>;
   trace: Trace[];
   title: string;
-  startInputs?: Values;
   shellPolicy?: ShellPolicy;
   repository?: { root: string; branch: string | null; sha: string; common: string };
   cleanup?: string[];

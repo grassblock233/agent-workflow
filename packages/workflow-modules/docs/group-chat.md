@@ -1,6 +1,6 @@
 # 群聊
 
-`group-chat` 模块把[主持式讨论](multi-agent-debate.md)封装成一次群聊：接收讨论目标与可选材料，按预置议题或主持人制定的议程逐题发言，交付公开记录和汇总结论。模块不发布规格文档，也不创建 Git 工作树；需要需求审查或执行交付时使用对应模块。实现见 [group-chat 入口](../src/group-chat/index.ts)，模板见[群聊工作流](../../../templates/workflows/group-chat/workflow.json)。
+`group-chat` 模块把[主持式讨论](multi-agent-debate.md)封装成一次群聊：接收讨论目标与可选材料，按预置议题或主持人制定的议程逐题发言，交付公开记录和汇总结论。模块不发布规格文档，也不创建 Git 工作树；需要需求审查或执行交付时使用对应模块。实现见 [group-chat 入口](../src/group-chat/index.ts)，模板见[群聊工作流](../../../templates/workflows/group-chat/text.json)。
 
 ## 1. 输入、输出与配置
 
@@ -64,7 +64,7 @@
 
 ## 5. 模板
 
-[群聊工作流](../../../templates/workflows/group-chat/workflow.json)从入口接收 `goal` 和可选的 `material`，交给 `group-chat` 模块，并把 `record`、`conclusion` 连接到出口。默认配置为主持人 `facilitator`、可邀请 `analyst` 与 `designer`、`speechRule=host`、`arbitration=true`、每题最多 12 轮。
+[群聊工作流](../../../templates/workflows/group-chat/text.json)从入口接收 `goal` 和可选的 `material`，交给 `group-chat` 模块，并把 `record`、`conclusion` 连接到出口。默认配置为主持人 `facilitator`、可邀请 `analyst` 与 `designer`、`speechRule=host`、`arbitration=true`、每题最多 12 轮。
 
 [群聊工程模板](../../../templates/projects/group-chat.json)的标识为 `group-chat`，前提为 `["model","credential"]`，复用 `facilitator`、`analyst`、`designer` 三个角色模板，默认工作流为 `group-chat`。
 

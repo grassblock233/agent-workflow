@@ -57,26 +57,26 @@ function harness(t: TestContext, options: { client?: boolean; key?: string } = {
 function askGraph(): Graph {
   return {
     nodes: [
-      { id: 'start', type: 'start', config: { outputs: {} } },
+      { id: 'start', type: 'start', config: { outputs: [] } },
       { id: 'ask', type: 'question', config: { question: '继续吗？', type: 'text', title: '请确认' } },
-      { id: 'end', type: 'end', config: { inputs: { answer: 'String' } } },
+      { id: 'end', type: 'end', config: { inputs: [{id:'answer',label:'回答'}] } },
     ],
     edges: [
-      { kind: 'control', from: 'start', to: 'ask' },
-      { kind: 'data', from: ['ask', 'answer'], to: ['end', 'answer'] },
+      { id: 'e65', kind: 'control', from: 'start', to: 'ask' },
+      { id: 'e66', kind: 'data', from: ['ask', 'answer'], to: ['end', 'answer'] },
     ],
   };
 }
 function agentGraph(): Graph {
   return {
     nodes: [
-      { id: 'start', type: 'start', config: { outputs: { task: 'String' } } },
-      { id: 'worker', type: 'agent', config: { template: 'assistant' } },
-      { id: 'end', type: 'end', config: { inputs: { text: 'String' } } },
+      { id: 'start', type: 'start', config: { outputs: [{ id: 'task', label: '任务', default: '去掉标题首尾空格' }] } },
+      { id: 'worker', type: 'agent', config: { mode:'normal',inputs:[{id:'task',label:'任务'}], template: 'assistant' } },
+      { id: 'end', type: 'end', config: { inputs: [{id:'text',label:'正文'}] } },
     ],
     edges: [
-      { kind: 'data', from: ['start', 'task'], to: ['worker', 'task'] },
-      { kind: 'data', from: ['worker', 'text'], to: ['end', 'text'] },
+      { id: 'e78', kind: 'data', from: ['start', 'task'], to: ['worker', 'task'] },
+      { id: 'e79', kind: 'data', from: ['worker', 'text'], to: ['end', 'text'] },
     ],
   };
 }
@@ -145,9 +145,14 @@ test('同一工作流已有活动根运行时重复启动返回原运行', async
   });
   emptyRepository(project.path);
   h.service.projects.createWorkflow(project.id, { id: 'ask-flow', value: { name: '等待流程', graph: askGraph() } });
-  const first = await h.service.startProject(project.id, { workflowId: 'ask-flow', inputs: {} });
+  const first = await h.service.startProject(project.id, { workflowId: 'ask-flow' });
   await h.service.idle();
-  const second = await h.service.startProject(project.id, { workflowId: 'ask-flow', inputs: {} });
+  for(const inputs of [{},null,[]]){
+    const request={workflowId:'ask-flow',inputs};
+    await assert.rejects(h.service.startProject(project.id,request),/INVALID_RUN_INPUTS/);
+    await assert.rejects(h.service.start({...request,workspaceId:project.id}),/INVALID_RUN_INPUTS/);
+  }
+  const second = await h.service.startProject(project.id, { workflowId: 'ask-flow' });
   assert.equal(second.runId, first.runId);
   const view = h.service.projectRunView(project.id, first.runId);
   assert.equal(view.status, 'waiting');
@@ -185,7 +190,7 @@ test('终态运行归档释放私有材料，历史只读且不能再保存为�
     value: { name: '助手', systemPrompt: '只输出结果。', tools: [] },
   });
   h.service.projects.createWorkflow(project.id, { id: 'agent-flow', value: { name: 'Agent 流程', graph: agentGraph() } });
-  const started = await h.service.startProject(project.id, { workflowId: 'agent-flow', inputs: { task: '测试' } });
+  const started = await h.service.startProject(project.id, { workflowId: 'agent-flow' });
   await h.service.idle();
   const done = h.service.snapshot(started.runId);
   assert.equal(done.status, 'completed', done.reason);
@@ -248,7 +253,7 @@ test('模型凭据失效时系统暂停，恢复凭据后自动继续原调用',
     value: { name: '助手', systemPrompt: '按需提问。', tools: ['ask_user'] },
   });
   service.projects.createWorkflow(project.id, { id: 'agent-flow', value: { name: 'Agent 流程', graph: agentGraph() } });
-  const started = await service.startProject(project.id, { workflowId: 'agent-flow', inputs: { task: '测试' } });
+  const started = await service.startProject(project.id, { workflowId: 'agent-flow' });
   await service.idle();
   const waiting = service.snapshot(started.runId);
   const pending = waiting.interactions.find((item) => item.status === 'Pending' && item.kind === 'business')!;
@@ -277,7 +282,7 @@ test('A07 两个启动均通过预检后只创建一个活动运行，预检期�
   const project = service.projects.create({ name: '启动仲裁', path: h.dir('race'), templateId: 'blank' });
   emptyRepository(project.path);
   const flow = service.projects.createWorkflow(project.id, { id: 'ask', value: { name: '等待', graph: askGraph() } });
-  const start = () => service.startProject(project.id, { workflowId: flow.id, inputs: {} });
+  const start = () => service.startProject(project.id, { workflowId: flow.id });
   const preflight = service.preflightRunCapabilities.bind(service);
   let count = 0;
   let arrive!: () => void;
@@ -318,7 +323,7 @@ test('等待后找不到原提交时暂停，恢复原仓库后沿用同一次�
   const project = service.projects.create({ name: '恢复', path: h.dir('recover'), templateId: 'blank' });
   emptyRepository(project.path);
   service.projects.createWorkflow(project.id, { id: 'ask', value: { name: '提问', graph: askGraph() } });
-  const {id} = await service.startProject(project.id,{workflowId:'ask',inputs:{}});
+  const {id} = await service.startProject(project.id,{workflowId:'ask'});
   await service.idle();
   const question=service.snapshot(id).interactions.find(item=>item.status==='Pending')!;
   const {renameSync}=await import('node:fs');

@@ -121,6 +121,6 @@ flowchart TD
 
 [编排模块](../src/task-planning/index.ts)接收 `design: DesignSpec` 与可选的 `reason: JSON`。计划包含 `id`、`version`、`design` 版本引用、`tasks` 与 `deferred`。角色可用 `{type: 'template', templateId: 'executor'}` 或 `{type: 'temporary', definition: {name, systemPrompt, tools}}`。执行前重新检查角色权限。
 
-`order` 按拓扑层级、任务编号的数值顺序排列。`checkPlan` 核对设计版本和验收覆盖，每个延期项需包含 `criterion`、`reason`、`owner`。失败时工具返回 `INVALID_PLAN` 及具体原因。发布后写操作返回 `PLAN_SEALED`。计划问题与回答保存在 `Planning.questions` 与 `Planning.decisions`，发布的 `TaskPlan` 携带决定列表；`planDraft` 同时把已有决定、问题、规格索引、准备材料和 `read_spec` 工具交给模型，历史证据只在需要时读取。`planning` 按上述阶段展开子帧，`planTasks` 保留给[执行模块](task-execution.md)的内部重编排使用；两者共用同一套 Agent 调用与计划校验。内部阶段节点携带显式 `inputs`/`outputs` 与 `planId`、`planVersion`，只能在该模块的子帧中运行。`toGraph` 为每个任务建立 `prepare-T1 → T1 → collect-T1` 形式的链路，前置成果使用任务 ID 作为输入名。转换本身不会启动模型或创建工作树。参见[编排测试](../../../tests/integration/planner.test.ts)。
+`order` 按拓扑层级、任务编号的数值顺序排列。`checkPlan` 核对设计版本和验收覆盖，每个延期项需包含 `criterion`、`reason`、`owner`。失败时工具返回 `INVALID_PLAN` 及具体原因。发布后写操作返回 `PLAN_SEALED`。计划问题与回答保存在 `Planning.questions` 与 `Planning.decisions`，发布的 `TaskPlan` 携带决定列表；`planDraft` 同时把已有决定、问题、规格索引、准备材料和 `read_spec` 工具交给模型，历史证据只在需要时读取。`planning` 按上述阶段展开子帧，`planTasks` 保留给[执行模块](task-execution.md)的内部重编排使用；两者共用同一套 Agent 调用与计划校验。内部阶段节点携带显式 `inputs`/`outputs` 与 `planId`、`planVersion`，只能在该模块的子帧中运行。`toGraph` 为每个任务建立 `prepare-T1 → T1 → collect-T1` 形式的链路，前置成果使用任务 ID 作为输入名。转换本身不会启动模型或创建工作树。参见[团队执行测试](../../../tests/integration/team.test.ts)。
 
 [返回模块目录](../README.md)

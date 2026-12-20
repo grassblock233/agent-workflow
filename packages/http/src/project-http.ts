@@ -309,10 +309,7 @@ export function projectRoutes(api: Router, service: Service) {
       const body = req.body ?? {};
       if (!body || typeof body !== 'object' || Array.isArray(body)) throw Error('INVALID_REQUEST');
       if (typeof body.workflowId !== 'string' || !body.workflowId.trim()) throw Error('INVALID_WORKFLOW');
-      const inputs =
-        body.inputs && typeof body.inputs === 'object' && !Array.isArray(body.inputs)
-          ? (body.inputs as Record<string, unknown>)
-          : {};
+      if ('inputs' in body) throw Error('INVALID_RUN_INPUTS');
       const skillSelections = Array.isArray(body.skillSelections)
         ? body.skillSelections.map((item: any) => ({
             nodeId: String(item?.nodeId ?? ''),
@@ -326,7 +323,6 @@ export function projectRoutes(api: Router, service: Service) {
         res,
         await service.startProject(String(req.params.id), {
           workflowId: body.workflowId,
-          ...('inputs' in body ? { inputs } : {}),
           title: typeof body.title === 'string' ? body.title : undefined,
           ...(skillSelections.length ? { skillSelections } : {}),
         }),

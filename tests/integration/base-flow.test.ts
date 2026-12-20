@@ -33,26 +33,28 @@ async function waitFor<T>(read: () => T | undefined, what: string, timeout = 400
 
 test.after(() => rmSync(root, { recursive: true, force: true }));
 
-test('公开输入经文本模板进入结果展示，两次运行分别保留输入与输出', async () => {
+test('保存的输入经文本模板进入结果展示，两次运行分别保留输入与输出', async () => {
   const s = service();
   try {
     const { id: projectId } = s.projects.create({ name: '基础流程工程', path: proj, templateId: 'blank' });
     emptyRepository(proj);
     const graph: Graph = {
       nodes: [
-        { id: 'who', type: 'input', config: { name: '称呼', order: 0 } },
+        { id: 'who', type: 'input', config: { value: '甲' } },
         { id: 'say', type: 'template', config: { template: '你好，{{称呼}}！' } },
-        { id: 'show', type: 'result', config: {} },
+        { id: 'show', type: 'end', config: { inputs: [{id:'text',label:'正文'}] } },
       ],
       edges: [
-        { kind: 'data', from: ['who', 'value'], to: ['say', '称呼'] },
-        { kind: 'data', from: ['say', 'text'], to: ['show', 'text'] },
+        { id: 'e48', kind: 'data', from: ['who', 'value'], to: ['say', '称呼'] },
+        { id: 'e49', kind: 'data', from: ['say', 'text'], to: ['show', 'text'] },
       ],
     };
     const workflow = createWorkflow(s, projectId, graph);
-    const first = await s.startProject(projectId, { workflowId: workflow.id, inputs: { 称呼: '甲' } });
+    const first = await s.startProject(projectId, { workflowId: workflow.id });
     await s.idle();
-    const second = await s.startProject(projectId, { workflowId: workflow.id, inputs: { 称呼: '乙' } });
+    graph.nodes[0].config.value = '乙';
+    s.projects.updateWorkflow(projectId,workflow.id,{expectedVersion:workflow.version,value:{...workflow.value,graph}});
+    const second = await s.startProject(projectId, { workflowId: workflow.id });
     await s.idle();
     const one = s.snapshot(first.runId),
       two = s.snapshot(second.runId);
@@ -65,16 +67,16 @@ test('公开输入经文本模板进入结果展示，两次运行分别保留�
       (await import('node:fs')).readFileSync(join(proj, '.weave', 'runs', first.runId + '.json'), 'utf8'),
     );
     assert.equal(stored.summary.status, 'completed');
-    // 两次运行都包含各自的实际输入，图中的默认值不被改写。
+    // 两次运行都包含各自的实际输入，新版本不会改变历史。
     const file = JSON.parse(
       (await import('node:fs')).readFileSync(
         join(proj, '.weave', 'workflows', workflow.id + '.json'),
         'utf8',
       ),
     );
-    assert.equal(file.version, 1);
+    assert.equal(file.version, 2);
     assert.equal('versions' in file, false);
-    assert.equal(file.value.graph.nodes[0].config.value, undefined);
+    assert.equal(file.value.graph.nodes[0].config.value, '乙');
   } finally {
     await s.close();
   }
@@ -89,27 +91,27 @@ test('保存草稿允许缺连线，启动运行前报出缺项；补全后可�
     emptyRepository(dir);
     const incomplete: Graph = {
       nodes: [
-        { id: 'who', type: 'input', config: { name: '称呼', required: true } },
+        { id: 'who', type: 'input', config: { value: '甲' } },
         { id: 'say', type: 'template', config: { template: '你好，{{称呼}}！' } },
-        { id: 'show', type: 'result', config: {} },
+        { id: 'show', type: 'end', config: { inputs: [{id:'text',label:'正文'}] } },
       ],
       edges: [],
     };
     const draft = s.projects.createWorkflow(projectId, { value: { name: '草稿', graph: incomplete } });
     assert.equal(draft.version, 1);
     await assert.rejects(
-      () => s.startProject(projectId, { workflowId: draft.id, inputs: { 称呼: '甲' } }),
+      () => s.startProject(projectId, { workflowId: draft.id }),
       /MISSING_REQUIRED_INPUT/,
     );
     const complete: Graph = {
       nodes: [
-        { id: 'who', type: 'input', config: { name: '称呼', required: true } },
+        { id: 'who', type: 'input', config: { value: '甲' } },
         { id: 'say', type: 'template', config: { template: '你好，{{称呼}}！' } },
-        { id: 'show', type: 'result', config: {} },
+        { id: 'show', type: 'end', config: { inputs: [{id:'text',label:'正文'}] } },
       ],
       edges: [
-        { kind: 'data', from: ['who', 'value'], to: ['say', '称呼'] },
-        { kind: 'data', from: ['say', 'text'], to: ['show', 'text'] },
+        { id: 'e113', kind: 'data', from: ['who', 'value'], to: ['say', '称呼'] },
+        { id: 'e114', kind: 'data', from: ['say', 'text'], to: ['show', 'text'] },
       ],
     };
     const saved = s.projects.updateWorkflow(projectId, draft.id, {
@@ -117,7 +119,7 @@ test('保存草稿允许缺连线，启动运行前报出缺项；补全后可�
       expectedVersion: draft.version,
     });
     assert.equal(saved.version, 2);
-    const run = await s.startProject(projectId, { workflowId: saved.id, inputs: { 称呼: '甲' } });
+    const run = await s.startProject(projectId, { workflowId: saved.id });
     await s.idle();
     assert.equal(s.snapshot(run.runId).status, 'completed');
   } finally {
@@ -210,73 +212,6 @@ test('人工确认节点只接受一次选择并继续后续节点', async () =>
   }
 });
 
-test('File/Directory 运行输入在启动前校验存在、类型与授权，并保存真实路径', async () => {
-  const s = service('db5');
-  const dir = join(root, 'project5');
-  const outside = join(root, 'outside5');
-  mkdirSync(dir, { recursive: true });
-  mkdirSync(join(dir, 'sub'), { recursive: true });
-  mkdirSync(outside, { recursive: true });
-  writeFileSync(join(dir, 'note.txt'), 'inside');
-  writeFileSync(join(outside, 'secret.txt'), 'outside');
-  try {
-    const { id: projectId } = s.projects.create({ name: '附件工程', path: dir, templateId: 'blank' });
-    emptyRepository(dir);
-    const graph: Graph = {
-      nodes: [
-        { id: 'file', type: 'file', config: { name: '文件', required: true } },
-        { id: 'folder', type: 'directory', config: { name: '目录', required: true, order: 1 } },
-        { id: 'show', type: 'result', config: { inputs: { file: 'File', dir: 'Directory' } } },
-      ],
-      edges: [
-        { kind: 'data', from: ['file', 'value'], to: ['show', 'file'] },
-        { kind: 'data', from: ['folder', 'value'], to: ['show', 'dir'] },
-      ],
-    };
-    const workflow = createWorkflow(s, projectId, graph);
-    const started = await s.startProject(projectId, {
-      workflowId: workflow.id,
-      inputs: { 文件: 'note.txt', 目录: 'sub' },
-    });
-    await s.idle();
-    const snap = s.snapshot(started.runId);
-    assert.equal(snap.status, 'completed');
-    const input = snap.graph.slots.find((slot) => slot.node === 'show')?.input;
-    assert.equal(input?.file, join(dir, 'note.txt'));
-    assert.equal(input?.dir, join(dir, 'sub'));
-    await assert.rejects(
-      () =>
-        s.startProject(projectId, {
-          workflowId: workflow.id,
-          inputs: { 文件: join(outside, 'secret.txt'), 目录: 'sub' },
-        }),
-      /ATTACHMENT_NOT_AUTHORIZED/,
-    );
-    await assert.rejects(
-      () =>
-        s.startProject(projectId, {
-          workflowId: workflow.id,
-          inputs: { 文件: 'missing.txt', 目录: 'sub' },
-        }),
-      /ATTACHMENT_NOT_FOUND/,
-    );
-    await assert.rejects(
-      () =>
-        s.startProject(projectId, {
-          workflowId: workflow.id,
-          inputs: { 文件: 'sub', 目录: 'sub' },
-        }),
-      /ATTACHMENT_TYPE/,
-    );
-    // 失败的启动不产生运行记录。
-    assert.equal(s.projects.runs(projectId).length, 1);
-    const stored = JSON.parse(readFileSync(join(dir, '.weave', 'runs', started.runId + '.json'), 'utf8'));
-    assert.equal('startInputs' in stored.snapshot, false, '公开镜像不保存私有执行输入');
-  } finally {
-    await s.close();
-  }
-});
-
 test('C05 C07 独立工具按原文复制文件，非法编码与超限不触发写入', async () => {
   const s = service('exact');
   const dir = join(root, 'exact-files');
@@ -293,11 +228,11 @@ test('C05 C07 独立工具按原文复制文件，非法编码与超限不触发
           type: 'tool',
           config: { name: 'write_file', params: { path: path('dest'), content: { source: 'edge' } } },
         },
-        { id: 'end', type: 'end', config: { inputs: { receipt: 'String' } } },
+        { id: 'end', type: 'end', config: { inputs: [{id:'receipt',label:'回执'}] } },
       ],
       edges: [
-        { kind: 'data', from: ['read', 'text'], to: ['write', 'content'] },
-        { kind: 'data', from: ['write', 'text'], to: ['end', 'receipt'] },
+        { id: 'e234', kind: 'data', from: ['read', 'text'], to: ['write', 'content'] },
+        { id: 'e235', kind: 'data', from: ['write', 'text'], to: ['end', 'receipt'] },
       ],
     };
     const workflowId = createWorkflow(s, id, graph).id;
@@ -305,7 +240,7 @@ test('C05 C07 独立工具按原文复制文件，非法编码与超限不触发
       dest = join(dir, 'dest');
     async function run(bytes: Buffer) {
       writeFileSync(source, bytes);
-      const { runId } = await s.startProject(id, { workflowId, inputs: {} });
+      const { runId } = await s.startProject(id, { workflowId });
       await s.idle();
       return s.snapshot(runId);
     }
@@ -338,7 +273,7 @@ test('A02 A04 A06 工程保存文本图，兄弟调用区分默认值与空串',
     emptyRepository(dir);
     const graph = JSON.parse(readFileSync('packages/workflow/tests/fixtures/text.json', 'utf8'));
     const workflowId = createWorkflow(s, id, graph).id;
-    await assert.rejects(s.startProject(id, { workflowId, inputs: {} }), /INVALID_RUN_INPUTS/);
+    await assert.rejects(s.startProject(id, { workflowId, inputs: {} } as never), /INVALID_RUN_INPUTS/);
     const parent = {
       nodes: [
         { id: 'empty', type: 'input', config: { value: '' } },
