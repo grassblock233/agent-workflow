@@ -16,6 +16,7 @@ export function useRunTrace(
   query: TraceQuery,
   refreshKey = 0,
   enabled = true,
+  allPages = false,
 ) {
   const [entries, setEntries] = useState<Trace[]>([]);
   const [more, setMore] = useState(false);
@@ -80,7 +81,7 @@ export function useRunTrace(
     const wasComplete = isReset ? false : !moreRef.current;
     void (async () => {
       try {
-        const slice = await loadTraceRefresh(fetchPage, loaded, wasComplete, controller.signal);
+        const slice = await loadTraceRefresh(fetchPage, loaded, allPages || wasComplete, controller.signal);
         if (!aliveRef.current || token !== requestRef.current) return;
         entriesRef.current = slice.entries;
         moreRef.current = slice.more;
@@ -103,7 +104,7 @@ export function useRunTrace(
     };
     // filterKey encodes the three filter fields; refreshKey refreshes the loaded window.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [projectId, runId, filterKey, refreshKey, reloadToken, enabled]);
+  }, [projectId, runId, filterKey, refreshKey, reloadToken, enabled, allPages]);
 
   const loadMore = useCallback(async () => {
     if (loadingRef.current || loadingMoreRef.current || !moreRef.current) return;

@@ -27,7 +27,7 @@ Linux 和 MacOS 环境请参考 [nodejs.org](https://nodejs.org/zh-cn/download)�
 
 ## 提交代码前
 
-贡献代码前，请先检查你的代码是否能通过项目中的单元测试，使用 `npm test` 运行离线测试。涉及文档或决策笔记时运行 `npm run verify-notes`，提交前运行 `npm run check` 检查类型。浏览器回归需要先执行 `npm run build` 并安装 Chromium，再运行 `npm run test:e2e`；桌面测试使用 `npm run test:desktop`，依赖构建产物或显示会话的用例在条件不足时跳过。终端用例会启动真实本机 shell，请在隔离的临时工程中验证。你也需要使用 `npm run dev` 启动开发服务器，检查 WebUI 中的功能是否全部正常
+贡献代码前，请先检查你的代码是否能通过项目中的单元测试，使用 `npm test` 运行离线测试。涉及文档或决策笔记时运行 `npm run verify-notes`，提交前运行 `npm run check` 检查类型。浏览器回归需要先执行 `npm run build` 并安装 Chromium，再运行 `npm run test:e2e`；桌面测试使用 `npm run test:desktop`，无需显示会话，缺少构建产物或安装包时对应测试会跳过。终端用例会启动真实本机 shell，请在隔离的临时工程中验证。你也需要使用 `npm run dev` 启动开发服务器，检查 WebUI 中的功能是否全部正常
 
 > [!NOTE]
 > 在启动开发服务器前，请先配置环境变量，请参见 [README](README.md)

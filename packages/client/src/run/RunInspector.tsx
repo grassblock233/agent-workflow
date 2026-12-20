@@ -59,6 +59,7 @@ export function NodeInspector({
     { node: slot?.id },
     refreshKey,
     !!slot,
+    true, // Late compression events may be beyond the first page.
   );
   const chat = !!slot && (['module', 'agent'].includes(node?.type ?? '') ||
     view.interactions.some((item) => item.source === slot.id && item.kind === 'business') ||

@@ -82,6 +82,8 @@ try {
   await nav('模型库').click();
   await page.getByRole('heading', { name: '模型库' }).waitFor();
   const provider = page.locator('.lib-row').filter({ hasText: 'DeepSeek' }).first();
+  await provider.waitFor();
+  assert.doesNotMatch(await page.locator('.lib-page').innerText(), /· v\d+\b/);
   await provider.getByRole('button', { name: '测试连接', exact: true }).click();
   const testDialog = page.getByRole('dialog', { name: '测试连接' });
   await testDialog.waitFor();
@@ -163,6 +165,34 @@ try {
   await importer.waitFor({ state: 'detached' });
   await page.locator('.lib-section').filter({ hasText: '工程专属' }).locator('.lib-agent-card').filter({ hasText: '全局验收角色' }).waitFor();
 
+  await button('新建工作流').click();
+  const createFlow = page.getByRole('dialog', { name: '新建工作流' });
+  const chooser = createFlow.getByRole('combobox', { name: '工作流模板' });
+  assert.equal(await chooser.inputValue(), '');
+  await chooser.selectOption('requirement-analysis');
+  await createFlow.getByRole('textbox').fill('分析副本');
+  await createFlow.getByRole('button', { name: '创建工作流' }).click();
+  await page.locator('.studio-tab-pane:visible .react-flow__node[data-id="analysis"]').waitFor();
+  await nav('工作流模板库').click();
+  const builtin = page.locator('li.lib-row').filter({ hasText: '软件开发' }).first();
+  await builtin.getByRole('button', { name: '只读预览' }).click();
+  const previewFlow = page.getByRole('region', { name: '预览工作流模板' });
+  await previewFlow.locator('.react-flow__node[data-id="analysis"]').waitFor();
+  await previewFlow.getByRole('button', { name: '工作流模板库' }).click();
+  await page.getByLabel('来源工作流').selectOption('main');
+  await page.getByLabel('模板名称').fill('可复用主流程');
+  await button('保存为模板').click();
+  const personal = page.locator('li.lib-row').filter({ hasText: '可复用主流程' });
+  await personal.getByRole('button', { name: '使用模板' }).click();
+  assert.equal(await chooser.locator('option:checked').innerText(), '可复用主流程');
+  await createFlow.getByRole('textbox').fill('独立主流程');
+  await createFlow.getByRole('button', { name: '创建工作流' }).click();
+  await page.locator('.studio-tab').filter({ hasText: '独立主流程' }).waitFor();
+  await nav('工作流模板库').click();
+  page.once('dialog', dialog => dialog.accept());
+  await personal.getByRole('button', { name: '删除' }).click();
+  await personal.waitFor({ state: 'detached' });
+
   // 模块库：展示内置模块。
   await nav('模块库').click();
   await page.getByRole('heading', { name: '模块库' }).waitFor();
@@ -172,6 +202,23 @@ try {
   assert.match(modules, /任务编排与执行/);
   // 模块卡去掉标题旁版本徽标、独立版本行和引用里的固定版本。
   assert.doesNotMatch(modules, /版本|固定版本|可用版本/);
+
+  assert.doesNotMatch(modules, /查看引用/);
+  for (const id of ['requirement-analysis', 'group-chat', 'review-panel', 'task-execution']) {
+    const card = page.locator('.lib-agent-card').filter({ has: page.getByText(id, { exact: true }) });
+    await card.getByRole('button', { name: '只读预览' }).click();
+    const preview = page.getByRole('region', { name: '只读预览模块' });
+    const nodeId = id === 'requirement-analysis' ? 'designer' : id === 'task-execution' ? 'lead' : id;
+    await preview.locator('.react-flow__node[data-id="' + nodeId + '"]').click();
+    assert.equal(await preview.getByLabel('模块名称').isDisabled(), true);
+    assert.equal(await preview.getByRole('button', { name: '保存', exact: true }).count(), 0);
+    if (nodeId === 'designer') {
+      const task = preview.getByLabel('本次任务');
+      assert.equal(await task.isDisabled(), true);
+      assert.match(await task.inputValue(), /需求规格转化为.*设计规格/);
+    }
+    await preview.getByRole('button', { name: '模块库', exact: true }).click();
+  }
 
   // 新建模块弹窗的进入与退场、窄屏留白和减少动态效果。
   const openModule = button('新建模块').first();
@@ -242,6 +289,14 @@ try {
   const panel = editor.locator('.studio-card');
   assert.deepEqual(await panel.getByRole('tab').allTextContents(), ['节点', '属性']);
   assert.equal(await panel.getByRole('tabpanel').evaluate((body) => getComputedStyle(body).overflowY), 'auto');
+  await panel.locator('.studio-node-item').filter({ hasText: '常量' }).first().click();
+  await panel.getByRole('textbox', { name: '常量值', exact: true }).fill('固定 {{文本}}');
+  await editor.getByRole('button', { name: '保存', exact: true }).click();
+  await editor.waitFor({ state: 'detached' });
+  await card.getByRole('button', { name: '编辑', exact: true }).click();
+  await editor.locator('.react-flow__node[data-id^="constant-"]').click();
+  assert.equal(await panel.getByRole('textbox', { name: '常量值', exact: true }).inputValue(), '固定 {{文本}}');
+  await panel.getByRole('tab', { name: '节点' }).click();
   await panel.locator('.studio-node-item').filter({ hasText: '入口' }).first().click();
   const canvas = editor.locator('.studio-canvas-area');
   const beforeError = await canvas.boundingBox();
@@ -258,6 +313,7 @@ try {
     await warning.waitFor({ state: 'detached' });
   }
   await editor.getByRole('button', { name: '撤销' }).click();
+  await panel.getByRole('tab', { name: '节点' }).click();
   await panel.getByRole('button', { name: /^基础/ }).click();
   await panel.getByLabel('搜索节点').fill('数据处理');
   assert.equal(await panel.locator('.studio-node-group').count(), 1);

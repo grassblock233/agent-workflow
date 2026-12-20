@@ -30,7 +30,9 @@ const finishGate = new Promise<void>((resolve) => {
 });
 const fixture = scripted(
   startAnalysis(),
-  answer('确认'),
+  answer('确认'.repeat(1000)),
+  { status: 'failed', code: 'CONTEXT_LENGTH_EXCEEDED', text: '', blocks: [] },
+  answer('历史摘要仅用于模型输入'),
   answer('', secondSelection()),
   answer('可取消'),
   answer('', closeTopic(), call('finish_discussion', { summary: '确认' })),
@@ -442,6 +444,31 @@ try {
   await p.locator('.studio-tab-pane:visible .react-flow__node[data-id="designer"]').click();
   await cardTab('属性').click();
   const label = p.getByLabel('显示名称', { exact: true });
+  const properties = p.locator('.studio-card:visible .properties');
+  const portSummary = properties.locator('summary').filter({ hasText: '文本端口' });
+  const portName = properties.getByLabel('端口名称');
+  assert.match(await portSummary.innerText(), /需求规格/);
+  assert.equal(await portName.isVisible(), false);
+  assert.equal(await properties.getByLabel('本次任务').isVisible(), true);
+  const promptSummary = properties.locator('summary').filter({ hasText: '角色提示词' });
+  assert.match(await promptSummary.innerText(), /跟随模板/);
+  await promptSummary.click();
+  await properties.getByLabel('覆盖角色提示词').fill('测试覆盖');
+  await promptSummary.click();
+  assert.match(await promptSummary.innerText(), /已覆盖/);
+  await button('撤销').click();
+  assert.match(await promptSummary.innerText(), /跟随模板/);
+  await portSummary.click();
+  assert.equal(await portName.inputValue(), '需求规格');
+  assert.equal(await properties.getByRole('button', { name: '上移' }).count(), 0);
+  await portName.fill('规格草稿');
+  await portSummary.click();
+  assert.match(await portSummary.innerText(), /规格草稿/);
+  await portSummary.click();
+  assert.equal(await portName.inputValue(), '规格草稿');
+  await button('撤销').click();
+  assert.equal(await portName.inputValue(), '需求规格');
+  await portSummary.click();
   await label.fill('临时设计草稿');
   const viewport = p.locator('.studio-tab-pane:visible .react-flow__viewport');
   const transform = await viewport.getAttribute('style');
@@ -455,7 +482,26 @@ try {
   assert.equal(await label.inputValue(), '临时设计草稿');
   assert.equal(await viewport.getAttribute('style'), transform);
   await button('撤销').click();
-  assert.equal(await label.inputValue(), '设计 Agent');
+  assert.equal(await label.inputValue(), '设计规格编写者');
+  await p.locator('.studio-tab-pane:visible .react-flow__node[data-id="chat"]').click();
+  const roles = p.locator('.discussion-roles');
+  const row = roles.locator('.discussion-role:has(input:not(:checked))').first();
+  const roleName = await row.locator('.choice').innerText();
+  const role = roles.getByRole('checkbox', { name: roleName, exact: true });
+  await role.check();
+  const roleModel = roles.getByRole('combobox', { name: roleName + ' 模型', exact: true });
+  await roleModel.selectOption('$role');
+  await roles.locator('summary').click();
+  assert.equal(await role.isVisible(), false);
+  await roles.locator('summary').click();
+  assert.equal(await role.isChecked(), true);
+  assert.equal(await roleModel.inputValue(), '$role');
+  await role.uncheck();
+  await cardTab('运行').click();
+  const compression = p.locator('.process-compression');
+  await compression.getByText(/上下文已压缩.*2 条历史消息/).click();
+  await compression.getByText(/预计输入从/).waitFor();
+  assert.doesNotMatch(await p.locator('.process-body').innerText(), /历史摘要仅用于模型输入/);
   assert.deepEqual(errors, []);
   console.log('通过单图软件开发、团队审批、两个组合帧、历史、受审下载与快进确认');
 } catch (e) {

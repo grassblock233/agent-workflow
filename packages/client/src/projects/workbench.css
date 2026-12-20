@@ -163,7 +163,28 @@
 }
 
 /* ---- side card: run tab and read-only properties ---- */
-fieldset.properties {
+.property-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.property-heading h3 {
+  flex: none;
+  margin: 0;
+}
+.property-heading code {
+  background: var(--surface-soft);
+  color: var(--muted);
+  font-size: 12px;
+  padding: 2px 7px;
+  border-radius: 5px;
+}
+.stack fieldset.properties {
+  container-type: inline-size;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 14px;
   min-width: 0;
   margin: 0;
   padding: 0;
@@ -171,6 +192,129 @@ fieldset.properties {
 }
 fieldset.properties[disabled] {
   opacity: 0.92;
+}
+.properties small {
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.6;
+}
+.properties > fieldset,
+.properties > details,
+.property-actions {
+  border-top: 1px solid var(--line);
+  padding-top: 12px;
+}
+.stack .properties > fieldset {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+  border-width: 1px 0 0;
+  border-radius: 0;
+  padding: 12px 0 0;
+}
+.properties > fieldset > legend {
+  float: left;
+  grid-column: 1 / -1;
+  padding: 0;
+}
+.properties > fieldset > legend,
+.properties > details > summary {
+  font-weight: 600;
+  font-size: 13px;
+  color: var(--ink);
+}
+.properties > details > summary {
+  cursor: pointer;
+}
+.properties summary::marker {
+  color: var(--muted);
+}
+.agent-section summary span,
+.discussion-roles summary span {
+  float: right;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--accent);
+}
+.agent-section[open] summary,
+.discussion-roles[open] summary {
+  margin-bottom: 8px;
+}
+.discussion-role {
+  display: grid;
+  align-items: center;
+  gap: 6px 12px;
+  padding: 4px 6px;
+  border-radius: 7px;
+}
+.discussion-role:has(:checked) {
+  background: var(--accent-soft);
+}
+.discussion-role + .discussion-role {
+  margin-top: 2px;
+}
+.discussion-role label.choice {
+  flex-wrap: nowrap;
+  cursor: pointer;
+}
+.discussion-role input {
+  flex: none;
+  margin: 0;
+}
+.discussion-role select {
+  background: var(--surface);
+}
+.agent-task {
+  field-sizing: content;
+  min-height: 7em;
+  max-height: 16em;
+}
+.agent-section summary span {
+  max-width: 58%;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.agent-grid,
+.stack .port-editor,
+.stack .agent-section > fieldset {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px 12px;
+  align-items: end;
+}
+.stack .agent-section > fieldset {
+  padding: 0;
+  border: 0;
+}
+.agent-section > fieldset > legend {
+  display: none;
+}
+.port-editor > :nth-child(n + 3),
+.agent-grid > button {
+  grid-column: 1 / -1;
+}
+.port-removal {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 8px;
+}
+.port-removal label {
+  flex: 1 1 132px;
+}
+@container (min-width: 300px) {
+  .agent-grid,
+  .stack .port-editor {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@container (min-width: 288px) {
+  .stack .properties > .discussion-grid,
+  .discussion-role:has(select) {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    column-gap: 12px;
+  }
 }
 .run-inspector-origin {
   margin: 2px 0 8px;
@@ -354,6 +498,14 @@ fieldset.properties[disabled] {
   margin: 10px 0 0 24px;
   color: var(--muted);
 }
+.process-compression {
+  font-size: 13px;
+  overflow-wrap: anywhere;
+  padding: 6px 10px;
+}
+.process-compression summary { cursor: pointer; }
+.process-compression summary:hover { color: var(--ink); }
+.process-compression p { margin: 5px 0 0 16px; }
 .process-tools.is-warn { color: var(--amber); }
 .process-tools .tool-failed,
 .run-trace-tool > summary small.tool-failed { color: var(--danger); }

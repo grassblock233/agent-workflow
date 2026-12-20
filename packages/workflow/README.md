@@ -15,6 +15,8 @@ kind: "package-reference"
 
 `discussionPorts` 为特殊模块提供文本端口。主持人使用 `followRole` 或 `model`，受邀角色使用 `participantFollowRoles` 或 `participantModels`，同一位置禁止同时配置两种来源。需求预设接收简报和可选反馈，审查团接收材料和可选审查要求。
 
+`constant` 没有输入端口，从 `value` 原样输出 `config.value` 字符串，不解析模板占位符。
+
 普通 Agent 使用 `mode: "normal"` 和有序文本输入，输出固定为 `text`。角色与模型由运行宿主解析。
 
 纯 TypeScript 图引擎，负责校验定义、调度节点、管理子图和恢复运行。宿主提供处理器注册表、记录类型检查器与存储。只用内置节点即可独立运行，无需模型、业务模板或数据库。

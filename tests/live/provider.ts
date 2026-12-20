@@ -1,5 +1,5 @@
 import { config } from 'dotenv';
-import { createClient, deepseek, message, type Request } from '@weave/llm-api';
+import { createClient, deepseek, DEFAULT_MODEL_WINDOW, message, type Request } from '@weave/llm-api';
 import assert from 'node:assert/strict';
 
 if (process.env.WEAVE_LIVE !== '1') throw Error('如需调用真实模型，请显式设置 WEAVE_LIVE=1');
@@ -8,8 +8,8 @@ const env = process.env;
 const protocol = env.WEAVE_PROTOCOL === 'responses' ? 'responses' : 'chat';
 const model = deepseek(
   env.DEEPSEEK_MODEL || 'deepseek-flash',
-  Number(env.WEAVE_MODEL_WINDOW || 128000),
-  Math.min(1024, Number(env.WEAVE_OUTPUT_LIMIT || 65536)),
+  Number(env.WEAVE_MODEL_WINDOW || DEFAULT_MODEL_WINDOW),
+  Math.min(1024, Number(env.WEAVE_OUTPUT_LIMIT || 1024)),
   protocol,
 );
 model.baseURL = env.WEAVE_PROVIDER_URL || model.baseURL;

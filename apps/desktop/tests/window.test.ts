@@ -184,6 +184,9 @@ test('窗口路由与客户端 hash 格式一致，欢迎页不带 hash', () => 
     view: 'run',
     runId: 'r1',
   });
+  assert.deepEqual(parseWindowRoute('#project/p1/templates'), {
+    screen: 'project', projectId: 'p1', view: 'templates',
+  });
   assert.deepEqual(parseWindowRoute('#project/p1/settings'), {
     screen: 'project',
     projectId: 'p1',

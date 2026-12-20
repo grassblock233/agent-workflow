@@ -1,4 +1,5 @@
 import type {
+  Workflow,
   ProjectModule,
   AgentDefinition,
   AgentInputField,
@@ -133,6 +134,12 @@ export const libraryApi = {
       'POST',
       signal,
     ),
+};
+
+export const workflowTemplateApi = {
+  create: (value: Workflow) => request<Resource<Workflow>>('workflows', { value, expectedVersion: 0 }),
+  remove: (row: Resource<Workflow>) =>
+    request('workflows/' + encodeURIComponent(row.id), { expectedVersion: row.version }, 'DELETE'),
 };
 
 export const providerApi = {

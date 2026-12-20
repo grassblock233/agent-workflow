@@ -183,7 +183,7 @@ export type Prepared = {
   messages: Message[];
   estimate: ReturnType<typeof estimate>;
   injections: Injection[];
-  compression?: { id: string; before: number; after: number; covered: string[]; warning?: string };
+  compression?: { id: string; before: number; after: number; covered: string[]; messageCount?: number; warning?: string };
 };
 function summaryRequest(
   model: Model,
@@ -322,11 +322,12 @@ export async function prepare(m: Memory, client: Client, o: Options): Promise<Pr
     const candidate = build(groups, start);
     const after = candidate.estimate.value;
     if (after < before && after <= input && candidate.estimate.local < original.estimate.local) {
+      const messageCount = m.groups.slice(0, covered.length).reduce((n, g) => n + g.messages.length, 0);
       m.groups = groups;
       m.taskStart = start;
       m.version++;
       m.degraded = 0;
-      return { ...candidate, compression: { id, before, after, covered } };
+      return { ...candidate, compression: { id, before, after, covered, messageCount } };
     }
     problem = 'NO_COMPRESSION_GAIN';
     cut += Math.max(1, Math.ceil((all.length - cut) / 2));

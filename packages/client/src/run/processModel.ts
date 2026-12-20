@@ -48,7 +48,16 @@ export type ProcessInteractionSegment = {
   questions: { id: string; question: string; answer?: string }[];
 };
 
-export type ProcessSegment = ProcessToolGroupSegment | ProcessTextSegment | ProcessInteractionSegment;
+export type ProcessCompressionSegment = Pick<ProcessTextSegment,
+  'id' | 'speaker' | 'speakerLabel' | 'instanceId' | 'at'> & {
+  kind: 'compression';
+  steps: number;
+  messages?: number;
+  before: number;
+  after: number;
+};
+
+export type ProcessSegment = ProcessCompressionSegment | ProcessToolGroupSegment | ProcessTextSegment | ProcessInteractionSegment;
 
 export type ProcessInput = {
   entries: readonly Trace[];
@@ -299,7 +308,25 @@ export function processHistory(input: Omit<ProcessInput, 'fragments'>) {
     };
     let body: string | undefined;
     const tools: TraceTool[] = [];
-    if (row.type === 'business' || row.type === 'summary') {
+    // Summary requests may be retried or discarded. Only a committed replacement is public.
+    if (row.type === 'summary') continue;
+    if (row.type === 'business') {
+      const compression = record(detail.compression);
+      if (compression && !compression.warning) {
+        const { covered, before, after, messageCount } = compression;
+        if (
+          Array.isArray(covered) && covered.length &&
+          typeof before === 'number' && Number.isFinite(before) &&
+          typeof after === 'number' && before > after && after >= 0
+        ) {
+          group = undefined;
+          segments.push({
+            kind: 'compression', id: 'compression:' + row.id, ...identity, at: row.time,
+            steps: covered.length, before, after,
+            messages: typeof messageCount === 'number' && Number.isSafeInteger(messageCount) && messageCount > 0 ? messageCount : undefined,
+          });
+        }
+      }
       body = text(record(detail.reply)?.text);
       if (Array.isArray(detail.tools)) tools.push(...detail.tools);
     } else if (row.type === 'tool' && Array.isArray(detail.entries)) {

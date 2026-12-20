@@ -493,7 +493,7 @@ function traceNext(page: TracePage, after: number): number {
 
 /**
  * Refresh the already loaded window without losing pagination progress. When every row had been
- * loaded before (`wasComplete`), newly appended rows are fetched until the server says more=false.
+ * loaded before or the inspector requests all rows, follow the cursor through the last page.
  */
 export async function loadTraceRefresh(
   fetchPage: TracePageFetcher,
@@ -501,18 +501,10 @@ export async function loadTraceRefresh(
   wasComplete: boolean,
   signal?: AbortSignal,
 ): Promise<TraceSlice> {
-  if (loaded <= 0) {
-    const page = await fetchPage(0, TRACE_PAGE_SIZE, signal);
-    return {
-      entries: mergeTraceEntries([], page.entries),
-      more: page.more,
-      next: traceNext(page, 0),
-    };
-  }
   let entries: Trace[] = [];
   let after = 0;
   let next = 0;
-  let remaining = loaded;
+  let remaining = loaded > 0 ? loaded : TRACE_PAGE_SIZE;
   let more = false;
   while (remaining > 0) {
     const limit = Math.min(TRACE_PAGE_MAX, remaining);

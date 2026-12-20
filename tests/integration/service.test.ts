@@ -5,7 +5,7 @@ import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { once } from 'node:events';
-import { Service, defaultGrants } from '@weave/core';
+import { Service, defaultGrants, DEFAULT_MODEL_WINDOW, DEFAULT_MAX_OUTPUT } from '@weave/core';
 import { AGENT_TOOL_GROUPS } from '@weave/client/agent-tools';
 import { createHttp } from '@weave/http';
 import type { Graph, Interaction } from '@weave/core/public';
@@ -481,4 +481,34 @@ test('旧默认模型以新版本提升额度，历史与显式能力限制保�
   const reopened = create();
   assert.equal(reopened.library.current('models', 'default').version, 2);
   await reopened.close();
+});
+
+test('DeepSeek 初始默认模型同步提升窗口和输出，保留编辑记录与第三方连接', async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'weave-flash-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const provider = { name: 'DeepSeek', baseURL: 'https://api.deepseek.com', protocol: 'chat' as const };
+  const next = {
+    name: '默认模型', providerId: 'default', id: 'deepseek-flash', tools: true,
+    window: DEFAULT_MODEL_WINDOW, maxOutput: DEFAULT_MAX_OUTPUT,
+  };
+  for (const scenario of ['initial', 'old', 'edited', 'gateway', 'custom-window']) {
+    const filename = join(dir, scenario + '.db');
+    const prior = {
+      ...next,
+      window: scenario === 'custom-window' ? 200_000 : 128_000,
+      maxOutput: scenario === 'old' ? 8192 : 65_536,
+    };
+    const connection = scenario === 'gateway' ? { ...provider, baseURL: 'https://gateway.example' } : provider;
+    const old = new Service({ filename, defaults: { provider: connection, model: prior } });
+    if (scenario === 'edited') old.library.publish('models', prior, 'default', 1);
+    await old.close();
+    const upgrade = scenario === 'initial' || scenario === 'old';
+    for (let i = 0; i < 2; i++) {
+      const service = new Service({ filename, defaults: { provider, model: next } });
+      const row = service.library.current('models', 'default');
+      assert.deepEqual(row.value, upgrade ? next : prior, scenario);
+      assert.equal(row.version, upgrade || scenario === 'edited' ? 2 : 1, scenario);
+      await service.close();
+    }
+  }
 });

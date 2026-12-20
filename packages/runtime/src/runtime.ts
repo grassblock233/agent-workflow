@@ -275,6 +275,7 @@ export function evidence(op: Operation, workspace: Workspace): Finished | undefi
 }
 type AgentOptions = {
   requireFinalText?: boolean;
+  recoverContext?: boolean;
   nodeMemory?: boolean;
   key: string;
   task: string;
@@ -1536,6 +1537,7 @@ export class Runtime {
       const advanceOnce = async () => {
         const result = await advance(agent, inv.id, {
           requireFinalText: o.requireFinalText,
+          recoverContext: o.recoverContext,
           client: this.client(agent.model),
           tools,
           additionalTools: staticNames,
@@ -1563,7 +1565,7 @@ export class Runtime {
               if (this.policy(name) === 'deny') throw Error('TOOL_REVOKED ' + name);
           },
           progress: (e, s) => {
-            if (e.type === 'text' || e.type === 'reasoning-summary') progress(s, e.type, e.text);
+            if (s.kind === 'business' && (e.type === 'text' || e.type === 'reasoning-summary')) progress(s, e.type, e.text);
           },
           decide: (control) => {
             const response = this.result(ctx.slot, control.id, control.prompt);

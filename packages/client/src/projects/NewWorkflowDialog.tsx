@@ -1,4 +1,5 @@
 import { useRef, useState, type FormEvent, type RefObject } from 'react';
+import type { Resource, Workflow } from '@weave/contracts';
 import Icon from '../primitives/Icon';
 import { simpleError, workflowNameProblem } from './logic';
 import { useModalDialog } from './useModalDialog';
@@ -8,7 +9,9 @@ type Props = {
   trigger?: RefObject<HTMLElement | null>;
   defaultName: string;
   onClose: () => void;
-  onSubmitName: (name: string) => Promise<void>;
+  templates?: Resource<Workflow>[];
+  initialTemplate?: string;
+  onSubmitName: (name: string, template?: Workflow) => Promise<void>;
   onSubmitError?: (error: unknown) => void;
 };
 
@@ -16,6 +19,8 @@ export default function NewWorkflowDialog({
   mode = 'create',
   trigger,
   defaultName,
+  templates = [],
+  initialTemplate = '',
   onClose,
   onSubmitName,
   onSubmitError,
@@ -28,7 +33,7 @@ export default function NewWorkflowDialog({
     },
     create: {
       title: '新建工作流',
-      description: '新工作流将用户输入连接到出口。创建后可以直接编辑输入正文。',
+      description: '选择空白工作流或从模板创建独立副本。',
       submitLabel: '创建工作流',
     },
     copy: {
@@ -44,6 +49,8 @@ export default function NewWorkflowDialog({
   }[mode];
   const dialog = useRef<HTMLDialogElement>(null);
   const input = useRef<HTMLInputElement>(null);
+  const [templateId, setTemplateId] = useState(initialTemplate);
+  const selected = templates.find(row => row.id === templateId);
   const [name, setName] = useState(defaultName);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState('');
@@ -69,7 +76,8 @@ export default function NewWorkflowDialog({
     setBusy(true);
     setProblem('');
     try {
-      await onSubmitName(name.trim());
+      if (templateId && !selected) throw Error('模板已不可用，请重新选择。');
+      await onSubmitName(name.trim(), selected?.value);
       close();
     } catch (error) {
       if (onSubmitError) onSubmitError(error);
@@ -97,6 +105,26 @@ export default function NewWorkflowDialog({
             <p className="proj-alert" role="alert">
               {problem}
             </p>
+          )}
+          {mode === 'create' && (
+            <div className="proj-field">
+              <label className="proj-label" htmlFor="workflow-template">工作流模板</label>
+              <select id="workflow-template" value={templateId} disabled={busy}
+                onChange={event => setTemplateId(event.target.value)}>
+                <option value="">空白工作流</option>
+                {[true, false].map(builtIn => {
+                  const rows = templates.filter(row => !!row.value.builtIn === builtIn);
+                  return rows.length > 0 && (
+                    <optgroup key={String(builtIn)} label={builtIn ? '内置模板' : '我的模板'}>
+                      {rows.map(row => <option key={row.id} value={row.id}>{row.value.name}</option>)}
+                    </optgroup>
+                  );
+                })}
+              </select>
+              <small className="proj-hint">
+                {selected ? selected.value.graph.nodes.map(n => n.label || n.id).join(' · ') : '用户输入连接到出口'}
+              </small>
+            </div>
           )}
           <div className="proj-field">
             <label className="proj-label" htmlFor="proj-new-workflow-name">

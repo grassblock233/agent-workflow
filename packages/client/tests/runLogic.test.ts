@@ -347,6 +347,8 @@ test('trace 增量分页：after 递增，可加载超过 500 条且无重复', 
     const entries = rows.slice(after, after + limit);
     return { entries, more: after + entries.length < rows.length, next: after + entries.length };
   };
+  assert.equal((await loadTraceRefresh(fetchPage, 0, true)).entries.length, total);
+  calls.length = 0;
   let slice = await loadTraceRefresh(fetchPage, 0, false);
   assert.equal(slice.entries.length, 100);
   assert.equal(slice.more, true);

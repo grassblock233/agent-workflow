@@ -4,10 +4,12 @@ import type { TextPort } from '@weave/workflow/graph';
 import type { Catalog, Values, Workspace } from '@weave/contracts';
 
 export function InputBody({
+  label,
   value,
   description,
   patch,
 }: {
+  label: string;
   value: string;
   description: string;
   patch: (fields: Values) => void;
@@ -22,12 +24,18 @@ export function InputBody({
         说明
         <input value={description} onChange={(e) => patch({ description: e.target.value })} />
       </label>
-      <label>输入正文{body(8)}</label>
+      <label>
+        {label}
+        {body(8)}
+      </label>
       <button type="button" onClick={() => expanded.current?.showModal()}>
         放大编辑
       </button>
-      <dialog aria-label="放大编辑输入正文" ref={expanded} style={{ width: 'min(80vw, 900px)' }}>
-        <label>完整输入正文{body(22)}</label>
+      <dialog aria-label={'放大编辑' + label} ref={expanded} style={{ width: 'min(80vw, 900px)' }}>
+        <label>
+          完整{label}
+          {body(22)}
+        </label>
         <button type="button" onClick={() => expanded.current?.close()}>
           完成
         </button>
@@ -64,7 +72,7 @@ export function PortFields({
           change(next);
         }
         return (
-          <fieldset key={p.id}>
+          <fieldset className="port-editor" key={p.id}>
             <label>
               端口名称
               <input value={p.label} onChange={(e) => patch({ label: e.target.value })} />
@@ -75,22 +83,24 @@ export function PortFields({
             </label>
             {!merge && (
               <>
-                <label className="choice">
-                  <input
-                    type="checkbox"
-                    checked={p.required !== false}
-                    onChange={(e) => patch({ required: e.target.checked })}
-                  />
-                  必填
-                </label>
-                <label className="choice">
-                  <input
-                    type="checkbox"
-                    checked={p.default !== undefined}
-                    onChange={(e) => patch({ default: e.target.checked ? '' : undefined })}
-                  />
-                  设置默认值
-                </label>
+                <div className="row">
+                  <label className="choice">
+                    <input
+                      type="checkbox"
+                      checked={p.required !== false}
+                      onChange={(e) => patch({ required: e.target.checked })}
+                    />
+                    必填
+                  </label>
+                  <label className="choice">
+                    <input
+                      type="checkbox"
+                      checked={p.default !== undefined}
+                      onChange={(e) => patch({ default: e.target.checked ? '' : undefined })}
+                    />
+                    设置默认值
+                  </label>
+                </div>
                 {p.default !== undefined && (
                   <label>
                     默认正文
@@ -99,16 +109,18 @@ export function PortFields({
                 )}
               </>
             )}
-            <div className="row">
-              <button type="button" disabled={!i} onClick={() => move(i - 1)}>
-                上移
-              </button>
-              <button type="button" disabled={i === list.length - 1} onClick={() => move(i + 1)}>
-                下移
-              </button>
-            </div>
+            {list.length > 1 && (
+              <div className="row">
+                <button type="button" disabled={!i} onClick={() => move(i - 1)}>
+                  上移
+                </button>
+                <button type="button" disabled={i === list.length - 1} onClick={() => move(i + 1)}>
+                  下移
+                </button>
+              </div>
+            )}
             {remove && (
-              <>
+              <div className="port-removal">
                 <label>
                   删除时的连线
                   <select
@@ -128,7 +140,7 @@ export function PortFields({
                 <button type="button" onClick={() => remove(p.id, replacement[p.id] || undefined)}>
                   删除端口
                 </button>
-              </>
+              </div>
             )}
           </fieldset>
         );
@@ -403,10 +415,15 @@ export function DiscussionFields({
   const follows = (config.participantFollowRoles ?? []) as string[];
   const models = (config.participantModels ?? {}) as Record<string, string>;
   const roles = catalog['agent-templates'];
-  function selectModel(label: string, value: string | undefined, change: (id: string) => void) {
+  function selectModel(
+    label: string,
+    value: string | undefined,
+    change: (id: string) => void,
+    inline = false,
+  ) {
     return (
       <label>
-        {label}
+        {inline ? <span className="sr-only">{label}</span> : label}
         <select value={value ?? ''} onChange={(e) => change(e.target.value)}>
           <option value="">工程默认</option>
           <option value="$role">跟随角色</option>
@@ -423,54 +440,64 @@ export function DiscussionFields({
     );
   }
   return (
-    <fieldset>
-      <legend>
-        {config.name === 'review-panel'
-          ? '审查团审查'
-          : config.preset === 'requirement'
-            ? '需求讨论'
-            : '群聊讨论'}
-      </legend>
-      <label>
-        主持人
-        <select value={String(config.host)} onChange={(e) => patch({ host: e.target.value })}>
-          {roles.map((row) => (
-            <option key={row.id} value={row.id}>
-              {row.value.name}
-            </option>
-          ))}
-        </select>
-      </label>
-      {selectModel('主持模型', config.followRole ? '$role' : (config.model as string | undefined), (id) =>
-        patch({
-          followRole: id === '$role' || undefined,
-          model: id === '$role' ? undefined : id || undefined,
-        }),
-      )}
-      {(
-        [
-          ['members', '成员上限', 8],
-          [
-            'minSpeakers',
-            '每题最少发言人数',
-            config.preset === 'requirement' || config.name === 'review-panel' ? 2 : 1,
-          ],
-          ['rounds', '每题发言上限', 12],
-          ['maxTopics', '议题上限', 20],
-        ] as const
-      ).map(([key, label, initial]) => (
-        <label key={key}>
-          {label}
-          <input
-            type="number"
-            min={1}
-            value={String(config[key] ?? initial)}
-            onChange={(e) => patch({ [key]: Number(e.target.value) })}
-          />
+    <>
+      <fieldset className="discussion-grid">
+        <legend>
+          {config.name === 'review-panel'
+            ? '审查团审查'
+            : config.preset === 'requirement'
+              ? '需求讨论'
+              : '群聊讨论'}
+        </legend>
+        <label>
+          主持人
+          <select value={String(config.host)} onChange={(e) => patch({ host: e.target.value })}>
+            {roles.map((row) => (
+              <option key={row.id} value={row.id}>
+                {row.value.name}
+              </option>
+            ))}
+          </select>
         </label>
-      ))}
-      <fieldset>
-        <legend>允许邀请的角色</legend>
+        {selectModel('主持模型', config.followRole ? '$role' : (config.model as string | undefined), (id) =>
+          patch({
+            followRole: id === '$role' || undefined,
+            model: id === '$role' ? undefined : id || undefined,
+          }),
+        )}
+      </fieldset>
+      <fieldset className="discussion-grid">
+        <legend>讨论限制</legend>
+        {(
+          [
+            ['members', '成员上限', 8],
+            [
+              'minSpeakers',
+              '每题最少发言人数',
+              config.preset === 'requirement' || config.name === 'review-panel' ? 2 : 1,
+            ],
+            ['rounds', '每题发言上限', 12],
+            ['maxTopics', '议题上限', 20],
+          ] as const
+        ).map(([key, label, initial]) => (
+          <label key={key}>
+            {label}
+            <input
+              type="number"
+              min={1}
+              value={String(config[key] ?? initial)}
+              onChange={(e) => patch({ [key]: Number(e.target.value) })}
+            />
+          </label>
+        ))}
+      </fieldset>
+      <details className="discussion-roles" open>
+        <summary>
+          允许邀请的角色{' '}
+          <span>
+            已选 {roles.filter(({ id }) => participants.includes(id)).length} / {roles.length}
+          </span>
+        </summary>
         {roles.map(({ id, value }) => {
           const enabled = participants.includes(id);
           function model(model: string) {
@@ -480,7 +507,7 @@ export function DiscussionFields({
             return next;
           }
           return (
-            <div key={id}>
+            <div className="discussion-role" key={id}>
               <label className="choice">
                 <input
                   type="checkbox"
@@ -493,23 +520,27 @@ export function DiscussionFields({
                     })
                   }
                 />
-                {value.name}
+                <span>{value.name}</span>
               </label>
               {enabled &&
-                selectModel(value.name + ' 模型', follows.includes(id) ? '$role' : models[id], (v) =>
-                  patch({
-                    participantModels: model(v === '$role' ? '' : v),
-                    participantFollowRoles: [
-                      ...follows.filter((p) => p !== id),
-                      ...(v === '$role' ? [id] : []),
-                    ],
-                  }),
+                selectModel(
+                  value.name + ' 模型',
+                  follows.includes(id) ? '$role' : models[id],
+                  (v) =>
+                    patch({
+                      participantModels: model(v === '$role' ? '' : v),
+                      participantFollowRoles: [
+                        ...follows.filter((p) => p !== id),
+                        ...(v === '$role' ? [id] : []),
+                      ],
+                    }),
+                  true,
                 )}
             </div>
           );
         })}
-      </fieldset>
-    </fieldset>
+      </details>
+    </>
   );
 }
 

@@ -46,7 +46,7 @@ console.log(reply.status, reply.text);
 
 `deepseek(id, window, maxOutput, protocol)` 使用 DeepSeek 协议根地址，默认协议为 `chat`，也可选 `responses`。自定义服务可直接构造 `Model`。`baseURL` 填 HTTP 或 HTTPS 协议根地址。`credential` 是引用，凭据值单独传入客户端选项。缺少 SDK 凭据报 `MISSING_CREDENTIAL`。
 
-`DEFAULT_MAX_OUTPUT` 为 65,536，供宿主初始化默认资源。直接调用预设时仍须传入容量。[validateModel](src/types.ts) 要求 `window`、`maxOutput` 和可选的 `maxInput`、`outputCapability` 为正安全整数，且 `maxOutput < window`。
+宿主初始化官方 Flash 模型时使用 `DEFAULT_MODEL_WINDOW`（1,048,576）和 `DEFAULT_MAX_OUTPUT`（393,216），对应[模型列表](https://api-docs.deepseek.com/zh-cn/api/list-models/)与[对话补全](https://api-docs.deepseek.com/zh-cn/api/create-chat-completion/)的容量。直接调用预设时仍须传入容量。[validateModel](src/types.ts) 要求 `window`、`maxOutput` 和可选的 `maxInput`、`outputCapability` 为正安全整数，且 `maxOutput < window`。
 
 当源地址为 `https://api.deepseek.com` 且模型命中本地清单时，静态输出上限取 393,216 和显式 `outputCapability` 中较小者，超限报 `MODEL_OUTPUT_LIMIT`。其他连接按显式能力约束。校验不查询供应商。请求级 `maxOutput` 只能在模型上限内调整。不支持工具的模型携带工具声明时报 `TOOLS_NOT_SUPPORTED`。
 

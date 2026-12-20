@@ -1,12 +1,9 @@
 import { useRef, useState, type FormEvent, type RefObject } from 'react';
 import type { ProjectModule } from '@weave/contracts';
-import type { LibraryReference } from '../api/library';
 import { projects } from '../api/projects';
-import Icon from '../primitives/Icon';
 import { describeProjectError } from '../projects/logic';
 import { useModalDialog } from '../projects/useModalDialog';
 import { blankModuleValue } from '../workflow/moduleLogic';
-import { referenceLabel } from './logic';
 
 export function ModuleMetaDialog({
   trigger,
@@ -176,56 +173,6 @@ export function ModuleMetaDialog({
           </button>
         </footer>
       </form>
-    </dialog>
-  );
-}
-
-export function ModuleReferencesDialog({
-  trigger,
-  title,
-  references,
-  onClose,
-}: {
-  trigger: RefObject<HTMLElement | null>;
-  title: string;
-  references: LibraryReference[];
-  onClose: () => void;
-}) {
-  const dialog = useRef<HTMLDialogElement>(null);
-  const { onCancel, requestClose } = useModalDialog({ dialog, trigger, onClose });
-  return (
-    <dialog
-      ref={dialog}
-      className="proj-dialog proj-small-dialog"
-      aria-labelledby="module-refs-title"
-      onCancel={onCancel}
-    >
-      <div className="proj-dialog-layout">
-        <header className="proj-dialog-head">
-          <h2 id="module-refs-title">模块引用 · {title}</h2>
-          <p>引用按最新版工作流计算，包含子图内的模块节点。</p>
-        </header>
-        <div className="proj-dialog-body">
-          {references.length ? (
-            <ul className="lib-ref-list">
-              {references.map((reference, index) => (
-                <li key={index}>
-                  <Icon name="diagram-3" size={13} />
-                  <span>{referenceLabel(reference)}</span>
-                </li>
-              ))}
-            </ul>
-          ) : (
-            <p className="proj-hint">这个模块当前没有被工作流引用。</p>
-          )}
-        </div>
-        <footer className="proj-dialog-foot">
-          <p className="proj-foot-status" />
-          <button type="button" className="proj-btn" onClick={requestClose}>
-            关闭
-          </button>
-        </footer>
-      </div>
     </dialog>
   );
 }

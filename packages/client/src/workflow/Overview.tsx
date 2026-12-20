@@ -469,7 +469,7 @@ export default function Overview({
                   ))}
                 </>
               )}
-              {!run && item.node.type === 'input' && <p>{String(item.node.config.value ?? '')}</p>}
+              {!run && (item.node.type === 'input' || item.node.type === 'constant') && <p>{String(item.node.config.value ?? '')}</p>}
             </>
           )}
         </aside>

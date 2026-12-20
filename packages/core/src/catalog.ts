@@ -2,7 +2,7 @@ import { realpathSync, statSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import { isAbsolute } from 'node:path';
 import { Database, Conflict } from '@weave/dao';
-import { DEFAULT_MAX_OUTPUT, validateModel } from '@weave/llm-api';
+import { DEFAULT_MAX_OUTPUT, DEFAULT_MODEL_WINDOW, validateModel } from '@weave/llm-api';
 import { validateAgentDefinition } from '@weave/agent-node';
 import { json, type Values } from '@weave/workflow';
 import { builtins, resolveModel } from '@weave/runtime';
@@ -114,21 +114,29 @@ export class Library {
         if (!db.resource('providers', 'default')) db.publish('providers', 'default', 0, defaults.provider);
         const stored = db.resource<ModelResource>('models', 'default');
         if (!stored) db.publish('models', 'default', 0, defaults.model);
-        else if (
-          !stored.deleted &&
-          stored.version === 1 &&
-          stored.value.maxOutput === 8192 &&
-          defaults.model.maxOutput === DEFAULT_MAX_OUTPUT &&
-          Object.keys(stored.value).length === Object.keys(defaults.model).length &&
-          Object.entries(defaults.model).every(
-            ([key, value]) =>
-              key === 'maxOutput' || Object.is(stored.value[key as keyof ModelResource], value),
-          )
-        ) {
+        else if (!stored.deleted && stored.version === 1) {
           const provider = db.resource<Provider>('providers', 'default');
           if (!provider || provider.deleted) return;
-          validateModel(resolveModel(defaults.model, provider.value));
-          db.publish('models', 'default', stored.version, defaults.model);
+          const next = defaults.model;
+          const previous = stored.value;
+          const legacyOutputUpgrade =
+            previous.window === next.window && previous.maxOutput === 8192 && next.maxOutput === 65_536;
+          const flashUpgrade =
+            next.id === 'deepseek-flash' &&
+            next.providerId === 'default' &&
+            new URL(provider.value.baseURL).origin === 'https://api.deepseek.com' &&
+            previous.window === 128_000 &&
+            [8192, 65_536].includes(previous.maxOutput) &&
+            next.window === DEFAULT_MODEL_WINDOW &&
+            next.maxOutput === DEFAULT_MAX_OUTPUT;
+          if (!legacyOutputUpgrade && !flashUpgrade) return;
+          const matches = Object.keys(previous).length === Object.keys(next).length &&
+            Object.entries(next).every(([key, value]) =>
+              key === 'window' || key === 'maxOutput' || Object.is(previous[key as keyof ModelResource], value),
+            );
+          if (!matches) return;
+          validateModel(resolveModel(next, provider.value));
+          db.publish('models', 'default', stored.version, next);
         }
       });
       if (defaults.key)

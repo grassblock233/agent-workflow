@@ -12,7 +12,7 @@ import {
 } from '@weave/llm-api';
 const req: Request = { messages: [message('保存笔记时去掉标题首尾空格')] };
 test('官方 DeepSeek 模型校验供应商上限并保留更低的显式能力限制', () => {
-  const model = deepseek('deepseek-flash', 1_048_576, 65_536);
+  const model = deepseek('deepseek-flash', 1_048_576, 393_216);
   assert.doesNotThrow(() => validateModel(model));
   assert.throws(() => validateModel({ ...model, maxOutput: 393_217 }), /MODEL_OUTPUT_LIMIT.*393216/);
   assert.throws(() => validateModel({ ...model, outputCapability: 8192 }), /MODEL_OUTPUT_LIMIT.*8192/);

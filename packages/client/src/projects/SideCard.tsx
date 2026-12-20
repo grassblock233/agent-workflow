@@ -4,7 +4,7 @@ import type { NodeCatalog } from '../api/index';
 import type { EditorActions, EditorState } from '../workflow/Editor';
 import PromptPreview from '../library/PromptPreview';
 import { resolveAgentDefinition } from '../library/agentLogic';
-import { Properties } from '../workflow/Properties';
+import { Properties, PropertyHeading } from '../workflow/Properties';
 import { titleFor } from '../workflow/graph';
 import { nodeRefs } from './bottomLogic';
 import Icon from '../primitives/Icon';
@@ -88,6 +88,7 @@ const nodeGroups: Record<Kind, string> = {
   merge: '流程控制',
   wait: '流程控制',
   loop: '流程控制',
+  constant: '输入与输出',
   input: '输入与输出',
   file: '输入与输出',
   directory: '输入与输出',
@@ -149,7 +150,7 @@ function NodesTab({
   return (
     <div className="stack studio-card-stack">
       <div>
-        <h3>{disabled ? '节点目录（执行中不可添加）' : '添加节点'}</h3>
+        <h3>{disabled ? '节点目录（只读）' : '添加节点'}</h3>
         <label className="proj-search">
           <Icon name="search" size={14} />
           <input
@@ -269,7 +270,7 @@ function PropertiesTab({
           <h3>已选 {state.selection.length} 个节点</h3>
         ) : (
           <>
-            <h3>节点属性</h3>
+            <PropertyHeading id={state.node.id} />
             <Properties
               node={state.node}
               nodes={state.graph.nodes}
@@ -291,7 +292,7 @@ function PropertiesTab({
           </>
         )}
         {!readonly && (
-          <div className="row">
+          <div className="row property-actions">
             <button type="button" onClick={() => actions.duplicateSelected()}>
               复制节点
             </button>
@@ -325,7 +326,7 @@ function PropertiesTab({
   );
   return (
     <div className="stack studio-card-stack">
-      <h3>节点属性 · 运行配置</h3>
+      <PropertyHeading id={runNode.id} running />
       <small>
         {readonly ? '以下为当时公开配置，只读。' : '以下为本次执行使用的配置，只读；修改草稿请回到编辑状态。'}
       </small>

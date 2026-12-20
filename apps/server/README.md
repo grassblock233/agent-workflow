@@ -47,9 +47,12 @@
 
 以下环境变量、命令行参数和页面资源由 Web 入口处理，工厂不读取。根目录 `.env` 在 Web 入口启动时读取，已有环境变量优先。`PORT` 默认 3000，`WEAVE_DB` 指定 SQLite 路径（默认在根目录 data/workflows.sqlite，可用 :memory: 运行临时实例），`WEAVE_STATE_DIR` 指定本机状态目录（默认 data），诊断文件位于 logs。
 
-首次建库使用 `WEAVE_PROVIDER_URL`、`WEAVE_PROTOCOL`、`DEEPSEEK_MODEL`、`WEAVE_MODEL_WINDOW`、`WEAVE_OUTPUT_LIMIT` 初始化供应商和模型。地址填写协议根地址。`WEAVE_PROTOCOL=responses` 选择 Responses，其他值使用 Chat Completions。默认模型为 `deepseek-flash`，窗口为 128,000 Token，单次输出为 65,536 Token。详见[环境示例](../../.env.example)和[预算算例](../../packages/context/README.md#预算算例)。
+首次建库使用 `WEAVE_PROVIDER_URL`、`WEAVE_PROTOCOL`、`DEEPSEEK_MODEL`、`WEAVE_MODEL_WINDOW`、`WEAVE_OUTPUT_LIMIT` 初始化供应商和模型。地址填写协议根地址。`WEAVE_PROTOCOL=responses` 选择 Responses，其他值使用 Chat Completions。官方 `deepseek-flash` 默认窗口为 1,048,576 Token，单次最大输出为 393,216 Token。显式设置的容量优先。其他模型或第三方地址缺省时使用 128,000 和 65,536。官方 Flash 指定更小的窗口且未指定输出时，输出回退到 65,536，较小窗口需配套设置合适的输出上限。详见[环境示例](../../.env.example)和[预算算例](../../packages/context/README.md#预算算例)。
 
-[资源目录](../../packages/core/src/catalog.ts)仅在以下条件同时成立时升级默认模型。当前记录未删除、版本为 1、单次输出为 8,192，其他字段及字段数量与启动默认值相符，新输出设置为 65,536。默认供应商须存在且模型校验通过。升级发布新版本，旧运行保留原绑定。修改环境变量不会覆盖其他既有资源，请通过模型库发布新值。
+[资源目录](../../packages/core/src/catalog.ts)只自动升级未删除的第 1 版默认模型。默认供应商须存在，除容量外的字段及字段数量须与启动默认值一致。以下两种变更通过模型校验后发布新版本，已启动的运行保留原绑定。其他既有资源通过模型库修改。
+
+- 官方默认连接的 `deepseek-flash` 从 128,000 窗口和 8,192 或 65,536 输出升级到上述默认容量。
+- 窗口保持不变时，兼容从 8,192 输出升级到 65,536 的配置。
 
 `DEEPSEEK_API_KEY` 只供匹配默认供应商地址和协议的连接使用。
 

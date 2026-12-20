@@ -1,4 +1,5 @@
-export const DEFAULT_MAX_OUTPUT = 65_536;
+export const DEFAULT_MODEL_WINDOW = 1_048_576;
+export const DEFAULT_MAX_OUTPUT = 393_216;
 
 export type Protocol = 'chat' | 'responses';
 export type Model = {

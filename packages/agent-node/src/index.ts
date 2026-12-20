@@ -158,6 +158,7 @@ export type Instance = {
 };
 export type Bindings = {
   requireFinalText?: boolean;
+  recoverContext?: boolean;
   client: Client;
   tools: Registry;
   additionalTools?: string[];
@@ -525,7 +526,7 @@ function interrupted(a: Instance, i: Invocation, code: string, step?: Step) {
   control(i, 'model_interrupted', '需要处理模型请求', ['重新请求', '结束调用'], {
     code,
     requestId: step?.requestId,
-    fragment: step?.reply?.text,
+    fragment: step?.kind === 'business' ? step.reply?.text : undefined,
     stopReason: step?.reply?.stopReason,
     role: a.definition.name,
     model: a.model.id,
@@ -747,7 +748,7 @@ async function run(a: Instance, i: Invocation, b: Bindings): Promise<Invocation>
         if (signal?.aborted) return stop();
         if (!(e instanceof Error) || !/^CONTEXT_CAPACITY|^NO_INPUT_BUDGET|^CANCELLED/.test(e.message))
           throw e;
-        if (b.requireFinalText) return end(a, i, 'failed', 'INPUT_CONTEXT_EXCEEDED ' + e.message);
+        if (b.requireFinalText && !b.recoverContext) return end(a, i, 'failed', 'INPUT_CONTEXT_EXCEEDED ' + e.message);
         return interrupted(a, i, e.message, i.requests.at(-1));
       }
       if (signal?.aborted) return stop();
