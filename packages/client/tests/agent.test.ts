@@ -13,6 +13,57 @@ import {
   ungroupedTools,
 } from '../src/library/agentLogic';
 import { nodeTitle, ports } from '../src/workflow/graph';
+import { copyPart, installPart, connectedDraft, partsFor, placeParts, skillKey } from '../src/library/agentAssembly';
+
+test('接入副本只替换对应工具组或绑定，保留其他节点的后续修改', () => {
+  const base: AgentDefinition = {
+    name: '审查', systemPrompt: '核对', tools: ['read_file', 'write_file'],
+    skills: [{ source: 'project', id: 'review', mode: 'auto' }],
+  };
+  const form = agentToForm(base);
+  const tool = copyPart('create', form, base);
+  const skill = copyPart(skillKey(base.skills![0]), form, base);
+  const changed = { ...form, systemPrompt: '新的要求', tools: ['grep'] };
+  const installed = installPart(changed, base, tool);
+  assert.deepEqual(installed.form.tools, ['grep', 'write_file']);
+  assert.equal(installed.form.systemPrompt, '新的要求');
+  const result = installPart(installed.form, { ...base, skills: [] }, skill);
+  assert.deepEqual(result.base.skills, base.skills);
+  assert.deepEqual(result.form, installed.form);
+});
+
+test('角色画布按节点身份恢复布局，新增节点避开已保存位置', () => {
+  const base = { name: '审查', systemPrompt: '核对', tools: ['read_file', 'create_file'] };
+  const parts = partsFor(agentToForm(base), base, '');
+  const saved = { role: { x: 0, y: -150 }, removed: { x: 42, y: 0 } };
+  const layout = placeParts(parts, saved);
+  assert.deepEqual(layout.role, saved.role);
+  assert.notDeepEqual(layout.prompt, saved.role);
+  assert.equal(layout.removed, undefined);
+  assert.deepEqual(placeParts([...parts].reverse(), layout), layout);
+});
+
+test('角色画布只投影接入项，保留未归组工具和高级字段，重连可还原草稿', () => {
+  const base: AgentDefinition = {
+    name: '审查', systemPrompt: '核对', maxSteps: 7, model: 'local', agentManage: true,
+    tools: ['grep', 'extra'], optionalTools: ['other'], temperature: 0.4,
+    skills: [{ source: 'project', id: 'review', mode: 'auto' }, { source: 'global', id: 'review', mode: 'manual' }],
+    mcp: [{ serverId: 'docs', tools: ['list'] }],
+  };
+  const form = agentToForm(base);
+  const parts = partsFor(form, base, 'local');
+  assert.equal(new Set(parts.map(p => p.id)).size, parts.length);
+  const off = new Set(['model', 'steps', 'manage', 'search', skillKey(base.skills![0]), 'mcp:docs']);
+  const active = connectedDraft(form, base, off);
+  assert.deepEqual(formToAgent(active.form, active.base), {
+    name: '审查', systemPrompt: '核对', agentManage: false, tools: ['extra'],
+    optionalTools: ['other'], temperature: 0.4, skills: [base.skills![1]], mcp: [],
+  });
+  off.add('prompt');
+  assert.ok(agentFormErrors(connectedDraft(form, base, off).form).length);
+  const restored = connectedDraft(form, base, new Set());
+  assert.deepEqual(formToAgent(restored.form, restored.base), base);
+});
 
 test('普通 Agent 的端口属于实例，替换或移除角色不改变接线', () => {
   const n: Node = {

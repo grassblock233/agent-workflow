@@ -1,9 +1,7 @@
+import { NodeActionToolbar, type NodeActions } from './CanvasActions';
 import {
   Handle,
-  NodeToolbar,
   Position,
-  useInternalNode,
-  useStore,
   useUpdateNodeInternals,
   type NodeProps,
 } from '@xyflow/react';
@@ -35,10 +33,7 @@ export type Card = {
   memoryView?: MemoryPoolView;
   /** Current-round execution state. Absent when the node has no record in this round. */
   overlay?: NodeOverlay;
-  actions?: {
-    duplicate?: () => void;
-    remove?: () => void;
-  };
+  actions?: NodeActions;
 };
 
 const categories: Record<string, string> = {
@@ -141,18 +136,6 @@ export function PortCard({ data }: NodeProps) {
     actions,
   } = data as Card;
   const update = useUpdateNodeInternals();
-  const internal = useInternalNode(id);
-  const transform = useStore((s) => s.transform);
-  const width = useStore((s) => s.width);
-  const height = useStore((s) => s.height);
-  const nodeX = (internal?.internals.positionAbsolute.x ?? 0) * transform[2] + transform[0];
-  const nodeY = (internal?.internals.positionAbsolute.y ?? 0) * transform[2] + transform[1];
-  const nodeW = internal?.measured.width ?? 252;
-  const nodeH = internal?.measured.height ?? 130;
-  const toolbarPosition = nodeY < 56 && nodeY + nodeH < height - 56 ? Position.Bottom : Position.Top;
-  const centerX = nodeX + nodeW / 2;
-  const toolbarAlign: 'start' | 'center' | 'end' =
-    centerX < 110 ? 'start' : centerX > width - 110 ? 'end' : 'center';
   const portNames = JSON.stringify([Object.keys(shape.inputs ?? {}), Object.keys(shape.outputs ?? {})]);
   // 撤销会复用节点 ID 和尺寸，但重新挂载的端口仍需测量。
   const previous = useRef<string | undefined>(undefined);
@@ -203,36 +186,7 @@ export function PortCard({ data }: NodeProps) {
       }
     >
       {selected && !multi && actions && (
-        <NodeToolbar
-          nodeId={id}
-          isVisible
-          position={toolbarPosition}
-          align={toolbarAlign}
-          offset={8}
-          className="node-toolbar"
-        >
-          <button
-            type="button"
-            title="复制节点"
-            onClick={(event) => {
-              event.stopPropagation();
-              actions.duplicate?.();
-            }}
-          >
-            复制
-          </button>
-          <button
-            type="button"
-            className="danger"
-            title="删除节点"
-            onClick={(event) => {
-              event.stopPropagation();
-              actions.remove?.();
-            }}
-          >
-            删除
-          </button>
-        </NodeToolbar>
+        <NodeActionToolbar id={id} actions={actions} />
       )}
       {kind !== 'start' && kind !== 'memory' && kind !== 'note' && (
         <Handle

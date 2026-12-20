@@ -7,6 +7,14 @@ export type CanvasMemory = {
   positions?: Layout;
 };
 
+export function saveCanvasMemory(frame: string, memory: CanvasMemory) {
+  try {
+    sessionStorage.setItem('weave.canvas.' + frame, JSON.stringify(memory));
+  } catch {
+    /* Keep the active viewport usable when storage is unavailable. */
+  }
+}
+
 export function useCanvasMemory(frame?: string, layers?: Map<string, CanvasMemory>, layer = '') {
   const key = 'weave.canvas.' + frame;
   const [memory] = useState<CanvasMemory>(() => {
@@ -20,13 +28,7 @@ export function useCanvasMemory(frame?: string, layers?: Map<string, CanvasMemor
   function remember(value: CanvasMemory) {
     Object.assign(memory, value);
     if (!frame) layers?.set(layer, memory);
-    else {
-      try {
-        sessionStorage.setItem(key, JSON.stringify(memory));
-      } catch {
-        /* Keep the active viewport usable when storage is unavailable. */
-      }
-    }
+    else saveCanvasMemory(frame, memory);
   }
   return { memory, remember };
 }

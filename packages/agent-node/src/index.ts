@@ -67,6 +67,8 @@ export type McpBinding = {
   required?: boolean;
 };
 export type AgentDefinition = {
+  /** Project editor positions, keyed by the stable ID of each role component. */
+  layout?: Record<string, { x: number; y: number }>;
   name: string;
   description?: string;
   tags?: string[];

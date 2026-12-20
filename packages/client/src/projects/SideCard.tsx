@@ -9,7 +9,7 @@ import { Properties, PropertyHeading } from '../workflow/Properties';
 import { titleFor } from '../workflow/graph';
 import { nodeRefs } from './bottomLogic';
 import Icon from '../primitives/Icon';
-import PanelResize from '../layout/PanelResize';
+import { CardPanel, NodeDirectory } from './CardPanel';
 import RunInspector, { RunEmptyState } from '../run/RunInspector';
 import type { RunSnapshot } from '../run/types';
 import type { FragmentStore } from '../conversation/discussionRows';
@@ -100,23 +100,6 @@ const nodeGroups: Record<Kind, string> = {
   confirm: '人工交互',
 };
 
-function groupNodes(nodes: NodeCatalog['nodes'], query: string) {
-  const groups = new Map<string, { index: number; title: string; type: Kind }[]>();
-  for (const label of Object.values(nodeGroups)) groups.set(label, []);
-  nodes.forEach((node, index) => {
-    const discussion=node.type==='module'&&!!node.defaults?.kind;
-    const execution=node.defaults?.sourceId==='task-execution'||(node.type==='agent'&&!!node.defaults?.mode);
-    const label = execution?'编排执行':discussion?'群聊讨论':node.type==='module'?'自定义模块':nodeGroups[node.type] ?? '其他';
-    const title = node.type==='condition'?'条件判断':titleFor(node);
-    if (![label, title, node.name, node.type].some((value) => value.toLowerCase().includes(query))) {
-      return;
-    }
-    if (!groups.has(label)) groups.set(label, []);
-    groups.get(label)!.push({ index, title, type: node.type });
-  });
-  return [...groups].filter(([, items]) => items.length > 0);
-}
-
 function NodesTab({
   types,
   state,
@@ -134,9 +117,6 @@ function NodesTab({
   snapshot: boolean;
   locked: boolean;
 }) {
-  const [query, setQuery] = useState('');
-  const search = query.trim().toLowerCase();
-  const groups = useMemo(() => groupNodes(types?.nodes ?? [], search), [types, state?.graph, search]);
   if (snapshot)
     return (
       <div className="studio-empty">
@@ -145,74 +125,18 @@ function NodesTab({
       </div>
     );
   if (!types || !state || !actions) return <p className="proj-hint">节点目录尚未就绪，请稍候。</p>;
-  const disabled = locked;
-  return (
-    <div className="stack studio-card-stack">
-      <div>
-        <h3>{disabled ? '节点目录（只读）' : '添加节点'}</h3>
-        <label className="proj-search">
-          <Icon name="search" size={14} />
-          <input
-            type="search"
-            aria-label="搜索节点"
-            placeholder="搜索节点或分类"
-            value={query}
-            onChange={(event) => setQuery(event.target.value)}
-          />
-        </label>
-      </div>
-      {groups.length === 0 && (
-        <p className="proj-hint" role="status">
-          未找到匹配的节点
-        </p>
-      )}
-      {groups.map(([label, items]) => {
-        const expanded = !!search || !folded.includes(label);
-        return (
-          <section key={label} className="studio-node-group">
-            <h4>
-              <button
-                type="button"
-                disabled={!!search}
-                aria-expanded={expanded}
-                onClick={() => onToggle(label)}
-              >
-                {!search && <Icon name={expanded ? 'chevron-down' : 'chevron-right'} size={12} />}
-                {label}
-                <span className="studio-count">{items.length}</span>
-              </button>
-            </h4>
-            {expanded && (
-              <div className="studio-node-list">
-                {items.map(({ index, title, type }) => (
-                  <button
-                    key={index}
-                    type="button"
-                    className="studio-node-item"
-                    draggable={!disabled}
-                    disabled={disabled}
-                    onDragStart={(event) => {
-                      if (disabled) {
-                        event.preventDefault();
-                        return;
-                      }
-                      event.dataTransfer.setData('application/weave', String(index));
-                    }}
-                    onClick={() => {
-                      if (!disabled) actions.addNode(index);
-                    }}
-                  >
-                    {title}
-                    {type !== 'tool' && type !== 'module' && <small>{type}</small>}
-                  </button>
-                ))}
-              </div>
-            )}
-          </section>
-        );
-      })}
-    </div>
-  );
+  const order = [...new Set(Object.values(nodeGroups))];
+  const items = types.nodes.map((node,index) => {
+    const discussion=node.type==='module'&&!!node.defaults?.kind;
+    const execution=node.defaults?.sourceId==='task-execution'||(node.type==='agent'&&!!node.defaults?.mode);
+    const label = execution?'编排执行':discussion?'群聊讨论':node.type==='module'?'自定义模块':nodeGroups[node.type] ?? '其他';
+    const title = node.type==='condition'?'条件判断':titleFor(node);
+
+    if (!order.includes(label)) order.push(label);
+    return { group: label, title, type: node.type === 'tool' || node.type === 'module' ? undefined : node.type,
+      keywords: node.name + ' ' + node.type, add: () => actions.addNode(index), index };
+  }).sort((a,b) => order.indexOf(a.group)-order.indexOf(b.group));
+  return <NodeDirectory items={items} disabled={locked} folded={folded} onToggle={onToggle} dragType="application/weave" />;
 }
 
 function PropertiesTab({
@@ -359,63 +283,9 @@ function CardFrame({
   }
 
   return (
-    <aside
-      data-collapsed={collapsed}
-      inert={collapsed}
-      className="studio-card"
-      data-tab={activeTab}
-      id={id}
-      aria-label={id === 'studio-card' ? '节点、属性、运行与 Git 卡片' : '模块节点与属性卡片'}
-      ref={panelRef}
-    >
-      <PanelResize
-        panel={panelRef}
-        side="left"
-        className="left-resize"
-        label="调整卡片宽度"
-        controls={id}
-        widthProperty="--studio-card-width"
-        minWidth={260}
-        maxWidth={920}
-      />
-      <header className="studio-card-head">
-        <div className="studio-card-tabs" role="tablist" aria-label="卡片页签">
-          {tabs.map((item) => (
-            <button
-              key={item.id}
-              type="button"
-              role="tab"
-              aria-label={item.label}
-              aria-selected={activeTab === item.id}
-              id={id + '-tab-' + item.id}
-              aria-controls={id + '-body'}
-              className={activeTab === item.id ? 'is-active' : ''}
-              title={item.title}
-              onClick={() => onTab(item.id)}
-            >
-              <Icon name={item.icon} size={14} />
-              <span>{item.label}</span>
-            </button>
-          ))}
-        </div>
-        <div className="studio-card-tools">
-          <button
-            type="button"
-            className="studio-icon-btn"
-            aria-label="收起卡片"
-            title="收起卡片"
-            onClick={onCollapse}
-          >
-            <Icon name="chevron-right" size={14} />
-          </button>
-        </div>
-      </header>
-      <div
-        className="studio-card-body"
-        id={id + '-body'}
-        role="tabpanel"
-        aria-labelledby={id + '-tab-' + activeTab}
-      >
+    <CardPanel id={id} tabs={tabs} activeTab={activeTab} collapsed={collapsed} panelRef={panelRef}
+      label={id === 'studio-card' ? '节点、属性、运行与 Git 卡片' : '模块节点与属性卡片'}
+      onTab={onTab} onCollapse={onCollapse}>
         {activeTab === 'nodes' && (
           <NodesTab
             types={types}
@@ -428,8 +298,7 @@ function CardFrame({
           />
         )}
         {children}
-      </div>
-    </aside>
+    </CardPanel>
   );
 }
 
