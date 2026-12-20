@@ -16,6 +16,17 @@ import { useRunTrace } from './useRunTrace';
 
 export type RunTabMode = 'run' | 'snapshot' | 'last';
 
+export function RunEmptyState({ beforeFirstRun = false }: { beforeFirstRun?: boolean }) {
+  return (
+    <div className="studio-empty">
+      <Icon name="play-fill" size={20} />
+      <p>{beforeFirstRun
+        ? '运行工作流后，在画布上选择节点即可查看执行过程。'
+        : '在画布上选择一个节点后，这里会显示它的执行过程。'}</p>
+    </div>
+  );
+}
+
 const topicStates = {
   pending: ['待讨论', 'circle'],
   active: ['讨论中', 'circle-fill'],
@@ -423,9 +434,5 @@ export default function RunInspector({
         onShowCurrentDefinition={onShowCurrentDefinition}
       />
     );
-  return (
-    <div className="run-inspector run-inspector-empty">
-      <p className="run-hint">在画布上选择节点，查看执行过程。</p>
-    </div>
-  );
+  return <RunEmptyState />;
 }

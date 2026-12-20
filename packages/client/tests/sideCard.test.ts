@@ -218,14 +218,17 @@ test('属性页在编辑态可编辑，在执行/快照态只读并隐藏复制�
 
 test('运行页：编辑态无记录时显示说明；有上一轮时展示过程且无重跑按钮；执行态展示节点过程', () => {
   const empty = render({ tab: 'run', mode: 'edit' });
-  assert.match(empty, /这个工作流还没有已确认的运行/);
-  assert.match(empty, /首次启动后/);
+  assert.match(empty, /class="studio-empty"><i class="bi bi-play-fill"/);
+  assert.match(empty, /运行工作流后，在画布上选择节点即可查看执行过程。/);
 
   const runNode = node('a', 'agent', '编码');
   const runFrame = frame('root', [runNode], [
     { id: 'slot-a', node: 'a', status: 'completed', round: 2, input: { task: '写代码' }, output: { text: '完成' } },
   ]);
   const view = snapshot(runFrame);
+  const unselected = render({ tab: 'run', mode: 'running', view, frame: runFrame });
+  assert.match(unselected, /class="studio-empty"><i class="bi bi-play-fill"/);
+  assert.match(unselected, /在画布上选择一个节点后，这里会显示它的执行过程。/);
   const last = render({
     tab: 'run',
     mode: 'edit',

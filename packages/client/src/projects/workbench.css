@@ -406,12 +406,6 @@ fieldset.properties[disabled] {
 .studio-card[data-tab='run'] {
   width: var(--studio-card-width, 440px);
 }
-.studio-empty.run-empty {
-  flex-direction: column;
-  max-width: 32em;
-  margin: auto;
-  padding: 24px;
-}
 .run-inspector.run-node {
   display: flex;
   flex-direction: column;

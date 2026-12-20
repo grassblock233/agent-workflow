@@ -9,7 +9,7 @@ import { titleFor } from '../workflow/graph';
 import { nodeRefs } from './bottomLogic';
 import Icon from '../primitives/Icon';
 import PanelResize from '../layout/PanelResize';
-import RunInspector from '../run/RunInspector';
+import RunInspector, { RunEmptyState } from '../run/RunInspector';
 import type { RunSnapshot } from '../run/types';
 import type { FragmentStore } from '../conversation/discussionRows';
 import { lastRunStatuses, nodeStatuses } from '../workflow/nodeStatus';
@@ -399,6 +399,7 @@ function CardFrame({
               key={item.id}
               type="button"
               role="tab"
+              aria-label={item.label}
               aria-selected={activeTab === item.id}
               id={id + '-tab-' + item.id}
               aria-controls={id + '-body'}
@@ -694,15 +695,7 @@ export default function SideCard({
                 }}
               />
             ) : (
-              <div className="studio-empty run-empty">
-                <Icon name="play-fill" size={20} />
-                <p>
-                  {mode === 'edit'
-                    ? '这个工作流还没有已确认的运行。首次启动后，这里会显示所选节点的公开发言、工具活动与提问记录。'
-                    : '在画布上选择节点，查看执行过程。'}
-                </p>
-                <small>运行期间，单击任一节点会自动切到这里并跟随该节点的过程。</small>
-              </div>
+              <RunEmptyState beforeFirstRun={mode === 'edit'} />
             )}
           </>
         )}

@@ -222,6 +222,34 @@ try {
   await page.locator('.react-flow__node[data-id^="memory-"]').waitFor({ state: 'detached' });
   const cardTab = (name) => page.locator('.studio-card-tabs').getByRole('tab', { name, exact: true });
   await cardTab('节点').click();
+  // 桌面视口中缩窄侧卡，页签文字收起，仍可按名称定位并用键盘激活。
+  const cardResize = page.getByRole('separator', { name: '调整卡片宽度' });
+  const nodeTabLabel = cardTab('节点').locator('span');
+  await nodeTabLabel.waitFor({ state: 'visible' });
+  const emptyLayout = async (tab) => {
+    await cardTab(tab).click();
+    return page.locator('#studio-card-body > .studio-empty').evaluate((element) => {
+      const panel = element.parentElement.getBoundingClientRect();
+      const icon = element.querySelector('i').getBoundingClientRect();
+      const text = element.querySelector('p').getBoundingClientRect();
+      return [icon.x - panel.x, icon.y - panel.y, text.x - panel.x, text.y - panel.y];
+    });
+  };
+  assert.deepEqual(await emptyLayout('运行'), await emptyLayout('属性'));
+  await cardTab('节点').click();
+  // Selecting the run tab uses a larger default width until the separator is adjusted.
+  for (let step = 0; step < 4; step++) await cardResize.press('ArrowRight');
+  for (const name of ['节点', '属性', '运行', 'Git']) {
+    const tab = cardTab(name);
+    await tab.locator('span').waitFor({ state: 'hidden' });
+    await tab.locator('i').waitFor({ state: 'visible' });
+  }
+  await cardTab('属性').press('Enter');
+  assert.equal(await cardTab('属性').getAttribute('aria-selected'), 'true');
+  assert.deepEqual(await emptyLayout('运行'), await emptyLayout('属性'));
+  await cardTab('节点').press('Enter');
+  for (let step = 0; step < 4; step++) await cardResize.press('ArrowLeft');
+  await nodeTabLabel.waitFor({ state: 'visible' });
   const groupButtons = page.locator('.studio-node-group h4 button');
   const groupStates = () => groupButtons.evaluateAll((buttons) =>
     buttons.map((button) => button.getAttribute('aria-expanded')),
