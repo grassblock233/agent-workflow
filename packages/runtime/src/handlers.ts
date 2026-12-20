@@ -1,3 +1,4 @@
+import { executeTeam } from '@weave/workflow-modules';
 import { agentOutputs, agentPorts, binding } from '@weave/agent-node';
 import { askUser } from '@weave/tool-ask-user';
 import { createShellTools } from '@weave/tool-shell';
@@ -109,6 +110,24 @@ export function handlers(c: Catalog, ext: Extensions = {}, rt?: Runtime) {
         ports: (config) => binaryShape(config.inputs as Ports, config.passThrough),
         validate: () => rt?.checkModelForValidation(model),
         execute: (ctx) => rt!.judge(ctx, model),
+      };
+    }
+    if (node.type === 'agent' && (node.config.mode==='supervisor'||node.config.mode==='summary')){
+      return {
+        version:1,
+        ports:()=>({inputs:node.config.inputs as Ports,outputs:{text:'String'}}),
+        validate(){
+          if(node.config.mode==='summary')return;
+          const role=definition(c,node.config);
+          if(!role.agentManage)throw Error('MANAGEMENT_REQUIRED');
+          if(!node.config.followRole&&!node.config.model)delete role.model;
+          const model=modelFor(c,role);
+          rt?.checkModelForValidation(model);
+          if(model.tools===false)throw Error('TOOLS_NOT_SUPPORTED');
+          for(const template of (node.config.participants as string[]|undefined)??['executor'])
+            definition(c,{template});
+        },
+        execute:(ctx)=>executeTeam(rt!,ctx),
       };
     }
     if (node.type === 'agent' && node.config.mode === 'normal') {

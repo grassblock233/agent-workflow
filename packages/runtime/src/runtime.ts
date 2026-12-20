@@ -97,6 +97,7 @@ export type Job = MemoryState & {
   cleanup?: string[];
   teams?: Record<string, TeamState>;
   teamSerial?: number;
+  boards?: import('@weave/workflow-modules').ExecutionBoard[];
   /** Fixed capability metadata for this run (bound skill snapshots, MCP bindings and selections). */
   capabilities?: Record<string, unknown>;
   /** 归档时固化的公开轨迹与统计，释放私有实例上下文后历史仍可读取。 */
@@ -284,6 +285,10 @@ type AgentOptions = {
   settle?: (wait: Wait) => Finished | undefined;
   blocked?: () => string | undefined;
   reuse?: string;
+  frameOwner?: string;
+  beforePrepare?: (agent: Instance, inv: Invocation) => void;
+  grantedTools?: string[];
+  permitted?: (name:string, args:unknown)=>boolean;
   publicSpeaker?: { discussion: string; topic: string };
   /** Management scope for member tools; defaults to the current frame. */
   scope?: string;
@@ -1377,6 +1382,10 @@ export class Runtime {
     o: AgentOptions,
   ): Promise<{ agent: Instance; inv: Invocation; outcome: Outcome }> {
     const state = ctx.slot.state;
+    const scope = o.frameOwner===undefined ? ctx.slot.id : JSON.stringify([ctx.run.id,ctx.frame.id,o.frameOwner]);
+    if(o.frameOwner!==undefined && o.frameOwner!==ctx.node.id &&
+        !(ctx.node.config.mode==='summary' && ctx.node.config.ownerNodeId===o.frameOwner))
+      throw Error('FOREIGN_INSTANCE');
     const map = (state.calls ??= {}) as Record<string, { id: string; invocation: string }>;
     let ref = map[o.key];
     const cwd = o.cwd ?? this.ws.path;
@@ -1419,8 +1428,8 @@ export class Runtime {
       }
       const env = [process.platform, cwd];
       if (definition.tools?.includes('shell')) env.push(interpreter());
-      const a = o.reuse ? this.job.agents[o.reuse] : createInstance(ctx.slot.id, definition, model, env);
-      if (!a || a.scope !== ctx.slot.id) throw Error('FOREIGN_INSTANCE');
+      const a = o.reuse ? this.job.agents[o.reuse] : createInstance(scope, definition, model, env);
+      if (!a || a.scope !== scope) throw Error('FOREIGN_INSTANCE');
       if (!o.reuse && preparedCapabilities) a.capabilities = preparedCapabilities;
       this.job.agents[a.id] = a;
       const inv = invoke(a, o.task);
@@ -1428,7 +1437,7 @@ export class Runtime {
       ctx.save('agent.created');
     }
     const agent = this.job.agents[ref.id];
-    if (agent.scope !== ctx.slot.id) throw Error('FOREIGN_INSTANCE');
+    if (agent.scope !== scope) throw Error('FOREIGN_INSTANCE');
     const inv = agent.invocations.find((i) => i.id === ref.invocation)!;
     const wasEnded = ended(inv);
     let paused = false;
@@ -1487,6 +1496,7 @@ export class Runtime {
       const staticNames = extra
         .map((tool) => tool.definition.name)
         .filter((name) => !capabilityNames.has(name));
+      if(o.grantedTools) staticNames.push(...o.grantedTools);
       const tools = this.tools(ctx, cwd, agent, extra);
       const signal = o.signal ? AbortSignal.any([ctx.signal, o.signal]) : ctx.signal;
       const host = this.host(
@@ -1498,6 +1508,7 @@ export class Runtime {
       );
       const policy = host.policy!;
       host.policy = (call) => {
+        if(o.permitted && !o.permitted(call.name,call.arguments))return 'deny';
         if (
           (inv.commits.result || inv.commits.blocker || inv.commits.review) &&
           (['shell', 'write_file', 'apply_patch'].includes(call.name) ||
@@ -1551,6 +1562,7 @@ export class Runtime {
           host,
           save: ctx.save,
           blocked: o.blocked,
+          beforePrepare: () => o.beforePrepare?.(agent,inv),
           beforeRequest: () => {
             this.current();
             for (const name of agent.definition.tools ?? [])
@@ -1669,6 +1681,22 @@ export class Runtime {
       }
     }
     return released;
+  }
+  async stopCall(id:string,scope:string) {
+    const agent=this.job.agents[id];
+    if(!agent || agent.scope!==scope)throw Error('FOREIGN_INSTANCE');
+    const inv=agent.invocations.at(-1);
+    if(inv)for(const wait of waits(inv)){
+      const pending=this.job.interactions[wait.id];
+      if(pending)invalidate(pending,true);
+    }
+    cancel(agent);
+    await this.closeTools(id);
+  }
+  async closeTools(id: string) {
+    const shell = this.shells.get(id);
+    if (shell && !(await shell.close())) throw Error('CLEANUP_UNCONFIRMED');
+    this.shells.delete(id);
   }
   async stopProcesses() {
     await Promise.all([...this.shells.values()].map((s) => s.close()));

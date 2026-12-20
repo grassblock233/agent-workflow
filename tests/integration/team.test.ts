@@ -1,0 +1,321 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { environment, reply } from '../fixtures/business';
+import { answer, call } from '../fixtures/model';
+import type { Graph } from '@weave/workflow';
+const design = '设计\n\n保留原文';
+function graph(confirm = true): Graph {
+  return {
+    nodes: [
+      { id: 'input', type: 'input', config: { value: design } },
+      {
+        id: 'lead',
+        type: 'agent',
+        config: {
+          mode: 'supervisor',
+          template: 'super-agent',
+          inputs: [{ id: 'design', label: '设计' }],
+          confirm,
+        },
+      },
+      {
+        id: 'finish',
+        type: 'agent',
+        config: { mode: 'summary', ownerNodeId: 'lead', inputs: [{ id: 'result', label: '成果' }] },
+      },
+      { id: 'end', type: 'end', config: { inputs: [{ id: 'summary', label: '总结' }] } },
+    ],
+    edges: [
+      { id: 'i', kind: 'data', from: ['input', 'value'], to: ['lead', 'design'] },
+      { id: 'f', kind: 'data', from: ['lead', 'text'], to: ['finish', 'result'] },
+      { id: 'o', kind: 'data', from: ['finish', 'text'], to: ['end', 'summary'] },
+    ],
+  };
+}
+function task(id: string, tree = id, depends: string[] = []) {
+  return {
+    id,
+    tree,
+    depends,
+    member: id,
+    title: id,
+    description: '实现' + id,
+    target: '保存',
+    verification: '检查',
+  };
+}
+function member(name: string) {
+  return call('create_agent', { name, template: 'executor' }, 'agent-' + name);
+}
+function create(id: string, tree = id, depends: string[] = []) {
+  return call('create_task', task(id, tree, depends), 'task-' + id);
+}
+const submit = () => call('finalize_plan');
+const report = (files: string[] = []) => call('submit_task_result', { files });
+test('F01 计划修订再批准，预览无工作树，原实例只读总结', async (t) => {
+  const { s, dir, workspaceId, requests } = environment(t, [
+    answer('', member('A'), create('A'), submit()),
+    answer('初版'),
+    answer('', call('update_task', { ...task('A'), revision: 1, title: '修正版' }), submit()),
+    answer('新版'),
+    answer('', report()),
+    answer('核验无变更'),
+    answer('总结'),
+  ]);
+  t.after(() => s.close());
+  const trees = () =>
+    execFileSync('git', ['worktree', 'list', '--porcelain'], { cwd: dir, encoding: 'utf8' }).match(
+      /^worktree /gm,
+    )?.length;
+  const workflowId = s.library.publish('workflows', { name: '编排', graph: graph() }).id;
+  const { runId } = await s.start({ workspaceId, workflowId });
+  await s.idle();
+  const view = () => s.snapshot(runId);
+  assert.equal(view().status, 'waiting', view().reason);
+  const first = view().interactions[0];
+  assert.equal(first.kind, 'team_plan');
+  assert.equal(view().boards?.[0].teams.length, 0);
+  assert.equal(trees(), 1);
+  reply(s, first, '提出修改', '重新命名');
+  await s.idle();
+  const next = view().interactions.find((q) => q.status === 'Pending')!;
+  assert.match(JSON.stringify(next.details), /修正版/);
+  assert.equal(trees(), 1);
+  assert.throws(() => reply(s, first, '批准'));
+  reply(s, next, '批准');
+  await s.idle();
+  assert.equal(view().status, 'completed', view().reason);
+  assert.equal(trees(), 2);
+  assert.equal(requests.length, 7);
+  assert.match(JSON.stringify(requests.at(-1)?.messages), /初版/);
+  assert.deepEqual(requests.at(-1)?.tools ?? [], []);
+  assert.ok(requests[4].tools?.some((tool) => tool.name === 'submit_task_result'));
+  assert.ok(
+    !requests[4].tools?.some((tool) => /agent$|memory|graph/.test(tool.name) && tool.name !== 'wait_agent'),
+  );
+});
+
+test('F03 G01 三成员共享两棵树，A 仍在执行时 C 已接管 B 的提交', async (t) => {
+  let resolve!: () => void, reject!: (err: Error) => void;
+  const promise = new Promise<void>((yes, no) => {
+    resolve = yes;
+    reject = no;
+  });
+  const barrier = { promise, resolve, reject };
+  const arrivals: string[] = [];
+  const steps = new Map<string, number>();
+  const timed = setTimeout(() => barrier.reject(Error('未能并行接管')), 8000);
+  t.after(() => clearTimeout(timed));
+  const worker = async (r: import('@weave/llm-api').Request) => {
+    const history = JSON.stringify(r.messages);
+    const id = ['A', 'B', 'C'].find((name) => history.includes('实现' + name))!;
+    assert.ok(id, history);
+    const n = steps.get(id) ?? 0;
+    steps.set(id, n + 1);
+    if (!n) {
+      arrivals.push(id);
+      if (id === 'A') await barrier.promise;
+      if (id === 'B') return answer('', call('list_agents'));
+      if (id === 'C') {
+        assert.match(history, /接口说明/);
+        barrier.resolve();
+        return answer('', call('read_file', { path: 'B.txt' }));
+      }
+    }
+    if (id === 'B' && n === 1) {
+      const list = r.messages.find((m) => m.role === 'tool')?.content[0];
+      if (!list || list.type !== 'tool-result') throw Error(history);
+      const members = JSON.parse(list.content).members;
+      const to = (name: string) => members.find((m: { name: string }) => m.name === name).id;
+      return answer(
+        '',
+        call('send_message', { to: to('A'), body: '请保留列表' }, 'msgA'),
+        call('send_message', { to: to('C'), body: '接口说明', wake: false }, 'msgC'),
+      );
+    }
+    if (n === ({ A: 0, B: 2, C: 1 } as Record<string, number>)[id]) {
+      if (id === 'C') assert.match(history, /接口正文/);
+      return answer(
+        '',
+        call('write_file', { path: id + '.txt', content: id === 'B' ? '接口正文' : id }),
+        report([id + '.txt']),
+      );
+    }
+    if (id === 'A') assert.match(history, /请保留列表/);
+    return answer('完成' + id);
+  };
+  const { s, dir, workspaceId } = environment(t, [
+    answer(
+      '',
+      member('A'),
+      member('B'),
+      member('C'),
+      create('A', 'W1'),
+      create('B', 'W2'),
+      create('C', 'W2', ['B']),
+      submit(),
+    ),
+    answer('计划'),
+    ...Array(9).fill(worker),
+    answer('总结'),
+  ]);
+  t.after(() => s.close());
+  const workflowId = s.library.publish('workflows', { name: '并发', graph: graph(false) }).id;
+  const { runId } = await s.start({ workspaceId, workflowId });
+  await s.idle();
+  const view = s.snapshot(runId);
+  assert.equal(view.status, 'completed', view.reason);
+  assert.deepEqual(arrivals.slice(0, 2).sort(), ['A', 'B']);
+  assert.equal(arrivals[2], 'C');
+  const git = (...args: string[]) => execFileSync('git', args, { cwd: dir, encoding: 'utf8' }).trim();
+  const refs = git('branch', '--format=%(refname:short)').split('\n');
+  assert.equal(refs.length, 3);
+  const board = view.boards![0];
+  assert.equal(board.trees.find((t) => t.id === 'W2')?.generation, 2);
+  assert.ok(board.trees.every((t) => !t.writer));
+  assert.ok(board.teams[0].members.every((m) => m.status === 'released'));
+  assert.equal(board.teams[0].messages.filter((m) => m.delivered).length, 2);
+  const branch = refs.find((b) => b.endsWith('W2'))!;
+  assert.equal(git('show', branch + '^:B.txt'), '接口正文');
+  assert.equal(git('show', branch + ':C.txt'), 'C');
+  assert.equal(git('rev-list', '--count', 'main..' + branch), '2');
+  assert.equal(git('status', '--porcelain'), '');
+});
+test('F04 F07 成员互等由原编排器答复，收件后继续原任务', async (t) => {
+  const { s, workspaceId, requests } = environment(t, [
+    answer('', member('A'), create('A'), submit()),
+    answer('计划交付'),
+    answer('', call('wait_agent')),
+    (r) => {
+      const content = r.messages.at(-1)?.content[0];
+      assert.ok(content?.type === 'text');
+      const member = JSON.parse(content.text.split('\n').at(-1)!).members[0];
+      return answer('', call('send_message', { to: member.id, body: '继续执行' }));
+    },
+    answer('已答复'),
+    answer('', report()),
+    answer('已核验'),
+    answer('总结完成'),
+  ]);
+  t.after(() => s.close());
+  const workflowId = s.library.publish('workflows', { name: '互等', graph: graph(false) }).id;
+  const { runId } = await s.start({ workspaceId, workflowId });
+  await s.idle();
+  const view = s.snapshot(runId);
+  assert.equal(view.status, 'completed', view.reason);
+  assert.match(JSON.stringify(requests[5].messages), /继续执行/);
+  assert.match(JSON.stringify(requests[3].messages), /计划交付/);
+});
+test('F07 用户提问未答时不触发互等处理', async (t) => {
+  const { s, workspaceId, requests } = environment(t, [
+    answer('', member('A'), create('A'), submit()),
+    answer('确定计划'),
+    answer('', call('ask_user', { questions: [{ type: 'text', question: '需要验证吗？' }] })),
+    answer('', report()),
+    answer('已确认'),
+    answer('完成'),
+  ]);
+  t.after(() => s.close());
+  const workflowId = s.library.publish('workflows', { name: '用户等待', graph: graph(false) }).id;
+  const { runId } = await s.start({ workspaceId, workflowId });
+  await s.idle();
+  const pending = s.snapshot(runId).interactions.filter((q) => q.status === 'Pending');
+  assert.equal(pending.length, 1);
+  assert.equal(requests.length, 3);
+  reply(s, pending[0], '需要');
+  await s.idle();
+  assert.equal(s.snapshot(runId).status, 'completed', s.snapshot(runId).reason);
+});
+function withFeedback(limit: number) {
+  const g = graph(false);
+  (g.nodes[1].config.inputs as unknown[]).push({ id: 'feedback', label: '修订', required: false });
+  g.nodes.push({
+    id: 'judge',
+    type: 'agent',
+    config: { mode: 'judge', inputs: [{ id: 'review', label: '结论' }], question: '通过吗？' },
+  });
+  g.edges.splice(
+    1,
+    1,
+    { id: 'decide', kind: 'data', from: ['lead', 'text'], to: ['judge', 'review'] },
+    { id: 'yes', kind: 'data', from: ['judge', 'yes'], to: ['finish', 'result'] },
+    {
+      id: 'back',
+      kind: 'feedback',
+      from: ['judge', 'no'],
+      to: ['lead', 'feedback'],
+      limit,
+    } as unknown as Graph['edges'][number],
+  );
+  return g;
+}
+test('F06 阻塞在原槽换代，审查退回共享额度，重启后原编排器保留上下文', async (t) => {
+  const proposal = (name: string) => [
+    answer('', member(name), create(name), submit()),
+    answer('版本' + name),
+  ];
+  const {
+    s,
+    workspaceId,
+    requests,
+    create: restart,
+  } = environment(t, [
+    ...proposal('A'),
+    answer('', call('report_blocker', { reason: '缺接口' })),
+    answer('阻塞'),
+    ...proposal('B'),
+    answer('', report()),
+    answer('尚未通过'),
+    answer('{"result":false}'),
+    ...proposal('C'),
+    answer('', report()),
+    answer('全部通过'),
+    answer('{"result":true}'),
+    answer('最终总结'),
+  ]);
+  const workflowId = s.library.publish('workflows', { name: '退回', graph: withFeedback(1) }).id;
+  const { runId } = await s.start({ workspaceId, workflowId });
+  await s.idle();
+  const view = s.snapshot(runId);
+  assert.equal(view.status, 'waiting', view.reason);
+  assert.equal(view.interactions[0].kind, 'feedback_limit');
+  assert.equal(requests.length, 9);
+  assert.equal(view.graph.history.length, 0);
+  await s.close();
+  const resumed = restart();
+  t.after(() => resumed.close());
+  await resumed.idle();
+  reply(resumed, view.interactions[0], '再执行一轮');
+  await resumed.idle();
+  const final = resumed.snapshot(runId);
+  assert.equal(final.status, 'completed', final.reason);
+  assert.equal(final.graph.history.filter((s) => s.node === 'lead').length, 1);
+  assert.equal(requests.length, 15);
+  const board = final.boards![0];
+  assert.deepEqual(
+    board.teams.map((t) => t.generation),
+    [1, 2, 3],
+  );
+  assert.equal(new Set(board.teams.flatMap((t) => t.members.map((m) => m.instance))).size, 3);
+  assert.equal(board.instance, view.boards![0].instance);
+  for (const text of ['版本A', '版本B', '缺接口', '尚未通过'])
+    assert.match(JSON.stringify(requests[9].messages), new RegExp(text));
+  assert.deepEqual(requests.at(-1)?.tools ?? [], []);
+});
+test('没有回边的执行阻塞后保留原因，不启动第二代', async (t) => {
+  const { s, workspaceId, requests } = environment(t, [
+    answer('', member('A'), create('A'), submit()),
+    answer('计划'),
+    answer('', call('report_blocker', { reason: '缺少前置环境' })),
+    answer('无法继续'),
+  ]);
+  t.after(() => s.close());
+  const workflowId = s.library.publish('workflows', { name: '无回边', graph: graph(false) }).id;
+  const { runId } = await s.start({ workspaceId, workflowId });
+  await s.idle();
+  const view = s.snapshot(runId);
+  assert.equal(view.status, 'blocked', view.reason);
+  assert.match(String(view.reason), /缺少前置环境/);
+  assert.equal(requests.length, 4);
+});

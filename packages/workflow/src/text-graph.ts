@@ -171,7 +171,7 @@ export function textShape(node: Node, bindings: TextBindings, path = node.id, dr
       break;
     }
     case 'agent':
-      if (node.config.mode === 'normal') return {inputs: node.config.inputs as Ports,outputs:{text:'String'}};
+      if (node.config.mode !== 'judge') return {inputs: node.config.inputs as Ports,outputs:{text:'String'}};
       return binaryShape(node.config.inputs as Ports, node.config.passThrough);
     case 'merge':
       return { inputs: node.config.inputs as Ports, outputs: { text: 'String' } };
@@ -233,8 +233,27 @@ export function prepareTextGraph(
           return { ...node, config: { outputs: types } };
         }
         case 'agent': {
-          if (c.mode === 'normal') {
-            fields(c, ['mode','definition','template','inputs','task','prompt','model','followRole','tools'], at);
+          if (c.mode === 'summary') {
+            fields(c,['mode','ownerNodeId','inputs'],at);
+            const owner=source.nodes.find(n=>n.id===c.ownerNodeId);
+            if(!owner || owner.type!=='agent'||owner.config.mode!=='supervisor')
+              throw Error(at+' INVALID_OWNER');
+            const {types,defaults}=ports(c.inputs,at);
+            return {...node,config:{...structuredClone(c),inputs:types,materials:c.inputs,constants:defaults}};
+          }
+          if (c.mode === 'normal' || c.mode==='supervisor') {
+            const supervisor=c.mode==='supervisor';
+            fields(c, ['mode','template','inputs','task','prompt','model','followRole',...(supervisor?
+              ['confirm','members','concurrency','wakes','keepContext','participants','models']:['definition','tools','stage'])], at);
+            if(supervisor){
+              if(!c.template || c.keepContext===false || (c.keepContext!==undefined && c.keepContext!==true)
+                || (c.confirm!==undefined && typeof c.confirm!=='boolean')) throw Error(at+' INVALID_SUPERVISOR');
+              for(const k of ['members','concurrency','wakes']) if(c[k]!==undefined &&
+                (!Number.isSafeInteger(c[k])||Number(c[k])<(k==='wakes'?0:1)))throw Error(at+' INVALID_LIMIT '+k);
+              for(const k of ['participants','models'])if(c[k]!==undefined&&(!Array.isArray(c[k])||
+                c[k].some(v=>typeof v!=='string'||!v.trim()))) throw Error(at+' INVALID_GRANT '+k);
+            }
+            if(c.stage!==undefined && c.stage!=='integration'&&c.stage!=='review')throw Error(at+' INVALID_STAGE');
             if (Boolean(c.template) === Boolean(c.definition) ||
                 (c.template !== undefined && (typeof c.template !== 'string' || !c.template.trim())) ||
                 (c.followRole !== undefined && typeof c.followRole !== 'boolean') ||
@@ -242,6 +261,7 @@ export function prepareTextGraph(
                 ['task','prompt','model'].some(k => c[k] !== undefined && (typeof c[k] !== 'string' || !c[k].trim())))
               throw Error(at + ' INVALID_AGENT');
             const {types,defaults} = ports(c.inputs,at);
+            if(supervisor && types.design!=='String')throw Error(at+' MISSING_DESIGN');
             return {...node,config:{...structuredClone(c),inputs:types,materials:c.inputs,constants:defaults}};
           }
           fields(c, ['mode', 'inputs', 'question', 'passThrough', 'model', 'retries'], at);
@@ -401,6 +421,17 @@ export function prepareTextGraph(
         throw Error(path + ' INVALID_BRANCH ' + id);
       return structuredClone(rest);
     });
+    if(!draft) {
+      const owners=new Set<unknown>();
+      for(const n of nodes.filter(n=>n.config.mode==='summary')){
+        const reaches=new Set([String(n.config.ownerNodeId)]);
+        for(let i=0;i<nodes.length;i++) for(const edge of edges){
+          if(edge.kind==='data' && reaches.has(edge.from[0]))reaches.add(edge.to[0]);
+        }
+        if(owners.has(n.config.ownerNodeId)||!reaches.has(n.id))throw Error(path+'/'+n.id+' INVALID_OWNER');
+        owners.add(n.config.ownerNodeId);
+      }
+    }
     stack.delete(source);
     return { graph: { nodes, edges }, input };
   }

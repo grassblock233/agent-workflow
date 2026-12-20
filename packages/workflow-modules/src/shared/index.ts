@@ -37,6 +37,10 @@ export interface ModuleRuntime {
       definition: AgentDefinition;
       cwd?: string;
       reuse?: string;
+      frameOwner?: string;
+      beforePrepare?: (agent: Instance, inv: Invocation) => void;
+      grantedTools?: string[];
+      permitted?: (name:string, args:unknown)=>boolean;
       publicSpeaker?: { discussion: string; topic: string };
       extra?: (agent: Instance, inv: Invocation) => Tool[];
       settle?: (wait: Wait) => Finished | undefined;

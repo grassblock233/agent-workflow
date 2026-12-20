@@ -1,0 +1,119 @@
+import { choose } from '@weave/tool';
+import type { Execution, Outcome } from '@weave/workflow';
+import {
+  ancestor,
+  changes,
+  collect,
+  createTree,
+  git,
+  journal,
+  merge,
+  repository,
+  treeFor,
+  verifyTree,
+} from '../task-execution/git';
+import { waiting } from '../shared';
+import type { ExecutionBoard, Lease, TeamRuntime } from './plan';
+import type { Assignment, Team } from './board';
+
+export async function baseline(
+  rt: TeamRuntime,
+  ctx: Execution,
+  b: ExecutionBoard,
+): Promise<Outcome | undefined> {
+  if (b.base) return;
+  const original = rt.job.repository;
+  for (;;) {
+    const info = await repository(rt.workspace());
+    if (!original || !info.base || original.root !== info.base.root || info.base.common !== original.common)
+      throw Error('GIT_STATE_CHANGED');
+    const branch = await git(info.root, 'symbolic-ref', '-q', 'HEAD').catch(() => null);
+    const state = ctx.slot.state;
+    const prior = state.baseline as
+      { sha: string; branch: string | null; prompt: ReturnType<typeof choose> } | undefined;
+    if (!prior && !info.status && original.sha === info.base.sha && branch === original.branch) {
+      b.base = info.base;
+      break;
+    }
+    const id = ctx.slot.id + '-base-' + (state.attempt ?? 0);
+    const prompt =
+      prior?.prompt ??
+      choose(
+        'baseline',
+        '工作区或起点有变化，确认执行起点',
+        ['仅使用已提交的 HEAD', '自行提交后重新检查', '取消'],
+        { original: original.sha, branch, sha: info.base.sha, status: info.status },
+      );
+    state.baseline ??= { sha: info.base.sha, branch, prompt };
+    const reply = rt.result(ctx.slot, id, prompt)?.[0][0];
+    if (!reply) return waiting(id, 'baseline');
+    if (reply === '取消') return { status: 'cancelled' };
+    delete state.baseline;
+    state.attempt = Number(state.attempt ?? 0) + 1;
+    if (reply === '仅使用已提交的 HEAD' && prior?.sha === info.base.sha && prior.branch === branch) {
+      b.base = info.base;
+      break;
+    }
+  }
+  ctx.save('team.baseline');
+}
+export async function acquire(rt: TeamRuntime, ctx: Execution, b: ExecutionBoard, team: Team, a: Assignment) {
+  const task = team.tasks.find((t) => t.assignment === a.id)!;
+  const plan = b.plans.at(-1)!;
+  let lease = b.leases.find((l) => l.id === task.tree && l.tree.version === team.version);
+  const mutate = journal(rt, ctx);
+  if (!lease) {
+    const tree = treeFor(b.base!, ctx.run.id, plan.id, team.version, task.tree, rt.worktrees);
+    lease = { tree, id: task.tree, generation: 0 };
+    b.leases.push(lease);
+  }
+  const t = lease.tree;
+  if (lease.writer) {
+    if (lease.writer !== a.id) throw Error('WORKTREE_LEASE_CHANGED');
+    const commit = rt.operation(ctx.slot.id + '-' + t.version + '-' + a.id + '-commit');
+    if (!commit) await verifyTree(t, t.head);
+    // A checkpoint may fall between Git commit and the assignment receipt.
+    // Only finish() may reconcile that operation before another writer is admitted.
+    return lease;
+  }
+  if (lease.reason) throw Error('WORKTREE_QUARANTINED');
+  await createTree(t, mutate);
+  const inputs = task.depends
+    .slice()
+    .sort()
+    .map((id) => team.tasks.find((t) => t.id === id)!.sha!);
+  if (plan.reuse) inputs.unshift(plan.reuse);
+  if (
+    !rt.canClean(t.path) &&
+    !inputs.some(
+      (sha) =>
+        rt.operation(ctx.slot.id + '-' + t.version + '-' + t.task + '-merge-' + sha)?.status === 'unknown',
+    )
+  )
+    throw Error('EFFECT_UNKNOWN');
+  if (await merge(t, inputs, mutate)) throw Error('DEPENDENCY_CONFLICT');
+  await verifyTree(t, t.head);
+  for (const sha of inputs) if (!(await ancestor(t.repo, sha, t.head))) throw Error('DEPENDENCY_PENDING');
+  if ((await changes(t.path)).length || !rt.canClean(t.path)) throw Error('DIRTY_WORKTREE');
+  lease.writer = a.id;
+  lease.generation++;
+  ctx.save('worktree.assigned');
+  return lease;
+}
+export function writable(lease: Lease, a: Assignment, generation: number) {
+  return lease.writer === a.id && lease.generation === generation && !lease.reason && a.ended === undefined;
+}
+export async function finish(rt: TeamRuntime, ctx: Execution, lease: Lease, a: Assignment, files: string[]) {
+  if (lease.writer !== a.id) throw Error('WORKTREE_LEASE_CHANGED');
+  const t = lease.tree;
+  const key = { ...t, task: a.id };
+  const mutation = journal(rt, ctx);
+  const op = rt.operation(ctx.slot.id + '-' + t.version + '-' + a.id + '-commit');
+  if (!rt.canClean(t.path) && !op) throw Error('EFFECT_UNKNOWN');
+  const proof = await collect(key, mutation, files);
+  await verifyTree(t, key.head);
+  if (!rt.canClean(t.path) || (await changes(t.path)).length) throw Error('DIRTY_WORKTREE');
+  t.head = key.head;
+  delete lease.writer;
+  return { sha: t.head, unchanged: proof.noChange === true };
+}

@@ -7,6 +7,8 @@ kind: "package-reference"
 
 ## 概述
 
+运行快照的 `boards` 按帧和编排节点列出计划、团队代次、成员、消息、分派和工作树。字段见 [TeamBoardView](src/runs.ts)。
+
 模块目录以 `category` 分类，`kind` 区分组合与特殊模块，`expandable` 表示能否展开内部结构。内置组合的 `definition` 可复制到工程。
 
 `SkillSelection.nodeId` 使用斜杠分隔的调用路径。根节点直接使用本地 ID。

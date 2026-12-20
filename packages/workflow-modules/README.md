@@ -7,6 +7,8 @@ kind: "package-reference"
 
 ## 概述
 
+[团队执行](src/team/execute.ts)从获准任务板选择可派任务。成员用 `submit_task_result` 声明实际变更路径，宿主在[移交工作树](src/team/leases.ts)前核验提交。无变更传空数组。
+
 [需求分析工程](../../templates/workflows/requirement-analysis/text.json)把需求群聊和设计 Agent 组成一个可编辑实例。正文输出、额外审查和退回示例见[需求分析说明](docs/requirement-analysis.md)。
 
 本包为 [Workflow](../workflow/README.md) 提供讨论、群聊、需求审查、设计编写、任务编排、动态 Agent 执行、Git 基线和执行交付等业务模块。图中保存模块名称和公开配置，节点按当前模块定义解析。角色实例、成员作用域、工作树及交互等待由运行时管理。

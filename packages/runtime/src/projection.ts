@@ -153,6 +153,22 @@ export function snapshot(j: Job): Snapshot {
   const capabilityState = j.frozenCapabilityState ?? computedCapabilityState ?? [];
   return {
     ...summary(j),
+    ...(j.boards?.length ? {
+      boards: j.boards.map(({frame,owner,instance,plans,teams,leases})=>({
+        frame,owner,instance,plans,
+        teams: teams.map(({id,generation,version,status,wakes,members,tasks,messages,assignments})=>({
+          id,generation,version,status,wakes,members,tasks,
+          messages:messages.map(({key,...message})=>message),
+          assignments:assignments.map(({id,member,task,invocation,started,ended,text,blocked,sha,unchanged})=>({
+            id,member,task,invocation,started,ended,text,blocked,sha,unchanged,
+          })),
+        })),
+        trees:leases.map(({id,generation,writer,reason,tree})=>({
+          id,generation,writer,reason,version:tree.version,branch:tree.branch,path:tree.path,
+          head:tree.head,removed:tree.removed,
+        })),
+      })),
+    } : {}),
     usage: j.frozenUsage ?? { ...usage(requests.map((step) => ({ usage: step.reply?.usage }))), context },
     ...(capabilityState.length ? { capabilityState } : {}),
     delivery,

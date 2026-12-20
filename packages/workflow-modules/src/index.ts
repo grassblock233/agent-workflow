@@ -42,3 +42,5 @@ export const records = {
     Array.isArray(v.acceptanceCriteria) &&
     !!v.acceptanceCriteria.length,
 };
+export {executeTeam} from './team/execute';
+export type {ExecutionBoard} from './team/plan';

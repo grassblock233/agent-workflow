@@ -102,7 +102,58 @@ export type CapabilityInstanceState = {
   }[];
 };
 
+export type TeamTaskView = {
+  id: string;
+  title: string;
+  description: string;
+  depends: string[];
+  member: string;
+  tree: string;
+  target: string;
+  verification: string;
+  revision: number;
+  progress?: string;
+  assignment?: string;
+  sha?: string;
+};
+export type TeamBoardView = {
+  frame: string;
+  owner: string;
+  instance: string;
+  plans: {
+    id: string;
+    version: number;
+    reason: string;
+    reuse?: string;
+    digest: string;
+    members: { name: string; template: string; model?: string }[];
+    tasks: TeamTaskView[];
+    decision?: { kind: string; opinion: string };
+  }[];
+  teams: {
+    id: string;
+    generation: number;
+    version: number;
+    status: string;
+    wakes: number;
+    members: { id: string; instance: string; name: string; status: string; template: string; model?: string }[];
+    tasks: TeamTaskView[];
+    assignments: {
+      id: string; member: string; task?: string; invocation?: string; started: number; ended?: number;
+      text?: string; blocked?: string; sha?: string; unchanged?: boolean;
+    }[];
+    messages: {
+      id: string; from: string; to: string; sequence: number; body: string;
+      wake: boolean; task?: string; delivered?: string;
+    }[];
+  }[];
+  trees: {
+    id: string; generation: number; version: number; branch: string; path: string; head: string;
+    writer?: string; reason?: string; removed?: boolean;
+  }[];
+};
 export type Snapshot = Summary & {
+  boards?: TeamBoardView[];
   live?: boolean;
   shell?: { override: ShellPolicy; effective: Policy };
   usage: {

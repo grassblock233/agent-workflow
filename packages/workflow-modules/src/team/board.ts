@@ -34,6 +34,10 @@ export type Assignment = {
   member: string;
   task?: string;
   invocation?: string;
+  files?: string[];
+  problem?: string;
+  inboxWait?: string;
+  resume?: string;
   started: number;
   ended?: number;
   waits?: string[];
@@ -62,6 +66,7 @@ export type Team = {
   assignments: Assignment[];
   messages: Message[];
   wakes: number;
+  consultation?: { key: string; reason: string; waits?: string[] };
   tasks: (TaskSpec & { revision: number; progress?: string; assignment?: string; sha?: string })[];
 };
 export type Board = {
