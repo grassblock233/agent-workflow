@@ -8,25 +8,15 @@ import Icon from '../primitives/Icon';
 import { describeProjectError, errorCode, modelOptionLabel } from '../projects/logic';
 import { useModalDialog } from '../projects/useModalDialog';
 import {
-  AGENT_INPUT_TYPE_OPTIONS,
-  AGENT_OUTPUT_KIND_OPTIONS,
   AGENT_TOOL_GROUPS,
   agentFormErrors,
   agentToForm,
   blankAgentForm,
-  formatAgentDefaultValue,
   formToAgent,
-  newInputRow,
-  newOutputRow,
-  nextRowKey,
-  parseAgentDefaultValue,
-  portBaseType,
   toggleToolGroup,
   toolGroupState,
   ungroupedTools,
   type AgentForm,
-  type AgentInputFormRow,
-  type AgentOutputFormRow,
 } from './agentLogic';
 
 export type AgentEditorMode = 'new' | 'edit' | 'copy';
@@ -43,12 +33,6 @@ type Props = {
   onDone: (message: string) => Promise<void> | void;
 };
 
-function typeOptions(current: string) {
-  const list = AGENT_INPUT_TYPE_OPTIONS;
-  if (!current || list.some((option) => option.value === current)) return list;
-  return [...list, { value: current, label: current + ' · 自定义类型' }];
-}
-
 function copyIdFor(baseId: string, existing: string[]): string {
   const used = new Set(existing);
   const first = baseId + '-copy';
@@ -56,29 +40,6 @@ function copyIdFor(baseId: string, existing: string[]): string {
   for (let index = 2; ; index++) {
     const candidate = baseId + '-copy-' + index;
     if (!used.has(candidate)) return candidate;
-  }
-}
-
-function convertDefaultValue(
-  fromType: string,
-  toType: string,
-  value: string | boolean | undefined,
-): string | boolean | undefined {
-  if (value === undefined) return undefined;
-  const from = portBaseType(fromType);
-  const to = portBaseType(toType);
-  if (to === 'Boolean') {
-    if (typeof value === 'boolean') return value;
-    if (value === 'true') return true;
-    if (value === 'false') return false;
-    return undefined;
-  }
-  if (from === 'Boolean' && typeof value === 'boolean') return undefined;
-  try {
-    const parsed = parseAgentDefaultValue(fromType, value);
-    return formatAgentDefaultValue(toType, parsed);
-  } catch {
-    return undefined;
   }
 }
 
@@ -231,49 +192,6 @@ export default function AgentEditorDialog({
     if (problem) setProblem('');
   }
 
-  function updateInput(key: string, patch: Partial<AgentInputFormRow>) {
-    updateForm((current) => ({
-      ...current,
-      inputs: current.inputs.map((row) => (row.key === key ? { ...row, ...patch } : row)),
-    }));
-  }
-
-  function updateOutput(key: string, patch: Partial<AgentOutputFormRow>) {
-    updateForm((current) => ({
-      ...current,
-      outputs: current.outputs.map((row) => (row.key === key ? { ...row, ...patch } : row)),
-    }));
-  }
-
-  function changeInputType(key: string, type: string) {
-    updateForm((current) => ({
-      ...current,
-      inputs: current.inputs.map((row) =>
-        row.key === key
-          ? {
-              ...row,
-              type,
-              defaultValue: convertDefaultValue(row.type, type, row.defaultValue),
-            }
-          : row,
-      ),
-    }));
-  }
-
-  function addInput() {
-    updateForm((current) => ({
-      ...current,
-      inputs: [...current.inputs, newInputRow(nextRowKey(current.inputs, 'input'))],
-    }));
-  }
-
-  function addOutput() {
-    updateForm((current) => ({
-      ...current,
-      outputs: [...current.outputs, newOutputRow(nextRowKey(current.outputs, 'output'))],
-    }));
-  }
-
   function previewDefinition(): AgentDefinition {
     try {
       return formToAgent(form, base);
@@ -294,6 +212,10 @@ export default function AgentEditorDialog({
     }
     if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
       setAdvancedError('完整定义需要是 JSON 对象。');
+      return;
+    }
+    if (['graphEdit', 'inputs', 'outputs'].some(key => Object.hasOwn(parsed as object,key))) {
+      setAdvancedError('角色定义不支持图编辑或自定义端口，请在画布上设置节点输入。');
       return;
     }
     const next = parsed as AgentDefinition;
@@ -386,71 +308,11 @@ export default function AgentEditorDialog({
       ? '修改工程角色并保存当前定义；若其他窗口已更新，会保留本地草稿并提示重新载入当前内容。'
       : mode === 'copy'
         ? '基于现有角色创建独立的工程副本；保存后原角色和其他副本不受影响。'
-        : '创建一个工程专属 Agent，可配置模型、提示词、工具、外部输入和命名输出。';
+        : '创建一个工程专属 Agent，可配置模型、提示词、工具与能力。';
   const defaultModel = models.find((model) => model.id === defaultModelId);
   const extraTools = ungroupedTools(form.tools);
   const optionalTools = Array.isArray(base.optionalTools) ? base.optionalTools : [];
   const modelMissing = !!form.model && !models.some((model) => model.id === form.model);
-
-  function defaultControl(row: AgentInputFormRow, index: number) {
-    const type = portBaseType(row.type);
-    const aria = `输入 ${index + 1} 默认值`;
-    const current = row.defaultValue;
-    if (type === 'Boolean') {
-      const value = current === undefined ? '' : current === true || current === 'true' ? 'true' : 'false';
-      return (
-        <select
-          aria-label={aria}
-          value={value}
-          disabled={busy}
-          onChange={(event) =>
-            updateInput(row.key, {
-              defaultValue: event.target.value === '' ? undefined : event.target.value === 'true',
-            })
-          }
-        >
-          <option value="">未设置</option>
-          <option value="true">true</option>
-          <option value="false">false</option>
-        </select>
-      );
-    }
-    const value = typeof current === 'string' ? current : current === undefined ? '' : String(current);
-    if (type === 'JSON' || !['String', 'Number', 'File', 'Directory'].includes(type)) {
-      return (
-        <textarea
-          aria-label={aria}
-          rows={2}
-          spellCheck={false}
-          className="code-field"
-          value={value}
-          disabled={busy}
-          placeholder="JSON 值；留空表示无默认值"
-          onChange={(event) =>
-            updateInput(row.key, {
-              defaultValue: event.target.value === '' ? undefined : event.target.value,
-            })
-          }
-        />
-      );
-    }
-    return (
-      <input
-        aria-label={aria}
-        type={type === 'Number' ? 'number' : 'text'}
-        value={value}
-        disabled={busy}
-        placeholder={
-          type === 'File' ? '默认文件路径' : type === 'Directory' ? '默认目录路径' : '留空表示无默认值'
-        }
-        onChange={(event) =>
-          updateInput(row.key, {
-            defaultValue: event.target.value === '' ? undefined : event.target.value,
-          })
-        }
-      />
-    );
-  }
 
   return (
     <>
@@ -643,24 +505,7 @@ export default function AgentEditorDialog({
                   />
                   <span>
                     <strong>Agent 管理</strong>
-                    <small>agentManage：管理子 Agent 的能力，随群聊/执行模块生效。</small>
-                  </span>
-                </label>
-                <label className="agent-tool-choice">
-                  <input
-                    type="checkbox"
-                    checked={form.graphEdit}
-                    disabled={busy}
-                    onChange={(event) =>
-                      updateForm((current) => ({
-                        ...current,
-                        graphEdit: event.target.checked,
-                      }))
-                    }
-                  />
-                  <span>
-                    <strong>图编辑</strong>
-                    <small>graphEdit：编辑当前子图的能力，随动态执行模块生效。</small>
+                    <small>允许作为编排器创建团队并分派任务。</small>
                   </span>
                 </label>
               </div>
@@ -1001,203 +846,7 @@ export default function AgentEditorDialog({
               </button>
             </section>
 
-            <section className="agent-form-section" aria-labelledby="agent-editor-inputs">
-              <header className="agent-section-head">
-                <h3 id="agent-editor-inputs">外部输入</h3>
-                <button type="button" className="proj-btn" disabled={busy} onClick={addInput}>
-                  <Icon name="plus-lg" size={12} /> 添加输入
-                </button>
-              </header>
-              <p className="proj-hint">
-                有自定义输入时不再提供默认 task 端口；未定义任何输入时默认暴露 task（String
-                必填）。可选输入（非必填或带默认值）端口以 ? 标记。
-              </p>
-              {form.inputs.map((row, index) => (
-                <div className="agent-row" key={row.key}>
-                  <div className="agent-row-head">
-                    <strong>输入 {index + 1}</strong>
-                    <button
-                      type="button"
-                      className="proj-btn danger"
-                      disabled={busy}
-                      aria-label={`删除输入 ${index + 1}`}
-                      onClick={() =>
-                        updateForm((current) => ({
-                          ...current,
-                          inputs: current.inputs.filter((item) => item.key !== row.key),
-                        }))
-                      }
-                    >
-                      <Icon name="trash3" size={12} /> 删除
-                    </button>
-                  </div>
-                  <div className="agent-row-grid">
-                    <label className="proj-field">
-                      <span className="proj-label">名称</span>
-                      <input
-                        aria-label={`输入 ${index + 1} 名称`}
-                        value={row.name}
-                        disabled={busy}
-                        autoComplete="off"
-                        placeholder="例如 task、modulePath"
-                        onChange={(event) => updateInput(row.key, { name: event.target.value })}
-                      />
-                    </label>
-                    <label className="proj-field">
-                      <span className="proj-label">类型</span>
-                      <select
-                        aria-label={`输入 ${index + 1} 类型`}
-                        value={row.type}
-                        disabled={busy}
-                        onChange={(event) => changeInputType(row.key, event.target.value)}
-                      >
-                        {typeOptions(row.type).map((option) => (
-                          <option key={option.value} value={option.value}>
-                            {option.label}
-                          </option>
-                        ))}
-                      </select>
-                    </label>
-                    <label className="proj-check agent-row-check">
-                      <input
-                        type="checkbox"
-                        aria-label={`输入 ${index + 1} 必填`}
-                        checked={row.required}
-                        disabled={busy}
-                        onChange={(event) => updateInput(row.key, { required: event.target.checked })}
-                      />
-                      必填
-                    </label>
-                    <label className="proj-field agent-row-wide">
-                      <span className="proj-label">说明</span>
-                      <input
-                        aria-label={`输入 ${index + 1} 说明`}
-                        value={row.description}
-                        disabled={busy}
-                        autoComplete="off"
-                        placeholder="显示在节点端口中"
-                        onChange={(event) => updateInput(row.key, { description: event.target.value })}
-                      />
-                    </label>
-                    <label className="proj-field agent-row-wide">
-                      <span className="proj-label">
-                        默认值 <small>可选；留空表示无默认值</small>
-                      </span>
-                      {defaultControl(row, index)}
-                    </label>
-                  </div>
-                </div>
-              ))}
-              {!form.inputs.length && (
-                <p className="proj-hint">当前没有自定义输入，工作流中会显示默认 task 输入端口。</p>
-              )}
-            </section>
-
-            <section className="agent-form-section" aria-labelledby="agent-editor-outputs">
-              <header className="agent-section-head">
-                <h3 id="agent-editor-outputs">命名输出</h3>
-                <button type="button" className="proj-btn" disabled={busy} onClick={addOutput}>
-                  <Icon name="plus-lg" size={12} /> 添加输出
-                </button>
-              </header>
-              <p className="proj-hint">
-                最终回复固定为 text 输出，通用数据输出 data 也已占用；自定义输出不能使用这两个名称。
-                正式成果由 Agent 在结束工具 <code>finish_task({'{outputs: ...}'})</code>{' '}
-                中提交；未提交的必填输出会在工作流运行时显示缺项。
-              </p>
-              {form.outputs.map((row, index) => (
-                <div className="agent-row" key={row.key}>
-                  <div className="agent-row-head">
-                    <strong>输出 {index + 1}</strong>
-                    <button
-                      type="button"
-                      className="proj-btn danger"
-                      disabled={busy}
-                      aria-label={`删除输出 ${index + 1}`}
-                      onClick={() =>
-                        updateForm((current) => ({
-                          ...current,
-                          outputs: current.outputs.filter((item) => item.key !== row.key),
-                        }))
-                      }
-                    >
-                      <Icon name="trash3" size={12} /> 删除
-                    </button>
-                  </div>
-                  <div className="agent-row-grid agent-row-grid-output">
-                    <label className="proj-field">
-                      <span className="proj-label">名称</span>
-                      <input
-                        aria-label={`输出 ${index + 1} 名称`}
-                        value={row.name}
-                        disabled={busy}
-                        autoComplete="off"
-                        placeholder="例如 verdict、files"
-                        onChange={(event) => updateOutput(row.key, { name: event.target.value })}
-                      />
-                    </label>
-                    <label className="proj-field">
-                      <span className="proj-label">类型</span>
-                      <select
-                        aria-label={`输出 ${index + 1} 类型`}
-                        value={row.type}
-                        disabled={busy}
-                        onChange={(event) => updateOutput(row.key, { type: event.target.value })}
-                      >
-                        {typeOptions(row.type).map((option) => (
-                          <option key={option.value} value={option.value}>
-                            {option.label}
-                          </option>
-                        ))}
-                      </select>
-                    </label>
-                    <label className="proj-field">
-                      <span className="proj-label">种类</span>
-                      <select
-                        aria-label={`输出 ${index + 1} 种类`}
-                        value={row.kind}
-                        disabled={busy}
-                        onChange={(event) => updateOutput(row.key, { kind: event.target.value })}
-                      >
-                        <option value="">默认（不指定）</option>
-                        {AGENT_OUTPUT_KIND_OPTIONS.map((option) => (
-                          <option key={option.value} value={option.value}>
-                            {option.label}
-                          </option>
-                        ))}
-                      </select>
-                    </label>
-                    <label className="proj-check agent-row-check">
-                      <input
-                        type="checkbox"
-                        aria-label={`输出 ${index + 1} 必填`}
-                        checked={row.required}
-                        disabled={busy}
-                        onChange={(event) => updateOutput(row.key, { required: event.target.checked })}
-                      />
-                      必填
-                    </label>
-                    <label className="proj-field agent-row-wide">
-                      <span className="proj-label">说明</span>
-                      <input
-                        aria-label={`输出 ${index + 1} 说明`}
-                        value={row.description}
-                        disabled={busy}
-                        autoComplete="off"
-                        placeholder="说明成果内容与核对方式"
-                        onChange={(event) => updateOutput(row.key, { description: event.target.value })}
-                      />
-                    </label>
-                  </div>
-                </div>
-              ))}
-              {!form.outputs.length && (
-                <p className="proj-hint">
-                  当前没有自定义输出，工作流中只显示最终回复 text（String）和通用 data（JSON）端口。
-                </p>
-              )}
-            </section>
-
+            <p className="proj-hint">在画布上配置每个实例的输入端口。普通 Agent 输出最后一次有效回复的完整正文。</p>
             <details className="advanced agent-advanced" ref={advancedDetails}>
               <summary
                 onClick={() => {

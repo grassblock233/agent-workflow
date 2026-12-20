@@ -138,10 +138,7 @@ const agentDefinitionKeys = [
   'temperature',
   'resultBudget',
   'parallel',
-  'inputs',
-  'outputs',
   'agentManage',
-  'graphEdit',
   'skills',
   'mcp',
 ] as const;
@@ -1671,6 +1668,7 @@ export class Projects {
     if (raw.maxOutput != null && (!Number.isSafeInteger(raw.maxOutput) || (raw.maxOutput as number) < 1))
       throw Error('INVALID_AGENT');
     try {
+      if (['inputs','outputs','graphEdit'].some(key=>Object.hasOwn(raw,key))) throw Error('INVALID_AGENT_TEMPLATE');
       validateAgentDefinition(raw as unknown as AgentDefinition);
     } catch {
       throw Error('INVALID_AGENT_TEMPLATE');
@@ -1830,7 +1828,7 @@ export class Projects {
         add('model', modelId, `MODEL_NOT_FOUND ${roleId}`);
         return;
       }
-      if (model.value.tools === false && (value.tools?.length || value.outputs?.length))
+      if (model.value.tools === false && value.tools?.length)
         add('model', modelId, `MODEL_TOOLS_UNSUPPORTED ${roleId}`);
       const provider = providers.get(model.value.providerId);
       if (!provider) {

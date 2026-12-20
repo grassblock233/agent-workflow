@@ -252,7 +252,7 @@ export function prepareTextGraph(
           if (c.mode === 'normal' || c.mode==='supervisor') {
             const supervisor=c.mode==='supervisor';
             fields(c, ['mode','template','inputs','task','prompt','model','followRole',...(supervisor?
-              ['confirm','members','concurrency','wakes','keepContext','participants','models']:['definition','tools','stage'])], at);
+              ['confirm','members','concurrency','wakes','keepContext','participants','models']:['definition','tools','stage','keepContext'])], at);
             if(supervisor){
               if(!c.template || c.keepContext===false || (c.keepContext!==undefined && c.keepContext!==true)
                 || (c.confirm!==undefined && typeof c.confirm!=='boolean')) throw Error(at+' INVALID_SUPERVISOR');
@@ -261,6 +261,11 @@ export function prepareTextGraph(
               for(const k of ['participants','models'])if(c[k]!==undefined&&(!Array.isArray(c[k])||
                 c[k].some(v=>typeof v!=='string'||!v.trim()))) throw Error(at+' INVALID_GRANT '+k);
             }
+            if (!supervisor && c.keepContext !== undefined &&
+                (typeof c.keepContext !== 'boolean' || (c.stage && c.keepContext)))
+              throw Error(at+' INVALID_CONTEXT');
+            if (c.definition && ['inputs','outputs','graphEdit'].some(key=>Object.hasOwn(c.definition!,key)))
+              throw Error(at+' INVALID_AGENT');
             if(c.stage!==undefined && c.stage!=='integration'&&c.stage!=='review')throw Error(at+' INVALID_STAGE');
             if (Boolean(c.template) === Boolean(c.definition) ||
                 (c.template !== undefined && (typeof c.template !== 'string' || !c.template.trim())) ||

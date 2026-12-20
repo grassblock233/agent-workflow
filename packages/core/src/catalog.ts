@@ -276,6 +276,7 @@ export class Library {
     if (key === 'agent-templates') {
       const a = value as Resources['agent-templates'];
       if (
+        ['inputs','outputs','graphEdit'].some(key=>Object.hasOwn(a,key)) ||
         typeof a.systemPrompt !== 'string' ||
         !a.systemPrompt.trim() ||
         [a.tools, a.optionalTools].some(

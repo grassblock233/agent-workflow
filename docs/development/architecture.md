@@ -130,7 +130,7 @@ flowchart TD
 | [dao](../../packages/dao/README.md) | SQLite 事务、回执和检查点 | 无 |
 | [log](../../packages/log/README.md) | 轨迹、脱敏与诊断 | 无 |
 
-通用工具包定义调用与等待。具体工具通过工厂接收宿主能力。议题、任务草稿等操作依赖业务状态，由所属模块提供。讨论主持人使用模块内的 `create_participant`，默认工具目录不挂载角色管理包；声明 `agentManage` 的 Agent 在正式运行的成员管理作用域内由 Runtime 绑定 `agentTeam`，声明 `graphEdit` 的 Agent 绑定图编辑工具。
+通用工具包定义调用与等待。讨论主持人通过模块提供的 `create_participant` 邀请成员。编排器须有 `agentManage` 授权，计划与分派由[团队模块](../../packages/workflow-modules/README.md)维护。普通节点的工具授权与团队身份分开校验。
 
 技能与 MCP 由 [Core 的能力适配器](../../packages/core/src/capabilities.ts) 装配：技能目录来自 `skill-filesystem`，按实例加载通过 `tool-skill`，MCP 连接通过 `mcp-client` 与 `mcp-manager`。Core 以 `CapabilityHost` 窄接口把准备、工具、可见性、策略与释放交给 Runtime，不把连接、凭据或文件系统带进 Runtime。角色文件只保存逻辑绑定，本机服务配置与凭据留在本机状态，工程工作区保存绑定与授权；运行开始时固定能力快照，实例状态保存已加载集合。设计取舍见[能力包与运行时](../../.agents/notes/implemented/architecture/2026-12-19-capability-packages-and-runtime.md)与[能力授权与恢复](../../.agents/notes/implemented/architecture/2026-12-19-capability-authorization-and-recovery.md)。
 

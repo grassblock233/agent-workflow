@@ -114,7 +114,7 @@
 
 资源库接口 `GET /projects/:id/library/agents` 和 `/modules` 合并工程、用户全局与内置资源，返回作用域、名称、当前内部修订值 `version` 与引用位置；不提供历史版本列表、可用版本或按号读取。`import` 把内置/全局角色当前定义复制到工程，`publish` 把工程角色发布为全局当前定义；`id`、名称与并发冲突分别返回 `AGENT_EXISTS`、`NAME_CONFLICT`、`GLOBAL_EXISTS`、`VERSION_CONFLICT` 或 `BUILTIN_READ_ONLY`。向已存在的全局目标发布时必须带目标当前 `expectedVersion` 或提供新的 `globalId`，确认后目标变化时重新核对。删除被引用工程角色返回 `AGENT_REFERENCED`，带 `replacementId` 时重写受影响工作流后再删除；多份工作流替换在失败时回滚，不留下半替换结果。`ProjectInfo.missing` 每次读取重新计算角色、模型、凭据、模块和模型工具能力问题；依赖缺失允许保存为草稿，启动运行前严格校验。
 
-`GET /projects/:id/library/agents` 的每个条目还带 `value`，为当前定义的 `AgentDefinition`，供编辑器使用。工程角色定义支持 `inputs`、`outputs`、`agentManage` 和 `graphEdit`；`POST /projects/:id/agents` 与 `PUT /projects/:id/agents/:id` 校验并保存这些字段。Agent 节点端口由角色定义推导，输入/输出的必填、默认值和保留名规则见 [Core Agent 段落](../../packages/core/README.md#agent-定义与节点端口)。
+`GET /projects/:id/library/agents` 的条目通过 `value` 返回角色定义。工程与全局角色保存拒绝 `inputs`、`outputs` 和 `graphEdit`。`agentManage` 表示可担任编排器。端口和反馈轮次的对话设置保存在节点上。
 
 成员管理和图编辑的工具列表、作用域及错误码见 [Core 成员管理](../../packages/core/README.md#成员管理动态执行与图编辑)。图编辑的设计取舍见[运行时图编辑决策](../../.agents/notes/implemented/feature/2026-12-17-runtime-graph-editing.md)。
 

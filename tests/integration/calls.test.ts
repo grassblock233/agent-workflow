@@ -398,7 +398,6 @@ test('同一模块调用两次：画布记忆池按模块实例隔离', async (t
             name: '模块代理',
             systemPrompt: '模块代理',
             tools: [],
-            inputs: [{ name: 'task', type: 'String', required: true }],
           },
         },
       },

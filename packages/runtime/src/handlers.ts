@@ -112,8 +112,15 @@ export function handlers(c: Catalog, ext: Extensions = {}, rt?: Runtime) {
             parts.push('输入材料 '+JSON.stringify(p.label)+'（'+text.length+' 个 UTF-16 码元）\n'+text);
           }
           if(node.config.stage)return executionStage(rt!,ctx,d,parts.join('\n\n'));
-          const {agent,outcome}=await rt!.agent(ctx,{key:'agent', task:parts.join('\n\n'),definition:d,requireFinalText:true,nodeMemory:true});
-          if (['completed','failed','blocked'].includes(outcome.status) && !(await rt!.release(agent,ctx.slot.id)))
+          const retain = node.config.keepContext === true;
+          const scope = JSON.stringify([ctx.run.id, ctx.frame.id, node.id]);
+          const previous = retain ? Object.values(rt!.job.agents).find(a => a.scope === scope) : undefined;
+          const {agent, outcome} = await rt!.agent(ctx, {
+            key:'agent', task:parts.join('\n\n'), definition:d, requireFinalText:true, nodeMemory:true,
+            ...(retain ? {frameOwner:node.id,reuse:previous?.id} : {}),
+          });
+          if ((['failed','blocked'].includes(outcome.status) || (!retain && outcome.status==='completed'))
+            && !(await rt!.release(agent,agent.scope)))
             return {status:'failed',reason:'CLEANUP_UNCONFIRMED'};
           return outcome.status==='completed'?{status:'completed',output:{text:outcome.output.text}}:outcome;
         },

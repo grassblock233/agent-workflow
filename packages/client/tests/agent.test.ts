@@ -7,15 +7,10 @@ import {
   agentFormErrors,
   agentToForm,
   blankAgentForm,
-  formatAgentDefaultValue,
   formToAgent,
-  newInputRow,
-  newOutputRow,
-  parseAgentDefaultValue,
   toggleToolGroup,
   toolGroupState,
   ungroupedTools,
-  type AgentForm,
 } from '../src/library/agentLogic';
 import { nodeTitle, ports } from '../src/workflow/graph';
 
@@ -51,187 +46,19 @@ test('工具组与 tools 映射，保留未归组工具并单独处理 agentMana
   assert.deepEqual(ungroupedTools(['custom_tool', 'read_file', 'shell_stop']), ['custom_tool']);
 });
 
-test('定义与表单值转换：保留未知字段、optionalTools 与默认值类型', () => {
-  const definition = {
-    name: '只读审查者',
-    description: '只读',
-    systemPrompt: '审查',
-    model: 'deepseek-flash',
-    maxSteps: 12,
-    tools: ['read_file', 'custom_tool'],
-    optionalTools: ['glob'],
+test('角色表单保留可选工具、能力与管理开关，端口只在画布配置', () => {
+  const base: AgentDefinition = {
+    name: '分析员',
+    systemPrompt: '分析',
     agentManage: true,
-    temperature: 0.2,
-    tags: ['review'],
-    futureField: { keep: true },
-    inputs: [
-      { name: 'task', type: 'String' },
-      { name: 'count', type: 'Number', required: false },
-      { name: 'ratio', type: 'Number', defaultValue: 0.5 },
-      { name: 'strict', type: 'Boolean', defaultValue: false },
-      { name: 'meta', type: 'JSON', defaultValue: { a: [1, 2] } },
-      { name: 'source', type: 'File', defaultValue: '/tmp/input.txt' },
-      { name: 'flag', type: 'Boolean', required: false, futureInputField: 'kept' },
-    ],
-    outputs: [
-      { name: 'verdict', type: 'JSON', required: true, kind: 'json', description: '结论' },
-      { name: 'report', type: 'File', required: false, kind: 'files' },
-      { name: 'note', type: 'String', futureOutputField: 'kept' },
-    ],
-  } as AgentDefinition & { futureField?: unknown };
-  const form = agentToForm(definition);
-  assert.equal(form.name, '只读审查者');
-  assert.equal(form.maxSteps, '12');
-  assert.equal(form.agentManage, true);
-  assert.deepEqual(form.tools, ['read_file', 'custom_tool']);
-  assert.equal(form.inputs[1].required, false);
-  assert.equal(form.inputs[2].defaultValue, '0.5');
-  assert.equal(form.inputs[3].defaultValue, false);
-  assert.equal(form.inputs[4].defaultValue, JSON.stringify({ a: [1, 2] }, null, 2));
-  assert.equal(form.inputs[5].defaultValue, '/tmp/input.txt');
-  assert.equal(form.outputs[0].kind, 'json');
-  assert.equal(form.outputs[1].required, false);
-  assert.equal(form.outputs[2].kind, '');
+    optionalTools: ['grep'],
+    tools: ['read_file'],
+    maxSteps: 10,
+  };
+  const form = agentToForm(base);
+  assert.deepEqual(formToAgent(form, base), base);
+  assert.ok(!('inputs' in form) && !('outputs' in form) && !('graphEdit' in form));
   assert.deepEqual(agentFormErrors(form), []);
-
-  const roundtrip = formToAgent(form, definition);
-  assert.equal(roundtrip.name, '只读审查者');
-  assert.equal(roundtrip.maxSteps, 12);
-  assert.deepEqual(roundtrip.tools, ['read_file', 'custom_tool']);
-  assert.deepEqual(roundtrip.optionalTools, ['glob']);
-  assert.equal(roundtrip.agentManage, true);
-  assert.equal(roundtrip.temperature, 0.2);
-  assert.deepEqual(roundtrip.tags, ['review']);
-  assert.deepEqual((roundtrip as AgentDefinition & { futureField?: unknown }).futureField, {
-    keep: true,
-  });
-  const inputs = roundtrip.inputs!;
-  assert.deepEqual(inputs[2], { name: 'ratio', type: 'Number', required: true, defaultValue: 0.5 });
-  assert.deepEqual(inputs[3], { name: 'strict', type: 'Boolean', required: true, defaultValue: false });
-  assert.deepEqual(inputs[4].defaultValue, { a: [1, 2] });
-  assert.equal(inputs[6].required, false);
-  assert.equal((inputs[6] as { futureInputField?: string }).futureInputField, 'kept');
-  const outputs = roundtrip.outputs!;
-  assert.deepEqual(outputs[0], {
-    name: 'verdict',
-    type: 'JSON',
-    required: true,
-    kind: 'json',
-    description: '结论',
-  });
-  assert.equal(outputs[1].required, false);
-  assert.equal((outputs[2] as { futureOutputField?: string }).futureOutputField, 'kept');
-  // Clearing a default removes the field and makes the input required again.
-  const cleared: AgentForm = {
-    ...form,
-    inputs: form.inputs.map((row) => (row.name === 'ratio' ? { ...row, defaultValue: undefined } : row)),
-  };
-  const withoutDefault = formToAgent(cleared, definition);
-  assert.equal(withoutDefault.inputs![2].defaultValue, undefined);
-  assert.equal(Object.hasOwn(withoutDefault.inputs![2], 'defaultValue'), false);
-  assert.equal(withoutDefault.outputs![0].kind, 'json');
-
-  // Removing all custom inputs/outputs falls back to default port behavior.
-  const empty = formToAgent({ ...form, inputs: [], outputs: [] }, {
-    name: '空',
-    systemPrompt: 'x',
-    futureField: 1,
-  } as AgentDefinition);
-  assert.equal('inputs' in empty, false);
-  assert.equal('outputs' in empty, false);
-  assert.equal((empty as AgentDefinition & { futureField?: number }).futureField, 1);
-});
-
-test('默认值按类型解析与格式化', () => {
-  assert.equal(parseAgentDefaultValue('String', '文本'), '文本');
-  assert.equal(parseAgentDefaultValue('Number', '4.5'), 4.5);
-  assert.equal(parseAgentDefaultValue('Boolean', true), true);
-  assert.equal(parseAgentDefaultValue('Boolean', 'false'), false);
-  assert.equal(parseAgentDefaultValue('Boolean', ''), undefined);
-  assert.deepEqual(parseAgentDefaultValue('JSON', '{"a":1}'), { a: 1 });
-  assert.equal(parseAgentDefaultValue('String', ''), undefined);
-  assert.equal(parseAgentDefaultValue('JSON', '  '), undefined);
-  assert.throws(() => parseAgentDefaultValue('Number', 'abc'), /数字/);
-  assert.throws(() => parseAgentDefaultValue('JSON', '{bad'), /JSON/);
-  assert.equal(formatAgentDefaultValue('Boolean', false), false);
-  assert.equal(formatAgentDefaultValue('Number', 4.5), '4.5');
-  assert.equal(formatAgentDefaultValue('JSON', { a: 1 }), JSON.stringify({ a: 1 }, null, 2));
-  assert.equal(formatAgentDefaultValue('String', undefined), undefined);
-});
-
-test('graphEdit 默认关闭，表单往返保留显式开关', () => {
-  assert.equal(blankAgentForm().graphEdit, false);
-  assert.equal(agentToForm({ name: '角色', systemPrompt: 'x' }).graphEdit, false);
-
-  const enabled = { name: '角色', systemPrompt: 'x', graphEdit: true } as AgentDefinition;
-  assert.equal(agentToForm(enabled).graphEdit, true);
-  assert.equal(formToAgent(agentToForm(enabled), enabled).graphEdit, true);
-
-  const disabled = { name: '角色', systemPrompt: 'x', graphEdit: false } as AgentDefinition;
-  assert.equal(agentToForm(disabled).graphEdit, false);
-  assert.equal(formToAgent(agentToForm(disabled), disabled).graphEdit, false);
-  // Absent on both sides keeps the field out of the saved definition.
-  assert.equal(
-    Object.hasOwn(
-      formToAgent(agentToForm({ name: '角色', systemPrompt: 'x' }), {
-        name: '角色',
-        systemPrompt: 'x',
-      }),
-      'graphEdit',
-    ),
-    false,
-  );
-  // Explicitly turning graphEdit off overrides a base definition that enabled it.
-  assert.equal(
-    formToAgent({ ...blankAgentForm(), name: '角色', systemPrompt: 'x', graphEdit: false }, enabled)
-      .graphEdit,
-    false,
-  );
-  // The advanced JSON editor keeps the field through the form roundtrip.
-  const fromJson = formToAgent(agentToForm({ ...enabled, graphEdit: true }), {
-    name: '角色',
-    systemPrompt: 'x',
-    futureField: 1,
-  } as AgentDefinition);
-  assert.equal(fromJson.graphEdit, true);
-  assert.equal((fromJson as AgentDefinition & { futureField?: number }).futureField, 1);
-});
-
-test('表单校验：必填、重名、保留输出名、资源冲突、类型与默认值', () => {
-  const valid = agentToForm({
-    name: '审查',
-    systemPrompt: '检查',
-    inputs: [{ name: 'task', type: 'String' }],
-    outputs: [{ name: 'verdict', type: 'JSON' }],
-  });
-  assert.deepEqual(agentFormErrors(valid), []);
-
-  const broken: AgentForm = {
-    ...blankAgentForm(),
-    name: '',
-    inputs: [
-      { ...newInputRow('input-1'), name: 'bad name!', type: 'String' },
-      { ...newInputRow('input-2'), name: 'bad name!', type: 'Unknown' },
-      { ...newInputRow('input-3'), name: 'meta', type: 'JSON', defaultValue: '{bad' },
-      { ...newInputRow('input-4'), name: 'count', type: 'Number', defaultValue: 'many' },
-    ],
-    outputs: [
-      { ...newOutputRow('output-1'), name: 'text' },
-      { ...newOutputRow('output-2'), name: 'data' },
-      { ...newOutputRow('output-3'), name: 'verdict', type: 'JSON', kind: 'unknown' },
-    ],
-    maxSteps: '0',
-  };
-  const errors = agentFormErrors(broken).join(' ');
-  assert.match(errors, /请输入 Agent 名称/);
-  assert.match(errors, /请输入系统提示词/);
-  assert.match(errors, /最大步骤/);
-  assert.match(errors, /输入名称“bad name!”/);
-  assert.match(errors, /输入名称“bad name!”重复/);
-  assert.match(errors, /类型无效/);
-  assert.match(errors, /合法 JSON/);
-  assert.match(errors, /默认值需要是数字/);
-  assert.match(errors, /输出名称 text/);
-  assert.match(errors, /输出名称 data/);
-  assert.match(errors, /输出种类无效/);
+  assert.ok(agentFormErrors({ ...form, maxSteps: '0' }).length);
+  assert.ok(agentFormErrors(blankAgentForm()).length);
 });

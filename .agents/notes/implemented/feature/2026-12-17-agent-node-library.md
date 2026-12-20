@@ -2,6 +2,8 @@
 
 Status: implemented
 
+角色公开字段与画布输入规则由[终结正文](../architecture/2026-12-20-agent-final-text.md)更新。
+
 角色的池接口已由[画布记忆授权边](2026-12-18-frame-memory-pools.md)替换。下文记录角色库初次实现时的决定。
 
 ## Problem

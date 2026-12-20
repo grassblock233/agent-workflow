@@ -67,7 +67,7 @@ try {
 
 ### Agent 定义与节点端口
 
-普通 Agent 以实例中的输入端口接收文本，输出完整正文。角色与授权绑定见[运行输入](../../docs/backend/agent-prompt-sources.md#3-运行输入)。
+全局与工程角色保存时拒绝自定义端口和图编辑开关。普通 Agent 以实例中的输入端口接收文本，输出完整正文。角色与授权绑定见[运行输入](../../docs/backend/agent-prompt-sources.md#3-运行输入)。
 
 ### 画布记忆池
 

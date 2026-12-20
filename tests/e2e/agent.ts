@@ -110,12 +110,10 @@ try {
   assert.equal(a.systemPrompt, originalPrompt);
   assert.equal(b.systemPrompt, variantPrompt);
   assert.deepEqual(b.tools, ['read_file', 'glob', 'grep']);
-  assert.deepEqual(
-    b.outputs?.map((output) => [output.name, output.type, output.required]),
-    [['verdict', 'JSON', true]],
-  );
+  assert.equal(b.outputs,undefined);
+  assert.equal(b.inputs,undefined);
 
-  // 重开工程：角色提示词、工具范围与输出端口与保存前一致。
+  // 重开工程后角色提示词和工具范围与保存前一致。
   await p.reload();
   await p.getByRole('heading', { name: 'Agent 节点库', exact: true }).waitFor();
   const reopened = p.locator('.lib-agent-card').filter({ hasText: '只读审查者 B' });
@@ -127,7 +125,7 @@ try {
   assert.equal(await editDialog.getByRole('checkbox', { name: /搜索文件/ }).isChecked(), true);
   assert.equal(await editDialog.getByRole('checkbox', { name: /创建文件/ }).isChecked(), false);
   assert.equal(await editDialog.getByRole('checkbox', { name: /修改文件/ }).isChecked(), false);
-  assert.equal(await editDialog.getByLabel('输出 1 名称').inputValue(), 'verdict');
+  assert.equal(await editDialog.getByText(/命名输出|外部输入|图编辑/).count(),0);
   await editDialog.getByRole('button', { name: '取消', exact: true }).click();
   await editDialog.waitFor({ state: 'detached' });
 
