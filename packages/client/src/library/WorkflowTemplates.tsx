@@ -31,9 +31,6 @@ export default function WorkflowTemplates({
   const report = useErrorToast();
   const editor = useRef<ModuleEditorHandle>(null);
   const [preview, setPreview] = useState<Template>();
-  const [sourceId, setSourceId] = useState(project.workflows[0]?.id ?? '');
-  const source = project.workflows.find(row => row.id === sourceId);
-  const [name, setName] = useState(source?.value.name ?? '');
   const [busy, setBusy] = useState(false);
 
   async function change(action: () => Promise<unknown>, message: string) {
@@ -69,42 +66,6 @@ export default function WorkflowTemplates({
         </div>
       </header>
       {error && <p className="proj-alert" role="alert">{error}</p>}
-      {project.workflows.length > 0 && (
-        <section className="lib-card">
-          <header className="lib-card-head">
-            <div>
-              <h2><Icon name="collection" size={17} /> 从工程保存模板</h2>
-              <p>使用已保存的工作流，包含输入正文和节点配置。本机其他工程也可使用，请先检查敏感内容。角色、模型和被调用的工作流按目标工程解析。</p>
-            </div>
-          </header>
-          <form className="lib-template-form" onSubmit={event => {
-            event.preventDefault();
-            if (!source || busy || !name.trim()) return;
-            if (templates.some(row => row.value.name === name.trim())) {
-              report('已有同名模板，请更换模板名称。');
-              return;
-            }
-            const { graph, layout } = source.value;
-            void change(() => workflowTemplateApi.create({ name: name.trim(), graph, layout }), '已保存工作流模板');
-          }}>
-            <label className="proj-field">来源工作流
-              <select value={sourceId} disabled={busy} onChange={event => {
-                const id = event.target.value;
-                setSourceId(id);
-                setName(project.workflows.find(row => row.id === id)?.value.name ?? '');
-              }}>
-                {project.workflows.map(row => <option key={row.id} value={row.id}>{row.value.name}</option>)}
-              </select>
-            </label>
-            <label className="proj-field">模板名称
-              <input value={name} disabled={busy} onChange={event => setName(event.target.value)} />
-            </label>
-            <button className="proj-btn primary" disabled={busy || !source || !name.trim()}>
-              <Icon name="file-earmark-plus" size={14} /> 保存为模板
-            </button>
-          </form>
-        </section>
-      )}
       {[true, false].map(builtIn => {
         const rows = templates.filter(row => !!row.value.builtIn === builtIn);
         return (

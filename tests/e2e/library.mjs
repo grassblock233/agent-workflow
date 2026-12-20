@@ -1,6 +1,6 @@
 import { chromium } from 'playwright';
 import { once } from 'node:events';
-import { mkdtemp, rm, mkdir, access } from 'node:fs/promises';
+import { mkdtemp, rm, mkdir, access, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { spawn } from 'node:child_process';
@@ -73,6 +73,13 @@ try {
     await page.locator('.studio-shell').waitFor();
   };
 
+  const { graph, layout } = JSON.parse(await readFile('templates/workflows/requirement-analysis/text.json', 'utf8'));
+  const { csrf } = await (await context.request.get(url + '/api/v1/session')).json();
+  const seed = await context.request.post(url + '/api/v1/workflows', {
+    headers: { Origin: url, 'X-Weave-CSRF': csrf, 'Idempotency-Key': crypto.randomUUID() },
+    data: { value: { name: '可复用主流程', graph, layout }, expectedVersion: 0 },
+  });
+  assert.ok(seed.ok(), await seed.text());
   await page.goto(url);
   await page.locator('.welcome').waitFor();
   await createProject('资源验收工程', 'proj-src', 'requirement-analysis');
@@ -179,9 +186,8 @@ try {
   const previewFlow = page.getByRole('region', { name: '预览工作流模板' });
   await previewFlow.locator('.react-flow__node[data-id="analysis"]').waitFor();
   await previewFlow.getByRole('button', { name: '工作流模板库' }).click();
-  await page.getByLabel('来源工作流').selectOption('main');
-  await page.getByLabel('模板名称').fill('可复用主流程');
-  await button('保存为模板').click();
+  await builtin.waitFor();
+  assert.doesNotMatch(await page.locator('.lib-page').innerText(), /从工程保存模板|来源工作流|模板名称|保存为模板/);
   const personal = page.getByRole('article', { name: '可复用主流程', exact: true });
   await personal.getByRole('button', { name: '使用模板' }).click();
   assert.equal(await chooser.locator('option:checked').innerText(), '可复用主流程');
