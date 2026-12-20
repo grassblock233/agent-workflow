@@ -753,7 +753,6 @@ try {
   // 完成后仍可回看工具活动。
   await page.locator('.studio-tab-pane:visible .react-flow__node[data-id="worker"]').click();
   await cardTab('运行').click();
-  await page.locator('.run-inspector-origin').waitFor();
   await page.locator('.process-tools-head').first().waitFor();
   assert.equal(await page.locator('.run-diagnostics').count(), 0);
 

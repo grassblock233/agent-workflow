@@ -7,7 +7,7 @@
 | 区域 | 源码定位 | 职责 |
 | --- | --- | --- |
 | 工程壳与工作流 | `packages/client/src/projects/ProjectShell.tsx`、`workflow/Editor.tsx`、`workflow/Canvas.tsx` | 每个工作流维护独立运行关联，统一画布承载编辑、执行和只读快照 |
-| 节点与层级 | `workflow/PortCard.tsx`、`workflow/moduleNav.ts`、`projects/SideCard.tsx`、`run/ProcessView.tsx`、`shared/frames` | 复用选择、双击、路径、帧切换与过程归组，隔离状态和编辑命令 |
+| 节点与层级 | `workflow/PortCard.tsx`、`workflow/Editor.tsx`、`projects/SideCard.tsx`、`run/ProcessView.tsx`、`shared/frames` | 复用选择、双击、路径、帧切换与过程归组，隔离状态和编辑命令 |
 | 过程记录 | `run/useRunSnapshot.ts`、`run/useRunTrace.ts`、`conversation/discussionRows.ts` | 将事件与轨迹投影为同一套单人和多人阅读模型 |
 | 交互 | `approval/Todo.tsx`、`approval/ShellApproval.tsx`、`projects/BottomPanel.tsx` | 复用题型、草稿及审批校验，拆出分页问题卡和工程待办 |
 | 工程与全局资源 | `packages/projects/src`、`packages/dao/src` | 单份当前定义存储、工程锁、运行镜像与全局资源 |

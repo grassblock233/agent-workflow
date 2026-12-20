@@ -378,24 +378,6 @@ fieldset.properties[disabled] {
     column-gap: 12px;
   }
 }
-.run-inspector-origin {
-  margin: 2px 0 8px;
-  color: var(--muted);
-  font-size: 12px;
-}
-.run-inspector-origin {
-  padding: 6px 8px;
-  border: 1px solid var(--amber-line);
-  border-radius: 8px;
-  background: var(--amber-soft);
-  color: var(--amber);
-}
-.run-inspector-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  margin: 8px 0;
-}
 .studio-card-body {
   overflow: auto;
 }

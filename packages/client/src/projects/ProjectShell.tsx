@@ -52,7 +52,6 @@ import Editor, {
   type EditorState,
 } from '../workflow/Editor';
 import { nodeRefs } from './bottomLogic';
-import { lastFrameDecision } from '../workflow/moduleNav';
 import { lastRunStatuses, nodeStatuses, type NodeOverlay } from '../workflow/nodeStatus';
 import Icon from '../primitives/Icon';
 import PanelResize from '../layout/PanelResize';
@@ -129,12 +128,6 @@ type Guard = { kind: 'tab'; workflowId: string } | { kind: 'project'; dirtyIds: 
 /** Read-only view of an ended run inside the same workbench canvas. */
 type SnapshotContext = {
   runId: string;
-  workflowId?: string;
-  frameId?: string;
-  /** Module node whose last execution subframe is being viewed (origin 'last-frame'). */
-  parentNodeId?: string;
-  origin: 'history' | 'pending' | 'last-frame';
-  returnTo: { kind: 'runs' } | { kind: 'workflow'; workflowId?: string };
 };
 
 type RunViewState = {
@@ -877,13 +870,7 @@ export default function ProjectShell({
     async (
       targetRunId: string,
       focus?: RunFocus,
-      options: {
-        fromRoute?: boolean;
-        returnTo?: SnapshotContext['returnTo'];
-        origin?: SnapshotContext['origin'];
-        frameId?: string;
-        parentNodeId?: string;
-      } = {},
+      options: { fromRoute?: boolean } = {},
     ) => {
       if (narrow) setDrawer(false);
       setMenuOpen(false);
@@ -929,21 +916,11 @@ export default function ProjectShell({
         else onNavigate(projectHash(projectId, workflow));
         return;
       }
-      setSnapshot({
-        runId: found.id,
-        workflowId: found.workflowId,
-        ...(options.frameId ? { frameId: options.frameId } : {}),
-        ...(options.parentNodeId ? { parentNodeId: options.parentNodeId } : {}),
-        origin: options.origin ?? (options.fromRoute ? 'history' : 'pending'),
-        returnTo: options.returnTo ?? { kind: 'runs' },
-      });
-      setSnapshotView({ ...(options.frameId ? { frameId: options.frameId } : {}) });
+      setSnapshot({ runId: found.id });
+      setSnapshotView({});
       if (withFocus)
         setPendingFocus({ runId: found.id, workflowId: found.workflowId, focus: withFocus, mode: 'snapshot' });
-      if (!options.fromRoute) {
-        if (options.origin === 'last-frame') return;
-        onNavigate(projectRunHash(projectId, found.id));
-      }
+      if (!options.fromRoute) onNavigate(projectRunHash(projectId, found.id));
     },
     [project, projectId, onNavigate, narrow, runId],
   );
@@ -955,8 +932,7 @@ export default function ProjectShell({
     if (!runId) {
       handledRun.current = undefined;
       // 从 `/run/:id` 只读快照切回工作流或其它页面时，URL 已不指向该运行；同步退出快照上下文。
-      // 上次执行子图（origin: last-frame）的入口本身留在工作流 hash 上，不在此清理。
-      if (snapshot && snapshot.origin !== 'last-frame') {
+      if (snapshot) {
         setSnapshot(undefined);
         setSnapshotView({});
         setPendingFocus(undefined);
@@ -967,7 +943,7 @@ export default function ProjectShell({
     if (handledRun.current === token) return;
     handledRun.current = token;
     void openRunTarget(runId, undefined, { fromRoute: true });
-  }, [project, runId, projectId, openRunTarget, snapshot?.origin]);
+  }, [project, runId, projectId, openRunTarget, snapshot]);
 
   useEffect(() => {
     if (!focusRequest || !project) return;
@@ -1205,15 +1181,8 @@ export default function ProjectShell({
   }
 
   function closeSnapshot() {
-    const current = snapshot;
     clearSnapshot();
-    if (!current) return;
-    if (current.returnTo.kind === 'workflow') {
-      const target = current.returnTo.workflowId ?? activeId ?? openTabs[0];
-      onNavigate(target ? projectHash(projectId, target) : projectHash(projectId));
-    } else {
-      onNavigate(projectPageHash(projectId, 'runs'));
-    }
+    onNavigate(projectPageHash(projectId, 'runs'));
   }
 
   function openWorkflow(id: string) {
@@ -1760,43 +1729,6 @@ export default function ProjectShell({
     report('快照中没有该节点的执行子图。');
   }
 
-  function openLastFrame(runIdKey: string, frameId: string, parentNodeId: string) {
-    const run = project?.runs.find((item) => item.id === runIdKey);
-    if (!run) return;
-    handledRun.current = projectId + ':' + runIdKey;
-    setSnapshot({
-      runId: runIdKey,
-      workflowId: run.workflowId,
-      frameId,
-      parentNodeId,
-      origin: 'last-frame',
-      returnTo: { kind: 'workflow', workflowId: activeId },
-    });
-    setSnapshotView({ frameId });
-    notify('正在查看上次执行子图（只读）。返回后恢复当前草稿与视角。');
-  }
-
-  function showCurrentDefinition() {
-    const parent = snapshot?.parentNodeId;
-    const workflowIdKey =
-      snapshot?.returnTo.kind === 'workflow' ? (snapshot.returnTo.workflowId ?? activeId) : activeId;
-    clearSnapshot();
-    if (!parent || !workflowIdKey) return;
-    const state = editorStatesRef.current[workflowIdKey];
-    const node = state?.graph.nodes.find((item) => item.id === parent);
-    if (node?.type === 'subgraph') {
-      actionsRef.current.get(workflowIdKey)?.enter(parent);
-      setCardCollapsed(false);
-      updateCardTab('properties');
-      return;
-    }
-    if (node?.type === 'module') {
-      goPage('modules');
-      return;
-    }
-    report('当前草稿中没有对应的当前定义。');
-  }
-
   function handleEditorEnter(
     workflowIdKey: string,
     nodeId: string,
@@ -1805,32 +1737,6 @@ export default function ProjectShell({
   ) {
     const state = editorStatesRef.current[workflowIdKey];
     const node = state?.graph.nodes.find((item) => item.id === nodeId);
-    const last = lastView;
-    if (node && last && last.workflowId === workflowIdKey) {
-      const decision = lastFrameDecision({
-        snapshot: last,
-        node,
-        workflow: workflowsById.get(workflowIdKey)?.value,
-        modules: projectModules,
-      });
-      if (decision.kind === 'last') {
-        openLastFrame(last.id, decision.frameId, nodeId);
-        return;
-      }
-      if (decision.kind === 'current') {
-        if (kind === 'subgraph') {
-          enterDraft();
-          return;
-        }
-        if (decision.reason === 'missing') {
-          report('当前模块定义不存在或已被删除；可在模块库查看。');
-        } else {
-          report('模块定义或执行配置已变化，已优先打开当前定义；上次执行子图可在「运行」页查看。');
-        }
-        if (node.type === 'module') goPage('modules');
-        return;
-      }
-    }
     if (kind === 'subgraph') {
       enterDraft();
       return;
@@ -1842,7 +1748,7 @@ export default function ProjectShell({
       goPage('modules');
       return;
     }
-    report('该节点没有可编辑的当前定义；运行后可在画布上查看执行子图。');
+    report('该节点没有可编辑的当前定义。');
   }
 
   function openPendingItem(item: {
@@ -2687,18 +2593,6 @@ export default function ProjectShell({
                       onTab={updateCardTab}
                       onCollapse={() => updateCardCollapsed(true)}
                       onSelect={selectCardNode}
-                      onEnterFrame={(nodeId) => {
-                        if (snapshot) handleSnapshotEnter(nodeId);
-                        else handleRunEnter(nodeId);
-                      }}
-                      onShowLastFrame={(frameId) => {
-                        if (lastView && activeId) openLastFrame(lastView.id, frameId, cardSelected ?? '');
-                      }}
-                      onShowCurrentDefinition={
-                        snapshot?.origin === 'last-frame' && snapshot.parentNodeId
-                          ? showCurrentDefinition
-                          : undefined
-                      }
                       onNotice={report}
                     />}
                     {!expanded && cardCollapsed && (

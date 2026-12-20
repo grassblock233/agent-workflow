@@ -70,10 +70,6 @@ type Props = {
   onTab: (tab: CardTab) => void;
   onCollapse: () => void;
   onSelect: (node?: string) => void;
-  onEnterFrame: (nodeId: string) => void;
-  onShowLastFrame: (frameId: string) => void;
-  /** Viewing the last execution subframe of the current workflow: return to its current definition. */
-  onShowCurrentDefinition?: () => void;
   onNotice: (message: string) => void;
 };
 
@@ -231,9 +227,6 @@ function PropertiesTab({
   frame,
   selected,
   mode,
-  onShowLastFrame,
-  onShowCurrentDefinition,
-  lastSlotFrameId,
 }: {
   projectId: string;
   catalog?: Catalog;
@@ -245,9 +238,6 @@ function PropertiesTab({
   frame?: import('@weave/contracts').PublicFrame;
   selected?: string;
   mode: WorkbenchMode;
-  onShowLastFrame?: (frameId: string) => void;
-  onShowCurrentDefinition?: () => void;
-  lastSlotFrameId?: string;
 }) {
   if (!catalog || !types) return <p className="proj-hint">编辑器尚未就绪。</p>;
   if (mode === 'edit' || mode === 'starting') {
@@ -344,16 +334,6 @@ function PropertiesTab({
         change={() => undefined}
         readOnly
       />
-      {onShowCurrentDefinition && (
-        <button type="button" className="proj-btn" onClick={onShowCurrentDefinition}>
-          <Icon name="pencil-square" size={13} /> 查看当前定义
-        </button>
-      )}
-      {lastSlotFrameId && onShowLastFrame && (
-        <button type="button" className="proj-btn" onClick={() => onShowLastFrame(lastSlotFrameId)}>
-          <Icon name="diagram-3" size={13} /> 查看上次执行子图
-        </button>
-      )}
     </div>
   );
 }
@@ -505,9 +485,6 @@ export default function SideCard({
   onTab,
   onCollapse,
   onSelect,
-  onEnterFrame,
-  onShowLastFrame,
-  onShowCurrentDefinition,
   onNotice,
 }: Props) {
   const tabs = useMemo(() => cardTabs.filter((item) => visibleCardTabs(snapshot).includes(item.id)), [snapshot]);
@@ -549,32 +526,6 @@ export default function SideCard({
     if (!lastView || !selected) return undefined;
     return lastOverlays?.get(selected);
   }, [lastOverlays, selected, lastView]);
-  const lastSlot = useMemo(() => {
-    if (!lastView || !selected) return undefined;
-    const slot = lastView.graph.slots.find((item) => item.node === selected);
-    return slot;
-  }, [lastView, selected]);
-  const lastChildFrame = lastSlot?.child
-    ? lastSlot.child.id
-    : lastView
-      ? (() => {
-          // Nodes inside a previous subgraph: find the deepest frame containing the selected node.
-          const seen = new Set<string>();
-          const visit = (frameNode: import('@weave/contracts').PublicFrame): string | undefined => {
-            if (seen.has(frameNode.id)) return undefined;
-            seen.add(frameNode.id);
-            if (frameNode.graph.nodes.some((node) => node.id === selected)) return frameNode.id;
-            for (const slot of frameNode.slots ?? []) {
-              if (slot.child) {
-                const found = visit(slot.child);
-                if (found) return found;
-              }
-            }
-            return undefined;
-          };
-          return visit(lastView.graph);
-        })()
-      : undefined;
   // Selecting a node inside a previous subgraph still resolves its latest-round slot/frame.
   const lastSelectedFrame = useMemo(() => {
     if (!lastView || !selected) return lastView?.graph;
@@ -628,9 +579,6 @@ export default function SideCard({
             frame={frame}
             selected={selected}
             mode={mode}
-            onShowLastFrame={onShowLastFrame}
-            onShowCurrentDefinition={onShowCurrentDefinition}
-            lastSlotFrameId={lastChildFrame && mode === 'run' ? lastChildFrame : undefined}
           />
         )}
         {!inlineGraph && activeTab === 'run' && (
@@ -654,7 +602,6 @@ export default function SideCard({
                 overlay={selectedOverlay}
                 mode="snapshot"
                 onSelect={onSelect}
-                onEnter={onEnterFrame}
                 onEdgeClose={() => onSelect(undefined)}
               />
             ) : mode === 'run' && view && frame ? (
@@ -673,7 +620,6 @@ export default function SideCard({
                 fragments={fragments}
                 mode="run"
                 onSelect={onSelect}
-                onEnter={onEnterFrame}
                 onEdgeClose={() => onSelect(undefined)}
               />
             ) : hasLast && lastView ? (
@@ -693,15 +639,6 @@ export default function SideCard({
                 onSelect={(node) => {
                   if (node) onNotice('在画布上选择节点，查看上一轮过程。');
                   else onSelect(undefined);
-                }}
-                onEnter={(nodeId) => {
-                  const frameForLast = lastSelectedFrame ?? lastView.graph;
-                  const slot = frameForLast.slots.find((item) => item.node === nodeId);
-                  if (!slot || !slot.child) {
-                    onNotice('该节点在上次运行中没有可展开的执行子图。');
-                    return;
-                  }
-                  onShowLastFrame(slot.child.id);
                 }}
               />
             ) : (

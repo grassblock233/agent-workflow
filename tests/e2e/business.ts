@@ -285,46 +285,13 @@ try {
   assert.equal(await button('应用到当前分支').isDisabled(), true);
   writeFileSync(join(dir, '.git/info/exclude'), '/.weave/\n', { flag: 'a' });
 
-  // 任务编排模块展开真实子帧：从运行页进入只读执行帧，子帧包含编排、汇总、独立审查、判断与总结节点。
+  // 上轮过程留在侧卡，选中组合不会切换到快照。
   await p.locator('.studio-tab-pane:visible .react-flow__node[data-id="execution"]').click();
   await cardTab('运行').click();
-  await button('查看上次执行子图').click();
-  await p.locator('.studio-snapshot-pane').waitFor();
-  await p.getByText(/只读快照 ·/).waitFor();
-  await p.locator('.success-toast').filter({ hasText: '正在查看上次执行子图（只读）' }).waitFor();
-  const bar = p.locator('.studio-snapshot-pane .canvas-bar');
-  await bar.locator('[aria-current="page"]').waitFor();
-  assert.doesNotMatch(await bar.innerText(), /节点\s*\d+|边\s*\d+|上次执行子图/);
-  assert.equal(await p.locator('.proj-inline-alert').filter({ hasText: '上次执行子图' }).count(), 0);
-  const frameNodes = p.locator('.studio-snapshot-pane .react-flow__node');
-  for (const label of ['编排器', '汇总 Agent', '审查 Agent', '判断 Agent', '原编排器总结']) {
-    await frameNodes.filter({ hasText: label }).first().waitFor();
-  }
-  await cardTab('运行').click();
-  const frameOptions = await p.getByLabel('选择子图帧').locator('option').allInnerTexts();
-  assert.ok(frameOptions.length >= 2, '应出现根图与执行子帧');
-  assert.ok(frameOptions.some(value=>/子图 1/.test(value)));
-  const selector = p.getByLabel('选择子图帧');
-  const childId = await selector.inputValue();
-  await bar.locator('.run-breadcrumb button').first().click();
-  await bar.waitFor({state:'detached'});
-  assert.notEqual(await selector.inputValue(), childId);
-  await selector.selectOption(childId);
-  await frameNodes.filter({ hasText: '编排器' }).first().waitFor();
-  // 返回后恢复当前草稿；快照中不显示 Git 与终端页签。
-  assert.deepEqual(await p.locator('.studio-card-tabs').getByRole('tab').allInnerTexts(), [
-    '节点',
-    '属性',
-    '运行',
-  ]);
-  assert.deepEqual(await p.locator('.studio-bottom-tabs').getByRole('tab').allInnerTexts(), [
-    '待处理',
-    '问题',
-    '输出与交付',
-  ]);
-  await button('返回').click();
-  await p.locator('.studio-snapshot-pane').waitFor({ state: 'detached' });
-  await p.locator('.studio-tab-pane:visible .react-flow__node[data-id="execution"]').waitFor();
+  await p.locator('.run-inspector-head .node-status').waitFor();
+  assert.equal(await p.locator('.run-inspector [role="note"]').count(), 0);
+  assert.equal(await button('查看上次执行子图').count(), 0);
+  assert.equal(await p.locator('.studio-snapshot-pane').count(), 0);
 
   const runHash = '#project/' + project.id + '/run/' + runId;
   await p.goto(url + '/#project/' + project.id + '/run/missing-run');

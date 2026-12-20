@@ -134,8 +134,6 @@ function render(over: {
       onTab: () => undefined,
       onCollapse: () => undefined,
       onSelect: () => undefined,
-      onEnterFrame: () => undefined,
-      onShowLastFrame: () => undefined,
       onNotice: () => undefined,
     }),
   );
@@ -246,7 +244,7 @@ test('运行页：编辑态无记录时显示说明；有上一轮时展示过�
       clipboardReady: false,
     },
   });
-  assert.match(last, /来自上次运行/);
+  assert.doesNotMatch(last, /run-inspector-origin|以下为该工作流上一轮的实际记录/);
   assert.match(last, /编码/);
   assert.doesNotMatch(last, /运行详情|run-diagnostics/);
   assert.doesNotMatch(last, /写代码/);

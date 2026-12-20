@@ -385,7 +385,7 @@ try {
     assert.equal(await page.getByRole('button', { name: '终止', exact: true }).count(), 0);
     await page.locator('.studio-tab-pane:visible .react-flow__node').filter({ hasText: '出口' }).click();
     await cardTab('运行').click();
-    await page.locator('.studio-card-body .run-inspector-origin').waitFor();
+    await page.locator('.studio-card-body .run-inspector-head .node-status').waitFor();
     assert.equal(await page.locator('.run-diagnostics').count(), 0);
     await page.locator('.studio-card-body').getByText(/你好，/).first().waitFor();
     // 当前工作流的“输出与交付”只显示该工作流绑定运行的结果。
