@@ -18,9 +18,21 @@ export function useRunTrace(
   enabled = true,
   allPages = false,
 ) {
+  // While a full scan is running, retain only the latest requested snapshot version.
+  const [version, setVersion] = useState(refreshKey);
   const [entries, setEntries] = useState<Trace[]>([]);
   const [more, setMore] = useState(false);
   const [loading, setLoading] = useState(false);
+  const latestVersion = useRef(refreshKey);
+  latestVersion.current = refreshKey;
+  const refreshVersion = allPages ? version : refreshKey;
+  const pendingRefresh = enabled && allPages && !loading && version !== refreshKey;
+  useEffect(() => {
+    if (!pendingRefresh) return;
+    // Do not restart the timer on each event: a busy run must still make progress.
+    const timer = window.setTimeout(() => setVersion(latestVersion.current), 200);
+    return () => clearTimeout(timer);
+  }, [pendingRefresh]);
   const [loadingMore, setLoadingMore] = useState(false);
   const [error, setError] = useState('');
   const [reloadToken, bump] = useState(0);
@@ -104,7 +116,7 @@ export function useRunTrace(
     };
     // filterKey encodes the three filter fields; refreshKey refreshes the loaded window.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [projectId, runId, filterKey, refreshKey, reloadToken, enabled, allPages]);
+  }, [projectId, runId, filterKey, refreshVersion, reloadToken, enabled, allPages]);
 
   const loadMore = useCallback(async () => {
     if (loadingRef.current || loadingMoreRef.current || !moreRef.current) return;

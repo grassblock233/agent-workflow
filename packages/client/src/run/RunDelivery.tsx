@@ -109,9 +109,8 @@ export default function RunDelivery({
   refresh: () => void;
   inspect: (evidence: string) => void;
 }) {
-  const results = runResultOutputs(view.graph);
   const hasRootOutput = view.output !== undefined && Object.keys(view.output).length > 0;
-  const showResults = results.length > 0 && !hasRootOutput;
+  const results = hasRootOutput ? [] : runResultOutputs(view.graph);
   const unresolved = view.operations.filter(
     (operation) => operation.status === 'unknown' || operation.status === 'partial',
   );
@@ -128,7 +127,7 @@ export default function RunDelivery({
   return (
     <div className="run-panel">
       <div className="run-panel-inner stack run-delivery">
-        {showResults && (
+        {results.length > 0 && (
           <section className="run-result-overview" aria-label="运行结果">
             <h3>运行结果</h3>
             <div className="run-results">

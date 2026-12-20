@@ -490,7 +490,7 @@ export default function SideCard({
   frameId,
   selected,
   edge,
-  lastView,
+  lastView: previousView,
   refreshKey,
   live,
   online,
@@ -521,7 +521,9 @@ export default function SideCard({
       area.style.removeProperty('--card-space');
     };
   }, [panelRef]);
-  const root = view?.graph;
+  const needsFrame = activeTab === 'properties' || (activeTab === 'run' && !collapsed);
+  const lastView = needsFrame ? previousView : undefined;
+  const root = needsFrame ? view?.graph : undefined;
   const frame = useMemo(() => {
     if (!root || !view) return undefined;
     if (!frameId) return root;
@@ -538,9 +540,9 @@ export default function SideCard({
   }, [root, view, frameId]);
   const runNode = frame?.graph.nodes.find((node) => node.id === selected);
   const overlays = useMemo(() => {
-    if (!view) return undefined;
+    if (!root || !view) return undefined;
     return nodeStatuses(frame ?? view.graph, view.interactions);
-  }, [view, frame]);
+  }, [view, frame, root]);
   const lastOverlays = useMemo(() => {
     if (!lastView || (mode !== 'edit' && mode !== 'starting') || !state) return undefined;
     return lastRunStatuses(lastView, state.graph);
@@ -558,7 +560,7 @@ export default function SideCard({
     const slot = lastView.graph.slots.find((item) => item.node === selected);
     return slot;
   }, [lastView, selected]);
-  const lastChildFrame = lastSlot?.child
+  const lastChildFrame = activeTab !== 'properties' || !selected ? undefined : lastSlot?.child
     ? lastSlot.child.id
     : lastView
       ? (() => {
@@ -631,7 +633,7 @@ export default function SideCard({
             lastSlotFrameId={lastChildFrame && mode === 'run' ? lastChildFrame : undefined}
           />
         )}
-        {activeTab === 'run' && (
+        {!collapsed && activeTab === 'run' && (
           <>
             {snapshot && view && frame ? (
               <RunInspector

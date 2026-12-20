@@ -144,12 +144,18 @@ export function NodeInspector({
   const pending: Interaction[] = slot
     ? view.interactions.filter((item) => item.status === 'Pending' && item.source === slot.id)
     : [];
+  // A double click enters the child frame. Keep selection and navigation immediate.
+  const [ready, setReady] = useState(false);
+  useEffect(() => {
+    const timer = window.setTimeout(() => setReady(true), 150);
+    return () => clearTimeout(timer);
+  }, []);
   const { entries, loading, error, reload } = useRunTrace(
     projectId,
     runId,
     { node: slot?.id },
     refreshKey,
-    !!slot && node?.type !== 'memory',
+    ready && !!slot && node?.type !== 'memory',
     true, // Late compression events may be beyond the first page.
   );
   const chat = !!slot && (['module', 'agent'].includes(node?.type ?? '') ||
@@ -231,7 +237,8 @@ export function NodeInspector({
             : '该节点当前没有活动槽位；等待到达或查看其他节点。'}
         </p>
       )}
-      {chat && (
+      {chat && !ready && <p role="status">正在读取调用记录…</p>}
+      {chat && ready && (
         <section className="run-conversation" aria-label="节点过程">
           <ProcessView
             key={slot.id}
@@ -399,7 +406,7 @@ export default function RunInspector({
   if (selected)
     return (
       <NodeInspector
-        key={runId + frame.id + selected}
+        key={JSON.stringify([runId, frame.id, selected, frame.slots.find(s => s.node === selected)?.id])}
         projectId={projectId}
         runId={runId}
         view={view}

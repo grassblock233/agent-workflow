@@ -2,6 +2,8 @@
 
 在仓库根目录执行 `npm run build`，再运行 `npm run test:e2e`。没有 Chromium 时先运行 `npx playwright install chromium`，或用 `CHROMIUM` 指定可执行文件。各套测试均使用临时目录、数据库和本机状态目录，无需真实模型密钥。单独运行工作台套件时使用 `node --import tsx tests/e2e/studio.mjs`。
 
+运行侧卡性能测试用 `node tests/e2e/run-performance.mjs` 单独执行。测试即时打包客户端侧卡，在 Chromium 中模拟轨迹分页和实时片段，记录单击至下一帧、正文出现时间和挂载规模，检查向上回看、回到最新、收起和双击切换。
+
 ## 当前套件
 
 工作台套件维护统一画布上的编辑、运行与只读快照；资源、角色与能力套件维护各自的页面、绑定与问题卡；交付套件维护 Git 基线与受审成果。问题卡分页/队列、多工作流待办与系统暂停的浏览器场景归能力库与能力绑定套件；终端与 Git 清单的选择器归工作台套件，进程与宿主生命周期由包内和信息流集成测试补充。具体断言以各文件为准，场景契约见[工作台验收场景](../../docs/development/acceptance.md)。

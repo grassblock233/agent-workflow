@@ -537,6 +537,8 @@ try {
   await topicButton.click();
   await p.locator('.run-node-title').click();
   await topicCard.waitFor({ state: 'hidden', timeout: 3000 });
+  // The process opens at the latest reply. Scroll back to mount the first round.
+  await p.locator('.process-body').evaluate(el => { el.scrollTop = 0; });
   const speech = p.locator('.process-text').filter({ hasText: '确认'.repeat(100) }).first();
   await speech.getByRole('button', { name: '展开全文' }).click({ timeout: 5000 });
   assert.equal(await speech.locator('.process-preview').count(), 0);

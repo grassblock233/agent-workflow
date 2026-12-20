@@ -560,6 +560,8 @@ fieldset.properties[disabled] {
   font-size: 12px;
 }
 .process-body {
+  /* Row measurements and follow mode already compensate for height changes. */
+  overflow-anchor: none;
   flex: 1;
   min-height: 0;
   overflow: auto;
