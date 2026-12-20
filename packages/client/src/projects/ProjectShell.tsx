@@ -570,7 +570,7 @@ export default function ProjectShell({
   const activeEditor = useRef(activeId);
   activeEditor.current = activeId;
   const activeState = activeId ? editorStates[activeId] : undefined;
-  const workspaceView = view === 'workflow';
+  const workspaceView = view === 'workflow' || (view === 'runs' && !!snapshot);
   const [moduleSelection, setModuleSelection] = useState<ModuleSelection>();
   const moduleEditor = useRef<ModuleEditorHandle>(null);
   const editingModule = view === 'modules' && !!moduleSelection;
@@ -848,6 +848,7 @@ export default function ProjectShell({
   const cardView = viewingRecord ? recorded : undefined;
 
   const snapshotSummary = snapshot ? project?.runs.find((run) => run.id === snapshot.runId) : undefined;
+  const snapshotName = snapshotSummary?.title || snapshotLiveView?.workflow.name || '只读快照';
   const snapshotStatus = snapshotLiveView?.status ?? snapshotSummary?.status;
   const snapshotRecordedLive = !!snapshotSummary && isRecordedLiveSnapshot(snapshotSummary);
 
@@ -1307,9 +1308,6 @@ export default function ProjectShell({
   function closeTabNow(id: string, navigate = true) {
     const index = openTabs.indexOf(id);
     const remaining = openTabs.filter((tab) => tab !== id);
-    // Closing the tab under a snapshot leaves the read-only view instead of mixing it with
-    // another workflow's tab.
-    if (snapshot && id === activeId) clearSnapshot();
     setOpenTabs(remaining);
     setOverviews(old=>({...old,[id]:undefined}));
     setEditorStates((previous) => {
@@ -1455,6 +1453,10 @@ export default function ProjectShell({
   }
 
   function handleCloseTab(): boolean {
+    if (snapshot) {
+      closeSnapshot();
+      return true;
+    }
     if (activeId && openTabs.includes(activeId)) {
       requestCloseTab(activeId);
       return true;
@@ -1573,7 +1575,7 @@ export default function ProjectShell({
       case 'toggle-sidebar':
         return toggleSidebarFromMenu();
       case 'toggle-bottom':
-        if (view === 'workflow' && !expanded) updateBottomCollapsed(!bottomCollapsed);
+        if (workspaceView && !expanded) updateBottomCollapsed(!bottomCollapsed);
         return true;
       default:
         return false;
@@ -1945,7 +1947,7 @@ export default function ProjectShell({
             aria-label="工作流分组"
             aria-expanded={showWorkflows}
             aria-controls={showWorkflows && project ? 'studio-workflows' : undefined}
-            aria-current={!showWorkflows && workspaceView ? 'page' : undefined}
+            aria-current={!showWorkflows && view === 'workflow' ? 'page' : undefined}
             title={showWorkflows ? '收起工作流' : '展开工作流'}
             onClick={() => {
               if (iconsOnly) toggleSidebar();
@@ -1974,7 +1976,7 @@ export default function ProjectShell({
                 <span className="studio-workflow-name">新建工作流</span>
               </button>
               {project.workflows.map((workflow) => {
-                const active = workflow.id === activeId && workspaceView;
+                const active = workflow.id === activeId && view === 'workflow';
                 const name = editorStates[workflow.id]?.draft.name ?? workflow.value.name;
                 const badge = workflowRunBadge(
                   project.runs,
@@ -2221,8 +2223,28 @@ export default function ProjectShell({
                   )}
                 </div>
               )}
-              <div className="studio-tabs" role="tablist" aria-label="打开的工作流" onKeyDown={onTabKeys}>
-                {openTabs.map((id) => {
+              <div
+                className="studio-tabs"
+                role="tablist"
+                aria-label={snapshot ? '运行历史' : '打开的工作流'}
+                onKeyDown={snapshot ? undefined : onTabKeys}
+              >
+                {snapshot ? (
+                  <div className="studio-tab is-active">
+                    <span
+                      role="tab"
+                      id="studio-snapshot-tab"
+                      aria-selected="true"
+                      aria-controls="studio-editor-panel"
+                      tabIndex={0}
+                      className="studio-tab-main"
+                      title={snapshotName}
+                    >
+                      <Icon name="lock" size={13} />
+                      <span className="studio-tab-name">{snapshotName}</span>
+                    </span>
+                  </div>
+                ) : openTabs.map((id) => {
                   const workflow = workflowsById.get(id);
                   if (!workflow) return null;
                   const active = id === activeId;
@@ -2259,7 +2281,7 @@ export default function ProjectShell({
                           (badge.pending || badge.active ? ' · ' + workflowRunBadgeText(badge) : '')
                         }
                         onClick={() => {
-                          if (snapshot || id !== activeId) openWorkflow(id);
+                          if (id !== activeId) openWorkflow(id);
                         }}
                       >
                         <Icon name="diagram-3" size={13} />
@@ -2297,7 +2319,7 @@ export default function ProjectShell({
                     </div>
                   );
                 })}
-                {!openTabs.length && <span className="studio-tabs-empty">没有打开的工作流标签</span>}
+                {!snapshot && !openTabs.length && <span className="studio-tabs-empty">没有打开的工作流标签</span>}
               </div>
             </div>
             {(source || expanded) && (
@@ -2313,8 +2335,8 @@ export default function ProjectShell({
             )}
             {mode === 'snapshot' && snapshot ? (
               <div className="studio-actions studio-snapshot-actions">
-                <span className="proj-badge studio-snapshot-badge" role="status">
-                  <Icon name="lock" size={11} /> 只读快照 ·{' '}
+                <span className="proj-btn studio-snapshot-badge" role="status">
+                  <Icon name="lock" size={13} /> 只读快照 ·{' '}
                   {snapshotRecordedLive ? '记录时状态 ' : ''}
                   {snapshotStatus ? snapshotStatus : '读取中'}
                 </span>
@@ -2440,7 +2462,7 @@ export default function ProjectShell({
                 className="studio-workspace"
                 id="studio-editor-panel"
                 role="tabpanel"
-                aria-labelledby={activeId ? 'studio-tab-' + activeId : undefined}
+                aria-labelledby={snapshot ? 'studio-snapshot-tab' : activeId ? 'studio-tab-' + activeId : undefined}
                 hidden={!workspaceView}
               >
                 <div className="studio-workarea">
@@ -2731,7 +2753,7 @@ export default function ProjectShell({
                   onReloadProject={reloadProject}
                 />
               )}
-              {view === 'runs' && (
+              {view === 'runs' && !runId && !snapshot && (
                 <RunHistory
                   projectId={projectId}
                   workflows={project.workflows}

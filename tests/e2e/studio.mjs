@@ -419,6 +419,17 @@ try {
   assert.equal(await page.locator('.run-view').count(), 0);
   await page.locator('.studio-snapshot-pane').waitFor();
   await page.getByText(/只读快照 ·/).waitFor();
+  assert.equal(await nav('运行历史').getAttribute('aria-current'), 'page');
+  assert.equal(await page.locator('.studio-workflow-link.is-active').count(), 0);
+  const historyTabs = page.locator('.studio-tabs');
+  assert.equal(await historyTabs.getByRole('tab').count(), 1);
+  assert.match(await historyTabs.getByRole('tab', { selected: true }).innerText(), /主流程/);
+  assert.equal(await historyTabs.locator('.studio-tab-close, .studio-dirty-dot').count(), 0);
+  assert.equal(await page.locator('.studio-snapshot-pane .react-flow__node.draggable').count(), 0);
+  const snapshotActions = page.locator('.studio-snapshot-actions');
+  const status = snapshotActions.getByRole('status');
+  const back = snapshotActions.getByRole('button', { name: '返回' });
+  assert.equal((await status.boundingBox()).height, (await back.boundingBox()).height);
   assert.deepEqual(await page.locator('.studio-card-tabs').getByRole('tab').allInnerTexts(), ['节点', '属性', '运行']);
   assert.deepEqual(await page.locator('.studio-bottom-tabs').getByRole('tab').allInnerTexts(), ['待处理', '问题', '输出与交付']);
   assert.equal(await page.getByRole('button', { name: '终止', exact: true }).count(), 0);
@@ -431,6 +442,9 @@ try {
   assert.equal(await historicalMemory.getByRole('textbox').count(), 0);
   await historicalMemory.getByRole('button', { name: '关闭', exact: true }).click();
   await historicalMemory.waitFor({ state: 'detached' });
+  await back.click();
+  await page.locator('.lib-run-list .lib-row').first().locator('.lib-run-open').click();
+  await page.locator('.studio-snapshot-pane').waitFor();
   // 退出快照回到当前工作流草稿。
   await page.locator('.studio-workflow-link').filter({ hasText: '主流程' }).click();
   await page.locator('.studio-snapshot-badge').waitFor({ state: 'detached' });

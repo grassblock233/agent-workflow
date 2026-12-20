@@ -206,13 +206,16 @@
 .studio-run-loading {
   flex: 1;
 }
+#studio-snapshot-tab {
+  padding-right: 9px;
+  cursor: default;
+}
 .studio-snapshot-actions .studio-snapshot-badge {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  border: 1px solid var(--amber-line);
-  background: var(--amber-soft);
-  color: var(--amber);
+  cursor: default;
+  pointer-events: none;
+  border-color: color-mix(in srgb, #facc15 48%, var(--line));
+  background: color-mix(in srgb, #facc15 13%, var(--surface));
+  color: color-mix(in srgb, #facc15 26%, var(--ink));
 }
 .studio-run-actions .studio-run-mode {
   display: inline-flex;
