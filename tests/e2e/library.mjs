@@ -174,7 +174,7 @@ try {
   await createFlow.getByRole('button', { name: '创建工作流' }).click();
   await page.locator('.studio-tab-pane:visible .react-flow__node[data-id="analysis"]').waitFor();
   await nav('工作流模板库').click();
-  const builtin = page.locator('li.lib-row').filter({ hasText: '软件开发' }).first();
+  const builtin = page.getByRole('article', { name: '软件开发', exact: true });
   await builtin.getByRole('button', { name: '只读预览' }).click();
   const previewFlow = page.getByRole('region', { name: '预览工作流模板' });
   await previewFlow.locator('.react-flow__node[data-id="analysis"]').waitFor();
@@ -182,7 +182,7 @@ try {
   await page.getByLabel('来源工作流').selectOption('main');
   await page.getByLabel('模板名称').fill('可复用主流程');
   await button('保存为模板').click();
-  const personal = page.locator('li.lib-row').filter({ hasText: '可复用主流程' });
+  const personal = page.getByRole('article', { name: '可复用主流程', exact: true });
   await personal.getByRole('button', { name: '使用模板' }).click();
   assert.equal(await chooser.locator('option:checked').innerText(), '可复用主流程');
   await createFlow.getByRole('textbox').fill('独立主流程');

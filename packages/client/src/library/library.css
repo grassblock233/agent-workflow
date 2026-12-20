@@ -1112,6 +1112,15 @@
 .cap-bar > .cap-summary:first-child { margin-right: auto; }
 .cap-bar .proj-btn { min-height: 36px; }
 .lib-page > .lib-section { gap: 12px; margin-top: 6px; }
+.lib-template-form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 12px;
+  font-size: 13px;
+}
+.lib-template-form .proj-field { flex: 1 1 240px; }
+.lib-template-form .proj-btn { min-height: 36px; }
 .lib-agent-grid, .lib-tool-cards {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(min(310px, 100%), 1fr));
