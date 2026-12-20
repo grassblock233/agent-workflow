@@ -17,6 +17,7 @@ import ToolLibrary from '../library/ToolLibrary';
 import BottomPanel, { type BottomTab } from './BottomPanel';
 import WorkflowTemplates from '../library/WorkflowTemplates';
 import ModelLibrary from '../library/ModelLibrary';
+import { workflowModule } from '../workflow/composite';
 import ModuleLibrary from '../library/ModuleLibrary';
 import ModuleEditor, { type ModuleEditorHandle, type ModuleSelection } from '../library/ModuleEditor';
 import SideCard, { cardTabs, type CardTab } from './SideCard';
@@ -61,6 +62,7 @@ import ProjectMenu, { SettingsDialog, type SettingsPage } from './ProjectMenu';
 import ProjectCloseDialog from './ProjectCloseDialog';
 import UnsavedDialog from './UnsavedDialog';
 import {
+  checkModuleEndpoints,
   currentProjectModules,
   resolveProjectModuleTarget,
   withProjectModuleTypes,
@@ -225,6 +227,7 @@ export default function ProjectShell({
   >();
   const [initialTemplate, setInitialTemplate] = useState('');
   const [nameDialog, setNameDialog] = useState<'create' | 'rename'>();
+  const [moduleSource, setModuleSource] = useState<Workflow>();
   const [deleteTarget, setDeleteTarget] = useState<Resource<Workflow>>();
   const [newWorkflowDefault, setNewWorkflowDefault] = useState('新工作流');
   const [menuOpen, setMenuOpen] = useState(false);
@@ -1236,14 +1239,17 @@ export default function ProjectShell({
     onNavigate(projectHash(projectId, resource.id));
   }
 
+  async function saveModule(value: Workflow) {
+    leaseGuard();
+    if (projectModules.some(row => row.value.name === value.name)) throw Error('模块名称已存在');
+    const saved = await projects.createModule(projectId, { value });
+    setProject(current => current ? { ...current, modules: [...(current.modules ?? []), saved] } : current);
+    notify(`已保存模块“${saved.value.name}”。`);
+  }
+
   function editorProjectFor(workflow: Resource<Workflow>): EditorProject {
     return {
-      saveModule: async (value) => {
-        leaseGuard();
-        if (projectModules.some(row => row.value.name === value.name)) throw Error('模块名称已存在');
-        const saved = await projects.createModule(projectId, { value });
-        setProject(current => current ? { ...current, modules: [...(current.modules ?? []), saved] } : current);
-      },
+      saveModule,
       validate: async (graph) => {
         await projects.validate(projectId, graph);
       },
@@ -2166,6 +2172,18 @@ export default function ProjectShell({
                         type="button"
                         role="menuitem"
                         className="studio-menu-item"
+                        disabled={!activeWorkflow || !activeState || activeState.busy}
+                        onClick={() => {
+                          setMenuOpen(false);
+                          setModuleSource(activeState?.draft);
+                        }}
+                      >
+                        <Icon name="boxes" size={13} /> 封装为模块
+                      </button>
+                      <button
+                        type="button"
+                        role="menuitem"
+                        className="studio-menu-item"
                         disabled={!activeWorkflow}
                         onClick={() => {
                           setMenuOpen(false);
@@ -2860,6 +2878,19 @@ export default function ProjectShell({
             });
             closeTabNow(id, view === 'workflow');
             void reloadProject().catch(() => undefined);
+          }}
+        />
+      )}
+      {moduleSource && !locked && (
+        <NewWorkflowDialog
+          mode="workflowModule"
+          trigger={menuButton}
+          defaultName={moduleSource.name}
+          onClose={() => setModuleSource(undefined)}
+          onSubmitName={async name => {
+            const value = workflowModule(moduleSource, name);
+            checkModuleEndpoints(value.graph);
+            await saveModule(value);
           }}
         />
       )}

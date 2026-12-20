@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { prepareTextGraph, type TextGraph } from '@weave/workflow/graph';
 import type { Workflow } from '@weave/contracts';
 import type { NodeCatalog } from '../src/api/index';
-import { wrapSelection, removePort } from '../src/workflow/composite';
+import { workflowModule, wrapSelection, removePort } from '../src/workflow/composite';
 import { copyNodes, pasteNodes } from '../src/workflow/graph';
 import { affectedLinks } from '../src/workflow/InterfaceDialog';
 const types = { nodes: [] } as unknown as NodeCatalog;
@@ -44,6 +44,35 @@ function example(): Workflow {
     },
   };
 }
+test('封装整图保留扇出和输入默认值，不改草稿或已有接口', () => {
+  const source = example();
+  source.graph.nodes.push({ id: 'j', type: 'input', config: { value: '', description: '补充' } });
+  source.layout!.j = { x: 1, y: 2 };
+  const before = structuredClone(source);
+  const copy = workflowModule(source, '任务模块');
+  assert.deepEqual(source, before);
+  assert.equal(copy.name, '任务模块');
+  assert.deepEqual(copy.layout, example().layout);
+  assert.deepEqual(copy.graph.nodes[0].config.outputs, [
+    { id: 'i', label: '用户输入', default: '任务' },
+    { id: 'j', label: '用户输入 2', default: '', description: '补充' },
+  ]);
+  assert.deepEqual(copy.graph.edges.slice(0, 2).map(e => e.from), [['i', 'i'], ['i', 'i']]);
+  prepareTextGraph(copy.graph as TextGraph);
+  copy.graph.nodes.push({ id: 'local', type: 'input', config: { value: '内部' } });
+  assert.deepEqual(workflowModule(copy, copy.name), copy);
+});
+
+test('参与控制的用户输入留在模块内部，自动补空入口', () => {
+  const source = example();
+  source.graph.edges.push({ id: 'control', kind: 'control', from: 'i', to: 'c' });
+  const { graph } = workflowModule(source, '控制');
+  assert.deepEqual(graph.nodes[0].config.outputs, []);
+  assert.deepEqual(graph.nodes.slice(1), source.graph.nodes);
+  assert.deepEqual(graph.edges, source.graph.edges);
+  prepareTextGraph(graph as TextGraph);
+});
+
 test('C03 封装的预览隔离原图，合并相同来源并保留扇出与相对位置', () => {
   const source = example();
   const { draft, inputs, outputs, id } = wrapSelection(source, [], ['a', 'b'], types);

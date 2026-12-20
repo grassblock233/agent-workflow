@@ -349,10 +349,18 @@ try {
   assert.deepEqual(await page.getByRole('menu', { name: '菜单' }).getByRole('menuitem').allInnerTexts(), [
     '重命名当前工作流',
     '另存当前工作流为副本',
+    '封装为模块',
     '校验当前工作流',
     '关闭当前标签',
     '删除当前工作流',
   ]);
+  await page.getByRole('menuitem', { name: '封装为模块' }).click();
+  const moduleDialog = page.getByRole('dialog', { name: '封装为模块' });
+  await moduleDialog.getByRole('textbox').fill('问候模块');
+  await moduleDialog.getByRole('button', { name: '保存模块' }).click();
+  await moduleDialog.waitFor({ state: 'detached' });
+  await checkCanvasToast('已保存模块“问候模块”。');
+  await button('菜单').click();
   await page.getByRole('menuitem', { name: '校验当前工作流' }).click();
   await checkCanvasToast('定义校验通过');
   assert.equal(await page.locator('.studio-tab').filter({ hasText: /\bv\d+\b/ }).count(), 0);
