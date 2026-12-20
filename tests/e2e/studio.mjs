@@ -540,7 +540,7 @@ try {
     await page.mouse.up();
   }
   await dragEndpoint(original.x, original.y + 130);
-  assert.equal(await page.locator('.connect-menu').count(), 0);
+  assert.equal(await page.locator('.react-flow__node').count(), 3);
   await endpoint.hover();
   const inputBox = await inputPort.boundingBox();
   await dragEndpoint(inputBox.x + inputBox.width / 2, inputBox.y + inputBox.height / 2);
@@ -549,7 +549,7 @@ try {
   await page.locator('button[aria-label="撤销"]').click();
   await page.locator('.react-flow__edge[data-id="1"][aria-label^="Edge from template-"]').waitFor();
 
-  // 从输出端口拖到空白处，选择兼容节点后一次创建节点与连线。
+  // 从输出端口拖到空白处松手，取消连线。
   const templateNode = page.locator('.react-flow__node').filter({ hasText: '文本模板' }).first();
   const handle = templateNode.locator('.react-flow__handle[data-handleid="text"]').first();
   const blank = await canvas.evaluate((element) => {
@@ -566,19 +566,9 @@ try {
   await page.mouse.down();
   await page.mouse.move(blank.x, blank.y, { steps: 10 });
   await page.mouse.up();
-  await page.locator('.connect-menu').waitFor();
-  await page.locator('.connect-menu').getByRole('menuitem', { name: /文本模板/ }).click();
-  await page.waitForFunction(
-    () =>
-      document.querySelectorAll('.react-flow__node').length === 4 &&
-      document.querySelectorAll('.react-flow__edge').length === 3,
-  );
-  await page.locator('button[aria-label="撤销"]').click();
-  await page.waitForFunction(
-    () =>
-      document.querySelectorAll('.react-flow__node').length === 3 &&
-      document.querySelectorAll('.react-flow__edge').length === 2,
-  );
+  assert.equal(await page.getByRole('menu', { name: '连接到空白处' }).count(), 0);
+  assert.equal(await page.locator('.react-flow__node').count(), 3);
+  assert.equal(await page.locator('.react-flow__edge').count(), 2);
 
   // 节点移到画布边缘后，工具栏仍可点击。
   const flowBox = await page.locator('.flow').boundingBox();

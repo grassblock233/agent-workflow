@@ -653,33 +653,6 @@ export default function Editor({
     set(next);
     choose(n.id);
   }
-  function addConnected(
-    index: number,
-    position: { x: number; y: number },
-    source: { node: string; port: string; control: boolean },
-    targetPort?: string,
-  ) {
-    const type = types.nodes[index];
-    if (!type) return;
-    if (!source.control && !targetPort) return;
-    const n = instantiate(type);
-    const edge: Edge = source.control
-      ? { kind: 'control', from: source.node, to: n.id }
-      : { kind: 'data', from: [source.node, source.port], to: [n.id, targetPort!] };
-    try {
-      checkEdge({ nodes: [...g.nodes, n], edges: g.edges }, edge, types);
-    } catch (error) {
-      problem((error as Error).message);
-      return;
-    }
-    const next = draftForAddition(draft, path, types);
-    const graph = nested(next);
-    install(next, n);
-    graph.edges.push(edge);
-    next.layout[layoutKey(n.id)] = position;
-    set(next);
-    choose(n.id);
-  }
   function link(e: Edge) {
     try {
       {
@@ -915,14 +888,6 @@ export default function Editor({
         }}
         onNodeAction={nodeAction}
         onEdgeAction={edgeAction}
-        candidate={type=>{
-          if(['start','call','memory','note'].includes(type.type))return;
-          if((!['end','agent','condition','merge','wait','template','concat','tool','question','confirm'].includes(type.type)
-             && !(type.type==='module'&&type.defaults?.kind)))return;
-          if(type.type==='end'&&g.nodes.some(n=>n.type==='end'))return;
-          return instantiate(type);
-        }}
-        onConnectCreate={addConnected}
         visible={visible}
         readOnly={locked}
         statusByNode={statusOverlay}

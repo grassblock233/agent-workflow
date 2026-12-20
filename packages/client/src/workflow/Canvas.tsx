@@ -19,11 +19,11 @@ import {
   type XYPosition,
   type Connection,
 } from '@xyflow/react';
-import type { Graph, Edge, Workflow, PublicFrame, NodeType, MemoryPoolView } from '@weave/contracts';
+import type { Graph, Edge, Workflow, PublicFrame, MemoryPoolView } from '@weave/contracts';
 import type { NodeCatalog } from '../api/index';
 import PanelResize from '../layout/PanelResize';
 import { memoryConfig, type MemoryConfig } from '@weave/workflow/graph';
-import { binaryNode, textBranch, from, to, checkEdge, ports, place, nodeKind, nodeTitle, titleFor, memoryConnection, memoryAccessLabel, memoryHandle, memoryHandleFor } from './graph';
+import { binaryNode, textBranch, from, to, checkEdge, ports, place, nodeKind, nodeTitle, memoryConnection, memoryAccessLabel, memoryHandle, memoryHandleFor } from './graph';
 import { resolveCallTarget, resolveProjectModuleTarget } from './moduleLogic';
 import MemoryDialog from './MemoryDialog';
 function memoryDisplayConfig(config: Parameters<typeof memoryConfig>[0]) {
@@ -162,13 +162,6 @@ type Props = {
   onEdgeAction?: (action: 'edit' | 'reconnect' | 'insert' | 'remove', index: number) => void;
   memoryPools?: readonly MemoryPoolView[];
   onMemoryChange?: (id: string, value: MemoryConfig) => void;
-  candidate?: (type:NodeType)=>Graph['nodes'][number] | undefined;
-  onConnectCreate?: (
-    typeIndex: number,
-    position: { x: number; y: number },
-    source: { node: string; port: string; control: boolean },
-    targetPort?: string,
-  ) => void;
   /** Explicit edit lock: pan/zoom/select/enter stay available while all mutations are disabled. */
   readOnly?: boolean;
   /** Execution status overlay keyed by node id (current frame, or previous round projected on draft). */
@@ -195,13 +188,6 @@ function View(props: Props) {
     }
   }
   const [source, connecting] = useState<[string, string]>();
-  const [menu, setMenu] = useState<{
-    x: number;
-    y: number;
-    position: { x: number; y: number };
-    source: { node: string; port: string; control: boolean };
-    candidates: { typeIndex: number; title: string; port?: string }[];
-  }>();
   const [runtimeEdge, setEdge] = useState<number>();
   const [openPool, setOpenPool] = useState<{ id: string; layer?: string }>();
   const layer = frame?.id ?? props.layer;
@@ -296,14 +282,6 @@ function View(props: Props) {
       cancelAnimationFrame(second);
     };
   }, [visible, flow, memory, fitAutomatically]);
-  useEffect(() => {
-    if (!menu) return;
-    const close = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') setMenu(undefined);
-    };
-    window.addEventListener('keydown', close);
-    return () => window.removeEventListener('keydown', close);
-  }, [menu]);
   const positions = useMemo(() => place(g, types, false), [g, types]);
   const nodeSet = useMemo(() => g.nodes.map((n) => n.id).join('\u0000'), [g]);
   const previousCount = useRef(g.nodes.length);
@@ -477,58 +455,28 @@ function View(props: Props) {
   };
   function connectEnd(event: MouseEvent | TouchEvent, state: FinalConnectionState) {
     connecting(undefined);
+    const { fromNode, fromHandle, toNode } = state;
+    const handle = fromHandle?.id;
     if (
       readOnly ||
       reconnecting.current ||
       frame ||
-      !props.onConnectCreate ||
-      !state.fromNode ||
-      !state.fromHandle ||
-      state.toNode
+      !props.onParameter ||
+      !fromNode ||
+      toNode ||
+      fromHandle?.type !== 'source' ||
+      !handle ||
+      handle === '$control' ||
+      handle.startsWith(memoryHandle + ':')
     )
       return;
-    if (state.fromHandle.id?.startsWith(memoryHandle + ':')) return;
-    const sourceId = state.fromNode.id;
-    const sourceNode = g.nodes.find((n) => n.id === sourceId);
-    if (!sourceNode) return;
-    const handle = state.fromHandle.id ?? '';
-    const control = handle === '$control';
-    const sourceType = control ? undefined : ports(sourceNode, types).outputs[handle]?.replace(/\?$/, '');
-    if (!control && !sourceType) return;
-    const point =
-      'changedTouches' in event ? (event.changedTouches[0] ?? { clientX: 0, clientY: 0 }) : event;
+    const point = 'changedTouches' in event ? event.changedTouches[0] : event;
+    if (!point) return;
     const row = document.elementFromPoint(point.clientX, point.clientY)?.closest<HTMLElement>('[data-tool-parameter]');
-    if (row && props.onParameter && !control && state.fromHandle.type === 'source') {
-      props.onParameter([sourceId, handle], [row.dataset.toolNode!, row.dataset.toolParameter!]);
-      return;
-    }
-    const candidates: { typeIndex: number; title: string; port?: string }[] = [];
-    types.nodes.forEach((type, typeIndex) => {
-      const candidate = props.candidate?.(type);
-      if (!candidate) return;
-      let port: string | undefined;
-      if (!control) {
-        let inputs: Record<string, string> = {};
-        try {
-          inputs = ports(candidate, types).inputs ?? {};
-        } catch {
-          return;
-        }
-        port = Object.keys(inputs).find((key) => inputs[key].replace(/\?$/, '') === sourceType);
-        if (!port) return;
-      }
-      candidates.push({ typeIndex, title: titleFor(type), ...(port ? { port } : {}) });
-    });
-    if (!candidates.length) return;
-    const rect = surface.current?.getBoundingClientRect();
-    const flowPosition = flow.screenToFlowPosition({ x: point.clientX, y: point.clientY });
-    setMenu({
-      x: point.clientX - (rect?.left ?? 0),
-      y: point.clientY - (rect?.top ?? 0),
-      position: { x: flowPosition.x - 126, y: flowPosition.y + 18 },
-      source: { node: sourceId, port: handle, control },
-      candidates,
-    });
+    if (!row) return;
+    const sourceNode = g.nodes.find((n) => n.id === fromNode.id);
+    if (sourceNode && ports(sourceNode, types).outputs[handle]?.replace(/\?$/, ''))
+      props.onParameter([sourceNode.id, handle], [row.dataset.toolNode!, row.dataset.toolParameter!]);
   }
   return (
     <div className="board" ref={board}>
@@ -597,7 +545,6 @@ function View(props: Props) {
             nodesConnectable={!readOnly && !!onLink}
             onConnectStart={(_, p) => {
               if (readOnly) return;
-              setMenu(undefined);
               if (p.nodeId && p.handleType === 'source' && p.handleId && p.handleId !== '$control' && !p.handleId.startsWith(memoryHandle + ':'))
                 connecting([p.nodeId, p.handleId]);
             }}
@@ -657,7 +604,6 @@ function View(props: Props) {
             }}
             onPaneClick={() => {
               setEdge(undefined);
-              setMenu(undefined);
               onSelect();
             }}
           >
@@ -685,35 +631,6 @@ function View(props: Props) {
               showInteractive={false}
             />
           </ReactFlow>
-          {menu && (
-            <div
-              className="connect-menu"
-              role="menu"
-              aria-label="连接到空白处"
-              style={{ left: menu.x, top: menu.y }}
-            >
-              <small>连接到空白处 · 选择兼容节点</small>
-              {menu.candidates.map((candidate) => (
-                <button
-                  key={candidate.typeIndex}
-                  type="button"
-                  role="menuitem"
-                  onClick={() => {
-                    props.onConnectCreate?.(
-                      candidate.typeIndex,
-                      menu.position,
-                      menu.source,
-                      candidate.port,
-                    );
-                    setMenu(undefined);
-                  }}
-                >
-                  {candidate.title}
-                  {candidate.port ? <small>{candidate.port}</small> : null}
-                </button>
-              ))}
-            </div>
-          )}
         </div>
       </section>
       {props.children && (
