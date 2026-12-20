@@ -113,7 +113,7 @@
 }
 
 /* ---- execution / snapshot canvas in the same canvas area ---- */
-.studio-canvas-run {
+.studio-snapshot-pane {
   flex: 1;
   min-width: 0;
   min-height: 0;
@@ -122,11 +122,10 @@
   overflow: hidden;
   background: var(--paper);
 }
-.studio-canvas-run > .board {
+.studio-snapshot-pane > .board {
   flex: 1;
   min-height: 0;
 }
-.studio-canvas-run > .run-canvas-bar,
 .canvas-bar {
   flex: none;
   display: flex;
@@ -193,17 +192,6 @@
 .run-frame-select select:hover,
 .run-frame-select select:focus-visible {
   border-color: var(--accent);
-}
-.run-frame-select .bi {
-  position: absolute;
-  right: 9px;
-  pointer-events: none;
-}
-.run-canvas-superseded {
-  color: var(--amber);
-}
-.canvas-bar-hint {
-  color: var(--muted);
 }
 .studio-run-loading {
   flex: 1;
@@ -402,10 +390,6 @@ fieldset.properties[disabled] {
   overflow: auto;
 }
 
-/* Keep the conversation and diagnostics in separate reading areas. */
-.studio-card[data-tab='run'] {
-  width: var(--studio-card-width, 440px);
-}
 .studio-empty.run-empty {
   flex-direction: column;
   max-width: 32em;
@@ -697,9 +681,6 @@ fieldset.properties[disabled] {
 }
 
 /* ---- question card: canvas-bottom, avoids the right card, no backdrop ---- */
-.studio-canvas-run {
-  margin-bottom: var(--question-space, 0px);
-}
 .question-card {
   position: absolute;
   bottom: 16px;
@@ -780,6 +761,8 @@ fieldset.properties[disabled] {
 }
 .question-card-body {
   overflow: auto;
+  min-height: 0;
+  overscroll-behavior: contain;
   display: flex;
   flex-direction: column;
   gap: 8px;

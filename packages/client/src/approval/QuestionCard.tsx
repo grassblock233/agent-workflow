@@ -78,20 +78,6 @@ export default function QuestionCard({
   const [syncError, setSyncError] = useState('');
   const [conflictOpen, setConflictOpen] = useState(false);
   const [conflictRevision, setConflictRevision] = useState<number>();
-  const card = useRef<HTMLElement>(null);
-  useEffect(() => {
-    const element = card.current;
-    const area = element?.parentElement;
-    if (!element || !area) return;
-    const observer = new ResizeObserver(() => {
-      area.style.setProperty('--question-space', element.offsetHeight + 24 + 'px');
-    });
-    observer.observe(element);
-    return () => {
-      observer.disconnect();
-      area.style.removeProperty('--question-space');
-    };
-  }, []);
   const recordRef = useRef(record);
   recordRef.current = record;
   const timer = useRef<number | undefined>(undefined);
@@ -302,7 +288,8 @@ export default function QuestionCard({
 
   return (
     <section
-      ref={card}
+      onWheel={(event) => event.stopPropagation()}
+      onKeyDown={(event) => event.stopPropagation()}
       className="question-card"
       role="region"
       aria-label="问题卡片"

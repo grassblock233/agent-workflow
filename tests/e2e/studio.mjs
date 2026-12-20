@@ -409,14 +409,14 @@ try {
   await page.locator('.lib-run-list .lib-row').first().locator('.lib-run-open').click();
   await page.waitForURL(/#project\/[^/]+\/run\/[^/]+/);
   assert.equal(await page.locator('.run-view').count(), 0);
-  await page.locator('.studio-canvas-run').waitFor();
-  await page.getByText(/只读快照 · 运行/).waitFor();
+  await page.locator('.studio-snapshot-pane').waitFor();
+  await page.getByText(/只读快照 ·/).waitFor();
   assert.deepEqual(await page.locator('.studio-card-tabs').getByRole('tab').allInnerTexts(), ['节点', '属性', '运行']);
   assert.deepEqual(await page.locator('.studio-bottom-tabs').getByRole('tab').allInnerTexts(), ['待处理', '问题', '输出与交付']);
   assert.equal(await page.getByRole('button', { name: '终止', exact: true }).count(), 0);
   assert.equal(await page.getByRole('button', { name: '运行', exact: true }).count(), 0);
   // 快照使用快照自己的图：当时存在的记忆池可查看，但不能写入或回答。
-  const historicalPool = page.locator('.studio-canvas-run .react-flow__node[data-id^="memory-"]');
+  const historicalPool = page.locator('.studio-snapshot-pane .react-flow__node[data-id^="memory-"]');
   await historicalPool.dblclick();
   const historicalMemory = page.getByRole('dialog', { name: '验收记忆池' });
   await historicalMemory.getByText('本次运行暂无记忆').waitFor();

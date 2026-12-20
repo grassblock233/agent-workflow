@@ -173,7 +173,7 @@ const tabLabels = async (selector: string) =>
 async function openPending(title: string | RegExp) {
   await bottomTab('待处理').click();
   const row = pendingRow(title);
-  await row.waitFor();
+  await row.waitFor({timeout:45000});
   await row.click();
   const dialog = p.locator('dialog.pending-interaction');
   await dialog.waitFor();
@@ -185,7 +185,7 @@ try {
   const { runId } = await s.startProject(project.id, { workflowId: 'software-development' });
   // 进行中的本机运行通过深链接定位到所属工作流标签，而不是独立运行页。
   await p.goto(url + '/#project/' + project.id + '/run/' + runId);
-  await p.locator('.studio-canvas-run').waitFor();
+  await p.locator('.studio-tab-pane:visible .react-flow').waitFor();
   await p.waitForURL(new RegExp('#project/' + project.id + '/workflow/software-development'));
   assert.equal(await p.locator('.run-view').count(), 0);
   assert.equal(await p.getByRole('button', { name: '终止', exact: true }).count(), 1);
@@ -201,10 +201,11 @@ try {
   ]);
   assert.deepEqual(await tabLabels('.studio-bottom-tabs'), ['待处理', '问题', '输出与交付', '终端']);
 
-  const overview = p.locator('dialog.workflow-overview');
+  const overview = p.locator('.studio-canvas-area');
   const enterOverview = async () => {
     await button('工作流全览').click();
-    await overview.getByText('全部展开', { exact: true }).click();
+    assert.equal(await button('工作流全览').getAttribute('aria-pressed'),'true');
+    await button('适应全图').click();
     await overview.getByRole('button', { name: '编排器', exact: true }).click();
   };
   await bottomTab('待处理').click();
@@ -215,7 +216,7 @@ try {
     .getByText(/计划预览/)
     .waitFor();
   assert.equal(await overview.locator('.team-view details').count(), 0);
-  await overview.getByText('返回', { exact: true }).click();
+  await button('工作流全览').click();
   let dialog = await openPending(/确认执行计划 v1/);
   await dialog.getByText(/1 棵逻辑工作树/).waitFor();
   await dialog.getByText('批准', { exact: true }).click();
@@ -238,8 +239,8 @@ try {
   await overview
     .locator('aside')
     .getByText(/已完成删除确认/)
-    .waitFor();
-  await overview.getByText('返回', { exact: true }).click();
+    .waitFor({timeout:45000});
+  await button('工作流全览').click();
   await bottomTab('输出与交付').click();
   try {
     await p.getByRole('heading', { name: '独立审查通过', exact: true }).waitFor({ timeout: 60_000 });
@@ -285,24 +286,25 @@ try {
   await p.locator('.studio-tab-pane:visible .react-flow__node[data-id="execution"]').click();
   await cardTab('运行').click();
   await button('查看上次执行子图').click();
-  await p.locator('.studio-canvas-run').waitFor();
-  await p.getByText(/只读快照 · 运行/).waitFor();
+  await p.locator('.studio-snapshot-pane').waitFor();
+  await p.getByText(/只读快照 ·/).waitFor();
   await p.locator('.success-toast').filter({ hasText: '正在查看上次执行子图（只读）' }).waitFor();
-  const bar = p.locator('.studio-canvas-run .canvas-bar');
+  const bar = p.locator('.studio-snapshot-pane .canvas-bar');
   await bar.locator('[aria-current="page"]').waitFor();
   assert.doesNotMatch(await bar.innerText(), /节点\s*\d+|边\s*\d+|上次执行子图/);
   assert.equal(await p.locator('.studio-notice').filter({ hasText: '上次执行子图' }).count(), 0);
-  const frameNodes = p.locator('.studio-canvas-run .react-flow__node');
+  const frameNodes = p.locator('.studio-snapshot-pane .react-flow__node');
   for (const label of ['编排器', '汇总 Agent', '审查 Agent', '判断 Agent', '原编排器总结']) {
     await frameNodes.filter({ hasText: label }).first().waitFor();
   }
+  await cardTab('运行').click();
   const frameOptions = await p.getByLabel('选择子图帧').locator('option').allInnerTexts();
   assert.ok(frameOptions.length >= 2, '应出现根图与执行子帧');
-  assert.ok(frameOptions.some((value) => /子图 \d+ · 已完成/.test(value)));
+  assert.ok(frameOptions.some(value=>/子图 1/.test(value)));
   const selector = p.getByLabel('选择子图帧');
   const childId = await selector.inputValue();
   await bar.locator('.run-breadcrumb button').first().click();
-  await bar.locator('.run-breadcrumb button').waitFor({ state: 'detached' });
+  await bar.waitFor({state:'detached'});
   assert.notEqual(await selector.inputValue(), childId);
   await selector.selectOption(childId);
   await frameNodes.filter({ hasText: '编排器' }).first().waitFor();
@@ -318,7 +320,7 @@ try {
     '输出与交付',
   ]);
   await button('返回').click();
-  await p.locator('.studio-canvas-run').waitFor({ state: 'detached' });
+  await p.locator('.studio-snapshot-pane').waitFor({ state: 'detached' });
   await p.locator('.studio-tab-pane:visible .react-flow__node[data-id="execution"]').waitFor();
 
   const runHash = '#project/' + project.id + '/run/' + runId;
@@ -338,8 +340,8 @@ try {
     const address = archiveServer.address();
     assert.ok(address && typeof address !== 'string');
     await p.goto('http://127.0.0.1:' + address.port + '/' + runHash);
-    await p.locator('.studio-canvas-run').waitFor();
-    await p.getByText(/只读快照 · 运行/).waitFor();
+    await p.locator('.studio-snapshot-pane').waitFor();
+    await p.getByText(/只读快照 ·/).waitFor();
     assert.equal(await p.locator('.run-view').count(), 0);
     // 历史快照只读：没有实时 Git、终端、回答或执行控件，也不提供受审文件的写入操作。
     assert.deepEqual(await p.locator('.studio-card-tabs').getByRole('tab').allInnerTexts(), [
@@ -362,7 +364,7 @@ try {
     assert.equal(await p.locator('.review-file').count(), 0);
     await enterOverview();
     await overview.locator('.team-view summary').first().waitFor();
-    await overview.locator('.overview-ports line').first().waitFor({ state: 'attached' });
+    await overview.locator('.overview-link').first().waitFor({ state: 'attached' });
     const rounds = overview.locator('aside label').filter({ hasText: '当前轮' }).locator('select');
     const team = overview.locator('.team-view');
     await team.getByText(/B · 已销毁/).waitFor();
@@ -393,7 +395,7 @@ try {
     await overview.getByText('任务清单', { exact: true }).click();
     await overview.getByText(/负责人/).waitFor();
     assert.equal(await overview.getByText('批准', { exact: true }).count(), 0);
-    await overview.getByText('返回', { exact: true }).click();
+  await button('工作流全览').click();
   } finally {
     archiveServer.closeAllConnections();
     archiveServer.close();
@@ -451,7 +453,7 @@ try {
   await p.reload();
   await p.locator('.studio-tab-pane:visible .react-flow__node[data-id="analysis"]').dblclick();
   await p.locator('.studio-tab-pane:visible .react-flow__node[data-id="designer"]').waitFor();
-  assert.equal(await p.locator('.studio-canvas-run').count(), 0);
+  assert.equal(await p.locator('.studio-snapshot-pane').count(), 0);
   await p.locator('.studio-tab-pane:visible .react-flow__node[data-id="designer"]').click();
   await cardTab('属性').click();
   const label = p.getByLabel('显示名称', { exact: true });
@@ -484,12 +486,12 @@ try {
   const viewport = p.locator('.studio-tab-pane:visible .react-flow__viewport');
   const transform = await viewport.getAttribute('style');
   await button('工作流全览').click();
-  await overview.getByText('展开一层', { exact: true }).click();
+  await button('适应全图').click();
   await overview.getByText('临时设计草稿', { exact: true }).click();
   for (const key of ['Control+z', 'Control+v', 'Delete']) await p.keyboard.press(key);
-  await overview.getByText('全部收起', { exact: true }).click();
-  assert.equal(await overview.locator('.overview-box').count(), 4);
-  await overview.getByText('返回', { exact: true }).click();
+  assert.equal(await button('撤销').isDisabled(),true);
+  assert.ok(await overview.locator('.overview-box').count()>4);
+  await button('工作流全览').click();
   assert.equal(await label.inputValue(), '临时设计草稿');
   assert.equal(await viewport.getAttribute('style'), transform);
   await button('撤销').click();

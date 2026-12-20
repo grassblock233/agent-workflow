@@ -672,7 +672,7 @@ try {
   await runDialog.waitFor({ state: 'detached' });
   // 运行留在当前工作流画布中，不进入独立运行页；等待中显示“终止”与待办角标。
   assert.match(page.url(), /#project\/[^/]+\/workflow\/cap-flow$/);
-  await page.locator('.studio-canvas-run').waitFor();
+  await page.locator('.studio-terminate').waitFor();
   assert.equal(await page.locator('.run-view').count(), 0);
   assert.equal(await page.getByRole('button', { name: '终止', exact: true }).count(), 1);
   assert.equal(await page.getByText('最近运行', { exact: true }).count(), 0);
@@ -693,7 +693,7 @@ try {
   assert.equal(fixture.requests.length, 3);
 
   // 运行中可查看工具活动和等待提示。
-  await page.locator('.studio-canvas-run .react-flow__node[data-id="worker"]').click();
+  await page.locator('.studio-tab-pane:visible .react-flow__node[data-id="worker"]').click();
   const toolGroup = page.locator('.process-tools-head').first();
   await toolGroup.click();
   const activity = page.locator('.process-tool').first();
@@ -1050,18 +1050,25 @@ try {
   const tabBadge = (name: string) =>
     page.locator('.studio-tab').filter({ hasText: name }).locator('.studio-tab-pending');
 
+  const canvas = page.locator('.studio-tab-pane:visible .react-flow');
+  const original = await canvas.elementHandle();
+  const geometry = () => canvas.evaluate(el=>[el.clientWidth,el.clientHeight,el.querySelector<HTMLElement>('.react-flow__viewport')!.style.transform]);
+  await page.getByRole('button',{name:'缩小',exact:true}).click();
+  const before = await geometry();
   await startRunNow();
   await card.waitFor({ timeout: 20000 });
   assert.equal(await card.locator('.question-card-count').innerText(), '1/3');
   assert.match(await card.innerText(), /文档放在哪里？/);
   assert.equal(await page.getByRole('button', { name: '终止', exact: true }).count(), 1);
-  const canvas = page.locator('.studio-canvas-run:visible');
+  assert.ok(await original!.evaluate(el=>el.isConnected && !!el.getClientRects().length));
+  assert.deepEqual(await geometry(),before);
+  assert.equal(await page.getByRole('button',{name:'工作流全览'}).getAttribute('aria-pressed'),'false');
   const q1 = canvas.locator('.react-flow__node[data-id="q1"]');
   const q2 = canvas.locator('.react-flow__node[data-id="q2"]');
   await page.waitForFunction(() => {
-    const canvas = document.querySelector('.studio-canvas-run')!.getBoundingClientRect();
+    const canvas = document.querySelector('.studio-tab-pane:not([hidden]) .react-flow')!.getBoundingClientRect();
     const prompt = document.querySelector('.question-card')!.getBoundingClientRect();
-    return canvas.bottom <= prompt.top + 1;
+    return canvas.bottom >= prompt.bottom;
   });
   await q1.click();
   assert.ok((await q1.boundingBox())!.x < (await q2.boundingBox())!.x);
@@ -1072,9 +1079,11 @@ try {
     const prompt = document.querySelector('.question-card')!.getBoundingClientRect();
     return panel.width > 480 && prompt.right <= panel.left;
   });
+  const resized=await geometry();
   await card.getByLabel('文档放在哪里？').fill('docs/');
   await card.getByRole('button', { name: '下一步', exact: true }).click();
   assert.equal(await card.locator('.question-card-count').innerText(), '2/3');
+  assert.deepEqual(await geometry(),resized);
   await card.getByRole('button', { name: '下一步', exact: true }).click();
   assert.equal(await card.locator('.question-card-count').innerText(), '3/3');
   // 必答项缺项时定位到首个缺项，不提交半份回答。

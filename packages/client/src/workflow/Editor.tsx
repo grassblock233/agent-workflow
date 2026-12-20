@@ -12,7 +12,7 @@ import type {
 import type { NodeCatalog } from '../api/index';
 import NewWorkflowDialog from '../projects/NewWorkflowDialog';
 import { describeEditorError } from './validation';
-import Canvas, { type CanvasMemory } from './Canvas';
+import Canvas, { type CanvasMemory, type CanvasProps } from './Canvas';
 import {
   from,
   to,
@@ -58,7 +58,7 @@ export type EditorProject = {
 };
 export type EditorActions = {
   openCopy: () => void;
-  save: (action: 'check' | 'save') => Promise<boolean>;
+  save: (action: 'check' | 'save' | 'launch') => Promise<boolean>;
   locate: (message: string) => void;
   undo: () => void;
   redo: () => void;
@@ -123,7 +123,7 @@ export default function Editor({
   pane,
   onState,
   bindActions,
-  locked = false,
+  locked = false, projection, navigation, allowLaunch,
   statusOverlay,
   onEnterNode,
 }: {
@@ -141,6 +141,9 @@ export default function Editor({
   bindActions?: (actions: EditorActions | undefined) => void;
   /** Locked while starting/running/paused/cancelling: all edit mutations and shortcuts are disabled. */
   locked?: boolean;
+  allowLaunch?: boolean;
+  projection?: Partial<CanvasProps>;
+  navigation?: React.ReactNode;
   /** Previous-round statuses projected onto the editable draft after a run ends. */
   statusOverlay?: Map<string, NodeOverlay>;
   /** Decide what a double-click on a module-like node opens (current definition vs last frame). */
@@ -202,7 +205,7 @@ export default function Editor({
     });
   }, [draft, path, selected, selection, canUndo, canRedo, dirty, busy, validation, clipboardVersion]);
   const actionsRef = useRef<EditorActions | undefined>(undefined);
-  const blocked = () => locked || busy;
+  const blocked = () => latest.current.locked || busy;
   actionsRef.current = {
     openCopy: () => {
       if (!blocked()) setCopyOpen(true);
@@ -228,7 +231,7 @@ export default function Editor({
     paste: () => {
       if (!blocked()) paste();
     },
-    selectAll: () => select(subgraph(draft, path).nodes.map((node) => node.id)),
+    selectAll: () => !blocked() && select(subgraph(draft, path).nodes.map((node) => node.id)),
     discard: () => {
       if (blocked()) return;
       resetDraft();
@@ -254,7 +257,7 @@ export default function Editor({
       copy();
       paste();
     },
-    addLink: () => setPendingLink({kind:'data',from:[selected ?? '', ''],to:['','']}),
+    addLink: () => !blocked() && setPendingLink({kind:'data',from:[selected ?? '', ''],to:['','']}),
     wrapSelected,
     deletePort,
     saveInstance: () => {
@@ -267,8 +270,8 @@ export default function Editor({
     rename: (name) => {
       if (!blocked()) set({ ...draft, name });
     },
-    enter: (id) => enter(id),
-    select: (id) => choose(id),
+    enter: (id) => { if(!blocked()) enter(id); },
+    select: (id) => { if(!blocked()) choose(id); },
   };
   useEffect(() => {
     if (!bindActions) return;
@@ -310,6 +313,7 @@ export default function Editor({
     node = g.nodes.find((n) => n.id === selected);
   const layoutKey = (id: string) => [...path, id].join('/');
   function locate(message: string) {
+    if(blocked())return;
     const [root, ...tokens] = message.split(' ');
     const ids = root.split('/').slice(1);
     let graph = draft.graph;
@@ -325,6 +329,7 @@ export default function Editor({
     choose(target?.id);
   }
   function update(change: (graph: Graph) => void) {
+    if(latest.current.locked)return;
     const next = structuredClone(draft);
     change(nested(next));
     set(next);
@@ -335,6 +340,7 @@ export default function Editor({
     insertion.current = undefined;
   }
   function set(next: Workflow) {
+    if(latest.current.locked)return;
     for (const edge of nested(next).edges) edge.id ??= crypto.randomUUID();
     commit(next);
     reset();
@@ -577,11 +583,7 @@ export default function Editor({
       )
         return;
       const key = event.key.toLowerCase();
-      if (locked) {
-        // Locking keeps selection and subgraph navigation available but blocks every edit key.
-        if (key === 'escape') choose();
-        return;
-      }
+      if (locked) return;
       if (event.ctrlKey || event.metaKey) {
         if (key === 'z' || key === 'y') restore(event.shiftKey || key === 'y');
         else if (key === 'c' && selection.length && !window.getSelection()?.toString()) {
@@ -700,8 +702,9 @@ export default function Editor({
       problem((err as Error).message);
     }
   }
-  async function save(action: 'check' | 'save' | { copyName: string }): Promise<boolean> {
-    if (locked) return false;
+  async function save(action: 'check' | 'save' | 'launch' | { copyName: string }): Promise<boolean> {
+    if (latest.current.locked && !(action==='launch'&&allowLaunch)) return false;
+    if(action==='launch')action='save';
     pending(true);
     problem('');
     if (typeof action === 'string') setConflict('');
@@ -753,12 +756,12 @@ export default function Editor({
   }
   return (
     <>
-      {moduleCopy && project.saveModule && (
+      {!locked && moduleCopy && project.saveModule && (
         <NewWorkflowDialog mode="module" defaultName={moduleCopy.name}
           onClose={() => setModuleCopy(undefined)}
-          onSubmitName={name => project.saveModule!({ ...moduleCopy, name })} />
+          onSubmitName={async name => {if(!blocked())await project.saveModule!({ ...moduleCopy, name });}} />
       )}
-      {copyOpen && (
+      {!locked && copyOpen && (
         <NewWorkflowDialog
           mode="copy"
           onSubmitError={(error) => problem((error as Error).message)}
@@ -813,7 +816,8 @@ export default function Editor({
         </button>
       </div>
       )}
-      {!!path.length && (
+      {navigation}
+      {!projection && !!path.length && (
         <div className="toolbar">
           {[
             draft.name,
@@ -833,7 +837,7 @@ export default function Editor({
           ))}
         </div>
       )}
-      {conflict && (
+      {!locked && conflict && (
         <div className="notice editor-conflict" role="alert">
           <span>{conflict}</span>
           <span className="row">
@@ -926,6 +930,7 @@ export default function Editor({
         visible={visible}
         readOnly={locked}
         statusByNode={statusOverlay}
+        {...projection}
       >
         {!embedded && (
         <>
@@ -1020,7 +1025,7 @@ export default function Editor({
         </>
         )}
       </Canvas>
-      {(pendingLink || edgeEdit) && <TextEdgeEditor graph={g} types={types}
+      {!locked && (pendingLink || edgeEdit) && <TextEdgeEditor graph={g} types={types}
         index={edgeEdit?.index ?? -1} edge={pendingLink ?? g.edges[edgeEdit!.index]}
         onClose={()=>{setPendingLink(undefined);setEdgeEdit(undefined)}}
         remove={edgeEdit ? ()=>removeEdgeAt(edgeEdit.index) : undefined}

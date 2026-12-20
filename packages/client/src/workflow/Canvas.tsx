@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useLayoutEffect, useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
+import { overviewScene, OverviewNode, OverviewLines, type OverviewView } from './WorkflowOverview';
 import {
   ReactFlow,
   ReactFlowProvider,
@@ -12,8 +13,8 @@ import {
   MiniMap,
   SelectionMode,
   MarkerType,
-  getBezierPath,
   useNodesInitialized,
+  getBezierPath,
   useReactFlow,
   useStore,
   type XYPosition,
@@ -38,7 +39,7 @@ import { PortCard, portColor, type Card } from './PortCard';
 import { useCanvasMemory, type CanvasMemory } from './viewport';
 import type { NodeOverlay } from './nodeStatus';
 export type { CanvasMemory } from './viewport';
-const nodeTypes = { card: PortCard };
+const nodeTypes = { card: PortCard, overview: OverviewNode };
 type EdgeInfo = {
   index: number;
   label?: string;
@@ -137,7 +138,9 @@ function ToolbarEdge({
   );
 }
 const edgeTypes = { toolbar: ToolbarEdge };
-type Props = {
+export type CanvasProps = {
+  overview?: OverviewView;
+  viewKey?: string;
   graph: Graph;
   types: NodeCatalog;
   layout?: Workflow['layout'];
@@ -176,23 +179,18 @@ type Props = {
   visible?: boolean;
   children?: ReactNode;
 };
-function View(props: Props) {
+function View(props: CanvasProps) {
   const { types, graph: g, layout, frame, selected, onSelect, onMove, onLink, onAdd } = props;
   const readOnly = props.readOnly === true;
-  const { memory, remember } = useCanvasMemory(frame?.id, props.memory, props.layer);
+  const { memory, remember } = useCanvasMemory(undefined, props.memory, props.layer);
+  const overview=props.overview;
   const [sizes, setSizes] = useState<Record<string, { width: number; height: number }>>({});
   const [local, setLocal] = useState(memory.positions ?? {});
   const reconnecting = useRef(false);
   function move(positions: Record<string, XYPosition>) {
     if (readOnly || frame) return;
-    if (frame) {
-      const next = { ...local, ...positions };
-      setLocal(next);
-      remember({ positions: next });
-    } else {
-      setLocal({});
-      onMove?.(positions);
-    }
+    setLocal({});
+    onMove?.(positions);
   }
   const [source, connecting] = useState<[string, string]>();
   const [menu, setMenu] = useState<{
@@ -222,80 +220,71 @@ function View(props: Props) {
   const board = useRef<HTMLDivElement>(null);
   // Hidden tabs stay mounted and share the document's SVG pattern IDs.
   const backgroundId = useId();
-  const previous = useRef<string>(undefined);
-  useEffect(() => {
-    if (previous.current && !selected && frame) {
-      const name = CSS.escape(previous.current);
-      board.current?.querySelector<HTMLElement>('[data-id="' + name + '"]')?.focus();
-    }
-    previous.current = selected;
-  }, [selected, frame]);
   const flow = useReactFlow();
   const surface = useRef<HTMLDivElement>(null);
   const manual = useRef(!!memory.viewport);
-  const visible = props.visible !== false;
-  const shown = useRef(visible);
-  const runtime = frame !== undefined;
-  const nodesInitialized = useNodesInitialized();
-  const fitAutomatically = useCallback(() => {
-    const options = { maxZoom: 1, padding: 0.08 };
-    const viewport = surface.current;
-    if (runtime && viewport) {
-      const nodes = flow.getNodes();
-      const bounds = flow.getNodesBounds(nodes);
-      // Keep the editor layout, but avoid shrinking a large run below readable scale.
-      const zoom = Math.min(viewport.clientWidth / bounds.width, viewport.clientHeight / bounds.height);
-      if (nodes.length && zoom / (1 + options.padding) < 0.65) {
-        const anchor = nodes.find((node) => node.selected) ??
-          nodes.find((node) => node.data.kind === 'start' || node.data.kind === 'input') ??
-          nodes[0];
-        return flow.fitView({ ...options, nodes: [anchor] });
-      }
+  const viewKey = props.viewKey ?? '';
+  const previousView = useRef(viewKey);
+  const viewports = useRef(new Map<string, ReturnType<typeof flow.getViewport>>());
+  useLayoutEffect(() => {
+    const previous = previousView.current;
+    if (props.visible === false || previous === viewKey) return;
+    const viewport = flow.getViewport();
+    viewports.current.set(previous, viewport);
+    previousView.current = viewKey;
+    manual.current = true;
+    const saved = viewports.current.get(viewKey);
+    if (saved) void flow.setViewport(saved);
+    else if (viewKey && viewKey !== 'overview') {
+      const raf = requestAnimationFrame(() => void flow.fitView({ maxZoom: 1, padding: 0.12 }));
+      return () => cancelAnimationFrame(raf);
     }
-    return flow.fitView(options);
-  }, [flow, runtime]);
+    if (!viewKey) viewports.current.clear();
+  }, [viewKey, flow, props.visible]);
+  const focus = props.overview?.state.focus;
   useEffect(() => {
-    if (runtime && visible && nodesInitialized && !manual.current) void fitAutomatically();
-  }, [runtime, visible, nodesInitialized, fitAutomatically]);
+    if (!focus || props.visible === false) return;
+    const node = flow.getNode(focus.key);
+    if (node)
+      void flow.setCenter(node.position.x + (node.width ?? 0) / 2, node.position.y + (node.height ?? 0) / 2, {
+        zoom: 1,
+      });
+  }, [focus, flow]);
+  useEffect(() => {
+    if (readOnly) {
+      setMenu(undefined);
+      connecting(undefined);
+      setLocal({});
+    }
+  }, [readOnly]);
   const markFit = () => {
-    manual.current = runtime;
-    if (!runtime) remember({ viewport: undefined });
+    manual.current = readOnly;
   };
+  const initialized = useNodesInitialized();
+  const initialFit = useRef(!memory.viewport);
+  useEffect(() => {
+    if (!initialFit.current || !initialized || props.visible === false) return;
+    initialFit.current = false;
+    if (!manual.current && !overview) void flow.fitView({ maxZoom: 1, padding: 0.08 });
+  }, [initialized, props.visible, flow, overview]);
+  // Only user resizing in automatic edit mode should refit an existing diagram.
+  const autoResize = useRef(false);
+  autoResize.current = !readOnly && props.visible !== false;
   useEffect(() => {
     const el = surface.current;
     if (!el) return;
-    let pending = 0;
+    let width = el.clientWidth,
+      height = el.clientHeight;
     const observer = new ResizeObserver(() => {
-      cancelAnimationFrame(pending);
-      pending = requestAnimationFrame(() => {
-        if (!manual.current) void fitAutomatically();
-      });
+      const changed = width !== el.clientWidth || height !== el.clientHeight;
+      width = el.clientWidth;
+      height = el.clientHeight;
+      if (changed && width && height && autoResize.current && !manual.current)
+        void flow.fitView({ maxZoom: 1, padding: 0.08 });
     });
     observer.observe(el);
-    return () => {
-      cancelAnimationFrame(pending);
-      observer.disconnect();
-    };
-  }, [fitAutomatically]);
-  useEffect(() => {
-    if (!visible) {
-      shown.current = false;
-      return;
-    }
-    if (shown.current) return;
-    shown.current = true;
-    let second = 0;
-    const first = requestAnimationFrame(() => {
-      second = requestAnimationFrame(() => {
-        if (manual.current && memory.viewport) void flow.setViewport(memory.viewport);
-        else void fitAutomatically();
-      });
-    });
-    return () => {
-      cancelAnimationFrame(first);
-      cancelAnimationFrame(second);
-    };
-  }, [visible, flow, memory, fitAutomatically]);
+    return () => observer.disconnect();
+  }, [flow]);
   useEffect(() => {
     if (!menu) return;
     const close = (event: KeyboardEvent) => {
@@ -310,7 +299,7 @@ function View(props: Props) {
   useEffect(() => {
     const added = g.nodes.length > previousCount.current;
     previousCount.current = g.nodes.length;
-    if (frame || manual.current) return;
+    if (readOnly || !added || manual.current) return;
     let second = 0;
     const first = requestAnimationFrame(() => {
       second = requestAnimationFrame(() => {
@@ -327,14 +316,14 @@ function View(props: Props) {
             top + bounds.height * zoom <= el.clientHeight
           ) return;
         }
-        void fitAutomatically();
+        void flow.fitView({maxZoom:1,padding:0.08});
       });
     });
     return () => {
       cancelAnimationFrame(first);
       cancelAnimationFrame(second);
     };
-  }, [nodeSet, g.nodes.length, frame, flow, fitAutomatically]);
+  }, [nodeSet, g.nodes.length, readOnly, flow]);
   const picked = (id: string) => props.selection?.includes(id) ?? selected === id;
   const chosen = edge !== undefined ? g.edges[edge] : undefined;
   const nodes = g.nodes.map((n) => {
@@ -382,7 +371,7 @@ function View(props: Props) {
       selected: picked(n.id) || (!!chosen && [from(chosen), to(chosen)].includes(n.id)),
       disabled: n.config.disabled === true,
       multi: (props.selection?.length ?? 0) > 1,
-      actions: !chosen && props.onNodeAction
+      actions: !readOnly && !chosen && props.onNodeAction
         ? {
             edit: () => n.type === 'memory' ? openMemory(n.id) : props.onNodeAction!('edit', n.id),
             duplicate: () => props.onNodeAction!('duplicate', n.id),
@@ -402,6 +391,7 @@ function View(props: Props) {
     };
   });
   const byId = new Map(nodes.map((n) => [n.id, n.data]));
+  const scene=overview?overviewScene(overview,types,nodes):undefined;
   const edges = g.edges.map((e, i) => {
     const selectedCase = 'case' in e ? e.case : undefined;
     const origin = byId.get(from(e))!;
@@ -431,9 +421,9 @@ function View(props: Props) {
       reconnectable: !readOnly && !frame && !!props.onReconnect && e.kind !== 'feedback',
       source: from(e),
       target: to(e),
-      type: frame ? 'default' : 'toolbar',
+      type: readOnly ? 'default' : 'toolbar',
       animated: running && e.kind === 'control',
-      data: frame
+      data: readOnly
         ? undefined
         : {
             index: i,
@@ -566,17 +556,19 @@ function View(props: Props) {
                 ? '按 Enter 或空格选择节点。'
                 : '按 Enter 或空格选择节点，方向键移动节点。',
             }}
-            nodes={nodes}
-            edges={edges}
+            nodes={scene?.nodes ?? nodes}
+            edges={scene ? edges.filter((_,i)=>g.edges[i].kind!=='feedback') : edges}
+            autoPanOnNodeFocus={false}
+            elevateNodesOnSelect={false}
             nodeTypes={nodeTypes}
             edgeTypes={edgeTypes}
-            fitView={!runtime && !memory.viewport}
+            fitView={!memory.viewport && !scene}
             defaultViewport={memory.viewport}
             onMoveStart={(event) => {
               if (event) manual.current = true;
             }}
             onMoveEnd={(_, viewport) => {
-              if (manual.current) remember({ viewport });
+              if (!viewKey) remember({ viewport });
             }}
             zoomOnDoubleClick={!readOnly && !props.onSearch}
             onPaneContextMenu={
@@ -611,21 +603,18 @@ function View(props: Props) {
               : undefined}
             deleteKeyCode={null}
             onNodeClick={(event, n) => {
+              if(scene&&n.type==='overview')return;
               setEdge(undefined);
               if (frame || (!event.ctrlKey && !event.metaKey)) onSelect(n.id);
             }}
             onNodeDoubleClick={(_, n) => {
+              if(scene&&n.type==='overview')return;
               if (n.data.kind === 'memory') {
                 openMemory(n.id);
                 return;
               }
-              const moduleEntry =
-                frame && (n.data.kind === 'module' || n.data.kind === 'subgraph' || n.data.kind === 'call');
-              if (
-                frame
-                  ? moduleEntry || frame.slots.some((s) => s.node === n.id && s.child)
-                  : n.data.kind === 'subgraph' || n.data.kind === 'module' || n.data.kind === 'call'
-              )
+              const moduleEntry = ['module','subgraph','call'].includes(String(n.data.kind));
+              if (moduleEntry || frame?.slots.some(s=>s.node===n.id&&s.child) || overview?.root.items.some(i=>i.node.id===n.id&&i.child))
                 props.onEnter?.(n.id);
             }}
             onEdgeClick={(_, e) => (props.onEdge ?? setEdge)(Number(e.id))}
@@ -649,7 +638,7 @@ function View(props: Props) {
                 }
               }
               if (Object.keys(measured).length) setSizes((old) => ({ ...old, ...measured }));
-              if (changed && props.onSelection) props.onSelection([...ids]);
+              if (changed && !readOnly && props.onSelection) props.onSelection([...ids]);
               if (Object.keys(positions).length) {
                 if (dragging) setLocal((old) => ({ ...old, ...positions }));
                 else move(positions);
@@ -658,9 +647,11 @@ function View(props: Props) {
             onPaneClick={() => {
               setEdge(undefined);
               setMenu(undefined);
-              onSelect();
+              if(props.overview)props.overview.change({selection:undefined,edge:undefined});
+              else onSelect();
             }}
           >
+            {scene && <OverviewLines lines={scene.lines}/>}
             <Background id={backgroundId} gap={22} size={1.2} color="var(--canvas-dot)" />
             <MiniMap
               ariaLabel="画布缩略图"
@@ -685,7 +676,7 @@ function View(props: Props) {
               showInteractive={false}
             />
           </ReactFlow>
-          {menu && (
+          {!readOnly && menu && (
             <div
               className="connect-menu"
               role="menu"
@@ -736,14 +727,14 @@ function View(props: Props) {
           key={selectedPool.id}
           config={pools.get(selectedPool.id) ?? selectedPoolConfig}
           view={pools.get(selectedPool.id)}
-          save={!frame && props.onMemoryChange ? (value) => props.onMemoryChange!(selectedPool.id, value) : undefined}
+          save={!readOnly && !frame && props.onMemoryChange ? (value) => props.onMemoryChange!(selectedPool.id, value) : undefined}
           onClose={() => setOpenPool(undefined)}
         />
       )}
     </div>
   );
 }
-export default function Canvas(p: Props) {
+export default function Canvas(p: CanvasProps) {
   return (
     <ReactFlowProvider>
       <View {...p} />

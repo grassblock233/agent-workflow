@@ -196,17 +196,17 @@ try {
       }
     });
     await p.reload();
-    await p.locator('.studio-canvas-run').waitFor();
-    await p.getByText(/只读快照 · 运行/).waitFor();
+    await p.locator('.studio-snapshot-pane').waitFor();
+    await p.getByText(/只读快照 ·/).waitFor();
     // 已结束运行通过深链进入只读快照，不再有独立运行页或“执行画布”页签。
     assert.equal(await p.locator('.run-view').count(), 0);
     assert.equal(await p.getByRole('tab', { name: '执行画布', exact: true }).count(), 0);
     assert.equal(await p.getByRole('tab', { name: '终端', exact: true }).count(), 0);
     assert.equal(await p.getByRole('tab', { name: 'Git', exact: true }).count(), 0);
     assert.equal(await p.getByRole('button', { name: '终止', exact: true }).count(), 0);
-    await p.locator('.studio-canvas-run .memory-edge').first().waitFor({ state: 'attached' });
+    await p.locator('.studio-snapshot-pane .memory-edge').first().waitFor({ state: 'attached' });
     await p.waitForFunction(() => {
-      const title = document.querySelector('.studio-canvas-run [data-id="start"] .node-card > strong');
+      const title = document.querySelector('.studio-snapshot-pane [data-id="start"] .node-card > strong');
       const canvas = title?.closest('.react-flow');
       if (!title || !canvas) return false;
       const bounds = canvas.getBoundingClientRect();
@@ -214,12 +214,12 @@ try {
       return height >= 11 && left >= bounds.left && right <= bounds.right &&
         top >= bounds.top && bottom <= bounds.bottom;
     });
-    const grants = p.locator('.studio-canvas-run .memory-edge');
+    const grants = p.locator('.studio-snapshot-pane .memory-edge');
     assert.equal(await grants.count(), 3);
     assert.deepEqual(await grants.allTextContents(), ['只写', '读写', '只读']);
     assert.equal(await grants.first().locator('.react-flow__edge-path')
       .evaluate((edge) => getComputedStyle(edge).strokeDasharray), '2px, 5px');
-    assert.equal(await p.locator('.studio-canvas-run .react-flow__edge[data-id="2"] .react-flow__edge-path')
+    assert.equal(await p.locator('.studio-snapshot-pane .react-flow__edge[data-id="2"] .react-flow__edge-path')
       .evaluate((edge) => getComputedStyle(edge).strokeDasharray), '6px, 4px');
     await p.getByRole('button', { name: '适应全图', exact: true }).click();
     // 连线详情只在侧卡“运行”页展示；侧卡停留在别的页签时先切回运行。
@@ -227,7 +227,7 @@ try {
     await grants.first().dispatchEvent('click');
     await p.getByRole('heading', { name: '记忆授权', exact: true }).waitFor();
     await p.getByText('访问权限：只写。执行顺序由业务连线决定。', { exact: true }).waitFor();
-    await p.locator('.studio-canvas-run [data-id="a"]').dblclick();
+    await p.locator('.studio-snapshot-pane [data-id="a"]').dblclick();
     const memory = p.getByRole('dialog', { name: '共享 A' });
     await memory.locator('summary').click();
     await memory.getByText('验收记忆正文', { exact: true }).waitFor({ state: 'visible' });

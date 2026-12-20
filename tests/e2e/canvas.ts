@@ -1,0 +1,168 @@
+import { chromium, _electron as electron } from 'playwright';
+import { once } from 'node:events';
+import { join, resolve } from 'node:path';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import assert from 'node:assert/strict';
+import express from 'express';
+import { Service } from '@weave/core';
+import { createHttp } from '@weave/http';
+import { repositoryFixture } from '../fixtures/git';
+import type { Graph } from '@weave/contracts';
+
+const root = mkdtempSync(join(tmpdir(), 'canvas-'));
+const path = join(root, 'project');
+mkdirSync(path);
+repositoryFixture(path);
+const service = new Service({
+  templates: resolve('templates'),
+  filename: join(root, 'db'),
+  stateDir: join(root, 'state'),
+  worktrees: join(root, 'worktrees'),
+});
+const app = createHttp(service);
+app.use(express.static(resolve('dist')));
+const server = app.listen(0, '127.0.0.1');
+await once(server, 'listening');
+const address = server.address();
+assert.ok(address && typeof address !== 'string');
+// Optional renderer check on systems where the Linux desktop host cannot be built.
+async function launch() {
+  if (process.argv.includes('--electron')) {
+    const main = join(root, 'main.cjs');
+    writeFileSync(
+      main,
+      `
+      const {app,BrowserWindow}=require('electron');
+      app.setPath('userData',__dirname);
+      app.whenReady().then(()=>{
+        global.win=new BrowserWindow({show:false,width:1440,height:900,webPreferences:{backgroundThrottling:false}});
+      });
+    `,
+    );
+    const browser = await electron.launch({ args: [main] });
+    return { browser, page: await browser.firstWindow() };
+  }
+  const browser = await chromium.launch({ executablePath: process.env.CHROMIUM });
+  return { browser, page: await browser.newPage({ viewport: { width: 1440, height: 900 } }) };
+}
+const { browser, page } = await launch().catch(async (error) => {
+  server.close();
+  await service.close();
+  rmSync(root, { recursive: true, force: true, maxRetries: 3 });
+  throw error;
+});
+page.setDefaultTimeout(10000);
+const errors: string[] = [];
+page.on('pageerror', (e) => errors.push(e.message));
+try {
+  const project = service.projects.create({ name: '画布验收', path, templateId: 'blank' });
+  service.projects.ensureWorkspace(project.id);
+  const child: Graph = {
+    nodes: [
+      { id: 'start', type: 'start', config: { outputs: [] } },
+      {
+        id: 'ask',
+        type: 'tool',
+        label: '询问平台',
+        config: {
+          name: 'ask_user',
+          params: {
+            questions: {
+              source: 'literal',
+              value: [
+                { type: 'text', question: '目标平台？' },
+                { type: 'text', question: '目标目录？' },
+              ],
+            },
+          },
+        },
+      },
+      { id: 'out', type: 'end', config: { inputs: [{ id: 'text', label: '正文' }] } },
+    ],
+    edges: [
+      { id: 'go', kind: 'control', from: 'start', to: 'ask' },
+      { id: 'body', kind: 'data', from: ['ask', 'text'], to: ['out', 'text'] },
+    ],
+  };
+  const flow = service.projects.createWorkflow(project.id, {
+    value: {
+      name: '提问模块验收',
+      graph: {
+        nodes: [
+          { id: 'module', type: 'module', label: '平台要求', config: { kind: 'composite', graph: child } },
+          { id: 'out', type: 'end', config: { inputs: [{ id: 'text', label: '结果' }] } },
+        ],
+        edges: [{ id: 'result', kind: 'data', from: ['module', 'text'], to: ['out', 'text'] }],
+      },
+    },
+  });
+  await page.goto('http://127.0.0.1:' + address.port + '/#project/' + project.id + '/workflow/' + flow.id);
+  const button = (name: string) => page.getByRole('button', { name, exact: true });
+  const toggle = button('工作流全览');
+  const canvas = page.locator('.studio-tab-pane:visible .react-flow');
+  const original = await canvas.elementHandle();
+  const geometry = () =>
+    canvas.evaluate((el) => [
+      el.clientWidth,
+      el.clientHeight,
+      el.querySelector<HTMLElement>('.react-flow__viewport')!.style.transform,
+    ]);
+  const card = page.locator('.question-card');
+  const run = page.locator('.studio-run-btn');
+  for (const expand of [false, true]) {
+    await button('缩小').click();
+    const before = await geometry();
+    if (expand) await toggle.click();
+    await run.click();
+    await card.waitFor();
+    assert.equal(await toggle.getAttribute('aria-pressed'), String(expand));
+    assert.deepEqual(await geometry(), before);
+    assert.ok(await original!.evaluate((el) => el.isConnected && !!el.getClientRects().length));
+    if (expand) {
+      const edge = canvas.locator('.react-flow__edge[data-id="0"]');
+      await edge.dispatchEvent('click');
+      await page.getByRole('heading', { name: 'module → out' }).waitFor();
+      await button('平台要求').dblclick();
+      await button('返回全览').click();
+      assert.deepEqual(await geometry(), before);
+      await toggle.click();
+      assert.equal(await canvas.locator('.react-flow__node.draggable').count(), 0);
+      await toggle.click();
+    }
+    await card.getByLabel('目标平台？').fill('Windows');
+    await card.getByRole('button', { name: '下一步' }).click();
+    assert.deepEqual(await geometry(), before);
+    await card.getByLabel('目标目录？').fill('docs');
+    await card.getByRole('button', { name: '提交', exact: true }).click();
+    await run.waitFor();
+    assert.equal(await toggle.getAttribute('aria-pressed'), String(expand));
+    assert.deepEqual(await geometry(), before);
+    if (expand) {
+      assert.ok(await button('保存').isDisabled());
+      await toggle.click();
+    }
+    assert.ok(await button('保存').isEnabled());
+    assert.deepEqual(await geometry(), before);
+  }
+  await toggle.click();
+  await run.click();
+  await card.waitFor();
+  await button('终止').click();
+  await run.waitFor();
+  assert.equal(await toggle.getAttribute('aria-pressed'), 'true');
+  assert.ok(await button('保存').isDisabled());
+  await toggle.click();
+  assert.ok(await button('保存').isEnabled());
+  assert.deepEqual(errors, []);
+  console.log('画布运行、全览、连线、进入子图、分页答题、终止与返回编辑通过');
+} catch (error) {
+  console.error(errors, await page.locator('body').innerText());
+  throw error;
+} finally {
+  await browser.close();
+  server.closeAllConnections();
+  server.close();
+  await service.close();
+  rmSync(root, { recursive: true, force: true, maxRetries: 3 });
+}

@@ -273,9 +273,9 @@ export function PortCard({ data }: NodeProps) {
       </header>
       <strong title={name}>{name}</strong>
       {disabled && <small className="node-disabled">已禁用</small>}
-      {(overlay?.reason || overlay?.childWaiting) && (
-        <small className="node-status-detail" title={overlay.reason ?? '子图内有等待中的节点'}>
-          {overlay.reason ?? '子图等待中'}
+      {overlay?.reason && !overlay.waiting && (
+        <small className="node-status-detail" title={overlay.reason}>
+          {overlay.reason}
         </small>
       )}
       <div className="port-grid">

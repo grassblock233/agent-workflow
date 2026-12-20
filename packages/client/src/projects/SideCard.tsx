@@ -1,3 +1,5 @@
+import {OverviewDetails,type OverviewView} from '../workflow/WorkflowOverview';
+import type { PublicFrame } from '@weave/contracts';
 import { useLayoutEffect, useMemo, useState, type RefObject } from 'react';
 import type { Catalog, Kind, ProjectInfo } from '@weave/contracts';
 import type { NodeCatalog } from '../api/index';
@@ -36,6 +38,10 @@ export function visibleCardTabs(snapshot: boolean): CardTab[] {
 }
 
 type Props = {
+  overview?:OverviewView;
+  inlineGraph?:import('@weave/contracts').Graph;
+  frames?:PublicFrame[];
+  onFrame?:(id:string)=>void;
   collapsed: boolean;
   tab: CardTab;
   project: ProjectInfo;
@@ -475,6 +481,7 @@ export function ModuleCardPanel({
 }
 
 export default function SideCard({
+  overview,frames,onFrame,inlineGraph,
   collapsed,
   tab,
   project,
@@ -525,17 +532,8 @@ export default function SideCard({
   const frame = useMemo(() => {
     if (!root || !view) return undefined;
     if (!frameId) return root;
-    const seen = new Set<string>();
-    const stack = [root];
-    while (stack.length) {
-      const current = stack.pop()!;
-      if (current.id === frameId) return current;
-      if (seen.has(current.id)) continue;
-      seen.add(current.id);
-      for (const slot of current.slots ?? []) if (slot.child) stack.push(slot.child);
-    }
-    return root;
-  }, [root, view, frameId]);
+    return frames?.find(f=>f.id===frameId)??root;
+  }, [root, view, frameId,frames]);
   const runNode = frame?.graph.nodes.find((node) => node.id === selected);
   const overlays = useMemo(() => {
     if (!view) return undefined;
@@ -614,7 +612,14 @@ export default function SideCard({
       locked={locked}
       snapshot={snapshot}
     >
-        {activeTab === 'properties' && (
+        {overview && (activeTab==='properties'||activeTab==='run') && <OverviewDetails view={overview} properties={activeTab==='properties'}/>}
+        {inlineGraph && (activeTab==='properties'||activeTab==='run') && (
+          <section className="overview-details stack">
+            <p>尚无执行帧</p>
+            <pre>{JSON.stringify(edge===undefined?inlineGraph.nodes.find(n=>n.id===selected):inlineGraph.edges[edge],null,2)}</pre>
+          </section>
+        )}
+        {!overview && !inlineGraph && activeTab === 'properties' && (
           <PropertiesTab
             projectId={projectId}
             catalog={catalog}
@@ -631,8 +636,12 @@ export default function SideCard({
             lastSlotFrameId={lastChildFrame && mode === 'run' ? lastChildFrame : undefined}
           />
         )}
-        {activeTab === 'run' && (
+        {!overview && !inlineGraph && activeTab === 'run' && (
           <>
+            {view && frames && frames.length>1 && <label className="run-frame-select">执行帧
+              <select aria-label="选择子图帧" value={frame?.id} onChange={event=>onFrame?.(event.target.value)}>
+                {frames.map((item,index)=><option key={item.id} value={item.id}>{index?'子图 '+index:'根图'} · {item.status}</option>)}
+              </select></label>}
             {snapshot && view && frame ? (
               <RunInspector
                 projectId={projectId}
@@ -706,7 +715,6 @@ export default function SideCard({
                     ? '这个工作流还没有已确认的运行。首次启动后，这里会显示所选节点的公开发言、工具活动与提问记录。'
                     : '在画布上选择节点，查看执行过程。'}
                 </p>
-                <small>运行期间，单击任一节点会自动切到这里并跟随该节点的过程。</small>
               </div>
             )}
           </>
