@@ -83,6 +83,8 @@ export type PublicFrame = {
   feedbackCounts?: Record<string, number>;
   id: string;
   graph: Graph;
+  /** Configured display labels, indexed by node ID, direction and port ID. */
+  portLabels?: Record<string, { inputs?: Record<string, string>; outputs?: Record<string, string> }>;
   status: Frame['status'];
   slots: PublicSlot[];
   history: PublicSlot[];

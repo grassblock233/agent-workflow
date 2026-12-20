@@ -331,10 +331,12 @@ function View(props: Props) {
       : undefined;
     const child = n.config.kind === 'composite' ? n.config.graph as Graph : callTarget?.resource?.value.graph;
     const labels = (list: unknown) => Object.fromEntries(Array.isArray(list) ? list.map(p => [p.id, p.label]) : []);
+    const runLabels = frame?.portLabels?.[n.id];
     const data: Card = {
       labels: {
-        inputs: labels(child ? child.nodes.find(v => v.type === 'start')?.config.outputs : n.config.inputs),
-        outputs: binaryNode(n)?{yes:'是',no:'否'}:labels(child ? child.nodes.find(v => v.type === 'end')?.config.inputs : n.config.outputs),
+        inputs: runLabels?.inputs ?? labels(child ? child.nodes.find(v => v.type === 'start')?.config.outputs : n.config.inputs),
+        outputs: binaryNode(n) ? { yes: '是', no: '否' } : runLabels?.outputs ??
+          labels(child ? child.nodes.find(v => v.type === 'end')?.config.inputs : n.config.outputs),
       },
       memoryAllowed: !n.config.stage && (!n.config.mode || n.config.mode === 'normal'),
       id: n.id,

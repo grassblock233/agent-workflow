@@ -11,7 +11,7 @@ kind: "package-reference"
 
 「群聊讨论」分类提供需求分析副本、群聊和审查团。组合节点可进入编辑，讨论节点在属性中选择主持人、参与者、各自的模型和发言限制。模型可分别选择工程默认、跟随角色或显式指定。模型库还可声明判断请求使用的原生 JSON 输出能力。撤销恢复节点时重新测量端口，避免旧尺寸使连线消失。
 
-文本图为普通 Agent 和判断 Agent 分别提供属性编辑。启动前的[手动技能选择](src/run/SkillChoices.tsx)只提交本次选择的节点路径和技能来源。
+提问节点在[属性面板](src/workflow/QuestionOptions.tsx)逐行编辑选项与推荐标记，操作见[工程工作台](../../docs/guides/workbench.md)。文本图为普通 Agent 和判断 Agent 分别提供属性编辑。启动前的[手动技能选择](src/run/SkillChoices.tsx)只提交本次选择的节点路径和技能来源。
 
 Weave 的 React 工作台。主入口导出 [ProjectApp](src/projects/ProjectApp.tsx)。`@weave/client/agent-tools` 单独导出[角色编辑器工具分组](src/library/agentTools.ts)，可在不加载页面样式的情况下核对服务端目录。[Web 应用](../../apps/web/README.md)负责挂载；同一构建在桌面固定来源下运行时通过预加载桥接启用导航适配器、标题栏与原生交互，不依赖 Electron 模块。客户端只从 [Contracts](../contracts/README.md)导入类型，运行数据通过同源 REST 和 SSE 获取，终端会话与 Git 清单通过同源请求读取。[工程工作台](../../docs/guides/workbench.md)说明外壳与资源页面，[画布与运行控制](../../docs/guides/canvas.md)、[侧卡与 Agent 过程](../../docs/guides/inspector.md)、[提问、待处理与交付](../../docs/guides/interactions.md)和[工程终端与 Git 变更](../../docs/guides/workspace.md)说明统一工作台的交互。
 

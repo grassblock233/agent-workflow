@@ -252,8 +252,18 @@ test('A02 A04 A06 工程保存文本图，兄弟调用区分默认值与空串',
     const main = createWorkflow(s, id, parent);
     const run = await s.startProject(id, { workflowId: main.id });
     await s.idle();
+    const child = s.projects.workflow(id, workflowId);
+    const edited = structuredClone(child.value);
+    edited.graph.nodes.find((node) => node.id === 'out')!.config.inputs = [{ id: 'result', label: '新名称' }];
+    s.projects.updateWorkflow(id, workflowId, { expectedVersion: child.version, value: edited });
     const snap = s.snapshot(run.runId);
     assert.equal(snap.status, 'completed', snap.reason);
+    assert.deepEqual(snap.graph.portLabels?.out?.inputs, { a: '甲', b: '乙' });
+    for (const node of ['left', 'right']) {
+      assert.deepEqual(snap.graph.portLabels?.[node], { inputs: { title: '标题' }, outputs: { result: '结果' } });
+      const frame = snap.graph.slots.find((slot) => slot.node === node)?.child;
+      assert.deepEqual(frame?.portLabels?.out?.inputs, { result: '结果' });
+    }
     assert.deepEqual(snap.graph.slots.find((slot) => slot.node === 'out')?.input, {
       a: '默认|正文',
       b: '|正文',

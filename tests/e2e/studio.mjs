@@ -73,6 +73,40 @@ try {
   await create.waitFor({ state: 'detached' });
   await page.waitForURL(/#project\/[^/]+\/workflow\/main/);
   await page.locator('.studio-shell').waitFor();
+  {
+    const nodeSearch = page.getByRole('searchbox', { name: '搜索节点' });
+    await nodeSearch.fill('提问');
+    await page.locator('.studio-node-item').filter({ hasText: '提问' }).first().click();
+    const answerType = page.getByLabel('回答类型');
+    await answerType.selectOption('multi_select');
+    const optionInput = (i) => page.getByRole('textbox', { name: '选项 ' + i, exact: true });
+    const recommend = (i) => page.getByRole('checkbox', { name: '推荐选项 ' + i });
+    await optionInput(1).fill('继续');
+    await optionInput(1).press('Enter');
+    assert.ok(await optionInput(2).evaluate((el) => el === document.activeElement));
+    await optionInput(2).fill('暂停');
+    await recommend(1).check();
+    await recommend(2).check();
+    await answerType.selectOption('single_select');
+    assert.ok(await recommend(1).isChecked());
+    assert.ok(!(await recommend(2).isChecked()));
+    await recommend(2).check();
+    assert.ok(!(await recommend(1).isChecked()));
+    for (let i = 3; i <= 6; i++) {
+      await page.getByRole('button', { name: '添加选项' }).click();
+      await optionInput(i).fill('备用' + i);
+    }
+    assert.equal(await page.locator('.question-option').count(), 6);
+    await button('删除选项 1').click();
+    assert.equal(await optionInput(1).inputValue(), '暂停');
+    assert.ok(await recommend(1).isChecked());
+    const questionNode = page.locator('.react-flow__node[data-id^="question-"]');
+    await questionNode.click();
+    await page.keyboard.press('Delete');
+    await questionNode.waitFor({ state: 'detached' });
+    await page.getByRole('tab', { name: '节点', exact: true }).click();
+    await nodeSearch.clear();
+  }
   // 初始化与首次提交分别确认，创建工程时不自动修改仓库。
   await button('Git 待处理').click();
   const gitPending = page.getByRole('region', { name: '工程 Git 待处理' });
@@ -1077,11 +1111,11 @@ try {
         nodes: [
           { id: 'in', type: 'start', config: { outputs: [] } },
           { id: 'q', type: 'question', config: { title: '需要你的回答', question: '请输入回答' } },
-          { id: 'out', type: 'end', config: { inputs: [{ id: 'text', label: '正文' }] } },
+          { id: 'out', type: 'end', config: { inputs: [{ id: 'p-result', label: '回答正文' }] } },
         ],
         edges: [
           { id: 'ask', kind: 'control', from: 'in', to: 'q' },
-          { id: 'deliver', kind: 'data', from: ['q', 'answer'], to: ['out', 'text'] },
+          { id: 'deliver', kind: 'data', from: ['q', 'answer'], to: ['out', 'p-result'] },
         ],
       },
     },
@@ -1092,6 +1126,9 @@ try {
   await page.goto(url + '#project/' + projectId + '/run/' + questionRun);
   await page.reload();
   await page.locator('.studio-canvas-run').waitFor();
+  const runOutput = page.locator('.studio-canvas-run .react-flow__node[data-id="out"]');
+  await runOutput.getByText('回答正文', { exact: true }).waitFor();
+  assert.equal(await runOutput.getByText('p-result', { exact: true }).count(), 0);
   await bottomTab('待处理').click();
   const questionRow = page.locator('.studio-bottom-body .studio-run-row').filter({ hasText: '需要你的回答' });
   await questionRow.click();
@@ -1116,7 +1153,7 @@ try {
   assert.equal(answered.status(), 200, await answered.text());
   await questionDialog.waitFor({ state: 'detached' });
   await service.idle();
-  assert.equal(service.snapshot(questionRun).output.text, '1');
+  assert.equal(service.snapshot(questionRun).output['p-result'], '1');
 
   assert.deepEqual(errors, []);
   console.log('工作台、基础节点、运行与多标签浏览器验收通过');

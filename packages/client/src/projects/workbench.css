@@ -1100,3 +1100,36 @@ dialog.pending-interaction .todo {
   .memory-entry > summary { grid-template-columns: minmax(0, 1fr) auto; }
   .memory-entry time { grid-area: 2 / 1; }
 }
+
+.question-options,
+.question-option {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr);
+}
+.question-option {
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: center;
+}
+.question-option label.choice {
+  flex-wrap: nowrap;
+  gap: 4px;
+  cursor: pointer;
+}
+.question-option input {
+  margin: 0;
+  min-width: 0;
+}
+.stack .question-option button {
+  padding: 0;
+  width: 30px;
+  font-size: 18px;
+}
+.stack .question-options > button {
+  border-style: dashed;
+  color: var(--accent);
+}
+.question-options small[role='alert'] {
+  color: var(--danger);
+}
