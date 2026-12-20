@@ -212,11 +212,42 @@ fieldset.properties[disabled] {
   gap: 8px;
 }
 .run-node .run-inspector-head {
+  display: flex;
   align-items: center;
   flex-wrap: wrap;
+  gap: 5px 8px;
+  padding-bottom: 6px;
+  border-bottom: 1px solid var(--line);
 }
-.run-node .run-inspector-head > div {
-  flex: 1 1 120px;
+.run-node .run-node-title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  max-width: 100%;
+}
+.run-node-title h3, .run-node-filter .process-role {
+  margin: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.run-node-title h3 { font-size: 15px; }
+.run-node-title small { color: var(--muted); font-size: 11px; white-space: nowrap; }
+.run-node-filter { margin-left: auto; min-width: 0; max-width: 100%; }
+.run-node-filter .process-filter select { max-width: 135px; height: 26px; }
+.run-node .run-inspector-head .proj-btn {
+  min-height: 26px;
+  width: 26px;
+  padding: 0;
+  border-color: transparent;
+  color: var(--muted);
+}
+.run-node { container-type: inline-size; }
+@container (max-width: 510px) {
+  .run-node-filter:has(.process-filter) { order: 1; flex-basis: 100%; }
+  .run-node-filter .process-filter select { max-width: 190px; }
+  .run-node .run-inspector-head .proj-btn { margin-left: auto; }
 }
 .run-node .run-inspector-head .node-status {
   margin-left: 0;
@@ -329,6 +360,41 @@ fieldset.properties[disabled] {
 }
 .process-bubble .markdown-text > :first-child { margin-top: 0; }
 .process-bubble .markdown-text > :last-child { margin-bottom: 0; }
+.process-content { display: flow-root; }
+.process-preview {
+  max-height: 4lh;
+  overflow: clip;
+  mask-image: linear-gradient(black 78%, transparent);
+}
+.process-expand, .process-rationale summary {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12px;
+  cursor: pointer;
+  color: var(--accent-strong);
+}
+.process-expand {
+  border: 0;
+  padding: 5px 0 0;
+  background: transparent;
+  font-weight: 600;
+}
+.process-rationale {
+  margin: 0 0 5px 35px;
+  font-size: 13px;
+  color: var(--muted);
+}
+.process-rationale summary { list-style: none; width: fit-content; }
+.process-rationale summary small { color: var(--muted); }
+.process-rationale[open] summary i:last-child { transform: rotate(90deg); }
+.process-rationale > div {
+  margin: 6px;
+  padding-left: 12px;
+  border-left: 2px solid var(--accent-line);
+}
+.process-rationale p { margin: 4px 0; white-space: pre-wrap; }
+.process-expand:hover, .process-rationale summary:hover { text-decoration: underline; }
 .process-user {
   margin-left: auto;
   max-width: 85%;

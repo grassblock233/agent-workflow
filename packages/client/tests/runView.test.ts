@@ -386,6 +386,52 @@ test('工具活动用动作和说明展示，隐藏证据编号和原始参数',
   assert.doesNotMatch(html, /private-id|select_speaker|npm test|<pre>/);
 });
 
+test('正式发言替代同一调用的重复回复，保留工具和其他成员的相同回复', () => {
+  const text = '思考摘要：存在误删风险。\n\n允许撤销';
+  const row = (id: string, type: string, detail: unknown): Trace => ({
+    id, type, detail, nodeInvocationId: 'slot', time: '2026-12-19T10:00:00Z',
+  });
+  const segments = processSegments({
+    entries: [
+      row('a', 'business', { invocationId: 'one', reply: { text }, tools: [{ name: 'read', id: 'r' }] }),
+      row('b', 'business', { invocationId: 'two', reply: { text } }),
+    ],
+    discussion: [row('c', 'discussion.speech', { invocationId: 'one', text })],
+  });
+  assert.deepEqual(segments.map(s => s.id), ['tools:a:r', 'b', 'c']);
+});
+
+test('快照点名不会把主持人的汇总归到被点名的成员', () => {
+  const entries = ['discussion.selection', 'discussion.summary'].map((type, index) => ({
+    type, id: String(index), nodeInvocationId: 'slot', time: '2026-12-19T10:00:00Z',
+    detail: { invocationId: 'host', agent: index ? undefined : '产品', text: index ? '总结' : '如何恢复？' },
+  }));
+  assert.equal(processSegments({ entries })[1].speakerLabel, '主持人');
+});
+
+test('群聊按议题关联公开依据，缺少摘要时保留原文', () => {
+  const row = (type: string, text: string, topic = 'T1'): Trace => ({
+    id: text, type, nodeInvocationId: 'slot', time: '2026-12-19T10:00:00Z',
+    detail: { discussion: 'd', topic, text, role: '评审', reasoning: '隐藏内容' },
+  });
+  const entries = [
+    row('discussion.topic', '撤销'),
+    row('discussion.selection', '如何恢复？'),
+    row('discussion.selection', '其他提问', 'T2'),
+    row('discussion.speech', '思考摘要：误删可恢复。\r\n\r\n**保留五秒**'),
+    row('discussion.speech', '历史发言', 'T3'),
+    row('discussion.summary', '思考摘要：已达成一致。\n\n结论'),
+    row('discussion.speech', '思考摘要：只有一行', 'T4'),
+    row('discussion.speech', '未再次点名'),
+  ];
+  const html = renderToStaticMarkup(createElement(ProcessView, { entries }));
+  assert.equal(html.match(/<details/g)?.length, 3);
+  assert.equal(html.match(/主持人提问 · 如何恢复/g)?.length, 1);
+  assert.match(html, /主持人提问 · 如何恢复？.*误删可恢复。.*<\/details>.*<strong>保留五秒<\/strong>/s);
+  assert.match(html, /历史发言.*已达成一致。.*结论.*只有一行/s);
+  assert.doesNotMatch(html, /隐藏内容|<details open|主持人提问 · 其他提问/);
+});
+
 test('Markdown 保留可滚动代码和表格，移除复制操作', () => {
   const html = renderToStaticMarkup(createElement(MarkdownText, { text: '    hello\n\n|列|\n|---|\n|值|' }));
   assert.match(html, /<pre.*hello.*markdown-table.*<table>/s);

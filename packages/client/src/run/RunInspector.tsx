@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import TeamView from './TeamView';
 import type { Interaction, PublicFrame } from '@weave/contracts';
 import type { NodeCatalog } from '../api/index';
@@ -69,17 +70,19 @@ export function NodeInspector({
   const board = view.boards?.find((item) => item.frame === frame.id && item.owner === selected);
   const result = node?.type === 'end' ? slot?.input : slot?.output;
   const only = mode === 'last';
+  const [toolbar, setToolbar] = useState<HTMLDivElement | null>(null);
 
   return (
     <div className="run-inspector run-node" aria-label="节点执行过程">
       <header className="run-inspector-head">
-        <div>
-          <h3>{title}</h3>
+        <div className="run-node-title">
+          <h3 title={title}>{title}</h3>
           {mode === 'snapshot' && <small>只读快照</small>}
         </div>
         {slot && <NodeStatusBadge overlay={overlay ?? { status: slot.status, round: slot.round }} />}
-        <button type="button" className="proj-btn" onClick={() => onSelect(undefined)}>
-          关闭
+        <div className="run-node-filter" ref={setToolbar} />
+        <button type="button" className="proj-btn" aria-label="关闭" title="关闭" onClick={() => onSelect(undefined)}>
+          <Icon name="x-lg" size={14} />
         </button>
       </header>
       {board && <TeamView board={board} key={board.instance} />}
@@ -133,6 +136,7 @@ export function NodeInspector({
         <section className="run-conversation" aria-label="节点过程">
           <ProcessView
             key={slot.id}
+            toolbar={toolbar}
             brief={typeof brief === 'string' ? brief : undefined}
             entries={entries}
             discussion={view.discussion}

@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { createPortal } from 'react-dom';
 import type { Interaction, Trace } from '@weave/contracts';
 import { createFragmentStore, type FragmentStore } from '../conversation/discussionRows';
 import Icon from '../primitives/Icon';
@@ -12,9 +13,67 @@ import {
   speakerLabels,
   toolActivity,
   type ProcessToolGroupSegment,
+  type ProcessTextSegment,
 } from './processModel';
 
 const emptyStream = createFragmentStore();
+
+function Speech({ segment, pause }: { segment: ProcessTextSegment; pause: () => void }) {
+  const { rationale, context } = segment;
+  const [expanded, setExpanded] = useState(false);
+  const [long, setLong] = useState(false);
+  const content = useRef<HTMLDivElement>(null);
+  const id = useId();
+  useLayoutEffect(() => {
+    const element = content.current!;
+    const measure = () => {
+      const line = parseFloat(getComputedStyle(element).lineHeight);
+      setLong(element.offsetHeight > 4 * line + 1);
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, []);
+
+  return (
+    <>
+      {(rationale || context) && (
+        <details className="process-rationale" onToggle={(event) => { if (event.currentTarget.open) pause(); }}>
+          <summary>
+            <Icon name={rationale ? 'stars' : 'chat-dots'} size={13} />
+            {rationale ? '思考摘要' : '发言背景'}
+            {context?.round != null && <small>第 {context.round} 轮</small>}
+            <Icon name="chevron-right" size={11} />
+          </summary>
+          <div>
+            {context?.topic && <p>议题 · {context.topic}</p>}
+            {context?.question && <p>主持人提问 · {context.question}</p>}
+            {rationale && <p>{rationale}</p>}
+          </div>
+        </details>
+      )}
+      <div className="process-bubble">
+        <div id={id} className={long && !expanded ? 'process-preview' : undefined}
+          onFocusCapture={() => { if (long && !expanded) { pause(); setExpanded(true); } }}>
+          <div ref={content} className="process-content"><MarkdownText text={segment.text} /></div>
+        </div>
+        {long && (
+          <button type="button" className="process-expand" aria-expanded={expanded} aria-controls={id}
+            onClick={() => {
+              if (!expanded) pause();
+              setExpanded(!expanded);
+              if (expanded) requestAnimationFrame(() => content.current?.parentElement?.scrollIntoView({ block: 'nearest' }));
+            }}>
+            {expanded ? '收起' : '展开全文'}
+            <Icon name={expanded ? 'chevron-up' : 'chevron-down'} size={12} />
+          </button>
+        )}
+        {segment.streaming && <small className="process-streaming">正在接收…</small>}
+      </div>
+    </>
+  );
+}
 
 function Speaker({ name, index }: { name: string; index: number }) {
   return (
@@ -65,6 +124,7 @@ export function ToolActivityList({ tools }: Pick<ProcessToolGroupSegment, 'tools
  *   shows "回到最新" with an unread count.
  */
 export default function ProcessView({
+  toolbar,
   entries,
   brief,
   discussion,
@@ -76,6 +136,7 @@ export default function ProcessView({
   error,
   onRetry,
 }: {
+  toolbar?: HTMLDivElement | null;
   brief?: string;
   entries: readonly Trace[];
   discussion?: readonly Trace[];
@@ -161,8 +222,7 @@ export default function ProcessView({
       </div>
     );
 
-  return (
-    <div className="process-view">
+  const controls = (
       <div className="process-head">
         {!multi && speakers[0] && (
           <small className="process-role">
@@ -196,6 +256,10 @@ export default function ProcessView({
           </label>
         )}
       </div>
+  );
+  return (
+    <div className="process-view">
+      {toolbar ? createPortal(controls, toolbar) : controls}
       <div className="process-body" ref={body} onScroll={onScroll} tabIndex={0} aria-label="节点公开过程">
         {brief && <div className="process-user" aria-label="我的需求">{brief}</div>}
         {loading && !segments.length && <p role="status" className="run-hint">正在读取调用记录…</p>}
@@ -210,10 +274,7 @@ export default function ProcessView({
             return (
               <article key={segment.id} className="process-segment process-text">
                 <Speaker name={name} index={index} />
-                <div className="process-bubble">
-                  <MarkdownText text={segment.text} />
-                  {segment.streaming && <small className="process-streaming">正在接收…</small>}
-                </div>
+                <Speech segment={segment} pause={() => setFollow(false)} />
               </article>
             );
           }

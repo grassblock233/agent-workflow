@@ -32,6 +32,8 @@ export type ProcessTextSegment = {
   instanceId?: string;
   at?: string;
   text: string;
+  rationale?: string;
+  context?: { topic?: string; question?: string; round?: number };
   streaming?: boolean;
   incomplete?: boolean;
 };
@@ -259,6 +261,11 @@ export function processSegments(input: ProcessInput): ProcessSegment[] {
   return withLiveFragments(processHistory(input), input.fragments);
 }
 
+function publicSpeech(body: string) {
+  const match = /^\s*思考摘要[：:][ \t]*([^\r\n]+)\r?\n\s*(?=\S)/.exec(body);
+  return match?.[1].trim() ? { rationale: match[1].trim(), text: body.slice(match[0].length) } : { text: body };
+}
+
 export function processHistory(input: Omit<ProcessInput, 'fragments'>) {
   const segments: ProcessSegment[] = [];
   const questions = interactionSegments(input.interactions ?? [], input.slotId);
@@ -274,10 +281,16 @@ export function processHistory(input: Omit<ProcessInput, 'fragments'>) {
 
   // Invocation rows use their own id. Public speeches can carry only that id.
   const invocations = new Map<string, ProcessSpeaker>();
+  const published = new Map<string, string>();
   for (const row of rows) {
     const detail = record(row.detail);
     const id = row.type === 'invocation' ? row.id : text(detail?.invocationId);
-    const speaker = speakerOf(detail, id);
+    const speech = row.type === 'discussion.speech' && text(detail?.text);
+    if (id && speech) published.set(id, speech.trim());
+    // A selection names its recipient, but the invocation belongs to the host.
+    const speaker = row.type === 'discussion.selection' && id
+      ? { id, label: '主持人', role: '主持人' }
+      : speakerOf(detail, id);
     if (!id || !speaker) continue;
     const previous = invocations.get(id);
     if (!previous || (speaker.role && (!previous.role || detail?.instance))) {
@@ -286,6 +299,8 @@ export function processHistory(input: Omit<ProcessInput, 'fragments'>) {
   }
 
   let group: ProcessToolGroupSegment | undefined;
+  const topics = new Map<string, string>();
+  const prompts = new Map<string, { question: string; round?: number }>();
   for (const row of rows) {
     const detail = record(row.detail) ?? {};
     if (row.type === 'invocation') {
@@ -301,6 +316,8 @@ export function processHistory(input: Omit<ProcessInput, 'fragments'>) {
     const tools: TraceTool[] = [];
     if (row.type === 'business' || row.type === 'summary') {
       body = text(record(detail.reply)?.text);
+      // The final model reply can also arrive as a published speech with topic metadata.
+      if (body && invocation && published.get(invocation) === body.trim()) body = undefined;
       if (Array.isArray(detail.tools)) tools.push(...detail.tools);
     } else if (row.type === 'tool' && Array.isArray(detail.entries)) {
       for (const raw of detail.entries) {
@@ -318,7 +335,21 @@ export function processHistory(input: Omit<ProcessInput, 'fragments'>) {
     }
     if (body) {
       group = undefined;
-      segments.push({ kind: 'text', id: row.id, ...identity, at: row.time, text: body });
+      const speech = row.type === 'discussion.speech';
+      const key = JSON.stringify([row.nodeInvocationId, detail.discussion, detail.topic]);
+      if (row.type === 'discussion.topic') topics.set(key, body);
+      const round = typeof detail.round === 'number' ? detail.round : undefined;
+      if (row.type === 'discussion.selection')
+        prompts.set(key, { question: body, round: detail.rule === 'round' ? round : undefined });
+      const topic = topics.get(key);
+      const prompt = prompts.get(key);
+      const question = prompt?.round === undefined || prompt.round === round ? prompt?.question : undefined;
+      if (speech && prompt?.round === undefined) prompts.delete(key);
+      segments.push({
+        kind: 'text', id: row.id, ...identity, at: row.time,
+        ...(speech || row.type === 'discussion.summary' ? publicSpeech(body) : { text: body }),
+        ...(speech && (topic || question || round) ? { context: { topic, question, round } } : {}),
+      });
     }
     for (const tool of tools) {
       if (!group || group.speaker !== speaker?.id) {
@@ -359,7 +390,8 @@ export function withLiveFragments(history: ReturnType<typeof processHistory>, fr
     if (!fragment.text) continue;
     live.push({
       kind: 'text', id: 'live:' + invocationId, speaker: known?.id ?? invocationId,
-      speakerLabel: known?.label ?? speaker?.role, text: fragment.text, streaming: true,
+      speakerLabel: known?.label ?? speaker?.role, streaming: true,
+      ...(speaker ? publicSpeech(fragment.text) : { text: fragment.text }),
     });
   }
   return live.length ? history.segments.concat(live) : history.segments;

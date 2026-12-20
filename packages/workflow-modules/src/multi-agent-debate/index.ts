@@ -337,6 +337,7 @@ function team(rt: ModuleRuntime, ctx: Execution, d: Debate, o: Session, inv: Inv
             tools: [],
           };
       if(o.finalText) {
+        def.systemPrompt += '\n发言首行用“思考摘要：”开头，用一至三句话说明可公开的事实依据、关键取舍和不确定性，不写内部推理或私密内容。空一行后写独立完整的发言正文。';
         if(!follow) def.model=template?(c.participantModels as Values)?.[template] as string|undefined:undefined;
         def.agentManage=false;def.graphEdit=false;
         delete def.inputs;delete def.outputs;
