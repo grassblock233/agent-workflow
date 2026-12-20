@@ -382,7 +382,7 @@ export function baseHandler(node: Node, runtime?: Runtime): Handler | undefined 
     case 'confirm':
       return {
         version: 1,
-        ports: () => ({ inputs: {}, outputs: { confirmed: 'Boolean', answer: 'String' } }),
+        ports: () => ({ inputs: {}, outputs: { answer: 'String' } }),
         validate(config) {
           allowed(node, ['question', 'confirmLabel', 'cancelLabel', 'title']);
           if (typeof config.question !== 'string' || !config.question.trim()) throw Error('INVALID_QUESTION');
@@ -407,7 +407,7 @@ export function baseHandler(node: Node, runtime?: Runtime): Handler | undefined 
           const answer = result.answers[0]?.[0] ?? '';
           return {
             status: 'completed',
-            output: { confirmed: answer === confirm, answer },
+            output: { answer },
           };
         },
       };

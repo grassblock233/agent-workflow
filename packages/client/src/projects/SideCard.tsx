@@ -110,7 +110,7 @@ function groupNodes(nodes: NodeCatalog['nodes'], query: string, text?: NodeCatal
     const execution=node.defaults?.sourceId==='task-execution'||(node.type==='agent'&&!!node.defaults?.mode);
     if(!text&&execution)return;
     const label = execution?'编排执行':discussion?'群聊讨论':text&&node.type==='module'?'自定义模块':nodeGroups[node.type] ?? '其他';
-    if (text && !discussion && !['start','end','agent','condition','merge','wait','call','template','input','concat','tool'].includes(node.type) &&
+    if (text && !discussion && !['start','end','agent','condition','merge','wait','call','template','input','concat','tool','memory','note','question','confirm'].includes(node.type) &&
       !(node.type==='module' && text.projectModules?.some(m=>m.id===node.name && m.value.graph && hasTextPorts(m.value.graph)))) return;
     if (!text && node.type==='agent' && node.name==='judge') return;
     const title = text && node.type==='condition'?'条件判断':titleFor(node);

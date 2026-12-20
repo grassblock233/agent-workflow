@@ -81,3 +81,5 @@ Core 作为宿主从 `@weave/runtime/host` 读取运行内部状态与投影函�
 ## 能力宿主接口
 
 Runtime 暴露 `CapabilityHost` 窄接口（`prepare`、`tools`、`visible`、`policy`、`release`）。Core 通过 `Config.capabilities` 注入实现：`prepare` 在创建角色实例时固定技能与 MCP 快照，`tools` 提供技能、加载器与 MCP 业务工具，`visible` 按实例已加载状态返回下一步可见工具名，`policy` 决定外部工具的有效授权并把结果交给统一审批，`release` 回收实例连接。Runtime 把可见工具名写入每个业务步骤，恢复未结批次时按原标题映射重建工具；`Instance.capabilities` 保存已加载集合与固定内容，旧检查点缺少该字段时按空能力读取。模型不支持工具时，固定技能作为文本材料交付，其余必需能力由宿主报告错误。设计取舍见[技能与 MCP 决策](../../.agents/notes/)。
+
+独立提问和确认均返回 `answer` 文本。确认输出所选按钮的显示文字。

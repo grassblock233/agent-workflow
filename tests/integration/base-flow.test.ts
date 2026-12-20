@@ -139,12 +139,13 @@ test('提问节点重启后等待仍在，回答一次只继续一次', async ()
           type: 'question',
           config: { question: '要继续吗？', type: 'text', required: true, title: '请确认' },
         },
-        { id: 'show', type: 'result', config: {} },
+        { id: 'note', type:'note',config:{text:'操作提示'} },
+        { id: 'show', type: 'end', config: { inputs:[{id:'text', label:'回答'}] } },
       ],
-      edges: [{ kind: 'data', from: ['ask', 'answer'], to: ['show', 'text'] }],
+      edges: [{ id:'response', kind: 'data', from: ['ask', 'answer'], to: ['show', 'text'] }],
     };
     const workflow = createWorkflow(s, projectId, graph);
-    const started = await s.startProject(projectId, { workflowId: workflow.id, inputs: {} });
+    const started = await s.startProject(projectId, { workflowId: workflow.id });
     await waitFor(
       () => s.snapshot(started.runId).interactions.find((item) => item.status === 'Pending'),
       '提问待办',
@@ -185,12 +186,13 @@ test('人工确认节点只接受一次选择并继续后续节点', async () =>
           type: 'confirm',
           config: { question: '发布吗？', confirmLabel: '确认', cancelLabel: '取消', title: '发布确认' },
         },
-        { id: 'show', type: 'result', config: {} },
+        { id: 'note', type:'note',config:{text:'操作提示'} },
+        { id: 'show', type: 'end', config: { inputs:[{id:'text', label:'回答'}] } },
       ],
-      edges: [{ kind: 'data', from: ['check', 'answer'], to: ['show', 'text'] }],
+      edges: [{ id:'response', kind: 'data', from: ['check', 'answer'], to: ['show', 'text'] }],
     };
     const workflow = createWorkflow(s, projectId, graph);
-    const started = await s.startProject(projectId, { workflowId: workflow.id, inputs: {} });
+    const started = await s.startProject(projectId, { workflowId: workflow.id });
     const pending = await waitFor(
       () => s.snapshot(started.runId).interactions.find((item) => item.status === 'Pending'),
       '确认待办',
@@ -202,7 +204,7 @@ test('人工确认节点只接受一次选择并继续后续节点', async () =>
     const done = s.snapshot(started.runId);
     assert.equal(done.status, 'completed');
     assert.equal(done.graph.slots.find((slot) => slot.node === 'show')?.input?.text, '确认');
-    assert.equal(done.graph.slots.find((slot) => slot.node === 'check')?.output?.confirmed, true);
+    assert.deepEqual(done.graph.slots.find((slot) => slot.node === 'check')?.output, {answer:'确认'});
   } finally {
     await s.close();
   }

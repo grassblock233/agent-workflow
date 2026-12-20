@@ -609,7 +609,7 @@ export function types(ext: Extensions): NodeType[] {
       title: '人工确认',
       version: 1,
       inputs: {},
-      outputs: { confirmed: 'Boolean', answer: 'String' },
+      outputs: { answer: 'String' },
       defaults: {
         question: '是否继续？',
         confirmLabel: '确认',
@@ -618,7 +618,6 @@ export function types(ext: Extensions): NodeType[] {
       },
       portInfo: {
         outputs: {
-          confirmed: { description: '用户是否选择确认' },
           answer: { description: '用户选择的按钮文字' },
         },
       },

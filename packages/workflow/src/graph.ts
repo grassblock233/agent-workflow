@@ -188,7 +188,7 @@ export function memoryConfig(config: Values): MemoryConfig {
 
 export function validateMemoryEdge(graph: Graph, edge: MemoryEdge, peers: readonly Edge[] = graph.edges) {
   if (
-    Object.keys(edge).some((key) => !['kind', 'from', 'to'].includes(key)) ||
+    Object.keys(edge).some((key) => !['id', 'kind', 'from', 'to'].includes(key)) ||
     !Array.isArray(edge.from) ||
     edge.from.length !== 2 ||
     !Array.isArray(edge.to) ||
@@ -199,7 +199,8 @@ export function validateMemoryEdge(graph: Graph, edge: MemoryEdge, peers: readon
     throw Error('INVALID_MEMORY_EDGE');
   const pool = graph.nodes.find(({ id }) => id === source(edge));
   const agent = graph.nodes.find(({ id }) => id === target(edge));
-  if (pool?.type !== 'memory' || agent?.type !== 'agent') throw Error('INVALID_MEMORY_EDGE');
+  if (pool?.type !== 'memory' || agent?.type !== 'agent' || agent.config.stage ||
+      (agent.config.mode !== undefined && agent.config.mode !== 'normal')) throw Error('INVALID_MEMORY_EDGE');
   const name = memoryConfig(pool.config).name.normalize('NFC');
   for (const other of peers) {
     if (other?.kind !== 'memory' || !Array.isArray(other.from) || !Array.isArray(other.to)) continue;
@@ -492,6 +493,7 @@ export function validate(
       from = nodes.get(a),
       to = nodes.get(b);
     if (!from || !to || from.type === 'end' || to.type === 'start') fail('INVALID_EDGE ' + a + ' ' + b);
+    if (from?.type === 'note' || to?.type === 'note') fail('INVALID_NOTE_EDGE');
     if (from?.type === 'memory' || to?.type === 'memory') fail('INVALID_MEMORY_EDGE');
     const binary =
       from!.config.binary === true && (from!.type === 'condition' || from!.config.mode === 'judge');
@@ -563,7 +565,7 @@ export function validate(
     state.set(id, 2);
   }
   for (const id of nodes.keys()) visit(id);
-  const runnable = graph.nodes.filter((n) => n.type !== 'memory');
+  const runnable = graph.nodes.filter((n) => n.type !== 'memory' && n.type !== 'note');
   const roots = runnable.filter((n) => !indeg.get(n.id));
   if (mode === 'run' && (!graph.nodes.length || !roots.length)) fail('INVALID_ENDPOINTS');
   const seen = new Set<string>();

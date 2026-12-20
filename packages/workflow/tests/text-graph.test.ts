@@ -314,3 +314,34 @@ test('D03 D08 空串可被选中并合并，未命中分支跳过普通消费者
   assert.deepEqual(run.root.output, { text: '' });
   assert.equal(run.root.slots.skip.status, 'skipped');
 });
+
+test('同方向端口的显示名去空白和 NFC 规范化后唯一，注释不能建立依赖', () => {
+  const graph:TextGraph = {
+    nodes: [
+      {id:'out', type:'end',config:{inputs:[{id:'a',label:' é '},{id:'b',label:'e\u0301'}]}},
+      {id:'memo',type:'note',config:{text:'只供阅读'}},
+    ],
+    edges: [],
+  };
+  assert.throws(()=>prepareTextGraph(graph,{},'draft'),/INVALID_PORT b/);
+  graph.nodes[0].config.inputs=[];
+  graph.edges.push({kind:'control',id:'control',from:'memo',to:'out'});
+  assert.throws(()=>prepareTextGraph(graph),/INVALID_NOTE_EDGE/);
+});
+
+test('记忆授权不能赋予判断、汇总或独立审查节点', () => {
+  const graph:TextGraph = {
+    nodes:[
+      {id:'pool',type:'memory',config:{name:'材料'}},
+      {id:'role',type:'agent',config:{}},
+      {id:'out', type:'end',config:{inputs:[]}},
+    ],
+    edges:[{id:'access',kind:'memory',from:['pool','read'],to:['role','memory']}],
+  };
+  for(const stage of ['integration','review','judge']){
+    graph.nodes[1].config=stage==='judge'?
+      {mode:'judge',question:'通过吗？',inputs:[port('x')],passThrough:'x'}:
+      {mode:'normal',stage,template:'role',inputs:[]};
+    assert.throws(()=>prepareTextGraph(graph,{},'draft'),/INVALID_MEMORY_EDGE/);
+  }
+});

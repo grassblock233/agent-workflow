@@ -148,7 +148,7 @@ export function* frames(f: Frame): Generator<Frame> {
 }
 function fresh(n: Node, round = 1): Slot {
   const slot: Slot = { id: randomUUID(), node: n.id, status: 'pending', state: {}, revision: 0, round };
-  return n.type === 'memory' ? { ...slot, status: 'completed', input: {}, output: {} } : slot;
+  return n.type === 'memory' || n.type === 'note' ? { ...slot, status: 'completed', input: {}, output: {} } : slot;
 }
 function frame(graph: Graph, input: Values, limit?: number, policy?: FramePolicy): Frame {
   const def = structuredClone(graph);

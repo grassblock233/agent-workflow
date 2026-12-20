@@ -49,9 +49,14 @@ export type TextGraph = {
       | 'condition'
       | 'agent'
       | 'merge'
+      | 'memory'
+      | 'note'
+      | 'confirm'
+      | 'question'
       | 'wait';
   })[];
   edges: ({ id: string } & (
+    | Extract<Edge, {kind:'memory'}>
     | { kind: 'data'; from: [string, string]; to: [string, string] }
     | { kind: 'control'; from: string; to: string; branch?: 'yes' | 'no' }
     | { kind: 'feedback'; from: [string, 'yes' | 'no']; to: [string, string]; limit?: number }
@@ -76,6 +81,7 @@ function ports(list: unknown, path: string) {
   if (!Array.isArray(list)) throw Error(path + ' INVALID_PORTS');
   const types: Ports = {},
     defaults: Record<string, string> = {};
+  const names = new Set<string>();
   for (const p of list) {
     fields(p, ['id', 'label', 'required', 'description', 'default'], path);
     if (
@@ -83,11 +89,13 @@ function ports(list: unknown, path: string) {
       Object.hasOwn(types, p.id) ||
       typeof p.label !== 'string' ||
       !p.label.trim() ||
+      names.has(p.label.trim().normalize('NFC')) ||
       (p.required !== undefined && typeof p.required !== 'boolean') ||
       (p.description !== undefined && typeof p.description !== 'string') ||
       (p.default !== undefined && typeof p.default !== 'string')
     )
       throw Error(path + ' INVALID_PORT ' + p.id);
+    names.add(p.label.trim().normalize('NFC'));
     types[p.id] = p.required === false ? 'String?' : 'String';
     if (p.default !== undefined) defaults[p.id] = p.default;
   }
@@ -157,8 +165,17 @@ export function textShape(node: Node, bindings: TextBindings, path = node.id, dr
   const inputs: Ports = {};
   switch (node.type) {
     case 'module': return discussionPorts(node.config);
+    case 'note':
+      fields(node.config, ['text'], path);
+      if (node.config.text !== undefined && typeof node.config.text !== 'string') throw Error(path+' INVALID_NOTE');
+      return {inputs, outputs:{} as Ports};
+    case 'question':
+    case 'confirm':
+      if (!draft && (typeof node.config.question!=='string'||!node.config.question.trim())) throw Error(path+' INVALID_QUESTION');
+      return {inputs, outputs:{answer:'String'} as Ports};
     case 'input':
-      fields(node.config, ['value'], path);
+      fields(node.config, ['value','description'], path);
+      if (node.config.description !== undefined && typeof node.config.description !== 'string') throw Error(path+' INVALID_DESCRIPTION');
       if (typeof node.config.value !== 'string') throw Error(path + ' INVALID_INPUT value');
       return { inputs, outputs: { value: 'String' } as Ports };
     case 'template': {
@@ -368,6 +385,10 @@ export function prepareTextGraph(
           const child = compile(target, at, inline);
           return { ...node, type: 'subgraph', config: { graph: child.graph, constants: child.input } };
         }
+        case 'memory':
+        case 'note':
+        case 'question':
+        case 'confirm':
         case 'tool':
         case 'input':
         case 'template':
@@ -399,7 +420,7 @@ export function prepareTextGraph(
         ids.has(id) ||
         !(rest.kind === 'control'
           ? validGraphId(rest.from) && validGraphId(rest.to)
-          : (rest.kind === 'data' || rest.kind === 'feedback') && endpoint(rest.from) && endpoint(rest.to))
+          : (rest.kind === 'data' || rest.kind === 'memory' || rest.kind === 'feedback') && endpoint(rest.from) && endpoint(rest.to))
       )
         throw Error(path + ' INVALID_EDGE ' + id);
       const from = rest.kind === 'control' ? rest.from : rest.from[0];
@@ -407,6 +428,7 @@ export function prepareTextGraph(
       if (!nodeIds.has(from) || !nodeIds.has(to))
         throw Error(path + ' INVALID_EDGE ' + id + ' ' + from + ' -> ' + to);
       ids.add(id);
+      if (rest.kind === 'memory') return structuredClone(rest);
       const binary = nodes.find((n) => n.id === from)?.config.binary === true;
       const branch = rest.kind === 'control' ? rest.branch : rest.from[1];
       if (binary) {

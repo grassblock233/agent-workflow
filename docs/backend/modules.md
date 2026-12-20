@@ -98,6 +98,8 @@
 
 ## 4. 文本图边界
 
+独立提问和人工确认在本轮等待用户回答，输出唯一的 `answer` 文本。确认返回所选按钮文字，条件判断可直接比较该值。注释只供阅读，不接受连线。记忆授权边只在同帧内连接池与普通 Agent，不能连接判断、编排、总结、汇总或独立审查节点。
+
 需求预设的 `group-chat` 接收 `brief` 和可选 `feedback`。通用群聊接收 `topic` 和可选 `material`。审查团接收 `material` 和可选 `criteria`。三者从 `text` 输出主持人的最终正文。配置和裁决见[需求分析说明](../../packages/workflow-modules/docs/requirement-analysis.md)。
 
 [图引擎的文本图入口](../../packages/workflow/README.md#文本图)由独立宿主、工程保存校验和启动服务共用。文本图支持数据边、控制边和反馈边，节点和边各自在本层使用唯一 ID。数据输入最多一个上游，输出可以扇出。草稿允许缺线，运行图恰有一个 `end`，最多一个 `start`。

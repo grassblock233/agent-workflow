@@ -142,7 +142,7 @@ export function ports(n: Node, types: NodeCatalog): Shape {
     return { inputs, outputs: inputs };
   }
   if (n.type === 'question') return { inputs: {}, outputs: { answer: 'String' } };
-  if (n.type === 'confirm') return { inputs: {}, outputs: { confirmed: 'Boolean', answer: 'String' } };
+  if (n.type === 'confirm') return { inputs: {}, outputs: { answer: 'String' } };
   if (n.type === 'subgraph') {
     const g = config.graph as Graph;
     return {

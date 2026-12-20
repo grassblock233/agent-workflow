@@ -1,6 +1,39 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import type { TextPort } from '@weave/workflow/graph';
 import type { Catalog, Values } from '@weave/contracts';
+
+export function InputBody({
+  value,
+  description,
+  patch,
+}: {
+  value: string;
+  description: string;
+  patch: (fields: Values) => void;
+}) {
+  const expanded = useRef<HTMLDialogElement>(null);
+  const body = (rows: number) => (
+    <textarea rows={rows} value={value} onChange={(e) => patch({ value: e.target.value })} />
+  );
+  return (
+    <>
+      <label>
+        说明
+        <input value={description} onChange={(e) => patch({ description: e.target.value })} />
+      </label>
+      <label>输入正文{body(8)}</label>
+      <button type="button" onClick={() => expanded.current?.showModal()}>
+        放大编辑
+      </button>
+      <dialog aria-label="放大编辑输入正文" ref={expanded} style={{ width: 'min(80vw, 900px)' }}>
+        <label>完整输入正文{body(22)}</label>
+        <button type="button" onClick={() => expanded.current?.close()}>
+          完成
+        </button>
+      </dialog>
+    </>
+  );
+}
 
 export function PortFields({
   list,
@@ -101,9 +134,11 @@ export function PortFields({
       })}
       <button
         type="button"
-        onClick={() =>
-          change([...list, { id: 'p-' + crypto.randomUUID(), label: '正文 ' + (list.length + 1) }])
-        }
+        onClick={() => {
+          let i = list.length + 1;
+          while (list.some((p) => p.label.trim() === '正文 ' + i)) i++;
+          change([...list, { id: 'p-' + crypto.randomUUID(), label: '正文 ' + i }]);
+        }}
       >
         添加端口
       </button>

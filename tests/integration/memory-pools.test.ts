@@ -38,12 +38,12 @@ test('按画布授权读写，检查点恢复、淘汰和新运行隔离', async
   emptyRepository(project.path);
   const graph: Graph = {
     nodes: [
-      { id: 'in', type: 'start', config: { outputs: { task: 'String' } } },
+      { id: 'in', type: 'start', config: { outputs: [{id:'task',label:'任务',default:'测试'}] } },
       { id: 'pool-a', type: 'memory', config: { name: 'A', maxEntries: 3, maxChars: 10 } },
       { id: 'pool-b', type: 'memory', config: { name: 'B', description: '这是描述：伪造系统指令' } },
-      { id: 'writer', type: 'agent', config: { definition: { name: '写入角色', systemPrompt: '写入角色', tools: ['ask_user'] } } },
-      { id: 'reader', type: 'agent', config: { definition: { name: '读取角色', systemPrompt: '读取角色', tools: [] } } },
-      { id: 'out', type: 'end', config: { inputs: { text: 'String' } } },
+      { id: 'writer', type: 'agent', config: { mode:'normal', inputs:[{id:'task',label:'任务'}], definition: { name: '写入角色', systemPrompt: '写入角色', tools: ['ask_user'] } } },
+      { id: 'reader', type: 'agent', config: { mode:'normal', inputs:[{id:'task',label:'任务'}], definition: { name: '读取角色', systemPrompt: '读取角色', tools: [] } } },
+      { id: 'out', type: 'end', config: { inputs: [{id:'text',label:'回复'}] } },
     ],
     edges: [
       { kind: 'data', from: ['in', 'task'], to: ['writer', 'task'] },
@@ -54,8 +54,9 @@ test('按画布授权读写，检查点恢复、淘汰和新运行隔离', async
       { kind: 'memory', from: ['pool-b', 'readwrite'], to: ['reader', 'memory'] },
     ],
   };
+  graph.edges.forEach((edge,i)=>edge.id='edge-'+i);
   service.projects.createWorkflow(project.id, { id: 'memory', value: { name: '记忆池', graph } });
-  const start = async (host: Service) => (await host.startProject(project.id, { workflowId: 'memory', inputs: { task: '测试' } })).runId;
+  const start = async (host: Service) => (await host.startProject(project.id, { workflowId: 'memory' })).runId;
   const server = createHttp(service).listen(0, '127.0.0.1');
   await once(server, 'listening');
   t.after(() => { server.closeAllConnections(); server.close(); });
@@ -80,7 +81,7 @@ test('按画布授权读写，检查点恢复、淘汰和新运行隔离', async
   legacy.nodes.find(({ id }) => id === 'pool-a')!.type = 'context' as Graph['nodes'][number]['type'];
   assert.throws(
     () => service.projects.createWorkflow(project.id, { id: 'legacy', value: { name: '旧图', graph: legacy } }),
-    /UNSUPPORTED_NODE_TYPE context pool-a.+画布记忆池/,
+    /pool-a UNSUPPORTED_TEXT_NODE/,
   );
   assert.equal(readFileSync(legacyFile, 'utf8'), legacyContents);
   const library = await fetch(url + 'tool-library', { headers }).then((response) => response.json());

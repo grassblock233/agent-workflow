@@ -140,3 +140,5 @@ Agent 节点库提供新建、复制、编辑、发布全局、查看引用和�
 在仓库根目录运行 `npm run build`、`npm test` 和 `npm run test:e2e`。客户端单元测试覆盖运行绑定与模式、节点状态、模块双击与帧导航、问题队列与草稿、侧卡/底部面板/快照渲染、图操作与端口、角色与模块解析、桌面外壳、租约与设置；浏览器前置条件和场景见[端到端测试](../../tests/e2e/README.md)。测试分层与验收场景见[测试策略](../../docs/development/testing.md)和[工作台验收场景](../../docs/development/acceptance.md)。
 
 [工作流全览](../../docs/guides/canvas.md#5-工作流全览)独立布局根草稿或公开运行帧。全览和侧卡共用[团队详情](src/run/TeamView.tsx)。
+
+输入正文支持放大编辑。记忆池、注释和交互节点的连线规则见[文本图边界](../../docs/backend/modules.md#4-文本图边界)。

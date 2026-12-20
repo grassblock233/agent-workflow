@@ -2,7 +2,7 @@ import type { Catalog, Edge, Node, Values } from '@weave/contracts';
 import type { NodeCatalog } from '../api/index';
 import { isResourcePortType, resolveAgentDefinition } from '../library/agentLogic';
 import { JsonField } from '../primitives/JsonField';
-import { SupervisorFields, DiscussionFields, DecisionFields, PortFields, ToolFields } from './TextFields';
+import { InputBody, SupervisorFields, DiscussionFields, DecisionFields, PortFields, ToolFields } from './TextFields';
 import { from, ports, to } from './graph';
 import {
   resolveCallTarget,
@@ -400,10 +400,7 @@ export function Properties({
         </>
       )}
       {n.type === 'input' && typeof c.value === 'string' && (
-        <label>
-          输入正文
-          <textarea rows={8} value={c.value} onChange={(e) => patch({ value: e.target.value })} />
-        </label>
+        <InputBody value={c.value} description={String(c.description??'')} patch={patch} />
       )}
       {((n.type === 'input' && typeof c.value !== 'string') || n.type === 'file' || n.type === 'directory') && (
         <>

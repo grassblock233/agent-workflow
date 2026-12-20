@@ -256,7 +256,7 @@ export function PortCard({ data }: NodeProps) {
           </button>
         </NodeToolbar>
       )}
-      {kind !== 'start' && kind !== 'memory' && (
+      {kind !== 'start' && kind !== 'memory' && kind !== 'note' && (
         <Handle
           type="target"
           position={Position.Top}
@@ -306,7 +306,7 @@ export function PortCard({ data }: NodeProps) {
           ))}
         </>
       )}
-      {kind !== 'end' && kind !== 'memory' && (
+      {kind !== 'end' && kind !== 'memory' && kind !== 'note' && (
         <Handle
           type="source"
           position={Position.Bottom}
