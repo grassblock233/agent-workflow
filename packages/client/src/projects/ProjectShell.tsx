@@ -19,7 +19,7 @@ import ModelLibrary from '../library/ModelLibrary';
 import ModuleLibrary from '../library/ModuleLibrary';
 import ModuleEditor, { type ModuleEditorHandle, type ModuleSelection } from '../library/ModuleEditor';
 import SideCard, { cardTabs, type CardTab } from './SideCard';
-import Overview from '../workflow/Overview';
+import Overview from '../workflow/WorkflowOverview';
 import RunCanvasView from './RunCanvasView';
 import PendingInteraction from '../approval/PendingInteraction';
 import { ShellApproval } from '../approval/ShellApproval';
