@@ -7,3 +7,4 @@ export { executeTeam } from './team/execute';
 export type { ExecutionBoard } from './team/plan';
 export { reviewDefinition, stage as executionStage, verifyDecision } from './team/stages';
 export { endBoard } from './team/leases';
+export { userMessage } from './team/board';

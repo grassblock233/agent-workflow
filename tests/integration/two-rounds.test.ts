@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { existsSync, writeFileSync, readFileSync, mkdirSync, appendFileSync } from 'node:fs';
 import { join } from 'node:path';
-import type { Request } from '@weave/llm-api';
+import type { Reply, Request } from '@weave/llm-api';
 import { environment, clarify, reply, selection, secondSelection, closeTopic } from '../fixtures/business';
 import { call, answer } from '../fixtures/model';
 
@@ -106,6 +106,44 @@ function verify(pass: boolean) {
     answer(JSON.stringify({ result: pass })),
   ];
 }
+function prompt(r: Request) {
+  const block = r.messages.at(-1)?.content[0];
+  assert.ok(block?.type === 'text', '期望文本提示');
+  return block.text;
+}
+/** 读取团队激活后的首次协调提示与末尾任务板 JSON。 */
+function consulted(r: Request, reason: RegExp) {
+  const text = prompt(r);
+  assert.match(text, reason);
+  const json = JSON.parse(text.split('\n').at(-1)!);
+  const id = (name: string) => {
+    const found = json.members.find((member: { name: string }) => member.name === name);
+    assert.ok(found, '缺少成员 ' + name);
+    return found.id as string;
+  };
+  return { text, json, id };
+}
+/** 团队激活：supervisor 唤醒可立即认领的候选成员。 */
+function wake(...names: string[]) {
+  return (r: Request): Reply => {
+    const { id } = consulted(r, /团队已激活/);
+    return answer(
+      '',
+      ...names.map((name) =>
+        call('send_message', { to: id(name), body: name + ' 任务就绪，请认领' }, 'notify-' + name),
+      ),
+    );
+  };
+}
+function claim(member: string, task: string, revision = 1) {
+  return (r: Request): Reply => {
+    const history = JSON.stringify(r.messages);
+    assert.match(history, /这是协调调用/);
+    assert.ok(history.includes(member + ' 任务就绪'), '成员未收到通知: ' + member);
+    return answer('', call('claim_task', { task, revision }, 'claim-' + task));
+  };
+}
+const accepted = (member: string) => answer(member + ' 已认领');
 for (const dirty of [false, true])
   test('G01–G06 两轮删除功能，工作树交接、实际测试、审批重启与显式写文件 ' + dirty, async (t) => {
     let release!: () => void,
@@ -114,39 +152,66 @@ for (const dirty of [false, true])
     const timer = setTimeout(release, 12000);
     t.after(() => clearTimeout(timer));
     const steps = new Map<string, number>();
-    const worker = async (r: Request) => {
+    let aWorkStarted = false;
+    // 协调与工作调用按成员/阶段识别；多成员并发时请求可交错到达。
+    const team = async (r: Request): Promise<Reply> => {
       const history = JSON.stringify(r.messages);
-      const id = ['A', 'B', 'C'].find((name) => history.includes('实现' + name))!;
+      const last = r.messages.at(-1)?.content[0];
+      if (history.lastIndexOf('这是协调调用') > history.lastIndexOf('按已认领任务执行')) {
+        if (history.includes('C 请认领任务 C')) {
+          assert.match(history, /接口说明/);
+          return last?.type === 'tool-result'
+            ? answer('C 已认领')
+            : answer('', call('claim_task', { task: 'C', revision: 1 }, 'claim-C'));
+        }
+        const name = (['A', 'B'] as const).find((item) => history.includes(item + ' 任务就绪'))!;
+        assert.ok(name, history);
+        return last?.type === 'tool-result'
+          ? answer(name + ' 已认领')
+          : answer('', call('claim_task', { task: name, revision: 1 }, 'claim-' + name));
+      }
+      const id = (['A', 'B', 'C'] as const).find((name) => history.includes('实现' + name))!;
       assert.ok(id);
       const step = steps.get(id) ?? 0;
       steps.set(id, step + 1);
-      if (id === 'A' && !step) {
-        await gate;
-        return submit(id);
+      if (id === 'A') {
+        if (!step) {
+          aWorkStarted = true;
+          await gate;
+          return submit('A');
+        }
+        assert.match(history, /请保留列表/);
+        return answer('完成A');
       }
-      if (id === 'B' && !step) return answer('', call('list_agents'));
-      if (id === 'B' && step === 1) {
-        const members = result(r).members;
-        const to = (name: string) => members.find((m: { name: string }) => m.name === name).id;
-        return answer(
-          '',
-          call('send_message', { to: to('A'), body: '删除接口失败时返回错误文本，请保留列表' }, 'notify-a'),
-          call('send_message', { to: to('C'), body: '接口说明', wake: false }, 'notify-c'),
-        );
+      if (id === 'B') {
+        if (!step) return answer('', call('list_agents'));
+        if (step === 1) {
+          const members = result(r).members;
+          const to = (name: string) => members.find((m: { name: string }) => m.name === name).id;
+          return answer(
+            '',
+            call('send_message', { to: to('A'), body: '删除接口失败时返回错误文本，请保留列表' }, 'notify-a'),
+            call('send_message', { to: to('C'), body: '接口说明', wake: false }, 'notify-c'),
+            call('send_message', { to: to('C'), body: 'C 请认领任务 C' }, 'notify-c-wake'),
+          );
+        }
+        if (step === 2) return submit('B');
+        if (step === 3) return answer('完成B');
       }
-      if (id === 'B' && step === 2) return submit(id);
-      if (id === 'C' && !step) {
-        assert.match(history, /接口说明/);
-        assert.equal(steps.get('A'), 1);
-        release();
-        return answer('', call('read_file', { path: 'api.cjs' }));
+      if (id === 'C') {
+        if (!step) {
+          assert.match(history, /接口说明/);
+          assert.ok(aWorkStarted, 'C 接管提交时 A 应仍在执行');
+          release();
+          return answer('', call('read_file', { path: 'api.cjs' }));
+        }
+        if (step === 1) {
+          assert.match(history, /function remove/);
+          return submit('C');
+        }
+        if (step === 2) return answer('完成C');
       }
-      if (id === 'C' && step === 1) {
-        assert.match(history, /function remove/);
-        return submit(id);
-      }
-      if (id === 'A') assert.match(history, /请保留列表/);
-      return answer('完成' + id);
+      throw Error('未知成员步骤 ' + id + ':' + step);
     };
     const env = environment(t, [
       answer('', clarify(false, ['顺序'])),
@@ -173,7 +238,9 @@ for (const dirty of [false, true])
       },
       plan(['A', 'B', 'C']),
       answer('初版'),
-      ...Array(9).fill(worker),
+      wake('A', 'B'),
+      answer('已通知'),
+      ...Array(15).fill(team),
       ...verify(false),
       (r: Request) => {
         const block = r.messages.at(-1)!.content[0];
@@ -183,6 +250,10 @@ for (const dirty of [false, true])
         return plan(['D2'], h1);
       },
       answer('修订'),
+      wake('D2'),
+      answer('已通知'),
+      claim('D2', 'D2'),
+      accepted('D2'),
       submit('D2'),
       answer('修复完成'),
       ...verify(true),
@@ -275,13 +346,15 @@ for (const dirty of [false, true])
       b.teams.map((team) => team.members.length),
       [3, 1],
     );
-    const team = b.teams[0];
-    assert.equal(team.messages.length, 5);
-    const memberMessages = team.messages.filter((m) => m.to !== board.instance);
-    assert.equal(memberMessages.length, 2);
+    const boardTeam = b.teams[0];
+    // 2 条编排器认领通知 + 3 条成员显式消息；任务完成不再自动向编排器回报。
+    assert.equal(boardTeam.messages.length, 5);
+    assert.equal(boardTeam.messages.filter((m) => m.to === board.instance).length, 0);
+    const memberMessages = boardTeam.messages.filter((m) => m.from !== board.instance);
+    assert.equal(memberMessages.length, 3);
     assert.ok(memberMessages.every((m) => m.delivered));
-    assert.equal(new Set(team.messages.map((m) => m.id)).size, 5);
-    const [a, api, c] = team.tasks.map((t) => t.sha!);
+    assert.equal(new Set(boardTeam.messages.map((m) => m.id)).size, 5);
+    const [a, api, c] = boardTeam.tasks.map((t) => t.sha!);
     assert.equal(git('rev-parse', c + '^'), api);
     assert.equal(git('rev-parse', a + '^'), h0);
     for (const sha of [a, c]) git('merge-base', '--is-ancestor', sha, h1);
@@ -339,7 +412,7 @@ for (const dirty of [false, true])
       assert.equal(keyEvents.filter((e) => e.type === type).length, 2);
     assert.equal(frame.feedbackCounts?.decision, 1);
     assert.equal(analysis.output?.design, design);
-    assert.equal(requests.length, 39);
+    assert.equal(requests.length, 51);
     t.diagnostic(
       JSON.stringify({
         runId,

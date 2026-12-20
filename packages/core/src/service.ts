@@ -1,10 +1,12 @@
 import type { AgentDefinition } from '@weave/agent-node';
 import { Repositories, type ReviewedRun } from '@weave/delivery';
 import { Database, Conflict, type Command, type Versioned } from '@weave/dao';
+import { randomUUID } from 'node:crypto';
 import { realpathSync, statSync } from 'node:fs';
 import { TerminalManager, type TerminalManagerOptions } from '@weave/terminal';
 import {
   createWorkflow,
+  frames,
   kinds,
   operators,
   terminal,
@@ -14,7 +16,7 @@ import {
   type Slot,
   type Values,
 } from '@weave/workflow';
-import { choose, type Answer } from '@weave/tool';
+import { choose, invalidate, type Answer, type Interaction } from '@weave/tool';
 import { WriteCoordinator } from '@weave/tool-file';
 import { redactor } from '@weave/log';
 import { Library, collections, defaultGrants, type Collection } from './catalog';
@@ -63,6 +65,7 @@ import {
 import { persistCheckpoint } from './runs/persistence';
 import { recoverRuns } from './runs/recovery';
 import { common, git as runGit } from '@weave/workflow-modules/task-execution';
+import { userMessage } from '@weave/workflow-modules';
 import { isDeepStrictEqual } from 'node:util';
 import {
   prepareStartJob,
@@ -1672,8 +1675,11 @@ export class Service {
       const shellPolicy = job.shellPolicy;
       const interactions = structuredClone(job.interactions);
       const operations = { ...job.operations };
+      const boards = job.boards ? structuredClone(job.boards) : undefined;
       this.db.afterRollback(() => {
         Object.assign(job, fields, { interactions, operations, shellPolicy });
+        if (boards) job.boards = boards;
+        else delete job.boards;
         Object.assign(run, runFields);
         for (const [s, prev] of states) Object.assign(s, prev);
       });
@@ -1839,6 +1845,78 @@ export class Service {
       change: (runId, fn) => this.change(runId, fn),
       persist: (job, event) => this.persist(job, event),
     });
+  }
+  /** 用户向当前运行团队发送消息。只代表收件箱接受；领取仍由成员调用完成。 */
+  message(
+    id: string,
+    expected: number,
+    input: {
+      teamId?: unknown;
+      to?: unknown;
+      body?: unknown;
+      wake?: unknown;
+      task?: unknown;
+      replyTo?: unknown;
+    },
+    key?: string,
+  ) {
+    return this.change(id, ({ job, engine }) => {
+      if (job.version !== expected) throw new Conflict('VERSION_CONFLICT', job.version);
+      if (terminal(job.run.status) || job.run.status === 'cancelling') throw Error('RUN_TERMINAL');
+      const teamId = typeof input.teamId === 'string' ? input.teamId : '';
+      const to = typeof input.to === 'string' ? input.to : '';
+      const body = typeof input.body === 'string' ? input.body : '';
+      if (!teamId || !to || !body.trim()) throw Error('INVALID_MESSAGE');
+      const board = (job.boards ?? []).find((b) => b.teams.some((t) => t.id === teamId));
+      if (!board) throw Error('TEAM_INACTIVE');
+      const wake = input.wake !== false;
+      const message = userMessage(
+        board,
+        teamId,
+        to,
+        body,
+        key || randomUUID(),
+        wake,
+        typeof input.replyTo === 'string' ? input.replyTo : undefined,
+        typeof input.task === 'string' ? input.task : undefined,
+      );
+      const woke = this.wakeTeamForMessage(job, engine, board.frame, board.owner, wake);
+      this.persist(job, 'team.message');
+      this.db.afterCommit(() => this.schedule(id));
+      return this.filter.clean({
+        id: message.id,
+        sequence: message.sequence,
+        from: message.from,
+        to: message.to,
+        body: message.body,
+        wake: message.wake,
+        accepted: true,
+        woke,
+        ...(message.kind ? { kind: message.kind } : {}),
+        ...(message.replyTo ? { replyTo: message.replyTo } : {}),
+      });
+    });
+  }
+  /** 团队节点因“等待消息/额度不足”暂停时，用户消息可解除该暂停等待，交给调度器重新判断。 */
+  private wakeTeamForMessage(
+    job: Job,
+    engine: Session['engine'],
+    frameId: string,
+    owner: string,
+    wake: boolean,
+  ) {
+    if (!wake) return false;
+    const frame = [...frames(job.run.root)].find((f) => f.id === frameId);
+    const slot = frame?.slots[owner];
+    if (!slot || slot.status !== 'waiting') return false;
+    for (const id of slot.waits ?? []) {
+      const item = job.interactions[id] as Interaction | undefined;
+      if (item?.status === 'Pending' && item.kind === 'team_stalled') {
+        invalidate(item, true);
+        return engine.wake(job.run, id);
+      }
+    }
+    return false;
   }
   answer(id: string, expected: number, answer: Answer, draft = false, decision?: ShellDecision) {
     return answerCommand(id, expected, answer, draft, decision, {

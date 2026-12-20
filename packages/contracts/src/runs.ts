@@ -111,6 +111,7 @@ export type TeamTaskView = {
   title: string;
   description: string;
   depends: string[];
+  /** 计划推荐的负责人名称；实际负责人见 owner。 */
   member: string;
   tree: string;
   target: string;
@@ -119,6 +120,31 @@ export type TeamTaskView = {
   progress?: string;
   assignment?: string;
   sha?: string;
+  /** 运行时任务的来源，补充任务不进入已批准计划摘要。 */
+  source?: string;
+  creator?: string;
+  basis?: string;
+  /** 角色资格限制。 */
+  role?: string;
+  /** 明确限定的执行者名称及解析后的成员 ID。 */
+  assignee?: string;
+  assigneeId?: string;
+  /** 计划推荐负责人解析后的成员 ID。 */
+  recommendedId?: string;
+  /** 实际负责人成员 ID；缺省表示待认领。 */
+  owner?: string;
+  /** 等待资源或消息的原因。 */
+  wait?: string;
+  /** 阻塞原因。 */
+  blocker?: string;
+};
+export type TeamNoticeView = {
+  id: string;
+  kind: string;
+  task?: string;
+  revision: number;
+  candidates?: string[];
+  at: number;
 };
 export type TeamBoardView = {
   frame: string;
@@ -131,6 +157,8 @@ export type TeamBoardView = {
     reason: string;
     reuse?: string;
     digest: string;
+    /** 本版本计划调用的实例调用 ID，用于回看编排器过程。 */
+    invocation?: string;
     members: { name: string; template: string; model?: string }[];
     tasks: TeamTaskView[];
     decision?: { kind: string; opinion: string };
@@ -141,15 +169,23 @@ export type TeamBoardView = {
     version: number;
     status: string;
     wakes: number;
-    members: { id: string; instance: string; name: string; status: string; template: string; model?: string }[];
+    coordinated?: boolean;
+    /** 本代团队编排器协调调用的实例调用 ID。 */
+    invocations?: string[];
+    notices?: TeamNoticeView[];
+    claims?: { task: string; member: string; invocation?: string; at: number }[];
+    members: {
+      id: string; instance: string; name: string; status: string; template: string; model?: string;
+      source?: string; creator?: string;
+    }[];
     tasks: TeamTaskView[];
     assignments: {
       id: string; member: string; task?: string; invocation?: string; started: number; ended?: number;
-      text?: string; blocked?: string; sha?: string; unchanged?: boolean;
+      text?: string; blocked?: string; released?: string; sha?: string; unchanged?: boolean;
     }[];
     messages: {
       id: string; from: string; to: string; sequence: number; body: string;
-      wake: boolean; task?: string; delivered?: string;
+      wake: boolean; task?: string; delivered?: string; kind?: string; replyTo?: string;
     }[];
   }[];
   trees: {

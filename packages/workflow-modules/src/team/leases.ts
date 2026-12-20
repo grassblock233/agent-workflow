@@ -14,7 +14,7 @@ import {
 } from '../task-execution/git';
 import { waiting } from '../shared';
 import type { ExecutionBoard, Lease, TeamRuntime } from './plan';
-import type { Assignment, Team } from './board';
+import { settle, type Assignment, type Team } from './board';
 
 export async function baseline(
   rt: TeamRuntime,
@@ -60,11 +60,13 @@ export async function baseline(
 export async function acquire(rt: TeamRuntime, ctx: Execution, b: ExecutionBoard, team: Team, a: Assignment) {
   const task = team.tasks.find((t) => t.assignment === a.id)!;
   const plan = b.plans.at(-1)!;
-  let lease = b.leases.find((l) => l.id === task.tree && l.tree.version === team.version);
+  let lease = b.leases.find(
+    (l) => l.id === task.tree && (l.team === team.id || (!l.team && l.tree.version === team.version)),
+  );
   const mutate = journal(rt, ctx);
   if (!lease) {
     const tree = treeFor(b.base!, ctx.run.id, plan.id, team.version, task.tree, rt.worktrees);
-    lease = { tree, id: task.tree, generation: 0 };
+    lease = { tree, id: task.tree, team: team.id, generation: 0 };
     b.leases.push(lease);
   }
   const t = lease.tree;
@@ -116,6 +118,55 @@ export async function finish(rt: TeamRuntime, ctx: Execution, lease: Lease, a: A
   t.head = key.head;
   delete lease.writer;
   return { sha: t.head, unchanged: proof.noChange === true };
+}
+
+/**
+ * 停止旧工作调用并核对现场，再撤销写入权。现场有未提交文件或未知操作时保留隔离并禁止交接。
+ * 调用方只能在确认成功后再变更任务归属。
+ */
+export async function quiesceAssignment(
+  rt: TeamRuntime,
+  ctx: Execution,
+  b: ExecutionBoard,
+  t: Team,
+  a: Assignment,
+  reason: string,
+): Promise<{ ok: boolean; code?: string; task?: string }> {
+  const m = t.members.find((member) => member.id === a.member);
+  if (m) await rt.stopCall(m.instance, b.slot).catch(() => undefined);
+  const lease = b.leases.find((l) => l.writer === a.id);
+  let clean = true;
+  if (lease) {
+    clean =
+      rt.canClean(lease.tree.path) &&
+      (await changes(lease.tree.path)).length === 0 &&
+      (await git(lease.tree.path, 'status', '--porcelain=v1', '--untracked-files=all')
+        .then((text) => !text.trim())
+        .catch(() => false));
+    delete lease.writer;
+    if (!clean) lease.reason = '改派或释放前现场待核对';
+  }
+  if (!clean) {
+    settle(t, a, '现场待核对', { blocked: '现场待核对' });
+    return { ok: false, code: 'EFFECT_UNKNOWN', ...(a.task ? { task: a.task } : {}) };
+  }
+  settle(t, a, reason, { released: reason });
+  return { ok: true };
+}
+
+export async function quiesceTeam(
+  rt: TeamRuntime,
+  ctx: Execution,
+  b: ExecutionBoard,
+  t: Team,
+  reason: string,
+): Promise<{ ok: boolean; code?: string; task?: string }> {
+  for (const a of t.assignments) {
+    if (a.ended !== undefined) continue;
+    const result = await quiesceAssignment(rt, ctx, b, t, a, reason);
+    if (!result.ok) return result;
+  }
+  return { ok: true };
 }
 
 // Closing membership revokes future calls. It does not prove that an in-flight write succeeded.
