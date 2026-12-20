@@ -9,18 +9,14 @@ export function TextEdgeEditor({
   graph,
   types,
   edge,
-  index,
   onClose,
   save,
-  remove,
 }: {
   graph: Graph;
   types: NodeCatalog;
   edge: Edge;
-  index: number;
   onClose: () => void;
   save: (edge: Edge) => void;
-  remove?: () => void;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const { requestClose, onCancel, close } = useModalDialog({ dialog, onClose });
@@ -86,9 +82,9 @@ export function TextEdgeEditor({
                   };
             const candidate = {
               ...value,
-              id: graph.edges[index]?.id ?? crypto.randomUUID(),
+              id: crypto.randomUUID(),
             } as Graph['edges'][number];
-            checkReplacement(graph, index, candidate, types);
+            checkReplacement(graph, -1, candidate, types);
             save(candidate);
             close();
           } catch (e) {
@@ -97,7 +93,7 @@ export function TextEdgeEditor({
         }}
       >
         <header className="proj-dialog-head">
-          <h2 id="text-link-title">{index < 0 ? '添加连线' : '编辑连线'}</h2>
+          <h2 id="text-link-title">添加连线</h2>
         </header>
         <div className="proj-dialog-body stack">
           {error && <p role="alert">{error}</p>}
@@ -195,11 +191,6 @@ export function TextEdgeEditor({
           )}
         </div>
         <footer className="proj-dialog-foot">
-          {remove && (
-            <button type="button" onClick={() => close(remove)}>
-              断开
-            </button>
-          )}
           <button type="button" onClick={requestClose}>
             取消
           </button>

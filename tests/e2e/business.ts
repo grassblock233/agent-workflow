@@ -410,8 +410,8 @@ try {
   await finish.waitFor({ state: 'detached' });
   for (let i = 0; i < 2; i++) {
     await lead.click();
-    await p.locator('.node-toolbar [title="添加总结调用"]').click();
     await cardTab('属性').click();
+    await button('添加总结调用').click();
     assert.equal(await p.getByLabel('原编排器', { exact: true }).inputValue(), 'lead');
   }
   await button('撤销').click();

@@ -291,6 +291,9 @@ function PropertiesTab({
               复制节点
             </button>
               <><button type="button" disabled={state.busy} onClick={actions.addLink}>添加连线</button>
+              {state.selection.length === 1 && state.node.config.mode === 'supervisor' && (
+                <button type="button" disabled={state.busy} onClick={actions.addSummary}>添加总结调用</button>
+              )}
               <button type="button" disabled={state.busy} onClick={actions.wrapSelected}>封装为组合模块</button></>
             {state.selection.length === 1 && state.node.config.kind === 'composite' && (
               <button type="button" disabled={state.busy} onClick={actions.saveInstance}>另存到模块库</button>

@@ -17,7 +17,6 @@ import {
   from,
   to,
   binaryNode,
-  validateTextLinks,
   checkEdge,
   reconnectEdge,
   layerLayout,
@@ -27,7 +26,6 @@ import {
   pasteNodes,
   removeNodes,
   place,
-  ports,
   subgraph,
   titleFor,
   nextMemoryName,
@@ -72,6 +70,7 @@ export type EditorActions = {
   removeSelected: () => void;
   duplicateSelected: () => void;
   addLink: () => void;
+  addSummary: () => void;
   wrapSelected: () => void;
   saveInstance: () => void;
   deletePort: (id: string, target?: string) => void;
@@ -163,7 +162,6 @@ export default function Editor({
   const insertion = useRef<{ x: number; y: number }>(undefined);
   const [edge, setEdge] = useState<number>();
   const [pendingLink,setPendingLink] = useState<Edge>();
-  const [edgeEdit, setEdgeEdit] = useState<{ index: number; mode: 'edit' | 'reconnect' }>();
   const [validation, setValidation] = useState<string>(),
     [conflict, setConflict] = useState(''),
     [query, filter] = useState(''),
@@ -258,6 +256,7 @@ export default function Editor({
       paste();
     },
     addLink: () => !blocked() && setPendingLink({kind:'data',from:[selected ?? '', ''],to:['','']}),
+    addSummary: () => { if (!blocked() && node?.config.mode === 'supervisor') addSummary(node.id); },
     wrapSelected,
     deletePort,
     saveInstance: () => {
@@ -291,6 +290,7 @@ export default function Editor({
       removeSelected: () => actionsRef.current!.removeSelected(),
       duplicateSelected: () => actionsRef.current!.duplicateSelected(),
       addLink: () => actionsRef.current!.addLink(),
+      addSummary: () => actionsRef.current!.addSummary(),
       wrapSelected: () => actionsRef.current!.wrapSelected(),
       saveInstance: () => actionsRef.current!.saveInstance(),
       deletePort: (id, target) => actionsRef.current!.deletePort(id, target),
@@ -485,54 +485,6 @@ export default function Editor({
     set(next);
     choose(summary.id);
   }
-  function insertNodeOnEdge(index: number) {
-    const current = g.edges[index];
-    if (!current) return;
-    if (current.kind === 'feedback' || current.kind === 'memory') {
-      problem('此连线不支持插入节点，请先断开后重新连接。');
-      return;
-    }
-    const next = draftForAddition(draft, path, types);
-    const graph = nested(next);
-    const targetEdge = current;
-    const a = from(targetEdge),
-      b = to(targetEdge);
-    const first = graph.nodes.find((n) => n.id === a);
-    const type = targetEdge.kind === 'data' ? ports(first!, types).outputs[targetEdge.from[1]] : undefined;
-    const nodeId = 'wait-' + crypto.randomUUID().slice(0, 8);
-    graph.nodes.push({
-      id: nodeId,
-      type: 'wait',
-      label: '中转',
-      config: {inputs:[{id:'value',label:'正文',required:!!type}]},
-    });
-    const sourcePos = next.layout[layoutKey(a)];
-    const targetPos = next.layout[layoutKey(b)];
-    next.layout[layoutKey(nodeId)] = {
-      x: (sourcePos.x + targetPos.x) / 2,
-      y: (sourcePos.y + targetPos.y) / 2 + 40,
-    };
-    if (targetEdge.kind === 'data') {
-      graph.edges.splice(
-        index,
-        1,
-        { ...targetEdge, to: [nodeId, 'value'] },
-        { kind: 'data', from: [nodeId, 'value'], to: targetEdge.to },
-      );
-    } else {
-      graph.edges.splice(
-        index,
-        1,
-        { ...targetEdge, to: nodeId },
-        { kind: 'control', from: nodeId, to: targetEdge.to },
-      );
-    }
-    for (const e of graph.edges) e.id ??= crypto.randomUUID();
-    try { validateTextLinks(graph, types); } catch (error) { problem((error as Error).message); return; }
-    set(next);
-    setEdge(undefined);
-    choose(nodeId);
-  }
   function applyEdge(index: number, value: Edge) {
     if (JSON.stringify(g.edges[index]) === JSON.stringify(value)) return;
     update((v) => {
@@ -542,34 +494,11 @@ export default function Editor({
   }
   function removeEdgeAt(index: number) {
     update((v) => v.edges.splice(index, 1));
-    setEdgeEdit(undefined);
     setEdge(undefined);
   }
-  function edgeAction(action: 'edit' | 'reconnect' | 'insert' | 'remove', index: number) {
-    if (action === 'insert') {
-      insertNodeOnEdge(index);
-      return;
-    }
-    if (action === 'remove') {
-      removeEdgeAt(index);
-      return;
-    }
-    if (g.edges[index]?.kind === 'memory') {
-      problem('可以拖动记忆连线的端点调整连接或访问权。');
-      return;
-    }
-    choose();
-    setEdge(index);
-    setEdgeEdit({ index, mode: action });
-  }
-  function nodeAction(
-    action: 'edit' | 'duplicate' | 'remove' | 'summary',
-    id: string,
-  ) {
-    if (action === 'edit') choose(id);
-    else if (action === 'duplicate') duplicateNodeById(id);
-    else if (action === 'remove') removeNodeById(id);
-    else addSummary(id);
+  function nodeAction(action: 'duplicate' | 'remove', id: string) {
+    if (action === 'duplicate') duplicateNodeById(id);
+    else removeNodeById(id);
   }
   useEffect(() => {
     function shortcut(event: KeyboardEvent) {
@@ -923,7 +852,7 @@ export default function Editor({
           }
         }}
         onNodeAction={nodeAction}
-        onEdgeAction={edgeAction}
+        onDisconnect={removeEdgeAt}
         candidate={type=>{
           if(['start','call','memory','note'].includes(type.type))return;
           if((!['end','agent','condition','merge','wait','template','concat','tool','question','confirm'].includes(type.type)
@@ -1006,6 +935,9 @@ export default function Editor({
                 >
                   复制节点
                 </button>
+                {selection.length === 1 && node.config.mode === 'supervisor' && (
+                  <button disabled={blocked()} onClick={() => addSummary(node.id)}>添加总结调用</button>
+                )}
                 <button disabled={blocked()} onClick={wrapSelected}>封装为组合模块</button>
                 <button className="danger" onClick={remove}>
                   删除节点
@@ -1030,11 +962,11 @@ export default function Editor({
         </>
         )}
       </Canvas>
-      {!locked && (pendingLink || edgeEdit) && <TextEdgeEditor graph={g} types={types}
-        index={edgeEdit?.index ?? -1} edge={pendingLink ?? g.edges[edgeEdit!.index]}
-        onClose={()=>{setPendingLink(undefined);setEdgeEdit(undefined)}}
-        remove={edgeEdit ? ()=>removeEdgeAt(edgeEdit.index) : undefined}
-        save={value=>edgeEdit ? applyEdge(edgeEdit.index,value) : update(v=>v.edges.push(value))} />}
+      {!locked && pendingLink && (
+        <TextEdgeEditor graph={g} types={types} edge={pendingLink}
+          onClose={() => setPendingLink(undefined)}
+          save={value => update(v => v.edges.push(value))} />
+      )}
     </>
   );
 }

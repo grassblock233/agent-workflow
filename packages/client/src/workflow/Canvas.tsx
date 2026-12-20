@@ -6,7 +6,7 @@ import {
   Background,
   BaseEdge,
   EdgeLabelRenderer,
-  EdgeToolbar,
+  Panel,
   type EdgeProps,
   type FinalConnectionState,
   Controls,
@@ -40,13 +40,7 @@ import { useCanvasMemory, type CanvasMemory } from './viewport';
 import type { NodeOverlay } from './nodeStatus';
 export type { CanvasMemory } from './viewport';
 const nodeTypes = { card: PortCard, overview: OverviewNode };
-type EdgeInfo = {
-  index: number;
-  label?: string;
-  selected?: boolean;
-  onAction?: (action: 'edit' | 'reconnect' | 'insert' | 'remove', index: number) => void;
-};
-function ToolbarEdge({
+function LabeledEdge({
   id,
   data,
   sourceX,
@@ -66,78 +60,77 @@ function ToolbarEdge({
     sourcePosition,
     targetPosition,
   });
-  const transform = useStore((s) => s.transform);
-  const width = useStore((s) => s.width);
-  const height = useStore((s) => s.height);
-  const screenX = centerX * transform[2] + transform[0];
-  const screenY = centerY * transform[2] + transform[1];
-  const alignX = screenX < 130 ? 'left' : screenX > width - 130 ? 'right' : 'center';
-  const alignY = screenY < 52 ? 'top' : screenY > height - 52 ? 'bottom' : 'center';
-  const info = data as EdgeInfo | undefined;
-  if (!info) return <BaseEdge id={id} path={path} style={style} markerEnd={markerEnd} />;
+  const label = data?.label as string | undefined;
   return (
     <>
       <BaseEdge id={id} path={path} style={style} markerEnd={markerEnd} />
-      {info.label && (
+      {label && (
         <EdgeLabelRenderer>
           <div
             className="flow-edge-label"
             style={{ transform: `translate(-50%, -50%) translate(${centerX}px, ${centerY}px)` }}
           >
-            {info.label}
+            {label}
           </div>
         </EdgeLabelRenderer>
       )}
-      <EdgeToolbar
-        edgeId={id}
-        x={centerX}
-        y={centerY}
-        isVisible={!!info.selected}
-        alignX={alignX}
-        alignY={alignY}
-      >
-        <button
-          type="button"
-          onClick={(event) => {
-            event.stopPropagation();
-            info.onAction?.('edit', info.index);
-          }}
-        >
-          编辑
-        </button>
-        <button
-          type="button"
-          onClick={(event) => {
-            event.stopPropagation();
-            info.onAction?.('reconnect', info.index);
-          }}
-        >
-          改接
-        </button>
-        <button
-          type="button"
-          onClick={(event) => {
-            event.stopPropagation();
-            info.onAction?.('insert', info.index);
-          }}
-        >
-          插入节点
-        </button>
-        <button
-          type="button"
-          className="danger"
-          onClick={(event) => {
-            event.stopPropagation();
-            info.onAction?.('remove', info.index);
-          }}
-        >
-          断开
-        </button>
-      </EdgeToolbar>
     </>
   );
 }
-const edgeTypes = { toolbar: ToolbarEdge };
+const edgeTypes = { labeled: LabeledEdge };
+function DisconnectButton({ index, anchor, disconnect }: {
+  index: number;
+  anchor?: XYPosition;
+  disconnect: (index: number) => void;
+}) {
+  const ref = useRef<HTMLDivElement>(null);
+  const transform = useStore(s => s.transform);
+  const width = useStore(s => s.width);
+  const height = useStore(s => s.height);
+  useLayoutEffect(() => {
+    const panel = ref.current;
+    const canvas = panel?.closest('.react-flow');
+    if (!panel || !canvas || !width || !height) return;
+    const bounds = canvas.getBoundingClientRect();
+    const path = canvas.querySelector<SVGPathElement>(`.react-flow__edge[data-id="${index}"] .react-flow__edge-path`);
+    const matrix = path?.getScreenCTM();
+    if (!path || !matrix) return;
+    const length = path.getTotalLength();
+    const middle = path.getPointAtLength(length / 2).matrixTransform(matrix);
+    const [tx, ty, zoom] = transform;
+    const x = anchor ? bounds.left + tx + anchor.x * zoom : middle.x;
+    const y = anchor ? bounds.top + ty + anchor.y * zoom : middle.y;
+    const w = panel.offsetWidth, h = panel.offsetHeight;
+    const obstacles = Array.from((canvas.closest('.studio-canvas-area') ?? canvas).querySelectorAll(
+      '.react-flow__node, .flow-edge-label, .react-flow__controls, .react-flow__minimap, .studio-card-restore',
+    ), el => el.getBoundingClientRect());
+    // Sample the selected curve so the button stays beside both horizontal and vertical links.
+    const steps = Math.min(96, Math.ceil(length * zoom / 10));
+    for (let i = 0; i <= steps; i++) {
+      const point = path.getPointAtLength(length * i / (steps || 1)).matrixTransform(matrix);
+      obstacles.push(new DOMRect(point.x, point.y, 1, 1));
+    }
+    const dx = w / 2 + 16, dy = h / 2 + 16;
+    const offsets = [[0, -dy], [0, dy], [dx, 0], [-dx, 0], [dx, -dy], [-dx, -dy], [dx, dy], [-dx, dy]];
+    let best = Infinity;
+    for (const [ox, oy] of offsets) {
+      const left = Math.max(bounds.left + 8, Math.min(x + ox - w / 2, bounds.right - w - 8));
+      const top = Math.max(bounds.top + 8, Math.min(y + oy - h / 2, bounds.bottom - h - 8));
+      const hits = obstacles.filter(r => left < r.right + 6 && left + w > r.left - 6 &&
+        top < r.bottom + 6 && top + h > r.top - 6).length;
+      if (hits >= best) continue;
+      best = hits;
+      panel.style.left = (left - bounds.left) + 'px';
+      panel.style.top = (top - bounds.top) + 'px';
+      if (!hits) break;
+    }
+  }, [index, anchor, transform, width, height]);
+  return (
+    <Panel ref={ref} position="top-left" className="edge-disconnect" style={{ margin: 0 }}>
+      <button type="button" className="danger" onClick={() => disconnect(index)}>断开</button>
+    </Panel>
+  );
+}
 export type CanvasProps = {
   overview?: OverviewView;
   viewKey?: string;
@@ -161,8 +154,8 @@ export type CanvasProps = {
   onReconnect?: (index: number, connection: Connection) => void;
   onAdd?: (i: number, pos: { x: number; y: number }) => void;
   onError?: (message: string) => void;
-  onNodeAction?: (action: 'edit' | 'duplicate' | 'remove' | 'summary', id: string) => void;
-  onEdgeAction?: (action: 'edit' | 'reconnect' | 'insert' | 'remove', index: number) => void;
+  onNodeAction?: (action: 'duplicate' | 'remove', id: string) => void;
+  onDisconnect?: (index: number) => void;
   memoryPools?: readonly MemoryPoolView[];
   onMemoryChange?: (id: string, value: MemoryConfig) => void;
   candidate?: (type:NodeType)=>Graph['nodes'][number] | undefined;
@@ -201,6 +194,7 @@ function View(props: CanvasProps) {
     candidates: { typeIndex: number; title: string; port?: string }[];
   }>();
   const [runtimeEdge, setEdge] = useState<number>();
+  const [edgeAnchor, setEdgeAnchor] = useState<XYPosition>();
   const [openPool, setOpenPool] = useState<{ id: string; layer?: string }>();
   const layer = frame?.id ?? props.layer;
   const selectedPool = props.visible !== false && openPool?.layer === layer
@@ -364,10 +358,8 @@ function View(props: CanvasProps) {
       multi: (props.selection?.length ?? 0) > 1,
       actions: !readOnly && !chosen && props.onNodeAction
         ? {
-            edit: () => n.type === 'memory' ? openMemory(n.id) : props.onNodeAction!('edit', n.id),
             duplicate: () => props.onNodeAction!('duplicate', n.id),
             remove: () => props.onNodeAction!('remove', n.id),
-            summary: n.config.mode==='supervisor' ? () => props.onNodeAction!('summary', n.id) : undefined,
           }
         : undefined,
     };
@@ -412,16 +404,9 @@ function View(props: CanvasProps) {
       reconnectable: !readOnly && !frame && !!props.onReconnect && e.kind !== 'feedback',
       source: from(e),
       target: to(e),
-      type: readOnly ? 'default' : 'toolbar',
+      type: readOnly ? 'default' : 'labeled',
       animated: running && e.kind === 'control',
-      data: readOnly
-        ? undefined
-        : {
-            index: i,
-            label,
-            selected: edge === i,
-            onAction: props.onEdgeAction,
-          },
+      data: readOnly ? undefined : { label },
       sourceHandle:
         e.kind === 'memory' ? memoryHandleFor(e.from[1]) : Array.isArray(e.from) ? e.from[1] : '$control',
       targetHandle:
@@ -608,7 +593,14 @@ function View(props: CanvasProps) {
               if (moduleEntry || frame?.slots.some(s=>s.node===n.id&&s.child) || overview?.root.items.some(i=>i.node.id===n.id&&i.child))
                 props.onEnter?.(n.id);
             }}
-            onEdgeClick={(_, e) => (props.onEdge ?? setEdge)(Number(e.id))}
+            onEdgeClick={(event, e) => {
+              if (!readOnly && !frame) {
+                setEdgeAnchor(event.clientX || event.clientY
+                  ? flow.screenToFlowPosition({ x: event.clientX, y: event.clientY })
+                  : undefined);
+              }
+              (props.onEdge ?? setEdge)(Number(e.id));
+            }}
             onNodesChange={(changes) => {
               const ids = new Set(props.selection);
               let changed = false;
@@ -643,6 +635,9 @@ function View(props: CanvasProps) {
             }}
           >
             {scene && <OverviewLines lines={scene.lines}/>}
+            {!readOnly && !frame && chosen && edge !== undefined && props.onDisconnect && (
+              <DisconnectButton index={edge} anchor={edgeAnchor} disconnect={props.onDisconnect} />
+            )}
             <Background id={backgroundId} gap={22} size={1.2} color="var(--canvas-dot)" />
             <MiniMap
               ariaLabel="画布缩略图"

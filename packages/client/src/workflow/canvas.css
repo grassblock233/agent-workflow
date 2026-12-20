@@ -142,7 +142,7 @@
   box-shadow: var(--shadow-card);
 }
 .flow .react-flow__node-toolbar,
-.flow .react-flow__edge-toolbar {
+.flow .edge-disconnect {
   display: flex;
   align-items: center;
   gap: 2px;
@@ -154,7 +154,7 @@
   z-index: 20;
 }
 .flow .react-flow__node-toolbar button,
-.flow .react-flow__edge-toolbar button {
+.flow .edge-disconnect button {
   border: 0;
   border-radius: 6px;
   padding: 4px 7px;
@@ -167,12 +167,12 @@
   cursor: pointer;
 }
 .flow .react-flow__node-toolbar button:hover,
-.flow .react-flow__edge-toolbar button:hover {
+.flow .edge-disconnect button:hover {
   background: var(--accent-soft);
   color: var(--accent);
 }
 .flow .react-flow__node-toolbar button.danger:hover,
-.flow .react-flow__edge-toolbar button.danger:hover {
+.flow .edge-disconnect button.danger:hover {
   background: color-mix(in srgb, var(--danger) 12%, transparent);
   color: var(--danger);
 }

@@ -36,10 +36,8 @@ export type Card = {
   /** Current-round execution state. Absent when the node has no record in this round. */
   overlay?: NodeOverlay;
   actions?: {
-    edit?: () => void;
     duplicate?: () => void;
     remove?: () => void;
-    summary?: () => void;
   };
 };
 
@@ -215,16 +213,6 @@ export function PortCard({ data }: NodeProps) {
         >
           <button
             type="button"
-            title="编辑节点属性"
-            onClick={(event) => {
-              event.stopPropagation();
-              actions.edit?.();
-            }}
-          >
-            编辑
-          </button>
-          <button
-            type="button"
             title="复制节点"
             onClick={(event) => {
               event.stopPropagation();
@@ -233,18 +221,6 @@ export function PortCard({ data }: NodeProps) {
           >
             复制
           </button>
-          {kind !== 'memory' && actions.summary && (
-            <button
-              type="button"
-              title="添加总结调用"
-              onClick={(event) => {
-                event.stopPropagation();
-                actions.summary?.();
-              }}
-            >
-              添加总结调用
-            </button>
-          )}
           <button
             type="button"
             className="danger"

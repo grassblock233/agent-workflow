@@ -488,7 +488,7 @@ try {
   await page.locator('.weave-terminal-host').getByText('WEAVE_TERMINAL_OK', { exact: true }).waitFor();
   await cardTab('节点').click();
 
-  // 节点与连线工具栏：复制、禁用、编辑、插入中转节点和断开均可撤销。
+  // 节点浮栏只留复制和删除，选中连线时在画布右上角断开。
   await page.locator('.studio-workflow-link').filter({ hasText: '主流程' }).click();
   await page.locator('.studio-tab').filter({ hasText: '主流程' }).waitFor();
   await memoryNode.click();
@@ -500,6 +500,7 @@ try {
   assert.equal(await page.locator('.react-flow__edge').count(), 2);
   await page.locator('.react-flow__node').filter({ hasText: '用户输入' }).first().click();
   await page.locator('.react-flow__node-toolbar').waitFor();
+  assert.deepEqual(await page.locator('.react-flow__node-toolbar button').allTextContents(), ['复制', '删除']);
   await page.locator('.react-flow__node-toolbar').getByRole('button', { name: '复制', exact: true }).click();
   await page.waitForFunction(() => document.querySelectorAll('.react-flow__node').length === 4);
   await page.locator('button[aria-label="撤销"]').click();
@@ -507,47 +508,37 @@ try {
   await page.locator('.react-flow__node').filter({ hasText: '用户输入' }).first().click();
   assert.equal(await button('禁用').count(),0);
   await page.locator('.react-flow__edge-path').first().click({ force: true });
-  await page.locator('div.react-flow__edge-toolbar').waitFor();
+  await page.locator('.edge-disconnect').waitFor();
   const highlighted = page.locator('.react-flow__node .node-card.selected');
   assert.equal(await highlighted.count(), 2);
   assert.equal(await page.locator('.react-flow__node-toolbar').count(), 0);
   await highlighted.first().click();
   await page.locator('.react-flow__node-toolbar').waitFor();
   assert.equal(await highlighted.count(), 1);
-  assert.equal(await page.locator('div.react-flow__edge-toolbar').count(), 0);
+  assert.equal(await page.locator('.edge-disconnect').count(), 0);
   await page.locator('.react-flow__edge-path').first().click({ force: true });
-  await page.locator('div.react-flow__edge-toolbar').waitFor();
+  await page.locator('.edge-disconnect').waitFor();
   assert.equal(await page.locator('.react-flow__node-toolbar').count(), 0);
-  await page.locator('div.react-flow__edge-toolbar').getByRole('button', { name: '编辑', exact: true }).click();
-  const edgeDialog = page.getByRole('dialog', { name: '编辑连线' });
-  await edgeDialog.waitFor();
-  await edgeDialog.getByRole('button', { name: '取消', exact: true }).click();
-  await edgeDialog.waitFor({ state: 'detached' });
-  await page.locator('.react-flow__edge-path').first().click({ force: true });
-  await page.evaluate(() => {
-    const button = [...document.querySelectorAll('div.react-flow__edge-toolbar button')].find(
-      (item) => item.textContent?.trim() === '插入节点',
-    );
-    button?.click();
-  });
-  await page.waitForFunction(
-    () =>
-      document.querySelectorAll('.react-flow__node').length === 4 &&
-      document.querySelectorAll('.react-flow__edge').length === 3,
-  );
-  await page.locator('button[aria-label="撤销"]').click();
-  await page.waitForFunction(
-    () =>
-      document.querySelectorAll('.react-flow__node').length === 3 &&
-      document.querySelectorAll('.react-flow__edge').length === 2,
-  );
-  await page.locator('.react-flow__edge-path').first().click({ force: true });
-  await page.evaluate(() => {
-    const button = [...document.querySelectorAll('div.react-flow__edge-toolbar button')].find(
-      (item) => item.textContent?.trim() === '断开',
-    );
-    button?.click();
-  });
+  const disconnect = page.locator('.edge-disconnect');
+  assert.deepEqual(await disconnect.locator('button').allTextContents(), ['断开']);
+  const edgeBox = await page.locator('.react-flow__edge-path').first().boundingBox();
+  const popup = await disconnect.boundingBox();
+  assert.ok(edgeBox && popup);
+  const offsetX = Math.abs(popup.x + popup.width / 2 - edgeBox.x - edgeBox.width / 2);
+  const offsetY = Math.abs(popup.y + popup.height / 2 - edgeBox.y - edgeBox.height / 2);
+  assert.ok(offsetX < 70 && offsetY < 70 && (offsetX > popup.width / 2 || offsetY > popup.height / 2));
+  const disconnectButton = disconnect.getByRole('button', { name: '断开' });
+  await disconnectButton.click({ trial: true });
+  await button('收起卡片').click();
+  const restoreCard = button('展开右侧卡片');
+  await restoreCard.waitFor();
+  const restoreBounds = await restoreCard.boundingBox();
+  const collapsedBounds = await disconnect.boundingBox();
+  assert.ok(restoreBounds && collapsedBounds && (collapsedBounds.y >= restoreBounds.y + restoreBounds.height ||
+    collapsedBounds.x + collapsedBounds.width <= restoreBounds.x));
+  await disconnectButton.click();
+  await disconnect.waitFor({ state: 'detached' });
+  await restoreCard.click();
   await page.waitForFunction(() => document.querySelectorAll('.react-flow__edge').length === 1);
   await page.locator('button[aria-label="撤销"]').click();
   await page.waitForFunction(() => document.querySelectorAll('.react-flow__edge').length === 2);
@@ -615,7 +606,7 @@ try {
   await page.mouse.move(flowBox.x + 80, flowBox.y + 50, { steps: 8 });
   await page.mouse.up();
   await page.locator('.react-flow__node-toolbar').waitFor();
-  await page.locator('.react-flow__node-toolbar').getByRole('button', { name: '编辑', exact: true }).click();
+  await page.locator('.react-flow__node-toolbar').getByRole('button', { name: '复制', exact: true }).click({ trial: true });
   await page.locator('button[aria-label="撤销"]').click();
 
   // 多标签：新建第二个工作流，草稿在标签切换后保留，可撤销/重做；放弃更改后关闭标签保留文件。
@@ -992,7 +983,7 @@ try {
     throw error;
   });
   await copiedEdge.dispatchEvent('click');
-  await page.locator('div.react-flow__edge-toolbar').getByRole('button', { name: '断开', exact: true }).click();
+  await page.locator('.edge-disconnect').getByRole('button', { name: '断开', exact: true }).click();
   await button('菜单').click();
   await page.getByRole('menuitem', { name: '校验当前工作流' }).click();
   await page.getByRole('tab', { name: '问题', exact: true }).click();
