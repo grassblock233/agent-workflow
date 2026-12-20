@@ -38,6 +38,19 @@ function Speech({ segment, pause }: { segment: ProcessTextSegment; pause: () => 
 
   return (
     <>
+      {(segment.reasoning || segment.summary) && (
+        <details className="process-rationale" onToggle={(event) => { if (event.currentTarget.open) pause(); }}>
+          <summary>
+            <Icon name="stars" size={13} />
+            {segment.reasoning ? '模型思考' : '模型思考摘要'}
+            <Icon name="chevron-right" size={11} />
+          </summary>
+          <div>
+            {segment.summary && <p>{segment.summary}</p>}
+            {segment.reasoning && <p>{segment.reasoning}</p>}
+          </div>
+        </details>
+      )}
       {(rationale || context) && (
         <details className="process-rationale" onToggle={(event) => { if (event.currentTarget.open) pause(); }}>
           <summary>
@@ -69,7 +82,7 @@ function Speech({ segment, pause }: { segment: ProcessTextSegment; pause: () => 
             <Icon name={expanded ? 'chevron-up' : 'chevron-down'} size={12} />
           </button>
         )}
-        {segment.streaming && <small className="process-streaming">正在接收…</small>}
+        {segment.streaming && <small className="process-streaming">{segment.text ? '正在接收…' : '正在思考…'}</small>}
       </div>
     </>
   );
@@ -153,7 +166,7 @@ export default function ProcessView({
     [entries, discussion, interactions, slotId],
   );
   const live = useSyncExternalStore(fragments.subscribe, fragments.getSnapshot, fragments.getSnapshot);
-  const segments = useMemo(() => withLiveFragments(history, live), [history, live]);
+  const segments = useMemo(() => withLiveFragments(history, running ? live : undefined), [history, live, running]);
   const speakers = useMemo(() => processSpeakers(segments), [segments]);
   const labels = useMemo(() => speakerLabels(segments), [segments]);
   const positions = useMemo(() => new Map(speakers.map((speaker, i) => [speaker.id, i])), [speakers]);

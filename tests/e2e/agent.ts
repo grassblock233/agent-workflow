@@ -16,8 +16,18 @@ mkdirSync(root, { recursive: true });
 const projectDir = join(root, 'Agent 工程');
 mkdirSync(projectDir);
 repositoryFixture(projectDir);
+let finishThinking!: () => void;
+const thinking = new Promise<void>((resolve) => { finishThinking = resolve; });
 const transport = scripted(
-  answer('', call('memory_write', { pool: '共享 A', text: '验收记忆正文' })),
+  async (request) => {
+    const timer = setInterval(() => request.onEvent?.({ type: 'reasoning', text: '核对记忆权限\n' }), 150);
+    try {
+      await thinking;
+    } finally {
+      clearInterval(timer);
+    }
+    return answer('', call('memory_write', { pool: '共享 A', text: '验收记忆正文' }));
+  },
   answer('写入完成'),
 );
 const service = new Service({
@@ -184,9 +194,19 @@ try {
     value: { name: '记忆验收', graph },
   });
   const run = await service.startProject(project.id, { workflowId: 'memory-review' });
+  const runUrl = url + '/#project/' + project.id + '/run/' + run.runId;
+  await p.goto('about:blank');
+  await p.goto(runUrl);
+  await p.reload();
+  await p.locator('.react-flow__node[data-id="worker"]:visible').click({ timeout: 5000 });
+  await p.locator('.studio-card-tabs').getByRole('tab', { name: '运行', exact: true }).click({ timeout: 5000 });
+  await p.getByText('模型思考', { exact: true }).click({ timeout: 5000 });
+  await p.locator('.process-rationale p').filter({ hasText: '核对记忆权限' }).waitFor({ timeout: 5000 });
+  finishThinking();
   await service.idle();
   assert.equal(service.snapshot(run.runId).status, 'completed');
-  const runUrl = url + '/#project/' + project.id + '/run/' + run.runId;
+  await p.getByText('模型思考', { exact: true }).waitFor({ state: 'detached', timeout: 5000 });
+  await p.goto('about:blank');
   for (const viewport of [{ width: 1280, height: 720 }, { width: 1440, height: 900 }]) {
     await p.setViewportSize(viewport);
     await p.goto(runUrl);
@@ -239,6 +259,7 @@ try {
   console.error(errors, (await p.locator('body').innerText()).slice(0, 2000));
   throw error;
 } finally {
+  finishThinking();
   await browser.close();
   server.close();
   await service.close();

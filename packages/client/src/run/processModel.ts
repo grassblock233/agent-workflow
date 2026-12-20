@@ -33,6 +33,8 @@ export type ProcessTextSegment = {
   at?: string;
   text: string;
   rationale?: string;
+  reasoning?: string;
+  summary?: string;
   context?: { topic?: string; question?: string; round?: number };
   streaming?: boolean;
   incomplete?: boolean;
@@ -413,11 +415,13 @@ export function withLiveFragments(history: ReturnType<typeof processHistory>, fr
   for (const [invocationId, fragment] of Object.entries<Fragment>(fragments ?? {})) {
     const speaker = fragment.publicSpeaker;
     const known = invocations.get(invocationId);
-    if (speaker ? speaker.nodeInvocationId !== slotId : !known) continue;
-    if (!fragment.text) continue;
+    const node = speaker?.nodeInvocationId ?? fragment.nodeInvocationId;
+    if (node ? node !== slotId : !known) continue;
+    if (!fragment.text && !fragment.reasoning && !fragment.summary) continue;
     live.push({
-      kind: 'text', id: 'live:' + invocationId, speaker: known?.id ?? invocationId,
-      speakerLabel: known?.label ?? speaker?.role, streaming: true,
+      kind: 'text', id: 'live:' + invocationId + ':' + fragment.requestId, speaker: known?.id ?? invocationId,
+      speakerLabel: known?.label ?? speaker?.role ?? fragment.role, streaming: true,
+      reasoning: fragment.reasoning, summary: fragment.summary,
       ...(speaker ? publicSpeech(fragment.text) : { text: fragment.text }),
     });
   }

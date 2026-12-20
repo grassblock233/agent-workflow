@@ -110,9 +110,14 @@ export function useRunSnapshot(
           };
           const invocationId = data.payload?.invocationId;
           const part = data.payload?.payload;
-          if (invocationId && part?.type === 'text' && part.text) {
-            // Batch text only. Control events and interactions still arrive immediately.
-            pending.push([invocationId, part as Fragment]);
+          if (invocationId && part?.requestId && typeof part.text === 'string' && part.text) {
+            const { requestId, nodeInvocationId, role, text, type } = part;
+            const fragment: Fragment = { requestId, nodeInvocationId, role, text: '' };
+            if (type === 'text') Object.assign(fragment, { text, publicSpeaker: part.publicSpeaker });
+            else if (type === 'reasoning') fragment.reasoning = text;
+            else if (type === 'reasoning-summary') fragment.summary = text;
+            else return;
+            pending.push([invocationId, fragment]);
             if (!fragmentTimer) fragmentTimer = window.setTimeout(publishFragments, 64);
           }
         } catch {
@@ -175,6 +180,10 @@ export function useRunSnapshot(
         setView((old) => (old && old.version >= snap.version && old.live === snap.live ? old : snap));
         setLoadingError('');
         if (!isLive || terminal) {
+          clearTimeout(fragmentTimer);
+          fragmentTimer = 0;
+          pending = [];
+          fragments.clear();
           closeSource();
           return;
         }

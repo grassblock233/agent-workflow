@@ -16,7 +16,7 @@
 
 | 通知 | 页面处理 |
 | --- | --- |
-| `stream.delta` | 按调用和模型请求隔离预览。讨论区只显示带 `publicSpeaker` 的公开正文，正式发言取自快照 |
+| `stream.delta` | 按节点、调用和模型请求隔离[实时预览](../guides/inspector.md#2-过程正文)，思考和摘要单独缓存。讨论区只显示带 `publicSpeaker` 的公开正文，正式发言取自快照 |
 | `stream.gap` | 清空不完整片段，提示查看报告，保留持久事件游标 |
 | `workspace.policy` | 重新读取运行快照，刷新有效权限 |
 | `artifact.changed`、`delivery.changed` | 分别更新导出状态、受审文件和分支状态 |

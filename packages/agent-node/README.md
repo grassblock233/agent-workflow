@@ -72,7 +72,7 @@ await dispose(agent, 'review');
 | `agentManage` | 是否声明成员管理能力；正式运行于成员管理作用域时由宿主绑定成员管理工具，见 [Core 成员管理](../core/README.md#成员管理动态执行与图编辑) |
 | `graphEdit` | 是否声明子图编辑能力；正式运行于图编辑作用域时由宿主绑定 `read_graph` 与 `edit_graph` |
 
-`createInstance` 复制定义和模型。独立宿主可预先调用 `binding(definition, model, tools)` 验证。`advance` 在运行时重新绑定，并检查模型来源。`Bindings.additionalTools` 是宿主为当前调用注入的工具名称，也必须在注册表内。显式空工具列表不移除这些协作工具或内置完成工具。
+`createInstance` 复制定义和模型。独立宿主可预先调用 `binding(definition, model, tools)` 验证。`advance` 在运行时重新绑定，并检查模型来源。宿主可用 `Bindings.progress` 接收增量，并用 `Bindings.afterRequest` 在每次请求结束时收尾，包括请求抛错的情况。`Bindings.additionalTools` 是宿主为当前调用注入的工具名称，也必须在注册表内。显式空工具列表不移除这些协作工具或内置完成工具。
 
 声明 `outputs` 的角色必须有可用的 `finish_task`（模型支持工具且 `enableFinishTask` 未关闭），否则绑定报 `OUTPUTS_REQUIRE_FINISH_TASK` 或 `TOOLS_NOT_SUPPORTED`。`agentPorts(definition)` 给出节点端口：有自定义输入时不再提供默认 `task` 输入；有自定义输出时输出为 `text` 加各命名输出，未声明输出时保留 `text`/`data`。自定义输入的必填/默认值规则与图端口一致；默认 `task` 输入在缺少任务文本时由宿主报 `MISSING_REQUIRED_INPUT`。
 

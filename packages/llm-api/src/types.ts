@@ -14,6 +14,7 @@ export type Model = {
   jsonObject?: boolean;
   temperature?: number;
   thinking?: boolean;
+  reasoningEffort?: 'none' | 'low' | 'high' | 'max';
   provider?: string;
   credential?: string;
 };
@@ -54,7 +55,7 @@ export const message = (text: string, role: 'user' | 'system' = 'user'): Message
 export type Definition = { name: string; description: string; parameters: Record<string, unknown> };
 export type Usage = { input?: number; output?: number; cachedInput?: number };
 export type Progress =
-  | { type: 'text' | 'reasoning-summary' | 'arguments'; text: string; index?: number }
+  | { type: 'text' | 'reasoning' | 'reasoning-summary' | 'arguments'; text: string; index?: number }
   | { type: 'retry'; attempt: number; delay: number }
   | { type: 'usage'; usage: Usage };
 export type Request = {
@@ -87,6 +88,8 @@ export function validateModel(m: Model) {
   const endpoint = new URL(m.baseURL);
   if (
     !m.id?.trim() ||
+    (m.thinking !== undefined && typeof m.thinking !== 'boolean') ||
+    (m.reasoningEffort !== undefined && !['none', 'low', 'high', 'max'].includes(m.reasoningEffort)) ||
     (m.jsonObject !== undefined && typeof m.jsonObject !== 'boolean') ||
     !['chat', 'responses'].includes(m.protocol) ||
     !/^https?:$/.test(endpoint.protocol) ||

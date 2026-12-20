@@ -1,5 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { processSegments } from '../src/run/processModel';
 import { appendFragment, createFragmentStore, discussionGroups } from '../src/conversation/discussionRows';
 
 test('提前建题、重命名、独立审查复用 T1 时，各条发言保留原议题归属', () => {
@@ -58,4 +59,21 @@ test('文本片段按批通知订阅者，取消订阅和清空不影响其他�
   unsubscribe();
   store.publish([['b', { requestId: 'next', text: '下一轮' }]]);
   assert.equal(updates, 2);
+});
+
+test('实时思考在首个正文到达前可见，按节点隔离且换请求时清空', () => {
+  const part = { requestId: 'r', nodeInvocationId: 'node', role: '审查', text: '' };
+  const first = appendFragment({}, 'a', { ...part, reasoning: '检查' });
+  const read = (fragments: typeof first, slotId = 'node') => processSegments({ entries: [], fragments, slotId });
+  assert.equal(read(first).length, 1);
+  assert.equal(read(first, 'other').length, 0);
+  const second = appendFragment(first, 'a', { ...part, text: '通过' });
+  const third = appendFragment(second, 'a', { ...part, reasoning: '测试' });
+  const segment = read(third)[0];
+  assert.ok(segment.kind === 'text');
+  assert.equal(segment.reasoning, '检查测试');
+  assert.equal(segment.text, '通过');
+  const retry = appendFragment(third, 'a', { ...part, requestId: 'next', summary: '重新检查' });
+  assert.equal(retry.a.reasoning, undefined);
+  assert.equal(retry.a.text, '');
 });

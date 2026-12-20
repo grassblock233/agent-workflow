@@ -1522,14 +1522,16 @@ export class Runtime {
           inv.requests.some((s) => s.requestId === requestId && s.kind === 'business')
           ? { ...o.publicSpeaker, role: agent.definition.name, nodeInvocationId: ctx.slot.id }
           : undefined;
-        host.emit?.({ requestId, type, text, ...(speaker && { publicSpeaker: speaker }) });
+        host.emit?.({
+          requestId, type, text, nodeInvocationId: ctx.slot.id, role: agent.definition.name,
+          ...(speaker && { publicSpeaker: speaker }),
+        });
       };
       const progress = (step: Step, type: string, text: string) => {
-        const key = step.requestId + '/' + type;
-        let stream = streams.get(key);
+        let stream = streams.get(type);
         if (!stream) {
           stream = this.redact.stream();
-          streams.set(key, stream);
+          streams.set(type, stream);
         }
         const value = stream.write(text);
         if (value) publish(step.requestId, type, value);
@@ -1564,8 +1566,16 @@ export class Runtime {
             for (const name of agent.definition.tools ?? [])
               if (this.policy(name) === 'deny') throw Error('TOOL_REVOKED ' + name);
           },
+          afterRequest: (step) => {
+            // Keep unfinished lines isolated across interleaved channels until the request ends.
+            for (const [type, stream] of streams) {
+              const tail = stream.end();
+              if (tail) publish(step.requestId, type, tail);
+            }
+            streams.clear();
+          },
           progress: (e, s) => {
-            if (s.kind === 'business' && (e.type === 'text' || e.type === 'reasoning-summary')) progress(s, e.type, e.text);
+            if (s.kind === 'business' && (e.type === 'text' || e.type === 'reasoning' || e.type === 'reasoning-summary')) progress(s, e.type, e.text);
           },
           decide: (control) => {
             const response = this.result(ctx.slot, control.id, control.prompt);
@@ -1633,13 +1643,6 @@ export class Runtime {
         if (ctx.signal.aborted) break;
         if (ctx.paused()) paused = true;
         if (memberWaits.length || paused) break;
-      }
-      for (const [key, s] of streams) {
-        const text = s.end();
-        if (text) {
-          const [requestId, type] = key.split('/');
-          publish(requestId, type, text);
-        }
       }
     }
     let outcome: Outcome;
