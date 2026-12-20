@@ -61,6 +61,8 @@
 
 运行控制仅提供终止：`POST /api/v1/runs/:id/cancel` 请求取消当前根运行。响应是受理结果，最终状态从最新快照读取。`POST /projects/:id/runs` 发现同工程与工作流已有未结束根运行时返回该运行，不创建第二个。
 
+`POST /api/v1/runs/:id/messages` 发送团队消息，body 为 `{expectedVersion, teamId, to, body, wake?, task?, replyTo?}`。`teamId` 必须是当前代次团队，`to` 是未释放成员 ID 或编排器实例 ID，`wake` 缺省为真。响应包含消息 ID、顺序号、接收状态与是否解除等待；`accepted` 只表示收件箱接受，领取仍由成员调用完成。计划尚未批准、团队已交接或关闭、目标属于旧代或已释放成员时拒绝；终态运行返回 `RUN_TERMINAL`，版本过期返回 `VERSION_CONFLICT`。同一 `Idempotency-Key` 重试不重复记录，消息查看不改变 `delivered`。
+
 工程镜像与终态历史记录只读：`GET /projects/:id/runs/:runId` 返回 `live: false` 或终态时，`actions` 不提供运行控制、运行删除、保存为模块或资源写入；对终态运行请求保存为模块返回 `RUN_TERMINAL`，对工程镜像请求删除返回 `RUN_READ_ONLY`。本机运行归档后 `archive.state` 为 `done`；公开镜像写入失败时保留归档所需材料并返回 `archive.state: 'pending'` 与原因，由恢复流程重试。
 
 ## 9. Shell 授权
@@ -130,7 +132,7 @@
 
 模块只从编辑态的静态定义创建。运行帧和历史快照均不能另存为模块。
 
-运行快照的 `boards` 按帧和编排节点提供计划版本、成员、分派、消息与工作树。计划交互通过待办回答，批准仅对预览版本有效。见[任务板](modules.md#12-编排任务板)。
+运行快照的 `boards` 按帧和编排节点提供计划版本（含计划调用 ID）、团队代次（含协调调用 ID、就绪提示、认领、成员、任务、分派与消息）和工作树。计划交互通过待办回答，批准仅对预览版本有效。见[任务板](modules.md#12-编排任务板)。
 
 运行摘要的 `version` 表示快照版本。运行历史按工作流名称展示。
 

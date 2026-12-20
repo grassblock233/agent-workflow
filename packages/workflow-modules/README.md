@@ -19,13 +19,13 @@ kind: "package-reference"
 | --- | --- |
 | [群聊](docs/group-chat.md) | 主持人按议题点名，返回讨论结论。审查团独立核对材料和要求 |
 | [需求分析](docs/requirement-analysis.md) | 需求群聊澄清简报，「设计规格编写者」读取完整需求，实例返回两份原文 |
-| [团队编排](docs/agent-execution.md) | 编排器依据命名输入维护[计划草稿](docs/task-planning.md)，获准后分派成员 |
-| [任务执行](docs/task-execution.md) | 汇总者整合实际结果，独立审查者取证，判断放行后由原编排器总结 |
+| [团队编排](docs/agent-execution.md) | 编排器依据命名输入维护[计划草稿](docs/task-planning.md)，获准后成员自行认领任务，编排器协调改派、补充任务与重规划 |
+| [任务执行](docs/task-execution.md) | 汇总者整合实际结果（含执行中补充任务），独立审查者取证，判断放行后由原编排器总结 |
 
 ## 仓库和工作树
 
-[仓库操作](src/task-execution/git.ts)记录变更意图并核验操作结果。[写入权](src/team/leases.ts)绑定任务分派和代次。交接前核验提交、路径、工作区状态和前置成果。未知效果或未结进程会阻止复用与清理。编排器创建或更新成员时可指定模型或跟随模板，所选模型受编排器授权列表限制。终态由 `endBoard` 关闭团队，撤回写入权并标记保留原因。仓库读取和快进应用见 [Delivery](../delivery/README.md)。
+[仓库操作](src/task-execution/git.ts)记录变更意图并核验操作结果。[任务板](src/team/board.ts)分别记录推荐负责人、实际负责人、执行分派与写入权；认领只写归属，写入权在工作调用开始时按并发与租约授予。[写入权](src/team/leases.ts)按团队代次绑定工作树与写入代次，改派或关闭前核验现场并撤回旧权限。交接前核验提交、路径、工作区状态和前置成果。未知效果或未结进程会阻止复用与清理。编排器在批准范围内创建或调整成员时可指定模型或跟随模板，所选模型受授权列表限制；管理型模板不能成为成员。终态由 `endBoard` 关闭团队，撤回写入权并标记保留原因。用户消息通过 `POST /runs/:id/messages` 发送，成功只代表收件箱接受。仓库读取和快进应用见 [Delivery](../delivery/README.md)。
 
 ## 开发备注
 
-[任务板测试](tests/board.test.ts)验证计划审批、修订与成员状态。[执行集成](../../tests/integration/team.test.ts)使用并发屏障核对独立分派与串行交接。[两轮交付](../../tests/integration/two-rounds.test.ts)使用临时 Git 仓库核对真实失败、修复、重启、复审与应用。
+[任务板测试](tests/board.test.ts)验证计划审批、修订、原子认领、补充任务范围、释放改派与就绪提示。[自主协作集成](../../tests/integration/team-autonomy.test.ts)覆盖竞争认领、补充任务、重规划、改派核对、关闭检查与用户消息。[执行集成](../../tests/integration/team.test.ts)使用并发屏障核对执行调度与串行交接。[两轮交付](../../tests/integration/two-rounds.test.ts)使用临时 Git 仓库核对真实失败、修复、重启、复审与应用。
