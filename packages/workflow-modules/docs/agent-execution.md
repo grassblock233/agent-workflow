@@ -2,6 +2,8 @@
 
 [执行模板](../../../templates/workflows/agent-execution/text.json)从本地输入读取任务，由编排器组织执行，最后将工作结果交给原编排器总结。需要受审提交时使用[任务执行组合](task-execution.md)。
 
+编排器按端口声明顺序接收正文，回边传入的内容单独作为修订原因。`read_design` 返回 `design` 原文，未提供时返回带名称的任务材料。受审链的设计来源校验见[业务模块](../../../docs/backend/modules.md)。
+
 ## 分派与等待
 
 编排器提交[计划](task-planning.md)后，宿主按依赖挑选待命成员。成员可以使用 `list_agents`、`list_tasks` 和 `read_design` 查看团队、任务和完整设计。每个实例同时只能处理一次调用，等待用户或消息时让出并发名额。成员结束分派后回到待命，保留上下文。

@@ -1461,7 +1461,7 @@ export class Projects {
       }
     }
     for (const [id, handler] of Object.entries(builtins)) {
-      if(discussion && ['group-chat','multi-agent-debate','requirement-analysis','design-spec','git-baseline','task-execution','task-planning','agent-execution'].includes(id))continue;
+      if (discussion && modules.some((m) => m.scope === 'builtin' && m.id === id)) continue;
       const project = projectById.get(id);
       let ports: { inputs: Ports; outputs: Ports } | undefined;
       try {

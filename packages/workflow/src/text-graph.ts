@@ -274,7 +274,8 @@ export function prepareTextGraph(
                 ['task','prompt','model'].some(k => c[k] !== undefined && (typeof c[k] !== 'string' || !c[k].trim())))
               throw Error(at + ' INVALID_AGENT');
             const {types,defaults} = ports(c.inputs,at);
-            if(supervisor && types.design!=='String')throw Error(at+' MISSING_DESIGN');
+            if (supervisor && !Object.values(types).includes('String'))
+              throw Error(at + ' MISSING_REQUIRED_INPUT');
             return {...node,config:{...structuredClone(c),inputs:types,materials:c.inputs,constants:defaults}};
           }
           fields(c, ['mode', 'inputs', 'question', 'passThrough', 'model', 'retries'], at);

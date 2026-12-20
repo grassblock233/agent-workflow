@@ -551,3 +551,45 @@ test('F07 取消先于成员的消息和写入请求到达，不再派发或唤�
   assert.throws(() => statSync(join(trees[0].path, 'late.txt')), { code: 'ENOENT' });
   assert.equal(requests.length, 4);
 });
+
+test('自定义编排输入按声明顺序保留原文，改名后的回边只更新修订原因', async (t) => {
+  const spec = withFeedback(1);
+  spec.nodes[1].config.inputs = [
+    { id: 'brief', label: '任务' },
+    { id: 'extra', label: '补充', default: '  额外材料\n  ' },
+    { id: 'revision', label: '意见', required: false },
+  ];
+  const input = spec.edges[0];
+  assert.ok(input.kind === 'data');
+  input.to[1] = 'brief';
+  const back = spec.edges.find((e) => e.kind === 'feedback')!;
+  assert.ok(Array.isArray(back.to));
+  back.to[1] = 'revision';
+  const { s, workspaceId, requests } = environment(t, [
+    answer('', member('A'), create('A'), submit()),
+    answer('计划'),
+    answer('', report()),
+    answer('需要修订'),
+    answer('{"result":false}'),
+    answer('', member('B'), create('B'), submit()),
+    answer('新版'),
+    answer('', report()),
+    answer('通过'),
+    answer('{"result":true}'),
+    answer('完成'),
+  ]);
+  t.after(() => s.close());
+  const workflowId = s.library.publish('workflows', { name: '自定义编排', graph: spec }).id;
+  const { runId } = await s.start({ workspaceId, workflowId });
+  await s.idle();
+  const view = s.snapshot(runId);
+  assert.equal(view.status, 'completed', view.reason);
+  for (const index of [0, 5]) {
+    const block = requests[index].messages.at(-1)?.content[0];
+    assert.ok(block?.type === 'text');
+    assert.ok(block.text.includes(design));
+    assert.ok(block.text.indexOf('  额外材料\n  ') > block.text.indexOf(design));
+    if (index) assert.match(block.text, /修订原因[\s\S]*需要修订/);
+  }
+  assert.deepEqual(view.deliveries, []);
+});

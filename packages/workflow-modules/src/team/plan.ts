@@ -205,7 +205,35 @@ function planning(rt: TeamRuntime, ctx: Execution, b: ExecutionBoard): Tool[] {
     ),
   ];
 }
-export async function plan(rt: TeamRuntime, ctx: Execution, b: ExecutionBoard): Promise<Outcome | undefined> {
+// Keep the loop input separate so a new review cannot replace the original task.
+export function supervisorInputs(ctx: Execution) {
+  const back = ctx.frame.graph.edges.find((e) => e.kind === 'feedback' && e.to === ctx.node.id);
+  const port = back?.kind === 'feedback' ? Object.keys(back.map)[0] : undefined;
+  const materials = ctx.node.config.materials as { id: string; label: string }[];
+  const parts: string[] = [];
+  for (const { id, label } of materials) {
+    if (id === port || !Object.hasOwn(ctx.input, id)) continue;
+    const text = String(ctx.input[id]);
+    parts.push(
+      id === 'design'
+        ? '设计原文\n' + text
+        : '输入材料 ' + JSON.stringify(label) + '（' + text.length + ' 个 UTF-16 码元）\n' + text,
+    );
+  }
+  const design = port !== 'design' && typeof ctx.input.design === 'string' ? ctx.input.design : undefined;
+  return {
+    design: design ?? parts.join('\n\n'),
+    prompt: parts,
+    feedback: port && typeof ctx.input[port] === 'string' ? ctx.input[port] : undefined,
+  };
+}
+
+export async function plan(
+  rt: TeamRuntime,
+  ctx: Execution,
+  b: ExecutionBoard,
+  materials: string[],
+): Promise<Outcome | undefined> {
   const d = supervisor(rt, ctx);
   for (;;) {
     const version = Number((ctx.slot.state.planningVersion ??= b.plans.length + 1));
@@ -215,7 +243,7 @@ export async function plan(rt: TeamRuntime, ctx: Execution, b: ExecutionBoard): 
         (ctx.slot.state.planPrompt ??= [
           ctx.node.config.task ??
             '依据完整设计编排执行。先解决问题，再按顺序 create_agent、create_task、finalize_plan，最后回复计划说明。宿主批准后按依赖自动分派。不要编辑工作流。',
-          '设计原文\n' + b.design,
+          ...materials,
           '修订原因\n' + b.draft?.reason,
           '可用角色及模型 ' +
             JSON.stringify({

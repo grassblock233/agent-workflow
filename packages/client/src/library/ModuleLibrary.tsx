@@ -18,14 +18,10 @@ import { groupByScope, moduleScopeLabel, referenceSummary } from './logic';
 import { copyModuleId, currentProjectModules, moduleGraphOf, modulePortsOf } from '../workflow/moduleLogic';
 
 const moduleIcons: Record<string, IconName> = {
-  'git-baseline': 'git',
   'group-chat': 'people',
-  'task-planning': 'list-task',
-  'design-spec': 'file-earmark-ruled',
   'requirement-analysis': 'clipboard-data',
   'task-execution': 'check2-circle',
-  'multi-agent-debate': 'chat-dots',
-  'agent-execution': 'robot',
+  'review-panel': 'chat-dots',
 };
 
 type ModuleCard = {

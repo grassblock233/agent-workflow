@@ -27,6 +27,7 @@ import {
   resetPlan,
   supervisor,
   supervisorDefinition,
+  supervisorInputs,
   type ExecutionBoard,
   type TeamRuntime,
 } from './plan';
@@ -303,7 +304,7 @@ export async function executeTeam(rt: TeamRuntime, ctx: Execution): Promise<Outc
     await rt.releaseRole(b.instance, b.scope);
     return { status: 'completed', output: { text: outcome.output.text } };
   }
-  const design = String(ctx.input.design);
+  const { design, feedback, prompt } = supervisorInputs(ctx);
   if (!b) {
     const c = ctx.node.config,
       scope = JSON.stringify([ctx.run.id, ctx.frame.id, owner]);
@@ -324,16 +325,16 @@ export async function executeTeam(rt: TeamRuntime, ctx: Execution): Promise<Outc
       plans: [],
       teams: [],
     };
-    startDraft(b, '初始计划');
+    startDraft(b, feedback ?? '初始计划');
     boards.push(b);
   } else if (b.slot !== ctx.slot.id) {
     if (b.design !== design) throw Error('DESIGN_CHANGED');
     await closeTeam(rt, b);
     b.slot = ctx.slot.id;
-    startDraft(b, String(ctx.input.feedback ?? '重新编排'));
+    startDraft(b, feedback ?? '重新编排');
   }
   for (;;) {
-    const pending = (await plan(rt, ctx, b)) ?? (await baseline(rt, ctx, b));
+    const pending = (await plan(rt, ctx, b, prompt)) ?? (await baseline(rt, ctx, b));
     if (pending) return pending;
     const team = b.teams.find((t) => t.version === b!.plans.at(-1)!.version) ?? openTeam(rt, ctx, b);
     const outcome = await schedule(rt, ctx, b, team);
