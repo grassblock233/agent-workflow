@@ -115,8 +115,11 @@
   border-bottom: 1px solid var(--line);
   overflow-wrap: anywhere;
 }
+.studio-canvas-area,
 .flow {
   --canvas-dot: light-dark(#d6e1df, #3d514f);
+}
+.flow {
   --port-json: light-dark(#8059bf, #b99be8);
   --port-number: light-dark(#366fc2, #7eb2ff);
   --port-record: light-dark(#b34579, #f48fb8);

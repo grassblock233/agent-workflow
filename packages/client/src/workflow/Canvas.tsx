@@ -1,4 +1,5 @@
 import { useLayoutEffect, useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
 import { overviewScene, OverviewNode, OverviewLines, type OverviewView } from './WorkflowOverview';
 import {
   ReactFlow,
@@ -214,6 +215,11 @@ function View(props: CanvasProps) {
   const board = useRef<HTMLDivElement>(null);
   // Hidden tabs stay mounted and share the document's SVG pattern IDs.
   const backgroundId = useId();
+  const [backdrop, setBackdrop] = useState<Element | null>(null);
+  useLayoutEffect(() => {
+    setBackdrop(props.visible === false ? null : board.current?.closest('.studio-canvas-area') ?? null);
+  }, [props.visible]);
+  const dots = { gap: 22, size: 1.2, color: 'var(--canvas-dot)' };
   const flow = useReactFlow();
   const surface = useRef<HTMLDivElement>(null);
   const manual = useRef(!!memory.viewport);
@@ -638,7 +644,9 @@ function View(props: CanvasProps) {
             {!readOnly && !frame && chosen && edge !== undefined && props.onDisconnect && (
               <DisconnectButton index={edge} anchor={edgeAnchor} disconnect={props.onDisconnect} />
             )}
-            <Background id={backgroundId} gap={22} size={1.2} color="var(--canvas-dot)" />
+            <Background id={backgroundId} {...dots} />
+            {/* Keep the side card gutters on the same viewport without resizing the interactive canvas. */}
+            {backdrop && createPortal(<Background id={backgroundId + '-backdrop'} {...dots} />, backdrop)}
             <MiniMap
               ariaLabel="画布缩略图"
               pannable

@@ -590,7 +590,8 @@
   min-height: 0;
   display: flex;
   overflow: hidden;
-  background: var(--surface);
+  isolation: isolate;
+  background: var(--paper);
 }
 .studio-editor-pane {
   --studio-card-inset: 12px;
