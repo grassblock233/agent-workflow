@@ -461,7 +461,7 @@ test('HTTP：运行启动、镜像、实时优先、仅文件恢复与活动运�
   assert.equal((await call('GET', `projects/${info.id}/runs/${waitRun.runId}`)).status, 404);
 });
 
-test('HTTP：草稿保存、运行表单、input/template/result 与混合入口运行、重新启动', async (t) => {
+test('HTTP：草稿保存、拒绝启动输入、读取保存值与重新启动', async (t) => {
   const { dir, create, serve } = harness(t);
   const service = create();
   const { call } = await serve(service);
@@ -490,148 +490,15 @@ test('HTTP：草稿保存、运行表单、input/template/result 与混合入口
     200,
   );
   assert.equal((await call('POST', `projects/${info.id}/validate`, { graph: incomplete })).status, 400);
-  const draftForm = (await (await call('GET', `${flowBase}/draft/form`)).json()) as {
-    key: string;
-    source: string;
-    required: boolean;
-  }[];
-  assert.deepEqual(
-    draftForm.map((row) => [row.key, row.source, row.required]),
-    [['task', 'start', true]],
-  );
-  const missingInput = await call('POST', `projects/${info.id}/runs`, {
-    workflowId: 'draft',
-    inputs: {},
-  });
-  assert.equal(missingInput.status, 400);
-  assert.equal((await missingInput.json()).code, 'MISSING_REQUIRED_INPUT');
-
-  // input/template/result graph without a start node.
-  const formGraph = {
-    nodes: [
-      { id: 'user', type: 'input', config: { name: 'name', inputType: 'String', description: '名字' } },
-      { id: 'tone', type: 'input', config: { name: 'tone', inputType: 'String', defaultValue: '！' } },
-      { id: 'greet', type: 'template', config: { template: '你好，{{name}}{{tone}}' } },
-      { id: 'show', type: 'result', config: {} },
-      { id: 'done', type: 'end', config: { inputs: { text: 'String' } } },
-    ],
-    edges: [
-      { kind: 'data', from: ['user', 'value'], to: ['greet', 'name'] },
-      { kind: 'data', from: ['tone', 'value'], to: ['greet', 'tone'] },
-      { kind: 'data', from: ['greet', 'text'], to: ['show', 'text'] },
-      { kind: 'data', from: ['greet', 'text'], to: ['done', 'text'] },
-    ],
-  };
-  assert.equal(
-    (
-      await call('POST', flowBase, {
-        id: 'form-flow',
-        value: { name: '表单流程', graph: formGraph },
-      })
-    ).status,
-    200,
-  );
-  const form = (await (await call('GET', `${flowBase}/form-flow/form`)).json()) as {
-    key: string;
-    source: string;
-    defaultValue?: unknown;
-  }[];
-  assert.deepEqual(
-    form.map((row) => [row.key, row.source, row.defaultValue]),
-    [
-      ['name', 'input', undefined],
-      ['tone', 'input', '！'],
-    ],
-  );
-  const versionedForm = await call('GET', `${flowBase}/form-flow/form?version=1`);
-  assert.equal(versionedForm.status, 400);
-  assert.equal((await versionedForm.json()).code, 'INVALID_VERSION');
-  const staleForm = await call('GET', `${flowBase}/form-flow/form?version=99`);
-  assert.equal(staleForm.status, 400);
-  assert.equal((await staleForm.json()).code, 'INVALID_VERSION');
-  const formRun = await (
-    await call('POST', `projects/${info.id}/runs`, {
-      workflowId: 'form-flow',
-      inputs: { name: '世界' },
-    })
-  ).json();
+  assert.equal((await call('GET', `${flowBase}/draft/form`)).status,400);
+  const start = (body:unknown)=>call('POST', `projects/${info.id}/runs`, body);
+  assert.equal((await start({workflowId:'draft'})).status,400);
+  assert.equal((await start({workflowId:'main',inputs:{}})).status,400);
+  assert.equal((await start({workflowId:'main',handoff:{}})).status,400);
+  assert.equal(service.projects.runs(info.id).length,0);
+  const mainRun = await (await start({workflowId:'main'})).json();
   await service.idle();
-  const formView = await (await call('GET', `projects/${info.id}/runs/${formRun.runId}`)).json();
-  assert.equal(formView.status, 'completed');
-  assert.deepEqual(formView.output, { text: '你好，世界！' });
-  const formFile = JSON.parse(
-    readFileSync(join(projectDir, '.weave/runs', formRun.runId + '.json'), 'utf8'),
-  );
-  assert.equal('startInputs' in formFile.snapshot, false, '公开镜像不保存私有执行输入');
-  assert.equal(
-    formFile.snapshot.workflow.graph.nodes.find((node: { id: string }) => node.id === 'user').config.value,
-    '世界',
-  );
-
-  // start and input nodes can coexist; colliding form keys are disambiguated.
-  const mixedGraph = {
-    nodes: [
-      { id: 'start', type: 'start', config: { outputs: { name: 'String' } } },
-      { id: 'user', type: 'input', config: { name: 'name', inputType: 'String' } },
-      { id: 'greet', type: 'template', config: { template: '{{name}}-{{other}}' } },
-      { id: 'done', type: 'end', config: { inputs: { text: 'String' } } },
-    ],
-    edges: [
-      { kind: 'data', from: ['start', 'name'], to: ['greet', 'name'] },
-      { kind: 'data', from: ['user', 'value'], to: ['greet', 'other'] },
-      { kind: 'data', from: ['greet', 'text'], to: ['done', 'text'] },
-    ],
-  };
-  assert.equal(
-    (
-      await call('POST', flowBase, {
-        id: 'mixed',
-        value: { name: '混合入口', graph: mixedGraph },
-      })
-    ).status,
-    200,
-  );
-  const mixedForm = (await (await call('GET', `${flowBase}/mixed/form`)).json()) as {
-    key: string;
-    source: string;
-  }[];
-  assert.deepEqual(
-    mixedForm.map((row) => [row.key, row.source]),
-    [
-      ['name', 'start'],
-      ['user.name', 'input'],
-    ],
-  );
-  const mixedRun = await (
-    await call('POST', `projects/${info.id}/runs`, {
-      workflowId: 'mixed',
-      inputs: { name: '入口', 'user.name': '输入' },
-    })
-  ).json();
-  await service.idle();
-  const mixedView = await (await call('GET', `projects/${info.id}/runs/${mixedRun.runId}`)).json();
-  assert.equal(mixedView.status, 'completed');
-  assert.deepEqual(mixedView.output, { text: '入口-输入' });
-
-  // The original start-only template behavior is unchanged.
-  const mainForm = (await (await call('GET', `${flowBase}/main/form`)).json()) as {
-    key: string;
-    source: string;
-  }[];
-  assert.deepEqual(
-    mainForm.map((row) => [row.key, row.source]),
-    [['task', 'start']],
-  );
-  const mainRun = await (
-    await call('POST', `projects/${info.id}/runs`, {
-      workflowId: 'main',
-      inputs: { task: '旧模板' },
-    })
-  ).json();
-  await service.idle();
-  const mainView = await (await call('GET', `projects/${info.id}/runs/${mainRun.runId}`)).json();
-  assert.equal(mainView.status, 'completed');
-  assert.deepEqual(mainView.output, { task: '旧模板' });
+  assert.deepEqual(service.snapshot(mainRun.runId).output,{task:''});
 
   // A failed project run can only be followed by a brand-new run from the current definition.
   const failingGraph = {

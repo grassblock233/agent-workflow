@@ -1,0 +1,70 @@
+{
+  "name": "群聊",
+  "graph": {
+    "nodes": [
+      {
+        "id": "topic",
+        "type": "input",
+        "label": "讨论主题",
+        "config": {
+          "value": ""
+        }
+      },
+      {
+        "id": "chat",
+        "type": "module",
+        "label": "群聊讨论",
+        "config": {
+          "kind": "atomic",
+          "name": "group-chat",
+          "host": "facilitator",
+          "participants": [
+            "analyst",
+            "designer"
+          ],
+          "speechRule": "host",
+          "arbitration": true
+        }
+      },
+      {
+        "id": "out",
+        "type": "end",
+        "label": "出口",
+        "config": {
+          "inputs": [
+            {
+              "id": "text",
+              "label": "讨论结论"
+            }
+          ]
+        }
+      }
+    ],
+    "edges": [
+      {
+        "id": "question",
+        "kind": "data",
+        "from": [
+          "topic",
+          "value"
+        ],
+        "to": [
+          "chat",
+          "topic"
+        ]
+      },
+      {
+        "id": "result",
+        "kind": "data",
+        "from": [
+          "chat",
+          "text"
+        ],
+        "to": [
+          "out",
+          "text"
+        ]
+      }
+    ]
+  }
+}

@@ -164,7 +164,6 @@ sequenceDiagram
 | `GET /projects/:id/reveal` | 只读定位查询（桌面主进程）：`kind=project\|run\|delivery`，另带 `runId` 或 `artifactId`，返回 `{kind, path}`，越界/缺失/虚拟交付返回 `REVEAL_NOT_LOCAL`、`REVEAL_PATH_NOT_FOUND` 或 `ARTIFACT_NOT_FOUND` |
 | `GET/POST /projects/:id/workflows`、`GET/PUT/DELETE /projects/:id/workflows/:id` | 当前工作流与布局 |
 | `/projects/:id/terminals` 集合与 `/:terminalId` 子路径 | 工程终端会话列出、创建、事件流、输入、尺寸与关闭；事件流按会话游标补读并报告缺口，属于长连接；关闭与迁移工程的路由先回收所属终端并返回清理结果 |
-| `GET /projects/:id/workflows/:id/form` | 运行表单字段，包含入口端口与公开输入节点 |
 | `POST /projects/:id/prompt-preview` | 预览角色提示词、可用工具、环境和授权提示 |
 | `POST /projects/:id/validate` | 整图校验；保存时由服务端做 draft 校验；传 `workflowId` 且 `mode:'run'` 时检查调用环 |
 | `GET/POST/PUT/DELETE /projects/:id/agents[/:id]` | 工程角色当前定义；`?version=` 或按旧版本写入返回 `INVALID_VERSION` |

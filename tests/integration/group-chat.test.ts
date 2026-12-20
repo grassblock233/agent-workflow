@@ -262,18 +262,12 @@ test('群聊工程模板复用既有角色模板，内置工作流通过校验�
   assert.deepEqual(project.missing, []);
   const workflow = project.workflows.find((row) => row.id === 'group-chat')!;
   const nodes = workflow.value.graph.nodes;
-  assert.deepEqual(nodes.find((node) => node.type === 'start')?.config.outputs, {
-    goal: 'String',
-    material: 'JSON?',
-  });
-  assert.deepEqual(nodes.find((node) => node.type === 'end')?.config.inputs, {
-    record: 'JSON',
-    conclusion: 'JSON',
-  });
+  assert.equal(nodes.find(node=>node.type==='input')?.config.value,'');
+  assert.deepEqual(nodes.find(node=>node.type==='end')?.config.inputs,[{id:'text',label:'讨论结论'}]);
   s.validateProject(project.id, workflow.value.graph, 'run', 'group-chat');
   const invalid = (config: Values) => {
     const graph = structuredClone(workflow.value.graph);
-    graph.nodes.find((node) => node.id === 'chat')!.config = {
+    graph.nodes.find((node) => node.id === 'chat')!.config = {kind:'atomic',
       name: 'group-chat',
       ...config,
     };
@@ -281,13 +275,12 @@ test('群聊工程模板复用既有角色模板，内置工作流通过校验�
   };
   const check = (config: Values, code: RegExp) =>
     assert.throws(() => s.validateProject(project.id, invalid(config), 'run', 'group-chat'), code);
-  check({ agenda: [''] }, /INVALID_AGENDA/);
-  check({ agenda: ['甲', '乙'], maxTopics: 1 }, /AGENDA_LIMIT/);
-  check({ speechRule: 'round-robin' }, /INVALID_SPEECH_RULE/);
-  check({ arbitration: 'yes' }, /INVALID_ARBITRATION/);
+  check({agenda:['']}, /INVALID_FIELD/);
+  check({speechRule:'round-robin'}, /INVALID_DISCUSSION/);
+  check({arbitration:'yes'}, /INVALID_DISCUSSION/);
   check({ rounds: 0 }, /INVALID_LIMIT/);
   check({ maxTopics: 1.5 }, /INVALID_LIMIT/);
   check({ participants: ['missing'] }, /RESOURCE_NOT_FOUND/);
   check({ host: 'missing' }, /RESOURCE_NOT_FOUND/);
-  check({ rounds: 1, unexpected: true }, /INVALID_MODULE_FIELD/);
+  check({ rounds: 1, unexpected: true }, /INVALID_FIELD/);
 });

@@ -33,8 +33,6 @@ import ProjectSettings from '../library/ProjectSettings';
 import RunHistory from '../library/RunHistory';
 import {manualSkills,SkillChoices,type Choice} from '../run/SkillChoices';
 import type {SkillSelection} from '@weave/contracts';
-import RunDialog from '../run/RunDialog';
-import { hasTextPorts } from '@weave/workflow/graph';
 import { useProjectGit } from './ProjectGit';
 import RunTraceDialog from '../run/RunTrace';
 import { useRunSnapshot } from '../run/useRunSnapshot';
@@ -226,7 +224,6 @@ export default function ProjectShell({
   const [nameDialog, setNameDialog] = useState<'create' | 'rename'>();
   const [deleteTarget, setDeleteTarget] = useState<Resource<Workflow>>();
   const [newWorkflowDefault, setNewWorkflowDefault] = useState('新工作流');
-  const [runOpen, setRunOpen] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const [narrow, setNarrow] = useState(isNarrow);
   const [drawerOpen, setDrawer] = useState(false);
@@ -253,7 +250,7 @@ export default function ProjectShell({
 
   // Unified workbench state.
   const [bindings, setBindings] = useState<Record<string, string>>({});
-  const [skillPrompt,setSkillPrompt]=useState<{workflowId:string;choices:Choice[]}>();
+  const [skillPrompt,setSkillPrompt]=useState<{workflowId:string;choices:Choice[];error?:string}>();
   const [starting, setStarting] = useState<string>();
   const [cancelling, setCancelling] = useState<string>();
   const [overviewOpen, setOverviewOpen] = useState(false);
@@ -288,7 +285,6 @@ export default function ProjectShell({
   const guardTrigger = useRef<HTMLElement | null>(null);
   const closeTrigger = useRef<HTMLElement | null>(null);
   const newWorkflowTrigger = useRef<HTMLElement | null>(null);
-  const runTrigger = useRef<HTMLButtonElement | null>(null);
   const menuButton = useRef<HTMLButtonElement | null>(null);
   const deleteTrigger = useRef<HTMLElement | null>(null);
   const navButton = useRef<HTMLButtonElement | null>(null);
@@ -1396,7 +1392,7 @@ export default function ProjectShell({
     setNameDialog('rename');
   }
 
-  async function openRunDialog(trigger?: HTMLElement | null) {
+  async function startWorkflow() {
     if (!activeWorkflow || !activeState || activeState.busy || locked) return;
     if (activeState.dirty) {
       const saved = await actionsRef.current.get(activeWorkflow.id)?.save('save');
@@ -1407,18 +1403,13 @@ export default function ProjectShell({
       updateBottomCollapsed(false);
       return;
     }
-    if (hasTextPorts(activeState.draft.graph)) {
-      const workflowId = activeWorkflow.id;
-      const choices = nodeTypes ? manualSkills(activeState.draft.graph,nodeTypes) : [];
-      if(choices.length) return setSkillPrompt({workflowId,choices});
-      return startTextRun(workflowId);
-    }
-    if (trigger) runTrigger.current = trigger as HTMLButtonElement;
-    setRunOpen(true);
+    const workflowId = activeWorkflow.id;
+    const choices = nodeTypes ? manualSkills(activeState.draft.graph,nodeTypes) : [];
+    if(choices.length) return setSkillPrompt({workflowId,choices});
+    return startTextRun(workflowId);
   }
 
   async function startTextRun(workflowId:string,skillSelections?:SkillSelection[]) {
-      setSkillPrompt(undefined);
       setStarting(workflowId);
       try {
         const started = await projects.startRun(projectId, { workflowId, skillSelections });
@@ -1430,14 +1421,16 @@ export default function ProjectShell({
         if (active) handleStarted(workflowId, active.id);
         else {
           setStarting(undefined);
-          setNotice(simpleError(error, '启动失败，请核对运行历史。'));
+          const message=simpleError(error, '启动失败，请核对运行历史。');
+          setSkillPrompt(old=>old?{...old,error:message}:undefined);
+          setNotice(message);
           actionsRef.current.get(workflowId)?.locate((error as Error).message);
         }
       }
   }
 
   function handleStarted(workflowIdKey: string, startedRunId: string) {
-    setRunOpen(false);
+    setSkillPrompt(undefined);
     setStarting(undefined);
     setBindings((previous) => ({ ...previous, [workflowIdKey]: startedRunId }));
     setOpenTabs((previous) =>
@@ -2240,7 +2233,6 @@ export default function ProjectShell({
                   </button>
                 )}
                 <button
-                  ref={runTrigger}
                   type="button"
                   className="proj-btn studio-run-btn"
                   disabled={!!git.reason || git.busy || mode !== 'edit' || !activeWorkflow || !activeState || activeState.busy}
@@ -2251,7 +2243,7 @@ export default function ProjectShell({
                         ? '保存当前工作流并打开运行表单'
                         : '打开运行表单'
                   )}
-                  onClick={(event) => openRunDialog(event.currentTarget)}
+                  onClick={() => startWorkflow()}
                 >
                   <Icon name="play-fill" size={13} />{' '}
                   {mode === 'starting' ? '正在启动…' : activeState?.dirty ? '保存并运行' : '运行'}
@@ -2786,25 +2778,7 @@ export default function ProjectShell({
           }}
         />
       )}
-      {skillPrompt && <SkillChoices choices={skillPrompt.choices} onClose={()=>setSkillPrompt(undefined)} start={picked=>startTextRun(skillPrompt.workflowId,picked)}/>}
-      {runOpen && activeWorkflow && (
-        <RunDialog
-          projectId={projectId}
-          workflow={activeWorkflow}
-          trigger={runTrigger}
-          onClose={() => {
-            setRunOpen(false);
-            setStarting(undefined);
-          }}
-          onStarting={(value) => setStarting(value ? activeWorkflow.id : undefined)}
-          onLocate={(message) => {
-            setRunOpen(false);
-            setStarting(undefined);
-            actionsRef.current.get(activeWorkflow.id)?.locate(message);
-          }}
-          onStarted={(startedRunId) => handleStarted(activeWorkflow.id, startedRunId)}
-        />
-      )}
+      {skillPrompt && <SkillChoices choices={skillPrompt.choices} error={skillPrompt.error} busy={!!starting} repair={'#'+projectPageHash(projectId,'tools')} onClose={()=>setSkillPrompt(undefined)} start={picked=>startTextRun(skillPrompt.workflowId,picked)}/>}
     </div>
   );
 }

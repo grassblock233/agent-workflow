@@ -485,7 +485,7 @@ test('B01 B02 无仓库和空仓库在 Core 和 HTTP 启动前拒绝，脏目录
   const project = h.project(dir);
   const {base,cookie} = await startHttp(t,h.service);
   const { csrf } = await (await fetch(base+'session',{headers:{cookie}})).json();
-  const input = { workflowId:'main', inputs:{task:'原文'} };
+  const input = { workflowId:'main' };
   const start = () => h.service.startProject(project.id,input);
   for (const code of ['GIT_NOT_INITIALIZED','GIT_INITIAL_COMMIT_REQUIRED']) {
     await assert.rejects(start(),new RegExp(code));
@@ -501,5 +501,5 @@ test('B01 B02 无仓库和空仓库在 Core 和 HTTP 启动前拒绝，脏目录
   write(dir,'dirty.txt','untracked');
   const run=await start();
   await h.service.idle();
-  assert.deepEqual(h.service.snapshot(run.id).output,{task:'原文'});
+  assert.deepEqual(h.service.snapshot(run.id).output,{task:''});
 });

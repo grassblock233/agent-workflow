@@ -11,7 +11,6 @@ import {
   terminal,
   type Graph,
   type Ports,
-  type RunInput,
   type Values,
 } from '@weave/workflow';
 import type {
@@ -103,7 +102,6 @@ export type ProjectDeps = {
   defaultGrants: Workspace['grants'];
   builtins: readonly string[];
   log?: (event: string, fields: Record<string, string | number>) => void;
-  form: (catalog: Catalog, graph: Graph) => RunInput[];
   builtinModules: () => Record<string, BuiltinModule>;
   modulePorts: (value: unknown) => { inputs: Ports; outputs: Ports } | undefined;
   hasClientFixture: () => boolean;
@@ -1052,11 +1050,6 @@ export class Projects {
 
   workflow(projectId: string, workflowId: string): Resource<Workflow> {
     return this.resource<Workflow>(projectId, 'workflow', workflowId);
-  }
-
-  workflowForm(projectId: string, workflowId: string) {
-    const workflow = this.resource<Workflow>(projectId, 'workflow', workflowId);
-    return this.deps.form(this.catalog(projectId), workflow.value.graph);
   }
 
   agents(projectId: string): Resource<AgentDefinition>[] {

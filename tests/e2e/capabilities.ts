@@ -135,14 +135,14 @@ function askWorkflow(name: string, first: string, second: string) {
     name,
     graph: {
       nodes: [
-        { id: 'in', type: 'start', config: { outputs: {} } },
+        { id: 'in', type: 'start', config: { outputs: [] } },
         {
           id: 'q1',
           type: 'tool',
           config: {
             name: 'ask_user',
-            arguments: {
-              questions: [
+            params: {
+              questions: {source:'literal',value:[
                 { type: 'text', question: first },
                 {
                   type: 'single_select',
@@ -156,7 +156,7 @@ function askWorkflow(name: string, first: string, second: string) {
                   allow_custom: true,
                   options: [{ label: '邮件' }, { label: '站内信' }],
                 },
-              ],
+              ]},
             },
           },
         },
@@ -165,16 +165,16 @@ function askWorkflow(name: string, first: string, second: string) {
           type: 'tool',
           config: {
             name: 'ask_user',
-            arguments: { questions: [{ type: 'text', question: second }] },
+            params: { questions: {source:'literal',value:[{ type: 'text', question: second }]} },
           },
         },
-        { id: 'out', type: 'end', config: { inputs: { text: 'String' } } },
+        { id: 'out', type: 'end', config: { inputs:[{id:'text',label:'正文'}] } },
       ],
       edges: [
-        { kind: 'control', from: 'in', to: 'q1' },
-        { kind: 'control', from: 'q1', to: 'q2' },
-        { kind: 'control', from: 'q2', to: 'out' },
-        { kind: 'data', from: ['q2', 'text'], to: ['out', 'text'] },
+        { id:'in-control', kind: 'control', from: 'in', to: 'q1' },
+        { id:'q1-control', kind: 'control', from: 'q1', to: 'q2' },
+        { id:'q2-control', kind: 'control', from: 'q2', to: 'out' },
+        { id:'q2-data', kind: 'data', from: ['q2', 'text'], to: ['out', 'text'] },
       ],
     },
   };
@@ -484,7 +484,7 @@ try {
   assert.doesNotMatch(initialFirstToolsText, /mcp__mock__load_tools/);
   const missingSection = editor.locator('section[aria-label="缺失与阻塞原因"]');
   const missingText = await missingSection.innerText();
-  assert.match(missingText, /必需的手动技能需要在运行表单中选择：release-check/);
+  assert.match(missingText, /启动前需选择必需的手动技能：release-check/);
   assert.match(missingText, /工具未授权：echo/);
   assert.match(missingText, /运行前请补齐必需的能力依赖/);
   assert.match(await editor.locator('section[aria-label="启动正文"]').innerText(), /固定加载 0/);
@@ -503,7 +503,7 @@ try {
   ).waitFor();
   await editor.locator('section[aria-label="启动正文"] pre').filter({ hasText: 'RELEASE_CHECK_BODY' }).waitFor();
   await missingSection.getByText('缺失与阻塞原因（2）').waitFor();
-  assert.doesNotMatch(await missingSection.innerText(), /必需的手动技能需要在运行表单中选择/);
+  assert.doesNotMatch(await missingSection.innerText(), /启动前需选择必需的手动技能/);
   assert.match(await missingSection.innerText(), /工具未授权：echo/);
   assert.match(await missingSection.innerText(), /运行前请补齐必需的能力依赖/);
   assert.equal(markerCount(), markerBeforePreview, '预览不应启动 MCP 进程');
@@ -601,13 +601,13 @@ try {
       name: '能力验收流程',
       graph: {
         nodes: [
-          { id: 'start', type: 'start', config: { outputs: { task: 'String' } } },
-          { id: 'worker', type: 'agent', config: { template: 'cap-mcp-role' } },
-          { id: 'end', type: 'end', config: { inputs: { text: 'String' } } },
+          { id: 'start', type: 'start', config: { outputs:[{id:'task',label:'任务',default:'执行能力验收'}] } },
+          { id: 'worker', type: 'agent', config: { mode:'normal',inputs:[{id:'task',label:'任务'}],template: 'cap-mcp-role' } },
+          { id: 'end', type: 'end', config: { inputs:[{id:'text',label:'正文'}] } },
         ],
         edges: [
-          { kind: 'data', from: ['start', 'task'], to: ['worker', 'task'] },
-          { kind: 'data', from: ['worker', 'text'], to: ['end', 'text'] },
+          { id:'start-data', kind: 'data', from: ['start', 'task'], to: ['worker', 'task'] },
+          { id:'worker-data', kind: 'data', from: ['worker', 'text'], to: ['end', 'text'] },
         ],
       },
     } as never,
@@ -635,41 +635,37 @@ try {
 
   const openRun = async () => {
     await page.locator('.studio-actions .studio-run-btn').click();
-    const dialog = page.getByRole('dialog', { name: '运行工作流' });
+    const dialog = page.getByRole('dialog', { name:'选择本次运行的手动技能' });
     await dialog.waitFor();
-    await dialog.locator('textarea').first().fill('执行能力验收');
-    await dialog.locator('label.run-choice').filter({ hasText: 'release-check' }).waitFor();
+    await dialog.locator('label.choice').filter({ hasText: 'release-check' }).waitFor();
     return dialog;
   };
   const startRun = async () => {
     const dialog = await openRun();
-    await dialog.getByRole('button', { name: '启动运行', exact: true }).click();
+    await dialog.getByRole('button', { name: '运行', exact: true }).click();
     return dialog;
   };
   const startRunWithRequiredSkill = async () => {
     const dialog = await openRun();
     await dialog
-      .locator('label.run-choice')
+      .locator('label.choice')
       .filter({ hasText: 'release-check' })
       .locator('input[type="checkbox"]')
       .check();
-    await dialog.getByRole('button', { name: '启动运行', exact: true }).click();
+    await dialog.getByRole('button', { name: '运行', exact: true }).click();
     return dialog;
   };
 
   // 必需手动技能未选择时阻止启动。
   const snapshotsBefore = snapshotGets;
   const runDialog = await startRun();
+  assert.equal(await runDialog.locator('input:invalid').count(),1);
   await runDialog
-    .getByRole('alert')
-    .filter({ hasText: '请选择必需的技能：release-check' })
-    .waitFor();
-  await runDialog
-    .locator('label.run-choice')
+    .locator('label.choice')
     .filter({ hasText: 'release-check' })
     .locator('input[type="checkbox"]')
     .check();
-  await runDialog.getByRole('button', { name: '启动运行', exact: true }).click();
+  await runDialog.getByRole('button', { name: '运行', exact: true }).click();
   await runDialog.waitFor({ state: 'detached' });
   // 运行留在当前工作流画布中，不进入独立运行页；等待中显示“终止”与待办角标。
   assert.match(page.url(), /#project\/[^/]+\/workflow\/cap-flow$/);
@@ -1047,10 +1043,6 @@ try {
 
   const startRunNow = async () => {
     await page.locator('.studio-actions .studio-run-btn').click();
-    const dialog = page.getByRole('dialog', { name: '运行工作流' });
-    await dialog.waitFor();
-    await dialog.getByRole('button', { name: '启动运行', exact: true }).click();
-    await dialog.waitFor({ state: 'detached' });
   };
   const card = page.locator('.question-card');
   const runOf = (workflowId: string) =>
@@ -1173,13 +1165,13 @@ try {
       name: '暂停验收流程',
       graph: {
         nodes: [
-          { id: 'start', type: 'start', config: { outputs: { task: 'String' } } },
-          { id: 'worker', type: 'agent', config: { template: 'pause-viewer' } },
-          { id: 'end', type: 'end', config: { inputs: { text: 'String' } } },
+          { id: 'start', type: 'start', config: { outputs:[{id:'task',label:'任务',default:'执行能力验收'}] } },
+          { id: 'worker', type: 'agent', config: { mode:'normal',inputs:[{id:'task',label:'任务'}],template: 'pause-viewer' } },
+          { id: 'end', type: 'end', config: { inputs:[{id:'text',label:'正文'}] } },
         ],
         edges: [
-          { kind: 'data', from: ['start', 'task'], to: ['worker', 'task'] },
-          { kind: 'data', from: ['worker', 'text'], to: ['end', 'text'] },
+          { id:'start-data', kind: 'data', from: ['start', 'task'], to: ['worker', 'task'] },
+          { id:'worker-data', kind: 'data', from: ['worker', 'text'], to: ['end', 'text'] },
         ],
       },
     } as never,
@@ -1189,11 +1181,6 @@ try {
   await page.locator('.studio-shell').waitFor();
   await page.locator('.studio-tab').filter({ hasText: '暂停验收流程' }).waitFor();
   await page.locator('.studio-actions .studio-run-btn').click();
-  const pauseDialog = page.getByRole('dialog', { name: '运行工作流' });
-  await pauseDialog.waitFor();
-  await pauseDialog.locator('textarea').first().fill('执行暂停验收');
-  await pauseDialog.getByRole('button', { name: '启动运行', exact: true }).click();
-  await pauseDialog.waitFor({ state: 'detached' });
   await card.getByText(/暂停期间的待办/).waitFor({ timeout: 25000 });
   await page.locator('.studio-run-mode').filter({ hasText: '等待中' }).waitFor();
   await waitStatus('pause-flow', ['waiting'], '暂停场景等待');

@@ -102,7 +102,7 @@
 
 ## 12. 工程、资源库与连接测试
 
-工程路由以 `/api/v1/projects` 开头，由 [@weave/http](../../packages/http/README.md#工程与仓库路由)挂载；[Projects](../../packages/projects/README.md) 管理工程生命周期、资源和运行表单，[Core](../../packages/core/README.md#工程目录与工程-api) 负责启动运行和查询历史，路径和请求形状以[HTTP 接口表](../../packages/http/README.md#工程与仓库路由)为准。工程目录、本机状态和迁移行为见[工程与欢迎页](../guides/projects.md)。
+工程路由以 `/api/v1/projects` 开头，由 [@weave/http](../../packages/http/README.md#工程与仓库路由)挂载；[Projects](../../packages/projects/README.md) 管理工程生命周期与资源，[Core](../../packages/core/README.md#工程目录与工程-api) 负责启动运行和查询历史，路径和请求形状以[HTTP 接口表](../../packages/http/README.md#工程与仓库路由)为准。工程目录、本机状态和迁移行为见[工程与欢迎页](../guides/projects.md)。
 
 工程根目录由跨进程锁保护。目录迁移或重新打开到新路径时，本机工具授权恢复默认，`mcpBindings`、`mcpGrants` 与 `readOnlyMcpExceptions` 清空，已有 `disabledSkills` 保守保留；角色文件只保存逻辑绑定。`POST /projects`、`POST /projects/open` 的 body 可带页面会话标识 `session`，成功后 `ProjectInfo.leaseId` 返回该编辑会话句柄；`POST /projects/:id/lease` 为刷新或深链接重新登记（body `{owner}`），`POST /projects/:id/lease/renew` 按 `{leaseId}` 续约，`POST /projects/:id/close` 携带 `{leaseId}` 只释放该句柄。没有提供句柄的旧关闭请求不释放其他持有者；没有提供 `session` 的旧打开与写入只使用本次操作期间的临时锁。另一窗口或进程持有工程锁时，打开、写入、运行启动、目录迁移和恢复返回 409 `PROJECT_BUSY`。
 
@@ -124,7 +124,7 @@
 
 工程模块接口位于 `/projects/:id/modules`：`GET/POST` 列表与创建，`GET/PUT/DELETE /:moduleId` 读取、保存替换与删除；POST body `{value, id?, note?}`，PUT body `{value, expectedVersion, note?}`。新模块必须包含有效入口/出口图，公开端口由 `endpoints` 推导；`value` 只接受 `name`、`description`、`graph`、`layout`。`LibraryModule` 提供 `version`、`inputs/outputs` 和 `editable`；`ProjectInfo.modules` 只列当前定义，不提供模块历史。`GET /projects/:id/modules/:moduleId` 与 `/agents/:agentId` 携带 `?version=` 时返回 `INVALID_VERSION`。
 
-`GET /projects/:id/workflows/:workflowId` 和对应的 `/form` 始终读取当前内容；携带 `?version=` 时返回 `INVALID_VERSION`。PUT 使用 `expectedVersion` 校验并发修改，成功后覆盖工作流并递增内部修订号，冲突返回 409。
+`GET /projects/:id/workflows/:workflowId` 始终读取当前内容；携带 `?version=` 时返回 `INVALID_VERSION`。PUT 使用 `expectedVersion` 校验并发修改，成功后覆盖工作流并递增内部修订号，冲突返回 409。
 
 `POST /projects/:id/runs/:runId/save-module` 只对本机未结束运行生效，把运行中的图另存为工程模块，请求体为 `{name, description?, nodeInvocationId?}`，返回新建的 `Resource<ProjectModule>`。带 `nodeInvocationId` 时定位该节点槽的子帧并保存其当前图（含运行时图编辑结果）；省略时保存根图。保存复用模块创建校验，只新增模块资源，不修改原工作流或模板；终态或工程镜像运行返回 `RUN_TERMINAL`，节点槽不存在返回 `NODE_INVOCATION_NOT_FOUND`，槽位没有子帧返回 `NO_CHILD_FRAME`。
 

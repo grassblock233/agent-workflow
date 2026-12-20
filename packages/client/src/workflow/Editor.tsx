@@ -657,7 +657,7 @@ export default function Editor({
     }
     if (n.type === 'merge'||n.type==='wait') n.config={inputs:['a','b'].map(id=>({id,label:id,required:n.type==='wait'}))};
     if (n.type === 'input') n.config = { value: '' };
-    if (n.type === 'template') n.config = { template: '{{text}}' };
+    if (n.type === 'template') n.config = { template: '{{value}}' };
     if (n.type === 'concat') n.config = { inputs: ['a','b'].map(id => ({id,label:id})), separator: '' };
     if (n.type === 'tool') n.config = { name: type.name, params: type.name==='write_file'?{path:{source:'literal',value:''},content:{source:'edge'}}:{} };
     if (n.type === 'module' && type.defaults?.kind) {
@@ -979,6 +979,13 @@ export default function Editor({
         }}
         onNodeAction={nodeAction}
         onEdgeAction={edgeAction}
+        candidate={type=>{
+          if(['start','call','memory','note'].includes(type.type))return;
+          if(hasTextPorts(g)&&(!['end','agent','condition','merge','wait','template','concat','tool','question','confirm'].includes(type.type)
+             && !(type.type==='module'&&type.defaults?.kind)))return;
+          if(type.type==='end'&&g.nodes.some(n=>n.type==='end'))return;
+          return instantiate(type);
+        }}
         onConnectCreate={addConnected}
         visible={visible}
         readOnly={locked}

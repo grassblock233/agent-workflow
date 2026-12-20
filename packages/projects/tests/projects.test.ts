@@ -19,7 +19,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Conflict, Database, type Versioned } from '@weave/dao';
 import type { AgentDefinition } from '@weave/agent-node';
-import type { Graph, Ports, RunInput } from '@weave/workflow';
+import type { Graph, Ports } from '@weave/workflow';
 import type {
   Catalog,
   ModelResource,
@@ -54,7 +54,6 @@ const defaultGrants: Workspace['grants'] = { shell: 'ask' };
 
 type StoredAgent = AgentDefinition & { builtIn?: boolean };
 type Validate = (projectId: string, graph: Graph, mode?: 'run' | 'draft') => void;
-type Form = (catalog: Catalog, graph: Graph) => RunInput[];
 type ModulePorts = (value: unknown) => { inputs: Ports; outputs: Ports } | undefined;
 
 type HarnessOptions = {
@@ -65,7 +64,6 @@ type HarnessOptions = {
   builtinModules?: () => Record<string, BuiltinModule>;
   modulePorts?: ModulePorts;
   validate?: Validate;
-  form?: Form;
   seed?: boolean;
 };
 
@@ -206,7 +204,6 @@ function setup(t: TestContext, options: HarnessOptions = {}) {
 
   const calls = {
     validate: [] as { projectId: string; graph: Graph; mode?: 'run' | 'draft' }[],
-    form: [] as { catalog: Catalog; graph: Graph }[],
     modulePorts: [] as unknown[],
     workspacePolicyChanged: [] as string[],
     credentialAvailable: [] as { providerId: string; provider: Provider }[],
@@ -217,7 +214,6 @@ function setup(t: TestContext, options: HarnessOptions = {}) {
 
   const control: {
     validate: Validate;
-    form: Form;
     builtinModules: () => Record<string, BuiltinModule>;
     modulePorts: ModulePorts;
     hasClientFixture: boolean;
@@ -226,7 +222,6 @@ function setup(t: TestContext, options: HarnessOptions = {}) {
     failAgentTemplatePublish?: Error;
   } = {
     validate: options.validate ?? (() => {}),
-    form: options.form ?? (() => []),
     builtinModules: options.builtinModules ?? (() => ({})),
     modulePorts: options.modulePorts ?? (() => undefined),
     hasClientFixture: options.hasClientFixture ?? false,
@@ -312,10 +307,6 @@ function setup(t: TestContext, options: HarnessOptions = {}) {
     defaultGrants: { ...defaultGrants },
     builtins: options.builtins ?? ['read_file', 'write_file', 'grep'],
     log: (event, fields) => calls.log.push({ event, fields }),
-    form: (catalog, graph) => {
-      calls.form.push({ catalog, graph });
-      return control.form(catalog, graph);
-    },
     builtinModules: () => control.builtinModules(),
     modulePorts: (value): { inputs: Ports; outputs: Ports } | undefined => {
       calls.modulePorts.push(value);
@@ -362,7 +353,7 @@ test('templatesSummary：省略 templates 时读取仓库模板，自定义目�
   assert.deepEqual(blank, {
     id: 'blank',
     name: '空白工程',
-    description: '从一个只有入口和出口的主流程开始，按需添加节点、角色和工作流。',
+    description: '从用户输入连接到出口的主流程开始，按需添加节点、角色和工作流。',
     workflows: [{ id: 'main', name: '主流程', nodes: 2 }],
     agents: [],
     prerequisites: [],
@@ -950,7 +941,7 @@ test('locate/manifest/isProjectWorkspace：最近记录回退、失效 workspace
   assert.equal(locatedInfo.path, main.path);
 });
 
-test('workflow CRUD：草稿校验放行/拒绝、单份覆盖保存、冲突、删除与注入 form', (t) => {
+test('workflow CRUD：草稿校验放行/拒绝、单份覆盖保存、冲突、删除', (t) => {
   const h = setup(t);
   h.seedWorkflow('base-flow', { name: '全局流程', graph: blankGraph() });
   const project = h.projects.create({
@@ -1146,45 +1137,7 @@ test('workflow CRUD：草稿校验放行/拒绝、单份覆盖保存、冲突、
     deleted: true,
   });
 
-  // workflowForm 直接把合并后的 catalog 与工作流图交给注入的 form。
-  const formGraph = blankGraph();
-  const formFlow = h.projects.createWorkflow(project.id, {
-    id: 'form-flow',
-    value: { name: '表单流程', graph: formGraph },
-  });
-  const formRows: RunInput[] = [
-    {
-      key: 'task',
-      node: 'start',
-      port: 'task',
-      name: 'task',
-      type: 'String',
-      required: true,
-      order: 0,
-      source: 'start',
-    },
-  ];
-  h.control.form = () => formRows;
-  assert.equal(h.projects.workflowForm(project.id, formFlow.id), formRows);
-  const formCall = h.calls.form.at(-1);
-  assert.ok(formCall);
-  assert.deepEqual(formCall.graph, formGraph);
-  assert.equal(
-    formCall.catalog.projectWorkflows?.some((row) => row.id === formFlow.id),
-    true,
-  );
-  assert.equal(
-    formCall.catalog.workflows.some((row) => row.id === formFlow.id),
-    true,
-  );
-  assert.equal(
-    formCall.catalog.workflows.some((row) => row.id === 'base-flow'),
-    true,
-  );
-  assert.equal(
-    failure(() => h.projects.workflowForm(project.id, 'missing-form')).message,
-    'RESOURCE_NOT_FOUND workflow/missing-form',
-  );
+
 });
 
 test('agent CRUD：注入 builtins 校验、单份当前定义、冲突与删除', (t) => {

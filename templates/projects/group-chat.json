@@ -2,7 +2,7 @@
   "format": "weave.project-template/2",
   "id": "group-chat",
   "name": "群聊",
-  "description": "由主持人组织多名角色按议题逐轮发言并汇总结论，支持预置议题与末轮用户裁决。",
+  "description": "主持人组织成员按议题发言，汇总讨论结论。",
   "defaultWorkflow": "group-chat",
   "prerequisites": [
     "model",
@@ -25,7 +25,7 @@
   "workflows": [
     {
       "id": "group-chat",
-      "ref": "group-chat"
+      "ref": "group-chat/text.json"
     }
   ]
 }

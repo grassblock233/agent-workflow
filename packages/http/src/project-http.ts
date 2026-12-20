@@ -171,10 +171,6 @@ export function projectRoutes(api: Router, service: Service) {
   });
 
   api.get('/projects/:id/workflows', (req, res) => send(res, projects.workflows(String(req.params.id))));
-  api.get('/projects/:id/workflows/:workflowId/form', (req, res) => {
-    if (req.query.version !== undefined) throw Error('INVALID_VERSION');
-    send(res, projects.workflowForm(String(req.params.id), String(req.params.workflowId)));
-  });
   api.get('/projects/:id/workflows/:workflowId', (req, res) => {
     if (req.query.version !== undefined) throw Error('INVALID_VERSION');
     send(res, projects.workflow(String(req.params.id), String(req.params.workflowId)));

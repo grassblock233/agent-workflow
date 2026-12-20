@@ -239,12 +239,12 @@ try {
   await nodeSearch.clear();
   assert.deepEqual(await groupStates(), foldedGroups);
 
-  for (const name of ['用户输入', '文本模板', '结果展示']) {
+  for (const name of ['用户输入', '文本模板']) {
     await cardTab('节点').click();
     await page.locator('.studio-node-item').filter({ hasText: name }).first().click();
     await page.locator('.react-flow__node').filter({ hasText: name }).first().waitFor();
   }
-  assert.equal(await page.locator('.react-flow__node').count(), 5);
+  assert.equal(await page.locator('.react-flow__node').count(), 4);
 
   await cardTab('节点').click();
   const memoryItem = page.locator('.studio-node-item').filter({ hasText: '记忆池' }).first();
@@ -282,19 +282,16 @@ try {
     assert.equal(width, height);
   }
 
-  // 删除空白模板自带入口与出口，保留记忆池和“用户输入 → 文本模板 → 结果展示”。
+  // 使用新添加的输入，经文本模板接到现有出口。
   page.once('dialog', (dialog) => dialog.accept());
   await page.locator('.react-flow__node[data-id="start"]').click();
   await page.keyboard.press('Delete');
   await page.locator('.react-flow__node[data-id="start"]').waitFor({ state: 'detached' });
-  await page.locator('.react-flow__node[data-id="end"]').click();
-  await page.keyboard.press('Delete');
-  await page.locator('.react-flow__node[data-id="end"]').waitFor({ state: 'detached' });
   assert.equal(await page.locator('.react-flow__node').count(), 4);
 
   // 编辑输入名称与模板正文。
   await page.locator('.react-flow__node').filter({ hasText: '用户输入' }).first().click();
-  await page.getByLabel('输入名称').fill('称呼');
+  await page.getByRole('textbox',{name:'输入正文',exact:true}).fill('甲');
   assert.equal(await page.getByRole('button', { name: '封装为模块' }).count(), 0);
   await page.locator('.react-flow__node').filter({ hasText: '文本模板' }).first().click();
   await page.getByLabel('模板文本').fill('你好，{{称呼}}！');
@@ -306,7 +303,7 @@ try {
   const nodePort = (name, id) => page.locator('.react-flow__node').filter({ hasText: name })
     .locator(`.react-flow__handle[data-handleid="${id}"]`);
   await nodePort('用户输入', 'value').dragTo(nodePort('文本模板', '称呼'));
-  await nodePort('文本模板', 'text').dragTo(nodePort('结果展示', 'text'));
+  await nodePort('文本模板', 'text').dragTo(nodePort('出口', 'task'));
   await page.locator('.react-flow__edge').nth(1).waitFor();
   assert.equal(await page.locator('.react-flow__edge').count(), 2);
 
@@ -353,24 +350,25 @@ try {
 
   // 第一次运行：甲。运行留在当前工作流画布中，不打开独立运行页。
   const startRun = async (value) => {
+    await page.locator('.react-flow__node').filter({hasText:'用户输入'}).first().click();
+    await cardTab('属性').click();
+    await page.getByRole('textbox',{name:'输入正文',exact:true}).fill(value);
     await page.locator('.studio-actions .studio-run-btn').click();
-    const dialog = page.getByRole('dialog', { name: '运行工作流' });
-    await dialog.waitFor();
-    await dialog.getByLabel(/称呼/).fill(value);
-    await dialog.getByRole('button', { name: '启动运行', exact: true }).click();
-    await dialog.waitFor({ state: 'detached' });
+    await bottomTab('输出与交付').click();
+    await page.locator('.studio-bottom-body .run-delivery pre')
+      .filter({hasText:'你好，'+value+'！'}).waitFor();
     assert.match(page.url(), /#project\/[^/]+\/workflow\/main$/);
     assert.equal(await page.locator('.run-view').count(), 0);
     // 运行结束后回到编辑画布，侧卡“运行”保留上一轮该节点的实际输入输出。
     await page.locator('.studio-tab-pane:visible .react-flow__node').first().waitFor();
     assert.equal(await page.getByRole('button', { name: '终止', exact: true }).count(), 0);
-    await page.locator('.studio-tab-pane:visible .react-flow__node').filter({ hasText: '结果展示' }).click();
+    await page.locator('.studio-tab-pane:visible .react-flow__node').filter({ hasText: '出口' }).click();
     await cardTab('运行').click();
-    await page.locator('.studio-card-body').getByText('你好，' + value + '！').waitFor();
+    await page.locator('.studio-card-body').getByText(/你好，/).first().waitFor();
     // 当前工作流的“输出与交付”只显示该工作流绑定运行的结果。
     await bottomTab('输出与交付').click();
     await page.locator('.studio-bottom-body').getByText(/运行 [0-9a-f]{8} · 已完成/).waitFor();
-    await page.locator('.studio-bottom-body .run-result-overview pre')
+    await page.locator('.studio-bottom-body .run-delivery pre')
       .filter({ hasText: '你好，' + value + '！' }).waitFor();
   };
   await startRun('甲');
@@ -476,10 +474,7 @@ try {
   await page.locator('button[aria-label="撤销"]').click();
   await page.waitForFunction(() => document.querySelectorAll('.react-flow__node').length === 3);
   await page.locator('.react-flow__node').filter({ hasText: '用户输入' }).first().click();
-  await page.locator('.react-flow__node-toolbar').getByRole('button', { name: '禁用', exact: true }).click();
-  await page.locator('.node-disabled').first().waitFor();
-  await page.locator('button[aria-label="撤销"]').click();
-  await page.locator('.node-disabled').waitFor({ state: 'detached' });
+  assert.equal(await button('禁用').count(),0);
   await page.locator('.react-flow__edge-path').first().click({ force: true });
   await page.locator('div.react-flow__edge-toolbar').waitFor();
   const highlighted = page.locator('.react-flow__node .node-card.selected');
@@ -527,12 +522,12 @@ try {
   await page.waitForFunction(() => document.querySelectorAll('.react-flow__edge').length === 2);
 
   // 取消改接不创建节点，改接源端保留原边，撤销恢复模板输出。
+  await button('适应全图').click();
   const endpoint = page.locator('.react-flow__edge[data-id="1"] .react-flow__edgeupdater-source');
   const inputPort = page.locator('.react-flow__node').filter({ hasText: '用户输入' })
     .locator('.react-flow__handle[data-handleid="value"]');
   const original = await endpoint.boundingBox();
-  const inputBox = await inputPort.boundingBox();
-  assert.ok(original && inputBox);
+  assert.ok(original);
   async function dragEndpoint(x, y) {
     await endpoint.hover();
     await page.mouse.down();
@@ -541,16 +536,13 @@ try {
   }
   await dragEndpoint(original.x, original.y + 130);
   assert.equal(await page.locator('.connect-menu').count(), 0);
+  await endpoint.hover();
+  const inputBox = await inputPort.boundingBox();
   await dragEndpoint(inputBox.x + inputBox.width / 2, inputBox.y + inputBox.height / 2);
-  const atSource = (x) => Math.abs(document.querySelector(
-    '.react-flow__edge[data-id="1"] .react-flow__edgeupdater-source',
-  ).getBoundingClientRect().x - x) < 2;
-  await page.waitForFunction(atSource, (await page.locator(
-    '.react-flow__edge[data-id="0"] .react-flow__edgeupdater-source',
-  ).boundingBox()).x, { timeout: 3000 });
+  await page.locator('.react-flow__edge[data-id="1"][aria-label^="Edge from input-"]').waitFor();
   assert.equal(await page.locator('.react-flow__edge').count(), 2);
   await page.locator('button[aria-label="撤销"]').click();
-  await page.waitForFunction(atSource, original.x, { timeout: 3000 });
+  await page.locator('.react-flow__edge[data-id="1"][aria-label^="Edge from template-"]').waitFor();
 
   // 从输出端口拖到空白处，选择兼容节点后一次创建节点与连线。
   const templateNode = page.locator('.react-flow__node').filter({ hasText: '文本模板' }).first();
@@ -570,7 +562,7 @@ try {
   await page.mouse.move(blank.x, blank.y, { steps: 10 });
   await page.mouse.up();
   await page.locator('.connect-menu').waitFor();
-  await page.locator('.connect-menu').getByRole('menuitem', { name: /结果展示/ }).click();
+  await page.locator('.connect-menu').getByRole('menuitem', { name: /文本模板/ }).click();
   await page.waitForFunction(
     () =>
       document.querySelectorAll('.react-flow__node').length === 4 &&

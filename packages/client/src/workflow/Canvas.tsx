@@ -181,6 +181,7 @@ type Props = {
   onEdgeAction?: (action: 'edit' | 'reconnect' | 'insert' | 'remove', index: number) => void;
   memoryPools?: readonly MemoryPoolView[];
   onMemoryChange?: (id: string, value: MemoryConfig) => void;
+  candidate?: (type:NodeType)=>Graph['nodes'][number] | undefined;
   onConnectCreate?: (
     typeIndex: number,
     position: { x: number; y: number },
@@ -507,22 +508,6 @@ function View(props: Props) {
         : { kind: 'data', from: [c.source, c.sourceHandle], to: [c.target, c.targetHandle] },
     );
   };
-  function candidateConfig(type: NodeType): Record<string, unknown> | undefined {
-    if (String(type.type) === 'call') return undefined;
-    if (type.type === 'module') return { name: type.name, ...(type.defaults ?? {}) };
-    if (type.defaults) return structuredClone(type.defaults);
-    if (type.type === 'agent')
-      return {
-        definition: { name: '分析员', systemPrompt: '根据输入给出分析结论。' },
-        tools: [],
-      };
-    if (type.type === 'condition')
-      return {
-        inputs: { value: 'Boolean' },
-        predicate: { op: 'exists', input: 'value' },
-      };
-    return undefined;
-  }
   function connectEnd(event: MouseEvent | TouchEvent, state: FinalConnectionState) {
     connecting(undefined);
     if (
@@ -545,13 +530,13 @@ function View(props: Props) {
     if (!control && !sourceType) return;
     const candidates: { typeIndex: number; title: string; port?: string }[] = [];
     types.nodes.forEach((type, typeIndex) => {
-      const config = candidateConfig(type);
-      if (!config) return;
+      const candidate = props.candidate?.(type);
+      if (!candidate) return;
       let port: string | undefined;
       if (!control) {
         let inputs: Record<string, string> = {};
         try {
-          inputs = ports({ id: '__candidate__', type: type.type, config }, types).inputs ?? {};
+          inputs = ports(candidate, types).inputs ?? {};
         } catch {
           return;
         }

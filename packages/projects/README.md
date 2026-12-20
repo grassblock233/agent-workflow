@@ -66,7 +66,6 @@ console.log(PROJECT_FORMAT, projects.templatesSummary().length);
 | `db` | 只使用 DAO 的 `resource`、`list`、`publish`、`runs` 操作 |
 | `store` | 读取当前工作区与目录、发布工作区与全局角色模板、判断凭据是否可用 |
 | `defaultGrants`、`builtins` | 新建或重新绑定工作区时的默认授权，以及角色工具名校验 |
-| `form` | 工程工作流的运行表单，由 Core 复用当前处理器与扩展解析 |
 | `builtinModules`、`modulePorts` | 内置业务模块的标题、版本、表单与端口，模块公开端口推导 |
 | `validate`、`hasClientFixture`、`workspacePolicyChanged`、`log` | 草稿校验、凭据夹具判断、目录变更通知与诊断记录 |
 | `leases` | 可注入的 `ProjectLeaseRegistry`；省略时每个 `Projects` 实例创建自己的注册表，两个 Service 仍通过操作系统锁互斥 |

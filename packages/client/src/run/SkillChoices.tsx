@@ -37,10 +37,16 @@ export function manualSkills(graph: Graph, types: NodeCatalog) {
 }
 export function SkillChoices({
   choices,
+  error,
+  busy,
+  repair,
   onClose,
   start,
 }: {
   choices: Choice[];
+  error?: string;
+  busy: boolean;
+  repair: string;
   onClose: () => void;
   start: (picked: SkillSelection[]) => void;
 }) {
@@ -58,6 +64,7 @@ export function SkillChoices({
         className="proj-dialog-layout"
         onSubmit={(e) => {
           e.preventDefault();
+          if (busy) return;
           start(
             choices.filter((_, i) => picked[i]).map(({ nodeId, id, source }) => ({ nodeId, id, source })),
           );
@@ -67,6 +74,14 @@ export function SkillChoices({
           <h2 id="choose-skills">选择本次运行的手动技能</h2>
         </header>
         <div className="proj-dialog-body stack">
+          {error && (
+            <p role="alert">
+              {error}{' '}
+              <a href={repair} onClick={onClose}>
+                打开能力库修复
+              </a>
+            </p>
+          )}
           {choices.map(({ nodeId, role, id, source, required }, i) => (
             <label key={i} className="choice">
               <input
@@ -88,7 +103,9 @@ export function SkillChoices({
           <button type="button" onClick={requestClose}>
             取消
           </button>
-          <button type="submit">运行</button>
+          <button type="submit" disabled={busy}>
+            运行
+          </button>
         </footer>
       </form>
     </dialog>

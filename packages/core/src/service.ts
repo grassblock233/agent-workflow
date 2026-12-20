@@ -7,7 +7,6 @@ import {
   createWorkflow,
   kinds,
   operators,
-  runInputs,
   terminal,
   slots,
   validate,
@@ -316,7 +315,6 @@ export class Service {
       defaultGrants,
       builtins,
       log: options.log,
-      form: (catalog, graph) => runInputs(graph, handlers(catalog, this.ext)),
       builtinModules: () => {
         const modules: Record<string, BuiltinModule> = {};
         for (const [id, handler] of Object.entries(this.ext.modules?.() ?? {}))
@@ -1533,7 +1531,7 @@ export class Service {
           continue;
         }
         if (binding.mode === 'manual' && binding.required === true && !selected) {
-          warnings.push('必需的手动技能需要在运行表单中选择：' + binding.id);
+          warnings.push('启动前需选择必需的手动技能：' + binding.id);
           continue;
         }
         if (binding.mode === 'auto' && item.modelInvocable) initial.add('skill');

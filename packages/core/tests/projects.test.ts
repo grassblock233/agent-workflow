@@ -173,10 +173,10 @@ test('模板摘要与模板工程创建：结构、业务文件不变、复制�
   const main = blank.workflows[0];
   assert.deepEqual(
     main.value.graph.nodes.map((node) => node.type),
-    ['start', 'end'],
+    ['input', 'end'],
   );
   assert.deepEqual(main.value.graph.edges, [
-    { kind: 'data', from: ['start', 'task'], to: ['end', 'task'] },
+    { id:'body',kind: 'data', from: ['start', 'value'], to: ['end', 'task'] },
   ]);
   const blankResource = JSON.parse(readFileSync(join(blankDir, '.weave/workflows/main.json'), 'utf8'));
   assert.equal(blankResource.format, 'weave.resource/3');
@@ -452,7 +452,7 @@ test('打开：真实路径、符号链接、复制件冲突与另存为独立�
   assert.equal(service.projects.recent()[0].path, projectDir);
   assert.ok(service.projects.recent()[0].lastOpenedAt >= firstOpenedAt);
 
-  const run = await service.startProject(created.id, { workflowId: 'main', inputs: { task: '复制前运行' } });
+  const run = await service.startProject(created.id, { workflowId: 'main' });
   await service.idle();
   assert.equal(service.snapshot(run.id).status, 'completed');
   assert.equal(existsSync(join(projectDir, '.weave/runs', run.id + '.json')), true);
@@ -948,7 +948,6 @@ test('运行镜像：提交后写入 .weave/runs、列表合并、仅文件恢�
   const main = service.projects.workflow(info.id, 'main');
   const first = await service.startProject(info.id, {
     workflowId: main.id,
-    inputs: { task: '空白任务' },
   });
   assert.equal(first.id, first.runId);
   await service.idle();
@@ -1171,7 +1170,7 @@ test('创建与更新：错误码、最近记录回滚与默认模型', async (t
   assert.match(failure(() => service.projects.info('missing-project')).message, /PROJECT_NOT_FOUND/);
 });
 
-test('工程工作流保存使用 draft 校验，启动前再按表单校验必填输入', async (t) => {
+test('工程工作流保存使用 draft 校验，启动前严格校验必填输入', async (t) => {
   const { dir, create } = setup(t);
   const service = create({ client: false });
   t.after(() => service.close());
@@ -1204,178 +1203,11 @@ test('工程工作流保存使用 draft 校验，启动前再按表单校验必�
     expectedVersion: 1,
   });
   assert.equal(updated.version, 2);
-  const form = service.projects.workflowForm(info.id, 'draft');
-  assert.deepEqual(
-    form.map((row) => ({
-      key: row.key,
-      source: row.source,
-      required: row.required,
-      type: row.type,
-    })),
-    [{ key: 'task', source: 'start', required: true, type: 'String' }],
-  );
   await assert.rejects(
-    () => service.startProject(info.id, { workflowId: 'draft', inputs: {} }),
-    /MISSING_REQUIRED_INPUT task/,
-  );
-  assert.equal(service.projects.runs(info.id).length, 0);
-  // With the form value present, the engine's strict run validation still rejects the draft.
-  await assert.rejects(
-    () => service.startProject(info.id, { workflowId: 'draft', inputs: { task: '补上' } }),
+    () => service.startProject(info.id, {workflowId:'draft'}),
     /MISSING_REQUIRED_INPUT|UNREACHABLE/,
   );
-  assert.equal(service.projects.runs(info.id).length, 0);
-});
-
-test('工程运行表单：input/template/result 无需 start，默认值进入 startInputs 与运行记录', async (t) => {
-  const { dir, create } = setup(t);
-  const service = create({ client: false });
-  t.after(() => service.close());
-  const projectDir = dir('form-project');
-  const info = service.projects.create({ name: '表单工程', path: projectDir, templateId: 'blank' });
-  emptyRepository(info.path);
-  const graph: Graph = {
-    nodes: [
-      { id: 'user', type: 'input', config: { name: 'name', inputType: 'String', description: '名字' } },
-      { id: 'tone', type: 'input', config: { name: 'tone', inputType: 'String', defaultValue: '！' } },
-      { id: 'greet', type: 'template', config: { template: '你好，{{name}}{{tone}}' } },
-      { id: 'show', type: 'result', config: {} },
-      { id: 'done', type: 'end', config: { inputs: { text: 'String' } } },
-    ],
-    edges: [
-      { kind: 'data', from: ['user', 'value'], to: ['greet', 'name'] },
-      { kind: 'data', from: ['tone', 'value'], to: ['greet', 'tone'] },
-      { kind: 'data', from: ['greet', 'text'], to: ['show', 'text'] },
-      { kind: 'data', from: ['greet', 'text'], to: ['done', 'text'] },
-    ],
-  };
-  service.projects.createWorkflow(info.id, { id: 'form-flow', value: { name: '表单流程', graph } });
-  const form = service.projects.workflowForm(info.id, 'form-flow');
-  assert.deepEqual(
-    form.map((row) => ({
-      key: row.key,
-      node: row.node,
-      port: row.port,
-      name: row.name,
-      type: row.type,
-      required: row.required,
-      source: row.source,
-      defaultValue: row.defaultValue,
-    })),
-    [
-      {
-        key: 'name',
-        node: 'user',
-        port: 'value',
-        name: 'name',
-        type: 'String',
-        required: true,
-        source: 'input',
-        defaultValue: undefined,
-      },
-      {
-        key: 'tone',
-        node: 'tone',
-        port: 'value',
-        name: 'tone',
-        type: 'String',
-        required: true,
-        source: 'input',
-        defaultValue: '！',
-      },
-    ],
-  );
-  await assert.rejects(
-    () => service.startProject(info.id, { workflowId: 'form-flow', inputs: {} }),
-    /MISSING_REQUIRED_INPUT name/,
-  );
-  await assert.rejects(
-    () =>
-      service.startProject(info.id, { workflowId: 'form-flow', inputs: { name: '世界', extra: 'x' } }),
-    /UNDECLARED_PORT extra/,
-  );
-  const started = await service.startProject(info.id, {
-    workflowId: 'form-flow',
-    inputs: { name: '世界' },
-  });
-  await service.idle();
-  const view = service.snapshot(started.runId);
-  assert.equal(view.status, 'completed');
-  assert.deepEqual(view.output, { text: '你好，世界！' });
-  assert.equal('startInputs' in service.load(started.runId), false, '归档后释放私有执行输入');
-  const record = service.projects.readRun(info.id, started.runId);
-  assert.equal(record?.summary.status, 'completed');
-  const saved = JSON.parse(readFileSync(join(projectDir, '.weave/runs', started.runId + '.json'), 'utf8'));
-  assert.equal('startInputs' in saved.snapshot, false, '公开镜像不包含私有执行输入');
-  const userNode = saved.snapshot.workflow.graph.nodes.find((node: { id: string }) => node.id === 'user');
-  assert.equal(userNode.config.value, '世界', '镜像记录保存注入后的图');
-  assert.equal(
-    saved.snapshot.workflow.graph.nodes.find((node: { id: string }) => node.id === 'tone').config.value,
-    '！',
-  );
-});
-
-test('入口 start 与 input 节点独立或并存：保持旧模板行为并消歧表单键', async (t) => {
-  const { dir, create } = setup(t);
-  const service = create({ client: false });
-  t.after(() => service.close());
-  const info = service.projects.create({
-    name: '入口工程',
-    path: dir('entry-project'),
-    templateId: 'blank',
-  });
-  emptyRepository(info.path);
-
-  // The blank template keeps the original start-only behavior.
-  const mainForm = service.projects.workflowForm(info.id, 'main');
-  assert.deepEqual(
-    mainForm.map((row) => ({ key: row.key, source: row.source, required: row.required })),
-    [{ key: 'task', source: 'start', required: true }],
-  );
-  const mainRun = await service.startProject(info.id, {
-    workflowId: 'main',
-    inputs: { task: '旧模板' },
-  });
-  await service.idle();
-  assert.equal(service.snapshot(mainRun.runId).status, 'completed');
-  assert.deepEqual(service.snapshot(mainRun.runId).output, { task: '旧模板' });
-  assert.equal('startInputs' in service.load(mainRun.runId), false, '归档后释放私有执行输入');
-
-  const mixed: Graph = {
-    nodes: [
-      { id: 'start', type: 'start', config: { outputs: { name: 'String' } } },
-      { id: 'user', type: 'input', config: { name: 'name', inputType: 'String' } },
-      { id: 'greet', type: 'template', config: { template: '{{name}}-{{other}}' } },
-      { id: 'done', type: 'end', config: { inputs: { text: 'String' } } },
-    ],
-    edges: [
-      { kind: 'data', from: ['start', 'name'], to: ['greet', 'name'] },
-      { kind: 'data', from: ['user', 'value'], to: ['greet', 'other'] },
-      { kind: 'data', from: ['greet', 'text'], to: ['done', 'text'] },
-    ],
-  };
-  service.projects.createWorkflow(info.id, { id: 'mixed', value: { name: '混合入口', graph: mixed } });
-  const form = service.projects.workflowForm(info.id, 'mixed');
-  assert.deepEqual(
-    form.map((row) => ({ key: row.key, source: row.source, node: row.node, name: row.name })),
-    [
-      { key: 'name', source: 'start', node: 'start', name: 'name' },
-      { key: 'user.name', source: 'input', node: 'user', name: 'name' },
-    ],
-  );
-  const run = await service.startProject(info.id, {
-    workflowId: 'mixed',
-    inputs: { name: '入口', 'user.name': '输入' },
-  });
-  await service.idle();
-  const view = service.snapshot(run.runId);
-  assert.equal(view.status, 'completed');
-  assert.deepEqual(view.output, { text: '入口-输入' });
-  assert.equal('startInputs' in service.load(run.runId), false, '归档后释放私有执行输入');
-  await assert.rejects(
-    () => service.startProject(info.id, { workflowId: 'mixed', inputs: { name: '入口' } }),
-    /MISSING_REQUIRED_INPUT/,
-  );
+  assert.equal(service.projects.runs(info.id).length,0);
 });
 
 test('工程失败运行后按当前工作流启动全新运行，不提供重跑入口', async (t) => {

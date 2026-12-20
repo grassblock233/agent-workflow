@@ -14,7 +14,7 @@ Status: implemented
 
 ## 相关决定
 
-[多类型端口](2026-12-17-typed-ports-and-base-nodes.md)中的表单规则不适用于文本图。工程服务和工作台按保存的正文启动文本图。沿用[统一调度](2026-12-16-graph-scheduling.md)和[工作流调用](../feature/2026-12-17-modules-and-workflow-calls.md)的帧隔离与递归检查。现有谓词、动态编辑、记忆授权、工作台交互和 Git 工作树决策不涉及这次文本转换。
+[多类型端口](2026-12-17-typed-ports-and-base-nodes.md)中的表单规则不适用于文本图。工程模板统一使用输入正文，工作台和工程服务移除运行表单及字段查询。手动技能选择独立保留，按调用路径绑定，避免把授权选择当作业务输入。沿用[统一调度](2026-12-16-graph-scheduling.md)和[工作流调用](../feature/2026-12-17-modules-and-workflow-calls.md)的帧隔离与递归检查。现有谓词、动态编辑、记忆授权、工作台交互和 Git 工作树决策不涉及这次文本转换。
 
 ## Alternatives considered
 
