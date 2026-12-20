@@ -5,10 +5,6 @@
   --studio-card-inset: 12px;
 }
 
-.studio-notice {
-  margin: 0 14px 8px;
-}
-
 /* ---- node status slot (icon + short text, independent from selected style) ---- */
 .node-card > header {
   align-items: center;
@@ -113,7 +109,7 @@
 }
 
 /* ---- execution / snapshot canvas in the same canvas area ---- */
-.studio-canvas-run {
+.studio-snapshot-pane {
   flex: 1;
   min-width: 0;
   min-height: 0;
@@ -122,20 +118,24 @@
   overflow: hidden;
   background: var(--paper);
 }
-.studio-canvas-run > .board {
+.studio-snapshot-pane > .board {
   flex: 1;
   min-height: 0;
 }
-.studio-canvas-run > .run-canvas-bar,
+.studio-tab-pane,
+.studio-snapshot-pane {
+  position: relative;
+}
 .canvas-bar {
-  flex: none;
+  position: absolute;
+  top: var(--studio-card-inset, 12px);
+  left: var(--studio-card-inset, 12px);
+  z-index: 12;
+  max-width: calc(100% - 100px);
+  pointer-events: none;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 6px 14px;
-  padding: 7px 12px;
-  border-bottom: 1px solid var(--line);
-  background: var(--surface);
   font-size: 12.5px;
 }
 .run-breadcrumb,
@@ -152,6 +152,10 @@
 }
 .run-breadcrumb button,
 .run-breadcrumb [aria-current] {
+  pointer-events: auto;
+  box-shadow: var(--shadow-card);
+  min-height: 30px;
+  align-content: center;
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
@@ -161,18 +165,23 @@
   font: inherit;
 }
 .run-breadcrumb button {
-  border: 0;
-  color: inherit;
-  background: transparent;
+  border: 1px solid var(--line-strong);
+  color: var(--ink-2);
+  background: var(--surface);
   cursor: pointer;
 }
 .run-breadcrumb button:hover,
-.run-breadcrumb [aria-current] {
+.run-breadcrumb [aria-current],
+.run-breadcrumb button[aria-current] {
   background: var(--accent-soft);
   color: var(--accent);
 }
 .run-breadcrumb [aria-current] {
   font-weight: 600;
+}
+.run-breadcrumb button[aria-current] {
+  border: 0;
+  padding: 5px 8px;
 }
 .run-frame-select {
   position: relative;
@@ -194,27 +203,19 @@
 .run-frame-select select:focus-visible {
   border-color: var(--accent);
 }
-.run-frame-select .bi {
-  position: absolute;
-  right: 9px;
-  pointer-events: none;
-}
-.run-canvas-superseded {
-  color: var(--amber);
-}
-.canvas-bar-hint {
-  color: var(--muted);
-}
 .studio-run-loading {
   flex: 1;
 }
+#studio-snapshot-tab {
+  padding-right: 9px;
+  cursor: default;
+}
 .studio-snapshot-actions .studio-snapshot-badge {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  border: 1px solid var(--amber-line);
-  background: var(--amber-soft);
-  color: var(--amber);
+  cursor: default;
+  pointer-events: none;
+  border-color: color-mix(in srgb, #facc15 48%, var(--line));
+  background: color-mix(in srgb, #facc15 13%, var(--surface));
+  color: color-mix(in srgb, #facc15 26%, var(--ink));
 }
 .studio-run-actions .studio-run-mode {
   display: inline-flex;
@@ -379,24 +380,6 @@ fieldset.properties[disabled] {
     grid-template-columns: repeat(2, minmax(0, 1fr));
     column-gap: 12px;
   }
-}
-.run-inspector-origin {
-  margin: 2px 0 8px;
-  color: var(--muted);
-  font-size: 12px;
-}
-.run-inspector-origin {
-  padding: 6px 8px;
-  border: 1px solid var(--amber-line);
-  border-radius: 8px;
-  background: var(--amber-soft);
-  color: var(--amber);
-}
-.run-inspector-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  margin: 8px 0;
 }
 .studio-card-body {
   overflow: auto;
@@ -740,9 +723,6 @@ fieldset.properties[disabled] {
 }
 
 /* ---- question card: canvas-bottom, avoids the right card, no backdrop ---- */
-.studio-canvas-run {
-  margin-bottom: var(--question-space, 0px);
-}
 .question-card {
   position: absolute;
   bottom: 16px;
@@ -823,6 +803,8 @@ fieldset.properties[disabled] {
 }
 .question-card-body {
   overflow: auto;
+  min-height: 0;
+  overscroll-behavior: contain;
   display: flex;
   flex-direction: column;
   gap: 8px;
@@ -1014,12 +996,11 @@ dialog.pending-interaction .todo {
 
 /* 运行侧卡和记忆池弹窗共用只读视图 */
 .run-memory { overflow: auto; min-height: 0; }
-.memory-origin, .memory-writer {
+.memory-writer {
   display: flex;
   align-items: center;
   gap: 6px;
 }
-.memory-origin { margin: 0; color: var(--muted); font-size: 12px; }
 .memory-contents {
   display: grid;
   grid-template-columns: minmax(0, 1fr);

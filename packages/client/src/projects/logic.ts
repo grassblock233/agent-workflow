@@ -51,7 +51,7 @@ export function parseHash(hash: string): ProjectRoute {
   // `#project/:id/run/:runId` remains a deep link: the workbench resolves it to the workflow's
   // active canvas or a read-only snapshot instead of rendering a separate run page.
   if (parts[2] === 'run' && parts[3])
-    return { screen: 'project', projectId, view: 'workflow', runId: decode(parts[3]) };
+    return { screen: 'project', projectId, view: 'runs', runId: decode(parts[3]) };
   if (parts[2] === 'workflow' && parts[3])
     return { screen: 'project', projectId, workflowId: decode(parts[3]), view: 'workflow' };
   if (

@@ -127,7 +127,6 @@ test('检查器：数据边显示端点、轮次与传递值', () => {
       refreshKey: 3,
       live: true,
       online: true,
-      onEnter: () => {},
       onEdgeClose: () => {},
     }),
   );
@@ -140,7 +139,7 @@ test('检查器：数据边显示端点、轮次与传递值', () => {
   assert.match(html, /数据边把源槽输出端口的值传给目标槽输入端口/);
 });
 
-test('检查器：节点显示公开过程与子图入口，不再出现重跑或试跑', () => {
+test('检查器：节点显示公开过程，不提供子图入口、重跑或试跑', () => {
   const root = frame('root', { nodes: [node('a', 'agent', '编码')], edges: [] }, [
     slot('slot-a', 'a', 'completed', { round: 2, input: { task: '写代码' }, output: { text: '完成' } }),
   ]);
@@ -174,7 +173,6 @@ test('检查器：节点显示公开过程与子图入口，不再出现重跑�
         live: true,
         online: true,
         mode: 'run',
-        onEnter: () => {},
         onEdgeClose: () => {},
         ...over,
       }),
@@ -182,7 +180,7 @@ test('检查器：节点显示公开过程与子图入口，不再出现重跑�
   const rootHtml = render();
   assert.match(rootHtml, /编码/);
   assert.match(rootHtml, /第 2 轮/);
-  assert.match(rootHtml, /展开子图/);
+  assert.doesNotMatch(rootHtml, /展开子图|查看上次执行子图/);
   assert.match(rootHtml, /执行过程/);
   assert.doesNotMatch(rootHtml, /运行详情|run-diagnostics/);
   assert.doesNotMatch(rootHtml, /写代码|节点耗时|模型调用记录/);
@@ -191,7 +189,7 @@ test('检查器：节点显示公开过程与子图入口，不再出现重跑�
   assert.doesNotMatch(details, /运行详情|写代码|节点耗时|模型调用记录|run-diagnostics/);
   assert.doesNotMatch(rootHtml, /从此节点运行|单节点试跑|重新运行|局部重跑/);
 
-  // Viewing the previous round (edit + last run) marks the origin and the changed draft content.
+  // Keep the round visible even when the draft has changed.
   const lastHtml = render({
     mode: 'last',
     live: false,
@@ -203,16 +201,15 @@ test('检查器：节点显示公开过程与子图入口，不再出现重跑�
       changed: true,
       runName: '旧名称',
     },
-    onShowCurrentDefinition: () => {},
   });
-  assert.match(lastHtml, /来自上次运行/);
-  assert.match(lastHtml, /草稿中的节点内容已修改/);
-  assert.match(lastHtml, /查看当前定义/);
+  assert.match(lastHtml, /第 2 轮/);
+  assert.doesNotMatch(lastHtml, /run-inspector-origin|草稿中的节点内容已修改/);
+  assert.doesNotMatch(lastHtml, /查看当前定义|展开子图|查看上次执行子图/);
 
   // Snapshot reading is read-only, with no current-definition jump.
   const snapshotHtml = render({ mode: 'snapshot', live: false, online: false });
   assert.match(snapshotHtml, /只读快照/);
-  assert.doesNotMatch(snapshotHtml, /查看当前定义/);
+  assert.doesNotMatch(snapshotHtml, /查看当前定义|展开子图|查看上次执行子图/);
 });
 
 test('过程模型：工具按实例分组、发言者过滤不拼接两组，问题在原位置展示', () => {
@@ -593,7 +590,7 @@ test('记忆池按帧和节点展示快照，区分空池和缺失记录', () =>
     const html = render(mode, [{ ...pool, frameId: 'root', name: '其他帧' }, { ...pool, nodeId: 'n', name: '其他池' }, pool]);
     assert.match(html, /设计决定.*条数.*value="1" max="20".*字符数.*value="4" max="5000".*设计者.*保留接口/s);
     assert.match(html, /<details class="memory-entry" open/);
-    if (mode === 'last') assert.match(html, /来自上次运行/);
+    if (mode === 'last') assert.doesNotMatch(html, /来自上次运行/);
     assert.doesNotMatch(html, /其他帧|其他池/);
   }
   assert.match(render('run', [{ ...pool, entries: [], count: 0, chars: 0 }]), /本次运行暂无记忆/);

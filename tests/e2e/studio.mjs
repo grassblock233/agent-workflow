@@ -112,7 +112,7 @@ try {
   const gitPending = page.getByRole('region', { name: '工程 Git 待处理' });
   await gitPending.getByText('当前工程尚未初始化 Git 仓库').waitFor();
   assert.ok(await page.locator('.studio-run-btn').isDisabled());
-  assert.ok(await button('保存').isEnabled());
+  assert.ok(await page.getByTitle('保存当前工作流', { exact: true }).isEnabled());
   await button('初始化 Git 仓库').click();
   await button('确认初始化 Git 仓库').click();
   await button('创建首次空提交').waitFor();
@@ -414,10 +414,18 @@ try {
   assert.deepEqual(await page.getByRole('menu', { name: '菜单' }).getByRole('menuitem').allInnerTexts(), [
     '重命名当前工作流',
     '另存当前工作流为副本',
+    '封装为模块',
     '校验当前工作流',
     '关闭当前标签',
     '删除当前工作流',
   ]);
+  await page.getByRole('menuitem', { name: '封装为模块' }).click();
+  const moduleDialog = page.getByRole('dialog', { name: '封装为模块' });
+  await moduleDialog.getByRole('textbox').fill('问候模块');
+  await moduleDialog.getByRole('button', { name: '保存模块' }).click();
+  await moduleDialog.waitFor({ state: 'detached' });
+  await checkCanvasToast('已保存模块“问候模块”。');
+  await button('菜单').click();
   await page.getByRole('menuitem', { name: '校验当前工作流' }).click();
   await checkCanvasToast('定义校验通过');
   assert.equal(await page.locator('.studio-tab').filter({ hasText: /\bv\d+\b/ }).count(), 0);
@@ -450,7 +458,7 @@ try {
     assert.equal(await page.getByRole('button', { name: '终止', exact: true }).count(), 0);
     await page.locator('.studio-tab-pane:visible .react-flow__node').filter({ hasText: '出口' }).click();
     await cardTab('运行').click();
-    await page.locator('.studio-card-body .run-inspector-origin').waitFor();
+    await page.locator('.studio-card-body .run-inspector-head .node-status').waitFor();
     assert.equal(await page.locator('.run-diagnostics').count(), 0);
     await page.locator('.studio-card-body').getByText(/你好，/).first().waitFor();
     // 当前工作流的“输出与交付”只显示该工作流绑定运行的结果。
@@ -474,20 +482,34 @@ try {
   await page.locator('.lib-run-list .lib-row').first().locator('.lib-run-open').click();
   await page.waitForURL(/#project\/[^/]+\/run\/[^/]+/);
   assert.equal(await page.locator('.run-view').count(), 0);
-  await page.locator('.studio-canvas-run').waitFor();
-  await page.getByText(/只读快照 · 运行/).waitFor();
+  await page.locator('.studio-snapshot-pane').waitFor();
+  await page.getByText(/只读快照 ·/).waitFor();
+  assert.equal(await nav('运行历史').getAttribute('aria-current'), 'page');
+  assert.equal(await page.locator('.studio-workflow-link.is-active').count(), 0);
+  const historyTabs = page.locator('.studio-tabs');
+  assert.equal(await historyTabs.getByRole('tab').count(), 1);
+  assert.match(await historyTabs.getByRole('tab', { selected: true }).innerText(), /主流程/);
+  assert.equal(await historyTabs.locator('.studio-tab-close, .studio-dirty-dot').count(), 0);
+  assert.equal(await page.locator('.studio-snapshot-pane .react-flow__node.draggable').count(), 0);
+  const snapshotActions = page.locator('.studio-snapshot-actions');
+  const status = snapshotActions.getByRole('status');
+  const back = snapshotActions.getByRole('button', { name: '返回' });
+  assert.equal((await status.boundingBox()).height, (await back.boundingBox()).height);
   assert.deepEqual(await page.locator('.studio-card-tabs').getByRole('tab').allInnerTexts(), ['节点', '属性', '运行']);
   assert.deepEqual(await page.locator('.studio-bottom-tabs').getByRole('tab').allInnerTexts(), ['待处理', '问题', '输出与交付']);
   assert.equal(await page.getByRole('button', { name: '终止', exact: true }).count(), 0);
   assert.equal(await page.getByRole('button', { name: '运行', exact: true }).count(), 0);
   // 快照使用快照自己的图：当时存在的记忆池可查看，但不能写入或回答。
-  const historicalPool = page.locator('.studio-canvas-run .react-flow__node[data-id^="memory-"]');
+  const historicalPool = page.locator('.studio-snapshot-pane .react-flow__node[data-id^="memory-"]');
   await historicalPool.dblclick();
   const historicalMemory = page.getByRole('dialog', { name: '验收记忆池' });
   await historicalMemory.getByText('本次运行暂无记忆').waitFor();
   assert.equal(await historicalMemory.getByRole('textbox').count(), 0);
   await historicalMemory.getByRole('button', { name: '关闭', exact: true }).click();
   await historicalMemory.waitFor({ state: 'detached' });
+  await back.click();
+  await page.locator('.lib-run-list .lib-row').first().locator('.lib-run-open').click();
+  await page.locator('.studio-snapshot-pane').waitFor();
   // 退出快照回到当前工作流草稿。
   await page.locator('.studio-workflow-link').filter({ hasText: '主流程' }).click();
   await page.locator('.studio-snapshot-badge').waitFor({ state: 'detached' });
@@ -535,7 +557,7 @@ try {
   await page.locator('.weave-terminal-host').getByText('WEAVE_TERMINAL_OK', { exact: true }).waitFor();
   await cardTab('节点').click();
 
-  // 节点与连线工具栏：复制、禁用、编辑、插入中转节点和断开均可撤销。
+  // 节点浮栏只留复制和删除，选中连线时在点击位置旁断开。
   await page.locator('.studio-workflow-link').filter({ hasText: '主流程' }).click();
   await page.locator('.studio-tab').filter({ hasText: '主流程' }).waitFor();
   await memoryNode.click();
@@ -547,6 +569,7 @@ try {
   assert.equal(await page.locator('.react-flow__edge').count(), 2);
   await page.locator('.react-flow__node').filter({ hasText: '用户输入' }).first().click();
   await page.locator('.react-flow__node-toolbar').waitFor();
+  assert.deepEqual(await page.locator('.react-flow__node-toolbar button').allTextContents(), ['复制', '删除']);
   await page.locator('.react-flow__node-toolbar').getByRole('button', { name: '复制', exact: true }).click();
   await page.waitForFunction(() => document.querySelectorAll('.react-flow__node').length === 4);
   await page.locator('button[aria-label="撤销"]').click();
@@ -554,47 +577,37 @@ try {
   await page.locator('.react-flow__node').filter({ hasText: '用户输入' }).first().click();
   assert.equal(await button('禁用').count(),0);
   await page.locator('.react-flow__edge-path').first().click({ force: true });
-  await page.locator('div.react-flow__edge-toolbar').waitFor();
+  await page.locator('.edge-disconnect').waitFor();
   const highlighted = page.locator('.react-flow__node .node-card.selected');
   assert.equal(await highlighted.count(), 2);
   assert.equal(await page.locator('.react-flow__node-toolbar').count(), 0);
   await highlighted.first().click();
   await page.locator('.react-flow__node-toolbar').waitFor();
   assert.equal(await highlighted.count(), 1);
-  assert.equal(await page.locator('div.react-flow__edge-toolbar').count(), 0);
+  assert.equal(await page.locator('.edge-disconnect').count(), 0);
   await page.locator('.react-flow__edge-path').first().click({ force: true });
-  await page.locator('div.react-flow__edge-toolbar').waitFor();
+  await page.locator('.edge-disconnect').waitFor();
   assert.equal(await page.locator('.react-flow__node-toolbar').count(), 0);
-  await page.locator('div.react-flow__edge-toolbar').getByRole('button', { name: '编辑', exact: true }).click();
-  const edgeDialog = page.getByRole('dialog', { name: '编辑连线' });
-  await edgeDialog.waitFor();
-  await edgeDialog.getByRole('button', { name: '取消', exact: true }).click();
-  await edgeDialog.waitFor({ state: 'detached' });
-  await page.locator('.react-flow__edge-path').first().click({ force: true });
-  await page.evaluate(() => {
-    const button = [...document.querySelectorAll('div.react-flow__edge-toolbar button')].find(
-      (item) => item.textContent?.trim() === '插入节点',
-    );
-    button?.click();
-  });
-  await page.waitForFunction(
-    () =>
-      document.querySelectorAll('.react-flow__node').length === 4 &&
-      document.querySelectorAll('.react-flow__edge').length === 3,
-  );
-  await page.locator('button[aria-label="撤销"]').click();
-  await page.waitForFunction(
-    () =>
-      document.querySelectorAll('.react-flow__node').length === 3 &&
-      document.querySelectorAll('.react-flow__edge').length === 2,
-  );
-  await page.locator('.react-flow__edge-path').first().click({ force: true });
-  await page.evaluate(() => {
-    const button = [...document.querySelectorAll('div.react-flow__edge-toolbar button')].find(
-      (item) => item.textContent?.trim() === '断开',
-    );
-    button?.click();
-  });
+  const disconnect = page.locator('.edge-disconnect');
+  assert.deepEqual(await disconnect.locator('button').allTextContents(), ['断开']);
+  const edgeBox = await page.locator('.react-flow__edge-path').first().boundingBox();
+  const popup = await disconnect.boundingBox();
+  assert.ok(edgeBox && popup);
+  const offsetX = Math.abs(popup.x + popup.width / 2 - edgeBox.x - edgeBox.width / 2);
+  const offsetY = Math.abs(popup.y + popup.height / 2 - edgeBox.y - edgeBox.height / 2);
+  assert.ok(offsetX < 70 && offsetY < 70 && (offsetX > popup.width / 2 || offsetY > popup.height / 2));
+  const disconnectButton = disconnect.getByRole('button', { name: '断开' });
+  await disconnectButton.click({ trial: true });
+  await button('收起卡片').click();
+  const restoreCard = button('展开右侧卡片');
+  await restoreCard.waitFor();
+  const restoreBounds = await restoreCard.boundingBox();
+  const collapsedBounds = await disconnect.boundingBox();
+  assert.ok(restoreBounds && collapsedBounds && (collapsedBounds.y >= restoreBounds.y + restoreBounds.height ||
+    collapsedBounds.x + collapsedBounds.width <= restoreBounds.x));
+  await disconnectButton.click();
+  await disconnect.waitFor({ state: 'detached' });
+  await restoreCard.click();
   await page.waitForFunction(() => document.querySelectorAll('.react-flow__edge').length === 1);
   await page.locator('button[aria-label="撤销"]').click();
   await page.waitForFunction(() => document.querySelectorAll('.react-flow__edge').length === 2);
@@ -652,7 +665,7 @@ try {
   await page.mouse.move(flowBox.x + 80, flowBox.y + 50, { steps: 8 });
   await page.mouse.up();
   await page.locator('.react-flow__node-toolbar').waitFor();
-  await page.locator('.react-flow__node-toolbar').getByRole('button', { name: '编辑', exact: true }).click();
+  await page.locator('.react-flow__node-toolbar').getByRole('button', { name: '复制', exact: true }).click({ trial: true });
   await page.locator('button[aria-label="撤销"]').click();
 
   // 多标签：新建第二个工作流，草稿在标签切换后保留，可撤销/重做；放弃更改后关闭标签保留文件。
@@ -1026,7 +1039,7 @@ try {
     throw error;
   });
   await copiedEdge.dispatchEvent('click');
-  await page.locator('div.react-flow__edge-toolbar').getByRole('button', { name: '断开', exact: true }).click();
+  await page.locator('.edge-disconnect').getByRole('button', { name: '断开', exact: true }).click();
   await button('菜单').click();
   await page.getByRole('menuitem', { name: '校验当前工作流' }).click();
   await page.getByRole('tab', { name: '问题', exact: true }).click();
@@ -1125,8 +1138,8 @@ try {
   assert.equal(service.snapshot(questionRun).status, 'waiting');
   await page.goto(url + '#project/' + projectId + '/run/' + questionRun);
   await page.reload();
-  await page.locator('.studio-canvas-run').waitFor();
-  const runOutput = page.locator('.studio-canvas-run .react-flow__node[data-id="out"]');
+  await page.locator('.studio-tab-pane:visible').waitFor();
+  const runOutput = page.locator('.studio-tab-pane:visible .react-flow__node[data-id="out"]');
   await runOutput.getByText('回答正文', { exact: true }).waitFor();
   assert.equal(await runOutput.getByText('p-result', { exact: true }).count(), 0);
   await bottomTab('待处理').click();

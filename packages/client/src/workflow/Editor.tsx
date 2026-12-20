@@ -12,12 +12,11 @@ import type {
 import type { NodeCatalog } from '../api/index';
 import NewWorkflowDialog from '../projects/NewWorkflowDialog';
 import { describeEditorError } from './validation';
-import Canvas, { type CanvasMemory } from './Canvas';
+import Canvas, { type CanvasMemory, type CanvasProps } from './Canvas';
 import {
   from,
   to,
   binaryNode,
-  validateTextLinks,
   checkEdge,
   reconnectEdge,
   layerLayout,
@@ -27,7 +26,6 @@ import {
   pasteNodes,
   removeNodes,
   place,
-  ports,
   subgraph,
   titleFor,
   nextMemoryName,
@@ -58,7 +56,7 @@ export type EditorProject = {
 };
 export type EditorActions = {
   openCopy: () => void;
-  save: (action: 'check' | 'save') => Promise<boolean>;
+  save: (action: 'check' | 'save' | 'launch') => Promise<boolean>;
   locate: (message: string) => void;
   undo: () => void;
   redo: () => void;
@@ -72,6 +70,7 @@ export type EditorActions = {
   removeSelected: () => void;
   duplicateSelected: () => void;
   addLink: () => void;
+  addSummary: () => void;
   saveInstance: () => void;
   deletePort: (id: string, target?: string) => void;
   rename: (name: string) => void;
@@ -122,7 +121,7 @@ export default function Editor({
   pane,
   onState,
   bindActions,
-  locked = false,
+  locked = false, projection, navigation, allowLaunch,
   statusOverlay,
   onEnterNode,
 }: {
@@ -140,6 +139,9 @@ export default function Editor({
   bindActions?: (actions: EditorActions | undefined) => void;
   /** Locked while starting/running/paused/cancelling: all edit mutations and shortcuts are disabled. */
   locked?: boolean;
+  allowLaunch?: boolean;
+  projection?: Partial<CanvasProps>;
+  navigation?: React.ReactNode;
   /** Previous-round statuses projected onto the editable draft after a run ends. */
   statusOverlay?: Map<string, NodeOverlay>;
   /** Decide what a double-click on a module-like node opens (current definition vs last frame). */
@@ -159,7 +161,6 @@ export default function Editor({
   const insertion = useRef<{ x: number; y: number }>(undefined);
   const [edge, setEdge] = useState<number>();
   const [pendingLink,setPendingLink] = useState<Edge>();
-  const [edgeEdit, setEdgeEdit] = useState<{ index: number; mode: 'edit' | 'reconnect' }>();
   const [validation, setValidation] = useState<string>(),
     [conflict, setConflict] = useState(''),
     [query, filter] = useState(''),
@@ -201,7 +202,9 @@ export default function Editor({
     });
   }, [draft, path, selected, selection, canUndo, canRedo, dirty, busy, validation, clipboardVersion]);
   const actionsRef = useRef<EditorActions | undefined>(undefined);
-  const blocked = () => locked || busy;
+  const lockedRef = useRef(locked);
+  lockedRef.current = locked;
+  const blocked = () => lockedRef.current || busy;
   actionsRef.current = {
     openCopy: () => {
       if (!blocked()) setCopyOpen(true);
@@ -227,7 +230,7 @@ export default function Editor({
     paste: () => {
       if (!blocked()) paste();
     },
-    selectAll: () => select(subgraph(draft, path).nodes.map((node) => node.id)),
+    selectAll: () => !blocked() && select(subgraph(draft, path).nodes.map((node) => node.id)),
     discard: () => {
       if (blocked()) return;
       resetDraft();
@@ -253,7 +256,8 @@ export default function Editor({
       copy();
       paste();
     },
-    addLink: () => setPendingLink({kind:'data',from:[selected ?? '', ''],to:['','']}),
+    addLink: () => !blocked() && setPendingLink({kind:'data',from:[selected ?? '', ''],to:['','']}),
+    addSummary: () => { if (!blocked() && node?.config.mode === 'supervisor') addSummary(node.id); },
     deletePort,
     saveInstance: () => {
       if (blocked() || !node || node.config.kind !== 'composite' || !project.saveModule) return;
@@ -265,8 +269,8 @@ export default function Editor({
     rename: (name) => {
       if (!blocked()) set({ ...draft, name });
     },
-    enter: (id) => enter(id),
-    select: (id) => choose(id),
+    enter: (id) => { if(!blocked()) enter(id); },
+    select: (id) => { if(!blocked()) choose(id); },
   };
   useEffect(() => {
     if (!bindActions) return;
@@ -286,6 +290,7 @@ export default function Editor({
       removeSelected: () => actionsRef.current!.removeSelected(),
       duplicateSelected: () => actionsRef.current!.duplicateSelected(),
       addLink: () => actionsRef.current!.addLink(),
+      addSummary: () => actionsRef.current!.addSummary(),
       saveInstance: () => actionsRef.current!.saveInstance(),
       deletePort: (id, target) => actionsRef.current!.deletePort(id, target),
       rename: (name) => actionsRef.current!.rename(name),
@@ -307,6 +312,7 @@ export default function Editor({
     node = g.nodes.find((n) => n.id === selected);
   const layoutKey = (id: string) => [...path, id].join('/');
   function locate(message: string) {
+    if(blocked())return;
     const [root, ...tokens] = message.split(' ');
     const ids = root.split('/').slice(1);
     let graph = draft.graph;
@@ -322,6 +328,7 @@ export default function Editor({
     choose(target?.id);
   }
   function update(change: (graph: Graph) => void) {
+    if(lockedRef.current)return;
     const next = structuredClone(draft);
     change(nested(next));
     set(next);
@@ -332,6 +339,7 @@ export default function Editor({
     insertion.current = undefined;
   }
   function set(next: Workflow) {
+    if(lockedRef.current)return;
     for (const edge of nested(next).edges) edge.id ??= crypto.randomUUID();
     commit(next);
     reset();
@@ -452,54 +460,6 @@ export default function Editor({
     set(next);
     choose(summary.id);
   }
-  function insertNodeOnEdge(index: number) {
-    const current = g.edges[index];
-    if (!current) return;
-    if (current.kind === 'feedback' || current.kind === 'memory') {
-      problem('此连线不支持插入节点，请先断开后重新连接。');
-      return;
-    }
-    const next = draftForAddition(draft, path, types);
-    const graph = nested(next);
-    const targetEdge = current;
-    const a = from(targetEdge),
-      b = to(targetEdge);
-    const first = graph.nodes.find((n) => n.id === a);
-    const type = targetEdge.kind === 'data' ? ports(first!, types).outputs[targetEdge.from[1]] : undefined;
-    const nodeId = 'wait-' + crypto.randomUUID().slice(0, 8);
-    graph.nodes.push({
-      id: nodeId,
-      type: 'wait',
-      label: '中转',
-      config: {inputs:[{id:'value',label:'正文',required:!!type}]},
-    });
-    const sourcePos = next.layout[layoutKey(a)];
-    const targetPos = next.layout[layoutKey(b)];
-    next.layout[layoutKey(nodeId)] = {
-      x: (sourcePos.x + targetPos.x) / 2,
-      y: (sourcePos.y + targetPos.y) / 2 + 40,
-    };
-    if (targetEdge.kind === 'data') {
-      graph.edges.splice(
-        index,
-        1,
-        { ...targetEdge, to: [nodeId, 'value'] },
-        { kind: 'data', from: [nodeId, 'value'], to: targetEdge.to },
-      );
-    } else {
-      graph.edges.splice(
-        index,
-        1,
-        { ...targetEdge, to: nodeId },
-        { kind: 'control', from: nodeId, to: targetEdge.to },
-      );
-    }
-    for (const e of graph.edges) e.id ??= crypto.randomUUID();
-    try { validateTextLinks(graph, types); } catch (error) { problem((error as Error).message); return; }
-    set(next);
-    setEdge(undefined);
-    choose(nodeId);
-  }
   function applyEdge(index: number, value: Edge) {
     if (JSON.stringify(g.edges[index]) === JSON.stringify(value)) return;
     update((v) => {
@@ -509,34 +469,11 @@ export default function Editor({
   }
   function removeEdgeAt(index: number) {
     update((v) => v.edges.splice(index, 1));
-    setEdgeEdit(undefined);
     setEdge(undefined);
   }
-  function edgeAction(action: 'edit' | 'reconnect' | 'insert' | 'remove', index: number) {
-    if (action === 'insert') {
-      insertNodeOnEdge(index);
-      return;
-    }
-    if (action === 'remove') {
-      removeEdgeAt(index);
-      return;
-    }
-    if (g.edges[index]?.kind === 'memory') {
-      problem('可以拖动记忆连线的端点调整连接或访问权。');
-      return;
-    }
-    choose();
-    setEdge(index);
-    setEdgeEdit({ index, mode: action });
-  }
-  function nodeAction(
-    action: 'edit' | 'duplicate' | 'remove' | 'summary',
-    id: string,
-  ) {
-    if (action === 'edit') choose(id);
-    else if (action === 'duplicate') duplicateNodeById(id);
-    else if (action === 'remove') removeNodeById(id);
-    else addSummary(id);
+  function nodeAction(action: 'duplicate' | 'remove', id: string) {
+    if (action === 'duplicate') duplicateNodeById(id);
+    else removeNodeById(id);
   }
   useEffect(() => {
     function shortcut(event: KeyboardEvent) {
@@ -550,11 +487,7 @@ export default function Editor({
       )
         return;
       const key = event.key.toLowerCase();
-      if (locked) {
-        // Locking keeps selection and subgraph navigation available but blocks every edit key.
-        if (key === 'escape') choose();
-        return;
-      }
+      if (locked) return;
       if (event.ctrlKey || event.metaKey) {
         if (key === 'z' || key === 'y') restore(event.shiftKey || key === 'y');
         else if (key === 'c' && selection.length && !window.getSelection()?.toString()) {
@@ -646,8 +579,9 @@ export default function Editor({
       problem((err as Error).message);
     }
   }
-  async function save(action: 'check' | 'save' | { copyName: string }): Promise<boolean> {
-    if (locked) return false;
+  async function save(action: 'check' | 'save' | 'launch' | { copyName: string }): Promise<boolean> {
+    if (lockedRef.current && !(action==='launch'&&allowLaunch)) return false;
+    if(action==='launch')action='save';
     pending(true);
     problem('');
     if (typeof action === 'string') setConflict('');
@@ -699,12 +633,12 @@ export default function Editor({
   }
   return (
     <>
-      {moduleCopy && project.saveModule && (
+      {!locked && moduleCopy && project.saveModule && (
         <NewWorkflowDialog mode="module" defaultName={moduleCopy.name}
           onClose={() => setModuleCopy(undefined)}
-          onSubmitName={name => project.saveModule!({ ...moduleCopy, name })} />
+          onSubmitName={async name => {if(!blocked())await project.saveModule!({ ...moduleCopy, name });}} />
       )}
-      {copyOpen && (
+      {!locked && copyOpen && (
         <NewWorkflowDialog
           mode="copy"
           onSubmitError={(error) => problem((error as Error).message)}
@@ -759,27 +693,33 @@ export default function Editor({
         </button>
       </div>
       )}
-      {!!path.length && (
-        <div className="toolbar">
+      {navigation}
+      {!projection && !!path.length && (
+        <nav className="canvas-bar run-breadcrumb" aria-label="编辑子图路径">
           {[
             draft.name,
             ...path.map(
               (id, i) => subgraph(draft, path.slice(0, i)).nodes.find((n) => n.id === id)?.label || id,
             ),
           ].map((name, i) => (
-            <button
-              key={i}
-              onClick={() => {
-                navigate(path.slice(0, i));
-                choose();
-              }}
-            >
-              {name} /
-            </button>
+            <span key={i}>
+              {i > 0 && <Icon name="chevron-right" size={11} />}
+              <button
+                type="button"
+                title={name}
+                aria-current={i === path.length ? 'page' : undefined}
+                onClick={() => {
+                  navigate(path.slice(0, i));
+                  choose();
+                }}
+              >
+                {name}
+              </button>
+            </span>
           ))}
-        </div>
+        </nav>
       )}
-      {conflict && (
+      {!locked && conflict && (
         <div className="notice editor-conflict" role="alert">
           <span>{conflict}</span>
           <span className="row">
@@ -860,10 +800,11 @@ export default function Editor({
           }
         }}
         onNodeAction={nodeAction}
-        onEdgeAction={edgeAction}
+        onDisconnect={removeEdgeAt}
         visible={visible}
         readOnly={locked}
         statusByNode={statusOverlay}
+        {...projection}
       >
         {!embedded && (
         <>
@@ -934,6 +875,9 @@ export default function Editor({
                 >
                   复制节点
                 </button>
+                {selection.length === 1 && node.config.mode === 'supervisor' && (
+                  <button disabled={blocked()} onClick={() => addSummary(node.id)}>添加总结调用</button>
+                )}
                 <button className="danger" onClick={remove}>
                   删除节点
                 </button>
@@ -957,11 +901,11 @@ export default function Editor({
         </>
         )}
       </Canvas>
-      {(pendingLink || edgeEdit) && <TextEdgeEditor graph={g} types={types}
-        index={edgeEdit?.index ?? -1} edge={pendingLink ?? g.edges[edgeEdit!.index]}
-        onClose={()=>{setPendingLink(undefined);setEdgeEdit(undefined)}}
-        remove={edgeEdit ? ()=>removeEdgeAt(edgeEdit.index) : undefined}
-        save={value=>edgeEdit ? applyEdge(edgeEdit.index,value) : update(v=>v.edges.push(value))} />}
+      {!locked && pendingLink && (
+        <TextEdgeEditor graph={g} types={types} edge={pendingLink}
+          onClose={() => setPendingLink(undefined)}
+          save={value => update(v => v.edges.push(value))} />
+      )}
     </>
   );
 }

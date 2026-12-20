@@ -115,7 +115,7 @@ export function reconnectEdge(
 ): Edge {
   const old = g.edges[index];
   if (!old) throw Error('连线不存在。');
-  if (old.kind === 'feedback') throw Error('反馈连线请使用改接表单修改。');
+  if (old.kind === 'feedback') throw Error('请先断开反馈连线，再重新连接。');
   if (!connection.source || !connection.target) throw Error('请选择有效的起点和终点。');
   let next: Edge;
   if (old.kind === 'memory') {

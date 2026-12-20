@@ -1,19 +1,21 @@
-import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useLayoutEffect, useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
+import { overviewScene, OverviewNode, OverviewLines, type OverviewView } from './WorkflowOverview';
 import {
   ReactFlow,
   ReactFlowProvider,
   Background,
   BaseEdge,
   EdgeLabelRenderer,
-  EdgeToolbar,
+  Panel,
   type EdgeProps,
   type FinalConnectionState,
   Controls,
   MiniMap,
   SelectionMode,
   MarkerType,
-  getBezierPath,
   useNodesInitialized,
+  getBezierPath,
   useReactFlow,
   useStore,
   type XYPosition,
@@ -38,14 +40,8 @@ import { PortCard, portColor, type Card } from './PortCard';
 import { useCanvasMemory, type CanvasMemory } from './viewport';
 import type { NodeOverlay } from './nodeStatus';
 export type { CanvasMemory } from './viewport';
-const nodeTypes = { card: PortCard };
-type EdgeInfo = {
-  index: number;
-  label?: string;
-  selected?: boolean;
-  onAction?: (action: 'edit' | 'reconnect' | 'insert' | 'remove', index: number) => void;
-};
-function ToolbarEdge({
+const nodeTypes = { card: PortCard, overview: OverviewNode };
+function LabeledEdge({
   id,
   data,
   sourceX,
@@ -65,79 +61,80 @@ function ToolbarEdge({
     sourcePosition,
     targetPosition,
   });
-  const transform = useStore((s) => s.transform);
-  const width = useStore((s) => s.width);
-  const height = useStore((s) => s.height);
-  const screenX = centerX * transform[2] + transform[0];
-  const screenY = centerY * transform[2] + transform[1];
-  const alignX = screenX < 130 ? 'left' : screenX > width - 130 ? 'right' : 'center';
-  const alignY = screenY < 52 ? 'top' : screenY > height - 52 ? 'bottom' : 'center';
-  const info = data as EdgeInfo | undefined;
-  if (!info) return <BaseEdge id={id} path={path} style={style} markerEnd={markerEnd} />;
+  const label = data?.label as string | undefined;
   return (
     <>
       <BaseEdge id={id} path={path} style={style} markerEnd={markerEnd} />
-      {info.label && (
+      {label && (
         <EdgeLabelRenderer>
           <div
             className="flow-edge-label"
             style={{ transform: `translate(-50%, -50%) translate(${centerX}px, ${centerY}px)` }}
           >
-            {info.label}
+            {label}
           </div>
         </EdgeLabelRenderer>
       )}
-      <EdgeToolbar
-        edgeId={id}
-        x={centerX}
-        y={centerY}
-        isVisible={!!info.selected}
-        alignX={alignX}
-        alignY={alignY}
-      >
-        <button
-          type="button"
-          onClick={(event) => {
-            event.stopPropagation();
-            info.onAction?.('edit', info.index);
-          }}
-        >
-          编辑
-        </button>
-        <button
-          type="button"
-          onClick={(event) => {
-            event.stopPropagation();
-            info.onAction?.('reconnect', info.index);
-          }}
-        >
-          改接
-        </button>
-        <button
-          type="button"
-          onClick={(event) => {
-            event.stopPropagation();
-            info.onAction?.('insert', info.index);
-          }}
-        >
-          插入节点
-        </button>
-        <button
-          type="button"
-          className="danger"
-          onClick={(event) => {
-            event.stopPropagation();
-            info.onAction?.('remove', info.index);
-          }}
-        >
-          断开
-        </button>
-      </EdgeToolbar>
     </>
   );
 }
-const edgeTypes = { toolbar: ToolbarEdge };
-type Props = {
+const edgeTypes = { labeled: LabeledEdge };
+function DisconnectButton({ index, anchor, disconnect }: {
+  index: number;
+  anchor?: XYPosition;
+  disconnect: (index: number) => void;
+}) {
+  const ref = useRef<HTMLDivElement>(null);
+  const transform = useStore(s => s.transform);
+  const width = useStore(s => s.width);
+  const height = useStore(s => s.height);
+  useLayoutEffect(() => {
+    const panel = ref.current;
+    const canvas = panel?.closest('.react-flow');
+    if (!panel || !canvas || !width || !height) return;
+    const bounds = canvas.getBoundingClientRect();
+    const path = canvas.querySelector<SVGPathElement>(`.react-flow__edge[data-id="${index}"] .react-flow__edge-path`);
+    const matrix = path?.getScreenCTM();
+    if (!path || !matrix) return;
+    const length = path.getTotalLength();
+    const middle = path.getPointAtLength(length / 2).matrixTransform(matrix);
+    const [tx, ty, zoom] = transform;
+    const x = anchor ? bounds.left + tx + anchor.x * zoom : middle.x;
+    const y = anchor ? bounds.top + ty + anchor.y * zoom : middle.y;
+    const w = panel.offsetWidth, h = panel.offsetHeight;
+    const obstacles = Array.from((canvas.closest('.studio-canvas-area') ?? canvas).querySelectorAll(
+      '.react-flow__node, .flow-edge-label, .react-flow__controls, .react-flow__minimap, .studio-card-restore',
+    ), el => el.getBoundingClientRect());
+    // Sample the selected curve so the button stays beside both horizontal and vertical links.
+    const steps = Math.min(96, Math.ceil(length * zoom / 10));
+    for (let i = 0; i <= steps; i++) {
+      const point = path.getPointAtLength(length * i / (steps || 1)).matrixTransform(matrix);
+      obstacles.push(new DOMRect(point.x, point.y, 1, 1));
+    }
+    const dx = w / 2 + 16, dy = h / 2 + 16;
+    const offsets = [[0, -dy], [0, dy], [dx, 0], [-dx, 0], [dx, -dy], [-dx, -dy], [dx, dy], [-dx, dy]];
+    let best = Infinity;
+    for (const [ox, oy] of offsets) {
+      const left = Math.max(bounds.left + 8, Math.min(x + ox - w / 2, bounds.right - w - 8));
+      const top = Math.max(bounds.top + 8, Math.min(y + oy - h / 2, bounds.bottom - h - 8));
+      const hits = obstacles.filter(r => left < r.right + 6 && left + w > r.left - 6 &&
+        top < r.bottom + 6 && top + h > r.top - 6).length;
+      if (hits >= best) continue;
+      best = hits;
+      panel.style.left = (left - bounds.left) + 'px';
+      panel.style.top = (top - bounds.top) + 'px';
+      if (!hits) break;
+    }
+  }, [index, anchor, transform, width, height]);
+  return (
+    <Panel ref={ref} position="top-left" className="edge-disconnect" style={{ margin: 0 }}>
+      <button type="button" className="danger" onClick={() => disconnect(index)}>断开</button>
+    </Panel>
+  );
+}
+export type CanvasProps = {
+  overview?: OverviewView;
+  viewKey?: string;
   graph: Graph;
   types: NodeCatalog;
   layout?: Workflow['layout'];
@@ -158,8 +155,8 @@ type Props = {
   onReconnect?: (index: number, connection: Connection) => void;
   onAdd?: (i: number, pos: { x: number; y: number }) => void;
   onError?: (message: string) => void;
-  onNodeAction?: (action: 'edit' | 'duplicate' | 'remove' | 'summary', id: string) => void;
-  onEdgeAction?: (action: 'edit' | 'reconnect' | 'insert' | 'remove', index: number) => void;
+  onNodeAction?: (action: 'duplicate' | 'remove', id: string) => void;
+  onDisconnect?: (index: number) => void;
   memoryPools?: readonly MemoryPoolView[];
   onMemoryChange?: (id: string, value: MemoryConfig) => void;
   /** Explicit edit lock: pan/zoom/select/enter stay available while all mutations are disabled. */
@@ -169,26 +166,22 @@ type Props = {
   visible?: boolean;
   children?: ReactNode;
 };
-function View(props: Props) {
+function View(props: CanvasProps) {
   const { types, graph: g, layout, frame, selected, onSelect, onMove, onLink, onAdd } = props;
   const readOnly = props.readOnly === true;
-  const { memory, remember } = useCanvasMemory(frame?.id, props.memory, props.layer);
+  const { memory, remember } = useCanvasMemory(undefined, props.memory, props.layer);
+  const overview=props.overview;
   const [sizes, setSizes] = useState<Record<string, { width: number; height: number }>>({});
   const [local, setLocal] = useState(memory.positions ?? {});
   const reconnecting = useRef(false);
   function move(positions: Record<string, XYPosition>) {
     if (readOnly || frame) return;
-    if (frame) {
-      const next = { ...local, ...positions };
-      setLocal(next);
-      remember({ positions: next });
-    } else {
-      setLocal({});
-      onMove?.(positions);
-    }
+    setLocal({});
+    onMove?.(positions);
   }
   const [source, connecting] = useState<[string, string]>();
   const [runtimeEdge, setEdge] = useState<number>();
+  const [edgeAnchor, setEdgeAnchor] = useState<XYPosition>();
   const [openPool, setOpenPool] = useState<{ id: string; layer?: string }>();
   const layer = frame?.id ?? props.layer;
   const selectedPool = props.visible !== false && openPool?.layer === layer
@@ -208,87 +201,73 @@ function View(props: Props) {
   const board = useRef<HTMLDivElement>(null);
   // Hidden tabs stay mounted and share the document's SVG pattern IDs.
   const backgroundId = useId();
-  const previous = useRef<string>(undefined);
-  useEffect(() => {
-    if (previous.current && !selected && frame) {
-      const name = CSS.escape(previous.current);
-      board.current?.querySelector<HTMLElement>('[data-id="' + name + '"]')?.focus();
-    }
-    previous.current = selected;
-  }, [selected, frame]);
+  const [backdrop, setBackdrop] = useState<Element | null>(null);
+  useLayoutEffect(() => {
+    setBackdrop(props.visible === false ? null : board.current?.closest('.studio-canvas-area') ?? null);
+  }, [props.visible]);
+  const dots = { gap: 22, size: 1.2, color: 'var(--canvas-dot)' };
   const flow = useReactFlow();
   const surface = useRef<HTMLDivElement>(null);
   const manual = useRef(!!memory.viewport);
-  const visible = props.visible !== false;
-  const shown = useRef(visible);
-  const runtime = frame !== undefined;
-  const nodesInitialized = useNodesInitialized();
-  const fitAutomatically = useCallback(() => {
-    const options = { maxZoom: 1, padding: 0.08 };
-    const viewport = surface.current;
-    if (runtime && viewport) {
-      const nodes = flow.getNodes();
-      const bounds = flow.getNodesBounds(nodes);
-      // Keep the editor layout, but avoid shrinking a large run below readable scale.
-      const zoom = Math.min(viewport.clientWidth / bounds.width, viewport.clientHeight / bounds.height);
-      if (nodes.length && zoom / (1 + options.padding) < 0.65) {
-        const anchor = nodes.find((node) => node.selected) ??
-          nodes.find((node) => node.data.kind === 'start' || node.data.kind === 'input') ??
-          nodes[0];
-        return flow.fitView({ ...options, nodes: [anchor] });
-      }
+  const viewKey = props.viewKey ?? '';
+  const previousView = useRef(viewKey);
+  const viewports = useRef(new Map<string, ReturnType<typeof flow.getViewport>>());
+  useLayoutEffect(() => {
+    const previous = previousView.current;
+    if (props.visible === false || previous === viewKey) return;
+    const viewport = flow.getViewport();
+    viewports.current.set(previous, viewport);
+    previousView.current = viewKey;
+    manual.current = true;
+    const saved = viewports.current.get(viewKey);
+    if (saved) void flow.setViewport(saved);
+    else if (viewKey && viewKey !== 'overview') {
+      const raf = requestAnimationFrame(() => void flow.fitView({ maxZoom: 1, padding: 0.12 }));
+      return () => cancelAnimationFrame(raf);
     }
-    return flow.fitView(options);
-  }, [flow, runtime]);
+    if (!viewKey) viewports.current.clear();
+  }, [viewKey, flow, props.visible]);
   useEffect(() => {
-    if (runtime && visible && nodesInitialized && !manual.current) void fitAutomatically();
-  }, [runtime, visible, nodesInitialized, fitAutomatically]);
+    if (readOnly) {
+      connecting(undefined);
+      setLocal({});
+    }
+  }, [readOnly]);
   const markFit = () => {
-    manual.current = runtime;
-    if (!runtime) remember({ viewport: undefined });
+    manual.current = readOnly;
   };
+  const initialized = useNodesInitialized();
+  const initialFit = useRef(!memory.viewport);
+  useEffect(() => {
+    if (!initialFit.current || !initialized || props.visible === false) return;
+    initialFit.current = false;
+    if (!manual.current && !overview) void flow.fitView({ maxZoom: 1, padding: 0.08 });
+  }, [initialized, props.visible, flow, overview]);
+  // Only user resizing in automatic edit mode should refit an existing diagram.
+  const autoResize = useRef(false);
+  autoResize.current = !readOnly && props.visible !== false;
   useEffect(() => {
     const el = surface.current;
     if (!el) return;
-    let pending = 0;
+    let width = el.clientWidth,
+      height = el.clientHeight;
     const observer = new ResizeObserver(() => {
-      cancelAnimationFrame(pending);
-      pending = requestAnimationFrame(() => {
-        if (!manual.current) void fitAutomatically();
-      });
+      const changed = width !== el.clientWidth || height !== el.clientHeight;
+      width = el.clientWidth;
+      height = el.clientHeight;
+      if (changed && width && height && autoResize.current && !manual.current)
+        void flow.fitView({ maxZoom: 1, padding: 0.08 });
     });
     observer.observe(el);
-    return () => {
-      cancelAnimationFrame(pending);
-      observer.disconnect();
-    };
-  }, [fitAutomatically]);
-  useEffect(() => {
-    if (!visible) {
-      shown.current = false;
-      return;
-    }
-    if (shown.current) return;
-    shown.current = true;
-    let second = 0;
-    const first = requestAnimationFrame(() => {
-      second = requestAnimationFrame(() => {
-        if (manual.current && memory.viewport) void flow.setViewport(memory.viewport);
-        else void fitAutomatically();
-      });
-    });
-    return () => {
-      cancelAnimationFrame(first);
-      cancelAnimationFrame(second);
-    };
-  }, [visible, flow, memory, fitAutomatically]);
+    return () => observer.disconnect();
+  }, [flow]);
   const positions = useMemo(() => place(g, types, false), [g, types]);
   const nodeSet = useMemo(() => g.nodes.map((n) => n.id).join('\u0000'), [g]);
   const previousCount = useRef(g.nodes.length);
   useEffect(() => {
     const added = g.nodes.length > previousCount.current;
     previousCount.current = g.nodes.length;
-    if (frame || manual.current) return;
+    if (readOnly || !added || manual.current) return;
     let second = 0;
     const first = requestAnimationFrame(() => {
       second = requestAnimationFrame(() => {
@@ -305,14 +284,14 @@ function View(props: Props) {
             top + bounds.height * zoom <= el.clientHeight
           ) return;
         }
-        void fitAutomatically();
+        void flow.fitView({maxZoom:1,padding:0.08});
       });
     });
     return () => {
       cancelAnimationFrame(first);
       cancelAnimationFrame(second);
     };
-  }, [nodeSet, g.nodes.length, frame, flow, fitAutomatically]);
+  }, [nodeSet, g.nodes.length, readOnly, flow]);
   const picked = (id: string) => props.selection?.includes(id) ?? selected === id;
   const chosen = edge !== undefined ? g.edges[edge] : undefined;
   const nodes = g.nodes.map((n) => {
@@ -362,12 +341,10 @@ function View(props: Props) {
       selected: picked(n.id) || (!!chosen && [from(chosen), to(chosen)].includes(n.id)),
       disabled: n.config.disabled === true,
       multi: (props.selection?.length ?? 0) > 1,
-      actions: !chosen && props.onNodeAction
+      actions: !readOnly && !chosen && props.onNodeAction
         ? {
-            edit: () => n.type === 'memory' ? openMemory(n.id) : props.onNodeAction!('edit', n.id),
             duplicate: () => props.onNodeAction!('duplicate', n.id),
             remove: () => props.onNodeAction!('remove', n.id),
-            summary: n.config.mode==='supervisor' ? () => props.onNodeAction!('summary', n.id) : undefined,
           }
         : undefined,
     };
@@ -382,6 +359,7 @@ function View(props: Props) {
     };
   });
   const byId = new Map(nodes.map((n) => [n.id, n.data]));
+  const scene=overview?overviewScene(overview,types,nodes):undefined;
   const edges = g.edges.map((e, i) => {
     const selectedCase = 'case' in e ? e.case : undefined;
     const origin = byId.get(from(e))!;
@@ -411,16 +389,9 @@ function View(props: Props) {
       reconnectable: !readOnly && !frame && !!props.onReconnect && e.kind !== 'feedback',
       source: from(e),
       target: to(e),
-      type: frame ? 'default' : 'toolbar',
+      type: readOnly ? 'default' : 'labeled',
       animated: running && e.kind === 'control',
-      data: frame
-        ? undefined
-        : {
-            index: i,
-            label,
-            selected: edge === i,
-            onAction: props.onEdgeAction,
-          },
+      data: readOnly ? undefined : { label },
       sourceHandle:
         e.kind === 'memory' ? memoryHandleFor(e.from[1]) : Array.isArray(e.from) ? e.from[1] : '$control',
       targetHandle:
@@ -516,17 +487,19 @@ function View(props: Props) {
                 ? '按 Enter 或空格选择节点。'
                 : '按 Enter 或空格选择节点，方向键移动节点。',
             }}
-            nodes={nodes}
-            edges={edges}
+            nodes={scene?.nodes ?? nodes}
+            edges={scene ? edges.filter((_,i)=>g.edges[i].kind!=='feedback') : edges}
+            autoPanOnNodeFocus={false}
+            elevateNodesOnSelect={false}
             nodeTypes={nodeTypes}
             edgeTypes={edgeTypes}
-            fitView={!runtime && !memory.viewport}
+            fitView={!memory.viewport && !scene}
             defaultViewport={memory.viewport}
             onMoveStart={(event) => {
               if (event) manual.current = true;
             }}
             onMoveEnd={(_, viewport) => {
-              if (manual.current) remember({ viewport });
+              if (!viewKey) remember({ viewport });
             }}
             zoomOnDoubleClick={!readOnly && !props.onSearch}
             onPaneContextMenu={
@@ -560,24 +533,28 @@ function View(props: Props) {
               : undefined}
             deleteKeyCode={null}
             onNodeClick={(event, n) => {
+              if(scene&&n.type==='overview')return;
               setEdge(undefined);
               if (frame || (!event.ctrlKey && !event.metaKey)) onSelect(n.id);
             }}
             onNodeDoubleClick={(_, n) => {
+              if(scene&&n.type==='overview')return;
               if (n.data.kind === 'memory') {
                 openMemory(n.id);
                 return;
               }
-              const moduleEntry =
-                frame && (n.data.kind === 'module' || n.data.kind === 'subgraph' || n.data.kind === 'call');
-              if (
-                frame
-                  ? moduleEntry || frame.slots.some((s) => s.node === n.id && s.child)
-                  : n.data.kind === 'subgraph' || n.data.kind === 'module' || n.data.kind === 'call'
-              )
+              const moduleEntry = ['module','subgraph','call'].includes(String(n.data.kind));
+              if (moduleEntry || frame?.slots.some(s=>s.node===n.id&&s.child) || overview?.root.items.some(i=>i.node.id===n.id&&i.child))
                 props.onEnter?.(n.id);
             }}
-            onEdgeClick={(_, e) => (props.onEdge ?? setEdge)(Number(e.id))}
+            onEdgeClick={(event, e) => {
+              if (!readOnly && !frame) {
+                setEdgeAnchor(event.clientX || event.clientY
+                  ? flow.screenToFlowPosition({ x: event.clientX, y: event.clientY })
+                  : undefined);
+              }
+              (props.onEdge ?? setEdge)(Number(e.id));
+            }}
             onNodesChange={(changes) => {
               const ids = new Set(props.selection);
               let changed = false;
@@ -598,7 +575,7 @@ function View(props: Props) {
                 }
               }
               if (Object.keys(measured).length) setSizes((old) => ({ ...old, ...measured }));
-              if (changed && props.onSelection) props.onSelection([...ids]);
+              if (changed && !readOnly && props.onSelection) props.onSelection([...ids]);
               if (Object.keys(positions).length) {
                 if (dragging) setLocal((old) => ({ ...old, ...positions }));
                 else move(positions);
@@ -606,10 +583,17 @@ function View(props: Props) {
             }}
             onPaneClick={() => {
               setEdge(undefined);
-              onSelect();
+              if(props.overview)props.overview.change({selection:undefined,edge:undefined});
+              else onSelect();
             }}
           >
-            <Background id={backgroundId} gap={22} size={1.2} color="var(--canvas-dot)" />
+            {scene && <OverviewLines lines={scene.lines}/>}
+            {!readOnly && !frame && chosen && edge !== undefined && props.onDisconnect && (
+              <DisconnectButton index={edge} anchor={edgeAnchor} disconnect={props.onDisconnect} />
+            )}
+            <Background id={backgroundId} {...dots} />
+            {/* Keep the side card gutters on the same viewport without resizing the interactive canvas. */}
+            {backdrop && createPortal(<Background id={backgroundId + '-backdrop'} {...dots} />, backdrop)}
             <MiniMap
               ariaLabel="画布缩略图"
               pannable
@@ -655,14 +639,14 @@ function View(props: Props) {
           key={selectedPool.id}
           config={pools.get(selectedPool.id) ?? selectedPoolConfig}
           view={pools.get(selectedPool.id)}
-          save={!frame && props.onMemoryChange ? (value) => props.onMemoryChange!(selectedPool.id, value) : undefined}
+          save={!readOnly && !frame && props.onMemoryChange ? (value) => props.onMemoryChange!(selectedPool.id, value) : undefined}
           onClose={() => setOpenPool(undefined)}
         />
       )}
     </div>
   );
 }
-export default function Canvas(p: Props) {
+export default function Canvas(p: CanvasProps) {
   return (
     <ReactFlowProvider>
       <View {...p} />

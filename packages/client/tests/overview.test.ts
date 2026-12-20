@@ -111,7 +111,7 @@ test('H03 切换历史轮次时只用该槽的计划和执行帧', () => {
   assert.equal(current.items[1].child, undefined);
 });
 
-test('全览展开后边框与真实入口对齐，状态增量不改变几何，结构变化重算', () => {
+test('全览纵向分层，状态增量不改变几何，结构变化重算', () => {
   const child: Graph = {
     nodes: [
       {
@@ -142,14 +142,16 @@ test('全览展开后边框与真实入口对齐，状态增量不改变几何�
       to: ['end', id],
     })),
   };
-  const graph: Graph = { nodes: [nested('mod', child)], edges: [] };
+  const graph: Graph = {
+    nodes: [nested('mod', child)],
+    edges: ['a', 'b'].map((id) => ({ kind: 'data', from: ['src', id], to: ['mod', id] })),
+  };
   const layer = overview({ id: 'f', workflow: { name: '测试', graph } });
   const open = new Set([layer.items[0].key]);
   const layout = arrange(layer, open);
   const box = layout.boxes[0],
     inner = box.child!;
-  for (const id of ['a', 'b'])
-    assert.equal(portY(layout, box, 'to', id), box.y + 64 + portY(inner, inner.boxes[0], 'from', id));
+  assert.ok(inner.boxes[1].y >= inner.boxes[0].y + inner.boxes[0].height);
   assert.notEqual(portY(layout, box, 'to', 'a'), portY(layout, box, 'to', 'b'));
   const key = topology(layer, open);
   layer.items[0].active++;
@@ -263,4 +265,34 @@ test('H03 子帧回看旧轮时逐层隐藏发布结果，保留独立节点和�
   }
   assert.equal(items.find((i) => i.node.id === 'lead')?.slot?.id, 'first');
   assert.equal(overview(source).items.find((i) => i.node.id === 'module')?.slot?.output?.text, '最终总结');
+});
+
+test('全览保持横向主链，分支并排，汇合后反馈不影响层级或草稿', () => {
+  const child: Graph = {
+    nodes: ['start', 'a', 'b', 'join', 'end'].map((id) => ({
+      id,
+      type: id === 'start' ? 'start' : id === 'end' ? 'end' : 'wait',
+      config: {},
+    })),
+    edges: [
+      ...['start:a', 'start:b', 'a:join', 'b:join', 'join:end'].map((pair) => {
+        const [from, to] = pair.split(':');
+        return { kind: 'control' as const, from, to };
+      }),
+      { kind: 'feedback', from: 'join', to: 'a', when: false, map: { value: 'value' }, limit: 3 },
+    ],
+  };
+  const workflow = { name: 'main', graph: { nodes: [nested('a', child), nested('b', child)], edges: [] } };
+  const before = structuredClone(workflow);
+  const root = overview({ workflow, id: 'root' });
+  const { boxes } = arrange(root, new Set(root.items.map((i) => i.key)), {
+    a: { x: 0, y: 20 },
+    b: { x: 300, y: 20 },
+  });
+  assert.equal(boxes[0].y, boxes[1].y);
+  assert.ok(boxes[1].x > boxes[0].x + boxes[0].width);
+  const [start, a, b, join, end] = boxes[0].child!.boxes;
+  assert.equal(a.y, b.y);
+  assert.ok(a.x + a.width < b.x && start.y < a.y && join.y > a.y && end.y > join.y);
+  assert.deepEqual(workflow, before);
 });

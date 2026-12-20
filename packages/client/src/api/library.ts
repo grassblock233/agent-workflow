@@ -137,7 +137,6 @@ export const libraryApi = {
 };
 
 export const workflowTemplateApi = {
-  create: (value: Workflow) => request<Resource<Workflow>>('workflows', { value, expectedVersion: 0 }),
   remove: (row: Resource<Workflow>) =>
     request('workflows/' + encodeURIComponent(row.id), { expectedVersion: row.version }, 'DELETE'),
 };

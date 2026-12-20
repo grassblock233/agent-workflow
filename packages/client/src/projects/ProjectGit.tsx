@@ -1,3 +1,4 @@
+import { useErrorToast } from '../primitives/SuccessToasts';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { WorkspaceGit } from '@weave/contracts';
 import { request, type RequestError } from '../api/index';
@@ -23,7 +24,7 @@ export function useProjectGit(id: string, version?: number) {
   const [result, setResult] = useState<Result>();
   const [checking, setChecking] = useState(false);
   const [writing, setWriting] = useState(false);
-  const [notice, setNotice] = useState('');
+  const report = useErrorToast();
   const read = useRef<AbortController | undefined>(undefined);
   const owner = useRef('');
   const write = useRef(false);
@@ -48,7 +49,6 @@ export function useProjectGit(id: string, version?: number) {
   useEffect(() => {
     owner.current = path;
     setResult(undefined);
-    setNotice('');
     const check = () => {
       if (!write.current) void refresh();
     };
@@ -76,23 +76,22 @@ export function useProjectGit(id: string, version?: number) {
     const { kind, confirmation } = git.action;
     write.current = true;
     setWriting(true);
-    setNotice('');
     try {
       await request<WorkspaceGit>(path, { kind, confirmation, expectedVersion: git.version });
     } catch (error) {
-      if (owner.current === path) setNotice(explain(error as RequestError));
+      if (owner.current === path) report(explain(error as RequestError));
     } finally {
       write.current = false;
       setWriting(false);
       await refresh();
     }
   }
-  return { git, reason, busy: checking || writing, refresh, apply, notice };
+  return { git, reason, busy: checking || writing, refresh, apply };
 }
 export type ProjectGitState = ReturnType<typeof useProjectGit>;
 
 export function ProjectGitTask({ state }: { state: ProjectGitState }) {
-  const { git, reason, busy, refresh, apply, notice } = state;
+  const { git, reason, busy, refresh, apply } = state;
   const [confirmation, setConfirmation] = useState<string>();
   const action = git?.action;
   const init = action?.kind === 'init';
@@ -125,7 +124,6 @@ export function ProjectGitTask({ state }: { state: ProjectGitState }) {
         </>
       )}
       {git && !action && <p>当前无可用操作，请检查写入权限和未结束的 Git 操作。</p>}
-      {notice && <p role="alert">{notice}</p>}
       {action &&
         (confirmed ? (
           <>

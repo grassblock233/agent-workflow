@@ -128,8 +128,6 @@ export function NodeInspector({
   overlay,
   fragments,
   mode,
-  onEnter,
-  onShowCurrentDefinition,
 }: {
   projectId: string;
   runId: string;
@@ -143,8 +141,6 @@ export function NodeInspector({
   overlay?: NodeOverlay;
   fragments?: FragmentStore;
   mode: RunTabMode;
-  onEnter?: (nodeId: string) => void;
-  onShowCurrentDefinition?: () => void;
 }) {
   const node = frame.graph.nodes.find((item) => item.id === selected);
   const slot = frame.slots.find((item) => item.node === selected);
@@ -173,11 +169,9 @@ export function NodeInspector({
     view.interactions.some((item) => item.source === slot.id && item.kind === 'business') ||
     entries.some((row) => ['business', 'summary', 'tool'].includes(row.type)) || !!pending.length);
   const fromLastRun = mode === 'last' || overlay?.fromLastRun === true;
-  const changed = overlay?.changed === true;
   const brief = slot?.input?.brief;
   const board = view.boards?.find((item) => item.frame === frame.id && item.owner === selected);
   const result = node?.type === 'end' ? slot?.input : slot?.output;
-  const only = mode === 'last';
   const [toolbar, setToolbar] = useState<HTMLDivElement | null>(null);
 
   return (
@@ -192,20 +186,6 @@ export function NodeInspector({
         {slot && <TopicList key={slot.id} view={view} slot={slot} />}
       </header>
       {board && <TeamView board={board} key={board.instance} />}
-      {fromLastRun && node?.type === 'memory' && (
-        <p className="memory-origin" role="note">
-          <Icon name="clock-history" size={13} />
-          {changed ? '来自上次运行 · 草稿已修改' : '来自上次运行'}
-        </p>
-      )}
-      {fromLastRun && node?.type !== 'memory' && (
-        <p className="run-inspector-origin" role="note">
-          <strong>来自上次运行</strong> · {changed
-            ? '草稿中的节点内容已修改；这里保留的是上次运行的执行过程。'
-            : '以下为该工作流上一轮的实际记录；重命名或移动节点不会改变这里的当时名称。'}
-          {overlay?.runName && overlay.runName !== title ? ' 当时名称：' + overlay.runName : ''}
-        </p>
-      )}
       {node?.type === 'memory' ? (
         <section className="run-memory" aria-label="记忆池内容">
           <MemoryContents view={pool} />
@@ -227,18 +207,6 @@ export function NodeInspector({
               <summary>{node?.type === 'end' ? '工作流结果' : '输出'}</summary>
               <pre>{toText(result)}</pre>
             </details>
-          )}
-          {slot.child && (
-            <div className="run-inspector-actions">
-              <button type="button" className="proj-btn" onClick={() => onEnter?.(slot.node)}>
-                <Icon name="diagram-3" size={13} /> {only ? '查看上次执行子图' : '展开子图'}
-              </button>
-              {onShowCurrentDefinition && (
-                <button type="button" className="proj-btn" onClick={onShowCurrentDefinition}>
-                  查看当前定义
-                </button>
-              )}
-            </div>
           )}
         </>
       ) : (
@@ -392,9 +360,7 @@ export default function RunInspector({
   overlay,
   fragments,
   mode = 'run',
-  onEnter,
   onEdgeClose,
-  onShowCurrentDefinition,
 }: {
   projectId: string;
   runId: string;
@@ -409,9 +375,7 @@ export default function RunInspector({
   overlay?: NodeOverlay;
   fragments?: FragmentStore;
   mode?: RunTabMode;
-  onEnter?: (nodeId: string) => void;
   onEdgeClose: () => void;
-  onShowCurrentDefinition?: () => void;
 }) {
   if (edge !== undefined) return <EdgeInspector frame={frame} edge={edge} nodes={nodes} onClose={onEdgeClose} />;
   if (selected)
@@ -430,8 +394,6 @@ export default function RunInspector({
         overlay={overlay}
         fragments={fragments}
         mode={mode}
-        onEnter={onEnter}
-        onShowCurrentDefinition={onShowCurrentDefinition}
       />
     );
   return <RunEmptyState />;

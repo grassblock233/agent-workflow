@@ -1,3 +1,4 @@
+import { useSuccessToast } from '../primitives/SuccessToasts';
 import { useEffect, useRef, useState, type FormEvent, type RefObject } from 'react';
 import PromptPreview from './PromptPreview';
 import type { Catalog, ModelResource, Resource } from '@weave/contracts';
@@ -77,7 +78,7 @@ export default function AgentEditorDialog({
   const [problem, setProblem] = useState('');
   const [advancedText, setAdvancedText] = useState(() => JSON.stringify(initial.base, null, 2));
   const [advancedError, setAdvancedError] = useState('');
-  const [advancedNotice, setAdvancedNotice] = useState('');
+  const notify = useSuccessToast();
   const [skillItems, setSkillItems] = useState<
     { source: string; id: string; description: string; modelInvocable: boolean; userInvocable: boolean }[]
   >([]);
@@ -202,7 +203,6 @@ export default function AgentEditorDialog({
 
   function applyAdvanced() {
     setAdvancedError('');
-    setAdvancedNotice('');
     let parsed: unknown;
     try {
       parsed = JSON.parse(advancedText);
@@ -222,7 +222,7 @@ export default function AgentEditorDialog({
     setBase(next);
     setForm(agentToForm(next));
     setAdvancedText(JSON.stringify(next, null, 2));
-    setAdvancedNotice('已应用高级 JSON；表单已按新定义刷新，保存后生效。');
+    notify('已应用高级 JSON；表单已按新定义刷新，保存后生效。');
   }
 
   async function submit(event: FormEvent) {
@@ -855,7 +855,6 @@ export default function AgentEditorDialog({
                   if (advancedDetails.current?.open) return;
                   setAdvancedText(JSON.stringify(previewDefinition(), null, 2));
                   setAdvancedError('');
-                  setAdvancedNotice('');
                 }}
               >
                 高级 JSON（查看/应用完整定义）
@@ -870,11 +869,6 @@ export default function AgentEditorDialog({
                   {advancedError}
                 </p>
               )}
-              {advancedNotice && (
-                <p className="proj-notice" role="status">
-                  {advancedNotice}
-                </p>
-              )}
               <textarea
                 aria-label="Agent 完整定义 JSON"
                 className="code-field"
@@ -885,7 +879,6 @@ export default function AgentEditorDialog({
                 onChange={(event) => {
                   setAdvancedText(event.target.value);
                   if (advancedError) setAdvancedError('');
-                  if (advancedNotice) setAdvancedNotice('');
                 }}
               />
               <div className="row">
@@ -899,7 +892,6 @@ export default function AgentEditorDialog({
                   onClick={() => {
                     setAdvancedText(JSON.stringify(previewDefinition(), null, 2));
                     setAdvancedError('');
-                    setAdvancedNotice('');
                   }}
                 >
                   读取当前表单

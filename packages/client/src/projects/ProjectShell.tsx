@@ -1,4 +1,4 @@
-import { useSuccessToast } from '../primitives/SuccessToasts';
+import { useErrorToast, useSuccessToast } from '../primitives/SuccessToasts';
 import {
   useCallback,
   useEffect,
@@ -17,11 +17,16 @@ import ToolLibrary from '../library/ToolLibrary';
 import BottomPanel, { type BottomTab } from './BottomPanel';
 import WorkflowTemplates from '../library/WorkflowTemplates';
 import ModelLibrary from '../library/ModelLibrary';
+import { workflowModule } from '../workflow/composite';
 import ModuleLibrary from '../library/ModuleLibrary';
 import ModuleEditor, { type ModuleEditorHandle, type ModuleSelection } from '../library/ModuleEditor';
 import SideCard, { cardTabs, type CardTab } from './SideCard';
-import Overview from '../workflow/WorkflowOverview';
-import RunCanvasView from './RunCanvasView';
+import Canvas, {type CanvasProps,layerLayout} from '../workflow/Canvas';
+import CanvasBar from '../workflow/CanvasBar';
+import { layerPath } from '../shared/frames';
+import { place } from '../workflow/graph';
+import { expand, flatten, overview, type OverviewSource } from '../workflow/overview';
+import { pathKey, type OverviewState, type OverviewView } from '../workflow/WorkflowOverview';
 import PendingInteraction from '../approval/PendingInteraction';
 import { ShellApproval } from '../approval/ShellApproval';
 import QuestionCard, { questionCardKey } from '../approval/QuestionCard';
@@ -48,7 +53,6 @@ import Editor, {
   type EditorState,
 } from '../workflow/Editor';
 import { nodeRefs } from './bottomLogic';
-import { lastFrameDecision } from '../workflow/moduleNav';
 import { lastRunStatuses, nodeStatuses, type NodeOverlay } from '../workflow/nodeStatus';
 import Icon from '../primitives/Icon';
 import PanelResize from '../layout/PanelResize';
@@ -58,6 +62,7 @@ import ProjectMenu, { SettingsDialog, type SettingsPage } from './ProjectMenu';
 import ProjectCloseDialog from './ProjectCloseDialog';
 import UnsavedDialog from './UnsavedDialog';
 import {
+  checkModuleEndpoints,
   currentProjectModules,
   resolveProjectModuleTarget,
   withProjectModuleTypes,
@@ -125,17 +130,12 @@ type Guard = { kind: 'tab'; workflowId: string } | { kind: 'project'; dirtyIds: 
 /** Read-only view of an ended run inside the same workbench canvas. */
 type SnapshotContext = {
   runId: string;
-  workflowId?: string;
-  frameId?: string;
-  /** Module node whose last execution subframe is being viewed (origin 'last-frame'). */
-  parentNodeId?: string;
-  origin: 'history' | 'pending' | 'last-frame';
-  returnTo: { kind: 'runs' } | { kind: 'workflow'; workflowId?: string };
 };
 
 type RunViewState = {
   runId?: string;
   frameId?: string;
+  inline?:string[];
   selected?: string;
   edge?: number;
 };
@@ -227,6 +227,7 @@ export default function ProjectShell({
   >();
   const [initialTemplate, setInitialTemplate] = useState('');
   const [nameDialog, setNameDialog] = useState<'create' | 'rename'>();
+  const [moduleSource, setModuleSource] = useState<Workflow>();
   const [deleteTarget, setDeleteTarget] = useState<Resource<Workflow>>();
   const [newWorkflowDefault, setNewWorkflowDefault] = useState('新工作流');
   const [menuOpen, setMenuOpen] = useState(false);
@@ -258,7 +259,7 @@ export default function ProjectShell({
   const [skillPrompt,setSkillPrompt]=useState<{workflowId:string;choices:Choice[];error?:string}>();
   const [starting, setStarting] = useState<string>();
   const [cancelling, setCancelling] = useState<string>();
-  const [overviewOpen, setOverviewOpen] = useState<{ origin: string; run?: RunSnapshot; draft?: Workflow }>();
+  const [overviews,setOverviews]=useState<Record<string,OverviewState|undefined>>({});
   const [snapshot, setSnapshot] = useState<SnapshotContext>();
   const [snapshotView, setSnapshotView] = useState<RunViewState>({});
   const [runViews, setRunViews] = useState<Record<string, RunViewState>>({});
@@ -281,7 +282,7 @@ export default function ProjectShell({
     }
   });
   const notify = useSuccessToast();
-  const [notice, setNotice] = useState('');
+  const report = useErrorToast();
   const [gitRefreshKey, setGitRefreshKey] = useState(0);
   const git = useProjectGit(projectId, project?.workspaceVersion);
   const [retrySnapshot, setRetrySnapshot] = useState(0);
@@ -569,7 +570,7 @@ export default function ProjectShell({
   const activeEditor = useRef(activeId);
   activeEditor.current = activeId;
   const activeState = activeId ? editorStates[activeId] : undefined;
-  const workspaceView = view === 'workflow';
+  const workspaceView = view === 'workflow' || (view === 'runs' && !!snapshot);
   const [moduleSelection, setModuleSelection] = useState<ModuleSelection>();
   const moduleEditor = useRef<ModuleEditorHandle>(null);
   const editingModule = view === 'modules' && !!moduleSelection;
@@ -596,7 +597,6 @@ export default function ProjectShell({
     ? 'starting'
     : runPhase(activeStreamView?.status ?? boundSummary?.status);
   const mode: WorkbenchMode = snapshot ? 'snapshot' : modeOf(phase, !!boundRunId, false);
-  const locked = mode !== 'edit';
   const liveActive = mode === 'run' && isActivePhase(phase);
 
   const runViewState = activeId ? runViews[activeId] : undefined;
@@ -631,47 +631,224 @@ export default function ProjectShell({
     return lastRunStatuses(lastView, activeState.graph);
   }, [mode, lastView, activeState]);
 
-  const boundOverview =
-    mode === 'snapshot' ? snapshotLiveView : mode === 'run' ? activeStreamView : undefined;
-  const overviewRun = overviewOpen?.run
-    ? ([snapshotLiveView, activeStreamView].find((view) => view?.id === overviewOpen.run?.id) ??
-      overviewOpen.run)
-    : undefined;
-  const overviewWorkflow = overviewRun?.workflow ?? overviewOpen?.draft;
-  function openOverview() {
-    setOverviewOpen({
-      origin:
-        mode === 'snapshot'
-          ? snapshot?.origin === 'last-frame'
-            ? '上次执行'
-            : '历史快照'
-          : boundOverview
-            ? '运行'
-            : '当前草稿',
-      run: boundOverview,
-      draft: mode === 'edit' ? activeState?.draft : undefined,
-    });
+  const viewKey = snapshot ? 'snapshot:' + snapshot.runId : (activeId ?? '');
+  const expanded = overviews[viewKey];
+  const inspecting = !snapshot && (!!runView.inline || (!!runFrame && runFrame !== activeStreamView?.graph));
+  const locked = mode !== 'edit' || !!expanded || !!inspecting;
+  const recorded = snapshot ? snapshotLiveView : activeStreamView;
+  const display = snapshot ? snapshotView : runView;
+  const frame = snapshot ? snapshotFrame : runFrame;
+  const viewingRecord = !!snapshot || mode === 'run' || !!inspecting;
+  const matchesDraft = useMemo(
+    () =>
+      !!recorded &&
+      !activeState?.dirty &&
+      recorded.workflowId === activeId &&
+      JSON.stringify(recorded.workflow.graph) === JSON.stringify(activeState?.draft.graph),
+    [recorded?.id, activeState?.draft.graph, activeState?.dirty, activeId],
+  );
+  const source: OverviewSource | undefined =
+    snapshot && !snapshotLiveView
+      ? undefined
+      : recorded && (viewingRecord || expanded?.runId === recorded.id || matchesDraft)
+        ? {
+            id: recorded.workflowId,
+            workflow: recorded.workflow,
+            run: recorded,
+          }
+        : activeState && activeId
+          ? {
+              id: activeId,
+              workflow: activeState.draft,
+              resolve: (id) => editorStates[id]?.draft ?? workflowsById.get(id)?.value,
+            }
+          : undefined;
+  const root = useMemo(
+    () => (source && (expanded || display.inline) ? overview(source) : undefined),
+    [!!expanded, display.inline, source?.run, source?.rounds, source?.workflow, editorStates],
+  );
+  function toggleOverview() {
+    if (!source || !nodeTypes) return;
+    if (expanded) {
+      setOverviews((old) => ({ ...old, [viewKey]: undefined }));
+      return;
+    }
+    const layer = overview(source);
+    const positions = { ...place(layer.graph, nodeTypes, false), ...source.workflow.layout };
+    const sizes: Record<string, { width: number; height: number }> = {};
+    if (!activeState?.path.length && !inspecting && !snapshotFrame?.id) {
+      document
+        .querySelectorAll<HTMLElement>('.studio-tab-pane:not([hidden]) .react-flow__node')
+        .forEach((el) => {
+          if (el.dataset.id) sizes[el.dataset.id] = { width: el.offsetWidth, height: el.offsetHeight };
+        });
+    }
+    const layout = expand(layer, positions, sizes);
+    setOverviews((old) => ({
+      ...old,
+      [viewKey]: { layout, runId: source.run?.id },
+    }));
   }
-  const cardSelected =
-    mode === 'edit' || mode === 'starting'
-      ? activeState?.selected
-      : mode === 'snapshot'
-        ? snapshotView.selected
-        : runView.selected;
-  const cardEdge =
-    mode === 'snapshot' ? snapshotView.edge : mode === 'run' ? runView.edge : undefined;
-  const cardFrame =
-    mode === 'snapshot' ? snapshotFrame : mode === 'run' ? runFrame : undefined;
-  const cardView =
-    mode === 'snapshot' ? snapshotLiveView : mode === 'run' ? activeStreamView : undefined;
-  const cardOverlay: NodeOverlay | undefined = useMemo(() => {
-    if (mode === 'edit' || mode === 'starting') return cardSelected ? editOverlay?.get(cardSelected) : undefined;
-    if (cardView && cardFrame && cardSelected)
-      return nodeStatuses(cardFrame, cardView.interactions).get(cardSelected);
-    return undefined;
-  }, [mode, cardSelected, editOverlay, cardView, cardFrame]);
+  function changeOverview(patch: Partial<OverviewState>) {
+    setOverviews((old) => (old[viewKey] ? { ...old, [viewKey]: { ...old[viewKey], ...patch } } : old));
+  }
+  const overviewView: OverviewView | undefined =
+    expanded && root && source
+      ? {
+          root,
+          source,
+          state: expanded,
+          change: changeOverview,
+        }
+      : undefined;
+  function showFrame(frameId: string) {
+    const patch = { frameId, inline: undefined, selected: undefined, edge: undefined };
+    if (snapshot) setSnapshotView((old) => ({ ...old, ...patch }));
+    else updateRunView(patch);
+  }
+  function inlinePath(path?: string[]) {
+    const patch = { inline: path, selected: undefined, edge: undefined };
+    if (snapshot) setSnapshotView((old) => ({ ...old, ...patch }));
+    else updateRunView(patch);
+  }
+  const trail = expanded ? expanded.trail : display.inline;
+  const items = root && trail ? flatten(root) : [];
+  const ancestors = trail
+    ?.slice(1)
+    .map((_, i) => items.find((item) => pathKey(item) === JSON.stringify(trail.slice(0, i + 2))));
+  const localOwner = ancestors?.at(-1);
+  const local = localOwner?.child;
+  const localFrame = localOwner?.slot?.child;
+  function navigateLocal(path?: string[]) {
+    if (expanded) changeOverview({ trail: path, selection: undefined, edge: undefined });
+    else inlinePath(path);
+  }
+  const navigation =
+    local && trail ? (
+      <nav className="canvas-bar run-breadcrumb">
+        <button onClick={() => navigateLocal()}>{expanded ? '返回全览' : '返回执行图'}</button>
+        {ancestors?.map((item, i) => (
+          <button
+            key={i}
+            aria-current={i === ancestors.length - 1 ? 'page' : undefined}
+            onClick={() => navigateLocal(trail.slice(0, i + 2))}
+          >
+            {item?.node.label || item?.node.id}
+          </button>
+        ))}
+      </nav>
+    ) : !expanded && recorded && frame && viewingRecord ? (
+      <CanvasBar
+        root={recorded.graph}
+        frameId={frame.id}
+        rootTitle={recorded.workflow.name}
+        nodes={nodeTypes}
+        onFrame={showFrame}
+      />
+    ) : null;
+  const projection: Partial<CanvasProps> | undefined =
+    overviewView && !local
+      ? {
+          overview: overviewView,
+          viewKey: 'overview',
+          graph: overviewView.root.graph,
+          selection: undefined,
+          selected: overviewView.root.items.find((i) => pathKey(i) === expanded?.selection)?.node.id,
+          edge:
+            expanded?.edge?.path === JSON.stringify([overviewView.source.id])
+              ? expanded?.edge?.index
+              : undefined,
+          onEdge: (index) =>
+            changeOverview({
+              selection: undefined,
+              edge:
+                index === undefined ? undefined : { path: JSON.stringify([overviewView.source.id]), index },
+            }),
+          onSelect: (id) =>
+            changeOverview({
+              selection: id ? JSON.stringify([overviewView.source.id, id]) : undefined,
+              edge: undefined,
+            }),
+          onEnter: (id) => {
+            const item = overviewView.root.items.find((i) => i.node.id === id);
+            if (item?.child) navigateLocal(item.path);
+          },
+          statusByNode: new Map(
+            overviewView.root.items.flatMap((i) => (i.slot ? [[i.node.id, { status: i.slot.status }]] : [])),
+          ),
+        }
+      : local && trail && source
+        ? {
+            graph: local.graph,
+            layout: layerLayout(source.workflow.layout, trail.slice(1)),
+            viewKey: 'local' + JSON.stringify(trail),
+            frame: expanded ? undefined : localFrame,
+            memoryPools: expanded ? undefined : recorded?.memoryPools,
+            selected: expanded
+              ? local.items.find((i) => pathKey(i) === expanded.selection)?.node.id
+              : display.selected,
+            selection: undefined,
+            edge: expanded ? expanded.edge?.index : display.edge,
+            onSelect: (id) =>
+              expanded
+                ? changeOverview({
+                    selection: id ? JSON.stringify([...trail, id]) : undefined,
+                    edge: undefined,
+                  })
+                : selectCardNode(id),
+            onEnter: (id) => {
+              if (local.items.find((i) => i.node.id === id)?.child) navigateLocal([...trail, id]);
+            },
+            onEdge: (index) =>
+              expanded
+                ? changeOverview({
+                    selection: undefined,
+                    edge: index === undefined ? undefined : { path: JSON.stringify(trail), index },
+                  })
+                : snapshot
+                  ? onSnapshotCanvasEdge(index)
+                  : onRunCanvasEdge(index),
+            statusByNode: new Map(
+              local.items.flatMap((i) =>
+                i.slot ? [[i.node.id, { status: i.slot.status } as NodeOverlay]] : [],
+              ),
+            ),
+          }
+        : viewingRecord && recorded && frame
+          ? {
+              graph: frame.graph,
+              frame,
+              layout: layerLayout(recorded.workflow.layout, layerPath(recorded.graph, frame.id) ?? []),
+              viewKey: frame === recorded.graph ? '' : 'frame:' + frame.id,
+              statusByNode: nodeStatuses(frame, recorded.interactions),
+              memoryPools: recorded.memoryPools,
+              selection: undefined,
+              selected: display.selected,
+              edge: display.edge,
+              onSelect: snapshot ? onSnapshotCanvasSelect : onRunCanvasSelect,
+              onEdge: snapshot ? onSnapshotCanvasEdge : onRunCanvasEdge,
+              onEnter: (id) => {
+                const node = frame.graph.nodes.find((n) => n.id === id);
+                if (!frame.slots.some((s) => s.node === id && s.child) && node?.config.graph)
+                  inlinePath([recorded.workflowId, ...(layerPath(recorded.graph, frame.id) ?? []), id]);
+                else if (snapshot) handleSnapshotEnter(id);
+                else handleRunEnter(id);
+              },
+            }
+          : locked && activeState && activeId && !snapshot
+            ? {
+                onEnter: (id) => {
+                  if (activeState.graph.nodes.find((node) => node.id === id)?.config.graph)
+                    inlinePath([activeId, ...activeState.path, id]);
+                },
+              }
+            : undefined;
+  const cardSelected = viewingRecord ? display.selected : activeState?.selected;
+  const cardEdge = viewingRecord ? display.edge : undefined;
+  const cardView = viewingRecord ? recorded : undefined;
 
   const snapshotSummary = snapshot ? project?.runs.find((run) => run.id === snapshot.runId) : undefined;
+  const snapshotName = snapshotSummary?.title || snapshotLiveView?.workflow.name || '只读快照';
   const snapshotStatus = snapshotLiveView?.status ?? snapshotSummary?.status;
   const snapshotRecordedLive = !!snapshotSummary && isRecordedLiveSnapshot(snapshotSummary);
 
@@ -697,13 +874,7 @@ export default function ProjectShell({
     async (
       targetRunId: string,
       focus?: RunFocus,
-      options: {
-        fromRoute?: boolean;
-        returnTo?: SnapshotContext['returnTo'];
-        origin?: SnapshotContext['origin'];
-        frameId?: string;
-        parentNodeId?: string;
-      } = {},
+      options: { fromRoute?: boolean } = {},
     ) => {
       if (narrow) setDrawer(false);
       setMenuOpen(false);
@@ -722,7 +893,7 @@ export default function ProjectShell({
         handledRun.current = undefined;
         setSnapshot(undefined);
         setSnapshotView({});
-        setNotice('找不到该运行记录，可能已被移除。');
+        report('找不到该运行记录，可能已被移除。');
         onNavigate(projectPageHash(projectId, 'runs'));
         return;
       }
@@ -749,21 +920,11 @@ export default function ProjectShell({
         else onNavigate(projectHash(projectId, workflow));
         return;
       }
-      setSnapshot({
-        runId: found.id,
-        workflowId: found.workflowId,
-        ...(options.frameId ? { frameId: options.frameId } : {}),
-        ...(options.parentNodeId ? { parentNodeId: options.parentNodeId } : {}),
-        origin: options.origin ?? (options.fromRoute ? 'history' : 'pending'),
-        returnTo: options.returnTo ?? { kind: 'runs' },
-      });
-      setSnapshotView({ ...(options.frameId ? { frameId: options.frameId } : {}) });
+      setSnapshot({ runId: found.id });
+      setSnapshotView({});
       if (withFocus)
         setPendingFocus({ runId: found.id, workflowId: found.workflowId, focus: withFocus, mode: 'snapshot' });
-      if (!options.fromRoute) {
-        if (options.origin === 'last-frame') return;
-        onNavigate(projectRunHash(projectId, found.id));
-      }
+      if (!options.fromRoute) onNavigate(projectRunHash(projectId, found.id));
     },
     [project, projectId, onNavigate, narrow, runId],
   );
@@ -775,8 +936,7 @@ export default function ProjectShell({
     if (!runId) {
       handledRun.current = undefined;
       // 从 `/run/:id` 只读快照切回工作流或其它页面时，URL 已不指向该运行；同步退出快照上下文。
-      // 上次执行子图（origin: last-frame）的入口本身留在工作流 hash 上，不在此清理。
-      if (snapshot && snapshot.origin !== 'last-frame') {
+      if (snapshot) {
         setSnapshot(undefined);
         setSnapshotView({});
         setPendingFocus(undefined);
@@ -787,7 +947,7 @@ export default function ProjectShell({
     if (handledRun.current === token) return;
     handledRun.current = token;
     void openRunTarget(runId, undefined, { fromRoute: true });
-  }, [project, runId, projectId, openRunTarget, snapshot?.origin]);
+  }, [project, runId, projectId, openRunTarget, snapshot]);
 
   useEffect(() => {
     if (!focusRequest || !project) return;
@@ -823,15 +983,15 @@ export default function ProjectShell({
         updateCardTab('run');
       }
       if (target.missing)
-        setNotice(target.missing === 'interaction' ? '待处理事项已处理或不存在。' : '找不到要定位的节点。');
+        report(target.missing === 'interaction' ? '待处理事项已处理或不存在。' : '找不到要定位的节点。');
       return;
     }
     const next: Partial<RunViewState> = { runId: view.id };
     if (target.frameId !== undefined) next.frameId = target.frameId;
     next.selected = target.node;
     next.edge = undefined;
-    updateRunView(next);
-    if (target.tab === 'run') {
+    if (!target.interactionId) updateRunView({...next,inline:undefined});
+    if (!target.interactionId && target.tab === 'run') {
       setCardCollapsed(false);
       updateCardTab('run');
     }
@@ -849,11 +1009,11 @@ export default function ProjectShell({
           setPendingTarget({ runId: request.runId, interactionId: item.id });
         }
       } else {
-        setNotice('待处理事项已处理或不存在。');
+        report('待处理事项已处理或不存在。');
       }
     }
     if (target.missing)
-      setNotice(target.missing === 'interaction' ? '待处理事项已处理或不存在。' : '找不到要定位的节点。');
+      report(target.missing === 'interaction' ? '待处理事项已处理或不存在。' : '找不到要定位的节点。');
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pendingFocus, snapshot?.runId, snapshotLiveView, activeStreamView, activeId]);
 
@@ -867,22 +1027,22 @@ export default function ProjectShell({
 
   // Selection auto-switch: edit -> 属性 (unless the reader stays on 运行); running/snapshot ->
   // expand and open 运行. Background events never change the selection.
-  const selectionToken = activeId + '|' + mode + '|' + (cardSelected ?? '');
+  const selectionToken = JSON.stringify([activeId, mode, display.frameId, cardSelected,cardEdge]);
   useEffect(() => {
-    if (!cardSelected) {
+    if (!cardSelected && cardEdge===undefined) {
       lastSelected.current = '';
       return;
     }
     if (lastSelected.current === selectionToken) return;
     lastSelected.current = selectionToken;
-    if (mode === 'edit' || mode === 'starting') {
+    if (!viewingRecord) {
       if (cardTabRef.current !== 'run' && !cardCollapsedRef.current) updateCardTab('properties');
       return;
     }
     if (cardCollapsedRef.current) updateCardCollapsed(false);
     if (cardTabRef.current !== 'run') updateCardTab('run');
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [selectionToken, cardSelected, mode]);
+  }, [selectionToken, cardSelected, cardEdge, viewingRecord]);
 
   // Git is hidden in snapshots; leave the hidden tab for a readable one.
   useEffect(() => {
@@ -921,16 +1081,16 @@ export default function ProjectShell({
       projectName: project?.name,
       hasProject: !!project,
       activeWorkflow: !!activeWorkflow,
-      canSave: !!activeWorkflow && !!activeState && mode === 'edit' && !activeState.busy && !closing,
+      canSave: !!activeWorkflow && !!activeState && !locked && !activeState.busy && !closing,
       canCloseProject: !!project && !closing && !closeState,
       hasTabs: openTabs.length > 0,
       workflowView: view === 'workflow',
-      canUndo: mode === 'edit' && !!activeState?.canUndo,
-      canRedo: mode === 'edit' && !!activeState?.canRedo,
-      canCopy: mode === 'edit' && !!activeState && activeState.selection.length > 0,
-      canCut: mode === 'edit' && !!activeState && activeState.selection.length > 0,
-      canPaste: mode === 'edit' && !!activeState?.clipboardReady,
-      canSelectAll: mode === 'edit' && !!activeState && activeState.graph.nodes.length > 0,
+      canUndo: !locked && !!activeState?.canUndo,
+      canRedo: !locked && !!activeState?.canRedo,
+      canCopy: !locked && !!activeState && activeState.selection.length > 0,
+      canCut: !locked && !!activeState && activeState.selection.length > 0,
+      canPaste: !locked && !!activeState?.clipboardReady,
+      canSelectAll: !locked && !!activeState && activeState.graph.nodes.length > 0,
       sidebarAvailable: !!project,
       bottomAvailable: workspaceView,
     });
@@ -944,7 +1104,7 @@ export default function ProjectShell({
     closeState,
     closing,
     workspaceView,
-    mode,
+    locked,
   ]);
 
   // ---- helpers ------------------------------------------------------------------------
@@ -1025,15 +1185,8 @@ export default function ProjectShell({
   }
 
   function closeSnapshot() {
-    const current = snapshot;
     clearSnapshot();
-    if (!current) return;
-    if (current.returnTo.kind === 'workflow') {
-      const target = current.returnTo.workflowId ?? activeId ?? openTabs[0];
-      onNavigate(target ? projectHash(projectId, target) : projectHash(projectId));
-    } else {
-      onNavigate(projectPageHash(projectId, 'runs'));
-    }
+    onNavigate(projectPageHash(projectId, 'runs'));
   }
 
   function openWorkflow(id: string) {
@@ -1087,14 +1240,17 @@ export default function ProjectShell({
     onNavigate(projectHash(projectId, resource.id));
   }
 
+  async function saveModule(value: Workflow) {
+    leaseGuard();
+    if (projectModules.some(row => row.value.name === value.name)) throw Error('模块名称已存在');
+    const saved = await projects.createModule(projectId, { value });
+    setProject(current => current ? { ...current, modules: [...(current.modules ?? []), saved] } : current);
+    notify(`已保存模块“${saved.value.name}”。`);
+  }
+
   function editorProjectFor(workflow: Resource<Workflow>): EditorProject {
     return {
-      saveModule: async (value) => {
-        leaseGuard();
-        if (projectModules.some(row => row.value.name === value.name)) throw Error('模块名称已存在');
-        const saved = await projects.createModule(projectId, { value });
-        setProject(current => current ? { ...current, modules: [...(current.modules ?? []), saved] } : current);
-      },
+      saveModule,
       validate: async (graph) => {
         await projects.validate(projectId, graph);
       },
@@ -1152,10 +1308,8 @@ export default function ProjectShell({
   function closeTabNow(id: string, navigate = true) {
     const index = openTabs.indexOf(id);
     const remaining = openTabs.filter((tab) => tab !== id);
-    // Closing the tab under a snapshot leaves the read-only view instead of mixing it with
-    // another workflow's tab.
-    if (snapshot && id === activeId) clearSnapshot();
     setOpenTabs(remaining);
+    setOverviews(old=>({...old,[id]:undefined}));
     setEditorStates((previous) => {
       if (!(id in previous)) return previous;
       const next = { ...previous };
@@ -1262,7 +1416,7 @@ export default function ProjectShell({
   }
 
   function saveActiveWorkflow(): boolean {
-    if (mode !== 'edit') return true;
+    if (locked) return true;
     if (!activeWorkflow || !activeState || activeState.busy) return true;
     void actionsRef.current.get(activeWorkflow.id)?.save('save');
     return true;
@@ -1287,7 +1441,7 @@ export default function ProjectShell({
     }
     const actions = editingModule
       ? moduleEditor.current?.actions
-      : workspaceView && activeId && mode === 'edit' ? actionsRef.current.get(activeId) : undefined;
+      : workspaceView && activeId && !locked ? actionsRef.current.get(activeId) : undefined;
     if (!actions) return true;
     if (action === 'undo') actions.undo();
     else if (action === 'redo') actions.redo();
@@ -1299,6 +1453,10 @@ export default function ProjectShell({
   }
 
   function handleCloseTab(): boolean {
+    if (snapshot) {
+      closeSnapshot();
+      return true;
+    }
     if (activeId && openTabs.includes(activeId)) {
       requestCloseTab(activeId);
       return true;
@@ -1417,7 +1575,7 @@ export default function ProjectShell({
       case 'toggle-sidebar':
         return toggleSidebarFromMenu();
       case 'toggle-bottom':
-        if (view === 'workflow') updateBottomCollapsed(!bottomCollapsed);
+        if (workspaceView && !expanded) updateBottomCollapsed(!bottomCollapsed);
         return true;
       default:
         return false;
@@ -1433,50 +1591,62 @@ export default function ProjectShell({
   }
 
   async function startWorkflow() {
-    if (!activeWorkflow || !activeState || activeState.busy || locked) return;
-    if (activeState.dirty) {
-      const saved = await actionsRef.current.get(activeWorkflow.id)?.save('save');
-      if (!saved || activeEditor.current !== activeWorkflow.id) return;
-    }
-    if (!(await git.refresh()) || activeEditor.current !== activeWorkflow.id) {
-      updateBottomTab('pending');
-      updateBottomCollapsed(false);
+    if (!activeWorkflow || !activeState || activeState.busy || locked || starting)
       return;
-    }
     const workflowId = activeWorkflow.id;
-    const choices = nodeTypes ? manualSkills(activeState.draft.graph,nodeTypes) : [];
-    if(choices.length) return setSkillPrompt({workflowId,choices});
-    return startTextRun(workflowId);
+    setStarting(workflowId);
+    let submitted = false;
+    try {
+      if (activeState.dirty) {
+        const saved = await actionsRef.current.get(workflowId)?.save('launch');
+        if (!saved || activeEditor.current !== workflowId) return;
+      }
+      if (!(await git.refresh()) || activeEditor.current !== workflowId) {
+        updateBottomTab('pending');
+        updateBottomCollapsed(false);
+        return;
+      }
+      const choices = nodeTypes ? manualSkills(activeState.draft.graph, nodeTypes) : [];
+      if (choices.length) return setSkillPrompt({ workflowId, choices });
+      submitted = true;
+      await startTextRun(workflowId);
+    } finally {
+      if (!submitted) setStarting(undefined);
+    }
   }
 
-  async function startTextRun(workflowId:string,skillSelections?:SkillSelection[]) {
-      setStarting(workflowId);
-      try {
-        const started = await projects.startRun(projectId, { workflowId, skillSelections });
-        handleStarted(workflowId, started.runId);
-      } catch (error) {
-        const runs = await projects.runs(projectId).catch(() => []);
-        const active = runs.find((run) => run.workflowId === workflowId && run.live !== false &&
-          ['running', 'waiting', 'pausing', 'paused', 'cancelling'].includes(run.status));
-        if (active) handleStarted(workflowId, active.id);
-        else {
-          setStarting(undefined);
-          const message=simpleError(error, '启动失败，请核对运行历史。');
-          setSkillPrompt(old=>old?{...old,error:message}:undefined);
-          setNotice(message);
-          actionsRef.current.get(workflowId)?.locate((error as Error).message);
-        }
+  async function startTextRun(workflowId: string, skillSelections?: SkillSelection[]) {
+    setStarting(workflowId);
+    try {
+      const started = await projects.startRun(projectId, { workflowId, skillSelections });
+      handleStarted(workflowId, started.runId);
+    } catch (error) {
+      const runs = await projects.runs(projectId).catch(() => []);
+      const active = runs.find(
+        (run) =>
+          run.workflowId === workflowId &&
+          run.live !== false &&
+          ['running', 'waiting', 'pausing', 'paused', 'cancelling'].includes(run.status),
+      );
+      if (active) handleStarted(workflowId, active.id);
+      else {
+        setStarting(undefined);
+        const message = simpleError(error, '启动失败，请核对运行历史。');
+        setSkillPrompt((old) => (old ? { ...old, error: message } : undefined));
+        if (!skillPrompt) report(message);
       }
+    }
   }
 
   function handleStarted(workflowIdKey: string, startedRunId: string) {
     setSkillPrompt(undefined);
     setStarting(undefined);
     setBindings((previous) => ({ ...previous, [workflowIdKey]: startedRunId }));
-    setOpenTabs((previous) =>
-      previous.includes(workflowIdKey) ? previous : [...previous, workflowIdKey],
-    );
-    setRunViews((previous) => ({ ...previous, [workflowIdKey]: { runId: startedRunId } }));
+    setOpenTabs((previous) => (previous.includes(workflowIdKey) ? previous : [...previous, workflowIdKey]));
+    setRunViews((previous) => ({
+      ...previous,
+      [workflowIdKey]: { runId: startedRunId, inline: previous[workflowIdKey]?.inline },
+    }));
     clearSnapshot();
     lastActive.current = workflowIdKey;
     handledRun.current = projectId + ':' + startedRunId;
@@ -1490,15 +1660,13 @@ export default function ProjectShell({
     if (!activeStreamView || !isActivePhase(phase)) return;
     const expectedVersion = activeStreamView.version ?? boundSummary?.version ?? 0;
     setCancelling(boundRunId);
-    setNotice('');
     try {
       await projects.cancelRun(boundRunId, expectedVersion);
       activeStream.refresh();
       void refreshRuns();
-      setNotice('已提交终止请求，等待运行结束…');
     } catch (error) {
       setCancelling(undefined);
-      setNotice(simpleError(error, '终止请求失败；已核对最新运行状态，可重试。'));
+      report(simpleError(error, '终止请求失败；已核对最新运行状态，可重试。'));
       activeStream.refresh();
       void refreshRuns();
     }
@@ -1515,7 +1683,7 @@ export default function ProjectShell({
   }, [snapshot, snapshotStream.refresh, activeStream.refresh, refreshRuns]);
 
   function selectCardNode(node?: string) {
-    if (mode === 'edit' || mode === 'starting') {
+    if (!viewingRecord) {
       if (activeId) actionsRef.current.get(activeId)?.select(node);
       return;
     }
@@ -1550,7 +1718,7 @@ export default function ProjectShell({
       updateRunView({ frameId: slot.child.id, selected: undefined, edge: undefined });
       return;
     }
-    setNotice(runEnterMessage(slot));
+    report(runEnterMessage(slot));
   }
 
   function handleSnapshotEnter(nodeId: string) {
@@ -1566,44 +1734,7 @@ export default function ProjectShell({
       }));
       return;
     }
-    setNotice('快照中没有该节点的执行子图。');
-  }
-
-  function openLastFrame(runIdKey: string, frameId: string, parentNodeId: string) {
-    const run = project?.runs.find((item) => item.id === runIdKey);
-    if (!run) return;
-    handledRun.current = projectId + ':' + runIdKey;
-    setSnapshot({
-      runId: runIdKey,
-      workflowId: run.workflowId,
-      frameId,
-      parentNodeId,
-      origin: 'last-frame',
-      returnTo: { kind: 'workflow', workflowId: activeId },
-    });
-    setSnapshotView({ frameId });
-    notify('正在查看上次执行子图（只读）。返回后恢复当前草稿与视角。');
-  }
-
-  function showCurrentDefinition() {
-    const parent = snapshot?.parentNodeId;
-    const workflowIdKey =
-      snapshot?.returnTo.kind === 'workflow' ? (snapshot.returnTo.workflowId ?? activeId) : activeId;
-    clearSnapshot();
-    if (!parent || !workflowIdKey) return;
-    const state = editorStatesRef.current[workflowIdKey];
-    const node = state?.graph.nodes.find((item) => item.id === parent);
-    if (node?.type === 'subgraph') {
-      actionsRef.current.get(workflowIdKey)?.enter(parent);
-      setCardCollapsed(false);
-      updateCardTab('properties');
-      return;
-    }
-    if (node?.type === 'module') {
-      goPage('modules');
-      return;
-    }
-    setNotice('当前草稿中没有对应的当前定义。');
+    report('快照中没有该节点的执行子图。');
   }
 
   function handleEditorEnter(
@@ -1614,32 +1745,6 @@ export default function ProjectShell({
   ) {
     const state = editorStatesRef.current[workflowIdKey];
     const node = state?.graph.nodes.find((item) => item.id === nodeId);
-    const last = lastView;
-    if (node && last && last.workflowId === workflowIdKey) {
-      const decision = lastFrameDecision({
-        snapshot: last,
-        node,
-        workflow: workflowsById.get(workflowIdKey)?.value,
-        modules: projectModules,
-      });
-      if (decision.kind === 'last') {
-        openLastFrame(last.id, decision.frameId, nodeId);
-        return;
-      }
-      if (decision.kind === 'current') {
-        if (kind === 'subgraph') {
-          enterDraft();
-          return;
-        }
-        if (decision.reason === 'missing') {
-          setNotice('当前模块定义不存在或已被删除；可在模块库查看。');
-        } else {
-          setNotice('模块定义或执行配置已变化，已优先打开当前定义；上次执行子图可在「运行」页查看。');
-        }
-        if (node.type === 'module') goPage('modules');
-        return;
-      }
-    }
     if (kind === 'subgraph') {
       enterDraft();
       return;
@@ -1647,11 +1752,11 @@ export default function ProjectShell({
     const projectModule =
       node?.type === 'module' ? resolveProjectModuleTarget(node.config, projectModules) : undefined;
     if (projectModule?.known) {
-      setNotice('已打开模块库查看当前定义。');
+      notify('已打开模块库查看当前定义。');
       goPage('modules');
       return;
     }
-    setNotice('该节点没有可编辑的当前定义；运行后可在画布上查看执行子图。');
+    report('该节点没有可编辑的当前定义。');
   }
 
   function openPendingItem(item: {
@@ -1693,7 +1798,7 @@ export default function ProjectShell({
         updateCardTab('run');
       }
       if (target.missing)
-        setNotice(target.missing === 'interaction' ? '待处理事项已处理或不存在。' : '找不到要定位的节点。');
+        report(target.missing === 'interaction' ? '待处理事项已处理或不存在。' : '找不到要定位的节点。');
       return;
     }
     if (!snapshot && mode === 'edit' && runIdKey === boundRunId && lastView) {
@@ -1723,7 +1828,7 @@ export default function ProjectShell({
     if (!targetView) return;
     const found = findSlot(targetView.graph, slotId);
     if (!found) {
-      setNotice('原节点调用已不在当前运行快照中，可在运行历史中查看完整记录。');
+      report('原节点调用已不在当前运行快照中，可在运行历史中查看完整记录。');
       return;
     }
     if (snapshot) {
@@ -1842,7 +1947,7 @@ export default function ProjectShell({
             aria-label="工作流分组"
             aria-expanded={showWorkflows}
             aria-controls={showWorkflows && project ? 'studio-workflows' : undefined}
-            aria-current={!showWorkflows && workspaceView ? 'page' : undefined}
+            aria-current={!showWorkflows && view === 'workflow' ? 'page' : undefined}
             title={showWorkflows ? '收起工作流' : '展开工作流'}
             onClick={() => {
               if (iconsOnly) toggleSidebar();
@@ -1871,7 +1976,7 @@ export default function ProjectShell({
                 <span className="studio-workflow-name">新建工作流</span>
               </button>
               {project.workflows.map((workflow) => {
-                const active = workflow.id === activeId && workspaceView;
+                const active = workflow.id === activeId && view === 'workflow';
                 const name = editorStates[workflow.id]?.draft.name ?? workflow.value.name;
                 const badge = workflowRunBadge(
                   project.runs,
@@ -2022,18 +2127,10 @@ export default function ProjectShell({
             </button>
           </div>
         )}
-        {notice && (
-          <div className="proj-inline-alert studio-notice" role="status">
-            <span>{notice}</span>
-            <button type="button" className="proj-btn quiet" onClick={() => setNotice('')}>
-              关闭
-            </button>
-          </div>
-        )}
         {workspaceView && project && (
           <div className="studio-actionbar">
             <div className="studio-tabbar">
-              {mode === 'edit' && (
+              {!locked && (
                 <div className="studio-menu-wrap" ref={menuWrap}>
                   <button
                     ref={menuButton}
@@ -2077,6 +2174,18 @@ export default function ProjectShell({
                         type="button"
                         role="menuitem"
                         className="studio-menu-item"
+                        disabled={!activeWorkflow || !activeState || activeState.busy}
+                        onClick={() => {
+                          setMenuOpen(false);
+                          setModuleSource(activeState?.draft);
+                        }}
+                      >
+                        <Icon name="boxes" size={13} /> 封装为模块
+                      </button>
+                      <button
+                        type="button"
+                        role="menuitem"
+                        className="studio-menu-item"
                         disabled={!activeWorkflow}
                         onClick={() => {
                           setMenuOpen(false);
@@ -2114,8 +2223,28 @@ export default function ProjectShell({
                   )}
                 </div>
               )}
-              <div className="studio-tabs" role="tablist" aria-label="打开的工作流" onKeyDown={onTabKeys}>
-                {openTabs.map((id) => {
+              <div
+                className="studio-tabs"
+                role="tablist"
+                aria-label={snapshot ? '运行历史' : '打开的工作流'}
+                onKeyDown={snapshot ? undefined : onTabKeys}
+              >
+                {snapshot ? (
+                  <div className="studio-tab is-active">
+                    <span
+                      role="tab"
+                      id="studio-snapshot-tab"
+                      aria-selected="true"
+                      aria-controls="studio-editor-panel"
+                      tabIndex={0}
+                      className="studio-tab-main"
+                      title={snapshotName}
+                    >
+                      <Icon name="lock" size={13} />
+                      <span className="studio-tab-name">{snapshotName}</span>
+                    </span>
+                  </div>
+                ) : openTabs.map((id) => {
                   const workflow = workflowsById.get(id);
                   if (!workflow) return null;
                   const active = id === activeId;
@@ -2152,7 +2281,7 @@ export default function ProjectShell({
                           (badge.pending || badge.active ? ' · ' + workflowRunBadgeText(badge) : '')
                         }
                         onClick={() => {
-                          if (snapshot || id !== activeId) openWorkflow(id);
+                          if (id !== activeId) openWorkflow(id);
                         }}
                       >
                         <Icon name="diagram-3" size={13} />
@@ -2190,30 +2319,24 @@ export default function ProjectShell({
                     </div>
                   );
                 })}
-                {!openTabs.length && <span className="studio-tabs-empty">没有打开的工作流标签</span>}
+                {!snapshot && !openTabs.length && <span className="studio-tabs-empty">没有打开的工作流标签</span>}
               </div>
             </div>
-            {(boundOverview?.workflow || (mode === 'edit' && activeState?.draft)) && (
-              <button type="button" className="proj-btn" onClick={openOverview}>
+            {(source || expanded) && (
+              <button
+                type="button"
+                className="proj-btn"
+                aria-pressed={!!expanded}
+                disabled={mode === 'starting' || !!skillPrompt}
+                onClick={toggleOverview}
+              >
                 工作流全览
               </button>
             )}
-            {overviewWorkflow && overviewOpen && (
-              <Overview
-                origin={overviewOpen.origin}
-                source={{
-                  id: overviewRun?.workflowId ?? activeId ?? '',
-                  workflow: overviewWorkflow,
-                  run: overviewRun,
-                  resolve: (id) => editorStates[id]?.draft ?? workflowsById.get(id)?.value,
-                }}
-                close={() => setOverviewOpen(undefined)}
-              />
-            )}
             {mode === 'snapshot' && snapshot ? (
               <div className="studio-actions studio-snapshot-actions">
-                <span className="proj-badge studio-snapshot-badge" role="status">
-                  <Icon name="lock" size={11} /> 只读快照 · 运行 {shortRunId(snapshot.runId)} ·{' '}
+                <span className="proj-btn studio-snapshot-badge" role="status">
+                  <Icon name="lock" size={13} /> 只读快照 ·{' '}
                   {snapshotRecordedLive ? '记录时状态 ' : ''}
                   {snapshotStatus ? snapshotStatus : '读取中'}
                 </span>
@@ -2236,19 +2359,21 @@ export default function ProjectShell({
                 <button
                   type="button"
                   className="proj-btn danger studio-terminate"
-                  disabled={terminating}
+                  disabled={!!expanded || terminating}
                   title="终止当前工作流的根运行；用户终端与其他工作流不受影响"
                   onClick={() => void cancelActiveRun()}
                 >
                   <Icon name="stop-fill" size={13} /> {terminating ? '终止中' : '终止'}
                 </button>
               </div>
+            ) : inspecting ? (
+              <button className="proj-btn" disabled={!!expanded || !activeStreamView} onClick={()=>showFrame(activeStreamView!.graph.id)}>返回编辑</button>
             ) : (
               <div className="studio-actions">
                 <button
                   type="button"
                   className="proj-btn"
-                  disabled={mode !== 'edit' || !activeState || !activeState.canUndo || activeState.busy}
+                  disabled={locked || !activeState || !activeState.canUndo || activeState.busy}
                   aria-label="撤销"
                   title="撤销（Ctrl / ⌘ + Z）"
                   onClick={() => actionsRef.current.get(activeId ?? '')?.undo()}
@@ -2258,7 +2383,7 @@ export default function ProjectShell({
                 <button
                   type="button"
                   className="proj-btn"
-                  disabled={mode !== 'edit' || !activeState || !activeState.canRedo || activeState.busy}
+                  disabled={locked || !activeState || !activeState.canRedo || activeState.busy}
                   aria-label="重做"
                   title="重做（Ctrl / ⌘ + Shift + Z）"
                   onClick={() => actionsRef.current.get(activeId ?? '')?.redo()}
@@ -2268,14 +2393,14 @@ export default function ProjectShell({
                 <button
                   type="button"
                   className="proj-btn primary"
-                  disabled={mode !== 'edit' || !activeWorkflow || !activeState || activeState.busy}
+                  disabled={locked || !activeWorkflow || !activeState || activeState.busy}
                   title="保存当前工作流"
                   onClick={() => void actionsRef.current.get(activeId ?? '')?.save('save')}
                 >
                   <Icon name="check-lg" size={13} /> {activeState?.dirty ? '保存*' : '保存'}
                 </button>
                 {git.reason && (
-                  <button type="button" className="proj-btn" title={git.reason}
+                  <button type="button" className="proj-btn" title={git.reason} disabled={!!expanded}
                     onClick={() => { updateBottomTab('pending'); updateBottomCollapsed(false); }}>
                     Git 待处理
                   </button>
@@ -2283,7 +2408,7 @@ export default function ProjectShell({
                 <button
                   type="button"
                   className="proj-btn studio-run-btn"
-                  disabled={!!git.reason || git.busy || mode !== 'edit' || !activeWorkflow || !activeState || activeState.busy}
+                  disabled={locked || !!starting || !!git.reason || git.busy || !activeWorkflow || !activeState || activeState.busy}
                   title={git.reason || (
                     mode === 'starting'
                       ? '正在启动，请等待确认'
@@ -2337,14 +2462,14 @@ export default function ProjectShell({
                 className="studio-workspace"
                 id="studio-editor-panel"
                 role="tabpanel"
-                aria-labelledby={activeId ? 'studio-tab-' + activeId : undefined}
+                aria-labelledby={snapshot ? 'studio-snapshot-tab' : activeId ? 'studio-tab-' + activeId : undefined}
                 hidden={!workspaceView}
               >
                 <div className="studio-workarea">
                   <div className="studio-canvas-area">
                     <div
                       className="studio-editor-pane"
-                      hidden={!!snapshot || mode === 'run'}
+                      hidden={!!snapshot}
                     >
                       {!resources && !resourcesError ? (
                         <p className="studio-state" role="status">
@@ -2372,7 +2497,7 @@ export default function ProjectShell({
                             const workflow = workflowsById.get(id);
                             if (!workflow) return null;
                             const active = id === activeId;
-                            const editing = active && (mode === 'edit' || mode === 'starting');
+                            const editing = active && !snapshot;
                             return (
                               <div
                                 key={id}
@@ -2388,10 +2513,13 @@ export default function ProjectShell({
                                   project={editorProjectFor(workflow)}
                                   embedded
                                   visible={editing && !snapshot}
-                                  active={workspaceView && active && mode === 'edit'}
+                                  active={workspaceView && editing && !locked}
                                   pane={id}
-                                  locked={active ? mode !== 'edit' : false}
-                                  statusOverlay={id === activeId ? editOverlay : undefined}
+                                  locked={active ? locked : !!overviews[id] || starting===id || !!project.runs.find(r=>r.workflowId===id && r.live!==false && isActivePhase(runPhase(r.status)))}
+                                  allowLaunch={editing && mode==='edit'&&!inspecting}
+                                  projection={editing ? projection : undefined}
+                                  navigation={editing ? navigation : null}
+                                  statusOverlay={editing ? editOverlay : undefined}
                                   onEnterNode={
                                     id === activeId
                                       ? (nodeId, kind, enterDraft) =>
@@ -2438,31 +2566,11 @@ export default function ProjectShell({
                     </div>
                     {snapshot && (
                       snapshotLiveView && snapshotFrame ? (
-                        <RunCanvasView
-                          view={snapshotLiveView}
-                          nodes={nodeTypes}
-                          frames={snapshotFrameList}
-                          frame={snapshotFrame}
-                          selected={snapshotView.selected}
-                          edge={snapshotView.edge}
-                          readonly
-                          readonlyHint={
-                            snapshot.origin === 'last-frame'
-                              ? undefined
-                              : '只读快照：不可编辑、回答、审批，也不显示 Git 与终端'
-                          }
-                          onFrame={(frameId) =>
-                            setSnapshotView((previous) => ({
-                              ...previous,
-                              frameId,
-                              selected: undefined,
-                              edge: undefined,
-                            }))
-                          }
-                          onSelect={onSnapshotCanvasSelect}
-                          onEdge={onSnapshotCanvasEdge}
-                          onEnter={handleSnapshotEnter}
-                        />
+                        <div className="studio-snapshot-pane">
+                          {navigation}
+                          <Canvas types={nodeTypes??{nodes:[],operators:[],tools:[]}} readOnly
+                            graph={snapshotFrame.graph} onSelect={onSnapshotCanvasSelect} {...projection}/>
+                        </div>
                       ) : (
                         <div className="studio-state studio-run-loading">
                           {snapshotStream.loadingError ? (
@@ -2490,63 +2598,27 @@ export default function ProjectShell({
                         </div>
                       )
                     )}
-                    {!snapshot && mode === 'run' && (
-                      activeStreamView && runFrame ? (
-                        <RunCanvasView
-                          view={activeStreamView}
-                          nodes={nodeTypes}
-                          frames={runFrameList}
-                          frame={runFrame}
-                          selected={runView.selected}
-                          edge={runView.edge}
-                          readonly
-                          readonlyHint="执行中：当前工作流只读；可平移、缩放、选择并进入子图"
-                          onFrame={(frameId) =>
-                            updateRunView({ frameId, selected: undefined, edge: undefined })
-                          }
-                          onSelect={onRunCanvasSelect}
-                          onEdge={onRunCanvasEdge}
-                          onEnter={handleRunEnter}
-                        />
-                      ) : (
-                        <div className="studio-state studio-run-loading">
-                          {activeStream.loadingError ? (
-                            <>
-                              <h2>无法读取运行画布</h2>
-                              <p className="proj-alert" role="alert">
-                                {activeStream.loadingError}
-                              </p>
-                              <div className="studio-state-actions">
-                                <button
-                                  type="button"
-                                  className="proj-btn"
-                                  onClick={() => activeStream.refresh()}
-                                >
-                                  重试
-                                </button>
-                              </div>
-                            </>
-                          ) : (
-                            <p role="status">正在读取运行画布…</p>
-                          )}
-                        </div>
-                      )
+                    {!snapshot && mode==='run' && activeStream.loadingError && (
+                      <button className="proj-btn" onClick={()=>activeStream.refresh()}>重试 · {activeStream.loadingError}</button>
                     )}
-                    <SideCard
+                    {!expanded && <SideCard
                       collapsed={cardCollapsed}
                       tab={cardTab}
                       project={project}
                       projectId={projectId}
                       catalog={catalog}
                       types={nodeTypes}
-                      mode={mode}
+                      mode={inspecting?'run':mode}
+                      inlineGraph={!localFrame ? local?.graph : undefined}
+                      frames={snapshot?snapshotFrameList:runFrameList}
+                      onFrame={showFrame}
                       snapshot={!!snapshot}
                       locked={locked}
                       state={activeState}
                       actions={activeId ? actionsRef.current.get(activeId) : undefined}
                       runId={snapshot ? snapshot.runId : boundRunId}
                       view={cardView}
-                      frameId={snapshot ? snapshotView.frameId : runView.frameId}
+                      frameId={localFrame?.id??display.frameId}
                       selected={cardSelected}
                       edge={cardEdge}
                       lastView={mode === 'edit' || mode === 'starting' ? lastView : undefined}
@@ -2561,21 +2633,8 @@ export default function ProjectShell({
                       onTab={updateCardTab}
                       onCollapse={() => updateCardCollapsed(true)}
                       onSelect={selectCardNode}
-                      onEnterFrame={(nodeId) => {
-                        if (snapshot) handleSnapshotEnter(nodeId);
-                        else handleRunEnter(nodeId);
-                      }}
-                      onShowLastFrame={(frameId) => {
-                        if (lastView && activeId) openLastFrame(lastView.id, frameId, cardSelected ?? '');
-                      }}
-                      onShowCurrentDefinition={
-                        snapshot?.origin === 'last-frame' && snapshot.parentNodeId
-                          ? showCurrentDefinition
-                          : undefined
-                      }
-                      onNotice={setNotice}
-                    />
-                    {cardCollapsed && (
+                    />}
+                    {!expanded && cardCollapsed && (
                       <button
                         type="button"
                         className="studio-card-restore"
@@ -2586,7 +2645,7 @@ export default function ProjectShell({
                         <Icon name="chevron-left" size={14} /> 卡片
                       </button>
                     )}
-                    {!snapshot && mode === 'run' && activeQuestion && activeId && (
+                    {!expanded && !snapshot && mode === 'run' && activeQuestion && activeId && (
                       <QuestionCard
                         key={questionCardKey(activeQuestion)}
                         item={activeQuestion}
@@ -2601,14 +2660,14 @@ export default function ProjectShell({
                           activeStream.refresh();
                           void refreshRuns();
                         }}
-                        onNotice={setNotice}
+                        onNotice={report}
                       />
                     )}
                   </div>
                 </div>
                 <BottomPanel
                   git={git}
-                  collapsed={bottomCollapsed}
+                  collapsed={!!expanded || bottomCollapsed}
                   project={project}
                   projectId={projectId}
                   nodes={nodeTypes}
@@ -2633,7 +2692,7 @@ export default function ProjectShell({
                       setTraceTarget({ runId: target.id, title: '证据详情', filter: { evidence } });
                   }}
                 />
-                {bottomCollapsed && (
+                {!expanded && bottomCollapsed && (
                   <button
                     type="button"
                     className="proj-btn studio-bottom-restore"
@@ -2693,7 +2752,7 @@ export default function ProjectShell({
                   onReloadProject={reloadProject}
                 />
               )}
-              {view === 'runs' && (
+              {view === 'runs' && !runId && !snapshot && (
                 <RunHistory
                   projectId={projectId}
                   workflows={project.workflows}
@@ -2840,6 +2899,19 @@ export default function ProjectShell({
             });
             closeTabNow(id, view === 'workflow');
             void reloadProject().catch(() => undefined);
+          }}
+        />
+      )}
+      {moduleSource && !locked && (
+        <NewWorkflowDialog
+          mode="workflowModule"
+          trigger={menuButton}
+          defaultName={moduleSource.name}
+          onClose={() => setModuleSource(undefined)}
+          onSubmitName={async name => {
+            const value = workflowModule(moduleSource, name);
+            checkModuleEndpoints(value.graph);
+            await saveModule(value);
           }}
         />
       )}

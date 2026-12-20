@@ -1,3 +1,4 @@
+import type { PublicFrame } from '@weave/contracts';
 import { useLayoutEffect, useMemo, useState, type RefObject } from 'react';
 import type { Catalog, Kind, ProjectInfo } from '@weave/contracts';
 import type { NodeCatalog } from '../api/index';
@@ -36,6 +37,9 @@ export function visibleCardTabs(snapshot: boolean): CardTab[] {
 }
 
 type Props = {
+  inlineGraph?:import('@weave/contracts').Graph;
+  frames?:PublicFrame[];
+  onFrame?:(id:string)=>void;
   collapsed: boolean;
   tab: CardTab;
   project: ProjectInfo;
@@ -66,11 +70,6 @@ type Props = {
   onTab: (tab: CardTab) => void;
   onCollapse: () => void;
   onSelect: (node?: string) => void;
-  onEnterFrame: (nodeId: string) => void;
-  onShowLastFrame: (frameId: string) => void;
-  /** Viewing the last execution subframe of the current workflow: return to its current definition. */
-  onShowCurrentDefinition?: () => void;
-  onNotice: (message: string) => void;
 };
 
 const nodeGroups: Record<Kind, string> = {
@@ -227,9 +226,6 @@ function PropertiesTab({
   frame,
   selected,
   mode,
-  onShowLastFrame,
-  onShowCurrentDefinition,
-  lastSlotFrameId,
 }: {
   projectId: string;
   catalog?: Catalog;
@@ -241,9 +237,6 @@ function PropertiesTab({
   frame?: import('@weave/contracts').PublicFrame;
   selected?: string;
   mode: WorkbenchMode;
-  onShowLastFrame?: (frameId: string) => void;
-  onShowCurrentDefinition?: () => void;
-  lastSlotFrameId?: string;
 }) {
   if (!catalog || !types) return <p className="proj-hint">编辑器尚未就绪。</p>;
   if (mode === 'edit' || mode === 'starting') {
@@ -297,6 +290,9 @@ function PropertiesTab({
               复制节点
             </button>
             <button type="button" disabled={state.busy} onClick={actions.addLink}>添加连线</button>
+            {state.selection.length === 1 && state.node.config.mode === 'supervisor' && (
+              <button type="button" disabled={state.busy} onClick={actions.addSummary}>添加总结调用</button>
+            )}
             {state.selection.length === 1 && state.node.config.kind === 'composite' && (
               <button type="button" disabled={state.busy} onClick={actions.saveInstance}>另存到模块库</button>
             )}
@@ -339,16 +335,6 @@ function PropertiesTab({
         change={() => undefined}
         readOnly
       />
-      {onShowCurrentDefinition && (
-        <button type="button" className="proj-btn" onClick={onShowCurrentDefinition}>
-          <Icon name="pencil-square" size={13} /> 查看当前定义
-        </button>
-      )}
-      {lastSlotFrameId && onShowLastFrame && (
-        <button type="button" className="proj-btn" onClick={() => onShowLastFrame(lastSlotFrameId)}>
-          <Icon name="diagram-3" size={13} /> 查看上次执行子图
-        </button>
-      )}
     </div>
   );
 }
@@ -475,6 +461,7 @@ export function ModuleCardPanel({
 }
 
 export default function SideCard({
+  frames,onFrame,inlineGraph,
   collapsed,
   tab,
   project,
@@ -500,10 +487,6 @@ export default function SideCard({
   onTab,
   onCollapse,
   onSelect,
-  onEnterFrame,
-  onShowLastFrame,
-  onShowCurrentDefinition,
-  onNotice,
 }: Props) {
   const tabs = useMemo(() => cardTabs.filter((item) => visibleCardTabs(snapshot).includes(item.id)), [snapshot]);
   const activeTab: CardTab = tabs.some((item) => item.id === tab) ? tab : 'properties';
@@ -527,17 +510,8 @@ export default function SideCard({
   const frame = useMemo(() => {
     if (!root || !view) return undefined;
     if (!frameId) return root;
-    const seen = new Set<string>();
-    const stack = [root];
-    while (stack.length) {
-      const current = stack.pop()!;
-      if (current.id === frameId) return current;
-      if (seen.has(current.id)) continue;
-      seen.add(current.id);
-      for (const slot of current.slots ?? []) if (slot.child) stack.push(slot.child);
-    }
-    return root;
-  }, [root, view, frameId]);
+    return frames?.find(f=>f.id===frameId)??root;
+  }, [root, view, frameId,frames]);
   const runNode = frame?.graph.nodes.find((node) => node.id === selected);
   const overlays = useMemo(() => {
     if (!root || !view) return undefined;
@@ -555,32 +529,6 @@ export default function SideCard({
     if (!lastView || !selected) return undefined;
     return lastOverlays?.get(selected);
   }, [lastOverlays, selected, lastView]);
-  const lastSlot = useMemo(() => {
-    if (!lastView || !selected) return undefined;
-    const slot = lastView.graph.slots.find((item) => item.node === selected);
-    return slot;
-  }, [lastView, selected]);
-  const lastChildFrame = activeTab !== 'properties' || !selected ? undefined : lastSlot?.child
-    ? lastSlot.child.id
-    : lastView
-      ? (() => {
-          // Nodes inside a previous subgraph: find the deepest frame containing the selected node.
-          const seen = new Set<string>();
-          const visit = (frameNode: import('@weave/contracts').PublicFrame): string | undefined => {
-            if (seen.has(frameNode.id)) return undefined;
-            seen.add(frameNode.id);
-            if (frameNode.graph.nodes.some((node) => node.id === selected)) return frameNode.id;
-            for (const slot of frameNode.slots ?? []) {
-              if (slot.child) {
-                const found = visit(slot.child);
-                if (found) return found;
-              }
-            }
-            return undefined;
-          };
-          return visit(lastView.graph);
-        })()
-      : undefined;
   // Selecting a node inside a previous subgraph still resolves its latest-round slot/frame.
   const lastSelectedFrame = useMemo(() => {
     if (!lastView || !selected) return lastView?.graph;
@@ -616,7 +564,13 @@ export default function SideCard({
       locked={locked}
       snapshot={snapshot}
     >
-        {activeTab === 'properties' && (
+        {inlineGraph && (activeTab==='properties'||activeTab==='run') && (
+          <section className="overview-details stack">
+            <p>尚无执行帧</p>
+            <pre>{JSON.stringify(edge===undefined?inlineGraph.nodes.find(n=>n.id===selected):inlineGraph.edges[edge],null,2)}</pre>
+          </section>
+        )}
+        {!inlineGraph && activeTab === 'properties' && (
           <PropertiesTab
             projectId={projectId}
             catalog={catalog}
@@ -628,13 +582,14 @@ export default function SideCard({
             frame={frame}
             selected={selected}
             mode={mode}
-            onShowLastFrame={onShowLastFrame}
-            onShowCurrentDefinition={onShowCurrentDefinition}
-            lastSlotFrameId={lastChildFrame && mode === 'run' ? lastChildFrame : undefined}
           />
         )}
-        {!collapsed && activeTab === 'run' && (
+        {!collapsed && !inlineGraph && activeTab === 'run' && (
           <>
+            {view && frames && frames.length>1 && <label className="run-frame-select">执行帧
+              <select aria-label="选择子图帧" value={frame?.id} onChange={event=>onFrame?.(event.target.value)}>
+                {frames.map((item,index)=><option key={item.id} value={item.id}>{index?'子图 '+index:'根图'} · {item.status}</option>)}
+              </select></label>}
             {snapshot && view && frame ? (
               <RunInspector
                 projectId={projectId}
@@ -649,7 +604,6 @@ export default function SideCard({
                 online={false}
                 overlay={selectedOverlay}
                 mode="snapshot"
-                onEnter={onEnterFrame}
                 onEdgeClose={() => onSelect(undefined)}
               />
             ) : mode === 'run' && view && frame ? (
@@ -667,7 +621,6 @@ export default function SideCard({
                 overlay={selectedOverlay}
                 fragments={fragments}
                 mode="run"
-                onEnter={onEnterFrame}
                 onEdgeClose={() => onSelect(undefined)}
               />
             ) : hasLast && lastView ? (
@@ -684,15 +637,6 @@ export default function SideCard({
                 overlay={lastSelectedOverlay}
                 mode="last"
                 onEdgeClose={() => onSelect(undefined)}
-                onEnter={(nodeId) => {
-                  const frameForLast = lastSelectedFrame ?? lastView.graph;
-                  const slot = frameForLast.slots.find((item) => item.node === nodeId);
-                  if (!slot || !slot.child) {
-                    onNotice('该节点在上次运行中没有可展开的执行子图。');
-                    return;
-                  }
-                  onShowLastFrame(slot.child.id);
-                }}
               />
             ) : (
               <RunEmptyState beforeFirstRun={mode === 'edit'} />

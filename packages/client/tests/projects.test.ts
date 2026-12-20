@@ -105,7 +105,7 @@ test('工程 hash 路由与编码可以往返，未知 hash 回到欢迎页', ()
   assert.deepEqual(parseHash('#project/p1/run/r%201'), {
     screen: 'project',
     projectId: 'p1',
-    view: 'workflow',
+    view: 'runs',
     runId: 'r 1',
   });
   assert.equal(projectPageHash('p1', 'agents'), 'project/p1/agents');
@@ -113,7 +113,7 @@ test('工程 hash 路由与编码可以往返，未知 hash 回到欢迎页', ()
   assert.deepEqual(parseHash('#' + projectRunHash('p1', 'r/1')), {
     screen: 'project',
     projectId: 'p1',
-    view: 'workflow',
+    view: 'runs',
     runId: 'r/1',
   });
 });

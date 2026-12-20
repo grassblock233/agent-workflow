@@ -97,7 +97,15 @@ export function overview(source: OverviewSource) {
       let child: OverviewLayer | undefined, issue: string | undefined;
       const nested = node.config.graph as Graph | undefined;
       if (run) {
-        if (slot?.child) child = visit(slot.child.graph, slot.child, trail, calls, undefined, '');
+        if (slot?.child)
+          child = visit(slot.child.graph, slot.child, trail, calls, layout, prefix + node.id + '/');
+        else if (
+          (node.config.kind === 'composite' || node.type === 'subgraph') &&
+          Array.isArray(nested?.nodes) &&
+          nested.nodes.length &&
+          Array.isArray(nested.edges)
+        )
+          child = visit(nested, undefined, trail, calls, layout, prefix + node.id + '/');
         else if (node.type === 'call' || node.config.kind === 'composite' || node.type === 'subgraph')
           issue = '没有记录执行帧';
       } else if (node.type === 'call') {
@@ -212,83 +220,92 @@ export type OverviewLayout = {
   height: number;
   layer: OverviewLayer;
 };
-export function arrange(layer: OverviewLayer, open: ReadonlySet<string>): OverviewLayout {
-  const boxes: OverviewBox[] = [];
-  let x = 24,
-    y = 24,
-    height = 140,
-    rank = -1,
-    right = 24;
-  for (const item of layer.items) {
-    if (rank !== item.rank) {
-      if (rank >= 0) x = right + 102;
-      rank = item.rank;
-      y = 24;
-    }
-    const child = item.child && open.has(item.key) ? arrange(item.child, open) : undefined;
-    const width = child ? child.width + 24 : 176;
+type Point = { x: number; y: number };
+export function arrange(
+  layer: OverviewLayer,
+  open: ReadonlySet<string>,
+  positions: Record<string, Point> = {},
+  sizes: Record<string, { width: number; height: number }> = {},
+  inner = false,
+): OverviewLayout {
+  const boxes: OverviewBox[] = layer.items.map((item) => {
+    const child = item.child && open.has(item.key) ? arrange(item.child, open, {}, {}, true) : undefined;
+    const size = inner ? { width: 196, height: 54 } : (sizes[item.node.id] ?? { width: 252, height: 104 });
     const count = Math.max(
-      ...['from', 'to'].map(
-        (side) => layer.graph.edges.filter((e) => endpoint(e[side as 'from' | 'to']) === item.node.id).length,
+      ...(['from', 'to'] as const).map(
+        (side) => layer.graph.edges.filter((e) => endpoint(e[side]) === item.node.id).length,
       ),
     );
-    const h = child ? child.height + 76 : Math.max(112, (count + 1) * 24);
-    boxes.push({ item, x, y, width, height: h, child });
-    right = Math.max(right, x + width);
-    y += h + 48;
-    height = Math.max(height, y);
-  }
-  // Fold long linear pipelines between expanded stages. Keep parallel graphs
-  // and cycles on the original grid so their return tracks never cross a row.
-  if (
-    boxes[0]?.item.path.length === 2 &&
-    boxes.length >= 3 &&
-    boxes.filter((b) => b.child).length >= 2 &&
-    boxes.every((b, i) => b.item.rank === i) &&
-    layer.graph.edges.every((e) => e.kind === 'data' || e.kind === 'control') &&
-    layer.graph.edges.length === boxes.length - 1 &&
-    boxes
-      .slice(1)
-      .every((b, i) =>
-        layer.graph.edges.some(
-          (e) => endpoint(e.from) === boxes[i].item.node.id && endpoint(e.to) === b.item.node.id,
-        ),
-      )
-  ) {
-    let left = 24,
-      top = 24,
-      bottom = 24,
-      expanded = false;
-    right = 0;
+    const width = child ? child.width + 32 : Math.max(size.width, inner ? count * 18 : 0);
+    const height = child ? child.height + 54 : Math.max(size.height, inner ? 0 : count * 18);
+    const point = positions[item.node.id] ?? { x: item.rank * 370, y: 0 };
+    return {
+      item,
+      child,
+      width,
+      height,
+      x: point.x + (size.width - width) / 2,
+      y: point.y + (size.height - height) / 2,
+    };
+  });
+  if (inner) {
+    const rows = new Map<number, OverviewBox[]>();
     for (const box of boxes) {
-      if (box.child && expanded) {
-        left = 24;
-        top = bottom + 72;
-      }
-      box.x = left;
-      box.y = top;
-      expanded ||= !!box.child;
-      right = Math.max(right, left + box.width);
-      left += box.width + 102;
-      bottom = Math.max(bottom, top + box.height);
+      const row = rows.get(box.item.rank) ?? [];
+      row.push(box);
+      rows.set(box.item.rank, row);
     }
-    height = bottom + 24;
+    const rowWidth = (row: OverviewBox[]) => row.reduce((w, b) => w + b.width + 36, -36);
+    const width = Math.max(196, ...Array.from(rows.values(), rowWidth));
+    let y = 8;
+    for (const row of rows.values()) {
+      let x = (width - rowWidth(row)) / 2;
+      for (const box of row) {
+        box.x = x;
+        box.y = y;
+        x += box.width + 36;
+      }
+      y += Math.max(...row.map((b) => b.height)) + 52;
+    }
+    const lanes = layer.graph.edges.filter((e) => e.kind === 'feedback' || e.kind === 'memory').length;
+    return { boxes, width: width + lanes * 20, height: Math.max(52, y - 44), layer };
+  }
+  // Resolve collisions in original column order. Only the temporary boxes move.
+  const columns = new Map<number, OverviewBox[]>();
+  for (const box of [...boxes].sort((a, b) => a.x + a.width / 2 - b.x - b.width / 2)) {
+    const center = box.x + box.width / 2;
+    const key = [...columns.keys()].find((x) => center - x < 126) ?? center;
+    const column = columns.get(key) ?? [];
+    column.push(box);
+    columns.set(key, column);
+  }
+  let right = -Infinity;
+  for (const [center, column] of columns) {
+    const width = Math.max(...column.map((box) => box.width));
+    const shift = Math.max(0, right + 48 - center + width / 2);
+    let bottom = -Infinity;
+    for (const box of column.sort((a, b) => a.y + a.height / 2 - b.y - b.height / 2)) {
+      box.x = center + shift - box.width / 2;
+      box.y = Math.max(box.y, bottom + 32);
+      bottom = box.y + box.height;
+    }
+    right = center + shift + width / 2;
   }
   return {
     boxes,
-    width: right + 24,
-    height:
-      height +
-      layer.graph.edges.filter((e) => {
-        const a = boxes.find((b) => b.item.node.id === endpoint(e.from)),
-          b = boxes.find((b) => b.item.node.id === endpoint(e.to));
-        return a && b && (e.kind === 'feedback' || b.item.rank !== a.item.rank + 1);
-      }).length *
-        32,
     layer,
+    width: Math.max(0, ...boxes.map((b) => b.x + b.width)) - Math.min(0, ...boxes.map((b) => b.x)),
+    height: Math.max(0, ...boxes.map((b) => b.y + b.height)) - Math.min(0, ...boxes.map((b) => b.y)),
   };
 }
 
+export function expand(
+  layer: OverviewLayer,
+  positions: Record<string, Point>,
+  sizes?: Parameters<typeof arrange>[3],
+) {
+  return arrange(layer, new Set(flatten(layer).map((item) => item.key)), positions, sizes);
+}
 // Geometry depends only on the visible topology. Keep live slot data out of the cache key.
 export function topology(layer: OverviewLayer, open: ReadonlySet<string>): string {
   const describe = (g: OverviewLayer): unknown => [
@@ -298,10 +315,6 @@ export function topology(layer: OverviewLayer, open: ReadonlySet<string>): strin
   return JSON.stringify(describe(layer));
 }
 export function portY(layout: OverviewLayout, box: OverviewBox, side: 'from' | 'to', port: string): number {
-  if (box.child && port) {
-    const inner = box.child.boxes.find((i) => i.item.node.type === (side === 'from' ? 'end' : 'start'));
-    if (inner) return box.y + 64 + portY(box.child, inner, side === 'from' ? 'to' : 'from', port);
-  }
   const names = new Set<string>();
   for (const e of layout.layer.graph.edges) {
     const value = e[side];

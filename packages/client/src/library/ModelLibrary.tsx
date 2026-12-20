@@ -1,4 +1,4 @@
-import { useSuccessToast } from '../primitives/SuccessToasts';
+import { useErrorToast, useSuccessToast } from '../primitives/SuccessToasts';
 import { useRef, useState } from 'react';
 import type { Catalog, ModelResource, ProjectInfo, Provider, Resource } from '@weave/contracts';
 import { modelApi, providerApi } from '../api/library';
@@ -35,7 +35,7 @@ export default function ModelLibrary({
   const [modelDialog, setModelDialog] = useState<ModelTarget>();
   const [testDialog, setTestDialog] = useState<TestTarget>();
   const notify = useSuccessToast();
-  const [problem, setProblem] = useState('');
+  const report = useErrorToast();
   const [busyKey, setBusyKey] = useState('');
   const [defaultBusy, setDefaultBusy] = useState(false);
 
@@ -50,7 +50,6 @@ export default function ModelLibrary({
 
   async function setDefault(value: string) {
     setDefaultBusy(true);
-    setProblem('');
     try {
       const updated = await projects.update(project.id, { defaultModelId: value || null });
       onProjectUpdate(updated);
@@ -60,7 +59,7 @@ export default function ModelLibrary({
           : (catalog?.models.find((model) => model.id === value)?.value.name ?? value);
       notify('已更新工程默认模型：' + label);
     } catch (error) {
-      setProblem(describeProjectError(error, 'library'));
+      report(describeProjectError(error, 'library'));
     } finally {
       setDefaultBusy(false);
     }
@@ -78,13 +77,12 @@ export default function ModelLibrary({
     )
       return;
     setBusyKey('provider:' + row.id);
-    setProblem('');
     try {
       await providerApi.remove(row.id, row.version);
       await refresh();
       notify('已删除供应商“' + row.value.name + '”。');
     } catch (error) {
-      setProblem(describeProjectError(error, 'library'));
+      report(describeProjectError(error, 'library'));
     } finally {
       setBusyKey('');
     }
@@ -100,13 +98,12 @@ export default function ModelLibrary({
     )
       return;
     setBusyKey('model:' + row.id);
-    setProblem('');
     try {
       await modelApi.remove(row.id, row.version);
       await refresh();
       notify('已删除模型“' + row.value.name + '”。');
     } catch (error) {
-      setProblem(describeProjectError(error, 'library'));
+      report(describeProjectError(error, 'library'));
     } finally {
       setBusyKey('');
     }
@@ -129,7 +126,6 @@ export default function ModelLibrary({
             type="button"
             className="proj-btn"
             onClick={() => {
-              setProblem('');
               void refresh();
             }}
           >
@@ -137,11 +133,6 @@ export default function ModelLibrary({
           </button>
         </div>
       </header>
-      {problem && (
-        <p className="proj-alert" role="alert">
-          {problem}
-        </p>
-      )}
       {resourcesError && (
         <div className="proj-alert" role="alert">
           <span>读取本机资源失败：{resourcesError}</span>

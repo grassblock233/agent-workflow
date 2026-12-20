@@ -1,4 +1,4 @@
-import { useSuccessToast } from '../primitives/SuccessToasts';
+import { useErrorToast, useSuccessToast } from '../primitives/SuccessToasts';
 import { useCallback, useEffect, useRef, useState, type MouseEvent as ReactMouseEvent } from 'react';
 import type { Catalog, ProjectInfo } from '@weave/contracts';
 import { libraryApi, type LibraryAgent, type LibraryReference } from '../api/library';
@@ -62,7 +62,7 @@ export default function AgentLibrary({ project, catalog, onReloadProject }: Prop
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const notify = useSuccessToast();
-  const [problem, setProblem] = useState('');
+  const report = useErrorToast();
   const [busyKey, setBusyKey] = useState('');
   const [dialog, setDialog] = useState<DialogState>();
 
@@ -117,7 +117,6 @@ export default function AgentLibrary({ project, catalog, onReloadProject }: Prop
     event: ReactMouseEvent<HTMLButtonElement>,
   ) {
     trigger.current = event.currentTarget;
-    setProblem('');
     setDialog({ kind: 'editor', mode, ...(agent ? { agent } : {}) });
   }
 
@@ -129,7 +128,6 @@ export default function AgentLibrary({ project, catalog, onReloadProject }: Prop
     }
     if (busyKey) return;
     setBusyKey('remove:' + agent.id);
-    setProblem('');
     try {
       await libraryApi.removeAgent(project.id, agent.id, { expectedVersion: agent.version });
       notify('已删除工程角色“' + agent.name + '”。');
@@ -143,7 +141,7 @@ export default function AgentLibrary({ project, catalog, onReloadProject }: Prop
           message: describeProjectError(failure, 'library'),
         });
       } else {
-        setProblem(describeProjectError(failure, 'library'));
+        report(describeProjectError(failure, 'library'));
       }
     } finally {
       setBusyKey('');
@@ -169,7 +167,6 @@ export default function AgentLibrary({ project, catalog, onReloadProject }: Prop
             type="button"
             className="proj-btn"
             onClick={() => {
-              setProblem('');
               void refresh();
             }}
           >
@@ -184,11 +181,6 @@ export default function AgentLibrary({ project, catalog, onReloadProject }: Prop
           </button>
         </div>
       </header>
-      {problem && (
-        <p className="proj-alert" role="alert">
-          {problem}
-        </p>
-      )}
       {missing.length > 0 && (
         <section className="lib-card lib-missing">
           <header className="lib-card-head">
