@@ -28,9 +28,9 @@ npm run test:e2e  # 需要先构建；首次运行前安装 Chromium
 | --- | --- | --- |
 | 资源存储 | [DAO](../../packages/dao/tests/database.test.ts) · [项目文件](../../packages/projects/tests/project-files.test.ts) · [工程管理](../../packages/projects/tests/projects.test.ts) | 每个身份只保留当前正文与内部并发校验；旧格式不被改写；模板只影响新建工程；锁与迁移 |
 | 模板加载 | [模板测试](../../packages/projects/tests/project-templates.test.ts) | 共用角色/工作流引用、模板内容隔离与非法条目跳过 |
-| 图引擎 | [文本图](../../packages/workflow/tests/text-graph.test.ts) · [图](../../packages/workflow/tests/graph.test.ts) · [基础节点](../../packages/workflow/tests/base-nodes.test.ts) · [输入](../../packages/workflow/tests/inputs.test.ts) · [记忆](../../packages/workflow/tests/memory.test.ts) | 依赖、并发、等待、子图、反馈、取消、检查点失败与输入校验 |
-| 运行时 | [Agent 辅助](../../packages/runtime/tests/agent-helpers.test.ts) · [基础节点](../../packages/runtime/tests/base-nodes.test.ts) · [记忆池](../../packages/runtime/tests/memory.test.ts) | 处理器注册、Agent 调用、成员与记忆池、图编辑、模型不可用时暂停 |
-| 业务模块 | [模块阶段](../../packages/workflow-modules/tests/stages.test.ts) · [模板检查](../../packages/workflow-modules/tests/reports.test.ts) · [规格读取](../../packages/workflow-modules/tests/spec-reader.test.ts) | 设计与编排真实子帧、阶段输入输出、验证证据与规格读取 |
+| 图引擎 | [文本图](../../packages/workflow/tests/text-graph.test.ts) · [图](../../packages/workflow/tests/graph.test.ts) · [基础节点](../../packages/workflow/tests/base-nodes.test.ts) · [记忆](../../packages/workflow/tests/memory.test.ts) | 依赖、并发、等待、子图、反馈、取消、检查点失败与输入校验 |
+| 运行时 | [Agent 辅助](../../packages/runtime/tests/agent-helpers.test.ts) · [文本运行](../../tests/integration/base-flow.test.ts) · [记忆池](../../packages/runtime/tests/memory.test.ts) | 处理器注册、Agent 调用、成员与记忆池、图编辑、模型不可用时暂停 |
+| 业务模块 | [计划与消息](../../packages/workflow-modules/tests/board.test.ts) · [审查命令](../../packages/workflow-modules/tests/review-command.test.ts) | 版本、成员、依赖、收件与独立验证权限 |
 | 能力库 | [技能](../../packages/skill/tests/skill.test.ts) · [文件系统](../../packages/skill-filesystem/tests/filesystem.test.ts) · [MCP](../../packages/mcp-client/tests/mcp-client.test.ts) · [MCP 管理](../../packages/mcp-manager/tests/manager.test.ts) | 目录扫描、摘要、绑定、工具目录、配置写入校验与清理 |
 | 终端宿主 | [终端管理](../../packages/terminal/tests/manager.test.ts) · [宿主实现](../../packages/terminal/tests/host.test.ts) | 会话归属、输入顺序、输出回滚与分片、缺口、尺寸、关闭清理；真实 PTY 与无 PTY 时的受限降级 |
 | 客户端逻辑 | `packages/client/tests/` | 运行绑定与阶段判定、节点状态、问题队列与草稿、快照与导航、能力库引用、设置与桌面外壳 |
@@ -45,6 +45,7 @@ npm run test:e2e  # 需要先构建；首次运行前安装 Chromium
 | 组合与编排 | [内联调用](../../tests/integration/calls.test.ts) · [团队](../../tests/integration/team.test.ts) · [需求](../../tests/integration/text-discussion.test.ts) | 设计正文、计划修订、成员收信、重启复用与调用隔离 |
 | 运行流程 | [基础流程](../../tests/integration/base-flow.test.ts) · [执行](../../tests/integration/execution.test.ts) · [Agent](../../tests/integration/agent-run.test.ts) · [记忆池](../../tests/integration/memory-pools.test.ts) | 并行、等待、重试、上下文、终结正文与帧内记忆隔离 |
 | 调用与模块 | [调用](../../tests/integration/calls.test.ts) | 模块与工作流调用的当前定义、端口变化、递归路径与子流程等待 |
+| 移交与恢复 | [子进程中断](../../tests/fixtures/team-crash.ts) · [重启核验](../../tests/integration/team.test.ts) · [锁定与交付](../../tests/integration/team-delivery.test.ts) | 提交或合并完成后在回执入库前退出，重启核对父提交和文件。外部写入阻止接管，取消时保留现场，锁定旧树不影响已核验交付 |
 | 交付与 Git | [Git](../../tests/integration/git.test.ts) · [交付](../../tests/integration/file-delivery.test.ts) · [两轮交付](../../tests/integration/two-rounds.test.ts) | 基线、工作树、受审文件、差异、下载、显式文件写入与快进保护 |
 | 终端会话 | [终端管理](../../packages/terminal/tests/manager.test.ts) · [HTTP 终端](../../packages/http/tests/terminal.test.ts) | 会话生命周期与归属、输入顺序与重复序号、事件流补读/缺口与长连接、关闭工程清理、跨工程隔离、重启后不恢复 |
 | Git 清单 | [工作区](../../tests/integration/workspace.test.ts) | 工程根与子目录 Git 范围、重命名跨界、特殊路径、空/无仓库与只读 HTTP 路由 |

@@ -1,3 +1,4 @@
+import { endBoard } from '@weave/workflow-modules';
 import type { Event, Write } from '@weave/dao';
 import { invalidate } from '@weave/tool';
 import { terminal, type Slot } from '@weave/workflow';
@@ -27,8 +28,10 @@ export function persistCheckpoint(
   const { run } = job;
   if (slot?.reason === 'feedback_limit' && slot.status === 'waiting' && !job.interactions[slot.id])
     deps.promptFeedback(run.id, slot);
-  if (terminal(run.status))
+  if (terminal(run.status)) {
+    for (const board of job.boards ?? []) endBoard(board, run.status, run.reason);
     for (const item of Object.values(job.interactions)) invalidate(item, run.status === 'cancelled');
+  }
   const before = job.version;
   const updatedAt = new Date().toISOString();
   const next = { ...job, version: before + 1, seq: job.seq + 1, updatedAt };

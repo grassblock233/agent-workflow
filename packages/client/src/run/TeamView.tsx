@@ -94,7 +94,16 @@ export default function TeamView({ board, version }: { board: TeamBoardView; ver
                   <p>
                     写入代次 {tree.generation} ·{' '}
                     {writer ? name(writer.member) + ' 写入中' : tree.removed ? '已回收' : '无写入者'}{' '}
-                    {tree.reason}
+                    {tree.reason && (
+                      <>
+                        <br />
+                        {tree.reason}
+                        <br />
+                        保留路径 <code>{tree.path}</code>
+                        <br />
+                        请先核对分支 {tree.branch}、未提交更改和在途操作，再决定是否清理。
+                      </>
+                    )}
                   </p>
                 )}
                 {tasks

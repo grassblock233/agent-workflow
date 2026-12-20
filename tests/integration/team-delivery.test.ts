@@ -69,55 +69,68 @@ function review(verdict: string) {
     answer(JSON.stringify({ result: verdict !== 'failed' })),
   ];
 }
-test('G05 原图退回后显式复用 h1，仅独立复审的 h2 可交付', async (t) => {
-  let h1 = '';
-  const { s, workspaceId, dir, requests } = environment(t, [
-    ...analysis(),
-    plan('A'),
-    answer('初版'),
-    ...work('delete.txt'),
-    ...review('failed'),
-    (r) => {
-      const text = r.messages.at(-1)?.content[0];
-      assert.ok(text?.type === 'text');
-      assert.ok(text.text.includes(design) && text.text.includes(failed));
-      h1 = JSON.parse(text.text.split('\n').at(-1)!.replace('当前草稿与可复用候选 ', '')).candidate.sha;
-      return plan('D2', h1);
+for (const locked of [false, true])
+  test(
+    locked
+      ? 'G06 锁定首轮工作树保留路径和原因，第二轮交付不受影响'
+      : 'G05 原图退回后显式复用 h1，仅独立复审的 h2 可交付',
+    async (t) => {
+      let h1 = '';
+      const { s, workspaceId, dir, requests } = environment(t, [
+        ...analysis(),
+        plan('A'),
+        answer('初版'),
+        ...work('delete.txt'),
+        ...review('failed'),
+        (r) => {
+          const text = r.messages.at(-1)?.content[0];
+          assert.ok(text?.type === 'text');
+          assert.ok(text.text.includes(design) && text.text.includes(failed));
+          h1 = JSON.parse(text.text.split('\n').at(-1)!.replace('当前草稿与可复用候选 ', '')).candidate.sha;
+          return plan('D2', h1);
+        },
+        answer('修复版'),
+        ...work('fix.txt'),
+        ...review('passed'),
+        answer('最终总结'),
+      ]);
+      t.after(() => s.close());
+      const git = (...args: string[]) => execFileSync('git', args, { cwd: dir, encoding: 'utf8' }).trim();
+      const h0 = git('rev-parse', 'HEAD');
+      const workflowId = s.library.publish('workflows', flow()).id;
+      const { runId } = await s.start({ workspaceId, workflowId });
+      const snap = () => s.snapshot(runId);
+      for (let i = 1; i <= 2; i++) {
+        await s.idle();
+        assert.equal(snap().status, 'waiting', snap().reason);
+        const q = snap().interactions.find((q) => q.status === 'Pending')!;
+        assert.equal(q.kind, 'team_plan');
+        assert.deepEqual(snap().deliveries, []);
+        if (locked && i === 2) git('worktree', 'lock', snap().boards![0].trees[0].path);
+        reply(s, q, '批准');
+      }
+      await s.idle();
+      const view = snap();
+      assert.equal(view.status, 'completed', view.reason);
+      assert.deepEqual(view.output, { summary: '最终总结' });
+      assert.match(h1, /^[a-f0-9]{40}$/);
+      const delivery = await s.repositories.overview(runId);
+      assert.equal(delivery.sha, view.deliveries?.[0]?.sha);
+      assert.notEqual(delivery.sha, h1);
+      assert.equal(git('rev-parse', delivery.sha + '^'), h1);
+      assert.equal(git('rev-parse', 'HEAD'), h0);
+      assert.equal(git('worktree', 'list', '--porcelain').match(/^worktree /gm)?.length, locked ? 2 : 1);
+      if (locked) {
+        const [first, second] = view.boards![0].trees;
+        assert.match(first.reason!, /锁定/);
+        assert.ok(git('worktree', 'list', '--porcelain').includes(first.path));
+        assert.ok(second.removed);
+      }
+      assert.equal(view.boards![0].teams.length, 2);
+      assert.equal(requests.filter((r) => r.tools?.some((t) => t.name === 'submit_review')).length, 6);
+      assert.deepEqual(requests.at(-1)?.tools ?? [], []);
     },
-    answer('修复版'),
-    ...work('fix.txt'),
-    ...review('passed'),
-    answer('最终总结'),
-  ]);
-  t.after(() => s.close());
-  const git = (...args: string[]) => execFileSync('git', args, { cwd: dir, encoding: 'utf8' }).trim();
-  const h0 = git('rev-parse', 'HEAD');
-  const workflowId = s.library.publish('workflows', flow()).id;
-  const { runId } = await s.start({ workspaceId, workflowId });
-  const snap = () => s.snapshot(runId);
-  for (let i = 1; i <= 2; i++) {
-    await s.idle();
-    assert.equal(snap().status, 'waiting', snap().reason);
-    const q = snap().interactions.find((q) => q.status === 'Pending')!;
-    assert.equal(q.kind, 'team_plan');
-    assert.deepEqual(snap().deliveries, []);
-    reply(s, q, '批准');
-  }
-  await s.idle();
-  const view = snap();
-  assert.equal(view.status, 'completed', view.reason);
-  assert.deepEqual(view.output, { summary: '最终总结' });
-  assert.match(h1, /^[a-f0-9]{40}$/);
-  const delivery = await s.repositories.overview(runId);
-  assert.equal(delivery.sha, view.deliveries?.[0]?.sha);
-  assert.notEqual(delivery.sha, h1);
-  assert.equal(git('rev-parse', delivery.sha + '^'), h1);
-  assert.equal(git('rev-parse', 'HEAD'), h0);
-  assert.equal(git('worktree', 'list', '--porcelain').match(/^worktree /gm)?.length, 1);
-  assert.equal(view.boards![0].teams.length, 2);
-  assert.equal(requests.filter((r) => r.tools?.some((t) => t.name === 'submit_review')).length, 6);
-  assert.deepEqual(requests.at(-1)?.tools ?? [], []);
-});
+  );
 test('G07 审查待核实但判断为是，明确选择未受审后无交付权限', async (t) => {
   const { s, workspaceId } = environment(t, [
     ...analysis(),

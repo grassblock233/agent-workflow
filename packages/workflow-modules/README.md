@@ -24,7 +24,7 @@ kind: "package-reference"
 
 ## 仓库和工作树
 
-[仓库操作](src/task-execution/git.ts)记录变更意图并核验操作结果。[写入权](src/team/leases.ts)绑定任务分派和代次。交接前核验提交、路径、工作区状态和前置成果。未知效果或未结进程会阻止复用与清理。仓库读取和快进应用见 [Delivery](../delivery/README.md)。
+[仓库操作](src/task-execution/git.ts)记录变更意图并核验操作结果。[写入权](src/team/leases.ts)绑定任务分派和代次。交接前核验提交、路径、工作区状态和前置成果。未知效果或未结进程会阻止复用与清理。终态由 `endBoard` 关闭团队，撤回写入权并标记保留原因。仓库读取和快进应用见 [Delivery](../delivery/README.md)。
 
 ## 开发备注
 

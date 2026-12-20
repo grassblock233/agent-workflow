@@ -117,3 +117,28 @@ export async function finish(rt: TeamRuntime, ctx: Execution, lease: Lease, a: A
   delete lease.writer;
   return { sha: t.head, unchanged: proof.noChange === true };
 }
+
+// Closing membership revokes future calls. It does not prove that an in-flight write succeeded.
+export function endBoard(board: ExecutionBoard, status: string, reason?: string) {
+  const cause =
+    status === 'completed'
+      ? '运行结束，保留未回收的工作树'
+      : status === 'cancelled'
+        ? '运行已取消'
+        : '运行中止' + (reason ? ' · ' + reason : '');
+  for (const team of board.teams) {
+    if (team.status === 'closed') continue;
+    team.status = 'closed';
+    for (const member of team.members) member.status = 'released';
+    for (const assignment of team.assignments) {
+      if (assignment.ended !== undefined) continue;
+      assignment.blocked = cause;
+      assignment.ended = Date.now();
+    }
+  }
+  for (const lease of board.leases) {
+    if (lease.tree.removed) continue;
+    lease.reason ??= lease.writer ? cause + '，分派 ' + lease.writer + ' 的写入需核对' : cause;
+    delete lease.writer;
+  }
+}

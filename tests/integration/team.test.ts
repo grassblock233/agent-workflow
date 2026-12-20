@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
+import { readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { environment, reply } from '../fixtures/business';
 import { answer, call } from '../fixtures/model';
 import type { Graph } from '@weave/workflow';
@@ -348,4 +350,75 @@ test('F07 单并发下等待收信释放名额，另一成员可以开工并答�
   assert.equal(view.status, 'completed', view.reason);
   assert.match(JSON.stringify(requests[6].messages), /可以继续/);
   assert.equal(view.boards![0].teams[0].assignments.length, 2);
+});
+
+for (const step of ['commit', 'merge', 'changed'])
+  test('G02 Git 已完成但回执未落盘，进程重启核验 ' + step, async (t) => {
+    const env = environment(t, [answer('', report()), answer('完成C'), answer('总结')]);
+    const { root, workspaceId, dir } = env;
+    const workflowId = env.s.library.publish('workflows', { name: '恢复', graph: graph(false) }).id;
+    await env.s.close();
+    const child = spawnSync(
+      process.execPath,
+      ['--import', 'tsx', 'tests/fixtures/team-crash.ts', root, workspaceId, workflowId, step],
+      { encoding: 'utf8', timeout: 30000 },
+    );
+    assert.equal(child.status, 73, child.stderr + child.stdout);
+    const { runId, op } = JSON.parse(readFileSync(join(root, 'checkpoint.json'), 'utf8'));
+    const cwd = op.intent.tree.path;
+    const git = (...args: string[]) => execFileSync('git', args, { cwd, encoding: 'utf8' }).trim();
+    assert.equal(git('rev-parse', 'HEAD'), op.evidence.result);
+    assert.equal(git('show', 'HEAD:B.txt'), '接口正文');
+    if (step === 'changed') writeFileSync(join(cwd, 'late.txt'), '外部写入');
+    const s = env.create();
+    t.after(() => s.close());
+    s.recover();
+    await s.idle();
+    const view = s.snapshot(runId);
+    assert.equal(git('rev-list', '--count', 'main..HEAD'), '1');
+    assert.equal(git('rev-parse', 'HEAD'), op.evidence.result);
+    if (step === 'changed') {
+      assert.notEqual(view.status, 'completed');
+      assert.equal(env.requests.length, 0);
+      assert.equal(readFileSync(join(cwd, 'late.txt'), 'utf8'), '外部写入');
+      assert.equal(view.boards![0].trees[0].generation, 1);
+      return;
+    }
+    assert.equal(view.status, 'completed', view.reason);
+    assert.equal(env.requests.length, 3);
+    const board = view.boards![0];
+    assert.equal(board.trees.length, step === 'merge' ? 2 : 1);
+    assert.equal(board.trees.find((t) => t.id === 'shared')!.generation, step === 'merge' ? 1 : 2);
+    assert.ok(board.trees.every((t) => !t.writer));
+    assert.equal(execFileSync('git', ['status', '--porcelain'], { cwd: dir, encoding: 'utf8' }), '');
+  });
+
+test('G06 取消待答成员撤回写入权，保留现场并拒绝迟到答复', async (t) => {
+  const { s, workspaceId, requests } = environment(t, [
+    answer('', member('A'), create('A'), submit()),
+    answer('计划'),
+    answer('', call('write_file', { path: 'pending.txt', content: '在途' })),
+    answer('', call('ask_user', { questions: [{ type: 'text', question: '继续吗？' }] })),
+  ]);
+  t.after(() => s.close());
+  const workflowId = s.library.publish('workflows', { name: '取消', graph: graph(false) }).id;
+  const { runId } = await s.start({ workspaceId, workflowId });
+  await s.idle();
+  const waiting = s.snapshot(runId);
+  assert.equal(waiting.status, 'waiting', waiting.reason);
+  const q = waiting.interactions.find((q) => q.status === 'Pending')!;
+  assert.ok(q);
+  assert.ok(waiting.boards![0].trees[0].writer);
+  s.control(runId, waiting.version, 'cancel');
+  await s.idle();
+  const view = s.snapshot(runId);
+  assert.equal(view.status, 'cancelled');
+  const { teams, trees } = view.boards![0];
+  assert.equal(teams[0].status, 'closed');
+  assert.equal(teams[0].members[0].status, 'released');
+  assert.equal(trees[0].writer, undefined);
+  assert.match(trees[0].reason!, /取消/);
+  assert.equal(readFileSync(join(trees[0].path, 'pending.txt'), 'utf8'), '在途');
+  assert.throws(() => reply(s, q, '继续'));
+  assert.equal(requests.length, 4);
 });
