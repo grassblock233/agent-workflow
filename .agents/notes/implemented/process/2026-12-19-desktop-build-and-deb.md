@@ -36,4 +36,6 @@ Status: implemented
 
 ## Testing
 
-[构建清单测试](../../../../apps/desktop/tests/manifest.test.ts)核对 Linux x64 构建限制、解包目录、资源哈希与完整性、Web 入口引用、模板与源码一致、敏感路径与构建机路径排除、Host 不依赖 `tsx`/Vite、预加载暴露面及 electron-builder 配置；[DEB 测试](../../../../apps/desktop/tests/deb.test.ts)用 `dpkg-deb -I/-x` 核对包元数据、控制脚本、桌面条目、图标、资源清单、文件权限与 SHA-256；[Electron 窗口测试](../../../../apps/desktop/tests/electron-app.test.ts)在显示会话与构建产物可用时验证解包应用；[P0-A 脚本](../../../../apps/desktop/scripts/p0a.mjs)在 Linux 解包目录的真实可执行程序上验证 Node 模式、SQLite 与 Host 重启。
+[构建清单测试](../../../../apps/desktop/tests/manifest.test.ts)核对 Linux x64 构建限制、解包目录、资源哈希与完整性、Web 入口引用、模板与源码一致、敏感路径与构建机路径排除、Host 不依赖 `tsx`/Vite、预加载暴露面及 electron-builder 配置；[DEB 测试](../../../../apps/desktop/tests/deb.test.ts)用 `dpkg-deb -I/-x` 核对包元数据、控制脚本、桌面条目、图标、资源清单、文件权限与 SHA-256；[P0-A 脚本](../../../../apps/desktop/scripts/p0a.mjs)在 Linux 解包目录的真实可执行程序上验证 Node 模式、SQLite 与 Host 重启。
+
+桌面自动测试不通过 Playwright 启动 Electron，解包应用的 Node 模式检查仍由 P0-A 负责。按显示会话是否可用跳过窗口测试能保留部分端到端覆盖，但同一条测试命令在不同机器上会执行不同的窗口操作。移除窗口用例后，常规测试不会打开桌面窗口，预加载桥接与真实窗口的联动故障需要通过[手动验收](../../../../docs/development/testing.md#4-浏览器与桌面核对)发现。

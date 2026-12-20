@@ -22,5 +22,5 @@
 ## 运行边界
 
 - 浏览器套件使用生产构建产物与真实 HTTP/SSE；终端会话在临时工程内启动真实本机 shell，不连接用户工程。真实 PTY 依赖宿主平台和 `node-pty`，缺少时页面标记降级 shell。
-- 桌面窗口、托盘、原生目录与进程清理由 `apps/desktop/tests/` 和 `npm run test:desktop` 覆盖，不在 Chromium 套件中运行 Electron。
+- Chromium 套件仅运行 Web 工作台。桌面逻辑测试与窗口手动验收见[测试策略](../../docs/development/testing.md#4-浏览器与桌面核对)。
 - 真实模型、真实供应商与外部网络只由 [真实供应商测试](../live/README.md) 单独启用并产生费用。

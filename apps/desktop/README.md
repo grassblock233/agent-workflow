@@ -118,9 +118,9 @@ SSE 响应保持 `text/event-stream`、原事件边界与增量到达，不先�
 | `npm run desktop:p0a` | 在Linux 解包目录的真实可执行程序上以 Node 模式核对运行时版本、SQLite 建表/事务/重开、模板读取，并通过私有 IPC 启动与重启 Host |
 | `npm run test:desktop` | 运行 `apps/desktop/tests/*.test.ts`；依赖构建产物或安装包的用例在对应产物缺失时跳过 |
 
-`desktop:dev` 支持可选环境变量 `WEAVE_DESKTOP_NO_SANDBOX=1`，仅在开发机无法使用 Electron SUID 沙箱辅助程序时为进程追加 `--no-sandbox`；它不改变发布包的窗口安全配置。构建脚本可从任意当前目录调用，命令内部使用仓库根路径。构建清单测试需要先执行 `desktop:build`，DEB 元数据测试需要先执行 `desktop:deb`，Electron 窗口与多窗口冒烟需要构建产物与可用显示会话，缺少条件时对应测试跳过并给出原因；纯单元测试（窗口表、路由、几何、草稿协调、定位、安全与协议）不依赖显示会话。持续集成需要 `dpkg-deb` 才能执行 DEB 元数据断言。
+`desktop:dev` 支持可选环境变量 `WEAVE_DESKTOP_NO_SANDBOX=1`，仅在开发机无法使用 Electron SUID 沙箱辅助程序时为进程追加 `--no-sandbox`；它不改变发布包的窗口安全配置。构建脚本可从任意当前目录调用，命令内部使用仓库根路径。构建清单测试需要先执行 `desktop:build`，DEB 元数据测试需要先执行 `desktop:deb`，缺少产物时对应测试跳过并给出原因。桌面测试不依赖显示会话。持续集成需要 `dpkg-deb` 才能执行 DEB 元数据断言。
 
-[窗口测试](tests/electron-windows.test.ts)中的 H04 使用临时工程和仓库本地 Git 身份，覆盖首次空提交、人工确认和全览往返。运行事件流重连与两轮团队回看见[工作台验收](../../docs/development/acceptance.md#8-界面资源库与外壳)。
+桌面窗口手动验收、运行事件流重连与两轮团队回看见[工作台验收](../../docs/development/acceptance.md#8-界面资源库与外壳)。
 
 ## 打包与标识
 
