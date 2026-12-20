@@ -9,6 +9,7 @@ import { Service } from '@weave/core';
 import { createHttp } from '@weave/http';
 import { startAnalysis, secondSelection, closeTopic } from '../fixtures/business';
 import { call, answer, model, scripted } from '../fixtures/model';
+import type { Request } from '@weave/llm-api';
 import { repositoryFixture } from '../fixtures/git';
 const root = mkdtempSync(join(tmpdir(), 'Weave 浏览器 ')),
   dir = join(root, '笔记应用与编辑器');
@@ -28,6 +29,21 @@ let finishRun!: () => void;
 const finishGate = new Promise<void>((resolve) => {
   finishRun = resolve;
 });
+/** 计划批准后的首次协调调用：按名称解析成员地址并通知认领。 */
+function notifyConsult(name: string) {
+  return (r: Request) => {
+    const block = r.messages.at(-1)?.content[0];
+    assert.ok(block?.type === 'text' && /团队已激活|存在就绪任务待认领|收到成员或用户请求/.test(block.text));
+    const data = JSON.parse(block.text.split('\n').at(-1)!) as {
+      members: { name: string; id: string }[];
+    };
+    const target = data.members.find((member) => member.name === name);
+    assert.ok(target, 'notify member ' + name);
+    return answer('', call('send_message', { to: target.id, body: '@' + name + ' 请认领任务' }, 'notify-' + name));
+  };
+}
+const claimTask = (id: string, revision: number) =>
+  answer('', call('claim_task', { task: id, revision }, 'claim-' + id));
 const fixture = scripted(
   startAnalysis(),
   answer('确认'.repeat(1000) + '\n\n| 需求 | 结果 |\n| --- | --- |\n| 检查 | 通过 |'),
@@ -54,6 +70,10 @@ const fixture = scripted(
     call('finalize_plan'),
   ),
   answer('计划'),
+  notifyConsult('A'),
+  answer('已通知'),
+  claimTask('T1', 1),
+  answer('已认领'),
   answer(
     '',
     call('write_file', { path: 'delete.ts', content: 'export const confirmDelete = true;' }),
@@ -95,6 +115,10 @@ const fixture = scripted(
     );
   },
   answer('修订计划'),
+  notifyConsult('B'),
+  answer('已通知'),
+  claimTask('T2', 1),
+  answer('已认领'),
   answer(
     '',
     call('write_file', { path: 'guard.ts', content: 'export const guard = true;' }),
@@ -211,18 +235,19 @@ try {
   };
   const inspectTeam = async () => {
     await overview.locator('.react-flow__node[data-id="execution"]:visible').dblclick();
-    await overview.locator('.react-flow__node[data-id="lead"]:visible').click();
-    await cardTab('运行').click();
+    await overview.locator('.react-flow__node[data-id="lead"]:visible').dblclick();
+    await p.locator('.team-workspace:not([hidden])').waitFor();
   };
   await bottomTab('待处理').click();
   await pendingRow(/确认执行计划 v1/).waitFor();
   await inspectTeam();
-  await overview
-    .locator('.team-view')
-    .getByText(/计划预览/)
-    .waitFor();
-  assert.equal(await overview.locator('.team-view details').count(), 0);
-  await p.getByLabel('选择子图帧').selectOption({index: 0});
+  const teamView = p.locator('.team-workspace:not([hidden])');
+  await teamView.locator('.team-badge.is-preview').first().waitFor();
+  assert.match(await teamView.locator('.team-summary-line').innerText(), /计划预览/);
+  assert.equal(await p.getByLabel('选择子图帧').count(), 0);
+  // 返回根图后再审批。
+  await p.locator('.team-breadcrumb').getByRole('button').first().click();
+  await p.locator('.team-workspace').waitFor({ state: 'hidden' });
   let dialog = await openPending(/确认执行计划 v1/);
   await dialog.getByText(/1 棵逻辑工作树/).waitFor();
   assert.equal(await dialog.getByRole('button', { name: '保存草稿' }).count(), 0);
@@ -355,27 +380,35 @@ try {
     await overview.locator('.overview-link').first().waitFor({ state: 'attached' });
     await button('工作流全览').click();
     await inspectTeam();
-    const versions = overview.getByLabel('查看计划版本');
-    const team = overview.locator('.team-view');
-    await team.getByText(/B · 已销毁/).waitFor();
-    await versions.selectOption('1');
-    await team.getByText(/A · 已销毁/).waitFor();
-    assert.equal(await team.getByText(/B · 已销毁/).count(), 0);
-    const message = overview.locator('.team-diagram g[aria-label]').first();
-    await message.locator('circle').click();
-    await overview.locator('.team-link[open]').first().waitFor();
-    await overview
-      .locator('.team-link[open]')
-      .getByText(/已实现确认/)
-      .waitFor();
-    await versions.selectOption('2');
-    await team.getByText(/B · 已销毁/).waitFor();
-    assert.equal(await team.getByText(/已实现确认/).count(), 0);
-    await overview.getByLabel('显示消息连线').uncheck();
-    assert.equal(await overview.locator('.team-diagram g[aria-label]').count(), 0);
-    await overview.getByText('任务清单', { exact: true }).click();
-    await overview.getByText(/负责人/).waitFor();
-    assert.equal(await overview.getByText('批准', { exact: true }).count(), 0);
+    const team = p.locator('.team-workspace:not([hidden])');
+    await team.getByText(/第 2 轮 · 计划 v2/).first().waitFor();
+    await team.getByText(/第 2 代 · 已关闭/).first().waitFor();
+    await team.getByRole('tab', { name: '团队图' }).click();
+    await team.locator('.team-graph').getByRole('group', { name: 'B', exact: true }).waitFor();
+    // 旧轮次保留原计划、成员和消息；手动查看旧版本不自动跳回最新。
+    await team.getByLabel('轮次').selectOption({ label: '第 1 轮' });
+    await team.getByText(/第 1 轮 · 计划 v1/).first().waitFor();
+    await team.getByText(/第 1 代 · 已关闭/).first().waitFor();
+    await team.locator('.team-graph').getByRole('group', { name: 'A', exact: true }).waitFor();
+    assert.equal(await team.locator('.team-graph').getByRole('group', { name: 'B', exact: true }).count(), 0);
+    await team.getByRole('tab', { name: '消息' }).click();
+    await team.locator('.team-messages').getByText(/@A 请认领任务/).waitFor();
+    assert.equal(await team.locator('.team-messages').getByText(/@B 请认领任务/).count(), 0);
+    await team.getByRole('tab', { name: '任务清单' }).click();
+    await team.locator('.team-task-list').getByText(/负责人：/).first().waitFor();
+    await team.locator('.team-task-list').getByText('确认删除', { exact: true }).waitFor();
+    assert.equal(await team.getByRole('button', { name: '批准', exact: true }).count(), 0);
+    // 切回最新轮次查看 v2 的任务与消息。
+    await team.getByLabel('轮次').selectOption({ label: '第 2 轮' });
+    await team.getByText(/第 2 轮 · 计划 v2/).first().waitFor();
+    await team.getByRole('tab', { name: '消息' }).click();
+    await team.locator('.team-messages').getByText(/@B 请认领任务/).waitFor();
+    assert.equal(await team.locator('.team-messages').getByText(/@A 请认领任务/).count(), 0);
+    await team.getByRole('tab', { name: '任务清单' }).click();
+    await team.locator('.team-task-list').getByText('防止重复提交', { exact: true }).waitFor();
+    assert.equal(await p.getByRole('button', { name: '批准', exact: true }).count(), 0);
+    // 只读历史不提供发送入口。
+    assert.equal(await team.locator('.team-send').count(), 0);
   } finally {
     archiveServer.closeAllConnections();
     archiveServer.close();
