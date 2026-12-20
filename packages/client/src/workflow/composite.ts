@@ -1,5 +1,5 @@
 import type { Graph, Node, Workflow } from '@weave/contracts';
-import { hasTextPorts, type TextPort } from '@weave/workflow/graph';
+import { type TextPort } from '@weave/workflow/graph';
 import type { NodeCatalog } from '../api/index';
 import { from, to, subgraph, ports, place } from './graph';
 
@@ -83,7 +83,6 @@ export function wrapSelection(source: Workflow, path: string[], selection: strin
     if (a) outer.push({ ...edge, from: [id, port] });
     else inner.edges.push({ ...edge, from: [start, port] });
   }
-  if (!hasTextPorts(parent)) throw Error('请在文本图中封装选区。');
   const layout = (draft.layout ??= {}),
     prefix = path.length ? path.join('/') + '/' : '';
   const fallback = place(parent, types, false);

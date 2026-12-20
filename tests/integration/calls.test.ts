@@ -346,11 +346,29 @@ test('call 节点：A 调 B 输出映射、旧版本拒绝并检测目标端口�
   assert.deepEqual(service.snapshot(run.runId).output, { result: 'B2:hello' });
 });
 
-test('工作流内联副本缺失调用目标时不能运行',async(t)=>{
+test('未保存的根图经内联副本调用自己时定位完整路径',async(t)=>{
   const {service,project}=setup(t);
   const graph=callGraph('self');
   graph.nodes[1]={id:'call',type:'module',config:{kind:'composite',graph:callGraph('self')}};
-  assert.throws(()=>service.validateProject(project.id,graph,'run','self'),/MISSING_GRAPH/);
+  assert.throws(()=>service.validateProject(project.id,graph,'run','self'),/root\/call\/call RECURSIVE_CALL/);
+  assert.throws(()=>service.validateProject(project.id,graph,'run','another'),/MISSING_GRAPH/);
+});
+
+test('工程校验允许空白草稿，拒绝旧模块和旧端口，运行帧不能另存',async t=>{
+  const {service,project}=setup(t);
+  const {call}=await serve(t,service);
+  const prefix='projects/'+project.id;
+  const validate=(nodes:unknown[])=>call('POST',prefix+'/validate',{mode:'draft',graph:{nodes,edges:[]}});
+  assert.equal((await validate([])).status,200);
+  for(const node of [
+    {id:'old',type:'module',config:{name:'planner',implementation:1}},
+    {id:'old',type:'start',config:{outputs:{spec:'Specification'}}},
+  ]) {
+    const response=await validate([node]);
+    assert.ok(response.status>=400&&response.status<500);
+    assert.match(await response.text(),/root\/old/);
+  }
+  assert.equal((await call('POST',prefix+'/runs/any/save-module',{name:'运行图'})).status,400);
 });
 
 test('同一模块调用两次：画布记忆池按模块实例隔离', async (t) => {

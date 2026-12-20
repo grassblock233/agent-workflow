@@ -11,15 +11,6 @@ import {
   type Values,
 } from './graph';
 
-export function hasTextPorts(graph: Graph) {
-  return graph.nodes.some(
-    (node) =>
-      (node?.type === 'end' && Array.isArray(node.config?.inputs)) ||
-      (node?.type === 'start' && Array.isArray(node.config?.outputs)) ||
-      (node?.type === 'module' && node.config?.kind === 'composite'),
-  );
-}
-
 export function portTypes(value: unknown): Ports {
   if (!Array.isArray(value)) return (value as Ports) ?? {};
   // A draft may have a temporarily blank label while the user edits it.

@@ -11,10 +11,9 @@ import {
   modulePortChanges,
   modulePortsOf,
   resolveCallTarget,
-  resolveProjectModuleTarget,
   withProjectModuleTypes,
 } from '../src/workflow/moduleLogic';
-import { copyNodes, nodeTitle, pasteNodes, ports } from '../src/workflow/graph';
+import { copyNodes, nodeTitle, pasteNodes, ports, validateTextLinks } from '../src/workflow/graph';
 
 const catalog = (extra: Partial<NodeCatalog> = {}): NodeCatalog =>
   ({ nodes: [], operators: [], tools: [], ...extra }) as NodeCatalog;
@@ -122,87 +121,18 @@ test('call 节点按目标工作流当前内容解析公开端口', () => {
   );
 });
 
-test('工程模块按当前定义解析端口；旧 implementation 配置不再选择历史版本', () => {
-  const types = catalog({
-    projectModules: [
-      moduleResource('mod', 1, { a: 'String' }, { x: 'String' }, '模块一'),
-      moduleResource('mod', 2, { a: 'String', b: 'Number' }, { x: 'String', y: 'JSON' }, '模块二'),
-      { id: 'mod', version: 3, value: { name: '无图模块' } },
-      {
-        id: 'legacy',
-        version: 1,
-        value: {
-          name: '旧模块',
-          graph: { nodes: [{ id: 'start', type: 'start', config: { outputs: {} } }], edges: [] },
-        },
-      },
-    ],
-    nodes: [
-      {
-        type: 'module',
-        name: 'builtin-only',
-        title: '内置模块',
-        version: 1,
-        inputs: { input: 'String' },
-        outputs: { output: 'String' },
-      },
-    ],
-  });
-  assert.deepEqual(ports(node('m', 'module', { name: 'mod', projectModule: true }), types), {
-    inputs: { a: 'String', b: 'Number' },
-    outputs: { x: 'String', y: 'JSON' },
-  });
-  // Legacy `implementation` values are ignored: the node always resolves the current definition.
-  assert.deepEqual(
-    ports(node('m', 'module', { name: 'mod', implementation: 1, projectModule: true }), types),
-    { inputs: { a: 'String', b: 'Number' }, outputs: { x: 'String', y: 'JSON' } },
-  );
-  assert.deepEqual(
-    ports(node('m', 'module', { name: 'mod', implementation: 99, projectModule: true }), types),
-    { inputs: { a: 'String', b: 'Number' }, outputs: { x: 'String', y: 'JSON' } },
-  );
-  assert.deepEqual(ports(node('m', 'module', { name: 'builtin-only' }), types), {
-    inputs: { input: 'String' },
-    outputs: { output: 'String' },
-  });
-  assert.deepEqual(ports(node('m', 'module', { name: 'legacy', projectModule: true }), types), {
-    inputs: {},
-    outputs: {},
-  });
-  const target = resolveProjectModuleTarget(
-    { name: 'mod', implementation: 1, projectModule: true },
-    types.projectModules,
-  );
-  assert.equal(target.resource?.version, 2);
-  assert.equal(target.moduleName, '模块二');
-  assert.equal('versions' in target, false);
-  assert.equal(
-    nodeTitle(node('m', 'module', { name: 'mod', implementation: 1, projectModule: true }), types),
-    '模块二',
-  );
-  assert.equal(nodeTitle(node('m', 'module', { name: 'legacy', projectModule: true }), types), 'legacy');
+test('组合端口和标题从实例读取，源定义变更或删除不影响已有副本', () => {
+  const graph = workflowResource('mod', 1, { a: 'String' }, { b: 'String' }).value.graph;
+  const instance = {
+    ...node('m', 'module', { kind: 'composite', sourceId: 'mod', graph }),
+    label: '我的副本',
+  };
+  for (const projectModules of [[], [moduleResource('mod', 2, { c: 'String' }, { d: 'String' })]]) {
+    const types = catalog({ projectModules });
+    assert.deepEqual(ports(instance, types), { inputs: { a: 'String' }, outputs: { b: 'String' } });
+    assert.equal(nodeTitle(instance, types), '我的副本');
+  }
 });
-
-test('内部生成阶段节点从 label 与 config.inputs/config.outputs 渲染端口和标题', () => {
-  const types = catalog();
-  const stage = node('design-check', 'module', {
-    inputs: { requirement: 'JSON', feedback: 'String?' },
-    outputs: { verdict: 'String', design: 'JSON' },
-    designId: 'design-1',
-  });
-  stage.label = '校验获准需求';
-  assert.deepEqual(ports(stage, types), {
-    inputs: { requirement: 'JSON', feedback: 'String?' },
-    outputs: { verdict: 'String', design: 'JSON' },
-  });
-  assert.equal(nodeTitle(stage, types), '校验获准需求');
-  const target = resolveProjectModuleTarget(stage.config, types.projectModules);
-  assert.equal(target.known, false);
-  assert.equal(target.missing, false);
-  // Unknown current ports fall back to empty only when no embedded ports exist.
-  assert.deepEqual(ports(node('m', 'module', { name: 'unknown' }), types), { inputs: {}, outputs: {} });
-});
-
 
 test('工程模块注入节点目录时替换同名内置模块并跳过无图旧模块', () => {
   const builtin: NodeType[] = [
@@ -249,6 +179,7 @@ test('空白模块带有效入口出口与默认 task 端口', () => {
     outputs: { task: 'String' },
   });
   assert.ok(moduleGraphOf(value));
+  assert.doesNotThrow(() => validateTextLinks(value.graph!, catalog()));
   assert.equal(copyModuleId('m', ['m', 'm-copy']), 'm-copy-2');
 });
 
@@ -298,5 +229,9 @@ test('复制节点时只保留选区内部的记忆授权', () => {
   const selection = copyNodes(draft, [], ['pool', 'agent'], positions);
   const [pool, agent] = pasteNodes(draft, [], selection, 20);
   assert.equal(draft.graph.nodes.find(({ id }) => id === pool)?.config.name, '记忆池 2');
-  assert.deepEqual(draft.graph.edges[1], { kind: 'memory', from: [pool, 'readwrite'], to: [agent, 'memory'] });
+  assert.deepEqual(draft.graph.edges[1], {
+    kind: 'memory',
+    from: [pool, 'readwrite'],
+    to: [agent, 'memory'],
+  });
 });

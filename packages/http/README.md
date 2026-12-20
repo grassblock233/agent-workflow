@@ -173,7 +173,6 @@ sequenceDiagram
 | `POST /providers/:id/test` | 向供应商发送一次最小模型请求并分类返回地址、认证、模型或能力问题 |
 | `GET /projects/:id/runs`、`POST /projects/:id/runs` | 工程运行列表与启动 |
 | `GET /projects/:id/runs/:runId`、`GET .../trace`、`DELETE .../:runId` | 快照、报告与本机历史删除；无本机数据库记录时读取 `.weave/runs/`，终态/镜像只读 |
-| `POST /projects/:id/runs/:runId/save-module` | 仅本机未结束运行可把根图或带子帧的节点槽当前图另存为工程模块；终态与镜像返回 `RUN_TERMINAL`，原工作流不变 |
 
 仓库路由提供 `GET/POST /workspaces/:id/git`、`GET /workspaces/:id/git/changes` 与 `/runs/:id/delivery` 下的概览、文件列表、单文件、差异、下载、预览和应用。`git/changes` 只返回当前工程目录内、按工程相对路径排列的文件级状态，不要求工程位于仓库根；原 `git` 基线与交付接口保留仓库根目录要求。确认参数、下载名称、内容类型与预览安全头由本包决定；受审内容读取、Git 命令与结果核验由 [Delivery](../delivery/README.md) 提供。文件与差异直接来自 Git 对象，HTML 预览带沙箱 Content-Security-Policy。
 

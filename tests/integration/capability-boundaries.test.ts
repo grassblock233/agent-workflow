@@ -10,7 +10,7 @@ import { validateAgentDefinition } from '@weave/agent-node';
 import type { Extensions, Service } from '@weave/core';
 import type { Values } from '@weave/core/public';
 import type { Request } from '@weave/llm-api';
-import { modules } from '@weave/workflow-modules';
+
 import type { ModuleRuntime } from '@weave/workflow-modules/shared';
 import { answer, call } from '../fixtures/model';
 import { environment, reply } from '../fixtures/business';
@@ -25,15 +25,8 @@ type TestEntry = {
   modelContent?: string;
 };
 
-function testExtensions(): Extensions {
-  return {
-    strictForms: true,
-    modules: (rt) => ({
-      ...modules(rt),
-      'capability-commit-boundary': commitBoundary(rt as ModuleRuntime),
-      'capability-reuse': reuseInstances(rt as ModuleRuntime),
-    }),
-  };
+function testExtensions(handler: typeof commitBoundary): Extensions {
+  return {modules:rt=>({'group-chat':handler(rt as ModuleRuntime)})};
 }
 
 function workflow(template: string) {
@@ -66,18 +59,12 @@ function sequentialWorkflow(template: string) {
   } as any;
 }
 
-function moduleWorkflow(template: string, moduleName: string) {
-  return {
-    nodes: [
-      { id: 'start', type: 'template', config: { template: '检查' } },
-      { id: 'run', type: 'module', config: { name: moduleName } },
-      { id: 'end', type: 'end', config: { inputs: { text: 'String' as const } } },
-    ],
-    edges: [
-      { kind: 'data', from: ['start', 'text'], to: ['run', 'task'] },
-      { kind: 'data', from: ['run', 'text'], to: ['end', 'text'] },
-    ],
-  } as any;
+function moduleWorkflow(template:string):import('@weave/workflow').Graph{
+ return {nodes:[
+ {id:'start',type:'input',config:{value:'检查'}},
+ {id:'run',type:'module',config:{kind:'atomic',name:'group-chat',host:template}},
+ {id:'end',type:'end',config:{inputs:[{id:'text',label:'正文'}]}}],
+ edges:[{id:'a',kind:'data',from:['start','value'],to:['run','topic']},{id:'b',kind:'data',from:['run','text'],to:['end','text']}]};
 }
 
 const toolNames = (request: Request | undefined) => request?.tools?.map((tool) => tool.name) ?? [];
@@ -352,7 +339,7 @@ test('提交 submit_task_result/submit_review/report_blocker 后再调用 MCP �
     answer('', call('mcp__mock__echo', { text: 'blocker' }, 'echo-blocker')),
     answer('完成'),
   ];
-  const { s, workspaceId } = environment(t, responses, { extensions: testExtensions() });
+  const { s, workspaceId } = environment(t, responses, { extensions: testExtensions(commitBoundary) });
   t.after(() => s.close());
   const mcp = await setupMcp(t, s, workspaceId, { toolLoading: 'on-demand' });
   s.library.publish(
@@ -367,7 +354,7 @@ test('提交 submit_task_result/submit_review/report_blocker 后再调用 MCP �
   );
   const workflowId = s.library.publish(
     'workflows',
-    { name: '提交边界流程', graph: moduleWorkflow('mcp-committer', 'capability-commit-boundary') },
+    { name: '提交边界流程', graph: moduleWorkflow('mcp-committer') },
     'commit-boundary-flow',
   ).id;
   const runId = (await s.start({ workspaceId, workflowId })).id;
@@ -758,7 +745,7 @@ test('已创建实例复用不继承其他实例的已加载技能集合', async
       answer('B加载完成'),
       answer('A复用完成'),
     ],
-    { extensions: testExtensions() },
+    { extensions: testExtensions(reuseInstances) },
   );
   t.after(() => s.close());
   const skillDir = join(dir, '.agents', 'skills', 'iso');
@@ -780,7 +767,7 @@ test('已创建实例复用不继承其他实例的已加载技能集合', async
   );
   const workflowId = s.library.publish(
     'workflows',
-    { name: '实例复用流程', graph: moduleWorkflow('viewer', 'capability-reuse') },
+    { name: '实例复用流程', graph: moduleWorkflow('viewer') },
     'reuse-flow',
   ).id;
   const runId = (await s.start({ workspaceId, workflowId })).id;

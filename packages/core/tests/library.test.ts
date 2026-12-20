@@ -69,18 +69,18 @@ function setup(t: TestContext) {
 function agentGraph(template: string, label?: string): Graph {
   return {
     nodes: [
-      { id: 'in', type: 'start', config: { outputs: { task: 'String' } } },
+      { id: 'in', type: 'start', config: { outputs: [{id:'task',label:'任务',default:'验证'}] } },
       {
         id: 'agent',
         type: 'agent',
         ...(label ? { label } : {}),
-        config: { template },
+        config: { template, mode:'normal', followRole:true,inputs:[{id:'task',label:'任务'}] },
       },
-      { id: 'out', type: 'end', config: { inputs: { text: 'String' } } },
+      { id: 'out', type: 'end', config: { inputs: [{id:'text',label:'正文'}] } },
     ],
     edges: [
-      { kind: 'data', from: ['in', 'task'], to: ['agent', 'task'] },
-      { kind: 'data', from: ['agent', 'text'], to: ['out', 'text'] },
+      { id:'in-task',kind: 'data', from: ['in', 'task'], to: ['agent', 'task'] },
+      { id:'out-text',kind: 'data', from: ['agent', 'text'], to: ['out', 'text'] },
     ],
   };
 }
@@ -146,7 +146,7 @@ test('工程库合并：工程覆盖全局、作用域/版本、引用位置含�
     value: { name: '直接引用', graph: agentGraph('local', '本地节点') },
   });
   const nestedGraph: Graph = {
-    nodes: [{ id: 'sub', type: 'subgraph', config: { graph: agentGraph('local', '子图节点') } }],
+    nodes: [{ id: 'sub', type: 'module', config: { kind:'composite',graph: agentGraph('local', '子图节点') } }],
     edges: [],
   };
   service.projects.createWorkflow(info.id, {
@@ -488,7 +488,7 @@ test('角色引用查询与删除替换：拒绝被引用、替换为工程角�
     value: { name: '直接工作流', graph: agentGraph('target', '直接节点') },
   });
   const nested: Graph = {
-    nodes: [{ id: 'sub', type: 'subgraph', config: { graph: agentGraph('target') } }],
+    nodes: [{ id: 'sub', type: 'module', config: { kind:'composite',graph: agentGraph('target') } }],
     edges: [],
   };
   service.projects.createWorkflow(info.id, {
@@ -541,16 +541,14 @@ test('角色引用查询与删除替换：拒绝被引用、替换为工程角�
   assert.match(failure(() => service.projects.agent(info.id, 'target')).message, /RESOURCE_NOT_FOUND/);
   const direct = service.projects.workflow(info.id, 'wf-direct');
   assert.equal(direct.version, 2);
-  assert.deepEqual(direct.value.graph.nodes.find((node) => node.id === 'agent')!.config, {
-    template: 'replacement',
-  });
+  assert.equal(direct.value.graph.nodes.find(node=>node.id==='agent')!.config.template,'replacement');
   assert.equal(direct.value.graph.nodes.find((node) => node.id === 'agent')!.label, '直接节点');
   const subgraph = service.projects.workflow(info.id, 'wf-sub');
   assert.equal(subgraph.version, 2);
   const inner = (
     subgraph.value.graph.nodes.find((node) => node.id === 'sub')!.config.graph as Graph
   ).nodes.find((node) => node.id === 'agent')!;
-  assert.deepEqual(inner.config, { template: 'replacement' });
+  assert.equal(inner.config.template,'replacement');
   assert.deepEqual(
     service.projects
       .agentReferences(info.id, 'replacement')

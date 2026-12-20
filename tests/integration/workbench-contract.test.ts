@@ -205,10 +205,7 @@ test('终态运行归档释放私有材料，历史只读且不能再保存为�
   assert.deepEqual(JSON.parse(mirror).snapshot.agents, {});
   const trace = h.service.trace(started.runId, 0, 50);
   assert.ok(trace.entries.length > 0);
-  assert.throws(
-    () => h.service.saveRunModule(project.id, started.runId, { name: '历史模块' }),
-    /RUN_TERMINAL/,
-  );
+  assert.equal('saveRunModule' in h.service, false);
   // 工程镜像不提供删除等写入能力。
   const mirrorRunId = 'mirror-only-run';
   h.service.projects.writeRun(

@@ -1,27 +1,13 @@
-import type { Graph, Node, Edge, Workflow, Shape, Ports, Values } from '@weave/contracts';
-import { discussionPorts, hasTextPorts, prepareTextGraph, textParameters, type TextGraph, portTypes, source, target, executionEdges, memoryAccess, validateMemoryEdge, type MemoryEdge } from '@weave/workflow/graph';
+import type { Graph, Node, Edge, Workflow, Shape, Ports } from '@weave/contracts';
+import { discussionPorts, prepareTextGraph, textParameters, type TextGraph, portTypes, source, target, executionEdges, memoryAccess, validateMemoryEdge, type MemoryEdge } from '@weave/workflow/graph';
 import type { NodeCatalog } from '../api/index';
-import { agentPortsFromConfig, resolveAgentDefinition } from '../library/agentLogic';
+import { resolveAgentDefinition } from '../library/agentLogic';
 import {
   resolveCallTarget,
-  resolveProjectModuleTarget,
   safeGraphEndpoints,
 } from './moduleLogic';
 const placeholder = /\{\{\s*([\p{L}\p{N}_:.-]+)(\?)?\s*\}\}/gu;
-function configuredInputs(n: Node, fallback: Ports): Ports {
-  const value = n.config.inputs;
-  if (value === undefined) return fallback;
-  if (Array.isArray(value)) return portTypes(value);
-  if (!value || typeof value !== 'object' || Array.isArray(value)) return fallback;
-  const result: Ports = {};
-  for (const [k, v] of Object.entries(value)) if (typeof v === 'string') result[k] = v;
-  return result;
-}
-function optionalInput(n: Node) {
-  return n.config.required === false && n.config.defaultValue === undefined;
-}
 export function templatePorts(n: Node): Ports {
-  if (n.config.inputs !== undefined) return configuredInputs(n, {});
   const derived: Ports = {};
   for (const match of String(n.config.template ?? '').matchAll(placeholder)) {
     const key = match[1],
@@ -73,72 +59,19 @@ export function ports(n: Node, types: NodeCatalog): Shape {
     return { inputs, outputs: { text: 'String' } };
   }
   if (n.type === 'memory') return { inputs: {}, outputs: {} };
-  if (n.type === 'agent' && config.execution)
-    return { inputs: { work: 'JSON' }, outputs: { submission: 'JSON' } };
-  if (n.type === 'agent') {
-    const derived = agentPortsFromConfig(config, types.agents);
-    if (derived) return derived;
-    return { inputs: { task: 'String' }, outputs: { text: 'String', data: 'JSON' } };
-  }
   if (String(n.type) === 'call') {
     const target = resolveCallTarget(config, types.projectWorkflows);
     return target.resource
       ? safeGraphEndpoints(target.resource.value.graph)
       : { inputs: {}, outputs: {} };
   }
-  if (n.type === 'module') {
-    const target = resolveProjectModuleTarget(config, types.projectModules);
-    if (target.known)
-      return target.resource
-        ? safeGraphEndpoints(target.resource.value.graph)
-        : { inputs: {}, outputs: {} };
-    // Generated stage nodes (design-check / plan-author / ...) embed their ports in config.
-    const embedded = embeddedPorts(config);
-    if (embedded) return embedded;
-  }
-  if (n.type === 'module' && config.name === 'task-prepare')
-    return {
-      inputs: {
-        base: 'String',
-        ...Object.fromEntries(((config.dependencies as string[]) ?? []).map((id) => [id, 'JSON'])),
-      },
-      outputs: { work: 'JSON' },
-    };
-  if (n.type === 'module' && config.name === 'task-collect')
-    return { inputs: { submission: 'JSON' }, outputs: { result: 'JSON' } };
   if (n.type === 'start') return { inputs: {}, outputs: portTypes(config.outputs) };
   if (n.type === 'end') return { inputs: portTypes(config.inputs), outputs: {} };
-  if (n.type === 'condition')
-    return {
-      inputs: (config.inputs as Ports) ?? {},
-      outputs: { ...(config.inputs as Ports), result: 'Boolean' },
-    };
-  if (n.type === 'input' || n.type === 'file' || n.type === 'directory') {
-    const type =
-      n.type === 'file'
-        ? 'File'
-        : n.type === 'directory'
-          ? 'Directory'
-          : String(config.inputType ?? 'String');
-    return { inputs: {}, outputs: { value: type + (optionalInput(n) ? '?' : '') } };
-  }
-  if (n.type === 'text') return { inputs: {}, outputs: { text: 'String' } };
+  if (n.type === 'input') return { inputs: {}, outputs: { value: 'String' } };
   if (n.type === 'template') return { inputs: templatePorts(n), outputs: { text: 'String' } };
-  if (n.type === 'result')
-    return { inputs: configuredInputs(n, { text: 'String?', data: 'JSON?' }), outputs: {} };
-  if (n.type === 'concat')
-    return {
-      inputs: configuredInputs(n, { a: 'String', b: 'String' }),
-      outputs: { text: 'String' },
-    };
-  if (n.type === 'extract')
-    return { inputs: { value: 'JSON' }, outputs: { value: 'JSON', text: 'String' } };
-  if (n.type === 'branch') {
-    const inputs = configuredInputs(n, { value: 'String' });
-    return { inputs, outputs: { ...inputs, result: 'String' } };
-  }
-  if (n.type === 'merge' || n.type === 'wait' || n.type === 'loop') {
-    const inputs = configuredInputs(n, { a: 'String?', b: 'String?' });
+  if (n.type === 'concat') return { inputs: portTypes(config.inputs), outputs: { text: 'String' } };
+  if (n.type === 'wait') {
+    const inputs = portTypes(config.inputs);
     return { inputs, outputs: inputs };
   }
   if (n.type === 'question') return { inputs: {}, outputs: { answer: 'String' } };
@@ -188,7 +121,7 @@ export function reconnectEdge(
   if (old.kind === 'memory') {
     const access = memoryConnection(connection);
     if (!access) throw Error('请选择记忆端口。');
-    next = access;
+    next = { ...old,...access };
   } else if (old.kind === 'control') {
     if (connection.sourceHandle !== '$control' || connection.targetHandle !== '$control')
       throw Error('控制连线只能连接控制端口。');
@@ -207,51 +140,7 @@ export function reconnectEdge(
   return next;
 }
 export function checkEdge(g: Graph, e: Edge, types: NodeCatalog) {
-  if (hasTextPorts(g)) {
-    validateTextLinks({...g,edges:[...g.edges, {...e, id:(e as {id?:string}).id ?? crypto.randomUUID()}]}, types);
-    return;
-  }
-  if (e.kind === 'memory') return validateMemoryEdge(g, e);
-  const a = g.nodes.find((n) => n.id === from(e)),
-    b = g.nodes.find((n) => n.id === to(e));
-  if (!a || !b || a === b || a.type === 'end' || b.type === 'start')
-    throw Error('请选择有效的起点和终点。');
-  if (a.type === 'memory' || b.type === 'memory') throw Error('记忆池只接受记忆授权连线。');
-  const choice = 'case' in e ? e.case : undefined;
-  if (choice !== undefined) {
-    if (e.kind === 'feedback' || a.type !== 'branch') throw Error('仅分支节点可以按分支出口连接。');
-    if (e.when !== undefined) throw Error('分支出口不能同时设置条件分支。');
-    const cases = Array.isArray(a.config.cases)
-      ? (a.config.cases as { name?: unknown }[])
-          .map((c) => c?.name)
-          .filter((n): n is string => typeof n === 'string')
-      : [];
-    if (!cases.includes(choice) && choice !== String(a.config.fallback ?? 'none'))
-      throw Error('分支出口“' + choice + '”不存在。');
-  }
-  if (e.kind !== 'feedback' && e.when !== undefined && a.type !== 'condition')
-    throw Error('仅条件节点可以按是/否分支连接。');
-  if (e.kind === 'data') {
-    const output = ports(a, types).outputs[e.from[1]],
-      input = ports(b, types).inputs[e.to[1]];
-    if (!input || !output || output.replace(/\?$/, '') !== input.replace(/\?$/, ''))
-      throw Error(e.from.join('.') + ' 输出为 ' + output + '，' + e.to.join('.') + ' 需要 ' + input);
-    if (g.edges.some((edge) => edge.kind === 'data' && edge.to[0] === b.id && edge.to[1] === e.to[1]))
-      throw Error('该输入已连接，请先移除原连线。');
-  }
-  if (e.kind === 'feedback' && a.type !== 'condition') throw Error('仅条件节点可以返回上一轮。');
-  if (e.kind !== 'feedback') {
-    const seen = new Set([b.id]);
-    const edges = executionEdges(g);
-    for (const id of seen)
-      for (const edge of edges) if (edge.kind !== 'feedback' && from(edge) === id) seen.add(to(edge));
-    if (seen.has(a.id)) throw Error('普通连线不能形成环。');
-  }
-  if (g.edges.some((edge) =>
-    edge.kind === 'control' && e.kind === 'control'
-      ? edge.from === e.from && edge.to === e.to && edge.when === e.when && edge.case === e.case
-      : JSON.stringify(edge) === JSON.stringify(e),
-  )) throw Error('连线已存在。');
+  validateTextLinks({...g,edges:[...g.edges, {...e, id:(e as {id?:string}).id ?? crypto.randomUUID()}]}, types);
 }
 function editorRowHeight(node: Node, types: NodeCatalog) {
   const p = ports(node, types);
@@ -413,26 +302,7 @@ export function nodeKind(n: Node, types: NodeCatalog) {
   const meta = types.nodes.find(
     (t) => t.type === n.type && ((n.type !== 'module' && n.type !== 'tool') || n.config.name === t.name),
   );
-  // Internal generated stage modules carry their own embedded ports and display label.
-  if (!meta && n.type === 'module' && n.label?.trim() && embeddedPorts(n.config)) return n.label.trim();
-  return meta
-    ? titleFor(meta)
-    : ({ 'task-prepare': '准备任务', 'task-collect': '收集成果' }[String(n.config.name)] ?? '模块');
-}
-
-/** Embedded public ports of internal stage module nodes; absent for user payload configs. */
-function embeddedPorts(config: Values): Shape | undefined {
-  const inputs = config.inputs;
-  const outputs = config.outputs;
-  const valid = (value: unknown): value is Ports =>
-    !!value &&
-    typeof value === 'object' &&
-    !Array.isArray(value) &&
-    Object.values(value as Record<string, unknown>).every((item) => typeof item === 'string');
-  if (inputs === undefined && outputs === undefined) return undefined;
-  if (inputs !== undefined && !valid(inputs)) return undefined;
-  if (outputs !== undefined && !valid(outputs)) return undefined;
-  return { inputs: { ...(inputs as Ports | undefined) }, outputs: { ...(outputs as Ports | undefined) } };
+  return meta ? titleFor(meta) : '模块';
 }
 
 export function nodeTitle(n: Node, types: NodeCatalog) {
@@ -443,8 +313,6 @@ export function nodeTitle(n: Node, types: NodeCatalog) {
     return n.label || nodeKind(n, types);
   }
   if (n.type === 'module') {
-    const target = resolveProjectModuleTarget(n.config, types.projectModules);
-    if (target.known) return target.moduleName || n.label || nodeKind(n, types);
     if (n.label && n.label.trim()) return n.label.trim();
   }
   if (n.label) return n.label;

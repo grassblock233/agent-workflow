@@ -2,6 +2,8 @@
 
 Status: implemented
 
+组合副本和另存范围由[文本图编译](../architecture/2026-12-19-text-graph.md)更新。运行帧另存已取消。
+
 模块池的现行规则见[画布记忆池](2026-12-18-frame-memory-pools.md)，每个帧独立存储。业务模块的当前分类、双击进入哪张图与真实执行子图判据见[模块与执行子图](../../../../docs/backend/modules.md)，单份当前定义和移除固定版本的原因见[统一画布和运行时隔离](../architecture/2026-12-19-unified-workbench.md)。
 
 ## Problem

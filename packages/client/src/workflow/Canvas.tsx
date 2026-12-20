@@ -22,7 +22,7 @@ import {
 import type { Graph, Edge, Workflow, PublicFrame, NodeType, MemoryPoolView } from '@weave/contracts';
 import type { NodeCatalog } from '../api/index';
 import PanelResize from '../layout/PanelResize';
-import { hasTextPorts, memoryConfig, type MemoryConfig } from '@weave/workflow/graph';
+import { memoryConfig, type MemoryConfig } from '@weave/workflow/graph';
 import { binaryNode, textBranch, from, to, checkEdge, ports, place, nodeKind, nodeTitle, titleFor, memoryConnection, memoryAccessLabel, memoryHandle, memoryHandleFor } from './graph';
 import { resolveCallTarget, resolveProjectModuleTarget } from './moduleLogic';
 import MemoryDialog from './MemoryDialog';
@@ -177,7 +177,7 @@ type Props = {
   onReconnect?: (index: number, connection: Connection) => void;
   onAdd?: (i: number, pos: { x: number; y: number }) => void;
   onError?: (message: string) => void;
-  onNodeAction?: (action: 'edit' | 'duplicate' | 'remove' | 'toggleDisabled', id: string) => void;
+  onNodeAction?: (action: 'edit' | 'duplicate' | 'remove' | 'summary', id: string) => void;
   onEdgeAction?: (action: 'edit' | 'reconnect' | 'insert' | 'remove', index: number) => void;
   memoryPools?: readonly MemoryPoolView[];
   onMemoryChange?: (id: string, value: MemoryConfig) => void;
@@ -408,7 +408,7 @@ function View(props: Props) {
             edit: () => n.type === 'memory' ? openMemory(n.id) : props.onNodeAction!('edit', n.id),
             duplicate: () => props.onNodeAction!('duplicate', n.id),
             remove: () => props.onNodeAction!('remove', n.id),
-            toggleDisabled: hasTextPorts(g) ? undefined : () => props.onNodeAction!('toggleDisabled', n.id),
+            summary: n.config.mode==='supervisor' ? () => props.onNodeAction!('summary', n.id) : undefined,
           }
         : undefined,
     };

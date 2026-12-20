@@ -12,7 +12,6 @@ import {
   validate,
   type Graph,
   type Slot,
-  type Frame,
   type Values,
 } from '@weave/workflow';
 import { choose, type Answer } from '@weave/tool';
@@ -26,7 +25,6 @@ import {
   item,
   types,
   toolLibrary,
-  checkWorkflowRecursion,
   modulePortsOf,
   builtins,
   type Extensions,
@@ -175,23 +173,6 @@ function reasonCodeOf(reason: string | undefined): string | undefined {
 }
 type Session = { job: Job; rt: Runtime; engine: ReturnType<typeof createWorkflow> };
 const format = 'weave/2;engine/2;agent/1;tool/1;presenters/lines-v1,search-v1,shell-v1';
-function findInvocation(root: Frame, id: string): Slot | undefined {
-  const visit = (frame: Frame): Slot | undefined => {
-    for (const slot of [...slots(frame), ...frame.history]) {
-      if (slot.id === id) return slot;
-      if (slot.child) {
-        const found = visit(slot.child);
-        if (found) return found;
-      }
-      for (const past of slot.past ?? []) {
-        const found = visit(past);
-        if (found) return found;
-      }
-    }
-    return undefined;
-  };
-  return visit(root);
-}
 
 function projectDirectoryInvalid(): Error & { code: string; status: number } {
   return Object.assign(new Error('PROJECT_DIRECTORY_INVALID 工程目录不可用'), {
@@ -344,7 +325,8 @@ export class Service {
     return toolLibrary();
   }
   nodeCatalog() {
-    return { kinds, operators, nodes: types(this.ext), tools: builtins };
+    const nodes=types(this.ext);
+    return { kinds:[...new Set(nodes.map(node=>node.type))], operators, nodes, tools: builtins };
   }
   /**
    * 解析已授权工程的实际目录。工程清单优先；旧版无清单工作区按工作区记录路径核对。
@@ -585,7 +567,6 @@ export class Service {
     const registry = handlers(job.catalog, this.ext, rt);
     const engine = createWorkflow({
       handlers: registry,
-      records: this.ext.records,
       concurrency: this.options.nodes,
       feedbackLimit: this.options.feedbackLimit,
       stopping: () => this.stopping,
@@ -600,7 +581,7 @@ export class Service {
     rt.setGraphEditor((frame, operations, info) =>
       engine.editGraph(job.run, frame.id, operations, info),
     );
-    rt.setGraphValidator((graph) => validate(graph, registry, this.ext.records));
+    rt.setGraphValidator((graph) => validate(graph, registry));
     rt.setWake((id) => engine.wake(job.run, id));
     return { rt, job, engine };
   }
@@ -1061,7 +1042,7 @@ export class Service {
       required: boolean;
     }[] = [];
     const warnings: string[] = [];
-    const bound = compileWorkflow(catalog,workflow.graph)?.graph ?? workflow.graph;
+    const bound = compileWorkflow(catalog,workflow.graph).graph;
     for (const node of agentLocations(bound)) {
       if (node.type !== 'agent') continue;
       const def = node.config?.template
@@ -1097,7 +1078,7 @@ export class Service {
       required: boolean;
     }[] = [];
     const warnings: string[] = [];
-    const bound = compileWorkflow(catalog,graph,mode)?.graph ?? graph;
+    const bound = compileWorkflow(catalog,graph,mode,workflowId).graph;
     for (const node of agentLocations(bound)) {
       const def = node.config?.template
         ? definition(catalog, node.config)
@@ -1323,12 +1304,12 @@ export class Service {
           throw new Conflict('RUN_BINDING_CHANGED');
         const source = item(current.catalog, 'workflows', workflowId).value.graph;
         const compiled = compileWorkflow(current.catalog, source);
-        const { job, graph } = prepareStartJob(input, current.catalog, compiled?.graph ?? source, format);
+        const { job, graph } = prepareStartJob(input, current.catalog, compiled.graph, format);
         job.repository = repository;
         this.validateSkillSelections(job, graph);
         const session = this.build(job);
         session.rt.current();
-        job.run = session.engine.create(graph, compiled?.input ?? {});
+        job.run = session.engine.create(graph, compiled.input);
         this.persist(job, 'run.created');
         this.db.afterCommit(() => {
           if (lease) {
@@ -1367,7 +1348,7 @@ export class Service {
   }
   validate(graph: Graph, catalog?: Catalog, mode: 'run' | 'draft' = 'run') {
     const target = catalog ?? this.library.catalog();
-    checkGraphMode(target, compileWorkflow(target, graph, mode)?.graph ?? graph, this.ext, undefined, mode);
+    checkGraphMode(target, compileWorkflow(target, graph, mode).graph, this.ext, undefined, mode);
     return { valid: true };
   }
   validateProject(
@@ -1377,13 +1358,8 @@ export class Service {
     workflowId?: string,
   ) {
     const catalog = this.projects.catalog(projectId);
-    graph = compileWorkflow(catalog, graph, mode)?.graph ?? graph;
+    graph = compileWorkflow(catalog, graph, mode, workflowId).graph;
     checkGraphMode(catalog, graph, this.ext, undefined, mode);
-    if (mode === 'run' && typeof workflowId === 'string' && workflowId.trim()) {
-      const id = workflowId.trim();
-      const root = (catalog.projectWorkflows ?? []).find((row) => row.id === id);
-      checkWorkflowRecursion(catalog, { id, name: root?.value?.name ?? id, graph });
-    }
     return { valid: true };
   }
   async testProvider(id: string, input: ProviderTest = {}): Promise<ProviderTestResult> {
@@ -1886,41 +1862,6 @@ export class Service {
       change: (runId, fn) => this.change(runId, fn),
       persist: (job, event) => this.persist(job, event),
     });
-  }
-  saveRunModule(
-    projectId: string,
-    runId: string,
-    input: { name?: unknown; description?: unknown; nodeInvocationId?: unknown },
-  ) {
-    if (!input || typeof input !== 'object' || Array.isArray(input)) throw Error('INVALID_REQUEST');
-    const name = typeof input.name === 'string' ? input.name.trim() : '';
-    if (!name) throw Error('INVALID_RESOURCE');
-    if (input.description !== undefined && typeof input.description !== 'string')
-      throw Error('INVALID_RESOURCE');
-    if (input.nodeInvocationId !== undefined && typeof input.nodeInvocationId !== 'string')
-      throw Error('INVALID_REQUEST');
-    const found = this.findProjectRun(projectId, runId);
-    if (!found) throw Error('RUN_NOT_FOUND');
-    const job = found.job;
-    if (!found.live || terminal(job.run.status)) throw Error('RUN_TERMINAL');
-    const invocationId =
-      typeof input.nodeInvocationId === 'string' ? input.nodeInvocationId.trim() : '';
-    let graph: Graph;
-    if (invocationId) {
-      const slot = findInvocation(job.run.root, invocationId);
-      if (!slot) throw Error('NODE_INVOCATION_NOT_FOUND');
-      if (!slot.child) throw Error('NO_CHILD_FRAME');
-      graph = slot.child.graph;
-    } else graph = job.run.root.graph;
-    return this.filter.clean(
-      this.projects.createModule(projectId, {
-        value: {
-          name,
-          ...(typeof input.description === 'string' ? { description: input.description } : {}),
-          graph,
-        },
-      }),
-    );
   }
   remove(id: string, expected: number) {
     const job = this.load(id);

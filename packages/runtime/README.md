@@ -40,7 +40,7 @@ const describe = handlers(catalog, {});
 console.log(types({}).length, toolLibrary().tools.length, typeof describe);
 ```
 
-包入口 [index.ts](src/index.ts) 提供处理器注册与静态校验（`handlers`、`checkGraphMode`、`types`、`Extensions`）、调用与递归解析（`moduleGraphOf`、`modulePortsOf`、`checkWorkflowRecursion`）、工具目录与提示词预览（`toolLibrary`、`promptPreview`）、Agent 任务拼装（`agentTask`）以及纯目录查询（`builtins`、`item`、`resolveModel`）。
+包入口 [index.ts](src/index.ts) 提供处理器注册与静态校验（`handlers`、`checkGraphMode`、`types`、`Extensions`）、调用与递归解析（`moduleGraphOf`、`modulePortsOf`、`compileWorkflow`）、工具目录与提示词预览（`toolLibrary`、`promptPreview`）、Agent 任务拼装（`agentTask`）以及纯目录查询（`builtins`、`item`、`resolveModel`）。
 
 ## 宿主接口
 

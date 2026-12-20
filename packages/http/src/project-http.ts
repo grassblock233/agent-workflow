@@ -311,11 +311,6 @@ export function projectRoutes(api: Router, service: Service) {
       next(error);
     }
   });
-  api.post('/projects/:id/runs/:runId/save-module', (req, res) => {
-    const body = req.body ?? {};
-    if (!body || typeof body !== 'object' || Array.isArray(body)) throw Error('INVALID_REQUEST');
-    send(res, service.saveRunModule(String(req.params.id), String(req.params.runId), body));
-  });
   api.get('/projects/:id/runs/:runId', (req: Request, res: Response) => {
     const projectId = String(req.params.id);
     const runId = String(req.params.runId);

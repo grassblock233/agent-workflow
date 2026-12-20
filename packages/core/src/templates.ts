@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import type { Database } from '@weave/dao';
 import { modules } from '@weave/workflow-modules';
 import type { Extensions } from '@weave/runtime';
-export const business: Extensions = { modules, strictForms: true };
+export const business: Extensions = { modules };
 export function install(db: Database, root: string) {
   db.transaction(() => {
     for (const kind of ['agents', 'workflows']) {

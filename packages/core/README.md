@@ -67,9 +67,7 @@ try {
 
 ### Agent 定义与节点端口
 
-`AgentDefinition` 可声明 `inputs`（外部输入）、`outputs`（命名输出）、`agentManage`（成员管理）和 `graphEdit`（子图编辑）。Agent 节点端口由当前角色定义推导：有自定义输入时不再提供默认 `task` 输入，否则使用 `{task: 'String'}`。有自定义输出时输出为 `text` 加各命名输出，否则保留 `{text, data}`。默认 `task` 和自定义必填输入在缺少值时由 `agentTask` 报 `MISSING_REQUIRED_INPUT`；多个输入以 `task` 为主任务，其余输入以 JSON 附在任务末尾。
-
-Agent 通过结束工具 `finish_task({outputs})` 提交命名输出；`outputs` 的键必须已声明，未提交的必填输出由节点输出校验报 `MISSING_REQUIRED_OUTPUT`。
+普通 Agent 以实例中的输入端口接收文本，输出完整正文。角色与授权绑定见[运行输入](../../docs/backend/agent-prompt-sources.md#3-运行输入)。
 
 ### 画布记忆池
 
@@ -81,21 +79,9 @@ Agent 按连线授权获得 `memory_read` 或 `memory_write`。当相应操作�
 
 ### 工程模块与工作流调用
 
-工程模块资源 `ProjectModule` 由 `{name, description?, graph, layout?}` 组成；新模块必须包含一个入口和至少一个出口，公开端口由 `endpoints(graph)` 推导（入口输出为输入、出口输入为输出）。`Projects` 提供模块 CRUD，`Catalog.projectModules` 携带当前模块；`LibraryModule` 提供内部并发 `version`、`inputs/outputs` 与 `editable`（工程模块可编辑，内置特殊模块只读），不保存历史版本。`DELETE` 模块不会自动修改引用工作流。
+工程组合实例随图内联保存，调用节点按同工程工作流 ID 展开。校验与启动共用 [compileWorkflow](../runtime/src/handlers.ts)，递归错误包含节点路径。运行图只供执行和查看，另存入口只接受[编辑态组合](../../docs/guides/canvas.md#12-封装选区)。
 
-`module` 节点优先解析工程模块（先于内置特殊模块）：`config` 为 `{name, projectModule?, constants?}`，节点按当前模块定义解析，不再保存或接受 `implementation` 版本；端点为模块图 endpoints，执行返回展开子帧并在子帧完成后自动发布结果（`Description.auto`），子流程等待/取消沿用引擎子帧机制。内置模块仍按原处理器和手动 child 管理。旧无 graph 模块可列出/编辑但不能作为节点调用；与内置同名且无有效图时回退内置。
-
-`call` 节点 `config = {workflowId, constants?}`，目标解析自同工程 `projectWorkflows`，使用当前保存的内容；端口与执行同工程模块一样来自目标图 endpoints 并自动展开。`Service.start`（含 `startProject`）和带 `workflowId` 的严格 `validateProject` 在启动前调用 `checkWorkflowRecursion`，遍历根图、子图、call 目标与工程模块图，按 `(kind,id)` 判环并报 `WORKFLOW_RECURSION <名称 (id)> -> ...`；draft 保存和 draft 校验跳过递归检测。工作流调用的目标删除已连接的端口时由图校验报错。
-
-### 成员管理、动态执行与图编辑
-
-`agentManage` 与 `graphEdit` 是两项独立能力，运行时只在 Agent 正式运行于对应作用域时绑定工具。成员管理工具由 `@weave/tool-agent-manage` 的 `agentTeam` 提供：`list_agents`、`create_agent`、`assign_agent`、`collect_agent`、`stop_agent`、`remove_agent`；图编辑工具为 `read_graph` 与 `edit_graph`。管理状态保存在 `Job.teams`，随运行检查点持久化；作用域键为帧 ID（根帧或普通子帧）、`module:<节点槽 ID>`（模块编排）或 `<父作用域>#<成员 ID>`（成员的嵌套作用域）。成员 ID 是本次运行内全局递增的 `M<n>`，嵌套作用域的 owner 是成员实例。
-
-帧策略 `FramePolicy` 可携带 `members`、`depth`、`templates` 与 `models`，由 `expand` 结果给出并在缺省时继承父帧。成员上限按作用域内非 `released` 成员计数；模板必须属于帧策略或模块 `participants` 白名单；成员模型默认只能是管理者当前模型，`models` 非空时改为该白名单；成员工具受当前工程 grants 约束，写入与 Shell 工具还必须也是管理者自身已具备的工具；临时角色固定为只读工具。模板带 `agentManage` 或 `graphEdit` 时要求嵌套深度至少 1，`graphEdit` 还要求管理者自身具备该能力；默认深度为 0。拒绝原因使用独立错误码：`MEMBER_LIMIT`、`TEMPLATE_FORBIDDEN`、`MODEL_FORBIDDEN`、`TOOL_FORBIDDEN`（`details.reason` 区分 `BEYOND_MANAGER` 与 `PROJECT_GRANT`）、`NESTED_MANAGE_DISABLED`、`CAPABILITY_ESCALATION`、`MEMBER_BUSY`、`RELEASED`、`NO_ASSIGNMENT`、`MEMBER_FORBIDDEN`（`details.reason` 为 `SELF` 或 `CROSS_SCOPE`）与 `MEMBER_NOT_FOUND`。
-
-`assign_agent` 返回 `childInvocation` 等待，同一响应内并行的分派由 `Runtime.agent` 循环并发执行成员调用，按 assignment 结算并把正文与命名输出回填给管理者；成员等待用户回答时等待 ID 沿节点 `waits` 向上传递。暂停恢复沿用成员实例、调用与等待位置，已完成 assignment 不重复调用模型。`stop_agent` 与 `remove_agent` 先标记忙碌 assignment 为 `stopped`、中止成员运行并取消其 invocation，使其挂起的交互失效并唤醒等待该成员的管理者节点；移除再按成员实例创建时的作用域释放实例。成员与 assignment 历史保留在 `Job.teams`。`Runtime.team(scope)`、`Runtime.teams()` 与 `Runtime.validateGraph(graph)` 供业务模块读取成员视图和校验交付图。
-
-图引擎提供 `editGraph(run, frameId, operations, info)`：一次提交 `addNodes`、`updateNodes`、`removeNodes`、`addEdges`、`removeEdges`，只允许修改未执行节点与指向未执行节点的边；操作应用到候选图后执行整图 run 校验，失败时原图与槽位不变，成功后替换帧图、为新增节点建立槽位并记录 `GraphEditRecord` 到 `frame.edits`。`PublicFrame.edits` 与交付暴露变更；端点节点、`module`/`call`/`subgraph` 节点的增改以及超出编辑者自身能力的写入、Shell、管理授权由运行时能力检查拒绝（`ENDPOINT_NODE_FORBIDDEN`、`NODE_EDIT_FORBIDDEN`、`CAPABILITY_ESCALATION`）。`Service.saveRunModule(projectId, runId, {name, description?, nodeInvocationId?})` 只接受尚未结束的本机运行：读取传入节点槽的子帧当前图（省略时根图），经工程模块创建校验后新增模块资源，不修改原工作流或模板；终态运行与工程镜像返回 `RUN_TERMINAL`，历史只读入口不提供该操作。
+### 团队管理
 
 [团队编排](../workflow-modules/docs/agent-execution.md)在审批后分派任务。原编排器在同一帧保留上下文，负责接收反馈和最终总结。
 

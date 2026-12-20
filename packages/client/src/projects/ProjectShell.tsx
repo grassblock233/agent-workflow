@@ -391,7 +391,7 @@ export default function ProjectShell({
     try {
       const [catalog, types, library] = await Promise.all([api.catalog(), api.nodes(),libraryApi.modules(projectId,signal)]);
       for(const entry of library) {
-        if(entry.scope!=='builtin'||!entry.kind)continue;
+        if(entry.scope!=='builtin'||entry.kind!=='composite')continue;
         const defaults=entry.definition?.graph?{kind:'composite',sourceId:entry.id,graph:entry.definition.graph}:
           {kind:'atomic',name:entry.id,host:entry.id==='review-panel'?'requirements-reviewer':'facilitator',minSpeakers:entry.id==='review-panel'?2:1};
         types.nodes.push({type:'module',name:entry.id,title:entry.name,version:1,inputs:entry.inputs??{},outputs:entry.outputs??{},defaults});

@@ -183,10 +183,10 @@ export function withProjectModuleTypes(
 export function blankModuleGraph(): Graph {
   return {
     nodes: [
-      { id: 'start', type: 'start', config: { outputs: { task: 'String' } } },
-      { id: 'end', type: 'end', config: { inputs: { task: 'String' } } },
+      { id: 'start', type: 'start', config: { outputs: [{ id: 'task', label: '正文' }] } },
+      { id: 'end', type: 'end', config: { inputs: [{ id: 'task', label: '正文' }] } },
     ],
-    edges: [{ kind: 'data', from: ['start', 'task'], to: ['end', 'task'] }],
+    edges: [{ id: 'body', kind: 'data', from: ['start', 'task'], to: ['end', 'task'] }],
   };
 }
 

@@ -39,7 +39,7 @@ export type Card = {
     edit?: () => void;
     duplicate?: () => void;
     remove?: () => void;
-    toggleDisabled?: () => void;
+    summary?: () => void;
   };
 };
 
@@ -231,16 +231,16 @@ export function PortCard({ data }: NodeProps) {
           >
             复制
           </button>
-          {kind !== 'memory' && actions.toggleDisabled && (
+          {kind !== 'memory' && actions.summary && (
             <button
               type="button"
-              title={disabled ? '启用节点' : '禁用后跳过执行'}
+              title="添加总结调用"
               onClick={(event) => {
                 event.stopPropagation();
-                actions.toggleDisabled?.();
+                actions.summary?.();
               }}
             >
-              {disabled ? '启用' : '禁用'}
+              添加总结调用
             </button>
           )}
           <button

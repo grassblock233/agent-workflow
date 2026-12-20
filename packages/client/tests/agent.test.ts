@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import type { AgentDefinition, Node, Resource } from '@weave/contracts';
+import type { AgentDefinition, Node } from '@weave/contracts';
 import type { NodeCatalog } from '../src/api/index';
 import {
   AGENT_TOOL_GROUPS,
@@ -19,137 +19,22 @@ import {
 } from '../src/library/agentLogic';
 import { nodeTitle, ports } from '../src/workflow/graph';
 
-const fallback = { inputs: { task: 'String' }, outputs: { text: 'String', data: 'JSON' } };
-
-function catalog(agents: Resource<AgentDefinition>[] = []): NodeCatalog {
-  return {
-    nodes: [
-      {
-        type: 'agent',
-        name: 'agent',
-        title: 'Agent',
-        version: 1,
-        inputs: { task: 'String' },
-        outputs: { text: 'String', data: 'JSON' },
-      },
-    ],
+test('普通 Agent 的端口属于实例，替换或移除角色不改变接线', () => {
+  const n: Node = {
+    id: 'a',
+    type: 'agent',
+    config: { mode: 'normal', template: 'reviewer', inputs: [{ id: 'body', label: '材料' }] },
+  };
+  const types: NodeCatalog = {
+    nodes: [],
     operators: [],
     tools: [],
-    agents,
+    agents: [{ id: 'reviewer', version: 1, value: { name: '审查员', systemPrompt: '审查' } }],
   };
-}
-
-function agentNode(config: Record<string, unknown>): Node {
-  return { id: 'agent-1', type: 'agent', config };
-}
-
-test('Agent 节点按定义推导端口：默认回退与自定义输入输出', () => {
-  // Missing template or inline definition without ports keeps the legacy defaults.
-  assert.deepEqual(ports(agentNode({ template: 'missing' }), catalog()), fallback);
-  assert.deepEqual(
-    ports(agentNode({ definition: { name: '临时角色', systemPrompt: '完成' } }), catalog()),
-    fallback,
-  );
-  assert.deepEqual(
-    ports(
-      agentNode({
-        definition: { name: '临时角色', systemPrompt: '完成', inputs: [], outputs: [] },
-      }),
-      catalog(),
-    ),
-    fallback,
-  );
-  // The execution (task-agent) branch keeps its dedicated ports.
-  assert.deepEqual(ports(agentNode({ execution: true, template: 'reviewer' }), catalog()), {
-    inputs: { work: 'JSON' },
-    outputs: { submission: 'JSON' },
-  });
-
-  const definition: AgentDefinition = {
-    name: '只读审查者',
-    systemPrompt: '审查',
-    inputs: [
-      { name: 'task', type: 'String' },
-      { name: 'diff', type: 'String', required: false },
-      { name: 'budget', type: 'Number', defaultValue: 3 },
-      { name: 'source', type: 'File' },
-    ],
-    outputs: [
-      { name: 'verdict', type: 'JSON' },
-      { name: 'note', type: 'String', required: false },
-      { name: 'files', type: 'JSON', kind: 'files' },
-    ],
-  };
-  const shape = ports(
-    agentNode({ template: 'reviewer' }),
-    catalog([{ id: 'reviewer', version: 2, value: definition }]),
-  );
-  assert.deepEqual(shape, {
-    inputs: {
-      task: 'String',
-      diff: 'String?',
-      budget: 'Number?',
-      source: 'File',
-    },
-    outputs: {
-      text: 'String',
-      verdict: 'JSON',
-      note: 'String?',
-      files: 'JSON',
-    },
-  });
-  assert.equal(nodeTitle(agentNode({ template: 'reviewer' }), catalog()), 'Agent');
-  assert.equal(
-    nodeTitle(
-      agentNode({ template: 'reviewer' }),
-      catalog([{ id: 'reviewer', version: 2, value: definition }]),
-    ),
-    '只读审查者',
-  );
-});
-
-test('模板解析使用当前定义：忽略固定版本字段，模板缺失回退默认端口', () => {
-  const v1: AgentDefinition = {
-    name: '审查者',
-    systemPrompt: 'v1',
-    inputs: [{ name: 'old', type: 'String' }],
-    outputs: [{ name: 'result', type: 'String' }],
-  };
-  const v2: AgentDefinition = {
-    name: '审查者',
-    systemPrompt: 'v2',
-    inputs: [{ name: 'latest', type: 'String' }],
-    outputs: [{ name: 'verdict', type: 'JSON' }],
-  };
-  const agents: Resource<AgentDefinition>[] = [
-    { id: 'reviewer', version: 1, value: v1 },
-    { id: 'reviewer', version: 2, value: v2 },
-  ];
-  assert.deepEqual(ports(agentNode({ template: 'reviewer' }), catalog(agents)).inputs, {
-    latest: 'String',
-  });
-  // Old pinned-version fields are ignored; the current definition is always used.
-  assert.deepEqual(ports(agentNode({ template: 'reviewer', version: 1 }), catalog(agents)), {
-    inputs: { latest: 'String' },
-    outputs: { text: 'String', verdict: 'JSON' },
-  });
-  assert.deepEqual(ports(agentNode({ template: 'reviewer', version: 9 }), catalog(agents)), {
-    inputs: { latest: 'String' },
-    outputs: { text: 'String', verdict: 'JSON' },
-  });
-  // A missing template still falls back to the default ports.
-  assert.deepEqual(ports(agentNode({ template: 'missing' }), catalog(agents)), fallback);
-  // Inline definitions take precedence over a template reference.
-  assert.deepEqual(
-    ports(
-      agentNode({
-        template: 'reviewer',
-        definition: { name: '内联', systemPrompt: 'x', inputs: [{ name: 'inline', type: 'String' }] },
-      }),
-      catalog(agents),
-    ),
-    { inputs: { inline: 'String' }, outputs: { text: 'String', data: 'JSON' } },
-  );
+  const shape = { inputs: { body: 'String' }, outputs: { text: 'String' } };
+  assert.equal(nodeTitle(n, types), '审查员');
+  assert.deepEqual(ports(n, types), shape);
+  assert.deepEqual(ports(n, { ...types, agents: [] }), shape);
 });
 
 test('工具组与 tools 映射，保留未归组工具并单独处理 agentManage', () => {
@@ -349,5 +234,4 @@ test('表单校验：必填、重名、保留输出名、资源冲突、类型�
   assert.match(errors, /输出名称 text/);
   assert.match(errors, /输出名称 data/);
   assert.match(errors, /输出种类无效/);
-
 });

@@ -7,7 +7,6 @@ import type {
   Graph,
   Resource,
   NodeType,
-  Values,
 } from '@weave/contracts';
 import type { NodeCatalog } from '../api/index';
 import NewWorkflowDialog from '../projects/NewWorkflowDialog';
@@ -19,7 +18,6 @@ import {
   binaryNode,
   validateTextLinks,
   checkEdge,
-  checkReplacement,
   reconnectEdge,
   layerLayout,
   copyNodes,
@@ -34,13 +32,11 @@ import {
   nextMemoryName,
   type Selection,
 } from './graph';
-import { hasTextPorts, validateMemoryEdge } from '@weave/workflow/graph';
+import { validateMemoryEdge } from '@weave/workflow/graph';
 import { wrapSelection, removePort } from './composite';
 import { useEditorHistory } from './useEditorHistory';
-import { LinkForm } from './LinkForm';
 import { Properties } from './Properties';
 import { TextEdgeEditor } from './TextEdgeEditor';
-import EdgeEditor from './EdgeEditor';
 import Icon from '../primitives/Icon';
 import type { NodeOverlay } from './nodeStatus';
 
@@ -104,49 +100,6 @@ function projectWorkflow(value: Workflow): Workflow {
     graph: value.graph,
     ...(value.layout != null ? { layout: value.layout } : {}),
   };
-}
-function newNode(t: NodeType, c: Catalog): Node {
-  const type = t.type;
-  const builtinBase = [
-    'input',
-    'file',
-    'directory',
-    'text',
-    'template',
-    'result',
-    'concat',
-    'extract',
-    'branch',
-    'merge',
-    'wait',
-    'loop',
-    'question',
-    'confirm',
-    'note',
-    'memory',
-  ].includes(type);
-  const config: Values = builtinBase && t.defaults
-    ? structuredClone(t.defaults)
-    : String(type) === 'call'
-      ? { workflowId: '' }
-      : type === 'agent'
-      ? {
-          definition: { name: '分析员', systemPrompt: '根据输入给出分析结论。' },
-          model: c.models[0]?.id,
-          tools: [],
-        }
-      : type === 'tool'
-        ? { name: t.name, inputs: {}, arguments: {} }
-        : type === 'module'
-          ? { name: t.name, ...t.defaults }
-          : type === 'subgraph'
-            ? { graph: blank() }
-            : type === 'condition'
-              ? { inputs: { value: 'Boolean' }, predicate: { op: 'eq', input: 'value', value: true } }
-              : type === 'start'
-                ? { outputs: { task: 'String' } }
-                : { inputs: { text: 'String' } };
-  return { id: type + '-' + crypto.randomUUID().slice(0, 6), type, label: titleFor(t), config };
 }
 export default function Editor({
   initial,
@@ -368,9 +321,7 @@ export default function Editor({
     insertion.current = undefined;
   }
   function set(next: Workflow) {
-    if (hasTextPorts(next.graph)) {
-      for (const edge of nested(next).edges) edge.id ??= crypto.randomUUID();
-    }
+    for (const edge of nested(next).edges) edge.id ??= crypto.randomUUID();
     commit(next);
     reset();
   }
@@ -499,12 +450,19 @@ export default function Editor({
     set(next);
     if (selected === id) choose();
   }
-  function toggleDisabled(id: string) {
-    update((v) => {
-      const target = v.nodes.find((n) => n.id === id);
-      if (target)
-        target.config = { ...target.config, disabled: target.config.disabled !== true };
-    });
+  function addSummary(id: string) {
+    const existing = g.nodes.find(n=>n.config.mode==='summary' && n.config.ownerNodeId===id);
+    if(existing) return choose(existing.id);
+    const type=types.nodes.find(n=>n.type==='agent' && n.defaults?.mode==='summary');
+    if(!type)return;
+    const summary=instantiate(type);
+    summary.config.ownerNodeId=id;
+    const next=draftForAddition(draft,path,types);
+    const graph=nested(next);
+    next.layout[layoutKey(summary.id)] = nextNodePosition(graph,layerLayout(next.layout,path),types);
+    graph.nodes.push(summary);
+    set(next);
+    choose(summary.id);
   }
   function insertNodeOnEdge(index: number) {
     const current = g.edges[index];
@@ -525,7 +483,7 @@ export default function Editor({
       id: nodeId,
       type: 'wait',
       label: '中转',
-      config: hasTextPorts(g) ? {inputs:[{id:'value',label:'正文',required:!!type}]} : type ? { inputs: { value: type } } : {},
+      config: {inputs:[{id:'value',label:'正文',required:!!type}]},
     });
     const sourcePos = next.layout[layoutKey(a)];
     const targetPos = next.layout[layoutKey(b)];
@@ -533,17 +491,11 @@ export default function Editor({
       x: (sourcePos.x + targetPos.x) / 2,
       y: (sourcePos.y + targetPos.y) / 2 + 40,
     };
-    const condition =
-      targetEdge.when !== undefined
-        ? { when: targetEdge.when }
-        : 'case' in targetEdge && targetEdge.case !== undefined
-          ? { case: targetEdge.case }
-          : {};
     if (targetEdge.kind === 'data') {
       graph.edges.splice(
         index,
         1,
-        { kind: 'data', from: targetEdge.from, to: [nodeId, 'value'], ...condition },
+        { ...targetEdge, to: [nodeId, 'value'] },
         { kind: 'data', from: [nodeId, 'value'], to: targetEdge.to },
       );
     } else {
@@ -554,17 +506,11 @@ export default function Editor({
         { kind: 'control', from: nodeId, to: targetEdge.to },
       );
     }
-    if (hasTextPorts(g)) {
-      for (const e of graph.edges) e.id ??= crypto.randomUUID();
-      try { validateTextLinks(graph, types); } catch (error) { problem((error as Error).message); return; }
-    }
+    for (const e of graph.edges) e.id ??= crypto.randomUUID();
+    try { validateTextLinks(graph, types); } catch (error) { problem((error as Error).message); return; }
     set(next);
     setEdge(undefined);
     choose(nodeId);
-  }
-  function replaceEdge(index: number, value: Edge) {
-    checkReplacement(g, index, value, types);
-    applyEdge(index, value);
   }
   function applyEdge(index: number, value: Edge) {
     if (JSON.stringify(g.edges[index]) === JSON.stringify(value)) return;
@@ -596,13 +542,13 @@ export default function Editor({
     setEdgeEdit({ index, mode: action });
   }
   function nodeAction(
-    action: 'edit' | 'duplicate' | 'remove' | 'toggleDisabled',
+    action: 'edit' | 'duplicate' | 'remove' | 'summary',
     id: string,
   ) {
     if (action === 'edit') choose(id);
     else if (action === 'duplicate') duplicateNodeById(id);
     else if (action === 'remove') removeNodeById(id);
-    else toggleDisabled(id);
+    else addSummary(id);
   }
   useEffect(() => {
     function shortcut(event: KeyboardEvent) {
@@ -637,8 +583,12 @@ export default function Editor({
     return () => window.removeEventListener('keydown', shortcut);
   });
   function instantiate(type: NodeType) {
-    const n = newNode(type, catalog);
-    if (!hasTextPorts(g)) return n;
+    const n: Node = {
+      id: type.type + '-' + crypto.randomUUID().slice(0, 8),
+      type: type.type,
+      label: titleFor(type),
+      config: structuredClone(type.defaults ?? {}),
+    };
     if (n.type === 'start') n.config={outputs:[]};
     if (n.type === 'end') n.config={inputs:[]};
     if(n.type==='agent'&&type.defaults?.mode){
@@ -666,7 +616,7 @@ export default function Editor({
     }
     if (n.type === 'module') {
       const resource = types.projectModules?.find(row => row.id === type.name);
-      if (resource?.value.graph && hasTextPorts(resource.value.graph)) {
+      if (resource?.value.graph) {
         n.config = { kind: 'composite', sourceId: resource.id, graph: structuredClone(resource.value.graph) };
       }
     }
@@ -717,7 +667,7 @@ export default function Editor({
   }
   function link(e: Edge) {
     try {
-      if (hasTextPorts(g)) {
+      {
         const src=g.nodes.find(n=>n.id===from(e));
         if (src && binaryNode(src)) {
           if (e.kind==='control') return setPendingLink(e);
@@ -730,25 +680,6 @@ export default function Editor({
         checkEdge(g,e,types);
         update(v=>v.edges.push(e));
         return;
-      }
-      // 改接到已占用的数据输入时先移除旧边再整体校验；失败不修改当前图。
-      const occupied =
-        e.kind === 'data'
-          ? g.edges.findIndex(
-              (old) =>
-                old.kind === 'data' && old.to[0] === e.to[0] && old.to[1] === e.to[1],
-            )
-          : -1;
-      if (occupied >= 0) {
-        const candidate = { nodes: g.nodes, edges: g.edges.filter((_, i) => i !== occupied) };
-        checkEdge(candidate, e, types);
-        update((v) => {
-          v.edges.splice(occupied, 1);
-          v.edges.push(e);
-        });
-      } else {
-        checkEdge(g, e, types);
-        update((v) => v.edges.push(e));
       }
     } catch (err) {
       problem((err as Error).message);
@@ -981,7 +912,7 @@ export default function Editor({
         onEdgeAction={edgeAction}
         candidate={type=>{
           if(['start','call','memory','note'].includes(type.type))return;
-          if(hasTextPorts(g)&&(!['end','agent','condition','merge','wait','template','concat','tool','question','confirm'].includes(type.type)
+          if((!['end','agent','condition','merge','wait','template','concat','tool','question','confirm'].includes(type.type)
              && !(type.type==='module'&&type.defaults?.kind)))return;
           if(type.type==='end'&&g.nodes.some(n=>n.type==='end'))return;
           return instantiate(type);
@@ -1024,7 +955,7 @@ export default function Editor({
         ) : panel === 'link' ? (
           <div className="stack">
             <h3>连接端口</h3>
-            <LinkForm types={types} graph={g} add={link} />
+            <button type="button" onClick={()=>setPendingLink({kind:'data',from:['',''],to:['','']})}>添加连线</button>
           </div>
         ) : (
           node && (node.type !== 'memory' || selection.length > 1) && (
@@ -1061,7 +992,7 @@ export default function Editor({
                 >
                   复制节点
                 </button>
-                {hasTextPorts(g) && <button disabled={blocked()} onClick={wrapSelected}>封装为组合模块</button>}
+                <button disabled={blocked()} onClick={wrapSelected}>封装为组合模块</button>
                 <button className="danger" onClick={remove}>
                   删除节点
                 </button>
@@ -1085,23 +1016,11 @@ export default function Editor({
         </>
         )}
       </Canvas>
-      {hasTextPorts(g) && (pendingLink || edgeEdit) && <TextEdgeEditor graph={g} types={types}
+      {(pendingLink || edgeEdit) && <TextEdgeEditor graph={g} types={types}
         index={edgeEdit?.index ?? -1} edge={pendingLink ?? g.edges[edgeEdit!.index]}
         onClose={()=>{setPendingLink(undefined);setEdgeEdit(undefined)}}
         remove={edgeEdit ? ()=>removeEdgeAt(edgeEdit.index) : undefined}
         save={value=>edgeEdit ? applyEdge(edgeEdit.index,value) : update(v=>v.edges.push(value))} />}
-      {!hasTextPorts(g) && edgeEdit && g.edges[edgeEdit.index] && (
-        <EdgeEditor
-          key={edgeEdit.index + ':' + edgeEdit.mode}
-          graph={g}
-          types={types}
-          edge={g.edges[edgeEdit.index]}
-          mode={edgeEdit.mode}
-          onClose={() => setEdgeEdit(undefined)}
-          onDelete={() => removeEdgeAt(edgeEdit.index)}
-          onSave={(value) => replaceEdge(edgeEdit.index, value)}
-        />
-      )}
     </>
   );
 }

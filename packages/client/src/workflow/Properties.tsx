@@ -170,7 +170,7 @@ export function Properties({
         </fieldset>
       )}
       {(n.type==='condition'||c.mode==='judge') && Array.isArray(c.inputs) && <DecisionFields config={c} models={catalog.models} patch={patch}/> }
-      {c.mode==='summary'&&<label>原编排器<select value={String(c.ownerNodeId??'')} onChange={e=>patch({ownerNodeId:e.target.value})}>
+      {c.mode==='summary'&&<label>原编排器<select aria-label="原编排器" value={String(c.ownerNodeId??'')} onChange={e=>patch({ownerNodeId:e.target.value})}>
         <option value="">请选择编排器</option>
         {nodes.filter(node=>node.config.mode==='supervisor').map(node=><option key={node.id} value={node.id}>{node.label||node.id}</option>)}
         {!nodes.some(node=>node.id===c.ownerNodeId)&&!!c.ownerNodeId&&<option value={String(c.ownerNodeId)}>{String(c.ownerNodeId)}</option>}

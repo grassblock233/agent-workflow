@@ -1,4 +1,4 @@
-import { checkWorkflowRecursion, item } from '@weave/runtime';
+import { item } from '@weave/runtime';
 import type { Graph } from '@weave/workflow';
 import type { Job } from '@weave/runtime/host';
 import type { Catalog, ProjectRunStart } from '../public';
@@ -13,11 +13,6 @@ export function prepareStartJob(
 ): { job: Job; graph: Graph } {
   const workspace = item(catalog, 'workspaces', input.workspaceId);
   const workflow = item(catalog, 'workflows', input.workflowId);
-  checkWorkflowRecursion(catalog, {
-    id: input.workflowId,
-    name: workflow.value.name,
-    graph,
-  });
   const now = new Date().toISOString();
   const title = String(input.title || workflow.value.name)
     .trim()

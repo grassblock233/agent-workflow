@@ -126,7 +126,7 @@
 
 `GET /projects/:id/workflows/:workflowId` 始终读取当前内容；携带 `?version=` 时返回 `INVALID_VERSION`。PUT 使用 `expectedVersion` 校验并发修改，成功后覆盖工作流并递增内部修订号，冲突返回 409。
 
-`POST /projects/:id/runs/:runId/save-module` 只对本机未结束运行生效，把运行中的图另存为工程模块，请求体为 `{name, description?, nodeInvocationId?}`，返回新建的 `Resource<ProjectModule>`。带 `nodeInvocationId` 时定位该节点槽的子帧并保存其当前图（含运行时图编辑结果）；省略时保存根图。保存复用模块创建校验，只新增模块资源，不修改原工作流或模板；终态或工程镜像运行返回 `RUN_TERMINAL`，节点槽不存在返回 `NODE_INVOCATION_NOT_FOUND`，槽位没有子帧返回 `NO_CHILD_FRAME`。
+模块只从编辑态的静态定义创建。运行帧和历史快照均不能另存为模块。
 
 运行快照的 `boards` 按帧和编排节点提供计划版本、成员、分派、消息与工作树。计划交互通过待办回答，批准仅对预览版本有效。见[任务板](modules.md#12-编排任务板)。
 
@@ -136,7 +136,7 @@
 
 运行快照的 `memoryPools` 数组按 `frameId` 与 `nodeId` 标识池，包含配置、`count`、`chars` 和脱敏后的 `entries`。该信息适用于运行与历史画布，包含未写入的空池。写入回执键属于运行检查点。
 
-`POST /projects/:id/validate` 支持 body `{graph, mode?, workflowId?}`；带 `workflowId` 且 `mode` 为 `run`（缺省）时遍历工程工作流、工程模块与子图检测调用环，错误为 `WORKFLOW_RECURSION <名称 (id)> -> ...`；`#draft` 模式跳过。工作流保存仍为 draft，启动运行和浏览器“校验”可触发递归检查；`call` 节点按当前工作流解析，携带旧版本字段时返回 `INVALID_VERSION`。目标删去已连接的端口时由端口校验报错。校验还返回 `{valid, issues, warnings}` 列出各层 Agent 节点的技能与 MCP 绑定问题；校验只读已缓存目录，不启动服务或建立远端连接，未缓存或过期目录作为问题或警告。`POST /projects/:id/runs` 在创建运行前对必需能力做同样预检，必需能力缺失、禁用、未授权或目标不匹配时返回 400 且不创建运行；显式 `skillSelections` 参与检查。
+`POST /projects/:id/validate` 支持 body `{graph, mode?, workflowId?}`。指定 `workflowId` 时，本次提交的图覆盖目录中同一工作流参与引用解析。递归报告 `RECURSIVE_CALL`，缺少目标报告 `MISSING_GRAPH`，两者均包含调用路径。草稿允许缺线。校验还返回 `{valid, issues, warnings}` 列出各层 Agent 节点的技能与 MCP 绑定问题；校验只读已缓存目录，不启动服务或建立远端连接，未缓存或过期目录作为问题或警告。`POST /projects/:id/runs` 在创建运行前对必需能力做同样预检，必需能力缺失、禁用、未授权或目标不匹配时返回 400 且不创建运行；显式 `skillSelections` 参与检查。
 
 `POST /api/v1/providers/:id/test` 对指定模型发送一次最小请求。缺少凭据返回 HTTP 200 的 `{ok:false, code:'MISSING_CREDENTIAL', requestSent:false}`；失败码包括 `AUTH_FAILED`、`MODEL_OR_ADDRESS_NOT_FOUND`、`ADDRESS_UNREACHABLE`、`CAPABILITY_MISMATCH` 和 `PROVIDER_ERROR`。响应只包含固定中文说明，不含上游错误正文或凭据。
 

@@ -26,18 +26,18 @@ const defaults = {
 function agentGraph(template: string, label?: string): Graph {
   return {
     nodes: [
-      { id: 'in', type: 'start', config: { outputs: { task: 'String' } } },
+      { id: 'in', type: 'start', config: { outputs: [{id:'task',label:'任务',default:'验证'}] } },
       {
         id: 'agent',
         type: 'agent',
         ...(label ? { label } : {}),
-        config: { template },
+        config: { template, mode:'normal', followRole:true,inputs:[{id:'task',label:'任务'}] },
       },
-      { id: 'out', type: 'end', config: { inputs: { text: 'String' } } },
+      { id: 'out', type: 'end', config: { inputs: [{id:'text',label:'正文'}] } },
     ],
     edges: [
-      { kind: 'data', from: ['in', 'task'], to: ['agent', 'task'] },
-      { kind: 'data', from: ['agent', 'text'], to: ['out', 'text'] },
+      { id:'in-task',kind: 'data', from: ['in', 'task'], to: ['agent', 'task'] },
+      { id:'out-text',kind: 'data', from: ['agent', 'text'], to: ['out', 'text'] },
     ],
   };
 }

@@ -1,5 +1,5 @@
 import { executeTeam, executionStage, verifyDecision } from '@weave/workflow-modules';
-import { agentOutputs, agentPorts, binding } from '@weave/agent-node';
+import { binding } from '@weave/agent-node';
 import { askUser } from '@weave/tool-ask-user';
 import { createShellTools } from '@weave/tool-shell';
 import { createFileTools } from '@weave/tool-file';
@@ -8,9 +8,7 @@ import {
   discussionPorts,
   textTool,
   binaryShape,
-  textHandlers,
   prepareTextGraph,
-  hasTextPorts,
   type TextGraph,
   textParameters,
   type Handler,
@@ -21,19 +19,14 @@ import {
   type Graph,
   validate,
   kinds,
-  endpoints,
 } from '@weave/workflow';
 import type { Catalog, NodeType } from '@weave/contracts';
 import { definition, modelFor, type Runtime } from './runtime';
 import { builtins } from './catalog';
 import { baseHandler } from './base-nodes';
-import { agentTask } from './agent-helpers';
-import { resolveProjectModule, resolveProjectWorkflow } from './calls';
 
 export type Extensions = {
-  strictForms?: boolean;
   modules?: (runtime?: Runtime) => Record<string, Handler>;
-  records?: Record<string, (v: unknown) => boolean>;
 };
 const toolRegistry = new Registry([
   ...createFileTools({ cwd: '.' }, undefined, 'workflow'),
@@ -57,18 +50,16 @@ function standaloneBinding(node: Node) {
   return textTool(node, { tools }, node.id);
 }
 
-export function compileWorkflow(catalog: Catalog, graph: Graph, mode: 'draft' | 'run' = 'run') {
-  if (!hasTextPorts(graph)) return;
+export function compileWorkflow(catalog: Catalog, graph: Graph, mode: 'draft' | 'run' = 'run', workflowId?: string) {
   const workflows = new Map(
     (catalog.projectWorkflows ?? catalog.workflows).map((row) => [row.id, row.value.graph as TextGraph]),
   );
+  if (workflowId) workflows.set(workflowId, graph as TextGraph);
   return prepareTextGraph(graph as TextGraph, { tools, workflows }, mode);
 }
 export function handlers(c: Catalog, ext: Extensions = {}, rt?: Runtime) {
   const modules = ext.modules?.(rt) ?? {};
   const handler = (node: Node): Handler => {
-    if ((node.type === 'wait' || node.type === 'merge') && node.config.textJoin === true)
-      return textHandlers()(node);
     const base = baseHandler(node, rt);
     if (base) return base;
     if (node.type === 'agent' && node.config.mode === 'judge' && node.config.binary === true) {
@@ -128,80 +119,6 @@ export function handlers(c: Catalog, ext: Extensions = {}, rt?: Runtime) {
         },
       };
     }
-    if (node.type === 'agent')
-      return {
-        version: 1,
-        ports: (config) => agentPorts(definition(c, config)),
-        validate(config) {
-          if (config.version !== undefined) throw Error('INVALID_VERSION');
-          if (Boolean(config.template) === Boolean(config.definition)) throw Error('INVALID_AGENT_SOURCE');
-          const d = definition(c, config);
-          const model = modelFor(c, d);
-          binding(d, model, toolRegistry);
-          if (rt) {
-            rt.checkModelForValidation(model);
-            for (const name of d.tools ?? [])
-              if (rt.policy(name) === 'deny') throw Error('TOOL_REVOKED ' + name);
-          }
-        },
-        async execute(ctx) {
-          const d = definition(c, node.config);
-          const { task } = agentTask(d, ctx.input);
-          const { agent, outcome } = await rt!.agent(ctx, {
-            key: 'agent',
-            nodeMemory: true,
-            task,
-            definition: d,
-          });
-          if (
-            ['completed', 'failed', 'blocked'].includes(outcome.status) &&
-            !(await rt!.release(agent, ctx.slot.id))
-          )
-            return { status: 'failed', reason: 'CLEANUP_UNCONFIRMED' };
-          if (outcome.status === 'completed')
-            return {
-              status: 'completed',
-              output: agentOutputs(d, outcome.output.text as string | undefined, outcome.output.data),
-            };
-          return outcome;
-        },
-      };
-    if (node.type === 'call') {
-      const target = resolveProjectWorkflow(c, node.config?.workflowId);
-      const graph = target.value?.graph as Graph;
-      if (!graph || typeof graph !== 'object' || !Array.isArray(graph.nodes) || !Array.isArray(graph.edges))
-        throw Error('INVALID_WORKFLOW_GRAPH ' + target.id);
-      let ports: { inputs: Ports; outputs: Ports };
-      try {
-        ports = endpoints(graph);
-      } catch {
-        throw Error('INVALID_WORKFLOW_GRAPH ' + target.id);
-      }
-      return {
-        version: target.version,
-        title: target.value.name || target.id,
-        auto: true,
-        ports: () => ports,
-        validate(config) {
-          if (config.version !== undefined) throw Error('INVALID_VERSION');
-          for (const key of Object.keys(config))
-            if (!['workflowId', 'constants'].includes(key)) throw Error('INVALID_CALL_FIELD ' + key);
-          if (typeof config.workflowId !== 'string' || !config.workflowId.trim())
-            throw Error('INVALID_WORKFLOW');
-          if (
-            config.constants !== undefined &&
-            (!config.constants || typeof config.constants !== 'object' || Array.isArray(config.constants))
-          )
-            throw Error('INVALID_CONSTANTS');
-        },
-        execute: (ctx) => ({
-          status: 'expand',
-          graph,
-          input: ctx.input,
-          version: target.version,
-        }),
-      };
-    }
     if (node.type === 'tool' && node.config.params !== undefined) {
       const binding = standaloneBinding(node);
       return {
@@ -213,32 +130,6 @@ export function handlers(c: Catalog, ext: Extensions = {}, rt?: Runtime) {
         execute: (ctx) => rt!.independent(ctx, binding.args(ctx.input)),
       };
     }
-    if (node.type === 'tool')
-      return {
-        version: 1,
-        ports: (config) => ({
-          inputs: (config.inputs as Ports) ?? {},
-          outputs: { result: 'JSON', text: 'String' },
-        }),
-        validate(config) {
-          const name = String(config.name);
-          if (
-            !builtins.includes(name) ||
-            name === 'shell_stop' ||
-            (name === 'shell' && (config.arguments as Values)?.background)
-          )
-            throw Error('UNKNOWN_INDEPENDENT_TOOL ' + name);
-          if (rt?.policy(name) === 'deny') throw Error('TOOL_REVOKED ' + name);
-          const params = toolRegistry.get(name)!.definition.parameters;
-          const fields = Object.keys(params.properties as Values);
-          for (const k of [...Object.keys(config.arguments ?? {}), ...Object.keys(config.inputs ?? {})])
-            if (!fields.includes(k)) throw Error('INVALID_ARGUMENT ' + k);
-          for (const k of params.required as string[])
-            if (!Object.hasOwn(config.arguments ?? {}, k) && !Object.hasOwn(config.inputs ?? {}, k))
-              throw Error('MISSING_ARGUMENT ' + k);
-        },
-        execute: (ctx) => rt!.independent(ctx),
-      };
     if (node.type==='module' && node.config.kind==='atomic') {
       const chat=modules['group-chat'];
       if (!chat || !['group-chat','review-panel'].includes(String(node.config.name))) throw Error('UNKNOWN_DISCUSSION');
@@ -255,79 +146,12 @@ export function handlers(c: Catalog, ext: Extensions = {}, rt?: Runtime) {
         execute:chat.execute,
       };
     }
-    if (node.type === 'module') {
-      if (node.config?.implementation !== undefined || node.config?.version !== undefined)
-        throw Error('INVALID_VERSION');
-      const projectModule = resolveProjectModule(c, node.config?.name);
-      if (projectModule) {
-        const graph = projectModule.graph;
-        let ports: { inputs: Ports; outputs: Ports };
-        try {
-          ports = endpoints(graph);
-        } catch {
-          throw Error('INVALID_MODULE_GRAPH ' + projectModule.id);
-        }
-        return {
-          version: projectModule.version,
-          title: projectModule.value.name || projectModule.id,
-          auto: true,
-          ports: () => ports,
-          validate(config) {
-            for (const key of Object.keys(config))
-              if (!['name', 'projectModule', 'constants'].includes(key))
-                throw Error('INVALID_MODULE_FIELD ' + key);
-            if (typeof config.name !== 'string' || config.name.trim() !== projectModule.id)
-              throw Error('INVALID_MODULE_FIELD name');
-            if (config.projectModule !== undefined && typeof config.projectModule !== 'boolean')
-              throw Error('INVALID_MODULE_FIELD projectModule');
-            if (
-              config.constants !== undefined &&
-              (!config.constants || typeof config.constants !== 'object' || Array.isArray(config.constants))
-            )
-              throw Error('INVALID_CONSTANTS');
-          },
-          execute: (ctx) => ({
-            status: 'expand',
-            graph,
-            input: ctx.input,
-            version: projectModule.version,
-          }),
-        };
-      }
-    }
-    if (node.type === 'module' && Object.hasOwn(modules, String(node.config.name))) {
-      const handler = modules[String(node.config.name)];
-      if (!ext.strictForms) return handler;
-      return {
-        ...handler,
-        validate(config) {
-          handler.validate?.(config);
-          const form = handler.form ?? {};
-          for (const key of Object.keys(config))
-            if (!['name'].includes(key) && !Object.hasOwn(form, key))
-              throw Error('INVALID_MODULE_FIELD ' + key);
-          for (const [k, desc] of Object.entries(form)) {
-            const field = desc as Values,
-              value = config[k] ?? field.default;
-            if (field.resource !== 'agent-templates') continue;
-            for (const template of field.type === 'array' ? (value as string[]) : [value]) {
-              if (typeof template !== 'string' || !template) throw Error('INVALID_TEMPLATE ' + k);
-              const role = definition(c, { template }),
-                model = modelFor(c, role);
-              rt?.checkModelForValidation(model);
-              if (model.tools === false) throw Error('TOOLS_NOT_SUPPORTED ' + template);
-              binding(role, model, toolRegistry);
-            }
-          }
-        },
-      };
-    }
     throw Error('UNKNOWN_HANDLER ' + node.config.name);
   };
   return handler;
 }
 export function checkGraph(c: Catalog, g: Graph, ext: Extensions, rt?: Runtime) {
-  return validate(g, handlers(c, ext, rt), ext.records);
+  return validate(g, handlers(c, ext, rt), {});
 }
 export function checkGraphMode(
   c: Catalog,
@@ -336,7 +160,7 @@ export function checkGraphMode(
   rt?: Runtime,
   mode: 'run' | 'draft' = 'run',
 ) {
-  return validate(g, handlers(c, ext, rt), ext.records, 'root', mode);
+  return validate(g, handlers(c, ext, rt), {}, 'root', mode);
 }
 export function types(ext: Extensions): NodeType[] {
   const titles: Partial<Record<Kind, string>> = {
@@ -344,24 +168,14 @@ export function types(ext: Extensions): NodeType[] {
     end: '出口',
     condition: '条件',
     agent: 'Agent',
-    subgraph: '子图',
-    input: '用户输入',
-    file: '文件',
-    directory: '目录',
-    text: '文本',
     template: '文本模板',
-    result: '结果展示',
-    concat: '文本拼接',
-    extract: 'JSON 提取',
-    branch: '分支',
     merge: '合并',
     wait: '等待',
-    loop: '循环',
     question: '提问',
     confirm: '人工确认',
     note: '注释',
   };
-  const implemented: Kind[] = ['start', 'end', 'condition', 'agent', 'subgraph'];
+  const implemented: Kind[] = ['start', 'end', 'condition', 'agent'];
   const base: NodeType[] = [
     {
       type: 'memory',
@@ -379,49 +193,8 @@ export function types(ext: Extensions): NodeType[] {
       version: 1,
       inputs: {},
       outputs: { value: 'String' },
-      defaults: {
-        name: '输入',
-        description: '',
-        defaultValue: '',
-        required: true,
-        order: 0,
-        inputType: 'String',
-      },
-      portInfo: { outputs: { value: { description: '本次运行填写的值' } } },
-    },
-    {
-      type: 'file',
-      name: 'file',
-      title: '文件',
-      version: 1,
-      inputs: {},
-      outputs: { value: 'File' },
-      defaults: { name: '文件', description: '', required: true, order: 0 },
-      portInfo: {
-        outputs: { value: { description: '经授权核对的真实文件路径' } },
-      },
-    },
-    {
-      type: 'directory',
-      name: 'directory',
-      title: '目录',
-      version: 1,
-      inputs: {},
-      outputs: { value: 'Directory' },
-      defaults: { name: '目录', description: '', required: true, order: 0 },
-      portInfo: {
-        outputs: { value: { description: '经授权核对的真实目录路径' } },
-      },
-    },
-    {
-      type: 'text',
-      name: 'text',
-      title: '文本',
-      version: 1,
-      inputs: {},
-      outputs: { text: 'String' },
-      defaults: { value: '' },
-      portInfo: { outputs: { text: { description: '固定文本值' } } },
+      defaults: {value:''},
+      portInfo:{outputs:{value:{description:'已保存的输入正文'}}},
     },
     {
       type: 'template',
@@ -434,28 +207,13 @@ export function types(ext: Extensions): NodeType[] {
       portInfo: { outputs: { text: { description: '替换占位符后的文本' } } },
     },
     {
-      type: 'result',
-      name: 'result',
-      title: '结果展示',
-      version: 1,
-      inputs: { text: 'String?', data: 'JSON?' },
-      outputs: {},
-      defaults: { inputs: { text: 'String?', data: 'JSON?' } },
-      portInfo: {
-        inputs: {
-          text: { description: '要显示的文本' },
-          data: { description: '要显示的 JSON 值' },
-        },
-      },
-    },
-    {
       type: 'concat',
       name: 'concat',
       title: '文本拼接',
       version: 1,
       inputs: { a: 'String', b: 'String' },
       outputs: { text: 'String' },
-      defaults: { inputs: { a: 'String', b: 'String' }, separator: '' },
+      defaults: { inputs: [{id:'a',label:'甲'},{id:'b',label:'乙'}], separator: '' },
       portInfo: {
         inputs: {
           a: { description: '第一段文本' },
@@ -465,54 +223,13 @@ export function types(ext: Extensions): NodeType[] {
       },
     },
     {
-      type: 'extract',
-      name: 'extract',
-      title: 'JSON 提取',
-      version: 1,
-      inputs: { value: 'JSON' },
-      outputs: { value: 'JSON', text: 'String' },
-      defaults: { path: '' },
-      portInfo: {
-        inputs: { value: { description: '待提取的 JSON 值' } },
-        outputs: {
-          value: { description: '路径命中的 JSON 值' },
-          text: { description: '命中值的文本形式' },
-        },
-      },
-    },
-    {
-      type: 'branch',
-      name: 'branch',
-      title: '分支',
-      version: 1,
-      inputs: { value: 'String' },
-      outputs: { value: 'String', result: 'String' },
-      defaults: {
-        inputs: { value: 'String' },
-        cases: [
-          {
-            name: 'yes',
-            predicate: { op: 'eq', input: 'value', value: 'yes' },
-          },
-        ],
-        fallback: 'no',
-      },
-      portInfo: {
-        inputs: { value: { description: '参与判断的值' } },
-        outputs: {
-          value: { description: '原样传递的判断值' },
-          result: { description: '命中的分支名称，供连线选择出口' },
-        },
-      },
-    },
-    {
       type: 'merge',
       name: 'merge',
       title: '合并',
       version: 1,
       inputs: { a: 'String?', b: 'String?' },
-      outputs: { a: 'String?', b: 'String?' },
-      defaults: { inputs: { a: 'String?', b: 'String?' } },
+      outputs: { text: 'String' },
+      defaults: { inputs: [{id:'a',label:'甲',required:false},{id:'b',label:'乙',required:false}] },
       portInfo: {
         inputs: {
           a: { description: '第一个分支的结果' },
@@ -527,26 +244,11 @@ export function types(ext: Extensions): NodeType[] {
       version: 1,
       inputs: { a: 'String?', b: 'String?' },
       outputs: { a: 'String?', b: 'String?' },
-      defaults: { inputs: { a: 'String?', b: 'String?' } },
+      defaults: { inputs: [{id:'a',label:'甲'},{id:'b',label:'乙'}] },
       portInfo: {
         inputs: {
           a: { description: '第一个前置结果' },
           b: { description: '第二个前置结果' },
-        },
-      },
-    },
-    {
-      type: 'loop',
-      name: 'loop',
-      title: '循环',
-      version: 1,
-      inputs: { a: 'String?', b: 'String?' },
-      outputs: { a: 'String?', b: 'String?' },
-      defaults: { inputs: { a: 'String?', b: 'String?' } },
-      portInfo: {
-        inputs: {
-          a: { description: '循环入口传递的值' },
-          b: { description: '循环入口传递的第二个值' },
         },
       },
     },
@@ -612,7 +314,7 @@ export function types(ext: Extensions): NodeType[] {
       title: titles[type]!,
       version: 1,
       inputs: type === 'agent' ? ({ task: 'String' } as Ports) : {},
-      outputs: type === 'agent' ? ({ text: 'String', data: 'JSON' } as Ports) : {},
+      outputs: type === 'agent' ? ({ text: 'String' } as Ports) : {},
     }));
   result.push(...base);
   for (const d of toolRegistry.definitions())
@@ -623,20 +325,14 @@ export function types(ext: Extensions): NodeType[] {
         title: d.name,
         version: 1,
         inputs: {},
-        outputs: { result: 'JSON', text: 'String' },
+        outputs: { text: 'String' },
         form: d.parameters,
       });
-  for (const [name, m] of Object.entries(ext.modules?.() ?? {}))
-    result.push({
-      type: 'module',
-      name,
-      title: m.title ?? name,
-      version: m.version,
-      form: m.form,
-      defaults: Object.fromEntries(
-        Object.entries(m.form ?? {}).map(([key, field]) => [key, (field as Values).default]),
-      ),
-      ...m.ports({}),
-    });
+  if (ext.modules?.()['group-chat']) {
+    for(const [name,title] of [['group-chat','群聊讨论'],['review-panel','审查团审查']]){
+      const defaults={kind:'atomic',name,host:name==='review-panel'?'requirements-reviewer':'facilitator',minSpeakers:name==='review-panel'?2:1};
+      result.push({type:'module',name,title,version:1,defaults,...discussionPorts(defaults)});
+    }
+  }
   return result;
 }

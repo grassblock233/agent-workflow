@@ -6,7 +6,6 @@ import PromptPreview from '../library/PromptPreview';
 import { resolveAgentDefinition } from '../library/agentLogic';
 import { Properties } from '../workflow/Properties';
 import { titleFor } from '../workflow/graph';
-import { hasTextPorts } from '@weave/workflow/graph';
 import { nodeRefs } from './bottomLogic';
 import Icon from '../primitives/Icon';
 import PanelResize from '../layout/PanelResize';
@@ -101,19 +100,14 @@ const nodeGroups: Record<Kind, string> = {
   confirm: '人工交互',
 };
 
-function groupNodes(nodes: NodeCatalog['nodes'], query: string, text?: NodeCatalog) {
+function groupNodes(nodes: NodeCatalog['nodes'], query: string) {
   const groups = new Map<string, { index: number; title: string; type: Kind }[]>();
   for (const label of Object.values(nodeGroups)) groups.set(label, []);
   nodes.forEach((node, index) => {
     const discussion=node.type==='module'&&!!node.defaults?.kind;
-    if(!text&&discussion)return;
     const execution=node.defaults?.sourceId==='task-execution'||(node.type==='agent'&&!!node.defaults?.mode);
-    if(!text&&execution)return;
-    const label = execution?'编排执行':discussion?'群聊讨论':text&&node.type==='module'?'自定义模块':nodeGroups[node.type] ?? '其他';
-    if (text && !discussion && !['start','end','agent','condition','merge','wait','call','template','input','concat','tool','memory','note','question','confirm'].includes(node.type) &&
-      !(node.type==='module' && text.projectModules?.some(m=>m.id===node.name && m.value.graph && hasTextPorts(m.value.graph)))) return;
-    if (!text && node.type==='agent' && node.name==='judge') return;
-    const title = text && node.type==='condition'?'条件判断':titleFor(node);
+    const label = execution?'编排执行':discussion?'群聊讨论':node.type==='module'?'自定义模块':nodeGroups[node.type] ?? '其他';
+    const title = node.type==='condition'?'条件判断':titleFor(node);
     if (![label, title, node.name, node.type].some((value) => value.toLowerCase().includes(query))) {
       return;
     }
@@ -142,7 +136,7 @@ function NodesTab({
 }) {
   const [query, setQuery] = useState('');
   const search = query.trim().toLowerCase();
-  const groups = useMemo(() => groupNodes(types?.nodes ?? [], search, state && hasTextPorts(state.graph) ? types : undefined), [types, state?.graph, search]);
+  const groups = useMemo(() => groupNodes(types?.nodes ?? [], search), [types, state?.graph, search]);
   if (snapshot)
     return (
       <div className="studio-empty">
@@ -301,10 +295,8 @@ function PropertiesTab({
             <button type="button" onClick={() => actions.duplicateSelected()}>
               复制节点
             </button>
-            {hasTextPorts(state.graph) && (
               <><button type="button" disabled={state.busy} onClick={actions.addLink}>添加连线</button>
               <button type="button" disabled={state.busy} onClick={actions.wrapSelected}>封装为组合模块</button></>
-            )}
             {state.selection.length === 1 && state.node.config.kind === 'composite' && (
               <button type="button" disabled={state.busy} onClick={actions.saveInstance}>另存到模块库</button>
             )}

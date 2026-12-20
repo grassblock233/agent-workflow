@@ -70,50 +70,26 @@ test('工程角色保留新字段并驱动动态端口、能力校验与缺失�
   assert.deepEqual(stored.outputs, definition.outputs);
   assert.equal(stored.agentManage, true);
 
-  const graph: Graph = {
-    nodes: [
-      { id: 'in', type: 'start', config: { outputs: { task: 'String', count: 'Number?' } } },
-      { id: 'agent', type: 'agent', config: { template: 'role' } },
-      {
-        id: 'out',
-        type: 'end',
-        config: { inputs: { text: 'String', verdict: 'JSON', report: 'String?' } },
-      },
-    ],
-    edges: [
-      { kind: 'data', from: ['in', 'task'], to: ['agent', 'task'] },
-      { kind: 'data', from: ['in', 'count'], to: ['agent', 'count'] },
-      { kind: 'data', from: ['agent', 'text'], to: ['out', 'text'] },
-      { kind: 'data', from: ['agent', 'verdict'], to: ['out', 'verdict'] },
-      { kind: 'data', from: ['agent', 'report'], to: ['out', 'report'] },
-    ],
-  };
+  const graph: Graph={nodes:[
+    {id:'agent',type:'agent',config:{mode:'normal',template:'role',followRole:true,inputs:[{id:'task',label:'任务',default:'审查'}]}},
+    {id:'out',type:'end',config:{inputs:[{id:'text',label:'正文'}]}}
+  ],edges:[{id:'out-text',kind:'data',from:['agent','text'],to:['out','text']}]};
   service.projects.createWorkflow(info.id, { id: 'role-wf', value: { name: '角色流程', graph } });
   assert.deepEqual(service.validateProject(info.id, graph), { valid: true });
   const entry = service.projects.libraryAgents(info.id).agents.find((row) => row.id === 'role')!;
   assert.equal(entry.value.agentManage, true);
   assert.deepEqual(entry.value.outputs, definition.outputs);
 
-  // Required outputs need finish_task at validation time.
-  service.projects.updateAgent(info.id, 'role', {
-    value: { ...stored, enableFinishTask: false },
-    expectedVersion: 1,
-  });
-  assert.match(failure(() => service.validateProject(info.id, graph)).message, /OUTPUTS_REQUIRE_FINISH_TASK/);
-  service.projects.updateAgent(info.id, 'role', {
-    value: { ...stored, enableFinishTask: true },
-    expectedVersion: 2,
-  });
-
-  // A model without tool support cannot deliver named outputs even without explicit tools.
+  // 节点仅发布正文，角色中的命名输出不会成为画布端口。
+  assert.equal(service.validateProject(info.id,graph).valid,true);
   service.library.publish(
     'models',
     { ...defaults.model, id: 'notools', name: '无工具模型', tools: false },
     'notools',
   );
   service.projects.updateAgent(info.id, 'role', {
-    value: { ...stored, tools: [], model: 'notools' },
-    expectedVersion: 3,
+    value: { ...stored, tools: ['read_file'], model: 'notools' },
+    expectedVersion: 1,
   });
   assert.match(failure(() => service.validateProject(info.id, graph)).message, /TOOLS_NOT_SUPPORTED/);
   assert.ok(

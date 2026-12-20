@@ -3,7 +3,6 @@ import test from 'node:test';
 import type { Graph, Workflow } from '@weave/contracts';
 import type { NodeCatalog } from '../src/api/index';
 import {
-  checkEdge,
   copyNodes,
   draftForAddition,
   nextNodePosition,
@@ -64,139 +63,56 @@ test('跨层复制保留子图内的坐标和端口，重写所选节点之间�
   removeNodes(draft, ['b'], [a, b]);
   assert.deepEqual(draft, original);
 });
-const catalog: NodeCatalog = {
+const catalog: NodeCatalog = { nodes: [], operators: [], tools: [] };
+const graph = {
   nodes: [
-    { type: 'module', name: 'sink', title: 'sink', version: 1, inputs: { text: 'String' }, outputs: {} },
-    {
-      type: 'module',
-      name: 'other',
-      title: 'other',
-      version: 1,
-      inputs: { text: 'String', extra: 'String' },
-      outputs: {},
-    },
-    {
-      type: 'module',
-      name: 'number',
-      title: 'number',
-      version: 1,
-      inputs: { value: 'Number' },
-      outputs: {},
-    },
-    {
-      type: 'module',
-      name: 'source',
-      title: 'source',
-      version: 1,
-      inputs: {},
-      outputs: { tag: 'String', count: 'Number' },
-    },
-  ],
-  operators: [],
-  tools: [],
-};
-const graph: Graph = {
-  nodes: [
-    { id: 'in', type: 'start', config: { outputs: { text: 'String' } } },
-    { id: 'sink', type: 'module', config: { name: 'sink', implementation: 1 } },
-    { id: 'other', type: 'module', config: { name: 'other', implementation: 1 } },
-    { id: 'number', type: 'module', config: { name: 'number', implementation: 1 } },
-    { id: 'source', type: 'module', config: { name: 'source', implementation: 1 } },
+    { id: 'in', type: 'input', config: { value: '' } },
+    { id: 'source', type: 'input', config: { value: 'source' } },
+    { id: 'sink', type: 'template', config: { template: '{{text}}' } },
+    { id: 'other', type: 'template', config: { template: '{{text}} {{extra?}}' } },
   ],
   edges: [
-    { kind: 'data', from: ['in', 'text'], to: ['sink', 'text'] },
-    { kind: 'data', from: ['in', 'text'], to: ['other', 'text'] },
+    { id: 'first', kind: 'data', from: ['in', 'value'], to: ['sink', 'text'] },
+    { id: 'second', kind: 'data', from: ['in', 'value'], to: ['other', 'text'] },
   ],
-};
-test('拖动连线端点时按端口类型和唯一输入校验，源端可改到另一节点', () => {
+} as Graph;
+test('数据边两端改接保留稳定标识，拒绝重复输入', () => {
+  const move = { source: 'in', target: 'other', sourceHandle: 'value', targetHandle: 'extra' };
+  assert.deepEqual(reconnectEdge(graph, 0, move, catalog), { ...graph.edges[0], to: ['other', 'extra'] });
   assert.deepEqual(
-    reconnectEdge(
-      graph,
-      0,
-      { source: 'in', target: 'other', sourceHandle: 'text', targetHandle: 'extra' },
-      catalog,
-    ),
-    { kind: 'data', from: ['in', 'text'], to: ['other', 'extra'] },
-  );
-  assert.deepEqual(
-    reconnectEdge(
-      graph,
-      0,
-      { source: 'source', target: 'sink', sourceHandle: 'tag', targetHandle: 'text' },
-      catalog,
-    ),
-    { kind: 'data', from: ['source', 'tag'], to: ['sink', 'text'] },
+    reconnectEdge(graph, 0, { ...move, source: 'source', target: 'sink', targetHandle: 'text' }, catalog),
+    { ...graph.edges[0], from: ['source', 'value'] },
   );
   assert.throws(
-    () =>
-      reconnectEdge(
-        graph,
-        0,
-        { source: 'in', target: 'number', sourceHandle: 'text', targetHandle: 'value' },
-        catalog,
-      ),
-    /需要 Number/,
-  );
-  assert.throws(
-    () =>
-      reconnectEdge(
-        graph,
-        0,
-        { source: 'in', target: 'other', sourceHandle: 'text', targetHandle: 'text' },
-        catalog,
-      ),
-    /该输入已连接/,
-  );
-});
-test('条件分支连线重连保留 when，但不能移到非条件来源', () => {
-  const conditional: Graph = {
-    nodes: [
-      ...graph.nodes,
-      {
-        id: 'check',
-        type: 'condition',
-        config: { inputs: { text: 'String' }, predicate: { op: 'eq', input: 'text', value: 'x' } },
-      },
-    ],
-    edges: [{ kind: 'data', from: ['check', 'text'], to: ['sink', 'text'], when: false }],
-  };
-  assert.deepEqual(
-    reconnectEdge(
-      conditional,
-      0,
-      { source: 'check', target: 'other', sourceHandle: 'text', targetHandle: 'extra' },
-      catalog,
-    ),
-    { kind: 'data', from: ['check', 'text'], to: ['other', 'extra'], when: false },
-  );
-  assert.throws(
-    () =>
-      checkEdge(
-        conditional,
-        { kind: 'data', from: ['source', 'tag'], to: ['sink', 'text'], when: true },
-        catalog,
-      ),
-    /仅条件节点可以/,
+    () => reconnectEdge(graph, 0, { ...move, targetHandle: 'text' }, catalog),
+    /MULTIPLE_SOURCES/,
   );
 });
 
-test('控制边改接保留命名出口，拒绝非法来源、混合端口和重复边', () => {
-  const branch: Graph = {
+test('控制边改接保留二分支，拒绝非法来源、混合端口和重复边', () => {
+  const branch = {
     nodes: [
       ...graph.nodes,
-      { id: 'route', type: 'branch', config: { cases: [{ name: 'retry' }] } },
+      {
+        id: 'route',
+        type: 'condition',
+        config: { inputs: [{ id: 'value', label: '内容' }], predicate: { input: 'value', op: 'exists' } },
+      },
     ],
-    edges: [{ kind: 'control', from: 'route', to: 'sink', case: 'retry' }],
-  };
+    edges: [{ id: 'yes', kind: 'control', from: 'route', to: 'sink', branch: 'yes' }],
+  } as unknown as Graph;
   const move = {
-    source: 'route', target: 'other', sourceHandle: '$control', targetHandle: '$control',
+    source: 'route',
+    target: 'other',
+    sourceHandle: '$control',
+    targetHandle: '$control',
   };
   const next = reconnectEdge(branch, 0, move, catalog);
-  assert.deepEqual(next, { kind: 'control', from: 'route', to: 'other', case: 'retry' });
-  assert.throws(() => reconnectEdge(branch, 0, { ...move, source: 'source' }, catalog), /分支节点/);
+  assert.deepEqual(next, { ...branch.edges[0], to: 'other' });
+  assert.throws(() => reconnectEdge(branch, 0, { ...move, source: 'source' }, catalog), /INVALID_BRANCH/);
   assert.throws(() => reconnectEdge(branch, 0, { ...move, targetHandle: 'text' }, catalog), /控制端口/);
-  branch.edges.push({ case: 'retry', to: 'other', from: 'route', kind: 'control' });
-  assert.throws(() => reconnectEdge(branch, 0, move, catalog), /已存在/);
+  branch.edges.push({ ...next, id: 'duplicate' } as Graph['edges'][number]);
+  assert.throws(() => reconnectEdge(branch, 0, move, catalog), /DUPLICATE_EDGE/);
   assert.equal(branch.edges[0].to, 'sink');
 });
 

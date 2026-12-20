@@ -86,7 +86,7 @@
 
 需求预设的 `group-chat` 接收 `brief` 和可选 `feedback`。通用群聊接收 `topic` 和可选 `material`。审查团接收 `material` 和可选 `criteria`。三者从 `text` 输出主持人的最终正文。配置和裁决见[需求分析说明](../../packages/workflow-modules/docs/requirement-analysis.md)。
 
-[图引擎的文本图入口](../../packages/workflow/README.md#文本图)由独立宿主、工程保存校验和启动服务共用。文本图支持数据边、控制边和反馈边，节点和边各自在本层使用唯一 ID。数据输入最多一个上游，输出可以扇出。草稿允许缺线，运行图恰有一个 `end`，最多一个 `start`。
+[图引擎的文本图入口](../../packages/workflow/README.md#文本图)由独立宿主、工程保存校验和启动服务共用。文本图支持数据边、控制边和反馈边，节点和边各自在本层使用唯一 ID。数据输入最多一个上游，输出可以扇出。工程与全局工作流都使用文本图。草稿允许缺线或暂时缺少端点，仍校验节点种类、端口格式和已连接的边。运行图恰有一个 `end`，最多一个 `start`。
 
 `input.config.value` 保存本地字符串。`start.outputs` 与 `end.inputs` 分别声明调用参数和结果，端口按 ID 连接，标签只用于展示。`required` 默认开启，独立运行时必填入口需要默认值。缺值时使用 `default`，空串和空白按原文传递。没有值的可选结果省略键。`template` 从 `{{name}}` 和 `{{name?}}` 推导必填和可选输入，缺失的可选文本替换为空串。`concat` 按输入声明顺序拼接有值的端口，分隔符默认为空串。
 
