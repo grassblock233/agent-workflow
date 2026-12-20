@@ -1,7 +1,7 @@
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { config } from 'dotenv';
-import { diagnostics, DEFAULT_MAX_OUTPUT } from '@weave/core';
+import { diagnostics, DEFAULT_MAX_OUTPUT, DEFAULT_MODEL_WINDOW } from '@weave/core';
 import { startServer } from './factory';
 
 const root = fileURLToPath(new URL('../../../', import.meta.url));
@@ -12,6 +12,10 @@ const number = (key: string, fallback: number) => {
   if (!Number.isSafeInteger(value) || value < 1) throw Error('无效配置 ' + key);
   return value;
 };
+const modelId = env.DEEPSEEK_MODEL || 'deepseek-flash';
+const baseURL = env.WEAVE_PROVIDER_URL || 'https://api.deepseek.com';
+const useFlashDefaults = modelId === 'deepseek-flash' && new URL(baseURL).origin === 'https://api.deepseek.com';
+const modelWindow = number('WEAVE_MODEL_WINDOW', useFlashDefaults ? DEFAULT_MODEL_WINDOW : 128_000);
 const port = number('PORT', 3000);
 const key = env.DEEPSEEK_API_KEY?.trim();
 const logger = diagnostics(resolve(root, 'logs'), { known: key ? [key] : [] });
@@ -25,15 +29,18 @@ const server = await startServer({
     provider: {
       name: 'DeepSeek',
       vendor: 'deepseek',
-      baseURL: env.WEAVE_PROVIDER_URL || 'https://api.deepseek.com',
+      baseURL,
       protocol: env.WEAVE_PROTOCOL === 'responses' ? 'responses' : 'chat',
     },
     model: {
       name: '默认模型',
       providerId: 'default',
-      id: env.DEEPSEEK_MODEL || 'deepseek-flash',
-      window: number('WEAVE_MODEL_WINDOW', 128000),
-      maxOutput: number('WEAVE_OUTPUT_LIMIT', DEFAULT_MAX_OUTPUT),
+      id: modelId,
+      window: modelWindow,
+      maxOutput: number(
+        'WEAVE_OUTPUT_LIMIT',
+        useFlashDefaults && modelWindow >= DEFAULT_MODEL_WINDOW ? DEFAULT_MAX_OUTPUT : 65_536,
+      ),
       tools: true,
     },
   },

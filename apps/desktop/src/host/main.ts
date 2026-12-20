@@ -7,7 +7,7 @@ import {
 } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { startServer, type ServerHandle } from '@weave/server/factory';
-import { DEFAULT_MAX_OUTPUT } from '@weave/llm-api';
+import { DEFAULT_MAX_OUTPUT, DEFAULT_MODEL_WINDOW } from '@weave/llm-api';
 import {
   HostLifecycle,
   IDENTIFIER_PATTERN,
@@ -413,7 +413,7 @@ async function initialize(message: InitMessage): Promise<void> {
           name: '默认模型',
           providerId: 'default',
           id: 'deepseek-flash',
-          window: 128000,
+          window: DEFAULT_MODEL_WINDOW,
           maxOutput: DEFAULT_MAX_OUTPUT,
           tools: true,
         },

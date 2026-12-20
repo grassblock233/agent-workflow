@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { accept, budget, estimate, inject, memory, prepare, task, verify } from '@weave/context';
-import { createClient, deepseek, message, sourceOf, type Message } from '@weave/llm-api';
+import { createClient, deepseek, DEFAULT_MODEL_WINDOW, DEFAULT_MAX_OUTPUT, message, sourceOf, type Message } from '@weave/llm-api';
 const model = deepseek('fake', 128000, 8000);
 test('业务输入基准按净差量计算，估值异常回退完整估算', () => {
   assert.deepEqual(budget(model, 8000), { window: 115200, input: 101440 });
@@ -74,4 +74,11 @@ test('总结中断不替换，强制压缩不可降级，取消不提交', async
   await assert.rejects(prepare(m, client, { tools: [], output: 8000, force: true }), /CONTEXT_CAPACITY/);
   assert.equal(m.version, 1);
   assert.equal(m.groups[0].id, 'old');
+});
+
+test('默认 Flash 预留完整输出后仍可使用约 50 万 Token 输入', () => {
+  const flash = deepseek('deepseek-flash', DEFAULT_MODEL_WINDOW, DEFAULT_MAX_OUTPUT);
+  assert.equal(flash.maxOutput, 393_216);
+  assert.equal(flash.window, 1_048_576);
+  assert.deepEqual(budget(flash, flash.maxOutput), { window: 943_718, input: 503_316 });
 });
