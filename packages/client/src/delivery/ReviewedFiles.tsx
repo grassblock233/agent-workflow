@@ -1,3 +1,4 @@
+import { useErrorToast } from '../primitives/SuccessToasts';
 import Icon from '../primitives/Icon';
 import CopyButton from '../primitives/CopyButton';
 import { useEffect, useMemo, useState } from 'react';
@@ -236,7 +237,7 @@ export function ReviewedFiles({
   const url = 'runs/' + id + '/delivery';
   const query = deliveryId ? '?deliveryId=' + encodeURIComponent(deliveryId) : '';
   const [data, setData] = useState<{ repo: DeliveryRepository; files: DeliveryFile[] }>();
-  const [error, fail] = useState('');
+  const report = useErrorToast();
   const [readError, readFailed] = useState('');
   const [applying, apply] = useState(false);
   const [loading, wait] = useState(true);
@@ -282,7 +283,6 @@ export function ReviewedFiles({
     )
       return;
     apply(true);
-    fail('');
     try {
       await request(url + '/apply', {
         expectedBranch: repo.currentBranch,
@@ -293,7 +293,7 @@ export function ReviewedFiles({
         confirmed: true,
       });
     } catch (e) {
-      fail((e as Error).message);
+      report((e as Error).message);
     } finally {
       apply(false);
       reload();
@@ -312,7 +312,6 @@ export function ReviewedFiles({
         <button
           disabled={!online || loading || applying}
           onClick={() => {
-            fail('');
             reload();
           }}
         >
@@ -325,7 +324,7 @@ export function ReviewedFiles({
         )}
       </div>
       {loading && !data && <p role="status">{online ? '正在读取受审提交…' : '等待重新连接…'}</p>}
-      {(error || readError) && <p role="alert">{error || readError}</p>}
+      {readError && <p role="alert">{readError}</p>}
       {data && repo && (
         <>
           <Browser repo={repo} files={data.files} url={url} />

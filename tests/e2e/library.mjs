@@ -348,7 +348,8 @@ try {
   assert.doesNotMatch(settingsText, /模板升级|升级检查|应用升级|升级到/);
   assert.equal(await page.getByRole('button', { name: /升级/ }).count(), 0);
   await page.getByRole('button', { name: /重新检查/ }).click();
-  await page.getByText(/重新检查完成/).waitFor();
+  await page.locator('.success-toast').filter({ hasText: '重新检查完成' }).waitFor();
+  assert.equal(await page.locator('.project-settings').getByText(/重新检查完成/).count(), 0);
   assert.match(settingsText, /迁移工程目录/);
   await page.getByRole('heading', { name: '工具与授权' }).waitFor();
   await access(join(second, '.weave', 'project.json'));

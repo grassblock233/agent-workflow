@@ -1,3 +1,4 @@
+import { useErrorToast, useSuccessToast } from '../primitives/SuccessToasts';
 import { useEffect, useRef, useState } from 'react';
 import { Terminal } from '@xterm/xterm';
 import { FitAddon } from '@xterm/addon-fit';
@@ -19,7 +20,7 @@ export type TerminalPanelProps = {
 };
 
 type StreamPhase = 'idle' | 'connecting' | 'online' | 'reconnecting' | 'exited' | 'error';
-type Notice = { kind: 'info' | 'warning' | 'error'; text: string };
+type Notice = { kind: 'warning' | 'error'; text: string };
 type InputChunk = { data: string; seq: number };
 type InputState = { queue: InputChunk[]; sending: boolean; seq: number };
 type OutputPayload = { seq: number; type: 'output'; data: string };
@@ -159,7 +160,9 @@ export default function TerminalPanel({ projectId, active = true }: TerminalPane
   const [closingId, setClosingId] = useState<string | undefined>(undefined);
   const [pendingCloseId, setPendingCloseId] = useState<string | undefined>(undefined);
   const [phase, setPhase] = useState<StreamPhase>('idle');
-  const [notice, setNotice] = useState<Notice | undefined>(undefined);
+  const notify = useSuccessToast();
+  const report = useErrorToast();
+  const [notice, setNotice] = useState<Notice>();
   const [listError, setListError] = useState<string | undefined>(undefined);
   const [inputBlocked, setInputBlocked] = useState(false);
 
@@ -382,13 +385,12 @@ export default function TerminalPanel({ projectId, active = true }: TerminalPane
         code: payload && typeof payload.code === 'number' ? payload.code : 0,
         ...(payload?.signal ? { signal: payload.signal } : {}),
       });
-      setNotice({
-        kind: 'info',
-        text:
-          '终端进程已结束' +
+      setNotice(undefined);
+      notify(
+        '终端进程已结束' +
           (payload && typeof payload.code === 'number' ? '（退出码 ' + payload.code + '）' : '') +
           '，可查看剩余输出或新建终端。',
-      });
+      );
     });
     es.addEventListener('closed', (event) => {
       if (esRef.current !== es) return;
@@ -399,14 +401,15 @@ export default function TerminalPanel({ projectId, active = true }: TerminalPane
       if (termRef.current) termRef.current.options.disableStdin = true;
       closeStream();
       inputRef.current = { queue: [], sending: false, seq: inputRef.current.seq };
-      setNotice(
-        payload && !payload.processEnded
-          ? {
-              kind: 'warning',
-              text: '已断开连接，但终端进程未结束；请查看清理失败提示并稍后重试关闭。',
-            }
-          : { kind: 'info', text: '终端会话已关闭。' },
-      );
+      if (payload && !payload.processEnded) {
+        setNotice({
+          kind: 'warning',
+          text: '已断开连接，但终端进程未结束；请查看清理失败提示并稍后重试关闭。',
+        });
+      } else {
+        setNotice(undefined);
+        if (!closingRef.current) notify('终端会话已关闭。');
+      }
       void refreshListRef.current();
     });
     es.addEventListener('gap', (event) => {
@@ -415,10 +418,7 @@ export default function TerminalPanel({ projectId, active = true }: TerminalPane
       if (!payload) return;
       if (payload.reason === 'truncated') {
         writeOutput('\r\n\x1b[2m[较早输出已截断，仅保留最近缓冲]\x1b[0m\r\n');
-        setNotice({
-          kind: 'info',
-          text: '较早输出已截断，当前仅显示最近缓冲内容。',
-        });
+        report('较早输出已截断，当前仅显示最近缓冲内容。');
         return;
       }
       // 游标越过服务端已产生事件：从头重新同步，避免错位或重复。
@@ -432,7 +432,8 @@ export default function TerminalPanel({ projectId, active = true }: TerminalPane
             // 忽略。
           }
         }
-        setNotice({ kind: 'info', text: '输出游标失效，已重新同步终端刷新缓冲。' });
+        setNotice(undefined);
+        notify('输出游标失效，已重新同步终端刷新缓冲。');
         openStream(project, terminalId, 0);
       } else {
         setNotice({ kind: 'error', text: '终端输出游标失效，请重新连接终端。' });
@@ -470,7 +471,7 @@ export default function TerminalPanel({ projectId, active = true }: TerminalPane
         setPhase('exited');
         if (termRef.current) termRef.current.options.disableStdin = true;
         applyList(result.terminals, false);
-        setNotice({ kind: 'warning', text: '终端会话已结束或已关闭。' });
+        report('终端会话已结束或已关闭。');
         return;
       }
       if (found.status === 'exited') {
@@ -553,7 +554,7 @@ export default function TerminalPanel({ projectId, active = true }: TerminalPane
         const failure = error as RequestError;
         input.queue.length = 0;
         if (failure?.code === 'TERMINAL_EXITED') {
-          setNotice({ kind: 'warning', text: '终端进程已结束，输入未发送。' });
+          report('终端进程已结束，输入未发送。');
           return;
         }
         if (
@@ -572,7 +573,7 @@ export default function TerminalPanel({ projectId, active = true }: TerminalPane
           return;
         }
         if (failure?.status === 404) {
-          setNotice({ kind: 'warning', text: '终端会话已不存在，输入未发送。' });
+          report('终端会话已不存在，输入未发送。');
           void refreshListRef.current();
           return;
         }
@@ -639,7 +640,7 @@ export default function TerminalPanel({ projectId, active = true }: TerminalPane
       setNotice(undefined);
     } catch (error) {
       if (mountedRef.current && projectRef.current === project) {
-        setNotice({ kind: 'error', text: describeError(error, '无法启动终端，请稍后重试。') });
+        report(describeError(error, '无法启动终端，请稍后重试。'));
       }
     } finally {
       creatingRef.current = false;
@@ -719,7 +720,8 @@ export default function TerminalPanel({ projectId, active = true }: TerminalPane
       else clearStoredSelection(projectRef.current);
     }
     if (result.processEnded) {
-      setNotice({ kind: 'info', text: '终端会话已关闭。' });
+      setNotice(undefined);
+      notify('终端会话已关闭。');
       return;
     }
     const cleanup = result.cleanup;
@@ -763,7 +765,8 @@ export default function TerminalPanel({ projectId, active = true }: TerminalPane
           selectedIdRef.current = replacement;
           setSelectedId(replacement);
         }
-        setNotice({ kind: 'info', text: '终端会话已关闭。' });
+        setNotice(undefined);
+        notify('终端会话已关闭。');
         void refreshListRef.current();
       } else if (failure?.code === 'NETWORK_UNAVAILABLE' || failure?.code === undefined) {
         setNotice({
@@ -771,10 +774,7 @@ export default function TerminalPanel({ projectId, active = true }: TerminalPane
           text: '关闭结果未确认，请刷新终端列表核对会话状态（未自动重发关闭请求）。',
         });
       } else {
-        setNotice({
-          kind: 'error',
-          text: '关闭终端失败：' + describeError(error, '请稍后重试。'),
-        });
+        report('关闭终端失败：' + describeError(error, '请稍后重试。'));
       }
     } finally {
       closingRef.current = false;

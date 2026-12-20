@@ -1,3 +1,4 @@
+import { useErrorToast } from '../primitives/SuccessToasts';
 import { useEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
 import type { ProjectInfo } from '@weave/contracts';
 import { desktopBridge, type DesktopWindowState } from '../desktop/bridge';
@@ -52,7 +53,7 @@ export function SettingsDialog({
     bridge ? undefined : readWebAppearance(),
   );
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState('');
+  const report = useErrorToast();
   const { onCancel, requestClose } = useModalDialog({
     dialog,
     trigger,
@@ -69,21 +70,20 @@ export function SettingsDialog({
       .windowState()
       .then((result) => {
         if (live && result.ok) setTheme(result.value.themeSource);
-        else if (live) setError('无法读取外观设置');
+        else if (live) report('无法读取外观设置');
       })
       .catch(() => {
-        if (live) setError('无法读取外观设置');
+        if (live) report('无法读取外观设置');
       });
     const off = bridge.onWindowState((state) => setTheme(state.themeSource));
     return () => {
       live = false;
       off();
     };
-  }, [bridge]);
+  }, [bridge, report]);
 
   async function choose(value: Theme) {
     setBusy(true);
-    setError('');
     try {
       if (bridge) {
         const result = await bridge.setTheme(value);
@@ -95,7 +95,7 @@ export function SettingsDialog({
       }
       setTheme(value);
     } catch {
-      setError('无法保存外观设置，请检查本机存储权限。');
+      report('无法保存外观设置，请检查本机存储权限。');
     } finally {
       setBusy(false);
     }
@@ -166,7 +166,6 @@ export function SettingsDialog({
                 ))}
               </div>
             </fieldset>
-            {error && <p role="alert">{error}</p>}
           </section>
           {visitedProject && (
             <section hidden={page !== 'project'}>
@@ -196,7 +195,7 @@ export default function ProjectMenu({
   const root = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
   const [open, setOpen] = useState(false);
-  const [failed, setFailed] = useState(false);
+  const report = useErrorToast();
   useEffect(() => {
     if (!open) return;
     const outside = (event: Event) => {
@@ -215,7 +214,7 @@ export default function ProjectMenu({
     if (bridge) {
       const result = await bridge.openExternal(repository).catch(() => undefined);
       if (!result?.ok) {
-        setFailed(true);
+        report('无法打开项目仓库');
         return;
       }
     } else window.open(repository, '_blank', 'noopener,noreferrer');
@@ -243,7 +242,6 @@ export default function ProjectMenu({
         aria-expanded={open}
         aria-controls={open ? 'project-menu' : undefined}
         onClick={() => {
-          setFailed(false);
           setOpen(!open);
         }}
       >
@@ -289,7 +287,6 @@ export default function ProjectMenu({
             <Icon name="question-circle" size={15} />
             帮助
           </button>
-          {failed && <span role="alert">无法打开项目仓库</span>}
         </div>
       )}
     </div>

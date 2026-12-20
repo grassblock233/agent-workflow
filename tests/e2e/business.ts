@@ -295,7 +295,7 @@ try {
   const bar = p.locator('.studio-snapshot-pane .canvas-bar');
   await bar.locator('[aria-current="page"]').waitFor();
   assert.doesNotMatch(await bar.innerText(), /节点\s*\d+|边\s*\d+|上次执行子图/);
-  assert.equal(await p.locator('.studio-notice').filter({ hasText: '上次执行子图' }).count(), 0);
+  assert.equal(await p.locator('.proj-inline-alert').filter({ hasText: '上次执行子图' }).count(), 0);
   const frameNodes = p.locator('.studio-snapshot-pane .react-flow__node');
   for (const label of ['编排器', '汇总 Agent', '审查 Agent', '判断 Agent', '原编排器总结']) {
     await frameNodes.filter({ hasText: label }).first().waitFor();
@@ -327,6 +327,12 @@ try {
   await p.locator('.studio-tab-pane:visible .react-flow__node[data-id="execution"]').waitFor();
 
   const runHash = '#project/' + project.id + '/run/' + runId;
+  await p.goto(url + '/#project/' + project.id + '/run/missing-run');
+  const missingRun = p.locator('.success-toasts [role="alert"]').filter({ hasText: '找不到该运行记录' });
+  await missingRun.waitFor();
+  assert.equal(await p.locator('.proj-inline-alert').filter({ hasText: '找不到该运行记录' }).count(), 0);
+  await missingRun.getByRole('button', { name: '关闭错误提示' }).click();
+  await missingRun.waitFor({ state: 'detached' });
   // The project root is locked while the page holds an editing session; leave it before
   // reopening the same directory with a separate database and no event stream.
   await button('工程菜单').click();

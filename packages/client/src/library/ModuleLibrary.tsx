@@ -1,4 +1,4 @@
-import { useSuccessToast } from '../primitives/SuccessToasts';
+import { useErrorToast, useSuccessToast } from '../primitives/SuccessToasts';
 import {
   useCallback,
   useEffect,
@@ -142,8 +142,8 @@ export default function ModuleLibrary({
   const [modules, setModules] = useState<LibraryModule[]>();
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
-  const [problem, setProblem] = useState('');
   const notify = useSuccessToast();
+  const report = useErrorToast();
   const [busyKey, setBusyKey] = useState('');
   const [dialog, setDialog] = useState<DialogState>();
   const trigger = useRef<HTMLElement | null>(null);
@@ -194,13 +194,12 @@ export default function ModuleLibrary({
     )
       return;
     setBusyKey('remove:' + card.id);
-    setProblem('');
     try {
       await projects.removeModule(project.id, card.id, card.resource.version);
       notify(`已删除模块“${card.name}”。`);
       await refresh();
     } catch (failure) {
-      setProblem(describeProjectError(failure, 'library'));
+      report(describeProjectError(failure, 'library'));
     } finally {
       setBusyKey('');
     }
@@ -208,7 +207,6 @@ export default function ModuleLibrary({
 
   function open(event: ReactMouseEvent<HTMLButtonElement>, next: DialogState) {
     trigger.current = event.currentTarget;
-    setProblem('');
     setDialog(next);
   }
 
@@ -228,7 +226,6 @@ export default function ModuleLibrary({
             type="button"
             className="proj-btn"
             onClick={() => {
-              setProblem('');
               setLoading(true);
               void load();
             }}
@@ -244,11 +241,6 @@ export default function ModuleLibrary({
           </button>
         </div>
       </header>
-      {problem && (
-        <p className="proj-alert" role="alert">
-          {problem}
-        </p>
-      )}
       {missing.length > 0 && (
         <section className="lib-card lib-missing">
           <header className="lib-card-head">

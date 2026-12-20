@@ -2,7 +2,7 @@ import { useRef, useState } from 'react';
 import type { Catalog, ProjectInfo, Resource, Workflow } from '@weave/contracts';
 import type { NodeCatalog } from '../api/index';
 import { workflowTemplateApi } from '../api/library';
-import { useSuccessToast } from '../primitives/SuccessToasts';
+import { useErrorToast, useSuccessToast } from '../primitives/SuccessToasts';
 import { simpleError } from '../projects/logic';
 import ModuleEditor, { type ModuleEditorHandle } from './ModuleEditor';
 
@@ -20,23 +20,22 @@ export default function WorkflowTemplates({
   error: string;
 }) {
   const notify = useSuccessToast();
+  const report = useErrorToast();
   const editor = useRef<ModuleEditorHandle>(null);
   const [preview, setPreview] = useState<Template>();
   const [sourceId, setSourceId] = useState(project.workflows[0]?.id ?? '');
   const source = project.workflows.find(row => row.id === sourceId);
   const [name, setName] = useState(source?.value.name ?? '');
-  const [problem, setProblem] = useState('');
   const [busy, setBusy] = useState(false);
 
   async function change(action: () => Promise<unknown>, message: string) {
     setBusy(true);
-    setProblem('');
     try {
       await action();
       notify(message);
       await refresh();
     } catch (failure) {
-      setProblem(simpleError(failure, '模板操作失败，请刷新后重试。'));
+      report(simpleError(failure, '模板操作失败，请刷新后重试。'));
     } finally {
       setBusy(false);
     }
@@ -57,7 +56,7 @@ export default function WorkflowTemplates({
         </div>
         <button className="proj-btn" disabled={busy} onClick={refresh}>刷新</button>
       </header>
-      {(problem || error) && <p className="proj-alert" role="alert">{problem || error}</p>}
+      {error && <p className="proj-alert" role="alert">{error}</p>}
       {project.workflows.length > 0 && (
         <section className="lib-section">
           <header className="lib-section-head"><h2>从工程保存模板</h2></header>
@@ -66,7 +65,7 @@ export default function WorkflowTemplates({
             event.preventDefault();
             if (!source || busy || !name.trim()) return;
             if (templates.some(row => row.value.name === name.trim())) {
-              setProblem('已有同名模板，请更换模板名称。');
+              report('已有同名模板，请更换模板名称。');
               return;
             }
             const { graph, layout } = source.value;

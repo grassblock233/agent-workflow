@@ -1,4 +1,4 @@
-import { useSuccessToast } from '../primitives/SuccessToasts';
+import { useErrorToast, useSuccessToast } from '../primitives/SuccessToasts';
 import {
   useCallback,
   useEffect,
@@ -286,7 +286,7 @@ export default function ProjectShell({
     }
   });
   const notify = useSuccessToast();
-  const [notice, setNotice] = useState('');
+  const report = useErrorToast();
   const [gitRefreshKey, setGitRefreshKey] = useState(0);
   const git = useProjectGit(projectId, project?.workspaceVersion);
   const [retrySnapshot, setRetrySnapshot] = useState(0);
@@ -902,7 +902,7 @@ export default function ProjectShell({
         handledRun.current = undefined;
         setSnapshot(undefined);
         setSnapshotView({});
-        setNotice('找不到该运行记录，可能已被移除。');
+        report('找不到该运行记录，可能已被移除。');
         onNavigate(projectPageHash(projectId, 'runs'));
         return;
       }
@@ -1003,7 +1003,7 @@ export default function ProjectShell({
         updateCardTab('run');
       }
       if (target.missing)
-        setNotice(target.missing === 'interaction' ? '待处理事项已处理或不存在。' : '找不到要定位的节点。');
+        report(target.missing === 'interaction' ? '待处理事项已处理或不存在。' : '找不到要定位的节点。');
       return;
     }
     const next: Partial<RunViewState> = { runId: view.id };
@@ -1029,11 +1029,11 @@ export default function ProjectShell({
           setPendingTarget({ runId: request.runId, interactionId: item.id });
         }
       } else {
-        setNotice('待处理事项已处理或不存在。');
+        report('待处理事项已处理或不存在。');
       }
     }
     if (target.missing)
-      setNotice(target.missing === 'interaction' ? '待处理事项已处理或不存在。' : '找不到要定位的节点。');
+      report(target.missing === 'interaction' ? '待处理事项已处理或不存在。' : '找不到要定位的节点。');
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pendingFocus, snapshot?.runId, snapshotLiveView, activeStreamView, activeId]);
 
@@ -1656,7 +1656,7 @@ export default function ProjectShell({
         setStarting(undefined);
         const message = simpleError(error, '启动失败，请核对运行历史。');
         setSkillPrompt((old) => (old ? { ...old, error: message } : undefined));
-        setNotice(message);
+        if (!skillPrompt) report(message);
       }
     }
   }
@@ -1683,14 +1683,13 @@ export default function ProjectShell({
     if (!activeStreamView || !isActivePhase(phase)) return;
     const expectedVersion = activeStreamView.version ?? boundSummary?.version ?? 0;
     setCancelling(boundRunId);
-    setNotice('');
     try {
       await projects.cancelRun(boundRunId, expectedVersion);
       activeStream.refresh();
       void refreshRuns();
     } catch (error) {
       setCancelling(undefined);
-      setNotice(simpleError(error, '终止请求失败；已核对最新运行状态，可重试。'));
+      report(simpleError(error, '终止请求失败；已核对最新运行状态，可重试。'));
       activeStream.refresh();
       void refreshRuns();
     }
@@ -1742,7 +1741,7 @@ export default function ProjectShell({
       updateRunView({ frameId: slot.child.id, selected: undefined, edge: undefined });
       return;
     }
-    setNotice(runEnterMessage(slot));
+    report(runEnterMessage(slot));
   }
 
   function handleSnapshotEnter(nodeId: string) {
@@ -1758,7 +1757,7 @@ export default function ProjectShell({
       }));
       return;
     }
-    setNotice('快照中没有该节点的执行子图。');
+    report('快照中没有该节点的执行子图。');
   }
 
   function openLastFrame(runIdKey: string, frameId: string, parentNodeId: string) {
@@ -1795,7 +1794,7 @@ export default function ProjectShell({
       goPage('modules');
       return;
     }
-    setNotice('当前草稿中没有对应的当前定义。');
+    report('当前草稿中没有对应的当前定义。');
   }
 
   function handleEditorEnter(
@@ -1824,9 +1823,9 @@ export default function ProjectShell({
           return;
         }
         if (decision.reason === 'missing') {
-          setNotice('当前模块定义不存在或已被删除；可在模块库查看。');
+          report('当前模块定义不存在或已被删除；可在模块库查看。');
         } else {
-          setNotice('模块定义或执行配置已变化，已优先打开当前定义；上次执行子图可在「运行」页查看。');
+          report('模块定义或执行配置已变化，已优先打开当前定义；上次执行子图可在「运行」页查看。');
         }
         if (node.type === 'module') goPage('modules');
         return;
@@ -1839,11 +1838,11 @@ export default function ProjectShell({
     const projectModule =
       node?.type === 'module' ? resolveProjectModuleTarget(node.config, projectModules) : undefined;
     if (projectModule?.known) {
-      setNotice('已打开模块库查看当前定义。');
+      notify('已打开模块库查看当前定义。');
       goPage('modules');
       return;
     }
-    setNotice('该节点没有可编辑的当前定义；运行后可在画布上查看执行子图。');
+    report('该节点没有可编辑的当前定义；运行后可在画布上查看执行子图。');
   }
 
   function openPendingItem(item: {
@@ -1885,7 +1884,7 @@ export default function ProjectShell({
         updateCardTab('run');
       }
       if (target.missing)
-        setNotice(target.missing === 'interaction' ? '待处理事项已处理或不存在。' : '找不到要定位的节点。');
+        report(target.missing === 'interaction' ? '待处理事项已处理或不存在。' : '找不到要定位的节点。');
       return;
     }
     if (!snapshot && mode === 'edit' && runIdKey === boundRunId && lastView) {
@@ -1915,7 +1914,7 @@ export default function ProjectShell({
     if (!targetView) return;
     const found = findSlot(targetView.graph, slotId);
     if (!found) {
-      setNotice('原节点调用已不在当前运行快照中，可在运行历史中查看完整记录。');
+      report('原节点调用已不在当前运行快照中，可在运行历史中查看完整记录。');
       return;
     }
     if (snapshot) {
@@ -2211,14 +2210,6 @@ export default function ProjectShell({
             <span>{leaseError || '工程已被其他会话占用，当前更改已保留但禁止保存。'}</span>
             <button type="button" className="proj-btn" onClick={retryLease}>
               重新取得工程锁
-            </button>
-          </div>
-        )}
-        {notice && (
-          <div className="proj-inline-alert studio-notice" role="status">
-            <span>{notice}</span>
-            <button type="button" className="proj-btn quiet" onClick={() => setNotice('')}>
-              关闭
             </button>
           </div>
         )}
@@ -2708,7 +2699,7 @@ export default function ProjectShell({
                           ? showCurrentDefinition
                           : undefined
                       }
-                      onNotice={setNotice}
+                      onNotice={report}
                     />}
                     {!expanded && cardCollapsed && (
                       <button
@@ -2736,7 +2727,7 @@ export default function ProjectShell({
                           activeStream.refresh();
                           void refreshRuns();
                         }}
-                        onNotice={setNotice}
+                        onNotice={report}
                       />
                     )}
                   </div>

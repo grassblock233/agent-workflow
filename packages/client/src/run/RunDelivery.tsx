@@ -1,3 +1,4 @@
+import { useErrorToast } from '../primitives/SuccessToasts';
 import { useState, type FormEvent } from 'react';
 import type { Operation, Values } from '@weave/contracts';
 import { request, toText } from '../api/index';
@@ -28,7 +29,7 @@ function OperationReconcile({
 }) {
   const [remark, setRemark] = useState('');
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState('');
+  const report = useErrorToast();
   if (!live) return <p className="run-hint">历史运行只读，不能重新核对。</p>;
   if (!operation.canReconcile) return <p className="run-hint">该操作当前不可重新核对。</p>;
 
@@ -36,7 +37,6 @@ function OperationReconcile({
     event.preventDefault();
     if (busy || !online) return;
     setBusy(true);
-    setError('');
     try {
       await request(
         'runs/' +
@@ -50,7 +50,7 @@ function OperationReconcile({
       setRemark('');
       onDone();
     } catch (failure) {
-      setError(simpleError(failure, '核对失败，请重试。'));
+      report(simpleError(failure, '核对失败，请重试。'));
     } finally {
       setBusy(false);
     }
@@ -69,16 +69,10 @@ function OperationReconcile({
           disabled={busy}
           onChange={(event) => {
             setRemark(event.target.value);
-            if (error) setError('');
           }}
         />
       </label>
       <small>仅检查已有结果。说明会保存在记录中，无法核实时仍保留待核对状态。</small>
-      {error && (
-        <p className="proj-alert" role="alert">
-          {error}
-        </p>
-      )}
       <div className="run-save-actions">
         <button type="submit" className="proj-btn" disabled={!online || busy}>
           {busy ? '正在核对…' : '重新核对'}

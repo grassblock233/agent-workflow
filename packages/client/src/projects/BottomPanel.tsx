@@ -1,3 +1,4 @@
+import { useErrorToast } from '../primitives/SuccessToasts';
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import type { ProjectInfo, Values } from '@weave/contracts';
 import { ProjectGitTask, type ProjectGitState } from './ProjectGit';
@@ -201,7 +202,7 @@ function PanelContent({
 
   const delivery = run ? deliveryOf(run) : undefined;
   const issues = issuesFor(project, run, nodes);
-  const [retryError, setRetryError] = useState('');
+  const report = useErrorToast();
 
   function issueAction(issue: BottomIssue) {
     if (issue.action === 'settings') {
@@ -355,15 +356,13 @@ function PanelContent({
             {!snapshot && run?.status === 'paused' && run.reason === 'GIT_BASE_UNAVAILABLE' && (
               <div>
                 <button className="proj-btn" type="button" onClick={async () => {
-                  setRetryError('');
                   try {
                     await projects.retryRecovery(projectId);
                     onRefreshRun?.();
                   } catch (error) {
-                    setRetryError((error as Error).message);
+                    report((error as Error).message);
                   }
                 }}>重新核对工程 Git</button>
-                {retryError && <p role="alert">{retryError}</p>}
               </div>
             )}
             {run && (

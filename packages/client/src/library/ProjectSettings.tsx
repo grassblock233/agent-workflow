@@ -1,4 +1,4 @@
-import { useSuccessToast } from '../primitives/SuccessToasts';
+import { useErrorToast, useSuccessToast } from '../primitives/SuccessToasts';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import type {
   Catalog,
@@ -63,25 +63,20 @@ export default function ProjectSettings({
   const [name, setName] = useState(project.name);
   const [nameBusy, setNameBusy] = useState(false);
   const notify = useSuccessToast();
+  const report = useErrorToast();
   const [nameError, setNameError] = useState('');
   const [modelBusy, setModelBusy] = useState(false);
-  const [modelError, setModelError] = useState('');
   const [recheckBusy, setRecheckBusy] = useState(false);
-  const [recheckNotice, setRecheckNotice] = useState('');
-  const [recheckError, setRecheckError] = useState('');
   const workspace = catalog?.workspaces.find((row) => row.id === projectId);
   const [grants, setGrants] = useState<Record<string, string>>(() => ({
     ...(workspace?.value.grants ?? {}),
   }));
   const [workspaceWrite, setWorkspaceWrite] = useState(() => workspace?.value.write !== false);
   const [grantsBusy, setGrantsBusy] = useState(false);
-  const [grantsError, setGrantsError] = useState('');
-  const [revealProblem, setRevealProblem] = useState('');
   const [movePreview, setMovePreview] = useState<MovePreview>();
   const [moveChooser, setMoveChooser] = useState(false);
   const [moveFallback, setMoveFallback] = useState(false);
   const [moveBusy, setMoveBusy] = useState(false);
-  const [moveError, setMoveError] = useState('');
   const moveTrigger = useRef<HTMLButtonElement>(null);
   const desktop = desktopBridge() !== undefined;
 
@@ -93,12 +88,7 @@ export default function ProjectSettings({
     if (!workspace) return;
     setGrants({ ...(workspace.value.grants ?? {}) });
     setWorkspaceWrite(workspace.value.write !== false);
-    setGrantsError('');
   }, [workspace?.id, workspace?.version]);
-
-  useEffect(() => {
-    setGrantsError('');
-  }, [projectId]);
 
   async function rename(event: FormEvent) {
     event.preventDefault();
@@ -114,7 +104,7 @@ export default function ProjectSettings({
       onProjectUpdate(updated);
       notify('工程已重命名为“' + updated.name + '”。');
     } catch (failure) {
-      setNameError(describeProjectError(failure, 'library'));
+      report(describeProjectError(failure, 'library'));
     } finally {
       setNameBusy(false);
     }
@@ -123,34 +113,30 @@ export default function ProjectSettings({
   async function setDefaultModel(value: string) {
     if (modelBusy) return;
     setModelBusy(true);
-    setModelError('');
     try {
       const updated = await projects.update(projectId, { defaultModelId: value || null });
       onProjectUpdate(updated);
       notify('默认模型已更新。');
     } catch (failure) {
-      setModelError(describeProjectError(failure, 'library'));
+      report(describeProjectError(failure, 'library'));
     } finally {
       setModelBusy(false);
     }
   }
 
   async function revealProject() {
-    setRevealProblem('');
     const result = await revealDesktopProject(projectId);
     if (result.ok) notify('已在文件管理器中显示工程目录。');
     else
-      setRevealProblem(result.code === 'UNAVAILABLE' ? result.message : revealError(result.code));
+      report(result.code === 'UNAVAILABLE' ? result.message : revealError(result.code));
   }
 
   async function loadMovePreview(target: string): Promise<void> {
-    setMoveError('');
     const preview = await projects.movePreview(projectId, target);
     setMovePreview(preview);
   }
 
   async function startMove(): Promise<void> {
-    setMoveError('');
     setMovePreview(undefined);
     const bridge = desktopBridge();
     if (!bridge) {
@@ -164,7 +150,7 @@ export default function ProjectSettings({
       try {
         await loadMovePreview(choice.path);
       } catch (error) {
-        setMoveError(describeProjectError(error, 'move'));
+        report(describeProjectError(error, 'move'));
       }
       return;
     }
@@ -176,7 +162,6 @@ export default function ProjectSettings({
   async function confirmMove(): Promise<void> {
     if (!movePreview || moveBusy) return;
     setMoveBusy(true);
-    setMoveError('');
     try {
       const updated = await projects.move(projectId, {
         path: movePreview.to,
@@ -187,7 +172,7 @@ export default function ProjectSettings({
       onProjectUpdate(updated);
       await onReloadProject().catch(() => undefined);
     } catch (error) {
-      setMoveError(describeProjectError(error, 'move'));
+      report(describeProjectError(error, 'move'));
     } finally {
       setMoveBusy(false);
     }
@@ -196,17 +181,15 @@ export default function ProjectSettings({
   async function recheck() {
     if (recheckBusy) return;
     setRecheckBusy(true);
-    setRecheckError('');
-    setRecheckNotice('');
     try {
       const updated = await onReloadProject();
       if (updated.missing.length) {
-        setRecheckNotice(`重新检查完成：仍有 ${updated.missing.length} 项依赖缺失。`);
+        report(`重新检查完成：仍有 ${updated.missing.length} 项依赖缺失。`);
       } else {
         notify('重新检查完成：依赖检查通过。');
       }
     } catch (failure) {
-      setRecheckError(describeProjectError(failure, 'library'));
+      report(describeProjectError(failure, 'library'));
     } finally {
       setRecheckBusy(false);
     }
@@ -216,7 +199,6 @@ export default function ProjectSettings({
     event.preventDefault();
     if (grantsBusy || !workspace) return;
     setGrantsBusy(true);
-    setGrantsError('');
     try {
       await request('workspaces', {
         id: projectId,
@@ -231,7 +213,7 @@ export default function ProjectSettings({
       await onReloadResources();
       notify('工具授权已保存；新请求按当前授权检查，已提交的等待仍需再次核对。');
     } catch (failure) {
-      setGrantsError(describeProjectError(failure, 'save'));
+      report(describeProjectError(failure, 'save'));
     } finally {
       setGrantsBusy(false);
     }
@@ -384,28 +366,12 @@ export default function ProjectSettings({
                 disabled={moveBusy}
                 onClick={() => {
                   setMovePreview(undefined);
-                  setMoveError('');
                 }}
               >
                 取消
               </button>
             </div>
           </div>
-        )}
-        {moveError && (
-          <p className="proj-alert" role="alert">
-            {moveError}
-          </p>
-        )}
-        {modelError && (
-          <p className="proj-alert" role="alert">
-            {modelError}
-          </p>
-        )}
-        {revealProblem && (
-          <p className="proj-alert" role="alert">
-            {revealProblem}
-          </p>
         )}
       </section>
 
@@ -425,16 +391,6 @@ export default function ProjectSettings({
             <Icon name="arrow-clockwise" size={14} /> {recheckBusy ? '检查中…' : '重新检查'}
           </button>
         </header>
-        {recheckNotice && (
-          <p className="proj-notice" role="status">
-            <Icon name="check-lg" size={13} /> {recheckNotice}
-          </p>
-        )}
-        {recheckError && (
-          <p className="proj-alert" role="alert">
-            {recheckError}
-          </p>
-        )}
         {project.missing.length > 0 && (
           <ul className="lib-missing-list">
             {project.missing.map((item) => {
@@ -490,7 +446,6 @@ export default function ProjectSettings({
                     disabled={grantsBusy}
                     onChange={(event) => {
                       setGrants((current) => ({ ...current, [name]: event.target.value }));
-                      if (grantsError) setGrantsError('');
                     }}
                   >
                     <option value="allow">自动执行</option>
@@ -507,16 +462,10 @@ export default function ProjectSettings({
                 disabled={grantsBusy}
                 onChange={(event) => {
                   setWorkspaceWrite(event.target.checked);
-                  if (grantsError) setGrantsError('');
                 }}
               />
               允许文件写入（关闭后文件写入、补丁与 Shell 请求按只读处理）
             </label>
-            {grantsError && (
-              <p className="proj-alert" role="alert">
-                {grantsError}
-              </p>
-            )}
             <div className="lib-move-actions">
               <button type="submit" className="proj-btn primary" disabled={grantsBusy}>
                 {grantsBusy ? '正在保存…' : '保存授权'}

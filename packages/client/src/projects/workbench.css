@@ -5,10 +5,6 @@
   --studio-card-inset: 12px;
 }
 
-.studio-notice {
-  margin: 0 14px 8px;
-}
-
 /* ---- node status slot (icon + short text, independent from selected style) ---- */
 .node-card > header {
   align-items: center;
