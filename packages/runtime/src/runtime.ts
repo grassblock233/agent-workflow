@@ -101,6 +101,8 @@ export type Job = MemoryState & {
   capabilities?: Record<string, unknown>;
   /** 归档时固化的公开轨迹与统计，释放私有实例上下文后历史仍可读取。 */
   frozenTrace?: Trace[];
+  /** 本机侧卡独占。以业务请求 ID 关联，生成工程镜像前移除。 */
+  localThoughts?: Record<string, { reasoning?: string; summary?: string }>;
   frozenUsage?: Snapshot['usage'];
   frozenCapabilityState?: Snapshot['capabilityState'];
   privateReleased?: boolean;
@@ -289,7 +291,7 @@ type AgentOptions = {
   beforePrepare?: (agent: Instance, inv: Invocation) => void;
   grantedTools?: string[];
   permitted?: (name:string, args:unknown)=>boolean;
-  publicSpeaker?: { discussion: string; topic: string };
+  publicSpeaker?: { discussion: string; topic: string; round?: number };
   /** Management scope for member tools; defaults to the current frame. */
   scope?: string;
   /** Limits used when the management scope is created. */
@@ -1517,7 +1519,10 @@ export class Runtime {
         return capabilityPolicy ?? policy(call);
       };
       const streams = new Map<string, ReturnType<Runtime['redact']['stream']>>();
+      let thought: { reasoning?: string; summary?: string } = {};
       const publish = (requestId: string, type: string, text: string) => {
+        if (type === 'reasoning') thought.reasoning = (thought.reasoning ?? '') + text;
+        if (type === 'reasoning-summary') thought.summary = (thought.summary ?? '') + text;
         const speaker = o.publicSpeaker && type === 'text' &&
           inv.requests.some((s) => s.requestId === requestId && s.kind === 'business')
           ? { ...o.publicSpeaker, role: agent.definition.name, nodeInvocationId: ctx.slot.id }
@@ -1573,6 +1578,13 @@ export class Runtime {
               if (tail) publish(step.requestId, type, tail);
             }
             streams.clear();
+            if (step.kind === 'business') {
+              const summary = step.reply?.blocks.map(b => b.type === 'reasoning-summary' ? b.text : '').join('');
+              if (summary) thought.summary = this.redact.text(summary);
+              if (thought.reasoning || thought.summary)
+                (this.job.localThoughts ??= {})[step.requestId] = thought;
+            }
+            thought = {};
           },
           progress: (e, s) => {
             if (s.kind === 'business' && (e.type === 'text' || e.type === 'reasoning' || e.type === 'reasoning-summary')) progress(s, e.type, e.text);

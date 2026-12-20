@@ -30,7 +30,7 @@ const finishGate = new Promise<void>((resolve) => {
 });
 const fixture = scripted(
   startAnalysis(),
-  answer('确认'.repeat(1000)),
+  answer('确认'.repeat(1000) + '\n\n| 需求 | 结果 |\n| --- | --- |\n| 检查 | 通过 |'),
   { status: 'failed', code: 'CONTEXT_LENGTH_EXCEEDED', text: '', blocks: [] },
   answer('历史摘要仅用于模型输入'),
   answer('', secondSelection()),
@@ -509,6 +509,45 @@ try {
   assert.equal(await roleModel.inputValue(), '$role');
   await role.uncheck();
   await cardTab('运行').click();
+  const topicButton = p.getByLabel('议题列表', { exact: true });
+  await topicButton.click({ timeout: 5000 });
+  const topicCard = p.locator('.run-topic-card');
+  const cardBounds = await topicCard.boundingBox();
+  const headerBounds = await p.locator('.run-node .run-inspector-head').boundingBox();
+  assert.ok(cardBounds && headerBounds && cardBounds.width <= headerBounds.width + 1);
+  assert.ok(Math.abs(cardBounds.x + cardBounds.width - headerBounds.x - headerBounds.width) < 2);
+  await topicCard.getByText('标题', { exact: true }).waitFor({ timeout: 5000 });
+  assert.match(await topicCard.innerText(), /1 \/ 1 已完成/);
+  assert.equal(await topicCard.locator('li small').innerText(), '已完成');
+  assert.equal(await p.locator('.run-node .run-inspector-head [aria-label="关闭"]').count(), 0);
+  assert.equal(await p.locator('.process-divider').getByText('标题', { exact: true }).count(), 0);
+  const narrow = await p.addStyleTag({ content: '.run-node { width: 260px !important; }' });
+  for (const label of [topicCard.locator('li > span'), p.locator('.process-speaker strong').first()]) {
+    assert.ok(await label.evaluate(el => {
+      const original = el.textContent;
+      el.textContent = 'LongName'.repeat(20);
+      const parent = el.parentElement!;
+      const fits = parent.scrollWidth <= parent.clientWidth + 1;
+      el.textContent = original;
+      return fits;
+    }));
+  }
+  await p.keyboard.press('Escape');
+  await topicCard.waitFor({ state: 'hidden', timeout: 3000 });
+  await topicButton.click();
+  await p.locator('.run-node-title').click();
+  await topicCard.waitFor({ state: 'hidden', timeout: 3000 });
+  const speech = p.locator('.process-text').filter({ hasText: '确认'.repeat(100) }).first();
+  await speech.getByRole('button', { name: '展开全文' }).click({ timeout: 5000 });
+  assert.equal(await speech.locator('.process-preview').count(), 0);
+  await speech.locator('table').waitFor({ timeout: 3000 });
+  assert.ok(await speech.evaluate(el => el.scrollWidth <= el.clientWidth + 1));
+  await narrow.evaluate(el => el.parentNode?.removeChild(el));
+  await speech.getByRole('button', { name: '收起' }).click();
+  assert.equal(await speech.locator('.process-preview').count(), 1);
+  const avatar = speech.locator('.process-avatar');
+  assert.ok(await avatar.isVisible());
+  assert.equal(await avatar.innerText(), Array.from(await speech.locator('.process-speaker strong').innerText())[0]);
   const compression = p.locator('.process-compression');
   await compression.getByText(/上下文已压缩.*2 条历史消息/).click();
   await compression.getByText(/预计输入从/).waitFor();

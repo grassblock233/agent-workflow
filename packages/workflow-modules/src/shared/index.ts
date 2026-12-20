@@ -41,7 +41,7 @@ export interface ModuleRuntime {
       beforePrepare?: (agent: Instance, inv: Invocation) => void;
       grantedTools?: string[];
       permitted?: (name:string, args:unknown)=>boolean;
-      publicSpeaker?: { discussion: string; topic: string };
+      publicSpeaker?: { discussion: string; topic: string; round?: number };
       extra?: (agent: Instance, inv: Invocation) => Tool[];
       settle?: (wait: Wait) => Finished | undefined;
       blocked?: () => string | undefined;

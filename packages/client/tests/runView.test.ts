@@ -14,7 +14,7 @@ import type {
 } from '@weave/contracts';
 import type { RunSnapshot } from '../src/run/types';
 import { TraceEntry, TraceTools } from '../src/run/RunTrace';
-import RunInspector from '../src/run/RunInspector';
+import RunInspector, { discussionTopics } from '../src/run/RunInspector';
 import MarkdownText from '../src/primitives/MarkdownText';
 import ProcessView, { ToolActivityList } from '../src/run/ProcessView';
 import { processSegments, filterProcessSegments, speakerLabels } from '../src/run/processModel';
@@ -127,7 +127,6 @@ test('检查器：数据边显示端点、轮次与传递值', () => {
       refreshKey: 3,
       live: true,
       online: true,
-      onSelect: () => {},
       onEnter: () => {},
       onEdgeClose: () => {},
     }),
@@ -175,7 +174,6 @@ test('检查器：节点显示公开过程与子图入口，不再出现重跑�
         live: true,
         online: true,
         mode: 'run',
-        onSelect: () => {},
         onEnter: () => {},
         onEdgeClose: () => {},
         ...over,
@@ -425,11 +423,11 @@ test('群聊按议题关联公开依据，缺少摘要时保留原文', () => {
     row('discussion.speech', '未再次点名'),
   ];
   const html = renderToStaticMarkup(createElement(ProcessView, { entries }));
-  assert.equal(html.match(/<details/g)?.length, 3);
-  assert.equal(html.match(/主持人提问 · 如何恢复/g)?.length, 1);
-  assert.match(html, /主持人提问 · 如何恢复？.*误删可恢复。.*<\/details>.*<strong>保留五秒<\/strong>/s);
+  assert.equal(html.match(/<details/g)?.length, 2);
+  assert.equal(html.match(/如何恢复/g)?.length, 1);
+  assert.match(html, /主持人.*如何恢复？.*误删可恢复。.*<\/details>.*<strong>保留五秒<\/strong>/s);
   assert.match(html, /历史发言.*已达成一致。.*结论.*只有一行/s);
-  assert.doesNotMatch(html, /隐藏内容|<details open|主持人提问 · 其他提问/);
+  assert.doesNotMatch(html, /隐藏内容|<details open|发言背景|主持人提问 ·/);
 });
 
 test('Markdown 保留可滚动代码和表格，移除复制操作', () => {
@@ -501,6 +499,79 @@ test('运行卡片只在压缩生效时显示一次，按实例筛选，不展�
   assert.deepEqual(segments.map(s => s.kind), ['text', 'compression', 'text', 'text']);
   assert.equal(filterProcessSegments(segments, segments[3].speaker).length, 1);
   const html = renderToStaticMarkup(createElement(ProcessView, { entries }));
-  assert.match(html, /开始.*主持人 · 上下文已压缩.*4 条历史消息.*3,000 tokens.*5,100.*2,100.*继续讨论/s);
+  assert.match(html, /开始.*上下文已压缩.*4 条历史消息.*3,000 tokens.*5,100.*2,100.*继续讨论/s);
   assert.doesNotMatch(html, /内部摘要|第二段摘要|NO_LEGAL_CUT/);
+});
+
+test('议题列表按节点隔离，同一讨论内改名保留原顺序', () => {
+  const row = (discussion: string, topic: string, text: string, nodeInvocationId = 'chat'): Trace => ({
+    id: text, nodeInvocationId, type: 'discussion.topic', time: '', detail: { discussion, topic, text },
+  });
+  const topics = discussionTopics([
+    row('a', 'T1', '旧标题'), row('a', 'T2', '布局'), row('a', 'T1', '新标题'),
+    row('b', 'T1', '配色'), row('a', 'T3', '其他节点', 'other'),
+  ], 'chat');
+  assert.deepEqual(topics.map(topic => topic.title), ['新标题', '布局', '配色']);
+});
+
+test('议题按讨论与节点匹配裁决，终止保留已完成状态', () => {
+  const rows: Trace[] = [];
+  function add(type: string, topic: string, title = topic) {
+    rows.push({ id: String(rows.length), nodeInvocationId: 'slot', type: 'discussion.' + type,
+      detail: { discussion: 'd', topic, text: title }, time: '' });
+  }
+  for (const id of ['a', 'b', 'c', 'd']) add('topic', id);
+  add('selection', 'a');
+  add('conclusion', 'a');
+  add('speech', 'b');
+  add('topic', 'b', '重新命名');
+  add('selection', 'c');
+  const pending: Interaction = {
+    kind: 'arbitration', source: 'slot', id: 'vote', status: 'Pending', title: '裁决',
+    revision: 1, details: { discussion: 'd', topic: 'c' }, questions: [],
+  };
+  const states = (stopped = false) => discussionTopics(rows, 'slot', [pending,
+    { ...pending, details: { discussion: 'other', topic: 'd' } },
+  ], stopped).map(item => item.state);
+  assert.deepEqual(states(), ['done', 'active', 'arbitration', 'pending']);
+  assert.deepEqual(states(true), ['done', 'stopped', 'stopped', 'stopped']);
+  pending.status = 'Answered';
+  assert.equal(states()[2], 'active');
+  add('conclusion', 'c');
+  assert.equal(states()[2], 'done');
+});
+
+test('主持人与整轮成员的头像先于各自思考和正文，批量发言不重复', () => {
+  const entries: Trace[] = [];
+  function add(type: string, invocationId: string, detail: object) {
+    entries.push({ type, id: String(entries.length), time: '', nodeInvocationId: 'slot',
+      detail: { invocationId, ...detail } });
+  }
+  add('business', 'h', { agent: '需求主持人', instance: 'host', localThought: { reasoning: '安排' },
+    tools: [{ name: 'select_speaker', id: 's', status: 'success' }] });
+  add('discussion.selection', 'h', { agent: '产品', text: '**请复核**' });
+  for (const name of ['产品', '设计'])
+    add('business', name, { agent: name, instance: name, localThought: { reasoning: '检查' }, reply: { text: name + '回答' } });
+  for (const name of ['产品', '设计'])
+    add('discussion.speech', name, { role: name, text: name + '回答', round: 2 });
+  const html = renderToStaticMarkup(createElement(ProcessView, { entries }));
+  assert.equal(html.match(/class="process-avatar"/g)?.length, 3);
+  assert.match(html, /需求主持人<\/strong>.*思考，选择发言人.*<strong>请复核<\/strong>.*产品<\/strong>.*第 2 轮.*思考.*产品回答.*设计<\/strong>.*第 2 轮.*思考.*设计回答/s);
+  assert.doesNotMatch(html, /主持人提问 ·|产品 · 思考/);
+});
+
+test('同一成员连续换轮时新头像出现在本轮思考之前', () => {
+  const entries: Trace[] = [];
+  for (const round of [1, 2]) {
+    const base = { time: '', nodeInvocationId: 'slot' };
+    const detail = { invocationId: 'i' + round, agent: '作者', instance: 'author' };
+    entries.push(
+      { ...base, type: 'business', id: 'b' + round, detail: { ...detail,
+        localThought: { reasoning: '准备' }, reply: { text: '回答' + round } } },
+      { ...base, type: 'discussion.speech', id: 's' + round, detail: { ...detail, round, text: '回答' + round } },
+    );
+  }
+  const html = renderToStaticMarkup(createElement(ProcessView, { entries }));
+  assert.equal(html.match(/class="process-avatar"/g)?.length, 2);
+  assert.match(html, /第 1 轮.*思考.*回答1.*第 2 轮.*思考.*回答2/s);
 });

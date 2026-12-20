@@ -26,7 +26,7 @@ const transport = scripted(
     } finally {
       clearInterval(timer);
     }
-    return answer('', call('memory_write', { pool: '共享 A', text: '验收记忆正文' }));
+    return answer('', { type: 'reasoning-summary', text: '本机专属摘要' }, call('memory_write', { pool: '共享 A', text: '验收记忆正文' }));
   },
   answer('写入完成'),
 );
@@ -200,12 +200,21 @@ try {
   await p.reload();
   await p.locator('.react-flow__node[data-id="worker"]:visible').click({ timeout: 5000 });
   await p.locator('.studio-card-tabs').getByRole('tab', { name: '运行', exact: true }).click({ timeout: 5000 });
-  await p.getByText('模型思考', { exact: true }).click({ timeout: 5000 });
-  await p.locator('.process-rationale p').filter({ hasText: '核对记忆权限' }).waitFor({ timeout: 5000 });
+  const thinkingGroup = p.locator('.process-tools').filter({ hasText: '正在思考' });
+  await thinkingGroup.locator('.process-avatar').waitFor({ timeout: 5000 });
+  assert.equal(await thinkingGroup.locator('.process-avatar').innerText(), '验');
+  await thinkingGroup.locator('.process-tools-head').click();
+  await p.locator('.process-thought summary').filter({ hasText: '核对记忆权限' }).click({ timeout: 5000 });
+  await p.locator('.process-thought p').filter({ hasText: '核对记忆权限' }).waitFor({ timeout: 5000 });
   finishThinking();
   await service.idle();
   assert.equal(service.snapshot(run.runId).status, 'completed');
-  await p.getByText('模型思考', { exact: true }).waitFor({ state: 'detached', timeout: 5000 });
+  assert.doesNotMatch(JSON.stringify(service.projects.readRun(project.id, run.runId)), /核对记忆权限|本机专属摘要|localThought/);
+  assert.doesNotMatch(JSON.stringify(service.trace(run.runId)), /核对记忆权限|localThought/);
+  const worker = service.snapshot(run.runId).graph.slots.find(slot => slot.node === 'worker')!;
+  const history = JSON.stringify(service.projectRunTrace(project.id, run.runId, 0, 100, worker.id));
+  assert.match(history, /核对记忆权限/);
+  assert.match(history, /本机专属摘要/);
   await p.goto('about:blank');
   for (const viewport of [{ width: 1280, height: 720 }, { width: 1440, height: 900 }]) {
     await p.setViewportSize(viewport);
@@ -234,6 +243,14 @@ try {
       return height >= 11 && left >= bounds.left && right <= bounds.right &&
         top >= bounds.top && bottom <= bounds.bottom;
     });
+    await p.locator('.studio-canvas-run [data-id="worker"] .node-card > strong').click();
+    await p.locator('.studio-card-tabs').getByRole('tab', { name: '运行', exact: true }).click();
+    await p.locator('.process-tools-head').filter({ hasText: '思考' }).click({ timeout: 5000 });
+    await p.locator('.process-thought summary').filter({ hasText: '核对记忆权限' }).click();
+    await p.locator('.process-thought p').filter({ hasText: '核对记忆权限' }).waitFor();
+    const avatar = p.locator('.process-body .process-avatar').first();
+    await avatar.waitFor({ timeout: 5000 });
+    assert.equal(await avatar.innerText(), '验');
     const grants = p.locator('.studio-canvas-run .memory-edge');
     assert.equal(await grants.count(), 3);
     assert.deepEqual(await grants.allTextContents(), ['只写', '读写', '只读']);

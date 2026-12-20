@@ -12,7 +12,7 @@ Status: implemented
 
 检索模型、协议和正文记录。[中转站](../../archived/feature/2026-12-06-relay-model-id.md)的自定义模型名与[纯文本](../../archived/bug-fix/2026-12-09-plain-text-agent-prose.md)的正文边界仍有用。新入口使用协议根地址，结构化决定走工具。历史日志、提示词和界面记录不规定网络重试。
 
-强度属于模型资源，协议适配器按 Chat 和 Responses 规则编码。未指定时尊重原开关或供应商默认值，避免升级后改变旧模型的成本。思考和摘要增量只供[运行预览](../feature/2026-12-18-run-view-debugging.md)，完整续传块仍按来源隔离。
+强度属于模型资源，协议适配器按 Chat 和 Responses 规则编码。未指定时尊重原开关或供应商默认值，避免升级后改变旧模型的成本。思考和摘要增量供[本机运行侧卡](../feature/2026-12-20-local-thinking-history.md)预览和回看，完整续传块仍按来源隔离。
 
 ## Alternatives considered
 

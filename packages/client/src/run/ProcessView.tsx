@@ -11,7 +11,9 @@ import {
   withLiveFragments,
   processSpeakers,
   speakerLabels,
+  speakerHeaders,
   toolActivity,
+  type Activity,
   type ProcessToolGroupSegment,
   type ProcessTextSegment,
 } from './processModel';
@@ -19,51 +21,33 @@ import {
 const emptyStream = createFragmentStore();
 
 function Speech({ segment, pause }: { segment: ProcessTextSegment; pause: () => void }) {
-  const { rationale, context } = segment;
+  const preview = segment.discussionType === 'discussion.speech';
+  const { rationale } = segment;
   const [expanded, setExpanded] = useState(false);
   const [long, setLong] = useState(false);
   const content = useRef<HTMLDivElement>(null);
   const id = useId();
   useLayoutEffect(() => {
+    if (!preview) return;
     const element = content.current!;
     const measure = () => {
       const line = parseFloat(getComputedStyle(element).lineHeight);
-      setLong(element.offsetHeight > 4 * line + 1);
+      setLong(element.offsetHeight > 8 * line + 1);
     };
     measure();
     const observer = new ResizeObserver(measure);
     observer.observe(element);
     return () => observer.disconnect();
-  }, []);
+  }, [preview]);
 
   return (
     <>
-      {(segment.reasoning || segment.summary) && (
-        <details className="process-rationale" onToggle={(event) => { if (event.currentTarget.open) pause(); }}>
-          <summary>
-            <Icon name="stars" size={13} />
-            {segment.reasoning ? '模型思考' : '模型思考摘要'}
-            <Icon name="chevron-right" size={11} />
+      {rationale && (
+        <details className="process-tool process-legacy" onToggle={event => { if (event.currentTarget.open) pause(); }}>
+          <summary className="process-tool-row"><Icon name="stars" size={13} />发言依据
+            <span className="process-tool-preview">· {rationale}</span>
           </summary>
-          <div>
-            {segment.summary && <p>{segment.summary}</p>}
-            {segment.reasoning && <p>{segment.reasoning}</p>}
-          </div>
-        </details>
-      )}
-      {(rationale || context) && (
-        <details className="process-rationale" onToggle={(event) => { if (event.currentTarget.open) pause(); }}>
-          <summary>
-            <Icon name={rationale ? 'stars' : 'chat-dots'} size={13} />
-            {rationale ? '思考摘要' : '发言背景'}
-            {context?.round != null && <small>第 {context.round} 轮</small>}
-            <Icon name="chevron-right" size={11} />
-          </summary>
-          <div>
-            {context?.topic && <p>议题 · {context.topic}</p>}
-            {context?.question && <p>主持人提问 · {context.question}</p>}
-            {rationale && <p>{rationale}</p>}
-          </div>
+          <p>{rationale}</p>
         </details>
       )}
       <div className="process-bubble">
@@ -82,25 +66,39 @@ function Speech({ segment, pause }: { segment: ProcessTextSegment; pause: () => 
             <Icon name={expanded ? 'chevron-up' : 'chevron-down'} size={12} />
           </button>
         )}
-        {segment.streaming && <small className="process-streaming">{segment.text ? '正在接收…' : '正在思考…'}</small>}
+        {segment.streaming && <small className="process-streaming">正在接收…</small>}
       </div>
     </>
   );
 }
 
-function Speaker({ name, index }: { name: string; index: number }) {
+function Speaker({ name, index, round }: { name: string; index: number; round?: number }) {
   return (
     <div className="process-speaker" data-color={index % 6}>
-      <span aria-hidden="true">{name.startsWith('成员 ') ? index + 1 : Array.from(name)[0]}</span>
+      <span className="process-avatar" aria-hidden="true">
+        {name.startsWith('成员 ') ? index + 1 : Array.from(name.trim())[0]}
+      </span>
       <strong>{name}</strong>
+      {round != null && <small>第 {round} 轮</small>}
     </div>
   );
 }
 
-export function ToolActivityList({ tools }: Pick<ProcessToolGroupSegment, 'tools'>) {
+export function ToolActivityList({ tools, activities }: Pick<ProcessToolGroupSegment, 'tools'> & { activities?: Activity[] }) {
+  const items: Activity[] = activities ?? tools.map(tool => ({ tool }));
   return (
     <div className="process-tools-body">
-      {tools.map((tool, index) => {
+      {items.map((item, index) => {
+        if ('thought' in item) return (
+          <details className="process-tool process-thought" key={item.request + item.label}>
+            <summary className="process-tool-row">
+              <Icon name="stars" size={14} />{item.label}
+              <span className="process-tool-preview">· {item.thought.slice(0, 160)}</span>
+            </summary>
+            <p>{item.thought}</p>
+          </details>
+        );
+        const { tool } = item;
         const { label, description, category, result } = toolActivity(tool);
         const failed = /fail|error|exception|denied/.test(tool.status ?? '');
         const state = failed ? (toolFailure(tool) === 'CANCELLED' ? '已取消' : toolFailure(tool) || '失败')
@@ -177,6 +175,7 @@ export default function ProcessView({
   const body = useRef<HTMLDivElement>(null);
   const previousCount = useRef(0);
   const visible = useMemo(() => filterProcessSegments(segments, filter || undefined), [segments, filter]);
+  const headers = useMemo(() => speakerHeaders(segments), [segments]);
   const multi = speakers.length > 1;
 
   useEffect(() => {
@@ -283,10 +282,16 @@ export default function ProcessView({
           const id = segment.speaker;
           const name = (id && labels.get(id)) || segment.speakerLabel || '助手';
           const index = (id && positions.get(id)) || 0;
+          const header = headers.get(segment.id);
+          const avatar = header && <Speaker name={name} index={index} round={header.round} />;
           if (segment.kind === 'text') {
+            const { discussionType } = segment;
+            if (discussionType === 'discussion.topic') return null;
+            const conclusion = discussionType === 'discussion.summary' || discussionType === 'discussion.conclusion';
             return (
               <article key={segment.id} className="process-segment process-text">
-                <Speaker name={name} index={index} />
+                {conclusion && <div className="process-divider">{discussionType === 'discussion.summary' ? '讨论汇总' : '议题结论'}</div>}
+                {avatar}
                 <Speech segment={segment} pause={() => setFollow(false)} />
               </article>
             );
@@ -294,13 +299,16 @@ export default function ProcessView({
           if (segment.kind === 'compression') {
             const count = segment.messages ? segment.messages + ' 条历史消息' : segment.steps + ' 组历史记录';
             return (
-              <details key={segment.id} className="process-segment process-tools process-compression"
-                onToggle={event => { if (event.currentTarget.open) setFollow(false); }}>
-                <summary>
-                  {multi && id && name + ' · '}上下文已压缩 · {count}（约减少 {(segment.before - segment.after).toLocaleString('zh-CN')} tokens）
-                </summary>
-                <p>预计输入从 {segment.before.toLocaleString('zh-CN')} 降至 {segment.after.toLocaleString('zh-CN')} tokens。原始记录仍可回看。</p>
-              </details>
+              <section key={segment.id} className="process-segment process-tools">
+                {avatar}
+                <details className="process-compression"
+                  onToggle={event => { if (event.currentTarget.open) setFollow(false); }}>
+                  <summary>
+                    上下文已压缩 · {count}（约减少 {(segment.before - segment.after).toLocaleString('zh-CN')} tokens）
+                  </summary>
+                  <p>预计输入从 {segment.before.toLocaleString('zh-CN')} 降至 {segment.after.toLocaleString('zh-CN')} tokens。原始记录仍可回看。</p>
+                </details>
+              </section>
             );
           }
           if (segment.kind === 'tools') {
@@ -308,6 +316,7 @@ export default function ProcessView({
             const failures = segment.tools.filter((tool) => /fail|error|exception|denied/.test(tool.status ?? '')).length;
             return (
               <section key={segment.id} className={'process-segment process-tools is-' + segment.tone}>
+                {avatar}
                 <button
                   type="button"
                   className="process-tools-head"
@@ -324,20 +333,19 @@ export default function ProcessView({
                 >
                   <Icon name={segment.active ? 'arrow-repeat' : expanded ? 'chevron-down' : 'chevron-right'} size={13} />
                   <span>
-                    {multi && id && name + ' · '}
-                    {segment.summary}
+                    <span className="process-activity-label">{segment.summary}</span>
                     {segment.tone === 'warn' && ' · 等待处理'}
                     {failures > 0 && <span className="tool-failed"> · {failures} 次失败</span>}
                     {failures > 0 && segment.tools.at(-1)?.status === 'success' && ' · 最后一次成功'}
                   </span>
                 </button>
-                {expanded && <ToolActivityList tools={segment.tools} />}
+                {expanded && <ToolActivityList tools={segment.tools} activities={segment.activities} />}
               </section>
             );
           }
           return (
             <section key={segment.id} className="process-segment process-interaction" aria-label={segment.title}>
-              <Speaker name={id ? name : '提问'} index={index} />
+              {avatar}
               {segment.questions.map((question) => (
                 <div className="process-pair" key={question.id}>
                   <div className="process-bubble">{question.question}</div>

@@ -10,8 +10,11 @@ export type ProcessSpeaker = {
   instance?: string;
 };
 
+export type Activity = { tool: TraceTool } | { thought: string; label: string; request: string };
+
 export type ProcessToolGroupSegment = {
   kind: 'tools';
+  round?: number;
   id: string;
   speaker?: string;
   /** Role name for display (speaker keeps the stable instance identity for filtering). */
@@ -19,6 +22,7 @@ export type ProcessToolGroupSegment = {
   instanceId?: string;
   at?: string;
   tools: TraceTool[];
+  activities: Activity[];
   summary: string;
   tone: 'info' | 'warn' | 'error';
   active: boolean;
@@ -33,9 +37,8 @@ export type ProcessTextSegment = {
   at?: string;
   text: string;
   rationale?: string;
-  reasoning?: string;
-  summary?: string;
-  context?: { topic?: string; question?: string; round?: number };
+  discussionType?: string;
+  round?: number;
   streaming?: boolean;
   incomplete?: boolean;
 };
@@ -53,7 +56,7 @@ export type ProcessInteractionSegment = {
 };
 
 export type ProcessCompressionSegment = Pick<ProcessTextSegment,
-  'id' | 'speaker' | 'speakerLabel' | 'instanceId' | 'at'> & {
+  'id' | 'speaker' | 'speakerLabel' | 'instanceId' | 'at' | 'round'> & {
   kind: 'compression';
   steps: number;
   messages?: number;
@@ -210,7 +213,13 @@ export function toolGroupSummary(
     const count = tools.length > 1 ? ' · ' + tools.length + ' 次调用' : '';
     return { summary: (active ? '正在' : '') + summary + count, tone };
   }
-  if (active) return { summary: activeToolText(tools), tone };
+  if (active) {
+    const current = tools.find(tool => !tool.status || tool.status === 'running') ?? tools[0];
+    const args = record(current.arguments);
+    const description = text(args?.description) ?? text(args?.purpose);
+    const label = toolActivity(current).label;
+    return { summary: description ? '正在' + label + ' · ' + description : activeToolText(tools), tone };
+  }
   if (tools.some((tool) => activityLabel(tool.name))) {
     const labels = [...new Set(tools.map((tool) => toolActivity(tool).label))];
     return { summary: labels.join('，'), tone };
@@ -292,15 +301,16 @@ export function processHistory(input: Omit<ProcessInput, 'fragments'>) {
 
   // Invocation rows use their own id. Public speeches can carry only that id.
   const invocations = new Map<string, ProcessSpeaker>();
-  const published = new Map<string, string>();
+  const published = new Map<string, Trace>();
   for (const row of rows) {
     const detail = record(row.detail);
     const id = row.type === 'invocation' ? row.id : text(detail?.invocationId);
     const speech = row.type === 'discussion.speech' && text(detail?.text);
-    if (id && speech) published.set(id, speech.trim());
+    if (id && speech) published.set(id, row);
     // A selection names its recipient, but the invocation belongs to the host.
-    const speaker = row.type === 'discussion.selection' && id
-      ? { id, label: '主持人', role: '主持人' }
+    const host = ['discussion.selection', 'discussion.summary', 'discussion.conclusion'].includes(row.type);
+    const speaker = host
+      ? { id: id ?? '主持人', label: '主持人', role: '主持人' }
       : speakerOf(detail, id);
     if (!id || !speaker) continue;
     const previous = invocations.get(id);
@@ -309,9 +319,10 @@ export function processHistory(input: Omit<ProcessInput, 'fragments'>) {
     }
   }
 
+  // A round may publish all speeches together. Attach each one to its own final reply.
+  const placed = new Set<string>();
   let group: ProcessToolGroupSegment | undefined;
-  const topics = new Map<string, string>();
-  const prompts = new Map<string, { question: string; round?: number }>();
+  const completed = new Set<string>();
   for (const row of rows) {
     const detail = record(row.detail) ?? {};
     if (row.type === 'invocation') {
@@ -319,11 +330,27 @@ export function processHistory(input: Omit<ProcessInput, 'fragments'>) {
       continue;
     }
     const invocation = text(detail.invocationId);
-    const speaker = (invocation && invocations.get(invocation)) || speakerOf(detail);
+    if (placed.has(row.id)) continue;
+    const host = ['discussion.selection', 'discussion.summary', 'discussion.conclusion'].includes(row.type);
+    const speaker = (invocation && invocations.get(invocation)) ||
+      (host ? { id: '主持人', label: '主持人', instance: undefined } : speakerOf(detail));
+    const speechRound = invocation ? record(published.get(invocation)?.detail)?.round : undefined;
     const identity = speaker && {
+      ...(typeof speechRound === 'number' ? { round: speechRound } : {}),
       speaker: speaker.id, speakerLabel: speaker.label, instanceId: speaker.instance,
     };
+    const activityGroup = (id: string): ProcessToolGroupSegment => {
+      if (!group || group.speaker !== speaker?.id || group.round !== identity?.round) {
+        group = {
+          kind: 'tools', id, ...identity, at: row.time,
+          tools: [], activities: [], summary: '', tone: 'info', active: false,
+        };
+        segments.push(group);
+      }
+      return group;
+    };
     let body: string | undefined;
+    let display = row;
     const tools: TraceTool[] = [];
     // Summary requests may be retried or discarded. Only a committed replacement is public.
     if (row.type === 'summary') continue;
@@ -344,10 +371,21 @@ export function processHistory(input: Omit<ProcessInput, 'fragments'>) {
           });
         }
       }
+      if (detail.reply || detail.endedAt) completed.add(row.id);
+      const thought = record(detail.localThought);
+      for (const activity of thoughtRows(row.id, text(thought?.reasoning), text(thought?.summary)))
+        activityGroup('thought:' + row.id).activities.push(activity);
       body = text(record(detail.reply)?.text);
       // The final model reply can also arrive as a published speech with topic metadata.
-      if (body && invocation && published.get(invocation) === body.trim()) body = undefined;
       if (Array.isArray(detail.tools)) tools.push(...detail.tools);
+      const speech = invocation && published.get(invocation);
+      if (speech && body && text(record(speech.detail)?.text)?.trim() === body.trim()) {
+        if (tools.length || placed.has(speech.id)) body = undefined;
+        else {
+          display = speech;
+          placed.add(speech.id);
+        }
+      }
     } else if (row.type === 'tool' && Array.isArray(detail.entries)) {
       for (const raw of detail.entries) {
         const call = record(raw?.call);
@@ -364,31 +402,20 @@ export function processHistory(input: Omit<ProcessInput, 'fragments'>) {
     }
     if (body) {
       group = undefined;
-      const speech = row.type === 'discussion.speech';
-      const key = JSON.stringify([row.nodeInvocationId, detail.discussion, detail.topic]);
-      if (row.type === 'discussion.topic') topics.set(key, body);
-      const round = typeof detail.round === 'number' ? detail.round : undefined;
-      if (row.type === 'discussion.selection')
-        prompts.set(key, { question: body, round: detail.rule === 'round' ? round : undefined });
-      const topic = topics.get(key);
-      const prompt = prompts.get(key);
-      const question = prompt?.round === undefined || prompt.round === round ? prompt?.question : undefined;
-      if (speech && prompt?.round === undefined) prompts.delete(key);
+      const speech = display.type === 'discussion.speech';
+      if (speech) placed.add(display.id);
+      const round = record(display.detail)?.round;
       segments.push({
-        kind: 'text', id: row.id, ...identity, at: row.time,
-        ...(speech || row.type === 'discussion.summary' ? publicSpeech(body) : { text: body }),
-        ...(speech && (topic || question || round) ? { context: { topic, question, round } } : {}),
+        kind: 'text', id: display.id, ...identity, at: row.time,
+        ...(speech || display.type === 'discussion.summary' ? publicSpeech(body) : { text: body }),
+        ...(display.type.startsWith('discussion.') ? { discussionType: display.type } : {}),
+        ...(typeof round === 'number' ? { round } : {}),
       });
     }
     for (const tool of tools) {
-      if (!group || group.speaker !== speaker?.id) {
-        group = {
-          kind: 'tools', id: 'tools:' + row.id + ':' + tool.id, ...identity, at: row.time,
-          tools: [], summary: '', tone: 'info', active: false,
-        };
-        segments.push(group);
-      }
-      group.tools.push(tool);
+      const current = activityGroup('tools:' + row.id + ':' + tool.id);
+      current.tools.push(tool);
+      current.activities.push({ tool });
       if (tool.name !== 'ask_user') continue;
       // Interactions lack timestamps. Match the ordered prompts within this slot only.
       const prompts = record(tool.arguments)?.questions;
@@ -403,29 +430,54 @@ export function processHistory(input: Omit<ProcessInput, 'fragments'>) {
     if (item.kind !== 'tools') continue;
     item.active = item.tools.some((tool) => !tool.status || tool.status === 'running');
     Object.assign(item, toolGroupSummary(item.tools, item.active));
+    if (item.activities.length > item.tools.length)
+      item.summary = item.tools.length ? '思考，' + item.summary : '思考';
   }
   segments.push(...questions);
 
-  return { segments, invocations, slotId: input.slotId };
+  return { segments, invocations, slotId: input.slotId, completed, published };
+}
+
+function thoughtRows(request: string, reasoning?: string, summary?: string): Activity[] {
+  const rows: Activity[] = [];
+  if (reasoning) rows.push({ request, thought: reasoning, label: '思考' });
+  if (summary) rows.push({ request, thought: summary, label: '推理摘要' });
+  return rows;
 }
 
 export function withLiveFragments(history: ReturnType<typeof processHistory>, fragments?: Live) {
-  const { invocations, slotId } = history;
-  const live: ProcessSegment[] = [];
-  for (const [invocationId, fragment] of Object.entries<Fragment>(fragments ?? {})) {
+  const { invocations, slotId, completed } = history;
+  if (!fragments) return history.segments;
+  const segments = history.segments.slice();
+  for (const [invocationId, fragment] of Object.entries<Fragment>(fragments)) {
+    if (completed.has(fragment.requestId)) continue;
     const speaker = fragment.publicSpeaker;
     const known = invocations.get(invocationId);
     const node = speaker?.nodeInvocationId ?? fragment.nodeInvocationId;
     if (node ? node !== slotId : !known) continue;
-    if (!fragment.text && !fragment.reasoning && !fragment.summary) continue;
-    live.push({
-      kind: 'text', id: 'live:' + invocationId + ':' + fragment.requestId, speaker: known?.id ?? invocationId,
-      speakerLabel: known?.label ?? speaker?.role ?? fragment.role, streaming: true,
-      reasoning: fragment.reasoning, summary: fragment.summary,
-      ...(speaker ? publicSpeech(fragment.text) : { text: fragment.text }),
+    const identity = { speaker: known?.id ?? invocationId, speakerLabel: known?.label ?? speaker?.role ?? fragment.role };
+    const activities = thoughtRows(fragment.requestId, fragment.reasoning, fragment.summary);
+    if (activities.length) {
+      const last = segments.at(-1);
+      const previous = last?.kind === 'tools' && last.speaker === identity.speaker &&
+        (last.round == null || speaker?.round == null || last.round === speaker.round) ? last : undefined;
+      if (previous) segments.pop();
+      const active = !fragment.text;
+      const previousSummary = previous?.tools.length ? previous.summary.replace(/^思考，/, '') : '';
+      const preview = (fragment.reasoning || fragment.summary || '').trim().split(/\r?\n/).at(-1);
+      segments.push({
+        kind: 'tools', ...identity, round: speaker?.round ?? previous?.round, id: previous?.id ?? 'thought:' + fragment.requestId,
+        tools: previous?.tools ?? [], tone: previous?.tone ?? 'info', active,
+        activities: [...(previous?.activities ?? []), ...activities],
+        summary: active ? '正在思考 · ' + preview : previousSummary ? '思考，' + previousSummary : '思考',
+      });
+    }
+    if (fragment.text && !history.published.has(invocationId)) segments.push({
+      kind: 'text', id: 'live:' + invocationId + ':' + fragment.requestId, ...identity, streaming: true,
+      ...(speaker ? { ...publicSpeech(fragment.text), discussionType: 'discussion.speech', round: speaker.round } : { text: fragment.text }),
     });
   }
-  return live.length ? history.segments.concat(live) : history.segments;
+  return segments;
 }
 
 /** Distinct speakers in first-appearance order, based on the full segment list before filtering. */
@@ -482,4 +534,25 @@ export function filterProcessSegments(
 /** True when the node has any conversation-like content (replies, tools, speeches, questions). */
 export function hasProcessContent(segments: readonly ProcessSegment[]): boolean {
   return segments.length > 0;
+}
+
+
+// Compute headers before speaker filtering so hidden turns still separate two appearances.
+export function speakerHeaders(segments: readonly ProcessSegment[]) {
+  const headers = new Map<string, { round?: number }>();
+  let turn: { key: string; header: { round?: number } } | undefined;
+  for (const segment of segments) {
+    if (segment.kind === 'text' && segment.discussionType === 'discussion.topic') continue;
+    const key = segment.speaker || segment.speakerLabel || '助手';
+    const round = segment.kind === 'interaction' ? undefined : segment.round;
+    if (!turn || turn.key !== key ||
+        (round != null && turn.header.round != null && round !== turn.header.round)) {
+      turn = { key, header: { round } };
+      headers.set(segment.id, turn.header);
+    } else if (round != null) {
+      turn.header.round = round;
+    }
+    if (segment.kind === 'interaction') turn = undefined;
+  }
+  return headers;
 }

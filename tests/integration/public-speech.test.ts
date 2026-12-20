@@ -52,12 +52,17 @@ test('群聊预览只标记点名发言的正文，保留调用身份并按行�
   assert.match(reasoning, /REDACTED/);
   assert.doesNotMatch(reasoning, /思考敏感值/);
   assert.doesNotMatch(JSON.stringify(view), /实时思考|思考敏感值/);
+  const local = s.trace(run.id, 0, 100, speeches[0].nodeInvocationId);
+  const thoughts = local.entries.filter(row => row.type === 'business').map(row => (row.detail as Values).localThought);
+  assert.match(JSON.stringify(thoughts), /实时思考/);
+  assert.match(JSON.stringify(thoughts), /REDACTED/);
+  assert.doesNotMatch(JSON.stringify(thoughts), /思考敏感值/);
   assert.equal(live.size, 2);
   assert.equal(speeches.length, live.size);
   for (const entry of speeches) {
-    const { invocationId, discussion, topic, role } = entry.detail as Values;
+    const { invocationId, discussion, topic, role, round } = entry.detail as Values;
     assert.deepEqual(live.get(String(invocationId)), {
-      speaker: { discussion, topic, role, nodeInvocationId: entry.nodeInvocationId },
+      speaker: { discussion, topic, role, round, nodeInvocationId: entry.nodeInvocationId },
       text: '正文\n[REDACTED]',
     });
   }

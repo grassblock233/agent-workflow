@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import TeamView from './TeamView';
 import type { Interaction, PublicFrame } from '@weave/contracts';
 import type { NodeCatalog } from '../api/index';
@@ -15,6 +15,94 @@ import { useRunTrace } from './useRunTrace';
 
 export type RunTabMode = 'run' | 'snapshot' | 'last';
 
+const topicStates = {
+  pending: ['待讨论', 'circle'],
+  active: ['讨论中', 'circle-fill'],
+  arbitration: ['待裁决', 'exclamation-triangle'],
+  done: ['已完成', 'check-lg'],
+  stopped: ['已中止', 'stop-circle'],
+} as const;
+type TopicState = keyof typeof topicStates;
+type TopicData = { discussion?: string; topic?: string; text?: unknown };
+
+export function discussionTopics(
+  discussion: RunSnapshot['discussion'], slotId: string, interactions: Interaction[] = [], stopped = false,
+) {
+  const titles = new Map<string, string>();
+  const states = new Map<string, TopicState>();
+  for (const row of discussion) {
+    if (row.nodeInvocationId !== slotId) continue;
+    const detail = row.detail as TopicData | undefined;
+    if (!detail) continue;
+    const key = JSON.stringify([detail.discussion, detail.topic ?? row.id]);
+    if (row.type === 'discussion.topic' && typeof detail.text === 'string' && detail.text.trim())
+      titles.set(key, detail.text.trim());
+    if (row.type === 'discussion.conclusion') states.set(key, 'done');
+    if ((row.type === 'discussion.selection' || row.type === 'discussion.speech') && !states.has(key))
+      states.set(key, 'active');
+  }
+  for (const item of interactions) {
+    if (item.source !== slotId || item.kind !== 'arbitration' || item.status !== 'Pending') continue;
+    const detail = item.details as TopicData | undefined;
+    const key = JSON.stringify([detail?.discussion, detail?.topic]);
+    if (states.get(key) !== 'done') states.set(key, 'arbitration');
+  }
+  return Array.from(titles, ([key, title]) => {
+    const state = states.get(key) ?? 'pending';
+    return { key, title, state: stopped && state !== 'done' ? 'stopped' as const : state };
+  });
+}
+
+function TopicList({ view, slot }: { view: RunSnapshot; slot: PublicFrame['slots'][number] }) {
+  const stopped = [view.status, slot.status].some(status => ['failed', 'cancelled', 'blocked', 'superseded'].includes(status));
+  const topics = discussionTopics(view.discussion, slot.id, view.interactions, stopped);
+  const done = topics.filter(topic => topic.state === 'done').length;
+  const panel = useRef<HTMLDetailsElement>(null);
+  const hasTopics = topics.length > 0;
+  useEffect(() => {
+    if (!hasTopics) return;
+    function outside(event: Event) {
+      if (panel.current?.open && !panel.current.contains(event.target as Node)) panel.current.open = false;
+    }
+    function dismiss(event: KeyboardEvent) {
+      if (event.key !== 'Escape' || !panel.current?.open) return;
+      event.preventDefault();
+      event.stopPropagation();
+      panel.current.open = false;
+      panel.current.querySelector('summary')?.focus();
+    }
+    document.addEventListener('pointerdown', outside);
+    document.addEventListener('focusin', outside);
+    document.addEventListener('keydown', dismiss, true);
+    return () => {
+      document.removeEventListener('pointerdown', outside);
+      document.removeEventListener('focusin', outside);
+      document.removeEventListener('keydown', dismiss, true);
+    };
+  }, [hasTopics]);
+  if (!hasTopics) return null;
+  return (
+    <details ref={panel} className="run-topics">
+      <summary aria-label="议题列表" title="议题列表"><Icon name="list-task" size={17} /></summary>
+      <section className="run-topic-card" aria-label="讨论议题">
+        <h4>议题 <span>{done} / {topics.length} 已完成</span></h4>
+        <ol>
+          {topics.map(({ key, title, state }) => {
+            const [label, icon] = topicStates[state];
+            return (
+              <li key={key} data-state={state}>
+                <Icon name={icon} size={state === 'active' ? 10 : 14} />
+                <span>{title}</span>
+                <small>{label}</small>
+              </li>
+            );
+          })}
+        </ol>
+      </section>
+    </details>
+  );
+}
+
 export function NodeInspector({
   projectId,
   runId,
@@ -28,7 +116,6 @@ export function NodeInspector({
   overlay,
   fragments,
   mode,
-  onSelect,
   onEnter,
   onShowCurrentDefinition,
 }: {
@@ -44,7 +131,6 @@ export function NodeInspector({
   overlay?: NodeOverlay;
   fragments?: FragmentStore;
   mode: RunTabMode;
-  onSelect: (node?: string) => void;
   onEnter?: (nodeId: string) => void;
   onShowCurrentDefinition?: () => void;
 }) {
@@ -82,9 +168,7 @@ export function NodeInspector({
         </div>
         {slot && <NodeStatusBadge overlay={overlay ?? { status: slot.status, round: slot.round }} />}
         <div className="run-node-filter" ref={setToolbar} />
-        <button type="button" className="proj-btn" aria-label="关闭" title="关闭" onClick={() => onSelect(undefined)}>
-          <Icon name="x-lg" size={14} />
-        </button>
+        {slot && <TopicList key={slot.id} view={view} slot={slot} />}
       </header>
       {board && <TeamView board={board} key={board.instance} />}
       {fromLastRun && (
@@ -276,7 +360,6 @@ export default function RunInspector({
   overlay,
   fragments,
   mode = 'run',
-  onSelect,
   onEnter,
   onEdgeClose,
   onShowCurrentDefinition,
@@ -294,7 +377,6 @@ export default function RunInspector({
   overlay?: NodeOverlay;
   fragments?: FragmentStore;
   mode?: RunTabMode;
-  onSelect: (node?: string) => void;
   onEnter?: (nodeId: string) => void;
   onEdgeClose: () => void;
   onShowCurrentDefinition?: () => void;
@@ -316,7 +398,6 @@ export default function RunInspector({
         overlay={overlay}
         fragments={fragments}
         mode={mode}
-        onSelect={onSelect}
         onEnter={onEnter}
         onShowCurrentDefinition={onShowCurrentDefinition}
       />

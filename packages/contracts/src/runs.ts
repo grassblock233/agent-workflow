@@ -186,6 +186,7 @@ export type Snapshot = Summary & {
 export type Trace = { id: string; nodeInvocationId: string; time: string; type: string; detail: unknown };
 
 export type PublicSpeaker = {
+  round?: number;
   role: string;
   nodeInvocationId: string;
   discussion: string;

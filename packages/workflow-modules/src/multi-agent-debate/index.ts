@@ -337,7 +337,7 @@ function team(rt: ModuleRuntime, ctx: Execution, d: Debate, o: Session, inv: Inv
             tools: [],
           };
       if(o.finalText) {
-        def.systemPrompt += '\n发言首行用“思考摘要：”开头，用一至三句话说明可公开的事实依据、关键取舍和不确定性，不写内部推理或私密内容。空一行后写独立完整的发言正文。';
+        def.systemPrompt += '\n直接输出独立完整的发言正文，不写内部推理或私密内容。';
         if(!follow) def.model=template?(c.participantModels as Values)?.[template] as string|undefined:undefined;
         def.agentManage=false;def.graphEdit=false;
         // A role may be reused with a different model. Use the shared model budget in discussions.
@@ -512,7 +512,7 @@ export async function discuss(
         publicSpeaker:
           p.definition.tools?.length || p.definition.optionalTools?.length
             ? undefined
-            : { discussion: d.id, topic: t.id },
+            : { discussion: d.id, topic: t.id, round: t.round + 1 },
         definition: p.definition,
         task: speakerTask(
           o,
@@ -587,7 +587,7 @@ export async function discuss(
         publicSpeaker:
           p.definition.tools?.length || p.definition.optionalTools?.length
             ? undefined
-            : { discussion: d.id, topic },
+            : { discussion: d.id, topic, round: t.round + 1 },
         definition: p.definition,
         task,
         extra: () => o.memberExtra?.() ?? [],

@@ -245,6 +245,13 @@ export function trace(j: Job) {
       });
       for (const s of i.requests) {
         const { batch, ...request } = s;
+        // Provider summaries are available through the local node trace only.
+        if (request.reply?.blocks) {
+          request.reply = {
+            ...request.reply,
+            blocks: request.reply.blocks.filter(block => block.type !== 'reasoning-summary'),
+          };
+        }
         rows.push({
           id: s.requestId,
           nodeInvocationId: a.scope,

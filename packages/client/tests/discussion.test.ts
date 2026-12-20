@@ -69,11 +69,36 @@ test('实时思考在首个正文到达前可见，按节点隔离且换请求�
   assert.equal(read(first, 'other').length, 0);
   const second = appendFragment(first, 'a', { ...part, text: '通过' });
   const third = appendFragment(second, 'a', { ...part, reasoning: '测试' });
-  const segment = read(third)[0];
+  const [group, segment] = read(third);
+  assert.ok(group.kind === 'tools');
+  assert.deepEqual(group.activities, [{ request: 'r', label: '思考', thought: '检查测试' }]);
   assert.ok(segment.kind === 'text');
-  assert.equal(segment.reasoning, '检查测试');
   assert.equal(segment.text, '通过');
   const retry = appendFragment(third, 'a', { ...part, requestId: 'next', summary: '重新检查' });
   assert.equal(retry.a.reasoning, undefined);
   assert.equal(retry.a.text, '');
+});
+
+test('连续思考与工具按请求顺序合并，落盘的请求不会再追加实时副本', () => {
+  const entries = ['a', 'b', 'c'].map(id => ({
+    id, type: 'business', time: '', nodeInvocationId: 'node',
+    detail: {
+      invocationId: 'one', instance: 'worker', agent: '作者',
+      localThought: { reasoning: '思考' + id },
+      reply: { text: id === 'c' ? '答复' : '' },
+      tools: id === 'c' ? [] : [{ name: 'read_file', id, status: 'success' }],
+    },
+  }));
+  const fragments = { one: { requestId: 'c', text: '答复', reasoning: '思考c' } };
+  const live = processSegments({ entries: entries.slice(0, 2), fragments });
+  const finished = processSegments({ entries, fragments });
+  for (const segments of [live, finished]) {
+    assert.equal(segments.length, 2);
+    const [group, reply] = segments;
+    assert.ok(group.kind === 'tools' && reply.kind === 'text');
+    assert.equal(group.id, 'thought:a');
+    assert.deepEqual(group.activities.map(item => 'tool' in item ? item.tool.id : item.thought),
+      ['思考a', 'a', '思考b', 'b', '思考c']);
+    assert.equal(reply.text, '答复');
+  }
 });

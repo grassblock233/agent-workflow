@@ -647,7 +647,6 @@ export default function SideCard({
                 online={false}
                 overlay={selectedOverlay}
                 mode="snapshot"
-                onSelect={onSelect}
                 onEnter={onEnterFrame}
                 onEdgeClose={() => onSelect(undefined)}
               />
@@ -666,7 +665,6 @@ export default function SideCard({
                 overlay={selectedOverlay}
                 fragments={fragments}
                 mode="run"
-                onSelect={onSelect}
                 onEnter={onEnterFrame}
                 onEdgeClose={() => onSelect(undefined)}
               />
@@ -684,10 +682,6 @@ export default function SideCard({
                 overlay={lastSelectedOverlay}
                 mode="last"
                 onEdgeClose={() => onSelect(undefined)}
-                onSelect={(node) => {
-                  if (node) onNotice('在画布上选择节点，查看上一轮过程。');
-                  else onSelect(undefined);
-                }}
                 onEnter={(nodeId) => {
                   const frameForLast = lastSelectedFrame ?? lastView.graph;
                   const slot = frameForLast.slots.find((item) => item.node === nodeId);
