@@ -11,6 +11,8 @@ import { nodeRefs } from './bottomLogic';
 import Icon from '../primitives/Icon';
 import PanelResize from '../layout/PanelResize';
 import RunInspector, { RunEmptyState } from '../run/RunInspector';
+import { TeamEdgeInspector, TeamInspector, TeamInspectorEmpty, type TeamSideContext } from '../run/TeamInspector';
+import type { TeamDependencyEdge, TeamGraphModel, TeamNodeModel } from '../run/teamLogic';
 import type { RunSnapshot } from '../run/types';
 import type { FragmentStore } from '../conversation/discussionRows';
 import { lastRunStatuses, nodeStatuses } from '../workflow/nodeStatus';
@@ -18,6 +20,14 @@ import type { WorkbenchMode } from './runBinding';
 import GitChanges from './GitChanges';
 
 export type CardTab = 'nodes' | 'properties' | 'run' | 'git';
+
+export type TeamCardProps = {
+  context: TeamSideContext;
+  model: TeamGraphModel;
+  selected?: TeamNodeModel;
+  edge?: TeamDependencyEdge;
+  hasRecord: boolean;
+};
 
 export const cardTabs: {
   id: CardTab;
@@ -70,6 +80,10 @@ type Props = {
   onTab: (tab: CardTab) => void;
   onCollapse: () => void;
   onSelect: (node?: string) => void;
+  /** Team view overrides the card body with TeamInspector / TeamEdgeInspector. */
+  team?: TeamCardProps;
+  /** Run-page entry into the main-canvas team view for a selected supervisor node. */
+  onEnterTeam?: (nodeId: string) => void;
 };
 
 const nodeGroups: Record<Kind, string> = {
@@ -487,9 +501,16 @@ export default function SideCard({
   onTab,
   onCollapse,
   onSelect,
+  team,
+  onEnterTeam,
 }: Props) {
   const tabs = useMemo(() => cardTabs.filter((item) => visibleCardTabs(snapshot).includes(item.id)), [snapshot]);
-  const activeTab: CardTab = tabs.some((item) => item.id === tab) ? tab : 'properties';
+  const teamTabs = useMemo(() => cardTabs.filter((item) => item.id === 'run'), []);
+  const activeTab: CardTab = team
+    ? 'run'
+    : tabs.some((item) => item.id === tab)
+      ? tab
+      : 'properties';
   // The question card is a sibling. Reserve the actual width after responsive clamping.
   useLayoutEffect(() => {
     const card = panelRef.current;
@@ -552,7 +573,7 @@ export default function SideCard({
   return (
     <CardFrame
       id="studio-card"
-      tabs={tabs}
+      tabs={team ? teamTabs : tabs}
       activeTab={activeTab}
       collapsed={collapsed}
       panelRef={panelRef}
@@ -564,13 +585,28 @@ export default function SideCard({
       locked={locked}
       snapshot={snapshot}
     >
-        {inlineGraph && (activeTab==='properties'||activeTab==='run') && (
+        {team && activeTab === 'run' && (
+          <>
+            {team.edge ? (
+              <TeamEdgeInspector context={team.context} edge={team.edge} />
+            ) : team.selected ? (
+              <TeamInspector context={team.context} selected={team.selected} />
+            ) : (
+              <TeamInspectorEmpty
+                model={team.model}
+                preview={team.context.preview}
+                hasRecord={team.hasRecord}
+              />
+            )}
+          </>
+        )}
+        {!team && inlineGraph && (activeTab==='properties'||activeTab==='run') && (
           <section className="overview-details stack">
             <p>尚无执行帧</p>
             <pre>{JSON.stringify(edge===undefined?inlineGraph.nodes.find(n=>n.id===selected):inlineGraph.edges[edge],null,2)}</pre>
           </section>
         )}
-        {!inlineGraph && activeTab === 'properties' && (
+        {!team && !inlineGraph && activeTab === 'properties' && (
           <PropertiesTab
             projectId={projectId}
             catalog={catalog}
@@ -584,7 +620,7 @@ export default function SideCard({
             mode={mode}
           />
         )}
-        {!collapsed && !inlineGraph && activeTab === 'run' && (
+        {!team && !collapsed && !inlineGraph && activeTab === 'run' && (
           <>
             {view && frames && frames.length>1 && <label className="run-frame-select">执行帧
               <select aria-label="选择子图帧" value={frame?.id} onChange={event=>onFrame?.(event.target.value)}>
@@ -605,6 +641,7 @@ export default function SideCard({
                 overlay={selectedOverlay}
                 mode="snapshot"
                 onEdgeClose={() => onSelect(undefined)}
+                onEnterTeam={onEnterTeam}
               />
             ) : mode === 'run' && view && frame ? (
               <RunInspector
@@ -622,6 +659,7 @@ export default function SideCard({
                 fragments={fragments}
                 mode="run"
                 onEdgeClose={() => onSelect(undefined)}
+                onEnterTeam={onEnterTeam}
               />
             ) : hasLast && lastView ? (
               <RunInspector
@@ -637,13 +675,14 @@ export default function SideCard({
                 overlay={lastSelectedOverlay}
                 mode="last"
                 onEdgeClose={() => onSelect(undefined)}
+                onEnterTeam={onEnterTeam}
               />
             ) : (
               <RunEmptyState beforeFirstRun={mode === 'edit'} />
             )}
           </>
         )}
-        {activeTab === 'git' && !snapshot && (
+        {!team && activeTab === 'git' && !snapshot && (
           <GitChanges projectId={projectId} active={!collapsed} refreshKey={gitRefreshKey} />
         )}
     </CardFrame>

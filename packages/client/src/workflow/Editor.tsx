@@ -75,6 +75,8 @@ export type EditorActions = {
   deletePort: (id: string, target?: string) => void;
   rename: (name: string) => void;
   enter: (id: string) => void;
+  /** Navigate to an existing draft path (used by team-view breadcrumbs to restore an ancestor). */
+  navigate: (path: string[]) => void;
   /** Select one node (or clear the selection) without changing the current subgraph path. */
   select: (id?: string) => void;
 };
@@ -147,7 +149,7 @@ export default function Editor({
   /** Decide what a double-click on a module-like node opens (current definition vs last frame). */
   onEnterNode?: (
     nodeId: string,
-    kind: 'subgraph' | 'module' | 'call',
+    kind: 'subgraph' | 'module' | 'call' | 'supervisor',
     enterDraft: () => void,
   ) => void;
 }) {
@@ -270,6 +272,12 @@ export default function Editor({
       if (!blocked()) set({ ...draft, name });
     },
     enter: (id) => { if(!blocked()) enter(id); },
+    navigate: (next) => {
+      if (blocked()) return;
+      navigate(next);
+      choose();
+      reset();
+    },
     select: (id) => { if(!blocked()) choose(id); },
   };
   useEffect(() => {
@@ -295,6 +303,7 @@ export default function Editor({
       deletePort: (id, target) => actionsRef.current!.deletePort(id, target),
       rename: (name) => actionsRef.current!.rename(name),
       enter: (id) => actionsRef.current!.enter(id),
+      navigate: (next) => actionsRef.current!.navigate(next),
       select: (id) => actionsRef.current!.select(id),
     };
     bindActions(stable);
@@ -361,6 +370,10 @@ export default function Editor({
   }
   function enterFromCanvas(id: string) {
     const target = g.nodes.find((item) => item.id === id);
+    if (target?.type === 'agent' && target.config?.mode === 'supervisor') {
+      if (onEnterNode) onEnterNode(id, 'supervisor', () => enter(id));
+      return;
+    }
     if (target?.type === 'module' && target.config.kind === 'composite') return enter(id);
     if (target?.config.kind==='atomic') return choose(id);
     const enterDraft = () => enter(id);

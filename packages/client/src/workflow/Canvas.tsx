@@ -78,7 +78,34 @@ function LabeledEdge({
     </>
   );
 }
-const edgeTypes = { labeled: LabeledEdge };
+/**
+ * Read-only task-dependency edge for the team graph.
+ *
+ * Dependency arrows connect member cards through their control ports (source bottom → target
+ * top). Opposite directions between the same two members receive opposite lane offsets so both
+ * stay visible; cycles in the member view are legal because the task graph is authoritative.
+ */
+function TeamEdge({
+  id,
+  sourceX,
+  sourceY,
+  targetX,
+  targetY,
+  markerEnd,
+  style,
+  data,
+}: EdgeProps) {
+  const offset = Number((data as { offset?: number } | undefined)?.offset ?? 0);
+  const dy = targetY - sourceY;
+  const stretch = Math.max(36, Math.min(160, Math.abs(dy) * 0.42 || 60));
+  const path =
+    'M ' + sourceX + ' ' + sourceY +
+    ' C ' + (sourceX + offset) + ' ' + (sourceY + stretch) +
+    ', ' + (targetX + offset) + ' ' + (targetY - stretch) +
+    ', ' + targetX + ' ' + targetY;
+  return <BaseEdge id={id} path={path} markerEnd={markerEnd} style={style} interactionWidth={18} />;
+}
+const edgeTypes = { labeled: LabeledEdge, team: TeamEdge };
 function DisconnectButton({ index, anchor, disconnect }: {
   index: number;
   anchor?: XYPosition;
@@ -361,13 +388,18 @@ function View(props: CanvasProps) {
   const byId = new Map(nodes.map((n) => [n.id, n.data]));
   const scene=overview?overviewScene(overview,types,nodes):undefined;
   const edges = g.edges.map((e, i) => {
+    const teamMeta = (e as { team?: { offset?: number; label?: string; count?: number } }).team;
     const selectedCase = 'case' in e ? e.case : undefined;
     const origin = byId.get(from(e))!;
     const running =
       e.kind !== 'memory' &&
       (origin.overlay?.status === 'running' || byId.get(to(e))?.overlay?.status === 'running');
     const stroke =
-      e.kind === 'memory'
+      teamMeta
+        ? edge === i
+          ? 'var(--accent)'
+          : 'var(--muted-2)'
+        : e.kind === 'memory'
         ? 'var(--port-resource)'
         : edge === i || running
           ? 'var(--accent)'
@@ -389,22 +421,36 @@ function View(props: CanvasProps) {
       reconnectable: !readOnly && !frame && !!props.onReconnect && e.kind !== 'feedback',
       source: from(e),
       target: to(e),
-      type: readOnly ? 'default' : 'labeled',
+      type: teamMeta ? 'team' : readOnly ? 'default' : 'labeled',
       animated: running && e.kind === 'control',
-      data: readOnly ? undefined : { label },
+      data: teamMeta
+        ? { offset: teamMeta.offset ?? 0, label: teamMeta.label ?? '' }
+        : readOnly
+          ? undefined
+          : { label },
       sourceHandle:
-        e.kind === 'memory' ? memoryHandleFor(e.from[1]) : Array.isArray(e.from) ? e.from[1] : '$control',
+        teamMeta
+          ? '$control'
+          : e.kind === 'memory' ? memoryHandleFor(e.from[1]) : Array.isArray(e.from) ? e.from[1] : '$control',
       targetHandle:
-        e.kind === 'memory' ? memoryHandle : Array.isArray(e.to) ? e.to[1] : '$control',
+        teamMeta
+          ? '$control'
+          : e.kind === 'memory' ? memoryHandle : Array.isArray(e.to) ? e.to[1] : '$control',
       markerEnd: { type: MarkerType.ArrowClosed, color: stroke },
       labelStyle: { fill: 'var(--ink-2)' },
       labelBgStyle: { fill: 'var(--surface)' },
-      label,
-      className: e.kind === 'memory' ? 'memory-edge' : undefined,
+      ...(teamMeta ? {} : { label }),
+      className: teamMeta ? 'team-edge' : e.kind === 'memory' ? 'memory-edge' : undefined,
       style: {
-        strokeWidth: edge === i || running ? 3 : 1.7,
+        strokeWidth: teamMeta ? (edge === i ? 2.8 : 1.8) : edge === i || running ? 3 : 1.7,
         stroke,
-        strokeDasharray: e.kind === 'memory' ? '2 5' : e.kind === 'control' ? '6 4' : undefined,
+        strokeDasharray: teamMeta
+          ? '7 5'
+          : e.kind === 'memory'
+            ? '2 5'
+            : e.kind === 'control'
+              ? '6 4'
+              : undefined,
         strokeLinecap: e.kind === 'memory' ? ('round' as const) : undefined,
       },
     };
@@ -543,8 +589,10 @@ function View(props: CanvasProps) {
                 openMemory(n.id);
                 return;
               }
+              const origin = g.nodes.find((item) => item.id === n.id);
+              const supervisor = origin?.type === 'agent' && origin.config?.mode === 'supervisor';
               const moduleEntry = ['module','subgraph','call'].includes(String(n.data.kind));
-              if (moduleEntry || frame?.slots.some(s=>s.node===n.id&&s.child) || overview?.root.items.some(i=>i.node.id===n.id&&i.child))
+              if (moduleEntry || supervisor || frame?.slots.some(s=>s.node===n.id&&s.child) || overview?.root.items.some(i=>i.node.id===n.id&&i.child))
                 props.onEnter?.(n.id);
             }}
             onEdgeClick={(event, e) => {

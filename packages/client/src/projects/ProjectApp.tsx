@@ -15,6 +15,7 @@ import '../approval/queue.css';
 import './projects.css';
 import './studio.css';
 import './workbench.css';
+import '../run/team.css';
 import '../library/library.css';
 import '../desktop/desktop.css';
 import { appearanceKey, restoreWebAppearance } from './ProjectMenu';
