@@ -481,6 +481,10 @@
   gap: 5px;
   margin-left: auto;
 }
+.proj-btn[aria-pressed='true'] + .studio-actions .proj-btn:disabled {
+  filter: grayscale(1);
+  opacity: 0.5;
+}
 .studio-actions .proj-btn,
 .studio-menu-wrap > .proj-btn {
   min-height: 32px;

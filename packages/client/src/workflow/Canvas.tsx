@@ -241,15 +241,6 @@ function View(props: CanvasProps) {
     }
     if (!viewKey) viewports.current.clear();
   }, [viewKey, flow, props.visible]);
-  const focus = props.overview?.state.focus;
-  useEffect(() => {
-    if (!focus || props.visible === false) return;
-    const node = flow.getNode(focus.key);
-    if (node)
-      void flow.setCenter(node.position.x + (node.width ?? 0) / 2, node.position.y + (node.height ?? 0) / 2, {
-        zoom: 1,
-      });
-  }, [focus, flow]);
   useEffect(() => {
     if (readOnly) {
       setMenu(undefined);

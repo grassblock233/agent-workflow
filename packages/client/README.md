@@ -141,6 +141,6 @@ Weave 的 React 工作台。主入口导出 [ProjectApp](src/projects/ProjectApp
 
 在仓库根目录运行 `npm run build`、`npm test` 和 `npm run test:e2e`。客户端单元测试覆盖运行绑定与模式、节点状态、模块双击与帧导航、问题队列与草稿、侧卡/底部面板/快照渲染、图操作与端口、角色与模块解析、桌面外壳、租约与设置；浏览器前置条件和场景见[端到端测试](../../tests/e2e/README.md)。测试分层与验收场景见[测试策略](../../docs/development/testing.md)和[工作台验收场景](../../docs/development/acceptance.md)。
 
-[工作流全览](../../docs/guides/canvas.md#5-工作流全览)独立布局根草稿或公开运行帧。全览按实例路径保留选中和展开状态，子帧回看旧轮时逐层隐藏尚未发布的结果。节点路径、类型、排序、边及展开层级决定布局，状态刷新复用坐标。[端口变更对话框](src/workflow/InterfaceDialog.tsx)收集模板、调用目标与工具参数变化影响的连线，编辑器一次提交配置和连线。全览和侧卡共用[团队详情](src/run/TeamView.tsx)。
+[工作流全览](../../docs/guides/canvas.md#5-工作流全览)独立布局根草稿或公开运行帧。全览只读，按实例路径保留选中和展开状态。节点路径、类型、排序、边及展开层级决定布局，状态刷新复用坐标。[端口变更对话框](src/workflow/InterfaceDialog.tsx)收集模板、调用目标与工具参数变化影响的连线，编辑器一次提交配置和连线。退出全览后可在侧卡查看[团队详情](src/run/TeamView.tsx)。
 
 输入正文支持放大编辑。记忆池、注释和交互节点的连线规则见[文本图边界](../../docs/backend/modules.md#4-文本图边界)。

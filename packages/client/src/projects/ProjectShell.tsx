@@ -263,7 +263,7 @@ export default function ProjectShell({
   const [skillPrompt,setSkillPrompt]=useState<{workflowId:string;choices:Choice[];error?:string}>();
   const [starting, setStarting] = useState<string>();
   const [cancelling, setCancelling] = useState<string>();
-  const [overviews,setOverviews]=useState<Record<string,(OverviewState & {previousTab:CardTab;previousCollapsed:boolean})|undefined>>({});
+  const [overviews,setOverviews]=useState<Record<string,OverviewState|undefined>>({});
   const [snapshot, setSnapshot] = useState<SnapshotContext>();
   const [snapshotView, setSnapshotView] = useState<RunViewState>({});
   const [runViews, setRunViews] = useState<Record<string, RunViewState>>({});
@@ -659,7 +659,6 @@ export default function ProjectShell({
             id: recorded.workflowId,
             workflow: recorded.workflow,
             run: recorded,
-            rounds: expanded?.runId === recorded.id ? expanded.rounds : undefined,
           }
         : activeState && activeId
           ? {
@@ -675,8 +674,6 @@ export default function ProjectShell({
   function toggleOverview() {
     if (!source || !nodeTypes) return;
     if (expanded) {
-      updateCardTab(expanded.previousTab);
-      updateCardCollapsed(expanded.previousCollapsed);
       setOverviews((old) => ({ ...old, [viewKey]: undefined }));
       return;
     }
@@ -693,14 +690,10 @@ export default function ProjectShell({
     const layout = expand(layer, positions, sizes);
     setOverviews((old) => ({
       ...old,
-      [viewKey]: { layout, runId: source.run?.id, previousTab: cardTab, previousCollapsed: cardCollapsed },
+      [viewKey]: { layout, runId: source.run?.id },
     }));
   }
   function changeOverview(patch: Partial<OverviewState>) {
-    if (patch.selection || patch.edge) {
-      updateCardCollapsed(false);
-      updateCardTab(source?.run || patch.edge ? 'run' : 'properties');
-    }
     setOverviews((old) => (old[viewKey] ? { ...old, [viewKey]: { ...old[viewKey], ...patch } } : old));
   }
   const overviewView: OverviewView | undefined =
@@ -708,7 +701,7 @@ export default function ProjectShell({
       ? {
           root,
           source,
-          state: expanded.runId === source.run?.id ? expanded : { ...expanded, rounds: undefined },
+          state: expanded,
           change: changeOverview,
         }
       : undefined;
@@ -854,7 +847,7 @@ export default function ProjectShell({
                 },
               }
             : undefined;
-  const cardSelected = expanded ? undefined : viewingRecord ? display.selected : activeState?.selected;
+  const cardSelected = viewingRecord ? display.selected : activeState?.selected;
   const cardEdge = viewingRecord ? display.edge : undefined;
   const cardView = viewingRecord ? recorded : undefined;
 
@@ -1450,7 +1443,7 @@ export default function ProjectShell({
   }
 
   function saveActiveWorkflow(): boolean {
-    if (mode !== 'edit') return true;
+    if (locked) return true;
     if (!activeWorkflow || !activeState || activeState.busy) return true;
     void actionsRef.current.get(activeWorkflow.id)?.save('save');
     return true;
@@ -1605,7 +1598,7 @@ export default function ProjectShell({
       case 'toggle-sidebar':
         return toggleSidebarFromMenu();
       case 'toggle-bottom':
-        if (view === 'workflow') updateBottomCollapsed(!bottomCollapsed);
+        if (view === 'workflow' && !expanded) updateBottomCollapsed(!bottomCollapsed);
         return true;
       default:
         return false;
@@ -1621,7 +1614,7 @@ export default function ProjectShell({
   }
 
   async function startWorkflow() {
-    if (!activeWorkflow || !activeState || activeState.busy || mode !== 'edit' || inspecting || starting)
+    if (!activeWorkflow || !activeState || activeState.busy || locked || starting)
       return;
     const workflowId = activeWorkflow.id;
     setStarting(workflowId);
@@ -1672,11 +1665,6 @@ export default function ProjectShell({
     setSkillPrompt(undefined);
     setStarting(undefined);
     setBindings((previous) => ({ ...previous, [workflowIdKey]: startedRunId }));
-    setOverviews((previous) => {
-      const current = previous[workflowIdKey];
-      if (!current) return previous;
-      return { ...previous, [workflowIdKey]: { ...current, runId: startedRunId, rounds: undefined } };
-    });
     setOpenTabs((previous) => (previous.includes(workflowIdKey) ? previous : [...previous, workflowIdKey]));
     setRunViews((previous) => ({
       ...previous,
@@ -2398,7 +2386,13 @@ export default function ProjectShell({
               </div>
             </div>
             {(source || expanded) && (
-              <button type="button" className="proj-btn" aria-pressed={!!expanded} onClick={toggleOverview}>
+              <button
+                type="button"
+                className="proj-btn"
+                aria-pressed={!!expanded}
+                disabled={mode === 'starting' || !!skillPrompt}
+                onClick={toggleOverview}
+              >
                 工作流全览
               </button>
             )}
@@ -2428,15 +2422,15 @@ export default function ProjectShell({
                 <button
                   type="button"
                   className="proj-btn danger studio-terminate"
-                  disabled={terminating}
+                  disabled={!!expanded || terminating}
                   title="终止当前工作流的根运行；用户终端与其他工作流不受影响"
                   onClick={() => void cancelActiveRun()}
                 >
                   <Icon name="stop-fill" size={13} /> {terminating ? '终止中' : '终止'}
                 </button>
               </div>
-            ) : inspecting && !expanded ? (
-              <button className="proj-btn" disabled={!activeStreamView} onClick={()=>showFrame(activeStreamView!.graph.id)}>返回编辑</button>
+            ) : inspecting ? (
+              <button className="proj-btn" disabled={!!expanded || !activeStreamView} onClick={()=>showFrame(activeStreamView!.graph.id)}>返回编辑</button>
             ) : (
               <div className="studio-actions">
                 <button
@@ -2469,7 +2463,7 @@ export default function ProjectShell({
                   <Icon name="check-lg" size={13} /> {activeState?.dirty ? '保存*' : '保存'}
                 </button>
                 {git.reason && (
-                  <button type="button" className="proj-btn" title={git.reason}
+                  <button type="button" className="proj-btn" title={git.reason} disabled={!!expanded}
                     onClick={() => { updateBottomTab('pending'); updateBottomCollapsed(false); }}>
                     Git 待处理
                   </button>
@@ -2477,7 +2471,7 @@ export default function ProjectShell({
                 <button
                   type="button"
                   className="proj-btn studio-run-btn"
-                  disabled={!!starting || !!git.reason || git.busy || mode !== 'edit' || !activeWorkflow || !activeState || activeState.busy}
+                  disabled={locked || !!starting || !!git.reason || git.busy || !activeWorkflow || !activeState || activeState.busy}
                   title={git.reason || (
                     mode === 'starting'
                       ? '正在启动，请等待确认'
@@ -2670,7 +2664,7 @@ export default function ProjectShell({
                     {!snapshot && mode==='run' && activeStream.loadingError && (
                       <button className="proj-btn" onClick={()=>activeStream.refresh()}>重试 · {activeStream.loadingError}</button>
                     )}
-                    <SideCard
+                    {!expanded && <SideCard
                       collapsed={cardCollapsed}
                       tab={cardTab}
                       project={project}
@@ -2678,8 +2672,7 @@ export default function ProjectShell({
                       catalog={catalog}
                       types={nodeTypes}
                       mode={inspecting?'run':mode}
-                      overview={overviewView}
-                      inlineGraph={!expanded && !localFrame ? local?.graph : undefined}
+                      inlineGraph={!localFrame ? local?.graph : undefined}
                       frames={snapshot?snapshotFrameList:runFrameList}
                       onFrame={showFrame}
                       snapshot={!!snapshot}
@@ -2716,8 +2709,8 @@ export default function ProjectShell({
                           : undefined
                       }
                       onNotice={setNotice}
-                    />
-                    {cardCollapsed && (
+                    />}
+                    {!expanded && cardCollapsed && (
                       <button
                         type="button"
                         className="studio-card-restore"
@@ -2728,7 +2721,7 @@ export default function ProjectShell({
                         <Icon name="chevron-left" size={14} /> 卡片
                       </button>
                     )}
-                    {!snapshot && mode === 'run' && activeQuestion && activeId && (
+                    {!expanded && !snapshot && mode === 'run' && activeQuestion && activeId && (
                       <QuestionCard
                         key={questionCardKey(activeQuestion)}
                         item={activeQuestion}
@@ -2750,7 +2743,7 @@ export default function ProjectShell({
                 </div>
                 <BottomPanel
                   git={git}
-                  collapsed={bottomCollapsed}
+                  collapsed={!!expanded || bottomCollapsed}
                   project={project}
                   projectId={projectId}
                   nodes={nodeTypes}
@@ -2775,7 +2768,7 @@ export default function ProjectShell({
                       setTraceTarget({ runId: target.id, title: '证据详情', filter: { evidence } });
                   }}
                 />
-                {bottomCollapsed && (
+                {!expanded && bottomCollapsed && (
                   <button
                     type="button"
                     className="proj-btn studio-bottom-restore"

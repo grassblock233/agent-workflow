@@ -1,4 +1,3 @@
-import {OverviewDetails,type OverviewView} from '../workflow/WorkflowOverview';
 import type { PublicFrame } from '@weave/contracts';
 import { useLayoutEffect, useMemo, useState, type RefObject } from 'react';
 import type { Catalog, Kind, ProjectInfo } from '@weave/contracts';
@@ -38,7 +37,6 @@ export function visibleCardTabs(snapshot: boolean): CardTab[] {
 }
 
 type Props = {
-  overview?:OverviewView;
   inlineGraph?:import('@weave/contracts').Graph;
   frames?:PublicFrame[];
   onFrame?:(id:string)=>void;
@@ -481,7 +479,7 @@ export function ModuleCardPanel({
 }
 
 export default function SideCard({
-  overview,frames,onFrame,inlineGraph,
+  frames,onFrame,inlineGraph,
   collapsed,
   tab,
   project,
@@ -612,14 +610,13 @@ export default function SideCard({
       locked={locked}
       snapshot={snapshot}
     >
-        {overview && (activeTab==='properties'||activeTab==='run') && <OverviewDetails view={overview} properties={activeTab==='properties'}/>}
         {inlineGraph && (activeTab==='properties'||activeTab==='run') && (
           <section className="overview-details stack">
             <p>尚无执行帧</p>
             <pre>{JSON.stringify(edge===undefined?inlineGraph.nodes.find(n=>n.id===selected):inlineGraph.edges[edge],null,2)}</pre>
           </section>
         )}
-        {!overview && !inlineGraph && activeTab === 'properties' && (
+        {!inlineGraph && activeTab === 'properties' && (
           <PropertiesTab
             projectId={projectId}
             catalog={catalog}
@@ -636,7 +633,7 @@ export default function SideCard({
             lastSlotFrameId={lastChildFrame && mode === 'run' ? lastChildFrame : undefined}
           />
         )}
-        {!overview && !inlineGraph && activeTab === 'run' && (
+        {!inlineGraph && activeTab === 'run' && (
           <>
             {view && frames && frames.length>1 && <label className="run-frame-select">执行帧
               <select aria-label="选择子图帧" value={frame?.id} onChange={event=>onFrame?.(event.target.value)}>

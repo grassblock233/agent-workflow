@@ -103,32 +103,50 @@ try {
   const canvas = page.locator('.studio-tab-pane:visible .react-flow');
   const original = await canvas.elementHandle();
   const geometry = () =>
-    canvas.evaluate((el) => [
-      el.clientWidth,
-      el.clientHeight,
-      el.querySelector<HTMLElement>('.react-flow__viewport')!.style.transform,
-    ]);
+    canvas.evaluate(async (el) => {
+      await Promise.allSettled(document.getAnimations().filter(a => a instanceof CSSTransition).map(a => a.finished));
+      return [
+        el.clientWidth,
+        el.clientHeight,
+        el.querySelector<HTMLElement>('.react-flow__viewport')!.style.transform,
+      ];
+    });
   const card = page.locator('.question-card');
   const run = page.locator('.studio-run-btn');
   for (const expand of [false, true]) {
     await button('缩小').click();
     const before = await geometry();
-    if (expand) await toggle.click();
+    if (expand) {
+      const position = await toggle.boundingBox();
+      await toggle.click();
+      assert.deepEqual(await toggle.boundingBox(), position);
+      for (const action of [button('撤销'), button('重做'), button('保存'), run]) {
+        assert.ok(await action.isVisible());
+        assert.ok(await action.isDisabled());
+      }
+      assert.equal(await page.locator('.studio-card, .studio-card-restore').count(), 0);
+      await toggle.click();
+      assert.deepEqual(await toggle.boundingBox(), position);
+    }
     await run.click();
     await card.waitFor();
+    if (expand) await toggle.click();
     assert.equal(await toggle.getAttribute('aria-pressed'), String(expand));
-    assert.deepEqual(await geometry(), before);
+    const current = await geometry();
+    assert.equal(current[2], before[2]);
+    if (expand) assert.ok(Number(current[0]) >= Number(before[0]));
     assert.ok(await original!.evaluate((el) => el.isConnected && !!el.getClientRects().length));
     if (expand) {
       const edge = canvas.locator('.react-flow__edge[data-id="0"]');
       await edge.dispatchEvent('click');
-      await page.getByRole('heading', { name: 'module → out' }).waitFor();
+      assert.equal(await page.locator('.studio-card, .studio-card-restore, .question-card').count(), 0);
+      assert.ok(await button('终止').isDisabled());
       await button('平台要求').dblclick();
       await button('返回全览').click();
-      assert.deepEqual(await geometry(), before);
+      assert.deepEqual(await geometry(), current);
       await toggle.click();
       assert.equal(await canvas.locator('.react-flow__node.draggable').count(), 0);
-      await toggle.click();
+      await card.waitFor();
     }
     await card.getByLabel('目标平台？').fill('Windows');
     await card.getByRole('button', { name: '下一步' }).click();
@@ -136,23 +154,18 @@ try {
     await card.getByLabel('目标目录？').fill('docs');
     await card.getByRole('button', { name: '提交', exact: true }).click();
     await run.waitFor();
-    assert.equal(await toggle.getAttribute('aria-pressed'), String(expand));
-    assert.deepEqual(await geometry(), before);
-    if (expand) {
-      assert.ok(await button('保存').isDisabled());
-      await toggle.click();
-    }
+    assert.equal(await toggle.getAttribute('aria-pressed'), 'false');
     assert.ok(await button('保存').isEnabled());
     assert.deepEqual(await geometry(), before);
   }
-  await toggle.click();
   await run.click();
   await card.waitFor();
+  await toggle.click();
+  assert.ok(await button('终止').isDisabled());
+  await toggle.click();
   await button('终止').click();
   await run.waitFor();
-  assert.equal(await toggle.getAttribute('aria-pressed'), 'true');
-  assert.ok(await button('保存').isDisabled());
-  await toggle.click();
+  assert.equal(await toggle.getAttribute('aria-pressed'), 'false');
   assert.ok(await button('保存').isEnabled());
   assert.deepEqual(errors, []);
   console.log('画布运行、全览、连线、进入子图、分页答题、终止与返回编辑通过');

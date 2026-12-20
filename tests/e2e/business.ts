@@ -207,16 +207,22 @@ try {
     assert.equal(await button('工作流全览').getAttribute('aria-pressed'),'true');
     await button('适应全图').click();
     await overview.getByRole('button', { name: '编排器', exact: true }).click();
+    assert.equal(await overview.locator('.studio-card, .studio-card-restore').count(), 0);
+  };
+  const inspectTeam = async () => {
+    await overview.locator('.react-flow__node[data-id="execution"]:visible').dblclick();
+    await overview.locator('.react-flow__node[data-id="lead"]:visible').click();
+    await cardTab('运行').click();
   };
   await bottomTab('待处理').click();
   await pendingRow(/确认执行计划 v1/).waitFor();
-  await enterOverview();
+  await inspectTeam();
   await overview
     .locator('.team-view')
     .getByText(/计划预览/)
     .waitFor();
   assert.equal(await overview.locator('.team-view details').count(), 0);
-  await button('工作流全览').click();
+  await p.getByLabel('选择子图帧').selectOption({index: 0});
   let dialog = await openPending(/确认执行计划 v1/);
   await dialog.getByText(/1 棵逻辑工作树/).waitFor();
   await dialog.getByText('批准', { exact: true }).click();
@@ -233,13 +239,10 @@ try {
   await dialog.getByRole('button', { name: '提交回答', exact: true }).click();
   await dialog.waitFor({ state: 'detached' });
   await enterOverview();
-  await overview.locator('.team-diagram').waitFor();
   finishRun();
-  await overview.getByRole('button', { name: '原编排器总结', exact: true }).click();
-  await overview
-    .locator('aside')
-    .getByText(/已完成删除确认/)
-    .waitFor({timeout:45000});
+  await p.locator('.studio-tab-status').waitFor({ state: 'hidden', timeout: 45000 });
+  assert.equal(await button('工作流全览').getAttribute('aria-pressed'), 'true');
+  assert.ok(await p.locator('.studio-run-btn').isDisabled());
   await button('工作流全览').click();
   await bottomTab('输出与交付').click();
   try {
@@ -363,18 +366,15 @@ try {
     await p.getByRole('heading', { name: '独立审查通过', exact: true }).waitFor();
     assert.equal(await p.locator('.review-file').count(), 0);
     await enterOverview();
-    await overview.locator('.team-view summary').first().waitFor();
     await overview.locator('.overview-link').first().waitFor({ state: 'attached' });
-    const rounds = overview.locator('aside label').filter({ hasText: '当前轮' }).locator('select');
+    await button('工作流全览').click();
+    await inspectTeam();
+    const versions = overview.getByLabel('查看计划版本');
     const team = overview.locator('.team-view');
     await team.getByText(/B · 已销毁/).waitFor();
-    await rounds.selectOption('1');
+    await versions.selectOption('1');
     await team.getByText(/A · 已销毁/).waitFor();
     assert.equal(await team.getByText(/B · 已销毁/).count(), 0);
-    await overview
-      .getByText(/回边 0\/3/)
-      .first()
-      .waitFor({ state: 'attached' });
     const message = overview.locator('.team-diagram g[aria-label]').first();
     await message.locator('circle').click();
     await overview.locator('.team-link[open]').first().waitFor();
@@ -382,12 +382,7 @@ try {
       .locator('.team-link[open]')
       .getByText(/已实现确认/)
       .waitFor();
-    await overview.getByRole('button', { name: '任务编排与执行', exact: true }).click();
-    await overview.locator('aside').getByText('本轮尚未发布结果').waitFor();
-    assert.doesNotMatch(await overview.locator('aside').innerText(), /已完成删除确认/);
-    await rounds.selectOption('2');
-    await overview.locator('aside').getByText(/已完成删除确认/).waitFor();
-    await overview.getByRole('button', { name: '编排器', exact: true }).click();
+    await versions.selectOption('2');
     await team.getByText(/B · 已销毁/).waitFor();
     assert.equal(await team.getByText(/已实现确认/).count(), 0);
     await overview.getByLabel('显示消息连线').uncheck();
@@ -395,7 +390,6 @@ try {
     await overview.getByText('任务清单', { exact: true }).click();
     await overview.getByText(/负责人/).waitFor();
     assert.equal(await overview.getByText('批准', { exact: true }).count(), 0);
-  await button('工作流全览').click();
   } finally {
     archiveServer.closeAllConnections();
     archiveServer.close();
@@ -489,7 +483,9 @@ try {
   await button('适应全图').click();
   await overview.getByText('临时设计草稿', { exact: true }).click();
   for (const key of ['Control+z', 'Control+v', 'Delete']) await p.keyboard.press(key);
-  assert.equal(await button('撤销').isDisabled(),true);
+  assert.ok(await button('撤销').isDisabled());
+  assert.ok(await p.locator('.studio-run-btn').isDisabled());
+  assert.equal(await p.locator('.studio-card, .studio-card-restore').count(), 0);
   assert.ok(await overview.locator('.overview-box').count()>4);
   await button('工作流全览').click();
   assert.equal(await label.inputValue(), '临时设计草稿');
