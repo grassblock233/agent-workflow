@@ -1,36 +1,89 @@
-# 织序 Weave
+<p align="center">
+  <img src="apps/desktop/assets/icons/128x128.png" width="88" alt="织序图标">
+</p>
+<h1 align="center">织序 Weave</h1>
+<p align="center">在本地画布上编排多个 AI Agent，从需求讨论到代码交付。</p>
+<p align="center">
+  <a href="#快速开始">快速开始</a> ·
+  <a href="#内置模板">内置模板</a> ·
+  <a href="docs/guides/walkthrough.md">工作台教程</a> ·
+  <a href="docs/README.md">技术文档</a> ·
+  <a href="#桌面版">桌面版</a>
+</p>
 
-在本机连接工作流节点、运行 Agent、审批工具调用并查看交付。使用 Node.js 22.13 以上版本，推荐 Node.js 24。工作台和 API 只监听回环地址。
+## 核心特性
 
-## 本地使用
+- **可视化编排**　在[画布](docs/guides/canvas.md)上连接输入、Agent、工具和出口，常用步骤可以封装为模块或子工作流。
+- **多 Agent 协作**　为不同角色配置模型和工具，让它们围绕同一议题讨论，或由编排器在运行时分派任务。
+- **人工审批**　在「待处理」中回答提问、核对任务计划，决定是否允许执行 Shell 命令。
+- **Git 工作树隔离**　开发任务从已提交的代码出发，在独立工作树中修改文件。你可以先查看差异，再决定是否应用。
+- **运行回溯**　从「运行历史」打开只读快照，沿着节点和子图查看当时的对话、工具调用与输出。
+
+## 从一句需求到代码交付
+
+> 做一个团队可用的任务清单，支持指派负责人、设置截止日期和筛选未完成任务。
+
+在「软件开发」模板的「用户需求」节点填入这段话，保存并运行。你可以双击「需求分析」查看各角色的讨论。如果主持人追问“谁能修改负责人？”，你的回答会帮助设计规格编写者明确权限规则。
+
+```mermaid
+flowchart LR
+    A[讨论需求] --> B[编写与审查规格] --> C[拆分任务]
+    C --> D{人工审批}
+    D -->|修改计划| C
+    D -->|批准| E[执行与审查]
+    E -->|通过| F[交付代码]
+```
+
+审批计划时，可以检查任务是否覆盖了权限规则。交付后，在「输出与交付」中查看受审提交的文件和差异，或下载 ZIP。只有你明确确认且满足[快进条件](docs/backend/api.md#11-应用到当前分支)，织序才会更新当前分支。详见[运行、返工与交付教程](docs/guides/run-and-deliver.md)。
+
+## 内置模板
+
+| 你想做什么 | 选择模板 | 工作流如何处理 |
+| --- | --- | --- |
+| 试跑或自行搭建流程 | 空白工程 | 将输入文本直接传到出口，无需模型密钥 |
+| 比较几种方案 | 群聊 | 主持人组织多个角色围绕议题发言 |
+| 把想法写成规格 | 需求分析 | 澄清需求，编写并审查设计规格 |
+| 按任务动态分工 | Agent 动态执行 | 编排器分派任务，汇总者收集结果，审查者独立核对 |
+| 在 Git 仓库中实现需求 | 软件开发 | 将需求分析、计划审批、代码执行和交付串成一条工作流 |
+
+新建工程时，织序会把[模板内容](docs/guides/projects.md#5-模板)复制到工程目录。你可以自由修改工程中的工作流和角色，其他工程不受影响。
+
+## 快速开始
+
+准备 Git 和 Node.js 22.13 或更高版本（推荐 24）。在织序仓库根目录运行以下命令，已有的 `.env` 会保留。
 
 ```sh
 npm ci
-cp .env.example .env
+test -f .env || cp .env.example .env
 npm run dev
 ```
 
-已有 `.env` 可以直接编辑。打开终端给出的本机地址进入欢迎页，选择目录新建工程或打开已有工程；工程数据保存在该目录的 `.weave/` 下。启动前请确认工程目录是已有提交的 [Git 仓库根目录](docs/guides/workspace.md#4-工程-git-待处理)。工作台提供多标签编辑、上下文池、模型库、Agent 节点库、可复用模块与工作流调用、运行历史与工程设置；同一画布承载编辑、执行、等待与只读快照，右侧卡片查看节点、属性、运行过程和当前工程的 Git 变更，底部面板处理待处理、问题、输出与交付及工程终端，运行控制提供启动与终止。空白模板可用于搭建[基础工作流](docs/guides/projects.md#5-模板)，需求分析与软件开发模板分别提供规格编写和 Git 任务执行流程，群聊与 Agent 动态执行模板分别提供主持讨论和动态成员/子图执行流程。工作流、角色、模块与模板按当前定义维护，不提供历史版本选择或模板升级；包含 Agent 的工作流需要在模型库配置模型和凭据，或在环境变量中提供默认连接密钥。[工作台教程](docs/guides/walkthrough.md)演练启动、并行、提问、子图与历史，[运行与交付教程](docs/guides/run-and-deliver.md)说明审批、返工与交付操作。
+1. 打开终端显示的本机地址。工作台和 API 只监听回环地址。
+2. 在欢迎页新建「空白工程」，选择一个[已有提交的 Git 仓库根目录](docs/guides/workspace.md#4-工程-git-待处理)。工程文件保存在该目录的 `.weave/` 下。
+3. 在默认工作流中选中「用户输入」，在「输入正文」填写「你好，织序」，点击「保存并运行」。在「输出与交付」中核对返回的文本。
 
-Shell 直接在本机运行，默认逐次审批。运行免审批和工作区免审批的[生效范围](docs/backend/api.md#9-shell-授权)不同。请核对完整命令和路径。文件工具以绑定的工作区及授权目录为范围。数据库、诊断日志和工作树保留在本机。配置参考见[服务入口](apps/server/README.md)。
+要体验多 Agent 协作，在「模型库」配置模型和供应商凭据，再用「群聊」或「软件开发」模板新建工程。Web 版也可以通过[环境变量](apps/server/README.md#配置)提供默认连接密钥。调用外部模型时，请留意发送给供应商的内容和调用费用。
 
-执行模板基于已提交的 HEAD 创建独立工作树。交付后可从受审提交查看文件、差异或下载 ZIP。只有在你明确确认且满足[快进条件](docs/backend/api.md#11-应用到当前分支)时才更新当前分支。
-
-## 构建和验证
-
-```sh
-npm run build
-npm start
-```
-
-使用 `npm test` 执行离线测试，`npm run check` 仅检查 TypeScript 类型，`npm run verify-notes` 验证决策记录，`npm run test:desktop` 运行桌面用例。浏览器测试需要执行 `npx playwright install chromium`，生产构建后运行 `npm run test:e2e`。验收场景见[工作台验收场景](docs/development/acceptance.md)，测试入口与覆盖见[测试策略](docs/development/testing.md)。
+> **本机执行权限**　文件工具只能访问绑定的工作区和授权目录。Git 工作树隔离文件变更，Shell 仍以本机进程权限执行，默认逐次审批。请核对完整命令和路径，开启免审批前先了解[授权范围](docs/backend/api.md#9-shell-授权)。
 
 ## 桌面版
 
-Linux x64 桌面版复用同一套工作台构建产物和 Server 服务工厂，通过 Electron 主进程与随包 Host 启动，使用独立的配置、数据、状态和缓存目录，不读取 Web 的 `.env`、数据库或供应商密钥。初次安装或开发前在仓库根执行 `npm ci` 安装锁定依赖，包括 Electron、electron-builder、esbuild、终端组件与 `node-pty`；`npm run desktop:build` 执行类型检查、Web 构建并生成 `apps/desktop/.desktop-build`，`npm run desktop:dev` 在仓库内隔离目录启动开发实例，`npm run desktop:pack` 生成解包应用，`npm run desktop:deb` 在 Linux 上生成 amd64 DEB，安装包及 SHA-256 文件均输出到 `release/desktop`，`npm run desktop:p0a` 在解包应用上验证 Electron Node 模式与 SQLite，`npm run test:desktop` 运行桌面测试。桌面主窗口以固定来源 `weave-app://app/` 加载随包工作台并只通过主进程代理访问 API；Host 以独立凭证鉴权，主进程私有持有会话并代理 SSE 与下载。桌面版支持多窗口与标题栏交互、托盘后台驻留、系统通知、统一退出确认、工程终端会话以及 Host/渲染器故障恢复；托盘与关闭隐藏按 StatusNotifier 可用性回退到最小化，退出时在处理草稿与运行风险后冻结写入并等待 Host 收尾。随包 Host 携带 Linux x64 的 `node-pty` 原生模块，桌面与 Web 默认使用真实 PTY；仅在原生模块缺失、ABI 不匹配或启动失败时退回受限 shell，属于错误恢复路径。打包、清理、目录与通信约束见[桌面应用](apps/desktop/README.md)。
+Linux x64 桌面版支持多窗口、托盘后台运行和系统通知。桌面版使用独立的配置和数据库，供应商凭据需要单独设置。
 
-## 工程入口
+在仓库根目录执行过 `npm ci` 后，运行 `npm run desktop:dev` 启动开发实例。运行 `npm run desktop:deb` 可在 `release/desktop` 生成 amd64 DEB 安装包和 SHA-256 校验文件。更多构建与打包命令见[桌面应用](apps/desktop/README.md)。
 
-从[文档总览](docs/README.md)查找教程与接口，按[架构与包分工](docs/development/architecture.md#4-包分工与源码依赖)进入各包说明。[测试策略](docs/development/testing.md)说明测试入口，[工作台验收场景](docs/development/acceptance.md)列出跨模块验收场景。[贡献指南](CONTRIBUTING.md)说明本地开发与提交约定。
+## 开发与贡献
 
-[验收记录](tests/README.md)列出需求审查结果与覆盖限制。[浏览器回归](tests/e2e/README.md)说明核心场景。[真实供应商测试](tests/live/README.md)需单独启用并产生费用。
+| 任务 | 在仓库根目录执行 |
+| --- | --- |
+| 构建并启动生产版 Web 工作台 | `npm run build` 后执行 `npm start` |
+| 检查 TypeScript 类型 | `npm run check` |
+| 运行离线测试 | `npm test` |
+| 单独运行桌面测试 | `npm run test:desktop` |
+| 运行[浏览器回归](tests/e2e/README.md) | 首次执行 `npx playwright install chromium`，构建 Web 工作台后运行 `npm run test:e2e` |
+| 校验决策笔记 | `npm run verify-notes` |
+
+- **参与开发**　[架构与包分工](docs/development/architecture.md#4-包分工与源码依赖) · [贡献指南](CONTRIBUTING.md)
+- **了解测试覆盖**　[测试策略](docs/development/testing.md) · [验收场景](docs/development/acceptance.md) · [验收记录](tests/README.md)
+
+[真实供应商测试](tests/live/README.md)需单独启用，会产生调用费用。
