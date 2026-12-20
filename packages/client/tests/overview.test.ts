@@ -9,7 +9,11 @@ const nested = (id: string, graph: Graph): Node => ({
   label: '同名',
   config: { kind: 'composite', graph },
 });
-const call = (id: string, workflowId: string): Node => ({ type: 'call', id, config: { workflowId } });
+const call = (id: string, workflowId: string): Node => ({
+  type: 'call',
+  id,
+  config: { workflowId },
+});
 test('H01 H06 三层同名实例独立展开，递归、断线与缺失只标注所在路径', () => {
   const leaf: Graph = {
     nodes: [call('again', 'main'), call('lost', 'other')],
@@ -20,12 +24,22 @@ test('H01 H06 三层同名实例独立展开，递归、断线与缺失只标注
     nodes: [nested('one', inner), nested('two', inner)],
     edges: [
       { kind: 'data', from: ['one', 'text'], to: ['two', 'in'] },
-      { kind: 'feedback', from: 'two', to: 'one', when: false, map: { feedback: 'no' } },
+      {
+        kind: 'feedback',
+        from: 'two',
+        to: 'one',
+        when: false,
+        map: { feedback: 'no' },
+      },
     ],
   };
   const workflow = { name: '主图', graph };
   const before = structuredClone(workflow);
-  const root = overview({ id: 'main', workflow, resolve: (id) => (id === 'main' ? workflow : undefined) });
+  const root = overview({
+    id: 'main',
+    workflow,
+    resolve: (id) => (id === 'main' ? workflow : undefined),
+  });
   const all = flatten(root);
   assert.equal(new Set(all.map((i) => i.key)).size, 8);
   assert.equal(all.filter((i) => i.issue?.startsWith('递归')).length, 2);
@@ -121,7 +135,12 @@ test('全览展开后边框与真实入口对齐，状态增量不改变几何�
         },
       },
     ],
-    edges: ['a', 'b'].map((id) => ({ id, kind: 'data', from: ['start', id], to: ['end', id] })),
+    edges: ['a', 'b'].map((id) => ({
+      id,
+      kind: 'data',
+      from: ['start', id],
+      to: ['end', id],
+    })),
   };
   const graph: Graph = { nodes: [nested('mod', child)], edges: [] };
   const layer = overview({ id: 'f', workflow: { name: '测试', graph } });
@@ -142,10 +161,20 @@ test('全览展开后边框与真实入口对齐，状态增量不改变几何�
 
 test('旧轮保留同槽重编排的额度，隐藏后续轮才放行的总结', () => {
   const graph: Graph = {
-    nodes: ['lead', 'judge', 'finish'].map((id) => ({ id, type: 'agent', config: {} })),
+    nodes: ['lead', 'judge', 'finish'].map((id) => ({
+      id,
+      type: 'agent',
+      config: {},
+    })),
     edges: [
       { kind: 'data', from: ['lead', 'text'], to: ['judge', 'review'] },
-      { kind: 'feedback', from: 'judge', to: 'lead', map: { feedback: 'no' }, when: false },
+      {
+        kind: 'feedback',
+        from: 'judge',
+        to: 'lead',
+        map: { feedback: 'no' },
+        when: false,
+      },
       { kind: 'data', from: ['judge', 'yes'], to: ['finish', 'result'] },
     ],
   };
@@ -175,4 +204,63 @@ test('旧轮保留同槽重编排的额度，隐藏后续轮才放行的总结',
   assert.equal(previous.items[2].slot, undefined);
   assert.equal(overview({ ...source, rounds: { f: 2 } }).items[1].used, 2);
   assert.equal(overview(source).items[2].slot?.id, 'finish');
+});
+
+test('H03 子帧回看旧轮时逐层隐藏发布结果，保留独立节点和原始快照', () => {
+  const leaf: PublicFrame = {
+    id: 'loop',
+    status: 'completed',
+    graph: { nodes: [{ type: 'agent', id: 'lead', config: {} }], edges: [] },
+    slots: [{ id: 'second', node: 'lead', round: 2, status: 'completed' }],
+    history: [{ id: 'first', node: 'lead', round: 1, status: 'completed' }],
+  };
+  function wrap(id: string, child: PublicFrame): PublicFrame {
+    return {
+      id,
+      status: 'completed',
+      history: [],
+      graph: {
+        nodes: [
+          nested('module', child.graph),
+          { type: 'agent', id: 'free', config: {} },
+          { type: 'end', id: 'end', config: {} },
+        ],
+        edges: [{ kind: 'data', from: ['module', 'text'], to: ['end', 'result'] }],
+      },
+      slots: [
+        {
+          id: id + 'm',
+          node: 'module',
+          round: 1,
+          status: 'completed',
+          child,
+          output: { text: '最终总结' },
+        },
+        { id: id + 'a', node: 'free', round: 1, status: 'completed' },
+        {
+          id: id + 'e',
+          node: 'end',
+          round: 1,
+          status: 'completed',
+          output: { result: '最终总结' },
+        },
+      ],
+    };
+  }
+  const root = wrap('root', wrap('inner', leaf));
+  const source = {
+    id: 'main',
+    workflow: { name: '测试', graph: root.graph },
+    run: { id: 'r', graph: root, interactions: [] } as unknown as Snapshot,
+  };
+  const items = flatten(overview({ ...source, rounds: { loop: 1 } }));
+  for (const i of items) {
+    if (i.node.id === 'module' || i.node.id === 'end') {
+      assert.equal(i.unpublished, true);
+      assert.equal(i.slot?.output, undefined);
+    }
+    if (i.node.id === 'free') assert.equal(i.slot?.status, 'completed');
+  }
+  assert.equal(items.find((i) => i.node.id === 'lead')?.slot?.id, 'first');
+  assert.equal(overview(source).items.find((i) => i.node.id === 'module')?.slot?.output?.text, '最终总结');
 });

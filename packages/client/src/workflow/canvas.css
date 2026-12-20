@@ -359,3 +359,21 @@
     display: none;
   }
 }
+
+.properties [data-tool-parameter]:hover,
+.loop-preview {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+}
+.loop-preview {
+  padding: 12px;
+  border-radius: 8px;
+  overflow-wrap: anywhere;
+}
+
+.properties [data-tool-parameter] small {
+  display: block;
+  color: var(--muted);
+  line-height: 1.5;
+  margin-block: 6px;
+}

@@ -279,7 +279,7 @@ function PropertiesTab({
               connected={connected}
               edges={state.graph.edges}
               enter={() => actions.enter(state.node!.id)}
-              change={(value) => actions.updateNode(value)}
+              change={(value, edges) => actions.updateNode(value, edges)}
               readOnly={readonly}
             />
             {definition && (

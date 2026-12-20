@@ -1,3 +1,5 @@
+import { useState } from 'react';
+import { InterfaceDialog, affectedLinks } from './InterfaceDialog';
 import type { Catalog, Edge, Node, Values } from '@weave/contracts';
 import type { NodeCatalog } from '../api/index';
 import { JsonField } from '../primitives/JsonField';
@@ -29,18 +31,22 @@ export function Properties({
   deletePort?: (id: string, target?: string) => void;
   catalog: Catalog;
   types: NodeCatalog;
-  change: (node: Node) => void;
+  change: (node: Node, edges?: Edge[]) => void;
   enter: () => void;
   connected?: Record<string, boolean>;
   edges?: Edge[];
   /** Execution/snapshot views show the run-time public configuration without write controls. */
   readOnly?: boolean;
 }) {
+  const [candidate, setCandidate] = useState<Node>();
   const c = n.config;
   const patch = (v: Values) => {
     const config = { ...c, ...v };
     for (const key of Object.keys(v)) if (v[key] === undefined) delete config[key];
-    change({ ...n, config });
+    const next = { ...n, config };
+    if (['template', 'call', 'tool'].includes(n.type) && affectedLinks(next, edges, types).length)
+      setCandidate(next);
+    else change(next);
   };
   const meta = types.nodes.find((t) => t.name === c.name && t.type === n.type);
   const typeInfo = types.nodes.find((t) => t.type === n.type)?.portInfo;
@@ -53,6 +59,16 @@ export function Properties({
     typeInfo?.[direction]?.[key]?.description;
   return (
     <fieldset className="properties" disabled={readOnly}>
+      {candidate && candidate.id === n.id && !readOnly && (
+        <InterfaceDialog
+          initial={candidate}
+          edges={edges}
+          nodes={nodes}
+          types={types}
+          save={change}
+          onClose={() => setCandidate(undefined)}
+        />
+      )}
       <label>
         显示名称
         <input value={n.label ?? ''} onChange={(e) => change({ ...n, label: e.target.value })} />
@@ -206,7 +222,12 @@ export function Properties({
               <textarea
                 value={String((c.definition as Values)?.systemPrompt ?? '')}
                 onChange={(e) =>
-                  patch({ definition: { ...(c.definition as Values), systemPrompt: e.target.value } })
+                  patch({
+                    definition: {
+                      ...(c.definition as Values),
+                      systemPrompt: e.target.value,
+                    },
+                  })
                 }
               />
             </label>
@@ -240,7 +261,11 @@ export function Properties({
               <select
                 value={String(c.stage ?? '')}
                 onChange={(e) =>
-                  patch({ stage: e.target.value || undefined, keepContext: undefined, tools: undefined })
+                  patch({
+                    stage: e.target.value || undefined,
+                    keepContext: undefined,
+                    tools: undefined,
+                  })
                 }
               >
                 <option value="">普通任务</option>
@@ -299,6 +324,15 @@ export function Properties({
           form={meta?.form ?? {}}
           params={c.params as Values}
           connected={connected}
+          nodeId={readOnly ? undefined : n.id}
+          workspace={readOnly ? undefined : types.workspace}
+          sources={Object.fromEntries(
+            edges.flatMap((e) => {
+              if (e.kind !== 'data' || e.to[0] !== n.id) return [];
+              const src = nodes.find((v) => v.id === e.from[0]);
+              return [[e.to[1], (src?.label || e.from[0]) + ' / ' + e.from[1]]];
+            }),
+          )}
           change={(params) => patch({ params })}
         />
       )}

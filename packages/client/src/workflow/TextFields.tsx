@@ -1,6 +1,7 @@
+import DirectoryDialog from '../projects/DirectoryDialog';
 import { useRef, useState } from 'react';
 import type { TextPort } from '@weave/workflow/graph';
-import type { Catalog, Values } from '@weave/contracts';
+import type { Catalog, Values, Workspace } from '@weave/contracts';
 
 export function InputBody({
   value,
@@ -151,12 +152,20 @@ export function ToolFields({
   params,
   change,
   connected,
+  nodeId,
+  sources,
+  workspace,
 }: {
   form: Values;
   params: Values;
   change: (v: Values) => void;
   connected: Record<string, boolean>;
+  nodeId?: string;
+  sources: Record<string, string>;
+  workspace?: Workspace;
 }) {
+  const trigger = useRef<HTMLButtonElement>(null);
+  const [picking, setPicking] = useState(false);
   return (
     <>
       {Object.entries((form.properties ?? {}) as Record<string, { type?: string }>).map(([key, schema]) => {
@@ -170,7 +179,7 @@ export function ToolFields({
           change(next);
         }
         return (
-          <fieldset key={key}>
+          <fieldset key={key} data-tool-node={nodeId} data-tool-parameter={nodeId ? key : undefined}>
             <legend>
               {label} {required ? '（必填）' : ''}
             </legend>
@@ -178,7 +187,6 @@ export function ToolFields({
               参数来源
               <select
                 value={binding?.source ?? ''}
-                disabled={connected[key]}
                 onChange={(e) =>
                   update(
                     e.target.value,
@@ -193,7 +201,42 @@ export function ToolFields({
                 )}
               </select>
             </label>
-            {connected[key] && <small>断开连线后可更改来源。</small>}
+            {connected[key] && <small>来自 {sources[key] || key} · 更改来源需确认断开</small>}
+            {key === 'path' && workspace && (
+              <>
+                <small style={{ overflowWrap: 'anywhere' }}>
+                  授权目录 · {workspace.path}（{workspace.write === false ? '只读' : '按工具授权执行'}）
+                </small>
+                <small>相对路径从工程根目录解析。选择目录不会授予权限。</small>
+                {binding?.source === 'literal' && (
+                  <button type="button" ref={trigger} onClick={() => setPicking(true)}>
+                    选择路径
+                  </button>
+                )}
+                {picking && (
+                  <DirectoryDialog
+                    trigger={trigger}
+                    initialPath={workspace.path}
+                    title="选择文件所在目录"
+                    description="保留当前文件名。未填文件名时，请选定目录后补齐。"
+                    onClose={() => setPicking(false)}
+                    onSelect={(dir) => {
+                      const root = workspace.path.replace(/[\\/]+$/, '');
+                      if (dir !== root && !dir.startsWith(root + '/') && !dir.startsWith(root + '\\'))
+                        throw Error('请选择工程授权目录内的文件夹。');
+                      const relative = dir
+                        .slice(root.length)
+                        .replace(/^[\\/]+/, '')
+                        .replaceAll('\\', '/');
+                      const filename = String(binding?.value ?? '')
+                        .split(/[\\/]/)
+                        .at(-1);
+                      update('literal', (relative ? relative + '/' : '') + (filename || ''));
+                    }}
+                  />
+                )}
+              </>
+            )}
             {binding?.source === 'literal' && (
               <label>
                 {label}

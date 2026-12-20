@@ -174,6 +174,7 @@ type Props = {
   onSelect: (id?: string) => void;
   onMove?: (positions: NonNullable<Workflow['layout']>) => void;
   onLink?: (e: Edge) => void;
+  onParameter?: (source: [string,string], target: [string,string]) => void;
   onReconnect?: (index: number, connection: Connection) => void;
   onAdd?: (i: number, pos: { x: number; y: number }) => void;
   onError?: (message: string) => void;
@@ -528,6 +529,13 @@ function View(props: Props) {
     const control = handle === '$control';
     const sourceType = control ? undefined : ports(sourceNode, types).outputs[handle]?.replace(/\?$/, '');
     if (!control && !sourceType) return;
+    const point =
+      'changedTouches' in event ? (event.changedTouches[0] ?? { clientX: 0, clientY: 0 }) : event;
+    const row = document.elementFromPoint(point.clientX, point.clientY)?.closest<HTMLElement>('[data-tool-parameter]');
+    if (row && props.onParameter && !control && state.fromHandle.type === 'source') {
+      props.onParameter([sourceId, handle], [row.dataset.toolNode!, row.dataset.toolParameter!]);
+      return;
+    }
     const candidates: { typeIndex: number; title: string; port?: string }[] = [];
     types.nodes.forEach((type, typeIndex) => {
       const candidate = props.candidate?.(type);
@@ -546,8 +554,6 @@ function View(props: Props) {
       candidates.push({ typeIndex, title: titleFor(type), ...(port ? { port } : {}) });
     });
     if (!candidates.length) return;
-    const point =
-      'changedTouches' in event ? (event.changedTouches[0] ?? { clientX: 0, clientY: 0 }) : event;
     const rect = surface.current?.getBoundingClientRect();
     const flowPosition = flow.screenToFlowPosition({ x: point.clientX, y: point.clientY });
     setMenu({

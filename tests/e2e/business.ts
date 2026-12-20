@@ -367,7 +367,12 @@ try {
       .locator('.team-link[open]')
       .getByText(/已实现确认/)
       .waitFor();
+    await overview.getByRole('button', { name: '任务编排与执行', exact: true }).click();
+    await overview.locator('aside').getByText('本轮尚未发布结果').waitFor();
+    assert.doesNotMatch(await overview.locator('aside').innerText(), /已完成删除确认/);
     await rounds.selectOption('2');
+    await overview.locator('aside').getByText(/已完成删除确认/).waitFor();
+    await overview.getByRole('button', { name: '编排器', exact: true }).click();
     await team.getByText(/B · 已销毁/).waitFor();
     assert.equal(await team.getByText(/已实现确认/).count(), 0);
     await overview.getByLabel('显示消息连线').uncheck();
@@ -398,6 +403,22 @@ try {
   assert.deepEqual(errors, []);
 
   const editorNodes = p.locator('.studio-tab-pane:visible .react-flow__node');
+  await cardTab('节点').click();
+  await button('写入文件').click();
+  const contentRow = p.locator('[data-tool-parameter="content"]');
+  await contentRow.waitFor();
+  await button('选择路径').waitFor();
+  await button('适应全图').click();
+  await editorNodes.locator('[data-handleid="design"].source').dragTo(contentRow);
+  await contentRow.getByText(/来自.*需求分析/).waitFor();
+  await contentRow.getByRole('combobox').selectOption('literal');
+  const affected = p.getByRole('dialog', { name:'确认端口变更' });
+  await affected.getByText('取消').click();
+  await affected.waitFor({state:'detached'});
+  await contentRow.getByText(/来自.*需求分析/).waitFor();
+  await button('撤销').click();
+  await button('撤销').click();
+  await contentRow.waitFor({state:'detached'});
   await editorNodes.and(p.locator('[data-id="execution"]')).dblclick();
   const lead = editorNodes.and(p.locator('[data-id="lead"]'));
   const finish = editorNodes.and(p.locator('[data-id="finish"]'));

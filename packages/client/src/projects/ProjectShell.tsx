@@ -544,13 +544,14 @@ export default function ProjectShell({
         ? {
             ...resources.types,
             agents: catalog?.['agent-templates'] ?? [],
+            workspace: catalog?.workspaces.find(row => row.id === projectId)?.value,
             projectWorkflows: project?.workflows,
             projectModules,
             nodes: [...withProjectModuleTypes(resources.types.nodes, projectModules),...teamNodes,
               {type:'agent' as const,name:'judge',title:'判断 Agent',version:1,inputs:{value:'String'},outputs:{yes:'String?',no:'String?'}}],
           }
         : undefined,
-    [resources, catalog, project?.workflows, projectModules],
+    [resources, catalog, project?.workflows, projectModules, projectId],
   );
   const activeId =
     workflowId && openTabs.includes(workflowId)
@@ -2267,8 +2268,8 @@ export default function ProjectShell({
                     mode === 'starting'
                       ? '正在启动，请等待确认'
                       : activeState?.dirty
-                        ? '保存当前工作流并打开运行表单'
-                        : '打开运行表单'
+                        ? '保存当前工作流并运行'
+                        : '运行已保存的工作流'
                   )}
                   onClick={() => startWorkflow()}
                 >

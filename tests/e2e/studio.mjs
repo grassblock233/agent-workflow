@@ -307,6 +307,27 @@ try {
   await page.locator('.react-flow__edge').nth(1).waitFor();
   assert.equal(await page.locator('.react-flow__edge').count(), 2);
 
+  // 修改已连线的占位符必须连同线路一次提交，取消不改变草稿。
+  await page.locator('.react-flow__node').filter({ hasText: '用户输入' }).first().click();
+  await page.locator('.react-flow__node').filter({ hasText: '文本模板' }).first().click();
+  await cardTab('属性').click();
+  const changePorts = page.getByRole('dialog', {name:'确认端口变更'});
+  await page.getByLabel('模板文本').fill('{{姓名}}');
+  await changePorts.getByText('取消').click();
+  await changePorts.waitFor({state:'detached'});
+  assert.equal(await page.getByLabel('模板文本').inputValue(), '你好，{{称呼}}！');
+  await page.getByLabel('模板文本').fill('{{姓名}}');
+  await changePorts.getByLabel('改接 称呼').selectOption('姓名');
+  await changePorts.getByText('确认变更').click();
+  await nodePort('文本模板', '姓名').waitFor();
+  await page.locator('.react-flow__edge').nth(1).waitFor();
+  assert.equal(await page.locator('.react-flow__edge').count(), 2);
+  await button('撤销').click();
+  await nodePort('文本模板', '称呼').waitFor();
+  await page.locator('.react-flow__edge').nth(1).waitFor();
+  assert.equal(await page.locator('.react-flow__edge').count(), 2);
+  await cardTab('节点').click();
+
   // 保存后撤销和重做仍可跨过保存点。
   await button('保存并运行').waitFor();
   const canvas = page.locator('.flow:visible');

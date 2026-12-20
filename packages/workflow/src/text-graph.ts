@@ -129,7 +129,12 @@ export function textTool(node: Node, bindings: TextBindings, path: string, draft
     fields(binding, ['source', 'value'], at);
     if (binding.source === 'edge' && !Object.hasOwn(binding, 'value'))
       inputs[key] = spec.optional ? 'String?' : 'String';
-    else if (binding.source === 'literal') literals[key] = parameter(spec, binding.value, false, at);
+    else if (binding.source === 'literal') {
+      // An unfinished file path must not block wiring the other parameters.
+      if (draft && key === 'path' && spec.type === 'string' && binding.value === '' &&
+          (name === 'write_file' || name === 'read_file')) continue;
+      literals[key] = parameter(spec, binding.value, false, at);
+    }
     else throw Error(at + ' INVALID_BINDING');
   }
   return {

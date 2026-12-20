@@ -345,3 +345,16 @@ test('记忆授权不能赋予判断、汇总或独立审查节点', () => {
     assert.throws(()=>prepareTextGraph(graph,{},'draft'),/INVALID_MEMORY_EDGE/);
   }
 });
+
+test('C05 空文件路径允许先连接正文，但启动前必须通过路径校验', () => {
+  const graph = fixture();
+  graph.nodes.push({id:'save',type:'tool',config:{name:'write_file',params:{
+    path:{source:'literal',value:''},content:{source:'edge'}
+  }}});
+  graph.edges.push(data('write',['local','value'],['save','content']));
+  const bindings:TextBindings={tools:new Map([['write_file',{
+    path:{type:'string',accepts:v=>v!==''},content:{type:'string'}
+  }]])};
+  assert.doesNotThrow(()=>prepareTextGraph(graph,bindings,'draft'));
+  assert.throws(()=>prepareTextGraph(graph,bindings),/save.path INVALID_PARAMETER/);
+});

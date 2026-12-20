@@ -165,3 +165,60 @@
   color: var(--ink);
   stroke-width: 2px;
 }
+
+.overview-scroll {
+  display: flex;
+  min-width: 0;
+  min-height: 0;
+}
+.overview-title {
+  display: block;
+  font-size: 16px;
+  margin-bottom: 12px;
+}
+.overview-hint {
+  color: var(--muted);
+  font-size: 12px;
+}
+.overview-box[data-expanded='true'] {
+  background: color-mix(in srgb, var(--accent) 4%, var(--surface));
+  border-color: color-mix(in srgb, var(--accent) 36%, var(--line));
+}
+.overview-box[data-stage='completed'] > header button:first-child {
+  color: var(--accent);
+}
+.overview-box > header {
+  flex-wrap: nowrap;
+}
+.overview-box > header button:first-child {
+  background: transparent;
+  font-size: 14px;
+}
+.overview-box > small {
+  font-size: 12px;
+}
+.overview-layer svg text {
+  paint-order: stroke;
+  stroke: var(--surface);
+  stroke-width: 3px;
+}
+.overview-main aside nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.overview-main aside nav button {
+  color: var(--accent);
+}
+.overview-main aside .team-view {
+  padding: 0;
+}
+@media (max-width: 800px) {
+  .overview-main {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(0, 3fr) minmax(0, 2fr);
+  }
+  .overview-main aside {
+    border-top: 1px solid var(--line);
+  }
+}

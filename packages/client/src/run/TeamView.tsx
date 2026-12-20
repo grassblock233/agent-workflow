@@ -1,6 +1,31 @@
 import { useId, useRef, useState } from 'react';
 import type { TeamBoardView } from '@weave/contracts';
 
+function messageBody(body: string) {
+  try {
+    const result = JSON.parse(body);
+    if (
+      result &&
+      typeof result.text === 'string' &&
+      typeof result.sha === 'string' &&
+      typeof result.unchanged === 'boolean' &&
+      Object.keys(result).length === 3
+    )
+      return (
+        <>
+          {result.text}
+          <br />
+          <small>
+            {result.unchanged ? '无变更' : '已提交'} · <code>{result.sha}</code>
+          </small>
+        </>
+      );
+  } catch {
+    /* Ordinary messages contain plain text. */
+  }
+  return body;
+}
+
 const states: Record<string, string> = {
   idle: '待命',
   running: '执行中',
@@ -212,7 +237,8 @@ export default function TeamView({ board, version }: { board: TeamBoardView; ver
                         <br />
                         保留路径 <code>{tree.path}</code>
                         <br />
-                        请先核对分支 {tree.branch}、未提交更改和在途操作，再决定是否清理。
+                        请先核对分支 {tree.branch}
+                        、未提交更改和在途操作，再决定是否清理。
                       </>
                     )}
                   </p>
@@ -266,7 +292,7 @@ export default function TeamView({ board, version }: { board: TeamBoardView; ver
             </summary>
             {rows.map((m) => (
               <p key={m.id}>
-                #{m.sequence} {m.delivered ? '已领取' : '未领取'} {m.task} · {m.body}
+                #{m.sequence} {m.delivered ? '已领取' : '未领取'} {m.task} · {messageBody(m.body)}
               </p>
             ))}
           </details>

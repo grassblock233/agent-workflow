@@ -31,7 +31,7 @@ kind: "package-reference"
 
 ### 文本图
 
-[文本图样例](tests/fixtures/text.json)可以直接在内存中运行。浏览器可从 `@weave/workflow/graph` 导入 `prepareTextGraph` 校验定义。默认按运行条件检查，第三个参数传 `'draft'` 可检查缺线草稿。执行前必须按运行条件重新编译。端口和调用规则见[文本图边界](../../docs/backend/modules.md#4-文本图边界)。
+[文本图样例](tests/fixtures/text.json)可以直接在内存中运行。浏览器可从 `@weave/workflow/graph` 导入 `prepareTextGraph` 校验定义。默认按运行条件检查，第三个参数传 `'draft'` 可检查缺线草稿，允许读写文件节点的固定路径暂为空串。执行前必须按运行条件重新编译。端口和调用规则见[文本图边界](../../docs/backend/modules.md#4-文本图边界)。
 
 ```ts
 import { readFileSync } from 'node:fs';

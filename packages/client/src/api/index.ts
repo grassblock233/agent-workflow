@@ -116,6 +116,7 @@ export type NodeCatalog = Awaited<ReturnType<typeof api.nodes>> & {
   /** Latest merged agent definitions, used to derive Agent node ports in the editor. */
   agents?: Resource<AgentDefinition>[];
   /** All versions of project workflows, used to resolve call node ports and versions. */
+  workspace?: import('@weave/contracts').Workspace;
   projectWorkflows?: Resource<Workflow>[];
   /** All versions of project modules, used to resolve module node ports and versions. */
   projectModules?: Resource<ProjectModule>[];

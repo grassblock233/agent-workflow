@@ -5,6 +5,7 @@ import type { Workflow } from '@weave/contracts';
 import type { NodeCatalog } from '../src/api/index';
 import { wrapSelection, removePort } from '../src/workflow/composite';
 import { copyNodes, pasteNodes } from '../src/workflow/graph';
+import { affectedLinks } from '../src/workflow/InterfaceDialog';
 const types = { nodes: [] } as unknown as NodeCatalog;
 function example(): Workflow {
   return {
@@ -14,12 +15,21 @@ function example(): Workflow {
       nodes: [
         { id: 'i', type: 'input', config: { value: '任务' } },
         { id: 'a', type: 'template', config: { template: '{{brief}}' } },
-        { id: 'b', type: 'template', config: { template: '{{brief}}{{draft}}' } },
+        {
+          id: 'b',
+          type: 'template',
+          config: { template: '{{brief}}{{draft}}' },
+        },
         { id: 'c', type: 'template', config: { template: '{{draft}}' } },
         {
           id: 'o',
           type: 'end',
-          config: { inputs: ['draft', 'design', 'copy'].map((id) => ({ id, label: id })) },
+          config: {
+            inputs: ['draft', 'design', 'copy'].map((id) => ({
+              id,
+              label: id,
+            })),
+          },
         },
       ],
       edges: [
@@ -51,7 +61,13 @@ test('C03 拒绝压缩后互等、跨层依赖、边界与拆开的编排器绑�
   const source = example();
   assert.throws(() => wrapSelection(source, [], ['i', 'b'], types), /循环依赖/);
   assert.throws(() => wrapSelection(source, [], ['o'], types), /入口和出口/);
-  source.graph.edges.push({ kind: 'feedback', from: 'b', to: 'a', when: false, map: {} });
+  source.graph.edges.push({
+    kind: 'feedback',
+    from: 'b',
+    to: 'a',
+    when: false,
+    map: {},
+  });
   assert.throws(() => wrapSelection(source, [], ['b'], types), /扩选/);
   source.graph.edges.pop();
   source.graph.nodes[2].config.ownerNodeId = 'a';
@@ -96,16 +112,27 @@ test('D04 回边在编辑器与运行定义中共用校验，复制、改接与�
       {
         id: 'b',
         type: 'agent',
-        config: { mode: 'judge', question: '通过？', inputs: [{ id: 'doc', label: '文档' }] },
+        config: {
+          mode: 'judge',
+          question: '通过？',
+          inputs: [{ id: 'doc', label: '文档' }],
+        },
       },
-      { id: 'c', type: 'end', config: { inputs: [{ id: 'out', label: '结果' }] } },
+      {
+        id: 'c',
+        type: 'end',
+        config: { inputs: [{ id: 'out', label: '结果' }] },
+      },
     ],
     edges: [
       { kind: 'data', id: 'forward', from: ['a', 'text'], to: ['b', 'doc'] },
       { kind: 'data', id: 'exit', from: ['b', 'yes'], to: ['c', 'out'] },
     ],
   };
-  const draft: Workflow = { name: '回路', graph: definition as Workflow['graph'] };
+  const draft: Workflow = {
+    name: '回路',
+    graph: definition as Workflow['graph'],
+  };
   const feedback = {
     kind: 'feedback',
     id: 'back',
@@ -131,7 +158,10 @@ test('D04 回边在编辑器与运行定义中共用校验，复制、改接与�
   checkReplacement(graph, 2, { ...feedback, limit: 1 } as typeof feedback, types);
   const remapped = removePort(draft, [], 'a', 'review', 'other');
   assert.deepEqual(remapped.draft.graph.edges[2].to, ['a', 'other']);
-  const selection = copyNodes(draft, [], ['a', 'b'], { a: { x: 0, y: 0 }, b: { x: 1, y: 1 } });
+  const selection = copyNodes(draft, [], ['a', 'b'], {
+    a: { x: 0, y: 0 },
+    b: { x: 1, y: 1 },
+  });
   const [a, b] = pasteNodes(draft, [], selection, 16);
   const pasted = graph.edges.at(-1)!;
   assert.equal(from(pasted), b);
@@ -139,4 +169,47 @@ test('D04 回边在编辑器与运行定义中共用校验，复制、改接与�
   assert.notEqual(pasted.id, feedback.id);
   removeNodes(draft, [], [a, b]);
   assert.equal(graph.edges.length, 3);
+});
+
+test('C02 切换工作流目标时检查两个方向，保留有效端口并排除已有来源', () => {
+  const port = (id: string) => ({ id, label: id });
+  const catalog: NodeCatalog = {
+    ...types,
+    projectWorkflows: [
+      {
+        id: 'child',
+        version: 1,
+        value: {
+          name: '子图',
+          graph: {
+            nodes: [
+              {
+                id: 'in',
+                type: 'start',
+                config: { outputs: [port('keep'), port('free')] },
+              },
+              { id: 'out', type: 'end', config: { inputs: [port('result')] } },
+            ],
+            edges: [],
+          },
+        },
+      },
+    ],
+  };
+  const changes = affectedLinks(
+    { type: 'call', id: 'call', config: { workflowId: 'child' } },
+    [
+      { kind: 'data', from: ['a', 'value'], to: ['call', 'keep'] },
+      { kind: 'data', from: ['b', 'value'], to: ['call', 'removed'] },
+      { kind: 'data', from: ['call', 'old'], to: ['out', 'value'] },
+    ],
+    catalog,
+  );
+  assert.deepEqual(
+    changes.map((c) => [c.side, c.index, c.choices]),
+    [
+      ['to', 1, ['free']],
+      ['from', 2, ['result']],
+    ],
+  );
 });

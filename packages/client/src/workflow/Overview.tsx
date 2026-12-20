@@ -44,10 +44,27 @@ function Layer({ layout, focus }: { layout: OverviewLayout; focus: Focus }) {
             y = portY(layout, a, 'from', start),
             u = b.x,
             v = portY(layout, b, 'to', end);
-          const track = height - 20 - (reverse ? back++ * 32 : 0);
-          const d = reverse
-            ? 'M ' + x + ' ' + y + ' h 12 V ' + track + ' H ' + (u - 12) + ' V ' + v + ' H ' + u
-            : 'M ' + x + ' ' + y + ' C ' + (x + 65) + ' ' + y + ' ' + (u - 65) + ' ' + v + ' ' + u + ' ' + v;
+          const folded = !reverse && u < x && b.y > a.y + a.height;
+          const track = folded ? b.y - 36 : height - 20 - (reverse ? back++ * 32 : 0);
+          const d =
+            reverse || folded
+              ? 'M ' + x + ' ' + y + ' h 12 V ' + track + ' H ' + (u - 12) + ' V ' + v + ' H ' + u
+              : 'M ' +
+                x +
+                ' ' +
+                y +
+                ' C ' +
+                (x + 47) +
+                ' ' +
+                y +
+                ' ' +
+                (u - 47) +
+                ' ' +
+                v +
+                ' ' +
+                u +
+                ' ' +
+                v;
           const branch =
             start || (e as { branch?: string }).branch || (e.when === undefined ? '' : e.when ? 'yes' : 'no');
           const label =
@@ -68,8 +85,8 @@ function Layer({ layout, focus }: { layout: OverviewLayout; focus: Focus }) {
               />
               <circle cx={x} cy={y} r={3} />
               <circle cx={u} cy={v} r={3} />
-              <text x={(x + u) / 2} y={reverse ? track - 6 : (y + v) / 2 - 7} textAnchor="middle">
-                {e.kind !== 'feedback' && label.length > 21 ? label.slice(0, 20) + '…' : label}
+              <text x={(x + u) / 2} y={reverse || folded ? track - 6 : (y + v) / 2 - 7} textAnchor="middle">
+                {e.kind !== 'feedback' && label.length > 15 ? label.slice(0, 14) + '…' : label}
               </text>
             </g>
           );
@@ -81,6 +98,8 @@ function Layer({ layout, focus }: { layout: OverviewLayout; focus: Focus }) {
           <div
             key={item.key}
             data-overview={item.key}
+            data-expanded={!!child}
+            data-stage={item.unpublished ? undefined : item.slot?.status}
             className={
               'overview-box' +
               (item.key === focus.selected ? ' selected' : '') +
@@ -99,7 +118,9 @@ function Layer({ layout, focus }: { layout: OverviewLayout; focus: Focus }) {
               )}
             </header>
             <small>
-              {item.slot && status(item.slot.status) + ' · 第 ' + item.slot.round + ' 轮 '}
+              {item.unpublished
+                ? '本轮尚未发布 · '
+                : item.slot && status(item.slot.status) + ' · 第 ' + item.slot.round + ' 轮 '}
               {item.issue ??
                 (item.child ? item.active + ' 活动 · ' + item.pending + ' 待处理' : item.node.id)}
             </small>
@@ -187,6 +208,8 @@ export default function Overview({
   const shape = topology(root, open);
   const layout = useMemo(() => arrange(root, open), [shape]);
   const current = new Map(all.map((i) => [JSON.stringify(i.path), i]));
+  const displayPath = (i: OverviewItem) =>
+    i.path.slice(1).map((id, n) => current.get(JSON.stringify(i.path.slice(0, n + 2)))?.node.label || id);
   const item = all.find((i) => JSON.stringify(i.path) === selection);
   const selected = item?.key;
   const select = (item: OverviewItem) => selectPath(JSON.stringify(item.path));
@@ -219,7 +242,10 @@ export default function Overview({
     requestAnimationFrame(() =>
       Array.from(area.current?.querySelectorAll<HTMLElement>('[data-overview]') ?? [])
         .find((el) => el.dataset.overview === i.key)
-        ?.scrollIntoView({ block: 'center', inline: 'center' }),
+        ?.scrollIntoView({
+          block: 'center',
+          inline: i.child ? 'start' : 'center',
+        }),
     );
   }
   function step(delta: number) {
@@ -252,7 +278,17 @@ export default function Overview({
           全部展开
         </button>
         <button onClick={fit}>适应画布</button>
-        <button aria-label="缩小" onClick={() => zoom(scale / 1.2)}>
+        <button
+          disabled={!item}
+          onClick={() => {
+            if (!item) return;
+            zoom(1);
+            locate(item);
+          }}
+        >
+          聚焦选中
+        </button>
+        <button aria-label="缩小" onClick={() => zoom(Math.max(0.05, scale / 1.2))}>
           −
         </button>
         {Math.round(scale * 100)}%
@@ -292,15 +328,28 @@ export default function Overview({
           }}
           onLostPointerCapture={() => (drag.current = undefined)}
         >
-          <svg width="0" height="0">
+          <svg width="0" height="0" style={{ position: 'absolute' }}>
             <defs>
               <marker id="overview-tip" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto">
                 <path d="M0 0L8 4L0 8Z" />
               </marker>
             </defs>
           </svg>
-          <div style={{ width: layout.width * scale, height: layout.height * scale, overflow: 'hidden' }}>
-            <div style={{ transform: 'scale(' + scale + ')', transformOrigin: 'top left' }}>
+          <div
+            style={{
+              width: layout.width * scale,
+              height: layout.height * scale,
+              overflow: 'hidden',
+              margin: 'auto',
+              flex: 'none',
+            }}
+          >
+            <div
+              style={{
+                transform: 'scale(' + scale + ')',
+                transformOrigin: 'top left',
+              }}
+            >
               <Layer
                 layout={layout}
                 focus={{
@@ -318,12 +367,16 @@ export default function Overview({
           </div>
         </div>
         <aside>
-          <strong>{source.workflow.name}</strong>
+          <strong className="overview-title">{source.workflow.name}</strong>
+          {!item && <p className="overview-hint">选择节点查看详情，也可按路径定位。拖动空白处平移。</p>}
           {frames
             .filter((f) => f.history.length)
             .map((f) => (
               <label key={f.id}>
-                帧 {shortRunId(f.id)}
+                {all.find((i) => i.slot?.child?.id === f.id)?.node.label ||
+                  f.graph.nodes.find((n) => n.type === 'start')?.label ||
+                  source.workflow.name}{' '}
+                · 帧 {shortRunId(f.id)}
                 <select
                   value={rounds[f.id] ?? ''}
                   onChange={(e) => {
@@ -353,7 +406,7 @@ export default function Overview({
             <option value="">选择节点</option>
             {all.map((i) => (
               <option key={i.key} value={i.key}>
-                {i.path.join(' / ')}
+                {displayPath(i).join(' / ')} · {i.node.id}
               </option>
             ))}
           </select>
@@ -380,7 +433,7 @@ export default function Overview({
                       )
                     }
                   >
-                    › {id}
+                    › {displayPath(item)[n]}
                   </button>
                 ))}
               </nav>
@@ -390,7 +443,8 @@ export default function Overview({
               ) : (
                 item.node.config.mode === 'supervisor' && <p>尚未生成团队</p>
               )}
-              {item.slot && (
+              {item.unpublished && <p>本轮尚未发布结果</p>}
+              {!item.unpublished && item.slot && (
                 <>
                   <p>
                     {status(item.slot.status)} · 第 {item.slot.round} 轮 {item.slot.reason}

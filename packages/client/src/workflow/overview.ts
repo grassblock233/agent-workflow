@@ -20,8 +20,14 @@ export type OverviewItem = {
   pending: number;
   rank: number;
   used?: number;
+  unpublished?: boolean;
 };
-export type OverviewLayer = { items: OverviewItem[]; graph: Graph; issues: string[] };
+export type OverviewLayer = {
+  items: OverviewItem[];
+  graph: Graph;
+  issues: string[];
+  earlier?: boolean;
+};
 export type OverviewSource = {
   id: string;
   workflow: Workflow;
@@ -137,6 +143,7 @@ export function overview(source: OverviewSource) {
       }
       if (e.kind !== 'memory' && e.kind !== 'feedback') deps.get(b)!.add(a);
     }
+    const parentsByItem = new Map(deps);
     while (deps.size) {
       const ready = [...deps].filter(([, parents]) => ![...parents].some((p) => deps.has(p)));
       if (!ready.length) {
@@ -155,7 +162,25 @@ export function overview(source: OverviewSource) {
       (a, b) =>
         a.rank - b.rank || (layout?.[prefix + a.node.id]?.y ?? 0) - (layout?.[prefix + b.node.id]?.y ?? 0),
     );
-    return { items, issues, graph };
+    // A child only publishes once. An earlier iteration cannot expose its final result
+    // or any successor that consumes it, even if the parent itself never looped.
+    const earlier = requested !== undefined && frame?.slots.some((s) => s.round > requested);
+    const blocked = new Set(items.filter((i) => i.child?.earlier).map((i) => i.node.id));
+    const nestedReplay = blocked.size > 0;
+    for (const item of items) {
+      if ([...parentsByItem.get(item)!].some((parent) => blocked.has(parent.node.id))) {
+        blocked.add(item.node.id);
+        item.slot = undefined;
+        item.child = undefined;
+        item.board = undefined;
+        item.active = item.pending = 0;
+      }
+      if (blocked.has(item.node.id)) {
+        item.unpublished = true;
+        if (item.slot) item.slot = { ...item.slot, output: undefined };
+      }
+    }
+    return { items, issues, graph, earlier: earlier || nestedReplay };
   }
   return visit(
     run?.graph.graph ?? source.workflow.graph,
@@ -181,7 +206,12 @@ export type OverviewBox = {
   height: number;
   child?: OverviewLayout;
 };
-export type OverviewLayout = { boxes: OverviewBox[]; width: number; height: number; layer: OverviewLayer };
+export type OverviewLayout = {
+  boxes: OverviewBox[];
+  width: number;
+  height: number;
+  layer: OverviewLayer;
+};
 export function arrange(layer: OverviewLayer, open: ReadonlySet<string>): OverviewLayout {
   const boxes: OverviewBox[] = [];
   let x = 24,
@@ -191,22 +221,58 @@ export function arrange(layer: OverviewLayer, open: ReadonlySet<string>): Overvi
     right = 24;
   for (const item of layer.items) {
     if (rank !== item.rank) {
-      if (rank >= 0) x = right + 138;
+      if (rank >= 0) x = right + 102;
       rank = item.rank;
       y = 24;
     }
     const child = item.child && open.has(item.key) ? arrange(item.child, open) : undefined;
-    const width = child ? child.width + 24 : 210;
+    const width = child ? child.width + 24 : 176;
     const count = Math.max(
       ...['from', 'to'].map(
         (side) => layer.graph.edges.filter((e) => endpoint(e[side as 'from' | 'to']) === item.node.id).length,
       ),
     );
-    const h = child ? child.height + 76 : Math.max(104, (count + 1) * 24);
+    const h = child ? child.height + 76 : Math.max(112, (count + 1) * 24);
     boxes.push({ item, x, y, width, height: h, child });
     right = Math.max(right, x + width);
     y += h + 48;
     height = Math.max(height, y);
+  }
+  // Fold long linear pipelines between expanded stages. Keep parallel graphs
+  // and cycles on the original grid so their return tracks never cross a row.
+  if (
+    boxes[0]?.item.path.length === 2 &&
+    boxes.length >= 3 &&
+    boxes.filter((b) => b.child).length >= 2 &&
+    boxes.every((b, i) => b.item.rank === i) &&
+    layer.graph.edges.every((e) => e.kind === 'data' || e.kind === 'control') &&
+    layer.graph.edges.length === boxes.length - 1 &&
+    boxes
+      .slice(1)
+      .every((b, i) =>
+        layer.graph.edges.some(
+          (e) => endpoint(e.from) === boxes[i].item.node.id && endpoint(e.to) === b.item.node.id,
+        ),
+      )
+  ) {
+    let left = 24,
+      top = 24,
+      bottom = 24,
+      expanded = false;
+    right = 0;
+    for (const box of boxes) {
+      if (box.child && expanded) {
+        left = 24;
+        top = bottom + 72;
+      }
+      box.x = left;
+      box.y = top;
+      expanded ||= !!box.child;
+      right = Math.max(right, left + box.width);
+      left += box.width + 102;
+      bottom = Math.max(bottom, top + box.height);
+    }
+    height = bottom + 24;
   }
   return {
     boxes,

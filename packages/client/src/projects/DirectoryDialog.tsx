@@ -20,6 +20,7 @@ type Problem = { message: string; path: string; action?: DialogAction };
 type Props = {
   trigger: RefObject<HTMLElement | null>;
   title: string;
+  initialPath?: string;
   description?: string;
   confirmLabel?: string;
   readingLabel?: string;
@@ -43,6 +44,7 @@ function readError(error: unknown): string {
 export default function DirectoryDialog({
   trigger,
   title,
+  initialPath = '',
   description,
   confirmLabel = '选择当前目录',
   readingLabel = '正在读取目录…',
@@ -118,12 +120,12 @@ export default function DirectoryDialog({
   );
 
   useEffect(() => {
-    void browse('');
+    void browse(initialPath);
     return () => {
       pending.current?.abort();
       pending.current = null;
     };
-  }, [browse]);
+  }, [browse, initialPath]);
 
   useLayoutEffect(() => {
     if (listing) heading.current?.focus();

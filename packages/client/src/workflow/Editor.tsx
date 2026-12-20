@@ -67,7 +67,7 @@ export type EditorActions = {
   selectAll: () => void;
   discard: () => void;
   addNode: (index: number, position?: { x: number; y: number }) => void;
-  updateNode: (node: Node) => void;
+  updateNode: (node: Node, edges?: Edge[]) => void;
   removeSelected: () => void;
   duplicateSelected: () => void;
   addLink: () => void;
@@ -224,11 +224,11 @@ export default function Editor({
     addNode: (index, position) => {
       if (!blocked()) add(index, position);
     },
-    updateNode: (value) => {
+    updateNode: (value, edges) => {
       if (!blocked())
         update((v) => {
           const index = v.nodes.findIndex((n) => n.id === value.id);
-          if (index >= 0) v.nodes[index] = value;
+          if (index >= 0) { v.nodes[index] = value; if(edges) v.edges=edges; }
         });
     },
     removeSelected: () => {
@@ -269,7 +269,7 @@ export default function Editor({
       selectAll: () => actionsRef.current!.selectAll(),
       discard: () => actionsRef.current!.discard(),
       addNode: (index, position) => actionsRef.current!.addNode(index, position),
-      updateNode: (value) => actionsRef.current!.updateNode(value),
+      updateNode: (value, edges) => actionsRef.current!.updateNode(value, edges),
       removeSelected: () => actionsRef.current!.removeSelected(),
       duplicateSelected: () => actionsRef.current!.duplicateSelected(),
       addLink: () => actionsRef.current!.addLink(),
@@ -901,6 +901,23 @@ export default function Editor({
         onAdd={add}
         onError={problem}
         onLink={link}
+        onParameter={(source,target) => {
+          if (blocked()) return;
+          const next = structuredClone(draft);
+          const graph = nested(next);
+          const tool = graph.nodes.find(n => n.id===target[0] && n.type==='tool');
+          if (!tool) return;
+          const params = tool.config.params as Record<string,{source:string;value?:unknown}>;
+          const previous = params[target[1]];
+          if (previous?.source==='literal' && previous.value!=='' &&
+              !confirm('将 '+target[1]+' 的固定值替换为连线？')) return;
+          params[target[1]] = {source:'edge'};
+          const edge:Edge={kind:'data',from:source,to:target};
+          try { checkEdge(graph, edge, types); }
+          catch (e) { problem((e as Error).message); return; }
+          graph.edges.push(edge);
+          set(next);
+        }}
         onReconnect={(index, connection) => {
           try {
             applyEdge(index, reconnectEdge(g, index, connection, types));
@@ -977,9 +994,8 @@ export default function Editor({
                         .map((e) => [e.to[1], true]),
                     )}
                     enter={() => enter(node.id)}
-                    change={(value) =>
-                      update((v) => (v.nodes[v.nodes.findIndex((n) => n.id === node.id)] = value))
-                    }
+                    edges={g.edges}
+                    change={(value, edges) => actionsRef.current!.updateNode(value, edges)}
                   />
                 </>
               )}

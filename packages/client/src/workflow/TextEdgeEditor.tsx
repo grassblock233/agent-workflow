@@ -1,3 +1,4 @@
+import { loopBody } from '@weave/workflow/graph';
 import { useRef, useState } from 'react';
 import type { Graph, Edge } from '@weave/contracts';
 import type { NodeCatalog } from '../api/index';
@@ -32,6 +33,16 @@ export function TextEdgeEditor({
   const [error, setError] = useState('');
   const src = graph.nodes.find((n) => n.id === a),
     dst = graph.nodes.find((n) => n.id === b);
+  const body =
+    kind === 'feedback' && a && b
+      ? loopBody(graph, {
+          kind: 'feedback',
+          from: a,
+          to: b,
+          when: output === 'yes',
+          map: { [input]: output },
+        })
+      : new Set<string>();
   const binary = src && binaryNode(src);
   function options(direction: 'inputs' | 'outputs') {
     const n = direction === 'inputs' ? dst : src;
@@ -61,7 +72,12 @@ export function TextEdgeEditor({
           try {
             const value =
               kind === 'control'
-                ? { kind, from: a, to: b, ...(binary ? { branch: output } : {}) }
+                ? {
+                    kind,
+                    from: a,
+                    to: b,
+                    ...(binary ? { branch: output } : {}),
+                  }
                 : {
                     kind,
                     from: [a, output],
@@ -164,6 +180,13 @@ export function TextEdgeEditor({
                   onChange={(e) => setLimit(e.target.value)}
                 />
               </label>
+              {body.size > 0 && (
+                <section className="loop-preview">
+                  <strong>每次退回将重跑 {body.size} 个节点</strong>
+                  <p>{[...body].map((id) => graph.nodes.find((n) => n.id === id)?.label || id).join('、')}</p>
+                  <small>范围内的写入和其他外部操作可能重复执行。请将只需执行一次的操作放到退出分支。</small>
+                </section>
+              )}
               <small>
                 请先连接另一分支作为出口。回边只能接到上游的可选或有默认值的空闲输入。设为 0
                 时每次退回前都请求许可。
