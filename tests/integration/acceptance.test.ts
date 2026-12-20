@@ -291,103 +291,30 @@ test('无模型环境纯文本流程运行、迁移目录后重开再次运行�
   assert.equal(existsSync(join(moved, 'keep.txt')), false);
 });
 
-test('群聊与 Agent 动态执行模板工程复制角色、工作流和模块引用，默认工作流与表单就绪', async (t) => {
-  const templatesBefore = snapshotTemplates();
-  const h = harness(t, { defaults: true, client: true });
-  const { service } = h;
-  const group = service.projects.create({
-    name: '群聊工程',
-    path: h.dir('group-project'),
-    templateId: 'group-chat',
+test('软件开发只复制一个根图，内联的需求与执行组合不依赖目录定义', (t) => {
+  const before = snapshotTemplates();
+  const {service, dir} = harness(t, {defaults:true, client:true});
+  const project = service.projects.create({
+    name: '软件开发',
+    path: dir('software'),
+    templateId: 'software-development',
   });
-  const execution = service.projects.create({
-    name: '动态执行工程',
-    path: h.dir('execution-project'),
-    templateId: 'agent-execution',
-  });
-  const summaries = service.projects.templatesSummary();
-  const groupTemplate = summaries.find((entry) => entry.id === 'group-chat');
-  const executionTemplate = summaries.find((entry) => entry.id === 'agent-execution');
-  assert.ok(groupTemplate);
-  assert.ok(executionTemplate);
-  assert.equal(groupTemplate.defaultWorkflow, 'group-chat');
-  assert.equal(executionTemplate.defaultWorkflow, 'agent-execution');
-  assert.deepEqual(groupTemplate.agents.map((entry) => entry.id).sort(), [
-    'analyst',
-    'designer',
-    'facilitator',
-  ]);
-  assert.deepEqual(executionTemplate.agents.map((entry) => entry.id).sort(), [
-    'graph-editor',
-    'readonly-reviewer',
-    'super-agent',
-  ]);
-
-  const groupInfo = service.projects.info(group.id);
-  const executionInfo = service.projects.info(execution.id);
-  assert.equal(groupInfo.template?.id, 'group-chat');
-  assert.equal(executionInfo.template?.id, 'agent-execution');
-  assert.deepEqual(groupInfo.agents.map((entry) => entry.id).sort(), [
-    'analyst',
-    'designer',
-    'facilitator',
-  ]);
-  assert.deepEqual(executionInfo.agents.map((entry) => entry.id).sort(), [
-    'graph-editor',
-    'readonly-reviewer',
-    'super-agent',
-  ]);
-  assert.deepEqual(groupInfo.missing, []);
-  assert.deepEqual(executionInfo.missing, []);
-  const groupWorkflow = groupInfo.workflows.find((entry) => entry.id === 'group-chat');
-  const executionWorkflow = executionInfo.workflows.find((entry) => entry.id === 'agent-execution');
-  assert.ok(groupWorkflow);
-  assert.ok(executionWorkflow);
-  assert.equal(groupWorkflow.value.name, '群聊');
-  assert.equal(executionWorkflow.value.name, 'Agent 动态执行');
-  service.validateProject(group.id, groupWorkflow.value.graph, 'run', 'group-chat');
-  service.validateProject(execution.id, executionWorkflow.value.graph, 'run', 'agent-execution');
-  const groupNode = groupWorkflow.value.graph.nodes.find((entry) => entry.type === 'module');
-  assert.equal(groupNode?.config.name, 'group-chat');
-  assert.equal(groupNode?.config.host, 'facilitator');
-  assert.equal(groupNode?.config.speechRule, 'host');
-  assert.equal(groupNode?.config.arbitration, true);
-  assert.deepEqual(groupNode?.config.participants, ['analyst', 'designer']);
-  const executionNode = executionWorkflow.value.graph.nodes.find((entry) => entry.type === 'module');
-  assert.equal(executionNode?.config.name, 'agent-execution');
-  assert.equal(executionNode?.config.orchestrator, 'super-agent');
-  assert.equal(executionNode?.config.confirm, true);
-  assert.deepEqual(executionNode?.config.participants, [
-    'super-agent',
-    'graph-editor',
-    'readonly-reviewer',
-  ]);
-  const groupInputs = service.projects.workflowForm(group.id, 'group-chat');
-  assert.deepEqual(
-    groupInputs.map((entry) => [entry.key, entry.type, entry.required]),
-    [
-      ['goal', 'String', true],
-      ['material', 'JSON?', false],
-    ],
-  );
-  const executionInputs = service.projects.workflowForm(execution.id, 'agent-execution');
-  assert.deepEqual(
-    executionInputs.map((entry) => [entry.key, entry.type, entry.required]),
-    [['task', 'String', true]],
-  );
-  const groupModules = service.projects.libraryModules(group.id).modules;
-  const groupModule = groupModules.find((entry) => entry.id === 'group-chat');
-  assert.ok(groupModule);
-  assert.equal(groupModule.scope, 'builtin');
-  assert.ok(groupModule.references.some((entry) => entry.workflowId === 'group-chat'));
-  const executionModules = service.projects.libraryModules(execution.id).modules;
-  const executionModule = executionModules.find((entry) => entry.id === 'agent-execution');
-  assert.ok(executionModule);
-  assert.equal(executionModule.scope, 'builtin');
-  assert.ok(executionModule.references.some((entry) => entry.workflowId === 'agent-execution'));
-  assert.ok(groupModules.some((entry) => entry.id === 'agent-execution'));
-  assert.ok(executionModules.some((entry) => entry.id === 'group-chat'));
-  assert.deepEqual(snapshotTemplates(), templatesBefore);
+  const info = service.projects.info(project.id);
+  assert.deepEqual(info.missing, []);
+  assert.deepEqual(info.workflows.map(w => w.id), ['software-development']);
+  const {graph} = info.workflows[0].value;
+  assert.deepEqual(graph.nodes.map(n => n.id), ['brief','analysis','execution','out']);
+  service.validateProject(project.id, graph, 'run', 'software-development');
+  const modules = service.projects.libraryModules(project.id).modules;
+  for (const instance of graph.nodes.filter(n => n.type === 'module')) {
+    assert.equal(instance.config.kind, 'composite');
+    const entry = modules.find(m => m.id === instance.config.sourceId);
+    assert.equal(entry?.scope, 'builtin');
+    assert.deepEqual(entry?.references, []);
+    instance.config.graph = {};
+  }
+  assert.deepEqual(snapshotTemplates(), before);
+  service.validateProject(project.id, service.projects.info(project.id).workflows[0].value.graph, 'run', 'software-development');
 });
 
 test('项目级 question 等待后重启 Service，待办仍在，回答只消费一次并完成', async (t) => {

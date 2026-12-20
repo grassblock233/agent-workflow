@@ -128,7 +128,7 @@ test('模板摘要与模板工程创建：结构、业务文件不变、复制�
   assert.deepEqual(swSummary.prerequisites, ['model', 'credential', 'git']);
   assert.deepEqual(
     swSummary.workflows.map((row) => row.id),
-    ['requirement-analysis', 'task-execution'],
+    ['software-development'],
   );
   assert.equal(swSummary.agents.length, 8);
 
@@ -139,7 +139,7 @@ test('模板摘要与模板工程创建：结构、业务文件不变、复制�
     'agents/analyst.json',
     'agents/executor.json',
     'workflows/requirement-analysis/text.json',
-    'workflows/task-execution/workflow.json',
+    'workflows/task-execution/text.json',
   ].map((file) => [file, readFileSync(join(TEMPLATES, file), 'utf8')] as const);
   const templateWorkflow = JSON.parse(
     readFileSync(join(TEMPLATES, 'workflows/requirement-analysis/text.json'), 'utf8'),
@@ -216,7 +216,7 @@ test('模板摘要与模板工程创建：结构、业务文件不变、复制�
   });
   assert.deepEqual(
     sw.workflows.map((row) => row.id),
-    ['requirement-analysis', 'task-execution'],
+    ['software-development'],
   );
   assert.equal(sw.agents.length, 8);
   assert.equal('handoffs' in sw, false);

@@ -2,7 +2,7 @@ import type { Catalog, Edge, Node, Values } from '@weave/contracts';
 import type { NodeCatalog } from '../api/index';
 import { isResourcePortType, resolveAgentDefinition } from '../library/agentLogic';
 import { JsonField } from '../primitives/JsonField';
-import { DiscussionFields, DecisionFields, PortFields, ToolFields } from './TextFields';
+import { SupervisorFields, DiscussionFields, DecisionFields, PortFields, ToolFields } from './TextFields';
 import { from, ports, to } from './graph';
 import {
   resolveCallTarget,
@@ -12,6 +12,7 @@ import {
 
 export function Properties({
   node: n,
+  nodes=[],
   deletePort,
   catalog,
   types,
@@ -22,6 +23,7 @@ export function Properties({
   readOnly = false,
 }: {
   node: Node;
+  nodes?:Node[];
   deletePort?: (id: string, target?: string) => void;
   catalog: Catalog;
   types: NodeCatalog;
@@ -168,7 +170,13 @@ export function Properties({
         </fieldset>
       )}
       {(n.type==='condition'||c.mode==='judge') && Array.isArray(c.inputs) && <DecisionFields config={c} models={catalog.models} patch={patch}/> }
-      {n.type === 'agent' && c.mode!=='judge' && (
+      {c.mode==='summary'&&<label>原编排器<select value={String(c.ownerNodeId??'')} onChange={e=>patch({ownerNodeId:e.target.value})}>
+        <option value="">请选择编排器</option>
+        {nodes.filter(node=>node.config.mode==='supervisor').map(node=><option key={node.id} value={node.id}>{node.label||node.id}</option>)}
+        {!nodes.some(node=>node.id===c.ownerNodeId)&&!!c.ownerNodeId&&<option value={String(c.ownerNodeId)}>{String(c.ownerNodeId)}</option>}
+      </select><small>沿用原实例与模型，只输出总结。</small></label>}
+      {c.mode==='supervisor'&&<SupervisorFields config={c} catalog={catalog} patch={patch}/>}
+      {n.type === 'agent' && c.mode!=='judge' && c.mode!=='summary' && (
         <>
           <label>
             角色模板
@@ -176,6 +184,7 @@ export function Properties({
               value={String(c.template ?? '')}
               onChange={(e) => {
                 const row = catalog['agent-templates'].find((r) => r.id === e.target.value);
+                if(c.mode==='supervisor'){patch({template:row?.id,prompt:undefined});return}
                 if (c.mode==='normal') {
                   patch({template:row?.id,definition:row?undefined:{name:'临时角色',systemPrompt:'请完成所给任务。'},tools:undefined,prompt:undefined});
                   return;
@@ -188,19 +197,19 @@ export function Properties({
                 });
               }}
             >
-              <option value="">临时角色</option>
+              {c.mode!=='supervisor'&&<option value="">临时角色</option>}
               {!!c.template &&
                 !catalog['agent-templates'].some((r) => r.id === c.template) && (
                   <option value={String(c.template)}>{String(c.template)}（不可用）</option>
                 )}
-              {catalog['agent-templates'].map((r) => (
+              {catalog['agent-templates'].filter(r=>c.mode!=='supervisor'||r.value.agentManage).map((r) => (
                 <option key={r.id} value={r.id}>
                   {r.value.name}
                 </option>
               ))}
             </select>
           </label>
-          {c.mode==='normal' ? <>
+          {(c.mode==='normal'||c.mode==='supervisor') ? <>
             <label>本次任务<textarea value={String(c.task??'')} onChange={e=>patch({task:e.target.value||undefined})}/></label>
             {!!c.template && <label>覆盖角色提示词<textarea placeholder="留空跟随模板" value={String(c.prompt??'')} onChange={e=>patch({prompt:e.target.value||undefined})}/></label>}
             <small>输出为最后一条回复的完整正文。空白时自动补写一次。</small>
@@ -245,8 +254,8 @@ export function Properties({
               value={c.followRole?'$role':String(c.model ?? '')}
               onChange={(e) => patch({ model: e.target.value==='$role'?undefined:e.target.value || undefined,followRole:e.target.value==='$role'?true:undefined })}
             >
-              <option value="">{c.mode==='normal'?'工程默认':'角色默认'}</option>
-              {c.mode==='normal' && !!c.template && <option value="$role">跟随角色</option>}
+              <option value="">{c.mode?'工程默认':'角色默认'}</option>
+              {!!c.mode && !!c.template && <option value="$role">跟随角色</option>}
               {catalog.models.map((m) => (
                 <option key={m.id} value={m.id}>
                   {m.value.name}
@@ -254,7 +263,10 @@ export function Properties({
               ))}
             </select>
           </label>
-          <fieldset>
+          {c.mode==='normal'&&<label>执行职责<select value={String(c.stage??'')} onChange={e=>patch({stage:e.target.value||undefined})}>
+            <option value="">普通任务</option><option value="integration">代码汇总</option><option value="review">独立审查</option>
+          </select></label>}
+          {c.mode!=='supervisor'&&<fieldset>
             <legend>可用工具</legend>
             {types.tools.map((tool) => {
               const bound =
@@ -276,7 +288,7 @@ export function Properties({
                 </label>
               );
             })}
-          </fieldset>
+          </fieldset>}
         </>
       )}
       {n.type==='module'&&c.kind==='atomic'&&<DiscussionFields config={c} catalog={catalog} patch={patch}/>}

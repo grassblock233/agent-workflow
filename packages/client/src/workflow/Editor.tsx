@@ -641,6 +641,11 @@ export default function Editor({
     if (!hasTextPorts(g)) return n;
     if (n.type === 'start') n.config={outputs:[]};
     if (n.type === 'end') n.config={inputs:[]};
+    if(n.type==='agent'&&type.defaults?.mode){
+      n.config=structuredClone(type.defaults);
+      if(n.config.mode==='summary')n.config.ownerNodeId=g.nodes.find(node=>node.config.mode==='supervisor')?.id??'';
+      return n;
+    }
     if (n.type === 'agent' && type.name !== 'judge') n.config={
       mode:'normal', definition:{name:'普通 Agent',systemPrompt:'根据输入材料完成任务，直接给出完整正文。'},
       inputs:[{id:'task',label:'任务材料'}],
@@ -1024,6 +1029,7 @@ export default function Editor({
                   <h3>节点属性</h3>
                   <Properties
                     node={node}
+                    nodes={g.nodes}
                     deletePort={deletePort}
                     types={types}
                     catalog={catalog}

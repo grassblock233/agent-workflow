@@ -412,3 +412,71 @@ export function DiscussionFields({
     </fieldset>
   );
 }
+
+export function SupervisorFields({
+  config,
+  catalog,
+  patch,
+}: {
+  config: Values;
+  catalog: Catalog;
+  patch: (changes: Values) => void;
+}) {
+  return (
+    <>
+      <fieldset>
+        <legend>团队执行</legend>
+        <label className="choice">
+          <input
+            type="checkbox"
+            checked={config.confirm !== false}
+            onChange={(e) => patch({ confirm: e.target.checked })}
+          />
+          逐版确认计划
+        </label>
+        {(
+          [
+            ['members', '成员上限', 6],
+            ['concurrency', '并发任务上限', 4],
+            ['wakes', '消息唤醒额度', 16],
+          ] as const
+        ).map(([key, label, value]) => (
+          <label key={key}>
+            {label}
+            <input
+              type="number"
+              min={key === 'wakes' ? 0 : 1}
+              value={Number(config[key] ?? value)}
+              onChange={(e) => patch({ [key]: Number(e.target.value) })}
+            />
+          </label>
+        ))}
+      </fieldset>
+      {(['participants', 'models'] as const).map((key) => {
+        const selected = (config[key] as string[]) ?? (key === 'participants' ? ['executor'] : []);
+        const rows = key === 'participants' ? catalog['agent-templates'] : catalog.models;
+        return (
+          <fieldset key={key}>
+            <legend>{key === 'participants' ? '可派成员模板' : '可选成员模型'}</legend>
+            {rows.map((row) => (
+              <label className="choice" key={row.id}>
+                <input
+                  type="checkbox"
+                  checked={selected.includes(row.id)}
+                  onChange={(e) =>
+                    patch({
+                      [key]: e.target.checked
+                        ? [...selected, row.id]
+                        : selected.filter((id) => id !== row.id),
+                    })
+                  }
+                />
+                {row.value.name}
+              </label>
+            ))}
+          </fieldset>
+        );
+      })}
+    </>
+  );
+}

@@ -256,8 +256,6 @@ test('HTTP：角色与模块库合并、复制、发布、引用与替换删除'
       'requirement-analysis',
       'group-chat',
       'review-panel',
-      'agent-execution',
-      'task-planning',
       'task-execution',
     ],
   );

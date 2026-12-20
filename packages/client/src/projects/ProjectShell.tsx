@@ -8,6 +8,7 @@ import {
 } from 'react';
 import type { Catalog, Interaction, ProjectInfo, ProjectRun, Resource, Workflow } from '@weave/contracts';
 import { api, type NodeCatalog } from '../api/index';
+import {teamNodes} from '../workflow/teamNodes';
 import {libraryApi} from '../api/library';
 import { projects } from '../api/projects';
 import AgentLibrary from '../library/AgentLibrary';
@@ -547,7 +548,7 @@ export default function ProjectShell({
             agents: catalog?.['agent-templates'] ?? [],
             projectWorkflows: project?.workflows,
             projectModules,
-            nodes: [...withProjectModuleTypes(resources.types.nodes, projectModules),
+            nodes: [...withProjectModuleTypes(resources.types.nodes, projectModules),...teamNodes,
               {type:'agent' as const,name:'judge',title:'判断 Agent',version:1,inputs:{value:'String'},outputs:{yes:'String?',no:'String?'}}],
           }
         : undefined,

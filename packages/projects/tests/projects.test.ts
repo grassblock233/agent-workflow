@@ -381,7 +381,7 @@ test('templatesSummary：省略 templates 时读取仓库模板，自定义目�
   assert.deepEqual(software?.prerequisites, ['model', 'credential', 'git']);
   assert.deepEqual(
     software?.workflows.map((row) => row.id),
-    ['requirement-analysis', 'task-execution'],
+    ['software-development'],
   );
   assert.equal(software?.agents.length, 8);
 

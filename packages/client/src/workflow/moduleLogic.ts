@@ -163,7 +163,7 @@ export function withProjectModuleTypes(
   }
   if (!current.size) return [...nodes];
   const ids = new Set(current.keys());
-  const result = nodes.filter((node) => !(node.type === 'module' && ids.has(node.name)));
+  const result = nodes.filter((node) => !(node.type === 'module' && !node.defaults?.kind && ids.has(node.name)));
   for (const [id, resource] of current) {
     const shape = safeGraphEndpoints(moduleGraphOf(resource.value));
     result.push({

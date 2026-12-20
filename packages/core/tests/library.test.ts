@@ -641,8 +641,6 @@ test('模块库：内置模块、工程模块覆盖与引用位置', async (t) =
       'requirement-analysis',
       'group-chat',
       'review-panel',
-      'agent-execution',
-      'task-planning',
       'task-execution',
     ],
   );
@@ -658,11 +656,8 @@ test('模块库：内置模块、工程模块覆盖与引用位置', async (t) =
   assert.deepEqual(byId('requirement-analysis').outputs,{requirement:'String',design:'String'});
   assert.deepEqual(byId('requirement-analysis').definition?.graph?.nodes.map(n=>n.id),['in','chat','designer','out']);
   assert.deepEqual(byId('requirement-analysis').references,[]);
-  assert.deepEqual(byId('task-execution').references[0], {
-    workflowId: 'task-execution',
-    workflowName: '任务编排与执行',
-    nodeId: 'execute',
-  });
+  assert.deepEqual(byId('task-execution').references, []);
+  assert.equal(byId('task-execution').definition?.graph?.nodes.find(n=>n.id==='lead')?.config.mode,'supervisor');
   assert.deepEqual(byId('review-panel').references, []);
 
   const modulesDir = join(projectPath, '.weave/modules');
@@ -717,8 +712,7 @@ test('模块库：内置模块、工程模块覆盖与引用位置', async (t) =
   const builtinModule = overridden.find((row) => row.scope === 'builtin')!;
   assert.equal(projectModule.name, '工程需求模块');
   assert.equal(projectModule.version, 2);
-  assert.equal(projectModule.references.length, 1);
-  assert.equal(projectModule.references[0].workflowId, 'requirement-analysis');
+  assert.equal(projectModule.references.length, 0,'组合实例不反查同名工程模块');
   assert.equal(builtinModule.name, '需求分析');
   assert.deepEqual(builtinModule.references, [], '模块引用按实际生效来源归工程');
   const custom = modules.find((row) => row.id === 'custom')!;
@@ -796,13 +790,7 @@ test('缺失依赖修复：补模型/凭据/模块后 missing 清空', async (t)
     .filter((row) => row.kind === 'module')
     .map((row) => row.id)
     .sort();
-  assert.deepEqual(moduleIds, [
-    'design-spec',
-    'git-baseline',
-    'requirement-analysis',
-    'task-execution',
-    'task-planning',
-  ]);
+  assert.deepEqual(moduleIds, [], '内联组合不依赖同名模板');
   await noTemplates.close();
   const restored = createService({ db: 'modules.db', stateDir: 'modules-local', key: 'fix-key' });
   t.after(() => restored.close());

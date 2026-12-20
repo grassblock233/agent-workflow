@@ -130,3 +130,5 @@ console.log(PROJECT_FORMAT, projects.templatesSummary().length);
 ## 能力相关本机状态
 
 `LocalState` 除了最近工程与供应商凭据，还提供按名称保存本机设置的读写接口，用于自定义技能根、MCP 服务配置和凭据版本；MCP 凭据沿用 `credentials.json` 并以 `mcp:` 前缀保存，参与统一脱敏。工程工作区的扩展字段（技能禁用、MCP 绑定、MCP 授权和只读例外）通过 Core 的工作区校验保存，目录迁移时绑定和外部授权清除而技能禁用保留。工程角色文件原样保存技能的 `skills`/`mcp` 绑定，由 Agent 定义校验约束字段形状；复制到工程和发布到全局模板保留这两个字段。
+
+软件开发模板只复制一条 `software-development` 工作流。需求分析和任务执行均保存内联副本。编排器未指定成员模板时，引用检查包含默认的 `executor`。

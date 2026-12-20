@@ -172,6 +172,10 @@ function rewriteAgentReferences(graph: Graph | undefined, from: string, to: stri
         if(models&&Object.hasOwn(models,from)){models[to]=models[from];delete models[from]}
       }
     }
+    if(node?.type==='agent'&&node.config.mode==='supervisor'){
+      const allowed=Array.isArray(node.config.participants)?node.config.participants:['executor'];
+      if(allowed.includes(from)) node.config.participants=[...new Set(allowed.map(id=>id===from?to:id))];
+    }
     if (node?.type !== 'agent' || node.config?.template !== from) continue;
     const config: Record<string, unknown> = { ...node.config, template: to };
     delete config.version;
@@ -1208,6 +1212,9 @@ export class Projects {
         for (const node of graph.nodes) {
           if ((node?.type === 'subgraph' || node?.config?.kind === 'composite') && node.config?.graph) visit(node.config.graph as Graph);
           if (node?.type === 'agent') {
+            if(node.config?.mode==='supervisor')
+              for(const id of Array.isArray(node.config.participants)?node.config.participants:['executor'])
+                if(typeof id==='string')add(agents,id,{workflowId:workflow.id,workflowName,nodeId:node.id});
             const template = node.config?.template;
             if (typeof template !== 'string' || !template) continue;
             add(agents, template, {
@@ -1456,9 +1463,14 @@ export class Projects {
         modules.push({id:'requirement-analysis',name:definition.name,scope:'builtin',version:1,category:'群聊讨论',kind:'composite',expandable:true,definition,editable:false,references:[],...this.deps.modulePorts(definition)});
       }
       for(const [id,name] of [['group-chat','群聊讨论'],['review-panel','审查团审查']]) modules.push({id,name,scope:'builtin',version:1,category:'群聊讨论',kind:'atomic',expandable:false,editable:false,references:[...(atomic.get(id)??[]),...(projectById.has(id)?[]:references.get(id)??[])],...discussionPorts({name:id})});
+      const execution=this.templates.get('software-development')?.workflows[0]?.value.graph.nodes.find(n=>n.config.sourceId==='task-execution');
+      if(execution){
+        const definition={name:'任务编排与执行',graph:structuredClone(execution.config.graph as Graph)};
+        modules.push({id:'task-execution',name:definition.name,scope:'builtin',version:1,category:'编排执行',kind:'composite',expandable:true,definition,editable:false,references:[],...this.deps.modulePorts(definition)});
+      }
     }
     for (const [id, handler] of Object.entries(builtins)) {
-      if(discussion && ['group-chat','multi-agent-debate','requirement-analysis','design-spec','git-baseline'].includes(id))continue;
+      if(discussion && ['group-chat','multi-agent-debate','requirement-analysis','design-spec','git-baseline','task-execution','task-planning','agent-execution'].includes(id))continue;
       const project = projectById.get(id);
       let ports: { inputs: Ports; outputs: Ports } | undefined;
       try {
@@ -1776,6 +1788,9 @@ export class Projects {
           continue;
         }
         if (node?.type !== 'agent') continue;
+        if(node.config?.mode==='supervisor')
+          for(const id of Array.isArray(node.config.participants)?node.config.participants:['executor'])
+            if(typeof id==='string')referenced.push({id});
         const template = node.config?.template;
         if (typeof template === 'string' && template) {
           referenced.push({ id: template });

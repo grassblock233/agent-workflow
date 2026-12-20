@@ -2,8 +2,8 @@
   "format": "weave.project-template/2",
   "id": "software-development",
   "name": "软件开发",
-  "description": "在需求分析之后接续任务编排与执行，覆盖规划、实现、审查与集成。",
-  "defaultWorkflow": "requirement-analysis",
+  "description": "从需求讨论和设计，到团队执行、独立审查和交付。",
+  "defaultWorkflow": "software-development",
   "prerequisites": [
     "model",
     "credential",
@@ -31,8 +31,8 @@
       "ref": "integrator"
     },
     {
-      "id": "planner",
-      "ref": "planner"
+      "id": "super-agent",
+      "ref": "super-agent"
     },
     {
       "id": "requirements-reviewer",
@@ -45,12 +45,8 @@
   ],
   "workflows": [
     {
-      "id": "requirement-analysis",
-      "ref": "requirement-analysis"
-    },
-    {
-      "id": "task-execution",
-      "ref": "task-execution"
+      "id": "software-development",
+      "ref": "task-execution/text.json"
     }
   ]
 }

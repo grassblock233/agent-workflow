@@ -62,7 +62,7 @@
 | 需求分析 | `requirement-analysis` | 需求主持人、设计编写者、需求审查主持人、讨论主持人；需要模型与凭据 |
 | 群聊 | `group-chat` | 讨论主持人、需求主持人、设计编写者；需要模型与凭据 |
 | Agent 动态执行 | `agent-execution` | 超级 Agent（成员管理）、图编辑 Agent、只读审查者；需要模型与凭据 |
-| 软件开发 | `requirement-analysis`、`task-execution` | 在上述角色上增加任务编排器、执行者、独立审查者、汇总者；需要模型、凭据与 Git 基线 |
+| 软件开发 | `software-development` | 用户需求、需求分析组合、任务执行组合、出口。包含编排器、执行者、独立审查者和汇总者 |
 
 新建工程可以使用空目录，启动任一工作流前按[工程 Git 待处理](workspace.md#4-工程-git-待处理)核对仓库与首次提交。
 

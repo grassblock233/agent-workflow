@@ -107,7 +107,9 @@ function groupNodes(nodes: NodeCatalog['nodes'], query: string, text?: NodeCatal
   nodes.forEach((node, index) => {
     const discussion=node.type==='module'&&!!node.defaults?.kind;
     if(!text&&discussion)return;
-    const label = discussion?'群聊讨论':text&&node.type==='module'?'自定义模块':nodeGroups[node.type] ?? '其他';
+    const execution=node.defaults?.sourceId==='task-execution'||(node.type==='agent'&&!!node.defaults?.mode);
+    if(!text&&execution)return;
+    const label = execution?'编排执行':discussion?'群聊讨论':text&&node.type==='module'?'自定义模块':nodeGroups[node.type] ?? '其他';
     if (text && !discussion && !['start','end','agent','condition','merge','wait','call','template','input','concat','tool'].includes(node.type) &&
       !(node.type==='module' && text.projectModules?.some(m=>m.id===node.name && m.value.graph && hasTextPorts(m.value.graph)))) return;
     if (!text && node.type==='agent' && node.name==='judge') return;
@@ -276,6 +278,7 @@ function PropertiesTab({
             <h3>节点属性</h3>
             <Properties
               node={state.node}
+              nodes={state.graph.nodes}
               deletePort={actions.deletePort}
               types={types}
               catalog={catalog}
