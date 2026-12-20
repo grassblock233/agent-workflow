@@ -115,9 +115,12 @@ const discussionActions = new Map([
   ['finish_discussion', '汇总讨论结果'],
 ]);
 
-type ToolCategory = 'read' | 'write' | 'command' | 'other';
+const memoryLabels = { memory_read: '读取记忆池', memory_write: '写入记忆池' };
+
+type ToolCategory = keyof typeof memoryLabels | 'read' | 'write' | 'command' | 'other';
 
 export function toolCategory(name: string): ToolCategory {
+  if (name === 'memory_read' || name === 'memory_write') return name;
   if (discussionActions.has(name)) return 'other';
   const lower = name.toLowerCase();
   if (
@@ -145,8 +148,12 @@ export function toolActivity(tool: TraceTool) {
   const args = record(tool.arguments);
   const category = toolCategory(tool.name);
   const label = activityLabel(tool.name) ?? ({
-    command: '运行命令', read: '读取文件', write: '写入文件', other: tool.name,
+    ...memoryLabels, command: '运行命令', read: '读取文件', write: '写入文件', other: tool.name,
   })[category];
+  if (category === 'memory_read' || category === 'memory_write') {
+    const description = text(args?.pool) ?? text(record(record(tool.result)?.data)?.pool);
+    return { label, description, category, result: undefined };
+  }
   const description = text(args?.description) ?? text(args?.purpose) ?? text(args?.summary)
     ?? text(args?.question) ?? text(args?.title) ?? text(args?.query) ?? text(args?.url)
     ?? text(args?.pattern) ?? text(args?.command) ?? text(args?.cmd) ?? text(args?.path)
@@ -215,20 +222,28 @@ export function toolGroupSummary(
   }
   if (active) {
     const current = tools.find(tool => !tool.status || tool.status === 'running') ?? tools[0];
+    const activity = toolActivity(current);
+    if (activity.category === 'memory_read' || activity.category === 'memory_write')
+      return { summary: '正在' + activity.label + (activity.description ? ' · ' + activity.description : ''), tone };
     const args = record(current.arguments);
     const description = text(args?.description) ?? text(args?.purpose);
-    const label = toolActivity(current).label;
+    const label = activity.label;
     return { summary: description ? '正在' + label + ' · ' + description : activeToolText(tools), tone };
   }
-  if (tools.some((tool) => activityLabel(tool.name))) {
-    const labels = [...new Set(tools.map((tool) => toolActivity(tool).label))];
-    return { summary: labels.join('，'), tone };
-  }
-  const counts = { read: 0, write: 0, command: 0, other: 0 };
+  const counts = { memory_read: 0, memory_write: 0, read: 0, write: 0, command: 0, other: 0 };
   for (const tool of tools) counts[toolCategory(tool.name)] += 1;
+  if (tools.some((tool) => activityLabel(tool.name))) {
+    const labels = new Set(tools.map(tool => {
+      const { category, label } = toolActivity(tool);
+      return category === 'memory_read' || category === 'memory_write' ? label + ' ' + counts[category] + ' 次' : label;
+    }));
+    return { summary: [...labels].join('，'), tone };
+  }
   const parts: string[] = [];
   if (counts.read) parts.push('读取了 ' + counts.read + ' 个文件');
   if (counts.write) parts.push('写入了 ' + counts.write + ' 个文件');
+  if (counts.memory_read) parts.push('读取记忆池 ' + counts.memory_read + ' 次');
+  if (counts.memory_write) parts.push('写入记忆池 ' + counts.memory_write + ' 次');
   if (counts.command) parts.push('执行了 ' + counts.command + ' 条命令');
   if (counts.other) parts.push('调用工具 ' + counts.other + ' 次');
   return { summary: parts.join('，'), tone };

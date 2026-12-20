@@ -1,6 +1,7 @@
 import { useRef, useState, type FormEvent } from 'react';
 import { memoryConfig, type MemoryConfig } from '@weave/workflow/graph';
 import type { MemoryPoolView } from '@weave/contracts';
+import Icon from '../primitives/Icon';
 import { useModalDialog } from '../projects/useModalDialog';
 
 export default function MemoryDialog({ config, view, save, onClose }: {
@@ -16,7 +17,6 @@ export default function MemoryDialog({ config, view, save, onClose }: {
     initialFocus: () => dialog.current?.querySelector<HTMLElement>('input, button'),
     onClose,
   });
-  const capacity = Math.max((view?.count ?? 0) / config.maxEntries, (view?.chars ?? 0) / config.maxChars);
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const data = new FormData(event.currentTarget);
@@ -48,20 +48,7 @@ export default function MemoryDialog({ config, view, save, onClose }: {
               {problem && <p role="alert">{problem}</p>}
             </>
           ) : (
-            <>
-              {config.description && <p>{config.description}</p>}
-              <label>
-                {view?.count ?? 0}/{config.maxEntries} 条 · {view?.chars ?? 0}/{config.maxChars} 字
-                <progress value={capacity} max={1} />
-              </label>
-              {capacity >= 0.8 && <small>超过容量时，将从最早写入的记忆开始逐条淘汰。</small>}
-              {view?.entries.length ? [...view.entries].reverse().map((entry) => (
-                <details key={entry.id}>
-                  <summary>{entry.writer.name} · <time dateTime={entry.createdAt}>{new Date(entry.createdAt).toLocaleString()}</time></summary>
-                  <pre style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{entry.text}</pre>
-                </details>
-              )) : <p>本次运行暂无记忆</p>}
-            </>
+            <MemoryContents view={view} />
           )}
         </div>
         <footer className="proj-dialog-foot">
@@ -70,5 +57,40 @@ export default function MemoryDialog({ config, view, save, onClose }: {
         </footer>
       </form>
     </dialog>
+  );
+}
+
+function Usage({ label, value, max }: { label: string; value: number; max: number }) {
+  return (
+    <div className="memory-usage">
+      <span>{label}</span>
+      <span><strong>{value}</strong> / {max}</span>
+      <progress aria-label={label} value={value} max={max} className={value >= max * 0.8 ? 'near-limit' : undefined} />
+    </div>
+  );
+}
+
+export function MemoryContents({ view }: { view?: MemoryPoolView }) {
+  if (!view) return <p className="memory-empty">该运行快照未记录此记忆池。</p>;
+  const capacity = Math.max(view.count / view.maxEntries, view.chars / view.maxChars);
+  return (
+    <div className="memory-contents">
+      {view.description && <p>{view.description}</p>}
+      <div className="memory-meters">
+        <Usage label="条数" value={view.count} max={view.maxEntries} />
+        <Usage label="字符数" value={view.chars} max={view.maxChars} />
+      </div>
+      {capacity >= 0.8 && <small>超过容量时，将从最早写入的记忆开始逐条淘汰。</small>}
+      {view.entries.length ? [...view.entries].reverse().map((entry, index) => (
+        <details className="memory-entry" key={entry.id} open={index === 0}>
+          <summary>
+            <span className="memory-writer"><Icon name="person" size={15} />{entry.writer.name}</span>
+            <time dateTime={entry.createdAt}>{new Date(entry.createdAt).toLocaleString('zh-CN', { hour12: false })}</time>
+            <Icon name="chevron-right" size={12} />
+          </summary>
+          <div className="memory-text">{entry.text}</div>
+        </details>
+      )) : <p className="memory-empty"><Icon name="collection" size={22} />本次运行暂无记忆</p>}
+    </div>
   );
 }

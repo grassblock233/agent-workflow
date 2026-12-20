@@ -17,7 +17,7 @@ import { TraceEntry, TraceTools } from '../src/run/RunTrace';
 import RunInspector, { discussionTopics } from '../src/run/RunInspector';
 import MarkdownText from '../src/primitives/MarkdownText';
 import ProcessView, { ToolActivityList } from '../src/run/ProcessView';
-import { processSegments, filterProcessSegments, speakerLabels } from '../src/run/processModel';
+import { processSegments, filterProcessSegments, speakerLabels, toolGroupSummary } from '../src/run/processModel';
 
 const node = (id: string, type: Node['type'] = 'agent', label?: string): Node => ({
   id,
@@ -574,4 +574,43 @@ test('同一成员连续换轮时新头像出现在本轮思考之前', () => {
   const html = renderToStaticMarkup(createElement(ProcessView, { entries }));
   assert.equal(html.match(/class="process-avatar"/g)?.length, 2);
   assert.match(html, /第 1 轮.*思考.*回答1.*第 2 轮.*思考.*回答2/s);
+});
+
+test('记忆池按帧和节点展示快照，区分空池和缺失记录', () => {
+  const graph = frame('child', { nodes: [node('m', 'memory')], edges: [] }, [slot('s', 'm', 'completed')]);
+  const pool = {
+    frameId: 'child', nodeId: 'm', name: '设计决定', maxEntries: 20, maxChars: 5000,
+    count: 1, chars: 4, entries: [{
+      id: '1', text: '保留接口', writer: { nodeId: 'a', name: '设计者' }, createdAt: '2026-12-20T12:00:00Z',
+    }],
+  };
+  const render = (mode: 'last' | 'run' | 'snapshot', memoryPools?: Snapshot['memoryPools']) =>
+    renderToStaticMarkup(createElement(RunInspector, {
+      projectId: 'p', runId: 'r', view: snapshot({ graph, memoryPools }), frame: graph,
+      selected: 'm', refreshKey: 1, live: mode === 'run', online: true, mode, onEdgeClose: () => {},
+    }));
+  for (const mode of ['last', 'run', 'snapshot'] as const) {
+    const html = render(mode, [{ ...pool, frameId: 'root', name: '其他帧' }, { ...pool, nodeId: 'n', name: '其他池' }, pool]);
+    assert.match(html, /设计决定.*条数.*value="1" max="20".*字符数.*value="4" max="5000".*设计者.*保留接口/s);
+    assert.match(html, /<details class="memory-entry" open/);
+    if (mode === 'last') assert.match(html, /来自上次运行/);
+    assert.doesNotMatch(html, /其他帧|其他池/);
+  }
+  assert.match(render('run', [{ ...pool, entries: [], count: 0, chars: 0 }]), /本次运行暂无记忆/);
+  assert.match(render('last'), /未记录此记忆池/);
+});
+
+test('记忆池活动显示池名，摘要与文件读写分开计数', () => {
+  const tools = [
+    { id: 'r', name: 'memory_read', result: { data: { pool: '决策' } }, status: 'success' },
+    { id: 'w', name: 'memory_write', arguments: { pool: '结论', text: '原始参数' }, status: 'running' },
+  ];
+  const html = renderToStaticMarkup(createElement(ToolActivityList, { tools }));
+  assert.match(html, /读取记忆池.*决策.*写入记忆池.*结论/s);
+  assert.doesNotMatch(html, /文件|原始参数/);
+  assert.equal(toolGroupSummary(tools, true).summary, '正在写入记忆池 · 结论');
+  assert.equal(toolGroupSummary([...tools, { id: 'g', name: 'grep' }], false).summary,
+    '读取记忆池 1 次，写入记忆池 1 次，搜索内容');
+  assert.equal(toolGroupSummary([...tools, { id: 'f', name: 'read_file' }], false).summary,
+    '读取了 1 个文件，读取记忆池 1 次，写入记忆池 1 次');
 });

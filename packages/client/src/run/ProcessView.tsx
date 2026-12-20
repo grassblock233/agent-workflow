@@ -105,7 +105,7 @@ export function ToolActivityList({ tools, activities }: Pick<ProcessToolGroupSeg
           : /waiting|paused|pending|unknown/.test(tool.status ?? '') ? '等待处理'
           : tool.status === 'cancelled' ? '已取消'
           : !tool.status || tool.status === 'running' ? '进行中' : '';
-        const icon = { command: 'terminal', read: 'file-earmark-text', write: 'vector-pen', other: 'wrench' } as const;
+        const icon = { memory_read: 'collection', memory_write: 'collection', command: 'terminal', read: 'file-earmark-text', write: 'vector-pen', other: 'wrench' } as const;
         const key = tool.evidenceRef ?? tool.id + ':' + index;
         const row = <>
           <Icon name={icon[category]} size={14} />

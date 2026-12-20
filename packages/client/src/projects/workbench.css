@@ -1015,3 +1015,92 @@ dialog.pending-interaction .todo {
 .studio-bottom-terminal[hidden] {
   display: none;
 }
+
+/* 运行侧卡和记忆池弹窗共用只读视图 */
+.run-memory { overflow: auto; min-height: 0; }
+.memory-origin, .memory-writer {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.memory-origin { margin: 0; color: var(--muted); font-size: 12px; }
+.memory-contents {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  container-type: inline-size;
+}
+.memory-contents > p { margin: 0; color: var(--muted); }
+.memory-contents > small { color: var(--amber); }
+.memory-meters {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px 20px;
+  padding: 12px;
+  background: var(--surface-soft);
+  border-radius: 10px;
+}
+.memory-usage {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 7px 4px;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  color: var(--muted);
+}
+.memory-usage strong { color: var(--ink); font-size: 13px; }
+.memory-usage progress {
+  appearance: none;
+  width: 100%;
+  height: 5px;
+  border: 0;
+  border-radius: 6px;
+  overflow: hidden;
+  background: var(--line-strong);
+  color: var(--accent);
+}
+.memory-usage progress.near-limit { color: var(--amber); }
+.memory-usage progress::-webkit-progress-bar { background: var(--line-strong); }
+.memory-usage progress::-webkit-progress-value { background: currentColor; border-radius: 6px; }
+.memory-usage progress::-moz-progress-bar { background: currentColor; border-radius: 6px; }
+.memory-entry {
+  border: 1px solid var(--line-strong);
+  border-radius: 10px;
+  background: var(--surface);
+}
+.memory-entry > summary {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 4px 10px;
+  list-style: none;
+  cursor: pointer;
+  padding: 10px 12px;
+  border-radius: inherit;
+  color: var(--muted);
+}
+.memory-entry > summary::-webkit-details-marker { display: none; }
+.memory-entry > summary:hover { background: var(--surface-soft); }
+.memory-entry > summary:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.memory-entry[open] > summary > i { transform: rotate(90deg); }
+.memory-writer { font-size: 13px; font-weight: 600; color: var(--ink); }
+.memory-writer i { color: var(--accent); }
+.memory-entry time { font-size: 12px; font-variant-numeric: tabular-nums; }
+.memory-text {
+  margin: 0 12px;
+  padding: 10px 0 12px;
+  border-top: 1px solid var(--line);
+  white-space: pre-wrap;
+  font-size: 14px;
+  line-height: 1.8;
+  color: var(--ink-2);
+}
+.memory-empty { display: grid; justify-items: center; gap: 8px; padding: 28px 0; color: var(--muted); }
+@container (max-width: 330px) {
+  .memory-meters { grid-template-columns: minmax(0, 1fr); }
+  .memory-entry > summary { grid-template-columns: minmax(0, 1fr) auto; }
+  .memory-entry time { grid-area: 2 / 1; }
+}

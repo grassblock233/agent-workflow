@@ -7,6 +7,7 @@ import Icon from '../primitives/Icon';
 import { runFrameTitle } from './frameLogic';
 import ProcessView from './ProcessView';
 import { describeEdge } from './runLogic';
+import { MemoryContents } from '../workflow/MemoryDialog';
 import NodeStatusBadge from '../workflow/NodeStatusBadge';
 import type { NodeOverlay } from '../workflow/nodeStatus';
 import type { FragmentStore } from '../conversation/discussionRows';
@@ -136,7 +137,10 @@ export function NodeInspector({
 }) {
   const node = frame.graph.nodes.find((item) => item.id === selected);
   const slot = frame.slots.find((item) => item.node === selected);
-  const title = runFrameTitle(node, selected, nodes);
+  const pool = node?.type === 'memory'
+    ? view.memoryPools?.find(item => item.frameId === frame.id && item.nodeId === selected)
+    : undefined;
+  const title = pool?.name ?? runFrameTitle(node, selected, nodes);
   const pending: Interaction[] = slot
     ? view.interactions.filter((item) => item.status === 'Pending' && item.source === slot.id)
     : [];
@@ -145,7 +149,7 @@ export function NodeInspector({
     runId,
     { node: slot?.id },
     refreshKey,
-    !!slot,
+    !!slot && node?.type !== 'memory',
     true, // Late compression events may be beyond the first page.
   );
   const chat = !!slot && (['module', 'agent'].includes(node?.type ?? '') ||
@@ -171,7 +175,13 @@ export function NodeInspector({
         {slot && <TopicList key={slot.id} view={view} slot={slot} />}
       </header>
       {board && <TeamView board={board} key={board.instance} />}
-      {fromLastRun && (
+      {fromLastRun && node?.type === 'memory' && (
+        <p className="memory-origin" role="note">
+          <Icon name="clock-history" size={13} />
+          {changed ? '来自上次运行 · 草稿已修改' : '来自上次运行'}
+        </p>
+      )}
+      {fromLastRun && node?.type !== 'memory' && (
         <p className="run-inspector-origin" role="note">
           <strong>来自上次运行</strong> · {changed
             ? '草稿中的节点内容已修改；这里保留的是上次运行的执行过程。'
@@ -179,7 +189,11 @@ export function NodeInspector({
           {overlay?.runName && overlay.runName !== title ? ' 当时名称：' + overlay.runName : ''}
         </p>
       )}
-      {slot ? (
+      {node?.type === 'memory' ? (
+        <section className="run-memory" aria-label="记忆池内容">
+          <MemoryContents view={pool} />
+        </section>
+      ) : slot ? (
         <>
           {slot.reason && (slot.reason !== 'interaction' || !pending.length) && (
             <p role="status" className="run-inspector-reason">
