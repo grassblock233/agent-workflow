@@ -14,6 +14,15 @@ import {
 import { from, ports, to } from './graph';
 import { resolveCallTarget, workflowChoices } from './moduleLogic';
 
+export function PropertyHeading({ id, running = false }: { id: string; running?: boolean }) {
+  return (
+    <div className="property-heading">
+      <h3>{running ? '节点属性 · 运行配置' : '节点属性'}</h3>
+      <code title="节点 ID">{id}</code>
+    </div>
+  );
+}
+
 export function Properties({
   node: n,
   nodes = [],
@@ -48,6 +57,30 @@ export function Properties({
       setCandidate(next);
     else change(next);
   };
+  const normal = n.type === 'agent' && c.mode === 'normal';
+  const bound =
+    (c.tools as string[] | undefined) ??
+    catalog['agent-templates'].find((t) => t.id === c.template)?.value.tools ??
+    [];
+  const inputs = Array.isArray(c.inputs) ? c.inputs : undefined;
+  const inputPorts = inputs && (
+    <PortFields
+      merge={n.type === 'merge'}
+      list={inputs}
+      remove={deletePort}
+      change={(inputs) => patch({ inputs })}
+    />
+  );
+  const promptOverride = !!c.template && (
+    <label>
+      覆盖角色提示词
+      <textarea
+        placeholder="留空跟随模板"
+        value={String(c.prompt ?? '')}
+        onChange={(e) => patch({ prompt: e.target.value || undefined })}
+      />
+    </label>
+  );
   const meta = types.nodes.find((t) => t.name === c.name && t.type === n.type);
   const typeInfo = types.nodes.find((t) => t.type === n.type)?.portInfo;
   const shape = ports(n, types);
@@ -73,7 +106,6 @@ export function Properties({
         显示名称
         <input value={n.label ?? ''} onChange={(e) => change({ ...n, label: e.target.value })} />
       </label>
-      <small>{n.id}</small>
       {n.type === 'module' && c.kind === 'composite' && (
         <button type="button" onClick={enter}>
           进入编辑
@@ -82,14 +114,7 @@ export function Properties({
       {n.type === 'start' && Array.isArray(c.outputs) && (
         <PortFields list={c.outputs} remove={deletePort} change={(outputs) => patch({ outputs })} />
       )}
-      {Array.isArray(c.inputs) && (
-        <PortFields
-          merge={n.type === 'merge'}
-          list={c.inputs}
-          remove={deletePort}
-          change={(inputs) => patch({ inputs })}
-        />
-      )}
+      {!normal && inputPorts}
       {String(n.type) === 'call' && (
         <fieldset className="agent-ports">
           <legend>工作流调用</legend>
@@ -166,55 +191,73 @@ export function Properties({
       {c.mode === 'supervisor' && <SupervisorFields config={c} catalog={catalog} patch={patch} />}
       {n.type === 'agent' && c.mode !== 'judge' && c.mode !== 'summary' && (
         <>
-          <label>
-            角色模板
-            <select
-              value={String(c.template ?? '')}
-              onChange={(e) => {
-                const row = catalog['agent-templates'].find((r) => r.id === e.target.value);
-                if (c.mode === 'supervisor') {
-                  patch({ template: row?.id, prompt: undefined });
-                  return;
+          <div className={normal ? 'agent-grid' : 'stack'}>
+            <label>
+              角色模板
+              <select
+                value={String(c.template ?? '')}
+                onChange={(e) => {
+                  const row = catalog['agent-templates'].find((r) => r.id === e.target.value);
+                  if (c.mode === 'supervisor') {
+                    patch({ template: row?.id, prompt: undefined });
+                    return;
+                  }
+                  patch({
+                    template: row?.id,
+                    definition: row ? undefined : { name: '临时角色', systemPrompt: '请完成所给任务。' },
+                    tools: undefined,
+                    prompt: undefined,
+                    followRole: row ? c.followRole : undefined,
+                  });
+                }}
+              >
+                {c.mode !== 'supervisor' && <option value="">临时角色</option>}
+                {!!c.template && !catalog['agent-templates'].some((r) => r.id === c.template) && (
+                  <option value={String(c.template)}>{String(c.template)}（不可用）</option>
+                )}
+                {catalog['agent-templates']
+                  .filter((r) => c.mode !== 'supervisor' || r.value.agentManage)
+                  .map((r) => (
+                    <option key={r.id} value={r.id}>
+                      {r.value.name}
+                    </option>
+                  ))}
+              </select>
+            </label>
+            <label>
+              模型
+              <select
+                value={c.followRole ? '$role' : String(c.model ?? '')}
+                onChange={(e) =>
+                  patch({
+                    model: e.target.value === '$role' ? undefined : e.target.value || undefined,
+                    followRole: e.target.value === '$role' ? true : undefined,
+                  })
                 }
-                patch({
-                  template: row?.id,
-                  definition: row ? undefined : { name: '临时角色', systemPrompt: '请完成所给任务。' },
-                  tools: undefined,
-                  prompt: undefined,
-                  followRole: row ? c.followRole : undefined,
-                });
-              }}
-            >
-              {c.mode !== 'supervisor' && <option value="">临时角色</option>}
-              {!!c.template && !catalog['agent-templates'].some((r) => r.id === c.template) && (
-                <option value={String(c.template)}>{String(c.template)}（不可用）</option>
-              )}
-              {catalog['agent-templates']
-                .filter((r) => c.mode !== 'supervisor' || r.value.agentManage)
-                .map((r) => (
-                  <option key={r.id} value={r.id}>
-                    {r.value.name}
+              >
+                <option value="">工程默认</option>
+                {!!c.model && !catalog.models.some((m) => m.id === c.model) && (
+                  <option value={String(c.model)}>{String(c.model)}（不可用）</option>
+                )}
+                {!!c.mode && !!c.template && <option value="$role">跟随角色</option>}
+                {catalog.models.map((m) => (
+                  <option key={m.id} value={m.id}>
+                    {m.value.name}
                   </option>
                 ))}
-            </select>
-          </label>
+              </select>
+            </label>
+          </div>
           <label>
             本次任务
             <textarea
+              className={normal ? 'agent-task' : undefined}
+              rows={normal ? 5 : 2}
               value={String(c.task ?? '')}
               onChange={(e) => patch({ task: e.target.value || undefined })}
             />
           </label>
-          {!!c.template && (
-            <label>
-              覆盖角色提示词
-              <textarea
-                placeholder="留空跟随模板"
-                value={String(c.prompt ?? '')}
-                onChange={(e) => patch({ prompt: e.target.value || undefined })}
-              />
-            </label>
-          )}
+          {!normal && promptOverride}
           <small>输出为最后一条回复的完整正文。空白时自动补写一次。</small>
           {!c.template && (
             <label>
@@ -232,87 +275,85 @@ export function Properties({
               />
             </label>
           )}
-          <label>
-            模型
-            <select
-              value={c.followRole ? '$role' : String(c.model ?? '')}
-              onChange={(e) =>
-                patch({
-                  model: e.target.value === '$role' ? undefined : e.target.value || undefined,
-                  followRole: e.target.value === '$role' ? true : undefined,
-                })
-              }
-            >
-              <option value="">工程默认</option>
-              {!!c.model && !catalog.models.some((m) => m.id === c.model) && (
-                <option value={String(c.model)}>{String(c.model)}（不可用）</option>
+          {normal && (
+            <div className="agent-grid">
+              <label>
+                执行职责
+                <select
+                  value={String(c.stage ?? '')}
+                  onChange={(e) =>
+                    patch({
+                      stage: e.target.value || undefined,
+                      keepContext: undefined,
+                      tools: undefined,
+                    })
+                  }
+                >
+                  <option value="">普通任务</option>
+                  <option value="integration">代码汇总</option>
+                  <option value="review">独立审查</option>
+                </select>
+              </label>
+              {!c.stage && (
+                <label className="choice">
+                  <input
+                    type="checkbox"
+                    checked={c.keepContext === true}
+                    onChange={(e) => patch({ keepContext: e.target.checked || undefined })}
+                  />
+                  退回重跑时保留对话
+                </label>
               )}
-              {!!c.mode && !!c.template && <option value="$role">跟随角色</option>}
-              {catalog.models.map((m) => (
-                <option key={m.id} value={m.id}>
-                  {m.value.name}
-                </option>
-              ))}
-            </select>
-          </label>
-          {c.mode === 'normal' && (
-            <label>
-              执行职责
-              <select
-                value={String(c.stage ?? '')}
-                onChange={(e) =>
-                  patch({
-                    stage: e.target.value || undefined,
-                    keepContext: undefined,
-                    tools: undefined,
-                  })
-                }
-              >
-                <option value="">普通任务</option>
-                <option value="integration">代码汇总</option>
-                <option value="review">独立审查</option>
-              </select>
-            </label>
+            </div>
           )}
-          {c.mode === 'normal' && !c.stage && (
-            <label className="choice">
-              <input
-                type="checkbox"
-                checked={c.keepContext === true}
-                onChange={(e) => patch({ keepContext: e.target.checked || undefined })}
-              />
-              退回重跑时保留对话
-            </label>
+          {normal && inputs && (
+            <details className="agent-section" key={n.id + '-ports'}>
+              <summary>
+                文本端口 <span>{inputs.map((port) => port.label || '未命名').join('、') || '无'}</span>
+              </summary>
+              {inputPorts}
+            </details>
           )}
-          {c.mode === 'normal' && !c.stage && (
-            <fieldset>
-              <legend>可用工具</legend>
-              {!!c.template && c.tools !== undefined && (
-                <button type="button" onClick={() => patch({ tools: undefined })}>
-                  跟随角色工具
-                </button>
-              )}
-              {types.tools.map((tool) => {
-                const bound =
-                  (c.tools as string[]) ??
-                  catalog['agent-templates'].find((t) => t.id === c.template)?.value.tools ??
-                  [];
-                return (
-                  <label className="choice" key={tool}>
-                    <input
-                      type="checkbox"
-                      checked={bound.includes(tool)}
-                      onChange={(e) =>
-                        patch({
-                          tools: e.target.checked ? [...bound, tool] : bound.filter((v) => v !== tool),
-                        })
-                      }
-                    />
-                    {tool}
-                  </label>
-                );
-              })}
-            </fieldset>
+          {normal && promptOverride && (
+            <details className="agent-section" key={n.id + '-prompt'}>
+              <summary>
+                角色提示词 <span>{c.prompt ? '已覆盖' : '跟随模板'}</span>
+              </summary>
+              {promptOverride}
+            </details>
+          )}
+          {normal && !c.stage && (
+            <details className="agent-section" key={n.id + '-tools'}>
+              <summary>
+                可用工具{' '}
+                <span>
+                  {c.template && c.tools === undefined ? '跟随角色' : '已选'} · {bound.length}
+                </span>
+              </summary>
+              <div className="agent-grid">
+                {!!c.template && c.tools !== undefined && (
+                  <button type="button" onClick={() => patch({ tools: undefined })}>
+                    跟随角色工具
+                  </button>
+                )}
+                {types.tools.map((tool) => {
+                  return (
+                    <label className="choice" key={tool}>
+                      <input
+                        type="checkbox"
+                        checked={bound.includes(tool)}
+                        onChange={(e) =>
+                          patch({
+                            tools: e.target.checked ? [...bound, tool] : bound.filter((v) => v !== tool),
+                          })
+                        }
+                      />
+                      {tool}
+                    </label>
+                  );
+                })}
+              </div>
+            </details>
           )}
         </>
       )}
@@ -337,7 +378,12 @@ export function Properties({
         />
       )}
       {(n.type === 'input' || n.type === 'constant') && typeof c.value === 'string' && (
-        <InputBody label={n.type === 'constant' ? '常量值' : '输入正文'} value={c.value} description={String(c.description ?? '')} patch={patch} />
+        <InputBody
+          label={n.type === 'constant' ? '常量值' : '输入正文'}
+          value={c.value}
+          description={String(c.description ?? '')}
+          patch={patch}
+        />
       )}
       {n.type === 'template' && (
         <>

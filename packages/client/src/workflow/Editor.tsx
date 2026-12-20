@@ -36,7 +36,7 @@ import {
 import { validateMemoryEdge } from '@weave/workflow/graph';
 import { wrapSelection, removePort } from './composite';
 import { useEditorHistory } from './useEditorHistory';
-import { Properties } from './Properties';
+import { Properties, PropertyHeading } from './Properties';
 import { TextEdgeEditor } from './TextEdgeEditor';
 import Icon from '../primitives/Icon';
 import type { NodeOverlay } from './nodeStatus';
@@ -969,7 +969,7 @@ export default function Editor({
                 <h3>已选 {selection.length} 个节点</h3>
               ) : (
                 <>
-                  <h3>节点属性</h3>
+                  <PropertyHeading id={node.id} />
                   <Properties
                     node={node}
                     nodes={g.nodes}
