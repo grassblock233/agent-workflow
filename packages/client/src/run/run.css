@@ -59,16 +59,6 @@
 .run-pending .todo footer { padding: 8px 10px; }
 
 /* Canvas tab */
-.run-canvas-bar { flex-shrink: 0; display: flex; align-items: center; gap: 6px 12px; flex-wrap: wrap; padding: 6px 10px; border-bottom: 1px solid var(--line); background: var(--surface); }
-.run-breadcrumb { display: flex; align-items: center; flex-wrap: wrap; gap: 1px; min-width: 0; }
-.run-breadcrumb button { border: 0; background: none; padding: 2px 5px; border-radius: 6px; color: var(--muted); font-size: 12px; cursor: pointer; min-height: 24px; }
-.run-breadcrumb button:hover { background: var(--accent-soft); color: var(--accent); }
-.run-breadcrumb button.is-current { color: var(--ink-2); font-weight: 600; }
-.run-breadcrumb-sep { color: var(--muted-2); font-size: 11px; }
-.run-frame-select { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; color: var(--muted); }
-.run-frame-select select { border: 1px solid var(--line-strong); border-radius: 8px; padding: 3px 6px; background: var(--surface); color: var(--ink); font-size: 12px; max-width: 220px; }
-.run-canvas-count, .run-canvas-superseded { font-size: 12px; color: var(--muted); }
-.run-canvas-superseded { color: var(--amber); }
 .run-canvas-pane .board { flex: 1; min-height: 0; }
 
 /* Inspector */
@@ -201,6 +191,5 @@
   .run-tabs { gap: 14px; }
   .run-pending { max-height: none; }
   .run-log-summary { flex-basis: 100%; }
-  .run-frame-select select { max-width: 150px; }
   .run-delivery .outcome { padding: 10px; }
 }

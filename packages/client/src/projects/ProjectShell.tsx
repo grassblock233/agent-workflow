@@ -20,7 +20,7 @@ import ModelLibrary from '../library/ModelLibrary';
 import ModuleLibrary from '../library/ModuleLibrary';
 import ModuleEditor, { type ModuleEditorHandle, type ModuleSelection } from '../library/ModuleEditor';
 import SideCard, { cardTabs, type CardTab } from './SideCard';
-import Overview from '../workflow/Overview';
+import Overview from '../workflow/WorkflowOverview';
 import RunCanvasView from './RunCanvasView';
 import PendingInteraction from '../approval/PendingInteraction';
 import { ShellApproval } from '../approval/ShellApproval';
@@ -1582,7 +1582,7 @@ export default function ProjectShell({
       returnTo: { kind: 'workflow', workflowId: activeId },
     });
     setSnapshotView({ frameId });
-    setNotice('正在查看上次执行子图（只读）；返回后恢复当前草稿与视角。');
+    notify('正在查看上次执行子图（只读）。返回后恢复当前草稿与视角。');
   }
 
   function showCurrentDefinition() {
@@ -2448,7 +2448,7 @@ export default function ProjectShell({
                           readonly
                           readonlyHint={
                             snapshot.origin === 'last-frame'
-                              ? '上次执行子图（只读）：返回后恢复当前草稿与视角'
+                              ? undefined
                               : '只读快照：不可编辑、回答、审批，也不显示 Git 与终端'
                           }
                           onFrame={(frameId) =>
