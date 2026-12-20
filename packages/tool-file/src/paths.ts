@@ -1,4 +1,4 @@
-import { realpath, lstat, readFile, stat } from 'node:fs/promises';
+import { open, realpath, lstat, readFile, stat } from 'node:fs/promises';
 import { dirname, basename, resolve, join, relative, isAbsolute, sep } from 'node:path';
 import { createHash } from 'node:crypto';
 export type FileAccess = {
@@ -37,12 +37,40 @@ export async function target(access: FileAccess, path: string, write = false) {
     throw Error('PROTECTED_PATH');
   return actual;
 }
-export function decode(buffer: Buffer) {
+export function decode(buffer: Buffer, preserveBom = false) {
   if (buffer.includes(0) || buffer.subarray(0, 5).toString() === '%PDF-') throw Error('BINARY_FILE');
   try {
-    return new TextDecoder('utf-8', { fatal: true }).decode(buffer);
+    return new TextDecoder('utf-8', { fatal: true, ignoreBOM: preserveBom }).decode(buffer);
   } catch {
     throw Error('UNSUPPORTED_ENCODING');
+  }
+}
+export const textLimit = 4 * 1024 * 1024;
+
+export async function readText(path: string) {
+  const handle = await open(path, 'r');
+  try {
+    const before = await handle.stat({ bigint: true });
+    if (!before.isFile()) throw Error('NOT_FILE');
+    if (before.size > BigInt(textLimit)) throw Error('FILE_TOO_LARGE');
+    const bytes = Buffer.alloc(Number(before.size));
+    for (let offset = 0; offset < bytes.length;) {
+      const { bytesRead } = await handle.read(bytes, offset, bytes.length - offset, offset);
+      if (!bytesRead) throw Error('SOURCE_CHANGED');
+      offset += bytesRead;
+    }
+    const after = await stat(path, { bigint: true });
+    if (
+      before.dev !== after.dev ||
+      before.ino !== after.ino ||
+      before.size !== after.size ||
+      before.mtimeNs !== after.mtimeNs ||
+      before.ctimeNs !== after.ctimeNs
+    )
+      throw Error('SOURCE_CHANGED');
+    return decode(bytes, true);
+  } finally {
+    await handle.close();
   }
 }
 export async function load(path: string) {

@@ -93,7 +93,16 @@ export default function ModuleEditor({
   const projectApi: EditorProject = {
     validate: async (graph) => {
       checkModuleEndpoints(graph);
-      await projects.validate(projectId, graph);
+      // The validation endpoint treats a root as runnable. Module arguments come from its caller.
+      const probe = structuredClone(graph);
+      const inputs = probe.nodes.find((node) => node.type === 'start')?.config.outputs;
+      if (Array.isArray(inputs)) {
+        for (const port of inputs) {
+          if (port && typeof port === 'object' && port.required !== false && port.default === undefined)
+            port.default = '';
+        }
+      }
+      await projects.validate(projectId, probe);
     },
     save: async (workflow, expectedVersion) => {
       checkModuleEndpoints(workflow.graph);
@@ -106,7 +115,7 @@ export default function ModuleEditor({
           references.length
             ? '当前引用：' + references.map(referenceLabel).join('；')
             : '当前没有被工作流引用。',
-          '保存后模块使用当前定义；引用它的节点可能需要修复端口与连线。',
+          '保存后新拖入的实例使用新端口，已有组合副本和连线保持不变。',
           '仍要保存吗？',
         ].join('\n');
         if (!confirm(message)) throw Error('已取消保存，模块图未修改。');

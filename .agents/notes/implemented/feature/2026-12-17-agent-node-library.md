@@ -2,6 +2,8 @@
 
 Status: implemented
 
+角色公开字段与画布输入规则由[终结正文](../architecture/2026-12-20-agent-final-text.md)更新。
+
 角色的池接口已由[画布记忆授权边](2026-12-18-frame-memory-pools.md)替换。下文记录角色库初次实现时的决定。
 
 ## Problem
@@ -26,6 +28,8 @@ Status: implemented
 - 直接修改现有内置角色模板来加入命名输出。旧工作流和模块依赖已有端口与提示词；改变它们会让旧图在严格校验或运行时表现变化。新增只读审查者和代码编写者两个示例，旧模板保持原样。
 
 ## Consequences
+
+文本图普通节点的输入和输出规则由[终结正文](../architecture/2026-12-20-agent-final-text.md)更新。
 
 自定义输入/输出的角色需要模型支持工具调用并保留 `finish_task`；模型不支持工具、关闭 `finish_task` 或声明必填输出但无法提交时，绑定或运行会报错。旧角色没有新字段时继续使用默认 `task → text/data` 端口。运行以角色原文作为[动态系统提示词](../architecture/2026-12-18-dynamic-system-prompts.md)的角色段。
 

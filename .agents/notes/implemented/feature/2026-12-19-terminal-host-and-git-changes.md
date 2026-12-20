@@ -61,3 +61,5 @@ Status: implemented
 - Git 清单范围、重命名跨界、特殊路径、空仓库/无仓库/读取失败、HTTP 路由与根目录基线：[workspace.test.ts](../../../../tests/integration/workspace.test.ts)。
 - 包边界与依赖声明：[package-boundaries.test.ts](../../../../tests/integration/package-boundaries.test.ts)。
 - 命令：`node --import tsx --test packages/terminal/tests/*.test.ts packages/http/tests/*.test.ts tests/integration/workspace.test.ts` 与 `node --import tsx --test tests/integration/package-boundaries.test.ts`。
+
+元数据过滤决定由[工程 Git 待办](2026-12-19-project-git-readiness.md)取代，目录范围和只读约束不变。

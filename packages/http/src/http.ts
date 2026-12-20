@@ -209,18 +209,6 @@ export function createHttp(service: Service, options: HttpOptions = {}) {
     if (!op) throw Error('OPERATION_NOT_FOUND');
     send(res, op);
   });
-  api.get('/specs', (req, res) => send(res, service.specifications(String(req.query.workspaceId))));
-  api.get('/specs/:id', (req, res) =>
-    send(
-      res,
-      service.specification(
-        String(req.query.workspaceId),
-        String(req.params.id),
-        numeric(req.query.version, 1),
-      ),
-    ),
-  );
-  api.get('/artifacts', (_, res) => send(res, service.artifacts()));
   repositoryRoutes(api, service);
   terminalRoutes(api, service, { owner: terminalOwner });
   // 关闭工程必须同时结束所属终端；这里先于 projectRoutes 注册，响应附带终端清理结果。

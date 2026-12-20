@@ -1,8 +1,8 @@
 {
-  "format": "weave.project-template/1",
+  "format": "weave.project-template/2",
   "id": "requirement-analysis",
   "name": "需求分析",
-  "description": "从需求澄清到设计规格的协作流程，包含主持、设计、评审与讨论引导角色。",
+  "description": "主持人组织需求讨论，设计者据此编写设计。输出完整的需求和设计正文。",
   "defaultWorkflow": "requirement-analysis",
   "prerequisites": [
     "model",
@@ -29,8 +29,7 @@
   "workflows": [
     {
       "id": "requirement-analysis",
-      "ref": "requirement-analysis"
+      "ref": "requirement-analysis/text.json"
     }
-  ],
-  "handoffs": []
+  ]
 }

@@ -1,18 +1,5 @@
 import type { Snapshot, Trace } from '@weave/contracts';
 
-export type RunInputField = {
-  key: string;
-  node: string;
-  port: string;
-  name: string;
-  description?: string;
-  type: string;
-  required: boolean;
-  defaultValue?: unknown;
-  order: number;
-  source: 'start' | 'input';
-};
-
 /** Project run snapshot plus the live flag returned by the project run route. */
 export type RunSnapshot = Snapshot & { live?: boolean };
 

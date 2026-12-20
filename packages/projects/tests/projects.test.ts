@@ -19,7 +19,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Conflict, Database, type Versioned } from '@weave/dao';
 import type { AgentDefinition } from '@weave/agent-node';
-import type { Graph, Ports, RunInput } from '@weave/workflow';
+import type { Graph, Ports } from '@weave/workflow';
 import type {
   Catalog,
   ModelResource,
@@ -54,7 +54,6 @@ const defaultGrants: Workspace['grants'] = { shell: 'ask' };
 
 type StoredAgent = AgentDefinition & { builtIn?: boolean };
 type Validate = (projectId: string, graph: Graph, mode?: 'run' | 'draft') => void;
-type Form = (catalog: Catalog, graph: Graph) => RunInput[];
 type ModulePorts = (value: unknown) => { inputs: Ports; outputs: Ports } | undefined;
 
 type HarnessOptions = {
@@ -65,7 +64,6 @@ type HarnessOptions = {
   builtinModules?: () => Record<string, BuiltinModule>;
   modulePorts?: ModulePorts;
   validate?: Validate;
-  form?: Form;
   seed?: boolean;
 };
 
@@ -206,7 +204,6 @@ function setup(t: TestContext, options: HarnessOptions = {}) {
 
   const calls = {
     validate: [] as { projectId: string; graph: Graph; mode?: 'run' | 'draft' }[],
-    form: [] as { catalog: Catalog; graph: Graph }[],
     modulePorts: [] as unknown[],
     workspacePolicyChanged: [] as string[],
     credentialAvailable: [] as { providerId: string; provider: Provider }[],
@@ -217,7 +214,6 @@ function setup(t: TestContext, options: HarnessOptions = {}) {
 
   const control: {
     validate: Validate;
-    form: Form;
     builtinModules: () => Record<string, BuiltinModule>;
     modulePorts: ModulePorts;
     hasClientFixture: boolean;
@@ -226,7 +222,6 @@ function setup(t: TestContext, options: HarnessOptions = {}) {
     failAgentTemplatePublish?: Error;
   } = {
     validate: options.validate ?? (() => {}),
-    form: options.form ?? (() => []),
     builtinModules: options.builtinModules ?? (() => ({})),
     modulePorts: options.modulePorts ?? (() => undefined),
     hasClientFixture: options.hasClientFixture ?? false,
@@ -312,10 +307,6 @@ function setup(t: TestContext, options: HarnessOptions = {}) {
     defaultGrants: { ...defaultGrants },
     builtins: options.builtins ?? ['read_file', 'write_file', 'grep'],
     log: (event, fields) => calls.log.push({ event, fields }),
-    form: (catalog, graph) => {
-      calls.form.push({ catalog, graph });
-      return control.form(catalog, graph);
-    },
     builtinModules: () => control.builtinModules(),
     modulePorts: (value): { inputs: Ports; outputs: Ports } | undefined => {
       calls.modulePorts.push(value);
@@ -362,7 +353,7 @@ test('templatesSummary：省略 templates 时读取仓库模板，自定义目�
   assert.deepEqual(blank, {
     id: 'blank',
     name: '空白工程',
-    description: '从一个只有入口和出口的主流程开始，按需添加节点、角色和工作流。',
+    description: '从用户输入连接到出口的主流程开始，按需添加节点、角色和工作流。',
     workflows: [{ id: 'main', name: '主流程', nodes: 2 }],
     agents: [],
     prerequisites: [],
@@ -371,7 +362,7 @@ test('templatesSummary：省略 templates 时读取仓库模板，自定义目�
   const requirement = summaries.find((row) => row.id === 'requirement-analysis');
   assert.deepEqual(requirement?.prerequisites, ['model', 'credential']);
   assert.deepEqual(requirement?.workflows, [
-    { id: 'requirement-analysis', name: '需求分析', nodes: 4 },
+    { id: 'requirement-analysis', name: '需求分析', nodes: 3 },
   ]);
   assert.deepEqual(
     requirement?.agents.map((row) => row.id),
@@ -381,7 +372,7 @@ test('templatesSummary：省略 templates 时读取仓库模板，自定义目�
   assert.deepEqual(software?.prerequisites, ['model', 'credential', 'git']);
   assert.deepEqual(
     software?.workflows.map((row) => row.id),
-    ['requirement-analysis', 'task-execution'],
+    ['software-development'],
   );
   assert.equal(software?.agents.length, 8);
 
@@ -393,7 +384,6 @@ test('templatesSummary：省略 templates 时读取仓库模板，自定义目�
     description: '自定义模板',
     defaultWorkflow: 'flow',
     prerequisites: ['model'],
-    handoffs: [{ from: 'flow', output: 'result', to: 'next', input: 'task' }],
     agents: [
       {
         id: 'role',
@@ -441,7 +431,7 @@ test('templatesSummary：省略 templates 时读取仓库模板，自定义目�
   assert.equal(alpha.name, '自定义工程');
   assert.equal(alpha.path, realpathSync(projectPath));
   assert.deepEqual(alpha.template, { id: 'alpha', name: 'Alpha 工程' });
-  assert.deepEqual(alpha.handoffs, [{ from: 'flow', output: 'result', to: 'next', input: 'task' }]);
+  assert.equal('handoffs' in alpha, false);
   assert.deepEqual(
     alpha.workflows.map((row) => [row.id, row.version, row.value.name]),
     [['flow', 1, '自定义流程']],
@@ -471,14 +461,14 @@ test('create：复制模板到 .weave、单份资源文件、workspace/最近记
   const projectPath = h.dir('template-project');
   writeFileSync(join(projectPath, '业务文件.txt'), '不要改动');
   const templateAgent = readJson(join(TEMPLATES, 'agents', 'analyst.json'));
-  const templateWorkflow = readJson(join(TEMPLATES, 'workflows', 'requirement-analysis', 'workflow.json'));
+  const templateWorkflow = readJson(join(TEMPLATES, 'workflows', 'requirement-analysis', 'text.json'));
   const sources = [
     'projects/requirement-analysis.json',
     'agents/analyst.json',
     'agents/designer.json',
     'agents/requirements-reviewer.json',
     'agents/facilitator.json',
-    'workflows/requirement-analysis/workflow.json',
+    'workflows/requirement-analysis/text.json',
   ].map((file) => [file, readFileSync(join(TEMPLATES, file), 'utf8')] as const);
 
   const info = h.projects.create({
@@ -491,7 +481,7 @@ test('create：复制模板到 .weave、单份资源文件、workspace/最近记
   assert.equal(info.name, '需求工程');
   assert.equal(info.defaultModelId, 'default');
   assert.deepEqual(info.template, { id: 'requirement-analysis', name: '需求分析' });
-  assert.deepEqual(info.handoffs, []);
+  assert.equal('handoffs' in info, false);
   assert.deepEqual(info.workflows.map((row) => row.id), ['requirement-analysis']);
   assert.deepEqual(info.workflows[0].value, templateWorkflow);
   assert.deepEqual(
@@ -519,7 +509,7 @@ test('create：复制模板到 .weave、单份资源文件、workspace/最近记
     id: 'requirement-analysis',
     name: '需求分析',
   });
-  assert.deepEqual(manifest.handoffs, []);
+  assert.equal('handoffs' in manifest, false);
   assert.equal(manifest.createdAt, info.createdAt);
   assert.equal(manifest.updatedAt, info.updatedAt);
   assert.equal(Number.isNaN(Date.parse(manifest.createdAt)), false);
@@ -773,7 +763,6 @@ test('open：真实路径与符号链接、复制件冲突、saveAs、最近记�
     name: '手工工程',
     createdAt: '2026-01-01T00:00:00.000Z',
     updatedAt: '2026-01-02T00:00:00.000Z',
-    handoffs: [],
   });
   const manual = h.projects.open({ path: manualPath });
   assert.equal(manual.id, 'manual-project');
@@ -952,7 +941,7 @@ test('locate/manifest/isProjectWorkspace：最近记录回退、失效 workspace
   assert.equal(locatedInfo.path, main.path);
 });
 
-test('workflow CRUD：草稿校验放行/拒绝、单份覆盖保存、冲突、删除与注入 form', (t) => {
+test('workflow CRUD：草稿校验放行/拒绝、单份覆盖保存、冲突、删除', (t) => {
   const h = setup(t);
   h.seedWorkflow('base-flow', { name: '全局流程', graph: blankGraph() });
   const project = h.projects.create({
@@ -1148,45 +1137,7 @@ test('workflow CRUD：草稿校验放行/拒绝、单份覆盖保存、冲突、
     deleted: true,
   });
 
-  // workflowForm 直接把合并后的 catalog 与工作流图交给注入的 form。
-  const formGraph = blankGraph();
-  const formFlow = h.projects.createWorkflow(project.id, {
-    id: 'form-flow',
-    value: { name: '表单流程', graph: formGraph },
-  });
-  const formRows: RunInput[] = [
-    {
-      key: 'task',
-      node: 'start',
-      port: 'task',
-      name: 'task',
-      type: 'String',
-      required: true,
-      order: 0,
-      source: 'start',
-    },
-  ];
-  h.control.form = () => formRows;
-  assert.equal(h.projects.workflowForm(project.id, formFlow.id), formRows);
-  const formCall = h.calls.form.at(-1);
-  assert.ok(formCall);
-  assert.deepEqual(formCall.graph, formGraph);
-  assert.equal(
-    formCall.catalog.projectWorkflows?.some((row) => row.id === formFlow.id),
-    true,
-  );
-  assert.equal(
-    formCall.catalog.workflows.some((row) => row.id === formFlow.id),
-    true,
-  );
-  assert.equal(
-    formCall.catalog.workflows.some((row) => row.id === 'base-flow'),
-    true,
-  );
-  assert.equal(
-    failure(() => h.projects.workflowForm(project.id, 'missing-form')).message,
-    'RESOURCE_NOT_FOUND workflow/missing-form',
-  );
+
 });
 
 test('agent CRUD：注入 builtins 校验、单份当前定义、冲突与删除', (t) => {
@@ -2810,7 +2761,6 @@ test('运行镜像：writeRun 落盘、readRun/list/runs 合并、数据库优�
     name: '其他工程',
     createdAt: '2026-01-01T00:00:00.000Z',
     updatedAt: '2026-01-01T00:00:00.000Z',
-    handoffs: [],
   });
   h.seedWorkspace('wrong-manifest-ws', wrongManifestDir);
   const logsBeforeWrong = h.calls.log.length;
@@ -2857,7 +2807,6 @@ test('readRunAnywhere：以外部清单、workspace/文件/快照 ID 校验来�
       name: id,
       createdAt: '2026-01-01T00:00:00.000Z',
       updatedAt: '2026-01-01T00:00:00.000Z',
-      handoffs: [],
     });
   const externalRun = (path: string, record: ProjectRunFile, fileName = record.id) => {
     mkdirSync(join(path, '.weave', 'runs'), { recursive: true });

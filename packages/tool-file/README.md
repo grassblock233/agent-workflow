@@ -21,7 +21,7 @@ kind: "package-reference"
 
 ## 文件工具
 
-`createFileTools(access, locks = sharedWrites)` 返回五个工具，调用方可只绑定需要的名称。以下示例只提供查找和读取能力，并把工作目录设为只读。
+`createFileTools(access, locks = sharedWrites, mode = 'agent')` 返回五个工具，调用方可只绑定需要的名称。以下示例只提供查找和读取能力，并把工作目录设为只读。
 
 ```ts
 import { Registry, batch, dispatch } from '@weave/tool';
@@ -84,6 +84,8 @@ for (const entry of step.entries) console.log(entry.call.id, entry.modelContent)
 
 ## 读取文件
 
+`workflow` 模式的独立 `read_file` 仅接收 `path`，最多读取 4 MiB。成功时 `text` 包含完整 UTF-8 原文，包括 BOM、混合行尾和末尾换行。空文件返回空串。超限返回 `FILE_TOO_LARGE`，读取前后文件身份或修改信息变化时返回 `SOURCE_CHANGED`。下文的分页参数仅适用于 Agent。
+
 `read_file` 接受 UTF-8 文本，识别 BOM。含空字节或以 PDF 文件头开头的数据返回 `BINARY_FILE`，UTF-8 解码失败返回 `UNSUPPORTED_ENCODING`。工具先读取并解码文件再生成节选，展示上限不能用来估算读取大文件所需的内存。
 
 ```json
@@ -134,7 +136,7 @@ for (const entry of step.entries) console.log(entry.call.id, entry.modelContent)
 
 [补丁匹配器](src/patch.ts)去掉 LF 或 CRLF 行尾后逐行比较。先精确匹配，没有命中时才忽略行尾空白，保留行首缩进。每块须包含原文上下文或删除行。多处匹配返回 `AMBIGUOUS_PATCH`，缺少原文返回 `MISSING_CONTEXT`，无匹配或修改块逆序重叠返回 `UNMATCHED_PATCH`。遇到重复函数时增加相邻上下文，工具不会自行猜测或改为全文覆盖。
 
-新文件用 UTF-8、无 BOM、LF。已有文件保留 BOM。全文覆盖时原文件过半行以 CRLF 结束才采用 CRLF，否则使用 LF。局部补丁保留未修改行的换行特征，插入行优先沿用附近行的换行形式。
+独立 `write_file` 按 `content` 完整编码为 UTF-8，覆盖时也不沿用目标的 BOM 和行尾。Agent 写入新文件用 UTF-8、无 BOM、LF。已有文件保留 BOM。全文覆盖时原文件过半行以 CRLF 结束才采用 CRLF，否则使用 LF。局部补丁保留未修改行的换行特征，插入行优先沿用附近行的换行形式。
 
 ## 并发写入与恢复
 

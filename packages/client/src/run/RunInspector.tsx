@@ -1,3 +1,4 @@
+import TeamView from './TeamView';
 import type { Interaction, PublicFrame } from '@weave/contracts';
 import type { NodeCatalog } from '../api/index';
 import { status, toText } from '../api/index';
@@ -65,6 +66,8 @@ export function NodeInspector({
   const fromLastRun = mode === 'last' || overlay?.fromLastRun === true;
   const changed = overlay?.changed === true;
   const brief = slot?.input?.brief;
+  const board = view.boards?.find((item) => item.frame === frame.id && item.owner === selected);
+  const result = node?.type === 'end' ? slot?.input : slot?.output;
   const only = mode === 'last';
 
   return (
@@ -79,6 +82,7 @@ export function NodeInspector({
           关闭
         </button>
       </header>
+      {board && <TeamView board={board} key={board.instance} />}
       {fromLastRun && (
         <p className="run-inspector-origin" role="note">
           <strong>来自上次运行</strong> · {changed
@@ -98,6 +102,12 @@ export function NodeInspector({
             <p role="status" className="run-inspector-waiting">
               等待用户处理：{pending.map((item) => item.title).join('、')}
             </p>
+          )}
+          {!chat && result && Object.keys(result).length > 0 && (
+            <details className="run-inspector-section" open>
+              <summary>{node?.type === 'end' ? '工作流结果' : '输出'}</summary>
+              <pre>{toText(result)}</pre>
+            </details>
           )}
           {slot.child && (
             <div className="run-inspector-actions">

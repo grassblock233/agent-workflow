@@ -7,6 +7,8 @@ kind: "package-reference"
 
 ## 概述
 
+交付查询通过 `deliveryId` 查询参数指定对象。应用命令从请求体读取该字段，见[受审接口](../../docs/backend/api.md#10-仓库和受审文件)。
+
 `@weave/http` 组装本机回环服务使用的 Express 应用：来源与会话校验、JSON 限制、REST 路由、仓库与工程路由、终端事件与读取、SSE 编码和连接队列。业务判断、事务、回执、错误分类和数据来源由 [Core](../core/README.md) 提供，终端消息类型与错误码来自 [Terminal](../terminal/README.md)，本包不导入 DAO、Runtime 或运行状态类型。监听端口、静态页面与进程信号由 [Server](../../apps/server/README.md) 装配。
 
 ## 目录
@@ -46,8 +48,6 @@ try {
 | --- | --- |
 | `GET /tool-library` | 基础提示词、工具分组和工具定义 |
 | `GET /node-types` | 返回节点种类、默认工具名、模块表单、端口和条件运算符 |
-| `GET /specs`、`GET /specs/:id`、`POST /specs/import` | 列出设计规格、按版本读取或导入 |
-| `GET /artifacts`、`POST /artifacts/:id/retry` | 查看导出记录、重试或处理冲突 |
 | `GET /directories` | 浏览本机目录。选择目录后另行绑定工作区 |
 | `GET /providers`、`/models`、`/workspaces`、`/agent-templates`、`/workflows` | 列当前目录；追加 ID 读取当前正文，携带 `version` 只核对内部修订值，不再返回历史版本 |
 | `POST /{集合}`、`DELETE /{集合}/:id` | 发布 `{value,id?,expectedVersion?}` 或写入删除标记 |
@@ -103,7 +103,7 @@ Idempotency-Key: start-17
 X-Weave-CSRF: <session-csrf>
 Content-Type: application/json
 
-{"workflowId":"custom-notes","workspaceId":"ws-1","inputs":{"task":"核对标题规则"}}
+{"workflowId":"custom-notes","workspaceId":"ws-1","title":"核对标题规则"}
 ```
 
 使用返回的 `runId` 读取快照。假设待办 `i-42` 的 `revision` 为 3，问题 `q-1` 提供 `reject-empty` 选项。正式提交时使用新的命令键。
@@ -159,10 +159,9 @@ sequenceDiagram
 | `POST /projects/:id/lease`、`POST /projects/:id/lease/renew` | 为页面或窗口登记编辑会话并返回 `{leaseId, projectId, path, expiresAt}`，以及按 `{leaseId}` 续约；超过 120 秒未续约回收该编辑引用 |
 | `GET /projects/:id`、`PUT /projects/:id`、`POST /projects/:id/close` | 工程信息、名称与默认模型、关闭；`close` 可带 `{leaseId}`，只释放该句柄，未提供句柄时不批量释放未知持有者 |
 | `GET /projects/:id/move-preview`、`POST /projects/:id/move` | 目录迁移预览与执行 |
-| `GET /projects/:id/reveal` | 只读定位查询（桌面主进程）：`kind=project\|run\|delivery`，另带 `runId` 或 `artifactId`，返回 `{kind, path}`，越界/缺失/虚拟交付返回 `REVEAL_NOT_LOCAL`、`REVEAL_PATH_NOT_FOUND` 或 `ARTIFACT_NOT_FOUND` |
+| `GET /projects/:id/reveal` | 只读定位工程目录，或按 `runId` 定位工程内的运行镜像 |
 | `GET/POST /projects/:id/workflows`、`GET/PUT/DELETE /projects/:id/workflows/:id` | 当前工作流与布局 |
 | `/projects/:id/terminals` 集合与 `/:terminalId` 子路径 | 工程终端会话列出、创建、事件流、输入、尺寸与关闭；事件流按会话游标补读并报告缺口，属于长连接；关闭与迁移工程的路由先回收所属终端并返回清理结果 |
-| `GET /projects/:id/workflows/:id/form` | 运行表单字段，包含入口端口与公开输入节点 |
 | `POST /projects/:id/prompt-preview` | 预览角色提示词、可用工具、环境和授权提示 |
 | `POST /projects/:id/validate` | 整图校验；保存时由服务端做 draft 校验；传 `workflowId` 且 `mode:'run'` 时检查调用环 |
 | `GET/POST/PUT/DELETE /projects/:id/agents[/:id]` | 工程角色当前定义；`?version=` 或按旧版本写入返回 `INVALID_VERSION` |
@@ -174,7 +173,6 @@ sequenceDiagram
 | `POST /providers/:id/test` | 向供应商发送一次最小模型请求并分类返回地址、认证、模型或能力问题 |
 | `GET /projects/:id/runs`、`POST /projects/:id/runs` | 工程运行列表与启动 |
 | `GET /projects/:id/runs/:runId`、`GET .../trace`、`DELETE .../:runId` | 快照、报告与本机历史删除；无本机数据库记录时读取 `.weave/runs/`，终态/镜像只读 |
-| `POST /projects/:id/runs/:runId/save-module` | 仅本机未结束运行可把根图或带子帧的节点槽当前图另存为工程模块；终态与镜像返回 `RUN_TERMINAL`，原工作流不变 |
 
 仓库路由提供 `GET/POST /workspaces/:id/git`、`GET /workspaces/:id/git/changes` 与 `/runs/:id/delivery` 下的概览、文件列表、单文件、差异、下载、预览和应用。`git/changes` 只返回当前工程目录内、按工程相对路径排列的文件级状态，不要求工程位于仓库根；原 `git` 基线与交付接口保留仓库根目录要求。确认参数、下载名称、内容类型与预览安全头由本包决定；受审内容读取、Git 命令与结果核验由 [Delivery](../delivery/README.md) 提供。文件与差异直接来自 Git 对象，HTML 预览带沙箱 Content-Security-Policy。
 

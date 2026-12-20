@@ -221,6 +221,9 @@ fieldset.properties[disabled] {
 .run-node .run-inspector-head .node-status {
   margin-left: 0;
 }
+.run-node:has(.team-view) .run-conversation {
+  min-height: 240px;
+}
 .run-conversation {
   min-height: 0;
   flex: 1;
@@ -412,6 +415,9 @@ fieldset.properties[disabled] {
 }
 
 /* ---- question card: canvas-bottom, avoids the right card, no backdrop ---- */
+.studio-canvas-run {
+  margin-bottom: var(--question-space, 0px);
+}
 .question-card {
   position: absolute;
   bottom: 16px;

@@ -5,12 +5,12 @@ import { fileURLToPath } from 'node:url';
 import { validateAgentDefinition, type AgentDefinition } from '@weave/agent-node';
 import { Conflict, type Database, type Versioned } from '@weave/dao';
 import {
+  discussionPorts,
   endpoints,
   json,
   terminal,
   type Graph,
   type Ports,
-  type RunInput,
   type Values,
 } from '@weave/workflow';
 import type {
@@ -102,7 +102,6 @@ export type ProjectDeps = {
   defaultGrants: Workspace['grants'];
   builtins: readonly string[];
   log?: (event: string, fields: Record<string, string | number>) => void;
-  form: (catalog: Catalog, graph: Graph) => RunInput[];
   builtinModules: () => Record<string, BuiltinModule>;
   modulePorts: (value: unknown) => { inputs: Ports; outputs: Ports } | undefined;
   hasClientFixture: () => boolean;
@@ -139,10 +138,7 @@ const agentDefinitionKeys = [
   'temperature',
   'resultBudget',
   'parallel',
-  'inputs',
-  'outputs',
   'agentManage',
-  'graphEdit',
   'skills',
   'mcp',
 ] as const;
@@ -159,8 +155,23 @@ function portableAgent(value: AgentDefinition): AgentDefinition {
 function rewriteAgentReferences(graph: Graph | undefined, from: string, to: string) {
   if (!Array.isArray(graph?.nodes)) return;
   for (const node of graph.nodes) {
-    if (node?.type === 'subgraph' && node.config?.graph)
+    if ((node?.type === 'subgraph' || node?.config?.kind === 'composite') && node.config?.graph)
       rewriteAgentReferences(node.config.graph as Graph, from, to);
+    if (node?.type==='module' && node.config.kind==='atomic') {
+      const c=node.config;
+      if(c.host===from)c.host=to;
+      if(Array.isArray(c.participants)&&c.participants.includes(from)){
+        if(c.participants.includes(to))throw Error('DUPLICATE_PARTICIPANT');
+        c.participants=c.participants.map(p=>p===from?to:p);
+        if(Array.isArray(c.participantFollowRoles))c.participantFollowRoles=c.participantFollowRoles.map(id=>id===from?to:id);
+        const models=c.participantModels as Values|undefined;
+        if(models&&Object.hasOwn(models,from)){models[to]=models[from];delete models[from]}
+      }
+    }
+    if(node?.type==='agent'&&node.config.mode==='supervisor'){
+      const allowed=Array.isArray(node.config.participants)?node.config.participants:['executor'];
+      if(allowed.includes(from)) node.config.participants=[...new Set(allowed.map(id=>id===from?to:id))];
+    }
     if (node?.type !== 'agent' || node.config?.template !== from) continue;
     const config: Record<string, unknown> = { ...node.config, template: to };
     delete config.version;
@@ -519,7 +530,6 @@ export class Projects {
       updatedAt: manifest.updatedAt,
       ...(manifest.defaultModelId ? { defaultModelId: manifest.defaultModelId } : {}),
       ...(manifest.template ? { template: manifest.template } : {}),
-      handoffs: manifest.handoffs,
       workflows: this.resources<Workflow>(path, 'workflow'),
       agents: this.resources<AgentDefinition>(path, 'agent'),
       modules: this.resources<ProjectModule>(path, 'module'),
@@ -571,7 +581,6 @@ export class Projects {
       updatedAt: now,
       ...(defaultModelId ? { defaultModelId } : {}),
       ...(template ? { template: { id: template.id, name: template.name } } : {}),
-      handoffs: template ? structuredClone(template.handoffs) : [],
     };
     const temp = join(path, '.weave.tmp-' + randomUUID());
     try {
@@ -792,7 +801,7 @@ export class Projects {
     if (!input || typeof input !== 'object') throw Error('INVALID_PROJECT');
     return this.withWritable(projectId, () => {
       const { path, manifest } = this.locate(projectId);
-    const next: ProjectManifest = { ...manifest, handoffs: [...manifest.handoffs] };
+    const next: ProjectManifest = { ...manifest };
     if (input.name !== undefined) {
       const name = typeof input.name === 'string' ? input.name.trim() : '';
       if (!name) throw Error('INVALID_NAME');
@@ -1041,11 +1050,6 @@ export class Projects {
     return this.resource<Workflow>(projectId, 'workflow', workflowId);
   }
 
-  workflowForm(projectId: string, workflowId: string) {
-    const workflow = this.resource<Workflow>(projectId, 'workflow', workflowId);
-    return this.deps.form(this.catalog(projectId), workflow.value.graph);
-  }
-
   agents(projectId: string): Resource<AgentDefinition>[] {
     const { path } = this.locate(projectId);
     return this.resources<AgentDefinition>(path, 'agent');
@@ -1186,6 +1190,7 @@ export class Projects {
   private workflowReferences(path: string) {
     const agents = new Map<string, LibraryReference[]>();
     const modules = new Map<string, LibraryReference[]>();
+    const atomic = new Map<string, LibraryReference[]>();
     const add = (target: Map<string, LibraryReference[]>, id: string, reference: LibraryReference) => {
       const list = target.get(id) ?? [];
       list.push(reference);
@@ -1196,8 +1201,11 @@ export class Projects {
       const visit = (graph: Graph | undefined) => {
         if (!Array.isArray(graph?.nodes)) return;
         for (const node of graph.nodes) {
-          if (node?.type === 'subgraph' && node.config?.graph) visit(node.config.graph as Graph);
+          if ((node?.type === 'subgraph' || node?.config?.kind === 'composite') && node.config?.graph) visit(node.config.graph as Graph);
           if (node?.type === 'agent') {
+            if(node.config?.mode==='supervisor')
+              for(const id of Array.isArray(node.config.participants)?node.config.participants:['executor'])
+                if(typeof id==='string')add(agents,id,{workflowId:workflow.id,workflowName,nodeId:node.id});
             const template = node.config?.template;
             if (typeof template !== 'string' || !template) continue;
             add(agents, template, {
@@ -1207,6 +1215,12 @@ export class Projects {
               ...(typeof node.label === 'string' && node.label ? { label: node.label } : {}),
             });
           } else if (node?.type === 'module') {
+            if (node.config.kind==='atomic') {
+              add(atomic,String(node.config.name),{workflowId:workflow.id,workflowName,nodeId:node.id});
+              for(const template of [node.config.host,...(Array.isArray(node.config.participants)?node.config.participants:[])])
+                if(typeof template==='string') add(agents,template,{workflowId:workflow.id,workflowName,nodeId:node.id});
+              continue;
+            }
             const name = node.config?.name;
             if (typeof name !== 'string' || !name.trim()) continue;
             add(modules, name.trim(), {
@@ -1220,7 +1234,7 @@ export class Projects {
       };
       visit(workflow.value?.graph);
     }
-    return { agents, modules };
+    return { agents, modules, atomic };
   }
 
   libraryAgents(projectId: string): { agents: LibraryAgent[] } {
@@ -1414,7 +1428,7 @@ export class Projects {
 
   libraryModules(projectId: string): { modules: LibraryModule[] } {
     const { path } = this.locate(projectId);
-    const references = this.workflowReferences(path).modules;
+    const {modules:references,atomic} = this.workflowReferences(path);
     const projectFiles = listResourceFiles<ProjectModule>(path, 'module');
     const projectById = new Map(projectFiles.map((file) => [file.id, file]));
     const modules: LibraryModule[] = [];
@@ -1424,13 +1438,30 @@ export class Projects {
         id: file.id,
         name: typeof file.value?.name === 'string' && file.value.name ? file.value.name : file.id,
         scope: 'project',
+        category:'自定义模块',kind:'composite',expandable:!!ports,
         version: file.version,
         ...(ports ? { inputs: ports.inputs, outputs: ports.outputs } : {}),
         editable: true,
         references: references.get(file.id) ?? [],
       });
     };
-    for (const [id, handler] of Object.entries(this.deps.builtinModules())) {
+    const builtins = this.deps.builtinModules();
+    const discussion = !!builtins['group-chat'];
+    if (discussion) {
+      const def = this.templates.get('requirement-analysis')?.workflows[0]?.value.graph.nodes.find(n=>n.config.kind==='composite');
+      if(def) {
+        const definition={name:'需求分析',graph:structuredClone(def.config.graph as Graph)};
+        modules.push({id:'requirement-analysis',name:definition.name,scope:'builtin',version:1,category:'群聊讨论',kind:'composite',expandable:true,definition,editable:false,references:[],...this.deps.modulePorts(definition)});
+      }
+      for(const [id,name] of [['group-chat','群聊讨论'],['review-panel','审查团审查']]) modules.push({id,name,scope:'builtin',version:1,category:'群聊讨论',kind:'atomic',expandable:false,editable:false,references:[...(atomic.get(id)??[]),...(projectById.has(id)?[]:references.get(id)??[])],...discussionPorts({name:id})});
+      const execution=this.templates.get('software-development')?.workflows[0]?.value.graph.nodes.find(n=>n.config.sourceId==='task-execution');
+      if(execution){
+        const definition={name:'任务编排与执行',graph:structuredClone(execution.config.graph as Graph)};
+        modules.push({id:'task-execution',name:definition.name,scope:'builtin',version:1,category:'编排执行',kind:'composite',expandable:true,definition,editable:false,references:[],...this.deps.modulePorts(definition)});
+      }
+    }
+    for (const [id, handler] of Object.entries(builtins)) {
+      if (discussion && modules.some((m) => m.scope === 'builtin' && m.id === id)) continue;
       const project = projectById.get(id);
       let ports: { inputs: Ports; outputs: Ports } | undefined;
       try {
@@ -1638,6 +1669,7 @@ export class Projects {
     if (raw.maxOutput != null && (!Number.isSafeInteger(raw.maxOutput) || (raw.maxOutput as number) < 1))
       throw Error('INVALID_AGENT');
     try {
+      if (['inputs','outputs','graphEdit'].some(key=>Object.hasOwn(raw,key))) throw Error('INVALID_AGENT_TEMPLATE');
       validateAgentDefinition(raw as unknown as AgentDefinition);
     } catch {
       throw Error('INVALID_AGENT_TEMPLATE');
@@ -1690,6 +1722,7 @@ export class Projects {
         ...base['agent-templates'].filter((row) => !projectAgentIds.has(row.id)),
       ],
       workflows: [...workflows, ...base.workflows.filter((row) => !projectWorkflowIds.has(row.id))],
+      ...(manifest.defaultModelId ? {defaultModelId:manifest.defaultModelId}:{}),
       projectWorkflows: workflows,
       projectModules,
     };
@@ -1718,8 +1751,14 @@ export class Projects {
     const visit = (graph: Graph | undefined) => {
       if (!Array.isArray(graph?.nodes)) return;
       for (const node of graph.nodes) {
-        if (node?.type === 'subgraph' && node.config?.graph) visit(node.config.graph as Graph);
+        if ((node?.type === 'subgraph' || node?.config?.kind === 'composite') && node.config?.graph) visit(node.config.graph as Graph);
         if (node?.type === 'module') {
+          if(node.config.kind==='atomic'){
+            const host=node.config.host??(node.config.preset==='requirement'?'analyst':node.config.name==='review-panel'?'requirements-reviewer':'facilitator');
+            for(const id of [host,...(Array.isArray(node.config.participants)?node.config.participants:[])])
+              if(typeof id==='string') referenced.push({id});
+            continue;
+          }
           const name = node.config?.name;
           if (typeof name === 'string' && name.trim()) {
             const moduleName = name.trim();
@@ -1741,6 +1780,9 @@ export class Projects {
           continue;
         }
         if (node?.type !== 'agent') continue;
+        if(node.config?.mode==='supervisor')
+          for(const id of Array.isArray(node.config.participants)?node.config.participants:['executor'])
+            if(typeof id==='string')referenced.push({id});
         const template = node.config?.template;
         if (typeof template === 'string' && template) {
           referenced.push({ id: template });
@@ -1787,7 +1829,7 @@ export class Projects {
         add('model', modelId, `MODEL_NOT_FOUND ${roleId}`);
         return;
       }
-      if (model.value.tools === false && (value.tools?.length || value.outputs?.length))
+      if (model.value.tools === false && value.tools?.length)
         add('model', modelId, `MODEL_TOOLS_UNSUPPORTED ${roleId}`);
       const provider = providers.get(model.value.providerId);
       if (!provider) {

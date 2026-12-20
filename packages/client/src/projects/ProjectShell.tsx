@@ -9,6 +9,8 @@ import {
 } from 'react';
 import type { Catalog, Interaction, ProjectInfo, ProjectRun, Resource, Workflow } from '@weave/contracts';
 import { api, type NodeCatalog } from '../api/index';
+import {teamNodes} from '../workflow/teamNodes';
+import {libraryApi} from '../api/library';
 import { projects } from '../api/projects';
 import AgentLibrary from '../library/AgentLibrary';
 import ToolLibrary from '../library/ToolLibrary';
@@ -17,6 +19,7 @@ import ModelLibrary from '../library/ModelLibrary';
 import ModuleLibrary from '../library/ModuleLibrary';
 import ModuleEditor, { type ModuleEditorHandle, type ModuleSelection } from '../library/ModuleEditor';
 import SideCard, { cardTabs, type CardTab } from './SideCard';
+import Overview from '../workflow/Overview';
 import RunCanvasView from './RunCanvasView';
 import PendingInteraction from '../approval/PendingInteraction';
 import { ShellApproval } from '../approval/ShellApproval';
@@ -30,7 +33,9 @@ import {
 import { startTabDrag } from './tabDrag';
 import ProjectSettings from '../library/ProjectSettings';
 import RunHistory from '../library/RunHistory';
-import RunDialog from '../run/RunDialog';
+import {manualSkills,SkillChoices,type Choice} from '../run/SkillChoices';
+import type {SkillSelection} from '@weave/contracts';
+import { useProjectGit } from './ProjectGit';
 import RunTraceDialog from '../run/RunTrace';
 import { useRunSnapshot } from '../run/useRunSnapshot';
 import { findSlot, resolveRunFocus, runFrames, shortRunId } from '../run/runLogic';
@@ -221,7 +226,6 @@ export default function ProjectShell({
   const [nameDialog, setNameDialog] = useState<'create' | 'rename'>();
   const [deleteTarget, setDeleteTarget] = useState<Resource<Workflow>>();
   const [newWorkflowDefault, setNewWorkflowDefault] = useState('新工作流');
-  const [runOpen, setRunOpen] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const [narrow, setNarrow] = useState(isNarrow);
   const [drawerOpen, setDrawer] = useState(false);
@@ -248,8 +252,10 @@ export default function ProjectShell({
 
   // Unified workbench state.
   const [bindings, setBindings] = useState<Record<string, string>>({});
+  const [skillPrompt,setSkillPrompt]=useState<{workflowId:string;choices:Choice[];error?:string}>();
   const [starting, setStarting] = useState<string>();
   const [cancelling, setCancelling] = useState<string>();
+  const [overviewOpen, setOverviewOpen] = useState<{ origin: string; run?: RunSnapshot; draft?: Workflow }>();
   const [snapshot, setSnapshot] = useState<SnapshotContext>();
   const [snapshotView, setSnapshotView] = useState<RunViewState>({});
   const [runViews, setRunViews] = useState<Record<string, RunViewState>>({});
@@ -274,6 +280,7 @@ export default function ProjectShell({
   const notify = useSuccessToast();
   const [notice, setNotice] = useState('');
   const [gitRefreshKey, setGitRefreshKey] = useState(0);
+  const git = useProjectGit(projectId, project?.workspaceVersion);
   const [retrySnapshot, setRetrySnapshot] = useState(0);
 
   const tabsInitialized = useRef(false);
@@ -281,7 +288,6 @@ export default function ProjectShell({
   const guardTrigger = useRef<HTMLElement | null>(null);
   const closeTrigger = useRef<HTMLElement | null>(null);
   const newWorkflowTrigger = useRef<HTMLElement | null>(null);
-  const runTrigger = useRef<HTMLButtonElement | null>(null);
   const menuButton = useRef<HTMLButtonElement | null>(null);
   const deleteTrigger = useRef<HTMLElement | null>(null);
   const navButton = useRef<HTMLButtonElement | null>(null);
@@ -386,7 +392,13 @@ export default function ProjectShell({
 
   const fetchResources = useCallback(async (signal?: AbortSignal) => {
     try {
-      const [catalog, types] = await Promise.all([api.catalog(), api.nodes()]);
+      const [catalog, types, library] = await Promise.all([api.catalog(), api.nodes(),libraryApi.modules(projectId,signal)]);
+      for(const entry of library) {
+        if(entry.scope!=='builtin'||entry.kind!=='composite')continue;
+        const defaults=entry.definition?.graph?{kind:'composite',sourceId:entry.id,graph:entry.definition.graph}:
+          {kind:'atomic',name:entry.id,host:entry.id==='review-panel'?'requirements-reviewer':'facilitator',minSpeakers:entry.id==='review-panel'?2:1};
+        types.nodes.push({type:'module',name:entry.id,title:entry.name,version:1,inputs:entry.inputs??{},outputs:entry.outputs??{},defaults});
+      }
       if (!signal?.aborted) {
         setResources({ catalog, types });
         setResourcesError('');
@@ -394,7 +406,7 @@ export default function ProjectShell({
     } catch (error) {
       if (!signal?.aborted) setResourcesError(simpleError(error, '无法读取节点目录与本机资源，请重试。'));
     }
-  }, []);
+  }, [projectId]);
 
   const reloadResources = useCallback(async () => {
     setResourcesError('');
@@ -535,12 +547,14 @@ export default function ProjectShell({
         ? {
             ...resources.types,
             agents: catalog?.['agent-templates'] ?? [],
+            workspace: catalog?.workspaces.find(row => row.id === projectId)?.value,
             projectWorkflows: project?.workflows,
             projectModules,
-            nodes: withProjectModuleTypes(resources.types.nodes, projectModules),
+            nodes: [...withProjectModuleTypes(resources.types.nodes, projectModules),...teamNodes,
+              {type:'agent' as const,name:'judge',title:'判断 Agent',version:1,inputs:{value:'String'},outputs:{yes:'String?',no:'String?'}}],
           }
         : undefined,
-    [resources, catalog, project?.workflows, projectModules],
+    [resources, catalog, project?.workflows, projectModules, projectId],
   );
   const activeId =
     workflowId && openTabs.includes(workflowId)
@@ -614,6 +628,27 @@ export default function ProjectShell({
     return lastRunStatuses(lastView, activeState.graph);
   }, [mode, lastView, activeState]);
 
+  const boundOverview =
+    mode === 'snapshot' ? snapshotLiveView : mode === 'run' ? activeStreamView : undefined;
+  const overviewRun = overviewOpen?.run
+    ? ([snapshotLiveView, activeStreamView].find((view) => view?.id === overviewOpen.run?.id) ??
+      overviewOpen.run)
+    : undefined;
+  const overviewWorkflow = overviewRun?.workflow ?? overviewOpen?.draft;
+  function openOverview() {
+    setOverviewOpen({
+      origin:
+        mode === 'snapshot'
+          ? snapshot?.origin === 'last-frame'
+            ? '上次执行'
+            : '历史快照'
+          : boundOverview
+            ? '运行'
+            : '当前草稿',
+      run: boundOverview,
+      draft: mode === 'edit' ? activeState?.draft : undefined,
+    });
+  }
   const cardSelected =
     mode === 'edit' || mode === 'starting'
       ? activeState?.selected
@@ -1048,6 +1083,12 @@ export default function ProjectShell({
 
   function editorProjectFor(workflow: Resource<Workflow>): EditorProject {
     return {
+      saveModule: async (value) => {
+        leaseGuard();
+        if (projectModules.some(row => row.value.name === value.name)) throw Error('模块名称已存在');
+        const saved = await projects.createModule(projectId, { value });
+        setProject(current => current ? { ...current, modules: [...(current.modules ?? []), saved] } : current);
+      },
       validate: async (graph) => {
         await projects.validate(projectId, graph);
       },
@@ -1385,18 +1426,45 @@ export default function ProjectShell({
     setNameDialog('rename');
   }
 
-  async function openRunDialog(trigger?: HTMLElement | null) {
+  async function startWorkflow() {
     if (!activeWorkflow || !activeState || activeState.busy || locked) return;
     if (activeState.dirty) {
       const saved = await actionsRef.current.get(activeWorkflow.id)?.save('save');
       if (!saved || activeEditor.current !== activeWorkflow.id) return;
     }
-    if (trigger) runTrigger.current = trigger as HTMLButtonElement;
-    setRunOpen(true);
+    if (!(await git.refresh()) || activeEditor.current !== activeWorkflow.id) {
+      updateBottomTab('pending');
+      updateBottomCollapsed(false);
+      return;
+    }
+    const workflowId = activeWorkflow.id;
+    const choices = nodeTypes ? manualSkills(activeState.draft.graph,nodeTypes) : [];
+    if(choices.length) return setSkillPrompt({workflowId,choices});
+    return startTextRun(workflowId);
+  }
+
+  async function startTextRun(workflowId:string,skillSelections?:SkillSelection[]) {
+      setStarting(workflowId);
+      try {
+        const started = await projects.startRun(projectId, { workflowId, skillSelections });
+        handleStarted(workflowId, started.runId);
+      } catch (error) {
+        const runs = await projects.runs(projectId).catch(() => []);
+        const active = runs.find((run) => run.workflowId === workflowId && run.live !== false &&
+          ['running', 'waiting', 'pausing', 'paused', 'cancelling'].includes(run.status));
+        if (active) handleStarted(workflowId, active.id);
+        else {
+          setStarting(undefined);
+          const message=simpleError(error, '启动失败，请核对运行历史。');
+          setSkillPrompt(old=>old?{...old,error:message}:undefined);
+          setNotice(message);
+          actionsRef.current.get(workflowId)?.locate((error as Error).message);
+        }
+      }
   }
 
   function handleStarted(workflowIdKey: string, startedRunId: string) {
-    setRunOpen(false);
+    setSkillPrompt(undefined);
     setStarting(undefined);
     setBindings((previous) => ({ ...previous, [workflowIdKey]: startedRunId }));
     setOpenTabs((previous) =>
@@ -2119,6 +2187,23 @@ export default function ProjectShell({
                 {!openTabs.length && <span className="studio-tabs-empty">没有打开的工作流标签</span>}
               </div>
             </div>
+            {(boundOverview?.workflow || (mode === 'edit' && activeState?.draft)) && (
+              <button type="button" className="proj-btn" onClick={openOverview}>
+                工作流全览
+              </button>
+            )}
+            {overviewWorkflow && overviewOpen && (
+              <Overview
+                origin={overviewOpen.origin}
+                source={{
+                  id: overviewRun?.workflowId ?? activeId ?? '',
+                  workflow: overviewWorkflow,
+                  run: overviewRun,
+                  resolve: (id) => editorStates[id]?.draft ?? workflowsById.get(id)?.value,
+                }}
+                close={() => setOverviewOpen(undefined)}
+              />
+            )}
             {mode === 'snapshot' && snapshot ? (
               <div className="studio-actions studio-snapshot-actions">
                 <span className="proj-badge studio-snapshot-badge" role="status">
@@ -2183,19 +2268,24 @@ export default function ProjectShell({
                 >
                   <Icon name="check-lg" size={13} /> {activeState?.dirty ? '保存*' : '保存'}
                 </button>
+                {git.reason && (
+                  <button type="button" className="proj-btn" title={git.reason}
+                    onClick={() => { updateBottomTab('pending'); updateBottomCollapsed(false); }}>
+                    Git 待处理
+                  </button>
+                )}
                 <button
-                  ref={runTrigger}
                   type="button"
                   className="proj-btn studio-run-btn"
-                  disabled={mode !== 'edit' || !activeWorkflow || !activeState || activeState.busy}
-                  title={
+                  disabled={!!git.reason || git.busy || mode !== 'edit' || !activeWorkflow || !activeState || activeState.busy}
+                  title={git.reason || (
                     mode === 'starting'
                       ? '正在启动，请等待确认'
                       : activeState?.dirty
-                        ? '保存当前工作流并打开运行表单'
-                        : '打开运行表单'
-                  }
-                  onClick={(event) => openRunDialog(event.currentTarget)}
+                        ? '保存当前工作流并运行'
+                        : '运行已保存的工作流'
+                  )}
+                  onClick={() => startWorkflow()}
                 >
                   <Icon name="play-fill" size={13} />{' '}
                   {mode === 'starting' ? '正在启动…' : activeState?.dirty ? '保存并运行' : '运行'}
@@ -2511,6 +2601,7 @@ export default function ProjectShell({
                   </div>
                 </div>
                 <BottomPanel
+                  git={git}
                   collapsed={bottomCollapsed}
                   project={project}
                   projectId={projectId}
@@ -2742,24 +2833,7 @@ export default function ProjectShell({
           }}
         />
       )}
-      {runOpen && activeWorkflow && (
-        <RunDialog
-          projectId={projectId}
-          workflow={activeWorkflow}
-          trigger={runTrigger}
-          onClose={() => {
-            setRunOpen(false);
-            setStarting(undefined);
-          }}
-          onStarting={(value) => setStarting(value ? activeWorkflow.id : undefined)}
-          onLocate={(message) => {
-            setRunOpen(false);
-            setStarting(undefined);
-            actionsRef.current.get(activeWorkflow.id)?.locate(message);
-          }}
-          onStarted={(startedRunId) => handleStarted(activeWorkflow.id, startedRunId)}
-        />
-      )}
+      {skillPrompt && <SkillChoices choices={skillPrompt.choices} error={skillPrompt.error} busy={!!starting} repair={'#'+projectPageHash(projectId,'tools')} onClose={()=>setSkillPrompt(undefined)} start={picked=>startTextRun(skillPrompt.workflowId,picked)}/>}
     </div>
   );
 }

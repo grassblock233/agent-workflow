@@ -7,6 +7,8 @@ kind: "package-reference"
 
 ## 概述
 
+历史压缩后仍超限时，`CONTEXT_CAPACITY` 包含原请求的估算用量和可用输入预算。当前任务保留原文。
+
 `@weave/context` 为每个 Agent 实例保存持续演进的工作上下文。它估算下一次输入，必要时用同一模型总结较早的完整步骤。完整请求与工具记录由[调用方](../agent-node/README.md)另存，摘要只改变后续模型输入。
 
 ## 目录

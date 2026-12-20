@@ -17,7 +17,24 @@ export type DeliveryFile = {
   executable: boolean;
 };
 
+export type ReviewedDelivery = {
+  deliveryId: string;
+  runId: string;
+  frameId: string;
+  ownerNodeId: string;
+  generation: number;
+  round: number;
+  branch: string;
+  sha: string;
+  review: {
+    candidate: string;
+    passed: boolean;
+    text: string;
+    evidence: { ref: string; tool: string; success: boolean; code?: number }[];
+  };
+};
 export type DeliveryRepository = {
+  deliveryId?: string;
   version: number;
   root: string;
   base: string;

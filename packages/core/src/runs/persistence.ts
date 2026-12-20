@@ -1,7 +1,7 @@
+import { endBoard } from '@weave/workflow-modules';
 import type { Event, Write } from '@weave/dao';
 import { invalidate } from '@weave/tool';
 import { terminal, type Slot } from '@weave/workflow';
-import type { Document } from '@weave/workflow-modules/shared';
 import { allSlots, summary, type Job } from '@weave/runtime/host';
 import type { Summary } from '../public';
 
@@ -12,8 +12,6 @@ export type PersistenceDeps = {
   transaction<T>(fn: () => T): T;
   save(write: Write<Job>): { version: number; event: Event };
   afterCommit(fn: () => void): void;
-  registerDocument(job: Job, document: Document): void;
-  onCompleted(job: Job): void;
   publish(event: Event): void;
   log(event: string, fields: Record<string, string | number>): void;
   writeMirror(job: Job, summary: Summary): void;
@@ -30,8 +28,10 @@ export function persistCheckpoint(
   const { run } = job;
   if (slot?.reason === 'feedback_limit' && slot.status === 'waiting' && !job.interactions[slot.id])
     deps.promptFeedback(run.id, slot);
-  if (terminal(run.status))
+  if (terminal(run.status)) {
+    for (const board of job.boards ?? []) endBoard(board, run.status, run.reason);
     for (const item of Object.values(job.interactions)) invalidate(item, run.status === 'cancelled');
+  }
   const before = job.version;
   const updatedAt = new Date().toISOString();
   const next = { ...job, version: before + 1, seq: job.seq + 1, updatedAt };
@@ -48,9 +48,6 @@ export function persistCheckpoint(
   ];
   const savedSummary = deps.clean(summary(next));
   const result = deps.transaction(() => {
-    if (event === 'document.published' && slot?.state.document)
-      deps.registerDocument(job, slot.state.document as Document);
-    if (event === 'run.completed') deps.onCompleted(job);
     return deps.save({
       id: run.id,
       expectedVersion: before,

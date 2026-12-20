@@ -1,11 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { candidate, design, environment, review } from '../fixtures/business';
-import { scripted } from '../fixtures/model';
+import { startAnalysis, secondSelection, closeTopic, environment } from '../fixtures/business';
+import { scripted,answer,call } from '../fixtures/model';
 import type { PublicSpeaker, Values } from '@weave/core/public';
 
 test('群聊预览只标记点名发言的正文，保留调用身份并按行脱敏', async (t) => {
-  const { client } = scripted(...candidate(), ...review(), ...design());
+  const { client } = scripted(startAnalysis(),answer('首次发言'),answer('',secondSelection()),answer('再次发言'),answer('',closeTopic(),call('finish_discussion',{summary:'完成'})),answer('需求'),answer('设计'));
   const { s, input } = environment(t, [], {
     client: (model) => ({
       ...client,
@@ -36,12 +36,15 @@ test('群聊预览只标记点名发言的正文，保留调用身份并按行�
       text: (live.get(invocationId)?.text ?? '') + payload.text,
     });
   };
-  const run = s.start(input);
+  const workflow=structuredClone(s.library.current('workflows',input.workflowId).value);
+  workflow.graph.nodes[0].config.value='删除笔记';
+  const workflowId=s.library.publish('workflows',{name:'公开发言',graph:workflow.graph}).id;
+  const run = await s.start({...input,workflowId});
   await s.idle();
   const view = s.snapshot(run.id);
   assert.equal(view.status, 'completed', view.reason);
   const speeches = view.discussion.filter((entry) => entry.type === 'discussion.speech');
-  assert.equal(live.size, 4);
+  assert.equal(live.size, 2);
   assert.equal(speeches.length, live.size);
   for (const entry of speeches) {
     const { invocationId, discussion, topic, role } = entry.detail as Values;

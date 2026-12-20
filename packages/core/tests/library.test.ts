@@ -69,24 +69,24 @@ function setup(t: TestContext) {
 function agentGraph(template: string, label?: string): Graph {
   return {
     nodes: [
-      { id: 'in', type: 'start', config: { outputs: { task: 'String' } } },
+      { id: 'in', type: 'start', config: { outputs: [{id:'task',label:'任务',default:'验证'}] } },
       {
         id: 'agent',
         type: 'agent',
         ...(label ? { label } : {}),
-        config: { template },
+        config: { template, mode:'normal', followRole:true,inputs:[{id:'task',label:'任务'}] },
       },
-      { id: 'out', type: 'end', config: { inputs: { text: 'String' } } },
+      { id: 'out', type: 'end', config: { inputs: [{id:'text',label:'正文'}] } },
     ],
     edges: [
-      { kind: 'data', from: ['in', 'task'], to: ['agent', 'task'] },
-      { kind: 'data', from: ['agent', 'text'], to: ['out', 'text'] },
+      { id:'in-task',kind: 'data', from: ['in', 'task'], to: ['agent', 'task'] },
+      { id:'out-text',kind: 'data', from: ['agent', 'text'], to: ['out', 'text'] },
     ],
   };
 }
 function resourceFile(kind: 'workflow' | 'module', id: string, name: string, value: unknown, version = 1) {
   return {
-    format: 'weave.resource/2',
+    format: 'weave.resource/3',
     kind,
     id,
     name,
@@ -119,7 +119,7 @@ test('工程库合并：工程覆盖全局、作用域/版本、引用位置含�
     'executor',
     'facilitator',
     'integrator',
-    'planner',
+    'super-agent',
     'reviewer',
     'requirements-reviewer',
   ])
@@ -146,7 +146,7 @@ test('工程库合并：工程覆盖全局、作用域/版本、引用位置含�
     value: { name: '直接引用', graph: agentGraph('local', '本地节点') },
   });
   const nestedGraph: Graph = {
-    nodes: [{ id: 'sub', type: 'subgraph', config: { graph: agentGraph('local', '子图节点') } }],
+    nodes: [{ id: 'sub', type: 'module', config: { kind:'composite',graph: agentGraph('local', '子图节点') } }],
     edges: [],
   };
   service.projects.createWorkflow(info.id, {
@@ -239,7 +239,7 @@ test('从内置/全局复制角色：当前正文、旧版本拒绝、id/名称�
   assert.equal('builtIn' in imported.value, false);
   assert.equal(imported.value.name, '需求主持人');
   const stored = JSON.parse(readFileSync(join(info.path, '.weave/agents/analyst.json'), 'utf8'));
-  assert.equal(stored.format, 'weave.resource/2');
+  assert.equal(stored.format, 'weave.resource/3');
   assert.equal(stored.kind, 'agent');
   assert.equal(stored.id, 'analyst');
   assert.equal(stored.name, '需求主持人');
@@ -488,7 +488,7 @@ test('角色引用查询与删除替换：拒绝被引用、替换为工程角�
     value: { name: '直接工作流', graph: agentGraph('target', '直接节点') },
   });
   const nested: Graph = {
-    nodes: [{ id: 'sub', type: 'subgraph', config: { graph: agentGraph('target') } }],
+    nodes: [{ id: 'sub', type: 'module', config: { kind:'composite',graph: agentGraph('target') } }],
     edges: [],
   };
   service.projects.createWorkflow(info.id, {
@@ -541,16 +541,14 @@ test('角色引用查询与删除替换：拒绝被引用、替换为工程角�
   assert.match(failure(() => service.projects.agent(info.id, 'target')).message, /RESOURCE_NOT_FOUND/);
   const direct = service.projects.workflow(info.id, 'wf-direct');
   assert.equal(direct.version, 2);
-  assert.deepEqual(direct.value.graph.nodes.find((node) => node.id === 'agent')!.config, {
-    template: 'replacement',
-  });
+  assert.equal(direct.value.graph.nodes.find(node=>node.id==='agent')!.config.template,'replacement');
   assert.equal(direct.value.graph.nodes.find((node) => node.id === 'agent')!.label, '直接节点');
   const subgraph = service.projects.workflow(info.id, 'wf-sub');
   assert.equal(subgraph.version, 2);
   const inner = (
     subgraph.value.graph.nodes.find((node) => node.id === 'sub')!.config.graph as Graph
   ).nodes.find((node) => node.id === 'agent')!;
-  assert.deepEqual(inner.config, { template: 'replacement' });
+  assert.equal(inner.config.template,'replacement');
   assert.deepEqual(
     service.projects
       .agentReferences(info.id, 'replacement')
@@ -638,13 +636,9 @@ test('模块库：内置模块、工程模块覆盖与引用位置', async (t) =
   assert.deepEqual(
     modules.map((row) => row.id),
     [
-      'multi-agent-debate',
-      'agent-execution',
-      'group-chat',
       'requirement-analysis',
-      'design-spec',
-      'task-planning',
-      'git-baseline',
+      'group-chat',
+      'review-panel',
       'task-execution',
     ],
   );
@@ -654,25 +648,15 @@ test('模块库：内置模块、工程模块覆盖与引用位置', async (t) =
     assert.ok(row.name);
   }
   const byId = (id: string) => modules.find((row) => row.id === id)!;
-  assert.equal(byId('multi-agent-debate').name, '主持式讨论');
-  assert.equal(byId('requirement-analysis').name, '需求讨论与独立审查');
-  assert.equal(byId('requirement-analysis').references.length, 1);
-  assert.deepEqual(byId('requirement-analysis').references[0], {
-    workflowId: 'requirement-analysis',
-    workflowName: '需求分析',
-    nodeId: 'analysis',
-  });
-  assert.deepEqual(byId('design-spec').references[0], {
-    workflowId: 'requirement-analysis',
-    workflowName: '需求分析',
-    nodeId: 'design',
-  });
-  assert.deepEqual(byId('task-execution').references[0], {
-    workflowId: 'task-execution',
-    workflowName: '任务编排与执行',
-    nodeId: 'execute',
-  });
-  assert.deepEqual(byId('multi-agent-debate').references, []);
+  assert.equal(byId('review-panel').expandable,false);
+  assert.equal(byId('requirement-analysis').name, '需求分析');
+  assert.equal(byId('requirement-analysis').expandable,true);
+  assert.deepEqual(byId('requirement-analysis').outputs,{requirement:'String',design:'String'});
+  assert.deepEqual(byId('requirement-analysis').definition?.graph?.nodes.map(n=>n.id),['in','chat','designer','out']);
+  assert.deepEqual(byId('requirement-analysis').references,[]);
+  assert.deepEqual(byId('task-execution').references, []);
+  assert.equal(byId('task-execution').definition?.graph?.nodes.find(n=>n.id==='lead')?.config.mode,'supervisor');
+  assert.deepEqual(byId('review-panel').references, []);
 
   const modulesDir = join(projectPath, '.weave/modules');
   mkdirSync(modulesDir, { recursive: true });
@@ -726,9 +710,8 @@ test('模块库：内置模块、工程模块覆盖与引用位置', async (t) =
   const builtinModule = overridden.find((row) => row.scope === 'builtin')!;
   assert.equal(projectModule.name, '工程需求模块');
   assert.equal(projectModule.version, 2);
-  assert.equal(projectModule.references.length, 1);
-  assert.equal(projectModule.references[0].workflowId, 'requirement-analysis');
-  assert.equal(builtinModule.name, '需求讨论与独立审查');
+  assert.equal(projectModule.references.length, 0,'组合实例不反查同名工程模块');
+  assert.equal(builtinModule.name, '需求分析');
   assert.deepEqual(builtinModule.references, [], '模块引用按实际生效来源归工程');
   const custom = modules.find((row) => row.id === 'custom')!;
   assert.equal(custom.scope, 'project');
@@ -743,7 +726,7 @@ test('模块库：内置模块、工程模块覆盖与引用位置', async (t) =
   ]);
   assert.equal(
     modules.some((row) => row.id === 'design-spec' && row.scope === 'builtin'),
-    true,
+    false,
   );
 });
 
@@ -805,13 +788,7 @@ test('缺失依赖修复：补模型/凭据/模块后 missing 清空', async (t)
     .filter((row) => row.kind === 'module')
     .map((row) => row.id)
     .sort();
-  assert.deepEqual(moduleIds, [
-    'design-spec',
-    'git-baseline',
-    'requirement-analysis',
-    'task-execution',
-    'task-planning',
-  ]);
+  assert.deepEqual(moduleIds, [], '内联组合不依赖同名模板');
   await noTemplates.close();
   const restored = createService({ db: 'modules.db', stateDir: 'modules-local', key: 'fix-key' });
   t.after(() => restored.close());

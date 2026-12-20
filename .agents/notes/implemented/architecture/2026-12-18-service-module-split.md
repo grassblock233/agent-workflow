@@ -12,9 +12,9 @@ Status: implemented
 
 - `providers.ts` 持有供应商错误分类与 `testProvider(id, input, deps)`。依赖只有当前供应商、模型记录、凭据与可选的离线客户端；错误码、状态码、`requestSent` 与 `durationMs` 语义保持不变。
 - `queries.ts` 持有提示词预览、运行快照、运行轨迹与工程运行视图/轨迹。`previewPrompt` 只读取工程目录与默认模型；`runSnapshot` 接收加载、工作区记录、导出记录与脱敏函数；`projectRunView` 与 `projectRunTrace` 接收查找、实时快照/轨迹与脱敏回调。
-- `runs/start.ts` 持有启动资源绑定与输入解析：`prepareStartJob` 绑定当前目录、图、角色与交接校验，`resolveStartInputs` 在会话建立并核对工作区后解析设计规格与需求规格，`prepareProjectStart` 准备附件、工程目录与清单交接。`runs/handoff.ts` 持有交接校验、工程清单交接触发与完成事务内的目标启动 `completeHandoff`；目标创建用保存点保护，失败只记录原错误。
+- `runs/start.ts` 持有启动资源绑定与输入解析：`prepareStartJob` 绑定当前目录、图、角色，`resolveStartInputs` 解析输入，`prepareProjectStart` 准备附件和工程目录。
 - `commands.ts` 持有暂停/继续/取消、Shell 策略、交互回答（含草稿与 Shell 审批）与外部操作补证。它通过宿主的 `change` 回调保持事务与回滚对象身份，通过 `persist`、`afterCommit`、`schedule`、`lookupInteraction`、`workspace`、`current`、`clearLocks` 等窄回调访问状态；补证在事务外只读探测，事务内重新核对操作版本与工作区版本。
-- `runs/persistence.ts` 的 `persistCheckpoint` 构造检查点快照、待调度位置与交互/操作链接，在单个数据库事务内登记文档导出并完成自动交接，再保存运行；提交后发布持久事件、写诊断与运行镜像。事务、保存与提交后动作由宿主回调提供，镜像失败保留归档所需材料并记录日志。一次回答可以在同一事务内连续保存 `node.ready` 和 `interaction.answered`。提交回调使用各次保存的 `next` 和摘要，避免后一次版本号覆盖前一次快照，确保第二次写入失败时磁盘上的版本仍自洽。
+- `runs/persistence.ts` 的 `persistCheckpoint` 构造检查点快照、待调度位置与交互/操作链接，在单个数据库事务内登记文档导出，再保存运行；提交后发布持久事件、写诊断与运行镜像。事务、保存与提交后动作由宿主回调提供，镜像失败保留归档所需材料并记录日志。一次回答可以在同一事务内连续保存 `node.ready` 和 `interaction.answered`。提交回调使用各次保存的 `next` 和摘要，避免后一次版本号覆盖前一次快照，确保第二次写入失败时磁盘上的版本仍自洽。
 - `runs/recovery.ts` 的 `recoverRuns` 恢复文件锁、文档与非终态运行：后台 Shell 的未知退出凭证转为失败，已答交互唤醒等待，等待中的运行按原等待恢复；系统暂停原因全部解除后由服务复核并继续，无法恢复的检查点保留失败原因。它通过回调使用 Service 的会话、持久化、调度、工程允许判断、已处理集合与运行引用保留入口；按工程取得恢复引用、过滤文档写入和待处理重试由 Service 组合，见[工程互斥协议](2026-12-19-project-lease-protocol.md)。
 - `Service` 保留 `previewPrompt`、`snapshot`、`trace`、`projectRunView`、`projectRunTrace`、`workspaceChanges`、`testProvider`、`closeProject` 与 `moveProject` 等公开入口；新运行启动在 `start` 内用 `prepareStartJob` 准备并调用 `session.engine.create` 创建会话，再持久化并登记 live 与调度，不再保留独立的 `launchRun`。
 - `start`、`startProject`、`control`、`setShellPolicy`、`answer` 与 `prepareReconciliation` 仍由 Service 暴露，内部委托到上述模块；事务、回执、调度队列、恢复位置、工程路由与资源库由 Service 及其现有模块持有。调度队列 `schedule`、`drain`、`idle` 与 `live`、`pending`、`active`、`broken`、`stopping` 状态保留在 Service，避免拆出第二个调度状态持有者；这里的提取只改变组织结构，不改变 REST、事件、检查点或启动行为。模板升级与局部重跑模块已退出，见[统一画布和运行时隔离](../architecture/2026-12-19-unified-workbench.md)。
@@ -28,10 +28,12 @@ Status: implemented
 
 ## Consequences
 
-`Service` 中提供方测试、查询、启动、交接、命令、持久化与恢复入口变为薄委托，具体算法在独立模块中按窄依赖接收数据。启动在规划前核对当前工作区与资源，经 `prepareStartJob`、`session.engine.create` 后走持久化与调度路径。启动固定在建立会话并核对工作区后才解析外部规格；自动交接仍在完成事务的保存点内创建目标，失败只登记原错误。提示词预览仍使用当前工程目录和模块元数据；运行快照仍读取当前工作区授权与导出记录并脱敏；命令仍经 `change` 在事务内登记回滚恢复对象身份；检查点保存后的事件、诊断与镜像写入只在提交后发生。
+`Service` 中提供方测试、查询、启动、命令、持久化与恢复入口变为薄委托，具体算法在独立模块中按窄依赖接收数据。启动在规划前核对当前工作区与资源，经 `prepareStartJob`、`session.engine.create` 后走持久化与调度路径。启动固定在建立会话并核对工作区后才解析外部规格。提示词预览仍使用当前工程目录和模块元数据；运行快照仍读取当前工作区授权与导出记录并脱敏；命令仍经 `change` 在事务内登记回滚恢复对象身份；检查点保存后的事件、诊断与镜像写入只在提交后发生。
 
 每个提取模块的依赖变化需要同步更新 `Service` 中的组合代码；查询与规划依赖的工作区、版本和回调方式已改为注入，后续修改对应字段时在这些位置同步。`Service` 仍是事务、调度、恢复状态的唯一持有者，启动、命令、持久化与恢复的副作用通过回调回到 Service；调度队列不拆出独立状态对象，若后续要把 `live`、`pending`、`active` 迁入调度器，需要连同 `session`、`schedule`、`drain`、`idle`、`close` 一并迁移并保持单一队列。
 
 ## Testing
 
-[库测试](../../../../packages/core/tests/library.test.ts)覆盖供应商连接测试分类与提示词预览行为；[服务集成](../../../../tests/integration/service.test.ts)与[工程集成](../../../../tests/integration/projects.test.ts)覆盖快照、轨迹、交互回答与工程运行的实时/文件区别；[工作台契约测试](../../../../tests/integration/workbench-contract.test.ts)覆盖单份资源、重复启动与归档恢复；[需求分析](../../../../tests/integration/requirements.test.ts)、[群聊](../../../../tests/integration/group-chat.test.ts)与[任务执行](../../../../tests/integration/execution.test.ts)覆盖启动、交接、审批与补证；[客户端运行逻辑](../../../../packages/client/tests/runLogic.test.ts)与[浏览器回归](../../../../tests/e2e/README.md)验证运行状态与快照界面。
+[库测试](../../../../packages/core/tests/library.test.ts)覆盖供应商连接测试分类与提示词预览行为；[服务集成](../../../../tests/integration/service.test.ts)与[工程集成](../../../../tests/integration/projects.test.ts)覆盖快照、轨迹、交互回答与工程运行的实时/文件区别；[工作台契约测试](../../../../tests/integration/workbench-contract.test.ts)覆盖单份资源、重复启动与归档恢复；需求分析（历史用例见 `a092159`）、[群聊](../../../../tests/integration/group-chat.test.ts)与[任务执行](../../../../tests/integration/execution.test.ts)覆盖启动、审批与补证；[客户端运行逻辑](../../../../packages/client/tests/runLogic.test.ts)与[浏览器回归](../../../../tests/e2e/README.md)验证运行状态与快照界面。
+
+根运行的启动条件和隐式交接规则以[根运行启动检查](../architecture/2026-12-19-root-run-admission.md)为准。

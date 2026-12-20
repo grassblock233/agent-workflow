@@ -1,3 +1,4 @@
+import { emptyRepository } from '../../../tests/fixtures/git';
 import test, { type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomBytes, randomUUID } from 'node:crypto';
@@ -498,17 +499,16 @@ test('Host 退出控制消息返回真实摘要，prepareStop 冻结写入并允
   const { session, credential } = makeSession({ paths: hostPaths });
   const waitGraph = {
     nodes: [
-      { id: 'in', type: 'start', config: { outputs: {} } },
+      { id: 'in', type: 'start', config: { outputs: [] } },
       {
         id: 'q',
-        type: 'tool',
-        config: { name: 'ask_user', arguments: { questions: [{ question: '继续？', type: 'text' }] } },
+        type:'question',config:{question:'继续？',type:'text'},
       },
-      { id: 'out', type: 'end', config: { inputs: { text: 'String' } } },
+      { id: 'out', type: 'end', config: { inputs: [{id:'text',label:'正文'}] } },
     ],
     edges: [
-      { kind: 'control', from: 'in', to: 'q' },
-      { kind: 'data', from: ['q', 'text'], to: ['out', 'text'] },
+      { id: 'e511', kind: 'control', from: 'in', to: 'q' },
+      { id: 'e512', kind: 'data', from: ['q', 'answer'], to: ['out', 'text'] },
     ],
   };
   try {
@@ -529,6 +529,7 @@ test('Host 退出控制消息返回真实摘要，prepareStop 冻结写入并允
 
     const projectDir = join(root, 'host-project');
     mkdirSync(projectDir, { recursive: true });
+    emptyRepository(projectDir);
     const created = await call('POST', 'projects', {
       name: '主机工程',
       path: projectDir,
@@ -543,7 +544,6 @@ test('Host 退出控制消息返回真实摘要，prepareStop 冻结写入并允
     assert.equal(workflow.status, 200);
     const started = await call('POST', `projects/${project.id}/runs`, {
       workflowId: 'wait-flow',
-      inputs: {},
     });
     assert.equal(started.status, 200);
     const { runId } = (await started.json()) as { runId: string };
@@ -646,6 +646,7 @@ test('Host 将新审批与根运行终态通知意图转发给主进程', async 
       });
     const projectDir = join(root, 'notice-project');
     mkdirSync(projectDir, { recursive: true });
+    emptyRepository(projectDir);
     const created = await call('POST', 'projects', {
       name: '通知工程',
       path: projectDir,
@@ -659,17 +660,17 @@ test('Host 将新审批与根运行终态通知意图转发给主进程', async 
         name: '通知流程',
         graph: {
           nodes: [
-            { id: 'in', type: 'start', config: { outputs: {} } },
+            { id: 'in', type: 'start', config: { outputs: [] } },
             {
               id: 's',
               type: 'tool',
-              config: { name: 'shell', arguments: { command: 'echo host-notice-secret' } },
+              config: { name: 'shell', params: { command: {source:'literal',value:'echo host-notice-secret'} } },
             },
-            { id: 'out', type: 'end', config: { inputs: { text: 'String' } } },
+            { id: 'out', type: 'end', config: { inputs: [{id:'text',label:'正文'}] } },
           ],
           edges: [
-            { kind: 'control', from: 'in', to: 's' },
-            { kind: 'data', from: ['s', 'text'], to: ['out', 'text'] },
+            { id: 'e674', kind: 'control', from: 'in', to: 's' },
+            { id: 'e675', kind: 'data', from: ['s', 'text'], to: ['out', 'text'] },
           ],
         },
       },
@@ -677,7 +678,6 @@ test('Host 将新审批与根运行终态通知意图转发给主进程', async 
     assert.equal(workflow.status, 200);
     const started = await call('POST', `projects/${project.id}/runs`, {
       workflowId: 'notice-flow',
-      inputs: {},
     });
     assert.equal(started.status, 200);
     const { runId } = (await started.json()) as { runId: string };

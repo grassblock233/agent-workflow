@@ -1,0 +1,197 @@
+{
+  "name": "需求分析",
+  "graph": {
+    "nodes": [
+      {
+        "id": "brief",
+        "type": "input",
+        "label": "用户需求",
+        "config": {
+          "value": ""
+        }
+      },
+      {
+        "id": "analysis",
+        "type": "module",
+        "label": "需求分析",
+        "config": {
+          "kind": "composite",
+          "sourceId": "requirement-analysis",
+          "graph": {
+            "nodes": [
+              {
+                "id": "in",
+                "type": "start",
+                "label": "入口",
+                "config": {
+                  "outputs": [
+                    {
+                      "id": "brief",
+                      "label": "用户需求"
+                    }
+                  ]
+                }
+              },
+              {
+                "id": "chat",
+                "type": "module",
+                "label": "群聊讨论",
+                "config": {
+                  "kind": "atomic",
+                  "name": "group-chat",
+                  "preset": "requirement",
+                  "host": "analyst",
+                  "speechRule": "host",
+                  "minSpeakers": 2,
+                  "rounds": 12,
+                  "arbitration": true
+                }
+              },
+              {
+                "id": "designer",
+                "type": "agent",
+                "label": "设计 Agent",
+                "config": {
+                  "mode": "normal",
+                  "template": "designer",
+                  "inputs": [
+                    {
+                      "id": "requirement",
+                      "label": "需求规格",
+                      "required": true
+                    }
+                  ]
+                }
+              },
+              {
+                "id": "out",
+                "type": "end",
+                "label": "出口",
+                "config": {
+                  "inputs": [
+                    {
+                      "id": "requirement",
+                      "label": "需求规格",
+                      "required": true
+                    },
+                    {
+                      "id": "design",
+                      "label": "设计规格",
+                      "required": true
+                    }
+                  ]
+                }
+              }
+            ],
+            "edges": [
+              {
+                "id": "r1",
+                "kind": "data",
+                "from": [
+                  "in",
+                  "brief"
+                ],
+                "to": [
+                  "chat",
+                  "brief"
+                ]
+              },
+              {
+                "id": "r2",
+                "kind": "data",
+                "from": [
+                  "chat",
+                  "text"
+                ],
+                "to": [
+                  "designer",
+                  "requirement"
+                ]
+              },
+              {
+                "id": "r3",
+                "kind": "data",
+                "from": [
+                  "chat",
+                  "text"
+                ],
+                "to": [
+                  "out",
+                  "requirement"
+                ]
+              },
+              {
+                "id": "r4",
+                "kind": "data",
+                "from": [
+                  "designer",
+                  "text"
+                ],
+                "to": [
+                  "out",
+                  "design"
+                ]
+              }
+            ]
+          }
+        }
+      },
+      {
+        "id": "out",
+        "type": "end",
+        "config": {
+          "inputs": [
+            {
+              "id": "requirement",
+              "label": "需求规格",
+              "required": true
+            },
+            {
+              "id": "design",
+              "label": "设计规格",
+              "required": true
+            }
+          ]
+        }
+      }
+    ],
+    "edges": [
+      {
+        "id": "w1",
+        "kind": "data",
+        "from": [
+          "brief",
+          "value"
+        ],
+        "to": [
+          "analysis",
+          "brief"
+        ]
+      },
+      {
+        "kind": "data",
+        "id": "output-requirement",
+        "from": [
+          "analysis",
+          "requirement"
+        ],
+        "to": [
+          "out",
+          "requirement"
+        ]
+      },
+      {
+        "kind": "data",
+        "id": "output-design",
+        "from": [
+          "analysis",
+          "design"
+        ],
+        "to": [
+          "out",
+          "design"
+        ]
+      }
+    ]
+  }
+}

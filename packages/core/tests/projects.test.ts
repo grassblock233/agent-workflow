@@ -1,3 +1,4 @@
+import { emptyRepository } from '../../../tests/fixtures/git';
 import test, { type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import {
@@ -34,32 +35,31 @@ const defaults = {
 };
 const agentGraph: Graph = {
   nodes: [
-    { id: 'in', type: 'start', config: { outputs: { task: 'String' } } },
+    { id: 'in', type: 'start', config: { outputs: [{ id: 'task', label: '任务', default: '去掉标题首尾空格' }] } },
     {
       id: 'agent',
       type: 'agent',
-      config: { definition: { name: 'editor', systemPrompt: '编辑任务', tools: ['read_file'] } },
+      config: { mode:'normal',inputs:[{id:'task',label:'任务'}], definition: { name: 'editor', systemPrompt: '编辑任务', tools: ['read_file'] } },
     },
-    { id: 'out', type: 'end', config: { inputs: { text: 'String' } } },
+    { id: 'out', type: 'end', config: { inputs: [{id:'text',label:'正文'}] } },
   ],
   edges: [
-    { kind: 'data', from: ['in', 'task'], to: ['agent', 'task'] },
-    { kind: 'data', from: ['agent', 'text'], to: ['out', 'text'] },
+    { id: 'e47', kind: 'data', from: ['in', 'task'], to: ['agent', 'task'] },
+    { id: 'e48', kind: 'data', from: ['agent', 'text'], to: ['out', 'text'] },
   ],
 };
 const waitGraph: Graph = {
   nodes: [
-    { id: 'in', type: 'start', config: { outputs: {} } },
+    { id: 'in', type: 'start', config: { outputs: [] } },
     {
       id: 'q',
-      type: 'tool',
-      config: { name: 'ask_user', arguments: { questions: [{ question: '继续？', type: 'text' }] } },
+      type:'question',config:{question:'继续？',type:'text'},
     },
-    { id: 'out', type: 'end', config: { inputs: { text: 'String' } } },
+    { id: 'out', type: 'end', config: { inputs: [{id:'text',label:'正文'}] } },
   ],
   edges: [
-    { kind: 'control', from: 'in', to: 'q' },
-    { kind: 'data', from: ['q', 'text'], to: ['out', 'text'] },
+    { id: 'e62', kind: 'control', from: 'in', to: 'q' },
+    { id: 'e63', kind: 'data', from: ['q', 'answer'], to: ['out', 'text'] },
   ],
 };
 function failure(fn: () => unknown): Error {
@@ -118,7 +118,7 @@ test('模板摘要与模板工程创建：结构、业务文件不变、复制�
   const reqSummary = summaries.find((row) => row.id === 'requirement-analysis')!;
   assert.equal(reqSummary.defaultWorkflow, 'requirement-analysis');
   assert.deepEqual(reqSummary.prerequisites, ['model', 'credential']);
-  assert.deepEqual(reqSummary.workflows, [{ id: 'requirement-analysis', name: '需求分析', nodes: 4 }]);
+  assert.deepEqual(reqSummary.workflows, [{ id: 'requirement-analysis', name: '需求分析', nodes: 3 }]);
   assert.deepEqual(
     reqSummary.agents.map((row) => row.id),
     ['analyst', 'designer', 'requirements-reviewer', 'facilitator'],
@@ -127,7 +127,7 @@ test('模板摘要与模板工程创建：结构、业务文件不变、复制�
   assert.deepEqual(swSummary.prerequisites, ['model', 'credential', 'git']);
   assert.deepEqual(
     swSummary.workflows.map((row) => row.id),
-    ['requirement-analysis', 'task-execution'],
+    ['software-development'],
   );
   assert.equal(swSummary.agents.length, 8);
 
@@ -137,11 +137,11 @@ test('模板摘要与模板工程创建：结构、业务文件不变、复制�
     'projects/software-development.json',
     'agents/analyst.json',
     'agents/executor.json',
-    'workflows/requirement-analysis/workflow.json',
-    'workflows/task-execution/workflow.json',
+    'workflows/requirement-analysis/text.json',
+    'workflows/task-execution/text.json',
   ].map((file) => [file, readFileSync(join(TEMPLATES, file), 'utf8')] as const);
   const templateWorkflow = JSON.parse(
-    readFileSync(join(TEMPLATES, 'workflows/requirement-analysis/workflow.json'), 'utf8'),
+    readFileSync(join(TEMPLATES, 'workflows/requirement-analysis/text.json'), 'utf8'),
   ) as Workflow;
 
   const blankDir = dir('blank');
@@ -150,7 +150,7 @@ test('模板摘要与模板工程创建：结构、业务文件不变、复制�
   assert.equal(readFileSync(join(blankDir, '业务文件.txt'), 'utf8'), '不要改动');
   assert.deepEqual(readdirSync(blankDir).sort(), ['.weave', '业务文件.txt']);
   assert.equal(blank.path, blankDir);
-  assert.deepEqual(blank.handoffs, []);
+  assert.equal('handoffs' in blank, false);
   assert.deepEqual(blank.template, { id: 'blank', name: '空白工程' });
   assert.deepEqual(
     blank.workflows.map((row) => row.id),
@@ -166,19 +166,19 @@ test('模板摘要与模板工程创建：结构、业务文件不变、复制�
     'workflows',
   ]);
   const blankManifest = JSON.parse(readFileSync(join(blankDir, '.weave/project.json'), 'utf8'));
-  assert.equal(blankManifest.format, 'weave.project/2');
+  assert.equal(blankManifest.format, 'weave.project/3');
   assert.equal(blankManifest.id, blank.id);
   assert.equal(blankManifest.name, '空白工程');
   const main = blank.workflows[0];
   assert.deepEqual(
     main.value.graph.nodes.map((node) => node.type),
-    ['start', 'end'],
+    ['input', 'end'],
   );
   assert.deepEqual(main.value.graph.edges, [
-    { kind: 'data', from: ['start', 'task'], to: ['end', 'task'] },
+    { id:'body',kind: 'data', from: ['start', 'value'], to: ['end', 'task'] },
   ]);
   const blankResource = JSON.parse(readFileSync(join(blankDir, '.weave/workflows/main.json'), 'utf8'));
-  assert.equal(blankResource.format, 'weave.resource/2');
+  assert.equal(blankResource.format, 'weave.resource/3');
   assert.equal(blankResource.kind, 'workflow');
   assert.equal(blankResource.id, 'main');
   assert.equal(blankResource.version, 1);
@@ -215,12 +215,10 @@ test('模板摘要与模板工程创建：结构、业务文件不变、复制�
   });
   assert.deepEqual(
     sw.workflows.map((row) => row.id),
-    ['requirement-analysis', 'task-execution'],
+    ['software-development'],
   );
   assert.equal(sw.agents.length, 8);
-  assert.deepEqual(sw.handoffs, [
-    { from: 'requirement-analysis', output: 'design', to: 'task-execution', input: 'design' },
-  ]);
+  assert.equal('handoffs' in sw, false);
 
   // Editing one project must not affect another project or the template source.
   const analyst = req.agents.find((row) => row.id === 'analyst')!;
@@ -345,17 +343,17 @@ test('缺少依赖：模型、凭据、角色按工程目录与本机 catalog �
       name: '使用角色',
       graph: {
         nodes: [
-          { id: 'in', type: 'start', config: { outputs: { task: 'String' } } },
+          { id: 'in', type: 'start', config: { outputs: [{ id: 'task', label: '任务', default: '去掉标题首尾空格' }] } },
           {
             id: 'agent',
             type: 'agent',
-            config: { template: 'reviewer' },
+            config: { mode:'normal',inputs:[{id:'task',label:'任务'}], template: 'reviewer' },
           },
-          { id: 'out', type: 'end', config: { inputs: { text: 'String' } } },
+          { id: 'out', type: 'end', config: { inputs: [{id:'text',label:'正文'}] } },
         ],
         edges: [
-          { kind: 'data', from: ['in', 'task'], to: ['agent', 'task'] },
-          { kind: 'data', from: ['agent', 'text'], to: ['out', 'text'] },
+          { id: 'e356', kind: 'data', from: ['in', 'task'], to: ['agent', 'task'] },
+          { id: 'e357', kind: 'data', from: ['agent', 'text'], to: ['out', 'text'] },
         ],
       },
     },
@@ -380,18 +378,18 @@ test('缺少依赖：模型、凭据、角色按工程目录与本机 catalog �
           name: '固定版本',
           graph: {
             nodes: [
-              { id: 'in', type: 'start', config: { outputs: { task: 'String' } } },
-              { id: 'agent', type: 'agent', config: { template: 'temp', version: 1 } },
-              { id: 'out', type: 'end', config: { inputs: { text: 'String' } } },
+              { id: 'in', type: 'start', config: { outputs: [{ id: 'task', label: '任务', default: '去掉标题首尾空格' }] } },
+              { id: 'agent', type: 'agent', config: { mode:'normal',inputs:[{id:'task',label:'任务'}], template: 'temp', version: 1 } },
+              { id: 'out', type: 'end', config: { inputs: [{id:'text',label:'正文'}] } },
             ],
             edges: [
-              { kind: 'data', from: ['in', 'task'], to: ['agent', 'task'] },
-              { kind: 'data', from: ['agent', 'text'], to: ['out', 'text'] },
+              { id: 'e387', kind: 'data', from: ['in', 'task'], to: ['agent', 'task'] },
+              { id: 'e388', kind: 'data', from: ['agent', 'text'], to: ['out', 'text'] },
             ],
           },
         },
       }),
-    /INVALID_VERSION/,
+    /INVALID_FIELD version/,
   );
   const current = withKey.projects.createWorkflow(customProject.id, {
     id: 'current-role',
@@ -399,13 +397,13 @@ test('缺少依赖：模型、凭据、角色按工程目录与本机 catalog �
       name: '当前角色',
       graph: {
         nodes: [
-          { id: 'in', type: 'start', config: { outputs: { task: 'String' } } },
-          { id: 'agent', type: 'agent', config: { template: 'temp' } },
-          { id: 'out', type: 'end', config: { inputs: { text: 'String' } } },
+          { id: 'in', type: 'start', config: { outputs: [{ id: 'task', label: '任务', default: '去掉标题首尾空格' }] } },
+          { id: 'agent', type: 'agent', config: { mode:'normal',inputs:[{id:'task',label:'任务'}], template: 'temp' } },
+          { id: 'out', type: 'end', config: { inputs: [{id:'text',label:'正文'}] } },
         ],
         edges: [
-          { kind: 'data', from: ['in', 'task'], to: ['agent', 'task'] },
-          { kind: 'data', from: ['agent', 'text'], to: ['out', 'text'] },
+          { id: 'e406', kind: 'data', from: ['in', 'task'], to: ['agent', 'task'] },
+          { id: 'e407', kind: 'data', from: ['agent', 'text'], to: ['out', 'text'] },
         ],
       },
     },
@@ -438,6 +436,7 @@ test('打开：真实路径、符号链接、复制件冲突与另存为独立�
     path: projectDir,
     templateId: 'blank',
   });
+  emptyRepository(created.path);
   const opened = service.projects.open({ path: projectDir });
   assert.equal(opened.id, created.id);
   assert.equal(service.projects.recent().length, 1);
@@ -452,7 +451,7 @@ test('打开：真实路径、符号链接、复制件冲突与另存为独立�
   assert.equal(service.projects.recent()[0].path, projectDir);
   assert.ok(service.projects.recent()[0].lastOpenedAt >= firstOpenedAt);
 
-  const run = service.startProject(created.id, { workflowId: 'main', inputs: { task: '复制前运行' } });
+  const run = await service.startProject(created.id, { workflowId: 'main' });
   await service.idle();
   assert.equal(service.snapshot(run.id).status, 'completed');
   assert.equal(existsSync(join(projectDir, '.weave/runs', run.id + '.json')), true);
@@ -546,14 +545,14 @@ test('单份资源文件：连续保存只保留一份当前定义，旧格式�
   const file = join(path, '.weave/workflows/main.json');
   const read = () => JSON.parse(readFileSync(file, 'utf8'));
   const current = read();
-  assert.equal(current.format, 'weave.resource/2');
+  assert.equal(current.format, 'weave.resource/3');
   assert.equal(current.version, 1);
   assert.equal('versions' in current, false);
   for (let i = 1; i <= 10; i++) {
     const value = { ...current.value, name: '保存' + i };
     service.projects.updateWorkflow(id, 'main', { value, expectedVersion: i });
     const saved = read();
-    assert.equal(saved.format, 'weave.resource/2');
+    assert.equal(saved.format, 'weave.resource/3');
     assert.equal(saved.version, 1 + i);
     assert.equal('versions' in saved, false);
     assert.deepEqual(saved.value, value);
@@ -599,7 +598,7 @@ test('工作流覆盖保存，冲突、非法值和只读错误不破坏已保�
   });
   assert.deepEqual(saved, { id: 'main', version: 2, value: nextValue });
   const file = JSON.parse(readFileSync(join(projectDir, '.weave/workflows/main.json'), 'utf8'));
-  assert.equal(file.format, 'weave.resource/2');
+  assert.equal(file.format, 'weave.resource/3');
   assert.equal(file.version, 2);
   assert.equal('versions' in file, false);
   assert.equal(file.value.name, '改写主流程');
@@ -628,10 +627,10 @@ test('工作流覆盖保存，冲突、非法值和只读错误不破坏已保�
           name: '坏图',
           graph: {
             nodes: [
-              { id: 'start', type: 'start', config: { outputs: { task: 'String' } } },
-              { id: 'end', type: 'end', config: { inputs: { text: 'String' } } },
+              { id: 'start', type: 'start', config: { outputs: [{ id: 'task', label: '任务', default: '去掉标题首尾空格' }] } },
+              { id: 'end', type: 'end', config: { inputs: [{id:'text',label:'正文'}] } },
             ],
-            edges: [{ kind: 'data', from: ['start', 'task'], to: ['ghost', 'text'] }],
+            edges: [{ id: 'e634', kind: 'data', from: ['start', 'task'], to: ['ghost', 'text'] }],
           },
         },
         expectedVersion: 2,
@@ -753,8 +752,8 @@ test('工作流覆盖保存，冲突、非法值和只读错误不破坏已保�
       name: '保留',
       graph: {
         nodes: [
-          { id: 'start', type: 'start', config: { outputs: {} } },
-          { id: 'end', type: 'end', config: { inputs: {} } },
+          { id: 'start', type: 'start', config: { outputs: [] } },
+          { id: 'end', type: 'end', config: { inputs: [] } },
         ],
         edges: [],
       },
@@ -873,11 +872,12 @@ test('目录迁移：预览、成功、占用、只读、活动运行与失败�
 
   // Active runs pause the move; after cancellation it proceeds.
   const waiting = service.projects.create({ name: '等待运行', path: dir('waiting'), templateId: 'blank' });
+  emptyRepository(waiting.path);
   const waitFlow = service.projects.createWorkflow(waiting.id, {
     id: 'wait',
     value: { name: '等待', graph: waitGraph },
   });
-  const run = service.startProject(waiting.id, { workflowId: waitFlow.id, inputs: {} });
+  const run = await service.startProject(waiting.id, { workflowId: waitFlow.id });
   await service.idle();
   assert.equal(service.snapshot(run.id).status, 'waiting');
   assert.equal(service.projects.movePreview(waiting.id, dir('wait-target')).activeRuns, 1);
@@ -943,17 +943,17 @@ test('运行镜像：提交后写入 .weave/runs、列表合并、仅文件恢�
   t.after(() => service.close());
   const projectDir = dir('runs-project');
   const info = service.projects.create({ name: '运行记录', path: projectDir, templateId: 'blank' });
+  emptyRepository(info.path);
   const main = service.projects.workflow(info.id, 'main');
-  const first = service.startProject(info.id, {
+  const first = await service.startProject(info.id, {
     workflowId: main.id,
-    inputs: { task: '空白任务' },
   });
   assert.equal(first.id, first.runId);
   await service.idle();
   const file = join(projectDir, '.weave/runs', first.runId + '.json');
   assert.equal(existsSync(file), true);
   const record = JSON.parse(readFileSync(file, 'utf8'));
-  assert.equal(record.format, 'weave.run/2');
+  assert.equal(record.format, 'weave.run/3');
   assert.equal(record.id, first.runId);
   assert.equal(record.projectId, info.id);
   assert.equal(record.summary.status, 'completed');
@@ -965,9 +965,8 @@ test('运行镜像：提交后写入 .weave/runs、列表合并、仅文件恢�
     id: 'agent-flow',
     value: { name: '代理流程', graph: agentGraph },
   });
-  const second = service.startProject(info.id, {
+  const second = await service.startProject(info.id, {
     workflowId: agentFlow.id,
-    inputs: { task: '做件事' },
   });
   await service.idle();
   assert.equal(service.snapshot(second.id).status, 'completed');
@@ -1169,7 +1168,7 @@ test('创建与更新：错误码、最近记录回滚与默认模型', async (t
   assert.match(failure(() => service.projects.info('missing-project')).message, /PROJECT_NOT_FOUND/);
 });
 
-test('工程工作流保存使用 draft 校验，启动前再按表单校验必填输入', async (t) => {
+test('工程工作流保存使用 draft 校验，启动前严格校验必填输入', async (t) => {
   const { dir, create } = setup(t);
   const service = create({ client: false });
   t.after(() => service.close());
@@ -1178,10 +1177,11 @@ test('工程工作流保存使用 draft 校验，启动前再按表单校验必�
     path: dir('draft-project'),
     templateId: 'blank',
   });
+  emptyRepository(info.path);
   const incomplete: Graph = {
     nodes: [
-      { id: 'start', type: 'start', config: { outputs: { task: 'String' } } },
-      { id: 'end', type: 'end', config: { inputs: { text: 'String' } } },
+      { id: 'start', type: 'start', config: { outputs: [{ id: 'task', label: '任务', default: '去掉标题首尾空格' }] } },
+      { id: 'end', type: 'end', config: { inputs: [{id:'text',label:'正文'}] } },
     ],
     edges: [],
   };
@@ -1201,177 +1201,11 @@ test('工程工作流保存使用 draft 校验，启动前再按表单校验必�
     expectedVersion: 1,
   });
   assert.equal(updated.version, 2);
-  const form = service.projects.workflowForm(info.id, 'draft');
-  assert.deepEqual(
-    form.map((row) => ({
-      key: row.key,
-      source: row.source,
-      required: row.required,
-      type: row.type,
-    })),
-    [{ key: 'task', source: 'start', required: true, type: 'String' }],
-  );
-  assert.match(
-    failure(() => service.startProject(info.id, { workflowId: 'draft', inputs: {} })).message,
-    /MISSING_REQUIRED_INPUT task/,
-  );
-  assert.equal(service.projects.runs(info.id).length, 0);
-  // With the form value present, the engine's strict run validation still rejects the draft.
-  assert.match(
-    failure(() => service.startProject(info.id, { workflowId: 'draft', inputs: { task: '补上' } })).message,
+  await assert.rejects(
+    () => service.startProject(info.id, {workflowId:'draft'}),
     /MISSING_REQUIRED_INPUT|UNREACHABLE/,
   );
-  assert.equal(service.projects.runs(info.id).length, 0);
-});
-
-test('工程运行表单：input/template/result 无需 start，默认值进入 startInputs 与运行记录', async (t) => {
-  const { dir, create } = setup(t);
-  const service = create({ client: false });
-  t.after(() => service.close());
-  const projectDir = dir('form-project');
-  const info = service.projects.create({ name: '表单工程', path: projectDir, templateId: 'blank' });
-  const graph: Graph = {
-    nodes: [
-      { id: 'user', type: 'input', config: { name: 'name', inputType: 'String', description: '名字' } },
-      { id: 'tone', type: 'input', config: { name: 'tone', inputType: 'String', defaultValue: '！' } },
-      { id: 'greet', type: 'template', config: { template: '你好，{{name}}{{tone}}' } },
-      { id: 'show', type: 'result', config: {} },
-      { id: 'done', type: 'end', config: { inputs: { text: 'String' } } },
-    ],
-    edges: [
-      { kind: 'data', from: ['user', 'value'], to: ['greet', 'name'] },
-      { kind: 'data', from: ['tone', 'value'], to: ['greet', 'tone'] },
-      { kind: 'data', from: ['greet', 'text'], to: ['show', 'text'] },
-      { kind: 'data', from: ['greet', 'text'], to: ['done', 'text'] },
-    ],
-  };
-  service.projects.createWorkflow(info.id, { id: 'form-flow', value: { name: '表单流程', graph } });
-  const form = service.projects.workflowForm(info.id, 'form-flow');
-  assert.deepEqual(
-    form.map((row) => ({
-      key: row.key,
-      node: row.node,
-      port: row.port,
-      name: row.name,
-      type: row.type,
-      required: row.required,
-      source: row.source,
-      defaultValue: row.defaultValue,
-    })),
-    [
-      {
-        key: 'name',
-        node: 'user',
-        port: 'value',
-        name: 'name',
-        type: 'String',
-        required: true,
-        source: 'input',
-        defaultValue: undefined,
-      },
-      {
-        key: 'tone',
-        node: 'tone',
-        port: 'value',
-        name: 'tone',
-        type: 'String',
-        required: true,
-        source: 'input',
-        defaultValue: '！',
-      },
-    ],
-  );
-  assert.match(
-    failure(() => service.startProject(info.id, { workflowId: 'form-flow', inputs: {} })).message,
-    /MISSING_REQUIRED_INPUT name/,
-  );
-  assert.match(
-    failure(() =>
-      service.startProject(info.id, { workflowId: 'form-flow', inputs: { name: '世界', extra: 'x' } }),
-    ).message,
-    /UNDECLARED_PORT extra/,
-  );
-  const started = service.startProject(info.id, {
-    workflowId: 'form-flow',
-    inputs: { name: '世界' },
-  });
-  await service.idle();
-  const view = service.snapshot(started.runId);
-  assert.equal(view.status, 'completed');
-  assert.deepEqual(view.output, { text: '你好，世界！' });
-  assert.equal('startInputs' in service.load(started.runId), false, '归档后释放私有执行输入');
-  const record = service.projects.readRun(info.id, started.runId);
-  assert.equal(record?.summary.status, 'completed');
-  const saved = JSON.parse(readFileSync(join(projectDir, '.weave/runs', started.runId + '.json'), 'utf8'));
-  assert.equal('startInputs' in saved.snapshot, false, '公开镜像不包含私有执行输入');
-  const userNode = saved.snapshot.workflow.graph.nodes.find((node: { id: string }) => node.id === 'user');
-  assert.equal(userNode.config.value, '世界', '镜像记录保存注入后的图');
-  assert.equal(
-    saved.snapshot.workflow.graph.nodes.find((node: { id: string }) => node.id === 'tone').config.value,
-    '！',
-  );
-});
-
-test('入口 start 与 input 节点独立或并存：保持旧模板行为并消歧表单键', async (t) => {
-  const { dir, create } = setup(t);
-  const service = create({ client: false });
-  t.after(() => service.close());
-  const info = service.projects.create({
-    name: '入口工程',
-    path: dir('entry-project'),
-    templateId: 'blank',
-  });
-
-  // The blank template keeps the original start-only behavior.
-  const mainForm = service.projects.workflowForm(info.id, 'main');
-  assert.deepEqual(
-    mainForm.map((row) => ({ key: row.key, source: row.source, required: row.required })),
-    [{ key: 'task', source: 'start', required: true }],
-  );
-  const mainRun = service.startProject(info.id, {
-    workflowId: 'main',
-    inputs: { task: '旧模板' },
-  });
-  await service.idle();
-  assert.equal(service.snapshot(mainRun.runId).status, 'completed');
-  assert.deepEqual(service.snapshot(mainRun.runId).output, { task: '旧模板' });
-  assert.equal('startInputs' in service.load(mainRun.runId), false, '归档后释放私有执行输入');
-
-  const mixed: Graph = {
-    nodes: [
-      { id: 'start', type: 'start', config: { outputs: { name: 'String' } } },
-      { id: 'user', type: 'input', config: { name: 'name', inputType: 'String' } },
-      { id: 'greet', type: 'template', config: { template: '{{name}}-{{other}}' } },
-      { id: 'done', type: 'end', config: { inputs: { text: 'String' } } },
-    ],
-    edges: [
-      { kind: 'data', from: ['start', 'name'], to: ['greet', 'name'] },
-      { kind: 'data', from: ['user', 'value'], to: ['greet', 'other'] },
-      { kind: 'data', from: ['greet', 'text'], to: ['done', 'text'] },
-    ],
-  };
-  service.projects.createWorkflow(info.id, { id: 'mixed', value: { name: '混合入口', graph: mixed } });
-  const form = service.projects.workflowForm(info.id, 'mixed');
-  assert.deepEqual(
-    form.map((row) => ({ key: row.key, source: row.source, node: row.node, name: row.name })),
-    [
-      { key: 'name', source: 'start', node: 'start', name: 'name' },
-      { key: 'user.name', source: 'input', node: 'user', name: 'name' },
-    ],
-  );
-  const run = service.startProject(info.id, {
-    workflowId: 'mixed',
-    inputs: { name: '入口', 'user.name': '输入' },
-  });
-  await service.idle();
-  const view = service.snapshot(run.runId);
-  assert.equal(view.status, 'completed');
-  assert.deepEqual(view.output, { text: '入口-输入' });
-  assert.equal('startInputs' in service.load(run.runId), false, '归档后释放私有执行输入');
-  assert.match(
-    failure(() => service.startProject(info.id, { workflowId: 'mixed', inputs: { name: '入口' } })).message,
-    /MISSING_REQUIRED_INPUT/,
-  );
+  assert.equal(service.projects.runs(info.id).length,0);
 });
 
 test('工程失败运行后按当前工作流启动全新运行，不提供重跑入口', async (t) => {
@@ -1383,24 +1217,25 @@ test('工程失败运行后按当前工作流启动全新运行，不提供重�
     path: dir('new-run-project'),
     templateId: 'blank',
   });
+  emptyRepository(info.path);
   const graph: Graph = {
     nodes: [
-      { id: 'start', type: 'start', config: { outputs: {} } },
-      { id: 'read', type: 'tool', config: { name: 'read_file', arguments: { path: 'missing.txt' } } },
-      { id: 'done', type: 'end', config: { inputs: { text: 'String' } } },
+      { id: 'start', type: 'start', config: { outputs: [] } },
+      { id: 'read', type: 'tool', config: { name: 'read_file', params: { path: {source:'literal',value:'missing.txt'} } } },
+      { id: 'done', type: 'end', config: { inputs: [{id:'text',label:'正文'}] } },
     ],
     edges: [
-      { kind: 'control', from: 'start', to: 'read' },
-      { kind: 'data', from: ['read', 'text'], to: ['done', 'text'] },
+      { id: 'e1229', kind: 'control', from: 'start', to: 'read' },
+      { id: 'e1230', kind: 'data', from: ['read', 'text'], to: ['done', 'text'] },
     ],
   };
   service.projects.createWorkflow(info.id, { id: 'failing', value: { name: '读取失败', graph } });
-  const first = service.startProject(info.id, { workflowId: 'failing', inputs: {} });
+  const first = await service.startProject(info.id, { workflowId: 'failing' });
   await service.idle();
   const failed = service.snapshot(first.runId);
   assert.equal(failed.status, 'failed');
   assert.deepEqual(failed.actions, [], '终态运行不提供控制或重跑动作');
-  const next = service.startProject(info.id, { workflowId: 'failing', inputs: {} });
+  const next = await service.startProject(info.id, { workflowId: 'failing' });
   assert.notEqual(next.runId, first.runId);
   assert.equal(service.snapshot(next.runId).workspaceId, info.id);
   await service.idle();

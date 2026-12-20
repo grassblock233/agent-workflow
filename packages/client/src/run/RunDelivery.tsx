@@ -96,7 +96,6 @@ export default function RunDelivery({
   snapshot = false,
   deliveryRevision,
   refresh,
-  onOpenRun,
   inspect,
 }: {
   runId: string;
@@ -108,7 +107,6 @@ export default function RunDelivery({
   snapshot?: boolean;
   deliveryRevision: number;
   refresh: () => void;
-  onOpenRun?: (runId: string) => void;
   inspect: (evidence: string) => void;
 }) {
   const results = runResultOutputs(view.graph);
@@ -123,9 +121,7 @@ export default function RunDelivery({
   const connected = !readOnly && (live ? online : true);
   const hasStructured =
     hasRootOutput ||
-    view.delivery != null ||
-    view.specifications.length > 0 ||
-    view.artifacts.length > 0 ||
+    !!view.deliveries?.length ||
     unresolved.length > 0 ||
     (view.cleanup?.length ?? 0) > 0;
 
@@ -149,12 +145,9 @@ export default function RunDelivery({
           <Delivery
             v={view}
             online={connected}
-            canExport={connected}
             readOnly={readOnly}
-            refresh={refresh}
             inspect={inspect}
             revision={deliveryRevision}
-            openRun={onOpenRun}
           />
         )}
         {!!view.cleanup?.length && (

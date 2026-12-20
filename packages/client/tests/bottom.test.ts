@@ -55,14 +55,12 @@ const snapshot = (over: Partial<Snapshot> = {}): Snapshot => ({
     cacheUnknown: false,
   },
   discussion: [],
-  specifications: [],
   workflow: { name: '流程', graph: minimal.graph },
   workspace: { name: '工程', path: '/tmp/project-1', grants: {} },
   graph: minimal,
   interactions: [],
   operations: [],
   actions: [],
-  artifacts: [],
   ...over,
 });
 
@@ -167,12 +165,6 @@ test('deliveryOf 汇总输出、交付、导出文件、未知操作和清理', 
   const delivery = deliveryOf(
     snapshot({
       output: { text: '完成' },
-      delivery: { branch: 'delivery/x', sha: 'abc' },
-      specifications: [{} as never],
-      artifacts: [
-        { id: 'a1', version: 1, value: { status: 'conflict', copy: 'docs/a.md', reason: '已修改' } },
-        { id: 'a2', version: 1, value: { status: 'written', path: 'docs/b.md' } },
-      ],
       operations: [
         { id: 'op1', kind: 'files', intent: {}, status: 'unknown', version: 1 },
         { id: 'op2', kind: 'shell', intent: {}, status: 'confirmed', version: 1 },
@@ -182,14 +174,6 @@ test('deliveryOf 汇总输出、交付、导出文件、未知操作和清理', 
   );
   assert.equal(delivery.has, true);
   assert.deepEqual(delivery.output, { text: '完成' });
-  assert.equal(delivery.specifications, 1);
-  assert.deepEqual(
-    delivery.artifacts.map((item) => [item.id, item.status, item.path, item.reason]),
-    [
-      ['a1', 'conflict', 'docs/a.md', '已修改'],
-      ['a2', 'written', 'docs/b.md', undefined],
-    ],
-  );
   assert.deepEqual(delivery.unknownOperations, [{ id: 'op1', kind: 'files', status: 'unknown' }]);
   assert.deepEqual(delivery.cleanups, ['CLEANUP_UNCONFIRMED']);
   assert.equal(deliveryOf(snapshot()).has, false);
@@ -223,7 +207,6 @@ test('issuesFor 汇总缺失依赖、失败/阻塞节点、未核对操作、导
       reason: 'MISSING_REQUIRED_OUTPUT verdict',
       graph: root,
       operations: [{ id: 'op', kind: 'files', intent: {}, status: 'partial', version: 1 }],
-      artifacts: [{ id: 'a1', version: 1, value: { status: 'failed', path: 'docs/a.md' } }],
       cleanup: ['EXIT_CHECKPOINT_FAILED'],
     }),
   );
@@ -238,7 +221,6 @@ test('issuesFor 汇总缺失依赖、失败/阻塞节点、未核对操作、导
       ['NODE_FAILED', 'error', 'node', 'nested'],
       ['OPERATION_UNRESOLVED', 'error', 'delivery', undefined],
       ['CLEANUP_PENDING', 'warn', 'delivery', undefined],
-      ['ARTIFACT_FAILED', 'error', 'delivery', undefined],
     ],
   );
   assert.match(issues[0].detail ?? '', /缺少凭据/);

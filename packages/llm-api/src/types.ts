@@ -10,6 +10,7 @@ export type Model = {
   outputCapability?: number;
   maxInput?: number;
   tools?: boolean;
+  jsonObject?: boolean;
   temperature?: number;
   thinking?: boolean;
   provider?: string;
@@ -56,6 +57,7 @@ export type Progress =
   | { type: 'retry'; attempt: number; delay: number }
   | { type: 'usage'; usage: Usage };
 export type Request = {
+  jsonObject?: boolean;
   messages: Message[];
   tools?: Definition[];
   maxOutput?: number;
@@ -84,6 +86,7 @@ export function validateModel(m: Model) {
   const endpoint = new URL(m.baseURL);
   if (
     !m.id?.trim() ||
+    (m.jsonObject !== undefined && typeof m.jsonObject !== 'boolean') ||
     !['chat', 'responses'].includes(m.protocol) ||
     !/^https?:$/.test(endpoint.protocol) ||
     [m.maxOutput, m.window, m.maxInput ?? 1, m.outputCapability ?? 1].some((n) => !Number.isSafeInteger(n) || n <= 0) ||

@@ -1,4 +1,5 @@
 import type {
+  ProjectModule,
   AgentDefinition,
   AgentInputField,
   AgentOutputField,
@@ -39,6 +40,10 @@ export type AgentInputDefinition = AgentInputField;
 export type AgentOutputDefinition = AgentOutputField;
 
 export type LibraryModule = {
+  category?: string;
+  kind?: 'atomic'|'composite';
+  expandable?:boolean;
+  definition?:ProjectModule;
   id: string;
   name: string;
   scope: ModuleScope;

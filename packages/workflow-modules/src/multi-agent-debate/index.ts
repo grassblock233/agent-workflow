@@ -66,6 +66,7 @@ type Debate = {
   results: Record<string, Finished>;
 };
 type Session = {
+  finalText?:boolean;
   key: string;
   material: unknown;
   template: string;
@@ -89,115 +90,6 @@ const limits = (c: Values) => ({
   members: count(c.members, 8),
   topics: count(c.maxTopics ?? c.topics, 20),
 });
-const COMPACT_TEXT_LIMIT = 240;
-const COMPACT_PREVIEW = 80;
-function record(value: unknown): value is Record<string, any> {
-  return !!value && typeof value === 'object' && !Array.isArray(value);
-}
-function compactSections(sections: unknown) {
-  return Array.isArray(sections)
-    ? sections.map((section) => {
-        if (!record(section)) return compactMaterial(section);
-        return {
-          id: section.id,
-          title: section.title,
-          ...(typeof section.length === 'number'
-            ? { length: section.length }
-            : typeof section.markdown === 'string'
-              ? { length: section.markdown.length }
-              : {}),
-        };
-      })
-    : compactMaterial(sections);
-}
-function compactSpec(value: Record<string, any>) {
-  return {
-    kind: value.kind,
-    id: value.id,
-    version: value.version,
-    title: value.title,
-    sections: compactSections(value.sections),
-    ...(Array.isArray(value.requirements)
-      ? { requirements: value.requirements.map((entry: any) => record(entry) ? entry.id : entry) }
-      : {}),
-    ...(Array.isArray(value.acceptanceCriteria)
-      ? {
-          acceptanceCriteria: value.acceptanceCriteria.map((entry: any) =>
-            record(entry) ? entry.id : entry,
-          ),
-        }
-      : {}),
-    ...(Array.isArray(value.decisions) ? { decisions: compactMaterial(value.decisions) } : {}),
-    ...(record(value.requirementSpec) ? { requirementSpec: compactMaterial(value.requirementSpec) } : {}),
-    note: '材料只含索引；完整需求条目、验收条件与章节正文请按固定版本用 read_spec 读取。',
-  };
-}
-function compactDraft(value: Record<string, any>) {
-  const criteria = Array.isArray(value.criteria)
-    ? value.criteria
-    : Array.isArray(value.acceptanceCriteria)
-      ? value.acceptanceCriteria
-      : undefined;
-  return {
-    sections: compactSections(value.sections),
-    ...(Array.isArray(value.requirements)
-      ? {
-          requirements: value.requirements.map((entry: any) =>
-            record(entry)
-              ? {
-                  id: entry.id,
-                  sectionId: entry.sectionId,
-                  length: typeof entry.text === 'string' ? entry.text.length : undefined,
-                }
-              : entry,
-          ),
-        }
-      : {}),
-    ...(criteria ? { acceptanceCriteria: criteria.map((entry: any) => record(entry) ? entry.id : entry) } : {}),
-    note: '草稿只含索引；旧稿正文与条目可通过 read_spec 读取。',
-  };
-}
-/**
- * Build the compact view delivered to discussion members. The host still receives the full
- * material; members get short values plus indexes for long text and specs so repeated roll calls
- * do not re-inject the complete original text. Full specs stay reachable through memberExtra.
- */
-export function compactMaterial(value: unknown, depth = 0): unknown {
-  if (value === undefined || value === null) return value;
-  if (typeof value === 'string')
-    return value.length <= COMPACT_TEXT_LIMIT
-      ? value
-      : { omitted: true, length: value.length, preview: value.slice(0, COMPACT_PREVIEW) + '…' };
-  if (typeof value !== 'object') return value;
-  if (Array.isArray(value)) return value.map((entry) => compactMaterial(entry, depth + 1));
-  if (depth > 12) return '…';
-  if (record(value) && (value.kind === 'requirement' || value.kind === 'design') && Array.isArray(value.sections))
-    return compactSpec(value);
-  if (
-    record(value) &&
-    Array.isArray(value.sections) &&
-    (Array.isArray(value.requirements) ||
-      Array.isArray(value.criteria) ||
-      Array.isArray(value.acceptanceCriteria))
-  )
-    return compactDraft(value);
-  return Object.fromEntries(
-    Object.entries(value as Record<string, unknown>)
-      .filter(([, entry]) => entry !== undefined)
-      .map(([key, entry]) => [key, compactMaterial(entry, depth + 1)]),
-  );
-}
-export const discussionForm = {
-  rounds: { title: '每题发言上限', type: 'integer', default: 12 },
-  members: { title: '参与人数上限', type: 'integer', default: 8 },
-  topics: { title: '议题上限', type: 'integer', default: 20 },
-  participants: {
-    title: '可邀请的角色模板',
-    resource: 'agent-templates',
-    ...strings,
-    default: [],
-  },
-};
 export function validateDebate(c: Values, rt?: ModuleRuntime) {
   limits(c);
   if (c.participants !== undefined) {
@@ -208,7 +100,7 @@ export function validateDebate(c: Values, rt?: ModuleRuntime) {
 }
 function speakerTask(o: Session, d: Debate, t: Topic, p: Member, question: string, extra: Speech[] = []) {
   return JSON.stringify({
-    material: compactMaterial(o.material),
+    material: o.material,
     topic: t,
     question,
     decisions: d.decisions,
@@ -435,14 +327,20 @@ function team(rt: ModuleRuntime, ctx: Execution, d: Debate, o: Session, inv: Inv
         (template && !(c.participants as string[] | undefined)?.includes(template))
       )
         return fail('FORBIDDEN');
+      const follow = template && (c.participantFollowRoles as string[] | undefined)?.includes(template);
       const def = template
-        ? readonlyRole(rt.role(template), false)
+        ? readonlyRole(rt.role(template,o.finalText&&!follow?{model:(c.participantModels as Values)?.[template] as string|undefined}:undefined), false)
         : {
             name: String(role).trim(),
             systemPrompt: '你是讨论参与者。只用公开正文回答定向问题并说明依据。角色职责为 ' + String(role).trim(),
-            model: rt.role(o.template).model ?? 'default',
+            model: o.finalText?'default':rt.role(o.template).model ?? 'default',
             tools: [],
           };
+      if(o.finalText) {
+        if(!follow) def.model=template?(c.participantModels as Values)?.[template] as string|undefined:undefined;
+        def.agentManage=false;def.graphEdit=false;
+        delete def.inputs;delete def.outputs;
+      }
       if (o.minSpeakers !== undefined) {
         if (!d.topics.length) return fail('AGENDA_REQUIRED');
         const t = current();
@@ -490,6 +388,7 @@ function team(rt: ModuleRuntime, ctx: Execution, d: Debate, o: Session, inv: Inv
             log('conclusion', { topic, text: t.conclusion });
             return ok(t);
           }
+          if(o.finalText && (!Array.isArray(options)||options.length<2))return fail('ARBITRATION_OPTIONS_REQUIRED');
           const id = [d.id, t.id, t.version, t.round].join('-');
           t.arbitration = id;
           return {
@@ -528,7 +427,7 @@ function team(rt: ModuleRuntime, ctx: Execution, d: Debate, o: Session, inv: Inv
       { guidance: debateGuidance },
     ),
     implement(
-      finishDiscussionDefinition(o.review === true),
+      o.finalText?{name:'finish_discussion',description:'所有议题结束后记录简短结论，然后在下一条回复中输出完整正文。',parameters:schema({summary:text})}:finishDiscussionDefinition(o.review === true),
       ({ summary, issues = [] }, call) => {
         if (!d.topics.length || current()) return fail('UNFINISHED_TOPICS');
         const result: Discussion = {
@@ -624,7 +523,7 @@ export async function discuss(
       });
       if (child.outcome.status !== 'completed') return child.outcome;
       if (ctx.signal.aborted) return { status: 'paused' };
-      const body = child.inv.output!.text;
+      const body = o.finalText ? child.inv.requests.at(-1)?.reply?.blocks.map(b=>b.type==='text'?b.text:'').join('')??'' : child.inv.output!.text;
       if (!body.trim()) {
         d.results[r.call] = fail('MISSING_REQUIRED_OUTPUT', {
           topic: t.id,
@@ -692,7 +591,7 @@ export async function discuss(
       });
       if (child.outcome.status !== 'completed') return { outcome: child.outcome };
       if (ctx.signal.aborted) return { outcome: { status: 'paused' } };
-      const body = child.inv.output!.text;
+      const body = o.finalText ? child.inv.requests.at(-1)?.reply?.blocks.map(b=>b.type==='text'?b.text:'').join('')??'' : child.inv.output!.text;
       if (body.trim()) {
         const speech = {
           topic,
@@ -737,13 +636,23 @@ export async function discuss(
       d.preset = true;
       ctx.save('discussion.agenda');
     }
-    const definition = readonlyRole(rt.role(o.template));
+    const definition = readonlyRole(rt.role(o.template,o.finalText&&!ctx.node.config.followRole?{model:ctx.node.config.model as string|undefined}:undefined));
+    if(o.finalText) {
+      if(!ctx.node.config.followRole) definition.model=ctx.node.config.model as string|undefined;
+      definition.agentManage=false;definition.graphEdit=false;
+      delete definition.inputs;delete definition.outputs;
+    }
     if (o.hostPrompt?.trim()) definition.systemPrompt += '\n\n' + o.hostPrompt.trim();
     const { agent, inv, outcome } = await rt.agent(ctx, {
       key: o.key,
+      requireFinalText:o.finalText,
       definition,
       reuse: o.reuse,
-      task: JSON.stringify({
+      task: o.finalText?[
+        '讨论限制 '+JSON.stringify(limits(ctx.node.config)),
+        '可邀请角色 '+JSON.stringify(ctx.node.config.participants??[]),
+        ...Object.entries(ctx.input).map(([k,v])=>k+'\n'+String(v)),
+      ].join('\n\n'):JSON.stringify({
         material: o.material,
         limits: limits(ctx.node.config),
         templates: ctx.node.config.participants ?? [],
@@ -754,6 +663,7 @@ export async function discuss(
       extra: (_, i) => [...team(rt, ctx, d, o, i), ...(o.extra?.(i, d.decisions) ?? [])],
       settle,
     });
+    if (outcome.status==='paused') return {outcome};
     d.host = agent.id;
     if (outcome.status === 'waiting' && waits(inv).some((w) => w.kind === 'childInvocation')) {
       if (!d.selection && !d.roundRun) throw Error('MISSING_SPEAKER');
@@ -770,44 +680,4 @@ export async function discuss(
       outcome: discussion ? { status: 'completed', output: { discussion } } : missing,
     };
   }
-}
-export function debate(rt?: ModuleRuntime): Handler {
-  return {
-    title: '主持式讨论',
-    version: 1,
-    ports: () => ({
-      inputs: { goal: 'String', material: 'JSON?' },
-      outputs: { discussion: 'JSON' },
-    }),
-    form: {
-      host: {
-        type: 'string',
-        resource: 'agent-templates',
-        title: '主持人模板',
-        default: 'facilitator',
-      },
-      ...discussionForm,
-      minSpeakers: { type: 'integer', title: '每题最少有效发言角色' },
-    },
-    validate(c) {
-      validateDebate(c, rt);
-      const min = c.minSpeakers === undefined ? undefined : count(c.minSpeakers, 2);
-      if (min !== undefined && (min > count(c.members, 8) || min > count(c.rounds, 12)))
-        throw Error('INVALID_PARTICIPATION_LIMIT');
-      rt?.role(String(c.host ?? 'facilitator'));
-    },
-    async execute(ctx) {
-      return (
-        await discuss(rt!, ctx, {
-          key: 'discussion',
-          material: ctx.input,
-          template: String(ctx.node.config.host ?? 'facilitator'),
-          minSpeakers:
-            ctx.node.config.minSpeakers === undefined
-              ? undefined
-              : count(ctx.node.config.minSpeakers, 2),
-        })
-      ).outcome;
-    },
-  };
 }

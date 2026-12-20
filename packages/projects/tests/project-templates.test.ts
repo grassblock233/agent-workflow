@@ -39,14 +39,6 @@ function writeAlpha(write: (file: string, value: unknown) => string) {
     description: '综合模板',
     defaultWorkflow: 'flat',
     prerequisites: ['model', 'credential', 42, null, 'git'],
-    handoffs: [
-      { from: 'inline-flow', output: 'result', to: 'flow-dir', input: 'task' },
-      { from: 'x', output: 'y' },
-      null,
-      'bad',
-      { from: 'a', output: 7, to: 'b', input: 'in' },
-      { from: 'flow-dir', output: 'out', to: 'flat', input: 'in', extra: 'ignored' },
-    ],
     agents: [
       { id: 'inline', value: { name: '内联角色', systemPrompt: '内联提示', tools: [] } },
       { id: 'analyst', ref: 'analyst' },
@@ -82,7 +74,7 @@ function writeAlpha(write: (file: string, value: unknown) => string) {
   write('workflows/nested/nested.json', workflow('层级流程', 5));
 }
 
-test('模板加载：内联与引用角色/工作流、handoff/prerequisites、list 摘要与 get', (t) => {
+test('模板加载：内联与引用角色/工作流、prerequisites、list 摘要与 get', (t) => {
   const { root, write } = setup(t);
   writeAlpha(write);
   const templates = new ProjectTemplates(root);
@@ -121,10 +113,7 @@ test('模板加载：内联与引用角色/工作流、handoff/prerequisites、l
   assert.equal(alpha.description, '综合模板');
   assert.equal(alpha.defaultWorkflow, 'flat');
   assert.deepEqual(alpha.prerequisites, ['model', 'credential', 'git']);
-  assert.deepEqual(alpha.handoffs, [
-    { from: 'inline-flow', output: 'result', to: 'flow-dir', input: 'task' },
-    { from: 'flow-dir', output: 'out', to: 'flat', input: 'in' },
-  ]);
+  assert.equal('handoffs' in alpha, false);
   assert.deepEqual(alpha.agents, [
     { id: 'inline', value: { name: '内联角色', systemPrompt: '内联提示', tools: [] } },
     { id: 'analyst', value: { name: '分析者', systemPrompt: '分析指令', tools: ['read_file'] } },
@@ -155,7 +144,6 @@ test('模板元数据缺省与默认工作流回退', (t) => {
     description: 7,
     defaultWorkflow: '',
     prerequisites: 'model',
-    handoffs: {},
     workflows: [
       { id: 'zeta', value: { name: '', graph: graph(1) } },
       { id: 'alpha', value: { name: '甲', graph: graph(2) } },
@@ -219,7 +207,7 @@ test('模板元数据缺省与默认工作流回退', (t) => {
   assert.deepEqual(beta.workflows, []);
   assert.deepEqual(beta.agents, []);
   assert.deepEqual(beta.prerequisites, []);
-  assert.deepEqual(beta.handoffs, []);
+  assert.equal('handoffs' in beta, false);
 
   const gamma = templates.get('gamma');
   assert.ok(gamma);
@@ -228,7 +216,7 @@ test('模板元数据缺省与默认工作流回退', (t) => {
   assert.equal(gamma.defaultWorkflow, 'zeta');
   assert.equal(gamma.workflows[0].value.name, 'zeta');
   assert.deepEqual(gamma.prerequisites, []);
-  assert.deepEqual(gamma.handoffs, []);
+  assert.equal('handoffs' in gamma, false);
 
   const delta = templates.get('delta');
   assert.ok(delta);

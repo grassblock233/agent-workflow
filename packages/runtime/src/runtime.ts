@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { judgeRequest, decision } from './judge';
 import { readFileSync, realpathSync } from 'node:fs';
 import {
   advance,
@@ -43,6 +44,7 @@ import { createShellTools, interpreter } from '@weave/tool-shell';
 import { createFileTools, digest, WriteCoordinator } from '@weave/tool-file';
 import {
   frames,
+  binaryOutput,
   slots,
   type Run,
   type Frame,
@@ -89,12 +91,12 @@ export type Job = MemoryState & {
   operations: Record<string, Operation>;
   trace: Trace[];
   title: string;
-  startInputs?: Values;
   shellPolicy?: ShellPolicy;
-  handoff?: Snapshot['handoff'];
+  repository?: { root: string; branch: string | null; sha: string; common: string };
   cleanup?: string[];
   teams?: Record<string, TeamState>;
   teamSerial?: number;
+  boards?: import('@weave/workflow-modules').ExecutionBoard[];
   /** Fixed capability metadata for this run (bound skill snapshots, MCP bindings and selections). */
   capabilities?: Record<string, unknown>;
   /** 归档时固化的公开轨迹与统计，释放私有实例上下文后历史仍可读取。 */
@@ -191,12 +193,20 @@ export class Limiter {
     }
   }
 }
+function nodeLocation(frame: Frame, target: Frame, id: string): string | undefined {
+  if (frame === target) return id;
+  for (const slot of slots(frame)) {
+    if (!slot.child) continue;
+    const child = nodeLocation(slot.child, target, id);
+    if (child) return slot.node + '/' + child;
+  }
+}
 export const allSlots = (job: Job) => [...frames(job.run.root)].flatMap((f) => [...slots(f), ...f.history]);
 export function getWorkspace(job: Job) {
   return item(job.catalog, 'workspaces', job.workspaceId).value;
 }
 export function modelFor(c: Catalog, d: AgentDefinition) {
-  const m = item(c, 'models', d.model ?? 'default').value;
+  const m = item(c, 'models', d.model ?? c.defaultModelId ?? 'default').value;
   return resolveModel(m, item(c, 'providers', m.providerId).value);
 }
 export function definition(c: Catalog, config: Values): AgentDefinition {
@@ -218,6 +228,14 @@ export function definition(c: Catalog, config: Values): AgentDefinition {
     'parallel',
   ] as const)
     if (Object.hasOwn(config, key)) Object.assign(def, { [key]: config[key] });
+  if (config.mode === 'normal') {
+    delete def.inputs;
+    delete def.outputs;
+    if (config.model === undefined && config.followRole !== true) delete def.model;
+    if (typeof config.prompt === 'string') def.systemPrompt = config.prompt;
+    def.agentManage = false;
+    def.graphEdit = false;
+  }
   return def;
 }
 function paths(intent: Values) {
@@ -256,6 +274,7 @@ export function evidence(op: Operation, workspace: Workspace): Finished | undefi
     : fail(rows.every((x) => x === 'absent') ? 'NOT_APPLIED' : 'PARTIAL', rows);
 }
 type AgentOptions = {
+  requireFinalText?: boolean;
   nodeMemory?: boolean;
   key: string;
   task: string;
@@ -265,6 +284,10 @@ type AgentOptions = {
   settle?: (wait: Wait) => Finished | undefined;
   blocked?: () => string | undefined;
   reuse?: string;
+  frameOwner?: string;
+  beforePrepare?: (agent: Instance, inv: Invocation) => void;
+  grantedTools?: string[];
+  permitted?: (name:string, args:unknown)=>boolean;
   publicSpeaker?: { discussion: string; topic: string };
   /** Management scope for member tools; defaults to the current frame. */
   scope?: string;
@@ -1047,6 +1070,7 @@ export class Runtime {
     const files = createFileTools(
       { cwd, writable: this.ws.write !== false && current.write !== false },
       this.config.locks,
+      agent ? 'agent' : 'workflow',
     );
     return new Registry([...files, askUser(), ...shell.tools, ...extra]);
   }
@@ -1229,12 +1253,45 @@ export class Runtime {
       },
     };
   }
-  async independent(ctx: Execution): Promise<Outcome> {
+  async judge(ctx: Execution, model: Model): Promise<Outcome> {
+    const state = ctx.slot.state as { result?: boolean | null; invalid?: number };
+    const config = ctx.node.config;
+    const retries = Number(config.retries ?? 1);
+    while (state.result === undefined) {
+      const request = judgeRequest(ctx, model);
+      let reply;
+      try {
+        reply = await this.client(model).complete(request);
+      } catch (error) {
+        return this.pauseModel(ctx, error, model);
+      }
+      if (ctx.signal.aborted || reply.status === 'cancelled') return { status: 'cancelled' };
+      if (this.config.shutdown.aborted) return { status: 'paused' };
+      if (reply.status === 'failed') return this.pauseModel(ctx, Error(reply.code), model);
+      const result = decision(reply);
+      if (result !== undefined) state.result = result;
+      else {
+        state.invalid = (state.invalid ?? 0) + 1;
+        if (state.invalid > retries) state.result = null;
+      }
+      ctx.save('judge.replied');
+    }
+    if (state.result === null) {
+      const id = ctx.slot.id + ':judge';
+      const prompt = choose('judge_unresolved', String(config.question), ['是','否','终止'], { materials: ctx.input });
+      const answer = this.result(ctx.slot, id, prompt);
+      if (!answer) return this.waiting(ctx,[{kind:'interaction',id,next:'settle',prompt}]);
+      if (answer[0][0] === '终止') return {status:'cancelled'};
+      state.result = answer[0][0] === '是';
+      ctx.save('judge.resolved');
+    }
+    return {status:'completed',output:binaryOutput(ctx.input,String(config.passThrough),state.result)};
+  }
+  async independent(ctx: Execution, args: Values): Promise<Outcome> {
     const state = ctx.slot.state as { batch?: Batch };
     const name = String(ctx.node.config.name);
     const cwd = this.ws.path;
     const registry = this.tools(ctx, cwd).bind([name]);
-    const args = { ...(ctx.node.config.arguments as Values), ...ctx.input };
     const b = (state.batch ??= batch(registry, [{ id: ctx.slot.id, name, arguments: args }], null));
     const host = this.host(ctx, cwd, ctx.slot.id);
     let status = await dispatch(b, registry, host);
@@ -1249,13 +1306,7 @@ export class Runtime {
         status: 'failed',
         reason: first.result?.status === 'error' ? first.result.code : 'CANCELLED',
       };
-    return { status: 'completed', output: { result: first.result.data, text: first.modelContent ?? '' } };
-  }
-  document(ctx: Execution, doc: import('@weave/workflow-modules/shared').Document) {
-    if (ctx.signal.aborted) throw Error('CANCELLED');
-    ctx.slot.state.document = doc;
-    ctx.save('document.published');
-    delete ctx.slot.state.document;
+    return { status: 'completed', output: { text: first.result.modelContent } };
   }
   canClean(path: string) {
     return !Object.values(this.job.operations).some(
@@ -1298,8 +1349,9 @@ export class Runtime {
     for (const name of d.tools ?? [])
       if (!builtins.includes(name) || this.policy(name) === 'deny') throw Error('TOOL_REVOKED ' + name);
   }
-  role(template: string) {
+  role(template: string, override?: { model?: string }) {
     const d = definition(this.job.catalog, { template });
+    if (override) d.model = override.model;
     const model = modelFor(this.job.catalog, d);
     this.checkModelShape(model);
     if (model.tools === false) throw Error('TOOLS_NOT_SUPPORTED');
@@ -1321,11 +1373,17 @@ export class Runtime {
     o: AgentOptions,
   ): Promise<{ agent: Instance; inv: Invocation; outcome: Outcome }> {
     const state = ctx.slot.state;
+    const scope = o.frameOwner===undefined ? ctx.slot.id : JSON.stringify([ctx.run.id,ctx.frame.id,o.frameOwner]);
+    if(o.frameOwner!==undefined && o.frameOwner!==ctx.node.id &&
+        !(ctx.node.config.mode==='summary' && ctx.node.config.ownerNodeId===o.frameOwner))
+      throw Error('FOREIGN_INSTANCE');
     const map = (state.calls ??= {}) as Record<string, { id: string; invocation: string }>;
     let ref = map[o.key];
     const cwd = o.cwd ?? this.ws.path;
     if (!ref) {
-      let definition = o.definition;
+      const existing = o.reuse ? this.job.agents[o.reuse] : undefined;
+      if (o.reuse && existing?.scope !== scope) throw Error('FOREIGN_INSTANCE');
+      let definition = existing?.definition ?? o.definition;
       if (definition.optionalTools?.length) {
         const optionalTools = definition.optionalTools.filter(
           (name) => !['skill', 'read_skill_resource'].includes(name) && !name.startsWith('mcp__'),
@@ -1339,7 +1397,7 @@ export class Runtime {
           workspaceId: this.job.workspaceId,
           runId: this.job.run.id,
           slotId: ctx.slot.id,
-          nodeId: ctx.node.id,
+          nodeId: nodeLocation(ctx.run.root,ctx.frame,ctx.node.id) ?? ctx.node.id,
           workspace: this.current(),
           definition,
         });
@@ -1348,7 +1406,7 @@ export class Runtime {
       }
       let model: Model;
       try {
-        model = modelFor(this.job.catalog, definition);
+        model = existing?.model ?? modelFor(this.job.catalog, definition);
         this.checkModel(model);
       } catch (error) {
         if (modelPauseCode(error)) {
@@ -1363,8 +1421,8 @@ export class Runtime {
       }
       const env = [process.platform, cwd];
       if (definition.tools?.includes('shell')) env.push(interpreter());
-      const a = o.reuse ? this.job.agents[o.reuse] : createInstance(ctx.slot.id, definition, model, env);
-      if (!a || a.scope !== ctx.slot.id) throw Error('FOREIGN_INSTANCE');
+      const a = existing ?? createInstance(scope, definition, model, env);
+      if (!a || a.scope !== scope) throw Error('FOREIGN_INSTANCE');
       if (!o.reuse && preparedCapabilities) a.capabilities = preparedCapabilities;
       this.job.agents[a.id] = a;
       const inv = invoke(a, o.task);
@@ -1372,7 +1430,7 @@ export class Runtime {
       ctx.save('agent.created');
     }
     const agent = this.job.agents[ref.id];
-    if (agent.scope !== ctx.slot.id) throw Error('FOREIGN_INSTANCE');
+    if (agent.scope !== scope) throw Error('FOREIGN_INSTANCE');
     const inv = agent.invocations.find((i) => i.id === ref.invocation)!;
     const wasEnded = ended(inv);
     let paused = false;
@@ -1387,7 +1445,7 @@ export class Runtime {
         workspaceId: this.job.workspaceId,
         runId: this.job.run.id,
         slotId: ctx.slot.id,
-        nodeId: ctx.node.id,
+        nodeId: nodeLocation(ctx.run.root,ctx.frame,ctx.node.id) ?? ctx.node.id,
         get workspace() {
           return runtime.current();
         },
@@ -1431,6 +1489,7 @@ export class Runtime {
       const staticNames = extra
         .map((tool) => tool.definition.name)
         .filter((name) => !capabilityNames.has(name));
+      if(o.grantedTools) staticNames.push(...o.grantedTools);
       const tools = this.tools(ctx, cwd, agent, extra);
       const signal = o.signal ? AbortSignal.any([ctx.signal, o.signal]) : ctx.signal;
       const host = this.host(
@@ -1442,6 +1501,8 @@ export class Runtime {
       );
       const policy = host.policy!;
       host.policy = (call) => {
+        if(o.permitted && !o.permitted(call.name,call.arguments))return 'deny';
+        if(call.name==='candidate_diff')return this.policy('read_file');
         if (
           (inv.commits.result || inv.commits.blocker || inv.commits.review) &&
           (['shell', 'write_file', 'apply_patch'].includes(call.name) ||
@@ -1474,6 +1535,7 @@ export class Runtime {
       };
       const advanceOnce = async () => {
         const result = await advance(agent, inv.id, {
+          requireFinalText: o.requireFinalText,
           client: this.client(agent.model),
           tools,
           additionalTools: staticNames,
@@ -1494,6 +1556,7 @@ export class Runtime {
           host,
           save: ctx.save,
           blocked: o.blocked,
+          beforePrepare: () => o.beforePrepare?.(agent,inv),
           beforeRequest: () => {
             this.current();
             for (const name of agent.definition.tools ?? [])
@@ -1612,6 +1675,22 @@ export class Runtime {
       }
     }
     return released;
+  }
+  async stopCall(id:string,scope:string) {
+    const agent=this.job.agents[id];
+    if(!agent || agent.scope!==scope)throw Error('FOREIGN_INSTANCE');
+    const inv=agent.invocations.at(-1);
+    if(inv)for(const wait of waits(inv)){
+      const pending=this.job.interactions[wait.id];
+      if(pending)invalidate(pending,true);
+    }
+    cancel(agent);
+    await this.closeTools(id);
+  }
+  async closeTools(id: string) {
+    const shell = this.shells.get(id);
+    if (shell && !(await shell.close())) throw Error('CLEANUP_UNCONFIRMED');
+    this.shells.delete(id);
   }
   async stopProcesses() {
     await Promise.all([...this.shells.values()].map((s) => s.close()));

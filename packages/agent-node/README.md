@@ -7,6 +7,8 @@ kind: "package-reference"
 
 ## 概述
 
+宿主设置 `requireFinalText` 后，终结响应仅收集公开文本块，无正文时以同一调用补写一次。检查点的 `finalizing` 标志使恢复后的请求和调度都禁用工具。
+
 `@weave/agent-node` 驱动一个 Agent 实例完成连续的模型请求、工具批次和等待恢复。调用方负责提供模型、工具、授权与存储。独立运行不需要 HTTP、图引擎或数据库。
 
 ## 目录

@@ -29,7 +29,7 @@ export const BRIDGE_CHANNELS = {
 
 export const WINDOW_ACTIONS = ['minimize', 'toggleMaximize', 'requestClose'] as const;
 export const DIRECTORY_PURPOSES = ['create-project', 'open-project', 'move-project'] as const;
-export const REVEAL_KINDS = ['project', 'run', 'delivery', 'log'] as const;
+export const REVEAL_KINDS = ['project', 'run', 'log'] as const;
 export const FAULT_ACTIONS = ['retry', 'quit', 'showLogs'] as const;
 export const EDIT_ACTIONS = ['undo', 'redo', 'cut', 'copy', 'paste', 'selectAll'] as const;
 
@@ -91,7 +91,6 @@ export type RevealItem = {
   kind: RevealKind;
   projectId?: string;
   runId?: string;
-  artifactId?: string;
 };
 
 export type AppInfo = {

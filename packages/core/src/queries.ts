@@ -45,7 +45,6 @@ export function previewPrompt(projectId: string, input: PromptPreviewRequest, de
 export type RunQueryDeps = {
   load(id: string): Job;
   workspace(id: string): Versioned<Workspace> | undefined;
-  artifacts(): Versioned<Values>[];
   clean<T>(value: T): T;
 };
 
@@ -63,7 +62,6 @@ export function runSnapshot(id: string, deps: RunQueryDeps) {
     effective:
       !terminal(job.run.status) && mode !== 'deny' && override !== 'workspace' ? override : mode,
   };
-  view.artifacts = deps.artifacts().filter((a) => a.value.runId === id);
   return deps.clean(view);
 }
 

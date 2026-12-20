@@ -1,8 +1,14 @@
 import { fileGuidance } from './guidance';
 import { implement, fail, ok, schema, type Presenter, type Finished } from '@weave/tool';
-import { code, load, target, type FileAccess } from './paths';
+import { code, load, readText, target, type FileAccess } from './paths';
 type Position = { offset: number; columnOffset: number; mark: string };
-type Read = { path: string; lines: string[]; start: Position; next?: Position; total: number };
+type Read = {
+  path: string;
+  lines: string[];
+  start: Position;
+  next?: Position;
+  total: number;
+};
 const hint = (p: Position) => '续读 ' + JSON.stringify(p);
 const count = (s: string) => Array.from(s).length;
 function format(data: Read, limit: number) {
@@ -30,7 +36,13 @@ const presenter: Presenter = {
   measure: (r) => Math.min(count(r.modelContent), count(minimum(r))),
   render: (r, n) => (r.status === 'success' ? format(r.data as Read, n) : r.modelContent),
 };
-type Input = { path: string; offset?: number; limit?: number; columnOffset?: number; mark?: string };
+type Input = {
+  path: string;
+  offset?: number;
+  limit?: number;
+  columnOffset?: number;
+  mark?: string;
+};
 const num = { type: 'integer', minimum: 1 };
 export const readDefinition = {
   name: 'read_file',
@@ -46,7 +58,23 @@ export const readDefinition = {
     ['path'],
   ),
 };
-export function read(access: FileAccess) {
+export function read(access: FileAccess, exact = false) {
+  if (exact)
+    return implement<{ path: string }>(
+      {
+        ...readDefinition,
+        description: '读取完整 UTF-8 原文',
+        parameters: schema({ path: { type: 'string', minLength: 1 } }),
+      },
+      async ({ path }) => {
+        try {
+          const text = await readText(await target(access, path));
+          return ok(text, text);
+        } catch (error) {
+          return fail(code(error));
+        }
+      },
+    );
   return implement<Input>(
     readDefinition,
     async ({ path, offset = 1, columnOffset = 0, limit = 2000, mark }) => {

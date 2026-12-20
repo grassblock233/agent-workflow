@@ -368,10 +368,7 @@ function runPrimary(): void {
         }
       },
       async target(projectId, query) {
-        const suffix =
-          query.kind === 'run'
-            ? 'kind=run&runId=' + encodeId(query.runId)
-            : 'kind=delivery&artifactId=' + encodeId(query.artifactId);
+        const suffix = 'kind=run&runId=' + encodeId(query.runId);
         try {
           const response = await proxy.getJson(
             '/api/v1/projects/' + encodeId(projectId) + '/reveal?' + suffix,

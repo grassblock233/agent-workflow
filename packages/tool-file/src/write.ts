@@ -5,7 +5,7 @@ import { randomUUID } from 'node:crypto';
 import { implement, type Definition, fail, ok, schema, type ToolContext } from '@weave/tool';
 import { code, digest, load, target, sharedWrites, type FileAccess } from './paths';
 import { parsePatch, patchText, type Op } from './patch';
-async function prepare(access: FileAccess, ops: Op[]) {
+async function prepare(access: FileAccess, ops: Op[], exact: boolean) {
   const used = new Set<string>();
   const changes = [];
   for (const op of ops) {
@@ -30,11 +30,14 @@ async function prepare(access: FileAccess, ops: Op[]) {
     const lines = old?.lines ?? [];
     const eol = lines.filter((s) => s.endsWith('\r\n')).length > lines.length / 2 ? '\r\n' : '\n';
     const body =
-      op.kind === 'Update'
-        ? patchText(lines, op.chunks, eol)
-        : (op.content ?? '').replace(/^\ufeff/, '').replace(/\r?\n/g, eol);
+      exact && op.kind === 'Write'
+        ? op.content!
+        : op.kind === 'Update'
+          ? patchText(lines, op.chunks, eol)
+          : (op.content ?? '').replace(/^\ufeff/, '').replace(/\r?\n/g, eol);
     if (body.includes('\0')) throw Error('BINARY_FILE');
-    const text = op.kind === 'Delete' ? undefined : (old?.bom ? '\ufeff' : '') + body;
+    const text =
+      op.kind === 'Delete' ? undefined : (old?.bom && !(exact && op.kind === 'Write') ? '\ufeff' : '') + body;
     changes.push({
       kind: op.kind,
       path,
@@ -46,14 +49,20 @@ async function prepare(access: FileAccess, ops: Op[]) {
   }
   return { changes, signature: JSON.stringify([...used]) };
 }
-async function apply(access: FileAccess, ops: Op[], ctx: ToolContext, locks: typeof sharedWrites) {
+async function apply(
+  access: FileAccess,
+  ops: Op[],
+  ctx: ToolContext,
+  locks: typeof sharedWrites,
+  exact: boolean,
+) {
   const paths: string[] = JSON.parse(ctx.target!);
   try {
     ctx.afterSave(await locks.acquire(paths));
   } catch (e) {
     return fail(code(e));
   }
-  const prepared = await prepare(access, ops).catch((e) => code(e));
+  const prepared = await prepare(access, ops, exact).catch((e) => code(e));
   if (typeof prepared === 'string') return fail(prepared);
   if (prepared.signature !== ctx.target) return fail('TARGET_CHANGED');
   if (ctx.signal.aborted) return { status: 'cancelled' as const, reason: 'CANCELLED' };
@@ -103,13 +112,13 @@ export const patchDefinition = {
     '*** Begin Patch 到 *** End Patch，使用 *** Add File:、*** Update File:、*** Delete File:、*** Move to:，@@ 分块，空格/减号/加号标识上下文、删除、新增。',
   parameters: schema({ patch: str }),
 };
-export function writes(access: FileAccess, locks = sharedWrites) {
+export function writes(access: FileAccess, locks = sharedWrites, exact = false) {
   function writer<T>(definition: Definition, ops: (args: T) => Op[]) {
-    return implement<T>(definition, (args, ctx) => apply(access, ops(args), ctx, locks), {
+    return implement<T>(definition, (args, ctx) => apply(access, ops(args), ctx, locks, exact), {
       guidance: fileGuidance,
       async preflight(args) {
         try {
-          return (await prepare(access, ops(args))).signature;
+          return (await prepare(access, ops(args), exact)).signature;
         } catch (e) {
           throw Error(code(e));
         }
@@ -117,9 +126,7 @@ export function writes(access: FileAccess, locks = sharedWrites) {
     });
   }
   return [
-    writer<{ path: string; content: string }>(writeDefinition, (a) => [
-      { ...a, kind: 'Write', chunks: [] },
-    ]),
+    writer<{ path: string; content: string }>(writeDefinition, (a) => [{ ...a, kind: 'Write', chunks: [] }]),
     writer<{ patch: string }>(patchDefinition, (a) => parsePatch(a.patch)),
   ];
 }

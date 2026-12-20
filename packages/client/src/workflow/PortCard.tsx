@@ -16,12 +16,14 @@ import NodeStatusBadge from './NodeStatusBadge';
 import type { NodeOverlay } from './nodeStatus';
 
 export type Card = {
+  memoryAllowed?: boolean;
   id: string;
   round?: number;
   reason?: string;
   name: string;
   kind: Kind;
   shape: Shape;
+  labels?: { inputs: Record<string, string>; outputs: Record<string, string> };
   label: string;
   selected: boolean;
   compatible?: string[];
@@ -37,7 +39,7 @@ export type Card = {
     edit?: () => void;
     duplicate?: () => void;
     remove?: () => void;
-    toggleDisabled?: () => void;
+    summary?: () => void;
   };
 };
 
@@ -152,7 +154,8 @@ export function PortCard({ data }: NodeProps) {
   const toolbarAlign: 'start' | 'center' | 'end' =
     centerX < 110 ? 'start' : centerX > width - 110 ? 'end' : 'center';
   const portNames = JSON.stringify([Object.keys(shape.inputs ?? {}), Object.keys(shape.outputs ?? {})]);
-  const previous = useRef(portNames);
+  // 撤销会复用节点 ID 和尺寸，但重新挂载的端口仍需测量。
+  const previous = useRef<string | undefined>(undefined);
   useEffect(() => {
     if (previous.current !== portNames) update(id);
     previous.current = portNames;
@@ -180,7 +183,7 @@ export function PortCard({ data }: NodeProps) {
                   : '')
               }
             />
-            <b>{k}</b>
+            <b>{(data as Card).labels?.[input ? 'inputs' : 'outputs'][k] || k}</b>
             <small>
               {String(t)}
               {!String(t).endsWith('?') ? ' *' : ''}
@@ -228,16 +231,16 @@ export function PortCard({ data }: NodeProps) {
           >
             复制
           </button>
-          {kind !== 'memory' && (
+          {kind !== 'memory' && actions.summary && (
             <button
               type="button"
-              title={disabled ? '启用节点' : '禁用后跳过执行'}
+              title="添加总结调用"
               onClick={(event) => {
                 event.stopPropagation();
-                actions.toggleDisabled?.();
+                actions.summary?.();
               }}
             >
-              {disabled ? '启用' : '禁用'}
+              添加总结调用
             </button>
           )}
           <button
@@ -253,7 +256,7 @@ export function PortCard({ data }: NodeProps) {
           </button>
         </NodeToolbar>
       )}
-      {kind !== 'start' && kind !== 'memory' && (
+      {kind !== 'start' && kind !== 'memory' && kind !== 'note' && (
         <Handle
           type="target"
           position={Position.Top}
@@ -277,7 +280,7 @@ export function PortCard({ data }: NodeProps) {
         {handles(shape.inputs, true)}
         {handles(shape.outputs, false)}
       </div>
-      {kind === 'agent' && (
+      {kind === 'agent' && (data as Card).memoryAllowed && (
         <div className="port">
           <Handle type="target" position={Position.Left} id={memoryHandle} className="data-port" />
           <small>记忆</small>
@@ -303,7 +306,7 @@ export function PortCard({ data }: NodeProps) {
           ))}
         </>
       )}
-      {kind !== 'end' && kind !== 'memory' && (
+      {kind !== 'end' && kind !== 'memory' && kind !== 'note' && (
         <Handle
           type="source"
           position={Position.Bottom}

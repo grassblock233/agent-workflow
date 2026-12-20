@@ -1,6 +1,6 @@
 import type { AgentDefinition } from '@weave/agent-node';
-import type { Ports, Values } from '@weave/workflow';
-import type { ProjectHandoff, ProjectModule, ProjectTemplateRef, MissingDependency } from './project-model';
+import type { Ports } from '@weave/workflow';
+import type { ProjectModule, ProjectTemplateRef, MissingDependency } from './project-model';
 import type { ModelResource, Resource, Workflow } from './resources';
 import type { Summary } from './runs';
 
@@ -14,7 +14,6 @@ export type ProjectInfo = {
   updatedAt: string;
   defaultModelId?: string;
   template?: ProjectTemplateRef;
-  handoffs: ProjectHandoff[];
   workflows: Resource<Workflow>[];
   agents: Resource<AgentDefinition>[];
   modules: Resource<ProjectModule>[];
@@ -77,9 +76,8 @@ export type SkillSelection = { nodeId: string; source: string; id: string };
 
 export type ProjectRunStart = {
   workflowId: string;
-  inputs: Values;
   title?: string;
-  /** Explicit user-selected skills for root agent nodes; never merged into workflow inputs. */
+  /** Explicit user-selected skills by slash-separated agent invocation path; never merged into workflow inputs. */
   skillSelections?: SkillSelection[];
 };
 
@@ -103,6 +101,10 @@ export type LibraryAgent = {
 };
 
 export type LibraryModule = {
+  category?: string;
+  kind?: 'atomic'|'composite';
+  expandable?:boolean;
+  definition?:ProjectModule;
   id: string;
   name: string;
   scope: 'builtin' | 'project';

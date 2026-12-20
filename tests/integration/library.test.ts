@@ -26,18 +26,18 @@ const defaults = {
 function agentGraph(template: string, label?: string): Graph {
   return {
     nodes: [
-      { id: 'in', type: 'start', config: { outputs: { task: 'String' } } },
+      { id: 'in', type: 'start', config: { outputs: [{id:'task',label:'任务',default:'验证'}] } },
       {
         id: 'agent',
         type: 'agent',
         ...(label ? { label } : {}),
-        config: { template },
+        config: { template, mode:'normal', followRole:true,inputs:[{id:'task',label:'任务'}] },
       },
-      { id: 'out', type: 'end', config: { inputs: { text: 'String' } } },
+      { id: 'out', type: 'end', config: { inputs: [{id:'text',label:'正文'}] } },
     ],
     edges: [
-      { kind: 'data', from: ['in', 'task'], to: ['agent', 'task'] },
-      { kind: 'data', from: ['agent', 'text'], to: ['out', 'text'] },
+      { id:'in-task',kind: 'data', from: ['in', 'task'], to: ['agent', 'task'] },
+      { id:'out-text',kind: 'data', from: ['agent', 'text'], to: ['out', 'text'] },
     ],
   };
 }
@@ -253,13 +253,9 @@ test('HTTP：角色与模块库合并、复制、发布、引用与替换删除'
   assert.deepEqual(
     body.modules.map((row: { id: string }) => row.id),
     [
-      'multi-agent-debate',
-      'agent-execution',
-      'group-chat',
       'requirement-analysis',
-      'design-spec',
-      'task-planning',
-      'git-baseline',
+      'group-chat',
+      'review-panel',
       'task-execution',
     ],
   );
@@ -279,7 +275,7 @@ test('HTTP：角色与模块库合并、复制、发布、引用与替换删除'
   }[];
   const requirement = modules.find((row) => row.id === 'requirement-analysis')!;
   assert.equal(requirement.scope, 'builtin');
-  assert.equal(requirement.references.length, 1);
+  assert.equal(requirement.references.length, 0);
 });
 
 test('HTTP：供应商连接测试成功、缺凭据、失败分类与密钥不泄露', async (t) => {

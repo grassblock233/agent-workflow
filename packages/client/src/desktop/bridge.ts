@@ -31,7 +31,7 @@ export type DesktopMenuAction = (typeof DESKTOP_MENU_ACTIONS)[number];
 export type DesktopWindowRole = 'welcome' | 'project';
 export type DesktopWindowAction = 'minimize' | 'toggleMaximize' | 'requestClose';
 export type DesktopDirectoryPurpose = 'create-project' | 'open-project' | 'move-project';
-export type DesktopRevealKind = 'project' | 'run' | 'delivery' | 'log';
+export type DesktopRevealKind = 'project' | 'run' | 'log';
 export type DesktopEditAction = 'undo' | 'redo' | 'cut' | 'copy' | 'paste' | 'selectAll';
 
 export type DesktopResult<T> = { ok: true; value: T } | { ok: false; code: string };
@@ -57,7 +57,6 @@ export type DesktopRevealItem = {
   kind: DesktopRevealKind;
   projectId?: string;
   runId?: string;
-  artifactId?: string;
 };
 
 export type DesktopDirtyTab = { projectId: string; workflowId: string; name: string };
@@ -184,13 +183,6 @@ export async function revealDesktopItem(item: DesktopRevealItem): Promise<Deskto
 
 export async function revealDesktopProject(projectId: string): Promise<DesktopRevealOutcome> {
   return revealDesktopItem({ kind: 'project', projectId });
-}
-
-export async function revealDesktopArtifact(
-  projectId: string,
-  artifactId: string,
-): Promise<DesktopRevealOutcome> {
-  return revealDesktopItem({ kind: 'delivery', projectId, artifactId });
 }
 
 export async function revealDesktopRun(projectId: string, runId: string): Promise<DesktopRevealOutcome> {

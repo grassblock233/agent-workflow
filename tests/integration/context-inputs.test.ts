@@ -12,19 +12,12 @@ import type { TestContext } from 'node:test';
 
 const counterFixture = fileURLToPath(new URL('../fixtures/mcp-counter.mjs', import.meta.url));
 
-function debateWorkflow(config: Record<string, unknown>): any {
-  return {
-    nodes: [
-      { id: 'start', type: 'start', config: { outputs: { goal: 'String', material: 'JSON?' } } },
-      { id: 'discuss', type: 'module', config: { name: 'multi-agent-debate', ...config } },
-      { id: 'end', type: 'end', config: { inputs: { discussion: 'JSON' } } },
-    ],
-    edges: [
-      { kind: 'data', from: ['start', 'goal'], to: ['discuss', 'goal'] },
-      { kind: 'data', from: ['start', 'material'], to: ['discuss', 'material'] },
-      { kind: 'data', from: ['discuss', 'discussion'], to: ['end', 'discussion'] },
-    ],
-  };
+function debateWorkflow(config: Record<string, unknown>): import('@weave/workflow').Graph {
+ return {nodes:[
+ {id:'start',type:'input',config:{value:'讨论'}},
+ {id:'discuss',type:'module',config:{kind:'atomic',name:'group-chat',...config}},
+ {id:'end',type:'end',config:{inputs:[{id:'discussion',label:'讨论'}]}}],
+ edges:[{id:'in',kind:'data',from:['start','value'],to:['discuss','topic']},{id:'out',kind:'data',from:['discuss','text'],to:['end','discussion']}]};
 }
 function taskOf(request: Request) {
   const message = [...request.messages]
@@ -109,7 +102,7 @@ test('跨议题只交付当前议题的公开发言与已结束议题结论', as
     name: '跨议题讨论',
     graph: debateWorkflow({ rounds: 12 }),
   }).id;
-  const id = s.start({ workspaceId, workflowId, inputs: { goal: '讨论' } }).id;
+  const id = (await s.start({ workspaceId, workflowId })).id;
   await s.idle();
   assert.equal(s.snapshot(id).status, 'completed', s.snapshot(id).reason);
   const task = taskOf(requests[6]);
@@ -141,7 +134,7 @@ test('同一成员再次发言只补游标后的当前议题公开发言', async
     name: '连续发言',
     graph: debateWorkflow({ rounds: 12 }),
   }).id;
-  const id = s.start({ workspaceId, workflowId, inputs: { goal: '讨论' } }).id;
+  const id = (await s.start({ workspaceId, workflowId })).id;
   await s.idle();
   assert.equal(s.snapshot(id).status, 'completed', s.snapshot(id).reason);
   const task = taskOf(requests[5]);
@@ -150,84 +143,6 @@ test('同一成员再次发言只补游标后的当前议题公开发言', async
     task.messages.map((message: any) => message.text),
     ['乙的发言'],
   );
-});
-test('长 material 只交付紧凑索引，重复点名与跨议题不重复注入原文', async (t) => {
-  const long = '长材料正文'.repeat(3000);
-  const requirementText = '需求细节条目'.repeat(500);
-  const material = {
-    brief: long,
-    candidate: {
-      kind: 'requirement',
-      id: 'req-1',
-      version: 1,
-      title: '标题',
-      sections: [{ id: 'S1', title: '正文', markdown: long }],
-      requirements: [{ id: 'R-1', text: requirementText, sectionId: 'S1' }],
-      decisions: [],
-    },
-  };
-  const { s, workspaceId, requests } = environment(t, [
-    answer(
-      '',
-      call('create_topic', { title: '第一题' }, 't1'),
-      call('create_participant', { role: '甲' }, 'p1'),
-      call('create_participant', { role: '乙' }, 'p2'),
-      call('select_speaker', { topic: 'T1', member: 'P1', question: '问题一' }, 's1'),
-    ),
-    answer('T1甲第一次'),
-    answer('', call('select_speaker', { topic: 'T1', member: 'P2', question: '问题一' }, 's2')),
-    answer('T1乙'),
-    answer('', call('select_speaker', { topic: 'T1', member: 'P1', question: '问题一' }, 's3')),
-    answer('T1甲第二次'),
-    answer('', call('finish_topic', { topic: 'T1', converged: true, conclusion: 'T1结论' }, 'f1')),
-    answer(
-      '',
-      call('create_topic', { title: '第二题' }, 't2'),
-      call('select_speaker', { topic: 'T2', member: 'P1', question: '问题二' }, 's4'),
-    ),
-    answer('T2甲'),
-    answer(
-      '',
-      call('finish_topic', { topic: 'T2', converged: true, conclusion: 'T2结论' }, 'f2'),
-      call('finish_discussion', { summary: '完成' }),
-    ),
-    answer('结束'),
-  ]);
-  t.after(() => s.close());
-  const workflowId = s.library.publish('workflows', {
-    name: '长材料讨论',
-    graph: debateWorkflow({ rounds: 12 }),
-  }).id;
-  const id = s.start({ workspaceId, workflowId, inputs: { goal: '讨论', material } }).id;
-  await s.idle();
-  assert.equal(s.snapshot(id).status, 'completed', s.snapshot(id).reason);
-  const members = memberTasks(requests);
-  assert.equal(members.length, 4);
-  for (const { task } of members) {
-    const text = JSON.stringify(task);
-    assert.ok(!text.includes(long), '完整长材料不应进入成员输入');
-    assert.ok(!text.includes(requirementText), '完整需求条目不应进入成员输入');
-    assert.deepEqual(task.material.material.brief, {
-      omitted: true,
-      length: long.length,
-      preview: task.material.material.brief.preview,
-    });
-    assert.deepEqual(task.material.material.candidate.requirements, ['R-1']);
-    assert.deepEqual(task.material.material.candidate.sections, [
-      { id: 'S1', title: '正文', length: long.length },
-    ]);
-  }
-  const repeated = members[2].task;
-  assert.equal(repeated.topic.id, 'T1');
-  assert.deepEqual(
-    repeated.messages.map((message: any) => message.text),
-    ['T1乙'],
-  );
-  const crossTopic = members[3].task;
-  assert.equal(crossTopic.topic.id, 'T2');
-  assert.deepEqual(crossTopic.messages, []);
-  assert.match(JSON.stringify(crossTopic.conclusions), /T1结论/);
-  assert.ok(!JSON.stringify(crossTopic).includes('T1甲第一次'));
 });
 test('讨论主持人与模板成员均不继承角色技能/MCP 绑定', async (t) => {
   const { s, dir, workspaceId, requests } = environment(t, [
@@ -258,7 +173,7 @@ test('讨论主持人与模板成员均不继承角色技能/MCP 绑定', async 
     name: '绑定讨论',
     graph: debateWorkflow({ host: 'bound-host', participants: ['bound-member'], rounds: 4 }),
   }).id;
-  const id = s.start({ workspaceId, workflowId, inputs: { goal: '讨论' } }).id;
+  const id = (await s.start({ workspaceId, workflowId })).id;
   await s.idle();
   assert.equal(s.snapshot(id).status, 'completed', s.snapshot(id).reason);
   assert.ok(requests.length >= 3);

@@ -1,8 +1,0 @@
-{
-  "name": "图编辑 Agent",
-  "description": "读取当前子图并在运行时追加、修改未执行节点和连线",
-  "systemPrompt": "你可以用 read_graph 查看当前子图的节点、连线、可编辑节点与正在执行的节点，用 edit_graph 原子地追加节点、修改未执行节点配置或增删连线。只能修改未执行节点及其入边；整图校验失败会保留上一版，已完成节点不会重放。不要尝试添加入口、出口、module、call 或 subgraph 节点。修改完成后自然结束或调用 finish_task。",
-  "tools": ["read_file", "glob", "grep"],
-  "graphEdit": true,
-  "maxSteps": 40
-}

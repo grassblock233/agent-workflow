@@ -15,7 +15,7 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { basename, dirname, isAbsolute, join } from 'node:path';
-import type { ProjectHandoff, ProjectTemplateRef, Summary } from '@weave/contracts';
+import type { ProjectTemplateRef, Summary } from '@weave/contracts';
 import { PROJECT_FORMAT, RESOURCE_FORMAT, RUN_FORMAT } from './format';
 
 export type ProjectManifest = {
@@ -26,7 +26,6 @@ export type ProjectManifest = {
   updatedAt: string;
   defaultModelId?: string;
   template?: ProjectTemplateRef;
-  handoffs: ProjectHandoff[];
   source?: string;
 };
 
@@ -126,22 +125,6 @@ export function parseManifest(value: unknown): ProjectManifest | undefined {
   if (typeof v.name !== 'string' || !v.name.trim()) return;
   const date = (x: unknown) => (typeof x === 'string' && x ? x : undefined);
   const now = new Date().toISOString();
-  const handoffs: ProjectHandoff[] = Array.isArray(v.handoffs)
-    ? v.handoffs.flatMap((entry) => {
-        if (!entry || typeof entry !== 'object') return [];
-        const h = entry as Record<string, unknown>;
-        return ['from', 'output', 'to', 'input'].every((k) => typeof h[k] === 'string')
-          ? [
-              {
-                from: h.from as string,
-                output: h.output as string,
-                to: h.to as string,
-                input: h.input as string,
-              },
-            ]
-          : [];
-      })
-    : [];
   let template: ProjectTemplateRef | undefined;
   if (v.template && typeof v.template === 'object' && !Array.isArray(v.template)) {
     const t = v.template as Record<string, unknown>;
@@ -158,7 +141,6 @@ export function parseManifest(value: unknown): ProjectManifest | undefined {
       ? { defaultModelId: v.defaultModelId }
       : {}),
     ...(template ? { template } : {}),
-    handoffs,
     ...(typeof v.source === 'string' ? { source: v.source } : {}),
   };
 }

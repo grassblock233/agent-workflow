@@ -37,3 +37,5 @@ Status: implemented
 ## Testing
 
 客户端测试覆盖当前统一工作台：[runBinding](../../../../packages/client/tests/runBinding.test.ts) 覆盖按工作流绑定、模式/锁定与快照判定；[runLogic](../../../../packages/client/tests/runLogic.test.ts) 覆盖 trace 级别、调用耗时与用量、边传递值、focus、帧路径、SSE 辅助与分页；[runView](../../../../packages/client/tests/runView.test.ts) 覆盖过程分组、发言者过滤与检查器；[processModel](../../../../packages/client/src/run/processModel.ts) 用于公开过程归组；[bottomPanel](../../../../packages/client/tests/bottomPanel.test.ts)、[bottom](../../../../packages/client/tests/bottom.test.ts) 与 [history](../../../../packages/client/tests/history.test.ts) 覆盖底部页签、跨运行待办、问题汇总与历史筛选；[questionQueue](../../../../packages/client/tests/questionQueue.test.ts) 覆盖问题卡队列与草稿。浏览器用例的职责与场景见[浏览器回归](../../../../tests/e2e/README.md)，验收编号见[工作台验收场景](../../../../docs/development/acceptance.md)。
+
+根运行的启动条件和隐式交接规则以[根运行启动检查](../architecture/2026-12-19-root-run-admission.md)为准。

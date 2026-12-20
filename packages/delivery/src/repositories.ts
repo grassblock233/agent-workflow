@@ -5,7 +5,7 @@ import { ancestor, common, git, gitBytes, head, type Base } from '@weave/workflo
 import { fileChanges, fileText, reviewedDiff, reviewedFile, tree } from './repository-files';
 import {
   branchAt,
-  fingerprint,
+  initialConfirmation,
   inspectWorkspace,
   operationInProgress,
   trackedStatus,
@@ -21,6 +21,7 @@ type Apply = {
   expectedBranch?: unknown;
   expectedHead?: unknown;
   reviewedSha?: unknown;
+  deliveryId?:string;
 };
 const branchName = /^refs\/heads\/.+$/;
 const fullSha = /^[0-9a-f]{40}([0-9a-f]{24})?$/;
@@ -33,7 +34,7 @@ export class Repositories {
   constructor(
     private readonly database: Database,
     private readonly readWorkspace: (id: string) => Versioned<Workspace>,
-    private readonly reviewed: (run: string) => ReviewedRun,
+    private readonly reviewed: (run: string, deliveryId?:string) => ReviewedRun,
     private readonly changed: (run: string) => void,
     private readonly write?: <T>(workspaceId: string, run: () => Promise<T>) => Promise<T>,
   ) {}
@@ -129,7 +130,7 @@ export class Repositories {
             const entries = await git(root, 'ls-tree', '-r', '-z', indexTree);
             return entries.replace(/(^|\0)([0-7]+) (?:blob|commit) ([0-9a-f]+)\t/g, '$1$2 $3 0\t');
           };
-          if (confirmation !== fingerprint(branch + '\0' + index) || index !== (await staged()))
+          if (confirmation !== (await initialConfirmation(root, branch, index)) || index !== (await staged()))
             throw new Conflict('GIT_STATE_CHANGED', version);
           const candidate = await git(root, 'commit-tree', indexTree, '-m', 'Initial commit');
           save({ ...state, candidate });
@@ -155,21 +156,23 @@ export class Repositories {
     );
   }
 
-  private delivery(id: string, expected?: number) {
-    const source = this.reviewed(id);
+  private delivery(id: string, expected?: number,deliveryId?:string) {
+    if(deliveryId!==undefined&&(typeof deliveryId!=='string'||!deliveryId.trim()))throw Error('DELIVERY_NOT_FOUND');
+    const source = this.reviewed(id,deliveryId);
     if (expected !== undefined && source.version !== expected)
       throw new Conflict('VERSION_CONFLICT', source.version);
     const delivery = source.delivery as
       | {
           base?: Base;
           value?: {
+            deliveryId?:string;
             sha?: string;
             branch?: string;
             review?: { candidate?: string; passed?: boolean };
           };
         }
       | undefined;
-    if (!delivery) throw Error('DELIVERY_NOT_FOUND');
+    if (!delivery||deliveryId!==undefined&&delivery.value?.deliveryId!==deliveryId) throw Error('DELIVERY_NOT_FOUND');
     const base = delivery.base;
     const review = delivery.value?.review;
     const { sha, branch } = delivery.value ?? {};
@@ -186,11 +189,11 @@ export class Repositories {
       throw Error('DELIVERY_NOT_FOUND');
     const { root, writable } = this.workspace(source.workspaceId);
     if (base.root !== root) throw Error('WORKSPACE_REVOKED');
-    return { version: source.version, workspaceId: source.workspaceId, base, sha, branch, root, writable };
+    return {deliveryId:delivery.value?.deliveryId, version: source.version, workspaceId: source.workspaceId, base, sha, branch, root, writable };
   }
 
-  private async checkedDelivery(id: string, expected?: number) {
-    const delivery = this.delivery(id, expected);
+  private async checkedDelivery(id: string, expected?: number,deliveryId?:string) {
+    const delivery = this.delivery(id, expected,deliveryId);
     const top = await git(delivery.root, 'rev-parse', '--show-toplevel');
     if (
       realpathSync(top) !== delivery.root ||
@@ -228,11 +231,12 @@ export class Repositories {
     return { currentBranch, currentHead, deliveryHead, merged, applyError };
   }
 
-  async overview(id: string): Promise<DeliveryRepository> {
-    const delivery = await this.checkedDelivery(id);
+  async overview(id: string,deliveryId?:string): Promise<DeliveryRepository> {
+    const delivery = await this.checkedDelivery(id,undefined,deliveryId);
     const state = await this.target(delivery);
     const changes = await fileChanges(delivery.base, delivery.sha);
     return {
+      deliveryId:delivery.deliveryId,
       version: delivery.version,
       root: delivery.root,
       base: delivery.base.sha,
@@ -243,24 +247,24 @@ export class Repositories {
     };
   }
 
-  async files(id: string) {
-    const { root, sha } = await this.checkedDelivery(id);
+  async files(id: string,deliveryId?:string) {
+    const { root, sha } = await this.checkedDelivery(id,undefined,deliveryId);
     return { sha, files: await tree(root, sha) };
   }
 
-  async file(id: string, path: unknown) {
-    const { root, sha } = await this.checkedDelivery(id);
+  async file(id: string, path: unknown,deliveryId?:string) {
+    const { root, sha } = await this.checkedDelivery(id,undefined,deliveryId);
     const result = await reviewedFile(root, sha, path);
     return { ...result.file, sha, bytes: result.bytes, text: fileText(result.bytes) };
   }
 
-  async diff(id: string, path?: unknown) {
-    const { base, sha } = await this.checkedDelivery(id);
+  async diff(id: string, path?: unknown,deliveryId?:string) {
+    const { base, sha } = await this.checkedDelivery(id,undefined,deliveryId);
     return { sha, base: base.sha, patch: await reviewedDiff(base, sha, path) };
   }
 
-  async archive(id: string) {
-    const { root, sha } = await this.checkedDelivery(id);
+  async archive(id: string,deliveryId?:string) {
+    const { root, sha } = await this.checkedDelivery(id,undefined,deliveryId);
     return { sha, bytes: await gitBytes(root, 'archive', '--format=zip', sha) };
   }
 
@@ -279,9 +283,9 @@ export class Repositories {
     return this.command(
       command,
       'runs/' + id,
-      () => this.delivery(id, expectedVersion).root,
+      () => this.delivery(id, expectedVersion,input.deliveryId).root,
       async (saved, save) => {
-        const delivery = await this.checkedDelivery(id, expectedVersion);
+        const delivery = await this.checkedDelivery(id, expectedVersion,input.deliveryId);
         const { root, sha, workspaceId } = delivery;
         if (root !== saved.root || sha !== reviewedSha) throw Error('DELIVERY_CHANGED');
         const result = { branch: expectedBranch, before: expectedHead, sha, merged: true };
@@ -296,12 +300,14 @@ export class Repositories {
           throw new Conflict('CURRENT_BRANCH_MOVED', expectedVersion);
         if (current.applyError) throw new Conflict(current.applyError, expectedVersion);
         return this.guarded(workspaceId, async () => {
-          const fresh = this.delivery(id, expectedVersion);
+          const fresh = this.delivery(id, expectedVersion,input.deliveryId);
           if (fresh.root !== root || !fresh.writable) throw Error('WORKSPACE_REVOKED');
+          const recheck=await this.target(fresh);
+          if(recheck.applyError)throw new Conflict(recheck.applyError,expectedVersion);
           save({ ...saved, candidate: sha });
           if ((await branchAt(root)) !== expectedBranch || (await head(root)) !== expectedHead)
             throw new Conflict('CURRENT_BRANCH_MOVED', expectedVersion);
-          if (this.delivery(id, expectedVersion).root !== root) throw Error('WORKSPACE_REVOKED');
+          if (this.delivery(id, expectedVersion,input.deliveryId).root !== root) throw Error('WORKSPACE_REVOKED');
           try {
             await git(root, 'merge', '--ff-only', '--no-autostash', '--no-overwrite-ignore', sha);
           } catch (error) {

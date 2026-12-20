@@ -1,3 +1,4 @@
+import { emptyRepository } from '../fixtures/git';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdirSync } from 'node:fs';
@@ -9,19 +10,19 @@ import { answer, call } from '../fixtures/model';
 
 const graph: Graph = {
   nodes: [
-    { id: 'in', type: 'start', config: { outputs: { task: 'String' } } },
+    { id: 'in', type: 'start', config: { outputs: [{ id: 'task', label: '任务', default: '去掉标题首尾空格' }] } },
     {
       id: 'a',
       type: 'agent',
-      config: {
+      config: { mode:'normal',inputs:[{id:'task',label:'任务'}],
         definition: { name: '退出摘要验证', systemPrompt: '测试', tools: ['shell', 'ask_user'] },
       },
     },
-    { id: 'out', type: 'end', config: { inputs: { text: 'String' } } },
+    { id: 'out', type: 'end', config: { inputs: [{id:'text',label:'正文'}] } },
   ],
   edges: [
-    { kind: 'data', from: ['in', 'task'], to: ['a', 'task'] },
-    { kind: 'data', from: ['a', 'text'], to: ['out', 'text'] },
+    { id: 'e24', kind: 'data', from: ['in', 'task'], to: ['a', 'task'] },
+    { id: 'e25', kind: 'data', from: ['a', 'text'], to: ['out', 'text'] },
   ],
 };
 
@@ -37,6 +38,7 @@ test('退出摘要按非终态根运行统计，暂停、待审批、待办与�
   t.after(() => s.close().catch(() => undefined));
   const secondPath = join(root, '第二工程');
   mkdirSync(secondPath, { recursive: true });
+  emptyRepository(secondPath);
   const second = s.library.publish('workspaces', {
     name: '第二工程',
     path: secondPath,
@@ -45,7 +47,7 @@ test('退出摘要按非终态根运行统计，暂停、待审批、待办与�
   const flow = s.library.publish('workflows', { name: '退出摘要验证', graph });
 
   // 运行 A：等待 Shell 审批后暂停；暂停与待审批同时存在，属于同一根运行。
-  const first = s.start({ workspaceId, workflowId: flow.id, inputs: { task: '审批' } });
+  const first = await s.start({ workspaceId, workflowId: flow.id });
   await s.idle();
   const waiting = s.snapshot(first.runId);
   assert.equal(waiting.status, 'waiting');
@@ -56,10 +58,9 @@ test('退出摘要按非终态根运行统计，暂停、待审批、待办与�
   assert.equal(paused.status, 'paused');
 
   // 运行 B：后台 Shell 未确认，另有待回答的普通问题。
-  const secondRun = s.start({
+  const secondRun = await s.start({
     workspaceId: second.id,
     workflowId: flow.id,
-    inputs: { task: '后台' },
   });
   await s.idle();
   const background = s.snapshot(secondRun.runId);

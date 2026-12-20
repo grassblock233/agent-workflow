@@ -30,4 +30,4 @@ Status: implemented
 
 ## Testing
 
-[需求测试](../../../../tests/integration/requirements.test.ts)分别覆盖需求主持人与独立审查的先议程、重复角色、开场后追加成员、空议程、单人重复发言、仅剩次数点名规则、末轮收敛、末轮分歧和两个主持人在裁决中重启；模板角色按模板标识去重，参与门槛超过人数或发言上限在启动前拒绝。 [群聊测试](../../../../tests/integration/group-chat.test.ts)与既有[公开记录](../../../../tests/integration/public-speech.test.ts)验证通用讨论点名与整轮发言行为不变。
+需求测试（历史用例见 `a092159`）分别覆盖需求主持人与独立审查的先议程、重复角色、开场后追加成员、空议程、单人重复发言、仅剩次数点名规则、末轮收敛、末轮分歧和两个主持人在裁决中重启；模板角色按模板标识去重，参与门槛超过人数或发言上限在启动前拒绝。 [群聊测试](../../../../tests/integration/group-chat.test.ts)与既有[公开记录](../../../../tests/integration/public-speech.test.ts)验证通用讨论点名与整轮发言行为不变。

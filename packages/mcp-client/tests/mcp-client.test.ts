@@ -265,13 +265,15 @@ test('binary blocks, structured duplicates and result redaction work over stdio'
   await connection.close();
 });
 
-test('stderr is isolated, bounded and redacted; stdout is protocol only', async () => {
+test('stderr is isolated, bounded and redacted; stdout is protocol only', async (t) => {
   const chunks: string[] = [];
   const connection = await open(stdioTransport('stderr', { MCP_SECRET: 'stderr-secret-token' }), { onStderr: chunk => chunks.push(chunk) });
   const catalog = await connection.listTools();
   assert.equal(catalog.complete, true);
   const echo = await connection.callTool('echo', { text: 'still works' });
   assert.equal(echo.ok, true);
+  // stderr 和协议响应来自两条管道，等待测试服务写完最后一段诊断。
+  await t.waitFor(() => assert.match(chunks.join(''), /final \[redacted\]/));
   const stderr = connection.stderr();
   assert.ok(stderr.bytes <= 8192);
   assert.equal(stderr.text.includes('stderr-secret-token'), false);

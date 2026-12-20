@@ -221,6 +221,15 @@ export async function createTree(t: Tree, mutate: Mutate) {
     async () => ({ sha: await verifyTree(t, t.repo.sha) }),
   );
 }
+export async function integrationBranch(t:Tree,branch:string,mutate:Mutate) {
+  const next={...t,branch};
+  await mutate(t,'integration-branch',async()=>{
+    await verifyTree(t,t.head);
+    if((await changes(t.path)).length)throw Error('DIRTY_WORKTREE');
+    await git(t.path,'switch','-c',branch,'--no-track',t.head);
+  },async()=>({sha:await verifyTree(next,t.head)}),{branch});
+  t.branch=branch;
+}
 export async function merge(t: Tree, inputs: string[], mutate: Mutate) {
   const ordered = await reduceInputs(t.repo, inputs);
   for (const sha of ordered) {
@@ -391,6 +400,7 @@ export async function inspectGit(intent: Values, workspace: string): Promise<Val
     return proof;
   };
   if (step === 'create') await createTree(tree, readOnly);
+  else if(step==='integration-branch')await integrationBranch(tree,String(intent.branch),readOnly);
   else if (step === 'merge-' + intent.input) await merge(tree, [String(intent.input)], readOnly);
   else if (step === 'commit' || step.startsWith('resolve-')) {
     if (tree.head !== intent.expected) return;

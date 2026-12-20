@@ -6,7 +6,7 @@
 
 [Web](../../apps/web/README.md) 挂载工作台。[Server](../../apps/server/README.md) 在回环地址提供页面和 API。浏览器可以在任务执行期间关闭，运行服务负责调度与恢复。
 
-工作流引擎按连线调度节点。主持人点名、审查退回等流程由 `workflow-modules` 管理，模块和普通节点共用同一套 Agent 运行机制。群聊复用主持式讨论；动态执行由编排 Agent 组建成员并交付可执行子图，运行中的成员管理与图编辑由 Runtime 绑定到普通 Agent 的工具完成。
+工作流引擎按连线调度节点。主持人点名、审查退回等流程由 `workflow-modules` 管理，模块和普通节点共用同一套 Agent 运行机制。群聊复用主持式讨论；编排器提交计划，团队按获准版本执行。Runtime 核对实例身份和工具权限。
 
 ```mermaid
 flowchart TD
@@ -65,13 +65,13 @@ flowchart TD
 - 固定执行一次操作，使用 `tool`。挂载给 Agent 的工具仅供模型选择。
 - 用户需要改动阶段顺序或连线，使用可编辑的 `subgraph`。编排后才能确定的任务依赖也用子图，按轮次生成。
 - 内部控制依赖运行中的业务状态，使用 `module`。主持人可以换人发言，用户在画布上只需配置参与者和轮次。普通辅助函数直接留在所属模块。
-- 需要 Agent 在运行中按授权组建成员或修改当前子图，使用声明 `agentManage` 或 `graphEdit` 的普通 `agent` 节点，或 `agent-execution` 模块；两项能力单独授予，范围与限制由当前帧策略决定。
+- 需要多名成员共同完成任务时使用编排器。执行者仅在分派期间取得相应工作树的写入权。
 
 [图引擎](../../packages/workflow/README.md)还提供开始、结束和条件节点。工作流定义只使用注册的节点类型。角色、模型和工具在启动时绑定，运行中的权限仍由宿主核对。编辑资源不改写运行快照。取消作用于整次运行；系统暂停由运行服务在条件恢复后重新核验并继续，等待用户只阻塞相关调用。
 
-## 3. 两套内置工作流如何交接
+## 3. 工作流之间的调用
 
-[需求分析](../../templates/workflows/requirement-analysis/workflow.json)把讨论、独立审查和退回修订封装在模块内。原主持人保留上下文，审查组每轮独立。设计 Agent 根据获准需求编写设计规格。使用软件开发模板时，[自动交接](../../packages/core/README.md#自动交接与公开快照)把正式设计版本交给[任务编排与执行](../../templates/workflows/task-execution/workflow.json)，来源和目标各有自己的运行记录。
+[需求分析](../../templates/workflows/requirement-analysis/text.json)在一个组合实例中将群聊的需求原文交给普通设计 Agent。审查团可选，添加后每轮独立讨论。需要在同一次执行中使用另一张图时，通过 `call` 引用工程工作流。根运行结束后不会创建其他运行。
 
 编排器和编码 Agent 各自绑定系统提示词、模型、工具和独立上下文。下图以一个编码任务为例。
 
@@ -79,9 +79,8 @@ flowchart TD
 flowchart TD
     P["编排提示词、模型与独立上下文"] --> Planner["编排器 Agent"]
     PT["任务草稿、文件读取、用户提问"] --> Planner
-    Planner -->|提交并校验| Plan["正式任务计划 TaskPlan"]
-    Plan -->|导出| Doc["task.md"]
-    Plan -->|按配置确认| Graph["生成执行子图"]
+    Planner -->|提交并校验| Plan["已提交计划"]
+    Plan -->|按配置确认| Graph["激活团队"]
     Graph -->|任务依赖就绪| Tree["执行模块准备 Git 工作树"]
     Tree -->|任务、验收条件与工作目录| Coder["编码 Agent"]
     C["编码提示词、模型与独立上下文"] --> Coder
@@ -94,7 +93,7 @@ flowchart TD
     class Planner,Coder agent
 ```
 
-执行子图和 `task.md` 都来自同一份正式计划。修改导出的 Markdown 不会改变任务依赖或编码 Agent 的输入。
+任务依赖、分派和验证方法来自获准计划。用户需要文件时在图中显式连接写文件节点。
 
 角色原文定义稳定职责，模型请求使用按[角色与可见工具组装的系统消息](../backend/agent-prompt-sources.md#2-系统消息组装)。任务、验收要求和前置成果作为本次调用输入。每个实例独立积累上下文。画布记忆池由同一帧内的 Agent 按连线授权主动访问。程序维护依赖、版本和提交证据。审查通过后的文件从受审提交读取，更新用户分支还需要[快进确认](../backend/api.md#11-应用到当前分支)。
 
@@ -107,12 +106,12 @@ flowchart TD
 | [client](../../packages/client/README.md) | 欢迎页、工程外壳、画布、群聊、审批、交付，以及桌面导航适配器与标题栏外壳 | 以 `import type` 引用 `@weave/contracts`，从 `@weave/workflow/graph` 复用纯图校验；不依赖 Electron |
 | [contracts](../../packages/contracts/README.md) | 客户端、Core 与拆出包共用的公开请求、响应和视图类型 | 只引用 workflow、agent-node、system-prompt、tool、llm-api 的类型 |
 | [core](../../packages/core/README.md) | 应用服务、工程与运行协调、事务调度、宿主适配器、能力装配、工程终端、Git 清单与事件源 | projects、runtime、delivery、dao、workflow、workflow-modules、contracts、agent-node、tool、tool-file、llm-api、log、skill、skill-filesystem、tool-skill、mcp-client、mcp-manager、terminal |
-| [delivery](../../packages/delivery/README.md) | 受审 Git 结果核验、受审文件与差异读取、文档登记与导出 | contracts、dao、tool-file、workflow-modules |
+| [delivery](../../packages/delivery/README.md) | 受审 Git 结果核验、受审文件与差异读取 | contracts、dao、workflow-modules |
 | [http](../../packages/http/README.md) | Express 应用、会话与来源校验、REST 路由、终端事件与读取、桌面只读定位查询、SSE 编码与背压 | core、terminal |
 | [projects](../../packages/projects/README.md) | 工程生命周期、跨进程工程锁、目录迁移、`.weave/` 单份资源与公开运行镜像、资源库、模板与本机状态 | contracts、dao、workflow、agent-node |
-| [runtime](../../packages/runtime/README.md) | 节点处理器注册与执行、Agent 调用宿主、成员与记忆池、图编辑、运行投影 | contracts、workflow、workflow-modules、agent-node、system-prompt、tool 与工具包、llm-api、log |
+| [runtime](../../packages/runtime/README.md) | 节点处理器注册与执行、Agent 调用宿主、成员与记忆池、图编辑、运行投影 | contracts、workflow、workflow-modules、agent-node、context、system-prompt、tool 与工具包、llm-api、log |
 | [workflow](../../packages/workflow/README.md) | 图定义、依赖、节点执行与存储接口 | 无 |
-| [workflow-modules](../../packages/workflow-modules/README.md) | 主持讨论、群聊、规格、任务计划、动态 Agent 执行和 Git 工作树 | workflow、agent-node、tool、tool-file |
+| [workflow-modules](../../packages/workflow-modules/README.md) | 主持讨论、任务板、分派、独立审查和 Git 工作树 | workflow、agent-node、tool |
 | [agent-node](../../packages/agent-node/README.md) | 实例、调用与模型步骤 | context、llm-api、system-prompt、tool |
 | [system-prompt](../../packages/system-prompt/README.md) | 基础指导与纯函数提示词组装 | 无 |
 | [context](../../packages/context/README.md) | 消息估算、压缩和历史切分 | llm-api |
@@ -131,7 +130,7 @@ flowchart TD
 | [dao](../../packages/dao/README.md) | SQLite 事务、回执和检查点 | 无 |
 | [log](../../packages/log/README.md) | 轨迹、脱敏与诊断 | 无 |
 
-通用工具包定义调用与等待。具体工具通过工厂接收宿主能力。议题、任务草稿等操作依赖业务状态，由所属模块提供。讨论主持人使用模块内的 `create_participant`，默认工具目录不挂载角色管理包；声明 `agentManage` 的 Agent 在正式运行的成员管理作用域内由 Runtime 绑定 `agentTeam`，声明 `graphEdit` 的 Agent 绑定图编辑工具。
+通用工具包定义调用与等待。讨论主持人通过模块提供的 `create_participant` 邀请成员。编排器须有 `agentManage` 授权，计划与分派由[团队模块](../../packages/workflow-modules/README.md)维护。普通节点的工具授权与团队身份分开校验。
 
 技能与 MCP 由 [Core 的能力适配器](../../packages/core/src/capabilities.ts) 装配：技能目录来自 `skill-filesystem`，按实例加载通过 `tool-skill`，MCP 连接通过 `mcp-client` 与 `mcp-manager`。Core 以 `CapabilityHost` 窄接口把准备、工具、可见性、策略与释放交给 Runtime，不把连接、凭据或文件系统带进 Runtime。角色文件只保存逻辑绑定，本机服务配置与凭据留在本机状态，工程工作区保存绑定与授权；运行开始时固定能力快照，实例状态保存已加载集合。设计取舍见[能力包与运行时](../../.agents/notes/implemented/architecture/2026-12-19-capability-packages-and-runtime.md)与[能力授权与恢复](../../.agents/notes/implemented/architecture/2026-12-19-capability-authorization-and-recovery.md)。
 

@@ -1,5 +1,6 @@
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import type { ProjectInfo, Values } from '@weave/contracts';
+import { ProjectGitTask, type ProjectGitState } from './ProjectGit';
 import { status, type NodeCatalog } from '../api/index';
 import { projects } from '../api/projects';
 import Icon, { type IconName } from '../primitives/Icon';
@@ -39,6 +40,7 @@ export function visibleBottomTabs(snapshot: boolean): BottomTab[] {
 
 type Props = {
   project: ProjectInfo;
+  git?: ProjectGitState;
   projectId: string;
   nodes?: NodeCatalog;
   tab: BottomTab;
@@ -97,6 +99,7 @@ export default function BottomPanel({ collapsed, ...props }: Props & { collapsed
 }
 
 function PanelContent({
+  git,
   project,
   projectId,
   nodes,
@@ -176,7 +179,8 @@ function PanelContent({
     };
   }, [projectId, run?.id, pendingCounts, snapshot]);
 
-  const pendingTotal = bottomPendingTotal(project.runs, run);
+  const gitTask = !snapshot && git?.reason ? git : undefined;
+  const pendingTotal = bottomPendingTotal(project.runs, run) + (gitTask ? 1 : 0);
   const pendingList = useMemo(() => {
     const items = new Map<string, BottomPending>();
     const add = (snapshotRow: RunSnapshot) => {
@@ -197,6 +201,7 @@ function PanelContent({
 
   const delivery = run ? deliveryOf(run) : undefined;
   const issues = issuesFor(project, run, nodes);
+  const [retryError, setRetryError] = useState('');
 
   function issueAction(issue: BottomIssue) {
     if (issue.action === 'settings') {
@@ -279,16 +284,17 @@ function PanelContent({
       </header>
       <div className="studio-bottom-body" id="studio-bottom-panel" role="tabpanel">
         {tab === 'pending' &&
-          (pendingList.length || pendingRunsNotLoaded.length ? (
+          (gitTask || pendingList.length || pendingRunsNotLoaded.length ? (
             <>
               {snapshot && (
                 <p className="studio-bottom-note">只读快照仅显示记录时的待处理事项，不能在此回答或审批。</p>
               )}
               {!snapshot && (
                 <p className="studio-bottom-note">
-                  当前工程待处理 {pendingTotal} 项；点击条目会切换工作流并定位到所属节点或问题。
+                  当前工程待处理 {pendingTotal} 项。点击运行条目可定位到所属节点或问题。
                 </p>
               )}
+              {gitTask && <ProjectGitTask state={gitTask} />}
               <div className="studio-log-list">
                 {pendingList.map((item) => {
                   const content = (
@@ -346,6 +352,20 @@ function PanelContent({
         {tab === 'issues' && (
           <>
             {validation && <p className="proj-alert">草稿校验 · {validation}</p>}
+            {!snapshot && run?.status === 'paused' && run.reason === 'GIT_BASE_UNAVAILABLE' && (
+              <div>
+                <button className="proj-btn" type="button" onClick={async () => {
+                  setRetryError('');
+                  try {
+                    await projects.retryRecovery(projectId);
+                    onRefreshRun?.();
+                  } catch (error) {
+                    setRetryError((error as Error).message);
+                  }
+                }}>重新核对工程 Git</button>
+                {retryError && <p role="alert">{retryError}</p>}
+              </div>
+            )}
             {run && (
               <div className="studio-bottom-title">
                 <span>
@@ -427,7 +447,6 @@ function PanelContent({
                     snapshot={snapshot}
                     deliveryRevision={deliveryRevision}
                     refresh={() => onRefreshRun?.()}
-                    onOpenRun={(id) => onFocusRun?.(id, { tab: 'run' })}
                     inspect={(evidence) => onInspectEvidence?.(evidence)}
                   />
                 ) : (

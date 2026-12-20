@@ -70,6 +70,7 @@ export type PublicSlot = {
   node: string;
   status: NodeStatus;
   round: number;
+  feedbackUsed?: number;
   reason?: string;
   input?: Values;
   output?: Values;
@@ -79,6 +80,7 @@ export type PublicSlot = {
 };
 
 export type PublicFrame = {
+  feedbackCounts?: Record<string, number>;
   id: string;
   graph: Graph;
   status: Frame['status'];
@@ -89,7 +91,6 @@ export type PublicFrame = {
   edits?: GraphEditRecord[];
 };
 
-export type Handoff = { workflowId: string; output: string; input: string };
 
 export type CapabilityInstanceState = {
   instanceId: string;
@@ -103,7 +104,59 @@ export type CapabilityInstanceState = {
   }[];
 };
 
+export type TeamTaskView = {
+  id: string;
+  title: string;
+  description: string;
+  depends: string[];
+  member: string;
+  tree: string;
+  target: string;
+  verification: string;
+  revision: number;
+  progress?: string;
+  assignment?: string;
+  sha?: string;
+};
+export type TeamBoardView = {
+  frame: string;
+  owner: string;
+  instance: string;
+  plans: {
+    slot?: string;
+    id: string;
+    version: number;
+    reason: string;
+    reuse?: string;
+    digest: string;
+    members: { name: string; template: string; model?: string }[];
+    tasks: TeamTaskView[];
+    decision?: { kind: string; opinion: string };
+  }[];
+  teams: {
+    id: string;
+    generation: number;
+    version: number;
+    status: string;
+    wakes: number;
+    members: { id: string; instance: string; name: string; status: string; template: string; model?: string }[];
+    tasks: TeamTaskView[];
+    assignments: {
+      id: string; member: string; task?: string; invocation?: string; started: number; ended?: number;
+      text?: string; blocked?: string; sha?: string; unchanged?: boolean;
+    }[];
+    messages: {
+      id: string; from: string; to: string; sequence: number; body: string;
+      wake: boolean; task?: string; delivered?: string;
+    }[];
+  }[];
+  trees: {
+    id: string; generation: number; version: number; branch: string; path: string; head: string;
+    writer?: string; reason?: string; removed?: boolean;
+  }[];
+};
 export type Snapshot = Summary & {
+  boards?: TeamBoardView[];
   live?: boolean;
   shell?: { override: ShellPolicy; effective: Policy };
   usage: {
@@ -114,10 +167,8 @@ export type Snapshot = Summary & {
     cacheUnknown: boolean;
     context?: { value: number; window: number; input: number; occupancy: number };
   };
-  handoff?: Handoff & { runId?: string; error?: string };
   discussion: Trace[];
-  delivery?: Values;
-  specifications: Values[];
+  deliveries?: import('./delivery').ReviewedDelivery[];
   cleanup?: string[];
   workflow: Workflow;
   workspace: Workspace;
@@ -127,7 +178,6 @@ export type Snapshot = Summary & {
   actions: string[];
   output?: Values;
   reason?: string;
-  artifacts: Resource<Values>[];
   memoryPools?: MemoryPoolView[];
   capabilityState?: CapabilityInstanceState[];
   archive?: { state: 'pending' | 'done'; error?: string };

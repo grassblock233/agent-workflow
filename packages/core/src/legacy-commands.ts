@@ -54,6 +54,8 @@ function parseAnswers(value: unknown): Answer {
  */
 export async function executeLegacyCommand(service: Service, request: LegacyRequest): Promise<unknown> {
   const { method, name, id, verb, operation, action, command, target, key, body } = request;
+  if (name === 'runs' && !id && method === 'POST')
+    return service.start(body as Parameters<Service['start']>[0], { subject: 'local', command, target, key, body });
   // Run read-only Git probes outside SQLite. A previous receipt still takes precedence.
   const reconcile =
     name === 'runs' && method === 'POST' && verb === 'operations' && action === 'reconcile'
@@ -67,17 +69,6 @@ export async function executeLegacyCommand(service: Service, request: LegacyRequ
     { subject: 'local', command, target, key, body },
     (): Change => {
       const version = numeric(body.expectedVersion);
-      if (name === 'specs' && id === 'import' && method === 'POST')
-        return {
-          reply: service.documents.import(
-            body.workspaceId as string,
-            body.title as string,
-            body.markdown as string,
-            body.criteria as string[],
-          ),
-        };
-      if (name === 'artifacts' && id && verb === 'retry' && method === 'POST')
-        return { reply: service.documents.retry(id, version, body.action as string | undefined) };
       if (collections.includes(name as Collection)) {
         const key = name as Collection;
         if (method === 'POST' && !id) {
@@ -114,10 +105,6 @@ export async function executeLegacyCommand(service: Service, request: LegacyRequ
         }
       }
       if (name === 'runs') {
-        if (!id && method === 'POST') {
-          const result = service.start(body as Parameters<Service['start']>[0]);
-          return { reply: result, owner: 'runs/' + result.id };
-        }
         if (id && method === 'PUT' && verb === 'shell-policy')
           return {
             reply: service.setShellPolicy(id, version, body.mode as ShellPolicy),

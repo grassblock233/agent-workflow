@@ -181,3 +181,12 @@ test('首次限流退避，已有调用后断流停止，取消不再发送', as
   assert.equal((await client.stream({ ...req, signal: AbortSignal.abort() })).status, 'cancelled');
   assert.equal(sent, 2);
 });
+
+test('判断调用按协议指定 JSON 对象，普通请求不改变输出格式', () => {
+  const request = { ...req, jsonObject: true };
+  assert.deepEqual(encode(chat,request,false).response_format, {type:'json_object'});
+  const responses = {...chat, protocol:'responses' as const};
+  assert.deepEqual(encode(responses,request,false).text,{format:{type:'json_object'}});
+  assert.equal(encode(chat,req,false).response_format,undefined);
+  assert.equal(encode(responses,req,false).text,undefined);
+});

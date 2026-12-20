@@ -1,3 +1,4 @@
+import { portTypes } from '@weave/workflow/graph';
 import type {
   Graph,
   NodeType,
@@ -34,11 +35,11 @@ export function currentProjectModules(project: ProjectInfo): Resource<ProjectMod
 export function graphEndpoints(graph: Graph | undefined): Shape {
   if (!graph || !Array.isArray(graph.nodes)) return { inputs: {}, outputs: {} };
   const ends = graph.nodes.filter((node) => node?.type === 'end');
-  const inputs = (graph.nodes.find((node) => node?.type === 'start')?.config.outputs as Ports) ?? {};
-  const outputs = (ends[0]?.config.inputs as Ports) ?? {};
+  const inputs = portTypes(graph.nodes.find((node) => node?.type === 'start')?.config.outputs);
+  const outputs = portTypes(ends[0]?.config.inputs);
   for (const end of ends.slice(1)) {
     if (
-      JSON.stringify(Object.entries(end.config.inputs ?? {}).sort()) !==
+      JSON.stringify(Object.entries(portTypes(end.config.inputs)).sort()) !==
       JSON.stringify(Object.entries(outputs).sort())
     )
       throw Error('SUBGRAPH_EXIT_SHAPE');
@@ -51,8 +52,9 @@ export function checkModuleEndpoints(graph: Graph) {
   const count = graph.nodes.filter((node) => node.type === 'start').length;
   if (!count) throw Error('模块缺少入口。请从“基础”分类添加一个入口节点。');
   if (count > 1) throw Error(`模块中有 ${count} 个入口。请删除多余的入口，只保留 1 个。`);
-  if (!graph.nodes.some((node) => node.type === 'end'))
-    throw Error('模块缺少出口。请从“基础”分类添加至少一个出口节点。');
+  const exits = graph.nodes.filter((node) => node.type === 'end').length;
+  if (!exits) throw Error('模块缺少出口。请从“基础”分类添加一个出口节点。');
+  if (exits > 1) throw Error(`模块中有 ${exits} 个出口。请删除多余的出口，只保留 1 个。`);
   graphEndpoints(graph);
 }
 
@@ -128,6 +130,7 @@ export function resolveProjectModuleTarget(
   modules: readonly Resource<ProjectModule>[] | undefined,
 ): ProjectModuleTarget {
   const name = typeof config.name === 'string' ? config.name.trim() : '';
+  if(config.kind==='atomic'||config.kind==='composite') return {name,moduleName:name,known:false,missing:false};
   const explicit = config.projectModule === true;
   const valid = (modules ?? []).filter((row) => row && row.id === name && !!moduleGraphOf(row.value));
   const resource = valid.reduce<Resource<ProjectModule> | undefined>(
@@ -171,7 +174,7 @@ export function withProjectModuleTypes(
   }
   if (!current.size) return [...nodes];
   const ids = new Set(current.keys());
-  const result = nodes.filter((node) => !(node.type === 'module' && ids.has(node.name)));
+  const result = nodes.filter((node) => !(node.type === 'module' && !node.defaults?.kind && ids.has(node.name)));
   for (const [id, resource] of current) {
     const shape = safeGraphEndpoints(moduleGraphOf(resource.value));
     result.push({
@@ -191,10 +194,10 @@ export function withProjectModuleTypes(
 export function blankModuleGraph(): Graph {
   return {
     nodes: [
-      { id: 'start', type: 'start', config: { outputs: { task: 'String' } } },
-      { id: 'end', type: 'end', config: { inputs: { task: 'String' } } },
+      { id: 'start', type: 'start', config: { outputs: [{ id: 'task', label: '正文' }] } },
+      { id: 'end', type: 'end', config: { inputs: [{ id: 'task', label: '正文' }] } },
     ],
-    edges: [{ kind: 'data', from: ['start', 'task'], to: ['end', 'task'] }],
+    edges: [{ id: 'body', kind: 'data', from: ['start', 'task'], to: ['end', 'task'] }],
   };
 }
 

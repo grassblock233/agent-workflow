@@ -8,9 +8,11 @@ Status: implemented
 
 ## Decision
 
+[多项受审交付](2026-12-20-review-chain.md)由调用方明确选择，仓库适配器核对返回记录与请求身份。
+
 先把仓库查询、仓库状态、受审文件读取与文档导出移入 `packages/core/src/delivery/`，解除对运行内部状态的访问，再按四项条件评审并提取为 `@weave/delivery`。
 
-- `Repositories` 只接收数据库、当前工作区查询、受审结果读取 `(runId) => ReviewedRun` 与变更通知。`ReviewedRun` 传递运行版本、工作区 ID 与原始受审读取结果；版本冲突、交付存在性、基线、仓库根目录、`codex/` 分支、审查候选与实际 SHA、祖先关系、快进条件与结果提交仍由交付代码核对。
+- `Repositories` 只接收数据库、当前工作区查询、受审结果读取 `(runId, deliveryId?) => ReviewedRun` 与变更通知。`ReviewedRun` 传递运行版本、工作区 ID 与原始受审读取结果；版本冲突、交付存在性、基线、仓库根目录、`codex/` 分支、审查候选与实际 SHA、祖先关系、快进条件与结果提交仍由交付代码核对。
 - Core 的适配器在 `deliveryRun` 中保留“先查实时运行、再回退工程镜像”的来源选择，在 `reviewedRun` 中调用运行投影取得受审结果；交付模块不再导入 `Job`、`Library` 或 `reviewedDelivery`。
 - `Documents` 只接收数据库、当前工作区查询、共享 `WriteCoordinator` 与导出变更通知。`register` 改为接收 `{workspaceId, runId, workspace, document}`，由 Core 在检查点事务内传入这些值和文档；`import`、`read`、`designs`、`design`、`retry`、目录代次与导出写入沿用原有 `WriteCoordinator` 与数据库事务。
 - 四项建包条件均满足：交付可在临时 Git 仓库、内存数据库、临时目录与手写工作区/受审结果夹具下测试；交付包只依赖 `contracts`、`dao`、`tool-file`、`workflow-modules`，不导入 Core、Projects、Runtime 或 HTTP；继续复用现有数据库事务、文件锁、命令回执与提交后通知，没有第二个事务或调度中心；`Repositories`、`Documents` 与 `ReviewedRun` 是清晰入口，不暴露 Service 或可变运行状态。
@@ -31,4 +33,4 @@ Status: implemented
 
 ## Testing
 
-[仓库测试](../../../../packages/delivery/tests/repositories.test.ts)使用临时 Git 仓库与内存数据库覆盖状态、受审文件、差异、ZIP、确认与版本校验、快进应用、重复应用与无效受审结果；[文档导出测试](../../../../packages/delivery/tests/documents.test.ts)覆盖导入、读取、登记导出、冲突保留/覆盖/复制与重试及运行通知；[执行与交付](../../../../tests/integration/execution.test.ts)、[文件历史交付](../../../../tests/integration/file-delivery.test.ts)、[工程集成](../../../../tests/integration/projects.test.ts)与[浏览器工程交付](../../../../tests/e2e/business.ts)覆盖审批、交接、ZIP、预览、历史读取与快进保护。
+[仓库测试](../../../../packages/delivery/tests/repositories.test.ts)使用临时 Git 仓库与内存数据库覆盖状态、受审文件、差异、ZIP、确认与版本校验、快进应用、重复应用与无效受审结果；文档导出测试（历史实现见 `a092159`）覆盖导入、读取、登记导出、冲突保留/覆盖/复制与重试及运行通知；[执行与交付](../../../../tests/integration/execution.test.ts)、[文件历史交付](../../../../tests/integration/file-delivery.test.ts)、[工程集成](../../../../tests/integration/projects.test.ts)与[浏览器工程交付](../../../../tests/e2e/business.ts)覆盖审批、交接、ZIP、预览、历史读取与快进保护。

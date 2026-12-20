@@ -44,7 +44,7 @@ function failure(fn: () => unknown): Error {
   throw Error('EXPECTED_FAILURE');
 }
 
-test('工程角色保留新字段并驱动动态端口、能力校验与缺失报告', async (t) => {
+test('工程角色保留管理授权，校验工具与模型，拒绝角色端口和图编辑', async (t) => {
   const { service, dir } = setup(t);
   const info = service.projects.create({ name: '角色工程', path: dir('project'), templateId: 'blank' });
   const definition: AgentDefinition = {
@@ -52,15 +52,6 @@ test('工程角色保留新字段并驱动动态端口、能力校验与缺失�
     systemPrompt: '检查',
     tools: ['read_file'],
     model: 'default',
-    inputs: [
-      { name: 'task', type: 'String', required: true },
-      { name: 'count', type: 'Number', required: false },
-      { name: 'role', type: 'String', defaultValue: '审查者' },
-    ],
-    outputs: [
-      { name: 'verdict', type: 'JSON', required: true },
-      { name: 'report', type: 'String', required: false, kind: 'text' },
-    ],
     agentManage: true,
   };
   const created = service.projects.createAgent(info.id, { id: 'role', value: definition });
@@ -72,21 +63,19 @@ test('工程角色保留新字段并驱动动态端口、能力校验与缺失�
 
   const graph: Graph = {
     nodes: [
-      { id: 'in', type: 'start', config: { outputs: { task: 'String', count: 'Number?' } } },
-      { id: 'agent', type: 'agent', config: { template: 'role' } },
       {
-        id: 'out',
-        type: 'end',
-        config: { inputs: { text: 'String', verdict: 'JSON', report: 'String?' } },
+        id: 'agent',
+        type: 'agent',
+        config: {
+          mode: 'normal',
+          template: 'role',
+          followRole: true,
+          inputs: [{ id: 'task', label: '任务', default: '审查' }],
+        },
       },
+      { id: 'out', type: 'end', config: { inputs: [{ id: 'text', label: '正文' }] } },
     ],
-    edges: [
-      { kind: 'data', from: ['in', 'task'], to: ['agent', 'task'] },
-      { kind: 'data', from: ['in', 'count'], to: ['agent', 'count'] },
-      { kind: 'data', from: ['agent', 'text'], to: ['out', 'text'] },
-      { kind: 'data', from: ['agent', 'verdict'], to: ['out', 'verdict'] },
-      { kind: 'data', from: ['agent', 'report'], to: ['out', 'report'] },
-    ],
+    edges: [{ id: 'out-text', kind: 'data', from: ['agent', 'text'], to: ['out', 'text'] }],
   };
   service.projects.createWorkflow(info.id, { id: 'role-wf', value: { name: '角色流程', graph } });
   assert.deepEqual(service.validateProject(info.id, graph), { valid: true });
@@ -94,26 +83,14 @@ test('工程角色保留新字段并驱动动态端口、能力校验与缺失�
   assert.equal(entry.value.agentManage, true);
   assert.deepEqual(entry.value.outputs, definition.outputs);
 
-  // Required outputs need finish_task at validation time.
-  service.projects.updateAgent(info.id, 'role', {
-    value: { ...stored, enableFinishTask: false },
-    expectedVersion: 1,
-  });
-  assert.match(failure(() => service.validateProject(info.id, graph)).message, /OUTPUTS_REQUIRE_FINISH_TASK/);
-  service.projects.updateAgent(info.id, 'role', {
-    value: { ...stored, enableFinishTask: true },
-    expectedVersion: 2,
-  });
-
-  // A model without tool support cannot deliver named outputs even without explicit tools.
   service.library.publish(
     'models',
     { ...defaults.model, id: 'notools', name: '无工具模型', tools: false },
     'notools',
   );
   service.projects.updateAgent(info.id, 'role', {
-    value: { ...stored, tools: [], model: 'notools' },
-    expectedVersion: 3,
+    value: { ...stored, tools: ['read_file'], model: 'notools' },
+    expectedVersion: 1,
   });
   assert.match(failure(() => service.validateProject(info.id, graph)).message, /TOOLS_NOT_SUPPORTED/);
   assert.ok(
@@ -124,9 +101,18 @@ test('工程角色保留新字段并驱动动态端口、能力校验与缺失�
 
   // Definition validation covers ports, kinds and context access on save and publish.
   for (const bad of [
+    { ...definition, graphEdit: true },
+    { ...definition, inputs: [] },
+    { ...definition, outputs: [] },
     { ...definition, outputs: [{ name: 'text', type: 'String' }] },
     { ...definition, outputs: [{ name: 'v', type: 'String', kind: 'other' }] },
-    { ...definition, inputs: [{ name: 'x', type: 'String' }, { name: 'x', type: 'Number' }] },
+    {
+      ...definition,
+      inputs: [
+        { name: 'x', type: 'String' },
+        { name: 'x', type: 'Number' },
+      ],
+    },
     { ...definition, agentManage: 'yes' },
   ])
     assert.throws(
@@ -135,10 +121,10 @@ test('工程角色保留新字段并驱动动态端口、能力校验与缺失�
     );
   assert.throws(
     () =>
-      service.library.publish(
-        'agent-templates',
-        { ...definition, outputs: [{ name: 'data', type: 'JSON' }] } as AgentDefinition,
-      ),
+      service.library.publish('agent-templates', {
+        ...definition,
+        outputs: [{ name: 'data', type: 'JSON' }],
+      } as AgentDefinition),
     /INVALID_AGENT_TEMPLATE/,
   );
   const global = service.library.publish('agent-templates', {

@@ -13,7 +13,7 @@ export type RevealHost = {
   project(projectId: string): Promise<HostRevealResult>;
   target(
     projectId: string,
-    query: { kind: 'run'; runId: string } | { kind: 'delivery'; artifactId: string },
+    query: { kind: 'run'; runId: string },
   ): Promise<HostRevealResult>;
 };
 
@@ -103,12 +103,6 @@ export async function resolveReveal(input: {
     if (item.kind === 'run') {
       if (!item.runId) return { ok: false, code: 'INVALID_ARGUMENT' };
       target = await host.target(item.projectId, { kind: 'run', runId: item.runId });
-    } else if (item.kind === 'delivery') {
-      if (!item.artifactId) return { ok: false, code: 'INVALID_ARGUMENT' };
-      target = await host.target(item.projectId, {
-        kind: 'delivery',
-        artifactId: item.artifactId,
-      });
     } else {
       return { ok: false, code: 'INVALID_ARGUMENT' };
     }
@@ -119,7 +113,7 @@ export async function resolveReveal(input: {
   const file = realFile(target.path);
   // 文件必须位于已核验的工程目录内；符号链接越界或不存在都不交给系统打开。
   if (!file || !inside(root, file)) return { ok: false, code: 'REVEAL_NOT_FOUND' };
-  // run 与 delivery 若返回目录也不允许：只定位已生成/确认的文件。
+  // 运行镜像 若返回目录也不允许：只定位已生成/确认的文件。
   if (!existsSync(file)) return { ok: false, code: 'REVEAL_NOT_FOUND' };
   return { ok: true, kind: 'file', path: file };
 }

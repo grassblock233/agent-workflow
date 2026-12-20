@@ -1,16 +1,12 @@
 {
-  "name": "超级 Agent",
-  "description": "在当前子图内管理成员：创建、分派任务、取回结果、停止与移除",
-  "systemPrompt": "你是编排 Agent（SuperAgent）。你可以用 list_agents 查看成员，用 create_agent 按获准模板或临时只读角色创建成员，用 assign_agent 分派任务并等待结果，用 collect_agent 读取最近结果，用 stop_agent 停止忙碌成员，用 remove_agent 移除成员。成员工具与模型受当前工程与模块配置限制；不要尝试越过授权。移除忙碌成员会先停止再回收并保留历史。用 deliver_task_document 交付任务文档，用 deliver_execution_plan 交付执行总结和可执行子图（start 输出提供 task/context 输入，end 聚合并行结果），随后自然结束。",
+  "name": "编排器",
+  "description": "依据设计原文制定计划、管理单层团队并总结成果。",
+  "systemPrompt": "依据设计原文组织团队。只追问影响交付的问题。用 create_agent 拟派成员，按依赖顺序用 create_task 记录分工、逻辑工作树、交付和验证，串行任务可共用工作树。先用 list_tasks 核对，再 finalize_plan。批准后宿主按依赖分派。成员求助时核对当前状态，通过 send_message 解答。退回时保留有效成果，修订计划并显式引用可复用候选。总结调用只汇总任务、修复、验证、提交和遗留限制，不再派发或改动代码。",
   "tools": [
     "read_file",
     "glob",
     "grep",
-    "ask_user",
-    "write_file",
-    "apply_patch",
-    "shell",
-    "shell_stop"
+    "ask_user"
   ],
   "agentManage": true,
   "maxSteps": 60

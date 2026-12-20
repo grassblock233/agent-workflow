@@ -24,18 +24,22 @@ export interface ModuleRuntime {
   operation(key: string, value?: Effect): Effect | undefined;
   invalidate(slots: string[]): Promise<void>;
 
-  document(ctx: Execution, doc: import('./export').Document): void;
   checkRole(d: AgentDefinition): void;
   roles(): string[];
-  role(template: string): AgentDefinition;
+  role(template: string, override?: { model?: string }): AgentDefinition;
   agent(
     ctx: Execution,
     o: {
       key: string;
+      requireFinalText?: boolean;
       task: string;
       definition: AgentDefinition;
       cwd?: string;
       reuse?: string;
+      frameOwner?: string;
+      beforePrepare?: (agent: Instance, inv: Invocation) => void;
+      grantedTools?: string[];
+      permitted?: (name:string, args:unknown)=>boolean;
       publicSpeaker?: { discussion: string; topic: string };
       extra?: (agent: Instance, inv: Invocation) => Tool[];
       settle?: (wait: Wait) => Finished | undefined;
@@ -107,6 +111,3 @@ export function restrictedRole(
     granted,
   );
 }
-export * from './spec';
-export * from './export';
-export * from './stage';

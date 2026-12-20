@@ -86,6 +86,6 @@ console.log(members);
 
 ## 开发与验证
 
-[工厂入口](src/index.ts) 包含作用域检查和回调顺序。[独立测试](tests/agent-manage.test.ts) 覆盖同一批次内创建、停止并两次回收同一成员，以及 `agentTeam` 的列表、创建、分派等待、取回、停止与移除转发。集成宿主时还需核对越权模板、外部标识、所有者自删、跨作用域移除与临时角色权限；这些由[动态执行集成测试](../../tests/integration/agent-execution.test.ts)覆盖。
+[工厂入口](src/index.ts) 包含作用域检查和回调顺序。[独立测试](tests/agent-manage.test.ts) 覆盖同一批次内创建、停止并两次回收同一成员，以及 `agentTeam` 的列表、创建、分派等待、取回、停止与移除转发。[团队执行测试](../../tests/integration/team.test.ts)另行验证授权隔离、分派与换代。
 
 在仓库根目录执行 `node --import tsx --test packages/tool-agent-manage/tests/agent-manage.test.ts`。

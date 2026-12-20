@@ -1,3 +1,4 @@
+import { emptyRepository } from '../../../tests/fixtures/git';
 import test, { type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
@@ -374,6 +375,7 @@ test('停止状态机：冻结拒绝写并允许读与只读校验，resume 恢�
 
   const projectDir = join(dir, 'stop-project');
   mkdirSync(projectDir, { recursive: true });
+  emptyRepository(projectDir);
   const created = await call('POST', 'projects', {
     name: '停止验证',
     path: projectDir,
@@ -387,17 +389,16 @@ test('停止状态机：冻结拒绝写并允许读与只读校验，resume 恢�
       name: '等待流程',
       graph: {
         nodes: [
-          { id: 'in', type: 'start', config: { outputs: {} } },
+          { id: 'in', type: 'start', config: { outputs: [] } },
           {
             id: 'q',
-            type: 'tool',
-            config: { name: 'ask_user', arguments: { questions: [{ question: '继续？', type: 'text' }] } },
+            type:'question',config:{question:'继续？',type:'text'},
           },
-          { id: 'out', type: 'end', config: { inputs: { text: 'String' } } },
+          { id: 'out', type: 'end', config: { inputs: [{id:'text',label:'正文'}] } },
         ],
         edges: [
-          { kind: 'control', from: 'in', to: 'q' },
-          { kind: 'data', from: ['q', 'text'], to: ['out', 'text'] },
+          { id: 'e401', kind: 'control', from: 'in', to: 'q' },
+          { id: 'e402', kind: 'data', from: ['q', 'answer'], to: ['out', 'text'] },
         ],
       },
     },
@@ -405,7 +406,6 @@ test('停止状态机：冻结拒绝写并允许读与只读校验，resume 恢�
   assert.equal(workflow.status, 200);
   const started = await call('POST', `projects/${project.id}/runs`, {
     workflowId: 'wait-flow',
-    inputs: {},
   });
   assert.equal(started.status, 200);
   const { runId } = (await started.json()) as { runId: string };
@@ -463,7 +463,6 @@ test('停止状态机：冻结拒绝写并允许读与只读校验，resume 恢�
   assert.deepEqual(await projectBlocked.json(), { code: 'HOST_STOPPING' });
   const writeBlocked = await call('POST', `projects/${project.id}/runs`, {
     workflowId: 'wait-flow',
-    inputs: {},
   });
   assert.equal(writeBlocked.status, 503);
   assert.deepEqual(await writeBlocked.json(), { code: 'HOST_STOPPING' });

@@ -19,14 +19,10 @@ import { groupByScope, moduleScopeLabel, referenceSummary } from './logic';
 import { copyModuleId, currentProjectModules, moduleGraphOf, modulePortsOf } from '../workflow/moduleLogic';
 
 const moduleIcons: Record<string, IconName> = {
-  'git-baseline': 'git',
   'group-chat': 'people',
-  'task-planning': 'list-task',
-  'design-spec': 'file-earmark-ruled',
   'requirement-analysis': 'clipboard-data',
   'task-execution': 'check2-circle',
-  'multi-agent-debate': 'chat-dots',
-  'agent-execution': 'robot',
+  'review-panel': 'chat-dots',
 };
 
 type ModuleCard = {
@@ -95,6 +91,7 @@ function buildCards(
       outputs: entry.outputs ?? node?.outputs ?? {},
       references: entry.references ?? [],
       builtIn: true,
+      ...(entry.definition?{resource:{id:entry.id,version:entry.version??1,value:entry.definition}}:{}),
       callable: true,
     };
   };
@@ -179,7 +176,7 @@ export default function ModuleLibrary({
     event.stopPropagation();
     if (!card.resource || busyKey) return;
     if (
-      !confirm(`删除工程模块“${card.name}”？引用它的工作流不会自动修改，可能需要重新选择端口或替换模块。`)
+      !confirm(`删除工程模块“${card.name}”？已有组合副本会保留，删除后无法再从模块库添加该模块。`)
     )
       return;
     setBusyKey('remove:' + card.id);
@@ -300,7 +297,7 @@ export default function ModuleLibrary({
                           <strong>{card.name}</strong>
                           <span className="proj-badge">{moduleScopeLabel(card.scope)}</span>
                           {card.builtIn ? (
-                            <span className="proj-badge">仅可配置</span>
+                            <span className="proj-badge">{card.resource?'组合模块':'仅可配置'}</span>
                           ) : (
                             <span className="proj-badge">可编辑</span>
                           )}
@@ -333,7 +330,7 @@ export default function ModuleLibrary({
                       <footer className="lib-agent-actions">
                         {card.builtIn ? (
                           <>
-                            <small className="lib-muted">内置特殊模块仅能在工作流节点中配置。</small>
+                             {card.resource?<button type="button" className="proj-btn" onClick={event=>open(event,{kind:'copy',card})}>复制到工程</button>:<small className="lib-muted">内置特殊模块仅能在工作流节点中配置。</small>}
                             <button
                               type="button"
                               className="proj-btn"

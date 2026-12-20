@@ -69,14 +69,12 @@ const snapshot = (over: Partial<Snapshot> = {}): Snapshot => {
     pending: 0,
     usage: { input: 0, output: 0, cachedInput: 0, incomplete: false, cacheUnknown: false },
     discussion: [],
-    specifications: [],
     workflow: { name: '流程', graph: { nodes: [], edges: [] } },
       workspace: { name: '工程', path: '/tmp/project-1', grants: {} },
     graph,
     interactions: [],
     operations: [],
     actions: [],
-    artifacts: [],
     ...over,
   };
 };
@@ -301,11 +299,13 @@ test('SSE 辅助：事件清单、流地址、重连延迟、轮询间隔与 tra
     'snapshot.required',
     'stream.gap',
     'stream.delta',
-    'artifact.changed',
     'delivery.changed',
     'workspace.policy',
     'run.completed',
     'node.waiting',
+    'team.activated',
+    'worktree.assigned',
+    'judge.replied',
     'interaction.answered',
   ])
     assert.ok(events.includes(name), 'missing stream event ' + name);

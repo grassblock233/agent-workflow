@@ -9,6 +9,7 @@
   },
   "dependencies": {
     "@weave/agent-node": "1.0.0",
+    "@weave/context": "1.0.0",
     "@weave/contracts": "1.0.0",
     "@weave/llm-api": "1.0.0",
     "@weave/log": "1.0.0",

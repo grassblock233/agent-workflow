@@ -355,13 +355,13 @@ test('项目 trace、终止运行与交互草稿/回答 API 使用约定路径�
     // New runs start from the current definition: no version in the request body.
     reply = { status: 200, body: { id: 'r2', runId: 'r2', version: 1 } };
     hit = await call(() =>
-      projects.startRun('p1', { workflowId: 'wf', inputs: { task: '检查' } }),
+      projects.startRun('p1', { workflowId: 'wf', title: '检查' }),
     );
     assert.equal(hit.url, '/api/v1/projects/p1/runs');
     assert.equal(hit.init?.method, 'POST');
     assert.deepEqual(JSON.parse(String(hit.init?.body)), {
       workflowId: 'wf',
-      inputs: { task: '检查' },
+      title: '检查',
     });
 
     // Library reads never request an old definition by number.

@@ -2,7 +2,7 @@ import type { Graph } from '@weave/contracts';
 import { describeProjectError } from '../projects/logic';
 
 const messages = new Map(Object.entries({
-  INVALID_ENDPOINTS: '请只保留一个入口，或添加可启动流程的输入节点。',
+  INVALID_ENDPOINTS: '请保留一个出口。工作流最多允许一个入口，组合模块需要一个入口。',
   SUBGRAPH_EXIT_SHAPE: '多个出口的端口不一致。请检查各出口的端口名称、类型和必填设置。',
   INVALID_GRAPH: '画布结构无效，请检查节点和连线。',
   INVALID_NODE: '节点配置无效，请检查节点类型和标识是否重复。',

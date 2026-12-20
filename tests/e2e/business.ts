@@ -7,10 +7,8 @@ import assert from 'node:assert/strict';
 import express from 'express';
 import { Service } from '@weave/core';
 import { createHttp } from '@weave/http';
-import { renderSpec, type RequirementSpec } from '@weave/workflow-modules/shared';
-import { executionModel } from '../fixtures/execution';
-import { design } from '../fixtures/business';
-import { answer, model, scripted } from '../fixtures/model';
+import { startAnalysis, secondSelection, closeTopic } from '../fixtures/business';
+import { call, answer, model, scripted } from '../fixtures/model';
 import { repositoryFixture } from '../fixtures/git';
 const root = mkdtempSync(join(tmpdir(), 'Weave 浏览器 ')),
   dir = join(root, '笔记应用与编辑器');
@@ -26,15 +24,104 @@ writeFileSync(
 git('add', 'preview.html');
 git('commit', '-m', 'preview fixture');
 const base = git('rev-parse', 'HEAD');
-const fixture = executionModel();
+let finishRun!: () => void;
+const finishGate = new Promise<void>((resolve) => {
+  finishRun = resolve;
+});
+const fixture = scripted(
+  startAnalysis(),
+  answer('确认'),
+  answer('', secondSelection()),
+  answer('可取消'),
+  answer('', closeTopic(), call('finish_discussion', { summary: '确认' })),
+  answer('删除可取消'),
+  answer('点击删除时确认'),
+  answer(
+    '',
+    call('create_agent', { name: 'A', template: 'executor' }),
+    call('create_task', {
+      id: 'T1',
+      tree: 'W1',
+      title: '确认删除',
+      description: '删除前确认',
+      depends: [],
+      target: '增加确认行为',
+      verification: '检查实现',
+      member: 'A',
+    }),
+    call('finalize_plan'),
+  ),
+  answer('计划'),
+  answer(
+    '',
+    call('write_file', { path: 'delete.ts', content: 'export const confirmDelete = true;' }),
+    call('submit_task_result', { files: ['delete.ts'] }),
+  ),
+  answer('已实现确认'),
+  answer('', call('submit_integration', { files: [] })),
+  answer('汇总完成'),
+  answer('', call('candidate_diff')),
+  (r) => {
+    const result = r.messages.at(-1)?.content[0];
+    assert.ok(result?.type === 'tool-result');
+    return answer(
+      '',
+      call('submit_review', { verdict: 'failed', evidenceRefs: [JSON.parse(result.content).ref] }),
+    );
+  },
+  answer('需要防止重复提交'),
+  answer('{"result":false}'),
+  (r) => {
+    const block = r.messages.at(-1)!.content[0];
+    assert.ok(block.type === 'text' && block.text.includes('需要防止重复提交'));
+    const reuse = JSON.parse(block.text.split('\n').at(-1)!.replace('当前草稿与可复用候选 ', '')).candidate
+      .sha;
+    return answer(
+      '',
+      call('create_agent', { name: 'B', template: 'executor' }),
+      call('create_task', {
+        id: 'T2',
+        tree: 'W1',
+        title: '防止重复提交',
+        description: '增加提交保护',
+        depends: [],
+        target: '保护',
+        verification: '检查保护',
+        member: 'B',
+      }),
+      call('finalize_plan', { reuse }),
+    );
+  },
+  answer('修订计划'),
+  answer(
+    '',
+    call('write_file', { path: 'guard.ts', content: 'export const guard = true;' }),
+    call('submit_task_result', { files: ['guard.ts'] }),
+  ),
+  answer('已增加提交保护'),
+  answer('', call('submit_integration', { files: [] })),
+  answer('修订汇总完成'),
+  answer('', call('candidate_diff')),
+  (r) => {
+    const result = r.messages.at(-1)?.content[0];
+    assert.ok(result?.type === 'tool-result');
+    return answer(
+      '',
+      call('submit_review', { verdict: 'passed', evidenceRefs: [JSON.parse(result.content).ref] }),
+    );
+  },
+  answer('审查通过'),
+  answer('{"result":true}'),
+  async () => {
+    await finishGate;
+    return answer('已完成删除确认');
+  },
+);
 const s = new Service({
   templates: resolve('templates'),
   filename: join(root, 'db'),
   worktrees: join(root, 'trees'),
-  client: (m) => {
-    const send = async (request: Parameters<typeof fixture.send>[0]) => fixture.send(request);
-    return { model: m, stream: send, complete: send };
-  },
+  client: (m) => ({ ...fixture.client, model: m }),
   defaults: {
     provider: { name: 'fixture', baseURL: model.baseURL, protocol: 'chat' },
     model: {
@@ -52,7 +139,7 @@ const server = app.listen(0, '127.0.0.1');
 let previewProbes = 0;
 let zipResponse = '未收到 ZIP 请求';
 server.prependListener('request', (request, response) => {
-  if (request.url?.endsWith('/delivery/download')) {
+  if (request.url?.includes('/delivery/download')) {
     zipResponse = '已收到 ZIP 请求，响应尚未完成';
     response.once('close', () => {
       zipResponse = response.headersSent
@@ -75,7 +162,8 @@ p.on('pageerror', (e) => errors.push(e.message));
 p.setDefaultTimeout(10000);
 const button = (name: string) => p.getByRole('button', { name, exact: true });
 const cardTab = (name: string) => p.locator('.studio-card-tabs').getByRole('tab', { name, exact: true });
-const bottomTab = (name: string) => p.locator('.studio-bottom-tabs').getByRole('tab').filter({ hasText: name });
+const bottomTab = (name: string) =>
+  p.locator('.studio-bottom-tabs').getByRole('tab').filter({ hasText: name });
 const pendingRow = (text: string | RegExp) =>
   p.locator('.studio-bottom-body .studio-run-row').filter({ hasText: text }).first();
 const tabLabels = async (selector: string) =>
@@ -92,39 +180,64 @@ async function openPending(title: string | RegExp) {
 try {
   const project = s.projects.create({ name: '测试交付', path: dir, templateId: 'software-development' });
   s.projects.ensureWorkspace(project.id);
-  const designRef = s.documents.import(project.id, '标题', '去空格', ['全空白拒绝']);
-  const { runId } = s.startProject(project.id, {
-    workflowId: 'task-execution',
-    inputs: { design: designRef },
-  });
+  const { runId } = await s.startProject(project.id, { workflowId: 'software-development' });
   // 进行中的本机运行通过深链接定位到所属工作流标签，而不是独立运行页。
   await p.goto(url + '/#project/' + project.id + '/run/' + runId);
   await p.locator('.studio-canvas-run').waitFor();
-  await p.waitForURL(new RegExp('#project/' + project.id + '/workflow/task-execution'));
+  await p.waitForURL(new RegExp('#project/' + project.id + '/workflow/software-development'));
   assert.equal(await p.locator('.run-view').count(), 0);
   assert.equal(await p.getByRole('button', { name: '终止', exact: true }).count(), 1);
   assert.equal(await p.getByText('最近运行', { exact: true }).count(), 0);
   assert.equal(await p.getByRole('button', { name: '暂停', exact: true }).count(), 0);
   assert.equal(await p.getByRole('button', { name: '继续', exact: true }).count(), 0);
   assert.equal(await p.getByRole('button', { name: /重跑|试跑/ }).count(), 0);
-  assert.deepEqual(await p.locator('.studio-card-tabs').getByRole('tab').allInnerTexts(), ['节点', '属性', '运行', 'Git']);
+  assert.deepEqual(await p.locator('.studio-card-tabs').getByRole('tab').allInnerTexts(), [
+    '节点',
+    '属性',
+    '运行',
+    'Git',
+  ]);
   assert.deepEqual(await tabLabels('.studio-bottom-tabs'), ['待处理', '问题', '输出与交付', '终端']);
 
-  // 基线核对与计划确认不再内嵌在运行页中，而是通过“待处理”打开对应控件。
-  let dialog = await openPending('工作区有未提交变化，执行将使用独立工作树');
-  assert.equal(await dialog.locator('h2').innerText(), '工作区有未提交变化，执行将使用独立工作树');
+  const overview = p.locator('dialog.workflow-overview');
+  const enterOverview = async () => {
+    await button('工作流全览').click();
+    await overview.getByText('全部展开', { exact: true }).click();
+    await overview.getByRole('button', { name: '编排器', exact: true }).click();
+  };
+  await bottomTab('待处理').click();
+  await pendingRow(/确认执行计划 v1/).waitFor();
+  await enterOverview();
+  await overview
+    .locator('.team-view')
+    .getByText(/计划预览/)
+    .waitFor();
+  assert.equal(await overview.locator('.team-view details').count(), 0);
+  await overview.getByText('返回', { exact: true }).click();
+  let dialog = await openPending(/确认执行计划 v1/);
+  await dialog.getByText(/1 棵逻辑工作树/).waitFor();
+  await dialog.getByText('批准', { exact: true }).click();
+  await dialog.getByRole('button', { name: '提交回答', exact: true }).click();
+  await dialog.waitFor({ state: 'detached' });
+  dialog = await openPending(/确认执行起点/);
   await dialog.getByText('仅使用已提交的 HEAD', { exact: true }).click();
   await dialog.getByRole('button', { name: '提交回答', exact: true }).click();
   await dialog.waitFor({ state: 'detached' });
 
-  await bottomTab('待处理').click();
-  dialog = await openPending(/确认执行计划 v1？/);
-  await dialog.getByText(/依赖 T1、T2/).waitFor();
+  // 运行结束后仍留在当前工作流；受审交付在底部“输出与交付”中展示与操作。
+  dialog = await openPending(/确认执行计划 v2/);
   await dialog.getByText('批准', { exact: true }).click();
   await dialog.getByRole('button', { name: '提交回答', exact: true }).click();
   await dialog.waitFor({ state: 'detached' });
-
-  // 运行结束后仍留在当前工作流；受审交付在底部“输出与交付”中展示与操作。
+  await enterOverview();
+  await overview.locator('.team-diagram').waitFor();
+  finishRun();
+  await overview.getByRole('button', { name: '原编排器总结', exact: true }).click();
+  await overview
+    .locator('aside')
+    .getByText(/已完成删除确认/)
+    .waitFor();
+  await overview.getByText('返回', { exact: true }).click();
   await bottomTab('输出与交付').click();
   try {
     await p.getByRole('heading', { name: '独立审查通过', exact: true }).waitFor({ timeout: 60_000 });
@@ -132,7 +245,7 @@ try {
     const { status, reason } = s.snapshot(runId);
     throw new Error(`未显示独立审查通过，运行状态 ${status}，原因 ${reason ?? '未提供'}`, { cause });
   }
-  const result = s.snapshot(runId).output!.delivery as { branch: string; sha: string };
+  const result = s.snapshot(runId).deliveries![0];
   assert.equal(git('rev-parse', result.branch), result.sha);
   assert.equal(git('rev-parse', 'HEAD'), base);
   await button('差异').click();
@@ -146,7 +259,12 @@ try {
     filename = download.suggestedFilename();
     const failure = await download.failure();
     if (failure) throw new Error(failure);
-    assert.equal(readFileSync(await download.path()).subarray(0, 2).toString(), 'PK');
+    assert.equal(
+      readFileSync(await download.path())
+        .subarray(0, 2)
+        .toString(),
+      'PK',
+    );
   } catch (cause) {
     throw new Error(`ZIP 下载或校验失败，${filename}，${zipResponse}`, { cause });
   }
@@ -161,24 +279,34 @@ try {
   assert.equal(await button('应用到当前分支').isDisabled(), true);
   writeFileSync(join(dir, '.git/info/exclude'), '/.weave/\n', { flag: 'a' });
 
-  // 任务编排模块展开真实子帧：双击进入本次只读执行帧，子帧包含准备、编排与核验节点。
-  await p.locator('.studio-tab-pane:visible .react-flow__node[data-id="plan"]').dblclick();
+  // 任务编排模块展开真实子帧：从运行页进入只读执行帧，子帧包含编排、汇总、独立审查、判断与总结节点。
+  await p.locator('.studio-tab-pane:visible .react-flow__node[data-id="execution"]').click();
+  await cardTab('运行').click();
+  await button('查看上次执行子图').click();
   await p.locator('.studio-canvas-run').waitFor();
   await p.getByText(/只读快照 · 运行/).waitFor();
   await p.locator('.canvas-bar-hint').filter({ hasText: '上次执行子图（只读）' }).waitFor();
   const frameNodes = p.locator('.studio-canvas-run .react-flow__node');
-  for (const label of ['准备编排材料', '编排 Agent', '核验正式计划']) {
-    await frameNodes.filter({ hasText: label }).waitFor();
+  for (const label of ['编排器', '汇总 Agent', '审查 Agent', '判断 Agent', '原编排器总结']) {
+    await frameNodes.filter({ hasText: label }).first().waitFor();
   }
   const frameOptions = await p.getByLabel('选择子图帧').locator('option').allInnerTexts();
   assert.ok(frameOptions.length >= 2, '应出现根图与执行子帧');
   assert.ok(frameOptions.some((value) => /子图 \d+ · 已完成/.test(value)));
   // 返回后恢复当前草稿；快照中不显示 Git 与终端页签。
-  assert.deepEqual(await p.locator('.studio-card-tabs').getByRole('tab').allInnerTexts(), ['节点', '属性', '运行']);
-  assert.deepEqual(await p.locator('.studio-bottom-tabs').getByRole('tab').allInnerTexts(), ['待处理', '问题', '输出与交付']);
+  assert.deepEqual(await p.locator('.studio-card-tabs').getByRole('tab').allInnerTexts(), [
+    '节点',
+    '属性',
+    '运行',
+  ]);
+  assert.deepEqual(await p.locator('.studio-bottom-tabs').getByRole('tab').allInnerTexts(), [
+    '待处理',
+    '问题',
+    '输出与交付',
+  ]);
   await button('返回').click();
   await p.locator('.studio-canvas-run').waitFor({ state: 'detached' });
-  await p.locator('.studio-tab-pane:visible .react-flow__node[data-id="plan"]').waitFor();
+  await p.locator('.studio-tab-pane:visible .react-flow__node[data-id="execution"]').waitFor();
 
   const runHash = '#project/' + project.id + '/run/' + runId;
   // The project root is locked while the page holds an editing session; leave it before
@@ -188,7 +316,9 @@ try {
   await p.locator('.welcome').waitFor();
   // Reopen the same project without the live database or event stream.
   const archive = new Service({ filename: join(root, 'archive.db'), templates: resolve('templates') });
-  const archiveServer = createHttp(archive).use(express.static(resolve('dist'))).listen(0, '127.0.0.1');
+  const archiveServer = createHttp(archive)
+    .use(express.static(resolve('dist')))
+    .listen(0, '127.0.0.1');
   try {
     await once(archiveServer, 'listening');
     archive.projects.open({ path: dir });
@@ -199,8 +329,16 @@ try {
     await p.getByText(/只读快照 · 运行/).waitFor();
     assert.equal(await p.locator('.run-view').count(), 0);
     // 历史快照只读：没有实时 Git、终端、回答或执行控件，也不提供受审文件的写入操作。
-    assert.deepEqual(await p.locator('.studio-card-tabs').getByRole('tab').allInnerTexts(), ['节点', '属性', '运行']);
-    assert.deepEqual(await p.locator('.studio-bottom-tabs').getByRole('tab').allInnerTexts(), ['待处理', '问题', '输出与交付']);
+    assert.deepEqual(await p.locator('.studio-card-tabs').getByRole('tab').allInnerTexts(), [
+      '节点',
+      '属性',
+      '运行',
+    ]);
+    assert.deepEqual(await p.locator('.studio-bottom-tabs').getByRole('tab').allInnerTexts(), [
+      '待处理',
+      '问题',
+      '输出与交付',
+    ]);
     assert.equal(await p.getByRole('button', { name: '终止', exact: true }).count(), 0);
     assert.equal(await p.getByRole('button', { name: '运行', exact: true }).count(), 0);
     assert.equal(await button('差异').count(), 0);
@@ -209,14 +347,48 @@ try {
     await bottomTab('输出与交付').click();
     await p.getByRole('heading', { name: '独立审查通过', exact: true }).waitFor();
     assert.equal(await p.locator('.review-file').count(), 0);
+    await enterOverview();
+    await overview.locator('.team-view summary').first().waitFor();
+    await overview.locator('.overview-ports line').first().waitFor({ state: 'attached' });
+    const rounds = overview.locator('aside label').filter({ hasText: '当前轮' }).locator('select');
+    const team = overview.locator('.team-view');
+    await team.getByText(/B · 已销毁/).waitFor();
+    await rounds.selectOption('1');
+    await team.getByText(/A · 已销毁/).waitFor();
+    assert.equal(await team.getByText(/B · 已销毁/).count(), 0);
+    await overview
+      .getByText(/回边 0\/3/)
+      .first()
+      .waitFor({ state: 'attached' });
+    const message = overview.locator('.team-diagram g[aria-label]').first();
+    await message.locator('circle').click();
+    await overview.locator('.team-link[open]').first().waitFor();
+    await overview
+      .locator('.team-link[open]')
+      .getByText(/已实现确认/)
+      .waitFor();
+    await overview.getByRole('button', { name: '任务编排与执行', exact: true }).click();
+    await overview.locator('aside').getByText('本轮尚未发布结果').waitFor();
+    assert.doesNotMatch(await overview.locator('aside').innerText(), /已完成删除确认/);
+    await rounds.selectOption('2');
+    await overview.locator('aside').getByText(/已完成删除确认/).waitFor();
+    await overview.getByRole('button', { name: '编排器', exact: true }).click();
+    await team.getByText(/B · 已销毁/).waitFor();
+    assert.equal(await team.getByText(/已实现确认/).count(), 0);
+    await overview.getByLabel('显示消息连线').uncheck();
+    assert.equal(await overview.locator('.team-diagram g[aria-label]').count(), 0);
+    await overview.getByText('任务清单', { exact: true }).click();
+    await overview.getByText(/负责人/).waitFor();
+    assert.equal(await overview.getByText('批准', { exact: true }).count(), 0);
+    await overview.getByText('返回', { exact: true }).click();
   } finally {
     archiveServer.closeAllConnections();
     archiveServer.close();
     await archive.close();
   }
   // 回到当前工程的工作流画布，已结束的本机运行仍可在“输出与交付”中应用受审成果。
-  await p.goto(url + '/#project/' + project.id + '/workflow/task-execution');
-  await p.locator('.studio-tab').filter({ hasText: '任务编排与执行' }).waitFor();
+  await p.goto(url + '/#project/' + project.id + '/workflow/software-development');
+  await p.locator('.studio-tab').filter({ hasText: '软件开发' }).waitFor();
   await bottomTab('输出与交付').click();
   await p.getByRole('heading', { name: '独立审查通过', exact: true }).waitFor();
   const apply = button('应用到当前分支');
@@ -230,146 +402,67 @@ try {
   assert.equal(git('rev-parse', 'HEAD'), result.sha);
   assert.deepEqual(errors, []);
 
-  // 设计模块同样展开真实子帧：校验获准需求 → 设计编写者 → 校验并交付设计。
-  const designDir = join(root, '设计工程');
-  mkdirSync(designDir);
-  const designFixture = scripted(...design());
-  const ds = new Service({
-    templates: resolve('templates'),
-    filename: join(root, 'design.db'),
-    stateDir: join(root, 'design-state'),
-    client: (m) => ({ ...designFixture.client, model: m }),
-    defaults: {
-      provider: { name: 'fixture', baseURL: model.baseURL, protocol: 'chat' },
-      model: {
-        name: 'fixture',
-        providerId: 'default',
-        id: 'fixture',
-        window: model.window,
-        maxOutput: model.maxOutput,
-      },
-    },
-  });
-  const designApp = createHttp(ds);
-  designApp.use(express.static(resolve('dist')));
-  const designServer = designApp.listen(0, '127.0.0.1');
-  try {
-    await once(designServer, 'listening');
-    const designAddress = designServer.address();
-    assert.ok(designAddress && typeof designAddress !== 'string');
-    const designUrl = 'http://127.0.0.1:' + designAddress.port;
-    const designProject = ds.projects.create({
-      name: '设计子图工程',
-      path: designDir,
-      templateId: 'requirement-analysis',
-    });
-    const spec: RequirementSpec = {
-      kind: 'requirement',
-      id: 'req-e2e',
-      version: 1,
-      title: '笔记',
-      sections: [{ id: 'S1', order: 1, title: '保存', markdown: '保存前去掉标题首尾空格。' }],
-      requirements: [{ id: 'R-1', text: '去空格，拒绝全空白', sectionId: 'S1' }],
-      decisions: [],
-    };
-    const reqRef = { id: spec.id, version: spec.version };
-    ds.documents.register({
-      workspaceId: designProject.id,
-      runId: 'fixture',
-      workspace: ds.library.current('workspaces', designProject.id).value,
-      document: {
-        source: reqRef,
-        group: spec.id,
-        title: spec.title,
-        kind: 'requirement',
-        markdown: renderSpec(spec),
-        value: spec,
-      },
-    });
-    ds.projects.createWorkflow(designProject.id, {
-      id: 'design-flow',
-      value: {
-        name: '设计子图流程',
-        graph: {
-          nodes: [
-            { id: 'a', type: 'start', config: { outputs: { requirement: 'RequirementSpec' } } },
-            { id: 'd', type: 'module', config: { name: 'design-spec', author: 'designer' } },
-            { id: 'z', type: 'end', config: { inputs: { design: 'DesignSpec' } } },
-          ],
-          edges: [
-            { kind: 'data', from: ['a', 'requirement'], to: ['d', 'requirement'] },
-            { kind: 'data', from: ['d', 'design'], to: ['z', 'design'] },
-          ],
-        },
-      } as never,
-    });
-    const designRun = ds.startProject(designProject.id, {
-      workflowId: 'design-flow',
-      inputs: { requirement: reqRef },
-    });
-    await ds.idle();
-    const designView = ds.snapshot(designRun.runId);
-    assert.equal(designView.status, 'completed', designView.reason);
-    const parent = designView.graph.slots.find((slot) => slot.node === 'd');
-    assert.ok(parent?.child, '设计模块应展开真实执行子帧');
-    assert.deepEqual(
-      parent!.child!.graph.nodes.map((node) => node.label ?? node.id),
-      ['in', '校验获准需求', '设计编写者', '校验并交付设计', 'out'],
-    );
-    const designErrors: string[] = [];
-    const dp = await browser.newPage({
-      locale: 'zh-CN',
-      timezoneId: 'UTC',
-      viewport: { width: 1440, height: 900 },
-    });
-    dp.on('pageerror', (error) => designErrors.push(error.message));
-    dp.setDefaultTimeout(10000);
-    try {
-      await dp.goto(designUrl + '/#project/' + designProject.id + '/run/' + designRun.runId);
-      await dp.locator('.studio-canvas-run').waitFor();
-      await dp.getByText(/只读快照 · 运行/).waitFor();
-      const designNode = dp.locator('.studio-canvas-run .react-flow__node[data-id="d"]');
-      await designNode.waitFor();
-      await designNode.dblclick();
-      for (const label of ['校验获准需求', '设计编写者', '校验并交付设计']) {
-        await dp.locator('.studio-canvas-run .react-flow__node').filter({ hasText: label }).waitFor();
-      }
-      const designFrames = await dp.getByLabel('选择子图帧').locator('option').allInnerTexts();
-      assert.ok(designFrames.length >= 2, '设计快照应提供根图与执行子帧');
-      assert.equal(await dp.locator('.run-view').count(), 0);
-
-      // 模块节点属性只显示当前工程定义，不提供历史实现或版本选择。
-      // 从快照深链切到工作流 hash 时重新加载以进入编辑画布。
-      await dp.goto(designUrl + '/#project/' + designProject.id + '/workflow/design-flow');
-      await dp.reload();
-      await dp.locator('.studio-shell').waitFor();
-      await dp.locator('.studio-tab').filter({ hasText: '设计子图流程' }).waitFor();
-      await dp.locator('.studio-canvas-run').waitFor({ state: 'detached' });
-      await dp.locator('.studio-tab-pane:visible .react-flow__node[data-id="d"]').click();
-      await dp.locator('.studio-card-tabs').getByRole('tab', { name: '属性', exact: true }).click();
-      await dp.locator('.studio-card-body input').first().waitFor();
-      const propsText = await dp.locator('.studio-card-body').innerText();
-      assert.match(propsText, /设计与验收条件|设计编写者/);
-      // 模块节点属性使用当前定义，不再提供实现或历史版本选择。
-      assert.doesNotMatch(propsText, /版本|实现|历史定义/);
-      const moduleSelects = await dp.locator('.studio-card-body select').evaluateAll((selects) =>
-        selects.map((select) => (select.getAttribute('aria-label') ?? '') + ' ' + (select.closest('label')?.textContent ?? '')),
-      );
-      assert.equal(moduleSelects.some((text) => /实现|版本/.test(text)), false, moduleSelects.join(' | '));
-      assert.deepEqual(designErrors, []);
-    } finally {
-      await dp.close();
-    }
-  } finally {
-    designServer.closeAllConnections();
-    designServer.close();
-    await ds.close();
+  const editorNodes = p.locator('.studio-tab-pane:visible .react-flow__node');
+  await cardTab('节点').click();
+  await button('写入文件').click();
+  const contentRow = p.locator('[data-tool-parameter="content"]');
+  await contentRow.waitFor();
+  await button('选择路径').waitFor();
+  await button('适应全图').click();
+  await editorNodes.locator('[data-handleid="design"].source').dragTo(contentRow);
+  await contentRow.getByText(/来自.*需求分析/).waitFor();
+  await contentRow.getByRole('combobox').selectOption('literal');
+  const affected = p.getByRole('dialog', { name:'确认端口变更' });
+  await affected.getByText('取消').click();
+  await affected.waitFor({state:'detached'});
+  await contentRow.getByText(/来自.*需求分析/).waitFor();
+  await button('撤销').click();
+  await button('撤销').click();
+  await contentRow.waitFor({state:'detached'});
+  await editorNodes.and(p.locator('[data-id="execution"]')).dblclick();
+  const lead = editorNodes.and(p.locator('[data-id="lead"]'));
+  const finish = editorNodes.and(p.locator('[data-id="finish"]'));
+  await finish.click();
+  p.once('dialog', (d) => d.accept());
+  await p.locator('.node-toolbar [title="删除节点"]').click();
+  await finish.waitFor({ state: 'detached' });
+  for (let i = 0; i < 2; i++) {
+    await lead.click();
+    await p.locator('.node-toolbar [title="添加总结调用"]').click();
+    await cardTab('属性').click();
+    assert.equal(await p.getByLabel('原编排器', { exact: true }).inputValue(), 'lead');
   }
-  console.log('通过工程审批、受审文件、隔离预览、下载与确认快进；设计/计划模块展开真实子帧');
+  await button('撤销').click();
+  await button('撤销').click();
+  await finish.waitFor();
+  await p.reload();
+  await p.locator('.studio-tab-pane:visible .react-flow__node[data-id="analysis"]').dblclick();
+  await p.locator('.studio-tab-pane:visible .react-flow__node[data-id="designer"]').waitFor();
+  assert.equal(await p.locator('.studio-canvas-run').count(), 0);
+  await p.locator('.studio-tab-pane:visible .react-flow__node[data-id="designer"]').click();
+  await cardTab('属性').click();
+  const label = p.getByLabel('显示名称', { exact: true });
+  await label.fill('临时设计草稿');
+  const viewport = p.locator('.studio-tab-pane:visible .react-flow__viewport');
+  const transform = await viewport.getAttribute('style');
+  await button('工作流全览').click();
+  await overview.getByText('展开一层', { exact: true }).click();
+  await overview.getByText('临时设计草稿', { exact: true }).click();
+  for (const key of ['Control+z', 'Control+v', 'Delete']) await p.keyboard.press(key);
+  await overview.getByText('全部收起', { exact: true }).click();
+  assert.equal(await overview.locator('.overview-box').count(), 4);
+  await overview.getByText('返回', { exact: true }).click();
+  assert.equal(await label.inputValue(), '临时设计草稿');
+  assert.equal(await viewport.getAttribute('style'), transform);
+  await button('撤销').click();
+  assert.equal(await label.inputValue(), '设计 Agent');
+  assert.deepEqual(errors, []);
+  console.log('通过单图软件开发、团队审批、两个组合帧、历史、受审下载与快进确认');
 } catch (e) {
   console.error(errors, (await p.locator('body').innerText()).slice(0, 1500));
   throw e;
 } finally {
+  finishRun();
   await browser.close();
   server.close();
   await s.close();

@@ -121,26 +121,6 @@ export function projectRoutes(api: Router, service: Service) {
       res.json(service.filter.clean({ kind, path: file }));
       return;
     }
-    if (kind === 'delivery') {
-      const artifactId = text(req.query.artifactId);
-      if (!REVEAL_ID.test(artifactId)) throw Error('INVALID_ARGUMENT');
-      const artifact = service
-        .artifacts()
-        .find(
-          (row) =>
-            row.id === artifactId &&
-            (row.value as { workspaceId?: unknown } | undefined)?.workspaceId === projectId,
-        );
-      if (!artifact) throw Error('ARTIFACT_NOT_FOUND');
-      const value = artifact.value as Record<string, unknown>;
-      if (!['written', 'kept', 'copy', 'conflict'].includes(String(value.status)))
-        throw Error('REVEAL_NOT_LOCAL');
-      const candidate = typeof value.copy === 'string' ? value.copy : value.path;
-      if (typeof candidate !== 'string' || !candidate) throw Error('REVEAL_NOT_LOCAL');
-      const file = realFileInside(root, candidate, 'REVEAL_NOT_LOCAL');
-      res.json(service.filter.clean({ kind, path: file }));
-      return;
-    }
     throw Error('INVALID_ARGUMENT');
   });
   api.post('/projects/:id/prompt-preview', async (req, res, next) => {
@@ -171,10 +151,6 @@ export function projectRoutes(api: Router, service: Service) {
   });
 
   api.get('/projects/:id/workflows', (req, res) => send(res, projects.workflows(String(req.params.id))));
-  api.get('/projects/:id/workflows/:workflowId/form', (req, res) => {
-    if (req.query.version !== undefined) throw Error('INVALID_VERSION');
-    send(res, projects.workflowForm(String(req.params.id), String(req.params.workflowId)));
-  });
   api.get('/projects/:id/workflows/:workflowId', (req, res) => {
     if (req.query.version !== undefined) throw Error('INVALID_VERSION');
     send(res, projects.workflow(String(req.params.id), String(req.params.workflowId)));
@@ -313,10 +289,7 @@ export function projectRoutes(api: Router, service: Service) {
       const body = req.body ?? {};
       if (!body || typeof body !== 'object' || Array.isArray(body)) throw Error('INVALID_REQUEST');
       if (typeof body.workflowId !== 'string' || !body.workflowId.trim()) throw Error('INVALID_WORKFLOW');
-      const inputs =
-        body.inputs && typeof body.inputs === 'object' && !Array.isArray(body.inputs)
-          ? (body.inputs as Record<string, unknown>)
-          : {};
+      if ('inputs' in body) throw Error('INVALID_RUN_INPUTS');
       const skillSelections = Array.isArray(body.skillSelections)
         ? body.skillSelections.map((item: any) => ({
             nodeId: String(item?.nodeId ?? ''),
@@ -324,21 +297,12 @@ export function projectRoutes(api: Router, service: Service) {
             id: String(item?.id ?? ''),
           }))
         : [];
-      const preflight = await service.preflightRunCapabilities(
-        String(req.params.id),
-        body.workflowId,
-        skillSelections,
-      );
-      if (!preflight.valid) {
-        const first = preflight.issues[0]!;
-        throw Error(first.code + ' ' + first.message);
-      }
+      if ('handoff' in body) throw Error('INVALID_HANDOFF');
       if (body.version !== undefined) throw Error('INVALID_VERSION');
       send(
         res,
-        service.startProject(String(req.params.id), {
+        await service.startProject(String(req.params.id), {
           workflowId: body.workflowId,
-          inputs,
           title: typeof body.title === 'string' ? body.title : undefined,
           ...(skillSelections.length ? { skillSelections } : {}),
         }),
@@ -346,11 +310,6 @@ export function projectRoutes(api: Router, service: Service) {
     } catch (error) {
       next(error);
     }
-  });
-  api.post('/projects/:id/runs/:runId/save-module', (req, res) => {
-    const body = req.body ?? {};
-    if (!body || typeof body !== 'object' || Array.isArray(body)) throw Error('INVALID_REQUEST');
-    send(res, service.saveRunModule(String(req.params.id), String(req.params.runId), body));
   });
   api.get('/projects/:id/runs/:runId', (req: Request, res: Response) => {
     const projectId = String(req.params.id);

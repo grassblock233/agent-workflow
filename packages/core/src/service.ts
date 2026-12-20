@@ -1,19 +1,17 @@
 import type { AgentDefinition } from '@weave/agent-node';
-import { Documents, Repositories, type ReviewedRun } from '@weave/delivery';
-import { Database, Conflict, type Versioned } from '@weave/dao';
+import { Repositories, type ReviewedRun } from '@weave/delivery';
+import { Database, Conflict, type Command, type Versioned } from '@weave/dao';
 import { realpathSync, statSync } from 'node:fs';
 import { TerminalManager, type TerminalManagerOptions } from '@weave/terminal';
 import {
   createWorkflow,
   kinds,
   operators,
-  runInputs,
   terminal,
   slots,
   validate,
   type Graph,
   type Slot,
-  type Frame,
   type Values,
 } from '@weave/workflow';
 import { choose, type Answer } from '@weave/tool';
@@ -23,9 +21,10 @@ import { Library, collections, defaultGrants, type Collection } from './catalog'
 import {
   handlers,
   checkGraphMode,
+  compileWorkflow,
+  item,
   types,
   toolLibrary,
-  checkWorkflowRecursion,
   modulePortsOf,
   builtins,
   type Extensions,
@@ -35,7 +34,6 @@ import {
   Limiter,
   allSlots,
   reviewedDelivery,
-  getWorkspace,
   definition,
   summary,
   snapshot as publicSnapshot,
@@ -64,13 +62,11 @@ import {
 } from './commands';
 import { persistCheckpoint } from './runs/persistence';
 import { recoverRuns } from './runs/recovery';
-import { completeHandoff } from './runs/handoff';
+import { common, git as runGit } from '@weave/workflow-modules/task-execution';
+import { isDeepStrictEqual } from 'node:util';
 import {
   prepareStartJob,
-  resolveStartInputs,
-  prepareProjectStart,
   type StartInput as Start,
-  type Prepared,
 } from './runs/start';
 import { testProvider as runProviderTest } from './providers';
 import {
@@ -176,29 +172,21 @@ function reasonCodeOf(reason: string | undefined): string | undefined {
   return match ? match[0] : undefined;
 }
 type Session = { job: Job; rt: Runtime; engine: ReturnType<typeof createWorkflow> };
-const format = 'weave/1;engine/1;agent/1;tool/1;presenters/lines-v1,search-v1,shell-v1';
-function findInvocation(root: Frame, id: string): Slot | undefined {
-  const visit = (frame: Frame): Slot | undefined => {
-    for (const slot of [...slots(frame), ...frame.history]) {
-      if (slot.id === id) return slot;
-      if (slot.child) {
-        const found = visit(slot.child);
-        if (found) return found;
-      }
-      for (const past of slot.past ?? []) {
-        const found = visit(past);
-        if (found) return found;
-      }
-    }
-    return undefined;
-  };
-  return visit(root);
-}
+const format = 'weave/2;engine/2;agent/1;tool/1;presenters/lines-v1,search-v1,shell-v1';
 
 function projectDirectoryInvalid(): Error & { code: string; status: number } {
   return Object.assign(new Error('PROJECT_DIRECTORY_INVALID 工程目录不可用'), {
     code: 'PROJECT_DIRECTORY_INVALID',
     status: 404,
+  });
+}
+
+function agentLocations(graph: Graph, prefix=''): Graph['nodes'] {
+  return graph.nodes.flatMap(node => {
+    const id=prefix+node.id;
+    if (node.type==='agent') return [{...node,id}];
+    if (node.type==='subgraph' && node.config.graph) return agentLocations(node.config.graph as Graph,id+'/');
+    return [];
   });
 }
 
@@ -208,7 +196,6 @@ export class Service {
   readonly terminals: TerminalManager;
   readonly library: Library;
   readonly events: Events;
-  readonly documents: Documents;
   readonly ext: Extensions;
   readonly local: LocalState;
   readonly projects: Projects;
@@ -218,13 +205,13 @@ export class Service {
   private pending = new Set<string>();
   private active = new Map<string, Promise<void>>();
   private stopping = false;
+  private starting = new Set<Promise<unknown>>();
   private externalWritesFrozen = false;
   private broken = new WeakSet<Job>();
   private shutdown = new AbortController();
   private runLeases = new Map<string, string>();
   private recoveryPendingMap = new Map<string, ProjectRecoveryPending>();
   private recoveredRuns = new Set<string>();
-  private recoveryDocLeases: string[] = [];
   private capabilitySubscribers = new Set<{ send(event: unknown): void; close(): void }>();
   private capabilityRevision = 0;
   private noticeListeners = new Set<(notice: HostNoticeIntent) => void>();
@@ -258,7 +245,7 @@ export class Service {
     this.repositories = new Repositories(
       this.db,
       (id) => this.library.current('workspaces', id),
-      (id) => this.reviewedRun(id),
+      (id,deliveryId) => this.reviewedRun(id,deliveryId),
       (id) => this.events.publish({ runId: id, type: 'delivery.changed', payload: {} }),
       (workspaceId, run) => this.guardWorkspaceWrite(workspaceId, run),
     );
@@ -277,13 +264,6 @@ export class Service {
       worktrees: options.worktrees,
       capabilities: this.capabilities,
     };
-    this.documents = new Documents(
-      this.db,
-      (id) => this.library.current('workspaces', id),
-      this.config.locks,
-      (runId) => this.events.publish({ runId, type: 'artifact.changed', payload: {} }),
-      (workspaceId, run) => this.guardWorkspaceWrite(workspaceId, run),
-    );
     this.projects = new Projects({
       db: this.db,
       store: {
@@ -304,7 +284,6 @@ export class Service {
       defaultGrants,
       builtins,
       log: options.log,
-      form: (catalog, graph) => runInputs(graph, handlers(catalog, this.ext)),
       builtinModules: () => {
         const modules: Record<string, BuiltinModule> = {};
         for (const [id, handler] of Object.entries(this.ext.modules?.() ?? {}))
@@ -346,7 +325,8 @@ export class Service {
     return toolLibrary();
   }
   nodeCatalog() {
-    return { kinds, operators, nodes: types(this.ext), tools: builtins };
+    const nodes=types(this.ext);
+    return { kinds:[...new Set(nodes.map(node=>node.type))], operators, nodes, tools: builtins };
   }
   /**
    * 解析已授权工程的实际目录。工程清单优先；旧版无清单工作区按工作区记录路径核对。
@@ -455,15 +435,6 @@ export class Service {
   runSummaries(): Summary[] {
     return this.db.runs<Summary>();
   }
-  artifacts() {
-    return this.db.list('artifacts');
-  }
-  specifications(workspaceId: string) {
-    return this.documents.designs(workspaceId);
-  }
-  specification(workspaceId: string, id: string, version: number) {
-    return this.documents.read(workspaceId, { id, version });
-  }
   legacyCommand(request: LegacyRequest) {
     return executeLegacyCommand(this, request);
   }
@@ -473,28 +444,11 @@ export class Service {
       promptFeedback: (runId, waiting) =>
         this.live
           .get(runId)!
-          .rt.prompt(waiting, waiting.id, choose('feedback_limit', '已达到反馈轮次上限', ['增加额度', '终止'])),
+          .rt.prompt(waiting, waiting.id, choose('feedback_limit', '已达到反馈轮次上限', ['再执行一轮', '终止'])),
       clean: (value) => this.filter.clean(value),
       transaction: (fn) => this.db.transaction(fn),
       save: (write) => this.db.save(write),
       afterCommit: (fn) => this.db.afterCommit(fn),
-      registerDocument: (run, document) =>
-        this.documents.register({
-          workspaceId: run.workspaceId,
-          runId: run.run.id,
-          workspace: getWorkspace(run),
-          document,
-        }),
-      onCompleted: (run) =>
-        completeHandoff(run, {
-          design: (workspaceId, ref) => this.documents.design(workspaceId, ref),
-          projectCatalog: (projectId) =>
-            this.projects.isProjectWorkspace(projectId)
-              ? this.projectCatalog(projectId)
-              : undefined,
-          savepoint: (fn) => this.db.savepoint(fn),
-          start: (input, catalog, protectedRoles) => this.start(input, catalog, protectedRoles),
-        }),
       publish: (notice) => {
         this.events.publish(notice);
         this.onCheckpointCommitted(job);
@@ -521,14 +475,13 @@ export class Service {
     };
     delete copy.capabilities;
     delete copy.teams;
-    delete copy.startInputs;
+    delete copy.repository;
     return copy;
   }
   private archiveReady(job: Job): boolean {
     if (!terminal(job.run.status)) return false;
     if (job.cleanup?.length) return false;
     if (Object.values(job.operations).some((operation) => operation.status === 'unknown')) return false;
-    if (job.handoff && !job.handoff.runId && !job.handoff.error) return false;
     return true;
   }
   private mirrorRun(job: Job, saved: Summary, mirror: Job): boolean {
@@ -591,7 +544,6 @@ export class Service {
     delete run.archiveError;
     delete run.capabilities;
     delete run.teams;
-    delete run.startInputs;
     Object.assign(run, cleaned);
     this.persist(run, 'run.archived');
   }
@@ -615,7 +567,6 @@ export class Service {
     const registry = handlers(job.catalog, this.ext, rt);
     const engine = createWorkflow({
       handlers: registry,
-      records: this.ext.records,
       concurrency: this.options.nodes,
       feedbackLimit: this.options.feedbackLimit,
       stopping: () => this.stopping,
@@ -630,7 +581,7 @@ export class Service {
     rt.setGraphEditor((frame, operations, info) =>
       engine.editGraph(job.run, frame.id, operations, info),
     );
-    rt.setGraphValidator((graph) => validate(graph, registry, this.ext.records));
+    rt.setGraphValidator((graph) => validate(graph, registry));
     rt.setWake((id) => engine.wake(job.run, id));
     return { rt, job, engine };
   }
@@ -648,22 +599,11 @@ export class Service {
     this.live.set(id, s);
     return s;
   }
-  private deliveryRun(id: string): Job {
-    try {
-      return this.load(id);
-    } catch (error) {
-      const file = this.projects?.readRunAnywhere(id);
-      if (file) {
-        const snapshot = file.snapshot as Partial<Job> | null;
-        if (snapshot && typeof snapshot === 'object' && snapshot.workspaceId === file.projectId)
-          return snapshot as Job;
-      }
-      throw error;
-    }
-  }
-  private reviewedRun(id: string): ReviewedRun {
-    const job = this.deliveryRun(id);
-    return { version: job.version, workspaceId: job.workspaceId, delivery: reviewedDelivery(job) };
+  private reviewedRun(id: string,deliveryId?:string): ReviewedRun {
+    const job = this.load(id);
+    if(deliveryId===undefined&&(job.boards?.filter(b=>b.delivery).length??0)>1)
+      throw Error('DELIVERY_ID_REQUIRED');
+    return { version: job.version, workspaceId: job.workspaceId, delivery: reviewedDelivery(job,deliveryId) };
   }
   requireRun(id: string): void {
     if (!this.db.hasRun(id)) throw Error('RUN_NOT_FOUND');
@@ -695,6 +635,11 @@ export class Service {
   }
 
   retryRecovery(projectId?: string): ProjectRecoveryPending[] {
+    for (const { job } of this.live.values()) {
+      if (projectId && projectId !== job.workspaceId) continue;
+      if (job.run.status === 'paused' && job.run.reason === 'GIT_BASE_UNAVAILABLE')
+        this.control(job.run.id, job.version, 'resume');
+    }
     if (projectId !== undefined) {
       if (this.recoveryPendingMap.has(projectId))
         this.recoveryGuard(() => this.runRecovery(new Set([projectId])));
@@ -706,18 +651,8 @@ export class Service {
 
   private runRecovery(only?: Set<string>) {
     const rows = this.db.runs<Summary>();
-    const artifacts = this.db.list<{ workspaceId?: string; status?: string }>('artifacts');
     const workspaceIds = new Set<string>();
     for (const row of rows) if (row.workspaceId) workspaceIds.add(row.workspaceId);
-    for (const artifact of artifacts)
-      if (artifact.value?.workspaceId) workspaceIds.add(artifact.value.workspaceId);
-    const docWork = new Set<string>();
-    for (const artifact of artifacts)
-      if (
-        artifact.value?.workspaceId &&
-        ['queued', 'writing'].includes(String(artifact.value.status))
-      )
-        docWork.add(artifact.value.workspaceId);
     const scoped = new Set<string>();
     for (const id of workspaceIds) if (!only || only.has(id)) scoped.add(id);
     if (only) for (const id of only) scoped.add(id);
@@ -726,7 +661,7 @@ export class Service {
     for (const workspaceId of scoped) {
       const cls = this.projects.classifyWorkspace(workspaceId);
       if (cls.kind === 'legacy') continue;
-      const needs = this.needsRecovery(workspaceId, rows, docWork);
+      const needs = this.needsRecovery(workspaceId, rows);
       if (cls.kind === 'unavailable') {
         if (needs || this.recoveryPendingMap.has(workspaceId))
           this.recoveryPendingMap.set(workspaceId, {
@@ -776,13 +711,6 @@ export class Service {
         processed: (id) => this.recoveredRuns.has(id),
         markProcessed: (id) => this.recoveredRuns.add(id),
         holdLocks: (paths) => this.config.locks.hold(paths),
-        recoverDocuments: () => {
-          if (only) {
-            for (const id of scoped) if (!blocked.has(id)) this.documents.recover(id);
-          } else {
-            this.documents.recoverExcluding(blocked);
-          }
-        },
         session: (id) => this.session(id),
         persist: (job, event) => this.persist(job, event),
         liveDelete: (id) => this.live.delete(id),
@@ -812,30 +740,14 @@ export class Service {
         }
       }
     } finally {
-      for (const [workspaceId, handle] of acquired) {
-        if (docWork.has(workspaceId) && !blocked.has(workspaceId)) {
-          this.recoveryDocLeases.push(handle);
-        } else {
-          this.projects.releaseLease(handle);
-        }
-      }
-      if (this.recoveryDocLeases.length) {
-        const handles = [...this.recoveryDocLeases];
-        const release = () => {
-          for (const handle of handles) this.projects.releaseLease(handle);
-          this.recoveryDocLeases = this.recoveryDocLeases.filter((item) => !handles.includes(item));
-        };
-        void this.documents.idle().then(release, release);
-      }
+      for (const handle of acquired.values()) this.projects.releaseLease(handle);
     }
   }
 
   private needsRecovery(
     workspaceId: string,
     rows: Summary[],
-    docWork: Set<string>,
   ): boolean {
-    if (docWork.has(workspaceId)) return true;
     const related = rows.filter((row) => row.workspaceId === workspaceId);
     if (related.some((row) => !terminal(row.status))) return true;
     for (const row of related) {
@@ -853,15 +765,6 @@ export class Service {
       }
     }
     return false;
-  }
-  private projectCatalog(projectId: string) {
-    return {
-      catalog: this.projects.catalog(projectId),
-      protectedRoles: this.projects.roleIds(projectId),
-    };
-  }
-  private permissiveRecords() {
-    return Object.fromEntries(Object.keys(this.ext.records ?? {}).map((key) => [key, () => true] as const));
   }
   async augmentProjectInfo(info: ProjectInfo) {
     const missing: MissingDependency[] = [...info.missing];
@@ -1139,7 +1042,8 @@ export class Service {
       required: boolean;
     }[] = [];
     const warnings: string[] = [];
-    for (const node of workflow.graph.nodes) {
+    const bound = compileWorkflow(catalog,workflow.graph).graph;
+    for (const node of agentLocations(bound)) {
       if (node.type !== 'agent') continue;
       const def = node.config?.template
         ? definition(catalog, node.config)
@@ -1174,8 +1078,8 @@ export class Service {
       required: boolean;
     }[] = [];
     const warnings: string[] = [];
-    for (const node of graph.nodes) {
-      if (node.type !== 'agent') continue;
+    const bound = compileWorkflow(catalog,graph,mode,workflowId).graph;
+    for (const node of agentLocations(bound)) {
       const def = node.config?.template
         ? definition(catalog, node.config)
         : (node.config?.definition as AgentDefinition | undefined);
@@ -1238,7 +1142,7 @@ export class Service {
     ) => {
       if (!graph || !Array.isArray(graph.nodes)) return;
       for (const node of graph.nodes) {
-        if (node?.type === 'subgraph' && node.config?.graph)
+        if ((node?.type === 'subgraph' || node?.config?.kind === 'composite') && node.config?.graph)
           visit(node.config.graph as Graph, position, [...path, node.id]);
         if (node?.type === 'agent' && typeof node.config?.template === 'string') {
           const role = roleOf(String(node.config.template));
@@ -1316,60 +1220,13 @@ export class Service {
       const key = selection.nodeId + '\u0000' + selection.source + '/' + selection.id;
       if (seen.has(key)) throw Error('INVALID_SELECTION');
       seen.add(key);
-      const node = graph.nodes.find((entry) => entry.id === selection.nodeId);
+      const node = agentLocations(graph).find((entry) => entry.id === selection.nodeId);
       if (!node || node.type !== 'agent') throw Error('INVALID_SELECTION');
       const def = node.config.template
         ? definition(job.catalog, node.config)
         : (node.config.definition as AgentDefinition | undefined);
       if (!def?.skills?.some((item) => item.source === selection.source && item.id === selection.id))
         throw Error('INVALID_SELECTION');
-    }
-  }
-  start(
-    input: Start,
-    explicit?: Catalog,
-    protectedRoles?: Set<string>,
-    prepared?: Prepared,
-    providedLease?: string,
-  ) {
-    if ((input as { version?: unknown }).version !== undefined) throw Error('INVALID_VERSION');
-    const running = this.activeRun(input.workspaceId, input.workflowId);
-    if (running) throw Error('WORKFLOW_BUSY ' + running.id);
-    let lease = providedLease;
-    if (!lease) {
-      const cls = this.projects.classifyWorkspace(input.workspaceId);
-      if (cls.kind === 'unavailable') throw Error(cls.code + ' ' + cls.message);
-      if (cls.kind === 'project')
-        lease = this.projects.acquireProjectLease(
-          input.workspaceId,
-          'run',
-          'run:start:' + input.workspaceId,
-        );
-    }
-    try {
-      const { job, graph } = prepareStartJob(input, explicit, protectedRoles, prepared, {
-        catalog: () => this.library.catalog(),
-        format,
-      });
-      this.validateSkillSelections(job, graph);
-      const session = this.build(job);
-      session.rt.current();
-      const inputs = resolveStartInputs(input, prepared, graph, job, {
-        design: (workspaceId, ref) => this.documents.design(workspaceId, ref),
-        readDocument: (workspaceId, ref) => this.documents.read(workspaceId, ref),
-      });
-      job.run = session.engine.create(graph, inputs);
-      this.capabilities.primeRun(job);
-      this.persist(job, 'run.created');
-      if (lease) this.runLeases.set(job.run.id, lease);
-      this.db.afterCommit(() => {
-        this.live.set(job.run.id, session);
-        this.schedule(job.run.id);
-      });
-      return { ...summary(job), runId: job.run.id };
-    } catch (error) {
-      if (lease) this.projects.releaseLease(lease);
-      throw error;
     }
   }
   private activeRun(workspaceId: string, workflowId: string) {
@@ -1383,35 +1240,90 @@ export class Service {
       );
   }
   startProject(projectId: string, input: ProjectRunStart) {
-    if ((input as { version?: unknown }).version !== undefined) throw Error('INVALID_VERSION');
-    const running = this.activeRun(projectId, input.workflowId);
-    if (running) return { ...running, runId: running.id };
-    const lease = this.projects.acquireProjectLease(projectId, 'run', 'run:start:' + projectId);
+    return this.launch({ ...input, workspaceId: projectId }, true);
+  }
+
+  start(input: Start, command?: Command) {
+    return this.launch(input, false, command);
+  }
+
+  private launch(request: Start, project: boolean, command?: Command) {
+    const start = this.createRun(request, project, command);
+    this.starting.add(start);
+    return start.finally(() => this.starting.delete(start));
+  }
+
+  private async createRun(request: Start, project: boolean, command?: Command) {
+    if (this.stopping) throw Error('SERVICE_STOPPED');
+    const input = structuredClone(request);
+    if ('version' in input) throw Error('INVALID_VERSION');
+    if ('inputs' in input) throw Error('INVALID_RUN_INPUTS');
+    if ('handoff' in input) throw Error('INVALID_HANDOFF');
+    const { workspaceId, workflowId } = input;
+    type Started = Summary & { runId: string };
+    const commit = (create: () => Started) => command
+      ? this.db.command(command, () => {
+          const reply = create();
+          return { reply, owner: 'runs/' + reply.id };
+        })
+      : this.db.transaction(create);
+    const previous = command && this.db.receipt<Started>(command);
+    if (previous) return previous;
+    const existing = this.activeRun(workspaceId, workflowId);
+    if (existing) return commit(() => ({ ...existing, runId: existing.id }));
+    const cls = this.projects.classifyWorkspace(workspaceId);
+    if (cls.kind === 'unavailable') throw Error(cls.code + ' ' + cls.message);
+    if (project && cls.kind !== 'project') throw Error('PROJECT_NOT_FOUND');
+    const lease = cls.kind === 'project'
+      ? this.projects.acquireProjectLease(workspaceId, 'run', 'run:start:' + workspaceId)
+      : undefined;
+    let retained = false;
     try {
-      const { catalog, protectedRoles, prepared, handoff } = prepareProjectStart(projectId, input, {
-        projectCatalog: (id) => this.projectCatalog(id),
-        manifest: (id) => this.projects.manifest(id),
-        ensureWorkspace: (id) => this.projects.ensureWorkspace(id),
-        describe: (catalog) => handlers(catalog, this.ext),
-        records: this.permissiveRecords(),
+      const binding = () => {
+        if (cls.kind !== 'project') return { catalog: this.library.catalog() };
+        if (this.projects.locate(workspaceId).path !== cls.path) throw new Conflict('PROJECT_PATH_CHANGED');
+        return { catalog: this.projects.catalog(workspaceId) };
+      };
+      const bound = binding();
+      const git = await this.repositories.inspect(workspaceId);
+      if (git.status === 'missing') throw Error('GIT_NOT_INITIALIZED');
+      if (!git.head) throw Error('GIT_INITIAL_COMMIT_REQUIRED');
+      if (cls.kind === 'project' && git.root !== cls.path) throw Error('WORKSPACE_REVOKED');
+      const repository = { root: git.root, branch: git.branch, sha: git.head, common: await common(git.root) };
+      if (cls.kind === 'project') {
+        const result = await this.preflightRunCapabilities(workspaceId, workflowId, input.skillSelections);
+        if (!result.valid) throw Error(result.issues[0].code + ' ' + result.issues[0].message);
+      }
+      if (this.stopping) throw Error('SERVICE_STOPPED');
+      return commit(() => {
+        const running = this.activeRun(workspaceId, workflowId);
+        if (running) return { ...running, runId: running.id };
+        const current = binding();
+        const workspace = this.library.current('workspaces', workspaceId);
+        if (workspace.version !== git.version || workspace.value.path !== git.root || !isDeepStrictEqual(bound, current))
+          throw new Conflict('RUN_BINDING_CHANGED');
+        const source = item(current.catalog, 'workflows', workflowId).value.graph;
+        const compiled = compileWorkflow(current.catalog, source);
+        const { job, graph } = prepareStartJob(input, current.catalog, compiled.graph, format);
+        job.repository = repository;
+        this.validateSkillSelections(job, graph);
+        const session = this.build(job);
+        session.rt.current();
+        job.run = session.engine.create(graph, compiled.input);
+        this.persist(job, 'run.created');
+        this.db.afterCommit(() => {
+          if (lease) {
+            retained = true;
+            this.runLeases.set(job.run.id, lease);
+          }
+          this.capabilities.primeRun(job);
+          this.live.set(job.run.id, session);
+          this.schedule(job.run.id);
+        });
+        return { ...summary(job), runId: job.run.id };
       });
-      return this.start(
-        {
-          workflowId: input.workflowId,
-          workspaceId: projectId,
-          inputs: input.inputs ?? {},
-          title: input.title,
-          ...(input.skillSelections ? { skillSelections: input.skillSelections } : {}),
-          ...(handoff ? { handoff } : {}),
-        },
-        catalog,
-        protectedRoles,
-        prepared,
-        lease,
-      );
-    } catch (error) {
-      this.projects.releaseLease(lease);
-      throw error;
+    } finally {
+      if (lease && !retained) this.projects.releaseLease(lease);
     }
   }
   private findProjectRun(
@@ -1436,7 +1348,7 @@ export class Service {
   }
   validate(graph: Graph, catalog?: Catalog, mode: 'run' | 'draft' = 'run') {
     const target = catalog ?? this.library.catalog();
-    checkGraphMode(target, graph, this.ext, undefined, mode);
+    checkGraphMode(target, compileWorkflow(target, graph, mode).graph, this.ext, undefined, mode);
     return { valid: true };
   }
   validateProject(
@@ -1446,12 +1358,8 @@ export class Service {
     workflowId?: string,
   ) {
     const catalog = this.projects.catalog(projectId);
+    graph = compileWorkflow(catalog, graph, mode, workflowId).graph;
     checkGraphMode(catalog, graph, this.ext, undefined, mode);
-    if (mode === 'run' && typeof workflowId === 'string' && workflowId.trim()) {
-      const id = workflowId.trim();
-      const root = (catalog.projectWorkflows ?? []).find((row) => row.id === id);
-      checkWorkflowRecursion(catalog, { id, name: root?.value?.name ?? id, graph });
-    }
     return { valid: true };
   }
   async testProvider(id: string, input: ProviderTest = {}): Promise<ProviderTestResult> {
@@ -1508,7 +1416,7 @@ export class Service {
           continue;
         }
         if (binding.mode === 'manual' && binding.required === true && !selected) {
-          warnings.push('必需的手动技能需要在运行表单中选择：' + binding.id);
+          warnings.push('启动前需选择必需的手动技能：' + binding.id);
           continue;
         }
         if (binding.mode === 'auto' && item.modelInvocable) initial.add('skill');
@@ -1639,6 +1547,26 @@ export class Service {
       ),
     };
   }
+  // A resumed or recovered run can use a different current HEAD, never a different repository or base.
+  private async advance({ job, engine, rt }: Session) {
+    const base = job.repository;
+    if (job.run.status === 'running' && base) {
+      try {
+        const root = rt.current().path;
+        if (root !== base.root || (await common(root)) !== base.common ||
+            realpathSync(await runGit(root, 'rev-parse', '--show-toplevel')) !== root ||
+            (await runGit(root, 'rev-parse', '--verify', base.sha + '^{commit}')) !== base.sha)
+          throw Error('REPOSITORY_CHANGED');
+      } catch {
+        if (job.run.status === 'running') {
+          job.run.reason = 'GIT_BASE_UNAVAILABLE';
+          engine.command(job.run, 'pause');
+        }
+      }
+    }
+    return engine.pump(job.run);
+  }
+
   private schedule(id: string) {
     if (this.stopping) return;
     this.pending.add(id);
@@ -1653,8 +1581,7 @@ export class Service {
       const current = this.live.get(id);
       if (!current) continue;
       const { job, engine } = current;
-      const task = engine
-        .pump(job.run)
+      const task = this.advance(current)
         .then(() => {
           if (terminal(job.run.status)) this.live.delete(id);
           else if (job.run.status === 'paused') {
@@ -1682,18 +1609,11 @@ export class Service {
       this.drain();
       await Promise.all(this.active.values());
     }
-    await this.documents.idle();
-    if (this.recoveryDocLeases.length) {
-      const handles = this.recoveryDocLeases;
-      this.recoveryDocLeases = [];
-      for (const handle of handles) this.projects.releaseLease(handle);
-    }
   }
   snapshot(id: string) {
     return runSnapshot(id, {
       load: (runId) => this.load(runId),
       workspace: (workspaceId) => this.db.resource<Workspace>('workspaces', workspaceId),
-      artifacts: () => this.db.list<Values>('artifacts'),
       clean: (value) => this.filter.clean(value),
     });
   }
@@ -1904,7 +1824,7 @@ export class Service {
             // Unresolvable templates are reported by the normal execution path.
           }
         }
-        if (node?.type === 'subgraph' && node.config?.graph) visit(node.config.graph);
+        if ((node?.type === 'subgraph' || node?.config?.kind === 'composite') && node.config?.graph) visit(node.config.graph);
       }
     };
     visit(job.workflow?.graph);
@@ -1942,41 +1862,6 @@ export class Service {
       change: (runId, fn) => this.change(runId, fn),
       persist: (job, event) => this.persist(job, event),
     });
-  }
-  saveRunModule(
-    projectId: string,
-    runId: string,
-    input: { name?: unknown; description?: unknown; nodeInvocationId?: unknown },
-  ) {
-    if (!input || typeof input !== 'object' || Array.isArray(input)) throw Error('INVALID_REQUEST');
-    const name = typeof input.name === 'string' ? input.name.trim() : '';
-    if (!name) throw Error('INVALID_RESOURCE');
-    if (input.description !== undefined && typeof input.description !== 'string')
-      throw Error('INVALID_RESOURCE');
-    if (input.nodeInvocationId !== undefined && typeof input.nodeInvocationId !== 'string')
-      throw Error('INVALID_REQUEST');
-    const found = this.findProjectRun(projectId, runId);
-    if (!found) throw Error('RUN_NOT_FOUND');
-    const job = found.job;
-    if (!found.live || terminal(job.run.status)) throw Error('RUN_TERMINAL');
-    const invocationId =
-      typeof input.nodeInvocationId === 'string' ? input.nodeInvocationId.trim() : '';
-    let graph: Graph;
-    if (invocationId) {
-      const slot = findInvocation(job.run.root, invocationId);
-      if (!slot) throw Error('NODE_INVOCATION_NOT_FOUND');
-      if (!slot.child) throw Error('NO_CHILD_FRAME');
-      graph = slot.child.graph;
-    } else graph = job.run.root.graph;
-    return this.filter.clean(
-      this.projects.createModule(projectId, {
-        value: {
-          name,
-          ...(typeof input.description === 'string' ? { description: input.description } : {}),
-          graph,
-        },
-      }),
-    );
   }
   remove(id: string, expected: number) {
     const job = this.load(id);
@@ -2180,10 +2065,10 @@ export class Service {
     this.events.close();
     this.shutdown.abort();
     this.pending.clear();
+    await Promise.allSettled(this.starting);
     await Promise.all([...this.live.values()].map(({ rt }) => rt.stopProcesses()));
     await Promise.all([...this.active.values()]);
     for (const { rt } of this.live.values()) await rt.close(false);
-    await this.documents.idle();
     await this.repositories.close();
     try {
       const terminals = await this.terminals.closeAll();

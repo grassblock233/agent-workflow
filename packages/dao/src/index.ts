@@ -123,21 +123,33 @@ export class Database {
     if (this.after) this.after.push(fn);
     else fn();
   }
-  command<T>(c: Command, apply: () => { reply: T; owner?: string }): T {
+  private commandIdentity(c: Command) {
     if (!c.key?.trim() || c.key.length > 256) throw Error('INVALID_IDEMPOTENCY_KEY');
     const args = [c.subject, c.command, c.target, c.key];
     const digest = createHmac('sha256', this.salt)
       .update(JSON.stringify(stable(c.body ?? null)))
       .digest('hex');
+    return { args, digest };
+  }
+  /** Read an existing receipt before asynchronous preparation. command() rechecks under the write lock. */
+  receipt<T>(c: Command): T | undefined {
+    return this.readReceipt<T>(this.commandIdentity(c));
+  }
+  private readReceipt<T>({args, digest}: {args: string[]; digest: string}): T | undefined {
+    const row = this.sql
+      .prepare('SELECT digest,reply FROM receipts WHERE subject=? AND command=? AND target=? AND key=?')
+      .get(...args);
+    if (!row) return;
+    if (row.reply === null) throw new Conflict('TARGET_DELETED');
+    if (row.digest !== digest) throw new Conflict('IDEMPOTENCY_CONFLICT');
+    return JSON.parse(String(row.reply)) as T;
+  }
+  command<T>(c: Command, apply: () => { reply: T; owner?: string }): T {
+    const identity = this.commandIdentity(c);
     return this.transaction(() => {
-      const row = this.sql
-        .prepare('SELECT digest,reply FROM receipts WHERE subject=? AND command=? AND target=? AND key=?')
-        .get(...args);
-      if (row) {
-        if (row.reply === null) throw new Conflict('TARGET_DELETED');
-        if (row.digest !== digest) throw new Conflict('IDEMPOTENCY_CONFLICT');
-        return JSON.parse(String(row.reply)) as T;
-      }
+      const existing = this.readReceipt<T>(identity);
+      if (existing !== undefined) return existing;
+      const { args, digest } = identity;
       const { reply, owner } = apply();
       this.sql
         .prepare('INSERT INTO receipts VALUES (?,?,?,?,?,?,?)')

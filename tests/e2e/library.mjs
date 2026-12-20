@@ -169,7 +169,7 @@ try {
   await page.locator('.lib-agent-card').first().waitFor();
   const modules = await page.locator('.lib-page').innerText();
   assert.match(modules, /内置/);
-  assert.match(modules, /任务计划|需求讨论与独立审查|执行、汇总与独立验收/);
+  assert.match(modules, /任务编排与执行/);
   // 模块卡去掉标题旁版本徽标、独立版本行和引用里的固定版本。
   assert.doesNotMatch(modules, /版本|固定版本|可用版本/);
 
@@ -237,6 +237,8 @@ try {
 
   await card.getByRole('button', { name: '编辑', exact: true }).click();
   assert.equal(await editor.getByLabel('模块说明').inputValue(), '编辑后保存');
+  await editor.getByRole('button', { name: '校验', exact: true }).click();
+  await page.getByText('定义校验通过', { exact: true }).waitFor();
   const panel = editor.locator('.studio-card');
   assert.deepEqual(await panel.getByRole('tab').allTextContents(), ['节点', '属性']);
   assert.equal(await panel.getByRole('tabpanel').evaluate((body) => getComputedStyle(body).overflowY), 'auto');

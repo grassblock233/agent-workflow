@@ -4,7 +4,7 @@ import { simpleError, workflowNameProblem } from './logic';
 import { useModalDialog } from './useModalDialog';
 
 type Props = {
-  mode?: 'create' | 'copy' | 'rename';
+  mode?: 'create' | 'copy' | 'rename' | 'module';
   trigger?: RefObject<HTMLElement | null>;
   defaultName: string;
   onClose: () => void;
@@ -21,9 +21,14 @@ export default function NewWorkflowDialog({
   onSubmitError,
 }: Props) {
   const { title, description, submitLabel } = {
+    module: {
+      title: '另存到模块库',
+      description: '保存当前实例的独立副本。后续修改不会影响画布中的实例。',
+      submitLabel: '保存模块',
+    },
     create: {
       title: '新建工作流',
-      description: '新工作流使用空白图（开始 → 结束），创建后可在画布上编辑并保存。',
+      description: '新工作流将用户输入连接到出口。创建后可以直接编辑输入正文。',
       submitLabel: '创建工作流',
     },
     copy: {
@@ -95,7 +100,7 @@ export default function NewWorkflowDialog({
           )}
           <div className="proj-field">
             <label className="proj-label" htmlFor="proj-new-workflow-name">
-              工作流名称 <span className="proj-required">必填</span>
+              {mode === 'module' ? '模块名称' : '工作流名称'} <span className="proj-required">必填</span>
             </label>
             <input
               ref={input}

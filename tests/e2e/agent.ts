@@ -1,3 +1,4 @@
+import { repositoryFixture } from '../fixtures/git';
 import { chromium } from 'playwright';
 import { once } from 'node:events';
 import { resolve, join } from 'node:path';
@@ -14,6 +15,7 @@ const root = mkdtempSync(join(tmpdir(), 'Weave Agent 浏览器 '));
 mkdirSync(root, { recursive: true });
 const projectDir = join(root, 'Agent 工程');
 mkdirSync(projectDir);
+repositoryFixture(projectDir);
 const transport = scripted(
   answer('', call('memory_write', { pool: '共享 A', text: '验收记忆正文' })),
   answer('写入完成'),
@@ -57,7 +59,7 @@ function readAgent(id: string): AgentDefinition {
   const file = JSON.parse(
     readFileSync(join(projectDir, '.weave', 'agents', id + '.json'), 'utf8'),
   ) as { format: string; version: number; value: AgentDefinition };
-  assert.equal(file.format, 'weave.resource/2');
+  assert.equal(file.format, 'weave.resource/3');
   assert.equal('versions' in file, false);
   return file.value;
 }
@@ -108,12 +110,10 @@ try {
   assert.equal(a.systemPrompt, originalPrompt);
   assert.equal(b.systemPrompt, variantPrompt);
   assert.deepEqual(b.tools, ['read_file', 'glob', 'grep']);
-  assert.deepEqual(
-    b.outputs?.map((output) => [output.name, output.type, output.required]),
-    [['verdict', 'JSON', true]],
-  );
+  assert.equal(b.outputs,undefined);
+  assert.equal(b.inputs,undefined);
 
-  // 重开工程：角色提示词、工具范围与输出端口与保存前一致。
+  // 重开工程后角色提示词和工具范围与保存前一致。
   await p.reload();
   await p.getByRole('heading', { name: 'Agent 节点库', exact: true }).waitFor();
   const reopened = p.locator('.lib-agent-card').filter({ hasText: '只读审查者 B' });
@@ -125,11 +125,11 @@ try {
   assert.equal(await editDialog.getByRole('checkbox', { name: /搜索文件/ }).isChecked(), true);
   assert.equal(await editDialog.getByRole('checkbox', { name: /创建文件/ }).isChecked(), false);
   assert.equal(await editDialog.getByRole('checkbox', { name: /修改文件/ }).isChecked(), false);
-  assert.equal(await editDialog.getByLabel('输出 1 名称').inputValue(), 'verdict');
+  assert.equal(await editDialog.getByText(/命名输出|外部输入|图编辑/).count(),0);
   await editDialog.getByRole('button', { name: '取消', exact: true }).click();
   await editDialog.waitFor({ state: 'detached' });
 
-  // 工作流中的 Agent 节点使用角色的自定义端口：最终回复与命名成果分别连到不同结果节点。
+  // 工作流中的 Agent 节点只公开最终回复正文。
   await p.goto(url + '/#project/' + project.id + '/workflow/main');
   await p.locator('.studio-shell').waitFor();
   await p.locator('.studio-tab').filter({ hasText: '主流程' }).waitFor();
@@ -141,29 +141,16 @@ try {
   await agentNode.click();
   await p.locator('.studio-card-tabs').getByRole('tab', { name: '属性', exact: true }).click();
   await p.getByLabel('角色模板').selectOption('reviewer-b');
-  await p.locator('.agent-port-list').filter({ hasText: 'verdict' }).waitFor();
-  const portText = (await p.locator('.agent-port-list').allInnerTexts()).join('\n');
-  assert.match(portText, /task/);
-  assert.match(portText, /text/);
-  assert.match(portText, /verdict/);
-
-  const nodesTab = p.locator('.studio-card-tabs').getByRole('tab', { name: '节点', exact: true });
-  for (let index = 0; index < 2; index++) {
-    await nodesTab.click();
-    await p.locator('.studio-node-item').filter({ hasText: '结果展示' }).first().click();
-    await p.locator('.react-flow__node').filter({ hasText: '结果展示' }).nth(index).waitFor();
-  }
-  const resultIds = await p
-    .locator('.react-flow__node')
-    .filter({ hasText: '结果展示' })
-    .evaluateAll((nodes) => nodes.map((node) => node.getAttribute('data-id')));
-  assert.equal(resultIds.length, 2);
-  await p.getByRole('button', { name: '适应全图', exact: true }).click();
   const nodePort = (id: string, port: string) =>
     p.locator(`.react-flow__node[data-id="${id}"] .react-flow__handle[data-handleid="${port}"]`);
-  await nodePort(agentId, 'text').dragTo(nodePort(resultIds[0]!, 'text'));
-  await nodePort(agentId, 'verdict').dragTo(nodePort(resultIds[1]!, 'data'));
-  await p.waitForFunction(() => document.querySelectorAll('.react-flow__edge').length === 3);
+  assert.equal(await nodePort(agentId,'verdict').count(),0);
+  await p.locator('.studio-card-tabs').getByRole('tab',{name:'节点',exact:true}).click();
+  await p.locator('.studio-node-item').filter({hasText:'文本模板'}).first().click();
+  await p.getByRole('button',{name:'适应全图',exact:true}).click();
+  const templateId=await p.locator('.react-flow__node[data-id^="template-"]').getAttribute('data-id');
+  await nodePort('start','value').dragTo(nodePort(agentId,'task'));
+  await nodePort(agentId,'text').dragTo(nodePort(templateId!,'value').first());
+  await p.waitForFunction(()=>document.querySelectorAll('.react-flow__edge').length===3);
   await p.locator('button[title="保存当前工作流"]').click();
   await p.getByText(/^画布已保存$/).waitFor({ timeout: 10000 });
   const flowFile = JSON.parse(
@@ -171,16 +158,16 @@ try {
   ) as { value: { graph: { edges: { from: string[]; to: string[] }[] } } };
   const edges = flowFile.value.graph.edges;
   assert.ok(edges.some((edge) => edge.from[0] === agentId && edge.from[1] === 'text'));
-  assert.ok(edges.some((edge) => edge.from[0] === agentId && edge.from[1] === 'verdict'));
+  assert.equal(edges.some((edge)=>edge.from[1]==='verdict'),false);
 
   const graph: Graph = {
     nodes: [
-      { id: 'start', type: 'start', config: { outputs: { task: 'String' } } },
+      { id: 'start', type: 'start', config: { outputs:[{id:'task',label:'任务',default:'写入记忆'}] } },
       { id: 'a', type: 'memory', config: { name: '共享 A' } },
       { id: 'b', type: 'memory', config: { name: '共享 B' } },
       { id: 'c', type: 'memory', config: { name: '共享 C' } },
-      { id: 'worker', type: 'agent', config: { definition: { name: '验收角色', systemPrompt: '检查记忆', tools: [] } } },
-      { id: 'end', type: 'end', config: { inputs: { text: 'String' } } },
+      { id: 'worker', type: 'agent', config: { mode:'normal',inputs:[{id:'task',label:'任务'}],definition: { name: '验收角色', systemPrompt: '检查记忆', tools: [] } } },
+      { id: 'end', type: 'end', config: { inputs:[{id:'text',label:'正文'}] } },
     ],
     edges: [
       { kind: 'data', from: ['start', 'task'], to: ['worker', 'task'] },
@@ -191,11 +178,12 @@ try {
       { kind: 'memory', from: ['c', 'read'], to: ['worker', 'memory'] },
     ],
   };
+  graph.edges.forEach((e,i)=>e.id='edge-'+i);
   service.projects.createWorkflow(project.id, {
     id: 'memory-review',
     value: { name: '记忆验收', graph },
   });
-  const run = service.startProject(project.id, { workflowId: 'memory-review', inputs: { task: '写入记忆' } });
+  const run = await service.startProject(project.id, { workflowId: 'memory-review' });
   await service.idle();
   assert.equal(service.snapshot(run.runId).status, 'completed');
   const runUrl = url + '/#project/' + project.id + '/run/' + run.runId;
@@ -246,7 +234,7 @@ try {
     await memory.getByRole('button', { name: '关闭', exact: true }).click();
   }
   assert.deepEqual(errors, []);
-  console.log('通过：Agent 角色复制、编辑、提示词预览、重开与命名输出连线、双视口记忆授权线与非空历史弹窗');
+  console.log('通过：Agent 角色复制、编辑、提示词预览、重开与正文连线、双视口记忆授权线与非空历史弹窗');
 } catch (error) {
   console.error(errors, (await p.locator('body').innerText()).slice(0, 2000));
   throw error;

@@ -2,6 +2,8 @@
 
 Status: implemented
 
+组合副本和另存范围由[文本图编译](../architecture/2026-12-19-text-graph.md)更新。运行帧另存已取消。
+
 模块池的现行规则见[画布记忆池](2026-12-18-frame-memory-pools.md)，每个帧独立存储。业务模块的当前分类、双击进入哪张图与真实执行子图判据见[模块与执行子图](../../../../docs/backend/modules.md)，单份当前定义和移除固定版本的原因见[统一画布和运行时隔离](../architecture/2026-12-19-unified-workbench.md)。
 
 ## Problem
@@ -14,7 +16,8 @@ Status: implemented
 
 工程模块是可复用、按当前定义解析的工程图资源；工作流调用与工程模块节点共用子图展开机制，但各自保留不同的调用边界。
 
-- `ProjectModule` 保存名称、说明、入口/出口图和布局；新模块必须有恰好一个入口、至少一个出口，公开输入/输出由 `endpoints(graph)` 推导（入口输出为输入、出口输入为输出）。工程模块资源、CRUD 与当前内容位于 `.weave/modules/<id>.json` 与 `/projects/:id/modules`；`LibraryModule` 暴露当前内部 `version`、端口和 `editable`（工程模块可编辑，内置特殊模块只读）。`ProjectInfo.modules` 与 `Catalog.projectModules` 只提供当前定义，不保存或返回历史版本。
+- 模块独立工作区沿用工作流的严格校验。校验副本用空正文模拟调用方提供的必填入口，避免把缺少根图默认值误报为模块接口错误。校验副本不参与保存，内部缺线仍会报错。
+- `ProjectModule` 保存名称、说明、入口/出口图和布局；文本模块必须恰好有一个入口和一个出口，公开输入/输出由 `endpoints(graph)` 推导（入口输出为输入、出口输入为输出）。工程模块资源、CRUD 与当前内容位于 `.weave/modules/<id>.json` 与 `/projects/:id/modules`；`LibraryModule` 暴露当前内部 `version`、端口和 `editable`（工程模块可编辑，内置特殊模块只读）。`ProjectInfo.modules` 与 `Catalog.projectModules` 只提供当前定义，不保存或返回历史版本。
 - 工程模块节点继续使用 `module` 节点：配置为 `{name, projectModule?, constants?}`；携带旧 `implementation` 字段返回 `INVALID_VERSION`。处理器先解析同工程有效模块，再回退内置特殊模块/阶段；公开端口来自当前模块 endpoints，执行返回 `expand` 子帧，子帧完成后自动发布结果。内置 task-execution 等仍手动管理自己的 child 帧，因此引擎只在 `subgraph` 或描述符 `auto: true` 时自动发布子帧结果；工程模块和 `call` 处理器设置 `auto: true`。
 - 工作流调用节点 `call` 的配置为 `{workflowId, constants?}`，目标解析自同工程工作流当前保存的内容；端口为目标图 endpoints，执行展开目标图并在完成后发布输出。调用/模块展开沿用引擎子帧，因此等待、取消、子流程交互和最终结果沿用现有运行检查点与快照。
 - 启动前递归检测 `checkWorkflowRecursion` 遍历根工作流图、子图、`call` 目标和工程模块图，按 `(kind, id)` 栈判环，发现后报 `WORKFLOW_RECURSION <名称 (id)> -> ...`；`Service.start`（含 `startProject`、handoff）与带 `workflowId` 的严格 `validateProject` 触发，`draft` 保存/校验跳过。目标删除已连接端口时由图校验报告断边/端口错误，节点不保留旧图可回退。
@@ -42,4 +45,10 @@ Status: implemented
 
 ## Testing
 
-[调用集成测试](../../../../tests/integration/calls.test.ts)覆盖工程模块 CRUD/当前定义/端口/库条目、`call` 输出映射与端口变化、A↔B/自调用/经模块/经子图的递归路径、局部 run 池隔离与显式工程池共享、子流程等待/取消/结果；[模块子图测试](../../../../tests/integration/module-subgraphs.test.ts)覆盖设计与编排真实子帧、正式提交、失败路径、恢复与内部阶段不可导入；[工作台契约测试](../../../../tests/integration/workbench-contract.test.ts)覆盖拒绝旧版本读取与选择、终态只读；[客户端模块测试](../../../../packages/client/tests/module.test.ts)与[模块导航测试](../../../../packages/client/tests/moduleNav.test.ts)覆盖端口解析、双击选择、节点复制时的记忆授权和节点目录合并。浏览器用例的职责见[浏览器回归](../../../../tests/e2e/README.md)。
+[调用集成测试](../../../../tests/integration/calls.test.ts)覆盖工程模块 CRUD/当前定义/端口/库条目、`call` 输出映射与端口变化、A↔B/自调用/经模块/经子图的递归路径、局部 run 池隔离与显式工程池共享、子流程等待/取消/结果；模块子图测试（历史用例见 `a092159`）覆盖设计与编排真实子帧、正式提交、失败路径、恢复与内部阶段不可导入；[工作台契约测试](../../../../tests/integration/workbench-contract.test.ts)覆盖拒绝旧版本读取与选择、终态只读；[客户端模块测试](../../../../packages/client/tests/module.test.ts)与[模块导航测试](../../../../packages/client/tests/moduleNav.test.ts)覆盖端口解析、双击选择、节点复制时的记忆授权和节点目录合并。浏览器用例的职责见[浏览器回归](../../../../tests/e2e/README.md)。
+
+独立宿主的[文本图入口](../architecture/2026-12-19-text-graph.md)限定公开值为字符串，复用调度器和调用帧，工程工作流入口仍沿用原有契约。
+
+根运行的启动条件和隐式交接规则以[根运行启动检查](../architecture/2026-12-19-root-run-admission.md)为准。
+
+文本图的选区转换由[内联封装](../feature/2026-12-19-inline-selection.md)取代。工程资源的创建仍是独立操作。

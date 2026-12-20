@@ -9,7 +9,6 @@ export type {
   MissingDependency,
   MovePreview,
   ProjectCreate,
-  ProjectHandoff,
   ProjectInfo,
   ProjectModule,
   ProjectOpen,

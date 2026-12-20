@@ -8,20 +8,20 @@ import { answer, call } from '../fixtures/model';
 import { environment, reply } from '../fixtures/business';
 const graph: Graph = {
   nodes: [
-    { id: 'in', type: 'start', config: { outputs: { task: 'String' } } },
+    { id: 'in', type: 'start', config: { outputs: [{ id: 'task', label: '任务', default: '去掉标题首尾空格' }] } },
     {
       id: 'a',
       type: 'agent',
-      config: { definition: { name: '本机验证', systemPrompt: '测试', tools: ['shell', 'ask_user'] } },
+      config: { mode:'normal',inputs:[{id:'task',label:'任务'}], definition: { name: '本机验证', systemPrompt: '测试', tools: ['shell', 'ask_user'] } },
     },
-    { id: 'out', type: 'end', config: { inputs: { text: 'String' } } },
+    { id: 'out', type: 'end', config: { inputs: [{id:'text',label:'正文'}] } },
   ],
   edges: [
-    { kind: 'data', from: ['in', 'task'], to: ['a', 'task'] },
-    { kind: 'data', from: ['a', 'text'], to: ['out', 'text'] },
+    { id: 'e20', kind: 'data', from: ['in', 'task'], to: ['a', 'task'] },
+    { id: 'e21', kind: 'data', from: ['a', 'text'], to: ['out', 'text'] },
   ],
 };
-function start(s: Service, id: string) {
+async function start(s: Service, id: string) {
   const w = s.library.current('workspaces', id);
   s.library.publish(
     'workspaces',
@@ -30,7 +30,7 @@ function start(s: Service, id: string) {
     w.version,
   );
   const f = s.library.publish('workflows', { name: '验证', graph });
-  return s.start({ workspaceId: id, workflowId: f.id, inputs: { task: '验证' } }).runId;
+  return (await s.start({ workspaceId: id, workflowId: f.id })).runId;
 }
 test('正常关闭清理待答实例的后台进程，退出通知在恢复后只投递一次', async (t) => {
   const { s, workspaceId, create, requests } = environment(t, [
@@ -44,7 +44,7 @@ test('正常关闭清理待答实例的后台进程，退出通知在恢复后�
     ),
     answer('好'),
   ]);
-  const id = start(s, workspaceId);
+  const id = await start(s, workspaceId);
   await s.idle();
   const v = s.snapshot(id);
   assert.equal(v.status, 'waiting', v.reason);
@@ -75,7 +75,7 @@ test('丢失前台工具结果时只使用同一进程的退出凭证，不重�
     if (w.type === 'agent.injection' && JSON.stringify(w.snapshot).includes('"confirmed":true')) cut = true;
     return result;
   };
-  const id = start(s, workspaceId);
+  const id = await start(s, workspaceId);
   await s.idle();
   assert.ok(cut);
   await s.close();
@@ -103,7 +103,7 @@ test('服务关闭中断模型后等待明确重发，恢复不自动消耗额�
       }),
     answer('重发完成'),
   ]);
-  const id = start(s, workspaceId);
+  const id = await start(s, workspaceId);
   await began;
   await s.close();
   const next = create();
@@ -131,7 +131,7 @@ test('异常退出时只有后台启动记录，转入未知状态并禁止重�
       call('ask_user', { questions: [{ type: 'text', question: '继续？' }] }),
     ),
   ]);
-  const id = start(s, workspaceId);
+  const id = await start(s, workspaceId);
   await s.idle();
   const before = s.load(id);
   await s.close();
@@ -168,7 +168,7 @@ test('Shell 待办重启恢复，仅一次消费，运行免审批可撤销且�
     answer('', call('shell', { command: 'echo denied >> count.txt' })),
   ]);
   const flow = s.library.publish('workflows', { name: '验证 Shell 审批策略', graph });
-  const id = s.start({ workspaceId, workflowId: flow.id, inputs: { task: '验证' } }).runId;
+  const id = (await s.start({ workspaceId, workflowId: flow.id })).runId;
   await s.idle();
   const first = s.snapshot(id).interactions[0];
   assert.equal(first.kind, 'shell_approval');
@@ -209,13 +209,13 @@ test('并行节点的 Shell 待办独立授权，切换运行免审批不处理�
   t.after(() => s.close());
   const parallel = structuredClone(graph);
   parallel.nodes.push({ ...parallel.nodes[1], id: 'b' });
-  parallel.nodes[2].config.inputs = { text: 'String', other: 'String' };
+  parallel.nodes[2].config.inputs = [{id:'text',label:'正文'},{id:'other',label:'其他'}];
   parallel.edges.push(
-    { kind: 'data', from: ['in', 'task'], to: ['b', 'task'] },
-    { kind: 'data', from: ['b', 'text'], to: ['out', 'other'] },
+    { id: 'e214', kind: 'data', from: ['in', 'task'], to: ['b', 'task'] },
+    { id: 'e215', kind: 'data', from: ['b', 'text'], to: ['out', 'other'] },
   );
   const flow = s.library.publish('workflows', { name: '并行 Shell 审批', graph: parallel });
-  const id = s.start({ workspaceId, workflowId: flow.id, inputs: { task: '验证' } }).runId;
+  const id = (await s.start({ workspaceId, workflowId: flow.id })).runId;
   await s.idle();
   const queued = s.snapshot(id).interactions.filter((item) => item.status === 'Pending');
   assert.equal(queued.length, 2);

@@ -1,33 +1,15 @@
 {
   "name": "代码编写者",
-  "description": "在授权目录内实现修改并提交文件清单与实现报告",
-  "systemPrompt": "你是代码编写者。先阅读相关文件，再在授权目录内使用 write_file、apply_patch 或获准的 shell 完成修改与验证，不越过授权范围。完成后调用 finish_task，通过 outputs 提交文件清单与报告：finish_task({ outputs: { files: [\"相对路径\"], report: \"实现说明与验证结果\" } })。",
-  "tools": ["read_file", "glob", "grep", "write_file", "apply_patch", "shell", "shell_stop"],
-  "maxSteps": 30,
-  "inputs": [
-    { "name": "task", "type": "String", "required": true, "description": "实现目标" },
-    {
-      "name": "role",
-      "type": "String",
-      "required": false,
-      "defaultValue": "实现者",
-      "description": "本次承担的角色"
-    }
+  "description": "在授权目录内实现修改并说明验证结果",
+  "systemPrompt": "你是代码编写者。先阅读相关文件，再在授权目录内使用 write_file、apply_patch 或获准的 shell 完成修改与验证。最后直接回复完整的实现说明、变更文件、验证结果和遗留限制。",
+  "tools": [
+    "read_file",
+    "glob",
+    "grep",
+    "write_file",
+    "apply_patch",
+    "shell",
+    "shell_stop"
   ],
-  "outputs": [
-    {
-      "name": "files",
-      "type": "JSON",
-      "required": true,
-      "kind": "files",
-      "description": "实际修改或新建的文件路径列表"
-    },
-    {
-      "name": "report",
-      "type": "String",
-      "required": false,
-      "kind": "text",
-      "description": "实现说明与验证结果"
-    }
-  ]
+  "maxSteps": 30
 }

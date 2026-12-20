@@ -104,8 +104,10 @@ function groupNodes(nodes: NodeCatalog['nodes'], query: string) {
   const groups = new Map<string, { index: number; title: string; type: Kind }[]>();
   for (const label of Object.values(nodeGroups)) groups.set(label, []);
   nodes.forEach((node, index) => {
-    const label = nodeGroups[node.type] ?? '其他';
-    const title = titleFor(node);
+    const discussion=node.type==='module'&&!!node.defaults?.kind;
+    const execution=node.defaults?.sourceId==='task-execution'||(node.type==='agent'&&!!node.defaults?.mode);
+    const label = execution?'编排执行':discussion?'群聊讨论':node.type==='module'?'自定义模块':nodeGroups[node.type] ?? '其他';
+    const title = node.type==='condition'?'条件判断':titleFor(node);
     if (![label, title, node.name, node.type].some((value) => value.toLowerCase().includes(query))) {
       return;
     }
@@ -134,7 +136,7 @@ function NodesTab({
 }) {
   const [query, setQuery] = useState('');
   const search = query.trim().toLowerCase();
-  const groups = useMemo(() => groupNodes(types?.nodes ?? [], search), [types?.nodes, search]);
+  const groups = useMemo(() => groupNodes(types?.nodes ?? [], search), [types, state?.graph, search]);
   if (snapshot)
     return (
       <div className="studio-empty">
@@ -270,12 +272,14 @@ function PropertiesTab({
             <h3>节点属性</h3>
             <Properties
               node={state.node}
+              nodes={state.graph.nodes}
+              deletePort={actions.deletePort}
               types={types}
               catalog={catalog}
               connected={connected}
               edges={state.graph.edges}
               enter={() => actions.enter(state.node!.id)}
-              change={(value) => actions.updateNode(value)}
+              change={(value, edges) => actions.updateNode(value, edges)}
               readOnly={readonly}
             />
             {definition && (
@@ -291,6 +295,11 @@ function PropertiesTab({
             <button type="button" onClick={() => actions.duplicateSelected()}>
               复制节点
             </button>
+              <><button type="button" disabled={state.busy} onClick={actions.addLink}>添加连线</button>
+              <button type="button" disabled={state.busy} onClick={actions.wrapSelected}>封装为组合模块</button></>
+            {state.selection.length === 1 && state.node.config.kind === 'composite' && (
+              <button type="button" disabled={state.busy} onClick={actions.saveInstance}>另存到模块库</button>
+            )}
             <button type="button" className="danger" onClick={() => actions.removeSelected()}>
               删除节点
             </button>

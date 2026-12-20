@@ -70,9 +70,20 @@ function FileTree({
   );
 }
 
-function FileBody({ url, sha, selection }: { url: string; sha: string; selection: Selection }) {
+function FileBody({
+  url,
+  sha,
+  selection,
+  deliveryId,
+}: {
+  url: string;
+  sha: string;
+  selection: Selection;
+  deliveryId?: string;
+}) {
   const { path, mode } = selection;
-  const query = '?path=' + encodeURIComponent(path);
+  const query =
+    '?path=' + encodeURIComponent(path) + (deliveryId ? '&deliveryId=' + encodeURIComponent(deliveryId) : '');
   const [result, setResult] = useState<{ text?: string | null; error?: string }>();
   useEffect(() => {
     const controller = new AbortController();
@@ -124,9 +135,7 @@ function FileBody({ url, sha, selection }: { url: string; sha: string; selection
 function Browser({ repo, files, url }: { repo: DeliveryRepository; files: DeliveryFile[]; url: string }) {
   const saved = history.state?.delivery;
   const [changedOnly, filter] = useState(saved?.sha === repo.sha && !!saved.changedOnly);
-  const [picked, pick] = useState<Selection | undefined>(
-    saved?.sha === repo.sha ? saved.picked : undefined,
-  );
+  const [picked, pick] = useState<Selection | undefined>(saved?.sha === repo.sha ? saved.picked : undefined);
   useEffect(() => {
     history.replaceState({ ...history.state, delivery: { sha: repo.sha, picked, changedOnly } }, '');
   }, [picked, changedOnly, repo.sha]);
@@ -187,7 +196,13 @@ function Browser({ repo, files, url }: { repo: DeliveryRepository; files: Delive
             <a
               download
               className="button"
-              href={prefix + url + '/download?path=' + encodeURIComponent(selected.path)}
+              href={
+                prefix +
+                url +
+                '/download?path=' +
+                encodeURIComponent(selected.path) +
+                (repo.deliveryId ? '&deliveryId=' + encodeURIComponent(repo.deliveryId) : '')
+              }
             >
               下载文件
             </a>
@@ -197,6 +212,7 @@ function Browser({ repo, files, url }: { repo: DeliveryRepository; files: Delive
           url={url}
           selection={selection}
           sha={repo.sha}
+          deliveryId={repo.deliveryId}
           key={selection.mode + '/' + selected.path}
         />
       </div>
@@ -206,16 +222,19 @@ function Browser({ repo, files, url }: { repo: DeliveryRepository; files: Delive
 
 export function ReviewedFiles({
   id,
+  deliveryId,
   sha,
   online,
   revision,
 }: {
   id: string;
+  deliveryId?: string;
   sha: string;
   online: boolean;
   revision: number;
 }) {
   const url = 'runs/' + id + '/delivery';
+  const query = deliveryId ? '?deliveryId=' + encodeURIComponent(deliveryId) : '';
   const [data, setData] = useState<{ repo: DeliveryRepository; files: DeliveryFile[] }>();
   const [error, fail] = useState('');
   const [readError, readFailed] = useState('');
@@ -226,12 +245,13 @@ export function ReviewedFiles({
   useEffect(() => {
     if (!online) return;
     const controller = new AbortController();
-    const read = <T,>(path: string) => request<T>(url + path, undefined, 'GET', controller.signal);
+    const read = <T,>(path: string) => request<T>(url + path + query, undefined, 'GET', controller.signal);
     wait(true);
     void Promise.all([read<DeliveryRepository>(''), read<{ sha: string; files: DeliveryFile[] }>('/files')])
       .then(([repo, listing]) => {
         if (controller.signal.aborted) return;
-        if (repo.sha !== sha || listing.sha !== sha) throw Error('受审版本已改变，请刷新页面。');
+        if (repo.deliveryId !== deliveryId || repo.sha !== sha || listing.sha !== sha)
+          throw Error('受审版本已改变，请刷新页面。');
         readFailed('');
         setData({ repo, files: listing.files });
       })
@@ -245,11 +265,10 @@ export function ReviewedFiles({
         if (!controller.signal.aborted) wait(false);
       });
     return () => controller.abort();
-  }, [url, sha, counter, online, revision]);
+  }, [url, sha, counter, online, revision, deliveryId, query]);
 
   async function merge(repo: DeliveryRepository) {
-    if (repo.applyError || !repo.currentHead || !repo.currentBranch || applying || loading || !online)
-      return;
+    if (repo.applyError || !repo.currentHead || !repo.currentBranch || applying || loading || !online) return;
     if (
       !confirm(
         [
@@ -270,6 +289,7 @@ export function ReviewedFiles({
         expectedHead: repo.currentHead,
         expectedVersion: repo.version,
         reviewedSha: sha,
+        deliveryId,
         confirmed: true,
       });
     } catch (e) {
@@ -299,7 +319,7 @@ export function ReviewedFiles({
           刷新
         </button>
         {data && (
-          <a className="button" href={prefix + url + '/download'} download>
+          <a className="button" href={prefix + url + '/download' + query} download>
             下载 ZIP
           </a>
         )}

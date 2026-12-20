@@ -7,6 +7,16 @@ kind: "package-reference"
 
 ## 概述
 
+处理器返回 `return` 时，引擎校验当前节点位于指向指定目标的唯一回路中，保存阻塞原因并重新建立体内执行槽。
+
+`supervisor` 至少接收一项必填文本，允许自定义端口名。`summary` 在同一帧中通过 `ownerNodeId` 引用上游编排节点，运行校验拒绝重复总结和没有数据路径的引用。
+
+文本图允许同帧记忆授权。注释不参与调度，提问和人工确认由宿主等待并返回文本。
+
+`discussionPorts` 为特殊模块提供文本端口。主持人使用 `followRole` 或 `model`，受邀角色使用 `participantFollowRoles` 或 `participantModels`，同一位置禁止同时配置两种来源。需求预设接收简报和可选反馈，审查团接收材料和可选审查要求。
+
+普通 Agent 使用 `mode: "normal"` 和有序文本输入，输出固定为 `text`。角色与模型由运行宿主解析。
+
 纯 TypeScript 图引擎，负责校验定义、调度节点、管理子图和恢复运行。宿主提供处理器注册表、记录类型检查器与存储。只用内置节点即可独立运行，无需模型、业务模板或数据库。
 
 ## 目录
@@ -18,6 +28,24 @@ kind: "package-reference"
 - [开发备注](#开发备注)
 
 ## 使用本包
+
+### 文本图
+
+[文本图样例](tests/fixtures/text.json)可以直接在内存中运行。浏览器可从 `@weave/workflow/graph` 导入 `prepareTextGraph` 校验定义。默认按运行条件检查，第三个参数传 `'draft'` 可检查缺线草稿，允许读写文件节点的固定路径暂为空串。执行前必须按运行条件重新编译。端口和调用规则见[文本图边界](../../docs/backend/modules.md#4-文本图边界)。
+
+```ts
+import { readFileSync } from 'node:fs';
+import { createWorkflow, prepareTextGraph, textHandlers } from '@weave/workflow';
+
+const source = JSON.parse(readFileSync('packages/workflow/tests/fixtures/text.json', 'utf8'));
+const { graph, input } = prepareTextGraph(source);
+const run = await createWorkflow({ handlers: textHandlers() }).start(graph, input);
+console.log(run.root.output?.result); // 默认|正文
+```
+
+普通 Agent 的 `keepContext` 控制反馈后是否沿用实例，汇总和独立审查禁止启用。
+
+文本图中的判断 Agent 由宿主提供执行处理器，分支端口和[二元条件](../../docs/backend/modules.md#41-二元条件和回边)相同。调用工作流时，把 `workflows` 映射传入第二个参数。使用独立工具时，编译和 `textHandlers(bindings, invoke)` 共用宿主固定的 `bindings.tools` 声明。只登记可独立调用的工具。浏览器与运行宿主用 `textParameters(name, schema)` 从工具声明生成同一份参数规则。宿主在 `invoke` 内核验权限、处理取消和外部操作回执，成功返回文本，失败抛错。缺少调用宿主时工具节点失败。示例见[文本图测试](tests/text-graph.test.ts)。
 
 ### 最小图
 
@@ -41,6 +69,8 @@ const run = await engine.start(
   { task: '检查标题' },
 );
 ```
+
+公开定义先由 `prepareTextGraph` 生成执行图和入口默认值。下例所用的引擎输入仅供内部调度，服务启动接口不接收该参数。
 
 运行完成后，`run.root.output` 中的 `task` 为“检查标题”。`start` 合并了创建与推进。若需先登记运行，再由宿主决定启动时机，可分开调用 `create` 和 `pump`。`memoryStore()` 只在当前进程保存快照，`load` 返回副本。跨重启恢复需要持久存储，参见 [DAO](../dao/README.md)。
 
@@ -102,13 +132,13 @@ flowchart LR
 
 ### 反馈回路
 
-只有 `feedback` 边可以返回普通边构成的祖先节点。每个来源条件只允许一条反馈边，其他出边的 `when` 必须与它相反。`map` 的键是目标输入，值是条件输出，须覆盖所有必需输入。例如检查未通过时把本轮 `text` 作为修订节点下一轮的 `task`。
+只有 `feedback` 边可以返回普通边构成的祖先节点。每个来源条件只允许一条反馈边，其他出边的 `when` 必须与它相反。文本图的回边以判断器的 `yes` 或 `no` 为来源，只覆盖目标的一个可选或带默认值的反馈口。内部 `map` 记录目标输入与分支输出的对应关系。换轮时先把该回路已用次数写入旧目标槽的 `feedbackUsed`，再更新帧计数，详见[运行快照](../../docs/backend/runs.md#2-启动与执行)。
 
 ```json
 {"kind":"feedback","from":"check","to":"revise","when":false,"map":{"task":"text"}}
 ```
 
-首轮使用普通输入。反馈重置目标及所有普通后继，旧调用进入 `history`，新调用取得新 ID 和递增轮次。若重置范围仍有执行中、等待中或已展开的调用，报 `UNSTABLE_FEEDBACK`。每个图帧的迭代数与运行的 `feedbackLimit` 比较，默认 100；`feedbackLimit` 须为正安全整数。到限后等待宿主决定，按等待 ID 唤醒可增加一组额度。业务模块的退回和修复次数另计。
+首轮使用普通输入。循环体为从目标可达且可以到达判断器的节点交集。退回只重置体内节点，旧槽保存在 `history`。每条回边单独计数，默认自动退回 3 次，边上可设为 0。到限时保留判断结果，按原等待 ID 唤醒只许可一轮。检查点保留已用次数，恢复不重复判断。
 
 ## 调度与恢复
 

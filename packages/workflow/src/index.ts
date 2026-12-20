@@ -7,6 +7,8 @@ import {
   checkValues,
   shape,
   evaluate,
+  loopBody,
+  binaryOutput,
   publicInputs,
   type Predicate,
   type Graph,
@@ -18,8 +20,8 @@ import {
   type Values,
   type Edge,
 } from './graph';
-export * from './graph';
-export * from './inputs';
+export * from './graph-api';
+export * from './text-workflow';
 
 export type NodeStatus =
   | 'pending'
@@ -39,6 +41,7 @@ export type Slot = {
   status: NodeStatus;
   revision: number;
   round: number;
+  feedbackUsed?: number;
   input?: Values;
   output?: Values;
   state: Values;
@@ -56,6 +59,7 @@ export type Frame = {
   slots: Record<string, Slot>;
   history: Slot[];
   iteration: number;
+  feedbackCounts?: Record<string, number>;
   draining?: string[];
   status: 'running' | 'completed' | 'blocked' | 'superseded' | 'cancelled' | 'failed';
   output?: Values;
@@ -82,6 +86,7 @@ export type Run = {
   feedbackLimit: number;
 };
 export type Outcome =
+  | { status:'return'; owner:string; reason:string }
   | { status: 'completed'; output: Values }
   | { status: 'waiting'; waits: string[]; reason?: string }
   | { status: 'paused' }
@@ -143,7 +148,7 @@ export function* frames(f: Frame): Generator<Frame> {
 }
 function fresh(n: Node, round = 1): Slot {
   const slot: Slot = { id: randomUUID(), node: n.id, status: 'pending', state: {}, revision: 0, round };
-  return n.type === 'memory' ? { ...slot, status: 'completed', input: {}, output: {} } : slot;
+  return n.type === 'memory' || n.type === 'note' ? { ...slot, status: 'completed', input: {}, output: {} } : slot;
 }
 function frame(graph: Graph, input: Values, limit?: number, policy?: FramePolicy): Frame {
   const def = structuredClone(graph);
@@ -178,10 +183,12 @@ function dependencies(f: Frame, s: Slot) {
       ? (structuredClone(declared) as Values)
       : {};
   if (s.input) return s.input;
-  if (s.feedback) return { ...base, ...s.feedback };
   const incoming = executionEdges(f.graph).filter((e) => e.kind !== 'feedback' && target(e) === s.node);
   const values: Values = {};
   let enabled = false;
+  const join = node?.type === 'merge' || node?.type === 'wait';
+  // A late exit gate must settle before a skipped input can close a downstream slot.
+  if (incoming.some((edge) => !['completed', 'skipped'].includes(f.slots[source(edge)].status))) return;
   for (const edge of incoming) {
     const parent = f.slots[source(edge)];
     if (!['completed', 'skipped'].includes(parent.status)) return;
@@ -191,37 +198,43 @@ function dependencies(f: Frame, s: Slot) {
       (edge.when !== undefined && parent.output?.result !== edge.when) ||
       (selected !== undefined && parent.output?.result !== selected);
     if (skipped) {
-      if (edge.kind === 'control' || edge.when !== undefined) return null;
+      if (edge.kind === 'control' || (!join && edge.when !== undefined)) return null;
       if (selected !== undefined) return null;
       continue;
     }
     enabled = true;
-    if (edge.kind === 'data' && Object.hasOwn(parent.output!, edge.from[1]))
-      values[edge.to[1]] = parent.output![edge.from[1]];
+    if (edge.kind === 'data') {
+      if (Object.hasOwn(parent.output!, edge.from[1])) values[edge.to[1]] = parent.output![edge.from[1]];
+      else if (edge.when !== undefined) throw Error('MISSING_BRANCH_VALUE ' + edge.from.join('.'));
+    }
   }
-  return !enabled && incoming.length ? null : { ...base, ...values };
+  return !enabled && incoming.length && !s.feedback ? null : { ...base, ...values, ...s.feedback };
 }
 function feedback(f: Frame, edge: Extract<Edge, { kind: 'feedback' }>, out: Values) {
-  const reset = new Set([edge.to]);
-  for (const id of reset)
-    for (const e of executionEdges(f.graph)) if (e.kind !== 'feedback' && source(e) === id) reset.add(target(e));
+  const reset = loopBody(f.graph, edge);
+  for (const key of Object.values(edge.map))
+    if (!Object.hasOwn(out, key)) throw Error('MISSING_BRANCH_VALUE ' + key);
+  for (const id of reset) {
+    if (['running', 'waiting', 'expanded'].includes(f.slots[id].status))
+      throw Error('UNSTABLE_FEEDBACK ' + id);
+  }
+  // A team may spend retries without advancing the graph round.
+  f.slots[edge.to].feedbackUsed = f.feedbackCounts?.[edge.from] ?? 0;
   for (const n of f.graph.nodes)
     if (reset.has(n.id)) {
       const old = f.slots[n.id];
-      if (old.status === 'running' || old.status === 'waiting' || old.status === 'expanded')
-        throw Error('UNSTABLE_FEEDBACK ' + n.id);
       if (old.status !== 'pending') f.history.push(old);
       f.slots[n.id] = fresh(n, old.round + 1);
     }
-  f.slots[edge.to].feedback = Object.fromEntries(
-    Object.entries(edge.map).map(([to, key]) => [to, out[key]]),
-  );
+  f.slots[edge.to].feedback = Object.fromEntries(Object.entries(edge.map).map(([to, key]) => [to, out[key]]));
   f.iteration++;
+  const counts = (f.feedbackCounts ??= {});
+  counts[edge.from] = (counts[edge.from] ?? 0) + 1;
 }
 export function createWorkflow(opts: Options) {
   const { handlers, records = {}, concurrency = 8 } = opts;
   if (!Number.isSafeInteger(concurrency) || concurrency < 1) throw Error('INVALID_CONCURRENCY');
-  const feedbackLimit = opts.feedbackLimit ?? 100;
+  const feedbackLimit = opts.feedbackLimit ?? 3;
   if (!Number.isSafeInteger(feedbackLimit) || feedbackLimit < 1) throw Error('INVALID_FEEDBACK_LIMIT');
   const controllers = new Map<string, AbortController>();
   const drains = new Map<string, Promise<Run>>();
@@ -275,7 +288,7 @@ export function createWorkflow(opts: Options) {
         e.kind === 'feedback' && e.from === n.id && e.when === output.result,
     );
     if (back) {
-      if (f.iteration >= (back.limit ?? run.feedbackLimit)) {
+      if ((f.feedbackCounts?.[back.from] ?? 0) >= (back.limit ?? run.feedbackLimit)) {
         s.status = 'waiting';
         s.reason = 'feedback_limit';
         s.waits = [s.id];
@@ -304,14 +317,7 @@ export function createWorkflow(opts: Options) {
     s.child = frame(result.graph, result.input, result.limit, result.policy ?? parentPolicy);
     s.status = 'expanded';
   }
-  async function perform(
-    run: Run,
-    f: Frame,
-    n: Node,
-    s: Slot,
-    signal: AbortSignal,
-    checkpoint: typeof save,
-  ) {
+  async function perform(run: Run, f: Frame, n: Node, s: Slot, signal: AbortSignal, checkpoint: typeof save) {
     const ctx: Execution = {
       run,
       frame: f,
@@ -321,19 +327,24 @@ export function createWorkflow(opts: Options) {
       signal,
       save: (e = 'node.checkpoint') => checkpoint(run, e, s),
       paused: () =>
-        !!opts.stopping?.() ||
-        run.status === 'pausing' ||
-        run.status === 'paused' ||
-        f.status !== 'running',
+        !!opts.stopping?.() || run.status === 'pausing' || run.status === 'paused' || f.status !== 'running',
     };
     try {
       const result = await handlers(n).execute(ctx);
       if (signal.aborted || run.status === 'cancelling') s.status = 'cancelled';
       else if (!result || typeof result !== 'object') throw Error('INVALID_OUTCOME');
       else if (result.status === 'completed') publish(run, f, n, s, result.output);
+      else if(result.status==='return'){
+        const paths=f.graph.edges.filter((e):e is Extract<Edge,{kind:'feedback'}> =>
+          e.kind==='feedback' && e.to===result.owner && loopBody(f.graph,e).has(n.id));
+        if(paths.length!==1)throw Error('INVALID_FEEDBACK');
+        const back=paths[0];
+        s.status='blocked';
+        s.reason=result.reason;
+        feedback(f,back,Object.fromEntries(Object.values(back.map).map(k=>[k,result.reason])));
+      }
       else if (result.status === 'waiting') {
-        if (!Array.isArray(result.waits) || !result.waits.length)
-          throw Error('MISSING_WAIT_SOURCE');
+        if (!Array.isArray(result.waits) || !result.waits.length) throw Error('MISSING_WAIT_SOURCE');
         if (
           result.waits.some((id) => typeof id !== 'string' || !id) ||
           new Set(result.waits).size !== result.waits.length
@@ -410,6 +421,20 @@ export function createWorkflow(opts: Options) {
             s.status = 'pending';
           }
           if (s.status !== 'pending' || active.has(s.id)) continue;
+          if (s.reason === 'feedback_limit' && s.output) {
+            const back = f.graph.edges.find(
+              (e): e is Extract<Edge, { kind: 'feedback' }> =>
+                e.kind === 'feedback' && e.from === n.id && e.when === s.output?.result,
+            );
+            if (!back) throw Error('INVALID_FEEDBACK ' + n.id);
+            s.status = 'completed';
+            delete s.waits;
+            delete s.reason;
+            feedback(f, back, s.output);
+            checkpoint(run, 'feedback.started', s);
+            changed = true;
+            continue;
+          }
           if (n.config.disabled === true) {
             s.status = 'skipped';
             changed = true;
@@ -440,9 +465,19 @@ export function createWorkflow(opts: Options) {
             case 'end':
               publish(run, f, n, s, input);
               break;
-            case 'condition':
-              publish(run, f, n, s, { ...input, result: evaluate(n.config.predicate as Predicate, input) });
+            case 'condition': {
+              const result = evaluate(n.config.predicate as Predicate, input);
+              publish(
+                run,
+                f,
+                n,
+                s,
+                n.config.binary
+                  ? binaryOutput(input, String(n.config.passThrough), result)
+                  : { ...input, result },
+              );
               break;
+            }
             case 'subgraph':
               expand(
                 run,
@@ -478,7 +513,7 @@ export function createWorkflow(opts: Options) {
       }
       if (f.status === 'running' && slots(f).every((s) => ['completed', 'skipped'].includes(s.status))) {
         const ends = f.graph.nodes.filter((n) => n.type === 'end' && f.slots[n.id].status === 'completed');
-        if (ends.length > 1) {
+        if (ends.length > 1 || (!ends.length && f.graph.nodes.some((node) => node.type === 'end'))) {
           f.status = 'failed';
           f.reason = 'INVALID_ACTIVE_EXITS';
           run.root.status = 'failed';
@@ -510,8 +545,7 @@ export function createWorkflow(opts: Options) {
       if (run.status === 'cancelling') {
         for (const f of frames(run.root)) {
           if (f.status === 'running') f.status = 'cancelled';
-          for (const s of slots(f))
-            if (!terminal(s.status) && s.status !== 'skipped') s.status = 'cancelled';
+          for (const s of slots(f)) if (!terminal(s.status) && s.status !== 'skipped') s.status = 'cancelled';
         }
         run.status = 'cancelled';
       } else if (run.root.status !== 'running') {
@@ -554,19 +588,9 @@ export function createWorkflow(opts: Options) {
           if (
             s.status !== 'waiting' ||
             !s.waits?.includes(id) ||
-              (f.draining && !f.draining.includes(s.node))
+            (f.draining && !f.draining.includes(s.node))
           )
             continue;
-          if (s.reason === 'feedback_limit') {
-            const back = f.graph.edges.find(
-              (e): e is Extract<Edge, { kind: 'feedback' }> =>
-                e.kind === 'feedback' &&
-                e.from === s.node &&
-                e.when === (s.output?.result as boolean),
-            );
-            if (back?.limit !== undefined) back.limit += feedbackLimit;
-            else run.feedbackLimit += feedbackLimit;
-          }
           s.status = 'pending';
           if (run.status === 'waiting') run.status = 'running';
           save(run, 'node.ready', s);
@@ -628,9 +652,12 @@ export function createWorkflow(opts: Options) {
       if (s && s.status !== 'pending') throw Error('NODE_NOT_PENDING ' + id + ' ' + s.status);
     };
     const started = (id: string) =>
-      f.slots[id]?.input !== undefined || f.history.some((slot) => slot.node === id && slot.input !== undefined);
+      f.slots[id]?.input !== undefined ||
+      f.history.some((slot) => slot.node === id && slot.input !== undefined);
     const requireUnusedPool = (id: string) => {
-      if (f.graph.edges.some((edge) => edge.kind === 'memory' && source(edge) === id && started(target(edge))))
+      if (
+        f.graph.edges.some((edge) => edge.kind === 'memory' && source(edge) === id && started(target(edge)))
+      )
         throw Error('MEMORY_POOL_IN_USE ' + id);
     };
     for (const raw of requireArray(edit.removeNodes, 'removeNodes')) {
@@ -659,8 +686,7 @@ export function createWorkflow(opts: Options) {
         config?: unknown;
       };
       for (const key of Object.keys(patch))
-        if (!['id', 'label', 'config'].includes(key))
-          throw Error('INVALID_GRAPH_EDIT updateNodes ' + key);
+        if (!['id', 'label', 'config'].includes(key)) throw Error('INVALID_GRAPH_EDIT updateNodes ' + key);
       if (typeof patch.id !== 'string') throw Error('INVALID_GRAPH_EDIT updateNodes');
       const node = next.nodes.find((item) => item.id === patch.id);
       if (!node) throw Error('NODE_NOT_FOUND ' + patch.id);
@@ -668,7 +694,10 @@ export function createWorkflow(opts: Options) {
       else requirePending(patch.id);
       if (patch.label === undefined && patch.config === undefined)
         throw Error('INVALID_GRAPH_EDIT updateNodes');
-      const prior = { ...(node.label !== undefined ? { label: node.label } : {}), config: structuredClone(node.config) };
+      const prior = {
+        ...(node.label !== undefined ? { label: node.label } : {}),
+        config: structuredClone(node.config),
+      };
       if (patch.label !== undefined) {
         if (patch.label === null) delete node.label;
         else if (typeof patch.label === 'string') node.label = patch.label;
@@ -682,12 +711,14 @@ export function createWorkflow(opts: Options) {
       updatedNodes.push({
         id: patch.id,
         before: prior,
-        after: { ...(node.label !== undefined ? { label: node.label } : {}), config: structuredClone(node.config) },
+        after: {
+          ...(node.label !== undefined ? { label: node.label } : {}),
+          config: structuredClone(node.config),
+        },
       });
     }
     for (const raw of requireArray(edit.addNodes, 'addNodes')) {
-      if (!raw || typeof raw !== 'object' || Array.isArray(raw))
-        throw Error('INVALID_GRAPH_EDIT addNodes');
+      if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw Error('INVALID_GRAPH_EDIT addNodes');
       const node = structuredClone(raw as Node);
       if (typeof node.id !== 'string' || !node.id) throw Error('INVALID_GRAPH_EDIT addNodes');
       if (next.nodes.some((item) => item.id === node.id) || Object.hasOwn(f.slots, node.id))
@@ -709,8 +740,7 @@ export function createWorkflow(opts: Options) {
       removedEdges.push(found);
     }
     for (const raw of requireArray(edit.addEdges, 'addEdges')) {
-      if (!raw || typeof raw !== 'object' || Array.isArray(raw))
-        throw Error('INVALID_GRAPH_EDIT addEdges');
+      if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw Error('INVALID_GRAPH_EDIT addEdges');
       const edge = structuredClone(raw as Edge);
       if (!edge.from || !edge.to) throw Error('INVALID_GRAPH_EDIT addEdges');
       const from = source(edge);

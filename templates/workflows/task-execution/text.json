@@ -1,0 +1,429 @@
+{
+  "name": "软件开发",
+  "graph": {
+    "nodes": [
+      {
+        "id": "brief",
+        "type": "input",
+        "label": "用户需求",
+        "config": {
+          "value": "为笔记应用增加删除功能，误点时能取消。"
+        }
+      },
+      {
+        "id": "analysis",
+        "type": "module",
+        "label": "需求分析",
+        "config": {
+          "kind": "composite",
+          "sourceId": "requirement-analysis",
+          "graph": {
+            "nodes": [
+              {
+                "id": "in",
+                "type": "start",
+                "label": "入口",
+                "config": {
+                  "outputs": [
+                    {
+                      "id": "brief",
+                      "label": "用户需求"
+                    }
+                  ]
+                }
+              },
+              {
+                "id": "chat",
+                "type": "module",
+                "label": "群聊讨论",
+                "config": {
+                  "kind": "atomic",
+                  "name": "group-chat",
+                  "preset": "requirement",
+                  "host": "analyst",
+                  "speechRule": "host",
+                  "minSpeakers": 2,
+                  "rounds": 12,
+                  "arbitration": true
+                }
+              },
+              {
+                "id": "designer",
+                "type": "agent",
+                "label": "设计 Agent",
+                "config": {
+                  "mode": "normal",
+                  "template": "designer",
+                  "inputs": [
+                    {
+                      "id": "requirement",
+                      "label": "需求规格",
+                      "required": true
+                    }
+                  ]
+                }
+              },
+              {
+                "id": "out",
+                "type": "end",
+                "label": "出口",
+                "config": {
+                  "inputs": [
+                    {
+                      "id": "requirement",
+                      "label": "需求规格",
+                      "required": true
+                    },
+                    {
+                      "id": "design",
+                      "label": "设计规格",
+                      "required": true
+                    }
+                  ]
+                }
+              }
+            ],
+            "edges": [
+              {
+                "id": "r1",
+                "kind": "data",
+                "from": [
+                  "in",
+                  "brief"
+                ],
+                "to": [
+                  "chat",
+                  "brief"
+                ]
+              },
+              {
+                "id": "r2",
+                "kind": "data",
+                "from": [
+                  "chat",
+                  "text"
+                ],
+                "to": [
+                  "designer",
+                  "requirement"
+                ]
+              },
+              {
+                "id": "r3",
+                "kind": "data",
+                "from": [
+                  "chat",
+                  "text"
+                ],
+                "to": [
+                  "out",
+                  "requirement"
+                ]
+              },
+              {
+                "id": "r4",
+                "kind": "data",
+                "from": [
+                  "designer",
+                  "text"
+                ],
+                "to": [
+                  "out",
+                  "design"
+                ]
+              }
+            ]
+          }
+        }
+      },
+      {
+        "id": "execution",
+        "type": "module",
+        "label": "任务编排与执行",
+        "config": {
+          "kind": "composite",
+          "sourceId": "task-execution",
+          "graph": {
+            "nodes": [
+              {
+                "id": "in",
+                "type": "start",
+                "label": "入口",
+                "config": {
+                  "outputs": [
+                    {
+                      "id": "design",
+                      "label": "设计规格"
+                    }
+                  ]
+                }
+              },
+              {
+                "id": "lead",
+                "type": "agent",
+                "label": "编排器",
+                "config": {
+                  "mode": "supervisor",
+                  "template": "super-agent",
+                  "inputs": [
+                    {
+                      "id": "design",
+                      "label": "设计规格",
+                      "required": true
+                    },
+                    {
+                      "id": "feedback",
+                      "label": "审查意见",
+                      "required": false
+                    }
+                  ],
+                  "keepContext": true,
+                  "confirm": true,
+                  "members": 6,
+                  "concurrency": 4
+                }
+              },
+              {
+                "id": "integrator",
+                "type": "agent",
+                "label": "汇总 Agent",
+                "config": {
+                  "mode": "normal",
+                  "template": "integrator",
+                  "inputs": [
+                    {
+                      "id": "results",
+                      "label": "执行成果摘要",
+                      "required": true
+                    }
+                  ],
+                  "stage": "integration"
+                }
+              },
+              {
+                "id": "reviewer",
+                "type": "agent",
+                "label": "审查 Agent",
+                "config": {
+                  "mode": "normal",
+                  "template": "reviewer",
+                  "inputs": [
+                    {
+                      "id": "design",
+                      "label": "设计规格",
+                      "required": true
+                    },
+                    {
+                      "id": "candidate",
+                      "label": "候选提交说明",
+                      "required": true
+                    }
+                  ],
+                  "stage": "review"
+                }
+              },
+              {
+                "id": "decision",
+                "type": "agent",
+                "label": "判断 Agent",
+                "config": {
+                  "mode": "judge",
+                  "inputs": [
+                    {
+                      "id": "review",
+                      "label": "审查结论",
+                      "required": true
+                    }
+                  ],
+                  "question": "审查者是否明确认定当前候选满足设计要求并可交付？",
+                  "passThrough": "review"
+                }
+              },
+              {
+                "id": "finish",
+                "type": "agent",
+                "label": "原编排器总结",
+                "config": {
+                  "mode": "summary",
+                  "ownerNodeId": "lead",
+                  "inputs": [
+                    {
+                      "id": "review",
+                      "label": "最终审查结论",
+                      "required": true
+                    }
+                  ]
+                }
+              },
+              {
+                "id": "out",
+                "type": "end",
+                "label": "出口",
+                "config": {
+                  "inputs": [
+                    {
+                      "id": "summary",
+                      "label": "执行总结",
+                      "required": true
+                    }
+                  ]
+                }
+              }
+            ],
+            "edges": [
+              {
+                "id": "x1",
+                "kind": "data",
+                "from": [
+                  "in",
+                  "design"
+                ],
+                "to": [
+                  "lead",
+                  "design"
+                ]
+              },
+              {
+                "id": "x2",
+                "kind": "data",
+                "from": [
+                  "lead",
+                  "text"
+                ],
+                "to": [
+                  "integrator",
+                  "results"
+                ]
+              },
+              {
+                "id": "x3",
+                "kind": "data",
+                "from": [
+                  "integrator",
+                  "text"
+                ],
+                "to": [
+                  "reviewer",
+                  "candidate"
+                ]
+              },
+              {
+                "id": "x4",
+                "kind": "data",
+                "from": [
+                  "in",
+                  "design"
+                ],
+                "to": [
+                  "reviewer",
+                  "design"
+                ]
+              },
+              {
+                "id": "x5",
+                "kind": "data",
+                "from": [
+                  "reviewer",
+                  "text"
+                ],
+                "to": [
+                  "decision",
+                  "review"
+                ]
+              },
+              {
+                "id": "x6",
+                "kind": "feedback",
+                "from": [
+                  "decision",
+                  "no"
+                ],
+                "to": [
+                  "lead",
+                  "feedback"
+                ],
+                "limit": 3
+              },
+              {
+                "id": "x7",
+                "kind": "data",
+                "from": [
+                  "decision",
+                  "yes"
+                ],
+                "to": [
+                  "finish",
+                  "review"
+                ]
+              },
+              {
+                "id": "x8",
+                "kind": "data",
+                "from": [
+                  "finish",
+                  "text"
+                ],
+                "to": [
+                  "out",
+                  "summary"
+                ]
+              }
+            ]
+          }
+        }
+      },
+      {
+        "id": "out",
+        "type": "end",
+        "label": "出口",
+        "config": {
+          "inputs": [
+            {
+              "id": "summary",
+              "label": "执行总结",
+              "required": true
+            }
+          ]
+        }
+      }
+    ],
+    "edges": [
+      {
+        "id": "w1",
+        "kind": "data",
+        "from": [
+          "brief",
+          "value"
+        ],
+        "to": [
+          "analysis",
+          "brief"
+        ]
+      },
+      {
+        "id": "w2",
+        "kind": "data",
+        "from": [
+          "analysis",
+          "design"
+        ],
+        "to": [
+          "execution",
+          "design"
+        ]
+      },
+      {
+        "id": "w3",
+        "kind": "data",
+        "from": [
+          "execution",
+          "summary"
+        ],
+        "to": [
+          "out",
+          "summary"
+        ]
+      }
+    ]
+  }
+}

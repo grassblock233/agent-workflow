@@ -51,7 +51,6 @@ function setup(t: TestContext, options: ConstructorParameters<typeof ProjectLeas
         name: '工程',
         createdAt: new Date().toISOString(),
         updatedAt: new Date().toISOString(),
-        handoffs: [],
       }),
     );
   const project = (name: string, id = 'project-1') => {
@@ -272,7 +271,6 @@ test('目录被替换、路径失效与清单不匹配分别诊断，写入前�
       name: '新目录',
       createdAt: new Date().toISOString(),
       updatedAt: new Date().toISOString(),
-      handoffs: [],
     }),
   );
   const changed = failure(() => parent.assertWritable('project-1'));

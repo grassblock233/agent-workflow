@@ -7,6 +7,16 @@ kind: "package-reference"
 
 ## 概述
 
+[ProjectRunStart](src/projects.ts) 只包含工作流标识、可选标题和手动技能选择。运行材料来自已保存的定义。
+
+`Snapshot.deliveries` 包含当前运行的 [ReviewedDelivery](src/delivery.ts) 列表。出口正文不作为受审凭据。概览与应用使用选中的 `deliveryId`。
+
+运行快照的 `boards` 按帧和编排节点列出计划、团队代次、成员、消息、分派和工作树。计划的 `slot` 关联当轮编排槽。公开帧的 `feedbackCounts` 和历史槽的 `feedbackUsed` 见[运行快照](../../docs/backend/runs.md#2-启动与执行)。字段见 [TeamBoardView](src/runs.ts)。
+
+模块目录以 `category` 分类，`kind` 区分组合与特殊模块，`expandable` 表示能否展开内部结构。内置组合的 `definition` 可复制到工程。
+
+`SkillSelection.nodeId` 使用斜杠分隔的调用路径。根节点直接使用本地 ID。
+
 只含类型的私有包，汇集工程、资源、运行、工具目录与交付的公开数据结构。客户端通过 `import type` 使用本包，[Core](../core/README.md) 及其他使用方从同一处引用。本包不含运行时导出，不读写工程文件、数据库或网络；校验、事务与持久化由实现包负责。
 
 ## 目录

@@ -8,6 +8,8 @@ Status: implemented
 
 ## Decision
 
+[编排团队](2026-12-20-team-board.md)允许依赖任务串行接管同一棵工作树。核对前置提交和工作树状态后更新写入者与授权代次，任务收集回执按分派 ID 区分。
+
 [工作树适配器](../../../../packages/workflow-modules/src/task-execution/git.ts)固定仓库、基线与执行身份。计划按[图调度](2026-12-16-graph-scheduling.md)的边交付 SHA，整合时按拓扑去除祖先。变更前登记意图，重启只按实际分支、路径和提交核对。回收须确认进程退出和成果可达，并在移除前复查。旧输出格式记录不涉及仓库归属。
 
 ## Alternatives considered

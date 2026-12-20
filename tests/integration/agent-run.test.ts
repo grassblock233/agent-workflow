@@ -1,3 +1,4 @@
+import { emptyRepository } from '../fixtures/git';
 import test, { type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
@@ -20,6 +21,7 @@ const defaults = {
 };
 function harness(t: TestContext, ...responses: (Reply | ((r: Request) => Reply))[]) {
   const dir = mkdtempSync(join(tmpdir(), 'weave agent run '));
+  emptyRepository(dir);
   writeFileSync(join(dir, 'a.txt'), 'alpha\nbeta\n');
   const { client, requests } = scripted(...responses);
   const service = new Service({
@@ -51,97 +53,92 @@ function taskText(request: Request) {
   return text;
 }
 
-test('Agent 节点动态端口：任务拼装、工具调用与命名输出映射', async (t) => {
-  const definition: AgentDefinition = {
-    name: '审查角色',
-    systemPrompt: '检查文件',
-    tools: ['read_file'],
-    inputs: [
-      { name: 'task', type: 'String', required: true },
-      { name: 'count', type: 'Number', required: false },
-      { name: 'role', type: 'String', defaultValue: '审查者' },
-    ],
-    outputs: [
-      { name: 'verdict', type: 'JSON', required: true },
-      { name: 'report', type: 'String', required: false, kind: 'text' },
-    ],
-  };
-  const graph: Graph = {
-    nodes: [
-      { id: 'in', type: 'start', config: { outputs: { task: 'String', count: 'Number?' } } },
-      { id: 'agent', type: 'agent', config: { definition } },
-      {
-        id: 'out',
-        type: 'end',
-        config: { inputs: { text: 'String', verdict: 'JSON', report: 'String?' } },
-      },
-    ],
-    edges: [
-      { kind: 'data', from: ['in', 'task'], to: ['agent', 'task'] },
-      { kind: 'data', from: ['in', 'count'], to: ['agent', 'count'] },
-      { kind: 'data', from: ['agent', 'text'], to: ['out', 'text'] },
-      { kind: 'data', from: ['agent', 'verdict'], to: ['out', 'verdict'] },
-      { kind: 'data', from: ['agent', 'report'], to: ['out', 'report'] },
-    ],
-  };
+test('普通 Agent 串联文件工具和保存的材料，仅输出正文', async (t) => {
   const { service, workspace, requests } = harness(
     t,
     answer('读取文件', call('read_file', { path: 'a.txt' })),
-    answer('审查完成', call('finish_task', { outputs: { verdict: { passed: true, issues: [] } } })),
+    answer('审查完成'),
   );
+  const graph: Graph = {
+    nodes: [
+      { id: 'in', type: 'input', config: { value: '检查 a.txt' } },
+      {
+        id: 'agent',
+        type: 'agent',
+        config: {
+          mode: 'normal',
+          definition: { name: '审查角色', systemPrompt: '检查文件', tools: ['read_file'] },
+          inputs: [
+            { id: 'task', label: '任务' },
+            { id: 'count', label: '行数', default: '2' },
+          ],
+        },
+      },
+      { id: 'out', type: 'end', config: { inputs: [{ id: 'text', label: '正文' }] } },
+    ],
+    edges: [
+      { id: 'a', kind: 'data', from: ['in', 'value'], to: ['agent', 'task'] },
+      { id: 'b', kind: 'data', from: ['agent', 'text'], to: ['out', 'text'] },
+    ],
+  };
   const flow = service.library.publish('workflows', { name: '审查流程', graph });
-  const started = service.start({
-    workflowId: flow.id,
-    workspaceId: workspace.id,
-    inputs: { task: '检查 a.txt', count: 2 },
-  });
+  const started = await service.start({ workflowId: flow.id, workspaceId: workspace.id });
   await service.idle();
   const view = service.snapshot(started.id);
   assert.equal(view.status, 'completed', view.reason);
-  assert.deepEqual(view.output, { text: '审查完成', verdict: { passed: true, issues: [] } });
+  assert.deepEqual(view.output, { text: '审查完成' });
   assert.equal(requests.length, 2);
-  const task = taskText(requests[0]);
-  assert.match(task, /检查 a\.txt/);
-  assert.match(task, /附加输入/);
-  assert.match(task, /"count": 2/);
-  assert.match(task, /"role": "审查者"/);
+  assert.match(taskText(requests[0]), /检查 a\.txt[\s\S]*行数[\s\S]*2/);
+  assert.match(JSON.stringify(requests[1].messages), /alpha/);
+  graph.edges[1] = { id: 'b', kind: 'data', from: ['agent', 'verdict'], to: ['out', 'text'] };
+  assert.throws(() => service.validate(graph), /INVALID_PORT/);
 });
 
-test('Agent 节点缺少必填输出时节点失败并可定位到节点', async (t) => {
-  const definition: AgentDefinition = {
-    name: '审查角色',
-    systemPrompt: '检查文件',
-    tools: [],
-    inputs: [{ name: 'task', type: 'String', required: true }],
-    outputs: [{ name: 'verdict', type: 'JSON', required: true }],
-  };
-  const graph: Graph = {
-    nodes: [
-      { id: 'in', type: 'start', config: { outputs: { task: 'String' } } },
-      { id: 'agent', type: 'agent', config: { definition } },
-      { id: 'out', type: 'end', config: { inputs: { text: 'String', verdict: 'JSON' } } },
-    ],
-    edges: [
-      { kind: 'data', from: ['in', 'task'], to: ['agent', 'task'] },
-      { kind: 'data', from: ['agent', 'text'], to: ['out', 'text'] },
-      { kind: 'data', from: ['agent', 'verdict'], to: ['out', 'verdict'] },
-    ],
-  };
-  const { service, workspace, requests } = harness(t, answer('审查完毕'));
-  const flow = service.library.publish('workflows', { name: '缺输出流程', graph });
-  const started = service.start({
-    workflowId: flow.id,
-    workspaceId: workspace.id,
-    inputs: { task: '检查' },
+for (const keepContext of [false, true])
+  test('普通 Agent 反馈轮次按实例设置保留对话 ' + keepContext, async (t) => {
+    const { service, workspace, requests } = harness(t, answer('初稿'), answer('修订稿'));
+    const graph = {
+      nodes: [
+        {
+          id: 'author',
+          type: 'agent',
+          config: {
+            mode: 'normal',
+            keepContext,
+            definition: { name: '作者', systemPrompt: '起草' },
+            inputs: [{ id: 'feedback', label: '退回意见', required: false }],
+          },
+        },
+        {
+          id: 'gate',
+          type: 'condition',
+          config: {
+            inputs: [{ id: 'text', label: '正文' }],
+            predicate: { input: 'text', op: 'eq', value: '修订稿' },
+          },
+        },
+        { id: 'end', type: 'end', config: { inputs: [{ id: 'text', label: '结果' }] } },
+      ],
+      edges: [
+        { id: 'draft', kind: 'data', from: ['author', 'text'], to: ['gate', 'text'] },
+        { id: 'retry', kind: 'feedback', from: ['gate', 'no'], to: ['author', 'feedback'], limit: 1 },
+        { id: 'result', kind: 'data', from: ['gate', 'yes'], to: ['end', 'text'] },
+      ],
+    } as unknown as Graph;
+    const workflowId = service.library.publish('workflows', { name: '对话', graph }).id;
+    const started = await service.start({ workflowId, workspaceId: workspace.id });
+    await service.idle();
+    const view = service.snapshot(started.id);
+    assert.equal(view.status, 'completed', view.reason);
+    assert.equal(view.output?.text, '修订稿');
+    assert.equal(requests.length, 2);
+    assert.match(taskText(requests[1]), /退回意见[\s\S]*初稿/);
+    assert.equal(
+      requests[1].messages.some((m) => m.role === 'assistant'),
+      keepContext,
+    );
+    if (keepContext) {
+      graph.nodes[0].config.stage = 'review';
+      assert.throws(() => service.validate(graph), /INVALID_CONTEXT/);
+    }
   });
-  await service.idle();
-  assert.equal(requests.length, 1);
-  const view = service.snapshot(started.id);
-  assert.equal(view.status, 'failed');
-  assert.match(view.reason ?? '', /MISSING_REQUIRED_OUTPUT verdict/);
-  const slot = view.graph.slots.find((row) => row.node === 'agent')!;
-  assert.equal(slot.status, 'failed');
-  assert.equal(slot.reason, 'MISSING_REQUIRED_OUTPUT verdict');
-  assert.equal(slot.output, undefined);
-  assert.equal(view.output, undefined);
-});

@@ -7,6 +7,8 @@ kind: "package-reference"
 
 ## 概述
 
+工程角色只保存角色配置，端口和上下文复用由节点声明。需求分析工程从文本模板建立实例。模块库返回内置组合的定义副本和独立讨论节点的端口。删除或替换角色时同时核对内部主持人和可邀请角色，按角色 ID 同步迁移模型覆盖与跟随设置。
+
 `@weave/projects` 管理工程目录与本机状态：`.weave/` 清单、每个身份一份的当前资源文件、公开运行镜像、工程模板加载、`recent.json` 与凭据文件，以及围绕这些数据的 `Projects` 生命周期、跨进程工程锁、目录迁移、资源库命令、运行目录合并和缺失依赖检查。运行投影、调度与事务提交由 [Core](../core/README.md) 负责；本包不导入 Core、HTTP 或 Runtime，也不决定运行状态或发布事件。工程目录与迁移规则见[工程与欢迎页](../../docs/guides/projects.md)，单份资源语义见[单份资源与引用](../../docs/backend/resources.md)。
 
 ## 目录
@@ -64,7 +66,6 @@ console.log(PROJECT_FORMAT, projects.templatesSummary().length);
 | `db` | 只使用 DAO 的 `resource`、`list`、`publish`、`runs` 操作 |
 | `store` | 读取当前工作区与目录、发布工作区与全局角色模板、判断凭据是否可用 |
 | `defaultGrants`、`builtins` | 新建或重新绑定工作区时的默认授权，以及角色工具名校验 |
-| `form` | 工程工作流的运行表单，由 Core 复用当前处理器与扩展解析 |
 | `builtinModules`、`modulePorts` | 内置业务模块的标题、版本、表单与端口，模块公开端口推导 |
 | `validate`、`hasClientFixture`、`workspacePolicyChanged`、`log` | 草稿校验、凭据夹具判断、目录变更通知与诊断记录 |
 | `leases` | 可注入的 `ProjectLeaseRegistry`；省略时每个 `Projects` 实例创建自己的注册表，两个 Service 仍通过操作系统锁互斥 |
@@ -82,11 +83,11 @@ console.log(PROJECT_FORMAT, projects.templatesSummary().length);
 | [leases.ts](src/leases.ts) | `ProjectLeaseRegistry`：跨进程工程根目录锁、引用计数、编辑会话续约与路径身份核对 |
 | [projects.ts](src/projects.ts) | 工程生命周期、目录迁移、资源与资源库、运行目录与缺失依赖 |
 
-工程清单使用 `weave.project/2`，资源文件使用 `weave.resource/2`，运行镜像使用 `weave.run/2`，本机状态使用 `weave.local/1`。资源 ID 由 `safeId` 校验，写入通过临时文件改名完成。资源文件直接保存 `{format, kind, id, name, version, value}`：同一身份只有一份当前正文，`version` 仅作内部并发校验；旧 `versions` 数组格式、未知格式或文件名与 ID 不符的内容报 `RESOURCE_FORMAT_UNSUPPORTED`，保留原文件而不自动迁移。[单份资源与引用](../../docs/backend/resources.md)规定保存、冲突与引用语义。
+工程清单使用 `weave.project/3`，资源文件使用 `weave.resource/3`，运行镜像使用 `weave.run/3`，本机状态使用 `weave.local/1`。资源 ID 由 `safeId` 校验，写入通过临时文件改名完成。资源文件直接保存 `{format, kind, id, name, version, value}`：同一身份只有一份当前正文，`version` 仅作内部并发校验；旧 `versions` 数组格式、未知格式或文件名与 ID 不符的内容报 `RESOURCE_FORMAT_UNSUPPORTED`，保留原文件而不自动迁移。[单份资源与引用](../../docs/backend/resources.md)规定保存、冲突与引用语义。
 
 ## 单份资源与模板
 
-工程模板从 `<templates>/projects/*.json` 以 `weave.project-template/1` 加载，当前模板不携带版本字段，也没有 `projects/legacy/` 历史快照或三路合并。新建工程时把模板引用的角色与工作流复制为独立工程资源，工程清单只保留模板来源 `{id, name}` 用于识别；之后模板内容更新只影响新建工程。工程设置不提供升级预览或应用。
+工程模板从 `<templates>/projects/*.json` 以 `weave.project-template/2` 加载，当前模板不携带版本字段，也没有 `projects/legacy/` 历史快照或三路合并。新建工程时把模板引用的角色与工作流复制为独立工程资源，工程清单只保留模板来源 `{id, name}` 用于识别；之后模板内容更新只影响新建工程。工程设置不提供升级预览或应用。
 
 `Projects` 对工程资源执行当前正文替换：保存时核对内部 `version` 与写入前身份，成功后递增版本；读取只返回当前正文，按旧版本号读取或选择旧实现会被拒绝。工程资源的旧版本不保留，删除被引用资源、替换角色、公开端口变化与缺失依赖检查仍按当前引用关系处理。发布工程角色到全局时覆盖或另存为独立身份，其余规则见[@weave/contracts](../contracts/README.md)与 Core 的资源库说明。
 
@@ -128,3 +129,5 @@ console.log(PROJECT_FORMAT, projects.templatesSummary().length);
 ## 能力相关本机状态
 
 `LocalState` 除了最近工程与供应商凭据，还提供按名称保存本机设置的读写接口，用于自定义技能根、MCP 服务配置和凭据版本；MCP 凭据沿用 `credentials.json` 并以 `mcp:` 前缀保存，参与统一脱敏。工程工作区的扩展字段（技能禁用、MCP 绑定、MCP 授权和只读例外）通过 Core 的工作区校验保存，目录迁移时绑定和外部授权清除而技能禁用保留。工程角色文件原样保存技能的 `skills`/`mcp` 绑定，由 Agent 定义校验约束字段形状；复制到工程和发布到全局模板保留这两个字段。
+
+软件开发模板只复制一条 `software-development` 工作流。需求分析和任务执行均保存内联副本。编排器未指定成员模板时，引用检查包含默认的 `executor`。

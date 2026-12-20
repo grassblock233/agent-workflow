@@ -1,12 +1,13 @@
 {
-  "format": "weave.project-template/1",
+  "format": "weave.project-template/2",
   "id": "agent-execution",
   "name": "Agent 动态执行",
-  "description": "由编排 Agent 组建成员、交付任务文档与可执行子图，经确认后动态执行并记录运行中的图变更。",
+  "description": "输入完整设计，由编排器安排团队执行，汇总后独立审查。",
   "defaultWorkflow": "agent-execution",
   "prerequisites": [
     "model",
-    "credential"
+    "credential",
+    "git"
   ],
   "agents": [
     {
@@ -14,19 +15,22 @@
       "ref": "super-agent"
     },
     {
-      "id": "graph-editor",
-      "ref": "graph-editor"
+      "id": "executor",
+      "ref": "executor"
     },
     {
-      "id": "readonly-reviewer",
-      "ref": "readonly-reviewer"
+      "id": "integrator",
+      "ref": "integrator"
+    },
+    {
+      "id": "reviewer",
+      "ref": "reviewer"
     }
   ],
   "workflows": [
     {
       "id": "agent-execution",
-      "ref": "agent-execution"
+      "ref": "agent-execution/text.json"
     }
-  ],
-  "handoffs": []
+  ]
 }

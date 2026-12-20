@@ -86,14 +86,12 @@ const snapshot = (
   pending: interactions.filter((item) => item.status === 'Pending').length,
   usage: { input: 0, output: 0, cachedInput: 0, incomplete: false, cacheUnknown: false },
   discussion: [],
-  specifications: [],
   workflow: { name: '流程', graph: root.graph },
   workspace: { name: '工程', path: '/tmp/project-1', grants: {} },
   graph: root,
   interactions,
   operations: [],
   actions: [],
-  artifacts: [],
   live: true,
 });
 

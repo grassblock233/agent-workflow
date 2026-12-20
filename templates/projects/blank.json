@@ -1,8 +1,8 @@
 {
-  "format": "weave.project-template/1",
+  "format": "weave.project-template/2",
   "id": "blank",
   "name": "空白工程",
-  "description": "从一个只有入口和出口的主流程开始，按需添加节点、角色和工作流。",
+  "description": "从用户输入连接到出口的主流程开始，按需添加节点、角色和工作流。",
   "defaultWorkflow": "main",
   "prerequisites": [],
   "agents": [],
@@ -15,20 +15,21 @@
           "nodes": [
             {
               "id": "start",
-              "type": "start",
+              "type": "input",
               "config": {
-                "outputs": {
-                  "task": "String"
-                }
+                "value": ""
               }
             },
             {
               "id": "end",
               "type": "end",
               "config": {
-                "inputs": {
-                  "task": "String"
-                }
+                "inputs": [
+                  {
+                    "id": "task",
+                    "label": "正文"
+                  }
+                ]
               }
             }
           ],
@@ -37,17 +38,17 @@
               "kind": "data",
               "from": [
                 "start",
-                "task"
+                "value"
               ],
               "to": [
                 "end",
                 "task"
-              ]
+              ],
+              "id": "body"
             }
           ]
         }
       }
     }
-  ],
-  "handoffs": []
+  ]
 }

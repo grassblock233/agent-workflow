@@ -2,6 +2,8 @@
 
 Status: implemented
 
+角色公开字段与画布输入规则由[终结正文](../architecture/2026-12-20-agent-final-text.md)更新。
+
 ## Problem
 
 动态执行要求获得图编辑能力的 Agent 在当前子图运行期间修改未执行节点的配置与连线；非法修改必须整次失败并保留上一版，已完成节点不能重放，运行中的变更要留历史并可查看，还要能把运行中实际形成的子图另存为可复用模块。直接让模型改整图 JSON 既难构造又不可审计，先改线再校验会留下半成品，允许编辑任意节点则会越过编辑者自身的工具与授权。
@@ -32,4 +34,4 @@ Status: implemented
 
 ## Testing
 
-[动态执行集成测试](../../../../tests/integration/agent-execution.test.ts)覆盖：图编辑 Agent 追加模板与结果节点后新节点实际执行、已完成节点不重放；形成环、追加模块节点、追加写入 Agent 三种非法编辑整次失败并保留原图；在途运行子图另存为模块后原工作流不变、模块出现在模块库并可被新工作流独立调用运行，终态运行拒绝另存。客户端[运行测试](../../../../packages/client/tests/run.test.ts)、[运行界面测试](../../../../packages/client/tests/runView.test.ts)与[审批渲染测试](../../../../packages/client/tests/approval.test.ts)覆盖子帧收集、变更摘要与执行预览渲染；[工作台契约测试](../../../../tests/integration/workbench-contract.test.ts)覆盖终态只读与拒绝保存模块。
+动态执行集成测试（历史用例见 `a092159`）覆盖：图编辑 Agent 追加模板与结果节点后新节点实际执行、已完成节点不重放；形成环、追加模块节点、追加写入 Agent 三种非法编辑整次失败并保留原图；在途运行子图另存为模块后原工作流不变、模块出现在模块库并可被新工作流独立调用运行，终态运行拒绝另存。客户端[运行测试](../../../../packages/client/tests/run.test.ts)、[运行界面测试](../../../../packages/client/tests/runView.test.ts)与[审批渲染测试](../../../../packages/client/tests/approval.test.ts)覆盖子帧收集、变更摘要与执行预览渲染；[工作台契约测试](../../../../tests/integration/workbench-contract.test.ts)覆盖终态只读与拒绝保存模块。

@@ -1,3 +1,4 @@
+import { emptyRepository } from '../fixtures/git';
 import test, { type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -23,32 +24,31 @@ const defaults = {
 };
 const agentGraph: Graph = {
   nodes: [
-    { id: 'in', type: 'start', config: { outputs: { task: 'String' } } },
+    { id: 'in', type: 'start', config: { outputs: [{ id: 'task', label: '任务', default: '去掉标题首尾空格' }] } },
     {
       id: 'agent',
       type: 'agent',
-      config: { definition: { name: 'editor', systemPrompt: '编辑任务', tools: ['read_file'] } },
+      config: { mode:'normal',inputs:[{id:'task',label:'任务'}], definition: { name: 'editor', systemPrompt: '编辑任务', tools: ['read_file'] } },
     },
-    { id: 'out', type: 'end', config: { inputs: { text: 'String' } } },
+    { id: 'out', type: 'end', config: { inputs: [{id:'text',label:'正文'}] } },
   ],
   edges: [
-    { kind: 'data', from: ['in', 'task'], to: ['agent', 'task'] },
-    { kind: 'data', from: ['agent', 'text'], to: ['out', 'text'] },
+    { id: 'e36', kind: 'data', from: ['in', 'task'], to: ['agent', 'task'] },
+    { id: 'e37', kind: 'data', from: ['agent', 'text'], to: ['out', 'text'] },
   ],
 };
 const waitGraph: Graph = {
   nodes: [
-    { id: 'in', type: 'start', config: { outputs: {} } },
+    { id: 'in', type: 'start', config: { outputs: [] } },
     {
       id: 'q',
-      type: 'tool',
-      config: { name: 'ask_user', arguments: { questions: [{ question: '继续？', type: 'text' }] } },
+      type:'question',config:{question:'继续？',type:'text'},
     },
-    { id: 'out', type: 'end', config: { inputs: { text: 'String' } } },
+    { id: 'out', type: 'end', config: { inputs: [{id:'text',label:'正文'}] } },
   ],
   edges: [
-    { kind: 'control', from: 'in', to: 'q' },
-    { kind: 'data', from: ['q', 'text'], to: ['out', 'text'] },
+    { id: 'e51', kind: 'control', from: 'in', to: 'q' },
+    { id: 'e52', kind: 'data', from: ['q', 'answer'], to: ['out', 'text'] },
   ],
 };
 function harness(t: TestContext) {
@@ -313,6 +313,7 @@ test('HTTP：运行启动、镜像、实时优先、仅文件恢复与活动运�
   const service = create();
   const { call } = await serve(service);
   const projectDir = dir('runs-http');
+  emptyRepository(projectDir);
   const info = await (
     await call('POST', 'projects', {
       name: '运行工程',
@@ -341,7 +342,6 @@ test('HTTP：运行启动、镜像、实时优先、仅文件恢复与活动运�
 
   const agentStart = await call('POST', `projects/${info.id}/runs`, {
     workflowId: 'agent-flow',
-    inputs: { task: '做件事' },
   });
   assert.equal(agentStart.status, 200);
   const agentRun = await agentStart.json();
@@ -349,7 +349,6 @@ test('HTTP：运行启动、镜像、实时优先、仅文件恢复与活动运�
   await service.idle();
   const waitStart = await call('POST', `projects/${info.id}/runs`, {
     workflowId: 'wait-flow',
-    inputs: {},
   });
   const waitRun = await waitStart.json();
   await service.idle();
@@ -459,11 +458,12 @@ test('HTTP：运行启动、镜像、实时优先、仅文件恢复与活动运�
   assert.equal((await call('GET', `projects/${info.id}/runs/${waitRun.runId}`)).status, 404);
 });
 
-test('HTTP：草稿保存、运行表单、input/template/result 与混合入口运行、重新启动', async (t) => {
+test('HTTP：草稿保存、拒绝启动输入、读取保存值与重新启动', async (t) => {
   const { dir, create, serve } = harness(t);
   const service = create();
   const { call } = await serve(service);
   const projectDir = dir('flow-http');
+  emptyRepository(projectDir);
   const info = await (
     await call('POST', 'projects', { name: '流程工程', path: projectDir, templateId: 'blank' })
   ).json();
@@ -472,8 +472,8 @@ test('HTTP：草稿保存、运行表单、input/template/result 与混合入口
   // Draft graphs may omit required connections; strict validation still rejects them.
   const incomplete = {
     nodes: [
-      { id: 'start', type: 'start', config: { outputs: { task: 'String' } } },
-      { id: 'end', type: 'end', config: { inputs: { text: 'String' } } },
+      { id: 'start', type: 'start', config: { outputs: [{ id: 'task', label: '任务', default: '去掉标题首尾空格' }] } },
+      { id: 'end', type: 'end', config: { inputs: [{id:'text',label:'正文'}] } },
     ],
     edges: [],
   };
@@ -487,159 +487,26 @@ test('HTTP：草稿保存、运行表单、input/template/result 与混合入口
     200,
   );
   assert.equal((await call('POST', `projects/${info.id}/validate`, { graph: incomplete })).status, 400);
-  const draftForm = (await (await call('GET', `${flowBase}/draft/form`)).json()) as {
-    key: string;
-    source: string;
-    required: boolean;
-  }[];
-  assert.deepEqual(
-    draftForm.map((row) => [row.key, row.source, row.required]),
-    [['task', 'start', true]],
-  );
-  const missingInput = await call('POST', `projects/${info.id}/runs`, {
-    workflowId: 'draft',
-    inputs: {},
-  });
-  assert.equal(missingInput.status, 400);
-  assert.equal((await missingInput.json()).code, 'MISSING_REQUIRED_INPUT');
-
-  // input/template/result graph without a start node.
-  const formGraph = {
-    nodes: [
-      { id: 'user', type: 'input', config: { name: 'name', inputType: 'String', description: '名字' } },
-      { id: 'tone', type: 'input', config: { name: 'tone', inputType: 'String', defaultValue: '！' } },
-      { id: 'greet', type: 'template', config: { template: '你好，{{name}}{{tone}}' } },
-      { id: 'show', type: 'result', config: {} },
-      { id: 'done', type: 'end', config: { inputs: { text: 'String' } } },
-    ],
-    edges: [
-      { kind: 'data', from: ['user', 'value'], to: ['greet', 'name'] },
-      { kind: 'data', from: ['tone', 'value'], to: ['greet', 'tone'] },
-      { kind: 'data', from: ['greet', 'text'], to: ['show', 'text'] },
-      { kind: 'data', from: ['greet', 'text'], to: ['done', 'text'] },
-    ],
-  };
-  assert.equal(
-    (
-      await call('POST', flowBase, {
-        id: 'form-flow',
-        value: { name: '表单流程', graph: formGraph },
-      })
-    ).status,
-    200,
-  );
-  const form = (await (await call('GET', `${flowBase}/form-flow/form`)).json()) as {
-    key: string;
-    source: string;
-    defaultValue?: unknown;
-  }[];
-  assert.deepEqual(
-    form.map((row) => [row.key, row.source, row.defaultValue]),
-    [
-      ['name', 'input', undefined],
-      ['tone', 'input', '！'],
-    ],
-  );
-  const versionedForm = await call('GET', `${flowBase}/form-flow/form?version=1`);
-  assert.equal(versionedForm.status, 400);
-  assert.equal((await versionedForm.json()).code, 'INVALID_VERSION');
-  const staleForm = await call('GET', `${flowBase}/form-flow/form?version=99`);
-  assert.equal(staleForm.status, 400);
-  assert.equal((await staleForm.json()).code, 'INVALID_VERSION');
-  const formRun = await (
-    await call('POST', `projects/${info.id}/runs`, {
-      workflowId: 'form-flow',
-      inputs: { name: '世界' },
-    })
-  ).json();
+  assert.equal((await call('GET', `${flowBase}/draft/form`)).status,400);
+  const start = (body:unknown)=>call('POST', `projects/${info.id}/runs`, body);
+  assert.equal((await start({workflowId:'draft'})).status,400);
+  assert.equal((await start({workflowId:'main',inputs:{}})).status,400);
+  assert.equal((await start({workflowId:'main',handoff:{}})).status,400);
+  assert.equal(service.projects.runs(info.id).length,0);
+  const mainRun = await (await start({workflowId:'main'})).json();
   await service.idle();
-  const formView = await (await call('GET', `projects/${info.id}/runs/${formRun.runId}`)).json();
-  assert.equal(formView.status, 'completed');
-  assert.deepEqual(formView.output, { text: '你好，世界！' });
-  const formFile = JSON.parse(
-    readFileSync(join(projectDir, '.weave/runs', formRun.runId + '.json'), 'utf8'),
-  );
-  assert.equal('startInputs' in formFile.snapshot, false, '公开镜像不保存私有执行输入');
-  assert.equal(
-    formFile.snapshot.workflow.graph.nodes.find((node: { id: string }) => node.id === 'user').config.value,
-    '世界',
-  );
-
-  // start and input nodes can coexist; colliding form keys are disambiguated.
-  const mixedGraph = {
-    nodes: [
-      { id: 'start', type: 'start', config: { outputs: { name: 'String' } } },
-      { id: 'user', type: 'input', config: { name: 'name', inputType: 'String' } },
-      { id: 'greet', type: 'template', config: { template: '{{name}}-{{other}}' } },
-      { id: 'done', type: 'end', config: { inputs: { text: 'String' } } },
-    ],
-    edges: [
-      { kind: 'data', from: ['start', 'name'], to: ['greet', 'name'] },
-      { kind: 'data', from: ['user', 'value'], to: ['greet', 'other'] },
-      { kind: 'data', from: ['greet', 'text'], to: ['done', 'text'] },
-    ],
-  };
-  assert.equal(
-    (
-      await call('POST', flowBase, {
-        id: 'mixed',
-        value: { name: '混合入口', graph: mixedGraph },
-      })
-    ).status,
-    200,
-  );
-  const mixedForm = (await (await call('GET', `${flowBase}/mixed/form`)).json()) as {
-    key: string;
-    source: string;
-  }[];
-  assert.deepEqual(
-    mixedForm.map((row) => [row.key, row.source]),
-    [
-      ['name', 'start'],
-      ['user.name', 'input'],
-    ],
-  );
-  const mixedRun = await (
-    await call('POST', `projects/${info.id}/runs`, {
-      workflowId: 'mixed',
-      inputs: { name: '入口', 'user.name': '输入' },
-    })
-  ).json();
-  await service.idle();
-  const mixedView = await (await call('GET', `projects/${info.id}/runs/${mixedRun.runId}`)).json();
-  assert.equal(mixedView.status, 'completed');
-  assert.deepEqual(mixedView.output, { text: '入口-输入' });
-
-  // The original start-only template behavior is unchanged.
-  const mainForm = (await (await call('GET', `${flowBase}/main/form`)).json()) as {
-    key: string;
-    source: string;
-  }[];
-  assert.deepEqual(
-    mainForm.map((row) => [row.key, row.source]),
-    [['task', 'start']],
-  );
-  const mainRun = await (
-    await call('POST', `projects/${info.id}/runs`, {
-      workflowId: 'main',
-      inputs: { task: '旧模板' },
-    })
-  ).json();
-  await service.idle();
-  const mainView = await (await call('GET', `projects/${info.id}/runs/${mainRun.runId}`)).json();
-  assert.equal(mainView.status, 'completed');
-  assert.deepEqual(mainView.output, { task: '旧模板' });
+  assert.deepEqual(service.snapshot(mainRun.runId).output,{task:''});
 
   // A failed project run can only be followed by a brand-new run from the current definition.
   const failingGraph = {
     nodes: [
-      { id: 'start', type: 'start', config: { outputs: {} } },
-      { id: 'read', type: 'tool', config: { name: 'read_file', arguments: { path: 'missing.txt' } } },
-      { id: 'done', type: 'end', config: { inputs: { text: 'String' } } },
+      { id: 'start', type: 'start', config: { outputs: [] } },
+      { id: 'read', type: 'tool', config: { name: 'read_file', params: { path: {source:'literal',value:'missing.txt'} } } },
+      { id: 'done', type: 'end', config: { inputs: [{id:'text',label:'正文'}] } },
     ],
     edges: [
-      { kind: 'control', from: 'start', to: 'read' },
-      { kind: 'data', from: ['read', 'text'], to: ['done', 'text'] },
+      { id: 'e510', kind: 'control', from: 'start', to: 'read' },
+      { id: 'e511', kind: 'data', from: ['read', 'text'], to: ['done', 'text'] },
     ],
   };
   assert.equal(
@@ -652,7 +519,7 @@ test('HTTP：草稿保存、运行表单、input/template/result 与混合入口
     200,
   );
   const failedRun = await (
-    await call('POST', `projects/${info.id}/runs`, { workflowId: 'failing', inputs: {} })
+    await call('POST', `projects/${info.id}/runs`, { workflowId: 'failing' })
   ).json();
   await service.idle();
   const failed = await (await call('GET', `projects/${info.id}/runs/${failedRun.runId}`)).json();
@@ -666,7 +533,7 @@ test('HTTP：草稿保存、运行表单、input/template/result 与混合入口
   );
   assert.equal(rerunRes.status, 404);
   const freshRun = await (
-    await call('POST', `projects/${info.id}/runs`, { workflowId: 'failing', inputs: {} })
+    await call('POST', `projects/${info.id}/runs`, { workflowId: 'failing' })
   ).json();
   assert.notEqual(freshRun.runId, failedRun.runId);
   assert.equal(freshRun.workspaceId, info.id);

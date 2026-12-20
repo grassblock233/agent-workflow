@@ -8,6 +8,8 @@ Status: implemented
 
 ## Decision
 
+文本执行的确认与成员身份见[团队任务板](../architecture/2026-12-20-team-board.md)。
+
 编排任务携带最小可执行图 graphExample，明确 config 和数据边端点格式。单靠工具说明时，模型会猜测节点字段并反复提交无效图。示例增加输入用量，仅作为格式参考，仍由引擎校验实际图。
 
 `AgentDefinition` 的 `agentManage` 与 `graphEdit` 是两项独立授权。运行时只在 Agent 运行于成员管理作用域或图编辑作用域时绑定对应工具；普通 Agent 的定义和端口不受影响。
@@ -18,7 +20,7 @@ Status: implemented
 - `create_agent` 先检查模板白名单、成员上限、模型与工具：成员模型默认只能是管理者当前模型，可在帧策略中放开；成员工具受工程 grants 约束，写入与 Shell 工具必须也是管理者自身已具备的工具，临时角色固定为只读工具；模板带 `agentManage` 或 `graphEdit` 时要求嵌套深度至少 1，`graphEdit` 还要求管理者自身具备该能力。对应错误码为 `MEMBER_LIMIT`、`TEMPLATE_FORBIDDEN`、`MODEL_FORBIDDEN`、`TOOL_FORBIDDEN`（详情区分 `BEYOND_MANAGER` 与 `PROJECT_GRANT`）、`NESTED_MANAGE_DISABLED` 与 `CAPABILITY_ESCALATION`。
 - `assign_agent` 以工具调用键作为等待 ID 登记 assignment，并返回 `childInvocation` 等待；同一响应内并行的 `assign_agent` 由运行时的 `rt.agent` 循环并发执行成员调用，按 assignment 结算并把成员正文与命名输出回填给管理者。成员等待用户回答时，等待 ID 会沿节点 `waits` 向上传递；暂停后恢复沿用成员实例与 invocation，已完成 assignment 不重新调用模型。
 - `stop_agent` 与 `remove_agent` 只作用于当前作用域；找不到成员但存在于其他作用域时返回 `MEMBER_FORBIDDEN`（`reason: 'CROSS_SCOPE'`），目标是自己所属嵌套作用域的 owner 时返回 `SELF`。忙碌成员先标记 assignment 为 `stopped`、中止其运行、取消其 invocation 并使其挂起的交互失效，再唤醒等待它的管理者节点；移除随后按成员实例原作用域释放。成员与 assignment 历史保留在 `Job.teams` 和交付中。
-- [Agent 执行模块](../../../../packages/workflow-modules/src/agent-execution/index.ts)输入 `task`、可选 `context` 与可选 `graph`，输出 `delivery`。编排 Agent 以 `module:<slotId>` 作用域运行，可通过 `deliver_task_document` 与 `deliver_execution_plan` 交付文档、总结和可执行子图；交付的图立即做整体校验，非法图拒绝并保留上一版。
+- Agent 执行模块（历史实现见 `a092159`）输入 `task`、可选 `context` 与可选 `graph`，输出 `delivery`。编排 Agent 以 `module:<slotId>` 作用域运行，可通过 `deliver_task_document` 与 `deliver_execution_plan` 交付文档、总结和可执行子图；交付的图立即做整体校验，非法图拒绝并保留上一版。
 - 执行前模块生成 `ExecutionPreview`：编排阶段创建的成员、执行图中的 Agent 节点与工具、全部工具名、逐节点上游依赖、所需确认（`confirm`/`question` 节点、`confirm: true` 的内置模块、带 Shell 工具的 Agent）。`confirm` 缺省为真，以 `execution_preview` 交互展示，批准后展开执行子图；`confirm: false` 跳过确认。
 - 执行子图通过 `expand` 运行，继承模块策略；子图可包含带 `agentManage` 或 `graphEdit` 的普通 Agent，其作用域分别是执行帧与当前子图。运行结束后交付 `summary`、`taskDocument`、最终 `graph`、`results`、编排阶段 `members`、全部作用域 `teams`、子帧 `edits` 与 `preview`。
 - 内置模板工程 `agent-execution` 与工作流 `agent-execution` 提供 `super-agent`、`graph-editor`、`readonly-reviewer` 角色；`super-agent` 带 `agentManage` 与写/Shell 工具，`graph-editor` 只带 `graphEdit`。
@@ -36,4 +38,4 @@ Status: implemented
 
 ## Testing
 
-[动态执行集成测试](../../../../tests/integration/agent-execution.test.ts)覆盖：只授予成员管理的 Agent 创建两名成员、并行分派并收集结果，改图工具不可用；模板、成员上限、嵌套管理、模型、越权写入与临时只读角色各自的错误码；停止/恢复后已完成成员不重复创建、等待交互恢复；同帧管理者移除忙碌成员时先停止、取消交互、唤醒等待者并保留历史；嵌套作用域中的自我移除、跨作用域移除与再授权拒绝；执行前预览的成员、工具、依赖与确认项；图编辑与另存模块见相邻笔记。
+动态执行集成测试（历史用例见 `a092159`）覆盖：只授予成员管理的 Agent 创建两名成员、并行分派并收集结果，改图工具不可用；模板、成员上限、嵌套管理、模型、越权写入与临时只读角色各自的错误码；停止/恢复后已完成成员不重复创建、等待交互恢复；同帧管理者移除忙碌成员时先停止、取消交互、唤醒等待者并保留历史；嵌套作用域中的自我移除、跨作用域移除与再授权拒绝；执行前预览的成员、工具、依赖与确认项；图编辑与另存模块见相邻笔记。

@@ -8,9 +8,11 @@ Status: implemented
 
 ## Decision
 
+文本执行改用[独立审查调用证据](../architecture/2026-12-20-review-chain.md)，不再把验收条件编号作为登记前提。
+
 [任务契约](../../../../packages/workflow-modules/docs/task-planning.md)的 `verification` 支持结构化条目 `{criterion, method, kind?, command?}`，`kind` 为 `static`、`behavior` 或 `manual`，同时保留旧式字符串条目覆盖任务全部条件的兼容路径。结构化条目必须逐条覆盖任务的验收条件且不得重复，未知条件、缺项和重复分别返回 `UNKNOWN_VERIFICATION_CRITERION`、`MISSING_VERIFICATION`、`DUPLICATE_VERIFICATION`。旧版或外部设计缺少验证方式时由编排器在计划中补齐。
 
-[报告工具](../../../../packages/workflow-modules/src/task-execution/reports.ts)的检查记录扩展为条件 ID、验证动作、预期结果、实际结果、通过标记、待确认标记、本次证据引用和被验证的候选 SHA。`list_evidence` 列出本次调用完成的读取、目录、命令和用户问答，保留失败命令的退出码与成功标记。校验规则：
+报告工具（历史实现见 `a092159`）的检查记录扩展为条件 ID、验证动作、预期结果、实际结果、通过标记、待确认标记、本次证据引用和被验证的候选 SHA。`list_evidence` 列出本次调用完成的读取、目录、命令和用户问答，保留失败命令的退出码与成功标记。校验规则：
 
 - 每个验收条件恰好对应一项检查，证据只能引用本次调用的事实；目录枚举只能定位文件，不能单独支持通过。
 - 静态条件可使用源码读取或命令证据；行为条件必须有成功命令证据，计划声明了 `command` 时命令须与声明一致；手动条件必须引用本次调用取得的用户确认。
@@ -33,4 +35,4 @@ Status: implemented
 
 ## Testing
 
-[报告单元测试](../../../../packages/workflow-modules/tests/reports.test.ts)覆盖目录枚举不能单独证明、行为命令匹配、失败命令不能支持通过、漏项/重复/跨调用引用、候选 SHA 绑定、待确认项、手动确认和静态源码证据；[编排测试](../../../../tests/integration/planner.test.ts)覆盖结构化验证方式的缺项、重复和未知条件；[执行测试](../../../../tests/integration/execution.test.ts)覆盖待确认检查触发返工且不交付。
+报告单元测试（历史实现见 `a092159`）覆盖目录枚举不能单独证明、行为命令匹配、失败命令不能支持通过、漏项/重复/跨调用引用、候选 SHA 绑定、待确认项、手动确认和静态源码证据；编排测试（历史用例见 `a092159`）覆盖结构化验证方式的缺项、重复和未知条件；[执行测试](../../../../tests/integration/execution.test.ts)覆盖待确认检查触发返工且不交付。

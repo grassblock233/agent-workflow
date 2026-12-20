@@ -26,8 +26,10 @@ Status: implemented
 
 ## Consequences
 
+[需求直达设计](../architecture/2026-12-20-discussion-text.md)更新文本图中的群聊端口与主持人交付。
+
 主持式讨论、需求分析和独立审查的既有测试保持不变。群聊的轮次语义取决于发言规则：`host` 规则一次发言计一轮，`round` 规则一整轮计一轮；`round` 规则在整轮进行中不写公开发言，前端只能先用流式片段预览。画布属性面板把 `agenda` 与 `speechRule` 作为通用 JSON 字段渲染，尚无专用列表或下拉控件。群聊的主持提示依赖模块配置覆盖，模板中的主持人系统提示若与规则冲突，以本次追加的规则说明为准。
 
 ## Testing
 
-[群聊集成测试](../../../../tests/integration/group-chat.test.ts)覆盖预置议题、`host` 规则末轮用户裁决后回答问题并交付、`arbitration: false` 时直接总结、`round` 规则顺序发言与重启恢复不重复计轮，以及群聊工程模板与非法配置拒绝；既有[公开发言](../../../../tests/integration/public-speech.test.ts)、[需求分析](../../../../tests/integration/requirements.test.ts)、[执行](../../../../tests/integration/execution.test.ts)与[文档](../../../../tests/integration/documents.test.ts)测试继续覆盖共享讨论逻辑的默认行为。
+[群聊集成测试](../../../../tests/integration/group-chat.test.ts)覆盖预置议题、`host` 规则末轮用户裁决后回答问题并交付、`arbitration: false` 时直接总结、`round` 规则顺序发言与重启恢复不重复计轮，以及群聊工程模板与非法配置拒绝；既有[公开发言](../../../../tests/integration/public-speech.test.ts)、需求分析（历史用例见 `a092159`）、[执行](../../../../tests/integration/execution.test.ts)与文档（历史用例见 `a092159`）测试继续覆盖共享讨论逻辑的默认行为。

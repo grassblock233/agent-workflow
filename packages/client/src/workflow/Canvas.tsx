@@ -23,7 +23,7 @@ import type { Graph, Edge, Workflow, PublicFrame, NodeType, MemoryPoolView } fro
 import type { NodeCatalog } from '../api/index';
 import PanelResize from '../layout/PanelResize';
 import { memoryConfig, type MemoryConfig } from '@weave/workflow/graph';
-import { from, to, checkEdge, ports, place, nodeKind, nodeTitle, titleFor, memoryConnection, memoryAccessLabel, memoryHandle, memoryHandleFor } from './graph';
+import { binaryNode, textBranch, from, to, checkEdge, ports, place, nodeKind, nodeTitle, titleFor, memoryConnection, memoryAccessLabel, memoryHandle, memoryHandleFor } from './graph';
 import { resolveCallTarget, resolveProjectModuleTarget } from './moduleLogic';
 import MemoryDialog from './MemoryDialog';
 function memoryDisplayConfig(config: Parameters<typeof memoryConfig>[0]) {
@@ -154,13 +154,15 @@ type Props = {
   onSelect: (id?: string) => void;
   onMove?: (positions: NonNullable<Workflow['layout']>) => void;
   onLink?: (e: Edge) => void;
+  onParameter?: (source: [string,string], target: [string,string]) => void;
   onReconnect?: (index: number, connection: Connection) => void;
   onAdd?: (i: number, pos: { x: number; y: number }) => void;
   onError?: (message: string) => void;
-  onNodeAction?: (action: 'edit' | 'duplicate' | 'remove' | 'toggleDisabled', id: string) => void;
+  onNodeAction?: (action: 'edit' | 'duplicate' | 'remove' | 'summary', id: string) => void;
   onEdgeAction?: (action: 'edit' | 'reconnect' | 'insert' | 'remove', index: number) => void;
   memoryPools?: readonly MemoryPoolView[];
   onMemoryChange?: (id: string, value: MemoryConfig) => void;
+  candidate?: (type:NodeType)=>Graph['nodes'][number] | undefined;
   onConnectCreate?: (
     typeIndex: number,
     position: { x: number; y: number },
@@ -237,8 +239,21 @@ function View(props: Props) {
   const nodesInitialized = useNodesInitialized();
   const fitAutomatically = useCallback(() => {
     const options = { maxZoom: 1, padding: 0.08 };
+    const viewport = surface.current;
+    if (runtime && viewport) {
+      const nodes = flow.getNodes();
+      const bounds = flow.getNodesBounds(nodes);
+      // Keep the editor layout, but avoid shrinking a large run below readable scale.
+      const zoom = Math.min(viewport.clientWidth / bounds.width, viewport.clientHeight / bounds.height);
+      if (nodes.length && zoom / (1 + options.padding) < 0.65) {
+        const anchor = nodes.find((node) => node.selected) ??
+          nodes.find((node) => node.data.kind === 'start' || node.data.kind === 'input') ??
+          nodes[0];
+        return flow.fitView({ ...options, nodes: [anchor] });
+      }
+    }
     return flow.fitView(options);
-  }, [flow]);
+  }, [flow, runtime]);
   useEffect(() => {
     if (runtime && visible && nodesInitialized && !manual.current) void fitAutomatically();
   }, [runtime, visible, nodesInitialized, fitAutomatically]);
@@ -336,7 +351,14 @@ function View(props: Props) {
     const moduleName = moduleTarget?.known
       ? `${moduleTarget.moduleName || moduleTarget.name || '模块'}${moduleTarget.missing ? '（不可用）' : ''}`
       : undefined;
+    const child = n.config.kind === 'composite' ? n.config.graph as Graph : callTarget?.resource?.value.graph;
+    const labels = (list: unknown) => Object.fromEntries(Array.isArray(list) ? list.map(p => [p.id, p.label]) : []);
     const data: Card = {
+      labels: {
+        inputs: labels(child ? child.nodes.find(v => v.type === 'start')?.config.outputs : n.config.inputs),
+        outputs: binaryNode(n)?{yes:'是',no:'否'}:labels(child ? child.nodes.find(v => v.type === 'end')?.config.inputs : n.config.outputs),
+      },
+      memoryAllowed: !n.config.stage && (!n.config.mode || n.config.mode === 'normal'),
       id: n.id,
       label: moduleTarget?.known ? '工程模块' : nodeKind(n, types),
       name: moduleName ?? callName ?? pool?.name ?? nodeTitle(n, types),
@@ -365,7 +387,7 @@ function View(props: Props) {
             edit: () => n.type === 'memory' ? openMemory(n.id) : props.onNodeAction!('edit', n.id),
             duplicate: () => props.onNodeAction!('duplicate', n.id),
             remove: () => props.onNodeAction!('remove', n.id),
-            toggleDisabled: () => props.onNodeAction!('toggleDisabled', n.id),
+            summary: n.config.mode==='supervisor' ? () => props.onNodeAction!('summary', n.id) : undefined,
           }
         : undefined,
     };
@@ -396,7 +418,8 @@ function View(props: Props) {
             : e.kind === 'data'
               ? portColor(origin.shape.outputs[e.from[1]])
               : 'var(--muted-2)';
-    const label =
+    const branch = textBranch(e);
+    const label = branch ? (branch==='yes'?'是':'否')+(e.kind==='feedback'?' · 退回 · 上限 '+(e.limit??3):' · 控制') :
       e.kind === 'data' && e.when === undefined && selectedCase === undefined
         ? ''
         : (e.kind === 'data' ? e.from[1] : e.kind === 'memory' ? memoryAccessLabel[e.from[1]] : e.kind === 'feedback' ? '反馈' : '控制') +
@@ -419,9 +442,9 @@ function View(props: Props) {
             onAction: props.onEdgeAction,
           },
       sourceHandle:
-        e.kind === 'memory' ? memoryHandleFor(e.from[1]) : e.kind === 'data' ? e.from[1] : '$control',
+        e.kind === 'memory' ? memoryHandleFor(e.from[1]) : Array.isArray(e.from) ? e.from[1] : '$control',
       targetHandle:
-        e.kind === 'memory' ? memoryHandle : e.kind === 'data' ? e.to[1] : '$control',
+        e.kind === 'memory' ? memoryHandle : Array.isArray(e.to) ? e.to[1] : '$control',
       markerEnd: { type: MarkerType.ArrowClosed, color: stroke },
       labelStyle: { fill: 'var(--ink-2)' },
       labelBgStyle: { fill: 'var(--surface)' },
@@ -452,22 +475,6 @@ function View(props: Props) {
         : { kind: 'data', from: [c.source, c.sourceHandle], to: [c.target, c.targetHandle] },
     );
   };
-  function candidateConfig(type: NodeType): Record<string, unknown> | undefined {
-    if (String(type.type) === 'call') return undefined;
-    if (type.type === 'module') return { name: type.name, ...(type.defaults ?? {}) };
-    if (type.defaults) return structuredClone(type.defaults);
-    if (type.type === 'agent')
-      return {
-        definition: { name: '分析员', systemPrompt: '根据输入给出分析结论。' },
-        tools: [],
-      };
-    if (type.type === 'condition')
-      return {
-        inputs: { value: 'Boolean' },
-        predicate: { op: 'exists', input: 'value' },
-      };
-    return undefined;
-  }
   function connectEnd(event: MouseEvent | TouchEvent, state: FinalConnectionState) {
     connecting(undefined);
     if (
@@ -488,15 +495,22 @@ function View(props: Props) {
     const control = handle === '$control';
     const sourceType = control ? undefined : ports(sourceNode, types).outputs[handle]?.replace(/\?$/, '');
     if (!control && !sourceType) return;
+    const point =
+      'changedTouches' in event ? (event.changedTouches[0] ?? { clientX: 0, clientY: 0 }) : event;
+    const row = document.elementFromPoint(point.clientX, point.clientY)?.closest<HTMLElement>('[data-tool-parameter]');
+    if (row && props.onParameter && !control && state.fromHandle.type === 'source') {
+      props.onParameter([sourceId, handle], [row.dataset.toolNode!, row.dataset.toolParameter!]);
+      return;
+    }
     const candidates: { typeIndex: number; title: string; port?: string }[] = [];
     types.nodes.forEach((type, typeIndex) => {
-      const config = candidateConfig(type);
-      if (!config) return;
+      const candidate = props.candidate?.(type);
+      if (!candidate) return;
       let port: string | undefined;
       if (!control) {
         let inputs: Record<string, string> = {};
         try {
-          inputs = ports({ id: '__candidate__', type: type.type, config }, types).inputs ?? {};
+          inputs = ports(candidate, types).inputs ?? {};
         } catch {
           return;
         }
@@ -506,8 +520,6 @@ function View(props: Props) {
       candidates.push({ typeIndex, title: titleFor(type), ...(port ? { port } : {}) });
     });
     if (!candidates.length) return;
-    const point =
-      'changedTouches' in event ? (event.changedTouches[0] ?? { clientX: 0, clientY: 0 }) : event;
     const rect = surface.current?.getBoundingClientRect();
     const flowPosition = flow.screenToFlowPosition({ x: point.clientX, y: point.clientY });
     setMenu({

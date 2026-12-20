@@ -10,11 +10,8 @@ import {
 } from '@weave/tool-file';
 import { shellDefinition, shellGuidance, stopDefinition } from '@weave/tool-shell';
 import { teamDefinitions, teamGuidance } from '@weave/tool-agent-manage';
-import { deliveryDefinitions } from '@weave/workflow-modules/agent-execution';
+import {reviewDefinition} from '@weave/workflow-modules';
 import { debateDefinitions } from '@weave/workflow-modules/multi-agent-debate';
-import { specDefinitions } from '@weave/workflow-modules/shared';
-import { planningDefinitions } from '@weave/workflow-modules/task-planning';
-import { executionReportDefinitions } from '@weave/workflow-modules/task-execution';
 import { graphDefinitions, graphGuidance } from './graph-tools';
 import type { ToolDescription } from '@weave/tool';
 import { validateMemoryEdge } from '@weave/workflow/graph';
@@ -39,11 +36,8 @@ const groups = [
   { id: 'memory', label: '记忆' },
   { id: 'team', label: '成员管理' },
   { id: 'graph', label: '图编辑' },
+  {id:'review',label:'独立审查'},
   { id: 'discussion', label: '业务模块 · 讨论' },
-  { id: 'spec', label: '业务模块 · 规格' },
-  { id: 'planning', label: '业务模块 · 计划' },
-  { id: 'execution', label: '业务模块 · 执行' },
-  { id: 'report', label: '业务模块 · 审查与报告' },
   { id: 'delivery', label: '任务结束' },
 ];
 const configurable: (ToolDescription & {
@@ -81,32 +75,13 @@ const modules = [
     descriptions: debateDefinitions,
     activation: '讨论阶段按主持、轮次、审查及裁决规则挂载。',
   },
-  {
-    group: 'spec',
-    descriptions: specDefinitions,
-    activation: '规格模块的需求或设计阶段挂载。',
-  },
-  {
-    group: 'planning',
-    descriptions: planningDefinitions,
-    activation: '任务编排阶段挂载。',
-  },
-  {
-    group: 'execution',
-    descriptions: deliveryDefinitions,
-    activation: 'Agent 执行模块的编排阶段挂载。',
-  },
-  {
-    group: 'report',
-    descriptions: executionReportDefinitions,
-    activation: '任务执行、合入或独立审查阶段挂载。',
-  },
 ];
 
 export function toolLibrary(): ToolLibraryContract {
   const example = '示例池';
   const rows = [
     ...configurable,
+    {definition:reviewDefinition,group:'review',activation:'独立审查候选时挂载。',guidance:undefined},
     ...teamDefinitions.map((definition) => ({
       definition,
       guidance: teamGuidance,
