@@ -1700,7 +1700,6 @@ export default function ProjectShell({
       await projects.cancelRun(boundRunId, expectedVersion);
       activeStream.refresh();
       void refreshRuns();
-      setNotice('已提交终止请求，等待运行结束…');
     } catch (error) {
       setCancelling(undefined);
       setNotice(simpleError(error, '终止请求失败；已核对最新运行状态，可重试。'));
