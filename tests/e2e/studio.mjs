@@ -135,6 +135,18 @@ try {
   await appearance.waitFor({ state: 'detached' });
   await page.emulateMedia({ colorScheme: 'light' });
   const projectId = page.url().match(/#project\/([^/]+)\//)[1];
+  service.projects.createModule(projectId, {
+    value: {
+      name: '组合模块样例',
+      graph: {
+        nodes: [
+          { id: 'start', type: 'start', config: { outputs: [{ id: 'body', label: '正文' }] } },
+          { id: 'end', type: 'end', config: { inputs: [{ id: 'body', label: '正文' }] } },
+        ],
+        edges: [{ id: 'body', kind: 'data', from: ['start', 'body'], to: ['end', 'body'] }],
+      },
+    },
+  });
 
   await page.goto(url + '#project/' + projectId + '/settings');
   await appearance.getByRole('heading', { name: '工程设置' }).waitFor();
@@ -284,7 +296,6 @@ try {
   // 编辑输入名称与模板正文。
   await page.locator('.react-flow__node').filter({ hasText: '用户输入' }).first().click();
   await page.getByRole('textbox',{name:'输入正文',exact:true}).fill('甲');
-  assert.equal(await page.getByRole('button', { name: '封装为模块' }).count(), 0);
   await page.locator('.react-flow__node').filter({ hasText: '文本模板' }).first().click();
   await page.getByLabel('模板文本').fill('你好，{{称呼}}！');
   await page.getByText('当前输入：称呼 · String').waitFor();
@@ -932,16 +943,13 @@ try {
   await connection.waitFor({state:'detached'});
   for (let i=0;i<3;i++) await button('撤销').click();
   await localInput.click();
-  const wrap = button('封装为组合模块');
-  for (const accept of [false, true]) {
-    const response = page.waitForEvent('dialog').then(async dialog => {
-      assert.match(dialog.message(), /模块失败/);
-      if (accept) await dialog.accept();
-      else await dialog.dismiss();
-    });
-    await Promise.all([response, wrap.click()]);
-    if (!accept) await localInput.waitFor();
-  }
+  const localOutput = page.locator('.studio-tab-pane:visible .react-flow__node[data-id="out"]');
+  await localOutput.click({ modifiers: ['Control'] });
+  await page.getByRole('heading', { name: '已选 2 个节点' }).waitFor();
+  assert.equal(await button('封装为组合模块').count(), 0);
+  await cardTab('节点').click();
+  await page.getByLabel('搜索节点').fill('组合模块样例');
+  await page.locator('.studio-node-item').filter({ hasText: '组合模块样例' }).click();
   await button('另存到模块库').click();
   const saveModuleDialog = page.getByRole('dialog', {name:'另存到模块库'});
   await saveModuleDialog.getByRole('textbox').fill('文本副本');

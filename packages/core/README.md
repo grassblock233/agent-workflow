@@ -79,7 +79,7 @@ Agent 按连线授权获得 `memory_read` 或 `memory_write`。当相应操作�
 
 ### 工程模块与工作流调用
 
-工程组合实例随图内联保存，调用节点按同工程工作流 ID 展开。校验与启动共用 [compileWorkflow](../runtime/src/handlers.ts)，递归错误包含节点路径。运行图只供执行和查看，另存入口只接受[编辑态组合](../../docs/guides/canvas.md#12-封装选区)。
+工程组合实例随图内联保存，调用节点按同工程工作流 ID 展开。校验与启动共用 [compileWorkflow](../runtime/src/handlers.ts)，递归错误包含节点路径。运行图只供执行和查看，另存入口只接受[编辑态组合](../../docs/guides/canvas.md#12-编辑与另存组合实例)。
 
 ### 团队管理
 

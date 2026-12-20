@@ -296,8 +296,7 @@ function PropertiesTab({
             <button type="button" onClick={() => actions.duplicateSelected()}>
               复制节点
             </button>
-              <><button type="button" disabled={state.busy} onClick={actions.addLink}>添加连线</button>
-              <button type="button" disabled={state.busy} onClick={actions.wrapSelected}>封装为组合模块</button></>
+            <button type="button" disabled={state.busy} onClick={actions.addLink}>添加连线</button>
             {state.selection.length === 1 && state.node.config.kind === 'composite' && (
               <button type="button" disabled={state.busy} onClick={actions.saveInstance}>另存到模块库</button>
             )}
