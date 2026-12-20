@@ -1509,6 +1509,7 @@ export class Runtime {
       const policy = host.policy!;
       host.policy = (call) => {
         if(o.permitted && !o.permitted(call.name,call.arguments))return 'deny';
+        if(call.name==='candidate_diff')return this.policy('read_file');
         if (
           (inv.commits.result || inv.commits.blocker || inv.commits.review) &&
           (['shell', 'write_file', 'apply_patch'].includes(call.name) ||

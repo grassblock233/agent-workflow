@@ -128,3 +128,5 @@ node --import tsx --test tests/integration/{public-speech,group-chat,requirement
 ```
 
 [群聊测试](../../tests/integration/group-chat.test.ts)覆盖预置议题、两种发言规则、轮次上限裁决、关闭裁决和重启恢复。[需求恢复](../../tests/integration/requirements.test.ts)覆盖点名、正文和修订中断。[编排测试](../../tests/integration/planner.test.ts)检查任务依赖与发布。[执行测试](../../tests/integration/execution.test.ts)覆盖独立启动、旧审批、手改任务文件、过期证据、审查一致性、冻结恢复和成果复用。
+
+[两轮交付测试](../../tests/integration/two-rounds.test.ts)使用实际 Git 和前台 Node 测试。命令、证据与权限见[独立审查](../../docs/backend/modules.md#13-汇总和独立审查)。

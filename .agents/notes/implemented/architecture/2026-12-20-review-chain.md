@@ -10,6 +10,8 @@ Status: implemented
 
 文本执行取代[逐项编号检查](../feature/2026-12-19-structured-verification-evidence.md)，保留调用内证据校验。宿主按实际连线与调用核对设计来源、团队代次、候选、审查者和判断正文。总结后复查 Git 并登记运行内交付。[仓库适配器](2026-12-18-delivery-package.md)按 ID 核对同一项的读取与应用。
 
+独立审查沿用 Shell 的审批、退出确认与恢复记录，限制为候选目录内的 Node 测试命令，结束后复核候选。只允许读取差异会遗漏重复提交等运行时问题。任意命令又会让审查者取得汇总者的写权限。失败命令可解释退回，无法作为通过依据。
+
 ## Alternatives considered
 
 从正文中寻找 SHA 或通过字样会让普通文本获得写入权限。按首项自动选择会让用户确认的分支与实际下载或应用的对象不一致。
@@ -21,3 +23,5 @@ Status: implemented
 ## Testing
 
 [交付集成测试](../../../../tests/integration/team-delivery.test.ts)覆盖两轮候选、同文不同来源、整合阻塞、待核实结论和两项交付的 HTTP 查询及快进应用。
+
+[两轮脚本](../../../../tests/integration/two-rounds.test.ts)核对两棵树的交接、真实测试退出码、重启后的审批身份、候选祖先和脏目录保护。

@@ -16,7 +16,6 @@ import {
   verifyTree,
   type Tree,
 } from '../task-execution/git';
-import { facts } from '../task-execution/reports';
 import { checked, constrained, type ExecutionBoard, type TeamRuntime, type ReviewRecord } from './plan';
 
 function source(f: Frame, node: string, input: string) {
@@ -182,13 +181,51 @@ async function integrate(
   return { status: 'completed', output: { text: outcome.output.text } };
 }
 type ReviewState = { verdict?: ReviewRecord['verdict']; refs?: string[]; diff?: string };
+// Only allow a foreground test file under the candidate. No shell fragments or cwd override.
+const verificationCommand = 'node --permission --allow-fs-read=. --test --test-isolation=none ';
+export function reviewCommand(args: unknown) {
+  const input = args as { command?: unknown; cwd?: unknown; background?: unknown };
+  if (
+    typeof input?.command !== 'string' ||
+    input.cwd !== undefined ||
+    input.background ||
+    !input.command.startsWith(verificationCommand)
+  )
+    return false;
+  const path = input.command.slice(verificationCommand.length);
+  return /^(?:[a-zA-Z0-9_][a-zA-Z0-9_.-]*\/)*[a-zA-Z0-9_][a-zA-Z0-9_.-]*\.test\.[cm]?js$/.test(path);
+}
+function reviewEvidence(inv: Invocation, state: ReviewState): ReviewRecord['evidence'] {
+  const rows: ReviewRecord['evidence'] = [];
+  for (const request of inv.requests)
+    for (const e of request.batch?.entries ?? []) {
+      const tool = e.call.name,
+        result = e.result;
+      if (!result) continue;
+      if (tool === 'shell') {
+        const data = (
+          result.status === 'success'
+            ? result.data
+            : result.status === 'error' && result.code === 'COMMAND_FAILED'
+              ? result.details
+              : undefined
+        ) as { code?: number; confirmed?: boolean } | undefined;
+        if (data?.confirmed && Number.isInteger(data.code))
+          rows.push({
+            ref: e.key,
+            tool,
+            success: result.status === 'success' && data.code === 0,
+            code: data.code,
+          });
+      } else if (['read_file', 'grep'].includes(tool) && result.status === 'success') {
+        rows.push({ ref: e.key, tool, success: true });
+      }
+    }
+  if (state.diff) rows.push({ ref: state.diff, tool: 'candidate_diff', success: true, code: undefined });
+  return rows;
+}
 function reviewTools(t: Tree, inv: Invocation, state: ReviewState, read: boolean): Tool[] {
-  const evidence = () => [
-    ...facts(inv)
-      .filter((f) => ['read_file', 'grep', 'ask_user'].includes(f.tool))
-      .map(({ ref, tool, success, code }) => ({ ref, tool, success, code })),
-    ...(state.diff ? [{ ref: state.diff, tool: 'candidate_diff', success: true }] : []),
-  ];
+  const evidence = () => reviewEvidence(inv, state);
   return [
     ...(read
       ? [
@@ -216,7 +253,9 @@ function reviewTools(t: Tree, inv: Invocation, state: ReviewState, read: boolean
       ({ verdict, evidenceRefs }) => {
         if (state.verdict) throw Error('ALREADY_REPORTED');
         if (
-          evidenceRefs.some((ref) => !evidence().some((f) => f.ref === ref && f.success)) ||
+          evidenceRefs.some(
+            (ref) => !evidence().some((f) => f.ref === ref && (verdict !== 'passed' || f.success)),
+          ) ||
           (verdict === 'passed' && !evidenceRefs.length)
         )
           throw Error('INVALID_EVIDENCE');
@@ -238,11 +277,12 @@ async function review(
   const tree = b.leases.find((l) => l.tree.version === c.version && l.id === c.tree && !l.writer)!.tree;
   await stable(tree, c.sha);
   const state = (ctx.slot.state.review ??= {}) as ReviewState;
-  const role = constrained(d, ['read_file', 'grep', 'glob', 'ask_user']);
+  const role = constrained(d, ['read_file', 'grep', 'glob', 'ask_user', 'shell']);
   const { outcome, inv, agent } = await rt.agent(ctx, {
     key: 'review',
     definition: role,
     cwd: tree.path,
+    permitted: (name, args) => !state.verdict && (name !== 'shell' || reviewCommand(args)),
     requireFinalText: true,
     task:
       task +
@@ -250,18 +290,17 @@ async function review(
       c.sha +
       '，变更文件 ' +
       JSON.stringify(c.changes) +
-      '。用 candidate_diff 或只读工具独立取证，提交 submit_review 后回复完整结论。',
+      '。用 candidate_diff 或只读工具独立取证。仅允许前台执行 ' +
+      verificationCommand +
+      'delete.test.cjs（替换为实际测试文件名），可用 list_evidence 查询退出码。提交 submit_review 后回复完整结论。',
     extra: (_, inv) => reviewTools(tree, inv, state, role.tools?.includes('read_file') ?? false),
   });
   if (outcome.status !== 'completed') return outcome;
   await rt.releaseRole(agent.id, ctx.slot.id);
   await stable(tree, c.sha);
+  if (!rt.canClean(tree.path)) throw Error('EFFECT_UNKNOWN');
   const text = String(outcome.output.text);
-  const evidence = facts(inv)
-    .filter((f) => state.refs?.includes(f.ref))
-    .map(({ ref, tool, success, code }) => ({ ref, tool, success, code }));
-  if (state.diff && state.refs?.includes(state.diff))
-    evidence.push({ ref: state.diff, tool: 'candidate_diff', success: true, code: undefined });
+  const evidence = reviewEvidence(inv, state).filter((f) => state.refs?.includes(f.ref));
   const record: ReviewRecord = {
     slot: ctx.slot.id,
     instance: agent.id,
