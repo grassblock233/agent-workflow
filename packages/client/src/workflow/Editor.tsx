@@ -818,24 +818,29 @@ export default function Editor({
       )}
       {navigation}
       {!projection && !!path.length && (
-        <div className="toolbar">
+        <nav className="canvas-bar run-breadcrumb" aria-label="编辑子图路径">
           {[
             draft.name,
             ...path.map(
               (id, i) => subgraph(draft, path.slice(0, i)).nodes.find((n) => n.id === id)?.label || id,
             ),
           ].map((name, i) => (
-            <button
-              key={i}
-              onClick={() => {
-                navigate(path.slice(0, i));
-                choose();
-              }}
-            >
-              {name} /
-            </button>
+            <span key={i}>
+              {i > 0 && <Icon name="chevron-right" size={11} />}
+              <button
+                type="button"
+                title={name}
+                aria-current={i === path.length ? 'page' : undefined}
+                onClick={() => {
+                  navigate(path.slice(0, i));
+                  choose();
+                }}
+              >
+                {name}
+              </button>
+            </span>
           ))}
-        </div>
+        </nav>
       )}
       {!locked && conflict && (
         <div className="notice editor-conflict" role="alert">
