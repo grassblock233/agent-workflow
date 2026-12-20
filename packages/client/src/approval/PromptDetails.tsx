@@ -215,12 +215,17 @@ export default function PromptDetails({ item }: { item: Interaction }) {
   if (item.details == null) return null;
   const data = item.details as Values;
   if (item.kind === 'judge_unresolved' && data.materials && typeof data.materials === 'object')
-    return <>
-      <p>判断结果不明确。选择是或否只决定工作流走向，不会授予交付权限。</p>
-      {Object.entries(data.materials).map(([key, text]) => (
-        <details key={key} open><summary>{key}</summary><pre>{String(text)}</pre></details>
-      ))}
-    </>;
+    return (
+      <>
+        <p>判断结果不明确。选择是或否只决定工作流走向，不会授予交付权限。</p>
+        {Object.entries(data.materials).map(([key, text]) => (
+          <details key={key} open>
+            <summary>{key}</summary>
+            <pre>{String(text)}</pre>
+          </details>
+        ))}
+      </>
+    );
   if (item.kind === 'execution_preview') {
     if (data && typeof data === 'object' && !Array.isArray(data)) return <ExecutionPreview data={data} />;
     return <pre>{toText(item.details)}</pre>;
@@ -256,6 +261,42 @@ export default function PromptDetails({ item }: { item: Interaction }) {
           </details>
         )}
       </div>
+    );
+  }
+  if (item.kind === 'team_plan') {
+    const tasks = previewRecords(data.tasks);
+    const members = previewRecords(data.members);
+    return (
+      <section className="stack">
+        <strong>执行计划 v{String(data.version)}</strong>
+        <p>{previewText(data.reason)}</p>
+        <small>
+          拟派 {members.length} 人 · {new Set(tasks.map((t) => t.tree)).size} 棵逻辑工作树 · {tasks.length}{' '}
+          项任务
+        </small>
+        {members.map((m) => (
+          <div key={String(m.name)}>
+            {String(m.name)} · {String(m.template)} · {previewText(m.model) || '工程默认模型'}
+          </div>
+        ))}
+        {tasks.map((t) => (
+          <details key={String(t.id)}>
+            <summary>
+              {String(t.id)} · {String(t.title)} · {String(t.member)} · {String(t.tree)}
+            </summary>
+            <p>依赖 {previewTextList(t.depends).join('、') || '无'}</p>
+            <p>{String(t.description)}</p>
+            <p>交付目标　{String(t.target)}</p>
+            <p>验证　{String(t.verification)}</p>
+          </details>
+        ))}
+        {typeof data.reuse === 'string' && (
+          <div>
+            复用提交 <code>{data.reuse}</code>
+          </div>
+        )}
+        <small>批准后才会创建执行成员并准备工作树。</small>
+      </section>
     );
   }
   if (item.kind === 'plan' && data.plan)

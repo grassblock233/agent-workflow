@@ -1,3 +1,4 @@
+import { register } from './stages';
 import { consult } from './consult';
 import { enqueue } from '@weave/agent-node';
 import { choose, define, ok, schema, type Tool } from '@weave/tool';
@@ -292,6 +293,7 @@ export async function executeTeam(rt: TeamRuntime, ctx: Execution): Promise<Outc
         }),
     });
     if (outcome.status !== 'completed') return outcome;
+    await register(rt,ctx,b);
     await rt.releaseRole(b.instance, b.scope);
     return { status: 'completed', output: { text: outcome.output.text } };
   }

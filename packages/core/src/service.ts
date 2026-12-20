@@ -270,7 +270,7 @@ export class Service {
     this.repositories = new Repositories(
       this.db,
       (id) => this.library.current('workspaces', id),
-      (id) => this.reviewedRun(id),
+      (id,deliveryId) => this.reviewedRun(id,deliveryId),
       (id) => this.events.publish({ runId: id, type: 'delivery.changed', payload: {} }),
       (workspaceId, run) => this.guardWorkspaceWrite(workspaceId, run),
     );
@@ -663,9 +663,11 @@ export class Service {
       throw error;
     }
   }
-  private reviewedRun(id: string): ReviewedRun {
+  private reviewedRun(id: string,deliveryId?:string): ReviewedRun {
     const job = this.deliveryRun(id);
-    return { version: job.version, workspaceId: job.workspaceId, delivery: reviewedDelivery(job) };
+    if(deliveryId===undefined&&(job.boards?.filter(b=>b.delivery).length??0)>1)
+      throw Error('DELIVERY_ID_REQUIRED');
+    return { version: job.version, workspaceId: job.workspaceId, delivery: reviewedDelivery(job,deliveryId) };
   }
   requireRun(id: string): void {
     if (!this.db.hasRun(id)) throw Error('RUN_NOT_FOUND');

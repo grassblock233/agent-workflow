@@ -71,6 +71,8 @@
 
 ## 10. 仓库和受审文件
 
+运行快照的 `deliveries` 列出受审记录。概览、文件清单、单文件、差异、预览和下载均接受 `deliveryId` 查询参数，可与 `path` 一起使用。只有一项时可以省略，多项未指定返回 `DELIVERY_ID_REQUIRED`。指定其他运行的记录或无资格的记录返回 `DELIVERY_NOT_FOUND`。
+
 `GET /api/v1/workspaces/:id/git` 返回仓库根目录、分支、HEAD、变更与暂存文件。`missing` 表示无仓库，`unborn` 表示无首次提交，`ready` 表示已有基线。位于仓库子目录时返回 `WORKSPACE_NOT_REPOSITORY_ROOT`。
 
 仅当响应含 `action` 且用户确认时，向同一路径发送 POST 请求。正文使用 `expectedVersion`、`kind` 和 `confirmation`，后两项分别取自 `action.kind` 和 `action.confirmation`。
@@ -85,7 +87,7 @@
 
 ## 11. 应用到当前分支
 
-应用前核对交付概览的 `currentBranch`、`currentHead` 与 `sha`。只有明确确认后才向 `POST /api/v1/runs/:id/delivery/apply` 发送 `confirmed: true`、`expectedVersion`、`expectedBranch`、`expectedHead` 和 `reviewedSha`。分支使用完整引用，提交使用完整 SHA。成功响应包含 `branch`、`before`、`sha` 和 `merged`。收到 `delivery.changed` 后重新获取概览。
+应用请求体中的 `deliveryId` 与查询时选择的记录一致。应用前核对交付概览的 `currentBranch`、`currentHead` 与 `sha`。只有明确确认后才向 `POST /api/v1/runs/:id/delivery/apply` 发送 `confirmed: true`、`expectedVersion`、`expectedBranch`、`expectedHead` 和 `reviewedSha`。分支使用完整引用，提交使用完整 SHA。成功响应包含 `branch`、`before`、`sha` 和 `merged`。收到 `delivery.changed` 后重新获取概览。
 
 | 概览的 `applyError` 或写入冲突 | 含义 |
 | --- | --- |

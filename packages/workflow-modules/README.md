@@ -7,6 +7,8 @@ kind: "package-reference"
 
 ## 概述
 
+[汇总和独立审查](src/team/stages.ts)核对候选来源、设计输入与工具证据。输出仍为正文，受审标记单独保存在运行记录中。
+
 [团队执行](src/team/execute.ts)从获准任务板选择可派任务。成员用 `submit_task_result` 声明实际变更路径，宿主在[移交工作树](src/team/leases.ts)前核验提交。无变更传空数组。
 
 [需求分析工程](../../templates/workflows/requirement-analysis/text.json)把需求群聊和设计 Agent 组成一个可编辑实例。正文输出、额外审查和退回示例见[需求分析说明](docs/requirement-analysis.md)。

@@ -86,6 +86,7 @@ export type Run = {
   feedbackLimit: number;
 };
 export type Outcome =
+  | { status:'return'; owner:string; reason:string }
   | { status: 'completed'; output: Values }
   | { status: 'waiting'; waits: string[]; reason?: string }
   | { status: 'paused' }
@@ -331,6 +332,15 @@ export function createWorkflow(opts: Options) {
       if (signal.aborted || run.status === 'cancelling') s.status = 'cancelled';
       else if (!result || typeof result !== 'object') throw Error('INVALID_OUTCOME');
       else if (result.status === 'completed') publish(run, f, n, s, result.output);
+      else if(result.status==='return'){
+        const paths=f.graph.edges.filter((e):e is Extract<Edge,{kind:'feedback'}> =>
+          e.kind==='feedback' && e.to===result.owner && loopBody(f.graph,e).has(n.id));
+        if(paths.length!==1)throw Error('INVALID_FEEDBACK');
+        const back=paths[0];
+        s.status='blocked';
+        s.reason=result.reason;
+        feedback(f,back,Object.fromEntries(Object.values(back.map).map(k=>[k,result.reason])));
+      }
       else if (result.status === 'waiting') {
         if (!Array.isArray(result.waits) || !result.waits.length) throw Error('MISSING_WAIT_SOURCE');
         if (

@@ -54,7 +54,20 @@ export function canReconcile(j: Job, o: Operation) {
     )
   );
 }
-export function reviewedDelivery(j: Job) {
+function deliveries(j:Job) {
+  if(j.run.status!=='completed')return [];
+  return (j.boards??[]).flatMap(b=>{
+    const d=b.delivery;
+    if(!d||!b.base||d.runId!==j.run.id||d.frameId!==b.frame||d.ownerNodeId!==b.owner||
+       !d.review.passed||d.review.candidate!==d.sha||d.sha!==b.candidate?.sha||
+       d.generation!==b.candidate.generation||d.review.integration!==b.candidate.integration)return [];
+    return [{base:b.base,value:d}];
+  });
+}
+export function reviewedDelivery(j: Job,deliveryId?:string) {
+  const bound=deliveries(j);
+  if(deliveryId!==undefined)return bound.find(row=>row.value.deliveryId===deliveryId);
+  if(j.boards?.length)return bound.length===1?bound[0]:undefined;
   const completed = j.run.status === 'completed' ? Object.values(j.run.root.output ?? {}) : [];
   return [...frames(j.run.root)].flatMap((f) =>
     slots(f).flatMap((s) => {
@@ -172,6 +185,7 @@ export function snapshot(j: Job): Snapshot {
     usage: j.frozenUsage ?? { ...usage(requests.map((step) => ({ usage: step.reply?.usage }))), context },
     ...(capabilityState.length ? { capabilityState } : {}),
     delivery,
+    deliveries:deliveries(j).map(row=>row.value),
     specifications,
     cleanup: j.cleanup,
     discussion: j.trace.filter((t) => t.type.startsWith('discussion.') || t.type === 'review.result'),

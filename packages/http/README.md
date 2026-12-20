@@ -7,6 +7,8 @@ kind: "package-reference"
 
 ## 概述
 
+交付查询通过 `deliveryId` 查询参数指定对象。应用命令从请求体读取该字段，见[受审接口](../../docs/backend/api.md#10-仓库和受审文件)。
+
 `@weave/http` 组装本机回环服务使用的 Express 应用：来源与会话校验、JSON 限制、REST 路由、仓库与工程路由、终端事件与读取、SSE 编码和连接队列。业务判断、事务、回执、错误分类和数据来源由 [Core](../core/README.md) 提供，终端消息类型与错误码来自 [Terminal](../terminal/README.md)，本包不导入 DAO、Runtime 或运行状态类型。监听端口、静态页面与进程信号由 [Server](../../apps/server/README.md) 装配。
 
 ## 目录

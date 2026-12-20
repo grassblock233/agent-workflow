@@ -1,4 +1,4 @@
-import { executeTeam } from '@weave/workflow-modules';
+import { executeTeam, executionStage, verifyDecision } from '@weave/workflow-modules';
 import { agentOutputs, agentPorts, binding } from '@weave/agent-node';
 import { askUser } from '@weave/tool-ask-user';
 import { createShellTools } from '@weave/tool-shell';
@@ -109,7 +109,7 @@ export function handlers(c: Catalog, ext: Extensions = {}, rt?: Runtime) {
         version: 1,
         ports: (config) => binaryShape(config.inputs as Ports, config.passThrough),
         validate: () => rt?.checkModelForValidation(model),
-        execute: (ctx) => rt!.judge(ctx, model),
+        execute: async (ctx) => verifyDecision(rt!,ctx,await rt!.judge(ctx, model)),
       };
     }
     if (node.type === 'agent' && (node.config.mode==='supervisor'||node.config.mode==='summary')){
@@ -148,6 +148,7 @@ export function handlers(c: Catalog, ext: Extensions = {}, rt?: Runtime) {
             const text=String(ctx.input[p.id]);
             parts.push('输入材料 '+JSON.stringify(p.label)+'（'+text.length+' 个 UTF-16 码元）\n'+text);
           }
+          if(node.config.stage)return executionStage(rt!,ctx,d,parts.join('\n\n'));
           const {agent,outcome}=await rt!.agent(ctx,{key:'agent', task:parts.join('\n\n'),definition:d,requireFinalText:true,nodeMemory:true});
           if (['completed','failed','blocked'].includes(outcome.status) && !(await rt!.release(agent,ctx.slot.id)))
             return {status:'failed',reason:'CLEANUP_UNCONFIRMED'};

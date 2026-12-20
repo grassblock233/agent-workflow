@@ -75,10 +75,52 @@ export function Delivery({
     const result = await revealDesktopArtifact(v.workspaceId, id);
     if (!result.ok) problem(result.message);
   }
+  const [chosen, choose] = useState('');
+  const items = v.deliveries ?? [];
+  const selected = items.length === 1 ? items[0] : items.find((item) => item.deliveryId === chosen);
   const papers = v.specifications as Paper[];
   const d = v.delivery as Verification | undefined;
   return (
     <>
+      {items.length > 1 && (
+        <label>
+          选择受审交付
+          <select value={chosen} onChange={(event) => choose(event.target.value)}>
+            <option value="">请选择</option>
+            {items.map((item) => (
+              <option key={item.deliveryId} value={item.deliveryId}>
+                {item.ownerNodeId} · 第 {item.generation} 代 · {item.branch}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
+      {selected && (
+        <article className="stack outcome">
+          <h2>独立审查通过</h2>
+          <code>{selected.branch}</code>
+          <div className="row">
+            <code>{selected.sha}</code>
+            <CopyButton label="复制提交" value={selected.sha} />
+          </div>
+          <MarkdownText text={selected.review.text} />
+          {selected.review.evidence.map((e) => (
+            <button key={e.ref} onClick={() => inspect(e.ref)}>
+              查看证据 · {e.tool}
+            </button>
+          ))}
+          {!readOnly && (
+            <ReviewedFiles
+              key={selected.deliveryId}
+              id={v.id}
+              deliveryId={selected.deliveryId}
+              sha={selected.sha}
+              online={online}
+              revision={revision}
+            />
+          )}
+        </article>
+      )}
       {d?.sha && d.review?.candidate === d.sha && d.review.passed && Array.isArray(d.review.checks) && (
         <>
           {!readOnly && (

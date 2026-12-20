@@ -7,6 +7,8 @@ kind: "package-reference"
 
 ## 概述
 
+[执行计划](src/approval/PromptDetails.tsx)展示成员、逻辑树和依赖。多项[受审交付](src/delivery/Delivery.tsx)分别选择，切换后重新核对提交。
+
 「群聊讨论」分类提供需求分析副本、群聊和审查团。组合节点可进入编辑，讨论节点在属性中选择主持人、参与者、各自的模型和发言限制。撤销恢复节点时重新测量端口，避免旧尺寸使连线消失。
 
 文本图为普通 Agent 和判断 Agent 分别提供属性编辑。启动前的[手动技能选择](src/run/SkillChoices.tsx)只提交本次选择的节点路径和技能来源。

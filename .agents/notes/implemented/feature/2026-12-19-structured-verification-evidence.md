@@ -8,6 +8,8 @@ Status: implemented
 
 ## Decision
 
+文本执行改用[独立审查调用证据](../architecture/2026-12-20-review-chain.md)，不再把验收条件编号作为登记前提。
+
 [任务契约](../../../../packages/workflow-modules/docs/task-planning.md)的 `verification` 支持结构化条目 `{criterion, method, kind?, command?}`，`kind` 为 `static`、`behavior` 或 `manual`，同时保留旧式字符串条目覆盖任务全部条件的兼容路径。结构化条目必须逐条覆盖任务的验收条件且不得重复，未知条件、缺项和重复分别返回 `UNKNOWN_VERIFICATION_CRITERION`、`MISSING_VERIFICATION`、`DUPLICATE_VERIFICATION`。旧版或外部设计缺少验证方式时由编排器在计划中补齐。
 
 [报告工具](../../../../packages/workflow-modules/src/task-execution/reports.ts)的检查记录扩展为条件 ID、验证动作、预期结果、实际结果、通过标记、待确认标记、本次证据引用和被验证的候选 SHA。`list_evidence` 列出本次调用完成的读取、目录、命令和用户问答，保留失败命令的退出码与成功标记。校验规则：

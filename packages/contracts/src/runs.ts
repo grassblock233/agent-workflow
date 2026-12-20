@@ -166,6 +166,7 @@ export type Snapshot = Summary & {
   };
   discussion: Trace[];
   delivery?: Values;
+  deliveries?: import('./delivery').ReviewedDelivery[];
   specifications: Values[];
   cleanup?: string[];
   workflow: Workflow;

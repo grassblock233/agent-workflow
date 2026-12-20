@@ -20,7 +20,47 @@ export type ExecutionBoard = Board & {
   scope: string;
   base?: Base;
   leases: Lease[];
-  candidate?: { branch: string; sha: string; version: number };
+  candidate?: Candidate;
+  reviews?: ReviewRecord[];
+  delivery?: {
+    deliveryId: string;
+    runId: string;
+    frameId: string;
+    ownerNodeId: string;
+    generation: number;
+    round: number;
+    branch: string;
+    sha: string;
+    review: ReviewRecord;
+    summary: string;
+    decision: string;
+  };
+};
+export type Candidate = {
+  branch: string;
+  sha: string;
+  version: number;
+  generation: number;
+  slot: string;
+  source: string;
+  tree: string;
+  integration: string;
+  parents: string[];
+  changes: string[];
+};
+export type ReviewRecord = {
+  slot: string;
+  instance: string;
+  invocation: string;
+  integration: string;
+  candidate: string;
+  generation: number;
+  version: number;
+  designDigest: string;
+  text: string;
+  passed: boolean;
+  verdict: 'passed' | 'failed' | 'pending';
+  evidence: { ref: string; tool: string; success: boolean; code?: number }[];
 };
 export interface TeamRuntime extends ModuleRuntime {
   job: { boards?: ExecutionBoard[]; repository?: Base & { branch: string | null } };

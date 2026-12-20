@@ -2,9 +2,13 @@ import { posix } from 'node:path';
 import type { Request, Router } from 'express';
 import type { Command, Service } from '@weave/core';
 
+function selection(req: Request) {
+  const id = req.query.deliveryId;
+  if (id !== undefined && typeof id !== 'string') throw Error('INVALID_DELIVERY_ID');
+  return id;
+}
 function version(value: unknown) {
-  if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < 1)
-    throw Error('INVALID_VERSION');
+  if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < 1) throw Error('INVALID_VERSION');
   return value;
 }
 
@@ -40,22 +44,24 @@ export function repositoryRoutes(api: Router, service: Service) {
     res.json(service.filter.clean(result));
   });
   api.get('/runs/:id/delivery', async (req, res) =>
-    res.json(service.filter.clean(await repos.overview(req.params.id))),
+    res.json(service.filter.clean(await repos.overview(req.params.id, selection(req)))),
   );
-  api.get('/runs/:id/delivery/files', async (req, res) => res.json(await repos.files(req.params.id)));
+  api.get('/runs/:id/delivery/files', async (req, res) =>
+    res.json(await repos.files(req.params.id, selection(req))),
+  );
   api.get('/runs/:id/delivery/file', async (req, res) => {
-    const { bytes, ...file } = await repos.file(req.params.id, req.query.path);
+    const { bytes, ...file } = await repos.file(req.params.id, req.query.path, selection(req));
     res.json(file);
   });
   api.get('/runs/:id/delivery/diff', async (req, res) =>
-    res.json(await repos.diff(req.params.id, req.query.path)),
+    res.json(await repos.diff(req.params.id, req.query.path, selection(req))),
   );
   api.get('/runs/:id/delivery/download', async (req, res) => {
     if (req.query.path !== undefined) {
-      const file = await repos.file(req.params.id, req.query.path);
+      const file = await repos.file(req.params.id, req.query.path, selection(req));
       res.attachment(posix.basename(file.path)).type('application/octet-stream').send(file.bytes);
     } else {
-      const archive = await repos.archive(req.params.id);
+      const archive = await repos.archive(req.params.id, selection(req));
       res
         .attachment('weave-' + archive.sha.slice(0, 12) + '.zip')
         .type('application/zip')
@@ -63,7 +69,7 @@ export function repositoryRoutes(api: Router, service: Service) {
     }
   });
   api.get('/runs/:id/delivery/preview', async (req, res) => {
-    const file = await repos.file(req.params.id, req.query.path);
+    const file = await repos.file(req.params.id, req.query.path, selection(req));
     if (file.text === null || !/\.html?$/i.test(file.path)) throw Error('UNSUPPORTED_DELIVERY_PREVIEW');
     res
       .set({

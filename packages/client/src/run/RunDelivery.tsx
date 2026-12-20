@@ -122,6 +122,7 @@ export default function RunDelivery({
   const hasStructured =
     hasRootOutput ||
     view.delivery != null ||
+    !!view.deliveries?.length ||
     view.specifications.length > 0 ||
     view.artifacts.length > 0 ||
     unresolved.length > 0 ||

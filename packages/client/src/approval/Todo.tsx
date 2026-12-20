@@ -6,6 +6,10 @@ import PromptDetails from './PromptDetails';
 const titles: Record<string, string> = {
   business: '业务问题',
   plan: '任务计划',
+  team_plan: '执行计划',
+  team_stalled: '团队等待',
+  team_limit: '退回额度',
+  review_mismatch: '审查不一致',
   approval: '操作审批',
   arbitration: '议题裁决',
   baseline: '工作区基线',
