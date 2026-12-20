@@ -121,6 +121,7 @@ export type TeamBoardView = {
   owner: string;
   instance: string;
   plans: {
+    slot?: string;
     id: string;
     version: number;
     reason: string;

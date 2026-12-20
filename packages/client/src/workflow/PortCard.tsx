@@ -16,7 +16,7 @@ import NodeStatusBadge from './NodeStatusBadge';
 import type { NodeOverlay } from './nodeStatus';
 
 export type Card = {
-  judge?: boolean;
+  memoryAllowed?: boolean;
   id: string;
   round?: number;
   reason?: string;
@@ -280,7 +280,7 @@ export function PortCard({ data }: NodeProps) {
         {handles(shape.inputs, true)}
         {handles(shape.outputs, false)}
       </div>
-      {kind === 'agent' && !(data as Card).judge && (
+      {kind === 'agent' && (data as Card).memoryAllowed && (
         <div className="port">
           <Handle type="target" position={Position.Left} id={memoryHandle} className="data-port" />
           <small>记忆</small>

@@ -158,7 +158,7 @@ function planning(rt: TeamRuntime, ctx: Execution, b: ExecutionBoard): Tool[] {
         if (reuse && reuse !== b.candidate?.sha) throw Error('INVALID_REUSE');
         for (const m of b.draft.members) memberRole(rt, ctx, m);
         b.draft.reuse = reuse;
-        const p = finalize(b);
+        const p = finalize(b, ctx.slot.id);
         return { version: p.version, digest: p.digest };
       },
     ),

@@ -18,6 +18,7 @@ export type Draft = {
   reuse?: string;
 };
 export type Plan = Draft & {
+  slot?: string;
   id: string;
   version: number;
   previous?: number;
@@ -160,7 +161,7 @@ export function putTask(board: Board, task: TaskSpec, expected?: number) {
   draft.tasks = tasks;
   return next.revision;
 }
-export function finalize(board: Board) {
+export function finalize(board: Board, slot?: string) {
   const draft = board.draft;
   ensure(draft?.tasks.length, 'EMPTY_PLAN');
   const deps = dependencies(draft.tasks);
@@ -176,6 +177,7 @@ export function finalize(board: Board) {
   const previous = board.plans.at(-1);
   const data = {
     ...structuredClone(draft),
+    slot,
     id: previous?.id ?? randomUUID(),
     version: board.plans.length + 1,
     previous: previous?.version,

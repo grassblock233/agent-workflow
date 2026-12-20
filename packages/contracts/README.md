@@ -9,7 +9,7 @@ kind: "package-reference"
 
 `Snapshot.deliveries` 包含当前运行的 [ReviewedDelivery](src/delivery.ts) 列表，概览与应用使用选中的 `deliveryId`。
 
-运行快照的 `boards` 按帧和编排节点列出计划、团队代次、成员、消息、分派和工作树。字段见 [TeamBoardView](src/runs.ts)。
+运行快照的 `boards` 按帧和编排节点列出计划、团队代次、成员、消息、分派和工作树。计划的 `slot` 关联当轮编排槽。字段见 [TeamBoardView](src/runs.ts)。
 
 模块目录以 `category` 分类，`kind` 区分组合与特殊模块，`expandable` 表示能否展开内部结构。内置组合的 `definition` 可复制到工程。
 

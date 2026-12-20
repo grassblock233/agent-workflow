@@ -17,6 +17,7 @@ import BottomPanel, { type BottomTab } from './BottomPanel';
 import ModelLibrary from '../library/ModelLibrary';
 import ModuleLibrary from '../library/ModuleLibrary';
 import SideCard, { cardTabs, type CardTab } from './SideCard';
+import Overview from '../workflow/Overview';
 import RunCanvasView from './RunCanvasView';
 import PendingInteraction from '../approval/PendingInteraction';
 import { ShellApproval } from '../approval/ShellApproval';
@@ -255,6 +256,7 @@ export default function ProjectShell({
   const [skillPrompt,setSkillPrompt]=useState<{workflowId:string;choices:Choice[]}>();
   const [starting, setStarting] = useState<string>();
   const [cancelling, setCancelling] = useState<string>();
+  const [overviewOpen, setOverviewOpen] = useState(false);
   const [snapshot, setSnapshot] = useState<SnapshotContext>();
   const [snapshotView, setSnapshotView] = useState<RunViewState>({});
   const [runViews, setRunViews] = useState<Record<string, RunViewState>>({});
@@ -623,6 +625,8 @@ export default function ProjectShell({
     return lastRunStatuses(lastView, activeState.graph);
   }, [mode, lastView, activeState]);
 
+  const overviewRun = mode === 'snapshot' ? snapshotLiveView : mode === 'run' ? activeStreamView : undefined;
+  const overviewWorkflow = overviewRun?.workflow ?? (mode === 'edit' ? activeState?.draft : undefined);
   const cardSelected =
     mode === 'edit' || mode === 'starting'
       ? activeState?.selected
@@ -2156,6 +2160,15 @@ export default function ProjectShell({
                 {!openTabs.length && <span className="studio-tabs-empty">没有打开的工作流标签</span>}
               </div>
             </div>
+            {overviewWorkflow && <button type="button" className="proj-btn" onClick={()=>setOverviewOpen(true)}>工作流全览</button>}
+            {overviewWorkflow && overviewOpen && (
+              <Overview
+                origin={mode==='snapshot'?(snapshot?.origin==='last-frame'?'上次执行':'历史快照'):overviewRun?'运行':'当前草稿'}
+                source={{id:overviewRun?.workflowId??activeId??'',workflow:overviewWorkflow,run:overviewRun,
+                  resolve:id=>editorStates[id]?.draft??workflowsById.get(id)?.value}}
+                close={()=>setOverviewOpen(false)}
+              />
+            )}
             {mode === 'snapshot' && snapshot ? (
               <div className="studio-actions studio-snapshot-actions">
                 <span className="proj-badge studio-snapshot-badge" role="status">

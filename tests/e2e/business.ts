@@ -151,6 +151,21 @@ try {
   ]);
   assert.deepEqual(await tabLabels('.studio-bottom-tabs'), ['待处理', '问题', '输出与交付', '终端']);
 
+  const overview = p.locator('dialog.workflow-overview');
+  const enterOverview = async () => {
+    await button('工作流全览').click();
+    await overview.getByText('全部展开', { exact: true }).click();
+    await overview.getByRole('button', { name: '编排器', exact: true }).click();
+  };
+  await bottomTab('待处理').click();
+  await pendingRow(/确认执行计划 v1/).waitFor();
+  await enterOverview();
+  await overview
+    .locator('.team-view')
+    .getByText(/计划预览/)
+    .waitFor();
+  assert.equal(await overview.locator('.team-view details').count(), 0);
+  await overview.getByText('返回', { exact: true }).click();
   let dialog = await openPending(/确认执行计划 v1/);
   await dialog.getByText(/1 棵逻辑工作树/).waitFor();
   await dialog.getByText('批准', { exact: true }).click();
@@ -271,6 +286,12 @@ try {
     await bottomTab('输出与交付').click();
     await p.getByRole('heading', { name: '独立审查通过', exact: true }).waitFor();
     assert.equal(await p.locator('.review-file').count(), 0);
+    await enterOverview();
+    await overview.locator('.team-view summary').first().waitFor();
+    await overview.getByText('任务清单', { exact: true }).click();
+    await overview.getByText(/负责人/).waitFor();
+    assert.equal(await overview.getByText('批准', { exact: true }).count(), 0);
+    await overview.getByText('返回', { exact: true }).click();
   } finally {
     archiveServer.closeAllConnections();
     archiveServer.close();
@@ -295,6 +316,23 @@ try {
   await p.locator('.studio-tab-pane:visible .react-flow__node[data-id="analysis"]').dblclick();
   await p.locator('.studio-tab-pane:visible .react-flow__node[data-id="designer"]').waitFor();
   assert.equal(await p.locator('.studio-canvas-run').count(), 0);
+  await p.locator('.studio-tab-pane:visible .react-flow__node[data-id="designer"]').click();
+  await cardTab('属性').click();
+  const label = p.getByLabel('显示名称', { exact: true });
+  await label.fill('临时设计草稿');
+  const viewport = p.locator('.studio-tab-pane:visible .react-flow__viewport');
+  const transform = await viewport.getAttribute('style');
+  await button('工作流全览').click();
+  await overview.getByText('展开一层', { exact: true }).click();
+  await overview.getByText('临时设计草稿', { exact: true }).click();
+  for (const key of ['Control+z', 'Control+v', 'Delete']) await p.keyboard.press(key);
+  await overview.getByText('全部收起', { exact: true }).click();
+  assert.equal(await overview.locator('.overview-box').count(), 4);
+  await overview.getByText('返回', { exact: true }).click();
+  assert.equal(await label.inputValue(), '临时设计草稿');
+  assert.equal(await viewport.getAttribute('style'), transform);
+  await button('撤销').click();
+  assert.equal(await label.inputValue(), '设计 Agent');
   assert.deepEqual(errors, []);
   console.log('通过单图软件开发、团队审批、两个组合帧、历史、受审下载与快进确认');
 } catch (e) {

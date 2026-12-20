@@ -1,3 +1,4 @@
+import TeamView from './TeamView';
 import type { Interaction, PublicFrame, Trace, Values } from '@weave/contracts';
 import type { NodeCatalog } from '../api/index';
 import { status, toText } from '../api/index';
@@ -265,6 +266,7 @@ export function NodeInspector({
   const fromLastRun = mode === 'last' || overlay?.fromLastRun === true;
   const changed = overlay?.changed === true;
   const noTools = !summary.requests.length && !summary.tools.length;
+  const board = view.boards?.find(b=>b.frame===frame.id&&b.owner===selected);
   const only = mode === 'last';
 
   return (
@@ -288,6 +290,7 @@ export function NodeInspector({
           {mode === 'snapshot' ? ' · 只读快照' : fromLastRun ? ' · 来自上次运行' : ''}
         </small>
       </p>
+      {board && <TeamView board={board} key={board.instance} />}
       {fromLastRun && (
         <p className="run-inspector-origin" role="note">
           {changed

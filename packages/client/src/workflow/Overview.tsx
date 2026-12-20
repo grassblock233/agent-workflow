@@ -1,0 +1,357 @@
+import { useLayoutEffect, useMemo, useRef, useState } from 'react';
+import type { Values } from '@weave/contracts';
+import { status } from '../api';
+import { discussionGroups } from '../conversation/discussionRows';
+import TeamView from '../run/TeamView';
+import { runFrames, shortRunId } from '../run/runLogic';
+import {
+  arrange,
+  flatten,
+  overview,
+  type OverviewItem,
+  type OverviewSource,
+  type OverviewLayout,
+} from './overview';
+import './overview.css';
+
+type Focus = { pick: (item: OverviewItem) => void; toggle: (item: OverviewItem) => void; selected?: string };
+function Layer({ layout, focus }: { layout: OverviewLayout; focus: Focus }) {
+  const { boxes, width, height, layer } = layout;
+  const index = new Map(boxes.map((b) => [b.item.node.id, b]));
+  let back = 0;
+  return (
+    <div className="overview-layer" style={{ width, height }}>
+      <svg width={width} height={height}>
+        {layer.graph.edges.map((e, i) => {
+          const [from, out] = Array.isArray(e.from) ? e.from : [e.from, ''];
+          const [to, input] = Array.isArray(e.to) ? e.to : [e.to, ''];
+          const a = index.get(from),
+            b = index.get(to);
+          if (!a || !b) return null;
+          const reverse = e.kind === 'feedback' || b.x <= a.x;
+          const x = a.x + a.width,
+            y = a.y + a.height / 2,
+            u = b.x,
+            v = b.y + b.height / 2;
+          const track = height - 20 - (e.kind === 'feedback' ? back++ * 32 : 0);
+          const d = reverse
+            ? 'M ' + x + ' ' + y + ' h 12 V ' + track + ' H ' + (u - 12) + ' V ' + v + ' H ' + u
+            : 'M ' + x + ' ' + y + ' C ' + (x + 65) + ' ' + y + ' ' + (u - 65) + ' ' + v + ' ' + u + ' ' + v;
+          const branch = out || (e as { branch?: string }).branch || (e.when===undefined?'':e.when?'yes':'no');
+          const label =
+            (branch === 'no' ? '否' : branch === 'yes' ? '是' : branch || '控制') +
+            (input ? ' → ' + input : '') +
+            (e.kind === 'feedback'
+              ? ' · 回边 ' + Math.max(0, (b.item.slot?.round ?? 1) - 1) + '/' + (e.limit ?? '∞')
+              : '');
+          return (
+            <g key={i}>
+              <title>
+                {a.item.path.join('/')} · {out} → {b.item.path.join('/')} · {input}
+              </title>
+              <path
+                d={d}
+                fill="none"
+                stroke="currentColor"
+                markerEnd="url(#overview-tip)"
+                strokeDasharray={e.kind === 'memory' ? '4 4' : undefined}
+              />
+              <circle cx={x} cy={y} r={3} />
+              <text x={(x + u) / 2} y={reverse ? track - 6 : (y + v) / 2 - 7} textAnchor="middle">
+                {label.length > 21 ? label.slice(0, 20) + '…' : label}
+              </text>
+            </g>
+          );
+        })}
+      </svg>
+      {boxes.map(({ item, x, y, width, height, child }) => (
+        <div
+          key={item.key}
+          data-overview={item.key}
+          className={
+            'overview-box' + (item.key === focus.selected ? ' selected' : '') + (item.active ? ' active' : '')
+          }
+          style={{ left: x, top: y, width, height }}
+        >
+          <header>
+            <button type="button" title={item.path.join('/')} onClick={() => focus.pick(item)}>
+              {item.node.label || item.node.id}
+            </button>
+            {item.child && (
+              <button type="button" onClick={() => focus.toggle(item)}>
+                {child ? '收起' : '展开'}
+              </button>
+            )}
+          </header>
+          <small>
+            {item.slot && status(item.slot.status) + ' · 第 ' + item.slot.round + ' 轮 '}
+            {item.issue ?? (item.child ? item.active + ' 活动 · ' + item.pending + ' 待处理' : item.node.id)}
+          </small>
+          {item.board && (
+            <small>
+              {item.board.plans.length
+                ? '计划 v' +
+                  item.board.plans.at(-1)?.version +
+                  (item.board.plans.at(-1)?.decision ? '' : ' · 待确认')
+                : '尚未生成团队'}
+            </small>
+          )}
+          {child && <Layer layout={child} focus={focus} />}
+        </div>
+      ))}
+    </div>
+  );
+}
+
+export default function Overview({
+  source,
+  close,
+  origin,
+}: {
+  source: OverviewSource;
+  close: () => void;
+  origin: string;
+}) {
+  const modal = useRef<HTMLDialogElement>(null),
+    area = useRef<HTMLDivElement>(null);
+  const [open, setOpen] = useState(new Set<string>());
+  const [selected, select] = useState<string>();
+  const [scale, zoom] = useState(1);
+  const [rounds, setRounds] = useState<Record<string, number>>({});
+  const { run } = source;
+  const root = useMemo(() => overview({ ...source, rounds }), [source, rounds]);
+  const all = flatten(root),
+    visible = flatten(root, open);
+  const layout = useMemo(() => arrange(root, open), [root, open]);
+  const item = all.find((i) => i.key === selected);
+  const active = all.filter((i) => !i.child && i.active);
+  const drag = useRef<{ x: number; y: number } | undefined>(undefined);
+  function fit() {
+    const el = area.current!;
+    zoom(Math.min(1, (el.clientWidth - 24) / layout.width, (el.clientHeight - 24) / layout.height));
+    el.scrollTo(0, 0);
+  }
+  useLayoutEffect(() => {
+    const el = modal.current!;
+    el.showModal();
+    fit();
+    return () => el.close();
+  }, []);
+  function locate(i: OverviewItem) {
+    select(i.key);
+    setOpen(
+      (old) =>
+        new Set([
+          ...old,
+          ...all
+            .filter(
+              (p) => p.child && p.path.length < i.path.length && p.path.every((v, n) => v === i.path[n]),
+            )
+            .map((p) => p.key),
+        ]),
+    );
+    requestAnimationFrame(() =>
+      Array.from(area.current?.querySelectorAll<HTMLElement>('[data-overview]') ?? [])
+        .find((el) => el.dataset.overview === i.key)
+        ?.scrollIntoView({ block: 'center', inline: 'center' }),
+    );
+  }
+  function step(delta: number) {
+    const pos = active.findIndex((i) => i.key === selected);
+    if (active.length) locate(active[pos < 0 ? 0 : (pos + delta + active.length) % active.length]);
+  }
+  const frames = run ? runFrames(run.graph) : [];
+  const groups = discussionGroups(run?.discussion.filter((d) => d.nodeInvocationId === item?.slot?.id) ?? []);
+  return (
+    <dialog
+      className="workflow-overview"
+      ref={modal}
+      onCancel={close}
+      aria-label="工作流全览"
+      onKeyDown={(e) => e.stopPropagation()}
+    >
+      <header>
+        <strong>工作流全览 · 只读</strong>
+        <span>
+          {origin} {run && shortRunId(run.id)}
+        </span>
+        <button onClick={() => setOpen(new Set())}>全部收起</button>
+        <button
+          onClick={() => setOpen(new Set([...open, ...visible.filter((i) => i.child).map((i) => i.key)]))}
+        >
+          展开一层
+        </button>
+        <button onClick={() => setOpen(new Set(all.filter((i) => i.child).map((i) => i.key)))}>
+          全部展开
+        </button>
+        <button onClick={fit}>适应画布</button>
+        <button aria-label="缩小" onClick={() => zoom(scale / 1.2)}>
+          −
+        </button>
+        {Math.round(scale * 100)}%
+        <button aria-label="放大" onClick={() => zoom(Math.min(4, scale * 1.2))}>
+          ＋
+        </button>
+        {run && (
+          <>
+            <button disabled={!active.length} onClick={() => step(-1)}>
+              上一个
+            </button>
+            <button disabled={!active.length} onClick={() => step(1)}>
+              定位当前执行
+            </button>
+            <button disabled={!active.length} onClick={() => step(1)}>
+              下一个
+            </button>
+          </>
+        )}
+        <button onClick={close}>返回</button>
+      </header>
+      <div className="overview-main">
+        <div
+          className="overview-scroll"
+          ref={area}
+          onPointerDown={(e) => {
+            if (e.button !== 0 || (e.target as HTMLElement).closest('button')) return;
+            e.currentTarget.setPointerCapture(e.pointerId);
+            drag.current = {
+              x: e.clientX + e.currentTarget.scrollLeft,
+              y: e.clientY + e.currentTarget.scrollTop,
+            };
+          }}
+          onPointerMove={(e) => {
+            if (drag.current)
+              e.currentTarget.scrollTo(drag.current.x - e.clientX, drag.current.y - e.clientY);
+          }}
+          onLostPointerCapture={() => (drag.current = undefined)}
+        >
+          <svg width="0" height="0">
+            <defs>
+              <marker id="overview-tip" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto">
+                <path d="M0 0L8 4L0 8Z" />
+              </marker>
+            </defs>
+          </svg>
+          <div style={{ width: layout.width * scale, height: layout.height * scale, overflow: 'hidden' }}>
+            <div style={{ transform: 'scale(' + scale + ')', transformOrigin: 'top left' }}>
+              <Layer
+                layout={layout}
+                focus={{
+                  selected,
+                  pick: (i) => select(i.key),
+                  toggle: (i) => {
+                    const next = new Set(open);
+                    if (!next.delete(i.key)) next.add(i.key);
+                    setOpen(next);
+                  },
+                }}
+              />
+            </div>
+          </div>
+        </div>
+        <aside>
+          <strong>{source.workflow.name}</strong>
+          {frames
+            .filter((f) => f.history.length)
+            .map((f) => (
+              <label key={f.id}>
+                帧 {shortRunId(f.id)}
+                <select
+                  value={rounds[f.id] ?? ''}
+                  onChange={(e) => {
+                    const next = { ...rounds };
+                    if (e.target.value) next[f.id] = Number(e.target.value);
+                    else delete next[f.id];
+                    setRounds(next);
+                  }}
+                >
+                  <option value="">当前轮</option>
+                  {[...new Set([...f.history, ...f.slots].map((s) => s.round))].map((r) => (
+                    <option value={r} key={r}>
+                      第 {r} 轮
+                    </option>
+                  ))}
+                </select>
+              </label>
+            ))}
+          <select
+            aria-label="定位节点路径"
+            value={item?.key ?? ''}
+            onChange={(e) => {
+              const target = all.find((i) => i.key === e.target.value);
+              if (target) locate(target);
+            }}
+          >
+            <option value="">选择节点</option>
+            {all.map((i) => (
+              <option key={i.key} value={i.key}>
+                {i.path.join(' / ')}
+              </option>
+            ))}
+          </select>
+          {[
+            ...root.issues,
+            ...all.flatMap((i) => [
+              ...(i.child?.issues ?? []),
+              ...(i.issue ? [i.path.join('/') + ' · ' + i.issue] : []),
+            ]),
+          ].map((s, n) => (
+            <p key={n}>{s}</p>
+          ))}
+          {item && (
+            <>
+              <nav>
+                {item.path.slice(1).map((id, n) => (
+                  <button
+                    key={n}
+                    onClick={() =>
+                      locate(
+                        all.find(
+                          (i) => i.path.length === n + 2 && i.path.every((s, j) => s === item.path[j]),
+                        )!,
+                      )
+                    }
+                  >
+                    › {id}
+                  </button>
+                ))}
+              </nav>
+              <h3>{item.node.label || item.node.id}</h3>
+              {item.board ? (
+                <TeamView key={item.key} board={item.board} />
+              ) : (
+                item.node.config.mode === 'supervisor' && <p>尚未生成团队</p>
+              )}
+              {item.slot && (
+                <>
+                  <p>
+                    {status(item.slot.status)} · 第 {item.slot.round} 轮 {item.slot.reason}
+                  </p>
+                  {groups.map((g, n) => (
+                    <section key={n}>
+                      <strong>{g.title}</strong>
+                      {g.rows.map((r) => {
+                        const d = r.detail as Values;
+                        return (
+                          <p key={r.id}>
+                            {String(d.role ?? d.speaker ?? '')} {String(d.text ?? d.conclusion ?? '')}
+                          </p>
+                        );
+                      })}
+                    </section>
+                  ))}
+                  {Object.entries(item.slot.output ?? {}).map(([k, v]) => (
+                    <p key={k}>
+                      {k} · {typeof v === 'string' ? v : JSON.stringify(v)}
+                    </p>
+                  ))}
+                </>
+              )}
+              {!run && item.node.type === 'input' && <p>{String(item.node.config.value ?? '')}</p>}
+            </>
+          )}
+        </aside>
+      </div>
+    </dialog>
+  );
+}

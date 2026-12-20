@@ -378,7 +378,7 @@ function View(props: Props) {
         inputs: labels(child ? child.nodes.find(v => v.type === 'start')?.config.outputs : n.config.inputs),
         outputs: binaryNode(n)?{yes:'是',no:'否'}:labels(child ? child.nodes.find(v => v.type === 'end')?.config.inputs : n.config.outputs),
       },
-      judge: n.config.mode==='judge',
+      memoryAllowed: !n.config.stage && (!n.config.mode || n.config.mode === 'normal'),
       id: n.id,
       label: moduleTarget?.known ? '工程模块' : nodeKind(n, types),
       name: moduleName ?? callName ?? pool?.name ?? nodeTitle(n, types),
