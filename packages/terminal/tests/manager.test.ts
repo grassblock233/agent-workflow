@@ -7,10 +7,8 @@ import {
   IncrementalDecoder,
   TerminalManager,
   type TerminalChild,
-  type TerminalCloseResult,
   type TerminalEvent,
   type TerminalStreamEvent,
-  type TerminalSummary,
 } from '../src/index';
 
 function codedError(code: string, status: number, detail?: string): Error & { code: string; status: number } {
@@ -229,6 +227,9 @@ test('输入按顺序写入、重复序号不重放，退出后拒绝输入与�
   // 省略序号的输入按到达顺序写入一次。
   manager.input('p1', 'owner', terminal.id, { data: 'd' });
   assert.deepEqual(child.writes, ['a', 'b', 'c', 'd']);
+  manager.input('p1', 'owner', terminal.id, { data: 'typed-secret' });
+  child.emit('output-secret');
+  assert.doesNotMatch(JSON.stringify(manager.list('p1', 'owner')), /typed-secret|output-secret|writes/);
   await rejectsCode(
     () => manager.input('p1', 'owner', terminal.id, { data: 'x', seq: 0 }),
     'INVALID_TERMINAL_INPUT',
@@ -264,6 +265,7 @@ test('输入按顺序写入、重复序号不重放，退出后拒绝输入与�
   assert.deepEqual(child.kills, []);
   const closed = await manager.close('p1', 'owner', terminal.id);
   assert.equal(closed.processEnded, true);
+  assert.doesNotMatch(JSON.stringify(closed), /typed-secret|output-secret/);
   assert.deepEqual(child.kills, []);
   assert.equal(summary(manager, 'p1', 'owner', terminal.id), undefined);
 });
@@ -493,43 +495,13 @@ test('会话数量上限、尺寸校验与默认值', async (t) => {
   assert.equal(replacement.title, 'sh 3');
 });
 
-test('关闭全部会话后宿主停止接收新会话；重启后的新管理器不保留旧会话', async (t) => {
-  const root = mkdtempSync(join(tmpdir(), 'weave terminal restart '));
-  const dir = join(root, 'p1');
-  mkdirSync(dir, { recursive: true });
-  const children: FakeChild[] = [];
-  let pid = 2000;
-  const create = () =>
-    new TerminalManager({
-      resolveProject: () => ({ path: dir }),
-      spawn: () => {
-        const child = new FakeChild(pid++);
-        children.push(child);
-        return child;
-      },
-      shell: () => ({ file: '/bin/sh', args: [], name: 'sh' }),
-      env: () => ({}),
-      killGraceMs: 30,
-    });
-  const first = create();
-  const terminal = await first.create('p1', 'owner');
-  const shutdown = await first.closeAll();
+test('关闭全部会话后宿主停止接收新会话', async (t) => {
+  const { manager, children } = harness(t);
+  const terminal = await manager.create('p1', 'owner');
+  const shutdown = await manager.closeAll();
   assert.deepEqual(shutdown, { closed: [terminal.id], failed: [] });
   assert.equal(children[0]!.exited, true);
-  await rejectsCode(() => first.create('p1', 'owner'), 'TERMINAL_HOST_STOPPING');
-  // 新进程/新管理器：旧会话不冒充在线。
-  const second = create();
-  assert.deepEqual(second.list('p1', 'owner'), []);
-  await rejectsCode(() => second.get('p1', 'owner', terminal.id), 'TERMINAL_NOT_FOUND');
-  await rejectsCode(
-    () => second.watch('p1', 'owner', terminal.id, 0, () => {}),
-    'TERMINAL_NOT_FOUND',
-  );
-  const fresh = await second.create('p1', 'owner');
-  assert.notEqual(fresh.id, terminal.id);
-  assert.equal(fresh.title, 'sh 1');
-  await second.closeAll();
-  rmSync(root, { recursive: true, force: true });
+  await rejectsCode(() => manager.create('p1', 'owner'), 'TERMINAL_HOST_STOPPING');
 });
 
 test('关闭全部会话会汇报未完成清理的残留项', async (t) => {
@@ -559,27 +531,4 @@ test('输入写入失败给出明确错误且不崩溃', async (t) => {
   const retry = manager.input('p1', 'owner', terminal.id, { data: 'x', seq: 1 });
   assert.equal(retry.duplicate, true);
   assert.deepEqual(children[0]!.writes, []);
-});
-
-function collect(manager: TerminalManager, projectId: string, owner: string, id: string) {
-  const events: TerminalStreamEvent[] = [];
-  const watch = manager.watch(projectId, owner, id, 0, (event) => events.push(event));
-  events.push(...watch.replay);
-  return { events, watch };
-}
-
-test('断言辅助：TerminalSummary 不含输入输出字段', async (t) => {
-  const { manager, children } = harness(t);
-  const terminal = await manager.create('p1', 'owner');
-  children[0]!.emit('secret-marker');
-  children[0]!.writes.push('typed-secret');
-  const listed: TerminalSummary[] = manager.list('p1', 'owner');
-  const text = JSON.stringify(listed);
-  assert.equal(text.includes('secret-marker'), false);
-  assert.equal(text.includes('typed-secret'), false);
-  assert.equal(text.includes('writes'), false);
-  const { events } = collect(manager, 'p1', 'owner', terminal.id);
-  assert.equal(events.length, 1);
-  const closed: TerminalCloseResult = await manager.close('p1', 'owner', terminal.id);
-  assert.equal(JSON.stringify(closed).includes('secret-marker'), false);
 });

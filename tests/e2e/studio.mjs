@@ -1,46 +1,38 @@
 import { chromium } from 'playwright';
 import { once } from 'node:events';
 import { mkdtemp, rm, mkdir, readFile, writeFile, realpath } from 'node:fs/promises';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import { tmpdir } from 'node:os';
-import { spawn, execFileSync } from 'node:child_process';
-import { createServer } from 'node:net';
-import { setTimeout as sleep } from 'node:timers/promises';
+import { execFileSync } from 'node:child_process';
 import assert from 'node:assert/strict';
+import express from 'express';
+import { Service } from '@weave/core';
+import { createHttp } from '@weave/http';
+import { terminalFixture } from '../fixtures/terminal.ts';
 
 const tmp = await mkdtemp(join(tmpdir(), 'Weave 工作台 '));
 const proj = join(tmp, 'proj');
-await mkdir(proj, { recursive: true });
-const listener = createServer().listen(0, '127.0.0.1');
-await once(listener, 'listening');
-const port = listener.address().port;
-await new Promise((resolve) => listener.close(resolve));
-const url = 'http://127.0.0.1:' + port;
-const child = spawn(process.execPath, ['--import', 'tsx', 'apps/server/src/index.ts', '--production'], {
-  env: {
-    ...process.env,
-    HOME: tmp,
-    USERPROFILE: tmp,
-    WEAVE_DB: join(tmp, 'app.db'),
-    WEAVE_STATE_DIR: join(tmp, 'state'),
-    DEEPSEEK_API_KEY: '',
-    PORT: String(port),
-  },
-  stdio: 'inherit',
-});
+let service;
+let server;
 let browser;
 try {
-  for (let i = 0; i < 100; i++) {
-    if (
-      await fetch(url).then(
-        (r) => r.ok,
-        () => false,
-      )
-    )
-      break;
-    await sleep(100);
-  }
+  await mkdir(proj);
   browser = await chromium.launch({ executablePath: process.env.CHROMIUM });
+  // 同进程的目录选择器和技能扫描从临时 HOME 开始。
+  process.env.HOME = tmp;
+  process.env.USERPROFILE = tmp;
+  service = new Service({
+    templates: resolve('templates'),
+    filename: join(tmp, 'app.db'),
+    stateDir: join(tmp, 'state'),
+    terminal: terminalFixture(join(tmp, 'terminal')),
+  });
+  service.recover();
+  const app = createHttp(service, { auth: 'web' });
+  app.use(express.static(resolve('dist')));
+  server = app.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  const url = 'http://127.0.0.1:' + server.address().port;
   const context = await browser.newContext({ locale: 'zh-CN', viewport: { width: 1440, height: 900 } });
   const page = await context.newPage();
   const errors = [];
@@ -444,29 +436,19 @@ try {
   assert.doesNotMatch(await gitPanel.innerText(), /修改后|新文件/);
   assert.equal(await gitPanel.getByRole('button', { name: /暂存|提交|还原|初始化/ }).count(), 0);
 
-  // 底部终端：真实本机 shell（非降级模式），起始目录即工程目录，键盘输入不落到画布。
+  // 底部终端：起始目录即工程目录，键盘输入不落到画布。
   await bottomTab('终端').click();
   const terminal = page.locator('.weave-terminal');
   await terminal.waitFor();
   await page.waitForFunction(() => document.querySelector('.weave-terminal')?.getAttribute('data-phase') === 'online', null, { timeout: 30000 });
-  assert.equal(await page.locator('.weave-terminal-degraded').count(), 0);
   const sessionSelect = page.getByLabel('选择终端会话');
   const sessionId = await sessionSelect.inputValue();
   assert.ok(sessionId);
-  assert.match(await sessionSelect.locator('option:checked').innerText(), /bash/);
   const nodesBeforeTerminal = await page.locator('.studio-tab-pane:visible .react-flow__node').count();
   await page.locator('.weave-terminal-host').click();
-  await page.keyboard.type('pwd > .probe-cwd.txt && echo WEAVE_TERMINAL_OK\n');
+  await page.keyboard.type('node -p "process.cwd()" > .probe-cwd.txt && echo WEAVE_TERMINAL_OK\n');
   await page.locator('.weave-terminal-host').getByText('WEAVE_TERMINAL_OK', { exact: true }).waitFor({ timeout: 15000 });
-  let probeCwd = '';
-  for (let i = 0; i < 50; i++) {
-    try {
-      probeCwd = (await readFile(join(proj, '.probe-cwd.txt'), 'utf8')).trim();
-      break;
-    } catch {
-      await sleep(100);
-    }
-  }
+  const probeCwd = (await readFile(join(proj, '.probe-cwd.txt'), 'utf8')).trim();
   assert.equal(probeCwd, await realpath(proj));
   assert.equal(
     await page.locator('.studio-tab-pane:visible .react-flow__node').count(),
@@ -1063,8 +1045,17 @@ try {
   assert.deepEqual(errors, []);
   console.log('工作台、基础节点、运行与多标签浏览器验收通过');
 } finally {
-  await browser?.close();
-  child.kill('SIGTERM');
-  await once(child, 'exit').catch(() => {});
-  await rm(tmp, { recursive: true, force: true });
+  try {
+    await browser?.close();
+  } finally {
+    const httpClosed = server?.listening
+      ? new Promise((done) => server.close(done))
+      : undefined;
+    try {
+      await service?.close();
+    } finally {
+      await httpClosed;
+      await rm(tmp, { recursive: true, force: true });
+    }
+  }
 }

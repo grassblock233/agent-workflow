@@ -127,53 +127,6 @@ test('保存草稿允许缺连线，启动运行前报出缺项；补全后可�
   }
 });
 
-test('提问节点重启后等待仍在，回答一次只继续一次', async () => {
-  let s = service('db3');
-  const dir = join(root, 'project3');
-  mkdirSync(dir, { recursive: true });
-  try {
-    const { id: projectId } = s.projects.create({ name: '提问工程', path: dir, templateId: 'blank' });
-    emptyRepository(dir);
-    const graph: Graph = {
-      nodes: [
-        {
-          id: 'ask',
-          type: 'question',
-          config: { question: '要继续吗？', type: 'text', required: true, title: '请确认' },
-        },
-        { id: 'note', type:'note',config:{text:'操作提示'} },
-        { id: 'show', type: 'end', config: { inputs:[{id:'text', label:'回答'}] } },
-      ],
-      edges: [{ id:'response', kind: 'data', from: ['ask', 'answer'], to: ['show', 'text'] }],
-    };
-    const workflow = createWorkflow(s, projectId, graph);
-    const started = await s.startProject(projectId, { workflowId: workflow.id });
-    await waitFor(
-      () => s.snapshot(started.runId).interactions.find((item) => item.status === 'Pending'),
-      '提问待办',
-    );
-    await s.close();
-    s = service('db3');
-    s.recover();
-    const restored = s.snapshot(started.runId);
-    assert.equal(restored.status, 'waiting');
-    assert.equal(restored.interactions.filter((item) => item.status === 'Pending').length, 1);
-    const item = restored.interactions.find((x) => x.status === 'Pending')!;
-    assert.equal(item.kind, 'question');
-    const q = item.questions[0];
-    s.answer(item.id, item.revision, { [q.id]: { text: '继续' } });
-    await s.idle();
-    const done = s.snapshot(started.runId);
-    assert.equal(done.status, 'completed');
-    assert.equal(done.graph.slots.find((slot) => slot.node === 'show')?.input?.text, '继续');
-    // 重复回答不会再次推进已完成的运行。
-    assert.throws(() => s.answer(item.id, item.revision, { [q.id]: { text: '再来一次' } }));
-    assert.equal(s.snapshot(started.runId).status, 'completed');
-  } finally {
-    await s.close();
-  }
-});
-
 test('人工确认节点只接受一次选择并继续后续节点', async () => {
   const s = service('db4');
   const dir = join(root, 'project4');

@@ -266,7 +266,6 @@ try {
     await p.getByText('访问权限：只写。执行顺序由业务连线决定。', { exact: true }).waitFor();
     await p.locator('.studio-canvas-run [data-id="a"]').dblclick();
     const memory = p.getByRole('dialog', { name: '共享 A' });
-    await memory.locator('summary').click();
     await memory.getByText('验收记忆正文', { exact: true }).waitFor({ state: 'visible' });
     await memory.getByRole('button', { name: '关闭', exact: true }).click();
   }

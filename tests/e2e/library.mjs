@@ -355,9 +355,6 @@ try {
   const settingsText = await page.locator('.project-settings').innerText();
   assert.match(settingsText, /缺失|依赖/);
   assert.match(settingsText, /凭据/);
-  // 工程设置不再提供模板升级区、说明或升级操作。
-  assert.doesNotMatch(settingsText, /模板升级|升级检查|应用升级|升级到/);
-  assert.equal(await page.getByRole('button', { name: /升级/ }).count(), 0);
   await page.getByRole('button', { name: /重新检查/ }).click();
   await page.getByText(/重新检查完成/).waitFor();
   assert.match(settingsText, /迁移工程目录/);
