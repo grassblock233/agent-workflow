@@ -89,6 +89,11 @@ export function handlers(c: Catalog, ext: Extensions = {}, rt?: Runtime) {
           if(model.tools===false)throw Error('TOOLS_NOT_SUPPORTED');
           for(const template of (node.config.participants as string[]|undefined)??['executor'])
             definition(c,{template});
+          for(const id of (node.config.models as string[]|undefined)??[]){
+            const permitted=modelFor(c,{name:'成员',systemPrompt:'',model:id});
+            rt?.checkModelForValidation(permitted);
+            if(permitted.tools===false) throw Error('TOOLS_NOT_SUPPORTED '+id);
+          }
         },
         execute:(ctx)=>executeTeam(rt!,ctx),
       };
@@ -102,6 +107,7 @@ export function handlers(c: Catalog, ext: Extensions = {}, rt?: Runtime) {
         validate() {
           binding(d, model, toolRegistry);
           rt?.checkModelForValidation(model);
+          if(node.config.stage && model.tools===false) throw Error('TOOLS_NOT_SUPPORTED '+node.id);
           for (const name of d.tools ?? []) if (rt?.policy(name)==='deny') throw Error('TOOL_REVOKED '+name);
         },
         async execute(ctx) {
@@ -143,12 +149,15 @@ export function handlers(c: Catalog, ext: Extensions = {}, rt?: Runtime) {
       return {
         version:1,ports:discussionPorts,
         validate(config) {
-          for(const id of [config.host as string,...(config.participants as string[]??[])]) {
+          const check = (id:string, follow:boolean, override:unknown) => {
             const role=definition(c,{template:id});
-            const model=modelFor(c,{...role,model:(id===config.host?config.model:(config.participantModels as Values)?.[id]) as string|undefined});
+            const model=modelFor(c,{...role,model:follow?role.model:override as string|undefined});
             rt?.checkModelForValidation(model);
-            if(id===config.host && model.tools===false) throw Error('TOOLS_NOT_SUPPORTED '+id);
-          }
+            if(model.tools===false) throw Error('TOOLS_NOT_SUPPORTED '+id);
+          };
+          check(String(config.host),config.followRole===true,config.model);
+          for(const id of config.participants as string[]??[])
+            check(id,(config.participantFollowRoles as string[]??[]).includes(id),(config.participantModels as Values)?.[id]);
         },
         execute:chat.execute,
       };

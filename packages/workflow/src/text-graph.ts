@@ -350,7 +350,7 @@ export function prepareTextGraph(
         case 'module':
         case 'call': {
           if (node.type==='module' && c.kind==='atomic') {
-            fields(c,['kind','name','preset','host','participants','members','rounds','minSpeakers','maxTopics','speechRule','arbitration','model','participantModels'],at);
+            fields(c,['kind','name','preset','host','participants','members','rounds','minSpeakers','maxTopics','speechRule','arbitration','model','followRole','participantModels','participantFollowRoles'],at);
             if (!['group-chat','review-panel'].includes(String(c.name)) ||
                 (c.preset!==undefined && !(c.name==='group-chat' && c.preset==='requirement')) ||
                 (c.speechRule!==undefined && c.speechRule!=='host') ||
@@ -359,6 +359,10 @@ export function prepareTextGraph(
             const participants=c.participants??[];
             if (typeof host!=='string'||!host.trim()||!Array.isArray(participants)||participants.some(p=>typeof p!=='string'||!p.trim())) throw Error(at+' INVALID_ROLE');
             if (c.participantModels!==undefined) fields(c.participantModels,participants,at);
+            const follows=c.participantFollowRoles??[];
+            if((c.followRole!==undefined && typeof c.followRole!=='boolean') || (c.followRole && c.model!==undefined)
+              || !Array.isArray(follows) || follows.some(id=>!participants.includes(id) || Object.hasOwn(c.participantModels??{},id)))
+              throw Error(at+' INVALID_MODEL');
             for (const model of [c.model,...Object.values(c.participantModels??{})])
               if (model!==undefined && (typeof model!=='string'||!model.trim())) throw Error(at+' INVALID_MODEL');
             const minSpeakers=c.minSpeakers??(c.preset==='requirement'||c.name==='review-panel'?2:1);

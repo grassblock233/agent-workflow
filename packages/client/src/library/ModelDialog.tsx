@@ -26,6 +26,7 @@ export default function ModelDialog({ trigger, row, catalog, onClose, onSaved }:
   const [outputCapability, setOutputCapability] = useState(
     row?.value.outputCapability != null ? String(row.value.outputCapability) : '',
   );
+  const [jsonObject, setJsonObject] = useState(row?.value.jsonObject === true);
   const [tools, setTools] = useState(row?.value.tools !== false);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState('');
@@ -85,6 +86,7 @@ export default function ModelDialog({ trigger, row, catalog, onClose, onSaved }:
         window: windowValue,
         maxOutput: outputValue,
         tools,
+        jsonObject,
         ...(inputValue !== undefined ? { maxInput: inputValue } : {}),
         ...(capabilityValue !== undefined ? { outputCapability: capabilityValue } : {}),
         ...(row?.value.temperature != null ? { temperature: row.value.temperature } : {}),
@@ -240,6 +242,11 @@ export default function ModelDialog({ trigger, row, catalog, onClose, onSaved }:
               onChange={(event) => setTools(event.target.checked)}
             />
             支持原生工具调用
+          </label>
+          <label className="proj-check">
+            <input type="checkbox" checked={jsonObject} disabled={busy}
+              onChange={(event) => setJsonObject(event.target.checked)} />
+            支持原生 JSON 对象输出（判断 Agent）
           </label>
           <p className="proj-hint">
             <small>模型 ID 会随请求发送给供应商；窗口与输出上限用于运行前检查与上下文估算。</small>

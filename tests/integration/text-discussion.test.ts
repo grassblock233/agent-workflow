@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   environment,
+  selection,
   startDebate,
   startAnalysis,
   secondSelection,
@@ -9,7 +10,7 @@ import {
   reply,
   clarify,
 } from '../fixtures/business';
-import { answer, call } from '../fixtures/model';
+import { answer, call, scripted } from '../fixtures/model';
 import type { Graph } from '@weave/workflow';
 
 const requirement = '  需求\n\n删除前允许取消。\n',
@@ -154,4 +155,59 @@ test('E02 末轮分歧重启后沿用唯一裁决', async (t) => {
   assert.equal(resumed.snapshot(runId).status, 'completed', resumed.snapshot(runId).reason);
   assert.equal(resumed.snapshot(runId).interactions.length, 1);
   assert.throws(() => reply(resumed, q, '撤销'));
+});
+
+test('E05 同一角色可分别主持和参与，按位置跟随模板或覆盖模型，失效覆盖在启动前拒绝', async (t) => {
+  const seen: string[] = [];
+  const transport = scripted(
+    answer(
+      '',
+      clarify(),
+      call('create_topic', { title: '标题' }),
+      call('create_participant', { template: 'speaker' }, 'p1'),
+      call('create_participant', { role: '测试' }, 'p2'),
+      selection(),
+    ),
+    answer('需要确认'),
+    answer('', secondSelection()),
+    answer('覆盖取消行为'),
+    answer('', closeTopic(), finish()),
+    answer(requirement),
+    answer(design),
+  );
+  const { s, workspaceId } = environment(t, [], {
+    client: (m) => ({
+      ...transport.client,
+      model: m,
+      stream: async (request) => {
+        seen.push(m.id);
+        return transport.client.stream(request);
+      },
+    }),
+  });
+  t.after(() => s.close());
+  const base = s.library.current('models', 'default').value;
+  for (const id of ['host', 'participant', 'design'])
+    s.library.publish('models', { ...base, id, name: id }, id);
+  s.library.publish('agent-templates', { name: '主持角色', systemPrompt: '主持', model: 'host' }, 'speaker');
+  const graph = structuredClone(s.library.current('workflows', 'requirement-analysis').value.graph);
+  graph.nodes[0].config.value = '需求';
+  const inner = graph.nodes[1].config.graph as Graph;
+  const chat = inner.nodes.find((n) => n.id === 'chat')!.config;
+  Object.assign(chat, {
+    host: 'speaker',
+    followRole: true,
+    participants: ['speaker'],
+    participantModels: { speaker: 'missing' },
+  });
+  inner.nodes.find((n) => n.id === 'designer')!.config.model = 'design';
+  assert.throws(() => s.validate(graph), /missing|MODEL|RESOURCE/);
+  assert.equal(seen.length, 0);
+  chat.participantModels = { speaker: 'participant' };
+  const workflowId = s.library.publish('workflows', { name: '模型覆盖', graph }).id;
+  const { runId } = await s.start({ workspaceId, workflowId });
+  await s.idle();
+  const view = s.snapshot(runId);
+  assert.equal(view.status, 'completed', view.reason);
+  assert.deepEqual(seen, ['host', 'participant', 'host', base.id, 'host', 'host', 'design']);
 });

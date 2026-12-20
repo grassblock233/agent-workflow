@@ -163,6 +163,7 @@ function rewriteAgentReferences(graph: Graph | undefined, from: string, to: stri
       if(Array.isArray(c.participants)&&c.participants.includes(from)){
         if(c.participants.includes(to))throw Error('DUPLICATE_PARTICIPANT');
         c.participants=c.participants.map(p=>p===from?to:p);
+        if(Array.isArray(c.participantFollowRoles))c.participantFollowRoles=c.participantFollowRoles.map(id=>id===from?to:id);
         const models=c.participantModels as Values|undefined;
         if(models&&Object.hasOwn(models,from)){models[to]=models[from];delete models[from]}
       }

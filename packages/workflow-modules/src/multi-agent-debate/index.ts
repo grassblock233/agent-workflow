@@ -327,8 +327,9 @@ function team(rt: ModuleRuntime, ctx: Execution, d: Debate, o: Session, inv: Inv
         (template && !(c.participants as string[] | undefined)?.includes(template))
       )
         return fail('FORBIDDEN');
+      const follow = template && (c.participantFollowRoles as string[] | undefined)?.includes(template);
       const def = template
-        ? readonlyRole(rt.role(template,o.finalText?{model:(c.participantModels as Values)?.[template] as string|undefined}:undefined), false)
+        ? readonlyRole(rt.role(template,o.finalText&&!follow?{model:(c.participantModels as Values)?.[template] as string|undefined}:undefined), false)
         : {
             name: String(role).trim(),
             systemPrompt: '你是讨论参与者。只用公开正文回答定向问题并说明依据。角色职责为 ' + String(role).trim(),
@@ -336,7 +337,7 @@ function team(rt: ModuleRuntime, ctx: Execution, d: Debate, o: Session, inv: Inv
             tools: [],
           };
       if(o.finalText) {
-        def.model=template?(c.participantModels as Values)?.[template] as string|undefined:undefined;
+        if(!follow) def.model=template?(c.participantModels as Values)?.[template] as string|undefined:undefined;
         def.agentManage=false;def.graphEdit=false;
         delete def.inputs;delete def.outputs;
       }
@@ -635,9 +636,9 @@ export async function discuss(
       d.preset = true;
       ctx.save('discussion.agenda');
     }
-    const definition = readonlyRole(rt.role(o.template,o.finalText?{model:ctx.node.config.model as string|undefined}:undefined));
+    const definition = readonlyRole(rt.role(o.template,o.finalText&&!ctx.node.config.followRole?{model:ctx.node.config.model as string|undefined}:undefined));
     if(o.finalText) {
-      definition.model=ctx.node.config.model as string|undefined;
+      if(!ctx.node.config.followRole) definition.model=ctx.node.config.model as string|undefined;
       definition.agentManage=false;definition.graphEdit=false;
       delete definition.inputs;delete definition.outputs;
     }

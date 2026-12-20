@@ -21,8 +21,9 @@ export function judgeRequest(ctx: Execution, model: Model): Request {
   }
   const maxOutput = Math.min(model.maxOutput, 256);
   const size = estimate(model, messages, [], maxOutput);
-  if (size.value > size.input) throw Error('INPUT_CONTEXT_EXCEEDED');
-  return { messages, maxOutput, signal: ctx.signal, jsonObject: true };
+  if (size.value > size.input)
+    throw Error('INPUT_CONTEXT_EXCEEDED ' + ctx.node.id + ' ' + size.value + '/' + size.input);
+  return { messages, maxOutput, signal: ctx.signal, ...(model.jsonObject ? { jsonObject: true } : {}) };
 }
 
 // Matching the complete object before decoding prevents duplicate keys from disappearing.

@@ -81,12 +81,14 @@ export function constrained(d: AgentDefinition, tools: string[] = []) {
   role.graphEdit = false;
   return role;
 }
-export function supervisor(rt: ModuleRuntime, ctx: Execution) {
-  const c = ctx.node.config;
+export function supervisorDefinition(rt: ModuleRuntime, c: Execution['node']['config']) {
   const d = rt.role(String(c.template), c.followRole ? undefined : { model: c.model as string | undefined });
   if (!d.agentManage) throw Error('MANAGEMENT_REQUIRED');
   if (c.prompt) d.systemPrompt = String(c.prompt);
-  return constrained(d);
+  return d;
+}
+export function supervisor(rt: ModuleRuntime, ctx: Execution) {
+  return constrained(supervisorDefinition(rt, ctx.node.config));
 }
 export function memberRole(rt: ModuleRuntime, ctx: Execution, m: MemberSpec) {
   const c = ctx.node.config;
@@ -124,27 +126,35 @@ export function checked<T>(
   });
 }
 function planning(rt: TeamRuntime, ctx: Execution, b: ExecutionBoard): Tool[] {
+  type Choice = MemberSpec & { followRole?: boolean };
+  const memberFields = schema(
+    { name: nonempty, template: nonempty, model: nonempty, followRole: { type: 'boolean' } },
+    ['name', 'template'],
+  );
+  const resolve = ({ followRole, ...member }: Choice) => {
+    if (followRole) {
+      if (member.model) throw Error('INVALID_MODEL');
+      member.model = rt.role(member.template).model;
+    }
+    memberRole(rt, ctx, member);
+    return member;
+  };
   return [
-    checked<MemberSpec>(
+    checked<Choice>(
       'create_agent',
-      '拟派执行者。默认模板 executor。批准前只记录名称和角色。',
-      schema({ name: nonempty, template: nonempty, model: nonempty }, ['name', 'template']),
-      (m) => {
-        memberRole(rt, ctx, m);
+      '拟派执行者。默认模板 executor。默认使用工程模型，可指定获准的 model 或设置 followRole 跟随角色。批准前只记录计划。',
+      memberFields,
+      (choice) => {
+        const m = resolve(choice);
         propose(b, m);
         return m;
       },
     ),
-    checked<MemberSpec>(
-      'update_agent',
-      '按名称替换拟派角色和模型，保留任务归属。',
-      schema({ name: nonempty, template: nonempty, model: nonempty }, ['name', 'template']),
-      (m) => {
-        memberRole(rt, ctx, m);
-        replaceMember(b, m);
-        return m;
-      },
-    ),
+    checked<Choice>('update_agent', '按名称替换拟派角色和模型，保留任务归属。', memberFields, (choice) => {
+      const m = resolve(choice);
+      replaceMember(b, m);
+      return m;
+    }),
     checked<{ name: string }>(
       'remove_agent',
       '撤回没有任务的拟派成员。',
@@ -222,7 +232,7 @@ export async function plan(rt: TeamRuntime, ctx: Execution, b: ExecutionBoard): 
         reuse: b.instance,
         frameOwner: b.owner,
         task,
-        grantedTools: (rt.role(String(ctx.node.config.template)).tools ?? []).filter((t) => read.includes(t)),
+        grantedTools: (supervisorDefinition(rt, ctx.node.config).tools ?? []).filter((t) => read.includes(t)),
         extra: () => planning(rt, ctx, b),
       });
       if (outcome.status !== 'completed') return outcome;

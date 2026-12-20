@@ -13,7 +13,7 @@ kind: "package-reference"
 
 文本图允许同帧记忆授权。注释不参与调度，提问和人工确认由宿主等待并返回文本。
 
-`discussionPorts` 为特殊模块提供文本端口。需求预设接收简报和可选反馈，审查团接收材料和可选审查要求。
+`discussionPorts` 为特殊模块提供文本端口。主持人使用 `followRole` 或 `model`，受邀角色使用 `participantFollowRoles` 或 `participantModels`，同一位置禁止同时配置两种来源。需求预设接收简报和可选反馈，审查团接收材料和可选审查要求。
 
 普通 Agent 使用 `mode: "normal"` 和有序文本输入，输出固定为 `text`。角色与模型由运行宿主解析。
 

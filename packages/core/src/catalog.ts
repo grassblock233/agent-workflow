@@ -266,6 +266,7 @@ export class Library {
               'tools',
               'temperature',
               'thinking',
+              'jsonObject',
             ].includes(k),
         )
       )

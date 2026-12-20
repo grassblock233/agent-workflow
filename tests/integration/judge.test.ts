@@ -37,7 +37,14 @@ for (const result of [true, false])
     const { s, dir, requests } = environment(t, [answer(JSON.stringify({ result }))]);
     t.after(() => s.close());
     const { id } = s.projects.create({ path: dir, templateId: 'blank', name: '测试' });
-    const flow = s.projects.createWorkflow(id, { value: { name: '裁决', graph } });
+    const copy = structuredClone(graph);
+    const model = s.library.current('models', 'default').value;
+    copy.nodes[1].config.model = s.library.publish('models', {
+      ...model,
+      name: '判断',
+      jsonObject: result,
+    }).id;
+    const flow = s.projects.createWorkflow(id, { value: { name: '裁决', graph: copy } });
     const run = await s.startProject(id, { workflowId: flow.id });
     await s.idle();
     const snap = s.snapshot(run.runId);
@@ -47,6 +54,7 @@ for (const result of [true, false])
     });
     assert.equal(requests.length, 1);
     assert.equal(requests[0].tools, undefined);
+    assert.equal(requests[0].jsonObject, result ? true : undefined);
     assert.ok(JSON.stringify(requests[0].messages[0]).includes(question));
   });
 for (const [i, body] of [

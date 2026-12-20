@@ -257,6 +257,9 @@ export function DecisionFields({
               onChange={(e) => patch({ model: e.target.value || undefined })}
             >
               <option value="">默认模型</option>
+              {!!config.model && !models.some((m) => m.id === config.model) && (
+                <option value={String(config.model)}>{String(config.model)}（不可用）</option>
+              )}
               {models.map((m) => (
                 <option key={m.id} value={m.id}>
                   {m.value.name}
@@ -354,6 +357,7 @@ export function DiscussionFields({
   patch: (fields: Values) => void;
 }) {
   const participants = (config.participants ?? []) as string[];
+  const follows = (config.participantFollowRoles ?? []) as string[];
   const models = (config.participantModels ?? {}) as Record<string, string>;
   const roles = catalog['agent-templates'];
   function selectModel(label: string, value: string | undefined, change: (id: string) => void) {
@@ -362,6 +366,10 @@ export function DiscussionFields({
         {label}
         <select value={value ?? ''} onChange={(e) => change(e.target.value)}>
           <option value="">工程默认</option>
+          <option value="$role">跟随角色</option>
+          {value && value !== '$role' && !catalog.models.some((m) => m.id === value) && (
+            <option value={value}>{value}（不可用）</option>
+          )}
           {catalog.models.map((row) => (
             <option key={row.id} value={row.id}>
               {row.value.name}
@@ -390,7 +398,12 @@ export function DiscussionFields({
           ))}
         </select>
       </label>
-      {selectModel('主持模型', config.model as string | undefined, (id) => patch({ model: id || undefined }))}
+      {selectModel('主持模型', config.followRole ? '$role' : (config.model as string | undefined), (id) =>
+        patch({
+          followRole: id === '$role' || undefined,
+          model: id === '$role' ? undefined : id || undefined,
+        }),
+      )}
       {(
         [
           ['members', '成员上限', 8],
@@ -433,13 +446,22 @@ export function DiscussionFields({
                     patch({
                       participants: enabled ? participants.filter((v) => v !== id) : participants.concat(id),
                       participantModels: enabled ? model('') : models,
+                      participantFollowRoles: follows.filter((p) => p !== id),
                     })
                   }
                 />
                 {value.name}
               </label>
               {enabled &&
-                selectModel(value.name + ' 模型', models[id], (v) => patch({ participantModels: model(v) }))}
+                selectModel(value.name + ' 模型', follows.includes(id) ? '$role' : models[id], (v) =>
+                  patch({
+                    participantModels: model(v === '$role' ? '' : v),
+                    participantFollowRoles: [
+                      ...follows.filter((p) => p !== id),
+                      ...(v === '$role' ? [id] : []),
+                    ],
+                  }),
+                )}
             </div>
           );
         })}

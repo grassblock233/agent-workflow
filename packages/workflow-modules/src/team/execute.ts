@@ -26,6 +26,7 @@ import {
   plan,
   resetPlan,
   supervisor,
+  supervisorDefinition,
   type ExecutionBoard,
   type TeamRuntime,
 } from './plan';
@@ -284,7 +285,7 @@ export async function executeTeam(rt: TeamRuntime, ctx: Execution): Promise<Outc
     const { outcome } = await rt.agent(ctx, {
       key: 'summary',
       definition: constrained(
-        rt.role(String(ctx.frame.graph.nodes.find((n) => n.id === owner)!.config.template)),
+        supervisorDefinition(rt, ctx.frame.graph.nodes.find((n) => n.id === owner)!.config),
       ),
       frameOwner: owner,
       reuse: b.instance,

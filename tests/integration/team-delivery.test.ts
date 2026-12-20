@@ -304,7 +304,7 @@ test('G03 整合阻塞直接换轮，未调用本轮审查与判断', async (t) 
   await s.idle();
   const v = s.snapshot(runId);
   assert.equal(v.status, 'completed', v.reason);
-  assert.equal(requests.filter((r) => r.jsonObject).length, 1);
+  assert.equal(requests.filter((r) => JSON.stringify(r.messages[0]).includes('你是工作流判断器')).length, 1);
   assert.equal(v.deliveries?.length, 1);
   assert.equal(v.boards![0].trees.filter((t) => t.reason === '前置冲突').length, 1);
 });
