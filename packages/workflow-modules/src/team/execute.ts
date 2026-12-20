@@ -8,6 +8,8 @@ import {
   assign,
   claim,
   participant,
+  mayWake,
+  occupied,
   progress,
   send,
   settle,
@@ -155,7 +157,7 @@ async function run(
 function dispatch(b: ExecutionBoard, t: Team) {
   if (t.status !== 'active') return;
   for (const m of t.members) {
-    if (t.assignments.filter((a) => a.ended === undefined).length >= b.limits.concurrency) break;
+    if (occupied(t) >= b.limits.concurrency) break;
     if (m.status !== 'idle') continue;
     const task = t.tasks.find(
       (task) =>
@@ -164,10 +166,7 @@ function dispatch(b: ExecutionBoard, t: Team) {
         task.depends.every((id) => t.tasks.some((d) => d.id === id && d.sha)),
     );
     if (task) assign(b, t, m.id, task.id);
-    else if (
-      t.wakes < b.limits.wakes &&
-      t.messages.some((msg) => msg.to === m.id && msg.wake && !msg.delivered)
-    )
+    else if (mayWake(b, t) && t.messages.some((msg) => msg.to === m.id && msg.wake && !msg.delivered))
       assign(b, t, m.id);
   }
 }
@@ -185,8 +184,14 @@ async function schedule(
       if (outcome) return outcome;
     }
     if (!ctx.signal.aborted && !ctx.paused()) {
+      for (const a of t.assignments) {
+        if (a.ended !== undefined || running.has(a) || (suspended.has(a) && !ready(t, a))) continue;
+        const m = participant(t, a.member);
+        if (m.status === 'waiting' && occupied(t) < b.limits.concurrency) m.status = 'running';
+      }
       dispatch(b, t);
       for (const a of t.assignments as Work[]) {
+        if (a.ended === undefined && participant(t, a.member).status === 'waiting') continue;
         if (a.ended !== undefined || running.has(a) || (suspended.has(a) && !ready(t, a))) continue;
         suspended.delete(a);
         running.set(
@@ -218,7 +223,7 @@ async function schedule(
     const token = [...suspended].map((a) => a.inboxWait).join(',');
     if (
       t.status === 'active' &&
-      t.wakes < b.limits.wakes &&
+      mayWake(b, t) &&
       (requested || (deadlock && ctx.slot.state.consulted !== token))
     ) {
       ctx.slot.state.consulted = token;
@@ -245,7 +250,7 @@ async function schedule(
       if (!answer) return waiting(id, 'team_stalled');
       if (answer === '取消') return { status: 'cancelled' };
       ctx.slot.state.stalls = Number(ctx.slot.state.stalls ?? 0) + 1;
-      if (answer === '增加一次唤醒') b.limits.wakes++;
+      if (answer === '增加一次唤醒') t.extraWakes = (t.extraWakes ?? 0) + 1;
       else if (answer === '仅保留消息') {
         for (const msg of t.messages) if (!msg.delivered) msg.wake = false;
       } else for (const a of suspended) a.resume = '用户解除互等，请根据现有信息继续或报告阻塞';
@@ -293,7 +298,7 @@ export async function executeTeam(rt: TeamRuntime, ctx: Execution): Promise<Outc
         }),
     });
     if (outcome.status !== 'completed') return outcome;
-    await register(rt,ctx,b);
+    await register(rt, ctx, b);
     await rt.releaseRole(b.instance, b.scope);
     return { status: 'completed', output: { text: outcome.output.text } };
   }

@@ -319,3 +319,33 @@ test('没有回边的执行阻塞后保留原因，不启动第二代', async (t
   assert.match(String(view.reason), /缺少前置环境/);
   assert.equal(requests.length, 4);
 });
+
+test('F07 单并发下等待收信释放名额，另一成员可以开工并答复', async (t) => {
+  const g = graph(false);
+  g.nodes[1].config.concurrency = 1;
+  const { s, workspaceId, requests } = environment(t, [
+    answer('', member('A'), member('B'), create('A'), create('B'), submit()),
+    answer('计划'),
+    answer('', call('wait_agent')),
+    answer('', call('list_agents')),
+    (r) => {
+      const list = r.messages.find((m) => m.role === 'tool')?.content[0];
+      assert.ok(list?.type === 'tool-result');
+      const a = JSON.parse(list.content).members[0];
+      assert.equal(a.status, 'waiting');
+      return answer('', call('send_message', { to: a.id, body: '可以继续' }), report());
+    },
+    answer('完成B'),
+    answer('', report()),
+    answer('完成A'),
+    answer('总结'),
+  ]);
+  t.after(() => s.close());
+  const workflowId = s.library.publish('workflows', { name: '单并发', graph: g }).id;
+  const { runId } = await s.start({ workspaceId, workflowId });
+  await s.idle();
+  const view = s.snapshot(runId);
+  assert.equal(view.status, 'completed', view.reason);
+  assert.match(JSON.stringify(requests[6].messages), /可以继续/);
+  assert.equal(view.boards![0].teams[0].assignments.length, 2);
+});

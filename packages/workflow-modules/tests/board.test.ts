@@ -8,6 +8,9 @@ import {
   finalize,
   progress,
   propose,
+  removeTask,
+  removeMember,
+  replaceMember,
   putTask,
   send,
   settle,
@@ -124,4 +127,23 @@ test('通知不唤醒，工具重放不重复，检查点保留领取位置和�
   const next = activate(board, () => 'new');
   assert.equal(next.generation, 2);
   assert.throws(() => send(board, next, board.instance, a, '6', '旧代'), /FORBIDDEN/);
+});
+
+test('拟派角色可替换，删除须先解除引用，同 ID 重建拒绝旧修订', () => {
+  const b = draft(),
+    original = finalize(b);
+  decide(b, original.digest, { kind: 'revise', opinion: '调整人选' });
+  replaceMember(b, { name: 'A', template: 'other' });
+  assert.equal(original.members[0].template, 'executor');
+  assert.equal(b.draft?.members[0].template, 'other');
+  assert.throws(() => removeMember(b, 'C'), /MEMBER_IN_USE/);
+  assert.throws(() => removeTask(b, 'B', 1), /TASK_IN_USE/);
+  assert.throws(() => removeTask(b, 'C', 2), /PLAN_STALE/);
+  removeTask(b, 'C', 1);
+  removeMember(b, 'C');
+  propose(b, { name: 'C', template: 'other' });
+  assert.equal(putTask(b, task('C')), 2);
+  assert.throws(() => removeTask(b, 'C', 1), /PLAN_STALE/);
+  finalize(b);
+  assert.throws(() => removeMember(b, 'C'), /PLAN_STALE/);
 });

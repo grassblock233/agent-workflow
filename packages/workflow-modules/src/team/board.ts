@@ -67,6 +67,7 @@ export type Team = {
   assignments: Assignment[];
   messages: Message[];
   wakes: number;
+  extraWakes?: number;
   consultation?: { key: string; reason: string; waits?: string[] };
   tasks: (TaskSpec & { revision: number; progress?: string; assignment?: string; sha?: string })[];
 };
@@ -78,6 +79,7 @@ export type Board = {
   design: string;
   limits: { members: number; concurrency: number; wakes: number };
   draft?: Draft;
+  removed?: { id: string; revision: number }[];
   plans: Plan[];
   teams: Team[];
 };
@@ -115,6 +117,30 @@ export function propose(board: Board, spec: MemberSpec) {
   );
   ensure(draft.members.length < board.limits.members, 'MEMBER_LIMIT');
   draft.members.push(structuredClone(spec));
+}
+export function replaceMember(board: Board, spec: MemberSpec) {
+  const draft = board.draft;
+  ensure(draft, 'PLAN_STALE');
+  const index = draft.members.findIndex((m) => m.name === spec.name);
+  ensure(index >= 0 && spec.template.trim(), 'INVALID_MEMBER');
+  draft.members[index] = structuredClone(spec);
+}
+export function removeMember(board: Board, name: string) {
+  const draft = board.draft;
+  ensure(draft, 'PLAN_STALE');
+  ensure(
+    draft.members.some((m) => m.name === name),
+    'UNKNOWN_MEMBER',
+  );
+  ensure(!draft.tasks.some((t) => t.member === name), 'MEMBER_IN_USE');
+  draft.members = draft.members.filter((m) => m.name !== name);
+}
+export function removeTask(board: Board, id: string, revision: number) {
+  const draft = board.draft;
+  ensure(draft?.tasks.find((t) => t.id === id)?.revision === revision, 'PLAN_STALE');
+  ensure(!draft.tasks.some((t) => t.depends.includes(id)), 'TASK_IN_USE');
+  (board.removed ??= []).push({ id, revision });
+  draft.tasks = draft.tasks.filter((t) => t.id !== id);
 }
 function dependencies(tasks: TaskSpec[]) {
   const graph = new Map(tasks.map((t) => [t.id, t]));
@@ -155,7 +181,10 @@ export function putTask(board: Board, task: TaskSpec, expected?: number) {
     expected === undefined ? !previous : previous?.revision === expected,
     expected === undefined ? 'DUPLICATE_TASK' : 'PLAN_STALE',
   );
-  const next = { ...structuredClone(task), revision: (previous?.revision ?? 0) + 1 };
+  const next = {
+    ...structuredClone(task),
+    revision: (previous?.revision ?? board.removed?.findLast((t) => t.id === task.id)?.revision ?? 0) + 1,
+  };
   const tasks = previous ? draft.tasks.map((t) => (t === previous ? next : t)) : [...draft.tasks, next];
   dependencies(tasks);
   draft.tasks = tasks;
@@ -222,14 +251,17 @@ export function participant(team: Team, id: string) {
   ensure(m && team.status !== 'closed', 'MEMBER_FORBIDDEN');
   return m;
 }
+export function mayWake(board: Board, team: Team) {
+  return team.wakes < board.limits.wakes + (team.extraWakes ?? 0);
+}
+export function occupied(team: Team) {
+  return team.members.filter((m) => m.status === 'running').length;
+}
 export function assign(board: Board, team: Team, memberId: string, taskId?: string) {
   ensure(team === board.teams.at(-1) && team.status === 'active', 'TEAM_INACTIVE');
   const m = participant(team, memberId);
   ensure(m.status === 'idle', 'MEMBER_BUSY');
-  ensure(
-    team.assignments.filter((a) => a.ended === undefined).length < board.limits.concurrency,
-    'CONCURRENCY_LIMIT',
-  );
+  ensure(occupied(team) < board.limits.concurrency, 'CONCURRENCY_LIMIT');
   const task = team.tasks.find((t) => t.id === taskId);
   if (taskId !== undefined) {
     ensure(task && task.member === m.name && !task.assignment, 'TASK_FORBIDDEN');
@@ -242,7 +274,7 @@ export function assign(board: Board, team: Team, memberId: string, taskId?: stri
       team.messages.some((msg) => msg.to === memberId && !msg.delivered && msg.wake),
       'NO_WAKE',
     );
-    ensure(team.wakes < board.limits.wakes, 'WAKE_LIMIT');
+    ensure(mayWake(board, team), 'WAKE_LIMIT');
     team.wakes++;
   }
   const a: Assignment = { id: randomUUID(), member: m.id, task: taskId, started: Date.now() };

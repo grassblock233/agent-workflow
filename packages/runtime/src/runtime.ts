@@ -1390,7 +1390,9 @@ export class Runtime {
     let ref = map[o.key];
     const cwd = o.cwd ?? this.ws.path;
     if (!ref) {
-      let definition = o.definition;
+      const existing = o.reuse ? this.job.agents[o.reuse] : undefined;
+      if (o.reuse && existing?.scope !== scope) throw Error('FOREIGN_INSTANCE');
+      let definition = existing?.definition ?? o.definition;
       if (definition.optionalTools?.length) {
         const optionalTools = definition.optionalTools.filter(
           (name) => !['skill', 'read_skill_resource'].includes(name) && !name.startsWith('mcp__'),
@@ -1413,7 +1415,7 @@ export class Runtime {
       }
       let model: Model;
       try {
-        model = modelFor(this.job.catalog, definition);
+        model = existing?.model ?? modelFor(this.job.catalog, definition);
         this.checkModel(model);
       } catch (error) {
         if (modelPauseCode(error)) {
@@ -1428,7 +1430,7 @@ export class Runtime {
       }
       const env = [process.platform, cwd];
       if (definition.tools?.includes('shell')) env.push(interpreter());
-      const a = o.reuse ? this.job.agents[o.reuse] : createInstance(scope, definition, model, env);
+      const a = existing ?? createInstance(scope, definition, model, env);
       if (!a || a.scope !== scope) throw Error('FOREIGN_INSTANCE');
       if (!o.reuse && preparedCapabilities) a.capabilities = preparedCapabilities;
       this.job.agents[a.id] = a;

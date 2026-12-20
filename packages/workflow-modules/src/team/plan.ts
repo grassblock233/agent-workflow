@@ -7,6 +7,9 @@ import {
   decide,
   finalize,
   propose,
+  removeMember,
+  replaceMember,
+  removeTask,
   putTask,
   type Board,
   type MemberSpec,
@@ -130,6 +133,34 @@ function planning(rt: TeamRuntime, ctx: Execution, b: ExecutionBoard): Tool[] {
         memberRole(rt, ctx, m);
         propose(b, m);
         return m;
+      },
+    ),
+    checked<MemberSpec>(
+      'update_agent',
+      '按名称替换拟派角色和模型，保留任务归属。',
+      schema({ name: nonempty, template: nonempty, model: nonempty }, ['name', 'template']),
+      (m) => {
+        memberRole(rt, ctx, m);
+        replaceMember(b, m);
+        return m;
+      },
+    ),
+    checked<{ name: string }>(
+      'remove_agent',
+      '撤回没有任务的拟派成员。',
+      schema({ name: nonempty }),
+      ({ name }) => {
+        removeMember(b, name);
+        return name;
+      },
+    ),
+    checked<{ id: string; revision: number }>(
+      'delete_task',
+      '按修订号删除没有后继依赖的草稿任务。',
+      schema({ id: nonempty, revision: { type: 'integer', minimum: 1 } }),
+      ({ id, revision }) => {
+        removeTask(b, id, revision);
+        return id;
       },
     ),
     checked<TaskSpec>(
