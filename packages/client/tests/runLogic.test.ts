@@ -440,6 +440,9 @@ test('SSE 辅助：事件清单、流地址、重连延迟、轮询间隔与 tra
     'workspace.policy',
     'run.completed',
     'node.waiting',
+    'team.activated',
+    'worktree.assigned',
+    'judge.replied',
     'interaction.answered',
   ])
     assert.ok(events.includes(name), 'missing stream event ' + name);

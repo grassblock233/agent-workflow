@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import type { Graph, Node, Snapshot, PublicFrame } from '@weave/contracts';
-import { overview, arrange, flatten } from '../src/workflow/overview';
+import { overview, arrange, flatten, portY, topology } from '../src/workflow/overview';
 
 const nested = (id: string, graph: Graph): Node => ({
   type: 'module',
@@ -63,6 +63,8 @@ test('H03 切换历史轮次时只用该槽的计划和执行帧', () => {
       {
         frame: 'f',
         owner: 'lead',
+        teams: [{ version: 2 }, { version: 3 }],
+        trees: [{ version: 2 }, { version: 3 }],
         plans: [
           { slot: 'a', version: 1 },
           { slot: 'a', version: 2 },
@@ -82,7 +84,95 @@ test('H03 切换历史轮次时只用该槽的计划和执行帧', () => {
     previous.items[0].board?.plans.map((p) => p.version),
     [1, 2],
   );
+  assert.deepEqual(
+    previous.items[0].board?.teams.map((t) => t.version),
+    [2],
+  );
+  assert.deepEqual(
+    current.items[0].board?.trees.map((t) => t.version),
+    [3],
+  );
   assert.notEqual(previous.items[0].key, current.items[0].key);
   assert.equal(current.items[1].issue, '没有记录执行帧');
   assert.equal(current.items[1].child, undefined);
+});
+
+test('全览展开后边框与真实入口对齐，状态增量不改变几何，结构变化重算', () => {
+  const child: Graph = {
+    nodes: [
+      {
+        id: 'start',
+        type: 'start',
+        config: {
+          outputs: [
+            { id: 'a', label: '甲' },
+            { id: 'b', label: '乙' },
+          ],
+        },
+      },
+      {
+        id: 'end',
+        type: 'end',
+        config: {
+          inputs: [
+            { id: 'a', label: '甲' },
+            { id: 'b', label: '乙' },
+          ],
+        },
+      },
+    ],
+    edges: ['a', 'b'].map((id) => ({ id, kind: 'data', from: ['start', id], to: ['end', id] })),
+  };
+  const graph: Graph = { nodes: [nested('mod', child)], edges: [] };
+  const layer = overview({ id: 'f', workflow: { name: '测试', graph } });
+  const open = new Set([layer.items[0].key]);
+  const layout = arrange(layer, open);
+  const box = layout.boxes[0],
+    inner = box.child!;
+  for (const id of ['a', 'b'])
+    assert.equal(portY(layout, box, 'to', id), box.y + 64 + portY(inner, inner.boxes[0], 'from', id));
+  assert.notEqual(portY(layout, box, 'to', 'a'), portY(layout, box, 'to', 'b'));
+  const key = topology(layer, open);
+  layer.items[0].active++;
+  assert.equal(topology(layer, open), key);
+  assert.notEqual(topology(layer, new Set()), key);
+  child.edges.pop();
+  assert.notEqual(topology(layer, open), key);
+});
+
+test('旧轮保留同槽重编排的额度，隐藏后续轮才放行的总结', () => {
+  const graph: Graph = {
+    nodes: ['lead', 'judge', 'finish'].map((id) => ({ id, type: 'agent', config: {} })),
+    edges: [
+      { kind: 'data', from: ['lead', 'text'], to: ['judge', 'review'] },
+      { kind: 'feedback', from: 'judge', to: 'lead', map: { feedback: 'no' }, when: false },
+      { kind: 'data', from: ['judge', 'yes'], to: ['finish', 'result'] },
+    ],
+  };
+  const frame: PublicFrame = {
+    id: 'f',
+    status: 'completed',
+    graph,
+    feedbackCounts: { judge: 2 },
+    slots: graph.nodes.map(({ id }) => ({
+      node: id,
+      id,
+      status: 'completed',
+      round: id === 'finish' ? 1 : 2,
+    })),
+    history: [
+      { node: 'lead', id: 'a', round: 1, status: 'completed', feedbackUsed: 1 },
+      { node: 'judge', id: 'b', round: 1, status: 'completed' },
+    ],
+  };
+  const source = {
+    id: 'main',
+    workflow: { name: '主图', graph },
+    run: { id: 'r', graph: frame, interactions: [] } as unknown as Snapshot,
+  };
+  const previous = overview({ ...source, rounds: { f: 1 } });
+  assert.equal(previous.items[1].used, 1);
+  assert.equal(previous.items[2].slot, undefined);
+  assert.equal(overview({ ...source, rounds: { f: 2 } }).items[1].used, 2);
+  assert.equal(overview(source).items[2].slot?.id, 'finish');
 });

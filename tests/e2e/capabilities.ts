@@ -622,11 +622,14 @@ try {
   await page.route(/\/api\/v1\/runs\/[^/]+\/events/, async (route) => {
     runStreamAttempts++;
     if (runStreamAttempts === 1) {
+      const after = Number(new URL(route.request().url()).searchParams.get('after'));
+      const event = (seq: number) => 'id: ' + seq + '\nevent: node.waiting\ndata: {}\n\n';
       await sleep(1200);
       await route.fulfill({
         status: 200,
         headers: { 'content-type': 'text/event-stream', 'cache-control': 'no-store' },
-        body: 'event: ready\ndata: {}\n\n',
+        body:
+          event(after + 1) + event(after + 1) + event(after + 3) + 'event: snapshot.required\ndata: {}\n\n',
       });
     } else {
       await route.continue();

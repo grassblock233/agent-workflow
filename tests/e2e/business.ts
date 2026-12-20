@@ -24,6 +24,10 @@ writeFileSync(
 git('add', 'preview.html');
 git('commit', '-m', 'preview fixture');
 const base = git('rev-parse', 'HEAD');
+let finishRun!: () => void;
+const finishGate = new Promise<void>((resolve) => {
+  finishRun = resolve;
+});
 const fixture = scripted(
   startAnalysis(),
   answer('确认'),
@@ -62,12 +66,56 @@ const fixture = scripted(
     assert.ok(result?.type === 'tool-result');
     return answer(
       '',
+      call('submit_review', { verdict: 'failed', evidenceRefs: [JSON.parse(result.content).ref] }),
+    );
+  },
+  answer('需要防止重复提交'),
+  answer('{"result":false}'),
+  (r) => {
+    const block = r.messages.at(-1)!.content[0];
+    assert.ok(block.type === 'text' && block.text.includes('需要防止重复提交'));
+    const reuse = JSON.parse(block.text.split('\n').at(-1)!.replace('当前草稿与可复用候选 ', '')).candidate
+      .sha;
+    return answer(
+      '',
+      call('create_agent', { name: 'B', template: 'executor' }),
+      call('create_task', {
+        id: 'T2',
+        tree: 'W1',
+        title: '防止重复提交',
+        description: '增加提交保护',
+        depends: [],
+        target: '保护',
+        verification: '检查保护',
+        member: 'B',
+      }),
+      call('finalize_plan', { reuse }),
+    );
+  },
+  answer('修订计划'),
+  answer(
+    '',
+    call('write_file', { path: 'guard.ts', content: 'export const guard = true;' }),
+    call('submit_task_result', { files: ['guard.ts'] }),
+  ),
+  answer('已增加提交保护'),
+  answer('', call('submit_integration', { files: [] })),
+  answer('修订汇总完成'),
+  answer('', call('candidate_diff')),
+  (r) => {
+    const result = r.messages.at(-1)?.content[0];
+    assert.ok(result?.type === 'tool-result');
+    return answer(
+      '',
       call('submit_review', { verdict: 'passed', evidenceRefs: [JSON.parse(result.content).ref] }),
     );
   },
   answer('审查通过'),
   answer('{"result":true}'),
-  answer('已完成删除确认'),
+  async () => {
+    await finishGate;
+    return answer('已完成删除确认');
+  },
 );
 const s = new Service({
   templates: resolve('templates'),
@@ -177,6 +225,19 @@ try {
   await dialog.waitFor({ state: 'detached' });
 
   // 运行结束后仍留在当前工作流；受审交付在底部“输出与交付”中展示与操作。
+  dialog = await openPending(/确认执行计划 v2/);
+  await dialog.getByText('批准', { exact: true }).click();
+  await dialog.getByRole('button', { name: '提交回答', exact: true }).click();
+  await dialog.waitFor({ state: 'detached' });
+  await enterOverview();
+  await overview.locator('.team-diagram').waitFor();
+  finishRun();
+  await overview.getByRole('button', { name: '原编排器总结', exact: true }).click();
+  await overview
+    .locator('aside')
+    .getByText(/已完成删除确认/)
+    .waitFor();
+  await overview.getByText('返回', { exact: true }).click();
   await bottomTab('输出与交付').click();
   try {
     await p.getByRole('heading', { name: '独立审查通过', exact: true }).waitFor({ timeout: 60_000 });
@@ -288,6 +349,29 @@ try {
     assert.equal(await p.locator('.review-file').count(), 0);
     await enterOverview();
     await overview.locator('.team-view summary').first().waitFor();
+    await overview.locator('.overview-ports line').first().waitFor({ state: 'attached' });
+    const rounds = overview.locator('aside label').filter({ hasText: '当前轮' }).locator('select');
+    const team = overview.locator('.team-view');
+    await team.getByText(/B · 已销毁/).waitFor();
+    await rounds.selectOption('1');
+    await team.getByText(/A · 已销毁/).waitFor();
+    assert.equal(await team.getByText(/B · 已销毁/).count(), 0);
+    await overview
+      .getByText(/回边 0\/3/)
+      .first()
+      .waitFor({ state: 'attached' });
+    const message = overview.locator('.team-diagram g[aria-label]').first();
+    await message.locator('circle').click();
+    await overview.locator('.team-link[open]').first().waitFor();
+    await overview
+      .locator('.team-link[open]')
+      .getByText(/已实现确认/)
+      .waitFor();
+    await rounds.selectOption('2');
+    await team.getByText(/B · 已销毁/).waitFor();
+    assert.equal(await team.getByText(/已实现确认/).count(), 0);
+    await overview.getByLabel('显示消息连线').uncheck();
+    assert.equal(await overview.locator('.team-diagram g[aria-label]').count(), 0);
     await overview.getByText('任务清单', { exact: true }).click();
     await overview.getByText(/负责人/).waitFor();
     assert.equal(await overview.getByText('批准', { exact: true }).count(), 0);
@@ -321,11 +405,11 @@ try {
   p.once('dialog', (d) => d.accept());
   await p.locator('.node-toolbar [title="删除节点"]').click();
   await finish.waitFor({ state: 'detached' });
-  for (let i=0;i<2;i++) {
+  for (let i = 0; i < 2; i++) {
     await lead.click();
     await p.locator('.node-toolbar [title="添加总结调用"]').click();
     await cardTab('属性').click();
-    assert.equal(await p.getByLabel('原编排器',{exact:true}).inputValue(),'lead');
+    assert.equal(await p.getByLabel('原编排器', { exact: true }).inputValue(), 'lead');
   }
   await button('撤销').click();
   await button('撤销').click();
@@ -357,6 +441,7 @@ try {
   console.error(errors, (await p.locator('body').innerText()).slice(0, 1500));
   throw e;
 } finally {
+  finishRun();
   await browser.close();
   server.close();
   await s.close();

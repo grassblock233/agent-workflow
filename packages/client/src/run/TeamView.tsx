@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useId, useRef, useState } from 'react';
 import type { TeamBoardView } from '@weave/contracts';
 
 const states: Record<string, string> = {
@@ -16,6 +16,14 @@ const states: Record<string, string> = {
   approved: '已批准',
 };
 export default function TeamView({ board, version }: { board: TeamBoardView; version?: number }) {
+  const arrow = useId();
+  const detail = useRef(new Map<string, HTMLDetailsElement>());
+  const show = (key: string) => {
+    const el = detail.current.get(key);
+    if (!el) return;
+    el.open = true;
+    el.scrollIntoView({ block: 'nearest' });
+  };
   const [selected, setSelected] = useState<number>();
   const [tab, setTab] = useState('团队图');
   const [messages, setMessages] = useState(true);
@@ -27,8 +35,18 @@ export default function TeamView({ board, version }: { board: TeamBoardView; ver
   const links = new Map<string, NonNullable<typeof team>['messages']>();
   for (const m of team?.messages ?? []) {
     const key = JSON.stringify([m.from, m.to]);
-    links.set(key, [...(links.get(key) ?? []), m]);
+    if (!links.has(key)) links.set(key, []);
+    links.get(key)!.push(m);
   }
+  const nodes = [{ id: board.instance, name: '编排器', status: '' }, ...(team?.members ?? [])];
+  const routes = [...links]
+    .map(([key, rows]) => ({
+      key,
+      rows,
+      from: nodes.findIndex((n) => n.id === rows[0].from),
+      to: nodes.findIndex((n) => n.id === rows[0].to),
+    }))
+    .filter((r) => r.from >= 0 && r.to >= 0);
   return (
     <section className="team-view">
       <select
@@ -66,14 +84,101 @@ export default function TeamView({ board, version }: { board: TeamBoardView; ver
       </nav>
       {tab === '团队图' && (
         <>
+          {team && (
+            <div className="team-diagram" key={team.id}>
+              <svg
+                width={messages ? Math.max(274, 186 + routes.length * 26) : 185}
+                height={nodes.length * 48}
+                aria-label="团队成员与定向消息"
+              >
+                <defs>
+                  <marker id={arrow} markerWidth="7" markerHeight="7" refX="6" refY="3.5" orient="auto">
+                    <path d="M0 0L7 3.5L0 7Z" fill="currentColor" />
+                  </marker>
+                </defs>
+                {nodes.map((member, i) => (
+                  <g
+                    key={member.id}
+                    transform={'translate(2,' + (i * 48 + 4) + ')'}
+                    role={i ? 'button' : undefined}
+                    tabIndex={i ? 0 : undefined}
+                    onClick={() => show(member.id)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') show(member.id);
+                    }}
+                  >
+                    <title>{member.name}</title>
+                    <rect width={144} height={39} rx={6} fill="var(--surface)" stroke="var(--line-strong)" />
+                    <text x={8} y={16}>
+                      {member.name.length > 10 ? member.name.slice(0, 9) + '…' : member.name}
+                    </text>
+                    <text x={8} y={32} fill="var(--muted)">
+                      {states[member.status] ?? '负责分派'}
+                    </text>
+                  </g>
+                ))}
+                {messages &&
+                  routes.map(({ key, rows, from, to }, i) => {
+                    const x = 172 + i * 26,
+                      y = from * 48 + 18,
+                      v = to * 48 + 30;
+                    const label = name(rows[0].from) + ' → ' + name(rows[0].to) + ' · ' + rows.length + ' 条';
+                    const d = 'M146 ' + y + ' H' + x + ' V' + v + ' H148';
+                    return (
+                      <g
+                        key={key}
+                        role="button"
+                        tabIndex={0}
+                        aria-label={label}
+                        onClick={() => show(key)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter') show(key);
+                        }}
+                      >
+                        <title>{label}</title>
+                        <path d={d} stroke="transparent" strokeWidth={10} fill="none" />
+                        <path
+                          d={d}
+                          stroke="currentColor"
+                          strokeDasharray="5 3"
+                          fill="none"
+                          markerEnd={'url(#' + arrow + ')'}
+                        />
+                        <circle cx={x} cy={(y + v) / 2} r={10} fill="var(--surface)" stroke="currentColor" />
+                        <text x={x} y={(y + v) / 2 + 4} textAnchor="middle">
+                          {rows.length}
+                        </text>
+                      </g>
+                    );
+                  })}
+              </svg>
+            </div>
+          )}
           {team?.members.map((m) => (
-            <details key={m.id}>
+            <details
+              key={m.id}
+              ref={(el) => {
+                if (el) detail.current.set(m.id, el);
+                else detail.current.delete(m.id);
+              }}
+            >
               <summary>
                 {m.name} · {states[m.status]}
               </summary>
               <p>
                 {m.template} · {m.model ?? '默认模型'}
               </p>
+              {tasks
+                .filter((task) => task.member === m.name)
+                .map((task) => {
+                  const tree = board.trees.find((t) => t.id === task.tree && t.version === plan.version);
+                  return (
+                    <p key={task.id}>
+                      {task.id} · 工作树 {task.tree} · 依赖 {task.depends.join('、') || '无'} ·{' '}
+                      {tree?.writer && tree.writer === task.assignment ? '持有写入权' : '无写入权'}
+                    </p>
+                  );
+                })}
               {team.assignments
                 .filter((a) => a.member === m.id)
                 .map((a) => (
@@ -93,7 +198,13 @@ export default function TeamView({ board, version }: { board: TeamBoardView; ver
                 {tree && (
                   <p>
                     写入代次 {tree.generation} ·{' '}
-                    {writer ? name(writer.member) + ' 写入中' : tree.removed ? '已回收' : '无写入者'}{' '}
+                    {writer
+                      ? name(writer.member) + ' 写入中'
+                      : tree.writer
+                        ? '汇总写入中'
+                        : tree.removed
+                          ? '已回收'
+                          : '无写入者'}{' '}
                     {tree.reason && (
                       <>
                         <br />
@@ -142,7 +253,14 @@ export default function TeamView({ board, version }: { board: TeamBoardView; ver
         ))}
       {(tab === '消息' || (tab === '团队图' && messages)) &&
         [...links].map(([k, rows]) => (
-          <details key={k} className="team-link">
+          <details
+            key={k}
+            className="team-link"
+            ref={(el) => {
+              if (el) detail.current.set(k, el);
+              else detail.current.delete(k);
+            }}
+          >
             <summary>
               {name(rows[0].from)} ⇢ {name(rows[0].to)} · {rows.length} 条
             </summary>

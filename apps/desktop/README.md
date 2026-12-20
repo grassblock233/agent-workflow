@@ -120,6 +120,8 @@ SSE 响应保持 `text/event-stream`、原事件边界与增量到达，不先�
 
 `desktop:dev` 支持可选环境变量 `WEAVE_DESKTOP_NO_SANDBOX=1`，仅在开发机无法使用 Electron SUID 沙箱辅助程序时为进程追加 `--no-sandbox`；它不改变发布包的窗口安全配置。构建脚本可从任意当前目录调用，命令内部使用仓库根路径。构建清单测试需要先执行 `desktop:build`，DEB 元数据测试需要先执行 `desktop:deb`，Electron 窗口与多窗口冒烟需要构建产物与可用显示会话，缺少条件时对应测试跳过并给出原因；纯单元测试（窗口表、路由、几何、草稿协调、定位、安全与协议）不依赖显示会话。持续集成需要 `dpkg-deb` 才能执行 DEB 元数据断言。
 
+[窗口测试](tests/electron-windows.test.ts)中的 H04 使用临时工程和仓库本地 Git 身份，覆盖首次空提交、人工确认和全览往返。运行事件流重连与两轮团队回看见[工作台验收](../../docs/development/acceptance.md#8-界面资源库与外壳)。
+
 ## 打包与标识
 
 欢迎页、工程侧栏和自定义标题栏的节点标志随界面主题切换，配色见[浅色版](assets/icon.png)和[深色版](assets/icon-dark.png)。系统应用图标、窗口图标和托盘图标固定使用浅色版，打包时从 `assets/icons/` 读取对应尺寸。

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync, writeFileSync } from 'node:fs';
+import { readFileSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { environment, reply } from '../fixtures/business';
@@ -282,6 +282,7 @@ test('F06 阻塞在原槽换代，审查退回共享额度，重启后原编排�
   const view = s.snapshot(runId);
   assert.equal(view.status, 'waiting', view.reason);
   assert.equal(view.interactions[0].kind, 'feedback_limit');
+  assert.equal(view.graph.feedbackCounts?.judge, 1);
   assert.equal(requests.length, 9);
   assert.equal(view.graph.history.length, 0);
   await s.close();
@@ -292,6 +293,8 @@ test('F06 阻塞在原槽换代，审查退回共享额度，重启后原编排�
   await resumed.idle();
   const final = resumed.snapshot(runId);
   assert.equal(final.status, 'completed', final.reason);
+  assert.equal(final.graph.feedbackCounts?.judge, 2);
+  assert.equal(final.graph.history.find((s) => s.node === 'lead')?.feedbackUsed, 1);
   assert.equal(final.graph.history.filter((s) => s.node === 'lead').length, 1);
   assert.equal(requests.length, 15);
   const board = final.boards![0];
@@ -358,13 +361,7 @@ for (const step of ['commit', 'merge', 'changed'])
     const { root, workspaceId, dir } = env;
     const workflowId = env.s.library.publish('workflows', { name: '恢复', graph: graph(false) }).id;
     await env.s.close();
-    const child = spawnSync(
-      process.execPath,
-      ['--import', 'tsx', 'tests/fixtures/team-crash.ts', root, workspaceId, workflowId, step],
-      { encoding: 'utf8', timeout: 30000 },
-    );
-    assert.equal(child.status, 73, child.stderr + child.stdout);
-    const { runId, op } = JSON.parse(readFileSync(join(root, 'checkpoint.json'), 'utf8'));
+    const { runId, op } = crash(root, workspaceId, workflowId, step);
     const cwd = op.intent.tree.path;
     const git = (...args: string[]) => execFileSync('git', args, { cwd, encoding: 'utf8' }).trim();
     assert.equal(git('rev-parse', 'HEAD'), op.evidence.result);
@@ -420,5 +417,137 @@ test('G06 取消待答成员撤回写入权，保留现场并拒绝迟到答复'
   assert.match(trees[0].reason!, /取消/);
   assert.equal(readFileSync(join(trees[0].path, 'pending.txt'), 'utf8'), '在途');
   assert.throws(() => reply(s, q, '继续'));
+  assert.equal(requests.length, 4);
+});
+
+function crash(root: string, workspaceId: string, workflowId: string, step: string) {
+  const child = spawnSync(
+    process.execPath,
+    ['--import', 'tsx', 'tests/fixtures/team-crash.ts', root, workspaceId, workflowId, step],
+    { encoding: 'utf8', timeout: 30000 },
+  );
+  assert.equal(child.status, 73, child.stderr + child.stdout);
+  return JSON.parse(readFileSync(join(root, 'checkpoint.json'), 'utf8'));
+}
+for (const step of ['judge', 'transition', 'handoff', 'inbox', 'file', 'edited']) {
+  test('进程退出后从持久化边界恢复 ' + step, async (t) => {
+    const loop = step === 'judge' || step === 'transition';
+    const env = environment(
+      t,
+      loop
+        ? [
+            answer('', member('D'), create('D'), submit()),
+            answer('新计划'),
+            answer('', report()),
+            answer('修复'),
+            answer('{"result":true}'),
+            answer('总结'),
+          ]
+        : [
+            ...(step === 'file' ? [answer('完成B')] : []),
+            answer('', report()),
+            answer('完成C'),
+            answer('总结'),
+          ],
+    );
+    const { root, workspaceId } = env;
+    const workflowId = env.s.library.publish('workflows', {
+      name: '恢复',
+      graph: loop ? withFeedback(2) : graph(false),
+    }).id;
+    await env.s.close();
+    const { runId, op } = crash(root, workspaceId, workflowId, step === 'edited' ? 'file' : step);
+    const path = op && join(op.cwd, 'B.txt');
+    if (step === 'edited') writeFileSync(path, '人工修改');
+    const modified = path && statSync(path, { bigint: true }).mtimeNs;
+    const s = env.create();
+    t.after(() => s.close());
+    s.recover();
+    await s.idle();
+    const first = s.snapshot(runId);
+    if (path) {
+      assert.equal(statSync(path, { bigint: true }).mtimeNs, modified);
+      assert.equal(readFileSync(path, 'utf8'), step === 'edited' ? '人工修改' : '接口正文');
+      const files = first.operations.filter((o) => o.kind === 'files');
+      assert.equal(files.length, 1);
+      assert.equal(files[0].id, op.id);
+      if (step === 'edited') {
+        assert.equal(first.status, 'waiting', first.reason);
+        assert.equal(first.interactions.find((i) => i.status === 'Pending')?.kind, 'reconciliation');
+        assert.equal(env.requests.length, 0);
+        return;
+      }
+      assert.equal(files[0].status, 'confirmed');
+    }
+    if (step === 'inbox') {
+      assert.equal(first.status, 'waiting', first.reason);
+      const q = first.interactions.find((i) => i.status === 'Pending')!;
+      assert.equal(q.kind, 'model_interrupted');
+      assert.equal(env.requests.length, 0);
+      reply(s, q, '重新请求');
+      await s.idle();
+      assert.equal(JSON.stringify(env.requests[0].messages).split('移交说明').length, 2);
+    }
+    const v = s.snapshot(runId);
+    assert.equal(v.status, 'completed', v.reason);
+    const board = v.boards![0];
+    assert.equal(board.teams.length, loop ? 2 : 1);
+    assert.equal(board.trees[0].generation, 2);
+    assert.equal(board.teams[0].assignments.length, 2);
+    assert.equal(env.requests.length, loop ? 6 : step === 'file' ? 4 : 3);
+    if (loop) {
+      assert.equal(v.graph.feedbackCounts?.judge, 1);
+      assert.equal(v.graph.history.filter((x) => x.node === 'judge').length, 1);
+      assert.equal(v.graph.slots.find((x) => x.node === 'lead')?.input?.design, design);
+      assert.match(String(v.graph.slots.find((x) => x.node === 'lead')?.input?.feedback), /完成C/);
+      assert.equal(s.db.events(runId, 0).filter((e) => e.type === 'judge.replied').length, 2);
+    }
+    if (step === 'inbox') {
+      const msgs = board.teams[0].messages.filter((m) => m.body === '移交说明');
+      assert.equal(msgs.length, 1);
+      assert.equal(msgs[0].delivered, board.teams[0].assignments[1].invocation);
+    }
+  });
+}
+
+test('F07 取消先于成员的消息和写入请求到达，不再派发或唤醒', { timeout: 15000 }, async (t) => {
+  let started!: () => void, release!: () => void;
+  const ready = new Promise<void>((resolve) => (started = resolve));
+  const gate = new Promise<void>((resolve) => (release = resolve));
+  const { s, workspaceId, requests } = environment(t, [
+    answer('', member('A'), member('B'), create('A'), create('B', 'A', ['A']), submit()),
+    answer('计划'),
+    answer('', call('list_agents')),
+    async (r) => {
+      const block = r.messages.at(-1)?.content[0];
+      assert.ok(block?.type === 'tool-result');
+      const to = JSON.parse(block.content).members[1].id;
+      started();
+      await gate;
+      return answer(
+        '',
+        call('send_message', { to, body: '迟到消息' }),
+        call('write_file', { path: 'late.txt', content: '迟到写入' }),
+      );
+    },
+  ]);
+  t.after(() => {
+    release();
+    return s.close();
+  });
+  const workflowId = s.library.publish('workflows', { name: '取消', graph: graph(false) }).id;
+  const { runId } = await s.start({ workspaceId, workflowId });
+  await ready;
+  s.control(runId, s.snapshot(runId).version, 'cancel');
+  release();
+  await s.idle();
+  const view = s.snapshot(runId);
+  assert.equal(view.status, 'cancelled');
+  const { teams, trees } = view.boards![0];
+  assert.deepEqual(teams[0].messages, []);
+  assert.equal(teams[0].assignments.length, 1);
+  assert.equal(trees[0].writer, undefined);
+  assert.equal(view.operations.some((o) => o.kind === 'files'), false);
+  assert.throws(() => statSync(join(trees[0].path, 'late.txt')), { code: 'ENOENT' });
   assert.equal(requests.length, 4);
 });

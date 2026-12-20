@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process';
 import test, { type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import {
@@ -745,5 +746,75 @@ test('Electron 多窗口：Ctrl+O、别名去重、跨工程路由限制与帮�
   } finally {
     // 清理时绕过统一退出确认，避免测试环境无人应答原生对话框；正式退出路径仍由 requestQuit 覆盖。
     if (app) await app.evaluate(({ app }) => app.exit(0)).catch(() => undefined);
+  }
+});
+
+test('H04 Electron 工程初始化、人工确认、只读全览与返回', async (t) => {
+  const reason = skipReason();
+  if (reason) return t.skip(reason);
+  const root = temp(t);
+  const dir = join(root, '审批工程');
+  mkdirSync(dir);
+  const app = await launch(t, root, require('electron') as string);
+  if (!app) return;
+  let page: Page | undefined;
+  try {
+    const welcome = await app.firstWindow({ timeout: 20000 });
+    await waitForAppPage(welcome, () => readLog(root));
+    await createProject(app, welcome, dir, '审批工程');
+    const p = (page = await waitForProjectWindow(app));
+    p.setDefaultTimeout(10000);
+    const button = (name: string) => p.getByRole('button', { name, exact: true });
+    await button('Git 待处理').click();
+    await button('初始化 Git 仓库').click();
+    await button('确认初始化 Git 仓库').click();
+    await button('创建首次空提交').waitFor();
+    assert.ok(await p.locator('.studio-run-btn').isDisabled());
+    const git = (...args: string[]) => execFileSync('git', args, { cwd: dir, encoding: 'utf8' }).trim();
+    git('config', 'user.name', 'Weave Fixture');
+    git('config', 'user.email', 'fixture@example.invalid');
+    git('config', 'commit.gpgSign', 'false');
+    await button('创建首次空提交').click();
+    await button('确认创建首次空提交').click();
+    await p.getByRole('region', { name: '工程 Git 待处理' }).waitFor({ state: 'detached' });
+    assert.equal(git('ls-tree', '--name-only', 'HEAD'), '');
+    await p.locator('.studio-card-tabs').getByRole('tab', { name: '节点' }).click();
+    await p.getByRole('searchbox', { name: '搜索节点' }).fill('人工确认');
+    await p.locator('.studio-node-item').filter({ hasText: '人工确认' }).click();
+    const start = p.locator('.react-flow__node[data-id="start"]');
+    await start.click();
+    p.once('dialog', (d) => d.accept());
+    await p.keyboard.press('Delete');
+    await start.waitFor({ state: 'detached' });
+    await button('适应全图').click();
+    await p
+      .locator('.react-flow__handle[data-handleid="answer"]')
+      .dragTo(p.locator('.react-flow__handle[data-handleid="task"]'));
+    await p.locator('.react-flow__edge').waitFor();
+    await button('保存并运行').click();
+    await p.locator('.studio-canvas-run').waitFor();
+    await p.locator('.studio-bottom-tabs').getByRole('tab').filter({ hasText: '待处理' }).click();
+    const row = p.locator('.studio-bottom-body .studio-run-row').filter({ hasText: '请确认' });
+    await row.waitFor();
+    await button('工作流全览').click();
+    const overview = p.locator('dialog.workflow-overview');
+    await overview.getByText('人工确认', { exact: true }).first().waitFor();
+    await overview.getByText('返回', { exact: true }).click();
+    await row.click();
+    const pending = p.locator('dialog.pending-interaction');
+    await pending.getByText('确认', { exact: true }).click();
+    await pending.getByRole('button', { name: '提交回答' }).click();
+    await p.locator('.studio-canvas-run').waitFor({ state: 'detached' });
+    await p.locator('.studio-bottom-tabs').getByRole('tab').filter({ hasText: '输出与交付' }).click();
+    await p
+      .locator('.studio-bottom-body')
+      .getByText(/运行 [0-9a-f]{8} · 已完成/)
+      .waitFor();
+    assert.equal(git('rev-list', '--count', 'HEAD'), '1');
+  } catch (error) {
+    if (page) t.diagnostic((await page.locator('body').innerText()).slice(0, 1000));
+    throw error;
+  } finally {
+    await app.evaluate(({ app }) => app.exit(0)).catch(() => undefined);
   }
 });

@@ -136,3 +136,32 @@
   border-style: dashed;
   border-color: var(--accent);
 }
+.overview-layer .overview-ports {
+  overflow: visible;
+  pointer-events: none;
+}
+.overview-ports g {
+  pointer-events: visiblePainted;
+}
+.overview-box > small {
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  overflow: hidden;
+}
+.team-diagram {
+  overflow-x: auto;
+  margin-block: 10px;
+  color: var(--accent);
+}
+.team-diagram svg {
+  display: block;
+  fill: var(--ink);
+  font-size: 12px;
+}
+.team-diagram [role='button'] {
+  cursor: pointer;
+}
+.team-diagram [role='button']:is(:hover, :focus-visible) {
+  color: var(--ink);
+  stroke-width: 2px;
+}

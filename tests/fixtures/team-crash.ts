@@ -1,4 +1,4 @@
-// Runs only in a disposable child process. Stop after Git succeeds and before SQLite commits.
+// Runs only in a disposable child process. Stop on either side of a durable checkpoint.
 import { writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { Service } from '@weave/core';
@@ -30,12 +30,32 @@ const { client } = scripted(
     call('finalize_plan'),
   ),
   answer('计划'),
+  ...(stop === 'inbox' ? [answer('', call('list_agents'))] : []),
+  ...(stop === 'inbox'
+    ? [
+        (r: import('@weave/llm-api').Request) => {
+          const block = r.messages.at(-1)?.content[0];
+          if (block?.type !== 'tool-result') throw Error('missing members');
+          return answer(
+            '',
+            call('send_message', {
+              to: JSON.parse(block.content).members[1].id,
+              body: '移交说明',
+              wake: false,
+            }),
+          );
+        },
+      ]
+    : []),
   answer(
     '',
     call('write_file', { path: 'B.txt', content: '接口正文' }),
     call('submit_task_result', { files: ['B.txt'] }),
   ),
   answer('完成B'),
+  answer('', call('submit_task_result', { files: [] })),
+  answer('完成C'),
+  answer('{"result":false}'),
 );
 const s = new Service({
   filename: join(root, 'db'),
@@ -48,7 +68,14 @@ s.db.save = (write) => {
   const job = write.snapshot as {
     operations: Record<string, { kind: string; status: string; intent: { step?: string } }>;
   };
-  if (write.type === 'operation.confirmed') {
+  if (stop === 'file' && write.type === 'tool.checkpoint') {
+    const op = Object.values(job.operations).find((o) => o.kind === 'files' && o.status === 'confirmed');
+    if (op) {
+      writeFileSync(join(root, 'checkpoint.json'), JSON.stringify({ runId: write.id, op }));
+      process.exit(73);
+    }
+  }
+  if (write.type === 'operation.confirmed' && ['commit', 'merge', 'changed'].includes(stop)) {
     const op = Object.values(job.operations).find(
       (o) =>
         o.kind === 'git' &&
@@ -61,6 +88,24 @@ s.db.save = (write) => {
     }
   }
   return save(write);
+};
+let assignments = 0;
+s.events.publish = (e) => {
+  if (!('seq' in e)) return;
+  const assigned = e.type === 'worktree.assigned' && ++assignments === 2;
+  const hit =
+    (stop === 'handoff' && assigned) ||
+    (stop === 'judge' && e.type === 'judge.replied') ||
+    (stop === 'transition' &&
+      e.type === 'node.completed' &&
+      s.snapshot(e.runId).graph.feedbackCounts?.judge === 1) ||
+    (stop === 'inbox' &&
+      assignments === 2 &&
+      s.snapshot(e.runId).boards?.[0].teams[0].messages.some((m) => m.body === '移交说明' && m.delivered));
+  if (hit) {
+    writeFileSync(join(root, 'checkpoint.json'), JSON.stringify({ runId: e.runId, seq: e.seq }));
+    process.exit(73);
+  }
 };
 const { runId } = await s.start({ workspaceId, workflowId });
 await s.idle();

@@ -6,6 +6,8 @@ import TeamView from '../run/TeamView';
 import { runFrames, shortRunId } from '../run/runLogic';
 import {
   arrange,
+  portY,
+  topology,
   flatten,
   overview,
   type OverviewItem,
@@ -14,7 +16,12 @@ import {
 } from './overview';
 import './overview.css';
 
-type Focus = { pick: (item: OverviewItem) => void; toggle: (item: OverviewItem) => void; selected?: string };
+type Focus = {
+  current: Map<string, OverviewItem>;
+  pick: (item: OverviewItem) => void;
+  toggle: (item: OverviewItem) => void;
+  selected?: string;
+};
 function Layer({ layout, focus }: { layout: OverviewLayout; focus: Focus }) {
   const { boxes, width, height, layer } = layout;
   const index = new Map(boxes.map((b) => [b.item.node.id, b]));
@@ -28,26 +35,29 @@ function Layer({ layout, focus }: { layout: OverviewLayout; focus: Focus }) {
           const a = index.get(from),
             b = index.get(to);
           if (!a || !b) return null;
-          const reverse = e.kind === 'feedback' || b.x <= a.x;
+          const reverse = e.kind === 'feedback' || b.item.rank !== a.item.rank + 1;
+          const origin = focus.current.get(JSON.stringify(a.item.path))!;
+          const consumed = origin.used ?? 0;
+          const start = out || (e.kind === 'feedback' ? Object.values(e.map ?? {})[0] : '');
+          const end = input || (e.kind === 'feedback' ? Object.keys(e.map ?? {})[0] : '');
           const x = a.x + a.width,
-            y = a.y + a.height / 2,
+            y = portY(layout, a, 'from', start),
             u = b.x,
-            v = b.y + b.height / 2;
-          const track = height - 20 - (e.kind === 'feedback' ? back++ * 32 : 0);
+            v = portY(layout, b, 'to', end);
+          const track = height - 20 - (reverse ? back++ * 32 : 0);
           const d = reverse
             ? 'M ' + x + ' ' + y + ' h 12 V ' + track + ' H ' + (u - 12) + ' V ' + v + ' H ' + u
             : 'M ' + x + ' ' + y + ' C ' + (x + 65) + ' ' + y + ' ' + (u - 65) + ' ' + v + ' ' + u + ' ' + v;
-          const branch = out || (e as { branch?: string }).branch || (e.when===undefined?'':e.when?'yes':'no');
+          const branch =
+            start || (e as { branch?: string }).branch || (e.when === undefined ? '' : e.when ? 'yes' : 'no');
           const label =
             (branch === 'no' ? '否' : branch === 'yes' ? '是' : branch || '控制') +
-            (input ? ' → ' + input : '') +
-            (e.kind === 'feedback'
-              ? ' · 回边 ' + Math.max(0, (b.item.slot?.round ?? 1) - 1) + '/' + (e.limit ?? '∞')
-              : '');
+            (end ? ' → ' + end : '') +
+            (e.kind === 'feedback' ? ' · 回边 ' + consumed + '/' + (e.limit ?? 3) : '');
           return (
             <g key={i}>
               <title>
-                {a.item.path.join('/')} · {out} → {b.item.path.join('/')} · {input}
+                {a.item.path.join('/')} · {start} → {b.item.path.join('/')} · {end} · {label}
               </title>
               <path
                 d={d}
@@ -57,48 +67,95 @@ function Layer({ layout, focus }: { layout: OverviewLayout; focus: Focus }) {
                 strokeDasharray={e.kind === 'memory' ? '4 4' : undefined}
               />
               <circle cx={x} cy={y} r={3} />
+              <circle cx={u} cy={v} r={3} />
               <text x={(x + u) / 2} y={reverse ? track - 6 : (y + v) / 2 - 7} textAnchor="middle">
-                {label.length > 21 ? label.slice(0, 20) + '…' : label}
+                {e.kind !== 'feedback' && label.length > 21 ? label.slice(0, 20) + '…' : label}
               </text>
             </g>
           );
         })}
       </svg>
-      {boxes.map(({ item, x, y, width, height, child }) => (
-        <div
-          key={item.key}
-          data-overview={item.key}
-          className={
-            'overview-box' + (item.key === focus.selected ? ' selected' : '') + (item.active ? ' active' : '')
-          }
-          style={{ left: x, top: y, width, height }}
-        >
-          <header>
-            <button type="button" title={item.path.join('/')} onClick={() => focus.pick(item)}>
-              {item.node.label || item.node.id}
-            </button>
-            {item.child && (
-              <button type="button" onClick={() => focus.toggle(item)}>
-                {child ? '收起' : '展开'}
+      {boxes.map(({ item: cached, x, y, width, height, child }) => {
+        const item = focus.current.get(JSON.stringify(cached.path))!;
+        return (
+          <div
+            key={item.key}
+            data-overview={item.key}
+            className={
+              'overview-box' +
+              (item.key === focus.selected ? ' selected' : '') +
+              (item.active ? ' active' : '')
+            }
+            style={{ left: x, top: y, width, height }}
+          >
+            <header>
+              <button type="button" title={item.path.join('/')} onClick={() => focus.pick(item)}>
+                {item.node.label || item.node.id}
               </button>
-            )}
-          </header>
-          <small>
-            {item.slot && status(item.slot.status) + ' · 第 ' + item.slot.round + ' 轮 '}
-            {item.issue ?? (item.child ? item.active + ' 活动 · ' + item.pending + ' 待处理' : item.node.id)}
-          </small>
-          {item.board && (
+              {item.child && (
+                <button type="button" onClick={() => focus.toggle(item)}>
+                  {child ? '收起' : '展开'}
+                </button>
+              )}
+            </header>
             <small>
-              {item.board.plans.length
-                ? '计划 v' +
-                  item.board.plans.at(-1)?.version +
-                  (item.board.plans.at(-1)?.decision ? '' : ' · 待确认')
-                : '尚未生成团队'}
+              {item.slot && status(item.slot.status) + ' · 第 ' + item.slot.round + ' 轮 '}
+              {item.issue ??
+                (item.child ? item.active + ' 活动 · ' + item.pending + ' 待处理' : item.node.id)}
             </small>
-          )}
-          {child && <Layer layout={child} focus={focus} />}
-        </div>
-      ))}
+            {item.board && (
+              <small>
+                {item.board.plans.length
+                  ? '计划 v' +
+                    item.board.plans.at(-1)?.version +
+                    (item.board.plans.at(-1)?.decision ? '' : ' · 待确认')
+                  : '尚未生成团队'}
+              </small>
+            )}
+            {child && (
+              <div style={{ position: 'absolute', left: 11, top: 63 }}>
+                <Layer layout={child} focus={focus} />
+                <svg className="overview-ports" width={child.width} height={child.height}>
+                  {(['from', 'to'] as const).flatMap((side) => {
+                    const inner = child.boxes.find(
+                      (i) => i.item.node.type === (side === 'from' ? 'end' : 'start'),
+                    );
+                    if (!inner) return [];
+                    const ports = new Set(
+                      layer.graph.edges.flatMap((e) => {
+                        const endpoint = e[side];
+                        if (e.kind === 'feedback' && e[side] === item.node.id)
+                          return side === 'from' ? Object.values(e.map) : Object.keys(e.map);
+                        return Array.isArray(endpoint) && endpoint[0] === item.node.id ? [endpoint[1]] : [];
+                      }),
+                    );
+                    return [...ports].map((port) => {
+                      const py = portY(child, inner, side === 'from' ? 'to' : 'from', port);
+                      const left = side === 'to';
+                      return (
+                        <g key={side + port}>
+                          <title>
+                            {item.path.join('/')} · {port}
+                          </title>
+                          <line
+                            x1={left ? -12 : inner.x + inner.width}
+                            x2={left ? inner.x : child.width + 12}
+                            y1={py}
+                            y2={py}
+                            stroke="currentColor"
+                            markerEnd="url(#overview-tip)"
+                          />
+                          <circle cx={left ? -12 : child.width + 12} cy={py} r={4} />
+                        </g>
+                      );
+                    });
+                  })}
+                </svg>
+              </div>
+            )}
+          </div>
+        );
+      })}
     </div>
   );
 }
@@ -114,16 +171,25 @@ export default function Overview({
 }) {
   const modal = useRef<HTMLDialogElement>(null),
     area = useRef<HTMLDivElement>(null);
-  const [open, setOpen] = useState(new Set<string>());
-  const [selected, select] = useState<string>();
+  const [expanded, setExpanded] = useState(new Set<string>());
+  const [selection, selectPath] = useState<string>();
   const [scale, zoom] = useState(1);
   const [rounds, setRounds] = useState<Record<string, number>>({});
   const { run } = source;
   const root = useMemo(() => overview({ ...source, rounds }), [source, rounds]);
-  const all = flatten(root),
-    visible = flatten(root, open);
-  const layout = useMemo(() => arrange(root, open), [root, open]);
-  const item = all.find((i) => i.key === selected);
+  const all = flatten(root);
+  const open = new Set(all.filter((i) => expanded.has(JSON.stringify(i.path))).map((i) => i.key));
+  const setOpen = (next: Set<string> | ((keys: Set<string>) => Set<string>)) => {
+    const keys = typeof next === 'function' ? next(open) : next;
+    setExpanded(new Set(all.filter((i) => keys.has(i.key)).map((i) => JSON.stringify(i.path))));
+  };
+  const visible = flatten(root, open);
+  const shape = topology(root, open);
+  const layout = useMemo(() => arrange(root, open), [shape]);
+  const current = new Map(all.map((i) => [JSON.stringify(i.path), i]));
+  const item = all.find((i) => JSON.stringify(i.path) === selection);
+  const selected = item?.key;
+  const select = (item: OverviewItem) => selectPath(JSON.stringify(item.path));
   const active = all.filter((i) => !i.child && i.active);
   const drag = useRef<{ x: number; y: number } | undefined>(undefined);
   function fit() {
@@ -138,7 +204,7 @@ export default function Overview({
     return () => el.close();
   }, []);
   function locate(i: OverviewItem) {
-    select(i.key);
+    select(i);
     setOpen(
       (old) =>
         new Set([
@@ -160,7 +226,8 @@ export default function Overview({
     const pos = active.findIndex((i) => i.key === selected);
     if (active.length) locate(active[pos < 0 ? 0 : (pos + delta + active.length) % active.length]);
   }
-  const frames = run ? runFrames(run.graph) : [];
+  const visibleFrames = new Set(all.map((i) => i.slot?.child?.id));
+  const frames = run ? runFrames(run.graph).filter((f) => f === run.graph || visibleFrames.has(f.id)) : [];
   const groups = discussionGroups(run?.discussion.filter((d) => d.nodeInvocationId === item?.slot?.id) ?? []);
   return (
     <dialog
@@ -237,8 +304,9 @@ export default function Overview({
               <Layer
                 layout={layout}
                 focus={{
+                  current,
                   selected,
-                  pick: (i) => select(i.key),
+                  pick: select,
                   toggle: (i) => {
                     const next = new Set(open);
                     if (!next.delete(i.key)) next.add(i.key);

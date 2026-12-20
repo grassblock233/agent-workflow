@@ -64,7 +64,7 @@ Core 作为宿主从 `@weave/runtime/host` 读取运行内部状态与投影函�
 | [tool-library.ts](src/tool-library.ts) | 工具目录、分组与提示词预览，业务工具定义来自 Workflow Modules 公开子路径 |
 | [graph-tools.ts](src/graph-tools.ts) | `read_graph` 与 `edit_graph` 工具实现 |
 | [memory/](src/memory/) | 记忆授权、提示词与读写工具；池状态随运行检查点保存 |
-| [projection.ts](src/projection.ts) | 从任务板核对受审候选，将 Job 投影为公开帧、快照、摘要、轨迹与交付视图；归档后使用冻结的公开轨迹、用量与能力摘要，并给出 `archive` 状态 |
+| [projection.ts](src/projection.ts) | 从任务板核对受审候选，将 Job 投影为带回边计数和历史槽的公开帧、快照、摘要、轨迹与交付视图；归档后使用冻结的公开轨迹、用量与能力摘要，并给出 `archive` 状态 |
 | [catalog.ts](src/catalog.ts) | `builtins`、`item` 与 `resolveModel` 单一实现，供 Runtime 与 Core 共用 |
 
 本包依赖 `contracts`、`workflow`、`workflow-modules`、`agent-node`、`tool` 及工具包、`system-prompt`、`llm-api`、`log`。节点处理器由 Core 传给 `createWorkflow`；Runtime 只注册与执行处理器，不持有调度队列或数据库事务。

@@ -308,3 +308,77 @@ test('G03 整合阻塞直接换轮，未调用本轮审查与判断', async (t) 
   assert.equal(v.deliveries?.length, 1);
   assert.equal(v.boards![0].trees.filter((t) => t.reason === '前置冲突').length, 1);
 });
+
+test('D09 执行阻塞、审查退回和汇总阻塞共享额度，重启后许可只消费一次', async (t) => {
+  const spec = flow();
+  const graph = spec.graph.nodes[2].config.graph as Graph;
+  const back = graph.edges.find((e) => e.kind === 'feedback')!;
+  back.limit = 2;
+  const env = environment(t, [
+    ...analysis(),
+    plan('A'),
+    answer('初版'),
+    answer('', call('report_blocker', { reason: '执行阻塞' })),
+    answer('无法执行'),
+    plan('B'),
+    answer('换代'),
+    ...work('delete.txt'),
+    ...review('failed'),
+    plan('C'),
+    answer('修订'),
+    ...work('delete.txt').slice(0, 2),
+    answer('', call('report_blocker', { reason: '汇总阻塞' })),
+    answer('无法汇总'),
+    plan('D'),
+    answer('修订汇总'),
+    ...work('delete.txt'),
+    ...review('passed'),
+    answer('完成'),
+  ]);
+  let s = env.s;
+  t.after(() => s.close());
+  const workflowId = s.library.publish('workflows', spec).id;
+  const { runId } = await s.start({ workspaceId: env.workspaceId, workflowId });
+  const frame = () => s.snapshot(runId).graph.slots.find((x) => x.node === 'execution')!.child!;
+  async function pending(kind: string, round: number, count: number) {
+    await s.idle();
+    const view = s.snapshot(runId);
+    assert.equal(view.status, 'waiting', view.reason);
+    const rows = view.interactions.filter((q) => q.status === 'Pending');
+    assert.equal(rows.length, 1);
+    assert.equal(rows[0].kind, kind);
+    assert.equal(frame().slots.find((x) => x.node === 'lead')!.round, round);
+    assert.equal(frame().feedbackCounts?.decision ?? 0, count);
+    return rows[0];
+  }
+  for (const [round, used] of [
+    [1, 0],
+    [1, 1],
+    [2, 2],
+  ])
+    reply(s, await pending('team_plan', round, used), '批准');
+  const permission = await pending('team_limit', 2, 2);
+  const calls = env.requests.length;
+  await s.close();
+  s = env.create();
+  s.recover();
+  assert.equal((await pending('team_limit', 2, 2)).id, permission.id);
+  assert.equal(env.requests.length, calls);
+  reply(s, permission, '再执行一轮');
+  const last = await pending('team_plan', 3, 3);
+  assert.throws(() => reply(s, permission, '再执行一轮'));
+  reply(s, last, '批准');
+  await s.idle();
+  const result = s.snapshot(runId);
+  assert.equal(result.status, 'completed', result.reason);
+  assert.equal(result.boards![0].teams.length, 4);
+  assert.equal(frame().feedbackCounts?.decision, 3);
+  assert.deepEqual(
+    frame()
+      .history.filter((x) => x.node === 'lead')
+      .map((x) => x.feedbackUsed),
+    [1, 2],
+  );
+  assert.equal(s.db.events(runId, 0).filter((e) => e.type === 'judge.replied').length, 2);
+  assert.equal(result.deliveries?.length, 1);
+});

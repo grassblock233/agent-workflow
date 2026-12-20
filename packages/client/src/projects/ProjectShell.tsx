@@ -253,7 +253,7 @@ export default function ProjectShell({
   const [skillPrompt,setSkillPrompt]=useState<{workflowId:string;choices:Choice[];error?:string}>();
   const [starting, setStarting] = useState<string>();
   const [cancelling, setCancelling] = useState<string>();
-  const [overviewOpen, setOverviewOpen] = useState(false);
+  const [overviewOpen, setOverviewOpen] = useState<{ origin: string; run?: RunSnapshot; draft?: Workflow }>();
   const [snapshot, setSnapshot] = useState<SnapshotContext>();
   const [snapshotView, setSnapshotView] = useState<RunViewState>({});
   const [runViews, setRunViews] = useState<Record<string, RunViewState>>({});
@@ -621,8 +621,27 @@ export default function ProjectShell({
     return lastRunStatuses(lastView, activeState.graph);
   }, [mode, lastView, activeState]);
 
-  const overviewRun = mode === 'snapshot' ? snapshotLiveView : mode === 'run' ? activeStreamView : undefined;
-  const overviewWorkflow = overviewRun?.workflow ?? (mode === 'edit' ? activeState?.draft : undefined);
+  const boundOverview =
+    mode === 'snapshot' ? snapshotLiveView : mode === 'run' ? activeStreamView : undefined;
+  const overviewRun = overviewOpen?.run
+    ? ([snapshotLiveView, activeStreamView].find((view) => view?.id === overviewOpen.run?.id) ??
+      overviewOpen.run)
+    : undefined;
+  const overviewWorkflow = overviewRun?.workflow ?? overviewOpen?.draft;
+  function openOverview() {
+    setOverviewOpen({
+      origin:
+        mode === 'snapshot'
+          ? snapshot?.origin === 'last-frame'
+            ? '上次执行'
+            : '历史快照'
+          : boundOverview
+            ? '运行'
+            : '当前草稿',
+      run: boundOverview,
+      draft: mode === 'edit' ? activeState?.draft : undefined,
+    });
+  }
   const cardSelected =
     mode === 'edit' || mode === 'starting'
       ? activeState?.selected
@@ -2153,13 +2172,21 @@ export default function ProjectShell({
                 {!openTabs.length && <span className="studio-tabs-empty">没有打开的工作流标签</span>}
               </div>
             </div>
-            {overviewWorkflow && <button type="button" className="proj-btn" onClick={()=>setOverviewOpen(true)}>工作流全览</button>}
+            {(boundOverview?.workflow || (mode === 'edit' && activeState?.draft)) && (
+              <button type="button" className="proj-btn" onClick={openOverview}>
+                工作流全览
+              </button>
+            )}
             {overviewWorkflow && overviewOpen && (
               <Overview
-                origin={mode==='snapshot'?(snapshot?.origin==='last-frame'?'上次执行':'历史快照'):overviewRun?'运行':'当前草稿'}
-                source={{id:overviewRun?.workflowId??activeId??'',workflow:overviewWorkflow,run:overviewRun,
-                  resolve:id=>editorStates[id]?.draft??workflowsById.get(id)?.value}}
-                close={()=>setOverviewOpen(false)}
+                origin={overviewOpen.origin}
+                source={{
+                  id: overviewRun?.workflowId ?? activeId ?? '',
+                  workflow: overviewWorkflow,
+                  run: overviewRun,
+                  resolve: (id) => editorStates[id]?.draft ?? workflowsById.get(id)?.value,
+                }}
+                close={() => setOverviewOpen(undefined)}
               />
             )}
             {mode === 'snapshot' && snapshot ? (

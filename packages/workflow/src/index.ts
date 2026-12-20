@@ -41,6 +41,7 @@ export type Slot = {
   status: NodeStatus;
   revision: number;
   round: number;
+  feedbackUsed?: number;
   input?: Values;
   output?: Values;
   state: Values;
@@ -217,6 +218,8 @@ function feedback(f: Frame, edge: Extract<Edge, { kind: 'feedback' }>, out: Valu
     if (['running', 'waiting', 'expanded'].includes(f.slots[id].status))
       throw Error('UNSTABLE_FEEDBACK ' + id);
   }
+  // A team may spend retries without advancing the graph round.
+  f.slots[edge.to].feedbackUsed = f.feedbackCounts?.[edge.from] ?? 0;
   for (const n of f.graph.nodes)
     if (reset.has(n.id)) {
       const old = f.slots[n.id];

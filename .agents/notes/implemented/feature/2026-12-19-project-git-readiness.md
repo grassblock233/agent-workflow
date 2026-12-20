@@ -22,6 +22,6 @@ Status: implemented
 
 ## Consequences
 
-同一工程切换工作流不会增加待办。现场变更后用户必须重新检查并确认。未忽略的元数据会增加清单长度，仓库忽略策略由用户维护。[工作台验收](../../../../tests/e2e/studio.mjs)覆盖分步确认，[仓库集成](../../../../tests/integration/workspace.test.ts)覆盖目录替换、空提交和元数据可见性。
+同一工程切换工作流不会增加待办。现场变更后用户必须重新检查并确认。未忽略的元数据会增加清单长度，仓库忽略策略由用户维护。[工作台验收](../../../../tests/e2e/studio.mjs)覆盖分步确认，[仓库集成](../../../../tests/integration/workspace.test.ts)覆盖目录替换、空提交和元数据可见性。[回执中断测试](../../../../tests/integration/execution.test.ts)在 Git 生效后、命令结果落库前退出，重启后用原操作键核对仓库，避免把丢失响应当成需要再次提交。
 
 根运行的启动条件和隐式交接规则以[根运行启动检查](../architecture/2026-12-19-root-run-admission.md)为准。

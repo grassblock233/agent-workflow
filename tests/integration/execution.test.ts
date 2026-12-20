@@ -61,3 +61,42 @@ test('初始化需要确定的仓库状态，首次提交只包含已暂存文�
   assert.equal(readFileSync(join(dir, '已暂存'), 'utf8'), 'local edit');
   assert.deepEqual(await (await post(route, 'first', { ...first, confirmation: staged.action.confirmation })).json(), committed);
 });
+
+test('B02 初始化和首次提交后丢失回执，重启并重放 HTTP 请求不重复提交', async (t) => {
+  const { execFileSync, spawnSync } = await import('node:child_process');
+  const env = environment(t, [], {}, false);
+  const { root, dir, workspaceId } = env;
+  let s = env.s;
+  t.after(() => s.close());
+  const git = (...args: string[]) => execFileSync('git', args, { cwd: dir, encoding: 'utf8' }).trim();
+  const route = 'workspaces/' + workspaceId + '/git';
+  for (const kind of ['init', 'initial-commit']) {
+    const state = await s.repositories.inspect(workspaceId);
+    assert.equal(state.action?.kind, kind);
+    const body = { kind, expectedVersion: state.version, confirmation: state.action!.confirmation };
+    await s.close();
+    const child = spawnSync(
+      process.execPath,
+      ['--import', 'tsx', 'tests/fixtures/git-crash.ts', root, workspaceId, JSON.stringify(body)],
+      { encoding: 'utf8', timeout: 30000 },
+    );
+    assert.equal(child.status, 73, child.stderr + child.stdout);
+    const head = kind === 'init' ? undefined : git('rev-parse', 'HEAD');
+    s = env.create();
+    s.recover();
+    const { post } = await repositoryApi(t, s);
+    for (let i = 0; i < 2; i++) {
+      const result = await post(route, kind, body);
+      assert.equal(result.status, 200);
+      assert.equal((await result.json()).status, head ? 'ready' : 'unborn');
+    }
+    if (head) {
+      assert.equal(git('rev-parse', 'HEAD'), head);
+      assert.equal(git('rev-list', '--count', 'HEAD'), '1');
+    } else {
+      git('config', 'user.name', 'Weave Fixture');
+      git('config', 'user.email', 'fixture@example.invalid');
+      git('config', 'commit.gpgSign', 'false');
+    }
+  }
+});

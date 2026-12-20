@@ -70,6 +70,7 @@ export type PublicSlot = {
   node: string;
   status: NodeStatus;
   round: number;
+  feedbackUsed?: number;
   reason?: string;
   input?: Values;
   output?: Values;
@@ -79,6 +80,7 @@ export type PublicSlot = {
 };
 
 export type PublicFrame = {
+  feedbackCounts?: Record<string, number>;
   id: string;
   graph: Graph;
   status: Frame['status'];

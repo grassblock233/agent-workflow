@@ -199,6 +199,10 @@ for (const dirty of [false, true])
     const h0 = git('rev-parse', 'HEAD');
     const project = s.projects.create({ name: '笔记', path: dir, templateId: 'software-development' });
     const workflow = project.workflows[0];
+    assert.equal(
+      workflow.value.graph.nodes.find((n) => n.id === 'brief')!.config.value,
+      '为笔记应用增加删除功能，误点时能取消。',
+    );
     if (dirty) {
       mkdirSync(join(dir, 'docs'));
       const graph = workflow.value.graph;
@@ -325,10 +329,22 @@ for (const dirty of [false, true])
     assert.equal(git('rev-parse', 'HEAD'), dirty ? h0 : h2);
     for (const name of ['lead', 'integrator', 'reviewer', 'decision'])
       assert.equal(slots.filter((x) => x.node === name).length, 2);
+    const events = s.db.events(runId, 0, v.lastEventSeq, v.lastEventSeq);
+    const keyEvents = events.filter((e) =>
+      ['team.activated', 'judge.replied', 'delivery.changed', 'worktree.cleanup', 'run.completed'].includes(
+        e.type,
+      ),
+    );
+    for (const type of ['team.activated', 'judge.replied'])
+      assert.equal(keyEvents.filter((e) => e.type === type).length, 2);
+    assert.equal(frame.feedbackCounts?.decision, 1);
+    assert.equal(analysis.output?.design, design);
+    assert.equal(requests.length, 39);
     t.diagnostic(
       JSON.stringify({
         runId,
         lastEventSeq: v.lastEventSeq,
+        events: keyEvents.map(({ seq, type }) => [seq, type]),
         h0,
         a,
         api,
