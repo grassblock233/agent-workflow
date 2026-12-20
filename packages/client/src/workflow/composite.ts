@@ -1,37 +1,6 @@
 import type { Graph, Workflow } from '@weave/contracts';
 import { type TextPort } from '@weave/workflow/graph';
-import { from, to, subgraph } from './graph';
-
-const fresh = () => 'id-' + crypto.randomUUID();
-
-/** Preserve explicit interfaces. Only lift local inputs that have no scheduling dependencies. */
-export function workflowModule(source: Workflow, name: string): Workflow {
-  const { graph, layout } = structuredClone(source);
-  if (!graph.nodes.some(n => n.type === 'start')) {
-    const scheduled = new Set(graph.edges.filter(e => e.kind !== 'data').flatMap(e => [from(e), to(e)]));
-    const inputs = graph.nodes.filter(n => n.type === 'input' && !scheduled.has(n.id));
-    const ids = new Set(inputs.map(n => n.id));
-    const start = inputs[0]?.id ?? fresh();
-    const labels = new Set<string>();
-    const outputs: TextPort[] = inputs.map(({ id, label, config }) => {
-      const base = label?.trim().normalize('NFC') || '用户输入';
-      let title = base;
-      for (let i = 2; labels.has(title); i++) title = base + ' ' + i;
-      labels.add(title);
-      if (layout && id !== start) delete layout[id];
-      return {
-        id, label: title, default: config.value as string,
-        ...(typeof config.description === 'string' && { description: config.description }),
-      };
-    });
-    graph.nodes = graph.nodes.filter(n => !ids.has(n.id));
-    graph.nodes.unshift({ id: start, type: 'start', config: { outputs } });
-    for (const edge of graph.edges) {
-      if (edge.kind === 'data' && ids.has(edge.from[0])) edge.from = [start, edge.from[0]];
-    }
-  }
-  return { name, graph, layout };
-}
+import { subgraph } from './graph';
 
 export function removePort(
   source: Workflow,

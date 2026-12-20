@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { prepareTextGraph, type TextGraph } from '@weave/workflow/graph';
 import type { Workflow } from '@weave/contracts';
 import type { NodeCatalog } from '../src/api/index';
-import { workflowModule, removePort } from '../src/workflow/composite';
+import { removePort } from '../src/workflow/composite';
 import { copyNodes, pasteNodes } from '../src/workflow/graph';
 import { affectedLinks } from '../src/workflow/InterfaceDialog';
 const types = { nodes: [] } as unknown as NodeCatalog;
@@ -22,72 +22,6 @@ test('复制节点时重映射编排器绑定和内部连线', () => {
   const [owner, summary] = pasteNodes(source, [], copy, 20);
   assert.equal(source.graph.nodes.find((node) => node.id === summary)?.config.ownerNodeId, owner);
   assert.notEqual(source.graph.edges.at(-1)?.id, 'original');
-});
-
-function example(): Workflow {
-  return {
-    name: '原图',
-    layout: { a: { x: 10, y: 20 }, b: { x: 410, y: 60 } },
-    graph: {
-      nodes: [
-        { id: 'i', type: 'input', config: { value: '任务' } },
-        { id: 'a', type: 'template', config: { template: '{{brief}}' } },
-        {
-          id: 'b',
-          type: 'template',
-          config: { template: '{{brief}}{{draft}}' },
-        },
-        { id: 'c', type: 'template', config: { template: '{{draft}}' } },
-        {
-          id: 'o',
-          type: 'end',
-          config: {
-            inputs: ['draft', 'design', 'copy'].map((id) => ({
-              id,
-              label: id,
-            })),
-          },
-        },
-      ],
-      edges: [
-        { id: '1', kind: 'data', from: ['i', 'value'], to: ['a', 'brief'] },
-        { id: '2', kind: 'data', from: ['i', 'value'], to: ['b', 'brief'] },
-        { id: '3', kind: 'data', from: ['a', 'text'], to: ['b', 'draft'] },
-        { id: '4', kind: 'data', from: ['a', 'text'], to: ['c', 'draft'] },
-        { id: '5', kind: 'data', from: ['a', 'text'], to: ['o', 'draft'] },
-        { id: '6', kind: 'data', from: ['b', 'text'], to: ['o', 'design'] },
-        { id: '7', kind: 'data', from: ['c', 'text'], to: ['o', 'copy'] },
-      ],
-    },
-  };
-}
-test('封装整图保留扇出和输入默认值，不改草稿或已有接口', () => {
-  const source = example();
-  source.graph.nodes.push({ id: 'j', type: 'input', config: { value: '', description: '补充' } });
-  source.layout!.j = { x: 1, y: 2 };
-  const before = structuredClone(source);
-  const copy = workflowModule(source, '任务模块');
-  assert.deepEqual(source, before);
-  assert.equal(copy.name, '任务模块');
-  assert.deepEqual(copy.layout, example().layout);
-  assert.deepEqual(copy.graph.nodes[0].config.outputs, [
-    { id: 'i', label: '用户输入', default: '任务' },
-    { id: 'j', label: '用户输入 2', default: '', description: '补充' },
-  ]);
-  assert.deepEqual(copy.graph.edges.slice(0, 2).map(e => e.from), [['i', 'i'], ['i', 'i']]);
-  prepareTextGraph(copy.graph as TextGraph);
-  copy.graph.nodes.push({ id: 'local', type: 'input', config: { value: '内部' } });
-  assert.deepEqual(workflowModule(copy, copy.name), copy);
-});
-
-test('参与控制的用户输入留在模块内部，自动补空入口', () => {
-  const source = example();
-  source.graph.edges.push({ id: 'control', kind: 'control', from: 'i', to: 'c' });
-  const { graph } = workflowModule(source, '控制');
-  assert.deepEqual(graph.nodes[0].config.outputs, []);
-  assert.deepEqual(graph.nodes.slice(1), source.graph.nodes);
-  assert.deepEqual(graph.edges, source.graph.edges);
-  prepareTextGraph(graph as TextGraph);
 });
 
 test('C02 删除端口同时预览父子连线，可改接到空闲端口且不污染原始草稿', () => {

@@ -5,7 +5,7 @@ import { simpleError, workflowNameProblem } from './logic';
 import { useModalDialog } from './useModalDialog';
 
 type Props = {
-  mode?: 'create' | 'copy' | 'rename' | 'module' | 'workflowModule';
+  mode?: 'create' | 'copy' | 'rename' | 'module' | 'template';
   trigger?: RefObject<HTMLElement | null>;
   defaultName: string;
   onClose: () => void;
@@ -26,10 +26,10 @@ export default function NewWorkflowDialog({
   onSubmitError,
 }: Props) {
   const { title, description, submitLabel } = {
-    workflowModule: {
-      title: '封装为模块',
-      description: '将整个草稿另存到工程模块库，原工作流保持不变。没有入口时，未参与调度的用户输入会成为模块参数，正文作为默认值。',
-      submitLabel: '保存模块',
+    template: {
+      title: '保存为模板',
+      description: '将当前草稿和布局保存到「我的模板」，本机其他工程也可使用。模板包含输入正文和节点配置，请先检查敏感内容。',
+      submitLabel: '保存模板',
     },
     module: {
       title: '另存到模块库',
@@ -74,7 +74,7 @@ export default function NewWorkflowDialog({
     if (busy) return;
     const invalid = workflowNameProblem(name);
     if (invalid) {
-      setProblem(invalid);
+      setProblem(mode === 'template' ? '请输入模板名称。' : invalid);
       input.current?.focus();
       return;
     }
@@ -133,7 +133,7 @@ export default function NewWorkflowDialog({
           )}
           <div className="proj-field">
             <label className="proj-label" htmlFor="proj-new-workflow-name">
-              {mode === 'module' || mode === 'workflowModule' ? '模块名称' : '工作流名称'} <span className="proj-required">必填</span>
+              {mode === 'template' ? '模板名称' : mode === 'module' ? '模块名称' : '工作流名称'} <span className="proj-required">必填</span>
             </label>
             <input
               ref={input}

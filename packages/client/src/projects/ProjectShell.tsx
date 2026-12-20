@@ -10,14 +10,13 @@ import {
 import type { Catalog, Interaction, ProjectInfo, ProjectRun, Resource, Workflow } from '@weave/contracts';
 import { api, type NodeCatalog } from '../api/index';
 import {teamNodes} from '../workflow/teamNodes';
-import {libraryApi} from '../api/library';
+import { libraryApi, workflowTemplateApi } from '../api/library';
 import { projects } from '../api/projects';
 import AgentLibrary from '../library/AgentLibrary';
 import ToolLibrary from '../library/ToolLibrary';
 import BottomPanel, { type BottomTab } from './BottomPanel';
 import WorkflowTemplates from '../library/WorkflowTemplates';
 import ModelLibrary from '../library/ModelLibrary';
-import { workflowModule } from '../workflow/composite';
 import ModuleLibrary from '../library/ModuleLibrary';
 import ModuleEditor, { type ModuleEditorHandle, type ModuleSelection } from '../library/ModuleEditor';
 import SideCard, { cardTabs, type CardTab } from './SideCard';
@@ -62,7 +61,6 @@ import ProjectMenu, { SettingsDialog, type SettingsPage } from './ProjectMenu';
 import ProjectCloseDialog from './ProjectCloseDialog';
 import UnsavedDialog from './UnsavedDialog';
 import {
-  checkModuleEndpoints,
   currentProjectModules,
   resolveProjectModuleTarget,
   withProjectModuleTypes,
@@ -227,7 +225,7 @@ export default function ProjectShell({
   >();
   const [initialTemplate, setInitialTemplate] = useState('');
   const [nameDialog, setNameDialog] = useState<'create' | 'rename'>();
-  const [moduleSource, setModuleSource] = useState<Workflow>();
+  const [templateSource, setTemplateSource] = useState<Workflow>();
   const [deleteTarget, setDeleteTarget] = useState<Resource<Workflow>>();
   const [newWorkflowDefault, setNewWorkflowDefault] = useState('新工作流');
   const [menuOpen, setMenuOpen] = useState(false);
@@ -2177,10 +2175,10 @@ export default function ProjectShell({
                         disabled={!activeWorkflow || !activeState || activeState.busy}
                         onClick={() => {
                           setMenuOpen(false);
-                          setModuleSource(activeState?.draft);
+                          setTemplateSource(activeState?.draft);
                         }}
                       >
-                        <Icon name="boxes" size={13} /> 封装为模块
+                        <Icon name="collection" size={13} /> 保存为模板
                       </button>
                       <button
                         type="button"
@@ -2902,16 +2900,23 @@ export default function ProjectShell({
           }}
         />
       )}
-      {moduleSource && !locked && (
+      {templateSource && !locked && (
         <NewWorkflowDialog
-          mode="workflowModule"
+          mode="template"
           trigger={menuButton}
-          defaultName={moduleSource.name}
-          onClose={() => setModuleSource(undefined)}
+          defaultName={templateSource.name}
+          onClose={() => setTemplateSource(undefined)}
           onSubmitName={async name => {
-            const value = workflowModule(moduleSource, name);
-            checkModuleEndpoints(value.graph);
-            await saveModule(value);
+            leaseGuard();
+            if (resources?.catalog.workflows.some(row => row.value.name === name))
+              throw Error('已有同名模板，请更换模板名称。');
+            const { graph, layout } = templateSource;
+            const saved = await workflowTemplateApi.create({ name, graph, layout });
+            setResources(current => current && {
+              ...current,
+              catalog: { ...current.catalog, workflows: [...current.catalog.workflows, saved] },
+            });
+            notify(`已保存模板“${saved.value.name}”。`);
           }}
         />
       )}

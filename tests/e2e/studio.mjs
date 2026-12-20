@@ -398,7 +398,6 @@ try {
   const canvas = page.locator('.flow:visible');
   const beforeSave = await canvas.boundingBox();
   assert.ok(beforeSave);
-  await page.locator('button[title="保存当前工作流"]').click();
   const checkCanvasToast = async (message) => {
     const toast = page.getByText(message, { exact: true });
     await toast.waitFor();
@@ -409,22 +408,47 @@ try {
     await toast.waitFor({ state: 'detached', timeout: 5000 });
     assert.deepEqual(await canvas.boundingBox(), beforeSave);
   };
-  await checkCanvasToast('画布已保存');
   await button('菜单').click();
   assert.deepEqual(await page.getByRole('menu', { name: '菜单' }).getByRole('menuitem').allInnerTexts(), [
     '重命名当前工作流',
     '另存当前工作流为副本',
-    '封装为模块',
+    '保存为模板',
     '校验当前工作流',
     '关闭当前标签',
     '删除当前工作流',
   ]);
-  await page.getByRole('menuitem', { name: '封装为模块' }).click();
-  const moduleDialog = page.getByRole('dialog', { name: '封装为模块' });
-  await moduleDialog.getByRole('textbox').fill('问候模块');
-  await moduleDialog.getByRole('button', { name: '保存模块' }).click();
-  await moduleDialog.waitFor({ state: 'detached' });
-  await checkCanvasToast('已保存模块“问候模块”。');
+  await page.getByRole('menuitem', { name: '保存为模板' }).click();
+  const templateDialog = page.getByRole('dialog', { name: '保存为模板' });
+  const templateName = templateDialog.getByRole('textbox', { name: /模板名称/ });
+  const saveTemplate = templateDialog.getByRole('button', { name: '保存模板' });
+  await templateName.fill('  ');
+  await saveTemplate.click();
+  await templateDialog.getByText('请输入模板名称。').waitFor();
+  await templateName.fill('问候模板');
+  const createdTemplate = page.waitForResponse(response =>
+    response.request().method() === 'POST' && response.url().endsWith('/workflows'));
+  await saveTemplate.click();
+  const template = await (await createdTemplate).json();
+  await templateDialog.waitFor({ state: 'detached' });
+  await checkCanvasToast('已保存模板“问候模板”。');
+  await tabDot.waitFor();
+  await button('保存并运行').waitFor();
+  await button('新建工作流').click();
+  const fromTemplate = page.getByRole('dialog', { name: '新建工作流' });
+  const picker = fromTemplate.getByLabel('工作流模板');
+  assert.equal(await picker.locator('optgroup[label="我的模板"] option').filter({ hasText: '问候模板' }).count(), 1);
+  await picker.selectOption({ label: '问候模板' });
+  assert.equal(await picker.inputValue(), template.id);
+  await fromTemplate.getByRole('button', { name: '取消' }).click();
+  await tabDot.waitFor();
+  await page.locator('button[title="保存当前工作流"]').click();
+  await checkCanvasToast('画布已保存');
+  await button('菜单').click();
+  await page.getByRole('menuitem', { name: '保存为模板' }).click();
+  await templateName.fill('问候模板');
+  await saveTemplate.click();
+  await templateDialog.getByText('已有同名模板，请更换模板名称。').waitFor();
+  await templateDialog.getByRole('button', { name: '取消' }).click();
   await button('菜单').click();
   await page.getByRole('menuitem', { name: '校验当前工作流' }).click();
   await checkCanvasToast('定义校验通过');
@@ -438,6 +462,8 @@ try {
   await button('运行').waitFor();
   await tabDot.waitFor({ state: 'detached' });
   const stored = JSON.parse(await readFile(join(proj, '.weave', 'workflows', 'main.json'), 'utf8'));
+  assert.deepEqual(template.value.graph, stored.value.graph);
+  assert.deepEqual(template.value.layout, stored.value.layout);
   assert.equal(stored.format, 'weave.resource/3');
   assert.equal('versions' in stored, false);
   assert.equal(stored.value.graph.nodes.some((n) => n.type === 'start'), false);
