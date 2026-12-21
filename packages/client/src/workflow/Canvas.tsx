@@ -76,7 +76,48 @@ function LabeledEdge({
     </>
   );
 }
-const edgeTypes = { labeled: LabeledEdge };
+/**
+ * Read-only task-dependency edge for the team graph.
+ *
+ * Dependency arrows connect member cards through their control ports (source bottom → target
+ * top). Opposite directions between the same two members receive opposite lane offsets so both
+ * stay visible; cycles in the member view are legal because the task graph is authoritative.
+ */
+export function teamEdgePath(
+  sourceX: number,
+  sourceY: number,
+  targetX: number,
+  targetY: number,
+  offset = 0,
+) {
+  const dy = targetY - sourceY;
+  const stretch = Math.max(36, Math.min(160, Math.abs(dy) * 0.42 || 60));
+  // A reverse edge runs from a bottom port to a top port above it. Both control points must
+  // leave their ports toward the target, otherwise the curve loops below the source and leaves
+  // the fitted canvas. Forward edges keep the familiar top-to-bottom S curve.
+  const direction = dy < 0 ? -1 : 1;
+  return (
+    'M ' + sourceX + ' ' + sourceY +
+    ' C ' + (sourceX + offset) + ' ' + (sourceY + stretch * direction) +
+    ', ' + (targetX + offset) + ' ' + (targetY - stretch * direction) +
+    ', ' + targetX + ' ' + targetY
+  );
+}
+function TeamEdge({
+  id,
+  sourceX,
+  sourceY,
+  targetX,
+  targetY,
+  markerEnd,
+  style,
+  data,
+}: EdgeProps) {
+  const offset = Number((data as { offset?: number } | undefined)?.offset ?? 0);
+  const path = teamEdgePath(sourceX, sourceY, targetX, targetY, offset);
+  return <BaseEdge id={id} path={path} markerEnd={markerEnd} style={style} interactionWidth={18} />;
+}
+const edgeTypes = { labeled: LabeledEdge, team: TeamEdge };
 export type CanvasProps = {
   overview?: OverviewView;
   viewKey?: string;
@@ -187,9 +228,10 @@ function View(props: CanvasProps) {
     initialFit.current = false;
     if (!manual.current && !overview) void flow.fitView(canvasFit);
   }, [initialized, props.visible, flow, overview]);
-  // Only user resizing in automatic edit mode should refit an existing diagram.
+  // Refit an initial view when its container settles, including the read-only team canvas whose
+  // surrounding panels can change size during the first render. A manual pan/zoom disables this.
   const autoResize = useRef(false);
-  autoResize.current = !readOnly && props.visible !== false;
+  autoResize.current = props.visible !== false;
   useEffect(() => {
     const el = surface.current;
     if (!el) return;
@@ -199,7 +241,7 @@ function View(props: CanvasProps) {
       const changed = width !== el.clientWidth || height !== el.clientHeight;
       width = el.clientWidth;
       height = el.clientHeight;
-      if (changed && width && height && autoResize.current && !manual.current)
+      if (changed && width && height && autoResize.current && !manual.current && !overview)
         void flow.fitView(canvasFit);
     });
     observer.observe(el);
@@ -308,13 +350,18 @@ function View(props: CanvasProps) {
   const byId = new Map(nodes.map((n) => [n.id, n.data]));
   const scene=overview?overviewScene(overview,types,nodes):undefined;
   const edges = g.edges.map((e, i) => {
+    const teamMeta = (e as { team?: { offset?: number; label?: string; count?: number } }).team;
     const selectedCase = 'case' in e ? e.case : undefined;
     const origin = byId.get(from(e))!;
     const running =
       e.kind !== 'memory' &&
       (origin.overlay?.status === 'running' || byId.get(to(e))?.overlay?.status === 'running');
     const stroke =
-      e.kind === 'memory'
+      teamMeta
+        ? edge === i
+          ? 'var(--accent)'
+          : 'var(--muted-2)'
+        : e.kind === 'memory'
         ? 'var(--port-resource)'
         : edge === i || running
           ? 'var(--accent)'
@@ -336,22 +383,36 @@ function View(props: CanvasProps) {
       reconnectable: !readOnly && !frame && !!props.onReconnect && e.kind !== 'feedback',
       source: from(e),
       target: to(e),
-      type: readOnly ? 'default' : 'labeled',
+      type: teamMeta ? 'team' : readOnly ? 'default' : 'labeled',
       animated: running && e.kind === 'control',
-      data: readOnly ? undefined : { label },
+      data: teamMeta
+        ? { offset: teamMeta.offset ?? 0, label: teamMeta.label ?? '' }
+        : readOnly
+          ? undefined
+          : { label },
       sourceHandle:
-        e.kind === 'memory' ? memoryHandleFor(e.from[1]) : Array.isArray(e.from) ? e.from[1] : '$control',
+        teamMeta
+          ? '$control'
+          : e.kind === 'memory' ? memoryHandleFor(e.from[1]) : Array.isArray(e.from) ? e.from[1] : '$control',
       targetHandle:
-        e.kind === 'memory' ? memoryHandle : Array.isArray(e.to) ? e.to[1] : '$control',
+        teamMeta
+          ? '$control'
+          : e.kind === 'memory' ? memoryHandle : Array.isArray(e.to) ? e.to[1] : '$control',
       markerEnd: { type: MarkerType.ArrowClosed, color: stroke },
       labelStyle: { fill: 'var(--ink-2)' },
       labelBgStyle: { fill: 'var(--surface)' },
-      label,
-      className: e.kind === 'memory' ? 'memory-edge' : undefined,
+      ...(teamMeta ? {} : { label }),
+      className: teamMeta ? 'team-edge' : e.kind === 'memory' ? 'memory-edge' : undefined,
       style: {
-        strokeWidth: edge === i || running ? 3 : 1.7,
+        strokeWidth: teamMeta ? (edge === i ? 2.8 : 1.8) : edge === i || running ? 3 : 1.7,
         stroke,
-        strokeDasharray: e.kind === 'memory' ? '2 5' : e.kind === 'control' ? '6 4' : undefined,
+        strokeDasharray: teamMeta
+          ? '7 5'
+          : e.kind === 'memory'
+            ? '2 5'
+            : e.kind === 'control'
+              ? '6 4'
+              : undefined,
         strokeLinecap: e.kind === 'memory' ? ('round' as const) : undefined,
       },
     };
@@ -441,7 +502,9 @@ function View(props: CanvasProps) {
             edgeTypes={edgeTypes}
             fitView={!memory.viewport && !scene}
             defaultViewport={memory.viewport}
-            onMoveStart={(event) => {
+            // A pointer-down on a read-only node also starts a pan gesture. Only pin the
+            // viewport once it actually moves, so a click still allows fitting beside the card.
+            onMove={(event) => {
               if (event) manual.current = true;
             }}
             onMoveEnd={(_, viewport) => {
@@ -485,8 +548,10 @@ function View(props: CanvasProps) {
                 openMemory(n.id);
                 return;
               }
+              const origin = g.nodes.find((item) => item.id === n.id);
+              const supervisor = origin?.type === 'agent' && origin.config?.mode === 'supervisor';
               const moduleEntry = ['module','subgraph','call'].includes(String(n.data.kind));
-              if (moduleEntry || frame?.slots.some(s=>s.node===n.id&&s.child) || overview?.root.items.some(i=>i.node.id===n.id&&i.child))
+              if (moduleEntry || supervisor || frame?.slots.some(s=>s.node===n.id&&s.child) || overview?.root.items.some(i=>i.node.id===n.id&&i.child))
                 props.onEnter?.(n.id);
             }}
             onEdgeClick={(event, e) => {

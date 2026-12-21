@@ -1,23 +1,31 @@
 import { register } from './stages';
 import { consult } from './consult';
 import { enqueue } from '@weave/agent-node';
-import { choose, define, ok, schema, type Tool } from '@weave/tool';
+import { choose, define, fail, ok, schema, type Tool } from '@weave/tool';
 import type { Execution, Outcome } from '@weave/workflow';
 import { nonempty, strings, waiting } from '../shared';
 import {
+  BoardError,
+  HOST,
+  USER,
+  announceReady,
   assign,
+  candidates,
   claim,
-  participant,
+  claimTask,
   mayWake,
   occupied,
   progress,
+  releaseTask,
   send,
   settle,
   startDraft,
+  taskView,
   type Assignment,
+  type RunTask,
   type Team,
 } from './board';
-import { acquire, baseline, finish, writable } from './leases';
+import { acquire, baseline, finish, quiesceTeam, writable } from './leases';
 import {
   checked,
   constrained,
@@ -28,30 +36,131 @@ import {
   supervisor,
   supervisorDefinition,
   supervisorInputs,
+  supplementTask,
   type ExecutionBoard,
   type TeamRuntime,
 } from './plan';
 
 type Work = Assignment;
+
+function failure(error: unknown) {
+  return error instanceof BoardError ? fail(error.code, error.details) : fail((error as Error).message);
+}
+function agents(b: ExecutionBoard, t: Team) {
+  return {
+    owner: b.instance,
+    user: USER,
+    members: t.members.map(({ name, id, status, template }) => ({ name, id, status, template })),
+  };
+}
+function requestReplan(b: ExecutionBoard, t: Team, member: string, error: BoardError, key: string) {
+  const detail = (error.details ?? {}) as { reason?: string };
+  const reason = '成员申请重规划：' + (detail.reason ?? error.code);
+  t.replanRequest = reason;
+  try {
+    send(b, t, member, b.instance, 'replan-' + key, reason, true, undefined, undefined, 'replan');
+  } catch {
+    /* The tool result still reports the reason when the inbox is unavailable. */
+  }
+}
+
 function tools(b: ExecutionBoard, t: Team, a: Work): Tool[] {
   const list: Tool[] = [
-    checked('list_agents', '列出本代成员及收件地址。', schema({}), () => ({
-      owner: b.instance,
-      members: t.members.map(({ name, id, status }) => ({ name, id, status })),
-    })),
-    checked('list_tasks', '查看当前任务状态。', schema({}), () => t.tasks),
-    checked('read_design', '查看完整设计原文。', schema({}), () => b.design),
-    checked<{ to: string; body: string; wake?: boolean }>(
-      'send_message',
-      '向同代成员或编排器发信，wake 为 false 时仅通知。',
-      schema({ to: nonempty, body: nonempty, wake: { type: 'boolean' } }, ['to', 'body']),
-      ({ to, body, wake }, key) => ({ id: send(b, t, a.member, to, key, body, wake, a.task).id }),
+    checked('list_agents', '列出本代成员、编排器与用户地址。', schema({}), () => agents(b, t)),
+    checked('list_tasks', '查看共享任务板：推荐人、实际负责人、状态、等待原因与修订。', schema({}), () =>
+      t.tasks.map((task) => taskView(t, task)),
     ),
-    define('wait_agent', '等待唤醒消息。', schema({}), (_, ctx) => {
+    checked('read_design', '查看完整设计原文。', schema({}), () => b.design),
+    checked<{ to: string; body: string; wake?: boolean; task?: string; replyTo?: string }>(
+      'send_message',
+      '向编排器、同代成员或 user 发信；wake 为 false 时仅通知。可带 task 和 replyTo 关联任务或原消息。',
+      schema(
+        {
+          to: nonempty,
+          body: nonempty,
+          wake: { type: 'boolean' },
+          task: nonempty,
+          replyTo: nonempty,
+        },
+        ['to', 'body'],
+      ),
+      ({ to, body, wake, task, replyTo }, key) => ({
+        id: send(b, t, a.member, to, key, body, wake ?? true, task, replyTo).id,
+      }),
+    ),
+    define('wait_agent', '等待唤醒消息。认领任务后应先结束本次回复，让宿主安排执行。', schema({}), (_, ctx) => {
       if (t.messages.some((m) => m.to === a.member && m.wake && !m.delivered)) return ok('已有新消息');
       a.inboxWait = 'inbox-' + ctx.key;
       return { status: 'waiting', wait: { kind: 'childInvocation', next: 'settle', id: a.inboxWait } };
     }),
+    define<{ task: string; revision: number }>(
+      'claim_task',
+      '认领一个就绪的共享任务。身份来自当前调用；校验活动代次、修订、未被认领、角色资格与前置核验。',
+      schema({ task: nonempty, revision: { type: 'integer', minimum: 0 } }),
+      (input, ctx) => {
+        try {
+          return ok(claimTask(b, t, a.member, a.invocation ?? '', ctx.key, input.task, input.revision));
+        } catch (error) {
+          return failure(error);
+        }
+      },
+    ),
+    define<{ task: string; revision?: number }>(
+      'release_task',
+      '释放本人尚未开始执行的任务，让其他合格成员认领。',
+      schema({ task: nonempty, revision: { type: 'integer', minimum: 0 } }, ['task']),
+      (input, ctx) => {
+        if (ctx.signal.aborted) return fail('CANCELLED');
+        try {
+          return ok(releaseTask(b, t, a.member, input.task, input.revision));
+        } catch (error) {
+          return failure(error);
+        }
+      },
+    ),
+    define<{
+      id: string;
+      title: string;
+      description: string;
+      member?: string;
+      tree: string;
+      depends: string[];
+      target: string;
+      verification: string;
+      role?: string;
+      assignee?: string;
+      basis: string;
+    }>(
+      'create_task',
+      '在已批准范围内补充任务：复用批准的工作树，填写所依据的获准任务 basis。越界请求交编排器重规划。',
+      schema(
+        {
+          id: nonempty,
+          title: nonempty,
+          description: nonempty,
+          member: nonempty,
+          tree: nonempty,
+          depends: strings,
+          target: nonempty,
+          verification: nonempty,
+          role: nonempty,
+          assignee: nonempty,
+          basis: nonempty,
+        },
+        ['id', 'title', 'description', 'tree', 'depends', 'target', 'verification', 'basis'],
+      ),
+      (input, ctx) => {
+        if (ctx.signal.aborted) return fail('CANCELLED');
+        try {
+          const task = supplementTask(b, t, { kind: 'member', id: a.member }, input as never, ctx.key);
+          return ok(task);
+        } catch (error) {
+          if (error instanceof BoardError && error.code === 'REPLAN_REQUIRED')
+            requestReplan(b, t, a.member, error, ctx.key);
+          return failure(error);
+        }
+      },
+    ),
   ];
   if (a.task)
     list.push(
@@ -79,6 +188,7 @@ function tools(b: ExecutionBoard, t: Team, a: Work): Tool[] {
           if (a.files || a.problem) throw Error('ALREADY_REPORTED');
           a.problem = reason;
           t.status = 'blocked';
+          t.blockReason = reason;
           return '停止新分派';
         },
       ),
@@ -95,49 +205,81 @@ async function run(
   t: Team,
   a: Work,
 ): Promise<Outcome | undefined> {
-  const m = participant(t, a.member);
+  const m = t.members.find((member) => member.id === a.member);
+  if (!m || m.status === 'released') return undefined;
   m.status = 'running';
-  const task = t.tasks.find((task) => task.id === a.task);
-  const lease = task ? await acquire(rt, ctx, b, t, a) : undefined;
+  const task = t.tasks.find((item) => item.id === a.task);
+  let lease;
+  try {
+    lease = task ? await acquire(rt, ctx, b, t, a) : undefined;
+  } catch (error) {
+    if (a.ended !== undefined || task?.assignment !== a.id) return undefined;
+    throw error;
+  }
   const generation = lease?.generation;
   const role = memberRole(rt, ctx, m);
-  const { outcome } = await rt.agent(ctx, {
-    key: 'work-' + a.id,
-    definition: constrained(role),
-    reuse: m.instance,
-    cwd: lease?.tree.path,
-    requireFinalText: true,
-    task: task
-      ? '按批准任务执行，完成后用 submit_task_result 报告相对文件列表，无变更传空数组。无法完成用 report_blocker。\n' +
-        JSON.stringify(task)
-      : '仅回答收件箱问题，不能执行任务或修改文件。',
-    extra: () => tools(b, t, a),
-    grantedTools: task ? role.tools : [],
-    permitted: (name, args) =>
-      !['write_file', 'apply_patch', 'shell'].includes(name) ||
-      Boolean(
-        lease &&
-        writable(lease, a, generation!) &&
-        !a.files &&
-        !a.problem &&
-        !(args as { background?: boolean })?.background,
-      ),
-    beforePrepare: (agent, inv) => {
-      a.invocation = inv.id;
-      for (const msg of claim(t, m.id, inv.id))
-        enqueue(agent, { id: msg.id, source: '团队消息 ' + msg.from, text: msg.body });
-    },
-    settle: (wait) => {
-      if (wait.kind !== 'childInvocation' || wait.id !== a.inboxWait || !ready(t, a)) return;
-      const reason = a.resume;
-      delete a.resume;
-      delete a.inboxWait;
-      return ok(reason ?? '收到消息');
-    },
-  });
+  let partner;
+  try {
+    partner = await rt.agent(ctx, {
+      key: 'work-' + a.id,
+      definition: constrained(role),
+      reuse: m.instance,
+      cwd: lease?.tree.path,
+      requireFinalText: true,
+      task: task
+        ? '按已认领任务执行，完成后用 submit_task_result 报告全部变更的相对文件列表，无变更传空数组。无法完成用 report_blocker。可用 update_task 报告进展；可在批准范围内 create_task 补充任务、claim_task 认领其他就绪任务、release_task 释放尚未开始的任务，并通过 send_message（可带 replyTo）联系成员或用户。不要自行切换分支、提交或推送。\n' +
+          JSON.stringify(taskView(t, task))
+        : '这是协调调用：查看任务板，用 claim_task 认领就绪且符合资格的任务；可在获准范围内用 create_task 补充任务，并向其他成员、编排器或 user 发送消息。认领后结束本次回复，宿主会安排执行；不要写文件或执行任务。\n可用地址 ' +
+          JSON.stringify(agents(b, t)),
+      extra: () => tools(b, t, a),
+      grantedTools: task ? role.tools : [],
+      permitted: (name, args) =>
+        !['write_file', 'apply_patch', 'shell'].includes(name) ||
+        Boolean(
+          lease &&
+            writable(lease, a, generation!) &&
+            a.ended === undefined &&
+            task &&
+            task.owner === a.member &&
+            task.assignment === a.id &&
+            !a.files &&
+            !a.problem &&
+            !(args as { background?: boolean })?.background,
+        ),
+      beforePrepare: (agent, inv) => {
+        a.invocation = inv.id;
+        for (const msg of claim(t, m.id, inv.id))
+          enqueue(agent, { id: msg.id, source: '团队消息 ' + msg.from, text: msg.body });
+      },
+      settle: (wait) => {
+        if (wait.kind !== 'childInvocation' || wait.id !== a.inboxWait || !ready(t, a)) return;
+        const reason = a.resume;
+        delete a.resume;
+        delete a.inboxWait;
+        return ok(reason ?? '收到消息');
+      },
+    });
+  } catch (error) {
+    if (a.ended !== undefined || t.status === 'closed') {
+      await rt.closeTools(m.instance).catch(() => undefined);
+      return undefined;
+    }
+    throw error;
+  }
+  const { outcome } = partner;
+  // 改派或关闭后，旧调用不能再登记任何结果。
+  if (a.ended !== undefined || t.status === 'closed') {
+    await rt.closeTools(m.instance).catch(() => undefined);
+    return undefined;
+  }
+  if (task && (task.assignment !== a.id || task.owner !== a.member)) {
+    await rt.closeTools(m.instance).catch(() => undefined);
+    return undefined;
+  }
   if (outcome.status === 'waiting') {
     m.status = 'waiting';
     a.waits = outcome.waits;
+    if (task) task.wait = a.inboxWait ? '等待消息或用户答复' : '等待用户或外部操作';
     return outcome;
   }
   if (outcome.status !== 'completed') return outcome;
@@ -147,30 +289,111 @@ async function run(
     lease.reason = a.problem;
     delete lease.writer;
   }
-  const result = lease
-    ? a.problem
-      ? { blocked: a.problem }
-      : await finish(rt, ctx, lease, a, a.files!)
-    : undefined;
-  settle(t, a, String(outcome.output.text), result);
-  send(b, t, m.id, b.instance, a.id, JSON.stringify({ text: a.text, ...result }), false, a.task);
+  let result;
+  try {
+    result = lease
+      ? a.problem
+        ? { blocked: a.problem }
+        : await finish(rt, ctx, lease, a, a.files!)
+      : undefined;
+  } catch (error) {
+    if (a.ended !== undefined || task?.assignment !== a.id) return undefined;
+    throw error;
+  }
+  if (a.ended !== undefined || (task && task.assignment !== a.id)) return undefined;
+  settle(t, a, String(outcome.output.text), result as never);
   ctx.save('assignment.ended');
+  return undefined;
+}
+function dependencyReady(t: Team, task: RunTask) {
+  return task.depends.every((id) => t.tasks.some((d) => d.id === id && d.sha));
+}
+function liveAssignment(t: Team, task: RunTask) {
+  return task.assignment
+    ? t.assignments.find((a) => a.id === task.assignment && a.ended === undefined)
+    : undefined;
+}
+function leaseFor(b: ExecutionBoard, t: Team, tree: string) {
+  return b.leases.find(
+    (lease) => lease.id === tree && (lease.team === t.id || (!lease.team && lease.tree.version === t.version)),
+  );
 }
 function dispatch(b: ExecutionBoard, t: Team) {
   if (t.status !== 'active') return;
-  for (const m of t.members) {
-    if (occupied(t) >= b.limits.concurrency) break;
-    if (m.status !== 'idle') continue;
-    const task = t.tasks.find(
-      (task) =>
-        task.member === m.name &&
-        !task.assignment &&
-        task.depends.every((id) => t.tasks.some((d) => d.id === id && d.sha)),
-    );
-    if (task) assign(b, t, m.id, task.id);
-    else if (mayWake(b, t) && t.messages.some((msg) => msg.to === m.id && msg.wake && !msg.delivered))
-      assign(b, t, m.id);
+  // 先计算等待中的已认领任务，给模型和界面一个明确原因。
+  for (const task of t.tasks) {
+    if (task.sha || !task.owner || liveAssignment(t, task)) continue;
+    const owner = t.members.find((m) => m.id === task.owner);
+    let wait: string | undefined;
+    if (!owner || owner.status === 'released') wait = '负责人已释放';
+    else if (!dependencyReady(t, task)) wait = '等待前置任务核验';
+    else if (owner.status !== 'idle') wait = '等待成员结束当前调用';
+    else if (occupied(t) >= b.limits.concurrency) wait = '等待并发名额';
+    else {
+      const lease = leaseFor(b, t, task.tree);
+      if (lease?.reason) wait = '等待可用工作树：' + lease.reason;
+      else if (lease?.writer) wait = '等待工作树释放';
+      else wait = '等待宿主调度';
+    }
+    if (wait) task.wait = wait;
+    else delete task.wait;
   }
+  for (const task of t.tasks) {
+    if (t.status !== 'active' || occupied(t) >= b.limits.concurrency) break;
+    if (task.sha || !task.owner || liveAssignment(t, task) || !dependencyReady(t, task)) continue;
+    const owner = t.members.find((m) => m.id === task.owner);
+    if (!owner || owner.status !== 'idle') continue;
+    const lease = leaseFor(b, t, task.tree);
+    if (lease?.reason || lease?.writer) continue;
+    assign(b, t, owner.id, task.id);
+  }
+  for (const m of t.members) {
+    if (t.status !== 'active') break;
+    if (m.status !== 'idle') continue;
+    // 拥有可执行任务的成员先等待工作名额或工作树，不把名额花在协调调用上。
+    if (
+      t.tasks.some(
+        (task) =>
+          task.owner === m.id && !task.sha && !liveAssignment(t, task) && dependencyReady(t, task),
+      )
+    )
+      continue;
+    if (!mayWake(b, t)) continue;
+    if (t.messages.some((msg) => msg.to === m.id && !msg.delivered && msg.wake)) assign(b, t, m.id);
+  }
+}
+function stallToken(t: Team, suspended: Set<Work>) {
+  return JSON.stringify({
+    status: t.status,
+    tasks: t.tasks.map((task) => [
+      task.id,
+      task.revision,
+      task.owner ?? null,
+      task.assignment ?? null,
+      task.sha ?? null,
+      task.blocker ?? null,
+    ]),
+    waits: [...suspended].map((a) => a.member).sort(),
+    inbox: t.messages
+      .filter((m) => m.wake && !m.delivered)
+      .map((m) => m.id)
+      .sort(),
+    replan: t.replanRequest ?? null,
+    blocked: t.blockReason ?? null,
+  });
+}
+async function settleSuspended(rt: TeamRuntime, ctx: Execution, b: ExecutionBoard, t: Team, suspended: Set<Work>) {
+  for (const a of [...suspended]) {
+    if (a.ended !== undefined) {
+      suspended.delete(a);
+      continue;
+    }
+    const m = t.members.find((member) => member.id === a.member);
+    if (m) await rt.stopCall(m.instance, b.slot).catch(() => undefined);
+    settle(t, a, '团队交接', { released: '团队交接' });
+    suspended.delete(a);
+  }
+  ctx.save('team.handed');
 }
 async function schedule(
   rt: TeamRuntime,
@@ -184,17 +407,29 @@ async function schedule(
     if (t.consultation) {
       const outcome = await consult(rt, ctx, b, t, t.consultation.reason);
       if (outcome) return outcome;
+      continue;
+    }
+    if (!t.coordinated && t.status === 'active') {
+      t.coordinated = true;
+      announceReady(b, t);
+      const outcome = await consult(rt, ctx, b, t, '团队已激活，请查看任务板并通知候选成员认领就绪任务。');
+      if (outcome) return outcome;
+      ctx.slot.state.consulted = stallToken(t, suspended);
+      continue;
     }
     if (!ctx.signal.aborted && !ctx.paused()) {
-      for (const a of t.assignments) {
-        if (a.ended !== undefined || running.has(a) || (suspended.has(a) && !ready(t, a))) continue;
-        const m = participant(t, a.member);
-        if (m.status === 'waiting' && occupied(t) < b.limits.concurrency) m.status = 'running';
-      }
+      if (announceReady(b, t)) ctx.save('team.notice');
       dispatch(b, t);
-      for (const a of t.assignments as Work[]) {
-        if (a.ended === undefined && participant(t, a.member).status === 'waiting') continue;
-        if (a.ended !== undefined || running.has(a) || (suspended.has(a) && !ready(t, a))) continue;
+      for (const a of t.assignments) {
+        if (a.ended !== undefined || running.has(a)) continue;
+        if (suspended.has(a) && !ready(t, a)) continue;
+        const m = t.members.find((member) => member.id === a.member);
+        if (!m || m.status === 'released') continue;
+        if (m.status === 'waiting') {
+          if (a.task && occupied(t) >= b.limits.concurrency) continue;
+          m.status = 'running';
+        }
+        if (m.status !== 'running') continue;
         suspended.delete(a);
         running.set(
           a,
@@ -208,9 +443,13 @@ async function schedule(
     if (running.size) {
       const { a, out, error } = await Promise.race(running.values());
       running.delete(a);
-      if (error || (out && out.status !== 'waiting')) {
+      if (error) {
+        if (a.ended !== undefined || t.status === 'closed') continue;
         await Promise.all(running.values());
-        if (error) throw error;
+        throw error;
+      }
+      if (out && out.status !== 'waiting') {
+        await Promise.all(running.values());
         return out;
       }
       if (out) suspended.add(a);
@@ -219,34 +458,78 @@ async function schedule(
     if (ctx.signal.aborted) return { status: 'cancelled' };
     if (ctx.paused()) return { status: 'paused' };
     for (const a of suspended) if (a.ended !== undefined) suspended.delete(a);
+    if (t.status === 'handed') return;
+    if (t.status === 'blocked') return;
+    // 关闭接收新任务后串行核对剩余工作；先同步拒绝新增，再等待挂起调用收尾。
+    if (t.status === 'closing' || (t.status === 'active' && t.tasks.every((task) => task.sha))) {
+      if (t.status === 'active') {
+        t.status = 'closing';
+        ctx.save('team.closing');
+      }
+      if (suspended.size) await settleSuspended(rt, ctx, b, t, suspended);
+      if (t.tasks.every((task) => task.sha) && !t.assignments.some((a) => a.ended === undefined)) {
+        t.status = 'handed';
+        ctx.save('team.handed');
+        return;
+      }
+      // 崩溃恢复可能落在关闭检查点；仍有未核验任务时恢复接收并继续推进。
+      t.status = 'active';
+      ctx.save('team.reopen');
+      continue;
+    }
     const requested = t.messages.some((msg) => msg.to === b.instance && msg.wake && !msg.delivered);
     const external = [...suspended].flatMap((a) => a.waits?.filter((id) => id !== a.inboxWait) ?? []);
     const deadlock = suspended.size > 0 && !external.length;
-    const token = [...suspended].map((a) => a.inboxWait).join(',');
-    if (
-      t.status === 'active' &&
-      mayWake(b, t) &&
-      (requested || (deadlock && ctx.slot.state.consulted !== token))
-    ) {
+    const unowned = t.tasks.filter((task) => !task.sha && !task.owner && dependencyReady(t, task));
+    const pendingWakes = t.members.some(
+      (m) => m.status === 'idle' && t.messages.some((msg) => msg.to === m.id && msg.wake && !msg.delivered),
+    );
+    const unclaimable = unowned.filter((task) => candidates(t, task).length === 0);
+    const token = stallToken(t, suspended);
+    const need =
+      requested || deadlock || unowned.length > 0 || pendingWakes || Boolean(t.replanRequest);
+    if (need && mayWake(b, t) && ctx.slot.state.consulted !== token) {
       ctx.slot.state.consulted = token;
-      const outcome = await consult(rt, ctx, b, t, requested ? '收到成员请求' : '所有成员都在等待消息');
+      const reason = requested
+        ? '收到成员或用户请求'
+        : t.replanRequest
+          ? t.replanRequest
+          : unclaimable.length
+            ? '存在无人可认领的任务：' + unclaimable.map((task) => task.id).join('、')
+            : unowned.length
+              ? '存在就绪任务待认领：' + unowned.map((task) => task.id).join('、')
+              : '所有成员都在等待消息';
+      const outcome = await consult(rt, ctx, b, t, reason);
       if (outcome) return outcome;
+      ctx.slot.state.consulted = stallToken(t, suspended);
       continue;
     }
     if (external.length) return { status: 'waiting', reason: 'team', waits: external };
-    const over =
-      t.status === 'active' &&
-      (requested ||
-        t.messages.some(
-          (msg) =>
-            msg.wake && !msg.delivered && t.members.some((m) => m.id === msg.to && m.status === 'idle'),
-        ));
-    if (suspended.size || over) {
+    if (t.replanRequest && ctx.slot.state.consulted === token) {
+      t.status = 'blocked';
+      t.blockReason = t.replanRequest;
+      return;
+    }
+    if (unclaimable.length) {
+      t.status = 'blocked';
+      t.blockReason = '无人可认领任务：' + unclaimable.map((task) => task.id).join('、');
+      return;
+    }
+    const quotaFull = (pendingWakes || unowned.length > 0 || requested || deadlock) && !mayWake(b, t);
+    if (quotaFull || suspended.size || pendingWakes || unowned.length || requested) {
       const id = t.id + '-stalled-' + (ctx.slot.state.stalls ?? 0);
       const prompt = choose(
         'team_stalled',
-        over ? '团队唤醒额度已用完' : '成员都在等待消息',
-        over ? ['增加一次唤醒', '仅保留消息', '取消'] : ['解除等待', '取消'],
+        quotaFull
+          ? '团队唤醒额度已用完'
+          : suspended.size
+            ? '成员都在等待消息'
+            : '团队无法继续推进',
+        quotaFull
+          ? ['增加一次唤醒', '仅保留消息', '取消']
+          : suspended.size && !unowned.length && !pendingWakes
+            ? ['解除等待', '取消']
+            : ['重新协调', '取消'],
       );
       const answer = rt.result(ctx.slot, id, prompt)?.[0][0];
       if (!answer) return waiting(id, 'team_stalled');
@@ -255,26 +538,46 @@ async function schedule(
       if (answer === '增加一次唤醒') t.extraWakes = (t.extraWakes ?? 0) + 1;
       else if (answer === '仅保留消息') {
         for (const msg of t.messages) if (!msg.delivered) msg.wake = false;
-      } else for (const a of suspended) a.resume = '用户解除互等，请根据现有信息继续或报告阻塞';
+      } else if (answer === '解除等待') {
+        for (const a of suspended) a.resume = '用户解除互等，请根据现有信息继续或报告阻塞';
+      } else if (answer === '重新协调') {
+        t.extraWakes = (t.extraWakes ?? 0) + 1;
+        delete ctx.slot.state.consulted;
+      }
       continue;
     }
-    if (t.status === 'blocked') return;
+    if ((t.status as Team['status']) === 'blocked') return;
     if (!t.tasks.every((task) => task.sha)) throw Error('TEAM_STALLED');
-    t.status = 'handed';
-    ctx.save('team.handed');
-    return;
+    t.status = 'closing';
+    ctx.save('team.closing');
   }
 }
-export async function closeTeam(rt: TeamRuntime, b: ExecutionBoard) {
+export async function closeTeam(
+  rt: TeamRuntime,
+  ctx: Execution,
+  b: ExecutionBoard,
+  reason = '团队关闭',
+): Promise<{ ok: true } | { ok: false; reason: string }> {
   const t = b.teams.at(-1);
-  if (!t || t.status === 'closed') return;
-  if (t.assignments.some((a) => a.ended === undefined) || b.leases.some((l) => l.writer))
-    throw Error('CLEANUP_UNCONFIRMED');
+  if (!t || t.status === 'closed') return { ok: true };
+  const quiesced = await quiesceTeam(rt, ctx, b, t, reason);
+  if (!quiesced.ok) {
+    const cause = '现场待核对' + (quiesced.task ? '（任务 ' + quiesced.task + '）' : '');
+    t.status = 'blocked';
+    t.blockReason = cause;
+    return { ok: false, reason: cause };
+  }
+  if (b.leases.some((lease) => lease.writer && lease.team === t.id)) {
+    t.status = 'blocked';
+    t.blockReason = '写入权未收回';
+    return { ok: false, reason: '写入权未收回' };
+  }
   for (const m of t.members) {
     await rt.releaseRole(m.instance, b.slot);
     m.status = 'released';
   }
   t.status = 'closed';
+  return { ok: true };
 }
 export async function executeTeam(rt: TeamRuntime, ctx: Execution): Promise<Outcome> {
   const boards = (rt.job.boards ??= []);
@@ -282,7 +585,8 @@ export async function executeTeam(rt: TeamRuntime, ctx: Execution): Promise<Outc
   let b = boards.find((b) => b.run === ctx.run.id && b.frame === ctx.frame.id && b.owner === owner);
   if (ctx.node.config.mode === 'summary') {
     if (!b || !['closed', 'handed'].includes(b.teams.at(-1)?.status ?? '')) throw Error('INVALID_OWNER');
-    await closeTeam(rt, b);
+    const closed = await closeTeam(rt, ctx, b, '团队关闭');
+    if (!closed.ok) return { status: 'blocked', reason: closed.reason };
     const { outcome } = await rt.agent(ctx, {
       key: 'summary',
       definition: constrained(
@@ -296,6 +600,7 @@ export async function executeTeam(rt: TeamRuntime, ctx: Execution): Promise<Outc
         JSON.stringify({
           inputs: ctx.input,
           results: b.teams.flatMap((t) => t.assignments),
+          tasks: b.teams.map((t) => t.tasks.map((task) => taskView(t, task))),
           candidate: b.candidate,
         }),
     });
@@ -329,7 +634,8 @@ export async function executeTeam(rt: TeamRuntime, ctx: Execution): Promise<Outc
     boards.push(b);
   } else if (b.slot !== ctx.slot.id) {
     if (b.design !== design) throw Error('DESIGN_CHANGED');
-    await closeTeam(rt, b);
+    const closed = await closeTeam(rt, ctx, b, '团队交接');
+    if (!closed.ok) return { status: 'blocked', reason: closed.reason };
     b.slot = ctx.slot.id;
     startDraft(b, feedback ?? '重新编排');
   }
@@ -337,6 +643,7 @@ export async function executeTeam(rt: TeamRuntime, ctx: Execution): Promise<Outc
     const pending = (await plan(rt, ctx, b, prompt)) ?? (await baseline(rt, ctx, b));
     if (pending) return pending;
     const team = b.teams.find((t) => t.version === b!.plans.at(-1)!.version) ?? openTeam(rt, ctx, b);
+    if (announceReady(b, team)) ctx.save('team.notice');
     const outcome = await schedule(rt, ctx, b, team);
     if (outcome) return outcome;
     if (team.status === 'handed')
@@ -350,10 +657,12 @@ export async function executeTeam(rt: TeamRuntime, ctx: Execution): Promise<Outc
         },
       };
     const reason =
-      team.assignments
+      team.blockReason ??
+      (team.assignments
         .map((a) => a.blocked)
         .filter(Boolean)
-        .join('\n') || '成员已移除';
+        .join('\n') ||
+        '成员已移除');
     const paths = ctx.frame.graph.edges.filter((edge) => edge.kind === 'feedback' && edge.to === owner);
     const back = paths[0];
     if (paths.length !== 1 || back?.kind !== 'feedback') return { status: 'blocked', reason };
@@ -369,7 +678,8 @@ export async function executeTeam(rt: TeamRuntime, ctx: Execution): Promise<Outc
       if (!answer) return waiting(id, 'team_limit');
       if (answer[0][0] === '终止') return { status: 'cancelled' };
     }
-    await closeTeam(rt, b);
+    const closed = await closeTeam(rt, ctx, b, '团队交接');
+    if (!closed.ok) return { status: 'blocked', reason: closed.reason };
     counts[back.from] = used + 1;
     startDraft(b, reason);
     resetPlan(ctx);

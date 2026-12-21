@@ -92,6 +92,7 @@ const actions: EditorActions = {
   deletePort: () => undefined,
   rename: () => undefined,
   enter: () => undefined,
+  navigate: () => undefined,
   select: () => undefined,
 };
 

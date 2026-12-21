@@ -116,6 +116,11 @@ export async function executeLegacyCommand(service: Service, request: LegacyRequ
             reply: service.control(id, version, verb as 'pause' | 'resume' | 'cancel'),
             owner: 'runs/' + id,
           };
+        if (id && method === 'POST' && verb === 'messages')
+          return {
+            reply: service.message(id, version, body, key),
+            owner: 'runs/' + id,
+          };
         if (reconcile) return { reply: reconcile(), owner: 'runs/' + id };
       }
       if (

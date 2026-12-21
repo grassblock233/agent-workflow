@@ -80,7 +80,12 @@ async function integrate(
   task: string,
 ): Promise<Outcome> {
   const team = b.teams.at(-1)!;
-  const available = b.leases.filter((l) => l.tree.version === team.version && !l.reason && !l.tree.removed);
+  const available = b.leases.filter(
+    (l) =>
+      (l.team === team.id || (!l.team && l.tree.version === team.version)) &&
+      !l.reason &&
+      !l.tree.removed,
+  );
   const state = (ctx.slot.state.integration ??= { tree: available[0]?.id }) as Integration;
   const lease = available.find((l) => l.id === state.tree);
   if (!lease || (lease.writer && lease.writer !== ctx.slot.id)) throw Error('WORKTREE_UNAVAILABLE');
@@ -178,6 +183,7 @@ async function integrate(
   b.candidate = {
     sha: t.head,
     branch: t.branch,
+    team: team.id,
     version: team.version,
     generation: team.generation,
     slot: ctx.slot.id,
@@ -282,7 +288,12 @@ async function review(
   task: string,
 ): Promise<Outcome> {
   const c = b.candidate!;
-  const tree = b.leases.find((l) => l.tree.version === c.version && l.id === c.tree && !l.writer)!.tree;
+  const tree = b.leases.find(
+    (l) =>
+      (l.team === c.team || (!l.team && l.tree.version === c.version)) &&
+      l.id === c.tree &&
+      !l.writer,
+  )!.tree;
   await stable(tree, c.sha);
   const state = (ctx.slot.state.review ??= {}) as ReviewState;
   const role = constrained(d, ['read_file', 'grep', 'glob', 'ask_user', 'shell']);
@@ -420,7 +431,10 @@ export async function register(rt: TeamRuntime, ctx: Execution, b: ExecutionBoar
   const review = accepted(b, ctx.frame, decision.slot);
   if (!review || review.text !== ctx.input.review) return;
   if (!b.delivery) {
-    const lease = b.leases.find((l) => l.id === c.tree && l.tree.version === c.version);
+    const lease = b.leases.find(
+      (l) =>
+        l.id === c.tree && (l.team === c.team || (!l.team && l.tree.version === c.version)),
+    );
     if (!lease || lease.writer || lease.tree.branch !== c.branch) throw Error('CANDIDATE_CHANGED');
     await stable(lease.tree, c.sha);
     b.delivery = {

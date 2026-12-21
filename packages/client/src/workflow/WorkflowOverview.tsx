@@ -24,6 +24,8 @@ export type OverviewView = {
   root: OverviewLayer;
   source: OverviewSource;
   change: (patch: Partial<OverviewState>) => void;
+  /** Enter the main team view for an orchestrator box (or its expanded team layer). */
+  onEnterTeam?: (item: OverviewItem) => void;
 };
 export const pathKey = (i: OverviewItem) => JSON.stringify(i.path);
 
@@ -49,7 +51,7 @@ function interfacesFor(item: OverviewItem, types: NodeCatalog) {
 }
 
 export function overviewScene(view: OverviewView, types: NodeCatalog, cards: FlowNode[]) {
-  const { state, root, change } = view;
+  const { state, root, change, onEnterTeam } = view;
   const current = new Map(flatten(root).map((i) => [pathKey(i), i]));
   const nodes: FlowNode[] = [];
   const lines: React.ReactNode[] = [];
@@ -86,10 +88,16 @@ export function overviewScene(view: OverviewView, types: NodeCatalog, cards: Flo
       } else if (inner) d = 'C' + [x, (y + v) / 2, u, (y + v) / 2, u, v].join(' ');
       else d = 'C' + [(x + u) / 2, y, (x + u) / 2, v, u, v].join(' ');
       const label = from(edge) + ' → ' + to(edge) + ' · ' + (index + 1);
+      const isTeam = !!layout.layer.team;
       lines.push(
         <g
           key={path + index}
-          className={'overview-link' + (selected ? ' selected' : '') + (back ? ' back' : '')}
+          className={
+            'overview-link' +
+            (isTeam ? ' team-link' : '') +
+            (selected ? ' selected' : '') +
+            (back ? ' back' : '')
+          }
           onClick={(event) => {
             event.stopPropagation();
             change({ edge: { path, index }, selection: undefined });
@@ -162,6 +170,12 @@ export function overviewScene(view: OverviewView, types: NodeCatalog, cards: Flo
                 }}
                 onDoubleClick={(e) => {
                   e.stopPropagation();
+                  const supervisor =
+                    item.node.type === 'agent' && item.node.config?.mode === 'supervisor';
+                  if (onEnterTeam && (item.child?.team || supervisor)) {
+                    onEnterTeam(item);
+                    return;
+                  }
                   if (item.child) change({ trail: item.path, selection: undefined, edge: undefined });
                 }}
               >
@@ -170,7 +184,13 @@ export function overviewScene(view: OverviewView, types: NodeCatalog, cards: Flo
                   size={15}
                 />
                 <strong>{name}</strong>
-                {item.issue ? <small>!</small> : slot && <small>{status(slot.status)}</small>}
+                {item.issue ? (
+                  <small>!</small>
+                ) : item.status ? (
+                  <small>{item.status}</small>
+                ) : slot ? (
+                  <small>{status(slot.status)}</small>
+                ) : null}
               </button>
             </div>
           ),

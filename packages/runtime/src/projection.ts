@@ -178,16 +178,21 @@ export function snapshot(j: Job): Snapshot {
     ...(j.boards?.length ? {
       boards: j.boards.map(({frame,owner,instance,plans,teams,leases})=>({
         frame,owner,instance,plans,
-        teams: teams.map(({id,generation,version,status,wakes,members,tasks,messages,assignments})=>({
-          id,generation,version,status,wakes,members,tasks,
+        teams: teams.map(({id,generation,version,status,wakes,coordinated,invocations,members,tasks,messages,assignments,notices,claims})=>({
+          id,generation,version,status,wakes,tasks,
+          ...(coordinated !== undefined ? { coordinated } : {}),
+          ...(invocations?.length ? { invocations: [...invocations] } : {}),
+          ...(notices?.length ? { notices: notices.map((notice) => ({ ...notice, candidates: notice.candidates ? [...notice.candidates] : undefined })) } : {}),
+          ...(claims?.length ? { claims: claims.map(({ task, member, invocation, at }) => ({ task, member, ...(invocation ? { invocation } : {}), at })) } : {}),
+          members,
           messages:messages.map(({key,...message})=>message),
-          assignments:assignments.map(({id,member,task,invocation,started,ended,text,blocked,sha,unchanged})=>({
-            id,member,task,invocation,started,ended,text,blocked,sha,unchanged,
+          assignments:assignments.map(({id,member,task,invocation,started,ended,text,blocked,released,sha,unchanged})=>({
+            id,member,task,invocation,started,ended,text,blocked,released,sha,unchanged,
           })),
         })),
-        trees:leases.map(({id,generation,writer,reason,tree})=>({
+        trees:leases.map(({id,generation,writer,reason,tree,team})=>({
           id,generation,writer,reason,version:tree.version,branch:tree.branch,path:tree.path,
-          head:tree.head,removed:tree.removed,
+          head:tree.head,removed:tree.removed,...(team ? { team } : {}),
         })),
       })),
     } : {}),

@@ -12,6 +12,7 @@ import {
   PortFields,
   ToolFields,
 } from './TextFields';
+import { supervisorName, supervisorTitle } from './teamNodes';
 import { from, ports, to } from './graph';
 import { resolveCallTarget, workflowChoices } from './moduleLogic';
 
@@ -105,7 +106,11 @@ export function Properties({
       )}
       <label>
         显示名称
-        <input value={n.label ?? ''} onChange={(e) => change({ ...n, label: e.target.value })} />
+        <input
+          value={c.mode === 'supervisor' && n.label ? supervisorTitle(n.label) : n.label ?? ''}
+          placeholder={c.mode === 'supervisor' ? supervisorName : undefined}
+          onChange={(e) => change({ ...n, label: e.target.value })}
+        />
       </label>
       {n.type === 'module' && c.kind === 'composite' && (
         <button type="button" onClick={enter}>
@@ -179,7 +184,7 @@ export function Properties({
               .filter((node) => node.config.mode === 'supervisor')
               .map((node) => (
                 <option key={node.id} value={node.id}>
-                  {node.label || node.id}
+                  {supervisorTitle(node.label)}
                 </option>
               ))}
             {!nodes.some((node) => node.id === c.ownerNodeId) && !!c.ownerNodeId && (

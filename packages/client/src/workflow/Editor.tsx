@@ -33,6 +33,7 @@ import {
 } from './graph';
 import { validateMemoryEdge } from '@weave/workflow/graph';
 import { removePort } from './composite';
+import { paletteKind } from './teamNodes';
 import { useEditorHistory } from './useEditorHistory';
 import { Properties, PropertyHeading } from './Properties';
 import { TextEdgeEditor } from './TextEdgeEditor';
@@ -75,6 +76,8 @@ export type EditorActions = {
   deletePort: (id: string, target?: string) => void;
   rename: (name: string) => void;
   enter: (id: string) => void;
+  /** Navigate to an existing draft path (used by team-view breadcrumbs to restore an ancestor). */
+  navigate: (path: string[]) => void;
   /** Select one node (or clear the selection) without changing the current subgraph path. */
   select: (id?: string) => void;
 };
@@ -147,12 +150,13 @@ export default function Editor({
   /** Decide what a double-click on a module-like node opens (current definition vs last frame). */
   onEnterNode?: (
     nodeId: string,
-    kind: 'subgraph' | 'module' | 'call',
+    kind: 'subgraph' | 'module' | 'call' | 'supervisor',
     enterDraft: () => void,
   ) => void;
 }) {
   const { draft, commit, path, navigate, selection, select, travel, reset: resetDraft, canUndo, canRedo } =
     useEditorHistory(initial.value);
+  const pathSelection = useRef(new Map<string, string[]>());
   const selected = selection.at(-1);
   const views = useRef(new Map<string, CanvasMemory>());
   const clipboard = useRef<Selection>(undefined);
@@ -270,6 +274,8 @@ export default function Editor({
       if (!blocked()) set({ ...draft, name });
     },
     enter: (id) => { if(!blocked()) enter(id); },
+    // Path navigation is read-only and must also work while the team view locks editing.
+    navigate: (next) => go(next),
     select: (id) => { if(!blocked()) choose(id); },
   };
   useEffect(() => {
@@ -295,6 +301,7 @@ export default function Editor({
       deletePort: (id, target) => actionsRef.current!.deletePort(id, target),
       rename: (name) => actionsRef.current!.rename(name),
       enter: (id) => actionsRef.current!.enter(id),
+      navigate: (next) => actionsRef.current!.navigate(next),
       select: (id) => actionsRef.current!.select(id),
     };
     bindActions(stable);
@@ -324,6 +331,7 @@ export default function Editor({
     const target = graph.nodes.find((n) =>
       tokens.some((t) => t === n.id || t.startsWith(n.id + '.') || t.startsWith('["' + n.id + '",')),
     );
+    rememberPathSelection();
     navigate(ids);
     choose(target?.id);
   }
@@ -354,13 +362,35 @@ export default function Editor({
   function choose(id?: string) {
     chooseMany(id ? [id] : []);
   }
-  function enter(id: string) {
-    navigate([...path, id]);
-    choose();
+  function rememberPathSelection(ids = selection) {
+    pathSelection.current.set(JSON.stringify(path), ids);
+  }
+  function restorePathSelection(next: string[]) {
+    const target = subgraph(draft, next);
+    const remembered = pathSelection.current.get(JSON.stringify(next)) ?? [];
+    return remembered.filter((id) => target.nodes.some((node) => node.id === id));
+  }
+  function go(next: string[], fromSelection?: string[]) {
+    if (JSON.stringify(next) === JSON.stringify(path)) return;
+    try {
+      subgraph(draft, next);
+    } catch {
+      return;
+    }
+    rememberPathSelection(fromSelection);
+    navigate(next);
+    chooseMany(restorePathSelection(next));
     reset();
+  }
+  function enter(id: string) {
+    go([...path, id], [...new Set([id, ...selection])]);
   }
   function enterFromCanvas(id: string) {
     const target = g.nodes.find((item) => item.id === id);
+    if (target?.type === 'agent' && target.config?.mode === 'supervisor') {
+      if (onEnterNode) onEnterNode(id, 'supervisor', () => enter(id));
+      return;
+    }
     if (target?.type === 'module' && target.config.kind === 'composite') return enter(id);
     if (target?.config.kind==='atomic') return choose(id);
     const enterDraft = () => enter(id);
@@ -709,8 +739,7 @@ export default function Editor({
                 title={name}
                 aria-current={i === path.length ? 'page' : undefined}
                 onClick={() => {
-                  navigate(path.slice(0, i));
-                  choose();
+                  go(path.slice(0, i));
                 }}
               >
                 {name}
@@ -822,7 +851,7 @@ export default function Editor({
             <small>拖入画布或点击添加。按住 Shift 框选，Ctrl / ⌘ 点选多个节点。</small>
             {types.nodes.map(
               (t, i) =>
-                (titleFor(t) + ' ' + t.name + ' ' + t.type).toLowerCase().includes(query.toLowerCase()) && (
+                (titleFor(t) + ' ' + t.name + ' ' + paletteKind(t)).toLowerCase().includes(query.toLowerCase()) && (
                   <button
                     key={i}
                     className="palette"
@@ -831,7 +860,7 @@ export default function Editor({
                     onClick={() => add(i, insertion.current)}
                   >
                     {titleFor(t)}
-                    <small>{t.type}</small>
+                    <small>{paletteKind(t)}</small>
                   </button>
                 ),
             )}

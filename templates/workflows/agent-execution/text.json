@@ -35,7 +35,7 @@
               {
                 "id": "lead",
                 "type": "agent",
-                "label": "编排器",
+                "label": "编排并执行",
                 "config": {
                   "mode": "supervisor",
                   "template": "super-agent",

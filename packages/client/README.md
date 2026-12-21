@@ -21,6 +21,7 @@ Weave 的 React 工作台。主入口导出 [ProjectApp](src/projects/ProjectApp
 - [工程入口](#工程入口)
 - [统一画布与运行](#统一画布与运行)
 - [侧卡与过程阅读](#侧卡与过程阅读)
+- [团队子图](#团队子图)
 - [底部面板与问题卡](#底部面板与问题卡)
 - [图编辑速查](#图编辑速查)
 - [资源库、设置与能力](#资源库设置与能力)
@@ -78,7 +79,13 @@ Weave 的 React 工作台。主入口导出 [ProjectApp](src/projects/ProjectApp
 - **运行**：编辑态显示与当前工作流绑定的上一轮过程，悬停状态徽标可查看记录来源；运行态跟随选中节点显示实时过程；快照显示当时过程。首次运行前显示说明。不提供重跑、试跑或保存为模块。
 - **Git**：显示当前工程目录只读变更清单，运行期间持续刷新；只读快照隐藏该页签。
 
-运行期间或快照中单击节点会自动展开到「运行」；编辑态单击默认进入「属性」，用户主动停留在运行页时连续点选节点可继续查看上一轮。后台事件、其他节点发言和其他工作流提问不主动改选节点；尚未选择节点时提示在画布上选择。过程正文以服务端公开的回复、工具活动与结果摘要为主，支持 Markdown 与安全纯文本渲染，禁用原始 HTML 与脚本；连续工具活动按执行槽、实例、轮次与顺序归组，支持展开与折叠、失败/等待状态与多 Agent 筛选。分组、非对话节点、流式阅读位置与断线恢复规则见[侧卡与 Agent 过程](../../docs/guides/inspector.md)。
+普通画布在运行期间或快照中单击节点会自动展开到「运行」；编辑态单击默认进入「属性」，用户主动停留在运行页时连续点选节点可继续查看上一轮。后台事件、其他节点发言和其他工作流提问不主动改选节点；尚未选择节点时提示在画布上选择。过程正文以服务端公开的回复、工具活动与结果摘要为主，支持 Markdown 与安全纯文本渲染，禁用原始 HTML 与脚本；连续工具活动按执行槽、实例、轮次与顺序归组，支持展开与折叠、失败/等待状态与多 Agent 筛选。分组、非对话节点、流式阅读位置与断线恢复规则见[侧卡与 Agent 过程](../../docs/guides/inspector.md)。
+
+## 团队子图
+
+双击 `superagent`「编排并执行」进入[团队子图](../../docs/guides/inspector.md#4-计划与团队)。[TeamWorkspace](src/run/TeamWorkspace.tsx)在只读 Canvas 上绘制任务依赖，沿用普通子图的面包屑。团队的选中对象、版本、视角和卡片开合状态独立于父图。卡片每次进入时收起，手动展开后在「运行」「团队」「任务清单」「消息」之间切换。
+
+[TeamInspector](src/run/TeamInspector.tsx)与普通 Agent 共用 [NodeRunPanel](src/run/RunInspector.tsx) 和 [ProcessView](src/run/ProcessView.tsx)。[teamLogic](src/run/teamLogic.ts)按 `board.frame`、`board.owner`、`plan.version` 和 `team.id` 定位记录。团队公开过程按成员实例或编排器调用过滤，实时片段沿用同一调用范围。侧卡收起时停止读取过程。消息草稿按团队和收件人隔离。
 
 ## 底部面板与问题卡
 
@@ -95,7 +102,7 @@ Weave 的 React 工作台。主入口导出 [ProjectApp](src/projects/ProjectApp
 
 ## 图编辑速查
 
-[团队侧卡](src/run/TeamView.tsx)列出实际写入者和代次。未清理工作树显示保留路径、原因与核对提示。
+团队视图的任务清单列出实际负责人、前置任务与阻塞原因，依赖箭头详情可定位到对应任务；只读视图不提供改派或依赖编辑。未清理工作树显示保留路径、原因与核对提示。
 
 [文本连线编辑器](src/workflow/TextEdgeEditor.tsx)与拖线操作共用文本图草稿校验。判断器公开是、否两个分支，回边携带目标端口和自动退回次数。表单取消或校验失败时保留原图。
 
@@ -137,14 +144,14 @@ Weave 的 React 工作台。主入口导出 [ProjectApp](src/projects/ProjectApp
 | [projects](src/projects/) | 欢迎页、工程创建与打开、工程外壳、未保存确认、导航适配器、运行绑定与模式判定、侧卡 `SideCard`、底部面板 `BottomPanel`、问题卡入口、`GitChanges`、`TerminalPanel` 与工程样式 |
 | [desktop](src/desktop/) | 桌面桥接类型、自定义标题栏与菜单、桌面导航辅助与样式 |
 | [library](src/library/) | 工作流模板库、模型库、Agent 节点库、能力库、模块库、运行历史、工程设置 |
-| [run](src/run/) | 技能选择、过程模型与侧卡检查器、轨迹分页、交付与快照订阅 |
-| [workflow](src/workflow/) | 画布、画布与帧栏、节点状态映射、模块双击导航、端口、图操作、编辑历史与视口 |
+| [run](src/run/) | 技能选择、过程模型与侧卡检查器、团队子图（teamLogic / TeamWorkspace / TeamInspector）、轨迹分页、交付与快照订阅 |
+| [workflow](src/workflow/) | 画布、画布与帧栏、节点状态映射、模块双击导航、团队依赖边与全览团队层、端口、图操作、编辑历史与视口 |
 | [approval](src/approval/) | 待处理交互、问题卡与队列、草稿同步、Shell 审批与执行预览 |
 | [conversation](src/conversation/)、[delivery](src/delivery/) | 讨论与公开发言、规格与受审文件 |
 | [layout](src/layout/)、[theme](src/theme/)、[primitives](src/primitives/)、[shared](src/shared/) | 面板分隔条与断点、语义配色、图标、复制、Markdown、JSON 输入与展开图遍历 |
 
-在仓库根目录运行 `npm run build`、`npm test` 和 `npm run test:e2e`。客户端单元测试覆盖运行绑定与模式、节点状态、模块双击与帧导航、问题队列与草稿、侧卡/底部面板/快照渲染、图操作与端口、角色与模块解析、桌面外壳、租约与设置；浏览器前置条件和场景见[端到端测试](../../tests/e2e/README.md)。测试分层与验收场景见[测试策略](../../docs/development/testing.md)和[工作台验收场景](../../docs/development/acceptance.md)。
+在仓库根目录运行 `npm run build`、`npm test` 和 `npm run test:e2e`。客户端单元测试覆盖运行绑定与模式、节点状态、模块双击与帧导航、问题队列与草稿、侧卡/底部面板/快照渲染、团队子图模型与组件、图操作与端口、角色与模块解析、桌面外壳、租约与设置；浏览器前置条件和场景见[端到端测试](../../tests/e2e/README.md)。测试分层与验收场景见[测试策略](../../docs/development/testing.md)和[工作台验收场景](../../docs/development/acceptance.md)。
 
-[工作流全览](../../docs/guides/canvas.md#5-工作流全览)独立布局根草稿或公开运行帧。全览只读，按实例路径保留选中和展开状态。节点路径、类型、排序、边及展开层级决定布局，状态刷新复用坐标。[端口变更对话框](src/workflow/InterfaceDialog.tsx)收集模板、调用目标与工具参数变化影响的连线，编辑器一次提交配置和连线。退出全览后可在侧卡查看[团队详情](src/run/TeamView.tsx)。
+[工作流全览](../../docs/guides/canvas.md#5-工作流全览)独立布局根草稿或公开运行帧。全览只读，按实例路径保留选中和展开状态。节点路径、类型、排序、边及展开层级决定布局，状态刷新复用坐标。展开编排器时显示同一团队模型生成的团队层，双击进入团队视图；无团队记录时显示说明且不可展开。[端口变更对话框](src/workflow/InterfaceDialog.tsx)收集模板、调用目标与工具参数变化影响的连线，编辑器一次提交配置和连线。退出全览后可在侧卡查看[团队详情](src/run/TeamInspector.tsx)。
 
 输入正文支持放大编辑。记忆池、注释和交互节点的连线规则见[文本图边界](../../docs/backend/modules.md#4-文本图边界)。

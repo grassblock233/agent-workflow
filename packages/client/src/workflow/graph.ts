@@ -1,6 +1,7 @@
 import type { Graph, Node, Edge, Workflow, Shape, Ports } from '@weave/contracts';
 import { discussionPorts, prepareTextGraph, textParameters, type TextGraph, portTypes, source, target, executionEdges, memoryAccess, validateMemoryEdge, type MemoryEdge } from '@weave/workflow/graph';
 import type { NodeCatalog } from '../api/index';
+import { supervisorKind, supervisorTitle } from './teamNodes';
 import { resolveAgentDefinition } from '../library/agentLogic';
 import {
   resolveCallTarget,
@@ -299,6 +300,7 @@ export function titleFor(t: { type: string; title: string; name: string }) {
 }
 
 export function nodeKind(n: Node, types: NodeCatalog) {
+  if (n.type === 'agent' && n.config.mode === 'supervisor') return supervisorKind;
   const meta = types.nodes.find(
     (t) => t.type === n.type && ((n.type !== 'module' && n.type !== 'tool') || n.config.name === t.name),
   );
@@ -306,6 +308,7 @@ export function nodeKind(n: Node, types: NodeCatalog) {
 }
 
 export function nodeTitle(n: Node, types: NodeCatalog) {
+  if (n.type === 'agent' && n.config.mode === 'supervisor') return supervisorTitle(n.label);
   if (n.type === 'memory' && typeof n.config.name === 'string') return n.config.name.trim();
   if (String(n.type) === 'call') {
     const target = resolveCallTarget(n.config, types.projectWorkflows);

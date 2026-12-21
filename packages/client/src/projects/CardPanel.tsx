@@ -105,6 +105,7 @@ export function NodeDirectory({
 export function CardPanel<T extends string>({
   id,
   label,
+  teamView,
   tabs,
   activeTab,
   collapsed,
@@ -115,6 +116,7 @@ export function CardPanel<T extends string>({
 }: {
   id: string;
   label: string;
+  teamView?: boolean;
   tabs: readonly { id: T; title: string; label: string; icon: IconName }[];
   activeTab: T;
   collapsed: boolean;
@@ -128,6 +130,7 @@ export function CardPanel<T extends string>({
       data-collapsed={collapsed}
       inert={collapsed}
       className="studio-card"
+      data-team={teamView}
       data-tab={activeTab}
       id={id}
       aria-label={label}
