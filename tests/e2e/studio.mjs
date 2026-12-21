@@ -961,24 +961,40 @@ try {
   assert.ok(await waitForSlide());
   // 收起后内容保持挂载但不可见。
   await page.locator('.studio-bottom').waitFor({ state: 'hidden' });
-  const expandBox = await expandPanel.boundingBox();
   const workspace = page.locator('.studio-workspace');
   const bounds = await workspace.boundingBox();
   assert.equal(await workspace.locator('.studio-bottom-strip, .studio-bottom:visible').count(), 0);
   assert.equal((await workspace.locator('.studio-workarea').boundingBox()).height, bounds.height);
-  assert.ok(Math.abs(expandBox.x + expandBox.width / 2 - bounds.x - bounds.width / 2) < 1);
+  const sideCard = workspace.locator('.studio-card');
+  const waitForCardTransition = () => sideCard.evaluate((element) =>
+    Promise.all(element.getAnimations().map((animation) => animation.finished)));
+  async function assertBottomButtonCentered(besideCard) {
+    await waitForCardTransition();
+    const [canvas, toggle, card] = await Promise.all([
+      workspace.locator('.studio-editor-pane:visible').boundingBox(),
+      expandPanel.boundingBox(),
+      sideCard.boundingBox(),
+    ]);
+    assert.ok(Math.abs(toggle.x + toggle.width / 2 - canvas.x - canvas.width / 2) < 1);
+    if (besideCard) assert.ok(Math.abs(canvas.x + canvas.width - card.x) < 1);
+    await expandPanel.click({ trial: true });
+  }
+  await assertBottomButtonCentered(true);
   const originalCardGrip = await cardResize.boundingBox();
   await cardResize.press('End');
-  await page.waitForFunction(() => {
-    const button = document.querySelector('.studio-bottom-restore');
-    const box = button.getBoundingClientRect();
-    return document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2)?.closest('.studio-card');
-  });
+  await assertBottomButtonCentered(true);
   const wideCardGrip = await cardResize.boundingBox();
   await page.mouse.move(wideCardGrip.x + wideCardGrip.width / 2, wideCardGrip.y + 50);
   await page.mouse.down();
   await page.mouse.move(originalCardGrip.x + originalCardGrip.width / 2, wideCardGrip.y + 50);
   await page.mouse.up();
+  await button('收起卡片').click();
+  await assertBottomButtonCentered(false);
+  await button('展开右侧卡片').click();
+  await page.setViewportSize({ ...originalViewport, width: 390 });
+  await assertBottomButtonCentered(false);
+  await page.setViewportSize(originalViewport);
+  await assertBottomButtonCentered(true);
   await expandPanel.click();
   assert.ok(await waitForSlide());
   assert.equal((await slot.boundingBox()).height, panelHeight);

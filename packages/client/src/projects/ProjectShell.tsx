@@ -2849,138 +2849,149 @@ export default function ProjectShell({
               >
                 <div className="studio-workarea">
                   <div className="studio-canvas-area">
-                    <div
-                      className="studio-editor-pane"
-                      hidden={!!snapshot || teamVisible}
-                    >
-                      {!resources && !resourcesError ? (
-                        <p className="studio-state" role="status">
-                          正在读取节点目录与本机资源…
-                        </p>
-                      ) : resourcesError ? (
-                        <div className="studio-state">
-                          <h2>无法进入编辑器</h2>
-                          <p className="proj-alert" role="alert">
-                            {resourcesError}
+                    <div className="studio-canvas-stage">
+                      <div
+                        className="studio-editor-pane"
+                        hidden={!!snapshot || teamVisible}
+                      >
+                        {!resources && !resourcesError ? (
+                          <p className="studio-state" role="status">
+                            正在读取节点目录与本机资源…
                           </p>
-                          <div className="studio-state-actions">
-                            <button
-                              type="button"
-                              className="proj-btn"
-                              onClick={() => void reloadResources()}
-                            >
-                              重试
-                            </button>
-                          </div>
-                        </div>
-                      ) : openTabs.length && resources ? (
-                        <div className="studio-canvas-stack">
-                          {openTabs.map((id) => {
-                            const workflow = workflowsById.get(id);
-                            if (!workflow) return null;
-                            const active = id === activeId;
-                            const editing = active && !snapshot;
-                            return (
-                              <div
-                                key={id}
-                                className="studio-tab-pane main"
-                                data-editor-pane={id}
-                                hidden={!editing}
-                              >
-                                <Editor
-                                  key={id + ':' + (reloads[id] ?? 0)}
-                                  initial={workflow}
-                                  catalog={catalog!}
-                                  types={nodeTypes!}
-                                  project={editorProjectFor(workflow)}
-                                  embedded
-                                  visible={editing && !snapshot && !teamVisible}
-                                  active={workspaceView && editing && !locked}
-                                  pane={id}
-                                  locked={active ? locked : !!overviews[id] || starting===id || !!project.runs.find(r=>r.workflowId===id && r.live!==false && isActivePhase(runPhase(r.status)))}
-                                  allowLaunch={editing && mode==='edit'&&!inspecting&&!teamVisible}
-                                  projection={editing ? projection : undefined}
-                                  navigation={editing ? (teamVisible ? null : navigation) : null}
-                                  statusOverlay={editing ? editOverlay : undefined}
-                                  onEnterNode={
-                                    id === activeId
-                                      ? (nodeId, kind, enterDraft) =>
-                                          handleEditorEnter(id, nodeId, kind, enterDraft)
-                                      : undefined
-                                  }
-                                  onState={(state) => updateEditorState(id, state)}
-                                  bindActions={bindActionsFor(id)}
-                                />
-                              </div>
-                            );
-                          })}
-                        </div>
-                      ) : (
-                        <div className="studio-state">
-                          <h2>
-                            {project.workflows.length ? '没有打开的工作流标签' : '这个工程还没有工作流'}
-                          </h2>
-                          <p>
-                            {project.workflows.length
-                              ? '从左侧“工作流”列表打开一个标签；关闭标签不会删除工作流文件。'
-                              : '可以新建空白工作流，也可以选择模板创建工作流。'}
-                          </p>
-                          <div className="studio-state-actions">
-                            {project.workflows.length > 0 && (
+                        ) : resourcesError ? (
+                          <div className="studio-state">
+                            <h2>无法进入编辑器</h2>
+                            <p className="proj-alert" role="alert">
+                              {resourcesError}
+                            </p>
+                            <div className="studio-state-actions">
                               <button
                                 type="button"
                                 className="proj-btn"
-                                onClick={() => openWorkflow(project.workflows[0].id)}
+                                onClick={() => void reloadResources()}
                               >
-                                打开首个工作流
+                                重试
                               </button>
-                            )}
-                            <button
-                              type="button"
-                              className="proj-btn primary"
-                              onClick={(event) => openNewWorkflow(event.currentTarget)}
-                            >
-                              <Icon name="plus-lg" size={14} /> 新建工作流
-                            </button>
+                            </div>
                           </div>
-                        </div>
-                      )}
-                    </div>
-                    {snapshot && (
-                      snapshotLiveView && snapshotFrame ? (
-                        <div className="studio-snapshot-pane" hidden={teamVisible}>
-                          {!teamVisible && navigation}
-                          <Canvas types={nodeTypes??{nodes:[],operators:[],tools:[]}} readOnly
-                            graph={snapshotFrame.graph} onSelect={onSnapshotCanvasSelect} {...projection}/>
-                        </div>
-                      ) : (
-                        <div className="studio-state studio-run-loading">
-                          {snapshotStream.loadingError ? (
-                            <>
-                              <h2>无法读取运行快照</h2>
-                              <p className="proj-alert" role="alert">
-                                {snapshotStream.loadingError}
-                              </p>
-                              <div className="studio-state-actions">
+                        ) : openTabs.length && resources ? (
+                          <div className="studio-canvas-stack">
+                            {openTabs.map((id) => {
+                              const workflow = workflowsById.get(id);
+                              if (!workflow) return null;
+                              const active = id === activeId;
+                              const editing = active && !snapshot;
+                              return (
+                                <div
+                                  key={id}
+                                  className="studio-tab-pane main"
+                                  data-editor-pane={id}
+                                  hidden={!editing}
+                                >
+                                  <Editor
+                                    key={id + ':' + (reloads[id] ?? 0)}
+                                    initial={workflow}
+                                    catalog={catalog!}
+                                    types={nodeTypes!}
+                                    project={editorProjectFor(workflow)}
+                                    embedded
+                                    visible={editing && !snapshot && !teamVisible}
+                                    active={workspaceView && editing && !locked}
+                                    pane={id}
+                                    locked={active ? locked : !!overviews[id] || starting===id || !!project.runs.find(r=>r.workflowId===id && r.live!==false && isActivePhase(runPhase(r.status)))}
+                                    allowLaunch={editing && mode==='edit'&&!inspecting&&!teamVisible}
+                                    projection={editing ? projection : undefined}
+                                    navigation={editing ? (teamVisible ? null : navigation) : null}
+                                    statusOverlay={editing ? editOverlay : undefined}
+                                    onEnterNode={
+                                      id === activeId
+                                        ? (nodeId, kind, enterDraft) =>
+                                            handleEditorEnter(id, nodeId, kind, enterDraft)
+                                        : undefined
+                                    }
+                                    onState={(state) => updateEditorState(id, state)}
+                                    bindActions={bindActionsFor(id)}
+                                  />
+                                </div>
+                              );
+                            })}
+                          </div>
+                        ) : (
+                          <div className="studio-state">
+                            <h2>
+                              {project.workflows.length ? '没有打开的工作流标签' : '这个工程还没有工作流'}
+                            </h2>
+                            <p>
+                              {project.workflows.length
+                                ? '从左侧“工作流”列表打开一个标签；关闭标签不会删除工作流文件。'
+                                : '可以新建空白工作流，也可以选择模板创建工作流。'}
+                            </p>
+                            <div className="studio-state-actions">
+                              {project.workflows.length > 0 && (
                                 <button
                                   type="button"
                                   className="proj-btn"
-                                  onClick={() => setRetrySnapshot((value) => value + 1)}
+                                  onClick={() => openWorkflow(project.workflows[0].id)}
                                 >
-                                  重试
+                                  打开首个工作流
                                 </button>
-                                <button type="button" className="proj-btn" onClick={closeSnapshot}>
-                                  返回
-                                </button>
-                              </div>
-                            </>
-                          ) : (
-                            <p role="status">正在读取只读快照…</p>
-                          )}
-                        </div>
-                      )
-                    )}
-                    {teamWorkspace}
+                              )}
+                              <button
+                                type="button"
+                                className="proj-btn primary"
+                                onClick={(event) => openNewWorkflow(event.currentTarget)}
+                              >
+                                <Icon name="plus-lg" size={14} /> 新建工作流
+                              </button>
+                            </div>
+                          </div>
+                        )}
+                      </div>
+                      {snapshot && (
+                        snapshotLiveView && snapshotFrame ? (
+                          <div className="studio-snapshot-pane" hidden={teamVisible}>
+                            {!teamVisible && navigation}
+                            <Canvas types={nodeTypes??{nodes:[],operators:[],tools:[]}} readOnly
+                              graph={snapshotFrame.graph} onSelect={onSnapshotCanvasSelect} {...projection}/>
+                          </div>
+                        ) : (
+                          <div className="studio-state studio-run-loading">
+                            {snapshotStream.loadingError ? (
+                              <>
+                                <h2>无法读取运行快照</h2>
+                                <p className="proj-alert" role="alert">
+                                  {snapshotStream.loadingError}
+                                </p>
+                                <div className="studio-state-actions">
+                                  <button
+                                    type="button"
+                                    className="proj-btn"
+                                    onClick={() => setRetrySnapshot((value) => value + 1)}
+                                  >
+                                    重试
+                                  </button>
+                                  <button type="button" className="proj-btn" onClick={closeSnapshot}>
+                                    返回
+                                  </button>
+                                </div>
+                              </>
+                            ) : (
+                              <p role="status">正在读取只读快照…</p>
+                            )}
+                          </div>
+                        )
+                      )}
+                      {teamWorkspace}
+                      {!expanded && bottomCollapsed && (
+                        <button
+                          type="button"
+                          className="proj-btn studio-bottom-restore"
+                          onClick={() => updateBottomCollapsed(false)}
+                        >
+                          <Icon name="chevron-up" size={13} /> 展开底部面板
+                        </button>
+                      )}
+                    </div>
                     {!snapshot && mode==='run' && activeStream.loadingError && (
                       <button className="proj-btn" onClick={()=>activeStream.refresh()}>重试 · {activeStream.loadingError}</button>
                     )}
@@ -3049,15 +3060,6 @@ export default function ProjectShell({
                         }}
                         onNotice={report}
                       />
-                    )}
-                    {!expanded && bottomCollapsed && (
-                      <button
-                        type="button"
-                        className="proj-btn studio-bottom-restore"
-                        onClick={() => updateBottomCollapsed(false)}
-                      >
-                        <Icon name="chevron-up" size={13} /> 展开底部面板
-                      </button>
                     )}
                   </div>
                 </div>

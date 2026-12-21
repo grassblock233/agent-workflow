@@ -750,6 +750,9 @@ fieldset.properties[disabled] {
   max-width: 680px;
   margin-inline: auto;
 }
+.studio-canvas-stage:has(> .studio-bottom-restore) ~ .question-card {
+  bottom: var(--studio-bottom-restore-clearance);
+}
 @media (max-width: 760px) {
   .question-card,
   .studio-card:not([data-collapsed='true']) ~ .question-card {

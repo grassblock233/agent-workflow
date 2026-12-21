@@ -621,6 +621,9 @@
   display: flex;
 }
 .studio-canvas-area {
+  --studio-bottom-restore-offset: 14px;
+  --studio-bottom-restore-height: 28px;
+  --studio-bottom-restore-clearance: calc(var(--studio-bottom-restore-offset) + var(--studio-bottom-restore-height) + 8px);
   position: relative;
   flex: 1;
   min-width: 0;
@@ -629,6 +632,13 @@
   overflow: hidden;
   isolation: isolate;
   background: var(--paper);
+}
+.studio-canvas-stage {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
 }
 .studio-editor-pane {
   --studio-card-inset: 12px;
@@ -1131,11 +1141,11 @@
 .proj-btn.studio-bottom-restore {
   flex: none;
   white-space: nowrap;
-  min-height: 28px;
+  min-height: var(--studio-bottom-restore-height);
   padding: 3px 8px;
   font-size: 12px;
   position: absolute;
-  bottom: 14px;
+  bottom: var(--studio-bottom-restore-offset);
   left: 50%;
   transform: translateX(-50%);
   z-index: 10;
@@ -1387,6 +1397,9 @@
   }
   .studio-card[data-collapsed='true'] {
     transform: translateX(24px);
+  }
+  .studio-canvas-stage:has(> .studio-bottom-restore) ~ .studio-card {
+    bottom: var(--studio-bottom-restore-clearance);
   }
   .studio-bottom {
     height: 200px;
