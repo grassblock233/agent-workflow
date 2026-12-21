@@ -12,7 +12,7 @@ import { projects } from '../src/api/projects';
 import {
   copyConflictPath,
   createProjectProblem,
-  entryWorkflowId,
+  restoreWorkflowTabs,
   modelOptionLabel,
   nextWorkflowName,
   parseHash,
@@ -118,29 +118,17 @@ test('工程 hash 路由与编码可以往返，未知 hash 回到欢迎页', ()
   });
 });
 
-test('首开工作流优先使用模板的默认工作流，否则回退到列表首个', () => {
-  const withDefault = project({
-    template: { id: 'software-development', name: '软件开发' },
-    workflows: [workflow('task-execution', '任务执行'), workflow('requirement-analysis', '需求分析')],
-  });
-  const templates = [template('software-development', 'requirement-analysis'), template('blank', 'main')];
-  assert.equal(entryWorkflowId(withDefault, templates), 'requirement-analysis');
-  assert.equal(entryWorkflowId(withDefault), 'task-execution');
-  assert.equal(
-    entryWorkflowId(
-      project({ template: { id: 'blank', name: '空白' }, workflows: [workflow('main')] }),
-      templates,
-    ),
-    'main',
-  );
-  assert.equal(entryWorkflowId(project({ workflows: [] }), templates), undefined);
-  assert.equal(
-    entryWorkflowId(
-      project({ template: { id: 'blank', name: '空白' }, workflows: [workflow('x')] }),
-      [template('blank', 'main')],
-    ),
-    'x',
-  );
+test('工作流标签保留有效顺序、选中项和空列表，兼容旧拖动记录', () => {
+  const p = project({ workflows: [workflow('a'), workflow('b'), workflow('c')] });
+  for (const raw of [null, '{', '{}', '{"tabs":[]}', '{"tabs":[null,1,"missing"]}']) {
+    assert.deepEqual(restoreWorkflowTabs(p, raw), { tabs: [], active: undefined });
+  }
+  assert.deepEqual(restoreWorkflowTabs(p, '["b","missing","b","a"]'), { tabs: ['b', 'a'], active: 'b' });
+  assert.deepEqual(restoreWorkflowTabs(p, '{"tabs":["b","a"],"active":"a"}'), { tabs: ['b', 'a'], active: 'a' });
+  assert.deepEqual(restoreWorkflowTabs(p, '{"tabs":["b"],"active":"c"}'), { tabs: ['b'], active: 'b' });
+});
+
+test('按 ID 查找工作流', () => {
   const list = project({ workflows: [workflow('a'), workflow('b')] });
   assert.equal(pickWorkflow(list, 'b')?.id, 'b');
   assert.equal(pickWorkflow(list, 'missing')?.id, 'a');

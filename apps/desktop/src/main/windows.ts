@@ -58,6 +58,7 @@ export type WindowLifecycleHandler = {
 };
 
 export type WindowManagerOptions = {
+  accent: () => WindowState['accent'];
   table: WindowTable;
   preloadPath: string;
   resources: ResourcePaths;
@@ -455,6 +456,7 @@ export class WindowManager {
     return {
       ...WindowTable.stateOf(record),
       themeSource: nativeTheme.themeSource,
+      accent: this.options.accent(),
       theme: nativeTheme.shouldUseDarkColors ? 'dark' : 'light',
     };
   }

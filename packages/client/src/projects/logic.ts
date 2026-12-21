@@ -80,13 +80,22 @@ export function projectRunHash(projectId: string, runId: string) {
   return 'project/' + encodeURIComponent(projectId) + '/run/' + encodeURIComponent(runId);
 }
 
-export function entryWorkflowId(
-  project: ProjectInfo,
-  templates?: ProjectTemplateSummary[],
-): string | undefined {
-  const preferred = templates?.find((t) => t.id === project.template?.id)?.defaultWorkflow;
-  if (preferred && project.workflows.some((w) => w.id === preferred)) return preferred;
-  return project.workflows[0]?.id;
+export function restoreWorkflowTabs(project: ProjectInfo, raw: string | null) {
+  const available = new Set(project.workflows.map((workflow) => workflow.id));
+  let saved: unknown;
+  try {
+    saved = JSON.parse(raw ?? 'null');
+  } catch {
+    saved = null;
+  }
+  // Older versions stored just the ordered IDs after a drag.
+  const record = saved && typeof saved === 'object' ? saved : {};
+  const ids = 'tabs' in record ? record.tabs : record;
+  const active = 'active' in record ? record.active : undefined;
+  const tabs = Array.isArray(ids)
+    ? ids.filter((id): id is string => typeof id === 'string' && available.delete(id))
+    : [];
+  return { tabs, active: typeof active === 'string' && tabs.includes(active) ? active : tabs[0] };
 }
 
 export function pickWorkflow(project: ProjectInfo, workflowId?: string): Resource<Workflow> | undefined {

@@ -19,7 +19,7 @@
   height: 100dvh;
   display: flex;
   flex-direction: column;
-  background: var(--paper);
+  background: light-dark(var(--surface-soft), #0d1011);
   border-right: 1px solid var(--line);
 }
 /* 分隔条用居中的强调线表示焦点，避免浏览器描出整个拖动热区。 */
@@ -1603,6 +1603,22 @@
   background: var(--surface-soft);
   color: var(--ink-2);
   border: 1px solid transparent;
+}
+.appearance-dialog fieldset + fieldset {
+  margin-top: 16px;
+}
+.accent-options {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+.accent-swatch {
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  color: var(--on-accent);
+  background: var(--accent);
+  pointer-events: none;
 }
 .appearance-options input {
   position: absolute;

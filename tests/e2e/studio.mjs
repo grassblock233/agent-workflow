@@ -61,7 +61,7 @@ try {
   await page.goto(url);
   await page.locator('.welcome').waitFor();
   const darkBrand = await brandColors();
-  assert.deepEqual(darkBrand, ['rgb(24, 58, 54)', 'rgb(113, 221, 201)']);
+  assert.deepEqual(darkBrand, ['rgb(54, 54, 54)', 'rgb(237, 237, 237)']);
   assert.equal(await scheme(), 'dark');
   assert.equal(await page.getByLabel('外观主题').count(), 0);
   await button('新建工程').click();
@@ -72,6 +72,8 @@ try {
   await create.locator('input[name="proj-template"][value="blank"]').check();
   await create.getByRole('button', { name: '创建工程', exact: true }).click();
   await create.waitFor({ state: 'detached' });
+  await page.locator('.studio-tabs-empty').waitFor();
+  await page.locator('.studio-workflow-link').filter({ hasText: '主流程' }).click();
   await page.waitForURL(/#project\/[^/]+\/workflow\/main/);
   await page.locator('.studio-shell').waitFor();
   {
@@ -136,7 +138,7 @@ try {
   assert.deepEqual(await brandColors(), darkBrand);
   await page.emulateMedia({ colorScheme: 'light' });
   assert.equal(await scheme(), 'light');
-  assert.deepEqual(await brandColors(), ['rgb(234, 244, 242)', 'rgb(15, 118, 110)']);
+  assert.deepEqual(await brandColors(), ['rgb(237, 237, 237)', 'rgb(38, 38, 38)']);
   await page.locator('.studio-tab').filter({ hasText: '主流程' }).waitFor();
   assert.equal(await button('菜单').locator('i').count(), 1);
   assert.equal(await button('菜单').innerText(), '');
@@ -154,6 +156,12 @@ try {
   const appearance = page.getByRole('dialog', { name: '设置', exact: true });
   const theme = name => appearance.getByRole('radio', { name });
   assert.equal(await theme('跟随系统').isChecked(), true);
+  assert.equal(await theme('黑白灰').isChecked(), true);
+  await theme('绿色').check();
+  assert.deepEqual(await brandColors(), ['rgb(234, 244, 242)', 'rgb(15, 118, 110)']);
+  await theme('蓝色').check();
+  assert.deepEqual(await brandColors(), ['rgb(234, 242, 255)', 'rgb(29, 86, 197)']);
+  await theme('紫色').check();
   await theme('深色').check();
   assert.equal(await scheme(), 'dark');
   await page.reload();
@@ -161,6 +169,10 @@ try {
   assert.equal(await scheme(), 'dark');
   await button('工程菜单').click();
   await button('设置').click();
+  assert.equal(await theme('紫色').isChecked(), true);
+  assert.deepEqual(await brandColors(), ['rgb(53, 37, 78)', 'rgb(198, 165, 255)']);
+  await theme('黑白灰').check();
+  assert.deepEqual(await brandColors(), darkBrand);
   await theme('浅色').check();
   await page.emulateMedia({ colorScheme: 'dark' });
   assert.equal(await scheme(), 'light');

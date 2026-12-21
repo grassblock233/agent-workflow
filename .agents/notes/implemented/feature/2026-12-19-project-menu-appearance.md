@@ -11,6 +11,7 @@ Status: implemented
 - [工程菜单](../../../../packages/client/src/projects/ProjectMenu.tsx)在展开时显示工程名和路径，常驻入口只显示齿轮和设置文字，避免和标题栏重复。关闭复用原有草稿确认、运行占用检查和编辑引用释放。帮助打开固定仓库地址，桌面复用受限外链桥接。
 - 设置窗口提供通用设置、[工程设置](../../../../packages/client/src/library/ProjectSettings.tsx)和[模型配置](../../../../packages/client/src/library/ModelSettings.tsx)。旧的模型链接直接打开模型配置，保留当前画布。切换分类保留未提交的表单。工程设置只负责名称、路径迁移和工具授权。
 - 通用设置提供浅色、深色与跟随系统。浏览器用 `weave.appearance` 存储固定选择，切回系统时删除。保留[系统配色与侧栏简化](../simplification/2026-12-18-system-theme.md)中移除全局设置路由、忽略旧主题键的决定，取代仅跟随系统和底部单按钮的限制。
+- 主题色与明暗模式独立保存。浏览器的 `weave.accent` 和桌面配置的 `accent` 缺省时使用黑白灰，保留绿色并提供蓝色和紫色。桌面 `setTheme` 每次只提交变化的那一项，避免一个窗口用旧的明暗模式覆盖另一个窗口的新选择。`WindowState.accent` 同步到工作台、加载页和故障页。
 - 桌面主进程通过 `setTheme` 校验并保存配置，沿用[标题栏与原生交互](2026-12-19-desktop-titlebar-and-native-interactions.md)的窗口广播。`themeSource` 驱动选项，`theme` 驱动渲染，选择同色固定主题也要广播。
 
 ## Alternatives considered
@@ -20,4 +21,4 @@ Status: implemented
 
 ## Consequences
 
-主题切换保留编辑现场，关闭工程多一次菜单操作。两端分别保存偏好，桌面桥接需要同步维护预加载与客户端契约。浏览器验收覆盖刷新和恢复系统配色，Electron 测试核对非法值拒绝、配置落盘和多窗口同步。
+主题切换保留编辑现场，关闭工程多一次菜单操作。两端分别保存偏好，桌面桥接需要同步维护预加载与客户端契约。浏览器验收覆盖四种主题色、刷新和恢复系统配色，Electron 测试核对非法值拒绝、配置落盘和多窗口同步。

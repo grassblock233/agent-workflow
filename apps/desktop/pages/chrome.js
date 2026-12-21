@@ -11,7 +11,8 @@
     maximizeButton.textContent = maximized ? '❐' : '□';
   }
 
-  function syncTheme(theme) {
+  function syncTheme({ theme, accent }) {
+    document.documentElement.dataset.accent = accent;
     if (theme === 'light' || theme === 'dark') document.documentElement.dataset.theme = theme;
   }
 
@@ -28,7 +29,7 @@
         const result = await bridge.windowAction(action);
         if (result && result.ok && result.value) {
           syncMaximize(Boolean(result.value.maximized));
-          syncTheme(result.value.theme);
+          syncTheme(result.value);
         }
       } catch {
         // 窗口控制失败时保留页面状态，用户可再次操作。
@@ -42,7 +43,7 @@
       .then((result) => {
         if (result && result.ok && result.value) {
           syncMaximize(Boolean(result.value.maximized));
-          syncTheme(result.value.theme);
+          syncTheme(result.value);
         }
       })
       .catch(() => undefined);
@@ -52,7 +53,7 @@
       bridge.onWindowState((state) => {
         if (state) {
           syncMaximize(Boolean(state.maximized));
-          syncTheme(state.theme);
+          syncTheme(state);
         }
       });
     } catch {

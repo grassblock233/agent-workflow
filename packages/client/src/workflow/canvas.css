@@ -117,7 +117,7 @@
 }
 .studio-canvas-area,
 .flow {
-  --canvas-dot: light-dark(#d6e1df, #3d514f);
+  --canvas-dot: color-mix(in srgb, var(--accent) 20%, var(--paper));
 }
 .flow {
   --port-json: light-dark(#8059bf, #b99be8);

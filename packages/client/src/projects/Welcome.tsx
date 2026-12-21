@@ -19,7 +19,6 @@ import DirectoryDialog, { type SelectFailure } from './DirectoryDialog';
 import {
   copyConflictMessage,
   describeProjectError,
-  entryWorkflowId,
   errorCode,
   formatOpenedAt,
   groupBackgroundRuns,
@@ -169,7 +168,7 @@ export default function Welcome({ onEnter, desktop = false, onRegisterCommands }
   async function enter(project: ProjectInfo) {
     let activated = false;
     try {
-      await onEnter(project.id, entryWorkflowId(project, templates));
+      await onEnter(project.id);
       activated = true;
     } finally {
       // 桌面欢迎页与工程窗口各自持有页面会话；进入成功后回收欢迎页的临时编辑引用，

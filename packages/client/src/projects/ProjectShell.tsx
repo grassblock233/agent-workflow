@@ -95,6 +95,7 @@ import {
   projectHash,
   projectPageHash,
   projectRunHash,
+  restoreWorkflowTabs,
   simpleError,
   type ProjectPageView,
   type ProjectView,
@@ -363,9 +364,9 @@ export default function ProjectShell({
         setProjectError('');
         if (!tabsInitialized.current) {
           tabsInitialized.current = true;
-          const remaining = new Set(result.workflows.map((workflow) => workflow.id));
-          const saved = readIdOrder(tabOrderKey).filter((id) => remaining.delete(id));
-          setOpenTabs([...saved, ...remaining]);
+          const saved = restoreWorkflowTabs(result, readPref(tabOrderKey));
+          lastActive.current = saved.active;
+          setOpenTabs(saved.tabs);
         }
       }
       return result;
@@ -482,9 +483,12 @@ export default function ProjectShell({
     const ids = new Set(project.workflows.map((workflow) => workflow.id));
     setOpenTabs((previous) => {
       const next = previous.filter((id) => ids.has(id));
+      if (workflowId && ids.has(workflowId) && !next.includes(workflowId)) {
+        return [...next, workflowId];
+      }
       return next.length === previous.length ? previous : next;
     });
-  }, [project]);
+  }, [project, workflowId]);
 
   // Per-workflow bindings: prefer an active local run, otherwise keep the confirmed/last run.
   useEffect(() => {
@@ -531,9 +535,6 @@ export default function ProjectShell({
     if (view === 'runs' || runId) void refreshRuns();
   }, [view, runId, refreshRuns]);
 
-  useEffect(() => {
-    if (workflowId && openTabs.includes(workflowId)) lastActive.current = workflowId;
-  }, [workflowId, openTabs]);
 
   useEffect(() => {
     if (!drawer) return;
@@ -627,6 +628,12 @@ export default function ProjectShell({
         ? lastActive.current
         : openTabs[0];
   const activeWorkflow = activeId ? workflowsById.get(activeId) : undefined;
+  const tabsReady = !!project && tabsInitialized.current;
+  useEffect(() => {
+    if (!tabsReady) return;
+    lastActive.current = activeId;
+    writePref(tabOrderKey, JSON.stringify({ tabs: openTabs, active: activeId }));
+  }, [tabsReady, tabOrderKey, openTabs, activeId]);
   const activeEditor = useRef(activeId);
   activeEditor.current = activeId;
   const activeState = activeId ? editorStates[activeId] : undefined;
@@ -1348,7 +1355,7 @@ export default function ProjectShell({
   }
 
   function goWorkflow() {
-    const target = activeId ?? openTabs[0] ?? project?.workflows[0]?.id;
+    const target = activeId;
     if (target) openWorkflow(target);
     else {
       if (narrow) setDrawer(false);
@@ -1439,7 +1446,6 @@ export default function ProjectShell({
     const next = current.filter((tab) => tab !== id);
     next.splice(to, 0, id);
     setOpenTabs(next);
-    writePref(tabOrderKey, JSON.stringify(next));
   }
 
   function closeTabNow(id: string, navigate = true) {

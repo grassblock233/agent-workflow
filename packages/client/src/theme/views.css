@@ -90,7 +90,7 @@
 
 .node-card .data-port.compatible {
   background: var(--accent);
-  box-shadow: 0 0 0 5px #0f766e38;
+  box-shadow: 0 0 0 5px color-mix(in srgb, var(--accent) 22%, transparent);
 }
 
 

@@ -216,6 +216,8 @@ try {
   await create.locator('input[name="proj-template"][value="blank"]').check();
   await create.getByRole('button', { name: '创建工程', exact: true }).click();
   await create.waitFor({ state: 'detached' });
+  await page.locator('.studio-tabs-empty').waitFor();
+  await page.locator('.studio-workflow-link').filter({ hasText: '主流程' }).click();
   await page.waitForURL(/#project\/[^/]+\/workflow\/main/);
   const projectId = decodeURIComponent(/#project\/([^/]+)/.exec(page.url())![1]!);
   await page.locator('.studio-shell').waitFor();

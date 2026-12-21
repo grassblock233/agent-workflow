@@ -20,7 +20,7 @@ import '../run/workflow-result.css';
 import '../run/team.css';
 import '../library/library.css';
 import '../desktop/desktop.css';
-import { appearanceKey, restoreWebAppearance } from './ProjectMenu';
+import { accentKey, appearanceKey, restoreWebAppearance } from './ProjectMenu';
 import ProjectShell from './ProjectShell';
 import Welcome from './Welcome';
 import { projectHash, projectRunHash, type ProjectRoute } from './logic';
@@ -65,7 +65,9 @@ export function ProjectApp() {
     if (desktop) return;
     restoreWebAppearance();
     const sync = (event: StorageEvent) => {
-      if (event.key === appearanceKey || event.key === null) restoreWebAppearance();
+      if (event.key === appearanceKey || event.key === accentKey || event.key === null) {
+        restoreWebAppearance();
+      }
     };
     window.addEventListener('storage', sync);
     return () => window.removeEventListener('storage', sync);

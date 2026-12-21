@@ -84,6 +84,7 @@ try {
   await page.goto(url);
   await page.locator('.welcome').waitFor();
   await createProject('资源验收工程', 'proj-src', 'requirement-analysis');
+  await page.locator('.studio-workflow-link').filter({ hasText: '需求分析' }).click();
   await page.waitForURL(/#project\/[^/]+\/workflow\/requirement-analysis/);
 
   assert.equal(await nav('模型库').count(), 0);
@@ -220,6 +221,8 @@ try {
   await button('关闭工程').click();
   await page.locator('.welcome').waitFor();
   await createProject('第二工程', 'proj-b', 'blank');
+  await page.locator('.studio-tabs-empty').waitFor();
+  await page.locator('.studio-workflow-link').filter({ hasText: '主流程' }).click();
   await page.waitForURL(/#project\/[^/]+\/workflow\/main/);
   await nav('Agent 节点库').click();
   await page.getByRole('heading', { name: 'Agent 节点库' }).waitFor();

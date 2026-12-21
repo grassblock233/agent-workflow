@@ -80,6 +80,7 @@ export type WindowState = {
   /** 主进程当前生效的配色；系统配色变化时随窗口状态一起推送。 */
   theme: 'light' | 'dark';
   themeSource: 'system' | 'light' | 'dark';
+  accent: 'gray' | 'green' | 'blue' | 'purple';
 };
 
 export type DirectoryChoice =
@@ -159,7 +160,7 @@ export type ActivateProjectResult = {
 };
 
 export type WeaveBridge = {
-  setTheme(theme: WindowState['themeSource']): Promise<BridgeResult<void>>;
+  setTheme(value: WindowState['themeSource'] | WindowState['accent']): Promise<BridgeResult<void>>;
   windowState(): Promise<BridgeResult<WindowState>>;
   windowAction(action: WindowAction): Promise<BridgeResult<WindowState>>;
   showWelcome(): Promise<BridgeResult<{ windowId: string }>>;

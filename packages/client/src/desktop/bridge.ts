@@ -46,6 +46,7 @@ export type DesktopWindowState = {
   fullScreen: boolean;
   theme: 'light' | 'dark';
   themeSource: 'system' | 'light' | 'dark';
+  accent: 'gray' | 'green' | 'blue' | 'purple';
 };
 
 export type DesktopDirectoryChoice =
@@ -111,7 +112,7 @@ export type DesktopAppInfo = {
 };
 
 export type DesktopBridge = {
-  setTheme(theme: DesktopWindowState['themeSource']): Promise<DesktopResult<void>>;
+  setTheme(value: DesktopWindowState['themeSource'] | DesktopWindowState['accent']): Promise<DesktopResult<void>>;
   windowState(): Promise<DesktopResult<DesktopWindowState>>;
   windowAction(action: DesktopWindowAction): Promise<DesktopResult<DesktopWindowState>>;
   showWelcome(): Promise<DesktopResult<{ windowId: string }>>;

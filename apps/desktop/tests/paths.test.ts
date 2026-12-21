@@ -123,7 +123,11 @@ test('desktop.json 缺失使用默认主题，有效配置被读取', (t) => {
   writeFileSync(file, JSON.stringify({ theme: 'dark', future: true }));
   const loaded = new DesktopConfigStore(file);
   assert.equal(loaded.ok, true);
-  assert.equal(loaded.value.theme, 'dark');
+  assert.deepEqual(loaded.value, { theme: 'dark', accent: 'gray' });
+  loaded.save({ accent: 'purple' });
+  assert.deepEqual(new DesktopConfigStore(file).value, { theme: 'dark', accent: 'purple' });
+  loaded.save({ theme: 'light' });
+  assert.deepEqual(new DesktopConfigStore(file).value, { theme: 'light', accent: 'purple' });
 });
 
 test('损坏配置保留原件并报告，修复前拒绝覆盖', (t) => {
@@ -132,6 +136,7 @@ test('损坏配置保留原件并报告，修复前拒绝覆盖', (t) => {
     ['broken.json', '{"theme":', 'CONFIG_CORRUPT'],
     ['array.json', '[]', 'CONFIG_CORRUPT'],
     ['theme.json', JSON.stringify({ theme: 'neon' }), 'CONFIG_CORRUPT'],
+    ['accent.json', JSON.stringify({ accent: 'neon' }), 'CONFIG_CORRUPT'],
   ] as const) {
     const file = join(root, name);
     writeFileSync(file, content);
