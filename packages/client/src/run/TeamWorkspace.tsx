@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { TeamBoardView, TeamTaskView } from '@weave/contracts';
 import type { NodeCatalog } from '../api/index';
 import Canvas from '../workflow/Canvas';
@@ -149,7 +149,7 @@ export function TeamTaskList({
           <h3>共享任务板</h3>
         </header>
         <p className="team-empty-note" role="status">
-          {preview ? '计划尚未包含任务。' : '当前代次暂无任务。'}
+          {preview ? '计划尚未包含任务。' : team ? '当前代次暂无任务。' : '尚未生成团队。'}
         </p>
       </section>
     );
@@ -166,7 +166,7 @@ export function TeamTaskList({
           const status = teamTaskStatus(task, preview);
           const owner = teamTaskOwner(task, context);
           const depends = teamTaskDepends(task, tasks);
-          const tree = teamTaskTree(task, board, plan?.version);
+          const tree = teamTaskTree(task, board, plan?.version, team?.id);
           const writer = teamTreeWriterLabel(tree, team, board);
           const basis = teamTaskBasis(task, tasks);
           const planOrigin =
@@ -512,15 +512,54 @@ export default function TeamWorkspace(props: TeamWorkspaceProps) {
     team ? team.id : 'no-team',
   ].join('|');
   const previousLayer = useRef(layerKey);
+  const previousFollow = useRef(follow);
   // Follow-mode switches preserve the reader's current viewport instead of forcing a new fit.
   if (previousLayer.current !== layerKey) {
-    if (follow) {
+    // Only an event-driven switch while already following carries the previous viewport. A manual
+    // return from an old layer to "follow latest" must use the target layer's own view or fit.
+    if (follow && previousFollow.current) {
       const previous = memory.get(previousLayer.current);
       if (previous?.viewport && !memory.get(layerKey)?.viewport)
         memory.set(layerKey, { viewport: previous.viewport });
     }
     previousLayer.current = layerKey;
   }
+  previousFollow.current = follow;
+  // Remember the selected node/edge per team layer. Returning to an earlier generation restores
+  // its selection, and a preview member maps to the matching real member by plan position.
+  const selectionByLayer = useRef(new Map<string, { member?: string; edgeKey?: string }>());
+  const previousSelectionLayer = useRef(layerKey);
+  useLayoutEffect(() => {
+    const saved = selectionByLayer.current.get(layerKey);
+    if (previousSelectionLayer.current !== layerKey) {
+      const previous =
+        selectionByLayer.current.get(previousSelectionLayer.current) ?? {
+          member: state.member,
+          edgeKey: state.edgeKey,
+        };
+      const next =
+        saved ??
+        (() => {
+          let member = previous.member;
+          let edgeKey = previous.edgeKey;
+          if (member && !model.nodes.some((node) => node.id === member)) {
+            const preview = /^preview:\d+:(\d+)$/.exec(member);
+            member = preview ? model.members[Number(preview[1])]?.id : undefined;
+          }
+          if (member && !model.nodes.some((node) => node.id === member)) member = undefined;
+          if (edgeKey && !model.edges.some((edge) => edge.key === edgeKey)) edgeKey = undefined;
+          return { member, edgeKey };
+        })();
+      previousSelectionLayer.current = layerKey;
+      if (next.member !== state.member || next.edgeKey !== state.edgeKey) {
+        onChange({ member: next.member, edgeKey: next.edgeKey });
+        return;
+      }
+      selectionByLayer.current.set(layerKey, next);
+      return;
+    }
+    selectionByLayer.current.set(layerKey, { member: state.member, edgeKey: state.edgeKey });
+  }, [layerKey, state.member, state.edgeKey]);
   const hasEmptyGraph = !model.members.length;
   const emptyGraphText = !hasRecord
     ? '尚未生成团队。运行工作流后，这里会显示本轮团队与任务依赖。'
@@ -694,7 +733,7 @@ export default function TeamWorkspace(props: TeamWorkspaceProps) {
         <div className="team-summary-line">
           <span className="team-summary">
             {plan
-              ? `第 ${roundOptions.find((option) => option.slotId === (plan.slot ?? ''))?.round ?? '—'} 轮 · 计划 v${plan.version}`
+              ? `第 ${roundOptions.find((option) => (option.slotId ?? '') === (plan.slot ?? ''))?.round ?? '—'} 轮 · 计划 v${plan.version}`
               : '尚未生成计划'}
             {team ? ` · 第 ${team.generation} 代 · ${teamStatusLabel(team.status)}` : preview ? ' · 计划预览' : ''}
           </span>
@@ -711,6 +750,8 @@ export default function TeamWorkspace(props: TeamWorkspaceProps) {
               key={item.id}
               type="button"
               role="tab"
+              id={'team-tab-' + item.id}
+              aria-controls={'team-panel-' + item.id}
               aria-selected={tab === item.id}
               className={'team-tab' + (tab === item.id ? ' is-active' : '')}
               onClick={() => onChange({ tab: item.id })}
@@ -725,6 +766,8 @@ export default function TeamWorkspace(props: TeamWorkspaceProps) {
           className="team-graph"
           role="tabpanel"
           aria-label="团队图"
+          id="team-panel-graph"
+          aria-labelledby="team-tab-graph"
           hidden={tab !== 'graph'}
         >
           <Canvas
@@ -752,9 +795,12 @@ export default function TeamWorkspace(props: TeamWorkspaceProps) {
           className="team-panel team-task-panel"
           role="tabpanel"
           aria-label="任务清单"
+          id="team-panel-tasks"
+          aria-labelledby="team-tab-tasks"
           hidden={tab !== 'tasks'}
         >
           <TeamTaskList
+            key={layerKey}
             tasks={model.tasks}
             board={board}
             plan={plan}
@@ -768,6 +814,8 @@ export default function TeamWorkspace(props: TeamWorkspaceProps) {
           className="team-panel team-message-panel"
           role="tabpanel"
           aria-label="消息"
+          id="team-panel-messages"
+          aria-labelledby="team-tab-messages"
           hidden={tab !== 'messages'}
         >
           <TeamMessages team={team} board={board} preview={preview} />

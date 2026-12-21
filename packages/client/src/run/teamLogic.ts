@@ -27,7 +27,8 @@ export type TeamTree = TeamBoardView['trees'][number];
 
 export const TEAM_ORCHESTRATOR_ID = '@orchestrator';
 export const TEAM_ORCHESTRATOR_NAME = '编排器';
-export const TEAM_EDGE_OFFSET = 46;
+/** Lane offset that clears the 252px member cards so a reverse edge stays visible and clickable. */
+export const TEAM_EDGE_OFFSET = 168;
 
 export const TEAM_TABS = [
   { id: 'graph', label: '团队图' },
@@ -451,9 +452,14 @@ export function teamTaskTree(
   task: TeamTaskView,
   board: TeamBoardView | undefined,
   planVersion: number | undefined,
+  teamId?: string,
 ): TeamTree | undefined {
   if (!board?.trees || !task.tree) return undefined;
-  const matches = board.trees.filter((tree) => tree.id === task.tree);
+  const all = board.trees.filter((tree) => tree.id === task.tree);
+  // The same logical tree can be re-leased in a later rebuilding generation. Prefer the lease
+  // bound to the selected team; older projections without `team` keep the previous fallback.
+  const scoped = teamId ? all.filter((tree) => !tree.team || tree.team === teamId) : all;
+  const matches = scoped.length ? scoped : all;
   const byVersion = matches.find((tree) => tree.version === planVersion);
   return byVersion ?? matches.at(-1);
 }
@@ -706,10 +712,9 @@ export function teamMemberOverlay(member: TeamMember, team: TeamEntry): NodeOver
     .filter((assignment) => assignment.member === member.id)
     .sort((a, b) => a.started - b.started);
   const latest = assignments.at(-1);
-  const task = team.tasks.find(
-    (entry) =>
-      entry.owner === member.id && (!latest?.task || entry.id === latest.task),
-  );
+  const task = latest?.task
+    ? team.tasks.find((entry) => entry.owner === member.id && entry.id === latest.task)
+    : undefined;
   const reason = task?.wait ?? task?.blocker ?? latest?.blocked;
   switch (member.status) {
     case 'running':
@@ -786,7 +791,9 @@ export function buildTeamGraphModel(input: BuildTeamGraphInput): TeamGraphModel 
         status: 'idle',
       }));
   const orchNode = orchestratorNode(input.ownerNode);
-  const orchSlot = frame && board ? teamSupervisorSlots(frame, board.owner)[0] : undefined;
+  const orchSlots = frame && board ? teamSupervisorSlots(frame, board.owner) : [];
+  const orchSlot =
+    (plan?.slot ? orchSlots.find((slot) => slot.id === plan.slot) : undefined) ?? orchSlots[0];
   const orchOverlay = teamOrchestratorOverlay({
     team,
     plan,
@@ -882,6 +889,11 @@ export function buildTeamGraphModel(input: BuildTeamGraphInput): TeamGraphModel 
         assigned.add(reverse.key);
       }
     }
+  }
+  // A cycle can produce a backward edge without a matching reverse edge. Give it a lane too,
+  // otherwise it would run through the member cards in the same way as an opposite pair.
+  for (const edge of edges) {
+    if (edge.back && edge.offset === 0) edge.offset = TEAM_EDGE_OFFSET;
   }
   // Cycle-safe layered layout: orchestrator above all members, ranks by row.
   const rows = new Map<number, string[]>();

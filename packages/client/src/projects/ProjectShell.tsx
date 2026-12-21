@@ -1886,20 +1886,19 @@ export default function ProjectShell({
       return;
     }
     const targetFrameId = crumb.frameId;
-    if (targetFrameId && targetFrameId !== teamState.frameId) {
+    if (targetFrameId) {
+      const sameFrame = (snapshot ? snapshotView.frameId : runView.frameId) === targetFrameId;
       if (snapshot) {
         setSnapshotView((previous) => ({
           ...previous,
           frameId: targetFrameId,
-          selected: undefined,
-          edge: undefined,
+          ...(sameFrame ? {} : { selected: undefined, edge: undefined }),
           team: previous.team ? { ...previous.team, open: false } : undefined,
         }));
       } else {
         updateRunView({
           frameId: targetFrameId,
-          selected: undefined,
-          edge: undefined,
+          ...(sameFrame ? {} : { selected: undefined, edge: undefined }),
           team: { ...teamState, open: false },
         });
       }
@@ -2231,6 +2230,7 @@ export default function ProjectShell({
       online: teamOnline,
       runStatus: teamView?.status,
       refreshKey: teamView?.version ?? 0,
+      fragments: activeStream.fragments,
       drafts: teamDraftsRef.current,
       onSent: refreshActiveRun,
       onOpenMessages: () => updateTeamView({ tab: 'messages' }),

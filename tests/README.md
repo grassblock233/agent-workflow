@@ -2,18 +2,19 @@
 
 > 本文件记录各轮验收的范围、环境、结果与未验证项，属于历史记录。当前可重复的行为契约见[工作台验收场景](../docs/development/acceptance.md)，测试入口与分层见[测试策略](../docs/development/testing.md)。下文“通过”只代表对应日期与提交范围内的记录，不代表当前分支已重新验证。
 
-## 当前验证范围（2026-12-21 团队子图与自主协作）
+## 当前验证范围（2026-12-21 团队子图与自主协作审查修复）
 
-本轮范围：计划推荐负责人与成员自主认领、归属/执行分派/写入权分离、批准范围内补充任务与重规划、改派现场核对、收尾检查、就绪提示与消息分离、用户消息运行操作，以及主画布只读团队子图、任务清单、消息、依赖详情、版本/代次选择与全览团队层。文档同步见[文档总览](../docs/README.md)，决策记录见[团队自主认领与主画布团队子图](../.agents/notes/implemented/architecture/2026-12-21-team-autonomy-and-subgraph.md)。
+本轮范围：计划推荐负责人与成员自主认领、归属/执行分派/写入权分离、批准范围内补充任务与重规划、改派现场核对、收尾检查、就绪提示与消息分离、用户消息运行操作，以及主画布只读团队子图、任务清单、消息、依赖详情、版本/代次选择与全览团队层。审查修复覆盖失败命令回滚、阻塞重规划清理、有效模型与角色/执行者一致性，以及团队页签/面包屑样式、反向依赖边、成员切换滚动位置、嵌套面包屑与全览返回帧。文档同步见[文档总览](../docs/README.md)，决策记录见[团队自主认领与主画布团队子图](../.agents/notes/implemented/architecture/2026-12-21-team-autonomy-and-subgraph.md)和[团队运行中的命令回滚与重规划清理](../.agents/notes/implemented/bug-fix/2026-12-21-team-command-rollback-and-replan-cleanup.md)。
 
 | 项目 | 入口与当前状态 |
 | --- | --- |
-| 任务板与自主协作 | [任务板测试](../packages/workflow-modules/tests/board.test.ts)覆盖原子认领、重放、资格、补充任务范围、释放改派与就绪提示；[自主协作集成](integration/team-autonomy.test.ts)覆盖 B01–B08、M01–M03、M05–M06，并在 B05 重规划与 M04 相关断言中核对旧代与同名新成员地址隔离；[团队集成](integration/team.test.ts)、[交付集成](integration/team-delivery.test.ts)、[两轮交付](integration/two-rounds.test.ts)迁移到协调/认领流程并保留 B09 补充任务进入候选与交付、旧代保留、重启与中断恢复 |
-| 团队子图 | [团队模型测试](../packages/client/tests/teamLogic.test.ts)与[团队视图测试](../packages/client/tests/teamView.test.ts)覆盖节点复用、依赖边合并/反向/环安全、版本与代次跟随、消息/任务/依赖侧卡、发送禁用与草稿隔离、全览团队层；[工程交付](e2e/business.ts)与[团队视图](e2e/team.ts)浏览器回归覆盖计划预览、轮次切换、历史只读、空团队、只读拖拽快捷键、上次运行与草稿修改标注 |
-| 文档与笔记 | `npm run verify-notes`：90 篇活动笔记的树、格式、相对链接与 45 篇归档封印通过 |
+| 任务板与自主协作 | [任务板测试](../packages/workflow-modules/tests/board.test.ts)覆盖原子认领、重放、资格、补充任务范围、释放改派、就绪提示、角色与执行者一致性、补充成员有效模型范围；[自主协作集成](integration/team-autonomy.test.ts)覆盖 B01–B08、M01–M03、M05–M06，并在 B05 重规划与 M04 相关断言中核对旧代与同名新成员地址隔离，另覆盖运行中失败命令回滚、干净现场阻塞重规划与脏现场隔离；[团队集成](integration/team.test.ts)、[交付集成](integration/team-delivery.test.ts)、[两轮交付](integration/two-rounds.test.ts)迁移到协调/认领流程并保留 B09 补充任务进入候选与交付、旧代保留、重启与中断恢复 |
+| 团队子图 | [团队模型测试](../packages/client/tests/teamLogic.test.ts)与[团队视图测试](../packages/client/tests/teamView.test.ts)覆盖节点复用、依赖边合并/反向/环安全、旧轮次编排器状态、成员原因隔离、重建代次工作树、版本与代次跟随、消息/任务/依赖侧卡、发送禁用与草稿隔离、全览团队层、预览拟派任务、回滚边路径与页签结构；[工程交付](e2e/business.ts)与[团队视图](e2e/team.ts)浏览器回归覆盖计划预览、轮次切换、历史只读、空团队、只读拖拽快捷键、上次运行与草稿修改标注 |
+| 浏览器人工核对 | 全览展开团队后从父级模块面包屑返回对应帧；编辑态嵌套面包屑返回根图并恢复原选中；反向依赖边可见且可打开任务对详情；切换成员时侧卡回到顶部；实时成员侧卡与运行检查器样式一致；1024px 宽度下团队页签与选择器换行后仍可操作 |
+| 文档与笔记 | `npm run verify-notes`：91 篇活动笔记的树、格式、相对链接与 45 篇归档封印通过 |
 | `npm run check` | 通过（0 项 TypeScript 错误） |
 | `npm run build` | 通过；Vite 仅提示既有 chunk 体积 |
-| `npm test` | 718 项：713 通过、5 跳过、0 失败（Linux，Node.js 24.24.0，2026-12-21）；跳过项为未构建桌面产物时的 DEB/构建清单用例 |
+| `npm test` | 723 项：718 通过、5 跳过、0 失败（Linux，Node.js 24.24.0，2026-12-21）；跳过项为未构建桌面产物时的 DEB/构建清单用例 |
 | `npm run test:e2e` | 八套全部通过：`welcome.mjs`、`canvas.ts`、`studio.mjs`、`library.mjs`、`agent.ts`、`business.ts`、`team.ts`、`capabilities.ts`（构建后运行） |
 | 桌面测试与安装包 | `npm run test:desktop`：108 项，103 通过、5 跳过、0 失败；本轮未改动桌面外壳，未重新运行 `desktop:build` 或 `desktop:deb` |
 

@@ -85,6 +85,26 @@ function LabeledEdge({
  * top). Opposite directions between the same two members receive opposite lane offsets so both
  * stay visible; cycles in the member view are legal because the task graph is authoritative.
  */
+export function teamEdgePath(
+  sourceX: number,
+  sourceY: number,
+  targetX: number,
+  targetY: number,
+  offset = 0,
+) {
+  const dy = targetY - sourceY;
+  const stretch = Math.max(36, Math.min(160, Math.abs(dy) * 0.42 || 60));
+  // A reverse edge runs from a bottom port to a top port above it. Both control points must
+  // leave their ports toward the target, otherwise the curve loops below the source and leaves
+  // the fitted canvas. Forward edges keep the familiar top-to-bottom S curve.
+  const direction = dy < 0 ? -1 : 1;
+  return (
+    'M ' + sourceX + ' ' + sourceY +
+    ' C ' + (sourceX + offset) + ' ' + (sourceY + stretch * direction) +
+    ', ' + (targetX + offset) + ' ' + (targetY - stretch * direction) +
+    ', ' + targetX + ' ' + targetY
+  );
+}
 function TeamEdge({
   id,
   sourceX,
@@ -96,13 +116,7 @@ function TeamEdge({
   data,
 }: EdgeProps) {
   const offset = Number((data as { offset?: number } | undefined)?.offset ?? 0);
-  const dy = targetY - sourceY;
-  const stretch = Math.max(36, Math.min(160, Math.abs(dy) * 0.42 || 60));
-  const path =
-    'M ' + sourceX + ' ' + sourceY +
-    ' C ' + (sourceX + offset) + ' ' + (sourceY + stretch) +
-    ', ' + (targetX + offset) + ' ' + (targetY - stretch) +
-    ', ' + targetX + ' ' + targetY;
+  const path = teamEdgePath(sourceX, sourceY, targetX, targetY, offset);
   return <BaseEdge id={id} path={path} markerEnd={markerEnd} style={style} interactionWidth={18} />;
 }
 const edgeTypes = { labeled: LabeledEdge, team: TeamEdge };
@@ -270,9 +284,10 @@ function View(props: CanvasProps) {
     initialFit.current = false;
     if (!manual.current && !overview) void flow.fitView({ maxZoom: 1, padding: 0.08 });
   }, [initialized, props.visible, flow, overview]);
-  // Only user resizing in automatic edit mode should refit an existing diagram.
+  // Refit an initial view when its container settles, including the read-only team canvas whose
+  // surrounding panels can change size during the first render. A manual pan/zoom disables this.
   const autoResize = useRef(false);
-  autoResize.current = !readOnly && props.visible !== false;
+  autoResize.current = props.visible !== false;
   useEffect(() => {
     const el = surface.current;
     if (!el) return;
@@ -282,7 +297,7 @@ function View(props: CanvasProps) {
       const changed = width !== el.clientWidth || height !== el.clientHeight;
       width = el.clientWidth;
       height = el.clientHeight;
-      if (changed && width && height && autoResize.current && !manual.current)
+      if (changed && width && height && autoResize.current && !manual.current && !overview)
         void flow.fitView({ maxZoom: 1, padding: 0.08 });
     });
     observer.observe(el);

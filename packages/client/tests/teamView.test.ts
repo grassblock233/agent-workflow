@@ -16,6 +16,7 @@ import type { RunSnapshot } from '../src/run/types';
 import SideCard from '../src/projects/SideCard';
 import RunInspector from '../src/run/RunInspector';
 import TeamWorkspace from '../src/run/TeamWorkspace';
+import { teamEdgePath } from '../src/workflow/Canvas';
 import {
   TeamEdgeInspector,
   TeamInspector,
@@ -25,6 +26,7 @@ import {
 } from '../src/run/TeamInspector';
 import { TeamMessages, TeamTaskList } from '../src/run/TeamWorkspace';
 import {
+  TEAM_EDGE_OFFSET,
   TEAM_ORCHESTRATOR_ID,
   buildTeamGraphModel,
   resolveTeamSelection,
@@ -279,6 +281,8 @@ test('成员空闲说明与普通节点状态；计划预览禁用发送且标�
   assert.match(previewHtml, /拟派成员：后端开发/);
   assert.match(previewHtml, /计划预览期间不能发送消息/);
   assert.match(previewHtml, /计划预览：该成员尚未创建执行实例/);
+  assert.match(previewHtml, /拟派任务/);
+  assert.match(previewHtml, /后端接口/);
   assert.match(previewHtml, /textarea[^>]*disabled/);
   assert.match(previewHtml, /class="proj-btn primary team-send-submit"[^>]*disabled/);
 
@@ -603,6 +607,23 @@ test('团队工作区：团队栏/面包屑/选择器/跟随最新/有更新/页
   assert.match(emptyHtml, /class="team-graph-empty"/);
   assert.match(emptyHtml, /尚未生成团队/);
   assert.match(emptyHtml, /尚未生成计划/);
+});
+
+test('团队依赖边在正向与反向都朝目标端口弯曲，反向边不再绕出画布', () => {
+  const forward = teamEdgePath(100, 200, 100, 424, 0);
+  const forwardControls = /^M 100 200 C 100 ([\d.]+), 100 ([\d.]+), 100 424$/.exec(forward);
+  assert.ok(forwardControls);
+  assert.ok(Number(forwardControls[1]) > 200 && Number(forwardControls[1]) < 424);
+  assert.ok(Number(forwardControls[2]) > 200 && Number(forwardControls[2]) < 424);
+
+  const reverse = teamEdgePath(100, 424, 100, 200, -TEAM_EDGE_OFFSET);
+  const reverseControls = /^M 100 424 C (-?[\d.]+) ([\d.]+), (-?[\d.]+) ([\d.]+), 100 200$/.exec(reverse);
+  assert.ok(reverseControls);
+  assert.equal(Number(reverseControls[1]), 100 - TEAM_EDGE_OFFSET);
+  assert.equal(Number(reverseControls[3]), 100 - TEAM_EDGE_OFFSET);
+  // Both controls stay between the reverse edge's ports; the old path looped below the source.
+  assert.ok(Number(reverseControls[2]) < 424 && Number(reverseControls[2]) > 200);
+  assert.ok(Number(reverseControls[4]) < 424 && Number(reverseControls[4]) > 200);
 });
 
 test('侧卡团队模式使用 TeamInspector/TeamEdgeInspector，普通运行页仅提供“进入团队”入口', () => {

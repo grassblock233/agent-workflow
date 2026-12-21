@@ -6,6 +6,7 @@ import NodeStatusBadge from '../workflow/NodeStatusBadge';
 import ProcessView from './ProcessView';
 import type { RunSnapshot } from './types';
 import { useRunTrace } from './useRunTrace';
+import type { FragmentStore } from '../conversation/discussionRows';
 import {
   memberTraceTarget,
   orchestratorTraceTarget,
@@ -47,6 +48,8 @@ export type TeamSideContext = {
   online: boolean;
   runStatus?: string;
   refreshKey: number;
+  /** Live public fragments for the selected call; history and snapshots have none. */
+  fragments?: FragmentStore;
   /** Drafts keyed by team.id + recipient; shared by the whole team view. */
   drafts?: Map<string, { body: string; wake: boolean }>;
   onSent?: () => void;
@@ -183,7 +186,7 @@ function SendArea({
         wake: draft.wake,
         expectedVersion: view.version,
       });
-      if (store.get(sendingKey)?.body === body) store.delete(sendingKey);
+      if (store.get(sendingKey)?.body.trim() === body) store.delete(sendingKey);
       bump((value) => value + 1);
       setStatus({
         kind: 'ok',
@@ -287,7 +290,7 @@ function MemberTaskList({
   empty: string;
 }) {
   return (
-    <section className="team-inspector-section team-current-task" aria-label={title}>
+    <section className="team-inspector-section run-inspector-section team-current-task" aria-label={title}>
       <h4>{title}</h4>
       {tasks.length ? (
         <ul className="team-current-tasks">
@@ -338,13 +341,14 @@ export function TeamInspector({
     online,
     runStatus,
     refreshKey,
+    fragments,
   } = context;
   const isOrchestrator = selected.kind === 'orchestrator';
   const isPreviewMember = selected.kind === 'preview';
   const member = !isOrchestrator && !isPreviewMember
     ? team?.members.find((entry) => entry.id === selected.memberId)
     : undefined;
-  const planning = !plan && !team && (!!board || live);
+  const planning = live && !plan && !team && (!!board || live);
   const trace = isOrchestrator
     ? orchestratorTraceTarget({
         runId,
@@ -446,17 +450,23 @@ export function TeamInspector({
           计划 v{plan.version} 拟派成员 {selected.name}（{selected.template ?? '成员'}）；计划预览阶段尚未创建真实成员实例。
         </p>
       )}
-      {!isPreviewMember && (
-        <MemberTaskList
-          tasks={
-            isOrchestrator
-              ? currentTasks.filter((task) => task.wait || task.blocker)
+      <MemberTaskList
+        tasks={
+          isOrchestrator
+            ? currentTasks.filter((task) => task.wait || task.blocker)
+            : isPreviewMember
+              ? currentTasks
               : currentTasks.filter((task) => !task.sha)
-          }
-          title={taskTitle}
-          empty={isOrchestrator ? '当前没有等待或阻塞的任务。' : '该成员当前没有正在执行或等待的任务。'}
-        />
-      )}
+        }
+        title={taskTitle}
+        empty={
+          isOrchestrator
+            ? '当前没有等待或阻塞的任务。'
+            : isPreviewMember
+              ? '计划没有给该拟派成员分配任务。'
+              : '该成员当前没有正在执行或等待的任务。'
+        }
+      />
       {!isOrchestrator && !isPreviewMember && member && member.status === 'idle' && (
         <p className="run-hint">成员空闲只表示当前没有正在执行的调用；公开回复与工具活动保留在下方记录中。</p>
       )}
@@ -477,7 +487,8 @@ export function TeamInspector({
           <ProcessView
             key={selected.id + '|' + (team?.id ?? 'plan:' + (plan?.version ?? 'none'))}
             entries={entries}
-            slotId={selected.id}
+            slotId={trace.node}
+            fragments={fragments}
             running={running}
             loading={loading}
             error={undefined}
@@ -490,7 +501,7 @@ export function TeamInspector({
           </button>
         )}
       </section>
-      <section className="team-inspector-section team-related-messages" aria-label="相关消息">
+      <section className="team-inspector-section run-inspector-section team-related-messages" aria-label="相关消息">
         <div className="team-section-head">
           <h4>相关消息</h4>
           {context.onOpenMessages && team && (

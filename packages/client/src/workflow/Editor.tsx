@@ -155,6 +155,7 @@ export default function Editor({
 }) {
   const { draft, commit, path, navigate, selection, select, travel, reset: resetDraft, canUndo, canRedo } =
     useEditorHistory(initial.value);
+  const pathSelection = useRef(new Map<string, string[]>());
   const selected = selection.at(-1);
   const views = useRef(new Map<string, CanvasMemory>());
   const clipboard = useRef<Selection>(undefined);
@@ -272,12 +273,8 @@ export default function Editor({
       if (!blocked()) set({ ...draft, name });
     },
     enter: (id) => { if(!blocked()) enter(id); },
-    navigate: (next) => {
-      if (blocked()) return;
-      navigate(next);
-      choose();
-      reset();
-    },
+    // Path navigation is read-only and must also work while the team view locks editing.
+    navigate: (next) => go(next),
     select: (id) => { if(!blocked()) choose(id); },
   };
   useEffect(() => {
@@ -333,6 +330,7 @@ export default function Editor({
     const target = graph.nodes.find((n) =>
       tokens.some((t) => t === n.id || t.startsWith(n.id + '.') || t.startsWith('["' + n.id + '",')),
     );
+    rememberPathSelection();
     navigate(ids);
     choose(target?.id);
   }
@@ -363,10 +361,28 @@ export default function Editor({
   function choose(id?: string) {
     chooseMany(id ? [id] : []);
   }
-  function enter(id: string) {
-    navigate([...path, id]);
-    choose();
+  function rememberPathSelection(ids = selection) {
+    pathSelection.current.set(JSON.stringify(path), ids);
+  }
+  function restorePathSelection(next: string[]) {
+    const target = subgraph(draft, next);
+    const remembered = pathSelection.current.get(JSON.stringify(next)) ?? [];
+    return remembered.filter((id) => target.nodes.some((node) => node.id === id));
+  }
+  function go(next: string[], fromSelection?: string[]) {
+    if (JSON.stringify(next) === JSON.stringify(path)) return;
+    try {
+      subgraph(draft, next);
+    } catch {
+      return;
+    }
+    rememberPathSelection(fromSelection);
+    navigate(next);
+    chooseMany(restorePathSelection(next));
     reset();
+  }
+  function enter(id: string) {
+    go([...path, id], [...new Set([id, ...selection])]);
   }
   function enterFromCanvas(id: string) {
     const target = g.nodes.find((item) => item.id === id);
@@ -722,8 +738,7 @@ export default function Editor({
                 title={name}
                 aria-current={i === path.length ? 'page' : undefined}
                 onClick={() => {
-                  navigate(path.slice(0, i));
-                  choose();
+                  go(path.slice(0, i));
                 }}
               >
                 {name}

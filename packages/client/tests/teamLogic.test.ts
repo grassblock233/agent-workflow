@@ -43,6 +43,7 @@ import {
   teamTaskOwner,
   teamTaskSourceLabel,
   teamTaskStatus,
+  teamTaskTree,
   teamTeamsForPlan,
   type TeamEntry,
   type TeamMember,
@@ -290,6 +291,22 @@ test('轮次、计划与团队选择列表以槽/版本/团队 ID 为键', () =>
   const manualPlan = resolveTeamSelection(b, { follow: false, pin: { planVersion: 2 } });
   assert.equal(manualPlan.team?.id, 'team-round2');
   assert.equal(manualPlan.slotId, 'slot-2');
+
+  // A pinned older team must read its own round slot rather than the current round's status.
+  const pinnedOld = resolveTeamSelection(b, {
+    follow: false,
+    pin: { planVersion: 1, teamId: 'team-gen1' },
+  });
+  const oldModel = buildTeamGraphModel({
+    board: b,
+    plan: pinnedOld.plan,
+    team: pinnedOld.team,
+    ownerNode: supervisor,
+    frame,
+    runStatus: 'running',
+  });
+  assert.equal(oldModel.orchestrator.overlay?.status, 'completed');
+  assert.equal(oldModel.orchestrator.overlay?.round, 1);
 });
 
 test('团队图复用普通 Agent 节点与任务依赖；同向合并、自环/未认领不画、反向错开、成环安全', () => {
@@ -415,6 +432,22 @@ test('团队图复用普通 Agent 节点与任务依赖；同向合并、自环/
   // Cycle-safe layout does not throw or loop; the overview does not call it a dependency cycle.
   assert.deepEqual(dependencyRanks(['a', 'b'], [{ from: 'a', to: 'b' }, { from: 'b', to: 'a' }]), { a: 0, b: 1 });
   assert.deepEqual(dependencyRanks(['a', 'b'], [{ from: 'b', to: 'a' }]), { a: 1, b: 0 });
+
+  // A three-member cycle has a backward edge without a direct reverse pair. It still gets a
+  // lane offset so the arrow stays outside the cards.
+  const cycle3 = team({
+    tasks: [
+      task({ id: 'X', title: 'A 前置', member: '数据库开发', owner: 'm-db', sha: 'sha-x' }),
+      task({ id: 'Y', title: 'B 依赖', member: '后端开发', owner: 'm-api', depends: ['X'] }),
+      task({ id: 'Z', title: 'C 依赖', member: '前端开发', owner: 'm-ui', depends: ['Y'] }),
+      task({ id: 'W', title: 'A 收尾', member: '数据库开发', owner: 'm-db', depends: ['Z'] }),
+    ],
+  });
+  const cycle3Model = buildTeamGraphModel({ board: b, plan: selection.plan, team: cycle3, ownerNode: supervisor });
+  const backOnly = cycle3Model.edges.find((edge) => edge.key === 'm-ui->m-db')!;
+  assert.ok(backOnly);
+  assert.equal(backOnly.back, true);
+  assert.equal(backOnly.offset, TEAM_EDGE_OFFSET);
 });
 
 test('成员状态映射回普通节点状态；任务状态、负责人、创建者与依据可查', () => {
@@ -440,6 +473,13 @@ test('成员状态映射回普通节点状态；任务状态、负责人、创�
   });
   assert.equal(teamMemberOverlay(releasedBlocked.members[0], releasedBlocked)?.status, 'blocked');
   assert.equal(teamMemberOverlay(releasedBlocked.members[0], releasedBlocked)?.reason, '团队关闭');
+  const tasklessRunning = team({
+    members: [member('m-run', '运行', 'running')],
+    assignments: [{ id: 'a-run', member: 'm-run', started: 1 }],
+    tasks: [task({ id: 'A', title: '等待', member: '运行', owner: 'm-run', wait: '等待并发名额' })],
+  });
+  // A coordination call without a task must not inherit the reason of an unrelated owned task.
+  assert.equal(teamMemberOverlay(tasklessRunning.members[0], tasklessRunning)?.reason, undefined);
   // Only ordinary NodeStatus values are emitted.
   const ordinary = new Set([
     'pending', 'running', 'waiting', 'paused', 'completed', 'failed', 'blocked',
@@ -481,6 +521,21 @@ test('成员状态映射回普通节点状态；任务状态、负责人、创�
   assert.equal(teamTaskSourceLabel(base.tasks[0]), '计划');
   assert.equal(teamTaskBasis(supplemental, tasks), '集成测试（D）');
   assert.equal(teamTaskCreator(base.tasks[0], { board: b, team: base, preview: false }), '计划');
+  // A logical tree re-leased by a later generation resolves to the selected team's record.
+  const reusedTreeBoard = board({
+    trees: [
+      {
+        id: 'tree-数据库开发', generation: 1, version: 1, branch: 'weave/old', path: '/tmp/old',
+        head: 'old', writer: 'as-old', team: 'team-gen1',
+      },
+      {
+        id: 'tree-数据库开发', generation: 2, version: 1, branch: 'weave/new', path: '/tmp/new',
+        head: 'new', writer: 'as-new', team: 'team-gen2',
+      },
+    ],
+  });
+  assert.equal(teamTaskTree(base.tasks[0], reusedTreeBoard, 1, 'team-gen1')?.head, 'old');
+  assert.equal(teamTaskTree(base.tasks[0], reusedTreeBoard, 1, 'team-gen2')?.head, 'new');
 
   // Orchestrator / selected node helpers.
   const selection = resolveTeamSelection(b, { follow: true });

@@ -525,6 +525,22 @@ export default function SideCard({
       area.style.removeProperty('--card-space');
     };
   }, [panelRef]);
+  // A new team node, dependency edge, plan or generation starts a new reading target. Reset the
+  // card scroll to its heading while leaving the position untouched for live updates of the same
+  // selection.
+  const teamSelectionKey = team
+    ? [
+        team.context.runId ?? '',
+        team.context.source,
+        team.context.plan?.version ?? '',
+        team.context.team?.id ?? '',
+        team.edge?.key ?? team.selected?.id ?? 'empty',
+      ].join('|')
+    : '';
+  useLayoutEffect(() => {
+    if (!teamSelectionKey) return;
+    panelRef.current?.querySelector<HTMLElement>('.studio-card-body')?.scrollTo({ top: 0 });
+  }, [teamSelectionKey, panelRef]);
   const needsFrame = activeTab === 'properties' || (activeTab === 'run' && !collapsed);
   const lastView = needsFrame ? previousView : undefined;
   const root = needsFrame ? view?.graph : undefined;
