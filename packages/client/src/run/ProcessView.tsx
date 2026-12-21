@@ -160,7 +160,8 @@ export default function ProcessView({
   interactions,
   slotId,
   fragments = emptyStream,
-  publicInvocationsOnly = false,
+  speakerNames,
+  knownInvocationsOnly = false,
   running = false,
   loading = false,
   error,
@@ -173,21 +174,22 @@ export default function ProcessView({
   interactions?: readonly Interaction[];
   slotId?: string;
   fragments?: FragmentStore;
-  publicInvocationsOnly?: boolean;
+  speakerNames?: ReadonlyMap<string, string>;
+  knownInvocationsOnly?: boolean;
   running?: boolean;
   loading?: boolean;
   error?: string;
   onRetry?: () => void;
 }) {
   const history = useMemo(
-    () => processHistory({ entries, discussion, interactions, slotId }),
-    [entries, discussion, interactions, slotId],
+    () => processHistory({ entries, discussion, interactions, slotId, speakerNames }),
+    [entries, discussion, interactions, slotId, speakerNames],
   );
   const stream = running ? fragments : emptyStream;
   const live = useSyncExternalStore(stream.subscribe, stream.getSnapshot, stream.getSnapshot);
   const segments = useMemo(
-    () => withLiveFragments(history, running ? live : undefined, publicInvocationsOnly),
-    [history, live, running, publicInvocationsOnly],
+    () => withLiveFragments(history, running ? live : undefined, knownInvocationsOnly),
+    [history, live, running, knownInvocationsOnly],
   );
   const speakers = useMemo(() => processSpeakers(segments), [segments]);
   const labels = useMemo(() => speakerLabels(segments), [segments]);

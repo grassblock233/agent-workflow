@@ -73,7 +73,7 @@ export type ReviewRecord = {
   evidence: { ref: string; tool: string; success: boolean; code?: number }[];
 };
 export interface TeamRuntime extends ModuleRuntime {
-  job: { boards?: ExecutionBoard[]; repository?: Base & { branch: string | null } };
+  job: { interactions?: Record<string, { status: string }>; boards?: ExecutionBoard[]; repository?: Base & { branch: string | null } };
   closeTools(id: string): Promise<void>;
   stopCall(id: string, scope: string): Promise<void>;
 }
@@ -171,7 +171,7 @@ export function checked<T>(
     }
   });
 }
-function planning(rt: TeamRuntime, ctx: Execution, b: ExecutionBoard): Tool[] {
+function planning(rt: TeamRuntime, ctx: Execution, b: ExecutionBoard, invocation: string): Tool[] {
   type Choice = MemberSpec & { followRole?: boolean };
   const memberFields = schema(
     { name: nonempty, template: nonempty, model: nonempty, followRole: { type: 'boolean' } },
@@ -249,6 +249,7 @@ function planning(rt: TeamRuntime, ctx: Execution, b: ExecutionBoard): Tool[] {
         for (const m of b.draft.members) memberRole(rt, ctx, m);
         b.draft.reuse = reuse;
         const p = finalize(b, ctx.slot.id);
+        p.invocation = invocation;
         return { version: p.version, digest: p.digest };
       },
     ),
@@ -310,7 +311,7 @@ export async function plan(
         frameOwner: b.owner,
         task,
         grantedTools: (supervisorDefinition(rt, ctx.node.config).tools ?? []).filter((t) => read.includes(t)),
-        extra: () => planning(rt, ctx, b),
+        extra: (_, invocation) => planning(rt, ctx, b, invocation.id),
       });
       if (outcome.status !== 'completed') return outcome;
       p = b.plans[version - 1];
@@ -384,7 +385,7 @@ export function supplementMember(
   if (t.members.filter((m) => m.status !== 'released').length >= b.limits.members)
     throw new BoardError('MEMBER_LIMIT');
   const role = memberRole(rt, ctx, spec);
-  const instance = rt.createRole(ctx.slot, constrained(role));
+  const instance = rt.createRole(ctx.slot, constrained(role), [process.platform]);
   const member: Member = {
     ...spec,
     id: randomUUID(),
@@ -413,7 +414,7 @@ export function supplementTask(
 export function openTeam(rt: TeamRuntime, ctx: Execution, b: ExecutionBoard) {
   const p = b.plans.at(-1)!;
   const roles = p.members.map((m) => memberRole(rt, ctx, m));
-  const team = activate(b, (m) => rt.createRole(ctx.slot, constrained(roles[p.members.indexOf(m)])));
+  const team = activate(b, (m) => rt.createRole(ctx.slot, constrained(roles[p.members.indexOf(m)]), [process.platform]));
   ctx.save('team.activated');
   return team;
 }

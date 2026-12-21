@@ -112,7 +112,7 @@ export function useRunSnapshot(
           const part = data.payload?.payload;
           if (invocationId && part?.requestId && typeof part.text === 'string' && part.text) {
             const { requestId, nodeInvocationId, role, text, type } = part;
-            const fragment: Fragment = { requestId, nodeInvocationId, role, text: '' };
+            const fragment: Fragment = { requestId, nodeInvocationId, instance: part.instance, role, text: '' };
             if (type === 'text') Object.assign(fragment, { text, publicSpeaker: part.publicSpeaker });
             else if (type === 'reasoning') fragment.reasoning = text;
             else if (type === 'reasoning-summary') fragment.summary = text;

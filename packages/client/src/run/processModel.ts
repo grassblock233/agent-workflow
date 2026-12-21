@@ -68,6 +68,7 @@ export type ProcessSegment = ProcessCompressionSegment | ProcessToolGroupSegment
 
 export type ProcessInput = {
   entries: readonly Trace[];
+  speakerNames?: ReadonlyMap<string, string>;
   discussion?: readonly Trace[];
   interactions?: readonly Interaction[];
   slotId?: string;
@@ -330,7 +331,8 @@ export function processHistory(input: Omit<ProcessInput, 'fragments'>) {
     if (!id || !speaker) continue;
     const previous = invocations.get(id);
     if (!previous || (speaker.role && (!previous.role || detail?.instance))) {
-      invocations.set(id, speaker);
+      const name = input.speakerNames?.get(speaker.id);
+      invocations.set(id, name ? { ...speaker, label: name } : speaker);
     }
   }
 
@@ -450,7 +452,7 @@ export function processHistory(input: Omit<ProcessInput, 'fragments'>) {
   }
   segments.push(...questions);
 
-  return { segments, invocations, slotId: input.slotId, completed, published };
+  return { segments, invocations, slotId: input.slotId, completed, published, speakerNames: input.speakerNames };
 }
 
 function thoughtRows(request: string, reasoning?: string, summary?: string): Activity[] {
@@ -463,7 +465,7 @@ function thoughtRows(request: string, reasoning?: string, summary?: string): Act
 export function withLiveFragments(
   history: ReturnType<typeof processHistory>,
   fragments?: Live,
-  publicInvocationsOnly = false,
+  knownInvocationsOnly = false,
 ) {
   const { invocations, slotId, completed } = history;
   if (!fragments) return history.segments;
@@ -472,12 +474,16 @@ export function withLiveFragments(
     if (completed.has(fragment.requestId)) continue;
     const speaker = fragment.publicSpeaker;
     const known = invocations.get(invocationId);
-    // Team members share a slot. Only show public text for calls in the filtered history.
-    if (publicInvocationsOnly && !known) continue;
+    // 编排器的实时事件使用执行槽，历史使用帧内实例。子图只匹配已筛选的调用。
     const node = speaker?.nodeInvocationId ?? fragment.nodeInvocationId;
-    if (node ? node !== slotId : !known) continue;
-    const identity = { speaker: known?.id ?? invocationId, speakerLabel: known?.label ?? speaker?.role ?? fragment.role };
-    const activities = publicInvocationsOnly ? [] : thoughtRows(fragment.requestId, fragment.reasoning, fragment.summary);
+    if (knownInvocationsOnly ? !known : (node ? node !== slotId : !known)) continue;
+    const id = known?.id ?? fragment.instance ?? invocationId;
+    const identity = {
+      speaker: id,
+      speakerLabel: history.speakerNames?.get(id) ?? known?.label ?? speaker?.role ?? fragment.role,
+      instanceId: known?.instance ?? fragment.instance,
+    };
+    const activities = thoughtRows(fragment.requestId, fragment.reasoning, fragment.summary);
     if (activities.length) {
       const last = segments.at(-1);
       const previous = last?.kind === 'tools' && last.speaker === identity.speaker &&

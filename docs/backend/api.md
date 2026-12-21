@@ -29,7 +29,7 @@
 
 `usage.context` 取最近一次有估算的请求，`value` 是估算输入，`window` 是有效窗口，`occupancy` 为两者的比值。`input` 在这个子对象中表示扣除输出预留和安全余量后的可用输入预算。
 
-`stream.delta` 事件的 `payload.invocationId` 关联角色调用。模型片段在 `payload.payload` 中携带 `requestId`、`nodeInvocationId`、`role`、`type` 和 `text`。`text`、`reasoning`、`reasoning-summary` 三种类型分别传递业务正文、模型思考和推理摘要，按请求和类型独立脱敏。`payload.payload.publicSpeaker` 仅随被点名且未配置工具的参与者业务正文发送，提供 `role`、`nodeInvocationId`、`discussion`、`topic` 和可选的 `round`。流式片段只供临时预览，正式发言以 `discussion.speech` 为准。本机轨迹仅按节点过滤且未指定调用或证据时，业务行可带 `detail.localThought`，其中 `reasoning` 是脱敏思考，`summary` 是供应商返回的推理摘要。重连时按[事件游标](../../packages/http/README.md#本机-api)补读并刷新快照。
+`stream.delta` 事件的 `payload.invocationId` 关联角色调用。模型片段在 `payload.payload` 中携带 `requestId`、`nodeInvocationId`、`instance`、`role`、`type` 和 `text`。`text`、`reasoning`、`reasoning-summary` 三种类型分别传递业务正文、模型思考和推理摘要，按请求和类型独立脱敏。`payload.payload.publicSpeaker` 仅随被点名且未配置工具的参与者业务正文发送，提供 `role`、`nodeInvocationId`、`discussion`、`topic` 和可选的 `round`。流式片段只供临时预览，正式发言以 `discussion.speech` 为准。按编排节点的执行槽查询轨迹时，分页前合入该槽调用的编排器记录，返回行的 `nodeInvocationId` 为该槽 ID。按编排器实例作用域查询仍返回该作用域的原始记录。本机轨迹仅按节点过滤且未指定调用或证据时，业务行可带 `detail.localThought`，其中 `reasoning` 是脱敏思考，`summary` 是供应商返回的推理摘要。重连时按[事件游标](../../packages/http/README.md#本机-api)补读并刷新快照。
 
 ## 3. 失败与重试
 
@@ -67,7 +67,7 @@
 
 ## 9. Shell 授权
 
-`shell_approval` 携带实际预检命令、目录、解释器、执行方式和超时。通过 `POST /api/v1/interactions/:id/answer` 发送 `decision`，取值为 `approve`、`reject` 或 `approve_run`。依次表示仅允许本次、拒绝、允许本次及本运行后续命令。该类型不接受草稿，不能仅提交普通 `answers`。已排队的其他命令仍需单独处理，关闭弹窗不产生决定。
+`shell_approval` 携带实际预检命令、目录、解释器、执行方式和超时。通过 `POST /api/v1/interactions/:id/answer` 发送 `decision`，取值为 `approve`、`reject` 或 `approve_run`。依次表示仅允许本次、拒绝、允许本次及本运行后续命令。该类型不接受草稿，不能仅提交普通 `answers`。已排队的其他命令仍需单独处理，关闭弹窗不产生决定。团队成员挂起等待 Shell 审批时，运行快照即列出该待办，其他成员仍在执行时也可回答。
 
 `PUT /api/v1/runs/:id/shell-policy` 使用运行版本修改 `mode`，可取 `ask`、`allow` 或 `workspace`。分别表示逐次询问、运行免审批和跟随工作区。`shell.override` 是本次运行的设置，`shell.effective` 是实际策略。工作区 `deny` 优先。设置覆盖该根运行及其子图，重启保留，重新运行另起作用域。
 

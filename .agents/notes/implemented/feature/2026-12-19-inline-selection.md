@@ -2,7 +2,7 @@
 
 Status: implemented
 
-选区转换已由[移除选区转组合模块](../simplification/2026-12-20-remove-inline-selection.md)取代。组合实例的端口改接、另存与复制继续适用。
+选区转换已由[移除选区转组合模块](../simplification/2026-12-20-remove-inline-selection.md)取代。组合实例的端口改接与复制继续适用。
 
 ## Problem
 
@@ -10,7 +10,7 @@ Status: implemented
 
 ## Decision
 
-恢复文本图的选区封装，取代[模块与调用](2026-12-17-modules-and-workflow-calls.md)中创建资源与改写原图的联动。候选图在副本内重连，外部与内部按来源合并端口。压缩后成环或无法保留调度含义时拒绝操作。预览明确提示外部消费者等待整个实例成功。确认只产生一项编辑历史。另存与重新添加都复制定义，各自持有自己的布局。
+恢复文本图的选区封装，取代[模块与调用](2026-12-17-modules-and-workflow-calls.md)中创建资源与改写原图的联动。候选图在副本内重连，外部与内部按来源合并端口。压缩后成环或无法保留调度含义时拒绝操作。预览明确提示外部消费者等待整个实例成功。确认只产生一项编辑历史。重新添加会复制定义和布局。
 
 ## Alternatives considered
 

@@ -73,7 +73,7 @@ function tools(b: ExecutionBoard, t: Team, a: Work): Tool[] {
     checked('read_design', '查看完整设计原文。', schema({}), () => b.design),
     checked<{ to: string; body: string; wake?: boolean; task?: string; replyTo?: string }>(
       'send_message',
-      '向编排器、同代成员或 user 发信；wake 为 false 时仅通知。可带 task 和 replyTo 关联任务或原消息。',
+      'to 填 list_agents 返回的 owner、成员 id 或 user，不能填成员名称或任务编号；wake 为 false 时仅通知。可带 task 和 replyTo 关联任务或原消息。',
       schema(
         {
           to: nonempty,
@@ -227,7 +227,8 @@ async function run(
       cwd: lease?.tree.path,
       requireFinalText: true,
       task: task
-        ? '按已认领任务执行，完成后用 submit_task_result 报告全部变更的相对文件列表，无变更传空数组。无法完成用 report_blocker。可用 update_task 报告进展；可在批准范围内 create_task 补充任务、claim_task 认领其他就绪任务、release_task 释放尚未开始的任务，并通过 send_message（可带 replyTo）联系成员或用户。不要自行切换分支、提交或推送。\n' +
+        ? '按已认领任务执行。仅在本次分配的工作树 ' + lease!.tree.path +
+          ' 内操作，Shell 默认在此目录运行。若缺少项目文件，用 report_blocker 报告，不得转到原工程或其他仓库修改。完成后用 submit_task_result 报告全部变更的相对文件列表，无变更传空数组。无法完成用 report_blocker。可用 update_task 报告进展；可在批准范围内 create_task 补充任务、claim_task 认领其他就绪任务、release_task 释放尚未开始的任务，并通过 send_message（可带 replyTo）联系成员或用户。不要自行切换分支、提交或推送。\n' +
           JSON.stringify(taskView(t, task))
         : '这是协调调用：查看任务板，用 claim_task 认领就绪且符合资格的任务；可在获准范围内用 create_task 补充任务，并向其他成员、编排器或 user 发送消息。认领后结束本次回复，宿主会安排执行；不要写文件或执行任务。\n可用地址 ' +
           JSON.stringify(agents(b, t)),
@@ -280,6 +281,7 @@ async function run(
     m.status = 'waiting';
     a.waits = outcome.waits;
     if (task) task.wait = a.inboxWait ? '等待消息或用户答复' : '等待用户或外部操作';
+    ctx.save('assignment.waiting');
     return outcome;
   }
   if (outcome.status !== 'completed') return outcome;
@@ -422,7 +424,8 @@ async function schedule(
       dispatch(b, t);
       for (const a of t.assignments) {
         if (a.ended !== undefined || running.has(a)) continue;
-        if (suspended.has(a) && !ready(t, a)) continue;
+        if (suspended.has(a) && !ready(t, a) &&
+            !a.waits?.some((id) => rt.job.interactions?.[id]?.status === 'Answered')) continue;
         const m = t.members.find((member) => member.id === a.member);
         if (!m || m.status === 'released') continue;
         if (m.status === 'waiting') {

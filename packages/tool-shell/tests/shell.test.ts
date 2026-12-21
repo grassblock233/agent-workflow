@@ -6,11 +6,12 @@ import { join } from 'node:path';
 import { createShellTools, interpreter } from '@weave/tool-shell';
 import { Registry, batch, dispatch } from '@weave/tool';
 
-async function setup(t: TestContext, id?: string) {
+async function setup(t: TestContext, id?: string, restrictCwd = false) {
   const cwd = await mkdtemp(join(tmpdir(), 'shell 空格 '));
   const notices: unknown[] = [];
   const shell = createShellTools({
     cwd,
+    restrictCwd,
     owner: id ? { id, notify: (v) => notices.push(v) } : undefined,
     stream: () => ({ write: (s) => s, end: () => '' }),
     grace: 200,
@@ -66,4 +67,14 @@ test('环境变量白名单，截断有提示', async (t) => {
   assert.match(r.modelContent, /undefined/);
   assert.match(r.modelContent, /省略/);
   assert.ok(Array.from(r.modelContent).length <= 30000);
+});
+
+test('指定工作树时越界目录在审批和免审批两种模式下均被预检拒绝', async (t) => {
+  const { run } = await setup(t, undefined, true);
+  for (const ask of [false, true]) {
+    const result = await run({ command: 'echo ok', cwd: '..' }, 'shell', ask);
+    assert.equal(result.status, 'error');
+    assert.match(JSON.stringify(result), /CWD_OUTSIDE_WORKTREE/);
+  }
+  assert.equal((await run({ command: 'echo ok', cwd: '.' })).status, 'success');
 });

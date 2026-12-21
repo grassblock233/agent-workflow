@@ -50,7 +50,7 @@ export function finderDefinition(kind: 'glob' | 'grep') {
     description:
       kind === 'glob'
         ? '按路径模式查找文件，返回相对路径'
-        : '搜索文本，默认字面量，支持正则与上下文。续页保持查询不变并传 cursor。',
+        : '搜索文本，默认按字面量匹配。regex=true 时使用 JavaScript Unicode 正则，双引号无需正则转义。续页保持查询不变并传 cursor。',
     parameters: schema(
       {
         path: string,
@@ -88,9 +88,11 @@ export function finder(access: FileAccess, kind: 'glob' | 'grep') {
           void worker.terminate();
           resolve(result);
         }
-        worker.once('message', ({ page, error }: { page: Page; error?: string }) =>
-          finish(error ? fail(error) : ok(page, format(page, 30000))),
-        );
+        worker.once('message', ({ page, error }: { page: Page; error?: string }) => {
+          if (error === 'INVALID_PATTERN' && kind === 'grep' && query.regex)
+            return finish(fail(error, '请检查 JavaScript Unicode 正则表达式。查找原文时使用 regex=false 并直接传入待查文本。'));
+          finish(error ? fail(error) : ok(page, format(page, 30000)));
+        });
         worker.once('error', () => finish(fail('SEARCH_FAILED')));
         signal.addEventListener('abort', abort, { once: true });
         if (signal.aborted) abort();

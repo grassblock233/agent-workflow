@@ -2,7 +2,7 @@ import { Conflict, type Versioned } from '@weave/dao';
 import { consume, ok, submit, type Finished } from '@weave/tool';
 import { frames, slots, terminal, type Slot, type Values } from '@weave/workflow';
 import { inspectGit, verifyTree, type Tree } from '@weave/workflow-modules/task-execution';
-import { allSlots, canReconcile, evidence, summary, type Job } from '@weave/runtime/host';
+import { allSlots, memberShellWaits, canReconcile, evidence, summary, type Job } from '@weave/runtime/host';
 import type { Answer, ShellDecision, ShellPolicy, Summary, Workspace } from './public';
 
 export type CommandSession = {
@@ -90,8 +90,7 @@ export function answer(
       !frame ||
       frame.status !== 'running' ||
       (frame.draining && !frame.draining.includes(slot.node)) ||
-      slot.status !== 'waiting' ||
-      !slot.waits?.includes(id)
+      ((slot.status !== 'waiting' || !slot.waits?.includes(id)) && !memberShellWaits(job, slot).includes(id))
     )
       throw new Conflict('STALE_INTERACTION');
     let value = input;

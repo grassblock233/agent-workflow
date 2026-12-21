@@ -53,7 +53,7 @@ export interface ModuleRuntime {
       graph?: boolean;
     },
   ): Promise<Partner>;
-  createRole(slot: Slot, definition: AgentDefinition): string;
+  createRole(slot: Slot, definition: AgentDefinition, environment?: string[]): string;
   releaseRole(id: string, scope: string): Promise<void>;
   log(slot: Slot, type: string, detail: unknown): void;
   result(slot: Slot, id: string, prompt: Prompt): string[][] | undefined;

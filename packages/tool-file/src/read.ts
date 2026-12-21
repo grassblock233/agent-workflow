@@ -46,7 +46,7 @@ type Input = {
 const num = { type: 'integer', minimum: 1 };
 export const readDefinition = {
   name: 'read_file',
-  description: '按行读取 UTF-8。offset 从 1 开始，columnOffset 从 0 开始，续读传入原 mark。',
+  description: '按行读取当前工作目录内的 UTF-8 文件。path 优先用相对路径，如 src/main.ts。offset 从 1 开始，columnOffset 从 0 开始，续读传入原 mark。',
   parameters: schema(
     {
       path: { type: 'string', minLength: 1 },
@@ -58,6 +58,15 @@ export const readDefinition = {
     ['path'],
   ),
 };
+function readFailure(access: FileAccess, error: unknown) {
+  const reason = code(error);
+  if (reason !== 'FORBIDDEN_PATH' && reason !== 'ENOENT') return fail(reason);
+  const hint = reason === 'FORBIDDEN_PATH'
+    ? '目标超出授权目录。请在当前目录内定位文件，使用相对路径，不要改用 Shell 绕过限制。'
+    : '当前目录中找不到该路径。请核对文件名和目录。若工作树缺少项目文件，请报告阻塞。';
+  return fail(reason, { cwd: access.cwd, hint });
+}
+
 export function read(access: FileAccess, exact = false) {
   if (exact)
     return implement<{ path: string }>(
@@ -71,7 +80,7 @@ export function read(access: FileAccess, exact = false) {
           const text = await readText(await target(access, path));
           return ok(text, text);
         } catch (error) {
-          return fail(code(error));
+          return readFailure(access, error);
         }
       },
     );
@@ -114,7 +123,7 @@ export function read(access: FileAccess, exact = false) {
           };
         return ok(data, format(data, 50000));
       } catch (e) {
-        return fail(code(e));
+        return readFailure(access, e);
       }
     },
     { presenter, concurrency: 'parallel', guidance: fileGuidance },

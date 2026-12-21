@@ -1046,6 +1046,7 @@ export class Runtime {
     if (!shell) {
       shell = createShellTools({
         cwd,
+        restrictCwd: cwd !== this.ws.path,
         stream: this.redact.stream,
         onExit: (exit) => {
           const op = Object.values(this.job.operations).find(
@@ -1528,7 +1529,7 @@ export class Runtime {
           ? { ...o.publicSpeaker, role: agent.definition.name, nodeInvocationId: ctx.slot.id }
           : undefined;
         host.emit?.({
-          requestId, type, text, nodeInvocationId: ctx.slot.id, role: agent.definition.name,
+          requestId, type, text, nodeInvocationId: ctx.slot.id, instance: agent.id, role: agent.definition.name,
           ...(speaker && { publicSpeaker: speaker }),
         });
       };

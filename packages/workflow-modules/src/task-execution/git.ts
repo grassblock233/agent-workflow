@@ -169,6 +169,7 @@ export function journal(rt: ModuleRuntime, ctx: Execution) {
     command: () => Promise<void>,
     verify: () => Promise<Values | undefined>,
     details: Values = {},
+    preflight?: () => Promise<void>,
   ) {
     const key = operationKey(ctx.slot.id, tree, step);
     const old = rt.operation(key);
@@ -185,6 +186,9 @@ export function journal(rt: ModuleRuntime, ctx: Execution) {
         (lstatSync(tree.path, { throwIfNoEntry: false }) || (await registered(tree)).found !== -1)
       )
         throw Error('WORKTREE_EXISTS');
+      await preflight?.();
+      if (ctx.signal.aborted) throw Error('CANCELLED');
+      if (rt.workspace() !== tree.repo.root) throw Error('WORKSPACE_REVOKED');
       rt.operation(key, {
         kind: 'git',
         status: 'unknown',
@@ -281,14 +285,21 @@ export async function collect(t: Tree, mutate: Mutate, files: string[], mergeInp
     throw Error('INVALID_DELIVERABLE');
   const message = 'chore(weave) : 收集 ' + t.task + ' 版本 ' + t.version;
   const before = t.head;
+  const checkFiles = async () => {
+    await verifyTree(t, before);
+    const actual = (await changes(t.path)).map((s) => s.slice(3));
+    const extra = actual.filter((path) => !files.includes(path));
+    const missing = mergeInput ? [] : files.filter((path) => !actual.includes(path));
+    if (extra.length || missing.length || new Set(files).size !== files.length)
+      throw Error('UNDECLARED_CHANGES 工作树 ' + t.path + '，声明但未变更 ' +
+        JSON.stringify(missing) + '，变更但未声明 ' + JSON.stringify(extra));
+    return actual;
+  };
   const proof = await mutate(
     t,
     mergeInput ? 'resolve-' + mergeInput : 'commit',
     async () => {
-      await verifyTree(t, before);
-      const actual = (await changes(t.path)).map((s) => s.slice(3));
-      if ((!mergeInput && actual.length !== files.length) || actual.some((p) => !files.includes(p)))
-        throw Error('UNDECLARED_CHANGES ' + actual.join(','));
+      const actual = await checkFiles();
       if (!actual.length && !mergeInput) return;
       if (actual.length) await git(t.path, '--literal-pathspecs', 'add', '-A', '--', ...actual);
       await git(t.path, 'commit', '-m', message);
@@ -313,6 +324,7 @@ export async function collect(t: Tree, mutate: Mutate, files: string[], mergeInp
       return { result, noChange: before === result };
     },
     { files, expected: before },
+    async () => { await checkFiles(); },
   );
   t.head = String(proof.result);
   if (mergeInput && !t.merges.some((m) => m.input === mergeInput))

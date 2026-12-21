@@ -1051,11 +1051,9 @@ try {
   await cardTab('节点').click();
   await page.getByLabel('搜索节点').fill('组合模块样例');
   await page.locator('.studio-node-item').filter({ hasText: '组合模块样例' }).click();
-  await button('另存到模块库').click();
-  const saveModuleDialog = page.getByRole('dialog', {name:'另存到模块库'});
-  await saveModuleDialog.getByRole('textbox').fill('文本副本');
-  await saveModuleDialog.getByRole('button',{name:'保存模块'}).click();
-  await saveModuleDialog.waitFor({state:'detached'});
+  await cardTab('属性').click();
+  await button('进入编辑').waitFor();
+  assert.equal(await button('另存到模块库').count(), 0);
   await button('撤销').click();
   await localInput.waitFor();
   const copiedEdge = page.locator('.studio-tab-pane:visible .react-flow__edge[aria-label="Edge from in to out"]');

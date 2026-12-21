@@ -548,7 +548,7 @@ export function finishDefinition(outputs: AgentOutputField[] = []) {
   return {
     name: 'finish_task',
     description: '确认工具实际结果后，作为本响应唯一的工具调用结束当前任务。可同时发送正文。' +
-      (outputs.length ? '已声明的命名输出通过 outputs 按名称提交。' : ''),
+      (outputs.length ? '已声明的命名输出通过 outputs 按名称提交。' : '本任务没有命名输出，请传 {}，正文直接写在回复中。'),
     parameters: schema({ outputs: { type: 'object', additionalProperties: true } }, []),
   };
 }
@@ -602,7 +602,7 @@ export function finishGuidance(outputs: AgentOutputField[] = []) {
   if (outputs.length) {
     const fields = outputs.map(({ name, required }) => name + (required === false ? '（可选）' : '（必填）'));
     delivery += ' 在 outputs 中按名称提交：' + fields.join('、') + '。';
-  }
+  } else delivery += ' 本任务没有命名输出，参数传 {}，不要把正文放入 outputs。';
   return delivery;
 }
 export function agentPrompt(definition: AgentDefinition, tools: Pick<Registry, 'definitions' | 'guidance'>) {

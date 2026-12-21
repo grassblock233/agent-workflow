@@ -11,7 +11,13 @@ import {
   clarify,
 } from '../fixtures/business';
 import { answer, call, scripted } from '../fixtures/model';
+import type { Request } from '@weave/llm-api';
 import type { Graph } from '@weave/workflow';
+
+function assertFileTools(request: Request) {
+  const names = request.tools?.map(tool => tool.name);
+  for (const name of ['glob', 'grep', 'read_file']) assert.ok(names?.includes(name));
+}
 
 const requirement = '  需求\n\n删除前允许取消。\n',
   design = '采用确认对话框。\n\n取消保留笔记。\n';
@@ -50,6 +56,7 @@ for (const ask of [false, true])
     assert.equal(view.status, 'completed', view.reason);
     assert.deepEqual(view.graph.slots.find((n) => n.node === 'out')?.input, { requirement, design });
     assert.equal(requests.length, ask ? 9 : 7);
+    requests.slice(0, -1).forEach(assertFileTools);
     assert.match(JSON.stringify(requests.at(-1)?.messages), /删除前允许取消/);
     assert.match(JSON.stringify(requests.at(-1)?.messages), /将输入的需求规格转化为可供开发和测试直接使用的设计规格/);
     assert.doesNotMatch(JSON.stringify(requests), /submit_section|finalize_requirement_spec/);
@@ -113,6 +120,9 @@ test('D07 需求审查团退回后只放行修订稿，设计只调用一次', a
   assert.equal(view.status, 'completed', view.reason);
   assert.deepEqual(view.graph.slots.find((n) => n.node === 'out')?.input, { requirement, design });
   assert.equal(requests.length, 27);
+  // Both review rounds include the chair and two temporary participants.
+  requests.slice(6, 12).forEach(assertFileTools);
+  requests.slice(19, 25).forEach(assertFileTools);
   assert.match(JSON.stringify(requests[13].messages), /补充取消行为/);
   assert.doesNotMatch(JSON.stringify(requests.at(-1)?.messages), /首版/);
 });

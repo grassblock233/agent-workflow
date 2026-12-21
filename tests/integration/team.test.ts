@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync, statSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { environment, reply } from '../fixtures/business';
@@ -180,6 +180,14 @@ test('F01 计划修订再批准，预览无工作树，原实例只读总结', a
     !work.tools?.some((tool) => /agent$|memory|graph/.test(tool.name) && tool.name !== 'wait_agent'),
   );
   const board = view().boards![0];
+  const slot = board.plans.at(-1)!.slot!;
+  const rows = s.trace(runId, 0, 100, slot).entries;
+  const calls = rows.filter(row => row.type === 'invocation').map(row => row.id);
+  for (const plan of board.plans) assert.ok(calls.includes(plan.invocation!));
+  for (const id of board.teams[0].invocations!) assert.ok(calls.includes(id));
+  assert.ok(rows.some(row => (row.detail as { instance?: string }).instance === board.teams[0].members[0].instance));
+  assert.ok(rows.every(row => row.nodeInvocationId === slot));
+  assert.equal(new Set(rows.map(row => row.id)).size, rows.length);
   assert.equal(board.teams[0].tasks[0].owner, board.teams[0].members[0].id);
   assert.equal(board.teams[0].tasks[0].member, 'A');
 });
@@ -826,4 +834,82 @@ test('自定义编排输入按声明顺序保留原文，改名后的回边只�
     if (index) assert.match(block.text, /修订原因[\s\S]*需要修订/);
   }
   assert.deepEqual(view.deliveries, []);
+});
+
+test('并行成员执行期间可审批 Shell，后续命令自动执行且使用分配工作树', async (t) => {
+  let release!: () => void;
+  const gate = new Promise<void>((done) => { release = done; });
+  let step = 0;
+  const respond = async (r: Request): Promise<Reply> => {
+    const history = JSON.stringify(r.messages);
+    if (history.lastIndexOf('这是协调调用') > history.lastIndexOf('按已认领任务执行'))
+      return coordinate({ A: 'A', B: 'B' })(r);
+    if (!history.includes('按已认领任务执行')) return answer('总结');
+    if (history.includes('实现B')) {
+      await gate;
+      return r.messages.at(-1)?.role === 'tool' ? answer('完成B') : answer('', report());
+    }
+    switch (step++) {
+      case 0: return answer('', call('shell', { command: 'echo one > one.txt' }));
+      case 1: return answer('', call('shell', { command: 'echo two > two.txt' }));
+      case 2: return answer('', report(['one.txt', 'two.txt']));
+      default: return answer('完成A');
+    }
+  };
+  const { s, workspaceId } = environment(t, [
+    answer('', member('A'), member('B'), create('A'), create('B'), submit()),
+    answer('计划'), wake('A', 'B'), answer('已通知'), ...Array(18).fill(respond),
+  ]);
+  t.after(() => s.close());
+  const workflowId = s.library.publish('workflows', { name: '并行审批', graph: graph(false) }).id;
+  const { runId } = await s.start({ workspaceId, workflowId });
+  try {
+    for (let i = 0; i < 300 && !s.snapshot(runId).pending; i++)
+      await new Promise((done) => setTimeout(done, 20));
+    const view = s.snapshot(runId);
+    const item = view.interactions.find((q) => q.status === 'Pending');
+    assert.ok(item, view.reason);
+    assert.equal(view.status, 'running');
+    assert.equal(item.kind, 'shell_approval');
+    assert.equal((item.details as { cwd: string }).cwd, view.boards![0].trees.find((tree) => tree.id === 'A')!.path);
+    s.answer(item.id, item.revision, {}, false, 'approve_run');
+    assert.equal(s.snapshot(runId).pending, 0);
+  } finally {
+    release();
+  }
+  await s.idle();
+  const view = s.snapshot(runId);
+  assert.equal(view.status, 'completed', view.reason);
+  assert.equal(view.interactions.filter((item) => item.kind === 'shell_approval').length, 1);
+});
+
+test('声明文件在工作树中未变更时，提示缺失路径且不留下未知提交', async (t) => {
+  const { s, workspaceId } = environment(t, [
+    answer('', member('A'), create('A'), submit()), answer('计划'), wake('A'), answer('通知'),
+    claim('A', 'A'), accepted('A'), answer('', report(['missing.ts'])), answer('完成'),
+  ]);
+  t.after(() => s.close());
+  const workflowId = s.library.publish('workflows', { name: '清单检查', graph: graph(false) }).id;
+  const { runId } = await s.start({ workspaceId, workflowId });
+  await s.idle();
+  const view = s.snapshot(runId);
+  assert.equal(view.status, 'failed');
+  assert.match(view.reason!, /^UNDECLARED_CHANGES .*missing\.ts/);
+  assert.ok(!view.operations.some((op) => op.status === 'unknown'));
+});
+
+test('外层 HEAD 为空时提示子仓库未进入工作树', async (t) => {
+  const { s, workspaceId, dir } = environment(t, [
+    answer('', member('A'), create('A'), submit()), answer('计划'),
+  ]);
+  t.after(() => s.close());
+  const nested = join(dir, '内层工程');
+  mkdirSync(nested);
+  execFileSync('git', ['init', '-q'], { cwd: nested });
+  const workflowId = s.library.publish('workflows', { name: '空基线', graph: graph(false) }).id;
+  const { runId } = await s.start({ workspaceId, workflowId });
+  await s.idle();
+  const item = s.snapshot(runId).interactions.find((q) => q.status === 'Pending');
+  assert.equal(item?.kind, 'baseline');
+  assert.match(item.title, /HEAD 为空.*内层工程/);
 });
