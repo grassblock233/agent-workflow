@@ -2,10 +2,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { startAnalysis, secondSelection, closeTopic, environment } from '../fixtures/business';
 import { scripted,answer,call } from '../fixtures/model';
-import type { PublicSpeaker, Values } from '@weave/core/public';
+import type { Values } from '@weave/core/public';
 
-test('群聊预览只标记点名发言的正文，保留调用身份并按行脱敏', async (t) => {
-  const { client } = scripted(startAnalysis(),answer('首次发言'),answer('',secondSelection()),answer('再次发言'),answer('',closeTopic(),call('finish_discussion',{summary:'完成'})),answer('需求'),answer('设计'));
+test('群聊工具成员只发布最终发言，私有流按行脱敏', async (t) => {
+  const { client } = scripted(startAnalysis(),answer('核实中',call('glob',{pattern:'*.md'})),answer('首次发言'),answer('',secondSelection()),answer('再次发言'),answer('',closeTopic(),call('finish_discussion',{summary:'完成'})),answer('需求'),answer('设计'));
   const { s, input } = environment(t, [], {
     client: (model) => ({
       ...client,
@@ -23,22 +23,16 @@ test('群聊预览只标记点名发言的正文，保留调用身份并按行�
   });
   t.after(() => s.close());
   let reasoning = '';
-  const live = new Map<string, { speaker: PublicSpeaker; text: string }>();
+  const live: string[] = [];
   const publish = s.events.publish.bind(s.events);
   s.events.publish = (event) => {
     publish(event);
     if (event.type !== 'stream.delta') return;
-    const { invocationId, payload } = event.payload as {
-      invocationId: string;
-      payload: { type: string; text: string; publicSpeaker?: PublicSpeaker };
+    const { payload } = event.payload as {
+      payload: { type: string; text: string; publicSpeaker?: unknown };
     };
     if (payload.type === 'reasoning') reasoning += payload.text;
-    if (!payload.publicSpeaker) return;
-    assert.equal(payload.type, 'text');
-    live.set(invocationId, {
-      speaker: payload.publicSpeaker,
-      text: (live.get(invocationId)?.text ?? '') + payload.text,
-    });
+    if (payload.publicSpeaker) live.push(payload.text);
   };
   const workflow=structuredClone(s.library.current('workflows',input.workflowId).value);
   workflow.graph.nodes[0].config.value='删除笔记';
@@ -57,13 +51,7 @@ test('群聊预览只标记点名发言的正文，保留调用身份并按行�
   assert.match(JSON.stringify(thoughts), /实时思考/);
   assert.match(JSON.stringify(thoughts), /REDACTED/);
   assert.doesNotMatch(JSON.stringify(thoughts), /思考敏感值/);
-  assert.equal(live.size, 2);
-  assert.equal(speeches.length, live.size);
-  for (const entry of speeches) {
-    const { invocationId, discussion, topic, role, round } = entry.detail as Values;
-    assert.deepEqual(live.get(String(invocationId)), {
-      speaker: { discussion, topic, role, round, nodeInvocationId: entry.nodeInvocationId },
-      text: '正文\n[REDACTED]',
-    });
-  }
+  assert.deepEqual(live, []);
+  assert.deepEqual(speeches.map(entry => (entry.detail as Values).text), ['首次发言', '再次发言']);
+  assert.doesNotMatch(JSON.stringify(view.discussion), /核实中|工具参数|敏感值/);
 });

@@ -3,6 +3,16 @@ import { commit, waits, type AgentDefinition, type Invocation } from '@weave/age
 import { implement, fail, ok, schema, type Finished, type Tool, type Wait } from '@weave/tool';
 import type { Handler, Execution, Outcome, Values } from '@weave/workflow';
 import { count, nonempty as text, strings, readonlyRole, missing, type ModuleRuntime } from '../shared';
+
+// Keep explicit template requirements. Text-only models can skip the added file tools.
+function withDiscussionFiles(role: AgentDefinition): AgentDefinition {
+  return {
+    ...role,
+    optionalTools: ['glob', 'grep', 'read_file'].filter(name => !role.tools?.includes(name)),
+    systemPrompt: role.systemPrompt + '\n需要核实工程事实时，使用可用的只读工具查找文件、搜索内容并阅读原文。引用依据时标明路径，无法读取时说明限制。',
+  };
+}
+
 export type Decision = {
   id: string;
   answerRef: string;
@@ -328,14 +338,16 @@ function team(rt: ModuleRuntime, ctx: Execution, d: Debate, o: Session, inv: Inv
       )
         return fail('FORBIDDEN');
       const follow = template && (c.participantFollowRoles as string[] | undefined)?.includes(template);
-      const def = template
-        ? readonlyRole(rt.role(template,o.finalText&&!follow?{model:(c.participantModels as Values)?.[template] as string|undefined}:undefined), false)
-        : {
-            name: String(role).trim(),
-            systemPrompt: '你是讨论参与者。只用公开正文回答定向问题并说明依据。角色职责为 ' + String(role).trim(),
-            model: o.finalText?'default':rt.role(o.template).model ?? 'default',
-            tools: [],
-          };
+      const def = withDiscussionFiles(
+        template
+          ? readonlyRole(rt.role(template,o.finalText&&!follow?{model:(c.participantModels as Values)?.[template] as string|undefined}:undefined), false)
+          : {
+              name: String(role).trim(),
+              systemPrompt: '你是讨论参与者。只用公开正文回答定向问题并说明依据。角色职责为 ' + String(role).trim(),
+              model: o.finalText?'default':rt.role(o.template).model ?? 'default',
+              tools: [],
+            },
+      );
       if(o.finalText) {
         def.systemPrompt += '\n直接输出独立完整的发言正文，不写内部推理或私密内容。';
         if(!follow) def.model=template?(c.participantModels as Values)?.[template] as string|undefined:undefined;
@@ -639,7 +651,10 @@ export async function discuss(
       d.preset = true;
       ctx.save('discussion.agenda');
     }
-    const definition = readonlyRole(rt.role(o.template,o.finalText&&!ctx.node.config.followRole?{model:ctx.node.config.model as string|undefined}:undefined));
+    const override = o.finalText && !ctx.node.config.followRole
+      ? { model: ctx.node.config.model as string | undefined }
+      : undefined;
+    const definition = withDiscussionFiles(readonlyRole(rt.role(o.template, override)));
     if(o.finalText) {
       if(!ctx.node.config.followRole) definition.model=ctx.node.config.model as string|undefined;
       definition.agentManage=false;definition.graphEdit=false;

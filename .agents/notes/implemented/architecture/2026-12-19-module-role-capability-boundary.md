@@ -13,7 +13,7 @@ Status: implemented
 受约束角色清单：
 
 - 需求分析：需求主持人、需求审查主持人、参与成员与设计编写者使用 `readonlyRole`，不继承能力绑定；见[需求分析](../../../../packages/workflow-modules/docs/requirement-analysis.md)。
-- 主持式讨论与群聊：主持人使用 `readonlyRole`，模板成员使用 `readonlyRole(role, false)`，临时成员只返回正文；见[主持式讨论](../../../../packages/workflow-modules/docs/multi-agent-debate.md)。
+- 主持式讨论与群聊：主持人使用 `readonlyRole`，模板成员使用 `readonlyRole(role, false)`，主持人、模板成员与临时成员在讨论实例中按需补齐只读文件工具，临时成员同样只公开最终正文；见[主持式讨论](../../../../packages/workflow-modules/docs/multi-agent-debate.md)。
 - 任务编排：编排器使用 `readonlyRole`；见[任务编排](../../../../packages/workflow-modules/docs/task-planning.md)。
 - 任务执行：独立审查者改用 `restrictedRole`，仅保留 `read_file`、`grep`、`glob`、`shell`、`ask_user` 与模块审查工具，不继承能力绑定；执行者和汇总者按普通角色解析，仍按角色绑定加载能力。见[任务执行](../../../../packages/workflow-modules/docs/task-execution.md)。
 
