@@ -1,3 +1,30 @@
+.delete-nodes {
+  --proj-dialog-width: 520px;
+  font-size: 13px;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+.delete-nodes h3 { font-size: 13px; margin: 0; }
+.delete-nodes ul { padding: 0; list-style: none; margin: 6px 0 0; }
+.delete-missing {
+  padding: 10px 14px;
+  background: var(--amber-soft);
+  border: 1px solid var(--amber-line);
+  border-radius: 10px;
+}
+.delete-missing h3 { color: var(--amber); }
+.delete-links li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 12px;
+  padding-block: 8px;
+  border-bottom: 1px solid var(--line);
+}
+.delete-links li:last-child { border-bottom: 0; }
+.delete-links small { color: var(--muted); min-width: 3em; }
+.delete-links span { flex: 1 1 190px; min-width: 0; }
+
 .run-shell,
 .graph-area,
 .todo,

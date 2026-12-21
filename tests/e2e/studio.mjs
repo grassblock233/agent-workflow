@@ -351,9 +351,24 @@ try {
   }
 
   // 使用新添加的输入，经文本模板接到现有出口。
-  page.once('dialog', (dialog) => dialog.accept());
   await page.locator('.react-flow__node[data-id="start"]').click();
   await page.keyboard.press('Delete');
+  const previewDeletion = page.locator('dialog.delete-nodes');
+  await previewDeletion.waitFor();
+  assert.match(await previewDeletion.locator('.delete-links').innerText(), /用户输入.*→.*出口.*正文/);
+  assert.match(await previewDeletion.locator('.delete-missing').innerText(), /出口.*正文/);
+  await page.keyboard.press('Escape');
+  await previewDeletion.waitFor({ state: 'detached' });
+  assert.equal(await startNode.count(), 1);
+  await startNode.click();
+  await page.keyboard.press('Delete');
+  await previewDeletion.getByRole('button', { name: '确认删除' }).click();
+  await startNode.waitFor({ state: 'detached' });
+  await button('撤销').click();
+  await startNode.waitFor();
+  await startNode.click();
+  await page.keyboard.press('Delete');
+  await previewDeletion.getByRole('button', { name: '确认删除' }).click();
   await page.locator('.react-flow__node[data-id="start"]').waitFor({ state: 'detached' });
   assert.equal(await page.locator('.react-flow__node').count(), 4);
 
@@ -566,13 +581,21 @@ try {
   await memoryNode.click();
   await page.keyboard.press('Delete');
   await memoryNode.waitFor({ state: 'detached' });
+  const savedDeletion = page.waitForResponse((response) =>
+    response.request().method() === 'PUT' && response.url().endsWith('/workflows/main'),
+  );
   await page.locator('button[title="保存当前工作流"]').click();
-  await page.getByText('画布已保存', { exact: true }).waitFor();
+  assert.ok((await savedDeletion).ok());
+  await page.getByText('画布已保存', { exact: true }).last().waitFor();
   assert.equal(await page.locator('.react-flow__node').count(), 3);
   assert.equal(await page.locator('.react-flow__edge').count(), 2);
   await page.locator('.react-flow__node').filter({ hasText: '用户输入' }).first().click();
   await page.locator('.react-flow__node-toolbar').waitFor();
   assert.deepEqual(await page.locator('.react-flow__node-toolbar button').allTextContents(), ['复制', '删除']);
+  await page.locator('.react-flow__node-toolbar').getByRole('button', { name: '删除', exact: true }).click();
+  await previewDeletion.getByRole('button', { name: '取消' }).click();
+  await previewDeletion.waitFor({ state: 'detached' });
+  assert.equal(await page.locator('.react-flow__edge').count(), 2);
   await page.locator('.react-flow__node-toolbar').getByRole('button', { name: '复制', exact: true }).click();
   await page.waitForFunction(() => document.querySelectorAll('.react-flow__node').length === 4);
   await page.locator('button[aria-label="撤销"]').click();

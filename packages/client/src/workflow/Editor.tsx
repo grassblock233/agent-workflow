@@ -11,6 +11,8 @@ import type {
 } from '@weave/contracts';
 import type { NodeCatalog } from '../api/index';
 import NewWorkflowDialog from '../projects/NewWorkflowDialog';
+import DeleteNodesDialog from './DeleteNodesDialog';
+import { deleteImpact, type DeleteImpact } from './deleteImpact';
 import { describeEditorError } from './validation';
 import Canvas, { type CanvasMemory, type CanvasProps } from './Canvas';
 import {
@@ -168,6 +170,8 @@ export default function Editor({
     [query, filter] = useState(''),
     [panel, show] = useState<'add' | 'link' | 'edit'>('add');
   const [copyOpen, setCopyOpen] = useState(false);
+  const [deletion, setDeletion] = useState<{ ids: string[]; impact: DeleteImpact }>();
+  useEffect(() => setDeletion(undefined), [draft, path, active, locked]);
   const [clipboardVersion, setClipboardVersion] = useState(0);
   const [busy, pending] = useState(false);
   const notify = useSuccessToast();
@@ -433,17 +437,21 @@ export default function Editor({
       update((v) => v.edges.splice(edge, 1));
       return;
     }
-    if (!selection.length) return;
-    const affected = g.edges.filter((e) => selection.includes(from(e)) || selection.includes(to(e)));
-    if (
-      affected.length &&
-      !confirm('以下连线会被移除\n' + affected.map((e) => from(e) + ' → ' + to(e)).join('\n'))
-    )
-      return;
+    requestRemoval(selection);
+  }
+  function requestRemoval(ids: string[]) {
+    if (!ids.length || blocked()) return;
+    const impact = deleteImpact(g, ids, types);
+    if (impact.links.length) setDeletion({ ids, impact });
+    else applyRemoval(ids);
+  }
+  function applyRemoval(ids: string[]) {
+    setDeletion(undefined);
+    if (blocked()) return;
     const next = structuredClone(draft);
-    removeNodes(next, path, selection);
+    removeNodes(next, path, ids);
     set(next);
-    choose();
+    chooseMany(selection.filter((id) => !ids.includes(id)));
   }
   function duplicateNodeById(id: string) {
     const picked = copyNodes(draft, path, [id], place(g, types, false));
@@ -452,18 +460,6 @@ export default function Editor({
     const ids = pasteNodes(next, path, picked, pasteOffset.current);
     set(next);
     chooseMany(ids);
-  }
-  function removeNodeById(id: string) {
-    const affected = g.edges.filter((e) => from(e) === id || to(e) === id);
-    if (
-      affected.length &&
-      !confirm('以下连线会被移除\n' + affected.map((e) => from(e) + ' → ' + to(e)).join('\n'))
-    )
-      return;
-    const next = structuredClone(draft);
-    removeNodes(next, path, [id]);
-    set(next);
-    if (selected === id) choose();
   }
   function addSummary(id: string) {
     const existing = g.nodes.find(n=>n.config.mode==='summary' && n.config.ownerNodeId===id);
@@ -492,7 +488,7 @@ export default function Editor({
   }
   function nodeAction(action: 'duplicate' | 'remove', id: string) {
     if (action === 'duplicate') duplicateNodeById(id);
-    else removeNodeById(id);
+    else requestRemoval([id]);
   }
   useEffect(() => {
     function shortcut(event: KeyboardEvent) {
@@ -652,6 +648,13 @@ export default function Editor({
   }
   return (
     <>
+      {!locked && active !== false && deletion && (
+        <DeleteNodesDialog
+          impact={deletion.impact}
+          onCancel={() => setDeletion(undefined)}
+          onConfirm={() => applyRemoval(deletion.ids)}
+        />
+      )}
       {!locked && copyOpen && (
         <NewWorkflowDialog
           mode="copy"

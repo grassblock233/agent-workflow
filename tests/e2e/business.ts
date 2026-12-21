@@ -428,8 +428,8 @@ try {
   const lead = editorNodes.and(p.locator('[data-id="lead"]'));
   const finish = editorNodes.and(p.locator('[data-id="finish"]'));
   await finish.click();
-  p.once('dialog', (d) => d.accept());
   await p.locator('.node-toolbar [title="删除节点"]').click();
+  await p.locator('dialog.delete-nodes').getByRole('button', { name: '确认删除' }).click();
   await finish.waitFor({ state: 'detached' });
   for (let i = 0; i < 2; i++) {
     await lead.click();
