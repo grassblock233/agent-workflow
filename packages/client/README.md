@@ -7,6 +7,8 @@ kind: "package-reference"
 
 ## 概述
 
+[出口结果](src/run/WorkflowResult.tsx)按运行快照中的端口展示 Markdown 和结构化数据，支持复制原文、查看完整 JSON 和放大阅读。
+
 [执行计划](src/approval/PromptDetails.tsx)展示成员、逻辑树和依赖。多项[受审交付](src/delivery/Delivery.tsx)分别选择，切换后重新核对提交。
 
 「群聊讨论」分类提供需求分析副本、群聊和审查团。组合节点可进入编辑，讨论节点在属性中选择主持人、参与者、各自的模型和发言限制。模型可分别选择工程默认、跟随角色或显式指定。模型库还可声明判断请求使用的原生 JSON 输出能力。撤销恢复节点时重新测量端口，避免旧尺寸使连线消失。

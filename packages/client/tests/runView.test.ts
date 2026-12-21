@@ -104,6 +104,21 @@ test('日志行渲染时间、级别、类型、节点、摘要与可展开详�
   assert.match(html, /耗时 2 秒|耗时 2\.0 秒/);
 });
 
+test('出口按运行端口顺序预览 Markdown，保留未命名结果和原始数据入口', () => {
+  const root = frame('root', { nodes: [node('out', 'end')], edges: [] }, [
+    slot('end-1', 'out', 'completed', {
+      input: { extra: false, design: '未选中的正文', requirement: '# 番茄钟\n\n| 功能 |\n| --- |\n| **暂停** |' },
+    }),
+  ], { portLabels: { out: { inputs: { missing: '未接入', requirement: '需求规格', design: '设计规格' } } } });
+  const html = renderToStaticMarkup(createElement(RunInspector, {
+    projectId: 'project-1', runId: 'run-1', view: snapshot({ graph: root }), frame: root,
+    selected: 'out', refreshKey: 1, live: false, online: true, mode: 'snapshot', onEdgeClose: () => {},
+  }));
+  assert.match(html, /需求规格.*设计规格.*extra.*原始 JSON/s);
+  assert.match(html, /<h1>番茄钟<\/h1>.*<table>.*<strong>暂停<\/strong>/s);
+  assert.doesNotMatch(html, /未接入|未选中的正文/);
+});
+
 test('检查器：数据边显示端点、轮次与传递值', () => {
   const root = frame(
     'root',

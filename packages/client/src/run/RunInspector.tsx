@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import TeamView from './TeamView';
+import WorkflowResult from './WorkflowResult';
 import type { Interaction, PublicFrame } from '@weave/contracts';
 import type { NodeCatalog } from '../api/index';
 import { status, toText } from '../api/index';
@@ -205,7 +206,9 @@ export function NodeInspector({
           {!chat && result && Object.keys(result).length > 0 && (
             <details className="run-inspector-section" open>
               <summary>{node?.type === 'end' ? '工作流结果' : '输出'}</summary>
-              <pre>{toText(result)}</pre>
+              {node?.type === 'end' ? (
+                <WorkflowResult result={result} labels={frame.portLabels?.[selected]?.inputs} inputs={node.config.inputs} />
+              ) : <pre>{toText(result)}</pre>}
             </details>
           )}
         </>
