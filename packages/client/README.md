@@ -1,5 +1,5 @@
 ---
-description: "浏览器统一画布、侧卡过程、底部面板、问题卡、工程终端与 Git 变更视图。"
+description: "浏览器统一画布、侧卡过程、底部面板、问题卡与 Git 变更视图。"
 kind: "package-reference"
 ---
 
@@ -7,7 +7,7 @@ kind: "package-reference"
 
 ## 概述
 
-[普通文本节点与出口结果](src/run/WorkflowResult.tsx)按运行快照中的端口展示 Markdown 和结构化数据，支持复制当前端口内容和放大阅读。
+[普通文本节点与出口结果](src/run/WorkflowResult.tsx)按运行快照中的端口展示 Markdown 和结构化数据，支持在运行侧卡内复制当前端口内容。
 
 [执行计划](src/approval/PromptDetails.tsx)展示成员、逻辑树和依赖。多项[受审交付](src/delivery/Delivery.tsx)分别选择，切换后重新核对提交。
 
@@ -15,7 +15,7 @@ kind: "package-reference"
 
 提问节点在[属性面板](src/workflow/QuestionOptions.tsx)逐行编辑选项与推荐标记，操作见[工程工作台](../../docs/guides/workbench.md)。文本图为普通 Agent 和判断 Agent 分别提供属性编辑。启动前的[手动技能选择](src/run/SkillChoices.tsx)只提交本次选择的节点路径和技能来源。
 
-Weave 的 React 工作台。主入口导出 [ProjectApp](src/projects/ProjectApp.tsx)。`@weave/client/agent-tools` 单独导出[角色编辑器工具分组](src/library/agentTools.ts)，可在不加载页面样式的情况下核对服务端目录。[Web 应用](../../apps/web/README.md)负责挂载；同一构建在桌面固定来源下运行时通过预加载桥接启用导航适配器、标题栏与原生交互，不依赖 Electron 模块。客户端只从 [Contracts](../contracts/README.md)导入类型，运行数据通过同源 REST 和 SSE 获取，终端会话与 Git 清单通过同源请求读取。[工程工作台](../../docs/guides/workbench.md)说明外壳与资源页面，[画布与运行控制](../../docs/guides/canvas.md)、[侧卡与 Agent 过程](../../docs/guides/inspector.md)、[提问、待处理与交付](../../docs/guides/interactions.md)和[工程终端与 Git 变更](../../docs/guides/workspace.md)说明统一工作台的交互。
+Weave 的 React 工作台。主入口导出 [ProjectApp](src/projects/ProjectApp.tsx)。`@weave/client/agent-tools` 单独导出[角色编辑器工具分组](src/library/agentTools.ts)，可在不加载页面样式的情况下核对服务端目录。[Web 应用](../../apps/web/README.md)负责挂载；同一构建在桌面固定来源下运行时通过预加载桥接启用导航适配器、标题栏与原生交互，不依赖 Electron 模块。客户端只从 [Contracts](../contracts/README.md)导入类型，运行数据通过同源 REST 和 SSE 获取，Git 清单通过同源请求读取。[工程工作台](../../docs/guides/workbench.md)说明外壳与资源页面，[画布与运行控制](../../docs/guides/canvas.md)、[侧卡与 Agent 过程](../../docs/guides/inspector.md)、[提问、待处理与交付](../../docs/guides/interactions.md)和[工程 Git 变更](../../docs/guides/workspace.md)说明统一工作台的交互。
 
 ## 目录
 
@@ -34,7 +34,7 @@ Weave 的 React 工作台。主入口导出 [ProjectApp](src/projects/ProjectApp
 
 [Web 入口](../../apps/web/src/index.tsx)从 `@weave/client` 导入 `ProjectApp`。应用依赖本机服务提供的同源会话。启动与调试见[Web 应用](../../apps/web/README.md)，视觉基准和断点见[工程工作台](../../docs/guides/workbench.md)。
 
-[工程 Git 待处理](src/projects/ProjectGit.tsx)由工程外壳统一检查，在底部面板分别确认初始化和首次提交。底部「终端」复用 [TerminalPanel](src/projects/TerminalPanel.tsx)，右侧「Git」页签复用 [GitChanges](src/projects/GitChanges.tsx)。终端面板通过 `@xterm/xterm` 与 `@xterm/addon-fit` 渲染 ANSI 输出并同步窗口行列；两个组件经 [workspaceApi](src/api/workspace.ts) 访问 `projects/:id/terminals` 与 `workspaces/:id/git/changes`。终端输入在结果不确定时不自动重发，也不写入运行快照、模型上下文、日志或审批；Git 清单只读且不返回文件正文。接口与交互规则见[工程终端与 Git 变更](../../docs/guides/workspace.md)。
+[工程 Git 待处理](src/projects/ProjectGit.tsx)由工程外壳统一检查，在底部面板分别确认初始化和首次提交。右侧「Git」页签通过 [GitChanges](src/projects/GitChanges.tsx)读取工程目录的只读变更清单。接口与交互规则见[工程 Git 变更](../../docs/guides/workspace.md)。
 
 ## 工程入口
 
@@ -52,7 +52,7 @@ Weave 的 React 工作台。主入口导出 [ProjectApp](src/projects/ProjectApp
 
 ### 从哪里开始
 
-欢迎页提供新建工程、打开已有工程、最近工程。点击“新建工程”可预览并选择模板；模板内容只复制到新建工程，之后修改模板不影响已有工程。创建工程后进入工作台：左侧切换工作流、工作流模板库、模型库、Agent 节点库、能力库、模块库、运行历史；右侧卡片按「节点」「属性」「运行」「Git」组织；底部面板按「待处理」「问题」「输出与交付」「终端」组织。桌面侧栏拖至最小宽度后继续向左拖动可收起，详细交互见[工程工作台](../../docs/guides/workbench.md)。
+欢迎页提供新建工程、打开已有工程、最近工程。点击“新建工程”可预览并选择模板；模板内容只复制到新建工程，之后修改模板不影响已有工程。创建工程后进入工作台：左侧切换工作流、工作流模板库、模型库、Agent 节点库、能力库、模块库、运行历史；右侧卡片按「节点」「属性」「运行」「Git」组织；底部面板按「待处理」「问题」组织。侧栏工作流默认按创建时间排序，支持拖动和按键调整顺序。桌面侧栏拖至最小宽度后继续向左拖动可收起，详细交互见[工程工作台](../../docs/guides/workbench.md)。
 
 工作流菜单的「保存为模板」将当前草稿保存到本机「我的模板」。跨工程复用前请检查输入和配置，详见[工程工作台](../../docs/guides/workbench.md)。
 
@@ -70,7 +70,7 @@ Weave 的 React 工作台。主入口导出 [ProjectApp](src/projects/ProjectApp
 
 画布在运行态与快照态复用同一图组件显示节点状态、入口/出口和子帧；运行期间通过面包屑与帧选择进入执行子图，已替换帧标为只读。终态后继续编辑时，当前草稿与上一轮记录分开：上一轮状态只按稳定身份叠加到根草稿中仍存在的同类型节点，改名或移动保持关联，新增、替换或删除的节点不继承；当前定义中的子图不叠加旧状态。结束后双击内联组合编辑当前实例。历史快照只显示当时记录，不用当前定义补图；规则见[模块与执行子图](../../docs/backend/modules.md#21-双击模块打开哪张图)。
 
-`#project/<工程 ID>/run/<运行 ID>` 仍可作为深链接：指向本机活动根运行时定位并激活所属工作流标签，地址规范化到工作流路由；指向已结束本机记录或工程镜像时在同一画布打开只读快照；找不到记录时返回运行历史并提示。只读快照显示“只读快照 · 运行短编号 · 状态”和返回入口，隐藏编辑、回答/审批、Git 与终端，不提供运行控制、保存模块或资源写入。运行历史只列出已结束的本机记录与工程镜像，进行中的运行从所属工作流标签进入。实时订阅、断线补读与快照阅读位置见[浏览器同步](../../docs/reference/browser-sync.md)。
+`#project/<工程 ID>/run/<运行 ID>` 仍可作为深链接：指向本机活动根运行时定位并激活所属工作流标签，地址规范化到工作流路由；指向已结束本机记录或工程镜像时在同一画布打开只读快照；找不到记录时返回运行历史并提示。只读快照显示“只读快照 · 运行短编号 · 状态”和返回入口，隐藏编辑、回答/审批、Git，不提供运行控制、保存模块或资源写入。运行历史只列出已结束的本机记录与工程镜像，进行中的运行从所属工作流标签进入。实时订阅、断线补读与快照阅读位置见[浏览器同步](../../docs/reference/browser-sync.md)。
 
 ## 侧卡与过程阅读
 
@@ -91,12 +91,10 @@ Weave 的 React 工作台。主入口导出 [ProjectApp](src/projects/ProjectApp
 
 ## 底部面板与问题卡
 
-底部面板可拖动高度、收起和展开，页签固定为「待处理」「问题」「输出与交付」「终端」，切换时保留各页签滚动位置与未提交内容。收起时只在工作区底部中央显示展开入口，并在活动或待处理运行时保留数量提示。
+底部面板可拖动高度、收起和展开，页签固定为「待处理」「问题」，切换时保留各页签滚动位置与未提交内容。收起时只在工作区底部中央显示展开入口，并在活动或待处理运行时保留数量提示。
 
 - **待处理**：跨本工程运行聚合待办，标明工作流、运行与来源节点；点击待办切换工作流并定位所属帧、节点或交互。运行期间只读快照不提供回答或审批。
 - **问题**：汇总工程缺失依赖、失败或阻塞节点、系统暂停原因、待核对操作与待清理项，并按动作打开对应页面或节点。
-- **输出与交付**：只显示绑定到当前工作流运行的输出、受审交付与待确认操作，不回退到其他工作流的最近运行；只读历史中隐藏应用与核对操作。
-- **终端**：按需挂载并保持会话；切换页签、收起面板或切换工作流不重建进程，快照隐藏终端页签。
 
 问题卡位于可用画布底部中央，避开右侧卡片且不设全屏遮罩。一次调用按题分页，保留前后浏览时的输入，最后一题提交；必答题缺失时定位首个缺项，仅显式可选题可跳过。关闭只保存草稿而不回答，重新打开恢复输入；草稿通过交互修订号防冲突，本地与服务器冲突时由用户选择载入服务器草稿或保留本地内容，失效交互停止提交并刷新队列。队列以当前工作流的根运行为单位、包含其子图提问，按服务端接收顺序只显示队首；手动收起后不因刷新反复弹出，可通过待处理重开；后台工作流只更新标签角标与计数，不抢焦点；查看快照时不弹卡。题型、校验与多工作流队列规则见[提问、待处理与交付](../../docs/guides/interactions.md)。
 
@@ -134,7 +132,7 @@ Weave 的 React 工作台。主入口导出 [ProjectApp](src/projects/ProjectApp
 
 检测到预加载注入的 `window.weave` 时，`ProjectApp` 使用桌面导航适配器并挂载 `DesktopFrame`：36px 标题栏包含应用图标、文件/编辑/视图/帮助菜单、只展示一次并截断的工程名以及最小化/最大化/关闭按钮；欢迎页不显示工程专用命令，窄于 960px 时菜单收纳为单个入口。窗口按钮状态来自 `windowState` 与 `onWindowState`，只有空白区可拖动，双击空白区切换最大化。标题栏与工作台、加载页、故障页共享浅/深色变量，主进程广播的实际配色写入 `document.documentElement.dataset.theme`。
 
-标题栏菜单与 `Ctrl+O/S/W/Q` 快捷键共用动作分发：保存、关闭工程、关闭标签、侧栏/底部面板复用现有外壳或编辑器动作；编辑命令在输入框中交给主进程原生文本编辑，在画布上复用编辑器动作；帮助菜单提供关于、日志目录与复制诊断编号。主进程处理快捷键并阻止页面默认事件，页面只在事件未被拦截时兜底。桌面欢迎页的新建/打开/重新定位、工程目录迁移使用原生目录选择器，取消保留表单，不可用时回退页面内目录选择并提示；工程设置与交付视图提供“在文件管理器中显示”，只定位经 Host 核对的本机路径。桌面下载由主进程按发起窗口报告进度与取消/完成结果。
+标题栏菜单与 `Ctrl+O/S/W/Q` 快捷键共用动作分发：保存、关闭工程、关闭标签、侧栏/底部面板复用现有外壳或编辑器动作；编辑命令在输入框中交给主进程原生文本编辑，在画布上复用编辑器动作；帮助菜单提供关于、日志目录与复制诊断编号。主进程处理快捷键并阻止页面默认事件，页面只在事件未被拦截时兜底。桌面欢迎页的新建/打开/重新定位、工程目录迁移使用原生目录选择器，取消保留表单，不可用时回退页面内目录选择并提示；工程设置提供“在文件管理器中显示”，只定位经 Host 核对的本机路径。桌面下载由主进程按发起窗口报告进度与取消/完成结果。
 
 `DesktopFrame`、`navigation.ts`、`menus.ts`、`commands.ts` 与 `desktop.css` 位于 [desktop](src/desktop/)，导航适配器位于 [navigation.ts](src/projects/navigation.ts)。桥接类型在客户端保留同形声明，Web 构建不导入 Electron；桌面主进程与桥接实现见 [@weave/desktop](../../apps/desktop/README.md)。
 
@@ -142,14 +140,14 @@ Weave 的 React 工作台。主入口导出 [ProjectApp](src/projects/ProjectApp
 
 | 目录 | 职责 |
 | --- | --- |
-| [api](src/api/) | 会话、读取、写命令回执与重试；终端会话与只读 Git 清单请求 |
-| [projects](src/projects/) | 欢迎页、工程创建与打开、工程外壳、未保存确认、导航适配器、运行绑定与模式判定、侧卡 `SideCard`、底部面板 `BottomPanel`、问题卡入口、`GitChanges`、`TerminalPanel` 与工程样式 |
+| [api](src/api/) | 会话、读取、写命令回执与重试；只读 Git 清单请求 |
+| [projects](src/projects/) | 欢迎页、工程创建与打开、工程外壳、未保存确认、导航适配器、运行绑定与模式判定、侧卡 `SideCard`、底部面板 `BottomPanel`、问题卡入口、`GitChanges` 与工程样式 |
 | [desktop](src/desktop/) | 桌面桥接类型、自定义标题栏与菜单、桌面导航辅助与样式 |
 | [library](src/library/) | 工作流模板库、模型库、Agent 节点库、能力库、模块库、运行历史、工程设置 |
-| [run](src/run/) | 技能选择、过程模型与侧卡检查器、团队子图（teamLogic / TeamWorkspace / TeamInspector）、轨迹分页、交付与快照订阅 |
+| [run](src/run/) | 技能选择、过程模型与侧卡检查器、团队子图（teamLogic / TeamWorkspace / TeamInspector）、轨迹分页与快照订阅 |
 | [workflow](src/workflow/) | 画布、画布与帧栏、节点状态映射、模块双击导航、团队依赖边与全览团队层、端口、图操作、编辑历史与视口 |
 | [approval](src/approval/) | 待处理交互、问题卡与队列、草稿同步、Shell 审批与执行预览 |
-| [conversation](src/conversation/)、[delivery](src/delivery/) | 讨论与公开发言、规格与受审文件 |
+| [conversation](src/conversation/) | 讨论与公开发言 |
 | [layout](src/layout/)、[theme](src/theme/)、[primitives](src/primitives/)、[shared](src/shared/) | 面板分隔条与断点、语义配色、图标、复制、Markdown、JSON 输入与展开图遍历 |
 
 在仓库根目录运行 `npm run build`、`npm test` 和 `npm run test:e2e`。客户端单元测试覆盖运行绑定与模式、节点状态、模块双击与帧导航、问题队列与草稿、侧卡/底部面板/快照渲染、团队子图模型与组件、图操作与端口、角色与模块解析、桌面外壳、租约与设置；浏览器前置条件和场景见[端到端测试](../../tests/e2e/README.md)。测试分层与验收场景见[测试策略](../../docs/development/testing.md)和[工作台验收场景](../../docs/development/acceptance.md)。

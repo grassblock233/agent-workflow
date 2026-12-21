@@ -105,7 +105,7 @@ Agent 按连线授权获得 `memory_read` 或 `memory_write`。当相应操作�
 
 本机 REST 前缀 `/api/v1`、会话 Cookie、CSRF、来源限制、请求体上限、路由顺序、错误状态映射与 SSE 传输由 [@weave/http](../http/README.md#本机-api) 提供。Core 侧提供对应能力：`toolCatalog` 与 `nodeCatalog` 返回工具和节点目录，`resourceCollections`、`resourceRows` 与 `resourceItem` 读取当前资源，`runSummaries` 提供查询，`legacyCommand` 处理旧版命令的回执、事务与 owner 绑定，`describeError` 输出脱敏后的错误分类、状态与当前版本。
 
-`Service.terminals` 是由 [@weave/terminal](../terminal/README.md) 提供的工程终端管理器，按服务进程保存在内存中，不读写数据库、运行快照、轨迹、日志或审批；HTTP 层把已鉴权会话标识作为所有者传入。`closeProject(projectId, leaseId?)` 在释放编辑引用的同时结束所属终端并返回清理结果；`moveProject(projectId, target, expectedVersion)` 在迁移目录前结束终端，清理未完成时取消迁移并报告残留。`workspaceChanges(projectId)` 只读返回工程目录内的 Git 文件清单，包含 Git 报告的工程元数据，范围裁剪、重命名两端、重复路径合并与特殊路径解析见[工程终端与 Git 变更](../../docs/guides/workspace.md)与[接入说明](../../docs/development/integration.md#4-git-文件清单)。
+`Service.terminals` 是由 [@weave/terminal](../terminal/README.md) 提供的工程终端管理器，按服务进程保存在内存中，不读写数据库、运行快照、轨迹、日志或审批；HTTP 层把已鉴权会话标识作为所有者传入。`closeProject(projectId, leaseId?)` 在释放编辑引用的同时结束所属终端并返回清理结果；`moveProject(projectId, target, expectedVersion)` 在迁移目录前结束终端，清理未完成时取消迁移并报告残留。`workspaceChanges(projectId)` 只读返回工程目录内的 Git 文件清单，包含 Git 报告的工程元数据，范围裁剪、重命名两端、重复路径合并与特殊路径解析见[工程 Git 变更](../../docs/guides/workspace.md)与[接入说明](../../docs/development/integration.md#4-git-文件清单)。
 
 事件源由 `Service.events` 持有：`publish` 广播持久事件与瞬时通知，`listen` 登记监听并返回取消订阅函数，`highWater` 与 `page` 提供高水位和分页读取，`close` 在关服时通知所有连接。取消订阅可重复调用。监听器同步抛错时，事件源移除该订阅并通知其关闭。发送或关闭失败时记录 `event.listener_failed`，其他订阅、镜像写入和运行调度继续执行。HTTP 连接、补读循环、队列与编码在 [@weave/http](../http/README.md#事件补读与背压) 实现。
 

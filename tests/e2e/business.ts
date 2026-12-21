@@ -1,7 +1,7 @@
 import { chromium } from 'playwright';
 import { once } from 'node:events';
 import { resolve, join } from 'node:path';
-import { mkdtempSync, rmSync, mkdirSync, writeFileSync, readFileSync } from 'node:fs';
+import { mkdtempSync, rmSync, mkdirSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import assert from 'node:assert/strict';
 import express from 'express';
@@ -162,19 +162,6 @@ const s = new Service({
 const app = createHttp(s);
 app.use(express.static(resolve('dist')));
 const server = app.listen(0, '127.0.0.1');
-let previewProbes = 0;
-let zipResponse = '未收到 ZIP 请求';
-server.prependListener('request', (request, response) => {
-  if (request.url?.includes('/delivery/download')) {
-    zipResponse = '已收到 ZIP 请求，响应尚未完成';
-    response.once('close', () => {
-      zipResponse = response.headersSent
-        ? `HTTP ${response.statusCode}，${response.getHeader('content-type')}，响应${response.writableFinished ? '已完成' : '中断'}`
-        : '发送响应头前连接关闭';
-    });
-  }
-  if (request.url === '/api/v1/session?delivery-preview-probe') previewProbes++;
-});
 await once(server, 'listening');
 const url = 'http://127.0.0.1:' + (server.address() as { port: number }).port;
 const browser = await chromium.launch({ executablePath: process.env.CHROMIUM });
@@ -223,7 +210,7 @@ try {
     '运行',
     'Git',
   ]);
-  assert.deepEqual(await tabLabels('.studio-bottom-tabs'), ['待处理', '问题', '输出与交付', '终端']);
+  assert.deepEqual(await tabLabels('.studio-bottom-tabs'), ['待处理', '问题']);
 
   const overview = p.locator('.studio-canvas-area');
   const enterOverview = async () => {
@@ -273,7 +260,7 @@ try {
   await dialog.getByRole('button', { name: '提交回答', exact: true }).click();
   await dialog.waitFor({ state: 'detached' });
 
-  // 运行结束后仍留在当前工作流；受审交付在底部“输出与交付”中展示与操作。
+  // 运行结束后仍留在当前工作流，通过接口核对受审成果。
   dialog = await openPending(/确认执行计划 v2/);
   await dialog.getByText('批准', { exact: true }).click();
   await dialog.getByRole('button', { name: '提交回答', exact: true }).click();
@@ -284,45 +271,27 @@ try {
   assert.equal(await button('工作流全览').getAttribute('aria-pressed'), 'true');
   assert.ok(await p.locator('.studio-run-btn').isDisabled());
   await button('工作流全览').click();
-  await bottomTab('输出与交付').click();
-  try {
-    await p.getByRole('heading', { name: '独立审查通过', exact: true }).waitFor({ timeout: 60_000 });
-  } catch (cause) {
-    const { status, reason } = s.snapshot(runId);
-    throw new Error(`未显示独立审查通过，运行状态 ${status}，原因 ${reason ?? '未提供'}`, { cause });
-  }
-  const result = s.snapshot(runId).deliveries![0];
+  const completed = s.snapshot(runId);
+  assert.equal(completed.status, 'completed', completed.reason);
+  const result = completed.deliveries?.[0];
+  assert.ok(result?.review.passed);
   assert.equal(git('rev-parse', result.branch), result.sha);
   assert.equal(git('rev-parse', 'HEAD'), base);
-  await button('差异').click();
-  await p.locator('.review-file pre').filter({ hasText: 'diff --git' }).waitFor();
-  let filename = '未知文件名';
-  try {
-    const [download] = await Promise.all([
-      p.waitForEvent('download'),
-      p.getByRole('link', { name: '下载 ZIP', exact: true }).click(),
-    ]);
-    filename = download.suggestedFilename();
-    const failure = await download.failure();
-    if (failure) throw new Error(failure);
-    assert.equal(
-      readFileSync(await download.path())
-        .subarray(0, 2)
-        .toString(),
-      'PK',
-    );
-  } catch (cause) {
-    throw new Error(`ZIP 下载或校验失败，${filename}，${zipResponse}`, { cause });
-  }
-  await button('preview.html').click();
-  await button('隔离预览').click();
-  const preview = p.frameLocator('iframe[title="隔离预览 · preview.html"]').locator('h1');
-  assert.equal(await preview.textContent(), '受审 HTML');
-  assert.equal(await preview.evaluate(() => window.origin), 'null');
-  assert.equal(previewProbes, 0);
-  assert.equal(await p.locator('iframe[title="隔离预览 · preview.html"]').getAttribute('sandbox'), '');
-
-  assert.equal(await button('应用到当前分支').isDisabled(), true);
+  const deliveryUrl = url + '/api/v1/runs/' + runId + '/delivery';
+  const deliveryQuery = '?deliveryId=' + encodeURIComponent(result.deliveryId);
+  const diff = await p.request.get(deliveryUrl + '/diff' + deliveryQuery + '&path=guard.ts');
+  assert.ok(diff.ok(), await diff.text());
+  assert.match((await diff.json()).patch, /diff --git/);
+  const download = await p.request.get(deliveryUrl + '/download' + deliveryQuery);
+  assert.ok(download.ok(), await download.text());
+  assert.equal((await download.body()).subarray(0, 2).toString(), 'PK');
+  const preview = await p.request.get(deliveryUrl + '/preview' + deliveryQuery + '&path=preview.html');
+  assert.ok(preview.ok(), await preview.text());
+  assert.match(preview.headers()['content-security-policy'] ?? '', /sandbox/);
+  assert.match(await preview.text(), /<h1>受审 HTML<\/h1>/);
+  const beforeApply = await p.request.get(deliveryUrl + deliveryQuery);
+  assert.ok(beforeApply.ok(), await beforeApply.text());
+  assert.ok((await beforeApply.json()).applyError);
   writeFileSync(join(dir, '.git/info/exclude'), '/.weave/\n', { flag: 'a' });
 
   // 上轮过程留在侧卡，选中组合不会切换到快照。
@@ -359,7 +328,7 @@ try {
     await p.locator('.studio-snapshot-pane').waitFor();
     await p.getByText(/只读快照 ·/).waitFor();
     assert.equal(await p.locator('.run-view').count(), 0);
-    // 历史快照只读：没有实时 Git、终端、回答或执行控件，也不提供受审文件的写入操作。
+    // 历史快照只读：没有实时 Git、回答或执行控件。
     assert.deepEqual(await p.locator('.studio-card-tabs').getByRole('tab').allInnerTexts(), [
       '节点',
       '属性',
@@ -368,16 +337,12 @@ try {
     assert.deepEqual(await p.locator('.studio-bottom-tabs').getByRole('tab').allInnerTexts(), [
       '待处理',
       '问题',
-      '输出与交付',
     ]);
     assert.equal(await p.getByRole('button', { name: '终止', exact: true }).count(), 0);
     assert.equal(await p.getByRole('button', { name: '运行', exact: true }).count(), 0);
     assert.equal(await button('差异').count(), 0);
     assert.equal(await p.getByRole('link', { name: '下载 ZIP', exact: true }).count(), 0);
     assert.equal(await button('应用到当前分支').count(), 0);
-    await bottomTab('输出与交付').click();
-    await p.getByRole('heading', { name: '独立审查通过', exact: true }).waitFor();
-    assert.equal(await p.locator('.review-file').count(), 0);
     await enterOverview();
     await overview.locator('.overview-link').first().waitFor({ state: 'attached' });
     await button('工作流全览').click();
@@ -416,19 +381,29 @@ try {
     archiveServer.close();
     await archive.close();
   }
-  // 回到当前工程的工作流画布，已结束的本机运行仍可在“输出与交付”中应用受审成果。
+  // 服务端仍可将本机受审提交快进至当前工作区。
   await p.goto(url + '/#project/' + project.id + '/workflow/software-development');
   await p.locator('.studio-tab').filter({ hasText: '软件开发' }).waitFor();
-  await bottomTab('输出与交付').click();
-  await p.getByRole('heading', { name: '独立审查通过', exact: true }).waitFor();
-  const apply = button('应用到当前分支');
-  await apply.waitFor();
-  p.once('dialog', (d) => d.dismiss());
-  await apply.click();
-  assert.equal(git('rev-parse', 'HEAD'), base);
-  p.once('dialog', (d) => d.accept());
-  await apply.click();
-  await p.getByText('当前分支已包含成果', { exact: true }).waitFor();
+  const repoResponse = await p.request.get(deliveryUrl + deliveryQuery);
+  assert.ok(repoResponse.ok(), await repoResponse.text());
+  const repo = await repoResponse.json();
+  assert.equal(repo.currentHead, base);
+  assert.equal(repo.applyError, undefined);
+  const session = await p.request.get(url + '/api/v1/session');
+  assert.ok(session.ok());
+  const { csrf } = await session.json();
+  const apply = await p.request.post(deliveryUrl + '/apply', {
+    headers: { Origin: url, 'X-Weave-CSRF': csrf, 'Idempotency-Key': 'business-apply' },
+    data: {
+      expectedBranch: repo.currentBranch,
+      expectedHead: repo.currentHead,
+      expectedVersion: repo.version,
+      reviewedSha: result.sha,
+      deliveryId: result.deliveryId,
+      confirmed: true,
+    },
+  });
+  assert.ok(apply.ok(), await apply.text());
   assert.equal(git('rev-parse', 'HEAD'), result.sha);
   assert.deepEqual(errors, []);
 

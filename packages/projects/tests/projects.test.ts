@@ -520,6 +520,7 @@ test('create：复制模板到 .weave、单份资源文件、workspace/最近记
   assert.equal(workflowFile.id, 'requirement-analysis');
   assert.equal(workflowFile.name, '需求分析');
   assert.equal(workflowFile.version, 1);
+  assert.equal(workflowFile.createdAt, info.createdAt);
   assert.equal('versions' in workflowFile, false);
   assert.deepEqual(workflowFile.value, templateWorkflow);
   const agentFile = readJson(join(projectPath, '.weave', 'agents', 'analyst.json'));
@@ -956,7 +957,8 @@ test('workflow CRUD：草稿校验放行/拒绝、单份覆盖保存、冲突、
     value: flowValue,
     note: '初版',
   });
-  assert.deepEqual(flow, { id: 'flow', version: 1, value: flowValue });
+  assert.ok(flow.createdAt && Number.isFinite(Date.parse(flow.createdAt)));
+  assert.deepEqual(flow, { id: 'flow', version: 1, value: flowValue, createdAt: flow.createdAt });
   assert.deepEqual(h.calls.validate, [
     { projectId: project.id, graph: flowValue.graph, mode: 'draft' },
   ]);
@@ -1061,6 +1063,8 @@ test('workflow CRUD：草稿校验放行/拒绝、单份覆盖保存、冲突、
   assert.equal(updated.value.name, '流程一更新');
   const updatedFile = readJson(join(project.path, '.weave', 'workflows', 'flow.json'));
   assert.equal(updatedFile.version, 2);
+  assert.equal(updatedFile.createdAt, flow.createdAt);
+  assert.equal(updated.createdAt, flow.createdAt);
   assert.equal('versions' in updatedFile, false);
   assert.equal(updatedFile.value.name, '流程一更新');
   h.control.validate = () => {

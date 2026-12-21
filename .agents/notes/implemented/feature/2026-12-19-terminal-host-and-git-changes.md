@@ -32,8 +32,8 @@ Status: implemented
 
 ### 客户端组件
 
-- `packages/client/src/projects/TerminalPanel.tsx` 使用 `@xterm/xterm` 与 `@xterm/addon-fit` 渲染输出、处理键盘/粘贴与窗口自适应；`packages/client/src/projects/GitChanges.tsx` 只读展示状态标记与工程相对路径。两者通过 `packages/client/src/api/workspace.ts` 访问新接口；该封装不自动重试终端输入/创建/关闭，网络失败时返回 `TERMINAL_INPUT_UNCERTAIN` 等明确错误。
-- 终端面板在首次真正可见（或 `active` 为真）且工程没有会话时自动创建一个会话，不因面板隐藏而启动进程；选中的会话编号写入浏览器会话存储以便返回时恢复。Git 面板在打开、切回前台、手动刷新与 `refreshKey` 变化时读取，可见期间每 5 秒刷新，合并并发请求并丢弃切换工程后的过期响应。
+- 终端宿主和 HTTP 接口的使用边界见[底部面板仅保留待办与问题](../simplification/2026-12-21-bottom-panel-tasks-and-issues.md)。
+- `packages/client/src/projects/GitChanges.tsx` 只读展示状态标记与工程相对路径，在打开、切回前台、手动刷新与 `refreshKey` 变化时读取，可见期间每 5 秒刷新，合并并发请求并丢弃切换工程后的过期响应。
 
 ### 桌面端限制
 

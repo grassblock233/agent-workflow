@@ -78,8 +78,6 @@ function render(
     snapshot?: boolean;
     project?: ProjectInfo;
     validation?: string;
-    live?: boolean;
-    online?: boolean;
   } = {},
 ) {
   const p = options.project ?? project([]);
@@ -95,24 +93,16 @@ function render(
       ...(options.run ? { run: options.run } : {}),
       ...(options.snapshot ? { snapshot: true } : {}),
       ...(options.validation ? { validation: options.validation } : {}),
-      ...(options.live !== undefined ? { live: options.live } : {}),
-      ...(options.online !== undefined ? { online: options.online } : {}),
     }),
   );
 }
 
-test('底栏按 待处理/问题/输出与交付/终端 排列，不出现旧日志与对话页签', () => {
-  const html = render('pending');
-  const labels = ['待处理', '问题', '输出与交付', '终端'];
-  let last = -1;
-  for (const label of labels) {
-    const index = html.indexOf('>' + label + '<');
-    assert.ok(index > last, label + ' 应按顺序出现');
-    last = index;
+test('工作台和只读快照都只显示待处理与问题页签', () => {
+  for (const snapshot of [false, true]) {
+    const html = render('pending', { snapshot });
+    assert.match(html, /role="tab" aria-selected="true"[^>]*>.*待处理.*role="tab" aria-selected="false"[^>]*>.*问题/s);
+    assert.doesNotMatch(html, /输出与交付|>终端<|运行日志|Agent 对话/);
   }
-  assert.doesNotMatch(html, /运行日志|Agent 对话/);
-  const snapshotHtml = render('pending', { snapshot: true });
-  assert.doesNotMatch(snapshotHtml, />终端</);
 });
 
 test('待处理页列出当前工程的待办并标明工作流、运行与来源节点', () => {
@@ -136,42 +126,6 @@ test('待处理页列出当前工程的待办并标明工作流、运行与来�
   assert.match(html, /确认执行计划/);
   assert.match(html, /流程 · 一次运行 · 审查 · business/);
   assert.match(html, /待处理/);
-});
-
-test('输出与交付只显示绑定运行，不把其他工作流的最近运行混入当前工作流', () => {
-  const run = snapshot({
-    status: 'completed',
-    pending: 0,
-    interactions: [],
-    output: { text: '完成结果' },
-    deliveries: [{
-      deliveryId:'d',ownerNodeId:'lead',runId:'run-1',frameId:'root',round:1,generation:1,
-      branch:'delivery/run-1',sha:'abcdef1234567890abcdef1234567890abcdef12',
-      review:{candidate:'abcdef1234567890abcdef1234567890abcdef12',passed:true,text:'审查通过',evidence:[]}
-    }],
-  });
-  const html = render('delivery', { run });
-  assert.match(html, /流程 · 运行 run-1 · 已完成/);
-  assert.match(html, /完成结果/);
-  assert.match(html, /delivery\/run-1/);
-  const p = project([
-    {
-      id: 'other-run',
-      version: 2,
-      lastEventSeq: 2,
-      status: 'completed',
-      title: '其他工作流最近运行',
-      workspaceId: 'project-1',
-      workflowId: 'wf-other',
-      createdAt: '2026-12-18T00:00:00.000Z',
-      updatedAt: '2026-12-18T00:01:00.000Z',
-      pending: 0,
-      live: true,
-    },
-  ]);
-  const empty = render('delivery', { project: p });
-  assert.match(empty, /当前工作流还没有运行/);
-  assert.doesNotMatch(empty, /其他工作流最近运行/);
 });
 
 test('问题页汇总工程缺失依赖、失败节点、待核对操作与系统暂停原因', () => {
@@ -207,7 +161,7 @@ test('问题页汇总工程缺失依赖、失败节点、待核对操作与系�
   assert.match(paused, /解除阻塞后会由服务重新核验并恢复/);
 });
 
-test('只读快照的待处理列表只读且不提供终端页签', () => {
+test('只读快照的待处理列表不提供回答或审批', () => {
   const run = snapshot();
   const html = render('pending', { run, snapshot: true });
   assert.match(html, /只读快照仅显示记录时的待处理事项/);
@@ -215,18 +169,4 @@ test('只读快照的待处理列表只读且不提供终端页签', () => {
   assert.match(html, /class="studio-run-row is-readonly"/);
   assert.doesNotMatch(html, /<button[^>]*><span><strong>确认执行计划/);
   assert.doesNotMatch(html, /当前工程待处理/);
-});
-
-test('输出与交付在只读视图隐藏写入控件，活动运行按权限显示', () => {
-  const run = snapshot({
-    status: 'completed',
-    pending: 0,
-    interactions: [],
-    output: { text: '完成结果' },
-  });
-  const readonly = render('delivery', { run, snapshot: true });
-  assert.match(readonly, /完成结果/);
-  assert.doesNotMatch(readonly, /确认覆盖|保留本地文件|另存一份|重试导出/);
-  assert.doesNotMatch(readonly, /交付文件/);
-
 });

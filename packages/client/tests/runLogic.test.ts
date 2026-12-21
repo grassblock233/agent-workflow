@@ -24,7 +24,6 @@ import {
   mergeTraceEntries,
   reconnectDelay,
   resolveRunFocus,
-  runResultOutputs,
   runStreamPath,
   shortRunId,
   traceLabel,

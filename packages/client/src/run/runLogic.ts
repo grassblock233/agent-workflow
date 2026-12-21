@@ -4,7 +4,6 @@ import type {
   Interaction,
   PublicFrame,
   PublicSlot,
-  Snapshot,
   Trace,
   Values,
 } from '@weave/contracts';
@@ -18,15 +17,6 @@ import type { RunFocus, TracePage, TraceQuery } from './types';
 /** Re-exported so the run view and the bottom panel classify trace rows identically. */
 export { traceLabel, traceLevel, traceSummary };
 export type TraceLevel = BottomLevel;
-
-function valueText(value: unknown): string {
-  if (typeof value === 'string') return value;
-  try {
-    return JSON.stringify(value, null, 2) ?? String(value);
-  } catch {
-    return String(value);
-  }
-}
 
 export function formatDuration(ms: number | undefined): string {
   if (ms === undefined || !Number.isFinite(ms) || ms < 0) return '—';
@@ -334,51 +324,6 @@ export function describeEdge(
   };
 }
 
-/* -------------------------------------------------------------------- tabs */
-
-export type RunOutput = { label: string; text: string };
-
-/** Result-node outputs for workflows without an end node (or with an empty root output). */
-function* resultSlots(root: PublicFrame) {
-  const slots = new Map(root.slots.map((slot) => [slot.node, slot]));
-  for (const node of root.graph.nodes) {
-    if (node.type !== 'result') continue;
-    const slot = slots.get(node.id);
-    if (!slot || slot.status === 'pending' || slot.status === 'skipped') continue;
-    yield { node, slot };
-  }
-}
-
-export function hasResultOutput(root: PublicFrame): boolean {
-  return !resultSlots(root).next().done;
-}
-
-export function runResultOutputs(root: PublicFrame): RunOutput[] {
-  const outputs: RunOutput[] = [];
-  for (const { node, slot } of resultSlots(root)) {
-    const input = slot.input ?? {};
-    const body =
-      input.text !== undefined
-        ? valueText(input.text)
-        : input.data !== undefined
-          ? valueText(input.data)
-          : '（无值）';
-    outputs.push({ label: String(node.label ?? node.config.name ?? node.id), text: body });
-  }
-  return outputs;
-}
-
-/** True when the run has any result, delivery, unresolved operation or cleanup to inspect. */
-export function deliveryAvailable(view: Snapshot): boolean {
-  return (
-    !!view.deliveries?.length ||
-    (view.output !== undefined && Object.keys(view.output).length > 0) ||
-    view.operations.some((operation) => operation.status === 'unknown' || operation.status === 'partial') ||
-    (view.cleanup?.length ?? 0) > 0 ||
-    hasResultOutput(view.graph)
-  );
-}
-
 /* --------------------------------------------------------------------- SSE */
 
 /** EventSource event names consumed by the run view live stream. */
@@ -554,15 +499,4 @@ export async function loadTraceMore(
     more: page.more,
     next: traceNext(page, after),
   };
-}
-
-/** Footer text for the logs tab and trace dialog. */
-export function traceFooterText(
-  shown: number,
-  more: boolean,
-  filtered?: number,
-  levelActive = false,
-): string {
-  const base = shown > 0 ? `已显示 ${shown} 条${more ? '，还有更多记录' : '，已全部加载'}` : '没有调用记录';
-  return levelActive && filtered !== undefined ? `${base}（按级别筛选后 ${filtered} 条）` : base;
 }

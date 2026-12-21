@@ -58,15 +58,14 @@ import {
   questionQueue,
   type QuestionItem,
 } from '../approval/questionQueue';
-import { startTabDrag } from './tabDrag';
+import { startSortDrag } from './sortDrag';
 import ProjectSettings from '../library/ProjectSettings';
 import RunHistory from '../library/RunHistory';
 import {manualSkills,SkillChoices,type Choice} from '../run/SkillChoices';
 import type {SkillSelection} from '@weave/contracts';
 import { useProjectGit } from './ProjectGit';
-import RunTraceDialog from '../run/RunTrace';
 import { useRunSnapshot } from '../run/useRunSnapshot';
-import { findSlot, findSlotByNode, frameTrail, resolveRunFocus, runFrames, shortRunId } from '../run/runLogic';
+import { findSlotByNode, frameTrail, resolveRunFocus, runFrames } from '../run/runLogic';
 import type { RunFocus, RunSnapshot } from '../run/types';
 import Editor, {
   blank,
@@ -74,7 +73,6 @@ import Editor, {
   type EditorProject,
   type EditorState,
 } from '../workflow/Editor';
-import { nodeRefs } from './bottomLogic';
 import { lastRunStatuses, nodeStatuses, type NodeOverlay } from '../workflow/nodeStatus';
 import Icon from '../primitives/Icon';
 import PanelResize from '../layout/PanelResize';
@@ -197,7 +195,7 @@ const navItems = [
   { view: 'runs', label: '运行历史', icon: 'clock-history' },
 ] as const;
 
-const bottomTabValues: BottomTab[] = ['pending', 'issues', 'delivery', 'terminal'];
+const bottomTabValues: BottomTab[] = ['pending', 'issues'];
 
 const activeRunStatusIcon = (status: string | undefined) =>
   status === 'waiting' || status === 'paused' || status === 'pausing'
@@ -262,6 +260,15 @@ export default function ProjectShell({
   const [drawerOpen, setDrawer] = useState(false);
   const drawer = narrow && drawerOpen;
   const [sidebarCollapsed, setSidebarCollapsed] = useState(() => readPref('sidebar') === 'icons');
+  const workflowOrderKey = 'workflowOrder.' + projectId;
+  const [workflowOrder, setWorkflowOrder] = useState<string[]>(() => {
+    try {
+      const saved: unknown = JSON.parse(readPref(workflowOrderKey) ?? 'null');
+      return Array.isArray(saved) ? saved.filter((id): id is string => typeof id === 'string') : [];
+    } catch {
+      return [];
+    }
+  });
   const [workflowsExpanded, setWorkflowsExpanded] = useState(true);
   const [cardCollapsed, setCardCollapsed] = useState(() => {
     const saved = readPref('card');
@@ -292,11 +299,6 @@ export default function ProjectShell({
   const [runViews, setRunViews] = useState<Record<string, RunViewState>>({});
   const [pendingFocus, setPendingFocus] = useState<PendingFocus>();
   const [pendingTarget, setPendingTarget] = useState<{ runId: string; interactionId: string }>();
-  const [traceTarget, setTraceTarget] = useState<{
-    runId: string;
-    title: string;
-    filter: { node?: string; invocation?: string; evidence?: string };
-  }>();
   const [dismissedQuestions, setDismissedQuestions] = useState<Record<string, true>>(() => {
     try {
       const raw = sessionStorage.getItem('weave.questionDismissed');
@@ -571,6 +573,25 @@ export default function ProjectShell({
     () => new Map((project?.workflows ?? []).map((workflow) => [workflow.id, workflow])),
     [project],
   );
+  const sidebarWorkflows = useMemo(() => {
+    const ranks = new Map(workflowOrder.map((id, index) => [id, index]));
+    return [...workflowsById.values()].sort((left, right) =>
+      (ranks.get(left.id) ?? ranks.size) - (ranks.get(right.id) ?? ranks.size) ||
+      (left.createdAt ?? '').localeCompare(right.createdAt ?? '') ||
+      left.id.localeCompare(right.id),
+    );
+  }, [workflowOrder, workflowsById]);
+
+  function moveSidebarWorkflow(id: string, to: number) {
+    const order = sidebarWorkflows.map((workflow) => workflow.id);
+    const from = order.indexOf(id);
+    if (from === -1 || to === from || to < 0 || to >= order.length) return;
+    order.splice(from, 1);
+    order.splice(to, 0, id);
+    setWorkflowOrder(order);
+    writePref(workflowOrderKey, JSON.stringify(order));
+  }
+
   const catalog = useMemo(
     () => (resources && project ? mergeProjectCatalog(resources.catalog, project) : resources?.catalog),
     [resources, project],
@@ -2004,29 +2025,6 @@ export default function ProjectShell({
     void openRunTarget(runIdKey, focus);
   }
 
-  function locateSlot(slotId: string) {
-    const targetView = snapshot ? snapshotLiveView : activeStreamView;
-    if (!targetView) return;
-    const found = findSlot(targetView.graph, slotId);
-    if (!found) {
-      report('原节点调用已不在当前运行快照中，可在运行历史中查看完整记录。');
-      return;
-    }
-    if (snapshot) {
-      setSnapshotView((previous) => ({
-        ...previous,
-        frameId: found.frame.id,
-        selected: found.slot.node,
-        edge: undefined,
-      }));
-    } else {
-      updateRunView({ frameId: found.frame.id, selected: found.slot.node, edge: undefined });
-    }
-    setCardCollapsed(false);
-    updateCardTab('run');
-    setTraceTarget(undefined);
-  }
-
   function dismissQuestion(item: QuestionItem) {
     setDismissedQuestions((previous) => ({
       ...previous,
@@ -2071,11 +2069,6 @@ export default function ProjectShell({
         (item) => item.status === 'Pending' && item.kind === 'shell_approval',
       ).length
     : 0;
-  const traceView = snapshot ? snapshotLiveView : activeStreamView;
-  const traceRefs = useMemo(
-    () => (traceView ? nodeRefs(traceView, nodeTypes) : undefined),
-    [traceView, nodeTypes],
-  );
 
   // ---- team subgraph (independent of parent selected/edge) -----------------------------
   let teamWorkspace: ReactNode = null;
@@ -2301,7 +2294,7 @@ export default function ProjectShell({
             className="studio-nav-item"
             aria-label="工作流分组"
             aria-expanded={showWorkflows}
-            aria-controls={showWorkflows && project ? 'studio-workflows' : undefined}
+            aria-controls={!iconsOnly && project ? 'studio-workflows' : undefined}
             aria-current={!showWorkflows && view === 'workflow' ? 'page' : undefined}
             title={showWorkflows ? '收起工作流' : '展开工作流'}
             onClick={() => {
@@ -2315,76 +2308,101 @@ export default function ProjectShell({
                 <span className="studio-nav-label">工作流</span>
                 {project && <small className="studio-count">{project.workflows.length}</small>}
                 <span className="studio-workflow-arrow">
-                  <Icon name={showWorkflows ? 'chevron-down' : 'chevron-right'} size={11} />
+                  <Icon name="chevron-down" size={11} />
                 </span>
               </>
             )}
           </button>
-          {showWorkflows && project && (
-            <div className="studio-workflow-list" id="studio-workflows">
-              <button
-                type="button"
-                className="studio-workflow-link is-new"
-                onClick={(event) => openNewWorkflow(event.currentTarget)}
-              >
-                <Icon name="plus-lg" size={12} />
-                <span className="studio-workflow-name">新建工作流</span>
-              </button>
-              {project.workflows.map((workflow) => {
-                const active = workflow.id === activeId && view === 'workflow';
-                const name = editorStates[workflow.id]?.draft.name ?? workflow.value.name;
-                const badge = workflowRunBadge(
-                  project.runs,
-                  workflow.id,
-                  bindings[workflow.id] ? { runId: bindings[workflow.id] } : undefined,
-                );
-                return (
-                  <div className="studio-workflow-row" key={workflow.id}>
-                    <button
-                      type="button"
-                      className={'studio-workflow-link' + (active ? ' is-active' : '')}
-                      aria-current={active ? 'page' : undefined}
-                      title={name + (badge.pending ? ' · ' + workflowRunBadgeText(badge) : '')}
-                      onClick={() => openWorkflow(workflow.id)}
-                    >
-                      <span className="studio-workflow-name">{name}</span>
-                      {badge.pending > 0 && (
-                        <span className="studio-tab-pending" aria-label={workflowRunBadgeText(badge)}>
-                          {badge.pending}
-                        </span>
-                      )}
-                      {badge.active && (
-                        <span
-                          className={'studio-workflow-status is-' + (badge.status ?? 'running')}
-                          title={workflowRunBadgeText(badge)}
+          {!iconsOnly && project && (
+            <div
+              className="studio-workflow-group"
+              id="studio-workflows"
+              data-collapsed={!showWorkflows}
+              inert={!showWorkflows}
+            >
+              <div className="studio-workflow-list">
+                <button
+                  type="button"
+                  className="studio-workflow-link is-new"
+                  onClick={(event) => openNewWorkflow(event.currentTarget)}
+                >
+                  <Icon name="plus-lg" size={12} />
+                  <span className="studio-workflow-name">新建工作流</span>
+                </button>
+                {sidebarWorkflows.map((workflow, index) => {
+                  const active = workflow.id === activeId && view === 'workflow';
+                  const name = editorStates[workflow.id]?.draft.name ?? workflow.value.name;
+                  const badge = workflowRunBadge(
+                    project.runs,
+                    workflow.id,
+                    bindings[workflow.id] ? { runId: bindings[workflow.id] } : undefined,
+                  );
+                  return (
+                    <div className="studio-workflow-row" key={workflow.id}>
+                      {sidebarWorkflows.length > 1 && (
+                        <button
+                          type="button"
+                          className="studio-icon-btn studio-workflow-grip"
+                          aria-label={`排序工作流：${name}`}
+                          title="拖动排序，或使用上下方向键"
+                          onPointerDown={(event) =>
+                            startSortDrag(event, (to) => moveSidebarWorkflow(workflow.id, to), true)
+                          }
+                          onKeyDown={(event) => {
+                            if (event.key !== 'ArrowUp' && event.key !== 'ArrowDown') return;
+                            event.preventDefault();
+                            moveSidebarWorkflow(workflow.id, index + (event.key === 'ArrowUp' ? -1 : 1));
+                          }}
                         >
-                          <Icon name={activeRunStatusIcon(badge.status)} size={11} />
-                        </span>
+                          <Icon name="grip-vertical" size={13} />
+                        </button>
                       )}
-                      {dirtyFor(workflow.id) && (
-                        <span className="studio-dirty-dot" aria-label="有未保存的更改" />
-                      )}
-                    </button>
-                    <button
-                      type="button"
-                      className="studio-icon-btn studio-workflow-delete"
-                      aria-label={`删除工作流：${name}`}
-                      title={`删除工作流：${name}`}
-                      disabled={
-                        editorStates[workflow.id]?.busy ||
-                        badge.active ||
-                        (workflow.id === activeId && locked)
-                      }
-                      onClick={(event) => {
-                        deleteTrigger.current = event.currentTarget;
-                        setDeleteTarget(workflow);
-                      }}
-                    >
-                      <Icon name="trash3" size={13} />
-                    </button>
-                  </div>
-                );
-              })}
+                      <button
+                        type="button"
+                        className={'studio-workflow-link' + (active ? ' is-active' : '')}
+                        aria-current={active ? 'page' : undefined}
+                        title={name + (badge.pending ? ' · ' + workflowRunBadgeText(badge) : '')}
+                        onClick={() => openWorkflow(workflow.id)}
+                      >
+                        <span className="studio-workflow-name">{name}</span>
+                        {badge.pending > 0 && (
+                          <span className="studio-tab-pending" aria-label={workflowRunBadgeText(badge)}>
+                            {badge.pending}
+                          </span>
+                        )}
+                        {badge.active && (
+                          <span
+                            className={'studio-workflow-status is-' + (badge.status ?? 'running')}
+                            title={workflowRunBadgeText(badge)}
+                          >
+                            <Icon name={activeRunStatusIcon(badge.status)} size={11} />
+                          </span>
+                        )}
+                        {dirtyFor(workflow.id) && (
+                          <span className="studio-dirty-dot" aria-label="有未保存的更改" />
+                        )}
+                      </button>
+                      <button
+                        type="button"
+                        className="studio-icon-btn studio-workflow-delete"
+                        aria-label={`删除工作流：${name}`}
+                        title={`删除工作流：${name}`}
+                        disabled={
+                          editorStates[workflow.id]?.busy ||
+                          badge.active ||
+                          (workflow.id === activeId && locked)
+                        }
+                        onClick={(event) => {
+                          deleteTrigger.current = event.currentTarget;
+                          setDeleteTarget(workflow);
+                        }}
+                      >
+                        <Icon name="trash3" size={13} />
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
             </div>
           )}
           {navItems.map((item) => (
@@ -2621,7 +2639,7 @@ export default function ProjectShell({
                         tabIndex={active ? 0 : -1}
                         className="studio-tab-main"
                         onPointerDown={(event) =>
-                          startTabDrag(event, (to) => {
+                          startSortDrag(event, (to) => {
                             setOpenTabs((current) => {
                               if (!current.includes(id)) return current;
                               const next = current.filter((item) => item !== id);
@@ -3023,6 +3041,15 @@ export default function ProjectShell({
                         onNotice={report}
                       />
                     )}
+                    {!expanded && bottomCollapsed && (
+                      <button
+                        type="button"
+                        className="proj-btn studio-bottom-restore"
+                        onClick={() => updateBottomCollapsed(false)}
+                      >
+                        <Icon name="chevron-up" size={13} /> 展开底部面板
+                      </button>
+                    )}
                   </div>
                 </div>
                 <BottomPanel
@@ -3037,30 +3064,11 @@ export default function ProjectShell({
                   onOpenPage={goPage}
                   run={snapshot ? snapshotLiveView : activeStreamView}
                   snapshot={!!snapshot}
-                  live={liveActive}
-                  online={activeStream.online}
-                  deliveryRevision={
-                    snapshot ? snapshotStream.deliveryRevision : activeStream.deliveryRevision
-                  }
                   validation={mode === 'edit' ? activeState?.validation : undefined}
                   onRefreshRun={refreshActiveRun}
                   onOpenPending={openPendingItem}
                   onFocusRun={focusRun}
-                  onInspectEvidence={(evidence) => {
-                    const target = traceView;
-                    if (target)
-                      setTraceTarget({ runId: target.id, title: '证据详情', filter: { evidence } });
-                  }}
                 />
-                {!expanded && bottomCollapsed && (
-                  <button
-                    type="button"
-                    className="proj-btn studio-bottom-restore"
-                    onClick={() => updateBottomCollapsed(false)}
-                  >
-                    <Icon name="chevron-up" size={13} /> 展开底部面板
-                  </button>
-                )}
               </section>
               {view === 'models' && (
                 <ModelLibrary
@@ -3146,18 +3154,6 @@ export default function ProjectShell({
             refresh={refreshActiveRun}
           />
         )
-      )}
-      {traceTarget && traceView && traceTarget.runId === traceView.id && (
-        <RunTraceDialog
-          projectId={projectId}
-          runId={traceTarget.runId}
-          title={traceTarget.title}
-          filter={traceTarget.filter}
-          refreshKey={traceView.version}
-          nodeLabel={(slotId) => traceRefs?.get(slotId)?.label ?? shortRunId(slotId)}
-          onLocate={locateSlot}
-          onClose={() => setTraceTarget(undefined)}
-        />
       )}
       {(settings || routeView === 'settings') && (
         <SettingsDialog
@@ -3255,6 +3251,11 @@ export default function ProjectShell({
           onDelete={async () => {
             const { id, version } = deleteTarget;
             await projects.removeWorkflow(projectId, id, version);
+            if (workflowOrder.includes(id)) {
+              const order = workflowOrder.filter((item) => item !== id);
+              setWorkflowOrder(order);
+              writePref(workflowOrderKey, JSON.stringify(order));
+            }
             setProject((current) => current && {
               ...current,
               workflows: current.workflows.filter((workflow) => workflow.id !== id),

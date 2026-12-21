@@ -1,6 +1,6 @@
 import { chromium } from 'playwright';
 import { once } from 'node:events';
-import { mkdtemp, rm, mkdir, readFile, writeFile, realpath } from 'node:fs/promises';
+import { mkdtemp, rm, mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { tmpdir } from 'node:os';
 import { execFileSync } from 'node:child_process';
@@ -8,7 +8,6 @@ import assert from 'node:assert/strict';
 import express from 'express';
 import { Service } from '@weave/core';
 import { createHttp } from '@weave/http';
-import { terminalFixture } from '../fixtures/terminal.ts';
 
 const tmp = await mkdtemp(join(tmpdir(), 'Weave 工作台 '));
 const proj = join(tmp, 'proj');
@@ -25,7 +24,6 @@ try {
     templates: resolve('templates'),
     filename: join(tmp, 'app.db'),
     stateDir: join(tmp, 'state'),
-    terminal: terminalFixture(join(tmp, 'terminal')),
   });
   service.recover();
   const app = createHttp(service, { auth: 'web' });
@@ -50,7 +48,10 @@ try {
     await dialog.locator('.proj-path').filter({ hasText: name }).waitFor();
   };
 
-  await page.addInitScript(() => localStorage.setItem('weave.theme', 'light'));
+  await page.addInitScript(() => {
+    localStorage.setItem('weave.theme', 'light');
+    localStorage.setItem('weave.studio.bottomTab', 'terminal');
+  });
   await page.emulateMedia({ colorScheme: 'dark' });
   const scheme = () => page.locator('html').evaluate((el) => getComputedStyle(el).colorScheme);
   const brandColors = () => page.locator('.proj-brand-mark').evaluate((mark) => {
@@ -224,7 +225,7 @@ try {
   // 切换底部页签时，所有按钮的位置和尺寸应保持不变。
   const panelTabs = page.getByRole('tablist', { name: '底部面板页签' }).getByRole('tab');
   const bottomTab = (name) => panelTabs.filter({ hasText: name });
-  assert.deepEqual(await panelTabs.allInnerTexts(), ['待处理', '问题', '输出与交付', '终端']);
+  assert.deepEqual(await panelTabs.allInnerTexts(), ['待处理', '问题']);
   await page.evaluate(() => document.fonts.ready);
   await panelTabs.first().click({ trial: true });
   const tabBounds = () => panelTabs.evaluateAll((tabs) => tabs.map((tab) => {
@@ -232,7 +233,8 @@ try {
     return [x, y, width, height];
   }));
   const initialBounds = await tabBounds();
-  for (const name of ['待处理', '问题', '输出与交付', '终端']) {
+  assert.equal(await bottomTab('待处理').getAttribute('aria-selected'), 'true');
+  for (const name of ['待处理', '问题']) {
     await bottomTab(name).click();
     assert.deepEqual(await tabBounds(), initialBounds, name);
   }
@@ -469,29 +471,28 @@ try {
   assert.equal(stored.value.graph.nodes.some((n) => n.type === 'start'), false);
 
   // 第一次运行：甲。运行留在当前工作流画布中，不打开独立运行页。
+  const waitForCompletedRun = async (previous) => {
+    const summary = page.locator('.studio-bottom-title small');
+    await summary.filter({ hasText: /运行 [0-9a-f]{8} · 已完成/ })
+      .filter({ hasNotText: previous?.match(/运行 [0-9a-f]{8}/)?.[0] ?? '__no_previous_run__' }).waitFor();
+  };
   const startRun = async (value) => {
     await page.locator('.react-flow__node').filter({hasText:'用户输入'}).first().click();
     await cardTab('属性').click();
     await page.getByRole('textbox',{name:'输入正文',exact:true}).fill(value);
+    await bottomTab('问题').click();
+    const previous = await page.locator('.studio-bottom-title small').allTextContents();
     await page.locator('.studio-actions .studio-run-btn').click();
-    await bottomTab('输出与交付').click();
-    await page.locator('.studio-bottom-body .run-delivery pre')
-      .filter({hasText:'你好，'+value+'！'}).waitFor();
+    await waitForCompletedRun(previous[0]);
+    const resultNode = page.locator('.studio-tab-pane:visible .react-flow__node[aria-label="出口"]');
+    await resultNode.click();
+    await cardTab('运行').click();
+    await page.locator('.studio-card-body .workflow-result-body').getByText('你好，' + value + '！').waitFor();
+    await page.getByRole('button', { name: '终止', exact: true }).waitFor({ state: 'hidden' });
     assert.match(page.url(), /#project\/[^/]+\/workflow\/main$/);
     assert.equal(await page.locator('.run-view').count(), 0);
-    // 运行结束后回到编辑画布，侧卡“运行”保留上一轮该节点的状态。
-    await page.locator('.studio-tab-pane:visible .react-flow__node').first().waitFor();
-    assert.equal(await page.getByRole('button', { name: '终止', exact: true }).count(), 0);
-    await page.locator('.studio-tab-pane:visible .react-flow__node').filter({ hasText: '出口' }).click();
-    await cardTab('运行').click();
     await page.locator('.studio-card-body .run-inspector-head .node-status').waitFor();
     assert.equal(await page.locator('.run-diagnostics').count(), 0);
-    await page.locator('.studio-card-body').getByText(/你好，/).first().waitFor();
-    // 当前工作流的“输出与交付”只显示该工作流绑定运行的结果。
-    await bottomTab('输出与交付').click();
-    await page.locator('.studio-bottom-body').getByText(/运行 [0-9a-f]{8} · 已完成/).waitFor();
-    await page.locator('.studio-bottom-body .run-delivery pre')
-      .filter({ hasText: '你好，' + value + '！' }).waitFor();
   };
   await startRun('甲');
   // 同一次运行后仍停留在同一工作流画布，可直接开始下一轮。
@@ -522,7 +523,7 @@ try {
   const back = snapshotActions.getByRole('button', { name: '返回' });
   assert.equal((await status.boundingBox()).height, (await back.boundingBox()).height);
   assert.deepEqual(await page.locator('.studio-card-tabs').getByRole('tab').allInnerTexts(), ['节点', '属性', '运行']);
-  assert.deepEqual(await page.locator('.studio-bottom-tabs').getByRole('tab').allInnerTexts(), ['待处理', '问题', '输出与交付']);
+  assert.deepEqual(await page.locator('.studio-bottom-tabs').getByRole('tab').allInnerTexts(), ['待处理', '问题']);
   assert.equal(await page.getByRole('button', { name: '终止', exact: true }).count(), 0);
   assert.equal(await page.getByRole('button', { name: '运行', exact: true }).count(), 0);
   // 快照使用快照自己的图：当时存在的记忆池可查看，但不能写入或回答。
@@ -557,30 +558,6 @@ try {
   assert.doesNotMatch(await gitPanel.innerText(), /修改后|新文件/);
   assert.equal(await gitPanel.getByRole('button', { name: /暂存|提交|还原|初始化/ }).count(), 0);
 
-  // 底部终端：起始目录即工程目录，键盘输入不落到画布。
-  await bottomTab('终端').click();
-  const terminal = page.locator('.weave-terminal');
-  await terminal.waitFor();
-  await page.waitForFunction(() => document.querySelector('.weave-terminal')?.getAttribute('data-phase') === 'online', null, { timeout: 30000 });
-  const sessionSelect = page.getByLabel('选择终端会话');
-  const sessionId = await sessionSelect.inputValue();
-  assert.ok(sessionId);
-  const nodesBeforeTerminal = await page.locator('.studio-tab-pane:visible .react-flow__node').count();
-  await page.locator('.weave-terminal-host').click();
-  await page.keyboard.type('node -p "process.cwd()" > .probe-cwd.txt && echo WEAVE_TERMINAL_OK\n');
-  await page.locator('.weave-terminal-host').getByText('WEAVE_TERMINAL_OK', { exact: true }).waitFor({ timeout: 15000 });
-  const probeCwd = (await readFile(join(proj, '.probe-cwd.txt'), 'utf8')).trim();
-  assert.equal(probeCwd, await realpath(proj));
-  assert.equal(
-    await page.locator('.studio-tab-pane:visible .react-flow__node').count(),
-    nodesBeforeTerminal,
-    '终端内的键盘输入不应触发画布快捷键或改动工作流',
-  );
-  // 切换底部页签再回来，仍是同一终端会话且内容保留。
-  await bottomTab('待处理').click();
-  await bottomTab('终端').click();
-  assert.equal(await page.getByLabel('选择终端会话').inputValue(), sessionId);
-  await page.locator('.weave-terminal-host').getByText('WEAVE_TERMINAL_OK', { exact: true }).waitFor();
   await cardTab('节点').click();
 
   // 节点浮栏只留复制和删除，选中连线时在点击位置旁断开。
@@ -709,6 +686,17 @@ try {
   await rename.getByRole('textbox').fill('旁路流程草稿');
   await rename.getByRole('button', { name: '确认重命名' }).click();
   await page.locator('.studio-tab').filter({ hasText: '旁路流程草稿' }).waitFor();
+  const sidebarNames = page.locator('.studio-workflow-row .studio-workflow-name');
+  assert.deepEqual(await sidebarNames.allTextContents(), ['主流程', '旁路流程草稿']);
+  const sortMain = button('排序工作流：主流程');
+  const sortDraft = button('排序工作流：旁路流程草稿');
+  await sortMain.locator('..').hover();
+  await sortMain.dragTo(sortDraft.locator('..'));
+  assert.deepEqual(await sidebarNames.allTextContents(), ['旁路流程草稿', '主流程']);
+  await sortDraft.press('ArrowDown');
+  assert.deepEqual(await sidebarNames.allTextContents(), ['主流程', '旁路流程草稿']);
+  await sortDraft.press('ArrowUp');
+  assert.deepEqual(await sidebarNames.allTextContents(), ['旁路流程草稿', '主流程']);
   const tabNames = page.locator('.studio-tab-name');
   const mainTab = page.locator('.studio-tab-main').filter({ hasText: '主流程' });
   const draftTab = page.locator('.studio-tab-main').filter({ hasText: '旁路流程草稿' });
@@ -757,6 +745,12 @@ try {
         return [x + width / 2, y + height / 2];
       }));
   const workflowGroup = button('工作流分组');
+  const workflowList = page.locator('#studio-workflows');
+  const waitForWorkflowList = () => workflowList.evaluate(async (element) => {
+    const transitions = element.getAnimations();
+    await Promise.all(transitions.map((transition) => transition.finished));
+    return transitions.some((transition) => transition.transitionProperty === 'grid-template-rows');
+  });
   assert.equal(await workflowGroup.locator('.bi-diagram-3').count(), 1);
   assert.equal(await page.locator('.studio-workflow-link .bi-diagram-3').count(), 0);
   assert.equal(await page.locator('.studio-workflow-list > :first-child').innerText(), '新建工作流');
@@ -773,7 +767,13 @@ try {
   assert.ok((await nav('模型库').boundingBox()).y >= newLink.y + newLink.height);
   await workflowGroup.click();
   assert.equal(await workflowGroup.getAttribute('aria-expanded'), 'false');
-  assert.equal(await page.locator('.studio-workflow-link').count(), 0);
+  assert.equal(await workflowList.getAttribute('inert'), '');
+  assert.equal(await workflowList.locator('.is-new').evaluate((link) => {
+    link.focus();
+    return document.activeElement === link;
+  }), false);
+  assert.equal(await waitForWorkflowList(), true);
+  assert.equal((await workflowList.boundingBox()).height, 0);
   assert.equal(page.url(), originalUrl);
   const expandedIcons = await sidebarIcons();
   assert.deepEqual(expandedIcons.slice(0, 2), openIcons.slice(0, 2));
@@ -799,7 +799,28 @@ try {
   assert.deepEqual(await sidebarIcons(), expandedIcons);
   await button('收起侧栏').click();
   await workflowGroup.click();
+  await waitForWorkflowList();
   assert.deepEqual(await sidebarIcons(), openIcons);
+  await workflowGroup.click();
+  await waitForWorkflowList();
+  await workflowGroup.click();
+  assert.equal(await waitForWorkflowList(), true);
+  await workflowGroup.evaluate(async (button) => {
+    button.click();
+    await new Promise(requestAnimationFrame);
+    button.click();
+  });
+  await waitForWorkflowList();
+  assert.equal(await workflowGroup.getAttribute('aria-expanded'), 'true');
+  assert.deepEqual(await sidebarIcons(), openIcons);
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await workflowGroup.click();
+  assert.equal(await waitForWorkflowList(), false);
+  assert.equal((await workflowList.boundingBox()).height, 0);
+  await workflowGroup.click();
+  assert.equal(await waitForWorkflowList(), false);
+  assert.deepEqual(await sidebarIcons(), openIcons);
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
   assert.equal(page.url(), originalUrl);
 
   // 从默认宽度连续拖过最小宽度，越过阈值立即切换。
@@ -938,7 +959,7 @@ try {
   });
   await collapsePanel.click();
   assert.ok(await waitForSlide());
-  // 收起后内容保持挂载但不可见，以便保留终端会话和未提交内容。
+  // 收起后内容保持挂载但不可见。
   await page.locator('.studio-bottom').waitFor({ state: 'hidden' });
   const expandBox = await expandPanel.boundingBox();
   const workspace = page.locator('.studio-workspace');
@@ -946,6 +967,18 @@ try {
   assert.equal(await workspace.locator('.studio-bottom-strip, .studio-bottom:visible').count(), 0);
   assert.equal((await workspace.locator('.studio-workarea').boundingBox()).height, bounds.height);
   assert.ok(Math.abs(expandBox.x + expandBox.width / 2 - bounds.x - bounds.width / 2) < 1);
+  const originalCardGrip = await cardResize.boundingBox();
+  await cardResize.press('End');
+  await page.waitForFunction(() => {
+    const button = document.querySelector('.studio-bottom-restore');
+    const box = button.getBoundingClientRect();
+    return document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2)?.closest('.studio-card');
+  });
+  const wideCardGrip = await cardResize.boundingBox();
+  await page.mouse.move(wideCardGrip.x + wideCardGrip.width / 2, wideCardGrip.y + 50);
+  await page.mouse.down();
+  await page.mouse.move(originalCardGrip.x + originalCardGrip.width / 2, wideCardGrip.y + 50);
+  await page.mouse.up();
   await expandPanel.click();
   assert.ok(await waitForSlide());
   assert.equal((await slot.boundingBox()).height, panelHeight);
@@ -980,8 +1013,8 @@ try {
   await page.setViewportSize({ width: 1463, height: 743 });
   await page.locator('.studio-workflow-link').filter({ hasText: '旁路流程' }).click();
   await page.locator('.studio-tab').filter({ hasText: '旁路流程' }).waitFor();
-  await bottomTab('输出与交付').click();
-  await page.locator('.studio-bottom-body').getByText('当前工作流还没有运行').waitFor();
+  await bottomTab('问题').click();
+  await page.locator('.studio-bottom-body').getByText('暂无运行或工程依赖问题').waitFor();
   assert.doesNotMatch(await page.locator('.studio-bottom-body').innerText(), /你好，[甲乙]！/);
   assert.equal(await page.getByText(/工程最近运行/).count(), 0);
 
@@ -989,6 +1022,10 @@ try {
   const peer = await context.newPage();
   await peer.goto(page.url());
   await peer.getByRole('tab', { name: '旁路流程' }).waitFor();
+  assert.deepEqual(
+    await peer.locator('.studio-workflow-row .studio-workflow-name').allTextContents(),
+    ['旁路流程', '主流程'],
+  );
   async function renameDraft(target, name) {
     await target.getByRole('button', { name: '菜单', exact: true }).click();
     await target.getByRole('menuitem', { name: '重命名当前工作流' }).click();
@@ -1080,13 +1117,16 @@ try {
   await expanded.getByLabel('完整输入正文').fill(multiline);
   await expanded.getByRole('button', {name:'完成'}).click();
   assert.equal(await page.getByRole('textbox',{name:'输入正文',exact:true}).inputValue(),multiline);
+  const previous = await page.locator('.studio-bottom-title small').allTextContents();
   await button('保存并运行').click();
   assert.equal(await runForm.count(), 0);
-  await bottomTab('输出与交付').click();
-  const result = page.locator('.studio-bottom-body .run-delivery pre').first();
-  assert.equal(JSON.parse(await result.innerText()).task, multiline);
-  // 运行结束后画布回到可编辑草稿，出口节点仍在编辑画布中。
-  await page.locator('.studio-tab-pane:visible .react-flow__node[aria-label="出口"]').waitFor();
+  await waitForCompletedRun(previous[0]);
+  await page.locator('.studio-tab-pane:visible .react-flow__node[aria-label="出口"]').click();
+  await cardTab('运行').click();
+  const result = page.locator('.studio-card-body .workflow-result-body');
+  await result.getByText('甲行', { exact: true }).waitFor();
+  assert.match(await result.innerText(), /乙行\s+丙行/);
+  await page.getByRole('button', { name: '终止', exact: true }).waitFor({ state: 'hidden' });
 
   // 工程设置不占用工作区，切换分类保留未提交的表单。
   const beforeSettings = page.url();
@@ -1121,10 +1161,18 @@ try {
   await deletion.getByText('取消').click();
   await deletion.waitFor({ state: 'detached' });
   assert.equal(await deleteOther.evaluate((el) => el === document.activeElement), true);
+  const expectedOrder = (await sidebarNames.allTextContents()).filter((name) => name !== '待另存草稿 副本');
+  assert.equal(expectedOrder.length, 2);
+  assert.equal(expectedOrder[1], '主流程');
   await deleteOther.locator('..').hover();
   await deleteOther.click();
-  await deletion.getByText('确认删除').click();
+  await Promise.all([
+    page.waitForResponse((response) => response.request().method() === 'GET' &&
+      new URL(response.url()).pathname === '/api/v1/projects/' + projectId && response.ok()),
+    deletion.getByText('确认删除').click(),
+  ]);
   await deleteOther.waitFor({ state: 'detached' });
+  assert.deepEqual(await sidebarNames.allTextContents(), expectedOrder);
   assert.equal(page.url(), currentUrl);
   assert.equal(await mainTab.getAttribute('aria-selected'), 'true');
   for (let count = 2; count > 0; count--) {

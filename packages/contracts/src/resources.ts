@@ -2,7 +2,7 @@ import type { Graph, Kind, Ports, Values } from '@weave/workflow';
 import type { Model } from '@weave/llm-api';
 import type { Policy } from '@weave/tool';
 
-export type Resource<T> = { id: string; version: number; value: T };
+export type Resource<T> = { id: string; version: number; value: T; createdAt?: string };
 
 export type SkillDisabledKey = { source: string; id: string };
 export type McpBindingRef = { connectionId: string; targetDigest: string };

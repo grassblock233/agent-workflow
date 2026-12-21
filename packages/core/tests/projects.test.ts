@@ -596,7 +596,7 @@ test('工作流覆盖保存，冲突、非法值和只读错误不破坏已保�
     expectedVersion: 1,
     note: '第二版',
   });
-  assert.deepEqual(saved, { id: 'main', version: 2, value: nextValue });
+  assert.deepEqual(saved, { id: 'main', version: 2, value: nextValue, createdAt: original.createdAt });
   const file = JSON.parse(readFileSync(join(projectDir, '.weave/workflows/main.json'), 'utf8'));
   assert.equal(file.format, 'weave.resource/3');
   assert.equal(file.version, 2);

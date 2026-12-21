@@ -533,6 +533,9 @@ fieldset.properties[disabled] {
   color: var(--ink);
   font-size: 12px;
 }
+.process-body, .workflow-result {
+  padding: 12px clamp(4px, 1vw, 18px);
+}
 .process-body {
   /* Row measurements and follow mode already compensate for height changes. */
   overflow-anchor: none;
@@ -541,7 +544,6 @@ fieldset.properties[disabled] {
   overflow: auto;
   overscroll-behavior: contain;
   scrollbar-width: thin;
-  padding: 12px clamp(4px, 1vw, 18px);
   line-height: 1.7;
   font-size: 14px;
   overflow-wrap: anywhere;
@@ -976,21 +978,11 @@ dialog.pending-interaction .todo {
   margin-left: 2px;
 }
 
-/* Collapsed bottom panel clips its mounted content (terminal stays alive while hidden). */
+/* Collapsed bottom panel clips its mounted content. */
 .studio-bottom-slot[data-collapsed='true'] > div {
   overflow: hidden;
   visibility: hidden;
 }
-.studio-bottom-terminal {
-  flex: 1;
-  min-height: 0;
-  display: flex;
-  flex-direction: column;
-}
-.studio-bottom-terminal[hidden] {
-  display: none;
-}
-
 /* 运行侧卡和记忆池弹窗共用只读视图 */
 .run-memory { overflow: auto; min-height: 0; }
 .memory-writer {

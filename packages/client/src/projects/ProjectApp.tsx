@@ -10,7 +10,6 @@ import '../workflow/canvas.css';
 import '../workflow/overview.css';
 import '../primitives/markdown-text.css';
 import '../primitives/code.css';
-import '../delivery/reviewed-files.css';
 import '../approval/queue.css';
 import './projects.css';
 import './studio.css';
