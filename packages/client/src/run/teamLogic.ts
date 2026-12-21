@@ -32,7 +32,7 @@ export const TEAM_ORCHESTRATOR_NAME = '编排器';
 export const TEAM_EDGE_OFFSET = 168;
 
 export type TeamTab = 'run' | 'team' | 'tasks' | 'messages';
-export type TeamPin = { slotId?: string; planVersion?: number; teamId?: string };
+export type TeamPin = { slotId?: string; teamId?: string };
 export type TeamViewState = {
   /** Supervisor node id in the parent graph. */
   owner: string;
@@ -42,7 +42,7 @@ export type TeamViewState = {
   draftPath?: string[];
   /** False while the user returned to the parent canvas; state is kept so re-entry restores it. */
   open?: boolean;
-  /** Manual selection of round slot, plan version and team generation. Ignored while `follow` is true. */
+  /** Manual selection of round slot and team generation. Ignored while `follow` is true. */
   pin?: TeamPin;
   /** Follow the latest plan/team as records arrive. Defaults to true. */
   follow?: boolean;
@@ -55,7 +55,6 @@ export type TeamViewState = {
   edgeKey?: string;
   taskFocus?: { id: string; at: number };
 };
-export type TeamDraft = { body: string; wake: boolean };
 
 export const TEAM_STATUS_LABELS: Record<string, string> = {
   active: '执行中',
@@ -64,19 +63,9 @@ export const TEAM_STATUS_LABELS: Record<string, string> = {
   handed: '已移交',
   closed: '已关闭',
 };
-export const PLAN_DECISION_LABELS: Record<string, string> = {
-  approved: '已批准',
-  automatic: '自动批准',
-  revise: '提出修改',
-  cancel: '已取消',
-};
 export function teamStatusLabel(status: string | undefined): string {
   return status ? TEAM_STATUS_LABELS[status] ?? status : '尚未生成';
 }
-export function planDecisionLabel(plan: TeamPlan | undefined): string {
-  return plan?.decision ? PLAN_DECISION_LABELS[plan.decision.kind] ?? plan.decision.kind : '等待审批';
-}
-
 /** The exact board record for a parent frame and supervisor node; never matched by name. */
 export function findTeamBoard(
   view: Snapshot | undefined,
@@ -176,10 +165,18 @@ function latestTeamForPlan(board: TeamBoardView | undefined, version: number | u
   return matches.sort((a, b) => a.generation - b.generation).at(-1);
 }
 
+/** A parent slot can be waiting for its own plan while an older slot still has a team. */
+export function teamForSlot(board: TeamBoardView | undefined, slotId: string | undefined) {
+  if (!board || !slotId) return;
+  if (!board.plans.some(plan => plan.slot)) return resolveTeamSelection(board).team;
+  const plan = board.plans.filter(item => item.slot === slotId).sort((a, b) => b.version - a.version)[0];
+  return latestTeamForPlan(board, plan?.version);
+}
+
 export function latestTeamIdentity(board: TeamBoardView | undefined): TeamLatestIdentity {
   const plans = [...(board?.plans ?? [])].sort((a, b) => a.version - b.version);
   const plan = plans.at(-1);
-  const team = latestTeamForPlan(board, plan?.version);
+  const team = plan ? latestTeamForPlan(board, plan.version) : board?.teams.at(-1);
   return {
     ...(plan?.slot ? { slotId: plan.slot } : {}),
     ...(plan ? { planVersion: plan.version } : {}),
@@ -187,24 +184,11 @@ export function latestTeamIdentity(board: TeamBoardView | undefined): TeamLatest
   };
 }
 
-function selectionForPlan(
-  board: TeamBoardView,
-  plan: TeamPlan | undefined,
-  requestedTeamId?: string,
-): { plan?: TeamPlan; team?: TeamEntry } {
-  if (!plan) return {};
-  if (requestedTeamId) {
-    const chosen = board.teams.find((team) => team.id === requestedTeamId);
-    if (chosen && chosen.version === plan.version) return { plan, team: chosen };
-  }
-  return { plan, team: latestTeamForPlan(board, plan.version) };
-}
-
 /**
  * Resolve the displayed plan/team from the board and the independent team pin.
  *
  * - `follow` (default) follows the latest plan version, and its latest team generation.
- * - A manual pin selects by `team.id` first, then `plan.version`, then round `slotId`.
+ * - A manual pin selects by `team.id` first, then round `slotId`.
  * - `hasUpdate` is true only while manually viewing something older than the latest records;
  *   callers show a notice and never auto-jump.
  */
@@ -227,7 +211,7 @@ export function resolveTeamSelection(
   if (!plans.length) {
     // Defensive: a team record without its plan still resolves by team.id/generation.
     const teams = [...board.teams].sort((a, b) => a.generation - b.generation);
-    const team = teams.at(-1);
+    const team = (!follow && teams.find(item => item.id === state.pin?.teamId)) || teams.at(-1);
     return {
       ...(team ? { team } : {}),
       ...(team ? { planVersion: team.version, teamId: team.id, generation: team.generation } : {}),
@@ -248,9 +232,6 @@ export function resolveTeamSelection(
     if (pinnedTeam) {
       team = pinnedTeam;
       plan = plans.find((entry) => entry.version === pinnedTeam.version);
-    } else if (pin.planVersion !== undefined) {
-      plan = plans.find((entry) => entry.version === pin.planVersion);
-      team = latestTeamForPlan(board, plan?.version);
     } else if (pin.slotId !== undefined) {
       const candidates = plans.filter((entry) => (entry.slot ?? '') === pin.slotId);
       plan = candidates.at(-1);
@@ -287,27 +268,6 @@ export function resolveTeamSelection(
     hasUpdate,
     latest,
   };
-}
-
-/** Team was rebuilt for the same plan version; the latest generation alone can receive messages. */
-export function selectedTeamIsLatest(board: TeamBoardView | undefined, team: TeamEntry | undefined): boolean {
-  if (!board || !team) return false;
-  const latest = board.teams.at(-1);
-  return !!latest && latest.id === team.id;
-}
-
-export function teamPlansForRound(board: TeamBoardView | undefined, slotId: string | undefined): TeamPlan[] {
-  if (!board) return [];
-  return [...board.plans]
-    .filter((plan) => (plan.slot ?? '') === (slotId ?? ''))
-    .sort((a, b) => a.version - b.version);
-}
-
-export function teamTeamsForPlan(board: TeamBoardView | undefined, planVersion: number | undefined): TeamEntry[] {
-  if (!board || planVersion === undefined) return [];
-  return board.teams
-    .filter((team) => team.version === planVersion)
-    .sort((a, b) => a.generation - b.generation);
 }
 
 /* ------------------------------------------------------------------ parties / tasks */
@@ -418,23 +378,6 @@ export function teamTaskDepends(
     const found = tasks.find((entry) => entry.id === id);
     return { id, ...(found ? { title: found.title, task: found } : {}) };
   });
-}
-
-export function teamTaskCreator(
-  task: TeamTaskView,
-  context: { board?: TeamBoardView; plan?: TeamPlan; team?: TeamEntry; preview?: boolean },
-): string {
-  if (task.creator) return teamParty(task.creator, context.board, context.team).label;
-  if (task.source === 'supplement' || task.source === 'supervisor') return '编排器';
-  if (task.source === 'plan' || context.preview) return '计划';
-  return '计划';
-}
-
-export function teamTaskSourceLabel(task: TeamTaskView, preview = false): string {
-  if (task.source === 'supplement') return '补充任务';
-  if (task.source === 'supervisor') return '编排器补充';
-  if (task.source === 'plan' || preview) return '计划';
-  return '计划';
 }
 
 /** Resolve the basis task id to a readable title, keeping the id in the detail view. */
@@ -1206,11 +1149,9 @@ export function selectTeamTraceEntries(
     : invocationMatches(row, ids));
 }
 
-/* ------------------------------------------------------------------ sending */
+export type TeamSource = 'live' | 'last' | 'snapshot' | 'none';
 
-export type TeamSendSource = 'live' | 'last' | 'snapshot' | 'none';
-
-/** Run states whose team records are read-only: sending, waking and approvals are disabled. */
+/** Run states shown as read-only records. */
 export const TEAM_READONLY_RUN_STATUSES = [
   'completed',
   'failed',
@@ -1222,154 +1163,12 @@ export function teamRunReadOnly(runStatus: string | undefined): boolean {
   return !!runStatus && (TEAM_READONLY_RUN_STATUSES as readonly string[]).includes(runStatus);
 }
 
-export type TeamSendTarget = {
-  kind: 'orchestrator' | 'member' | 'preview' | 'none';
-  id?: string;
-  name: string;
-  exists: boolean;
-  released?: boolean;
-};
-
-export type TeamSendAvailability = {
-  allowed: boolean;
-  code:
-    | 'ok'
-    | 'preview'
-    | 'no-team'
-    | 'snapshot'
-    | 'history'
-    | 'run-ended'
-    | 'old-team'
-    | 'team-ended'
-    | 'offline'
-    | 'no-recipient'
-    | 'released';
-  reason?: string;
-};
-
-/**
- * Decide whether a user message can be sent right now. A successful send only means the inbox
- * accepted it; callers keep that distinction in the UI copy.
- */
-export function teamSendAvailability(input: {
-  source: TeamSendSource;
-  live: boolean;
-  online: boolean;
-  runStatus?: string;
-  hasTeam: boolean;
-  preview: boolean;
-  teamIsLatest: boolean;
-  teamStatus?: string;
-  target: TeamSendTarget;
-}): TeamSendAvailability {
-  const { source, live, online, runStatus, hasTeam, preview, teamIsLatest, teamStatus, target } = input;
-  if (preview) {
-    return {
-      allowed: false,
-      code: 'preview',
-      reason: '计划预览期间不能发送消息；请等待计划批准并生成团队。',
-    };
-  }
-  if (!hasTeam) {
-    return { allowed: false, code: 'no-team', reason: '尚未生成团队，不能发送消息。' };
-  }
-  if (source === 'snapshot') {
-    return { allowed: false, code: 'snapshot', reason: '只读快照不能发送消息或唤醒成员。' };
-  }
-  if (source === 'last' || source === 'none') {
-    return {
-      allowed: false,
-      code: 'history',
-      reason: '当前使用上次运行记录或尚未运行，不能发送消息或唤醒成员。',
-    };
-  }
-  if (!live || teamRunReadOnly(runStatus)) {
-    return {
-      allowed: false,
-      code: 'run-ended',
-      reason:
-        runStatus === 'cancelling'
-          ? '运行正在终止，不能发送消息或唤醒成员。'
-          : '运行已结束，不能发送消息或唤醒成员。',
-    };
-  }
-  if (!teamIsLatest) {
-    return {
-      allowed: false,
-      code: 'old-team',
-      reason: '当前查看的是旧代团队，只有最新代可接收消息。',
-    };
-  }
-  if (!teamStatus || !['active', 'blocked', 'closing'].includes(teamStatus)) {
-    return { allowed: false, code: 'team-ended', reason: '团队已关闭或移交，不能发送消息。' };
-  }
-  if (!online) {
-    return { allowed: false, code: 'offline', reason: '实时连接已断开，恢复连接后才能发送消息。' };
-  }
-  if (target.kind === 'none' || !target.exists || !target.id) {
-    return { allowed: false, code: 'no-recipient', reason: '请选择可接收消息的成员或编排器。' };
-  }
-  if (target.kind === 'preview') {
-    return {
-      allowed: false,
-      code: 'preview',
-      reason: '计划预览期间不能向拟派成员发送消息。',
-    };
-  }
-  if (target.released) {
-    return { allowed: false, code: 'released', reason: '该成员已释放，不能接收消息。' };
-  }
-  return { allowed: true, code: 'ok' };
-}
-
-export function teamDraftKey(teamId: string | undefined, to: string | undefined): string {
-  return (teamId ?? '') + '\u0000' + (to ?? '');
-}
-
-export function teamDraft(drafts: ReadonlyMap<string, TeamDraft> | undefined, key: string): TeamDraft {
-  return drafts?.get(key) ?? { body: '', wake: true };
-}
-
-/** Resolve the send target for the selected graph node. */
-export function teamSendTarget(input: {
-  board?: TeamBoardView;
-  team?: TeamEntry;
-  preview: boolean;
-  selected?: TeamNodeModel;
-  plan?: TeamPlan;
-}): TeamSendTarget {
-  const { board, team, preview, selected, plan } = input;
-  if (preview) {
-    const name =
-      selected?.kind === 'preview'
-        ? selected.name
-        : selected?.kind === 'orchestrator'
-          ? TEAM_ORCHESTRATOR_NAME
-          : '';
-    return {
-      kind: selected?.kind === 'preview' ? 'preview' : selected?.kind === 'orchestrator' ? 'orchestrator' : 'none',
-      name,
-      exists: !!selected,
-    };
-  }
-  if (!selected || !team || !board) {
-    return { kind: selected?.kind === 'orchestrator' ? 'orchestrator' : 'none', name: selected?.name ?? '', exists: false };
-  }
-  if (selected.kind === 'orchestrator') {
-    return { kind: 'orchestrator', id: board.instance, name: TEAM_ORCHESTRATOR_NAME, exists: true };
-  }
-  const member = team.members.find((entry) => entry.id === selected.id);
-  if (!member) return { kind: 'member', id: selected.id, name: selected.name, exists: false };
-  return {
-    kind: 'member',
-    id: member.id,
-    name: member.name,
-    exists: true,
-    ...(member.status === 'released' ? { released: true } : {}),
-  };
-}
-
-/** The plan/team identity key an outgoing message is addressed to; drafts never cross it. */
-export function teamAddressKey(teamId: string | undefined, to: string | undefined): string {
-  return teamDraftKey(teamId, to);
+export function teamProcessMessages(board?: TeamBoardView, team?: TeamEntry, address?: string) {
+  if (!board || !team || !address) return;
+  const instance = address === board.instance ? address : team.members.find(m => m.id === address)?.instance;
+  if (!instance) return;
+  return relatedTeamMessages(team, address, { board }).map(({ message, from, to }) => ({
+    message, instance, outgoing: message.from === address,
+    peer: message.from === address ? to.label : from.label,
+  }));
 }

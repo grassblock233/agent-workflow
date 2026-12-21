@@ -305,6 +305,7 @@ test('M01 用户消息按序领取，成员可联系其他成员且不自动抄�
   const aWork = finalTeam.assignments.find((item) => item.task === 'A')!;
   assert.equal(userMessage.delivered, aWork.invocation);
   const aToB = finalTeam.messages.find((message) => message.body === '@B 请同步')!;
+  assert.ok(Number.isFinite(Date.parse(aToB.sentAt!)));
   assert.equal(aToB.from, ids.A);
   assert.equal(aToB.to, ids.B);
   assert.equal(aToB.wake, true);

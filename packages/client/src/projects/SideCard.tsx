@@ -12,7 +12,7 @@ import Icon, { type IconName } from '../primitives/Icon';
 import { paletteKind } from '../workflow/teamNodes';
 import { CardPanel, NodeDirectory } from './CardPanel';
 import RunInspector, { RunEmptyState } from '../run/RunInspector';
-import { TeamEdgeInspector, TeamInspector, TeamRunInspector, TeamSendArea, type TeamSideContext } from '../run/TeamInspector';
+import { TeamEdgeInspector, TeamRunInspector, type TeamSideContext } from '../run/TeamInspector';
 import { TeamDetails, TeamMessages, TeamTaskList } from '../run/TeamWorkspace';
 import type { TeamDependencyEdge, TeamNodeModel, TeamTab, TeamViewState } from '../run/teamLogic';
 import type { RunSnapshot } from '../run/types';
@@ -41,8 +41,8 @@ type TabItem<T> = {
 
 const teamTabs: TabItem<TeamTab>[] = [
   { id: 'run', label: '运行', title: '节点执行过程', icon: 'play-fill' },
-  { id: 'team', label: '团队', title: '计划与团队', icon: 'people' },
-  { id: 'tasks', label: '任务清单', title: '共享任务板', icon: 'list-task' },
+  { id: 'team', label: '团队', title: '团队成员', icon: 'people' },
+  { id: 'tasks', label: '任务', title: '共享任务板', icon: 'list-task' },
   { id: 'messages', label: '消息', title: '团队消息', icon: 'chat-dots' },
 ];
 
@@ -489,10 +489,7 @@ export default function SideCard({
           )
         )}
         {!collapsed && currentTab === 'team' && (
-          <>
-            <TeamDetails context={context} state={teamState} annotation={team.annotation} onChange={onChange} />
-            {selected && board && <TeamInspector context={context} selected={selected} />}
-          </>
+          <TeamDetails context={context} state={teamState} annotation={team.annotation} onChange={onChange} />
         )}
         {!collapsed && currentTab === 'tasks' && (
           <TeamTaskList
@@ -507,14 +504,7 @@ export default function SideCard({
           />
         )}
         {!collapsed && currentTab === 'messages' && (
-          <>
-            {selected ? (
-              <TeamSendArea key={teamSelectionKey} context={context} selected={selected} />
-            ) : (
-              <p className="run-hint">在画布上选择节点后，可向该 Agent 发送消息。</p>
-            )}
-            <TeamMessages key={generation?.id} team={generation} board={board} preview={preview} />
-          </>
+          <TeamMessages key={generation?.id} team={generation} board={board} preview={preview} />
         )}
       </CardFrame>
     );

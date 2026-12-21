@@ -1,3 +1,4 @@
+import type { teamProcessMessages } from './teamLogic';
 import type { Interaction, Trace, Values } from '@weave/contracts';
 import type { Fragment, Live } from '../conversation/discussionRows';
 import type { TraceTool } from './runLogic';
@@ -10,7 +11,8 @@ export type ProcessSpeaker = {
   instance?: string;
 };
 
-export type Activity = { tool: TraceTool } | { thought: string; label: string; request: string };
+type MessageActivity = NonNullable<ReturnType<typeof teamProcessMessages>>[number];
+export type Activity = MessageActivity | { tool: TraceTool } | { thought: string; label: string; request: string };
 
 export type ProcessToolGroupSegment = {
   kind: 'tools';
@@ -76,6 +78,7 @@ type ProcessGitSegment = Pick<ProcessTextSegment,
 export type ProcessSegment = ProcessGitSegment | ProcessCompressionSegment | ProcessToolGroupSegment | ProcessTextSegment | ProcessInteractionSegment;
 
 export type ProcessInput = {
+  messages?: readonly MessageActivity[];
   entries: readonly Trace[];
   speakerNames?: ReadonlyMap<string, string>;
   discussion?: readonly Trace[];
@@ -338,6 +341,45 @@ function publicSpeech(body: string) {
   return match?.[1].trim() ? { rationale: match[1].trim(), text: body.slice(match[0].length) } : { text: body };
 }
 
+// Place legacy messages at a known call boundary. Unanchored messages stay in
+// sequence before the next known message, or at the end, without acquiring a date.
+function timeline(rows: Trace[], messages: ProcessInput['messages']) {
+  if (!messages?.length) return rows;
+  const seen = new Set<string>();
+  const events: (Trace | MessageActivity)[] = [];
+  const pending: MessageActivity[] = [];
+  let cursor = 0;
+  for (const activity of messages) {
+    const { message, outgoing } = activity;
+    if (seen.has(message.id)) continue;
+    seen.add(message.id);
+    pending.push(activity);
+    const time = timeValue(message.sentAt);
+    let index = -1;
+    if (time !== Number.MAX_SAFE_INTEGER) {
+      index = cursor;
+      while (index < rows.length && timeValue(rows[index].time) <= time) index++;
+    } else if (!outgoing && message.delivered) {
+      index = rows.findIndex(row => row.id === message.delivered ||
+        record(row.detail)?.invocationId === message.delivered);
+    } else if (outgoing) {
+      const call = rows.findIndex(row => {
+        const tools = record(row.detail)?.tools;
+        return Array.isArray(tools) && tools.some(tool => tool.name === 'send_message' &&
+          tool.status === 'success' && (tool.result?.data?.id === message.id ||
+          tool.result?.data === message.id ||
+          (tool.arguments?.to === message.to && tool.arguments?.body === message.body)));
+      });
+      if (call >= 0) index = call + 1;
+    }
+    if (index < 0) continue;
+    while (cursor < index) events.push(rows[cursor++]);
+    events.push(...pending);
+    pending.length = 0;
+  }
+  return events.concat(rows.slice(cursor), pending);
+}
+
 export function processHistory(input: Omit<ProcessInput, 'fragments'>) {
   const segments: ProcessSegment[] = [];
   const questions = interactionSegments(input.interactions ?? [], input.slotId);
@@ -376,7 +418,19 @@ export function processHistory(input: Omit<ProcessInput, 'fragments'>) {
   const placed = new Set<string>();
   let group: ProcessToolGroupSegment | undefined;
   const completed = new Set<string>();
-  for (const row of rows) {
+  for (const row of timeline(rows, input.messages)) {
+    if ('message' in row) {
+      if (!group || group.speaker !== row.instance) {
+        group = {
+          kind: 'tools', id: 'message:' + row.message.id, at: row.message.sentAt,
+          speaker: row.instance, instanceId: row.instance, speakerLabel: input.speakerNames?.get(row.instance),
+          tools: [], activities: [], summary: '', tone: 'info', active: false,
+        };
+        segments.push(group);
+      }
+      group.activities.push(row);
+      continue;
+    }
     const detail = record(row.detail) ?? {};
     if (row.type === 'invocation') {
       group = undefined;
@@ -474,6 +528,7 @@ export function processHistory(input: Omit<ProcessInput, 'fragments'>) {
       });
     }
     for (const tool of tools) {
+      if (input.messages && tool.name === 'send_message' && tool.status === 'success') continue;
       const current = activityGroup('tools:' + row.id + ':' + tool.id);
       current.tools.push(tool);
       current.activities.push({ tool });
@@ -491,8 +546,11 @@ export function processHistory(input: Omit<ProcessInput, 'fragments'>) {
     if (item.kind !== 'tools') continue;
     item.active = item.tools.some((tool) => !tool.status || tool.status === 'running');
     Object.assign(item, toolGroupSummary(item.tools, item.active));
-    if (item.activities.length > item.tools.length)
-      item.summary = item.tools.length ? '思考，' + item.summary : '思考';
+    const labels = [];
+    if (item.activities.some(a => 'thought' in a)) labels.push('思考');
+    if (item.activities.some(a => 'message' in a)) labels.push('消息');
+    if (item.tools.length) labels.push(item.summary);
+    item.summary = labels.join('，');
   }
   segments.push(...questions);
 

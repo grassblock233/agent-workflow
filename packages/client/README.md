@@ -87,9 +87,9 @@ Weave 的 React 工作台。主入口导出 [ProjectApp](src/projects/ProjectApp
 
 ## 团队子图
 
-双击 `superagent`「编排并执行」进入[团队子图](../../docs/guides/inspector.md#4-计划与团队)。[TeamWorkspace](src/run/TeamWorkspace.tsx)在只读 Canvas 上绘制任务依赖，沿用普通子图的面包屑。团队的选中对象、版本、视角和卡片开合状态独立于父图。卡片每次进入时收起，手动展开后在「运行」「团队」「任务清单」「消息」之间切换。
+双击 `superagent`「编排并执行」进入[团队子图](../../docs/guides/inspector.md#4-计划与团队)。[TeamWorkspace](src/run/TeamWorkspace.tsx)在只读 Canvas 上绘制任务依赖，沿用普通子图的面包屑。团队的选中对象、轮次、代次、视角和卡片开合状态独立于父图。卡片每次进入时收起，手动展开后在「运行」「团队」「任务」「消息」之间切换。
 
-[TeamInspector](src/run/TeamInspector.tsx)与普通 Agent 共用 [NodeRunPanel](src/run/RunInspector.tsx) 和 [ProcessView](src/run/ProcessView.tsx)。[teamLogic](src/run/teamLogic.ts)按 `board.frame`、`board.owner`、`plan.version` 和 `team.id` 定位记录。团队公开过程按成员实例或编排器调用过滤，实时片段沿用同一调用范围。侧卡收起时停止读取过程。消息草稿按团队和收件人隔离。
+[TeamInspector](src/run/TeamInspector.tsx)与普通 Agent 共用 [NodeRunPanel](src/run/RunInspector.tsx) 和 [ProcessView](src/run/ProcessView.tsx)。[teamLogic](src/run/teamLogic.ts)按 `board.frame`、`board.owner`、`plan.version` 和 `team.id` 定位记录。团队公开过程按成员实例或编排器调用过滤，实时片段沿用同一调用范围。侧卡收起时停止读取过程。「消息」只筛选和查看本代通信。过程阅读器按成员 ID 或编排器实例合并本人收发的消息，时间规则见[运行快照](../../docs/backend/runs.md#2-启动与执行)。
 
 ## 底部面板与问题卡
 
@@ -104,7 +104,7 @@ Weave 的 React 工作台。主入口导出 [ProjectApp](src/projects/ProjectApp
 
 ## 图编辑速查
 
-团队视图的任务清单列出实际负责人、前置任务与阻塞原因，依赖箭头详情可定位到对应任务；只读视图不提供改派或依赖编辑。未清理工作树显示保留路径、原因与核对提示。[运行面板](../../docs/guides/inspector.md#4-计划与团队)将合并和清理记录归到编排器头像下，支持展开详情、按团队筛选和历史回看。
+「团队」页点击成员可选中画布节点并进入「运行」。任务卡片在标题下列出负责人和前置任务，点击标题展开详情。任务字段与消息正文复用四行折叠组件，依赖箭头详情可定位到对应任务；只读视图不提供改派或依赖编辑。未清理工作树显示保留路径、原因与核对提示。[运行面板](../../docs/guides/inspector.md#4-计划与团队)将合并和清理记录归到编排器头像下，支持展开详情、按团队筛选和历史回看。
 
 [文本连线编辑器](src/workflow/TextEdgeEditor.tsx)与拖线操作共用文本图草稿校验。判断器公开是、否两个分支，回边携带目标端口和自动退回次数。表单取消或校验失败时保留原图。
 

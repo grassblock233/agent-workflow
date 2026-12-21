@@ -69,6 +69,7 @@ export type Message = {
   body: string;
   wake: boolean;
   task?: string;
+  sentAt?: string;
   delivered?: string;
   kind?: 'message' | 'ready' | 'replan' | 'user';
   replyTo?: string;
@@ -505,6 +506,7 @@ export function send(
     from,
     to,
     sequence: team.messages.length + 1,
+    sentAt: new Date().toISOString(),
     body,
     wake: from === HOST ? false : wake,
     ...(task ? { task } : {}),

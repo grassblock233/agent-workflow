@@ -17,6 +17,7 @@ import {
   speakerHeaders,
   toolActivity,
   type Activity,
+  type ProcessInput,
   type ProcessToolGroupSegment,
   type ProcessTextSegment,
 } from './processModel';
@@ -81,6 +82,18 @@ export function ToolActivityList({ tools, activities }: Pick<ProcessToolGroupSeg
   return (
     <div className="process-tools-body">
       {items.map((item, index) => {
+        if ('message' in item) {
+          const { outgoing, peer, message } = item;
+          return (
+            <LazyDetail key={message.id} className="process-message" summary={<>
+              <Icon name="chat-dots" size={14} />{outgoing ? '发送消息' : '收到消息'}
+              <span className="process-tool-preview">{outgoing ? '→' : '←'} {peer} · {message.body.slice(0, 160)}</span>
+            </>}>
+              <p>{outgoing ? '→' : '←'} {peer}</p>
+              <p>{message.body}</p>
+            </LazyDetail>
+          );
+        }
         if ('thought' in item) return (
           <LazyDetail className="process-thought" key={item.request + item.label} summary={<>
               <Icon name="stars" size={14} />{item.label}
@@ -126,6 +139,7 @@ export function ToolActivityList({ tools, activities }: Pick<ProcessToolGroupSeg
  */
 export default function ProcessView({
   toolbar,
+  messages,
   entries,
   brief,
   discussion,
@@ -141,6 +155,7 @@ export default function ProcessView({
 }: {
   toolbar?: HTMLDivElement | null;
   brief?: string;
+  messages?: ProcessInput['messages'];
   entries: readonly Trace[];
   discussion?: readonly Trace[];
   interactions?: readonly Interaction[];
@@ -154,8 +169,8 @@ export default function ProcessView({
   onRetry?: () => void;
 }) {
   const history = useMemo(
-    () => processHistory({ entries, discussion, interactions, slotId, speakerNames }),
-    [entries, discussion, interactions, slotId, speakerNames],
+    () => processHistory({ entries, discussion, interactions, slotId, speakerNames, messages }),
+    [entries, discussion, interactions, slotId, speakerNames, messages],
   );
   const stream = running ? fragments : emptyStream;
   const live = useSyncExternalStore(stream.subscribe, stream.getSnapshot, stream.getSnapshot);
@@ -167,7 +182,7 @@ export default function ProcessView({
   const labels = useMemo(() => speakerLabels(segments), [segments]);
   const positions = useMemo(() => new Map(speakers.map((speaker, i) => [speaker.id, i])), [speakers]);
   const [filter, setFilter] = useState<string>('');
-  const [open, setOpen] = useState<Set<string>>(() => new Set());
+  const [open, setOpen] = useState<Map<string, boolean>>(() => new Map());
   const [follow, setFollow] = useState(true);
   const [unread, setUnread] = useState(0);
   const body = useRef<HTMLDivElement>(null);
@@ -216,7 +231,7 @@ export default function ProcessView({
     previousCount.current = 0;
     setFollow(true);
     setUnread(0);
-    setOpen(new Set());
+    setOpen(new Map());
     setExpanded(new Set());
     setFilter('');
   }, [slotId]);
@@ -360,7 +375,8 @@ export default function ProcessView({
       );
     }
     if (segment.kind === 'tools' || segment.kind === 'git') {
-      const expanded = open.has(segment.id);
+      const expanded = open.get(segment.id) ??
+        (segment.kind === 'tools' && segment.activities.some(activity => 'message' in activity));
       const failures = segment.kind === 'git' ? 0 : segment.tools.filter((tool) => /fail|error|exception|denied/.test(tool.status ?? '')).length;
       return (
         <section key={key} className={'process-segment process-tools is-' + segment.tone}>
@@ -371,12 +387,7 @@ export default function ProcessView({
             aria-expanded={expanded}
             onClick={() => {
               if (!expanded) setFollow(false);
-              setOpen((current) => {
-                const next = new Set(current);
-                if (next.has(segment.id)) next.delete(segment.id);
-                else next.add(segment.id);
-                return next;
-              });
+              setOpen(current => new Map(current).set(segment.id, !expanded));
             }}
           >
             <Icon name={segment.active ? 'arrow-repeat' : expanded ? 'chevron-down' : 'chevron-right'} size={13} />

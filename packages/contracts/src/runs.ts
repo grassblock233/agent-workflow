@@ -185,7 +185,7 @@ export type TeamBoardView = {
     }[];
     messages: {
       id: string; from: string; to: string; sequence: number; body: string;
-      wake: boolean; task?: string; delivered?: string; kind?: string; replyTo?: string;
+      sentAt?: string; wake: boolean; task?: string; delivered?: string; kind?: string; replyTo?: string;
     }[];
   }[];
   trees: {

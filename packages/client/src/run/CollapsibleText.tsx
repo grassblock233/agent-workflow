@@ -8,6 +8,7 @@ export default function CollapsibleText({
   pause,
   multipart = false,
   preview = true,
+  lines = 8,
 }: {
   children: ReactNode;
   expanded: boolean;
@@ -15,6 +16,7 @@ export default function CollapsibleText({
   pause?: () => void;
   multipart?: boolean;
   preview?: boolean;
+  lines?: number;
 }) {
   const [long, setLong] = useState(false);
   const collapsible = preview && (long || multipart);
@@ -25,18 +27,19 @@ export default function CollapsibleText({
     const element = content.current!;
     const measure = () => {
       const line = parseFloat(getComputedStyle(element).lineHeight);
-      setLong(element.offsetHeight > 8 * line + 1);
+      setLong(element.offsetHeight > lines * line + 1);
     };
     measure();
     const observer = new ResizeObserver(measure);
     observer.observe(element);
     return () => observer.disconnect();
-  }, [preview, multipart]);
+  }, [preview, multipart, lines]);
 
   return (
     <>
       <div
         id={id}
+        style={collapsible && !expanded ? { maxHeight: lines + 'lh' } : undefined}
         className={collapsible && !expanded ? 'process-preview' : undefined}
         onFocusCapture={() => {
           if (collapsible && !expanded) {
@@ -69,5 +72,16 @@ export default function CollapsibleText({
         </button>
       )}
     </>
+  );
+}
+
+export function TeamText({ children }: { children: string }) {
+  const [expanded, setExpanded] = useState(false);
+  return (
+    <div className="team-text">
+      <CollapsibleText lines={4} expanded={expanded} setExpanded={setExpanded}>
+        {children}
+      </CollapsibleText>
+    </div>
   );
 }

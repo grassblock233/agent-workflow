@@ -1,8 +1,6 @@
-import { useEffect, useRef, useState } from 'react';
-import type { PublicFrame, TeamBoardView, TeamTaskView as TaskView } from '@weave/contracts';
-import { projects } from '../api/projects';
-import { simpleError } from '../projects/logic';
-import NodeStatusBadge from '../workflow/NodeStatusBadge';
+import Icon from '../primitives/Icon';
+import { TeamText } from './CollapsibleText';
+import type { PublicFrame, TeamBoardView } from '@weave/contracts';
 import { NodeRunPanel, RunEmptyState } from './RunInspector';
 import type { RunSnapshot } from './types';
 import { useRunTrace } from './useRunTrace';
@@ -10,21 +8,16 @@ import type { FragmentStore } from '../conversation/discussionRows';
 import {
   memberTraceTarget,
   orchestratorTraceTarget,
-  relatedTeamMessages,
+  teamProcessMessages,
   selectTeamTraceEntries,
   teamSpeakerNames,
-  selectedTeamIsLatest,
-  teamDraft,
-  teamDraftKey,
-  teamSendAvailability,
-  teamSendTarget,
   teamRunReadOnly,
   teamTaskStatus,
   type TeamDependencyEdge,
   type TeamGraphModel,
   type TeamNodeModel,
   type TeamPlan,
-  type TeamSendSource,
+  type TeamSource,
   type TeamTaskPair,
   type TeamEntry,
   type TeamMessageView,
@@ -44,22 +37,16 @@ export type TeamSideContext = {
   model: TeamGraphModel;
   owner: string;
   preview: boolean;
-  source: TeamSendSource;
+  source: TeamSource;
   live: boolean;
   online: boolean;
   runStatus?: string;
   refreshKey: number;
   /** Local live fragments for the selected call; history and snapshots have none. */
   fragments?: FragmentStore;
-  /** Drafts keyed by team.id + recipient; shared by the whole team view. */
-  drafts?: Map<string, { body: string; wake: boolean }>;
-  onSent?: () => void;
-  onOpenMessages?: () => void;
   onTaskLocate?: (taskId: string) => void;
   onOwnerSelect?: (nodeId: string) => void;
 };
-
-type SendStatus = { kind: 'ok' | 'error'; text: string };
 
 export function TeamMessageList({
   messages,
@@ -82,29 +69,35 @@ export function TeamMessageList({
             data-delivery={entry.delivery}
           >
             <header className="team-message-head">
+              <span className="team-message-avatar" data-party={from.kind}>
+                <Icon name={from.kind === 'orchestrator' ? 'diagram-3-fill' : from.kind === 'member' ? 'robot' : 'person'} size={15} />
+              </span>
+              <div className="team-message-route">
+                <strong>{from.label}</strong>
+                <Icon name="arrow-right" size={13} />
+                <span data-party={to.kind}>{to.label}</span>
+              </div>
               <span className="team-message-seq">#{message.sequence}</span>
-              <span className="team-message-party" data-party={from.kind}>
-                {from.label}
+            </header>
+            <TeamText>{message.body}</TeamText>
+            <footer className="team-message-meta">
+              <span className="team-message-delivery">
+                <Icon name={entry.delivery === 'pending' ? 'clock-history' : 'check2-circle'} size={12} />
+                {entry.deliveryLabel}
               </span>
-              <span aria-hidden="true">→</span>
-              <span className="team-message-party" data-party={to.kind}>
-                {to.label}
-              </span>
-              <span className={'team-message-badge is-' + entry.delivery}>{entry.deliveryLabel}</span>
-              <span className={'team-message-badge is-wake' + (message.wake ? '' : ' is-muted')}>
+              <span>
+                <Icon name={message.wake ? 'lightning-charge' : 'bell'} size={12} />
                 {entry.wakeLabel}
               </span>
-              {entry.kindLabel && <span className="team-message-badge">{entry.kindLabel}</span>}
-              {entry.replyToSequence !== undefined && (
-                <span className="team-message-badge">回复 #{entry.replyToSequence}</span>
-              )}
+              {entry.kindLabel && <span>{entry.kindLabel}</span>}
+              {entry.replyToSequence !== undefined && <span>回复 #{entry.replyToSequence}</span>}
               {message.task && (
-                <span className="team-message-badge is-task">
-                  任务 {entry.taskTitle ?? entry.taskId ?? message.task}
+                <span className="team-message-task">
+                  <Icon name="list-task" size={13} />
+                  任务 {entry.taskTitle ?? message.task}
                 </span>
               )}
-            </header>
-            <p className="team-message-body">{message.body}</p>
+            </footer>
           </li>
         );
       })}
@@ -117,199 +110,6 @@ function TaskStatusBadge({ status }: { status: { state: TeamTaskStatus; label: s
     <span className={'team-task-status is-' + status.state} data-state={status.state}>
       {status.label}
     </span>
-  );
-}
-
-export function TeamSendArea({
-  context,
-  selected,
-}: {
-  context: TeamSideContext;
-  selected: TeamNodeModel;
-}) {
-  const { team, board, plan, preview, source, live, online, runStatus, view, runId } = context;
-  const target = teamSendTarget({ board, team, preview, selected, plan });
-  const localStore = useRef(new Map<string, { body: string; wake: boolean }>());
-  const store = context.drafts ?? localStore.current;
-  const teamId = team?.id;
-  const recipientId = target.id ?? selected.id;
-  const key = teamDraftKey(teamId, recipientId);
-  const draft = teamDraft(store, key);
-  const [version, bump] = useState(0);
-  const [sending, setSending] = useState(false);
-  const [status, setStatus] = useState<SendStatus>();
-  void version;
-  const availability = teamSendAvailability({
-    source,
-    live,
-    online,
-    runStatus,
-    hasTeam: !!team,
-    preview,
-    teamIsLatest: selectedTeamIsLatest(board, team),
-    teamStatus: team?.status,
-    target,
-  });
-  const disabled = sending || !availability.allowed || !runId || !view || !team;
-  const recipientLabel =
-    target.kind === 'preview'
-      ? `拟派成员：${target.name}`
-      : target.kind === 'orchestrator'
-        ? `${target.name}${preview ? '（计划预览）' : ''}`
-        : `${target.name}（成员）`;
-  const update = (next: { body: string; wake: boolean }) => {
-    store.set(key, next);
-    bump((value) => value + 1);
-  };
-  useEffect(() => {
-    setStatus(undefined);
-    setSending(false);
-  }, [key]);
-
-  async function send() {
-    const body = draft.body.trim();
-    if (!body) {
-      setStatus({ kind: 'error', text: '请输入消息内容。' });
-      return;
-    }
-    if (disabled || !team || !target.id || !runId || !view) return;
-    // Capture the addressed generation and recipient; an update meanwhile is rejected by the
-    // server version check and never redirected to a same-named member of a newer team.
-    const sendingKey = key;
-    setSending(true);
-    setStatus(undefined);
-    try {
-      const result = await projects.messageRun(runId, {
-        teamId: team.id,
-        to: target.id,
-        body,
-        wake: draft.wake,
-        expectedVersion: view.version,
-      });
-      if (store.get(sendingKey)?.body.trim() === body) store.delete(sendingKey);
-      bump((value) => value + 1);
-      setStatus({
-        kind: 'ok',
-        text:
-          '已送入收件箱（序号 #' +
-          result.sequence +
-          '）。发送确认只代表收件箱接受' +
-          (result.woke ? '，已请求唤醒。' : '，等待成员领取。'),
-      });
-      context.onSent?.();
-    } catch (error) {
-      const message = simpleError(error, '发送失败，请保留内容后重试。');
-      setStatus({
-        kind: 'error',
-        text:
-          /VERSION_CONFLICT|版本/i.test(message)
-            ? '团队状态已更新，消息未发送；草稿已保留，请核对收件人后重试。'
-            : message + ' 发送确认只代表收件箱接受。',
-      });
-    } finally {
-      setSending(false);
-    }
-  }
-
-  return (
-    <section
-      className="team-send"
-      aria-label="发送消息"
-      data-team-id={team?.id ?? ''}
-      data-plan-version={plan?.version ?? ''}
-      data-generation={team?.generation ?? ''}
-      data-to={target.id ?? ''}
-      data-draft-key={key}
-    >
-      <div className="team-send-head">
-        <h4>发送消息</h4>
-        <span className="team-send-recipient" aria-label="收件人">
-          收件人：{recipientLabel}
-        </span>
-      </div>
-      <label className="team-send-body">
-        <span>消息内容</span>
-        <textarea
-          aria-label="消息内容"
-          value={draft.body}
-          rows={3}
-          disabled={disabled}
-          placeholder={disabled ? '当前不可发送消息' : '输入消息内容；发送确认只代表收件箱接受。'}
-          onChange={(event) => update({ ...draft, body: event.target.value })}
-        />
-      </label>
-      <div className="team-send-options">
-        <label className="team-send-wake">
-          <input
-            type="checkbox"
-            aria-label="唤醒收件人（需要回复）"
-            checked={draft.wake}
-            disabled={disabled}
-            onChange={(event) => update({ ...draft, wake: event.target.checked })}
-          />
-          唤醒收件人（需要回复）
-        </label>
-        <small>取消勾选则仅通知，不主动唤醒空闲成员。</small>
-      </div>
-      {!availability.allowed && availability.reason && (
-        <p className="team-send-reason" role="status">
-          {availability.reason}
-        </p>
-      )}
-      <div className="team-send-actions">
-        <button
-          type="button"
-          className="proj-btn primary team-send-submit"
-          aria-label="发送消息"
-          disabled={disabled || !draft.body.trim()}
-          onClick={() => void send()}
-        >
-          {sending ? '发送中…' : '发送'}
-        </button>
-        <small>发送只表示收件箱接受；成员领取、唤醒与回复分别记录。</small>
-      </div>
-      {status && (
-        <p
-          className={'team-send-status is-' + status.kind}
-          role={status.kind === 'error' ? 'alert' : 'status'}
-        >
-          {status.text}
-        </p>
-      )}
-    </section>
-  );
-}
-
-function MemberTaskList({
-  tasks,
-  title,
-  empty,
-}: {
-  tasks: readonly TaskView[];
-  title: string;
-  empty: string;
-}) {
-  return (
-    <section className="team-inspector-section run-inspector-section team-current-task" aria-label={title}>
-      <h4>{title}</h4>
-      {tasks.length ? (
-        <ul className="team-current-tasks">
-          {tasks.map((task) => {
-            const status = teamTaskStatus(task);
-            return (
-              <li key={task.id}>
-                <span className="team-current-task-title">{task.title}</span>
-                <TaskStatusBadge status={status} />
-                {task.wait && <small className="team-current-wait">等待：{task.wait}</small>}
-                {task.blocker && <small className="team-current-blocker">阻塞：{task.blocker}</small>}
-              </li>
-            );
-          })}
-        </ul>
-      ) : (
-        <p className="run-hint">{empty}</p>
-      )}
-    </section>
   );
 }
 
@@ -353,13 +153,15 @@ export function TeamRunInspector({ context, selected }: TeamNodeProps) {
     true,
   );
   const entries = selectTeamTraceEntries(trace, rawEntries);
+  const messages = teamProcessMessages(board, team, isOrchestrator ? board?.instance : member?.id);
   if (!runId) return <RunEmptyState beforeFirstRun />;
   return (
     <NodeRunPanel
       title={selected.name}
       snapshot={source === 'snapshot'}
       overlay={selected.overlay}
-      process={trace.enabled ? {
+      process={trace.enabled || messages?.length ? {
+        messages,
         entries,
         slotId: trace.node,
         fragments,
@@ -374,87 +176,12 @@ export function TeamRunInspector({ context, selected }: TeamNodeProps) {
       {selected.overlay?.reason && (
         <p role="status" className="run-inspector-reason">等待/失败原因：{selected.overlay.reason}</p>
       )}
-      {!trace.enabled && (
+      {!trace.enabled && !messages?.length && (
         <p className="run-hint">
           {isPreviewMember ? '计划预览中的成员尚未执行。' : '该节点暂无执行记录。'}
         </p>
       )}
     </NodeRunPanel>
-  );
-}
-
-/** Supplementary details belong to the team tab, outside the conversation scroll area. */
-export function TeamInspector({ context, selected }: TeamNodeProps) {
-  const { board, team, model } = context;
-  const isOrchestrator = selected.kind === 'orchestrator';
-  const isPreviewMember = selected.kind === 'preview';
-  const address = isOrchestrator ? board?.instance : selected.memberId;
-  const related = relatedTeamMessages(team, address, { board });
-  const memberId = selected.memberId;
-  const currentTasks = isPreviewMember
-    ? model.tasks.filter((task) => task.member === selected.name)
-    : isOrchestrator
-      ? model.tasks
-      : model.tasks.filter((task) => task.owner === memberId);
-  const taskTitle = isOrchestrator
-    ? '当前等待与阻塞'
-    : isPreviewMember
-      ? '拟派任务'
-      : '当前任务与等待原因';
-  return (
-    <div
-      className="run-inspector team-inspector"
-      aria-label="团队实例"
-      data-team-node={selected.id}
-      data-node-kind={selected.kind}
-    >
-      <header className="run-inspector-head team-inspector-head">
-        <div className="run-node-title">
-          <h3 title={selected.name}>{selected.name}</h3>
-          <small>
-            {isOrchestrator ? '编排器' : '成员'}
-            {selected.template ? ' · ' + selected.template : ''}
-            {selected.model ? ' · ' + selected.model : ''}
-          </small>
-        </div>
-        {selected.overlay && <NodeStatusBadge overlay={selected.overlay} />}
-      </header>
-      <MemberTaskList
-        tasks={
-          isOrchestrator
-            ? currentTasks.filter((task) => task.wait || task.blocker)
-            : isPreviewMember
-              ? currentTasks
-              : currentTasks.filter((task) => !task.sha)
-        }
-        title={taskTitle}
-        empty={
-          isOrchestrator
-            ? '当前没有等待或阻塞的任务。'
-            : isPreviewMember
-              ? '计划没有给该拟派成员分配任务。'
-              : '该成员当前没有正在执行或等待的任务。'
-        }
-      />
-      {selected.status === 'waiting' && !currentTasks.some((task) => task.wait || task.blocker) && (
-        <p className="run-hint">该成员正在等待消息或可用资源。</p>
-      )}
-      <section className="team-inspector-section run-inspector-section team-related-messages" aria-label="相关消息">
-        <div className="team-section-head">
-          <h4>相关消息</h4>
-          {context.onOpenMessages && team && (
-            <button type="button" className="proj-btn team-open-messages" onClick={context.onOpenMessages}>
-              查看全部与发送
-            </button>
-          )}
-        </div>
-        {related.length ? (
-          <TeamMessageList messages={related} ariaLabel="相关消息" />
-        ) : (
-          <p className="run-hint">暂无相关消息。</p>
-        )}
-      </section>
-    </div>
   );
 }
 
@@ -499,7 +226,7 @@ function EdgePair({
           className="proj-btn"
           onClick={() => context.onTaskLocate?.(pair.toTask.id)}
         >
-          定位到任务清单
+          定位到任务
         </button>
         <button
           type="button"
