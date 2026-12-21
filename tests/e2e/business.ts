@@ -194,10 +194,10 @@ const pendingRow = (text: string | RegExp) =>
   p.locator('.studio-bottom-body .studio-run-row').filter({ hasText: text }).first();
 const tabLabels = async (selector: string) =>
   (await p.locator(selector).getByRole('tab').allInnerTexts()).map((value) => value.split('\n')[0]!.trim());
-async function openPending(title: string | RegExp) {
+async function openPending(title: string | RegExp, timeout?: number) {
   await bottomTab('待处理').click();
   const row = pendingRow(title);
-  await row.waitFor({timeout:45000});
+  await row.waitFor({ timeout: timeout ?? 45_000 });
   await row.click();
   const dialog = p.locator('dialog.pending-interaction');
   await dialog.waitFor();
@@ -252,6 +252,7 @@ try {
   await p.locator('.team-workspace').waitFor({ state: 'hidden' });
   let dialog = await openPending(/确认执行计划 v1/);
   await dialog.getByText(/1 棵逻辑工作树/).waitFor();
+  assert.equal(await dialog.locator('.plan-counts').count(), 0);
   assert.equal(await dialog.getByRole('button', { name: '保存草稿' }).count(), 0);
   const savedDraft = p.waitForResponse((response) =>
     response.request().method() === 'PUT' && /\/interactions\/[^/]+\/draft$/.test(response.url()) &&
@@ -274,7 +275,14 @@ try {
   await dialog.waitFor({ state: 'detached' });
 
   // 运行结束后仍留在当前工作流；受审交付在底部“输出与交付”中展示与操作。
-  dialog = await openPending(/确认执行计划 v2/);
+  // 第二版需要等待真实 Git 工作树汇总、独立审查和重新编排。
+  dialog = await openPending(/确认执行计划 v2/, 60_000);
+  await dialog.getByText('新增 1 · 修改 0 · 移除 1 · 沿用 0', { exact: true }).waitFor();
+  await dialog.locator('[data-change="新增"]').getByText(/防止重复提交/).waitFor();
+  await dialog.locator('[data-change="移除"]').getByText(/确认删除/).waitFor();
+  const changedOnly = dialog.getByRole('button', { name: '只看变化的任务' });
+  await changedOnly.click();
+  assert.equal(await changedOnly.getAttribute('aria-pressed'), 'true');
   await dialog.getByText('批准', { exact: true }).click();
   await dialog.getByRole('button', { name: '提交回答', exact: true }).click();
   await dialog.waitFor({ state: 'detached' });

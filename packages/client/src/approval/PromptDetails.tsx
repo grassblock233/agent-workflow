@@ -1,56 +1,7 @@
-import type { Interaction, Values } from '@weave/contracts';
+import type { Interaction, TeamBoardView, Values } from '@weave/contracts';
 import { toText } from '../api/index';
-
-type Task = {
-  id: string;
-  title: string;
-  description: string;
-  dependencies: string[];
-  acceptanceCriteria: string[];
-};
-type Plan = { version: number; tasks: Task[]; deferred: unknown[] };
-function Changes({ plan, previous }: { plan: Plan; previous?: Plan }) {
-  const removed = previous?.tasks.filter((old) => !plan.tasks.some((t) => old.id === t.id)) ?? [];
-  return (
-    <>
-      {previous && <strong>相对 v{previous.version} 的变化</strong>}
-      {removed.map((t) => (
-        <s key={t.id}>
-          移除 {t.id} · {t.title}
-        </s>
-      ))}
-      {plan.tasks.map((t) => {
-        const old = previous?.tasks.find((x) => x.id === t.id);
-        const tag = !previous ? '' : !old ? '新增 · ' : toText(old) === toText(t) ? '沿用 · ' : '修改 · ';
-        return (
-          <details key={t.id}>
-            <summary>
-              {tag}
-              {t.id} · {t.title}　
-              <small>
-                依赖 {t.dependencies.join('、') || '无'}　验收 {t.acceptanceCriteria.join('、') || '无'}
-              </small>
-            </summary>
-            <p>{t.description}</p>
-            <pre>{toText(t)}</pre>
-            {old && toText(old) !== toText(t) && (
-              <>
-                <strong>上一版</strong>
-                <pre>{toText(old)}</pre>
-              </>
-            )}
-          </details>
-        );
-      })}
-      {!!plan.deferred.length && (
-        <>
-          <strong>延期验收</strong>
-          <pre>{toText(plan.deferred)}</pre>
-        </>
-      )}
-    </>
-  );
-}
+import PlanChanges from './PlanChanges';
+import { previousTeamPlan, type TaskPlan } from './planDiff';
 
 function previewText(value: unknown): string {
   return typeof value === 'string' ? value.trim() : '';
@@ -211,7 +162,7 @@ function ExecutionPreview({ data }: { data: Values }) {
   );
 }
 
-export default function PromptDetails({ item }: { item: Interaction }) {
+export default function PromptDetails({ item, boards }: { item: Interaction; boards?: TeamBoardView[] }) {
   if (item.details == null) return null;
   const data = item.details as Values;
   if (item.kind === 'judge_unresolved' && data.materials && typeof data.materials === 'object')
@@ -274,27 +225,10 @@ export default function PromptDetails({ item }: { item: Interaction }) {
           拟派 {members.length} 人 · {new Set(tasks.map((t) => t.tree)).size} 棵逻辑工作树 · {tasks.length}{' '}
           项任务
         </small>
-        {members.map((m) => (
-          <div key={String(m.name)}>
-            {String(m.name)} · {String(m.template)} · {previewText(m.model) || '工程默认模型'}
-          </div>
-        ))}
-        {tasks.map((t) => (
-          <details key={String(t.id)}>
-            <summary>
-              {String(t.id)} · {String(t.title)} · {String(t.member)} · {String(t.tree)}
-            </summary>
-            <p>依赖 {previewTextList(t.depends).join('、') || '无'}</p>
-            <p>{String(t.description)}</p>
-            <p>交付目标　{String(t.target)}</p>
-            <p>验证　{String(t.verification)}</p>
-          </details>
-        ))}
-        {typeof data.reuse === 'string' && (
-          <div>
-            复用提交 <code>{data.reuse}</code>
-          </div>
-        )}
+        <PlanChanges
+          plan={{ version: Number(data.version), members, tasks, reuse: previewText(data.reuse) || undefined }}
+          previous={previousTeamPlan(data, boards)}
+        />
         <small>批准后才会创建执行成员并准备工作树。</small>
       </section>
     );
@@ -302,8 +236,8 @@ export default function PromptDetails({ item }: { item: Interaction }) {
   if (item.kind === 'plan' && data.plan)
     return (
       <>
-        <strong>任务计划 v{String((data.plan as Plan).version)}</strong>
-        <Changes plan={data.plan as Plan} previous={data.previous as Plan | undefined} />
+        <strong>任务计划 v{String((data.plan as TaskPlan).version)}</strong>
+        <PlanChanges plan={data.plan as TaskPlan} previous={data.previous as TaskPlan | undefined} />
         <small>
           基线 <code>{String(data.base)}</code>
         </small>

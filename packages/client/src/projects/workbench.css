@@ -961,6 +961,76 @@ dialog.pending-interaction .todo {
   padding: 4px 18px 16px;
 }
 
+.plan-review {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+.plan-counts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 12px;
+  font-size: 13px;
+}
+.plan-counts button[aria-pressed='true'] {
+  color: var(--accent);
+  border-color: currentColor;
+  background: var(--accent-soft);
+}
+.plan-task {
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 8px 12px;
+}
+.plan-task > summary {
+  cursor: pointer;
+}
+.plan-task > summary b {
+  margin-right: 8px;
+  font-size: 12px;
+  color: var(--muted);
+}
+.plan-task[data-change='修改'] {
+  border-color: var(--amber-line);
+}
+.plan-task[data-change='修改'] b {
+  color: var(--amber);
+}
+.plan-task[data-change='新增'] b,
+.plan-comparison ins {
+  color: var(--accent);
+  text-decoration: none;
+}
+.plan-task[data-change='移除'] b,
+.plan-comparison del {
+  color: var(--danger);
+}
+.plan-task summary small {
+  display: block;
+  margin-left: 16px;
+}
+.plan-comparison {
+  margin-block: 6px;
+  background: var(--paper);
+  border-radius: 8px;
+  padding: 8px 10px;
+  font-size: 13px;
+}
+.plan-comparison > div,
+.plan-field {
+  display: grid;
+  grid-template-columns: 5em minmax(0, 1fr);
+  gap: 6px;
+  white-space: pre-wrap;
+  margin-top: 4px;
+}
+.plan-review small {
+  color: var(--muted);
+}
+
 /* ---- bottom panel tabs/readonly rows ---- */
 .studio-run-row.is-readonly {
   cursor: default;

@@ -3139,6 +3139,7 @@ export default function ProjectShell({
           />
         ) : (
           <PendingInteraction
+            boards={activeStreamView?.boards}
             key={pendingInteraction.id}
             item={pendingInteraction}
             online={activeStream.online}

@@ -2,8 +2,9 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import type { Interaction } from '@weave/contracts';
+import type { Interaction, TeamBoardView } from '@weave/contracts';
 import PromptDetails from '../src/approval/PromptDetails';
+import { previousTeamPlan, taskChanges } from '../src/approval/planDiff';
 import { Todo } from '../src/approval/Todo';
 
 function interaction(overrides: Partial<Interaction> = {}): Interaction {
@@ -18,6 +19,97 @@ function interaction(overrides: Partial<Interaction> = {}): Interaction {
     ...overrides,
   };
 }
+
+test('按任务 ID 比较，忽略字段、依赖、任务顺序和修订号，保留新增与移除', () => {
+  const original = [
+    { id: 'A', title: '执行', depends: ['B', 'C'], revision: 1 },
+    { id: 'B', title: '准备', member: '甲', verification: '检查' },
+    { id: 'C', title: '规划' },
+  ];
+  const current = [
+    { ...original[1], member: '乙', verification: '回归' },
+    { title: '执行', depends: ['C', 'B'], id: 'A', revision: 3 },
+    { id: 'D', title: '交付' },
+  ];
+  const rows = taskChanges(current, original);
+  assert.deepEqual(
+    rows.map((r) => r.kind),
+    ['修改', '沿用', '新增', '移除'],
+  );
+  assert.deepEqual(rows[0].changed, ['member', 'verification']);
+  assert.deepEqual(original[0].depends, ['B', 'C']);
+  assert.equal(taskChanges(current)[0].kind, '');
+});
+
+test('执行计划从同一个看板找上一版，找不到时不猜测变化', () => {
+  const task = {
+    id: 'T1',
+    title: '确认',
+    description: '检查输入',
+    tree: 'W1',
+    member: '甲',
+    target: '验收',
+    verification: '手动',
+    depends: [],
+    revision: 1,
+  };
+  const before = {
+    id: 'p',
+    version: 1,
+    digest: 'd1',
+    reason: '',
+    members: [{ name: '甲', template: 'executor' }],
+    tasks: [task],
+  };
+  const details = { ...before, version: 2, digest: 'd2', tasks: [{ ...task, verification: '自动' }] };
+  const board: TeamBoardView = {
+    frame: 'f',
+    owner: 'n',
+    instance: 'i',
+    plans: [before, details],
+    teams: [],
+    trees: [],
+  };
+  const other = {
+    ...board,
+    plans: [
+      { ...before, digest: 'q1' },
+      { ...details, digest: 'q2' },
+    ],
+  };
+  assert.equal(previousTeamPlan(details, [other, board]), before);
+  assert.equal(previousTeamPlan(details, [other]), undefined);
+  const item = interaction({ kind: 'team_plan', details });
+  const html = renderToStaticMarkup(createElement(PromptDetails, { item, boards: [board] }));
+  assert.match(html, /修改 1/);
+  assert.match(html, /验证方式/);
+  assert.match(html, /<del>手动<\/del>/);
+  assert.match(html, /<ins>自动<\/ins>/);
+  assert.match(html, /aria-pressed="false"/);
+  const missing = renderToStaticMarkup(createElement(PromptDetails, { item, boards: [other] }));
+  assert.match(missing, /仅展示本版/);
+  assert.doesNotMatch(missing, /只看变化|<del>/);
+});
+
+test('旧版任务计划展示依赖和验收条件的前后值，首版不标记为新增', () => {
+  const task = {
+    id: 'A',
+    title: '打包',
+    description: '',
+    dependencies: ['B'],
+    acceptanceCriteria: ['可运行'],
+  };
+  const previous = { version: 1, tasks: [task], deferred: ['引导页'] };
+  const plan = { version: 2, tasks: [{ ...task, dependencies: [], acceptanceCriteria: ['可安装'] }] };
+  const render = (details: object) =>
+    renderToStaticMarkup(createElement(PromptDetails, { item: interaction({ kind: 'plan', details }) }));
+  const html = render({ plan, previous, base: 'abc' });
+  assert.match(html, /更改了依赖、验收条件/);
+  assert.match(html, /<del>可运行<\/del>/);
+  assert.match(html, /<ins>可安装<\/ins>/);
+  assert.match(html, /延期验收/);
+  assert.doesNotMatch(render({ plan: previous }), /只看变化|新增|未找到上一版/);
+});
 
 const previewDetails = {
   summary: '将执行 2 个任务',
