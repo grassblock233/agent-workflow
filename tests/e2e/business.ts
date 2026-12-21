@@ -44,12 +44,17 @@ function notifyConsult(name: string) {
 }
 const claimTask = (id: string, revision: number) =>
   answer('', call('claim_task', { task: id, revision }, 'claim-' + id));
+let resumeDiscussion!: () => void;
+const discussionGate = new Promise<void>((resolve) => { resumeDiscussion = resolve; });
 const fixture = scripted(
   startAnalysis(),
   answer('确认'.repeat(1000) + '\n\n| 需求 | 结果 |\n| --- | --- |\n| 检查 | 通过 |'),
   { status: 'failed', code: 'CONTEXT_LENGTH_EXCEEDED', text: '', blocks: [] },
   answer('历史摘要仅用于模型输入'),
-  answer('', secondSelection()),
+  async () => {
+    await discussionGate;
+    return answer('', secondSelection());
+  },
   answer('可取消'),
   answer('', closeTopic(), call('finish_discussion', { summary: '确认' })),
   answer('删除可取消'),
@@ -206,7 +211,19 @@ async function openPending(title: string | RegExp) {
 try {
   const project = s.projects.create({ name: '测试交付', path: dir, templateId: 'software-development' });
   s.projects.ensureWorkspace(project.id);
-  const { runId } = await s.startProject(project.id, { workflowId: 'software-development' });
+  await p.goto(url + '/#project/' + project.id + '/workflow/software-development');
+  await button('收起卡片').click();
+  const started = p.waitForResponse((r) => r.request().method() === 'POST' && r.url().endsWith('/runs'));
+  await button('运行').click();
+  const { runId } = await (await started).json();
+  await p.locator('.run-node-title h3').filter({ hasText: '群聊讨论' }).waitFor();
+  await p.locator('.process-body').getByText(/确认确认/).first().waitFor();
+  await cardTab('属性').click();
+  resumeDiscussion();
+  await bottomTab('待处理').click();
+  await pendingRow(/确认执行计划 v1/).waitFor();
+  assert.equal(await cardTab('属性').getAttribute('aria-selected'), 'true');
+  await p.goto('about:blank');
   // 进行中的本机运行通过深链接定位到所属工作流标签，而不是独立运行页。
   await p.goto(url + '/#project/' + project.id + '/run/' + runId);
   await p.locator('.studio-tab-pane:visible .react-flow').waitFor();
@@ -579,6 +596,7 @@ try {
   console.error(errors, (await p.locator('body').innerText()).slice(0, 1500));
   throw e;
 } finally {
+  resumeDiscussion();
   finishRun();
   await browser.close();
   server.close();

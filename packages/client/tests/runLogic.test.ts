@@ -15,6 +15,7 @@ import {
   RUN_STREAM_EVENTS,
   TRACE_PAGE_MAX,
   TRACE_PAGE_SIZE,
+  activeDiscussion,
   describeEdge,
   findSlot,
   formatDuration,
@@ -53,6 +54,20 @@ const frame = (
   slots: PublicSlot[] = [],
   extra: Partial<PublicFrame> = {},
 ): PublicFrame => ({ id, graph, status: 'completed', slots, history: [], ...extra });
+
+test('启动定位只跟随当前层或子图中正在执行的讨论，忽略上轮和普通节点', () => {
+  const chat = { ...node('custom', 'module'), config: { kind: 'atomic', name: 'group-chat' } };
+  const child = frame('child', { nodes: [chat], edges: [] }, [slot('s', 'custom', 'running')]);
+  const parent = slot('p', 'analysis', 'expanded', { child });
+  const root = frame('root', { nodes: [node('analysis', 'module')], edges: [] }, [parent]);
+  assert.deepEqual(activeDiscussion(root), { frameId: 'child', selected: 'custom' });
+  child.slots[0]!.status = 'waiting';
+  assert.deepEqual(activeDiscussion(child), { frameId: 'child', selected: 'custom' });
+  parent.status = 'completed';
+  assert.equal(activeDiscussion(root), undefined);
+  child.slots[0]!.status = 'skipped';
+  assert.equal(activeDiscussion(child), undefined);
+});
 
 const snapshot = (over: Partial<Snapshot> = {}): Snapshot => {
   const graph = frame('root', { nodes: [], edges: [] });

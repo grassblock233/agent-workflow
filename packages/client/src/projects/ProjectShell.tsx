@@ -66,7 +66,7 @@ import type {SkillSelection} from '@weave/contracts';
 import { useProjectGit } from './ProjectGit';
 import RunTraceDialog from '../run/RunTrace';
 import { useRunSnapshot } from '../run/useRunSnapshot';
-import { findSlot, findSlotByNode, frameTrail, resolveRunFocus, runFrames, shortRunId } from '../run/runLogic';
+import { activeDiscussion, findSlot, findSlotByNode, frameTrail, resolveRunFocus, runFrames, shortRunId } from '../run/runLogic';
 import type { RunFocus, RunSnapshot } from '../run/types';
 import Editor, {
   blank,
@@ -1064,6 +1064,19 @@ export default function ProjectShell({
     if (!item || item.status !== 'Pending') setPendingTarget(undefined);
   }, [pendingTarget, activeStreamView]);
 
+  // Only a locally started run may take focus, once its discussion frame exists.
+  const followDiscussion = useRef<string | undefined>(undefined);
+  useEffect(() => {
+    if (!followDiscussion.current) return;
+    if (pendingFocus || !workspaceView || snapshot || boundRunId !== followDiscussion.current) {
+      followDiscussion.current = undefined;
+      return;
+    }
+    if (!activeStreamView || mode !== 'run') return;
+    const target = activeDiscussion(activeStreamView.graph);
+    if (target) updateRunView({ ...target, inline: undefined, edge: undefined });
+  }, [activeStreamView, boundRunId, mode, pendingFocus, snapshot, workspaceView]);
+
   // Selection auto-switch: edit -> 属性 (unless the reader stays on 运行); running/snapshot ->
   // expand and open 运行. Background events never change the selection.
   const selectionToken = JSON.stringify([activeId, mode, display.frameId, cardSelected,cardEdge]);
@@ -1207,6 +1220,7 @@ export default function ProjectShell({
   }, []);
 
   function updateRunView(patch: Partial<RunViewState>) {
+    followDiscussion.current = undefined;
     if (!activeId) return;
     const workflowIdKey = activeId;
     const runIdKey = boundRunId;
@@ -1741,6 +1755,7 @@ export default function ProjectShell({
     setStarting(undefined);
     setBindings((previous) => ({ ...previous, [workflowIdKey]: startedRunId }));
     setOpenTabs((previous) => (previous.includes(workflowIdKey) ? previous : [...previous, workflowIdKey]));
+    followDiscussion.current = startedRunId;
     setRunViews((previous) => ({
       ...previous,
       [workflowIdKey]: { runId: startedRunId, inline: previous[workflowIdKey]?.inline },
@@ -2986,8 +3001,15 @@ export default function ProjectShell({
                       fragments={activeStream.fragments}
                       gitRefreshKey={gitRefreshKey}
                       panelRef={card}
-                      onTab={updateCardTab}
-                      onCollapse={() => teamVisible ? updateTeamView({ cardOpen: false }) : updateCardCollapsed(true)}
+                      onTab={(tab) => {
+                        followDiscussion.current = undefined;
+                        updateCardTab(tab);
+                      }}
+                      onCollapse={() => {
+                        followDiscussion.current = undefined;
+                        if (teamVisible) updateTeamView({ cardOpen: false });
+                        else updateCardCollapsed(true);
+                      }}
                       onSelect={selectCardNode}
                       team={teamCard}
                       onEnterTeam={(nodeId) => {
