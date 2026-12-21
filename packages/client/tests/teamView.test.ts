@@ -21,10 +21,11 @@ import {
   TeamEdgeInspector,
   TeamInspector,
   TeamMessageList,
-  TeamInspectorEmpty,
+  TeamRunInspector,
+  TeamSendArea,
   type TeamSideContext,
 } from '../src/run/TeamInspector';
-import { TeamMessages, TeamTaskList } from '../src/run/TeamWorkspace';
+import { TeamDetails, TeamMessages, TeamTaskList } from '../src/run/TeamWorkspace';
 import {
   TEAM_EDGE_OFFSET,
   TEAM_ORCHESTRATOR_ID,
@@ -37,6 +38,7 @@ import {
   type TeamEntry,
   type TeamMember,
   type TeamPlan,
+  type TeamTab,
 } from '../src/run/teamLogic';
 import type { CanvasMemory } from '../src/workflow/viewport';
 
@@ -219,31 +221,32 @@ function contextFor(over: Partial<TeamSideContext> = {}): TeamSideContext {
   };
 }
 
-function renderInspector(over: Partial<TeamSideContext> = {}, selectedId = 'm-api') {
+function renderInspector(over: Partial<TeamSideContext> = {}, selectedId = 'm-api', Inspector = TeamSendArea) {
   const context = contextFor(over);
   const selected = selectedTeamNode(context.model, selectedId);
   assert.ok(selected, 'selected team node');
-  return renderToStaticMarkup(createElement(TeamInspector, { context, selected }));
+  return renderToStaticMarkup(createElement(Inspector, { context, selected }));
 }
 
-test('成员侧卡：显示公开执行记录、当前任务/等待原因、相关消息与发送区', () => {
-  const html = renderInspector();
+test('团队页展示选中成员的任务与相关消息，消息页单独提供发送区', () => {
+  const html = renderInspector({}, 'm-api', TeamInspector);
   assert.match(html, /class="run-inspector team-inspector"/);
   assert.match(html, /data-team-node="m-api"/);
   assert.match(html, /后端开发/);
   assert.match(html, /当前任务与等待原因/);
   assert.match(html, /后端接口/);
   assert.match(html, /等待并发名额/);
-  assert.match(html, /公开执行记录/);
+  assert.doesNotMatch(html, /process-view|team-send/);
   assert.match(html, /相关消息/);
   assert.match(html, /请补充登录兼容测试/);
   assert.match(html, /接口已就绪，请核验/);
-  assert.match(html, /class="team-send"/);
-  assert.match(html, /收件人：后端开发（成员）/);
-  assert.match(html, /aria-label="消息内容"/);
-  assert.match(html, /aria-label="唤醒收件人（需要回复）"/);
-  assert.match(html, /aria-label="发送消息"/);
-  assert.match(html, /发送只表示收件箱接受/);
+  const send = renderInspector();
+  assert.match(send, /class="team-send"/);
+  assert.match(send, /收件人：后端开发（成员）/);
+  assert.match(send, /aria-label="消息内容"/);
+  assert.match(send, /aria-label="唤醒收件人（需要回复）"/);
+  assert.match(send, /aria-label="发送消息"/);
+  assert.match(send, /发送只表示收件箱接受/);
   assert.doesNotMatch(html, /class="team-view"|team-diagram|内嵌/);
   // Member public process never includes local thoughts or system prompts in the rendered shell.
   assert.doesNotMatch(html, /localThought|systemPrompt|隐藏推理/);
@@ -251,7 +254,7 @@ test('成员侧卡：显示公开执行记录、当前任务/等待原因、相�
 
 test('成员空闲说明与普通节点状态；计划预览禁用发送且标明拟派成员', () => {
   const idle = renderInspector({}, TEAM_ORCHESTRATOR_ID);
-  assert.match(idle, /当前等待与阻塞/);
+  assert.match(renderInspector({}, TEAM_ORCHESTRATOR_ID, TeamInspector), /当前等待与阻塞/);
   assert.match(idle, /收件人：编排器/);
   assert.match(idle, /class="team-send"/);
 
@@ -274,22 +277,21 @@ test('成员空闲说明与普通节点状态；计划预览禁用发送且标�
     board: previewBoard,
   };
   const previewMember = selectedTeamNode(previewModel, previewModel.members[1].id)!;
-  const previewHtml = renderToStaticMarkup(
+  const details = renderToStaticMarkup(
     createElement(TeamInspector, { context: previewContext, selected: previewMember }),
   );
+  const previewHtml = renderInspector(previewContext, previewMember.id);
   assert.match(previewHtml, /计划预览/);
   assert.match(previewHtml, /拟派成员：后端开发/);
   assert.match(previewHtml, /计划预览期间不能发送消息/);
-  assert.match(previewHtml, /计划预览：该成员尚未创建执行实例/);
-  assert.match(previewHtml, /拟派任务/);
-  assert.match(previewHtml, /后端接口/);
+  assert.match(renderInspector(previewContext, previewMember.id, TeamRunInspector), /计划预览中的成员尚未执行/);
+  assert.match(details, /拟派任务/);
+  assert.match(details, /后端接口/);
   assert.match(previewHtml, /textarea[^>]*disabled/);
   assert.match(previewHtml, /class="proj-btn primary team-send-submit"[^>]*disabled/);
 
   // Read-only history: send and wake are disabled with a clear reason.
   const history = renderInspector({ source: 'last', live: false, online: false, runStatus: 'completed' });
-  assert.match(history, /来自上次运行/);
-  assert.match(history, /只读记录/);
   assert.match(history, /当前使用上次运行记录或尚未运行，不能发送消息或唤醒成员/);
   assert.match(history, /textarea[^>]*disabled/);
 
@@ -337,7 +339,7 @@ test('草稿按团队与收件人隔离：切换成员或团队不会带走未�
     board: nextBoard, plan: nextSelection.plan, team: nextTeam, ownerNode: supervisor, frame, runStatus: 'running',
   });
   const html = renderToStaticMarkup(
-    createElement(TeamInspector, {
+    createElement(TeamSendArea, {
       context: {
         ...contextFor(),
         board: nextBoard,
@@ -494,119 +496,59 @@ test('消息页签：按发送者/接收者筛选，解析成员名/编排器/�
   assert.match(listHtml, /data-delivery="claimed"/);
 });
 
-test('团队工作区：团队栏/面包屑/选择器/跟随最新/有更新/页签与空态', () => {
-  const b = board();
-  const selection = resolveTeamSelection(b, { follow: true });
-  const model = modelFor(b);
-  const base = {
-    active: true,
-    projectId: 'project-1',
-    runId: 'run-1',
-    view: snapshot(),
-    parentFrame: frame,
-    frameId: 'frame-root',
-    owner: 'supervisor-node',
-    board: b,
-    plan: selection.plan,
-    team: selection.team,
-    model,
-    preview: false,
-    source: 'live' as const,
-    live: true,
-    online: true,
-    runStatus: 'running',
-    refreshKey: 5,
-    hasRecord: true,
-    crumbs: [
-      { key: 'root', label: '主流程', frameId: 'frame-root' },
-      { key: 'team', label: '编排器', current: true },
-    ],
-    nodeTypes: { nodes: [], operators: [], tools: [] } as NodeCatalog,
-    memory: new Map<string, CanvasMemory>(),
-    onExit: () => undefined,
-    onChange: () => undefined,
-  };
+test('团队图始终显示画布和共享面包屑，版本、更新提示和空态只在侧卡', () => {
+  const context = contextFor();
+  const state = { owner: supervisor.id, frameId: frame.id, open: true, follow: true, tab: 'tasks' as const };
+  const onChange = () => undefined;
   const html = renderToStaticMarkup(
     createElement(TeamWorkspace, {
-      ...base,
-      state: { owner: 'supervisor-node', frameId: 'frame-root', open: true, follow: true, tab: 'graph' },
+      ...context,
+      active: true,
+      state,
+      crumbs: [
+        { key: 'root', label: '主流程', frameId: frame.id },
+        { key: 'team', label: '编排并执行', current: true },
+      ],
+      nodeTypes: { nodes: [], operators: [], tools: [] } as NodeCatalog,
+      memory: new Map<string, CanvasMemory>(),
+      onExit: () => undefined,
+      onChange,
     }),
   );
-  assert.match(html, /class="team-workspace"/);
-  assert.match(html, /class="team-bar"/);
+  assert.match(html, /class="canvas-bar run-breadcrumb team-breadcrumb"/);
   assert.match(html, /aria-label="团队路径"/);
   assert.match(html, /主流程/);
-  assert.match(html, /aria-label="计划版本"/);
-  assert.match(html, /aria-label="团队代次"/);
-  assert.match(html, /跟随最新/);
-  assert.match(html, /aria-selected="true"[^>]*>团队图|class="team-tab is-active"[^>]*>团队图/);
-  assert.match(html, /任务清单/);
-  assert.match(html, /消息/);
+  assert.match(html, /aria-current="page">编排并执行/);
   assert.match(html, /class="team-graph"/);
-  assert.match(html, /class="team-task-list"/);
-  assert.match(html, /class="team-messages"/);
-  assert.match(html, /第 1 轮 · 计划 v1 · 第 1 代 · 执行中/);
-  assert.doesNotMatch(html, /class="team-graph-empty"/);
-  assert.doesNotMatch(html, /team-diagram|任务数|完成比例|进度条|TodoList/);
+  assert.doesNotMatch(html, /hidden=""|team-bar|team-selectors|任务清单|team-messages|team-graph-empty/);
 
-  // Task tab state: graph hidden, task list shown; selection/view state is kept outside the DOM.
-  const tasksHtml = renderToStaticMarkup(
-    createElement(TeamWorkspace, {
-      ...base,
-      state: { owner: 'supervisor-node', frameId: 'frame-root', open: true, follow: true, tab: 'tasks', member: 'm-api' },
-    }),
-  );
-  assert.match(tasksHtml, /class="team-graph"[^>]*hidden=""/);
-  assert.match(tasksHtml, /class="team-panel team-task-panel" role="tabpanel" aria-label="任务清单"/);
+  const details = renderToStaticMarkup(createElement(TeamDetails, { context, state, onChange }));
+  assert.match(details, /aria-label="计划版本"/);
+  assert.match(details, /aria-label="团队代次"/);
+  assert.match(details, /跟随最新/);
+  assert.match(details, /第 1 轮 · 计划 v1 · 第 1 代 · 执行中/);
+  assert.match(details, /先迁移再接口/);
 
-  // Manual old plan while a newer plan exists: show "有更新" without auto-jumping.
-  const plan2 = plan(2, { decision: undefined, invocation: 'inv-plan-2' });
-  const twoPlans = board({ plans: [plan(1), plan2], teams: [team()] });
-  const oldSelection = resolveTeamSelection(twoPlans, { follow: false, pin: { planVersion: 1 } });
-  const oldModel = buildTeamGraphModel({
-    board: twoPlans, plan: oldSelection.plan, team: oldSelection.team, ownerNode: supervisor, frame, runStatus: 'running',
-  });
+  const twoPlans = board({ plans: [plan(1), plan(2, { decision: undefined })] });
   const oldHtml = renderToStaticMarkup(
-    createElement(TeamWorkspace, {
-      ...base,
-      board: twoPlans,
-      plan: oldSelection.plan,
-      team: oldSelection.team,
-      model: oldModel,
-      state: { owner: 'supervisor-node', frameId: 'frame-root', open: true, follow: false, pin: { planVersion: 1 }, tab: 'graph' },
+    createElement(TeamDetails, {
+      context: { ...context, board: twoPlans },
+      state: { ...state, follow: false, pin: { planVersion: 1 } },
+      onChange,
     }),
   );
   assert.match(oldHtml, /aria-pressed="false"[^>]*title="跟随最新/);
   assert.match(oldHtml, /有更新：计划 v2/);
   assert.match(oldHtml, /第 1 轮 · 计划 v1 · 第 1 代/);
 
-  // First-run empty state: orchestrator only and explicit "尚未生成团队".
-  const emptyModel = buildTeamGraphModel({ ownerNode: supervisor });
-  const emptyHtml = renderToStaticMarkup(
-    createElement(TeamWorkspace, {
-      ...base,
-      runId: undefined,
-      view: undefined,
-      parentFrame: undefined,
-      frameId: undefined,
-      board: undefined,
-      plan: undefined,
-      team: undefined,
-      model: emptyModel,
-      preview: false,
-      source: 'none',
-      live: false,
-      online: false,
-      runStatus: undefined,
-      refreshKey: 0,
-      hasRecord: false,
-      annotation: undefined,
-      state: { owner: 'supervisor-node', open: true, follow: true, tab: 'graph' },
-    }),
-  );
-  assert.match(emptyHtml, /class="team-graph-empty"/);
+  const empty = contextFor({
+    runId: undefined, board: undefined, plan: undefined, team: undefined,
+    model: buildTeamGraphModel({ ownerNode: supervisor }), source: 'none', live: false,
+  });
+  const emptyHtml = renderToStaticMarkup(createElement(TeamDetails, { context: empty, state, onChange }));
   assert.match(emptyHtml, /尚未生成团队/);
-  assert.match(emptyHtml, /尚未生成计划/);
+  assert.doesNotMatch(emptyHtml, /team-selectors/);
+  assert.match(renderInspector(empty, TEAM_ORCHESTRATOR_ID, TeamRunInspector), /运行工作流后，在画布上选择节点/);
 });
 
 test('团队依赖边在正向与反向都朝目标端口弯曲，反向边不再绕出画布', () => {
@@ -626,7 +568,7 @@ test('团队依赖边在正向与反向都朝目标端口弯曲，反向边不�
   assert.ok(Number(reverseControls[4]) < 424 && Number(reverseControls[4]) > 200);
 });
 
-test('侧卡团队模式使用 TeamInspector/TeamEdgeInspector，普通运行页仅提供“进入团队”入口', () => {
+test('团队侧卡复用普通节点过程，任务、消息和依赖详情独立显示', () => {
   const context = contextFor();
   const model = context.model;
   const project = (): ProjectInfo =>
@@ -634,10 +576,10 @@ test('侧卡团队模式使用 TeamInspector/TeamEdgeInspector，普通运行页
       id: 'project-1', name: '工程', path: '/tmp/project-1', createdAt: '', updatedAt: '',
       workflows: [], agents: [], modules: [], runs: [], missing: [], workspaceVersion: 1,
     }) as ProjectInfo;
-  const renderCard = (selected?: string, edge?: boolean) =>
+  const renderCard = (selected?: string, edge?: boolean, tab?: TeamTab, collapsed = false) =>
     renderToStaticMarkup(
       createElement(SideCard, {
-        collapsed: false,
+        collapsed,
         tab: 'nodes',
         project: project(),
         projectId: 'project-1',
@@ -659,23 +601,32 @@ test('侧卡团队模式使用 TeamInspector/TeamEdgeInspector，普通运行页
         onSelect: () => undefined,
         team: {
           context,
-          model,
+          state: { owner: supervisor.id, tab },
+          onChange: () => undefined,
           ...(selected ? { selected: selectedTeamNode(model, selected)! } : {}),
           ...(edge ? { edge: selectedTeamEdge(model, model.edges[0].key)!.edge } : {}),
-          hasRecord: true,
         },
       }),
     );
   const memberHtml = renderCard('m-api');
-  assert.match(memberHtml, /class="run-inspector team-inspector"/);
-  assert.match(memberHtml, /收件人：后端开发（成员）/);
-  assert.match(memberHtml, /class="team-send"/);
-  assert.doesNotMatch(memberHtml, /团队图|任务清单/);
+  for (const output of [memberHtml, renderCard(TEAM_ORCHESTRATOR_ID)]) {
+    assert.match(output, /class="run-inspector run-node"/);
+    assert.match(output, /class="run-node-filter"/);
+    assert.match(output, /class="run-conversation"/);
+    assert.match(output, /aria-label="节点公开过程"/);
+    assert.doesNotMatch(output, /当前等待与阻塞|相关消息|team-send|公开执行记录|team-selectors/);
+  }
+  assert.match(memberHtml, /后端开发/);
+  assert.match(renderCard(TEAM_ORCHESTRATOR_ID), /编排并执行/);
+  assert.doesNotMatch(renderCard('m-api', false, 'run', true), /process-view/);
+  assert.match(renderCard('m-api', false, 'team'), /当前任务与等待原因/);
+  assert.match(renderCard('m-api', false, 'tasks'), /共享任务板/);
+  assert.match(renderCard('m-api', false, 'messages'), /收件人：后端开发（成员）/);
   const edgeHtml = renderCard(undefined, true);
   assert.match(edgeHtml, /class="run-inspector team-edge-detail"/);
   assert.match(edgeHtml, /定位到任务清单/);
   const emptyHtml = renderCard();
-  assert.match(emptyHtml, /点击成员或图内编排器/);
+  assert.match(emptyHtml, /在画布上选择一个节点/);
 
   // Run page: selected supervisor keeps ordinary inspector behavior plus an "进入团队" entry.
   const runHtml = renderToStaticMarkup(
@@ -694,7 +645,7 @@ test('侧卡团队模式使用 TeamInspector/TeamEdgeInspector，普通运行页
       nodes: { nodes: [], operators: [], tools: [] },
     }),
   );
-  assert.match(runHtml, /aria-label="进入团队"/);
+  assert.match(runHtml, /编排并执行/);
   assert.match(runHtml, /进入团队/);
   assert.doesNotMatch(runHtml, /team-view|team-diagram|团队图/);
   // The same inspector in a snapshot shows the read-only badge and still offers the entry.

@@ -33,6 +33,7 @@ import {
 } from './graph';
 import { validateMemoryEdge } from '@weave/workflow/graph';
 import { removePort } from './composite';
+import { paletteKind } from './teamNodes';
 import { useEditorHistory } from './useEditorHistory';
 import { Properties, PropertyHeading } from './Properties';
 import { TextEdgeEditor } from './TextEdgeEditor';
@@ -850,7 +851,7 @@ export default function Editor({
             <small>拖入画布或点击添加。按住 Shift 框选，Ctrl / ⌘ 点选多个节点。</small>
             {types.nodes.map(
               (t, i) =>
-                (titleFor(t) + ' ' + t.name + ' ' + t.type).toLowerCase().includes(query.toLowerCase()) && (
+                (titleFor(t) + ' ' + t.name + ' ' + paletteKind(t)).toLowerCase().includes(query.toLowerCase()) && (
                   <button
                     key={i}
                     className="palette"
@@ -859,7 +860,7 @@ export default function Editor({
                     onClick={() => add(i, insertion.current)}
                   >
                     {titleFor(t)}
-                    <small>{t.type}</small>
+                    <small>{paletteKind(t)}</small>
                   </button>
                 ),
             )}

@@ -9,6 +9,8 @@ import type {
   TeamTaskView,
   Trace,
 } from '@weave/contracts';
+import { processHistory, withLiveFragments } from '../src/run/processModel';
+import { nodeKind, nodeTitle } from '../src/workflow/graph';
 import { arrange, flatten, overview } from '../src/workflow/overview';
 import {
   TEAM_EDGE_OFFSET,
@@ -61,6 +63,18 @@ const supervisor: Node = {
     inputs: [{ id: 'design', label: '设计规格' }],
   },
 };
+
+test('superagent 替换旧的默认显示名，保留自定义名称与普通 Agent', () => {
+  const types = { nodes: [], operators: [], tools: [] };
+  assert.equal(nodeKind(supervisor, types), 'superagent');
+  for (const label of ['编排器', '', undefined, '编排并执行']) {
+    assert.equal(nodeTitle({ ...supervisor, label }, types), '编排并执行');
+  }
+  assert.equal(nodeTitle({ ...supervisor, label: '自定义编排' }, types), '自定义编排');
+  const regular: Node = { ...supervisor, config: { mode: 'normal' } };
+  assert.equal(nodeTitle(regular, types), '编排器');
+  assert.notEqual(nodeKind(regular, types), 'superagent');
+});
 
 const member = (
   id: string,
@@ -665,6 +679,14 @@ test('公开轨迹筛选：成员按实例、编排器按计划与协调调用 I
   const memberEntries = selectTeamTraceEntries(memberTarget, rows);
   assert.equal(JSON.stringify(memberEntries).includes('私有思考'), false);
   assert.equal(JSON.stringify(memberEntries).includes('localThought'), false);
+
+  const history = processHistory({ entries: memberEntries, slotId: memberTarget.node });
+  const live = withLiveFragments(history, {
+    'inv-work-1': { requestId: 'a', nodeInvocationId: 'slot-1', text: '本成员回复', reasoning: '私有思考' },
+    'inv-work-2': { requestId: 'b', nodeInvocationId: 'slot-1', text: '其他成员回复' },
+  }, true);
+  assert.match(JSON.stringify(live), /本成员回复/);
+  assert.doesNotMatch(JSON.stringify(live), /其他成员回复|私有思考/);
 
   const orchTarget = orchestratorTraceTarget({
     runId: 'run-1',

@@ -1,10 +1,22 @@
 import type { NodeType } from '@weave/contracts';
+export const supervisorKind = 'superagent';
+export const supervisorName = '编排并执行';
+
+// Existing projects and snapshots keep their stored labels. Only replace the original default.
+export function supervisorTitle(label?: string) {
+  return !label?.trim() || label.trim() === '编排器' ? supervisorName : label;
+}
+
+export function paletteKind(node: NodeType) {
+  return node.type === 'agent' && node.defaults?.mode === 'supervisor' ? supervisorKind : node.type;
+}
+
 const design = { id: 'design', label: '设计规格' };
 const review = { id: 'review', label: '审查意见' };
 export const teamNodes: NodeType[] = [
   {
     name: 'supervisor',
-    title: '编排器',
+    title: supervisorName,
     defaults: {
       mode: 'supervisor',
       template: 'super-agent',

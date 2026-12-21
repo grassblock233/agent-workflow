@@ -3,10 +3,9 @@ import type { TeamBoardView, TeamTaskView } from '@weave/contracts';
 import type { NodeCatalog } from '../api/index';
 import Canvas from '../workflow/Canvas';
 import type { CanvasMemory } from '../workflow/viewport';
-import { TeamMessageList } from './TeamInspector';
-import type { RunSnapshot } from './types';
+import Icon from '../primitives/Icon';
+import { TeamMessageList, type TeamSideContext } from './TeamInspector';
 import {
-  TEAM_TABS,
   filterTeamMessages,
   planDecisionLabel,
   resolveTeamSelection,
@@ -28,8 +27,6 @@ import {
   teamTreeWriterLabel,
   type TeamGraphModel,
   type TeamPlan,
-  type TeamSendSource,
-  type TeamTab,
   type TeamTaskStatus,
   type TeamViewState,
   type TeamEntry,
@@ -45,35 +42,19 @@ export type TeamCrumb = {
 
 export type TeamWorkspaceProps = {
   active: boolean;
-  projectId: string;
   runId?: string;
-  view?: RunSnapshot;
-  parentFrame?: import('@weave/contracts').PublicFrame;
   frameId?: string;
   owner: string;
   board?: TeamBoardView;
   plan?: TeamPlan;
   team?: TeamEntry;
   model: TeamGraphModel;
-  preview: boolean;
-  source: TeamSendSource;
-  live: boolean;
-  online: boolean;
-  runStatus?: string;
-  refreshKey: number;
   state: TeamViewState;
-  hasRecord: boolean;
-  annotation?: string;
   crumbs: TeamCrumb[];
   nodeTypes: NodeCatalog;
   memory: Map<string, CanvasMemory>;
-  drafts?: Map<string, { body: string; wake: boolean }>;
   onExit: (crumb: TeamCrumb) => void;
   onChange: (patch: Partial<TeamViewState>) => void;
-  onSent?: () => void;
-  onOwnerSelect?: (nodeId: string) => void;
-  onTaskLocate?: (taskId: string) => void;
-  onSelectionClear?: () => void;
 };
 
 function TaskStatusBadge({ status }: { status: { state: TeamTaskStatus; label: string } }) {
@@ -453,42 +434,16 @@ export function TeamMessages({
   );
 }
 
-/**
- * Main-canvas team subgraph panel. Rendered as a sibling of the retained editor/snapshot canvas;
- * while open it hides the parent canvas but never overwrites draft, undo stack, dirty state,
- * parent selection or parent viewport.
- */
-export default function TeamWorkspace(props: TeamWorkspaceProps) {
-  const {
-    active,
-    owner,
-    board,
-    plan,
-    team,
-    model,
-    preview,
-    source,
-    live,
-    online,
-    runStatus,
-    state,
-    hasRecord,
-    annotation,
-    crumbs,
-    nodeTypes,
-    memory,
-    onExit,
-    onChange,
-    onOwnerSelect,
-  } = props;
-  const tab: TeamTab = state.tab ?? 'graph';
+export function TeamDetails({ context, state, annotation, onChange }: {
+  context: TeamSideContext;
+  state: TeamViewState;
+  annotation?: string;
+  onChange: (patch: Partial<TeamViewState>) => void;
+}) {
+  const { board, plan, team, model, preview, source, live, online, runStatus, runId } = context;
   const follow = state.follow !== false;
   const selection = resolveTeamSelection(board, state);
-  const selected = selectedTeamNode(model, state.member);
-  const selectedEdge = selectedTeamEdge(model, state.edgeKey);
-  const selectedNodeId = selected?.id;
-  const selectedEdgeIndex = selectedEdge?.index;
-  const roundOptions = teamRoundOptions(board, props.parentFrame);
+  const roundOptions = teamRoundOptions(board, context.parentFrame);
   const selectedSlotKey =
     !follow && state.pin?.slotId !== undefined
       ? state.pin.slotId
@@ -504,6 +459,167 @@ export default function TeamWorkspace(props: TeamWorkspaceProps) {
     source !== 'live' ||
     !live ||
     teamRunReadOnly(runStatus);
+  const hasEmptyGraph = !model.members.length;
+  const emptyGraphText = !runId
+    ? '尚未生成团队。运行工作流后，这里会显示本轮团队与任务依赖。'
+    : !board
+      ? live
+        ? '正在规划：尚未生成团队记录。'
+        : source === 'last'
+          ? '上次运行中没有找到该编排器的团队记录。'
+          : '没有找到该编排器的团队记录。'
+      : !plan && !team
+        ? live
+          ? '正在规划：编排器正在生成团队计划。'
+          : '尚未生成团队。'
+        : !model.members.length
+          ? '当前记录中没有团队成员。'
+          : '';
+  const updateParts: string[] = [];
+  if (!follow && selection.hasUpdate) {
+    if (
+      selection.latest.planVersion !== undefined &&
+      selection.latest.planVersion !== selection.planVersion
+    )
+      updateParts.push('计划 v' + selection.latest.planVersion);
+    if (
+      selection.latest.teamId !== selection.teamId &&
+      selection.latest.generation !== undefined
+    )
+      updateParts.push('第 ' + selection.latest.generation + ' 代团队');
+  }
+  function changePin(pin: NonNullable<TeamViewState['pin']>) {
+    onChange({ follow: false, pin });
+  }
+  if (!board && !runId) return <p className="run-hint">{emptyGraphText}</p>;
+  return (
+    <section className="team-details" aria-label="计划与团队">
+      <div className="team-selectors">
+        {roundOptions.length > 1 && (
+          <label className="team-select">
+            <span>轮次</span>
+            <select
+              aria-label="轮次"
+              value={selectedSlotKey}
+              onChange={(event) => changePin({ slotId: event.target.value })}
+            >
+              {roundOptions.map((option) => (
+                <option key={option.slotId ?? ''} value={option.slotId ?? ''}>
+                  {option.label}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
+        <label className="team-select">
+          <span>计划版本</span>
+          <select
+            aria-label="计划版本"
+            value={selection.plan?.version ?? ''}
+            disabled={!planOptions.length}
+            onChange={(event) => {
+              const version = Number(event.target.value);
+              if (!Number.isFinite(version)) return;
+              const chosen = board?.plans.find((entry) => entry.version === version);
+              changePin({
+                ...(chosen?.slot !== undefined ? { slotId: chosen.slot } : {}),
+                planVersion: version,
+              });
+            }}
+          >
+            {!planOptions.length && <option value="">尚未生成计划</option>}
+            {planOptions.map((entry) => (
+              <option key={entry.version} value={entry.version}>
+                计划 v{entry.version} · {planDecisionLabel(entry)}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="team-select">
+          <span>团队代次</span>
+          <select
+            aria-label="团队代次"
+            value={selection.team?.id ?? ''}
+            disabled={!teamOptions.length}
+            onChange={(event) => {
+              const id = event.target.value;
+              const chosen = board?.teams.find((entry) => entry.id === id);
+              if (!chosen) return;
+              const chosenPlan = board?.plans.find((entry) => entry.version === chosen.version);
+              changePin({
+                ...(chosenPlan?.slot !== undefined ? { slotId: chosenPlan.slot } : {}),
+                planVersion: chosen.version,
+                teamId: chosen.id,
+              });
+            }}
+          >
+            {!teamOptions.length && (
+              <option value="">{preview ? '计划预览（尚未生成团队）' : '尚未生成团队'}</option>
+            )}
+            {teamOptions.length > 0 && !selection.team && (
+              <option value="">{preview ? '计划预览（尚未生成团队）' : '尚未生成团队'}</option>
+            )}
+            {teamOptions.map((entry) => (
+              <option key={entry.id} value={entry.id}>
+                第 {entry.generation} 代 · 计划 v{entry.version} · {teamStatusLabel(entry.status)}
+              </option>
+            ))}
+          </select>
+        </label>
+        <button
+          type="button"
+          className="proj-btn team-follow"
+          aria-pressed={follow}
+          title="跟随最新计划与团队；手动查看旧版本时不会自动跳转"
+          onClick={() => {
+            if (follow) return;
+            onChange({ follow: true, pin: undefined });
+          }}
+        >
+          跟随最新
+        </button>
+        {updateParts.length > 0 && (
+          <span
+            className="team-update-notice"
+            role="status"
+          >
+            有更新：{updateParts.join(' / ')}（点击“跟随最新”查看）
+          </span>
+        )}
+      </div>
+      <div className="team-summary-line">
+        <span className="team-summary">
+          {plan
+            ? `第 ${roundOptions.find((option) => (option.slotId ?? '') === (plan.slot ?? ''))?.round ?? '—'} 轮 · 计划 v${plan.version}`
+            : '尚未生成计划'}
+          {team ? ` · 第 ${team.generation} 代 · ${teamStatusLabel(team.status)}` : preview ? ' · 计划预览' : ''}
+        </span>
+        {preview && <span className="team-badge is-preview">计划预览</span>}
+        {annotation && <span className="team-badge is-readonly">{annotation}</span>}
+        {readOnlyView && <span className="team-badge is-readonly">只读记录</span>}
+        {source === 'live' && !online && (
+          <span className="team-badge is-offline">实时连接已断开</span>
+        )}
+      </div>
+      {(plan?.reason || plan?.decision?.opinion) && (
+        <p className="team-plan-reason">
+          {plan.reason && <small>{plan.reason}</small>}
+          {plan.decision?.opinion && <small>{plan.decision.opinion}</small>}
+        </p>
+      )}
+      {hasEmptyGraph && <p className="run-hint" role="status">{emptyGraphText}</p>}
+    </section>
+  );
+}
+
+/** Keep the read-only canvas mounted independently of the parent editor and the card tabs. */
+export default function TeamWorkspace(props: TeamWorkspaceProps) {
+  const { active, owner, board, plan, team, model, state, crumbs, nodeTypes, memory, onExit, onChange } = props;
+  const follow = state.follow !== false;
+  const selected = selectedTeamNode(model, state.member);
+  const selectedEdge = selectedTeamEdge(model, state.edgeKey);
+  const selectedNodeId = selected?.id;
+  const selectedEdgeIndex = selectedEdge?.index;
   const layerKey = [
     props.runId ?? 'no-run',
     board?.frame ?? props.frameId ?? '',
@@ -560,52 +676,8 @@ export default function TeamWorkspace(props: TeamWorkspaceProps) {
     }
     selectionByLayer.current.set(layerKey, { member: state.member, edgeKey: state.edgeKey });
   }, [layerKey, state.member, state.edgeKey]);
-  const hasEmptyGraph = !model.members.length;
-  const emptyGraphText = !hasRecord
-    ? '尚未生成团队。运行工作流后，这里会显示本轮团队与任务依赖。'
-    : !board
-      ? live
-        ? '正在规划：尚未生成团队记录。'
-        : source === 'last'
-          ? '上次运行中没有找到该编排器的团队记录。'
-          : '没有找到该编排器的团队记录。'
-      : !plan && !team
-        ? live
-          ? '正在规划：编排器正在生成团队计划。'
-          : '尚未生成团队。'
-        : !model.members.length
-          ? '当前记录中没有团队成员。'
-          : '';
-  const updateParts: string[] = [];
-  if (!follow && selection.hasUpdate) {
-    if (
-      selection.latest.planVersion !== undefined &&
-      selection.latest.planVersion !== selection.planVersion
-    )
-      updateParts.push('计划 v' + selection.latest.planVersion);
-    if (
-      selection.latest.teamId !== selection.teamId &&
-      selection.latest.generation !== undefined
-    )
-      updateParts.push('第 ' + selection.latest.generation + ' 代团队');
-  }
-  const tabs = TEAM_TABS;
-  function selectOwner(nodeId: string) {
-    onChange({ tab: 'graph', member: nodeId, edgeKey: undefined });
-    onOwnerSelect?.(nodeId);
-  }
-  function locateTask(taskId: string) {
-    onChange({
-      tab: 'tasks',
-      taskFocus: {
-        id: taskId,
-        at: Math.max(Date.now(), (state.taskFocus?.at ?? 0) + 1),
-      },
-    });
-    props.onTaskLocate?.(taskId);
-  }
   function selectNode(id?: string) {
-    onChange({ member: id, edgeKey: undefined });
+    onChange({ member: id, edgeKey: undefined, ...(id && { tab: 'run' }) });
   }
   function selectEdge(index?: number) {
     if (index === undefined) {
@@ -613,219 +685,42 @@ export default function TeamWorkspace(props: TeamWorkspaceProps) {
       return;
     }
     const edge = model.edges[index];
-    onChange({ edgeKey: edge?.key, member: undefined });
-  }
-  function changePin(pin: NonNullable<TeamViewState['pin']>) {
-    onChange({ follow: false, pin });
+    onChange({ edgeKey: edge?.key, member: undefined, tab: 'run' });
   }
   return (
     <section className="team-workspace" hidden={!active} aria-label="团队视图">
-      <header className="team-bar">
-        <nav className="team-breadcrumb" aria-label="团队路径">
-          {crumbs.map((crumb, index) => (
-            <span key={crumb.key}>
-              {index > 0 && <span aria-hidden="true"> / </span>}
-              {crumb.current ? (
-                <span aria-current="page" title={crumb.label}>
-                  {crumb.label}
-                </span>
-              ) : (
-                <button type="button" title={crumb.label} onClick={() => onExit(crumb)}>
-                  {crumb.label}
-                </button>
-              )}
-            </span>
-          ))}
-        </nav>
-        <div className="team-selectors">
-          {roundOptions.length > 1 && (
-            <label className="team-select">
-              <span>轮次</span>
-              <select
-                aria-label="轮次"
-                value={selectedSlotKey}
-                onChange={(event) => changePin({ slotId: event.target.value })}
-              >
-                {roundOptions.map((option) => (
-                  <option key={option.slotId ?? ''} value={option.slotId ?? ''}>
-                    {option.label}
-                  </option>
-                ))}
-              </select>
-            </label>
-          )}
-          <label className="team-select">
-            <span>计划版本</span>
-            <select
-              aria-label="计划版本"
-              value={selection.plan?.version ?? ''}
-              disabled={!planOptions.length}
-              onChange={(event) => {
-                const version = Number(event.target.value);
-                if (!Number.isFinite(version)) return;
-                const chosen = board?.plans.find((entry) => entry.version === version);
-                changePin({
-                  ...(chosen?.slot !== undefined ? { slotId: chosen.slot } : {}),
-                  planVersion: version,
-                });
-              }}
-            >
-              {!planOptions.length && <option value="">尚未生成计划</option>}
-              {planOptions.map((entry) => (
-                <option key={entry.version} value={entry.version}>
-                  计划 v{entry.version} · {planDecisionLabel(entry)}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label className="team-select">
-            <span>团队代次</span>
-            <select
-              aria-label="团队代次"
-              value={selection.team?.id ?? ''}
-              disabled={!teamOptions.length}
-              onChange={(event) => {
-                const id = event.target.value;
-                const chosen = board?.teams.find((entry) => entry.id === id);
-                if (!chosen) return;
-                const chosenPlan = board?.plans.find((entry) => entry.version === chosen.version);
-                changePin({
-                  ...(chosenPlan?.slot !== undefined ? { slotId: chosenPlan.slot } : {}),
-                  planVersion: chosen.version,
-                  teamId: chosen.id,
-                });
-              }}
-            >
-              {!teamOptions.length && (
-                <option value="">{preview ? '计划预览（尚未生成团队）' : '尚未生成团队'}</option>
-              )}
-              {teamOptions.length > 0 && !selection.team && (
-                <option value="">{preview ? '计划预览（尚未生成团队）' : '尚未生成团队'}</option>
-              )}
-              {teamOptions.map((entry) => (
-                <option key={entry.id} value={entry.id}>
-                  第 {entry.generation} 代 · 计划 v{entry.version} · {teamStatusLabel(entry.status)}
-                </option>
-              ))}
-            </select>
-          </label>
-          <button
-            type="button"
-            className="proj-btn team-follow"
-            aria-pressed={follow}
-            title="跟随最新计划与团队；手动查看旧版本时不会自动跳转"
-            onClick={() => {
-              if (follow) return;
-              onChange({ follow: true, pin: undefined });
-            }}
-          >
-            跟随最新
-          </button>
-          {updateParts.length > 0 && (
-            <span
-              className="team-update-notice"
-              role="status"
-            >
-              有更新：{updateParts.join(' / ')}（点击“跟随最新”查看）
-            </span>
-          )}
-        </div>
-        <div className="team-summary-line">
-          <span className="team-summary">
-            {plan
-              ? `第 ${roundOptions.find((option) => (option.slotId ?? '') === (plan.slot ?? ''))?.round ?? '—'} 轮 · 计划 v${plan.version}`
-              : '尚未生成计划'}
-            {team ? ` · 第 ${team.generation} 代 · ${teamStatusLabel(team.status)}` : preview ? ' · 计划预览' : ''}
-          </span>
-          {preview && <span className="team-badge is-preview">计划预览</span>}
-          {annotation && <span className="team-badge is-readonly">{annotation}</span>}
-          {readOnlyView && <span className="team-badge is-readonly">只读记录</span>}
-          {source === 'live' && !online && (
-            <span className="team-badge is-offline">实时连接已断开</span>
-          )}
-        </div>
-        <div className="team-tabs" role="tablist" aria-label="团队视图页签">
-          {tabs.map((item) => (
+      <nav className="canvas-bar run-breadcrumb team-breadcrumb" aria-label="团队路径">
+        {crumbs.map((crumb, index) => (
+          <span key={crumb.key}>
+            {index > 0 && <Icon name="chevron-right" size={11} />}
             <button
-              key={item.id}
               type="button"
-              role="tab"
-              id={'team-tab-' + item.id}
-              aria-controls={'team-panel-' + item.id}
-              aria-selected={tab === item.id}
-              className={'team-tab' + (tab === item.id ? ' is-active' : '')}
-              onClick={() => onChange({ tab: item.id })}
+              title={crumb.label}
+              aria-current={crumb.current ? 'page' : undefined}
+              onClick={() => onExit(crumb)}
             >
-              {item.label}
+              {crumb.label}
             </button>
-          ))}
-        </div>
-      </header>
-      <div className="team-body">
-        <div
-          className="team-graph"
-          role="tabpanel"
-          aria-label="团队图"
-          id="team-panel-graph"
-          aria-labelledby="team-tab-graph"
-          hidden={tab !== 'graph'}
-        >
-          <Canvas
-            key={layerKey}
-            graph={model.graph}
-            layout={model.layout}
-            types={nodeTypes}
-            readOnly
-            visible={active && tab === 'graph'}
-            selected={selectedNodeId}
-            edge={selectedEdgeIndex}
-            onSelect={selectNode}
-            onEdge={selectEdge}
-            statusByNode={model.overlays}
-            memory={memory}
-            layer={layerKey}
-          />
-          {hasEmptyGraph && emptyGraphText && (
-            <p className="team-graph-empty" role="status">
-              {emptyGraphText}
-            </p>
-          )}
-        </div>
-        <div
-          className="team-panel team-task-panel"
-          role="tabpanel"
-          aria-label="任务清单"
-          id="team-panel-tasks"
-          aria-labelledby="team-tab-tasks"
-          hidden={tab !== 'tasks'}
-        >
-          <TeamTaskList
-            key={layerKey}
-            tasks={model.tasks}
-            board={board}
-            plan={plan}
-            team={team}
-            preview={preview}
-            taskFocus={state.taskFocus}
-            onOwnerSelect={selectOwner}
-          />
-        </div>
-        <div
-          className="team-panel team-message-panel"
-          role="tabpanel"
-          aria-label="消息"
-          id="team-panel-messages"
-          aria-labelledby="team-tab-messages"
-          hidden={tab !== 'messages'}
-        >
-          <TeamMessages team={team} board={board} preview={preview} />
-        </div>
+          </span>
+        ))}
+      </nav>
+      <div className="team-graph" aria-label="团队图">
+        <Canvas
+          key={layerKey}
+          graph={model.graph}
+          layout={model.layout}
+          types={nodeTypes}
+          readOnly
+          visible={active}
+          selected={selectedNodeId}
+          edge={selectedEdgeIndex}
+          onSelect={selectNode}
+          onEdge={selectEdge}
+          statusByNode={model.overlays}
+          memory={memory}
+          layer={layerKey}
+        />
       </div>
     </section>
   );
-}
-
-/** Exposed for side-card / test callers that need the resolved team name without extra props. */
-export function teamGraphMemberLabel(model: TeamGraphModel, nodeId: string | undefined): string | undefined {
-  return nodeId ? model.nodes.find((node) => node.id === nodeId)?.name : undefined;
 }

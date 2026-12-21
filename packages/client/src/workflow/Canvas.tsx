@@ -556,7 +556,9 @@ function View(props: CanvasProps) {
             edgeTypes={edgeTypes}
             fitView={!memory.viewport && !scene}
             defaultViewport={memory.viewport}
-            onMoveStart={(event) => {
+            // A pointer-down on a read-only node also starts a pan gesture. Only pin the
+            // viewport once it actually moves, so a click still allows fitting beside the card.
+            onMove={(event) => {
               if (event) manual.current = true;
             }}
             onMoveEnd={(_, viewport) => {

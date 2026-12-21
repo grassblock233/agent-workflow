@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ComponentProps, type ReactNode } from 'react';
 import type { Interaction, PublicFrame } from '@weave/contracts';
 import type { NodeCatalog } from '../api/index';
 import { status, toText } from '../api/index';
@@ -173,29 +173,27 @@ export function NodeInspector({
   const brief = slot?.input?.brief;
   const supervisor = node?.type === 'agent' && node.config?.mode === 'supervisor';
   const result = node?.type === 'end' ? slot?.input : slot?.output;
-  const [toolbar, setToolbar] = useState<HTMLDivElement | null>(null);
 
   return (
-    <div className="run-inspector run-node" aria-label="节点执行过程">
-      <header className="run-inspector-head">
-        <div className="run-node-title">
-          <h3 title={title}>{title}</h3>
-        {mode === 'snapshot' && <small>只读快照</small>}
-        {supervisor && onEnterTeam && (
-          <button
-            type="button"
-            className="proj-btn team-enter"
-            aria-label="进入团队"
-            onClick={() => onEnterTeam(selected)}
-          >
-            进入团队
-          </button>
-        )}
-        </div>
-        {slot && <NodeStatusBadge overlay={overlay ?? { status: slot.status, round: slot.round }} />}
-        <div className="run-node-filter" ref={setToolbar} />
-        {slot && <TopicList key={slot.id} view={view} slot={slot} />}
-      </header>
+    <NodeRunPanel
+      title={title}
+      snapshot={mode === 'snapshot'}
+      onEnterTeam={supervisor && onEnterTeam ? () => onEnterTeam(selected) : undefined}
+      overlay={slot && (overlay ?? { status: slot.status, round: slot.round })}
+      topics={slot && <TopicList key={slot.id} view={view} slot={slot} />}
+      process={chat && ready ? {
+        brief: typeof brief === 'string' ? brief : undefined,
+        entries,
+        discussion: view.discussion,
+        interactions: view.interactions,
+        slotId: slot.id,
+        fragments,
+        running: live && online && slot.status === 'running',
+        loading,
+        error,
+        onRetry: reload,
+      } : undefined}
+    >
       {node?.type === 'memory' ? (
         <section className="run-memory" aria-label="记忆池内容">
           <MemoryContents view={pool} />
@@ -227,22 +225,43 @@ export function NodeInspector({
         </p>
       )}
       {chat && !ready && <p role="status">正在读取调用记录…</p>}
-      {chat && ready && (
+    </NodeRunPanel>
+  );
+}
+
+/** The same status, speaker toolbar and scrollable conversation for workflow and team agents. */
+export function NodeRunPanel({
+  title, snapshot, onEnterTeam, overlay, topics, process, children,
+}: {
+  title: string;
+  snapshot?: boolean;
+  onEnterTeam?: () => void;
+  overlay?: NodeOverlay;
+  topics?: ReactNode;
+  process?: Omit<ComponentProps<typeof ProcessView>, 'toolbar'>;
+  children?: ReactNode;
+}) {
+  const [toolbar, setToolbar] = useState<HTMLDivElement | null>(null);
+  return (
+    <div className="run-inspector run-node" aria-label="节点执行过程">
+      <header className="run-inspector-head">
+        <div className="run-node-title">
+          <h3 title={title}>{title}</h3>
+          {snapshot && <small>只读快照</small>}
+          {onEnterTeam && (
+            <button type="button" className="proj-btn team-enter" onClick={onEnterTeam}>
+              进入团队
+            </button>
+          )}
+        </div>
+        {overlay && <NodeStatusBadge overlay={overlay} />}
+        <div className="run-node-filter" ref={setToolbar} />
+        {topics}
+      </header>
+      {children}
+      {process && (
         <section className="run-conversation" aria-label="节点过程">
-          <ProcessView
-            key={slot.id}
-            toolbar={toolbar}
-            brief={typeof brief === 'string' ? brief : undefined}
-            entries={entries}
-            discussion={view.discussion}
-            interactions={view.interactions}
-            slotId={slot.id}
-            fragments={fragments}
-            running={live && online && slot.status === 'running'}
-            loading={loading}
-            error={error}
-            onRetry={reload}
-          />
+          <ProcessView key={process.slotId} toolbar={toolbar} {...process} />
         </section>
       )}
     </div>

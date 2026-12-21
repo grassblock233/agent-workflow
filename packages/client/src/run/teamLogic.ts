@@ -16,6 +16,7 @@ import type {
   TeamTaskView,
   Trace,
 } from '@weave/contracts';
+import { supervisorTitle } from '../workflow/teamNodes';
 import type { NodeOverlay } from '../workflow/nodeStatus';
 
 export type TeamPlan = TeamBoardView['plans'][number];
@@ -30,13 +31,7 @@ export const TEAM_ORCHESTRATOR_NAME = '编排器';
 /** Lane offset that clears the 252px member cards so a reverse edge stays visible and clickable. */
 export const TEAM_EDGE_OFFSET = 168;
 
-export const TEAM_TABS = [
-  { id: 'graph', label: '团队图' },
-  { id: 'tasks', label: '任务清单' },
-  { id: 'messages', label: '消息' },
-] as const;
-export type TeamTab = (typeof TEAM_TABS)[number]['id'];
-
+export type TeamTab = 'run' | 'team' | 'tasks' | 'messages';
 export type TeamPin = { slotId?: string; planVersion?: number; teamId?: string };
 export type TeamViewState = {
   /** Supervisor node id in the parent graph. */
@@ -51,6 +46,8 @@ export type TeamViewState = {
   pin?: TeamPin;
   /** Follow the latest plan/team as records arrive. Defaults to true. */
   follow?: boolean;
+  /** The team card opens only on request, independently of the parent workflow preference. */
+  cardOpen?: boolean;
   tab?: TeamTab;
   /** Selected graph node id: orchestrator or a member/preview-member node. */
   member?: string;
@@ -662,14 +659,14 @@ function orchestratorNode(ownerNode: Node | undefined): Node {
       ...structuredClone(ownerNode),
       id: TEAM_ORCHESTRATOR_ID,
       type: 'agent',
-      label: clean(typeof ownerNode.label === 'string' ? ownerNode.label : undefined) || TEAM_ORCHESTRATOR_NAME,
+      label: supervisorTitle(ownerNode.label),
       config: { ...structuredClone(ownerNode.config) },
     };
   }
   return {
     id: TEAM_ORCHESTRATOR_ID,
     type: 'agent',
-    label: TEAM_ORCHESTRATOR_NAME,
+    label: supervisorTitle(),
     config: {
       mode: 'supervisor',
       template: 'super-agent',

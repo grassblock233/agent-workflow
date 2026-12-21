@@ -230,18 +230,20 @@ try {
     await button('工作流全览').click();
     assert.equal(await button('工作流全览').getAttribute('aria-pressed'),'true');
     await button('适应全图').click();
-    await overview.getByRole('button', { name: '编排器', exact: true }).click();
+    await overview.getByRole('button', { name: '编排并执行', exact: true }).click();
     assert.equal(await overview.locator('.studio-card, .studio-card-restore').count(), 0);
   };
   const inspectTeam = async () => {
     await overview.locator('.react-flow__node[data-id="execution"]:visible').dblclick();
     await overview.locator('.react-flow__node[data-id="lead"]:visible').dblclick();
     await p.locator('.team-workspace:not([hidden])').waitFor();
+    await button('展开右侧卡片').click();
+    await cardTab('团队').click();
   };
   await bottomTab('待处理').click();
   await pendingRow(/确认执行计划 v1/).waitFor();
   await inspectTeam();
-  const teamView = p.locator('.team-workspace:not([hidden])');
+  const teamView = p.locator('.studio-card');
   await teamView.locator('.team-badge.is-preview').first().waitFor();
   assert.match(await teamView.locator('.team-summary-line').innerText(), /计划预览/);
   assert.equal(await p.getByLabel('选择子图帧').count(), 0);
@@ -380,17 +382,16 @@ try {
     await overview.locator('.overview-link').first().waitFor({ state: 'attached' });
     await button('工作流全览').click();
     await inspectTeam();
-    const team = p.locator('.team-workspace:not([hidden])');
+    const team = p.locator('.studio-card');
     await team.getByText(/第 2 轮 · 计划 v2/).first().waitFor();
     await team.getByText(/第 2 代 · 已关闭/).first().waitFor();
-    await team.getByRole('tab', { name: '团队图' }).click();
-    await team.locator('.team-graph').getByRole('group', { name: 'B', exact: true }).waitFor();
+    await p.locator('.team-graph').getByRole('group', { name: 'B', exact: true }).waitFor();
     // 旧轮次保留原计划、成员和消息；手动查看旧版本不自动跳回最新。
     await team.getByLabel('轮次').selectOption({ label: '第 1 轮' });
     await team.getByText(/第 1 轮 · 计划 v1/).first().waitFor();
     await team.getByText(/第 1 代 · 已关闭/).first().waitFor();
-    await team.locator('.team-graph').getByRole('group', { name: 'A', exact: true }).waitFor();
-    assert.equal(await team.locator('.team-graph').getByRole('group', { name: 'B', exact: true }).count(), 0);
+    await p.locator('.team-graph').getByRole('group', { name: 'A', exact: true }).waitFor();
+    assert.equal(await p.locator('.team-graph').getByRole('group', { name: 'B', exact: true }).count(), 0);
     await team.getByRole('tab', { name: '消息' }).click();
     await team.locator('.team-messages').getByText(/@A 请认领任务/).waitFor();
     assert.equal(await team.locator('.team-messages').getByText(/@B 请认领任务/).count(), 0);
@@ -399,6 +400,7 @@ try {
     await team.locator('.team-task-list').getByText('确认删除', { exact: true }).waitFor();
     assert.equal(await team.getByRole('button', { name: '批准', exact: true }).count(), 0);
     // 切回最新轮次查看 v2 的任务与消息。
+    await cardTab('团队').click();
     await team.getByLabel('轮次').selectOption({ label: '第 2 轮' });
     await team.getByText(/第 2 轮 · 计划 v2/).first().waitFor();
     await team.getByRole('tab', { name: '消息' }).click();

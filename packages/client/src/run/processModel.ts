@@ -460,7 +460,11 @@ function thoughtRows(request: string, reasoning?: string, summary?: string): Act
   return rows;
 }
 
-export function withLiveFragments(history: ReturnType<typeof processHistory>, fragments?: Live) {
+export function withLiveFragments(
+  history: ReturnType<typeof processHistory>,
+  fragments?: Live,
+  publicInvocationsOnly = false,
+) {
   const { invocations, slotId, completed } = history;
   if (!fragments) return history.segments;
   const segments = history.segments.slice();
@@ -468,10 +472,12 @@ export function withLiveFragments(history: ReturnType<typeof processHistory>, fr
     if (completed.has(fragment.requestId)) continue;
     const speaker = fragment.publicSpeaker;
     const known = invocations.get(invocationId);
+    // Team members share a slot. Only show public text for calls in the filtered history.
+    if (publicInvocationsOnly && !known) continue;
     const node = speaker?.nodeInvocationId ?? fragment.nodeInvocationId;
     if (node ? node !== slotId : !known) continue;
     const identity = { speaker: known?.id ?? invocationId, speakerLabel: known?.label ?? speaker?.role ?? fragment.role };
-    const activities = thoughtRows(fragment.requestId, fragment.reasoning, fragment.summary);
+    const activities = publicInvocationsOnly ? [] : thoughtRows(fragment.requestId, fragment.reasoning, fragment.summary);
     if (activities.length) {
       const last = segments.at(-1);
       const previous = last?.kind === 'tools' && last.speaker === identity.speaker &&

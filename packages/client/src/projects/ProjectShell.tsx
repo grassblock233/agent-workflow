@@ -16,11 +16,10 @@ import type {
   ProjectRun,
   PublicFrame,
   Resource,
-  TeamBoardView,
   Workflow,
 } from '@weave/contracts';
 import { api, type NodeCatalog } from '../api/index';
-import {teamNodes} from '../workflow/teamNodes';
+import { supervisorTitle, teamNodes } from '../workflow/teamNodes';
 import { libraryApi, workflowTemplateApi } from '../api/library';
 import { projects } from '../api/projects';
 import AgentLibrary from '../library/AgentLibrary';
@@ -46,12 +45,7 @@ import {
   resolveTeamSelection,
   selectedTeamEdge,
   selectedTeamNode,
-  type TeamDependencyEdge,
-  type TeamGraphModel,
-  type TeamNodeModel,
-  type TeamPlan,
   type TeamSendSource,
-  type TeamEntry,
   type TeamViewState,
 } from '../run/teamLogic';
 import type { CanvasMemory } from '../workflow/viewport';
@@ -675,6 +669,7 @@ export default function ProjectShell({
   const display = snapshot ? snapshotView : runView;
   const teamState = display.team;
   const teamVisible = !!teamState && teamState.open !== false && !expanded;
+  const visibleCardCollapsed = teamVisible ? !teamState.cardOpen : cardCollapsed;
   const locked = mode !== 'edit' || !!expanded || !!inspecting || teamVisible;
   const frame = snapshot ? snapshotFrame : runFrame;
   const viewingRecord = !!snapshot || mode === 'run' || !!inspecting;
@@ -1076,7 +1071,7 @@ export default function ProjectShell({
       lastSelected.current = '';
       return;
     }
-    if (lastSelected.current === selectionToken) return;
+    if (teamVisible || lastSelected.current === selectionToken) return;
     lastSelected.current = selectionToken;
     if (!viewingRecord) {
       if (cardTabRef.current !== 'run' && !cardCollapsedRef.current) updateCardTab('properties');
@@ -1086,17 +1081,6 @@ export default function ProjectShell({
     if (cardTabRef.current !== 'run') updateCardTab('run');
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectionToken, cardSelected, cardEdge, viewingRecord]);
-
-  // Team selection opens the side card but never mutates parent selection or the canvas viewport.
-  const teamSelectionToken = teamVisible
-    ? JSON.stringify([teamState?.member, teamState?.edgeKey])
-    : '';
-  useEffect(() => {
-    if (!teamVisible) return;
-    if (!teamState?.member && !teamState?.edgeKey) return;
-    if (cardCollapsedRef.current) updateCardCollapsed(false);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [teamSelectionToken, teamVisible]);
 
   // Git is hidden in snapshots; leave the hidden tab for a readable one.
   useEffect(() => {
@@ -1271,7 +1255,7 @@ export default function ProjectShell({
 
   /**
    * Enter the main-canvas team graph for a supervisor node. Re-entering the same board reopens
-   * the retained team state (selection, pin, follow and tab); a different board starts fresh.
+   * the retained selection and version, with the run card closed on every entry.
    */
   function openTeam(owner: string, frameId?: string, draftPath?: string[]) {
     patchTeamView((existing) => {
@@ -1279,6 +1263,8 @@ export default function ProjectShell({
         return {
           ...existing,
           open: true,
+          cardOpen: false,
+          tab: 'run',
           ...(draftPath !== undefined ? { draftPath } : {}),
         };
       }
@@ -1288,11 +1274,10 @@ export default function ProjectShell({
         ...(draftPath !== undefined ? { draftPath } : {}),
         open: true,
         follow: true,
-        tab: 'graph',
+        tab: 'run',
       };
     });
     if (expanded) setOverviews((previous) => ({ ...previous, [viewKey]: undefined }));
-    setCardCollapsed(false);
   }
 
   function closeTeam() {
@@ -2174,8 +2159,7 @@ export default function ProjectShell({
           ? '来自上次运行 · 草稿已修改'
           : '来自上次运行'
         : undefined;
-    const ownerLabel =
-      typeof ownerNode?.label === 'string' && ownerNode.label.trim() ? ownerNode.label.trim() : '编排器';
+    const ownerLabel = supervisorTitle((draftOwner ?? ownerNode)?.label);
     const crumbs: TeamCrumb[] = [];
     if (mode === 'edit' && !viewingRecord) {
       const draft = activeState?.draft ?? activeWorkflow?.value;
@@ -2230,7 +2214,7 @@ export default function ProjectShell({
       online: teamOnline,
       runStatus: teamView?.status,
       refreshKey: teamView?.version ?? 0,
-      fragments: activeStream.fragments,
+      fragments: teamLive ? activeStream.fragments : undefined,
       drafts: teamDraftsRef.current,
       onSent: refreshActiveRun,
       onOpenMessages: () => updateTeamView({ tab: 'messages' }),
@@ -2243,43 +2227,32 @@ export default function ProjectShell({
           },
         }),
       onOwnerSelect: (nodeId) =>
-        updateTeamView({ tab: 'graph', member: nodeId, edgeKey: undefined }),
+        updateTeamView({ tab: 'run', member: nodeId, edgeKey: undefined }),
     };
     teamCard = teamVisible
       ? {
           context: sideContext,
-          model,
+          state: teamState,
+          annotation,
+          onChange: updateTeamView,
           ...(selectedNode ? { selected: selectedNode } : {}),
           ...(selectedEdge ? { edge: selectedEdge.edge } : {}),
-          hasRecord: !!teamView,
         }
       : undefined;
     teamWorkspace = (
       <TeamWorkspace
         active={teamVisible}
-        projectId={projectId}
         runId={teamView?.id}
-        view={teamView}
-        parentFrame={parentFrame}
         frameId={teamFrameId}
         owner={owner}
         board={board}
         plan={plan}
         team={team}
         model={model}
-        preview={preview}
-        source={teamSource}
-        live={teamLive}
-        online={teamOnline}
-        runStatus={teamView?.status}
-        refreshKey={teamView?.version ?? 0}
         state={teamState}
-        hasRecord={!!teamView}
-        annotation={annotation}
         crumbs={crumbs}
         nodeTypes={nodeTypes ?? { nodes: [], operators: [], tools: [] }}
         memory={teamMemoryRef.current}
-        drafts={teamDraftsRef.current}
         onExit={exitTeamCrumb}
         onChange={updateTeamView}
       />
@@ -2993,7 +2966,7 @@ export default function ProjectShell({
                       <button className="proj-btn" onClick={()=>activeStream.refresh()}>重试 · {activeStream.loadingError}</button>
                     )}
                     {!expanded && <SideCard
-                      collapsed={cardCollapsed}
+                      collapsed={visibleCardCollapsed}
                       tab={cardTab}
                       project={project}
                       projectId={projectId}
@@ -3022,20 +2995,20 @@ export default function ProjectShell({
                       gitRefreshKey={gitRefreshKey}
                       panelRef={card}
                       onTab={updateCardTab}
-                      onCollapse={() => updateCardCollapsed(true)}
+                      onCollapse={() => teamVisible ? updateTeamView({ cardOpen: false }) : updateCardCollapsed(true)}
                       onSelect={selectCardNode}
                       team={teamCard}
                       onEnterTeam={(nodeId) => {
                         enterTeamForNode(nodeId);
                       }}
                     />}
-                    {!expanded && cardCollapsed && (
+                    {!expanded && visibleCardCollapsed && (
                       <button
                         type="button"
                         className="studio-card-restore"
                         aria-label="展开右侧卡片"
                         title="展开右侧卡片"
-                        onClick={() => updateCardCollapsed(false)}
+                        onClick={() => teamVisible ? updateTeamView({ cardOpen: true }) : updateCardCollapsed(false)}
                       >
                         <Icon name="chevron-left" size={14} /> 卡片
                       </button>

@@ -3,7 +3,7 @@ import type { PublicFrame, TeamBoardView, TeamTaskView as TaskView } from '@weav
 import { projects } from '../api/projects';
 import { simpleError } from '../projects/logic';
 import NodeStatusBadge from '../workflow/NodeStatusBadge';
-import ProcessView from './ProcessView';
+import { NodeRunPanel, RunEmptyState } from './RunInspector';
 import type { RunSnapshot } from './types';
 import { useRunTrace } from './useRunTrace';
 import type { FragmentStore } from '../conversation/discussionRows';
@@ -119,16 +119,15 @@ function TaskStatusBadge({ status }: { status: { state: TeamTaskStatus; label: s
   );
 }
 
-function SendArea({
+export function TeamSendArea({
   context,
-  target,
   selected,
 }: {
   context: TeamSideContext;
-  target: ReturnType<typeof teamSendTarget>;
   selected: TeamNodeModel;
 }) {
   const { team, board, plan, preview, source, live, online, runStatus, view, runId } = context;
+  const target = teamSendTarget({ board, team, preview, selected, plan });
   const localStore = useRef(new Map<string, { body: string; wake: boolean }>());
   const store = context.drafts ?? localStore.current;
   const teamId = team?.id;
@@ -313,42 +312,19 @@ function MemberTaskList({
   );
 }
 
-/**
- * Right-hand card for a selected team member, preview member or the orchestrator.
- * Shows public execution records, current task / wait reason, related messages and the send area.
- */
-export function TeamInspector({
-  context,
-  selected,
-}: {
-  context: TeamSideContext;
-  selected: TeamNodeModel;
-}) {
+type TeamNodeProps = { context: TeamSideContext; selected: TeamNodeModel };
+
+export function TeamRunInspector({ context, selected }: TeamNodeProps) {
   const {
-    projectId,
-    runId,
-    view,
-    parentFrame,
-    frameId,
-    board,
-    plan,
-    team,
-    model,
-    owner,
-    preview,
-    source,
-    live,
-    online,
-    runStatus,
-    refreshKey,
-    fragments,
+    projectId, runId, parentFrame, frameId, board, plan, team, owner,
+    source, live, online, refreshKey, fragments,
   } = context;
   const isOrchestrator = selected.kind === 'orchestrator';
   const isPreviewMember = selected.kind === 'preview';
   const member = !isOrchestrator && !isPreviewMember
     ? team?.members.find((entry) => entry.id === selected.memberId)
     : undefined;
-  const planning = live && !plan && !team && (!!board || live);
+  const planning = live && !plan && !team;
   const trace = isOrchestrator
     ? orchestratorTraceTarget({
         runId,
@@ -376,7 +352,40 @@ export function TeamInspector({
     true,
   );
   const entries = selectTeamTraceEntries(trace, rawEntries);
-  const target = teamSendTarget({ board, team, preview, selected, plan });
+  if (!runId) return <RunEmptyState beforeFirstRun />;
+  return (
+    <NodeRunPanel
+      title={selected.name}
+      snapshot={source === 'snapshot'}
+      overlay={selected.overlay}
+      process={trace.enabled ? {
+        entries,
+        slotId: trace.node,
+        fragments,
+        publicInvocationsOnly: true,
+        running: live && online && selected.overlay?.status === 'running',
+        loading,
+        error,
+        onRetry: reload,
+      } : undefined}
+    >
+      {selected.overlay?.reason && (
+        <p role="status" className="run-inspector-reason">等待/失败原因：{selected.overlay.reason}</p>
+      )}
+      {!trace.enabled && (
+        <p className="run-hint">
+          {isPreviewMember ? '计划预览中的成员尚未执行。' : '该节点暂无执行记录。'}
+        </p>
+      )}
+    </NodeRunPanel>
+  );
+}
+
+/** Supplementary details belong to the team tab, outside the conversation scroll area. */
+export function TeamInspector({ context, selected }: TeamNodeProps) {
+  const { board, team, model } = context;
+  const isOrchestrator = selected.kind === 'orchestrator';
+  const isPreviewMember = selected.kind === 'preview';
   const address = isOrchestrator ? board?.instance : selected.memberId;
   const related = relatedTeamMessages(team, address, { board });
   const memberId = selected.memberId;
@@ -390,26 +399,6 @@ export function TeamInspector({
     : isPreviewMember
       ? '拟派任务'
       : '当前任务与等待原因';
-  const teamStatus = team?.status;
-  const running =
-    live &&
-    online &&
-    (isOrchestrator
-      ? model.orchestrator.overlay?.status === 'running'
-      : member?.status === 'running');
-  const canLoadProcess = trace.enabled && !!runId;
-  const readonlyRecord = source !== 'live' || teamRunReadOnly(runStatus);
-  const processEmpty = !canLoadProcess || (!loading && !entries.length);
-  const emptyText = isPreviewMember
-    ? '计划预览：该成员尚未创建执行实例，暂无公开执行记录。'
-    : !runId
-      ? '尚未生成团队。'
-      : planning
-        ? '编排器正在规划，暂无公开执行记录。'
-        : !canLoadProcess
-          ? '尚无可读取的公开执行记录。'
-          : '暂无公开执行记录。';
-
   return (
     <div
       className="run-inspector team-inspector"
@@ -428,28 +417,6 @@ export function TeamInspector({
         </div>
         {selected.overlay && <NodeStatusBadge overlay={selected.overlay} />}
       </header>
-      <div className="team-inspector-badges">
-        {preview && <span className="team-badge is-preview">计划预览</span>}
-        {source === 'snapshot' && <span className="team-badge is-readonly">只读快照</span>}
-        {source === 'last' && <span className="team-badge is-readonly">来自上次运行</span>}
-        {readonlyRecord && <span className="team-badge is-readonly">只读记录</span>}
-        {team && <span className="team-badge">第 {team.generation} 代</span>}
-        {teamStatus && <span className="team-badge">团队{teamLabel(teamStatus)}</span>}
-        {isOrchestrator && plan && (
-          <span className="team-badge">计划 v{plan.version} · {planDecision(plan)}</span>
-        )}
-      </div>
-      {isOrchestrator && plan?.reason && (
-        <p className="team-plan-reason">
-          <small>计划说明：{plan.reason}</small>
-          {plan.decision?.opinion && <small> · {plan.decision.opinion}</small>}
-        </p>
-      )}
-      {isPreviewMember && plan && (
-        <p className="run-hint">
-          计划 v{plan.version} 拟派成员 {selected.name}（{selected.template ?? '成员'}）；计划预览阶段尚未创建真实成员实例。
-        </p>
-      )}
       <MemberTaskList
         tasks={
           isOrchestrator
@@ -467,46 +434,15 @@ export function TeamInspector({
               : '该成员当前没有正在执行或等待的任务。'
         }
       />
-      {!isOrchestrator && !isPreviewMember && member && member.status === 'idle' && (
-        <p className="run-hint">成员空闲只表示当前没有正在执行的调用；公开回复与工具活动保留在下方记录中。</p>
+      {selected.status === 'waiting' && !currentTasks.some((task) => task.wait || task.blocker) && (
+        <p className="run-hint">该成员正在等待消息或可用资源。</p>
       )}
-      {!isOrchestrator &&
-        !isPreviewMember &&
-        member?.status === 'waiting' &&
-        !currentTasks.some((task) => task.wait || task.blocker) && (
-          <p className="run-hint">该成员正在等待消息或可用资源；具体等待项未记录在公开任务字段中。</p>
-        )}
-      {isOrchestrator && team && !currentTasks.some((task) => task.wait || task.blocker) && (
-        <p className="run-hint">团队状态：{teamLabel(teamStatus)}。任务板没有报告等待或阻塞原因。</p>
-      )}
-      <section className="run-conversation team-process" aria-label="公开执行记录">
-        <h4>公开执行记录</h4>
-        {processEmpty ? (
-          <p className="run-hint team-process-empty">{error || emptyText}</p>
-        ) : (
-          <ProcessView
-            key={selected.id + '|' + (team?.id ?? 'plan:' + (plan?.version ?? 'none'))}
-            entries={entries}
-            slotId={trace.node}
-            fragments={fragments}
-            running={running}
-            loading={loading}
-            error={undefined}
-            onRetry={reload}
-          />
-        )}
-        {error && processEmpty && (
-          <button type="button" className="proj-btn" onClick={reload}>
-            重试读取
-          </button>
-        )}
-      </section>
       <section className="team-inspector-section run-inspector-section team-related-messages" aria-label="相关消息">
         <div className="team-section-head">
           <h4>相关消息</h4>
           {context.onOpenMessages && team && (
             <button type="button" className="proj-btn team-open-messages" onClick={context.onOpenMessages}>
-              在消息页签查看全部
+              查看全部与发送
             </button>
           )}
         </div>
@@ -516,34 +452,8 @@ export function TeamInspector({
           <p className="run-hint">暂无相关消息。</p>
         )}
       </section>
-      <SendArea
-        key={teamDraftKey(team?.id, target.id ?? selected.id)}
-        context={context}
-        target={target}
-        selected={selected}
-      />
     </div>
   );
-}
-
-function teamLabel(status: string | undefined): string {
-  return (
-    {
-      active: '执行中',
-      closing: '收尾中',
-      blocked: '阻塞',
-      handed: '已移交',
-      closed: '已关闭',
-    }[status ?? ''] ?? status ?? '尚未生成'
-  );
-}
-
-function planDecision(plan: TeamPlan): string {
-  return plan.decision
-    ? { approved: '已批准', automatic: '自动批准', revise: '提出修改', cancel: '已取消' }[
-        plan.decision.kind
-      ] ?? plan.decision.kind
-    : '等待审批';
 }
 
 function EdgePair({
@@ -657,33 +567,6 @@ export function TeamEdgeInspector({
       {edge.pairs.map((pair) => (
         <EdgePair key={pair.key} pair={pair} context={context} />
       ))}
-    </div>
-  );
-}
-
-/** Empty right-hand state when no team node or dependency arrow is selected. */
-export function TeamInspectorEmpty({
-  model,
-  preview,
-  hasRecord,
-}: {
-  model: TeamGraphModel;
-  preview: boolean;
-  hasRecord: boolean;
-}) {
-  return (
-    <div className="run-inspector team-inspector team-empty" aria-label="团队详情">
-      <div className="studio-empty">
-        <p>
-          {preview
-            ? '计划预览：点击拟派成员可查看计划内容；计划批准前不能发送消息。'
-            : !hasRecord
-              ? '尚未生成团队。运行工作流后，这里会显示编排器与成员的公开记录。'
-              : model.members.length
-                ? '点击成员或图内编排器查看公开执行过程、相关消息与发送区；点击依赖箭头查看任务对与阻塞原因。'
-                : '点击图内编排器查看公开执行过程与相关消息。'}
-        </p>
-      </div>
     </div>
   );
 }

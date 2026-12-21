@@ -8,11 +8,13 @@ import { resolveAgentDefinition } from '../library/agentLogic';
 import { Properties, PropertyHeading } from '../workflow/Properties';
 import { titleFor } from '../workflow/graph';
 import { nodeRefs } from './bottomLogic';
-import Icon from '../primitives/Icon';
+import Icon, { type IconName } from '../primitives/Icon';
+import { paletteKind } from '../workflow/teamNodes';
 import PanelResize from '../layout/PanelResize';
 import RunInspector, { RunEmptyState } from '../run/RunInspector';
-import { TeamEdgeInspector, TeamInspector, TeamInspectorEmpty, type TeamSideContext } from '../run/TeamInspector';
-import type { TeamDependencyEdge, TeamGraphModel, TeamNodeModel } from '../run/teamLogic';
+import { TeamEdgeInspector, TeamInspector, TeamRunInspector, TeamSendArea, type TeamSideContext } from '../run/TeamInspector';
+import { TeamDetails, TeamMessages, TeamTaskList } from '../run/TeamWorkspace';
+import type { TeamDependencyEdge, TeamNodeModel, TeamTab, TeamViewState } from '../run/teamLogic';
 import type { RunSnapshot } from '../run/types';
 import type { FragmentStore } from '../conversation/discussionRows';
 import { lastRunStatuses, nodeStatuses } from '../workflow/nodeStatus';
@@ -23,18 +25,28 @@ export type CardTab = 'nodes' | 'properties' | 'run' | 'git';
 
 export type TeamCardProps = {
   context: TeamSideContext;
-  model: TeamGraphModel;
+  state: TeamViewState;
+  annotation?: string;
+  onChange: (patch: Partial<TeamViewState>) => void;
   selected?: TeamNodeModel;
   edge?: TeamDependencyEdge;
-  hasRecord: boolean;
 };
 
-export const cardTabs: {
-  id: CardTab;
+type TabItem<T> = {
+  id: T;
   label: string;
   title: string;
-  icon: 'boxes' | 'sliders' | 'play-fill' | 'git';
-}[] = [
+  icon: IconName;
+};
+
+const teamTabs: TabItem<TeamTab>[] = [
+  { id: 'run', label: '运行', title: '节点执行过程', icon: 'play-fill' },
+  { id: 'team', label: '团队', title: '计划与团队', icon: 'people' },
+  { id: 'tasks', label: '任务清单', title: '共享任务板', icon: 'list-task' },
+  { id: 'messages', label: '消息', title: '团队消息', icon: 'chat-dots' },
+];
+
+export const cardTabs: TabItem<CardTab>[] = [
   { id: 'nodes', label: '节点', title: '节点目录', icon: 'boxes' },
   { id: 'properties', label: '属性', title: '节点属性', icon: 'sliders' },
   { id: 'run', label: '运行', title: '节点执行过程', icon: 'play-fill' },
@@ -115,18 +127,19 @@ const nodeGroups: Record<Kind, string> = {
 };
 
 function groupNodes(nodes: NodeCatalog['nodes'], query: string) {
-  const groups = new Map<string, { index: number; title: string; type: Kind }[]>();
+  const groups = new Map<string, { index: number; title: string; type: ReturnType<typeof paletteKind> }[]>();
   for (const label of Object.values(nodeGroups)) groups.set(label, []);
   nodes.forEach((node, index) => {
     const discussion=node.type==='module'&&!!node.defaults?.kind;
     const execution=node.defaults?.sourceId==='task-execution'||(node.type==='agent'&&!!node.defaults?.mode);
     const label = execution?'编排执行':discussion?'群聊讨论':node.type==='module'?'自定义模块':nodeGroups[node.type] ?? '其他';
     const title = node.type==='condition'?'条件判断':titleFor(node);
-    if (![label, title, node.name, node.type].some((value) => value.toLowerCase().includes(query))) {
+    const type = paletteKind(node);
+    if (![label, title, node.name, type].some((value) => value.toLowerCase().includes(query))) {
       return;
     }
     if (!groups.has(label)) groups.set(label, []);
-    groups.get(label)!.push({ index, title, type: node.type });
+    groups.get(label)!.push({ index, title, type });
   });
   return [...groups].filter(([, items]) => items.length > 0);
 }
@@ -353,18 +366,20 @@ function PropertiesTab({
   );
 }
 
-type CardFrameProps = Pick<Props,
-  'collapsed' | 'panelRef' | 'onTab' | 'onCollapse' | 'types' | 'state' | 'actions' | 'locked' | 'snapshot'
+type CardFrameProps<T extends CardTab | TeamTab> = Pick<Props,
+  'collapsed' | 'panelRef' | 'onCollapse' | 'types' | 'state' | 'actions' | 'locked' | 'snapshot'
 > & {
   id: string;
-  tabs: typeof cardTabs;
-  activeTab: CardTab;
+  tabs: TabItem<T>[];
+  activeTab: T;
+  onTab: (tab: T) => void;
+  teamView?: boolean;
   children: React.ReactNode;
 };
 
-function CardFrame({
-  id, tabs, activeTab, collapsed, panelRef, onTab, onCollapse, types, state, actions, locked, snapshot, children,
-}: CardFrameProps) {
+function CardFrame<T extends CardTab | TeamTab>({
+  id, teamView, tabs, activeTab, collapsed, panelRef, onTab, onCollapse, types, state, actions, locked, snapshot, children,
+}: CardFrameProps<T>) {
   const [folded, setFolded] = useState<string[]>([]);
   function toggleGroup(label: string) {
     setFolded((groups) =>
@@ -377,9 +392,10 @@ function CardFrame({
       data-collapsed={collapsed}
       inert={collapsed}
       className="studio-card"
+      data-team={teamView}
       data-tab={activeTab}
       id={id}
-      aria-label={id === 'studio-card' ? '节点、属性、运行与 Git 卡片' : '模块节点与属性卡片'}
+      aria-label={teamView ? '团队运行卡片' : id === 'studio-card' ? '节点、属性、运行与 Git 卡片' : '模块节点与属性卡片'}
       ref={panelRef}
     >
       <PanelResize
@@ -505,12 +521,7 @@ export default function SideCard({
   onEnterTeam,
 }: Props) {
   const tabs = useMemo(() => cardTabs.filter((item) => visibleCardTabs(snapshot).includes(item.id)), [snapshot]);
-  const teamTabs = useMemo(() => cardTabs.filter((item) => item.id === 'run'), []);
-  const activeTab: CardTab = team
-    ? 'run'
-    : tabs.some((item) => item.id === tab)
-      ? tab
-      : 'properties';
+  const activeTab = tabs.some((item) => item.id === tab) ? tab : 'properties';
   // The question card is a sibling. Reserve the actual width after responsive clamping.
   useLayoutEffect(() => {
     const card = panelRef.current;
@@ -531,6 +542,9 @@ export default function SideCard({
   const teamSelectionKey = team
     ? [
         team.context.runId ?? '',
+        team.context.frameId,
+        team.context.owner,
+        team.state.tab,
         team.context.source,
         team.context.plan?.version ?? '',
         team.context.team?.id ?? '',
@@ -541,7 +555,7 @@ export default function SideCard({
     if (!teamSelectionKey) return;
     panelRef.current?.querySelector<HTMLElement>('.studio-card-body')?.scrollTo({ top: 0 });
   }, [teamSelectionKey, panelRef]);
-  const needsFrame = activeTab === 'properties' || (activeTab === 'run' && !collapsed);
+  const needsFrame = !team && (activeTab === 'properties' || (activeTab === 'run' && !collapsed));
   const lastView = needsFrame ? previousView : undefined;
   const root = needsFrame ? view?.graph : undefined;
   const frame = useMemo(() => {
@@ -586,10 +600,68 @@ export default function SideCard({
   }, [lastView, selected]);
   const hasLast = !!lastView && (mode === 'edit' || mode === 'starting');
 
+  if (team) {
+    const { context, selected, edge, state: teamState, onChange } = team;
+    const { board, plan, team: generation, preview, model } = context;
+    const currentTab = teamState.tab ?? 'run';
+    return (
+      <CardFrame
+        id="studio-card"
+        teamView
+        tabs={teamTabs}
+        activeTab={currentTab}
+        collapsed={collapsed}
+        panelRef={panelRef}
+        onTab={(tab) => onChange({ tab })}
+        onCollapse={onCollapse}
+        locked
+        snapshot={snapshot}
+      >
+        {!collapsed && currentTab === 'run' && (
+          edge ? (
+            <TeamEdgeInspector context={context} edge={edge} />
+          ) : selected ? (
+            <TeamRunInspector key={teamSelectionKey} context={context} selected={selected} />
+          ) : (
+            <RunEmptyState beforeFirstRun={!context.runId} />
+          )
+        )}
+        {!collapsed && currentTab === 'team' && (
+          <>
+            <TeamDetails context={context} state={teamState} annotation={team.annotation} onChange={onChange} />
+            {selected && board && <TeamInspector context={context} selected={selected} />}
+          </>
+        )}
+        {!collapsed && currentTab === 'tasks' && (
+          <TeamTaskList
+            key={generation?.id ?? plan?.version}
+            tasks={model.tasks}
+            board={board}
+            plan={plan}
+            team={generation}
+            preview={preview}
+            taskFocus={teamState.taskFocus}
+            onOwnerSelect={context.onOwnerSelect}
+          />
+        )}
+        {!collapsed && currentTab === 'messages' && (
+          <>
+            {selected ? (
+              <TeamSendArea key={teamSelectionKey} context={context} selected={selected} />
+            ) : (
+              <p className="run-hint">在画布上选择节点后，可向该 Agent 发送消息。</p>
+            )}
+            <TeamMessages key={generation?.id} team={generation} board={board} preview={preview} />
+          </>
+        )}
+      </CardFrame>
+    );
+  }
+
   return (
     <CardFrame
       id="studio-card"
-      tabs={team ? teamTabs : tabs}
+      tabs={tabs}
       activeTab={activeTab}
       collapsed={collapsed}
       panelRef={panelRef}
@@ -601,28 +673,13 @@ export default function SideCard({
       locked={locked}
       snapshot={snapshot}
     >
-        {team && activeTab === 'run' && (
-          <>
-            {team.edge ? (
-              <TeamEdgeInspector context={team.context} edge={team.edge} />
-            ) : team.selected ? (
-              <TeamInspector context={team.context} selected={team.selected} />
-            ) : (
-              <TeamInspectorEmpty
-                model={team.model}
-                preview={team.context.preview}
-                hasRecord={team.hasRecord}
-              />
-            )}
-          </>
-        )}
-        {!team && inlineGraph && (activeTab==='properties'||activeTab==='run') && (
+        {inlineGraph && (activeTab==='properties'||activeTab==='run') && (
           <section className="overview-details stack">
             <p>尚无执行帧</p>
             <pre>{JSON.stringify(edge===undefined?inlineGraph.nodes.find(n=>n.id===selected):inlineGraph.edges[edge],null,2)}</pre>
           </section>
         )}
-        {!team && !inlineGraph && activeTab === 'properties' && (
+        {!inlineGraph && activeTab === 'properties' && (
           <PropertiesTab
             projectId={projectId}
             catalog={catalog}
@@ -636,7 +693,7 @@ export default function SideCard({
             mode={mode}
           />
         )}
-        {!team && !collapsed && !inlineGraph && activeTab === 'run' && (
+        {!collapsed && !inlineGraph && activeTab === 'run' && (
           <>
             {view && frames && frames.length>1 && <label className="run-frame-select">执行帧
               <select aria-label="选择子图帧" value={frame?.id} onChange={event=>onFrame?.(event.target.value)}>
@@ -698,7 +755,7 @@ export default function SideCard({
             )}
           </>
         )}
-        {!team && activeTab === 'git' && !snapshot && (
+        {activeTab === 'git' && !snapshot && (
           <GitChanges projectId={projectId} active={!collapsed} refreshKey={gitRefreshKey} />
         )}
     </CardFrame>

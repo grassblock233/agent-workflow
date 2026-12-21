@@ -112,7 +112,7 @@ const browser = await chromium.launch({ executablePath: process.env.CHROMIUM });
 const p = await browser.newPage({
   locale: 'zh-CN',
   timezoneId: 'UTC',
-  viewport: { width: 1440, height: 900 },
+  viewport: { width: 1280, height: 720 },
 });
 const errors: string[] = [];
 p.on('pageerror', (error) => errors.push(error.stack ?? error.message));
@@ -133,15 +133,21 @@ try {
 
   // V01：首次运行前双击编排器进入空团队，不创建运行或成员。
   let lead = p.locator('.studio-tab-pane:visible .react-flow__node[data-id="lead"]');
+  await lead.getByText('superagent', { exact: true }).waitFor();
+  await lead.getByText('编排并执行', { exact: true }).waitFor();
   await lead.dblclick();
-  let team = p.locator('.team-workspace:not([hidden])');
+  const card = p.locator('.studio-card');
+  const output = card.locator('.run-node .process-body');
+  const team = p.locator('.team-workspace:not([hidden])');
   await team.waitFor();
-  await team.locator('.team-graph-empty').getByText(/尚未生成团队/).waitFor();
+  await button('展开右侧卡片').waitFor();
+  await team.locator('.canvas-bar.run-breadcrumb').getByText('编排并执行').waitFor();
+  assert.equal(await team.locator('.team-graph-empty, .team-bar, .team-selectors').count(), 0);
   assert.equal(s.projects.runs(project.id).length, 0);
   assert.equal(await team.locator('.team-graph').getByRole('group', { name: 'A', exact: true }).count(), 0);
 
   // V07：团队视图只读，拖动、删除与粘贴不改结构、草稿或撤销栈。
-  const orchestrator = team.locator('.team-graph').getByRole('group', { name: '编排器', exact: true });
+  const orchestrator = team.locator('.team-graph').getByRole('group', { name: '编排并执行', exact: true });
   const beforeTransform = await orchestrator.evaluate((el) => (el as HTMLElement).style.transform);
   const beforeBox = await orchestrator.boundingBox();
   assert.ok(beforeBox);
@@ -152,9 +158,16 @@ try {
   // 拖拽只允许平移画布，不能移动只读节点或修改布局。
   assert.equal(await orchestrator.evaluate((el) => (el as HTMLElement).style.transform), beforeTransform);
   await orchestrator.click();
+  await button('展开右侧卡片').click();
+  await card.getByText('运行工作流后，在画布上选择节点即可查看执行过程。').waitFor();
+  await cardTab('团队').click();
+  await card.getByText(/尚未生成团队/).waitFor();
+  await button('收起卡片').click();
+  await orchestrator.click();
+  await button('展开右侧卡片').waitFor();
   await p.keyboard.press('Delete');
   await p.keyboard.press('Control+v');
-  assert.equal(await team.locator('.team-graph').getByRole('group', { name: '编排器', exact: true }).count(), 1);
+  assert.equal(await team.locator('.team-graph').getByRole('group', { name: '编排并执行', exact: true }).count(), 1);
   await team.locator('.team-breadcrumb').getByRole('button').first().click();
   await p.locator('.team-workspace').waitFor({ state: 'hidden' });
   lead = p.locator('.studio-tab-pane:visible .react-flow__node[data-id="lead"]');
@@ -170,19 +183,36 @@ try {
   lead = p.locator('.studio-tab-pane:visible .react-flow__node[data-id="lead"]');
   await lead.waitFor();
   await lead.dblclick();
-  team = p.locator('.team-workspace:not([hidden])');
   await team.waitFor();
-  await team.getByText(/来自上次运行/).first().waitFor();
+  await orchestrator.click();
+  await button('展开右侧卡片').click();
+  await output.getByText('已通知', { exact: true }).waitFor();
+  // A click on the read-only node must not pin the viewport like a manual pan.
+  await p.waitForFunction(() => {
+    const graph = document.querySelector('.team-graph')?.getBoundingClientRect();
+    const node = document.querySelector('.team-graph .react-flow__node.selected')?.getBoundingClientRect();
+    const card = document.querySelector('.studio-card')?.getBoundingClientRect();
+    return graph && node && card && graph.right <= card.left + 1 &&
+      Math.abs(node.x + node.width / 2 - (graph.x + graph.width / 2)) < 4;
+  });
+  assert.doesNotMatch(await output.innerText(), /已认领/);
+  const member = team.locator('.team-graph').getByRole('group', { name: 'A', exact: true });
+  await member.click();
+  await output.getByText('已认领', { exact: true }).waitFor();
+  assert.doesNotMatch(await output.innerText(), /已通知/);
+  assert.equal(await card.locator('.team-send, .team-inspector').count(), 0);
+  await cardTab('团队').click();
+  await card.getByText(/来自上次运行/).first().waitFor();
   await team.locator('.team-graph').getByRole('group', { name: 'A', exact: true }).waitFor();
-  await team.getByRole('tab', { name: '任务清单' }).click();
-  const tasks = team.locator('.team-task-list');
+  await cardTab('任务清单').click();
+  const tasks = card.locator('.team-task-list');
   await tasks.locator('.team-task-title').filter({ hasText: '实现功能' }).first().waitFor();
   await tasks.locator('summary').filter({ hasText: '实现功能' }).click();
   await tasks.getByText(/已核验 · 提交/).waitFor();
   await tasks.getByText(/来源/).waitFor();
   assert.equal(await team.getByRole('button', { name: '批准', exact: true }).count(), 0);
-  await team.getByRole('tab', { name: '消息' }).click();
-  await team.locator('.team-messages').getByText(/@A 请认领任务/).waitFor();
+  await cardTab('消息').click();
+  await card.locator('.team-messages').getByText(/@A 请认领任务/).waitFor();
   await team.locator('.team-breadcrumb').getByRole('button').first().click();
   await p.locator('.team-workspace').waitFor({ state: 'hidden' });
 
@@ -192,10 +222,11 @@ try {
   await cardTab('属性').click();
   await p.getByLabel('显示名称', { exact: true }).fill('编排器改');
   await lead.dblclick();
-  team = p.locator('.team-workspace:not([hidden])');
   await team.waitFor();
-  await team.getByText(/来自上次运行 · 草稿已修改/).first().waitFor();
-  await team.getByRole('tab', { name: '团队图' }).click();
+  await team.locator('.team-breadcrumb').getByText('编排器改').waitFor();
+  await button('展开右侧卡片').click();
+  await cardTab('团队').click();
+  await card.getByText(/来自上次运行 · 草稿已修改/).first().waitFor();
   await team.locator('.team-graph').getByRole('group', { name: 'A', exact: true }).waitFor();
   await team.locator('.team-breadcrumb').getByRole('button').first().click();
   await p.locator('.team-workspace').waitFor({ state: 'hidden' });
@@ -206,20 +237,21 @@ try {
   await p.locator('.studio-snapshot-pane').waitFor();
   await p.getByText(/只读快照 ·/).waitFor();
   await p.locator('.studio-snapshot-pane .react-flow__node[data-id="lead"]').dblclick();
-  team = p.locator('.team-workspace:not([hidden])');
   await team.waitFor();
-  await team.locator('.team-badge.is-readonly').filter({ hasText: '只读记录' }).waitFor();
-  await team.getByRole('tab', { name: '任务清单' }).click();
-  await team.locator('.team-task-list .team-task-title').filter({ hasText: '实现功能' }).first().waitFor();
-  await team.getByRole('tab', { name: '消息' }).click();
-  await team.locator('.team-messages').getByText(/@A 请认领任务/).waitFor();
-  await team.getByRole('tab', { name: '团队图' }).click();
-  const member = team.locator('.team-graph').getByRole('group', { name: 'A', exact: true });
+  await button('展开右侧卡片').click();
+  await cardTab('团队').click();
+  await card.locator('.team-badge.is-readonly').filter({ hasText: '只读记录' }).waitFor();
+  await cardTab('任务清单').click();
+  await card.locator('.team-task-list .team-task-title').filter({ hasText: '实现功能' }).first().waitFor();
+  await cardTab('消息').click();
+  await card.locator('.team-messages').getByText(/@A 请认领任务/).waitFor();
   await member.click();
-  const inspector = p.locator('.studio-card .team-inspector');
+  const inspector = card.locator('.run-node');
   await inspector.waitFor();
   await inspector.getByText('只读快照', { exact: true }).first().waitFor();
-  const send = inspector.locator('.team-send');
+  await output.getByText('已认领', { exact: true }).waitFor();
+  await cardTab('消息').click();
+  const send = card.locator('.team-send');
   await send.waitFor();
   assert.equal(await send.getByLabel('消息内容').isDisabled(), true);
   assert.equal(await send.getByRole('button', { name: '发送消息', exact: true }).isDisabled(), true);
