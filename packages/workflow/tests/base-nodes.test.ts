@@ -135,6 +135,10 @@ test('分支只激活匹配出口，合并不等待被跳过的分支', async ()
   const run = await createWorkflow({ handlers: describe }).start(graph, {});
   assert.equal(run.status, 'completed');
   assert.equal(run.root.slots.x.status, 'skipped');
+  assert.deepEqual(run.root.slots.x.skip, {
+    kind: 'dependencies', causes: [{ kind: 'condition', source: 'choose', expected: 'no', actual: 'yes' }],
+  });
+  assert.equal(run.root.slots.y.skip, undefined);
   assert.equal(run.root.slots.y.status, 'completed');
   assert.equal(run.root.slots.join.status, 'completed');
   assert.equal(run.root.slots.join.output?.task, 'yes');
@@ -250,6 +254,8 @@ test('禁用节点跳过执行且不要求补齐必填输入', async () => {
   const run = await createWorkflow({ handlers: describe }).start(graph, {});
   assert.equal(run.status, 'completed');
   assert.equal(run.root.slots.show.status, 'skipped');
+  assert.deepEqual(run.root.slots.show.skip, { kind: 'disabled' });
+  assert.equal(run.root.slots.show.output, undefined);
   const missing: Graph = {
     nodes: [node('c', 'concat', { constants: { a: 'A' }, disabled: true })],
     edges: [],
@@ -258,4 +264,27 @@ test('禁用节点跳过执行且不要求补齐必填输入', async () => {
   const disabled = await createWorkflow({ handlers: describe }).start(missing, {});
   assert.equal(disabled.status, 'completed');
   assert.equal(disabled.root.slots.c.status, 'skipped');
+});
+
+test('上游全部跳过会保留各来源，另有有效数据时继续执行', async () => {
+  const graph: Graph = {
+    nodes: [
+      node('a', 'text', { value: 'a', disabled: true }),
+      node('b', 'text', { value: 'b', disabled: true }),
+      node('join', 'merge'),
+    ],
+    edges: [
+      { kind: 'data', from: ['a', 'text'], to: ['join', 'a'] },
+      { kind: 'data', from: ['b', 'text'], to: ['join', 'b'] },
+    ],
+  };
+  const engine = createWorkflow({ handlers: describe });
+  const skipped = await engine.start(graph, {});
+  assert.deepEqual(skipped.root.slots.join.skip, {
+    kind: 'dependencies', causes: [{ kind: 'upstream', source: 'a' }, { kind: 'upstream', source: 'b' }],
+  });
+  graph.nodes[0].config.disabled = false;
+  const active = await engine.start(graph, {});
+  assert.equal(active.root.slots.join.status, 'completed');
+  assert.equal(active.root.slots.join.skip, undefined);
 });

@@ -5,6 +5,7 @@ import type {
   GraphEditRecord,
   MemoryConfig,
   NodeStatus,
+  SkipReason,
   Run,
   Values,
 } from '@weave/workflow';
@@ -72,6 +73,7 @@ export type PublicSlot = {
   round: number;
   feedbackUsed?: number;
   reason?: string;
+  skip?: SkipReason;
   input?: Values;
   output?: Values;
   child?: PublicFrame;

@@ -313,6 +313,9 @@ test('D03 D08 空串可被选中并合并，未命中分支跳过普通消费者
   assert.equal(run.status, 'completed', run.reason);
   assert.deepEqual(run.root.output, { text: '' });
   assert.equal(run.root.slots.skip.status, 'skipped');
+  assert.deepEqual(run.root.slots.skip.skip, {
+    kind: 'dependencies', causes: [{ kind: 'condition', source: 'check', expected: false, actual: true }],
+  });
 });
 
 test('同方向端口的显示名去空白和 NFC 规范化后唯一，注释不能建立依赖', () => {

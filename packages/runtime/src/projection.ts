@@ -38,6 +38,7 @@ export function graph(f: Frame, definition?: Graph, workflows?: ReadonlyMap<stri
     round: s.round,
     feedbackUsed: s.feedbackUsed,
     reason: s.reason,
+    ...(s.status === 'skipped' && s.skip && { skip: s.skip }),
     input: s.input,
     output: s.output,
     version: s.version,

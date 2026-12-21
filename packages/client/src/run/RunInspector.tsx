@@ -118,6 +118,40 @@ function TopicList({ view, slot }: { view: RunSnapshot; slot: PublicFrame['slots
 
 const textResultNodes = new Set(['input', 'constant', 'template', 'concat', 'merge', 'start', 'wait', 'end']);
 
+function branchLabel(value: boolean | string | undefined) {
+  if (typeof value === 'boolean') return value ? '是' : '否';
+  return value === undefined ? '未记录' : '「' + value + '」';
+}
+
+function SkipDetails({ frame, skip, nodes }: {
+  frame: PublicFrame;
+  skip: PublicFrame['slots'][number]['skip'];
+  nodes?: NodeCatalog;
+}) {
+  if (!skip) return <p className="run-hint">这次运行没有记录跳过原因。</p>;
+  if (skip.kind === 'disabled') return <p className="run-hint">运行时此节点已禁用。</p>;
+  const sources = new Map(frame.graph.nodes.map((n) => [n.id, n]));
+  return (
+    <section className="run-skip" aria-label="跳过原因">
+      <strong>{skip.causes.length > 1 ? '所有上游路径均未生效' : '跳过原因'}</strong>
+      {skip.causes.map((cause, index) => {
+        const title = runFrameTitle(sources.get(cause.source), cause.source, nodes);
+        return cause.kind === 'upstream' ? (
+          <p key={index}>上游节点「{title}」已跳过。</p>
+        ) : (
+          <div key={index}>
+            <p>上游节点「{title}」的结果未命中此分支。</p>
+            <dl>
+              <dt>实际结果</dt><dd>{branchLabel(cause.actual)}</dd>
+              <dt>分支条件</dt><dd>{branchLabel(cause.expected)}</dd>
+            </dl>
+          </div>
+        );
+      })}
+    </section>
+  );
+}
+
 export function NodeInspector({
   projectId,
   runId,
@@ -167,10 +201,10 @@ export function NodeInspector({
     runId,
     { node: slot?.id },
     refreshKey,
-    ready && !!slot && node?.type !== 'memory',
+    ready && !!slot && slot.status !== 'skipped' && node?.type !== 'memory',
     true, // Late compression events may be beyond the first page.
   );
-  const chat = !!slot && (['module', 'agent'].includes(node?.type ?? '') ||
+  const chat = !!slot && slot.status !== 'skipped' && (['module', 'agent'].includes(node?.type ?? '') ||
     view.interactions.some((item) => item.source === slot.id && item.kind === 'business') ||
     entries.some((row) => ['business', 'summary', 'tool'].includes(row.type)) || !!pending.length);
   const fromLastRun = mode === 'last' || overlay?.fromLastRun === true;
@@ -201,7 +235,9 @@ export function NodeInspector({
         onRetry: reload,
       } : undefined}
     >
-      {node?.type === 'memory' ? (
+      {slot?.status === 'skipped' ? (
+        <SkipDetails frame={frame} skip={slot.skip} nodes={nodes} />
+      ) : node?.type === 'memory' ? (
         <section className="run-memory" aria-label="记忆池内容">
           <MemoryContents view={pool} />
         </section>

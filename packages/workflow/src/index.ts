@@ -35,6 +35,10 @@ export type NodeStatus =
   | 'skipped'
   | 'superseded'
   | 'cancelled';
+type InactiveInput =
+  | { kind: 'upstream'; source: string }
+  | { kind: 'condition'; source: string; expected: boolean | string; actual?: boolean | string };
+export type SkipReason = { kind: 'disabled' } | { kind: 'dependencies'; causes: InactiveInput[] };
 export type Slot = {
   id: string;
   node: string;
@@ -47,6 +51,7 @@ export type Slot = {
   state: Values;
   waits?: string[];
   reason?: string;
+  skip?: SkipReason;
   child?: Frame;
   past?: Frame[];
   version?: number;
@@ -175,16 +180,17 @@ type Options = {
   onEnd?: (run: Run) => Promise<void>;
   onCheckpointFailure?: (cause: Error) => void;
 };
-function dependencies(f: Frame, s: Slot) {
+function dependencies(f: Frame, s: Slot): { input: Values } | { skip: SkipReason } | undefined {
   const node = f.graph.nodes.find((n) => n.id === s.node);
   const declared = node?.config?.constants;
   const base =
     declared && typeof declared === 'object' && !Array.isArray(declared)
       ? (structuredClone(declared) as Values)
       : {};
-  if (s.input) return s.input;
+  if (s.input) return { input: s.input };
   const incoming = executionEdges(f.graph).filter((e) => e.kind !== 'feedback' && target(e) === s.node);
   const values: Values = {};
+  const inactive: InactiveInput[] = [];
   let enabled = false;
   const join = node?.type === 'merge' || node?.type === 'wait';
   // A late exit gate must settle before a skipped input can close a downstream slot.
@@ -192,14 +198,17 @@ function dependencies(f: Frame, s: Slot) {
   for (const edge of incoming) {
     const parent = f.slots[source(edge)];
     if (!['completed', 'skipped'].includes(parent.status)) return;
-    const selected = (edge as { case?: string }).case;
-    const skipped =
-      parent.status === 'skipped' ||
-      (edge.when !== undefined && parent.output?.result !== edge.when) ||
-      (selected !== undefined && parent.output?.result !== selected);
-    if (skipped) {
-      if (edge.kind === 'control' || (!join && edge.when !== undefined)) return null;
-      if (selected !== undefined) return null;
+    const expected = edge.when ?? (edge as { case?: string }).case;
+    const actual = parent.output?.result;
+    if (parent.status === 'skipped' || (expected !== undefined && actual !== expected)) {
+      const cause: InactiveInput = expected === undefined || parent.status === 'skipped'
+        ? { kind: 'upstream', source: parent.node }
+        : { kind: 'condition', source: parent.node, expected,
+            ...(typeof actual === 'boolean' || typeof actual === 'string' ? { actual } : {}) };
+      // A failed gate is decisive. Optional inputs matter only if no path is active.
+      if (edge.kind === 'control' || (expected !== undefined && (!join || typeof expected === 'string')))
+        return { skip: { kind: 'dependencies', causes: [cause] } };
+      inactive.push(cause);
       continue;
     }
     enabled = true;
@@ -208,7 +217,9 @@ function dependencies(f: Frame, s: Slot) {
       else if (edge.when !== undefined) throw Error('MISSING_BRANCH_VALUE ' + edge.from.join('.'));
     }
   }
-  return !enabled && incoming.length && !s.feedback ? null : { ...base, ...values, ...s.feedback };
+  if (!enabled && inactive.length && !s.feedback)
+    return { skip: { kind: 'dependencies', causes: inactive } };
+  return { input: { ...base, ...values, ...s.feedback } };
 }
 function feedback(f: Frame, edge: Extract<Edge, { kind: 'feedback' }>, out: Values) {
   const reset = loopBody(f.graph, edge);
@@ -437,6 +448,7 @@ export function createWorkflow(opts: Options) {
           }
           if (n.config.disabled === true) {
             s.status = 'skipped';
+            s.skip = { kind: 'disabled' };
             changed = true;
             checkpoint(run, 'node.skipped', s);
             continue;
@@ -446,14 +458,16 @@ export function createWorkflow(opts: Options) {
             (f.limit && slots(f).filter((x) => active.has(x.id)).length >= f.limit)
           )
             continue;
-          const input = dependencies(f, s);
-          if (input === undefined) continue;
+          const ready = dependencies(f, s);
+          if (!ready) continue;
           changed = true;
-          if (input === null) {
+          if ('skip' in ready) {
             s.status = 'skipped';
+            s.skip = ready.skip;
             checkpoint(run, 'node.skipped', s);
             continue;
           }
+          const { input } = ready;
           checkValues(shape(n, handlers).inputs, input, false, records);
           s.input = input;
           delete s.waits;

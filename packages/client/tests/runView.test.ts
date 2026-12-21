@@ -40,6 +40,28 @@ const frame = (
   extra: Partial<PublicFrame> = {},
 ): PublicFrame => ({ id, graph, status: 'completed', slots, history: [], ...extra });
 
+test('运行侧卡显示原始分支结果、上游跳过或禁用，旧快照不推测原因', () => {
+  function render(skip?: PublicSlot['skip']) {
+    const graph = frame('f', {
+      nodes: [node('judge', 'condition', '审查通过'), node('retry', 'agent', '返工')], edges: [],
+    }, [slot('s', 'retry', 'skipped', { skip })]);
+    return renderToStaticMarkup(createElement(RunInspector, {
+      projectId: 'p', runId: 'r', view: snapshot({ graph }), frame: graph, selected: 'retry',
+      refreshKey: 1, live: false, online: true, mode: 'snapshot', onEdgeClose: () => {},
+    }));
+  }
+  const html = render({
+    kind: 'dependencies', causes: [{ kind: 'condition', source: 'judge', expected: false, actual: true }],
+  });
+  assert.match(html, /审查通过.*未命中/);
+  assert.match(html, /实际结果<\/dt><dd>是/);
+  assert.match(html, /分支条件<\/dt><dd>否/);
+  assert.doesNotMatch(html, /等待\/失败原因|正在读取调用记录/);
+  assert.match(render({ kind: 'disabled' }), /已禁用/);
+  assert.match(render({ kind: 'dependencies', causes: [{ kind: 'upstream', source: 'judge' }] }), /审查通过」已跳过/);
+  assert.match(render(), /没有记录跳过原因/);
+});
+
 const snapshot = (over: Partial<Snapshot> = {}): RunSnapshot => ({
   id: 'run-1',
   version: 3,

@@ -7,6 +7,8 @@ kind: "package-reference"
 
 ## 概述
 
+运行快照的 [PublicSlot](src/runs.ts) 通过可选字段 `skip` 说明节点被禁用或依赖未生效。分支条件保留布尔值或分支名。旧快照和正常执行的节点可以省略该字段。
+
 [ProjectRunStart](src/projects.ts) 只包含工作流标识、可选标题和手动技能选择。运行材料来自已保存的定义。
 
 `Snapshot.deliveries` 包含当前运行的 [ReviewedDelivery](src/delivery.ts) 列表。出口正文不作为受审凭据。概览与应用使用选中的 `deliveryId`。
