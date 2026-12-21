@@ -1022,6 +1022,16 @@ try {
   const peer = await context.newPage();
   await peer.goto(page.url());
   await peer.getByRole('tab', { name: '旁路流程' }).waitFor();
+  const peerTabs = peer.getByRole('tablist', { name: '打开的工作流' }).getByRole('tab');
+  const peerTabNames = peer.locator('.studio-tab-name');
+  const initialTabOrder = await peerTabNames.allTextContents();
+  assert.equal(initialTabOrder.length, 2);
+  const reorderedTabs = initialTabOrder.slice().reverse();
+  await peerTabs.first().dragTo(peerTabs.last());
+  assert.deepEqual(await peerTabNames.allTextContents(), reorderedTabs);
+  await peer.reload();
+  await peer.getByRole('tab', { name: '旁路流程', selected: true }).waitFor();
+  assert.deepEqual(await peerTabNames.allTextContents(), reorderedTabs);
   assert.deepEqual(
     await peer.locator('.studio-workflow-row .studio-workflow-name').allTextContents(),
     ['旁路流程', '主流程'],

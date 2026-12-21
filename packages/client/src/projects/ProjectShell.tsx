@@ -183,6 +183,16 @@ function writePref(name: string, value: string) {
     // Preferences are optional; defaults keep the workbench usable.
   }
 }
+
+function readIdOrder(name: string): string[] {
+  try {
+    const saved: unknown = JSON.parse(readPref(name) ?? 'null');
+    return Array.isArray(saved) ? saved.filter((id): id is string => typeof id === 'string') : [];
+  } catch {
+    return [];
+  }
+}
+
 const narrowQuery = '(max-width: 1100px)';
 const isNarrow = () => typeof window !== 'undefined' && window.matchMedia(narrowQuery).matches;
 
@@ -243,6 +253,9 @@ export default function ProjectShell({
   const [resources, setResources] = useState<Resources>();
   const [resourcesError, setResourcesError] = useState('');
   const [openTabs, setOpenTabs] = useState<string[]>([]);
+  const openTabsRef = useRef(openTabs);
+  openTabsRef.current = openTabs;
+  const tabOrderKey = 'tabOrder.' + projectId;
   const [editorStates, setEditorStates] = useState<Record<string, EditorState>>({});
   const [reloads, setReloads] = useState<Record<string, number>>({});
   const [guard, setGuard] = useState<Guard>();
@@ -261,14 +274,7 @@ export default function ProjectShell({
   const drawer = narrow && drawerOpen;
   const [sidebarCollapsed, setSidebarCollapsed] = useState(() => readPref('sidebar') === 'icons');
   const workflowOrderKey = 'workflowOrder.' + projectId;
-  const [workflowOrder, setWorkflowOrder] = useState<string[]>(() => {
-    try {
-      const saved: unknown = JSON.parse(readPref(workflowOrderKey) ?? 'null');
-      return Array.isArray(saved) ? saved.filter((id): id is string => typeof id === 'string') : [];
-    } catch {
-      return [];
-    }
-  });
+  const [workflowOrder, setWorkflowOrder] = useState(() => readIdOrder(workflowOrderKey));
   const [workflowsExpanded, setWorkflowsExpanded] = useState(true);
   const [cardCollapsed, setCardCollapsed] = useState(() => {
     const saved = readPref('card');
@@ -357,12 +363,14 @@ export default function ProjectShell({
         setProjectError('');
         if (!tabsInitialized.current) {
           tabsInitialized.current = true;
-          setOpenTabs(result.workflows.map((workflow) => workflow.id));
+          const remaining = new Set(result.workflows.map((workflow) => workflow.id));
+          const saved = readIdOrder(tabOrderKey).filter((id) => remaining.delete(id));
+          setOpenTabs([...saved, ...remaining]);
         }
       }
       return result;
     },
-    [projectId],
+    [projectId, tabOrderKey],
   );
 
   const reloadProject = useCallback(async () => {
@@ -1422,6 +1430,16 @@ export default function ProjectShell({
 
   function dirtyFor(id: string) {
     return !!editorStates[id]?.dirty;
+  }
+
+  function moveTab(id: string, to: number) {
+    const current = openTabsRef.current;
+    const from = current.indexOf(id);
+    if (from === -1 || to === from || to >= current.length) return;
+    const next = current.filter((tab) => tab !== id);
+    next.splice(to, 0, id);
+    setOpenTabs(next);
+    writePref(tabOrderKey, JSON.stringify(next));
   }
 
   function closeTabNow(id: string, navigate = true) {
@@ -2638,16 +2656,7 @@ export default function ProjectShell({
                         aria-controls="studio-editor-panel"
                         tabIndex={active ? 0 : -1}
                         className="studio-tab-main"
-                        onPointerDown={(event) =>
-                          startSortDrag(event, (to) => {
-                            setOpenTabs((current) => {
-                              if (!current.includes(id)) return current;
-                              const next = current.filter((item) => item !== id);
-                              next.splice(to, 0, id);
-                              return next;
-                            });
-                          })
-                        }
+                        onPointerDown={(event) => startSortDrag(event, (to) => moveTab(id, to))}
                         title={
                           name +
                           (dirtyTab ? ' · 有未保存的更改' : '') +
