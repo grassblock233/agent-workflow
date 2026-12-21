@@ -6,6 +6,5 @@
     "read_file",
     "glob",
     "grep"
-  ],
-  "maxSteps": 20
+  ]
 }

@@ -132,7 +132,6 @@ const agentDefinitionKeys = [
   'model',
   'tools',
   'optionalTools',
-  'maxSteps',
   'enableFinishTask',
   'maxOutput',
   'temperature',
@@ -515,6 +514,7 @@ export class Projects {
     return listResourceFiles<T>(path, kind).map((file) => ({
       id: file.id,
       version: file.version,
+      ...(file.createdAt ? { createdAt: file.createdAt } : {}),
       value: file.value,
     }));
   }
@@ -588,9 +588,9 @@ export class Projects {
         mkdirSync(join(temp, kind), { recursive: true });
       }
       for (const workflow of template?.workflows ?? [])
-        this.writeTemplateResource(temp, 'workflow', workflow.id, workflow.value, now, template!.name);
+        this.writeTemplateResource(temp, 'workflow', workflow.id, workflow.value, now);
       for (const agent of template?.agents ?? [])
-        this.writeTemplateResource(temp, 'agent', agent.id, agent.value, now, template!.name);
+        this.writeTemplateResource(temp, 'agent', agent.id, agent.value, now);
       atomicWrite(join(temp, 'project.json'), JSON.stringify(manifest, null, 2) + '\n');
       renameSync(temp, weave);
     } catch (error) {
@@ -646,8 +646,7 @@ export class Projects {
     kind: 'workflow' | 'agent',
     id: string,
     value: unknown,
-    _now: string,
-    _templateName: string,
+    now: string,
   ) {
     const resourceId = safeId(id);
     const raw = value as { name?: unknown } | null;
@@ -658,6 +657,7 @@ export class Projects {
       id: resourceId,
       name,
       version: 1,
+      ...(kind === 'workflow' ? { createdAt: now } : {}),
       value: structuredClone(value),
     };
     atomicWrite(
@@ -1064,7 +1064,7 @@ export class Projects {
     const id = safeId(idInput);
     const file = readResourceFile<T>(path, kind, id);
     if (!file) throw Error('RESOURCE_NOT_FOUND ' + kind + '/' + id);
-    return { id: file.id, version: file.version, value: file.value };
+    return { id: file.id, version: file.version, value: file.value, ...(file.createdAt ? { createdAt: file.createdAt } : {}) };
   }
 
   createWorkflow(projectId: string, input: WorkflowCreate): Resource<Workflow> {
@@ -1529,12 +1529,14 @@ export class Projects {
       }
       if (options.note !== undefined && typeof options.note !== 'string') throw Error('INVALID_NOTE');
       const version = (current?.version ?? 0) + 1;
+      const createdAt = kind === 'workflow' ? current?.createdAt ?? new Date().toISOString() : undefined;
       const next: ProjectResourceFile<T> = {
         format: RESOURCE_FORMAT,
         kind,
         id,
         name: options.value.name,
         version,
+        ...(createdAt ? { createdAt } : {}),
         value: structuredClone(options.value),
       };
       try {
@@ -1542,7 +1544,7 @@ export class Projects {
       } catch (error) {
         throw writeError(error);
       }
-      return { id, version, value: structuredClone(options.value) };
+      return { id, version, value: next.value, ...(createdAt ? { createdAt } : {}) };
     });
   }
 
@@ -1649,8 +1651,6 @@ export class Projects {
       )
         throw Error('INVALID_AGENT_TEMPLATE');
     }
-    if (raw.maxSteps != null && (!Number.isSafeInteger(raw.maxSteps) || (raw.maxSteps as number) < 1))
-      throw Error('INVALID_AGENT_TEMPLATE');
     if (raw.parallel != null && (!Number.isSafeInteger(raw.parallel) || (raw.parallel as number) < 1))
       throw Error('INVALID_AGENT');
     if (
@@ -1674,7 +1674,9 @@ export class Projects {
       this.checkModel(raw.model);
     }
     json(value);
-    return structuredClone(raw) as unknown as AgentDefinition;
+    const clean = structuredClone(raw);
+    delete clean.maxSteps;
+    return clean as unknown as AgentDefinition;
   }
 
   private checkModel(id: string) {

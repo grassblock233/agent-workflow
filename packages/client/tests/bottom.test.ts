@@ -3,7 +3,6 @@ import test from 'node:test';
 import type { Graph, ProjectInfo, PublicFrame, PublicSlot, Snapshot, Trace } from '@weave/contracts';
 import {
   bottomPendingTotal,
-  deliveryOf,
   discussionItems,
   framesOf,
   issuesFor,
@@ -161,24 +160,6 @@ test('discussionItems 保留顺序并标出角色与节点', () => {
   );
 });
 
-test('deliveryOf 汇总输出、交付、导出文件、未知操作和清理', () => {
-  const delivery = deliveryOf(
-    snapshot({
-      output: { text: '完成' },
-      operations: [
-        { id: 'op1', kind: 'files', intent: {}, status: 'unknown', version: 1 },
-        { id: 'op2', kind: 'shell', intent: {}, status: 'confirmed', version: 1 },
-      ],
-      cleanup: ['CLEANUP_UNCONFIRMED'],
-    }),
-  );
-  assert.equal(delivery.has, true);
-  assert.deepEqual(delivery.output, { text: '完成' });
-  assert.deepEqual(delivery.unknownOperations, [{ id: 'op1', kind: 'files', status: 'unknown' }]);
-  assert.deepEqual(delivery.cleanups, ['CLEANUP_UNCONFIRMED']);
-  assert.equal(deliveryOf(snapshot()).has, false);
-});
-
 test('issuesFor 汇总缺失依赖、失败/阻塞节点、未核对操作、导出冲突与清理', () => {
   const graph: Graph = {
     nodes: [node('ok', '正常'), node('bad', '坏节点'), node('blocked', '阻塞节点')],
@@ -214,13 +195,13 @@ test('issuesFor 汇总缺失依赖、失败/阻塞节点、未核对操作、导
     issues.map((issue) => [issue.code, issue.severity, issue.action, issue.node]),
     [
       ['MISSING_DEPENDENCY', 'error', 'settings', undefined],
-      ['RUN_FAILED', 'error', undefined, undefined],
+      ['RUN_FAILED', 'error', 'run', undefined],
       ['NODE_FAILED', 'error', 'node', 'bad'],
       ['NODE_BLOCKED', 'warn', 'node', 'blocked'],
       ['NODE_FAILED', 'error', 'node', 'bad'],
       ['NODE_FAILED', 'error', 'node', 'nested'],
-      ['OPERATION_UNRESOLVED', 'error', 'delivery', undefined],
-      ['CLEANUP_PENDING', 'warn', 'delivery', undefined],
+      ['OPERATION_UNRESOLVED', 'error', undefined, undefined],
+      ['CLEANUP_PENDING', 'warn', undefined, undefined],
     ],
   );
   assert.match(issues[0].detail ?? '', /缺少凭据/);

@@ -128,10 +128,6 @@ test('binding 保留旧校验并拦截输出所需能力', () => {
     () => binding({ ...base, parallel: 0 }, model, empty()),
     /INVALID_AGENT/,
   );
-  assert.throws(
-    () => binding({ ...base, maxSteps: 0 }, model, empty()),
-    /INVALID_AGENT/,
-  );
 });
 
 test('finish_task 提交命名输出、未知输出与缺必填输出', async () => {

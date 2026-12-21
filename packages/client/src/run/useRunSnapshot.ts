@@ -29,7 +29,6 @@ export function useRunSnapshot(
   const [notice, notify] = useState('');
   const [loadingError, setLoadingError] = useState('');
   const fragments = useMemo(createFragmentStore, [projectId, runId, enabled]);
-  const [deliveryRevision, setDeliveryRevision] = useState(0);
   const [refreshToken, bump] = useState(0);
   const viewRef = useRef<RunSnapshot | undefined>(undefined);
   viewRef.current = view;
@@ -41,7 +40,6 @@ export function useRunSnapshot(
     setOnline(false);
     notify('');
     setLoadingError('');
-    setDeliveryRevision(0);
   }, [projectId, runId, enabled]);
 
   useEffect(() => {
@@ -125,7 +123,6 @@ export function useRunSnapshot(
         }
         return;
       }
-      if (name === 'delivery.changed') setDeliveryRevision((value) => value + 1);
       if (name === 'delivery.changed' || name === 'workspace.policy') {
         void load();
         return;
@@ -230,5 +227,5 @@ export function useRunSnapshot(
     // refreshToken intentionally re-runs the loader to reconnect from a fresh snapshot.
   }, [projectId, runId, refreshToken, externalRefresh, enabled, allowLive, fragments]);
 
-  return { view, online, notice, notify, loadingError, fragments, deliveryRevision, refresh };
+  return { view, online, notice, notify, loadingError, fragments, refresh };
 }

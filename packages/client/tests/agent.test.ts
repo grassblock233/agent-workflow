@@ -45,7 +45,7 @@ test('角色画布按节点身份恢复布局，新增节点避开已保存位�
 
 test('角色画布只投影接入项，保留未归组工具和高级字段，重连可还原草稿', () => {
   const base: AgentDefinition = {
-    name: '审查', systemPrompt: '核对', maxSteps: 7, model: 'local', agentManage: true,
+    name: '审查', systemPrompt: '核对', model: 'local', agentManage: true,
     tools: ['grep', 'extra'], optionalTools: ['other'], temperature: 0.4,
     skills: [{ source: 'project', id: 'review', mode: 'auto' }, { source: 'global', id: 'review', mode: 'manual' }],
     mcp: [{ serverId: 'docs', tools: ['list'] }],
@@ -53,7 +53,7 @@ test('角色画布只投影接入项，保留未归组工具和高级字段，�
   const form = agentToForm(base);
   const parts = partsFor(form, base, 'local');
   assert.equal(new Set(parts.map(p => p.id)).size, parts.length);
-  const off = new Set(['model', 'steps', 'manage', 'search', skillKey(base.skills![0]), 'mcp:docs']);
+  const off = new Set(['model', 'manage', 'search', skillKey(base.skills![0]), 'mcp:docs']);
   const active = connectedDraft(form, base, off);
   assert.deepEqual(formToAgent(active.form, active.base), {
     name: '审查', systemPrompt: '核对', agentManage: false, tools: ['extra'],
@@ -104,12 +104,12 @@ test('角色表单保留可选工具、能力与管理开关，端口只在画�
     agentManage: true,
     optionalTools: ['grep'],
     tools: ['read_file'],
-    maxSteps: 10,
   };
   const form = agentToForm(base);
   assert.deepEqual(formToAgent(form, base), base);
+  const legacy = { ...base, maxSteps: 10 };
+  assert.deepEqual(formToAgent(agentToForm(legacy), legacy), base);
   assert.ok(!('inputs' in form) && !('outputs' in form) && !('graphEdit' in form));
   assert.deepEqual(agentFormErrors(form), []);
-  assert.ok(agentFormErrors({ ...form, maxSteps: '0' }).length);
   assert.ok(agentFormErrors(blankAgentForm()).length);
 });

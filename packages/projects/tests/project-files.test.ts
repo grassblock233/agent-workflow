@@ -346,7 +346,11 @@ test('资源文件：当前定义解析、读写列举与旧格式/损坏内容�
   const flowFile = resourceFile(project, 'workflow', 'main');
   assert.equal(existsSync(flowFile), true);
   assert.equal(readFileSync(flowFile, 'utf8').endsWith('\n'), true);
-  assert.deepEqual(readResourceFile(project, 'workflow', 'main'), flow);
+  assert.deepEqual(readResourceFile(project, 'workflow', 'main'), {
+    ...flow,
+    createdAt: statSync(flowFile).birthtime.toISOString(),
+  });
+  assert.equal(JSON.parse(readFileSync(flowFile, 'utf8')).createdAt, undefined);
 
   assert.equal(readResourceFile(project, 'workflow', 'missing'), undefined);
   // Old-format files are reported as unsupported and left untouched.

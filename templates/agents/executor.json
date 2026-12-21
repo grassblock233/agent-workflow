@@ -10,6 +10,5 @@
     "shell",
     "shell_stop",
     "ask_user"
-  ],
-  "maxSteps": 60
+  ]
 }

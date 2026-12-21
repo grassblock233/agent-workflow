@@ -128,7 +128,7 @@
 
 工程模块接口位于 `/projects/:id/modules`：`GET/POST` 列表与创建，`GET/PUT/DELETE /:moduleId` 读取、保存替换与删除；POST body `{value, id?, note?}`，PUT body `{value, expectedVersion, note?}`。新模块必须包含有效入口/出口图，公开端口由 `endpoints` 推导；`value` 只接受 `name`、`description`、`graph`、`layout`。`LibraryModule` 提供 `version`、`inputs/outputs` 和 `editable`；`ProjectInfo.modules` 只列当前定义，不提供模块历史。`GET /projects/:id/modules/:moduleId` 与 `/agents/:agentId` 携带 `?version=` 时返回 `INVALID_VERSION`。
 
-`GET /projects/:id/workflows/:workflowId` 始终读取当前内容；携带 `?version=` 时返回 `INVALID_VERSION`。PUT 使用 `expectedVersion` 校验并发修改，成功后覆盖工作流并递增内部修订号，冲突返回 409。
+`GET /projects/:id/workflows/:workflowId` 始终读取当前内容；携带 `?version=` 时返回 `INVALID_VERSION`。PUT 使用 `expectedVersion` 校验并发修改，成功后覆盖工作流并递增内部修订号，冲突返回 409。工程工作流响应包含[创建时间 `createdAt`](resources.md#1-身份与存储)。
 
 模块只从编辑态的静态定义创建。运行帧和历史快照均不能另存为模块。
 

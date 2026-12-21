@@ -1,19 +1,16 @@
-import { memo, useRef, useState } from 'react';
+import { memo, useState } from 'react';
 import type { Trace, Values } from '@weave/contracts';
 import { toText } from '../api/index';
 import { RequestUsage } from '../approval/PromptDetails';
 import { formatDateTime } from '../projects/logic';
-import { useModalDialog } from '../projects/useModalDialog';
 import {
   formatDuration,
   shortRunId,
-  traceFooterText,
   traceLabel,
   traceLevel,
   traceSummary,
   type TraceLevel,
 } from './runLogic';
-import { useRunTrace } from './useRunTrace';
 
 const levelText: Record<TraceLevel, string> = {
   info: '信息',
@@ -291,105 +288,5 @@ export function TraceEntry({
         </details>
       </details>
     </li>
-  );
-}
-
-/** Modal detail view used by discussion reports and delivery evidence requests. */
-export default function RunTraceDialog({
-  projectId,
-  runId,
-  title,
-  filter,
-  refreshKey,
-  nodeLabel,
-  onLocate,
-  onClose,
-}: {
-  projectId: string;
-  runId: string;
-  title: string;
-  filter: { node?: string; invocation?: string; evidence?: string };
-  refreshKey: number;
-  nodeLabel?: (slotId: string) => string;
-  onLocate?: (slotId: string) => void;
-  onClose: () => void;
-}) {
-  const dialog = useRef<HTMLDialogElement>(null);
-  const { onCancel } = useModalDialog({ dialog, onClose });
-  const { entries, more, loading, loadingMore, error, loadMore, reload } = useRunTrace(
-    projectId,
-    runId,
-    filter,
-    refreshKey,
-  );
-  return (
-    <dialog
-      ref={dialog}
-      className="report run-trace-dialog"
-      aria-labelledby="run-trace-dialog-title"
-      onCancel={onCancel}
-    >
-      <header>
-        <h2 id="run-trace-dialog-title">{title}</h2>
-        <button type="button" className="proj-btn" onClick={onClose}>
-          关闭
-        </button>
-      </header>
-      <p className="run-hint">
-        来自项目运行轨迹，按当前筛选条件读取；展开行可查看工具参数、结果、耗时与上下文注入。
-      </p>
-      {error && (
-        <p role="alert" className="proj-alert">
-          {error}
-        </p>
-      )}
-      {loading && !entries.length && <p role="status">正在读取调用记录…</p>}
-      {!loading && !error && !entries.length && <p>没有匹配的调用记录。</p>}
-      {!!entries.length && (
-        <ul className="run-log-rows">
-          {entries.map((row) => (
-            <TraceEntry
-              key={row.id}
-              row={row}
-              nodeLabel={nodeLabel?.(row.nodeInvocationId)}
-              onLocate={
-                onLocate
-                  ? () => {
-                      onLocate(row.nodeInvocationId);
-                      onClose();
-                    }
-                  : undefined
-              }
-            />
-          ))}
-        </ul>
-      )}
-      {(entries.length > 0 || more || loadingMore) && (
-        <div className="run-log-foot">
-          <small role="status">
-            {loadingMore
-              ? '正在读取更多记录…'
-              : loading
-                ? '正在刷新记录…'
-                : traceFooterText(entries.length, more)}
-          </small>
-          {more && (
-            <button
-              type="button"
-              className="proj-btn"
-              disabled={loading || loadingMore}
-              onClick={() => void loadMore()}
-            >
-              {loadingMore ? '正在读取…' : '加载更多'}
-            </button>
-          )}
-        </div>
-      )}
-      {error && (
-        <button type="button" className="proj-btn" onClick={reload}>
-          重试
-        </button>
-      )}
-    </dialog>
   );
 }

@@ -83,7 +83,7 @@ console.log(PROJECT_FORMAT, projects.templatesSummary().length);
 | [leases.ts](src/leases.ts) | `ProjectLeaseRegistry`：跨进程工程根目录锁、引用计数、编辑会话续约与路径身份核对 |
 | [projects.ts](src/projects.ts) | 工程生命周期、目录迁移、资源与资源库、运行目录与缺失依赖 |
 
-工程清单使用 `weave.project/3`，资源文件使用 `weave.resource/3`，运行镜像使用 `weave.run/3`，本机状态使用 `weave.local/1`。资源 ID 由 `safeId` 校验，写入通过临时文件改名完成。资源文件直接保存 `{format, kind, id, name, version, value}`：同一身份只有一份当前正文，`version` 仅作内部并发校验；旧 `versions` 数组格式、未知格式或文件名与 ID 不符的内容报 `RESOURCE_FORMAT_UNSUPPORTED`，保留原文件而不自动迁移。[单份资源与引用](../../docs/backend/resources.md)规定保存、冲突与引用语义。
+工程清单使用 `weave.project/3`，资源文件使用 `weave.resource/3`，运行镜像使用 `weave.run/3`，本机状态使用 `weave.local/1`。资源 ID 由 `safeId` 校验，写入通过临时文件改名完成。资源文件直接保存 `{format, kind, id, name, version, value}`，工程工作流另保存 `createdAt`：同一身份只有一份当前正文，`version` 仅作内部并发校验；旧 `versions` 数组格式、未知格式或文件名与 ID 不符的内容报 `RESOURCE_FORMAT_UNSUPPORTED`，保留原文件而不自动迁移。[单份资源与引用](../../docs/backend/resources.md)规定保存、冲突与引用语义。
 
 ## 单份资源与模板
 

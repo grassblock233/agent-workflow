@@ -103,7 +103,7 @@ flowchart TD
 
 | 包 | 维护的能力 | 可引用的项目包 |
 | --- | --- | --- |
-| [client](../../packages/client/README.md) | 欢迎页、工程外壳、画布、群聊、审批、交付，以及桌面导航适配器与标题栏外壳 | 以 `import type` 引用 `@weave/contracts`，从 `@weave/workflow/graph` 复用纯图校验；不依赖 Electron |
+| [client](../../packages/client/README.md) | 欢迎页、工程外壳、画布、群聊、审批，以及桌面导航适配器与标题栏外壳 | 以 `import type` 引用 `@weave/contracts`，从 `@weave/workflow/graph` 复用纯图校验；不依赖 Electron |
 | [contracts](../../packages/contracts/README.md) | 客户端、Core 与拆出包共用的公开请求、响应和视图类型 | 只引用 workflow、agent-node、system-prompt、tool、llm-api 的类型 |
 | [core](../../packages/core/README.md) | 应用服务、工程与运行协调、事务调度、宿主适配器、能力装配、工程终端、Git 清单与事件源 | projects、runtime、delivery、dao、workflow、workflow-modules、contracts、agent-node、tool、tool-file、llm-api、log、skill、skill-filesystem、tool-skill、mcp-client、mcp-manager、terminal |
 | [delivery](../../packages/delivery/README.md) | 受审 Git 结果核验、受审文件与差异读取 | contracts、dao、workflow-modules |

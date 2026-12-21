@@ -52,7 +52,7 @@ await dispose(agent, 'review');
 
 ### 角色模板与临时定义
 
-`resolveDefinition(source, catalog)` 从宿主提供的角色目录选取定义。模板来源使用 `{type: 'template', templateId: 'tester', overrides: {maxSteps: 40}}`。覆盖项按顶层字段替换，结果经深复制，原模板不变。不存在的名称报 `UNKNOWN_AGENT_TEMPLATE`。临时来源使用 `{type: 'temporary', definition: {name: '测试员', systemPrompt: '核对边界条件'}}`，不会写入目录。
+`resolveDefinition(source, catalog)` 从宿主提供的角色目录选取定义。模板来源使用 `{type: 'template', templateId: 'tester', overrides: {parallel: 4}}`。覆盖项按顶层字段替换，结果经深复制，原模板不变。不存在的名称报 `UNKNOWN_AGENT_TEMPLATE`。临时来源使用 `{type: 'temporary', definition: {name: '测试员', systemPrompt: '核对边界条件'}}`，不会写入目录。
 
 [Core](../core/README.md) 在启动时固定可用目录。例如运行启动时测试角色为 v2，运行期间发布 v3，同一运行新建的修复角色仍从原目录解析。执行时继续核对授权。普通图节点的 `config.template` 或 `config.definition` 由宿主解析，和编排器传给 `resolveDefinition` 的来源结构分开。
 
@@ -64,7 +64,7 @@ await dispose(agent, 'review');
 | `model`、`maxOutput`、`temperature` | 宿主解析模型引用。输出默认使用模型上限，可降低。温度须为有限数 |
 | `tools`、`optionalTools` | 必需工具缺失时拒绝绑定，可选工具仅绑定存在的名称。不支持工具的模型不能搭配必需工具 |
 | `enableFinishTask` | 默认开启，模型支持原生工具时提供 `finish_task` |
-| `maxSteps`、`parallel` | 正安全整数。步数默认不限，工具并行默认 8 |
+| `parallel` | 正安全整数，工具并行默认 8 |
 | `resultBudget` | 每份助手响应的工具结果预算，默认 100,000 个 Unicode 码点，允许非负安全整数 |
 | `context` | [上下文策略](../context/README.md)，可调整窗口、压缩触发比和总结重点 |
 | `inputs` | 外部输入端口声明：名称、类型（String/Number/Boolean/JSON/File/Directory）、必填、说明和默认值；名称唯一 |
@@ -97,12 +97,9 @@ await dispose(agent, 'review');
 
 ```mermaid
 flowchart TD
-    A[创建调用] --> B{还有步数吗}
-    B -->|否| W[等待增额、解除限制或结束]
-    W -->|继续| B
-    B -->|是| C[组装输入并请求模型]
+    A[创建调用] --> C[组装输入并请求模型]
     C -->|中断| R[保留片段和原因]
-    R -->|明确重发| B
+    R -->|明确重发| C
     C -->|完整响应| D{包含工具调用吗}
     D -->|否| E[自然完成]
     D -->|是| F[执行当前批次]
@@ -110,7 +107,7 @@ flowchart TD
     G -->|恢复| F
     F -->|收齐结果| H[按调用 ID 回填并检查业务阻塞]
     H -->|唯一完成工具成功| I[显式完成]
-    H -->|继续| B
+    H -->|继续| C
     H -->|阻塞| J[返回 blocked]
 ```
 
@@ -120,12 +117,13 @@ flowchart TD
 
 | 等待原因 | 恢复方式 |
 | --- | --- |
-| `step_limit` | `{add: 10}` 增加 10 步，`'unlimited'` 解除本次限制，`'end'` 结束调用 |
 | `model_interrupted` | `'retry'` 保持额度重发，`{output: 16384}` 调整本次调用剩余步骤的输出预留，`'end'` 以原原因失败 |
 | 工具审批 | 按原目标重新核对权限，审批只决定该操作能否执行 |
 | 业务提问、子调用、外部效果核对 | 结算原工具，不重放已完成项 |
 
-例如同一步依次读取文件、询问空标题规则、写入说明。提问时保存读取结果和尚未执行的写入参数。回答后先结算提问，再按原参数和当前授权处理写入。完成整批后才检查下一步限额。若写入内容取决于回答，模型须在收到回答后的新步骤发起写入。
+例如同一步依次读取文件、询问空标题规则、写入说明。提问时保存读取结果和尚未执行的写入参数。回答后先结算提问，再按原参数和当前授权处理写入。若写入内容取决于回答，模型须在收到回答后的新步骤发起写入。
+
+步骤数用于记录调用过程。旧定义中的 `maxSteps` 会被忽略。旧检查点已有的步骤上限待办仍可作答，选择继续后沿原调用推进。
 
 宿主可使用 `Bindings.additionalTools` 与 `Bindings.environment` 提供当前调用的权限和环境说明。画布记忆工具由宿主随授权连线挂载，角色的 `tools` 和 `optionalTools` 不接受记忆工具名。
 

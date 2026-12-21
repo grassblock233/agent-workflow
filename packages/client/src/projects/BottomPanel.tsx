@@ -1,27 +1,21 @@
 import { useErrorToast } from '../primitives/SuccessToasts';
-import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
-import type { ProjectInfo, Values } from '@weave/contracts';
+import { useEffect, useMemo, useState } from 'react';
+import type { ProjectInfo } from '@weave/contracts';
 import { ProjectGitTask, type ProjectGitState } from './ProjectGit';
 import { status, type NodeCatalog } from '../api/index';
 import { projects } from '../api/projects';
 import Icon, { type IconName } from '../primitives/Icon';
 import type { RunFocus, RunSnapshot } from '../run/types';
-import RunDelivery from '../run/RunDelivery';
 import {
   bottomPendingTotal,
-  deliveryOf,
   issuesFor,
   pendingItems,
   type BottomIssue,
   type BottomPending,
 } from './bottomLogic';
-import { formatOpenedAt, type ProjectPageView } from './logic';
+import type { ProjectPageView } from './logic';
 import VerticalResize from './VerticalResize';
-// xterm and its stylesheet are only loaded when the 终端 tab is actually opened; snapshots and
-// server-rendered tests never pull in the terminal bundle.
-const TerminalPanel = lazy(() => import('./TerminalPanel'));
-
-export type BottomTab = 'pending' | 'issues' | 'delivery' | 'terminal';
+export type BottomTab = 'pending' | 'issues';
 
 const bottomTabs: {
   id: BottomTab;
@@ -30,14 +24,7 @@ const bottomTabs: {
 }[] = [
   { id: 'pending', label: '待处理', icon: 'clock-history' },
   { id: 'issues', label: '问题', icon: 'exclamation-triangle' },
-  { id: 'delivery', label: '输出与交付', icon: 'file-earmark-text' },
-  { id: 'terminal', label: '终端', icon: 'terminal' },
 ];
-
-/** Snapshot reading keeps 待处理/问题/输出与交付; the live terminal is hidden. */
-export function visibleBottomTabs(snapshot: boolean): BottomTab[] {
-  return snapshot ? ['pending', 'issues', 'delivery'] : ['pending', 'issues', 'delivery', 'terminal'];
-}
 
 type Props = {
   project: ProjectInfo;
@@ -51,19 +38,13 @@ type Props = {
   /** The active workflow's bound run (last or live), or the snapshot run while reading history. */
   run?: RunSnapshot;
   snapshot?: boolean;
-  /** Local live subscription for the bound run; false for ended runs and snapshots. */
-  live?: boolean;
-  online?: boolean;
-  deliveryRevision?: number;
   validation?: string;
-  /** Re-read the bound run snapshot (delivery retry/reconcile refresh). */
+  /** Re-read the bound run snapshot. */
   onRefreshRun?: () => void;
   /** Open a project-wide pending item: switch workflow, locate frame/node, reopen question/approval. */
   onOpenPending?: (item: BottomPending) => void;
   /** Focus a node inside a run (current or another workflow). */
   onFocusRun?: (runId: string, focus?: RunFocus) => void;
-  /** Show a trace/evidence dialog for a delivery/trace reference. */
-  onInspectEvidence?: (evidence: string) => void;
 };
 
 function Empty({
@@ -87,13 +68,10 @@ function Empty({
 }
 
 export default function BottomPanel({ collapsed, ...props }: Props & { collapsed: boolean }) {
-  const slot = useRef<HTMLDivElement>(null);
-  // Content stays mounted while collapsed: the terminal session/stream and unsent terminal
-  // input survive panel collapse and tab switches. The slot clips content through CSS.
   return (
-    <div className="studio-bottom-slot" ref={slot} data-collapsed={collapsed} inert={collapsed}>
+    <div className="studio-bottom-slot" data-collapsed={collapsed} inert={collapsed}>
       <div>
-        <PanelContent {...props} collapsed={collapsed} />
+        <PanelContent {...props} />
       </div>
     </div>
   );
@@ -104,41 +82,18 @@ function PanelContent({
   project,
   projectId,
   nodes,
-  tab: requestedTab,
+  tab,
   onTab,
   onCollapse,
   onOpenPage,
   run,
   snapshot = false,
-  live = false,
-  online = false,
-  deliveryRevision = 0,
   validation,
   onRefreshRun,
   onOpenPending,
   onFocusRun,
-  onInspectEvidence,
-  collapsed,
-}: Props & { collapsed: boolean }) {
-  const tabs = useMemo(
-    () => bottomTabs.filter((item) => visibleBottomTabs(snapshot).includes(item.id)),
-    [snapshot],
-  );
-  const tab: BottomTab = tabs.some((item) => item.id === requestedTab)
-    ? requestedTab
-    : snapshot && requestedTab === 'terminal'
-      ? 'pending'
-      : requestedTab;
+}: Props) {
   const [pendingSnapshots, setPendingSnapshots] = useState<Record<string, RunSnapshot>>({});
-  // The terminal is mounted lazily on first open, then kept mounted (hidden) across tab
-  // switches and snapshots so sessions and pending input are not lost.
-  const [terminalOpened, setTerminalOpened] = useState(
-    () => !snapshot && requestedTab === 'terminal',
-  );
-  useEffect(() => {
-    if (!snapshot && tab === 'terminal') setTerminalOpened(true);
-  }, [snapshot, tab]);
-
   const pendingCounts = project.runs
     .filter((item) => item.pending > 0)
     .map((item) => item.id + ':' + item.pending)
@@ -200,7 +155,6 @@ function PanelContent({
     ? []
     : project.runs.filter((item) => item.pending > 0 && !loadedPendingRuns.has(item.id));
 
-  const delivery = tab === 'delivery' && run ? deliveryOf(run) : undefined;
   const issues = issuesFor(project, run, nodes);
   const report = useErrorToast();
 
@@ -209,33 +163,12 @@ function PanelContent({
       if (!snapshot) onOpenPage('settings');
       return;
     }
-    const runId = issue.runId ?? run?.id;
-    if (!runId) return;
-    if (issue.action === 'delivery') {
-      if (runId === run?.id) onTab('delivery');
-      else onFocusRun?.(runId, { tab: 'canvas' });
-      return;
-    }
-    if (issue.action === 'run') {
-      onFocusRun?.(runId, { tab: 'run' });
-      return;
-    }
-    if (issue.action === 'node') {
-      if (runId === run?.id)
-        onFocusRun?.(runId, {
-          ...(issue.node ? { node: issue.node } : {}),
-          ...(issue.slotId ? { slotId: issue.slotId } : {}),
-          tab: 'run',
-        });
-      else
-        onFocusRun?.(runId, {
-          ...(issue.node ? { node: issue.node } : {}),
-          ...(issue.slotId ? { slotId: issue.slotId } : {}),
-          tab: 'run',
-        });
-      return;
-    }
-    onFocusRun?.(runId, { tab: 'run' });
+    if (!issue.runId || !issue.action) return;
+    onFocusRun?.(issue.runId, {
+      ...(issue.node ? { node: issue.node } : {}),
+      ...(issue.slotId ? { slotId: issue.slotId } : {}),
+      tab: 'run',
+    });
   }
 
   function openPending(item: BottomPending) {
@@ -256,7 +189,7 @@ function PanelContent({
       />
       <header className="studio-bottom-head">
         <div className="studio-bottom-tabs" role="tablist" aria-label="底部面板页签">
-          {tabs.map((item) => (
+          {bottomTabs.map((item) => (
             <button
               key={item.id}
               type="button"
@@ -379,7 +312,7 @@ function PanelContent({
             {issues.length ? (
               <div className="studio-log-list">
                 {issues.map((issue) => {
-                  const disabled = snapshot && issue.action === 'settings';
+                  const disabled = !issue.action || (snapshot && issue.action === 'settings');
                   const content = (
                     <>
                       <span>
@@ -391,7 +324,7 @@ function PanelContent({
                           {issue.detail ? ' · ' + issue.detail : ''}
                         </small>
                       </span>
-                      <Icon name="chevron-right" size={13} />
+                      {!disabled && <Icon name="chevron-right" size={13} />}
                     </>
                   );
                   return disabled ? (
@@ -423,63 +356,7 @@ function PanelContent({
             )}
           </>
         )}
-        {tab === 'delivery' && (
-          <>
-            {run ? (
-              <>
-                <div className="studio-bottom-title">
-                  <span>
-                    <strong>{run.title || run.workflow.name}</strong>
-                    <small>
-                      {run.workflow.name} · 运行 {run.id.slice(0, 8)} · {status(run.status)}
-                      {snapshot ? ' · 只读快照' : ''}
-                      {delivery?.has ? '' : ' · 暂无输出与交付'}
-                    </small>
-                  </span>
-                </div>
-                {delivery?.has ? (
-                  <RunDelivery
-                    runId={run.id}
-                    view={run}
-                    live={live && !snapshot}
-                    online={online && !snapshot}
-                    snapshot={snapshot}
-                    deliveryRevision={deliveryRevision}
-                    refresh={() => onRefreshRun?.()}
-                    inspect={(evidence) => onInspectEvidence?.(evidence)}
-                  />
-                ) : (
-                  <Empty
-                    icon="file-earmark-text"
-                    title="这次运行还没有输出与交付"
-                    hint="运行完成后，出口数据、规格、受审文件与待核对操作会汇总到这里。"
-                  />
-                )}
-              </>
-            ) : (
-              <Empty
-                icon="file-earmark-text"
-                title="当前工作流还没有运行"
-                hint="启动一次运行后，这里只显示该工作流绑定运行的结果、产物与交付，不会混入其他工作流的输出。"
-              />
-            )}
-          </>
-        )}
-        {terminalOpened && (
-          <div className="studio-bottom-terminal" hidden={snapshot || tab !== 'terminal'}>
-            <Suspense fallback={<p className="proj-hint" role="status">正在打开终端…</p>}>
-              <TerminalPanel
-                projectId={projectId}
-                active={!snapshot && tab === 'terminal' && !collapsed}
-              />
-            </Suspense>
-          </div>
-        )}
       </div>
     </section>
   );
 }
-
-/** Formatting helper kept for bottom rows that show when a background run last opened. */
-export { formatOpenedAt };
-export type { BottomPending, Values };

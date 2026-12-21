@@ -265,7 +265,6 @@ test('普通节点即使引用管理角色也不能创建成员或转授技能�
       systemPrompt: '管理成员。',
       tools: [],
       agentManage: true,
-      maxSteps: 20,
       skills: [{ id: 'mgr-skill', source: 'project-agents', mode: 'auto', required: true }],
       mcp: [{ serverId: 'mock', tools: ['echo'], loading: 'on-demand', required: true }],
     },

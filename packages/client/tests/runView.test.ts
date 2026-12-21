@@ -111,15 +111,15 @@ function renderTextNode(root: PublicFrame) {
   }));
 }
 
-test('输入和普通文本节点直接渲染本轮输出并保留阅读操作', () => {
+test('输入和普通文本节点直接渲染本轮输出并保留复制操作', () => {
   for (const type of ['input', 'constant', 'template', 'concat', 'merge'] as const) {
     const key = type === 'input' || type === 'constant' ? 'value' : 'text';
     const root = frame('root', { nodes: [node('n', type)], edges: [] }, [
       slot('s', 'n', 'completed', { input: { material: '上游材料' }, output: { [key]: '**正文**' } }),
     ]);
     const html = renderTextNode(root);
-    assert.match(html, /复制原文.*放大阅读.*<strong>正文<\/strong>/s, type);
-    assert.doesNotMatch(html, /上游材料|<details|选择输出端口|原始 JSON/, type);
+    assert.match(html, /复制原文.*<strong>正文<\/strong>/s, type);
+    assert.doesNotMatch(html, /上游材料|<details|选择输出端口|原始 JSON|放大阅读/, type);
   }
 });
 
@@ -144,7 +144,7 @@ test('出口按运行端口顺序预览 Markdown，保留未命名结果且不�
     }),
   ], { portLabels: { out: { inputs: { missing: '未接入', requirement: '需求规格', design: '设计规格' } } } });
   const html = renderTextNode(root);
-  assert.match(html, /需求规格.*设计规格.*extra.*复制原文.*放大阅读/s);
+  assert.match(html, /需求规格.*设计规格.*extra.*复制原文/s);
   assert.doesNotMatch(html, /原始 JSON|复制 JSON|原始数据/);
   assert.match(html, /<h1>番茄钟<\/h1>.*<table>.*<strong>暂停<\/strong>/s);
   assert.doesNotMatch(html, /未接入|未选中的正文|<summary|工作流结果/);
@@ -155,8 +155,8 @@ test('出口单端口直接展示正文，不显示折叠栏或端口选择器',
     slot('end-1', 'out', 'completed', { input: { text: '**已完成**' } }),
   ]);
   const html = renderTextNode(root);
-  assert.match(html, /复制原文.*放大阅读.*<strong>已完成<\/strong>/s);
-  assert.doesNotMatch(html, /<details|工作流结果|选择输出端口/);
+  assert.match(html, /复制原文.*<strong>已完成<\/strong>/s);
+  assert.doesNotMatch(html, /<details|工作流结果|选择输出端口|放大阅读/);
 });
 
 test('检查器：数据边显示端点、轮次与传递值', () => {

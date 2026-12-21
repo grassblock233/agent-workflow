@@ -169,7 +169,8 @@ test('HTTP：模板、工程创建更新、工作流与角色当前定义、校�
   });
   assert.equal(createdFlow.status, 200);
   const flow = await createdFlow.json();
-  assert.deepEqual(Object.keys(flow).sort(), ['id', 'value', 'version']);
+  assert.deepEqual(Object.keys(flow).sort(), ['createdAt', 'id', 'value', 'version']);
+  assert.ok(Number.isFinite(Date.parse(flow.createdAt)));
   assert.equal(flow.id, 'extra');
   assert.equal(flow.version, 1);
   const savedFlow = await (
@@ -180,6 +181,7 @@ test('HTTP：模板、工程创建更新、工作流与角色当前定义、校�
     })
   ).json();
   assert.equal(savedFlow.version, 2);
+  assert.equal(savedFlow.createdAt, flow.createdAt);
   const conflict = await call('PUT', `projects/${info.id}/workflows/extra`, {
     value: { name: '冲突', graph: main.value.graph },
     expectedVersion: 1,
@@ -200,6 +202,7 @@ test('HTTP：模板、工程创建更新、工作流与角色当前定义、校�
   assert.equal(createdAgent.status, 200);
   const agent = await createdAgent.json();
   assert.equal(agent.version, 1);
+  assert.equal(Object.hasOwn(agent.value, 'maxSteps'), false);
   const savedAgent = await (
     await call('PUT', `projects/${info.id}/agents/role`, {
       value: { ...agent.value, name: '角色二' },

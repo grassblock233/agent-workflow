@@ -1,6 +1,6 @@
 # @weave/desktop
 
-织序 Weave 的 Linux x64 桌面外壳与随包 Host。本包负责单实例、应用私有目录、多窗口与工程窗口路由、自定义标题栏与菜单、原生目录/定位/下载、窗口几何与主题、Host 子进程生命周期、固定来源协议与通信代理、托盘与系统通知、统一退出与异常恢复，以及主进程、预加载脚本和 Host 的构建与 DEB 打包。公共工作台见 [@weave/client](../../packages/client/README.md)，Web 服务入口见 [@weave/server](../../apps/server/README.md)，工程终端与 Git 清单行为见[工程终端与 Git 变更](../../docs/guides/workspace.md)，进程与包边界见[架构说明](../../docs/development/architecture.md#7-桌面应用与-host-边界)。
+织序 Weave 的 Linux x64 桌面外壳与随包 Host。本包负责单实例、应用私有目录、多窗口与工程窗口路由、自定义标题栏与菜单、原生目录/定位/下载、窗口几何与主题、Host 子进程生命周期、固定来源协议与通信代理、托盘与系统通知、统一退出与异常恢复，以及主进程、预加载脚本和 Host 的构建与 DEB 打包。公共工作台见 [@weave/client](../../packages/client/README.md)，Web 服务入口见 [@weave/server](../../apps/server/README.md)，Git 清单行为见[工程 Git 变更](../../docs/guides/workspace.md)，进程与包边界见[架构说明](../../docs/development/architecture.md#7-桌面应用与-host-边界)。
 
 ## 进程与启动
 
@@ -45,7 +45,7 @@ SSE 响应保持 `text/event-stream`、原事件边界与增量到达，不先�
 
 ### 工程终端
 
-工程终端由 Host 内的 [@weave/terminal](../../packages/terminal/README.md) 管理，页面通过代理访问 `/api/v1/projects/:id/terminals` 及其事件流，沿用会话 Cookie、CSRF 与代理允许列表规则。终端会话绑定 Host 代次的登录会话与工程；Host 换代、重启或停止后旧会话列表为空，不伪装为在线。关闭工程或迁移目录时 Host 先结束所属终端并报告未完成清理；服务停止时回收全部会话。终端输入、输出、环境与窗口尺寸不进入运行快照、轨迹、诊断日志、通知或退出摘要，退出摘要的“后台进程”只统计 Agent 的后台 Shell 操作。桌面端真实 PTY 的打包条件见[打包与标识](#打包与标识)。
+工程终端由 Host 内的 [@weave/terminal](../../packages/terminal/README.md) 管理，终端接口通过代理提供 `/api/v1/projects/:id/terminals` 及其事件流，沿用会话 Cookie、CSRF 与代理允许列表规则。终端会话绑定 Host 代次的登录会话与工程；Host 换代、重启或停止后旧会话列表为空，不伪装为在线。关闭工程或迁移目录时 Host 先结束所属终端并报告未完成清理；服务停止时回收全部会话。终端输入、输出、环境与窗口尺寸不进入运行快照、轨迹、诊断日志、通知或退出摘要，退出摘要的“后台进程”只统计 Agent 的后台 Shell 操作。桌面端真实 PTY 的打包条件见[打包与标识](#打包与标识)。
 
 ## 窗口与路由
 
@@ -140,7 +140,7 @@ npm run test:desktop
 
 打包前构建脚本建立资源允许清单：`host/`、`web/`、`templates/`、`pages/`、`icons/` 与 `licenses/`，并拒绝 `.env`、`.git`、一般 `node_modules`、测试、`data/`、`logs/`、隐藏文件、source map 与构建机绝对路径；唯一例外是随包终端需要的 `host/node_modules/node-pty/`（`package.json`、`LICENSE`、`lib/` 非测试 JS 与 `build/Release/` Linux x64 原生模块）。清单记录每个资源的尺寸和 SHA-256，`node-pty` 的许可证进入 `THIRD-PARTY-NOTICES.md`。Host 入口打包 workspace 包与 npm 生产依赖，保留 Node 内建模块，并处理 DAO 的 `001.sql`、`tool-file` 搜索 Worker 与 `node-pty` 原生模块三处动态路径；打包结果不依赖 `tsx`、Vite 或仓库 `node_modules` 链接。electron-builder 以仓库内已安装的 Electron 解包目录作为 `electronDist`，并关闭自动收集工作区依赖。
 
-随包 Host 携带 Linux x64 的 `node-pty` 运行时，`@weave/terminal` 通过运行时 `require` 从 `resources/host/node_modules/node-pty` 加载真实 PTY，终端工具栏显示正常 PTY 模式。原生模块缺失、ABI 不匹配或启动失败时才退回持久 shell 并标记“降级 shell”，这是错误恢复路径而非常规桌面形态；Web 与开发服务同样从仓库依赖加载真实 PTY。`npm ci` 需允许 `node-pty@1.1.0` 安装脚本，并在 Linux x64 主机上重新安装依赖以获得对应原生模块。DEB 的元数据、摘要和大小随资源清单与原生模块变化，发布记录以实际构建产物为准。
+随包 Host 携带 Linux x64 的 `node-pty` 运行时，`@weave/terminal` 通过运行时 `require` 从 `resources/host/node_modules/node-pty` 加载真实 PTY。原生模块缺失、ABI 不匹配或启动失败时才退回持久 shell 并标记“降级 shell”，这是错误恢复路径而非常规桌面形态；Web 与开发服务同样从仓库依赖加载真实 PTY。`npm ci` 需允许 `node-pty@1.1.0` 安装脚本，并在 Linux x64 主机上重新安装依赖以获得对应原生模块。DEB 的元数据、摘要和大小随资源清单与原生模块变化，发布记录以实际构建产物为准。
 
 ## 安全边界
 

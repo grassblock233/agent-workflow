@@ -35,6 +35,7 @@ export type ProjectResourceFile<T> = {
   id: string;
   name: string;
   version: number;
+  createdAt?: string;
   value: T;
 };
 
@@ -207,8 +208,18 @@ export function parseResourceFile<T>(
     id: v.id,
     name: v.name,
     version: v.version as number,
+    ...(kind === 'workflow' && typeof v.createdAt === 'string' && Number.isFinite(Date.parse(v.createdAt))
+      ? { createdAt: new Date(v.createdAt).toISOString() }
+      : {}),
     value: v.value as T,
   };
+}
+
+/** Legacy workflows predate creation metadata. Never infer creation from modification time. */
+function withWorkflowCreation<T>(file: ProjectResourceFile<T> | undefined, path: string) {
+  if (!file || file.kind !== 'workflow' || file.createdAt) return file;
+  const birth = statSync(path, { throwIfNoEntry: false })?.birthtimeMs ?? 0;
+  return { ...file, createdAt: new Date(birth).toISOString() };
 }
 
 export function readResourceFile<T>(
@@ -216,14 +227,15 @@ export function readResourceFile<T>(
   kind: ResourceKind,
   id: string,
 ): ProjectResourceFile<T> | undefined {
+  const path = resourceFile(projectPath, kind, id);
   let raw: string;
   try {
-    raw = readFileSync(resourceFile(projectPath, kind, id), 'utf8');
+    raw = readFileSync(path, 'utf8');
   } catch {
     return;
   }
   try {
-    return parseResourceFile<T>(JSON.parse(raw), kind);
+    return withWorkflowCreation(parseResourceFile<T>(JSON.parse(raw), kind), path);
   } catch {
     return;
   }
@@ -243,7 +255,8 @@ export function listResourceFiles<T>(projectPath: string, kind: ResourceKind): P
     const id = name.slice(0, -5);
     let parsed: ProjectResourceFile<T> | undefined;
     try {
-      parsed = parseResourceFile<T>(JSON.parse(readFileSync(join(dir, name), 'utf8')), kind);
+      const path = join(dir, name);
+      parsed = withWorkflowCreation(parseResourceFile<T>(JSON.parse(readFileSync(path, 'utf8')), kind), path);
     } catch {
       throw Error('RESOURCE_FORMAT_UNSUPPORTED ' + kind + '/' + id);
     }

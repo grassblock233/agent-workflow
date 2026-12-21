@@ -80,7 +80,6 @@ export type AgentDefinition = {
   skills?: SkillBinding[];
   /** MCP tool selections bound to this role. Missing means no MCP access. */
   mcp?: McpBinding[];
-  maxSteps?: number;
   enableFinishTask?: boolean;
   maxOutput?: number;
   temperature?: number;
@@ -126,13 +125,12 @@ export type Step = {
   toolNames?: string[];
 };
 type Control = { id: string; prompt: Prompt };
-export type Decision = 'retry' | 'end' | 'unlimited' | { add: number } | { output: number };
+export type Decision = 'retry' | 'end' | { output: number };
 export type Invocation = {
   finalizing?: boolean;
   id: string;
   input: string;
   steps: number;
-  limit?: number;
   requests: Step[];
   status: 'running' | 'waiting' | 'paused' | 'completed' | 'failed' | 'cancelled' | 'blocked';
   pending?: { requestId: string; request: Prepared };
@@ -256,8 +254,7 @@ export function validateAgentDefinition(def: AgentDefinition) {
       def.resultBudget !== null &&
       (!Number.isSafeInteger(def.resultBudget) || def.resultBudget < 0)) ||
     (def.temperature !== undefined && !Number.isFinite(def.temperature)) ||
-    (def.enableFinishTask !== undefined && typeof def.enableFinishTask !== 'boolean') ||
-    (def.maxSteps !== undefined && (!Number.isSafeInteger(def.maxSteps) || def.maxSteps < 1))
+    (def.enableFinishTask !== undefined && typeof def.enableFinishTask !== 'boolean')
   )
     throw Error('INVALID_AGENT');
   if ([...(def.tools ?? []), ...(def.optionalTools ?? [])].some(
@@ -404,10 +401,12 @@ export function createInstance(
   model: Model,
   environment: string[] = [],
 ): Instance {
+  const copy = structuredClone(definition);
+  Reflect.deleteProperty(copy, 'maxSteps');
   return {
     id: randomUUID(),
     scope,
-    definition: structuredClone(definition),
+    definition: copy,
     model: structuredClone(model),
     state: 'idle',
     memory: memory(definition.systemPrompt, environment),
@@ -430,7 +429,6 @@ export function invoke(a: Instance, input: string, id: string = randomUUID()): I
     steps: 0,
     requests: [],
     status: 'running',
-    limit: a.definition.maxSteps,
     commits: {},
   };
   task(a.memory, input);
@@ -696,10 +694,8 @@ async function run(a: Instance, i: Invocation, b: Bindings): Promise<Invocation>
       if (decision === 'end')
         return end(a, i, 'failed', (i.control.prompt.details as { code?: string })?.code ?? i.reason);
       if (i.control.prompt.kind === 'step_limit') {
-        if (decision === 'unlimited') delete i.limit;
-        else if (typeof decision === 'object' && 'add' in decision && Number.isSafeInteger(decision.add) && decision.add > 0)
-          i.limit = i.steps + decision.add;
-        else throw Error('INVALID_DECISION');
+        // Old checkpoints can still have a pending step-limit prompt.
+        if (decision !== 'retry') throw Error('INVALID_DECISION');
       } else if (decision === 'retry' || (typeof decision === 'object' && 'output' in decision)) {
         if (typeof decision === 'object') {
           if (decision.output > (a.definition.maxOutput ?? a.model.maxOutput))
@@ -726,14 +722,6 @@ async function run(a: Instance, i: Invocation, b: Bindings): Promise<Invocation>
       }
       const definitions = stepTools.definitions();
       const output = i.retryOutput ?? a.definition.maxOutput ?? a.model.maxOutput;
-      if (!i.finalizing && i.limit !== undefined && i.steps >= i.limit)
-        return control(
-          i,
-          'step_limit',
-          '本次调用已到步骤上限',
-          ['增加 10 步', '解除本次限制', '结束调用'],
-          { steps: i.steps },
-        );
       await b.beforePrepare?.();
       const prompt = agentPrompt(a.definition, stepTools);
       let prepared: Prepared;

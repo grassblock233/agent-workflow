@@ -40,7 +40,7 @@
   }
 }
 @media (min-width: 1101px) and (prefers-reduced-motion: no-preference) {
-  .studio-sidebar[data-collapsed='false'] :is(.studio-wordmark, .studio-nav-label, .studio-count, .studio-workflow-arrow, .studio-workflow-list) {
+  .studio-sidebar[data-collapsed='false'] :is(.studio-wordmark, .studio-nav-label, .studio-count, .studio-workflow-arrow) {
     animation: sidebar-reveal 140ms ease-out both;
   }
 }
@@ -198,16 +198,33 @@
   font-weight: 600;
   font-variant-numeric: tabular-nums;
 }
+.studio-workflow-group {
+  display: grid;
+  grid-template-rows: 1fr;
+  flex: none;
+  margin: 0 0 5px 20px;
+  transition:
+    grid-template-rows var(--studio-panel-duration) var(--ease),
+    margin-bottom var(--studio-panel-duration) var(--ease);
+}
+.studio-workflow-group[data-collapsed='true'] {
+  grid-template-rows: 0fr;
+  margin-bottom: -1px;
+}
 .studio-workflow-list {
   display: flex;
   flex-direction: column;
   gap: 1px;
-  flex: none;
-  margin: 0 0 5px 20px;
+  min-height: 0;
+  overflow: clip;
 }
 .studio-workflow-arrow {
   display: flex;
   color: var(--muted);
+  transition: transform var(--studio-panel-duration) var(--ease);
+}
+.studio-nav-item[aria-expanded='false'] .studio-workflow-arrow {
+  transform: rotate(-90deg);
 }
 .studio-workflow-row {
   position: relative;
@@ -215,15 +232,35 @@
 .studio-workflow-row .studio-workflow-link {
   padding-inline: 32px 34px;
 }
+.studio-workflow-row .studio-workflow-grip,
 .studio-workflow-row .studio-workflow-delete {
   position: absolute;
   top: 50%;
-  right: 2px;
   transform: translateY(-50%);
   color: var(--muted);
 }
+.studio-workflow-row .studio-workflow-delete { right: 2px; }
+.studio-workflow-row .studio-workflow-grip {
+  left: 2px;
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+}
+.studio-workflow-list.is-sorting .studio-workflow-row.is-dragging {
+  z-index: 1;
+  border-radius: 8px;
+  background: var(--surface);
+  box-shadow: var(--shadow-card);
+}
+.studio-workflow-row.is-dragging .studio-workflow-grip { cursor: grabbing; }
+@media (prefers-reduced-motion: no-preference) {
+  .studio-workflow-list.is-sorting .studio-workflow-row:not(.is-dragging) {
+    transition: transform 140ms var(--ease);
+  }
+}
 @media (hover: hover) and (pointer: fine) {
-  .studio-workflow-row:not(:hover) .studio-workflow-delete:not(:focus-visible) {
+  .studio-workflow-row:not(:hover) .studio-workflow-delete:not(:focus-visible),
+  .studio-workflow-row:not(:hover):not(.is-dragging) .studio-workflow-grip:not(:focus-visible) {
     opacity: 0;
     pointer-events: none;
   }
@@ -584,6 +621,9 @@
   display: flex;
 }
 .studio-canvas-area {
+  --studio-bottom-restore-offset: 14px;
+  --studio-bottom-restore-height: 28px;
+  --studio-bottom-restore-clearance: calc(var(--studio-bottom-restore-offset) + var(--studio-bottom-restore-height) + 8px);
   position: relative;
   flex: 1;
   min-width: 0;
@@ -592,6 +632,13 @@
   overflow: hidden;
   isolation: isolate;
   background: var(--paper);
+}
+.studio-canvas-stage {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
 }
 .studio-editor-pane {
   --studio-card-inset: 12px;
@@ -1094,14 +1141,14 @@
 .proj-btn.studio-bottom-restore {
   flex: none;
   white-space: nowrap;
-  min-height: 28px;
+  min-height: var(--studio-bottom-restore-height);
   padding: 3px 8px;
   font-size: 12px;
   position: absolute;
-  bottom: 14px;
+  bottom: var(--studio-bottom-restore-offset);
   left: 50%;
   transform: translateX(-50%);
-  z-index: 12;
+  z-index: 10;
   box-shadow: var(--shadow-card);
 }
 .studio-run-mode {
@@ -1350,6 +1397,9 @@
   }
   .studio-card[data-collapsed='true'] {
     transform: translateX(24px);
+  }
+  .studio-canvas-stage:has(> .studio-bottom-restore) ~ .studio-card {
+    bottom: var(--studio-bottom-restore-clearance);
   }
   .studio-bottom {
     height: 200px;

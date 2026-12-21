@@ -4,27 +4,11 @@
   border-top: 1px solid var(--line);
   padding: 14px 0;
 }
-.topic summary,
-.outcome summary {
+.topic summary {
   cursor: pointer;
   font-size: 14px;
   font-weight: 600;
   line-height: 1.7;
-}
-.outcome {
-  border: 1px solid var(--line);
-  border-radius: 14px;
-  padding: 16px;
-  min-width: 0;
-  background: var(--surface);
-}
-.outcome p,
-.outcome h3 {
-  margin: 0;
-}
-.outcome code {
-  font-size: 13px;
-  overflow-wrap: anywhere;
 }
 .discussion .avatar {
   display: grid;

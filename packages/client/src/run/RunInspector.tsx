@@ -221,7 +221,6 @@ export function NodeInspector({
             node && textResultNodes.has(node.type) ? (
               <WorkflowResult
                 result={result}
-                title={isEnd ? '工作流结果' : title}
                 labels={isEnd ? portLabels?.inputs : portLabels?.outputs}
                 ports={isEnd || node.type === 'wait' ? node.config.inputs : node.config.outputs}
               />

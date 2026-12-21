@@ -2,7 +2,6 @@ import type { Operation, PublicFrame, Snapshot, Trace, Values } from '@weave/con
 import type { NodeCatalog } from '../api/index';
 import type { RunSnapshot } from '../run/types';
 import { nodeTitle } from '../workflow/graph';
-import { hasResultOutput } from '../run/runLogic';
 
 export type BottomLevel = 'info' | 'warn' | 'error';
 
@@ -41,13 +40,6 @@ export type BottomDiscussion = {
   nodeLabel?: string;
 };
 
-export type BottomDelivery = {
-  has: boolean;
-  output?: Values;
-  unknownOperations: { id: string; kind: string; status: string }[];
-  cleanups: string[];
-};
-
 export type BottomIssue = {
   id: string;
   severity: 'error' | 'warn';
@@ -57,7 +49,7 @@ export type BottomIssue = {
   runId?: string;
   node?: string;
   slotId?: string;
-  action?: 'delivery' | 'settings' | 'node' | 'run';
+  action?: 'settings' | 'node' | 'run';
 };
 
 /** Root frame, current child frames, and superseded/history frames in depth-first order. */
@@ -175,26 +167,6 @@ export function discussionItems(snapshot: Snapshot, nodes?: NodeCatalog): Bottom
   });
 }
 
-/** Output, delivery, artifact and unresolved-operation summary for one run. */
-export function deliveryOf(snapshot: Snapshot): BottomDelivery {
-  const unknownOperations = snapshot.operations
-    .filter((op) => op.status === 'unknown' || op.status === 'partial')
-    .map((op) => ({ id: op.id, kind: op.kind, status: op.status }));
-  const cleanups = snapshot.cleanup ?? [];
-  const has =
-    snapshot.output !== undefined ||
-    !!snapshot.deliveries?.length ||
-    hasResultOutput(snapshot.graph) ||
-    unknownOperations.length > 0 ||
-    cleanups.length > 0;
-  return {
-    has,
-    ...(snapshot.output !== undefined ? { output: snapshot.output } : {}),
-    unknownOperations,
-    cleanups,
-  };
-}
-
 export function issuesFor(
   project: { missing: { kind: string; id: string; reason: string }[] },
   snapshot?: Snapshot,
@@ -240,6 +212,7 @@ export function issuesFor(
       title: `${statusLabel}：${snapshot.reason}`,
       detail: snapshot.reason,
       runId: snapshot.id,
+      action: 'run',
     });
   }
   for (const frame of framesOf(snapshot.graph)) {
@@ -271,7 +244,6 @@ export function issuesFor(
           ? '结果未知，重跑前需要先核对，避免重复执行。'
           : '只有部分效果得到确认，重跑前需要先核对。',
       runId: snapshot.id,
-      action: 'delivery',
     });
   }
   if (snapshot.cleanup?.length)
@@ -282,7 +254,6 @@ export function issuesFor(
       title: '尚未完成清理',
       detail: snapshot.cleanup.join('、'),
       runId: snapshot.id,
-      action: 'delivery',
     });
   return out;
 }
