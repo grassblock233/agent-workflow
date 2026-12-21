@@ -41,3 +41,5 @@ Status: implemented
 ## Testing
 
 [任务板测试](../../../../packages/workflow-modules/tests/board.test.ts)覆盖原子认领、重放、资格、补充任务范围、释放改派与就绪提示。[自主协作集成](../../../../tests/integration/team-autonomy.test.ts)覆盖竞争认领、补充任务、重规划、改派核对、收尾检查、用户消息、唤醒额度与历史回读；[执行集成](../../../../tests/integration/team.test.ts)、[交付集成](../../../../tests/integration/team-delivery.test.ts)与[两轮交付](../../../../tests/integration/two-rounds.test.ts)覆盖调度、中断恢复和审查退回。客户端逻辑与渲染测试覆盖团队图模型、版本选择、草稿隔离与只读状态。
+
+运行中失败命令回滚、阻塞重规划清理以及有效模型与角色资格校验见[团队运行中的命令回滚与重规划清理](../bug-fix/2026-12-21-team-command-rollback-and-replan-cleanup.md)。

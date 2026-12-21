@@ -190,9 +190,9 @@ export function snapshot(j: Job): Snapshot {
             id,member,task,invocation,started,ended,text,blocked,released,sha,unchanged,
           })),
         })),
-        trees:leases.map(({id,generation,writer,reason,tree})=>({
+        trees:leases.map(({id,generation,writer,reason,tree,team})=>({
           id,generation,writer,reason,version:tree.version,branch:tree.branch,path:tree.path,
-          head:tree.head,removed:tree.removed,
+          head:tree.head,removed:tree.removed,...(team ? { team } : {}),
         })),
       })),
     } : {}),

@@ -25,7 +25,7 @@ import {
   type RunTask,
   type Team,
 } from './board';
-import { acquire, baseline, finish, writable } from './leases';
+import { acquire, baseline, finish, quiesceTeam, writable } from './leases';
 import {
   checked,
   constrained,
@@ -552,23 +552,32 @@ async function schedule(
     ctx.save('team.closing');
   }
 }
-export async function closeTeam(rt: TeamRuntime, b: ExecutionBoard) {
+export async function closeTeam(
+  rt: TeamRuntime,
+  ctx: Execution,
+  b: ExecutionBoard,
+  reason = '团队关闭',
+): Promise<{ ok: true } | { ok: false; reason: string }> {
   const t = b.teams.at(-1);
-  if (!t || t.status === 'closed') return;
-  for (const a of t.assignments) {
-    if (a.ended !== undefined) continue;
-    const m = t.members.find((member) => member.id === a.member);
-    if (m) await rt.stopCall(m.instance, b.slot).catch(() => undefined);
-    if (b.leases.some((lease) => lease.writer === a.id)) throw Error('CLEANUP_UNCONFIRMED');
-    settle(t, a, '团队关闭', a.task ? { blocked: '团队关闭' } : undefined);
+  if (!t || t.status === 'closed') return { ok: true };
+  const quiesced = await quiesceTeam(rt, ctx, b, t, reason);
+  if (!quiesced.ok) {
+    const cause = '现场待核对' + (quiesced.task ? '（任务 ' + quiesced.task + '）' : '');
+    t.status = 'blocked';
+    t.blockReason = cause;
+    return { ok: false, reason: cause };
   }
-  if (b.leases.some((lease) => lease.writer && lease.team === t.id))
-    throw Error('CLEANUP_UNCONFIRMED');
+  if (b.leases.some((lease) => lease.writer && lease.team === t.id)) {
+    t.status = 'blocked';
+    t.blockReason = '写入权未收回';
+    return { ok: false, reason: '写入权未收回' };
+  }
   for (const m of t.members) {
     await rt.releaseRole(m.instance, b.slot);
     m.status = 'released';
   }
   t.status = 'closed';
+  return { ok: true };
 }
 export async function executeTeam(rt: TeamRuntime, ctx: Execution): Promise<Outcome> {
   const boards = (rt.job.boards ??= []);
@@ -576,7 +585,8 @@ export async function executeTeam(rt: TeamRuntime, ctx: Execution): Promise<Outc
   let b = boards.find((b) => b.run === ctx.run.id && b.frame === ctx.frame.id && b.owner === owner);
   if (ctx.node.config.mode === 'summary') {
     if (!b || !['closed', 'handed'].includes(b.teams.at(-1)?.status ?? '')) throw Error('INVALID_OWNER');
-    await closeTeam(rt, b);
+    const closed = await closeTeam(rt, ctx, b, '团队关闭');
+    if (!closed.ok) return { status: 'blocked', reason: closed.reason };
     const { outcome } = await rt.agent(ctx, {
       key: 'summary',
       definition: constrained(
@@ -624,7 +634,8 @@ export async function executeTeam(rt: TeamRuntime, ctx: Execution): Promise<Outc
     boards.push(b);
   } else if (b.slot !== ctx.slot.id) {
     if (b.design !== design) throw Error('DESIGN_CHANGED');
-    await closeTeam(rt, b);
+    const closed = await closeTeam(rt, ctx, b, '团队交接');
+    if (!closed.ok) return { status: 'blocked', reason: closed.reason };
     b.slot = ctx.slot.id;
     startDraft(b, feedback ?? '重新编排');
   }
@@ -667,7 +678,8 @@ export async function executeTeam(rt: TeamRuntime, ctx: Execution): Promise<Outc
       if (!answer) return waiting(id, 'team_limit');
       if (answer[0][0] === '终止') return { status: 'cancelled' };
     }
-    await closeTeam(rt, b);
+    const closed = await closeTeam(rt, ctx, b, '团队交接');
+    if (!closed.ok) return { status: 'blocked', reason: closed.reason };
     counts[back.from] = used + 1;
     startDraft(b, reason);
     resetPlan(ctx);

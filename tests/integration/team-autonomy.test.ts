@@ -1088,6 +1088,188 @@ test('B05 越界补充任务转交编排器重规划，循环被拒绝且批准�
   assert.equal(gen1Wake.length >= 2, true);
 });
 
+test('运行中拒绝过期版本或未知团队的消息不破坏团队状态', async (t) => {
+  let started!: () => void;
+  const startedWork = new Promise<void>((resolve) => (started = resolve));
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => (release = resolve));
+  t.after(() => release());
+  const driver = teamDriver({
+    plan: () => plan(task('A')),
+    planText: '计划',
+    consult: (data) =>
+      data.tasks[0]?.sha ? answer('已协调') : notify(data, ['A'], (name) => '@' + name + ' 请认领任务 A'),
+    wake: (_member, step) => (step === 0 ? answer('', claim('A', 1)) : answer('已认领')),
+    work: async (item, step) => {
+      if (step === 0) {
+        started();
+        await gate;
+        return answer(
+          '',
+          call('write_file', { path: item.id + '.txt', content: item.id }),
+          call('submit_task_result', { files: [item.id + '.txt'] }, 'submit-' + item.id),
+        );
+      }
+      return answer('完成 ' + item.id);
+    },
+    summary: () => answer('总结'),
+  });
+  const env = environment(t, Array(30).fill(driver));
+  t.after(() => env.s.close());
+  const workflowId = env.s.library.publish('workflows', { name: '失败命令回滚', graph: graph(false) }).id;
+  const { runId } = await env.s.start({ workspaceId: env.workspaceId, workflowId });
+  await startedWork;
+  const before = env.s.snapshot(runId);
+  const team = before.boards![0]!.teams[0]!;
+  const member = team.members[0]!;
+  assert.throws(
+    () =>
+      env.s.message(
+        runId,
+        before.version,
+        { teamId: 'missing-team', to: member.id, body: '无效地址', wake: true },
+        'bad-team',
+      ),
+    /TEAM_INACTIVE/,
+  );
+  assert.equal(env.s.snapshot(runId).version, before.version);
+  assert.throws(
+    () =>
+      env.s.message(
+        runId,
+        before.version - 1,
+        { teamId: team.id, to: member.id, body: '过期版本', wake: true },
+        'stale-version',
+      ),
+    /VERSION_CONFLICT/,
+  );
+  // The running runtime still owns the same board objects after both failed commands.
+  assert.equal(env.s.snapshot(runId).boards![0]!.teams[0]!.tasks[0]!.sha, undefined);
+  release();
+  await env.s.idle();
+  const view = env.s.snapshot(runId);
+  assert.equal(view.status, 'completed', view.reason + ' requests=' + env.requests.length);
+  assert.equal(view.boards![0]!.teams[0]!.tasks[0]!.sha?.length, 40);
+});
+
+test('阻塞后同槽重规划先停止挂起写入者并收回工作树', async (t) => {
+  let aWorkCalls = 0;
+  const driver = teamDriver({
+    plan: (generation) => (generation === 1 ? plan(task('A'), task('B')) : plan(task('A'))),
+    planText: '计划',
+    consult: (data) => {
+      if (data.tasks.every((item) => item.sha)) return answer('已协调');
+      const ready = data.tasks.filter(
+        (item) =>
+          !item.owner &&
+          item.depends.every((dep) => data.tasks.find((entry) => entry.id === dep)?.sha),
+      );
+      return ready.flatMap((item) =>
+        notify(data, [item.member], (name) => '@' + name + ' 请认领任务 ' + item.id),
+      );
+    },
+    wake: (member, step, r) => {
+      if (step !== 0) return answer('已认领');
+      const history = JSON.stringify(r.messages);
+      const taskId = member === 'B' && history.includes('任务 B') ? 'B' : 'A';
+      return answer('', claim(taskId, 1));
+    },
+    work: (item, step) => {
+      if (item.id === 'B') {
+        if (step === 0) return answer('', call('report_blocker', { reason: '现场阻塞' }, 'blocker-B'));
+        return answer('已阻塞');
+      }
+      if (step === 0) {
+        aWorkCalls += 1;
+        if (aWorkCalls === 1) return answer('', call('wait_agent'));
+        return answer(
+          '',
+          call('write_file', { path: 'A.txt', content: 'A' }, 'write-A'),
+          call('submit_task_result', { files: ['A.txt'] }, 'submit-A'),
+        );
+      }
+      return answer('完成 A');
+    },
+    consultText: '已协调',
+    summary: () => answer('总结'),
+  });
+  const env = environment(t, Array(60).fill(driver));
+  t.after(() => env.s.close());
+  const workflowId = env.s.library.publish('workflows', {
+    name: '阻塞重规划',
+    graph: feedbackGraph(2),
+  }).id;
+  const { runId } = await env.s.start({ workspaceId: env.workspaceId, workflowId });
+  await env.s.idle();
+  const view = env.s.snapshot(runId);
+  assert.equal(view.status, 'completed', view.reason + ' requests=' + env.requests.length);
+  const board = view.boards![0]!;
+  assert.equal(board.plans.length, 2);
+  assert.equal(board.teams.length, 2);
+  assert.equal(board.teams[0]!.status, 'closed');
+  // The suspended writer was stopped and its clean lease released before the next generation.
+  const suspended = board.teams[0]!.assignments.find((item) => item.task === 'A');
+  assert.ok(suspended?.released);
+  assert.equal(board.teams[0]!.tasks.find((item) => item.id === 'A')!.sha, undefined);
+  assert.equal(board.teams[1]!.tasks.find((item) => item.id === 'A')!.sha?.length, 40);
+  assert.equal(board.teams[1]!.status, 'closed');
+});
+
+test('阻塞重规划遇到未提交改动时保留隔离并阻止下一轮', async (t) => {
+  const driver = teamDriver({
+    plan: () => plan(task('A'), task('B')),
+    planText: '计划',
+    consult: (data) => {
+      if (data.tasks.every((item) => item.sha)) return answer('已协调');
+      const ready = data.tasks.filter(
+        (item) =>
+          !item.owner &&
+          item.depends.every((dep) => data.tasks.find((entry) => entry.id === dep)?.sha),
+      );
+      return ready.flatMap((item) =>
+        notify(data, [item.member], (name) => '@' + name + ' 请认领任务 ' + item.id),
+      );
+    },
+    wake: (member, step, r) => {
+      if (step !== 0) return answer('已认领');
+      const history = JSON.stringify(r.messages);
+      const taskId = member === 'B' && history.includes('任务 B') ? 'B' : 'A';
+      return answer('', claim(taskId, 1));
+    },
+    work: (item, step) => {
+      if (item.id === 'B') {
+        if (step === 0) return answer('', call('report_blocker', { reason: '现场阻塞' }, 'blocker-B'));
+        return answer('已阻塞');
+      }
+      if (step === 0)
+        return answer('', call('write_file', { path: 'A.txt', content: '未提交' }, 'write-A'));
+      if (step === 1) return answer('', call('wait_agent'));
+      return answer('不应继续');
+    },
+    consultText: '已协调',
+    summary: () => answer('总结'),
+  });
+  const env = environment(t, Array(50).fill(driver));
+  t.after(() => env.s.close());
+  const workflowId = env.s.library.publish('workflows', {
+    name: '脏现场重规划',
+    graph: feedbackGraph(2),
+  }).id;
+  const { runId } = await env.s.start({ workspaceId: env.workspaceId, workflowId });
+  await env.s.idle();
+  const view = env.s.snapshot(runId);
+  assert.equal(view.status, 'blocked', view.reason + ' requests=' + env.requests.length);
+  assert.match(view.reason ?? '', /现场待核对/);
+  const board = view.boards![0]!;
+  assert.equal(board.teams.length, 1);
+  const team = board.teams[0]!;
+  // The terminal checkpoint closes membership, but the isolated site and reason stay recorded.
+  assert.equal(team.status, 'closed');
+  const blocked = team.tasks.find((item) => item.id === 'A')!;
+  assert.match(blocked.blocker ?? '', /现场待核对/);
+  assert.equal(board.trees.find((tree) => tree.id === 'A')?.reason, '改派或释放前现场待核对');
+});
+
 test('B04 单并发下成员在协调调用中等待回复，等待不占工作名额且不重复执行', async (t) => {
   let bReplied = false;
   const driver = teamDriver({

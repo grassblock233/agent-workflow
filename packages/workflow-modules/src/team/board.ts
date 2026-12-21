@@ -248,6 +248,7 @@ export function putTask(board: Board, task: TaskSpec, expected?: number) {
     !task.member || draft.members.some((m) => m.name === task.member),
     'UNKNOWN_MEMBER',
   );
+  ensureRoleAssignee(draft.members, task);
   const previous = draft.tasks.find((t) => t.id === task.id);
   ensure(
     expected === undefined ? !previous : previous?.revision === expected,
@@ -261,6 +262,19 @@ export function putTask(board: Board, task: TaskSpec, expected?: number) {
   dependencies(tasks);
   draft.tasks = tasks;
   return next.revision;
+}
+function ensureRoleAssignee(
+  members: readonly { name: string; template: string }[],
+  task: TaskSpec,
+) {
+  if (!task.role || !task.assignee) return;
+  const assignee = members.find((m) => m.name === task.assignee);
+  if (assignee && assignee.template !== task.role)
+    throw new BoardError('INVALID_TASK', {
+      task: task.id,
+      role: task.role,
+      assignee: task.assignee,
+    });
 }
 export function finalize(board: Board, slot?: string) {
   const draft = board.draft;
@@ -276,6 +290,7 @@ export function finalize(board: Board, slot?: string) {
       'UNKNOWN_MEMBER',
     );
     ensure(!t.role || draft.members.some((m) => m.template === t.role), 'UNKNOWN_ROLE');
+    ensureRoleAssignee(draft.members, t);
   }
   sameTreeOrdered(draft.tasks, deps);
   const previous = board.plans.at(-1);
@@ -354,10 +369,11 @@ export function occupied(team: Team) {
 }
 export function eligible(team: Team, task: RunTask, member: Member) {
   if (member.status === 'released') return false;
-  if (task.assigneeId) return member.id === task.assigneeId;
-  if (task.assignee) return member.name === task.assignee;
-  if (task.role) return member.template === task.role;
-  return true;
+  let eligible = true;
+  if (task.assigneeId) eligible = member.id === task.assigneeId;
+  else if (task.assignee) eligible = member.name === task.assignee;
+  if (task.role) eligible = eligible && member.template === task.role;
+  return eligible;
 }
 export function candidates(team: Team, task: RunTask) {
   return team.members.filter((m) => eligible(team, task, m));

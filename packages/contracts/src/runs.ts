@@ -190,6 +190,8 @@ export type TeamBoardView = {
   }[];
   trees: {
     id: string; generation: number; version: number; branch: string; path: string; head: string;
+    /** Team generation that owns this lease when the same logical tree is leased again. */
+    team?: string;
     writer?: string; reason?: string; removed?: boolean;
   }[];
 };

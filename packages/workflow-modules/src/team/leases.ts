@@ -161,12 +161,14 @@ export async function quiesceTeam(
   t: Team,
   reason: string,
 ): Promise<{ ok: boolean; code?: string; task?: string }> {
+  let first: { ok: boolean; code?: string; task?: string } | undefined;
   for (const a of t.assignments) {
     if (a.ended !== undefined) continue;
     const result = await quiesceAssignment(rt, ctx, b, t, a, reason);
-    if (!result.ok) return result;
+    // Stop and verify every open assignment; a dirty site must not leave other calls running.
+    if (!result.ok && !first) first = result;
   }
-  return { ok: true };
+  return first ?? { ok: true };
 }
 
 // Closing membership revokes future calls. It does not prove that an in-flight write succeeded.

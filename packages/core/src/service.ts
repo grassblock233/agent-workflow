@@ -193,6 +193,43 @@ function agentLocations(graph: Graph, prefix=''): Graph['nodes'] {
   });
 }
 
+type RollbackNode =
+  | { kind: 'value'; value: unknown }
+  | { kind: 'array'; original: unknown[]; items: RollbackNode[] }
+  | { kind: 'object'; original: Record<string, unknown>; entries: [string, RollbackNode][] };
+
+/**
+ * Capture an undo tree that keeps references to the original containers and objects. Rollback
+ * restores them in place, so pending team callbacks holding a board/team/assignment reference do
+ * not diverge from the persisted state after a failed command.
+ */
+function rollbackSnapshot(value: unknown): RollbackNode {
+  if (Array.isArray(value))
+    return { kind: 'array', original: value, items: value.map(rollbackSnapshot) };
+  if (value && typeof value === 'object') {
+    const original = value as Record<string, unknown>;
+    return {
+      kind: 'object',
+      original,
+      entries: Object.entries(original).map(([key, item]) => [key, rollbackSnapshot(item)]),
+    };
+  }
+  return { kind: 'value', value };
+}
+
+function restoreRollback(node: RollbackNode): unknown {
+  if (node.kind === 'value') return node.value;
+  if (node.kind === 'array') {
+    node.original.length = 0;
+    for (const item of node.items) node.original.push(restoreRollback(item));
+    return node.original;
+  }
+  const keys = new Set(node.entries.map(([key]) => key));
+  for (const key of Object.keys(node.original)) if (!keys.has(key)) delete node.original[key];
+  for (const [key, item] of node.entries) node.original[key] = restoreRollback(item);
+  return node.original;
+}
+
 export class Service {
   readonly db: Database;
   readonly repositories: Repositories;
@@ -1672,13 +1709,17 @@ export class Service {
       const fields = { version: job.version, seq: job.seq, updatedAt: job.updatedAt };
       const runFields = { status: run.status, revision: run.revision, feedbackLimit: run.feedbackLimit };
       const states = allSlots(job).map((s) => [s, { status: s.status, revision: s.revision }] as const);
-      const shellPolicy = job.shellPolicy;
-      const interactions = structuredClone(job.interactions);
-      const operations = { ...job.operations };
-      const boards = job.boards ? structuredClone(job.boards) : undefined;
+      const boards = job.boards ? rollbackSnapshot(job.boards) : undefined;
+      const interactions = rollbackSnapshot(job.interactions);
+      const operations = rollbackSnapshot(job.operations);
+      const shellPolicy = rollbackSnapshot(job.shellPolicy);
       this.db.afterRollback(() => {
-        Object.assign(job, fields, { interactions, operations, shellPolicy });
-        if (boards) job.boards = boards;
+        Object.assign(job, fields, {
+          interactions: restoreRollback(interactions),
+          operations: restoreRollback(operations),
+          shellPolicy: restoreRollback(shellPolicy),
+        });
+        if (boards) job.boards = restoreRollback(boards) as Job['boards'];
         else delete job.boards;
         Object.assign(run, runFields);
         for (const [s, prev] of states) Object.assign(s, prev);

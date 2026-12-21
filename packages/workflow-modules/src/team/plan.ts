@@ -376,8 +376,11 @@ export function supplementMember(
       .filter((m) => m.template === spec.template)
       .map((m) => m.model ?? defaultModel),
   );
-  if (spec.model && !approvedModels.has(spec.model))
-    throw new BoardError('REPLAN_REQUIRED', { reason: 'model', model: spec.model });
+  // Omitting the model falls back to the template default. Validate that effective model too,
+  // otherwise a new member could cross the model range approved in the plan.
+  const effectiveModel = spec.model ?? defaultModel;
+  if (!approvedModels.has(effectiveModel))
+    throw new BoardError('REPLAN_REQUIRED', { reason: 'model', model: effectiveModel });
   if (t.members.filter((m) => m.status !== 'released').length >= b.limits.members)
     throw new BoardError('MEMBER_LIMIT');
   const role = memberRole(rt, ctx, spec);

@@ -10,6 +10,7 @@ import {
   claim,
   claimTask,
   decide,
+  eligible,
   finalize,
   progress,
   propose,
@@ -26,6 +27,7 @@ import {
   userMessage,
   type Board,
 } from '../src/team/board';
+import { supplementMember } from '../src/team/plan';
 
 function task(id: string, tree = id, depends: string[] = []) {
   return {
@@ -101,6 +103,13 @@ test('角色资格与明确执行者在定稿时校验', () => {
   const three = draft();
   putTask(three, { ...task('A'), role: 'executor', assignee: 'A' }, 1);
   assert.doesNotThrow(() => finalize(three));
+  const four = draft();
+  four.limits.members = 4;
+  propose(four, { name: 'R', template: 'reviewer' });
+  assert.throws(
+    () => putTask(four, { ...task('A'), role: 'reviewer', assignee: 'A' }, 1),
+    /INVALID_TASK/,
+  );
 });
 test('团队任务缺省未认领，认领按修订原子写入且重放不重复', () => {
   const { board, team, a, b } = approved();
@@ -160,6 +169,58 @@ test('明确限定执行者或角色模板的任务校验资格', () => {
   assert.equal(claimTask(b, team, a, 'i', 'k', 'A', 1).task.owner, a);
   assert.throws(() => claimTask(b, team, a, 'i', 'k2', 'B', 1), /TASK_FORBIDDEN/);
   assert.equal(claimTask(b, team, reviewer, 'i', 'k3', 'B', 1).task.owner, reviewer);
+  // A legacy/inconsistent role + assigneeId pair must still satisfy both restrictions.
+  assert.equal(
+    eligible(team, { ...team.tasks[0]!, role: 'reviewer', assigneeId: a }, team.members[0]!),
+    false,
+  );
+  assert.equal(
+    eligible(team, { ...team.tasks[0]!, role: 'reviewer', assigneeId: reviewer }, team.members[2]!),
+    true,
+  );
+});
+
+test('补充成员省略模型时使用有效默认模型并校验批准范围', () => {
+  const board: Board = {
+    run: 'run',
+    frame: 'frame',
+    owner: 'lead',
+    instance: 'P',
+    design: '原文',
+    limits: { members: 4, concurrency: 2, wakes: 10 },
+    plans: [],
+    teams: [],
+  };
+  startDraft(board, '首次');
+  propose(board, { name: 'A', template: 'executor', model: 'fast' });
+  putTask(board, { ...task('A'), assignee: 'A' });
+  decide(board, finalize(board).digest, { kind: 'automatic', opinion: '' });
+  const team = activate(board, (member) => 'inst-' + member.name);
+  const rt = {
+    role: (_template: string, override?: { model?: string }) => ({
+      name: 'executor',
+      systemPrompt: '执行',
+      tools: [],
+      model: override?.model ?? 'fixture',
+      agentManage: false,
+      graphEdit: false,
+    }),
+    checkRole: () => undefined,
+    createRole: () => 'inst-new',
+  } as unknown as Parameters<typeof supplementMember>[0];
+  const ctx = {
+    node: { config: { participants: ['executor'], models: ['fast', 'fixture'] } },
+    slot: {},
+  } as unknown as Parameters<typeof supplementMember>[1];
+  const execution = board as unknown as Parameters<typeof supplementMember>[2];
+  const current = team as unknown as Parameters<typeof supplementMember>[3];
+  assert.throws(
+    () => supplementMember(rt, ctx, execution, current, { name: 'C', template: 'executor' }, 'P'),
+    /REPLAN_REQUIRED/,
+  );
+  assert.doesNotThrow(() =>
+    supplementMember(rt, ctx, execution, current, { name: 'C', template: 'executor', model: 'fast' }, 'P'),
+  );
 });
 test('分派只接受已认领任务，进展校验修订并释放分派', () => {
   const { board, team, a, b, c } = approved();
