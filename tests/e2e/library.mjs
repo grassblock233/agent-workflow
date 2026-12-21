@@ -1,4 +1,5 @@
 import { chromium } from 'playwright';
+import { createServer as createHttpServer } from 'node:http';
 import { once } from 'node:events';
 import { mkdtemp, rm, mkdir, access, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -85,23 +86,24 @@ try {
   await createProject('资源验收工程', 'proj-src', 'requirement-analysis');
   await page.waitForURL(/#project\/[^/]+\/workflow\/requirement-analysis/);
 
-  // 模型库：缺凭据时测试直接报告且不发送请求。
-  await nav('模型库').click();
-  await page.getByRole('heading', { name: '模型库' }).waitFor();
-  const modelRow = page.locator('.lib-row').filter({ hasText: '最大输出' }).first();
-  for (const [before, after, label] of [['default', 'max', '最大'], ['max', 'default', '跟随供应商']]) {
-    await modelRow.getByRole('button', { name: '编辑', exact: true }).click();
-    const dialog = page.getByRole('dialog', { name: '编辑模型' });
-    const effort = dialog.getByLabel('默认思考强度');
+  assert.equal(await nav('模型库').count(), 0);
+  await button('工程菜单').click();
+  await button('设置').click();
+  await button('模型配置').click();
+  const panelModels = page.locator('.model-settings');
+  const provider = page.locator('.model-provider').filter({ hasText: 'DeepSeek' }).first();
+  const defaults = panelModels.getByLabel('工程默认模型');
+  assert.equal(await defaults.inputValue(), 'default');
+  for (const [before, after] of [['default', 'max'], ['max', 'default']]) {
+    await provider.getByRole('button', { name: '编辑', exact: true }).click();
+    await button('模型参数 1').click();
+    const effort = provider.getByLabel('默认思考强度');
     assert.equal(await effort.inputValue(), before);
     await effort.selectOption(after);
-    await dialog.getByRole('button', { name: '保存', exact: true }).click();
-    await dialog.waitFor({ state: 'detached' });
-    await modelRow.getByText('思考 ' + label).waitFor();
+    await provider.getByRole('button', { name: '保存', exact: true }).click();
+    await provider.locator('form').waitFor({ state: 'detached' });
+    await defaults.waitFor();
   }
-  const provider = page.locator('.lib-row').filter({ hasText: 'DeepSeek' }).first();
-  await provider.waitFor();
-  assert.doesNotMatch(await page.locator('.lib-page').innerText(), /· v\d+\b/);
   await provider.getByRole('button', { name: '测试连接', exact: true }).click();
   const testDialog = page.getByRole('dialog', { name: '测试连接' });
   await testDialog.waitFor();
@@ -112,7 +114,55 @@ try {
   assert.match(testText, /未向供应商发送模型请求/);
   await testDialog.getByRole('button', { name: '关闭', exact: true }).click();
   await testDialog.waitFor({ state: 'detached' });
-
+  const mock = createHttpServer((req, res) => {
+    if (req.url !== '/v1/models' || req.headers.authorization !== 'Bearer test-local-key') res.writeHead(401);
+    res.end(JSON.stringify({ data: [{id:'sample-alpha'}, {id:'sample-beta'}] }));
+  }).listen(0, '127.0.0.1');
+  await once(mock, 'listening');
+  try {
+    await button('添加模型提供商').click();
+    const form = panelModels.locator('form');
+    await form.getByLabel('Provider ID').fill('sample-api');
+    await form.getByLabel('API 地址').fill('http://127.0.0.1:' + mock.address().port + '/v1');
+    await form.getByLabel('API 密钥', {exact:true}).fill('test-local-key');
+    await button('获取可用模型').click();
+    await button('sample-alpha').click();
+    await button('sample-beta').click();
+    await button('模型参数 1').click();
+    await form.getByLabel('上下文窗口').fill('1M');
+    await form.getByLabel('图片').check();
+    await page.setViewportSize({ width: 375, height: 680 });
+    assert.ok(await panelModels.evaluate(el => el.scrollWidth <= el.clientWidth + 1));
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await button('创建提供商').click();
+    const custom = page.locator('.model-provider').filter({hasText:'sample-api'});
+    await custom.getByText('已配置 API 密钥').waitFor();
+    await defaults.selectOption({label:'sample-api · sample-alpha'});
+    await page.waitForFunction(() => document.querySelector('.model-settings select')?.value !== 'default');
+    await defaults.selectOption('default');
+    await page.waitForFunction(() => document.querySelector('.model-settings select')?.value === 'default');
+    await custom.getByRole('button',{name:'编辑'}).click();
+    assert.equal(await form.getByLabel('API 密钥',{exact:true}).inputValue(), '');
+    await button('模型参数 1').click();
+    await button('模型参数 2').click();
+    assert.equal(await form.getByLabel('图片').evaluateAll(els=>els.filter(el=>el.checked).length), 1);
+    assert.ok((await form.getByLabel('上下文窗口').evaluateAll(els=>els.map(el=>el.value))).includes('1048576'));
+    await button('获取可用模型').click();
+    await button('sample-beta').waitFor();
+    await form.getByLabel('清除已保存的密钥').check();
+    await form.getByRole('button', { name: '保存' }).click();
+    await custom.getByText('未配置 API 密钥').waitFor();
+    await custom.getByRole('button',{name:'编辑'}).click();
+    await button('移除模型 2').click();
+    await button('移除模型 1').click();
+    page.once('dialog', dialog => dialog.accept());
+    await form.getByRole('button', { name: '保存' }).click();
+    await custom.getByText('尚未添加模型').waitFor();
+    page.once('dialog', dialog => dialog.accept());
+    await custom.getByRole('button', {name:'删除'}).click();
+    await custom.waitFor({state:'detached'});
+  } finally { mock.close(); }
+  await button('关闭设置').click();
   await nav('能力库').click();
   await page.getByRole('heading', { name: '能力库', exact: true }).waitFor();
   const search = page.getByRole('searchbox', { name: '搜索工具' });
@@ -340,7 +390,7 @@ try {
   await panel.getByRole('button', { name: '收起卡片' }).click();
   await editor.getByRole('button', { name: '展开右侧卡片' }).click();
   await editor.getByLabel('模块名称').fill('未保存模块');
-  await nav('模型库').click();
+  await nav('能力库').click();
   await editor.waitFor({ state: 'hidden' });
   await nav('模块库').click();
   assert.equal(await editor.getByLabel('模块名称').inputValue(), '未保存模块');
@@ -355,21 +405,17 @@ try {
   await moduleDialog.waitFor({ state: 'detached' });
   await page.emulateMedia({ reducedMotion: 'no-preference' });
 
-  // 缺失依赖入口直达工程设置。
   await page.locator('.studio-missing').click();
-  await page.getByRole('heading', { name: '工程设置' }).waitFor();
+  await page.getByRole('heading', { name: '模型配置' }).waitFor();
+  await button('工程设置').click();
   const settingsText = await page.locator('.project-settings').innerText();
-  assert.match(settingsText, /缺失|依赖/);
-  assert.match(settingsText, /凭据/);
-  await page.getByRole('button', { name: /重新检查/ }).click();
-  await page.locator('.success-toast').filter({ hasText: '重新检查完成' }).waitFor();
-  assert.equal(await page.locator('.project-settings').getByText(/重新检查完成/).count(), 0);
+  assert.doesNotMatch(settingsText, /默认模型|依赖完整|缺失依赖|重新检查/);
   assert.match(settingsText, /迁移工程目录/);
   await page.getByRole('heading', { name: '工具与授权' }).waitFor();
   await access(join(second, '.weave', 'project.json'));
 
   assert.deepEqual(errors, []);
-  console.log('模型库、Agent 节点库、能力库、模块库与工程设置浏览器验收通过');
+  console.log('模型配置、Agent 节点库、能力库、模块库与工程设置浏览器验收通过');
 } finally {
   await browser?.close();
   child.kill('SIGTERM');

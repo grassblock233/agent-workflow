@@ -61,7 +61,6 @@ export function visibleCardTabs(snapshot: boolean): CardTab[] {
 type Props = {
   inlineGraph?:import('@weave/contracts').Graph;
   frames?:PublicFrame[];
-  onFrame?:(id:string)=>void;
   collapsed: boolean;
   tab: CardTab;
   project: ProjectInfo;
@@ -356,7 +355,7 @@ export function ModuleCardPanel({
 }
 
 export default function SideCard({
-  frames,onFrame,inlineGraph,
+  frames,inlineGraph,
   collapsed,
   tab,
   project,
@@ -540,7 +539,7 @@ export default function SideCard({
     >
         {inlineGraph && (activeTab==='properties'||activeTab==='run') && (
           <section className="overview-details stack">
-            <p>尚无执行帧</p>
+            {activeTab === 'properties' && <p>尚无执行帧</p>}
             <pre>{JSON.stringify(edge===undefined?inlineGraph.nodes.find(n=>n.id===selected):inlineGraph.edges[edge],null,2)}</pre>
           </section>
         )}
@@ -560,10 +559,6 @@ export default function SideCard({
         )}
         {!collapsed && !inlineGraph && activeTab === 'run' && (
           <>
-            {view && frames && frames.length>1 && <label className="run-frame-select">执行帧
-              <select aria-label="选择子图帧" value={frame?.id} onChange={event=>onFrame?.(event.target.value)}>
-                {frames.map((item,index)=><option key={item.id} value={item.id}>{index?'子图 '+index:'根图'} · {item.status}</option>)}
-              </select></label>}
             {snapshot && view && frame ? (
               <RunInspector
                 projectId={projectId}

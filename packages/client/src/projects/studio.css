@@ -1634,7 +1634,7 @@
     padding-left: 0;
   }
   .appearance-body nav {
-    grid-template-columns: 1fr 1fr;
+    grid-template-columns: repeat(3, 1fr);
     padding: 0 16px;
   }
   .appearance-body nav button { justify-content: center; padding: 8px 2px; }

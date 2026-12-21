@@ -9,7 +9,7 @@ Status: implemented
 ## Decision
 
 - [工程菜单](../../../../packages/client/src/projects/ProjectMenu.tsx)在展开时显示工程名和路径，常驻入口只显示齿轮和设置文字，避免和标题栏重复。关闭复用原有草稿确认、运行占用检查和编辑引用释放。帮助打开固定仓库地址，桌面复用受限外链桥接。
-- 设置窗口分为通用设置与[工程设置](../../../../packages/client/src/library/ProjectSettings.tsx)。旧链接和缺失依赖入口直达工程设置。首次进入才加载工程表单和模板预览，切换分类保持表单挂载。名称只展示一次，省略创建时间和工作区版本，模板与依赖正常时只显示摘要，保留迁移预览、升级确认和授权提示。
+- 设置窗口提供通用设置、[工程设置](../../../../packages/client/src/library/ProjectSettings.tsx)和[模型配置](../../../../packages/client/src/library/ModelSettings.tsx)。旧的模型链接直接打开模型配置，保留当前画布。切换分类保留未提交的表单。工程设置只负责名称、路径迁移和工具授权。
 - 通用设置提供浅色、深色与跟随系统。浏览器用 `weave.appearance` 存储固定选择，切回系统时删除。保留[系统配色与侧栏简化](../simplification/2026-12-18-system-theme.md)中移除全局设置路由、忽略旧主题键的决定，取代仅跟随系统和底部单按钮的限制。
 - 桌面主进程通过 `setTheme` 校验并保存配置，沿用[标题栏与原生交互](2026-12-19-desktop-titlebar-and-native-interactions.md)的窗口广播。`themeSource` 驱动选项，`theme` 驱动渲染，选择同色固定主题也要广播。
 

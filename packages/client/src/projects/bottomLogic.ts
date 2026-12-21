@@ -50,6 +50,7 @@ export type BottomIssue = {
   node?: string;
   slotId?: string;
   action?: 'settings' | 'node' | 'run';
+  dependencyKind?: string;
 };
 
 /** Root frame, current child frames, and superseded/history frames in depth-first order. */
@@ -181,6 +182,7 @@ export function issuesFor(
       title: `${item.kind} ${item.id} 缺失`,
       detail: item.reason,
       action: 'settings',
+      dependencyKind: item.kind,
     });
   }
   if (!snapshot) return out;

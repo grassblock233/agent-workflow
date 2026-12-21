@@ -144,13 +144,17 @@ export function ToolActivityList({ tools, activities }: Pick<ProcessToolGroupSeg
   );
 }
 
+function hasContentBelow(element: HTMLElement) {
+  return element.clientHeight > 0 && element.scrollHeight - element.clientHeight - Math.max(0, element.scrollTop) >= 32;
+}
+
 /**
  * Shared single-agent / multi-agent process reading view.
  *
  * - Chronological replies with grouped, collapsible tool activity (groups default collapsed).
  * - Multi-agent nodes expose a speaker filter ("全部 Agent") over complete groups.
  * - Follows new content while the reader stays at the bottom; scrolling up pauses following and
- *   shows "回到最新" with an unread count.
+ *   shows a down arrow with the unread count in its tooltip.
  */
 export default function ProcessView({
   toolbar,
@@ -197,6 +201,7 @@ export default function ProcessView({
   const [filter, setFilter] = useState<string>('');
   const [open, setOpen] = useState<Set<string>>(() => new Set());
   const [follow, setFollow] = useState(true);
+  const [canJump, setCanJump] = useState(false);
   const [unread, setUnread] = useState(0);
   const body = useRef<HTMLDivElement>(null);
   const previousCount = useRef(0);
@@ -226,6 +231,18 @@ export default function ProcessView({
     overscan: 2,
   });
   const height = list.getTotalSize();
+  // Inspecting details pauses following even when all rows still fit.
+  useLayoutEffect(() => {
+    const element = body.current;
+    if (!element || follow) return;
+    const measure = () => setCanJump(hasContentBelow(element));
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(element);
+    for (const child of Array.from(element.children)) observer.observe(child);
+    return () => observer.disconnect();
+  }, [follow, rows, error, loading]);
+
   const last = visible.at(-1);
   const tail = last?.kind === 'text' ? last.text : last?.kind === 'tools' ? last.summary : last?.id;
   useLayoutEffect(() => {
@@ -259,9 +276,10 @@ export default function ProcessView({
   function onScroll() {
     const element = body.current;
     if (!element) return;
-    const nearBottom = element.scrollHeight - element.scrollTop - element.clientHeight < 32;
-    setFollow(nearBottom);
-    if (nearBottom) setUnread(0);
+    const below = hasContentBelow(element);
+    setCanJump(below);
+    setFollow(!below);
+    if (!below) setUnread(0);
   }
 
   if (error)
@@ -278,6 +296,7 @@ export default function ProcessView({
       </div>
     );
 
+  const latestLabel = unread > 0 ? `回到最新（${unread} 条未读）` : '回到最新';
   const controls = (
       <div className="process-head">
         {!multi && speakers[0] && (
@@ -322,12 +341,13 @@ export default function ProcessView({
           <p className="run-hint">{running ? '等待首条回复…' : '暂无公开发言。'}</p>
         )}
         {renderRows()}
-        {!follow && (
-          <button type="button" className="proj-btn process-latest" onClick={scrollToLatest}>
-            回到最新{unread > 0 ? '（' + unread + ' 条未读）' : ''}
-          </button>
-        )}
       </div>
+      {!follow && canJump && (
+        <button type="button" className="process-latest" onClick={scrollToLatest}
+          aria-label={latestLabel} title={latestLabel}>
+          <Icon name="chevron-down" size={14} />
+        </button>
+      )}
     </div>
   );
 

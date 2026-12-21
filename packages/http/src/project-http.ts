@@ -258,6 +258,48 @@ export function projectRoutes(api: Router, service: Service) {
     send(res, projects.libraryModules(String(req.params.id))),
   );
 
+  api.post('/providers/discover', async (req, res) => {
+    const { id, baseURL, protocol, key } = req.body ?? {};
+    const url = typeof baseURL === 'string' ? URL.parse(baseURL) : null;
+    if (!url || !['http:', 'https:'].includes(url.protocol) || url.username || url.password ||
+        url.search || url.hash || !['chat','responses'].includes(protocol) ||
+        (key !== undefined && typeof key !== 'string')) throw Error('INVALID_PROVIDER');
+    let secret = key;
+    if (!secret && typeof id === 'string') {
+      const saved = service.library.current('providers', id).value;
+      if (saved.baseURL === baseURL && saved.protocol === protocol)
+        secret = service.library.credential(id, saved);
+    }
+    url.pathname = url.pathname.replace(/\/+$/, '') + '/models';
+    try {
+      const response = await fetch(url, {
+        redirect: 'error', signal: AbortSignal.timeout(10000),
+        headers: secret ? { Authorization: 'Bearer ' + secret } : {},
+      });
+      if (!response.ok || !response.body) throw Error();
+      let size = 0;
+      const chunks: Buffer[] = [];
+      const reader = response.body.getReader();
+      while (true) {
+        const { value: chunk, done } = await reader.read();
+        if (done) break;
+        size += chunk.byteLength;
+        if (size > 2_000_000) {
+          await reader.cancel();
+          throw Error();
+        }
+        chunks.push(Buffer.from(chunk));
+      }
+      const { data } = JSON.parse(Buffer.concat(chunks).toString());
+      if (!Array.isArray(data)) throw Error();
+      const ids = data.map(item => item?.id).filter(value =>
+        typeof value === 'string' && value.trim() && value.length <= 256 && (!secret || !value.includes(secret)));
+      send(res, { ids: [...new Set(ids)].sort() });
+    } catch {
+      throw Error('MODEL_DISCOVERY_FAILED');
+    }
+  });
+
   api.post('/providers/:id/test', async (req, res) => {
     send(res, await service.testProvider(String(req.params.id), req.body ?? {}));
   });

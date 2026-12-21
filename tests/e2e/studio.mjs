@@ -566,8 +566,10 @@ try {
   await memoryNode.click();
   await page.keyboard.press('Delete');
   await memoryNode.waitFor({ state: 'detached' });
+  const savedToast = page.getByText('画布已保存', { exact: true });
+  await savedToast.first().waitFor({ state: 'hidden' });
   await page.locator('button[title="保存当前工作流"]').click();
-  await page.getByText('画布已保存', { exact: true }).waitFor();
+  await savedToast.waitFor();
   assert.equal(await page.locator('.react-flow__node').count(), 3);
   assert.equal(await page.locator('.react-flow__edge').count(), 2);
   await page.locator('.react-flow__node').filter({ hasText: '用户输入' }).first().click();
@@ -764,7 +766,8 @@ try {
   const openIcons = await sidebarIcons();
   assert.equal(await workflowGroup.getAttribute('aria-expanded'), 'true');
   const newLink = await page.locator('.studio-workflow-link.is-new').boundingBox();
-  assert.ok((await nav('模型库').boundingBox()).y >= newLink.y + newLink.height);
+  assert.equal(await nav('模型库').count(), 0);
+  assert.ok((await nav('工作流模板库').boundingBox()).y >= newLink.y + newLink.height);
   await workflowGroup.click();
   assert.equal(await workflowGroup.getAttribute('aria-expanded'), 'false');
   assert.equal(await workflowList.getAttribute('inert'), '');
@@ -778,7 +781,7 @@ try {
   const expandedIcons = await sidebarIcons();
   assert.deepEqual(expandedIcons.slice(0, 2), openIcons.slice(0, 2));
   assert.ok(expandedIcons[2][1] < openIcons[2][1]);
-  assert.equal(expandedIcons.length, 9);
+  assert.equal(expandedIcons.length, 8);
   const logo = page.locator('.studio-side-head .proj-brand-mark');
   const toggle = page.locator('.studio-side-head .studio-collapse');
   assert.equal(await toggle.innerText(), '');
@@ -1167,8 +1170,11 @@ try {
   await button('通用设置').click();
   await button('工程设置').click();
   assert.equal(await projectName.inputValue(), '暂存名称');
-  await button('重新检查').click();
-  await page.getByText(/重新检查完成/).waitFor();
+  assert.doesNotMatch(await appearance.innerText(), /依赖完整|缺失依赖|重新检查|默认模型/);
+  await button('模型配置').click();
+  await appearance.getByLabel('工程默认模型').waitFor();
+  await button('工程设置').click();
+  assert.equal(await projectName.inputValue(), '暂存名称');
   await button('关闭设置').click();
   await appearance.waitFor({ state: 'detached' });
   assert.equal(page.url(), beforeSettings);

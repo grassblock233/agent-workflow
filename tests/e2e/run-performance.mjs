@@ -20,7 +20,7 @@ const bundle = await build({
     window.requests = [];
     projects.trace = async (_,run,{node,after,limit})=>{
       window.requests.push(node);
-      const rows = node==='parent'?window.rows:[{type:'business',id:'child',detail:{reply:{text:'子图内容'}}}];
+      const rows = node==='parent'?window.rows:[{type:'business',id:'child',detail:{localThought:{reasoning:'检查需求'},reply:{text:'子图内容'}}}];
       return {entries:rows.slice(after,after+limit),next:after+limit,more:after+limit<rows.length};
     };
     window.stream = text=>fragments.publish([['agent',{requestId:'live',nodeInvocationId:'parent',text}]]);
@@ -124,8 +124,15 @@ try {
         }
       });
       assert.match(await body.innerText(), /开头/);
-      assert.match(await page.locator('.process-latest').innerText(), /1 条未读/);
-      await page.locator('.process-latest').click();
+      const latest = page.getByRole('button', { name: '回到最新（1 条未读）' });
+      assert.equal(await latest.innerText(), '');
+      const arrow = await latest.boundingBox();
+      const panel = await body.boundingBox();
+      assert.ok(arrow.width <= 36 && arrow.height <= 36);
+      assert.ok(Math.abs(panel.x + panel.width - arrow.x - arrow.width) <= 16);
+      assert.ok(Math.abs(panel.y + panel.height - arrow.y - arrow.height) <= 16);
+      await latest.click();
+      await page.locator('.process-latest').waitFor({ state: 'hidden' });
       await body
         .getByText(/持续输出/)
         .first()
@@ -153,6 +160,14 @@ try {
       await page.locator('#select').dblclick();
       await body.getByText('子图内容').waitFor();
       assert.deepEqual(await page.evaluate((n) => window.requests.slice(n), calls), ['child']);
+      await body.locator('.process-tools-head').click();
+      assert.ok(await body.evaluate(el => el.scrollHeight <= el.clientHeight));
+      const jump = page.locator('.process-latest');
+      assert.equal(await jump.count(), 0);
+      await body.evaluate(el => el.style.height = '60px');
+      await jump.waitFor();
+      await body.evaluate(el => el.style.removeProperty('height'));
+      await jump.waitFor({ state: 'hidden' });
       if (size === 1000000) {
         const session = await page.context().newCDPSession(page);
         const heap = async () => {

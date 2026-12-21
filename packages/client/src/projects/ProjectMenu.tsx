@@ -32,16 +32,18 @@ export function restoreWebAppearance() {
   } else delete document.documentElement.dataset.theme;
 }
 
-export type SettingsPage = 'general' | 'project';
+export type SettingsPage = 'general' | 'project' | 'models';
 
 export function SettingsDialog({
   initialPage,
   children,
+  models,
   trigger,
   onClose,
 }: {
   initialPage: SettingsPage;
   children: ReactNode;
+  models: ReactNode;
   trigger: RefObject<HTMLElement | null>;
   onClose: () => void;
 }) {
@@ -146,7 +148,15 @@ export function SettingsDialog({
               <Icon name="sliders" size={16} />
               工程设置
             </button>
+            <button type="button" aria-pressed={page === 'models'} onClick={() => setPage('models')}>
+              <Icon name="cpu" size={16} />
+              模型配置
+            </button>
           </nav>
+          <section hidden={page !== 'models'}>
+            <h3>模型配置</h3>
+            {models}
+          </section>
           <section hidden={page !== 'general'}>
             <h3>通用设置</h3>
             <fieldset disabled={busy || !theme}>

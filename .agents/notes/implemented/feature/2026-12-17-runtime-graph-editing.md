@@ -19,7 +19,7 @@ Status: implemented
 - [Runtime](../../../../packages/runtime/src/runtime.ts)只在 Agent 声明 `graphEdit` 且本调用没有被显式关闭图工具时绑定 `read_graph` 与 `edit_graph`。绑定前由宿主做能力检查：新增或修改 `module`、`call`、`subgraph` 节点被拒绝；新增或修改 `tool`/`agent` 节点涉及写入与 Shell 工具时，工具必须是编辑者自身已具备的；`agent` 节点配置不得新授予 `agentManage` 或 `graphEdit`；端点节点禁止增删改。检查失败以 `ENDPOINT_NODE_FORBIDDEN`、`NODE_EDIT_FORBIDDEN` 或 `CAPABILITY_ESCALATION` 返回，校验失败从错误信息提取 `CYCLE`、`INVALID_PORT` 等代码并保留完整消息。
 - `read_graph` 返回当前子图的图、可编辑节点与正在执行的节点。`edit_graph` 的工具参数是上述操作批次，失败时返回错误码与消息，模型可修正后重试。
 - 另存模块：`POST /projects/:id/runs/:runId/save-module` 只对本机未结束运行生效，请求体 `{name, description?, nodeInvocationId?}`；`nodeInvocationId` 定位运行中带 `child` 子帧的节点槽并保存该子帧当前图，省略时保存根图。保存复用工程模块创建（新模块必须有恰好一个入口和至少一个出口、整图通过 draft 校验），只新增当前模块资源，不修改原工作流或模板；终态运行与工程镜像返回 `RUN_TERMINAL`。响应为新建的 `Resource<ProjectModule>`。
-- 客户端画布通过面包屑、帧选择与侧卡展示根图、带子帧的节点槽与图变更历史；不再提供运行详情页或逐帧“另存为模块”表单，历史快照只读。当前统一画布与终态只读见[统一画布和运行时隔离](../architecture/2026-12-19-unified-workbench.md)。
+- 客户端画布通过双击节点和面包屑切换图层，侧卡展示当前层的节点槽与图变更历史。历史快照只读，不提供独立运行详情页或逐帧“另存为模块”表单。当前统一画布与终态只读见[统一画布和运行时隔离](../architecture/2026-12-19-unified-workbench.md)。
 
 ## Alternatives considered
 

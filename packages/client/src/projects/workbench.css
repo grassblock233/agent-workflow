@@ -139,8 +139,7 @@
   font-size: 12.5px;
 }
 .run-breadcrumb,
-.run-breadcrumb > span,
-.run-frame-select {
+.run-breadcrumb > span {
   display: flex;
   align-items: center;
   min-width: 0;
@@ -182,26 +181,6 @@
 .run-breadcrumb button[aria-current] {
   border: 0;
   padding: 5px 8px;
-}
-.run-frame-select {
-  position: relative;
-  gap: 8px;
-  white-space: nowrap;
-}
-.run-frame-select select {
-  appearance: none;
-  min-width: 0;
-  padding: 5px 28px 5px 10px;
-  border: 1px solid var(--line-strong);
-  border-radius: 8px;
-  background: var(--surface);
-  color: var(--ink);
-  font: inherit;
-  cursor: pointer;
-}
-.run-frame-select select:hover,
-.run-frame-select select:focus-visible {
-  border-color: var(--accent);
 }
 .studio-run-loading {
   flex: 1;
@@ -501,6 +480,7 @@ fieldset.properties[disabled] {
 }
 
 .process-view {
+  position: relative;
   display: flex;
   flex-direction: column;
   min-height: 0;
@@ -715,10 +695,22 @@ fieldset.properties[disabled] {
   overflow-wrap: anywhere;
 }
 .process-latest {
-  display: block;
-  margin: 8px auto 0;
-  position: sticky;
-  bottom: 4px;
+  position: absolute;
+  right: 12px;
+  bottom: 8px;
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  color: var(--ink);
+  background: color-mix(in srgb, var(--ink) 12%, var(--surface));
+  cursor: pointer;
+}
+.process-latest:hover {
+  background: color-mix(in srgb, var(--ink) 20%, var(--surface));
 }
 
 /* ---- question card: canvas-bottom, avoids the right card, no backdrop ---- */

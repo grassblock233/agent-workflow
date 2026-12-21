@@ -4,9 +4,9 @@ import type {
   AgentDefinition,
   AgentInputField,
   AgentOutputField,
-  ModelResource,
   Ports,
   Provider,
+  ProviderConfiguration,
   Resource,
 } from '@weave/contracts';
 import { request } from './index';
@@ -143,36 +143,12 @@ export const workflowTemplateApi = {
 };
 
 export const providerApi = {
-  save: (row: Resource<Provider> | undefined, value: Provider) =>
-    request<Resource<Provider>>('providers', {
-      ...(row ? { id: row.id } : {}),
-      value,
-      expectedVersion: row?.version ?? 0,
-    }),
+  save: (config: ProviderConfiguration) => request<{ id: string }>('providers', config),
+  discover: (input: Pick<ProviderConfiguration, 'key'> & Pick<Provider, 'protocol' | 'baseURL'> & {id?: string}) =>
+    request<{ ids: string[] }>('providers/discover', input),
   remove: (id: string, expectedVersion: number) =>
     request<{ id: string; deleted: true }>(
       'providers/' + encodeURIComponent(id),
-      { expectedVersion },
-      'DELETE',
-    ),
-  credential: (id: string, expectedVersion: number, key: string) =>
-    request<{ id: string; version: number; available: boolean }>(
-      'providers/' + encodeURIComponent(id) + '/credential',
-      { key, expectedVersion },
-      'PUT',
-    ),
-};
-
-export const modelApi = {
-  save: (row: Resource<ModelResource> | undefined, value: ModelResource) =>
-    request<Resource<ModelResource>>('models', {
-      ...(row ? { id: row.id } : {}),
-      value,
-      expectedVersion: row?.version ?? 0,
-    }),
-  remove: (id: string, expectedVersion: number) =>
-    request<{ id: string; deleted: true }>(
-      'models/' + encodeURIComponent(id),
       { expectedVersion },
       'DELETE',
     ),

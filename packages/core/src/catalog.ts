@@ -274,6 +274,7 @@ export class Library {
               'tools',
               'temperature',
               'thinking',
+              'images',
               'reasoningEffort',
               'jsonObject',
             ].includes(k),
@@ -281,6 +282,7 @@ export class Library {
       )
         throw Error('INVALID_MODEL_FIELD');
       const m = value as ModelResource;
+      if (m.images !== undefined && typeof m.images !== 'boolean') throw Error('INVALID_MODEL');
       validateModel(resolveModel(m, this.current('providers', m.providerId).value));
     }
     if (key === 'agent-templates') {

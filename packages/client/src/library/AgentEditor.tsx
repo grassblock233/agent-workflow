@@ -738,7 +738,7 @@ export default function AgentEditor({
                             {modelOptionLabel(model)}
                           </option>
                         ))}
-                        {modelMissing && <option value={propertyForm.model}>{propertyForm.model}（当前模型库不可用）</option>}
+                        {modelMissing && <option value={propertyForm.model}>{propertyForm.model}（当前模型不可用）</option>}
                       </select>
                       <small>模型能请求的工具仍受当前工程授权约束。</small>
                     </div>

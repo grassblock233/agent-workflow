@@ -40,7 +40,9 @@ export async function request<T>(
   const projectStart = method === 'POST' && /^projects[/][^/]+[/]runs$/.test(path);
   // Retain only an opaque key and digest while the server result is uncertain.
   let slot = '';
-  if (!projectStart && method !== 'GET' && !path.endsWith('/credential') && path !== 'workflows/validate' && !path.endsWith('/prompt-preview')) {
+  if (!projectStart && method !== 'GET' && !path.endsWith('/credential') && path !== 'providers/discover' &&
+      !(path === 'providers' && body && typeof body === 'object' && 'key' in body) &&
+      path !== 'workflows/validate' && !path.endsWith('/prompt-preview')) {
     const digest = await crypto.subtle.digest(
       'SHA-256',
       new TextEncoder().encode(JSON.stringify([method, path, payload])),

@@ -60,7 +60,6 @@ function render(p: ProjectInfo = project()) {
       onProjectUpdate: () => undefined,
       onReloadProject: async () => p,
       onReloadResources: async () => undefined,
-      onOpenPage: () => undefined,
     }),
   );
 }
@@ -72,7 +71,7 @@ test('工程设置展示工作区工具授权与只读开关', () => {
   assert.match(html, /工具授权：write_file/);
   assert.match(html, /工具授权：shell/);
   assert.match(html, /允许文件写入/);
-  assert.doesNotMatch(html, /附加目录/);
+  assert.doesNotMatch(html, /附加目录|默认模型|依赖完整|缺失依赖|重新检查/);
   assert.match(html, /保存授权/);
   assert.match(html, /Shell 直接在本机运行/);
   assert.match(html, /迁移工程目录/);
