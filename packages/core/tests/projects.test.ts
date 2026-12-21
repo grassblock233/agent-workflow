@@ -659,7 +659,7 @@ test('工作流覆盖保存，冲突、非法值和只读错误不破坏已保�
 
   // Agents follow the library agent validation rules.
   const agent = service.projects.createAgent(info.id, {
-    value: { name: '检查者', systemPrompt: '检查改动', tools: ['read_file'], maxSteps: 5 },
+    value: { name: '检查者', systemPrompt: '检查改动', tools: ['read_file'] },
   });
   assert.equal(agent.version, 1);
   const agentV2 = service.projects.updateAgent(info.id, agent.id, {
@@ -672,7 +672,6 @@ test('工作流覆盖保存，冲突、非法值和只读错误不破坏已保�
     { ...agent.value, systemPrompt: '  ' },
     { ...agent.value, tools: ['not_a_tool'] },
     { ...agent.value, optionalTools: ['also_bad'] },
-    { ...agent.value, maxSteps: 0 },
     { ...agent.value, model: 'missing-model' },
   ])
     assert.throws(() =>

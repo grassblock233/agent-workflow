@@ -10,6 +10,5 @@
     "apply_patch",
     "shell",
     "shell_stop"
-  ],
-  "maxSteps": 30
+  ]
 }

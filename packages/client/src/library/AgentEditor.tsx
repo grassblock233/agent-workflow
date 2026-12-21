@@ -69,6 +69,7 @@ export default function AgentEditor({
         ? { name: '新 Agent', systemPrompt: '' }
         : structuredClone(agent!.value ?? { name: agent!.name, systemPrompt: '' });
     if (mode === 'copy') source.name = (source.name || agent!.name) + ' 副本';
+    Reflect.deleteProperty(source, 'maxSteps');
     const { layout, ...base } = source;
     return {
       layout,
@@ -307,6 +308,7 @@ export default function AgentEditor({
       return;
     }
     delete next.layout;
+    Reflect.deleteProperty(next, 'maxSteps');
     setBase(next);
     setDetached(new Set());
     setCopies({});
@@ -332,7 +334,7 @@ export default function AgentEditor({
       return;
     }
     if (errors.length) {
-      select(!active.form.name.trim() ? 'role' : !active.form.systemPrompt.trim() ? 'prompt' : 'steps');
+      select(!active.form.name.trim() ? 'role' : 'prompt');
       setProblem(errors.join(' '));
       return;
     }
@@ -446,7 +448,7 @@ export default function AgentEditor({
       return;
     }
     connect(selected, true);
-    if (['prompt', 'model', 'steps'].includes(selected)) {
+    if (selected === 'prompt' || selected === 'model') {
       setRemoved(prev => [...prev, selected]);
       setForm(connectedDraft(form, base, new Set([selected])).form);
     } else if (selected.startsWith('skill:'))
@@ -739,29 +741,6 @@ export default function AgentEditor({
                         {modelMissing && <option value={propertyForm.model}>{propertyForm.model}（当前模型库不可用）</option>}
                       </select>
                       <small>模型能请求的工具仍受当前工程授权约束。</small>
-                    </div>
-                  )}
-                  {propertyKey === 'steps' && (
-                    <div className="proj-field">
-                      <label className="proj-label" htmlFor="agent-editor-steps">
-                        最大步骤
-                      </label>
-                      <input
-                        id="agent-editor-steps"
-                        type="number"
-                        min={1}
-                        step={1}
-                        value={propertyForm.maxSteps}
-                        disabled={busy}
-                        placeholder="留空使用默认步数"
-                        onChange={(event) =>
-                          editForm((current) => ({
-                            ...current,
-                            maxSteps: event.target.value,
-                          }))
-                        }
-                      />
-                      <small>限制模型推理与工具调用循环的最大步数；留空使用默认值。</small>
                     </div>
                   )}
                   {propertyKey === 'prompt' && (

@@ -33,7 +33,6 @@ export type AgentForm = {
   name: string;
   description: string;
   model: string;
-  maxSteps: string;
   systemPrompt: string;
   agentManage: boolean;
   tools: string[];
@@ -44,7 +43,6 @@ export function blankAgentForm(): AgentForm {
     name: '新 Agent',
     description: '',
     model: '',
-    maxSteps: '',
     systemPrompt: '',
     agentManage: false,
     tools: [],
@@ -61,8 +59,6 @@ export function agentToForm(definition: AgentDefinition): AgentForm {
     name: typeof source.name === 'string' ? source.name : '',
     description: typeof source.description === 'string' ? source.description : '',
     model: typeof source.model === 'string' ? source.model : '',
-    maxSteps:
-      typeof source.maxSteps === 'number' && Number.isFinite(source.maxSteps) ? String(source.maxSteps) : '',
     systemPrompt: typeof source.systemPrompt === 'string' ? source.systemPrompt : '',
     agentManage: source.agentManage === true,
     tools: Array.isArray(source.tools)
@@ -79,8 +75,7 @@ export function formToAgent(form: AgentForm, base: AgentDefinition): AgentDefini
   next.systemPrompt = form.systemPrompt;
   if (form.model.trim()) next.model = form.model.trim();
   else delete next.model;
-  if (form.maxSteps.trim() === '') delete next.maxSteps;
-  else next.maxSteps = Number(form.maxSteps);
+  Reflect.deleteProperty(next, 'maxSteps');
   if (form.tools.length || base.tools !== undefined) next.tools = [...form.tools];
   else delete next.tools;
   if (form.agentManage || base.agentManage !== undefined) next.agentManage = form.agentManage;
@@ -92,10 +87,6 @@ export function agentFormErrors(form: AgentForm): string[] {
   const errors: string[] = [];
   if (!form.name.trim()) errors.push('请输入 Agent 名称。');
   if (!form.systemPrompt.trim()) errors.push('请输入系统提示词。');
-  if (form.maxSteps.trim() !== '') {
-    const steps = Number(form.maxSteps);
-    if (!Number.isSafeInteger(steps) || steps < 1) errors.push('最大步骤需要是大于 0 的整数，或留空。');
-  }
   return errors;
 }
 

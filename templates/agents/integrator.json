@@ -9,6 +9,5 @@
     "apply_patch",
     "shell",
     "ask_user"
-  ],
-  "maxSteps": 60
+  ]
 }

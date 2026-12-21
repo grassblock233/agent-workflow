@@ -132,7 +132,6 @@ const agentDefinitionKeys = [
   'model',
   'tools',
   'optionalTools',
-  'maxSteps',
   'enableFinishTask',
   'maxOutput',
   'temperature',
@@ -1652,8 +1651,6 @@ export class Projects {
       )
         throw Error('INVALID_AGENT_TEMPLATE');
     }
-    if (raw.maxSteps != null && (!Number.isSafeInteger(raw.maxSteps) || (raw.maxSteps as number) < 1))
-      throw Error('INVALID_AGENT_TEMPLATE');
     if (raw.parallel != null && (!Number.isSafeInteger(raw.parallel) || (raw.parallel as number) < 1))
       throw Error('INVALID_AGENT');
     if (
@@ -1677,7 +1674,9 @@ export class Projects {
       this.checkModel(raw.model);
     }
     json(value);
-    return structuredClone(raw) as unknown as AgentDefinition;
+    const clean = structuredClone(raw);
+    delete clean.maxSteps;
+    return clean as unknown as AgentDefinition;
   }
 
   private checkModel(id: string) {

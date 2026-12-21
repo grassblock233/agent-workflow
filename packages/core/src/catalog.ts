@@ -291,8 +291,7 @@ export class Library {
         !a.systemPrompt.trim() ||
         [a.tools, a.optionalTools].some(
           (list) => list != null && (!Array.isArray(list) || list.some((n) => !builtins.includes(n))),
-        ) ||
-        (a.maxSteps != null && (!Number.isSafeInteger(a.maxSteps) || a.maxSteps < 1))
+        )
       )
         throw Error('INVALID_AGENT_TEMPLATE');
       try {
@@ -301,6 +300,7 @@ export class Library {
         throw Error('INVALID_AGENT_TEMPLATE');
       }
       if (a.model) this.current('models', a.model);
+      delete body.maxSteps;
     }
     delete body.builtIn;
     const result = this.db.publish(key, id ?? randomUUID(), expected, body);

@@ -19,13 +19,14 @@ export function placeParts(parts: Part[], saved: Layout = {}): Layout {
     if (point && Number.isFinite(point.x) && Number.isFinite(point.y)) layout[id] = point;
   }
   const occupied = Object.values(layout);
+  const firstToolIndex = 3;
   parts.forEach(({ id }, index) => {
     if (layout[id]) return;
     const point = index === 0
       ? { x: 330, y: -14 }
-      : index < 4
+      : index < firstToolIndex
         ? { x: 0, y: (index - 2) * 150 }
-        : { x: 660, y: (index - 4 - (parts.length - 5) / 2) * 132 };
+        : { x: 660, y: (index - (firstToolIndex + parts.length - 1) / 2) * 132 };
     while (occupied.some(p => Math.abs(p.x - point.x) < 256 && Math.abs(p.y - point.y) < 132))
       point.y += 132;
     layout[id] = point;
@@ -56,13 +57,6 @@ export function partsFor(form: AgentForm, base: AgentDefinition, model: string):
       label: '模型',
       summary: model,
       icon: 'cpu',
-    },
-    {
-      id: 'steps',
-      category: '推理',
-      label: '最大步骤',
-      summary: form.maxSteps ? form.maxSteps + ' 步' : '使用默认步数',
-      icon: 'sliders',
     },
   ];
   for (const group of AGENT_TOOL_GROUPS) {
@@ -116,7 +110,6 @@ export function connectedDraft(form: AgentForm, base: AgentDefinition, detached:
   const active = { ...form };
   if (detached.has('prompt')) active.systemPrompt = '';
   if (detached.has('model')) active.model = '';
-  if (detached.has('steps')) active.maxSteps = '';
   if (detached.has('manage')) active.agentManage = false;
   for (const group of AGENT_TOOL_GROUPS)
     if (detached.has(group.id)) active.tools = toggleToolGroup(active.tools, group, false);
@@ -141,7 +134,6 @@ export function installPart(form: AgentForm, base: AgentDefinition, part: PartDr
   const definition = { ...base };
   if (key === 'prompt') next.systemPrompt = part.form.systemPrompt;
   else if (key === 'model') next.model = part.form.model;
-  else if (key === 'steps') next.maxSteps = part.form.maxSteps;
   else if (key === 'manage') next.agentManage = true;
   else if (key.startsWith('skill:'))
     definition.skills = [...(base.skills ?? []).filter(s => skillKey(s) !== key), ...(part.base.skills ?? [])];

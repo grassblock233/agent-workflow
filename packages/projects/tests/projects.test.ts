@@ -1191,7 +1191,6 @@ test('agent CRUD：注入 builtins 校验、单份当前定义、冲突与删除
     [{ ...base, tools: ['write_file'] }, 'INVALID_AGENT_TEMPLATE'],
     [{ ...base, optionalTools: ['grep'] }, 'INVALID_AGENT_TEMPLATE'],
     [{ ...base, tools: 'read_file' }, 'INVALID_AGENT_TEMPLATE'],
-    [{ ...base, maxSteps: 0 }, 'INVALID_AGENT_TEMPLATE'],
     [{ ...base, parallel: 0 }, 'INVALID_AGENT'],
     [{ ...base, resultBudget: -1 }, 'INVALID_AGENT'],
     [{ ...base, temperature: Number.POSITIVE_INFINITY }, 'INVALID_AGENT'],

@@ -7,6 +7,5 @@
     "glob",
     "shell",
     "ask_user"
-  ],
-  "maxSteps": 60
+  ]
 }

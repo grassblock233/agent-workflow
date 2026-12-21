@@ -8,6 +8,5 @@
     "grep",
     "ask_user"
   ],
-  "agentManage": true,
-  "maxSteps": 60
+  "agentManage": true
 }

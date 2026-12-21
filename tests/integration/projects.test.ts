@@ -202,6 +202,7 @@ test('HTTP：模板、工程创建更新、工作流与角色当前定义、校�
   assert.equal(createdAgent.status, 200);
   const agent = await createdAgent.json();
   assert.equal(agent.version, 1);
+  assert.equal(Object.hasOwn(agent.value, 'maxSteps'), false);
   const savedAgent = await (
     await call('PUT', `projects/${info.id}/agents/role`, {
       value: { ...agent.value, name: '角色二' },

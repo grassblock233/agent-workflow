@@ -218,13 +218,13 @@ export function definition(c: Catalog, config: Values): AgentDefinition {
 
   const def = structuredClone((row?.value ?? config.definition) as AgentDefinition);
   if (!def) throw Error('MISSING_AGENT');
+  Reflect.deleteProperty(def, 'maxSteps');
   for (const key of [
     'tools',
     'model',
     'temperature',
     'maxOutput',
     'context',
-    'maxSteps',
     'enableFinishTask',
     'resultBudget',
     'parallel',
@@ -1595,15 +1595,9 @@ export class Runtime {
             const answer = response?.[0][0];
             const output = response?.[1]?.[0];
             if (answer === '重新请求' && output) return { output: Number(output) };
-            return !answer
-              ? undefined
-              : answer === '增加 10 步'
-                ? { add: 10 }
-                : answer === '解除本次限制'
-                  ? 'unlimited'
-                  : answer === '重新请求'
-                    ? 'retry'
-                    : 'end';
+            if (!answer) return undefined;
+            if (control.prompt.kind === 'step_limit') return answer === '结束调用' ? 'end' : 'retry';
+            return answer === '重新请求' ? 'retry' : 'end';
           },
         });
         return result;
