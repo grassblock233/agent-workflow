@@ -6,6 +6,7 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import { environment, reply } from '../fixtures/business';
 import { answer, call } from '../fixtures/model';
 import type { Graph } from '@weave/workflow';
+import type { Reply, Request } from '@weave/llm-api';
 const design = '设计\n\n保留原文';
 function graph(confirm = true): Graph {
   return {
@@ -55,14 +56,92 @@ function create(id: string, tree = id, depends: string[] = []) {
 }
 const submit = () => call('finalize_plan');
 const report = (files: string[] = []) => call('submit_task_result', { files });
+function prompt(r: Request) {
+  const block = r.messages.at(-1)?.content[0];
+  assert.ok(block?.type === 'text', '期望文本提示');
+  return block.text;
+}
+/** 读取 supervisor consult 的提示与末尾任务板 JSON。 */
+function consulted(r: Request, reason: RegExp) {
+  const text = prompt(r);
+  assert.match(text, reason);
+  const json = JSON.parse(text.split('\n').at(-1)!);
+  const id = (name: string) => {
+    const found = json.members.find((member: { name: string }) => member.name === name);
+    assert.ok(found, '缺少成员 ' + name);
+    return found.id as string;
+  };
+  return { text, json, id };
+}
+/** 团队激活后的首次协调：supervisor 唤醒指定候选成员。 */
+function wake(...names: string[]) {
+  return (r: Request): Reply => {
+    const { id } = consulted(r, /团队已激活/);
+    return answer(
+      '',
+      ...names.map((name) =>
+        call('send_message', { to: id(name), body: name + ' 任务就绪，请认领' }, 'notify-' + name),
+      ),
+    );
+  };
+}
+/** 被唤醒成员的协调调用：先认领任务，结束本次回复，等宿主安排工作调用。 */
+function claim(member: string, task: string, marker = member + ' 任务就绪', revision = 1) {
+  return (r: Request): Reply => {
+    const history = JSON.stringify(r.messages);
+    assert.match(history, /这是协调调用/);
+    assert.ok(history.includes(marker), '成员未收到通知: ' + marker);
+    return answer('', call('claim_task', { task, revision }, 'claim-' + task));
+  };
+}
+const accepted = (member: string) => answer(member + ' 已认领');
+/** 多名成员的协调调用并发交错，按收到的通知识别成员并先认领任务。 */
+function coordinate(tasks: Record<string, string>) {
+  return (r: Request): Reply => {
+    const history = JSON.stringify(r.messages);
+    assert.match(history, /这是协调调用/);
+    const last = r.messages.at(-1)?.content[0];
+    const name = Object.keys(tasks).find((item) => history.includes(item + ' 任务就绪'));
+    assert.ok(name, '未识别的协调调用');
+    return last?.type === 'tool-result'
+      ? answer(name + ' 已认领')
+      : answer('', call('claim_task', { task: tasks[name]!, revision: 1 }, 'claim-' + name));
+  };
+}
+/** 协调调用中的成员等待收信后，由原编排器在 consult 中答复。 */
+function answerMember(reason: RegExp, name: string, body: string) {
+  return (r: Request): Reply => {
+    const { id } = consulted(r, reason);
+    return answer('', call('send_message', { to: id(name), body }, 'reply-' + name));
+  };
+}
 test('F01 计划修订再批准，预览无工作树，原实例只读总结', async (t) => {
   const { s, dir, workspaceId, requests } = environment(t, [
     answer('', member('A'), create('A'), submit()),
     answer('初版'),
     answer('', call('update_task', { ...task('A'), revision: 1, title: '修正版' }), submit()),
     answer('新版'),
-    answer('', report()),
-    answer('核验无变更'),
+    wake('A'),
+    answer('已通知'),
+    // 计划修订使任务修订号从 1 变为 2，认领时使用最新修订号。
+    claim('A', 'A', 'A 任务就绪', 2),
+    accepted('A'),
+    (r) => {
+      const current = JSON.parse(prompt(r).split('\n').at(-1)!);
+      assert.equal(current.revision, 3);
+      assert.ok(current.owner);
+      return answer(
+        '',
+        call('update_task', { revision: current.revision, text: '核验中' }),
+        report(),
+      );
+    },
+    (r) => {
+      const result = r.messages.at(-1)?.content[0];
+      assert.ok(result?.type === 'tool-result');
+      assert.equal(result.status, 'success');
+      return answer('核验无变更');
+    },
     answer('总结'),
   ]);
   t.after(() => s.close());
@@ -89,63 +168,106 @@ test('F01 计划修订再批准，预览无工作树，原实例只读总结', a
   await s.idle();
   assert.equal(view().status, 'completed', view().reason);
   assert.equal(trees(), 2);
-  assert.equal(requests.length, 7);
+  assert.equal(requests.length, 11);
   assert.match(JSON.stringify(requests.at(-1)?.messages), /初版/);
   assert.deepEqual(requests.at(-1)?.tools ?? [], []);
-  assert.ok(requests[4].tools?.some((tool) => tool.name === 'submit_task_result'));
-  assert.ok(
-    !requests[4].tools?.some((tool) => /agent$|memory|graph/.test(tool.name) && tool.name !== 'wait_agent'),
+  const work = requests.find((r) =>
+    JSON.stringify(r.messages).includes('按已认领任务执行'),
   );
+  assert.ok(work, '应存在成员工作调用');
+  assert.ok(work.tools?.some((tool) => tool.name === 'submit_task_result'));
+  assert.ok(
+    !work.tools?.some((tool) => /agent$|memory|graph/.test(tool.name) && tool.name !== 'wait_agent'),
+  );
+  const board = view().boards![0];
+  assert.equal(board.teams[0].tasks[0].owner, board.teams[0].members[0].id);
+  assert.equal(board.teams[0].tasks[0].member, 'A');
 });
 
 test('F03 G01 三成员共享两棵树，A 仍在执行时 C 已接管 B 的提交', async (t) => {
   let resolve!: () => void, reject!: (err: Error) => void;
-  const promise = new Promise<void>((yes, no) => {
+  const barrier = new Promise<void>((yes, no) => {
     resolve = yes;
     reject = no;
   });
-  const barrier = { promise, resolve, reject };
   const arrivals: string[] = [];
   const steps = new Map<string, number>();
-  const timed = setTimeout(() => barrier.reject(Error('未能并行接管')), 8000);
+  const timed = setTimeout(() => {
+    reject(Error('未能并行接管'));
+    resolve();
+  }, 8000);
   t.after(() => clearTimeout(timed));
-  const worker = async (r: import('@weave/llm-api').Request) => {
+  // 工作与协调请求可能交错到达，按请求内容识别成员与阶段。
+  const team = async (r: Request): Promise<Reply> => {
+    const last = r.messages.at(-1)?.content[0];
+    if (last?.type === 'text' && last.text.startsWith('仅总结任务')) return answer('总结');
     const history = JSON.stringify(r.messages);
-    const id = ['A', 'B', 'C'].find((name) => history.includes('实现' + name))!;
+    if (history.lastIndexOf('这是协调调用') > history.lastIndexOf('按已认领任务执行')) {
+      if (history.includes('C 请认领任务 C')) {
+        assert.match(history, /接口说明/);
+        return last?.type === 'tool-result'
+          ? answer('C 已认领')
+          : answer('', call('claim_task', { task: 'C', revision: 1 }, 'claim-C'));
+      }
+      const name = (['A', 'B'] as const).find((item) => history.includes(item + ' 任务就绪'))!;
+      assert.ok(name, history);
+      return last?.type === 'tool-result'
+        ? answer(name + ' 已认领')
+        : answer('', call('claim_task', { task: name, revision: 1 }, 'claim-' + name));
+    }
+    const id = (['A', 'B', 'C'] as const).find((name) => history.includes('实现' + name))!;
     assert.ok(id, history);
     const n = steps.get(id) ?? 0;
     steps.set(id, n + 1);
-    if (!n) {
-      arrivals.push(id);
-      if (id === 'A') await barrier.promise;
-      if (id === 'B') return answer('', call('list_agents'));
-      if (id === 'C') {
+    if (id === 'A') {
+      if (!n) {
+        arrivals.push('A');
+        await barrier;
+        return answer('', call('write_file', { path: 'A.txt', content: 'A' }), report(['A.txt']));
+      }
+      assert.match(history, /请保留列表/);
+      return answer('完成A');
+    }
+    if (id === 'B') {
+      if (!n) {
+        arrivals.push('B');
+        return answer('', call('list_agents'));
+      }
+      if (n === 1) {
+        const list = r.messages.filter((m) => m.role === 'tool').at(-1)?.content[0];
+        assert.ok(list?.type === 'tool-result');
+        const members = JSON.parse(list.content).members;
+        const to = (name: string) => members.find((m: { name: string }) => m.name === name).id;
+        assert.ok(to('C'));
+        return answer(
+          '',
+          call('send_message', { to: to('A'), body: '请保留列表' }, 'msgA'),
+          call('send_message', { to: to('C'), body: '接口说明', wake: false }, 'msgC'),
+          call('send_message', { to: to('C'), body: 'C 请认领任务 C' }, 'msgC-wake'),
+        );
+      }
+      if (n === 2)
+        return answer(
+          '',
+          call('write_file', { path: 'B.txt', content: '接口正文' }),
+          report(['B.txt']),
+        );
+      if (n === 3) return answer('完成B');
+    }
+    if (id === 'C') {
+      if (!n) {
         assert.match(history, /接口说明/);
-        barrier.resolve();
+        arrivals.push('C');
+        resolve();
         return answer('', call('read_file', { path: 'B.txt' }));
       }
+      if (n === 1) {
+        assert.match(history, /接口正文/);
+        return answer('', call('write_file', { path: 'C.txt', content: 'C' }), report(['C.txt']));
+      }
+      if (n === 2) return answer('完成C');
     }
-    if (id === 'B' && n === 1) {
-      const list = r.messages.find((m) => m.role === 'tool')?.content[0];
-      if (!list || list.type !== 'tool-result') throw Error(history);
-      const members = JSON.parse(list.content).members;
-      const to = (name: string) => members.find((m: { name: string }) => m.name === name).id;
-      return answer(
-        '',
-        call('send_message', { to: to('A'), body: '请保留列表' }, 'msgA'),
-        call('send_message', { to: to('C'), body: '接口说明', wake: false }, 'msgC'),
-      );
-    }
-    if (n === ({ A: 0, B: 2, C: 1 } as Record<string, number>)[id]) {
-      if (id === 'C') assert.match(history, /接口正文/);
-      return answer(
-        '',
-        call('write_file', { path: id + '.txt', content: id === 'B' ? '接口正文' : id }),
-        report([id + '.txt']),
-      );
-    }
-    if (id === 'A') assert.match(history, /请保留列表/);
-    return answer('完成' + id);
+    throw Error('未知成员步骤 ' + id + ':' + n);
   };
   const { s, dir, workspaceId } = environment(t, [
     answer(
@@ -159,8 +281,9 @@ test('F03 G01 三成员共享两棵树，A 仍在执行时 C 已接管 B 的提�
       submit(),
     ),
     answer('计划'),
-    ...Array(9).fill(worker),
-    answer('总结'),
+    wake('A', 'B'),
+    answer('已通知'),
+    ...Array(20).fill(team),
   ]);
   t.after(() => s.close());
   const workflowId = s.library.publish('workflows', { name: '并发', graph: graph(false) }).id;
@@ -177,7 +300,14 @@ test('F03 G01 三成员共享两棵树，A 仍在执行时 C 已接管 B 的提�
   assert.equal(board.trees.find((t) => t.id === 'W2')?.generation, 2);
   assert.ok(board.trees.every((t) => !t.writer));
   assert.ok(board.teams[0].members.every((m) => m.status === 'released'));
-  assert.equal(board.teams[0].messages.filter((m) => m.delivered).length, 2);
+  const boardTeam = board.teams[0];
+  // 任务完成后无自动结果消息；消息只来自显式 send_message。
+  assert.equal(boardTeam.messages.filter((m) => m.to === board.instance).length, 0);
+  assert.equal(boardTeam.messages.filter((m) => m.from !== board.instance && m.delivered).length, 3);
+  assert.deepEqual(
+    boardTeam.tasks.map((item) => item.owner),
+    boardTeam.members.map((item) => item.id),
+  );
   const branch = refs.find((b) => b.endsWith('W2'))!;
   assert.equal(git('show', branch + '^:B.txt'), '接口正文');
   assert.equal(git('show', branch + ':C.txt'), 'C');
@@ -188,13 +318,12 @@ test('F04 F07 成员互等由原编排器答复，收件后继续原任务', asy
   const { s, workspaceId, requests } = environment(t, [
     answer('', member('A'), create('A'), submit()),
     answer('计划交付'),
+    wake('A'),
+    answer('已通知'),
+    claim('A', 'A'),
+    accepted('A'),
     answer('', call('wait_agent')),
-    (r) => {
-      const content = r.messages.at(-1)?.content[0];
-      assert.ok(content?.type === 'text');
-      const member = JSON.parse(content.text.split('\n').at(-1)!).members[0];
-      return answer('', call('send_message', { to: member.id, body: '继续执行' }));
-    },
+    answerMember(/所有成员都在等待消息/, 'A', '继续执行'),
     answer('已答复'),
     answer('', report()),
     answer('已核验'),
@@ -206,13 +335,28 @@ test('F04 F07 成员互等由原编排器答复，收件后继续原任务', asy
   await s.idle();
   const view = s.snapshot(runId);
   assert.equal(view.status, 'completed', view.reason);
-  assert.match(JSON.stringify(requests[5].messages), /继续执行/);
-  assert.match(JSON.stringify(requests[3].messages), /计划交付/);
+  const board = view.boards![0];
+  assert.equal(board.teams.length, 1);
+  // 等待由原编排器的 consult 答复，成员在原任务调用中收到消息后继续。
+  const activation = requests.find((r) => JSON.stringify(r.messages).includes('团队已激活'));
+  assert.ok(activation);
+  assert.match(JSON.stringify(activation.messages), /计划交付/);
+  const resumed = requests.find((r) => {
+    const history = JSON.stringify(r.messages);
+    return history.includes('按已认领任务执行') && history.includes('继续执行');
+  });
+  assert.ok(resumed, '成员应在原任务调用中收到答复');
+  assert.equal(board.teams[0].messages.filter((m) => m.to === board.instance).length, 0);
+  assert.equal(board.teams[0].assignments.filter((a) => a.task).length, 1);
 });
 test('F07 用户提问未答时不触发互等处理', async (t) => {
   const { s, workspaceId, requests } = environment(t, [
     answer('', member('A'), create('A'), submit()),
     answer('确定计划'),
+    wake('A'),
+    answer('已通知'),
+    claim('A', 'A'),
+    accepted('A'),
     answer('', call('ask_user', { questions: [{ type: 'text', question: '需要验证吗？' }] })),
     answer('', report()),
     answer('已确认'),
@@ -224,7 +368,7 @@ test('F07 用户提问未答时不触发互等处理', async (t) => {
   await s.idle();
   const pending = s.snapshot(runId).interactions.filter((q) => q.status === 'Pending');
   assert.equal(pending.length, 1);
-  assert.equal(requests.length, 3);
+  assert.equal(requests.length, 7);
   reply(s, pending[0], '需要');
   await s.idle();
   assert.equal(s.snapshot(runId).status, 'completed', s.snapshot(runId).reason);
@@ -264,13 +408,25 @@ test('F06 阻塞在原槽换代，审查退回共享额度，重启后原编排�
     create: restart,
   } = environment(t, [
     ...proposal('A'),
+    wake('A'),
+    answer('已通知'),
+    claim('A', 'A'),
+    accepted('A'),
     answer('', call('report_blocker', { reason: '缺接口' })),
     answer('阻塞'),
     ...proposal('B'),
+    wake('B'),
+    answer('已通知'),
+    claim('B', 'B'),
+    accepted('B'),
     answer('', report()),
     answer('尚未通过'),
     answer('{"result":false}'),
     ...proposal('C'),
+    wake('C'),
+    answer('已通知'),
+    claim('C', 'C'),
+    accepted('C'),
     answer('', report()),
     answer('全部通过'),
     answer('{"result":true}'),
@@ -283,7 +439,7 @@ test('F06 阻塞在原槽换代，审查退回共享额度，重启后原编排�
   assert.equal(view.status, 'waiting', view.reason);
   assert.equal(view.interactions[0].kind, 'feedback_limit');
   assert.equal(view.graph.feedbackCounts?.judge, 1);
-  assert.equal(requests.length, 9);
+  assert.equal(requests.length, 17);
   assert.equal(view.graph.history.length, 0);
   await s.close();
   const resumed = restart();
@@ -296,7 +452,7 @@ test('F06 阻塞在原槽换代，审查退回共享额度，重启后原编排�
   assert.equal(final.graph.feedbackCounts?.judge, 2);
   assert.equal(final.graph.history.find((s) => s.node === 'lead')?.feedbackUsed, 1);
   assert.equal(final.graph.history.filter((s) => s.node === 'lead').length, 1);
-  assert.equal(requests.length, 15);
+  assert.equal(requests.length, 27);
   const board = final.boards![0];
   assert.deepEqual(
     board.teams.map((t) => t.generation),
@@ -304,14 +460,22 @@ test('F06 阻塞在原槽换代，审查退回共享额度，重启后原编排�
   );
   assert.equal(new Set(board.teams.flatMap((t) => t.members.map((m) => m.instance))).size, 3);
   assert.equal(board.instance, view.boards![0].instance);
-  for (const text of ['版本A', '版本B', '缺接口', '尚未通过'])
-    assert.match(JSON.stringify(requests[9].messages), new RegExp(text));
+  // 重规划计划调用保留上一代计划、阻塞与审查退回上下文。
+  const replan = requests.find((r) => {
+    const text = JSON.stringify(r.messages);
+    return ['版本A', '版本B', '缺接口', '尚未通过'].every((item) => text.includes(item));
+  });
+  assert.ok(replan, '重规划请求应保留原编排上下文');
   assert.deepEqual(requests.at(-1)?.tools ?? [], []);
 });
 test('没有回边的执行阻塞后保留原因，不启动第二代', async (t) => {
   const { s, workspaceId, requests } = environment(t, [
     answer('', member('A'), create('A'), submit()),
     answer('计划'),
+    wake('A'),
+    answer('已通知'),
+    claim('A', 'A'),
+    accepted('A'),
     answer('', call('report_blocker', { reason: '缺少前置环境' })),
     answer('无法继续'),
   ]);
@@ -322,7 +486,7 @@ test('没有回边的执行阻塞后保留原因，不启动第二代', async (t
   const view = s.snapshot(runId);
   assert.equal(view.status, 'blocked', view.reason);
   assert.match(String(view.reason), /缺少前置环境/);
-  assert.equal(requests.length, 4);
+  assert.equal(requests.length, 8);
 });
 
 test('F07 单并发下等待收信释放名额，另一成员可以开工并答复', async (t) => {
@@ -331,10 +495,13 @@ test('F07 单并发下等待收信释放名额，另一成员可以开工并答�
   const { s, workspaceId, requests } = environment(t, [
     answer('', member('A'), member('B'), create('A'), create('B'), submit()),
     answer('计划'),
+    wake('A', 'B'),
+    answer('已通知'),
+    ...Array(4).fill(coordinate({ A: 'A', B: 'B' })),
     answer('', call('wait_agent')),
     answer('', call('list_agents')),
     (r) => {
-      const list = r.messages.find((m) => m.role === 'tool')?.content[0];
+      const list = r.messages.filter((m) => m.role === 'tool').at(-1)?.content[0];
       assert.ok(list?.type === 'tool-result');
       const a = JSON.parse(list.content).members[0];
       assert.equal(a.status, 'waiting');
@@ -351,13 +518,35 @@ test('F07 单并发下等待收信释放名额，另一成员可以开工并答�
   await s.idle();
   const view = s.snapshot(runId);
   assert.equal(view.status, 'completed', view.reason);
-  assert.match(JSON.stringify(requests[6].messages), /可以继续/);
-  assert.equal(view.boards![0].teams[0].assignments.length, 2);
+  const resumed = requests.find((r) => {
+    const history = JSON.stringify(r.messages);
+    return history.includes('按已认领任务执行') && history.includes('可以继续');
+  });
+  assert.ok(resumed, '等待释放名额后原成员应收到消息继续');
+  const assignments = view.boards![0].teams[0].assignments;
+  assert.equal(assignments.filter((a) => a.task).length, 2);
+  assert.equal(assignments.filter((a) => !a.task).length, 2);
 });
 
 for (const step of ['commit', 'merge', 'changed'])
   test('G02 Git 已完成但回执未落盘，进程重启核验 ' + step, async (t) => {
-    const env = environment(t, [answer('', report()), answer('完成C'), answer('总结')]);
+    const env = environment(
+      t,
+      step === 'commit'
+        ? // B 已提交但回执未落盘；恢复后 C 的任务就绪，由编排器协调唤醒并认领。
+          [
+            answerMember(/存在就绪任务待认领：C/, 'C', 'C 任务就绪，请认领'),
+            answer('已通知'),
+            claim('C', 'C'),
+            accepted('C'),
+            answer('', report()),
+            answer('完成C'),
+            answer('总结'),
+          ]
+        : step === 'merge'
+          ? [answer('', report()), answer('完成C'), answer('总结')]
+          : [],
+    );
     const { root, workspaceId, dir } = env;
     const workflowId = env.s.library.publish('workflows', { name: '恢复', graph: graph(false) }).id;
     await env.s.close();
@@ -382,7 +571,7 @@ for (const step of ['commit', 'merge', 'changed'])
       return;
     }
     assert.equal(view.status, 'completed', view.reason);
-    assert.equal(env.requests.length, 3);
+    assert.equal(env.requests.length, step === 'commit' ? 7 : 3);
     const board = view.boards![0];
     assert.equal(board.trees.length, step === 'merge' ? 2 : 1);
     assert.equal(board.trees.find((t) => t.id === 'shared')!.generation, step === 'merge' ? 1 : 2);
@@ -394,6 +583,10 @@ test('G06 取消待答成员撤回写入权，保留现场并拒绝迟到答复'
   const { s, workspaceId, requests } = environment(t, [
     answer('', member('A'), create('A'), submit()),
     answer('计划'),
+    wake('A'),
+    answer('已通知'),
+    claim('A', 'A'),
+    accepted('A'),
     answer('', call('write_file', { path: 'pending.txt', content: '在途' })),
     answer('', call('ask_user', { questions: [{ type: 'text', question: '继续吗？' }] })),
   ]);
@@ -417,7 +610,7 @@ test('G06 取消待答成员撤回写入权，保留现场并拒绝迟到答复'
   assert.match(trees[0].reason!, /取消/);
   assert.equal(readFileSync(join(trees[0].path, 'pending.txt'), 'utf8'), '在途');
   assert.throws(() => reply(s, q, '继续'));
-  assert.equal(requests.length, 4);
+  assert.equal(requests.length, 8);
 });
 
 function crash(root: string, workspaceId: string, workflowId: string, step: string) {
@@ -438,17 +631,29 @@ for (const step of ['judge', 'transition', 'handoff', 'inbox', 'file', 'edited']
         ? [
             answer('', member('D'), create('D'), submit()),
             answer('新计划'),
+            wake('D'),
+            answer('已通知'),
+            claim('D', 'D'),
+            accepted('D'),
             answer('', report()),
             answer('修复'),
             answer('{"result":true}'),
             answer('总结'),
           ]
-        : [
-            ...(step === 'file' ? [answer('完成B')] : []),
-            answer('', report()),
-            answer('完成C'),
-            answer('总结'),
-          ],
+        : step === 'file'
+          ? [
+              answer('完成B'),
+              answerMember(/存在就绪任务待认领：C/, 'C', 'C 任务就绪，请认领'),
+              answer('已通知'),
+              claim('C', 'C'),
+              accepted('C'),
+              answer('', report()),
+              answer('完成C'),
+              answer('总结'),
+            ]
+          : step === 'edited'
+            ? []
+            : [answer('', report()), answer('完成C'), answer('总结')],
     );
     const { root, workspaceId } = env;
     const workflowId = env.s.library.publish('workflows', {
@@ -493,8 +698,9 @@ for (const step of ['judge', 'transition', 'handoff', 'inbox', 'file', 'edited']
     const board = v.boards![0];
     assert.equal(board.teams.length, loop ? 2 : 1);
     assert.equal(board.trees[0].generation, 2);
-    assert.equal(board.teams[0].assignments.length, 2);
-    assert.equal(env.requests.length, loop ? 6 : step === 'file' ? 4 : 3);
+    assert.equal(board.teams[0].assignments.length, 4);
+    assert.equal(board.teams[0].assignments.filter((a) => !a.task).length, 2);
+    assert.equal(env.requests.length, loop ? 10 : step === 'file' ? 8 : 3);
     if (loop) {
       assert.equal(v.graph.feedbackCounts?.judge, 1);
       assert.equal(v.graph.history.filter((x) => x.node === 'judge').length, 1);
@@ -505,7 +711,9 @@ for (const step of ['judge', 'transition', 'handoff', 'inbox', 'file', 'edited']
     if (step === 'inbox') {
       const msgs = board.teams[0].messages.filter((m) => m.body === '移交说明');
       assert.equal(msgs.length, 1);
-      assert.equal(msgs[0].delivered, board.teams[0].assignments[1].invocation);
+      const cWork = board.teams[0].assignments.find((a) => a.task === 'C');
+      assert.ok(cWork);
+      assert.equal(msgs[0].delivered, cWork.invocation);
     }
   });
 }
@@ -517,9 +725,14 @@ test('F07 取消先于成员的消息和写入请求到达，不再派发或唤�
   const { s, workspaceId, requests } = environment(t, [
     answer('', member('A'), member('B'), create('A'), create('B', 'A', ['A']), submit()),
     answer('计划'),
+    // B 的任务依赖 A，首次协调只唤醒可立即认领的 A。
+    wake('A'),
+    answer('已通知'),
+    claim('A', 'A'),
+    accepted('A'),
     answer('', call('list_agents')),
     async (r) => {
-      const block = r.messages.at(-1)?.content[0];
+      const block = r.messages.filter((m) => m.role === 'tool').at(-1)?.content[0];
       assert.ok(block?.type === 'tool-result');
       const to = JSON.parse(block.content).members[1].id;
       started();
@@ -544,12 +757,20 @@ test('F07 取消先于成员的消息和写入请求到达，不再派发或唤�
   const view = s.snapshot(runId);
   assert.equal(view.status, 'cancelled');
   const { teams, trees } = view.boards![0];
-  assert.deepEqual(teams[0].messages, []);
-  assert.equal(teams[0].assignments.length, 1);
+  const board = view.boards![0];
+  const [a, b] = teams[0].members;
+  // 取消后不再派发或唤醒：成员没有发出迟到消息，B 未被唤醒也未认领任务。
+  assert.equal(teams[0].messages.filter((m) => m.from !== board.instance).length, 0);
+  assert.equal(teams[0].messages.filter((m) => m.body === '迟到消息').length, 0);
+  assert.equal(teams[0].messages.filter((m) => m.to === b.id).length, 0);
+  assert.equal(teams[0].assignments.length, 2);
+  assert.ok(teams[0].assignments.every((item) => item.member === a.id && item.ended !== undefined));
+  assert.equal(teams[0].tasks.find((item) => item.id === 'B')?.owner, undefined);
+  assert.equal(teams[0].wakes, 2);
   assert.equal(trees[0].writer, undefined);
   assert.equal(view.operations.some((o) => o.kind === 'files'), false);
   assert.throws(() => statSync(join(trees[0].path, 'late.txt')), { code: 'ENOENT' });
-  assert.equal(requests.length, 4);
+  assert.equal(requests.length, 8);
 });
 
 test('自定义编排输入按声明顺序保留原文，改名后的回边只更新修订原因', async (t) => {
@@ -568,11 +789,19 @@ test('自定义编排输入按声明顺序保留原文，改名后的回边只�
   const { s, workspaceId, requests } = environment(t, [
     answer('', member('A'), create('A'), submit()),
     answer('计划'),
+    wake('A'),
+    answer('已通知'),
+    claim('A', 'A'),
+    accepted('A'),
     answer('', report()),
     answer('需要修订'),
     answer('{"result":false}'),
     answer('', member('B'), create('B'), submit()),
     answer('新版'),
+    wake('B'),
+    answer('已通知'),
+    claim('B', 'B'),
+    accepted('B'),
     answer('', report()),
     answer('通过'),
     answer('{"result":true}'),
@@ -584,8 +813,13 @@ test('自定义编排输入按声明顺序保留原文，改名后的回边只�
   await s.idle();
   const view = s.snapshot(runId);
   assert.equal(view.status, 'completed', view.reason);
-  for (const index of [0, 5]) {
-    const block = requests[index].messages.at(-1)?.content[0];
+  const plans = requests.filter((r) => {
+    const block = r.messages.at(-1)?.content[0];
+    return block?.type === 'text' && block.text.startsWith('依据完整设计编排执行');
+  });
+  assert.equal(plans.length, 2);
+  for (const [index, request] of plans.entries()) {
+    const block = request.messages.at(-1)?.content[0];
     assert.ok(block?.type === 'text');
     assert.ok(block.text.includes(design));
     assert.ok(block.text.indexOf('  额外材料\n  ') > block.text.indexOf(design));

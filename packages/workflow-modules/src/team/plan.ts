@@ -1,9 +1,13 @@
+import { randomUUID } from 'node:crypto';
 import type { AgentDefinition } from '@weave/agent-node';
 import { choose, define, fail, ok, schema, type Tool } from '@weave/tool';
 import type { Execution, Outcome } from '@weave/workflow';
 import { nonempty, restrictedRole, strings, waiting, type ModuleRuntime } from '../shared';
 import {
+  BoardError,
   activate,
+  addTask,
+  announceReady,
   decide,
   finalize,
   propose,
@@ -12,12 +16,14 @@ import {
   removeTask,
   putTask,
   type Board,
+  type Member,
   type MemberSpec,
   type TaskSpec,
+  type Team,
 } from './board';
 import type { Base, Tree } from '../task-execution/git';
 
-export type Lease = { tree: Tree; id: string; generation: number; writer?: string; reason?: string };
+export type Lease = { tree: Tree; id: string; generation: number; writer?: string; reason?: string; team?: string };
 export type ExecutionBoard = Board & {
   slot: string;
   scope: string;
@@ -42,6 +48,7 @@ export type ExecutionBoard = Board & {
 export type Candidate = {
   branch: string;
   sha: string;
+  team?: string;
   version: number;
   generation: number;
   slot: string;
@@ -93,10 +100,14 @@ export function supervisor(rt: ModuleRuntime, ctx: Execution) {
 export function memberRole(rt: ModuleRuntime, ctx: Execution, m: MemberSpec) {
   const c = ctx.node.config;
   if (!((c.participants as string[] | undefined) ?? ['executor']).includes(m.template))
-    throw Error('TEMPLATE_FORBIDDEN');
+    throw new BoardError('TEMPLATE_FORBIDDEN');
   if (m.model && !((c.models as string[] | undefined) ?? []).includes(m.model))
-    throw Error('MODEL_FORBIDDEN');
-  const role = constrained(rt.role(m.template, { model: m.model }), worker);
+    throw new BoardError('MODEL_FORBIDDEN');
+  const definition = rt.role(m.template, { model: m.model });
+  // 成员只能是单层执行者；管理或图编辑角色不能被收编为子 Agent。
+  if (definition.agentManage === true || definition.graphEdit === true)
+    throw new BoardError('NESTED_SUPERVISOR');
+  const role = constrained(definition, worker);
   rt.checkRole(role);
   return role;
 }
@@ -109,7 +120,42 @@ const fields = {
   depends: strings,
   target: nonempty,
   verification: nonempty,
+  role: nonempty,
+  assignee: nonempty,
 };
+const requiredTaskFields = [
+  'id',
+  'title',
+  'description',
+  'member',
+  'tree',
+  'depends',
+  'target',
+  'verification',
+];
+const supplementalTaskFields = {
+  id: nonempty,
+  title: nonempty,
+  description: nonempty,
+  member: nonempty,
+  tree: nonempty,
+  depends: strings,
+  target: nonempty,
+  verification: nonempty,
+  role: nonempty,
+  assignee: nonempty,
+  basis: nonempty,
+};
+const requiredSupplementalTaskFields = [
+  'id',
+  'title',
+  'description',
+  'tree',
+  'depends',
+  'target',
+  'verification',
+  'basis',
+];
 export function checked<T>(
   name: string,
   description: string,
@@ -175,14 +221,17 @@ function planning(rt: TeamRuntime, ctx: Execution, b: ExecutionBoard): Tool[] {
     ),
     checked<TaskSpec>(
       'create_task',
-      '新增任务，依赖已存在的任务 ID，member 用拟派名称。tree 只填逻辑 ID，共用树须有依赖。',
-      schema(fields),
+      '新增任务，依赖已存在的任务 ID，member 用拟派名称（仅推荐，成员自行认领）。tree 只填逻辑 ID，共用树须有依赖。role 可限制角色模板，assignee 可明确限定执行者名称。',
+      schema(fields, requiredTaskFields),
       (t) => ({ revision: putTask(b, t) }),
     ),
     checked<TaskSpec & { revision: number }>(
       'update_task',
       '按修订号替换草稿任务。',
-      schema({ ...fields, revision: { type: 'integer', minimum: 1 } }),
+      schema({ ...fields, revision: { type: 'integer', minimum: 1 } }, [
+        ...requiredTaskFields,
+        'revision',
+      ]),
       ({ revision, ...task }) => ({ revision: putTask(b, task, revision) }),
     ),
     checked('list_tasks', '读取计划草稿、修订号和已核实成果。', schema({}), () => ({
@@ -242,7 +291,7 @@ export async function plan(
       const task = String(
         (ctx.slot.state.planPrompt ??= [
           ctx.node.config.task ??
-            '依据完整设计编排执行。先解决问题，再按顺序 create_agent、create_task、finalize_plan，最后回复计划说明。宿主批准后按依赖自动分派。不要编辑工作流。',
+            '依据完整设计编排执行。先解决问题，再按顺序 create_agent、create_task、finalize_plan，最后回复计划说明。任务中的 member 只是推荐负责人，批准后成员自行认领，宿主不会自动分派；可用 role 限定角色模板或 assignee 明确限定执行者。不要编辑工作流。',
           ...materials,
           '修订原因\n' + b.draft?.reason,
           '可用角色及模型 ' +
@@ -254,7 +303,7 @@ export async function plan(
           '当前草稿与可复用候选 ' + JSON.stringify({ draft: b.draft, candidate: b.candidate }),
         ].join('\n\n')),
       );
-      const { outcome } = await rt.agent(ctx, {
+      const { outcome, inv } = await rt.agent(ctx, {
         key: 'plan-' + version,
         definition: d,
         reuse: b.instance,
@@ -266,6 +315,7 @@ export async function plan(
       if (outcome.status !== 'completed') return outcome;
       p = b.plans[version - 1];
       if (!p) return { status: 'failed', reason: 'PLAN_REQUIRED' };
+      if (!p.invocation) p.invocation = inv.id;
       ctx.slot.state.planned = true;
       ctx.save('plan.finalized');
     }
@@ -300,6 +350,66 @@ export async function plan(
 export function resetPlan(ctx: Execution) {
   for (const key of ['planned', 'planningVersion', 'planPrompt']) delete ctx.slot.state[key];
 }
+/**
+ * 执行期由编排器补充成员。模板与模型必须仍在批准计划的模板范围内，
+ * 不能引入管理型模板、新成员类型或超出成员上限。
+ */
+export function supplementMember(
+  rt: TeamRuntime,
+  ctx: Execution,
+  b: ExecutionBoard,
+  t: Team,
+  spec: MemberSpec,
+  creator: string,
+) {
+  if (t !== b.teams.at(-1) || t.status !== 'active')
+    throw new BoardError(t.status === 'closing' ? 'TEAM_CLOSING' : 'TEAM_INACTIVE');
+  if (!spec.name.trim() || t.members.some((m) => m.name === spec.name))
+    throw new BoardError('INVALID_MEMBER');
+  const plan = b.plans.find((p) => p.version === t.version) ?? b.plans.at(-1);
+  if (!plan) throw new BoardError('PLAN_STALE');
+  if (!plan.members.some((m) => m.template === spec.template))
+    throw new BoardError('REPLAN_REQUIRED', { reason: 'role', role: spec.template });
+  const defaultModel = rt.role(spec.template).model;
+  const approvedModels = new Set(
+    plan.members
+      .filter((m) => m.template === spec.template)
+      .map((m) => m.model ?? defaultModel),
+  );
+  // Omitting the model falls back to the template default. Validate that effective model too,
+  // otherwise a new member could cross the model range approved in the plan.
+  const effectiveModel = spec.model ?? defaultModel;
+  if (!approvedModels.has(effectiveModel))
+    throw new BoardError('REPLAN_REQUIRED', { reason: 'model', model: effectiveModel });
+  if (t.members.filter((m) => m.status !== 'released').length >= b.limits.members)
+    throw new BoardError('MEMBER_LIMIT');
+  const role = memberRole(rt, ctx, spec);
+  const instance = rt.createRole(ctx.slot, constrained(role));
+  const member: Member = {
+    ...spec,
+    id: randomUUID(),
+    instance,
+    status: 'idle',
+    source: 'supervisor',
+    creator,
+  };
+  t.members.push(member);
+  announceReady(b, t);
+  return member;
+}
+
+export function supplementTask(
+  board: ExecutionBoard,
+  team: Team,
+  actor: { kind: 'member' | 'supervisor'; id: string },
+  input: TaskSpec & { basis: string },
+  key: string,
+) {
+  const task = addTask(board, team, actor, input, key);
+  announceReady(board, team);
+  return task;
+}
+
 export function openTeam(rt: TeamRuntime, ctx: Execution, b: ExecutionBoard) {
   const p = b.plans.at(-1)!;
   const roles = p.members.map((m) => memberRole(rt, ctx, m));

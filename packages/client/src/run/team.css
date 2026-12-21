@@ -1,0 +1,418 @@
+/* Read-only team subgraph workspace and side card. */
+.studio-snapshot-pane[hidden],
+.team-workspace[hidden] {
+  display: none !important;
+}
+
+.team-workspace {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  background: var(--paper);
+  position: relative;
+}
+
+.studio-card[data-team] {
+  width: var(--studio-card-width, 440px);
+}
+.team-details {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+}
+.team-selectors {
+  display: grid;
+  gap: 8px;
+}
+.team-select {
+  display: grid;
+  grid-template-columns: 5em minmax(0, 1fr);
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--muted);
+}
+.team-select select {
+  min-width: 0;
+  border: 1px solid var(--line-strong);
+  border-radius: 8px;
+  padding: 6px 8px;
+  background: var(--surface);
+  color: var(--ink);
+  font-size: 12px;
+}
+.team-follow { min-height: 28px; padding: 3px 9px; font-size: 12px; }
+.team-follow[aria-pressed='true'] {
+  background: var(--accent-soft);
+  border-color: var(--accent-line);
+  color: var(--accent-strong);
+}
+.team-update-notice {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 8px;
+  border: 1px solid var(--amber-line);
+  border-radius: 999px;
+  background: var(--amber-soft);
+  color: var(--amber);
+  font-size: 12px;
+}
+
+.team-summary-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  font-size: 12px;
+  color: var(--muted);
+}
+.team-summary { color: var(--ink-2); }
+.team-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 1px 7px;
+  border: 1px solid var(--line-strong);
+  border-radius: 999px;
+  background: var(--surface-soft);
+  color: var(--ink-2);
+  font-size: 11px;
+  line-height: 1.6;
+  white-space: nowrap;
+}
+.team-badge.is-preview {
+  border-color: var(--amber-line);
+  background: var(--amber-soft);
+  color: var(--amber);
+}
+.team-badge.is-readonly {
+  border-color: var(--line-strong);
+  background: var(--surface-soft);
+  color: var(--muted);
+}
+.team-badge.is-offline {
+  border-color: var(--amber-line);
+  background: var(--amber-soft);
+  color: var(--amber);
+}
+
+.team-graph {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  position: relative;
+}
+.team-graph > .board { flex: 1; min-width: 0; min-height: 0; }
+.team-panel-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 10px;
+  margin-bottom: 10px;
+}
+.team-panel-head h3 { margin: 0; font-size: 15px; }
+.team-panel-head small { color: var(--muted); font-size: 12px; }
+.team-task-count {
+  margin-left: auto;
+  color: var(--muted);
+  font-size: 12px;
+  white-space: nowrap;
+}
+.team-empty-note {
+  margin: 10px 0;
+  padding: 10px 12px;
+  border: 1px dashed var(--line-strong);
+  border-radius: 10px;
+  color: var(--muted);
+  font-size: 12.5px;
+}
+
+/* ---- shared task board ---- */
+.team-task-items { display: grid; gap: 8px; min-width: 0; }
+.team-task-item {
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface);
+  overflow: hidden;
+}
+.team-task-item.is-focused {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px var(--accent-soft);
+}
+.team-task-summary {
+  display: grid;
+  gap: 7px;
+  padding: 10px 12px;
+  cursor: pointer;
+  list-style-position: inside;
+}
+.team-task-summary > * { min-width: 0; }
+.team-task-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+}
+.team-task-title {
+  border: 0;
+  background: none;
+  padding: 0;
+  min-height: 0;
+  color: var(--ink);
+  font: inherit;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+.team-task-title:hover { text-decoration: underline; }
+.team-task-id { color: var(--muted); font-size: 11px; overflow-wrap: anywhere; }
+.team-task-status {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 7px;
+  border: 1px solid var(--line-strong);
+  border-radius: 999px;
+  background: var(--surface-soft);
+  color: var(--ink-2);
+  font-size: 11px;
+  line-height: 1.6;
+  white-space: nowrap;
+}
+.team-task-status.is-verified { border-color: var(--accent-line); background: var(--accent-soft); color: var(--ok); }
+.team-task-status.is-blocked { border-color: color-mix(in srgb, var(--danger) 45%, var(--line)); background: color-mix(in srgb, var(--danger) 10%, var(--surface)); color: var(--danger); }
+.team-task-status.is-waiting { border-color: var(--amber-line); background: var(--amber-soft); color: var(--amber); }
+.team-task-status.is-running { border-color: var(--accent-line); background: var(--accent-soft); color: var(--accent-strong); }
+.team-task-status.is-claimed { border-color: var(--accent-line); background: var(--accent-soft); color: var(--accent-strong); }
+.team-task-status.is-unclaimed { color: var(--muted); }
+.team-task-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+  font-size: 12px;
+  color: var(--ink-2);
+}
+.team-task-owner-line { display: inline-flex; align-items: center; gap: 4px; flex-wrap: wrap; }
+.team-task-owner.is-pending { color: var(--muted); }
+.team-task-proposed { color: var(--muted); font-size: 11px; }
+.team-task-blocker-inline { color: var(--danger); }
+.team-task-wait-inline { color: var(--amber); }
+.team-task-focus-mark { color: var(--accent); font-size: 11px; width: fit-content; }
+.team-task-details {
+  display: grid;
+  gap: 6px;
+  padding: 4px 12px 12px;
+  border-top: 1px solid var(--line);
+  font-size: 12.5px;
+}
+.team-task-details p {
+  display: grid;
+  grid-template-columns: 6em minmax(0, 1fr);
+  gap: 8px;
+  margin: 4px 0 0;
+  overflow-wrap: anywhere;
+}
+.team-task-details p > small { color: var(--muted); }
+.team-task-details p small { color: var(--muted); font-size: 11.5px; }
+.team-task-actions { display: flex; flex-wrap: wrap; gap: 6px; padding-top: 6px; }
+.team-member-link {
+  border: 0;
+  background: none;
+  padding: 0;
+  min-height: 0;
+  color: var(--accent);
+  font: inherit;
+  cursor: pointer;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+/* ---- messages ---- */
+.team-messages { min-width: 0; }
+.team-message-filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  margin-bottom: 10px;
+  font-size: 12px;
+  color: var(--muted);
+}
+.team-message-filters label { display: inline-flex; align-items: center; gap: 5px; }
+.team-message-filters select {
+  border: 1px solid var(--line-strong);
+  border-radius: 8px;
+  padding: 4px 7px;
+  background: var(--surface);
+  color: var(--ink);
+  font-size: 12px;
+  max-width: 180px;
+}
+.team-message-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 8px;
+}
+.team-message {
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface);
+  padding: 8px 10px;
+  min-width: 0;
+}
+.team-message-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 7px;
+  margin-bottom: 4px;
+  font-size: 12px;
+  color: var(--ink-2);
+}
+.team-message-seq { color: var(--muted); font-variant-numeric: tabular-nums; }
+.team-message-party { font-weight: 600; overflow-wrap: anywhere; }
+.team-message-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 0 6px;
+  border: 1px solid var(--line-strong);
+  border-radius: 999px;
+  background: var(--surface-soft);
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1.7;
+  white-space: nowrap;
+}
+.team-message-badge.is-claimed,
+.team-message-badge.is-user { border-color: var(--accent-line); background: var(--accent-soft); color: var(--accent-strong); }
+.team-message-badge.is-pending { color: var(--muted); }
+.team-message-badge.is-wake { border-color: var(--amber-line); background: var(--amber-soft); color: var(--amber); }
+.team-message-badge.is-wake.is-muted { border-color: var(--line-strong); background: var(--surface-soft); color: var(--muted); }
+.team-message-badge.is-task { border-color: var(--accent-line); color: var(--accent-strong); }
+.team-message-body {
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-size: 12.5px;
+  color: var(--ink);
+}
+
+/* ---- inspector ---- */
+.team-inspector,
+.team-edge-detail { display: grid; gap: 10px; min-width: 0; }
+.team-inspector .run-inspector-head {
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 5px 8px;
+  padding-bottom: 6px;
+  border-bottom: 1px solid var(--line);
+}
+.team-inspector .run-inspector-head .node-status { margin-left: 0; }
+.team-inspector-head .run-node-title { display: grid; gap: 2px; }
+.team-inspector-badges { display: flex; flex-wrap: wrap; gap: 5px; }
+.team-plan-reason { display: grid; gap: 4px; margin: 0; color: var(--ink-2); overflow-wrap: anywhere; }
+.team-plan-reason small { color: var(--ink-2); }
+.team-current-tasks { list-style: none; margin: 0; padding: 0; display: grid; gap: 5px; }
+.team-current-tasks li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 7px;
+  font-size: 12px;
+}
+.team-current-task-title { font-weight: 600; overflow-wrap: anywhere; }
+.team-current-wait { color: var(--amber); }
+.team-current-blocker { color: var(--danger); }
+.team-related-messages h4,
+.team-send h4 { margin: 0; font-size: 12px; color: var(--ink-2); }
+.team-section-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.team-open-messages { min-height: 24px; padding: 1px 7px; font-size: 11px; }
+.team-related-messages .team-message-list { max-height: 240px; overflow: auto; }
+.team-related-messages .team-message { background: var(--surface-soft); }
+
+.team-send {
+  border-bottom: 1px solid var(--line);
+  padding-bottom: 12px;
+  display: grid;
+  gap: 7px;
+  min-width: 0;
+}
+.team-send-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 8px; }
+.team-send-recipient {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+.team-send-body { display: grid; gap: 4px; font-size: 12px; color: var(--muted); }
+.team-send textarea {
+  width: 100%;
+  min-height: 68px;
+  resize: vertical;
+  border: 1px solid var(--line-strong);
+  border-radius: 9px;
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+  font-size: 12.5px;
+  padding: 7px 8px;
+}
+.team-send textarea:disabled { opacity: 0.65; cursor: not-allowed; }
+.team-send-options { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
+.team-send-wake { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; color: var(--ink-2); }
+.team-send-options small { color: var(--muted); font-size: 11px; }
+.team-send-reason {
+  margin: 0;
+  padding: 6px 8px;
+  border-radius: 8px;
+  background: var(--amber-soft);
+  color: var(--amber);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+.team-send-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.team-send-actions small { color: var(--muted); font-size: 11px; }
+.team-send-status { margin: 0; font-size: 12px; overflow-wrap: anywhere; }
+.team-send-status.is-ok { color: var(--ok); }
+.team-send-status.is-error { color: var(--danger); }
+
+/* ---- dependency detail ---- */
+.team-edge-endpoints { margin: 0; font-size: 12.5px; overflow-wrap: anywhere; }
+.team-edge-pair {
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface-soft);
+  padding: 8px 10px;
+  display: grid;
+  gap: 5px;
+  min-width: 0;
+  font-size: 12px;
+}
+.team-edge-pair p { margin: 0; overflow-wrap: anywhere; }
+.team-edge-pair-head { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; font-size: 12.5px; }
+.team-edge-task-pair { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; }
+.team-edge-state-label.is-verified { color: var(--ok); }
+.team-edge-state-label.is-blocked { color: var(--danger); }
+.team-edge-state-label.is-waiting { color: var(--amber); }
+.team-edge-state-label.is-preview { color: var(--amber); }
+.team-edge-actions { display: flex; flex-wrap: wrap; gap: 6px; padding-top: 2px; }
+.team-edge-actions .proj-btn { min-height: 26px; padding: 2px 8px; font-size: 12px; }
+
+/* overview: team member dependency edges inside an expanded orchestrator box */
+.overview-link.team-link { stroke-dasharray: 5 4; }
+.overview-box .team-layer-note { color: var(--muted); }
+
+/* run page entry */
+.run-node-title .team-enter { min-height: 26px; padding: 2px 8px; font-size: 12px; }
+
+@container studio-card (max-width: 360px) {
+  .team-task-details p { grid-template-columns: 1fr; gap: 2px; }
+}

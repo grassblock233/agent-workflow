@@ -1,5 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
-import TeamView from './TeamView';
+import { useEffect, useRef, useState, type ComponentProps, type ReactNode } from 'react';
 import WorkflowResult from './WorkflowResult';
 import type { Interaction, PublicFrame } from '@weave/contracts';
 import type { NodeCatalog } from '../api/index';
@@ -129,6 +128,7 @@ export function NodeInspector({
   overlay,
   fragments,
   mode,
+  onEnterTeam,
 }: {
   projectId: string;
   runId: string;
@@ -142,6 +142,7 @@ export function NodeInspector({
   overlay?: NodeOverlay;
   fragments?: FragmentStore;
   mode: RunTabMode;
+  onEnterTeam?: (nodeId: string) => void;
 }) {
   const node = frame.graph.nodes.find((item) => item.id === selected);
   const slot = frame.slots.find((item) => item.node === selected);
@@ -171,22 +172,29 @@ export function NodeInspector({
     entries.some((row) => ['business', 'summary', 'tool'].includes(row.type)) || !!pending.length);
   const fromLastRun = mode === 'last' || overlay?.fromLastRun === true;
   const brief = slot?.input?.brief;
-  const board = view.boards?.find((item) => item.frame === frame.id && item.owner === selected);
+  const supervisor = node?.type === 'agent' && node.config?.mode === 'supervisor';
   const result = node?.type === 'end' ? slot?.input : slot?.output;
-  const [toolbar, setToolbar] = useState<HTMLDivElement | null>(null);
 
   return (
-    <div className="run-inspector run-node" aria-label="节点执行过程">
-      <header className="run-inspector-head">
-        <div className="run-node-title">
-          <h3 title={title}>{title}</h3>
-          {mode === 'snapshot' && <small>只读快照</small>}
-        </div>
-        {slot && <NodeStatusBadge overlay={overlay ?? { status: slot.status, round: slot.round }} />}
-        <div className="run-node-filter" ref={setToolbar} />
-        {slot && <TopicList key={slot.id} view={view} slot={slot} />}
-      </header>
-      {board && <TeamView board={board} key={board.instance} />}
+    <NodeRunPanel
+      title={title}
+      snapshot={mode === 'snapshot'}
+      onEnterTeam={supervisor && onEnterTeam ? () => onEnterTeam(selected) : undefined}
+      overlay={slot && (overlay ?? { status: slot.status, round: slot.round })}
+      topics={slot && <TopicList key={slot.id} view={view} slot={slot} />}
+      process={chat && ready ? {
+        brief: typeof brief === 'string' ? brief : undefined,
+        entries,
+        discussion: view.discussion,
+        interactions: view.interactions,
+        slotId: slot.id,
+        fragments,
+        running: live && online && slot.status === 'running',
+        loading,
+        error,
+        onRetry: reload,
+      } : undefined}
+    >
       {node?.type === 'memory' ? (
         <section className="run-memory" aria-label="记忆池内容">
           <MemoryContents view={pool} />
@@ -220,22 +228,43 @@ export function NodeInspector({
         </p>
       )}
       {chat && !ready && <p role="status">正在读取调用记录…</p>}
-      {chat && ready && (
+    </NodeRunPanel>
+  );
+}
+
+/** The same status, speaker toolbar and scrollable conversation for workflow and team agents. */
+export function NodeRunPanel({
+  title, snapshot, onEnterTeam, overlay, topics, process, children,
+}: {
+  title: string;
+  snapshot?: boolean;
+  onEnterTeam?: () => void;
+  overlay?: NodeOverlay;
+  topics?: ReactNode;
+  process?: Omit<ComponentProps<typeof ProcessView>, 'toolbar'>;
+  children?: ReactNode;
+}) {
+  const [toolbar, setToolbar] = useState<HTMLDivElement | null>(null);
+  return (
+    <div className="run-inspector run-node" aria-label="节点执行过程">
+      <header className="run-inspector-head">
+        <div className="run-node-title">
+          <h3 title={title}>{title}</h3>
+          {snapshot && <small>只读快照</small>}
+          {onEnterTeam && (
+            <button type="button" className="proj-btn team-enter" onClick={onEnterTeam}>
+              进入团队
+            </button>
+          )}
+        </div>
+        {overlay && <NodeStatusBadge overlay={overlay} />}
+        <div className="run-node-filter" ref={setToolbar} />
+        {topics}
+      </header>
+      {children}
+      {process && (
         <section className="run-conversation" aria-label="节点过程">
-          <ProcessView
-            key={slot.id}
-            toolbar={toolbar}
-            brief={typeof brief === 'string' ? brief : undefined}
-            entries={entries}
-            discussion={view.discussion}
-            interactions={view.interactions}
-            slotId={slot.id}
-            fragments={fragments}
-            running={live && online && slot.status === 'running'}
-            loading={loading}
-            error={error}
-            onRetry={reload}
-          />
+          <ProcessView key={process.slotId} toolbar={toolbar} {...process} />
         </section>
       )}
     </div>
@@ -364,6 +393,7 @@ export default function RunInspector({
   fragments,
   mode = 'run',
   onEdgeClose,
+  onEnterTeam,
 }: {
   projectId: string;
   runId: string;
@@ -379,6 +409,7 @@ export default function RunInspector({
   fragments?: FragmentStore;
   mode?: RunTabMode;
   onEdgeClose: () => void;
+  onEnterTeam?: (nodeId: string) => void;
 }) {
   if (edge !== undefined) return <EdgeInspector frame={frame} edge={edge} nodes={nodes} onClose={onEdgeClose} />;
   if (selected)
@@ -397,6 +428,7 @@ export default function RunInspector({
         overlay={overlay}
         fragments={fragments}
         mode={mode}
+        onEnterTeam={onEnterTeam}
       />
     );
   return <RunEmptyState />;

@@ -1,5 +1,6 @@
 import type { Edge, FramePolicy, GraphEditRecord, Node, PublicFrame, PublicSlot } from '@weave/contracts';
 import type { NodeCatalog } from '../api/index';
+import { supervisorTitle } from '../workflow/teamNodes';
 import { nodeTitle } from '../workflow/graph';
 
 export type RunFrameKind = 'root' | 'child';
@@ -22,6 +23,7 @@ export type RunFrameEntry = {
 /** Title used for a node slot: explicit label, otherwise the catalog title or node type. */
 export function runFrameTitle(node: Node | undefined, fallbackId: string, nodes?: NodeCatalog): string {
   if (!node) return fallbackId;
+  if (node.type === 'agent' && node.config.mode === 'supervisor') return supervisorTitle(node.label);
   const label = typeof node.label === 'string' ? node.label.trim() : '';
   if (label) return label;
   if (!nodes) return String(node.type);

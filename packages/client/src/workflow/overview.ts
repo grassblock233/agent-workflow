@@ -7,15 +7,20 @@ import type {
   TeamBoardView,
   Workflow,
 } from '@weave/contracts';
+import { buildTeamGraphModel, resolveTeamSelection } from '../run/teamLogic';
 
 export type OverviewItem = {
   key: string;
   path: string[];
   node: Node;
+  /** Frame that owns this node; used when entering the team view from the overview. */
+  frameId?: string;
   slot?: PublicSlot;
   board?: TeamBoardView;
   child?: OverviewLayer;
   issue?: string;
+  /** Short ordinary-status label for synthesized team-layer nodes. */
+  status?: string;
   active: number;
   pending: number;
   rank: number;
@@ -27,6 +32,15 @@ export type OverviewLayer = {
   graph: Graph;
   issues: string[];
   earlier?: boolean;
+  /** Marker for a synthesized team member layer expanded inside its orchestrator box. */
+  team?: {
+    owner: string;
+    frame: string;
+    planVersion?: number;
+    teamId?: string;
+    generation?: number;
+    preview: boolean;
+  };
 };
 export type OverviewSource = {
   id: string;
@@ -96,8 +110,57 @@ export function overview(source: OverviewSource) {
       const key = JSON.stringify([run?.id, frame?.id, slot?.id, slot?.round, ...trail]);
       let child: OverviewLayer | undefined, issue: string | undefined;
       const nested = node.config.graph as Graph | undefined;
+      const supervisor = node.type === 'agent' && node.config?.mode === 'supervisor';
       if (run) {
-        if (slot?.child)
+        if (supervisor && board) {
+          // Reuse the team graph model. Member dependency cycles are legal because the task graph
+          // (not the member graph) is authoritative; the layer ranks are cycle-safe and never
+          // reported as a dependency cycle.
+          const selection = resolveTeamSelection(board, { follow: true });
+          const model = buildTeamGraphModel({
+            board,
+            plan: selection.plan,
+            team: selection.team,
+            ownerNode: node,
+            frame,
+            runStatus: run.status,
+            preview: selection.preview,
+          });
+          if (model.members.length) {
+            child = {
+              items: model.members.map((member) => {
+                const overlay = member.overlay;
+                return {
+                  key: JSON.stringify([
+                    run.id,
+                    frame?.id,
+                    slot?.id,
+                    slot?.round,
+                    ...trail,
+                    member.id,
+                  ]),
+                  path: [...trail, member.id],
+                  ...(frame?.id ? { frameId: frame.id } : {}),
+                  node: member.node,
+                  rank: model.memberRanks[member.id] ?? 0,
+                  ...(overlay ? { status: overlayStatusLabel(overlay) } : {}),
+                  active: overlay?.status === 'running' || overlay?.status === 'waiting' ? 1 : 0,
+                  pending: 0,
+                };
+              }),
+              graph: model.memberGraph,
+              issues: [],
+              team: {
+                owner: board.owner,
+                frame: board.frame,
+                ...(selection.planVersion !== undefined ? { planVersion: selection.planVersion } : {}),
+                ...(selection.teamId ? { teamId: selection.teamId } : {}),
+                ...(selection.generation !== undefined ? { generation: selection.generation } : {}),
+                preview: selection.preview,
+              },
+            };
+          }
+        } else if (slot?.child)
           child = visit(slot.child.graph, slot.child, trail, calls, layout, prefix + node.id + '/');
         else if (
           (node.config.kind === 'composite' || node.type === 'subgraph') &&
@@ -108,6 +171,7 @@ export function overview(source: OverviewSource) {
           child = visit(nested, undefined, trail, calls, layout, prefix + node.id + '/');
         else if (node.type === 'call' || node.config.kind === 'composite' || node.type === 'subgraph')
           issue = '没有记录执行帧';
+        if (supervisor && !child && slot) issue = '尚无团队记录';
       } else if (node.type === 'call') {
         const id = String(node.config.workflowId ?? '');
         const target = source.resolve?.(id);
@@ -125,6 +189,7 @@ export function overview(source: OverviewSource) {
       return {
         key,
         node,
+        ...(frame?.id ? { frameId: frame.id } : {}),
         slot,
         path: trail,
         board,
@@ -199,6 +264,27 @@ export function overview(source: OverviewSource) {
     '',
   );
 }
+
+const overlayStatusLabels: Record<string, string> = {
+  pending: '未开始',
+  running: '执行中',
+  waiting: '等待中',
+  paused: '已暂停',
+  completed: '已完成',
+  failed: '失败',
+  blocked: '阻塞',
+  skipped: '已跳过',
+  cancelled: '已取消',
+  superseded: '已替换',
+  expanded: '子图执行中',
+};
+
+function overlayStatusLabel(overlay: { status: string; waiting?: string }): string | undefined {
+  if (overlay.waiting === 'approval') return '等待审批';
+  if (overlay.waiting === 'question') return '等待回答';
+  return overlayStatusLabels[overlay.status] ?? overlay.status;
+}
+
 export function flatten(layer: OverviewLayer, open?: ReadonlySet<string>): OverviewItem[] {
   return layer.items.flatMap((i) => [
     i,
