@@ -3033,9 +3033,6 @@ export default function ProjectShell({
                       onCollapse={() => teamVisible ? updateTeamView({ cardOpen: false }) : updateCardCollapsed(true)}
                       onSelect={selectCardNode}
                       team={teamCard}
-                      onEnterTeam={(nodeId) => {
-                        enterTeamForNode(nodeId);
-                      }}
                     />}
                     {!expanded && visibleCardCollapsed && (
                       <button

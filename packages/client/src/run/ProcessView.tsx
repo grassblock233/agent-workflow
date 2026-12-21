@@ -351,6 +351,15 @@ export default function ProcessView({
     </div>
   );
 
+  function rowSpacing(index: number) {
+    const { segment, part } = rows[index];
+    if (!index || part) return 0;
+    const previous = rows[index - 1].segment.kind;
+    if ((previous === 'tools' && segment.kind === 'text') ||
+        (previous === 'text' && segment.kind === 'tools')) return 6;
+    return 18;
+  }
+
   function renderRows() {
     if (!virtual) return rows.map(renderRow);
     return (
@@ -358,15 +367,16 @@ export default function ProcessView({
         {list.getVirtualItems().map(item => (
           <div key={item.key} data-index={item.index} ref={list.measureElement}
             style={{ position: 'absolute', top: 0, width: '100%', transform: 'translateY(' + item.start + 'px)',
-              paddingTop: rows[item.index].part ? 0 : 18 }}>
-            {renderRow(rows[item.index])}
+              paddingTop: rowSpacing(item.index) }}>
+            {renderRow(rows[item.index], item.index)}
           </div>
         ))}
       </div>
     );
   }
 
-  function renderRow({ segment, part, count, key }: ProcessRow) {
+  function renderRow({ segment, part, count, key }: ProcessRow, rowIndex: number) {
+    const spacing = virtual ? undefined : { marginTop: rowSpacing(rowIndex) };
     if (segment.kind === 'brief')
       return <div key={key} className="process-user" aria-label="我的需求">{segment.text}</div>;
     const id = segment.speaker;
@@ -378,7 +388,7 @@ export default function ProcessView({
       const { discussionType } = segment;
       const conclusion = discussionType === 'discussion.summary' || discussionType === 'discussion.conclusion';
       return (
-        <article key={key} className="process-segment process-text">
+        <article key={key} className="process-segment process-text" style={spacing}>
           {!part && conclusion && <div className="process-divider">{discussionType === 'discussion.summary' ? '讨论汇总' : '议题结论'}</div>}
           {avatar}
           <Speech segment={segment}
@@ -411,7 +421,7 @@ export default function ProcessView({
       const expanded = open.has(segment.id);
       const failures = segment.tools.filter((tool) => /fail|error|exception|denied/.test(tool.status ?? '')).length;
       return (
-        <section key={key} className={'process-segment process-tools is-' + segment.tone}>
+        <section key={key} className={'process-segment process-tools is-' + segment.tone} style={spacing}>
           {avatar}
           <button
             type="button"

@@ -102,6 +102,32 @@ try {
   const toggle = button('工作流全览');
   const canvas = page.locator('.studio-tab-pane:visible .react-flow');
   const original = await canvas.elementHandle();
+  const nodes = canvas.locator('.react-flow__node');
+  const positions = () => nodes.evaluateAll(items => items.map(item => (item as HTMLElement).style.transform));
+  const line = canvas.locator('.react-flow__edge');
+  await line.waitFor({ state: 'attached' });
+  const initialPositions = await positions();
+  await line.dispatchEvent('click');
+  await button('断开').click();
+  await line.waitFor({ state: 'detached' });
+  assert.deepEqual(await positions(), initialPositions);
+
+  const output = nodes.filter({ hasText: '出口' });
+  const box = await output.boundingBox();
+  assert.ok(box);
+  await page.mouse.move(box.x + 40, box.y + 30);
+  await page.mouse.down();
+  await page.mouse.move(box.x + 70, box.y + 120, { steps: 10 });
+  await page.mouse.up();
+  const moved = await positions();
+  assert.equal(moved[0], initialPositions[0]);
+  assert.notEqual(moved[1], initialPositions[1]);
+  await canvas.locator('.source[data-handleid="text"]').dragTo(output.locator('.target[data-handleid="text"]'));
+  await line.waitFor({ state: 'attached' });
+  assert.deepEqual(await positions(), moved);
+  for (let i = 0; i < 3; i++) await button('撤销').click();
+  assert.deepEqual(await positions(), initialPositions);
+  assert.ok(await button('撤销').isDisabled());
   const geometry = () =>
     canvas.evaluate(async (el) => {
       await Promise.allSettled(document.getAnimations().filter(a => a instanceof CSSTransition).map(a => a.finished));

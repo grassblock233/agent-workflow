@@ -108,6 +108,8 @@
   position: relative;
 }
 .team-graph > .board { flex: 1; min-width: 0; min-height: 0; }
+/* React Flow still measures these anchors to position dependency arrows. */
+.team-graph .control-port { visibility: hidden; }
 .team-panel-head {
   display: flex;
   flex-wrap: wrap;
@@ -411,7 +413,6 @@
 .overview-box .team-layer-note { color: var(--muted); }
 
 /* run page entry */
-.run-node-title .team-enter { min-height: 26px; padding: 2px 8px; font-size: 12px; }
 
 @container studio-card (max-width: 360px) {
   .team-task-details p { grid-template-columns: 1fr; gap: 2px; }

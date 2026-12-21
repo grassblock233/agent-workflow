@@ -131,7 +131,6 @@ export function NodeInspector({
   overlay,
   fragments,
   mode,
-  onEnterTeam,
 }: {
   projectId: string;
   runId: string;
@@ -145,7 +144,6 @@ export function NodeInspector({
   overlay?: NodeOverlay;
   fragments?: FragmentStore;
   mode: RunTabMode;
-  onEnterTeam?: (nodeId: string) => void;
 }) {
   const node = frame.graph.nodes.find((item) => item.id === selected);
   const slot = frame.slots.find((item) => item.node === selected);
@@ -184,7 +182,6 @@ export function NodeInspector({
     <NodeRunPanel
       title={title}
       snapshot={mode === 'snapshot'}
-      onEnterTeam={supervisor && onEnterTeam ? () => onEnterTeam(selected) : undefined}
       overlay={slot && (overlay ?? { status: slot.status, round: slot.round })}
       topics={slot && <TopicList key={slot.id} view={view} slot={slot} />}
       process={chat && ready ? {
@@ -246,11 +243,10 @@ export function NodeInspector({
 
 /** The same status, speaker toolbar and scrollable conversation for workflow and team agents. */
 export function NodeRunPanel({
-  title, snapshot, onEnterTeam, overlay, topics, process, children,
+  title, snapshot, overlay, topics, process, children,
 }: {
   title: string;
   snapshot?: boolean;
-  onEnterTeam?: () => void;
   overlay?: NodeOverlay;
   topics?: ReactNode;
   process?: Omit<ComponentProps<typeof ProcessView>, 'toolbar'>;
@@ -263,13 +259,8 @@ export function NodeRunPanel({
         <div className="run-node-title">
           <h3 title={title}>{title}</h3>
           {snapshot && <small>只读快照</small>}
-          {onEnterTeam && (
-            <button type="button" className="proj-btn team-enter" onClick={onEnterTeam}>
-              进入团队
-            </button>
-          )}
+          {overlay && <NodeStatusBadge overlay={overlay} />}
         </div>
-        {overlay && <NodeStatusBadge overlay={overlay} />}
         <div className="run-node-filter" ref={setToolbar} />
         {topics}
       </header>
@@ -405,7 +396,6 @@ export default function RunInspector({
   fragments,
   mode = 'run',
   onEdgeClose,
-  onEnterTeam,
 }: {
   projectId: string;
   runId: string;
@@ -421,7 +411,6 @@ export default function RunInspector({
   fragments?: FragmentStore;
   mode?: RunTabMode;
   onEdgeClose: () => void;
-  onEnterTeam?: (nodeId: string) => void;
 }) {
   if (edge !== undefined) return <EdgeInspector frame={frame} edge={edge} nodes={nodes} onClose={onEdgeClose} />;
   if (selected)
@@ -440,7 +429,6 @@ export default function RunInspector({
         overlay={overlay}
         fragments={fragments}
         mode={mode}
-        onEnterTeam={onEnterTeam}
       />
     );
   return <RunEmptyState />;

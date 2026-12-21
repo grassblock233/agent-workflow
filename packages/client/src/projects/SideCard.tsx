@@ -94,7 +94,6 @@ type Props = {
   /** Team view overrides the card body with TeamInspector / TeamEdgeInspector. */
   team?: TeamCardProps;
   /** Run-page entry into the main-canvas team view for a selected supervisor node. */
-  onEnterTeam?: (nodeId: string) => void;
 };
 
 const nodeGroups: Record<Kind, string> = {
@@ -382,7 +381,6 @@ export default function SideCard({
   onCollapse,
   onSelect,
   team,
-  onEnterTeam,
 }: Props) {
   const tabs = useMemo(() => cardTabs.filter((item) => visibleCardTabs(snapshot).includes(item.id)), [snapshot]);
   const activeTab = tabs.some((item) => item.id === tab) ? tab : 'properties';
@@ -574,7 +572,6 @@ export default function SideCard({
                 overlay={selectedOverlay}
                 mode="snapshot"
                 onEdgeClose={() => onSelect(undefined)}
-                onEnterTeam={onEnterTeam}
               />
             ) : mode === 'run' && view && frame ? (
               <RunInspector
@@ -592,7 +589,6 @@ export default function SideCard({
                 fragments={fragments}
                 mode="run"
                 onEdgeClose={() => onSelect(undefined)}
-                onEnterTeam={onEnterTeam}
               />
             ) : hasLast && lastView ? (
               <RunInspector
@@ -608,7 +604,6 @@ export default function SideCard({
                 overlay={lastSelectedOverlay}
                 mode="last"
                 onEdgeClose={() => onSelect(undefined)}
-                onEnterTeam={onEnterTeam}
               />
             ) : (
               <RunEmptyState beforeFirstRun={mode === 'edit'} />

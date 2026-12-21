@@ -147,6 +147,7 @@ export type CanvasProps = {
   onMemoryChange?: (id: string, value: MemoryConfig) => void;
   /** Explicit edit lock: pan/zoom/select/enter stay available while all mutations are disabled. */
   readOnly?: boolean;
+  dependenciesOnly?: boolean;
   /** Execution status overlay keyed by node id (current frame, or previous round projected on draft). */
   statusByNode?: Map<string, NodeOverlay>;
   visible?: boolean;
@@ -301,6 +302,7 @@ function View(props: CanvasProps) {
     const labels = (list: unknown) => Object.fromEntries(Array.isArray(list) ? list.map(p => [p.id, p.label]) : []);
     const runLabels = frame?.portLabels?.[n.id];
     const data: Card = {
+      dependenciesOnly: props.dependenciesOnly,
       labels: {
         inputs: runLabels?.inputs ?? labels(child ? child.nodes.find(v => v.type === 'start')?.config.outputs : n.config.inputs),
         outputs: binaryNode(n) ? { yes: '是', no: '否' } : runLabels?.outputs ??
@@ -354,6 +356,7 @@ function View(props: CanvasProps) {
     const selectedCase = 'case' in e ? e.case : undefined;
     const origin = byId.get(from(e))!;
     const running =
+      !teamMeta &&
       e.kind !== 'memory' &&
       (origin.overlay?.status === 'running' || byId.get(to(e))?.overlay?.status === 'running');
     const stroke =

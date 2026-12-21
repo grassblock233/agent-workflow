@@ -1138,6 +1138,9 @@
   gap: 2px;
   max-width: 860px;
 }
+.studio-log-list:has(> .bottom-issue-row) {
+  max-width: none;
+}
 .proj-btn.studio-bottom-restore {
   flex: none;
   white-space: nowrap;

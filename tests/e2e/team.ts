@@ -135,6 +135,7 @@ try {
   let lead = p.locator('.studio-tab-pane:visible .react-flow__node[data-id="lead"]');
   await lead.getByText('superagent', { exact: true }).waitFor();
   await lead.getByText('编排并执行', { exact: true }).waitFor();
+  await lead.locator('.data-port').first().waitFor();
   await lead.dblclick();
   const card = p.locator('.studio-card');
   const output = card.locator('.run-node .process-body');
@@ -198,6 +199,7 @@ try {
   assert.doesNotMatch(await output.innerText(), /已认领/);
   const member = team.locator('.team-graph').getByRole('group', { name: 'A', exact: true });
   await member.click();
+  assert.equal(await team.locator('.port-grid, .port, .react-flow__handle:visible').count(), 0);
   await output.getByText('已认领', { exact: true }).waitFor();
   assert.doesNotMatch(await output.innerText(), /已通知/);
   assert.equal(await card.locator('.team-send, .team-inspector').count(), 0);
