@@ -1347,17 +1347,8 @@ export default function ProjectShell({
     onNavigate(projectHash(projectId, resource.id));
   }
 
-  async function saveModule(value: Workflow) {
-    leaseGuard();
-    if (projectModules.some(row => row.value.name === value.name)) throw Error('模块名称已存在');
-    const saved = await projects.createModule(projectId, { value });
-    setProject(current => current ? { ...current, modules: [...(current.modules ?? []), saved] } : current);
-    notify(`已保存模块“${saved.value.name}”。`);
-  }
-
   function editorProjectFor(workflow: Resource<Workflow>): EditorProject {
     return {
-      saveModule,
       validate: async (graph) => {
         await projects.validate(projectId, graph);
       },

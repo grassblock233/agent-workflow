@@ -10,7 +10,7 @@ Status: implemented
 
 [工作台](2026-12-17-studio-workbench.md)从当前编辑草稿取图和布局，使用用户确认的名称新建本机工作流模板。模板库和新建弹窗共用本机目录，保存不写回工程，也不改变撤销记录。
 
-这项决定取代[模块与调用](2026-12-17-modules-and-workflow-calls.md)中的整图封装。[组合实例另存](../simplification/2026-12-20-remove-inline-selection.md)仍使用模块库，[运行图](../architecture/2026-12-19-text-graph.md)仍与草稿隔离。
+这项决定取代[模块与调用](2026-12-17-modules-and-workflow-calls.md)中的整图封装。[运行图](../architecture/2026-12-19-text-graph.md)仍与草稿隔离。
 
 ## Alternatives considered
 

@@ -48,7 +48,6 @@ export const blank = (): Graph => ({
   edges: [{ id: 'body', kind: 'data', from: ['in', 'value'], to: ['out', 'task'] }],
 });
 export type EditorProject = {
-  saveModule?: (value: Workflow) => Promise<void>;
   validate: (graph: Graph) => Promise<void>;
   save: (value: Workflow, expectedVersion: number) => Promise<Resource<Workflow>>;
   copy: (value: Workflow) => Promise<Resource<Workflow>>;
@@ -72,7 +71,6 @@ export type EditorActions = {
   duplicateSelected: () => void;
   addLink: () => void;
   addSummary: () => void;
-  saveInstance: () => void;
   deletePort: (id: string, target?: string) => void;
   rename: (name: string) => void;
   enter: (id: string) => void;
@@ -170,7 +168,6 @@ export default function Editor({
     [query, filter] = useState(''),
     [panel, show] = useState<'add' | 'link' | 'edit'>('add');
   const [copyOpen, setCopyOpen] = useState(false);
-  const [moduleCopy, setModuleCopy] = useState<Workflow>();
   const [clipboardVersion, setClipboardVersion] = useState(0);
   const [busy, pending] = useState(false);
   const notify = useSuccessToast();
@@ -263,13 +260,6 @@ export default function Editor({
     addLink: () => !blocked() && setPendingLink({kind:'data',from:[selected ?? '', ''],to:['','']}),
     addSummary: () => { if (!blocked() && node?.config.mode === 'supervisor') addSummary(node.id); },
     deletePort,
-    saveInstance: () => {
-      if (blocked() || !node || node.config.kind !== 'composite' || !project.saveModule) return;
-      const prefix = layoutKey(node.id) + '/';
-      const layout = Object.fromEntries(Object.entries(draft.layout ?? {})
-        .filter(([key]) => key.startsWith(prefix)).map(([key, pos]) => [key.slice(prefix.length), pos]));
-      setModuleCopy(structuredClone({ name: node.label || '组合模块', graph: node.config.graph as Graph, layout }));
-    },
     rename: (name) => {
       if (!blocked()) set({ ...draft, name });
     },
@@ -297,7 +287,6 @@ export default function Editor({
       duplicateSelected: () => actionsRef.current!.duplicateSelected(),
       addLink: () => actionsRef.current!.addLink(),
       addSummary: () => actionsRef.current!.addSummary(),
-      saveInstance: () => actionsRef.current!.saveInstance(),
       deletePort: (id, target) => actionsRef.current!.deletePort(id, target),
       rename: (name) => actionsRef.current!.rename(name),
       enter: (id) => actionsRef.current!.enter(id),
@@ -663,11 +652,6 @@ export default function Editor({
   }
   return (
     <>
-      {!locked && moduleCopy && project.saveModule && (
-        <NewWorkflowDialog mode="module" defaultName={moduleCopy.name}
-          onClose={() => setModuleCopy(undefined)}
-          onSubmitName={async name => {if(!blocked())await project.saveModule!({ ...moduleCopy, name });}} />
-      )}
       {!locked && copyOpen && (
         <NewWorkflowDialog
           mode="copy"

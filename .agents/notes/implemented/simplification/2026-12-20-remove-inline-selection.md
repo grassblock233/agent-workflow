@@ -8,7 +8,7 @@ Status: implemented
 
 ## Decision
 
-工作流侧卡和独立编辑器都移除选区封装。工程模块可在模块库中创建，再从节点目录添加到工作流。现有组合实例继续按内联图保存，支持双击编辑、端口改接和另存到模块库。
+工作流侧卡和独立编辑器都移除选区封装。工程模块可在模块库中创建，再从节点目录添加到工作流。现有组合实例继续按内联图保存，支持双击编辑和端口改接。属性面板的另存入口由[移除组合实例另存入口](2026-12-21-remove-save-instance-to-library.md)取代。
 
 此决定取代[选区内联封装](../feature/2026-12-19-inline-selection.md)中的选区转换，与[工程资源独立创建](2026-12-18-remove-selection-to-module.md)及[模块与调用](../feature/2026-12-17-modules-and-workflow-calls.md)的资源库入口相容。
 
@@ -22,4 +22,4 @@ Status: implemented
 
 ## Testing
 
-[工作台浏览器用例](../../../../tests/e2e/studio.mjs)检查多选属性没有封装入口，并用模块库实例验证另存。[组合实例端口测试](../../../../packages/client/tests/composite.test.ts)从已有父子图验证端口改接。
+[工作台浏览器用例](../../../../tests/e2e/studio.mjs)检查多选属性没有封装入口，并核对组合实例的属性操作。[组合实例端口测试](../../../../packages/client/tests/composite.test.ts)从已有父子图验证端口改接。

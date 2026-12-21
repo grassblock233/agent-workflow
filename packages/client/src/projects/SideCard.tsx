@@ -243,9 +243,6 @@ function PropertiesTab({
             {state.selection.length === 1 && state.node.config.mode === 'supervisor' && (
               <button type="button" disabled={state.busy} onClick={actions.addSummary}>添加总结调用</button>
             )}
-            {state.selection.length === 1 && state.node.config.kind === 'composite' && (
-              <button type="button" disabled={state.busy} onClick={actions.saveInstance}>另存到模块库</button>
-            )}
             <button type="button" className="danger" onClick={() => actions.removeSelected()}>
               删除节点
             </button>
