@@ -1,0 +1,26 @@
+.workflow-result { contain: inline-size; min-width: 0; }
+.workflow-result-options, .workflow-result-actions, .workflow-reader > header {
+  display: flex; align-items: center; gap: 4px; flex-wrap: wrap;
+}
+.workflow-result-options { border-bottom: 1px solid var(--line); padding-bottom: 6px; }
+.workflow-result-actions { justify-content: flex-end; margin-bottom: 6px; }
+.workflow-result button, .workflow-reader > header button {
+  display: inline-flex; align-items: center; gap: 5px; min-width: 0; max-width: 100%; white-space: normal; overflow-wrap: anywhere;
+  border: 0; border-radius: 6px; background: transparent; color: var(--muted);
+  font: inherit; font-size: 13px; padding: 6px 9px; cursor: pointer;
+}
+.workflow-result button:hover, .workflow-reader > header button:hover { background: var(--surface-fill); color: var(--ink); }
+.workflow-result button[aria-pressed=true] { background: var(--accent-soft); color: var(--accent-strong); font-weight: 600; }
+.workflow-result-body { min-width: 0; font-size: 14px; line-height: 1.75; overflow-wrap: anywhere; }
+.workflow-result-body > pre { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.workflow-reader {
+  width: min(920px, 94vw); height: 86dvh; padding: 0; border: 1px solid var(--line);
+  border-radius: 14px; background: var(--surface); color: var(--ink); overflow: hidden;
+}
+.workflow-reader[open], .workflow-reader .workflow-result { display: flex; flex-direction: column; }
+.workflow-reader::backdrop { background: rgb(12 22 24 / 40%); }
+.workflow-reader > header { justify-content: space-between; padding: 14px 20px 0; }
+.workflow-reader h2 { margin: 0; font-size: 17px; }
+.workflow-reader .workflow-result { min-height: 0; padding: 0 20px; }
+.workflow-reader .workflow-result-options { max-height: 20dvh; overflow: auto; flex: none; }
+.workflow-reader .workflow-result-body { overflow: auto; overscroll-behavior: contain; padding: 0 8px 24px; font-size: 16px; }

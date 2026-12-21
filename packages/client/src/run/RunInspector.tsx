@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type ComponentProps, type ReactNode } from 'react';
+import WorkflowResult from './WorkflowResult';
 import type { Interaction, PublicFrame } from '@weave/contracts';
 import type { NodeCatalog } from '../api/index';
 import { status, toText } from '../api/index';
@@ -115,6 +116,8 @@ function TopicList({ view, slot }: { view: RunSnapshot; slot: PublicFrame['slots
   );
 }
 
+const textResultNodes = new Set(['input', 'constant', 'template', 'concat', 'merge', 'start', 'wait', 'end']);
+
 export function NodeInspector({
   projectId,
   runId,
@@ -173,7 +176,9 @@ export function NodeInspector({
   const fromLastRun = mode === 'last' || overlay?.fromLastRun === true;
   const brief = slot?.input?.brief;
   const supervisor = node?.type === 'agent' && node.config?.mode === 'supervisor';
-  const result = node?.type === 'end' ? slot?.input : slot?.output;
+  const isEnd = node?.type === 'end';
+  const result = isEnd ? slot?.input : slot?.output;
+  const portLabels = frame.portLabels?.[selected];
 
   return (
     <NodeRunPanel
@@ -213,10 +218,19 @@ export function NodeInspector({
             </p>
           )}
           {!chat && result && Object.keys(result).length > 0 && (
-            <details className="run-inspector-section" open>
-              <summary>{node?.type === 'end' ? '工作流结果' : '输出'}</summary>
-              <pre>{toText(result)}</pre>
-            </details>
+            node && textResultNodes.has(node.type) ? (
+              <WorkflowResult
+                result={result}
+                title={isEnd ? '工作流结果' : title}
+                labels={isEnd ? portLabels?.inputs : portLabels?.outputs}
+                ports={isEnd || node.type === 'wait' ? node.config.inputs : node.config.outputs}
+              />
+            ) : (
+              <details className="run-inspector-section" open>
+                <summary>输出</summary>
+                <pre>{toText(result)}</pre>
+              </details>
+            )
           )}
         </>
       ) : (
