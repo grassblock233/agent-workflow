@@ -9,7 +9,7 @@ kind: "package-reference"
 
 处理器返回 `return` 时，引擎校验当前节点位于指向指定目标的唯一回路中，保存阻塞原因并重新建立体内执行槽。
 
-`supervisor` 至少接收一项必填文本，允许自定义端口名。`summary` 在同一帧中通过 `ownerNodeId` 引用上游编排节点，运行校验拒绝重复总结和没有数据路径的引用。
+`supervisor` 至少接收一项必填文本，允许自定义端口名。编排器输出 `text`。宿主可通过 `exitHandler` 为执行帧提供出口处理函数，等待同帧非出口节点完成或跳过，处理成功后才发布出口结果。文本图的出口和拼接节点在运行图中保存端口声明顺序 `order`。
 
 文本图允许同帧记忆授权。注释不参与调度，提问和人工确认由宿主等待并返回文本。
 
@@ -45,7 +45,7 @@ const run = await createWorkflow({ handlers: textHandlers() }).start(graph, inpu
 console.log(run.root.output?.result); // 默认|正文
 ```
 
-普通 Agent 的 `keepContext` 控制反馈后是否沿用实例，汇总和独立审查禁止启用。
+普通 Agent 的 `keepContext` 控制反馈后是否沿用实例，独立审查禁止启用。
 
 文本图中的判断 Agent 由宿主提供执行处理器，分支端口和[二元条件](../../docs/backend/modules.md#41-二元条件和回边)相同。调用工作流时，把 `workflows` 映射传入第二个参数。使用独立工具时，编译和 `textHandlers(bindings, invoke)` 共用宿主固定的 `bindings.tools` 声明。只登记可独立调用的工具。浏览器与运行宿主用 `textParameters(name, schema)` 从工具声明生成同一份参数规则。宿主在 `invoke` 内核验权限、处理取消和外部操作回执，成功返回文本，失败抛错。缺少调用宿主时工具节点失败。示例见[文本图测试](tests/text-graph.test.ts)。
 

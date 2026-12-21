@@ -2,7 +2,7 @@
   "format": "weave.project-template/2",
   "id": "agent-execution",
   "name": "Agent 动态执行",
-  "description": "输入完整设计，由编排器安排团队执行，汇总后独立审查。",
+  "description": "输入完整设计，由编排器安排团队执行，合并并总结后独立审查。",
   "defaultWorkflow": "agent-execution",
   "prerequisites": [
     "model",
@@ -17,10 +17,6 @@
     {
       "id": "executor",
       "ref": "executor"
-    },
-    {
-      "id": "integrator",
-      "ref": "integrator"
     },
     {
       "id": "reviewer",

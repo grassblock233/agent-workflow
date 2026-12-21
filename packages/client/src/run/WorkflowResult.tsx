@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import CollapsibleText from './CollapsibleText';
 import CopyButton from '../primitives/CopyButton';
 import MarkdownText from '../primitives/MarkdownText';
 
@@ -16,7 +17,27 @@ function portText(value: unknown): string {
   }).join('\n');
 }
 
-export default function WorkflowResult({ result, labels, ports: configuredPorts }: {
+function ExitResult({ label, value }: { label?: string; value: unknown }) {
+  const [expanded, setExpanded] = useState(false);
+  const text = portText(value);
+  return (
+    <section className="workflow-exit-port">
+      <div className="workflow-result-actions">
+        {label && <strong>{label}</strong>}
+        <CopyButton label="复制原文" value={text} />
+      </div>
+      <div className="workflow-result-body">
+        <CollapsibleText expanded={expanded} setExpanded={setExpanded}>
+          {typeof value === 'string' ? <MarkdownText text={value} /> : <pre>{text}</pre>}
+        </CollapsibleText>
+      </div>
+    </section>
+  );
+}
+
+export default function WorkflowResult({ result, labels, ports: configuredPorts, exit, order }: {
+  exit?: boolean;
+  order?: unknown;
   result: Record<string, unknown>;
   labels?: Record<string, string>;
   ports: unknown;
@@ -27,7 +48,15 @@ export default function WorkflowResult({ result, labels, ports: configuredPorts 
   if (Array.isArray(configuredPorts)) {
     for (const port of configuredPorts) if (!ports.get(port.id)) ports.set(port.id, port.label);
   }
-  const keys = [...new Set([...ports.keys(), ...Object.keys(result)])].filter(id => Object.hasOwn(result, id));
+  const keys = [...new Set<string>([...(Array.isArray(order) ? order : []), ...ports.keys(), ...Object.keys(result)])]
+    .filter(id => Object.hasOwn(result, id));
+  if (exit) return (
+    <div className="workflow-result">
+      {keys.map(id => (
+        <ExitResult key={id} value={result[id]} label={keys.length > 1 ? ports.get(id) || id : undefined} />
+      ))}
+    </div>
+  );
   const current = selected !== undefined && keys.includes(selected) ? selected : keys[0];
   const value = result[current];
   const text = portText(value);

@@ -65,7 +65,7 @@ import {
 import { persistCheckpoint } from './runs/persistence';
 import { recoverRuns } from './runs/recovery';
 import { common, git as runGit } from '@weave/workflow-modules/task-execution';
-import { userMessage } from '@weave/workflow-modules';
+import { exitTeams, userMessage } from '@weave/workflow-modules';
 import { isDeepStrictEqual } from 'node:util';
 import {
   prepareStartJob,
@@ -616,6 +616,8 @@ export class Service {
       afterCommit: (fn) => this.db.afterCommit(fn),
       store: { save: (_, event, s) => this.persist(job, event, s) },
       onCheckpointFailure: () => this.broken.add(job),
+      exitHandler: (frame) => frame.graph.nodes.some(n => n.config.mode === 'supervisor')
+        ? (ctx) => exitTeams(rt, ctx) : undefined,
       onEnd: async () => {
         job.cleanup = await rt.close(true);
       },

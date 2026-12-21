@@ -1378,9 +1378,7 @@ export class Runtime {
   ): Promise<{ agent: Instance; inv: Invocation; outcome: Outcome }> {
     const state = ctx.slot.state;
     const scope = o.frameOwner===undefined ? ctx.slot.id : JSON.stringify([ctx.run.id,ctx.frame.id,o.frameOwner]);
-    if(o.frameOwner!==undefined && o.frameOwner!==ctx.node.id &&
-        !(ctx.node.config.mode==='summary' && ctx.node.config.ownerNodeId===o.frameOwner))
-      throw Error('FOREIGN_INSTANCE');
+    if (o.frameOwner !== undefined && o.frameOwner !== ctx.node.id) throw Error('FOREIGN_INSTANCE');
     const map = (state.calls ??= {}) as Record<string, { id: string; invocation: string }>;
     let ref = map[o.key];
     const cwd = o.cwd ?? this.ws.path;

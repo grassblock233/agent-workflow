@@ -12,7 +12,6 @@ export function paletteKind(node: NodeType) {
 }
 
 const design = { id: 'design', label: '设计规格' };
-const review = { id: 'review', label: '审查意见' };
 export const teamNodes: NodeType[] = [
   {
     name: 'supervisor',
@@ -28,16 +27,6 @@ export const teamNodes: NodeType[] = [
     },
   },
   {
-    name: 'integration',
-    title: '代码汇总',
-    defaults: {
-      mode: 'normal',
-      stage: 'integration',
-      template: 'integrator',
-      inputs: [{ id: 'results', label: '执行成果' }],
-    },
-  },
-  {
     name: 'review',
     title: '独立审查',
     defaults: {
@@ -47,7 +36,6 @@ export const teamNodes: NodeType[] = [
       inputs: [design, { id: 'candidate', label: '候选说明' }],
     },
   },
-  { name: 'summary', title: '原编排器总结', defaults: { mode: 'summary', inputs: [review] } },
 ].map((node) => ({
   ...node,
   type: 'agent',

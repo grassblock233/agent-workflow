@@ -9,7 +9,7 @@ import type {
   TeamTaskView,
   Trace,
 } from '@weave/contracts';
-import { processHistory, withLiveFragments } from '../src/run/processModel';
+import { processHistory, speakerHeaders, withLiveFragments } from '../src/run/processModel';
 import { nodeKind, nodeTitle } from '../src/workflow/graph';
 import { arrange, flatten, overview } from '../src/workflow/overview';
 import {
@@ -701,6 +701,7 @@ test('本机过程按成员实例、编排器计划和协调调用筛选思考�
     kind: 'orchestrator',
     enabled: true,
     node: JSON.stringify(['run-1', 'frame-root', 'supervisor-node']),
+    teamId: t.id,
     invocationIds: ['inv-plan-1', 'inv-consult-1'],
     allowAll: false,
   });
@@ -868,4 +869,34 @@ test('全览为编排器附加团队层：复用模型、成员环不成环告�
   assert.ok(previewItem.child?.team?.preview);
   assert.equal(previewItem.child?.items.length, 4);
   assert.deepEqual(previewLayer.issues, []);
+});
+
+test('合并冲突、编排器回复和清理按团队代次过滤，连续显示在同一头像下', () => {
+  const target = orchestratorTraceTarget({
+    runId: 'run-1', frameId: 'frame-root', owner: 'supervisor-node', plan: plan(1), team: team(),
+  });
+  const speaker = { instance: 'inst-sup', agent: '编排器' };
+  const git = { ...speaker, team: 'team-gen1', branch: 'codex/integration-one', tree: 'W1' };
+  const rows: Trace[] = [
+    { id: 'old', type: 'team.git', time: '2026-12-21T01:00:00Z', nodeInvocationId: 'scope',
+      detail: { ...git, team: 'other', action: 'merge', status: 'completed' } },
+    { id: 'merge', type: 'team.git', time: '2026-12-21T01:00:01Z', nodeInvocationId: 'scope',
+      detail: { ...git, action: 'merge', status: 'conflict', conflicts: ['a.txt'] } },
+    { id: 'reply', type: 'business', time: '2026-12-21T01:00:02Z', nodeInvocationId: 'scope',
+      detail: { ...speaker, invocationId: 'inv-consult-1', reply: { text: '已解决冲突' } } },
+    { id: 'remove', type: 'team.git', time: '2026-12-21T01:00:03Z', nodeInvocationId: 'scope',
+      detail: { ...git, action: 'remove', status: 'retained', reason: '工作树被锁定' } },
+  ];
+  const entries = selectTeamTraceEntries(target, rows);
+  const { segments } = processHistory({ entries, slotId: target.node });
+  assert.deepEqual(segments.map(s => s.kind), ['git', 'text', 'git']);
+  assert.deepEqual([...speakerHeaders(segments).keys()], ['merge']);
+  assert.ok(segments.every(s => s.speakerLabel === '编排器'));
+  const [merge, , removal] = segments;
+  assert.ok(merge.kind === 'git' && removal.kind === 'git');
+  assert.equal(merge.tone, 'warn');
+  assert.match(merge.summary, /合并代码.*存在冲突/);
+  assert.ok(merge.details.includes('冲突文件 a.txt'));
+  assert.match(removal.summary, /保留工作树.*W1/);
+  assert.ok(removal.details.includes('工作树被锁定'));
 });

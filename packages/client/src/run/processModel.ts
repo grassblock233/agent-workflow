@@ -64,7 +64,16 @@ export type ProcessCompressionSegment = Pick<ProcessTextSegment,
   after: number;
 };
 
-export type ProcessSegment = ProcessCompressionSegment | ProcessToolGroupSegment | ProcessTextSegment | ProcessInteractionSegment;
+type ProcessGitSegment = Pick<ProcessTextSegment,
+  'id' | 'speaker' | 'speakerLabel' | 'instanceId' | 'at' | 'round'> & {
+  kind: 'git';
+  summary: string;
+  details: string[];
+  active: boolean;
+  tone: 'info' | 'warn' | 'error';
+};
+
+export type ProcessSegment = ProcessGitSegment | ProcessCompressionSegment | ProcessToolGroupSegment | ProcessTextSegment | ProcessInteractionSegment;
 
 export type ProcessInput = {
   entries: readonly Trace[];
@@ -297,6 +306,33 @@ export function processSegments(input: ProcessInput): ProcessSegment[] {
   return withLiveFragments(processHistory(input), input.fragments);
 }
 
+function gitActivity(detail: Values) {
+  const merge = detail.action === 'merge';
+  const active = detail.status === 'running';
+  const retained = detail.status === 'retained';
+  const conflict = detail.status === 'conflict';
+  const failed = detail.status === 'failed';
+  const files = Array.isArray(detail.conflicts) ? detail.conflicts.filter(x => typeof x === 'string') : [];
+  const sources = Array.isArray(detail.sources) ? detail.sources.filter(x => typeof x === 'string') : [];
+  const branch = text(detail.branch);
+  const tree = text(detail.tree);
+  if (!branch || !tree || (!merge && detail.action !== 'remove')) return;
+  const action = merge ? '合并代码' : retained ? '保留工作树' : '删除工作树';
+  const state = failed ? '未完成' : conflict ? '存在冲突' : files.length && !active ? '冲突已解决' : '';
+  const target = merge ? '分支 ' + branch : tree;
+  const summary = (active ? '正在' : '') + action + ' · ' + target + (state ? ' · ' + state : '');
+  const details = [
+    ...sources.map(source => '来源分支 ' + source),
+    (merge ? '候选分支 ' : '分支 ') + branch,
+    ...files.map(file => '冲突文件 ' + file),
+    '工作树 ' + tree + ' ' + (text(detail.path) ?? ''),
+    text(detail.sha) && '提交 ' + text(detail.sha),
+    text(detail.reason),
+  ].filter((line): line is string => !!line);
+  const tone: ProcessGitSegment['tone'] = failed ? 'error' : retained || conflict ? 'warn' : 'info';
+  return { summary, details, active, tone };
+}
+
 function publicSpeech(body: string) {
   const match = /^\s*思考摘要[：:][ \t]*([^\r\n]+)\r?\n\s*(?=\S)/.exec(body);
   return match?.[1].trim() ? { rationale: match[1].trim(), text: body.slice(match[0].length) } : { text: body };
@@ -356,6 +392,14 @@ export function processHistory(input: Omit<ProcessInput, 'fragments'>) {
       ...(typeof speechRound === 'number' ? { round: speechRound } : {}),
       speaker: speaker.id, speakerLabel: speaker.label, instanceId: speaker.instance,
     };
+    if (row.type === 'team.git') {
+      const activity = gitActivity(detail);
+      if (activity) {
+        group = undefined;
+        segments.push({ kind: 'git', id: row.id, ...identity, at: row.time, ...activity });
+      }
+      continue;
+    }
     const activityGroup = (id: string): ProcessToolGroupSegment => {
       if (!group || group.speaker !== speaker?.id || group.round !== identity?.round) {
         group = {

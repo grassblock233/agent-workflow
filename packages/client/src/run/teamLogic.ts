@@ -1096,6 +1096,7 @@ export type TeamTraceTarget =
       kind: 'orchestrator';
       enabled: boolean;
       node?: string;
+      teamId?: string;
       invocationIds: string[];
       /** Planning runs have no finalized plan invocation yet; show their public supervisor rows. */
       allowAll: boolean;
@@ -1161,6 +1162,7 @@ export function orchestratorTraceTarget(input: {
     kind: 'orchestrator',
     enabled: invocationIds.length > 0 || allowAll,
     node: teamOrchestratorNodeKey(input.runId, input.frameId, input.owner),
+    teamId: input.team?.id,
     invocationIds,
     allowAll,
   };
@@ -1199,7 +1201,9 @@ export function selectTeamTraceEntries(
   }
   if (target.allowAll && target.invocationIds.length === 0) return [...entries];
   const ids = new Set(target.invocationIds);
-  return entries.filter((row) => invocationMatches(row, ids));
+  return entries.filter(row => row.type === 'team.git'
+    ? target.teamId !== undefined && detailRecord(row)?.team === target.teamId
+    : invocationMatches(row, ids));
 }
 
 /* ------------------------------------------------------------------ sending */

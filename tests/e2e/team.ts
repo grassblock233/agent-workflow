@@ -16,6 +16,7 @@ const root = mkdtempSync(join(tmpdir(), 'Weave 团队浏览器 ')),
   dir = join(root, '团队工程');
 mkdirSync(dir);
 repositoryFixture(dir);
+const report = Array.from({ length: 12 }, (_, i) => '**任务 ' + (i + 1) + '**').join('\n\n');
 const design = '设计\n\n保留原文';
 function graph(): Graph {
   return {
@@ -31,17 +32,14 @@ function graph(): Graph {
           confirm: false,
         },
       },
-      {
-        id: 'finish',
-        type: 'agent',
-        config: { mode: 'summary', ownerNodeId: 'lead', inputs: [{ id: 'result', label: '成果' }] },
-      },
-      { id: 'end', type: 'end', config: { inputs: [{ id: 'summary', label: '总结' }] } },
+      { id: 'end', type: 'end', config: { inputs: [
+        { id: '9', label: '执行结果' }, { id: '1', label: '报告副本' }, { id: 'extra', label: '备注', required: false },
+      ] } },
     ],
     edges: [
       { id: 'i', kind: 'data', from: ['input', 'value'], to: ['lead', 'design'] },
-      { id: 'f', kind: 'data', from: ['lead', 'text'], to: ['finish', 'result'] },
-      { id: 'o', kind: 'data', from: ['finish', 'text'], to: ['end', 'summary'] },
+      { id: 'f', kind: 'data', from: ['lead', 'text'], to: ['end', '1'] },
+      { id: 'second', kind: 'data', from: ['lead', 'text'], to: ['end', '9'] },
     ],
   };
 }
@@ -84,7 +82,7 @@ const fixture = scripted(
     call('submit_task_result', { files: ['note.txt'] }),
   ),
   answer('已完成'),
-  answer('总结'),
+  answer(report),
 );
 const s = new Service({
   templates: resolve('templates'),
@@ -187,6 +185,11 @@ try {
   await orchestrator.click();
   await button('展开右侧卡片').click();
   await output.getByText('已通知', { exact: true }).waitFor();
+  const mergeActivity = output.getByRole('button', { name: /合并代码 · 分支 codex\/integration-/ });
+  await mergeActivity.click();
+  await output.getByText(/来源分支 codex\/weave-/).first().waitFor();
+  await mergeActivity.click();
+  await output.getByRole('button', { name: '删除工作树 · W1' }).waitFor();
   // A click on the read-only node must not pin the viewport like a manual pan.
   await p.waitForFunction(() => {
     const graph = document.querySelector('.team-graph')?.getBoundingClientRect();
@@ -260,6 +263,25 @@ try {
   await team.locator('.team-breadcrumb').getByRole('button').first().click();
   await p.locator('.team-workspace').waitFor({ state: 'hidden' });
   await p.locator('.studio-snapshot-pane .react-flow__node[data-id="lead"]').waitFor();
+  await p.locator('.studio-snapshot-pane .react-flow__node[data-id="lead"]').click();
+  if (await button('展开右侧卡片').isVisible()) await button('展开右侧卡片').click();
+  await cardTab('运行').click();
+  const historyMerge = card.locator('.process-tools').filter({ hasText: '合并代码' });
+  await historyMerge.locator('.process-speaker').getByText('编排器', {exact: true}).waitFor();
+  await card.getByRole('button', {name: '删除工作树 · W1'}).waitFor();
+  await p.locator('.studio-snapshot-pane .react-flow__node[data-id="end"]').click();
+  if (await button('展开右侧卡片').isVisible()) await button('展开右侧卡片').click();
+  await cardTab('运行').click();
+  const ports = card.locator('.workflow-exit-port');
+  await ports.first().getByRole('button', { name: '展开全文' }).waitFor();
+  assert.deepEqual(await ports.locator('.workflow-result-actions strong').allTextContents(), ['执行结果', '报告副本']);
+  await ports.first().getByRole('button', { name: '展开全文' }).click();
+  assert.equal(await ports.last().locator('.process-preview').count(), 1);
+  await ports.first().getByRole('button', { name: '收起' }).click();
+  await p.context().grantPermissions(['clipboard-read', 'clipboard-write'], { origin: url });
+  await ports.first().getByRole('button', { name: '复制原文' }).click();
+  await ports.first().getByText('已复制').waitFor();
+  assert.equal(await p.evaluate(() => navigator.clipboard.readText()), report);
   assert.deepEqual(errors, []);
   console.log('通过团队空态、只读限制、上次运行与只读历史团队视图');
 } catch (error) {

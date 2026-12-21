@@ -20,7 +20,8 @@ import {
   checked,
   supplementMember,
   supplementTask,
-  supervisor,
+  constrained,
+  supervisorDefinition,
   type ExecutionBoard,
   type TeamRuntime,
 } from './plan';
@@ -39,7 +40,35 @@ export async function consult(
     t.consultation = { key: 'consult-' + randomUUID(), reason };
     t.wakes++;
   }
-  const view = () => ({
+  const { outcome, inv } = await rt.agent(ctx, {
+    frameOwner: b.owner,
+    reuse: b.instance,
+    ...supervisorTools(rt, ctx, b, t),
+    key: t.consultation.key,
+    task:
+      t.consultation.reason +
+      (t.consultation.reason.endsWith('。') ? '' : '。') +
+      '通过 send_message 直接答复成员，必要时用 reassign_task 改派、create_task 补充任务、create_agent 或 remove_agent 调整成员，或在无法继续时用 request_replan 申请重编排。不要直接修改文件或任务板状态。\n' +
+      JSON.stringify({
+        team: { id: t.id, generation: t.generation, status: t.status, wakes: t.wakes },
+        ...teamView(b, t),
+        tasks: t.tasks.map((task) => taskView(t, task)),
+        worktrees: worktreeView(b),
+      }),
+    beforePrepare: (agent, invocation) => {
+      if (!t.invocations?.includes(invocation.id)) (t.invocations ??= []).push(invocation.id);
+      for (const msg of claim(t, b.instance, invocation.id))
+        enqueue(agent, { id: msg.id, source: '团队消息 ' + msg.from, text: msg.body });
+    },
+  });
+  if (!t.invocations?.includes(inv.id)) (t.invocations ??= []).push(inv.id);
+  if (outcome.status !== 'completed') return outcome;
+  delete t.consultation;
+  ctx.save('team.consulted');
+}
+
+function teamView(b: ExecutionBoard, t: Team) {
+  return {
     owner: b.instance,
     user: USER,
     members: t.members.map(({ name, id, status, template, model }) => ({
@@ -49,19 +78,31 @@ export async function consult(
       template,
       ...(model ? { model } : {}),
     })),
-  });
-  const worktrees = () =>
-    b.leases.map((lease) => ({
-      id: lease.id,
-      team: lease.team,
-      version: lease.tree.version,
-      branch: lease.tree.branch,
-      path: lease.tree.path,
-      head: lease.tree.head,
-      writer: lease.writer,
-      reason: lease.reason,
-      removed: lease.tree.removed,
-    }));
+  };
+}
+function worktreeView(b: ExecutionBoard) {
+  return b.leases.map((lease) => ({
+    id: lease.id,
+    team: lease.team,
+    version: lease.tree.version,
+    branch: lease.tree.branch,
+    path: lease.tree.path,
+    head: lease.tree.head,
+    writer: lease.writer,
+    reason: lease.reason,
+    removed: lease.tree.removed,
+  }));
+}
+
+// Keep the execution-time tool definitions stable across turns in the same supervisor history.
+// The host checks the current phase and lease again at dispatch time.
+export function supervisorTools(
+  rt: TeamRuntime,
+  ctx: Execution,
+  b: ExecutionBoard,
+  t: Team,
+  conflict?: { writable: (path: string) => boolean; block: (reason: string) => void },
+) {
   const member = (id: string) => t.members.find((m) => m.id === id);
   const stop = (memberId: string) => {
     const m = member(memberId);
@@ -69,32 +110,38 @@ export async function consult(
     const active = t.assignments.find((a) => a.member === m.id && a.ended === undefined);
     return active;
   };
-  const { outcome, inv } = await rt.agent(ctx, {
-    frameOwner: b.owner,
-    reuse: b.instance,
-    definition: supervisor(rt, ctx),
-    key: t.consultation.key,
-    task:
-      t.consultation.reason +
-      (t.consultation.reason.endsWith('。') ? '' : '。') +
-      '通过 send_message 直接答复成员，必要时用 reassign_task 改派、create_task 补充任务、create_agent 或 remove_agent 调整成员，或在无法继续时用 request_replan 申请重编排。不要直接修改文件或任务板状态。\n' +
-      JSON.stringify({
-        team: { id: t.id, generation: t.generation, status: t.status, wakes: t.wakes },
-        ...view(),
-        tasks: t.tasks.map((task) => taskView(t, task)),
-        worktrees: worktrees(),
-      }),
-    beforePrepare: (agent, invocation) => {
-      if (!t.invocations?.includes(invocation.id)) (t.invocations ??= []).push(invocation.id);
-      for (const msg of claim(t, b.instance, invocation.id))
-        enqueue(agent, { id: msg.id, source: '团队消息 ' + msg.from, text: msg.body });
+  const definition = supervisorDefinition(rt, ctx.node.config);
+  const grantedTools = (definition.tools ?? []).filter((name) =>
+    ['read_file', 'grep', 'glob', 'ask_user', 'write_file'].includes(name),
+  );
+  return {
+    definition: constrained(definition),
+    grantedTools,
+    permitted(name: string, args: unknown) {
+      if (name === 'write_file') return !!conflict?.writable((args as { path: string }).path);
+      if (name === 'report_blocker') return !!conflict;
+      return (
+        t.status === 'active' ||
+        grantedTools.includes(name) ||
+        ['list_agents', 'list_tasks', 'list_worktrees', 'collect_agent'].includes(name)
+      );
     },
     extra: () => [
-      checked('list_agents', '成员、编排器与用户地址。', schema({}), view),
+      checked<{ reason: string }>(
+        'report_blocker',
+        '报告不能安全解决的合并冲突。',
+        schema({ reason: nonempty }),
+        ({ reason }) => {
+          if (!conflict) throw Error('NO_CONFLICT');
+          conflict.block(reason);
+          return '已登记';
+        },
+      ),
+      checked('list_agents', '成员、编排器与用户地址。', schema({}), () => teamView(b, t)),
       checked('list_tasks', '查看共享任务板、实际负责人、等待与阻塞原因。', schema({}), () =>
         t.tasks.map((task) => taskView(t, task)),
       ),
-      checked('list_worktrees', '查看逻辑工作树和写入者。', schema({}), worktrees),
+      checked('list_worktrees', '查看逻辑工作树和写入者。', schema({}), () => worktreeView(b)),
       checked<{ to: string; body: string; wake?: boolean; task?: string; replyTo?: string }>(
         'send_message',
         'to 填成员列表中的 id 或 user，不能填成员名称或任务编号；wake 为 false 时仅通知。',
@@ -211,9 +258,7 @@ export async function consult(
         ),
         (input, ctx) => {
           try {
-            return ok(
-              supplementTask(b, t, { kind: 'supervisor', id: b.instance }, input as never, ctx.key),
-            );
+            return ok(supplementTask(b, t, { kind: 'supervisor', id: b.instance }, input as never, ctx.key));
           } catch (error) {
             return failure(error);
           }
@@ -296,9 +341,5 @@ export async function consult(
         },
       ),
     ],
-  });
-  if (!t.invocations?.includes(inv.id)) (t.invocations ??= []).push(inv.id);
-  if (outcome.status !== 'completed') return outcome;
-  delete t.consultation;
-  ctx.save('team.consulted');
+  };
 }

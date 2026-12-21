@@ -58,23 +58,6 @@
                 }
               },
               {
-                "id": "integrator",
-                "type": "agent",
-                "label": "汇总 Agent",
-                "config": {
-                  "mode": "normal",
-                  "template": "integrator",
-                  "inputs": [
-                    {
-                      "id": "results",
-                      "label": "执行成果摘要",
-                      "required": true
-                    }
-                  ],
-                  "stage": "integration"
-                }
-              },
-              {
                 "id": "reviewer",
                 "type": "agent",
                 "label": "审查 Agent",
@@ -114,19 +97,23 @@
                 }
               },
               {
-                "id": "finish",
-                "type": "agent",
-                "label": "原编排器总结",
+                "id": "concat",
+                "type": "concat",
+                "label": "文本拼接",
                 "config": {
-                  "mode": "summary",
-                  "ownerNodeId": "lead",
                   "inputs": [
                     {
+                      "id": "execution",
+                      "label": "编排器总结",
+                      "required": true
+                    },
+                    {
                       "id": "review",
-                      "label": "最终审查结论",
+                      "label": "审查结论",
                       "required": true
                     }
-                  ]
+                  ],
+                  "separator": "\n\n"
                 }
               },
               {
@@ -136,8 +123,8 @@
                 "config": {
                   "inputs": [
                     {
-                      "id": "summary",
-                      "label": "执行总结",
+                      "id": "result",
+                      "label": "执行结果",
                       "required": true
                     }
                   ]
@@ -162,18 +149,6 @@
                 "kind": "data",
                 "from": [
                   "lead",
-                  "text"
-                ],
-                "to": [
-                  "integrator",
-                  "results"
-                ]
-              },
-              {
-                "id": "x3",
-                "kind": "data",
-                "from": [
-                  "integrator",
                   "text"
                 ],
                 "to": [
@@ -222,24 +197,36 @@
                 "id": "x7",
                 "kind": "data",
                 "from": [
-                  "decision",
-                  "yes"
+                  "lead",
+                  "text"
                 ],
                 "to": [
-                  "finish",
-                  "review"
+                  "concat",
+                  "execution"
                 ]
               },
               {
                 "id": "x8",
                 "kind": "data",
                 "from": [
-                  "finish",
+                  "decision",
+                  "yes"
+                ],
+                "to": [
+                  "concat",
+                  "review"
+                ]
+              },
+              {
+                "id": "x9",
+                "kind": "data",
+                "from": [
+                  "concat",
                   "text"
                 ],
                 "to": [
                   "out",
-                  "summary"
+                  "result"
                 ]
               }
             ]
@@ -253,8 +240,8 @@
         "config": {
           "inputs": [
             {
-              "id": "summary",
-              "label": "执行总结",
+              "id": "result",
+              "label": "执行结果",
               "required": true
             }
           ]
@@ -279,11 +266,11 @@
         "kind": "data",
         "from": [
           "execution",
-          "summary"
+          "result"
         ],
         "to": [
           "out",
-          "summary"
+          "result"
         ]
       }
     ]

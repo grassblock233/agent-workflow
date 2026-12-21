@@ -220,7 +220,10 @@ export function NodeInspector({
           {!chat && result && Object.keys(result).length > 0 && (
             node && textResultNodes.has(node.type) ? (
               <WorkflowResult
+                key={slot.id}
                 result={result}
+                exit={isEnd}
+                order={isEnd ? node.config.order : undefined}
                 labels={isEnd ? portLabels?.inputs : portLabels?.outputs}
                 ports={isEnd || node.type === 'wait' ? node.config.inputs : node.config.outputs}
               />

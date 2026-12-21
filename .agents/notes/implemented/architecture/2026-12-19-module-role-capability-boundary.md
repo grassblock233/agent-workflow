@@ -14,8 +14,8 @@ Status: implemented
 
 - 需求分析：需求主持人、需求审查主持人、参与成员与设计编写者使用 `readonlyRole`，不继承能力绑定；见[需求分析](../../../../packages/workflow-modules/docs/requirement-analysis.md)。
 - 主持式讨论与群聊：主持人使用 `readonlyRole`，模板成员使用 `readonlyRole(role, false)`，主持人、模板成员与临时成员在讨论实例中按需补齐只读文件工具，临时成员同样只公开最终正文；见[主持式讨论](../../../../packages/workflow-modules/docs/multi-agent-debate.md)。
-- 任务编排：编排器使用 `readonlyRole`；见[任务编排](../../../../packages/workflow-modules/docs/task-planning.md)。
-- 任务执行：独立审查者改用 `restrictedRole`，仅保留 `read_file`、`grep`、`glob`、`shell`、`ask_user` 与模块审查工具，不继承能力绑定；执行者和汇总者按普通角色解析，仍按角色绑定加载能力。见[任务执行](../../../../packages/workflow-modules/docs/task-execution.md)。
+- 任务编排：编排器按调用限制工具，冲突时的例外见[编排器合并与总结](2026-12-21-supervisor-integration.md)。见[任务编排](../../../../packages/workflow-modules/docs/task-planning.md)。
+- 任务执行：独立审查者改用 `restrictedRole`，仅保留 `read_file`、`grep`、`glob`、`shell`、`ask_user` 与模块审查工具，不继承能力绑定；执行者在任务调用中使用受约束的工作工具。见[任务执行](../../../../packages/workflow-modules/docs/task-execution.md)。
 
 需要技能或 MCP 工具的审查角色应使用画布上的普通 Agent 节点（或普通角色调用），而不是绑定在模块内部受约束角色上。工作台角色说明同步标注这一点，见[工作台指南](../../../../docs/guides/workbench.md#52-agent-节点库)。能力授权与恢复的其余规则不变，见[能力授权与恢复](2026-12-19-capability-authorization-and-recovery.md)；模块输入裁剪见[按角色裁剪业务输入](2026-12-19-role-context-and-read-only-spec.md)。
 

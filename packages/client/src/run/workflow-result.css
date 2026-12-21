@@ -12,4 +12,15 @@
 .workflow-result button:hover { background: var(--surface-fill); color: var(--ink); }
 .workflow-result button[aria-pressed=true] { background: var(--accent-soft); color: var(--accent-strong); font-weight: 600; }
 .workflow-result-body { min-width: 0; font-size: 14px; line-height: 1.75; overflow-wrap: anywhere; }
-.workflow-result-body > pre { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.workflow-result-body > pre, .workflow-exit-port .process-content > pre { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+
+.workflow-exit-port + .workflow-exit-port {
+  margin-top: 18px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+}
+.workflow-exit-port strong { overflow-wrap: anywhere; }
+.workflow-exit-port .workflow-result-actions strong { margin-right: auto; }
+.workflow-exit-port .markdown-text > :first-child { margin-top: 0; }
+.workflow-exit-port .markdown-text > :last-child { margin-bottom: 0; }
+.workflow-exit-port .process-expand { color: var(--accent-strong); padding-left: 0; }

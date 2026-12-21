@@ -80,7 +80,6 @@ const fixture = scripted(
     call('submit_task_result', { files: ['delete.ts'] }),
   ),
   answer('已实现确认'),
-  answer('', call('submit_integration', { files: [] })),
   answer('汇总完成'),
   answer('', call('candidate_diff')),
   (r) => {
@@ -125,7 +124,6 @@ const fixture = scripted(
     call('submit_task_result', { files: ['guard.ts'] }),
   ),
   answer('已增加提交保护'),
-  answer('', call('submit_integration', { files: [] })),
   answer('修订汇总完成'),
   answer('', call('candidate_diff')),
   (r) => {
@@ -137,10 +135,9 @@ const fixture = scripted(
     );
   },
   answer('审查通过'),
-  answer('{"result":true}'),
   async () => {
     await finishGate;
-    return answer('已完成删除确认');
+    return answer('{"result":true}');
   },
 );
 const s = new Service({
@@ -426,20 +423,25 @@ try {
   await contentRow.waitFor({state:'detached'});
   await editorNodes.and(p.locator('[data-id="execution"]')).dblclick();
   const lead = editorNodes.and(p.locator('[data-id="lead"]'));
-  const finish = editorNodes.and(p.locator('[data-id="finish"]'));
-  await finish.click();
-  p.once('dialog', (d) => d.accept());
-  await p.locator('.node-toolbar [title="删除节点"]').click();
-  await finish.waitFor({ state: 'detached' });
-  for (let i = 0; i < 2; i++) {
-    await lead.click();
-    await cardTab('属性').click();
-    await button('添加总结调用').click();
-    assert.equal(await p.getByLabel('原编排器', { exact: true }).inputValue(), 'lead');
-  }
-  await button('撤销').click();
-  await button('撤销').click();
-  await finish.waitFor();
+  await lead.click();
+  await cardTab('属性').click();
+  assert.equal(await button('添加总结调用').count(), 0);
+  await editorNodes.and(p.locator('[data-id="concat"]')).click();
+  await cardTab('属性').click();
+  assert.deepEqual(await p.locator('.studio-card:visible .port-editor').getByLabel('端口名称').evaluateAll(
+    nodes => nodes.map(node => (node as HTMLInputElement).value)), ['编排器总结', '审查结论']);
+  await editorNodes.and(p.locator('[data-id="out"]')).click();
+  await cardTab('属性').click();
+  const exitPorts = p.locator('.studio-card:visible .port-editor');
+  assert.equal(await exitPorts.getByLabel('端口名称').inputValue(), '执行结果');
+  await button('添加端口').click();
+  await exitPorts.nth(1).getByLabel('端口名称').fill('代码说明');
+  await exitPorts.nth(1).getByRole('button', { name: '上移' }).click();
+  assert.equal(await exitPorts.first().getByLabel('端口名称').inputValue(), '代码说明');
+  assert.equal(await exitPorts.last().getByLabel('端口名称').inputValue(), '执行结果');
+  await exitPorts.first().getByRole('button', { name: '删除端口' }).click();
+  await exitPorts.nth(1).waitFor({ state: 'detached' });
+  assert.equal(await exitPorts.getByLabel('端口名称').inputValue(), '执行结果');
   await p.reload();
   await p.locator('.studio-tab-pane:visible .react-flow__node[data-id="analysis"]').dblclick();
   await p.locator('.studio-tab-pane:visible .react-flow__node[data-id="designer"]').waitFor();

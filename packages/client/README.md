@@ -7,7 +7,7 @@ kind: "package-reference"
 
 ## 概述
 
-[普通文本节点与出口结果](src/run/WorkflowResult.tsx)按运行快照中的端口展示 Markdown 和结构化数据，支持在运行侧卡内复制当前端口内容。
+[普通文本节点与出口结果](src/run/WorkflowResult.tsx)按运行快照中的端口展示 Markdown 和结构化数据，出口按声明顺序纵向展示，每项可独立折叠和复制，详见[运行侧卡](../../docs/guides/inspector.md)。
 
 [执行计划](src/approval/PromptDetails.tsx)展示成员、逻辑树和依赖。多项[受审交付](src/delivery/Delivery.tsx)分别选择，切换后重新核对提交。
 
@@ -104,7 +104,7 @@ Weave 的 React 工作台。主入口导出 [ProjectApp](src/projects/ProjectApp
 
 ## 图编辑速查
 
-团队视图的任务清单列出实际负责人、前置任务与阻塞原因，依赖箭头详情可定位到对应任务；只读视图不提供改派或依赖编辑。未清理工作树显示保留路径、原因与核对提示。
+团队视图的任务清单列出实际负责人、前置任务与阻塞原因，依赖箭头详情可定位到对应任务；只读视图不提供改派或依赖编辑。未清理工作树显示保留路径、原因与核对提示。[运行面板](../../docs/guides/inspector.md#4-计划与团队)将合并和清理记录归到编排器头像下，支持展开详情、按团队筛选和历史回看。
 
 [文本连线编辑器](src/workflow/TextEdgeEditor.tsx)与拖线操作共用文本图草稿校验。判断器公开是、否两个分支，回边携带目标端口和自动退回次数。表单取消或校验失败时保留原图。
 

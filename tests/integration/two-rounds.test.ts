@@ -81,8 +81,7 @@ function result(r: Request) {
 }
 function verify(pass: boolean) {
   return [
-    answer('', call('submit_integration', { files: [] })),
-    answer('已汇总'),
+    answer(pass ? summary : '第一轮总结'),
     answer(
       '',
       call('shell', {
@@ -257,7 +256,6 @@ for (const dirty of [false, true])
       submit('D2'),
       answer('修复完成'),
       ...verify(true),
-      answer(summary),
     ]);
     const { dir, requests } = env;
     let s = env.s;
@@ -334,7 +332,7 @@ for (const dirty of [false, true])
     await s.idle();
     const v = snap();
     assert.equal(v.status, 'completed', v.reason + ' ' + requests.length);
-    assert.deepEqual(v.output, { summary });
+    assert.deepEqual(v.output, { result: summary + '\n\n' + passed });
     assert.equal(v.deliveries?.length, 1);
     const h2 = v.deliveries![0].sha;
     assert.equal(git('rev-parse', h2 + '^'), h1);
@@ -372,7 +370,7 @@ for (const dirty of [false, true])
         [design, design],
       );
     assert.equal(frame.slots.find((x) => x.node === 'lead')?.input?.feedback, failed);
-    assert.equal(slots.filter((x) => x.node === 'finish' && x.status === 'completed').length, 1);
+    assert.equal(slots.filter((x) => x.node === 'concat' && x.status === 'completed').length, 1);
     assert.equal(s.projects.runs(project.id).length, 1);
     assert.ok(!existsSync(join(dir, 'task.md')));
     if (dirty)
@@ -400,7 +398,7 @@ for (const dirty of [false, true])
       await apply();
     }
     assert.equal(git('rev-parse', 'HEAD'), dirty ? h0 : h2);
-    for (const name of ['lead', 'integrator', 'reviewer', 'decision'])
+    for (const name of ['lead', 'reviewer', 'decision'])
       assert.equal(slots.filter((x) => x.node === name).length, 2);
     const events = s.db.events(runId, 0, v.lastEventSeq, v.lastEventSeq);
     const keyEvents = events.filter((e) =>
@@ -412,7 +410,7 @@ for (const dirty of [false, true])
       assert.equal(keyEvents.filter((e) => e.type === type).length, 2);
     assert.equal(frame.feedbackCounts?.decision, 1);
     assert.equal(analysis.output?.design, design);
-    assert.equal(requests.length, 51);
+    assert.equal(requests.length, 48);
     t.diagnostic(
       JSON.stringify({
         runId,

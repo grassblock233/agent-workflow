@@ -1,7 +1,8 @@
-import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { createPortal } from 'react-dom';
 import type { Interaction, Trace } from '@weave/contracts';
 import { createFragmentStore, type FragmentStore } from '../conversation/discussionRows';
+import CollapsibleText from './CollapsibleText';
 import Icon from '../primitives/Icon';
 import { useVirtualizer } from '@tanstack/react-virtual';
 import { processRows, type ProcessRow } from './processWindow';
@@ -43,23 +44,6 @@ function Speech({ segment, pause, expanded, setExpanded, multipart, cache }: {
 }) {
   const preview = segment.discussionType === 'discussion.speech';
   const { rationale } = segment;
-  const [long, setLong] = useState(false);
-  const collapsible = preview && (long || multipart);
-  const content = useRef<HTMLDivElement>(null);
-  const id = useId();
-  useLayoutEffect(() => {
-    if (!preview || multipart) return;
-    const element = content.current!;
-    const measure = () => {
-      const line = parseFloat(getComputedStyle(element).lineHeight);
-      setLong(element.offsetHeight > 8 * line + 1);
-    };
-    measure();
-    const observer = new ResizeObserver(measure);
-    observer.observe(element);
-    return () => observer.disconnect();
-  }, [preview, multipart]);
-
   return (
     <>
       {rationale && (
@@ -71,21 +55,9 @@ function Speech({ segment, pause, expanded, setExpanded, multipart, cache }: {
         </LazyDetail>
       )}
       <div className="process-bubble">
-        <div id={id} className={collapsible && !expanded ? 'process-preview' : undefined}
-          onFocusCapture={() => { if (collapsible && !expanded) { pause(); setExpanded(true); } }}>
-          <div ref={content} className="process-content"><MarkdownText text={segment.text} cache={cache} /></div>
-        </div>
-        {collapsible && (
-          <button type="button" className="process-expand" aria-expanded={expanded} aria-controls={id}
-            onClick={() => {
-              if (!expanded) pause();
-              setExpanded(!expanded);
-              if (expanded) requestAnimationFrame(() => content.current?.parentElement?.scrollIntoView({ block: 'nearest' }));
-            }}>
-            {expanded ? '收起' : '展开全文'}
-            <Icon name={expanded ? 'chevron-up' : 'chevron-down'} size={12} />
-          </button>
-        )}
+        <CollapsibleText {...{ preview, expanded, setExpanded, pause, multipart }}>
+          <MarkdownText text={segment.text} cache={cache} />
+        </CollapsibleText>
         {segment.streaming && <small className="process-streaming">正在接收…</small>}
       </div>
     </>
@@ -227,7 +199,7 @@ export default function ProcessView({
   });
   const height = list.getTotalSize();
   const last = visible.at(-1);
-  const tail = last?.kind === 'text' ? last.text : last?.kind === 'tools' ? last.summary : last?.id;
+  const tail = last?.kind === 'text' ? last.text : last?.kind === 'tools' || last?.kind === 'git' ? last.summary : last?.id;
   useLayoutEffect(() => {
     const element = body.current;
     if (!element) return;
@@ -387,9 +359,9 @@ export default function ProcessView({
         </section>
       );
     }
-    if (segment.kind === 'tools') {
+    if (segment.kind === 'tools' || segment.kind === 'git') {
       const expanded = open.has(segment.id);
-      const failures = segment.tools.filter((tool) => /fail|error|exception|denied/.test(tool.status ?? '')).length;
+      const failures = segment.kind === 'git' ? 0 : segment.tools.filter((tool) => /fail|error|exception|denied/.test(tool.status ?? '')).length;
       return (
         <section key={key} className={'process-segment process-tools is-' + segment.tone}>
           {avatar}
@@ -409,13 +381,19 @@ export default function ProcessView({
           >
             <Icon name={segment.active ? 'arrow-repeat' : expanded ? 'chevron-down' : 'chevron-right'} size={13} />
             <span>
-              <span className="process-activity-label">{segment.summary}</span>
-              {segment.tone === 'warn' && ' · 等待处理'}
+              {segment.kind === 'git'
+                ? <span className={segment.tone === 'error' ? 'tool-failed' : undefined}>{segment.summary}</span>
+                : <span className="process-activity-label">{segment.summary}</span>}
+              {segment.kind === 'tools' && segment.tone === 'warn' && ' · 等待处理'}
               {failures > 0 && <span className="tool-failed"> · {failures} 次失败</span>}
-              {failures > 0 && segment.tools.at(-1)?.status === 'success' && ' · 最后一次成功'}
+              {failures > 0 && segment.kind === 'tools' && segment.tools.at(-1)?.status === 'success' && ' · 最后一次成功'}
             </span>
           </button>
-          {expanded && <ToolActivityList tools={segment.tools} activities={segment.activities} />}
+          {expanded && (segment.kind === 'git' ? (
+            <div className="process-tools-body">
+              {segment.details.map((line, index) => <div key={index} className="process-tool-row">{line}</div>)}
+            </div>
+          ) : <ToolActivityList tools={segment.tools} activities={segment.activities} />)}
         </section>
       );
     }

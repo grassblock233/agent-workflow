@@ -173,6 +173,8 @@ type Options = {
   feedbackLimit?: number;
   records?: Record<string, (v: unknown) => boolean>;
   onEnd?: (run: Run) => Promise<void>;
+  /** Host work which must settle in the exit slot before its output is published. */
+  exitHandler?: (frame: Frame) => Handler['execute'] | undefined;
   onCheckpointFailure?: (cause: Error) => void;
 };
 function dependencies(f: Frame, s: Slot) {
@@ -317,7 +319,7 @@ export function createWorkflow(opts: Options) {
     s.child = frame(result.graph, result.input, result.limit, result.policy ?? parentPolicy);
     s.status = 'expanded';
   }
-  async function perform(run: Run, f: Frame, n: Node, s: Slot, signal: AbortSignal, checkpoint: typeof save) {
+  async function perform(run: Run, f: Frame, n: Node, s: Slot, signal: AbortSignal, checkpoint: typeof save, exit?: Handler['execute']) {
     const ctx: Execution = {
       run,
       frame: f,
@@ -330,7 +332,7 @@ export function createWorkflow(opts: Options) {
         !!opts.stopping?.() || run.status === 'pausing' || run.status === 'paused' || f.status !== 'running',
     };
     try {
-      const result = await handlers(n).execute(ctx);
+      const result = await (exit ? exit(ctx) : handlers(n).execute(ctx));
       if (signal.aborted || run.status === 'cancelling') s.status = 'cancelled';
       else if (!result || typeof result !== 'object') throw Error('INVALID_OUTCOME');
       else if (result.status === 'completed') publish(run, f, n, s, result.output);
@@ -446,6 +448,9 @@ export function createWorkflow(opts: Options) {
             (f.limit && slots(f).filter((x) => active.has(x.id)).length >= f.limit)
           )
             continue;
+          const exit = n.type === 'end' ? opts.exitHandler?.(f) : undefined;
+          if (exit && f.graph.nodes.some(other => other.type !== 'end' &&
+              !['completed', 'skipped'].includes(f.slots[other.id].status))) continue;
           const input = dependencies(f, s);
           if (input === undefined) continue;
           changed = true;
@@ -458,7 +463,7 @@ export function createWorkflow(opts: Options) {
           s.input = input;
           delete s.waits;
           delete s.reason;
-          switch (n.type) {
+          switch (exit ? undefined : n.type) {
             case 'start':
               publish(run, f, n, s, f.input);
               break;
@@ -489,7 +494,7 @@ export function createWorkflow(opts: Options) {
             default: {
               s.status = 'running';
               checkpoint(run, 'node.claimed', s);
-              const work = perform(run, f, n, s, controller.signal, checkpoint)
+              const work = perform(run, f, n, s, controller.signal, checkpoint, exit)
                 .catch((e) => {
                   fault ??= e;
                   controller.abort(fault);
