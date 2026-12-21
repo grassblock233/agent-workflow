@@ -26,6 +26,7 @@ import {
   relatedTeamMessages,
   resolveTeamSelection,
   selectTeamTraceEntries,
+  teamSpeakerNames,
   selectedTeamEdge,
   selectedTeamIsLatest,
   selectedTeamNode,
@@ -613,7 +614,7 @@ test('消息解析为成员名/编排器/用户/宿主，区分投递、领取�
   assert.deepEqual(teamMessageAddresses(t, { board: b }, 'to').map((entry) => entry.label), ['后端开发', '测试', '编排器', '数据库开发']);
 });
 
-test('公开轨迹筛选：成员按实例、编排器按计划与协调调用 ID，隐藏推理不进入过程', () => {
+test('本机过程按成员实例、编排器计划和协调调用筛选思考、工具和正文', () => {
   const rows: Trace[] = [
     {
       id: 'inv-plan-1', nodeInvocationId: 'slot-1', type: 'invocation', time: '2026-12-20T00:00:01Z',
@@ -622,13 +623,13 @@ test('公开轨迹筛选：成员按实例、编排器按计划与协调调用 I
     {
       id: 'req-plan-1', nodeInvocationId: 'slot-1', type: 'business', time: '2026-12-20T00:00:02Z',
       detail: {
-        instance: 'inst-sup', invocationId: 'inv-plan-1', localThought: { reasoning: '不应公开' },
-        reply: { text: '计划完成' }, tools: [],
+        instance: 'inst-sup', invocationId: 'inv-plan-1', localThought: { reasoning: '编排思考' },
+        reply: { text: '计划完成' }, tools: [{ id: 'tool', name: 'finalize_plan', status: 'success' }],
       },
     },
     {
       id: 'inv-work-1', nodeInvocationId: 'slot-1', type: 'invocation', time: '2026-12-20T00:00:03Z',
-      detail: { instance: 'inst-m-api', agent: '后端开发', invocationId: 'inv-work-1' },
+      detail: { instance: 'inst-m-api', agent: '执行者', invocationId: 'inv-work-1' },
     },
     {
       id: 'req-work-1', nodeInvocationId: 'slot-1', type: 'business', time: '2026-12-20T00:00:04Z',
@@ -677,16 +678,17 @@ test('公开轨迹筛选：成员按实例、编排器按计划与协调调用 I
   assert.equal(memberTraceTarget({ runId: 'run-1', owner: 'supervisor-node' }).enabled, false);
   assert.deepEqual(selectTeamTraceEntries(memberTarget, rows).map((row) => row.id), ['inv-work-1', 'req-work-1']);
   const memberEntries = selectTeamTraceEntries(memberTarget, rows);
-  assert.equal(JSON.stringify(memberEntries).includes('私有思考'), false);
-  assert.equal(JSON.stringify(memberEntries).includes('localThought'), false);
-
-  const history = processHistory({ entries: memberEntries, slotId: memberTarget.node });
+  const speakerNames = teamSpeakerNames(b);
+  const history = processHistory({ entries: memberEntries, slotId: memberTarget.node, speakerNames });
+  assert.equal(history.segments[0].speakerLabel, '后端开发');
+  assert.match(JSON.stringify(history.segments), /私有思考/);
   const live = withLiveFragments(history, {
-    'inv-work-1': { requestId: 'a', nodeInvocationId: 'slot-1', text: '本成员回复', reasoning: '私有思考' },
+    'inv-work-1': { requestId: 'a', nodeInvocationId: 'slot-1', text: '本成员回复', reasoning: '实时思考' },
     'inv-work-2': { requestId: 'b', nodeInvocationId: 'slot-1', text: '其他成员回复' },
   }, true);
   assert.match(JSON.stringify(live), /本成员回复/);
-  assert.doesNotMatch(JSON.stringify(live), /其他成员回复|私有思考/);
+  assert.doesNotMatch(JSON.stringify(live), /其他成员回复|编排思考/);
+  assert.match(JSON.stringify(live), /实时思考/);
 
   const orchTarget = orchestratorTraceTarget({
     runId: 'run-1',
@@ -703,7 +705,21 @@ test('公开轨迹筛选：成员按实例、编排器按计划与协调调用 I
     allowAll: false,
   });
   assert.deepEqual(selectTeamTraceEntries(orchTarget, rows).map((row) => row.id), ['inv-plan-1', 'req-plan-1']);
-  assert.equal(JSON.stringify(selectTeamTraceEntries(orchTarget, rows)).includes('不应公开'), false);
+  const supervisor = processHistory({ entries: selectTeamTraceEntries(orchTarget, rows), slotId: orchTarget.node });
+  const stream = withLiveFragments(supervisor, {
+    'inv-plan-1': { requestId: 'new', nodeInvocationId: 'slot-1', text: '', reasoning: '编排实时片段' },
+    'inv-work-1': { requestId: 'a', nodeInvocationId: 'slot-1', text: '成员内容' },
+  }, true);
+  for (const expected of ['编排思考', 'finalize_plan', '计划完成', '编排实时片段'])
+    assert.ok(JSON.stringify(stream).includes(expected));
+  assert.doesNotMatch(JSON.stringify(stream), /成员内容|旧计划/);
+  const outer = processHistory({ entries: rows.slice(0, 4), slotId: 'slot-1', speakerNames });
+  const mixed = withLiveFragments(outer, {
+    'inv-plan-1': { requestId: 'req-plan-1', nodeInvocationId: 'slot-1', text: '已保存的预览' },
+    'new-member': { requestId: 'b', nodeInvocationId: 'slot-1', instance: 'inst-m-api', role: '执行者', text: '新回复' },
+  });
+  assert.doesNotMatch(JSON.stringify(mixed), /已保存的预览/);
+  assert.equal(mixed.at(-1)?.speakerLabel, '后端开发');
   // Planning runs have no finalized invocation id yet: public supervisor rows are readable.
   const planningTarget = orchestratorTraceTarget({
     runId: 'run-1',

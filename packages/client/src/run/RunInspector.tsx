@@ -11,6 +11,7 @@ import NodeStatusBadge from '../workflow/NodeStatusBadge';
 import type { NodeOverlay } from '../workflow/nodeStatus';
 import type { FragmentStore } from '../conversation/discussionRows';
 import type { RunSnapshot } from './types';
+import { findTeamBoard, teamSpeakerNames } from './teamLogic';
 import { useRunTrace } from './useRunTrace';
 
 export type RunTabMode = 'run' | 'snapshot' | 'last';
@@ -184,6 +185,7 @@ export function NodeInspector({
       process={chat && ready ? {
         brief: typeof brief === 'string' ? brief : undefined,
         entries,
+        speakerNames: supervisor ? teamSpeakerNames(findTeamBoard(view, frame.id, selected)) : undefined,
         discussion: view.discussion,
         interactions: view.interactions,
         slotId: slot.id,

@@ -437,6 +437,7 @@ export const RUN_STREAM_EVENTS = [
   'team.reopen',
   'team.notice',
   'team.message',
+  'assignment.waiting',
   'assignment.ended',
   'worktree.assigned',
   'worktree.cleanup',

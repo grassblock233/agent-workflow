@@ -110,3 +110,27 @@ test('搜索忽略规则、同一行多个匹配、长片段、源变化与 Work
   assert.match((await run('grep', args, fast)).modelContent!, /SEARCH_TIMEOUT/);
   assert.match((await run('read_file', { path: 'a.txt' })).modelContent!, /changed/);
 });
+
+test('读取以当前工作树为准，区分越界和文件缺失并提供纠正提示', async (t) => {
+  const { root, cwd, run } = await setup(t);
+  await writeFile(join(root, 'other.ts'), 'private-content');
+  await writeFile(join(cwd, 'local.ts'), 'ok');
+  for (const path of ['local.ts', join(cwd, 'local.ts')])
+    assert.deepEqual(data((await run('read_file', { path })).result).lines, ['ok']);
+  for (const [path, code] of [[join(root, 'other.ts'), 'FORBIDDEN_PATH'], ['other.ts', 'ENOENT']]) {
+    const entry = await run('read_file', { path });
+    assert.equal(entry.result?.status, 'error');
+    assert.equal(entry.result.code, code);
+    assert.ok(entry.modelContent?.includes(JSON.stringify(cwd)));
+    assert.doesNotMatch(entry.modelContent!, /private-content/);
+  }
+});
+
+test('grep 无效正则提示改用字面量，保留原始查询语义', async (t) => {
+  const { cwd, run } = await setup(t);
+  await writeFile(join(cwd, 'example.txt'), 'className="example"');
+  const bad = await run('grep', { pattern: String.raw`className=\"`, regex: true });
+  assert.match(bad.modelContent!, /INVALID_PATTERN.*regex=false/);
+  const good = await run('grep', { pattern: 'className="', regex: false });
+  assert.match(good.modelContent!, /example.txt/);
+});

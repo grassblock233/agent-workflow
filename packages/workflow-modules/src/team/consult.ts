@@ -85,6 +85,7 @@ export async function consult(
         worktrees: worktrees(),
       }),
     beforePrepare: (agent, invocation) => {
+      if (!t.invocations?.includes(invocation.id)) (t.invocations ??= []).push(invocation.id);
       for (const msg of claim(t, b.instance, invocation.id))
         enqueue(agent, { id: msg.id, source: '团队消息 ' + msg.from, text: msg.body });
     },
@@ -96,7 +97,7 @@ export async function consult(
       checked('list_worktrees', '查看逻辑工作树和写入者。', schema({}), worktrees),
       checked<{ to: string; body: string; wake?: boolean; task?: string; replyTo?: string }>(
         'send_message',
-        '定向答复成员或 user；wake 为 false 时仅通知。',
+        'to 填成员列表中的 id 或 user，不能填成员名称或任务编号；wake 为 false 时仅通知。',
         schema(
           {
             to: nonempty,

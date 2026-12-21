@@ -126,3 +126,27 @@ test('群聊新增工具遵守工程读取禁令，拒绝后仍可继续讨论',
   assert.match(JSON.stringify(requests[2].messages), /FORBIDDEN/);
   assert.doesNotMatch(JSON.stringify(requests), /forbidden-marker/);
 });
+
+test('群聊成员只交付发言正文，空白时原调用无工具补写一次', async (t) => {
+  const { s, workspaceId, requests } = environment(t, [
+    answer('', call('create_topic', { title: '范围' }),
+      call('create_participant', { role: '测试' }), selection()),
+    answer('  '),
+    answer('核验边界'),
+    answer('', closeTopic(), call('finish_discussion', { summary: '已核实' })),
+    answer('完成'),
+  ]);
+  t.after(() => s.close());
+  const graph = structuredClone(s.library.current('workflows', 'group-chat').value.graph);
+  graph.nodes[0].config.value = '确认范围';
+  const workflowId = s.library.publish('workflows', { name: '补写发言', graph }).id;
+  const { runId } = await s.start({ workspaceId, workflowId });
+  await s.idle();
+  const view = s.snapshot(runId);
+  assert.equal(view.status, 'completed', view.reason);
+  assert.ok(!requests[1].tools?.some((tool) => tool.name === 'finish_task'));
+  assert.deepEqual(requests[2].tools ?? [], []);
+  const speeches = view.discussion.filter((row) => row.type === 'discussion.speech');
+  assert.equal(speeches.length, 1);
+  assert.equal((speeches[0].detail as Values).text, '核验边界');
+});

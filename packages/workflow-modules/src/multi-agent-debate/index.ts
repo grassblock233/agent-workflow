@@ -126,7 +126,7 @@ const runRoundDefinition = {
 
 const selectSpeakerDefinition = {
   name: 'select_speaker',
-  description: '按顺序讨论尚未结束的第一题。点名一位成员并等待发言。',
+  description: 'topic 填当前议题 ID（如 T1），member 填参与者 ID（如 P1），question 填要回答的问题。等待发言后再推进。',
   parameters: schema({ topic: text, member: text, question: text }),
 };
 
@@ -349,6 +349,7 @@ function team(rt: ModuleRuntime, ctx: Execution, d: Debate, o: Session, inv: Inv
             },
       );
       if(o.finalText) {
+        def.enableFinishTask = false;
         def.systemPrompt += '\n直接输出独立完整的发言正文，不写内部推理或私密内容。';
         if(!follow) def.model=template?(c.participantModels as Values)?.[template] as string|undefined:undefined;
         def.agentManage=false;def.graphEdit=false;
@@ -526,6 +527,7 @@ export async function discuss(
             ? undefined
             : { discussion: d.id, topic: t.id, round: t.round + 1 },
         definition: p.definition,
+        requireFinalText: o.finalText,
         task: speakerTask(
           o,
           d,
@@ -538,7 +540,7 @@ export async function discuss(
       });
       if (child.outcome.status !== 'completed') return child.outcome;
       if (ctx.signal.aborted) return { status: 'paused' };
-      const body = o.finalText ? child.inv.requests.at(-1)?.reply?.blocks.map(b=>b.type==='text'?b.text:'').join('')??'' : child.inv.output!.text;
+      const body = child.inv.output!.text;
       if (!body.trim()) {
         d.results[r.call] = fail('MISSING_REQUIRED_OUTPUT', {
           topic: t.id,
@@ -601,12 +603,13 @@ export async function discuss(
             ? undefined
             : { discussion: d.id, topic, round: t.round + 1 },
         definition: p.definition,
+        requireFinalText: o.finalText,
         task,
         extra: () => o.memberExtra?.() ?? [],
       });
       if (child.outcome.status !== 'completed') return { outcome: child.outcome };
       if (ctx.signal.aborted) return { outcome: { status: 'paused' } };
-      const body = o.finalText ? child.inv.requests.at(-1)?.reply?.blocks.map(b=>b.type==='text'?b.text:'').join('')??'' : child.inv.output!.text;
+      const body = child.inv.output!.text;
       if (body.trim()) {
         const speech = {
           topic,

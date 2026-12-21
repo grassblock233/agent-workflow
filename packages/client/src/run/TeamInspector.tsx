@@ -12,6 +12,7 @@ import {
   orchestratorTraceTarget,
   relatedTeamMessages,
   selectTeamTraceEntries,
+  teamSpeakerNames,
   selectedTeamIsLatest,
   teamDraft,
   teamDraftKey,
@@ -48,7 +49,7 @@ export type TeamSideContext = {
   online: boolean;
   runStatus?: string;
   refreshKey: number;
-  /** Live public fragments for the selected call; history and snapshots have none. */
+  /** Local live fragments for the selected call; history and snapshots have none. */
   fragments?: FragmentStore;
   /** Drafts keyed by team.id + recipient; shared by the whole team view. */
   drafts?: Map<string, { body: string; wake: boolean }>;
@@ -324,7 +325,7 @@ export function TeamRunInspector({ context, selected }: TeamNodeProps) {
   const member = !isOrchestrator && !isPreviewMember
     ? team?.members.find((entry) => entry.id === selected.memberId)
     : undefined;
-  const planning = live && !plan && !team;
+  const planning = !!board && !plan && !team;
   const trace = isOrchestrator
     ? orchestratorTraceTarget({
         runId,
@@ -362,7 +363,8 @@ export function TeamRunInspector({ context, selected }: TeamNodeProps) {
         entries,
         slotId: trace.node,
         fragments,
-        publicInvocationsOnly: true,
+        speakerNames: teamSpeakerNames(board),
+        knownInvocationsOnly: true,
         running: live && online && selected.overlay?.status === 'running',
         loading,
         error,

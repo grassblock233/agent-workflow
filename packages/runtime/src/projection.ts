@@ -99,6 +99,27 @@ export function reviewedDelivery(j: Job,deliveryId?:string) {
   if(deliveryId!==undefined)return bound.find(row=>row.value.deliveryId===deliveryId);
   return bound.length===1?bound[0]:undefined;
 }
+// 一个编排槽内，其他成员仍在运行时，已挂起的成员也可以单独接受审批。
+export function memberShellWaits(j: Job, slot: Slot): string[] {
+  if (slot.status !== 'running' && slot.status !== 'pending') return [];
+  const ids: string[] = [];
+  for (const board of j.boards ?? []) {
+    if (board.slot !== slot.id) continue;
+    for (const team of board.teams) {
+      if (team.status !== 'active') continue;
+      for (const assignment of team.assignments) {
+        if (assignment.ended !== undefined) continue;
+        for (const id of assignment.waits ?? []) {
+          const item = j.interactions[id];
+          if (item?.source === slot.id && item.kind === 'shell_approval' && item.status === 'Pending')
+            ids.push(id);
+        }
+      }
+    }
+  }
+  return ids;
+}
+
 export function snapshot(j: Job): Snapshot {
   const status = j.run.status;
   const definition = j.catalog.workflows.find((resource) => resource.id === j.workflowId)?.value.graph;
@@ -109,8 +130,8 @@ export function snapshot(j: Job): Snapshot {
       .filter((f) => f.status === 'running')
       .flatMap((f) =>
         slots(f)
-          .filter((s) => s.status === 'waiting' && (!f.draining || f.draining.includes(s.node)))
-          .flatMap((s) => s.waits ?? []),
+          .filter((s) => !f.draining || f.draining.includes(s.node))
+          .flatMap((s) => s.status === 'waiting' ? s.waits ?? [] : memberShellWaits(j, s)),
       ),
   );
   const invocations = j.frozenUsage
@@ -254,6 +275,23 @@ function* historicalSlots(f: Frame): Generator<Slot> {
     for (const prior of slot.past ?? []) yield* historicalSlots(prior);
   }
 }
+// 编排器在同一帧跨轮复用。按槽内实际调用关联，不能把整个实例的历史归到最新一轮。
+export function nodeTrace(job: Job, node?: string): Trace[] {
+  const rows = trace(job);
+  if (!node) return rows;
+  const board = job.boards?.find(b => b.slot === node || b.plans.some(p => p.slot === node));
+  if (!board) return rows.filter(row => row.nodeInvocationId === node);
+  const slot = [...historicalSlots(job.run.root)].find(s => s.id === node);
+  const calls = slot?.state.calls as Record<string, { id: string; invocation: string }> | undefined;
+  const ids = new Set(Object.values(calls ?? {}).filter(c => c.id === board.instance).map(c => c.invocation));
+  return rows.flatMap(row => {
+    if (row.nodeInvocationId === node) return [row];
+    if (row.nodeInvocationId !== board.scope) return [];
+    const id = row.type === 'invocation' ? row.id : (row.detail as { invocationId?: string })?.invocationId;
+    return id && ids.has(id) ? [{ ...row, nodeInvocationId: node }] : [];
+  });
+}
+
 export function trace(j: Job) {
   if (j.frozenTrace) return structuredClone(j.frozenTrace);
   const rows: Trace[] = [...j.trace];

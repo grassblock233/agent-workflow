@@ -6,6 +6,7 @@ export type Fragment = {
   reasoning?: string;
   summary?: string;
   nodeInvocationId?: string;
+  instance?: string;
   role?: string;
   publicSpeaker?: PublicSpeaker;
 };

@@ -3133,6 +3133,7 @@ export default function ProjectShell({
             queued={shellQueueCount}
             online={activeStream.online}
             forbidden={activeStreamView?.shell?.effective === 'deny'}
+            automatic={activeStreamView?.shell?.effective === 'allow'}
             dismiss={() => setPendingTarget(undefined)}
             refresh={refreshActiveRun}
           />

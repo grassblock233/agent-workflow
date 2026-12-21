@@ -1173,14 +1173,12 @@ function detailRecord(row: Trace): Record<string, unknown> | undefined {
     : undefined;
 }
 
-/** Remove local-only thoughts before handing public trace rows to the process reader. */
-export function stripPrivateTraceEntries(entries: readonly Trace[]): Trace[] {
-  return entries.map((row) => {
-    const detail = detailRecord(row);
-    if (!detail || !('localThought' in detail)) return row;
-    const { localThought: _localThought, ...rest } = detail;
-    return { ...row, detail: rest };
-  });
+export function teamSpeakerNames(board?: TeamBoardView) {
+  if (!board) return;
+  const names = new Map([[board.instance, '编排器']]);
+  for (const team of board.teams)
+    for (const member of team.members) names.set(member.instance, member.name);
+  return names;
 }
 
 function invocationMatches(row: Trace, ids: ReadonlySet<string>): boolean {
@@ -1194,14 +1192,14 @@ export function selectTeamTraceEntries(
   target: TeamTraceTarget,
   entries: readonly Trace[],
 ): Trace[] {
-  const publicRows = stripPrivateTraceEntries(entries);
+  if (!target.enabled) return [];
   if (target.kind === 'member') {
     if (!target.instance) return [];
-    return publicRows.filter((row) => detailRecord(row)?.instance === target.instance);
+    return entries.filter((row) => detailRecord(row)?.instance === target.instance);
   }
-  if (target.allowAll && target.invocationIds.length === 0) return publicRows;
+  if (target.allowAll && target.invocationIds.length === 0) return [...entries];
   const ids = new Set(target.invocationIds);
-  return publicRows.filter((row) => invocationMatches(row, ids));
+  return entries.filter((row) => invocationMatches(row, ids));
 }
 
 /* ------------------------------------------------------------------ sending */

@@ -5,7 +5,7 @@ import {
   definition as nodeDefinition,
   modelFor,
   snapshot as projectSnapshot,
-  trace as projectTrace,
+  nodeTrace,
   type Job,
 } from '@weave/runtime/host';
 import type { Catalog, PromptPreviewRequest, Snapshot, Trace, Values, Workspace } from './public';
@@ -80,9 +80,8 @@ export function runTrace(
   deps: TraceQueryDeps,
 ) {
   const job = deps.load(id);
-  const all = projectTrace(job).filter(
+  const all = nodeTrace(job, slot).filter(
     (r) =>
-      (!slot || r.nodeInvocationId === slot) &&
       (!evidenceRef ||
         ((r.detail as Values)?.tools as Values[] | undefined)?.some(
           (t) => t.evidenceRef === evidenceRef,
@@ -139,9 +138,8 @@ export function projectRunTrace(
   const found = deps.findProjectRun(projectId, runId);
   if (!found) throw Error('RUN_NOT_FOUND');
   if (found.live) return deps.trace(runId, after, limit, node, invocation, evidenceRef);
-  const all = projectTrace(found.job).filter(
+  const all = nodeTrace(found.job, node).filter(
     (row) =>
-      (!node || row.nodeInvocationId === node) &&
       (!evidenceRef ||
         ((row.detail as Values)?.tools as Values[] | undefined)?.some(
           (tool) => tool.evidenceRef === evidenceRef,

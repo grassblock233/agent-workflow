@@ -11,7 +11,7 @@ Status: implemented
 [群聊模块](../../../../packages/workflow-modules/src/group-chat/index.ts)是复用 `discuss` 的内置特殊模块，不另起调度器。共享讨论逻辑只增加可选的会话字段：`agenda` 预置议题、`speechRule: 'host' | 'round'`、`arbitration` 末轮裁决开关和 `hostPrompt` 主持人补充提示；这些字段缺省时保持主持式讨论与需求分析的原有行为。
 
 - 预置议题在主持人首次进入前按顺序创建为 `T1…Tn` 并写入讨论状态；议题上限读取 `maxTopics ?? topics`。`agenda` 只创建一次，恢复时不会重复添加。
-- `host` 规则只向主持人提供 `select_speaker`，每次正式发言使轮次加一。`round` 规则只提供 `run_round`：按开始时已有成员顺序逐个调用，整轮完成后轮次加一；成员返回空白时整轮失败，不发布发言也不计轮。
+- `host` 规则只向主持人提供 `select_speaker`，每次正式发言使轮次加一。`round` 规则只提供 `run_round`：按开始时已有成员顺序逐个调用，整轮完成后轮次加一；正文模式下成员不挂载 `finish_task`，避免模型把发言装入未声明的命名输出，或用空参数结束后留下空正文。空白发言沿用原调用无工具补写一次，多消耗一次请求，仍为空白时失败，不发布发言也不计轮。
 - 每名成员发言后保存进度检查点，调用键为 `speaker-<run_round 调用键>-<成员 ID>`，恢复时沿用已完成的成员调用，不重复计轮。整轮完成后统一写入公开发言和 `discussion.speech`。
 - `finish_topic` 在 `t.round >= max.rounds` 且未收敛时，`arbitration` 为真走既有用户裁决交互；为假直接采用主持人提交的 `conclusion`，不产生交互或用户决定。`arbitration` 缺省为真。
 - 主持人接收的规则说明由模块配置生成并追加到系统提示，因此沿用现有 `facilitator` 等主持模板，不要求专门的群聊角色。

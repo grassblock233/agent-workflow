@@ -1,3 +1,5 @@
+import { existsSync, readdirSync } from 'node:fs';
+import { join } from 'node:path';
 import { choose } from '@weave/tool';
 import type { Execution, Outcome } from '@weave/workflow';
 import {
@@ -36,11 +38,19 @@ export async function baseline(
       break;
     }
     const id = ctx.slot.id + '-base-' + (state.attempt ?? 0);
+    const nested = !prior && !(await git(info.root, 'ls-tree', '--name-only', info.base.sha))
+      ? readdirSync(info.root, { withFileTypes: true }).filter((entry) =>
+          entry.isDirectory() && !['.git', '.weave'].includes(entry.name) &&
+          existsSync(join(info.root, entry.name, '.git'))).map((entry) => entry.name)
+      : [];
     const prompt =
       prior?.prompt ??
       choose(
         'baseline',
-        '工作区或起点有变化，确认执行起点',
+        nested.length
+          ? '当前 HEAD 为空，工作树不包含子仓库 ' + nested.join('、') +
+            '。如要修改其中的代码，请取消并直接打开对应子仓库。'
+          : '工作区或起点有变化，确认执行起点',
         ['仅使用已提交的 HEAD', '自行提交后重新检查', '取消'],
         { original: original.sha, branch, sha: info.base.sha, status: info.status },
       );

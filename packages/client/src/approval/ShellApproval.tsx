@@ -7,6 +7,7 @@ export function ShellApproval({
   queued,
   online,
   forbidden,
+  automatic,
   dismiss,
   refresh,
 }: {
@@ -14,6 +15,7 @@ export function ShellApproval({
   queued: number;
   online: boolean;
   forbidden: boolean;
+  automatic: boolean;
   dismiss: () => void;
   refresh: () => void;
 }) {
@@ -88,15 +90,19 @@ export function ShellApproval({
       {queued > 1 && <p>队列中的其他命令仍需要逐条审批。</p>}
       {forbidden && <p role="alert">此工作区禁止执行 Shell。</p>}
       {error && <p role="alert">{error}</p>}
-      <label className="choice">
-        <input
-          type="checkbox"
-          checked={allowRun}
-          disabled={busy || forbidden}
-          onChange={(event) => setAllowRun(event.target.checked)}
-        />
-        本次运行后续 Shell 命令无需审批
-      </label>
+      {automatic ? (
+        <p>后续 Shell 命令已免审批。这条命令已在队列中，仍需单独允许或拒绝。</p>
+      ) : (
+        <label className="choice">
+          <input
+            type="checkbox"
+            checked={allowRun}
+            disabled={busy || forbidden}
+            onChange={(event) => setAllowRun(event.target.checked)}
+          />
+          本次运行后续 Shell 命令无需审批
+        </label>
+      )}
       <footer>
         <button
           type="button"
@@ -110,7 +116,7 @@ export function ShellApproval({
           type="button"
           className="primary"
           disabled={!online || busy || forbidden}
-          onClick={() => answer(allowRun ? 'approve_run' : 'approve')}
+          onClick={() => answer(!automatic && allowRun ? 'approve_run' : 'approve')}
         >
           允许执行
         </button>
