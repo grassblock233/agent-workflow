@@ -17,10 +17,11 @@ const root = mkdtempSync(join(tmpdir(), 'Weave 团队浏览器 ')),
 mkdirSync(dir);
 repositoryFixture(dir);
 const report = Array.from({ length: 12 }, (_, i) => '**任务 ' + (i + 1) + '**').join('\n\n');
-const design = '设计\n\n保留原文';
+const design = Array.from({ length: 12 }, (_, i) => '**设计 ' + (i + 1) + '**').join('\n\n');
 function graph(): Graph {
   return {
     nodes: [
+      { id: 'start', type: 'start', config: { outputs: [{ id: 'design', label: '设计', default: design }] } },
       { id: 'input', type: 'input', config: { value: design } },
       {
         id: 'lead',
@@ -37,6 +38,7 @@ function graph(): Graph {
       ] } },
     ],
     edges: [
+      { id: 'start-lead', kind: 'control', from: 'start', to: 'lead' },
       { id: 'i', kind: 'data', from: ['input', 'value'], to: ['lead', 'design'] },
       { id: 'f', kind: 'data', from: ['lead', 'text'], to: ['end', '1'] },
       { id: 'second', kind: 'data', from: ['lead', 'text'], to: ['end', '9'] },
@@ -269,15 +271,22 @@ try {
   const historyMerge = card.locator('.process-tools').filter({ hasText: '合并代码' });
   await historyMerge.locator('.process-speaker').getByText('编排器', {exact: true}).waitFor();
   await card.getByRole('button', {name: '删除工作树 · W1'}).waitFor();
+  for (const nodeId of ['start', 'input']) {
+    await p.locator(`.studio-snapshot-pane .react-flow__node[data-id="${nodeId}"]`).click();
+    const result = card.locator('.workflow-result');
+    await result.getByText('设计 12', { exact: true }).scrollIntoViewIfNeeded();
+    assert.equal(await result.locator('.process-preview, .process-expand').count(), 0);
+  }
   await p.locator('.studio-snapshot-pane .react-flow__node[data-id="end"]').click();
   if (await button('展开右侧卡片').isVisible()) await button('展开右侧卡片').click();
   await cardTab('运行').click();
   const ports = card.locator('.workflow-exit-port');
-  await ports.first().getByRole('button', { name: '展开全文' }).waitFor();
+  await ports.first().waitFor();
   assert.deepEqual(await ports.locator('.workflow-result-actions strong').allTextContents(), ['执行结果', '报告副本']);
-  await ports.first().getByRole('button', { name: '展开全文' }).click();
-  assert.equal(await ports.last().locator('.process-preview').count(), 1);
-  await ports.first().getByRole('button', { name: '收起' }).click();
+  for (const port of [ports.first(), ports.last()]) {
+    await port.getByText('任务 12', { exact: true }).scrollIntoViewIfNeeded();
+    assert.equal(await port.locator('.process-preview, .process-expand').count(), 0);
+  }
   await p.context().grantPermissions(['clipboard-read', 'clipboard-write'], { origin: url });
   await ports.first().getByRole('button', { name: '复制原文' }).click();
   await ports.first().getByText('已复制').waitFor();

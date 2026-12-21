@@ -1,5 +1,4 @@
 import { useState } from 'react';
-import CollapsibleText from './CollapsibleText';
 import CopyButton from '../primitives/CopyButton';
 import MarkdownText from '../primitives/MarkdownText';
 
@@ -18,7 +17,6 @@ function portText(value: unknown): string {
 }
 
 function ExitResult({ label, value }: { label?: string; value: unknown }) {
-  const [expanded, setExpanded] = useState(false);
   const text = portText(value);
   return (
     <section className="workflow-exit-port">
@@ -27,9 +25,7 @@ function ExitResult({ label, value }: { label?: string; value: unknown }) {
         <CopyButton label="复制原文" value={text} />
       </div>
       <div className="workflow-result-body">
-        <CollapsibleText expanded={expanded} setExpanded={setExpanded}>
-          {typeof value === 'string' ? <MarkdownText text={value} /> : <pre>{text}</pre>}
-        </CollapsibleText>
+        {typeof value === 'string' ? <MarkdownText text={value} /> : <pre>{text}</pre>}
       </div>
     </section>
   );

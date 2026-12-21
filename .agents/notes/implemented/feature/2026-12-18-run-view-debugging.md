@@ -8,7 +8,7 @@ Status: implemented
 
 ## Decision
 
-编排器头像下的合并与工作树清理来自[宿主操作记录](../architecture/2026-12-21-supervisor-continuity.md)。出口端口的纵向展示与独立折叠见[出口结果](2026-12-21-exit-results.md)。
+编排器头像下的合并与工作树清理来自[宿主操作记录](../architecture/2026-12-21-supervisor-continuity.md)。出口端口按声明顺序纵向显示[完整正文](../simplification/2026-12-21-full-exit-text.md)。
 
 出口侧卡以运行帧实际收到的输入为准，按该次运行的端口名称和顺序阅读，缺少名称时保留端口 ID。当前草稿可能已改名，不能代替快照。整对象序列化会把换行和 Markdown 转义，因此只将选中的文本端口交给安全的 Markdown 组件，复制时仍取原文。出口的展示与复制范围见[按端口阅读出口结果](../simplification/2026-12-21-output-port-reading.md)。端口选择只影响侧卡展示和复制。
 
