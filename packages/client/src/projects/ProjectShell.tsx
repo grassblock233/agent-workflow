@@ -45,7 +45,7 @@ import {
   resolveTeamSelection,
   selectedTeamEdge,
   selectedTeamNode,
-  type TeamSendSource,
+  type TeamSource,
   type TeamViewState,
 } from '../run/teamLogic';
 import type { CanvasMemory } from '../workflow/viewport';
@@ -350,8 +350,6 @@ export default function ProjectShell({
   const cardCollapsedRef = useRef(cardCollapsed);
   cardCollapsedRef.current = cardCollapsed;
   const previousSnapshotStatus = useRef<string | undefined>(undefined);
-  /** Unsent team messages keyed by team.id + recipient; never carried across recipients or teams. */
-  const teamDraftsRef = useRef(new Map<string, { body: string; wake: boolean }>());
   /** Per-team-generation canvas viewports, kept while the team panel is hidden or closed. */
   const teamMemoryRef = useRef(new Map<string, CanvasMemory>());
 
@@ -2143,7 +2141,7 @@ export default function ProjectShell({
     });
     const selectedNode = selectedTeamNode(model, teamState.member);
     const selectedEdge = selectedTeamEdge(model, teamState.edgeKey);
-    const teamSource: TeamSendSource = snapshot
+    const teamSource: TeamSource = snapshot
       ? 'snapshot'
       : mode === 'edit' || mode === 'starting'
         ? teamView
@@ -2218,9 +2216,6 @@ export default function ProjectShell({
       runStatus: teamView?.status,
       refreshKey: teamView?.version ?? 0,
       fragments: teamLive ? activeStream.fragments : undefined,
-      drafts: teamDraftsRef.current,
-      onSent: refreshActiveRun,
-      onOpenMessages: () => updateTeamView({ tab: 'messages' }),
       onTaskLocate: (taskId) =>
         updateTeamView({
           tab: 'tasks',

@@ -48,7 +48,7 @@ export function nextMemoryName(nodes: readonly Node[]) {
 }
 export function ports(n: Node, types: NodeCatalog): Shape {
   const config = n.config;
-  if (['normal','summary','supervisor'].includes(String(config.mode)) && n.type==='agent') return {inputs:portTypes(config.inputs),outputs:{text:'String'}};
+  if (['normal','supervisor'].includes(String(config.mode)) && n.type==='agent') return {inputs:portTypes(config.inputs),outputs:{text:'String'}};
   if (binaryNode(n)) return {inputs: portTypes(config.inputs), outputs:{yes:'String?',no:'String?'}};
   if (n.type === 'merge' && (Array.isArray(config.inputs) || config.textJoin)) return {inputs:portTypes(config.inputs),outputs:{text:'String'}};
   if (n.type === 'module' && config.kind === 'atomic') return discussionPorts(config);
@@ -248,8 +248,6 @@ export function pasteNodes(draft: Workflow, path: string[], selection: Selection
   const names = [...current.nodes];
   for (const n of graph.nodes) {
     n.id = ids.get(n.id)!;
-    const owner = n.config.ownerNodeId;
-    if (typeof owner === 'string' && ids.has(owner)) n.config.ownerNodeId = ids.get(owner);
     if (n.type === 'memory') {
       n.config.name = nextMemoryName(names);
       names.push(n);

@@ -70,7 +70,6 @@ export type EditorActions = {
   removeSelected: () => void;
   duplicateSelected: () => void;
   addLink: () => void;
-  addSummary: () => void;
   deletePort: (id: string, target?: string) => void;
   rename: (name: string) => void;
   enter: (id: string) => void;
@@ -258,7 +257,6 @@ export default function Editor({
       paste();
     },
     addLink: () => !blocked() && setPendingLink({kind:'data',from:[selected ?? '', ''],to:['','']}),
-    addSummary: () => { if (!blocked() && node?.config.mode === 'supervisor') addSummary(node.id); },
     deletePort,
     rename: (name) => {
       if (!blocked()) set({ ...draft, name });
@@ -286,7 +284,6 @@ export default function Editor({
       removeSelected: () => actionsRef.current!.removeSelected(),
       duplicateSelected: () => actionsRef.current!.duplicateSelected(),
       addLink: () => actionsRef.current!.addLink(),
-      addSummary: () => actionsRef.current!.addSummary(),
       deletePort: (id, target) => actionsRef.current!.deletePort(id, target),
       rename: (name) => actionsRef.current!.rename(name),
       enter: (id) => actionsRef.current!.enter(id),
@@ -465,20 +462,6 @@ export default function Editor({
     set(next);
     if (selected === id) choose();
   }
-  function addSummary(id: string) {
-    const existing = g.nodes.find(n=>n.config.mode==='summary' && n.config.ownerNodeId===id);
-    if(existing) return choose(existing.id);
-    const type=types.nodes.find(n=>n.type==='agent' && n.defaults?.mode==='summary');
-    if(!type)return;
-    const summary=instantiate(type);
-    summary.config.ownerNodeId=id;
-    const next=draftForAddition(draft,path,types);
-    const graph=nested(next);
-    next.layout[layoutKey(summary.id)] = nextNodePosition(graph,layerLayout(next.layout,path),types);
-    graph.nodes.push(summary);
-    set(next);
-    choose(summary.id);
-  }
   function applyEdge(index: number, value: Edge) {
     if (JSON.stringify(g.edges[index]) === JSON.stringify(value)) return;
     update((v) => {
@@ -533,7 +516,6 @@ export default function Editor({
     if (n.type === 'end') n.config={inputs:[]};
     if(n.type==='agent'&&type.defaults?.mode){
       n.config=structuredClone(type.defaults);
-      if(n.config.mode==='summary')n.config.ownerNodeId=g.nodes.find(node=>node.config.mode==='supervisor')?.id??'';
       return n;
     }
     if (n.type === 'agent' && type.name !== 'judge') n.config={
@@ -888,9 +870,6 @@ export default function Editor({
                 >
                   复制节点
                 </button>
-                {selection.length === 1 && node.config.mode === 'supervisor' && (
-                  <button disabled={blocked()} onClick={() => addSummary(node.id)}>添加总结调用</button>
-                )}
                 <button className="danger" onClick={remove}>
                   删除节点
                 </button>

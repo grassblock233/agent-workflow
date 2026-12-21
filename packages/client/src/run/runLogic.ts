@@ -389,7 +389,7 @@ export const RUN_STREAM_EVENTS = [
   'judge.replied',
   'judge.resolved',
   'feedback.started',
-  'integration.prepared',
+  'integration.resolved',
   'integration.conflict',
   'plan.approved',
   'plan.revised',

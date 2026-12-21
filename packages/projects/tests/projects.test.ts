@@ -374,7 +374,7 @@ test('templatesSummary：省略 templates 时读取仓库模板，自定义目�
     software?.workflows.map((row) => row.id),
     ['software-development'],
   );
-  assert.equal(software?.agents.length, 8);
+  assert.equal(software?.agents.length, 7);
 
   const customRoot = bundled.dir('custom-templates');
   writeJson(join(customRoot, 'projects', 'alpha.json'), {

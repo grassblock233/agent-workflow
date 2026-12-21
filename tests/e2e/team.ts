@@ -16,10 +16,12 @@ const root = mkdtempSync(join(tmpdir(), 'Weave 团队浏览器 ')),
   dir = join(root, '团队工程');
 mkdirSync(dir);
 repositoryFixture(dir);
-const design = '设计\n\n保留原文';
+const report = Array.from({ length: 12 }, (_, i) => '**任务 ' + (i + 1) + '**').join('\n\n');
+const design = Array.from({ length: 12 }, (_, i) => '**设计 ' + (i + 1) + '**').join('\n\n');
 function graph(): Graph {
   return {
     nodes: [
+      { id: 'start', type: 'start', config: { outputs: [{ id: 'design', label: '设计', default: design }] } },
       { id: 'input', type: 'input', config: { value: design } },
       {
         id: 'lead',
@@ -31,17 +33,15 @@ function graph(): Graph {
           confirm: false,
         },
       },
-      {
-        id: 'finish',
-        type: 'agent',
-        config: { mode: 'summary', ownerNodeId: 'lead', inputs: [{ id: 'result', label: '成果' }] },
-      },
-      { id: 'end', type: 'end', config: { inputs: [{ id: 'summary', label: '总结' }] } },
+      { id: 'end', type: 'end', config: { inputs: [
+        { id: '9', label: '执行结果' }, { id: '1', label: '报告副本' }, { id: 'extra', label: '备注', required: false },
+      ] } },
     ],
     edges: [
+      { id: 'start-lead', kind: 'control', from: 'start', to: 'lead' },
       { id: 'i', kind: 'data', from: ['input', 'value'], to: ['lead', 'design'] },
-      { id: 'f', kind: 'data', from: ['lead', 'text'], to: ['finish', 'result'] },
-      { id: 'o', kind: 'data', from: ['finish', 'text'], to: ['end', 'summary'] },
+      { id: 'f', kind: 'data', from: ['lead', 'text'], to: ['end', '1'] },
+      { id: 'second', kind: 'data', from: ['lead', 'text'], to: ['end', '9'] },
     ],
   };
 }
@@ -65,7 +65,7 @@ const fixture = scripted(
       id: 'T1',
       tree: 'W1',
       title: '实现功能',
-      description: '实现功能',
+      description: design,
       depends: [],
       target: '实现',
       verification: '检查',
@@ -84,7 +84,7 @@ const fixture = scripted(
     call('submit_task_result', { files: ['note.txt'] }),
   ),
   answer('已完成'),
-  answer('总结'),
+  answer(report),
 );
 const s = new Service({
   templates: resolve('templates'),
@@ -187,6 +187,17 @@ try {
   await orchestrator.click();
   await button('展开右侧卡片').click();
   await output.getByText('已通知', { exact: true }).waitFor();
+  const message = output.locator('.process-message');
+  await message.filter({ hasText: '发送消息' }).waitFor();
+  assert.equal(await message.count(), 1);
+  await message.locator('summary').click();
+  await message.locator('p').getByText('@A 请认领任务', { exact: true }).waitFor();
+  await message.locator('summary').click();
+  const mergeActivity = output.getByRole('button', { name: /合并代码 · 分支 codex\/integration-/ });
+  await mergeActivity.click();
+  await output.getByText(/来源分支 codex\/weave-/).first().waitFor();
+  await mergeActivity.click();
+  await output.getByRole('button', { name: '删除工作树 · W1' }).waitFor();
   // A click on the read-only node must not pin the viewport like a manual pan.
   await p.waitForFunction(() => {
     const graph = document.querySelector('.team-graph')?.getBoundingClientRect();
@@ -197,19 +208,29 @@ try {
   });
   assert.doesNotMatch(await output.innerText(), /已认领/);
   const member = team.locator('.team-graph').getByRole('group', { name: 'A', exact: true });
-  await member.click();
+  await cardTab('团队').click();
+  await card.locator('.team-roster button').filter({ hasText: 'executor' }).click();
   await output.getByText('已认领', { exact: true }).waitFor();
-  assert.doesNotMatch(await output.innerText(), /已通知/);
+  await message.filter({ hasText: '收到消息' }).waitFor();
+  await team.locator('.react-flow__node.selected').filter({ hasText: 'A' }).waitFor();
+  assert.doesNotMatch(await output.innerText(), /已通知|发送消息/);
   assert.equal(await card.locator('.team-send, .team-inspector').count(), 0);
   await cardTab('团队').click();
   await card.getByText(/来自上次运行/).first().waitFor();
   await team.locator('.team-graph').getByRole('group', { name: 'A', exact: true }).waitFor();
-  await cardTab('任务清单').click();
+  await cardTab('任务').click();
   const tasks = card.locator('.team-task-list');
   await tasks.locator('.team-task-title').filter({ hasText: '实现功能' }).first().waitFor();
-  await tasks.locator('summary').filter({ hasText: '实现功能' }).click();
+  await tasks.locator('.team-task-heading').filter({ hasText: '实现功能' }).click();
   await tasks.getByText(/已核验 · 提交/).waitFor();
-  await tasks.getByText(/来源/).waitFor();
+  const fold = tasks.locator('.team-task-fold');
+  assert.equal(await fold.evaluate(el => getComputedStyle(el).transitionDuration), '0.2s');
+  await tasks.getByRole('button', { name: '展开全文' }).click();
+  await tasks.getByRole('button', { name: '收起', exact: true }).click();
+  await p.emulateMedia({ reducedMotion: 'reduce' });
+  assert.equal(await fold.evaluate(el => getComputedStyle(el).transitionDuration), '0s');
+  await tasks.locator('.team-task-heading').click();
+  assert.equal(await fold.evaluate(el => el.clientHeight), 0);
   assert.equal(await team.getByRole('button', { name: '批准', exact: true }).count(), 0);
   await cardTab('消息').click();
   await card.locator('.team-messages').getByText(/@A 请认领任务/).waitFor();
@@ -233,6 +254,13 @@ try {
   await button('撤销').click();
 
   // M05：只读历史快照保留团队、任务、消息与工作树记录，不提供发送或审批。
+  await p.route('**/runs/' + runId, async route => {
+    const response = await route.fetch();
+    const json = await response.json();
+    const generation = json.boards[0].teams[0];
+    generation.messages[0].body += '\n' + report;
+    await route.fulfill({ response, json });
+  });
   await p.goto(url + '/#project/' + project.id + '/run/' + runId);
   await p.locator('.studio-snapshot-pane').waitFor();
   await p.getByText(/只读快照 ·/).waitFor();
@@ -241,25 +269,67 @@ try {
   await button('展开右侧卡片').click();
   await cardTab('团队').click();
   await card.locator('.team-badge.is-readonly').filter({ hasText: '只读记录' }).waitFor();
-  await cardTab('任务清单').click();
-  await card.locator('.team-task-list .team-task-title').filter({ hasText: '实现功能' }).first().waitFor();
+  await cardTab('任务').click();
+  const first = tasks.locator('[data-task-id="T1"]');
+  await first.locator('.team-task-heading').click();
+  const resize = p.getByRole('separator', { name: '调整卡片宽度' });
+  await p.emulateMedia({ colorScheme: 'dark', reducedMotion: 'reduce' });
+  await resize.press('Home');
+  assert.equal(await first.getByText('在团队图中查看负责人').count(), 0);
+  assert.equal(await first.getByText('依赖关系').count(), 0);
+  assert.ok(await tasks.evaluate(el => el.scrollWidth <= el.clientWidth));
+
   await cardTab('消息').click();
   await card.locator('.team-messages').getByText(/@A 请认领任务/).waitFor();
+  await card.getByLabel('按发送者筛选').selectOption({ label: '编排器' });
+  await card.getByLabel('按接收者筛选').selectOption({ label: 'A' });
+  await card.getByText('1 / 1 条').waitFor();
+  await card.getByText('展开全文').click();
+  await card.locator('.team-message .process-expand').click();
+  assert.ok(await card.locator('.team-messages').evaluate(el => el.scrollWidth <= el.clientWidth));
+  await resize.press('End');
   await member.click();
   const inspector = card.locator('.run-node');
   await inspector.waitFor();
   await inspector.getByText('只读快照', { exact: true }).first().waitFor();
   await output.getByText('已认领', { exact: true }).waitFor();
   await cardTab('消息').click();
-  const send = card.locator('.team-send');
-  await send.waitFor();
-  assert.equal(await send.getByLabel('消息内容').isDisabled(), true);
-  assert.equal(await send.getByRole('button', { name: '发送消息', exact: true }).isDisabled(), true);
-  assert.match(await send.innerText(), /只读快照不能发送消息或唤醒成员/);
+  assert.equal(await card.locator('.team-send, textarea').count(), 0);
   assert.equal(await p.getByRole('button', { name: '批准', exact: true }).count(), 0);
   await team.locator('.team-breadcrumb').getByRole('button').first().click();
   await p.locator('.team-workspace').waitFor({ state: 'hidden' });
   await p.locator('.studio-snapshot-pane .react-flow__node[data-id="lead"]').waitFor();
+  await p.locator('.studio-snapshot-pane .react-flow__node[data-id="lead"]').click();
+  if (await button('展开右侧卡片').isVisible()) await button('展开右侧卡片').click();
+  await cardTab('运行').click();
+  await card.getByRole('button', {name: '删除工作树 · W1'}).waitFor();
+  await output.evaluate(el => { el.scrollTop = 0; });
+  await message.filter({ hasText: '发送消息' }).waitFor();
+  assert.equal(await message.count(), 1);
+  await output.evaluate(el => { el.scrollTop = el.scrollHeight; });
+  const historyMerge = card.locator('.process-tools').filter({ hasText: '合并代码' });
+  await historyMerge.locator('.process-speaker').getByText('编排器', {exact: true}).waitFor();
+  await card.getByRole('button', {name: '删除工作树 · W1'}).waitFor();
+  for (const nodeId of ['start', 'input']) {
+    await p.locator(`.studio-snapshot-pane .react-flow__node[data-id="${nodeId}"]`).click();
+    const result = card.locator('.workflow-result');
+    await result.getByText('设计 12', { exact: true }).scrollIntoViewIfNeeded();
+    assert.equal(await result.locator('.process-preview, .process-expand').count(), 0);
+  }
+  await p.locator('.studio-snapshot-pane .react-flow__node[data-id="end"]').click();
+  if (await button('展开右侧卡片').isVisible()) await button('展开右侧卡片').click();
+  await cardTab('运行').click();
+  const ports = card.locator('.workflow-exit-port');
+  await ports.first().waitFor();
+  assert.deepEqual(await ports.locator('.workflow-result-actions strong').allTextContents(), ['执行结果', '报告副本']);
+  for (const port of [ports.first(), ports.last()]) {
+    await port.getByText('任务 12', { exact: true }).scrollIntoViewIfNeeded();
+    assert.equal(await port.locator('.process-preview, .process-expand').count(), 0);
+  }
+  await p.context().grantPermissions(['clipboard-read', 'clipboard-write'], { origin: url });
+  await ports.first().getByRole('button', { name: '复制原文' }).click();
+  await ports.first().getByText('已复制').waitFor();
+  assert.equal(await p.evaluate(() => navigator.clipboard.readText()), report);
   assert.deepEqual(errors, []);
   console.log('通过团队空态、只读限制、上次运行与只读历史团队视图');
 } catch (error) {

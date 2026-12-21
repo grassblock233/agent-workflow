@@ -97,7 +97,7 @@ test('连续思考与工具按请求顺序合并，落盘的请求不会再追�
     const [group, reply] = segments;
     assert.ok(group.kind === 'tools' && reply.kind === 'text');
     assert.equal(group.id, 'thought:a');
-    assert.deepEqual(group.activities.map(item => 'tool' in item ? item.tool.id : item.thought),
+    assert.deepEqual(group.activities.map(item => 'tool' in item ? item.tool.id : 'thought' in item ? item.thought : item.message.id),
       ['思考a', 'a', '思考b', 'b', '思考c']);
     assert.equal(reply.text, '答复');
   }

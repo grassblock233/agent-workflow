@@ -7,6 +7,8 @@ export type IconName =
   | 'shield-check'
   | 'git'
   | 'people'
+  | 'bell'
+  | 'lightning-charge'
   | 'list-task'
   | 'file-earmark-ruled'
   | 'clipboard-data'

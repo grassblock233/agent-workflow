@@ -19,10 +19,8 @@ import TeamWorkspace from '../src/run/TeamWorkspace';
 import { teamEdgePath } from '../src/workflow/Canvas';
 import {
   TeamEdgeInspector,
-  TeamInspector,
   TeamMessageList,
   TeamRunInspector,
-  TeamSendArea,
   type TeamSideContext,
 } from '../src/run/TeamInspector';
 import { TeamDetails, TeamMessages, TeamTaskList } from '../src/run/TeamWorkspace';
@@ -34,7 +32,6 @@ import {
   selectedTeamEdge,
   selectedTeamNode,
   teamMessages,
-  teamDraftKey,
   type TeamEntry,
   type TeamMember,
   type TeamPlan,
@@ -216,146 +213,18 @@ function contextFor(over: Partial<TeamSideContext> = {}): TeamSideContext {
     online: true,
     runStatus: 'running',
     refreshKey: 5,
-    drafts: new Map(),
     ...over,
   };
 }
 
-function renderInspector(over: Partial<TeamSideContext> = {}, selectedId = 'm-api', Inspector = TeamSendArea) {
+function renderInspector(over: Partial<TeamSideContext> = {}, selectedId = 'm-api', Inspector = TeamRunInspector) {
   const context = contextFor(over);
   const selected = selectedTeamNode(context.model, selectedId);
   assert.ok(selected, 'selected team node');
   return renderToStaticMarkup(createElement(Inspector, { context, selected }));
 }
 
-test('团队页展示选中成员的任务与相关消息，消息页单独提供发送区', () => {
-  const html = renderInspector({}, 'm-api', TeamInspector);
-  assert.match(html, /class="run-inspector team-inspector"/);
-  assert.match(html, /data-team-node="m-api"/);
-  assert.match(html, /后端开发/);
-  assert.match(html, /当前任务与等待原因/);
-  assert.match(html, /后端接口/);
-  assert.match(html, /等待并发名额/);
-  assert.doesNotMatch(html, /process-view|team-send/);
-  assert.match(html, /相关消息/);
-  assert.match(html, /请补充登录兼容测试/);
-  assert.match(html, /接口已就绪，请核验/);
-  const send = renderInspector();
-  assert.match(send, /class="team-send"/);
-  assert.match(send, /收件人：后端开发（成员）/);
-  assert.match(send, /aria-label="消息内容"/);
-  assert.match(send, /aria-label="唤醒收件人（需要回复）"/);
-  assert.match(send, /aria-label="发送消息"/);
-  assert.match(send, /发送只表示收件箱接受/);
-  assert.doesNotMatch(html, /class="team-view"|team-diagram|内嵌/);
-  // Member public process never includes local thoughts or system prompts in the rendered shell.
-  assert.doesNotMatch(html, /localThought|systemPrompt|隐藏推理/);
-});
-
-test('成员空闲说明与普通节点状态；计划预览禁用发送且标明拟派成员', () => {
-  const idle = renderInspector({}, TEAM_ORCHESTRATOR_ID);
-  assert.match(renderInspector({}, TEAM_ORCHESTRATOR_ID, TeamInspector), /当前等待与阻塞/);
-  assert.match(idle, /收件人：编排器/);
-  assert.match(idle, /class="team-send"/);
-
-  const previewBoard = board({ plans: [plan(1, { decision: undefined })], teams: [] });
-  const selection = resolveTeamSelection(previewBoard, { follow: true });
-  const previewModel = buildTeamGraphModel({
-    board: previewBoard,
-    plan: selection.plan,
-    team: undefined,
-    ownerNode: supervisor,
-    frame,
-    preview: true,
-  });
-  const previewContext: TeamSideContext = {
-    ...contextFor(),
-    plan: selection.plan,
-    team: undefined,
-    model: previewModel,
-    preview: true,
-    board: previewBoard,
-  };
-  const previewMember = selectedTeamNode(previewModel, previewModel.members[1].id)!;
-  const details = renderToStaticMarkup(
-    createElement(TeamInspector, { context: previewContext, selected: previewMember }),
-  );
-  const previewHtml = renderInspector(previewContext, previewMember.id);
-  assert.match(previewHtml, /计划预览/);
-  assert.match(previewHtml, /拟派成员：后端开发/);
-  assert.match(previewHtml, /计划预览期间不能发送消息/);
-  assert.match(renderInspector(previewContext, previewMember.id, TeamRunInspector), /计划预览中的成员尚未执行/);
-  assert.match(details, /拟派任务/);
-  assert.match(details, /后端接口/);
-  assert.match(previewHtml, /textarea[^>]*disabled/);
-  assert.match(previewHtml, /class="proj-btn primary team-send-submit"[^>]*disabled/);
-
-  // Read-only history: send and wake are disabled with a clear reason.
-  const history = renderInspector({ source: 'last', live: false, online: false, runStatus: 'completed' });
-  assert.match(history, /当前使用上次运行记录或尚未运行，不能发送消息或唤醒成员/);
-  assert.match(history, /textarea[^>]*disabled/);
-
-  const firstRun = renderInspector({
-    runId: undefined,
-    view: undefined,
-    parentFrame: undefined,
-    frameId: undefined,
-    board: undefined,
-    plan: undefined,
-    team: undefined,
-    model: buildTeamGraphModel({ ownerNode: supervisor }),
-    preview: false,
-    source: 'none',
-    live: false,
-    online: false,
-    runStatus: undefined,
-    refreshKey: 0,
-  }, TEAM_ORCHESTRATOR_ID);
-  assert.match(firstRun, /尚未生成团队/);
-  assert.match(firstRun, /尚未生成团队，不能发送消息/);
-});
-
-test('草稿按团队与收件人隔离：切换成员或团队不会带走未发送内容', () => {
-  const drafts = new Map<string, { body: string; wake: boolean }>([
-    [teamDraftKey('team-gen1', 'm-api'), { body: '只给后端的草稿', wake: false }],
-  ]);
-  const apiHtml = renderInspector({ drafts }, 'm-api');
-  assert.match(apiHtml, /只给后端的草稿/);
-  const uiHtml = renderInspector({ drafts }, 'm-ui');
-  assert.doesNotMatch(uiHtml, /只给后端的草稿/);
-  assert.match(uiHtml, /收件人：前端开发（成员）/);
-  // New generation with the same member name/id must not inherit the old draft or address.
-  const nextTeam = team({
-    id: 'team-gen2',
-    generation: 2,
-    members: [member('m-api', '后端开发', 'idle'), member('m-ui', '前端开发', 'idle')],
-    tasks: [],
-    assignments: [],
-    messages: [],
-  });
-  const nextBoard = board({ teams: [nextTeam] });
-  const nextSelection = resolveTeamSelection(nextBoard, { follow: true });
-  const nextModel = buildTeamGraphModel({
-    board: nextBoard, plan: nextSelection.plan, team: nextTeam, ownerNode: supervisor, frame, runStatus: 'running',
-  });
-  const html = renderToStaticMarkup(
-    createElement(TeamSendArea, {
-      context: {
-        ...contextFor(),
-        board: nextBoard,
-        team: nextTeam,
-        model: nextModel,
-        drafts,
-      },
-      selected: selectedTeamNode(nextModel, 'm-api')!,
-    }),
-  );
-  assert.doesNotMatch(html, /只给后端的草稿/);
-  assert.match(html, /data-team-id="team-gen2"/);
-  assert.match(html, /data-to="m-api"/);
-});
-
-test('依赖箭头侧卡：任务对、依赖状态、阻塞原因、定位任务清单与负责人入口', () => {
+test('依赖箭头侧卡：任务对、依赖状态、阻塞原因、定位任务与负责人入口', () => {
   const context = contextFor();
   const model = context.model;
   const edge = selectedTeamEdge(model, model.edges[0].key)!.edge;
@@ -369,7 +238,7 @@ test('依赖箭头侧卡：任务对、依赖状态、阻塞原因、定位任�
   assert.match(html, /前置任务已核验/);
   assert.match(html, /阻塞原因：/);
   assert.match(html, /无/);
-  assert.match(html, /定位到任务清单/);
+  assert.match(html, /定位到任务/);
   assert.match(html, /class="team-member-link"[^>]*>数据库开发</);
   assert.match(html, /class="team-member-link"[^>]*>后端开发</);
   assert.match(html, /反向依赖（保留，调度依据任务图）|正向依赖/);
@@ -400,7 +269,7 @@ test('依赖箭头侧卡：任务对、依赖状态、阻塞原因、定位任�
   assert.match(blockedHtml, /class="team-task-status is-blocked"[^>]*>阻塞/);
 });
 
-test('任务清单：标题/状态/实际负责人/前置/阻塞原因，展开详情与只读限制', () => {
+test('任务：标题/状态/实际负责人/前置/阻塞原因，展开详情与只读限制', () => {
   const b = board();
   const t = team();
   const html = renderToStaticMarkup(
@@ -415,7 +284,7 @@ test('任务清单：标题/状态/实际负责人/前置/阻塞原因，展开�
   );
   assert.match(html, /class="team-task-list"/);
   assert.match(html, /共享任务板/);
-  assert.match(html, /只读/);
+  assert.doesNotMatch(html, /只读|修订|创建者/);
   assert.match(html, /数据库迁移/);
   assert.match(html, /后端接口/);
   assert.match(html, /集成测试/);
@@ -428,22 +297,21 @@ test('任务清单：标题/状态/实际负责人/前置/阻塞原因，展开�
   assert.match(html, /拟派：测试/);
   assert.match(html, /前置：数据库迁移/);
   assert.match(html, /前置：后端接口、前端页面/);
-  assert.match(html, /等待：等待并发名额/);
+  assert.match(html, /等待并发名额/);
   // Focused task is open and carries its full read-only detail.
   assert.match(html, /class="team-task-item is-focused"[^>]*data-task-id="D"/);
-  assert.match(html, /<details[^>]*open=""[^>]*data-task-id="D"/);
-  assert.match(html, /创建者 \/ 来源/);
-  assert.match(html, /数据库开发 · 补充任务/);
+  assert.match(html, /aria-expanded="true"/);
+  assert.doesNotMatch(html, /依赖关系|后续任务/);
+  assert.match(html, /team-task-fold" inert/);
   assert.match(html, /登录接口/);
   assert.match(html, /tree-后端开发/);
   assert.match(html, /分支 weave\/api/);
-  assert.match(html, /修订 2/);
   assert.match(html, /接口测试通过/);
   assert.match(html, /尚未核验/);
   assert.match(html, /依据/);
   assert.match(html, /数据库迁移（A）/);
   assert.doesNotMatch(html, /<select|<input|<textarea|contenteditable/);
-  assert.match(html, /在团队图中查看负责人/);
+  assert.doesNotMatch(html, /在团队图中查看负责人/);
 
   // Preview tasks show unclaimed actual owners and proposed assignees.
   const previewBoard = board({ plans: [plan(1, { decision: undefined })], teams: [] });
@@ -467,7 +335,8 @@ test('消息页签：按发送者/接收者筛选，解析成员名/编排器/�
   assert.match(html, /class="team-messages"/);
   assert.match(html, /aria-label="按发送者筛选"/);
   assert.match(html, /aria-label="按接收者筛选"/);
-  assert.match(html, /查看消息不会触发领取/);
+  assert.doesNotMatch(html, /集中展示当前代次|team-message-badge/);
+  assert.match(html, /team-message-route.*team-text.*team-message-meta/s);
   assert.match(html, /用户/);
   assert.match(html, /后端开发/);
   assert.match(html, /测试/);
@@ -520,26 +389,26 @@ test('团队图始终显示画布和共享面包屑，版本、更新提示和�
   assert.match(html, /主流程/);
   assert.match(html, /aria-current="page">编排并执行/);
   assert.match(html, /class="team-graph"/);
-  assert.doesNotMatch(html, /hidden=""|team-bar|team-selectors|任务清单|team-messages|team-graph-empty/);
+  assert.doesNotMatch(html, /hidden=""|team-bar|team-selectors|任务|team-messages|team-graph-empty/);
 
   const details = renderToStaticMarkup(createElement(TeamDetails, { context, state, onChange }));
-  assert.match(details, /aria-label="计划版本"/);
+  assert.doesNotMatch(details, /计划版本|计划 v|先迁移再接口/);
   assert.match(details, /aria-label="团队代次"/);
-  assert.match(details, /跟随最新/);
-  assert.match(details, /第 1 轮 · 计划 v1 · 第 1 代 · 执行中/);
-  assert.match(details, /先迁移再接口/);
+  assert.doesNotMatch(details, /跟随最新/);
+  assert.match(details, /第 1 代 · 执行中/);
+  assert.match(details, /team-roster.*编排器.*后端开发/s);
 
   const twoPlans = board({ plans: [plan(1), plan(2, { decision: undefined })] });
   const oldHtml = renderToStaticMarkup(
     createElement(TeamDetails, {
       context: { ...context, board: twoPlans },
-      state: { ...state, follow: false, pin: { planVersion: 1 } },
+      state: { ...state, follow: false, pin: { teamId: 'team-gen1' } },
       onChange,
     }),
   );
-  assert.match(oldHtml, /aria-pressed="false"[^>]*title="跟随最新/);
-  assert.match(oldHtml, /有更新：计划 v2/);
-  assert.match(oldHtml, /第 1 轮 · 计划 v1 · 第 1 代/);
+  assert.doesNotMatch(oldHtml, /跟随最新/);
+  assert.match(oldHtml, /有更新：新计划/);
+  assert.match(oldHtml, /第 1 代/);
 
   const empty = contextFor({
     runId: undefined, board: undefined, plan: undefined, team: undefined,
@@ -619,12 +488,12 @@ test('团队侧卡复用普通节点过程，任务、消息和依赖详情独�
   assert.match(memberHtml, /后端开发/);
   assert.match(renderCard(TEAM_ORCHESTRATOR_ID), /编排并执行/);
   assert.doesNotMatch(renderCard('m-api', false, 'run', true), /process-view/);
-  assert.match(renderCard('m-api', false, 'team'), /当前任务与等待原因/);
+  assert.match(renderCard('m-api', false, 'team'), /team-roster/);
   assert.match(renderCard('m-api', false, 'tasks'), /共享任务板/);
-  assert.match(renderCard('m-api', false, 'messages'), /收件人：后端开发（成员）/);
+  assert.doesNotMatch(renderCard('m-api', false, 'messages'), /收件人|textarea|team-send/);
   const edgeHtml = renderCard(undefined, true);
   assert.match(edgeHtml, /class="run-inspector team-edge-detail"/);
-  assert.match(edgeHtml, /定位到任务清单/);
+  assert.match(edgeHtml, /定位到任务/);
   const emptyHtml = renderCard();
   assert.match(emptyHtml, /在画布上选择一个节点/);
 

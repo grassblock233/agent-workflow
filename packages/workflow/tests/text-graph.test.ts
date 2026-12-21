@@ -329,7 +329,7 @@ test('同方向端口的显示名去空白和 NFC 规范化后唯一，注释不
   assert.throws(()=>prepareTextGraph(graph),/INVALID_NOTE_EDGE/);
 });
 
-test('记忆授权不能赋予判断、汇总或独立审查节点', () => {
+test('记忆授权不能赋予判断或独立审查节点', () => {
   const graph:TextGraph = {
     nodes:[
       {id:'pool',type:'memory',config:{name:'材料'}},
@@ -338,7 +338,7 @@ test('记忆授权不能赋予判断、汇总或独立审查节点', () => {
     ],
     edges:[{id:'access',kind:'memory',from:['pool','read'],to:['role','memory']}],
   };
-  for(const stage of ['integration','review','judge']){
+  for(const stage of ['review','judge']){
     graph.nodes[1].config=stage==='judge'?
       {mode:'judge',question:'通过吗？',inputs:[port('x')],passThrough:'x'}:
       {mode:'normal',stage,template:'role',inputs:[]};
@@ -374,4 +374,15 @@ test('常量原样输出固定文本，不解析占位符或接受非文本', as
   }
   source.nodes[0].config.value = 1;
   assert.throws(() => prepareTextGraph(source), /INVALID_INPUT/);
+});
+
+test('专用总结调用和代码汇总阶段不再是有效的文本图节点', () => {
+  for (const config of [
+    { mode: 'summary', ownerNodeId: 'lead', inputs: [port('review')] },
+    { mode: 'normal', template: 'role', stage: 'integration', inputs: [port('results')] },
+  ]) {
+    const graph = fixture();
+    graph.nodes.unshift({ id: 'obsolete', type: 'agent', config });
+    assert.throws(() => prepareTextGraph(graph), /INVALID_FIELD|INVALID_STAGE/);
+  }
 });

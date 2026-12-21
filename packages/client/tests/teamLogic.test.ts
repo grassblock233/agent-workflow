@@ -9,7 +9,7 @@ import type {
   TeamTaskView,
   Trace,
 } from '@weave/contracts';
-import { processHistory, withLiveFragments } from '../src/run/processModel';
+import { processHistory, speakerHeaders, withLiveFragments } from '../src/run/processModel';
 import { nodeKind, nodeTitle } from '../src/workflow/graph';
 import { arrange, flatten, overview } from '../src/workflow/overview';
 import {
@@ -28,26 +28,19 @@ import {
   selectTeamTraceEntries,
   teamSpeakerNames,
   selectedTeamEdge,
-  selectedTeamIsLatest,
   selectedTeamNode,
-  teamDraft,
-  teamDraftKey,
   teamMemberOverlay,
   teamMessageAddresses,
   teamMessages,
+  teamProcessMessages,
+  teamForSlot,
   teamOrchestratorNodeKey,
   teamParty,
-  teamPlansForRound,
   teamRoundOptions,
-  teamSendAvailability,
-  teamSendTarget,
   teamTaskBasis,
-  teamTaskCreator,
   teamTaskOwner,
-  teamTaskSourceLabel,
   teamTaskStatus,
   teamTaskTree,
-  teamTeamsForPlan,
   type TeamEntry,
   type TeamMember,
   type TeamMessage,
@@ -233,7 +226,7 @@ test('计划版本与团队代次分别记录：跟随最新、手动旧版本�
 
   const manualOld = resolveTeamSelection(boardTwoPlans, {
     follow: false,
-    pin: { planVersion: 1, teamId: 'team-gen1' },
+    pin: { teamId: 'team-gen1' },
   });
   assert.equal(manualOld.plan?.version, 1);
   assert.equal(manualOld.team?.id, 'team-gen1');
@@ -263,8 +256,6 @@ test('计划版本与团队代次分别记录：跟随最新、手动旧版本�
   assert.equal(oldGen.team?.id, 'team-gen1');
   assert.equal(oldGen.planVersion, 1);
   assert.equal(oldGen.hasUpdate, true);
-  assert.equal(selectedTeamIsLatest(rebuilt, gen1), false);
-  assert.equal(selectedTeamIsLatest(rebuilt, gen2), true);
   // A stale pin falls back to the latest records instead of inventing one.
   const stale = resolveTeamSelection(rebuilt, { follow: false, pin: { teamId: 'gone' } });
   assert.equal(stale.team?.id, 'team-gen2');
@@ -296,21 +287,20 @@ test('轮次、计划与团队选择列表以槽/版本/团队 ID 为键', () =>
       ['slot-2', 2, '第 2 轮', [2]],
     ],
   );
-  assert.deepEqual(teamPlansForRound(b, 'slot-1').map((entry) => entry.version), [1]);
-  assert.deepEqual(teamPlansForRound(b, 'slot-2').map((entry) => entry.version), [2]);
-  assert.deepEqual(teamTeamsForPlan(b, 2).map((entry) => entry.id), ['team-round2']);
-  assert.deepEqual(teamTeamsForPlan(b, 9), []);
+  assert.equal(teamForSlot(b, 'slot-1')?.id, 'team-gen1');
+  assert.equal(teamForSlot(b, 'slot-2')?.id, 'team-round2');
+  assert.equal(teamForSlot(b, 'slot-3'), undefined);
   const byRound = resolveTeamSelection(b, { follow: false, pin: { slotId: 'slot-1' } });
   assert.equal(byRound.plan?.version, 1);
   assert.equal(byRound.team?.id, 'team-gen1');
-  const manualPlan = resolveTeamSelection(b, { follow: false, pin: { planVersion: 2 } });
+  const manualPlan = resolveTeamSelection(b, { follow: false, pin: { teamId: 'team-round2' } });
   assert.equal(manualPlan.team?.id, 'team-round2');
   assert.equal(manualPlan.slotId, 'slot-2');
 
   // A pinned older team must read its own round slot rather than the current round's status.
   const pinnedOld = resolveTeamSelection(b, {
     follow: false,
-    pin: { planVersion: 1, teamId: 'team-gen1' },
+    pin: { teamId: 'team-gen1' },
   });
   const oldModel = buildTeamGraphModel({
     board: b,
@@ -465,7 +455,7 @@ test('团队图复用普通 Agent 节点与任务依赖；同向合并、自环/
   assert.equal(backOnly.offset, TEAM_EDGE_OFFSET);
 });
 
-test('成员状态映射回普通节点状态；任务状态、负责人、创建者与依据可查', () => {
+test('成员状态映射回普通节点状态；任务状态、负责人与依据可查', () => {
   const base = team();
   const byId = (id: string) => base.members.find((entry) => entry.id === id)!;
   assert.equal(teamMemberOverlay(byId('m-api'), base)?.status, 'running');
@@ -531,11 +521,7 @@ test('成员状态映射回普通节点状态；任务状态、负责人、创�
     basis: 'D',
   });
   const tasks = [...base.tasks, supplemental];
-  assert.equal(teamTaskCreator(supplemental, { board: b, team: base, preview: false }), '后端开发');
-  assert.equal(teamTaskSourceLabel(supplemental), '补充任务');
-  assert.equal(teamTaskSourceLabel(base.tasks[0]), '计划');
   assert.equal(teamTaskBasis(supplemental, tasks), '集成测试（D）');
-  assert.equal(teamTaskCreator(base.tasks[0], { board: b, team: base, preview: false }), '计划');
   // A logical tree re-leased by a later generation resolves to the selected team's record.
   const reusedTreeBoard = board({
     trees: [
@@ -701,6 +687,7 @@ test('本机过程按成员实例、编排器计划和协调调用筛选思考�
     kind: 'orchestrator',
     enabled: true,
     node: JSON.stringify(['run-1', 'frame-root', 'supervisor-node']),
+    teamId: t.id,
     invocationIds: ['inv-plan-1', 'inv-consult-1'],
     allowAll: false,
   });
@@ -730,70 +717,6 @@ test('本机过程按成员实例、编排器计划和协调调用筛选思考�
   assert.equal(planningTarget.kind === 'orchestrator' && planningTarget.allowAll, true);
   assert.ok(selectTeamTraceEntries(planningTarget, rows).length >= 3);
   assert.equal(orchestratorTraceTarget({ owner: 'supervisor-node' }).enabled, false);
-});
-
-test('发送条件：预览/旧代/历史/终态/离线/释放禁用并说明原因；草稿按团队与收件人隔离', () => {
-  const liveTarget = { kind: 'member' as const, id: 'm-api', name: '后端开发', exists: true };
-  const allowed = teamSendAvailability({
-    source: 'live', live: true, online: true, runStatus: 'running', hasTeam: true, preview: false,
-    teamIsLatest: true, teamStatus: 'active', target: liveTarget,
-  });
-  assert.deepEqual(allowed, { allowed: true, code: 'ok' });
-  const cases: [Parameters<typeof teamSendAvailability>[0], string][] = [
-    [{ source: 'live', live: true, online: true, hasTeam: false, preview: true, teamIsLatest: false, target: liveTarget }, 'preview'],
-    [{ source: 'live', live: true, online: true, hasTeam: false, preview: false, teamIsLatest: false, target: liveTarget }, 'no-team'],
-    [{ source: 'snapshot', live: false, online: false, hasTeam: true, preview: false, teamIsLatest: true, teamStatus: 'closed', target: liveTarget }, 'snapshot'],
-    [{ source: 'last', live: false, online: false, hasTeam: true, preview: false, teamIsLatest: true, teamStatus: 'active', target: liveTarget }, 'history'],
-    [{ source: 'live', live: false, online: true, hasTeam: true, preview: false, teamIsLatest: true, teamStatus: 'active', runStatus: 'completed', target: liveTarget }, 'run-ended'],
-    [{ source: 'live', live: true, online: true, hasTeam: true, preview: false, teamIsLatest: false, teamStatus: 'active', target: liveTarget }, 'old-team'],
-    [{ source: 'live', live: true, online: true, hasTeam: true, preview: false, teamIsLatest: true, teamStatus: 'closed', target: liveTarget }, 'team-ended'],
-    [{ source: 'live', live: true, online: false, hasTeam: true, preview: false, teamIsLatest: true, teamStatus: 'active', target: liveTarget }, 'offline'],
-    [{ source: 'live', live: true, online: true, hasTeam: true, preview: false, teamIsLatest: true, teamStatus: 'active', target: { kind: 'none', name: '', exists: false } }, 'no-recipient'],
-    [{ source: 'live', live: true, online: true, hasTeam: true, preview: false, teamIsLatest: true, teamStatus: 'active', target: { ...liveTarget, released: true } }, 'released'],
-    [{ source: 'live', live: true, online: true, hasTeam: true, preview: false, teamIsLatest: true, teamStatus: 'active', target: { kind: 'preview', id: 'preview:1:0', name: '拟派', exists: true } }, 'preview'],
-  ];
-  for (const [input, code] of cases) {
-    const result = teamSendAvailability(input);
-    assert.equal(result.allowed, false, code);
-    assert.equal(result.code, code);
-    assert.ok(result.reason && result.reason.length > 0, code);
-  }
-
-  const b = board();
-  const t = team();
-  const selection = resolveTeamSelection(b, { follow: true });
-  const model = buildTeamGraphModel({ board: b, plan: selection.plan, team: t, ownerNode: supervisor });
-  const memberNode = model.nodes.find((node) => node.id === 'm-api')!;
-  const orchNode = model.nodes.find((node) => node.id === TEAM_ORCHESTRATOR_ID)!;
-  assert.deepEqual(teamSendTarget({ board: b, team: t, preview: false, selected: memberNode, plan: selection.plan }), {
-    kind: 'member', id: 'm-api', name: '后端开发', exists: true,
-  });
-  assert.deepEqual(teamSendTarget({ board: b, team: t, preview: false, selected: orchNode, plan: selection.plan }), {
-    kind: 'orchestrator', id: 'supervisor-instance', name: '编排器', exists: true,
-  });
-  const released = team({ members: [member('m-api', '后端开发', 'released')], assignments: [], tasks: [] });
-  const releasedModel = buildTeamGraphModel({
-    board: b, plan: selection.plan, team: released, ownerNode: supervisor,
-  });
-  assert.equal(
-    teamSendTarget({ board: b, team: released, preview: false, selected: releasedModel.members[0], plan: selection.plan }).released,
-    true,
-  );
-  const previewSelected = buildTeamGraphModel({
-    board: b, plan: selection.plan, team: undefined, ownerNode: supervisor, preview: true,
-  }).members[0];
-  assert.deepEqual(
-    teamSendTarget({ board: b, team: undefined, preview: true, selected: previewSelected, plan: selection.plan }),
-    { kind: 'preview', name: '数据库开发', exists: true },
-  );
-  assert.equal(teamDraftKey('team-1', 'm-api') === teamDraftKey('team-1', 'm-ui'), false);
-  assert.equal(teamDraftKey('team-1', 'm-api') === teamDraftKey('team-2', 'm-api'), false);
-  const drafts = new Map<string, { body: string; wake: boolean }>([
-    [teamDraftKey('team-1', 'm-api'), { body: '给后端的草稿', wake: false }],
-  ]);
-  assert.deepEqual(teamDraft(drafts, teamDraftKey('team-1', 'm-api')), { body: '给后端的草稿', wake: false });
-  assert.deepEqual(teamDraft(drafts, teamDraftKey('team-1', 'm-ui')), { body: '', wake: true });
-  assert.deepEqual(teamDraft(drafts, teamDraftKey('team-2', 'm-api')), { body: '', wake: true });
 });
 
 test('全览为编排器附加团队层：复用模型、成员环不成环告警、无记录不可展开', () => {
@@ -868,4 +791,65 @@ test('全览为编排器附加团队层：复用模型、成员环不成环告�
   assert.ok(previewItem.child?.team?.preview);
   assert.equal(previewItem.child?.items.length, 4);
   assert.deepEqual(previewLayer.issues, []);
+});
+
+test('合并冲突、编排器回复和清理按团队代次过滤，连续显示在同一头像下', () => {
+  const target = orchestratorTraceTarget({
+    runId: 'run-1', frameId: 'frame-root', owner: 'supervisor-node', plan: plan(1), team: team(),
+  });
+  const speaker = { instance: 'inst-sup', agent: '编排器' };
+  const git = { ...speaker, team: 'team-gen1', branch: 'codex/integration-one', tree: 'W1' };
+  const rows: Trace[] = [
+    { id: 'old', type: 'team.git', time: '2026-12-21T01:00:00Z', nodeInvocationId: 'scope',
+      detail: { ...git, team: 'other', action: 'merge', status: 'completed' } },
+    { id: 'merge', type: 'team.git', time: '2026-12-21T01:00:01Z', nodeInvocationId: 'scope',
+      detail: { ...git, action: 'merge', status: 'conflict', conflicts: ['a.txt'] } },
+    { id: 'reply', type: 'business', time: '2026-12-21T01:00:02Z', nodeInvocationId: 'scope',
+      detail: { ...speaker, invocationId: 'inv-consult-1', reply: { text: '已解决冲突' } } },
+    { id: 'remove', type: 'team.git', time: '2026-12-21T01:00:03Z', nodeInvocationId: 'scope',
+      detail: { ...git, action: 'remove', status: 'retained', reason: '工作树被锁定' } },
+  ];
+  const entries = selectTeamTraceEntries(target, rows);
+  const { segments } = processHistory({ entries, slotId: target.node });
+  assert.deepEqual(segments.map(s => s.kind), ['git', 'text', 'git']);
+  assert.deepEqual([...speakerHeaders(segments).keys()], ['merge']);
+  assert.ok(segments.every(s => s.speakerLabel === '编排器'));
+  const [merge, , removal] = segments;
+  assert.ok(merge.kind === 'git' && removal.kind === 'git');
+  assert.equal(merge.tone, 'warn');
+  assert.match(merge.summary, /合并代码.*存在冲突/);
+  assert.ok(merge.details.includes('冲突文件 a.txt'));
+  assert.match(removal.summary, /保留工作树.*W1/);
+  assert.ok(removal.details.includes('工作树被锁定'));
+});
+
+test('过程按发送时间合并本代收发，旧消息按领取调用与序号定位，重复记录和成功发送只显示一次', () => {
+  const b = board();
+  const base = { from: 'm-api', to: b.instance, wake: true, body: '完成' };
+  const old = { ...base, id: 'old', sequence: 1, delivered: 'call' };
+  const sent = { ...base, id: 'sent', sequence: 2, from: b.instance, to: 'm-api',
+    sentAt: '2026-12-21T01:00:02Z' };
+  const t = team({ messages: [
+    sent, old, sent,
+    { ...base, id: 'private', sequence: 3, to: 'm-test' },
+    { ...base, id: 'late', sequence: 4 },
+  ] });
+  const messages = teamProcessMessages(b, t, b.instance);
+  assert.deepEqual(teamProcessMessages(b, team({ id: 'next' }), b.instance), []);
+  assert.deepEqual(teamProcessMessages(b, t, 'm-test')?.map(a => a.message.id), ['private']);
+  const row = { nodeInvocationId: 'slot', type: 'business' };
+  const detail = { instance: b.instance, invocationId: 'call' };
+  const entries = [
+    { ...row, id: 'first', time: '2026-12-21T01:00:01Z', detail: { ...detail,
+      localThought: { reasoning: '分析' }, tools: [{ name: 'send_message', status: 'success' }] } },
+    { ...row, id: 'second', time: '2026-12-21T01:00:03Z', detail: { ...detail,
+      tools: [{ name: 'send_message', status: 'failed', modelContent: '拒绝' }] } },
+  ];
+  const { segments } = processHistory({ entries, messages });
+  const activities = segments.flatMap(segment => segment.kind === 'tools' ? segment.activities : []);
+  assert.deepEqual(activities.map(a => 'message' in a ? [a.message.id, a.outgoing, a.peer]
+    : 'thought' in a ? a.thought : a.tool.modelContent), [
+    ['old', false, '后端开发'], '分析', ['sent', true, '后端开发'], '拒绝', ['late', false, '后端开发'],
+  ]);
+  assert.equal(segments[0].at, undefined);
 });

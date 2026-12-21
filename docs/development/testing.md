@@ -47,7 +47,7 @@ npm run test:e2e  # 需要先构建；首次运行前安装 Chromium
 | 组合与编排 | [内联调用](../../tests/integration/calls.test.ts) · [团队](../../tests/integration/team.test.ts) · [自主协作](../../tests/integration/team-autonomy.test.ts) · [需求](../../tests/integration/text-discussion.test.ts) | 设计正文、计划修订、成员收信、重启复用、自主认领竞争、补充任务与重规划、改派核对、用户消息与调用隔离 |
 | 运行流程 | [基础流程](../../tests/integration/base-flow.test.ts) · [执行](../../tests/integration/execution.test.ts) · [Agent](../../tests/integration/agent-run.test.ts) · [记忆池](../../tests/integration/memory-pools.test.ts) | 并行、等待、重试、上下文、终结正文与帧内记忆隔离 |
 | 调用与模块 | [调用](../../tests/integration/calls.test.ts) | 模块与工作流调用的当前定义、端口变化、递归路径与子流程等待 |
-| 移交与恢复 | [子进程中断](../../tests/fixtures/team-crash.ts) · [重启核验](../../tests/integration/team.test.ts) · [锁定与交付](../../tests/integration/team-delivery.test.ts) | 提交或合并完成后在回执入库前退出，重启核对父提交和文件。外部写入阻止接管，取消时保留现场，锁定旧树不影响已核验交付，执行中补充任务进入汇总与交付 |
+| 移交与恢复 | [子进程中断](../../tests/fixtures/team-crash.ts) · [重启核验](../../tests/integration/team.test.ts) · [锁定与交付](../../tests/integration/team-delivery.test.ts) | 提交或合并完成后在回执入库前退出，重启核对父提交和文件。外部写入阻止接管，取消时保留现场，锁定旧树不影响已核验交付，执行中补充任务进入候选，冲突由编排器解决，出口清理中断后按凭证恢复 |
 | 交付与 Git | [Git](../../tests/integration/git.test.ts) · [交付](../../tests/integration/file-delivery.test.ts) · [两轮交付](../../tests/integration/two-rounds.test.ts) | 基线、工作树、受审文件、差异、下载、显式文件写入与快进保护 |
 | 终端会话 | [终端管理](../../packages/terminal/tests/manager.test.ts) · [HTTP 终端](../../packages/http/tests/terminal.test.ts) | 会话生命周期与归属、输入顺序与重复序号、事件流补读/缺口与长连接、关闭工程清理、跨工程隔离、重启后不恢复 |
 | Git 清单 | [工作区](../../tests/integration/workspace.test.ts) | 工程根与子目录 Git 范围、重命名跨界、特殊路径、空/无仓库与只读 HTTP 路由 |

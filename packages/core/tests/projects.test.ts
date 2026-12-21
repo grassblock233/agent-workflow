@@ -129,7 +129,7 @@ test('模板摘要与模板工程创建：结构、业务文件不变、复制�
     swSummary.workflows.map((row) => row.id),
     ['software-development'],
   );
-  assert.equal(swSummary.agents.length, 8);
+  assert.equal(swSummary.agents.length, 7);
 
   const sources = [
     'projects/blank.json',
@@ -217,7 +217,7 @@ test('模板摘要与模板工程创建：结构、业务文件不变、复制�
     sw.workflows.map((row) => row.id),
     ['software-development'],
   );
-  assert.equal(sw.agents.length, 8);
+  assert.equal(sw.agents.length, 7);
   assert.equal('handoffs' in sw, false);
 
   // Editing one project must not affect another project or the template source.

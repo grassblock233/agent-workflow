@@ -171,31 +171,8 @@ export function Properties({
       {(n.type === 'condition' || c.mode === 'judge') && Array.isArray(c.inputs) && (
         <DecisionFields config={c} models={catalog.models} patch={patch} />
       )}
-      {c.mode === 'summary' && (
-        <label>
-          原编排器
-          <select
-            aria-label="原编排器"
-            value={String(c.ownerNodeId ?? '')}
-            onChange={(e) => patch({ ownerNodeId: e.target.value })}
-          >
-            <option value="">请选择编排器</option>
-            {nodes
-              .filter((node) => node.config.mode === 'supervisor')
-              .map((node) => (
-                <option key={node.id} value={node.id}>
-                  {supervisorTitle(node.label)}
-                </option>
-              ))}
-            {!nodes.some((node) => node.id === c.ownerNodeId) && !!c.ownerNodeId && (
-              <option value={String(c.ownerNodeId)}>{String(c.ownerNodeId)}</option>
-            )}
-          </select>
-          <small>沿用原实例与模型，只输出总结。</small>
-        </label>
-      )}
       {c.mode === 'supervisor' && <SupervisorFields config={c} catalog={catalog} patch={patch} />}
-      {n.type === 'agent' && c.mode !== 'judge' && c.mode !== 'summary' && (
+      {n.type === 'agent' && c.mode !== 'judge' && (
         <>
           <div className={normal ? 'agent-grid' : 'stack'}>
             <label>
@@ -296,7 +273,6 @@ export function Properties({
                   }
                 >
                   <option value="">普通任务</option>
-                  <option value="integration">代码汇总</option>
                   <option value="review">独立审查</option>
                 </select>
               </label>
@@ -413,7 +389,7 @@ export function Properties({
       {n.type === 'concat' && (
         <label>
           分隔符
-          <input value={String(c.separator ?? '')} onChange={(e) => patch({ separator: e.target.value })} />
+          <textarea rows={2} value={String(c.separator ?? '')} onChange={(e) => patch({ separator: e.target.value })} />
         </label>
       )}
       {n.type === 'merge' && <small>只传递唯一命中分支的正文，多路同时命中时报告冲突。</small>}

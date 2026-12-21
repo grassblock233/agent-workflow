@@ -27,10 +27,6 @@
       "ref": "facilitator"
     },
     {
-      "id": "integrator",
-      "ref": "integrator"
-    },
-    {
       "id": "super-agent",
       "ref": "super-agent"
     },

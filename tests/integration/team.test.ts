@@ -22,17 +22,11 @@ function graph(confirm = true): Graph {
           confirm,
         },
       },
-      {
-        id: 'finish',
-        type: 'agent',
-        config: { mode: 'summary', ownerNodeId: 'lead', inputs: [{ id: 'result', label: '成果' }] },
-      },
-      { id: 'end', type: 'end', config: { inputs: [{ id: 'summary', label: '总结' }] } },
+      { id: 'end', type: 'end', config: { inputs: [{ id: 'result', label: '执行结果' }] } },
     ],
     edges: [
       { id: 'i', kind: 'data', from: ['input', 'value'], to: ['lead', 'design'] },
-      { id: 'f', kind: 'data', from: ['lead', 'text'], to: ['finish', 'result'] },
-      { id: 'o', kind: 'data', from: ['finish', 'text'], to: ['end', 'summary'] },
+      { id: 'f', kind: 'data', from: ['lead', 'text'], to: ['end', 'result'] },
     ],
   };
 }
@@ -167,10 +161,11 @@ test('F01 计划修订再批准，预览无工作树，原实例只读总结', a
   reply(s, next, '批准');
   await s.idle();
   assert.equal(view().status, 'completed', view().reason);
-  assert.equal(trees(), 2);
+  assert.equal(trees(), 1);
   assert.equal(requests.length, 11);
   assert.match(JSON.stringify(requests.at(-1)?.messages), /初版/);
-  assert.deepEqual(requests.at(-1)?.tools ?? [], []);
+  assert.deepEqual(requests.at(-1)?.tools, requests[4].tools);
+  assert.ok(requests.at(-1)?.tools?.some(t => t.name === 'list_tasks'));
   const work = requests.find((r) =>
     JSON.stringify(r.messages).includes('按已认领任务执行'),
   );
@@ -182,6 +177,16 @@ test('F01 计划修订再批准，预览无工作树，原实例只读总结', a
   const board = view().boards![0];
   const slot = board.plans.at(-1)!.slot!;
   const rows = s.trace(runId, 0, 100, slot).entries;
+  const gitRows = rows.filter(row => row.type === 'team.git');
+  const summaryRow = rows.find(row => (row.detail as { reply?: { text?: string } }).reply?.text === '总结')!;
+  assert.ok(rows.indexOf(gitRows[0]) < rows.indexOf(summaryRow) && rows.indexOf(summaryRow) < rows.indexOf(gitRows[1]));
+  assert.deepEqual(gitRows.map(row => {
+    const detail = row.detail as { action: string; status: string; instance: string; branch: string };
+    assert.equal(detail.instance, board.instance);
+    assert.equal(detail.branch, board.trees[0].branch);
+    return [detail.action, detail.status];
+  }), [['merge', 'completed'], ['remove', 'completed']]);
+  assert.deepEqual(view().deliveries, []);
   const calls = rows.filter(row => row.type === 'invocation').map(row => row.id);
   for (const plan of board.plans) assert.ok(calls.includes(plan.invocation!));
   for (const id of board.teams[0].invocations!) assert.ok(calls.includes(id));
@@ -303,9 +308,13 @@ test('F03 G01 三成员共享两棵树，A 仍在执行时 C 已接管 B 的提�
   assert.equal(arrivals[2], 'C');
   const git = (...args: string[]) => execFileSync('git', args, { cwd: dir, encoding: 'utf8' }).trim();
   const refs = git('branch', '--format=%(refname:short)').split('\n');
-  assert.equal(refs.length, 3);
+  assert.equal(refs.length, 4);
+  const candidate = refs.find(b => b.startsWith('codex/integration-'))!;
+  assert.ok(candidate);
+  assert.equal(git('show', candidate + ':A.txt'), 'A');
+  assert.equal(git('show', candidate + ':C.txt'), 'C');
   const board = view.boards![0];
-  assert.equal(board.trees.find((t) => t.id === 'W2')?.generation, 2);
+  assert.equal(board.trees.reduce((count, tree) => count + tree.generation, 0), 4);
   assert.ok(board.trees.every((t) => !t.writer));
   assert.ok(board.teams[0].members.every((m) => m.status === 'released'));
   const boardTeam = board.teams[0];
@@ -393,7 +402,7 @@ function withFeedback(limit: number) {
     1,
     1,
     { id: 'decide', kind: 'data', from: ['lead', 'text'], to: ['judge', 'review'] },
-    { id: 'yes', kind: 'data', from: ['judge', 'yes'], to: ['finish', 'result'] },
+    { id: 'yes', kind: 'data', from: ['judge', 'yes'], to: ['end', 'result'] },
     {
       id: 'back',
       kind: 'feedback',
@@ -428,6 +437,7 @@ test('F06 阻塞在原槽换代，审查退回共享额度，重启后原编排�
     claim('B', 'B'),
     accepted('B'),
     answer('', report()),
+    answer('实现B'),
     answer('尚未通过'),
     answer('{"result":false}'),
     ...proposal('C'),
@@ -437,8 +447,8 @@ test('F06 阻塞在原槽换代，审查退回共享额度，重启后原编排�
     accepted('C'),
     answer('', report()),
     answer('全部通过'),
-    answer('{"result":true}'),
     answer('最终总结'),
+    answer('{"result":true}'),
   ]);
   const workflowId = s.library.publish('workflows', { name: '退回', graph: withFeedback(1) }).id;
   const { runId } = await s.start({ workspaceId, workflowId });
@@ -447,7 +457,7 @@ test('F06 阻塞在原槽换代，审查退回共享额度，重启后原编排�
   assert.equal(view.status, 'waiting', view.reason);
   assert.equal(view.interactions[0].kind, 'feedback_limit');
   assert.equal(view.graph.feedbackCounts?.judge, 1);
-  assert.equal(requests.length, 17);
+  assert.equal(requests.length, 18);
   assert.equal(view.graph.history.length, 0);
   await s.close();
   const resumed = restart();
@@ -460,7 +470,7 @@ test('F06 阻塞在原槽换代，审查退回共享额度，重启后原编排�
   assert.equal(final.graph.feedbackCounts?.judge, 2);
   assert.equal(final.graph.history.find((s) => s.node === 'lead')?.feedbackUsed, 1);
   assert.equal(final.graph.history.filter((s) => s.node === 'lead').length, 1);
-  assert.equal(requests.length, 27);
+  assert.equal(requests.length, 28);
   const board = final.boards![0];
   assert.deepEqual(
     board.teams.map((t) => t.generation),
@@ -569,8 +579,10 @@ for (const step of ['commit', 'merge', 'changed'])
     s.recover();
     await s.idle();
     const view = s.snapshot(runId);
-    assert.equal(git('rev-list', '--count', 'main..HEAD'), '1');
-    assert.equal(git('rev-parse', 'HEAD'), op.evidence.result);
+    const branch = view.boards![0].trees.find(tree => tree.path === cwd)!.branch;
+    const inspect = (...args: string[]) => execFileSync('git', args, { cwd: dir, encoding: 'utf8' }).trim();
+    assert.equal(inspect('rev-list', '--count', 'main..' + branch), '1');
+    assert.equal(inspect('rev-parse', branch), op.evidence.result);
     if (step === 'changed') {
       assert.notEqual(view.status, 'completed');
       assert.equal(env.requests.length, 0);
@@ -582,7 +594,7 @@ for (const step of ['commit', 'merge', 'changed'])
     assert.equal(env.requests.length, step === 'commit' ? 7 : 3);
     const board = view.boards![0];
     assert.equal(board.trees.length, step === 'merge' ? 2 : 1);
-    assert.equal(board.trees.find((t) => t.id === 'shared')!.generation, step === 'merge' ? 1 : 2);
+    assert.equal(board.trees.find((t) => t.id === 'shared')!.generation, step === 'merge' ? 2 : 3);
     assert.ok(board.trees.every((t) => !t.writer));
     assert.equal(execFileSync('git', ['status', '--porcelain'], { cwd: dir, encoding: 'utf8' }), '');
   });
@@ -645,8 +657,8 @@ for (const step of ['judge', 'transition', 'handoff', 'inbox', 'file', 'edited']
             accepted('D'),
             answer('', report()),
             answer('修复'),
-            answer('{"result":true}'),
             answer('总结'),
+            answer('{"result":true}'),
           ]
         : step === 'file'
           ? [
@@ -679,8 +691,14 @@ for (const step of ['judge', 'transition', 'handoff', 'inbox', 'file', 'edited']
     await s.idle();
     const first = s.snapshot(runId);
     if (path) {
-      assert.equal(statSync(path, { bigint: true }).mtimeNs, modified);
-      assert.equal(readFileSync(path, 'utf8'), step === 'edited' ? '人工修改' : '接口正文');
+      if (step === 'edited') {
+        assert.equal(statSync(path, { bigint: true }).mtimeNs, modified);
+        assert.equal(readFileSync(path, 'utf8'), '人工修改');
+      } else {
+        const tree = first.boards![0].trees.find(tree => tree.path === op.cwd)!;
+        assert.ok(tree.removed);
+        assert.equal(execFileSync('git', ['show', tree.branch + ':B.txt'], { cwd: env.dir, encoding: 'utf8' }), '接口正文');
+      }
       const files = first.operations.filter((o) => o.kind === 'files');
       assert.equal(files.length, 1);
       assert.equal(files[0].id, op.id);
@@ -705,7 +723,7 @@ for (const step of ['judge', 'transition', 'handoff', 'inbox', 'file', 'edited']
     assert.equal(v.status, 'completed', v.reason);
     const board = v.boards![0];
     assert.equal(board.teams.length, loop ? 2 : 1);
-    assert.equal(board.trees[0].generation, 2);
+    assert.equal(board.trees[0].generation, 3);
     assert.equal(board.teams[0].assignments.length, 4);
     assert.equal(board.teams[0].assignments.filter((a) => !a.task).length, 2);
     assert.equal(env.requests.length, loop ? 10 : step === 'file' ? 8 : 3);
@@ -713,7 +731,7 @@ for (const step of ['judge', 'transition', 'handoff', 'inbox', 'file', 'edited']
       assert.equal(v.graph.feedbackCounts?.judge, 1);
       assert.equal(v.graph.history.filter((x) => x.node === 'judge').length, 1);
       assert.equal(v.graph.slots.find((x) => x.node === 'lead')?.input?.design, design);
-      assert.match(String(v.graph.slots.find((x) => x.node === 'lead')?.input?.feedback), /完成C/);
+      assert.match(String(v.graph.slots.find((x) => x.node === 'lead')?.input?.feedback), /总结/);
       assert.equal(s.db.events(runId, 0).filter((e) => e.type === 'judge.replied').length, 2);
     }
     if (step === 'inbox') {
@@ -802,6 +820,7 @@ test('自定义编排输入按声明顺序保留原文，改名后的回边只�
     claim('A', 'A'),
     accepted('A'),
     answer('', report()),
+    answer('实现A'),
     answer('需要修订'),
     answer('{"result":false}'),
     answer('', member('B'), create('B'), submit()),
@@ -812,8 +831,8 @@ test('自定义编排输入按声明顺序保留原文，改名后的回边只�
     accepted('B'),
     answer('', report()),
     answer('通过'),
-    answer('{"result":true}'),
     answer('完成'),
+    answer('{"result":true}'),
   ]);
   t.after(() => s.close());
   const workflowId = s.library.publish('workflows', { name: '自定义编排', graph: spec }).id;

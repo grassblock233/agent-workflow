@@ -1,4 +1,4 @@
-import { register } from './stages';
+import { integrate, register } from './stages';
 import { consult } from './consult';
 import { enqueue } from '@weave/agent-node';
 import { choose, define, fail, ok, schema, type Tool } from '@weave/tool';
@@ -34,7 +34,6 @@ import {
   plan,
   resetPlan,
   supervisor,
-  supervisorDefinition,
   supervisorInputs,
   supplementTask,
   type ExecutionBoard,
@@ -584,34 +583,8 @@ export async function closeTeam(
 }
 export async function executeTeam(rt: TeamRuntime, ctx: Execution): Promise<Outcome> {
   const boards = (rt.job.boards ??= []);
-  const owner = ctx.node.config.mode === 'summary' ? String(ctx.node.config.ownerNodeId) : ctx.node.id;
+  const owner = ctx.node.id;
   let b = boards.find((b) => b.run === ctx.run.id && b.frame === ctx.frame.id && b.owner === owner);
-  if (ctx.node.config.mode === 'summary') {
-    if (!b || !['closed', 'handed'].includes(b.teams.at(-1)?.status ?? '')) throw Error('INVALID_OWNER');
-    const closed = await closeTeam(rt, ctx, b, '团队关闭');
-    if (!closed.ok) return { status: 'blocked', reason: closed.reason };
-    const { outcome } = await rt.agent(ctx, {
-      key: 'summary',
-      definition: constrained(
-        supervisorDefinition(rt, ctx.frame.graph.nodes.find((n) => n.id === owner)!.config),
-      ),
-      frameOwner: owner,
-      reuse: b.instance,
-      requireFinalText: true,
-      task:
-        '仅总结任务、修复、验证、提交和遗留限制。\n' +
-        JSON.stringify({
-          inputs: ctx.input,
-          results: b.teams.flatMap((t) => t.assignments),
-          tasks: b.teams.map((t) => t.tasks.map((task) => taskView(t, task))),
-          candidate: b.candidate,
-        }),
-    });
-    if (outcome.status !== 'completed') return outcome;
-    await register(rt, ctx, b);
-    await rt.releaseRole(b.instance, b.scope);
-    return { status: 'completed', output: { text: outcome.output.text } };
-  }
   const { design, feedback, prompt } = supervisorInputs(ctx);
   if (!b) {
     const c = ctx.node.config,
@@ -649,16 +622,7 @@ export async function executeTeam(rt: TeamRuntime, ctx: Execution): Promise<Outc
     if (announceReady(b, team)) ctx.save('team.notice');
     const outcome = await schedule(rt, ctx, b, team);
     if (outcome) return outcome;
-    if (team.status === 'handed')
-      return {
-        status: 'completed',
-        output: {
-          text: team.assignments
-            .filter((a) => a.task)
-            .map((a) => a.task + ' ' + a.sha + '\n' + a.text)
-            .join('\n\n'),
-        },
-      };
+    if (team.status === 'handed') return integrate(rt, ctx, b);
     const reason =
       team.blockReason ??
       (team.assignments
@@ -688,4 +652,16 @@ export async function executeTeam(rt: TeamRuntime, ctx: Execution): Promise<Outc
     resetPlan(ctx);
     ctx.save('team.replan');
   }
+}
+
+// The exit slot owns cleanup receipts, so recovery never has to rerun the supervisor.
+export async function exitTeams(rt: TeamRuntime, ctx: Execution): Promise<Outcome> {
+  for (const b of rt.job.boards ?? []) {
+    if (b.run !== ctx.run.id || b.frame !== ctx.frame.id || ctx.frame.slots[b.owner]?.id !== b.slot) continue;
+    const closed = await closeTeam(rt, ctx, b);
+    if (!closed.ok) return { status: 'blocked', reason: closed.reason };
+    await rt.releaseRole(b.instance, b.scope);
+    await register(rt, ctx, b);
+  }
+  return { status: 'completed', output: ctx.input };
 }

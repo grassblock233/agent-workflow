@@ -409,6 +409,8 @@ test('消息支持用户、宿主与回复关联，重放不重复，等待不�
   assert.equal(quiet.wake, false);
   // 成员回复用户并关联原消息。
   const reply = send(board, team, a, USER, 'r1', '已收到', true, undefined, user.id);
+  assert.ok(Number.isFinite(Date.parse(reply.sentAt!)));
+  assert.equal(send(board, team, a, USER, 'r1', '已收到', true, undefined, user.id).sentAt, reply.sentAt);
   assert.equal(reply.to, USER);
   assert.equal(reply.replyTo, user.id);
   assert.equal(reply.delivered, USER);

@@ -7,20 +7,21 @@ import { removePort } from '../src/workflow/composite';
 import { copyNodes, pasteNodes } from '../src/workflow/graph';
 import { affectedLinks } from '../src/workflow/InterfaceDialog';
 const types = { nodes: [] } as unknown as NodeCatalog;
-test('复制节点时重映射编排器绑定和内部连线', () => {
+test('复制节点时重映射内部连线', () => {
   const source: Workflow = {
     name: '原图',
     graph: {
       nodes: [
         { id: 'a', type: 'agent', config: { mode: 'supervisor' } },
-        { id: 'b', type: 'agent', config: { mode: 'summary', ownerNodeId: 'a' } },
+        { id: 'b', type: 'concat', config: { inputs: [{ id: 'review', label: '结论' }] } },
       ],
-      edges: [{ id: 'original', kind: 'data', from: ['a', 'results'], to: ['b', 'review'] }],
+      edges: [{ id: 'original', kind: 'data', from: ['a', 'text'], to: ['b', 'review'] }],
     },
   };
   const copy = copyNodes(source, [], ['a', 'b'], { a: { x: 10, y: 20 }, b: { x: 410, y: 60 } });
-  const [owner, summary] = pasteNodes(source, [], copy, 20);
-  assert.equal(source.graph.nodes.find((node) => node.id === summary)?.config.ownerNodeId, owner);
+  const [owner, concat] = pasteNodes(source, [], copy, 20);
+  assert.deepEqual(source.graph.edges.at(-1)?.from, [owner, 'text']);
+  assert.deepEqual(source.graph.edges.at(-1)?.to, [concat, 'review']);
   assert.notEqual(source.graph.edges.at(-1)?.id, 'original');
 });
 

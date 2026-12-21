@@ -85,7 +85,7 @@ Agent 按连线授权获得 `memory_read` 或 `memory_write`。当相应操作�
 
 [终态检查点](src/runs/persistence.ts)同时关闭团队和撤回写入权。保留工作树的核对方式见[计划与团队](../../docs/guides/inspector.md#4-计划与团队)。
 
-[团队编排](../workflow-modules/docs/agent-execution.md)在审批后分派任务。原编排器在同一帧保留上下文，负责接收反馈和最终总结。
+[团队编排](../workflow-modules/docs/agent-execution.md)在审批后分派任务。原编排器在同一帧保留上下文，按需处理合并冲突，合并后总结，接收退回意见。执行帧的出口处理团队关闭和受审登记。
 
 ### 运行快照、归档与只读历史
 

@@ -118,7 +118,6 @@ test('工程库合并：工程覆盖全局、作用域/版本、引用位置含�
     'designer',
     'executor',
     'facilitator',
-    'integrator',
     'super-agent',
     'reviewer',
     'requirements-reviewer',
@@ -1021,4 +1020,21 @@ test('重启刷新内置工作流模板，保留同 ID 的个人定义，未变�
   const restart = createService();
   t.after(() => restart.close());
   assert.equal(restart.library.current('workflows', 'requirement-analysis').version, 2);
+});
+
+test('重启刷新内置编排器并撤下内置汇总者，保留同名用户角色', async t => {
+  const { createService } = setup(t);
+  for (const builtIn of [true, false]) {
+    const db = 'roles-' + builtIn;
+    const before = createService({ db, templates: false });
+    for (const id of ['super-agent', 'integrator'])
+      before.db.publish('agent-templates', id, 0, { name: id, systemPrompt: '原文', builtIn });
+    await before.close();
+    const after = createService({ db });
+    t.after(() => after.close());
+    const role = after.db.resource<AgentDefinition>('agent-templates', 'super-agent')!;
+    assert.equal(after.db.resource('agent-templates', 'integrator')?.deleted, builtIn);
+    if (builtIn) assert.ok(role.value.tools?.includes('write_file'));
+    else assert.equal(role.value.systemPrompt, '原文');
+  }
 });

@@ -23,17 +23,11 @@ function graph(confirm = false, config: Record<string, unknown> = {}): Graph {
           ...config,
         },
       },
-      {
-        id: 'finish',
-        type: 'agent',
-        config: { mode: 'summary', ownerNodeId: 'lead', inputs: [{ id: 'result', label: '成果' }] },
-      },
-      { id: 'end', type: 'end', config: { inputs: [{ id: 'summary', label: '总结' }] } },
+      { id: 'end', type: 'end', config: { inputs: [{ id: 'result', label: '执行结果' }] } },
     ],
     edges: [
       { id: 'i', kind: 'data', from: ['input', 'value'], to: ['lead', 'design'] },
-      { id: 'f', kind: 'data', from: ['lead', 'text'], to: ['finish', 'result'] },
-      { id: 'o', kind: 'data', from: ['finish', 'text'], to: ['end', 'summary'] },
+      { id: 'f', kind: 'data', from: ['lead', 'text'], to: ['end', 'result'] },
     ],
   };
 }
@@ -311,6 +305,7 @@ test('M01 用户消息按序领取，成员可联系其他成员且不自动抄�
   const aWork = finalTeam.assignments.find((item) => item.task === 'A')!;
   assert.equal(userMessage.delivered, aWork.invocation);
   const aToB = finalTeam.messages.find((message) => message.body === '@B 请同步')!;
+  assert.ok(Number.isFinite(Date.parse(aToB.sentAt!)));
   assert.equal(aToB.from, ids.A);
   assert.equal(aToB.to, ids.B);
   assert.equal(aToB.wake, true);
@@ -869,7 +864,7 @@ test('B07 干净现场改派后旧提交不生效，新负责人获得新写入�
   assert.equal(newWork.ended !== undefined, true);
   const lease = board.trees.find((tree) => tree.id === 'T')!;
   assert.equal(lease.writer, undefined);
-  assert.equal(lease.generation, 2);
+  assert.equal(lease.generation, 3); // 两任任务负责人和最终合并各取得一次写入权。
   assert.equal(team.claims?.filter((claimRow) => claimRow.task === 'T').length, 1);
 });
 
@@ -975,7 +970,7 @@ function feedbackGraph(limit = 2): Graph {
     1,
     1,
     { id: 'decide', kind: 'data', from: ['lead', 'text'], to: ['judge', 'review'] },
-    { id: 'yes', kind: 'data', from: ['judge', 'yes'], to: ['finish', 'result'] },
+    { id: 'yes', kind: 'data', from: ['judge', 'yes'], to: ['end', 'result'] },
     { id: 'back', kind: 'feedback', from: ['judge', 'no'], to: ['lead', 'feedback'], limit } as unknown as Graph['edges'][number],
   );
   return base;

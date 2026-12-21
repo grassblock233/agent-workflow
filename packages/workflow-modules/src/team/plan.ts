@@ -24,7 +24,23 @@ import {
 import type { Base, Tree } from '../task-execution/git';
 
 export type Lease = { tree: Tree; id: string; generation: number; writer?: string; reason?: string; team?: string };
+export type GitActivity = {
+  id: string;
+  time: string;
+  slot: string;
+  team: string;
+  action: 'merge' | 'remove';
+  branch: string;
+  tree: string;
+  path: string;
+  sources?: string[];
+  conflicts?: string[];
+  sha?: string;
+  status: 'running' | 'conflict' | 'completed' | 'retained' | 'failed';
+  reason?: string;
+};
 export type ExecutionBoard = Board & {
+  gitActivities?: GitActivity[];
   slot: string;
   scope: string;
   base?: Base;
@@ -41,7 +57,7 @@ export type ExecutionBoard = Board & {
     branch: string;
     sha: string;
     review: ReviewRecord;
-    summary: string;
+    exit: string;
     decision: string;
   };
 };
@@ -51,7 +67,6 @@ export type Candidate = {
   team?: string;
   version: number;
   generation: number;
-  slot: string;
   source: string;
   tree: string;
   integration: string;

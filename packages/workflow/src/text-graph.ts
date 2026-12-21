@@ -248,14 +248,6 @@ export function prepareTextGraph(
           return { ...node, config: { outputs: types } };
         }
         case 'agent': {
-          if (c.mode === 'summary') {
-            fields(c,['mode','ownerNodeId','inputs'],at);
-            const owner=source.nodes.find(n=>n.id===c.ownerNodeId);
-            if(!owner || owner.type!=='agent'||owner.config.mode!=='supervisor')
-              throw Error(at+' INVALID_OWNER');
-            const {types,defaults}=ports(c.inputs,at);
-            return {...node,config:{...structuredClone(c),inputs:types,materials:c.inputs,constants:defaults}};
-          }
           if (c.mode === 'normal' || c.mode==='supervisor') {
             const supervisor=c.mode==='supervisor';
             fields(c, ['mode','template','inputs','task','prompt','model','followRole',...(supervisor?
@@ -273,7 +265,7 @@ export function prepareTextGraph(
               throw Error(at+' INVALID_CONTEXT');
             if (c.definition && ['inputs','outputs','graphEdit'].some(key=>Object.hasOwn(c.definition!,key)))
               throw Error(at+' INVALID_AGENT');
-            if(c.stage!==undefined && c.stage!=='integration'&&c.stage!=='review')throw Error(at+' INVALID_STAGE');
+            if(c.stage!==undefined && c.stage!=='review')throw Error(at+' INVALID_STAGE');
             if (Boolean(c.template) === Boolean(c.definition) ||
                 (c.template !== undefined && (typeof c.template !== 'string' || !c.template.trim())) ||
                 (c.followRole !== undefined && typeof c.followRole !== 'boolean') ||
@@ -351,7 +343,7 @@ export function prepareTextGraph(
               ...c,
               inputs: types,
               constants: defaults,
-              ...(node.type === 'concat' ? { order: (c.inputs as TextPort[]).map((p) => p.id) } : {}),
+              order: (c.inputs as TextPort[]).map((p) => p.id),
             },
           };
         }
@@ -452,17 +444,6 @@ export function prepareTextGraph(
         throw Error(path + ' INVALID_BRANCH ' + id);
       return structuredClone(rest);
     });
-    if(!draft) {
-      const owners=new Set<unknown>();
-      for(const n of nodes.filter(n=>n.config.mode==='summary')){
-        const reaches=new Set([String(n.config.ownerNodeId)]);
-        for(let i=0;i<nodes.length;i++) for(const edge of edges){
-          if(edge.kind==='data' && reaches.has(edge.from[0]))reaches.add(edge.to[0]);
-        }
-        if(owners.has(n.config.ownerNodeId)||!reaches.has(n.id))throw Error(path+'/'+n.id+' INVALID_OWNER');
-        owners.add(n.config.ownerNodeId);
-      }
-    }
     stack.delete(source);
     return { graph: { nodes, edges }, input };
   }

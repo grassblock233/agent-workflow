@@ -144,10 +144,11 @@ test('出口按运行端口顺序预览 Markdown，保留未命名结果且不�
     }),
   ], { portLabels: { out: { inputs: { missing: '未接入', requirement: '需求规格', design: '设计规格' } } } });
   const html = renderTextNode(root);
-  assert.match(html, /需求规格.*设计规格.*extra.*复制原文/s);
+  assert.match(html, /需求规格.*番茄钟.*设计规格.*未选中的正文.*extra.*false/s);
+  assert.equal(html.match(/复制原文/g)?.length, 3);
   assert.doesNotMatch(html, /原始 JSON|复制 JSON|原始数据/);
   assert.match(html, /<h1>番茄钟<\/h1>.*<table>.*<strong>暂停<\/strong>/s);
-  assert.doesNotMatch(html, /未接入|未选中的正文|<summary|工作流结果/);
+  assert.doesNotMatch(html, /未接入|选择输出端口|<summary|工作流结果/);
 });
 
 test('出口单端口直接展示正文，不显示折叠栏或端口选择器', () => {

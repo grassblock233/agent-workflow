@@ -87,7 +87,6 @@ const actions: EditorActions = {
   removeSelected: () => undefined,
   duplicateSelected: () => undefined,
   addLink: () => undefined,
-  addSummary: () => undefined,
   deletePort: () => undefined,
   rename: () => undefined,
   enter: () => undefined,

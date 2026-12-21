@@ -87,7 +87,7 @@ flowchart TD
     CT["文件与 Shell 工具"] --> Coder
     Coder -->|在工作树中修改代码| Changes["代码变更与提交"]
     Coder --> Report["任务总结与验证结果"]
-    Changes --> Review["成果汇总与独立审查"]
+    Changes --> Review["宿主合并、编排器总结与独立审查"]
     Report --> Review
     classDef agent fill:#edf2ff,stroke:#88a7ef,color:#203659
     class Planner,Coder agent

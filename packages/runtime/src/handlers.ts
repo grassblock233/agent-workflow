@@ -75,12 +75,11 @@ export function handlers(c: Catalog, ext: Extensions = {}, rt?: Runtime) {
         execute: async (ctx) => verifyDecision(rt!,ctx,await rt!.judge(ctx, model)),
       };
     }
-    if (node.type === 'agent' && (node.config.mode==='supervisor'||node.config.mode==='summary')){
+    if (node.type === 'agent' && node.config.mode==='supervisor'){
       return {
         version:1,
         ports:()=>({inputs:node.config.inputs as Ports,outputs:{text:'String'}}),
         validate(){
-          if(node.config.mode==='summary')return;
           const role=definition(c,node.config);
           if(!role.agentManage)throw Error('MANAGEMENT_REQUIRED');
           if(!node.config.followRole&&!node.config.model)delete role.model;

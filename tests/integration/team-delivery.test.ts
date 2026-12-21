@@ -1,7 +1,7 @@
 import { once } from 'node:events';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import type { Graph } from '@weave/workflow';
 import type { Reply, Request } from '@weave/llm-api';
@@ -51,7 +51,6 @@ function work(file: string) {
       call('submit_task_result', { files: [file] }),
     ),
     answer('完成 ' + file),
-    answer('', call('submit_integration', { files: [] })),
     answer('整合完成'),
   ];
 }
@@ -144,7 +143,6 @@ for (const locked of [false, true])
         ...start('D2'),
         ...work('fix.txt'),
         ...review('passed'),
-        answer('最终总结'),
       ]);
       t.after(() => s.close());
       const git = (...args: string[]) => execFileSync('git', args, { cwd: dir, encoding: 'utf8' }).trim();
@@ -164,7 +162,7 @@ for (const locked of [false, true])
       await s.idle();
       const view = snap();
       assert.equal(view.status, 'completed', view.reason);
-      assert.deepEqual(view.output, { summary: '最终总结' });
+      assert.deepEqual(view.output, { result: '整合完成\n\n' + passed });
       assert.match(h1, /^[a-f0-9]{40}$/);
       const delivery = await s.repositories.overview(runId);
       assert.equal(delivery.sha, view.deliveries?.[0]?.sha);
@@ -175,6 +173,12 @@ for (const locked of [false, true])
       if (locked) {
         const [first, second] = view.boards![0].trees;
         assert.match(first.reason!, /锁定/);
+        const rows = s.trace(runId, 0, 500, view.boards![0].plans.at(-1)!.slot).entries;
+        const kept = rows.filter(row => row.type === 'team.git' &&
+          (row.detail as { path: string }).path === first.path);
+        assert.equal(kept.length, 1);
+        assert.equal((kept[0].detail as { status: string }).status, 'retained');
+        assert.equal((kept[0].detail as { reason: string }).reason, first.reason);
         assert.ok(git('worktree', 'list', '--porcelain').includes(first.path));
         assert.ok(second.removed);
       }
@@ -191,7 +195,6 @@ test('G07 审查待核实但判断为是，明确选择未受审后无交付权�
     ...start('A'),
     ...work('delete.txt'),
     ...review('pending'),
-    answer('未受审'),
   ]);
   t.after(() => s.close());
   const workflowId = s.library.publish('workflows', flow()).id;
@@ -218,13 +221,11 @@ test('G08 同根两项交付按 ID 隔离文件、预览、下载和快进确认
     ...start('A'),
     ...work('delete.txt'),
     ...review('passed'),
-    answer('第一项'),
     plan('B'),
     answer('计划'),
     ...start('B'),
     ...work('delete.txt.html'),
     ...review('passed'),
-    answer('第二项'),
   ]);
   t.after(() => s.close());
   const spec = flow(),
@@ -235,8 +236,8 @@ test('G08 同根两项交付按 ID 隔离文件、预览、下载和快进确认
   g.edges.splice(
     2,
     1,
-    { kind: 'data', id: 'next', from: ['execution', 'summary'], to: ['other', 'design'] },
-    { kind: 'data', id: 'out', from: ['other', 'summary'], to: ['out', 'summary'] },
+    { kind: 'data', id: 'next', from: ['execution', 'result'], to: ['other', 'design'] },
+    { kind: 'data', id: 'out', from: ['other', 'result'], to: ['out', 'result'] },
   );
   const workflowId = s.library.publish('workflows', spec).id;
   const { runId } = await s.start({ workspaceId, workflowId });
@@ -318,7 +319,6 @@ test('G04 相同设计文本从不同来源输入不能授予交付身份', asyn
     ...start('A'),
     ...work('delete.txt'),
     ...review('passed'),
-    answer('普通总结'),
   ]);
   t.after(() => s.close());
   const workflowId = s.library.publish('workflows', spec).id;
@@ -334,42 +334,108 @@ test('G04 相同设计文本从不同来源输入不能授予交付身份', asyn
   await s.idle();
   assert.deepEqual(s.snapshot(runId).deliveries, []);
 });
-test('G03 整合阻塞直接换轮，未调用本轮审查与判断', async (t) => {
-  const { s, workspaceId, requests } = environment(t, [
-    ...analysis(),
-    plan('A'),
-    answer('计划'),
-    ...start('A'),
-    ...work('delete.txt').slice(0, 2),
-    answer('', call('report_blocker', { reason: '前置冲突' })),
-    answer('无法整合'),
-    plan('B'),
-    answer('重编排'),
-    ...start('B'),
-    ...work('delete.txt'),
+function conflictWork() {
+  const tasks = ['X', 'Y'].map(name => call('create_task', {
+    id: name, tree: name, member: name, title: name, depends: [],
+    description: '并行修改', target: '保留双方', verification: '检查',
+  }, 'task-' + name));
+  return [
+    answer('', ...['X', 'Y'].map(name => call('create_agent', { name, template: 'executor' }, 'agent-' + name)),
+      ...tasks, call('finalize_plan')),
+    answer('冲突计划'),
+    ...start('X'),
+    answer('', call('write_file', { path: 'delete.txt', content: 'X' }), call('submit_task_result', { files: ['delete.txt'] })),
+    answer('完成 X'),
+    answerMember(/存在就绪任务待认领/, 'Y', 'Y 任务就绪，请认领'), answer('已通知'),
+    claim('Y', 'Y'), accepted('Y'),
+    answer('', call('write_file', { path: 'delete.txt', content: 'Y' }),
+      call('write_file', { path: 'other.txt', content: '保留' }, 'other'),
+      call('submit_task_result', { files: ['delete.txt', 'other.txt'] })),
+    answer('完成 Y'),
+  ];
+}
+
+test('G03 并行树冲突唤醒原编排器解决，后端完成双亲提交后再总结和审查', async t => {
+  let conflictTools: Request['tools'];
+  const env = environment(t, [
+    ...analysis(), ...conflictWork(),
+    r => {
+      assert.match(prompt(r), /合并冲突.*[\s\S]*delete.txt/);
+      assert.match(JSON.stringify(r.messages), /冲突计划/);
+      conflictTools = r.tools;
+      assert.ok(r.tools?.some(tool => tool.name === 'create_task'));
+      assert.ok(!r.tools?.some(tool => tool.name === 'shell'));
+      return answer('', call('write_file', { path: 'other.txt', content: '越界' }, 'forbidden'));
+    },
+    r => {
+      const last = r.messages.at(-1)?.content[0];
+      assert.ok(last?.type === 'tool-result' && last.status === 'error');
+      return answer('', call('write_file', { path: 'delete.txt', content: 'X + Y' }));
+    },
+    answer('两个实现均保留'),
+    r => {
+      assert.match(prompt(r), /仅总结任务/);
+      assert.match(JSON.stringify(r.messages), /两个实现均保留/);
+      assert.deepEqual(r.tools, conflictTools);
+      return answer('', call('list_worktrees'), call('read_file', {path: 'delete.txt'}),
+        call('write_file', {path: 'delete.txt', content: '总结不能写入'}, 'denied'),
+        call('create_agent', {name: 'late', template: 'executor'}, 'closed'));
+    },
+    r => {
+      const results = r.messages.flatMap(m => m.role === 'tool' ? m.content : []).slice(-4);
+      assert.deepEqual(results.map(result => result.status), ['success', 'success', 'error', 'error']);
+      assert.match(results[1].content, /X \+ Y/);
+      return answer('合并完成');
+    },
     ...review('passed'),
-    answer('完成'),
   ]);
+  const { workspaceId, dir, root } = env;
+  let s = env.s;
   t.after(() => s.close());
+  const other = root + '/unrelated';
+  const userGit = (...args: string[]) => execFileSync('git', args, { cwd: other, encoding: 'utf8' }).trim();
+  execFileSync('git', ['worktree', 'add', '-q', '-b', 'user-work', other], { cwd: dir });
+  writeFileSync(other + '/private.txt', '用户独立修改');
+  userGit('add', 'private.txt');
+  userGit('commit', '-qm', 'unrelated');
+  const otherHead = userGit('rev-parse', 'HEAD');
   const workflowId = s.library.publish('workflows', flow()).id;
   const { runId } = await s.start({ workspaceId, workflowId });
-  for (let i = 0; i < 2; i++) {
-    await s.idle();
-    const v = s.snapshot(runId);
-    assert.equal(v.status, 'waiting', v.reason);
-    const q = v.interactions.find((q) => q.status === 'Pending')!;
-    if (i) assert.match(JSON.stringify(q.details), /前置冲突/);
-    reply(s, q, '批准');
-  }
   await s.idle();
-  const v = s.snapshot(runId);
-  assert.equal(v.status, 'completed', v.reason);
-  assert.equal(requests.filter((r) => JSON.stringify(r.messages[0]).includes('你是工作流判断器')).length, 1);
-  assert.equal(v.deliveries?.length, 1);
-  assert.equal(v.boards![0].trees.filter((t) => t.reason === '前置冲突').length, 1);
+  const save = s.db.save.bind(s.db);
+  let interrupted = false;
+  s.db.save = w => {
+    if (w.type === 'integration.resolved') {
+      interrupted = true;
+      throw Error('POWER_LOSS');
+    }
+    return save(w);
+  };
+  reply(s, s.snapshot(runId).interactions[0], '批准');
+  await s.idle();
+  assert.ok(interrupted);
+  await s.close();
+  s = env.create();
+  s.recover();
+  await s.idle();
+  const view = s.snapshot(runId);
+  assert.equal(view.status, 'completed', view.reason);
+  assert.equal(view.output?.result, '合并完成\n\n' + passed);
+  const board = view.boards![0];
+  const activity = s.trace(runId, 0, 200, board.plans[0].slot).entries.filter(e => e.type === 'team.git');
+  assert.deepEqual(activity.map(e => (e.detail as {action: string}).action), ['merge', 'remove', 'remove']);
+  assert.deepEqual((activity[0].detail as {conflicts: string[]}).conflicts, ['delete.txt']);
+  assert.deepEqual(conflictTools, env.requests.find(r => JSON.stringify(r.messages).includes('团队已激活'))!.tools);
+  const sha = view.deliveries![0].sha;
+  const git = (...args: string[]) => execFileSync('git', args, { cwd: dir, encoding: 'utf8' }).trim();
+  assert.equal(userGit('rev-parse', 'HEAD'), otherHead);
+  assert.equal(git('ls-tree', sha, '--', 'private.txt'), '');
+  assert.equal(git('show', sha + ':delete.txt'), 'X + Y');
+  assert.equal(git('show', sha + ':other.txt'), '保留');
+  assert.deepEqual(git('log', '-1', '--format=%P', sha).split(' '), view.boards![0].teams[0].tasks.map(t => t.sha));
 });
 
-test('D09 执行阻塞、审查退回和汇总阻塞共享额度，重启后许可只消费一次', async (t) => {
+test('D09 执行阻塞、审查退回和合并冲突阻塞共享额度，重启后许可只消费一次', async (t) => {
   const spec = flow();
   const graph = spec.graph.nodes[2].config.graph as Graph;
   const back = graph.edges.find((e) => e.kind === 'feedback')!;
@@ -386,18 +452,14 @@ test('D09 执行阻塞、审查退回和汇总阻塞共享额度，重启后许�
     ...start('B'),
     ...work('delete.txt'),
     ...review('failed'),
-    plan('C'),
-    answer('修订'),
-    ...start('C'),
-    ...work('delete.txt').slice(0, 2),
-    answer('', call('report_blocker', { reason: '汇总阻塞' })),
-    answer('无法汇总'),
+    ...conflictWork(),
+    answer('', call('report_blocker', { reason: '合并冲突阻塞' })),
+    answer('无法解决冲突'),
     plan('D'),
-    answer('修订汇总'),
+    answer('修订合并方案'),
     ...start('D'),
     ...work('delete.txt'),
     ...review('passed'),
-    answer('完成'),
   ]);
   let s = env.s;
   t.after(() => s.close());
@@ -520,7 +582,6 @@ test('B09 成员补充任务进入候选与交付，退回后旧代现场保留�
       );
     },
     answer('完成B'),
-    answer('', call('submit_integration', { files: [] })),
     answer('整合完成'),
     ...stage('failed', ['A.txt', 'B.txt']),
     (r: Request) => {
@@ -536,7 +597,6 @@ test('B09 成员补充任务进入候选与交付，退回后旧代现场保留�
     ...start('D2'),
     ...work('fix.txt'),
     ...stage('passed', ['A.txt', 'B.txt', 'fix.txt']),
-    answer('最终总结'),
   ]);
   t.after(() => s.close());
   const git = (...args: string[]) => execFileSync('git', args, { cwd: dir, encoding: 'utf8' }).trim();
@@ -621,3 +681,62 @@ test('B09 成员补充任务进入候选与交付，退回后旧代现场保留�
   assert.equal(git('status', '--porcelain'), '');
   assert.equal(new Set(board.teams.flatMap((team) => team.members.map((m) => m.instance))).size, 2);
 });
+
+for (const changed of [false, true]) {
+  test(changed ? '出口复查拒绝判断期间被修改的候选' : '判断直连出口，清理回执丢失后恢复同一交付', async t => {
+    const spec = flow();
+    const g = spec.graph.nodes[2].config.graph as Graph;
+    g.nodes = g.nodes.filter(n => n.type !== 'concat');
+    g.edges = g.edges.filter(e => e.kind !== 'data' || (e.to[0] !== 'concat' && e.from[0] !== 'concat'));
+    g.edges.push({ id: 'direct', kind: 'data', from: ['decision', 'yes'], to: ['out', 'result'] });
+    const env = environment(t, [
+      ...analysis(), plan('A'), answer('计划'), ...start('A'), ...work('delete.txt'), ...review('passed').slice(0, -1),
+      () => {
+        if (changed) writeFileSync(s.snapshot(runId).boards![0].trees[0].path + '/late.txt', '外部修改');
+        return answer('{"result":true}');
+      },
+    ]);
+    let s = env.s;
+    t.after(() => s.close());
+    const workflowId = s.library.publish('workflows', spec).id;
+    const { runId } = await s.start({ workspaceId: env.workspaceId, workflowId });
+    await s.idle();
+    const save = s.db.save.bind(s.db);
+    let interrupted = false;
+    s.db.save = w => {
+      if (w.type === 'worktree.cleanup') {
+        interrupted = true;
+        throw Error('POWER_LOSS');
+      }
+      return save(w);
+    };
+    reply(s, s.snapshot(runId).interactions[0], '批准');
+    await s.idle();
+    if (changed) {
+      assert.equal(s.snapshot(runId).status, 'failed');
+      assert.match(s.snapshot(runId).reason!, /DIRTY_WORKTREE/);
+      assert.deepEqual(s.snapshot(runId).deliveries, []);
+      return;
+    }
+    assert.ok(interrupted);
+    const calls = env.requests.length;
+    const delivery = s.load(runId).boards![0].delivery!;
+    await s.close();
+    s = env.create();
+    s.recover();
+    await s.idle();
+    const final = s.snapshot(runId);
+    assert.equal(final.status, 'completed', final.reason);
+    assert.deepEqual(final.output, { result: passed });
+    assert.deepEqual(final.deliveries?.map(d => d.deliveryId), [delivery.deliveryId]);
+    assert.ok(final.boards![0].trees.every(t => t.removed));
+    const activities = s.trace(runId, 0, 500, final.boards![0].plans[0].slot).entries
+      .filter(row => row.type === 'team.git');
+    assert.deepEqual(activities.map(row => {
+      const { action, status } = row.detail as { action: string; status: string };
+      return [action, status];
+    }), [['merge', 'completed'], ['remove', 'completed']]);
+    assert.equal(env.requests.length, calls);
+    assert.equal(s.db.events(runId, 0).filter(e => e.type === 'delivery.changed').length, 1);
+  });
+}

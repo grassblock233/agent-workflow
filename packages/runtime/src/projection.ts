@@ -287,6 +287,8 @@ export function nodeTrace(job: Job, node?: string): Trace[] {
   return rows.flatMap(row => {
     if (row.nodeInvocationId === node) return [row];
     if (row.nodeInvocationId !== board.scope) return [];
+    if (row.type === 'team.git')
+      return (row.detail as { slot: string }).slot === node ? [{ ...row, nodeInvocationId: node }] : [];
     const id = row.type === 'invocation' ? row.id : (row.detail as { invocationId?: string })?.invocationId;
     return id && ids.has(id) ? [{ ...row, nodeInvocationId: node }] : [];
   });
@@ -295,6 +297,14 @@ export function nodeTrace(job: Job, node?: string): Trace[] {
 export function trace(j: Job) {
   if (j.frozenTrace) return structuredClone(j.frozenTrace);
   const rows: Trace[] = [...j.trace];
+  for (const board of j.boards ?? []) {
+    for (const { id, time, ...activity } of board.gitActivities ?? []) {
+      rows.push({
+        id, time, type: 'team.git', nodeInvocationId: board.scope,
+        detail: { ...activity, instance: board.instance, agent: '编排器' },
+      });
+    }
+  }
   for (const a of Object.values(j.agents)) {
     for (const i of a.invocations) {
       const requests = i.requests.map((s) => ({ usage: s.reply?.usage }));

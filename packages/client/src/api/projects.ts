@@ -31,26 +31,6 @@ const workflow = (projectId: string, workflowId: string) =>
 export type WorkflowInput = { value: Workflow; id?: string; note?: string };
 export type WorkflowSave = { value: Workflow; expectedVersion: number; note?: string };
 export type RunStartResult = Summary & { runId: string };
-export type TeamMessageInput = {
-  teamId: string;
-  to: string;
-  body: string;
-  wake?: boolean;
-  task?: string;
-  replyTo?: string;
-};
-export type TeamMessageResult = {
-  id: string;
-  sequence: number;
-  from: string;
-  to: string;
-  body: string;
-  wake: boolean;
-  accepted: boolean;
-  woke: boolean;
-  kind?: string;
-  replyTo?: string;
-};
 export type ProjectMove = { path: string; expectedVersion: number };
 export type AgentCreate = { value: AgentDefinition; id?: string; note?: string };
 export type AgentSave = { value: AgentDefinition; expectedVersion: number; note?: string };
@@ -198,18 +178,6 @@ export const projects = {
       signal,
     );
   },
-  /** Send a user message to a current team member or the orchestrator; accepted into its inbox only. */
-  messageRun: (
-    runId: string,
-    body: TeamMessageInput & { expectedVersion: number },
-    signal?: AbortSignal,
-  ) =>
-    request<TeamMessageResult>(
-      'runs/' + encodeURIComponent(runId) + '/messages',
-      body,
-      'POST',
-      signal,
-    ),
   /** Terminate the active root run (covers active descendants, even from a subgraph). */
   cancelRun: (runId: string, expectedVersion: number, signal?: AbortSignal) =>
     request<{ status?: string; version?: number }>(

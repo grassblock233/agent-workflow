@@ -160,6 +160,8 @@ export async function changes(path: string) {
     .filter(Boolean);
 }
 export function operationKey(slot: string, tree: Tree, step: string) {
+  // A single exit may clean up several boards with identical task names and versions.
+  if (step === 'remove') return JSON.stringify([slot, tree.path, step]);
   return slot + '-' + tree.version + '-' + tree.task + '-' + step;
 }
 export function journal(rt: ModuleRuntime, ctx: Execution) {
@@ -287,7 +289,12 @@ export async function collect(t: Tree, mutate: Mutate, files: string[], mergeInp
   const before = t.head;
   const checkFiles = async () => {
     await verifyTree(t, before);
-    const actual = (await changes(t.path)).map((s) => s.slice(3));
+    if (mergeInput && (await git(t.path, 'rev-parse', 'MERGE_HEAD')) !== mergeInput)
+      throw Error('MERGE_CHANGED');
+    const rows = await changes(t.path);
+    if (mergeInput && rows.some(row => !t.conflicts?.includes(row.slice(3)) && row[1] !== ' '))
+      throw Error('UNDECLARED_CHANGES');
+    const actual = rows.map((s) => s.slice(3));
     const extra = actual.filter((path) => !files.includes(path));
     const missing = mergeInput ? [] : files.filter((path) => !actual.includes(path));
     if (extra.length || missing.length || new Set(files).size !== files.length)

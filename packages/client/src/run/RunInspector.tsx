@@ -12,7 +12,7 @@ import NodeStatusBadge from '../workflow/NodeStatusBadge';
 import type { NodeOverlay } from '../workflow/nodeStatus';
 import type { FragmentStore } from '../conversation/discussionRows';
 import type { RunSnapshot } from './types';
-import { findTeamBoard, teamSpeakerNames } from './teamLogic';
+import { findTeamBoard, teamSpeakerNames, teamProcessMessages, teamForSlot } from './teamLogic';
 import { useRunTrace } from './useRunTrace';
 
 export type RunTabMode = 'run' | 'snapshot' | 'last';
@@ -176,6 +176,8 @@ export function NodeInspector({
   const fromLastRun = mode === 'last' || overlay?.fromLastRun === true;
   const brief = slot?.input?.brief;
   const supervisor = node?.type === 'agent' && node.config?.mode === 'supervisor';
+  const board = supervisor ? findTeamBoard(view, frame.id, selected) : undefined;
+  const generation = teamForSlot(board, slot?.id);
   const isEnd = node?.type === 'end';
   const result = isEnd ? slot?.input : slot?.output;
   const portLabels = frame.portLabels?.[selected];
@@ -190,7 +192,8 @@ export function NodeInspector({
       process={chat && ready ? {
         brief: typeof brief === 'string' ? brief : undefined,
         entries,
-        speakerNames: supervisor ? teamSpeakerNames(findTeamBoard(view, frame.id, selected)) : undefined,
+        speakerNames: teamSpeakerNames(board),
+        messages: teamProcessMessages(board, generation, board?.instance),
         discussion: view.discussion,
         interactions: view.interactions,
         slotId: slot.id,
@@ -220,7 +223,10 @@ export function NodeInspector({
           {!chat && result && Object.keys(result).length > 0 && (
             node && textResultNodes.has(node.type) ? (
               <WorkflowResult
+                key={slot.id}
                 result={result}
+                exit={isEnd}
+                order={isEnd ? node.config.order : undefined}
                 labels={isEnd ? portLabels?.inputs : portLabels?.outputs}
                 ports={isEnd || node.type === 'wait' ? node.config.inputs : node.config.outputs}
               />

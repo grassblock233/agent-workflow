@@ -189,6 +189,11 @@ export function endBoard(board: ExecutionBoard, status: string, reason?: string)
       : status === 'cancelled'
         ? '运行已取消'
         : '运行中止' + (reason ? ' · ' + reason : '');
+  for (const row of board.gitActivities ?? []) {
+    if (row.status !== 'running' && row.status !== 'conflict') continue;
+    row.status = 'failed';
+    row.reason = cause;
+  }
   for (const team of board.teams) {
     if (team.status === 'closed') continue;
     team.status = 'closed';

@@ -1,8 +1,11 @@
+import { readFile, lstat } from 'node:fs/promises';
+import { join } from 'node:path';
 import { createHash, randomUUID } from 'node:crypto';
 import type { AgentDefinition, Invocation } from '@weave/agent-node';
 import { choose, define, ok, schema, type Tool } from '@weave/tool';
 import type { Execution, Outcome, Frame, Slot } from '@weave/workflow';
-import { nonempty, strings, waiting } from '../shared';
+import { strings, waiting } from '../shared';
+import { supervisorTools } from './consult';
 import {
   ancestor,
   changes,
@@ -16,7 +19,15 @@ import {
   verifyTree,
   type Tree,
 } from '../task-execution/git';
-import { checked, constrained, type ExecutionBoard, type TeamRuntime, type ReviewRecord } from './plan';
+import {
+  checked,
+  constrained,
+  type ExecutionBoard,
+  type GitActivity,
+  type Lease,
+  type TeamRuntime,
+  type ReviewRecord,
+} from './plan';
 
 const reviewArguments = [
   'submit_review',
@@ -71,129 +82,197 @@ export async function requestReturn(
   }
   return { status: 'return', owner: b.owner, reason };
 }
-type Integration = { tree: string; files?: string[]; problem?: string; prepared?: boolean };
-async function integrate(
+type Conflict = { sha: string; files: string[]; problem?: string };
+
+function recordSupervisorCall(b: ExecutionBoard, inv: Invocation) {
+  const calls = (b.teams.at(-1)!.invocations ??= []);
+  if (!calls.includes(inv.id)) calls.push(inv.id);
+}
+
+async function resolveConflict(
   rt: TeamRuntime,
   ctx: Execution,
   b: ExecutionBoard,
-  d: AgentDefinition,
-  task: string,
-): Promise<Outcome> {
-  const team = b.teams.at(-1)!;
-  const available = b.leases.filter(
-    (l) =>
-      (l.team === team.id || (!l.team && l.tree.version === team.version)) &&
-      !l.reason &&
-      !l.tree.removed,
+  lease: Lease,
+  state: Conflict,
+): Promise<Outcome | undefined> {
+  const t = lease.tree;
+  const files = t.conflicts!;
+  const generation = lease.generation;
+  const key = operationKey(ctx.slot.id, t, 'resolve-' + state.sha);
+  if (!rt.operation(key)) {
+    await verifyTree(t, t.head);
+    if ((await git(t.path, 'rev-parse', 'MERGE_HEAD')) !== state.sha) throw Error('MERGE_CHANGED');
+    const { inv, outcome } = await rt.agent(ctx, {
+      key: 'conflict-' + b.teams.at(-1)!.id + '-' + state.sha,
+      frameOwner: b.owner,
+      reuse: b.instance,
+      beforePrepare: (_, inv) => recordSupervisorCall(b, inv),
+      cwd: t.path,
+      task:
+        '合并冲突。仅在当前候选工作树读取冲突文件，用 write_file 写入解决后的完整文件，保留双方意图并清除冲突标记。' +
+        '无法安全解决时用 report_blocker 说明原因。完成后说明解决情况，由宿主执行 Git 提交。\n' +
+        JSON.stringify({ path: t.path, head: t.head, incoming: state.sha, files }),
+      ...supervisorTools(rt, ctx, b, b.teams.at(-1)!, {
+        writable: (path) =>
+          !state.problem &&
+          lease.writer === ctx.slot.id &&
+          lease.generation === generation &&
+          files.includes(path),
+        block: (reason) => {
+          state.problem = reason;
+        },
+      }),
+    });
+    if (outcome.status !== 'completed') return outcome;
+    if (!rt.canClean(t.path)) throw Error('EFFECT_UNKNOWN');
+    if (!state.problem) {
+      const written = new Set(
+        inv.requests.flatMap(
+          (step) =>
+            step.batch?.entries.flatMap((entry) =>
+              entry.call.name === 'write_file' && entry.result?.status === 'success'
+                ? [(entry.call.arguments as { path: string }).path]
+                : [],
+            ) ?? [],
+        ),
+      );
+      for (const file of files) {
+        const path = join(t.path, file);
+        if (
+          !written.has(file) ||
+          !(await lstat(path)).isFile() ||
+          /^(?:<{7,}|={7,}|>{7,})(?: |$)/m.test(await readFile(path, 'utf8'))
+        ) {
+          state.problem = '合并冲突未解决 ' + file;
+          break;
+        }
+      }
+    }
+    if (state.problem) {
+      lease.reason = state.problem;
+      delete lease.writer;
+      return requestReturn(rt, ctx, b, state.problem);
+    }
+  }
+  await collect(t, journal(rt, ctx), state.files, state.sha);
+  delete t.conflicts;
+}
+
+// A host operation has its own identity. It survives retries without inventing a model call.
+function activity(b: ExecutionBoard, lease: Lease, action: GitActivity['action'], branch: string) {
+  const rows = (b.gitActivities ??= []);
+  const previous = rows.find(
+    (row) => row.slot === b.slot && row.action === action && row.path === lease.tree.path,
   );
-  const state = (ctx.slot.state.integration ??= { tree: available[0]?.id }) as Integration;
-  const lease = available.find((l) => l.id === state.tree);
-  if (!lease || (lease.writer && lease.writer !== ctx.slot.id)) throw Error('WORKTREE_UNAVAILABLE');
-  const t = lease.tree,
-    mutate = journal(rt, ctx);
+  if (previous) return previous;
+  const team = b.teams.at(-1)!;
+  const row: GitActivity = {
+    id: randomUUID(),
+    time: new Date().toISOString(),
+    slot: b.slot,
+    team: team.id,
+    action,
+    branch,
+    tree: lease.id,
+    path: lease.tree.path,
+    status: 'running',
+  };
+  if (action === 'merge')
+    row.sources = b.leases.filter((l) => l.team === team.id && !l.tree.removed).map((l) => l.tree.branch);
+  rows.push(row);
+  return row;
+}
+
+export async function integrate(rt: TeamRuntime, ctx: Execution, b: ExecutionBoard): Promise<Outcome> {
+  const team = b.teams.at(-1)!;
+  const blocked = (ctx.slot.state.conflict as Conflict | undefined)?.problem;
+  if (blocked && b.leases.some((l) => l.team === team.id && l.reason === blocked))
+    return requestReturn(rt, ctx, b, blocked);
+  const leases = b.leases.filter((l) => l.team === team.id && !l.tree.removed);
+  const lease = leases.find((l) => !l.reason);
+  if (!lease || leases.some((l) => l.writer && l.writer !== ctx.slot.id)) throw Error('WORKTREE_UNAVAILABLE');
+  const t = lease.tree;
   const inputs = team.tasks.map((task) => task.sha!);
-  if (!state.prepared) {
+  if (b.candidate?.team !== team.id) {
+    const mutate = journal(rt, ctx);
     const branch = 'codex/integration-' + team.id;
-    if (t.branch !== branch) await integrationBranch(t, branch, mutate);
+    const row = activity(b, lease, 'merge', branch);
     if (!lease.writer) {
       lease.writer = ctx.slot.id;
       lease.generation++;
     }
-    const conflict = await merge(t, inputs, mutate);
-    if (conflict) {
-      lease.reason = '整合冲突 ' + conflict + ' ' + t.conflicts?.join(',');
-      delete lease.writer;
-      state.problem = lease.reason;
-      ctx.save('integration.conflict');
-      return requestReturn(rt, ctx, b, state.problem);
+    if (t.branch !== branch) await integrationBranch(t, branch, mutate);
+    for (;;) {
+      let conflict = ctx.slot.state.conflict as Conflict | undefined;
+      if (!conflict) {
+        const sha = await merge(t, inputs, mutate);
+        if (!sha) break;
+        // Git also stages non-conflicting changes from the incoming commit.
+        const files = (await git(t.path, 'diff', '--cached', '--no-renames', '--name-only', '-z'))
+          .split('\0')
+          .filter(Boolean);
+        conflict = { sha, files };
+        ctx.slot.state.conflict = conflict;
+        row.status = 'conflict';
+        row.conflicts = [...new Set([...(row.conflicts ?? []), ...t.conflicts!])];
+        ctx.save('integration.conflict');
+      }
+      const pending = await resolveConflict(rt, ctx, b, lease, conflict);
+      if (pending) {
+        if (conflict.problem) {
+          row.status = 'failed';
+          row.reason = conflict.problem;
+        }
+        return pending;
+      }
+      row.status = 'running';
+      delete ctx.slot.state.conflict;
+      ctx.save('integration.resolved');
     }
     for (const sha of inputs) if (!(await ancestor(t.repo, sha, t.head))) throw Error('MISSING_DEPENDENCY');
     await stable(t, t.head);
-    state.prepared = true;
-    ctx.save('integration.prepared');
+    if (!rt.canClean(t.path)) throw Error('EFFECT_UNKNOWN');
+    const parents = (await git(t.path, 'log', '-1', '--format=%P', t.head)).split(' ').filter(Boolean);
+    const changedFiles = (await git(t.path, 'diff', '--name-only', '-z', t.repo.sha, t.head, '--'))
+      .split('\0')
+      .filter(Boolean);
+    b.candidate = {
+      sha: t.head,
+      branch: t.branch,
+      team: team.id,
+      version: team.version,
+      generation: team.generation,
+      source: b.slot,
+      tree: lease.id,
+      integration: randomUUID(),
+      parents,
+      changes: changedFiles,
+    };
+    delete lease.writer;
+    row.status = 'completed';
+    row.sha = t.head;
+    ctx.save('integration.completed');
   }
-  const generation = lease.generation;
-  const { agent, inv, outcome } = await rt.agent(ctx, {
-    key: 'integrate',
-    definition: constrained(d, [
-      'read_file',
-      'glob',
-      'grep',
-      'shell',
-      'ask_user',
-      'write_file',
-      'apply_patch',
-    ]),
-    task:
-      task +
-      '\n已整合提交 ' +
-      t.head +
-      '。核验后用 submit_integration 提交变更清单，无变更填空数组。遇到阻塞用 report_blocker。',
+  const { outcome } = await rt.agent(ctx, {
+    key: 'summary-' + team.id,
+    beforePrepare: (_, inv) => recordSupervisorCall(b, inv),
+    ...supervisorTools(rt, ctx, b, team),
     cwd: t.path,
+    frameOwner: b.owner,
+    reuse: b.instance,
     requireFinalText: true,
-    permitted: (name, args) =>
-      !['shell', 'write_file', 'apply_patch'].includes(name) ||
-      Boolean(
-        lease.writer === ctx.slot.id &&
-        lease.generation === generation &&
-        !state.files &&
-        !state.problem &&
-        !(args as { background?: boolean })?.background,
-      ),
-    extra: () => [
-      checked<{ files: string[] }>(
-        'submit_integration',
-        '登记整合时额外修改的相对文件。',
-        schema({ files: strings }),
-        ({ files }) => {
-          if (state.files || state.problem) throw Error('ALREADY_REPORTED');
-          state.files = files;
-          return '已登记';
-        },
-      ),
-      checked<{ reason: string }>(
-        'report_blocker',
-        '报告整合阻塞。',
-        schema({ reason: nonempty }),
-        ({ reason }) => {
-          if (state.files || state.problem) throw Error('ALREADY_REPORTED');
-          state.problem = reason;
-          return '已登记';
-        },
-      ),
-    ],
+    task:
+      '仅总结任务、修复、验证、候选提交和遗留限制。保留未核验事项，供独立审查。可查询任务、成员、工作树和候选文件，不再派发或修改文件。\n' +
+      JSON.stringify({
+        inputs: ctx.input,
+        tasks: team.tasks,
+        results: team.assignments.filter((a) => a.task),
+        candidate: b.candidate,
+      }),
   });
   if (outcome.status !== 'completed') return outcome;
-  await rt.releaseRole(agent.id, ctx.slot.id);
-  if (state.problem) {
-    lease.reason = state.problem;
-    delete lease.writer;
-    return requestReturn(rt, ctx, b, state.problem);
-  }
-  if (!state.files) throw Error('MISSING_INTEGRATION_REPORT');
-  if (!rt.canClean(t.path) && !rt.operation(operationKey(ctx.slot.id, t, 'commit')))
-    throw Error('EFFECT_UNKNOWN');
-  await collect(t, mutate, state.files);
-  await stable(t, t.head);
-  if (!rt.canClean(t.path)) throw Error('EFFECT_UNKNOWN');
-  const parents = (await git(t.path, 'log', '-1', '--format=%P', t.head)).split(' ').filter(Boolean);
-  const files = (await git(t.path, 'diff', '--name-only', '-z', t.repo.sha, t.head, '--'))
-    .split('\0')
-    .filter(Boolean);
-  b.candidate = {
-    sha: t.head,
-    branch: t.branch,
-    team: team.id,
-    version: team.version,
-    generation: team.generation,
-    slot: ctx.slot.id,
-    source: b.slot,
-    tree: lease.id,
-    integration: inv.id,
-    parents,
-    changes: files,
-  };
-  delete lease.writer;
+  await stable(t, b.candidate.sha);
   return { status: 'completed', output: { text: outcome.output.text } };
 }
 type ReviewState = { verdict?: ReviewRecord['verdict']; refs?: string[]; diff?: string };
@@ -289,10 +368,7 @@ async function review(
 ): Promise<Outcome> {
   const c = b.candidate!;
   const tree = b.leases.find(
-    (l) =>
-      (l.team === c.team || (!l.team && l.tree.version === c.version)) &&
-      l.id === c.tree &&
-      !l.writer,
+    (l) => (l.team === c.team || (!l.team && l.tree.version === c.version)) && l.id === c.tree && !l.writer,
   )!.tree;
   await stable(tree, c.sha);
   const state = (ctx.slot.state.review ??= {}) as ReviewState;
@@ -348,34 +424,33 @@ export async function stage(
   d: AgentDefinition,
   task: string,
 ): Promise<Outcome> {
-  const integration = ctx.node.config.stage === 'integration';
-  const from = source(ctx.frame, ctx.node.id, integration ? 'results' : 'candidate');
+  const from = source(ctx.frame, ctx.node.id, 'candidate');
   const board = rt.job.boards?.find(
     (b) =>
       b.frame === ctx.frame.id &&
       b.run === ctx.run.id &&
+      b.slot === from?.slot.id &&
       b.teams.at(-1)?.status === 'handed' &&
-      (integration
-        ? b.slot === from?.slot.id
-        : b.candidate?.source === b.slot && b.candidate.slot === from?.slot.id),
+      b.candidate?.source === b.slot,
   );
   if (!board || from?.port !== 'text') return { status: 'failed', reason: 'UNBOUND_STAGE' };
-  if (integration) {
-    const problem = (ctx.slot.state.integration as Integration | undefined)?.problem;
-    if (problem && !board.leases.some((l) => l.writer === ctx.slot.id))
-      return requestReturn(rt, ctx, board, problem);
-    return integrate(rt, ctx, board, d, task);
-  }
   return review(rt, ctx, board, d, task);
 }
 function accepted(b: ExecutionBoard, frame: Frame, judge: Slot) {
   const candidate = b.candidate;
   if (!candidate || candidate.source !== b.slot) return;
-  const config = frame.graph.nodes.find((n) => n.id === judge.node)?.config;
+  const config = frame.graph.nodes.find((n) => n.id === judge.node && n.type === 'agent')?.config;
   if (config?.mode !== 'judge' || config.binary !== true || judge.state.result !== true) return;
   const input = String(config.passThrough);
   const review = source(frame, judge.node, input);
   if (!review || review.port !== 'text') return;
+  const from = source(frame, review.slot.node, 'candidate');
+  if (
+    from?.slot.id !== b.slot ||
+    from.port !== 'text' ||
+    from.slot.output?.text !== review.slot.input?.candidate
+  )
+    return;
   const record = b.reviews?.find((r) => r.slot === review.slot.id);
   if (
     !record?.passed ||
@@ -401,7 +476,7 @@ export async function verifyDecision(rt: TeamRuntime, ctx: Execution, outcome: O
       b.frame === ctx.frame.id &&
       b.run === ctx.run.id &&
       b.candidate?.source === b.slot &&
-      (b.reviews?.some((r) => r.slot === review?.slot.id) || b.candidate.slot === review?.slot.id),
+      b.reviews?.some((r) => r.slot === review?.slot.id),
   );
   if (!b || accepted(b, ctx.frame, ctx.slot)) return outcome;
   const id = ctx.slot.id + '-review';
@@ -423,44 +498,83 @@ export async function verifyDecision(rt: TeamRuntime, ctx: Execution, outcome: O
   if (answer[0][0] === '退回重审') return requestReturn(rt, ctx, b, String(outcome.output.yes));
   return outcome;
 }
+// Follow only values that reached this exit through completed text concatenations.
+function exitDecisions(ctx: Execution) {
+  const pending = new Set([ctx.node.id]);
+  const decisions = new Set<Slot>();
+  for (const node of pending) {
+    const input = ctx.frame.slots[node].input;
+    for (const key of Object.keys(input ?? {})) {
+      const edge = source(ctx.frame, node, key);
+      if (!edge || !Object.hasOwn(edge.slot.output ?? {}, edge.port)) continue;
+      if (edge.port === 'yes' && edge.slot.output?.result === true) decisions.add(edge.slot);
+      else if (
+        edge.port === 'text' &&
+        ctx.frame.graph.nodes.some((n) => n.id === edge.slot.node && n.type === 'concat')
+      )
+        pending.add(edge.slot.node);
+    }
+  }
+  return decisions;
+}
+
 export async function register(rt: TeamRuntime, ctx: Execution, b: ExecutionBoard) {
   const c = b.candidate;
   if (!c || c.source !== b.slot) return;
-  const decision = source(ctx.frame, ctx.node.id, 'review');
-  if (!decision || decision.port !== 'yes') return;
-  const review = accepted(b, ctx.frame, decision.slot);
-  if (!review || review.text !== ctx.input.review) return;
+  for (const decision of exitDecisions(ctx)) {
+    const review = accepted(b, ctx.frame, decision);
+    if (!review || review.text !== decision.output?.yes) continue;
+    await registerCandidate(rt, ctx, b, c, decision, review);
+    break;
+  }
+  // Standalone supervisors also retain their candidate branch. Cleanup never grants review status.
+  for (const l of b.leases) {
+    if (l.tree.removed || (!b.delivery && l.team !== c.team)) continue;
+    const row = activity(b, l, 'remove', l.tree.branch);
+    row.sha = l.tree.head;
+    if (!l.reason && !l.writer) {
+      try {
+        const old = rt.operation(operationKey(ctx.slot.id, l.tree, 'remove'));
+        if (!(await cleanup(l.tree, c, journal(rt, ctx), rt.canClean(l.tree.path), Boolean(old))))
+          l.reason = '工作树被锁定、存在未结算写入或成果未受保护';
+      } catch (error) {
+        l.reason = (error as Error).message;
+      }
+    }
+    row.status = l.tree.removed ? 'completed' : 'retained';
+    if (!l.tree.removed) row.reason = l.reason ?? '写入权尚未收回';
+    ctx.save('worktree.cleanup');
+  }
+}
+
+async function registerCandidate(
+  rt: TeamRuntime,
+  ctx: Execution,
+  b: ExecutionBoard,
+  c: NonNullable<ExecutionBoard['candidate']>,
+  decision: Slot,
+  review: ReviewRecord,
+) {
   if (!b.delivery) {
     const lease = b.leases.find(
-      (l) =>
-        l.id === c.tree && (l.team === c.team || (!l.team && l.tree.version === c.version)),
+      (l) => l.id === c.tree && (l.team === c.team || (!l.team && l.tree.version === c.version)),
     );
     if (!lease || lease.writer || lease.tree.branch !== c.branch) throw Error('CANDIDATE_CHANGED');
     await stable(lease.tree, c.sha);
+    if (!rt.canClean(lease.tree.path)) throw Error('EFFECT_UNKNOWN');
     b.delivery = {
       deliveryId: randomUUID(),
       runId: ctx.run.id,
       frameId: ctx.frame.id,
       ownerNodeId: b.owner,
       generation: c.generation,
-      round: decision.slot.round,
+      round: decision.round,
       branch: c.branch,
       sha: c.sha,
       review,
-      summary: ctx.slot.id,
-      decision: decision.slot.id,
+      exit: ctx.slot.id,
+      decision: decision.id,
     };
     ctx.save('delivery.changed');
-  }
-  for (const l of b.leases) {
-    if (l.writer || l.reason || l.tree.removed) continue;
-    try {
-      const old = rt.operation(operationKey(ctx.slot.id, l.tree, 'remove'));
-      if (!(await cleanup(l.tree, c, journal(rt, ctx), rt.canClean(l.tree.path), Boolean(old))))
-        l.reason = '工作树被锁定、存在未结算写入或成果未受保护';
-    } catch (error) {
-      l.reason = (error as Error).message;
-    }
-    ctx.save('worktree.cleanup');
   }
 }
