@@ -281,8 +281,10 @@ export default function CreateProjectDialog({
                     if (problem) setProblem('');
                   }}
                 >
-                  <option value="">使用默认模型</option>
-                  {(models ?? []).map((model) => (
+                  <option value="">
+                    {models?.find(model => model.id === 'default')?.value.id ?? '使用默认模型'}
+                  </option>
+                  {(models ?? []).filter(model => model.id !== 'default').map((model) => (
                     <option key={model.id} value={model.id}>
                       {modelOptionLabel(model)}
                     </option>

@@ -302,11 +302,108 @@ export type OverviewBox = {
 };
 export type OverviewLayout = {
   boxes: OverviewBox[];
+  routes?: Map<number, OverviewRoute>;
   width: number;
   height: number;
   layer: OverviewLayer;
 };
 type Point = { x: number; y: number };
+type OverviewRoute = {
+  start: Point;
+  end: Point;
+  bends: Point[];
+  angle: number;
+  back: boolean;
+  label?: Point & { width: number };
+};
+
+// Keep edge indices stable for selection. Only adjacent rows share the central ports.
+function arrangeRows(layer: OverviewLayer, boxes: OverviewBox[]): OverviewLayout {
+  const rows = new Map<number, OverviewBox[]>();
+  const byId = new Map(boxes.map((box) => [box.item.node.id, box]));
+  for (const box of boxes) {
+    const rank = box.item.rank;
+    if (!rows.has(rank)) rows.set(rank, []);
+    rows.get(rank)!.push(box);
+  }
+  const rowWidth = (row: OverviewBox[]) => row.reduce((w, b) => w + b.width + 36, -36);
+  const body = Math.max(196, ...Array.from(rows.values(), rowWidth));
+  const routes = new Map<number, OverviewRoute>();
+  const ports = new Map<OverviewBox, Map<string, number[]>>();
+  function port(box: OverviewBox, side: string, index: number) {
+    if (!ports.has(box)) ports.set(box, new Map());
+    const sides = ports.get(box)!;
+    if (!sides.has(side)) sides.set(side, []);
+    const group = sides.get(side)!;
+    const position = group.push(index) - 1;
+    return () => (position - (group.length - 1) / 2) * 14;
+  }
+  let left = 0, right = 0;
+  const links = layer.graph.edges.flatMap((edge, index) => {
+    const a = byId.get(endpoint(edge.from)), b = byId.get(endpoint(edge.to));
+    if (!a || !b) return [];
+    const distance = b.item.rank - a.item.rank;
+    const back = edge.kind === 'feedback' || edge.kind === 'memory' || distance <= 0;
+    const side = back ? 'right' : distance > 1 ? 'left' : undefined;
+    const feedback = edge.kind === 'feedback';
+    const space = feedback ? Math.max(80, 52 + String(edge.limit ?? 3).length * 16) : 24;
+    const lane = (back ? right : left) + space / 2 + (feedback ? 0 : 8);
+    if (back) right += space;
+    else if (side) left += space;
+    return [{ a, b, index, back, side, lane, feedback, space,
+      out: port(a, side ?? 'bottom', index), into: port(b, side ?? 'top', index) }];
+  });
+  let y = 12;
+  const gap = 40;
+  const bottoms = new Map<number, number>();
+  for (const [rank, row] of [...rows].sort(([a], [b]) => a - b)) {
+    let x = left + (body - rowWidth(row)) / 2;
+    for (const box of row) {
+      const sides = ports.get(box);
+      const count = Math.max(sides?.get('left')?.length ?? 0, sides?.get('right')?.length ?? 0);
+      box.height = Math.max(box.height, count * 14 + 16);
+      box.x = x;
+      box.y = y;
+      x += box.width + 36;
+    }
+    y += Math.max(...row.map((b) => b.height));
+    bottoms.set(rank, y);
+    y += gap;
+  }
+  for (const { a, b, index, side, back, lane, feedback, space, out, into } of links) {
+    if (!side) {
+      routes.set(index, {
+        start: { x: a.x + a.width / 2 + out(), y: a.y + a.height },
+        end: { x: b.x + b.width / 2 + into(), y: b.y },
+        bends: [], angle: 90, back,
+      });
+      continue;
+    }
+    const track = back ? left + body + lane : left - lane;
+    // Leave an interior column through the gap between rows, clear of its siblings.
+    function arm(box: OverviewBox, offset: number, source: boolean) {
+      const row = rows.get(box.item.rank)!;
+      const x = box.x + (back ? box.width : 0);
+      const y = box.y + box.height / 2 + offset;
+      const points = [{ x, y }];
+      let turn = y;
+      if (box !== (back ? row.at(-1) : row[0])) {
+        const elbow = x + (back ? 16 : -16);
+        turn = source ? bottoms.get(box.item.rank)! + 14 : box.y - 14;
+        points.push({ x: elbow, y }, { x: elbow, y: turn });
+      }
+      points.push({ x: track, y: turn });
+      return points;
+    }
+    const [start, ...outward] = arm(a, out(), true);
+    const [end, ...inward] = arm(b, into(), false);
+    routes.set(index, {
+      start, end, bends: [...outward, ...inward.reverse()], back, angle: back ? 180 : 0,
+      label: feedback ? { x: track, y: start.y - 26, width: space - 12 } : undefined,
+    });
+  }
+  return { boxes, routes, width: left + body + right, height: Math.max(52, y - gap + 8), layer };
+}
 export function arrange(
   layer: OverviewLayer,
   open: ReadonlySet<string>,
@@ -316,7 +413,7 @@ export function arrange(
 ): OverviewLayout {
   const boxes: OverviewBox[] = layer.items.map((item) => {
     const child = item.child && open.has(item.key) ? arrange(item.child, open, {}, {}, true) : undefined;
-    const size = inner ? { width: 196, height: 54 } : (sizes[item.node.id] ?? { width: 252, height: 104 });
+    const size = inner ? { width: 196, height: 48 } : (sizes[item.node.id] ?? { width: 252, height: 104 });
     const count = Math.max(
       ...(['from', 'to'] as const).map(
         (side) => layer.graph.edges.filter((e) => endpoint(e[side]) === item.node.id).length,
@@ -334,28 +431,7 @@ export function arrange(
       y: point.y + (size.height - height) / 2,
     };
   });
-  if (inner) {
-    const rows = new Map<number, OverviewBox[]>();
-    for (const box of boxes) {
-      const row = rows.get(box.item.rank) ?? [];
-      row.push(box);
-      rows.set(box.item.rank, row);
-    }
-    const rowWidth = (row: OverviewBox[]) => row.reduce((w, b) => w + b.width + 36, -36);
-    const width = Math.max(196, ...Array.from(rows.values(), rowWidth));
-    let y = 8;
-    for (const row of rows.values()) {
-      let x = (width - rowWidth(row)) / 2;
-      for (const box of row) {
-        box.x = x;
-        box.y = y;
-        x += box.width + 36;
-      }
-      y += Math.max(...row.map((b) => b.height)) + 52;
-    }
-    const lanes = layer.graph.edges.filter((e) => e.kind === 'feedback' || e.kind === 'memory').length;
-    return { boxes, width: width + lanes * 20, height: Math.max(52, y - 44), layer };
-  }
+  if (inner) return arrangeRows(layer, boxes);
   // Resolve collisions in original column order. Only the temporary boxes move.
   const columns = new Map<number, OverviewBox[]>();
   for (const box of [...boxes].sort((a, b) => a.x + a.width / 2 - b.x - b.width / 2)) {

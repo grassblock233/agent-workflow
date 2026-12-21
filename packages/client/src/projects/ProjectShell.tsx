@@ -26,7 +26,7 @@ import AgentLibrary from '../library/AgentLibrary';
 import ToolLibrary from '../library/ToolLibrary';
 import BottomPanel, { type BottomTab } from './BottomPanel';
 import WorkflowTemplates from '../library/WorkflowTemplates';
-import ModelLibrary from '../library/ModelLibrary';
+import ModelSettings from '../library/ModelSettings';
 import ModuleLibrary from '../library/ModuleLibrary';
 import ModuleEditor, { type ModuleEditorHandle, type ModuleSelection } from '../library/ModuleEditor';
 import SideCard, { cardTabs, type CardTab, type TeamCardProps } from './SideCard';
@@ -95,6 +95,7 @@ import {
   projectHash,
   projectPageHash,
   projectRunHash,
+  restoreWorkflowTabs,
   simpleError,
   type ProjectPageView,
   type ProjectView,
@@ -198,7 +199,6 @@ const isNarrow = () => typeof window !== 'undefined' && window.matchMedia(narrow
 
 const navItems = [
   { view: 'templates', label: '工作流模板库', icon: 'collection' },
-  { view: 'models', label: '模型库', icon: 'cpu' },
   { view: 'agents', label: 'Agent 节点库', icon: 'person' },
   { view: 'tools', label: '能力库', icon: 'wrench' },
   { view: 'modules', label: '模块库', icon: 'boxes' },
@@ -243,7 +243,8 @@ export default function ProjectShell({
   onRegisterCommands,
   onShellState,
 }: Props) {
-  const view = routeView === 'settings' ? 'workflow' : routeView;
+  const settingsRoute = routeView === 'settings' || routeView === 'models';
+  const view = settingsRoute ? 'workflow' : routeView;
   const [settings, setSettings] = useState<SettingsPage>();
   const settingsTrigger = useRef<HTMLElement | null>(null);
   const [project, setProject] = useState<ProjectInfo>();
@@ -361,9 +362,9 @@ export default function ProjectShell({
         setProjectError('');
         if (!tabsInitialized.current) {
           tabsInitialized.current = true;
-          const remaining = new Set(result.workflows.map((workflow) => workflow.id));
-          const saved = readIdOrder(tabOrderKey).filter((id) => remaining.delete(id));
-          setOpenTabs([...saved, ...remaining]);
+          const saved = restoreWorkflowTabs(result, readPref(tabOrderKey));
+          lastActive.current = saved.active;
+          setOpenTabs(saved.tabs);
         }
       }
       return result;
@@ -480,9 +481,12 @@ export default function ProjectShell({
     const ids = new Set(project.workflows.map((workflow) => workflow.id));
     setOpenTabs((previous) => {
       const next = previous.filter((id) => ids.has(id));
+      if (workflowId && ids.has(workflowId) && !next.includes(workflowId)) {
+        return [...next, workflowId];
+      }
       return next.length === previous.length ? previous : next;
     });
-  }, [project]);
+  }, [project, workflowId]);
 
   // Per-workflow bindings: prefer an active local run, otherwise keep the confirmed/last run.
   useEffect(() => {
@@ -529,9 +533,6 @@ export default function ProjectShell({
     if (view === 'runs' || runId) void refreshRuns();
   }, [view, runId, refreshRuns]);
 
-  useEffect(() => {
-    if (workflowId && openTabs.includes(workflowId)) lastActive.current = workflowId;
-  }, [workflowId, openTabs]);
 
   useEffect(() => {
     if (!drawer) return;
@@ -625,6 +626,12 @@ export default function ProjectShell({
         ? lastActive.current
         : openTabs[0];
   const activeWorkflow = activeId ? workflowsById.get(activeId) : undefined;
+  const tabsReady = !!project && tabsInitialized.current;
+  useEffect(() => {
+    if (!tabsReady) return;
+    lastActive.current = activeId;
+    writePref(tabOrderKey, JSON.stringify({ tabs: openTabs, active: activeId }));
+  }, [tabsReady, tabOrderKey, openTabs, activeId]);
   const activeEditor = useRef(activeId);
   activeEditor.current = activeId;
   const activeState = activeId ? editorStates[activeId] : undefined;
@@ -665,7 +672,7 @@ export default function ProjectShell({
     () => (activeStreamView ? runFrames(activeStreamView.graph) : []),
     [activeStreamView],
   );
-  const runFrame = activeStreamView
+  const runFrame = mode === 'run' && activeStreamView
     ? (runFrameList.find((frame) => frame.id === runView.frameId) ?? activeStreamView.graph)
     : undefined;
   const snapshotFrameList = useMemo(
@@ -692,15 +699,15 @@ export default function ProjectShell({
 
   const viewKey = snapshot ? 'snapshot:' + snapshot.runId : (activeId ?? '');
   const expanded = overviews[viewKey];
-  const inspecting = !snapshot && (!!runView.inline || (!!runFrame && runFrame !== activeStreamView?.graph));
   const recorded = snapshot ? snapshotLiveView : activeStreamView;
-  const display = snapshot ? snapshotView : runView;
+  const viewingRecord = mode === 'snapshot' || mode === 'run';
+  // Only the team panel is independent of the run canvas's frame and selection.
+  const display: RunViewState = snapshot ? snapshotView : viewingRecord ? runView : { team: runView.team };
   const teamState = display.team;
   const teamVisible = !!teamState && teamState.open !== false && !expanded;
   const visibleCardCollapsed = teamVisible ? !teamState.cardOpen : cardCollapsed;
-  const locked = mode !== 'edit' || !!expanded || !!inspecting || teamVisible;
+  const locked = mode !== 'edit' || !!expanded || teamVisible;
   const frame = snapshot ? snapshotFrame : runFrame;
-  const viewingRecord = !!snapshot || mode === 'run' || !!inspecting;
   const matchesDraft = useMemo(
     () =>
       !!recorded &&
@@ -738,7 +745,7 @@ export default function ProjectShell({
     const layer = overview(source);
     const positions = { ...place(layer.graph, nodeTypes, false), ...source.workflow.layout };
     const sizes: Record<string, { width: number; height: number }> = {};
-    if (!activeState?.path.length && !inspecting && !snapshotFrame?.id) {
+    if (!activeState?.path.length && !display.inline && (!frame || frame === recorded?.graph) && !snapshotFrame?.id) {
       document
         .querySelectorAll<HTMLElement>('.studio-tab-pane:not([hidden]) .react-flow__node')
         .forEach((el) => {
@@ -1091,8 +1098,8 @@ export default function ProjectShell({
     if (!item || item.status !== 'Pending') setPendingTarget(undefined);
   }, [pendingTarget, activeStreamView]);
 
-  // Selection auto-switch: edit -> 属性 (unless the reader stays on 运行); running/snapshot ->
-  // expand and open 运行. Background events never change the selection.
+  // Keep the live canvas stable through both clicks of a module double-click.
+  // Only historical snapshots expand the inspector on selection.
   const selectionToken = JSON.stringify([activeId, mode, display.frameId, cardSelected,cardEdge]);
   useEffect(() => {
     if (!cardSelected && cardEdge===undefined) {
@@ -1105,10 +1112,10 @@ export default function ProjectShell({
       if (cardTabRef.current !== 'run' && !cardCollapsedRef.current) updateCardTab('properties');
       return;
     }
-    if (cardCollapsedRef.current) updateCardCollapsed(false);
+    if (mode === 'snapshot' && cardCollapsedRef.current) updateCardCollapsed(false);
     if (cardTabRef.current !== 'run') updateCardTab('run');
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [selectionToken, cardSelected, cardEdge, viewingRecord]);
+  }, [selectionToken, cardSelected, cardEdge, viewingRecord, mode]);
 
   // Git is hidden in snapshots; leave the hidden tab for a readable one.
   useEffect(() => {
@@ -1334,10 +1341,10 @@ export default function ProjectShell({
   function goPage(target: ProjectPageView) {
     if (narrow) setDrawer(false);
     setMenuOpen(false);
-    if (target === 'settings') {
+    if (target === 'settings' || target === 'models') {
       settingsTrigger.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
       clearSnapshot();
-      setSettings('project');
+      setSettings(target === 'models' ? 'models' : 'project');
       return;
     }
     clearSnapshot();
@@ -1346,7 +1353,7 @@ export default function ProjectShell({
   }
 
   function goWorkflow() {
-    const target = activeId ?? openTabs[0] ?? project?.workflows[0]?.id;
+    const target = activeId;
     if (target) openWorkflow(target);
     else {
       if (narrow) setDrawer(false);
@@ -1437,7 +1444,6 @@ export default function ProjectShell({
     const next = current.filter((tab) => tab !== id);
     next.splice(to, 0, id);
     setOpenTabs(next);
-    writePref(tabOrderKey, JSON.stringify(next));
   }
 
   function closeTabNow(id: string, navigate = true) {
@@ -1780,7 +1786,7 @@ export default function ProjectShell({
     setOpenTabs((previous) => (previous.includes(workflowIdKey) ? previous : [...previous, workflowIdKey]));
     setRunViews((previous) => ({
       ...previous,
-      [workflowIdKey]: { runId: startedRunId, inline: previous[workflowIdKey]?.inline },
+      [workflowIdKey]: { runId: startedRunId },
     }));
     clearSnapshot();
     lastActive.current = workflowIdKey;
@@ -2498,7 +2504,15 @@ export default function ProjectShell({
                 type="button"
                 className="proj-btn studio-missing"
                 title="查看缺失依赖"
-                onClick={() => goPage('settings')}
+                onClick={() => {
+                  if (project.missing.some(item => item.kind === 'model' || item.kind === 'credential')) {
+                    goPage('models');
+                  } else {
+                    if (view !== 'workflow') goWorkflow();
+                    updateBottomTab('issues');
+                    updateBottomCollapsed(false);
+                  }
+                }}
               >
                 <Icon name="exclamation-triangle" size={13} /> 缺失 {project.missing.length} 项
               </button>
@@ -2743,8 +2757,6 @@ export default function ProjectShell({
                   <Icon name="stop-fill" size={13} /> {terminating ? '终止中' : '终止'}
                 </button>
               </div>
-            ) : inspecting ? (
-              <button className="proj-btn" disabled={!!expanded || !activeStreamView} onClick={()=>showFrame(activeStreamView!.graph.id)}>返回编辑</button>
             ) : (
               <div className="studio-actions">
                 <button
@@ -2894,7 +2906,7 @@ export default function ProjectShell({
                                     active={workspaceView && editing && !locked}
                                     pane={id}
                                     locked={active ? locked : !!overviews[id] || starting===id || !!project.runs.find(r=>r.workflowId===id && r.live!==false && isActivePhase(runPhase(r.status)))}
-                                    allowLaunch={editing && mode==='edit'&&!inspecting&&!teamVisible}
+                                    allowLaunch={editing && mode === 'edit' && !teamVisible}
                                     projection={editing ? projection : undefined}
                                     navigation={editing ? (teamVisible ? null : navigation) : null}
                                     statusOverlay={editing ? editOverlay : undefined}
@@ -2997,10 +3009,9 @@ export default function ProjectShell({
                       projectId={projectId}
                       catalog={catalog}
                       types={nodeTypes}
-                      mode={inspecting?'run':mode}
+                      mode={mode}
                       inlineGraph={!localFrame ? local?.graph : undefined}
                       frames={snapshot?snapshotFrameList:runFrameList}
-                      onFrame={showFrame}
                       snapshot={!!snapshot}
                       locked={locked}
                       state={activeState}
@@ -3023,9 +3034,6 @@ export default function ProjectShell({
                       onCollapse={() => teamVisible ? updateTeamView({ cardOpen: false }) : updateCardCollapsed(true)}
                       onSelect={selectCardNode}
                       team={teamCard}
-                      onEnterTeam={(nodeId) => {
-                        enterTeamForNode(nodeId);
-                      }}
                     />}
                     {!expanded && visibleCardCollapsed && (
                       <button
@@ -3076,16 +3084,6 @@ export default function ProjectShell({
                   onFocusRun={focusRun}
                 />
               </section>
-              {view === 'models' && (
-                <ModelLibrary
-                  project={project}
-                  catalog={catalog}
-                  resourcesError={resourcesError}
-                  onReloadResources={reloadResources}
-                  onReloadProject={reloadProject}
-                  onProjectUpdate={(next) => setProject(next)}
-                />
-              )}
               {view === 'templates' && (
                 resources && catalog && nodeTypes ? (
                   <WorkflowTemplates
@@ -3161,15 +3159,25 @@ export default function ProjectShell({
           />
         )
       )}
-      {(settings || routeView === 'settings') && (
+      {(settings || settingsRoute) && (
         <SettingsDialog
-          initialPage={settings ?? 'project'}
+          initialPage={settings ?? (routeView === 'models' ? 'models' : 'project')}
+          models={project ? (
+            <ModelSettings
+              project={project}
+              catalog={catalog}
+              resourcesError={resourcesError}
+              onReloadResources={reloadResources}
+              onReloadProject={reloadProject}
+              onProjectUpdate={(next) => setProject(next)}
+            />
+          ) : <p role="status">{projectError || '正在读取工程…'}</p>}
           trigger={settingsTrigger}
           onClose={() => {
             setSettings(undefined);
             // Leaving settings from a run deep link returns to the workflow hash so a refresh
             // does not reopen the snapshot that settings closed.
-            if (routeView === 'settings' || runId) goWorkflow();
+            if (settingsRoute || runId) goWorkflow();
           }}
         >
           {project ? (
@@ -3181,7 +3189,6 @@ export default function ProjectShell({
               onProjectUpdate={(next) => setProject(next)}
               onReloadProject={reloadProject}
               onReloadResources={reloadResources}
-              onOpenPage={goPage}
             />
           ) : (
             <p role="status">{projectError || '正在读取工程…'}</p>

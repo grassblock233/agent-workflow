@@ -10,7 +10,7 @@
   border: 1px solid var(--amber-line);
   border-radius: 16px;
   padding: 10px;
-  box-shadow: 0 8px 36px #263e381a;
+  box-shadow: 0 8px 36px rgb(0 0 0 / 10%);
 }
 .pending-panel > .row {
   flex-wrap: nowrap;

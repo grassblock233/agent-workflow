@@ -31,7 +31,12 @@ function failure(fn: () => unknown): Error {
 }
 function setup(t: TestContext) {
   const root = mkdtempSync(join(tmpdir(), 'weave library '));
-  t.after(() => rmSync(root, { recursive: true, force: true }));
+  // Windows 不允许在 SQLite 句柄关闭前移除临时目录。
+  const pending: Service[] = [];
+  t.after(async () => {
+    for (const service of pending) await service.close();
+    rmSync(root, { recursive: true, force: true });
+  });
   const dir = (name: string) => {
     const path = join(root, name);
     mkdirSync(path, { recursive: true });
@@ -64,8 +69,37 @@ function setup(t: TestContext) {
       ...(options.client ? { client: options.client } : {}),
     });
   };
-  return { root, dir, createService };
+  return { root, dir, createService, closeAfter: (service: Service) => pending.push(service) };
 }
+
+test('模型配置：批量提交失败时回滚提供商、模型和密钥，重试保留单份资源', async t => {
+  const { createService, closeAfter } = setup(t);
+  const service = createService();
+  closeAfter(service);
+  const id = 'sample-gateway';
+  const first = { ...defaults.model, providerId: id, id: 'alpha', images: true };
+  const save = (maxOutput: number) => service.legacyCommand({
+    method: 'POST', name: 'providers', command: 'POST providers', target: 'providers',
+    key: 'save-provider-' + maxOutput,
+    body: {
+      id, value: defaults.provider, key: 'test-provider-key', expectedVersion: 0,
+      models: [
+        { expectedVersion: 0, value: first },
+        { expectedVersion: 0, value: { ...first, id: 'beta', maxOutput } },
+      ],
+    },
+  });
+  await assert.rejects(save(first.window), /INVALID_MODEL/);
+  assert.equal(service.library.credential(id, defaults.provider), undefined);
+  assert.ok(!service.library.catalog().providers.some(p => p.id === id));
+  assert.ok(!service.library.catalog().models.some(m => m.value.providerId === id));
+  await save(128);
+  await save(128);
+  const catalog = service.library.catalog();
+  assert.equal(catalog.models.filter(m => m.value.providerId === id).length, 2);
+  assert.ok(catalog.providers.find(p => p.id === id)?.value.available);
+  assert.doesNotMatch(JSON.stringify(catalog), /test-provider-key/);
+});
 function agentGraph(template: string, label?: string): Graph {
   return {
     nodes: [
@@ -96,9 +130,9 @@ function resourceFile(kind: 'workflow' | 'module', id: string, name: string, val
 }
 
 test('工程库合并：工程覆盖全局、作用域/版本、引用位置含子图', async (t) => {
-  const { dir, createService } = setup(t);
+  const { dir, createService, closeAfter } = setup(t);
   const service = createService();
-  t.after(() => service.close());
+  closeAfter(service);
   const info = service.projects.create({ name: '库工程', path: dir('library'), templateId: 'blank' });
   const initial = service.projects.libraryAgents(info.id).agents;
   assert.equal(
@@ -228,9 +262,9 @@ test('工程库合并：工程覆盖全局、作用域/版本、引用位置含�
 });
 
 test('从内置/全局复制角色：当前正文、旧版本拒绝、id/名称冲突与覆盖', async (t) => {
-  const { dir, createService } = setup(t);
+  const { dir, createService, closeAfter } = setup(t);
   const service = createService();
-  t.after(() => service.close());
+  closeAfter(service);
   const info = service.projects.create({ name: '复制工程', path: dir('import'), templateId: 'blank' });
   const imported = service.projects.importAgent(info.id, { id: 'analyst', scope: 'builtin' });
   assert.equal(imported.id, 'analyst');
@@ -348,9 +382,9 @@ test('从内置/全局复制角色：当前正文、旧版本拒绝、id/名称�
 });
 
 test('发布角色到全局：覆盖当前正文、内置只读、并发校验与凭据拒绝', async (t) => {
-  const { dir, createService } = setup(t);
+  const { dir, createService, closeAfter } = setup(t);
   const service = createService({ key: 'fixture-key' });
-  t.after(() => service.close());
+  closeAfter(service);
   const info = service.projects.create({ name: '发布工程', path: dir('publish'), templateId: 'blank' });
   const first = service.projects.createAgent(info.id, {
     id: 'pub',
@@ -466,9 +500,9 @@ test('发布角色到全局：覆盖当前正文、内置只读、并发校验�
 });
 
 test('角色引用查询与删除替换：拒绝被引用、替换为工程角色并重写子图', async (t) => {
-  const { dir, createService } = setup(t);
+  const { dir, createService, closeAfter } = setup(t);
   const service = createService();
-  t.after(() => service.close());
+  closeAfter(service);
   const info = service.projects.create({ name: '删除工程', path: dir('remove'), templateId: 'blank' });
   service.projects.createAgent(info.id, {
     id: 'target',
@@ -574,9 +608,9 @@ test('角色引用查询与删除替换：拒绝被引用、替换为工程角�
 });
 
 test('删除角色替换为全局或内置角色时节点引用不带版本', async (t) => {
-  const { dir, createService } = setup(t);
+  const { dir, createService, closeAfter } = setup(t);
   const service = createService();
-  t.after(() => service.close());
+  closeAfter(service);
   const info = service.projects.create({
     name: '全局替换',
     path: dir('replace-global'),
@@ -622,9 +656,9 @@ test('删除角色替换为全局或内置角色时节点引用不带版本', as
 });
 
 test('模块库：内置模块、工程模块覆盖与引用位置', async (t) => {
-  const { dir, createService } = setup(t);
+  const { dir, createService, closeAfter } = setup(t);
   const service = createService();
-  t.after(() => service.close());
+  closeAfter(service);
   const projectPath = dir('modules');
   const info = service.projects.create({
     name: '模块工程',
@@ -730,7 +764,7 @@ test('模块库：内置模块、工程模块覆盖与引用位置', async (t) =
 });
 
 test('缺失依赖修复：补模型/凭据/模块后 missing 清空', async (t) => {
-  const { root, dir, createService } = setup(t);
+  const { root, dir, createService, closeAfter } = setup(t);
   const projectPath = dir('missing-model');
   const noModel = createService({ defaults: false, db: 'nomodel.db', stateDir: 'nomodel-local' });
   const noModelInfo = noModel.projects.create({
@@ -744,7 +778,7 @@ test('缺失依赖修复：补模型/凭据/模块后 missing 清空', async (t)
   );
   await noModel.close();
   const withModel = createService({ db: 'nomodel.db', stateDir: 'nomodel-local', key: 'fix-key' });
-  t.after(() => withModel.close());
+  closeAfter(withModel);
   const repaired = withModel.projects.open({ path: projectPath });
   assert.deepEqual(repaired.missing, []);
 
@@ -790,15 +824,15 @@ test('缺失依赖修复：补模型/凭据/模块后 missing 清空', async (t)
   assert.deepEqual(moduleIds, [], '内联组合不依赖同名模板');
   await noTemplates.close();
   const restored = createService({ db: 'modules.db', stateDir: 'modules-local', key: 'fix-key' });
-  t.after(() => restored.close());
+  closeAfter(restored);
   assert.deepEqual(restored.projects.open({ path: modulePath }).missing, []);
   assert.equal(root.length > 0, true);
 });
 
 test('缺失角色可修复：缺失时仍可保存，复制角色后校验通过', async (t) => {
-  const { dir, createService } = setup(t);
+  const { dir, createService, closeAfter } = setup(t);
   const service = createService({ key: 'fixture-key' });
-  t.after(() => service.close());
+  closeAfter(service);
   const info = service.projects.create({ name: '缺角色', path: dir('missing-agent'), templateId: 'blank' });
   service.projects.createAgent(info.id, {
     id: 'temp',
@@ -835,9 +869,9 @@ test('缺失角色可修复：缺失时仍可保存，复制角色后校验通�
 });
 
 test('模型 tools:false 且角色需要工具：missing 标记且校验定位到节点，修复后清空', async (t) => {
-  const { dir, createService } = setup(t);
+  const { dir, createService, closeAfter } = setup(t);
   const service = createService({ key: 'fixture-key' });
-  t.after(() => service.close());
+  closeAfter(service);
   service.library.publish(
     'models',
     { ...defaults.model, id: 'notools', name: '无工具模型', tools: false },
@@ -886,7 +920,7 @@ test('模型 tools:false 且角色需要工具：missing 标记且校验定位�
 });
 
 test('供应商连接测试：成功、缺凭据、失败分类与响应不含密钥', async (t) => {
-  const { createService } = setup(t);
+  const { createService, closeAfter } = setup(t);
   const requests: Request[] = [];
   const successClient = (m: Model): Client => ({
     model: m,
@@ -901,7 +935,7 @@ test('供应商连接测试：成功、缺凭据、失败分类与响应不含�
     stateDir: false,
     key: 'super-secret-key-123',
   });
-  t.after(() => service.close());
+  closeAfter(service);
   const ok = await service.testProvider('default', { modelId: 'default' });
   assert.equal(ok.ok, true);
   assert.equal(ok.code, undefined);
@@ -1007,7 +1041,7 @@ test('供应商连接测试：成功、缺凭据、失败分类与响应不含�
 });
 
 test('重启刷新内置工作流模板，保留同 ID 的个人定义，未变化时不重复写入', t => {
-  const { createService } = setup(t);
+  const { createService, closeAfter } = setup(t);
   const seed = createService({ templates: false });
   const graph = agentGraph('designer');
   seed.db.publish('workflows', 'requirement-analysis', 0, { name: '旧模板', builtIn: true, graph });
@@ -1018,7 +1052,7 @@ test('重启刷新内置工作流模板，保留同 ID 的个人定义，未变�
   assert.equal(service.library.current('workflows', 'group-chat').value.name, '个人工作流');
   service.close();
   const restart = createService();
-  t.after(() => restart.close());
+  closeAfter(restart);
   assert.equal(restart.library.current('workflows', 'requirement-analysis').version, 2);
 });
 

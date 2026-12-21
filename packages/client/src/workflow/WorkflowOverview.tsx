@@ -70,23 +70,23 @@ export function overviewScene(view: OverviewView, types: NodeCatalog, cards: Flo
       if (!a || !b) return;
       const path = JSON.stringify(a.item.path.slice(0, -1));
       const selected = state.edge?.path === path && state.edge.index === index;
-      const back = edge.kind === 'feedback' || edge.kind === 'memory' || b.item.rank <= a.item.rank;
-      const dx = offset(from(edge), from, index),
-        dy = offset(to(edge), to, index);
-      const x = left + a.x + (inner && !back ? a.width / 2 + dx : a.width);
-      const y = top + a.y + (inner && !back ? a.height : a.height / 2 + dx);
-      const u = left + b.x + (inner ? (back ? b.width : b.width / 2 + dy) : 0);
-      const v = top + b.y + (inner && !back ? 0 : b.height / 2 + dy);
-      let d;
-      if (back) {
-        const track = inner
-          ? left + layout.width - 8 - 20 * lane++
-          : top + Math.max(...layout.boxes.map((b) => b.y + b.height)) + 32 + 24 * lane++;
-        d = inner
-          ? 'H' + track + ' V' + v + ' H' + u
-          : 'h18 V' + track + ' H' + (u - 18) + ' V' + v + ' H' + u;
-      } else if (inner) d = 'C' + [x, (y + v) / 2, u, (y + v) / 2, u, v].join(' ');
-      else d = 'C' + [(x + u) / 2, y, (x + u) / 2, v, u, v].join(' ');
+      const route = layout.routes?.get(index);
+      const back = route?.back ?? true;
+      const x = left + (route?.start.x ?? a.x + a.width);
+      const y = top + (route?.start.y ?? a.y + a.height / 2 + offset(from(edge), from, index));
+      const u = left + (route?.end.x ?? b.x);
+      const v = top + (route?.end.y ?? b.y + b.height / 2 + offset(to(edge), to, index));
+      let d = `M${x} ${y}`;
+      if (!route) {
+        const track = top + Math.max(...layout.boxes.map((b) => b.y + b.height)) + 32 + 24 * lane++;
+        d += `h18 V${track} H${u - 18} V${v} H${u}`;
+      } else if (route.bends.length) {
+        for (const point of route.bends) d += ` L${left + point.x} ${top + point.y}`;
+        d += ` L${u} ${v}`;
+      } else {
+        const mid = (y + v) / 2;
+        d += ` C${x} ${mid} ${u} ${mid} ${u} ${v}`;
+      }
       const label = from(edge) + ' → ' + to(edge) + ' · ' + (index + 1);
       const isTeam = !!layout.layer.team;
       lines.push(
@@ -96,7 +96,7 @@ export function overviewScene(view: OverviewView, types: NodeCatalog, cards: Flo
             'overview-link' +
             (isTeam ? ' team-link' : '') +
             (selected ? ' selected' : '') +
-            (back ? ' back' : '')
+            (back ? ' back' : route?.bends.length ? ' bypass' : '')
           }
           onClick={(event) => {
             event.stopPropagation();
@@ -104,19 +104,26 @@ export function overviewScene(view: OverviewView, types: NodeCatalog, cards: Flo
           }}
         >
           <title>{label}</title>
+          <path d={d} fill="none" />
           {edge.kind === 'feedback' && (
-            <text x={x + 4} y={y - 6} stroke="none" fontSize={12}>
-              回边 {current.get(pathKey(a.item))?.used ?? 0}/{edge.limit ?? 3}
-            </text>
+            <g transform={route?.label
+              ? `translate(${left + route.label.x} ${top + route.label.y})`
+              : `translate(${x + 4} ${y - 10})`}>
+              {route?.label && (
+                <rect x={-route.label.width / 2} y={-11} width={route.label.width} height={22} rx={7} />
+              )}
+              <text textAnchor={route?.label ? 'middle' : 'start'} dominantBaseline="central" fontSize={12}>
+                打回 {current.get(pathKey(a.item))?.used ?? 0}/{edge.limit ?? 3}
+              </text>
+            </g>
           )}
-          <path d={'M' + x + ' ' + y + d} fill="none" />
-          <circle cx={x} cy={y} r={4} />
+          <circle cx={x} cy={y} r={2.8} />
           <polygon
-            transform={'translate(' + u + ' ' + v + ') rotate(' + (inner ? (back ? 180 : 90) : 0) + ')'}
-            points="0,0 -9,-5 -9,5"
+            transform={'translate(' + u + ' ' + v + ') rotate(' + (route?.angle ?? 0) + ')'}
+            points="0,0 -7,-4 -7,4"
           />
           <path
-            d={'M' + x + ' ' + y + d}
+            d={d}
             stroke="transparent"
             strokeWidth={14}
             fill="none"
@@ -162,6 +169,7 @@ export function overviewScene(view: OverviewView, types: NodeCatalog, cards: Flo
               {!inner && interfacesFor(item, types)}
               <button
                 type="button"
+                className="overview-title"
                 aria-label={name}
                 title={item.issue ?? name}
                 onClick={(e) => {
@@ -180,7 +188,9 @@ export function overviewScene(view: OverviewView, types: NodeCatalog, cards: Flo
                 }}
               >
                 <Icon
-                  name={item.child ? 'diagram-3' : node.type === 'agent' ? 'person' : 'square'}
+                  name={item.child ? 'diagram-3' : node.type === 'agent' ? 'person' :
+                    node.type === 'start' ? 'play-fill' : node.type === 'end' ? 'stop-fill' :
+                    node.type === 'tool' ? 'wrench' : 'square'}
                   size={15}
                 />
                 <strong>{name}</strong>

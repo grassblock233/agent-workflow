@@ -21,6 +21,7 @@ export type Card = {
   name: string;
   kind: Kind;
   shape: Shape;
+  dependenciesOnly?: boolean;
   labels?: { inputs: Record<string, string>; outputs: Record<string, string> };
   label: string;
   selected: boolean;
@@ -121,6 +122,7 @@ export function PortCard({ data }: NodeProps) {
     name,
     kind,
     shape,
+    dependenciesOnly,
     overlay,
     label,
     selected,
@@ -208,11 +210,13 @@ export function PortCard({ data }: NodeProps) {
           {overlay.reason}
         </small>
       )}
-      <div className="port-grid">
-        {handles(shape.inputs, true)}
-        {handles(shape.outputs, false)}
-      </div>
-      {kind === 'agent' && (data as Card).memoryAllowed && (
+      {!dependenciesOnly && (
+        <div className="port-grid">
+          {handles(shape.inputs, true)}
+          {handles(shape.outputs, false)}
+        </div>
+      )}
+      {!dependenciesOnly && kind === 'agent' && (data as Card).memoryAllowed && (
         <div className="port">
           <Handle type="target" position={Position.Left} id={memoryHandle} className="data-port" />
           <small>记忆</small>

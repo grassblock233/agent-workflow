@@ -87,7 +87,7 @@ SSE 响应保持 `text/event-stream`、原事件边界与增量到达，不先�
 
 ## 主题与窗口几何
 
-侧栏底部菜单的“设置” → “通用设置”通过 `setTheme` 请求主进程保存 `system`、`light` 或 `dark` 到 `desktop.json`。主进程验证来源和主题值，保存成功后更新 `nativeTheme.themeSource`。`WindowState.themeSource` 表示用户选择，`theme` 表示实际生效的配色。即使切换前后实际配色相同，窗口也会收到偏好更新。`nativeTheme` 变化时广播给所有窗口；页面把配色写入 `document.documentElement.dataset.theme`，工作台 `tokens.css` 与加载/故障页 `pages.css` 同时提供 `data-theme` 覆盖和 `prefers-color-scheme` 默认值。标题栏、工作台、加载页与故障页共用变量，浅色与深色都提供可见的焦点描边与菜单对比。加载页与故障页的本机标题条由 `pages/chrome.js` 驱动窗口控制、最大化状态与主题同步。
+侧栏底部菜单的“设置” → “通用设置”通过 `setTheme` 请求主进程保存 `system`、`light` 或 `dark` 到 `desktop.json` 的 `theme` 字段。主题色通过同一通道单独保存到 `accent` 字段，可选 `gray`（默认）、`green`、`blue`、`purple`。主进程验证来源和值，只更新选中的字段。明暗模式保存成功后更新 `nativeTheme.themeSource`，主题色由 `WindowState.accent` 同步到页面的 `data-accent` 属性。`WindowState.themeSource` 表示用户选择，`theme` 表示实际生效的配色。即使切换前后实际配色相同，窗口也会收到偏好更新。`nativeTheme` 变化时广播给所有窗口；页面把配色写入 `document.documentElement.dataset.theme`，工作台 `tokens.css` 与加载/故障页 `pages.css` 同时提供 `data-theme` 覆盖和 `prefers-color-scheme` 默认值。标题栏、工作台、加载页与故障页共用变量，浅色与深色都提供可见的焦点描边与菜单对比。加载页与故障页的本机标题条由 `pages/chrome.js` 驱动窗口控制、最大化状态与主题同步。
 
 欢迎窗口按角色、工程窗口按工程 ID 把正常尺寸、位置与最大化状态保存到配置目录 `window-state.json`。恢复前在工作区集合上核对可见区域：仍在可见区域时限制到所选工作区；外接屏移除、越界或可见区域过小时回落到主工作区居中；尺寸不低于最小尺寸且不超过工作区。最大化状态随窗口记录恢复。全局布局偏好继续使用现有 `weave.studio.*` 等本机键；打开标签、选区与视口保持各窗口内存状态，不写入跨窗口共享的工程级键。
 

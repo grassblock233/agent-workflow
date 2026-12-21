@@ -4,7 +4,7 @@ import type { Graph, Workflow } from '@weave/contracts';
 import type { NodeCatalog } from '../src/api/index';
 import {
   copyNodes,
-  draftForAddition,
+  draftForEdit,
   nextNodePosition,
   place,
   pasteNodes,
@@ -116,6 +116,27 @@ test('控制边改接保留二分支，拒绝非法来源、混合端口和重�
   assert.equal(branch.edges[0].to, 'sink');
 });
 
+test('断线保留初始横排，只有出口拖过时重连也保留入口位置', () => {
+  const draft: Workflow = {
+    name: '新工作流',
+    graph: { nodes: [graph.nodes[0], graph.nodes[2]], edges: [graph.edges[0]] },
+  };
+  const before = place(draft.graph, catalog, false);
+  const disconnected = draftForEdit(draft, [], catalog);
+  disconnected.graph.edges = [];
+  assert.deepEqual(disconnected.layout, before);
+  assert.equal(draft.layout, undefined);
+  assert.equal(draft.graph.edges.length, 1);
+
+  const moved = { x: 510, y: 130 };
+  const partial = { ...disconnected, layout: { sink: moved } };
+  const reconnected = draftForEdit(partial, [], catalog);
+  reconnected.graph.edges.push(graph.edges[0]);
+  assert.deepEqual(reconnected.layout, { in: place(partial.graph, catalog, false).in, sink: moved });
+  assert.notDeepEqual(reconnected.layout.in, before.in);
+  assert.deepEqual(partial.layout, { sink: moved });
+});
+
 test('添加前只补齐当前子图的缺失坐标，保留拖动位置和撤销快照', () => {
   const inner: Graph = {
     nodes: [
@@ -130,7 +151,7 @@ test('添加前只补齐当前子图的缺失坐标，保留拖动位置和撤�
     layout: { sub: { x: 20, y: 30 }, 'sub/agent': { x: 50, y: 400 } },
   };
   const before = structuredClone(draft);
-  const next = draftForAddition(draft, ['sub'], catalog);
+  const next = draftForEdit(draft, ['sub'], catalog);
   const graph = subgraph(next, ['sub']);
   const pos = nextNodePosition(graph, layerLayout(next.layout, ['sub']), catalog);
   assert.ok(pos.y > 400);

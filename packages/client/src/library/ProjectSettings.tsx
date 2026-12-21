@@ -19,10 +19,6 @@ import {
   cleanErrorMessage,
   describeProjectError,
   errorCode,
-  missingDependencyText,
-  missingKindLabel,
-  modelOptionLabel,
-  type ProjectPageView,
 } from '../projects/logic';
 
 type Props = {
@@ -33,22 +29,7 @@ type Props = {
   onProjectUpdate: (project: ProjectInfo) => void;
   onReloadProject: () => Promise<ProjectInfo>;
   onReloadResources: () => Promise<void> | void;
-  onOpenPage: (view: ProjectPageView) => void;
 };
-
-function fixView(kind: string): ProjectPageView | undefined {
-  if (kind === 'model' || kind === 'credential' || kind === 'tool') return 'models';
-  if (kind === 'agent') return 'agents';
-  if (kind === 'module') return 'modules';
-  return undefined;
-}
-
-function fixLabel(kind: string): string {
-  if (kind === 'model' || kind === 'credential' || kind === 'tool') return '前往模型库';
-  if (kind === 'agent') return '前往 Agent 节点库';
-  if (kind === 'module') return '前往模块库';
-  return '';
-}
 
 export default function ProjectSettings({
   projectId,
@@ -58,15 +39,12 @@ export default function ProjectSettings({
   onProjectUpdate,
   onReloadProject,
   onReloadResources,
-  onOpenPage,
 }: Props) {
   const [name, setName] = useState(project.name);
   const [nameBusy, setNameBusy] = useState(false);
   const notify = useSuccessToast();
   const report = useErrorToast();
   const [nameError, setNameError] = useState('');
-  const [modelBusy, setModelBusy] = useState(false);
-  const [recheckBusy, setRecheckBusy] = useState(false);
   const workspace = catalog?.workspaces.find((row) => row.id === projectId);
   const [grants, setGrants] = useState<Record<string, string>>(() => ({
     ...(workspace?.value.grants ?? {}),
@@ -107,20 +85,6 @@ export default function ProjectSettings({
       report(describeProjectError(failure, 'library'));
     } finally {
       setNameBusy(false);
-    }
-  }
-
-  async function setDefaultModel(value: string) {
-    if (modelBusy) return;
-    setModelBusy(true);
-    try {
-      const updated = await projects.update(projectId, { defaultModelId: value || null });
-      onProjectUpdate(updated);
-      notify('默认模型已更新。');
-    } catch (failure) {
-      report(describeProjectError(failure, 'library'));
-    } finally {
-      setModelBusy(false);
     }
   }
 
@@ -178,23 +142,6 @@ export default function ProjectSettings({
     }
   }
 
-  async function recheck() {
-    if (recheckBusy) return;
-    setRecheckBusy(true);
-    try {
-      const updated = await onReloadProject();
-      if (updated.missing.length) {
-        report(`重新检查完成：仍有 ${updated.missing.length} 项依赖缺失。`);
-      } else {
-        notify('重新检查完成：依赖检查通过。');
-      }
-    } catch (failure) {
-      report(describeProjectError(failure, 'library'));
-    } finally {
-      setRecheckBusy(false);
-    }
-  }
-
   async function saveGrants(event: FormEvent) {
     event.preventDefault();
     if (grantsBusy || !workspace) return;
@@ -217,31 +164,6 @@ export default function ProjectSettings({
     } finally {
       setGrantsBusy(false);
     }
-  }
-
-  function describeMissing(item: ProjectInfo['missing'][number]): {
-    label: string;
-    detail: string;
-  } {
-    const detailId = cleanErrorMessage(item.reason);
-    const model =
-      item.kind === 'credential'
-        ? catalog?.models.find((row) => row.id === detailId)
-        : item.kind === 'model'
-          ? catalog?.models.find((row) => row.id === item.id)
-          : undefined;
-    if (item.kind === 'credential') {
-      const provider = catalog?.providers.find((row) => row.id === item.id);
-      return {
-        label: provider?.value.name ?? item.id,
-        detail:
-          missingDependencyText(item) +
-          (model ? ' · 模型 ' + (model.value.name || model.value.id) : ''),
-      };
-    }
-    if (item.kind === 'model' && model)
-      return { label: model.value.name || model.value.id, detail: missingDependencyText(item) };
-    return { label: item.id, detail: missingDependencyText(item) };
   }
 
   return (
@@ -301,35 +223,6 @@ export default function ProjectSettings({
               </button>
             </dd>
           </div>
-          <div>
-            <dt>默认模型</dt>
-            <dd>
-              {catalog ? (
-                <select
-                  aria-label="工程默认模型"
-                  className="lib-inline-select"
-                  value={project.defaultModelId ?? ''}
-                  disabled={modelBusy}
-                  onChange={(event) => void setDefaultModel(event.target.value)}
-                >
-                  <option value="">使用默认模型</option>
-                  {catalog.models.map((model) => (
-                    <option key={model.id} value={model.id}>
-                      {modelOptionLabel(model)}
-                    </option>
-                  ))}
-                  {project.defaultModelId &&
-                    !catalog.models.some((model) => model.id === project.defaultModelId) && (
-                      <option value={project.defaultModelId}>
-                        {project.defaultModelId}（模型不存在）
-                      </option>
-                    )}
-                </select>
-              ) : (
-                (project.defaultModelId ?? '使用默认模型')
-              )}
-            </dd>
-          </div>
         </dl>
         {movePreview && (
           <div className="proj-field" role="group" aria-label="迁移工程预览">
@@ -375,51 +268,6 @@ export default function ProjectSettings({
         )}
       </section>
 
-      <section className="lib-card">
-        <header className="lib-card-head">
-          <div>
-            <h2>
-              <Icon name="boxes" size={17} /> {project.missing.length ? '缺失依赖' : '依赖完整'}
-            </h2>
-          </div>
-          <button
-            type="button"
-            className="proj-btn"
-            disabled={recheckBusy}
-            onClick={() => void recheck()}
-          >
-            <Icon name="arrow-clockwise" size={14} /> {recheckBusy ? '检查中…' : '重新检查'}
-          </button>
-        </header>
-        {project.missing.length > 0 && (
-          <ul className="lib-missing-list">
-            {project.missing.map((item) => {
-              const view = fixView(item.kind);
-              const described = describeMissing(item);
-              return (
-                <li key={item.kind + ':' + item.id}>
-                  <div>
-                    <strong>
-                      <span className="proj-badge">{missingKindLabel(item.kind)}</span>{' '}
-                      {described.label}
-                    </strong>
-                    <small>{described.detail}</small>
-                  </div>
-                  {view ? (
-                    <button type="button" className="proj-btn" onClick={() => onOpenPage(view)}>
-                      {fixLabel(item.kind)}
-                    </button>
-                  ) : (
-                    <small className="lib-muted">
-                      请在运行前处理该依赖（Git/文件等本机条件）。
-                    </small>
-                  )}
-                </li>
-              );
-            })}
-          </ul>
-        )}
-      </section>
       <section className="lib-card">
         <header className="lib-card-head">
           <div>

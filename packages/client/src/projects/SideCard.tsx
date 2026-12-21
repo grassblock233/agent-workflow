@@ -61,7 +61,6 @@ export function visibleCardTabs(snapshot: boolean): CardTab[] {
 type Props = {
   inlineGraph?:import('@weave/contracts').Graph;
   frames?:PublicFrame[];
-  onFrame?:(id:string)=>void;
   collapsed: boolean;
   tab: CardTab;
   project: ProjectInfo;
@@ -95,7 +94,6 @@ type Props = {
   /** Team view overrides the card body with TeamInspector / TeamEdgeInspector. */
   team?: TeamCardProps;
   /** Run-page entry into the main-canvas team view for a selected supervisor node. */
-  onEnterTeam?: (nodeId: string) => void;
 };
 
 const nodeGroups: Record<Kind, string> = {
@@ -353,7 +351,7 @@ export function ModuleCardPanel({
 }
 
 export default function SideCard({
-  frames,onFrame,inlineGraph,
+  frames,inlineGraph,
   collapsed,
   tab,
   project,
@@ -380,7 +378,6 @@ export default function SideCard({
   onCollapse,
   onSelect,
   team,
-  onEnterTeam,
 }: Props) {
   const tabs = useMemo(() => cardTabs.filter((item) => visibleCardTabs(snapshot).includes(item.id)), [snapshot]);
   const activeTab = tabs.some((item) => item.id === tab) ? tab : 'properties';
@@ -527,7 +524,7 @@ export default function SideCard({
     >
         {inlineGraph && (activeTab==='properties'||activeTab==='run') && (
           <section className="overview-details stack">
-            <p>尚无执行帧</p>
+            {activeTab === 'properties' && <p>尚无执行帧</p>}
             <pre>{JSON.stringify(edge===undefined?inlineGraph.nodes.find(n=>n.id===selected):inlineGraph.edges[edge],null,2)}</pre>
           </section>
         )}
@@ -547,10 +544,6 @@ export default function SideCard({
         )}
         {!collapsed && !inlineGraph && activeTab === 'run' && (
           <>
-            {view && frames && frames.length>1 && <label className="run-frame-select">执行帧
-              <select aria-label="选择子图帧" value={frame?.id} onChange={event=>onFrame?.(event.target.value)}>
-                {frames.map((item,index)=><option key={item.id} value={item.id}>{index?'子图 '+index:'根图'} · {item.status}</option>)}
-              </select></label>}
             {snapshot && view && frame ? (
               <RunInspector
                 projectId={projectId}
@@ -566,7 +559,6 @@ export default function SideCard({
                 overlay={selectedOverlay}
                 mode="snapshot"
                 onEdgeClose={() => onSelect(undefined)}
-                onEnterTeam={onEnterTeam}
               />
             ) : mode === 'run' && view && frame ? (
               <RunInspector
@@ -584,7 +576,6 @@ export default function SideCard({
                 fragments={fragments}
                 mode="run"
                 onEdgeClose={() => onSelect(undefined)}
-                onEnterTeam={onEnterTeam}
               />
             ) : hasLast && lastView ? (
               <RunInspector
@@ -600,7 +591,6 @@ export default function SideCard({
                 overlay={lastSelectedOverlay}
                 mode="last"
                 onEdgeClose={() => onSelect(undefined)}
-                onEnterTeam={onEnterTeam}
               />
             ) : (
               <RunEmptyState beforeFirstRun={mode === 'edit'} />

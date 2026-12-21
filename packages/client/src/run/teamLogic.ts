@@ -588,8 +588,7 @@ export type TeamGraphModel = {
 
 const CARD_WIDTH = 252;
 const COLUMN_STEP = 360;
-const ROW_STEP = 224;
-const MEMBER_TOP = 236;
+const ROW_STEP = 156;
 
 function clean(part: string | undefined): string {
   return (part ?? '').trim();
@@ -854,7 +853,7 @@ export function buildTeamGraphModel(input: BuildTeamGraphInput): TeamGraphModel 
     for (const [index, member] of sorted.entries()) {
       layout[member.id] = {
         x: (index - (sorted.length - 1) / 2) * COLUMN_STEP,
-        y: MEMBER_TOP + rank * ROW_STEP,
+        y: (rank + 1) * ROW_STEP,
       };
     }
   }

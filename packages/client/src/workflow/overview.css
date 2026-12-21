@@ -1,4 +1,5 @@
 .overview-box {
+  box-sizing: border-box;
   width: 100%;
   height: 100%;
   border: 1px solid var(--line-strong);
@@ -7,18 +8,15 @@
   box-shadow: 0 3px 10px #1231;
 }
 .overview-box.expanded {
-  background: color-mix(in srgb, var(--accent) 4%, transparent);
-  border-color: var(--accent);
+  background: color-mix(in srgb, var(--surface) 82%, transparent);
+  border-color: color-mix(in srgb, var(--accent) 58%, var(--line-strong));
 }
 .overview-box.picked,
 .proj-btn[aria-pressed='true'] {
   outline: 2px solid var(--accent);
   background: var(--accent-soft);
 }
-.overview-box.expanded.picked {
-  background: transparent;
-}
-.overview-box button {
+.overview-box .overview-title {
   pointer-events: auto;
   width: 100%;
   height: 100%;
@@ -29,11 +27,22 @@
   color: var(--ink);
   background: transparent;
   border: 0;
+  border-radius: 11px;
   cursor: pointer;
   font-size: 14px;
 }
-.overview-box.expanded button {
-  height: 38px;
+.overview-box.expanded .overview-title {
+  height: 41px;
+  border-radius: 11px 11px 0 0;
+  background: var(--accent-soft);
+  box-shadow: inset 0 -1px var(--accent-line);
+}
+.overview-box .overview-title:hover {
+  background: color-mix(in srgb, var(--accent) 17%, var(--surface));
+}
+.overview-title > :first-child {
+  color: var(--accent);
+  flex: none;
 }
 .overview-box strong {
   overflow: hidden;
@@ -57,14 +66,30 @@
   stroke: var(--muted);
   fill: var(--muted);
   stroke-width: 1.7;
+  stroke-linejoin: round;
   pointer-events: stroke;
   cursor: pointer;
+}
+.overview-link.bypass > path:first-of-type {
+  stroke-dasharray: 5 4;
+}
+.overview-link rect {
+  fill: var(--surface);
+  stroke-width: 1;
+  pointer-events: all;
+}
+.overview-link text {
+  stroke: none;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  pointer-events: all;
 }
 .overview-link.back {
   stroke: var(--amber);
   fill: var(--amber);
 }
-.overview-link.selected {
+.overview-link.selected,
+.overview-link:hover {
   stroke: var(--accent);
   fill: var(--accent);
   stroke-width: 3;

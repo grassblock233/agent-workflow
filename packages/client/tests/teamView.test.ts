@@ -497,7 +497,6 @@ test('团队侧卡复用普通节点过程，任务、消息和依赖详情独�
   const emptyHtml = renderCard();
   assert.match(emptyHtml, /在画布上选择一个节点/);
 
-  // Run page: selected supervisor keeps ordinary inspector behavior plus an "进入团队" entry.
   const runHtml = renderToStaticMarkup(
     createElement(RunInspector, {
       projectId: 'project-1',
@@ -510,14 +509,12 @@ test('团队侧卡复用普通节点过程，任务、消息和依赖详情独�
       online: true,
       mode: 'run',
       onEdgeClose: () => undefined,
-      onEnterTeam: () => undefined,
       nodes: { nodes: [], operators: [], tools: [] },
     }),
   );
   assert.match(runHtml, /编排并执行/);
-  assert.match(runHtml, /进入团队/);
+  assert.doesNotMatch(runHtml, /进入团队/);
   assert.doesNotMatch(runHtml, /team-view|team-diagram|团队图/);
-  // The same inspector in a snapshot shows the read-only badge and still offers the entry.
   const snapshotHtml = renderToStaticMarkup(
     createElement(RunInspector, {
       projectId: 'project-1',
@@ -530,10 +527,9 @@ test('团队侧卡复用普通节点过程，任务、消息和依赖详情独�
       online: false,
       mode: 'snapshot',
       onEdgeClose: () => undefined,
-      onEnterTeam: () => undefined,
       nodes: { nodes: [], operators: [], tools: [] },
     }),
   );
   assert.match(snapshotHtml, /只读快照/);
-  assert.match(snapshotHtml, /进入团队/);
+  assert.doesNotMatch(snapshotHtml, /进入团队/);
 });

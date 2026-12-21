@@ -576,6 +576,7 @@ export default function TeamWorkspace(props: TeamWorkspaceProps) {
           layout={model.layout}
           types={nodeTypes}
           readOnly
+          dependenciesOnly
           visible={active}
           selected={selectedNodeId}
           edge={selectedEdgeIndex}

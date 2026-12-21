@@ -5,8 +5,13 @@ import { dirname } from 'node:path';
 export const DESKTOP_THEMES = ['system', 'light', 'dark'] as const;
 export type DesktopTheme = (typeof DESKTOP_THEMES)[number];
 
-export type DesktopConfig = { theme: DesktopTheme };
-export const DEFAULT_DESKTOP_CONFIG: DesktopConfig = { theme: 'system' };
+export type DesktopAccent = import('../shared/bridge').WindowState['accent'];
+export type DesktopConfig = { theme: DesktopTheme; accent: DesktopAccent };
+export const DEFAULT_DESKTOP_CONFIG: DesktopConfig = { theme: 'system', accent: 'gray' };
+
+export function isAccent(value: unknown): value is DesktopAccent {
+  return value === 'gray' || value === 'green' || value === 'blue' || value === 'purple';
+}
 
 export type DesktopConfigLoad =
   | { ok: true; value: DesktopConfig }
@@ -35,11 +40,14 @@ function readConfig(file: string): DesktopConfigLoad {
   if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) {
     return { ok: false, code: 'CONFIG_CORRUPT', path: file };
   }
-  const theme = (parsed as Record<string, unknown>).theme;
-  if (theme !== undefined && !isTheme(theme)) {
+  const { theme, accent } = parsed as Record<string, unknown>;
+  if ((theme !== undefined && !isTheme(theme)) || (accent !== undefined && !isAccent(accent))) {
     return { ok: false, code: 'CONFIG_CORRUPT', path: file };
   }
-  return { ok: true, value: { theme: theme ?? DEFAULT_DESKTOP_CONFIG.theme } };
+  return {
+    ok: true,
+    value: { theme: theme ?? DEFAULT_DESKTOP_CONFIG.theme, accent: accent ?? DEFAULT_DESKTOP_CONFIG.accent },
+  };
 }
 
 /**
@@ -70,10 +78,11 @@ export class DesktopConfigStore {
     return this.loaded;
   }
 
-  save(next: DesktopConfig): void {
+  save(next: Partial<DesktopConfig>): void {
     if (!this.loaded.ok) throw Error('CONFIG_CORRUPT_PRESERVED');
-    if (!isTheme(next?.theme)) throw Error('INVALID_CONFIG');
-    const value: DesktopConfig = { theme: next.theme };
+    const { theme, accent } = { ...this.loaded.value, ...next };
+    if (!isTheme(theme) || !isAccent(accent)) throw Error('INVALID_CONFIG');
+    const value: DesktopConfig = { theme, accent };
     mkdirSync(dirname(this.file), { recursive: true, mode: 0o700 });
     const temp = `${this.file}.tmp-${process.pid}-${randomBytes(4).toString('hex')}`;
     try {

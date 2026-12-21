@@ -95,8 +95,9 @@ export function DesktopFrame({
   useEffect(() => {
     if (windowState?.theme && typeof document !== 'undefined') {
       document.documentElement.dataset.theme = windowState.theme;
+      document.documentElement.dataset.accent = windowState.accent;
     }
-  }, [windowState?.theme]);
+  }, [windowState?.theme, windowState?.accent]);
 
   useEffect(() => {
     if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return;

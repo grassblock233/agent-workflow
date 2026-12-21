@@ -823,6 +823,7 @@ function runPrimary(): void {
           return appHandler(request);
         });
         windows = new WindowManager({
+          accent: () => config.value.accent,
           table,
           preloadPath,
           resources,
@@ -926,9 +927,9 @@ function runPrimary(): void {
           drafts,
           actions: {
             requestQuit,
-            setTheme(theme) {
-              config.save({ theme });
-              applyTheme();
+            setTheme(change) {
+              config.save(change);
+              if (change.theme) applyTheme();
               // 从跟随系统切到同色固定主题时，Electron 不一定触发 updated。
               windows?.broadcastWindowStates();
             },

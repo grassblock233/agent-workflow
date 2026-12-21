@@ -160,7 +160,9 @@ function PanelContent({
 
   function issueAction(issue: BottomIssue) {
     if (issue.action === 'settings') {
-      if (!snapshot) onOpenPage('settings');
+      const kind = issue.dependencyKind;
+      if (!snapshot) onOpenPage(kind === 'model' || kind === 'credential' ? 'models'
+        : kind === 'agent' ? 'agents' : kind === 'module' ? 'modules' : 'tools');
       return;
     }
     if (!issue.runId || !issue.action) return;
@@ -349,7 +351,7 @@ function PanelContent({
                 title="暂无运行或工程依赖问题"
                 hint={
                   project.missing.length
-                    ? `工程当前有 ${project.missing.length} 项依赖缺失，可在工程设置中查看。`
+                    ? `工程当前有 ${project.missing.length} 项依赖缺失，可在问题面板中查看。`
                     : '运行失败、阻塞节点、系统暂停、待核对操作与导出冲突会显示在这里。'
                 }
               />

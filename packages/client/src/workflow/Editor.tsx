@@ -21,7 +21,8 @@ import {
   reconnectEdge,
   layerLayout,
   copyNodes,
-  draftForAddition,
+  draftForEdit,
+  preservePositions,
   nextNodePosition,
   pasteNodes,
   removeNodes,
@@ -323,7 +324,7 @@ export default function Editor({
   }
   function update(change: (graph: Graph) => void) {
     if(lockedRef.current)return;
-    const next = structuredClone(draft);
+    const next = draftForEdit(draft, path, types);
     change(nested(next));
     set(next);
   }
@@ -395,6 +396,12 @@ export default function Editor({
     try {
       const result = removePort(draft, path, node.id, id, target);
       if (result.effects.length && !confirm([target ? '以下连线将改接' : '以下连线将断开', ...result.effects].join(String.fromCharCode(10)))) return;
+      const layout = result.draft.layout ??= {};
+      preservePositions(g, path, types, layout);
+      if (path.length && (node.type === 'start' || node.type === 'end')) {
+        const parent = path.slice(0, -1);
+        preservePositions(subgraph(draft, parent), parent, types, layout);
+      }
       set(result.draft);
     } catch (error) {
       problem((error as Error).message);
@@ -420,7 +427,7 @@ export default function Editor({
   }
   function paste() {
     if (!clipboard.current) return;
-    const next = draftForAddition(draft, path, types);
+    const next = draftForEdit(draft, path, types);
     pasteOffset.current += 40;
     chooseMany(pasteNodes(next, path, clipboard.current, pasteOffset.current));
     set(next);
@@ -437,14 +444,14 @@ export default function Editor({
       !confirm('以下连线会被移除\n' + affected.map((e) => from(e) + ' → ' + to(e)).join('\n'))
     )
       return;
-    const next = structuredClone(draft);
+    const next = draftForEdit(draft, path, types);
     removeNodes(next, path, selection);
     set(next);
     choose();
   }
   function duplicateNodeById(id: string) {
     const picked = copyNodes(draft, path, [id], place(g, types, false));
-    const next = draftForAddition(draft, path, types);
+    const next = draftForEdit(draft, path, types);
     pasteOffset.current += 40;
     const ids = pasteNodes(next, path, picked, pasteOffset.current);
     set(next);
@@ -457,7 +464,7 @@ export default function Editor({
       !confirm('以下连线会被移除\n' + affected.map((e) => from(e) + ' → ' + to(e)).join('\n'))
     )
       return;
-    const next = structuredClone(draft);
+    const next = draftForEdit(draft, path, types);
     removeNodes(next, path, [id]);
     set(next);
     if (selected === id) choose();
@@ -554,7 +561,7 @@ export default function Editor({
   function add(index: number, position?: { x: number; y: number }) {
     const n = instantiate(types.nodes[index]);
     if (n.type === 'memory') n.config.name = nextMemoryName(g.nodes);
-    const next = draftForAddition(draft, path, types);
+    const next = draftForEdit(draft, path, types);
     install(next, n);
     next.layout[layoutKey(n.id)] = position ?? nextNodePosition(g, layerLayout(next.layout, path), types);
     set(next);
@@ -772,7 +779,7 @@ export default function Editor({
         onLink={link}
         onParameter={(source,target) => {
           if (blocked()) return;
-          const next = structuredClone(draft);
+          const next = draftForEdit(draft, path, types);
           const graph = nested(next);
           const tool = graph.nodes.find(n => n.id===target[0] && n.type==='tool');
           if (!tool) return;

@@ -80,13 +80,22 @@ export function projectRunHash(projectId: string, runId: string) {
   return 'project/' + encodeURIComponent(projectId) + '/run/' + encodeURIComponent(runId);
 }
 
-export function entryWorkflowId(
-  project: ProjectInfo,
-  templates?: ProjectTemplateSummary[],
-): string | undefined {
-  const preferred = templates?.find((t) => t.id === project.template?.id)?.defaultWorkflow;
-  if (preferred && project.workflows.some((w) => w.id === preferred)) return preferred;
-  return project.workflows[0]?.id;
+export function restoreWorkflowTabs(project: ProjectInfo, raw: string | null) {
+  const available = new Set(project.workflows.map((workflow) => workflow.id));
+  let saved: unknown;
+  try {
+    saved = JSON.parse(raw ?? 'null');
+  } catch {
+    saved = null;
+  }
+  // Older versions stored just the ordered IDs after a drag.
+  const record = saved && typeof saved === 'object' ? saved : {};
+  const ids = 'tabs' in record ? record.tabs : record;
+  const active = 'active' in record ? record.active : undefined;
+  const tabs = Array.isArray(ids)
+    ? ids.filter((id): id is string => typeof id === 'string' && available.delete(id))
+    : [];
+  return { tabs, active: typeof active === 'string' && tabs.includes(active) ? active : tabs[0] };
 }
 
 export function pickWorkflow(project: ProjectInfo, workflowId?: string): Resource<Workflow> | undefined {
@@ -359,8 +368,8 @@ const projectErrorText: Record<string, string> = {
   COPY_VERIFY_FAILED: '目标目录复制校验失败，未完成迁移。请重试或选择其他目录。',
   RESOURCE_NOT_FOUND: '资源不存在，可能已被删除。',
   ENDPOINT_NOT_FOUND: '本机服务尚未提供该接口，请更新服务后重试。',
-  MISSING_CREDENTIAL: '供应商缺少凭据，请在模型库中设置。',
-  PROVIDER_NOT_FOUND: '模型引用的供应商不存在，请在模型库中修复。',
+  MISSING_CREDENTIAL: '供应商缺少凭据，请在设置的模型配置中填写 API 密钥。',
+  PROVIDER_NOT_FOUND: '模型引用的供应商不存在，请在设置的模型配置中修复。',
   RUN_NOT_FOUND: '运行记录不存在，可能已被删除。',
   INVALID_HANDOFF: '交接配置无效，请检查模板或工作流。',
   INVALID_WORKFLOW: '工作流定义无效，请检查名称等必填项。',

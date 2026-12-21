@@ -122,7 +122,7 @@ function render(over: {
       actions,
       ...(over.runId ? { runId: over.runId } : {}),
       ...(over.view ? { view: over.view } : {}),
-      ...(over.frame ? { frame: over.frame } : {}),
+      ...(over.frame && over.view ? { frameId: over.frame.id, frames: over.frame === over.view.graph ? [over.frame] : [over.view.graph, over.frame] } : {}),
       ...(over.selected ? { selected: over.selected } : {}),
       ...(over.lastView ? { lastView: over.lastView } : {}),
       refreshKey: 2,
@@ -223,6 +223,12 @@ test('运行页：编辑态无记录时显示说明；有上一轮时展示过�
     { id: 'slot-a', node: 'a', status: 'completed', round: 2, input: { task: '写代码' }, output: { text: '完成' } },
   ]);
   const view = snapshot(runFrame);
+  const nested = snapshot(frame('parent', [], [{ id: 'module', node: 'm', status: 'running', round: 1, child: runFrame }]));
+  for (const mode of ['running', 'snapshot'] as const) {
+    const html = render({ tab: 'run', mode, view: nested, frame: runFrame, selected: 'a' });
+    assert.doesNotMatch(html, /执行帧|选择子图帧|子图 1/);
+    assert.match(html, /编码/);
+  }
   const unselected = render({ tab: 'run', mode: 'running', view, frame: runFrame });
   assert.match(unselected, /class="studio-empty"><i class="bi bi-play-fill"/);
   assert.match(unselected, /在画布上选择一个节点后，这里会显示它的执行过程。/);

@@ -33,7 +33,16 @@ export type Provider = {
 
 export type ModelResource = Omit<Model, 'baseURL' | 'protocol' | 'credential' | 'provider'> & {
   providerId: string;
+  images?: boolean;
   name: string;
+};
+
+export type ProviderConfiguration = {
+  id: string;
+  expectedVersion: number;
+  value: Provider;
+  key?: string;
+  models: { id?: string; expectedVersion: number; value: ModelResource | null }[];
 };
 
 export type Workflow = {

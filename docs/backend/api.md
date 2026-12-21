@@ -142,6 +142,10 @@
 
 `POST /projects/:id/validate` 支持 body `{graph, mode?, workflowId?}`。指定 `workflowId` 时，本次提交的图覆盖目录中同一工作流参与引用解析。递归报告 `RECURSIVE_CALL`，缺少目标报告 `MISSING_GRAPH`，两者均包含调用路径。草稿允许缺线。校验还返回 `{valid, issues, warnings}` 列出各层 Agent 节点的技能与 MCP 绑定问题；校验只读已缓存目录，不启动服务或建立远端连接，未缓存或过期目录作为问题或警告。`POST /projects/:id/runs` 在创建运行前对必需能力做同样预检，必需能力缺失、禁用、未授权或目标不匹配时返回 400 且不创建运行；显式 `skillSelections` 参与检查。
 
+`POST /api/v1/providers` 可按 [ProviderConfiguration](../../packages/contracts/src/resources.ts) 一次提交提供商与模型变更。`models` 只包含新增、修改或删除项，删除使用 `value: null`。任一版本冲突或校验失败均回滚。省略 `key` 保留当前连接密钥，空字符串清除密钥。成功返回提供商 `id`。
+
+`POST /api/v1/providers/discover` 接收 `baseURL`、`protocol` 和可选的 `id`、`key`，向根地址下的 `/models` 请求模型列表并返回去重后的 `ids`。仅当提供商、地址和协议匹配时可复用已保存的密钥。请求不跟随重定向，超时 10 秒，响应上限 2 MB。
+
 `POST /api/v1/providers/:id/test` 对指定模型发送一次最小请求。缺少凭据返回 HTTP 200 的 `{ok:false, code:'MISSING_CREDENTIAL', requestSent:false}`；失败码包括 `AUTH_FAILED`、`MODEL_OR_ADDRESS_NOT_FOUND`、`ADDRESS_UNREACHABLE`、`CAPABILITY_MISMATCH` 和 `PROVIDER_ERROR`。响应只包含固定中文说明，不含上游错误正文或凭据。
 
 工程终端与 Git 只读清单的路由、请求字段与宿主职责见[工程接入与接口边界](../development/integration.md#3-终端会话接口)与[工程接入与接口边界](../development/integration.md#4-git-文件清单)。终端事件流不属于运行事件流，游标与重连规则独立；Git 清单不初始化仓库、不提交、不返回文件正文。

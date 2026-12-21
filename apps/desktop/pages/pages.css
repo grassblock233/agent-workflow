@@ -1,54 +1,48 @@
 :root {
-  color-scheme: light dark;
-  --bg: #f4f5f7;
-  --card: #ffffff;
-  --text: #1b1d21;
-  --muted: #5d6470;
-  --line: #d9dde3;
-  --accent: #3557c7;
-  --accent-text: #ffffff;
-  --badge-bg: #e9edfb;
-  --badge-text: #2946a5;
+  color-scheme: light;
 }
-
 @media (prefers-color-scheme: dark) {
   :root {
-    --bg: #111214;
-    --card: #1b1d21;
-    --text: #eef0f4;
-    --muted: #a4abb8;
-    --line: #30343b;
-    --accent: #7d97ea;
-    --accent-text: #0f1424;
-    --badge-bg: #232b45;
-    --badge-text: #b9c7ff;
+    color-scheme: dark;
   }
 }
-
 :root[data-theme='light'] {
   color-scheme: light;
-  --bg: #f4f5f7;
-  --card: #ffffff;
-  --text: #1b1d21;
-  --muted: #5d6470;
-  --line: #d9dde3;
-  --accent: #3557c7;
-  --accent-text: #ffffff;
-  --badge-bg: #e9edfb;
-  --badge-text: #2946a5;
 }
-
 :root[data-theme='dark'] {
   color-scheme: dark;
-  --bg: #111214;
-  --card: #1b1d21;
-  --text: #eef0f4;
-  --muted: #a4abb8;
-  --line: #30343b;
-  --accent: #7d97ea;
-  --accent-text: #0f1424;
-  --badge-bg: #232b45;
-  --badge-text: #b9c7ff;
+}
+
+:root {
+  --accent: light-dark(#262626, #ededed);
+  --accent-soft: light-dark(#ededed, #363636);
+  --on-accent: light-dark(white, #181818);
+}
+[data-accent='green'] {
+  --accent: light-dark(#0f766e, #71ddc9);
+  --accent-soft: light-dark(#eaf4f2, #183a36);
+  --on-accent: light-dark(white, #102c27);
+}
+[data-accent='blue'] {
+  --accent: light-dark(#1d56c5, #91beff);
+  --accent-soft: light-dark(#eaf2ff, #192f50);
+  --on-accent: light-dark(white, #0e2140);
+}
+[data-accent='purple'] {
+  --accent: light-dark(#7137bf, #c6a5ff);
+  --accent-soft: light-dark(#f3edff, #35254e);
+  --on-accent: light-dark(white, #241334);
+}
+
+:root {
+  --bg: light-dark(#fbfbfb, #151515);
+  --card: light-dark(#ffffff, #1d1d1d);
+  --text: light-dark(#191919, #f4f4f4);
+  --muted: light-dark(#666666, #b2b2b2);
+  --line: light-dark(#e4e4e4, #363636);
+  --accent-text: var(--on-accent);
+  --badge-bg: var(--accent-soft);
+  --badge-text: var(--accent);
 }
 
 * {

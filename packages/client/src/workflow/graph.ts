@@ -148,16 +148,19 @@ function editorRowHeight(node: Node, types: NodeCatalog) {
   return 150 + Math.max(Object.keys(p.inputs ?? {}).length, Object.keys(p.outputs ?? {}).length) * 42;
 }
 
-// 在改图前固定当前层的隐式坐标，避免新增节点改变同列的居中偏移。
-export function draftForAddition(draft: Workflow, path: string[], types: NodeCatalog) {
-  const next = structuredClone(draft);
-  const graph = subgraph(next, path);
-  const layout: Layout = next.layout ?? {};
+// 连线决定列深，同列节点决定居中偏移。始终从编辑前的图补齐未拖动节点的坐标。
+export function preservePositions(graph: Graph, path: string[], types: NodeCatalog, layout: Layout) {
   let fallback: Layout | undefined;
   for (const { id } of graph.nodes) {
     const key = [...path, id].join('/');
     layout[key] ??= (fallback ??= place(graph, types, false))[id];
   }
+}
+
+export function draftForEdit(draft: Workflow, path: string[], types: NodeCatalog) {
+  const next = structuredClone(draft);
+  const layout = next.layout ?? {};
+  preservePositions(subgraph(draft, path), path, types, layout);
   return { ...next, layout };
 }
 

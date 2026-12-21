@@ -1,0 +1,139 @@
+.model-settings,
+.model-editor,
+.model-provider,
+.model-entry {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+}
+.model-settings {
+  container-type: inline-size;
+}
+.model-settings .proj-hint {
+  margin: 0 0 4px;
+}
+.model-provider,
+.model-entry {
+  border: 1px solid var(--line-strong);
+  border-radius: 14px;
+  padding: 13px 14px;
+  gap: 6px;
+}
+.model-bar,
+.model-actions,
+.model-flags {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.model-actions {
+  margin-left: auto;
+  justify-content: flex-end;
+}
+.model-settings .proj-btn {
+  font-size: 12px;
+  min-height: 29px;
+  padding: 5px 10px;
+}
+.model-status,
+.model-summary {
+  color: var(--muted);
+  font-size: 12px;
+}
+.model-status {
+  color: var(--danger);
+}
+.model-status[data-ready='true'] {
+  color: var(--ok);
+}
+.model-status::before {
+  content: '';
+  display: inline-block;
+  margin-right: 5px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: currentColor;
+}
+.model-settings .model-add {
+  border-style: dashed;
+  min-height: 44px;
+  font-size: 14px;
+  border-radius: 14px;
+}
+.model-editor {
+  background: var(--surface-soft);
+  border-radius: 14px;
+  padding: 16px;
+}
+.model-provider .model-editor {
+  margin: 6px -8px -7px;
+}
+.model-pair,
+.model-entry-head {
+  display: grid;
+  gap: 10px 12px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: start;
+}
+.model-entry-head {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto auto;
+  gap: 6px;
+  align-items: center;
+}
+.model-settings .proj-field,
+.model-settings input,
+.model-settings select {
+  min-width: 0;
+  max-width: 100%;
+}
+.model-entry {
+  padding: 10px;
+  gap: 12px;
+}
+.model-flags {
+  font-size: 13px;
+  gap: 12px;
+}
+.model-flags input {
+  accent-color: var(--accent);
+  vertical-align: middle;
+}
+.model-footer {
+  position: sticky;
+  bottom: -24px;
+  padding: 12px 0;
+  border-top: 1px solid var(--line);
+  background: var(--surface-soft);
+  z-index: 1;
+}
+.model-picker {
+  max-height: 170px;
+  overflow: auto;
+  display: grid;
+  gap: 4px;
+}
+.model-picker button {
+  text-align: left;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+@container (max-width: 455px) {
+  .model-pair {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .model-entry-head {
+    grid-template-columns: minmax(0, 1fr) auto auto;
+  }
+  .model-entry-head > :first-child {
+    grid-column: 1 / -1;
+  }
+  .model-editor,
+  .model-provider {
+    padding: 10px;
+  }
+  .model-actions {
+    margin-left: 0;
+  }
+}

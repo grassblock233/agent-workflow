@@ -132,7 +132,7 @@ try {
   await search.fill('工具');
   assert.equal(await copyDialog.locator('.studio-node-group').count(), 1);
   await search.clear();
-  await sidebar.getByText('模型库', { exact: true }).click();
+  await sidebar.getByText('能力库', { exact: true }).click();
   await copyDialog.waitFor({ state: 'hidden' });
   await sidebar.getByText('Agent 节点库', { exact: true }).click();
   await copyDialog.waitFor();

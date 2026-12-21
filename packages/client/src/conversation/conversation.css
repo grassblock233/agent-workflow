@@ -7,7 +7,7 @@
   padding: 20px;
 }
 .report::backdrop {
-  background: #15292455;
+  background: rgb(0 0 0 / 33%);
 }
 .report input {
   margin: 16px 0;

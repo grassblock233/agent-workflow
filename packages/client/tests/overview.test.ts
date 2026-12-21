@@ -294,5 +294,32 @@ test('全览保持横向主链，分支并排，汇合后反馈不影响层级�
   const [start, a, b, join, end] = boxes[0].child!.boxes;
   assert.equal(a.y, b.y);
   assert.ok(a.x + a.width < b.x && start.y < a.y && join.y > a.y && end.y > join.y);
+  const feedback = boxes[0].child!.routes!.get(5)!;
+  assert.ok(feedback.bends.some((point) => point.y < b.y && point.x > b.x + b.width));
   assert.deepEqual(workflow, before);
+});
+
+test('跨层依赖走左侧，回边和计数留在右侧，主线保持居中', () => {
+  const graph: Graph = {
+    nodes: ['entry', 'work', 'review', 'exit'].map((id) => ({ id, type: 'wait', config: {} })),
+    edges: [
+      { kind: 'control', from: 'entry', to: 'work' },
+      { kind: 'control', from: 'work', to: 'review' },
+      { kind: 'control', from: 'review', to: 'exit' },
+      { kind: 'control', from: 'entry', to: 'review' },
+      { kind: 'feedback', from: 'review', to: 'work', when: false, map: { value: 'value' }, limit: 12 },
+    ],
+  };
+  const layer = overview({ id: 'root', workflow: { name: '测试', graph } });
+  const { boxes, routes, width } = arrange(layer, new Set(), {}, {}, true);
+  const work = boxes[1];
+  for (const index of [0, 1, 2]) {
+    const link = routes!.get(index)!;
+    assert.equal(link.start.x, link.end.x);
+    assert.equal(link.start.x, work.x + work.width / 2);
+  }
+  assert.ok(routes!.get(3)!.bends.every(({ x }) => x > 0 && x < work.x));
+  const back = routes!.get(4)!;
+  assert.ok(back.bends.every(({ x }) => x > work.x + work.width && x < width));
+  assert.ok(back.label!.x + 36 <= width && back.label!.x - 36 >= work.x + work.width);
 });

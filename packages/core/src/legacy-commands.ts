@@ -1,5 +1,6 @@
 import type {
   Answer,
+  ProviderConfiguration,
   Resources,
   ShellDecision,
   ShellPolicy,
@@ -72,6 +73,33 @@ export async function executeLegacyCommand(service: Service, request: LegacyRequ
       if (collections.includes(name as Collection)) {
         const key = name as Collection;
         if (method === 'POST' && !id) {
+          if (key === 'providers' && body.models !== undefined) {
+            const config = body as ProviderConfiguration;
+            if (typeof config.id !== 'string' || !Array.isArray(config.models) ||
+                (!version && (!/^[a-z][a-z0-9_-]{0,63}$/.test(config.id) || config.id === 'default')))
+              throw Error('INVALID_PROVIDER');
+            if (config.key && (typeof config.key !== 'string' ||
+                (config.key.length >= 8 && JSON.stringify([config.value, config.models]).includes(JSON.stringify(config.key).slice(1,-1)))))
+              throw Error('INVALID_CREDENTIAL');
+            const provider = service.library.publish('providers', config.value, config.id, version);
+            for (const model of config.models) {
+              const expected = numeric(model.expectedVersion);
+              if (model.id !== undefined) {
+                if (!model.id || !expected || service.library.current('models', model.id).value.providerId !== config.id)
+                  throw Error('INVALID_MODEL');
+              } else if (expected || !model.value) throw Error('INVALID_MODEL');
+              if (model.value === null) {
+                if (!model.id || model.id === 'default') throw Error('INVALID_MODEL');
+                service.db.publish('models', model.id, expected, null, true);
+                service.libraryChanged('models', model.id);
+              } else {
+                if (model.value.providerId !== config.id) throw Error('INVALID_MODEL');
+                service.library.publish('models', model.value, model.id, expected);
+              }
+            }
+            if (config.key !== undefined) service.library.setCredential(config.id, provider.version, config.key);
+            return { reply: { id: config.id }, owner: key + '/' + config.id };
+          }
           if (key === 'workflows') service.validate((body.value as Workflow).graph);
           const row = service.library.publish(
             key,
