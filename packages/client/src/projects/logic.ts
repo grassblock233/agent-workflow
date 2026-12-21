@@ -227,6 +227,9 @@ const missingKindText: Record<string, string> = {
   tool: '工具',
   git: 'Git',
   file: '文件',
+  skill: '技能',
+  mcp: 'MCP 服务',
+  mcpTool: 'MCP 工具',
 };
 
 export function missingKindLabel(kind: string): string {

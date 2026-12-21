@@ -10,6 +10,8 @@ Status: implemented
 
 资源库按作用域合并展示，工程文件只保存可移植字段，本机连接和授权留在机器级存储。业务资源收敛为单份当前定义，版本选择与历史列表见[统一画布和运行时隔离](2026-12-19-unified-workbench.md)。
 
+底部问题与工程设置共用[缺失依赖映射](../../../../packages/client/src/projects/dependencyRepair.ts)。模型凭据按供应商 ID 定位，MCP 凭据与技能分别进入能力库对应页签。定位请求只在工作台内存保留一次，避免回到模型库时重复打开弹窗。弹窗沿用已有的只写输入框，跳转不读取或提交密钥。
+
 - `GET /projects/:id/library/agents` 合并工程、用户全局和内置角色，返回作用域、当前内部 `version`、模型、引用位置和当前定义 `value`。工程与全局同 ID 时两者都保留；工程副本在实际运行中覆盖全局，引用位置归工程，被覆盖的全局条目引用为空。模块库按同样方式合并内置模块和工程模块，同样不提供历史版本。
 - `import` 把内置/全局角色当前定义复制到工程，`targetId` 与 `name` 用于解决 ID 或同名冲突；`publish` 把工程角色发布为全局当前定义，指定已存在的全局目标时按 `expectedVersion` 覆盖，未带版本或版本不符返回冲突，内置资源只读。冲突返回 `AGENT_EXISTS`、`NAME_CONFLICT`、`GLOBAL_EXISTS` 或 `VERSION_CONFLICT`。复制和发布只写入 `AgentDefinition` 可移植字段，凭据字段被拒绝。
 - 删除工程角色前先检查引用；没有替换角色时返回 `AGENT_REFERENCED` 并列出位置，带 `replacementId` 时把每个受影响工作流中的引用改到替换角色并覆盖保存，再删除原角色。工作流改写不做草稿校验以免阻塞修复；替换引用不写入资源版本或固定版本。

@@ -14,6 +14,41 @@ import {
 } from '../src/projects/bottomLogic';
 import type { RunSnapshot } from '../src/run/types';
 
+test('模型问题展示受影响角色，MCP 目标变化引导核对工程授权', () => {
+  const [model, service] = issuesFor({
+    missing: [
+      { kind: 'model', id: 'old', reason: 'MODEL_NOT_FOUND executor' },
+      { kind: 'mcp', id: 'wiki', reason: 'TARGET_CHANGED' },
+    ],
+  });
+  assert.match(model.repair!.detail, /角色「executor」/);
+  assert.match(service.repair!.detail, /目标已变化/);
+});
+
+test('凭据、技能和 MCP 缺失分别定位模型、技能和服务，保留原始诊断', () => {
+  const issues = issuesFor({
+    missing: [
+      { kind: 'credential', id: 'default', reason: 'MISSING_CREDENTIAL default' },
+      { kind: 'skill', id: 'check', reason: 'SKILL_DISABLED', roleId: '校对' },
+      { kind: 'credential', id: 'mcp:wiki', reason: 'MCP_CREDENTIALS_MISSING' },
+      { kind: 'mcpTool', id: 'search', reason: 'MCP_TOOL_NOT_FOUND' },
+      { kind: 'module', id: 'demo', reason: 'MODULE_NOT_FOUND' },
+    ],
+  });
+  assert.match(issues[0].title, /默认供应商.*API 密钥/);
+  assert.equal(issues[0].detail, 'MISSING_CREDENTIAL default');
+  assert.match(issues[1].repair!.detail, /校对.*已停用/);
+  assert.deepEqual(
+    issues.map((i) => i.repair?.page),
+    ['models', 'tools', 'tools', 'tools', 'modules'],
+  );
+  assert.deepEqual(
+    issues.map((i) => i.repair?.target?.toolTab),
+    [undefined, 'skills', 'mcp', 'mcp', undefined],
+  );
+  assert.doesNotMatch(issues[2].title, /API 密钥/);
+});
+
 const node = (id: string, label?: string) => ({
   id,
   type: 'agent' as const,
@@ -213,7 +248,7 @@ test('issuesFor 汇总缺失依赖、失败/阻塞节点、未核对操作、导
   assert.deepEqual(
     issues.map((issue) => [issue.code, issue.severity, issue.action, issue.node]),
     [
-      ['MISSING_DEPENDENCY', 'error', 'settings', undefined],
+      ['MISSING_DEPENDENCY', 'error', 'repair', undefined],
       ['RUN_FAILED', 'error', undefined, undefined],
       ['NODE_FAILED', 'error', 'node', 'bad'],
       ['NODE_BLOCKED', 'warn', 'node', 'blocked'],
@@ -223,7 +258,8 @@ test('issuesFor 汇总缺失依赖、失败/阻塞节点、未核对操作、导
       ['CLEANUP_PENDING', 'warn', 'delivery', undefined],
     ],
   );
-  assert.match(issues[0].detail ?? '', /缺少凭据/);
+  assert.equal(issues[0].repair?.page, 'models');
+  assert.equal(issues[0].repair?.target?.providerId, 'p1');
   assert.match(issues[1].title, /运行失败：MISSING_REQUIRED_OUTPUT/);
   assert.equal(issues[3].detail, 'WAITING_REVIEW');
 });
@@ -270,6 +306,5 @@ test('bottomPendingTotal 合并当前运行与其他运行的待处理数，不�
   assert.equal(bottomPendingTotal(runs, { ...snapshot({ id: 'a', pending: 2 }) }), 3);
   assert.equal(bottomPendingTotal(runs, { ...snapshot({ id: 'a', pending: 5 }) }), 6);
 });
-
 
 export type { ProjectInfo };

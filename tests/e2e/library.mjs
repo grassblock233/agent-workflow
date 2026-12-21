@@ -85,6 +85,22 @@ try {
   await createProject('资源验收工程', 'proj-src', 'requirement-analysis');
   await page.waitForURL(/#project\/[^/]+\/workflow\/requirement-analysis/);
 
+  // 问题和工程设置都应定位同一供应商，既不需要输入密钥，也不会提交任何配置。
+  const checkRepair = async (scope) => {
+    const issue = scope.filter({ hasText: '缺少 API 密钥' }).first();
+    await issue.getByRole('button', { name: '设置凭据' }).click();
+    const key = page.locator('#lib-provider-key');
+    await key.waitFor();
+    await page.waitForFunction(() => document.activeElement?.id === 'lib-provider-key');
+    assert.equal(await key.inputValue(), '');
+    await page.keyboard.press('Escape');
+    await key.waitFor({ state: 'detached' });
+  };
+  await page.locator('.studio-bottom-tabs').getByRole('tab').filter({ hasText: '问题' }).click();
+  await checkRepair(page.locator('.dependency-issue'));
+  await page.locator('.studio-missing').click();
+  await checkRepair(page.locator('.lib-missing-list li'));
+
   // 模型库：缺凭据时测试直接报告且不发送请求。
   await nav('模型库').click();
   await page.getByRole('heading', { name: '模型库' }).waitFor();

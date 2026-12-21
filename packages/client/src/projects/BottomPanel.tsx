@@ -1,6 +1,7 @@
 import { useErrorToast } from '../primitives/SuccessToasts';
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
-import type { ProjectInfo, Values } from '@weave/contracts';
+import type { Catalog, ProjectInfo, Values } from '@weave/contracts';
+import type { RepairTarget } from './dependencyRepair';
 import { ProjectGitTask, type ProjectGitState } from './ProjectGit';
 import { status, type NodeCatalog } from '../api/index';
 import { projects } from '../api/projects';
@@ -41,13 +42,14 @@ export function visibleBottomTabs(snapshot: boolean): BottomTab[] {
 
 type Props = {
   project: ProjectInfo;
+  catalog?: Catalog;
   git?: ProjectGitState;
   projectId: string;
   nodes?: NodeCatalog;
   tab: BottomTab;
   onTab: (tab: BottomTab) => void;
   onCollapse: () => void;
-  onOpenPage: (view: ProjectPageView) => void;
+  onOpenPage: (view: ProjectPageView, repair?: RepairTarget) => void;
   /** The active workflow's bound run (last or live), or the snapshot run while reading history. */
   run?: RunSnapshot;
   snapshot?: boolean;
@@ -102,6 +104,7 @@ export default function BottomPanel({ collapsed, ...props }: Props & { collapsed
 function PanelContent({
   git,
   project,
+  catalog,
   projectId,
   nodes,
   tab: requestedTab,
@@ -201,12 +204,12 @@ function PanelContent({
     : project.runs.filter((item) => item.pending > 0 && !loadedPendingRuns.has(item.id));
 
   const delivery = tab === 'delivery' && run ? deliveryOf(run) : undefined;
-  const issues = issuesFor(project, run, nodes);
+  const issues = issuesFor(project, run, nodes, catalog);
   const report = useErrorToast();
 
   function issueAction(issue: BottomIssue) {
-    if (issue.action === 'settings') {
-      if (!snapshot) onOpenPage('settings');
+    if (issue.repair) {
+      if (!snapshot) onOpenPage(issue.repair.page, issue.repair.target);
       return;
     }
     const runId = issue.runId ?? run?.id;
@@ -379,7 +382,26 @@ function PanelContent({
             {issues.length ? (
               <div className="studio-log-list">
                 {issues.map((issue) => {
-                  const disabled = snapshot && issue.action === 'settings';
+                  if (issue.repair) {
+                    const { title, detail, label } = issue.repair;
+                    return (
+                      <div key={issue.id} className="dependency-issue">
+                        <div>
+                          <strong><Icon name="exclamation-triangle" size={13} /> {title}</strong>
+                          <p>{detail}</p>
+                          <details>
+                            <summary>技术详情</summary>
+                            <code>{issue.code} · {issue.detail}</code>
+                          </details>
+                        </div>
+                        {!snapshot && (
+                          <button type="button" className="proj-btn" onClick={() => issueAction(issue)}>
+                            {label} <Icon name="chevron-right" size={11} />
+                          </button>
+                        )}
+                      </div>
+                    );
+                  }
                   const content = (
                     <>
                       <span>
@@ -394,11 +416,7 @@ function PanelContent({
                       <Icon name="chevron-right" size={13} />
                     </>
                   );
-                  return disabled ? (
-                    <div key={issue.id} className={'studio-run-row bottom-issue-row is-readonly is-' + issue.severity}>
-                      {content}
-                    </div>
-                  ) : (
+                  return (
                     <button
                       type="button"
                       key={issue.id}

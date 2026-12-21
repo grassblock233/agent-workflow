@@ -1,4 +1,5 @@
-import type { Operation, PublicFrame, Snapshot, Trace, Values } from '@weave/contracts';
+import type { Catalog, MissingDependency, Operation, PublicFrame, Snapshot, Trace, Values } from '@weave/contracts';
+import { dependencyRepair, type DependencyRepair } from './dependencyRepair';
 import type { NodeCatalog } from '../api/index';
 import type { RunSnapshot } from '../run/types';
 import { nodeTitle } from '../workflow/graph';
@@ -57,7 +58,8 @@ export type BottomIssue = {
   runId?: string;
   node?: string;
   slotId?: string;
-  action?: 'delivery' | 'settings' | 'node' | 'run';
+  action?: 'delivery' | 'repair' | 'node' | 'run';
+  repair?: DependencyRepair;
 };
 
 /** Root frame, current child frames, and superseded/history frames in depth-first order. */
@@ -196,19 +198,22 @@ export function deliveryOf(snapshot: Snapshot): BottomDelivery {
 }
 
 export function issuesFor(
-  project: { missing: { kind: string; id: string; reason: string }[] },
+  project: { missing: MissingDependency[] },
   snapshot?: Snapshot,
   nodes?: NodeCatalog,
+  catalog?: Catalog,
 ): BottomIssue[] {
   const out: BottomIssue[] = [];
   for (const item of project.missing) {
+    const repair = dependencyRepair(item, catalog);
     out.push({
-      id: 'missing:' + item.kind + ':' + item.id,
+      id: JSON.stringify([item.kind, item.id, item.reason, item.roleId, item.nodeId]),
       severity: 'error',
       code: 'MISSING_DEPENDENCY',
-      title: `${item.kind} ${item.id} 缺失`,
+      title: repair.title,
       detail: item.reason,
-      action: 'settings',
+      action: 'repair',
+      repair,
     });
   }
   if (!snapshot) return out;

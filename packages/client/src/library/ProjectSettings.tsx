@@ -15,12 +15,10 @@ import {
 } from '../desktop/bridge';
 import Icon from '../primitives/Icon';
 import DirectoryDialog from '../projects/DirectoryDialog';
+import { dependencyRepair, type RepairTarget } from '../projects/dependencyRepair';
 import {
-  cleanErrorMessage,
   describeProjectError,
   errorCode,
-  missingDependencyText,
-  missingKindLabel,
   modelOptionLabel,
   type ProjectPageView,
 } from '../projects/logic';
@@ -33,22 +31,8 @@ type Props = {
   onProjectUpdate: (project: ProjectInfo) => void;
   onReloadProject: () => Promise<ProjectInfo>;
   onReloadResources: () => Promise<void> | void;
-  onOpenPage: (view: ProjectPageView) => void;
+  onOpenPage: (view: ProjectPageView, repair?: RepairTarget) => void;
 };
-
-function fixView(kind: string): ProjectPageView | undefined {
-  if (kind === 'model' || kind === 'credential' || kind === 'tool') return 'models';
-  if (kind === 'agent') return 'agents';
-  if (kind === 'module') return 'modules';
-  return undefined;
-}
-
-function fixLabel(kind: string): string {
-  if (kind === 'model' || kind === 'credential' || kind === 'tool') return '前往模型库';
-  if (kind === 'agent') return '前往 Agent 节点库';
-  if (kind === 'module') return '前往模块库';
-  return '';
-}
 
 export default function ProjectSettings({
   projectId,
@@ -219,31 +203,6 @@ export default function ProjectSettings({
     }
   }
 
-  function describeMissing(item: ProjectInfo['missing'][number]): {
-    label: string;
-    detail: string;
-  } {
-    const detailId = cleanErrorMessage(item.reason);
-    const model =
-      item.kind === 'credential'
-        ? catalog?.models.find((row) => row.id === detailId)
-        : item.kind === 'model'
-          ? catalog?.models.find((row) => row.id === item.id)
-          : undefined;
-    if (item.kind === 'credential') {
-      const provider = catalog?.providers.find((row) => row.id === item.id);
-      return {
-        label: provider?.value.name ?? item.id,
-        detail:
-          missingDependencyText(item) +
-          (model ? ' · 模型 ' + (model.value.name || model.value.id) : ''),
-      };
-    }
-    if (item.kind === 'model' && model)
-      return { label: model.value.name || model.value.id, detail: missingDependencyText(item) };
-    return { label: item.id, detail: missingDependencyText(item) };
-  }
-
   return (
     <div className="project-settings">
       <section className="lib-card">
@@ -394,25 +353,17 @@ export default function ProjectSettings({
         {project.missing.length > 0 && (
           <ul className="lib-missing-list">
             {project.missing.map((item) => {
-              const view = fixView(item.kind);
-              const described = describeMissing(item);
+              const repair = dependencyRepair(item, catalog);
               return (
-                <li key={item.kind + ':' + item.id}>
+                <li key={JSON.stringify([item.kind, item.id, item.reason, item.roleId, item.nodeId])}>
                   <div>
-                    <strong>
-                      <span className="proj-badge">{missingKindLabel(item.kind)}</span>{' '}
-                      {described.label}
-                    </strong>
-                    <small>{described.detail}</small>
+                    <strong>{repair.title}</strong>
+                    <small>{repair.detail}</small>
                   </div>
-                  {view ? (
-                    <button type="button" className="proj-btn" onClick={() => onOpenPage(view)}>
-                      {fixLabel(item.kind)}
+                  {repair.page !== 'settings' && (
+                    <button type="button" className="proj-btn" onClick={() => onOpenPage(repair.page, repair.target)}>
+                      {repair.label}
                     </button>
-                  ) : (
-                    <small className="lib-muted">
-                      请在运行前处理该依赖（Git/文件等本机条件）。
-                    </small>
                   )}
                 </li>
               );
