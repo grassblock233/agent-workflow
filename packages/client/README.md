@@ -7,7 +7,7 @@ kind: "package-reference"
 
 ## 概述
 
-[出口结果](src/run/WorkflowResult.tsx)按运行快照中的端口展示 Markdown 和结构化数据，支持复制原文、查看完整 JSON 和放大阅读。
+[普通文本节点与出口结果](src/run/WorkflowResult.tsx)按运行快照中的端口展示 Markdown 和结构化数据，支持复制当前端口内容和放大阅读。
 
 [执行计划](src/approval/PromptDetails.tsx)展示成员、逻辑树和依赖。多项[受审交付](src/delivery/Delivery.tsx)分别选择，切换后重新核对提交。
 

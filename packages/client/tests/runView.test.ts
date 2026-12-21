@@ -104,19 +104,59 @@ test('日志行渲染时间、级别、类型、节点、摘要与可展开详�
   assert.match(html, /耗时 2 秒|耗时 2\.0 秒/);
 });
 
-test('出口按运行端口顺序预览 Markdown，保留未命名结果和原始数据入口', () => {
+function renderTextNode(root: PublicFrame) {
+  return renderToStaticMarkup(createElement(RunInspector, {
+    projectId: 'project-1', runId: 'run-1', view: snapshot({ graph: root }), frame: root,
+    selected: root.graph.nodes[0].id, refreshKey: 1, live: false, online: true, mode: 'snapshot', onEdgeClose: () => {},
+  }));
+}
+
+test('输入和普通文本节点直接渲染本轮输出并保留阅读操作', () => {
+  for (const type of ['input', 'constant', 'template', 'concat', 'merge'] as const) {
+    const key = type === 'input' || type === 'constant' ? 'value' : 'text';
+    const root = frame('root', { nodes: [node('n', type)], edges: [] }, [
+      slot('s', 'n', 'completed', { input: { material: '上游材料' }, output: { [key]: '**正文**' } }),
+    ]);
+    const html = renderTextNode(root);
+    assert.match(html, /复制原文.*放大阅读.*<strong>正文<\/strong>/s, type);
+    assert.doesNotMatch(html, /上游材料|<details|选择输出端口|原始 JSON/, type);
+  }
+});
+
+test('入口和等待节点按快照输出端口顺序显示，等待节点可回退到输入端口配置', () => {
+  for (const type of ['start', 'wait'] as const) {
+    const ports = [{ id: 'a', label: '第一项' }, { id: 'b', label: '第二项' }];
+    const n = node('n', type);
+    if (type === 'wait') n.config.inputs = ports;
+    const root = frame('root', { nodes: [n], edges: [] }, [
+      slot('s', 'n', 'completed', { output: { b: '另一项', a: '**优先**' } }),
+    ], type === 'start' ? { portLabels: { n: { outputs: { a: '第一项', b: '第二项' } } } } : {});
+    const html = renderTextNode(root);
+    assert.match(html, /第一项.*第二项.*<strong>优先<\/strong>/s, type);
+    assert.doesNotMatch(html, /另一项|<details/, type);
+  }
+});
+
+test('出口按运行端口顺序预览 Markdown，保留未命名结果且不展示内部 JSON', () => {
   const root = frame('root', { nodes: [node('out', 'end')], edges: [] }, [
     slot('end-1', 'out', 'completed', {
       input: { extra: false, design: '未选中的正文', requirement: '# 番茄钟\n\n| 功能 |\n| --- |\n| **暂停** |' },
     }),
   ], { portLabels: { out: { inputs: { missing: '未接入', requirement: '需求规格', design: '设计规格' } } } });
-  const html = renderToStaticMarkup(createElement(RunInspector, {
-    projectId: 'project-1', runId: 'run-1', view: snapshot({ graph: root }), frame: root,
-    selected: 'out', refreshKey: 1, live: false, online: true, mode: 'snapshot', onEdgeClose: () => {},
-  }));
-  assert.match(html, /需求规格.*设计规格.*extra.*原始 JSON/s);
+  const html = renderTextNode(root);
+  assert.match(html, /需求规格.*设计规格.*extra.*复制原文.*放大阅读/s);
+  assert.doesNotMatch(html, /原始 JSON|复制 JSON|原始数据/);
   assert.match(html, /<h1>番茄钟<\/h1>.*<table>.*<strong>暂停<\/strong>/s);
-  assert.doesNotMatch(html, /未接入|未选中的正文/);
+  assert.doesNotMatch(html, /未接入|未选中的正文|<summary|工作流结果/);
+});
+
+test('出口单端口直接展示正文，不显示折叠栏或端口选择器', () => {
+  const root = frame('root', { nodes: [node('out', 'end')], edges: [] }, [
+    slot('end-1', 'out', 'completed', { input: { text: '**已完成**' } }),
+  ]);
+  const html = renderTextNode(root);
+  assert.match(html, /复制原文.*放大阅读.*<strong>已完成<\/strong>/s);
+  assert.doesNotMatch(html, /<details|工作流结果|选择输出端口/);
 });
 
 test('检查器：数据边显示端点、轮次与传递值', () => {
