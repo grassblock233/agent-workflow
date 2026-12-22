@@ -3,10 +3,16 @@ import assert from 'node:assert/strict';
 import { batch, dispatch, Registry, type ToolContext } from '@weave/tool';
 import type { Execution, Graph, Node } from '@weave/workflow';
 import { memoryTools, type MemoryState } from '../src/memory/tools';
-import { appendMemory, emptyPool, type MemoryEntry } from '../src/memory/pool';
+import { appendMemory, codePoints, emptyPool, type MemoryEntry } from '../src/memory/pool';
 
 const entry = (id: string, text: string): MemoryEntry => ({
   id, text, writer: { nodeId: 'agent', name: '写入者' }, createdAt: '2026-12-18T00:00:00Z',
+});
+
+test('codePoints 按 Unicode 码点计数，与 Array.from 语义一致', () => {
+  for (const text of ['', 'abc', '中😀', '👨‍👩‍👧‍👦', 'e\u0301', 'a😀b中']) {
+    assert.equal(codePoints(text), Array.from(text).length);
+  }
 });
 
 test('双重容量按 Unicode 码点整条淘汰，拒绝超长时保持已有内容', () => {

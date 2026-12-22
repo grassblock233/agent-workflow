@@ -3,7 +3,14 @@ export type { MemoryEntry } from '@weave/contracts';
 export type MemoryPoolState = { entries: MemoryEntry[]; chars: number };
 export type MemoryReceipt = { pool: string; written: true; entryId: string };
 export const emptyPool = (): MemoryPoolState => ({ entries: [], chars: 0 });
-export const codePoints = (text: string) => Array.from(text).length;
+// Count Unicode code points without materializing the whole array. Array.from() builds a
+// temporary array of every code point just to read its length, which is wasteful on the large
+// tool outputs and memory entries this pool trims. for...of visits code points directly.
+export const codePoints = (text: string): number => {
+  let count = 0;
+  for (const _ of text) count++;
+  return count;
+};
 
 export function appendMemory(
   state: MemoryPoolState,
