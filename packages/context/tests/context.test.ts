@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { accept, budget, estimate, inject, memory, prepare, task, verify } from '@weave/context';
+import { accept, budget, estimate, inject, local, memory, prepare, task, verify } from '@weave/context';
 import { createClient, deepseek, DEFAULT_MODEL_WINDOW, DEFAULT_MAX_OUTPUT, message, sourceOf, type Message } from '@weave/llm-api';
 const model = deepseek('fake', 128000, 8000);
 test('业务输入基准按净差量计算，估值异常回退完整估算', () => {
@@ -74,6 +74,19 @@ test('总结中断不替换，强制压缩不可降级，取消不提交', async
   await assert.rejects(prepare(m, client, { tools: [], output: 8000, force: true }), /CONTEXT_CAPACITY/);
   assert.equal(m.version, 1);
   assert.equal(m.groups[0].id, 'old');
+});
+
+test('预算工具序列化长度可复用且与自行计算一致', () => {
+  const tools = [
+    { name: 'read_file', description: '读取文件', parameters: { path: { type: 'string' } } },
+    { name: 'write_file', description: '写'.repeat(200), parameters: {} },
+  ];
+  const messages = [message('正文')];
+  const serialized = Array.from(JSON.stringify(tools)).length;
+  // 不传预算时 local 自行序列化；传入预算时结果必须完全一致。
+  assert.equal(local(messages, tools, serialized), local(messages, tools));
+  assert.equal(estimate(model, messages, tools, 8000, {}, undefined, serialized).value,
+    estimate(model, messages, tools, 8000).value);
 });
 
 test('默认 Flash 预留完整输出后仍可使用约 50 万 Token 输入', () => {

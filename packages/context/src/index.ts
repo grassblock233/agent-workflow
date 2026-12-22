@@ -57,8 +57,11 @@ export function inject(m: Memory, event: Injection) {
     m.pending.push(structuredClone(event));
 }
 const chars = (s: string) => Array.from(s).length;
-export function local(messages: Message[], tools: Definition[] = []) {
-  let n = tools.length ? chars(JSON.stringify(tools)) : 0;
+// toolsSize is the precomputed character count of the serialized tools. prepare() builds several
+// candidate snapshots against the same definition list, so it computes this once and passes it in
+// to avoid re-stringifying a potentially large schema on every estimate.
+export function local(messages: Message[], tools: Definition[] = [], toolsSize?: number) {
+  let n = toolsSize ?? (tools.length ? chars(JSON.stringify(tools)) : 0);
   for (const m of messages) {
     n += 32;
     for (const b of m.content)
@@ -96,9 +99,10 @@ export function estimate(
   output: number,
   p: Policy = {},
   baseline?: Baseline,
+  toolsSize?: number,
 ) {
   const { window, input } = budget(model, output, p);
-  const full = local(messages, tools);
+  const full = local(messages, tools, toolsSize);
   const delta =
     baseline &&
     baseline.source === sourceOf(model) &&
@@ -267,6 +271,7 @@ export async function prepare(m: Memory, client: Client, o: Options): Promise<Pr
   const injections = structuredClone(m.pending);
   const base = o.system === undefined ? m.base : [message(o.system, 'system'), ...m.base.slice(1)];
   const environment = (o.environment ?? []).map((text) => message(text));
+  const toolsSize = o.tools.length ? chars(JSON.stringify(o.tools)) : 0;
   const build = (groups: Group[], taskStart: number) => {
     const messages = [
       ...base,
@@ -276,7 +281,7 @@ export async function prepare(m: Memory, client: Client, o: Options): Promise<Pr
       ...groups.slice(taskStart).flatMap((g) => g.messages),
       ...injections.map((e) => message('[' + e.source + '] ' + e.text)),
     ];
-    const size = estimate(client.model, messages, o.tools, o.output, p, m.baseline);
+    const size = estimate(client.model, messages, o.tools, o.output, p, m.baseline, toolsSize);
     return { messages, estimate: size, injections };
   };
   const all = units(m.groups);
