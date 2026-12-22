@@ -7,15 +7,20 @@ import type { Query, Page } from './search';
 type Cursor = NonNullable<Page['next']>;
 const token = (p: Cursor) => Buffer.from(JSON.stringify(p)).toString('base64url');
 const hint = (p?: Cursor) => (p ? '续查 cursor=' + token(p) : '');
+const count = (s: string) => {
+  let n = 0;
+  for (const _ of s) n += 1;
+  return n;
+};
 function format(page: Page, max: number) {
   const { rows, errors } = page;
   const warning = errors.length ? '部分文件未读取 ' + errors.join(',') + '\n' : '';
   if (!rows.length) return warning || '无匹配';
   let out = warning;
-  let remaining = max - Array.from(out).length;
+  let remaining = max - count(out);
   for (const [i, row] of rows.entries()) {
     const after = rows[i + 1]?.cursor ?? page.next;
-    const n = Array.from(row.text).length;
+    const n = count(row.text);
     if (n + 1 + hint(after).length <= remaining) {
       out += row.text + '\n';
       remaining -= n + 1;
@@ -37,8 +42,8 @@ const presenter: Presenter = {
   version: 'search-v1',
   measure: (r) =>
     Math.min(
-      Array.from(r.modelContent).length,
-      r.status === 'success' ? Array.from(format(r.data as Page, 0)).length : Infinity,
+      count(r.modelContent),
+      r.status === 'success' ? count(format(r.data as Page, 0)) : Infinity,
     ),
   render: (r, n) => (r.status === 'success' ? format(r.data as Page, n) : r.modelContent),
 };

@@ -10,7 +10,11 @@ type Read = {
   total: number;
 };
 const hint = (p: Position) => '续读 ' + JSON.stringify(p);
-const count = (s: string) => Array.from(s).length;
+const count = (s: string) => {
+  let n = 0;
+  for (const _ of s) n += 1;
+  return n;
+};
 function format(data: Read, limit: number) {
   let text = '',
     used = 0;
