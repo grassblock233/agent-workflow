@@ -341,6 +341,11 @@ export function deleteRunFile(projectPath: string, runId: string) {
 }
 
 export function copyWeaveDirectory(source: string, target: string) {
+  // cpSync 在目标已有部分文件时会先复制其余内容再抛 EEXIST，留下不完整的副本。
+  // 先整体检查目标，已存在（即使为空目录）即拒绝，保证失败时不改动目标与源。
+  if (existsPath(target)) {
+    throw Object.assign(Error('EEXIST: target already exists'), { code: 'EEXIST' });
+  }
   cpSync(source, target, {
     recursive: true,
     dereference: false,

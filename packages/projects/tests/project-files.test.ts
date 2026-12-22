@@ -348,7 +348,7 @@ test('资源文件：当前定义解析、读写列举与旧格式/损坏内容�
   assert.equal(readFileSync(flowFile, 'utf8').endsWith('\n'), true);
   assert.deepEqual(readResourceFile(project, 'workflow', 'main'), {
     ...flow,
-    createdAt: statSync(flowFile).birthtime.toISOString(),
+    createdAt: new Date(statSync(flowFile).birthtimeMs).toISOString(),
   });
   assert.equal(JSON.parse(readFileSync(flowFile, 'utf8')).createdAt, undefined);
 
