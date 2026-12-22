@@ -137,6 +137,18 @@ test('入口和等待节点按快照输出端口顺序显示，等待节点可�
   }
 });
 
+test('需求分析组合模块按输出端口切换规格，直接显示首项 Markdown', () => {
+  const root = frame('root', { nodes: [node('analysis', 'subgraph', '需求分析')], edges: [] }, [
+    slot('s', 'analysis', 'completed', {
+      input: { brief: '原始需求' },
+      output: { design: '设计正文', requirement: '# Hello World\n\n**居中显示**' },
+    }),
+  ], { portLabels: { analysis: { outputs: { requirement: '需求规格', design: '设计规格' } } } });
+  const html = renderTextNode(root);
+  assert.match(html, /选择输出端口.*需求规格.*设计规格.*复制原文.*<h1>Hello World<\/h1>.*<strong>居中显示<\/strong>/s);
+  assert.doesNotMatch(html, /原始需求|设计正文|<details|<pre/);
+});
+
 test('出口按运行端口顺序预览 Markdown，保留未命名结果且不展示内部 JSON', () => {
   const root = frame('root', { nodes: [node('out', 'end')], edges: [] }, [
     slot('end-1', 'out', 'completed', {

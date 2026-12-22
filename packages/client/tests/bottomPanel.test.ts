@@ -97,10 +97,11 @@ function render(
   );
 }
 
-test('工作台和只读快照都只显示待处理与问题页签', () => {
+test('工作台和只读快照显示待处理、问题和项目交付页签', () => {
   for (const snapshot of [false, true]) {
     const html = render('pending', { snapshot });
     assert.match(html, /role="tab" aria-selected="true"[^>]*>.*待处理.*role="tab" aria-selected="false"[^>]*>.*问题/s);
+    assert.match(html, /项目交付/);
     assert.doesNotMatch(html, /输出与交付|>终端<|运行日志|Agent 对话/);
   }
 });
@@ -169,4 +170,29 @@ test('只读快照的待处理列表不提供回答或审批', () => {
   assert.match(html, /class="studio-run-row is-readonly"/);
   assert.doesNotMatch(html, /<button[^>]*><span><strong>确认执行计划/);
   assert.doesNotMatch(html, /当前工程待处理/);
+});
+
+test('项目交付不以出口文本代替审查记录', () => {
+  assert.match(render('delivery'), /没有运行记录/);
+  const run = snapshot({ status: 'completed', output: { text: '模拟交付内容' } });
+  const html = render('delivery', { run });
+  assert.match(html, /暂无通过独立审查/);
+  assert.doesNotMatch(html, /模拟交付内容|应用到当前分支|下载 ZIP/);
+});
+
+test('受审交付区分单项、多项、只读镜像和错误候选', () => {
+  const item = {
+    runId: 'run-1', deliveryId: 'd', frameId: 'f', ownerNodeId: 'lead', generation: 1, round: 1,
+    branch: 'review', sha: 'abc', review: { candidate: 'abc', passed: true, text: '**核对通过**', evidence: [] },
+  };
+  const run = snapshot({ status: 'completed', deliveries: [item] });
+  assert.match(render('delivery', { run }), /独立审查通过.*<strong>核对通过<\/strong>.*正在读取受审提交/s);
+  const mirror = render('delivery', { snapshot: true, run: { ...run, live: false } });
+  assert.match(mirror, /工程镜像/);
+  assert.doesNotMatch(mirror, /正在读取受审提交|应用到当前分支/);
+  const multi = render('delivery', { run: { ...run, deliveries: [item, { ...item, deliveryId: 'd2' }] } });
+  assert.match(multi, /选择受审交付/);
+  assert.doesNotMatch(multi, /正在读取受审提交/);
+  const mismatch = render('delivery', { run: { ...run, deliveries: [{ ...item, sha: 'other' }] } });
+  assert.match(mismatch, /暂无通过独立审查/);
 });

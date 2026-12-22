@@ -237,7 +237,7 @@ try {
   // 切换底部页签时，所有按钮的位置和尺寸应保持不变。
   const panelTabs = page.getByRole('tablist', { name: '底部面板页签' }).getByRole('tab');
   const bottomTab = (name) => panelTabs.filter({ hasText: name });
-  assert.deepEqual(await panelTabs.allInnerTexts(), ['待处理', '问题']);
+  assert.deepEqual(await panelTabs.allInnerTexts(), ['待处理', '问题', '项目交付']);
   await page.evaluate(() => document.fonts.ready);
   await panelTabs.first().click({ trial: true });
   const tabBounds = () => panelTabs.evaluateAll((tabs) => tabs.map((tab) => {
@@ -246,7 +246,7 @@ try {
   }));
   const initialBounds = await tabBounds();
   assert.equal(await bottomTab('待处理').getAttribute('aria-selected'), 'true');
-  for (const name of ['待处理', '问题']) {
+  for (const name of ['待处理', '问题', '项目交付']) {
     await bottomTab(name).click();
     assert.deepEqual(await tabBounds(), initialBounds, name);
   }
@@ -535,7 +535,7 @@ try {
   const back = snapshotActions.getByRole('button', { name: '返回' });
   assert.equal((await status.boundingBox()).height, (await back.boundingBox()).height);
   assert.deepEqual(await page.locator('.studio-card-tabs').getByRole('tab').allInnerTexts(), ['节点', '属性', '运行']);
-  assert.deepEqual(await page.locator('.studio-bottom-tabs').getByRole('tab').allInnerTexts(), ['待处理', '问题']);
+  assert.deepEqual(await page.locator('.studio-bottom-tabs').getByRole('tab').allInnerTexts(), ['待处理', '问题', '项目交付']);
   assert.equal(await page.getByRole('button', { name: '终止', exact: true }).count(), 0);
   assert.equal(await page.getByRole('button', { name: '运行', exact: true }).count(), 0);
   // 快照使用快照自己的图：当时存在的记忆池可查看，但不能写入或回答。
@@ -1123,7 +1123,7 @@ try {
   for (let i=0;i<3;i++) await button('撤销').click();
   await localInput.click();
   const localOutput = page.locator('.studio-tab-pane:visible .react-flow__node[data-id="out"]');
-  await localOutput.click({ modifiers: ['Control'] });
+  await localOutput.click({ modifiers: [process.platform === 'darwin' ? 'Meta' : 'Control'] });
   await page.getByRole('heading', { name: '已选 2 个节点' }).waitFor();
   assert.equal(await button('封装为组合模块').count(), 0);
   await cardTab('节点').click();

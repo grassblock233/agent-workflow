@@ -116,7 +116,7 @@ function TopicList({ view, slot }: { view: RunSnapshot; slot: PublicFrame['slots
   );
 }
 
-const textResultNodes = new Set(['input', 'constant', 'template', 'concat', 'merge', 'start', 'wait', 'end']);
+const textResultNodes = new Set(['input', 'constant', 'template', 'concat', 'merge', 'start', 'wait', 'subgraph', 'end']);
 
 export function NodeInspector({
   projectId,

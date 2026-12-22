@@ -1,7 +1,7 @@
 import { chromium } from 'playwright';
 import { once } from 'node:events';
 import { resolve, join } from 'node:path';
-import { mkdtempSync, rmSync, mkdirSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, mkdirSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import assert from 'node:assert/strict';
 import express from 'express';
@@ -207,7 +207,7 @@ try {
     '运行',
     'Git',
   ]);
-  assert.deepEqual(await tabLabels('.studio-bottom-tabs'), ['待处理', '问题']);
+  assert.deepEqual(await tabLabels('.studio-bottom-tabs'), ['待处理', '问题', '项目交付']);
 
   const overview = p.locator('.studio-canvas-area');
   const enterOverview = async () => {
@@ -274,6 +274,22 @@ try {
   assert.ok(result?.review.passed);
   assert.equal(git('rev-parse', result.branch), result.sha);
   assert.equal(git('rev-parse', 'HEAD'), base);
+  await bottomTab('项目交付').click();
+  const panel = p.locator('.project-delivery');
+  await panel.getByText(/独立审查通过/).first().waitFor();
+  const applyButton = panel.getByRole('button', { name: '应用到当前分支' });
+  await applyButton.waitFor();
+  assert.ok(await applyButton.isDisabled());
+  await panel.getByText('guard.ts', { exact: true }).first().click();
+  await panel.getByText('代码差异').click();
+  await panel.locator('pre').filter({ hasText: 'diff --git' }).waitFor();
+  await panel.locator('.file-row').filter({ hasText: 'preview.html' }).click();
+  await panel.getByText('静态预览').click();
+  await panel.frameLocator('iframe').getByText('受审 HTML').waitFor();
+  assert.equal(await panel.locator('iframe').getAttribute('sandbox'), '');
+  const [zip] = await Promise.all([p.waitForEvent('download'), panel.getByText('下载 ZIP').click()]);
+  assert.equal(readFileSync(await zip.path()).subarray(0, 2).toString(), 'PK');
+  await bottomTab('待处理').click();
   const deliveryUrl = url + '/api/v1/runs/' + runId + '/delivery';
   const deliveryQuery = '?deliveryId=' + encodeURIComponent(result.deliveryId);
   const diff = await p.request.get(deliveryUrl + '/diff' + deliveryQuery + '&path=guard.ts');
@@ -334,10 +350,13 @@ try {
     assert.deepEqual(await p.locator('.studio-bottom-tabs').getByRole('tab').allInnerTexts(), [
       '待处理',
       '问题',
+      '项目交付',
     ]);
+    await bottomTab('项目交付').click();
+    await p.locator('.project-delivery').waitFor();
     assert.equal(await p.getByRole('button', { name: '终止', exact: true }).count(), 0);
     assert.equal(await p.getByRole('button', { name: '运行', exact: true }).count(), 0);
-    assert.equal(await button('差异').count(), 0);
+    assert.equal(await button('代码差异').count(), 0);
     assert.equal(await p.getByRole('link', { name: '下载 ZIP', exact: true }).count(), 0);
     assert.equal(await button('应用到当前分支').count(), 0);
     await enterOverview();
@@ -392,21 +411,19 @@ try {
   const repo = await repoResponse.json();
   assert.equal(repo.currentHead, base);
   assert.equal(repo.applyError, undefined);
-  const session = await p.request.get(url + '/api/v1/session');
-  assert.ok(session.ok());
-  const { csrf } = await session.json();
-  const apply = await p.request.post(deliveryUrl + '/apply', {
-    headers: { Origin: url, 'X-Weave-CSRF': csrf, 'Idempotency-Key': 'business-apply' },
-    data: {
-      expectedBranch: repo.currentBranch,
-      expectedHead: repo.currentHead,
-      expectedVersion: repo.version,
-      reviewedSha: result.sha,
-      deliveryId: result.deliveryId,
-      confirmed: true,
-    },
-  });
+  await bottomTab('项目交付').click();
+  await applyButton.waitFor();
+  p.once('dialog', dialog => dialog.dismiss());
+  await applyButton.click();
+  assert.equal(git('rev-parse', 'HEAD'), base);
+  p.once('dialog', dialog => dialog.accept());
+  const [apply] = await Promise.all([
+    p.waitForResponse(response => response.url() === deliveryUrl + '/apply'),
+    applyButton.click(),
+  ]);
   assert.ok(apply.ok(), await apply.text());
+  await panel.getByText('当前分支已包含成果').waitFor();
+  await bottomTab('待处理').click();
   assert.equal(git('rev-parse', 'HEAD'), result.sha);
   assert.deepEqual(errors, []);
 

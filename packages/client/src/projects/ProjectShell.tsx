@@ -205,7 +205,7 @@ const navItems = [
   { view: 'runs', label: '运行历史', icon: 'clock-history' },
 ] as const;
 
-const bottomTabValues: BottomTab[] = ['pending', 'issues'];
+const bottomTabValues: BottomTab[] = ['pending', 'issues', 'delivery'];
 
 const activeRunStatusIcon = (status: string | undefined) =>
   status === 'waiting' || status === 'paused' || status === 'pausing'

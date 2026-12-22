@@ -15,7 +15,9 @@ import {
 } from './bottomLogic';
 import type { ProjectPageView } from './logic';
 import VerticalResize from './VerticalResize';
-export type BottomTab = 'pending' | 'issues';
+import DeliveryPanel from '../delivery/DeliveryPanel';
+
+export type BottomTab = 'pending' | 'issues' | 'delivery';
 
 const bottomTabs: {
   id: BottomTab;
@@ -24,6 +26,7 @@ const bottomTabs: {
 }[] = [
   { id: 'pending', label: '待处理', icon: 'clock-history' },
   { id: 'issues', label: '问题', icon: 'exclamation-triangle' },
+  { id: 'delivery', label: '项目交付', icon: 'folder2' },
 ];
 
 type Props = {
@@ -219,6 +222,12 @@ function PanelContent({
         </button>
       </header>
       <div className="studio-bottom-body" id="studio-bottom-panel" role="tabpanel">
+        {tab === 'delivery' && (
+          <DeliveryPanel key={run?.id} run={run} snapshot={snapshot} onApplied={() => {
+            onRefreshRun?.();
+            void git?.refresh();
+          }} />
+        )}
         {tab === 'pending' &&
           (gitTask || pendingList.length || pendingRunsNotLoaded.length ? (
             <>
