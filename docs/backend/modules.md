@@ -48,7 +48,7 @@
 
 独立审查节点（`stage: "review"`）的 `candidate` 直接接收编排器总结，`design` 与编排器从同一输出读取原文。独立审查者通过获准的读取工具、`candidate_diff` 和验证命令取得证据。`candidate_diff` 受 `read_file` 实时权限约束。用户问答可补充说明，不能单独作为通过证据。`submit_review` 接受 `verdict` 与 `evidenceRefs`，通过时至少引用一项本次成功证据。没有报告按 `pending` 处理。判断节点收到最终审查正文。判断为是而审查未通过时，用户可以在有返回路径时退回重审，也可明确结束为未受审成果或终止。
 
-独立审查的 Shell 只接受前台命令 `node --permission --allow-fs-read=. --test --test-isolation=none delete.test.cjs`，可把文件名换成候选内相对路径的 `.test.js`、`.test.cjs` 或 `.test.mjs` 文件。路径各段以英文字母、数字或下划线开头，其余字符可含点和连字符。命令沿用工作区审批，不能另设工作目录。审批前请核对测试代码，Node 权限限制不能代替系统隔离。非零退出只可作为未通过或待核实的证据。登记后停止该调用的后续工具访问。
+独立审查的 Shell 只接受前台命令 `node --permission --allow-fs-read=. --test --experimental-test-isolation=none delete.test.cjs`，可把文件名换成候选内相对路径的 `.test.js`、`.test.cjs` 或 `.test.mjs` 文件。路径各段以英文字母、数字或下划线开头，其余字符可含点和连字符。命令沿用工作区审批，不能另设工作目录。审批前请核对测试代码，Node 权限限制不能代替系统隔离。非零退出只可作为未通过或待核实的证据。登记后停止该调用的后续工具访问。
 
 内置执行组合在判断放行后按「编排器总结」「审查结论」的顺序拼接同一轮的 `text` 和 `yes` 原文，中间用两个换行符分隔。两项均为必填，退回轮次不发布。组合和根工作流均从 `result` 端口输出「执行结果」。
 
