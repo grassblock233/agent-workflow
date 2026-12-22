@@ -1,5 +1,5 @@
 import { emptyRepository } from '../../../tests/fixtures/git';
-import test, { type TestContext } from 'node:test';
+import test, { after, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -9,6 +9,11 @@ import { once } from 'node:events';
 import { randomBytes } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { createServerRequestGate, startServer } from '../src/factory';
+
+// 生产代码对排空超时定时器调用 unref()，避免阻塞进程退出；node:test 在没有 ref 句柄时
+// 会提前判定事件循环已结束。挂一个 ref 的保活定时器，让这些超时在测试里也能触发。
+const keepAlive = setInterval(() => {}, 60_000);
+after(() => clearInterval(keepAlive));
 
 const TEMPLATES = fileURLToPath(new URL('../../../templates', import.meta.url));
 

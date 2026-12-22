@@ -1,4 +1,4 @@
-import test from 'node:test';
+import test, { after } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   TrayQueryError,
@@ -19,6 +19,11 @@ const AVAILABLE: TrayAvailability = {
   hostRegistered: true,
   indicatorRegistered: true,
 };
+
+// 生产代码对超时/轮询定时器调用 unref()，避免阻塞进程退出；node:test 在没有 ref 句柄时
+// 会提前判定事件循环已结束。挂一个 ref 的保活定时器，让这些超时在测试里也能触发。
+const keepAlive = setInterval(() => {}, 60_000);
+after(() => clearInterval(keepAlive));
 
 class FakeTray implements TrayPort {
   tooltips: string[] = [];
