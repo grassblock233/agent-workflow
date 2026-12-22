@@ -24,7 +24,10 @@ export type ResultConvertOptions = {
 };
 
 function codePointLength(value: string): number {
-  return Array.from(value).length;
+  // Count code points without allocating the full array; MCP result text can be very large.
+  let count = 0;
+  for (const _ of value) count += 1;
+  return count;
 }
 
 function truncateText(text: string, maxChars: number): { text: string; truncated: boolean } {

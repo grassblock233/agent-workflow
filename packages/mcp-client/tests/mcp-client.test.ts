@@ -244,6 +244,12 @@ test('result conversion bounds text, deduplicates structured JSON and hides bina
   assert.equal(truncated.originalChars, 50);
   const invalidStructured = convertCallToolResult({ content: [], structuredContent: undefined });
   assert.equal(invalidStructured.structuredContent, undefined);
+  // originalChars counts Unicode code points (not UTF-16 units) even after the count routine
+  // was switched from Array.from(...).length to an allocation-free iteration.
+  const emojiText = 'a\u{1F34E}b\u{1F468}\u{200D}\u{1F469}\u{200D}\u{1F467}c';
+  const emojiResult = convertCallToolResult({ content: [{ type: 'text', text: emojiText }] });
+  assert.equal(emojiResult.originalChars, Array.from(emojiText).length);
+  assert.ok(emojiResult.originalChars < emojiText.length);
   const redactor = createRedactor(['supersecret', 'a b']);
   assert.equal(redactor('token=supersecret and a%20b'), 'token=[redacted] and [redacted]');
 });
