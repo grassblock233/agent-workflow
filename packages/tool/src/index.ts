@@ -156,7 +156,12 @@ export type Host = {
   settle?: (wait: Wait, entry: Entry) => Settlement | undefined;
   save?: (entry?: Entry) => void;
 };
-const length = (v: string) => Array.from(v).length;
+// Count Unicode code points without allocating a full array of them.
+const length = (v: string): number => {
+  let n = 0;
+  for (const _ of v) n++;
+  return n;
+};
 export function present(b: Batch, registry: Registry) {
   if (b.done) return;
   const rows = b.entries.map((e) => {
@@ -172,7 +177,8 @@ export function present(b: Batch, registry: Registry) {
   for (const { e, r, presenter, preferred, required } of rows) {
     const limit = Math.min(preferred, required + remaining);
     const value = presenter && limit < preferred ? presenter.render(r, limit) : r.modelContent;
-    const n = length(value);
+    // When nothing was truncated, value is the original modelContent and its count is preferred.
+    const n = value === r.modelContent ? preferred : length(value);
     if (n > limit || (!value && preferred)) throw Error('INVALID_PRESENTATION');
     e.modelContent = value;
     remaining -= Math.max(0, n - required);
