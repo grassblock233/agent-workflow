@@ -1154,6 +1154,9 @@ try {
   await page.locator('.studio-tab').filter({ hasText: '问答流程乙' }).locator('.studio-tab-close').click();
   await page.locator('.studio-tab').filter({ hasText: '问答流程乙' }).waitFor({ state: 'detached' });
   assert.equal(statusOf('qa-b'), 'waiting');
+  // 只断开实时事件。运行快照和问答接口仍然可达。
+  const runEvents = /\/api\/v1\/runs\/[^/]+\/events/;
+  await page.route(runEvents, route => route.abort());
   await page
     .locator('.studio-workflow-row')
     .filter({ hasText: '问答流程乙' })
@@ -1163,8 +1166,68 @@ try {
   await page.locator('.studio-tab').filter({ hasText: '问答流程乙' }).waitFor();
   await card.waitFor();
   await card.getByText(/后台问题一？/).waitFor();
+  const draftUrl = /\/interactions\/[^/]+\/draft$/;
+  let releaseDraft!: () => void;
+  const delayed = new Promise<void>(resolve => { releaseDraft = resolve; });
+  let draftWrites = 0;
+  await page.route(draftUrl, async route => {
+    draftWrites++;
+    await delayed;
+    await route.continue();
+  });
+  const snapshotUrl = /\/projects\/[^/]+\/runs\/[^/?]+$/;
+  await page.route(snapshotUrl, route => route.abort());
+  const reconnect = card.getByRole('button', { name: '重新连接' });
+  await reconnect.waitFor();
+  await card.getByLabel('后台问题一？').fill('关闭前的草稿');
+  await card.getByRole('button', { name: '下一步' }).click();
+  await card.getByRole('button', { name: '下一步' }).click();
+  assert.ok(await card.getByRole('button', { name: '提交', exact: true }).isDisabled());
+  assert.equal(draftWrites, 0);
+  const answered = page.waitForRequest(/\/interactions\/[^/]+\/answer$/);
+  try {
+    const saving = page.waitForRequest(draftUrl);
+    await page.unroute(snapshotUrl);
+    await reconnect.click();
+    await reconnect.waitFor({ state: 'detached' });
+    await card.getByRole('button', { name: '关闭问题卡（保留草稿）' }).click();
+    await saving;
+    await card.waitFor({ state: 'detached' });
+    await bottomTab('待处理').click();
+    await pendingRow('问答流程乙').first().click();
+    assert.equal(await card.getByLabel('后台问题一？').inputValue(), '关闭前的草稿');
+    await card.getByLabel('后台问题一？').fill('重新打开后修改');
+    await card.getByRole('button', { name: '下一步' }).click();
+    await card.locator('.question-card-option').filter({ hasText: '跳过' }).locator('input').check();
+    await card.getByRole('button', { name: '下一步' }).click();
+    assert.equal(draftWrites, 1, '关闭与卸载只能保存一次');
+    assert.ok(await card.getByRole('button', { name: '提交', exact: true }).isEnabled());
+    await card.getByRole('button', { name: '提交', exact: true }).click();
+  } finally {
+    releaseDraft();
+  }
+  const payload = (await answered).postDataJSON();
+  assert.equal(payload.expectedVersion, 2);
+  assert.ok(Object.values(payload.answers).some(value => (value as { text?: string }).text === '重新打开后修改'));
+  await card.getByText(/后台问题二？/).waitFor();
+  assert.equal(draftWrites, 1);
+  await page.unroute(draftUrl);
+  // 终止请求发出后，另一窗口先保存草稿，旧版本会被服务端拒绝。
+  const cancelUrl = /\/runs\/[^/]+\/cancel$/;
+  let cancels = 0;
+  await page.route(cancelUrl, async route => {
+    const run = service.snapshot(runOf('qa-b')!.id);
+    if (++cancels === 1) {
+      const pending = run.interactions.find(item => item.status === 'Pending')!;
+      service.answer(pending.id, pending.revision, { [pending.questions[0].id]: { text: '新草稿' } }, true);
+    }
+    await route.continue();
+  });
   await page.getByRole('button', { name: '终止', exact: true }).click();
   await waitStatus('qa-b', ['cancelled'], '终止问答流程乙');
+  assert.equal(cancels, 2);
+  await page.unroute(cancelUrl);
+  await page.unroute(runEvents);
   await page.locator('.studio-actions .studio-run-btn').waitFor({ timeout: 20000 });
 
   // -------------------------------------------------------------------------
