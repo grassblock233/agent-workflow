@@ -55,8 +55,11 @@ class Excerpt {
   constructor(private background: boolean) {}
   add(s: string) {
     const chars = Array.from(s);
+    // Record the original code-point count before splice() mutates `chars`; reusing it avoids
+    // allocating a second full array from the same (potentially very large) chunk.
+    const added = chars.length;
     if (!this.background && this.size < 10000) this.head += chars.splice(0, 10000 - this.size).join('');
-    this.size += Array.from(s).length;
+    this.size += added;
     this.tail = Array.from(this.tail + chars.join(''))
       .slice(this.background ? -100000 : -20000)
       .join('');
