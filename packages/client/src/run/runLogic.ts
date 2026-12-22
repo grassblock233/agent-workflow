@@ -69,6 +69,38 @@ export function findSlotByNode(root: PublicFrame, nodeId: string): SlotLocation 
   return undefined;
 }
 
+export type NodeRound = {
+  slot: PublicSlot;
+  /** True for the slot active in frame.slots; earlier rounds stay in frame.history. */
+  current: boolean;
+};
+
+/**
+ * Execution rounds of one node in the displayed frame: history slots plus the active slot,
+ * deduplicated by round and ordered oldest first. Other nodes and frames are ignored.
+ */
+export function nodeRoundSlots(frame: PublicFrame, nodeId: string): NodeRound[] {
+  const rounds = new Map<number, NodeRound>();
+  for (const slot of frame.history) {
+    if (slot.node === nodeId) rounds.set(slot.round, { slot, current: false });
+  }
+  const current = frame.slots.find((slot) => slot.node === nodeId);
+  if (current) rounds.set(current.round, { slot: current, current: true });
+  return [...rounds.values()].sort((a, b) => a.slot.round - b.slot.round);
+}
+
+/**
+ * Resolve the displayed round. A pin that still exists wins; otherwise the active round is
+ * followed, falling back to the newest historical round when the node has no active slot.
+ */
+export function selectNodeRound(
+  rounds: readonly NodeRound[],
+  pinnedSlotId?: string | null,
+): NodeRound | undefined {
+  const pinned = pinnedSlotId ? rounds.find((round) => round.slot.id === pinnedSlotId) : undefined;
+  return pinned ?? rounds.find((round) => round.current) ?? rounds.at(-1);
+}
+
 export type FrameTrailEntry = { frameId: string; title: string; nodeId?: string };
 
 /** Breadcrumb path from the root frame to a nested or superseded frame. */

@@ -390,6 +390,7 @@ fieldset.properties[disabled] {
 .run-node .run-node-title {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 6px;
   min-width: 0;
   max-width: 100%;
@@ -472,6 +473,29 @@ fieldset.properties[disabled] {
   background: transparent;
 }
 .run-node-title .node-status small { font-size: 11px; color: var(--muted); }
+.run-rounds { display: flex; align-items: center; flex-wrap: wrap; gap: 2px; min-width: 0; }
+.run-round-btn {
+  min-height: 24px;
+  padding: 1px 8px;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  font-size: 11px;
+  line-height: 1.4;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.run-round-btn:hover { background: var(--surface-fill); color: var(--ink); }
+.run-round-btn[aria-pressed='true'] {
+  background: var(--accent-soft);
+  border-color: var(--accent-line);
+  color: var(--accent-strong);
+  font-weight: 600;
+}
+.run-round-btn.is-latest { border-color: var(--accent-line); color: var(--accent); }
+.run-round-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .run-conversation {
   min-height: 0;
   flex: 1;
