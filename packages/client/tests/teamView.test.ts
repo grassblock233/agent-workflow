@@ -25,7 +25,6 @@ import {
 } from '../src/run/TeamInspector';
 import { TeamDetails, TeamMessages, TeamTaskList } from '../src/run/TeamWorkspace';
 import {
-  TEAM_EDGE_OFFSET,
   TEAM_ORCHESTRATOR_ID,
   buildTeamGraphModel,
   resolveTeamSelection,
@@ -420,21 +419,12 @@ test('团队图始终显示画布和共享面包屑，版本、更新提示和�
   assert.match(renderInspector(empty, TEAM_ORCHESTRATOR_ID, TeamRunInspector), /运行工作流后，在画布上选择节点/);
 });
 
-test('团队依赖边在正向与反向都朝目标端口弯曲，反向边不再绕出画布', () => {
-  const forward = teamEdgePath(100, 200, 100, 424, 0);
-  const forwardControls = /^M 100 200 C 100 ([\d.]+), 100 ([\d.]+), 100 424$/.exec(forward);
-  assert.ok(forwardControls);
-  assert.ok(Number(forwardControls[1]) > 200 && Number(forwardControls[1]) < 424);
-  assert.ok(Number(forwardControls[2]) > 200 && Number(forwardControls[2]) < 424);
-
-  const reverse = teamEdgePath(100, 424, 100, 200, -TEAM_EDGE_OFFSET);
-  const reverseControls = /^M 100 424 C (-?[\d.]+) ([\d.]+), (-?[\d.]+) ([\d.]+), 100 200$/.exec(reverse);
-  assert.ok(reverseControls);
-  assert.equal(Number(reverseControls[1]), 100 - TEAM_EDGE_OFFSET);
-  assert.equal(Number(reverseControls[3]), 100 - TEAM_EDGE_OFFSET);
-  // Both controls stay between the reverse edge's ports; the old path looped below the source.
-  assert.ok(Number(reverseControls[2]) < 424 && Number(reverseControls[2]) > 200);
-  assert.ok(Number(reverseControls[4]) < 424 && Number(reverseControls[4]) > 200);
+test('同列正向依赖垂直向下，返回线沿右侧圆角绕行，跨层依赖从外侧经过', () => {
+  assert.equal(teamEdgePath(100, 200, 100, 260), 'M 100 200 V 260');
+  const back = teamEdgePath(232, 360, 242, 200, { side: true });
+  assert.match(back, /^M 232 360 H 266 Q 276 360 276 350 V 210 Q 276 200 266 200 H 242$/);
+  assert.match(teamEdgePath(100, 200, 100, 500, { lane: -162 }), /Q -62 224 -62 234 V 470/);
+  assert.match(teamEdgePath(100, 500, 280, 200, { lane: 342 }), /Q 442 524 442 514 V 190/);
 });
 
 test('团队侧卡复用普通节点过程，任务、消息和依赖详情独立显示', () => {

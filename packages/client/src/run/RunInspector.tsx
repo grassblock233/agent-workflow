@@ -231,6 +231,7 @@ export function NodeInspector({
       roundSelector={rounds.length > 1 && slot && (
         <ProcessFilter
           label="切换轮次"
+          centered
           value={slot.id}
           options={rounds.map(({ slot: option }) => ({
             value: option.id,
@@ -262,14 +263,14 @@ export function NodeInspector({
       ) : slot ? (
         <>
           {slot.reason && (slot.reason !== 'interaction' || !pending.length) && (
-            <p role="status" className="run-inspector-reason">
-              等待/失败原因：{slot.reason}
-            </p>
+            <RunNotice key={JSON.stringify([slot.id, slot.reason])} kind="reason" text={slot.reason} />
           )}
           {pending.some((item) => item.kind !== 'business') && (
-            <p role="status" className="run-inspector-waiting">
-              等待用户处理：{pending.map((item) => item.title).join('、')}
-            </p>
+            <RunNotice
+              key={JSON.stringify(pending.map(item => [item.id, item.revision]))}
+              kind="waiting"
+              text={pending.map(item => item.title).join('、')}
+            />
           )}
           {resultView && (
             node && inlineResultNodes.has(node.type) ? resultView : (
@@ -289,6 +290,21 @@ export function NodeInspector({
       )}
       {chat && !ready && <p role="status">正在读取调用记录…</p>}
     </NodeRunPanel>
+  );
+}
+
+export function RunNotice({ kind, text }: { kind: 'reason' | 'waiting'; text: string }) {
+  const [dismissed, setDismissed] = useState(false);
+  if (dismissed) return null;
+  const label = kind === 'reason' ? '等待/失败原因' : '等待用户处理';
+  const close = `关闭${label}提示`;
+  return (
+    <div className={`run-inspector-notice run-inspector-${kind}`}>
+      <span role="status">{label}：{text}</span>
+      <button type="button" aria-label={close} title={close} onClick={() => setDismissed(true)}>
+        <Icon name="x-lg" size={12} />
+      </button>
+    </div>
   );
 }
 

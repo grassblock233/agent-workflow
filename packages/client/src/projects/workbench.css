@@ -546,6 +546,25 @@ fieldset.properties[disabled] {
   font: inherit;
   cursor: pointer;
 }
+.process-filter[data-centered] .process-filter-trigger {
+  max-width: min(100%, 16em);
+  height: auto;
+  min-height: 26px;
+  padding-inline: 26px;
+}
+.process-filter[data-centered] .process-filter-trigger,
+.process-filter[data-centered] [role='option'] {
+  position: relative;
+  justify-content: center;
+  text-align: center;
+}
+.process-filter[data-centered] [role='option'] {
+  padding-inline: 27px;
+}
+.process-filter[data-centered] :is(button, [role='option']) > i {
+  position: absolute;
+  right: 9px;
+}
 .process-filter-trigger span {
   overflow: hidden;
   text-overflow: ellipsis;
@@ -559,50 +578,10 @@ fieldset.properties[disabled] {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
 }
-.process-filter-trigger[aria-expanded='true'],
-.process-filter-menu [aria-selected='true'] {
+.process-filter-trigger[aria-expanded='true'] {
   background: var(--accent-soft);
   border-color: var(--accent-line);
   color: var(--accent-strong);
-}
-.process-filter-menu {
-  position: fixed;
-  inset: auto;
-  margin: 0;
-  box-sizing: border-box;
-  width: max-content;
-  max-width: min(320px, 92vw);
-  padding: 5px;
-  border: 1px solid var(--line-strong);
-  border-radius: 12px;
-  background: var(--surface);
-  color: var(--ink-2);
-  box-shadow: 0 16px 44px -18px rgb(7 16 25 / 50%);
-  overflow: auto;
-  overscroll-behavior: contain;
-}
-.process-filter-menu [role='option'] {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  box-sizing: border-box;
-  min-height: 32px;
-  padding: 6px 9px;
-  gap: 10px;
-  border-radius: 7px;
-  font-size: 12.5px;
-  line-height: 1.4;
-  white-space: normal;
-  overflow-wrap: anywhere;
-  cursor: pointer;
-}
-.process-filter-menu [role='option']:hover:not([aria-selected='true']) {
-  background: var(--surface-fill);
-  color: var(--ink);
-}
-.process-filter-trigger:focus-visible + .process-filter-menu [data-active='true'] {
-  outline: 1px solid var(--accent);
-  outline-offset: -1px;
 }
 .process-body, .workflow-result {
   padding: 12px clamp(4px, 1vw, 18px);

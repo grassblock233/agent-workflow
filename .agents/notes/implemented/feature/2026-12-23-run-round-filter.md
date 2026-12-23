@@ -18,4 +18,6 @@ Status: implemented
 
 ## Consequences
 
+表单单选框和运行筛选器共用 [useDropdown](../../../../packages/client/src/primitives/Select.tsx) 的定位和键盘逻辑。表单保留原生 select 承载值、标签关联和必填校验，展开时从 option 和 optgroup 读取选项，避免为业务字段维护第二份列表。禁用项不能提交新值。轮次按钮和列表两侧对称留白，箭头和勾不参与文字居中。
+
 筛选区宽度不随轮次数量增长，查看全部可选轮次需要展开下拉框。[三轮浏览器回归](../../../../tests/e2e/rounds.ts)验证重开默认值、固定旧轮、各轮正文隔离与恢复跟随。

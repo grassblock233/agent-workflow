@@ -1,3 +1,4 @@
+import Select from '../primitives/Select';
 import { useSuccessToast } from '../primitives/SuccessToasts';
 import Icon from '../primitives/Icon';
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -470,12 +471,12 @@ export default function SkillLibrary({ projectId }: { projectId: string }) {
           />
         </label>
         <label className="proj-field">
-          <select aria-label="技能来源" value={source} onChange={(event) => setSource(event.target.value)}>
+          <Select aria-label="技能来源" value={source} onChange={(event) => setSource(event.target.value)}>
             <option value="">全部来源</option>
             {[...new Set((list?.items ?? []).map((item) => item.source))].map((value) => (
               <option key={value} value={value}>{value}</option>
             ))}
-          </select>
+          </Select>
         </label>
         <div className="cap-actions">
           <button type="button" className="proj-btn" onClick={() => void reload()}><Icon name="arrow-clockwise" size={14} />刷新</button>
@@ -530,7 +531,7 @@ export default function SkillLibrary({ projectId }: { projectId: string }) {
             </button>
             <label className="proj-field">
               <span>目标来源</span>
-              <select
+              <Select
                 value={importTarget}
                 onChange={(event) => {
                   setImportTarget(event.target.value);
@@ -539,7 +540,7 @@ export default function SkillLibrary({ projectId }: { projectId: string }) {
               >
                 <option value="project">project（工程）</option>
                 <option value="local">local（本机）</option>
-              </select>
+              </Select>
             </label>
             <label className="proj-field">
               <span>目标名称（可选）</span>
@@ -688,14 +689,14 @@ export default function SkillLibrary({ projectId }: { projectId: string }) {
           <div className="lib-toolbar">
             <label className="proj-field">
               <span>来源</span>
-              <select
+              <Select
                 value={draft.source}
                 disabled={draft.mode === 'edit'}
                 onChange={(event) => setDraft({ ...draft, source: event.target.value })}
               >
                 <option value="project">project（工程）</option>
                 <option value="local">local（本机）</option>
-              </select>
+              </Select>
             </label>
             <label className="proj-field">
               <span>名称</span>

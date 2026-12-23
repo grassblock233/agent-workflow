@@ -1,3 +1,4 @@
+import Select from '../primitives/Select';
 import { useState, type FormEvent } from 'react';
 import type { Provider, ModelResource, Resource, ProviderConfiguration } from '@weave/contracts';
 import { providerApi } from '../api/library';
@@ -224,14 +225,14 @@ export default function ProviderEditor({ row, models, onCancel, onSaved, focusKe
         </label>
         <label className="proj-field">
           API 协议
-          <select
+          <Select
             disabled={busy || loading}
             value={protocol}
             onChange={(e) => setProtocol(e.target.value as Provider['protocol'])}
           >
             <option value="chat">OpenAI Chat Completions</option>
             <option value="responses">OpenAI Responses</option>
-          </select>
+          </Select>
         </label>
         <label className="proj-field">
           API 地址
@@ -381,7 +382,7 @@ export default function ProviderEditor({ row, models, onCancel, onSaved, focusKe
               {m.images && <p className="proj-hint">记录模型支持图片。当前工作流仅发送文本。</p>}
               <label className="proj-field">
                 默认思考强度
-                <select
+                <Select
                   disabled={busy}
                   value={m.effort}
                   onChange={(e) => patch(m.uid, { effort: e.target.value as Draft['effort'] })}
@@ -391,7 +392,7 @@ export default function ProviderEditor({ row, models, onCancel, onSaved, focusKe
                       {v}
                     </option>
                   ))}
-                </select>
+                </Select>
               </label>
               <div className="model-flags">
                 <label>

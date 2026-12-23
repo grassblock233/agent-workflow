@@ -1,3 +1,4 @@
+import Select from '../primitives/Select';
 import { useCallback, useEffect, useState } from 'react';
 import type { ProjectRun, Resource, Workflow } from '@weave/contracts';
 import { status } from '../api/index';
@@ -112,14 +113,14 @@ export default function RunHistory({
         {!!workflows?.length && (
           <label className="lib-workflow-filter">
             <span>工作流</span>
-            <select value={workflow} onChange={(event) => setWorkflow(event.target.value)}>
+            <Select value={workflow} onChange={(event) => setWorkflow(event.target.value)}>
               <option value="">全部工作流</option>
               {workflows.map((row) => (
                 <option key={row.id} value={row.id}>
                   {row.value.name}
                 </option>
               ))}
-            </select>
+            </Select>
           </label>
         )}
         {pending > 0 && (

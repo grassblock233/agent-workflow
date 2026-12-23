@@ -134,6 +134,16 @@ try {
 
   await rounds.click();
   await list.waitFor();
+  const center = async (locator: typeof rounds) => {
+    const box = (await locator.boundingBox())!;
+    return box.x + box.width / 2;
+  };
+  const middle = await center(rounds);
+  assert.ok(Math.abs(await center(selected) - middle) <= 1);
+  assert.ok(Math.abs(await center(list) - middle) <= 1);
+  for (const label of await list.locator('[role="option"] span').all()) {
+    assert.ok(Math.abs(await center(label) - middle) <= 1);
+  }
   await rounds.press('Home');
   await rounds.press('Enter');
   await list.waitFor({ state: 'hidden' });

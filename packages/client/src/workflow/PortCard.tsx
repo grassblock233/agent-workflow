@@ -190,6 +190,12 @@ export function PortCard({ data }: NodeProps) {
       {selected && !multi && actions && (
         <NodeActionToolbar id={id} actions={actions} />
       )}
+      {dependenciesOnly && (
+        <>
+          <Handle type="source" position={Position.Right} id="$return" className="control-port" />
+          <Handle type="target" position={Position.Right} id="$return" className="control-port" />
+        </>
+      )}
       {kind !== 'start' && kind !== 'memory' && kind !== 'note' && (
         <Handle
           type="target"

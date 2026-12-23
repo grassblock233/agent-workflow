@@ -1,3 +1,4 @@
+import Select from '../primitives/Select';
 import { useErrorToast, useSuccessToast } from '../primitives/SuccessToasts';
 import { useEffect, useRef, useState } from 'react';
 import type { Catalog, ModelResource, ProjectInfo, Provider, Resource } from '@weave/contracts';
@@ -100,7 +101,7 @@ export default function ModelSettings(props: Props) {
         <>
           <label className="proj-field">
             <span className="proj-label">工程默认模型</span>
-            <select
+            <Select
               disabled={busy || !!editing || !available.length}
               value={active}
               onChange={(e) => void changeDefault(e.target.value === 'default' ? '' : e.target.value)}
@@ -115,7 +116,7 @@ export default function ModelSettings(props: Props) {
                   {label(m)}
                 </option>
               ))}
-            </select>
+            </Select>
           </label>
           <p className="proj-hint">API 密钥仅保存在本机。未单独指定模型的角色使用工程默认模型。</p>
           {providers.map((row) => {

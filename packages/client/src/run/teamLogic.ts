@@ -28,8 +28,6 @@ export type TeamTree = TeamBoardView['trees'][number];
 
 export const TEAM_ORCHESTRATOR_ID = '@orchestrator';
 export const TEAM_ORCHESTRATOR_NAME = '编排器';
-/** Lane offset that clears the 252px member cards so a reverse edge stays visible and clickable. */
-export const TEAM_EDGE_OFFSET = 168;
 
 export type TeamTab = 'run' | 'team' | 'tasks' | 'messages';
 export type TeamPin = { slotId?: string; teamId?: string };
@@ -343,7 +341,7 @@ function previewMemberMap(plan: TeamPlan | undefined): Map<string, string> {
   return map;
 }
 
-/** Owner shown in the task list and used to route dependency edges. */
+/** Ownership in the task list stays pending until a real claim. */
 export function teamTaskOwner(
   task: TeamTaskView,
   context: { board?: TeamBoardView; plan?: TeamPlan; team?: TeamEntry; preview?: boolean },
@@ -425,8 +423,6 @@ export type TeamDependencyEdge = {
   toName: string;
   /** All prerequisite → dependent task pairs merged into this directed member edge. */
   pairs: TeamTaskPair[];
-  /** Pixel offset so opposite dependency directions stay visibly separate. */
-  offset: number;
   /** True when the source member is ranked below the target (a retained reverse dependency). */
   back: boolean;
 };
@@ -450,7 +446,7 @@ export type TeamTaskPair = {
 export function dependencyPair(
   fromTask: TeamTaskView,
   toTask: TeamTaskView,
-  owners: { from: TeamTaskOwner; to: TeamTaskOwner },
+  owners: { from: TeamNodeModel; to: TeamNodeModel },
   preview: boolean,
 ): TeamTaskPair {
   const ready = !!fromTask.sha;
@@ -484,8 +480,8 @@ export function dependencyPair(
     key: `${fromTask.id}->${toTask.id}`,
     fromTask,
     toTask,
-    fromNodeId: owners.from.nodeId ?? '',
-    toNodeId: owners.to.nodeId ?? '',
+    fromNodeId: owners.from.id,
+    toNodeId: owners.to.id,
     fromName: owners.from.name,
     toName: owners.to.name,
     ready,
@@ -568,7 +564,7 @@ export type TeamGraphEdge = Edge & {
   kind: 'control';
   from: string;
   to: string;
-  team: { offset: number; key: string; count: number; label: string };
+  team: { kind: 'entry' | 'dependency'; side?: boolean; lane?: number; key: string; count: number; label: string };
 };
 
 export type TeamGraphModel = {
@@ -654,7 +650,7 @@ export function teamMemberOverlay(member: TeamMember, team: TeamEntry): NodeOver
   const task = latest?.task
     ? team.tasks.find((entry) => entry.owner === member.id && entry.id === latest.task)
     : undefined;
-  const reason = task?.wait ?? task?.blocker ?? latest?.blocked;
+  const reason = (member.status === 'waiting' ? task?.wait : undefined) ?? task?.blocker ?? latest?.blocked;
   switch (member.status) {
     case 'running':
       return { status: 'running', ...(reason ? { reason } : {}) };
@@ -766,30 +762,29 @@ export function buildTeamGraphModel(input: BuildTeamGraphInput): TeamGraphModel 
       preview: !runtime,
     };
   });
-  const ownerByNode = new Map<string, TeamTaskOwner>();
-  for (const task of tasks) ownerByNode.set(task.id, teamTaskOwner(task, { board, plan, team, preview }));
-  const pairs: { raw: TeamTaskPair; fromIndex: number; toIndex: number }[] = [];
-  for (const [toIndex, task] of tasks.entries()) {
+  // A planned endpoint places the arrow without granting ownership or making the task ready.
+  const endpointByTask = new Map<string, TeamNodeModel>();
+  const byName = new Map(members.map(member => [member.name, member]));
+  const byId = new Map(members.map(member => [member.id, member]));
+  for (const task of tasks) {
+    const id = task.owner || task.assigneeId || (!task.assignee && task.recommendedId);
+    const candidate = !preview && id ? byId.get(id) : byName.get(task.assignee || task.member);
+    if (candidate) endpointByTask.set(task.id, candidate);
+  }
+  const pairs: TeamTaskPair[] = [];
+  for (const task of tasks) {
     for (const dep of task.depends) {
       const fromTask = tasks.find((entry) => entry.id === dep);
       if (!fromTask) continue;
-      const fromOwner = ownerByNode.get(fromTask.id);
-      const toOwner = ownerByNode.get(task.id);
-      if (!fromOwner?.nodeId || !toOwner?.nodeId) continue;
-      if (fromOwner.nodeId === toOwner.nodeId) continue;
-      const fromIndex = members.findIndex((member) => member.id === fromOwner.nodeId);
-      const toIndex = members.findIndex((member) => member.id === toOwner.nodeId);
-      if (fromIndex < 0 || toIndex < 0) continue;
-      pairs.push({
-        raw: dependencyPair(fromTask, task, { from: fromOwner, to: toOwner }, preview),
-        fromIndex,
-        toIndex,
-      });
+      const fromOwner = endpointByTask.get(fromTask.id);
+      const toOwner = endpointByTask.get(task.id);
+      if (!fromOwner || !toOwner || fromOwner.id === toOwner.id) continue;
+      pairs.push(dependencyPair(fromTask, task, { from: fromOwner, to: toOwner }, preview));
     }
   }
   // Merge same-direction owner pairs; detail keeps every prerequisite → dependent task pair.
   const grouped = new Map<string, TeamDependencyEdge>();
-  for (const { raw } of pairs) {
+  for (const raw of pairs) {
     const key = raw.fromNodeId + '->' + raw.toNodeId;
     const existing = grouped.get(key);
     if (existing) {
@@ -803,7 +798,6 @@ export function buildTeamGraphModel(input: BuildTeamGraphInput): TeamGraphModel 
       fromName: raw.fromName,
       toName: raw.toName,
       pairs: [raw],
-      offset: 0,
       back: false,
     });
   }
@@ -814,25 +808,6 @@ export function buildTeamGraphModel(input: BuildTeamGraphInput): TeamGraphModel 
   );
   for (const edge of edges) {
     edge.back = (memberRanks[edge.fromNodeId] ?? 0) > (memberRanks[edge.toNodeId] ?? 0);
-  }
-  // Opposite dependency directions get opposite lanes so both remain legible.
-  const assigned = new Set<string>();
-  for (const edge of edges) {
-    if (edge.offset !== 0) continue;
-    const reverse = grouped.get(edge.toNodeId + '->' + edge.fromNodeId);
-    if (reverse && reverse !== edge) {
-      if (!assigned.has(edge.key)) {
-        edge.offset = TEAM_EDGE_OFFSET;
-        reverse.offset = -TEAM_EDGE_OFFSET;
-        assigned.add(edge.key);
-        assigned.add(reverse.key);
-      }
-    }
-  }
-  // A cycle can produce a backward edge without a matching reverse edge. Give it a lane too,
-  // otherwise it would run through the member cards in the same way as an opposite pair.
-  for (const edge of edges) {
-    if (edge.back && edge.offset === 0) edge.offset = TEAM_EDGE_OFFSET;
   }
   // Cycle-safe layered layout: orchestrator above all members, ranks by row.
   const rows = new Map<number, string[]>();
@@ -866,19 +841,45 @@ export function buildTeamGraphModel(input: BuildTeamGraphInput): TeamGraphModel 
 
   const nodes: TeamNodeModel[] = [orchestrator, ...members];
   const graphNodes: Node[] = nodes.map((entry) => entry.node);
+  // A clear right margin lets both ends of a return arrow meet the card sides.
+  // Otherwise reach the outer lane through the gaps between rows.
+  function route(edge: TeamDependencyEdge) {
+    const a = layout[edge.fromNodeId], b = layout[edge.toNodeId];
+    if (!edge.back && b.y - a.y <= ROW_STEP) return {};
+    const xs = members.map(m => layout[m.id])
+      .filter(p => p.y >= Math.min(a.y, b.y) && p.y <= Math.max(a.y, b.y))
+      .map(p => p.x);
+    if (edge.back && a.x === b.x && Math.max(...xs) === a.x) return { side: true };
+    const margin = CARD_WIDTH / 2 + 36;
+    return { lane: (edge.back ? Math.max(...xs) + margin : Math.min(...xs) - margin) - a.x };
+  }
   const graphEdges: TeamGraphEdge[] = edges.map((edge) => ({
     id: 'team-dep:' + edge.key,
     kind: 'control',
     from: edge.fromNodeId,
     to: edge.toNodeId,
     team: {
-      offset: edge.offset,
+      kind: 'dependency',
+      ...route(edge),
       key: edge.key,
       count: edge.pairs.length,
       label: `${edge.fromName} → ${edge.toName} · ${edge.pairs.length} 项依赖`,
     },
   }));
-  const graph: Graph = { nodes: graphNodes, edges: graphEdges };
+  // Append visual entry arrows so dependency indices still match the inspector.
+  const entries = members.filter((member) => memberRanks[member.id] === 0).map<TeamGraphEdge>((member) => ({
+    id: 'team-entry:' + member.id,
+    kind: 'control',
+    from: orchestrator.id,
+    to: member.id,
+    team: {
+      kind: 'entry',
+      key: orchestrator.id + '->' + member.id,
+      count: 0,
+      label: `${orchestrator.name} → ${member.name} · 团队编排`,
+    },
+  }));
+  const graph: Graph = { nodes: graphNodes, edges: [...graphEdges, ...entries] };
   const memberGraph: Graph = { nodes: members.map((member) => member.node), edges: graphEdges };
   const overlays = new Map<string, NodeOverlay>();
   for (const entry of nodes) if (entry.overlay) overlays.set(entry.id, entry.overlay);

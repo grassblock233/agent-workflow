@@ -1,3 +1,4 @@
+import Select from '../primitives/Select';
 import NodeStatusBadge from '../workflow/NodeStatusBadge';
 import { TeamText } from './CollapsibleText';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
@@ -312,15 +313,15 @@ export function TeamMessages({
       ) : (
         <>
           <div className="team-message-filters" role="group" aria-label="消息筛选">
-            <select aria-label="按发送者筛选" value={from} onChange={event => setFrom(event.target.value)}>
+            <Select aria-label="按发送者筛选" value={from} onChange={event => setFrom(event.target.value)}>
               <option value="">全部发送者</option>
               {senders.map(item => <option key={item.id} value={item.id}>{item.label}</option>)}
-            </select>
+            </Select>
             <Icon name="arrow-right" size={14} />
-            <select aria-label="按接收者筛选" value={to} onChange={event => setTo(event.target.value)}>
+            <Select aria-label="按接收者筛选" value={to} onChange={event => setTo(event.target.value)}>
               <option value="">全部接收者</option>
               {recipients.map(item => <option key={item.id} value={item.id}>{item.label}</option>)}
-            </select>
+            </Select>
             <small role="status">{filtered.length} / {all.length} 条</small>
           </div>
           {all.length === 0 ? (
@@ -396,7 +397,7 @@ export function TeamDetails({
         {roundOptions.length > 1 && (
           <label className="team-select">
             <span>轮次</span>
-            <select
+            <Select
               aria-label="轮次"
               value={selectedSlotKey}
               onChange={(event) => changePin({ slotId: event.target.value })}
@@ -406,12 +407,12 @@ export function TeamDetails({
                   {option.label}
                 </option>
               ))}
-            </select>
+            </Select>
           </label>
         )}
         <label className="team-select">
           <span>团队代次</span>
-          <select
+          <Select
             aria-label="团队代次"
             value={selection.team?.id ?? ''}
             disabled={!teamOptions.length}
@@ -436,7 +437,7 @@ export function TeamDetails({
                 第 {entry.generation} 代 · {teamStatusLabel(entry.status)}
               </option>
             ))}
-          </select>
+          </Select>
         </label>
         {updateParts.length > 0 && (
           <span className="team-update-notice" role="status">

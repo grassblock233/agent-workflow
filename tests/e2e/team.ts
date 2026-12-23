@@ -210,6 +210,9 @@ try {
   assert.doesNotMatch(await output.innerText(), /已认领/);
   const member = team.locator('.team-graph').getByRole('group', { name: 'A', exact: true });
   await member.click();
+  await team.locator('.team-entry polygon').waitFor({ state: 'visible' });
+  assert.equal(await team.locator('.team-entry .react-flow__edge-path').evaluate(
+    path => getComputedStyle(path).strokeDasharray), 'none');
   assert.equal(await team.locator('.port-grid, .port, .react-flow__handle:visible').count(), 0);
   await cardTab('团队').click();
   await card.locator('.team-roster button').filter({ hasText: 'executor' }).click();
@@ -262,6 +265,13 @@ try {
     const json = await response.json();
     const generation = json.boards[0].teams[0];
     generation.messages[0].body += '\n' + report;
+    // A → QA → A across three tasks gives two opposite member dependencies.
+    generation.members.push({ ...generation.members[0], id: 'qa', instance: 'qa-instance', name: 'QA' });
+    const originalTask = generation.tasks[0];
+    generation.tasks.push(
+      { ...originalTask, id: 'review', title: '检查', member: 'QA', owner: 'qa', depends: ['T1'] },
+      { ...originalTask, id: 'fix', title: '修订', depends: ['review'] },
+    );
     await route.fulfill({ response, json });
   });
   await p.goto(url + '/#project/' + project.id + '/run/' + runId);
@@ -269,6 +279,20 @@ try {
   await p.getByText(/只读快照 ·/).waitFor();
   await p.locator('.studio-snapshot-pane .react-flow__node[data-id="lead"]').dblclick();
   await team.waitFor();
+  const dependencies = team.locator('.team-dependency');
+  await dependencies.nth(1).locator('polygon').waitFor({ state: 'visible' });
+  assert.equal(await team.locator('.team-entry polygon').count(), 1);
+  assert.match(await dependencies.first().locator('.react-flow__edge-path').getAttribute('d') ?? '', /^M [^V]+ V [^ ]+$/);
+  assert.match(await dependencies.nth(1).locator('polygon').getAttribute('transform') ?? '', /rotate\(90\)/);
+  await p.waitForFunction(() => {
+    const graph = document.querySelector('.team-workspace:not([hidden]) .team-graph');
+    if (!graph) return false;
+    const bounds = graph.getBoundingClientRect();
+    return [...graph.querySelectorAll('.react-flow__node')].every(node => {
+      const box = node.getBoundingClientRect();
+      return box.top >= bounds.top && box.bottom <= bounds.bottom;
+    });
+  });
   await button('展开右侧卡片').click();
   await cardTab('团队').click();
   await card.locator('.team-badge.is-readonly').filter({ hasText: '只读记录' }).waitFor();
@@ -284,8 +308,8 @@ try {
 
   await cardTab('消息').click();
   await card.locator('.team-messages').getByText(/@A 请认领任务/).waitFor();
-  await card.getByLabel('按发送者筛选').selectOption({ label: '编排器' });
-  await card.getByLabel('按接收者筛选').selectOption({ label: 'A' });
+  await card.getByRole('combobox', { name: '按发送者筛选' }).selectOption({ label: '编排器' });
+  await card.getByRole('combobox', { name: '按接收者筛选' }).selectOption({ label: 'A' });
   await card.getByText('1 / 1 条').waitFor();
   await card.getByText('展开全文').click();
   await card.locator('.team-message .process-expand').click();
@@ -332,7 +356,8 @@ try {
   await p.context().grantPermissions(['clipboard-read', 'clipboard-write'], { origin: url });
   await ports.first().getByRole('button', { name: '复制原文' }).click();
   await ports.first().getByText('已复制').waitFor();
-  assert.equal(await p.evaluate(() => navigator.clipboard.readText()), report);
+  const copied = await p.evaluate(() => navigator.clipboard.readText());
+  assert.equal(copied.replaceAll('\r\n', '\n'), report);
   assert.deepEqual(errors, []);
   console.log('通过团队空态、只读限制、上次运行与只读历史团队视图');
 } catch (error) {

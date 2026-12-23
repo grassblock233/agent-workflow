@@ -1,3 +1,4 @@
+import Select from '../primitives/Select';
 import { useErrorToast, useSuccessToast } from '../primitives/SuccessToasts';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import type {
@@ -287,7 +288,7 @@ export default function ProjectSettings({
               {(tools ?? Object.keys(grants)).map((name) => (
                 <label key={name} className="proj-field">
                   <span className="proj-label">{name}</span>
-                  <select
+                  <Select
                     aria-label={`工具授权：${name}`}
                     className="lib-inline-select"
                     value={grants[name] ?? (name === 'shell' ? 'ask' : 'allow')}
@@ -299,7 +300,7 @@ export default function ProjectSettings({
                     <option value="allow">自动执行</option>
                     <option value="ask">每次询问</option>
                     <option value="deny">禁止</option>
-                  </select>
+                  </Select>
                 </label>
               ))}
             </div>

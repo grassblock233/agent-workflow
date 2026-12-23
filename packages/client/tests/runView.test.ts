@@ -297,9 +297,9 @@ test('检查器：多轮节点列出轮次筛选，默认显示当前轮', () =>
     },
   );
   const html = renderTextNode(root);
-  assert.match(html, /class="run-node-filter"><div class="process-filter"><button[^>]*aria-label="切换轮次"/);
-  assert.match(html, /role="option" aria-selected="false"[^>]*>第 1 轮</);
-  assert.match(html, /role="option" aria-selected="true"[^>]*>第 2 轮（最新）</);
+  assert.match(html, /class="run-node-filter"><div class="process-filter" data-centered="true"><button[^>]*aria-label="切换轮次"/);
+  assert.match(html, /role="option" aria-selected="false"[^>]*><span>第 1 轮</);
+  assert.match(html, /role="option" aria-selected="true"[^>]*><span>第 2 轮（最新）</);
   assert.match(html, /第二轮正文/);
   assert.doesNotMatch(html, /第一轮正文|第一轮失败/);
 
