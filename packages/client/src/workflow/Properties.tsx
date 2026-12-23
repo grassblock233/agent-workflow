@@ -1,3 +1,4 @@
+import Select from '../primitives/Select';
 import { useState } from 'react';
 import { InterfaceDialog, affectedLinks } from './InterfaceDialog';
 import type { Catalog, Edge, Node, Values } from '@weave/contracts';
@@ -126,7 +127,7 @@ export function Properties({
           <legend>工作流调用</legend>
           <label>
             目标工作流
-            <select
+            <Select
               value={String(c.workflowId ?? '')}
               onChange={(e) => {
                 const workflowId = e.target.value;
@@ -142,7 +143,7 @@ export function Properties({
               {!!c.workflowId && !callChoices.some((choice) => choice.id === c.workflowId) && (
                 <option value={String(c.workflowId)}>{String(c.workflowId)}（不可用）</option>
               )}
-            </select>
+            </Select>
           </label>
           {!c.workflowId && <small>选择目标工作流后，节点端口来自目标工作流的入口与出口。</small>}
           {callTarget?.missing && (
@@ -177,7 +178,7 @@ export function Properties({
           <div className={normal ? 'agent-grid' : 'stack'}>
             <label>
               角色模板
-              <select
+              <Select
                 value={String(c.template ?? '')}
                 onChange={(e) => {
                   const row = catalog['agent-templates'].find((r) => r.id === e.target.value);
@@ -205,11 +206,11 @@ export function Properties({
                       {r.value.name}
                     </option>
                   ))}
-              </select>
+              </Select>
             </label>
             <label>
               模型
-              <select
+              <Select
                 value={c.followRole ? '$role' : String(c.model ?? '')}
                 onChange={(e) =>
                   patch({
@@ -228,7 +229,7 @@ export function Properties({
                     {m.value.name}
                   </option>
                 ))}
-              </select>
+              </Select>
             </label>
           </div>
           <label>
@@ -262,7 +263,7 @@ export function Properties({
             <div className="agent-grid">
               <label>
                 执行职责
-                <select
+                <Select
                   value={String(c.stage ?? '')}
                   onChange={(e) =>
                     patch({
@@ -274,7 +275,7 @@ export function Properties({
                 >
                   <option value="">普通任务</option>
                   <option value="review">独立审查</option>
-                </select>
+                </Select>
               </label>
               {!c.stage && (
                 <label className="choice">
@@ -405,7 +406,7 @@ export function Properties({
           </label>
           <label>
             回答类型
-            <select
+            <Select
               value={String(c.type ?? 'text')}
               onChange={(e) => {
                 const type = e.target.value;
@@ -424,7 +425,7 @@ export function Properties({
               <option value="text">文本</option>
               <option value="single_select">单选</option>
               <option value="multi_select">多选</option>
-            </select>
+            </Select>
           </label>
           {String(c.type ?? 'text') !== 'text' && (
             <QuestionOptions

@@ -28,6 +28,7 @@ export type OverviewItem = {
   unpublished?: boolean;
 };
 export type OverviewLayer = {
+  portLabels?: PublicFrame['portLabels'];
   items: OverviewItem[];
   graph: Graph;
   issues: string[];
@@ -89,6 +90,7 @@ export function overview(source: OverviewSource) {
     calls: string[],
     layout: Workflow['layout'],
     prefix: string,
+    portLabels = frame?.portLabels,
   ): OverviewLayer {
     const issues: string[] = [];
     const requested = frame && source.rounds?.[frame.id];
@@ -168,7 +170,7 @@ export function overview(source: OverviewSource) {
           nested.nodes.length &&
           Array.isArray(nested.edges)
         )
-          child = visit(nested, undefined, trail, calls, layout, prefix + node.id + '/');
+          child = visit(nested, undefined, trail, calls, layout, prefix + node.id + '/', portLabels?.[node.id]?.child);
         else if (node.type === 'call' || node.config.kind === 'composite' || node.type === 'subgraph')
           issue = '没有记录执行帧';
         if (supervisor && !child && slot) issue = '尚无团队记录';
@@ -253,7 +255,7 @@ export function overview(source: OverviewSource) {
         if (item.slot) item.slot = { ...item.slot, output: undefined };
       }
     }
-    return { items, issues, graph, earlier: earlier || nestedReplay };
+    return { items, issues, graph, portLabels, earlier: earlier || nestedReplay };
   }
   return visit(
     run?.graph.graph ?? source.workflow.graph,

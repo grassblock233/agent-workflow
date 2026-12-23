@@ -1,3 +1,4 @@
+import Select from '../primitives/Select';
 import { useEffect, useRef, useState, type FormEvent, type RefObject } from 'react';
 import type { LibraryAgent, LibraryReference } from '../api/library';
 import { libraryApi } from '../api/library';
@@ -520,7 +521,7 @@ export function RemoveAgentDialog({
                   替换为 <span className="proj-required">必填</span>
                 </label>
                 {replacements.length ? (
-                  <select
+                  <Select
                     id="agent-remove-replacement"
                     value={replacementId}
                     disabled={busy}
@@ -535,7 +536,7 @@ export function RemoveAgentDialog({
                         {item.name}（{agentScopeLabel(item.scope)} · {item.id}）
                       </option>
                     ))}
-                  </select>
+                  </Select>
                 ) : (
                   <p className="proj-hint">没有其他可替换的角色。请先复制或创建角色，再删除该角色。</p>
                 )}

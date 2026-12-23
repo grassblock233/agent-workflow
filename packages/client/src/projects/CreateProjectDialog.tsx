@@ -1,3 +1,4 @@
+import Select from '../primitives/Select';
 import { useEffect, useMemo, useRef, useState, type FormEvent, type RefObject } from 'react';
 import type { ModelResource, ProjectInfo, ProjectTemplateSummary, Resource } from '@weave/contracts';
 import { projects } from '../api/projects';
@@ -272,7 +273,7 @@ export default function CreateProjectDialog({
                   </button>
                 </div>
               ) : (
-                <select
+                <Select
                   id="proj-create-model"
                   value={modelId}
                   disabled={busy}
@@ -289,7 +290,7 @@ export default function CreateProjectDialog({
                       {modelOptionLabel(model)}
                     </option>
                   ))}
-                </select>
+                </Select>
               )}
               <small>创建时可暂不配置模型，运行前再补充检查。</small>
             </div>

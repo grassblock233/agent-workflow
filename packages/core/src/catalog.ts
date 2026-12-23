@@ -104,6 +104,7 @@ export class Library {
   /** Called after any library resource transaction commits. */
   onChanged?: (key: Collection, id: string) => void;
   private credentials = new Map<string, string>();
+  private maskedProviders = new Map<string, string>();
   constructor(
     readonly db: Database,
     readonly defaults?: { provider: Provider; model: ModelResource; key?: string },
@@ -139,7 +140,7 @@ export class Library {
           db.publish('models', 'default', stored.version, next);
         }
       });
-      if (defaults.key)
+      if (defaults.key && !db.resource('providers', 'default')?.deleted)
         this.credentials.set(this.credentialKey('default', defaults.provider), defaults.key);
     }
   }
@@ -165,6 +166,14 @@ export class Library {
     const provider = this.current('providers', id);
     if (provider.version !== version) throw new Conflict('VERSION_CONFLICT', provider.version);
     if (typeof key !== 'string') throw Error('INVALID_CREDENTIAL');
+    if (key) {
+      const { name, baseURL, protocol, vendor } = provider.value;
+      const fields = [id, name, baseURL, protocol, vendor];
+      for (const model of this.db.list<ModelResource>('models')) {
+        if (model.value.providerId === id) fields.push(model.value.id, model.value.name);
+      }
+      if (fields.some(field => field?.includes(key))) throw Error('INVALID_CREDENTIAL');
+    }
     const result = this.db.publish('providers', id, version, provider.value);
     const credentialKey = this.credentialKey(id, provider.value);
     this.db.afterCommit(() => {
@@ -177,6 +186,37 @@ export class Library {
       this.onChanged?.('providers', id);
     });
     return { id, version: result.version, available: !!key };
+  }
+  // A legacy key can mask the provider ID itself. Use a process-local handle only for deletion.
+  publicProviderId(id: string, redact: (id: string) => string) {
+    if (redact(id) === id) return id;
+    if (!this.maskedProviders.has(id)) this.maskedProviders.set(id, '~' + randomUUID());
+    return this.maskedProviders.get(id)!;
+  }
+  removeProvider(handle: string, version: number) {
+    const id = handle.startsWith('~')
+      ? [...this.maskedProviders].find(([, alias]) => alias === handle)?.[0]
+      : handle;
+    if (!id) throw Error('RESOURCE_NOT_FOUND');
+    this.current('providers', id);
+    this.db.publish('providers', id, version, null, true);
+    for (const model of this.db.list<ModelResource>('models')) {
+      if (model.value.providerId === id) {
+        this.db.publish('models', model.id, model.version, null, true);
+        this.db.afterCommit(() => this.onChanged?.('models', model.id));
+      }
+    }
+    this.db.afterCommit(() => {
+      this.maskedProviders.delete(id);
+      const prefix = '[' + JSON.stringify(id) + ',';
+      const keys = new Set([...this.credentials.keys(), ...(this.store?.credentialKeys() ?? [])]);
+      for (const key of keys) {
+        if (!key.startsWith(prefix)) continue;
+        this.credentials.delete(key);
+        this.store?.deleteCredential(key);
+      }
+      this.onChanged?.('providers', id);
+    });
   }
   current<K extends Collection>(key: K, id: string) {
     const r = this.db.resource<Resources[K]>(key, id);
@@ -205,6 +245,8 @@ export class Library {
       throw Error('CREDENTIAL_IN_RESOURCE');
     if (id) {
       const row = this.db.resource<Resources[K]>(key, id);
+      if (key === 'providers' && expected === 0 && row && !row.deleted)
+        throw new Conflict('PROVIDER_ID_EXISTS');
       if (row && !row.deleted && 'builtIn' in row.value && row.value.builtIn)
         throw Error('BUILTIN_READ_ONLY');
     }
@@ -247,8 +289,9 @@ export class Library {
       )
         throw Error('INVALID_PROVIDER_FIELD');
       const p = value as Provider;
-      const url = new URL(p.baseURL);
+      const url = typeof p.baseURL === 'string' ? URL.parse(p.baseURL) : null;
       if (
+        !url || !/^https?:\/\//i.test(p.baseURL) ||
         url.username ||
         url.password ||
         url.hash ||

@@ -868,6 +868,7 @@ export default function ProjectShell({
       : local && trail && source
         ? {
             graph: local.graph,
+            portLabels: local.portLabels,
             layout: layerLayout(source.workflow.layout, trail.slice(1)),
             viewKey: 'local' + JSON.stringify(trail),
             frame: expanded ? undefined : localFrame,

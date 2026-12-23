@@ -1,3 +1,4 @@
+import Select from '../primitives/Select';
 import { useRef, useState } from 'react';
 import type { Node, Edge } from '@weave/contracts';
 import type { NodeCatalog } from '../api';
@@ -115,7 +116,7 @@ export function InterfaceDialog({
               <label key={index}>
                 {e.kind === 'feedback' ? '回边 · ' : ''}
                 {[e.from, e.to].map((v) => (Array.isArray(v) ? v.join('.') : v)).join(' → ')}
-                <select
+                <Select
                   aria-label={'改接 ' + port}
                   value={mapping[index] ?? ''}
                   onChange={(event) => {
@@ -129,7 +130,7 @@ export function InterfaceDialog({
                       改接到 {id}
                     </option>
                   ))}
-                </select>
+                </Select>
               </label>
             );
           })}

@@ -187,7 +187,10 @@ export class Database {
   publish<T>(collection: string, id: string, expected: number, value: T, deleted = false): Versioned<T> {
     return this.transaction(() => {
       const prior = this.resource(collection, id);
-      if ((prior?.version ?? 0) !== expected || prior?.deleted)
+      // Recreating a named provider must not make a stale editor's version valid again.
+      const recreate = collection === 'providers' && prior?.deleted && !deleted && expected === 0;
+      if (recreate) expected = prior.version;
+      else if ((prior?.version ?? 0) !== expected || prior?.deleted)
         throw new Conflict('VERSION_CONFLICT', prior?.version ?? 0);
       this.sql
         .prepare(

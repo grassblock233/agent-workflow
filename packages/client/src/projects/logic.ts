@@ -351,6 +351,7 @@ const projectErrorText: Record<string, string> = {
   PROJECT_RECOVERY_PENDING: '工程被其他进程占用或目录不可用，恢复任务已保留，解除后请重试。',
   RUN_ACTIVE: '还有运行中的任务，暂时无法完成该操作。',
   VERSION_CONFLICT: '版本已发生变化，请重新载入或另存副本。',
+  PROVIDER_ID_EXISTS: '提供商 ID 已存在。请更换 ID，或取消创建后编辑已有提供商。',
   IDEMPOTENCY_CONFLICT: '上次命令的回执不一致，请重试。',
   INVALID_NAME: '工程名称无效，请填写名称后重试。',
   TEMPLATE_NOT_FOUND: '所选模板不存在，请刷新模板列表后重试。',

@@ -1,3 +1,4 @@
+import Select from '../primitives/Select';
 import { loopBody } from '@weave/workflow/graph';
 import { useRef, useState } from 'react';
 import type { Graph, Edge } from '@weave/contracts';
@@ -99,15 +100,15 @@ export function TextEdgeEditor({
           {error && <p role="alert">{error}</p>}
           <label>
             连线类型
-            <select value={kind} onChange={(e) => kindSet(e.target.value as Edge['kind'])}>
+            <Select value={kind} onChange={(e) => kindSet(e.target.value as Edge['kind'])}>
               <option value="data">数据</option>
               <option value="control">控制</option>
               <option value="feedback">回边</option>
-            </select>
+            </Select>
           </label>
           <label>
             起点
-            <select
+            <Select
               required
               value={a}
               onChange={(e) => {
@@ -123,20 +124,20 @@ export function TextEdgeEditor({
                     {nodeTitle(n, types)} · {n.id}
                   </option>
                 ))}
-            </select>
+            </Select>
           </label>
           {(binary || kind !== 'control') && (
             <label>
               {binary ? '分支' : '输出端口'}
-              <select required value={output} onChange={(e) => setOutput(e.target.value)}>
+              <Select required value={output} onChange={(e) => setOutput(e.target.value)}>
                 <option value="">选择出口</option>
                 {options('outputs')}
-              </select>
+              </Select>
             </label>
           )}
           <label>
             终点
-            <select
+            <Select
               required
               value={b}
               onChange={(e) => {
@@ -152,15 +153,15 @@ export function TextEdgeEditor({
                     {nodeTitle(n, types)} · {n.id}
                   </option>
                 ))}
-            </select>
+            </Select>
           </label>
           {kind !== 'control' && (
             <label>
               输入端口
-              <select required value={input} onChange={(e) => setInput(e.target.value)}>
+              <Select required value={input} onChange={(e) => setInput(e.target.value)}>
                 <option value="">选择入口</option>
                 {options('inputs')}
-              </select>
+              </Select>
             </label>
           )}
           {kind === 'feedback' && (

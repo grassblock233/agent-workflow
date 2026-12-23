@@ -208,6 +208,7 @@ async function run(
   if (!m || m.status === 'released') return undefined;
   m.status = 'running';
   const task = t.tasks.find((item) => item.id === a.task);
+  if (task && task.assignment === a.id) delete task.wait;
   let lease;
   try {
     lease = task ? await acquire(rt, ctx, b, t, a) : undefined;

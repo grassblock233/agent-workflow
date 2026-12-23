@@ -1,5 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { prepareTextGraph } from '@weave/workflow/graph';
+import { binaryNode, canvasEdge, from } from '../src/workflow/graph';
 import type { Graph, Node, Snapshot, PublicFrame } from '@weave/contracts';
 import { overview, arrange, flatten, portY, topology } from '../src/workflow/overview';
 
@@ -14,6 +17,24 @@ const call = (id: string, workflowId: string): Node => ({
   id,
   config: { workflowId },
 });
+test('运行中预览任务编排与执行时保留端口名、连线和退回上限', () => {
+  const workflow = JSON.parse(readFileSync('templates/workflows/task-execution/text.json', 'utf8'));
+  const { graph } = prepareTextGraph(workflow.graph);
+  const labels = { lead: { inputs: { feedback: '审查意见' } } };
+  const frame: PublicFrame = {
+    id: 'root', graph, status: 'running', slots: [], history: [],
+    portLabels: { execution: { child: labels } },
+  };
+  const run = { id: 'run', graph: frame, interactions: [] } as unknown as Snapshot;
+  const root = overview({ id: 'main', workflow, run });
+  const child = root.items.find(i => i.node.id === 'execution')!.child!;
+  assert.deepEqual(child.portLabels, labels);
+  const edges = (g: Graph) => g.edges.map(e => canvasEdge(e, binaryNode(g.nodes.find(n => n.id === from(e))!)));
+  const draft = edges((workflow.graph as Graph).nodes.find(n => n.id === 'execution')!.config.graph as Graph);
+  assert.ok(draft.some(e => e.sourceHandle === 'no' && e.targetHandle === 'feedback' && e.label === '否 · 退回 · 上限 3'));
+  assert.deepEqual(edges(child.graph), draft);
+});
+
 test('H01 H06 三层同名实例独立展开，递归、断线与缺失只标注所在路径', () => {
   const leaf: Graph = {
     nodes: [call('again', 'main'), call('lost', 'other')],

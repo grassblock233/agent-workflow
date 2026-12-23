@@ -104,6 +104,8 @@ try {
   const panelModels = page.locator('.model-settings');
   const provider = page.locator('.model-provider').filter({ hasText: 'DeepSeek' }).first();
   const defaults = panelModels.getByLabel('工程默认模型');
+  const deletion = page.getByRole('dialog', { name: '是否删除模型提供商？' });
+  const confirmDeletion = deletion.getByRole('button', { name: '确认删除' });
   assert.equal(await defaults.inputValue(), 'default');
   for (const [before, after] of [['default', 'max'], ['max', 'default']]) {
     await provider.getByRole('button', { name: '编辑', exact: true }).click();
@@ -133,6 +135,17 @@ try {
   try {
     await button('添加模型提供商').click();
     const form = panelModels.locator('form');
+    for (const label of ['Provider ID', '显示名称', 'API 地址', 'API 密钥', '模型 ID', '模型显示名称'])
+      await form.getByLabel(label, { exact: true }).fill('test');
+    await button('获取可用模型').click();
+    await form.getByRole('alert').filter({hasText:'请填写完整'}).waitFor();
+    await button('创建提供商').click();
+    assert.match(await form.getByRole('alert').innerText(), /请填写完整/);
+    await form.getByLabel('API 地址').fill('https://gateway.example/v1');
+    await button('创建提供商').click();
+    await form.getByText(/API 密钥不能出现在/).waitFor();
+    await form.getByRole('button', { name: '取消' }).click();
+    await button('添加模型提供商').click();
     await form.getByLabel('Provider ID').fill('sample-api');
     await form.getByLabel('API 地址').fill('http://127.0.0.1:' + mock.address().port + '/v1');
     await form.getByLabel('API 密钥', {exact:true}).fill('test-local-key');
@@ -148,6 +161,17 @@ try {
     await button('创建提供商').click();
     const custom = page.locator('.model-provider').filter({hasText:'sample-api'});
     await custom.getByText('已配置 API 密钥').waitFor();
+    async function createSameId() {
+      await button('添加模型提供商').click();
+      await form.getByLabel('Provider ID').fill('sample-api');
+      await form.getByLabel('API 地址').fill('https://gateway.example/v1');
+      await form.getByLabel('模型 ID', { exact: true }).fill('replacement');
+      await button('创建提供商').click();
+    }
+    await createSameId();
+    await form.getByRole('alert').filter({ hasText: '提供商 ID 已存在' }).waitFor();
+    assert.equal(await form.getByLabel('模型 ID', { exact: true }).inputValue(), 'replacement');
+    await form.getByRole('button', { name: '取消' }).click();
     await defaults.selectOption({label:'sample-api · sample-alpha'});
     await page.waitForFunction(() => document.querySelector('.model-settings select')?.value !== 'default');
     await defaults.selectOption('default');
@@ -166,11 +190,23 @@ try {
     await custom.getByRole('button',{name:'编辑'}).click();
     await button('移除模型 2').click();
     await button('移除模型 1').click();
-    page.once('dialog', dialog => dialog.accept());
     await form.getByRole('button', { name: '保存' }).click();
+    const removal = page.getByRole('dialog', { name: '是否移除模型？' });
+    assert.match(await removal.innerText(), /sample-alpha/);
+    await removal.getByRole('button', { name: '移除并保存' }).click();
     await custom.getByText('尚未添加模型').waitFor();
-    page.once('dialog', dialog => dialog.accept());
     await custom.getByRole('button', {name:'删除'}).click();
+    assert.match(await deletion.innerText(), /sample-api/);
+    await deletion.getByRole('button', { name: '取消' }).click();
+    await deletion.waitFor({ state: 'detached' });
+    await custom.getByRole('button', {name:'删除'}).click();
+    await confirmDeletion.click();
+    await custom.waitFor({state:'detached'});
+    await createSameId();
+    await custom.getByText('replacement').waitFor();
+    await custom.getByRole('button', {name:'删除'}).click();
+    assert.match(await deletion.innerText(), /1 个模型/);
+    await confirmDeletion.click();
     await custom.waitFor({state:'detached'});
   } finally { mock.close(); }
   await button('关闭设置').click();
@@ -420,6 +456,19 @@ try {
 
   await page.locator('.studio-missing').click();
   await page.getByRole('heading', { name: '模型配置' }).waitFor();
+  if (await provider.locator('form').count())
+    await provider.getByRole('button', { name: '取消' }).click();
+  await provider.getByRole('button', { name: '删除', exact: true }).click();
+  await deletion.waitFor();
+  assert.ok(await deletion.getByRole('button', { name: '取消' }).evaluate(el => document.activeElement === el));
+  await page.keyboard.press('Escape');
+  await deletion.waitFor({ state: 'detached' });
+  assert.ok(await provider.getByRole('button', { name: '删除', exact: true }).evaluate(el => document.activeElement === el));
+  await provider.getByRole('button', { name: '删除', exact: true }).click();
+  await confirmDeletion.click();
+  await provider.waitFor({ state: 'detached' });
+  assert.ok(await defaults.isDisabled());
+  assert.match(await defaults.innerText(), /暂无可用模型/);
   await button('工程设置').click();
   const settingsText = await page.locator('.project-settings').innerText();
   assert.doesNotMatch(settingsText, /默认模型|依赖完整|缺失依赖|重新检查/);

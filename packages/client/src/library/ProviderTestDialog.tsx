@@ -1,3 +1,4 @@
+import Select from '../primitives/Select';
 import { useRef, useState, type RefObject } from 'react';
 import type { ModelResource, Provider, Resource } from '@weave/contracts';
 import { libraryApi } from '../api/library';
@@ -93,7 +94,7 @@ export default function ProviderTestDialog({
               <label className="proj-label" htmlFor="lib-test-model">
                 用于测试的模型
               </label>
-              <select
+              <Select
                 id="lib-test-model"
                 value={modelId}
                 disabled={busy}
@@ -107,7 +108,7 @@ export default function ProviderTestDialog({
                     {modelOptionLabel(model)}
                   </option>
                 ))}
-              </select>
+              </Select>
               <small>
                 凭据状态：
                 {provider.value.available ? '凭据可用' : '缺少凭据（测试会直接报告缺少凭据，不会发送请求）'}

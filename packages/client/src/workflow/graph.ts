@@ -40,6 +40,35 @@ export function validateTextLinks(g: Graph, types: NodeCatalog) {
 export const memoryHandle = '$memory';
 export const memoryHandleFor = (access: string) => memoryHandle + ':' + access;
 export const memoryAccessLabel = { read: '只读', write: '只写', readwrite: '读写' };
+export function canvasEdge(e: Edge, binary: boolean) {
+  let branch = textBranch(e);
+  let when = e.when;
+  let sourceHandle = e.kind === 'memory' ? memoryHandleFor(e.from[1]) : Array.isArray(e.from) ? e.from[1] : '$control';
+  let targetHandle = e.kind === 'memory' ? memoryHandle : Array.isArray(e.to) ? e.to[1] : '$control';
+  // Text graph compilation moves the feedback endpoints into a target -> source map.
+  if (binary && when !== undefined) {
+    const output = when ? 'yes' : 'no';
+    if (e.kind === 'feedback' && !Array.isArray(e.from)) {
+      const entries = Object.entries(e.map);
+      if (entries.length === 1 && entries[0][1] === output) {
+        branch = sourceHandle = output;
+        targetHandle = entries[0][0];
+      }
+    } else if (e.kind === 'control') branch = output;
+    else if (e.kind === 'data' && sourceHandle === output) when = undefined;
+  }
+  const selectedCase = 'case' in e ? e.case : undefined;
+  const name = e.kind === 'data' ? e.from[1] : e.kind === 'memory' ? memoryAccessLabel[e.from[1]] :
+    e.kind === 'feedback' ? '反馈' : '控制';
+  const label = branch
+    ? (branch === 'yes' ? '是' : '否') + (e.kind === 'feedback' ? ' · 退回 · 上限 ' + (e.limit ?? 3) : ' · 控制')
+    : e.kind === 'data' && when === undefined && selectedCase === undefined
+      ? ''
+      : name + (when === undefined ? '' : when ? ' · 是' : ' · 否') +
+        (selectedCase === undefined ? '' : ' · ' + selectedCase) +
+        (e.kind === 'feedback' && e.limit !== undefined ? ' · 上限 ' + e.limit : '');
+  return { sourceHandle, targetHandle, label };
+}
 export function nextMemoryName(nodes: readonly Node[]) {
   const names = new Set(nodes.filter(({ type }) => type === 'memory').map(({ config }) => String(config.name).trim()));
   let number = 1;
