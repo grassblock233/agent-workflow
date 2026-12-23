@@ -553,6 +553,8 @@ export function SupervisorFields({
   catalog: Catalog;
   patch: (changes: Values) => void;
 }) {
+  const [emptyField, setEmptyField] = useState<string | null>(null);
+  const enteringField = useRef(false);
   return (
     <>
       <fieldset>
@@ -577,8 +579,25 @@ export function SupervisorFields({
             <input
               type="number"
               min={key === 'wakes' ? 0 : 1}
-              value={Number(config[key] ?? value)}
-              onChange={(e) => patch({ [key]: Number(e.target.value) })}
+              value={emptyField === key ? '' : Number(config[key] ?? value)}
+              onMouseDown={(e) => {
+                enteringField.current = document.activeElement !== e.currentTarget;
+              }}
+              onClick={(e) => {
+                // 数字框不支持 setSelectionRange，只在首次点击定位后移动光标。
+                if (enteringField.current && document.activeElement === e.currentTarget)
+                  window.getSelection()?.modify('move', 'forward', 'lineboundary');
+                enteringField.current = false;
+              }}
+              onChange={(e) => {
+                if (e.target.value === '') {
+                  setEmptyField(key);
+                  return;
+                }
+                setEmptyField(null);
+                patch({ [key]: e.target.valueAsNumber });
+              }}
+              onBlur={() => setEmptyField(null)}
             />
           </label>
         ))}
