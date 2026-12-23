@@ -33,6 +33,22 @@ export function shortRunId(id: string, length = 8): string {
 
 /* ------------------------------------------------------------------ frames */
 
+/** Search the current execution only, never a prior round or an inactive branch. */
+export function activeDiscussion(frame: PublicFrame): { frameId: string; selected: string } | undefined {
+  for (const slot of frame.slots) {
+    if (slot.status === 'expanded' && slot.child) {
+      const nested = activeDiscussion(slot.child);
+      if (nested) return nested;
+    }
+    if (slot.status !== 'running' && slot.status !== 'waiting') continue;
+    const node = frame.graph.nodes.find((item) => item.id === slot.node);
+    if (node?.type === 'module' && node.config.kind === 'atomic' &&
+        (node.config.name === 'group-chat' || node.config.name === 'review-panel')) {
+      return { frameId: frame.id, selected: slot.node };
+    }
+  }
+}
+
 /** All frames in the snapshot (root, children, superseded and history frames), deduplicated. */
 export function runFrames(root: PublicFrame): PublicFrame[] {
   const seen = new Set<string>();
