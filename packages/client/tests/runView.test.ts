@@ -268,6 +268,49 @@ test('检查器：节点显示公开过程，不提供子图入口、重跑或�
   assert.doesNotMatch(snapshotHtml, /查看当前定义|展开子图|查看上次执行子图/);
 });
 
+test('检查器：多轮节点列出轮次按钮，默认显示当前轮', () => {
+  const root = frame(
+    'root',
+    { nodes: [node('task', 'template', '整理')], edges: [] },
+    [slot('task-2', 'task', 'running', { round: 2, output: { text: '第二轮正文' } })],
+    {
+      history: [
+        slot('task-1', 'task', 'failed', {
+          round: 1,
+          output: { text: '第一轮正文' },
+          reason: '第一轮失败',
+        }),
+      ],
+    },
+  );
+  const html = renderTextNode(root);
+  assert.match(html, /role="group" aria-label="切换轮次"|aria-label="切换轮次"[^>]*role="group"/);
+  assert.match(html, /<button[^>]*type="button"[^>]*aria-pressed="false"[^>]*>第 1 轮<\/button>/);
+  assert.match(html, /<button[^>]*type="button"[^>]*aria-pressed="true"[^>]*>第 2 轮<\/button>/);
+  assert.doesNotMatch(html, /回到最新/);
+  assert.match(html, /第二轮正文/);
+  assert.doesNotMatch(html, /第一轮正文|第一轮失败/);
+
+  const agent = frame(
+    'root',
+    { nodes: [node('a', 'agent', '编码')], edges: [] },
+    [slot('a-2', 'a', 'completed', { round: 2 })],
+    { history: [slot('a-1', 'a', 'completed', { round: 1 })] },
+  );
+  assert.match(renderTextNode(agent), /aria-label="切换轮次"/);
+});
+
+test('检查器：单轮节点不显示轮次按钮', () => {
+  const root = frame(
+    'root',
+    { nodes: [node('task', 'template', '整理')], edges: [] },
+    [slot('task-1', 'task', 'completed', { round: 2, output: { text: '唯一正文' } })],
+  );
+  const html = renderTextNode(root);
+  assert.doesNotMatch(html, /切换轮次|run-round-btn/);
+  assert.match(html, /唯一正文/);
+});
+
 test('过程模型：工具按实例分组、发言者过滤不拼接两组，问题在原位置展示', () => {
   const entries: Trace[] = [
     {

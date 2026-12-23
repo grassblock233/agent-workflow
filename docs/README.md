@@ -33,7 +33,7 @@
 |---|---|---|
 | [从启动到回看](guides/walkthrough.md) | 教程 | 用两条工作流演练并行、回答问题、查看子图和历史 |
 | [画布与运行控制](guides/canvas.md) | 参考 | 工具栏、节点状态、并行锁定、结束后编辑及再次启动 |
-| [侧卡与 Agent 过程](guides/inspector.md) | 参考 | 四个页签、单人和多人记录、折叠分组、实时滚动、主画布团队子图与计划/团队查看 |
+| [侧卡与 Agent 过程](guides/inspector.md) | 参考 | 四个页签、单人和多人记录、节点轮次回看、折叠分组、实时滚动、主画布团队子图与计划/团队查看 |
 | [提问、待处理与交付](guides/interactions.md) | 参考 | 问题卡、跨工作流排队、审批、异常及输出 |
 | [工程 Git 变更](guides/workspace.md) | 参考 | 目录变更清单、仓库与首次提交待处理 |
 | [界面参考图与标注](guides/screenshots.md) | 参考 | 界面参考图及其对应的操作区域 |
@@ -127,7 +127,7 @@ flowchart TD
 | 要查或更新的事实 | 主文档 |
 | --- | --- |
 | 画布阶段、运行控制、锁定与节点状态 | [画布与运行控制](guides/canvas.md) |
-| 侧卡页签、过程分组、多人展示、流式阅读与团队子图 | [侧卡与 Agent 过程](guides/inspector.md) |
+| 侧卡页签、过程分组、多人展示、节点轮次回看、流式阅读与团队子图 | [侧卡与 Agent 过程](guides/inspector.md) |
 | 问题卡、待处理与审批 | [提问、待处理与交付](guides/interactions.md) |
 | Git 变更清单与空状态 | [工程 Git 变更](guides/workspace.md) |
 | 欢迎页、标签、资源库页面、设置与路由 | [工程工作台](guides/workbench.md) |

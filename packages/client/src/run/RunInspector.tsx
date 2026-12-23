@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ComponentProps, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type ComponentProps, type ReactNode } from 'react';
 import WorkflowResult from './WorkflowResult';
 import type { Interaction, PublicFrame } from '@weave/contracts';
 import type { NodeCatalog } from '../api/index';
@@ -6,7 +6,12 @@ import { status, toText } from '../api/index';
 import Icon from '../primitives/Icon';
 import { runFrameTitle } from './frameLogic';
 import ProcessView from './ProcessView';
-import { describeEdge } from './runLogic';
+import {
+  describeEdge,
+  nodeRoundSlots,
+  selectNodeRound,
+  type NodeRound,
+} from './runLogic';
 import { MemoryContents } from '../workflow/MemoryDialog';
 import NodeStatusBadge from '../workflow/NodeStatusBadge';
 import type { NodeOverlay } from '../workflow/nodeStatus';
@@ -118,6 +123,47 @@ function TopicList({ view, slot }: { view: RunSnapshot; slot: PublicFrame['slots
 
 const textResultNodes = new Set(['input', 'constant', 'template', 'concat', 'merge', 'start', 'wait', 'end']);
 
+function RoundSelector({
+  rounds,
+  selected,
+  onSelect,
+}: {
+  rounds: readonly NodeRound[];
+  selected: NodeRound;
+  onSelect: (round: NodeRound) => void;
+}) {
+  const latest = rounds.find((round) => round.current) ?? rounds.at(-1);
+  const pinned = !!latest && selected.slot.id !== latest.slot.id;
+  const group = useRef<HTMLDivElement>(null);
+  const wasPinned = useRef(pinned);
+  useEffect(() => {
+    // The return button removes itself; keep keyboard focus inside the round buttons.
+    if (wasPinned.current && !pinned)
+      group.current?.querySelector<HTMLButtonElement>('button[aria-pressed="true"]')?.focus();
+    wasPinned.current = pinned;
+  }, [pinned]);
+  return (
+    <div className="run-rounds" role="group" aria-label="切换轮次" ref={group}>
+      {rounds.map((round) => (
+        <button
+          key={round.slot.id}
+          type="button"
+          className="run-round-btn"
+          aria-pressed={round.slot.id === selected.slot.id}
+          onClick={() => onSelect(round)}
+        >
+          第 {round.slot.round} 轮
+        </button>
+      ))}
+      {pinned && latest && (
+        <button type="button" className="run-round-btn is-latest" onClick={() => onSelect(latest)}>
+          回到最新（第 {latest.slot.round} 轮）
+        </button>
+      )}
+    </div>
+  );
+}
+
 export function NodeInspector({
   projectId,
   runId,
@@ -146,7 +192,15 @@ export function NodeInspector({
   mode: RunTabMode;
 }) {
   const node = frame.graph.nodes.find((item) => item.id === selected);
-  const slot = frame.slots.find((item) => item.node === selected);
+  const rounds = useMemo(() => nodeRoundSlots(frame, selected), [frame, selected]);
+  const [pinnedRound, setPinnedRound] = useState<string | null>(null);
+  const shownRound = selectNodeRound(rounds, pinnedRound);
+  const slot = shownRound?.slot;
+  const latestRound = rounds.find((round) => round.current) ?? rounds.at(-1);
+  const viewingLatest = !!slot && slot.id === latestRound?.slot.id;
+  useEffect(() => {
+    if (pinnedRound && !rounds.some((round) => round.slot.id === pinnedRound)) setPinnedRound(null);
+  }, [pinnedRound, rounds]);
   const pool = node?.type === 'memory'
     ? view.memoryPools?.find(item => item.frameId === frame.id && item.nodeId === selected)
     : undefined;
@@ -160,7 +214,7 @@ export function NodeInspector({
     const timer = window.setTimeout(() => setReady(true), 150);
     return () => clearTimeout(timer);
   }, []);
-  const { entries, loading, error, reload } = useRunTrace(
+  const { entries: rawEntries, loading, error, reload } = useRunTrace(
     projectId,
     runId,
     { node: slot?.id },
@@ -168,6 +222,14 @@ export function NodeInspector({
     ready && !!slot && node?.type !== 'memory',
     true, // Late compression events may be beyond the first page.
   );
+  // Trace rows carry the queried slot id. While the hook resets for another round, rows from the
+  // previous query must not appear under the newly selected round.
+  const slotId = slot?.id;
+  const entries = useMemo(
+    () => rawEntries.filter((row) => row.nodeInvocationId === slotId),
+    [rawEntries, slotId],
+  );
+  const stale = !!slotId && rawEntries.some((row) => row.nodeInvocationId !== slotId);
   const chat = !!slot && (['module', 'agent'].includes(node?.type ?? '') ||
     view.interactions.some((item) => item.source === slot.id && item.kind === 'business') ||
     entries.some((row) => ['business', 'summary', 'tool'].includes(row.type)) || !!pending.length);
@@ -179,12 +241,31 @@ export function NodeInspector({
   const isEnd = node?.type === 'end';
   const result = isEnd ? slot?.input : slot?.output;
   const portLabels = frame.portLabels?.[selected];
+  // The parent overlay describes the current round (pending questions, child waiting, last-run
+  // projection). A historical round shows only its own recorded state.
+  const overlayForRound = slot
+    ? viewingLatest
+      ? (overlay ?? { status: slot.status, round: slot.round })
+      : {
+          status: slot.status,
+          round: slot.round,
+          ...(slot.reason !== undefined ? { reason: slot.reason } : {}),
+          ...(overlay?.fromLastRun ? { fromLastRun: true } : {}),
+        }
+    : undefined;
+
+  function selectRound(round: NodeRound) {
+    setPinnedRound(round.slot.id === latestRound?.slot.id ? null : round.slot.id);
+  }
 
   return (
     <NodeRunPanel
       title={title}
       snapshot={mode === 'snapshot'}
-      overlay={slot && (overlay ?? { status: slot.status, round: slot.round })}
+      overlay={overlayForRound}
+      roundSelector={rounds.length > 1 && shownRound
+        ? <RoundSelector rounds={rounds} selected={shownRound} onSelect={selectRound} />
+        : undefined}
       topics={slot && <TopicList key={slot.id} view={view} slot={slot} />}
       process={chat && ready ? {
         brief: typeof brief === 'string' ? brief : undefined,
@@ -195,8 +276,8 @@ export function NodeInspector({
         interactions: view.interactions,
         slotId: slot.id,
         fragments,
-        running: live && online && slot.status === 'running',
-        loading,
+        running: live && online && slot.status === 'running' && viewingLatest,
+        loading: loading || stale,
         error,
         onRetry: reload,
       } : undefined}
@@ -249,11 +330,12 @@ export function NodeInspector({
 
 /** The same status, speaker toolbar and scrollable conversation for workflow and team agents. */
 export function NodeRunPanel({
-  title, snapshot, overlay, topics, process, children,
+  title, snapshot, overlay, roundSelector, topics, process, children,
 }: {
   title: string;
   snapshot?: boolean;
   overlay?: NodeOverlay;
+  roundSelector?: ReactNode;
   topics?: ReactNode;
   process?: Omit<ComponentProps<typeof ProcessView>, 'toolbar'>;
   children?: ReactNode;
@@ -266,6 +348,7 @@ export function NodeRunPanel({
           <h3 title={title}>{title}</h3>
           {snapshot && <small>只读快照</small>}
           {overlay && <NodeStatusBadge overlay={overlay} />}
+          {roundSelector}
         </div>
         <div className="run-node-filter" ref={setToolbar} />
         {topics}
@@ -422,7 +505,7 @@ export default function RunInspector({
   if (selected)
     return (
       <NodeInspector
-        key={JSON.stringify([runId, frame.id, selected, frame.slots.find(s => s.node === selected)?.id])}
+        key={JSON.stringify([runId, frame.id, selected])}
         projectId={projectId}
         runId={runId}
         view={view}
