@@ -606,6 +606,10 @@ export default function ProjectShell({
     );
   }, [workflowOrder, workflowsById]);
 
+  function workflowDisplayName(workflow: Resource<Workflow>) {
+    return editorStates[workflow.id]?.draft.name ?? workflow.value.name;
+  }
+
   function moveSidebarWorkflow(id: string, to: number) {
     const order = sidebarWorkflows.map((workflow) => workflow.id);
     const from = order.indexOf(id);
@@ -2399,7 +2403,7 @@ export default function ProjectShell({
                 </button>
                 {sidebarWorkflows.map((workflow, index) => {
                   const active = workflow.id === activeId && view === 'workflow';
-                  const name = editorStates[workflow.id]?.draft.name ?? workflow.value.name;
+                  const name = workflowDisplayName(workflow);
                   const badge = workflowRunBadge(
                     project.runs,
                     workflow.id,
@@ -2697,7 +2701,7 @@ export default function ProjectShell({
                   const workflow = workflowsById.get(id);
                   if (!workflow) return null;
                   const active = id === activeId;
-                  const name = editorStates[id]?.draft.name ?? workflow.value.name;
+                  const name = workflowDisplayName(workflow);
                   const dirtyTab = dirtyFor(id);
                   const badge = workflowRunBadge(
                     project.runs,
@@ -3183,7 +3187,7 @@ export default function ProjectShell({
               {view === 'runs' && !runId && !snapshot && (
                 <RunHistory
                   projectId={projectId}
-                  workflows={project.workflows}
+                  workflowNames={new Map(sidebarWorkflows.map((row) => [row.id, workflowDisplayName(row)]))}
                   onOpenRun={(id) => void openRunTarget(id)}
                   onOpenWorkflow={goWorkflow}
                 />

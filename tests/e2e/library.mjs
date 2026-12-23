@@ -294,7 +294,14 @@ try {
   const builtin = page.getByRole('article', { name: '软件开发', exact: true });
   await builtin.getByRole('button', { name: '只读预览' }).click();
   const previewFlow = page.getByRole('region', { name: '预览工作流模板' });
-  await previewFlow.locator('.react-flow__node[data-id="analysis"]').waitFor();
+  const showCard = previewFlow.getByRole('button', { name: '展开右侧卡片' });
+  await previewFlow.locator('.react-flow__node[data-id="analysis"]').click();
+  await previewFlow.locator('.react-flow__node.selected[data-id="analysis"]').waitFor();
+  await showCard.click();
+  await previewFlow.getByRole('tab', { name: '属性', selected: true }).waitFor();
+  await previewFlow.getByRole('button', { name: '收起卡片' }).click();
+  await previewFlow.locator('.react-flow__node').filter({ hasText: '用户需求' }).first().click();
+  await showCard.waitFor();
   await previewFlow.getByRole('button', { name: '工作流模板库' }).click();
   await builtin.waitFor();
   assert.doesNotMatch(await page.locator('.lib-page').innerText(), /从工程保存模板|来源工作流|模板名称|保存为模板/);
@@ -326,6 +333,8 @@ try {
     const preview = page.getByRole('region', { name: '只读预览模块' });
     const nodeId = id === 'requirement-analysis' ? 'designer' : id === 'task-execution' ? 'lead' : id;
     await preview.locator('.react-flow__node[data-id="' + nodeId + '"]').click();
+    await preview.getByRole('button', { name: '展开右侧卡片' }).click();
+    await preview.getByRole('tab', { name: '属性', selected: true }).waitFor();
     assert.equal(await preview.getByLabel('模块名称').isDisabled(), true);
     assert.equal(await preview.getByRole('button', { name: '保存', exact: true }).count(), 0);
     if (nodeId === 'designer') {
@@ -403,6 +412,9 @@ try {
   await editor.getByRole('button', { name: '校验', exact: true }).click();
   await page.getByText('定义校验通过', { exact: true }).waitFor();
   const panel = editor.locator('.studio-card');
+  const expandModuleCard = editor.getByRole('button', { name: '展开右侧卡片' });
+  await expandModuleCard.click();
+  await panel.getByRole('tab', { name: '节点', selected: true }).waitFor();
   assert.deepEqual(await panel.getByRole('tab').allTextContents(), ['节点', '属性']);
   assert.equal(await panel.getByRole('tabpanel').evaluate((body) => getComputedStyle(body).overflowY), 'auto');
   await panel.locator('.studio-node-item').filter({ hasText: '常量' }).first().click();
@@ -411,6 +423,7 @@ try {
   await editor.waitFor({ state: 'detached' });
   await card.getByRole('button', { name: '编辑', exact: true }).click();
   await editor.locator('.react-flow__node[data-id^="constant-"]').click();
+  await expandModuleCard.click();
   assert.equal(await panel.getByRole('textbox', { name: '常量值', exact: true }).inputValue(), '固定 {{文本}}');
   await panel.getByRole('tab', { name: '节点' }).click();
   await panel.locator('.studio-node-item').filter({ hasText: '入口' }).first().click();
@@ -437,7 +450,9 @@ try {
   await panel.getByRole('tab', { name: '属性', selected: true }).waitFor();
   await editor.getByRole('button', { name: '撤销' }).click();
   await panel.getByRole('button', { name: '收起卡片' }).click();
-  await editor.getByRole('button', { name: '展开右侧卡片' }).click();
+  await editor.locator('.react-flow__node[data-id^="constant-"]').click();
+  await expandModuleCard.click();
+  await panel.getByRole('tab', { name: '属性', selected: true }).waitFor();
   await editor.getByLabel('模块名称').fill('未保存模块');
   await nav('能力库').click();
   await editor.waitFor({ state: 'hidden' });

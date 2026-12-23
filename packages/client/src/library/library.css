@@ -370,7 +370,7 @@
 .lib-kv > div {
   display: grid;
   align-items: center;
-  grid-template-columns: minmax(76px, 110px) minmax(0, 1fr);
+  grid-template-columns: max-content minmax(0, 1fr);
   gap: 10px;
   padding-top: 7px;
   border-top: 1px solid var(--line);

@@ -720,6 +720,15 @@ try {
   await page.locator('.studio-tab').filter({ hasText: '旁路流程草稿' }).waitFor();
   const sidebarNames = page.locator('.studio-workflow-row .studio-workflow-name');
   assert.deepEqual(await sidebarNames.allTextContents(), ['主流程', '旁路流程草稿']);
+  await nav('运行历史').click();
+  const historyFilter = page.locator('.lib-workflow-filter select');
+  await historyFilter.waitFor();
+  assert.deepEqual(await historyFilter.locator('option').allTextContents(), ['全部工作流', '主流程', '旁路流程草稿']);
+  await historyFilter.selectOption({ label: '旁路流程草稿' });
+  await page.getByText('当前过滤条件下没有运行').waitFor();
+  await historyFilter.selectOption({ label: '主流程' });
+  assert.deepEqual(await page.locator('.lib-run-open strong').allTextContents(), ['主流程', '主流程']);
+  await sidebarNames.filter({ hasText: '旁路流程草稿' }).click();
   const sortMain = button('排序工作流：主流程');
   const sortDraft = button('排序工作流：旁路流程草稿');
   await sortMain.locator('..').hover();
