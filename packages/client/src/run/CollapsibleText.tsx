@@ -8,6 +8,7 @@ export default function CollapsibleText({
   pause,
   multipart = false,
   preview = true,
+  showToggle = true,
   lines = 8,
 }: {
   children: ReactNode;
@@ -16,6 +17,7 @@ export default function CollapsibleText({
   pause?: () => void;
   multipart?: boolean;
   preview?: boolean;
+  showToggle?: boolean;
   lines?: number;
 }) {
   const [long, setLong] = useState(false);
@@ -52,7 +54,7 @@ export default function CollapsibleText({
           {children}
         </div>
       </div>
-      {collapsible && (
+      {collapsible && showToggle && (
         <button
           type="button"
           className="process-expand"
