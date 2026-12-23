@@ -23,7 +23,7 @@ import type { Graph, Edge, Workflow, PublicFrame, MemoryPoolView } from '@weave/
 import type { NodeCatalog } from '../api/index';
 import PanelResize from '../layout/PanelResize';
 import { memoryConfig, type MemoryConfig } from '@weave/workflow/graph';
-import { binaryNode, textBranch, from, to, checkEdge, ports, place, nodeKind, nodeTitle, memoryConnection, memoryAccessLabel, memoryHandle, memoryHandleFor } from './graph';
+import { binaryNode, canvasEdge, from, to, checkEdge, ports, place, nodeKind, nodeTitle, memoryConnection, memoryHandle } from './graph';
 import { resolveCallTarget, resolveProjectModuleTarget } from './moduleLogic';
 import MemoryDialog from './MemoryDialog';
 function memoryDisplayConfig(config: Parameters<typeof memoryConfig>[0]) {
@@ -125,6 +125,7 @@ export type CanvasProps = {
   types: NodeCatalog;
   layout?: Workflow['layout'];
   frame?: PublicFrame;
+  portLabels?: PublicFrame['portLabels'];
   selected?: string;
   selection?: string[];
   edge?: number;
@@ -208,7 +209,7 @@ function View(props: CanvasProps) {
     const saved = viewports.current.get(viewKey);
     if (saved) void flow.setViewport(saved);
     else if (viewKey && viewKey !== 'overview') {
-      const raf = requestAnimationFrame(() => void flow.fitView({ maxZoom: 1, padding: 0.12 }));
+      const raf = requestAnimationFrame(() => void flow.fitView(canvasFit));
       return () => cancelAnimationFrame(raf);
     }
     if (!viewKey) viewports.current.clear();
@@ -300,7 +301,7 @@ function View(props: CanvasProps) {
       : undefined;
     const child = n.config.kind === 'composite' ? n.config.graph as Graph : callTarget?.resource?.value.graph;
     const labels = (list: unknown) => Object.fromEntries(Array.isArray(list) ? list.map(p => [p.id, p.label]) : []);
-    const runLabels = frame?.portLabels?.[n.id];
+    const runLabels = (frame?.portLabels ?? props.portLabels)?.[n.id];
     const data: Card = {
       dependenciesOnly: props.dependenciesOnly,
       labels: {
@@ -344,7 +345,7 @@ function View(props: CanvasProps) {
       type: 'card',
       measured: sizes[n.id],
       selected: picked(n.id),
-      data: { ...data },
+      data: { ...data, binary: binaryNode(n) },
       position: local?.[n.id] ?? layout?.[n.id] ?? positions[n.id],
       ariaLabel: data.name,
     };
@@ -353,7 +354,6 @@ function View(props: CanvasProps) {
   const scene=overview?overviewScene(overview,types,nodes):undefined;
   const edges = g.edges.map((e, i) => {
     const teamMeta = (e as { team?: { offset?: number; label?: string; count?: number } }).team;
-    const selectedCase = 'case' in e ? e.case : undefined;
     const origin = byId.get(from(e))!;
     const running =
       !teamMeta &&
@@ -373,34 +373,19 @@ function View(props: CanvasProps) {
             : e.kind === 'data'
               ? portColor(origin.shape.outputs[e.from[1]])
               : 'var(--muted-2)';
-    const branch = textBranch(e);
-    const label = branch ? (branch==='yes'?'是':'否')+(e.kind==='feedback'?' · 退回 · 上限 '+(e.limit??3):' · 控制') :
-      e.kind === 'data' && e.when === undefined && selectedCase === undefined
-        ? ''
-        : (e.kind === 'data' ? e.from[1] : e.kind === 'memory' ? memoryAccessLabel[e.from[1]] : e.kind === 'feedback' ? '反馈' : '控制') +
-          (e.when === undefined ? '' : e.when ? ' · 是' : ' · 否') +
-          (selectedCase === undefined ? '' : ' · ' + selectedCase) +
-          (e.kind === 'feedback' && e.limit !== undefined ? ' · 上限 ' + e.limit : '');
+    const { label, sourceHandle, targetHandle } = canvasEdge(e, origin.binary);
     return {
       id: String(i),
       reconnectable: !readOnly && !frame && !!props.onReconnect && e.kind !== 'feedback',
       source: from(e),
       target: to(e),
-      type: teamMeta ? 'team' : readOnly ? 'default' : 'labeled',
+      type: teamMeta ? 'team' : 'labeled',
       animated: running && e.kind === 'control',
       data: teamMeta
         ? { offset: teamMeta.offset ?? 0, label: teamMeta.label ?? '' }
-        : readOnly
-          ? undefined
-          : { label },
-      sourceHandle:
-        teamMeta
-          ? '$control'
-          : e.kind === 'memory' ? memoryHandleFor(e.from[1]) : Array.isArray(e.from) ? e.from[1] : '$control',
-      targetHandle:
-        teamMeta
-          ? '$control'
-          : e.kind === 'memory' ? memoryHandle : Array.isArray(e.to) ? e.to[1] : '$control',
+        : { label },
+      sourceHandle: teamMeta ? '$control' : sourceHandle,
+      targetHandle: teamMeta ? '$control' : targetHandle,
       markerEnd: { type: MarkerType.ArrowClosed, color: stroke },
       labelStyle: { fill: 'var(--ink-2)' },
       labelBgStyle: { fill: 'var(--surface)' },

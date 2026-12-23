@@ -84,7 +84,12 @@ export type PublicFrame = {
   id: string;
   graph: Graph;
   /** Configured display labels, indexed by node ID, direction and port ID. */
-  portLabels?: Record<string, { inputs?: Record<string, string>; outputs?: Record<string, string> }>;
+  portLabels?: Record<string, {
+    inputs?: Record<string, string>;
+    outputs?: Record<string, string>;
+    /** Labels for the embedded graph until its own frame exists. */
+    child?: PublicFrame['portLabels'];
+  }>;
   status: Frame['status'];
   slots: PublicSlot[];
   history: PublicSlot[];
