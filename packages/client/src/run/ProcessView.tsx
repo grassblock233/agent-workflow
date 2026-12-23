@@ -4,6 +4,7 @@ import type { Interaction, Trace } from '@weave/contracts';
 import { createFragmentStore, type FragmentStore } from '../conversation/discussionRows';
 import CollapsibleText from './CollapsibleText';
 import Icon from '../primitives/Icon';
+import ProcessFilter from './ProcessFilter';
 import { useVirtualizer } from '@tanstack/react-virtual';
 import { processRows, type ProcessRow } from './processWindow';
 import MarkdownText, { type MarkdownCache } from '../primitives/MarkdownText';
@@ -291,30 +292,25 @@ export default function ProcessView({
           </small>
         )}
         {multi && (
-          <label className="process-filter">
-            <span>发言者</span>
-            <select
-              aria-label="按 Agent 筛选过程"
-              value={filter}
-              onChange={(event) => {
-                setFilter(event.target.value);
-                setUnread(0);
-                setFollow(true);
-                // Filtering re-renders a shorter list; treat it as a fresh reading position.
-                requestAnimationFrame(() => {
-                  const element = body.current;
-                  if (element) element.scrollTop = element.scrollHeight;
-                });
-              }}
-            >
-              <option value="">全部 Agent</option>
-              {speakers.map((speaker) => (
-                <option key={speaker.id} value={speaker.id}>
-                  {labels.get(speaker.id) ?? speaker.label}
-                </option>
-              ))}
-            </select>
-          </label>
+          <ProcessFilter
+            label="按 Agent 筛选过程"
+            caption="发言者"
+            value={filter}
+            options={[
+              { value: '', label: '全部 Agent' },
+              ...speakers.map(speaker => ({ value: speaker.id, label: labels.get(speaker.id) ?? speaker.label })),
+            ]}
+            onChange={id => {
+              setFilter(id);
+              setUnread(0);
+              setFollow(true);
+              // Filtering re-renders a shorter list; treat it as a fresh reading position.
+              requestAnimationFrame(() => {
+                const element = body.current;
+                if (element) element.scrollTop = element.scrollHeight;
+              });
+            }}
+          />
         )}
       </div>
   );

@@ -16,7 +16,7 @@ export function appendFragment(old: Live, invocation: string, part: Fragment): L
   const prior = previous?.requestId === part.requestId ? previous : undefined;
   const sameAudience = !!prior?.publicSpeaker === !!part.publicSpeaker;
   const text = ((sameAudience && prior?.text) || '') + part.text;
-  const combined = { ...prior, ...part, text: text.slice(-4096) };
+  const combined = { ...prior, ...part, text };
   if (part.text && !part.publicSpeaker) delete combined.publicSpeaker;
   if (!part.text && prior) combined.text = prior.text;
   for (const field of ['reasoning', 'summary'] as const) {

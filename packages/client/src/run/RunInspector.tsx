@@ -4,13 +4,13 @@ import type { Interaction, PublicFrame } from '@weave/contracts';
 import type { NodeCatalog } from '../api/index';
 import { status, toText } from '../api/index';
 import Icon from '../primitives/Icon';
+import ProcessFilter from './ProcessFilter';
 import { runFrameTitle } from './frameLogic';
 import ProcessView from './ProcessView';
 import {
   describeEdge,
   nodeRoundSlots,
   selectNodeRound,
-  type NodeRound,
 } from './runLogic';
 import { MemoryContents } from '../workflow/MemoryDialog';
 import NodeStatusBadge from '../workflow/NodeStatusBadge';
@@ -121,48 +121,7 @@ function TopicList({ view, slot }: { view: RunSnapshot; slot: PublicFrame['slots
   );
 }
 
-const textResultNodes = new Set(['input', 'constant', 'template', 'concat', 'merge', 'start', 'wait', 'end']);
-
-function RoundSelector({
-  rounds,
-  selected,
-  onSelect,
-}: {
-  rounds: readonly NodeRound[];
-  selected: NodeRound;
-  onSelect: (round: NodeRound) => void;
-}) {
-  const latest = rounds.find((round) => round.current) ?? rounds.at(-1);
-  const pinned = !!latest && selected.slot.id !== latest.slot.id;
-  const group = useRef<HTMLDivElement>(null);
-  const wasPinned = useRef(pinned);
-  useEffect(() => {
-    // The return button removes itself; keep keyboard focus inside the round buttons.
-    if (wasPinned.current && !pinned)
-      group.current?.querySelector<HTMLButtonElement>('button[aria-pressed="true"]')?.focus();
-    wasPinned.current = pinned;
-  }, [pinned]);
-  return (
-    <div className="run-rounds" role="group" aria-label="切换轮次" ref={group}>
-      {rounds.map((round) => (
-        <button
-          key={round.slot.id}
-          type="button"
-          className="run-round-btn"
-          aria-pressed={round.slot.id === selected.slot.id}
-          onClick={() => onSelect(round)}
-        >
-          第 {round.slot.round} 轮
-        </button>
-      ))}
-      {pinned && latest && (
-        <button type="button" className="run-round-btn is-latest" onClick={() => onSelect(latest)}>
-          回到最新（第 {latest.slot.round} 轮）
-        </button>
-      )}
-    </div>
-  );
-}
+const inlineResultNodes = new Set(['input', 'constant', 'template', 'concat', 'merge', 'start', 'wait', 'end']);
 
 export function NodeInspector({
   projectId,
@@ -241,6 +200,16 @@ export function NodeInspector({
   const isEnd = node?.type === 'end';
   const result = isEnd ? slot?.input : slot?.output;
   const portLabels = frame.portLabels?.[selected];
+  const resultView = !chat && slot && result && Object.keys(result).length > 0 && (
+    <WorkflowResult
+      key={slot.id}
+      result={result}
+      exit={isEnd}
+      order={isEnd ? node.config.order : undefined}
+      labels={isEnd ? portLabels?.inputs : portLabels?.outputs}
+      ports={isEnd || node?.type === 'wait' ? node.config.inputs : node?.config.outputs}
+    />
+  );
   // The parent overlay describes the current round (pending questions, child waiting, last-run
   // projection). A historical round shows only its own recorded state.
   const overlayForRound = slot
@@ -254,18 +223,22 @@ export function NodeInspector({
         }
     : undefined;
 
-  function selectRound(round: NodeRound) {
-    setPinnedRound(round.slot.id === latestRound?.slot.id ? null : round.slot.id);
-  }
-
   return (
     <NodeRunPanel
       title={title}
       snapshot={mode === 'snapshot'}
       overlay={overlayForRound}
-      roundSelector={rounds.length > 1 && shownRound
-        ? <RoundSelector rounds={rounds} selected={shownRound} onSelect={selectRound} />
-        : undefined}
+      roundSelector={rounds.length > 1 && slot && (
+        <ProcessFilter
+          label="切换轮次"
+          value={slot.id}
+          options={rounds.map(({ slot: option }) => ({
+            value: option.id,
+            label: `第 ${option.round} 轮${option.id === latestRound?.slot.id ? '（最新）' : ''}`,
+          }))}
+          onChange={id => setPinnedRound(id === latestRound?.slot.id ? null : id)}
+        />
+      )}
       topics={slot && <TopicList key={slot.id} view={view} slot={slot} />}
       process={chat && ready ? {
         brief: typeof brief === 'string' ? brief : undefined,
@@ -298,20 +271,11 @@ export function NodeInspector({
               等待用户处理：{pending.map((item) => item.title).join('、')}
             </p>
           )}
-          {!chat && result && Object.keys(result).length > 0 && (
-            node && textResultNodes.has(node.type) ? (
-              <WorkflowResult
-                key={slot.id}
-                result={result}
-                exit={isEnd}
-                order={isEnd ? node.config.order : undefined}
-                labels={isEnd ? portLabels?.inputs : portLabels?.outputs}
-                ports={isEnd || node.type === 'wait' ? node.config.inputs : node.config.outputs}
-              />
-            ) : (
+          {resultView && (
+            node && inlineResultNodes.has(node.type) ? resultView : (
               <details className="run-inspector-section" open>
                 <summary>输出</summary>
-                <pre>{toText(result)}</pre>
+                {resultView}
               </details>
             )
           )}
@@ -347,10 +311,9 @@ export function NodeRunPanel({
         <div className="run-node-title">
           <h3 title={title}>{title}</h3>
           {snapshot && <small>只读快照</small>}
-          {overlay && <NodeStatusBadge overlay={overlay} />}
-          {roundSelector}
+          {overlay && <NodeStatusBadge overlay={overlay} showRound={!roundSelector} />}
         </div>
-        <div className="run-node-filter" ref={setToolbar} />
+        <div className="run-node-filter" ref={setToolbar}>{roundSelector}</div>
         {topics}
       </header>
       {children}

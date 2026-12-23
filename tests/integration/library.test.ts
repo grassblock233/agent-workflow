@@ -43,7 +43,11 @@ function agentGraph(template: string, label?: string): Graph {
 }
 function harness(t: TestContext) {
   const root = mkdtempSync(join(tmpdir(), 'weave library http '));
-  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const shutdown: (() => Promise<void>)[] = [];
+  t.after(async () => {
+    for (const close of shutdown) await close();
+    rmSync(root, { recursive: true, force: true, maxRetries: 3 });
+  });
   const dir = (name: string) => {
     const path = join(root, name);
     mkdirSync(path, { recursive: true });
@@ -75,7 +79,7 @@ function harness(t: TestContext) {
   const serve = async (service: Service) => {
     const server = createHttp(service).listen(0, '127.0.0.1');
     await once(server, 'listening');
-    t.after(async () => {
+    shutdown.push(async () => {
       server.closeAllConnections();
       server.close();
       await service.close();
@@ -90,16 +94,66 @@ function harness(t: TestContext) {
       'X-Weave-CSRF': (await auth.json()).csrf,
       'Content-Type': 'application/json',
     };
-    const call = async (method: string, route: string, body?: unknown) =>
+    const call = async (method: string, route: string, body?: unknown, key?: string) =>
       fetch(base + route, {
         method,
-        headers,
+        headers: key ? { ...headers, 'Idempotency-Key': key } : headers,
         body: body === undefined ? undefined : JSON.stringify(body),
       });
     return { base, call };
   };
-  return { root, dir, createService, serve };
+  return { root, dir, createService, serve, closeAfter: (service: Service) => shutdown.push(() => service.close()) };
 }
+
+test('模型配置：拒绝密钥冲突，旧配置脱敏后仍能删除，默认提供商可清空', async t => {
+  const { createService, serve } = harness(t);
+  const service = createService();
+  const { call } = await serve(service);
+  const value = { ...defaults.provider, name: 'test', baseURL: 'https://example.org/v1' };
+  const model = { ...defaults.model, name: 'test', id: 'test', providerId: 'test' };
+  const config = { id: 'test', expectedVersion: 0, value, key: 'test', models: [{ expectedVersion: 0, value: model }] };
+  const invalid = await call('POST', 'providers', { ...config, value: { ...value, baseURL: 'test' } }, 'bad-url');
+  assert.equal((await invalid.json()).code, 'INVALID_PROVIDER');
+  const conflict = await call('POST', 'providers', config, 'bad-key');
+  assert.equal((await conflict.json()).code, 'INVALID_CREDENTIAL');
+  assert.equal(service.library.catalog().providers.length, 1);
+
+  // Simulate a configuration persisted before short key collisions were checked.
+  service.library.publish('providers', value, 'test');
+  service.library.publish('models', model);
+  service.local.setCredential(JSON.stringify(['test', value.baseURL, value.protocol]), 'test');
+  const rows = await (await call('GET', 'providers')).json();
+  assert.doesNotMatch(JSON.stringify(rows), /test/);
+  const masked = rows.find((row: {id: string}) => row.id.startsWith('~'));
+  const models = await (await call('GET', 'models')).json();
+  assert.ok(models.some((row: {value: typeof model}) => row.value.providerId === masked.id));
+  const remove = (id: string, expectedVersion: number) =>
+    call('DELETE', 'providers/' + id, { expectedVersion }, crypto.randomUUID());
+  assert.equal((await remove(masked.id, 99)).status, 409);
+  assert.equal(service.library.catalog().models.length, 2);
+  assert.equal(service.library.credential('test', value), 'test');
+  assert.ok((await remove(masked.id, masked.version)).ok);
+  assert.equal(service.library.credential('test', value), undefined);
+  assert.deepEqual(service.library.catalog().models.map(m => m.id), ['default']);
+  assert.ok((await remove('default', 1)).ok);
+  const reopened = createService();
+  try {
+    assert.deepEqual(reopened.library.catalog().providers, []);
+    assert.deepEqual(reopened.library.catalog().models, []);
+    assert.equal(reopened.library.credential('test', value), undefined);
+  } finally {
+    await reopened.close();
+  }
+  assert.ok((await call('POST', 'providers', { ...config, key: '' }, 'recreate')).ok);
+  const duplicate = await call('POST', 'providers', { ...config, key: 'another-key' }, 'duplicate');
+  assert.equal(duplicate.status, 409);
+  assert.equal((await duplicate.json()).code, 'PROVIDER_ID_EXISTS');
+  assert.equal(service.library.catalog().models.length, 1);
+  assert.equal(service.library.credential('test', value), undefined);
+  const stale = await remove('test', masked.version);
+  assert.equal(stale.status, 409);
+  assert.equal((await stale.json()).code, 'VERSION_CONFLICT');
+});
 
 test('HTTP：角色与模块库合并、复制、发布、引用与替换删除', async (t) => {
   const { dir, createService, serve } = harness(t);
@@ -373,7 +427,7 @@ test('HTTP：供应商连接测试成功、缺凭据、失败分类与密钥不�
 });
 
 test('供应商连接测试真实客户端：本地 HTTP 服务成功与认证失败', async (t) => {
-  const { root } = harness(t);
+  const { root, closeAfter } = harness(t);
   let mode: 'ok' | '401' = 'ok';
   const server = createServer((req, res) => {
     let raw = '';
@@ -415,7 +469,7 @@ test('供应商连接测试真实客户端：本地 HTTP 服务成功与认证�
     filename: join(root, 'local-provider.db'),
     stateDir: join(root, 'local-provider-state'),
   });
-  t.after(() => service.close());
+  closeAfter(service);
   const provider = service.library.publish(
     'providers',
     { name: '本地供应商', baseURL, protocol: 'chat' },

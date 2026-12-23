@@ -3,6 +3,7 @@ import type { Provider, ModelResource, Resource, ProviderConfiguration } from '@
 import { providerApi } from '../api/library';
 import Icon from '../primitives/Icon';
 import { describeProjectError } from '../projects/logic';
+import ModelDeleteDialog from './ModelDeleteDialog';
 
 type Props = {
   focusKey?: boolean;
@@ -104,13 +105,27 @@ export default function ProviderEditor({ row, models, onCancel, onSaved, focusKe
   const [loading, setLoading] = useState(false);
   const [choices, setChoices] = useState<string[]>([]);
   const [problem, setProblem] = useState('');
+  const [pending, setPending] = useState<ProviderConfiguration>();
+  const removed = original.filter((o) => !items.some((m) => m.row?.id === o.id));
   const baseURL = base.trim();
+  function validAddress() {
+    try {
+      const url = new URL(baseURL);
+      if (/^https?:\/\//i.test(baseURL) && url.hostname && !url.username && !url.password &&
+          !url.search && !url.hash) return true;
+    } catch {
+      // Show the same guidance for incomplete addresses and unsupported protocols.
+    }
+    setProblem('请填写完整的 HTTP 或 HTTPS API 地址，例如 https://gateway.example/v1，不含账号、密码、查询参数或片段。');
+    return false;
+  }
   const same = row?.value.baseURL === baseURL && row.value.protocol === protocol;
   const hasKey = same && row?.value.available;
   function patch(uid: string, changes: Partial<Draft>) {
     setItems((list) => list.map((m) => (m.uid === uid ? { ...m, ...changes } : m)));
   }
   async function discover() {
+    if (!validAddress()) return;
     setLoading(true);
     setProblem('');
     setChoices([]);
@@ -131,18 +146,13 @@ export default function ProviderEditor({ row, models, onCancel, onSaved, focusKe
   }
   async function submit(e: FormEvent) {
     e.preventDefault();
-    if (busy || loading) return;
-    setProblem('');
-    const removed = original.filter((o) => !items.some((m) => m.row?.id === o.id));
-    if (
-      removed.length &&
-      !confirm(
-        '确认移除模型 ' +
-          removed.map((m) => m.value.name).join('、') +
-          '？引用这些模型的角色需要重新配置。',
-      )
-    )
+    if (busy || loading || !validAddress()) return;
+    const secret = key.trim();
+    if (secret && [id, name, baseURL, protocol, ...items.flatMap(m => [m.id, m.name])].some(v => v.includes(secret))) {
+      setProblem('API 密钥不能出现在提供商或模型的公开信息中，请检查 ID、名称和地址。');
       return;
+    }
+    setProblem('');
     let changes: ProviderConfiguration['models'];
     try {
       changes = items.filter(m => {
@@ -157,21 +167,29 @@ export default function ProviderEditor({ row, models, onCancel, onSaved, focusKe
       return;
     }
     for (const m of removed) changes.push({ id: m.id, expectedVersion: m.version, value: null });
+    const config = {
+      id,
+      expectedVersion: row?.version ?? 0,
+      value: { name: name.trim() || id, baseURL, protocol, vendor: row?.value.vendor },
+      key: clear && same ? '' : key.trim() || undefined,
+      models: changes,
+    };
+    if (removed.length) {
+      setPending(config);
+      return;
+    }
     setBusy(true);
     try {
-      await providerApi.save({
-        id,
-        expectedVersion: row?.version ?? 0,
-        value: { name: name.trim() || id, baseURL, protocol, vendor: row?.value.vendor },
-        key: clear && same ? '' : key.trim() || undefined,
-        models: changes,
-      });
-      await onSaved();
+      await save(config);
     } catch (err) {
       setProblem(describeProjectError(err, 'library'));
     } finally {
       setBusy(false);
     }
+  }
+  async function save(config: ProviderConfiguration) {
+    await providerApi.save(config);
+    await onSaved();
   }
   return (
     <form
@@ -218,7 +236,8 @@ export default function ProviderEditor({ row, models, onCancel, onSaved, focusKe
         <label className="proj-field">
           API 地址
           <input
-            type="url"
+            type="text"
+            inputMode="url"
             required
             disabled={busy || loading}
             placeholder="https://gateway.example/v1"
@@ -323,7 +342,7 @@ export default function ProviderEditor({ row, models, onCancel, onSaved, focusKe
               type="button"
               className="studio-icon-btn"
               aria-label={'移除模型 ' + (index + 1)}
-              disabled={busy || m.row?.id === 'default'}
+              disabled={busy}
               onClick={() => setItems(items.filter((item) => item !== m))}
             >
               <Icon name="trash3" size={15} />
@@ -417,6 +436,17 @@ export default function ProviderEditor({ row, models, onCancel, onSaved, focusKe
           </button>
         </div>
       </div>
+      {pending && (
+        <ModelDeleteDialog
+          title="是否移除模型？"
+          confirmLabel="移除并保存"
+          onClose={() => setPending(undefined)}
+          onConfirm={() => save(pending)}
+        >
+          本次保存将移除 {removed.length} 个模型，包括「{removed.map(m => m.value.name).join('」、「')}」。
+          <p>使用这些模型的工程和角色需要重新选择模型。</p>
+        </ModelDeleteDialog>
+      )}
     </form>
   );
 }

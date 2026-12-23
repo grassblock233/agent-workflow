@@ -36,6 +36,23 @@
   min-height: 29px;
   padding: 5px 10px;
 }
+.model-delete-dialog .proj-dialog-head h2 {
+  font-size: 20px;
+}
+.model-delete-dialog .proj-dialog-body {
+  font-size: 14px;
+  line-height: 1.65;
+  overflow-wrap: anywhere;
+}
+.model-delete-dialog p {
+  margin: 8px 0 0;
+  color: var(--muted);
+}
+.model-delete-dialog .proj-dialog-foot .proj-btn {
+  font-size: 14px;
+  min-height: 34px;
+  padding: 6px 16px;
+}
 .model-status,
 .model-summary {
   color: var(--muted);

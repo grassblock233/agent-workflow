@@ -123,6 +123,19 @@ test('输入和普通文本节点直接渲染本轮输出并保留复制操作',
   }
 });
 
+test('模块输出按端口渲染 Markdown 标题和表格，隐藏 JSON 包装', () => {
+  for (const type of ['subgraph', 'call'] as const) {
+    const root = frame('root', { nodes: [node('n', type)], edges: [] }, [
+      slot('s', 'n', 'completed', {
+        output: { spec: '另一份文档', design: '# 设计\n\n| 字号 |\n| --- |\n| **标准** |' },
+      }),
+    ], { portLabels: { n: { outputs: { design: '设计规格', spec: '需求规格' } } } });
+    const html = renderTextNode(root);
+    assert.match(html, /<summary>输出<\/summary>.*设计规格.*需求规格.*复制原文.*<h1>设计<\/h1>.*<table>.*<strong>标准<\/strong>/s, type);
+    assert.doesNotMatch(html, /另一份文档|&quot;design&quot;|\\n/, type);
+  }
+});
+
 test('入口和等待节点按快照输出端口顺序显示，等待节点可回退到输入端口配置', () => {
   for (const type of ['start', 'wait'] as const) {
     const ports = [{ id: 'a', label: '第一项' }, { id: 'b', label: '第二项' }];
@@ -268,7 +281,7 @@ test('检查器：节点显示公开过程，不提供子图入口、重跑或�
   assert.doesNotMatch(snapshotHtml, /查看当前定义|展开子图|查看上次执行子图/);
 });
 
-test('检查器：多轮节点列出轮次按钮，默认显示当前轮', () => {
+test('检查器：多轮节点列出轮次筛选，默认显示当前轮', () => {
   const root = frame(
     'root',
     { nodes: [node('task', 'template', '整理')], edges: [] },
@@ -284,10 +297,9 @@ test('检查器：多轮节点列出轮次按钮，默认显示当前轮', () =>
     },
   );
   const html = renderTextNode(root);
-  assert.match(html, /role="group" aria-label="切换轮次"|aria-label="切换轮次"[^>]*role="group"/);
-  assert.match(html, /<button[^>]*type="button"[^>]*aria-pressed="false"[^>]*>第 1 轮<\/button>/);
-  assert.match(html, /<button[^>]*type="button"[^>]*aria-pressed="true"[^>]*>第 2 轮<\/button>/);
-  assert.doesNotMatch(html, /回到最新/);
+  assert.match(html, /class="run-node-filter"><div class="process-filter"><button[^>]*aria-label="切换轮次"/);
+  assert.match(html, /role="option" aria-selected="false"[^>]*>第 1 轮</);
+  assert.match(html, /role="option" aria-selected="true"[^>]*>第 2 轮（最新）</);
   assert.match(html, /第二轮正文/);
   assert.doesNotMatch(html, /第一轮正文|第一轮失败/);
 
@@ -298,16 +310,18 @@ test('检查器：多轮节点列出轮次按钮，默认显示当前轮', () =>
     { history: [slot('a-1', 'a', 'completed', { round: 1 })] },
   );
   assert.match(renderTextNode(agent), /aria-label="切换轮次"/);
+  agent.graph.nodes[0] = node('a', 'module', '群聊讨论');
+  assert.match(renderTextNode(agent), /aria-label="切换轮次"/);
 });
 
-test('检查器：单轮节点不显示轮次按钮', () => {
+test('检查器：单轮节点不显示轮次筛选', () => {
   const root = frame(
     'root',
     { nodes: [node('task', 'template', '整理')], edges: [] },
     [slot('task-1', 'task', 'completed', { round: 2, output: { text: '唯一正文' } })],
   );
   const html = renderTextNode(root);
-  assert.doesNotMatch(html, /切换轮次|run-round-btn/);
+  assert.doesNotMatch(html, /切换轮次/);
   assert.match(html, /唯一正文/);
 });
 

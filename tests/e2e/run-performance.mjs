@@ -15,12 +15,12 @@ const bundle = await build({
     import {createFragmentStore} from './conversation/discussionRows';
     const fragments = createFragmentStore();
     const nodes = ['parent','child'].map(id=>({id,label:id,type:'module',config:{}}));
-    const graph = {id:'root', graph:{nodes,edges:[]},slots:nodes.map(({id})=>({id,node:id,status:'running'}))};
+    const graph = {id:'root', graph:{nodes,edges:[]},history:[],slots:nodes.map(({id})=>({id,node:id,round:1,status:'running'}))};
     const view = {id:'run',graph,interactions:[],discussion:[],status:'running'};
     window.requests = [];
     projects.trace = async (_,run,{node,after,limit})=>{
       window.requests.push(node);
-      const rows = node==='parent'?window.rows:[{type:'business',id:'child',detail:{localThought:{reasoning:'检查需求'},reply:{text:'子图内容'}}}];
+      const rows = node==='parent'?window.rows:[{type:'business',id:'child',nodeInvocationId:'child',detail:{localThought:{reasoning:'检查需求'},reply:{text:'子图内容'}}}];
       return {entries:rows.slice(after,after+limit),next:after+limit,more:after+limit<rows.length};
     };
     window.stream = text=>fragments.publish([['agent',{requestId:'live',nodeInvocationId:'parent',text}]]);
@@ -117,12 +117,12 @@ try {
       }
       await body.evaluate((el) => (el.scrollTop = 0));
       await body.getByText(/开头/).first().waitFor();
-      await page.evaluate(async () => {
+      await page.evaluate(async (repeats) => {
         for (let i = 0; i < 20; i++) {
-          window.stream('持续输出');
+          window.stream('持续输出'.repeat(repeats));
           await new Promise(requestAnimationFrame);
         }
-      });
+      }, size === 100000 ? 60 : 1);
       assert.match(await body.innerText(), /开头/);
       const latest = page.getByRole('button', { name: '回到最新（1 条未读）' });
       assert.equal(await latest.innerText(), '');

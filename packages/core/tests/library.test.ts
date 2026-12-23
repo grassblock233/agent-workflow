@@ -35,7 +35,7 @@ function setup(t: TestContext) {
   const pending: Service[] = [];
   t.after(async () => {
     for (const service of pending) await service.close();
-    rmSync(root, { recursive: true, force: true });
+    rmSync(root, { recursive: true, force: true, maxRetries: 3 });
   });
   const dir = (name: string) => {
     const path = join(root, name);
@@ -1057,7 +1057,7 @@ test('重启刷新内置工作流模板，保留同 ID 的个人定义，未变�
 });
 
 test('重启刷新内置编排器并撤下内置汇总者，保留同名用户角色', async t => {
-  const { createService } = setup(t);
+  const { createService, closeAfter } = setup(t);
   for (const builtIn of [true, false]) {
     const db = 'roles-' + builtIn;
     const before = createService({ db, templates: false });
@@ -1065,7 +1065,7 @@ test('重启刷新内置编排器并撤下内置汇总者，保留同名用户�
       before.db.publish('agent-templates', id, 0, { name: id, systemPrompt: '原文', builtIn });
     await before.close();
     const after = createService({ db });
-    t.after(() => after.close());
+    closeAfter(after);
     const role = after.db.resource<AgentDefinition>('agent-templates', 'super-agent')!;
     assert.equal(after.db.resource('agent-templates', 'integrator')?.deleted, builtIn);
     if (builtIn) assert.ok(role.value.tools?.includes('write_file'));

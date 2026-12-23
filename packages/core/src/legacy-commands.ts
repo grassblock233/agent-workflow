@@ -89,7 +89,7 @@ export async function executeLegacyCommand(service: Service, request: LegacyRequ
                   throw Error('INVALID_MODEL');
               } else if (expected || !model.value) throw Error('INVALID_MODEL');
               if (model.value === null) {
-                if (!model.id || model.id === 'default') throw Error('INVALID_MODEL');
+                if (!model.id) throw Error('INVALID_MODEL');
                 service.db.publish('models', model.id, expected, null, true);
                 service.libraryChanged('models', model.id);
               } else {
@@ -110,6 +110,10 @@ export async function executeLegacyCommand(service: Service, request: LegacyRequ
           return { reply: row, owner: key + '/' + row.id };
         }
         if (id && method === 'DELETE' && !verb) {
+          if (key === 'providers') {
+            service.library.removeProvider(id, version);
+            return { reply: { id, deleted: true } };
+          }
           const current = service.library.current(key, id);
           if ('builtIn' in current.value && current.value.builtIn) throw Error('BUILTIN_READ_ONLY');
           service.db.publish(name, id, version, null, true);

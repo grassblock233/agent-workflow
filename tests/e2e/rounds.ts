@@ -120,56 +120,57 @@ try {
   const panel = card.locator('.run-node');
   const status = panel.locator('.run-inspector-head .node-status');
   const body = panel.locator('.process-body');
-  const rounds = panel.getByRole('group', { name: '切换轮次' });
+  const rounds = panel.getByRole('combobox', { name: '切换轮次' });
+  const selected = rounds.locator('span');
+  const list = panel.getByRole('listbox', { name: '切换轮次', includeHidden: true });
+  const choose = async (name: string) => {
+    await rounds.click();
+    await list.getByRole('option', { name, exact: true }).click();
+  };
   await rounds.waitFor();
-  // 默认显示最新轮（进行中的第 2 轮），画布与面板一致。
-  assert.deepEqual(
-    (await rounds.getByRole('button').allInnerTexts()).map((text) => text.trim()),
-    ['第 1 轮', '第 2 轮'],
-  );
-  assert.equal(await rounds.getByRole('button', { name: '第 2 轮', exact: true }).getAttribute('aria-pressed'), 'true');
-  assert.match(await status.innerText(), /执行中[\s\S]*第 2 轮/);
-  assert.match(await canvasNode('author').innerText(), /执行中[\s\S]*第 2 轮/);
-  assert.equal(await rounds.getByRole('button', { name: /回到最新/ }).count(), 0);
+  assert.deepEqual(await list.locator('[role="option"]').allTextContents(), ['第 1 轮', '第 2 轮（最新）']);
+  assert.equal(await selected.textContent(), '第 2 轮（最新）');
+  assert.equal(await status.innerText(), '执行中');
 
-  // 切到第 1 轮：只切换运行面板的状态、过程与输出，画布保持当前轮。
-  await rounds.getByRole('button', { name: '第 1 轮', exact: true }).click();
+  await rounds.click();
+  await list.waitFor();
+  await rounds.press('Home');
+  await rounds.press('Enter');
+  await list.waitFor({ state: 'hidden' });
   await body.getByText('初稿', { exact: true }).waitFor();
-  assert.match(await status.innerText(), /已完成[\s\S]*第 1 轮/);
-  assert.equal(await rounds.getByRole('button', { name: '第 1 轮', exact: true }).getAttribute('aria-pressed'), 'true');
-  assert.equal(await rounds.getByRole('button', { name: '第 2 轮', exact: true }).getAttribute('aria-pressed'), 'false');
+  assert.equal(await status.innerText(), '已完成');
   assert.match(await canvasNode('author').innerText(), /执行中[\s\S]*第 2 轮/);
-  await rounds.getByRole('button', { name: '回到最新（第 2 轮）', exact: true }).waitFor();
 
-  // 第 2 轮完成并触发第 3 轮：固定的旧轮保持显示，面板不跳到新轮，回看按钮指向新轮。
+  // 重新打开运行页恢复跟随，再固定第一轮跨过下一次更新。
+  await cardTab('属性').click();
+  await cardTab('运行').click();
+  assert.equal(await selected.textContent(), '第 2 轮（最新）');
+  await choose('第 1 轮');
   releaseRound2();
-  await rounds.getByRole('button', { name: '回到最新（第 3 轮）', exact: true }).waitFor();
-  assert.match(await status.innerText(), /已完成[\s\S]*第 1 轮/);
+  await list.locator('[role="option"]', { hasText: '第 3 轮（最新）' }).waitFor({ state: 'attached' });
+  assert.equal(await selected.textContent(), '第 1 轮');
+  assert.equal(await status.innerText(), '已完成');
   await body.getByText('初稿', { exact: true }).waitFor();
   assert.equal(await body.getByText('修订稿', { exact: true }).count(), 0);
   assert.match(await canvasNode('author').innerText(), /执行中[\s\S]*第 3 轮/);
-  assert.deepEqual(
-    (await rounds.getByRole('button').allInnerTexts()).map((text) => text.trim()),
-    ['第 1 轮', '第 2 轮', '第 3 轮', '回到最新（第 3 轮）'],
-  );
 
-  // 回到最新：恢复跟随当前轮，并显示第 3 轮完成后的终稿。
-  await rounds.getByRole('button', { name: '回到最新（第 3 轮）', exact: true }).click();
-  await status.filter({ hasText: '第 3 轮' }).waitFor();
-  assert.equal(await rounds.getByRole('button', { name: '第 3 轮', exact: true }).getAttribute('aria-pressed'), 'true');
-  assert.equal(await rounds.getByRole('button', { name: /回到最新/ }).count(), 0);
+  await choose('第 2 轮');
+  await body.getByText('修订稿', { exact: true }).waitFor();
+  assert.equal(await body.getByText('初稿', { exact: true }).count(), 0);
+  await choose('第 3 轮（最新）');
+  assert.equal(await selected.textContent(), '第 3 轮（最新）');
+  assert.equal(await status.innerText(), '执行中');
   releaseRound3();
   // 运行结束后进入编辑态并保留上一轮记录；重新选中节点进入「运行」查看最新轮结果。
   await canvasNode('author').filter({ hasText: /已完成/ }).waitFor();
   await canvasNode('author').click();
   await cardTab('运行').click();
   await panel.locator('.process-body').getByText('终稿', { exact: true }).waitFor();
-  assert.match(await status.innerText(), /已完成[\s\S]*第 3 轮/);
-  assert.equal(await rounds.getByRole('button', { name: '第 3 轮', exact: true }).getAttribute('aria-pressed'), 'true');
-  assert.equal(await rounds.getByRole('button', { name: /回到最新/ }).count(), 0);
+  assert.equal(await status.innerText(), '已完成');
+  assert.equal(await selected.textContent(), '第 3 轮（最新）');
   assert.equal(await p.getByRole('button', { name: '终止', exact: true }).count(), 0);
   assert.deepEqual(errors, []);
-  console.log('通过节点轮次按钮、固定旧轮、回到最新与画布状态隔离');
+  console.log('通过节点轮次筛选、固定旧轮、回到最新与画布状态隔离');
 } catch (e) {
   console.error(errors, (await p.locator('body').innerText()).slice(0, 1500));
   throw e;

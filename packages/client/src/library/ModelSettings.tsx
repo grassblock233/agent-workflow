@@ -7,6 +7,7 @@ import Icon from '../primitives/Icon';
 import { describeProjectError } from '../projects/logic';
 import ProviderEditor from './ProviderEditor';
 import ProviderTestDialog from './ProviderTestDialog';
+import ModelDeleteDialog from './ModelDeleteDialog';
 import './model-settings.css';
 
 type Props = {
@@ -36,6 +37,7 @@ export default function ModelSettings(props: Props) {
     onRepairOpened?.();
   }, [catalog, providerToRepair, onRepairOpened]);
   const [testing, setTesting] = useState<Resource<Provider>>();
+  const [deleting, setDeleting] = useState<Resource<Provider>>();
   const trigger = useRef<HTMLElement | null>(null);
   const notify = useSuccessToast();
   const report = useErrorToast();
@@ -55,22 +57,11 @@ export default function ModelSettings(props: Props) {
       setBusy(false);
     }
   }
-  async function remove(row: Resource<Provider>) {
-    if (!confirm('删除提供商“' + row.value.name + '”？')) return;
-    setBusy(true);
-    try {
-      await providerApi.remove(row.id, row.version);
-      await refresh();
-    } catch (error) {
-      report(describeProjectError(error, 'library'));
-    } finally {
-      setBusy(false);
-    }
-  }
   const providers = [...(catalog?.providers ?? [])].sort(
     (a, b) => Number(b.id === 'default') - Number(a.id === 'default'),
   );
   const models = catalog?.models ?? [];
+  const deleteCount = deleting ? models.filter(m => m.value.providerId === deleting.id).length : 0;
   const active = project.defaultModelId || 'default';
   const available = models.filter((m) => providers.some((p) => p.id === m.value.providerId));
   const label = (m: Resource<ModelResource>) =>
@@ -110,13 +101,13 @@ export default function ModelSettings(props: Props) {
           <label className="proj-field">
             <span className="proj-label">工程默认模型</span>
             <select
-              disabled={busy || !!editing}
+              disabled={busy || !!editing || !available.length}
               value={active}
               onChange={(e) => void changeDefault(e.target.value === 'default' ? '' : e.target.value)}
             >
               {!available.some((m) => m.id === active) && (
                 <option disabled value={active}>
-                  {active}（不可用）
+                  {available.length ? '原模型不可用，请重新选择' : '暂无可用模型，请添加模型提供商'}
                 </option>
               )}
               {available.map((m) => (
@@ -130,11 +121,12 @@ export default function ModelSettings(props: Props) {
           {providers.map((row) => {
             const list = models.filter((m) => m.value.providerId === row.id);
             const configured = row.value.available;
+            const masked = row.id.startsWith('~');
             return (
               <div key={row.id} className="model-provider">
                 <div className="model-bar">
                   <strong>
-                    {row.id === 'default' && row.value.name === 'DeepSeek'
+                    {masked ? '配置与密钥冲突，请删除后重新添加' : row.id === 'default' && row.value.name === 'DeepSeek'
                       ? 'DeepSeek API'
                       : row.value.name}
                   </strong>
@@ -146,7 +138,7 @@ export default function ModelSettings(props: Props) {
                       <>
                         <button
                           className="proj-btn"
-                          disabled={busy || !!editing || !list.length}
+                          disabled={busy || !!editing || masked || !list.length}
                           onClick={(e) => {
                             trigger.current = e.currentTarget;
                             setTesting(row);
@@ -156,21 +148,18 @@ export default function ModelSettings(props: Props) {
                         </button>
                         <button
                           className="proj-btn"
-                          disabled={busy || !!editing}
+                          disabled={busy || !!editing || masked}
                           onClick={() => setEditing(row)}
                         >
                           编辑
                         </button>
-                        {row.id !== 'default' && (
-                          <button
-                            className="proj-btn danger"
-                            disabled={!!editing || busy || !!list.length}
-                            title={list.length ? '请先移除该提供商下的模型' : undefined}
-                            onClick={() => void remove(row)}
-                          >
-                            删除
-                          </button>
-                        )}
+                        <button
+                          className="proj-btn danger"
+                          disabled={!!editing || busy}
+                          onClick={() => setDeleting(row)}
+                        >
+                          删除
+                        </button>
                       </>
                     )}
                   </div>
@@ -193,6 +182,22 @@ export default function ModelSettings(props: Props) {
                   添加模型提供商
                 </button>
               )}
+          {deleting && (
+            <ModelDeleteDialog
+              title="是否删除模型提供商？"
+              confirmLabel="确认删除"
+              onClose={() => setDeleting(undefined)}
+              onConfirm={async () => {
+                await providerApi.remove(deleting.id, deleting.version);
+                await refresh();
+                notify('已删除模型提供商');
+              }}
+            >
+              将删除本机的提供商「<strong>{deleting.value.name}</strong>」
+              {deleteCount > 0 && `及其下的 ${deleteCount} 个模型`}，并清除为它保存的 API 密钥。
+              <p>此操作无法撤销。{deleteCount > 0 && '使用这些模型的工程和角色需要重新选择模型。'}</p>
+            </ModelDeleteDialog>
+          )}
           {testing && (
             <ProviderTestDialog
               trigger={trigger}
