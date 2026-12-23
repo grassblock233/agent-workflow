@@ -2,9 +2,10 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import type { Interaction } from '@weave/contracts';
 import { projects } from '../src/api/projects';
+import { loadLocalDraft, storeLocalDraft } from '../src/approval/questionQueue';
 import { todoDraft, TodoDraft } from '../src/approval/todoDraft';
 
-const item: Interaction = {
+const baseItem: Interaction = {
   id: 'todo',
   source: 'confirm-node',
   kind: 'confirm',
@@ -21,6 +22,7 @@ const refresh = () => undefined;
 const settle = () => new Promise<void>((resolve) => setImmediate(resolve));
 
 test('关闭时保存，可在请求完成前重开，提交等待草稿修订号并使用最新输入', async (t) => {
+  const item = { ...baseItem, id: 'todo-reopen' };
   let resolveSave!: (saved: Interaction) => void;
   const reply = new Promise<Interaction>((resolve) => { resolveSave = resolve; });
   const save = t.mock.method(projects, 'interactionDraft', () => reply);
@@ -51,6 +53,7 @@ test('关闭时保存，可在请求完成前重开，提交等待草稿修订�
 });
 
 test('自动保存失败后重连，恢复保存清空后的回答', async (t) => {
+  const item = { ...baseItem, id: 'todo-reconnect' };
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const saved = { ...item, draft: { memo: { text: '旧内容' } } };
   const persisted = { memo: {} };
@@ -81,6 +84,7 @@ test('自动保存失败后重连，恢复保存清空后的回答', async (t) =
 });
 
 test('另一窗口的更新保留当前输入，用户确认后才用新修订保存', async (t) => {
+  const item = { ...baseItem, id: 'todo-conflict' };
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const save = t.mock.method(projects, 'interactionDraft', async () => ({ ...item, revision: 3, draft: yes }));
   const draft = new TodoDraft(item);
@@ -98,6 +102,7 @@ test('另一窗口的更新保留当前输入，用户确认后才用新修订�
 });
 
 test('提交失败后仍会自动保存尚未同步的输入', async (t) => {
+  const item = { ...baseItem, id: 'todo-retry' };
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const save = t.mock.method(projects, 'interactionDraft', async () => ({ ...item, revision: 2, draft: yes }));
   t.mock.method(projects, 'interactionAnswer', async () => { throw Error('提交失败'); });
@@ -111,4 +116,61 @@ test('提交失败后仍会自动保存尚未同步的输入', async (t) => {
   await settle();
   assert.deepEqual(save.mock.calls[0].arguments, [item.id, yes, 1]);
   assert.equal(draft.snapshot().record.dirty, false);
+});
+
+test('旧问题卡的本地输入与服务器草稿不同，确认保留后再按服务器版本提交', async (t) => {
+  const original = Object.getOwnPropertyDescriptor(globalThis, 'sessionStorage');
+  const storage = new Map<string, string>();
+  Object.defineProperty(globalThis, 'sessionStorage', { configurable: true, value: {
+    getItem: (key: string) => storage.get(key) ?? null,
+    setItem: (key: string, value: string) => storage.set(key, value),
+    removeItem: (key: string) => storage.delete(key),
+  } });
+  t.after(() => {
+    if (original) Object.defineProperty(globalThis, 'sessionStorage', original);
+    else Reflect.deleteProperty(globalThis, 'sessionStorage');
+  });
+  const item: Interaction = {
+    ...baseItem, kind: 'business', id: 'qa-previous', revision: 3, draft: { memo: { text: '另一个窗口' } },
+  };
+  storeLocalDraft(item.id, yes);
+  const answer = t.mock.method(projects, 'interactionAnswer', async () => ({
+    ...item, revision: 4, status: 'Answered',
+  } as const));
+  const draft = new TodoDraft(item);
+  draft.update(item, true, refresh);
+  assert.deepEqual(draft.snapshot().record.answers, yes);
+  assert.equal(draft.snapshot().conflict, true);
+  assert.equal(await draft.submit(refresh), false);
+  assert.equal(answer.mock.callCount(), 0);
+  draft.resolveConflict(true);
+  assert.equal(await draft.submit(refresh), true);
+  assert.deepEqual(answer.mock.calls[0].arguments, [item.id, yes, 3]);
+  assert.equal(loadLocalDraft(item.id), undefined);
+});
+
+test('问题卡等待草稿回执时断开，恢复后只能由用户再次提交', async (t) => {
+  const item: Interaction = { ...baseItem, kind: 'business', id: 'qa-disconnect' };
+  let saved!: (updated: Interaction) => void;
+  const saving = new Promise<Interaction>(resolve => { saved = resolve; });
+  t.mock.method(projects, 'interactionDraft', () => saving);
+  const answer = t.mock.method(projects, 'interactionAnswer', async () => ({
+    ...item, revision: 3, status: 'Answered',
+  } as const));
+  const draft = todoDraft(item);
+  const close = draft.subscribe(refresh);
+  draft.update(item, true, refresh);
+  draft.edit(yes);
+  close();
+  const reopened = todoDraft(item);
+  t.after(reopened.subscribe(refresh));
+  const submission = reopened.submit(refresh);
+  reopened.update(item, false, refresh);
+  const updated = { ...item, draft: yes, revision: 2 };
+  saved(updated);
+  assert.equal(await submission, false);
+  reopened.update(updated, true, refresh);
+  assert.equal(answer.mock.callCount(), 0);
+  assert.equal(await reopened.submit(refresh), true);
+  assert.deepEqual(answer.mock.calls[0].arguments, [item.id, yes, 2]);
 });
