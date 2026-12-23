@@ -107,8 +107,17 @@ function ToolDetails({ tool, onClose }: { tool: Tool; onClose: () => void }) {
   );
 }
 
-export default function ToolLibrary({ projectId }: { projectId: string }) {
+export default function ToolLibrary({ projectId, requestedTab, onRepairOpened }: {
+  projectId: string;
+  requestedTab?: 'skills' | 'mcp';
+  onRepairOpened?: () => void;
+}) {
   const [tab, setTab] = useState<'tools' | 'skills' | 'mcp'>('tools');
+  useEffect(() => {
+    if (!requestedTab) return;
+    setTab(requestedTab);
+    onRepairOpened?.();
+  }, [requestedTab, onRepairOpened]);
   const [catalog, setCatalog] = useState<Catalog>();
   const [error, setError] = useState("");
   const [attempt, retry] = useState(0);

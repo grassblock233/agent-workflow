@@ -15,6 +15,7 @@ import {
   RUN_STREAM_EVENTS,
   TRACE_PAGE_MAX,
   TRACE_PAGE_SIZE,
+  activeDiscussion,
   describeEdge,
   findSlot,
   formatDuration,
@@ -22,9 +23,11 @@ import {
   loadTraceMore,
   loadTraceRefresh,
   mergeTraceEntries,
+  nodeRoundSlots,
   reconnectDelay,
   resolveRunFocus,
   runStreamPath,
+  selectNodeRound,
   shortRunId,
   traceLabel,
   traceLevel,
@@ -52,6 +55,20 @@ const frame = (
   slots: PublicSlot[] = [],
   extra: Partial<PublicFrame> = {},
 ): PublicFrame => ({ id, graph, status: 'completed', slots, history: [], ...extra });
+
+test('启动定位只跟随当前层或子图中正在执行的讨论，忽略上轮和普通节点', () => {
+  const chat = { ...node('custom', 'module'), config: { kind: 'atomic', name: 'group-chat' } };
+  const child = frame('child', { nodes: [chat], edges: [] }, [slot('s', 'custom', 'running')]);
+  const parent = slot('p', 'analysis', 'expanded', { child });
+  const root = frame('root', { nodes: [node('analysis', 'module')], edges: [] }, [parent]);
+  assert.deepEqual(activeDiscussion(root), { frameId: 'child', selected: 'custom' });
+  child.slots[0]!.status = 'waiting';
+  assert.deepEqual(activeDiscussion(child), { frameId: 'child', selected: 'custom' });
+  parent.status = 'completed';
+  assert.equal(activeDiscussion(root), undefined);
+  child.slots[0]!.status = 'skipped';
+  assert.equal(activeDiscussion(child), undefined);
+});
 
 const snapshot = (over: Partial<Snapshot> = {}): Snapshot => {
   const graph = frame('root', { nodes: [], edges: [] });
@@ -290,6 +307,70 @@ test('帧面包屑与节点槽查找覆盖子帧和 past 旧帧', () => {
   assert.equal(findSlot(root, 's-child')?.frame.id, 'child');
   assert.equal(findSlot(root, 's-old')?.frame.id, 'past');
   assert.equal(findSlot(root, 'missing'), undefined);
+});
+
+test('节点轮次：当前帧历史与当前槽位合并、去重并按轮次排序', () => {
+  const root = frame(
+    'root',
+    { nodes: [node('a', 'agent'), node('b', 'agent')], edges: [] },
+    [
+      slot('a-3', 'a', 'running', { round: 3 }),
+      slot('b-1', 'b', 'completed'),
+    ],
+    {
+      history: [
+        slot('a-2', 'a', 'failed', { round: 2 }),
+        slot('a-1', 'a', 'completed', { round: 1 }),
+        slot('a-3-old', 'a', 'completed', { round: 3 }),
+        slot('b-0', 'b', 'completed', { round: 1 }),
+      ],
+    },
+  );
+  assert.deepEqual(
+    nodeRoundSlots(root, 'a').map((round) => [round.slot.id, round.slot.round, round.current]),
+    [
+      ['a-1', 1, false],
+      ['a-2', 2, false],
+      ['a-3', 3, true],
+    ],
+  );
+  assert.deepEqual(
+    nodeRoundSlots(root, 'b').map((round) => [round.slot.id, round.current]),
+    [['b-1', true]],
+  );
+  assert.deepEqual(nodeRoundSlots(root, 'missing'), []);
+});
+
+test('节点轮次：默认跟随最新轮，固定旧轮不受新轮次影响', () => {
+  const rounds = (currentRound: number, historyRounds: number[]) =>
+    nodeRoundSlots(
+      frame('root', { nodes: [node('a', 'agent')], edges: [] }, [
+        slot('a-' + currentRound, 'a', 'running', { round: currentRound }),
+      ], {
+        history: historyRounds.map((round) => slot('a-' + round, 'a', 'completed', { round })),
+      }),
+      'a',
+    );
+  const first = rounds(2, [1]);
+  assert.equal(selectNodeRound(first)?.slot.id, 'a-2');
+  assert.equal(selectNodeRound(first, 'a-1')?.slot.id, 'a-1');
+  assert.equal(selectNodeRound(first, 'missing')?.slot.id, 'a-2');
+  // A newly started round becomes the default, while a pinned older round is still available.
+  const next = rounds(3, [1, 2]);
+  assert.equal(selectNodeRound(next)?.slot.id, 'a-3');
+  assert.equal(selectNodeRound(next, 'a-1')?.slot.id, 'a-1');
+  // Without an active slot the newest historical round is shown.
+  const historyOnly = nodeRoundSlots(
+    frame('root', { nodes: [node('a', 'agent')], edges: [] }, [], {
+      history: [
+        slot('a-1', 'a', 'completed', { round: 1 }),
+        slot('a-2', 'a', 'completed', { round: 2 }),
+      ],
+    }),
+    'a',
+  );
+  assert.equal(selectNodeRound(historyOnly)?.slot.id, 'a-2');
+  assert.equal(selectNodeRound([]), undefined);
 });
 
 test('SSE 辅助：事件清单、流地址、重连延迟、轮询间隔与 trace 查询串', () => {

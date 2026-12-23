@@ -1288,6 +1288,28 @@
   border-radius: 8px;
   padding: 6px 8px;
 }
+.dependency-issue {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px 16px;
+  flex-wrap: wrap;
+  padding: 10px 12px;
+  border: 1px solid var(--amber-line);
+  border-radius: 10px;
+  color: var(--ink);
+  background: var(--surface);
+  font-size: 13px;
+}
+.dependency-issue > div {
+  flex: 1 1 240px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.dependency-issue strong .bi { color: var(--amber); }
+.dependency-issue p { margin: 4px 0; color: var(--ink-2); }
+.dependency-issue details { font-size: 12px; color: var(--muted); }
+.dependency-issue summary { cursor: pointer; width: fit-content; }
+.dependency-issue code { white-space: pre-wrap; }
 .bottom-issue-row {
   align-items: flex-start;
   text-align: left;

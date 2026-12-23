@@ -87,6 +87,16 @@ try {
   await page.locator('.studio-workflow-link').filter({ hasText: '需求分析' }).click();
   await page.waitForURL(/#project\/[^/]+\/workflow\/requirement-analysis/);
 
+  await page.locator('.studio-bottom-tabs').getByRole('tab').filter({ hasText: '问题' }).click();
+  const issue = page.locator('.dependency-issue').filter({ hasText: '缺少 API 密钥' }).first();
+  await issue.getByRole('button', { name: '设置凭据' }).click();
+  const keyInput = page.locator('.model-provider input[type=password]');
+  await keyInput.waitFor();
+  await page.waitForFunction(() => document.activeElement?.matches('.model-provider input[type=password]'));
+  assert.equal(await keyInput.inputValue(), '');
+  await page.keyboard.press('Escape');
+  await keyInput.waitFor({ state: 'detached' });
+
   assert.equal(await nav('模型库').count(), 0);
   await button('工程菜单').click();
   await button('设置').click();

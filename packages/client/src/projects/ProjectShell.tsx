@@ -27,6 +27,7 @@ import ToolLibrary from '../library/ToolLibrary';
 import BottomPanel, { type BottomTab } from './BottomPanel';
 import WorkflowTemplates from '../library/WorkflowTemplates';
 import ModelSettings from '../library/ModelSettings';
+import { dependencyRepair, type RepairTarget } from './dependencyRepair';
 import ModuleLibrary from '../library/ModuleLibrary';
 import ModuleEditor, { type ModuleEditorHandle, type ModuleSelection } from '../library/ModuleEditor';
 import SideCard, { cardTabs, type CardTab, type TeamCardProps } from './SideCard';
@@ -65,7 +66,7 @@ import {manualSkills,SkillChoices,type Choice} from '../run/SkillChoices';
 import type {SkillSelection} from '@weave/contracts';
 import { useProjectGit } from './ProjectGit';
 import { useRunSnapshot } from '../run/useRunSnapshot';
-import { findSlotByNode, frameTrail, resolveRunFocus, runFrames } from '../run/runLogic';
+import { activeDiscussion, findSlotByNode, frameTrail, resolveRunFocus, runFrames } from '../run/runLogic';
 import type { RunFocus, RunSnapshot } from '../run/types';
 import Editor, {
   blank,
@@ -101,6 +102,7 @@ import {
   type ProjectView,
 } from './logic';
 import {
+  canControlRun,
   isActivePhase,
   isRecordedLiveSnapshot,
   isTerminalRunStatus,
@@ -246,6 +248,7 @@ export default function ProjectShell({
   const settingsRoute = routeView === 'settings' || routeView === 'models';
   const view = settingsRoute ? 'workflow' : routeView;
   const [settings, setSettings] = useState<SettingsPage>();
+  const [repair, setRepair] = useState<RepairTarget>();
   const settingsTrigger = useRef<HTMLElement | null>(null);
   const [project, setProject] = useState<ProjectInfo>();
   const [projectError, setProjectError] = useState('');
@@ -297,6 +300,8 @@ export default function ProjectShell({
 
   // Unified workbench state.
   const [bindings, setBindings] = useState<Record<string, string>>({});
+  const [awaitingSummary, setAwaitingSummary] = useState<Record<string, string>>({});
+  const launchVersion = useRef(0);
   const [skillPrompt,setSkillPrompt]=useState<{workflowId:string;choices:Choice[];error?:string}>();
   const [starting, setStarting] = useState<string>();
   const [cancelling, setCancelling] = useState<string>();
@@ -356,8 +361,9 @@ export default function ProjectShell({
 
   const loadProject = useCallback(
     async (signal?: AbortSignal) => {
+      const version = launchVersion.current;
       const result = await projects.get(projectId, signal);
-      if (!signal?.aborted) {
+      if (!signal?.aborted && version === launchVersion.current) {
         setProject(result);
         setProjectError('');
         if (!tabsInitialized.current) {
@@ -426,8 +432,10 @@ export default function ProjectShell({
   // Run summaries change while a workflow is being edited in another tab; keep the
   // workflow tab badges, pending counts, bindings and history fresh without reloading files.
   const refreshRuns = useCallback(async () => {
+    const version = launchVersion.current;
     try {
       const runs = await projects.runs(projectId);
+      if (version !== launchVersion.current) return;
       setProject((current) => (current ? { ...current, runs } : current));
     } catch {
       // Polling is best-effort; snapshots and history report their own errors.
@@ -491,6 +499,14 @@ export default function ProjectShell({
   // Per-workflow bindings: prefer an active local run, otherwise keep the confirmed/last run.
   useEffect(() => {
     if (!project) return;
+    // A save or poll can return a pre-launch list after the start request succeeds.
+    const pending = Object.entries(awaitingSummary).filter(([workflowId, id]) =>
+      project.workflows.some((workflow) => workflow.id === workflowId) &&
+      !project.runs.some((run) => run.id === id),
+    );
+    if (pending.length !== Object.keys(awaitingSummary).length) {
+      setAwaitingSummary(Object.fromEntries(pending));
+    }
     setBindings((previous) => {
       let changed = false;
       const next = { ...previous };
@@ -501,6 +517,7 @@ export default function ProjectShell({
           changed = true;
         }
       for (const workflow of project.workflows) {
+        if (pending.some(([id, runId]) => id === workflow.id && previous[id] === runId)) continue;
         const resolved = resolveWorkflowRun(
           project.runs,
           workflow.id,
@@ -517,9 +534,9 @@ export default function ProjectShell({
       }
       return changed ? next : previous;
     });
-  }, [project]);
+  }, [project, awaitingSummary]);
 
-  const watchingRuns = !!project?.runs.some(
+  const watchingRuns = Object.keys(awaitingSummary).length > 0 || !!project?.runs.some(
     (run) =>
       run.pending > 0 ||
       ['running', 'waiting', 'pausing', 'paused', 'cancelling'].includes(run.status),
@@ -1098,6 +1115,22 @@ export default function ProjectShell({
     if (!item || item.status !== 'Pending') setPendingTarget(undefined);
   }, [pendingTarget, activeStreamView]);
 
+  // Only a locally started run may take focus, once its discussion frame exists.
+  const followDiscussion = useRef<string | undefined>(undefined);
+  useEffect(() => {
+    if (!followDiscussion.current) return;
+    if (pendingFocus || !workspaceView || snapshot || boundRunId !== followDiscussion.current) {
+      followDiscussion.current = undefined;
+      return;
+    }
+    if (!activeStreamView || mode !== 'run') return;
+    const target = activeDiscussion(activeStreamView.graph);
+    if (!target) return;
+    updateRunView({ ...target, inline: undefined, edge: undefined });
+    if (cardCollapsedRef.current) updateCardCollapsed(false);
+    if (cardTabRef.current !== 'run') updateCardTab('run');
+  }, [activeStreamView, boundRunId, mode, pendingFocus, snapshot, workspaceView]);
+
   // Keep the live canvas stable through both clicks of a module double-click.
   // Only historical snapshots expand the inspector on selection.
   const selectionToken = JSON.stringify([activeId, mode, display.frameId, cardSelected,cardEdge]);
@@ -1241,6 +1274,7 @@ export default function ProjectShell({
   }, []);
 
   function updateRunView(patch: Partial<RunViewState>) {
+    followDiscussion.current = undefined;
     if (!activeId) return;
     const workflowIdKey = activeId;
     const runIdKey = boundRunId;
@@ -1338,7 +1372,8 @@ export default function ProjectShell({
     onNavigate(projectHash(projectId, id));
   }
 
-  function goPage(target: ProjectPageView) {
+  function goPage(target: ProjectPageView, request?: RepairTarget) {
+    setRepair(request);
     if (narrow) setDrawer(false);
     setMenuOpen(false);
     if (target === 'settings' || target === 'models') {
@@ -1780,10 +1815,14 @@ export default function ProjectShell({
   }
 
   function handleStarted(workflowIdKey: string, startedRunId: string) {
+    // Ignore requests issued before this launch even after the new summary has arrived.
+    launchVersion.current++;
     setSkillPrompt(undefined);
     setStarting(undefined);
     setBindings((previous) => ({ ...previous, [workflowIdKey]: startedRunId }));
+    setAwaitingSummary((previous) => ({ ...previous, [workflowIdKey]: startedRunId }));
     setOpenTabs((previous) => (previous.includes(workflowIdKey) ? previous : [...previous, workflowIdKey]));
+    followDiscussion.current = startedRunId;
     setRunViews((previous) => ({
       ...previous,
       [workflowIdKey]: { runId: startedRunId },
@@ -1797,17 +1836,26 @@ export default function ProjectShell({
   }
 
   async function cancelActiveRun() {
-    if (!activeId || !boundRunId || cancelling) return;
-    if (!activeStreamView || !isActivePhase(phase)) return;
-    const expectedVersion = activeStreamView.version ?? boundSummary?.version ?? 0;
+    const run = activeStreamView ?? boundSummary;
+    if (snapshot || !activeId || !boundRunId || cancelling || !run || run.workflowId !== activeId ||
+        !canControlRun(phase, { live: run.live })) return;
     setCancelling(boundRunId);
     try {
-      await projects.cancelRun(boundRunId, expectedVersion);
-      activeStream.refresh();
-      void refreshRuns();
+      try {
+        await projects.cancelRun(boundRunId, run.version);
+      } catch (error) {
+        // 草稿保存也会推进运行版本。仅在明确拒绝旧版本后核对原运行，最多重试一次。
+        if (errorCode(error) !== 'VERSION_CONFLICT') throw error;
+        const latest = await projects.run(projectId, boundRunId);
+        if (latest.id !== boundRunId || latest.workflowId !== activeId || !latest.live) throw error;
+        if (canControlRun(runPhase(latest.status))) {
+          await projects.cancelRun(boundRunId, latest.version);
+        }
+      }
     } catch (error) {
       setCancelling(undefined);
-      report(simpleError(error, '终止请求失败；已核对最新运行状态，可重试。'));
+      report(simpleError(error, '未能终止任务，请核对运行状态后重试。'));
+    } finally {
       activeStream.refresh();
       void refreshRuns();
     }
@@ -2505,8 +2553,8 @@ export default function ProjectShell({
                 className="proj-btn studio-missing"
                 title="查看缺失依赖"
                 onClick={() => {
-                  if (project.missing.some(item => item.kind === 'model' || item.kind === 'credential')) {
-                    goPage('models');
+                  if (project.missing.every(item => dependencyRepair(item).page === 'models')) {
+                    goPage('models', project.missing.length === 1 ? dependencyRepair(project.missing[0]).target : undefined);
                   } else {
                     if (view !== 'workflow') goWorkflow();
                     updateBottomTab('issues');
@@ -3030,8 +3078,15 @@ export default function ProjectShell({
                       fragments={activeStream.fragments}
                       gitRefreshKey={gitRefreshKey}
                       panelRef={card}
-                      onTab={updateCardTab}
-                      onCollapse={() => teamVisible ? updateTeamView({ cardOpen: false }) : updateCardCollapsed(true)}
+                      onTab={(tab) => {
+                        followDiscussion.current = undefined;
+                        updateCardTab(tab);
+                      }}
+                      onCollapse={() => {
+                        followDiscussion.current = undefined;
+                        if (teamVisible) updateTeamView({ cardOpen: false });
+                        else updateCardCollapsed(true);
+                      }}
                       onSelect={selectCardNode}
                       team={teamCard}
                     />}
@@ -3051,22 +3106,15 @@ export default function ProjectShell({
                         key={questionCardKey(activeQuestion)}
                         item={activeQuestion}
                         workflowId={activeId}
-                        online={activeStream.online}
+                        canAnswer={activeStreamView?.live === true && !activeStream.loadingError && !terminating}
                         onClose={() => dismissQuestion(activeQuestion)}
-                        onSubmitted={() => {
-                          activeStream.refresh();
-                          void refreshRuns();
-                        }}
-                        onRefresh={() => {
-                          activeStream.refresh();
-                          void refreshRuns();
-                        }}
-                        onNotice={report}
+                        onRefresh={refreshActiveRun}
                       />
                     )}
                   </div>
                 </div>
                 <BottomPanel
+                  catalog={catalog}
                   git={git}
                   collapsed={!!expanded || bottomCollapsed}
                   project={project}
@@ -3103,7 +3151,13 @@ export default function ProjectShell({
                 <AgentLibrary hidden={view !== 'agents'} onEditing={setEditingAgent}
                   project={project} catalog={catalog} onReloadProject={reloadProject} />
               )}
-              {view === 'tools' && <ToolLibrary projectId={projectId} />}
+              {view === 'tools' && (
+                <ToolLibrary
+                  projectId={projectId}
+                  requestedTab={repair?.toolTab}
+                  onRepairOpened={() => setRepair(undefined)}
+                />
+              )}
               {moduleSelection && catalog && nodeTypes && (
                 <ModuleEditor
                   selection={moduleSelection}
@@ -3164,6 +3218,8 @@ export default function ProjectShell({
           initialPage={settings ?? (routeView === 'models' ? 'models' : 'project')}
           models={project ? (
             <ModelSettings
+              providerToRepair={repair?.providerId}
+              onRepairOpened={() => setRepair(undefined)}
               project={project}
               catalog={catalog}
               resourcesError={resourcesError}
@@ -3174,6 +3230,7 @@ export default function ProjectShell({
           ) : <p role="status">{projectError || '正在读取工程…'}</p>}
           trigger={settingsTrigger}
           onClose={() => {
+            setRepair(undefined);
             setSettings(undefined);
             // Leaving settings from a run deep link returns to the workflow hash so a refresh
             // does not reopen the snapshot that settings closed.

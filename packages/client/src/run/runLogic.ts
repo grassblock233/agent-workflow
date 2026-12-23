@@ -33,6 +33,22 @@ export function shortRunId(id: string, length = 8): string {
 
 /* ------------------------------------------------------------------ frames */
 
+/** Search the current execution only, never a prior round or an inactive branch. */
+export function activeDiscussion(frame: PublicFrame): { frameId: string; selected: string } | undefined {
+  for (const slot of frame.slots) {
+    if (slot.status === 'expanded' && slot.child) {
+      const nested = activeDiscussion(slot.child);
+      if (nested) return nested;
+    }
+    if (slot.status !== 'running' && slot.status !== 'waiting') continue;
+    const node = frame.graph.nodes.find((item) => item.id === slot.node);
+    if (node?.type === 'module' && node.config.kind === 'atomic' &&
+        (node.config.name === 'group-chat' || node.config.name === 'review-panel')) {
+      return { frameId: frame.id, selected: slot.node };
+    }
+  }
+}
+
 /** All frames in the snapshot (root, children, superseded and history frames), deduplicated. */
 export function runFrames(root: PublicFrame): PublicFrame[] {
   const seen = new Set<string>();
@@ -67,6 +83,38 @@ export function findSlotByNode(root: PublicFrame, nodeId: string): SlotLocation 
     }
   }
   return undefined;
+}
+
+export type NodeRound = {
+  slot: PublicSlot;
+  /** True for the slot active in frame.slots; earlier rounds stay in frame.history. */
+  current: boolean;
+};
+
+/**
+ * Execution rounds of one node in the displayed frame: history slots plus the active slot,
+ * deduplicated by round and ordered oldest first. Other nodes and frames are ignored.
+ */
+export function nodeRoundSlots(frame: PublicFrame, nodeId: string): NodeRound[] {
+  const rounds = new Map<number, NodeRound>();
+  for (const slot of frame.history) {
+    if (slot.node === nodeId) rounds.set(slot.round, { slot, current: false });
+  }
+  const current = frame.slots.find((slot) => slot.node === nodeId);
+  if (current) rounds.set(current.round, { slot: current, current: true });
+  return [...rounds.values()].sort((a, b) => a.slot.round - b.slot.round);
+}
+
+/**
+ * Resolve the displayed round. A pin that still exists wins; otherwise the active round is
+ * followed, falling back to the newest historical round when the node has no active slot.
+ */
+export function selectNodeRound(
+  rounds: readonly NodeRound[],
+  pinnedSlotId?: string | null,
+): NodeRound | undefined {
+  const pinned = pinnedSlotId ? rounds.find((round) => round.slot.id === pinnedSlotId) : undefined;
+  return pinned ?? rounds.find((round) => round.current) ?? rounds.at(-1);
 }
 
 export type FrameTrailEntry = { frameId: string; title: string; nodeId?: string };
