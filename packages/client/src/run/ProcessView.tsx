@@ -39,11 +39,10 @@ function LazyDetail({ summary, children, className = '', pause }: {
   );
 }
 
-function Speech({ segment, pause, expanded, setExpanded, multipart, cache }: {
-  segment: ProcessTextSegment; pause: () => void; expanded: boolean; setExpanded: (value: boolean) => void;
+function Speech({ segment, preview, showToggle = true, pause, expanded, setExpanded, multipart, cache }: {
+  segment: ProcessTextSegment; preview: boolean; showToggle?: boolean; pause: () => void; expanded: boolean; setExpanded: (value: boolean) => void;
   multipart: boolean; cache: MarkdownCache;
 }) {
-  const preview = segment.discussionType === 'discussion.speech';
   const { rationale } = segment;
   return (
     <>
@@ -56,7 +55,7 @@ function Speech({ segment, pause, expanded, setExpanded, multipart, cache }: {
         </LazyDetail>
       )}
       <div className="process-bubble">
-        <CollapsibleText {...{ preview, expanded, setExpanded, pause, multipart }}>
+        <CollapsibleText {...{ preview, showToggle, expanded, setExpanded, pause, multipart }}>
           <MarkdownText text={segment.text} cache={cache} />
         </CollapsibleText>
         {segment.streaming && <small className="process-streaming">正在接收…</small>}
@@ -342,6 +341,7 @@ export default function ProcessView({
     const { segment, part } = rows[index];
     if (!index || part) return 0;
     const previous = rows[index - 1].segment.kind;
+    if (previous === 'tools' && segment.kind === 'tools' && !headers.get(segment.id)) return 0;
     if ((previous === 'tools' && segment.kind === 'text') ||
         (previous === 'text' && segment.kind === 'tools')) return 6;
     return 18;
@@ -374,13 +374,19 @@ export default function ProcessView({
     if (segment.kind === 'text') {
       const { discussionType } = segment;
       const conclusion = discussionType === 'discussion.summary' || discussionType === 'discussion.conclusion';
+      const first = part ? rows[rowIndex - part]?.segment : segment;
+      const preview = first?.kind === 'text' && first.discussionType === 'discussion.speech';
+      const isExpanded = expanded.has(segment.id);
+      const showToggle = !isExpanded || part === count - 1;
       return (
         <article key={key} className="process-segment process-text" style={spacing}>
           {!part && conclusion && <div className="process-divider">{discussionType === 'discussion.summary' ? '讨论汇总' : '议题结论'}</div>}
           {avatar}
           <Speech segment={segment}
+            preview={preview}
+            showToggle={showToggle}
             cache={cache} multipart={count > 1} pause={() => setFollow(false)}
-            expanded={expanded.has(segment.id)} setExpanded={value => setExpanded(previous => {
+            expanded={isExpanded} setExpanded={value => setExpanded(previous => {
               const next = new Set(previous);
               if (value) next.add(segment.id);
               else next.delete(segment.id);
