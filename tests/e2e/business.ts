@@ -161,7 +161,17 @@ const s = new Service({
     },
   },
 });
-const app = createHttp(s);
+const app = express();
+let staleProject: ReturnType<typeof s.projects.create> | undefined;
+app.get('/api/v1/projects/:id', (req, res, next) => {
+  if (staleProject?.id === req.params.id) res.json(staleProject);
+  else next();
+});
+app.get('/api/v1/projects/:id/runs', (req, res, next) => {
+  if (staleProject?.id === req.params.id) res.json([]);
+  else next();
+});
+app.use(createHttp(s));
 app.use(express.static(resolve('dist')));
 const server = app.listen(0, '127.0.0.1');
 await once(server, 'listening');
@@ -197,10 +207,17 @@ try {
   s.projects.ensureWorkspace(project.id);
   await p.goto(url + '/#project/' + project.id + '/workflow/software-development');
   await button('收起卡片').click();
-  const started = p.waitForResponse((r) => r.request().method() === 'POST' && r.url().endsWith('/runs'));
-  await button('运行').click();
-  const { runId } = await (await started).json();
+  // 保存触发的旧工程响应可能在启动成功之后才返回，运行列表随后才赶上。
+  staleProject = project;
+  const [started] = await Promise.all([
+    p.waitForResponse((r) => r.request().method() === 'POST' && r.url().endsWith('/runs')),
+    button('运行').click(),
+  ]);
+  const { runId } = await started.json();
+  await p.locator('.run-breadcrumb [aria-current="page"]').filter({ hasText: '需求分析' }).waitFor();
+  staleProject = undefined;
   await p.locator('.run-node-title h3').filter({ hasText: '群聊讨论' }).waitFor();
+  await p.locator('.studio-tab-pane:visible .react-flow__node.selected[data-id="chat"]').waitFor();
   await p.locator('.process-body').getByText(/确认确认/).first().waitFor();
   await cardTab('属性').click();
   resumeDiscussion();

@@ -297,6 +297,8 @@ export default function ProjectShell({
 
   // Unified workbench state.
   const [bindings, setBindings] = useState<Record<string, string>>({});
+  const [awaitingSummary, setAwaitingSummary] = useState<Record<string, string>>({});
+  const launchVersion = useRef(0);
   const [skillPrompt,setSkillPrompt]=useState<{workflowId:string;choices:Choice[];error?:string}>();
   const [starting, setStarting] = useState<string>();
   const [cancelling, setCancelling] = useState<string>();
@@ -356,8 +358,9 @@ export default function ProjectShell({
 
   const loadProject = useCallback(
     async (signal?: AbortSignal) => {
+      const version = launchVersion.current;
       const result = await projects.get(projectId, signal);
-      if (!signal?.aborted) {
+      if (!signal?.aborted && version === launchVersion.current) {
         setProject(result);
         setProjectError('');
         if (!tabsInitialized.current) {
@@ -426,8 +429,10 @@ export default function ProjectShell({
   // Run summaries change while a workflow is being edited in another tab; keep the
   // workflow tab badges, pending counts, bindings and history fresh without reloading files.
   const refreshRuns = useCallback(async () => {
+    const version = launchVersion.current;
     try {
       const runs = await projects.runs(projectId);
+      if (version !== launchVersion.current) return;
       setProject((current) => (current ? { ...current, runs } : current));
     } catch {
       // Polling is best-effort; snapshots and history report their own errors.
@@ -491,6 +496,14 @@ export default function ProjectShell({
   // Per-workflow bindings: prefer an active local run, otherwise keep the confirmed/last run.
   useEffect(() => {
     if (!project) return;
+    // A save or poll can return a pre-launch list after the start request succeeds.
+    const pending = Object.entries(awaitingSummary).filter(([workflowId, id]) =>
+      project.workflows.some((workflow) => workflow.id === workflowId) &&
+      !project.runs.some((run) => run.id === id),
+    );
+    if (pending.length !== Object.keys(awaitingSummary).length) {
+      setAwaitingSummary(Object.fromEntries(pending));
+    }
     setBindings((previous) => {
       let changed = false;
       const next = { ...previous };
@@ -501,6 +514,7 @@ export default function ProjectShell({
           changed = true;
         }
       for (const workflow of project.workflows) {
+        if (pending.some(([id, runId]) => id === workflow.id && previous[id] === runId)) continue;
         const resolved = resolveWorkflowRun(
           project.runs,
           workflow.id,
@@ -517,9 +531,9 @@ export default function ProjectShell({
       }
       return changed ? next : previous;
     });
-  }, [project]);
+  }, [project, awaitingSummary]);
 
-  const watchingRuns = !!project?.runs.some(
+  const watchingRuns = Object.keys(awaitingSummary).length > 0 || !!project?.runs.some(
     (run) =>
       run.pending > 0 ||
       ['running', 'waiting', 'pausing', 'paused', 'cancelling'].includes(run.status),
@@ -1797,9 +1811,12 @@ export default function ProjectShell({
   }
 
   function handleStarted(workflowIdKey: string, startedRunId: string) {
+    // Ignore requests issued before this launch even after the new summary has arrived.
+    launchVersion.current++;
     setSkillPrompt(undefined);
     setStarting(undefined);
     setBindings((previous) => ({ ...previous, [workflowIdKey]: startedRunId }));
+    setAwaitingSummary((previous) => ({ ...previous, [workflowIdKey]: startedRunId }));
     setOpenTabs((previous) => (previous.includes(workflowIdKey) ? previous : [...previous, workflowIdKey]));
     followDiscussion.current = startedRunId;
     setRunViews((previous) => ({
