@@ -122,9 +122,11 @@ export default function NewWorkflowDialog({
                   );
                 })}
               </Select>
-              <small className="proj-hint">
-                {selected ? selected.value.graph.nodes.map(n => n.label || n.id).join(' · ') : '用户输入连接到出口'}
-              </small>
+              {selected && (
+                <small className="proj-hint">
+                  {selected.value.graph.nodes.map(n => n.label || n.id).join(' · ')}
+                </small>
+              )}
             </div>
           )}
           <div className="proj-field">

@@ -61,7 +61,7 @@ export default function ModuleEditor({
   const [state, setState] = useState<EditorState>();
   const [actions, setActions] = useState<EditorActions>();
   const [tab, setTab] = useState<CardTab>('nodes');
-  const [collapsed, setCollapsed] = useState(false);
+  const [collapsed, setCollapsed] = useState(true);
   const panel = useRef<HTMLElement>(null);
   const busy = !actions || !state || state.busy;
   const dirty = state?.dirty || description !== (source.value.description ?? '');
@@ -72,7 +72,6 @@ export default function ModuleEditor({
     setState(next);
     if (next.selected !== state?.selected) {
       setTab(next.node && next.node.type !== 'memory' ? 'properties' : 'nodes');
-      if (next.node && next.node.type !== 'memory') setCollapsed(false);
     }
   }
 
