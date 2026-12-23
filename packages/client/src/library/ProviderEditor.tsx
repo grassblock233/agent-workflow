@@ -5,6 +5,7 @@ import Icon from '../primitives/Icon';
 import { describeProjectError } from '../projects/logic';
 
 type Props = {
+  focusKey?: boolean;
   row?: Resource<Provider>;
   models: Resource<ModelResource>[];
   onCancel: () => void;
@@ -88,7 +89,7 @@ function modelChange(m: Draft, providerId: string): ProviderConfiguration['model
   };
 }
 
-export default function ProviderEditor({ row, models, onCancel, onSaved }: Props) {
+export default function ProviderEditor({ row, models, onCancel, onSaved, focusKey }: Props) {
   const [original] = useState(models);
   const [items, setItems] = useState(() =>
     original.length ? original.map((m) => draft(m)) : [draft()],
@@ -230,6 +231,7 @@ export default function ProviderEditor({ row, models, onCancel, onSaved }: Props
         API 密钥
         <input
           type="password"
+          autoFocus={focusKey}
           autoComplete="new-password"
           disabled={busy || loading || clear}
           placeholder={hasKey ? '留空保留已保存的密钥' : '输入 API 密钥'}

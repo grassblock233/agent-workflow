@@ -27,6 +27,7 @@ import ToolLibrary from '../library/ToolLibrary';
 import BottomPanel, { type BottomTab } from './BottomPanel';
 import WorkflowTemplates from '../library/WorkflowTemplates';
 import ModelSettings from '../library/ModelSettings';
+import { dependencyRepair, type RepairTarget } from './dependencyRepair';
 import ModuleLibrary from '../library/ModuleLibrary';
 import ModuleEditor, { type ModuleEditorHandle, type ModuleSelection } from '../library/ModuleEditor';
 import SideCard, { cardTabs, type CardTab, type TeamCardProps } from './SideCard';
@@ -246,6 +247,7 @@ export default function ProjectShell({
   const settingsRoute = routeView === 'settings' || routeView === 'models';
   const view = settingsRoute ? 'workflow' : routeView;
   const [settings, setSettings] = useState<SettingsPage>();
+  const [repair, setRepair] = useState<RepairTarget>();
   const settingsTrigger = useRef<HTMLElement | null>(null);
   const [project, setProject] = useState<ProjectInfo>();
   const [projectError, setProjectError] = useState('');
@@ -1369,7 +1371,8 @@ export default function ProjectShell({
     onNavigate(projectHash(projectId, id));
   }
 
-  function goPage(target: ProjectPageView) {
+  function goPage(target: ProjectPageView, request?: RepairTarget) {
+    setRepair(request);
     if (narrow) setDrawer(false);
     setMenuOpen(false);
     if (target === 'settings' || target === 'models') {
@@ -2540,8 +2543,8 @@ export default function ProjectShell({
                 className="proj-btn studio-missing"
                 title="查看缺失依赖"
                 onClick={() => {
-                  if (project.missing.some(item => item.kind === 'model' || item.kind === 'credential')) {
-                    goPage('models');
+                  if (project.missing.every(item => dependencyRepair(item).page === 'models')) {
+                    goPage('models', project.missing.length === 1 ? dependencyRepair(project.missing[0]).target : undefined);
                   } else {
                     if (view !== 'workflow') goWorkflow();
                     updateBottomTab('issues');
@@ -3109,6 +3112,7 @@ export default function ProjectShell({
                   </div>
                 </div>
                 <BottomPanel
+                  catalog={catalog}
                   git={git}
                   collapsed={!!expanded || bottomCollapsed}
                   project={project}
@@ -3145,7 +3149,13 @@ export default function ProjectShell({
                 <AgentLibrary hidden={view !== 'agents'} onEditing={setEditingAgent}
                   project={project} catalog={catalog} onReloadProject={reloadProject} />
               )}
-              {view === 'tools' && <ToolLibrary projectId={projectId} />}
+              {view === 'tools' && (
+                <ToolLibrary
+                  projectId={projectId}
+                  requestedTab={repair?.toolTab}
+                  onRepairOpened={() => setRepair(undefined)}
+                />
+              )}
               {moduleSelection && catalog && nodeTypes && (
                 <ModuleEditor
                   selection={moduleSelection}
@@ -3206,6 +3216,8 @@ export default function ProjectShell({
           initialPage={settings ?? (routeView === 'models' ? 'models' : 'project')}
           models={project ? (
             <ModelSettings
+              providerToRepair={repair?.providerId}
+              onRepairOpened={() => setRepair(undefined)}
               project={project}
               catalog={catalog}
               resourcesError={resourcesError}
@@ -3216,6 +3228,7 @@ export default function ProjectShell({
           ) : <p role="status">{projectError || '正在读取工程…'}</p>}
           trigger={settingsTrigger}
           onClose={() => {
+            setRepair(undefined);
             setSettings(undefined);
             // Leaving settings from a run deep link returns to the workflow hash so a refresh
             // does not reopen the snapshot that settings closed.

@@ -149,7 +149,9 @@ test('问题页汇总工程缺失依赖、失败节点、待核对操作与系�
     run,
     project: project([], [{ kind: 'credential', id: 'p1', reason: '缺少凭据' }]),
   });
-  assert.match(html, /credential p1 缺失/);
+  assert.match(html, /p1 缺少 API 密钥/);
+  assert.match(html, /前往模型配置/);
+  assert.match(html, /<summary>技术详情<\/summary>/);
   assert.match(html, /运行失败：COMMAND_FAILED/);
   assert.match(html, /执行 执行失败/);
   assert.match(html, /MISSING_REQUIRED_OUTPUT/);
@@ -159,6 +161,16 @@ test('问题页汇总工程缺失依赖、失败节点、待核对操作与系�
   });
   assert.match(paused, /运行已暂停：SKILL_DISABLED/);
   assert.match(paused, /解除阻塞后会由服务重新核验并恢复/);
+});
+
+test('只读快照展示缺失原因和诊断，但没有修复操作', () => {
+  const html = render('issues', {
+    snapshot: true,
+    project: project([], [{ kind: 'credential', id: 'default', reason: 'MISSING_CREDENTIAL default' }]),
+  });
+  assert.match(html, /默认供应商 缺少 API 密钥/);
+  assert.match(html, /MISSING_CREDENTIAL default/);
+  assert.doesNotMatch(html, /前往模型配置|设置凭据/);
 });
 
 test('只读快照的待处理列表不提供回答或审批', () => {

@@ -1,5 +1,5 @@
 import { useErrorToast, useSuccessToast } from '../primitives/SuccessToasts';
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { Catalog, ModelResource, ProjectInfo, Provider, Resource } from '@weave/contracts';
 import { providerApi } from '../api/library';
 import { projects } from '../api/projects';
@@ -10,6 +10,8 @@ import ProviderTestDialog from './ProviderTestDialog';
 import './model-settings.css';
 
 type Props = {
+  providerToRepair?: string;
+  onRepairOpened?: () => void;
   project: ProjectInfo;
   catalog?: Catalog;
   resourcesError?: string;
@@ -22,6 +24,17 @@ export default function ModelSettings(props: Props) {
   const { project, catalog, resourcesError, onReloadResources, onReloadProject, onProjectUpdate } =
     props;
   const [editing, setEditing] = useState<Resource<Provider> | 'new'>();
+  const { providerToRepair, onRepairOpened } = props;
+  const [focusKey, setFocusKey] = useState(false);
+  useEffect(() => {
+    if (!providerToRepair || !catalog) return;
+    const provider = catalog.providers.find((row) => row.id === providerToRepair);
+    if (provider) {
+      setEditing(provider);
+      setFocusKey(true);
+    }
+    onRepairOpened?.();
+  }, [catalog, providerToRepair, onRepairOpened]);
   const [testing, setTesting] = useState<Resource<Provider>>();
   const trigger = useRef<HTMLElement | null>(null);
   const notify = useSuccessToast();
@@ -66,10 +79,15 @@ export default function ModelSettings(props: Props) {
       .filter(Boolean).join(' · ');
   const editor = (row?: Resource<Provider>) => (
     <ProviderEditor
+      focusKey={focusKey}
       row={row}
       models={models.filter((m) => m.value.providerId === row?.id)}
-      onCancel={() => setEditing(undefined)}
+      onCancel={() => {
+        setFocusKey(false);
+        setEditing(undefined);
+      }}
       onSaved={async () => {
+        setFocusKey(false);
         setEditing(undefined);
         await refresh();
       }}
