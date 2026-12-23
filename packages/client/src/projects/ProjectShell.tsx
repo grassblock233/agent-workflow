@@ -101,6 +101,7 @@ import {
   type ProjectView,
 } from './logic';
 import {
+  canControlRun,
   isActivePhase,
   isRecordedLiveSnapshot,
   isTerminalRunStatus,
@@ -1832,17 +1833,26 @@ export default function ProjectShell({
   }
 
   async function cancelActiveRun() {
-    if (!activeId || !boundRunId || cancelling) return;
-    if (!activeStreamView || !isActivePhase(phase)) return;
-    const expectedVersion = activeStreamView.version ?? boundSummary?.version ?? 0;
+    const run = activeStreamView ?? boundSummary;
+    if (snapshot || !activeId || !boundRunId || cancelling || !run || run.workflowId !== activeId ||
+        !canControlRun(phase, { live: run.live })) return;
     setCancelling(boundRunId);
     try {
-      await projects.cancelRun(boundRunId, expectedVersion);
-      activeStream.refresh();
-      void refreshRuns();
+      try {
+        await projects.cancelRun(boundRunId, run.version);
+      } catch (error) {
+        // 草稿保存也会推进运行版本。仅在明确拒绝旧版本后核对原运行，最多重试一次。
+        if (errorCode(error) !== 'VERSION_CONFLICT') throw error;
+        const latest = await projects.run(projectId, boundRunId);
+        if (latest.id !== boundRunId || latest.workflowId !== activeId || !latest.live) throw error;
+        if (canControlRun(runPhase(latest.status))) {
+          await projects.cancelRun(boundRunId, latest.version);
+        }
+      }
     } catch (error) {
       setCancelling(undefined);
-      report(simpleError(error, '终止请求失败；已核对最新运行状态，可重试。'));
+      report(simpleError(error, '未能终止任务，请核对运行状态后重试。'));
+    } finally {
       activeStream.refresh();
       void refreshRuns();
     }
@@ -3093,17 +3103,9 @@ export default function ProjectShell({
                         key={questionCardKey(activeQuestion)}
                         item={activeQuestion}
                         workflowId={activeId}
-                        online={activeStream.online}
+                        canAnswer={activeStreamView?.live === true && !activeStream.loadingError && !terminating}
                         onClose={() => dismissQuestion(activeQuestion)}
-                        onSubmitted={() => {
-                          activeStream.refresh();
-                          void refreshRuns();
-                        }}
-                        onRefresh={() => {
-                          activeStream.refresh();
-                          void refreshRuns();
-                        }}
-                        onNotice={report}
+                        onRefresh={refreshActiveRun}
                       />
                     )}
                   </div>

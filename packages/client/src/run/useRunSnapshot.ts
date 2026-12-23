@@ -147,7 +147,6 @@ export function useRunSnapshot(
         streamAttempt = 0;
         loadAttempt = 0;
         setOnline(true);
-        setLoadingError('');
         notify((current) => (current.startsWith('实时连接中断') ? '' : current));
       };
       next.onerror = () => {

@@ -1,41 +1,16 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useEffect, useState, useSyncExternalStore } from 'react';
 import type { Answer } from '@weave/contracts';
-import { projects } from '../api/projects';
-import { errorCode, simpleError } from '../projects/logic';
 import Icon from '../primitives/Icon';
+import { todoDraft } from './todoDraft';
 import {
-  applyServerDraft,
-  cleanAnswers,
-  clearLocalDraft,
-  draftConflict,
   firstMissingQuestion,
   isSkippable,
-  keepLocalDraft,
-  loadLocalDraft,
-  markDraftSaved,
-  serverDraft,
   setChoice,
-  storeLocalDraft,
   toggleOption,
   validateQuestion,
   type Choice,
-  type DraftRecord,
   type QuestionItem,
 } from './questionQueue';
-
-/** Interactions whose failure means the queue moved on and the local draft must not be resubmitted. */
-function staleCode(error: unknown): boolean {
-  const code = errorCode(error);
-  return (
-    code === 'INTERACTION_CONFLICT' ||
-    code === 'INTERACTION_NOT_FOUND' ||
-    code === 'RUN_NOT_FOUND' ||
-    code === 'INTERACTION_ANSWERED' ||
-    code === 'INTERACTION_CANCELLED' ||
-    code === 'INTERACTION_INVALIDATED' ||
-    (error as { status?: number } | null)?.status === 404
-  );
-}
 
 /**
  * Canvas-bottom paged question card for one ask_user interaction.
@@ -51,124 +26,31 @@ function staleCode(error: unknown): boolean {
 export default function QuestionCard({
   item,
   workflowId,
-  online,
+  canAnswer,
   onClose,
-  onSubmitted,
   onRefresh,
-  onNotice,
 }: {
   item: QuestionItem;
   workflowId: string;
-  online: boolean;
+  canAnswer: boolean;
   onClose: () => void;
-  onSubmitted: () => void;
   onRefresh: () => void;
-  onNotice?: (message: string) => void;
 }) {
   const interaction = item.interaction;
-  const [record, setRecord] = useState<DraftRecord>(() => {
-    const local = loadLocalDraft(interaction.id);
-    if (local) return { answers: local, baseRevision: interaction.revision, dirty: true };
-    return { answers: serverDraft(interaction), baseRevision: interaction.revision, dirty: false };
-  });
+  const [draft] = useState(() => todoDraft(interaction));
+  const { record, server, conflict, submitting, submitted, error, syncError } =
+    useSyncExternalStore(draft.subscribe, draft.snapshot, draft.snapshot);
+  useEffect(() => draft.update(interaction, canAnswer, onRefresh), [draft, interaction, canAnswer, onRefresh]);
+
   const [page, setPage] = useState(0);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState('');
-  const [notice, setNotice] = useState('');
-  const [syncError, setSyncError] = useState('');
-  const [conflictOpen, setConflictOpen] = useState(false);
-  const [conflictRevision, setConflictRevision] = useState<number>();
-  const recordRef = useRef(record);
-  recordRef.current = record;
-  const timer = useRef<number | undefined>(undefined);
-  const saving = useRef(false);
-  const alive = useRef(true);
-  const saveSeq = useRef(0);
+  const [validationError, setValidationError] = useState('');
+  const busy = submitting || submitted;
   const question = interaction.questions[page] ?? interaction.questions[0];
   const total = interaction.questions.length;
 
-  useEffect(() => {
-    alive.current = true;
-    return () => {
-      alive.current = false;
-      if (timer.current !== undefined) window.clearTimeout(timer.current);
-      // Flush a pending draft when switching workflow/snapshot or unmounting.
-      const latest = recordRef.current;
-      if (latest.dirty) {
-        storeLocalDraft(interaction.id, latest.answers);
-        void projects
-          .interactionDraft(interaction.id, cleanAnswers(interaction, latest.answers), latest.baseRevision)
-          .catch(() => undefined);
-      }
-    };
-    // The interaction id identifies the card instance; a new queue head remounts via key.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [interaction.id]);
-
-  const saveDraft = useCallback(
-    async (next: DraftRecord) => {
-      if (!next.dirty || saving.current) return;
-      saving.current = true;
-      const seq = ++saveSeq.current;
-      try {
-        const result = await projects.interactionDraft(
-          interaction.id,
-          cleanAnswers(interaction, next.answers),
-          next.baseRevision,
-        );
-        if (!alive.current || seq !== saveSeq.current) return;
-        clearLocalDraft(interaction.id);
-        setRecord((current) =>
-          current.answers === next.answers
-            ? markDraftSaved(current, result.revision)
-            : { ...current, baseRevision: Math.max(current.baseRevision, result.revision) },
-        );
-        setSyncError('');
-      } catch (failure) {
-        if (!alive.current) return;
-        storeLocalDraft(interaction.id, next.answers);
-        if (staleCode(failure)) {
-          onNotice?.('这个问题已失效或在别处处理，已刷新待处理队列。');
-          onRefresh();
-          return;
-        }
-        setSyncError('草稿同步失败，已保留本地编辑，恢复连接后会自动重试。');
-        onRefresh();
-      } finally {
-        saving.current = false;
-      }
-    },
-    [interaction, onNotice, onRefresh],
-  );
-
-  // Adopt a newer server draft only when there are no local edits; otherwise flag the conflict.
-  useEffect(() => {
-    const current = recordRef.current;
-    if (!draftConflict(interaction, current)) {
-      if (conflictOpen && interaction.revision <= (conflictRevision ?? 0)) return;
-      return;
-    }
-    if (current.dirty) {
-      setConflictOpen(true);
-      setConflictRevision(interaction.revision);
-      return;
-    }
-    const adopted = applyServerDraft(interaction);
-    setRecord(adopted);
-    clearLocalDraft(interaction.id);
-  }, [interaction, conflictOpen, conflictRevision]);
-
   function updateAnswers(next: Answer) {
-    setError('');
-    setNotice('');
-    setConflictOpen(false);
-    setRecord((current) => ({ ...current, answers: next, dirty: true }));
-    storeLocalDraft(interaction.id, next);
-    if (timer.current !== undefined) window.clearTimeout(timer.current);
-    timer.current = window.setTimeout(() => {
-      timer.current = undefined;
-      void saveDraft({ ...recordRef.current, dirty: true });
-    }, 700);
+    setValidationError('');
+    draft.edit(next);
   }
 
   function choiceFor(questionId: string): Choice {
@@ -199,82 +81,31 @@ export default function QuestionCard({
 
   function goPage(next: number) {
     if (next < 0 || next >= total) return;
-    setError('');
+    setValidationError('');
     setPage(next);
   }
 
-  async function submit() {
-    if (busy || !online) return;
+  function submit() {
+    if (busy || !canAnswer || conflict) return;
     const missing = firstMissingQuestion(interaction, record.answers);
     if (missing !== undefined) {
       setPage(missing);
       const target = interaction.questions[missing];
       const result = validateQuestion(interaction, record.answers, missing);
-      setError(
+      setValidationError(
         result.error ??
           `请先完成第 ${missing + 1} 题：${target?.question ?? '必答题'}（必答题不能跳过）`,
       );
       return;
     }
-    if (timer.current !== undefined) {
-      window.clearTimeout(timer.current);
-      timer.current = undefined;
-    }
-    setBusy(true);
-    setError('');
-    setNotice('');
-    const answers = cleanAnswers(interaction, record.answers);
-    try {
-      await projects.interactionAnswer(interaction.id, answers, record.baseRevision);
-      clearLocalDraft(interaction.id);
-      setRecord((current) => ({ ...current, answers, dirty: false }));
-      onSubmitted();
-    } catch (failure) {
-      storeLocalDraft(interaction.id, record.answers);
-      if (staleCode(failure)) {
-        onNotice?.('这个问题已失效或在别处处理，已刷新待处理队列。');
-        onRefresh();
-        onSubmitted();
-        return;
-      }
-      setError(simpleError(failure, '提交回答失败，已保留本地编辑，请重试。'));
-      onRefresh();
-    } finally {
-      setBusy(false);
-    }
+    setValidationError('');
+    void draft.submit(onRefresh);
   }
 
-  function close() {
-    if (timer.current !== undefined) {
-      window.clearTimeout(timer.current);
-      timer.current = undefined;
-    }
-    storeLocalDraft(interaction.id, record.answers);
-    if (record.dirty) {
-      void projects
-        .interactionDraft(interaction.id, cleanAnswers(interaction, record.answers), record.baseRevision)
-        .then((result) => {
-          if (!alive.current) return;
-          clearLocalDraft(interaction.id);
-          setRecord((current) => markDraftSaved(current, result.revision));
-        })
-        .catch(() => undefined);
-    }
-    onClose();
-  }
-
-  async function resolveConflict(loadServer: boolean) {
-    if (loadServer) {
-      const adopted = applyServerDraft(interaction);
-      clearLocalDraft(interaction.id);
-      setRecord(adopted);
-      setPage(0);
-    } else {
-      setRecord((current) => keepLocalDraft(interaction, current));
-    }
-    setConflictOpen(false);
-    setError('');
-    if (!loadServer) await saveDraft({ ...recordRef.current, baseRevision: interaction.revision, dirty: true });
+  function resolveConflict(loadServer: boolean) {
+    draft.resolveConflict(!loadServer);
+    if (loadServer) setPage(0);
+    setValidationError('');
   }
 
   const label = item.label ?? item.node ?? '节点';
@@ -331,22 +162,22 @@ export default function QuestionCard({
             className="studio-icon-btn"
             aria-label="关闭问题卡（保留草稿）"
             title="关闭（保留草稿，不提交）"
-            onClick={close}
+            onClick={onClose}
           >
             <Icon name="x-lg" size={13} />
           </button>
         </span>
       </header>
-      {conflictOpen && (
+      {conflict && server.revision > record.baseRevision && (
         <div className="question-card-conflict" role="alert">
           <p>
-            其他窗口已保存更新版本（v{interaction.revision}）。当前填写的内容已保留，请选择要采用的内容。
+            其他窗口已保存更新版本（v{server.revision}）。当前填写的内容已保留，请选择要采用的内容。
           </p>
           <div className="row">
-            <button type="button" className="proj-btn" onClick={() => void resolveConflict(true)}>
+            <button type="button" className="proj-btn" onClick={() => resolveConflict(true)}>
               载入新版草稿
             </button>
-            <button type="button" className="proj-btn" onClick={() => void resolveConflict(false)}>
+            <button type="button" className="proj-btn" onClick={() => resolveConflict(false)}>
               保留我的内容继续编辑
             </button>
           </div>
@@ -404,9 +235,9 @@ export default function QuestionCard({
           <small className="question-card-hint">本题为选答，可跳过。</small>
         )}
       </div>
-      {error && (
+      {(validationError || error) && (
         <p className="proj-alert question-card-error" role="alert">
-          {error}
+          {validationError || error}
         </p>
       )}
       {syncError && (
@@ -414,12 +245,12 @@ export default function QuestionCard({
           {syncError}
         </p>
       )}
-      {notice && (
-        <p className="question-card-notice" role="status">
-          {notice}
+      {!canAnswer && (
+        <p className="question-card-offline" role="status">
+          暂时无法同步任务，已保留本窗口的回答。
+          <button type="button" className="proj-btn" onClick={onRefresh}>重新连接</button>
         </p>
       )}
-      {!online && <p className="question-card-offline">正在重新连接，恢复后可提交回答；已填写内容保存在本窗口。</p>}
       <footer className="question-card-foot">
         <span className="question-card-foot-left">
           {skippable && (
@@ -436,8 +267,8 @@ export default function QuestionCard({
             <button
               type="button"
               className="proj-btn primary"
-              disabled={busy || !online}
-              onClick={() => void submit()}
+              disabled={busy || !canAnswer || conflict}
+              onClick={submit}
             >
               {busy ? '正在提交…' : '提交'}
             </button>

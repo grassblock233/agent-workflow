@@ -1,7 +1,10 @@
 import type { Answer, Interaction } from '@weave/contracts';
 import { projects } from '../api/projects';
 import { errorCode, simpleError } from '../projects/logic';
-import { applyServerDraft, cleanAnswers, sameAnswers, type DraftRecord } from './questionQueue';
+import {
+  applyServerDraft, cleanAnswers, clearLocalDraft, isQuestionInteraction, loadLocalDraft,
+  sameAnswers, type DraftRecord,
+} from './questionQueue';
 
 const openDrafts = new Map<string, TodoDraft>();
 
@@ -16,6 +19,19 @@ function load(key: string): DraftRecord | undefined {
   } catch {
     // The server draft still works when session storage is unavailable.
   }
+}
+
+function restore(item: Interaction, key: string): DraftRecord {
+  const stored = load(key);
+  if (stored) {
+    return stored.dirty || stored.baseRevision > item.revision ? stored : applyServerDraft(item);
+  }
+  // 旧版问题卡只备份答案。若两边都有不同输入，0 表示基准未知，先让用户确认。
+  const previous = isQuestionInteraction(item) && loadLocalDraft(item.id);
+  if (previous && !sameAnswers(cleanAnswers(item, previous), item.draft ?? {})) {
+    return { answers: previous, baseRevision: item.draft ? 0 : item.revision, dirty: true };
+  }
+  return applyServerDraft(item);
 }
 
 type State = {
@@ -41,10 +57,8 @@ export class TodoDraft {
 
   constructor(item: Interaction) {
     this.key = 'weave.todoDraft.' + item.id;
-    const stored = load(this.key);
     this.state = {
-      record: stored && (stored.dirty || stored.baseRevision > item.revision)
-        ? stored : applyServerDraft(item),
+      record: restore(item, this.key),
       server: item,
       saving: false,
       submitting: false,
@@ -79,6 +93,7 @@ export class TodoDraft {
     try {
       if (record) sessionStorage.setItem(this.key, JSON.stringify(record));
       else sessionStorage.removeItem(this.key);
+      if (isQuestionInteraction(this.state.server)) clearLocalDraft(this.state.server.id);
     } catch {
       // Keep editing in memory if session storage is unavailable.
     }
@@ -206,7 +221,7 @@ export class TodoDraft {
     try {
       await this.saving;
       const latest = this.state;
-      if (latest.conflict || latest.server.status !== 'Pending' ||
+      if (!this.online || latest.conflict || latest.server.status !== 'Pending' ||
           latest.server.revision > latest.record.baseRevision) return false;
       const result = await projects.interactionAnswer(
         server.id, cleanAnswers(latest.server, latest.record.answers), latest.record.baseRevision,
