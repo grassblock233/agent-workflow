@@ -147,7 +147,7 @@ export default function RunHistory({
           </span>
         )}
         {activeHidden > 0 && (
-          <span className="proj-hint">另有 {activeHidden} 条进行中的运行，请从工作流标签进入并终止。</span>
+          <span className="proj-hint">另有 {activeHidden} 条进行中的运行，可从工作流标签查看。</span>
         )}
         <div className="lib-head-actions">
           <button
@@ -203,10 +203,12 @@ export default function RunHistory({
       ) : runs && !visible.length ? (
         <div className="lib-empty">
           <Icon name="clock-history" size={24} />
-          <strong>{runs.length ? '当前过滤条件下没有运行' : '还没有运行记录'}</strong>
-          {runs.length > 0 && <p>切换到“全部”查看其他状态的运行。</p>}
-          {runs.length ? (
-            <button type="button" className="proj-btn" onClick={() => setFilter('all')}>
+          <strong>{history.length ? '当前过滤条件下没有运行' : activeHidden ? '运行结束后会显示在这里' : '还没有运行记录'}</strong>
+          {history.length ? (
+            <button type="button" className="proj-btn" onClick={() => {
+              setFilter('all');
+              setWorkflow('');
+            }}>
               查看全部
             </button>
           ) : (
