@@ -41,7 +41,7 @@ export function useRunTrace(
   const cursorRef = useRef(0);
   const requestRef = useRef(0);
   const loadingRef = useRef(false);
-  const loadingMoreRef = useRef(false);
+  const moreController = useRef<AbortController | null>(null);
   const resetKeyRef = useRef('');
   const aliveRef = useRef(true);
   const queryRef = useRef(query);
@@ -66,12 +66,11 @@ export function useRunTrace(
       entriesRef.current = [];
       moreRef.current = false;
       cursorRef.current = 0;
-      loadingMoreRef.current = false;
       setEntries([]);
       setMore(false);
-      setLoadingMore(false);
       setError('');
     }
+    setLoadingMore(false);
     loadingRef.current = true;
     setLoading(true);
     setError('');
@@ -113,15 +112,19 @@ export function useRunTrace(
     })();
     return () => {
       controller.abort();
+      moreController.current?.abort();
+      moreController.current = null;
+      requestRef.current++;
     };
     // filterKey encodes the three filter fields; refreshKey refreshes the loaded window.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [projectId, runId, filterKey, refreshVersion, reloadToken, enabled, allPages]);
 
   const loadMore = useCallback(async () => {
-    if (loadingRef.current || loadingMoreRef.current || !moreRef.current) return;
+    if (!enabled || loadingRef.current || moreController.current || !moreRef.current) return;
     const token = ++requestRef.current;
-    loadingMoreRef.current = true;
+    const controller = new AbortController();
+    moreController.current = controller;
     setLoadingMore(true);
     setError('');
     const latestQuery = queryRef.current;
@@ -142,7 +145,7 @@ export function useRunTrace(
       const slice = await loadTraceMore(fetchPage, {
         entries: entriesRef.current,
         next: cursorRef.current,
-      });
+      }, controller.signal);
       if (!aliveRef.current || token !== requestRef.current) return;
       entriesRef.current = slice.entries;
       moreRef.current = slice.more;
@@ -153,10 +156,12 @@ export function useRunTrace(
       if (!aliveRef.current || token !== requestRef.current) return;
       setError(simpleError(failure, '无法读取更多调用记录，请重试。'));
     } finally {
-      loadingMoreRef.current = false;
-      if (aliveRef.current) setLoadingMore(false);
+      if (moreController.current === controller) {
+        moreController.current = null;
+        if (aliveRef.current) setLoadingMore(false);
+      }
     }
-  }, [projectId, runId, filterKey]);
+  }, [projectId, runId, filterKey, enabled]);
 
   const reload = useCallback(() => bump((token) => token + 1), []);
   return {

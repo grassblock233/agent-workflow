@@ -118,6 +118,20 @@ test('调用记录遇到空续页或游标停滞时提示重试，避免展示�
   assert.deepEqual((await loadTraceMore(last, { entries, next: 1 })).entries, entries);
 });
 
+test('加载更多在请求开始前和响应返回后均检查取消状态', async () => {
+  const controller = new AbortController();
+  let calls = 0;
+  const fetch = async () => {
+    calls++;
+    controller.abort();
+    return { entries: [], more: false, next: 0 };
+  };
+  for (let i = 0; i < 2; i++) {
+    await assert.rejects(loadTraceMore(fetch, { entries: [], next: 0 }, controller.signal), { name: 'AbortError' });
+  }
+  assert.equal(calls, 1);
+});
+
 test('trace 级别、类型标签与摘要与底部面板保持一致', () => {
   assert.equal(traceLevel(trace('a', 'run.created', {})), 'info');
   assert.equal(traceLevel(trace('b', 'team.failed', {})), 'error');

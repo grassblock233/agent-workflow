@@ -544,7 +544,9 @@ export async function loadTraceMore(
   signal?: AbortSignal,
 ): Promise<TraceSlice> {
   const after = Number.isFinite(current.next) && current.next >= 0 ? current.next : current.entries.length;
+  signal?.throwIfAborted();
   const page = await fetchPage(after, TRACE_PAGE_SIZE, signal);
+  signal?.throwIfAborted();
   return {
     entries: mergeTraceEntries(current.entries, page.entries),
     more: page.more,
