@@ -42,11 +42,13 @@ export function useRunTrace(
   const requestRef = useRef(0);
   const loadingRef = useRef(false);
   const moreController = useRef<AbortController | null>(null);
+  const [activeKey, setActiveKey] = useState('');
   const resetKeyRef = useRef('');
   const aliveRef = useRef(true);
   const queryRef = useRef(query);
   queryRef.current = query;
-  const filterKey = [query.node ?? '', query.invocation ?? '', query.evidence ?? ''].join('\u0000');
+  const filterKey = JSON.stringify([query.node, query.invocation, query.evidence]);
+  const resetKey = JSON.stringify([projectId, runId, filterKey, reloadToken]);
 
   useEffect(() => {
     aliveRef.current = true;
@@ -56,13 +58,17 @@ export function useRunTrace(
   }, []);
 
   useEffect(() => {
-    if (!enabled) return;
-    const resetKey = [projectId, runId, filterKey, reloadToken].join('\u0001');
+    if (!enabled) {
+      resetKeyRef.current = '';
+      setActiveKey('');
+      return;
+    }
     const isReset = resetKeyRef.current !== resetKey;
     resetKeyRef.current = resetKey;
     const token = ++requestRef.current;
     const controller = new AbortController();
     if (isReset) {
+      setActiveKey(resetKey);
       entriesRef.current = [];
       moreRef.current = false;
       cursorRef.current = 0;
@@ -118,10 +124,10 @@ export function useRunTrace(
     };
     // filterKey encodes the three filter fields; refreshKey refreshes the loaded window.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [projectId, runId, filterKey, refreshVersion, reloadToken, enabled, allPages]);
+  }, [projectId, runId, resetKey, refreshVersion, enabled, allPages]);
 
   const loadMore = useCallback(async () => {
-    if (!enabled || loadingRef.current || moreController.current || !moreRef.current) return;
+    if (!enabled || resetKey !== resetKeyRef.current || loadingRef.current || moreController.current || !moreRef.current) return;
     const token = ++requestRef.current;
     const controller = new AbortController();
     moreController.current = controller;
@@ -161,15 +167,16 @@ export function useRunTrace(
         if (aliveRef.current) setLoadingMore(false);
       }
     }
-  }, [projectId, runId, filterKey, enabled]);
+  }, [projectId, runId, resetKey, enabled]);
 
   const reload = useCallback(() => bump((token) => token + 1), []);
+  const current = enabled && activeKey === resetKey;
   return {
-    entries,
-    more,
-    loading,
-    loadingMore,
-    error,
+    entries: current ? entries : [],
+    more: current && more,
+    loading: enabled && (!current || loading),
+    loadingMore: current && loadingMore,
+    error: current ? error : '',
     loadMore,
     reload,
   };
