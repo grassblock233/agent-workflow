@@ -2,9 +2,16 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { processRows, splitReply } from '../src/run/processWindow';
+import { activityPreview, processRows, splitReply } from '../src/run/processWindow';
 import { ToolActivityList } from '../src/run/ProcessView';
 import { loadTraceRefresh } from '../src/run/runLogic';
+
+test('活动预览只给截断内容标记省略号，保留边界处完整字符', () => {
+  const prefix = '中'.repeat(159);
+  assert.equal(activityPreview(prefix + '文'), prefix + '文');
+  assert.equal(activityPreview(prefix + '😀'), prefix + '…');
+  assert.equal(activityPreview(prefix.slice(1) + '😀文'), prefix.slice(1) + '😀…');
+});
 
 test('任务简介跨越代理对时以实际分段数为准', () => {
   const brief = '甲'.repeat(2047) + '😀' + '乙'.repeat(2047);

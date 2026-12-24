@@ -2,6 +2,12 @@ import type { ProcessSegment, ProcessTextSegment } from './processModel';
 
 const limit = 2048;
 
+export function activityPreview(text: string): string {
+  if (text.length <= 160) return text;
+  const end = /[\uD800-\uDBFF]/.test(text[159]) ? 159 : 160;
+  return text.slice(0, end) + '…';
+}
+
 // Keep fenced code intact across independent Markdown renders. Bound both long
 // lines and dense markup, preferring a paragraph boundary over a hard split.
 export function splitReply(text: string): string[] {

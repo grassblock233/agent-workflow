@@ -6,7 +6,7 @@ import CollapsibleText from './CollapsibleText';
 import Icon from '../primitives/Icon';
 import ProcessFilter from './ProcessFilter';
 import { useVirtualizer } from '@tanstack/react-virtual';
-import { processRows, type ProcessRow } from './processWindow';
+import { activityPreview, processRows, type ProcessRow } from './processWindow';
 import MarkdownText, { type MarkdownCache } from '../primitives/MarkdownText';
 import { toolFailure } from './RunTrace';
 import {
@@ -50,7 +50,7 @@ function Speech({ segment, preview, showToggle = true, pause, expanded, setExpan
       {rationale && (
         <LazyDetail className="process-legacy" pause={pause} summary={<>
           <Icon name="stars" size={13} />发言依据
-          <span className="process-tool-preview">· {rationale.slice(0, 160)}</span>
+          <span className="process-tool-preview">· {activityPreview(rationale)}</span>
         </>}>
           <p>{rationale}</p>
         </LazyDetail>
@@ -87,7 +87,7 @@ export function ToolActivityList({ tools, activities }: Pick<ProcessToolGroupSeg
           return (
             <LazyDetail key={message.id} className="process-message" summary={<>
               <Icon name="chat-dots" size={14} />{outgoing ? '发送消息' : '收到消息'}
-              <span className="process-tool-preview">{outgoing ? '→' : '←'} {peer} · {message.body.slice(0, 160)}</span>
+              <span className="process-tool-preview">{outgoing ? '→' : '←'} {peer} · {activityPreview(message.body)}</span>
             </>}>
               <p>{outgoing ? '→' : '←'} {peer}</p>
               <p>{message.body}</p>
@@ -97,7 +97,7 @@ export function ToolActivityList({ tools, activities }: Pick<ProcessToolGroupSeg
         if ('thought' in item) return (
           <LazyDetail className="process-thought" key={item.request + item.label} summary={<>
               <Icon name="stars" size={14} />{item.label}
-              <span className="process-tool-preview">· {item.thought.slice(0, 160)}</span>
+              <span className="process-tool-preview">· {activityPreview(item.thought)}</span>
             </>}>
             <p>{item.thought}</p>
           </LazyDetail>
@@ -114,7 +114,7 @@ export function ToolActivityList({ tools, activities }: Pick<ProcessToolGroupSeg
         const row = <>
           <Icon name={icon[category]} size={14} />
           <span>{label}</span>
-          {description && <span className="process-tool-preview">· {description.slice(0, 160)}</span>}
+          {description && <span className="process-tool-preview">· {activityPreview(description)}</span>}
           {state && <span className={failed ? 'tool-failed' : undefined}>{state}</span>}
         </>;
         if (!description && !result) return <div key={key} className="process-tool-row">{row}</div>;
