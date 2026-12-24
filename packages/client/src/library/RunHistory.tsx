@@ -1,5 +1,5 @@
 import Select from '../primitives/Select';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ProjectRun } from '@weave/contracts';
 import { status } from '../api/index';
 import { projects } from '../api/projects';
@@ -43,29 +43,48 @@ export default function RunHistory({
   const [workflow, setWorkflow] = useState('');
   const [loading, setLoading] = useState(true);
 
-  const load = useCallback(async () => {
+  const pendingLoad = useRef<AbortController | null>(null);
+  const load = useCallback(async (background = false) => {
+    if (background && pendingLoad.current) return;
+    pendingLoad.current?.abort();
+    const controller = new AbortController();
+    pendingLoad.current = controller;
+    if (!background) setLoading(true);
     try {
-      const list = await projects.runs(projectId);
+      const list = await projects.runs(projectId, controller.signal);
+      if (controller.signal.aborted) return;
       setRuns(list);
       setError('');
     } catch (failure) {
+      if (controller.signal.aborted) return;
       setError(simpleError(failure, '无法读取运行历史，请重试。'));
     } finally {
-      setLoading(false);
+      if (pendingLoad.current === controller) {
+        pendingLoad.current = null;
+        setLoading(false);
+      }
     }
   }, [projectId]);
 
   useEffect(() => {
+    setRuns(undefined);
+    setError('');
+    setWorkflow('');
+    setFilter('all');
     void load();
+    return () => {
+      pendingLoad.current?.abort();
+      pendingLoad.current = null;
+    };
   }, [load]);
 
   // Mirrors can still record a non-terminal status; poll while any listed run may still change.
   const hasRecordedActive = !!runs?.some(
-    (run) => !isLiveRootRun(run) && isActiveRunStatus(run.status),
+    (run) => isActiveRunStatus(run.status),
   );
   useEffect(() => {
     if (!hasRecordedActive) return;
-    const timer = window.setInterval(() => void load(), 5000);
+    const timer = window.setInterval(() => void load(true), 5000);
     return () => window.clearInterval(timer);
   }, [hasRecordedActive, load]);
 
@@ -134,10 +153,8 @@ export default function RunHistory({
           <button
             type="button"
             className="proj-btn"
-            onClick={() => {
-              setLoading(true);
-              void load();
-            }}
+            disabled={loading}
+            onClick={() => void load()}
           >
             <Icon name="arrow-clockwise" size={14} /> 刷新
           </button>
