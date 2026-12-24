@@ -152,9 +152,9 @@ export function filterDirectories(
   filter: string,
   includeHidden: boolean,
 ): DirectoryRow[] {
-  const query = filter.trim().toLowerCase();
+  const query = filter.trim().normalize('NFC').toLowerCase();
   return directories.filter(
-    ({ name }) => (includeHidden || !name.startsWith('.')) && name.toLowerCase().includes(query),
+    ({ name }) => (includeHidden || !name.startsWith('.')) && name.normalize('NFC').toLowerCase().includes(query),
   );
 }
 
@@ -162,6 +162,16 @@ export type Crumb = { label: string; path: string };
 
 export function breadcrumbs(path: string): Crumb[] {
   if (!path) return [];
+  const share = /^(\\\\(?![?.]\\)[^\\]+\\[^\\]+)(?:\\(.*))?$/.exec(path);
+  if (share) {
+    let current = share[1];
+    const crumbs = [{ label: current, path: current }];
+    for (const label of (share[2] ?? '').split('\\').filter(Boolean)) {
+      current += '\\' + label;
+      crumbs.push({ label, path: current });
+    }
+    return crumbs;
+  }
   const windows = /^([A-Za-z]:)([\\/])(.*)$/.exec(path);
   if (windows) {
     const separator = windows[2];
