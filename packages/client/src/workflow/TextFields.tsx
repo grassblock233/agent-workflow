@@ -160,6 +160,8 @@ export function PortFields({
   );
 }
 
+type ToolParameter = { type?: string; minimum?: number; maximum?: number };
+
 export function ToolFields({
   form,
   params,
@@ -181,7 +183,8 @@ export function ToolFields({
   const [picking, setPicking] = useState(false);
   return (
     <>
-      {Object.entries((form.properties ?? {}) as Record<string, { type?: string }>).map(([key, schema]) => {
+      {Object.entries((form.properties ?? {}) as Record<string, ToolParameter>).map(([key, schema]) => {
+        const initialNumber = Math.min(schema.maximum ?? Infinity, Math.max(schema.minimum ?? -Infinity, 0));
         const binding = params[key] as { source: string; value?: unknown } | undefined;
         const required = (form.required as string[] | undefined)?.includes(key);
         const label = ({ path: '路径', content: '正文' } as Record<string, string>)[key] ?? key;
@@ -203,7 +206,7 @@ export function ToolFields({
                 onChange={(e) =>
                   update(
                     e.target.value,
-                    schema.type === 'boolean' ? false : schema.type === 'string' ? '' : 0,
+                    schema.type === 'boolean' ? false : schema.type === 'string' ? '' : initialNumber,
                   )
                 }
               >
@@ -250,7 +253,14 @@ export function ToolFields({
                 )}
               </>
             )}
-            {binding?.source === 'literal' && (
+            {binding?.source === 'literal' && (schema.type === 'integer' || schema.type === 'number' ? (
+              <NumberField
+                label={label}
+                value={typeof binding.value === 'number' ? binding.value : initialNumber}
+                toolParameter={schema}
+                onChange={(value) => update('literal', value)}
+              />
+            ) : (
               <label>
                 {label}
                 {schema.type === 'boolean' ? (
@@ -259,20 +269,14 @@ export function ToolFields({
                     checked={!!binding.value}
                     onChange={(e) => update('literal', e.target.checked)}
                   />
-                ) : schema.type === 'string' ? (
+                ) : (
                   <textarea
                     value={String(binding.value ?? '')}
                     onChange={(e) => update('literal', e.target.value)}
                   />
-                ) : (
-                  <input
-                    type="number"
-                    value={String(binding.value ?? '')}
-                    onChange={(e) => update('literal', e.target.valueAsNumber)}
-                  />
                 )}
               </label>
-            )}
+            ))}
           </fieldset>
         );
       })}
@@ -407,11 +411,13 @@ function NumberField({
   label,
   value,
   min = 1,
+  toolParameter,
   onChange,
 }: {
   label: string;
   value: number;
   min?: number;
+  toolParameter?: ToolParameter;
   onChange: (value: number) => void;
 }) {
   const [draft, setDraft] = useState(String(value));
@@ -435,7 +441,9 @@ function NumberField({
       {label}
       <input
         type="number"
-        min={min}
+        min={toolParameter ? toolParameter.minimum : min}
+        max={toolParameter?.maximum}
+        step={toolParameter?.type === 'number' ? 'any' : 1}
         value={draft}
         onMouseDown={(e) => {
           enteringField.current = document.activeElement !== e.currentTarget;
@@ -453,6 +461,7 @@ function NumberField({
         }}
         onChange={(e) => {
           setDraft(e.target.value);
+          if (toolParameter && (e.target.value === '' || !e.target.validity.valid)) return;
           if (e.target.value === '') {
             emit(0);
             return;
@@ -461,7 +470,9 @@ function NumberField({
         }}
         onBlur={() => {
           enteringField.current = false;
-          if (draft === '' || !Number.isFinite(Number(draft))) {
+          if (toolParameter) {
+            setDraft(String(value));
+          } else if (draft === '' || !Number.isFinite(Number(draft))) {
             setDraft('0');
             if (lastEmitted.current !== 0) emit(0);
           } else {

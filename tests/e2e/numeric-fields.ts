@@ -9,6 +9,8 @@ import assert from 'node:assert/strict';
 import express from 'express';
 import { Service } from '@weave/core';
 import { createHttp } from '@weave/http';
+import { finderDefinition } from '@weave/tool-file';
+import { Ajv } from 'ajv';
 
 const tmp = await mkdtemp(join(tmpdir(), 'Weave 数字输入 '));
 const proj = join(tmp, 'proj');
@@ -115,6 +117,48 @@ try {
     await input.blur();
     assert.equal(await input.inputValue(), '0', label + ' 应在失焦后显示 0');
   }
+
+  const toolPath = join(tmp, 'tools');
+  await mkdir(toolPath);
+  const tools = service.projects.create({ name: '工具数字输入验收', path: toolPath, templateId: 'blank' });
+  const blank = tools.workflows[0];
+  assert.ok(blank);
+  await page.goto(`${url}/#project/${tools.id}/workflow/${blank.id}`);
+  await page.getByRole('tab', { name: '节点', exact: true }).click();
+  await page.getByLabel('搜索节点').fill('查找文件');
+  await page.locator('.studio-node-item').filter({ hasText: '查找文件' }).first().click();
+  await page.getByRole('tab', { name: '属性', exact: true }).click();
+  const pattern = page.locator('[data-tool-parameter="pattern"]');
+  await pattern.locator('select').selectOption('literal');
+  await pattern.locator('textarea').fill('*.md');
+  const limit = page.locator('[data-tool-parameter="limit"]');
+  await limit.locator('select').selectOption('literal');
+  const input = limit.locator('input[type="number"]');
+  assert.equal(await input.inputValue(), '1');
+  await input.click();
+  await input.fill('5');
+  for (const draft of ['', '0', '1001', '1.5']) {
+    await input.click();
+    await input.fill(draft);
+    assert.equal(await input.inputValue(), draft);
+    await input.blur();
+    assert.equal(await input.inputValue(), '5');
+  }
+  const saved = page.waitForResponse(
+    (response) => response.request().method() === 'PUT' && response.url().includes('/workflows/'),
+  );
+  await page.getByRole('button', { name: /^\s*保存\*?\s*$/ }).click();
+  assert.equal((await saved).status(), 200);
+  await page.reload();
+  await page.locator('.react-flow__node').filter({ hasText: '查找文件' }).click();
+  await page.getByRole('tab', { name: '属性', exact: true }).click();
+  assert.equal(await input.inputValue(), '5');
+  const validate = new Ajv().compile(finderDefinition('glob').parameters);
+  const args = {
+    pattern: await pattern.locator('textarea').inputValue(),
+    limit: Number(await input.inputValue()),
+  };
+  assert.ok(validate(args), JSON.stringify(validate.errors));
 
   assert.deepEqual(errors, []);
   console.log('数字输入框清空、失焦回零与初次进入光标浏览器验收通过');
