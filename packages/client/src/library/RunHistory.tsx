@@ -1,4 +1,5 @@
 import Select from '../primitives/Select';
+import { searchRunHistory } from './logic';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ProjectRun } from '@weave/contracts';
 import { status } from '../api/index';
@@ -41,6 +42,7 @@ export default function RunHistory({
   const [error, setError] = useState('');
   const [filter, setFilter] = useState<RunFilter>('all');
   const [workflow, setWorkflow] = useState('');
+  const [query, setQuery] = useState('');
   const [loading, setLoading] = useState(true);
 
   const pendingLoad = useRef<AbortController | null>(null);
@@ -68,6 +70,7 @@ export default function RunHistory({
 
   useEffect(() => {
     setRuns(undefined);
+    setQuery('');
     setError('');
     setWorkflow('');
     setFilter('all');
@@ -91,7 +94,7 @@ export default function RunHistory({
   const history = (runs ?? []).filter((run) => !isLiveRootRun(run));
   const options = historyWorkflowOptions(workflowNames, history);
   const selectedWorkflow = options.has(workflow) ? workflow : '';
-  const scoped = filterRunsByWorkflow(history, selectedWorkflow);
+  const scoped = searchRunHistory(filterRunsByWorkflow(history, selectedWorkflow), workflowNames, query);
   const visible = filterRuns(scoped, filter);
   const pending = pendingTotal(scoped);
   const count = (id: RunFilter) =>
@@ -130,6 +133,11 @@ export default function RunHistory({
         ))}
       </div>
       <div className="lib-toolbar lib-run-toolbar">
+        <label className="proj-search">
+          <Icon name="search" size={14} />
+          <input type="search" aria-label="搜索运行历史" placeholder="工作流名称、标题或 ID"
+            value={query} onChange={event => setQuery(event.target.value)} />
+        </label>
         {options.size > 0 && (
           <label className="lib-workflow-filter">
             <span>工作流</span>
@@ -192,6 +200,7 @@ export default function RunHistory({
                   </span>
                   <small>
                     创建 {formatDateTime(run.createdAt)} · 更新 {formatOpenedAt(run.updatedAt)}
+                    {' · 运行 ID ' + run.id}
                     {workflowNames.has(run.workflowId)
                       ? run.title !== workflowNames.get(run.workflowId) && ` · 运行时标题 ${run.title}`
                       : ` · 工作流 ${run.workflowId}`}
@@ -210,6 +219,7 @@ export default function RunHistory({
             <button type="button" className="proj-btn" onClick={() => {
               setFilter('all');
               setWorkflow('');
+              setQuery('');
             }}>
               查看全部
             </button>
