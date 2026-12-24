@@ -138,6 +138,14 @@ test('trace 级别、类型标签与摘要与底部面板保持一致', () => {
   assert.equal(traceLevel(trace('c', 'team.waiting', {})), 'warn');
   assert.equal(traceLevel(trace('d', 'business', { reply: { status: 'failed' } })), 'error');
   assert.equal(traceLevel(trace('e', 'business', { reply: { status: 'incomplete' } })), 'warn');
+  assert.equal(
+    traceLevel(trace('f', 'tool', { entries: [{ result: { status: 'error' } }] })),
+    'error',
+  );
+  assert.equal(
+    traceLevel(trace('g', 'business', { reply: { status: 'completed' }, tools: [{ status: 'waiting' }] })),
+    'warn',
+  );
   assert.equal(traceLevel(trace('f', 'business', { reply: { status: 'completed' } })), 'info');
   assert.equal(traceLevel(trace('g', 'invocation', { status: 'waiting' })), 'warn');
   assert.equal(traceLevel(trace('h', 'invocation', { status: 'cancelled' })), 'error');

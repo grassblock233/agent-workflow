@@ -305,6 +305,22 @@ export function traceLabel(entry: Trace): string {
   return traceLabels[entry.type] ?? entry.type;
 }
 
+function toolSeverity(detail: Values): BottomLevel | undefined {
+  const rawTools = [
+    ...(Array.isArray(detail.tools) ? detail.tools : []),
+    ...(Array.isArray(detail.entries) ? detail.entries : []),
+  ];
+  let warning = false;
+  for (const item of rawTools) {
+    const tool = (item ?? {}) as Values;
+    const result = (tool.result ?? {}) as Values;
+    const status = String(tool.status ?? result.status ?? '').toLowerCase();
+    if (/fail|error|denied|reject|cancel|timeout/.test(status)) return 'error';
+    if (/wait|pending|unknown|partial|pause|interrupted/.test(status)) warning = true;
+  }
+  return warning ? 'warn' : undefined;
+}
+
 /** Classify a trace row for filtering and compact display. */
 export function traceLevel(entry: Trace): BottomLevel {
   const detail = (entry.detail ?? {}) as Values;
@@ -313,6 +329,8 @@ export function traceLevel(entry: Trace): BottomLevel {
   if (type === 'business' || type === 'summary') {
     const reply = detail.reply as Values | undefined;
     if (reply?.status === 'failed') return 'error';
+    const tools = toolSeverity(detail);
+    if (tools) return tools;
     if (reply && reply.status !== 'completed') return 'warn';
     return 'info';
   }
@@ -328,6 +346,10 @@ export function traceLevel(entry: Trace): BottomLevel {
     )
   )
     return 'warn';
+  if (type === 'tool') {
+    const tools = toolSeverity(detail);
+    if (tools) return tools;
+  }
   if (detail.status === 'unknown' || detail.status === 'partial') return 'warn';
   return 'info';
 }
