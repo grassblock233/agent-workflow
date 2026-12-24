@@ -51,13 +51,16 @@ const chunks = new WeakMap<ProcessTextSegment, ProcessRow[]>();
 export function processRows(segments: ProcessSegment[], expanded: Set<string>, brief?: string): ProcessRow[] {
   const rows: ProcessRow[] = [];
   if (brief) {
-    const count = Math.ceil(brief.length / limit);
-    for (let part = 0, start = 0; start < brief.length; part++) {
+    const parts: string[] = [];
+    for (let start = 0; start < brief.length;) {
       let end = start + limit;
       if (end < brief.length && /[\uD800-\uDBFF]/.test(brief[end - 1])) end--;
-      rows.push({ segment: { kind: 'brief', text: brief.slice(start, end) }, key: 'brief:' + part, part, count });
+      parts.push(brief.slice(start, end));
       start = end;
     }
+    parts.forEach((text, part) => {
+      rows.push({ segment: { kind: 'brief', text }, key: 'brief:' + part, part, count: parts.length });
+    });
   }
   for (const segment of segments) {
     if (segment.kind === 'text' && segment.discussionType === 'discussion.topic') continue;

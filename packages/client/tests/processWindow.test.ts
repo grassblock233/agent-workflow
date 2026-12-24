@@ -6,6 +6,13 @@ import { processRows, splitReply } from '../src/run/processWindow';
 import { ToolActivityList } from '../src/run/ProcessView';
 import { loadTraceRefresh } from '../src/run/runLogic';
 
+test('任务简介跨越代理对时以实际分段数为准', () => {
+  const brief = '甲'.repeat(2047) + '😀' + '乙'.repeat(2047);
+  const rows = processRows([], new Set(), brief);
+  assert.deepEqual(rows.map(row => row.count), [3, 3, 3]);
+  assert.equal(rows.map(row => row.segment.kind === 'brief' && row.segment.text).join(''), brief);
+});
+
 test('长回复优先按段落切开，连续文字不丢字符或拆开代理对', () => {
   const paragraph = '甲'.repeat(1200) + '\n\n';
   const text = paragraph + '乙'.repeat(2047) + '🎉'.repeat(50000);
