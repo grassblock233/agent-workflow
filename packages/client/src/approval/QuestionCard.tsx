@@ -42,11 +42,28 @@ export default function QuestionCard({
     useSyncExternalStore(draft.subscribe, draft.snapshot, draft.snapshot);
   useEffect(() => draft.update(interaction, canAnswer, onRefresh), [draft, interaction, canAnswer, onRefresh]);
 
-  const [page, setPage] = useState(0);
+  const pageKey = 'weave.questionPage.' + interaction.id;
+  const [page, setPage] = useState(() => {
+    try {
+      const saved = sessionStorage.getItem(pageKey);
+      return Math.max(0, interaction.questions.findIndex(q => q.id === saved));
+    } catch {
+      return 0;
+    }
+  });
   const [validationError, setValidationError] = useState('');
   const busy = submitting || submitted;
   const question = interaction.questions[page] ?? interaction.questions[0];
   const total = interaction.questions.length;
+
+  useEffect(() => {
+    try {
+      if (submitted || page === 0) sessionStorage.removeItem(pageKey);
+      else sessionStorage.setItem(pageKey, question.id);
+    } catch {
+      // 禁用会话存储时仍可在当前卡片翻页。
+    }
+  }, [pageKey, page, question.id, submitted]);
 
   function updateAnswers(next: Answer) {
     setValidationError('');
@@ -183,7 +200,7 @@ export default function QuestionCard({
           </div>
         </div>
       )}
-      <div className="question-card-body">
+      <div className="question-card-body" key={question.id}>
         <p className="question-card-question">
           {question.question}
           {question.required !== false && <small>必答</small>}
