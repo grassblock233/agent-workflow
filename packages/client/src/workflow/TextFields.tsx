@@ -265,10 +265,9 @@ export function ToolFields({
                     onChange={(e) => update('literal', e.target.value)}
                   />
                 ) : (
-                  <input
-                    type="number"
-                    value={String(binding.value ?? '')}
-                    onChange={(e) => update('literal', e.target.valueAsNumber)}
+                  <LiteralNumberInput
+                    value={typeof binding.value === 'number' ? binding.value : 0}
+                    onChange={(value) => update('literal', value)}
                   />
                 )}
               </label>
@@ -277,6 +276,31 @@ export function ToolFields({
         );
       })}
     </>
+  );
+}
+
+function LiteralNumberInput({
+  value,
+  onChange,
+}: {
+  value: number;
+  onChange: (value: number) => void;
+}) {
+  const [draft, setDraft] = useState<string | null>(null);
+  return (
+    <input
+      type="number"
+      value={draft ?? String(value)}
+      onChange={(e) => {
+        setDraft(e.target.value);
+        if (Number.isFinite(e.target.valueAsNumber)) onChange(e.target.valueAsNumber);
+      }}
+      onBlur={() => {
+        if (draft === null) return;
+        if (draft === '' || !Number.isFinite(Number(draft))) onChange(0);
+        setDraft(null);
+      }}
+    />
   );
 }
 
