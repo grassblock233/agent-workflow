@@ -465,7 +465,14 @@ export class Service {
     return collections;
   }
   resourceRows(key: Collection) {
-    return this.library.catalog()[key];
+    const catalog = this.library.catalog();
+    if (key === 'providers' || key === 'models') {
+      const { text } = this.filter;
+      for (const row of catalog.providers) row.id = this.library.publicProviderId(row.id, text);
+      for (const { value } of catalog.models)
+        value.providerId = this.library.publicProviderId(value.providerId, text);
+    }
+    return catalog[key];
   }
   resourceItem(key: Collection, id: string) {
     const item = this.db.resource(key, id);

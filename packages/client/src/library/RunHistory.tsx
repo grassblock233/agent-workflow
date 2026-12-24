@@ -1,5 +1,6 @@
+import Select from '../primitives/Select';
 import { useCallback, useEffect, useState } from 'react';
-import type { ProjectRun, Resource, Workflow } from '@weave/contracts';
+import type { ProjectRun } from '@weave/contracts';
 import { status } from '../api/index';
 import { projects } from '../api/projects';
 import Icon from '../primitives/Icon';
@@ -27,12 +28,12 @@ const filters: { id: RunFilter; label: string }[] = [
  */
 export default function RunHistory({
   projectId,
-  workflows,
+  workflowNames,
   onOpenRun,
   onOpenWorkflow,
 }: {
   projectId: string;
-  workflows?: Resource<Workflow>[];
+  workflowNames: ReadonlyMap<string, string>;
   onOpenRun: (runId: string) => void;
   onOpenWorkflow?: () => void;
 }) {
@@ -74,7 +75,6 @@ export default function RunHistory({
   const pending = pendingTotal(scoped);
   const count = (id: RunFilter) =>
     id === 'all' ? scoped.length : scoped.filter((run) => runStatusGroup(run.status) === id).length;
-  const workflowName = (id: string) => workflows?.find((row) => row.id === id)?.value.name ?? id;
   const activeHidden = (runs ?? []).filter((run) => isLiveRootRun(run)).length;
 
   return (
@@ -109,17 +109,17 @@ export default function RunHistory({
         ))}
       </div>
       <div className="lib-toolbar lib-run-toolbar">
-        {!!workflows?.length && (
+        {workflowNames.size > 0 && (
           <label className="lib-workflow-filter">
             <span>工作流</span>
-            <select value={workflow} onChange={(event) => setWorkflow(event.target.value)}>
+            <Select value={workflow} onChange={(event) => setWorkflow(event.target.value)}>
               <option value="">全部工作流</option>
-              {workflows.map((row) => (
-                <option key={row.id} value={row.id}>
-                  {row.value.name}
+              {Array.from(workflowNames, ([id, name]) => (
+                <option key={id} value={id}>
+                  {name}
                 </option>
               ))}
-            </select>
+            </Select>
           </label>
         )}
         {pending > 0 && (
@@ -158,7 +158,7 @@ export default function RunHistory({
                 </span>
                 <span className="lib-row-main">
                   <span className="lib-row-title">
-                    <strong>{run.title}</strong>
+                    <strong>{workflowNames.get(run.workflowId) ?? run.title}</strong>
                     <span
                       className={
                         'proj-badge ' +
@@ -172,8 +172,10 @@ export default function RunHistory({
                     {run.pending > 0 && <span className="proj-badge warn">{run.pending} 待处理</span>}
                   </span>
                   <small>
-                    创建 {formatDateTime(run.createdAt)} · 更新 {formatOpenedAt(run.updatedAt)} · 工作流{' '}
-                    {workflowName(run.workflowId)}
+                    创建 {formatDateTime(run.createdAt)} · 更新 {formatOpenedAt(run.updatedAt)}
+                    {workflowNames.has(run.workflowId)
+                      ? run.title !== workflowNames.get(run.workflowId) && ` · 运行时标题 ${run.title}`
+                      : ` · 工作流 ${run.workflowId}`}
                   </small>
                 </span>
                 <Icon name="chevron-right" size={14} />

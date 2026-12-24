@@ -1,3 +1,4 @@
+import Select from '../primitives/Select';
 import { useSuccessToast } from '../primitives/SuccessToasts';
 import Icon from '../primitives/Icon';
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -930,20 +931,20 @@ export default function McpLibrary({ projectId }: { projectId: string }) {
             </label>
             <label className="proj-field">
               <span>传输</span>
-              <select value={form.type} onChange={(event) => updateForm({ type: event.target.value as FormState['type'] })}>
+              <Select value={form.type} onChange={(event) => updateForm({ type: event.target.value as FormState['type'] })}>
                 <option value="stdio">stdio（本机命令）</option>
                 <option value="streamable-http">Streamable HTTP</option>
-              </select>
+              </Select>
             </label>
             <label className="proj-field">
               <span>加载方式</span>
-              <select
+              <Select
                 value={form.toolLoading}
                 onChange={(event) => updateForm({ toolLoading: event.target.value as FormState['toolLoading'] })}
               >
                 <option value="on-demand">按需加载</option>
                 <option value="eager">首轮直接加载</option>
-              </select>
+              </Select>
             </label>
           </div>
           <div className="cap-fields">
@@ -1098,7 +1099,7 @@ export default function McpLibrary({ projectId }: { projectId: string }) {
                     {tools.map((tool) => (
                       <label key={tool.rawName} className="proj-field">
                         <span>{tool.publicName}</span>
-                        <select
+                        <Select
                           aria-label={'工具授权 ' + serverId + ' ' + tool.publicName}
                           value={workspace?.value.mcpGrants?.[serverId]?.[tool.rawName] ?? 'deny'}
                           disabled={busy}
@@ -1107,7 +1108,7 @@ export default function McpLibrary({ projectId }: { projectId: string }) {
                           <option value="deny">禁止</option>
                           <option value="ask">每次询问</option>
                           <option value="allow">允许</option>
-                        </select>
+                        </Select>
                       </label>
                     ))}
                   </div>

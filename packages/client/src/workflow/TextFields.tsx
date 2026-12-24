@@ -1,3 +1,4 @@
+import Select from '../primitives/Select';
 import DirectoryDialog from '../projects/DirectoryDialog';
 import { useRef, useState } from 'react';
 import type { TextPort } from '@weave/workflow/graph';
@@ -123,7 +124,7 @@ export function PortFields({
               <div className="port-removal">
                 <label>
                   删除时的连线
-                  <select
+                  <Select
                     value={replacement[p.id] ?? ''}
                     onChange={(e) => select({ ...replacement, [p.id]: e.target.value })}
                   >
@@ -135,7 +136,7 @@ export function PortFields({
                           改接到 {q.label}
                         </option>
                       ))}
-                  </select>
+                  </Select>
                 </label>
                 <button type="button" onClick={() => remove(p.id, replacement[p.id] || undefined)}>
                   删除端口
@@ -197,7 +198,7 @@ export function ToolFields({
             </legend>
             <label>
               参数来源
-              <select
+              <Select
                 value={binding?.source ?? ''}
                 onChange={(e) =>
                   update(
@@ -211,7 +212,7 @@ export function ToolFields({
                 {['string', 'integer', 'number', 'boolean'].includes(schema.type ?? '') && (
                   <option value="literal">固定值</option>
                 )}
-              </select>
+              </Select>
             </label>
             {connected[key] && <small>来自 {sources[key] || key} · 更改来源需确认断开</small>}
             {key === 'path' && workspace && (
@@ -307,7 +308,7 @@ export function DecisionFields({
           </label>
           <label>
             模型
-            <select
+            <Select
               value={String(config.model ?? '')}
               onChange={(e) => patch({ model: e.target.value || undefined })}
             >
@@ -320,18 +321,18 @@ export function DecisionFields({
                   {m.value.name}
                 </option>
               ))}
-            </select>
+            </Select>
           </label>
           <label>
             格式重试次数
-            <select
+            <Select
               value={Number(config.retries ?? 1)}
               onChange={(e) => patch({ retries: Number(e.target.value) })}
             >
               {[0, 1, 2, 3].map((n) => (
                 <option key={n}>{n}</option>
               ))}
-            </select>
+            </Select>
           </label>
           <small>仅使用本次输入，无工具和历史。无法判断时请求人工裁决。</small>
         </>
@@ -339,16 +340,16 @@ export function DecisionFields({
         <>
           <label>
             判断输入
-            <select
+            <Select
               value={String(predicate.input)}
               onChange={(e) => patch({ predicate: { ...predicate, input: e.target.value } })}
             >
               {choices}
-            </select>
+            </Select>
           </label>
           <label>
             比较方式
-            <select
+            <Select
               value={String(predicate.op)}
               onChange={(e) => {
                 const op = e.target.value;
@@ -373,7 +374,7 @@ export function DecisionFields({
                   {v}
                 </option>
               ))}
-            </select>
+            </Select>
           </label>
           {compare(String(predicate.op)) && (
             <label>
@@ -388,7 +389,7 @@ export function DecisionFields({
       )}
       <label>
         透传来源
-        <select
+        <Select
           value={String(config.passThrough ?? (inputs.length === 1 ? inputs[0].id : ''))}
           onChange={(e) => patch({ passThrough: e.target.value })}
         >
@@ -396,7 +397,7 @@ export function DecisionFields({
             选择输入
           </option>
           {choices}
-        </select>
+        </Select>
       </label>
     </fieldset>
   );
@@ -424,7 +425,7 @@ export function DiscussionFields({
     return (
       <label>
         {inline ? <span className="sr-only">{label}</span> : label}
-        <select value={value ?? ''} onChange={(e) => change(e.target.value)}>
+        <Select value={value ?? ''} onChange={(e) => change(e.target.value)}>
           <option value="">工程默认</option>
           <option value="$role">跟随角色</option>
           {value && value !== '$role' && !catalog.models.some((m) => m.id === value) && (
@@ -435,7 +436,7 @@ export function DiscussionFields({
               {row.value.name}
             </option>
           ))}
-        </select>
+        </Select>
       </label>
     );
   }
@@ -451,13 +452,13 @@ export function DiscussionFields({
         </legend>
         <label>
           主持人
-          <select value={String(config.host)} onChange={(e) => patch({ host: e.target.value })}>
+          <Select value={String(config.host)} onChange={(e) => patch({ host: e.target.value })}>
             {roles.map((row) => (
               <option key={row.id} value={row.id}>
                 {row.value.name}
               </option>
             ))}
-          </select>
+          </Select>
         </label>
         {selectModel('主持模型', config.followRole ? '$role' : (config.model as string | undefined), (id) =>
           patch({

@@ -1,3 +1,4 @@
+import Select from '../primitives/Select';
 import AgentCanvas from './AgentCanvas';
 import { saveCanvasMemory, useCanvasMemory } from '../workflow/viewport';
 import { copyPart, installPart, type PartDraft, connectedDraft, partsFor, placeParts, skillKey } from './agentAssembly';
@@ -718,7 +719,7 @@ export default function AgentEditor({
                       <label className="proj-label" htmlFor="agent-editor-model">
                         模型
                       </label>
-                      <select
+                      <Select
                         id="agent-editor-model"
                         value={propertyForm.model}
                         disabled={busy}
@@ -739,7 +740,7 @@ export default function AgentEditor({
                           </option>
                         ))}
                         {modelMissing && <option value={propertyForm.model}>{propertyForm.model}（当前模型不可用）</option>}
-                      </select>
+                      </Select>
                       <small>模型能请求的工具仍受当前工程授权约束。</small>
                     </div>
                   )}
@@ -808,7 +809,7 @@ export default function AgentEditor({
                               </div>
                               <label className="proj-field">
                                 <span>来源与名称</span>
-                                <select
+                                <Select
                                   value={skill.source + '|' + skill.id}
                                   onChange={(event) => {
                                     const [source, id] = event.target.value.split('|');
@@ -854,11 +855,11 @@ export default function AgentEditor({
                                       {item.source}/{item.id} · {item.description}
                                     </option>
                                   ))}
-                                </select>
+                                </Select>
                               </label>
                               <label className="proj-field">
                                 <span>调用方式</span>
-                                <select
+                                <Select
                                   value={skill.mode}
                                   onChange={(event) => {
                                     const next = [...(((propertyBase as any).skills ?? []) as any[])];
@@ -899,7 +900,7 @@ export default function AgentEditor({
                                   >
                                     仅用户显式选择
                                   </option>
-                                </select>
+                                </Select>
                               </label>
                               <p className="proj-hint">
                                 {(() => {
@@ -968,7 +969,7 @@ export default function AgentEditor({
                             </div>
                             <label className="proj-field">
                               <span>工程服务别名</span>
-                              <select
+                              <Select
                                 value={binding.serverId}
                                 onChange={(event) => {
                                   const next = [...(((propertyBase as any).mcp ?? []) as any[])];
@@ -994,7 +995,7 @@ export default function AgentEditor({
                                     {item.serverId}
                                   </option>
                                 ))}
-                              </select>
+                              </Select>
                             </label>
                             <p className="lib-hint">
                               已选 {selectedTools.length} 项 / 目录 {catalogTools.length} 项 · 加载方式{' '}
@@ -1065,7 +1066,7 @@ export default function AgentEditor({
                             )}
                             <label className="proj-field">
                               <span>加载方式</span>
-                              <select
+                              <Select
                                 value={binding.loading ?? ''}
                                 onChange={(event) => {
                                   const next = [...(((propertyBase as any).mcp ?? []) as any[])];
@@ -1081,7 +1082,7 @@ export default function AgentEditor({
                                 <option value="">继承服务配置</option>
                                 <option value="direct">首轮直接加载</option>
                                 <option value="on-demand">按需加载</option>
-                              </select>
+                              </Select>
                             </label>
                             <label className="run-field run-choice">
                               <input

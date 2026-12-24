@@ -1,3 +1,4 @@
+import Select from '../primitives/Select';
 import { useEffect, useRef, useState } from "react";
 import McpLibrary from './McpLibrary';
 import SkillLibrary from './SkillLibrary';
@@ -187,7 +188,7 @@ export default function ToolLibrary({ projectId, requestedTab, onRepairOpened }:
             />
           </label>
           <label className="proj-field">
-            <select
+            <Select
               aria-label="工具分组"
               value={group}
               onChange={(event) => setGroup(event.target.value)}
@@ -198,7 +199,7 @@ export default function ToolLibrary({ projectId, requestedTab, onRepairOpened }:
                   {label}
                 </option>
               ))}
-            </select>
+            </Select>
           </label>
           <span className="cap-summary">共 {groups?.reduce((sum, group) => sum + group.tools.length, 0)} 个工具</span>
         </div>

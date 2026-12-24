@@ -61,6 +61,27 @@ test('文本片段按批通知订阅者，取消订阅和清空不影响其他�
   assert.equal(updates, 2);
 });
 
+test('长正文跨批追加时保留开头和表头，思考与摘要仍只预览尾段', () => {
+  const store = createFragmentStore();
+  const request = { requestId: 'r', nodeInvocationId: 'node' };
+  const header = '# 设计规范\n\n|编号|说明|\n|---|---|\n';
+  const rows = '|项目|内容|\n'.repeat(300);
+  const thought = '思'.repeat(4096);
+  store.publish([['a', { ...request, text: header, reasoning: '前', summary: '前' }]]);
+  for (let i = 1; i <= 3; i++) {
+    store.publish([['a', { ...request, text: rows }]]);
+    const fragments = store.getSnapshot();
+    const reply = processSegments({ entries: [], fragments, slotId: 'node' }).at(-1);
+    assert.ok(reply?.kind === 'text' && reply.streaming);
+    assert.ok(reply.text === header + rows.repeat(i), '第 ' + i + ' 批正文应完整');
+  }
+  store.publish([['a', { ...request, text: '', reasoning: thought, summary: thought }]]);
+  const current = store.getSnapshot().a;
+  assert.equal(current.reasoning, thought);
+  assert.equal(current.summary, thought);
+  assert.equal(current.text, header + rows.repeat(3));
+});
+
 test('实时思考在首个正文到达前可见，按节点隔离且换请求时清空', () => {
   const part = { requestId: 'r', nodeInvocationId: 'node', role: '审查', text: '' };
   const first = appendFragment({}, 'a', { ...part, reasoning: '检查' });

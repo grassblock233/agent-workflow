@@ -20,6 +20,7 @@ import '../run/workflow-result.css';
 import '../run/team.css';
 import '../library/library.css';
 import '../desktop/desktop.css';
+import '../theme/select.css';
 import { accentKey, appearanceKey, restoreWebAppearance } from './ProjectMenu';
 import ProjectShell from './ProjectShell';
 import Welcome from './Welcome';

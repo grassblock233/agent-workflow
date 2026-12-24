@@ -21,9 +21,10 @@ import {
 } from '@xyflow/react';
 import type { Graph, Edge, Workflow, PublicFrame, MemoryPoolView } from '@weave/contracts';
 import type { NodeCatalog } from '../api/index';
+import type { TeamGraphEdge } from '../run/teamLogic';
 import PanelResize from '../layout/PanelResize';
 import { memoryConfig, type MemoryConfig } from '@weave/workflow/graph';
-import { binaryNode, textBranch, from, to, checkEdge, ports, place, nodeKind, nodeTitle, memoryConnection, memoryAccessLabel, memoryHandle, memoryHandleFor } from './graph';
+import { binaryNode, canvasEdge, from, to, checkEdge, ports, place, nodeKind, nodeTitle, memoryConnection, memoryHandle } from './graph';
 import { resolveCallTarget, resolveProjectModuleTarget } from './moduleLogic';
 import MemoryDialog from './MemoryDialog';
 function memoryDisplayConfig(config: Parameters<typeof memoryConfig>[0]) {
@@ -77,31 +78,31 @@ function LabeledEdge({
   );
 }
 /**
- * Read-only task-dependency edge for the team graph.
- *
- * Dependency arrows connect member cards through their control ports (source bottom → target
- * top). Opposite directions between the same two members receive opposite lane offsets so both
- * stay visible; cycles in the member view are legal because the task graph is authoritative.
+ * Keep forward arrows centered. Returns use side ports or a lane outside the intervening rows.
  */
 export function teamEdgePath(
-  sourceX: number,
-  sourceY: number,
-  targetX: number,
-  targetY: number,
-  offset = 0,
+  x: number, y: number, u: number, v: number,
+  route: Pick<TeamGraphEdge['team'], 'side' | 'lane'> = {},
 ) {
-  const dy = targetY - sourceY;
-  const stretch = Math.max(36, Math.min(160, Math.abs(dy) * 0.42 || 60));
-  // A reverse edge runs from a bottom port to a top port above it. Both control points must
-  // leave their ports toward the target, otherwise the curve loops below the source and leaves
-  // the fitted canvas. Forward edges keep the familiar top-to-bottom S curve.
-  const direction = dy < 0 ? -1 : 1;
-  return (
-    'M ' + sourceX + ' ' + sourceY +
-    ' C ' + (sourceX + offset) + ' ' + (sourceY + stretch * direction) +
-    ', ' + (targetX + offset) + ' ' + (targetY - stretch * direction) +
-    ', ' + targetX + ' ' + targetY
-  );
+  if (route.side) {
+    const right = Math.max(x, u) + 34;
+    return `M ${x} ${y} H ${right - 10} Q ${right} ${y} ${right} ${y - 10} V ${v + 10} Q ${right} ${v} ${right - 10} ${v} H ${u}`;
+  }
+  if (route.lane !== undefined) {
+    const lane = x + route.lane;
+    const dx = Math.sign(route.lane) * 10;
+    const dy = Math.sign(v - y) * 10;
+    const start = y + 24, end = v - 20;
+    return [
+      `M ${x} ${y} V ${start - 10} Q ${x} ${start} ${x + dx} ${start}`,
+      `H ${lane - dx} Q ${lane} ${start} ${lane} ${start + dy}`,
+      `V ${end - dy} Q ${lane} ${end} ${lane - dx} ${end}`,
+      `H ${u + dx} Q ${u} ${end} ${u} ${end + 10} V ${v}`,
+    ].join(' ');
+  }
+  if (x === u) return `M ${x} ${y} V ${v}`;
+  const mid = (y + v) / 2;
+  return `M ${x} ${y} C ${x} ${mid}, ${u} ${mid}, ${u} ${v}`;
 }
 function TeamEdge({
   id,
@@ -109,13 +110,23 @@ function TeamEdge({
   sourceY,
   targetX,
   targetY,
-  markerEnd,
   style,
   data,
 }: EdgeProps) {
-  const offset = Number((data as { offset?: number } | undefined)?.offset ?? 0);
-  const path = teamEdgePath(sourceX, sourceY, targetX, targetY, offset);
-  return <BaseEdge id={id} path={path} markerEnd={markerEnd} style={style} interactionWidth={18} />;
+  const route = data as TeamGraphEdge['team'];
+  const path = teamEdgePath(sourceX, sourceY,
+    targetX + (route.side ? 10 : 0), targetY - (route.side ? 0 : 10), route);
+  return (
+    <>
+      <BaseEdge id={id} path={path} style={style} interactionWidth={18} />
+      <polygon
+        transform={`translate(${targetX} ${targetY}) rotate(${route.side ? 90 : 0})`}
+        points="0,0 -6,-12 6,-12"
+        fill={style?.stroke}
+        pointerEvents="none"
+      />
+    </>
+  );
 }
 const edgeTypes = { labeled: LabeledEdge, team: TeamEdge };
 export type CanvasProps = {
@@ -125,6 +136,7 @@ export type CanvasProps = {
   types: NodeCatalog;
   layout?: Workflow['layout'];
   frame?: PublicFrame;
+  portLabels?: PublicFrame['portLabels'];
   selected?: string;
   selection?: string[];
   edge?: number;
@@ -208,7 +220,7 @@ function View(props: CanvasProps) {
     const saved = viewports.current.get(viewKey);
     if (saved) void flow.setViewport(saved);
     else if (viewKey && viewKey !== 'overview') {
-      const raf = requestAnimationFrame(() => void flow.fitView({ maxZoom: 1, padding: 0.12 }));
+      const raf = requestAnimationFrame(() => void flow.fitView(canvasFit));
       return () => cancelAnimationFrame(raf);
     }
     if (!viewKey) viewports.current.clear();
@@ -224,11 +236,15 @@ function View(props: CanvasProps) {
   };
   const initialized = useNodesInitialized();
   const initialFit = useRef(!memory.viewport);
+  const teamLayout = props.dependenciesOnly ? JSON.stringify(layout) : '';
+  const previousLayout = useRef(teamLayout);
   useEffect(() => {
-    if (!initialFit.current || !initialized || props.visible === false) return;
+    if (!initialized || props.visible === false) return;
+    if (!initialFit.current && previousLayout.current === teamLayout) return;
+    previousLayout.current = teamLayout;
     initialFit.current = false;
     if (!manual.current && !overview) void flow.fitView(canvasFit);
-  }, [initialized, props.visible, flow, overview]);
+  }, [initialized, props.visible, flow, overview, teamLayout]);
   // Refit an initial view when its container settles, including the read-only team canvas whose
   // surrounding panels can change size during the first render. A manual pan/zoom disables this.
   const autoResize = useRef(false);
@@ -300,7 +316,7 @@ function View(props: CanvasProps) {
       : undefined;
     const child = n.config.kind === 'composite' ? n.config.graph as Graph : callTarget?.resource?.value.graph;
     const labels = (list: unknown) => Object.fromEntries(Array.isArray(list) ? list.map(p => [p.id, p.label]) : []);
-    const runLabels = frame?.portLabels?.[n.id];
+    const runLabels = (frame?.portLabels ?? props.portLabels)?.[n.id];
     const data: Card = {
       dependenciesOnly: props.dependenciesOnly,
       labels: {
@@ -344,7 +360,7 @@ function View(props: CanvasProps) {
       type: 'card',
       measured: sizes[n.id],
       selected: picked(n.id),
-      data: { ...data },
+      data: { ...data, binary: binaryNode(n) },
       position: local?.[n.id] ?? layout?.[n.id] ?? positions[n.id],
       ariaLabel: data.name,
     };
@@ -352,8 +368,9 @@ function View(props: CanvasProps) {
   const byId = new Map(nodes.map((n) => [n.id, n.data]));
   const scene=overview?overviewScene(overview,types,nodes):undefined;
   const edges = g.edges.map((e, i) => {
-    const teamMeta = (e as { team?: { offset?: number; label?: string; count?: number } }).team;
-    const selectedCase = 'case' in e ? e.case : undefined;
+    const teamMeta = (e as Partial<TeamGraphEdge>).team;
+    const entry = teamMeta?.kind === 'entry';
+    const teamHandle = teamMeta?.side ? '$return' : '$control';
     const origin = byId.get(from(e))!;
     const running =
       !teamMeta &&
@@ -373,44 +390,30 @@ function View(props: CanvasProps) {
             : e.kind === 'data'
               ? portColor(origin.shape.outputs[e.from[1]])
               : 'var(--muted-2)';
-    const branch = textBranch(e);
-    const label = branch ? (branch==='yes'?'是':'否')+(e.kind==='feedback'?' · 退回 · 上限 '+(e.limit??3):' · 控制') :
-      e.kind === 'data' && e.when === undefined && selectedCase === undefined
-        ? ''
-        : (e.kind === 'data' ? e.from[1] : e.kind === 'memory' ? memoryAccessLabel[e.from[1]] : e.kind === 'feedback' ? '反馈' : '控制') +
-          (e.when === undefined ? '' : e.when ? ' · 是' : ' · 否') +
-          (selectedCase === undefined ? '' : ' · ' + selectedCase) +
-          (e.kind === 'feedback' && e.limit !== undefined ? ' · 上限 ' + e.limit : '');
+    const { label, sourceHandle, targetHandle } = canvasEdge(e, origin.binary);
     return {
       id: String(i),
       reconnectable: !readOnly && !frame && !!props.onReconnect && e.kind !== 'feedback',
       source: from(e),
       target: to(e),
-      type: teamMeta ? 'team' : readOnly ? 'default' : 'labeled',
+      type: teamMeta ? 'team' : 'labeled',
       animated: running && e.kind === 'control',
-      data: teamMeta
-        ? { offset: teamMeta.offset ?? 0, label: teamMeta.label ?? '' }
-        : readOnly
-          ? undefined
-          : { label },
-      sourceHandle:
-        teamMeta
-          ? '$control'
-          : e.kind === 'memory' ? memoryHandleFor(e.from[1]) : Array.isArray(e.from) ? e.from[1] : '$control',
-      targetHandle:
-        teamMeta
-          ? '$control'
-          : e.kind === 'memory' ? memoryHandle : Array.isArray(e.to) ? e.to[1] : '$control',
-      markerEnd: { type: MarkerType.ArrowClosed, color: stroke },
+      data: teamMeta ?? { label },
+      sourceHandle: teamMeta ? teamHandle : sourceHandle,
+      targetHandle: teamMeta ? teamHandle : targetHandle,
+      markerEnd: teamMeta ? undefined : { type: MarkerType.ArrowClosed, color: stroke },
+      ariaLabel: teamMeta?.label,
+      selectable: !entry,
+      focusable: !entry,
       labelStyle: { fill: 'var(--ink-2)' },
       labelBgStyle: { fill: 'var(--surface)' },
       ...(teamMeta ? {} : { label }),
-      className: teamMeta ? 'team-edge' : e.kind === 'memory' ? 'memory-edge' : undefined,
+      className: teamMeta ? 'team-edge team-' + teamMeta.kind : e.kind === 'memory' ? 'memory-edge' : undefined,
       style: {
         strokeWidth: teamMeta ? (edge === i ? 2.8 : 1.8) : edge === i || running ? 3 : 1.7,
         stroke,
         strokeDasharray: teamMeta
-          ? '7 5'
+          ? entry ? undefined : '7 5'
           : e.kind === 'memory'
             ? '2 5'
             : e.kind === 'control'
@@ -511,7 +514,8 @@ function View(props: CanvasProps) {
               if (event) manual.current = true;
             }}
             onMoveEnd={(_, viewport) => {
-              if (!viewKey) remember({ viewport });
+              // Only user-adjusted team views should pin a later layout to this viewport.
+              if (!viewKey && (!props.dependenciesOnly || manual.current)) remember({ viewport });
             }}
             zoomOnDoubleClick={!readOnly && !props.onSearch}
             onPaneContextMenu={
@@ -558,6 +562,7 @@ function View(props: CanvasProps) {
                 props.onEnter?.(n.id);
             }}
             onEdgeClick={(event, e) => {
+              if (!e.selectable) return;
               if (!readOnly && !frame) {
                 setEdgeAnchor(event.clientX || event.clientY
                   ? flow.screenToFlowPosition({ x: event.clientX, y: event.clientY })

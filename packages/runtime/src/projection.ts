@@ -8,11 +8,17 @@ function portLabels(ports: unknown): Record<string, string> | undefined {
   return Object.fromEntries(ports.map(({ id, label }) => [id, label]));
 }
 
-export function graph(f: Frame, definition?: Graph, workflows?: ReadonlyMap<string, Graph>): PublicFrame {
+function graphLabels(
+  compiled: Graph,
+  definition?: Graph,
+  workflows?: ReadonlyMap<string, Graph>,
+  frame?: Frame,
+  children?: Map<string, Graph>,
+) {
   const sourceNodes = new Map(definition?.nodes.map((node) => [node.id, node]));
-  const children = new Map<string, Graph>();
   const labels: NonNullable<PublicFrame['portLabels']> = {};
-  for (const node of f.graph.nodes) {
+  for (const node of compiled.nodes) {
+    let nested: PublicFrame['portLabels'];
     const source = sourceNodes.get(node.id);
     let inputs: Record<string, string> | undefined;
     let outputs: Record<string, string> | undefined;
@@ -24,13 +30,23 @@ export function graph(f: Frame, definition?: Graph, workflows?: ReadonlyMap<stri
         ? source.config.graph as Graph
         : source?.type === 'call' ? workflows?.get(String(source.config.workflowId)) : undefined;
       if (child) {
-        children.set(node.id, child);
+        children?.set(node.id, child);
+        if (!frame?.slots[node.id]?.child && node.config.graph) {
+          nested = graphLabels(node.config.graph as Graph, child, workflows);
+        }
         inputs = portLabels(child.nodes.find((item) => item.type === 'start')?.config.outputs);
         outputs = portLabels(child.nodes.find((item) => item.type === 'end')?.config.inputs);
       }
     }
-    if (inputs || outputs) labels[node.id] = { ...(inputs && { inputs }), ...(outputs && { outputs }) };
+    if (inputs || outputs || nested)
+      labels[node.id] = { ...(inputs && { inputs }), ...(outputs && { outputs }), ...(nested && { child: nested }) };
   }
+  return Object.keys(labels).length ? labels : undefined;
+}
+
+export function graph(f: Frame, definition?: Graph, workflows?: ReadonlyMap<string, Graph>): PublicFrame {
+  const children = new Map<string, Graph>();
+  const labels = graphLabels(f.graph, definition, workflows, f, children);
   const project = (s: Slot): PublicSlot => ({
     node: s.node,
     id: s.id,
@@ -48,7 +64,7 @@ export function graph(f: Frame, definition?: Graph, workflows?: ReadonlyMap<stri
     id: f.id,
     status: f.status,
     graph: f.graph,
-    ...(Object.keys(labels).length ? { portLabels: labels } : {}),
+    ...(labels ? { portLabels: labels } : {}),
     slots: slots(f).map(project),
     history: f.history.map(project),
     ...(f.feedbackCounts ? { feedbackCounts: { ...f.feedbackCounts } } : {}),

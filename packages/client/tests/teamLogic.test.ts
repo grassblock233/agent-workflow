@@ -13,8 +13,8 @@ import { processHistory, speakerHeaders, withLiveFragments } from '../src/run/pr
 import { nodeKind, nodeTitle } from '../src/workflow/graph';
 import { arrange, flatten, overview } from '../src/workflow/overview';
 import {
-  TEAM_EDGE_OFFSET,
   TEAM_ORCHESTRATOR_ID,
+  type TeamGraphEdge,
   buildTeamGraphModel,
   dependencyRanks,
   filterTeamMessages,
@@ -314,7 +314,22 @@ test('轮次、计划与团队选择列表以槽/版本/团队 ID 为键', () =>
   assert.equal(oldModel.orchestrator.overlay?.round, 1);
 });
 
-test('团队图复用普通 Agent 节点与任务依赖；同向合并、自环/未认领不画、反向错开、成环安全', () => {
+test('团队激活时即按计划连线，指定成员优先于推荐成员，认领后跟随实际负责人', () => {
+  const tasks = plan(1).tasks;
+  const initial = buildTeamGraphModel({ team: team({ tasks }) });
+  assert.deepEqual(initial.edges.map(e => e.key), ['m-db->m-api', 'm-api->m-test', 'm-ui->m-test']);
+  assert.equal(initial.edges[0].pairs[0].state, 'pending');
+  assert.equal(initial.edges[0].pairs[0].ready, false);
+  assert.deepEqual(initial.layout, buildTeamGraphModel({ team: team() }).layout);
+  const route = (fields: Partial<TeamTaskView>) => buildTeamGraphModel({
+    team: team({ tasks: [tasks[0], { ...tasks[1], recommendedId: 'm-api', ...fields }] }),
+  }).edges.map(e => e.key);
+  assert.deepEqual(route({ assignee: '前端开发' }), ['m-db->m-ui']);
+  assert.deepEqual(route({ owner: 'm-test' }), ['m-db->m-test']);
+  assert.deepEqual(route({ member: '', recommendedId: undefined }), []);
+});
+
+test('团队图复用普通 Agent 节点与任务依赖；同向合并、无自环、反向错开、成环安全', () => {
   const b = board();
   const selection = resolveTeamSelection(b, { follow: true });
   const model = buildTeamGraphModel({
@@ -335,14 +350,16 @@ test('团队图复用普通 Agent 节点与任务依赖；同向合并、自环/
   // Layout: orchestrator above every member.
   const orch = model.layout[TEAM_ORCHESTRATOR_ID];
   assert.ok(model.members.every((m) => model.layout[m.id].y > orch.y));
-  // A verified dependency is retained. D is still unclaimed, so B→D and C→D are not drawn.
-  assert.deepEqual(model.edges.map((edge) => edge.key), ['m-db->m-api']);
+  // Keep both incoming dependencies while D is waiting for its prerequisites.
+  assert.deepEqual(model.edges.map((edge) => edge.key), ['m-db->m-api', 'm-api->m-test', 'm-ui->m-test']);
   assert.equal(model.edges[0].pairs.length, 1);
-  // The graph has only task-dependency control edges; messages never become edges.
-  assert.equal(model.graph.edges.length, model.edges.length);
+  // Entry arrows follow dependencies without shifting inspector indices or entering the overview.
+  assert.deepEqual(model.graph.edges.slice(0, model.edges.length), model.memberGraph.edges);
+  assert.deepEqual(model.graph.edges.slice(model.edges.length).map(e => [e.from, e.to]),
+    ['m-db', 'm-ui'].map(id => [TEAM_ORCHESTRATOR_ID, id]));
   assert.ok(model.graph.edges.every((edge) => edge.kind === 'control'));
 
-  // Unclaimed B: task list still shows it, but no fabricated owner or dependency line.
+  // The proposed endpoint keeps both arrows without claiming B.
   const unclaimed = team({
     tasks: [
       task({ id: 'A', title: '数据库迁移', member: '数据库开发', owner: 'm-db', sha: 'sha-a' }),
@@ -358,7 +375,7 @@ test('团队图复用普通 Agent 节点与任务依赖；同向合并、自环/
     team: unclaimed,
     ownerNode: supervisor,
   });
-  assert.deepEqual(unclaimedModel.edges.map((edge) => edge.key), ['m-ui->m-test']);
+  assert.deepEqual(unclaimedModel.edges.map((edge) => edge.key), model.edges.map(e => e.key));
   const unclaimedTask = unclaimedModel.tasks.find((entry) => entry.id === 'B')!;
   const owner = teamTaskOwner(unclaimedTask, { board: unclaimedBoard, team: unclaimed, preview: false });
   assert.equal(owner.pending, true);
@@ -378,6 +395,8 @@ test('团队图复用普通 Agent 节点与任务依赖；同向合并、自环/
     preview: true,
   });
   assert.equal(previewModel.preview, true);
+  assert.deepEqual(previewModel.graph.edges.filter(e => e.from === TEAM_ORCHESTRATOR_ID).map(e => e.to),
+    ['preview:1:0', 'preview:1:2']);
   assert.equal(previewModel.members.every((item) => item.kind === 'preview'), true);
   assert.deepEqual(previewModel.edges.map((edge) => edge.key).sort(), [
     'preview:1:0->preview:1:1',
@@ -413,7 +432,7 @@ test('团队图复用普通 Agent 节点与任务依赖；同向合并、自环/
   // B1→B2 is a same-member dependency: kept in the task list only.
   assert.equal(mergedModel.edges.some((edge) => edge.key.includes('m-api->m-api')), false);
 
-  // Two members depend on each other across tasks: keep both arrows, offset opposite paths.
+  // Opposite dependencies must leave the downward path centered.
   const cyclic = team({
     tasks: [
       task({ id: 'X', title: 'A 前置', member: '数据库开发', owner: 'm-db', sha: 'sha-x' }),
@@ -426,8 +445,14 @@ test('团队图复用普通 Agent 节点与任务依赖；同向合并、自环/
   const forward = cyclicModel.edges.find((edge) => edge.key === 'm-db->m-api')!;
   const reverse = cyclicModel.edges.find((edge) => edge.key === 'm-api->m-db')!;
   assert.ok(forward && reverse);
-  assert.equal(forward.offset, TEAM_EDGE_OFFSET);
-  assert.equal(reverse.offset, -TEAM_EDGE_OFFSET);
+  assert.equal(forward.back, false);
+  assert.equal(reverse.back, true);
+  const pair = buildTeamGraphModel({ team: { ...cyclic, members: cyclic.members.slice(0, 2) } });
+  const routes = pair.graph.edges as TeamGraphEdge[];
+  assert.deepEqual(routes.map(e => e.team.kind), ['dependency', 'dependency', 'entry']);
+  assert.equal(routes[0].team.side, undefined);
+  assert.equal(routes[0].team.lane, undefined);
+  assert.equal(routes[1].team.side, true);
   assert.equal(cyclicModel.edges.length, 2);
   for (const memberNode of cyclicModel.members) {
     const pos = cyclicModel.layout[memberNode.id];
@@ -452,7 +477,6 @@ test('团队图复用普通 Agent 节点与任务依赖；同向合并、自环/
   const backOnly = cycle3Model.edges.find((edge) => edge.key === 'm-ui->m-db')!;
   assert.ok(backOnly);
   assert.equal(backOnly.back, true);
-  assert.equal(backOnly.offset, TEAM_EDGE_OFFSET);
 });
 
 test('成员状态映射回普通节点状态；任务状态、负责人与依据可查', () => {
@@ -485,6 +509,12 @@ test('成员状态映射回普通节点状态；任务状态、负责人与依�
   });
   // A coordination call without a task must not inherit the reason of an unrelated owned task.
   assert.equal(teamMemberOverlay(tasklessRunning.members[0], tasklessRunning)?.reason, undefined);
+  const resumed = team({
+    ...tasklessRunning,
+    assignments: [{ id: 'a-run', member: 'm-run', started: 1, task: 'A' }],
+  });
+  assert.equal(teamMemberOverlay(resumed.members[0], resumed)?.reason, undefined);
+  assert.equal(teamMemberOverlay({ ...resumed.members[0], status: 'waiting' }, resumed)?.reason, '等待并发名额');
   // Only ordinary NodeStatus values are emitted.
   const ordinary = new Set([
     'pending', 'running', 'waiting', 'paused', 'completed', 'failed', 'blocked',

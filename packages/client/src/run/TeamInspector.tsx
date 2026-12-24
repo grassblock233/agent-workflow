@@ -1,7 +1,7 @@
 import Icon from '../primitives/Icon';
 import { TeamText } from './CollapsibleText';
 import type { PublicFrame, TeamBoardView } from '@weave/contracts';
-import { NodeRunPanel, RunEmptyState } from './RunInspector';
+import { NodeRunPanel, RunEmptyState, RunNotice } from './RunInspector';
 import type { RunSnapshot } from './types';
 import { useRunTrace } from './useRunTrace';
 import type { FragmentStore } from '../conversation/discussionRows';
@@ -174,7 +174,11 @@ export function TeamRunInspector({ context, selected }: TeamNodeProps) {
       } : undefined}
     >
       {selected.overlay?.reason && (
-        <p role="status" className="run-inspector-reason">等待/失败原因：{selected.overlay.reason}</p>
+        <RunNotice
+          key={JSON.stringify([runId, frameId, team?.id, selected.id, selected.overlay.reason])}
+          kind="reason"
+          text={selected.overlay.reason}
+        />
       )}
       {!trace.enabled && !messages?.length && (
         <p className="run-hint">
@@ -286,12 +290,12 @@ export function TeamEdgeInspector({
         {plan && <span className="team-badge">计划 v{plan.version}</span>}
       </div>
       <p className="team-edge-endpoints">
-        前置负责人 {ownerButton(edge.fromNodeId, edge.fromName)}
+        前置成员 {ownerButton(edge.fromNodeId, edge.fromName)}
         <span aria-hidden="true"> → </span>
-        依赖负责人 {ownerButton(edge.toNodeId, edge.toName)}
+        后续成员 {ownerButton(edge.toNodeId, edge.toName)}
       </p>
       <p className="run-hint">
-        箭头从前置任务负责人指向依赖任务负责人；同向任务对已合并，反向依赖保留并错开。
+        待认领任务按指定或推荐成员连线，认领后显示实际负责人。所有前置任务核验通过后，才能认领后续任务。
       </p>
       {edge.pairs.map((pair) => (
         <EdgePair key={pair.key} pair={pair} context={context} />

@@ -1,3 +1,4 @@
+import Select from '../primitives/Select';
 import { useRef, useState, type FormEvent, type RefObject } from 'react';
 import type { Resource, Workflow } from '@weave/contracts';
 import Icon from '../primitives/Icon';
@@ -109,7 +110,7 @@ export default function NewWorkflowDialog({
           {mode === 'create' && (
             <div className="proj-field">
               <label className="proj-label" htmlFor="workflow-template">工作流模板</label>
-              <select id="workflow-template" value={templateId} disabled={busy}
+              <Select id="workflow-template" value={templateId} disabled={busy}
                 onChange={event => setTemplateId(event.target.value)}>
                 <option value="">空白工作流</option>
                 {[true, false].map(builtIn => {
@@ -120,10 +121,12 @@ export default function NewWorkflowDialog({
                     </optgroup>
                   );
                 })}
-              </select>
-              <small className="proj-hint">
-                {selected ? selected.value.graph.nodes.map(n => n.label || n.id).join(' · ') : '用户输入连接到出口'}
-              </small>
+              </Select>
+              {selected && (
+                <small className="proj-hint">
+                  {selected.value.graph.nodes.map(n => n.label || n.id).join(' · ')}
+                </small>
+              )}
             </div>
           )}
           <div className="proj-field">
