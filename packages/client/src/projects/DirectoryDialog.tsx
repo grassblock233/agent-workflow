@@ -55,6 +55,7 @@ export default function DirectoryDialog({
 }: Props) {
   const dialog = useRef<HTMLDialogElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
+  const search = useRef<HTMLInputElement>(null);
   const alert = useRef<HTMLParagraphElement>(null);
   const pending = useRef<AbortController | null>(null);
   const listedPath = useRef<string | undefined>(undefined);
@@ -128,7 +129,7 @@ export default function DirectoryDialog({
   }, [browse, initialPath]);
 
   useLayoutEffect(() => {
-    if (listing) heading.current?.focus();
+    if (listing && document.activeElement !== search.current) heading.current?.focus();
   }, [listing]);
   useLayoutEffect(() => {
     if (problem) alert.current?.focus();
@@ -229,6 +230,7 @@ export default function DirectoryDialog({
             <Icon name="search" size={14} />
             <input
               type="search"
+              ref={search}
               aria-label="搜索当前目录"
               placeholder="搜索当前目录"
               value={filter}
@@ -274,6 +276,11 @@ export default function DirectoryDialog({
                 >
                   重新读取
                 </button>
+                {!listing && problem.path && (
+                  <button type="button" className="proj-btn" disabled={busy} onClick={() => browse('')}>
+                    浏览主目录
+                  </button>
+                )}
               </div>
             </div>
           )}
