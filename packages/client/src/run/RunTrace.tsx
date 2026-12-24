@@ -28,6 +28,10 @@ const toolState: Record<string, string> = {
   success: '成功',
   error: '失败',
   failed: '失败',
+  denied: '已拒绝',
+  rejected: '已拒绝',
+  timeout: '超时',
+  unknown: '未知',
   waiting: '等待中',
   cancelled: '已取消',
   pending: '待执行',
@@ -46,8 +50,12 @@ function toolTarget(tool: Values) {
 }
 
 export function toolFailure(tool: Values) {
-  const code = (tool.result as Values | undefined)?.code;
-  if (typeof code !== 'string') return '';
+  const result = tool.result as Values | undefined;
+  const code = result?.code;
+  if (typeof code !== 'string') {
+    const message = result?.message ?? result?.error;
+    return typeof message === 'string' ? message : '';
+  }
   if (tool.name === 'finish_task' && code.startsWith('UNKNOWN_OUTPUT '))
     return '当前角色未声明输出字段「' + code.slice('UNKNOWN_OUTPUT '.length) + '」，本次提交未被接受。';
   return code;
@@ -56,7 +64,7 @@ export function toolFailure(tool: Values) {
 const ToolDetails = memo(function ToolDetails({ tool }: { tool: Values }) {
   const [open, setOpen] = useState(false);
   const status = toolStatus(tool);
-  const reason = status === '失败' ? toolFailure(tool) : '';
+  const reason = /失败|拒绝|超时/.test(status) ? toolFailure(tool) : '';
   return (
     <details className="run-trace-tool" onToggle={(event) => setOpen(event.currentTarget.open)}>
       <summary>

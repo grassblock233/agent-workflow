@@ -6,6 +6,7 @@ import { activityPreview, processRows, splitReply } from '../src/run/processWind
 import { ToolActivityList } from '../src/run/ProcessView';
 import { loadTraceRefresh } from '../src/run/runLogic';
 import { TraceDetail } from '../src/run/RunTrace';
+import { TraceTools, toolFailure } from '../src/run/RunTrace';
 
 test('活动预览只给截断内容标记省略号，保留边界处完整字符', () => {
   const prefix = '中'.repeat(159);
@@ -29,6 +30,15 @@ test('过程详情遇到结束时间早于开始时间时不伪造耗时', () =>
     },
   }));
   assert.doesNotMatch(markup, /耗时/);
+});
+
+test('工具拒绝或超时时显示可读状态和错误原因', () => {
+  const denied = renderToStaticMarkup(createElement(TraceTools, {
+    tools: [{ name: '写入文件', status: 'denied', result: { message: '需要用户确认' } }],
+  }));
+  assert.match(denied, /已拒绝/);
+  assert.match(denied, /需要用户确认/);
+  assert.equal(toolFailure({ result: { error: '连接超时' } }), '连接超时');
 });
 
 test('任务简介跨越代理对时以实际分段数为准', () => {
