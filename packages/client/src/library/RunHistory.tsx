@@ -1,12 +1,13 @@
 import Select from '../primitives/Select';
-import { useCallback, useEffect, useState } from 'react';
+import { searchRunHistory } from './logic';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ProjectRun } from '@weave/contracts';
 import { status } from '../api/index';
 import { projects } from '../api/projects';
 import Icon from '../primitives/Icon';
 import { formatDateTime, formatOpenedAt, simpleError } from '../projects/logic';
 import { isActiveRunStatus, isLiveRootRun } from '../projects/runBinding';
-import { filterRuns, filterRunsByWorkflow, pendingTotal, runStatusGroup, type RunFilter } from './logic';
+import { filterRuns, filterRunsByWorkflow, historyWorkflowOptions, pendingTotal, runStatusGroup, type RunFilter } from './logic';
 
 const runIcons = {
   active: 'clock-history',
@@ -17,6 +18,7 @@ const runIcons = {
 
 const filters: { id: RunFilter; label: string }[] = [
   { id: 'all', label: '全部' },
+  { id: 'active', label: '记录时未结束' },
   { id: 'completed', label: '已完成' },
   { id: 'failed', label: '失败或阻塞' },
   { id: 'cancelled', label: '已取消' },
@@ -41,38 +43,61 @@ export default function RunHistory({
   const [error, setError] = useState('');
   const [filter, setFilter] = useState<RunFilter>('all');
   const [workflow, setWorkflow] = useState('');
+  const [query, setQuery] = useState('');
   const [loading, setLoading] = useState(true);
 
-  const load = useCallback(async () => {
+  const pendingLoad = useRef<AbortController | null>(null);
+  const load = useCallback(async (background = false) => {
+    if (background && pendingLoad.current) return;
+    pendingLoad.current?.abort();
+    const controller = new AbortController();
+    pendingLoad.current = controller;
+    if (!background) setLoading(true);
     try {
-      const list = await projects.runs(projectId);
+      const list = await projects.runs(projectId, controller.signal);
+      if (controller.signal.aborted) return;
       setRuns(list);
       setError('');
     } catch (failure) {
+      if (controller.signal.aborted) return;
       setError(simpleError(failure, '无法读取运行历史，请重试。'));
     } finally {
-      setLoading(false);
+      if (pendingLoad.current === controller) {
+        pendingLoad.current = null;
+        setLoading(false);
+      }
     }
   }, [projectId]);
 
   useEffect(() => {
+    setRuns(undefined);
+    setQuery('');
+    setError('');
+    setWorkflow('');
+    setFilter('all');
     void load();
+    return () => {
+      pendingLoad.current?.abort();
+      pendingLoad.current = null;
+    };
   }, [load]);
 
   // Mirrors can still record a non-terminal status; poll while any listed run may still change.
   const hasRecordedActive = !!runs?.some(
-    (run) => !isLiveRootRun(run) && isActiveRunStatus(run.status),
+    (run) => isActiveRunStatus(run.status),
   );
   useEffect(() => {
     if (!hasRecordedActive) return;
-    const timer = window.setInterval(() => void load(), 5000);
+    const timer = window.setInterval(() => void load(true), 5000);
     return () => window.clearInterval(timer);
   }, [hasRecordedActive, load]);
 
   const history = (runs ?? []).filter((run) => !isLiveRootRun(run));
-  const scoped = filterRunsByWorkflow(history, workflow);
+  const options = historyWorkflowOptions(workflowNames, history);
+  const selectedWorkflow = options.has(workflow) ? workflow : '';
+  const scoped = searchRunHistory(filterRunsByWorkflow(history, selectedWorkflow), workflowNames, query);
   const visible = filterRuns(scoped, filter);
-  const pending = pendingTotal(scoped);
+  const pending = pendingTotal(visible);
   const count = (id: RunFilter) =>
     id === 'all' ? scoped.length : scoped.filter((run) => runStatusGroup(run.status) === id).length;
   const activeHidden = (runs ?? []).filter((run) => isLiveRootRun(run)).length;
@@ -109,12 +134,17 @@ export default function RunHistory({
         ))}
       </div>
       <div className="lib-toolbar lib-run-toolbar">
-        {workflowNames.size > 0 && (
+        <label className="proj-search">
+          <Icon name="search" size={14} />
+          <input type="search" aria-label="搜索运行历史" placeholder="工作流名称、标题或 ID"
+            value={query} onChange={event => setQuery(event.target.value)} />
+        </label>
+        {options.size > 0 && (
           <label className="lib-workflow-filter">
             <span>工作流</span>
-            <Select value={workflow} onChange={(event) => setWorkflow(event.target.value)}>
+            <Select value={selectedWorkflow} onChange={(event) => setWorkflow(event.target.value)}>
               <option value="">全部工作流</option>
-              {Array.from(workflowNames, ([id, name]) => (
+              {Array.from(options, ([id, name]) => (
                 <option key={id} value={id}>
                   {name}
                 </option>
@@ -124,20 +154,18 @@ export default function RunHistory({
         )}
         {pending > 0 && (
           <span className="proj-badge warn">
-            <Icon name="clock-history" size={11} /> {pending} 项待处理
+            <Icon name="clock-history" size={11} /> 记录时有 {pending} 项待处理
           </span>
         )}
         {activeHidden > 0 && (
-          <span className="proj-hint">另有 {activeHidden} 条进行中的运行，请从工作流标签进入并终止。</span>
+          <span className="proj-hint">另有 {activeHidden} 条进行中的运行，可从工作流标签查看。</span>
         )}
         <div className="lib-head-actions">
           <button
             type="button"
             className="proj-btn"
-            onClick={() => {
-              setLoading(true);
-              void load();
-            }}
+            disabled={loading}
+            onClick={() => void load()}
           >
             <Icon name="arrow-clockwise" size={14} /> 刷新
           </button>
@@ -167,12 +195,13 @@ export default function RunHistory({
                           : '')
                       }
                     >
-                      {isLiveRootRun(run) ? status(run.status) : '记录时 ' + status(run.status)}
+                      记录时 {status(run.status)}
                     </span>
-                    {run.pending > 0 && <span className="proj-badge warn">{run.pending} 待处理</span>}
+                    {run.pending > 0 && <span className="proj-badge warn">记录时待处理 {run.pending}</span>}
                   </span>
                   <small>
                     创建 {formatDateTime(run.createdAt)} · 更新 {formatOpenedAt(run.updatedAt)}
+                    {' · 运行 ID ' + run.id}
                     {workflowNames.has(run.workflowId)
                       ? run.title !== workflowNames.get(run.workflowId) && ` · 运行时标题 ${run.title}`
                       : ` · 工作流 ${run.workflowId}`}
@@ -186,10 +215,13 @@ export default function RunHistory({
       ) : runs && !visible.length ? (
         <div className="lib-empty">
           <Icon name="clock-history" size={24} />
-          <strong>{runs.length ? '当前过滤条件下没有运行' : '还没有运行记录'}</strong>
-          {runs.length > 0 && <p>切换到“全部”查看其他状态的运行。</p>}
-          {runs.length ? (
-            <button type="button" className="proj-btn" onClick={() => setFilter('all')}>
+          <strong>{history.length ? '当前过滤条件下没有运行' : activeHidden ? '运行结束后会显示在这里' : '还没有运行记录'}</strong>
+          {history.length ? (
+            <button type="button" className="proj-btn" onClick={() => {
+              setFilter('all');
+              setWorkflow('');
+              setQuery('');
+            }}>
               查看全部
             </button>
           ) : (
