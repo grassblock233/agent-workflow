@@ -85,7 +85,7 @@ function verify(pass: boolean) {
     answer(
       '',
       call('shell', {
-        command: 'node --permission --allow-fs-read=. --test --test-isolation=none delete.test.cjs',
+        command: 'node --permission --allow-fs-read=. --test --experimental-test-isolation=none delete.test.cjs',
       }),
     ),
     (r: Request) => {

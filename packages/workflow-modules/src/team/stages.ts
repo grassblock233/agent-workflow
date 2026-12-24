@@ -277,7 +277,7 @@ export async function integrate(rt: TeamRuntime, ctx: Execution, b: ExecutionBoa
 }
 type ReviewState = { verdict?: ReviewRecord['verdict']; refs?: string[]; diff?: string };
 // Only allow a foreground test file under the candidate. No shell fragments or cwd override.
-const verificationCommand = 'node --permission --allow-fs-read=. --test --test-isolation=none ';
+const verificationCommand = 'node --permission --allow-fs-read=. --test --experimental-test-isolation=none ';
 export function reviewCommand(args: unknown) {
   const input = args as { command?: unknown; cwd?: unknown; background?: unknown };
   if (
