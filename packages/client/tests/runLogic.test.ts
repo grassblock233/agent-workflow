@@ -105,6 +105,19 @@ const trace = (id: string, type: string, detail: unknown, time = t0): Trace => (
   detail,
 });
 
+test('调用记录遇到空续页或游标停滞时提示重试，避免展示不完整结果', async () => {
+  const entries = [trace('a', 'business', {})];
+  for (const next of [0, -1, 0.5, NaN]) {
+    const fetch = async () => ({ entries, more: true, next });
+    await assert.rejects(loadTraceRefresh(fetch, 0, true), /分页未前进/);
+    await assert.rejects(loadTraceMore(fetch, { entries: [], next: 0 }), /分页未前进/);
+  }
+  const empty = async () => ({ entries: [], more: true, next: 1 });
+  await assert.rejects(loadTraceRefresh(empty, 0, true), /分页未前进/);
+  const last = async () => ({ entries: [], more: false, next: 1 });
+  assert.deepEqual((await loadTraceMore(last, { entries, next: 1 })).entries, entries);
+});
+
 test('trace 级别、类型标签与摘要与底部面板保持一致', () => {
   assert.equal(traceLevel(trace('a', 'run.created', {})), 'info');
   assert.equal(traceLevel(trace('b', 'team.failed', {})), 'error');

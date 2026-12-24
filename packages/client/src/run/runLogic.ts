@@ -495,8 +495,12 @@ export function mergeTraceEntries(previous: readonly Trace[], incoming: readonly
 }
 
 function traceNext(page: TracePage, after: number): number {
-  const next = Number(page.next);
-  return Number.isFinite(next) && next >= after ? next : after + page.entries.length;
+  const fallback = after + page.entries.length;
+  const next = page.next ?? fallback;
+  if (page.more && (!page.entries.length || !Number.isSafeInteger(next) || next <= after)) {
+    throw new Error('调用记录分页未前进，请刷新后重试。');
+  }
+  return Number.isSafeInteger(next) && next >= after ? next : fallback;
 }
 
 /**
@@ -527,7 +531,6 @@ export async function loadTraceRefresh(
     next = traceNext(page, after);
     more = page.more;
     remaining -= page.entries.length;
-    if (!page.entries.length || next <= after) break;
     if (more && wasComplete && typeof window !== 'undefined')
       await new Promise(resolve => window.setTimeout(resolve, 0));
   } while (more && (remaining > 0 || wasComplete));
