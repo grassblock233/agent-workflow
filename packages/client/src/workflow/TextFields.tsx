@@ -312,7 +312,7 @@ export function DecisionFields({
               value={String(config.model ?? '')}
               onChange={(e) => patch({ model: e.target.value || undefined })}
             >
-              <option value="">默认模型</option>
+              <option value="">工程默认</option>
               {!!config.model && !models.some((m) => m.id === config.model) && (
                 <option value={String(config.model)}>{String(config.model)}（不可用）</option>
               )}
