@@ -119,6 +119,11 @@ export function isActiveRun(run: Pick<Summary, 'status' | 'pending'>): boolean {
 
 export type BackgroundRunGroup = { projectId: string; name: string; runs: Summary[] };
 
+function updatedTimestamp(value: string): number {
+  const time = Date.parse(value);
+  return Number.isFinite(time) ? time : 0;
+}
+
 /** 欢迎页后台任务入口：按工程聚合仍在运行的根运行，名称优先取最近记录。 */
 export function groupBackgroundRuns(
   runs: Summary[],
@@ -137,12 +142,12 @@ export function groupBackgroundRuns(
       projectId,
       name: names.get(projectId) ?? projectId,
       runs: [...list].sort(
-        (left, right) => Date.parse(right.updatedAt) - Date.parse(left.updatedAt),
+        (left, right) => updatedTimestamp(right.updatedAt) - updatedTimestamp(left.updatedAt),
       ),
     }))
     .sort((left, right) => {
-      const leftTime = Math.max(...left.runs.map((run) => Date.parse(run.updatedAt) || 0));
-      const rightTime = Math.max(...right.runs.map((run) => Date.parse(run.updatedAt) || 0));
+      const leftTime = left.runs.reduce((latest, run) => Math.max(latest, updatedTimestamp(run.updatedAt)), 0);
+      const rightTime = right.runs.reduce((latest, run) => Math.max(latest, updatedTimestamp(run.updatedAt)), 0);
       return rightTime - leftTime;
     });
 }

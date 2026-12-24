@@ -354,6 +354,20 @@ test('后台任务按工程聚合，只统计非终态或仍有待处理交互�
   );
 });
 
+test('后台任务的非法时间不会让排序变成 NaN', () => {
+  const run = (id: string, workspaceId: string, updatedAt: string): Summary =>
+    ({
+      id, version: 1, lastEventSeq: 0, status: 'running', title: id, workspaceId,
+      workflowId: 'w1', createdAt: '', updatedAt, pending: 0,
+    }) as Summary;
+  const groups = groupBackgroundRuns(
+    [run('invalid', 'p-invalid', 'unknown'), run('valid', 'p-valid', '2026-12-19T00:00:00.000Z')],
+    [],
+  );
+  assert.deepEqual(groups.map(group => group.projectId), ['p-valid', 'p-invalid']);
+  assert.deepEqual(groups[1].runs.map(item => item.id), ['invalid']);
+});
+
 test('主题与标题栏样式：浅/深色变量、拖动区域与焦点可见性', () => {
   const root = fileURLToPath(new URL('../../../', import.meta.url));
   const tokens = readFileSync(root + 'packages/client/src/theme/tokens.css', 'utf8');
