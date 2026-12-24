@@ -375,10 +375,11 @@ export function traceSummary(entry: Trace): string {
   }
   if (entry.type === 'tool') {
     const entries = Array.isArray(detail.entries) ? (detail.entries as Values[]) : [];
-    return entries
+    const names = entries
       .map((item) => String((item.call as Values | undefined)?.name ?? ''))
       .filter(Boolean)
       .join('、');
+    return names || (entries.length ? '工具调用（' + entries.length + ' 项）' : '没有工具调用记录');
   }
   const text = detail.text ?? detail.summary ?? detail.reason ?? detail.message ?? detail.task;
   return typeof text === 'string' ? compactTraceText(text) : '';
