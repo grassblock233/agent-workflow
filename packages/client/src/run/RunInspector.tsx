@@ -121,7 +121,7 @@ function TopicList({ view, slot }: { view: RunSnapshot; slot: PublicFrame['slots
   );
 }
 
-const inlineResultNodes = new Set(['input', 'constant', 'template', 'concat', 'merge', 'start', 'wait', 'end']);
+const inlineResultNodes = new Set(['input', 'constant', 'template', 'concat', 'merge', 'start', 'wait', 'end', 'subgraph', 'call']);
 
 export function NodeInspector({
   projectId,

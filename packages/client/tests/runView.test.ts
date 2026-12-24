@@ -123,7 +123,7 @@ test('输入和普通文本节点直接渲染本轮输出并保留复制操作',
   }
 });
 
-test('模块输出按端口渲染 Markdown 标题和表格，隐藏 JSON 包装', () => {
+test('模块输出直接按端口渲染 Markdown 标题和表格，不显示输出折叠栏或 JSON 包装', () => {
   for (const type of ['subgraph', 'call'] as const) {
     const root = frame('root', { nodes: [node('n', type)], edges: [] }, [
       slot('s', 'n', 'completed', {
@@ -131,8 +131,18 @@ test('模块输出按端口渲染 Markdown 标题和表格，隐藏 JSON 包装'
       }),
     ], { portLabels: { n: { outputs: { design: '设计规格', spec: '需求规格' } } } });
     const html = renderTextNode(root);
-    assert.match(html, /<summary>输出<\/summary>.*设计规格.*需求规格.*复制原文.*<h1>设计<\/h1>.*<table>.*<strong>标准<\/strong>/s, type);
-    assert.doesNotMatch(html, /另一份文档|&quot;design&quot;|\\n/, type);
+    assert.match(html, /设计规格.*需求规格.*复制原文.*<h1>设计<\/h1>.*<table>.*<strong>标准<\/strong>/s, type);
+    assert.doesNotMatch(html, /<details|<summary>输出<\/summary>|另一份文档|&quot;design&quot;|\\n/, type);
+  }
+});
+
+test('工具和条件节点保留输出折叠栏', () => {
+  for (const type of ['tool', 'condition'] as const) {
+    const root = frame('root', { nodes: [node('n', type)], edges: [] }, [
+      slot('s', 'n', 'completed', { output: { result: '**完成**' } }),
+    ]);
+    const html = renderTextNode(root);
+    assert.match(html, /<summary>输出<\/summary>.*<strong>完成<\/strong>/s, type);
   }
 });
 
