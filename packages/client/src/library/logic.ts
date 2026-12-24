@@ -170,6 +170,14 @@ export function referenceSummary(references: LibraryReference[]): string {
 
 export type RunFilter = 'all' | 'active' | 'completed' | 'failed' | 'cancelled';
 
+export function historyWorkflowOptions(names: ReadonlyMap<string, string>, rows: { workflowId: string }[]) {
+  const options = new Map(names);
+  for (const { workflowId } of rows) {
+    if (workflowId && !options.has(workflowId)) options.set(workflowId, '历史工作流 · ' + workflowId);
+  }
+  return options;
+}
+
 export function runStatusGroup(statusValue: string): Exclude<RunFilter, 'all'> {
   if (['running', 'waiting', 'pending', 'pausing', 'paused', 'cancelling'].includes(statusValue))
     return 'active';

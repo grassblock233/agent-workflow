@@ -6,7 +6,7 @@ import { projects } from '../api/projects';
 import Icon from '../primitives/Icon';
 import { formatDateTime, formatOpenedAt, simpleError } from '../projects/logic';
 import { isActiveRunStatus, isLiveRootRun } from '../projects/runBinding';
-import { filterRuns, filterRunsByWorkflow, pendingTotal, runStatusGroup, type RunFilter } from './logic';
+import { filterRuns, filterRunsByWorkflow, historyWorkflowOptions, pendingTotal, runStatusGroup, type RunFilter } from './logic';
 
 const runIcons = {
   active: 'clock-history',
@@ -89,7 +89,9 @@ export default function RunHistory({
   }, [hasRecordedActive, load]);
 
   const history = (runs ?? []).filter((run) => !isLiveRootRun(run));
-  const scoped = filterRunsByWorkflow(history, workflow);
+  const options = historyWorkflowOptions(workflowNames, history);
+  const selectedWorkflow = options.has(workflow) ? workflow : '';
+  const scoped = filterRunsByWorkflow(history, selectedWorkflow);
   const visible = filterRuns(scoped, filter);
   const pending = pendingTotal(scoped);
   const count = (id: RunFilter) =>
@@ -128,12 +130,12 @@ export default function RunHistory({
         ))}
       </div>
       <div className="lib-toolbar lib-run-toolbar">
-        {workflowNames.size > 0 && (
+        {options.size > 0 && (
           <label className="lib-workflow-filter">
             <span>工作流</span>
-            <Select value={workflow} onChange={(event) => setWorkflow(event.target.value)}>
+            <Select value={selectedWorkflow} onChange={(event) => setWorkflow(event.target.value)}>
               <option value="">全部工作流</option>
-              {Array.from(workflowNames, ([id, name]) => (
+              {Array.from(options, ([id, name]) => (
                 <option key={id} value={id}>
                   {name}
                 </option>
