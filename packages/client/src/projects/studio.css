@@ -604,6 +604,24 @@
   background: var(--paper);
   overflow: hidden;
 }
+.run-diagnostic {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 12px;
+  background: var(--amber-soft);
+  border-bottom: 1px solid var(--amber-line);
+  font-size: 13px;
+  line-height: 1.5;
+}
+.run-diagnostic span { flex: 1; min-width: 0; }
+.run-diagnostic button { flex: none; }
+.studio-run-row small.run-advice, .run-advice {
+  color: var(--ink);
+  font-size: 12px;
+  line-height: 1.6;
+  margin: 3px 0;
+}
 .studio-workspace {
   position: relative;
   flex: 1;

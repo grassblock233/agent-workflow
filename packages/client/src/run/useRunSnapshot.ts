@@ -5,6 +5,7 @@ import { createFragmentStore, type Fragment } from '../conversation/discussionRo
 import { simpleError } from '../projects/logic';
 import { RUN_POLL_MS, RUN_STREAM_EVENTS, reconnectDelay, runStreamPath } from './runLogic';
 import type { RunSnapshot } from './types';
+import { monitorProgress, QUIET_MS } from './diagnostics';
 
 const TERMINAL = ['completed', 'failed', 'cancelled', 'blocked'];
 
@@ -33,6 +34,18 @@ export function useRunSnapshot(
   const viewRef = useRef<RunSnapshot | undefined>(undefined);
   viewRef.current = view;
   const refresh = useCallback(() => bump((value) => value + 1), []);
+  const lastProgress = useRef(0);
+  const [quiet, setQuiet] = useState(false);
+  const watching = enabled && allowLive && view?.id === runId && monitorProgress(view);
+  useEffect(() => {
+    setQuiet(false);
+    if (!watching) return;
+    lastProgress.current = Date.now();
+    const timer = window.setInterval(() => {
+      setQuiet(Date.now() - lastProgress.current >= QUIET_MS);
+    }, RUN_POLL_MS);
+    return () => clearInterval(timer);
+  }, [watching, projectId, runId, view?.version, view?.lastEventSeq]);
 
   useEffect(() => {
     if (!enabled || !runId) return;
@@ -116,6 +129,8 @@ export function useRunSnapshot(
             else if (type === 'reasoning-summary') fragment.summary = text;
             else return;
             pending.push([invocationId, fragment]);
+            lastProgress.current = Date.now();
+            setQuiet(false);
             if (!fragmentTimer) fragmentTimer = window.setTimeout(publishFragments, 64);
           }
         } catch {
@@ -129,6 +144,8 @@ export function useRunSnapshot(
       }
       const seq = Number((event as MessageEvent).lastEventId);
       if (!Number.isFinite(seq) || seq <= lastEventSeq) return;
+      lastProgress.current = Date.now();
+      setQuiet(false);
       lastEventSeq = seq;
       if (debounce) return;
       debounce = window.setTimeout(() => {
@@ -226,5 +243,5 @@ export function useRunSnapshot(
     // refreshToken intentionally re-runs the loader to reconnect from a fresh snapshot.
   }, [projectId, runId, refreshToken, externalRefresh, enabled, allowLive, fragments]);
 
-  return { view, online, notice, notify, loadingError, fragments, refresh };
+  return { view, online, notice, notify, loadingError, fragments, refresh, quiet: watching && quiet };
 }

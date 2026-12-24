@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { failureAdvice, monitorProgress } from '../src/run/diagnostics';
 import test from 'node:test';
 import type { Graph, ProjectInfo, PublicFrame, PublicSlot, Snapshot, Trace } from '@weave/contracts';
 import {
@@ -195,6 +196,27 @@ test('discussionItems 保留顺序并标出角色与节点', () => {
   );
 });
 
+test('无进度提醒仅监测正在执行且没有待办的本机运行', () => {
+  const active = { live: true, status: 'running', pending: 0 } as const;
+  assert.equal(monitorProgress(active), true);
+  assert.equal(monitorProgress({ ...active, live: false }), false);
+  assert.equal(monitorProgress({ ...active, pending: 1 }), false);
+  for (const status of ['waiting', 'paused', 'cancelling', 'cancelled', 'failed', 'completed'] as const)
+    assert.equal(monitorProgress({ ...active, status }), false);
+});
+
+test('失败建议按错误码分类，保留未知原因且取消不显示修复建议', () => {
+  assert.match(failureAdvice('HTTP_429: provider'), /限流/);
+  assert.match(failureAdvice('MCP_TIMEOUT'), /MCP/);
+  assert.match(failureAdvice('TIMEOUT'), /网络/);
+  assert.match(failureAdvice('AUTH_FAILED'), /密钥/);
+  const diagnose = (status: Snapshot['status'], reason?: string) =>
+    issuesFor({ missing: [] }, snapshot({ status, reason }))[0];
+  assert.match(diagnose('failed').advice!, /工具调用/);
+  assert.equal(diagnose('blocked', 'UNRECOGNIZED').detail, 'UNRECOGNIZED');
+  assert.equal(diagnose('cancelled', '用户取消').advice, undefined);
+});
+
 test('issuesFor 汇总缺失依赖、失败/阻塞节点、未核对操作、导出冲突与清理', () => {
   const graph: Graph = {
     nodes: [node('ok', '正常'), node('bad', '坏节点'), node('blocked', '阻塞节点')],
@@ -243,6 +265,8 @@ test('issuesFor 汇总缺失依赖、失败/阻塞节点、未核对操作、导
   assert.equal(issues[0].repair?.target?.providerId, 'p1');
   assert.match(issues[1].title, /运行失败：MISSING_REQUIRED_OUTPUT/);
   assert.equal(issues[3].detail, 'WAITING_REVIEW');
+  assert.match(issues[1].advice!, /必填输出/);
+  assert.match(issues[3].advice!, /工具调用/);
 });
 
 test('traceLevel 区分错误、警告与信息，traceSummary 提取可读摘要', () => {

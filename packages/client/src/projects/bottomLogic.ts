@@ -3,6 +3,7 @@ import { dependencyRepair, type DependencyRepair } from './dependencyRepair';
 import type { NodeCatalog } from '../api/index';
 import type { RunSnapshot } from '../run/types';
 import { nodeTitle } from '../workflow/graph';
+import { failureAdvice } from '../run/diagnostics';
 
 export type BottomLevel = 'info' | 'warn' | 'error';
 
@@ -42,6 +43,7 @@ export type BottomDiscussion = {
 };
 
 export type BottomIssue = {
+  advice?: string;
   id: string;
   severity: 'error' | 'warn';
   code: string;
@@ -203,7 +205,7 @@ export function issuesFor(
       action: 'run',
     });
   }
-  if (snapshot.reason && ['failed', 'blocked', 'cancelled'].includes(snapshot.status)) {
+  if (['failed', 'blocked'].includes(snapshot.status) || (snapshot.reason && snapshot.status === 'cancelled')) {
     const statusLabel =
       snapshot.status === 'blocked'
         ? '运行阻塞'
@@ -214,7 +216,8 @@ export function issuesFor(
       id: 'run-reason',
       severity: snapshot.status === 'cancelled' ? 'warn' : 'error',
       code: 'RUN_' + snapshot.status.toUpperCase(),
-      title: `${statusLabel}：${snapshot.reason}`,
+      title: snapshot.reason ? `${statusLabel}：${snapshot.reason}` : statusLabel,
+      advice: snapshot.status === 'cancelled' ? undefined : failureAdvice(snapshot.reason),
       detail: snapshot.reason,
       runId: snapshot.id,
       action: 'run',
@@ -228,6 +231,7 @@ export function issuesFor(
         id: 'node:' + slot.id,
         severity: slot.status === 'blocked' ? 'warn' : 'error',
         code: slot.status === 'blocked' ? 'NODE_BLOCKED' : 'NODE_FAILED',
+        advice: failureAdvice(slot.reason),
         title: `${ref?.label ?? slot.node} ${slot.status === 'blocked' ? '已阻塞' : '执行失败'}`,
         ...(slot.reason ? { detail: slot.reason } : {}),
         runId: snapshot.id,

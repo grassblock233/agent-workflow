@@ -346,6 +346,7 @@ function PanelContent({
                           {issue.code}
                           {issue.detail ? ' · ' + issue.detail : ''}
                         </small>
+                        {issue.advice && <small className="run-advice">{issue.advice}</small>}
                       </span>
                       {!disabled && <Icon name="chevron-right" size={13} />}
                     </>

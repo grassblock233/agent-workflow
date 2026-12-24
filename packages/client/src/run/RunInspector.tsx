@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type ComponentProps, type ReactNode } from 'react';
 import WorkflowResult from './WorkflowResult';
+import { failureAdvice } from './diagnostics';
 import type { Interaction, PublicFrame } from '@weave/contracts';
 import type { NodeCatalog } from '../api/index';
 import { status, toText } from '../api/index';
@@ -264,6 +265,9 @@ export function NodeInspector({
         <>
           {slot.reason && (slot.reason !== 'interaction' || !pending.length) && (
             <RunNotice key={JSON.stringify([slot.id, slot.reason])} kind="reason" text={slot.reason} />
+          )}
+          {(slot.status === 'failed' || slot.status === 'blocked') && (
+            <p className="run-advice">{failureAdvice(slot.reason)}</p>
           )}
           {pending.some((item) => item.kind !== 'business') && (
             <RunNotice

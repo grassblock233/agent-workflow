@@ -208,6 +208,32 @@ try {
   await canvas.getByText('平台要求', { exact: true }).waitFor();
   assert.equal(await toggle.getAttribute('aria-pressed'), 'false');
   assert.ok(await button('保存').isEnabled());
+  // 用真实等待中的运行固定后端状态，只替换浏览器读取的快照。
+  await run.click();
+  await card.waitFor();
+  const diagnostic = page.locator('.run-diagnostic');
+  let failed = false;
+  await page.route(/\/projects\/[^/]+\/runs\/[^/?]+$/, async route => {
+    const response = await route.fetch();
+    const data = await response.json();
+    data.status = failed ? 'failed' : 'running';
+    data.pending = 0;
+    data.interactions = [];
+    data.version += failed ? 2 : 1;
+    if (failed) data.reason = 'CONTEXT_LENGTH_EXCEEDED';
+    await route.fulfill({ response, json: data });
+  });
+  await card.waitFor({ state: 'hidden' });
+  assert.equal(await diagnostic.count(), 0);
+  await page.clock.setFixedTime(new Date(Date.now() + 65_000));
+  await diagnostic.getByText(/60 秒没有新进度/).waitFor();
+  assert.ok(await button('终止').isEnabled());
+  failed = true;
+  await button('刷新状态').click();
+  await diagnostic.getByText(/上下文容量不足/).waitFor();
+  await button('查看问题').click();
+  await page.locator('.bottom-issue-row').filter({ hasText: 'CONTEXT_LENGTH_EXCEEDED' })
+    .getByText(/缩短输入/).waitFor();
   assert.deepEqual(errors, []);
   console.log('画布运行、全览、连线、进入子图、分页答题、终止与返回编辑通过');
 } catch (error) {

@@ -66,6 +66,7 @@ import {manualSkills,SkillChoices,type Choice} from '../run/SkillChoices';
 import type {SkillSelection} from '@weave/contracts';
 import { useProjectGit } from './ProjectGit';
 import { useRunSnapshot } from '../run/useRunSnapshot';
+import { failureAdvice } from '../run/diagnostics';
 import { activeDiscussion, findSlotByNode, frameTrail, resolveRunFocus, runFrames } from '../run/runLogic';
 import type { RunFocus, RunSnapshot } from '../run/types';
 import Editor, {
@@ -305,6 +306,7 @@ export default function ProjectShell({
   const [skillPrompt,setSkillPrompt]=useState<{workflowId:string;choices:Choice[];error?:string}>();
   const [starting, setStarting] = useState<string>();
   const [cancelling, setCancelling] = useState<string>();
+  const [dismissedFailure, setDismissedFailure] = useState<string>();
   const [overviews,setOverviews]=useState<Record<string,OverviewState|undefined>>({});
   const [snapshot, setSnapshot] = useState<SnapshotContext>();
   const [snapshotView, setSnapshotView] = useState<RunViewState>({});
@@ -2907,6 +2909,28 @@ export default function ProjectShell({
                 aria-labelledby={snapshot ? 'studio-snapshot-tab' : activeId ? 'studio-tab-' + activeId : undefined}
                 hidden={!workspaceView}
               >
+                {!expanded && !snapshot && activeStreamView && (
+                  activeStream.quiet && !terminating && !activeStream.loadingError ? (
+                    <div className="run-diagnostic" role="status">
+                      <span>{activeStream.online
+                        ? '已超过 60 秒没有新进度。模型或工具可能仍在执行，请查看「运行」中的最后一次调用。'
+                        : '已超过 60 秒没有新进度，实时连接尚未恢复。请检查网络并刷新任务状态。'}</span>
+                      <button className="proj-btn" onClick={refreshActiveRun}>刷新状态</button>
+                    </div>
+                  ) : ['failed', 'blocked'].includes(activeStreamView.status) &&
+                    dismissedFailure !== activeStreamView.id && (bottomCollapsed || bottomTab !== 'issues') && (
+                    <div className="run-diagnostic" role="status">
+                      <span><strong>{activeStreamView.status === 'failed' ? '运行失败' : '运行阻塞'}</strong>
+                        {' · '}{failureAdvice(activeStreamView.reason)}</span>
+                      <button className="proj-btn" onClick={() => {
+                        updateBottomTab('issues');
+                        updateBottomCollapsed(false);
+                      }}>查看问题</button>
+                      <button className="studio-icon-btn" aria-label="收起失败提示"
+                        onClick={() => setDismissedFailure(activeStreamView.id)}><Icon name="x-lg" size={13} /></button>
+                    </div>
+                  )
+                )}
                 <div className="studio-workarea">
                   <div className="studio-canvas-area">
                     <div className="studio-canvas-stage">
