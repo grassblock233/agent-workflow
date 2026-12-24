@@ -18,6 +18,7 @@ const runIcons = {
 
 const filters: { id: RunFilter; label: string }[] = [
   { id: 'all', label: '全部' },
+  { id: 'active', label: '记录时未结束' },
   { id: 'completed', label: '已完成' },
   { id: 'failed', label: '失败或阻塞' },
   { id: 'cancelled', label: '已取消' },
@@ -96,7 +97,7 @@ export default function RunHistory({
   const selectedWorkflow = options.has(workflow) ? workflow : '';
   const scoped = searchRunHistory(filterRunsByWorkflow(history, selectedWorkflow), workflowNames, query);
   const visible = filterRuns(scoped, filter);
-  const pending = pendingTotal(scoped);
+  const pending = pendingTotal(visible);
   const count = (id: RunFilter) =>
     id === 'all' ? scoped.length : scoped.filter((run) => runStatusGroup(run.status) === id).length;
   const activeHidden = (runs ?? []).filter((run) => isLiveRootRun(run)).length;
@@ -153,7 +154,7 @@ export default function RunHistory({
         )}
         {pending > 0 && (
           <span className="proj-badge warn">
-            <Icon name="clock-history" size={11} /> {pending} 项待处理
+            <Icon name="clock-history" size={11} /> 记录时有 {pending} 项待处理
           </span>
         )}
         {activeHidden > 0 && (
@@ -194,9 +195,9 @@ export default function RunHistory({
                           : '')
                       }
                     >
-                      {isLiveRootRun(run) ? status(run.status) : '记录时 ' + status(run.status)}
+                      记录时 {status(run.status)}
                     </span>
-                    {run.pending > 0 && <span className="proj-badge warn">{run.pending} 待处理</span>}
+                    {run.pending > 0 && <span className="proj-badge warn">记录时待处理 {run.pending}</span>}
                   </span>
                   <small>
                     创建 {formatDateTime(run.createdAt)} · 更新 {formatOpenedAt(run.updatedAt)}
