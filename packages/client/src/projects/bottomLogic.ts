@@ -305,6 +305,11 @@ export function traceLabel(entry: Trace): string {
   return traceLabels[entry.type] ?? entry.type;
 }
 
+function compactTraceText(value: string, max = 240): string {
+  const chars = Array.from(value);
+  return chars.length <= max ? value : chars.slice(0, max).join('') + '…';
+}
+
 function toolSeverity(detail: Values): BottomLevel | undefined {
   const rawTools = [
     ...(Array.isArray(detail.tools) ? detail.tools : []),
@@ -376,7 +381,7 @@ export function traceSummary(entry: Trace): string {
       .join('、');
   }
   const text = detail.text ?? detail.summary ?? detail.reason ?? detail.message ?? detail.task;
-  return typeof text === 'string' ? text.slice(0, 240) : '';
+  return typeof text === 'string' ? compactTraceText(text) : '';
 }
 
 /** Aggregate pending counts for the bottom strip and tab badge. */

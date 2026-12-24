@@ -146,6 +146,9 @@ test('trace 级别、类型标签与摘要与底部面板保持一致', () => {
     traceLevel(trace('g', 'business', { reply: { status: 'completed' }, tools: [{ status: 'waiting' }] })),
     'warn',
   );
+  const longSummary = traceSummary(trace('h', 'node.notice', { text: '甲'.repeat(239) + '😀尾' }));
+  assert.equal(longSummary.endsWith('…'), true);
+  assert.equal(longSummary.includes('😀'), true);
   assert.equal(traceLevel(trace('f', 'business', { reply: { status: 'completed' } })), 'info');
   assert.equal(traceLevel(trace('g', 'invocation', { status: 'waiting' })), 'warn');
   assert.equal(traceLevel(trace('h', 'invocation', { status: 'cancelled' })), 'error');
