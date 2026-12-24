@@ -1,6 +1,6 @@
 import Select from '../primitives/Select';
 import DirectoryDialog from '../projects/DirectoryDialog';
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { TextPort } from '@weave/workflow/graph';
 import type { Catalog, Values, Workspace } from '@weave/contracts';
 
@@ -403,6 +403,76 @@ export function DecisionFields({
   );
 }
 
+function NumberField({
+  label,
+  value,
+  min = 1,
+  onChange,
+}: {
+  label: string;
+  value: number;
+  min?: number;
+  onChange: (value: number) => void;
+}) {
+  const [draft, setDraft] = useState(String(value));
+  const lastEmitted = useRef(value);
+  const enteringField = useRef(false);
+
+  useEffect(() => {
+    if (value !== lastEmitted.current) {
+      lastEmitted.current = value;
+      setDraft(String(value));
+    }
+  }, [value]);
+
+  function emit(next: number) {
+    lastEmitted.current = next;
+    onChange(next);
+  }
+
+  return (
+    <label>
+      {label}
+      <input
+        type="number"
+        min={min}
+        value={draft}
+        onMouseDown={(e) => {
+          enteringField.current = document.activeElement !== e.currentTarget;
+        }}
+        onFocus={(e) => {
+          // 数字框不支持 setSelectionRange，键盘进入也在首次定位后移动光标。
+          if (!enteringField.current) {
+            window.getSelection()?.modify('move', 'forward', 'lineboundary');
+          }
+        }}
+        onClick={(e) => {
+          if (enteringField.current && document.activeElement === e.currentTarget)
+            window.getSelection()?.modify('move', 'forward', 'lineboundary');
+          enteringField.current = false;
+        }}
+        onChange={(e) => {
+          setDraft(e.target.value);
+          if (e.target.value === '') {
+            emit(0);
+            return;
+          }
+          if (Number.isFinite(e.target.valueAsNumber)) emit(e.target.valueAsNumber);
+        }}
+        onBlur={() => {
+          enteringField.current = false;
+          if (draft === '' || !Number.isFinite(Number(draft))) {
+            setDraft('0');
+            if (lastEmitted.current !== 0) emit(0);
+          } else {
+            setDraft(String(Number(draft)));
+          }
+        }}
+      />
+    </label>
+  );
+}
+
 export function DiscussionFields({
   config,
   catalog,
@@ -481,15 +551,12 @@ export function DiscussionFields({
             ['maxTopics', '议题上限', 20],
           ] as const
         ).map(([key, label, initial]) => (
-          <label key={key}>
-            {label}
-            <input
-              type="number"
-              min={1}
-              value={String(config[key] ?? initial)}
-              onChange={(e) => patch({ [key]: Number(e.target.value) })}
-            />
-          </label>
+          <NumberField
+            key={key}
+            label={label}
+            value={Number(config[key] ?? initial)}
+            onChange={(value) => patch({ [key]: value })}
+          />
         ))}
       </fieldset>
       <details className="discussion-roles" open>
@@ -554,8 +621,6 @@ export function SupervisorFields({
   catalog: Catalog;
   patch: (changes: Values) => void;
 }) {
-  const [emptyField, setEmptyField] = useState<string | null>(null);
-  const enteringField = useRef(false);
   return (
     <>
       <fieldset>
@@ -575,32 +640,13 @@ export function SupervisorFields({
             ['wakes', '消息唤醒额度', 16],
           ] as const
         ).map(([key, label, value]) => (
-          <label key={key}>
-            {label}
-            <input
-              type="number"
-              min={key === 'wakes' ? 0 : 1}
-              value={emptyField === key ? '' : Number(config[key] ?? value)}
-              onMouseDown={(e) => {
-                enteringField.current = document.activeElement !== e.currentTarget;
-              }}
-              onClick={(e) => {
-                // 数字框不支持 setSelectionRange，只在首次点击定位后移动光标。
-                if (enteringField.current && document.activeElement === e.currentTarget)
-                  window.getSelection()?.modify('move', 'forward', 'lineboundary');
-                enteringField.current = false;
-              }}
-              onChange={(e) => {
-                if (e.target.value === '') {
-                  setEmptyField(key);
-                  return;
-                }
-                setEmptyField(null);
-                patch({ [key]: e.target.valueAsNumber });
-              }}
-              onBlur={() => setEmptyField(null)}
-            />
-          </label>
+          <NumberField
+            key={key}
+            label={label}
+            min={key === 'wakes' ? 0 : 1}
+            value={Number(config[key] ?? value)}
+            onChange={(next) => patch({ [key]: next })}
+          />
         ))}
       </fieldset>
       {(['participants', 'models'] as const).map((key) => {
