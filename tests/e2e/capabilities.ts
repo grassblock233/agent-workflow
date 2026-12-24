@@ -1195,6 +1195,9 @@ try {
     await card.waitFor({ state: 'detached' });
     await bottomTab('待处理').click();
     await pendingRow('问答流程乙').first().click();
+    await card.getByText('3/3', { exact: true }).waitFor();
+    await card.getByRole('button', { name: '上一题' }).click();
+    await card.getByRole('button', { name: '上一题' }).click();
     assert.equal(await card.getByLabel('后台问题一？').inputValue(), '关闭前的草稿');
     await card.getByLabel('后台问题一？').fill('重新打开后修改');
     await card.getByRole('button', { name: '下一步' }).click();

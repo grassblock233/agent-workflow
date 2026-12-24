@@ -948,6 +948,19 @@ fieldset.properties[disabled] {
   font: inherit;
   font-size: 13px;
 }
+@media (max-height: 760px) {
+  .question-card,
+  .studio-card:not([data-collapsed='true']) ~ .question-card {
+    max-height: min(85%, 480px);
+  }
+  .question-card-custom textarea {
+    height: 4.5rem;
+    min-height: 3rem;
+  }
+}
+.question-card-body {
+  overflow-wrap: anywhere;
+}
 .question-card-hint,
 .question-card-sync,
 .question-card-notice,
