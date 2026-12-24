@@ -433,6 +433,8 @@ test('SSE 辅助：事件清单、流地址、重连延迟、轮询间隔与 tra
   assert.equal(formatDuration(1500), '1.5 秒');
   assert.equal(formatDuration(12_000), '12 秒');
   assert.equal(formatDuration(65_000), '1 分 5 秒');
+  assert.equal(formatDuration(59_500), '60 秒');
+  assert.equal(formatDuration(119_500), '2 分 0 秒');
   assert.equal(shortRunId('1234567890'), '12345678');
   assert.equal(shortRunId('abc'), 'abc');
 });
