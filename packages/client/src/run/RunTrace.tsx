@@ -124,7 +124,8 @@ function elapsed(detail: Values): number | undefined {
   const started = typeof detail.startedAt === 'string' ? Date.parse(detail.startedAt) : NaN;
   const ended = typeof detail.endedAt === 'string' ? Date.parse(detail.endedAt) : NaN;
   if (!Number.isFinite(started) || !Number.isFinite(ended)) return undefined;
-  return Math.max(0, ended - started);
+  if (ended < started) return undefined;
+  return ended - started;
 }
 
 /** Friendly detail rendering for one trace row; the raw detail stays available separately. */

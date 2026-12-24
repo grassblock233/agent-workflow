@@ -5,12 +5,30 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { activityPreview, processRows, splitReply } from '../src/run/processWindow';
 import { ToolActivityList } from '../src/run/ProcessView';
 import { loadTraceRefresh } from '../src/run/runLogic';
+import { TraceDetail } from '../src/run/RunTrace';
 
 test('活动预览只给截断内容标记省略号，保留边界处完整字符', () => {
   const prefix = '中'.repeat(159);
   assert.equal(activityPreview(prefix + '文'), prefix + '文');
   assert.equal(activityPreview(prefix + '😀'), prefix + '…');
   assert.equal(activityPreview(prefix.slice(1) + '😀文'), prefix.slice(1) + '😀…');
+});
+
+test('过程详情遇到结束时间早于开始时间时不伪造耗时', () => {
+  const markup = renderToStaticMarkup(createElement(TraceDetail, {
+    row: {
+      id: 'trace-1',
+      time: '2026-12-24T00:00:00Z',
+      nodeInvocationId: 'slot-a',
+      type: 'business',
+      detail: {
+        startedAt: '2026-12-24T00:00:02Z',
+        endedAt: '2026-12-24T00:00:01Z',
+        text: '已收到',
+      },
+    },
+  }));
+  assert.doesNotMatch(markup, /耗时/);
 });
 
 test('任务简介跨越代理对时以实际分段数为准', () => {
