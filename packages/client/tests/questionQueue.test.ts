@@ -5,6 +5,7 @@ import type { RunSnapshot } from '../src/run/types';
 import {
   answerComplete,
   applyServerDraft,
+  choiceCount,
   cleanAnswers,
   clearLocalDraft,
   dismissKey,
@@ -21,6 +22,7 @@ import {
   questionHead,
   questionPosition,
   questionQueue,
+  sameAnswers,
   serverDraft,
   setChoice,
   storeLocalDraft,
@@ -268,6 +270,67 @@ test('草稿同步：以 revision 判断冲突，冲突时不丢弃本地编辑'
     dirty: true,
     error: '同步失败',
   });
+});
+
+test('畸形草稿答案不使答案处理函数崩溃，非法值按未填处理', () => {
+  const makeItem = (type: 'text' | 'single_select' | 'multi_select'): Interaction => ({
+    id: 'i1',
+    source: 's',
+    kind: 'business',
+    title: 't',
+    revision: 1,
+    status: 'Pending',
+    questions: [
+      {
+        id: 'q1',
+        type,
+        question: 'Q',
+        required: false,
+        options: [
+          { id: 'o1', label: 'A' },
+          { id: 'o2', label: 'B' },
+        ],
+      },
+    ],
+  });
+  // 来自旧版本/被篡改的 sessionStorage 草稿：text 不是字符串、selected 不是数组
+  const malformedText = { q1: { text: 123 } } as unknown as Answer;
+  const malformedSelected = { q1: { selected: 'notarray' } } as unknown as Answer;
+
+  for (const item of [makeItem('text'), makeItem('single_select'), makeItem('multi_select')]) {
+    assert.doesNotThrow(() => choiceCount(malformedText.q1));
+    assert.doesNotThrow(() => choiceCount(malformedSelected.q1));
+    assert.doesNotThrow(() => validateQuestion(item, malformedText, 0));
+    assert.doesNotThrow(() => validateQuestion(item, malformedSelected, 0));
+    assert.doesNotThrow(() => firstMissingQuestion(item, malformedText));
+    assert.doesNotThrow(() => answerComplete(item, malformedSelected));
+    // cleanAnswers 是渲染/保存路径上最关键的清洗步骤，必须能消化畸形值
+    const cleanedText = cleanAnswers(item, malformedText);
+    const cleanedSelected = cleanAnswers(item, malformedSelected);
+    assert.deepEqual(cleanedText, { q1: {} });
+    assert.deepEqual(cleanedSelected, { q1: {} });
+  }
+});
+
+test('sameAnswers 忽略对象键顺序，只比较实际内容', () => {
+  const left: Answer = {
+    q1: { selected: ['o1'] },
+    q2: { text: 'hello' },
+  };
+  const reordered: Answer = {
+    q2: { text: 'hello' },
+    q1: { selected: ['o1'] },
+  };
+  assert.equal(sameAnswers(left, reordered), true);
+
+  // 嵌套的 Choice 内部键顺序也不应影响比较结果
+  const nestedLeft: Answer = { q1: { selected: ['o1'], text: 'x' } };
+  const nestedRight: Answer = { q1: { text: 'x', selected: ['o1'] } };
+  assert.equal(sameAnswers(nestedLeft, nestedRight), true);
+
+  // 内容不同仍须判为不等
+  assert.equal(sameAnswers(left, { q1: { selected: ['o2'] }, q2: { text: 'hello' } }), false);
+  assert.equal(sameAnswers(left, { q1: { selected: ['o1'] } }), false);
 });
 
 test('会话内草稿备份：保存、恢复与清理', () => {

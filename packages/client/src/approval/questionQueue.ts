@@ -98,9 +98,25 @@ export function isSkippable(question: Pick<QuestionShape, 'required'>): boolean 
   return question.required === false;
 }
 
+/**
+ * Coerce a possibly malformed Choice into its well-typed fields.
+ *
+ * Drafts restored from sessionStorage (or received from an older client) are JSON.parse'd and
+ * only shape-checked as objects; their fields can hold wrong types (e.g. text: 123, selected: 'x').
+ * Treating those defensively here keeps rendering and draft-saving from crashing on such data.
+ */
+function safeChoice(choice: Choice | undefined): { selected: string[]; text: string; skip: boolean } {
+  if (!choice || typeof choice !== 'object') return { selected: [], text: '', skip: false };
+  return {
+    selected: Array.isArray(choice.selected) ? choice.selected.filter((id): id is string => typeof id === 'string') : [],
+    text: typeof choice.text === 'string' ? choice.text : '',
+    skip: choice.skip === true,
+  };
+}
+
 export function choiceCount(choice: Choice | undefined): number {
-  if (!choice) return 0;
-  return (choice.selected?.length ?? 0) + (choice.text?.trim() ? 1 : 0);
+  const { selected, text } = safeChoice(choice);
+  return selected.length + (text.trim() ? 1 : 0);
 }
 
 export function isChoiceAnswered(
@@ -119,21 +135,27 @@ export function validateQuestion(
 ): { missing?: number; error?: string } {
   const question: QueueQuestion | undefined = item.questions[index];
   if (!question) return { error: '题目不存在。' };
-  const choice = answers[question.id] ?? {};
-  const selected = choice.selected ?? [];
-  if (!Array.isArray(selected) || new Set(selected).size !== selected.length)
+  const raw = answers[question.id] ?? {};
+  const { selected, text, skip } = safeChoice(raw);
+  // A malformed selected/text (wrong JSON type from a restored draft) is treated as empty rather
+  // than crashing; genuine user selections are still checked for duplicates and unknown ids.
+  if (raw.selected !== undefined && !Array.isArray(raw.selected))
+    return { error: '选项无效，请重新选择。' };
+  if (new Set(selected).size !== selected.length)
     return { error: '选项无效，请重新选择。' };
   if (selected.some((id) => !question.options.some((option) => option.id === id)))
     return { error: '选项无效，请重新选择。' };
-  const extra = !!choice.text?.trim();
+  const extra = !!text.trim();
+  if (raw.text !== undefined && typeof raw.text !== 'string')
+    return { error: '自填内容无效，请重新输入。' };
   if (extra && question.type !== 'text' && !question.allow_custom)
     return { error: '该题不支持自填内容。' };
   if (question.type === 'single_select' && selected.length + Number(extra) > 1)
     return { error: '单选题只能选择一个选项或填写一项自填内容。' };
-  if (choice.skip && question.required !== false)
+  if (skip && question.required !== false)
     return { error: '必答题不能跳过。' };
-  if (choice.skip && choiceCount(choice) > 0) return { error: '跳过时不要同时填写答案。' };
-  if (question.required !== false && choiceCount(choice) === 0) return { missing: index };
+  if (skip && choiceCount(raw) > 0) return { error: '跳过时不要同时填写答案。' };
+  if (question.required !== false && choiceCount(raw) === 0) return { missing: index };
   return {};
 }
 
@@ -156,20 +178,19 @@ export function cleanAnswers(item: Interaction, answers: Answer): Answer {
   for (const question of item.questions) {
     const choice = answers[question.id];
     if (!choice) continue;
+    const { selected, text, skip } = safeChoice(choice);
     const next: Choice = {};
     if (question.type === 'text') {
-      if (choice.text?.trim()) next.text = choice.text;
+      if (text.trim()) next.text = text;
     } else {
-      const selected = (choice.selected ?? []).filter((id) =>
-        question.options.some((option) => option.id === id),
-      );
-      const unique = [...new Set(selected)];
+      const known = selected.filter((id) => question.options.some((option) => option.id === id));
+      const unique = [...new Set(known)];
       if (unique.length) next.selected = unique;
-      if (question.allow_custom && choice.text?.trim()) next.text = choice.text;
-      if (unique.length === 0 && !next.text && choice.skip && question.required === false)
+      if (question.allow_custom && text.trim()) next.text = text;
+      if (unique.length === 0 && !next.text && skip && question.required === false)
         next.skip = true;
     }
-    if (question.type === 'text' && choice.skip && question.required === false) next.skip = true;
+    if (question.type === 'text' && skip && question.required === false) next.skip = true;
     out[question.id] = next;
   }
   return out;
@@ -209,8 +230,38 @@ export function serverDraft(item: Interaction): Answer {
   return item.draft ? structuredClone(item.draft) : {};
 }
 
+/**
+ * Order-independent deep equality for answers.
+ *
+ * Question ids are object keys whose insertion order depends on how the answer was produced
+ * (cleanAnswers walks the questions array, while a server draft may come from an API call or an
+ * older client). JSON.stringify compares key order, so two semantically identical answers could
+ * be reported as different and falsely raise a draft conflict in reconcile(). Compare sorted keys
+ * recursively instead; arrays keep their order because the option order is meaningful.
+ */
 export function sameAnswers(left: Answer, right: Answer): boolean {
-  return JSON.stringify(left) === JSON.stringify(right);
+  const equal = (a: unknown, b: unknown): boolean => {
+    if (a === b) return true;
+    if (Array.isArray(a) || Array.isArray(b))
+      return (
+        Array.isArray(a) &&
+        Array.isArray(b) &&
+        a.length === b.length &&
+        a.every((value, index) => equal(value, b[index]))
+      );
+    if (a !== null && b !== null && typeof a === 'object' && typeof b === 'object') {
+      const aKeys = Object.keys(a as object).sort();
+      const bKeys = Object.keys(b as object).sort();
+      return (
+        aKeys.length === bKeys.length &&
+        aKeys.every((key, index) =>
+          key === bKeys[index] && equal((a as Record<string, unknown>)[key], (b as Record<string, unknown>)[key]),
+        )
+      );
+    }
+    return false;
+  };
+  return equal(left, right);
 }
 
 /** Build the local draft for an interaction, preferring local edits over the server draft. */
