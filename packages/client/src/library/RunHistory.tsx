@@ -5,6 +5,7 @@ import type { ProjectRun } from '@weave/contracts';
 import { status } from '../api/index';
 import { projects } from '../api/projects';
 import Icon from '../primitives/Icon';
+import CopyButton from '../primitives/CopyButton';
 import { formatDateTime, formatOpenedAt, simpleError } from '../projects/logic';
 import { isActiveRunStatus, isLiveRootRun } from '../projects/runBinding';
 import { filterRuns, filterRunsByWorkflow, historyWorkflowOptions, pendingTotal, runStatusGroup, type RunFilter } from './logic';
@@ -201,7 +202,6 @@ export default function RunHistory({
                   </span>
                   <small>
                     创建 {formatDateTime(run.createdAt)} · 更新 {formatOpenedAt(run.updatedAt)}
-                    {' · 运行 ID ' + run.id}
                     {workflowNames.has(run.workflowId)
                       ? run.title !== workflowNames.get(run.workflowId) && ` · 运行时标题 ${run.title}`
                       : ` · 工作流 ${run.workflowId}`}
@@ -209,6 +209,10 @@ export default function RunHistory({
                 </span>
                 <Icon name="chevron-right" size={14} />
               </button>
+              <div className="lib-run-id">
+                <small title={run.id}>{run.id}</small>
+                <CopyButton label="复制运行 ID" value={run.id} />
+              </div>
             </li>
           ))}
         </ul>

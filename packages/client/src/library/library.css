@@ -519,14 +519,41 @@
   overflow: hidden;
 }
 .lib-run-list .lib-row {
-  display: block;
+  gap: 0;
   padding: 0;
   border-top: 1px solid var(--line);
+}
+.lib-run-id {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  padding: 6px 16px;
+}
+.lib-run-id small {
+  overflow-wrap: anywhere;
+  user-select: all;
+}
+.lib-run-id button {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+  background: transparent;
+  color: var(--ink);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 4px 8px;
+  cursor: pointer;
+}
+.lib-run-id button:hover {
+  background: var(--surface-soft);
 }
 .lib-run-list .lib-row:first-child {
   border-top: 0;
 }
 .lib-run-open {
+  flex: 1 1 420px;
   display: flex;
   align-items: center;
   gap: 10px;
