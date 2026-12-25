@@ -21,7 +21,7 @@ Status: implemented
 - 过程日志由服务端投影提供顺序、说话者、调用归属与工具开始结束关系；客户端按实例、轮次和分组展示，按实例过滤，角色名去除冒号后的职责说明，实时片段只供临时预览，正式记录以快照和轨迹为准。公开回复、工具活动与问题按原位置归组，失败或等待审批的活动即使折叠也标出状态；讨论中的“报告”按当次调用查询。
 - 待处理区展示普通待办与 Shell 审批：提问、计划确认、模型中断、反馈额度、裁决和执行预览使用统一待办组件；Shell 审批逐条处理并支持本运行免审批。待处理弹窗按[回答自动保存](2026-12-20-pending-answer-autosave.md)同步未提交的输入；系统暂停解除后由服务复核并恢复原调用，工作台不提供手动暂停或继续。
 - 受审文件和外部操作核对通过服务接口办理，工作台记录的阅读入口见[底部面板仅保留待办与问题](../simplification/2026-12-21-bottom-panel-tasks-and-issues.md)。
-- 运行与历史快照中，双击模块进入子图，通过面包屑返回上层。执行时选中节点或连线保留侧卡的收起状态，避免双击的第一下挤动画布。查看详情需手动打开侧卡，历史快照仍随选择展开。「运行」页跟随画布选择，避免重复提供图层导航，代价是无法按编号直接跳到其他分支。上轮记录的展示范围见[编辑态移除上轮子图入口](../simplification/2026-12-20-remove-last-frame-view.md)。
+- 运行与历史快照中，双击模块进入子图，通过面包屑返回上层。运行画布与只读快照的侧卡「属性」页也提供「进入子图」按钮，调用画布双击使用的同一进入入口；导航按钮与统一禁用的只读字段集并列渲染，不随属性表单一起禁用，只读字段仍不可编辑。执行时选中节点或连线保留侧卡的收起状态，避免双击的第一下挤动画布。查看详情需手动打开侧卡，历史快照仍随选择展开。「运行」页跟随画布选择，避免重复提供图层导航，代价是无法按编号直接跳到其他分支。上轮记录的展示范围见[编辑态移除上轮子图入口](../simplification/2026-12-20-remove-last-frame-view.md)。
 - 底部面板只保留待处理和问题：待处理跨本工程运行聚合并定位工作流、运行与来源节点；问题汇总缺失依赖、失败或阻塞、系统暂停原因、未核对操作与导出冲突。运行历史只列出已结束的本机记录与工程镜像，按工作流和状态筛选；进行中的运行从工作流标签进入。
 - 运行历史按工作流 ID 筛选，筛选项和列表标题沿用侧栏的草稿名称，避免改名后找不到同一工作流的旧记录。运行时标题仍来自记录，打开快照时保留当时的名称。
 - 深链接 `#project/<id>/run/<runId>` 解析到活动工作流标签、只读快照或运行历史提示，不渲染独立运行页。快照中隐藏编辑、回答/审批、Git 与终端，不订阅实时事件；实时运行通过 `/runs/:id/events` 按 `lastEventSeq` 补读，断线保留已确认内容并重连，`stream.gap` 清理临时片段，`snapshot.required` 重新拉快照。
@@ -63,6 +63,6 @@ Status: implemented
 
 [长记录浏览器测试](../../../../tests/e2e/run-performance.mjs)用真实侧卡和模拟分页测量选中反馈、挂载规模、流式跟随和双击取消。[分块单测](../../../../packages/client/tests/processWindow.test.ts)检查代理对、围栏代码、群聊预览、折叠思考和分页取消。
 
-客户端测试覆盖当前统一工作台：[runBinding](../../../../packages/client/tests/runBinding.test.ts) 覆盖按工作流绑定、模式/锁定与快照判定；[runLogic](../../../../packages/client/tests/runLogic.test.ts) 覆盖 trace 级别、调用耗时与用量、边传递值、focus、帧路径、SSE 辅助与分页；[runView](../../../../packages/client/tests/runView.test.ts) 覆盖过程分组、发言者过滤与检查器；[processModel](../../../../packages/client/src/run/processModel.ts) 用于公开过程归组；[bottomPanel](../../../../packages/client/tests/bottomPanel.test.ts)、[bottom](../../../../packages/client/tests/bottom.test.ts) 与 [history](../../../../packages/client/tests/history.test.ts) 覆盖底部页签、跨运行待办、问题汇总与历史筛选；[questionQueue](../../../../packages/client/tests/questionQueue.test.ts) 覆盖问题卡队列与草稿。浏览器用例的职责与场景见[浏览器回归](../../../../tests/e2e/README.md)，验收编号见[工作台验收场景](../../../../docs/development/acceptance.md)。
+客户端测试覆盖当前统一工作台：[runBinding](../../../../packages/client/tests/runBinding.test.ts) 覆盖按工作流绑定、模式/锁定与快照判定；[runLogic](../../../../packages/client/tests/runLogic.test.ts) 覆盖 trace 级别、调用耗时与用量、边传递值、focus、帧路径、SSE 辅助与分页；[runView](../../../../packages/client/tests/runView.test.ts) 覆盖过程分组、发言者过滤与检查器；[processModel](../../../../packages/client/src/run/processModel.ts) 用于公开过程归组；[sideCard](../../../../packages/client/tests/sideCard.test.ts) 覆盖只读快照属性页的子图入口；[bottomPanel](../../../../packages/client/tests/bottomPanel.test.ts)、[bottom](../../../../packages/client/tests/bottom.test.ts) 与 [history](../../../../packages/client/tests/history.test.ts) 覆盖底部页签、跨运行待办、问题汇总与历史筛选；[questionQueue](../../../../packages/client/tests/questionQueue.test.ts) 覆盖问题卡队列与草稿。浏览器用例的职责与场景见[浏览器回归](../../../../tests/e2e/README.md)，验收编号见[工作台验收场景](../../../../docs/development/acceptance.md)。
 
 根运行的启动条件和隐式交接规则以[根运行启动检查](../architecture/2026-12-19-root-run-admission.md)为准。

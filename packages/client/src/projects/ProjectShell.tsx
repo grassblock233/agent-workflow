@@ -814,6 +814,27 @@ export default function ProjectShell({
     if (expanded) changeOverview({ trail: path, selection: undefined, edge: undefined });
     else inlinePath(path);
   }
+  /** Enter a node the same way a canvas double click does. */
+  function enterViewNode(id: string) {
+    if (overviewView && !local) {
+      const item = overviewView.root.items.find((i) => i.node.id === id);
+      if (item && isSupervisorNode(item.node)) enterTeamFromOverview(item);
+      else if (item?.child) navigateLocal(item.path);
+    } else if (local && trail && source) {
+      const item = local.items.find((i) => i.node.id === id);
+      if (item && isSupervisorNode(item.node)) enterTeamFromOverview(item);
+      else if (item?.child) navigateLocal([...trail, id]);
+    } else if (viewingRecord && recorded && frame) {
+      const node = frame.graph.nodes.find((n) => n.id === id);
+      if (!frame.slots.some((s) => s.node === id && s.child) && node?.config.graph)
+        inlinePath([recorded.workflowId, ...(layerPath(recorded.graph, frame.id) ?? []), id]);
+      else if (snapshot) handleSnapshotEnter(id);
+      else handleRunEnter(id);
+    } else if (locked && activeState && activeId && !snapshot) {
+      if (activeState.graph.nodes.find((node) => node.id === id)?.config.graph)
+        inlinePath([activeId, ...activeState.path, id]);
+    }
+  }
   const navigation =
     local && trail ? (
       <nav className="canvas-bar run-breadcrumb">
@@ -860,11 +881,7 @@ export default function ProjectShell({
               selection: id ? JSON.stringify([overviewView.source.id, id]) : undefined,
               edge: undefined,
             }),
-          onEnter: (id) => {
-            const item = overviewView.root.items.find((i) => i.node.id === id);
-            if (item && isSupervisorNode(item.node)) enterTeamFromOverview(item);
-            else if (item?.child) navigateLocal(item.path);
-          },
+          onEnter: enterViewNode,
           statusByNode: new Map(
             overviewView.root.items.flatMap((i) => (i.slot ? [[i.node.id, { status: i.slot.status }]] : [])),
           ),
@@ -889,11 +906,7 @@ export default function ProjectShell({
                     edge: undefined,
                   })
                 : selectCardNode(id),
-            onEnter: (id) => {
-              const item = local.items.find((i) => i.node.id === id);
-              if (item && isSupervisorNode(item.node)) enterTeamFromOverview(item);
-              else if (item?.child) navigateLocal([...trail, id]);
-            },
+            onEnter: enterViewNode,
             onEdge: (index) =>
               expanded
                 ? changeOverview({
@@ -922,20 +935,11 @@ export default function ProjectShell({
               edge: display.edge,
               onSelect: snapshot ? onSnapshotCanvasSelect : onRunCanvasSelect,
               onEdge: snapshot ? onSnapshotCanvasEdge : onRunCanvasEdge,
-              onEnter: (id) => {
-                const node = frame.graph.nodes.find((n) => n.id === id);
-                if (!frame.slots.some((s) => s.node === id && s.child) && node?.config.graph)
-                  inlinePath([recorded.workflowId, ...(layerPath(recorded.graph, frame.id) ?? []), id]);
-                else if (snapshot) handleSnapshotEnter(id);
-                else handleRunEnter(id);
-              },
+              onEnter: enterViewNode,
             }
           : locked && activeState && activeId && !snapshot
             ? {
-                onEnter: (id) => {
-                  if (activeState.graph.nodes.find((node) => node.id === id)?.config.graph)
-                    inlinePath([activeId, ...activeState.path, id]);
-                },
+                onEnter: enterViewNode,
               }
             : undefined;
   const cardSelected = viewingRecord ? display.selected : activeState?.selected;
@@ -3093,6 +3097,7 @@ export default function ProjectShell({
                         else updateCardCollapsed(true);
                       }}
                       onSelect={selectCardNode}
+                      onEnter={enterViewNode}
                       team={teamCard}
                     />}
                     {!expanded && visibleCardCollapsed && (
