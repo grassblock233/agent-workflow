@@ -1046,7 +1046,6 @@ export class Runtime {
     if (!shell) {
       shell = createShellTools({
         cwd,
-        restrictCwd: cwd !== this.ws.path,
         stream: this.redact.stream,
         onExit: (exit) => {
           const op = Object.values(this.job.operations).find(
