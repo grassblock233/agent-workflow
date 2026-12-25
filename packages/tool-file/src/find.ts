@@ -1,7 +1,7 @@
 import { fileGuidance } from './guidance';
 import { Worker } from 'node:worker_threads';
 import { implement, ok, fail, schema, type Presenter, type Result } from '@weave/tool';
-import type { FileAccess } from './paths';
+import type { ReadAccess } from './paths';
 import type { Query, Page } from './search';
 
 type Cursor = NonNullable<Page['next']>;
@@ -49,8 +49,8 @@ export function finderDefinition(kind: 'glob' | 'grep') {
     name: kind,
     description:
       kind === 'glob'
-        ? '按路径模式查找文件，返回相对路径'
-        : '搜索文本，默认按字面量匹配。regex=true 时使用 JavaScript Unicode 正则，双引号无需正则转义。续页保持查询不变并传 cursor。',
+        ? '按路径模式查找文件，返回相对路径。path 指定搜索起点，默认使用工作目录。'
+        : '搜索文本，path 指定搜索起点，默认使用工作目录。默认按字面量匹配。regex=true 时使用 JavaScript Unicode 正则，双引号无需正则转义。续页保持查询不变并传 cursor。',
     parameters: schema(
       {
         path: string,
@@ -72,7 +72,7 @@ export function finderDefinition(kind: 'glob' | 'grep') {
     ),
   };
 }
-export function finder(access: FileAccess, kind: 'glob' | 'grep') {
+export function finder(access: ReadAccess, kind: 'glob' | 'grep') {
   return implement<Query>(
     finderDefinition(kind),
     (query, { signal }) =>

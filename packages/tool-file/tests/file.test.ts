@@ -1,6 +1,6 @@
 import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, readFile, writeFile, rm, mkdir, symlink, unlink } from 'node:fs/promises';
+import { chmod, mkdtemp, readFile, writeFile, rm, mkdir, symlink, unlink } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { batch, dispatch, Registry, type Result } from '@weave/tool';
@@ -111,19 +111,59 @@ test('搜索忽略规则、同一行多个匹配、长片段、源变化与 Work
   assert.match((await run('read_file', { path: 'a.txt' })).modelContent!, /changed/);
 });
 
-test('读取以当前工作树为准，区分越界和文件缺失并提供纠正提示', async (t) => {
+test('Agent 可显式读取和搜索外部路径，工作流仍受工作目录约束', async (t) => {
   const { root, cwd, run } = await setup(t);
-  await writeFile(join(root, 'other.ts'), 'private-content');
-  await writeFile(join(cwd, 'local.ts'), 'ok');
-  for (const path of ['local.ts', join(cwd, 'local.ts')])
-    assert.deepEqual(data((await run('read_file', { path })).result).lines, ['ok']);
-  for (const [path, code] of [[join(root, 'other.ts'), 'FORBIDDEN_PATH'], ['other.ts', 'ENOENT']]) {
-    const entry = await run('read_file', { path });
-    assert.equal(entry.result?.status, 'error');
-    assert.equal(entry.result.code, code);
-    assert.ok(entry.modelContent?.includes(JSON.stringify(cwd)));
-    assert.doesNotMatch(entry.modelContent!, /private-content/);
+  const outside = join(root, 'outside');
+  await mkdir(outside);
+  await writeFile(join(outside, 'other.ts'), 'external');
+  await symlink(outside, join(cwd, 'link'), 'junction');
+  const workflow = new Registry(createFileTools({ cwd }, undefined, 'workflow'));
+  const agent = new Registry(createFileTools({ cwd, writable: false }));
+  for (const path of [outside, '../outside', 'link']) {
+    const file = join(path, 'other.ts');
+    assert.deepEqual(data((await run('read_file', { path: file }, agent)).result).lines, ['external']);
+    assert.match((await run('read_file', { path: file }, workflow)).modelContent!, /FORBIDDEN_PATH/);
+    for (const [name, pattern] of [['glob', '*.ts'], ['grep', 'external']]) {
+      assert.match((await run(name, { path, pattern }, agent)).modelContent!, /\.\.\/outside\/other.ts/);
+      assert.match((await run(name, { path, pattern }, workflow)).modelContent!, /FORBIDDEN_PATH/);
+    }
   }
+  assert.deepEqual(data((await run('glob', { pattern: '*.ts' })).result).rows, []);
+  const missing = await run('read_file', { path: 'other.ts' });
+  assert.match(missing.modelContent!, /ENOENT/);
+  assert.ok(missing.modelContent?.includes(JSON.stringify(cwd)));
+  assert.match((await run('read_file', { path: '../outside/missing' })).modelContent!, /ENOENT/);
+});
+
+test('外部文件仍受宿主读取权限约束', {
+  skip: process.platform === 'win32' || process.getuid?.() === 0,
+}, async (t) => {
+  const { root, run } = await setup(t);
+  const path = join(root, 'private');
+  await writeFile(path, 'hidden');
+  await chmod(path, 0);
+  assert.match((await run('read_file', { path })).modelContent!, /EACCES/);
+});
+
+test('Agent 不可新建、覆盖、修改、删除外部文件或跨界移动', async (t) => {
+  const { root, cwd, run } = await setup(t);
+  await writeFile(join(root, 'other'), 'old');
+  await writeFile(join(cwd, 'local'), 'local');
+  for (const path of ['../new', join(root, 'other')])
+    assert.match((await run('write_file', { path, content: 'new' })).modelContent!, /FORBIDDEN_PATH/);
+  for (const op of [
+    '*** Delete File: ../other',
+    '*** Update File: ../other\n@@\n-old\n+new',
+    '*** Update File: ../other\n*** Move to: moved',
+    '*** Update File: local\n*** Move to: ../moved',
+  ]) {
+    const patch = '*** Begin Patch\n' + op + '\n*** End Patch';
+    assert.match((await run('apply_patch', { patch })).modelContent!, /FORBIDDEN_PATH/);
+  }
+  for (const path of ['.git/config', '.weave/settings'])
+    assert.match((await run('write_file', { path, content: '' })).modelContent!, /PROTECTED_PATH/);
+  assert.equal(await readFile(join(root, 'other'), 'utf8'), 'old');
+  assert.equal(await readFile(join(cwd, 'local'), 'utf8'), 'local');
 });
 
 test('grep 无效正则提示改用字面量，保留原始查询语义', async (t) => {

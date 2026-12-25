@@ -1,6 +1,6 @@
 import { fileGuidance } from './guidance';
 import { implement, fail, ok, schema, type Presenter, type Finished } from '@weave/tool';
-import { code, load, readText, target, type FileAccess } from './paths';
+import { code, load, readText, target, type ReadAccess } from './paths';
 type Position = { offset: number; columnOffset: number; mark: string };
 type Read = {
   path: string;
@@ -46,7 +46,7 @@ type Input = {
 const num = { type: 'integer', minimum: 1 };
 export const readDefinition = {
   name: 'read_file',
-  description: '按行读取当前工作目录内的 UTF-8 文件。path 优先用相对路径，如 src/main.ts。offset 从 1 开始，columnOffset 从 0 开始，续读传入原 mark。',
+  description: '按行读取 UTF-8 文件。path 可用绝对路径或相对于工作目录的路径，允许读取工作目录外的文件。offset 从 1 开始，columnOffset 从 0 开始，续读传入原 mark。',
   parameters: schema(
     {
       path: { type: 'string', minLength: 1 },
@@ -58,16 +58,16 @@ export const readDefinition = {
     ['path'],
   ),
 };
-function readFailure(access: FileAccess, error: unknown) {
+function readFailure(access: ReadAccess, error: unknown) {
   const reason = code(error);
   if (reason !== 'FORBIDDEN_PATH' && reason !== 'ENOENT') return fail(reason);
   const hint = reason === 'FORBIDDEN_PATH'
     ? '目标超出授权目录。请在当前目录内定位文件，使用相对路径，不要改用 Shell 绕过限制。'
-    : '当前目录中找不到该路径。请核对文件名和目录。若工作树缺少项目文件，请报告阻塞。';
+    : '找不到指定路径。请核对文件名和目录，相对路径以 cwd 为基准。';
   return fail(reason, { cwd: access.cwd, hint });
 }
 
-export function read(access: FileAccess, exact = false) {
+export function read(access: ReadAccess, exact = false) {
   if (exact)
     return implement<{ path: string }>(
       {

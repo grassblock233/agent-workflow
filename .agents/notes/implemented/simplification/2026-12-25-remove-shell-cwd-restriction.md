@@ -8,7 +8,7 @@ Status: implemented
 
 ## Decision
 
-按[工作树分派](../architecture/2026-12-16-git-worktrees.md)提供默认工作目录。Shell 将显式 `cwd` 解析为实际目录并在审批中展示，允许工作树外的现有目录。命令启动前重新核对目标和授权。独立审查继续使用自己的命令校验，文件工具继续执行各自的路径授权。
+按[工作树分派](../architecture/2026-12-16-git-worktrees.md)提供默认工作目录。Shell 将显式 `cwd` 解析为实际目录并在审批中展示，允许工作树外的现有目录。命令启动前重新核对目标和授权。独立审查继续使用自己的命令校验，[Agent 外部读取](../feature/2026-12-25-agent-external-read.md)与文件写入分别执行路径授权。
 
 ## Alternatives considered
 
