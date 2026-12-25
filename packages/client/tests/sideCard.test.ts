@@ -1,12 +1,14 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { createElement, type RefObject } from 'react';
+import { JSDOM } from 'jsdom';
+import { act, createElement, type RefObject } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import type { Catalog, Node, ProjectInfo, PublicFrame, PublicSlot } from '@weave/contracts';
 import type { NodeCatalog } from '../src/api/index';
 import SideCard, { cardTabs, type CardTab } from '../src/projects/SideCard';
 import type { EditorActions, EditorState } from '../src/workflow/Editor';
 import type { RunSnapshot } from '../src/run/types';
+import type { WorkbenchMode } from '../src/projects/runBinding';
 
 const project = (): ProjectInfo =>
   ({
@@ -94,7 +96,7 @@ const actions: EditorActions = {
   select: () => undefined,
 };
 
-function render(over: {
+type RenderOptions = {
   tab?: CardTab;
   mode?: 'edit' | 'running' | 'snapshot';
   snapshot?: boolean;
@@ -105,36 +107,43 @@ function render(over: {
   state?: EditorState;
   lastView?: RunSnapshot;
   runId?: string;
-}) {
+  onEnter?: (nodeId: string) => void;
+};
+
+function sideCardProps(over: RenderOptions) {
   const mode = over.mode ?? 'edit';
-  return renderToStaticMarkup(
-    createElement(SideCard, {
-      collapsed: false,
-      tab: over.tab ?? 'nodes',
-      project: project(),
-      projectId: 'project-1',
-      catalog: catalog(),
-      types: types(),
-      mode: mode === 'running' ? 'run' : mode,
-      snapshot: over.snapshot ?? mode === 'snapshot',
-      locked: over.locked ?? mode !== 'edit',
-      ...(over.state ? { state: over.state } : {}),
-      actions,
-      ...(over.runId ? { runId: over.runId } : {}),
-      ...(over.view ? { view: over.view } : {}),
-      ...(over.frame && over.view ? { frameId: over.frame.id, frames: over.frame === over.view.graph ? [over.frame] : [over.view.graph, over.frame] } : {}),
-      ...(over.selected ? { selected: over.selected } : {}),
-      ...(over.lastView ? { lastView: over.lastView } : {}),
-      refreshKey: 2,
-      live: mode === 'running',
-      online: mode === 'running',
-      gitRefreshKey: 0,
-      panelRef: { current: null } as RefObject<HTMLElement | null>,
-      onTab: () => undefined,
-      onCollapse: () => undefined,
-      onSelect: () => undefined,
-    }),
-  );
+  const viewMode: WorkbenchMode = mode === 'running' ? 'run' : mode;
+  return {
+    collapsed: false,
+    tab: over.tab ?? 'nodes',
+    project: project(),
+    projectId: 'project-1',
+    catalog: catalog(),
+    types: types(),
+    mode: viewMode,
+    snapshot: over.snapshot ?? mode === 'snapshot',
+    locked: over.locked ?? mode !== 'edit',
+    ...(over.state ? { state: over.state } : {}),
+    actions,
+    ...(over.runId ? { runId: over.runId } : {}),
+    ...(over.view ? { view: over.view } : {}),
+    ...(over.frame && over.view ? { frameId: over.frame.id, frames: over.frame === over.view.graph ? [over.frame] : [over.view.graph, over.frame] } : {}),
+    ...(over.selected ? { selected: over.selected } : {}),
+    ...(over.lastView ? { lastView: over.lastView } : {}),
+    ...(over.onEnter ? { onEnter: over.onEnter } : {}),
+    refreshKey: 2,
+    live: mode === 'running',
+    online: mode === 'running',
+    gitRefreshKey: 0,
+    panelRef: { current: null } as RefObject<HTMLElement | null>,
+    onTab: () => undefined,
+    onCollapse: () => undefined,
+    onSelect: () => undefined,
+  };
+}
+
+function render(over: RenderOptions) {
+  return renderToStaticMarkup(createElement(SideCard, sideCardProps(over)));
 }
 
 test('侧卡页签按 节点/属性/运行/Git 排列；快照隐藏 Git', () => {
@@ -211,6 +220,69 @@ test('属性页在编辑态可编辑，在执行/快照态只读并隐藏复制�
   assert.doesNotMatch(run, /复制节点|删除节点/);
   const snap = render({ tab: 'properties', mode: 'snapshot', snapshot: true, view, frame: runFrame, selected: 'n1' });
   assert.match(snap, /以下为当时公开配置，只读/);
+});
+
+test('只读快照的属性页可在禁用字段之外进入子图', async (t) => {
+  const subgraph = node('analysis', 'subgraph', '需求分析', { graph: { nodes: [], edges: [] } });
+  const rootFrame = frame('root', [subgraph], [
+    { id: 'slot-analysis', node: 'analysis', status: 'completed', round: 1 },
+  ]);
+  const view = snapshot(rootFrame);
+  const over: RenderOptions = {
+    tab: 'properties',
+    mode: 'snapshot',
+    snapshot: true,
+    view,
+    frame: rootFrame,
+    selected: 'analysis',
+  };
+  const html = render(over);
+  assert.match(html, /<fieldset class="properties" disabled=""/);
+  assert.match(html, /<\/fieldset><button type="button">进入子图<\/button>/);
+  assert.doesNotMatch(html, /<button[^>]*disabled[^>]*>进入子图<\/button>/);
+
+  // The navigation button stays usable even though the rest of the read-only form is disabled.
+  const dom = new JSDOM('<main></main>', { url: 'http://localhost/' });
+  const { document } = dom.window;
+  class ResizeObserverStub {
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+  }
+  const globals = {
+    window: dom.window,
+    document,
+    localStorage: dom.window.localStorage,
+    ResizeObserver: ResizeObserverStub,
+    IS_REACT_ACT_ENVIRONMENT: true,
+  };
+  for (const [key, value] of Object.entries(globals)) {
+    const descriptor = Object.getOwnPropertyDescriptor(globalThis, key);
+    Object.defineProperty(globalThis, key, { configurable: true, value });
+    t.after(() => {
+      if (descriptor) Object.defineProperty(globalThis, key, descriptor);
+      else Reflect.deleteProperty(globalThis, key);
+    });
+  }
+  const { createRoot } = await import('react-dom/client');
+  const main = document.querySelector('main')!;
+  const root = createRoot(main);
+  const entered: string[] = [];
+  try {
+    await act(async () => {
+      root.render(
+        createElement(SideCard, sideCardProps({ ...over, onEnter: (id) => entered.push(id) })),
+      );
+    });
+    const button = [...main.querySelectorAll('button')].find((item) => item.textContent === '进入子图');
+    assert.ok(button);
+    assert.equal(button.closest('fieldset'), null);
+    await act(async () => button.click());
+    assert.deepEqual(entered, ['analysis']);
+  } finally {
+    await act(async () => root.unmount());
+    dom.window.close();
+  }
 });
 
 test('运行页：编辑态无记录时显示说明；有上一轮时展示过程且无重跑按钮；执行态展示节点过程', () => {

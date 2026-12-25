@@ -93,7 +93,7 @@ export function Properties({
     String(n.type) === 'call' ? workflowChoices(types.projectWorkflows ?? catalog.workflows) : [];
   const portDescription = (direction: 'inputs' | 'outputs', key: string) =>
     typeInfo?.[direction]?.[key]?.description;
-  return (
+  const fields = (
     <fieldset className="properties" disabled={readOnly}>
       {candidate && candidate.id === n.id && !readOnly && (
         <InterfaceDialog
@@ -498,11 +498,7 @@ export function Properties({
           </label>
         </>
       )}
-      {n.type === 'subgraph' ? (
-        <button type="button" onClick={enter}>
-          进入子图
-        </button>
-      ) : (
+      {n.type !== 'subgraph' && (
         <>
           {!['start', 'end', 'agent', 'module', 'subgraph', 'call'].includes(n.type) && (
             <small className="port-summary">
@@ -560,5 +556,15 @@ export function Properties({
         </>
       )}
     </fieldset>
+  );
+  return (
+    <>
+      {fields}
+      {n.type === 'subgraph' && (
+        <button type="button" onClick={enter}>
+          进入子图
+        </button>
+      )}
+    </>
   );
 }

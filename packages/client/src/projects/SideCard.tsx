@@ -91,6 +91,8 @@ type Props = {
   onTab: (tab: CardTab) => void;
   onCollapse: () => void;
   onSelect: (node?: string) => void;
+  /** Enter a node from the read-only properties card, like double-clicking it on the canvas. */
+  onEnter?: (nodeId: string) => void;
   /** Team view overrides the card body with TeamInspector / TeamEdgeInspector. */
   team?: TeamCardProps;
   /** Run-page entry into the main-canvas team view for a selected supervisor node. */
@@ -169,6 +171,7 @@ function PropertiesTab({
   types,
   state,
   actions,
+  onEnter,
   readonly,
   runNode,
   frame,
@@ -180,6 +183,7 @@ function PropertiesTab({
   types?: NodeCatalog;
   state?: EditorState;
   actions?: EditorActions;
+  onEnter?: (nodeId: string) => void;
   readonly: boolean;
   runNode?: { id: string; type: string; label?: string; config: Record<string, unknown> };
   frame?: import('@weave/contracts').PublicFrame;
@@ -273,7 +277,7 @@ function PropertiesTab({
         catalog={catalog}
         connected={connected}
         edges={frame.graph.edges}
-        enter={() => undefined}
+        enter={() => onEnter?.(runNode.id)}
         change={() => undefined}
         readOnly
       />
@@ -377,6 +381,7 @@ export default function SideCard({
   onTab,
   onCollapse,
   onSelect,
+  onEnter,
   team,
 }: Props) {
   const tabs = useMemo(() => cardTabs.filter((item) => visibleCardTabs(snapshot).includes(item.id)), [snapshot]);
@@ -535,6 +540,7 @@ export default function SideCard({
             types={types}
             state={state}
             actions={actions}
+            onEnter={onEnter}
             readonly={locked || snapshot || mode === 'run'}
             runNode={runNode as never}
             frame={frame}
