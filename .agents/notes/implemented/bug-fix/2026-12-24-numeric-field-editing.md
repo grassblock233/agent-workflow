@@ -30,6 +30,8 @@ Status: implemented
 
 ## Verification
 
+Windows 上先改写 `USERPROFILE` 再启动 Edge 时，浏览器在创建页面前退出，提示远程调试需要独立数据目录。数字输入测试沿用工作台测试的顺序，先启动浏览器，再设置临时主目录并创建服务。调整后用 Edge 运行 `node --import tsx tests/e2e/numeric-fields.ts` 通过。
+
 同一套件按 C18 验证工具参数清空、越界和整数框小数输入，重开后用查找文件的实际参数定义校验恢复值。
 
 [数字输入浏览器回归](../../../../tests/e2e/numeric-fields.ts)覆盖群聊讨论限制四个字段及团队执行三个字段的清空、失焦回零与属性写回，并验证从另一输入框点击、点击目标框左侧和按 Tab 进入时都追加在已有数字后。[验收契约](../../../../docs/development/acceptance.md)的 C17 与[工作台指南](../../../../docs/guides/workbench.md)记录同一行为。

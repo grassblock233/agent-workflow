@@ -21,6 +21,8 @@ let browser: Browser | undefined;
 try {
   await mkdir(proj);
   await mkdir(proj2);
+  // 先让 Edge 使用原有的用户环境启动，再为服务隔离工程和技能目录。
+  browser = await chromium.launch({ executablePath: process.env.CHROMIUM });
   process.env.HOME = tmp;
   process.env.USERPROFILE = tmp;
   service = new Service({ templates: 'templates', filename: join(tmp, 'app.db'), stateDir: join(tmp, 'state') });
@@ -36,7 +38,6 @@ try {
   assert.ok(address && typeof address !== 'string');
   const url = `http://127.0.0.1:${address.port}`;
 
-  browser = await chromium.launch({ executablePath: process.env.CHROMIUM });
   const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
   const errors: string[] = [];
   page.on('pageerror', (error) => errors.push(error.message));
