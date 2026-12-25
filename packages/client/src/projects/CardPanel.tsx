@@ -1,4 +1,4 @@
-import { useState, type RefObject, type ReactNode } from 'react';
+import { useRef, useState, type RefObject, type ReactNode } from 'react';
 import Icon, { type IconName } from '../primitives/Icon';
 import PanelResize from '../layout/PanelResize';
 
@@ -10,6 +10,10 @@ export type DirectoryItem = {
   index?: number;
   add: () => void;
 };
+
+function normalizeSearch(value: string) {
+  return value.normalize('NFKC').toLowerCase();
+}
 
 export function NodeDirectory({
   items,
@@ -25,10 +29,15 @@ export function NodeDirectory({
   dragType?: string;
 }) {
   const [query, setQuery] = useState('');
-  const search = query.trim().toLowerCase();
+  const input = useRef<HTMLInputElement>(null);
+  const search = normalizeSearch(query).trim();
+  const terms = search ? search.split(/\s+/) : [];
   const grouped = new Map<string, number[]>();
   items.forEach(({ group, title, type, keywords }, index) => {
-    if (![group, title, type, keywords].some((value) => value?.toLowerCase().includes(search))) return;
+    if (terms.length) {
+      const fields = normalizeSearch([group, title, type, keywords].join(' '));
+      if (!terms.every((term) => fields.includes(term))) return;
+    }
     if (!grouped.has(group)) grouped.set(group, []);
     grouped.get(group)!.push(index);
   });
@@ -42,7 +51,8 @@ export function NodeDirectory({
           <input
             type="search"
             aria-label="搜索节点"
-            placeholder="搜索节点或分类"
+            ref={input}
+            placeholder="搜索节点或分类，空格分词"
             value={query}
             onChange={(event) => setQuery(event.target.value)}
           />
@@ -51,6 +61,18 @@ export function NodeDirectory({
       {groups.length === 0 && (
         <p className="proj-hint" role="status">
           未找到匹配的节点
+          {search && (
+            <button
+              className="proj-btn"
+              type="button"
+              onClick={() => {
+                setQuery('');
+                input.current?.focus();
+              }}
+            >
+              清空搜索
+            </button>
+          )}
         </p>
       )}
       {groups.map(([label, indices]) => {
