@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, realpathSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { environment, reply } from '../fixtures/business';
@@ -855,7 +855,7 @@ test('自定义编排输入按声明顺序保留原文，改名后的回边只�
   assert.deepEqual(view.deliveries, []);
 });
 
-test('并行成员执行期间可审批 Shell，后续命令自动执行且使用分配工作树', async (t) => {
+test('并行成员执行期间可审批 Shell，后续命令可指定工作树外目录', async (t) => {
   let release!: () => void;
   const gate = new Promise<void>((done) => { release = done; });
   let step = 0;
@@ -871,11 +871,12 @@ test('并行成员执行期间可审批 Shell，后续命令自动执行且使�
     switch (step++) {
       case 0: return answer('', call('shell', { command: 'echo one > one.txt' }));
       case 1: return answer('', call('shell', { command: 'echo two > two.txt' }));
-      case 2: return answer('', report(['one.txt', 'two.txt']));
+      case 2: return answer('', call('shell', { command: 'node -e "console.log(process.cwd())"', cwd: dir }));
+      case 3: return answer('', report(['one.txt', 'two.txt']));
       default: return answer('完成A');
     }
   };
-  const { s, workspaceId } = environment(t, [
+  const { s, workspaceId, dir } = environment(t, [
     answer('', member('A'), member('B'), create('A'), create('B'), submit()),
     answer('计划'), wake('A', 'B'), answer('已通知'), ...Array(18).fill(respond),
   ]);
@@ -900,6 +901,10 @@ test('并行成员执行期间可审批 Shell，后续命令自动执行且使�
   const view = s.snapshot(runId);
   assert.equal(view.status, 'completed', view.reason);
   assert.equal(view.interactions.filter((item) => item.kind === 'shell_approval').length, 1);
+  const outside = view.operations.find((op) => op.kind === 'shell' && op.intent.cwd === realpathSync(dir));
+  assert.equal(outside?.status, 'confirmed');
+  assert.equal(outside.exit?.code, 0);
+  assert.equal(realpathSync(String(outside.exit?.stdout).trim()), realpathSync(dir));
 });
 
 test('声明文件在工作树中未变更时，提示缺失路径且不留下未知提交', async (t) => {

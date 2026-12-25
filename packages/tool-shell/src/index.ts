@@ -2,7 +2,7 @@ import { shellGuidance } from './guidance';
 import { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { realpath, stat } from 'node:fs/promises';
-import { isAbsolute, relative, resolve, sep } from 'node:path';
+import { resolve } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import {
   implement,
@@ -38,7 +38,6 @@ type Status = {
 type Owner = { id: string; notify: (exit: Partial<Status>) => void };
 type Options = {
   cwd: string;
-  restrictCwd?: boolean;
   owner?: Owner;
   onExit?: (outcome: Status) => void;
   executable?: string;
@@ -152,11 +151,6 @@ export function createShellTools(o: Options) {
     const cwd = await realpath(resolve(o.cwd, input.cwd ?? '.')).catch(() => {
       throw Error('INVALID_CWD');
     });
-    if (o.restrictCwd) {
-      const path = relative(await realpath(o.cwd), cwd);
-      if (path === '..' || path.startsWith('..' + sep) || isAbsolute(path))
-        throw Error('CWD_OUTSIDE_WORKTREE');
-    }
     if (!(await stat(cwd)).isDirectory()) throw Error('INVALID_CWD');
     return {
       cwd,
