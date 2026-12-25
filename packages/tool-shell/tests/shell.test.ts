@@ -1,16 +1,17 @@
 import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, realpath, rm } from 'node:fs/promises';
+import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join, relative } from 'node:path';
+import { join } from 'node:path';
 import { createShellTools, interpreter } from '@weave/tool-shell';
 import { Registry, batch, dispatch } from '@weave/tool';
 
-async function setup(t: TestContext, id?: string) {
+async function setup(t: TestContext, id?: string, restrictCwd = false) {
   const cwd = await mkdtemp(join(tmpdir(), 'shell 空格 '));
   const notices: unknown[] = [];
   const shell = createShellTools({
     cwd,
+    restrictCwd,
     owner: id ? { id, notify: (v) => notices.push(v) } : undefined,
     stream: () => ({ write: (s) => s, end: () => '' }),
     grace: 200,
@@ -25,7 +26,7 @@ async function setup(t: TestContext, id?: string) {
     await shell.close();
     await rm(cwd, { recursive: true, force: true });
   });
-  return { cwd, run, notices, shell };
+  return { run, notices, shell };
 }
 test('独立节点拒绝后台、前台审批、显式解释器和长时限', async (t) => {
   const { run } = await setup(t);
@@ -68,26 +69,12 @@ test('环境变量白名单，截断有提示', async (t) => {
   assert.ok(Array.from(r.modelContent).length <= 30000);
 });
 
-test('相对路径和绝对路径均可指定默认目录外的启动目录', async (t) => {
-  const { cwd, run } = await setup(t, 'agent');
-  const outside = await setup(t);
-  const expected = await realpath(outside.cwd);
-  const command = 'node -e "console.log(process.cwd())"';
-  for (const target of [relative(cwd, outside.cwd), outside.cwd]) {
-    const args = { command, cwd: target };
-    const waiting = await run(args, 'shell', true);
-    assert.equal(waiting.status, 'waiting');
-    assert.equal(waiting.wait.kind, 'interaction');
-    assert.equal(waiting.wait.prompt.kind, 'shell_approval');
-    assert.equal((waiting.wait.prompt.details as { cwd: string }).cwd, expected);
-
-    const result = await run(args);
-    assert.equal(result.status, 'success', JSON.stringify(result));
-    const data = result.data as { cwd: string; stdout: string };
-    assert.equal(data.cwd, expected);
-    assert.equal(await realpath(data.stdout.trim()), expected);
+test('指定工作树时越界目录在审批和免审批两种模式下均被预检拒绝', async (t) => {
+  const { run } = await setup(t, undefined, true);
+  for (const ask of [false, true]) {
+    const result = await run({ command: 'echo ok', cwd: '..' }, 'shell', ask);
+    assert.equal(result.status, 'error');
+    assert.match(JSON.stringify(result), /CWD_OUTSIDE_WORKTREE/);
   }
-  const invalid = await run({ command, cwd: join(outside.cwd, 'missing') }, 'shell', true);
-  assert.equal(invalid.status, 'error');
-  assert.equal(invalid.code, 'INVALID_CWD');
+  assert.equal((await run({ command: 'echo ok', cwd: '.' })).status, 'success');
 });

@@ -8,7 +8,7 @@ Agent 需要参考其他工作树或本机目录的资料。统一的目录检�
 
 ## Decision
 
-沿用[独立节点的模式选择](2026-12-19-workflow-file-text.md)，由宿主只给 Agent 的读取与搜索工具传递外部读取权限。搜索默认起点和写入边界仍为当前工作目录。[工具提示](../architecture/2026-12-18-dynamic-system-prompts.md)说明相对路径基准和可写范围。[Shell](../simplification/2026-12-25-remove-shell-cwd-restriction.md)单独授权。
+沿用[独立节点的模式选择](2026-12-19-workflow-file-text.md)，由宿主只给 Agent 的读取与搜索工具传递外部读取权限。搜索默认起点和写入边界仍为当前工作目录。[工具提示](../architecture/2026-12-18-dynamic-system-prompts.md)说明相对路径基准和可写范围。Shell 单独授权，启动目录遵循[工作树限制](../architecture/2026-12-16-git-worktrees.md)。
 
 ## Alternatives considered
 
