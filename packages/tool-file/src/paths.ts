@@ -6,6 +6,7 @@ export type FileAccess = {
   writable?: boolean;
   timeout?: number;
 };
+export type ReadAccess = FileAccess & { externalRead: boolean };
 export function digest(value: string | Buffer) {
   return createHash('sha256').update(value).digest('base64url');
 }
@@ -27,10 +28,11 @@ function inside(root: string, path: string) {
   const part = relative(root, path);
   return !isAbsolute(part) && part !== '..' && !part.startsWith('..' + sep);
 }
-export async function target(access: FileAccess, path: string, write = false) {
+export async function target(access: FileAccess | ReadAccess, path: string, write = false) {
   if (!path || path.includes('\0')) throw Error('INVALID_PATH');
   const absolute = resolve(access.cwd, path);
   const actual = await canonical(absolute);
+  if (!write && 'externalRead' in access && access.externalRead) return actual;
   if (!inside(await realpath(access.cwd), actual) || (write && access.writable === false))
     throw Error('FORBIDDEN_PATH');
   if (write && (actual.split(sep).includes('.git') || actual.split(sep).includes('.weave')))

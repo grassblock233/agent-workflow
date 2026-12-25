@@ -9,10 +9,11 @@ export function createFileTools(
   locks = sharedWrites,
   mode: 'agent' | 'workflow' = 'agent',
 ) {
+  const reads = { ...access, externalRead: mode === 'agent' };
   return [
-    read(access, mode === 'workflow'),
-    finder(access, 'glob'),
-    finder(access, 'grep'),
+    read(reads, mode === 'workflow'),
+    finder(reads, 'glob'),
+    finder(reads, 'grep'),
     ...writes(access, locks, mode === 'workflow'),
   ];
 }

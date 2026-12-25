@@ -1,5 +1,5 @@
 ---
-description: "在授权目录内搜索、读取、写入文件并应用文本补丁。"
+description: "搜索和读取文件，在工作目录内写入文件并应用文本补丁。"
 kind: "package-reference"
 ---
 
@@ -49,9 +49,11 @@ for (const entry of step.entries) console.log(entry.call.id, entry.modelContent)
 
 ## 目录授权
 
-文件工具仅访问 `access.cwd` 及其子目录，相对路径以 `access.cwd` 为基准。默认可写，设置 `writable: false` 可改为只读。路径权限、工具绑定和宿主审批分别生效。
+相对路径以 `access.cwd` 为基准。Agent 的 `read_file`、`glob` 和 `grep` 可以使用绝对路径、`../` 或显式指定的符号链接访问工作目录外宿主进程可读的文件。搜索默认从工作目录开始，递归时跳过符号链接。外部文件内容可能进入模型上下文。
 
-[路径解析](src/paths.ts)对授权根和目标取真实路径。新文件沿父级查找最近存在的祖先，再拼回未创建的部分。失效链接返回 `BROKEN_LINK`，越界或向只读目录写入返回 `FORBIDDEN_PATH`。读取越界或文件缺失时，错误详情提供当前授权目录和纠正建议。工作树内优先使用相对路径，绝对路径也须解析到授权根内。实际路径包含 `.git` 或 `.weave` 目录段时拒绝写入并返回 `PROTECTED_PATH`。移动操作同时检查来源和目标。
+独立工作流节点的读写和 Agent 的写入都限于 `access.cwd` 及其子目录。默认可写，设置 `writable: false` 可改为只读。路径权限、工具绑定和宿主审批分别生效。
+
+[路径解析](src/paths.ts)对授权根和目标取真实路径。新文件沿父级查找最近存在的祖先，再拼回未创建的部分。失效链接返回 `BROKEN_LINK`，越界或向只读目录写入返回 `FORBIDDEN_PATH`。独立节点读取越界或文件缺失时，错误详情提供当前工作目录和纠正建议。实际路径包含 `.git` 或 `.weave` 目录段时拒绝写入并返回 `PROTECTED_PATH`。移动操作同时检查来源和目标。
 
 ## 搜索文件
 
@@ -59,7 +61,7 @@ for (const entry of step.entries) console.log(entry.call.id, entry.modelContent)
 
 ### 查询范围与结果
 
-- `path` 默认是工作目录，可以缩小到具体目录或文件。输出路径相对于 `cwd`，统一使用 `/` 分隔。
+- `path` 默认是工作目录，也可指定具体目录或文件。输出路径相对于 `cwd`，统一使用 `/` 分隔。
 - `glob.pattern` 和 `grep.include` 使用路径模式。带斜杠的模式匹配相对于搜索根的路径，其余模式匹配文件名。例如 `{ "path": "src", "pattern": "title", "include": "*.ts" }` 用于搜索 TypeScript 源码。
 - `grep.pattern` 默认按字面量查找，`regex: true` 启用正则，`context` 可指定匹配前后各 0 至 20 行。默认区分大小写，`ignoreCase: true` 同时作用于匹配和文件筛选。
 - 遍历按名称稳定排序，默认应用遍历途中读取的 `.gitignore`，跳过隐藏项、`node_modules`、`dist`、`build` 与 `coverage`。`includeIgnored: true` 可包含普通忽略项。遍历子项时始终跳过符号链接、`.git` 和 `.weave`。显式传入的搜索起点先独立进行真实路径授权。

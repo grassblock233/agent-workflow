@@ -2,7 +2,7 @@ import { readdir, stat, readFile } from 'node:fs/promises';
 import { createReadStream } from 'node:fs';
 import { basename, join, relative, sep, matchesGlob } from 'node:path';
 import ignore, { type Ignore } from 'ignore';
-import { code, digest, target, type FileAccess } from './paths';
+import { code, digest, target, type ReadAccess } from './paths';
 export type Query = {
   pattern: string;
   path?: string;
@@ -68,7 +68,7 @@ async function* lines(path: string) {
   pending += decoder.decode();
   if (pending) yield pending;
 }
-export async function search(access: FileAccess, kind: 'glob' | 'grep', query: Query): Promise<Page> {
+export async function search(access: ReadAccess, kind: 'glob' | 'grep', query: Query): Promise<Page> {
   const { cursor, limit = 200, ...filter } = query;
   const root = await target(access, filter.path ?? '.');
   const q = digest(JSON.stringify([root, access.cwd, kind, Object.entries(filter).sort()]));
