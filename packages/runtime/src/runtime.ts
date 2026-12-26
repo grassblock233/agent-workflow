@@ -243,6 +243,10 @@ export function definition(c: Catalog, config: Values): AgentDefinition {
 function paths(intent: Values) {
   return (intent.paths ?? []) as string[];
 }
+const continueShell = '已确认进程未启动或已结束，按工具失败继续';
+function missingShellExit(op: Operation) {
+  return op.kind === 'shell' && op.intent.background === false && op.status === 'unknown' && !op.exit;
+}
 export function evidence(op: Operation, workspace: Workspace): Finished | undefined {
   if (op.kind === 'shell' && op.exit?.confirmed && op.exit.process_id === op.intent.process_id) {
     if (op.intent.background)
@@ -1151,10 +1155,14 @@ export class Runtime {
         const op = this.job.operations[wait.id];
         if (!op) throw Error('MISSING_INTENT');
         const id = op.id + '-' + op.version;
+        const options = ['提交核对依据', '终止'];
+        if (role !== undefined && missingShellExit(op)) options.splice(1, 0, continueShell);
         this.prompt(ctx.slot, id, {
-          ...choose('reconciliation', '外部操作结果未知', ['提交核对依据', '终止'], op),
+          kind: 'reconciliation',
+          title: '外部操作结果未知',
+          details: op,
           questions: [
-            ...choose('reconciliation', '如何处理？', ['提交核对依据', '终止']).questions,
+            ...choose('reconciliation', '如何处理？', options).questions,
             { question: '核对依据', type: 'text', required: false },
           ],
         });
@@ -1168,13 +1176,20 @@ export class Runtime {
     if (wait.kind === 'reconciliation') {
       const op = this.job.operations[wait.id];
       const question = this.job.interactions[op.id + '-' + op.version];
+      let acceptFailure = false;
       if (question?.status === 'Answered') {
         const answer = consume(question);
         if (answer[0][0] === '终止') throw Error('UNRESOLVED_EFFECT');
+        acceptFailure = answer[0][0] === continueShell && missingShellExit(op);
         if (answer[1]?.[0]?.trim()) (op.remarks ??= []).push(this.redact.text(answer[1][0].trim()));
         op.version++;
       }
-      const result = this.proof(op, cwd);
+      const result = this.proof(op, cwd) ?? (acceptFailure
+        ? fail('SHELL_RESULT_UNKNOWN', {
+            process_id: op.intent.process_id,
+            hint: '用户确认进程未启动或已结束，退出结果未知。请先核查已有影响，勿自动重试原命令。',
+          })
+        : undefined);
       if (result) {
         op.status =
           result.status === 'success' ? 'confirmed' : result.code === 'NOT_APPLIED' ? 'absent' : 'partial';

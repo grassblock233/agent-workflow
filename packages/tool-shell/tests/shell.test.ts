@@ -41,6 +41,15 @@ test('独立节点拒绝后台、前台审批、显式解释器和长时限', as
   assert.equal(f.status, 'error');
   assert.match(f.modelContent, /"code":7/);
 });
+test('Windows 超长命令同步启动失败时直接返回工具错误，不进入核对', {
+  skip: process.platform !== 'win32',
+}, async (t) => {
+  const { run } = await setup(t);
+  const result = await run({ command: '#' + 'x'.repeat(20613) });
+  assert.equal(result.status, 'error');
+  assert.equal(result.code, 'SPAWN_FAILED');
+  assert.match(result.modelContent, /命令行过长/);
+});
 test('超时、隔离所有权和回收', async (t) => {
   const a = await setup(t, 'A'),
     b = await setup(t, 'B');

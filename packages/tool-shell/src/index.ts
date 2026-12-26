@@ -174,13 +174,26 @@ export function createShellTools(o: Options) {
     const { cwd, command, background, timeout } = effective;
     const id = randomUUID();
     ctx.intent({ kind: 'shell', process_id: id, ...effective });
-    const child = spawn(effective.interpreter, args(command), {
-      cwd,
-      env: environment(o.env),
-      stdio: ['ignore', 'pipe', 'pipe'],
-      detached: !windows,
-      windowsHide: true,
-    });
+    let spawned;
+    try {
+      spawned = spawn(effective.interpreter, args(command), {
+        cwd,
+        env: environment(o.env),
+        stdio: ['ignore', 'pipe', 'pipe'],
+        detached: !windows,
+        windowsHide: true,
+      });
+    } catch (error) {
+      // 参数过长等启动错误可能同步抛出，此时没有进程能提供退出凭证。
+      const code = (error as NodeJS.ErrnoException)?.code;
+      return fail('SPAWN_FAILED', {
+        code,
+        ...(['ENAMETOOLONG', 'E2BIG'].includes(code ?? '')
+          ? { hint: '命令行过长，进程未启动。请缩短命令或将脚本保存为文件后执行。' }
+          : {}),
+      });
+    }
+    const child = spawned;
     const out = new Excerpt(background),
       err = new Excerpt(background);
     for (const channel of ['stdout', 'stderr'] as const) {

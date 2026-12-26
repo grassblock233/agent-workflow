@@ -86,6 +86,8 @@ kind: "package-reference"
 | 观察结果 | 工具结果或处理方式 |
 | --- | --- |
 | 工作目录无效或进程启动失败 | `INVALID_CWD` 或 `SPAWN_FAILED`，无法据此判断测试是否通过 |
+| 命令行过长导致同步启动失败 | `SPAWN_FAILED` 附带 `ENAMETOOLONG` 或 `E2BIG`。缩短命令或改用脚本文件，新调用仍需通过权限检查 |
+| Agent 前台命令缺失退出记录，用户确认进程未启动或已结束并选择继续 | `SHELL_RESULT_UNKNOWN`，先核实文件及其他外部影响，不能推断命令成功或未执行 |
 | 自然退出、已确认且退出码为 0 | 成功，返回工作目录、进程标识、退出状态和有限输出 |
 | 非零退出或其他异常结束 | `COMMAND_FAILED`，检查 `code`、`signal` 和 `reason` |
 | 超时或取消且已确认退出 | `TIMEOUT` 或 `CANCELLED`，保留实际退出信息 |
