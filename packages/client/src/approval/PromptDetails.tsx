@@ -253,6 +253,19 @@ export default function PromptDetails({ item }: { item: Interaction }) {
       CHECKPOINT_INTERRUPTED: '请求在保存完整响应前中断',
       CONTEXT_CAPACITY: '可用输入空间不足',
       NO_INPUT_BUDGET: '当前额度没有为输入留出空间',
+      HTTP_400: '请求参数有误，请检查模型配置和输入内容',
+      HTTP_401: '认证失败，请检查 API 密钥是否有效',
+      HTTP_402: '模型服务账户余额不足或有待付款项，请充值或完成付款后重试',
+      HTTP_403: '访问被拒绝，请检查账户和模型访问权限',
+      HTTP_404: '找不到接口或模型，请检查服务地址和模型名称',
+      HTTP_408: '请求超时，请稍后重试',
+      HTTP_413: '请求内容过大，请缩短输入后重试',
+      HTTP_422: '模型服务无法处理请求，请检查参数和输入格式',
+      HTTP_429: '请求受到限制，请稍后重试或检查账户配额',
+      HTTP_500: '模型服务内部错误，请稍后重试',
+      HTTP_502: '模型服务网关响应异常，请稍后重试',
+      HTTP_503: '模型服务暂时不可用，请稍后重试',
+      HTTP_504: '模型服务网关超时，请稍后重试',
     };
     const code = String(data.code ?? '');
     const usage = data.usage as Values | undefined;

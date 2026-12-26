@@ -20,6 +20,22 @@ function interaction(overrides: Partial<Interaction> = {}): Interaction {
   };
 }
 
+test('模型中断显示 HTTP 原因和处理建议，保留原始错误码', () => {
+  for (const [code, reason] of [
+    ['HTTP_402', /余额不足.*充值/],
+    ['HTTP_401', /认证失败.*API 密钥/],
+    ['HTTP_429', /请求受到限制.*稍后重试/],
+    ['HTTP_503', /暂时不可用.*稍后重试/],
+    ['HTTP_499', /模型服务返回错误/],
+    ['TIMEOUT', /模型请求超时/],
+  ] as const) {
+    const item = interaction({ kind: 'model_interrupted', details: { code, model: 'deepseek-flash' } });
+    const html = renderToStaticMarkup(createElement(PromptDetails, { item }));
+    assert.match(html, reason);
+    assert.ok(html.includes(`deepseek-flash · ${code}`));
+  }
+});
+
 test('核对显示前次指导、证据与可用决定，选填备注没有第二个跳过开关', () => {
   const item = interaction({
     id:'op-2', kind:'reconciliation', title:'外部操作结果未知',
