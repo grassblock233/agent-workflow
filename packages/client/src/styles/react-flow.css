@@ -340,7 +340,7 @@
     min-height: max(340px, 55dvh);
     flex: none;
   }
-  .flow {
+  .board .flow {
     height: max(340px, 55dvh);
     flex: none;
   }

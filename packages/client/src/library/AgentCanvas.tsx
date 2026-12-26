@@ -31,10 +31,13 @@ function PartCard({ data, selected }: NodeProps<Card>) {
     >
       {selected && data.actions && <NodeActionToolbar id={data.id} actions={data.actions} />}
       <header>
-        <span>
-          <data.icon aria-hidden="true" className="inline size-3.5 shrink-0" /> {data.label}
+        <span className="flex min-w-0 flex-1 items-center gap-1">
+          <data.icon aria-hidden="true" className="inline size-3.5 shrink-0" />
+          <span className="min-w-0 truncate">{data.label}</span>
         </span>
-        <small>{role ? data.count + ' 项接入' : data.detached ? '已断开' : data.category}</small>
+        <small className="shrink-0">
+          {role ? data.count + ' 项接入' : data.detached ? '已断开' : data.category}
+        </small>
       </header>
       <strong title={data.summary}>{data.summary}</strong>
       {role ? (

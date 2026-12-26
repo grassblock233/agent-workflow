@@ -561,11 +561,11 @@ export default function AgentEditor({
               type="button"
               variant="ghost"
               size="sm"
-              className="studio-tab-main h-8 max-w-[210px] justify-start gap-1.5 rounded-lg px-2 text-xs font-semibold text-primary max-[720px]:max-w-[150px]"
+              className="studio-tab-main h-8 max-w-[210px] min-w-0 justify-start gap-1.5 rounded-lg px-2 text-xs font-semibold text-primary max-[720px]:max-w-[150px]"
               onClick={() => select('role')}
             >
               <UserRoundIcon data-icon="inline-start" aria-hidden="true" />
-              <span className="studio-tab-name" id="agent-editor-title">
+              <span className="studio-tab-name min-w-0 truncate" id="agent-editor-title">
                 {title}
               </span>
             </Button>
