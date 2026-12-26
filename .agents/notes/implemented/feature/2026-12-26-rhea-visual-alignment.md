@@ -10,7 +10,7 @@ Status: implemented
 
 ## Decision
 
-`packages/client` 在现有 Base UI 组件与业务结构上套用 `base-rhea` 视觉层，后端 API、运行模型、路由、工程文件、桌面主进程职责与已验收的交互语义保持不变。`components.json` 的 `style` 改为 `base-rhea`。完整界面约定见[界面体系](../../../../docs/guides/ui-system.md)；参考来源、逐组件差异与取舍依据记录在本地研究笔记 `.cache/research/rhea-visual-alignment.md`。
+`packages/client` 在现有 Base UI 组件与业务结构上套用 `base-rhea` 视觉层，后端 API、运行模型、路由、工程文件、桌面主进程职责与已验收的交互语义保持不变。`components.json` 的 `style` 改为 `base-rhea`。完整界面约定见[界面体系](../../../../docs/guides/ui-system.md)；参考来源、逐组件差异与取舍依据记录在本地研究笔记 `.cache/research/rhea-visual-alignment.md`。后续按审计补齐组件库控件（`Progress`/`Avatar`、面包屑/计数/快捷键模式、Tooltip 与 Kbd）并修复窄屏与只读画布细节，见[组件库控件与视觉细节打磨](2026-12-26-shadcn-controls-detail-polish.md)。
 
 ### 令牌与字体
 

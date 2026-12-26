@@ -5,7 +5,7 @@
 ## 1. 组件分层
 
 - **基础组件**位于 `packages/client/src/components/ui/`，由 shadcn CLI 以 `base-rhea` 风格生成，使用 Base UI 原语、`cn` 合并类名与 Lucide 图标。生成文件归项目维护，新增或更新时先审阅生成结果，再按[本地修改登记](#6-生成组件的本地修改)保留项目调整。
-- **组合组件**位于 `packages/client/src/components/patterns/`，只接收在两个以上位置出现且语义稳定的组合，例如对话框关闭状态（`request-dialog`、`confirm-dialog`）、复制反馈（`copy-button`）、内联提示（`inline-alert`）、JSON 字段编辑（`json-field`）与弹窗布局/快捷键常量（`dialog-layout`、`dialog-keyboard`）。业务模块依赖 `components/patterns` 与 `components/ui`；基础组件与模式不导入工程、运行、资源库或桌面领域。
+- **组合组件**位于 `packages/client/src/components/patterns/`，只接收在两个以上位置出现且语义稳定的组合，例如对话框关闭状态（`request-dialog`、`confirm-dialog`）、复制反馈（`copy-button`）、内联提示（`inline-alert`）、JSON 字段编辑（`json-field`）、画布路径面包屑（`canvas-breadcrumb`）、小号计数徽标（`count-badge`）、快捷键展示（`shortcut-hint`）与弹窗布局/快捷键常量（`dialog-layout`、`dialog-keyboard`）。业务模块依赖 `components/patterns` 与 `components/ui`；基础组件与模式不导入工程、运行、资源库或桌面领域。
 - **业务模块**继续按 `projects`、`library`、`workflow`、`run`、`approval`、`desktop` 等现有目录归属组织。只在一个功能内出现的组合留在该功能内，不提升为通用层。纯逻辑保留在业务目录，组件只接收数据与回调，不把工程或运行状态搬进基础组件。跨功能的基础能力放在 `lib/`：外观解析（`appearance`）、通知入口（`notify`）、代码高亮（`highlighter`）与受控 Markdown 渲染（`markdown-text`）。
 - 业务代码不直接引入 `@base-ui/react` 的内部路径；需要新原语时先检查注册表与现有 `components/ui`，优先用组件与内置变体组合。
 
@@ -49,22 +49,26 @@
 - 输入、文本域、选择器与搜索框采用填充式表面（`bg-input/50`、透明边框），焦点时显示主题色边框与光环；卡片、弹窗与浮层使用 `ring-foreground/5` 与 `shadow-sm`/`shadow-xl` 区分承载层级。
 - 面板宽度、底部面板高度、侧栏折叠与拖动过冲由无样式交互引擎控制，通过 CSS 变量或网格约束表达，不在业务组件中写像素判断。
 - 同一栅格行的卡片被拉伸到相同高度时，页脚操作与底部计数行贴底对齐；输入框、选择器与同组操作按钮保持同一行高或底部对齐，不出现互相覆盖。
+- 画布自动适应在窄视口保留最小缩放：宽度小于 500px 时最小 0.8，小于 900px 时最小 0.65，避免整图缩到节点文字不可读；手动“适应全图”仍完整显示整图。窄屏（≤760px）展开右侧卡片或出现问题卡时隐藏画布缩放控件、缩略图与署名，避免控件残片从浮层边缘露出。
+- 画布路径面包屑统一使用 `patterns/canvas-breadcrumb`：卡片药丸、12px 字号，当前项使用主题浅底与主色文字；画布、运行子图、编辑子图与团队视图共用同一外观，不再在 `react-flow.css` 中维护按钮式旧规则。
 
 ## 5. 交互与组合约定
 
 - **表单**使用 `FieldGroup`、`Field`、`FieldLabel`、`FieldDescription` 与 `FieldError`，相关复选项使用 `FieldSet` 与 `FieldLegend`。字段仍由现有业务状态受控；错误同时设置 `Field` 的 `data-invalid` 与控件的 `aria-invalid`，禁用同时设置 `data-disabled` 与 `disabled`。搜索框与输入框内按钮使用 `InputGroup` 及专用部件。
 - **按钮**使用 `Button` 的内置变体；仅图标按钮必须有中文可访问名称；忙碌状态由 `Spinner`、`data-icon` 与 `disabled` 组合；2 至 5 个互斥选项使用 `ToggleGroup`；危险操作不只靠颜色区分。
+- **提示与快捷键**：图标按钮与需要说明的操作使用 `Tooltip`，不再依赖原生 `title`（仅截断文本保留 `title` 兜底），也不要同时写 `title` 与 `Tooltip`。快捷键用 `Kbd`/`KbdGroup` 展示；Tooltip 内通过 `patterns/shortcut-hint` 按平台显示 `Ctrl` 或 `⌘`，`aria-label` 独立提供可访问名称。禁用按钮上的 Tooltip 允许不显示，但可访问名称必须保留。
 - **菜单与选择**使用 `DropdownMenu`、`ContextMenu`、`Popover`、`Select`、`Combobox` 与 `Command`，选项放入对应的 `Group`。键盘、分组、禁用项、选中标记与碰撞翻转由原语承担，业务代码不计算弹层坐标。
 - **模态与确认**使用 `Dialog`、`AlertDialog`、`Sheet` 与 `Drawer`，始终提供可读标题（视觉隐藏时用 `sr-only`）。Dialog 的关闭拦截在受控的 `onOpenChange` 中调用 `details.cancel()`，需要确认或保存时调用 `onOpenChangeComplete` 后再卸载；异步逻辑不放进动画结束回调。破坏性操作使用 `AlertDialog` 并自行结束打开状态；`ConfirmDialog` 统一处理忙碌拒绝关闭、失败保留打开并显示错误与确认按钮不自动关闭。
 - **受控请求对话框**统一使用 `components/patterns/request-dialog.ts` 的 `useRequestDialog`：组件挂载即打开，退出动画结束后通知调用方；`beforeDismiss` 返回 `false` 时取消失败关闭，适合提交中或未保存确认。
-- **复制与 Markdown**：复制反馈统一使用 `components/patterns/copy-button.tsx`；模型消息、结果与提示词正文使用 `lib/markdown-text.tsx` 的 `MarkdownText` 渲染，禁用原始 HTML、限制远程图片并拦截自动外链加载，桌面版外链交给主进程校验后打开；Markdown 之外的预格式文本使用等宽工具类而不是旧 CSS。
+- **复制与 Markdown**：复制反馈统一使用 `components/patterns/copy-button.tsx`；代码、命令与工具输出块使用 `CodeBlock`，按需在 `CodeBlockActions` 中放入 `CodeBlockCopyButton`（可访问名称与播报已本地化为“复制/已复制”）。模型消息、结果、提示词、团队任务字段与团队消息正文使用 `lib/markdown-text.tsx` 的 `MarkdownText` 渲染，禁用原始 HTML、限制远程图片并拦截自动外链加载，桌面版外链交给主进程校验后打开；Markdown 之外的预格式文本使用等宽工具类而不是旧 CSS。
 - **弹层层级**由 Dialog、Sheet、Drawer、菜单、Popover、Tooltip 与 HoverCard 自身处理，不在调用处添加 `z-50` 或 `z-[999]`。桌面标题栏位于内容层之上而低于门户浮层；内容区建立独立层叠上下文，通知视口在浮层之上。若新增容器改变层叠关系，调整承载容器或门户上下文，不覆盖单个浮层的层级。
 - **页签与折叠**使用 `Tabs`、`Accordion` 与 `Collapsible`。需要保留滚动、草稿和筛选状态的页签使用 `keepMounted`，隐藏面板同时设为不可聚焦与不可读取，不依赖组件默认的卸载行为。
-- **列表、空态与加载**使用 `Item`（置于 `ItemGroup` 中）、`Empty`、`Skeleton`、`Spinner`、`Badge`、`Separator` 与 `Alert`；不以带颜色的 `span` 或带边框的 `div` 仿造状态。`Item` 的 `interactive` 变体用于可点击列表行。
+- **列表、空态与加载**使用 `Item`（置于 `ItemGroup` 中；可交互列表项用 `li role="listitem"` 包裹）、`Empty`、`Skeleton`、`Spinner`、`Progress`、`Badge`、`Separator` 与 `Alert`；不以带颜色的 `span` 或带边框的 `div` 仿造状态。`Item` 的 `interactive` 变体用于可点击列表行；侧栏、页签与分组计数使用 `CountBadge`（内部为 `Badge`，保留 `studio-count`/`studio-tab-pending` 钩子）；容量与下载进度使用 `Progress`，不写原生 `<progress>` 或手写宽度条。
 - **表格**只在内容天然是行列关系且需要表头语义时使用 `Table`；运行过程、聊天与团队消息使用聊天原语，不压进表格。
 - **通知**使用 Base UI 版 Toast 的 `toast.add()`，业务通过 `lib/notify.ts` 的稳定入口发送。成功提示各自计时 4 秒，错误与提醒替换同一条并保留 8 秒，带“定位问题”动作时同时提供关闭入口；表单错误、锁丢失、版本冲突与需要持续处理的问题留在字段或页面中。
 - **窄屏与触屏**：设置弹窗在 640px 以下将分类改为顶部横向页签；工作流行的排序与删除按钮在无 hover 的触屏设备直接显示，抽屉不渲染收起侧栏按钮；工作流页签保留纵向滚动并允许横向拖拽排序。列表卡片与弹窗页脚在窄宽度下换行而不重叠。
 - **过程阅读**使用 `MessageScrollerProvider`、`MessageScroller`、`MessageScrollerViewport`、`MessageScrollerContent` 与 `MessageScrollerItem` 的固定嵌套，助手回复使用 `Message` 与 `Bubble`，系统说明与轮次分隔使用 `Marker`，工具、推理与来源步骤使用 `Trace` 及折叠部件，代码、终端、日志与差异使用 `CodeBlock`。滚动跟随、回看定位、可见性与“回到最新”由原语承担；运行数据按稳定 ID 提供锚点与读取位置，不手写滚动循环。审批与提问保持独立于 Trace 的交互条目。
+- **只读画布**：快照、模板预览与模块预览保留端口图示与节点选中，但隐藏可拖拽的控制把手并关闭其指针交互；编辑模式继续保留 `$control` 把手以支持拖线。只读状态同时隐藏无意义的画布操作，不改变节点选择与卡片展开流程。
 - **图标**按[图标规范](../reference/icons.md)使用 Lucide React 组件对象，不建立名称查表。
 
 ## 6. 生成组件的本地修改
@@ -81,7 +85,10 @@
 | `spinner.tsx` | 可访问名称改为“加载中” |
 | `badge.tsx`、`alert.tsx` | 增加 `success`、`warning`、`info` 变体，分别使用扩展状态令牌 |
 | `item.tsx` | 增加 `interactive` 变体，供可点击列表行使用 |
-| `sidebar.tsx` | 移除写入 cookie 的打开状态持久化与内置 `Ctrl/Cmd+B` 快捷键；打开状态和宽度由工作区设置与面板引擎控制；侧栏菜单、分组标签与操作按钮使用 `base-rhea` 的 `rounded-xl` 与 `px-3`，侧栏输入使用填充式表面 |
+| `sidebar.tsx` | 移除写入 cookie 的打开状态持久化与内置 `Ctrl/Cmd+B` 快捷键；打开状态和宽度由工作区设置与面板引擎控制；侧栏菜单、分组标签与操作按钮使用 `base-rhea` 的 `rounded-xl` 与 `px-3`，侧栏输入使用填充式表面；内置触发按钮的隐藏文案与名称改为“切换侧栏” |
+| `code-block.tsx` | `CodeBlockCopyButton` 的可访问名称与播报改为“复制/已复制”；复制图标仍由 `CodeBlockActions` 自动显隐 |
+| `sheet.tsx` | 内置关闭按钮的隐藏文案改为“关闭” |
+| `questionnaire.tsx` | 上/下一题默认文案改为“上一题/下一题” |
 | `hooks/use-mobile.ts` | 移动断点设为 1101px，与工作台现有窄窗口抽屉断点（不超过 1100px）一致 |
 
 `components.json` 的 `style` 固定为 `base-rhea`；`app.css` 是唯一引入字体样式的位置，静态约定检查允许 `@fontsource-variable/inter/wght.css` 作为唯一外部字体样式。更新生成组件时以 `base-rhea` 上游为基准，逐项核对上表与 `dialog-layout`、画布几何样式，不把组件回退为 `base-nova` 的方角轮廓输入样式。
