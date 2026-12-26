@@ -1,4 +1,12 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, type ComponentProps } from 'react';
+import { TriangleAlertIcon } from 'lucide-react';
+import { cn } from 'cn';
+import { Alert, AlertDescription } from '@/components/ui/alert';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import { Empty, EmptyDescription, EmptyHeader, EmptyMedia } from '@/components/ui/empty';
+import { Item, ItemContent, ItemGroup, ItemMedia } from '@/components/ui/item';
+import { Spinner } from '@/components/ui/spinner';
 import {
   gitCodeLabel,
   gitCodes,
@@ -46,87 +54,61 @@ function describeGitError(error: GitFailure): string {
   }
 }
 
-const styles = `
-.weave-git-changes { display: flex; flex-direction: column; gap: 8px; min-height: 0; height: 100%; font-size: 12.5px; color: inherit; }
-.weave-git-changes :where(button) { font: inherit; color: inherit; }
-.weave-git-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex: none; }
-.weave-git-title { margin: 0; font-size: 13px; font-weight: 600; display: flex; align-items: center; gap: 6px; }
-.weave-git-count { font-weight: 400; opacity: .65; font-size: 11.5px; }
-.weave-git-actions { display: flex; align-items: center; gap: 6px; }
-.weave-git-refresh { border: 1px solid var(--border, rgba(127,127,127,.35)); background: var(--surface-2, transparent); border-radius: 6px; padding: 2px 9px; cursor: pointer; line-height: 1.5; }
-.weave-git-refresh:hover { background: var(--surface-hover, rgba(127,127,127,.14)); }
-.weave-git-refresh:focus-visible, .weave-git-retry:focus-visible { outline: 2px solid var(--focus, #3b82f6); outline-offset: 1px; }
-.weave-git-refresh[aria-busy="true"] { opacity: .65; cursor: progress; }
-.weave-git-stale { font-size: 11px; padding: 0 5px; border-radius: 999px; border: 1px solid var(--warning, #b45309); color: var(--warning-text, #b45309); white-space: nowrap; }
-.weave-git-banner { flex: none; border-radius: 6px; padding: 6px 8px; background: var(--danger-bg, rgba(220,38,38,.1)); border: 1px solid var(--danger-border, rgba(220,38,38,.35)); display: flex; align-items: flex-start; gap: 8px; justify-content: space-between; }
-.weave-git-banner.is-info { background: var(--surface-2, rgba(127,127,127,.08)); border-color: var(--border, rgba(127,127,127,.3)); }
-.weave-git-banner span { min-width: 0; overflow-wrap: anywhere; }
-.weave-git-retry { border: 1px solid currentColor; background: transparent; border-radius: 6px; padding: 1px 8px; cursor: pointer; flex: none; }
-.weave-git-body { flex: 1 1 auto; min-height: 0; overflow: auto; }
-.weave-git-empty { margin: 0; padding: 14px 4px; opacity: .72; display: flex; flex-direction: column; gap: 4px; }
-.weave-git-empty small { opacity: .85; }
-.weave-git-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
-.weave-git-row { display: flex; align-items: baseline; gap: 7px; padding: 5px 4px; border-bottom: 1px solid var(--border-subtle, rgba(127,127,127,.14)); min-width: 0; }
-.weave-git-row:last-child { border-bottom: 0; }
-.weave-git-marker { flex: none; width: 1.15em; text-align: center; font-family: var(--mono, ui-monospace, SFMono-Regular, Menlo, Consolas, monospace); font-weight: 700; }
-.weave-git-row[data-status="modified"] .weave-git-marker { color: var(--git-modified, #b45309); }
-.weave-git-row[data-status="added"] .weave-git-marker { color: var(--git-added, #15803d); }
-.weave-git-row[data-status="deleted"] .weave-git-marker { color: var(--git-deleted, #b91c1c); }
-.weave-git-row[data-status="renamed"] .weave-git-marker, .weave-git-row[data-status="copied"] .weave-git-marker { color: var(--git-renamed, #1d4ed8); }
-.weave-git-row[data-status="untracked"] .weave-git-marker { color: var(--git-untracked, #6b7280); }
-.weave-git-row[data-status="conflict"] .weave-git-marker { color: var(--git-conflict, #b91c1c); }
-.weave-git-codes { flex: none; display: inline-flex; gap: 3px; }
-.weave-git-code { font-family: var(--mono, ui-monospace, SFMono-Regular, Menlo, Consolas, monospace); font-size: 10.5px; line-height: 1.45; min-width: 1.35em; text-align: center; padding: 0 3px; border-radius: 4px; border: 1px solid var(--border, rgba(127,127,127,.35)); background: var(--surface-2, transparent); }
-.weave-git-path { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; word-break: break-word; font-family: var(--mono, ui-monospace, SFMono-Regular, Menlo, Consolas, monospace); unicode-bidi: plaintext; }
-.weave-git-old { opacity: .7; text-decoration: line-through; text-decoration-thickness: 1px; }
-.weave-git-arrow { opacity: .6; padding: 0 2px; }
-.weave-git-status { flex: none; opacity: .78; font-size: 11.5px; white-space: nowrap; }
-.weave-git-foot { flex: none; font-size: 11px; opacity: .7; }
-@media (prefers-reduced-motion: reduce) { .weave-git-changes * { transition: none !important; animation: none !important; } }
-`;
+type BadgeVariant = NonNullable<ComponentProps<typeof Badge>['variant']>;
+
+const statusVariant: Record<GitChange['status'], BadgeVariant> = {
+  modified: 'warning',
+  added: 'success',
+  deleted: 'destructive',
+  renamed: 'info',
+  copied: 'info',
+  typechange: 'warning',
+  untracked: 'secondary',
+  conflict: 'destructive',
+};
 
 function ChangeCodes({ change }: { change: GitChange }) {
   const codes = gitCodes(change);
   if (change.status === 'conflict') {
     return (
-      <span className="weave-git-codes" aria-label="冲突">
-        <span className="weave-git-code" title="冲突">
+      <span className="weave-git-codes inline-flex shrink-0 gap-1" aria-label="冲突">
+        <Badge variant="outline" className="weave-git-code font-mono" title="冲突">
           U
-        </span>
+        </Badge>
       </span>
     );
   }
   if (change.status === 'untracked') {
     return (
-      <span className="weave-git-codes" aria-label="未跟踪">
-        <span className="weave-git-code" title="未跟踪">
+      <span className="weave-git-codes inline-flex shrink-0 gap-1" aria-label="未跟踪">
+        <Badge variant="outline" className="weave-git-code font-mono" title="未跟踪">
           ?
-        </span>
+        </Badge>
       </span>
     );
   }
   return (
-    <span className="weave-git-codes">
+    <span className="weave-git-codes inline-flex shrink-0 gap-1">
       {codes.staged ? (
-        <span className="weave-git-code" title={'暂存区 · ' + gitCodeLabel(codes.staged)}>
+        <Badge variant="outline" className="weave-git-code font-mono" title={'暂存区 · ' + gitCodeLabel(codes.staged)}>
           {codes.staged}
-        </span>
+        </Badge>
       ) : null}
       {codes.unstaged ? (
-        <span className="weave-git-code" title={'工作区 · ' + gitCodeLabel(codes.unstaged)}>
+        <Badge variant="outline" className="weave-git-code font-mono" title={'工作区 · ' + gitCodeLabel(codes.unstaged)}>
           {codes.unstaged}
-        </span>
+        </Badge>
       ) : null}
     </span>
   );
 }
 
 function ChangePath({ change }: { change: GitChange }) {
-  if (!change.originalPath) return <span className="weave-git-path">{change.path}</span>;
+  if (!change.originalPath) return <span className="weave-git-path min-w-0 flex-1 font-mono wrap-anywhere">{change.path}</span>;
   return (
-    <span className="weave-git-path">
-      <span className="weave-git-old">{change.originalPath}</span>
-      <span className="weave-git-arrow" aria-hidden="true">
+    <span className="weave-git-path min-w-0 flex-1 font-mono wrap-anywhere">
+      <span className="weave-git-old opacity-70 line-through">{change.originalPath}</span>
+      <span className="weave-git-arrow px-0.5 opacity-60" aria-hidden="true">
         →
       </span>
       <span className="weave-git-new">{change.path}</span>
@@ -137,6 +119,7 @@ function ChangePath({ change }: { change: GitChange }) {
 /**
  * 只读 Git 变更清单。首次打开、切回前台、手动刷新、运行结束（refreshKey）时更新；
  * 页签可见期间周期刷新；并发请求合并，切换工程后丢弃错位响应。
+ * 这里不提供暂存、提交或任何写入入口。
  */
 export default function GitChanges({ projectId, active, refreshKey }: GitChangesProps) {
   const [data, setData] = useState<GitChangesData | undefined>(undefined);
@@ -280,88 +263,134 @@ export default function GitChanges({ projectId, active, refreshKey }: GitChanges
       : '当前目录没有文件变更';
 
   return (
-    <section className="weave-git-changes" aria-label="Git 变更">
-      <style>{styles}</style>
-      <div className="weave-git-head">
-        <h3 className="weave-git-title">
+    <section
+      className="weave-git-changes flex h-full min-h-0 flex-col gap-2 text-[12.5px] text-foreground"
+      aria-label="Git 变更"
+    >
+      <div className="weave-git-head flex flex-none items-center justify-between gap-2">
+        <h3 className="weave-git-title m-0 flex flex-wrap items-center gap-1.5 text-sm font-semibold">
           Git 变更
           {data && data.status !== 'missing' ? (
-            <span className="weave-git-count" aria-label={count + ' 项变更'}>
+            <Badge
+              variant="secondary"
+              className="weave-git-count font-normal"
+              aria-label={count + ' 项变更'}
+            >
               {count}
-            </span>
+            </Badge>
           ) : null}
-          {showStale && stale ? <span className="weave-git-stale">未刷新</span> : null}
+          {showStale && stale ? (
+            <Badge variant="warning" className="weave-git-stale">未刷新</Badge>
+          ) : null}
         </h3>
-        <div className="weave-git-actions">
-          <button
+        <div className="weave-git-actions flex items-center gap-1.5">
+          <Button
             type="button"
+            variant="outline"
+            size="xs"
             className="weave-git-refresh"
             onClick={() => load()}
             disabled={refreshing}
             aria-busy={refreshing}
             aria-label="刷新 Git 变更"
           >
+            {refreshing && <Spinner data-icon="inline-start" aria-hidden="true" />}
             {refreshing ? '刷新中…' : '刷新'}
-          </button>
+          </Button>
         </div>
       </div>
 
       {error ? (
-        <div className={'weave-git-banner' + (data ? ' is-info' : '')} role="alert">
-          <span>
-            {data ? '刷新失败：' + errorText : errorText}
-            {data ? ' 当前显示上次结果。' : ''}
-          </span>
-          <button type="button" className="weave-git-retry" onClick={() => load()}>
-            重试
-          </button>
-        </div>
+        <Alert
+          variant={data ? 'warning' : 'destructive'}
+          className={cn('weave-git-banner flex-none', data && 'is-info')}
+        >
+          <TriangleAlertIcon aria-hidden="true" />
+          <AlertDescription className="flex flex-wrap items-center justify-between gap-2 text-xs">
+            <span className="min-w-0 wrap-anywhere">
+              {data ? '刷新失败：' + errorText : errorText}
+              {data ? ' 当前显示上次结果。' : ''}
+            </span>
+            <Button type="button" variant="outline" size="xs" className="weave-git-retry" onClick={() => load()}>
+              重试
+            </Button>
+          </AlertDescription>
+        </Alert>
       ) : null}
 
-      <div className="weave-git-body">
+      <div className="weave-git-body min-h-0 flex-1 overflow-auto">
         {loading && !data ? (
-          <p className="weave-git-empty" role="status">
-            正在读取 Git 变更…
-          </p>
+          <Empty className="weave-git-empty" role="status">
+            <EmptyHeader>
+              <EmptyMedia variant="icon">
+                <Spinner />
+              </EmptyMedia>
+              <EmptyDescription>正在读取 Git 变更…</EmptyDescription>
+            </EmptyHeader>
+          </Empty>
         ) : null}
 
         {!loading && data?.status === 'missing' ? (
-          <p className="weave-git-empty" role="status">
-            {emptyText}
-            <small>在工程目录初始化 Git 仓库后，这里会列出尚未提交的变更。</small>
-          </p>
+          <Empty className="weave-git-empty" role="status">
+            <EmptyHeader>
+              <EmptyDescription>
+                {emptyText}
+                <span className="mt-1 block text-xs text-muted-foreground">
+                  在工程目录初始化 Git 仓库后，这里会列出尚未提交的变更。
+                </span>
+              </EmptyDescription>
+            </EmptyHeader>
+          </Empty>
         ) : null}
 
         {data && data.status !== 'missing' && count === 0 ? (
-          <p className="weave-git-empty" role="status">
-            {emptyText}
-            {data.status === 'unborn' ? <small>仓库暂无首次提交。</small> : null}
-          </p>
+          <Empty className="weave-git-empty" role="status">
+            <EmptyHeader>
+              <EmptyDescription>
+                {emptyText}
+                {data.status === 'unborn' ? (
+                  <span className="mt-1 block text-xs text-muted-foreground">仓库暂无首次提交。</span>
+                ) : null}
+              </EmptyDescription>
+            </EmptyHeader>
+          </Empty>
         ) : null}
 
         {data && data.status !== 'missing' && count > 0 ? (
           <>
             {data.status === 'unborn' ? (
-              <p className="weave-git-foot">仓库暂无首次提交，以下为已暂存和未跟踪文件。</p>
+              <p className="weave-git-foot m-0 py-1.5 text-xs text-muted-foreground">
+                仓库暂无首次提交，以下为已暂存和未跟踪文件。
+              </p>
             ) : null}
-            <ul className="weave-git-list" aria-label="工程目录内的 Git 变更">
+            <ItemGroup className="weave-git-list divide-y divide-border/70" aria-label="工程目录内的 Git 变更">
               {changes.map((change) => (
-                <li
+                <Item
                   key={change.path}
-                  className="weave-git-row"
+                  size="sm"
+                  className="weave-git-row flex min-w-0 items-baseline gap-2 rounded-none border-0 px-1 py-1.5"
                   data-status={change.status}
                 >
-                  <span className="weave-git-marker" aria-hidden="true">
-                    {gitMarker(change)}
-                  </span>
-                  <ChangeCodes change={change} />
-                  <ChangePath change={change} />
-                  <span className="weave-git-status">{gitStatusLabel(change.status)}</span>
-                </li>
+                  <ItemMedia className="weave-git-marker shrink-0 self-baseline text-center font-mono font-bold">
+                    <span aria-hidden="true">{gitMarker(change)}</span>
+                  </ItemMedia>
+                  <ItemContent className="min-w-0 flex-row flex-wrap items-baseline gap-x-2 gap-y-0.5">
+                    <ChangeCodes change={change} />
+                    <ChangePath change={change} />
+                    <Badge
+                      variant={statusVariant[change.status] ?? 'secondary'}
+                      className="weave-git-status shrink-0 self-center font-normal"
+                    >
+                      {gitStatusLabel(change.status)}
+                    </Badge>
+                  </ItemContent>
+                </Item>
               ))}
-            </ul>
+            </ItemGroup>
             {data.truncated ? (
-              <p className="weave-git-foot">变更过多，仅显示前 {count} 项。</p>
+              <p className="weave-git-foot m-0 py-1.5 text-xs text-muted-foreground">
+                变更过多，仅显示前 {count} 项。
+              </p>
             ) : null}
           </>
         ) : null}

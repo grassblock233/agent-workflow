@@ -5,7 +5,13 @@ import type { RepairTarget } from './dependencyRepair';
 import { ProjectGitTask, type ProjectGitState } from './ProjectGit';
 import { status, type NodeCatalog } from '../api/index';
 import { projects } from '../api/projects';
-import Icon, { type IconName } from '../primitives/Icon';
+import {
+  ChevronRightIcon,
+  HistoryIcon,
+  TriangleAlertIcon,
+  XIcon,
+  type LucideIcon,
+} from 'lucide-react';
 import type { RunFocus, RunSnapshot } from '../run/types';
 import {
   bottomPendingTotal,
@@ -15,16 +21,39 @@ import {
   type BottomPending,
 } from './bottomLogic';
 import type { ProjectPageView } from './logic';
-import VerticalResize from './VerticalResize';
+import PanelSeparator from '../layout/PanelSeparator';
+import { usePanelResize } from '../layout/usePanelResize';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
+import {
+  Empty,
+  EmptyDescription,
+  EmptyHeader,
+  EmptyMedia,
+  EmptyTitle,
+} from '@/components/ui/empty';
+import {
+  Item,
+  ItemActions,
+  ItemContent,
+  ItemDescription,
+  ItemGroup,
+  ItemTitle,
+} from '@/components/ui/item';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
+import { cn } from 'cn';
+import { InlineAlert } from '@/components/patterns/inline-alert';
 export type BottomTab = 'pending' | 'issues';
 
 const bottomTabs: {
   id: BottomTab;
   label: string;
-  icon: IconName;
+  icon: LucideIcon;
 }[] = [
-  { id: 'pending', label: '待处理', icon: 'clock-history' },
-  { id: 'issues', label: '问题', icon: 'exclamation-triangle' },
+  { id: 'pending', label: '待处理', icon: HistoryIcon },
+  { id: 'issues', label: '问题', icon: TriangleAlertIcon },
 ];
 
 type Props = {
@@ -49,30 +78,36 @@ type Props = {
   onFocusRun?: (runId: string, focus?: RunFocus) => void;
 };
 
-function Empty({
-  icon,
+function BottomEmpty({
+  icon: Icon,
   title,
   hint,
 }: {
-  icon: IconName;
+  icon: LucideIcon;
   title: string;
   hint: string;
 }) {
   return (
-    <div className="studio-bottom-empty">
-      <Icon name={icon} size={18} />
-      <div>
-        <strong>{title}</strong>
-        <p>{hint}</p>
-      </div>
-    </div>
+    <Empty className="studio-bottom-empty">
+      <EmptyHeader>
+        <EmptyMedia variant="icon">
+          <Icon aria-hidden="true" />
+        </EmptyMedia>
+        <EmptyTitle>{title}</EmptyTitle>
+        <EmptyDescription>{hint}</EmptyDescription>
+      </EmptyHeader>
+    </Empty>
   );
 }
 
 export default function BottomPanel({ collapsed, ...props }: Props & { collapsed: boolean }) {
   return (
-    <div className="studio-bottom-slot" data-collapsed={collapsed} inert={collapsed}>
-      <div>
+    <div
+      className="studio-bottom-slot group grid flex-none grid-rows-[1fr] transition-[grid-template-rows] duration-[var(--studio-panel-duration,180ms)] ease-[cubic-bezier(0.22,0.61,0.36,1)] data-[collapsed=true]:grid-rows-[0fr] motion-reduce:transition-none"
+      data-collapsed={collapsed}
+      inert={collapsed}
+    >
+      <div className="min-h-0 min-w-0 group-data-[collapsed=true]:invisible group-data-[collapsed=true]:overflow-hidden">
         <PanelContent {...props} />
       </div>
     </div>
@@ -101,6 +136,13 @@ function PanelContent({
     .filter((item) => item.pending > 0)
     .map((item) => item.id + ':' + item.pending)
     .join('|');
+  const resize = usePanelResize({
+    axis: 'vertical',
+    storageKey: 'weave.studio.bottomHeight',
+    min: 120,
+    max: (panel) =>
+      Math.max(160, Math.round((panel.closest('.studio-workspace')?.clientHeight ?? 700) * 0.65)),
+  });
 
   // Project-wide pending: fetch snapshots of other runs that report pending interactions.
   // In a read-only snapshot only the snapshot's own recorded pending items are listed.
@@ -179,207 +221,340 @@ function PanelContent({
     onOpenPending?.(item);
   }
 
+  // The active panel keeps the historical `#studio-bottom-panel` anchor and the
+  // `.studio-bottom-body` hook; the hidden kept-mounted panel uses a stable unique anchor.
+  const bodyId = (value: BottomTab) =>
+    value === tab ? 'studio-bottom-panel' : 'studio-bottom-panel-' + value;
+
   return (
-    <section className="studio-bottom" aria-label="底部面板">
-      <VerticalResize
-        storageKey="weave.studio.bottomHeight"
-        minHeight={120}
-        maxHeight={(panel) =>
-          Math.max(160, Math.round((panel.closest('.studio-workspace')?.clientHeight ?? 700) * 0.65))
-        }
+    <section
+      className="studio-bottom relative z-[12] flex h-[220px] min-h-0 flex-none flex-col overflow-visible border-t border-border bg-card max-[720px]:h-[200px] [@media(max-height:560px)]:h-[160px]"
+      aria-label="底部面板"
+    >
+      <PanelSeparator
+        axis="vertical"
         label="调整底部面板高度"
         controls="studio-bottom-panel"
+        handleRef={resize.handleRef}
+        {...resize.handleProps}
       />
-      <header className="studio-bottom-head">
-        <div className="studio-bottom-tabs" role="tablist" aria-label="底部面板页签">
-          {bottomTabs.map((item) => (
-            <button
-              key={item.id}
-              type="button"
-              role="tab"
-              aria-selected={tab === item.id}
-              className={tab === item.id ? 'is-active' : ''}
-              onClick={() => onTab(item.id)}
+      <Tabs
+        value={tab}
+        onValueChange={(value) => {
+          if (value !== tab) onTab(value as BottomTab);
+        }}
+        className="flex min-h-0 min-w-0 flex-1 flex-col gap-0"
+      >
+        <header className="studio-bottom-head flex h-9 flex-none items-center gap-1.5 border-b border-border bg-background py-[3px] pr-2 pl-3.5">
+          <TabsList
+            className="studio-bottom-tabs min-w-0 flex-1 justify-start"
+            aria-label="底部面板页签"
+          >
+            {bottomTabs.map((item) => {
+              const Icon = item.icon;
+              return (
+                <TabsTrigger
+                  key={item.id}
+                  value={item.id}
+                  aria-controls={bodyId(item.id)}
+                  className="flex-none"
+                >
+                  <Icon aria-hidden="true" data-icon="inline-start" />
+                  {item.label}
+                  {item.id === 'pending' && pendingTotal > 0 && (
+                    <Badge
+                      variant="secondary"
+                      className="studio-count h-[17px] min-w-[18px] rounded-full bg-accent px-1.5 text-[10.5px] font-semibold tabular-nums text-muted-foreground"
+                    >
+                      {pendingTotal}
+                    </Badge>
+                  )}
+                </TabsTrigger>
+              );
+            })}
+          </TabsList>
+          <Tooltip>
+            <TooltipTrigger
+              render={
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon-sm"
+                  className="studio-icon-btn grid size-7 flex-none place-items-center rounded-[7px] bg-transparent p-0 text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+                  aria-label="收起底部面板"
+                  onClick={onCollapse}
+                />
+              }
             >
-              <Icon name={item.icon} size={13} />
-              {item.label}
-              {item.id === 'pending' && pendingTotal > 0 && (
-                <span className="studio-count">{pendingTotal}</span>
-              )}
-            </button>
-          ))}
-        </div>
-        <button
-          type="button"
-          className="studio-icon-btn"
-          aria-label="收起底部面板"
-          title="收起底部面板"
-          onClick={onCollapse}
+              <XIcon aria-hidden="true" />
+            </TooltipTrigger>
+            <TooltipContent>收起底部面板</TooltipContent>
+          </Tooltip>
+        </header>
+        <TabsContent
+          value="pending"
+          keepMounted
+          id={bodyId('pending')}
+          className={cn(
+            'flex min-h-0 flex-1 flex-col gap-1.5 overflow-y-auto overscroll-contain px-3.5 pt-2 pb-3',
+            tab === 'pending' && 'studio-bottom-body',
+          )}
         >
-          <Icon name="x-lg" size={14} />
-        </button>
-      </header>
-      <div className="studio-bottom-body" id="studio-bottom-panel" role="tabpanel">
-        {tab === 'pending' &&
-          (gitTask || pendingList.length || pendingRunsNotLoaded.length ? (
+          {gitTask || pendingList.length || pendingRunsNotLoaded.length ? (
             <>
               {snapshot && (
-                <p className="studio-bottom-note">只读快照仅显示记录时的待处理事项，不能在此回答或审批。</p>
+                <p className="studio-bottom-note m-0 mb-1.5 text-xs text-muted-foreground">
+                  只读快照仅显示记录时的待处理事项，不能在此回答或审批。
+                </p>
               )}
               {!snapshot && (
-                <p className="studio-bottom-note">
+                <p className="studio-bottom-note m-0 mb-1.5 text-xs text-muted-foreground">
                   当前工程待处理 {pendingTotal} 项。点击运行条目可定位到所属节点或问题。
                 </p>
               )}
               {gitTask && <ProjectGitTask state={gitTask} />}
-              <div className="studio-log-list">
+              <ItemGroup className="studio-log-list flex flex-col gap-0.5">
                 {pendingList.map((item) => {
                   const content = (
                     <>
-                      <span>
-                        <strong>{item.title}</strong>
-                        <small>
+                      <ItemContent className="min-w-0 gap-0.5">
+                        <ItemTitle className="line-clamp-none flex-wrap gap-x-1.5 whitespace-normal">
+                          {item.title}
+                        </ItemTitle>
+                        <ItemDescription className="text-xs">
                           {item.workflowName ?? item.workflowId} · {item.runTitle} ·{' '}
                           {item.nodeLabel ?? '运行级待办'} · {item.kind}
-                        </small>
-                      </span>
-                      <Icon name="clock-history" size={13} />
+                        </ItemDescription>
+                      </ItemContent>
+                      <ItemActions>
+                        <HistoryIcon
+                          className="size-3.5 text-muted-foreground"
+                          aria-hidden="true"
+                        />
+                      </ItemActions>
                     </>
                   );
-                  return snapshot ? (
-                    <div key={item.interactionId} className="studio-run-row is-readonly">
-                      {content}
-                    </div>
-                  ) : (
-                    <button
-                      type="button"
-                      key={item.interactionId}
-                      className="studio-run-row"
-                      onClick={() => openPending(item)}
-                    >
-                      {content}
-                    </button>
+                  return (
+                    <li key={item.interactionId} role="listitem" className="flex min-w-0">
+                      {snapshot ? (
+                        <Item className="studio-run-row is-readonly min-w-0 flex-nowrap px-2 py-1.5 text-left">
+                          {content}
+                        </Item>
+                      ) : (
+                        <Item
+                          render={
+                            <button type="button" onClick={() => openPending(item)} />
+                          }
+                          variant="interactive"
+                          className="studio-run-row min-w-0 flex-nowrap px-2 py-1.5 text-left"
+                        >
+                          {content}
+                        </Item>
+                      )}
+                    </li>
                   );
                 })}
                 {pendingRunsNotLoaded.map((item) => (
-                  <button
-                    type="button"
-                    key={item.id}
-                    className="studio-run-row"
-                    onClick={() => onFocusRun?.(item.id, { tab: 'run' })}
-                  >
-                    <span>
-                      <strong>{item.title}</strong>
-                      <small>
-                        {item.pending} 项待处理 · {status(item.status)}（正在读取待办详情）
-                      </small>
-                    </span>
-                    <Icon name="chevron-right" size={13} />
-                  </button>
+                  <li key={item.id} role="listitem" className="flex min-w-0">
+                    <Item
+                      render={
+                        <button
+                          type="button"
+                          onClick={() => onFocusRun?.(item.id, { tab: 'run' })}
+                        />
+                      }
+                      variant="interactive"
+                      className="studio-run-row min-w-0 flex-nowrap px-2 py-1.5 text-left"
+                    >
+                      <ItemContent className="min-w-0 gap-0.5">
+                        <ItemTitle className="line-clamp-none flex-wrap whitespace-normal">
+                          {item.title}
+                        </ItemTitle>
+                        <ItemDescription className="text-xs">
+                          {item.pending} 项待处理 · {status(item.status)}（正在读取待办详情）
+                        </ItemDescription>
+                      </ItemContent>
+                      <ItemActions>
+                        <ChevronRightIcon
+                          className="size-3.5 text-muted-foreground"
+                          aria-hidden="true"
+                        />
+                      </ItemActions>
+                    </Item>
+                  </li>
                 ))}
-              </div>
+              </ItemGroup>
             </>
           ) : (
-            <Empty
-              icon="clock-history"
+            <BottomEmpty
+              icon={HistoryIcon}
               title="当前没有待处理事项"
               hint="需要回答、审批、核对或确认的运行会出现在这里；点击待办会切换工作流并定位对应节点。"
             />
-          ))}
-        {tab === 'issues' && (
-          <>
-            {validation && <p className="proj-alert">草稿校验 · {validation}</p>}
-            {!snapshot && run?.status === 'paused' && run.reason === 'GIT_BASE_UNAVAILABLE' && (
-              <div>
-                <button className="proj-btn" type="button" onClick={async () => {
+          )}
+        </TabsContent>
+        <TabsContent
+          value="issues"
+          keepMounted
+          id={bodyId('issues')}
+          className={cn(
+            'flex min-h-0 flex-1 flex-col gap-1.5 overflow-y-auto overscroll-contain px-3.5 pt-2 pb-3',
+            tab === 'issues' && 'studio-bottom-body',
+          )}
+        >
+          {validation && <InlineAlert tone="warning">草稿校验 · {validation}</InlineAlert>}
+          {!snapshot && run?.status === 'paused' && run.reason === 'GIT_BASE_UNAVAILABLE' && (
+            <div>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                onClick={async () => {
                   try {
                     await projects.retryRecovery(projectId);
                     onRefreshRun?.();
                   } catch (error) {
                     report((error as Error).message);
                   }
-                }}>重新核对工程 Git</button>
-              </div>
-            )}
-            {run && (
-              <div className="studio-bottom-title">
-                <span>
-                  <strong>{run.title || run.workflow.name}</strong>
-                  <small>
-                    {run.workflow.name} · 运行 {run.id.slice(0, 8)} · {status(run.status)}
-                    {issues.length ? ' · ' + issues.length + ' 项需要关注' : ' · 未发现问题'}
-                  </small>
-                </span>
-              </div>
-            )}
-            {issues.length ? (
-              <div className="studio-log-list">
-                {issues.map((issue) => {
-                  if (issue.repair) {
-                    const { title, detail, label } = issue.repair;
-                    return (
-                      <div key={issue.id} className="dependency-issue">
-                        <div>
-                          <strong><Icon name="exclamation-triangle" size={13} /> {title}</strong>
-                          <p>{detail}</p>
-                          <details>
-                            <summary>技术详情</summary>
-                            <code>{issue.code} · {issue.detail}</code>
-                          </details>
-                        </div>
+                }}
+              >
+                重新核对工程 Git
+              </Button>
+            </div>
+          )}
+          {run && (
+            <div className="studio-bottom-title flex flex-wrap items-start justify-between gap-2.5">
+              <span className="flex min-w-0 flex-col gap-0.5">
+                <strong className="text-sm font-semibold text-foreground">
+                  {run.title || run.workflow.name}
+                </strong>
+                <small className="text-xs text-muted-foreground">
+                  {run.workflow.name} · 运行 {run.id.slice(0, 8)} · {status(run.status)}
+                  {issues.length ? ' · ' + issues.length + ' 项需要关注' : ' · 未发现问题'}
+                </small>
+              </span>
+            </div>
+          )}
+          {issues.length ? (
+            <ItemGroup className="studio-log-list flex flex-col gap-0.5">
+              {issues.map((issue) => {
+                if (issue.repair) {
+                  const { title, detail, label } = issue.repair;
+                  return (
+                    <li key={issue.id} role="listitem" className="flex min-w-0">
+                      <Item
+                        variant="outline"
+                        className="dependency-issue w-full flex-wrap items-start gap-x-4 gap-y-2 px-3 py-2.5"
+                      >
+                        <ItemContent className="min-w-0 flex-1 basis-60 gap-1">
+                          <ItemTitle className="line-clamp-none flex-wrap items-start gap-1.5 whitespace-normal">
+                            <TriangleAlertIcon
+                              className="mt-0.5 size-3.5 shrink-0 text-warning"
+                              aria-hidden="true"
+                            />
+                            <span>{title}</span>
+                          </ItemTitle>
+                          <ItemDescription className="wrap-anywhere">{detail}</ItemDescription>
+                          <Collapsible>
+                            <CollapsibleTrigger className="flex w-fit cursor-pointer items-center gap-1 py-0.5 text-xs text-muted-foreground">
+                              技术详情
+                              <ChevronRightIcon className="size-3" aria-hidden="true" />
+                            </CollapsibleTrigger>
+                            <CollapsibleContent keepMounted>
+                              <code className="block whitespace-pre-wrap text-xs text-muted-foreground">
+                                {issue.code} · {issue.detail}
+                              </code>
+                            </CollapsibleContent>
+                          </Collapsible>
+                        </ItemContent>
                         {!snapshot && (
-                          <button type="button" className="proj-btn" onClick={() => issueAction(issue)}>
-                            {label} <Icon name="chevron-right" size={11} />
-                          </button>
+                          <ItemActions className="flex-none">
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="outline"
+                              onClick={() => issueAction(issue)}
+                            >
+                              {label}
+                              <ChevronRightIcon data-icon="inline-end" aria-hidden="true" />
+                            </Button>
+                          </ItemActions>
                         )}
-                      </div>
-                    );
-                  }
-                  const disabled = !issue.action;
-                  const content = (
-                    <>
-                      <span>
-                        <strong>
-                          <Icon name="exclamation-triangle" size={11} /> {issue.title}
-                        </strong>
-                        <small>
-                          {issue.code}
-                          {issue.detail ? ' · ' + issue.detail : ''}
-                        </small>
-                      </span>
-                      {!disabled && <Icon name="chevron-right" size={13} />}
-                    </>
+                      </Item>
+                    </li>
                   );
-                  return disabled ? (
-                    <div key={issue.id} className={'studio-run-row bottom-issue-row is-readonly is-' + issue.severity}>
-                      {content}
-                    </div>
-                  ) : (
-                    <button
-                      type="button"
-                      key={issue.id}
-                      className={'studio-run-row bottom-issue-row is-' + issue.severity}
-                      onClick={() => issueAction(issue)}
-                    >
-                      {content}
-                    </button>
-                  );
-                })}
-              </div>
-            ) : (
-              <Empty
-                icon="exclamation-triangle"
-                title="暂无运行或工程依赖问题"
-                hint={
-                  project.missing.length
-                    ? `工程当前有 ${project.missing.length} 项依赖缺失，可在问题面板中查看。`
-                    : '运行失败、阻塞节点、系统暂停、待核对操作与导出冲突会显示在这里。'
                 }
-              />
-            )}
-          </>
-        )}
-      </div>
+                const disabled = !issue.action;
+                const content = (
+                  <>
+                    <ItemContent className="min-w-0 gap-0.5">
+                      <ItemTitle className="line-clamp-none flex-wrap gap-x-1.5 whitespace-normal">
+                        <TriangleAlertIcon
+                          className="size-3.5 shrink-0 text-muted-foreground"
+                          aria-hidden="true"
+                        />
+                        <span>{issue.title}</span>
+                      </ItemTitle>
+                      <ItemDescription className="text-xs wrap-anywhere">
+                        {issue.code}
+                        {issue.detail ? ' · ' + issue.detail : ''}
+                      </ItemDescription>
+                    </ItemContent>
+                    {!disabled && (
+                      <ItemActions>
+                        <ChevronRightIcon
+                          className="size-3.5 text-muted-foreground"
+                          aria-hidden="true"
+                        />
+                      </ItemActions>
+                    )}
+                  </>
+                );
+                const severity = 'is-' + issue.severity;
+                return (
+                  <li key={issue.id} role="listitem" className="flex min-w-0">
+                    {disabled ? (
+                      <Item
+                        className={cn(
+                          'studio-run-row bottom-issue-row is-readonly',
+                          severity,
+                          'min-w-0 flex-nowrap items-start px-2 py-1.5 text-left',
+                        )}
+                      >
+                        {content}
+                      </Item>
+                    ) : (
+                      <Item
+                        render={
+                          <button type="button" onClick={() => issueAction(issue)} />
+                        }
+                        variant="interactive"
+                        className={cn(
+                          'studio-run-row bottom-issue-row',
+                          severity,
+                          'min-w-0 flex-nowrap items-start px-2 py-1.5 text-left',
+                        )}
+                      >
+                        {content}
+                      </Item>
+                    )}
+                  </li>
+                );
+              })}
+            </ItemGroup>
+          ) : (
+            <BottomEmpty
+              icon={TriangleAlertIcon}
+              title="暂无运行或工程依赖问题"
+              hint={
+                project.missing.length
+                  ? `工程当前有 ${project.missing.length} 项依赖缺失，可在问题面板中查看。`
+                  : '运行失败、阻塞节点、系统暂停、待核对操作与导出冲突会显示在这里。'
+              }
+            />
+          )}
+        </TabsContent>
+      </Tabs>
     </section>
   );
 }

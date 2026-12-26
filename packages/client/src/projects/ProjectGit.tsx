@@ -2,6 +2,8 @@ import { notifyError } from '../lib/notify';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { WorkspaceGit } from '@weave/contracts';
 import { request, type RequestError } from '../api/index';
+import { Button } from '@/components/ui/button';
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
 
 function explain(error: RequestError) {
   switch (error.code) {
@@ -98,22 +100,38 @@ export function ProjectGitTask({ state }: { state: ProjectGitState }) {
   const label = init ? '初始化 Git 仓库' : git?.staged.length ? '创建首次提交' : '创建首次空提交';
   const confirmed = action && action.confirmation === confirmation;
   return (
-    <section className="studio-bottom-note" aria-label="工程 Git 待处理">
-      <strong>{reason}</strong>
-      {git && <p>{git.root}</p>}
+    <section
+      className="studio-bottom-note flex flex-col gap-2 border-b border-border px-3.5 py-2.5 text-xs text-muted-foreground"
+      aria-label="工程 Git 待处理"
+    >
+      <strong className="text-sm font-medium text-foreground">{reason}</strong>
+      {git && <p className="m-0 font-mono text-[11.5px] wrap-anywhere">{git.root}</p>}
       {git?.status === 'unborn' && (
         <>
           {git.staged.length ? (
-            <details open>
-              <summary>已暂存 {git.staged.length} 个文件</summary>
-              <ul>
+            <Collapsible defaultOpen className="min-w-0">
+              <CollapsibleTrigger
+                render={
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    className="h-auto justify-start px-0 py-0 text-xs font-normal text-muted-foreground hover:bg-transparent hover:text-foreground"
+                  />
+                }
+              >
+                已暂存 {git.staged.length} 个文件
+              </CollapsibleTrigger>
+              <CollapsibleContent className="mt-1.5">
+                <ul className="m-0 flex list-none flex-col gap-1 p-0">
                 {git.staged.map((path) => (
                   <li key={path}>
-                    <code>{path}</code>
+                    <code className="font-mono text-[11.5px] wrap-anywhere">{path}</code>
                   </li>
                 ))}
-              </ul>
-            </details>
+                </ul>
+              </CollapsibleContent>
+            </Collapsible>
           ) : (
             <p>暂存区为空，首次提交将不包含文件。</p>
           )}
@@ -126,9 +144,9 @@ export function ProjectGitTask({ state }: { state: ProjectGitState }) {
       {git && !action && <p>当前无可用操作，请检查写入权限和未结束的 Git 操作。</p>}
       {action &&
         (confirmed ? (
-          <>
-            <button
-              className="proj-btn primary"
+          <div className="flex flex-wrap gap-2">
+            <Button
+              size="sm"
               disabled={busy}
               onClick={() => {
                 setConfirmation(undefined);
@@ -136,18 +154,26 @@ export function ProjectGitTask({ state }: { state: ProjectGitState }) {
               }}
             >
               确认{label}
-            </button>
-            <button className="proj-btn" onClick={() => setConfirmation(undefined)}>
+            </Button>
+            <Button size="sm" variant="outline" onClick={() => setConfirmation(undefined)}>
               取消
-            </button>
-          </>
+            </Button>
+          </div>
         ) : (
-          <button className="proj-btn" disabled={busy} onClick={() => setConfirmation(action.confirmation)}>
+          <Button
+            size="sm"
+            variant="outline"
+            className="self-start"
+            disabled={busy}
+            onClick={() => setConfirmation(action.confirmation)}
+          >
             {label}
-          </button>
+          </Button>
         ))}
-      <button
-        className="proj-btn"
+      <Button
+        size="sm"
+        variant="outline"
+        className="self-start"
         disabled={busy}
         onClick={() => {
           setConfirmation(undefined);
@@ -155,7 +181,7 @@ export function ProjectGitTask({ state }: { state: ProjectGitState }) {
         }}
       >
         重新检查
-      </button>
+      </Button>
     </section>
   );
 }

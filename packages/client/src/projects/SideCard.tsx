@@ -1,5 +1,5 @@
 import type { PublicFrame } from '@weave/contracts';
-import { useLayoutEffect, useMemo, useState, type RefObject } from 'react';
+import { useLayoutEffect, useMemo, useState, type ReactNode, type RefObject } from 'react';
 import type { Catalog, Kind, ProjectInfo } from '@weave/contracts';
 import type { NodeCatalog } from '../api/index';
 import type { EditorActions, EditorState } from '../workflow/Editor';
@@ -8,7 +8,16 @@ import { resolveAgentDefinition } from '../library/agentLogic';
 import { Properties, PropertyHeading } from '../workflow/Properties';
 import { titleFor } from '../workflow/graph';
 import { nodeRefs } from './bottomLogic';
-import Icon, { type IconName } from '../primitives/Icon';
+import {
+  BoxesIcon,
+  CirclePlayIcon,
+  GitBranchIcon,
+  ListTodoIcon,
+  MessagesSquareIcon,
+  SlidersHorizontalIcon,
+  UsersIcon,
+  type LucideIcon,
+} from 'lucide-react';
 import { paletteKind } from '../workflow/teamNodes';
 import { CardPanel, NodeDirectory } from './CardPanel';
 import RunInspector, { RunEmptyState } from '../run/RunInspector';
@@ -20,6 +29,14 @@ import type { FragmentStore } from '../conversation/discussionRows';
 import { lastRunStatuses, nodeStatuses } from '../workflow/nodeStatus';
 import type { WorkbenchMode } from './runBinding';
 import GitChanges from './GitChanges';
+import { Button } from '@/components/ui/button';
+import {
+  Empty,
+  EmptyDescription,
+  EmptyHeader,
+  EmptyMedia,
+} from '@/components/ui/empty';
+import { Spinner } from '@/components/ui/spinner';
 
 export type CardTab = 'nodes' | 'properties' | 'run' | 'git';
 
@@ -36,21 +53,21 @@ type TabItem<T> = {
   id: T;
   label: string;
   title: string;
-  icon: IconName;
+  icon: LucideIcon;
 };
 
 const teamTabs: TabItem<TeamTab>[] = [
-  { id: 'run', label: '运行', title: '节点执行过程', icon: 'play-fill' },
-  { id: 'team', label: '团队', title: '团队成员', icon: 'people' },
-  { id: 'tasks', label: '任务', title: '共享任务板', icon: 'list-task' },
-  { id: 'messages', label: '消息', title: '团队消息', icon: 'chat-dots' },
+  { id: 'run', label: '运行', title: '节点执行过程', icon: CirclePlayIcon },
+  { id: 'team', label: '团队', title: '团队成员', icon: UsersIcon },
+  { id: 'tasks', label: '任务', title: '共享任务板', icon: ListTodoIcon },
+  { id: 'messages', label: '消息', title: '团队消息', icon: MessagesSquareIcon },
 ];
 
 export const cardTabs: TabItem<CardTab>[] = [
-  { id: 'nodes', label: '节点', title: '节点目录', icon: 'boxes' },
-  { id: 'properties', label: '属性', title: '节点属性', icon: 'sliders' },
-  { id: 'run', label: '运行', title: '节点执行过程', icon: 'play-fill' },
-  { id: 'git', label: 'Git', title: 'Git 变更', icon: 'git' },
+  { id: 'nodes', label: '节点', title: '节点目录', icon: BoxesIcon },
+  { id: 'properties', label: '属性', title: '节点属性', icon: SlidersHorizontalIcon },
+  { id: 'run', label: '运行', title: '节点执行过程', icon: CirclePlayIcon },
+  { id: 'git', label: 'Git', title: 'Git 变更', icon: GitBranchIcon },
 ];
 
 /** Tabs available in each mode; Git is hidden while viewing a read-only snapshot. */
@@ -145,12 +162,28 @@ function NodesTab({
 }) {
   if (snapshot)
     return (
-      <div className="studio-empty">
-        <Icon name="boxes" size={20} />
-        <p>只读快照不显示添加节点目录；可在画布上选择节点查看属性与运行过程。</p>
-      </div>
+      <Empty className="studio-empty">
+        <EmptyHeader>
+          <EmptyMedia variant="icon">
+            <BoxesIcon aria-hidden="true" />
+          </EmptyMedia>
+          <EmptyDescription>
+            只读快照不显示添加节点目录；可在画布上选择节点查看属性与运行过程。
+          </EmptyDescription>
+        </EmptyHeader>
+      </Empty>
     );
-  if (!types || !state || !actions) return <p className="proj-hint">节点目录尚未就绪，请稍候。</p>;
+  if (!types || !state || !actions)
+    return (
+      <Empty className="studio-empty">
+        <EmptyHeader>
+          <EmptyMedia variant="icon">
+            <Spinner />
+          </EmptyMedia>
+          <EmptyDescription>节点目录尚未就绪，请稍候。</EmptyDescription>
+        </EmptyHeader>
+      </Empty>
+    );
   const order = [...new Set(Object.values(nodeGroups))];
   const items = types.nodes.map((node,index) => {
     const discussion=node.type==='module'&&!!node.defaults?.kind;
@@ -190,15 +223,39 @@ function PropertiesTab({
   selected?: string;
   mode: WorkbenchMode;
 }) {
-  if (!catalog || !types) return <p className="proj-hint">编辑器尚未就绪。</p>;
+  if (!catalog || !types)
+    return (
+      <Empty className="studio-empty">
+        <EmptyHeader>
+          <EmptyMedia variant="icon">
+            <Spinner />
+          </EmptyMedia>
+          <EmptyDescription>编辑器尚未就绪。</EmptyDescription>
+        </EmptyHeader>
+      </Empty>
+    );
   if (mode === 'edit' || mode === 'starting') {
-    if (!state || !actions) return <p className="proj-hint">编辑器尚未就绪。</p>;
+    if (!state || !actions)
+      return (
+        <Empty className="studio-empty">
+          <EmptyHeader>
+            <EmptyMedia variant="icon">
+              <Spinner />
+            </EmptyMedia>
+            <EmptyDescription>编辑器尚未就绪。</EmptyDescription>
+          </EmptyHeader>
+        </Empty>
+      );
     if (!state.node || (state.node.type === 'memory' && state.selection.length <= 1))
       return (
-        <div className="studio-empty">
-          <Icon name="sliders" size={20} />
-          <p>在画布上选择一个节点后，这里会显示它的属性与端口。</p>
-        </div>
+        <Empty className="studio-empty">
+          <EmptyHeader>
+            <EmptyMedia variant="icon">
+              <SlidersHorizontalIcon aria-hidden="true" />
+            </EmptyMedia>
+            <EmptyDescription>在画布上选择一个节点后，这里会显示它的属性与端口。</EmptyDescription>
+          </EmptyHeader>
+        </Empty>
       );
     const connected = Object.fromEntries(
       state.graph.edges
@@ -210,9 +267,11 @@ function PropertiesTab({
         ? resolveAgentDefinition(state.node.config, catalog['agent-templates'])
         : undefined;
     return (
-      <div className="stack studio-card-stack">
+      <div className="stack studio-card-stack flex flex-col gap-3">
         {state.selection.length > 1 ? (
-          <h3>已选 {state.selection.length} 个节点</h3>
+          <h3 className="m-0 mb-1 text-[13px] font-semibold text-foreground">
+            已选 {state.selection.length} 个节点
+          </h3>
         ) : (
           <>
             <PropertyHeading id={state.node.id} />
@@ -237,14 +296,16 @@ function PropertiesTab({
           </>
         )}
         {!readonly && (
-          <div className="row property-actions">
-            <button type="button" onClick={() => actions.duplicateSelected()}>
+          <div className="row property-actions flex flex-wrap gap-2">
+            <Button type="button" size="sm" variant="outline" onClick={() => actions.duplicateSelected()}>
               复制节点
-            </button>
-            <button type="button" disabled={state.busy} onClick={actions.addLink}>添加连线</button>
-            <button type="button" className="danger" onClick={() => actions.removeSelected()}>
+            </Button>
+            <Button type="button" size="sm" variant="outline" disabled={state.busy} onClick={actions.addLink}>
+              添加连线
+            </Button>
+            <Button type="button" size="sm" variant="destructive" onClick={() => actions.removeSelected()}>
               删除节点
-            </button>
+            </Button>
           </div>
         )}
       </div>
@@ -253,20 +314,30 @@ function PropertiesTab({
   // Running / snapshot / viewing an execution frame: show the run-time public config read-only.
   if (!runNode || !frame)
     return (
-      <div className="studio-empty">
-        <Icon name="sliders" size={20} />
-        <p>在画布上选择一个节点后，这里会显示运行时的公开配置。</p>
-      </div>
+      <Empty className="studio-empty">
+        <EmptyHeader>
+          <EmptyMedia variant="icon">
+            <SlidersHorizontalIcon aria-hidden="true" />
+          </EmptyMedia>
+          <EmptyDescription>在画布上选择一个节点后，这里会显示运行时的公开配置。</EmptyDescription>
+        </EmptyHeader>
+      </Empty>
     );
   if (runNode.type === 'memory' && (selected ?? '') !== '')
-    return <p className="proj-hint">记忆池的访问授权可在运行过程中通过画布查看。</p>;
+    return (
+      <Empty className="studio-empty">
+        <EmptyHeader>
+          <EmptyDescription>记忆池的访问授权可在运行过程中通过画布查看。</EmptyDescription>
+        </EmptyHeader>
+      </Empty>
+    );
   const connected = Object.fromEntries(
     frame.graph.edges
       .filter((edge) => edge.kind === 'data' && edge.to[0] === runNode.id)
       .map((edge) => [edge.to[1], true]),
   );
   return (
-    <div className="stack studio-card-stack">
+    <div className="stack studio-card-stack flex flex-col gap-3">
       <PropertyHeading id={runNode.id} running />
       <small>
         {readonly ? '以下为当时公开配置，只读。' : '以下为本次执行使用的配置，只读；修改草稿请回到编辑状态。'}
@@ -285,19 +356,18 @@ function PropertiesTab({
   );
 }
 
-type CardFrameProps<T extends CardTab | TeamTab> = Pick<Props,
-  'collapsed' | 'panelRef' | 'onCollapse' | 'types' | 'state' | 'actions' | 'locked' | 'snapshot'
-> & {
+type CardFrameProps<T extends CardTab | TeamTab> = Pick<Props, 'collapsed' | 'panelRef' | 'onCollapse'> & {
   id: string;
   tabs: TabItem<T>[];
   activeTab: T;
   onTab: (tab: T) => void;
   teamView?: boolean;
-  children: React.ReactNode;
+  /** Per-tab panel content; every panel stays mounted and the active one is visible. */
+  renderPanels: (folded: string[], onToggle: (label: string) => void) => Partial<Record<T, ReactNode>>;
 };
 
 function CardFrame<T extends CardTab | TeamTab>({
-  id, teamView, tabs, activeTab, collapsed, panelRef, onTab, onCollapse, types, state, actions, locked, snapshot, children,
+  id, teamView, tabs, activeTab, collapsed, panelRef, onTab, onCollapse, renderPanels,
 }: CardFrameProps<T>) {
   const [folded, setFolded] = useState<string[]>([]);
   function toggleGroup(label: string) {
@@ -307,50 +377,59 @@ function CardFrame<T extends CardTab | TeamTab>({
   }
 
   return (
-    <CardPanel id={id} tabs={tabs} activeTab={activeTab} collapsed={collapsed} panelRef={panelRef}
+    <CardPanel
+      id={id}
+      tabs={tabs}
+      activeTab={activeTab}
+      collapsed={collapsed}
+      panelRef={panelRef}
       teamView={teamView}
       label={teamView ? '团队运行卡片' : id === 'studio-card' ? '节点、属性、运行与 Git 卡片' : '模块节点与属性卡片'}
-      onTab={onTab} onCollapse={onCollapse}>
-        {activeTab === 'nodes' && (
+      onTab={onTab}
+      onCollapse={onCollapse}
+      panels={renderPanels(folded, toggleGroup)}
+    />
+  );
+}
+
+export function ModuleCardPanel({
+  projectId, catalog, tab, collapsed, panelRef, onTab, onCollapse, types, state, actions, locked,
+}: Pick<Props, 'projectId' | 'catalog' | 'tab' | 'collapsed' | 'panelRef' | 'onTab' | 'onCollapse' |
+  'types' | 'state' | 'actions' | 'locked'>) {
+  return (
+    <CardFrame
+      id="module-card"
+      tabs={cardTabs.filter(({ id }) => id === 'nodes' || id === 'properties')}
+      activeTab={tab}
+      collapsed={collapsed}
+      panelRef={panelRef}
+      onTab={onTab}
+      onCollapse={onCollapse}
+      renderPanels={(folded, onToggle) => ({
+        nodes: (
           <NodesTab
             types={types}
             state={state}
             actions={actions}
             folded={folded}
-            onToggle={toggleGroup}
-            snapshot={snapshot}
+            onToggle={onToggle}
+            snapshot={false}
             locked={locked}
           />
-        )}
-        {children}
-    </CardPanel>
-  );
-}
-
-export function ModuleCardPanel({
-  projectId, catalog, tab, ...props
-}: Pick<Props, 'projectId' | 'catalog' | 'tab' | 'collapsed' | 'panelRef' | 'onTab' | 'onCollapse' |
-  'types' | 'state' | 'actions' | 'locked'>) {
-  return (
-    <CardFrame
-      {...props}
-      id="module-card"
-      tabs={cardTabs.filter(({ id }) => id === 'nodes' || id === 'properties')}
-      activeTab={tab}
-      snapshot={false}
-    >
-      {tab === 'properties' && (
-        <PropertiesTab
-          projectId={projectId}
-          catalog={catalog}
-          types={props.types}
-          state={props.state}
-          actions={props.actions}
-          readonly={props.locked}
-          mode="edit"
-        />
-      )}
-    </CardFrame>
+        ),
+        properties: (
+          <PropertiesTab
+            projectId={projectId}
+            catalog={catalog}
+            types={types}
+            state={state}
+            actions={actions}
+            readonly={locked}
+            mode="edit"
+          />
+        ),
+      })}
+    />
   );
 }
 
@@ -468,6 +547,38 @@ export default function SideCard({
     const { context, selected, edge, state: teamState, onChange } = team;
     const { board, plan, team: generation, preview, model } = context;
     const currentTab = teamState.tab ?? 'run';
+    const teamPanels: Partial<Record<TeamTab, ReactNode>> = {
+      run: edge ? (
+        <TeamEdgeInspector context={context} edge={edge} />
+      ) : selected ? (
+        <TeamRunInspector
+          key={teamSelectionKey}
+          context={context}
+          selected={selected}
+          active={!collapsed && currentTab === 'run'}
+        />
+      ) : (
+        <RunEmptyState beforeFirstRun={!context.runId} />
+      ),
+      team: (
+        <TeamDetails context={context} state={teamState} annotation={team.annotation} onChange={onChange} />
+      ),
+      tasks: (
+        <TeamTaskList
+          key={generation?.id ?? plan?.version}
+          tasks={model.tasks}
+          board={board}
+          plan={plan}
+          team={generation}
+          preview={preview}
+          taskFocus={teamState.taskFocus}
+          onOwnerSelect={context.onOwnerSelect}
+        />
+      ),
+      messages: (
+        <TeamMessages key={generation?.id} team={generation} board={board} preview={preview} />
+      ),
+    };
     return (
       <CardFrame
         id="studio-card"
@@ -478,39 +589,18 @@ export default function SideCard({
         panelRef={panelRef}
         onTab={(tab) => onChange({ tab })}
         onCollapse={onCollapse}
-        locked
-        snapshot={snapshot}
-      >
-        {!collapsed && currentTab === 'run' && (
-          edge ? (
-            <TeamEdgeInspector context={context} edge={edge} />
-          ) : selected ? (
-            <TeamRunInspector key={teamSelectionKey} context={context} selected={selected} />
-          ) : (
-            <RunEmptyState beforeFirstRun={!context.runId} />
-          )
-        )}
-        {!collapsed && currentTab === 'team' && (
-          <TeamDetails context={context} state={teamState} annotation={team.annotation} onChange={onChange} />
-        )}
-        {!collapsed && currentTab === 'tasks' && (
-          <TeamTaskList
-            key={generation?.id ?? plan?.version}
-            tasks={model.tasks}
-            board={board}
-            plan={plan}
-            team={generation}
-            preview={preview}
-            taskFocus={teamState.taskFocus}
-            onOwnerSelect={context.onOwnerSelect}
-          />
-        )}
-        {!collapsed && currentTab === 'messages' && (
-          <TeamMessages key={generation?.id} team={generation} board={board} preview={preview} />
-        )}
-      </CardFrame>
+        renderPanels={() => teamPanels}
+      />
     );
   }
+
+  // An inline graph has no execution frame yet; both properties and run show its raw data.
+  const renderOverview = (withHint: boolean) => (
+    <section className="overview-details stack">
+      {withHint && <p>尚无执行帧</p>}
+      <pre>{JSON.stringify(edge===undefined?inlineGraph!.nodes.find(n=>n.id===selected):inlineGraph!.edges[edge],null,2)}</pre>
+    </section>
+  );
 
   return (
     <CardFrame
@@ -521,19 +611,21 @@ export default function SideCard({
       panelRef={panelRef}
       onTab={onTab}
       onCollapse={onCollapse}
-      types={types}
-      state={state}
-      actions={actions}
-      locked={locked}
-      snapshot={snapshot}
-    >
-        {inlineGraph && (activeTab==='properties'||activeTab==='run') && (
-          <section className="overview-details stack">
-            {activeTab === 'properties' && <p>尚无执行帧</p>}
-            <pre>{JSON.stringify(edge===undefined?inlineGraph.nodes.find(n=>n.id===selected):inlineGraph.edges[edge],null,2)}</pre>
-          </section>
-        )}
-        {!inlineGraph && activeTab === 'properties' && (
+      renderPanels={(folded, onToggle) => ({
+        nodes: (
+          <NodesTab
+            types={types}
+            state={state}
+            actions={actions}
+            folded={folded}
+            onToggle={onToggle}
+            snapshot={snapshot}
+            locked={locked}
+          />
+        ),
+        properties: inlineGraph ? (
+          renderOverview(true)
+        ) : (
           <PropertiesTab
             projectId={projectId}
             catalog={catalog}
@@ -547,8 +639,10 @@ export default function SideCard({
             selected={selected}
             mode={mode}
           />
-        )}
-        {!collapsed && !inlineGraph && activeTab === 'run' && (
+        ),
+        run: inlineGraph ? (
+          renderOverview(false)
+        ) : (
           <>
             {snapshot && view && frame ? (
               <RunInspector
@@ -564,6 +658,7 @@ export default function SideCard({
                 online={false}
                 overlay={selectedOverlay}
                 mode="snapshot"
+                active={!collapsed && activeTab === 'run'}
                 onEdgeClose={() => onSelect(undefined)}
               />
             ) : mode === 'run' && view && frame ? (
@@ -581,6 +676,7 @@ export default function SideCard({
                 overlay={selectedOverlay}
                 fragments={fragments}
                 mode="run"
+                active={!collapsed && activeTab === 'run'}
                 onEdgeClose={() => onSelect(undefined)}
               />
             ) : hasLast && lastView ? (
@@ -596,16 +692,26 @@ export default function SideCard({
                 online={false}
                 overlay={lastSelectedOverlay}
                 mode="last"
+                active={!collapsed && activeTab === 'run'}
                 onEdgeClose={() => onSelect(undefined)}
               />
             ) : (
               <RunEmptyState beforeFirstRun={mode === 'edit'} />
             )}
           </>
-        )}
-        {activeTab === 'git' && !snapshot && (
-          <GitChanges projectId={projectId} active={!collapsed} refreshKey={gitRefreshKey} />
-        )}
-    </CardFrame>
+        ),
+        ...(snapshot
+          ? {}
+          : {
+              git: (
+                <GitChanges
+                  projectId={projectId}
+                  active={!collapsed && activeTab === 'git'}
+                  refreshKey={gitRefreshKey}
+                />
+              ),
+            }),
+      })}
+    />
   );
 }
