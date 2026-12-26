@@ -1,19 +1,36 @@
 import { useRef, useState } from 'react';
 import type { Catalog, ProjectInfo, Resource, Workflow } from '@weave/contracts';
+import {
+  BotIcon,
+  ClipboardListIcon,
+  CodeXmlIcon,
+  CopyIcon,
+  EyeIcon,
+  NetworkIcon,
+  RefreshCwIcon,
+  Trash2Icon,
+  TriangleAlertIcon,
+  UsersIcon,
+  type LucideIcon,
+} from 'lucide-react';
+import { Alert, AlertDescription } from '@/components/ui/alert';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import { Card, CardContent, CardFooter, CardHeader, CardTitle } from '@/components/ui/card';
+import { ConfirmDialog } from '@/components/patterns/confirm-dialog';
 import type { NodeCatalog } from '../api/index';
 import { workflowTemplateApi } from '../api/library';
-import Icon, { type IconName } from '../primitives/Icon';
-import { notifyError, notifySuccess } from '../lib/notify';
+import { notifySuccess } from '../lib/notify';
 import { simpleError } from '../projects/logic';
 import ModuleEditor, { type ModuleEditorHandle } from './ModuleEditor';
 
 type Template = Resource<Workflow>;
 
-const templateIcons: Record<string, IconName> = {
-  'agent-execution': 'robot',
-  'group-chat': 'people',
-  'requirement-analysis': 'clipboard-data',
-  'task-execution': 'code-slash',
+const templateIcons: Record<string, LucideIcon> = {
+  'agent-execution': BotIcon,
+  'group-chat': UsersIcon,
+  'requirement-analysis': ClipboardListIcon,
+  'task-execution': CodeXmlIcon,
 };
 
 export default function WorkflowTemplates({
@@ -28,19 +45,30 @@ export default function WorkflowTemplates({
   error: string;
 }) {
   const notify = notifySuccess;
-  const report = notifyError;
   const editor = useRef<ModuleEditorHandle>(null);
   const [preview, setPreview] = useState<Template>();
   const [busy, setBusy] = useState(false);
+  const [deleteTarget, setDeleteTarget] = useState<Template>();
+  const [deleteError, setDeleteError] = useState('');
 
-  async function change(action: () => Promise<unknown>, message: string) {
+  function beginDelete(template: Template) {
+    if (busy) return;
+    setDeleteError('');
+    setDeleteTarget(template);
+  }
+
+  async function confirmDelete() {
+    if (!deleteTarget || busy) return;
     setBusy(true);
+    setDeleteError('');
     try {
-      await action();
-      notify(message);
-      await refresh();
+      await workflowTemplateApi.remove(deleteTarget);
+      notify('已删除工作流模板');
+      setDeleteTarget(undefined);
+      await refresh().catch(() => undefined);
     } catch (failure) {
-      report(simpleError(failure, '模板操作失败，请刷新后重试。'));
+      // Keep the confirmation open so the error is visible and the user can retry or cancel.
+      setDeleteError(simpleError(failure, '模板操作失败，请刷新后重试。'));
     } finally {
       setBusy(false);
     }
@@ -53,62 +81,133 @@ export default function WorkflowTemplates({
   );
 
   return (
-    <div className="lib-page">
-      <header className="lib-head">
-        <div>
-          <h1>工作流模板库</h1>
-          <p>从模板创建独立工作流。编辑副本不会影响模板，删除模板也不会影响已创建的工作流。</p>
-        </div>
-        <div className="lib-head-actions">
-          <button className="proj-btn" disabled={busy} onClick={refresh}>
-            <Icon name="arrow-clockwise" size={14} /> 刷新
-          </button>
-        </div>
-      </header>
-      {error && <p className="proj-alert" role="alert">{error}</p>}
-      {[true, false].map(builtIn => {
-        const rows = templates.filter(row => !!row.value.builtIn === builtIn);
-        return (
-          <section className="lib-section" key={String(builtIn)}>
-            <header className="lib-section-head">
-              <h2>{builtIn ? '内置模板' : '我的模板'} <span className="studio-count">{rows.length}</span></h2>
-            </header>
-            {!rows.length && <p className="lib-empty-line">{builtIn ? '没有可用的内置模板。' : '尚未保存个人模板。'}</p>}
-            <div className="lib-agent-grid">
-              {rows.map(row => (
-                <article className="lib-card lib-agent-card" key={row.id} aria-label={row.value.name}>
-                  <header className="lib-agent-head">
-                    <Icon name={builtIn ? templateIcons[row.id] ?? 'diagram-3' : 'diagram-3'} size={17} />
-                    <div className="lib-row-title">
-                      <strong>{row.value.name}</strong>
-                      <span className="proj-badge">{builtIn ? '内置' : '个人'}</span>
-                    </div>
-                    <span className="lib-muted">{row.value.graph.nodes.length} 个节点 · {row.value.graph.edges.length} 条连线</span>
-                  </header>
-                  <dl className="lib-agent-meta">
-                    <div>
-                      <dt>节点</dt>
-                      <dd>{row.value.graph.nodes.map(n => n.label || n.id).join(' · ') || '无'}</dd>
-                    </div>
-                  </dl>
-                  <footer className="lib-agent-actions">
-                    <button className="proj-btn primary" disabled={busy} onClick={e => create(e.currentTarget, row.id)}>
-                      <Icon name="copy" size={13} /> 使用模板
-                    </button>
-                    <button className="proj-btn" disabled={busy} onClick={() => setPreview(row)}>
-                      <Icon name="eye" size={13} /> 只读预览
-                    </button>
-                    {!builtIn && <button className="proj-btn danger" disabled={busy} onClick={() => {
-                      if (confirm('删除本机模板“' + row.value.name + '”？已创建的工作流将保留。'))
-                        void change(() => workflowTemplateApi.remove(row), '已删除工作流模板');
-                    }}><Icon name="trash3" size={13} /> 删除</button>}
-                  </footer>
-                </article>
-              ))}
-            </div>
-          </section>
-        );
-      })}
+    <div className="lib-page flex min-h-0 min-w-0 flex-1 flex-col gap-4 overflow-auto bg-background p-5 text-foreground sm:px-8 sm:py-7">
+      <div className="mx-auto flex w-full max-w-[1180px] shrink-0 flex-col gap-4">
+        <header className="lib-head flex flex-wrap items-start justify-between gap-x-4 gap-y-3">
+          <div className="min-w-0 flex-1 basis-[420px]">
+            <h1 className="text-2xl font-semibold tracking-tight">工作流模板库</h1>
+            <p className="mt-1 max-w-3xl text-sm text-muted-foreground">
+              从模板创建独立工作流。编辑副本不会影响模板，删除模板也不会影响已创建的工作流。
+            </p>
+          </div>
+          <div className="lib-head-actions flex flex-wrap items-center gap-2">
+            <Button type="button" variant="outline" disabled={busy} onClick={() => void refresh()}>
+              <RefreshCwIcon data-icon="inline-start" aria-hidden="true" />
+              刷新
+            </Button>
+          </div>
+        </header>
+        {error && (
+          <Alert variant="destructive">
+            <TriangleAlertIcon aria-hidden="true" />
+            <AlertDescription>{error}</AlertDescription>
+          </Alert>
+        )}
+        {[true, false].map(builtIn => {
+          const rows = templates.filter(row => !!row.value.builtIn === builtIn);
+          return (
+            <section className="lib-section flex min-w-0 flex-col gap-3" key={String(builtIn)}>
+              <header className="lib-section-head flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+                <h2 className="flex items-center gap-2 text-base font-semibold">
+                  {builtIn ? '内置模板' : '我的模板'}
+                  <Badge variant="secondary" className="tabular-nums">{rows.length}</Badge>
+                </h2>
+              </header>
+              {!rows.length && (
+                <p className="lib-empty-line text-sm text-muted-foreground">
+                  {builtIn ? '没有可用的内置模板。' : '尚未保存个人模板。'}
+                </p>
+              )}
+              <div className="grid grid-cols-[repeat(auto-fill,minmax(min(310px,100%),1fr))] gap-4">
+                {rows.map(row => {
+                  const TemplateIcon = builtIn ? templateIcons[row.id] ?? NetworkIcon : NetworkIcon;
+                  return (
+                    <Card
+                      key={row.id}
+                      role="article"
+                      aria-label={row.value.name}
+                      size="sm"
+                      className="lib-agent-card gap-0 p-0"
+                    >
+                      <CardHeader className="lib-agent-head flex flex-row items-start gap-2.5 px-4 pt-4 pb-0">
+                        <TemplateIcon aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-primary" />
+                        <div className="flex min-w-0 flex-1 flex-col gap-1">
+                          <CardTitle className="lib-row-title flex flex-wrap items-center gap-1.5 text-sm leading-snug font-semibold">
+                            <span className="min-w-0 wrap-anywhere">{row.value.name}</span>
+                            <Badge variant="secondary">{builtIn ? '内置' : '个人'}</Badge>
+                          </CardTitle>
+                          <span className="text-xs text-muted-foreground">
+                            {row.value.graph.nodes.length} 个节点 · {row.value.graph.edges.length} 条连线
+                          </span>
+                        </div>
+                      </CardHeader>
+                      <CardContent className="flex flex-col gap-3 px-4 py-3">
+                        <dl className="lib-agent-meta flex flex-col gap-1.5 text-xs">
+                          <div className="flex gap-1.5">
+                            <dt className="w-8 shrink-0 text-muted-foreground">节点</dt>
+                            <dd className="min-w-0 wrap-anywhere">
+                              {row.value.graph.nodes.map(n => n.label || n.id).join(' · ') || '无'}
+                            </dd>
+                          </div>
+                        </dl>
+                      </CardContent>
+                      <CardFooter className="lib-agent-actions flex flex-wrap items-center gap-2">
+                        <Button
+                          type="button"
+                          size="sm"
+                          disabled={busy}
+                          onClick={e => create(e.currentTarget, row.id)}
+                        >
+                          <CopyIcon data-icon="inline-start" aria-hidden="true" />
+                          使用模板
+                        </Button>
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="outline"
+                          disabled={busy}
+                          onClick={() => setPreview(row)}
+                        >
+                          <EyeIcon data-icon="inline-start" aria-hidden="true" />
+                          只读预览
+                        </Button>
+                        {!builtIn && (
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="destructive"
+                            disabled={busy}
+                            onClick={() => beginDelete(row)}
+                          >
+                            <Trash2Icon data-icon="inline-start" aria-hidden="true" />
+                            删除
+                          </Button>
+                        )}
+                      </CardFooter>
+                    </Card>
+                  );
+                })}
+              </div>
+            </section>
+          );
+        })}
+      </div>
+      <ConfirmDialog
+        open={!!deleteTarget}
+        onOpenChange={(next) => {
+          if (next) return;
+          if (busy) return;
+          setDeleteTarget(undefined);
+          setDeleteError('');
+        }}
+        title={`删除本机模板“${deleteTarget?.value.name ?? ''}”？`}
+        description="已创建的工作流将保留。"
+        confirmLabel="删除"
+        destructive
+        busy={busy}
+        error={deleteError}
+        onConfirm={() => void confirmDelete()}
+      />
     </div>
   );
 }

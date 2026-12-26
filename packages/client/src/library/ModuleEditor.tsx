@@ -1,10 +1,26 @@
 import { notifySuccess } from '../lib/notify';
 import { useRef, useState, useImperativeHandle, type Ref } from 'react';
 import type { Catalog, ProjectModule, Resource, Workflow } from '@weave/contracts';
+import {
+  BoxesIcon,
+  CheckIcon,
+  ChevronLeftIcon,
+  CopyIcon,
+  Redo2Icon,
+  Undo2Icon,
+} from 'lucide-react';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import { ConfirmDialog } from '@/components/patterns/confirm-dialog';
+import { Input } from '@/components/ui/input';
+import {
+  InputGroup,
+  InputGroupAddon,
+  InputGroupInput,
+} from '@/components/ui/input-group';
 import type { LibraryReference } from '../api/library';
 import { projects } from '../api/projects';
 import type { NodeCatalog } from '../api/index';
-import Icon from '../primitives/Icon';
 import { ModuleCardPanel, type CardTab } from '../projects/SideCard';
 import Editor, { exportGraphJson, type EditorActions, type EditorState, type EditorProject } from '../workflow/Editor';
 import { blankModuleGraph, checkModuleEndpoints, modulePortChanges } from '../workflow/moduleLogic';
@@ -31,7 +47,11 @@ export type ModuleSelection = {
 export type ModuleEditorHandle = {
   actions?: EditorActions;
   canLeave: () => boolean;
+  /** 请求离开：干净时立即执行 `onLeave`；有未保存更改时先确认，确认后再执行。 */
+  requestLeave: (onLeave: () => void) => void;
 };
+
+type PortConfirm = { changes: string[]; references: string[] };
 
 export default function ModuleEditor({
   templatePreview = false,
@@ -62,11 +82,53 @@ export default function ModuleEditor({
   const [actions, setActions] = useState<EditorActions>();
   const [tab, setTab] = useState<CardTab>('nodes');
   const [collapsed, setCollapsed] = useState(true);
+  const [leaveOpen, setLeaveOpen] = useState(false);
+  const [portConfirm, setPortConfirm] = useState<PortConfirm>();
+  const leaveAction = useRef<(() => void) | null>(null);
+  const portResolver = useRef<((confirmed: boolean) => void) | null>(null);
   const panel = useRef<HTMLElement>(null);
   const busy = !actions || !state || state.busy;
   const dirty = state?.dirty || description !== (source.value.description ?? '');
-  const canLeave = () => !busy && (!dirty || confirm('放弃未保存的模块更改并离开？'));
-  useImperativeHandle(editorRef, () => ({ actions: readOnly ? undefined : actions, canLeave }));
+
+  function requestLeave(onLeave: () => void) {
+    if (busy) return;
+    if (!dirty) {
+      onLeave();
+      return;
+    }
+    leaveAction.current = onLeave;
+    setLeaveOpen(true);
+  }
+
+  function canLeave() {
+    if (busy) return false;
+    if (!dirty) return true;
+    // 兼容同步调用的外部入口（关闭标签/关闭工程）：先弹出确认并阻止调用方继续，
+    // 确认后执行离开动作；需要恢复原动作的调用方应改用 requestLeave。
+    leaveAction.current = onClose;
+    setLeaveOpen(true);
+    return false;
+  }
+
+  function settleLeave(confirmed: boolean) {
+    const action = leaveAction.current;
+    leaveAction.current = null;
+    setLeaveOpen(false);
+    if (confirmed) action?.();
+  }
+
+  function settlePortConfirm(confirmed: boolean) {
+    const resolve = portResolver.current;
+    portResolver.current = null;
+    setPortConfirm(undefined);
+    resolve?.(confirmed);
+  }
+
+  useImperativeHandle(editorRef, () => ({
+    actions: readOnly ? undefined : actions,
+    canLeave,
+    requestLeave,
+  }));
 
   function updateState(next: EditorState) {
     setState(next);
@@ -110,17 +172,11 @@ export default function ModuleEditor({
       checkModuleEndpoints(workflow.graph);
       const changes = modulePortChanges(source.value.graph, workflow.graph);
       if (changes.length) {
-        const message = [
-          '模块公开端口将发生变化：',
-          ...changes.map((change) => '· ' + change),
-          '',
-          references.length
-            ? '当前引用：' + references.map(referenceLabel).join('；')
-            : '当前没有被工作流引用。',
-          '保存后新拖入的实例使用新端口，已有组合副本和连线保持不变。',
-          '仍要保存吗？',
-        ].join('\n');
-        if (!confirm(message)) throw Error('已取消保存，模块图未修改。');
+        const confirmed = await new Promise<boolean>((resolve) => {
+          portResolver.current = resolve;
+          setPortConfirm({ changes, references: references.map(referenceLabel) });
+        });
+        if (!confirmed) throw Error('已取消保存，模块图未修改。');
       }
       const saved = await projects.saveModule(projectId, source.id, {
         value: moduleValue(workflow),
@@ -154,57 +210,122 @@ export default function ModuleEditor({
   };
 
   return (
-    <section className="studio-workspace module-editor" aria-label={templatePreview ? '预览工作流模板' : readOnly ? '只读预览模块' : '编辑模块'} hidden={!active}>
-      <div className="studio-actionbar">
-        <button className="proj-btn" disabled={busy} onClick={() => canLeave() && onClose()}>
-          <Icon name="chevron-left" size={14} /> {templatePreview ? '工作流模板库' : '模块库'}
-        </button>
-        <label className="module-editor-name">
-          <Icon name="boxes" size={15} />
-          <input
-            aria-label={templatePreview ? '模板名称' : '模块名称'}
-            placeholder="模块名称"
-            value={state?.draft.name ?? source.value.name}
+    <section
+      className="studio-workspace module-editor relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-background [&[hidden]]:hidden"
+      aria-label={templatePreview ? '预览工作流模板' : readOnly ? '只读预览模块' : '编辑模块'}
+      hidden={!active}
+    >
+      <div className="flex flex-none flex-wrap items-center gap-x-2.5 gap-y-1.5 border-b bg-background px-3 py-1.5 sm:px-4">
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          disabled={busy}
+          onClick={() => requestLeave(onClose)}
+        >
+          <ChevronLeftIcon data-icon="inline-start" aria-hidden="true" />
+          {templatePreview ? '工作流模板库' : '模块库'}
+        </Button>
+        <div className="flex min-w-0 flex-1 basis-44 items-center gap-1.5">
+          <InputGroup className="h-8 min-w-0 flex-1">
+            <InputGroupAddon align="inline-start">
+              <BoxesIcon aria-hidden="true" />
+            </InputGroupAddon>
+            <InputGroupInput
+              aria-label={templatePreview ? '模板名称' : '模块名称'}
+              placeholder="模块名称"
+              value={state?.draft.name ?? source.value.name}
+              disabled={busy || readOnly}
+              onChange={(event) => actions?.rename(event.target.value)}
+            />
+          </InputGroup>
+          {dirty && (
+            <Badge variant="warning" aria-label="有未保存的更改" className="shrink-0">
+              未保存
+            </Badge>
+          )}
+        </div>
+        {!templatePreview && (
+          <Input
+            aria-label="模块说明"
+            placeholder={readOnly ? '暂无说明' : '添加模块说明'}
+            value={description}
             disabled={busy || readOnly}
-            onChange={(event) => actions?.rename(event.target.value)}
+            onChange={(event) => setDescription(event.target.value)}
+            className="min-w-0 flex-[2] basis-48"
           />
-          {dirty && <span className="studio-dirty-dot" aria-label="有未保存的更改" />}
-        </label>
-        {!templatePreview && <input
-          className="module-editor-description"
-          aria-label="模块说明"
-          placeholder={readOnly ? '暂无说明' : '添加模块说明'}
-          value={description}
-          disabled={busy || readOnly}
-          onChange={(event) => setDescription(event.target.value)}
-        />}
-        {readOnly ? <span className="proj-badge">只读预览</span> : (
-          <div className="studio-actions">
-            <button className="proj-btn" disabled={busy || !state?.canUndo} aria-label="撤销"
-              title="撤销（Ctrl / ⌘ + Z）" onClick={() => actions?.undo()}>
-              <Icon name="arrow-counterclockwise" size={14} />
-            </button>
-            <button className="proj-btn" disabled={busy || !state?.canRedo} aria-label="重做"
-              title="重做（Ctrl / ⌘ + Shift + Z）" onClick={() => actions?.redo()}>
-              <Icon name="arrow-clockwise" size={14} />
-            </button>
-            <button className="proj-btn" disabled={busy} onClick={() => state && exportGraphJson(state.draft)}>
+        )}
+        {readOnly ? (
+          <Badge variant="secondary">只读预览</Badge>
+        ) : (
+          <div className="studio-actions flex flex-wrap items-center gap-1.5">
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon-sm"
+              disabled={busy || !state?.canUndo}
+              aria-label="撤销"
+              title="撤销（Ctrl / ⌘ + Z）"
+              onClick={() => actions?.undo()}
+            >
+              <Undo2Icon aria-hidden="true" />
+            </Button>
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon-sm"
+              disabled={busy || !state?.canRedo}
+              aria-label="重做"
+              title="重做（Ctrl / ⌘ + Shift + Z）"
+              onClick={() => actions?.redo()}
+            >
+              <Redo2Icon aria-hidden="true" />
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={busy}
+              onClick={() => state && exportGraphJson(state.draft)}
+            >
               导出 JSON
-            </button>
-            <button className="proj-btn" disabled={busy} onClick={() => void actions?.save('check')}>
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={busy}
+              onClick={() => void actions?.save('check')}
+            >
               校验
-            </button>
-            <button className="proj-btn" disabled={busy} onClick={() => actions?.openCopy()}>
-              <Icon name="copy" size={13} /> 另存副本
-            </button>
-            <button className="proj-btn primary" disabled={busy} onClick={() => void actions?.save('save')}>
-              <Icon name="check-lg" size={13} /> 保存
-            </button>
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={busy}
+              onClick={() => actions?.openCopy()}
+            >
+              <CopyIcon data-icon="inline-start" aria-hidden="true" />
+              另存副本
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              disabled={busy}
+              onClick={() => void actions?.save('save')}
+            >
+              <CheckIcon data-icon="inline-start" aria-hidden="true" />
+              保存
+            </Button>
           </div>
         )}
       </div>
-      <div className="studio-canvas-area" data-editor-pane="module-editor">
-        <div className="studio-tab-pane main">
+      <div
+        className="studio-canvas-area relative flex min-h-0 min-w-0 flex-1 overflow-hidden bg-background isolation-isolate [--studio-card-inset:12px] [--studio-bottom-restore-offset:14px] [--studio-bottom-restore-height:28px] [--studio-bottom-restore-clearance:calc(var(--studio-bottom-restore-offset)+var(--studio-bottom-restore-height)+8px)]"
+        data-editor-pane="module-editor"
+      >
+        <div className="studio-tab-pane main flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden [&[hidden]]:hidden">
           <Editor
             key={key}
             initial={workflowResource(source)}
@@ -239,11 +360,58 @@ export default function ModuleEditor({
           onCollapse={() => setCollapsed(true)}
         />
         {collapsed && (
-          <button className="studio-card-restore" aria-label="展开右侧卡片" onClick={() => setCollapsed(false)}>
-            <Icon name="chevron-left" size={14} /> 卡片
-          </button>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            className="studio-card-restore absolute top-[var(--studio-card-inset)] right-[var(--studio-card-inset)] z-[15] inline-flex h-auto min-h-[30px] items-center gap-1.5 rounded-[9px] bg-card px-2.5 py-1 text-xs shadow-sm hover:border-primary/40 hover:bg-primary/10 hover:text-primary"
+            aria-label="展开右侧卡片"
+            onClick={() => setCollapsed(false)}
+          >
+            <ChevronLeftIcon data-icon="inline-start" aria-hidden="true" />
+            卡片
+          </Button>
         )}
       </div>
+      <ConfirmDialog
+        open={leaveOpen}
+        onOpenChange={(next) => {
+          if (!next) settleLeave(false);
+        }}
+        title="放弃未保存的模块更改并离开？"
+        description="模块图或模块说明尚未保存，离开后将丢失这些更改。"
+        confirmLabel="放弃并离开"
+        destructive
+        busy={busy}
+        onConfirm={() => settleLeave(true)}
+      />
+      <ConfirmDialog
+        open={!!portConfirm}
+        onOpenChange={(next) => {
+          if (!next) settlePortConfirm(false);
+        }}
+        title="模块公开端口将发生变化"
+        description="保存后新拖入的实例使用新端口，已有组合副本和连线保持不变。仍要保存吗？"
+        confirmLabel="仍要保存"
+        onConfirm={() => settlePortConfirm(true)}
+      >
+        {portConfirm && (
+          <div className="flex flex-col gap-2 text-sm">
+            <ul className="flex list-disc flex-col gap-1 pl-5 text-muted-foreground">
+              {portConfirm.changes.map((change) => (
+                <li key={change} className="wrap-anywhere">
+                  {change}
+                </li>
+              ))}
+            </ul>
+            <p className="wrap-anywhere text-xs text-muted-foreground">
+              {portConfirm.references.length
+                ? '当前引用：' + portConfirm.references.join('；')
+                : '当前没有被工作流引用。'}
+            </p>
+          </div>
+        )}
+      </ConfirmDialog>
     </section>
   );
 }
