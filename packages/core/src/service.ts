@@ -521,6 +521,8 @@ export class Service {
       ...(frozenCapabilityState ? { frozenCapabilityState } : {}),
       ...(terminal(sanitized.run.status) ? { privateReleased: true } : {}),
     };
+    copy.run = { ...copy.run };
+    delete copy.run.recoveryInputs;
     delete copy.localThoughts;
     delete copy.capabilities;
     delete copy.teams;
@@ -690,7 +692,8 @@ export class Service {
   retryRecovery(projectId?: string): ProjectRecoveryPending[] {
     for (const { job } of this.live.values()) {
       if (projectId && projectId !== job.workspaceId) continue;
-      if (job.run.status === 'paused' && !job.run.manualHold && job.run.reason === 'GIT_BASE_UNAVAILABLE')
+      if (job.run.status === 'paused' && !job.run.manualHold && !job.run.failures?.some(x => x.status === 'pending') &&
+          job.run.reason === 'GIT_BASE_UNAVAILABLE')
         this.control(job.run.id, job.version, 'resume');
     }
     if (projectId !== undefined) {
@@ -1600,15 +1603,91 @@ export class Service {
     };
   }
   // A resumed or recovered run can use a different current HEAD, never a different repository or base.
-  private async advance({ job, engine, rt }: Session) {
+  private async checkRepository({ job, rt }: Session) {
+    const base = job.repository;
+    if (!base) throw Error('GIT_BASE_UNAVAILABLE');
+    const root = rt.current().path;
+    if (root !== base.root || (await common(root)) !== base.common ||
+        realpathSync(await runGit(root, 'rev-parse', '--show-toplevel')) !== root ||
+        (await runGit(root, 'rev-parse', '--verify', base.sha + '^{commit}')) !== base.sha)
+      throw Error('GIT_BASE_UNAVAILABLE');
+  }
+
+  private retryBlockers(job: Job, failureId: string) {
+    const id = job.run.id;
+    const live = this.live.get(id);
+    if (terminal(job.run.status) || job.privateReleased) return ['RUN_READ_ONLY'];
+    if (!this.runLeases.has(id) && this.projects.classifyWorkspace(job.workspaceId).kind !== 'legacy')
+      return ['PROJECT_RECOVERY_PENDING'];
+    if (!live || job.format !== format || this.broken.has(live.job)) return ['INCOMPATIBLE_CHECKPOINT'];
+    if (live.job.version !== job.version || this.stopping || this.active.has(id)) return ['INVALID_STATE'];
+    if (Object.values(job.operations).some(op => op.status === 'unknown')) return ['RECONCILIATION_REQUIRED'];
+    if (this.requiredSkillDisabled(job)) return ['SKILL_DISABLED'];
+    try {
+      live.engine.retryTarget(job.run, failureId);
+      if (live.rt.current().path !== job.repository?.root) return ['GIT_BASE_UNAVAILABLE'];
+    } catch (e) {
+      const code = (e as Error).message;
+      return [['INVALID_STATE', 'MULTIPLE_FAILURES', 'NODE_NOT_RETRYABLE'].includes(code)
+        ? code : 'INCOMPATIBLE_CHECKPOINT'];
+    }
+    return [];
+  }
+
+  async recovery(id: string) {
+    const job = this.load(id);
+    const run = job.run;
+    const failures = (run.failures ?? []).map(f => ({
+      ...f, blockers: f.status === 'pending' ? this.retryBlockers(job, f.failureId) : ['NODE_NOT_RETRYABLE'],
+      actions: [] as string[],
+    }));
+    for (const failure of failures) if (!failure.blockers.length) {
+      try {
+        await this.checkRepository(this.live.get(id)!);
+        failure.blockers = this.retryBlockers(job, failure.failureId);
+        if (!failure.blockers.length) failure.actions.push('retry-node');
+      } catch { failure.blockers.push('GIT_BASE_UNAVAILABLE'); }
+    }
+    return this.filter.clean({
+      runId: id, version: job.version, status: run.status, manualHold: !!run.manualHold,
+      failures, attempts: run.attempts ?? [], directory: job.repository?.root,
+      committed: slots(run.root).filter(s => s.status === 'completed').map(s => s.node),
+      unresolvedOperations: Object.values(job.operations).filter(o => o.status === 'unknown').map(o => o.id),
+    });
+  }
+
+  async prepareRetry(id: string, body: Record<string, unknown>) {
+    const { expectedVersion, failureId, mode } = body;
+    if (mode !== 'retry-node' || typeof failureId !== 'string' || !Number.isSafeInteger(expectedVersion) ||
+        Object.keys(body).some(k => !['expectedVersion', 'failureId', 'mode'].includes(k)))
+      throw Error('INVALID_RETRY');
+    const before = this.load(id);
+    if (before.version !== expectedVersion) throw new Conflict('VERSION_CONFLICT', before.version);
+    const [blocker] = this.retryBlockers(before, failureId);
+    if (blocker) throw Error(blocker);
+    const session = this.live.get(id)!;
+    const binding = this.library.current('workspaces', before.workspaceId).version;
+    try { await this.checkRepository(session); } catch { throw Error('GIT_BASE_UNAVAILABLE'); }
+    return () => this.change(id, current => {
+      const { job, engine } = current;
+      if (current !== session || job.version !== expectedVersion ||
+          this.library.current('workspaces', job.workspaceId).version !== binding ||
+          !isDeepStrictEqual(job.repository, before.repository))
+        throw new Conflict('VERSION_CONFLICT', job.version);
+      const [blocked] = this.retryBlockers(job, failureId);
+      if (blocked) throw Error(blocked);
+      const attemptId = engine.retry(job.run, failureId);
+      if (job.run.status === 'running') this.db.afterCommit(() => this.schedule(id));
+      return { runId: id, version: job.version, attemptId, status: job.run.status };
+    });
+  }
+
+  private async advance(session: Session) {
+    const { job, engine } = session;
     const base = job.repository;
     if (job.run.status === 'running' && base) {
       try {
-        const root = rt.current().path;
-        if (root !== base.root || (await common(root)) !== base.common ||
-            realpathSync(await runGit(root, 'rev-parse', '--show-toplevel')) !== root ||
-            (await runGit(root, 'rev-parse', '--verify', base.sha + '^{commit}')) !== base.sha)
-          throw Error('REPOSITORY_CHANGED');
+        await this.checkRepository(session);
       } catch {
         if (job.run.status === 'running') {
           job.run.reason = 'GIT_BASE_UNAVAILABLE';
@@ -1719,8 +1798,11 @@ export class Service {
       const runFields = {
         status: run.status, revision: run.revision, feedbackLimit: run.feedbackLimit,
         reason: run.reason, manualHold: run.manualHold, pauseReasons: run.pauseReasons,
+        attempts: run.attempts, failures: run.failures,
       };
-      const states = allSlots(job).map((s) => [s, { status: s.status, revision: s.revision, reviewResume: s.reviewResume }] as const);
+      const states = allSlots(job).map((s) => [s, {
+        status: s.status, reason: s.reason, revision: s.revision, reviewResume: s.reviewResume,
+      }] as const);
       const boards = job.boards ? rollbackSnapshot(job.boards) : undefined;
       const interactions = rollbackSnapshot(job.interactions);
       const operations = rollbackSnapshot(job.operations);
@@ -1801,7 +1883,7 @@ export class Service {
   }
   private systemPauseResolved(job: Job): boolean {
     const reasons = pauseReasons(job.run);
-    return !job.run.manualHold && reasons.length > 0 &&
+    return !job.run.manualHold && !job.run.failures?.some(x => x.status === 'pending') && reasons.length > 0 &&
       reasons.every((reason) => this.blockerResolved(job, reason));
   }
 

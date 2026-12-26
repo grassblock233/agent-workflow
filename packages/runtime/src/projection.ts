@@ -89,6 +89,7 @@ export function summary(j: Job): Summary {
     createdAt: j.createdAt,
     updatedAt: j.updatedAt,
     pending: Object.values(j.interactions).filter((i) => i.status === 'Pending').length,
+    ...(j.run.failures?.length ? { failures: j.run.failures, attempts: j.run.attempts } : {}),
     ...(['paused', 'pausing'].includes(j.run.status) ? {
       manualHold: !!j.run.manualHold,
       pauseCodes: [...new Set(pauseReasons(j.run)
@@ -256,7 +257,7 @@ export function snapshot(j: Job): Snapshot {
     operations: Object.values(j.operations).map((o) => ({ ...o, canReconcile: canReconcile(j, o) })),
     actions: terminal(status) || status === 'cancelling' ? [] : [
       ...(!j.run.manualHold ? ['pause'] : []),
-      ...(status === 'paused' && !(j.run.reason === 'BACKGROUND_EXIT_UNKNOWN' &&
+      ...(status === 'paused' && !j.run.failures?.some(x => x.status === 'pending') && !(j.run.reason === 'BACKGROUND_EXIT_UNKNOWN' &&
         Object.values(j.operations).some((o) => o.kind === 'shell' && o.intent.background && o.status === 'unknown'))
         ? ['resume'] : []),
       'cancel',

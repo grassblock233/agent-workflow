@@ -48,6 +48,8 @@ console.log(types({}).length, toolLibrary().tools.length, typeof describe);
 
 ## 宿主接口
 
+原子模块只透传宿主明确声明的纯计算恢复能力。普通讨论、模型和工具不能通过[节点重试](../../docs/backend/runs.md#24-失败节点保留与重试)重放。
+
 [判断器](src/judge.ts)依据模型能力选择是否请求原生 JSON 对象，用 Context 估算当前材料的输入预算，使用模型客户端发起独立无工具调用。格式失败次数和裁决结论按执行槽保存，继续时读取已提交结果。规则见[判断请求](../../docs/backend/agent-prompt-sources.md#21-判断请求)。
 
 `compileWorkflow` 根据工程目录展开[文本图](../../docs/backend/modules.md#4-文本图边界)的内联实例和工作流引用。独立工具的 `config.params` 逐参数指定 `literal` 或 `edge`。处理器通过图引擎的共享参数规则生成文本输入并转换参数，执行器仍检查完整参数、策略与目标。独立文件节点使用[文件工具的完整文本模式](../tool-file/README.md#读取文件)，Agent 保留分页和补丁语义。

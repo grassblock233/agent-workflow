@@ -180,6 +180,7 @@ export function createHttp(service: Service, options: HttpOptions = {}) {
   api.post('/workflows/validate', (req, res) => send(res, service.validate(req.body.graph)));
   api.get('/runs', (_, res) => send(res, service.runSummaries()));
   api.get('/runs/:id', (req, res) => send(res, service.snapshot(req.params.id)));
+  api.get('/runs/:id/recovery', async (req, res) => send(res, await service.recovery(req.params.id)));
   api.get('/runs/:id/graph', (req, res) => send(res, service.snapshot(req.params.id).graph));
   api.get('/runs/:id/trace', (req, res) =>
     send(

@@ -82,6 +82,96 @@ test('模板独立、单名额等待让出、重复通知只汇合一次、暂�
   assert.equal(joined, 1);
   assert.equal(displayed, 1);
 });
+function pureBranches(execute: Handler['execute']) {
+  const graph = base();
+  graph.nodes[1].type = graph.nodes[2].type = 'module';
+  const handlers = (n: Node): Handler => n.id === 'join' ? pass(n) : {
+    ...handler(execute)(n), recovery: 'pure', executorVersion: 'fixture',
+  };
+  const store = memoryStore();
+  return { graph, store, engine: createWorkflow({ handlers, store }) };
+}
+
+test('并行收尾保留迟到提交，连续失败只重试原槽位，手动保持独立', async () => {
+  let count = 0;
+  const { graph, engine } = pureBranches(async ({ node, input }) => {
+    if (node.id === 'display') {
+      await new Promise(resolve => setImmediate(resolve));
+      return { status: 'completed', output: input };
+    }
+    count++;
+    if (count === 1) return { status: 'failed', reason: 'private' };
+    if (count === 2) return { status: 'completed', output: {} };
+    return { status: 'completed', output: input };
+  });
+  const run = await engine.start(graph, input);
+  const display = structuredClone(run.root.slots.display);
+  assert.equal(display.status, 'completed');
+  assert.equal(run.status, 'paused');
+  assert.equal(run.failures![0].code, 'EXECUTION_FAILED');
+  run.manualHold = true;
+  engine.retry(run, run.failures![0].failureId);
+  await engine.pump(run);
+  assert.equal(count, 1);
+  delete run.manualHold;
+  engine.command(run, 'resume');
+  await engine.pump(run);
+  assert.equal(run.failures![1].phase, 'publish');
+  assert.throws(() => engine.retry(run, run.failures![0].failureId), /NODE_NOT_RETRYABLE/);
+  engine.retry(run, run.failures![1].failureId);
+  await engine.pump(run);
+  assert.equal(run.status, 'completed');
+  assert.equal(count, 3);
+  assert.deepEqual(run.root.slots.display, display);
+  assert.ok(run.failures!.every(f => f.status === 'resolved'));
+});
+
+test('进程在领取后中断时保存失败并冻结槽位', async () => {
+  let calls = 0;
+  const { graph, store, engine } = pureBranches(({ input }) => {
+    calls++;
+    return { status: 'completed', output: input };
+  });
+  const run = engine.create(graph, input);
+  const pumping = engine.pump(run);
+  await Promise.resolve(); // drain has claimed both branches, neither result has committed.
+  const claimed = store.load(run.id)!;
+  await pumping;
+  const restored = engine.restore(claimed);
+  assert.equal(restored.status, 'paused');
+  assert.equal(store.load(run.id)!.failures![0].code, 'INTERRUPTED');
+  await engine.pump(restored);
+  assert.equal(calls, 2);
+});
+
+test('多个失败不隐式授权，终止后不能复活', async () => {
+  const { graph, engine } = pureBranches(async () => { throw Error('private'); });
+  const run = await engine.start(graph, input);
+  assert.equal(run.failures!.length, 2);
+  const id = run.failures![0].failureId;
+  assert.throws(() => engine.retry(run, id), /MULTIPLE_FAILURES/);
+  engine.command(run, 'cancel');
+  await engine.pump(run);
+  assert.equal(run.status, 'cancelled');
+  assert.ok(run.failures!.every(f => f.status === 'abandoned'));
+  assert.throws(() => engine.retry(run, id), /INVALID_STATE/);
+});
+
+test('提交重试后丢失通知，重启沿用已登记尝试且只提交一次', async () => {
+  let calls = 0;
+  const { graph, engine, store } = pureBranches(async ({ node, input }) => {
+    if (node.id === 'save' && ++calls === 1) throw Error('private');
+    return { status: 'completed', output: input };
+  });
+  const run = await engine.start(graph, input);
+  const id = engine.retry(run, run.failures![0].failureId);
+  const next = engine.restore(store.load(run.id)!);
+  await engine.pump(next);
+  assert.equal(next.status, 'completed');
+  assert.equal(calls, 2);
+  assert.equal(next.attempts!.at(-1)!.id, id);
+});
+
 test('图拒绝脚本、错误端口、活引用、环和重复来源', () => {
   for (const change of [
     (g: Graph) => (g.nodes[1].config.script = 'bad'),

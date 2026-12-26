@@ -178,6 +178,14 @@ export const projects = {
       signal,
     );
   },
+  runRecovery: (runId: string) => request<{
+    runId: string; version: number; manualHold: boolean; committed: string[]; directory?: string;
+    unresolvedOperations: string[]; attempts: NonNullable<Summary['attempts']>;
+    failures: (NonNullable<Summary['failures']>[number] & { actions: string[]; blockers: string[] })[];
+  }>('runs/' + encodeURIComponent(runId) + '/recovery', undefined, 'GET'),
+  retry: (runId: string, failureId: string, expectedVersion: number) =>
+    request<{ runId: string; version: number; attemptId: string; status: string }>(
+      'runs/' + encodeURIComponent(runId) + '/retry', { expectedVersion, failureId, mode: 'retry-node' }, 'POST'),
   controlRun: (runId: string, action: 'pause' | 'resume', expectedVersion: number) =>
     request<Summary>('runs/' + encodeURIComponent(runId) + '/' + action, { expectedVersion }, 'POST'),
   /** Terminate the active root run (covers active descendants, even from a subgraph). */

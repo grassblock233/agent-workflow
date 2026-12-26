@@ -76,6 +76,11 @@ export function recoverRuns(deps: RecoveryDeps): void {
       if (!terminal(job.run.status)) deps.retainRun(row.id, row.workspaceId);
     } catch (e) {
       const job = deps.load(row.id);
+      // Keep the last trusted checkpoint intact if this build cannot reopen it.
+      if (job.run.failures?.length || job.run.recoveryInputs || (e as Error).message === 'INCOMPATIBLE_CHECKPOINT') {
+        deps.retainRun(row.id, row.workspaceId);
+        continue;
+      }
       job.run.status = 'failed';
       const cause = (e as Error).message;
       job.run.reason = /REVOKED|MISSING_CREDENTIAL|RESOURCE_NOT_FOUND/.test(cause)

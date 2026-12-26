@@ -54,6 +54,7 @@ try {
 | `PUT /providers/:id/credential`、`/workspaces/:id/grants` | 会话凭据和工作区授权，凭据不入库，不回传原值 |
 | `POST /workflows/validate` | 检查 `{graph}` 的嵌套结构、资源引用和端口 |
 | `POST /runs`、`GET /runs`、`GET /runs/:id` | 启动、查询历史和快照 |
+| `GET /runs/:id/recovery`、`POST /runs/:id/retry` | [失败预览与单节点重试](../../docs/backend/api.md#8-运行中断系统暂停与终止) |
 | `DELETE /runs/:id` | 已结束的本机运行删除，资格见快照 `actions`；工程镜像只读 |
 | `PUT /runs/:id/shell-policy` | 运行级策略，参数和优先级见 [Shell 授权](../../docs/backend/api.md#9-shell-授权) |
 | `GET /workspaces/:id/git`、`POST /workspaces/:id/git` | 查看基线或确认初始化、首次提交，见[仓库接口](../../docs/backend/api.md#10-仓库和受审文件) |

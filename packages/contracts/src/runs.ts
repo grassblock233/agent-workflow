@@ -44,6 +44,8 @@ export type Summary = {
   lastEventSeq: number;
   status: Run['status'];
   manualHold?: boolean;
+  failures?: Run['failures'];
+  attempts?: Run['attempts'];
   pauseCodes?: string[];
   title: string;
   workspaceId: string;

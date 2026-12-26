@@ -35,6 +35,18 @@ export type NodeStatus =
   | 'skipped'
   | 'superseded'
   | 'cancelled';
+export type Attempt = {
+  id: string; slotId: string; frameId: string; nodeId: string; round: number;
+  number: number; retryOf?: string; executorVersion: string; handlerVersion: number;
+  graphRevision: number;
+  startedAt?: string; endedAt?: string;
+  status: 'queued' | 'running' | 'failed' | 'completed' | 'cancelled';
+};
+export type NodeFailure = {
+  failureId: string; attemptId: string; slotId: string; frameId: string; nodeId: string; round: number;
+  occurredAt: string; phase: 'execute' | 'publish'; code: string;
+  status: 'pending' | 'retrying' | 'resolved' | 'abandoned'; retriedBy?: string;
+};
 export type Slot = {
   id: string;
   node: string;
@@ -88,6 +100,10 @@ export type Run = {
   /** User intent survives automatic recovery and independent system blockers. */
   manualHold?: boolean;
   pauseReasons?: string[];
+  attempts?: Attempt[];
+  failures?: NodeFailure[];
+  /** Private only. Never copy into a project mirror. */
+  recoveryInputs?: Record<string, { input: Values; initialState: Values }>;
   feedbackLimit: number;
 };
 export function pauseReasons(run: Run): string[] {
@@ -125,7 +141,12 @@ export type Execution = {
   save: (event?: string) => void;
   paused: () => boolean;
 };
-export type Handler = Description & { execute: (ctx: Execution) => Outcome | Promise<Outcome> };
+export type Handler = Description & {
+  /** Opt in only for deterministic computation without shared writes, I/O or waits. */
+  recovery?: 'pure';
+  executorVersion?: string;
+  execute: (ctx: Execution) => Outcome | Promise<Outcome>;
+};
 export type Registry = (node: Node) => Handler;
 export type Store = { save: (run: Run, event: string, slot?: Slot) => void };
 export function memoryStore() {
@@ -275,7 +296,150 @@ export function createWorkflow(opts: Options) {
       feedbackLimit,
     };
   }
+  function computation(n: Node): Handler | undefined {
+    if (n.type === 'condition') return {
+      version: 1, executorVersion: 'condition/1', recovery: 'pure',
+      ports: () => shape(n, handlers),
+      execute({ input }) {
+        const result = evaluate(n.config.predicate as Predicate, input);
+        return { status: 'completed', output: n.config.binary
+          ? binaryOutput(input, String(n.config.passThrough), result) : { ...input, result } };
+      },
+    };
+    if (n.type !== 'module') return;
+    const handler = handlers(n);
+    return handler.recovery === 'pure' && handler.executorVersion ? handler : undefined;
+  }
+
+  function retain(run: Run, s: Slot, attempt: Attempt, phase: NodeFailure['phase'], code: string) {
+    attempt.status = 'failed';
+    attempt.endedAt = new Date().toISOString();
+    s.status = 'failed';
+    s.reason = code;
+    (run.failures ??= []).push({
+      failureId: randomUUID(), attemptId: attempt.id, frameId: attempt.frameId, slotId: s.id,
+      nodeId: s.node, round: s.round, occurredAt: attempt.endedAt, phase, code, status: 'pending',
+    });
+    run.status = 'pausing';
+    addPauseReason(run, 'NODE_FAILURE');
+  }
+
+  async function compute(run: Run, f: Frame, n: Node, s: Slot, handler: Handler,
+    signal: AbortSignal, checkpoint: typeof save) {
+    const snapshot = (run.recoveryInputs ??= {})[s.id] ??= structuredClone({
+      input: s.input!, initialState: s.state,
+    });
+    const attempts = run.attempts ??= [];
+    const queued = attempts.find(a => a.slotId === s.id && a.status === 'queued');
+    const attempt: Attempt = queued ?? {
+      id: randomUUID(), slotId: s.id, frameId: f.id, nodeId: n.id, round: s.round,
+      number: 1, handlerVersion: handler.version, executorVersion: handler.executorVersion!, status: 'running',
+      graphRevision: f.edits?.length ?? 0,
+    };
+    if (!queued) attempts.push(attempt);
+    attempt.status = 'running';
+    attempt.executorVersion = handler.executorVersion!;
+    attempt.startedAt = new Date().toISOString();
+    s.status = 'running';
+    checkpoint(run, 'node.claimed', s);
+    let phase: NodeFailure['phase'] = 'execute';
+    const cancelled = () => signal.aborted || run.status === 'cancelling';
+    try {
+      // No references to mutable scheduler state or checkpoint callbacks escape this attempt.
+      const local = structuredClone({ run, frame: f, slot: s, node: n, input: snapshot.input });
+      local.slot.state = structuredClone(snapshot.initialState);
+      const result = await handler.execute({ ...local, signal, paused: cancelled,
+        save() { throw Error('PURE_CHECKPOINT_FORBIDDEN'); } });
+      if (cancelled() || result.status === 'cancelled') {
+        if (!cancelled()) control(run, 'cancel', checkpoint);
+        s.status = attempt.status = 'cancelled';
+      } else if (result.status === 'blocked') {
+        fail(run, f, s, result.reason, true);
+        attempt.status = 'failed';
+      } else if (result.status === 'completed') {
+        phase = 'publish';
+        publish(run, f, n, s, result.output);
+        attempt.status = 'completed';
+        delete run.recoveryInputs![s.id];
+        if (!Object.keys(run.recoveryInputs!).length) delete run.recoveryInputs;
+        for (const failure of run.failures ?? [])
+          if (failure.slotId === s.id && failure.status === 'retrying') failure.status = 'resolved';
+      } else retain(run, s, attempt, phase, 'EXECUTION_FAILED');
+    } catch {
+      if (cancelled()) s.status = attempt.status = 'cancelled';
+      else if (s.output !== undefined) throw Error('PUBLISH_INTERRUPTED');
+      else retain(run, s, attempt, phase, phase === 'publish' ? 'INVALID_OUTPUT' : 'EXECUTION_ERROR');
+    }
+    attempt.endedAt ??= new Date().toISOString();
+    checkpoint(run, 'node.' + s.status, s);
+  }
+
+  function retryTarget(run: Run, failureId: string) {
+    const pending = run.failures?.filter(x => x.status === 'pending') ?? [];
+    if (run.status !== 'paused' || run.root.status !== 'running') throw Error('INVALID_STATE');
+    if (pending.length > 1) throw Error('MULTIPLE_FAILURES');
+    const failure = pending[0];
+    if (!failure || failure.failureId !== failureId || failure.frameId !== run.root.id)
+      throw Error('NODE_NOT_RETRYABLE');
+    const slot = run.root.slots[failure.nodeId];
+    const node = run.root.graph.nodes.find(n => n.id === failure.nodeId);
+    const previous = run.attempts?.filter(a => a.slotId === failure.slotId).at(-1);
+    const evidence = run.recoveryInputs?.[failure.slotId];
+    if (!slot || !node || !previous || !evidence?.initialState || !evidence.input ||
+        previous.id !== failure.attemptId || previous.status !== 'failed' || previous.graphRevision !== 0 ||
+        previous.frameId !== run.root.id || previous.nodeId !== node.id || previous.round !== slot.round ||
+        slot.id !== failure.slotId || slot.round !== failure.round || slot.round !== 1 ||
+        slot.status !== 'failed' || slot.output !== undefined || slot.child || run.root.edits?.length ||
+        run.root.graph.edges.some(e => e.kind === 'feedback') ||
+        stable(slot.input) !== stable(evidence.input)) throw Error('NODE_NOT_RETRYABLE');
+    const handler = computation(node);
+    if (!handler || handler.version !== previous.handlerVersion) throw Error('INCOMPATIBLE_CHECKPOINT');
+    check(run.root.graph, run.root.input);
+    checkValues(shape(node, handlers).inputs, evidence.input, false, records);
+    return { failure, slot, previous, handler };
+  }
+
+  function retry(run: Run, failureId: string) {
+    const { failure, slot, previous, handler } = retryTarget(run, failureId);
+    const id = randomUUID();
+    const attempt: Attempt = {
+      ...previous, id, number: previous.number + 1, retryOf: previous.id,
+      executorVersion: handler.executorVersion!, startedAt: undefined, endedAt: undefined, status: 'queued',
+    };
+    run.attempts = [...run.attempts!, attempt];
+    run.failures = run.failures!.map(x => x === failure ? { ...x, status: 'retrying', retriedBy: id } : x);
+    slot.status = 'pending';
+    delete slot.reason;
+    run.pauseReasons = pauseReasons(run).filter(x => x !== 'NODE_FAILURE');
+    run.reason = run.pauseReasons.at(-1);
+    if (!run.manualHold && !run.pauseReasons.length) {
+      for (const f of frames(run.root))
+        for (const s of slots(f)) if (s.status === 'paused') s.status = 'pending';
+      run.status = 'running';
+    }
+    save(run, 'node.retry', slot);
+    return id;
+  }
+
   function restore(run: Run) {
+    const interrupted: Slot[] = [];
+    for (const attempt of run.attempts ?? []) {
+      if (attempt.status !== 'queued' && attempt.status !== 'running') continue;
+      if (run.status === 'cancelling') continue;
+      const frame = [...frames(run.root)].find(f => f.id === attempt.frameId);
+      const node = frame?.graph.nodes.find(n => n.id === attempt.nodeId);
+      const slot = frame?.slots[attempt.nodeId];
+      const handler = node && computation(node);
+      if (!handler || handler.version !== attempt.handlerVersion || !slot || slot.id !== attempt.slotId ||
+          (frame?.edits?.length ?? 0) !== attempt.graphRevision || slot.round !== attempt.round ||
+          !run.recoveryInputs?.[slot.id]) throw Error('INCOMPATIBLE_CHECKPOINT');
+      if (attempt.status === 'running') {
+        retain(run, slot, attempt, 'execute', 'INTERRUPTED');
+        interrupted.push(slot);
+      }
+    }
+    const settle = run.status === 'pausing' && run.failures?.some(x => x.status === 'pending');
+    if (run.status !== 'cancelling' && run.failures?.some(x => x.status === 'pending')) run.status = 'paused';
     for (const f of frames(run.root)) {
       check(f.graph, f.input);
       for (const s of slots(f))
@@ -285,6 +449,8 @@ export function createWorkflow(opts: Options) {
         )
           s.status = 'pending';
     }
+    if (interrupted.length) save(run, 'node.interrupted', interrupted[0]);
+    else if (settle) save(run, 'run.paused');
     return run;
   }
   function fail(run: Run, f: Frame, s: Slot, reason: string, blocked = false) {
@@ -504,7 +670,7 @@ export function createWorkflow(opts: Options) {
           const exit = n.type === 'end' ? opts.exitHandler?.(f) : undefined;
           if (exit && f.graph.nodes.some(other => other.type !== 'end' &&
               !['completed', 'skipped'].includes(f.slots[other.id].status))) continue;
-          const input = dependencies(f, s);
+          const input = run.recoveryInputs?.[s.id]?.input ?? dependencies(f, s);
           if (input === undefined) continue;
           changed = true;
           if (input === null) {
@@ -523,19 +689,7 @@ export function createWorkflow(opts: Options) {
             case 'end':
               publish(run, f, n, s, input);
               break;
-            case 'condition': {
-              const result = evaluate(n.config.predicate as Predicate, input);
-              publish(
-                run,
-                f,
-                n,
-                s,
-                n.config.binary
-                  ? binaryOutput(input, String(n.config.passThrough), result)
-                  : { ...input, result },
-              );
-              break;
-            }
+
             case 'subgraph':
               expand(
                 run,
@@ -545,9 +699,13 @@ export function createWorkflow(opts: Options) {
               );
               break;
             default: {
-              s.status = 'running';
-              checkpoint(run, 'node.claimed', s);
-              const work = perform(run, f, n, s, controller.signal, checkpoint, exit)
+              const pure = !exit && computation(n);
+              if (!pure && run.recoveryInputs?.[s.id]) throw Error('INCOMPATIBLE_CHECKPOINT');
+              const work = (pure ? compute(run, f, n, s, pure, controller.signal, checkpoint) : (() => {
+                s.status = 'running';
+                checkpoint(run, 'node.claimed', s);
+                return perform(run, f, n, s, controller.signal, checkpoint, exit);
+              })())
                 .catch((e) => {
                   fault ??= e;
                   controller.abort(fault);
@@ -660,6 +818,7 @@ export function createWorkflow(opts: Options) {
     if (terminal(run.status) || run.status === 'cancelling') throw Error('INVALID_STATE');
     if (action === 'resume') {
       if (run.status !== 'paused') throw Error('NOT_PAUSED');
+      if (run.failures?.some(x => x.status === 'pending')) throw Error('NODE_FAILURE');
       for (const f of frames(run.root))
         for (const s of slots(f)) if (s.status === 'paused') s.status = 'pending';
       run.status = 'running';
@@ -667,6 +826,8 @@ export function createWorkflow(opts: Options) {
       if (run.status === 'running' || run.status === 'waiting') run.status = 'pausing';
     } else {
       run.status = 'cancelling';
+      run.failures = run.failures?.map(x => x.status === 'resolved' ? x : { ...x, status: 'abandoned' });
+      run.attempts = run.attempts?.map(a => a.status === 'queued' ? { ...a, status: 'cancelled' } : a);
       const controller = controllers.get(run.id);
       if (opts.afterCommit) opts.afterCommit(() => controller?.abort());
       else controller?.abort();
@@ -833,6 +994,8 @@ export function createWorkflow(opts: Options) {
   return {
     create,
     restore,
+    retryTarget,
+    retry,
     pump,
     wake,
     editGraph,
