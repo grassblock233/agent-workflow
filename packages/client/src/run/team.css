@@ -105,6 +105,7 @@
 /* React Flow still measures these anchors to position dependency arrows. */
 .team-graph .control-port { visibility: hidden; }
 .team-graph .node-card .control-port.react-flow__handle-right { right: 0; }
+.team-graph .node-card .control-port.react-flow__handle-left { left: 0; }
 .team-panel-head {
   display: flex;
   flex-wrap: wrap;

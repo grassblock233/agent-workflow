@@ -192,8 +192,10 @@ export function PortCard({ data }: NodeProps) {
       )}
       {dependenciesOnly && (
         <>
-          <Handle type="source" position={Position.Right} id="$return" className="control-port" />
-          <Handle type="target" position={Position.Right} id="$return" className="control-port" />
+          <Handle type="source" position={Position.Right} id="$return-right" className="control-port" />
+          <Handle type="target" position={Position.Right} id="$return-right" className="control-port" />
+          <Handle type="source" position={Position.Left} id="$return-left" className="control-port" />
+          <Handle type="target" position={Position.Left} id="$return-left" className="control-port" />
         </>
       )}
       {kind !== 'start' && kind !== 'memory' && kind !== 'note' && (

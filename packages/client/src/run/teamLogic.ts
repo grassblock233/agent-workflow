@@ -17,6 +17,7 @@ import type {
   Trace,
 } from '@weave/contracts';
 import { supervisorTitle } from '../workflow/teamNodes';
+import { edgeRouting } from '../workflow/edgeRouting';
 import type { NodeOverlay } from '../workflow/nodeStatus';
 
 export type TeamPlan = TeamBoardView['plans'][number];
@@ -564,7 +565,15 @@ export type TeamGraphEdge = Edge & {
   kind: 'control';
   from: string;
   to: string;
-  team: { kind: 'entry' | 'dependency'; side?: boolean; lane?: number; key: string; count: number; label: string };
+  team: {
+    kind: 'entry' | 'dependency'; key: string; count: number; label: string;
+    side?: 'left' | 'right';
+    lane?: number;
+    out?: number;
+    into?: number;
+    startGap?: number;
+    endGap?: number;
+  };
 };
 
 export type TeamGraphModel = {
@@ -578,6 +587,7 @@ export type TeamGraphModel = {
   /** Members-only graph used by the workflow overview team layer. */
   memberGraph: Graph;
   layout: Record<string, { x: number; y: number }>;
+  fitPaddingX: number;
   overlays: Map<string, NodeOverlay>;
   memberRanks: Record<string, number>;
 };
@@ -841,18 +851,6 @@ export function buildTeamGraphModel(input: BuildTeamGraphInput): TeamGraphModel 
 
   const nodes: TeamNodeModel[] = [orchestrator, ...members];
   const graphNodes: Node[] = nodes.map((entry) => entry.node);
-  // A clear right margin lets both ends of a return arrow meet the card sides.
-  // Otherwise reach the outer lane through the gaps between rows.
-  function route(edge: TeamDependencyEdge) {
-    const a = layout[edge.fromNodeId], b = layout[edge.toNodeId];
-    if (!edge.back && b.y - a.y <= ROW_STEP) return {};
-    const xs = members.map(m => layout[m.id])
-      .filter(p => p.y >= Math.min(a.y, b.y) && p.y <= Math.max(a.y, b.y))
-      .map(p => p.x);
-    if (edge.back && a.x === b.x && Math.max(...xs) === a.x) return { side: true };
-    const margin = CARD_WIDTH / 2 + 36;
-    return { lane: (edge.back ? Math.max(...xs) + margin : Math.min(...xs) - margin) - a.x };
-  }
   const graphEdges: TeamGraphEdge[] = edges.map((edge) => ({
     id: 'team-dep:' + edge.key,
     kind: 'control',
@@ -860,7 +858,6 @@ export function buildTeamGraphModel(input: BuildTeamGraphInput): TeamGraphModel 
     to: edge.toNodeId,
     team: {
       kind: 'dependency',
-      ...route(edge),
       key: edge.key,
       count: edge.pairs.length,
       label: `${edge.fromName} → ${edge.toName} · ${edge.pairs.length} 项依赖`,
@@ -879,7 +876,9 @@ export function buildTeamGraphModel(input: BuildTeamGraphInput): TeamGraphModel 
       label: `${orchestrator.name} → ${member.name} · 团队编排`,
     },
   }));
-  const graph: Graph = { nodes: graphNodes, edges: [...graphEdges, ...entries] };
+  const allEdges = [...graphEdges, ...entries];
+  const fitPaddingX = routeTeamEdges(allEdges, layout);
+  const graph: Graph = { nodes: graphNodes, edges: allEdges };
   const memberGraph: Graph = { nodes: members.map((member) => member.node), edges: graphEdges };
   const overlays = new Map<string, NodeOverlay>();
   for (const entry of nodes) if (entry.overlay) overlays.set(entry.id, entry.overlay);
@@ -893,9 +892,70 @@ export function buildTeamGraphModel(input: BuildTeamGraphInput): TeamGraphModel 
     graph,
     memberGraph,
     layout,
+    fitPaddingX,
     overlays,
     memberRanks,
   };
+}
+
+function routeTeamEdges(edges: TeamGraphEdge[], layout: TeamGraphModel['layout']) {
+  const { port, lane, widths } = edgeRouting<string>();
+  const positions = Object.values(layout);
+  const left = Math.min(...positions.map(p => p.x));
+  const right = Math.max(...positions.map(p => p.x));
+  const outer = (p: typeof positions[number], sign: number) =>
+    positions.every(q => q.y !== p.y || sign * (q.x - p.x) <= 0);
+  const gaps = new Map<number, { above: number; below: number }>();
+  function reserveGap(y: number, end: 'above' | 'below') {
+    const gap = gaps.get(y) ?? { above: 0, below: 0 };
+    const offset = gap[end];
+    gap[end] += 14;
+    gaps.set(y, gap);
+    return offset;
+  }
+
+  // Nest short detours inside longer ones while retaining the graph's selection order.
+  const length = (edge: TeamGraphEdge) => Math.abs(layout[edge.to].y - layout[edge.from].y);
+  const ordered = [...edges].sort((a, b) => length(a) - length(b));
+  const endpoints = ordered.map(({ from, to, team }) => {
+    const a = layout[from], b = layout[to];
+    const back = b.y <= a.y;
+    if (back || b.y - a.y > ROW_STEP) {
+      const directRight = back && outer(a, 1) && outer(b, 1);
+      const directLeft = back && !directRight && outer(a, -1) && outer(b, -1);
+      const side = back && !directLeft ? 'right' : 'left';
+      const sign = side === 'right' ? 1 : -1;
+      const boundary = sign > 0 ? right : left;
+      const distance = lane(side) + 24;
+      if (directLeft || directRight) {
+        team.side = side;
+        team.lane = boundary - a.x + sign * distance;
+      } else {
+        team.lane = boundary - a.x + sign * (CARD_WIDTH / 2 + distance);
+        team.startGap = reserveGap(a.y, 'below');
+        team.endGap = reserveGap(b.y - ROW_STEP, 'above');
+      }
+    }
+    // Sort by the opposite endpoint without changing edge indices used by the inspector.
+    const span = team.side ? 48 : CARD_WIDTH - 40;
+    const track = team.lane === undefined ? undefined : a.x + team.lane;
+    const out = port(from, team.side ?? 'bottom', team.side ? -b.y : track ?? b.x, span);
+    const into = port(to, team.side ?? 'top', team.side ? -a.y : track ?? a.x, span);
+    return { team, out, into };
+  });
+  for (const { team, out, into } of endpoints) {
+    team.out = out();
+    team.into = into();
+  }
+  // Leave room for horizontal segments on both sides of each gap.
+  for (const p of positions) {
+    let extra = 0;
+    for (const [y, gap] of gaps) if (y < p.y) extra += gap.above + gap.below - 14;
+    p.y += extra;
+  }
+  // React Flow fits node bounds only. Include the outermost track on both sides.
+  const margin = Math.max(widths.left, widths.right);
+  return margin ? 2 * (margin + 32) / (right - left + CARD_WIDTH) : 0;
 }
 
 export function selectedTeamNode(model: TeamGraphModel, member: string | undefined): TeamNodeModel | undefined {

@@ -421,7 +421,9 @@ test('团队图始终显示画布和共享面包屑，版本、更新提示和�
 
 test('同列正向依赖垂直向下，返回线沿右侧圆角绕行，跨层依赖从外侧经过', () => {
   assert.equal(teamEdgePath(100, 200, 100, 260), 'M 100 200 V 260');
-  const back = teamEdgePath(232, 360, 242, 200, { side: true });
+  const back = teamEdgePath(232, 360, 242, 200, { side: 'right', lane: 44 });
+  const left = teamEdgePath(100, 360, -90, 200, { side: 'left', lane: -224 });
+  assert.equal(left, 'M 100 360 H -114 Q -124 360 -124 350 V 210 Q -124 200 -114 200 H -90');
   assert.match(back, /^M 232 360 H 266 Q 276 360 276 350 V 210 Q 276 200 266 200 H 242$/);
   assert.match(teamEdgePath(100, 200, 100, 500, { lane: -162 }), /Q -62 224 -62 234 V 470/);
   assert.match(teamEdgePath(100, 500, 280, 200, { lane: 342 }), /Q 442 524 442 514 V 190/);

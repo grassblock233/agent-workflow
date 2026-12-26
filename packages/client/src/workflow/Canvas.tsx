@@ -78,21 +78,22 @@ function LabeledEdge({
   );
 }
 /**
- * Keep forward arrows centered. Returns use side ports or a lane outside the intervening rows.
+ * Resolve offsets against React Flow's measured handles. Keep the arrow on the shifted endpoint.
  */
 export function teamEdgePath(
   x: number, y: number, u: number, v: number,
-  route: Pick<TeamGraphEdge['team'], 'side' | 'lane'> = {},
+  route: Pick<TeamGraphEdge['team'], 'side' | 'lane' | 'startGap' | 'endGap'> = {},
 ) {
-  if (route.side) {
-    const right = Math.max(x, u) + 34;
-    return `M ${x} ${y} H ${right - 10} Q ${right} ${y} ${right} ${y - 10} V ${v + 10} Q ${right} ${v} ${right - 10} ${v} H ${u}`;
+  if (route.side && route.lane !== undefined) {
+    const lane = x + route.lane;
+    const bend = lane + (route.side === 'left' ? 10 : -10);
+    return `M ${x} ${y} H ${bend} Q ${lane} ${y} ${lane} ${y - 10} V ${v + 10} Q ${lane} ${v} ${bend} ${v} H ${u}`;
   }
   if (route.lane !== undefined) {
     const lane = x + route.lane;
     const dx = Math.sign(route.lane) * 10;
     const dy = Math.sign(v - y) * 10;
-    const start = y + 24, end = v - 20;
+    const start = y + 24 + (route.startGap ?? 0), end = v - 20 - (route.endGap ?? 0);
     return [
       `M ${x} ${y} V ${start - 10} Q ${x} ${start} ${x + dx} ${start}`,
       `H ${lane - dx} Q ${lane} ${start} ${lane} ${start + dy}`,
@@ -114,13 +115,19 @@ function TeamEdge({
   data,
 }: EdgeProps) {
   const route = data as TeamGraphEdge['team'];
-  const path = teamEdgePath(sourceX, sourceY,
-    targetX + (route.side ? 10 : 0), targetY - (route.side ? 0 : 10), route);
+  const direction = route.side === 'left' ? -1 : route.side === 'right' ? 1 : 0;
+  const out = route.out ?? 0, into = route.into ?? 0;
+  const x = sourceX + (direction ? 0 : out), y = sourceY + (direction ? out : 0);
+  const u = targetX + (direction ? 0 : into), v = targetY + (direction ? into : 0);
+  const path = teamEdgePath(x, y, u + direction * 10, v - (direction ? 0 : 10), {
+    ...route,
+    lane: route.lane === undefined ? undefined : route.lane - (x - sourceX),
+  });
   return (
     <>
       <BaseEdge id={id} path={path} style={style} interactionWidth={18} />
       <polygon
-        transform={`translate(${targetX} ${targetY}) rotate(${route.side ? 90 : 0})`}
+        transform={`translate(${u} ${v}) rotate(${direction * 90})`}
         points="0,0 -6,-12 6,-12"
         fill={style?.stroke}
         pointerEvents="none"
@@ -135,6 +142,7 @@ export type CanvasProps = {
   graph: Graph;
   types: NodeCatalog;
   layout?: Workflow['layout'];
+  fitPaddingX?: number;
   frame?: PublicFrame;
   portLabels?: PublicFrame['portLabels'];
   selected?: string;
@@ -168,6 +176,10 @@ export type CanvasProps = {
 function View(props: CanvasProps) {
   const { types, graph: g, layout, frame, selected, onSelect, onMove, onLink, onAdd } = props;
   const readOnly = props.readOnly === true;
+  const fit = useMemo(() => props.fitPaddingX ? {
+    ...canvasFit,
+    padding: { x: Math.max(canvasFit.padding, props.fitPaddingX), y: canvasFit.padding },
+  } : canvasFit, [props.fitPaddingX]);
   const { memory, remember } = useCanvasMemory(undefined, props.memory, props.layer);
   const overview=props.overview;
   const { sizes, readChanges } = useCanvasGeometry();
@@ -236,15 +248,15 @@ function View(props: CanvasProps) {
   };
   const initialized = useNodesInitialized();
   const initialFit = useRef(!memory.viewport);
-  const teamLayout = props.dependenciesOnly ? JSON.stringify(layout) : '';
+  const teamLayout = props.dependenciesOnly ? JSON.stringify([layout, props.fitPaddingX]) : '';
   const previousLayout = useRef(teamLayout);
   useEffect(() => {
     if (!initialized || props.visible === false) return;
     if (!initialFit.current && previousLayout.current === teamLayout) return;
     previousLayout.current = teamLayout;
     initialFit.current = false;
-    if (!manual.current && !overview) void flow.fitView(canvasFit);
-  }, [initialized, props.visible, flow, overview, teamLayout]);
+    if (!manual.current && !overview) void flow.fitView(fit);
+  }, [initialized, props.visible, flow, overview, teamLayout, fit]);
   // Refit an initial view when its container settles, including the read-only team canvas whose
   // surrounding panels can change size during the first render. A manual pan/zoom disables this.
   const autoResize = useRef(false);
@@ -259,11 +271,11 @@ function View(props: CanvasProps) {
       width = el.clientWidth;
       height = el.clientHeight;
       if (changed && width && height && autoResize.current && !manual.current && !overview)
-        void flow.fitView(canvasFit);
+        void flow.fitView(fit);
     });
     observer.observe(el);
     return () => observer.disconnect();
-  }, [flow]);
+  }, [flow, fit]);
   const positions = useMemo(() => place(g, types, false), [g, types]);
   const nodeSet = useMemo(() => g.nodes.map((n) => n.id).join('\u0000'), [g]);
   useEffect(() => {
@@ -370,7 +382,7 @@ function View(props: CanvasProps) {
   const edges = g.edges.map((e, i) => {
     const teamMeta = (e as Partial<TeamGraphEdge>).team;
     const entry = teamMeta?.kind === 'entry';
-    const teamHandle = teamMeta?.side ? '$return' : '$control';
+    const teamHandle = teamMeta?.side ? '$return-' + teamMeta.side : '$control';
     const origin = byId.get(from(e))!;
     const running =
       !teamMeta &&
@@ -504,6 +516,7 @@ function View(props: CanvasProps) {
             nodes={scene?.nodes ?? nodes}
             edges={scene ? edges.filter((_,i)=>g.edges[i].kind!=='feedback') : edges}
             {...canvasDefaults}
+            fitViewOptions={fit}
             nodeTypes={nodeTypes}
             edgeTypes={edgeTypes}
             fitView={!memory.viewport && !scene}
@@ -600,7 +613,7 @@ function View(props: CanvasProps) {
             <Background id={backgroundId} {...canvasDots} />
             {/* Keep the side card gutters on the same viewport without resizing the interactive canvas. */}
             {backdrop && createPortal(<Background id={backgroundId + '-backdrop'} {...canvasDots} />, backdrop)}
-            <CanvasControls onZoom={() => { manual.current = true; }} onFit={markFit} />
+            <CanvasControls fit={fit} onZoom={() => { manual.current = true; }} onFit={markFit} />
           </ReactFlow>
         </div>
       </section>
