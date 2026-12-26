@@ -8,6 +8,8 @@ Status: implemented
 
 ## Decision
 
+启动前检查严格校验的返回值。能力缺失也可能通过成功的 HTTP 响应返回，因此只处理异常会漏掉阻塞项。
+
 [图校验](../../../../packages/workflow/src/graph.ts)在定义阶段按端口类型检查条件常量：数字比较只接受 `Number`、`JSON` 或未登记的业务类型输入及数字比较值，`contains` 对内置类型接受 `String`、`File`、`Directory` 或 `JSON`，保留路径字符串的子串匹配，`eq`、`ne` 拒绝与 `String`、`Number`、`Boolean` 不符的常量，错误为 `INVALID_CONDITION_TYPE`。业务类型和 `JSON` 的深层形状仍留待运行时确认。同一来源、目标和分支条件的重复控制边报 `DUPLICATE_EDGE`。
 
 [调度器](../../../../packages/workflow/src/index.ts)在执行前检查处理器结果。`waiting` 必须返回非空且不重复的字符串等待 ID，`expand` 版本必须为正安全整数，`drain` 只能列出当前子图中未失败、阻塞、取消、跳过或被替换的节点；构造选项 `feedbackLimit` 必须是正安全整数，未知返回状态报 `INVALID_OUTCOME`。失败原因继续通过 `slot.reason` 和运行终态传出。

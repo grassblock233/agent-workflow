@@ -1,3 +1,5 @@
+import { describeEditorError } from '../workflow/validation';
+import { preflightError } from './preflight';
 import { useErrorToast, useSuccessToast } from '../primitives/SuccessToasts';
 import {
   useCallback,
@@ -1428,7 +1430,8 @@ export default function ProjectShell({
   function editorProjectFor(workflow: Resource<Workflow>): EditorProject {
     return {
       validate: async (graph) => {
-        await projects.validate(projectId, graph);
+        const error = preflightError(await projects.validate(projectId, graph));
+        if (error) throw new Error(error);
       },
       save: async (value, expectedVersion) => {
         leaseGuard();
@@ -1785,6 +1788,23 @@ export default function ProjectShell({
       if (activeState.dirty) {
         const saved = await actionsRef.current.get(workflowId)?.save('launch');
         if (!saved || activeEditor.current !== workflowId) return;
+      }
+      try {
+        const result = await projects.validate(projectId, activeState.draft.graph, undefined, workflowId);
+        if (activeEditor.current !== workflowId) return;
+        const error = preflightError(result);
+        if (error) {
+          report(error);
+          return;
+        }
+      } catch (error) {
+        if (activeEditor.current === workflowId) {
+          const message = error instanceof Error ? error.message : '';
+          report('运行前检查未通过 · ' + (message.startsWith('root')
+            ? describeEditorError(message, activeState.draft.graph) + '（' + message.split(/\s+/)[1] + '）'
+            : simpleError(error, '请检查配置和连接后重试。')));
+        }
+        return;
       }
       if (!(await git.refresh()) || activeEditor.current !== workflowId) {
         updateBottomTab('pending');

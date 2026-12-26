@@ -98,8 +98,10 @@ export const projects = {
       undefined,
       'DELETE',
     ),
-  validate: (projectId: string, graph: Graph, signal?: AbortSignal) =>
-    request<{ valid: true }>(project(projectId) + '/validate', { graph }, 'POST', signal),
+  validate: (projectId: string, graph: Graph, signal?: AbortSignal, workflowId?: string) =>
+    request<{ valid: boolean; issues?: { nodeId: string; message: string }[]; warnings?: string[] }>(
+      project(projectId) + '/validate', { graph, workflowId }, 'POST', signal,
+    ),
   startRun: (projectId: string, body: ProjectRunStart, signal?: AbortSignal) =>
     request<RunStartResult>(project(projectId) + '/runs', body, 'POST', signal),
   agents: (projectId: string, signal?: AbortSignal) =>
