@@ -1,9 +1,21 @@
-import { useRef } from 'react';
-import Icon from '../primitives/Icon';
-import { useDropdown } from '../primitives/Select';
+import {
+  Select,
+  SelectContent,
+  SelectGroup,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select';
+import { cn } from 'cn';
 
 type Choice = { value: string; label: string };
 
+// Base UI Select 用 null 表示未选择；空字符串选项（“全部 Agent”）在组件内部映射为哨兵值。
+const all = '__all__';
+
+/**
+ * 过程或轮次下拉选择。保留旧的可访问名称与选项顺序，键盘、分组与碰撞翻转由 Select 原语承担。
+ */
 export default function ProcessFilter({ label, centered, caption, value, options, onChange }: {
   label: string;
   centered?: boolean;
@@ -12,27 +24,51 @@ export default function ProcessFilter({ label, centered, caption, value, options
   options: Choice[];
   onChange: (value: string) => void;
 }) {
-  const trigger = useRef<HTMLButtonElement>(null);
-  const { controls, list, open } = useDropdown(trigger, options, value, onChange, label);
-  const selected = options.find(item => item.value === value) ?? options[0];
-
+  const items = options.map(option => ({
+    value: option.value === '' ? all : option.value,
+    label: option.label,
+  }));
+  const selected = value === '' ? all : value;
   return (
-    <div className="process-filter" data-centered={centered}>
-      {caption && <span>{caption}</span>}
-      <button
-        ref={trigger}
-        type="button"
-        className="process-filter-trigger"
-        role="combobox"
-        aria-label={label}
-        {...controls}
-        popoverTarget={controls['aria-controls']}
-        title={selected.label}
+    <div
+      className="process-filter flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground"
+      data-centered={centered ? 'true' : undefined}
+    >
+      {caption && <span className="shrink-0">{caption}</span>}
+      <Select
+        items={items}
+        value={selected}
+        onValueChange={(next) => {
+          if (next == null) return;
+          onChange(next === all ? '' : next);
+        }}
       >
-        <span>{selected.label}</span>
-        <Icon name={open ? 'chevron-up' : 'chevron-down'} size={11} />
-      </button>
-      {list}
+        <SelectTrigger
+          aria-label={label}
+          title={items.find(option => option.value === selected)?.label}
+          size="sm"
+          className={cn(
+            'process-filter-trigger min-w-0 max-w-44 bg-card',
+            centered &&
+              'mx-auto max-w-[min(100%,16em)] px-2.5 [&>svg]:hidden [&_[data-slot=select-value]]:justify-center [&_[data-slot=select-value]]:text-center',
+          )}
+        >
+          <SelectValue />
+        </SelectTrigger>
+        <SelectContent align={centered ? 'center' : 'start'} alignItemWithTrigger={false}>
+          <SelectGroup>
+            {items.map(option => (
+              <SelectItem
+                key={option.value}
+                value={option.value}
+                className={cn(centered && 'justify-center pr-1.5 pl-1.5 text-center')}
+              >
+                {option.label}
+              </SelectItem>
+            ))}
+          </SelectGroup>
+        </SelectContent>
+      </Select>
     </div>
   );
 }

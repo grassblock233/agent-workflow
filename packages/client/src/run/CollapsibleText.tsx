@@ -1,6 +1,12 @@
 import { useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
-import Icon from '../primitives/Icon';
+import { ChevronDownIcon, ChevronUpIcon } from 'lucide-react';
+import { Button } from '@/components/ui/button';
+import { cn } from 'cn';
 
+/**
+ * 长文本预览与展开。只负责测量是否超过行数并保留展开状态；预览高度由工具类裁剪，
+ * 不再使用遮罩渐变或业务 CSS。展开/收起的阅读意图由调用方持有。
+ */
 export default function CollapsibleText({
   children,
   expanded,
@@ -41,8 +47,7 @@ export default function CollapsibleText({
     <>
       <div
         id={id}
-        style={collapsible && !expanded ? { maxHeight: lines + 'lh' } : undefined}
-        className={collapsible && !expanded ? 'process-preview' : undefined}
+        className={cn(collapsible && !expanded && 'process-preview max-h-[8lh] overflow-clip')}
         onFocusCapture={() => {
           if (collapsible && !expanded) {
             pause?.();
@@ -50,14 +55,16 @@ export default function CollapsibleText({
           }
         }}
       >
-        <div ref={content} className="process-content">
+        <div ref={content} className="process-content flow-root">
           {children}
         </div>
       </div>
       {collapsible && showToggle && (
-        <button
+        <Button
           type="button"
-          className="process-expand"
+          variant="link"
+          size="xs"
+          className="process-expand h-auto gap-1 p-0 text-xs"
           aria-expanded={expanded}
           aria-controls={id}
           onClick={() => {
@@ -70,8 +77,8 @@ export default function CollapsibleText({
           }}
         >
           {expanded ? '收起' : '展开全文'}
-          <Icon name={expanded ? 'chevron-up' : 'chevron-down'} size={12} />
-        </button>
+          {expanded ? <ChevronUpIcon data-icon="inline-end" /> : <ChevronDownIcon data-icon="inline-end" />}
+        </Button>
       )}
     </>
   );
@@ -80,7 +87,7 @@ export default function CollapsibleText({
 export function TeamText({ children }: { children: string }) {
   const [expanded, setExpanded] = useState(false);
   return (
-    <div className="team-text">
+    <div className="team-text min-w-0 text-sm leading-relaxed whitespace-pre-wrap wrap-break-word">
       <CollapsibleText lines={4} expanded={expanded} setExpanded={setExpanded}>
         {children}
       </CollapsibleText>

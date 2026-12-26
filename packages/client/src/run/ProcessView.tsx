@@ -1,13 +1,56 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
-import type { Interaction, Trace } from '@weave/contracts';
+import type { Interaction, Trace as RunTraceRow } from '@weave/contracts';
+import {
+  ArchiveIcon,
+  ChevronDownIcon,
+  DatabaseIcon,
+  FilePenIcon,
+  FileTextIcon,
+  GitMergeIcon,
+  LoaderCircleIcon,
+  MessageSquareIcon,
+  MessagesSquareIcon,
+  SparklesIcon,
+  TerminalIcon,
+  TriangleAlertIcon,
+  WrenchIcon,
+} from 'lucide-react';
+import { cn } from 'cn';
+import { Alert, AlertDescription } from '@/components/ui/alert';
+import { Badge } from '@/components/ui/badge';
+import { Bubble, BubbleContent } from '@/components/ui/bubble';
+import { Button } from '@/components/ui/button';
+import { CodeBlock, CodeBlockContent } from '@/components/ui/code-block';
+import { Marker, MarkerContent, MarkerIcon } from '@/components/ui/marker';
+import { Message, MessageContent } from '@/components/ui/message';
+import {
+  MessageScroller,
+  MessageScrollerButton,
+  MessageScrollerContent,
+  MessageScrollerItem,
+  MessageScrollerProvider,
+  MessageScrollerViewport,
+  useMessageScroller,
+  useMessageScrollerScrollable,
+  useMessageScrollerVisibility,
+} from '@/components/ui/message-scroller';
+import { Spinner } from '@/components/ui/spinner';
+import {
+  Trace as ActivityTrace,
+  TraceCollapsible,
+  TraceCollapsibleContent,
+  TraceCollapsibleTrigger,
+  TraceDescription,
+  TraceIcon,
+  TraceLine,
+  TraceTitle,
+} from '@/components/ui/trace';
 import { createFragmentStore, type FragmentStore } from '../conversation/discussionRows';
+import MarkdownText, { type MarkdownCache } from '@/lib/markdown-text';
 import CollapsibleText from './CollapsibleText';
-import Icon from '../primitives/Icon';
 import ProcessFilter from './ProcessFilter';
-import { useVirtualizer } from '@tanstack/react-virtual';
 import { processRows, type ProcessRow } from './processWindow';
-import MarkdownText, { type MarkdownCache } from '../primitives/MarkdownText';
 import { toolFailure } from './RunTrace';
 import {
   filterProcessSegments,
@@ -25,112 +68,271 @@ import {
 
 const emptyStream = createFragmentStore();
 
-function LazyDetail({ summary, children, className = '', pause }: {
-  summary: React.ReactNode; children: React.ReactNode; className?: string; pause?: () => void;
-}) {
-  const [open, setOpen] = useState(false);
-  return (
-    <details className={'process-tool ' + className} onToggle={event => {
-      setOpen(event.currentTarget.open);
-      if (event.currentTarget.open) pause?.();
-    }}>
-      <summary className="process-tool-row">{summary}</summary>
-      {open && children}
-    </details>
-  );
-}
+const toolIcons = {
+  memory_read: DatabaseIcon,
+  memory_write: DatabaseIcon,
+  command: TerminalIcon,
+  read: FileTextIcon,
+  write: FilePenIcon,
+  other: WrenchIcon,
+} as const;
 
-function Speech({ segment, preview, showToggle = true, pause, expanded, setExpanded, multipart, cache }: {
-  segment: ProcessTextSegment; preview: boolean; showToggle?: boolean; pause: () => void; expanded: boolean; setExpanded: (value: boolean) => void;
-  multipart: boolean; cache: MarkdownCache;
-}) {
-  const { rationale } = segment;
-  return (
-    <>
-      {rationale && (
-        <LazyDetail className="process-legacy" pause={pause} summary={<>
-          <Icon name="stars" size={13} />发言依据
-          <span className="process-tool-preview">· {rationale.slice(0, 160)}</span>
-        </>}>
-          <p>{rationale}</p>
-        </LazyDetail>
-      )}
-      <div className="process-bubble">
-        <CollapsibleText {...{ preview, showToggle, expanded, setExpanded, pause, multipart }}>
-          <MarkdownText text={segment.text} cache={cache} />
-        </CollapsibleText>
-        {segment.streaming && <small className="process-streaming">正在接收…</small>}
-      </div>
-    </>
-  );
-}
-
+/**
+ * One speaker turn's header: avatar initial, name and round. Turn headers are kept out of the
+ * bubble so the same layout serves both single-agent replies and multi-agent discussion speech.
+ */
 function Speaker({ name, index, round }: { name: string; index: number; round?: number }) {
   return (
-    <div className="process-speaker" data-color={index % 6}>
-      <span className="process-avatar" aria-hidden="true">
+    <div className="process-speaker flex min-w-0 items-center gap-2 text-xs text-muted-foreground">
+      <span
+        className="process-avatar flex size-6 shrink-0 items-center justify-center rounded-full bg-muted text-xs font-semibold text-foreground"
+        aria-hidden="true"
+      >
         {name.startsWith('成员 ') ? index + 1 : Array.from(name.trim())[0]}
       </span>
-      <strong>{name}</strong>
-      {round != null && <small>第 {round} 轮</small>}
+      <strong className="min-w-0 truncate text-xs font-semibold text-foreground">{name}</strong>
+      {round != null && <small className="shrink-0">第 {round} 轮</small>}
     </div>
   );
 }
 
+/** Trace line wording: state text lives beside the label so status is never colour-only. */
+function toolState(tool: ProcessToolGroupSegment['tools'][number]) {
+  const failed = /fail|error|exception|denied/.test(tool.status ?? '');
+  const waiting = /waiting|paused|pending|unknown/.test(tool.status ?? '');
+  const cancelled = tool.status === 'cancelled';
+  const running = !tool.status || tool.status === 'running';
+  const text = failed
+    ? toolFailure(tool) === 'CANCELLED' ? '已取消' : toolFailure(tool) || '失败'
+    : waiting
+      ? '等待处理'
+      : cancelled
+        ? '已取消'
+        : running
+          ? '进行中'
+          : '';
+  const status: 'running' | 'error' | 'pending' | undefined = failed
+    ? 'error'
+    : waiting || cancelled
+      ? 'pending'
+      : running
+        ? 'running'
+        : undefined;
+  return { status, text };
+}
+
+/**
+ * Assistant activity inside one tool group: message sends, reasoning notes and tool calls.
+ * A row without produced content stays a plain `TraceLine`; once description/result exists the
+ * row becomes a `TraceCollapsible` whose body is only mounted when opened.
+ */
 export function ToolActivityList({ tools, activities }: Pick<ProcessToolGroupSegment, 'tools'> & { activities?: Activity[] }) {
   const items: Activity[] = activities ?? tools.map(tool => ({ tool }));
   return (
-    <div className="process-tools-body">
+    <ActivityTrace>
       {items.map((item, index) => {
         if ('message' in item) {
           const { outgoing, peer, message } = item;
           return (
-            <LazyDetail key={message.id} className="process-message" summary={<>
-              <Icon name="chat-dots" size={14} />{outgoing ? '发送消息' : '收到消息'}
-              <span className="process-tool-preview">{outgoing ? '→' : '←'} {peer} · {message.body.slice(0, 160)}</span>
-            </>}>
-              <p>{outgoing ? '→' : '←'} {peer}</p>
-              <p>{message.body}</p>
-            </LazyDetail>
+            <TraceCollapsible key={message.id} className="process-message">
+              <TraceCollapsibleTrigger>
+                <TraceLine>
+                  <TraceIcon>
+                    <MessageSquareIcon />
+                  </TraceIcon>
+                  <TraceTitle>{outgoing ? '发送消息' : '收到消息'}</TraceTitle>
+                  <TraceDescription className="min-w-0 truncate">
+                    {outgoing ? '→' : '←'} {peer} · {message.body.slice(0, 160)}
+                  </TraceDescription>
+                </TraceLine>
+              </TraceCollapsibleTrigger>
+              <TraceCollapsibleContent>
+                <p>{outgoing ? '→' : '←'} {peer}</p>
+                <p className="whitespace-pre-wrap">{message.body}</p>
+              </TraceCollapsibleContent>
+            </TraceCollapsible>
           );
         }
-        if ('thought' in item) return (
-          <LazyDetail className="process-thought" key={item.request + item.label} summary={<>
-              <Icon name="stars" size={14} />{item.label}
-              <span className="process-tool-preview">· {item.thought.slice(0, 160)}</span>
-            </>}>
-            <p>{item.thought}</p>
-          </LazyDetail>
-        );
+        if ('thought' in item) {
+          return (
+            <TraceCollapsible key={item.request + item.label} className="process-thought">
+              <TraceCollapsibleTrigger>
+                <TraceLine>
+                  <TraceIcon>
+                    <SparklesIcon />
+                  </TraceIcon>
+                  <TraceTitle>{item.label}</TraceTitle>
+                  <TraceDescription className="min-w-0 truncate">· {item.thought.slice(0, 160)}</TraceDescription>
+                </TraceLine>
+              </TraceCollapsibleTrigger>
+              <TraceCollapsibleContent>
+                <p className="whitespace-pre-wrap">{item.thought}</p>
+              </TraceCollapsibleContent>
+            </TraceCollapsible>
+          );
+        }
         const { tool } = item;
         const { label, description, category, result } = toolActivity(tool);
-        const failed = /fail|error|exception|denied/.test(tool.status ?? '');
-        const state = failed ? (toolFailure(tool) === 'CANCELLED' ? '已取消' : toolFailure(tool) || '失败')
-          : /waiting|paused|pending|unknown/.test(tool.status ?? '') ? '等待处理'
-          : tool.status === 'cancelled' ? '已取消'
-          : !tool.status || tool.status === 'running' ? '进行中' : '';
-        const icon = { memory_read: 'collection', memory_write: 'collection', command: 'terminal', read: 'file-earmark-text', write: 'vector-pen', other: 'wrench' } as const;
-        const key = tool.evidenceRef ?? tool.id + ':' + index;
-        const row = <>
-          <Icon name={icon[category]} size={14} />
-          <span>{label}</span>
-          {description && <span className="process-tool-preview">· {description.slice(0, 160)}</span>}
-          {state && <span className={failed ? 'tool-failed' : undefined}>{state}</span>}
-        </>;
-        if (!description && !result) return <div key={key} className="process-tool-row">{row}</div>;
+        const { status, text } = toolState(tool);
+        const Icon = toolIcons[category];
+        const key = tool.evidenceRef ?? tool.id ?? tool.name + ':' + index;
+        const line = (
+          <TraceLine status={status}>
+            <TraceIcon>
+              {status === 'running' ? <LoaderCircleIcon className="animate-spin" /> : <Icon />}
+            </TraceIcon>
+            <TraceTitle>{label}</TraceTitle>
+            {description && (
+              <TraceDescription className="min-w-0 truncate">· {description.slice(0, 160)}</TraceDescription>
+            )}
+            {text && (
+              <TraceDescription className={cn(status === 'error' && 'text-destructive')}>· {text}</TraceDescription>
+            )}
+          </TraceLine>
+        );
+        if (!description && !result) {
+          return <span key={key} className="process-tool block w-fit max-w-full">{line}</span>;
+        }
         return (
-          <LazyDetail key={key} summary={row}>
-            {description && <p>{description}</p>}
-            {result && <p>{result}</p>}
-          </LazyDetail>
+          <TraceCollapsible key={key} className="process-tool">
+            <TraceCollapsibleTrigger>{line}</TraceCollapsibleTrigger>
+            <TraceCollapsibleContent className="flex flex-col gap-2">
+              {description && (
+                <CodeBlock size="sm">
+                  <CodeBlockContent wrap className="max-h-64">{description}</CodeBlockContent>
+                </CodeBlock>
+              )}
+              {result && (
+                <CodeBlock size="sm" variant={status === 'error' ? 'destructive' : 'default'}>
+                  <CodeBlockContent wrap className="max-h-64">{result}</CodeBlockContent>
+                </CodeBlock>
+              )}
+            </TraceCollapsibleContent>
+          </TraceCollapsible>
         );
       })}
-    </div>
+    </ActivityTrace>
   );
 }
 
-function hasContentBelow(element: HTMLElement) {
-  return element.clientHeight > 0 && element.scrollHeight - element.clientHeight - Math.max(0, element.scrollTop) >= 32;
+/**
+ * Read-only view of the current anchor and visible message ids. Kept in its own subscriber so
+ * scroll-driven visibility updates never re-render the transcript rows.
+ */
+function VisibilityProbe() {
+  const { currentAnchorId, visibleMessageIds } = useMessageScrollerVisibility();
+  return (
+    <span
+      hidden
+      data-visible-probe=""
+      data-current-anchor={currentAnchorId ?? undefined}
+      data-visible-messages={visibleMessageIds.join(' ')}
+    />
+  );
+}
+
+/**
+ * The scroller lives inside the provider. It owns only UI state derived from the scroller
+ * (unread count and the jump-to-latest button); list, order and streaming data come from the
+ * run snapshot above. New assistant rows appended while the reader is away from the live edge
+ * increment the unread count; returning to the bottom resets it. Re-entering a run after a
+ * waiting pause re-attaches following only when the reader is still at the live edge.
+ */
+function ProcessScroller({ rows, slotId, running, loading, renderRow }: {
+  rows: ProcessRow[];
+  slotId?: string;
+  running: boolean;
+  loading: boolean;
+  renderRow: (row: ProcessRow, index: number) => ReactNode;
+}) {
+  const { end } = useMessageScrollerScrollable();
+  const { scrollToEnd } = useMessageScroller();
+  const settled = useRef(false);
+  const [unread, setUnread] = useState(0);
+  const seen = useRef<Set<string>>(new Set());
+  const ready = useRef(false);
+  const wasRunning = useRef(running);
+  // Multipart rows of one speech share a segment id: expanding a long speech must not count
+  // as unread messages. Brief rows have no segment id and use their stable row key.
+  const identities = useMemo(
+    () => rows.map(row => row.segment.kind === 'brief' ? row.key : row.segment.id),
+    [rows],
+  );
+
+  useEffect(() => {
+    const next = new Set(identities);
+    if (ready.current) {
+      let added = 0;
+      for (const id of next) if (!seen.current.has(id)) added++;
+      if (added > 0 && end) setUnread(value => value + added);
+    } else {
+      ready.current = true;
+    }
+    seen.current = next;
+  }, [identities, end]);
+
+  useEffect(() => {
+    if (!end) setUnread(0);
+  }, [end]);
+
+  useEffect(() => {
+    // 记录先挂载、数据后到达（只读快照、历史轮次、切换筛选）：首批行渲染后落到最新位置。
+    if (settled.current || loading || !rows.length) return;
+    settled.current = true;
+    scrollToEnd({ behavior: 'auto' });
+  }, [loading, rows.length, scrollToEnd]);
+
+  useEffect(() => {
+    // A run that resumes after waiting should follow again only if the reader never left the
+    // live edge; toggling `autoScroll` alone does not re-enter following-bottom in the scroller.
+    if (running && !wasRunning.current && !end) scrollToEnd({ behavior: 'auto' });
+    wasRunning.current = running;
+  }, [running, end, scrollToEnd]);
+
+  const latestLabel = unread > 0 ? `回到最新（${unread} 条未读）` : '回到最新';
+  return (
+    <MessageScroller>
+      <MessageScrollerViewport
+        className="process-body px-1 py-3 text-base leading-relaxed"
+        aria-label="节点公开过程"
+      >
+        <MessageScrollerContent className="gap-4" aria-busy={running || undefined}>
+          {rows.map((row, index) => (
+            <MessageScrollerItem
+              key={row.key}
+              messageId={row.key}
+              scrollAnchor={row.segment.kind === 'brief' && row.part === 0}
+            >
+              {renderRow(row, index)}
+            </MessageScrollerItem>
+          ))}
+          {!rows.length && (
+            <MessageScrollerItem messageId={`status:${slotId ?? 'process'}`} scrollAnchor={false}>
+              <Marker role="status" className="py-6">
+                <MarkerIcon>
+                  {loading || running ? <Spinner className="size-3.5" /> : <MessagesSquareIcon />}
+                </MarkerIcon>
+                <MarkerContent>
+                  {loading ? '正在读取调用记录…' : running ? '等待首条回复…' : '暂无公开发言。'}
+                </MarkerContent>
+              </Marker>
+            </MessageScrollerItem>
+          )}
+        </MessageScrollerContent>
+      </MessageScrollerViewport>
+      <VisibilityProbe />
+      {end && (
+        <MessageScrollerButton
+          direction="end"
+          className="process-latest inset-s-auto end-3 translate-x-0 data-[direction=end]:bottom-3 rtl:translate-x-0"
+          aria-label={latestLabel}
+          title={latestLabel}
+        >
+          <ChevronDownIcon />
+        </MessageScrollerButton>
+      )}
+    </MessageScroller>
+  );
 }
 
 /**
@@ -138,8 +340,8 @@ function hasContentBelow(element: HTMLElement) {
  *
  * - Chronological replies with grouped, collapsible tool activity (groups default collapsed).
  * - Multi-agent nodes expose a speaker filter ("全部 Agent") over complete groups.
- * - Follows new content while the reader stays at the bottom; scrolling up pauses following and
- *   shows a down arrow with the unread count in its tooltip.
+ * - Scroll following, history anchoring, jump-to-latest, visibility and position restoration are
+ *   owned by MessageScroller; this component only decides which stable-ID rows exist.
  */
 export default function ProcessView({
   toolbar,
@@ -160,8 +362,8 @@ export default function ProcessView({
   toolbar?: HTMLDivElement | null;
   brief?: string;
   messages?: ProcessInput['messages'];
-  entries: readonly Trace[];
-  discussion?: readonly Trace[];
+  entries: readonly RunTraceRow[];
+  discussion?: readonly RunTraceRow[];
   interactions?: readonly Interaction[];
   slotId?: string;
   fragments?: FragmentStore;
@@ -187,11 +389,6 @@ export default function ProcessView({
   const positions = useMemo(() => new Map(speakers.map((speaker, i) => [speaker.id, i])), [speakers]);
   const [filter, setFilter] = useState<string>('');
   const [open, setOpen] = useState<Map<string, boolean>>(() => new Map());
-  const [follow, setFollow] = useState(true);
-  const [canJump, setCanJump] = useState(false);
-  const [unread, setUnread] = useState(0);
-  const body = useRef<HTMLDivElement>(null);
-  const previousCount = useRef(0);
   const visible = useMemo(() => filterProcessSegments(segments, filter || undefined), [segments, filter]);
   const headers = useMemo(() => speakerHeaders(segments), [segments]);
   const multi = speakers.length > 1;
@@ -204,167 +401,60 @@ export default function ProcessView({
   const cache = useMemo<MarkdownCache>(() => new Map(), [slotId]);
   const [expanded, setExpanded] = useState(() => new Set<string>());
   const rows = useMemo(() => processRows(visible, expanded, brief), [visible, expanded, brief]);
-  // Small conversations fit a single window and need no scroll bookkeeping.
-  const virtual = rows.length > 8;
-  const list = useVirtualizer({
-    enabled: virtual,
-    count: rows.length,
-    getScrollElement: () => body.current,
-    getItemKey: useCallback((index: number) => rows[index].key, [rows]),
-    estimateSize: index => {
-      const { segment } = rows[index];
-      return segment.kind === 'text' || segment.kind === 'brief' ? 56 + Math.ceil(segment.text.length / 32) * 24 : 64;
-    },
-    overscan: 2,
-  });
-  const height = list.getTotalSize();
-  // Inspecting details pauses following even when all rows still fit.
-  useLayoutEffect(() => {
-    const element = body.current;
-    if (!element || follow) return;
-    const measure = () => setCanJump(hasContentBelow(element));
-    measure();
-    const observer = new ResizeObserver(measure);
-    observer.observe(element);
-    for (const child of Array.from(element.children)) observer.observe(child);
-    return () => observer.disconnect();
-  }, [follow, rows, error, loading]);
-
-  const last = visible.at(-1);
-  const tail = last?.kind === 'text' ? last.text : last?.kind === 'tools' || last?.kind === 'git' ? last.summary : last?.id;
-  useLayoutEffect(() => {
-    const element = body.current;
-    if (!element) return;
-    const delta = visible.length - previousCount.current;
-    previousCount.current = visible.length;
-    if (follow) {
-      element.scrollTop = element.scrollHeight;
-      return;
-    }
-    if (delta > 0) setUnread((value) => value + delta);
-  }, [visible.length, follow, tail, filter, height]);
-
-  useEffect(() => {
-    previousCount.current = 0;
-    setFollow(true);
-    setUnread(0);
-    setOpen(new Map());
-    setExpanded(new Set());
-    setFilter('');
-  }, [slotId]);
-
-  function scrollToLatest() {
-    const element = body.current;
-    if (element) element.scrollTop = element.scrollHeight;
-    setFollow(true);
-    setUnread(0);
-  }
-
-  function onScroll() {
-    const element = body.current;
-    if (!element) return;
-    const below = hasContentBelow(element);
-    setCanJump(below);
-    setFollow(!below);
-    if (!below) setUnread(0);
-  }
 
   if (error)
     return (
-      <div className="process-view">
-        <p role="alert" className="proj-alert">
-          {error}
-        </p>
-        {onRetry && (
-          <button type="button" className="proj-btn" onClick={onRetry}>
-            重试读取
-          </button>
-        )}
+      <div className="process-view flex flex-col gap-2 p-3">
+        <Alert variant="destructive">
+          <TriangleAlertIcon aria-hidden="true" />
+          <AlertDescription className="flex flex-wrap items-center gap-2">
+            <span className="min-w-0 wrap-anywhere">{error}</span>
+            {onRetry && (
+              <Button type="button" size="sm" variant="outline" onClick={onRetry}>
+                重试读取
+              </Button>
+            )}
+          </AlertDescription>
+        </Alert>
       </div>
     );
 
-  const latestLabel = unread > 0 ? `回到最新（${unread} 条未读）` : '回到最新';
   const controls = (
-      <div className="process-head">
-        {!multi && speakers[0] && (
-          <small className="process-role">
-            角色：{labels.get(speakers[0].id) ?? speakers[0].label}
-          </small>
-        )}
-        {multi && (
-          <ProcessFilter
-            label="按 Agent 筛选过程"
-            caption="发言者"
-            value={filter}
-            options={[
-              { value: '', label: '全部 Agent' },
-              ...speakers.map(speaker => ({ value: speaker.id, label: labels.get(speaker.id) ?? speaker.label })),
-            ]}
-            onChange={id => {
-              setFilter(id);
-              setUnread(0);
-              setFollow(true);
-              // Filtering re-renders a shorter list; treat it as a fresh reading position.
-              requestAnimationFrame(() => {
-                const element = body.current;
-                if (element) element.scrollTop = element.scrollHeight;
-              });
-            }}
-          />
-        )}
-      </div>
-  );
-  return (
-    <div className="process-view">
-      {toolbar ? createPortal(controls, toolbar) : controls}
-      <div className="process-body" ref={body} onScroll={onScroll} tabIndex={0} aria-label="节点公开过程">
-        {loading && !segments.length && <p role="status" className="run-hint">正在读取调用记录…</p>}
-        {!loading && !segments.length && (
-          <p className="run-hint">{running ? '等待首条回复…' : '暂无公开发言。'}</p>
-        )}
-        {renderRows()}
-      </div>
-      {!follow && canJump && (
-        <button type="button" className="process-latest" onClick={scrollToLatest}
-          aria-label={latestLabel} title={latestLabel}>
-          <Icon name="chevron-down" size={14} />
-        </button>
+    <div className="process-head flex flex-wrap items-center justify-between gap-2">
+      {!multi && speakers[0] && (
+        <small className="process-role text-xs text-muted-foreground">
+          角色：{labels.get(speakers[0].id) ?? speakers[0].label}
+        </small>
+      )}
+      {multi && (
+        <ProcessFilter
+          label="按 Agent 筛选过程"
+          caption="发言者"
+          value={filter}
+          options={[
+            { value: '', label: '全部 Agent' },
+            ...speakers.map(speaker => ({ value: speaker.id, label: labels.get(speaker.id) ?? speaker.label })),
+          ]}
+          onChange={id => setFilter(id)}
+        />
       )}
     </div>
   );
 
-  function rowSpacing(index: number) {
-    const { segment, part } = rows[index];
-    if (!index || part) return 0;
-    const previous = rows[index - 1].segment.kind;
-    if (previous === 'tools' && segment.kind === 'tools' && !headers.get(segment.id)) return 0;
-    if ((previous === 'tools' && segment.kind === 'text') ||
-        (previous === 'text' && segment.kind === 'tools')) return 6;
-    return 18;
-  }
-
-  function renderRows() {
-    if (!virtual) return rows.map(renderRow);
-    return (
-      <div style={{ height, position: 'relative' }}>
-        {list.getVirtualItems().map(item => (
-          <div key={item.key} data-index={item.index} ref={list.measureElement}
-            style={{ position: 'absolute', top: 0, width: '100%', transform: 'translateY(' + item.start + 'px)',
-              paddingTop: rowSpacing(item.index) }}>
-            {renderRow(rows[item.index], item.index)}
-          </div>
-        ))}
-      </div>
-    );
-  }
-
   function renderRow({ segment, part, count, key }: ProcessRow, rowIndex: number) {
-    const spacing = virtual ? undefined : { marginTop: rowSpacing(rowIndex) };
     if (segment.kind === 'brief')
-      return <div key={key} className="process-user" aria-label="我的需求">{segment.text}</div>;
+      return (
+        <Message align="end">
+          <MessageContent>
+            <Bubble align="end" variant="muted" className="process-user max-w-[85%]" aria-label="我的需求">
+              <BubbleContent className="whitespace-pre-wrap">{segment.text}</BubbleContent>
+            </Bubble>
+          </MessageContent>
+        </Message>
+      );
     const id = segment.speaker;
     const name = (id && labels.get(id)) || segment.speakerLabel || '助手';
-    const index = (id && positions.get(id)) || 0;
+    const index = (id ? positions.get(id) : undefined) ?? 0;
     const header = headers.get(segment.id);
     const avatar = !part && header && <Speaker name={name} index={index} round={header.round} />;
     if (segment.kind === 'text') {
@@ -375,84 +465,195 @@ export default function ProcessView({
       const isExpanded = expanded.has(segment.id);
       const showToggle = !isExpanded || part === count - 1;
       return (
-        <article key={key} className="process-segment process-text" style={spacing}>
-          {!part && conclusion && <div className="process-divider">{discussionType === 'discussion.summary' ? '讨论汇总' : '议题结论'}</div>}
-          {avatar}
-          <Speech segment={segment}
-            preview={preview}
-            showToggle={showToggle}
-            cache={cache} multipart={count > 1} pause={() => setFollow(false)}
-            expanded={isExpanded} setExpanded={value => setExpanded(previous => {
-              const next = new Set(previous);
-              if (value) next.add(segment.id);
-              else next.delete(segment.id);
-              return next;
-            })} />
-        </article>
+        <Message align="start" className="process-text">
+          <MessageContent className="gap-1.5">
+            {avatar}
+            {!part && conclusion && (
+              <Marker variant="separator" className="my-1 text-xs font-semibold text-foreground">
+                <MarkerContent>{discussionType === 'discussion.summary' ? '讨论汇总' : '议题结论'}</MarkerContent>
+              </Marker>
+            )}
+            {segment.rationale && (
+              <ActivityTrace>
+                <TraceCollapsible>
+                  <TraceCollapsibleTrigger>
+                    <TraceLine>
+                      <TraceIcon>
+                        <SparklesIcon />
+                      </TraceIcon>
+                      <TraceTitle>发言依据</TraceTitle>
+                      <TraceDescription className="min-w-0 truncate">· {segment.rationale.slice(0, 160)}</TraceDescription>
+                    </TraceLine>
+                  </TraceCollapsibleTrigger>
+                  <TraceCollapsibleContent>
+                    <p className="whitespace-pre-wrap">{segment.rationale}</p>
+                  </TraceCollapsibleContent>
+                </TraceCollapsible>
+              </ActivityTrace>
+            )}
+            <Bubble variant="ghost" className="max-w-full">
+              <BubbleContent className="process-bubble whitespace-pre-wrap">
+                <CollapsibleText
+                  preview={preview}
+                  showToggle={showToggle}
+                  expanded={isExpanded}
+                  setExpanded={value => setExpanded(previous => {
+                    const next = new Set(previous);
+                    if (value) next.add(segment.id);
+                    else next.delete(segment.id);
+                    return next;
+                  })}
+                  multipart={count > 1}
+                >
+                  <MarkdownText text={segment.text} cache={cache} />
+                </CollapsibleText>
+                {segment.streaming && (
+                  <small className="process-streaming mt-1 flex items-center gap-1.5 text-xs text-muted-foreground" role="status">
+                    <Spinner className="size-3" />
+                    <span className="shimmer">正在接收…</span>
+                  </small>
+                )}
+              </BubbleContent>
+            </Bubble>
+          </MessageContent>
+        </Message>
       );
     }
     if (segment.kind === 'compression') {
       const count = segment.messages ? segment.messages + ' 条历史消息' : segment.steps + ' 组历史记录';
       return (
-        <section key={key} className="process-segment process-tools">
+        <section className="process-compression flex flex-col gap-1">
           {avatar}
-          <details className="process-compression"
-            onToggle={event => { if (event.currentTarget.open) setFollow(false); }}>
-            <summary>
-              上下文已压缩 · {count}（约减少 {(segment.before - segment.after).toLocaleString('zh-CN')} tokens）
-            </summary>
-            <p>预计输入从 {segment.before.toLocaleString('zh-CN')} 降至 {segment.after.toLocaleString('zh-CN')} tokens。原始记录仍可回看。</p>
-          </details>
+          <ActivityTrace>
+            <TraceCollapsible>
+              <TraceCollapsibleTrigger>
+                <TraceLine>
+                  <TraceIcon>
+                    <ArchiveIcon />
+                  </TraceIcon>
+                  <TraceTitle>上下文已压缩 · {count}</TraceTitle>
+                  <TraceDescription>
+                    约减少 {(segment.before - segment.after).toLocaleString('zh-CN')} tokens
+                  </TraceDescription>
+                </TraceLine>
+              </TraceCollapsibleTrigger>
+              <TraceCollapsibleContent>
+                <p>
+                  预计输入从 {segment.before.toLocaleString('zh-CN')} 降至 {segment.after.toLocaleString('zh-CN')}{' '}
+                  tokens。原始记录仍可回看。
+                </p>
+              </TraceCollapsibleContent>
+            </TraceCollapsible>
+          </ActivityTrace>
         </section>
       );
     }
     if (segment.kind === 'tools' || segment.kind === 'git') {
-      const expanded = open.get(segment.id) ??
+      const groupExpanded = open.get(segment.id) ??
         (segment.kind === 'tools' && segment.activities.some(activity => 'message' in activity));
       const failures = segment.kind === 'git' ? 0 : segment.tools.filter((tool) => /fail|error|exception|denied/.test(tool.status ?? '')).length;
+      const lastSuccess = failures > 0 && segment.kind === 'tools' && segment.tools.at(-1)?.status === 'success';
+      const active = 'active' in segment ? segment.active : false;
+      const status: 'running' | 'error' | 'pending' | undefined = active
+        ? 'running'
+        : segment.tone === 'error'
+          ? 'error'
+          : segment.tone === 'warn'
+            ? 'pending'
+            : undefined;
       return (
-        <section key={key} className={'process-segment process-tools is-' + segment.tone} style={spacing}>
+        <section className="process-tools flex flex-col gap-1" data-tone={segment.tone}>
           {avatar}
-          <button
-            type="button"
-            className="process-tools-head"
-            aria-expanded={expanded}
-            onClick={() => {
-              if (!expanded) setFollow(false);
-              setOpen(current => new Map(current).set(segment.id, !expanded));
-            }}
-          >
-            <Icon name={segment.active ? 'arrow-repeat' : expanded ? 'chevron-down' : 'chevron-right'} size={13} />
-            <span>
-              {segment.kind === 'git'
-                ? <span className={segment.tone === 'error' ? 'tool-failed' : undefined}>{segment.summary}</span>
-                : <span className="process-activity-label">{segment.summary}</span>}
-              {segment.kind === 'tools' && segment.tone === 'warn' && ' · 等待处理'}
-              {failures > 0 && <span className="tool-failed"> · {failures} 次失败</span>}
-              {failures > 0 && segment.kind === 'tools' && segment.tools.at(-1)?.status === 'success' && ' · 最后一次成功'}
-            </span>
-          </button>
-          {expanded && (segment.kind === 'git' ? (
-            <div className="process-tools-body">
-              {segment.details.map((line, index) => <div key={index} className="process-tool-row">{line}</div>)}
-            </div>
-          ) : <ToolActivityList tools={segment.tools} activities={segment.activities} />)}
+          <ActivityTrace>
+            <TraceCollapsible
+              open={groupExpanded}
+              onOpenChange={next => setOpen(current => new Map(current).set(segment.id, next))}
+            >
+              <TraceCollapsibleTrigger className="process-tools-head">
+                <TraceLine status={status}>
+                  <TraceIcon>
+                    {segment.kind === 'git' ? (
+                      <GitMergeIcon />
+                    ) : active ? (
+                      <LoaderCircleIcon className="animate-spin" />
+                    ) : (
+                      <WrenchIcon />
+                    )}
+                  </TraceIcon>
+                  <TraceTitle>
+                    {segment.summary}
+                    {segment.kind === 'tools' && segment.tone === 'warn' && ' · 等待处理'}
+                  </TraceTitle>
+                  {failures > 0 && (
+                    <TraceDescription className="text-destructive">· {failures} 次失败</TraceDescription>
+                  )}
+                  {lastSuccess && <TraceDescription>· 最后一次成功</TraceDescription>}
+                </TraceLine>
+              </TraceCollapsibleTrigger>
+              <TraceCollapsibleContent>
+                {segment.kind === 'git' ? (
+                  segment.details.map((line, lineIndex) => (
+                    <p key={lineIndex} className="whitespace-pre-wrap">{line}</p>
+                  ))
+                ) : (
+                  <ToolActivityList tools={segment.tools} activities={segment.activities} />
+                )}
+              </TraceCollapsibleContent>
+            </TraceCollapsible>
+          </ActivityTrace>
         </section>
       );
     }
     return (
-      <section key={key} className="process-segment process-interaction" aria-label={segment.title}>
+      <section className="process-interaction flex flex-col gap-2" aria-label={segment.title}>
         {avatar}
         {segment.questions.map((question) => (
-          <div className="process-pair" key={question.id}>
-            <div className="process-bubble">{question.question}</div>
-            {question.answer && <div className="process-user" aria-label="我的回答">{question.answer}</div>}
+          <div className="process-pair flex flex-col gap-2" key={question.id}>
+            <Message align="start">
+              <MessageContent>
+                <Bubble variant="ghost" className="max-w-full">
+                  <BubbleContent className="whitespace-pre-wrap">{question.question}</BubbleContent>
+                </Bubble>
+              </MessageContent>
+            </Message>
+            {question.answer && (
+              <Message align="end">
+                <MessageContent>
+                  <Bubble align="end" variant="muted" className="process-user max-w-[85%]" aria-label="我的回答">
+                    <BubbleContent className="whitespace-pre-wrap">{question.answer}</BubbleContent>
+                  </Bubble>
+                </MessageContent>
+              </Message>
+            )}
           </div>
         ))}
         {segment.status !== 'answered' && (
-          <small>{segment.status === 'pending' ? '待回答' : '提问已结束'}</small>
+          <Badge variant={segment.status === 'pending' ? 'warning' : 'secondary'} className="w-fit">
+            {segment.status === 'pending' ? '待回答' : '提问已结束'}
+          </Badge>
         )}
       </section>
     );
   }
+
+  return (
+    <div className="process-view relative flex min-h-0 flex-1 flex-col gap-1.5">
+      {toolbar ? createPortal(controls, toolbar) : controls}
+      <MessageScrollerProvider
+        key={`${slotId ?? ''}:${filter}`}
+        autoScroll={running}
+        defaultScrollPosition="end"
+      >
+        <div className="relative min-h-0 flex-1">
+          <ProcessScroller
+            rows={rows}
+            slotId={slotId}
+            running={running}
+            loading={loading}
+            renderRow={renderRow}
+          />
+        </div>
+      </MessageScrollerProvider>
+    </div>
+  );
 }
