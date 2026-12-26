@@ -1,4 +1,19 @@
+import type { ReactNode } from 'react';
 import type { Interaction, Values } from '@weave/contracts';
+import { Button } from '@/components/ui/button';
+import { CodeBlock, CodeBlockContent } from '@/components/ui/code-block';
+import {
+  Collapsible,
+  CollapsibleContent,
+  CollapsibleTrigger,
+} from '@/components/ui/collapsible';
+import {
+  Item,
+  ItemContent,
+  ItemDescription,
+  ItemGroup,
+  ItemTitle,
+} from '@/components/ui/item';
 import { toText } from '../api/index';
 
 type Task = {
@@ -9,13 +24,43 @@ type Task = {
   acceptanceCriteria: string[];
 };
 type Plan = { version: number; tasks: Task[]; deferred: unknown[] };
+
+/** Collapsible detail block: body is only mounted after opening (or kept mounted when asked). */
+function Detail({ summary, children, defaultOpen, keepMounted }: {
+  summary: ReactNode;
+  children: ReactNode;
+  defaultOpen?: boolean;
+  keepMounted?: boolean;
+}) {
+  return (
+    <Collapsible defaultOpen={defaultOpen} className="min-w-0">
+      <CollapsibleTrigger
+        render={<Button type="button" variant="ghost" size="xs" className="h-auto w-fit max-w-full justify-start px-0 text-left" />}
+      >
+        {summary}
+      </CollapsibleTrigger>
+      <CollapsibleContent keepMounted={keepMounted} className="flex flex-col gap-2 pt-1">
+        {children}
+      </CollapsibleContent>
+    </Collapsible>
+  );
+}
+
+function TextBlock({ text }: { text: string }) {
+  return (
+    <CodeBlock size="sm">
+      <CodeBlockContent wrap className="max-h-72">{text}</CodeBlockContent>
+    </CodeBlock>
+  );
+}
+
 function Changes({ plan, previous }: { plan: Plan; previous?: Plan }) {
   const removed = previous?.tasks.filter((old) => !plan.tasks.some((t) => old.id === t.id)) ?? [];
   return (
-    <>
+    <div className="flex flex-col gap-2">
       {previous && <strong>相对 v{previous.version} 的变化</strong>}
       {removed.map((t) => (
-        <s key={t.id}>
+        <s key={t.id} className="text-muted-foreground">
           移除 {t.id} · {t.title}
         </s>
       ))}
@@ -23,32 +68,38 @@ function Changes({ plan, previous }: { plan: Plan; previous?: Plan }) {
         const old = previous?.tasks.find((x) => x.id === t.id);
         const tag = !previous ? '' : !old ? '新增 · ' : toText(old) === toText(t) ? '沿用 · ' : '修改 · ';
         return (
-          <details key={t.id}>
-            <summary>
-              {tag}
-              {t.id} · {t.title}　
-              <small>
-                依赖 {t.dependencies.join('、') || '无'}　验收 {t.acceptanceCriteria.join('、') || '无'}
-              </small>
-            </summary>
+          <Detail
+            key={t.id}
+            summary={
+              <>
+                <span className="min-w-0 wrap-anywhere">
+                  {tag}
+                  {t.id} · {t.title}
+                </span>
+                <small className="text-muted-foreground">
+                  依赖 {t.dependencies.join('、') || '无'}　验收 {t.acceptanceCriteria.join('、') || '无'}
+                </small>
+              </>
+            }
+          >
             <p>{t.description}</p>
-            <pre>{toText(t)}</pre>
+            <TextBlock text={toText(t)} />
             {old && toText(old) !== toText(t) && (
               <>
                 <strong>上一版</strong>
-                <pre>{toText(old)}</pre>
+                <TextBlock text={toText(old)} />
               </>
             )}
-          </details>
+          </Detail>
         );
       })}
       {!!plan.deferred.length && (
         <>
           <strong>延期验收</strong>
-          <pre>{toText(plan.deferred)}</pre>
+          <TextBlock text={toText(plan.deferred)} />
         </>
       )}
-    </>
+    </div>
   );
 }
 
@@ -68,6 +119,15 @@ function previewRecords(value: unknown): Values[] {
   return Array.isArray(value)
     ? value.filter((item): item is Values => !!item && typeof item === 'object' && !Array.isArray(item))
     : [];
+}
+
+function PreviewSection({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <section className="flex flex-col gap-1">
+      <strong>{title}</strong>
+      {children}
+    </section>
+  );
 }
 
 /** Structured plan preview shown before an agent execution module is approved. */
@@ -92,20 +152,18 @@ function ExecutionPreview({ data }: { data: Values }) {
     tools.length > 0 ||
     dependencies.length > 0 ||
     confirmations.length > 0;
-  if (!recognized) return <pre>{toText(data)}</pre>;
+  if (!recognized) return <TextBlock text={toText(data)} />;
   return (
-    <div className="stack execution-preview">
+    <div className="execution-preview flex flex-col gap-3">
       {summary && <p>{summary}</p>}
       {document && (
-        <details>
-          <summary>任务文档{documentTitle ? '：' + documentTitle : ''}</summary>
-          <pre>{documentMarkdown || toText(document)}</pre>
-        </details>
+        <Detail summary={`任务文档${documentTitle ? '：' + documentTitle : ''}`}>
+          <TextBlock text={documentMarkdown || toText(document)} />
+        </Detail>
       )}
       {agents.length > 0 && (
-        <section>
-          <strong>执行 Agent</strong>
-          <ul>
+        <PreviewSection title="执行 Agent">
+          <ItemGroup className="gap-1.5">
             {agents.map((agent, index) => {
               const node = previewText(agent.node);
               const role = previewText(agent.role);
@@ -123,19 +181,20 @@ function ExecutionPreview({ data }: { data: Values }) {
                 .filter(Boolean)
                 .join(' · ');
               return (
-                <li key={node || index}>
-                  {role || node || '未命名 Agent'}
-                  <small>{detail}</small>
-                </li>
+                <Item key={node || index} variant="muted" size="sm" className="block">
+                  <ItemContent>
+                    <ItemTitle className="line-clamp-none">{role || node || '未命名 Agent'}</ItemTitle>
+                    <ItemDescription className="line-clamp-none">{detail}</ItemDescription>
+                  </ItemContent>
+                </Item>
               );
             })}
-          </ul>
-        </section>
+          </ItemGroup>
+        </PreviewSection>
       )}
       {members.length > 0 && (
-        <section>
-          <strong>成员</strong>
-          <ul>
+        <PreviewSection title="成员">
+          <ItemGroup className="gap-1.5">
             {members.map((member, index) => {
               const id = previewText(member.id);
               const role = previewText(member.role);
@@ -152,44 +211,47 @@ function ExecutionPreview({ data }: { data: Values }) {
                 .filter(Boolean)
                 .join(' · ');
               return (
-                <li key={id || index}>
-                  <strong>{id || '成员 ' + (index + 1)}</strong>
-                  <small>{detail}</small>
-                  <small>工具：{memberTools.join('、') || '无'}</small>
-                </li>
+                <Item key={id || index} variant="muted" size="sm" className="block">
+                  <ItemContent>
+                    <ItemTitle className="line-clamp-none">{id || '成员 ' + (index + 1)}</ItemTitle>
+                    <ItemDescription className="line-clamp-none">{detail}</ItemDescription>
+                    <ItemDescription className="line-clamp-none">工具：{memberTools.join('、') || '无'}</ItemDescription>
+                  </ItemContent>
+                </Item>
               );
             })}
-          </ul>
-        </section>
+          </ItemGroup>
+        </PreviewSection>
       )}
       {tools.length > 0 && (
-        <section>
-          <strong>可用工具</strong>
+        <PreviewSection title="可用工具">
           <p>{tools.join('、')}</p>
-        </section>
+        </PreviewSection>
       )}
       {dependencies.length > 0 && (
-        <section>
-          <strong>依赖</strong>
-          <ul>
+        <PreviewSection title="依赖">
+          <ItemGroup className="gap-1">
             {dependencies.map((dependency, index) => {
               const node = previewText(dependency.node);
               const label = previewText(dependency.label);
               const requires = previewTextList(dependency.requires);
               return (
-                <li key={node || index}>
-                  {label ? `${label}（${node}）` : node || '依赖 ' + (index + 1)}：
-                  {requires.length ? requires.join('、') : '无前置依赖'}
-                </li>
+                <Item key={node || index} variant="muted" size="sm" className="block">
+                  <ItemContent>
+                    <ItemDescription className="line-clamp-none text-foreground">
+                      {label ? `${label}（${node}）` : node || '依赖 ' + (index + 1)}：
+                      {requires.length ? requires.join('、') : '无前置依赖'}
+                    </ItemDescription>
+                  </ItemContent>
+                </Item>
               );
             })}
-          </ul>
-        </section>
+          </ItemGroup>
+        </PreviewSection>
       )}
       {confirmations.length > 0 && (
-        <section>
-          <strong>所需确认</strong>
-          <ul>
+        <PreviewSection title="所需确认">
+          <ItemGroup className="gap-1">
             {confirmations.map((confirmation, index) => {
               const node = previewText(confirmation.node);
               const kind = previewText(confirmation.kind);
@@ -198,14 +260,16 @@ function ExecutionPreview({ data }: { data: Values }) {
                 .filter(Boolean)
                 .join(' · ');
               return (
-                <li key={node || index}>
-                  {title || node || '确认 ' + (index + 1)}
-                  {detail && <small>{detail}</small>}
-                </li>
+                <Item key={node || index} variant="muted" size="sm" className="block">
+                  <ItemContent>
+                    <ItemTitle className="line-clamp-none">{title || node || '确认 ' + (index + 1)}</ItemTitle>
+                    {detail && <ItemDescription className="line-clamp-none">{detail}</ItemDescription>}
+                  </ItemContent>
+                </Item>
               );
             })}
-          </ul>
-        </section>
+          </ItemGroup>
+        </PreviewSection>
       )}
     </div>
   );
@@ -216,19 +280,18 @@ export default function PromptDetails({ item }: { item: Interaction }) {
   const data = item.details as Values;
   if (item.kind === 'judge_unresolved' && data.materials && typeof data.materials === 'object')
     return (
-      <>
+      <div className="flex flex-col gap-2">
         <p>判断结果不明确。选择是或否只决定工作流走向，不会授予交付权限。</p>
         {Object.entries(data.materials).map(([key, text]) => (
-          <details key={key} open>
-            <summary>{key}</summary>
-            <pre>{String(text)}</pre>
-          </details>
+          <Detail key={key} summary={key} defaultOpen keepMounted>
+            <TextBlock text={String(text)} />
+          </Detail>
         ))}
-      </>
+      </div>
     );
   if (item.kind === 'execution_preview') {
     if (data && typeof data === 'object' && !Array.isArray(data)) return <ExecutionPreview data={data} />;
-    return <pre>{toText(item.details)}</pre>;
+    return <TextBlock text={toText(item.details)} />;
   }
   if (item.kind === 'model_interrupted') {
     const reasons: Record<string, string> = {
@@ -243,7 +306,7 @@ export default function PromptDetails({ item }: { item: Interaction }) {
     const code = String(data.code ?? '');
     const usage = data.usage as Values | undefined;
     return (
-      <div className="stack">
+      <div className="flex flex-col gap-1.5">
         <strong>{reasons[code] || (code ? '模型服务返回错误' : '模型响应中断')}</strong>
         <small>{[data.role, data.model, code].filter(Boolean).map(String).join(' · ')}</small>
         {data.output != null && <small>请求输出额度 {String(data.output)} Token</small>}
@@ -255,10 +318,9 @@ export default function PromptDetails({ item }: { item: Interaction }) {
         {data.maxOutput != null && <small>可重试额度 1–{String(data.maxOutput)} Token</small>}
         <p>重新请求会从完整检查点开始，可能产生新的 Token 用量。中断片段只供查阅。</p>
         {!!data.fragment && (
-          <details>
-            <summary>中断前正文</summary>
-            <pre>{String(data.fragment)}</pre>
-          </details>
+          <Detail summary="中断前正文">
+            <TextBlock text={String(data.fragment)} />
+          </Detail>
         )}
       </div>
     );
@@ -267,7 +329,7 @@ export default function PromptDetails({ item }: { item: Interaction }) {
     const tasks = previewRecords(data.tasks);
     const members = previewRecords(data.members);
     return (
-      <section className="stack">
+      <section className="flex flex-col gap-2">
         <strong>执行计划 v{String(data.version)}</strong>
         <p>{previewText(data.reason)}</p>
         <small>
@@ -280,15 +342,15 @@ export default function PromptDetails({ item }: { item: Interaction }) {
           </div>
         ))}
         {tasks.map((t) => (
-          <details key={String(t.id)}>
-            <summary>
-              {String(t.id)} · {String(t.title)} · {String(t.member)} · {String(t.tree)}
-            </summary>
+          <Detail
+            key={String(t.id)}
+            summary={`${String(t.id)} · ${String(t.title)} · ${String(t.member)} · ${String(t.tree)}`}
+          >
             <p>依赖 {previewTextList(t.depends).join('、') || '无'}</p>
             <p>{String(t.description)}</p>
             <p>交付目标　{String(t.target)}</p>
             <p>验证　{String(t.verification)}</p>
-          </details>
+          </Detail>
         ))}
         {typeof data.reuse === 'string' && (
           <div>
@@ -301,17 +363,16 @@ export default function PromptDetails({ item }: { item: Interaction }) {
   }
   if (item.kind === 'plan' && data.plan)
     return (
-      <>
+      <div className="flex flex-col gap-2">
         <strong>任务计划 v{String((data.plan as Plan).version)}</strong>
         <Changes plan={data.plan as Plan} previous={data.previous as Plan | undefined} />
         <small>
           基线 <code>{String(data.base)}</code>
         </small>
-        <details>
-          <summary>完整计划</summary>
-          <pre>{toText(data.plan)}</pre>
-        </details>
-      </>
+        <Detail summary="完整计划">
+          <TextBlock text={toText(data.plan)} />
+        </Detail>
+      </div>
     );
   if (item.kind === 'approval' && typeof data.target === 'string') {
     let target: Values | undefined;
@@ -322,9 +383,9 @@ export default function PromptDetails({ item }: { item: Interaction }) {
     }
     if (typeof target?.command === 'string')
       return (
-        <>
+        <div className="flex flex-col gap-2">
           <strong>在本机执行命令</strong>
-          <pre>{target.command}</pre>
+          <TextBlock text={target.command} />
           <code>{String(target.cwd)}</code>
           <small>
             {String(target.interpreter)} ·{' '}
@@ -332,11 +393,12 @@ export default function PromptDetails({ item }: { item: Interaction }) {
               ? '后台运行，无自动超时'
               : '前台运行，超时 ' + String(target.timeout) + ' 毫秒'}
           </small>
-        </>
+        </div>
       );
   }
-  return <pre>{toText(item.details)}</pre>;
+  return <TextBlock text={toText(item.details)} />;
 }
+
 export function RequestUsage({ data }: { data: Values }) {
   const estimate = data.estimate as { window: number; occupancy: number; value: number } | undefined;
   const usage = (data.reply as { usage?: { input?: number; output?: number } })?.usage;

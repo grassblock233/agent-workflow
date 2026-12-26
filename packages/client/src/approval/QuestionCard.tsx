@@ -1,6 +1,27 @@
-import { useEffect, useState, useSyncExternalStore } from 'react';
+import { useEffect, useId, useState, useSyncExternalStore } from 'react';
 import type { Answer } from '@weave/contracts';
-import Icon from '../primitives/Icon';
+import {
+  ChevronLeftIcon,
+  ChevronRightIcon,
+  CircleQuestionMarkIcon,
+  TriangleAlertIcon,
+  XIcon,
+} from 'lucide-react';
+import { cn } from 'cn';
+import { Alert, AlertDescription } from '@/components/ui/alert';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import { Checkbox } from '@/components/ui/checkbox';
+import {
+  Field,
+  FieldGroup,
+  FieldLabel,
+  FieldSet,
+  FieldLegend,
+} from '@/components/ui/field';
+import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group';
+import { Spinner } from '@/components/ui/spinner';
+import { Textarea } from '@/components/ui/textarea';
 import { todoDraft } from './todoDraft';
 import {
   firstMissingQuestion,
@@ -22,6 +43,9 @@ import {
  * - A newer server revision never silently overwrites local edits: the reader chooses whether to
  *   load the server draft or keep theirs. A stale interaction stops submitting and refreshes the
  *   queue.
+ *
+ * Positioned as a non-modal canvas panel. The card avoids the open side card and the bottom panel
+ * restore strip through sibling-aware utilities; it deliberately draws no backdrop or focus trap.
  */
 export default function QuestionCard({
   item,
@@ -55,6 +79,7 @@ export default function QuestionCard({
   const busy = submitting || submitted;
   const question = interaction.questions[page] ?? interaction.questions[0];
   const total = interaction.questions.length;
+  const fieldId = useId();
 
   useEffect(() => {
     try {
@@ -133,105 +158,183 @@ export default function QuestionCard({
   const index = page + 1;
   const last = page === total - 1;
   const workflowLabel = workflowId ? item.workflowId || workflowId : item.workflowId;
+  const multiSelect = question.type === 'multi_select';
 
   return (
     <section
       onWheel={(event) => event.stopPropagation()}
       onKeyDown={(event) => event.stopPropagation()}
-      className="question-card"
+      className={cn(
+        'question-card absolute bottom-4 start-1/2 z-20 flex w-[min(680px,calc(100%-48px))] -translate-x-1/2 flex-col gap-2 rounded-xl border bg-card px-3 pt-2.5 pb-3 text-card-foreground shadow-lg',
+        'max-h-[min(62%,480px)] [@media(max-height:760px)]:max-h-[min(85%,480px)]',
+        '[.studio-card:not([data-collapsed=true])_~_&]:start-7 [.studio-card:not([data-collapsed=true])_~_&]:end-[calc(var(--card-space,440px)+28px)] [.studio-card:not([data-collapsed=true])_~_&]:mx-auto [.studio-card:not([data-collapsed=true])_~_&]:w-auto [.studio-card:not([data-collapsed=true])_~_&]:max-w-[680px] [.studio-card:not([data-collapsed=true])_~_&]:translate-x-0',
+        '[.studio-canvas-stage:has(>_.studio-bottom-restore)_~_&]:bottom-[var(--studio-bottom-restore-clearance)]',
+        'max-[760px]:start-3 max-[760px]:end-3 max-[760px]:w-auto max-[760px]:max-h-[70%] max-[760px]:translate-x-0',
+        'max-[760px]:[.studio-card:not([data-collapsed=true])_~_&]:start-3 max-[760px]:[.studio-card:not([data-collapsed=true])_~_&]:end-3 max-[760px]:[.studio-card:not([data-collapsed=true])_~_&]:translate-x-0',
+      )}
       role="region"
       aria-label="问题卡片"
       data-question-id={interaction.id}
       data-question-workflow={workflowLabel}
     >
-      <header className="question-card-head">
-        <span className="question-card-title">
-          <Icon name="question-circle" size={15} />
-          <strong>{label}</strong>
-          <small>{interaction.title || '需要你的回答'}</small>
+      <header className="question-card-head flex flex-none items-center justify-between gap-2">
+        <span className="question-card-title flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
+          <CircleQuestionMarkIcon className="size-3.5 shrink-0" aria-hidden="true" />
+          <strong className="truncate text-sm text-foreground">{label}</strong>
+          <small className="truncate">{interaction.title || '需要你的回答'}</small>
         </span>
-        <span className="question-card-pager">
-          <button
+        <span className="question-card-pager flex flex-none items-center gap-0.5">
+          <Button
             type="button"
-            className="studio-icon-btn"
+            variant="ghost"
+            size="icon-xs"
             aria-label="上一题"
             title="上一题"
             disabled={page === 0}
             onClick={() => goPage(page - 1)}
           >
-            <Icon name="chevron-left" size={13} />
-          </button>
-          <span aria-live="polite" className="question-card-count">
+            <ChevronLeftIcon />
+          </Button>
+          <span
+            aria-live="polite"
+            className="question-card-count min-w-8 text-center text-xs tabular-nums text-muted-foreground"
+          >
             {index}/{total}
           </span>
-          <button
+          <Button
             type="button"
-            className="studio-icon-btn"
+            variant="ghost"
+            size="icon-xs"
             aria-label="下一题"
             title="下一题"
             disabled={last}
             onClick={() => goPage(page + 1)}
           >
-            <Icon name="chevron-right" size={13} />
-          </button>
-          <button
+            <ChevronRightIcon />
+          </Button>
+          <Button
             type="button"
-            className="studio-icon-btn"
+            variant="ghost"
+            size="icon-xs"
             aria-label="关闭问题卡（保留草稿）"
             title="关闭（保留草稿，不提交）"
             onClick={onClose}
           >
-            <Icon name="x-lg" size={13} />
-          </button>
+            <XIcon />
+          </Button>
         </span>
       </header>
       {conflict && server.revision > record.baseRevision && (
-        <div className="question-card-conflict" role="alert">
-          <p>
-            其他窗口已保存更新版本（v{server.revision}）。当前填写的内容已保留，请选择要采用的内容。
-          </p>
-          <div className="row">
-            <button type="button" className="proj-btn" onClick={() => resolveConflict(true)}>
-              载入新版草稿
-            </button>
-            <button type="button" className="proj-btn" onClick={() => resolveConflict(false)}>
-              保留我的内容继续编辑
-            </button>
-          </div>
-        </div>
+        <Alert variant="warning" className="question-card-conflict flex flex-col gap-1.5">
+          <TriangleAlertIcon aria-hidden="true" />
+          <AlertDescription className="flex flex-col gap-1.5 text-xs">
+            <p className="m-0">
+              其他窗口已保存更新版本（v{server.revision}）。当前填写的内容已保留，请选择要采用的内容。
+            </p>
+            <div className="flex flex-wrap gap-1.5">
+              <Button type="button" variant="outline" size="xs" onClick={() => resolveConflict(true)}>
+                载入新版草稿
+              </Button>
+              <Button type="button" variant="outline" size="xs" onClick={() => resolveConflict(false)}>
+                保留我的内容继续编辑
+              </Button>
+            </div>
+          </AlertDescription>
+        </Alert>
       )}
-      <div className="question-card-body" key={question.id}>
-        <p className="question-card-question">
+      <div className="question-card-body flex min-h-0 flex-col gap-2 overflow-auto pe-0.5" key={question.id}>
+        <p className="question-card-question m-0 text-sm font-semibold leading-normal">
           {question.question}
-          {question.required !== false && <small>必答</small>}
+          {question.required !== false && (
+            <Badge variant="warning" className="ms-1.5 align-middle">必答</Badge>
+          )}
         </p>
         {options.length > 0 && (
-          <ul className="question-card-options" role={question.type === 'multi_select' ? 'group' : 'radiogroup'}>
-            {options.map((option, optionIndex) => {
-              const checked = answersForQuestion.selected?.includes(option.id) ?? false;
-              return (
-                <li key={option.id}>
-                  <label className={'question-card-option' + (checked ? ' is-picked' : '')}>
-                    <input
-                      type={question.type === 'multi_select' ? 'checkbox' : 'radio'}
-                      name={'question-' + interaction.id + '-' + question.id}
-                      checked={checked}
-                      disabled={busy}
-                      onChange={(event) => chooseOption(option.id, event.target.checked)}
-                    />
-                    <span className="question-card-option-index">{optionIndex + 1}</span>
-                    <span>{option.label}</span>
-                    {option.recommended && <small>推荐</small>}
-                  </label>
-                </li>
-              );
-            })}
-          </ul>
+          <FieldSet className="gap-1">
+            <FieldLegend className="sr-only">{question.question}</FieldLegend>
+            {multiSelect ? (
+              <FieldGroup className="question-card-options gap-1">
+                {options.map((option, optionIndex) => {
+                  const checked = answersForQuestion.selected?.includes(option.id) ?? false;
+                  const id = `${fieldId}-${option.id}`;
+                  return (
+                    <Field
+                      key={option.id}
+                      orientation="horizontal"
+                      data-checked={checked || undefined}
+                      className={cn(
+                        'question-card-option flex min-h-8 items-center gap-2 rounded-lg border border-border bg-muted/40 px-2.5 py-1.5',
+                        checked && 'is-picked border-primary/40 bg-primary/10',
+                      )}
+                    >
+                      <Checkbox
+                        id={id}
+                        checked={checked}
+                        disabled={busy}
+                        aria-label={option.label}
+                        onCheckedChange={(next) => chooseOption(option.id, next)}
+                      />
+                      <span className="question-card-option-index inline-grid size-[18px] shrink-0 place-items-center rounded-md bg-muted text-[11px] text-muted-foreground">
+                        {optionIndex + 1}
+                      </span>
+                      <FieldLabel htmlFor={id} className="min-w-0 flex-1 cursor-pointer font-normal">
+                        {option.label}
+                      </FieldLabel>
+                      {option.recommended && <small className="ms-auto text-warning">推荐</small>}
+                    </Field>
+                  );
+                })}
+              </FieldGroup>
+            ) : (
+              <RadioGroup
+                className="question-card-options gap-1"
+                aria-label={question.question}
+                value={answersForQuestion.selected?.[0] ?? ''}
+                onValueChange={(value) => chooseOption(String(value), true)}
+              >
+                {options.map((option, optionIndex) => {
+                  const checked = answersForQuestion.selected?.includes(option.id) ?? false;
+                  const id = `${fieldId}-${option.id}`;
+                  return (
+                    <Field
+                      key={option.id}
+                      orientation="horizontal"
+                      data-checked={checked || undefined}
+                      className={cn(
+                        'question-card-option flex min-h-8 items-center gap-2 rounded-lg border border-border bg-muted/40 px-2.5 py-1.5',
+                        checked && 'is-picked border-primary/40 bg-primary/10',
+                      )}
+                    >
+                      <RadioGroupItem
+                        id={id}
+                        value={option.id}
+                        disabled={busy}
+                        aria-label={option.label}
+                      />
+                      <span className="question-card-option-index inline-grid size-[18px] shrink-0 place-items-center rounded-md bg-muted text-[11px] text-muted-foreground">
+                        {optionIndex + 1}
+                      </span>
+                      <FieldLabel htmlFor={id} className="min-w-0 flex-1 cursor-pointer font-normal">
+                        {option.label}
+                      </FieldLabel>
+                      {option.recommended && <small className="ms-auto text-warning">推荐</small>}
+                    </Field>
+                  );
+                })}
+              </RadioGroup>
+            )}
+          </FieldSet>
         )}
         {customAllowed && (
-          <label className="question-card-custom">
-            <span>{question.type === 'text' ? '回答' : '其他（自填）'}</span>
-            <textarea
+          <Field className="question-card-custom gap-1 [@media(max-height:760px)]:[&_textarea]:h-[4.5rem] [@media(max-height:760px)]:[&_textarea]:min-h-12">
+            <FieldLabel
+              htmlFor={`${fieldId}-custom`}
+              className="text-xs font-normal text-muted-foreground"
+            >
+              {question.type === 'text' ? '回答' : '其他（自填）'}
+            </FieldLabel>
+            <Textarea
+              id={`${fieldId}-custom`}
               rows={question.type === 'text' ? 4 : 2}
               aria-label={question.question}
               value={answersForQuestion.text ?? ''}
@@ -239,60 +342,70 @@ export default function QuestionCard({
               placeholder={question.type === 'text' ? '填写你的回答' : '填写其他内容；与选项互斥（单选题）'}
               onChange={(event) => setCustom(event.target.value)}
             />
-          </label>
+          </Field>
         )}
         {options.length > 1 && question.type !== 'text' && options.length <= 6 && (
-          <small className="question-card-hint">
+          <small className="question-card-hint text-xs text-muted-foreground">
             {question.type === 'single_select'
               ? '单选；选择一项或填写自填内容。'
               : '可多选；需要时可在自填区补充。'}
           </small>
         )}
         {question.type === 'text' && question.required === false && (
-          <small className="question-card-hint">本题为选答，可跳过。</small>
+          <small className="question-card-hint text-xs text-muted-foreground">本题为选答，可跳过。</small>
         )}
       </div>
       {(validationError || error) && (
-        <p className="proj-alert question-card-error" role="alert">
-          {validationError || error}
-        </p>
+        <Alert variant="destructive" className="question-card-error">
+          <TriangleAlertIcon aria-hidden="true" />
+          <AlertDescription>{validationError || error}</AlertDescription>
+        </Alert>
       )}
       {syncError && (
-        <p className="question-card-sync" role="status">
+        <p className="question-card-sync m-0 text-xs text-warning" role="status">
           {syncError}
         </p>
       )}
       {!canAnswer && (
-        <p className="question-card-offline" role="status">
+        <p className="question-card-offline m-0 flex flex-wrap items-center gap-2 text-xs text-warning" role="status">
           暂时无法同步任务，已保留本窗口的回答。
-          <button type="button" className="proj-btn" onClick={onRefresh}>重新连接</button>
+          <Button type="button" variant="outline" size="xs" onClick={onRefresh}>
+            重新连接
+          </Button>
         </p>
       )}
-      <footer className="question-card-foot">
-        <span className="question-card-foot-left">
+      <footer className="question-card-foot flex flex-none items-center justify-between gap-2">
+        <span className="question-card-foot-left inline-flex gap-1.5">
           {skippable && (
-            <button type="button" className="proj-btn" disabled={busy} onClick={skipQuestion}>
+            <Button type="button" variant="outline" size="sm" disabled={busy} onClick={skipQuestion}>
               跳过
-            </button>
+            </Button>
           )}
         </span>
-        <span className="question-card-foot-right">
-          <button type="button" className="proj-btn" disabled={busy} onClick={() => goPage(page - 1)}>
+        <span className="question-card-foot-right inline-flex items-center gap-1.5">
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            disabled={busy || page === 0}
+            onClick={() => goPage(page - 1)}
+          >
             上一步
-          </button>
+          </Button>
           {last ? (
-            <button
+            <Button
               type="button"
-              className="proj-btn primary"
+              size="sm"
               disabled={busy || !canAnswer || conflict}
               onClick={submit}
             >
+              {busy && <Spinner data-icon="inline-start" aria-hidden="true" />}
               {busy ? '正在提交…' : '提交'}
-            </button>
+            </Button>
           ) : (
-            <button type="button" className="proj-btn primary" onClick={() => goPage(page + 1)}>
+            <Button type="button" size="sm" disabled={busy} onClick={() => goPage(page + 1)}>
               下一步
-            </button>
+            </Button>
           )}
         </span>
       </footer>
