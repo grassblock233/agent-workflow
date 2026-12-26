@@ -1,3 +1,4 @@
+import { reviewPrompt } from './review';
 import { endBoard } from '@weave/workflow-modules';
 import type { Event, Write } from '@weave/dao';
 import { invalidate } from '@weave/tool';
@@ -26,6 +27,10 @@ export function persistCheckpoint(
 ): void {
   if (deps.isBroken(job)) throw Error('CHECKPOINT_FAILED');
   const { run } = job;
+  if (slot?.reason === 'review_confirmation' && slot.status === 'waiting' && !job.interactions[slot.waits![0]]) {
+    const item = reviewPrompt(job, slot);
+    job.interactions[item.id] = deps.clean(item);
+  }
   if (slot?.reason === 'feedback_limit' && slot.status === 'waiting' && !job.interactions[slot.id])
     deps.promptFeedback(run.id, slot);
   if (terminal(run.status)) {

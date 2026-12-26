@@ -31,6 +31,10 @@
 
 `stream.delta` 事件的 `payload.invocationId` 关联角色调用。模型片段在 `payload.payload` 中携带 `requestId`、`nodeInvocationId`、`instance`、`role`、`type` 和 `text`。`text`、`reasoning`、`reasoning-summary` 三种类型分别传递业务正文、模型思考和推理摘要，按请求和类型独立脱敏。`payload.payload.publicSpeaker` 仅随被点名且未配置工具的参与者业务正文发送，提供 `role`、`nodeInvocationId`、`discussion`、`topic` 和可选的 `round`。流式片段只供临时预览，正式发言以 `discussion.speech` 为准。按编排节点的执行槽查询轨迹时，分页前合入该槽调用的编排器记录，返回行的 `nodeInvocationId` 为该槽 ID。按编排器实例作用域查询仍返回该作用域的原始记录。本机轨迹仅按节点过滤且未指定调用或证据时，业务行可带 `detail.localThought`，其中 `reasoning` 是脱敏思考，`summary` 是供应商返回的推理摘要。重连时按[事件游标](../../packages/http/README.md#本机-api)补读并刷新快照。
 
+打回确认使用 `review_confirmation`，唯一文本题的 `text` 传入序列化的 `ReviewReply`。外层 `expectedVersion` 对应待办版本，内层回传 `details.binding` 和唯一 `requestId`。草稿不触发动作。正式回答支持 `revise`、`recheck`、`accept_current` 和 `cancel`。修改时每个问题恰有一个决定，补充任务的正文不能为空。接受成果要求完整问题 ID 列表和理由。同版本同内容重试返回已消费的回执。快照 `boards[].reviews` 提供原报告、证据、决定和修订清单，字段见[运行契约](../../packages/contracts/src/runs.ts)。
+
+修订合并后由 `revision_scope` 单选待办绑定 `base`、`sha`、`scope`、`files`、`extra` 和 `diff`。`details.findings[]` 包含 `path`、`reason`、`impact`，行级发现还包含 `side`（原版或新版）、从 1 开始的 `line` 和 `text`。`warning` 表示覆盖不完整。客户端使用待办实际返回的选项 ID 提交，旧记录可缺少新字段。
+
 ## 3. 失败与重试
 
 参数错误返回 400，来源与授权错误返回 403，缺失资源返回 404，版本、幂等、工程占用或工程路径冲突返回 409，锁工具不可用返回 503。响应中的 `code` 标识原因，`currentVersion` 可用时指出服务端版本。工程锁竞争为 `PROJECT_BUSY`；目录权限不足、锁工具不可用、路径被替换与清单身份不符分别为 `PROJECT_LOCK_PERMISSION`（403）、`PROJECT_LOCK_UNAVAILABLE`（503）、`PROJECT_PATH_CHANGED`（409）与 `PROJECT_IDENTITY_MISMATCH`（409），失效或过期的页面句柄为 `PROJECT_LEASE_INVALID`、`PROJECT_LEASE_EXPIRED` 或 `PROJECT_LEASE_MISSING`。状态命令成功只表示已受理。运行的最终状态从最新快照读取。界面重连见[浏览器同步](../reference/browser-sync.md)。
@@ -53,15 +57,24 @@
 
 依据运行快照中操作的 `canReconcile` 判断是否允许[终态和历史子图补证](../../packages/core/README.md#终态和历史子图补证)。仍在等待核对的活动调用使用交互回答入口。说明与实测结果分别保存，提交备注只触发复核。
 
-Agent 的前台 Shell 调用缺少退出记录时，用户确认进程未启动或已结束后可选择按工具失败继续。核对时优先采用匹配的退出凭证。没有凭证时将操作记为 `partial`，向原调用返回 `SHELL_RESULT_UNKNOWN`，不生成退出码、不重放命令。后台命令、已有未确认退出记录的命令、独立工具节点及其他操作不提供该选项。
+活动 Agent 的 `reconciliation` 待办通过操作标识与版本绑定执行槽，回答还需匹配交互修订号。以当前问题的选项 ID 提交决定，补充说明可留空。结算时优先读取最新可信凭证。操作的 `decisions` 按版本记录选择、观察、脱敏备注及结果。结果为 `verified` 表示采用实测结果，`restricted` 表示现场条件已不允许原选择，`unknown` 表示实际影响未知。备注不构成证据。
+
+| 操作 | 核对依据与可选决定 |
+| --- | --- |
+| 前台 Shell | 匹配同一 `process_id` 且已确认的退出记录。完全没有记录时，用户确认进程未启动或已结束后可跳过或让 Agent 重试。已有未确认记录时只能重新核对或终止 |
+| 后台 Shell、停止进程 | 重新核对或终止。停止操作核对原所有者和后台进程的退出凭证，保留真实退出原因。可能存活时拦截相同目录的同一命令 |
+| 文件 | 对照源、目标和摘要重新核对，无法确认时保留路径锁。移动后两份文件仍在时提示已复制，可核实现场后重查或终止 |
+| MCP | 无远端查询凭证时可重查本机记录、跳过或终止。跳过保留 `unknown` 与原有归档、删除限制，同次运行内拒绝向相同目标或连接的同一工具再次提交 |
+
+跳过与让 Agent 重试分别返回工具错误 `OPERATION_SKIPPED` 和 `AGENT_RETRY_REQUESTED`。前台命令记为 `partial`，不生成退出码。相同目录和命令的跳过项由宿主拦截。重试只返回指导，同次调用的下一条前台命令通过 `retryOf` 和 `attempt` 关联，仍须经过正常授权。独立节点和已有待办沿用原选项，旧版「按工具失败继续」仍返回 `SHELL_RESULT_UNKNOWN`。
 
 ## 8. 运行中断、系统暂停与终止
 
 `model_interrupted` 待办返回原因代码、角色和请求额度，若存在对应请求还会提供请求标识及已上报用量。第一题选择“重新请求”或“结束调用”。第二题可通过 `text` 指定从 1 到 `details.maxOutput` 的十进制整数。重新请求使用最近完整步骤，新额度只在这次调用内生效。中断前的片段不作为下一次工具输入。
 
-必需技能被停用或授权撤销时，运行服务把受影响根运行置为系统暂停，原因写入快照的 `reason`，该运行不再调度新节点。条件恢复后服务按[恢复条件](runs.md#23-谁负责恢复)重新核验并自动恢复原根运行；工作台不提供手动暂停或继续。等待中的其他交互保留，终止请求优先于迟到的恢复通知。终态运行不接受运行控制或恢复请求。
+必需技能被停用或授权撤销时，运行服务把受影响根运行置为系统暂停，原因写入快照的 `reason`，该运行不再调度新节点。条件恢复后服务按[恢复条件](runs.md#23-谁负责恢复)重新核验并自动恢复原根运行，人工保持期间除外。等待中的其他交互保留，终止请求优先于迟到的恢复通知。终态运行不接受运行控制或恢复请求。
 
-运行控制仅提供终止：`POST /api/v1/runs/:id/cancel` 请求取消当前根运行。响应是受理结果，最终状态从最新快照读取。`POST /projects/:id/runs` 发现同工程与工作流已有未结束根运行时返回该运行，不创建第二个。
+对本机活动根运行发送 `POST /api/v1/runs/:id/pause`、`POST /api/v1/runs/:id/resume` 或 `POST /api/v1/runs/:id/cancel`，携带 `Idempotency-Key` 和 `expectedVersion`。暂停期间快照以 `manualHold` 表示人工保持，`pauseCodes` 汇总原因码。`actions` 指示可请求的操作，继续需要稳定暂停并重新检查阻塞条件。工程运行在服务恢复并取得运行租约前拒绝手动暂停和继续，返回 `PROJECT_RECOVERY_PENDING`。响应是受理结果，最终状态从最新快照读取。`POST /projects/:id/runs` 发现同工程与工作流已有未结束根运行时返回该运行，不创建第二个。
 
 `POST /api/v1/runs/:id/messages` 发送团队消息，body 为 `{expectedVersion, teamId, to, body, wake?, task?, replyTo?}`。`teamId` 必须是当前代次团队，`to` 是未释放成员 ID 或编排器实例 ID，`wake` 缺省为真。响应包含消息 ID、顺序号、接收状态与是否解除等待；`accepted` 只表示收件箱接受，领取仍由成员调用完成。计划尚未批准、团队已交接或关闭、目标属于旧代或已释放成员时拒绝；终态运行返回 `RUN_TERMINAL`，版本过期返回 `VERSION_CONFLICT`。同一 `Idempotency-Key` 重试不重复记录，消息查看不改变 `delivered`。
 

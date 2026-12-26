@@ -74,6 +74,12 @@ export type Candidate = {
   changes: string[];
 };
 export type ReviewRecord = {
+  checks?: import('@weave/tool').RevisionCheck[];
+  issues?: import('@weave/tool').ReviewIssue[];
+  reply?: import('@weave/tool').ReviewReply;
+  scope?: import('@weave/tool').RevisionScope;
+  changes?: string[];
+  problem?: string;
   slot: string;
   instance: string;
   invocation: string;
@@ -85,7 +91,7 @@ export type ReviewRecord = {
   text: string;
   passed: boolean;
   verdict: 'passed' | 'failed' | 'pending';
-  evidence: { ref: string; tool: string; success: boolean; code?: number }[];
+  evidence: import('@weave/tool').ReviewDetails['evidence'];
 };
 export interface TeamRuntime extends ModuleRuntime {
   job: { interactions?: Record<string, { status: string }>; boards?: ExecutionBoard[]; repository?: Base & { branch: string | null } };
@@ -135,6 +141,8 @@ const fields = {
   depends: strings,
   target: nonempty,
   verification: nonempty,
+  revisionIds: strings,
+  files: strings,
   role: nonempty,
   assignee: nonempty,
 };
@@ -157,6 +165,8 @@ const supplementalTaskFields = {
   depends: strings,
   target: nonempty,
   verification: nonempty,
+  revisionIds: strings,
+  files: strings,
   role: nonempty,
   assignee: nonempty,
   basis: nonempty,
@@ -261,6 +271,22 @@ function planning(rt: TeamRuntime, ctx: Execution, b: ExecutionBoard, invocation
       ({ reuse }) => {
         if (!b.draft) throw Error('PLAN_STALE');
         if (reuse && reuse !== b.candidate?.sha) throw Error('INVALID_REUSE');
+        if (b.revisionScope) {
+          if (reuse !== b.revisionScope.sha) throw Error('REUSE_REQUIRED');
+          const covered = new Set(b.draft.tasks.flatMap(t => t.revisionIds ?? []));
+          if (b.revisionScope.tasks.some(t => !covered.has(t.id))) throw Error('INCOMPLETE_REVISION_SCOPE');
+          const report = b.reviews?.at(-1);
+          const omitted = report?.issues?.filter(i =>
+            !b.revisionScope!.tasks.some(t => t.issueId === i.id)) ?? [];
+          for (const task of b.draft.tasks) {
+            const proposed = [task.title,task.description,task.target,task.verification].join('\n');
+            const authorized = b.revisionScope.tasks.filter(t => task.revisionIds?.includes(t.id))
+              .map(t => [t.text,t.instruction,t.acceptance].join('\n')).join('\n');
+            if (omitted.some(issue => [issue.title,issue.suggestion].some(s =>
+              s && proposed.includes(s) && !authorized.includes(s))))
+              throw Error('REVISION_OUT_OF_SCOPE 请先说明扩大范围的原因并请求用户确认');
+          }
+        }
         for (const m of b.draft.members) memberRole(rt, ctx, m);
         b.draft.reuse = reuse;
         const p = finalize(b, ctx.slot.id);
@@ -309,6 +335,7 @@ export async function plan(
           ctx.node.config.task ??
             '依据完整设计编排执行。先解决问题，再按顺序 create_agent、create_task、finalize_plan，最后回复计划说明。任务中的 member 只是推荐负责人，批准后成员自行认领，宿主不会自动分派；可用 role 限定角色模板或 assignee 明确限定执行者。不要编辑工作流。',
           ...materials,
+          ...(b.revisionScope ? ['仅执行下列修订。逐项指示优先于建议，冲突先 ask_user 澄清。每项任务填写 revisionIds 和预计改动的相对路径 files（含测试）、verification，覆盖全部 ID。finalize_plan.reuse 必填完整 sha。扩大范围须说明原因并请求用户确认。' + JSON.stringify(b.revisionScope)] : []),
           '修订原因\n' + b.draft?.reason,
           '可用角色及模型 ' +
             JSON.stringify({
@@ -336,7 +363,7 @@ export async function plan(
       ctx.save('plan.finalized');
     }
     if (!p.decision) {
-      if (ctx.node.config.confirm === false) decide(b, p.digest, { kind: 'automatic', opinion: '' });
+      if (!b.revisionScope && ctx.node.config.confirm === false) decide(b, p.digest, { kind: 'automatic', opinion: '' });
       else {
         const id = 'plan-' + p.digest;
         const prompt = choose(

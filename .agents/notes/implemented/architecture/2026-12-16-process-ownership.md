@@ -8,7 +8,7 @@ Status: implemented
 
 ## Decision
 
-单个工厂持有进程表，模型只取得不透明标识。前台超时分段计时，Unix 用进程组，Windows 包装器执行前进入 Job Object。输出由宿主注入脱敏器。核对失败保留未知状态，缺少退出记录的前台调用另有[人工失败结算](../bug-fix/2026-12-25-shell-missing-exit.md)。
+单个工厂持有进程表，模型只取得不透明标识。前台超时分段计时，Unix 用进程组，Windows 包装器执行前进入 Job Object。输出由宿主注入脱敏器。核对失败保留未知状态，缺少退出记录的前台调用另有[旧待办兼容规则](../bug-fix/2026-12-25-shell-missing-exit.md)。停止操作只接受原所有者、工作目录及进程标识匹配的可靠退出记录，核对选择见[人工决定](../feature/2026-12-26-agent-reconciliation.md)。
 
 [原生审批](../../archived/architecture/2026-12-01-native-shell-approval.md)仍约束命令授权。[Windows 超时](../../archived/bug-fix/2026-12-02-windows-shell-timeout-process-tree.md)指出只终止包装器会遗留管道。旧画布和日志记录不约束进程所有权。
 

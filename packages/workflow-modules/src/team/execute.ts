@@ -1,3 +1,4 @@
+import { changes, verifyTree } from '../task-execution/git';
 import { integrate, register } from './stages';
 import { consult } from './consult';
 import { enqueue } from '@weave/agent-node';
@@ -229,7 +230,10 @@ async function run(
       task: task
         ? '按已认领任务执行。仅在本次分配的工作树 ' + lease!.tree.path +
           ' 内操作，Shell 默认在此目录运行。若缺少项目文件，用 report_blocker 报告，不得转到原工程或其他仓库修改。完成后用 submit_task_result 报告全部变更的相对文件列表，无变更传空数组。无法完成用 report_blocker。可用 update_task 报告进展；可在批准范围内 create_task 补充任务、claim_task 认领其他就绪任务、release_task 释放尚未开始的任务，并通过 send_message（可带 replyTo）联系成员或用户。不要自行切换分支、提交或推送。\n' +
-          JSON.stringify(taskView(t, task))
+          (b.revisionScope ? '本任务的用户要求与整轮约束 ' + JSON.stringify({
+            tasks: b.revisionScope.tasks.filter(r => task.revisionIds?.includes(r.id)),
+            generalInstruction: b.revisionScope.generalInstruction,
+          }) + '\n' : '') + JSON.stringify(taskView(t, task))
         : '这是协调调用：查看任务板，用 claim_task 认领就绪且符合资格的任务；可在获准范围内用 create_task 补充任务，并向其他成员、编排器或 user 发送消息。认领后结束本次回复，宿主会安排执行；不要写文件或执行任务。\n可用地址 ' +
           JSON.stringify(agents(b, t)),
       extra: () => tools(b, t, a),
@@ -519,20 +523,24 @@ async function schedule(
       return;
     }
     const quotaFull = (pendingWakes || unowned.length > 0 || requested || deadlock) && !mayWake(b, t);
+    if (deadlock && !quotaFull && !unowned.length && !pendingWakes) {
+      const recovery = JSON.stringify([t.id, token, t.messages.length]);
+      if (ctx.slot.state.lastRecovery === recovery) {
+        t.status = 'blocked';
+        t.blockReason = '自动解除等待后成员再次互等，任务和消息均无进展';
+        return;
+      }
+      ctx.slot.state.lastRecovery = recovery;
+      for (const a of suspended) a.resume = '系统已自动解除互等，请根据现有信息继续或报告阻塞';
+      ctx.save('team.resumed');
+      continue;
+    }
     if (quotaFull || suspended.size || pendingWakes || unowned.length || requested) {
       const id = t.id + '-stalled-' + (ctx.slot.state.stalls ?? 0);
       const prompt = choose(
         'team_stalled',
-        quotaFull
-          ? '团队唤醒额度已用完'
-          : suspended.size
-            ? '成员都在等待消息'
-            : '团队无法继续推进',
-        quotaFull
-          ? ['增加一次唤醒', '仅保留消息', '取消']
-          : suspended.size && !unowned.length && !pendingWakes
-            ? ['解除等待', '取消']
-            : ['重新协调', '取消'],
+        quotaFull ? '团队唤醒额度已用完' : '团队无法继续推进',
+        quotaFull ? ['增加一次唤醒', '仅保留消息', '取消'] : ['重新协调', '取消'],
       );
       const answer = rt.result(ctx.slot, id, prompt)?.[0][0];
       if (!answer) return waiting(id, 'team_stalled');
@@ -541,8 +549,6 @@ async function schedule(
       if (answer === '增加一次唤醒') t.extraWakes = (t.extraWakes ?? 0) + 1;
       else if (answer === '仅保留消息') {
         for (const msg of t.messages) if (!msg.delivered) msg.wake = false;
-      } else if (answer === '解除等待') {
-        for (const a of suspended) a.resume = '用户解除互等，请根据现有信息继续或报告阻塞';
       } else if (answer === '重新协调') {
         t.extraWakes = (t.extraWakes ?? 0) + 1;
         delete ctx.slot.state.consulted;
@@ -611,8 +617,32 @@ export async function executeTeam(rt: TeamRuntime, ctx: Execution): Promise<Outc
     boards.push(b);
   } else if (b.slot !== ctx.slot.id) {
     if (b.design !== design) throw Error('DESIGN_CHANGED');
+    const scope = b.reviews?.at(-1)?.scope;
+    if (scope) {
+      const retry = ctx.slot.state.reuseRetry;
+      if (typeof retry === 'string') {
+        rt.result(ctx.slot,retry,choose('revision_reuse','检查现场',['重试']));
+        delete ctx.slot.state.reuseRetry;
+      }
+      const lease = b.leases.find(l => l.team === b!.candidate?.team && l.id === b!.candidate?.tree);
+      try {
+        if (!lease || lease.writer || !rt.canClean(lease.tree.path) || (await changes(lease.tree.path)).length)
+          throw Error('工作树不可用或存在未提交修改');
+        await verifyTree(lease.tree, scope.sha);
+      } catch (error) {
+        const id = ctx.slot.id + '-reuse-' + ctx.slot.revision;
+        ctx.slot.state.reuseRetry = id;
+        rt.result(ctx.slot,id,choose('revision_reuse','无法复用候选，请检查现场再重试',['重试'],{ reason: String(error) }));
+        return waiting(id,'revision_reuse');
+      }
+    }
     const closed = await closeTeam(rt, ctx, b, '团队交接');
     if (!closed.ok) return { status: 'blocked', reason: closed.reason };
+    if (scope) {
+      b.revisionScope = scope;
+      await rt.releaseRole(b.instance, b.scope);
+      b.instance = rt.createRole({ ...ctx.slot, id: b.scope }, supervisor(rt, ctx));
+    }
     b.slot = ctx.slot.id;
     startDraft(b, feedback ?? '重新编排');
   }

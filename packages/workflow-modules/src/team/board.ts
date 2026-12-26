@@ -5,6 +5,8 @@ export const HOST = 'host';
 
 export type MemberSpec = { name: string; template: string; model?: string };
 export type TaskSpec = {
+  revisionIds?: string[];
+  files?: string[];
   id: string;
   title: string;
   description: string;
@@ -120,6 +122,7 @@ export type Team = {
   closing?: boolean;
 };
 export type Board = {
+  revisionScope?: import('@weave/tool').RevisionScope;
   run: string;
   frame: string;
   owner: string;
@@ -239,6 +242,13 @@ function sameTreeOrdered(tasks: TaskSpec[], closure: Map<string, Set<string>>) {
 export function putTask(board: Board, task: TaskSpec, expected?: number) {
   const draft = board.draft;
   ensure(draft, 'PLAN_STALE');
+  if (board.revisionScope) {
+    const ids = board.revisionScope.tasks.map(t => t.id);
+    ensure(task.revisionIds?.length && task.revisionIds.every(id => ids.includes(id)) &&
+      new Set(task.revisionIds).size === task.revisionIds.length &&
+      task.files?.length && task.files.every(file => file.trim() && !file.startsWith('/') && !file.split('/').includes('..')),
+      'REVISION_SCOPE_REQUIRED');
+  }
   label(task.tree);
   label(task.id);
   ensure(
@@ -636,6 +646,8 @@ export function addTask(board: Board, team: Team, actor: TaskActor, input: NewTa
   else ensure(actor.id === board.instance, 'MEMBER_FORBIDDEN');
   const replay = team.tasks.find((t) => t.originKey === key && t.creator === actor.id);
   if (replay) return taskView(team, replay);
+  // New work needs the same explicit approval as the original revision plan.
+  if (board.revisionScope) throw new BoardError('REPLAN_REQUIRED', { reason: '说明扩大修订范围的原因并重新提交计划' });
   label(input.tree);
   label(input.id);
   ensure(

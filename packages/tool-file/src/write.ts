@@ -94,7 +94,13 @@ async function apply(
     } catch (e) {
       if (tmp) await unlink(tmp).catch(() => {});
       row.error = code(e);
-      if (row.status !== 'copied') row.status = 'failed';
+      if (row.status === 'copied')
+        return {
+          status: 'waiting' as const,
+          wait: { kind: 'reconciliation' as const, next: 'settle' as const, id: ctx.key,
+            operation: results, failure: row.error },
+        };
+      row.status = 'failed';
       return fail('WRITE_FAILED', results);
     }
   }

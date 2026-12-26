@@ -51,6 +51,8 @@ export type Slot = {
   past?: Frame[];
   version?: number;
   feedback?: Values;
+  recheck?: number;
+  reviewResume?: { action: 'revise'; feedback: string } | { action: 'recheck'; node: string; reason?: string } | { action: 'accept_current'; text: string };
 };
 export type Frame = {
   id: string;
@@ -83,8 +85,20 @@ export type Run = {
     | 'failed'
     | 'blocked';
   reason?: string;
+  /** User intent survives automatic recovery and independent system blockers. */
+  manualHold?: boolean;
+  pauseReasons?: string[];
   feedbackLimit: number;
 };
+export function pauseReasons(run: Run): string[] {
+  return run.pauseReasons ?? (run.reason ? [run.reason] : []);
+}
+
+export function addPauseReason(run: Run, reason: string) {
+  run.pauseReasons = [...new Set([...pauseReasons(run), reason])];
+  run.reason = reason;
+}
+
 export type Outcome =
   | { status:'return'; owner:string; reason:string }
   | { status: 'completed'; output: Values }
@@ -290,6 +304,12 @@ export function createWorkflow(opts: Options) {
         e.kind === 'feedback' && e.from === n.id && e.when === output.result,
     );
     if (back) {
+      if (back.reviewConfirmation) {
+        s.status = 'waiting';
+        s.reason = 'review_confirmation';
+        s.waits = [s.id + '-confirmation'];
+        return;
+      }
       if ((f.feedbackCounts?.[back.from] ?? 0) >= (back.limit ?? run.feedbackLimit)) {
         s.status = 'waiting';
         s.reason = 'feedback_limit';
@@ -423,16 +443,49 @@ export function createWorkflow(opts: Options) {
             s.status = 'pending';
           }
           if (s.status !== 'pending' || active.has(s.id)) continue;
-          if (s.reason === 'feedback_limit' && s.output) {
+          if ((s.reason === 'feedback_limit' || s.reason === 'review_confirmation') && s.output) {
             const back = f.graph.edges.find(
               (e): e is Extract<Edge, { kind: 'feedback' }> =>
                 e.kind === 'feedback' && e.from === n.id && e.when === s.output?.result,
             );
             if (!back) throw Error('INVALID_FEEDBACK ' + n.id);
+            const resume = s.reviewResume;
+            if (back.reviewConfirmation && !resume) throw Error('INVALID_REVIEW_RESUME');
+            if (s.reason === 'review_confirmation') {
+              if (!resume || !back.reviewConfirmation) throw Error('INVALID_REVIEW_RESUME');
+              if (resume.action === 'revise' &&
+                  (f.feedbackCounts?.[back.from] ?? 0) >= (back.limit ?? run.feedbackLimit)) {
+                s.status = 'waiting';
+                s.reason = 'feedback_limit';
+                s.waits = [s.id];
+                checkpoint(run, 'node.waiting', s);
+                changed = true;
+                continue;
+              }
+            }
             s.status = 'completed';
             delete s.waits;
             delete s.reason;
-            feedback(f, back, s.output);
+            if (resume?.action === 'recheck') {
+              for (const id of [resume.node, n.id]) {
+                const old = f.slots[id];
+                f.history.push(old);
+                f.slots[id] = fresh(f.graph.nodes.find(x => x.id === id)!, old.round);
+                f.slots[id].recheck = (old.recheck ?? 0) + 1;
+              }
+              f.slots[resume.node].state.recheckReason = resume.reason ?? '';
+              checkpoint(run, 'review.restarted', s);
+              changed = true;
+              continue;
+            }
+            if (resume?.action === 'accept_current') {
+              s.state.originalOutput = s.output;
+              s.output = { result: true, yes: resume.text };
+              checkpoint(run, 'review.unreviewed', s);
+              changed = true;
+              continue;
+            }
+            feedback(f, back, resume ? { no: resume.feedback } : s.output);
             checkpoint(run, 'feedback.started', s);
             changed = true;
             continue;
@@ -611,8 +664,7 @@ export function createWorkflow(opts: Options) {
         for (const s of slots(f)) if (s.status === 'paused') s.status = 'pending';
       run.status = 'running';
     } else if (action === 'pause') {
-      if (!['running', 'waiting'].includes(run.status)) throw Error('NOT_RUNNING');
-      run.status = 'pausing';
+      if (run.status === 'running' || run.status === 'waiting') run.status = 'pausing';
     } else {
       run.status = 'cancelling';
       const controller = controllers.get(run.id);

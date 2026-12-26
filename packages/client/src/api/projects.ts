@@ -178,6 +178,8 @@ export const projects = {
       signal,
     );
   },
+  controlRun: (runId: string, action: 'pause' | 'resume', expectedVersion: number) =>
+    request<Summary>('runs/' + encodeURIComponent(runId) + '/' + action, { expectedVersion }, 'POST'),
   /** Terminate the active root run (covers active descendants, even from a subgraph). */
   cancelRun: (runId: string, expectedVersion: number, signal?: AbortSignal) =>
     request<{ status?: string; version?: number }>(

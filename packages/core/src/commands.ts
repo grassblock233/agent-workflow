@@ -1,6 +1,8 @@
+import { isDeepStrictEqual } from 'node:util';
+import { applyReview } from './runs/review';
 import { Conflict, type Versioned } from '@weave/dao';
 import { consume, ok, submit, type Finished } from '@weave/tool';
-import { frames, slots, terminal, type Slot, type Values } from '@weave/workflow';
+import { addPauseReason, frames, slots, terminal, type Slot, type Values } from '@weave/workflow';
 import { inspectGit, verifyTree, type Tree } from '@weave/workflow-modules/task-execution';
 import { allSlots, memberShellWaits, canReconcile, evidence, summary, type Job } from '@weave/runtime/host';
 import type { Answer, ShellDecision, ShellPolicy, Summary, Workspace } from './public';
@@ -27,11 +29,20 @@ export function control(
   action: 'pause' | 'resume' | 'cancel',
   deps: ChangeDeps & { afterCommit(fn: () => void): void; schedule(id: string): void },
   reason?: string,
+  validateResume?: (job: Job) => void,
 ): Summary {
   return deps.change(id, ({ job, engine }) => {
     if (job.version !== expected) throw new Conflict('VERSION_CONFLICT', job.version);
-    if (action === 'pause' && reason !== undefined) job.run.reason = reason;
-    else if (action === 'resume') job.run.reason = undefined;
+    const run = job.run;
+    if (action === 'pause') {
+      if (reason === undefined) run.manualHold = true;
+      else addPauseReason(run, reason);
+    } else if (action === 'resume' && run.status === 'paused') {
+      validateResume?.(job);
+      delete run.manualHold;
+      delete run.pauseReasons;
+      delete run.reason;
+    }
     engine.command(job.run, action);
     deps.afterCommit(() => deps.schedule(id));
     return summary(job);
@@ -75,6 +86,9 @@ export function answer(
   if (!runId) throw Error('INTERACTION_NOT_FOUND');
   return deps.change(runId, ({ job, engine, rt }) => {
     const item = job.interactions[id];
+    if (item?.kind === 'review_confirmation' && !draft && decision === undefined &&
+        item.status === 'Consumed' && expected === item.revision - 2 &&
+        isDeepStrictEqual(item.answer, deps.clean(input))) return deps.clean(item);
     if (
       !item ||
       item.status !== 'Pending' ||
@@ -93,7 +107,15 @@ export function answer(
       ((slot.status !== 'waiting' || !slot.waits?.includes(id)) && !memberShellWaits(job, slot).includes(id))
     )
       throw new Conflict('STALE_INTERACTION');
-    let value = input;
+    let value = item.kind === 'reconciliation' ? deps.clean(input) : input;
+    if (item.kind === 'reconciliation') {
+      const details = item.details as Values | undefined;
+      if (typeof details?.operationId === 'string') {
+        const op = job.operations[details.operationId];
+        if (!op || op.source !== item.source || op.version !== details.version ||
+            id !== op.id + '-' + op.version) throw new Conflict('STALE_INTERACTION');
+      }
+    }
     if (decision !== undefined) {
       if (
         draft ||
@@ -115,9 +137,15 @@ export function answer(
       if (raw && (!/^\d+$/.test(raw) || Number(raw) < 1 || Number(raw) > maximum))
         throw Error('INVALID_OUTPUT_LIMIT 1-' + maximum);
     }
+    const review = item.kind === 'review_confirmation';
+    if (review) value = deps.clean(input);
     submit(item, expected, value, draft);
     if (!draft) {
-      if (item.kind === 'feedback_limit' && consume(item)[0][0] === '终止')
+      if (review) {
+        const action = applyReview(job, slot, item.details as import('@weave/tool').ReviewDetails, consume(item)[0][0]);
+        if (action === 'cancel') engine.command(job.run, 'cancel');
+        else engine.wake(job.run, id);
+      } else if (item.kind === 'feedback_limit' && consume(item)[0][0] === '终止')
         engine.command(job.run, 'cancel');
       else engine.wake(job.run, id);
     }

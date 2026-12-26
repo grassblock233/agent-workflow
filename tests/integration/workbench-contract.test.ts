@@ -156,7 +156,7 @@ test('同一工作流已有活动根运行时重复启动返回原运行', async
   assert.equal(second.runId, first.runId);
   const view = h.service.projectRunView(project.id, first.runId);
   assert.equal(view.status, 'waiting');
-  assert.deepEqual(view.actions, ['cancel']);
+  assert.deepEqual(view.actions, ['pause', 'cancel']);
   const pending = view.interactions.find((item) => item.status === 'Pending')!;
   h.service.answer(pending.id, pending.revision, {
     [pending.questions[0].id]: { selected: [], text: '继续' },
@@ -221,7 +221,8 @@ test('终态运行归档释放私有材料，历史只读且不能再保存为�
   await h.service.close();
 });
 
-test('模型凭据失效时系统暂停，恢复凭据后自动继续原调用', async (t) => {
+for (const manual of [false, true])
+test('恢复凭据后' + (manual ? '保留用户追加的手动暂停' : '自动继续原调用'), async (t) => {
   const transport = scripted(
     answer('', call('ask_user', { questions: [{ type: 'text', question: '稍后继续？' }] }, 'ask')),
     answer('完成'),
@@ -229,16 +230,15 @@ test('模型凭据失效时系统暂停，恢复凭据后自动继续原调用',
   const h = harness(t);
   // Replace the service with one bound to the scripted model.
   await h.service.close();
-  h.use(
-    new Service({
+  const openPauseService = () => new Service({
       filename: join(h.root, 'pause.db'),
       stateDir: join(h.root, 'pause-state'),
       templates: TEMPLATES,
       defaults: { ...defaults, key: 'initial-key' },
       client: (model: Model) => ({ ...transport.client, model }),
-    }),
-  );
-  const service = h.service;
+    });
+  h.use(openPauseService());
+  let service = h.service;
   const project = service.projects.create({
     name: '暂停工程',
     path: h.dir('pause-project'),
@@ -265,8 +265,30 @@ test('模型凭据失效时系统暂停，恢复凭据后自动继续原调用',
   assert.equal(paused.status, 'paused', paused.reason);
   assert.match(paused.reason ?? '', /^MODEL_UNAVAILABLE MISSING_CREDENTIAL/);
   const pausedVersion = paused.version;
+  if (manual) {
+    service.control(started.runId, paused.version, 'pause');
+    await service.idle();
+    const held = service.snapshot(started.runId);
+    assert.equal(held.manualHold, true);
+    assert.equal(held.reason, paused.reason);
+    assert.throws(() => service.control(started.runId, held.version, 'resume'), /MODEL_UNAVAILABLE/);
+    await service.close();
+    h.use(openPauseService());
+    service = h.service;
+    assert.throws(() => service.control(started.runId, held.version, 'resume'), /PROJECT_RECOVERY_PENDING/);
+    service.recover();
+    await service.idle();
+    assert.equal(service.snapshot(started.runId).manualHold, true);
+  }
   service.library.setCredential('default', service.library.current('providers', 'default').version, 'restored-key');
   await service.idle();
+  if (manual) {
+    const held = service.snapshot(started.runId);
+    assert.equal(held.status, 'paused');
+    assert.equal(transport.requests.length, 1);
+    service.control(started.runId, held.version, 'resume');
+    await service.idle();
+  }
   const resumed = service.snapshot(started.runId);
   assert.equal(resumed.status, 'completed', resumed.reason);
   assert.ok(resumed.version > pausedVersion);

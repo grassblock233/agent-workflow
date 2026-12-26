@@ -59,6 +59,19 @@ function draft(): Board {
   putTask(board, task('C', 'B', ['B']));
   return board;
 }
+test('修订任务必须声明获准 ID 和文件，执行中扩大范围要求重新审批', () => {
+  const board = draft();
+  board.revisionScope = { sha:'base', tasks:[{id:'R1',text:'校验'}] };
+  const a = { ...task('A'), files:['src/a.ts'], revisionIds:['R1'] };
+  assert.throws(() => putTask(board,{...a,revisionIds:['R2']},1),/REVISION_SCOPE_REQUIRED/);
+  assert.throws(() => putTask(board,{...a,files:[]},1),/REVISION_SCOPE_REQUIRED/);
+  assert.equal(putTask(board,a,1),2);
+  const live = approved();
+  live.board.revisionScope = board.revisionScope;
+  assert.throws(() => addTask(live.board,live.team,{kind:'supervisor',id:live.board.instance},
+    {...a,id:'extra',basis:'A',title:'夹带重构'},'extra'),/REPLAN_REQUIRED/);
+});
+
 function approved() {
   const board = draft();
   decide(board, finalize(board).digest, { kind: 'automatic', opinion: '' });

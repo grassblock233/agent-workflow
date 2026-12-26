@@ -1,5 +1,6 @@
 import type { Interaction, Values } from '@weave/contracts';
 import { toText } from '../api/index';
+import { ScopeDetails } from './ScopeDetails';
 
 type Task = {
   id: string;
@@ -214,6 +215,20 @@ function ExecutionPreview({ data }: { data: Values }) {
 export default function PromptDetails({ item }: { item: Interaction }) {
   if (item.details == null) return null;
   const data = item.details as Values;
+  if (item.kind === 'reconciliation' && data.operationId) {
+    const previous = data.previous as { action: string; note?: string } | undefined;
+    return (
+      <section className="stack">
+        <strong>{String(data.stage)} · {String(data.role)} · 第 {Number(data.attempt)} 次尝试</strong>
+        <pre>{String(data.summary)}</pre>
+        {typeof data.process === 'string' && (
+          <small>进程标识 {data.process}　{[data.exitReason, data.exitCode].filter(v => v != null).join(' · ')}</small>
+        )}
+        {previous && <p>上次选择「{previous.action}」 {previous.note}</p>}
+        <p role="status">{[data.failure, data.change, data.observed].filter(Boolean).join(' · ')}</p>
+      </section>
+    );
+  }
   if (item.kind === 'judge_unresolved' && data.materials && typeof data.materials === 'object')
     return (
       <>
@@ -239,6 +254,19 @@ export default function PromptDetails({ item }: { item: Interaction }) {
       CHECKPOINT_INTERRUPTED: '请求在保存完整响应前中断',
       CONTEXT_CAPACITY: '可用输入空间不足',
       NO_INPUT_BUDGET: '当前额度没有为输入留出空间',
+      HTTP_400: '请求参数有误，请检查模型配置和输入内容',
+      HTTP_401: '认证失败，请检查 API 密钥是否有效',
+      HTTP_402: '模型服务账户余额不足或有待付款项，请充值或完成付款后重试',
+      HTTP_403: '访问被拒绝，请检查账户和模型访问权限',
+      HTTP_404: '找不到接口或模型，请检查服务地址和模型名称',
+      HTTP_408: '请求超时，请稍后重试',
+      HTTP_413: '请求内容过大，请缩短输入后重试',
+      HTTP_422: '模型服务无法处理请求，请检查参数和输入格式',
+      HTTP_429: '请求受到限制，请稍后重试或检查账户配额',
+      HTTP_500: '模型服务内部错误，请稍后重试',
+      HTTP_502: '模型服务网关响应异常，请稍后重试',
+      HTTP_503: '模型服务暂时不可用，请稍后重试',
+      HTTP_504: '模型服务网关超时，请稍后重试',
     };
     const code = String(data.code ?? '');
     const usage = data.usage as Values | undefined;
@@ -263,6 +291,12 @@ export default function PromptDetails({ item }: { item: Interaction }) {
       </div>
     );
   }
+  if (item.kind === 'revision_scope') return (
+    <section className="stack">
+      <ScopeDetails data={data} />
+      <p>确认仅适用于本次候选，仍需独立复审。要求撤销将阻塞交付并保留现场，不会自动改写文件。</p>
+    </section>
+  );
   if (item.kind === 'team_plan') {
     const tasks = previewRecords(data.tasks);
     const members = previewRecords(data.members);
@@ -286,6 +320,7 @@ export default function PromptDetails({ item }: { item: Interaction }) {
             </summary>
             <p>依赖 {previewTextList(t.depends).join('、') || '无'}</p>
             <p>{String(t.description)}</p>
+            {Array.isArray(t.revisionIds) && <p>关联修订 {t.revisionIds.join('、')} · {previewTextList(t.files).join('、')}</p>}
             <p>交付目标　{String(t.target)}</p>
             <p>验证　{String(t.verification)}</p>
           </details>

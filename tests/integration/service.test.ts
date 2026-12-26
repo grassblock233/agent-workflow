@@ -1,9 +1,9 @@
 import { emptyRepository } from '../fixtures/git';
 import test, { type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { readFileSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { tmpdir } from 'node:os';
+import { serviceDirectory } from '../fixtures/service-directory';
 import { once } from 'node:events';
 import { Service, defaultGrants, DEFAULT_MODEL_WINDOW, DEFAULT_MAX_OUTPUT } from '@weave/core';
 import { AGENT_TOOL_GROUPS } from '@weave/client/agent-tools';
@@ -41,7 +41,7 @@ const graph: Graph = {
   ],
 };
 function setup(t: TestContext) {
-  const dir = mkdtempSync(join(tmpdir(), 'weave service '));
+  const { root: dir, open } = serviceDirectory(t, 'weave service ');
   emptyRepository(dir);
   const filename = join(dir, 'state.db');
   const path = '笔记.txt';
@@ -56,7 +56,7 @@ function setup(t: TestContext) {
     answer('好了', call('finish_task')),
   );
   const create = () =>
-    new Service({
+    open({
       filename,
       client: (m) => ({ ...client, model: m }),
       defaults: {
@@ -78,7 +78,6 @@ function setup(t: TestContext) {
     workflowId: flow.id,
     workspaceId: w.id,
   };
-  t.after(() => rmSync(dir, { recursive: true, force: true }));
   return { s, input, create, requests, dir, path: join(dir, path) };
 }
 const replies = (q: Interaction) => ({ [q.questions[0].id]: { text: '拒绝保存' } });
@@ -437,20 +436,19 @@ test('终态补证要求操作版本，同键只追加一次说明，文件恢�
 });
 
 test('旧默认模型以新版本提升额度，历史与显式能力限制保留', async (t) => {
-  const dir = mkdtempSync(join(tmpdir(), 'weave-output-'));
+  const { root: dir, open } = serviceDirectory(t, 'weave-output-');
   emptyRepository(dir);
-  t.after(() => rmSync(dir, { recursive: true, force: true }));
   const filename = join(dir, 'state.db');
   const transport = scripted(answer('已完成'));
   const defaults = {
     provider: { name: 'fixture', baseURL: model.baseURL, protocol: 'chat' as const },
     model: { name: 'fixture', providerId: 'default', id: 'fixture', window: 128_000, maxOutput: 8192 },
   };
-  const old = new Service({ filename, defaults });
+  const old = open({ filename, defaults });
   const custom = old.library.publish('models', { ...defaults.model, outputCapability: 8192 });
   await old.close();
 
-  const create = () => new Service({
+  const create = () => open({
     filename,
     defaults: { ...defaults, model: { ...defaults.model, maxOutput: 65_536 } },
     client: (pinned) => ({ ...transport.client, model: pinned }),
@@ -484,8 +482,7 @@ test('旧默认模型以新版本提升额度，历史与显式能力限制保�
 });
 
 test('DeepSeek 初始默认模型同步提升窗口和输出，保留编辑记录与第三方连接', async (t) => {
-  const dir = mkdtempSync(join(tmpdir(), 'weave-flash-'));
-  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const { root: dir, open } = serviceDirectory(t, 'weave-flash-');
   const provider = { name: 'DeepSeek', baseURL: 'https://api.deepseek.com', protocol: 'chat' as const };
   const next = {
     name: '默认模型', providerId: 'default', id: 'deepseek-flash', tools: true,
@@ -499,12 +496,12 @@ test('DeepSeek 初始默认模型同步提升窗口和输出，保留编辑记�
       maxOutput: scenario === 'old' ? 8192 : 65_536,
     };
     const connection = scenario === 'gateway' ? { ...provider, baseURL: 'https://gateway.example' } : provider;
-    const old = new Service({ filename, defaults: { provider: connection, model: prior } });
+    const old = open({ filename, defaults: { provider: connection, model: prior } });
     if (scenario === 'edited') old.library.publish('models', prior, 'default', 1);
     await old.close();
     const upgrade = scenario === 'initial' || scenario === 'old';
     for (let i = 0; i < 2; i++) {
-      const service = new Service({ filename, defaults: { provider, model: next } });
+      const service = open({ filename, defaults: { provider, model: next } });
       const row = service.library.current('models', 'default');
       assert.deepEqual(row.value, upgrade ? next : prior, scenario);
       assert.equal(row.version, upgrade || scenario === 'edited' ? 2 : 1, scenario);

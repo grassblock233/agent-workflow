@@ -575,6 +575,7 @@ export default function TeamWorkspace(props: TeamWorkspaceProps) {
           key={layerKey}
           graph={model.graph}
           layout={model.layout}
+          fitPaddingX={model.fitPaddingX}
           types={nodeTypes}
           readOnly
           dependenciesOnly

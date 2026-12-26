@@ -8,6 +8,7 @@ import type {
   Workflow,
 } from '@weave/contracts';
 import { buildTeamGraphModel, resolveTeamSelection } from '../run/teamLogic';
+import { edgeRouting } from './edgeRouting';
 
 export type OverviewItem = {
   key: string;
@@ -331,16 +332,7 @@ function arrangeRows(layer: OverviewLayer, boxes: OverviewBox[]): OverviewLayout
   const rowWidth = (row: OverviewBox[]) => row.reduce((w, b) => w + b.width + 36, -36);
   const body = Math.max(196, ...Array.from(rows.values(), rowWidth));
   const routes = new Map<number, OverviewRoute>();
-  const ports = new Map<OverviewBox, Map<string, number[]>>();
-  function port(box: OverviewBox, side: string, index: number) {
-    if (!ports.has(box)) ports.set(box, new Map());
-    const sides = ports.get(box)!;
-    if (!sides.has(side)) sides.set(side, []);
-    const group = sides.get(side)!;
-    const position = group.push(index) - 1;
-    return () => (position - (group.length - 1) / 2) * 14;
-  }
-  let left = 0, right = 0;
+  const { ports, port, lane: reserveLane, widths } = edgeRouting<OverviewBox>();
   const links = layer.graph.edges.flatMap((edge, index) => {
     const a = byId.get(endpoint(edge.from)), b = byId.get(endpoint(edge.to));
     if (!a || !b) return [];
@@ -349,12 +341,11 @@ function arrangeRows(layer: OverviewLayer, boxes: OverviewBox[]): OverviewLayout
     const side = back ? 'right' : distance > 1 ? 'left' : undefined;
     const feedback = edge.kind === 'feedback';
     const space = feedback ? Math.max(80, 52 + String(edge.limit ?? 3).length * 16) : 24;
-    const lane = (back ? right : left) + space / 2 + (feedback ? 0 : 8);
-    if (back) right += space;
-    else if (side) left += space;
+    const lane = side ? reserveLane(side, space) + (feedback ? 0 : 8) : 0;
     return [{ a, b, index, back, side, lane, feedback, space,
       out: port(a, side ?? 'bottom', index), into: port(b, side ?? 'top', index) }];
   });
+  const { left, right } = widths;
   let y = 12;
   const gap = 40;
   const bottoms = new Map<number, number>();

@@ -27,24 +27,14 @@ export default function PendingInteraction({
   return (
     <dialog
       ref={dialog}
-      className="pending-interaction"
+      className="proj-dialog pending-interaction"
       aria-labelledby="pending-interaction-title"
       onCancel={(event) => {
         event.preventDefault();
         onClose();
       }}
     >
-      <header>
-        <h2 id="pending-interaction-title">{item.title || '待处理事项'}</h2>
-        <button type="button" className="proj-btn" onClick={onClose}>
-          关闭
-        </button>
-      </header>
-      <p className="run-hint">
-        未提交的输入会自动保存。只有点击「提交回答」才会继续处理此待办。
-      </p>
-      {!online && <p role="status">正在重新连接，恢复后可继续处理。</p>}
-      <Todo item={item} online={online} refresh={refresh} />
+      <Todo item={item} online={online} refresh={refresh} onClose={onClose} />
     </dialog>
   );
 }

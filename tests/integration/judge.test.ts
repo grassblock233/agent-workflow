@@ -32,6 +32,58 @@ const graph: Graph = {
     { id: 'b', kind: 'data', from: ['merge', 'text'], to: ['out', 'text'] },
   ],
 };
+test('裁决请求失败保留现场，重启后手动继续一次', async (t) => {
+  const { s, workspaceId, create, requests } = environment(t, [
+    () => { throw Error('TIMEOUT'); },
+    answer('{"result":true}'),
+  ]);
+  const workflowId = s.library.publish('workflows', { name: '裁决', graph }).id;
+  const { runId } = await s.start({ workspaceId, workflowId });
+  await s.idle();
+  assert.equal(s.snapshot(runId).status, 'paused');
+  assert.deepEqual(s.snapshot(runId).pauseCodes, ['MODEL_REQUEST_FAILED']);
+  assert.equal(s.load(runId).run.root.slots.j.reason, 'TIMEOUT');
+  await s.close();
+  const next = create();
+  t.after(() => next.close());
+  next.recover();
+  await next.idle();
+  const held = next.snapshot(runId);
+  assert.equal(held.status, 'paused');
+  assert.equal(requests.length, 1);
+  next.control(runId, held.version, 'resume');
+  await next.idle();
+  assert.equal(next.snapshot(runId).status, 'completed');
+  assert.equal(requests.length, 2);
+});
+
+test('暂停允许在途裁决落盘，下一次请求等到继续', async (t) => {
+  let release!: () => void;
+  let started!: () => void;
+  const inFlight = new Promise<void>((resolve) => { started = resolve; });
+  const gate = new Promise<void>((resolve) => { release = resolve; });
+  const { s, workspaceId, requests } = environment(t, [
+    async () => { started(); await gate; return answer('invalid'); },
+    answer('{"result":true}'),
+  ]);
+  const workflowId = s.library.publish('workflows', { name: '裁决', graph }).id;
+  const { runId } = await s.start({ workspaceId, workflowId });
+  await inFlight;
+  try {
+    s.control(runId, s.snapshot(runId).version, 'pause');
+    assert.equal(s.snapshot(runId).status, 'pausing');
+  } finally {
+    release();
+  }
+  await s.idle();
+  assert.equal(requests.length, 1);
+  assert.equal(s.snapshot(runId).status, 'paused');
+  s.control(runId, s.snapshot(runId).version, 'resume');
+  await s.idle();
+  assert.equal(s.snapshot(runId).status, 'completed');
+  assert.equal(requests.length, 2);
+});
+
 for (const result of [true, false])
   test('D01 无工具判断透传原文 ' + result, async (t) => {
     const { s, dir, requests } = environment(t, [answer(JSON.stringify({ result }))]);

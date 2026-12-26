@@ -14,7 +14,11 @@ export const canvasDefaults = {
 
 export const canvasDots = { gap: 22, size: 1.2, color: 'var(--canvas-dot)' };
 
-export function CanvasControls({ onZoom, onFit }: { onZoom?: () => void; onFit?: () => void }) {
+export function CanvasControls({ onZoom, onFit, fit = canvasFit }: {
+  onZoom?: () => void;
+  onFit?: () => void;
+  fit?: import('@xyflow/react').FitViewOptions;
+}) {
   return (
     <>
       <MiniMap
@@ -32,7 +36,7 @@ export function CanvasControls({ onZoom, onFit }: { onZoom?: () => void; onFit?:
         onZoomIn={onZoom}
         onZoomOut={onZoom}
         onFitView={onFit}
-        fitViewOptions={canvasFit}
+        fitViewOptions={fit}
         showInteractive={false}
       />
     </>

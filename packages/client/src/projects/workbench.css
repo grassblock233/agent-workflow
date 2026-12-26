@@ -1006,39 +1006,117 @@ fieldset.properties[disabled] {
   gap: 6px;
 }
 
-/* ---- pending interaction dialog ---- */
-dialog.pending-interaction {
-  width: min(680px, calc(100% - 32px));
-  max-height: 82dvh;
-  padding: 0;
-  border: 1px solid var(--line);
-  border-radius: 16px;
-  background: var(--surface);
-  color: var(--ink);
-  overflow: hidden;
+/* 待办与 Shell 审批沿用工程弹窗，只有正文滚动。 */
+.proj-dialog:is(.pending-interaction, .shell-approval) {
+  --proj-dialog-width: 660px;
+  font-size: 13px;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
 }
-dialog.pending-interaction::backdrop {
-  background: rgb(20 25 29 / 42%);
-}
-dialog.pending-interaction > header {
-  display: flex;
-  align-items: center;
+:is(.pending-interaction, .shell-approval) .proj-dialog-head {
+  flex-flow: row nowrap;
+  align-items: flex-start;
   justify-content: space-between;
-  gap: 10px;
-  padding: 14px 18px 8px;
+  gap: 12px;
 }
-dialog.pending-interaction > header h2 {
-  margin: 0;
-  font-size: 17px;
-}
-dialog.pending-interaction > .run-hint {
-  padding: 0 18px;
-}
-dialog.pending-interaction .todo {
-  max-height: 62dvh;
+.approval-heading {
+  min-width: 0;
+  max-height: 20dvh;
   overflow: auto;
-  padding: 4px 18px 16px;
 }
+.approval-heading small {
+  display: block;
+  margin-top: 4px;
+  color: var(--muted);
+  font-size: 12px;
+}
+.approval-heading + button { flex: none; }
+:is(.pending-interaction, .shell-approval) .proj-dialog-body > * {
+  flex: none;
+  min-width: 0;
+}
+:is(.pending-interaction, .shell-approval) pre {
+  margin: 0;
+  padding: 10px 12px;
+  max-height: 32dvh;
+  overflow: auto;
+  white-space: pre-wrap;
+  background: var(--surface-soft);
+  border: 1px solid var(--line);
+  border-radius: 9px;
+}
+.shell-approval dl {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 6px 14px;
+}
+.shell-approval dt,
+.todo-details small,
+.todo-details p,
+.todo-skip,
+.todo-optional { color: var(--muted); }
+.shell-approval .proj-check { white-space: normal; }
+.todo-details,
+.todo-details > .stack {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.todo-details small { font-size: 12px; }
+.todo-details[data-kind='model_interrupted'] {
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface-soft);
+}
+.todo-details[data-kind='model_interrupted'] strong { color: var(--amber); }
+.todo-details[data-kind='model_interrupted'] p {
+  padding-top: 6px;
+  border-top: 1px solid var(--line);
+  font-size: 12px;
+}
+.review-filter { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.review-confirmation > .review-filter:first-of-type { position: sticky; top: 0; z-index: 1; background: Canvas; padding: 8px 0; }
+.review-confirmation { overflow-wrap: anywhere; }
+.review-confirmation pre { white-space: pre-wrap; }
+.todo-body fieldset {
+  min-inline-size: 0;
+  margin: 0;
+  border: 0;
+  padding: 0;
+}
+.todo-body legend {
+  max-width: 100%;
+  padding: 0 0 6px;
+  font-weight: 600;
+}
+.todo-body .choice + .choice,
+.todo-body .choice + textarea { margin-top: 6px; }
+.todo-body .question-card-option:has(:checked) {
+  background: var(--accent-soft);
+  border-color: var(--accent-line);
+}
+.todo-body .choice input { flex: none; margin: 0; }
+.todo-body textarea {
+  display: block;
+  width: 100%;
+  min-height: 60px;
+  padding: 8px 10px;
+  resize: vertical;
+  font: inherit;
+  color: var(--ink);
+  background: var(--surface-soft);
+  border: 1px solid var(--line-strong);
+  border-radius: 9px;
+}
+.todo-skip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 6px;
+  cursor: pointer;
+}
+.todo .proj-foot-status { max-height: 15dvh; overflow: auto; }
 
 /* ---- bottom panel tabs/readonly rows ---- */
 .studio-run-row.is-readonly {

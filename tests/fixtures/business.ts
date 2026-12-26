@@ -1,20 +1,19 @@
 import { emptyRepository } from './git';
 import type { TestContext } from 'node:test';
-import { mkdtempSync, rmSync, mkdirSync } from 'node:fs';
+import { mkdirSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { tmpdir } from 'node:os';
+import { serviceDirectory } from './service-directory';
 import { Service, defaultGrants, type Options } from '@weave/core';
 import type { Interaction } from '@weave/core/public';
 import { model, scripted, answer, call } from './model';
 export function environment(t: TestContext, responses: Parameters<typeof scripted>, options: Options = {}, git = true) {
-  const root = mkdtempSync(join(tmpdir(), 'weave test ')),
+  const { root, open } = serviceDirectory(t, 'weave test '),
     dir = join(root, '笔记');
   mkdirSync(dir);
   if (git) emptyRepository(dir);
-  t.after(() => rmSync(root, { recursive: true, force: true }));
   const { client, requests } = scripted(...responses);
   const create = () =>
-    new Service({
+    open({
       templates: resolve('templates'),
       filename: join(root, 'db'),
       worktrees: join(root, 'worktrees'),

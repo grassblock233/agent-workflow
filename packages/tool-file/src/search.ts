@@ -1,5 +1,5 @@
 import { readdir, stat, readFile } from 'node:fs/promises';
-import { createReadStream } from 'node:fs';
+import { closeSync, openSync, readSync } from 'node:fs';
 import { basename, join, relative, sep, matchesGlob } from 'node:path';
 import ignore, { type Ignore } from 'ignore';
 import { code, digest, target, type ReadAccess } from './paths';
@@ -56,17 +56,35 @@ async function* walk(
     else yield path;
   }
 }
-async function* lines(path: string) {
+// 搜索独占一个 Worker。按块读取，避免每行都创建 Promise。
+function* lines(path: string, buffer: Buffer) {
   const decoder = new TextDecoder('utf-8', { fatal: true });
-  let pending = '';
-  for await (const raw of createReadStream(path)) {
-    if (raw.includes(0)) throw Error('BINARY_FILE');
-    const parts = (pending + decoder.decode(raw, { stream: true })).split('\n');
-    pending = parts.pop()!;
-    for (const part of parts) yield part.replace(/\r$/, '');
+  const pending: string[] = [];
+  const fd = openSync(path, 'r');
+  try {
+    for (;;) {
+      const length = readSync(fd, buffer);
+      if (!length) break;
+      const raw = buffer.subarray(0, length);
+      if (raw.includes(0)) throw Error('BINARY_FILE');
+      const chunk = decoder.decode(raw, { stream: true });
+      let start = 0;
+      for (let end = chunk.indexOf('\n'); end >= 0; end = chunk.indexOf('\n', start)) {
+        let line = chunk.slice(start, end);
+        if (pending.length) {
+          line = pending.join('') + line;
+          pending.length = 0;
+        }
+        yield line.endsWith('\r') ? line.slice(0, -1) : line;
+        start = end + 1;
+      }
+      if (start < chunk.length) pending.push(chunk.slice(start));
+    }
+    const last = pending.join('') + decoder.decode();
+    if (last) yield last;
+  } finally {
+    closeSync(fd);
   }
-  pending += decoder.decode();
-  if (pending) yield pending;
 }
 export async function search(access: ReadAccess, kind: 'glob' | 'grep', query: Query): Promise<Page> {
   const { cursor, limit = 200, ...filter } = query;
@@ -83,7 +101,7 @@ export async function search(access: ReadAccess, kind: 'glob' | 'grep', query: Q
       throw Error('INVALID_CURSOR');
   }
   const page: Page = { rows: [], errors: [] };
-  const flags = filter.ignoreCase ? 'giu' : 'gu';
+  const flags = filter.ignoreCase ? 'iu' : 'u';
   let regex: RegExp;
   try {
     regex = new RegExp(
@@ -97,6 +115,8 @@ export async function search(access: ReadAccess, kind: 'glob' | 'grep', query: Q
   } catch {
     throw Error('INVALID_PATTERN');
   }
+  const matches = new RegExp(regex.source, flags + 'g');
+  const buffer = Buffer.allocUnsafe(64 * 1024);
   const mode = kind === 'glob' ? 'files' : (filter.mode ?? 'content');
   const lower = (s: string) => (filter.ignoreCase ? s.toLowerCase() : s);
   const mask = kind === 'glob' ? filter.pattern : filter.include;
@@ -153,11 +173,12 @@ export async function search(access: ReadAccess, kind: 'glob' | 'grep', query: Q
           row.start,
         );
       };
-      for await (const text of lines(file)) {
+      for (const text of lines(file, buffer)) {
         line++;
         for (const p of pending) p.parts.push(text);
         while (pending.length && pending[0].line + context <= line) if (flush()) return page;
-        for (const m of text.matchAll(regex)) {
+        if (!context && !regex.test(text)) continue;
+        for (const m of text.matchAll(matches)) {
           count++;
           if (mode === 'files') break;
           if (mode === 'content') {

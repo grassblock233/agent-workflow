@@ -93,16 +93,17 @@ export type NodeRound = {
 
 /**
  * Execution rounds of one node in the displayed frame: history slots plus the active slot,
- * deduplicated by round and ordered oldest first. Other nodes and frames are ignored.
+ * deduplicated by round and recheck and ordered oldest first. Other nodes and frames are ignored.
  */
 export function nodeRoundSlots(frame: PublicFrame, nodeId: string): NodeRound[] {
-  const rounds = new Map<number, NodeRound>();
+  const key = (slot: PublicSlot) => slot.round + '/' + (slot.recheck ?? 0);
+  const rounds = new Map<string, NodeRound>();
   for (const slot of frame.history) {
-    if (slot.node === nodeId) rounds.set(slot.round, { slot, current: false });
+    if (slot.node === nodeId) rounds.set(key(slot), { slot, current: false });
   }
   const current = frame.slots.find((slot) => slot.node === nodeId);
-  if (current) rounds.set(current.round, { slot: current, current: true });
-  return [...rounds.values()].sort((a, b) => a.slot.round - b.slot.round);
+  if (current) rounds.set(key(current), { slot: current, current: true });
+  return [...rounds.values()].sort((a, b) => a.slot.round - b.slot.round || (a.slot.recheck ?? 0) - (b.slot.recheck ?? 0));
 }
 
 /**

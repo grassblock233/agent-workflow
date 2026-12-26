@@ -1,7 +1,7 @@
 import { emptyRepository } from '../fixtures/git';
 import test, { type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { once } from 'node:events';
@@ -1157,7 +1157,7 @@ test('加载超大 MCP Schema 超出模型预算返回 TOOL_BUDGET_EXCEEDED 且�
 test('必需技能禁用时暂停尚未创建实例的等待运行', async (t) => {
   const { s } = environment(t, [answer('完成')]);
   t.after(() => s.close());
-  const dir = mkdtempSync(join(tmpdir(), 'weave-capability-wait-'));
+  const dir = mkdtempSync(join(realpathSync.native(tmpdir()), 'weave-capability-wait-'));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const project = s.projects.create({ name: '等待后能力工程', path: dir });
   emptyRepository(project.path);

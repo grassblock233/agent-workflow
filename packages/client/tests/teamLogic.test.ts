@@ -452,7 +452,7 @@ test('团队图复用普通 Agent 节点与任务依赖；同向合并、无自�
   assert.deepEqual(routes.map(e => e.team.kind), ['dependency', 'dependency', 'entry']);
   assert.equal(routes[0].team.side, undefined);
   assert.equal(routes[0].team.lane, undefined);
-  assert.equal(routes[1].team.side, true);
+  assert.equal(routes[1].team.side, 'right');
   assert.equal(cyclicModel.edges.length, 2);
   for (const memberNode of cyclicModel.members) {
     const pos = cyclicModel.layout[memberNode.id];
@@ -462,6 +462,21 @@ test('团队图复用普通 Agent 节点与任务依赖；同向合并、无自�
   // Cycle-safe layout does not throw or loop; the overview does not call it a dependency cycle.
   assert.deepEqual(dependencyRanks(['a', 'b'], [{ from: 'a', to: 'b' }, { from: 'b', to: 'a' }]), { a: 0, b: 1 });
   assert.deepEqual(dependencyRanks(['a', 'b'], [{ from: 'b', to: 'a' }]), { a: 1, b: 0 });
+
+  const parallel = buildTeamGraphModel({ team: team({
+    members: cyclic.members.slice(0, 3),
+    tasks: [
+      task({ id: 'A', title: '开发一', member: '数据库开发', owner: 'm-db', depends: [] }),
+      task({ id: 'B', title: '开发二', member: '后端开发', owner: 'm-api', depends: [] }),
+      task({ id: 'V', title: '核验', member: '前端开发', owner: 'm-ui', depends: ['A', 'B'] }),
+      task({ id: 'A2', title: '修正一', member: '数据库开发', owner: 'm-db', depends: ['V'] }),
+      task({ id: 'B2', title: '修正二', member: '后端开发', owner: 'm-api', depends: ['V'] }),
+    ],
+  }) });
+  const returns = (parallel.graph.edges as TeamGraphEdge[]).filter(e => e.from === 'm-ui');
+  assert.deepEqual(returns.map(e => [e.to, e.team.side]), [['m-db', 'left'], ['m-api', 'right']]);
+  const incoming = (parallel.graph.edges as TeamGraphEdge[]).filter(e => e.to === 'm-ui');
+  assert.deepEqual(incoming.map(e => e.team.into), [-7, 7]);
 
   // A three-member cycle has a backward edge without a direct reverse pair. It still gets a
   // lane offset so the arrow stays outside the cards.
@@ -477,6 +492,37 @@ test('团队图复用普通 Agent 节点与任务依赖；同向合并、无自�
   const backOnly = cycle3Model.edges.find((edge) => edge.key === 'm-ui->m-db')!;
   assert.ok(backOnly);
   assert.equal(backOnly.back, true);
+});
+
+test('团队图为同侧返回、跨层依赖和行间折线分配独立通道，保留依赖索引', () => {
+  for (const [ids, links] of [
+    ['ABC', 'AB BC CA CB'],
+    ['ABCD', 'AB BC CD AC AD'],
+    ['ABCDE', 'AE BE CE DE EA EB EC ED'],
+  ]) {
+    const members = [...ids].map(id => member(id, id));
+    const tasks = [
+      ...members.map(({ id }) => task({ id, title: id, owner: id, member: id })),
+      ...links.split(' ').map(id => task({ id, title: id, member: id[1], owner: id[1], depends: [id[0]] })),
+    ];
+    const model = buildTeamGraphModel({ team: team({ members, tasks }) });
+    const edges = model.graph.edges as TeamGraphEdge[];
+    assert.deepEqual(edges.slice(0, model.edges.length).map(e => e.team.key), model.edges.map(e => e.key));
+    const lanes = edges.filter(e => e.team.lane !== undefined);
+    assert.ok(lanes.length >= 2 && model.fitPaddingX > 0);
+    assert.equal(new Set(lanes.map(e => model.layout[e.from].x + e.team.lane!)).size, lanes.length);
+    for (const key of [
+      (e: TeamGraphEdge) => [e.from, e.team.side, e.team.out],
+      (e: TeamGraphEdge) => [e.to, e.team.side, e.team.into],
+    ]) {
+      assert.equal(new Set(edges.map(e => JSON.stringify(key(e)))).size, edges.length);
+    }
+    if (ids === 'ABCDE') {
+      const interior = lanes.filter(e => !e.team.side);
+      assert.deepEqual(interior.map(e => e.team.startGap), [0, 14]);
+      assert.deepEqual(interior.map(e => e.team.endGap), [0, 14]);
+    }
+  }
 });
 
 test('成员状态映射回普通节点状态；任务状态、负责人与依据可查', () => {

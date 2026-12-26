@@ -1,3 +1,4 @@
+import { ReviewHistory } from './ReviewHistory';
 import { useEffect, useMemo, useRef, useState, type ComponentProps, type ReactNode } from 'react';
 import WorkflowResult from './WorkflowResult';
 import type { Interaction, PublicFrame } from '@weave/contracts';
@@ -155,6 +156,7 @@ export function NodeInspector({
   const [pinnedRound, setPinnedRound] = useState<string | null>(null);
   const shownRound = selectNodeRound(rounds, pinnedRound);
   const slot = shownRound?.slot;
+  const review = view.boards?.flatMap(b => b.reviews ?? []).find(r => r.slot === slot?.id);
   const latestRound = rounds.find((round) => round.current) ?? rounds.at(-1);
   const viewingLatest = !!slot && slot.id === latestRound?.slot.id;
   useEffect(() => {
@@ -198,6 +200,15 @@ export function NodeInspector({
   const board = supervisor ? findTeamBoard(view, frame.id, selected) : undefined;
   const generation = teamForSlot(board, slot?.id);
   const isEnd = node?.type === 'end';
+  const decisions = isEnd ? (view.operations ?? []).flatMap(op => {
+    const last = op.decisions?.at(-1);
+    if (!last) return [];
+    const name = op.intent.publicName ?? op.intent.tool ?? op.intent.command ?? op.kind;
+    const description = last.outcome === 'verified' ? '收到实测结果，按凭证结算' :
+      last.action === 'skip' ? '已跳过，实际效果未验证，可能已生效' :
+      last.action === 'retry' ? '已交给 Agent 核查，原操作结果未验证' : undefined;
+    return description ? [<li key={op.id}>{String(name).slice(0, 240)} · {description}</li>] : [];
+  }) : [];
   const result = isEnd ? slot?.input : slot?.output;
   const portLabels = frame.portLabels?.[selected];
   const resultView = !chat && slot && result && Object.keys(result).length > 0 && (
@@ -235,7 +246,7 @@ export function NodeInspector({
           value={slot.id}
           options={rounds.map(({ slot: option }) => ({
             value: option.id,
-            label: `第 ${option.round} 轮${option.id === latestRound?.slot.id ? '（最新）' : ''}`,
+            label: `第 ${option.round} 轮${option.recheck ? ' · 复审 ' + option.recheck : ''}${option.id === latestRound?.slot.id ? '（最新）' : ''}`,
           }))}
           onChange={id => setPinnedRound(id === latestRound?.slot.id ? null : id)}
         />
@@ -262,6 +273,10 @@ export function NodeInspector({
         </section>
       ) : slot ? (
         <>
+          {slot.originalDecision && <details className="run-inspector-section">
+            <summary>原判断输出</summary><pre>{toText(slot.originalDecision)}</pre>
+          </details>}
+          {review && <ReviewHistory review={review} interactions={view.interactions}/>}
           {slot.reason && (slot.reason !== 'interaction' || !pending.length) && (
             <RunNotice key={JSON.stringify([slot.id, slot.reason])} kind="reason" text={slot.reason} />
           )}
@@ -271,6 +286,12 @@ export function NodeInspector({
               kind="waiting"
               text={pending.map(item => item.title).join('、')}
             />
+          )}
+          {decisions.length > 0 && (
+            <section className="run-inspector-section">
+              <strong>外部操作核对报告</strong>
+              <ul>{decisions}</ul>
+            </section>
           )}
           {resultView && (
             node && inlineResultNodes.has(node.type) ? resultView : (

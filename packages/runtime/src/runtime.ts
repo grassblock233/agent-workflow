@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { actions, choices, conflict, legacyFailure, manualResult, missingShellExit, observation, summary, type Action } from './reconciliation';
 import { judgeRequest, decision } from './judge';
 import { readFileSync, realpathSync } from 'node:fs';
 import {
@@ -47,6 +48,7 @@ import {
   binaryOutput,
   slots,
   type Run,
+  addPauseReason,
   type Frame,
   type Slot,
   type Execution,
@@ -243,12 +245,8 @@ export function definition(c: Catalog, config: Values): AgentDefinition {
 function paths(intent: Values) {
   return (intent.paths ?? []) as string[];
 }
-const continueShell = '已确认进程未启动或已结束，按工具失败继续';
-function missingShellExit(op: Operation) {
-  return op.kind === 'shell' && op.intent.background === false && op.status === 'unknown' && !op.exit;
-}
 export function evidence(op: Operation, workspace: Workspace): Finished | undefined {
-  if (op.kind === 'shell' && op.exit?.confirmed && op.exit.process_id === op.intent.process_id) {
+  if (op.kind === 'shell' && op.exit?.confirmed === true && op.intent.process_id && op.exit.process_id === op.intent.process_id) {
     if (op.intent.background)
       return ok({ process_id: op.exit.process_id, cwd: op.exit.cwd, status: 'exited', exit: op.exit });
     return op.exit.reason === 'exit' && op.exit.code === 0
@@ -256,7 +254,15 @@ export function evidence(op: Operation, workspace: Workspace): Finished | undefi
       : fail(op.exit.reason === 'timeout' ? 'TIMEOUT' : 'COMMAND_FAILED', op.exit);
   }
   if (op.kind !== 'files') return;
+  const rows = fileStates(op, workspace);
+  if (!rows?.length || rows.includes('unknown') || rows.includes('copied')) return;
+  return rows.every((x) => x === 'changed')
+    ? ok({ verified: rows })
+    : fail(rows.every((x) => x === 'absent') ? 'NOT_APPLIED' : 'PARTIAL', rows);
+}
+function fileStates(op: Operation, workspace: Workspace) {
   const changes = op.intent.changes as { path: string; dest: string; before?: string; after?: string }[];
+  if (!Array.isArray(changes)) return;
   const inspect = (path: string) => {
     try {
       if (realpathSync(path) !== path) return 'UNKNOWN';
@@ -266,18 +272,15 @@ export function evidence(op: Operation, workspace: Workspace): Finished | undefi
     }
   };
   const prefix = workspace.path + (process.platform === 'win32' ? '\\' : '/');
-  const rows = changes.map((c) => {
+  return changes.map((c) => {
     if (!c.path.startsWith(prefix) || !c.dest.startsWith(prefix)) return 'unknown';
     const current = inspect(c.path),
       dest = inspect(c.dest);
     if (dest === c.after && (c.path === c.dest || current === undefined)) return 'changed';
+    if (c.path !== c.dest && c.after && dest === c.after && current === c.before && c.before) return 'copied';
     if (current === c.before && (c.path === c.dest || dest === undefined)) return 'absent';
     return 'unknown';
   });
-  if (rows.includes('unknown')) return;
-  return rows.every((x) => x === 'changed')
-    ? ok({ verified: rows })
-    : fail(rows.every((x) => x === 'absent') ? 'NOT_APPLIED' : 'PARTIAL', rows);
 }
 type AgentOptions = {
   requireFinalText?: boolean;
@@ -665,6 +668,11 @@ export class Runtime {
     };
     return ok(data);
   }
+  private interactionId(wait: Wait) {
+    if (wait.kind === 'interaction') return wait.id;
+    const op = wait.kind === 'reconciliation' && this.job.operations[wait.id];
+    return op ? op.id + '-' + op.version : undefined;
+  }
   private stopAssignments(
     state: TeamState,
     member: TeamMember,
@@ -675,8 +683,10 @@ export class Runtime {
     const instance = this.job.agents[member.instanceId];
     const last = instance?.invocations.at(-1);
     if (last)
-      for (const wait of waits(last))
-        if (wait.kind === 'interaction') waiting.push(wait.id);
+      for (const wait of waits(last)) {
+        const id = this.interactionId(wait);
+        if (id) waiting.push(id);
+      }
     for (const assignment of member.assignments) {
       const status = statusOfAssignment(assignment);
       if (status !== 'pending' && status !== 'running') continue;
@@ -1034,8 +1044,14 @@ export class Runtime {
     const message = errorMessage(error);
     const code = modelPauseCode(error) ?? 'MODEL_UNAVAILABLE';
     const id = model?.credential ?? model?.id ?? message.split(' ').slice(1).join(' ');
-    this.job.run.status = 'pausing';
-    this.job.run.reason = 'MODEL_UNAVAILABLE ' + code + ' ' + (id || '');
+    const run = this.job.run;
+    if (ctx.signal.aborted || run.status === 'cancelling') return { status: 'cancelled' as const };
+    run.status = 'pausing';
+    if (code === 'MODEL_UNAVAILABLE') {
+      const failure = /^[A-Z][A-Z0-9_]{1,63}$/.test(message) ? message : 'MODEL_REQUEST_FAILED';
+      addPauseReason(run, 'MODEL_REQUEST_FAILED ' + failure);
+      ctx.slot.reason = failure;
+    } else addPauseReason(run, 'MODEL_UNAVAILABLE ' + code + ' ' + (id || ''));
     try {
       ctx.save('model.unavailable');
     } catch {
@@ -1059,7 +1075,9 @@ export class Runtime {
           if (!op) return;
           op.exit = { ...exit };
           if (op.intent.background && exit.confirmed && op.evidence) op.status = 'confirmed';
-          op.version++;
+          // Keep an open question addressable until settlement checks the new evidence.
+          const pending = this.job.interactions[op.id + '-' + op.version];
+          if (!pending || !['Pending', 'Answered'].includes(pending.status)) op.version++;
           if (!op.intent.background) this.recordExit();
         },
         owner: agent
@@ -1090,9 +1108,9 @@ export class Runtime {
       this.job.cleanup = [...new Set([...(this.job.cleanup ?? []), 'EXIT_CHECKPOINT_FAILED'])];
     }
   }
-  private proof(op: Operation, cwd: string) {
+  private proofWorkspace(op: Operation, cwd: string) {
     const ws = this.current();
-    if (cwd === ws.path) return evidence(op, ws);
+    if (cwd === ws.path) return ws;
     if (
       cwd !== op.cwd ||
       !Object.values(this.job.operations).some(
@@ -1104,7 +1122,24 @@ export class Runtime {
       )
     )
       return;
-    return evidence(op, { ...ws, path: cwd });
+    return { ...ws, path: cwd };
+  }
+  private proof(op: Operation, cwd: string) {
+    const ws = this.proofWorkspace(op, cwd);
+    if (!ws) return;
+    if (op.kind !== 'stop') return evidence(op, ws);
+    const id = op.intent.process_id;
+    if (!id) return;
+    const shell = Object.values(this.job.operations).find(o =>
+      o.kind === 'shell' && o.intent.background === true && o.intent.process_id === id &&
+      o.intent.owner === op.intent.owner && o.cwd === op.cwd);
+    const exit = shell?.exit;
+    if (exit?.confirmed === true && exit.process_id === id)
+      return ok({ process_id: id, reason: exit.reason, code: exit.code });
+  }
+  private observe(op: Operation) {
+    const ws = op.kind === 'files' && this.proofWorkspace(op, op.cwd ?? this.ws.path);
+    return observation(op, ws ? fileStates(op, ws) : undefined);
   }
   log(slot: Slot, type: string, detail: unknown) {
     this.job.trace.push({
@@ -1155,15 +1190,28 @@ export class Runtime {
         const op = this.job.operations[wait.id];
         if (!op) throw Error('MISSING_INTENT');
         const id = op.id + '-' + op.version;
-        const options = ['提交核对依据', '终止'];
-        if (role !== undefined && missingShellExit(op)) options.splice(1, 0, continueShell);
+        const agent = role !== undefined && ['shell', 'stop', 'files', 'mcp'].includes(op.kind);
+        const options = agent ? choices(op).map(key => actions[key]) : ['提交核对依据', '终止'];
+        const prior = op.retryOf && this.job.operations[op.retryOf]?.decisions?.at(-1);
+        const last = op.decisions?.at(-1);
+        const observed = agent ? this.observe(op) : '';
+        const details = agent ? {
+          operationId: op.id, version: op.version,
+          stage: ctx.node?.label ?? ctx.node?.id ?? ctx.slot.id, role,
+          summary: this.redact.text(summary(op)).slice(0, 500), failure: op.failure, observed,
+          process: op.intent.process_id,
+          exitReason: op.exit?.reason, exitCode: op.exit?.code,
+          change: last && (last.observation === observed ? '证据无变化' : '证据已变化'),
+          attempt: op.attempt ?? 1,
+          previous: prior && { action: actions[prior.action], note: prior.note },
+        } : op;
         this.prompt(ctx.slot, id, {
           kind: 'reconciliation',
           title: '外部操作结果未知',
-          details: op,
+          details,
           questions: [
             ...choose('reconciliation', '如何处理？', options).questions,
-            { question: '核对依据', type: 'text', required: false },
+            { question: agent ? '补充说明' : '核对依据', type: 'text', required: false },
           ],
         });
         ids.push(id);
@@ -1176,28 +1224,46 @@ export class Runtime {
     if (wait.kind === 'reconciliation') {
       const op = this.job.operations[wait.id];
       const question = this.job.interactions[op.id + '-' + op.version];
-      let acceptFailure = false;
+      if (entry.key !== op.id || (op.source && op.source !== ctx.slot.id) ||
+          (question && (question.source !== ctx.slot.id || question.kind !== 'reconciliation')))
+        throw Error('STALE_INTERACTION');
+      let result = this.proof(op, cwd);
       if (question?.status === 'Answered') {
         const answer = consume(question);
-        if (answer[0][0] === '终止') throw Error('UNRESOLVED_EFFECT');
-        acceptFailure = answer[0][0] === continueShell && missingShellExit(op);
-        if (answer[1]?.[0]?.trim()) (op.remarks ??= []).push(this.redact.text(answer[1][0].trim()));
-        op.version++;
-      }
-      const result = this.proof(op, cwd) ?? (acceptFailure
-        ? fail('SHELL_RESULT_UNKNOWN', {
+        const selected = answer[0][0];
+        const note = this.redact.text(answer[1]?.[0]?.trim() ?? '');
+        if (note) (op.remarks ??= []).push(note);
+        const action = (Object.keys(actions) as Action[]).find(key => actions[key] === selected);
+        const details = question.details as Values | undefined;
+        if (action && details?.operationId === op.id && details.version === op.version) {
+          const allowed = choices(op).includes(action);
+          (op.decisions ??= []).push({
+            version: op.version, action, ...(note ? { note } : {}),
+            observation: String(details.observed),
+            outcome: result ? 'verified' : allowed ? 'unknown' : 'restricted',
+          });
+          if (!result && allowed && (action === 'skip' || action === 'retry'))
+            result = manualResult(op, action, note || undefined);
+        } else if (!result && selected === legacyFailure && missingShellExit(op)) {
+          result = fail('SHELL_RESULT_UNKNOWN', {
             process_id: op.intent.process_id,
             hint: '用户确认进程未启动或已结束，退出结果未知。请先核查已有影响，勿自动重试原命令。',
-          })
-        : undefined);
+          });
+        }
+        op.version++;
+        if (!result && selected === '终止') throw Error('UNRESOLVED_EFFECT');
+      } else if (result && question) invalidate(question);
       if (result) {
         op.status =
-          result.status === 'success' ? 'confirmed' : result.code === 'NOT_APPLIED' ? 'absent' : 'partial';
-        op.evidence = result;
+          result.status === 'success' ? 'confirmed' : result.code === 'NOT_APPLIED' ? 'absent' :
+            op.kind === 'mcp' && result.code === 'OPERATION_SKIPPED' ? 'unknown' : 'partial';
+        // The user's direction is delivered through the tool entry. Keep external evidence intact.
+        if (result.status === 'success' || !['OPERATION_SKIPPED', 'AGENT_RETRY_REQUESTED'].includes(result.code))
+          op.evidence = result;
         op.version++;
         entry.result = result;
         ctx.save('operation.reconciled');
-        this.config.locks.clear(paths(op.intent));
+        if (op.kind === 'files') this.config.locks.clear(paths(op.intent));
       }
       return result;
     }
@@ -1223,6 +1289,7 @@ export class Runtime {
       signal: signal ?? ctx.signal,
       paused: ctx.paused,
       policy: (call) => this.policy(call.name),
+      beforeIntent: settle ? intent => conflict(Object.values(this.job.operations), intent as Values) : undefined,
       emit: (payload) =>
         this.config.notify({
           runId: this.job.run.id,
@@ -1233,8 +1300,9 @@ export class Runtime {
       save: (entry) => {
         if (entry?.intent !== undefined) {
           const intent = entry.intent as Values;
-          const op = (this.job.operations[entry.key] ??= {
+          const op: Operation = (this.job.operations[entry.key] ??= {
             id: entry.key,
+            invocationId,
             source: ctx.slot.id,
             cwd,
             kind: String(intent.kind),
@@ -1242,10 +1310,23 @@ export class Runtime {
             status: 'unknown',
             version: 1,
           });
+          if (entry.result?.status === 'waiting' && entry.result.wait.kind === 'reconciliation') {
+            op.invocationId ??= invocationId;
+            op.failure ??= entry.result.wait.failure ?? (op.exit ? 'EXIT_UNCONFIRMED' : 'RESULT_MISSING');
+          }
+          if (!op.attempt && settle && op.kind === 'shell' && !intent.background) {
+            const operations = Object.values(this.job.operations);
+            const prior = operations.findLast(other => other.invocationId === invocationId &&
+              other.decisions?.at(-1)?.action === 'retry' && other.decisions.at(-1)?.outcome === 'unknown' &&
+              !operations.some(next => next.retryOf === other.id));
+            if (prior) op.retryOf = prior.id;
+            op.attempt = (prior ? prior.attempt ?? 1 : 0) + 1;
+          }
           if (
             entry.result &&
             entry.result.status !== 'waiting' &&
             entry.result.status !== 'cancelled' &&
+            !op.decisions?.some(d => d.action === 'skip' && d.outcome === 'unknown') &&
             op.status === 'unknown'
           ) {
             op.status =
@@ -1277,6 +1358,7 @@ export class Runtime {
     const config = ctx.node.config;
     const retries = Number(config.retries ?? 1);
     while (state.result === undefined) {
+      if (ctx.paused()) return { status: 'paused' };
       const request = judgeRequest(ctx, model);
       let reply;
       try {
@@ -1706,7 +1788,8 @@ export class Runtime {
     if(!agent || agent.scope!==scope)throw Error('FOREIGN_INSTANCE');
     const inv=agent.invocations.at(-1);
     if(inv)for(const wait of waits(inv)){
-      const pending=this.job.interactions[wait.id];
+      const key = this.interactionId(wait);
+      const pending = key && this.job.interactions[key];
       if(pending)invalidate(pending,true);
     }
     cancel(agent);

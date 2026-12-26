@@ -341,6 +341,13 @@ test('节点轮次：当前帧历史与当前槽位合并、去重并按轮次�
   assert.deepEqual(nodeRoundSlots(root, 'missing'), []);
 });
 
+test('同轮复审保留每次独立报告的选择入口', () => {
+  const root = frame('root',{ nodes:[node('review','agent')], edges:[] },
+    [slot('again','review','completed',{ round:1, recheck:1 })],
+    {history:[slot('first','review','completed',{round:1})]});
+  assert.deepEqual(nodeRoundSlots(root,'review').map(r => r.slot.id),['first','again']);
+});
+
 test('节点轮次：默认跟随最新轮，固定旧轮不受新轮次影响', () => {
   const rounds = (currentRound: number, historyRounds: number[]) =>
     nodeRoundSlots(

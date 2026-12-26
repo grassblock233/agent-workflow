@@ -1,4 +1,4 @@
-import test, { type TestContext } from 'node:test';
+import test from 'node:test';
 import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
 import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
@@ -11,16 +11,18 @@ import { HostProxy } from '../src/main/host-proxy';
 const REPO_ROOT = fileURLToPath(new URL('../../../', import.meta.url));
 const TEMPLATES = resolve(REPO_ROOT, 'templates');
 
-function workspace(t: TestContext) {
-  const root = mkdtempSync(join(tmpdir(), 'weave desktop proxy host '));
-  t.after(() => rmSync(root, { recursive: true, force: true }));
-  return root;
-}
-
 test('真实 Host：代理完成 session、CSRF 写入与 SSE ready 事件', async (t) => {
-  const root = workspace(t);
+  const root = mkdtempSync(join(tmpdir(), 'weave desktop proxy host '));
+  // Windows keeps the SQLite files locked until the host closes.
+  let server: Awaited<ReturnType<typeof startServer>> | undefined;
   const credential = randomBytes(32).toString('hex');
-  const server = await startServer({
+  const proxy = new HostProxy({ generation: 'real-1', credential, timeoutMs: 3000 });
+  t.after(async () => {
+    proxy.dispose();
+    await server?.close();
+    rmSync(root, { recursive: true, force: true });
+  });
+  server = await startServer({
     templates: TEMPLATES,
     database: join(root, 'workflows.sqlite'),
     stateDir: join(root, 'state'),
@@ -28,9 +30,6 @@ test('真实 Host：代理完成 session、CSRF 写入与 SSE ready 事件', asy
     auth: 'bridge',
     credential,
   });
-  t.after(() => server.close());
-  const proxy = new HostProxy({ generation: 'real-1', credential, timeoutMs: 3000 });
-  t.after(() => proxy.dispose());
   proxy.attach(server.address);
   await proxy.verify();
 

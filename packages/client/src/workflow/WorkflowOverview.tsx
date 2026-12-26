@@ -199,7 +199,7 @@ export function overviewScene(view: OverviewView, types: NodeCatalog, cards: Flo
                 ) : item.status ? (
                   <small>{item.status}</small>
                 ) : slot ? (
-                  <small>{status(slot.status)}</small>
+                  <small>{slot.reason === 'review_confirmation' ? '打回确认' : status(slot.status)}{slot.round > 1 && ' · 第 ' + slot.round + ' 轮'}</small>
                 ) : null}
               </button>
             </div>

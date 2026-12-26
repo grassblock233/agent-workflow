@@ -45,7 +45,7 @@ await Promise.all([submit(true),submit(true)]);assert.equal(requests,2);
     `module.exports=fn=>{let pending;return ()=>pending??=fn().finally(()=>pending=undefined)}`,
   ],
 };
-function plan(names: string[], reuse?: string) {
+function plan(names: string[], reuse?: string, revisionIds?: string[]) {
   return answer(
     '',
     ...names.map((name) => call('create_agent', { name, template: 'executor' }, 'create-' + name)),
@@ -57,6 +57,7 @@ function plan(names: string[], reuse?: string) {
           title: member,
           member,
           description: '实现' + member,
+          ...(reuse && { revisionIds, files: ['guard.cjs'] }),
           target: files[member][0],
           verification: '运行删除测试',
           tree: ['B', 'C'].includes(member) ? 'W2' : 'W1',
@@ -79,7 +80,7 @@ function result(r: Request) {
   assert.ok(block?.type === 'tool-result');
   return JSON.parse(block.content);
 }
-function verify(pass: boolean) {
+function verify(pass: boolean, ids: string[] = []) {
   return [
     answer(pass ? summary : '第一轮总结'),
     answer(
@@ -98,7 +99,13 @@ function verify(pass: boolean) {
       assert.equal(fact.success, pass);
       return answer(
         '',
-        call('submit_review', { verdict: pass ? 'passed' : 'failed', evidenceRefs: [fact.ref] }),
+        call('submit_review', { verdict: pass ? 'passed' : 'failed', evidenceRefs: [fact.ref],
+          ...(pass && { checks: ids.map(revisionId => ({
+            revisionId, resolved:true, result:'删除测试通过', evidenceRefs:[fact.ref],
+          })) }),
+          ...(!pass && { issues: ['快速双击','两次请求','确认和取消','回归测试'].map((title,index) => ({
+            title, severity: 'major', reason: title, suggestion: '建议-' + index, locations: [], evidenceRefs: [fact.ref],
+          })) }) }),
       );
     },
     answer(pass ? passed : failed),
@@ -143,8 +150,15 @@ function claim(member: string, task: string, revision = 1) {
   };
 }
 const accepted = (member: string) => answer(member + ' 已认领');
-for (const dirty of [false, true])
-  test('G01–G06 两轮删除功能，工作树交接、实际测试、审批重启与显式写文件 ' + dirty, async (t) => {
+const browserTest = process.argv.includes('--review-workbench');
+const scenarios = browserTest ? ['allow', 'addition'] : ['clean', 'recheck', 'reject', 'stop'];
+for (const scenario of scenarios)
+  test('G01–G06 两轮删除功能，工作树交接、实际测试、审批重启与显式写文件 ' + scenario, async (t) => {
+    const dirty = scenario === 'recheck';
+    const addition = scenario === 'addition';
+    const flagged = ['allow', 'reject', 'stop'].includes(scenario);
+    const ids = addition ? ['R1'] : ['R1', 'R2', 'R3'];
+    const workbench = browserTest ? await import('../e2e/review-live') : undefined;
     let release!: () => void,
       h1 = '';
     const gate = new Promise<void>((yes) => (release = yes));
@@ -241,21 +255,69 @@ for (const dirty of [false, true])
       answer('已通知'),
       ...Array(15).fill(team),
       ...verify(false),
+      ...(dirty ? verify(false).slice(1) : []),
       (r: Request) => {
         const block = r.messages.at(-1)!.content[0];
         assert.ok(block.type === 'text');
-        assert.ok(block.text.includes(failed));
+        assert.ok((addition || block.text.includes('快速双击')) && block.text.includes('防重复提交'));
+        assert.doesNotMatch(JSON.stringify(r.messages), /建议-[23]/);
         h1 = JSON.parse(block.text.split('\n').at(-1)!.replace('当前草稿与可复用候选 ', '')).candidate.sha;
-        return plan(['D2'], h1);
+        return plan(['D2'], h1, ids);
       },
       answer('修订'),
       wake('D2'),
       answer('已通知'),
       claim('D2', 'D2'),
       accepted('D2'),
-      submit('D2'),
+      flagged
+        ? answer(
+            '',
+            call('write_file', {
+              path: 'guard.cjs',
+              content:
+                files.D2[1] +
+                (scenario === 'stop' ? '\n// guard'.repeat(119) : '') +
+                '\nconst unrelatedTheme = "purple";',
+            }),
+            call('submit_task_result', { files: ['guard.cjs'] }),
+          )
+        : submit('D2'),
       answer('修复完成'),
-      ...verify(true),
+      (r: Request) => {
+        const input = JSON.parse(prompt(r));
+        assert.deepEqual(
+          input.scope.tasks.map((x: { id: string }) => x.id),
+          ids,
+        );
+        assert.equal(input.scope.sha, h1);
+        assert.equal(r.tools?.length ?? 0, 0);
+        assert.equal(input.changes.length, scenario === 'stop' ? 120 : flagged ? 2 : 1);
+        assert.match(input.changes[0].text, /pending/);
+        const audit: unknown[] = [{ index: 0, revisionId: 'R1' }];
+        if (scenario === 'stop')
+          return answer(
+            JSON.stringify(input.changes.map((_: unknown, index: number) => ({ index, revisionId: 'R1' }))),
+          );
+        if (flagged) {
+          assert.match(input.changes[1].text, /unrelatedTheme/);
+          audit.push({ index: 1, reason: '主题配置与防重复提交无关', impact: '改变界面配色' });
+        }
+        return answer(JSON.stringify(audit));
+      },
+      ...(scenario === 'stop'
+        ? [
+            (r: Request) => {
+              const { changes } = JSON.parse(prompt(r));
+              assert.equal(changes.length, 1);
+              assert.equal(changes[0].line, 121);
+              assert.match(changes[0].text, /unrelatedTheme/);
+              return answer(
+                JSON.stringify([{ index: 0, reason: '主题配置与防重复提交无关', impact: '改变界面配色' }]),
+              );
+            },
+          ]
+        : []),
+      ...verify(true, ids),
     ]);
     const { dir, requests } = env;
     let s = env.s;
@@ -316,6 +378,45 @@ for (const dirty of [false, true])
       const q = await pending('shell_approval');
       s.answer(q.id, q.revision, {}, false, 'approve');
     }
+    if (dirty) {
+      const firstReport = await pending('review_confirmation');
+      const original = firstReport.details as import('@weave/tool').ReviewDetails;
+      s.answer(firstReport.id,firstReport.revision,{[firstReport.questions[0].id]:{text:JSON.stringify({
+        binding:original.binding, requestId:'recheck', action:'recheck', reason:'重新运行验证',
+      })}});
+      const q = await pending('shell_approval');
+      s.answer(q.id,q.revision,{},false,'approve');
+      const again = await pending('review_confirmation');
+      const next = again.details as import('@weave/tool').ReviewDetails;
+      assert.notEqual(again.id,firstReport.id);
+      assert.equal(next.binding.candidateSha,original.binding.candidateSha);
+      assert.equal(next.used,0);
+    }
+    const confirmation = await pending('review_confirmation');
+    const { binding, issues } = confirmation.details as import('@weave/tool').ReviewDetails;
+    assert.equal(issues.length, 4);
+    assert.equal(snap().boards![0].teams.length, 1);
+    if (workbench) {
+      await workbench.reviewLive(s, project.id, runId, 'submit', addition);
+    } else {
+      const payload = { binding, requestId: 'example', action: 'revise',
+        decisions: issues.map((i,index) => ({ issueId: i.id, action: ['fix','fix','defer','accept_risk'][index], reason: '保留' })),
+        additions: [{ text: '防重复提交' }], generalInstruction: '保持现有架构' };
+      const send = (data: unknown) => ({ [confirmation.questions[0].id]: { text: JSON.stringify(data) } });
+      const saved = s.answer(confirmation.id, confirmation.revision, send(payload), true);
+      await s.close();
+      s = env.create();
+      s.recover();
+      const restored = await pending('review_confirmation');
+      assert.deepEqual(restored.draft, saved.draft);
+      assert.throws(() => s.answer(saved.id, saved.revision, send({ ...payload, decisions: [] })));
+      assert.throws(() => s.answer(saved.id, saved.revision, send({ ...payload, binding: {...binding,candidateSha:'invalid'} })));
+      assert.throws(() => s.answer(saved.id, saved.revision, send({ ...payload, decisions: issues.map(() => payload.decisions[0]) })));
+      assert.throws(() => s.answer(saved.id, saved.revision, send({ ...payload, additions:[{text:' '}] })));
+      const receipt = s.answer(saved.id, saved.revision, send(payload));
+      assert.deepEqual(s.answer(saved.id, saved.revision, send(payload)), receipt);
+      assert.throws(() => s.answer(saved.id, saved.revision, send({ ...payload, additions: [] })));
+    }
     const second = await pending('team_plan');
     assert.deepEqual(snap().deliveries, []);
     assert.equal(snap().boards![0].teams.length, 1);
@@ -325,6 +426,33 @@ for (const dirty of [false, true])
     assert.equal((await pending('team_plan')).id, second.id);
     assert.throws(() => reply(s, first, '批准'));
     reply(s, second, '批准');
+    const check = await pending('revision_scope');
+    const report = check.details as { findings: { path: string; line: number; reason: string }[]; warning?: string };
+    assert.equal(report.warning, undefined);
+    assert.equal(report.findings.length, flagged ? 1 : 0);
+    if (flagged) {
+      assert.equal(report.findings[0].path, 'guard.cjs');
+      assert.equal(report.findings[0].line, scenario === 'stop' ? 121 : 2);
+      assert.match(report.findings[0].reason, /主题配置/);
+    }
+    const calls = requests.length;
+    await s.close();
+    s = env.create();
+    s.recover();
+    const resumed = await pending('revision_scope');
+    assert.equal(resumed.id, check.id);
+    assert.deepEqual(resumed.details, check.details);
+    assert.equal(requests.length, calls);
+    if (scenario === 'reject' || scenario === 'stop') {
+      reply(s, resumed, scenario === 'reject' ? '要求撤销越界修改' : '终止');
+      await s.idle();
+      assert.equal(snap().status, scenario === 'reject' ? 'blocked' : 'cancelled');
+      assert.deepEqual(snap().deliveries, []);
+      assert.equal(requests.length, calls);
+      return;
+    }
+    if (workbench) await workbench.reviewLive(s, project.id, runId, 'scope', addition);
+    else reply(s, resumed, '确认范围');
     {
       const q = await pending('shell_approval');
       s.answer(q.id, q.revision, {}, false, 'approve');
@@ -338,7 +466,7 @@ for (const dirty of [false, true])
     assert.equal(git('rev-parse', h2 + '^'), h1);
     assert.equal(git('rev-parse', 'HEAD'), h0);
     const b = v.boards![0];
-    assert.equal(b.instance, board.instance);
+    assert.notEqual(b.instance, board.instance);
     assert.equal(b.teams.length, 2);
     assert.deepEqual(
       b.teams.map((team) => team.members.length),
@@ -367,9 +495,13 @@ for (const dirty of [false, true])
     for (const id of ['lead', 'reviewer'])
       assert.deepEqual(
         slots.filter((x) => x.node === id).map((x) => x.input?.design),
-        [design, design],
+        dirty && id === 'reviewer' ? [design,design,design] : [design, design],
       );
-    assert.equal(frame.slots.find((x) => x.node === 'lead')?.input?.feedback, failed);
+    assert.deepEqual(JSON.parse(String(frame.slots.find((x) => x.node === 'lead')?.input?.feedback)), JSON.parse(JSON.stringify(b.reviews!.at(-2)!.scope)));
+    assert.equal(b.reviews!.at(-1)!.checks?.length, ids.length);
+    assert.deepEqual(b.teams[1].tasks[0].revisionIds, ids);
+    assert.doesNotMatch(JSON.stringify([b.reviews!.at(-2)!.scope, b.teams[1].messages]), /建议-[23]|撤销批注/);
+    if (workbench) await workbench.reviewLive(s, project.id, runId, 'history', addition);
     assert.equal(slots.filter((x) => x.node === 'concat' && x.status === 'completed').length, 1);
     assert.equal(s.projects.runs(project.id).length, 1);
     assert.ok(!existsSync(join(dir, 'task.md')));
@@ -399,7 +531,7 @@ for (const dirty of [false, true])
     }
     assert.equal(git('rev-parse', 'HEAD'), dirty ? h0 : h2);
     for (const name of ['lead', 'reviewer', 'decision'])
-      assert.equal(slots.filter((x) => x.node === name).length, 2);
+      assert.equal(slots.filter((x) => x.node === name).length, dirty && name !== 'lead' ? 3 : 2);
     const events = s.db.events(runId, 0, v.lastEventSeq, v.lastEventSeq);
     const keyEvents = events.filter((e) =>
       ['team.activated', 'judge.replied', 'delivery.changed', 'worktree.cleanup', 'run.completed'].includes(
@@ -407,10 +539,10 @@ for (const dirty of [false, true])
       ),
     );
     for (const type of ['team.activated', 'judge.replied'])
-      assert.equal(keyEvents.filter((e) => e.type === type).length, 2);
+      assert.equal(keyEvents.filter((e) => e.type === type).length, dirty && type === 'judge.replied' ? 3 : 2);
     assert.equal(frame.feedbackCounts?.decision, 1);
     assert.equal(analysis.output?.design, design);
-    assert.equal(requests.length, 48);
+    assert.equal(requests.length, dirty ? 54 : 49);
     t.diagnostic(
       JSON.stringify({
         runId,

@@ -47,6 +47,7 @@ export type Edge =
       to: string;
       when: boolean;
       map: Record<string, string>;
+      reviewConfirmation?: { initial?: 'none' | 'all' | 'critical'; additions?: boolean; acceptRisk?: boolean };
       limit?: number;
     };
 export type Graph = { nodes: Node[]; edges: (Edge & { id?: string })[] };
@@ -484,7 +485,7 @@ export function validate(
       Object.keys(e).some(
         (k) =>
           !['kind', 'from', 'to', 'when', 'case'].includes(k) &&
-          !(e.kind === 'feedback' && ['map', 'limit'].includes(k)),
+          !(e.kind === 'feedback' && ['map', 'limit', 'reviewConfirmation'].includes(k)),
       ) ||
       (e.kind === 'data' &&
         (!Array.isArray(e.from) || e.from.length !== 2 || !Array.isArray(e.to) || e.to.length !== 2))
@@ -527,6 +528,27 @@ export function validate(
         fail('INVALID_FEEDBACK ' + a);
       if (e.limit !== undefined && (!Number.isSafeInteger(e.limit) || (e.limit as number) < 0))
         fail('INVALID_FEEDBACK ' + a);
+      if (e.reviewConfirmation !== undefined) {
+        const policy = e.reviewConfirmation;
+        const upstream = (id: string, port: unknown) => {
+          const matches = graph.edges.filter(x => x.kind === 'data' && x.to[0] === id && x.to[1] === port);
+          return matches.length === 1 && matches[0].kind === 'data' ? matches[0].from : undefined;
+        };
+        const review = upstream(a, from!.config.passThrough);
+        const owner = review && upstream(review[0], 'candidate');
+        const design = upstream(b, 'design');
+        if (!policy || typeof policy !== 'object' || Array.isArray(policy) ||
+            Object.keys(policy).some(k => !['initial','additions','acceptRisk'].includes(k)) ||
+            (policy.initial !== undefined && !['none','all','critical'].includes(policy.initial)) ||
+            [policy.additions,policy.acceptRisk].some(x => x !== undefined && typeof x !== 'boolean') ||
+            !binary || e.when || from!.config.mode !== 'judge' || to!.config.mode !== 'supervisor' ||
+            !review || review[1] !== 'text' || nodes.get(review[0])?.config.stage !== 'review' ||
+            owner?.[0] !== b || owner[1] !== 'text' || !design ||
+            JSON.stringify(design) !== JSON.stringify(upstream(review[0], 'design')) ||
+            Object.keys(e.map).length !== 1 || Object.values(e.map)[0] !== 'no' ||
+            graph.edges.filter(x => x.kind === 'feedback' && x.to === b).length !== 1 ||
+            loopBody(graph,e).size !== 3) fail('INVALID_REVIEW_BINDING ' + a);
+      }
       feedback.add(a);
       for (const [input, out] of Object.entries(e.map)) check(out, input);
       if (binary)

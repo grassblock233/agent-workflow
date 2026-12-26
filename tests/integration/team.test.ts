@@ -366,6 +366,31 @@ test('F04 F07 成员互等由原编排器答复，收件后继续原任务', asy
   assert.equal(board.teams[0].messages.filter((m) => m.to === board.instance).length, 0);
   assert.equal(board.teams[0].assignments.filter((a) => a.task).length, 1);
 });
+for (const repeat of [false, true]) {
+  test('F07 编排器未发消息时自动解除互等' + (repeat ? '，无进展再次互等则阻塞' : '并继续原任务'), async (t) => {
+    const { s, workspaceId, requests } = environment(t, [
+      answer('', member('A'), create('A'), submit()),
+      answer('计划交付'),
+      wake('A'),
+      answer('已通知'),
+      claim('A', 'A'),
+      accepted('A'),
+      answer('', call('wait_agent')),
+      answer('暂时没有补充信息'),
+      ...(repeat ? [answer('', call('wait_agent'))] : [answer('', report()), answer('已核验'), answer('总结完成')]),
+    ]);
+    t.after(() => s.close());
+    const workflowId = s.library.publish('workflows', { name: '自动恢复', graph: graph(false) }).id;
+    const { runId } = await s.start({ workspaceId, workflowId });
+    await s.idle();
+    const view = s.snapshot(runId);
+    assert.equal(view.status, repeat ? 'blocked' : 'completed', view.reason);
+    assert.ok(requests.some((r) => JSON.stringify(r.messages).includes('系统已自动解除互等')));
+    assert.ok(!view.interactions.some((q) => q.kind === 'team_stalled'));
+    assert.equal(view.boards![0].teams[0].assignments.filter((a) => a.task).length, 1);
+    if (repeat) assert.match(String(view.reason), /再次互等/);
+  });
+}
 test('F07 用户提问未答时不触发互等处理', async (t) => {
   const { s, workspaceId, requests } = environment(t, [
     answer('', member('A'), create('A'), submit()),

@@ -1,5 +1,5 @@
 import { homedir } from 'node:os';
-import { dirname, isAbsolute, join, resolve } from 'node:path';
+import { dirname, isAbsolute, join, resolve, sep } from 'node:path';
 import { promises as fs } from 'node:fs';
 import type { AgentDefinition, Instance, Invocation } from '@weave/agent-node';
 import type { Workspace } from '@weave/contracts';
@@ -311,6 +311,10 @@ function projectCapabilityOperations(operations: unknown): unknown {
       ...(typeof op.source === 'string' ? { source: op.source } : {}),
       ...(typeof op.cwd === 'string' ? { cwd: op.cwd } : {}),
       ...(Array.isArray(op.remarks) ? { remarks: op.remarks } : {}),
+      ...(Array.isArray(op.decisions) ? {
+        decisions: op.decisions.map(({ action, outcome, version, observation }) =>
+          ({ action, outcome, version, observation })),
+      } : {}),
       omitted: true,
     };
   }
@@ -847,7 +851,8 @@ export class Capabilities implements CapabilityHost {
     if (!root) throw Error('SKILL_SOURCE_MISSING');
     const rootPath = resolve(root.path);
     const target = skill.path ? resolve(skill.path) : undefined;
-    if (!target || !(target === rootPath || target.startsWith(rootPath + '/'))) throw Error('SKILL_PATH_DENIED');
+    if (!target || !target.startsWith(rootPath + sep) ||
+        (target.endsWith('SKILL.md') && dirname(target) === rootPath)) throw Error('SKILL_PATH_DENIED');
     if (target.endsWith('SKILL.md')) await fs.rm(resolve(target, '..'), { recursive: true, force: false });
     else await fs.unlink(target);
     await state.provider.refresh();
@@ -2085,20 +2090,16 @@ export class Capabilities implements CapabilityHost {
                 result = await lease.callTool(currentTool.rawName, (args ?? {}) as Record<string, unknown>, {
                   signal: callCtx.signal,
                 });
-              } catch (error) {
-                context.log?.('mcp.call.failed', {
+              } catch {
+                context.log?.('mcp.call.unknown', {
                   instanceId: context.agent.id,
                   invocationId: context.invocation.id,
                   step: context.invocation.steps,
                   serverId: current.serverId,
                   tool: currentTool.rawName,
                   publicName: currentTool.publicName,
-                  sent: false,
                 });
-                return fail('MCP_UNAVAILABLE', {
-                  serverId: current.serverId,
-                  message: error instanceof Error ? error.message : String(error),
-                });
+                throw Error('MCP_OUTCOME_UNKNOWN');
               }
               context.log?.(
                 result.outcome === 'completed' || result.outcome === 'business_error'

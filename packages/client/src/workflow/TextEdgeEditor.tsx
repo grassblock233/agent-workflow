@@ -27,6 +27,8 @@ export function TextEdgeEditor({
   const [output, setOutput] = useState(textBranch(edge) ?? (edge.kind === 'data' ? edge.from[1] : ''));
   const [input, setInput] = useState(Array.isArray(edge.to) ? edge.to[1] : '');
   const [limit, setLimit] = useState(String(edge.kind === 'feedback' ? (edge.limit ?? 3) : 3));
+  type Policy = Extract<Edge, {kind:'feedback'}>['reviewConfirmation'];
+  const [policy, setPolicy] = useState<Policy>(edge.kind === 'feedback' ? edge.reviewConfirmation : undefined);
   const [error, setError] = useState('');
   const src = graph.nodes.find((n) => n.id === a),
     dst = graph.nodes.find((n) => n.id === b);
@@ -79,7 +81,7 @@ export function TextEdgeEditor({
                     kind,
                     from: [a, output],
                     to: [b, input],
-                    ...(kind === 'feedback' ? { limit: Number(limit) } : {}),
+                    ...(kind === 'feedback' ? { limit: Number(limit), ...(policy && {reviewConfirmation: policy}) } : {}),
                   };
             const candidate = {
               ...value,
@@ -177,6 +179,21 @@ export function TextEdgeEditor({
                   onChange={(e) => setLimit(e.target.value)}
                 />
               </label>
+              {src?.config.mode === 'judge' && dst?.config.mode === 'supervisor' && output === 'no' && <>
+                <label><input type="checkbox" checked={!!policy}
+                  onChange={e => setPolicy(e.target.checked ? {initial:'none',additions:true,acceptRisk:false} : undefined)}/>
+                  每次独立审查退回前确认</label>
+                {policy && <>
+                  <label>初始选择<Select value={policy.initial ?? 'none'}
+                    onChange={e => setPolicy({...policy,initial:e.target.value as NonNullable<Policy>['initial']})}>
+                    <option value="none">不勾选</option><option value="critical">仅严重项</option><option value="all">全选</option>
+                  </Select></label>
+                  <label><input type="checkbox" checked={policy.additions !== false}
+                    onChange={e => setPolicy({...policy, additions:e.target.checked})}/>允许补充任务</label>
+                  <label><input type="checkbox" checked={!!policy.acceptRisk}
+                    onChange={e => setPolicy({...policy, acceptRisk:e.target.checked})}/>允许接受风险和未受审结束</label>
+                </>}
+              </>}
               {body.size > 0 && (
                 <section className="loop-preview">
                   <strong>每次退回将重跑 {body.size} 个节点</strong>

@@ -173,7 +173,7 @@ export function createShellTools(o: Options) {
     if (JSON.stringify(effective) !== ctx.target) return fail('TARGET_CHANGED');
     const { cwd, command, background, timeout } = effective;
     const id = randomUUID();
-    ctx.intent({ kind: 'shell', process_id: id, ...effective });
+    ctx.intent({ kind: 'shell', process_id: id, owner: o.owner?.id, ...effective });
     let spawned;
     try {
       spawned = spawn(effective.interpreter, args(command), {
@@ -338,11 +338,12 @@ export function createShellTools(o: Options) {
     async ({ process_id }, ctx) => {
       const item = processes.get(process_id);
       if (!o.owner || !item) return fail('UNKNOWN_PROCESS');
-      if (!item.outcome) ctx.intent({ kind: 'stop', process_id });
+      if (!item.outcome?.confirmed) ctx.intent({ kind: 'stop', process_id, owner: o.owner.id });
       const row = await item.stop('stopped');
       return row.confirmed
         ? ok({ process_id, reason: row.reason, code: row.code })
-        : fail('CLEANUP_UNCONFIRMED');
+        : { status: 'waiting', wait: { kind: 'reconciliation', next: 'settle', id: ctx.key,
+            operation: row, failure: 'CLEANUP_UNCONFIRMED' } };
     },
     { guidance: shellGuidance },
   );

@@ -6,6 +6,7 @@ import { choose, define, ok, schema, type Tool } from '@weave/tool';
 import type { Execution, Outcome, Frame, Slot } from '@weave/workflow';
 import { strings, waiting } from '../shared';
 import { supervisorTools } from './consult';
+import { auditRows, changedLines, scopeInstructions, scopePrompt, scopeReport } from './scope';
 import {
   ancestor,
   changes,
@@ -29,10 +30,23 @@ import {
   type ReviewRecord,
 } from './plan';
 
+type Issue = import('@weave/tool').ReviewIssue;
+const field = { type: 'string', minLength: 1, maxLength: 4000, pattern: '\\S' };
+const issuesSchema = { type: 'array', maxItems: 100, items: schema({
+  title: field, severity: { type: 'string', enum: ['critical','major','minor','suggestion'] },
+  reason: field, impact: field, suggestion: field, previousIssueId: field,
+  locations: { type: 'array', maxItems: 50, items: schema({ path: field, line: { type: 'integer', minimum: 1 } }, ['path']) },
+  evidenceRefs: { ...strings, minItems: 1, uniqueItems: true },
+}, ['title','severity','reason','locations','evidenceRefs']) };
+type Check = import('@weave/tool').RevisionCheck;
+const checksSchema = { type: 'array', items: schema({
+  revisionId: field, resolved: {type:'boolean'}, result: field,
+  evidenceRefs: { ...strings, minItems:1, uniqueItems:true },
+}) };
 const reviewArguments = [
   'submit_review',
   '提交结论和本次证据引用。最终回复给出完整审查意见。',
-  schema({ verdict: { type: 'string', enum: ['passed', 'failed', 'pending'] }, evidenceRefs: strings }),
+  schema({ verdict: { type: 'string', enum: ['passed', 'failed', 'pending'] }, evidenceRefs: strings, issues: issuesSchema, checks: checksSchema }, ['verdict','evidenceRefs']),
 ] as const;
 export const reviewDefinition = {
   name: reviewArguments[0],
@@ -254,6 +268,88 @@ export async function integrate(rt: TeamRuntime, ctx: Execution, b: ExecutionBoa
     row.sha = t.head;
     ctx.save('integration.completed');
   }
+  if (b.revisionScope) {
+    const base = b.revisionScope.sha;
+    const sha = b.candidate.sha;
+    await stable(t, sha);
+    if (!(await ancestor(t.repo, base, sha))) return { status: 'blocked', reason: '修订未复用指定候选' };
+    const files = (await git(t.path, 'diff', '--no-renames', '--name-only', '-z', base, sha, '--')).split('\0').filter(Boolean);
+    const expected = new Set(team.tasks.flatMap((task) => task.files ?? []));
+    const extra = files.filter((path) => !expected.has(path));
+    const id = team.id + '-scope-' + sha;
+    // The stored interaction is authoritative on recovery, including pre-upgrade decisions.
+    let prompt = choose('revision_scope', '核对修订差异', ['确认范围', '拒绝']);
+    if (!rt.job.interactions?.[id]) {
+      const diff = await git(
+        t.path,
+        'diff',
+        '--no-renames',
+        '--no-color',
+        '--no-ext-diff',
+        '--no-textconv',
+        base,
+        sha,
+        '--',
+      );
+      const rows = changedLines(files, diff);
+      const report = scopeReport(files, extra, rows);
+      // Bound cost, including very long generated lines. Never label a partial review clean.
+      let offset = 0;
+      for (let batch = 0; offset < rows.length && batch < 8; batch++) {
+        let part = rows.slice(offset, offset + 120);
+        let task = scopePrompt(b.revisionScope, part);
+        while (task.length > 32000 && part.length > 1) {
+          part = part.slice(0, Math.ceil(part.length / 2));
+          task = scopePrompt(b.revisionScope, part);
+        }
+        if (task.length > 32000) break;
+        const edge = ctx.frame.graph.edges.find(
+          (e) => e.kind === 'data' && e.from[0] === b.owner && e.to[1] === 'candidate',
+        );
+        const config =
+          edge?.kind === 'data' ? ctx.frame.graph.nodes.find((n) => n.id === edge.to[0])?.config : undefined;
+        const reviewer = config?.template
+          ? rt.role(String(config.template))
+          : (config?.definition as AgentDefinition | undefined);
+        const { outcome, agent } = await rt.agent(ctx, {
+          key: id + '-' + offset,
+          definition: {
+            name: '修订范围审查',
+            systemPrompt: scopeInstructions,
+            enableFinishTask: false,
+            model: (config?.model as string | undefined) ?? reviewer?.model,
+            tools: [],
+          },
+          graph: false,
+          permitted: () => false,
+          requireFinalText: true,
+          task,
+        });
+        if (outcome.status !== 'completed') return outcome;
+        const partial = auditRows(part, b.revisionScope, String(outcome.output.text));
+        report.findings.push(...partial.findings);
+        if (partial.warning) report.warning = partial.warning;
+        offset += part.length;
+        await rt.releaseRole(agent.id, ctx.slot.id);
+        await stable(t, sha);
+      }
+      if (offset < rows.length)
+        report.warning = '变更较大，未能逐行核对全部差异。请人工核对剩余 ' + (rows.length - offset) + ' 行。';
+      const flagged = report.findings.length > 0 || !!report.warning;
+      prompt = choose(
+        'revision_scope',
+        flagged ? '修订范围需要人工核对' : '核对修订差异',
+        [flagged ? '允许本次变更' : '确认范围', '要求撤销越界修改', '终止'],
+        { base, sha, extra, files, diff, scope: b.revisionScope, ...report },
+      );
+    }
+    const answer = rt.result(ctx.slot, id, prompt);
+    if (!answer) return waiting(id, 'revision_scope');
+    const decision = answer[0][0];
+    if (decision === '终止') return { status: 'cancelled' };
+    if (decision !== '确认范围' && decision !== '允许本次变更')
+      return { status: 'blocked', reason: '用户拒绝修订差异，要求撤销越界修改 ' + files.join('、') };
+  }
   const { outcome } = await rt.agent(ctx, {
     key: 'summary-' + team.id,
     beforePrepare: (_, inv) => recordSupervisorCall(b, inv),
@@ -275,7 +371,7 @@ export async function integrate(rt: TeamRuntime, ctx: Execution, b: ExecutionBoa
   await stable(t, b.candidate.sha);
   return { status: 'completed', output: { text: outcome.output.text } };
 }
-type ReviewState = { verdict?: ReviewRecord['verdict']; refs?: string[]; diff?: string };
+type ReviewState = { checks?: Check[]; issues?: Issue[]; verdict?: ReviewRecord['verdict']; refs?: string[]; diff?: string };
 // Only allow a foreground test file under the candidate. No shell fragments or cwd override.
 const verificationCommand = 'node --permission --allow-fs-read=. --test --experimental-test-isolation=none ';
 export function reviewCommand(args: unknown) {
@@ -341,9 +437,9 @@ function reviewTools(t: Tree, inv: Invocation, state: ReviewState, read: boolean
         ]
       : []),
     checked('list_evidence', '列出本次审查的证据引用。', schema({}), evidence),
-    checked<{ verdict: ReviewRecord['verdict']; evidenceRefs: string[] }>(
+    checked<{ verdict: ReviewRecord['verdict']; evidenceRefs: string[]; issues?: Omit<Issue,'id'>[]; checks?: Check[] }>(
       ...reviewArguments,
-      ({ verdict, evidenceRefs }) => {
+      ({ verdict, evidenceRefs, issues, checks }) => {
         if (state.verdict) throw Error('ALREADY_REPORTED');
         if (
           evidenceRefs.some(
@@ -352,6 +448,17 @@ function reviewTools(t: Tree, inv: Invocation, state: ReviewState, read: boolean
           (verdict === 'passed' && !evidenceRefs.length)
         )
           throw Error('INVALID_EVIDENCE');
+        if (checks?.some(c => c.evidenceRefs.some(ref => !evidenceRefs.includes(ref) ||
+            (c.resolved && !evidence().some(e => e.ref === ref && e.success))))) throw Error('INVALID_REVISION_EVIDENCE');
+        if (issues) {
+          const unique = new Set(issues.map(i => JSON.stringify([i.title.trim(), i.reason.trim(), i.locations])));
+          if (unique.size !== issues.length || (verdict === 'passed' && issues.length) ||
+              issues.some(i => i.evidenceRefs.some(ref => !evidenceRefs.includes(ref)) ||
+                i.locations.some(l => /^(?:[A-Za-z]:|[/\\])|(?:^|[/\\])\.\.(?:[/\\]|$)/.test(l.path))))
+            throw Error('INVALID_REVIEW_ISSUES');
+          state.issues = issues.map(i => ({ ...i, id: randomUUID() }));
+        }
+        state.checks = checks;
         state.verdict = verdict;
         state.refs = evidenceRefs;
         return '已登记';
@@ -385,6 +492,9 @@ async function review(
       c.sha +
       '，变更文件 ' +
       JSON.stringify(c.changes) +
+      (ctx.frame.graph.edges.some(e => e.kind === 'feedback' && e.to === b.owner && e.reviewConfirmation)
+        ? '。失败时用 issues 逐项列出所有独立问题，引用本次证据，正文逐项包含原样标题。复核设计、修订任务和回归，用 checks 逐项返回 revisionId、resolved、result 和本次 evidenceRefs，未解决项同时列入 issues。相同问题填写 previousIssueId。上次报告及要求 ' +
+          JSON.stringify({ issues: b.reviews?.at(-1)?.issues, scope: b.revisionScope, reason: ctx.slot.state.recheckReason }) : '') +
       '。用 candidate_diff 或只读工具独立取证。仅允许前台执行 ' +
       verificationCommand +
       'delete.test.cjs（替换为实际测试文件名），可用 list_evidence 查询退出码。提交 submit_review 后回复完整结论。',
@@ -396,7 +506,21 @@ async function review(
   if (!rt.canClean(tree.path)) throw Error('EFFECT_UNKNOWN');
   const text = String(outcome.output.text);
   const evidence = reviewEvidence(inv, state).filter((f) => state.refs?.includes(f.ref));
+  for (const row of evidence) {
+    const entry = inv.requests.flatMap(r => r.batch?.entries ?? []).find(e => e.key === row.ref);
+    const result = entry?.result;
+    if (result?.status === 'success' || result?.status === 'error') {
+      const details = result.status === 'success' ? result.data : result.details;
+      row.excerpt = JSON.stringify(details, null, 2)?.slice(0, 4000);
+    }
+  }
+  const scope = b.revisionScope;
+  const confirmation = ctx.frame.graph.edges.some(e => e.kind === 'feedback' && e.to === b.owner && e.reviewConfirmation);
+  const contradictory = confirmation && state.verdict === 'passed' && /^(?:未通过|不通过|审查失败|failed\b)/i.test(text.trim());
+  const complete = !scope || (scope.tasks.length === state.checks?.length &&
+    scope.tasks.every(t => state.checks?.some(c => c.revisionId === t.id)));
   const record: ReviewRecord = {
+    checks: state.checks,
     slot: ctx.slot.id,
     instance: agent.id,
     invocation: inv.id,
@@ -408,16 +532,54 @@ async function review(
     text,
     verdict: state.verdict ?? 'pending',
     passed:
+      !contradictory && complete && !state.checks?.some(c => !c.resolved) &&
       state.verdict === 'passed' &&
       evidence.length > 0 &&
       evidence.every((f) => f.success) &&
       Boolean(sameDesign(ctx.frame, b, ctx.slot)),
     evidence,
   };
+  const previous = b.reviews?.at(-1);
+  record.issues = state.issues;
+  record.changes = b.revisionScope
+    ? (await git(tree.path, 'diff', '--name-only', '-z', b.revisionScope.sha, c.sha, '--')).split('\0').filter(Boolean)
+    : c.changes;
+  if (contradictory) record.problem = '审查正文与通过结论冲突，请重新审查。';
+  else if (!complete) record.problem = '缺少已确认任务的逐项验证，请重新审查。';
+  else if (!record.passed && (record.verdict !== 'failed' || !record.issues?.length)) record.problem = '缺少可逐项核验的失败清单，请重新审查。';
+  else if (record.verdict === 'failed' && (record.issues?.some(i => !text.includes(i.title)) || /^通过[。！\s]/.test(text.trim())))
+    record.problem = '审查正文与清单不一致，请重新审查。';
+  if (previous && record.issues?.some(i => i.previousIssueId)) {
+    const changed = previous.candidate === c.sha ? [] :
+      (await git(tree.path, 'diff', '--no-renames', '--name-only', '-z', previous.candidate, c.sha, '--')).split('\0');
+    const tracked = (await git(tree.path, 'ls-tree', '-r', '-z', '--name-only', c.sha)).split('\0');
+    linkReviewIssues(previous, record, new Set(changed), new Set(tracked));
+  }
   (b.reviews ??= []).push(record);
   rt.log(ctx.slot, 'review.recorded', record);
   return { status: 'completed', output: { text } };
 }
+export function linkReviewIssues(
+  previous: ReviewRecord, record: ReviewRecord, changed: Set<string>, tracked: Set<string>,
+) {
+  const links = record.issues?.map(i => i.previousIssueId) ?? [];
+  for (const issue of record.issues ?? []) {
+    const old = previous.issues?.find(i => i.id === issue.previousIssueId);
+    if (!old || links.filter(id => id === old.id).length !== 1 ||
+        previous.designDigest !== record.designDigest ||
+        JSON.stringify(old.locations) !== JSON.stringify(issue.locations) ||
+        old.reason !== issue.reason || old.impact !== issue.impact || old.severity !== issue.severity ||
+        old.title !== issue.title || old.suggestion !== issue.suggestion) {
+      delete issue.previousIssueId;
+      continue;
+    }
+    const decision = previous.reply?.decisions.find(d => d.issueId === old.id);
+    const risk = decision?.action === 'accept_risk' ? decision.reason : !decision ? old.inheritedRisk : undefined;
+    const unchanged = issue.locations.length && issue.locations.every(l => tracked.has(l.path) && !changed.has(l.path));
+    if (risk && (previous.candidate === record.candidate || unchanged)) issue.inheritedRisk = risk;
+  }
+}
+
 export async function stage(
   rt: TeamRuntime,
   ctx: Execution,
@@ -478,7 +640,12 @@ export async function verifyDecision(rt: TeamRuntime, ctx: Execution, outcome: O
       b.candidate?.source === b.slot &&
       b.reviews?.some((r) => r.slot === review?.slot.id),
   );
-  if (!b || accepted(b, ctx.frame, ctx.slot)) return outcome;
+  if (b && accepted(b, ctx.frame, ctx.slot)) return outcome;
+  if (ctx.frame.graph.edges.some(e => e.kind === 'feedback' && e.from === ctx.node.id && e.reviewConfirmation)) {
+    ctx.slot.state.originalDecision = outcome.output;
+    return { status: 'completed', output: { result: false, no: outcome.output.yes } };
+  }
+  if (!b) return outcome;
   const id = ctx.slot.id + '-review';
   const canReturn = ctx.frame.graph.edges.some(
     (e) => e.kind === 'feedback' && e.from === ctx.node.id && e.to === b.owner && !e.when,

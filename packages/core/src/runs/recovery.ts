@@ -1,4 +1,4 @@
-import { terminal, type Values } from '@weave/workflow';
+import { addPauseReason, terminal, type Values } from '@weave/workflow';
 import type { Job } from '@weave/runtime/host';
 import type { Summary } from '../public';
 
@@ -16,7 +16,6 @@ export type RecoveryDeps = {
     engine: { wake(run: Job['run'], id: string): unknown };
   };
   persist(job: Job, event: string): void;
-  liveDelete(id: string): void;
   schedule(id: string): void;
   /** 系统暂停原因已解除时由运行服务恢复原根运行。 */
   resume(id: string): void;
@@ -47,6 +46,7 @@ export function recoverRuns(deps: RecoveryDeps): void {
     try {
       const { job, engine } = deps.session(row.id);
       if (
+        job.run.status !== 'cancelling' &&
         Object.values(job.operations).some(
           (o) =>
             o.kind === 'shell' &&
@@ -55,14 +55,12 @@ export function recoverRuns(deps: RecoveryDeps): void {
             (o.evidence as Values)?.status === 'success',
         )
       ) {
-        job.run.status = 'failed';
-        job.run.reason = 'BACKGROUND_EXIT_UNKNOWN';
-        deps.persist(job, 'run.failed');
-        deps.liveDelete(row.id);
-        if (Object.values(job.operations).some((operation) => operation.status === 'unknown'))
-          deps.retainRun(row.id, row.workspaceId);
-        deps.markProcessed(row.id);
-        continue;
+        const run = job.run;
+        if (run.status !== 'paused' || run.reason !== 'BACKGROUND_EXIT_UNKNOWN') {
+          run.status = 'paused';
+          addPauseReason(run, 'BACKGROUND_EXIT_UNKNOWN');
+          deps.persist(job, 'run.paused');
+        }
       }
       for (const q of Object.values(job.interactions))
         if (q.status === 'Answered') engine.wake(job.run, q.id);
