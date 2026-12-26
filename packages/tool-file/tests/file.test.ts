@@ -166,6 +166,19 @@ test('Agent 不可新建、覆盖、修改、删除外部文件或跨界移动',
   assert.equal(await readFile(join(cwd, 'local'), 'utf8'), 'local');
 });
 
+test('grep 跨块解码、跨块 CRLF 和末行匹配保留行号与上下文', async (t) => {
+  const { cwd, run } = await setup(t);
+  const block = 64 * 1024;
+  const prefix = 'x\n'.repeat(block / 2 - 1);
+  const first = prefix + '🍎connection.fetch.register\r\n';
+  const padding = 'y'.repeat(2 * block - Buffer.byteLength(first) - 1);
+  await writeFile(join(cwd, 'a.ts'), first + padding + '\r\nbefore\r\nsettings.section');
+  const hit = await run('grep', { pattern: 'connection\\.fetch\\.register', regex: true });
+  assert.equal(hit.modelContent, 'a.ts:32768:2: 🍎connection.fetch.register\n');
+  const last = await run('grep', { pattern: 'settings\\.section', regex: true, context: 1 });
+  assert.equal(last.modelContent, 'a.ts:32771:0: before\nsettings.section\n');
+});
+
 test('grep 无效正则提示改用字面量，保留原始查询语义', async (t) => {
   const { cwd, run } = await setup(t);
   await writeFile(join(cwd, 'example.txt'), 'className="example"');
