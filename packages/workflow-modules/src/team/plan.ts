@@ -22,6 +22,7 @@ import {
   type Team,
 } from './board';
 export type ExecutionBoard = Board & {
+  archivedHandoff?: boolean;
   slot: string;
   scope: string;
   reviews?: ReviewRecord[];

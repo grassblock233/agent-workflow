@@ -137,6 +137,7 @@ function TeamEdge({
 }
 const edgeTypes = { labeled: LabeledEdge, team: TeamEdge };
 export type CanvasProps = {
+  retryAction?: (node: string) => { reason?: string; execute?: () => void };
   overview?: OverviewView;
   viewKey?: string;
   graph: Graph;
@@ -217,6 +218,19 @@ function View(props: CanvasProps) {
     setBackdrop(props.visible === false ? null : board.current?.closest('.studio-canvas-area') ?? null);
   }, [props.visible]);
   const flow = useReactFlow();
+  const [menu, setMenu] = useState<{ id: string; x: number; y: number }>();
+  const retry = menu && props.retryAction?.(menu.id);
+  useEffect(() => {
+    if (!menu) return;
+    const close = () => setMenu(undefined);
+    const escape = (e: KeyboardEvent) => { if (e.key === 'Escape') close(); };
+    window.addEventListener('pointerdown', close);
+    window.addEventListener('keydown', escape);
+    return () => {
+      window.removeEventListener('pointerdown', close);
+      window.removeEventListener('keydown', escape);
+    };
+  }, [menu]);
   const surface = useRef<HTMLDivElement>(null);
   const manual = useRef(!!memory.viewport);
   const viewKey = props.viewKey ?? '';
@@ -479,6 +493,14 @@ function View(props: CanvasProps) {
   }
   return (
     <div className="board" ref={board}>
+      {menu && createPortal(
+        <div role="menu" aria-label="节点操作" onPointerDown={e => e.stopPropagation()}
+          style={{ position: 'fixed', left: menu.x, top: menu.y, width: 240, padding: 10,
+            zIndex: 9999, background: 'Canvas', color: 'CanvasText', borderRadius: 8, boxShadow: '0 4px 20px #0003' }}>
+          <button type="button" role="menuitem" className="proj-btn" disabled={!retry?.execute}
+            onClick={() => { setMenu(undefined); retry?.execute?.(); }}>从此节点重新执行</button>
+          {!retry?.execute && <div style={{ marginTop: 6, fontSize: 13 }}>{retry?.reason ?? '请先打开失败的运行记录。'}</div>}
+        </div>, document.body)}
       <section className="graph-area">
         <div
           className="flow"
@@ -557,6 +579,11 @@ function View(props: CanvasProps) {
             onReconnect={props.onReconnect && !frame && !readOnly
               ? (edge, connection) => props.onReconnect?.(Number(edge.id), connection)
               : undefined}
+            onNodeContextMenu={(event, n) => {
+              event.preventDefault();
+              setMenu({ id: n.id, x: Math.max(0, Math.min(event.clientX, window.innerWidth - 268)),
+                y: Math.max(0, Math.min(event.clientY, window.innerHeight - 130)) });
+            }}
             onNodeClick={(event, n) => {
               if(scene&&n.type==='overview')return;
               setEdge(undefined);

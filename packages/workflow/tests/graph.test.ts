@@ -203,6 +203,44 @@ test('失败和迟到完成的顺序不影响汇合，缺输出直接失败', as
     assert.equal(run.root.slots.display.status, 'completed');
   }
 });
+test('子图内 Agent 第二轮失败后跨重启复用已完成步骤和原输入', async () => {
+  const child: Graph = {
+    nodes: [begin, node('edit', 'agent'), node('if', 'condition', {
+      inputs: { task: 'String' }, predicate: { op: 'ne', input: 'task', value: 'xx' },
+    }), end],
+    edges: [data('in', 'edit'), data('edit', 'if'),
+      { kind: 'feedback', from: 'if', to: 'edit', map: { task: 'task' }, when: true },
+      { ...data('if', 'out'), when: false }],
+  };
+  const graph: Graph = { nodes: [begin, node('sub', 'subgraph', { graph: child }), end],
+    edges: [data('in', 'sub'), data('sub', 'out')] };
+  const steps: number[] = [];
+  const handlers = handler(({ slot, input }) => {
+    if (!slot.state.done) {
+      steps.push(slot.round);
+      slot.state.done = true;
+      if (slot.round === 2) {
+        input.task = '污染';
+        return { status: 'failed', reason: 'MODEL_ERROR' };
+      }
+    }
+    return { status: 'completed', output: { task: input.task + 'x' } };
+  });
+  const run = structuredClone(await createWorkflow({ handlers }).start(graph, { task: '' }));
+  const engine = createWorkflow({ handlers });
+  engine.restore(run);
+  assert.equal(run.status, 'paused');
+  const failure = run.failures![0];
+  assert.equal(failure.round, 2);
+  assert.equal(failure.frameId, run.root.slots.sub.child!.id);
+  engine.retry(run, failure.failureId);
+  await engine.pump(run);
+  assert.equal(run.status, 'completed');
+  assert.deepEqual(run.root.output, { task: 'xx' });
+  assert.deepEqual(steps, [1, 2]);
+  assert.equal(run.failures![0].status, 'resolved');
+});
+
 test('条件反馈替换调用，额度等待，退出只激活一次', async () => {
   const graph: Graph = {
     nodes: [

@@ -56,7 +56,7 @@ async function main() {
     };
     const workflowId = service.library.publish('workflows', { name: '重试', graph }).id;
     runId = (await service.start({ workspaceId, workflowId })).runId;
-  } else service.recover();
+  } else if (stage !== 'archive') service.recover();
   await service.idle();
   if (stage === 'incompatible') {
     const preview = await service.recovery(runId);
@@ -66,6 +66,37 @@ async function main() {
   if (stage === 'history') {
     const preview = await service.recovery(runId);
     assert.ok(preview.failures.every(f => !f.actions.length));
+  }
+  if (stage === 'archive') {
+    const old = service.load(runId);
+    const slot = old.run.root.slots.C;
+    old.run.status = old.run.root.status = 'failed';
+    old.run.reason = old.run.root.reason = 'EXECUTION_FAILED';
+    delete old.run.failures;
+    delete old.run.attempts;
+    delete old.run.recoveryInputs;
+    delete old.run.pauseReasons;
+    old.privateReleased = true;
+    old.version++;
+    old.seq++;
+    service.db.save({ id: runId, expectedVersion: old.version - 1, snapshot: old, ready: [],
+      status: 'failed', type: 'run.failed', summary: { ...service.snapshot(runId), version: old.version, status: 'failed' } });
+    const preview = await service.recovery(runId);
+    assert.deepEqual(preview.failures[0].blockers, []);
+    assert.equal(preview.failures[0].slotId, slot.id);
+    const originalId = runId;
+    const send = () => service.legacyCommand({
+      method: 'POST', name: 'runs', id: originalId, verb: 'retry', command: 'POST runs/retry',
+      target: originalId, key: 'archive-retry',
+      body: { expectedVersion: preview.version, failureId: preview.failures[0].failureId, mode: 'retry-node' },
+    });
+    const next = await send() as { runId: string };
+    assert.notEqual(next.runId, originalId);
+    assert.deepEqual(await send(), next);
+    runId = next.runId;
+    await service.idle();
+    assert.deepEqual(service.load(originalId), old);
+    assert.deepEqual(service.load(runId).run.root.slots.A, old.run.root.slots.A);
   }
   if (stage === 'retry') {
     const preview = await service.recovery(runId);

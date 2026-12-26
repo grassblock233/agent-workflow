@@ -1048,6 +1048,7 @@ export class Service {
     projectId: string,
     workflowId: string,
     skillSelections: { nodeId: string; source: string; id: string }[] = [],
+    recoveryGraph?: Graph,
   ) {
     const catalog = this.projects.catalog(projectId);
     const workflow = this.projects.workflow(projectId, workflowId).value;
@@ -1059,7 +1060,7 @@ export class Service {
       required: boolean;
     }[] = [];
     const warnings: string[] = [];
-    const bound = compileWorkflow(catalog,workflow.graph).graph;
+    const bound = recoveryGraph ?? compileWorkflow(catalog,workflow.graph).graph;
     for (const node of agentLocations(bound)) {
       if (node.type !== 'agent') continue;
       const def = node.config?.template
@@ -1264,13 +1265,13 @@ export class Service {
     return this.launch(input, false, command);
   }
 
-  private launch(request: Start, project: boolean, command?: Command) {
-    const start = this.createRun(request, project, command);
+  private launch(request: Start, project: boolean, command?: Command, source?: Job) {
+    const start = this.createRun(request, project, command, source);
     this.starting.add(start);
     return start.finally(() => this.starting.delete(start));
   }
 
-  private async createRun(request: Start, project: boolean, command?: Command) {
+  private async createRun(request: Start, project: boolean, command?: Command, archived?: Job) {
     if (this.stopping) throw Error('SERVICE_STOPPED');
     const input = structuredClone(request);
     if ('version' in input) throw Error('INVALID_VERSION');
@@ -1287,6 +1288,7 @@ export class Service {
     const previous = command && this.db.receipt<Started>(command);
     if (previous) return previous;
     const existing = this.activeRun(workspaceId, workflowId);
+    if (archived && existing) throw Error('RUN_ALREADY_ACTIVE');
     if (existing) return commit(() => ({ ...existing, runId: existing.id }));
     const cls = this.projects.classifyWorkspace(workspaceId);
     if (cls.kind === 'unavailable') throw Error(cls.code + ' ' + cls.message);
@@ -1305,24 +1307,64 @@ export class Service {
       const initial = this.library.current('workspaces', workspaceId);
       if (cls.kind === 'project' && initial.value.path !== cls.path) throw Error('WORKSPACE_REVOKED');
       if (cls.kind === 'project') {
-        const result = await this.preflightRunCapabilities(workspaceId, workflowId, input.skillSelections);
+        const result = await this.preflightRunCapabilities(workspaceId, workflowId, input.skillSelections, archived?.run.root.graph);
         if (!result.valid) throw Error(result.issues[0].code + ' ' + result.issues[0].message);
       }
       if (this.stopping) throw Error('SERVICE_STOPPED');
       return commit(() => {
         const running = this.activeRun(workspaceId, workflowId);
+        if (archived && running) throw Error('RUN_ALREADY_ACTIVE');
         if (running) return { ...running, runId: running.id };
         const current = binding();
         const workspace = this.library.current('workspaces', workspaceId);
         if (workspace.version !== initial.version || workspace.value.path !== initial.value.path || !isDeepStrictEqual(bound, current))
           throw new Conflict('RUN_BINDING_CHANGED');
         const source = item(current.catalog, 'workflows', workflowId).value.graph;
-        const compiled = compileWorkflow(current.catalog, source);
+        const compiled = archived ? { graph: archived.run.root.graph, input: archived.run.root.input }
+          : compileWorkflow(current.catalog, source);
         const { job, graph } = prepareStartJob(input, current.catalog, compiled.graph, format);
         this.validateSkillSelections(job, graph);
         const session = this.build(job);
         session.rt.current();
         job.run = session.engine.create(graph, compiled.input);
+        if (archived) {
+          const original = this.load(archived.run.id);
+          if (original.version !== archived.version) throw new Conflict('VERSION_CONFLICT', original.version);
+          const target = this.archivedTarget(original);
+          if (!target || target.blockers.length) throw Error(target?.blockers[0] ?? 'NODE_NOT_RETRYABLE');
+          const id = job.run.id;
+          job.run = original.run;
+          job.run.id = id;
+          job.workflow = original.workflow;
+          job.run.status = 'running';
+          delete job.run.reason;
+          delete job.run.pauseReasons;
+          delete job.run.manualHold;
+          delete job.run.failures;
+          delete job.run.attempts;
+          delete job.run.recoveryInputs;
+          for (const f of frames(job.run.root)) {
+            if (f.status === 'failed') {
+              f.status = 'running';
+              delete f.reason;
+            }
+          }
+          const s = target.slot;
+          s.status = 'pending';
+          delete s.reason;
+          delete s.waits;
+          s.state = s.state.recheckReason ? { recheckReason: s.state.recheckReason } : {};
+          job.run.recoveryInputs = { [s.id]: { input: structuredClone(s.input!), initialState: structuredClone(s.state) } };
+          job.boards = original.boards?.filter(b => b.frame === target.frame.id && b.owner !== s.node);
+          for (const board of job.boards ?? []) {
+            board.run = id;
+            board.scope = JSON.stringify([id, board.frame, board.owner]);
+            board.archivedHandoff = true;
+            const team = board.teams.at(-1);
+            if (team?.status === 'closed') team.status = 'handed';
+          }
+          session.engine.restore(job.run);
+        }
         this.persist(job, 'run.created');
         this.db.afterCommit(() => {
           if (lease) {
@@ -1580,6 +1622,51 @@ export class Service {
     return [];
   }
 
+  private archivedTarget(job: Job) {
+    if (job.run.status !== 'failed') return;
+    const failed = [...frames(job.run.root)].flatMap(frame =>
+      slots(frame).filter(s => s.status === 'failed' && !s.child).map(slot => ({ frame, slot })));
+    if (!failed.length) return;
+    const { frame, slot } = failed[0];
+    const node = frame.graph.nodes.find(n => n.id === slot.node);
+    const blockers: string[] = [];
+    if (failed.length !== 1) blockers.push('MULTIPLE_FAILURES');
+    if (job.format !== format || !slot.input || slot.output !== undefined || frame.edits?.length)
+      blockers.push('INCOMPATIBLE_CHECKPOINT');
+    try {
+      if (!node || (node.type !== 'agent' && node.type !== 'condition' &&
+          !(node.type === 'module' && handlers(job.catalog, this.ext)(node).recovery === 'pure')))
+        blockers.push('NODE_NOT_RETRYABLE');
+    } catch { blockers.push('INCOMPATIBLE_CHECKPOINT'); }
+    if ([...frames(job.run.root)].some(f => slots(f).some(s =>
+        s.status === 'waiting' || s.status === 'running' || s.status === 'paused')))
+      blockers.push('INCOMPLETE_BRANCH');
+    if (Object.values(job.operations).some(op => op.status === 'unknown')) blockers.push('RECONCILIATION_REQUIRED');
+    if (this.activeRun(job.workspaceId, job.workflowId)) blockers.push('RUN_ALREADY_ACTIVE');
+    if (node?.config.stage === 'review' && !job.boards?.some(b => b.frame === frame.id &&
+        frame.slots[b.owner]?.id === b.slot && frame.slots[b.owner].status === 'completed' &&
+        frame.slots[b.owner].output?.text === (slot.input?.summary ?? slot.input?.candidate) &&
+        frame.graph.edges.some(e => e.kind === 'data' && e.from[0] === b.owner && e.from[1] === 'text' &&
+          e.to[0] === slot.node && ['summary', 'candidate'].includes(e.to[1])) &&
+        ['handed', 'closed'].includes(b.teams.at(-1)?.status ?? ''))) blockers.push('MISSING_HANDOFF');
+    try { this.build(job).rt.current(); } catch { blockers.push('WORKSPACE_REVOKED'); }
+    return { frame, slot, blockers, failureId: 'archive/' + slot.id };
+  }
+
+  retryArchived(id: string, body: Record<string, unknown>, command: Command) {
+    const previous = this.db.receipt<Summary & {runId: string}>(command);
+    if (previous) return previous;
+    const job = this.load(id);
+    if (job.version !== body.expectedVersion) throw new Conflict('VERSION_CONFLICT', job.version);
+    const target = this.archivedTarget(job);
+    if (!target || body.mode !== 'retry-node' || body.failureId !== target.failureId ||
+        Object.keys(body).some(k => !['expectedVersion', 'failureId', 'mode'].includes(k)))
+      throw Error('INVALID_RETRY');
+    if (target.blockers.length) throw Error(target.blockers[0]);
+    return this.launch({ workspaceId: job.workspaceId, workflowId: job.workflowId,
+      title: '续跑 · ' + job.title }, false, command, job);
+  }
+
   async recovery(id: string) {
     const job = this.load(id);
     const run = job.run;
@@ -1587,17 +1674,32 @@ export class Service {
       ...f, blockers: f.status === 'pending' ? this.retryBlockers(job, f.failureId) : ['NODE_NOT_RETRYABLE'],
       actions: [] as string[],
     }));
+    const archived = this.archivedTarget(job);
+    if (archived) {
+      const { slot, frame, blockers, failureId } = archived;
+      failures.push({ failureId, attemptId: '', frameId: frame.id, slotId: slot.id, nodeId: slot.node,
+        round: slot.round, occurredAt: job.updatedAt, phase: 'execute', status: 'pending',
+        code: slot.reason ?? run.reason ?? 'EXECUTION_FAILED', blockers, actions: [] });
+    }
     let directory: string | undefined;
     try {
-      directory = this.live.get(id)?.rt.current().path;
+      directory = (archived ? this.build(job) : this.live.get(id))?.rt.current().path;
     } catch {
       for (const failure of failures) if (!failure.blockers.length) failure.blockers.push('WORKSPACE_REVOKED');
     }
+    const paths = new Map<string, string>();
+    function collect(frame: Job['run']['root'], prefix: string) {
+      for (const s of slots(frame)) {
+        paths.set(s.id, prefix + s.node);
+        if (s.child) collect(s.child, prefix + s.node + ' / ');
+      }
+    }
+    collect(run.root, '');
     for (const failure of failures) if (!failure.blockers.length) failure.actions.push('retry-node');
     return this.filter.clean({
       runId: id, version: job.version, status: run.status, manualHold: !!run.manualHold,
-      failures, attempts: run.attempts ?? [], directory,
-      committed: slots(run.root).filter(s => s.status === 'completed').map(s => s.node),
+      failures: failures.map(f => ({ ...f, path: paths.get(f.slotId) })), attempts: run.attempts ?? [], directory,
+      committed: [...frames(run.root)].flatMap(slots).filter(s => s.status === 'completed').map(s => paths.get(s.id) ?? s.node),
       unresolvedOperations: Object.values(job.operations).filter(o => o.status === 'unknown').map(o => o.id),
     });
   }

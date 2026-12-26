@@ -92,7 +92,7 @@ Agent 按连线授权获得 `memory_read` 或 `memory_write`。当相应操作�
 
 ## 运行与恢复
 
-用 `Service.recovery` 读取[恢复预览](../../docs/backend/api.md#8-运行中断系统暂停与终止)。`prepareRetry` 在写事务外核验工作区绑定，命令在回执事务内复查版本、租约和目标，回滚时恢复尝试与槽位。
+用 `Service.recovery` 读取[恢复预览](../../docs/backend/api.md#8-运行中断系统暂停与终止)。活动运行经 `prepareRetry` 复查版本、租约和目标。本机历史失败经 `retryArchived` 创建新运行，原记录保持只读。
 
 `library.publish` 以版本 0 新建资源，服务生成 ID；对已有身份发布时校验内部版本并替换当前正文。`await service.start({workflowId, workspaceId})` 在当前工程与工作流上启动全新运行，绑定本次可访问的目录、图、角色、工具和模型定义，先提交再调度；传入 `version` 返回 `INVALID_VERSION`。`startProject` 在同一工作流已有活动根运行时返回该运行；多个工作流可并行，默认最多 4 个活跃运行、每根 8 个计算节点、全局 4 个模型请求。`idle()` 等待当前可执行工作收尾，等待用户的实例仍保留。
 

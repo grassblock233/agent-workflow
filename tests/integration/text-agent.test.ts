@@ -34,7 +34,7 @@ async function run(t: TestContext, responses: Parameters<typeof scripted>, body 
   const { runId } = await s.startProject(id, { workflowId: flow.id });
   await s.idle();
   const snap = s.snapshot(runId);
-  return { snap, requests, out: snap.graph.slots.find((s) => s.node === 'out')?.input };
+  return { s, runId, snap, requests, out: snap.graph.slots.find((s) => s.node === 'out')?.input };
 }
 test('E03 按声明顺序完整保留输入与终结消息的多段正文', async (t) => {
   const { snap, requests, out } = await run(t, [
@@ -59,15 +59,28 @@ for (const first of [answer('  '), answer('', call('finish_task'))])
     assert.deepEqual(requests[1].tools ?? [], []);
   });
 test('E04 补写仍为空时失败', async (t) => {
-  const { snap, requests } = await run(t, [answer(''), answer('\n')]);
-  assert.equal(snap.status, 'failed');
-  assert.match(String(snap.reason), /FINAL_TEXT_MISSING/);
+  const { s, runId, snap, requests } = await run(t, [answer('', call('finish_task')), answer('\n'), answer('完成')]);
+  assert.equal(snap.status, 'paused');
+  assert.match(String(snap.failures?.[0].code), /FINAL_TEXT_MISSING/);
   assert.equal(requests.length, 2);
+  const preview = await s.recovery(runId);
+  assert.deepEqual(preview.failures[0].actions, ['retry-node']);
+  await s.legacyCommand({ method: 'POST', name: 'runs', id: runId, verb: 'retry',
+    command: 'POST runs/retry', target: runId, key: 'agent-step',
+    body: { expectedVersion: preview.version, mode: 'retry-node', failureId: preview.failures[0].failureId } });
+  await s.idle();
+  const done = s.snapshot(runId);
+  assert.equal(done.status, 'completed', done.reason);
+  assert.equal(done.failures?.[0].status, 'resolved');
+  assert.equal(requests.length, 3);
+  assert.deepEqual(requests[2].tools ?? [], []);
+  assert.match(JSON.stringify(requests[2].messages), /finish_task/);
+  assert.deepEqual(done.output, { design: '完成' });
 });
 test('E04 任务超过输入容量时不发起模型调用', async (t) => {
   const { snap, requests } = await run(t, [], '正文'.repeat(300000));
-  assert.equal(snap.status, 'failed');
-  assert.match(String(snap.reason), /INPUT_CONTEXT_EXCEEDED/);
+  assert.equal(snap.status, 'paused');
+  assert.match(String(snap.failures?.[0].code), /INPUT_CONTEXT_EXCEEDED/);
   assert.equal(requests.length, 0);
 });
 

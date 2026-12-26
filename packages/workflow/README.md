@@ -157,7 +157,7 @@ flowchart LR
 
 ### 命令与事务
 
-条件节点和声明 `recovery: 'pure'` 及 `executorVersion` 的模块支持[失败保留](../../docs/backend/runs.md#24-失败节点保留与重试)。纯计算处理器只使用隔离副本，不得调用外部能力、等待交互或保存中间检查点。宿主先用 `retryTarget` 核验身份，事务内调用 `retry`，提交后才推进。
+Agent、条件节点和声明 `recovery: 'pure'` 及 `executorVersion` 的模块支持[失败保留](../../docs/backend/runs.md#24-失败节点保留与重试)。Agent 沿用当前槽位的步骤记录。纯计算处理器只使用隔离副本，不得调用外部能力、等待交互或保存中间检查点。宿主先用 `retryTarget` 核验身份，事务内调用 `retry`，提交后才推进。
 
 | 触发 | 宿主操作与恢复位置 |
 | --- | --- |

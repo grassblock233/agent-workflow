@@ -942,11 +942,29 @@ export default function ProjectShell({
             ? {
                 onEnter: enterViewNode,
               }
-            : undefined;
+            : lastView?.status === 'failed' ? {} : undefined;
   const cardSelected = viewingRecord ? display.selected : activeState?.selected;
   const cardEdge = viewingRecord ? display.edge : undefined;
   const cardView = viewingRecord ? recorded : undefined;
 
+  if (projection && recorded && (viewingRecord || lastView)) {
+    projection.retryAction = id => {
+      const item = local?.items.find(i => i.node.id === id) ??
+        (overviewView && flatten(overviewView.root).find(i => pathKey(i) === id)) ??
+        overviewView?.root.items.find(i => i.node.id === id);
+      const current = frame ?? (lastView && activeState ? frameAtDraftPath(lastView.graph, activeState.path) : undefined);
+      const slot = item ? item.slot : current?.slots.find(s => s.node === id);
+      if (lastView && activeState?.dirty) return { reason: '草稿有修改，请从运行历史打开原失败记录。' };
+      if (recorded.status === 'paused' && !recorded.live) return { reason: '这是只读快照，请打开当前运行。' };
+      if (controlling || cancelling) return { reason: '正在处理运行操作，请稍后重试。' };
+      if (!slot) return { reason: '请进入子工作流，选择对应的失败实例。' };
+      if (slot.status !== 'failed') return { reason: slot.child?.status === 'failed' ||
+        (slot.child && runFrames(slot.child).some(f => f.slots.some(s => s.status === 'failed')))
+        ? '请进入子工作流，选择失败的节点。' : '仅失败节点可重试，已完成的步骤会保留。' };
+      if (!['paused', 'failed'].includes(recorded.status)) return { reason: '请等待运行暂停或失败后重试。' };
+      return { execute: () => void inspectFailure(undefined, slot.id) };
+    };
+  }
   const snapshotSummary = snapshot ? project?.runs.find((run) => run.id === snapshot.runId) : undefined;
   const snapshotName = snapshotSummary?.title || snapshotLiveView?.workflow.name || '只读快照';
   const snapshotStatus = snapshotLiveView?.status ?? snapshotSummary?.status;
@@ -1840,19 +1858,25 @@ export default function ProjectShell({
     void refreshRuns();
   }
 
-  async function inspectFailure(failureId?: string) {
-    const run = activeStreamView;
-    if (snapshot || !run?.live || run.workflowId !== activeId || controlling || cancelling) return;
+  async function inspectFailure(failureId?: string, slotId?: string) {
+    const run = recorded;
+    if (!run || (!snapshot && run.workflowId !== activeId) || controlling || cancelling) return;
     setControlling(run.id);
     try {
-      if (!failureId) setRecovery(await projects.runRecovery(run.id));
+      if (!failureId) {
+        const preview = await projects.runRecovery(run.id);
+        if (slotId) preview.failures = preview.failures.filter(f => f.slotId === slotId);
+        setRecovery(preview);
+      }
       else if (recovery?.runId === run.id) {
-        await projects.retry(run.id, failureId, recovery.version);
+        const result = await projects.retry(run.id, failureId, recovery.version);
+        if (snapshot || result.runId !== run.id) handleStarted(run.workflowId, result.runId);
         setRecovery(undefined);
       }
     } catch (error) {
       report(errorCode(error) === 'VERSION_CONFLICT'
         ? '运行状态已变化，请重新核对后再确认。'
+        : errorCode(error) === 'RUN_NOT_FOUND' ? '本机没有原运行数据，仅有工程镜像无法续跑。'
         : simpleError(error, '暂时无法重试，请检查运行状态。'));
       if (failureId) {
         try { setRecovery(await projects.runRecovery(run.id)); }
@@ -2827,6 +2851,8 @@ export default function ProjectShell({
                   {snapshotRecordedLive ? '记录时状态 ' : ''}
                   {snapshotStatus ? snapshotStatus : '读取中'}
                 </span>
+                {snapshotStatus === 'failed' && <button type="button" className="proj-btn" disabled={!!controlling}
+                  onClick={() => void inspectFailure()}>检查并续跑</button>}
                 <button type="button" className="proj-btn" onClick={closeSnapshot}>
                   <Icon name="arrow-left" size={13} /> 返回
                 </button>
@@ -2878,6 +2904,10 @@ export default function ProjectShell({
               </div>
             ) : (
               <div className="studio-actions">
+                {lastView?.status === 'failed' && <button type="button" className="proj-btn"
+                  disabled={locked || !!controlling || activeState?.dirty} onClick={() => void inspectFailure()}>
+                  检查并续跑
+                </button>}
                 <button
                   type="button"
                   className="proj-btn"

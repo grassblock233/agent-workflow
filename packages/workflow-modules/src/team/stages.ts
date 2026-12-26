@@ -332,7 +332,7 @@ export async function stage(
   d: AgentDefinition,
   task: string,
 ): Promise<Outcome> {
-  const from = source(ctx.frame, ctx.node.id, 'summary');
+  const from = source(ctx.frame, ctx.node.id, 'summary') ?? source(ctx.frame, ctx.node.id, 'candidate');
   const board = rt.job.boards?.find(
     (b) =>
       b.frame === ctx.frame.id &&
@@ -351,11 +351,11 @@ function accepted(b: ExecutionBoard, frame: Frame, judge: Slot) {
   const input = String(config.passThrough);
   const review = source(frame, judge.node, input);
   if (!review || review.port !== 'text') return;
-  const from = source(frame, review.slot.node, 'summary');
+  const from = source(frame, review.slot.node, 'summary') ?? source(frame, review.slot.node, 'candidate');
   if (
     from?.slot.id !== b.slot ||
     from.port !== 'text' ||
-    from.slot.output?.text !== review.slot.input?.summary
+    from.slot.output?.text !== (review.slot.input?.summary ?? review.slot.input?.candidate)
   )
     return;
   const record = b.reviews?.find((r) => r.slot === review.slot.id);

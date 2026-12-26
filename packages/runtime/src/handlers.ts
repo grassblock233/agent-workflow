@@ -124,7 +124,7 @@ export function handlers(c: Catalog, ext: Extensions = {}, rt?: Runtime) {
             key:'agent', task:parts.join('\n\n'), definition:d, requireFinalText:true, nodeMemory:true,
             ...(retain ? {frameOwner:node.id,reuse:previous?.id} : {}),
           });
-          if ((['failed','blocked'].includes(outcome.status) || (!retain && outcome.status==='completed'))
+          if ((outcome.status==='blocked' || (!retain && outcome.status==='completed'))
             && !(await rt!.release(agent,agent.scope)))
             return {status:'failed',reason:'CLEANUP_UNCONFIRMED'};
           return outcome.status==='completed'?{status:'completed',output:{text:outcome.output.text}}:outcome;
