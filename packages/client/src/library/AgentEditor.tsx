@@ -556,12 +556,12 @@ export default function AgentEditor({
     >
       <header className="studio-actionbar flex flex-none flex-wrap items-center gap-x-2.5 gap-y-1.5 border-b border-border bg-background px-[clamp(14px,2.2vw,22px)] py-1.5">
         <div className="studio-tabs flex min-w-0 flex-1 items-center gap-1 overflow-x-auto overflow-y-hidden p-0.5">
-          <div className="studio-tab is-active flex min-w-0 max-w-[250px] flex-none items-center rounded-[9px] border border-border bg-card text-primary shadow-sm max-[720px]:max-w-[190px]">
+          <div className="studio-tab is-active flex min-w-0 max-w-[250px] flex-none items-center rounded-2xl border border-border bg-card text-primary shadow-sm max-[720px]:max-w-[190px]">
             <Button
               type="button"
               variant="ghost"
               size="sm"
-              className="studio-tab-main h-8 max-w-[210px] min-w-0 justify-start gap-1.5 rounded-lg px-2 text-xs font-semibold text-primary max-[720px]:max-w-[150px]"
+              className="studio-tab-main h-8 max-w-[210px] min-w-0 justify-start gap-1.5 rounded-2xl px-2 text-xs font-semibold text-primary max-[720px]:max-w-[150px]"
               onClick={() => select('role')}
             >
               <UserRoundIcon data-icon="inline-start" aria-hidden="true" />
@@ -573,7 +573,7 @@ export default function AgentEditor({
               type="button"
               variant="ghost"
               size="icon-sm"
-              className="studio-tab-close size-6 flex-none rounded-md text-muted-foreground hover:bg-accent hover:text-foreground"
+              className="studio-tab-close size-6 flex-none text-muted-foreground hover:bg-accent hover:text-foreground"
               aria-label="关闭编辑器"
               disabled={busy}
               onClick={onClose}
@@ -618,7 +618,7 @@ export default function AgentEditor({
             type="button"
             variant="outline"
             size="sm"
-            className="studio-card-restore absolute top-[var(--studio-card-inset)] right-[var(--studio-card-inset)] z-[15] inline-flex h-auto min-h-[30px] items-center gap-1.5 rounded-[9px] bg-card px-2.5 py-1 text-xs shadow-sm hover:border-primary/40 hover:bg-primary/10 hover:text-primary"
+            className="studio-card-restore absolute top-[var(--studio-card-inset)] right-[var(--studio-card-inset)] z-[15] inline-flex h-auto min-h-[30px] items-center gap-1.5 rounded-xl bg-card px-2.5 py-1 text-xs shadow-sm hover:border-primary/40 hover:bg-primary/10 hover:text-primary"
             onClick={() => setOpen(true)}
           >
             <ChevronLeftIcon data-icon="inline-start" aria-hidden="true" />

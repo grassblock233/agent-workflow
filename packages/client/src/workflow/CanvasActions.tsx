@@ -50,7 +50,7 @@ export function CanvasControls({ onZoom, onFit }: { onZoom?: () => void; onFit?:
       <Panel position="bottom-left" className="canvas-controls" role="group" aria-label="画布控制">
         <ButtonGroup
           orientation="vertical"
-          className="overflow-hidden rounded-lg border border-border bg-card shadow-sm"
+          className="overflow-hidden rounded-xl border border-border bg-card shadow-sm"
         >
           <Tooltip>
             <TooltipTrigger

@@ -114,7 +114,7 @@ function SkillBindingFields({
       ? '元数据限制：' + reasons.join('、')
       : '';
   return (
-    <div className="agent-row flex min-w-0 flex-col gap-2.5 rounded-[10px] border border-border bg-card p-2.5">
+    <div className="agent-row flex min-w-0 flex-col gap-3 rounded-2xl border border-border bg-card p-3.5">
       <div className="agent-row-head flex flex-wrap items-center justify-between gap-2">
         <strong>技能 {index + 1}</strong>
       </div>
@@ -279,7 +279,7 @@ function McpBindingFields({
   const loadingId = baseId + '-loading';
   const requiredId = baseId + '-required';
   return (
-    <div className="agent-row flex min-w-0 flex-col gap-2.5 rounded-[10px] border border-border bg-card p-2.5">
+    <div className="agent-row flex min-w-0 flex-col gap-3 rounded-2xl border border-border bg-card p-3.5">
       <div className="agent-row-head flex flex-wrap items-center justify-between gap-2">
         <strong>MCP 绑定 {index + 1}</strong>
       </div>
@@ -463,7 +463,7 @@ export function AgentCapabilities({
   const mcp = propertyBase.mcp ?? [];
   return (
     <section
-      className="agent-form-section flex min-w-0 flex-col gap-3 rounded-xl border border-border bg-muted/40 p-3 max-[520px]:p-2.5"
+      className="agent-form-section flex min-w-0 flex-col gap-3 rounded-2xl border border-border bg-muted/40 p-3.5 max-[520px]:p-2.5"
       aria-labelledby="agent-editor-capabilities"
     >
       <h3 id="agent-editor-capabilities" className="text-sm font-semibold">

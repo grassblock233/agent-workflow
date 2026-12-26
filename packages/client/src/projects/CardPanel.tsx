@@ -220,7 +220,7 @@ export function CardPanel<T extends string>({
       data-collapsed={collapsed}
       inert={collapsed}
       className={cn(
-        'studio-card @container absolute top-[var(--studio-card-inset)] right-[var(--studio-card-inset)] bottom-[var(--studio-card-inset)] z-[15] flex w-[var(--studio-card-width,350px)] min-w-0 max-w-[calc(100%_-_24px)] flex-col gap-0 overflow-hidden rounded-[14px] border border-border bg-card py-0 shadow-[0_2px_6px_rgba(20,30,30,0.04),0_22px_54px_-26px_rgba(7,16,25,0.45)] transition-[opacity,visibility,transform] duration-[var(--studio-panel-duration,180ms)] ease-[cubic-bezier(0.22,0.61,0.36,1)] data-[collapsed=true]:pointer-events-none data-[collapsed=true]:invisible data-[collapsed=true]:opacity-0',
+        'studio-card @container absolute top-[var(--studio-card-inset)] right-[var(--studio-card-inset)] bottom-[var(--studio-card-inset)] z-[15] flex w-[var(--studio-card-width,350px)] min-w-0 max-w-[calc(100%_-_24px)] flex-col gap-0 overflow-hidden rounded-[min(var(--radius-4xl),24px)] border border-border bg-card py-0 shadow-xl transition-[opacity,visibility,transform] duration-[var(--studio-panel-duration,180ms)] ease-[cubic-bezier(0.22,0.61,0.36,1)] data-[collapsed=true]:pointer-events-none data-[collapsed=true]:invisible data-[collapsed=true]:opacity-0',
         'data-[tab=run]:w-[var(--studio-card-width,440px)]',
         'max-[1100px]:w-[min(var(--studio-card-width,350px),calc(100%_-_16px))] max-[1100px]:max-w-[calc(100%_-_16px)]',
         'min-[721px]:relative min-[721px]:top-auto min-[721px]:right-auto min-[721px]:bottom-auto min-[721px]:left-auto min-[721px]:flex-none min-[721px]:self-stretch min-[721px]:mt-[var(--studio-card-inset)] min-[721px]:mr-[var(--studio-card-inset)] min-[721px]:mb-[var(--studio-card-inset)] min-[721px]:ml-0 min-[721px]:max-w-[min(68%,calc(100%_-_300px))] min-[721px]:transition-[opacity,visibility,max-width,margin-right,border-inline-width] min-[721px]:data-[collapsed=true]:mr-0 min-[721px]:data-[collapsed=true]:max-w-0 min-[721px]:data-[collapsed=true]:border-x-0',
@@ -276,7 +276,7 @@ export function CardPanel<T extends string>({
                     type="button"
                     variant="ghost"
                     size="icon-sm"
-                    className="studio-icon-btn grid size-7 flex-none place-items-center rounded-[7px] bg-transparent p-0 text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+                    className="studio-icon-btn grid size-7 flex-none place-items-center rounded-xl bg-transparent p-0 text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
                     aria-label="收起卡片"
                     onClick={onCollapse}
                   />

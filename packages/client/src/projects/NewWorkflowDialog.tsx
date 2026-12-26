@@ -24,6 +24,7 @@ import {
   SelectValue,
 } from '@/components/ui/select';
 import { Spinner } from '@/components/ui/spinner';
+import { dialogBodyClass, dialogFooterClass } from '@/components/patterns/dialog-layout';
 import { useRequestDialog } from '@/components/patterns/request-dialog';
 import { simpleError, workflowNameProblem } from './logic';
 
@@ -118,11 +119,11 @@ export default function NewWorkflowDialog({
         className="w-[min(460px,calc(100%-2rem))] max-w-[calc(100%-2rem)] gap-0 p-0 sm:max-w-[460px]"
       >
         <form className="flex min-h-0 flex-1 flex-col" onSubmit={submit} noValidate>
-          <DialogHeader className="flex-none gap-1.5 px-6 pt-4.5 pb-3">
+          <DialogHeader className="flex-none gap-1.5 px-7 pt-4.5 pb-3">
             <DialogTitle>{title}</DialogTitle>
             <DialogDescription>{description}</DialogDescription>
           </DialogHeader>
-          <div className="flex min-h-0 flex-1 flex-col gap-3.5 overflow-auto px-6 pt-1 pb-4">
+          <div className={dialogBodyClass}>
             {problem && (
               <Alert variant="destructive">
                 <TriangleAlertIcon aria-hidden="true" />
@@ -203,7 +204,7 @@ export default function NewWorkflowDialog({
               </Field>
             </FieldGroup>
           </div>
-          <DialogFooter className="mx-0 mb-0 flex-none flex-row flex-wrap items-center justify-end gap-2 rounded-b-xl border-t bg-card px-6 py-3 sm:justify-end">
+          <DialogFooter className={dialogFooterClass}>
             <p className="mr-auto flex-1 basis-24 text-xs text-muted-foreground" role="status">
               {busy ? '正在处理…' : ''}
             </p>

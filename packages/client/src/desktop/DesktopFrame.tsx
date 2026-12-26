@@ -479,7 +479,7 @@ function DownloadToast({ download }: { download: DesktopDownload }) {
       role="status"
       variant={interrupted ? 'warning' : 'default'}
       title={download.state === 'completed' ? download.savePath : undefined}
-      className="desktop-download pointer-events-auto flex w-full flex-col gap-1.5 rounded-lg px-3 py-2 text-xs shadow-lg"
+      className="desktop-download pointer-events-auto flex w-full flex-col gap-1.5 px-3 py-2 text-xs shadow-lg"
     >
       <span className="desktop-download__text wrap-anywhere">{text}</span>
       {download.state === 'progress' && percent !== undefined && (

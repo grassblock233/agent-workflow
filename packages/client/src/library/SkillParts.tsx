@@ -188,7 +188,7 @@ export function SkillListPane({
   onSelect: (key: string) => void;
 }) {
   return (
-    <div className="cap-directory flex min-w-0 flex-col gap-2 rounded-xl border border-border bg-card p-2">
+    <div className="cap-directory flex min-w-0 flex-col gap-2 rounded-[min(var(--radius-4xl),24px)] bg-card p-3 shadow-sm ring-1 ring-foreground/5">
       <h3 className="flex items-center gap-2 text-sm font-semibold">
         技能列表
         <Badge
@@ -289,7 +289,7 @@ export function SkillDetailPane({
   onReadFile: (path: string) => void;
 }) {
   return (
-    <section className="lib-skill-detail flex min-w-0 flex-col gap-3 rounded-xl border border-border bg-card p-5 max-[580px]:p-3.5" aria-label="技能详情">
+    <section className="lib-skill-detail flex min-w-0 flex-col gap-3 rounded-[min(var(--radius-4xl),24px)] bg-card p-5 shadow-sm ring-1 ring-foreground/5 max-[580px]:p-3.5" aria-label="技能详情">
       {!detail && (
         <Empty className="cap-placeholder grid gap-2.5 px-2 py-8 text-center text-muted-foreground">
           <EmptyHeader>
@@ -444,7 +444,7 @@ export function SkillDetailPane({
           {filePath !== 'SKILL.md' && fileText && (
             <p className="lib-hint text-xs text-muted-foreground">当前查看：{filePath}</p>
           )}
-          <pre className="library-tool-text m-0 overflow-auto rounded-lg border border-border bg-muted p-3 font-mono text-xs leading-relaxed whitespace-pre-wrap wrap-anywhere">{fileText || detail.content}</pre>
+          <pre className="library-tool-text m-0 overflow-auto rounded-xl border border-border bg-muted p-3 font-mono text-xs leading-relaxed whitespace-pre-wrap wrap-anywhere">{fileText || detail.content}</pre>
         </>
       )}
     </section>

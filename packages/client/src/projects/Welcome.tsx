@@ -442,7 +442,7 @@ export default function Welcome({ onEnter, desktop = false, onRegisterCommands }
     <div className="flex h-full min-h-0 flex-col overflow-x-hidden overflow-y-auto bg-background text-foreground bg-[radial-gradient(1000px_420px_at_50%_-12%,var(--brand-soft)_0%,transparent_70%)]">
       <header className="flex items-center gap-3 px-[clamp(16px,4vw,48px)] pt-[18px]">
         <div className="flex min-w-0 items-center gap-2.5">
-          <span className="grid size-8 place-items-center rounded-[10px] bg-primary/10 text-primary ring-1 ring-primary/20">
+          <span className="grid size-8 place-items-center rounded-xl bg-primary/10 text-primary ring-1 ring-primary/20">
             <WorkflowIcon className="size-4" aria-hidden="true" />
           </span>
           <span className="flex items-baseline gap-1.5 text-[15px] leading-tight font-semibold tracking-[0.01em] whitespace-nowrap">
@@ -468,7 +468,7 @@ export default function Welcome({ onEnter, desktop = false, onRegisterCommands }
             <Button
               type="button"
               size="lg"
-              className="h-10 rounded-[10px] px-4 text-sm"
+              className="h-10 px-4 text-sm"
               onClick={() => setCreateOpen(true)}
             >
               <PlusIcon data-icon="inline-start" />
@@ -477,8 +477,8 @@ export default function Welcome({ onEnter, desktop = false, onRegisterCommands }
             <Button
               type="button"
               size="lg"
-              variant="outline"
-              className="h-10 rounded-[10px] px-4 text-sm"
+              variant="secondary"
+              className="h-10 px-4 text-sm"
               onClick={() => void startOpenFlow()}
             >
               <FolderOpenIcon data-icon="inline-start" />
@@ -505,8 +505,8 @@ export default function Welcome({ onEnter, desktop = false, onRegisterCommands }
           )}
         </section>
 
-        <Card className="gap-3 rounded-2xl py-4 shadow-sm ring-foreground/8">
-          <CardHeader className="flex flex-row items-baseline justify-between gap-2.5 px-4">
+        <Card>
+          <CardHeader className="flex flex-row items-baseline justify-between gap-2.5">
             <CardTitle>
               <h2
                 id="welcome-recent-title"
@@ -521,7 +521,7 @@ export default function Welcome({ onEnter, desktop = false, onRegisterCommands }
               <small className="flex-none text-xs text-muted-foreground">{recent.length} 个</small>
             )}
           </CardHeader>
-          <CardContent className="flex flex-col gap-2 px-4">
+          <CardContent className="flex flex-col gap-2">
             {recentProblem && (
               <InlineAlert
                 action={
@@ -593,7 +593,7 @@ export default function Welcome({ onEnter, desktop = false, onRegisterCommands }
                       <li
                         key={record.projectId}
                         role="listitem"
-                        className="flex min-w-0 flex-wrap items-center gap-1 rounded-xl p-1 transition-colors hover:bg-muted/50"
+                        className="flex min-w-0 flex-wrap items-center gap-1 rounded-2xl p-1 transition-colors"
                       >
                         <Item
                           render={
@@ -603,7 +603,7 @@ export default function Welcome({ onEnter, desktop = false, onRegisterCommands }
                             />
                           }
                           variant="interactive"
-                          className="min-h-13 flex-1 basis-80 flex-nowrap gap-2.5 rounded-[10px] px-2 py-2 text-left whitespace-normal"
+                          className="min-h-13 flex-1 basis-80 flex-nowrap gap-2.5 px-2 py-2 text-left whitespace-normal"
                           aria-busy={opening || undefined}
                           aria-label={`打开工程：${record.name}`}
                           title={
@@ -616,7 +616,7 @@ export default function Welcome({ onEnter, desktop = false, onRegisterCommands }
                           <ItemMedia
                             variant="icon"
                             className={cn(
-                              'grid size-9 place-items-center rounded-[10px]',
+                              'grid size-9 place-items-center rounded-xl',
                               record.exists
                                 ? 'bg-muted text-primary'
                                 : 'bg-warning/10 text-warning',
@@ -698,8 +698,8 @@ export default function Welcome({ onEnter, desktop = false, onRegisterCommands }
         </Card>
 
         {(recovery.length > 0 || recoveryError) && (
-          <Card className="gap-3 rounded-2xl py-4 shadow-sm ring-foreground/8">
-            <CardHeader className="flex flex-row items-baseline justify-between gap-2.5 px-4">
+          <Card>
+            <CardHeader className="flex flex-row items-baseline justify-between gap-2.5">
               <CardTitle>
                 <h2 className="text-[15px] font-semibold tracking-[0.003em] outline-none">
                   待处理的工程恢复
@@ -711,7 +711,7 @@ export default function Welcome({ onEnter, desktop = false, onRegisterCommands }
                 </small>
               )}
             </CardHeader>
-            <CardContent className="flex flex-col gap-2 px-4">
+            <CardContent className="flex flex-col gap-2">
               {recoveryError && (
                 <InlineAlert
                   action={{ label: '重试', onClick: () => void loadRecovery() }}
@@ -728,7 +728,7 @@ export default function Welcome({ onEnter, desktop = false, onRegisterCommands }
                         <Item variant="muted" className="items-start gap-2.5">
                           <ItemMedia
                             variant="icon"
-                            className="mt-0.5 grid size-9 place-items-center rounded-[10px] bg-warning/10 text-warning"
+                            className="mt-0.5 grid size-9 place-items-center rounded-xl bg-warning/10 text-warning"
                           >
                             <TriangleAlertIcon aria-hidden="true" />
                           </ItemMedia>
@@ -774,8 +774,8 @@ export default function Welcome({ onEnter, desktop = false, onRegisterCommands }
         )}
 
         {(background.length > 0 || backgroundProblem) && (
-          <Card className="gap-3 rounded-2xl py-4 shadow-sm ring-foreground/8">
-            <CardHeader className="flex flex-row items-baseline justify-between gap-2.5 px-4">
+          <Card>
+            <CardHeader className="flex flex-row items-baseline justify-between gap-2.5">
               <CardTitle>
                 <h2 className="text-[15px] font-semibold tracking-[0.003em] outline-none">
                   后台任务
@@ -787,7 +787,7 @@ export default function Welcome({ onEnter, desktop = false, onRegisterCommands }
                 </small>
               )}
             </CardHeader>
-            <CardContent className="flex flex-col gap-2 px-4">
+            <CardContent className="flex flex-col gap-2">
               {backgroundProblem && (
                 <InlineAlert
                   action={
@@ -814,7 +814,7 @@ export default function Welcome({ onEnter, desktop = false, onRegisterCommands }
                         <Item variant="muted" className="gap-2.5">
                           <ItemMedia
                             variant="icon"
-                            className="grid size-9 place-items-center rounded-[10px] bg-muted text-primary"
+                            className="grid size-9 place-items-center rounded-xl bg-muted text-primary"
                           >
                             <CirclePlayIcon aria-hidden="true" />
                           </ItemMedia>

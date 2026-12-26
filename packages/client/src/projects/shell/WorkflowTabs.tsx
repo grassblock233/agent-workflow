@@ -37,7 +37,7 @@ export type WorkflowTabsProps = {
 };
 
 const triggerClass =
-  'studio-tab-main flex-none cursor-pointer touch-pan-y justify-start gap-1.5 rounded-lg border-0 px-2 py-0 text-xs font-normal text-muted-foreground after:hidden hover:bg-accent hover:text-foreground data-active:bg-transparent data-active:font-semibold data-active:text-primary max-w-[180px] max-[720px]:max-w-[150px] [.is-sorting_&]:cursor-grabbing';
+  'studio-tab-main flex-none cursor-pointer touch-pan-y justify-start gap-1.5 rounded-2xl border-0 px-2 py-0 text-xs font-normal text-muted-foreground after:hidden hover:bg-accent hover:text-foreground data-active:bg-transparent data-active:font-semibold data-active:text-primary max-w-[180px] max-[720px]:max-w-[150px] [.is-sorting_&]:cursor-grabbing';
 
 function RunStatusIcon({ status }: { status?: string }) {
   return status === 'waiting' || status === 'paused' || status === 'pausing' || status === 'cancelling' ? (
@@ -61,7 +61,7 @@ export default function WorkflowTabs({
       className="studio-tabs h-9 min-w-0 flex-1 items-center justify-start gap-1 overflow-x-auto overflow-y-hidden bg-transparent p-0.5 group-data-horizontal/tabs:h-9 [scrollbar-width:none]"
     >
       {snapshot ? (
-        <div className="studio-tab is-active flex h-8 min-w-0 flex-none items-center rounded-lg border border-border bg-card text-primary shadow-sm">
+        <div className="studio-tab is-active flex h-8 min-w-0 flex-none items-center rounded-2xl border border-border bg-card text-primary shadow-sm">
           <TabsTrigger
             value={SNAPSHOT_TAB_VALUE}
             id="studio-snapshot-tab"
@@ -77,11 +77,11 @@ export default function WorkflowTabs({
           <div
             key={tab.id}
             className={cn(
-              'studio-tab flex h-8 min-w-0 flex-none items-center rounded-lg border transition-[transform,background-color,border-color,color] duration-150 motion-reduce:transition-none',
+              'studio-tab flex h-8 min-w-0 flex-none items-center rounded-2xl border transition-[transform,background-color,border-color,color] duration-150 motion-reduce:transition-none',
               tab.active
                 ? 'is-active border-border bg-card text-primary shadow-sm'
                 : 'border-transparent text-muted-foreground hover:bg-accent',
-              '[.is-sorting_&.is-dragging]:z-[1] [.is-sorting_&.is-dragging]:rounded-lg [.is-sorting_&.is-dragging]:border-primary [.is-sorting_&.is-dragging]:bg-card [.is-sorting_&.is-dragging]:shadow-md [.is-sorting_&.is-dragging]:cursor-grabbing',
+              '[.is-sorting_&.is-dragging]:z-[1] [.is-sorting_&.is-dragging]:rounded-2xl [.is-sorting_&.is-dragging]:border-primary [.is-sorting_&.is-dragging]:bg-card [.is-sorting_&.is-dragging]:shadow-md [.is-sorting_&.is-dragging]:cursor-grabbing',
             )}
           >
             <TabsTrigger

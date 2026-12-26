@@ -2,6 +2,8 @@
 @import "tailwindcss";
 @import "tw-animate-css";
 @import "shadcn/tailwind.css";
+/* Inter 随应用打包，拉丁字符使用与参考界面一致的 Inter Variable，中文回落到系统无衬线字体。 */
+@import "@fontsource-variable/inter/wght.css";
 
 /* Tailwind 的根目录是 apps/web，必须显式覆盖客户端与 Web 入口源码。 */
 @source "../";
@@ -18,8 +20,8 @@
 
 @theme inline {
   --font-sans:
-    'Inter', 'SF Pro Text', 'Segoe UI Variable Text', 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB',
-    'Microsoft YaHei UI', 'Microsoft YaHei', sans-serif;
+    'Inter Variable', 'Inter', 'SF Pro Text', 'Segoe UI Variable Text', 'Segoe UI', 'PingFang SC',
+    'Hiragino Sans GB', 'Microsoft YaHei UI', 'Microsoft YaHei', 'Noto Sans CJK SC', sans-serif;
   --font-heading: var(--font-sans);
   --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace;
 
@@ -89,24 +91,24 @@
 /* 语义令牌：浅色为默认，`.dark` 是暗色变体的唯一依据；color-scheme 决定 light-dark() 的取值。 */
 :root {
   color-scheme: light;
-  --radius: 0.5rem;
+  --radius: 0.625rem;
 
-  --background: light-dark(#fbfbfb, #151515);
-  --foreground: light-dark(#191919, #f4f4f4);
-  --card: light-dark(#ffffff, #1d1d1d);
-  --card-foreground: light-dark(#191919, #f4f4f4);
-  --popover: light-dark(#ffffff, #232323);
-  --popover-foreground: light-dark(#191919, #f4f4f4);
-  --secondary: light-dark(#f2f2f2, #2a2a2a);
-  --secondary-foreground: light-dark(#424242, #dbdbdb);
-  --muted: light-dark(#f8f8f8, #252525);
-  --muted-foreground: light-dark(#666666, #b2b2b2);
-  --accent: light-dark(#f2f2f2, #303030);
-  --accent-foreground: light-dark(#191919, #f4f4f4);
+  --background: light-dark(#ffffff, #0a0a0a);
+  --foreground: light-dark(#0a0a0a, #fafafa);
+  --card: light-dark(#ffffff, #171717);
+  --card-foreground: light-dark(#0a0a0a, #fafafa);
+  --popover: light-dark(#ffffff, #171717);
+  --popover-foreground: light-dark(#0a0a0a, #fafafa);
+  --secondary: light-dark(#f5f5f5, #262626);
+  --secondary-foreground: light-dark(#171717, #fafafa);
+  --muted: light-dark(#f5f5f5, #262626);
+  --muted-foreground: light-dark(#737373, #a3a3a3);
+  --accent: light-dark(#f5f5f5, #262626);
+  --accent-foreground: light-dark(#171717, #fafafa);
   --destructive: light-dark(#b4482f, #ff9c86);
   --destructive-foreground: light-dark(#ffffff, #1f120e);
-  --border: light-dark(#e4e4e4, #4c4c4c);
-  --input: light-dark(#e4e4e4, #4c4c4c);
+  --border: light-dark(#e5e5e5, #2a2a2a);
+  --input: light-dark(#e5e5e5, #363636);
 
   --success: light-dark(#15803d, #6ee7a8);
   --success-foreground: light-dark(#ffffff, #0b2a1a);
@@ -115,17 +117,17 @@
   --info: light-dark(#1d56c5, #91beff);
   --info-foreground: light-dark(#ffffff, #0e2140);
 
-  --chart-1: light-dark(#0f766e, #71ddc9);
-  --chart-2: light-dark(#1d56c5, #91beff);
-  --chart-3: light-dark(#7137bf, #c6a5ff);
-  --chart-4: light-dark(#96530e, #f6c580);
-  --chart-5: light-dark(#666666, #b2b2b2);
+  --chart-1: light-dark(#d4d4d4, #d4d4d4);
+  --chart-2: light-dark(#737373, #737373);
+  --chart-3: light-dark(#525252, #525252);
+  --chart-4: light-dark(#404040, #404040);
+  --chart-5: light-dark(#262626, #262626);
 
-  --sidebar: light-dark(#f8f8f8, #1a1a1a);
-  --sidebar-foreground: light-dark(#191919, #f4f4f4);
-  --sidebar-accent: light-dark(#f2f2f2, #2a2a2a);
-  --sidebar-accent-foreground: light-dark(#191919, #f4f4f4);
-  --sidebar-border: light-dark(#e4e4e4, #363636);
+  --sidebar: light-dark(#fafafa, #171717);
+  --sidebar-foreground: light-dark(#0a0a0a, #fafafa);
+  --sidebar-accent: light-dark(#f5f5f5, #262626);
+  --sidebar-accent-foreground: light-dark(#171717, #fafafa);
+  --sidebar-border: light-dark(#e5e5e5, #2a2a2a);
 }
 
 .dark {
@@ -135,11 +137,11 @@
 /* 主题色只改变主操作、选中强调和焦点相关令牌，不改变表面层级。 */
 :root,
 [data-accent='gray'] {
-  --brand: light-dark(#262626, #ededed);
-  --brand-strong: light-dark(#080808, #ffffff);
-  --brand-soft: light-dark(#ededed, #363636);
-  --brand-line: light-dark(#cdcdcd, #626262);
-  --brand-foreground: light-dark(#ffffff, #181818);
+  --brand: light-dark(#171717, #e5e5e5);
+  --brand-strong: light-dark(#000000, #ffffff);
+  --brand-soft: light-dark(#f5f5f5, #262626);
+  --brand-line: light-dark(#d4d4d4, #404040);
+  --brand-foreground: light-dark(#fafafa, #171717);
 }
 [data-accent='green'] {
   --brand: light-dark(#0f766e, #71ddc9);

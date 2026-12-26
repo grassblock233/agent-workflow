@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { cn } from 'cn';
 import type { ToolLibrary as Catalog } from '@weave/contracts';
 import {
   ArrowRightIcon,
@@ -54,6 +55,7 @@ import {
 import { Spinner } from '@/components/ui/spinner';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { useRequestDialog } from '@/components/patterns/request-dialog';
+import { dialogBodyClass, dialogFooterClass } from '@/components/patterns/dialog-layout';
 import { request } from '../api/index';
 import McpLibrary from './McpLibrary';
 import SkillLibrary from './SkillLibrary';
@@ -94,11 +96,11 @@ function ToolDetails({ tool, onClose }: { tool: Tool; onClose: () => void }) {
         showCloseButton={false}
         className="flex max-h-[min(84dvh,720px)] w-[min(720px,calc(100%-2rem))] max-w-[calc(100%-2rem)] flex-col gap-0 overflow-hidden p-0 sm:max-w-[720px]"
       >
-        <DialogHeader className="flex-none gap-1.5 px-5 pt-4 pb-2.5 pr-5">
+        <DialogHeader className="flex-none gap-1.5 px-7 pt-4.5 pb-3">
           <DialogTitle>{tool.name}</DialogTitle>
           <DialogDescription className="wrap-anywhere">{tool.description}</DialogDescription>
         </DialogHeader>
-        <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-auto px-5 py-3">
+        <div className={cn(dialogBodyClass, 'gap-4')}>
           <section className="flex flex-col gap-1.5">
             <h3 className="text-sm font-semibold">启用条件</h3>
             <p className="wrap-anywhere text-sm text-muted-foreground">{tool.activation}</p>
@@ -120,7 +122,7 @@ function ToolDetails({ tool, onClose }: { tool: Tool; onClose: () => void }) {
                   <Item
                     key={name}
                     variant="muted"
-                    className="lib-tool-param flex-col items-stretch gap-1.5 rounded-lg px-3 py-2.5"
+                    className="lib-tool-param flex-col items-stretch gap-1.5 rounded-xl px-3 py-2.5"
                   >
                     <ItemContent className="min-w-0 gap-1">
                       <div className="lib-row-title flex flex-wrap items-center gap-1.5">
@@ -152,7 +154,7 @@ function ToolDetails({ tool, onClose }: { tool: Tool; onClose: () => void }) {
                             查看参数约束
                           </CollapsibleTrigger>
                           <CollapsibleContent>
-                            <pre className="mt-1.5 overflow-auto rounded-lg bg-background p-3 font-mono text-xs leading-relaxed whitespace-pre-wrap">
+                            <pre className="mt-1.5 overflow-auto rounded-xl bg-background p-3 font-mono text-xs leading-relaxed whitespace-pre-wrap">
                               {JSON.stringify(schema, null, 2)}
                             </pre>
                           </CollapsibleContent>
@@ -166,12 +168,12 @@ function ToolDetails({ tool, onClose }: { tool: Tool; onClose: () => void }) {
           </section>
           <section className="flex flex-col gap-1.5">
             <h3 className="text-sm font-semibold">单工具指导示例</h3>
-            <pre className="overflow-auto rounded-lg bg-muted p-3 font-mono text-xs leading-relaxed whitespace-pre-wrap">
+            <pre className="overflow-auto rounded-xl bg-muted p-3 font-mono text-xs leading-relaxed whitespace-pre-wrap">
               {tool.guidance}
             </pre>
           </section>
         </div>
-        <DialogFooter className="mx-0 mb-0 flex-none flex-row items-center justify-end gap-2 rounded-b-xl border-t bg-card px-5 py-3 sm:justify-end">
+        <DialogFooter className={dialogFooterClass}>
           <Button type="button" variant="outline" onClick={requestClose}>
             关闭
           </Button>
@@ -327,7 +329,7 @@ export default function ToolLibrary({ projectId, requestedTab, onRepairOpened }:
             {groups?.map(({ id, label, tools }) => {
               const GroupIcon = icons[id] ?? WrenchIcon;
               return (
-                <section className="lib-section flex min-w-0 flex-col gap-3" key={id}>
+                <section className="lib-section flex min-w-0 flex-col gap-4" key={id}>
                   <header className="lib-section-head flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
                     <h2 className="flex items-center gap-2 text-base font-semibold">
                       {label}
@@ -336,20 +338,20 @@ export default function ToolLibrary({ projectId, requestedTab, onRepairOpened }:
                       </Badge>
                     </h2>
                   </header>
-                  <div className="lib-tool-cards grid grid-cols-[repeat(auto-fill,minmax(min(310px,100%),1fr))] gap-4">
+                  <div className="lib-tool-cards grid grid-cols-[repeat(auto-fill,minmax(min(310px,100%),1fr))] gap-5">
                     {tools.map((tool) => (
-                      <Card size="sm" className="cap-tool gap-0 p-0" key={tool.id}>
-                        <CardHeader className="flex flex-row items-center gap-2 px-4 pt-4 pb-0">
+                      <Card className="cap-tool gap-0 p-0" key={tool.id}>
+                        <CardHeader className="flex flex-row items-center gap-2 px-5 pt-5 pb-0">
                           <GroupIcon aria-hidden="true" className="size-4 shrink-0 text-primary" />
                           <CardTitle className="font-mono text-sm font-semibold">{tool.name}</CardTitle>
                           <span className="ml-auto shrink-0 text-xs text-muted-foreground">
                             {parametersOf(tool).length} 个参数
                           </span>
                         </CardHeader>
-                        <CardContent className="flex flex-col px-4 py-3">
+                        <CardContent className="flex flex-col px-5 py-3.5">
                           <p className="line-clamp-3 text-sm text-muted-foreground">{tool.description}</p>
                         </CardContent>
-                        <CardFooter className="mt-auto flex flex-wrap items-start gap-2 text-xs text-muted-foreground">
+                        <CardFooter className="mt-auto flex flex-wrap items-start gap-2 border-t pb-5 text-xs text-muted-foreground">
                           <span title="启用条件" role="img" aria-label="启用条件" className="mt-0.5 shrink-0 text-primary">
                             <ShieldCheckIcon className="size-3.5" aria-hidden="true" />
                           </span>

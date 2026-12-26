@@ -71,14 +71,14 @@ try {
     const style = getComputedStyle(mark);
     return [style.backgroundColor, style.color];
   });
-  const darkBrand = ['rgb(54, 54, 54)', 'rgb(237, 237, 237)'];
+  const darkBrand = ['rgb(38, 38, 38)', 'rgb(229, 229, 229)'];
   await page.goto(url);
   await page.getByRole('heading', { level: 1, name: /织序/ }).waitFor();
   assert.deepEqual(await themeSnapshot(), {
     scheme: 'dark',
     dark: true,
-    background: 'rgb(21, 21, 21)',
-    brand: 'rgb(237, 237, 237)',
+    background: 'rgb(10, 10, 10)',
+    brand: 'rgb(229, 229, 229)',
   });
   assert.equal(await page.getByLabel('外观主题').count(), 0);
   await button('新建工程').click();
@@ -164,7 +164,7 @@ try {
   await page.emulateMedia({ colorScheme: 'light' });
   await waitScheme('light');
   assert.equal(await scheme(), 'light');
-  assert.deepEqual(await brandColors(), ['rgb(237, 237, 237)', 'rgb(38, 38, 38)']);
+  assert.deepEqual(await brandColors(), ['rgb(245, 245, 245)', 'rgb(23, 23, 23)']);
   await page.locator('.studio-tab').filter({ hasText: '主流程' }).waitFor();
   assert.equal(await button('菜单').locator('svg').count(), 1);
   assert.equal(await button('菜单').innerText(), '');
@@ -209,7 +209,7 @@ try {
   await page.waitForFunction(() => getComputedStyle(document.querySelector('.proj-brand-mark')).color === 'rgb(198, 165, 255)');
   assert.deepEqual(await brandColors(), ['rgb(53, 37, 78)', 'rgb(198, 165, 255)']);
   await theme('黑白灰').click();
-  await page.waitForFunction(() => getComputedStyle(document.querySelector('.proj-brand-mark')).color === 'rgb(237, 237, 237)');
+  await page.waitForFunction(() => getComputedStyle(document.querySelector('.proj-brand-mark')).color === 'rgb(229, 229, 229)');
   assert.deepEqual(await brandColors(), darkBrand);
   await theme('浅色').click();
   await waitScheme('light');

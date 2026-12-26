@@ -45,7 +45,7 @@ export function AgentPreviewPane({
         <PromptPreview projectId={projectId} value={value} />
       )}
       <Collapsible
-        className="advanced agent-advanced flex min-w-0 flex-col gap-2 rounded-xl border border-border bg-muted/40 p-2.5"
+        className="advanced agent-advanced flex min-w-0 flex-col gap-2 rounded-2xl border border-border bg-muted/40 p-3"
         onOpenChange={(open) => {
           // 打开时先按当前画布刷新文本，避免旧文本与画布编辑互相覆盖。
           if (open) onRefreshAdvanced();

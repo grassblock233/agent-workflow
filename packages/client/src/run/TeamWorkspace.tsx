@@ -153,7 +153,7 @@ export function TeamTaskList({
             <Item
               key={task.id}
               className={cn(
-                'team-task-item flex w-full flex-col items-stretch gap-0 rounded-lg border bg-card p-0',
+                'team-task-item flex w-full flex-col items-stretch gap-0 rounded-2xl border bg-card p-0',
                 focused && 'is-focused border-primary ring-2 ring-primary/15',
               )}
               data-task-id={task.id}
@@ -679,7 +679,7 @@ export default function TeamWorkspace(props: TeamWorkspaceProps) {
               size="xs"
               title={crumb.label}
               aria-current={crumb.current ? 'page' : undefined}
-              className="h-auto min-w-0 max-w-[18em] justify-start rounded-[7px] border border-border bg-card px-2.5 py-1 text-xs font-normal shadow-sm hover:bg-muted hover:text-foreground aria-[current=page]:border-transparent aria-[current=page]:bg-primary/10 aria-[current=page]:font-semibold aria-[current=page]:text-primary"
+              className="h-auto min-w-0 max-w-[18em] justify-start rounded-xl border border-border bg-card px-2.5 py-1 text-xs font-normal shadow-sm hover:bg-muted hover:text-foreground aria-[current=page]:border-transparent aria-[current=page]:bg-primary/10 aria-[current=page]:font-semibold aria-[current=page]:text-primary"
               onClick={() => onExit(crumb)}
             >
               <span className="min-w-0 truncate">{crumb.label}</span>

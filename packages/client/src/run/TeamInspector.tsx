@@ -110,9 +110,9 @@ export function TeamMessageList({
                   data-delivery={entry.delivery}
                 >
                   <Message align="start" className="min-w-0">
-                    <MessageAvatar className="size-7 self-start rounded-lg bg-transparent">
+                    <MessageAvatar className="size-7 self-start rounded-xl bg-transparent">
                       <span
-                        className="team-message-avatar flex size-7 items-center justify-center rounded-lg bg-muted text-muted-foreground"
+                        className="team-message-avatar flex size-7 items-center justify-center rounded-xl bg-muted text-muted-foreground"
                         data-party={from.kind}
                       >
                         <FromIcon className="size-3.5" aria-hidden="true" />
@@ -276,7 +276,7 @@ function EdgePair({
   const toStatus = teamTaskStatus(pair.toTask, preview);
   return (
     <section
-      className="team-edge-pair flex min-w-0 flex-col gap-1.5 rounded-lg border bg-muted/40 px-2.5 py-2 text-xs"
+      className="team-edge-pair flex min-w-0 flex-col gap-1.5 rounded-xl border bg-muted/40 px-2.5 py-2 text-xs"
       data-pair-key={pair.key}
     >
       <div className="team-edge-pair-head flex flex-wrap items-center gap-1.5 text-xs">

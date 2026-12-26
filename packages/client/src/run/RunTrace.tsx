@@ -169,7 +169,7 @@ export function TraceTools({ tools }: { tools: Values[] }) {
 function Injections({ items }: { items: unknown }) {
   if (!Array.isArray(items) || !items.length) return null;
   return (
-    <Collapsible className="run-trace-injections rounded-lg border px-2.5 py-1.5">
+    <Collapsible className="run-trace-injections rounded-xl border px-2.5 py-1.5">
       <CollapsibleTrigger
         render={<Button type="button" variant="ghost" size="xs" className="w-fit" />}
       >
@@ -352,7 +352,7 @@ export function TraceEntry({
 }) {
   const level = traceLevel(row);
   return (
-    <li className="run-log-row flex flex-col gap-1 rounded-lg border px-3 py-2" data-level={level}>
+    <li className="run-log-row flex flex-col gap-1 rounded-xl border px-3 py-2" data-level={level}>
       <div className="run-log-head flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
         <time dateTime={row.time} className="whitespace-nowrap tabular-nums">{traceTime(row.time)}</time>
         <Badge variant={level === 'error' ? 'destructive' : level === 'warn' ? 'warning' : 'secondary'}>

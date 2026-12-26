@@ -77,13 +77,13 @@ export function Todo({
         void draft.submit(refresh).then((sent) => { if (sent) notify('回答已提交'); });
       }}
     >
-      <header className="flex flex-wrap items-baseline justify-between gap-2 border-b px-2.5 py-2.5">
+      <header className="flex flex-wrap items-baseline justify-between gap-2 border-b px-0 py-2.5">
         <strong className="text-sm font-semibold">{item.title}</strong>
         <small className="text-xs text-muted-foreground">
           {titles[item.kind] ?? item.kind} · v{baseRevision}
         </small>
       </header>
-      <div className="todo-body flex min-h-0 flex-col gap-3 overflow-auto px-2.5 py-1">
+      <div className="todo-body flex min-h-0 flex-col gap-3 overflow-auto px-0 py-1">
         {conflict && server.revision > baseRevision && (
           <Alert variant="warning" className="flex flex-col gap-1.5">
             <TriangleAlertIcon aria-hidden="true" />
@@ -217,7 +217,7 @@ export function Todo({
           </Alert>
         )}
       </div>
-      <footer className="flex items-center justify-end gap-2 border-t px-2.5 py-2.5">
+      <footer className="flex items-center justify-end gap-2 border-t px-0 py-2.5">
         {(saving || syncError) && (
           <small className="me-auto text-xs text-muted-foreground" role="status">
             {saving ? '正在保存草稿…' : syncError}

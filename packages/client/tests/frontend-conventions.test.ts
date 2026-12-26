@@ -419,7 +419,14 @@ function scan(): ScanResult {
     const appLineOf = makeLineOf(appCss);
     // 去 CSS 注释（保留换行/位置）后再查旧变量与 import
     const cssNoComments = appCss.replace(/\/\*[\s\S]*?\*\//g, (match) => match.replace(/[^\n]/g, ' '));
-    const allowedModules = new Set(['tailwindcss', 'tw-animate-css', 'shadcn/tailwind.css', '@xyflow/react/dist/style.css']);
+    const allowedModules = new Set([
+      'tailwindcss',
+      'tw-animate-css',
+      'shadcn/tailwind.css',
+      '@xyflow/react/dist/style.css',
+      // 参考界面的 Inter 字体随应用构建，只允许这一份字体样式表。
+      '@fontsource-variable/inter/wght.css',
+    ]);
     const flaggedImportLines = new Set<number>();
     for (const match of cssNoComments.matchAll(/@import\s+(?:url\(\s*)?['"]([^'"]+)['"]/g)) {
       const spec = match[1]!;

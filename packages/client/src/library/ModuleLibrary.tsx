@@ -322,7 +322,7 @@ export default function ModuleLibrary({
         {(modules || cards.length > 0) && (
           <>
             {groups.map((group) => (
-              <section className="lib-section flex min-w-0 flex-col gap-3" key={group.scope}>
+              <section className="lib-section flex min-w-0 flex-col gap-4" key={group.scope}>
                 <header className="lib-section-head flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
                   <h2 className="flex items-center gap-2 text-base font-semibold">
                     {group.label}
@@ -335,12 +335,12 @@ export default function ModuleLibrary({
                   )}
                 </header>
                 {group.items.length ? (
-                  <div className="grid grid-cols-[repeat(auto-fill,minmax(min(310px,100%),1fr))] gap-4">
+                  <div className="grid grid-cols-[repeat(auto-fill,minmax(min(310px,100%),1fr))] gap-5">
                     {group.items.map((card) => {
                       const ModuleIcon = moduleIcons[card.id] ?? BoxesIcon;
                       return (
-                        <Card size="sm" className="lib-agent-card gap-0 p-0" key={card.scope + ':' + card.id}>
-                          <CardHeader className="lib-agent-head flex flex-row items-start gap-2.5 px-4 pt-4 pb-0">
+                        <Card className="lib-agent-card gap-0 p-0" key={card.scope + ':' + card.id}>
+                          <CardHeader className="lib-agent-head flex flex-row items-start gap-2.5 px-5 pt-5 pb-0">
                             <ModuleIcon
                               aria-hidden="true"
                               className="mt-0.5 size-4 shrink-0 text-primary"
@@ -361,7 +361,7 @@ export default function ModuleLibrary({
                               </code>
                             </div>
                           </CardHeader>
-                          <CardContent className="flex flex-col gap-3 px-4 py-3">
+                          <CardContent className="flex flex-col gap-3 px-5 py-3.5">
                             {card.description && (
                               <p className="line-clamp-3 text-xs text-muted-foreground">{card.description}</p>
                             )}
@@ -383,7 +383,7 @@ export default function ModuleLibrary({
                               </p>
                             )}
                           </CardContent>
-                          <CardFooter className="lib-agent-actions mt-auto flex flex-wrap items-center gap-2">
+                          <CardFooter className="lib-agent-actions mt-auto flex flex-wrap items-center gap-2 border-t pb-5">
                             {card.builtIn ? (
                               <>
                                 <Button

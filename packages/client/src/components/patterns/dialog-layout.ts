@@ -18,7 +18,7 @@ export const dialogBodyClass =
 
 /** 弹窗页脚：左侧状态文字 + 右侧取消/主操作。 */
 export const dialogFooterClass =
-  'mx-0 mb-0 flex-none flex-row flex-wrap items-center justify-end gap-2 rounded-b-xl border-t bg-card px-7 py-3 sm:justify-end';
+  'mx-0 mb-0 flex-none flex-row flex-wrap items-center justify-end gap-2 px-7 pt-2 pb-4 sm:justify-end';
 
 /** 页脚左侧状态文字，承载 `role="status"` 的进行中文案。 */
 export const dialogStatusClass = 'mr-auto flex-1 basis-32 text-xs text-muted-foreground';

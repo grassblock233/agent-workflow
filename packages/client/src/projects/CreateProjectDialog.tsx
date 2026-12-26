@@ -45,6 +45,11 @@ import {
 } from '@/components/ui/select';
 import { Spinner } from '@/components/ui/spinner';
 import { InlineAlert } from '@/components/patterns/inline-alert';
+import {
+  dialogBodyClass,
+  dialogFooterClass,
+  dialogHeaderClass,
+} from '@/components/patterns/dialog-layout';
 import { useRequestDialog } from '@/components/patterns/request-dialog';
 import { desktopBridge, pickDesktopDirectory } from '../desktop/bridge';
 import DirectoryDialog from './DirectoryDialog';
@@ -187,13 +192,13 @@ export default function CreateProjectDialog({
       <Dialog open={open} onOpenChange={onOpenChange} onOpenChangeComplete={onOpenChangeComplete}>
         <DialogContent className="flex h-[min(88dvh,780px)] w-[min(1080px,calc(100%-2rem))] max-w-[calc(100%-2rem)] flex-col gap-0 overflow-hidden p-0 sm:max-w-[1080px]">
           <form className="flex min-h-0 flex-1 flex-col" onSubmit={submit} noValidate>
-            <DialogHeader className="flex-none gap-1.5 px-7 pt-4.5 pb-3 pr-12">
+            <DialogHeader className={dialogHeaderClass}>
               <DialogTitle>新建工程</DialogTitle>
               <DialogDescription>
                 填写名称、选择目录和模板。模板内容会复制到新工程，之后修改不会影响原模板。
               </DialogDescription>
             </DialogHeader>
-            <div className="flex min-h-0 flex-1 flex-col gap-3.5 overflow-auto px-7 pt-1 pb-4">
+            <div className={dialogBodyClass}>
               {problem && (
                 <Alert variant="destructive">
                   <TriangleAlertIcon aria-hidden="true" />
@@ -330,14 +335,14 @@ export default function CreateProjectDialog({
                   )}
                   {selectedTemplate && (
                     <div
-                      className="min-w-0 rounded-lg border bg-muted/40 px-3 py-2.5"
+                      className="min-w-0 rounded-xl border bg-muted/40 px-3 py-2.5"
                       aria-live="polite"
                     >
                       <TemplateDetail template={selectedTemplate} />
                     </div>
                   )}
                   {!templatesLoading && !templatesError && !templates?.length && (
-                    <p className="rounded-lg border bg-muted/40 px-3 py-2.5 text-xs text-muted-foreground">
+                    <p className="rounded-xl border bg-muted/40 px-3 py-2.5 text-xs text-muted-foreground">
                       空白工程创建后会有一个空白工作流，可直接在画布上添加节点。
                     </p>
                   )}
@@ -396,7 +401,7 @@ export default function CreateProjectDialog({
                 </Field>
               </FieldGroup>
             </div>
-            <DialogFooter className="mx-0 mb-0 flex-none flex-row flex-wrap items-center justify-end gap-2 rounded-b-xl border-t bg-card px-7 py-3 sm:justify-end">
+            <DialogFooter className={dialogFooterClass}>
               <p className="mr-auto flex-1 basis-32 text-xs text-muted-foreground" role="status">
                 {busy ? '正在创建工程…' : ''}
               </p>

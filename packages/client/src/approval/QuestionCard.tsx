@@ -165,7 +165,7 @@ export default function QuestionCard({
       onWheel={(event) => event.stopPropagation()}
       onKeyDown={(event) => event.stopPropagation()}
       className={cn(
-        'question-card absolute bottom-4 start-1/2 z-20 flex w-[min(680px,calc(100%-48px))] -translate-x-1/2 flex-col gap-2 rounded-xl border bg-card px-3 pt-2.5 pb-3 text-card-foreground shadow-lg',
+        'question-card absolute bottom-4 start-1/2 z-20 flex w-[min(680px,calc(100%-48px))] -translate-x-1/2 flex-col gap-2 rounded-[min(var(--radius-4xl),24px)] bg-card px-4 pt-3 pb-3.5 text-card-foreground shadow-xl ring-1 ring-foreground/5',
         'max-h-[min(62%,480px)] [@media(max-height:760px)]:max-h-[min(85%,480px)]',
         '[.studio-card:not([data-collapsed=true])_~_&]:start-7 [.studio-card:not([data-collapsed=true])_~_&]:end-[calc(var(--card-space,440px)+28px)] [.studio-card:not([data-collapsed=true])_~_&]:mx-auto [.studio-card:not([data-collapsed=true])_~_&]:w-auto [.studio-card:not([data-collapsed=true])_~_&]:max-w-[680px] [.studio-card:not([data-collapsed=true])_~_&]:translate-x-0',
         '[.studio-canvas-stage:has(>_.studio-bottom-restore)_~_&]:bottom-[var(--studio-bottom-restore-clearance)]',
@@ -263,7 +263,7 @@ export default function QuestionCard({
                       orientation="horizontal"
                       data-checked={checked || undefined}
                       className={cn(
-                        'question-card-option flex min-h-8 items-center gap-2 rounded-lg border border-border bg-muted/40 px-2.5 py-1.5',
+                        'question-card-option flex min-h-8 items-center gap-2 rounded-2xl border border-transparent bg-muted/50 px-3 py-1.5',
                         checked && 'is-picked border-primary/40 bg-primary/10',
                       )}
                     >
@@ -301,7 +301,7 @@ export default function QuestionCard({
                       orientation="horizontal"
                       data-checked={checked || undefined}
                       className={cn(
-                        'question-card-option flex min-h-8 items-center gap-2 rounded-lg border border-border bg-muted/40 px-2.5 py-1.5',
+                        'question-card-option flex min-h-8 items-center gap-2 rounded-2xl border border-transparent bg-muted/50 px-3 py-1.5',
                         checked && 'is-picked border-primary/40 bg-primary/10',
                       )}
                     >

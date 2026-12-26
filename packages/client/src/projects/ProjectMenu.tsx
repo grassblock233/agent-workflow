@@ -166,9 +166,9 @@ export function SettingsDialog({
       <DialogContent
         showCloseButton={false}
         finalFocus={trigger}
-        className="flex h-[min(88dvh,720px)] w-[min(850px,calc(100%-2rem))] max-w-[calc(100%-2rem)] flex-col gap-0 overflow-hidden rounded-2xl p-0 sm:max-w-[850px]"
+        className="flex h-[min(88dvh,720px)] w-[min(850px,calc(100%-2rem))] max-w-[calc(100%-2rem)] flex-col gap-0 overflow-hidden p-0 sm:max-w-[850px]"
       >
-        <DialogHeader className="flex flex-none flex-row items-center justify-between gap-2 px-6 pt-4 pb-3">
+        <DialogHeader className="flex flex-none flex-row items-center justify-between gap-2 px-5 pt-4 pb-3 sm:px-7 sm:pt-5">
           <DialogTitle>设置</DialogTitle>
           <DialogClose
             render={
@@ -176,6 +176,7 @@ export function SettingsDialog({
                 type="button"
                 variant="ghost"
                 size="icon-sm"
+                className="bg-secondary"
                 aria-label="关闭设置"
               />
             }
@@ -194,7 +195,7 @@ export function SettingsDialog({
             aria-label="设置分类"
             className={
               compact
-                ? 'flex w-full flex-none flex-row items-center justify-start gap-1 rounded-lg p-1 group-data-horizontal/tabs:h-10'
+                ? 'flex w-full flex-none flex-row items-center justify-start gap-1 rounded-2xl p-1 group-data-horizontal/tabs:h-10'
                 : 'flex w-[170px] flex-none flex-col items-stretch justify-start gap-1 rounded-none p-0 pt-2 pl-3'
             }
           >
@@ -232,7 +233,7 @@ export function SettingsDialog({
               模型配置
             </TabsTrigger>
           </TabsList>
-          <div className={cn('min-h-0 flex-1 overflow-auto pb-6', compact ? 'px-4 pt-4' : 'px-5 pt-2')}>
+          <div className={cn('min-h-0 flex-1 overflow-auto pb-6', compact ? 'px-4 pt-4' : 'px-7 pt-2')}>
             <TabsContent value="general" keepMounted className="flex flex-col gap-5 outline-none">
               <h3 className="text-lg font-semibold">通用设置</h3>
               <FieldSet disabled={busy || !theme} className="gap-3">

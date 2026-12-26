@@ -230,7 +230,7 @@ export function MemoryContents({ view }: { view?: MemoryPoolView }) {
       {view.description && (
         <p className="m-0 text-sm text-muted-foreground wrap-anywhere">{view.description}</p>
       )}
-      <div className="grid grid-cols-[repeat(auto-fit,minmax(120px,1fr))] gap-x-5 gap-y-3 rounded-lg bg-muted/40 p-3">
+      <div className="grid grid-cols-[repeat(auto-fit,minmax(120px,1fr))] gap-x-5 gap-y-3 rounded-xl bg-muted/40 p-3">
         <Usage label="条数" value={view.count} max={view.maxEntries} />
         <Usage label="字符数" value={view.chars} max={view.maxChars} />
       </div>
@@ -244,7 +244,7 @@ export function MemoryContents({ view }: { view?: MemoryPoolView }) {
           <Collapsible
             key={entry.id}
             defaultOpen={index === 0}
-            className="memory-entry min-w-0 overflow-hidden rounded-lg border bg-card"
+            className="memory-entry min-w-0 overflow-hidden rounded-xl border bg-card"
           >
             <CollapsibleTrigger
               render={

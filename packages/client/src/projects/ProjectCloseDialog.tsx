@@ -60,7 +60,7 @@ export default function ProjectCloseDialog({ trigger, state, onBack, onContinue,
         <div className={dialogBodyClass}>
           {busy ? (
             <p
-              className="flex flex-wrap items-center gap-1.5 rounded-lg border bg-muted/50 px-2.5 py-2 text-xs text-muted-foreground"
+              className="flex flex-wrap items-center gap-1.5 rounded-xl border bg-muted/50 px-2.5 py-2 text-xs text-muted-foreground"
               role="status"
             >
               <CircleIcon aria-hidden="true" className="size-2 fill-current" />

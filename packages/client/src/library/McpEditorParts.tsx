@@ -129,7 +129,7 @@ export function McpServerList({
   onSelect: (connectionId: string) => void;
 }) {
   return (
-    <div className="cap-directory flex min-w-0 flex-col gap-2 rounded-xl border border-border bg-card p-2">
+    <div className="cap-directory flex min-w-0 flex-col gap-2 rounded-[min(var(--radius-4xl),24px)] bg-card p-3 shadow-sm ring-1 ring-foreground/5">
       <h3 className="flex items-center gap-2 text-sm font-semibold">
         服务列表
         <Badge

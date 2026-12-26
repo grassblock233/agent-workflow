@@ -731,7 +731,7 @@ export default function McpLibrary({ projectId }: { projectId: string }) {
           rolesForAliases={rolesForAliases}
           onSelect={(connectionId) => void select(connectionId, servers)}
         />
-        <section className="lib-skill-detail flex min-w-0 flex-col gap-3 rounded-xl border border-border bg-card p-5 max-[580px]:p-3.5" aria-label="MCP 服务详情">
+        <section className="lib-skill-detail flex min-w-0 flex-col gap-3 rounded-[min(var(--radius-4xl),24px)] bg-card p-5 shadow-sm ring-1 ring-foreground/5 max-[580px]:p-3.5" aria-label="MCP 服务详情">
           <h3 className="text-base font-semibold">
             {detail ? '编辑服务 ' + detail.connectionId : '添加 MCP 服务'}
           </h3>

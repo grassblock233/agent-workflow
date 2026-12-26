@@ -11,7 +11,7 @@ import {
 import { frameTrail } from '../run/runLogic';
 
 const CRUMB =
-  'pointer-events-auto inline-flex min-h-7 min-w-0 max-w-[18em] items-center rounded-lg border border-border bg-card px-2.5 text-sm shadow-sm';
+  'pointer-events-auto inline-flex min-h-7 min-w-0 max-w-[18em] items-center rounded-xl border border-border bg-card px-2.5 text-sm shadow-sm';
 
 export default function CanvasBar({
   root,

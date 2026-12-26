@@ -114,7 +114,7 @@ export function PortFields({
         ];
         return (
           <FieldSet
-            className="port-editor grid grid-cols-[repeat(auto-fit,minmax(130px,1fr))] gap-3 rounded-lg border border-border p-3"
+            className="port-editor grid grid-cols-[repeat(auto-fit,minmax(130px,1fr))] gap-3 rounded-xl border border-border p-3"
             key={p.id}
           >
             <TextField label="端口名称" value={p.label} onChange={(value) => patch({ label: value })} />
@@ -252,7 +252,7 @@ export function ToolFields({
             key={key}
             data-tool-node={nodeId}
             data-tool-parameter={nodeId ? key : undefined}
-            className="grid gap-2.5 rounded-lg border border-border p-3"
+            className="grid gap-2.5 rounded-xl border border-border p-3"
           >
             <FieldLegend variant="label">
               {label} {required ? '（必填）' : ''}

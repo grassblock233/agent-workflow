@@ -183,7 +183,7 @@ export default function RunHistory({
           {filters.map((item) => (
             <ToggleGroupItem key={item.id} value={item.id} className="gap-1.5">
               {item.label}
-              <Badge variant="secondary" className="h-4 rounded-md px-1.5 text-[11px] tabular-nums">
+              <Badge variant="secondary" className="h-4 rounded-full px-1.5 text-[11px] tabular-nums">
                 {count(item.id)}
               </Badge>
             </ToggleGroupItem>
@@ -251,7 +251,7 @@ export default function RunHistory({
           </div>
         )}
         {runs && visible.length ? (
-          <ul className="lib-run-list flex flex-col overflow-hidden rounded-xl border bg-card shadow-sm">
+          <ul className="lib-run-list flex flex-col overflow-hidden rounded-[min(var(--radius-4xl),24px)] bg-card shadow-sm ring-1 ring-foreground/5">
             {visible.map((run) => {
               const group = runStatusGroup(run.status);
               const problem =
@@ -277,7 +277,7 @@ export default function RunHistory({
                     <ItemMedia
                       variant="icon"
                       className={cn(
-                        'lib-run-dot size-8 rounded-lg bg-muted text-muted-foreground',
+                        'lib-run-dot size-8 rounded-xl bg-muted text-muted-foreground',
                         group === 'active' && 'is-active text-primary',
                         group === 'completed' && 'is-completed text-success',
                         group === 'failed' && 'is-failed text-warning',

@@ -821,7 +821,7 @@ export default function Editor({
                 {i === path.length ? (
                   <BreadcrumbPage
                     title={name}
-                    className="pointer-events-auto inline-flex min-h-7 max-w-[18em] items-center truncate rounded-lg border border-border bg-card px-2.5 text-sm font-normal text-foreground shadow-sm"
+                    className="pointer-events-auto inline-flex min-h-7 max-w-[18em] items-center truncate rounded-xl border border-border bg-card px-2.5 text-sm font-normal text-foreground shadow-sm"
                   >
                     {name}
                   </BreadcrumbPage>
@@ -832,7 +832,7 @@ export default function Editor({
                         <button
                           type="button"
                           title={name}
-                          className="pointer-events-auto inline-flex min-h-7 max-w-[18em] items-center truncate rounded-lg border border-border bg-card px-2.5 text-sm text-foreground shadow-sm hover:bg-muted"
+                          className="pointer-events-auto inline-flex min-h-7 max-w-[18em] items-center truncate rounded-xl border border-border bg-card px-2.5 text-sm text-foreground shadow-sm hover:bg-muted"
                           onClick={() => {
                             go(path.slice(0, i));
                           }}

@@ -7,18 +7,18 @@
 :root {
   color-scheme: light;
 
-  --background: light-dark(#fbfbfb, #151515);
-  --foreground: light-dark(#191919, #f4f4f4);
-  --card: light-dark(#ffffff, #1d1d1d);
-  --card-foreground: light-dark(#191919, #f4f4f4);
-  --secondary-foreground: light-dark(#424242, #dbdbdb);
-  --muted: light-dark(#f8f8f8, #252525);
-  --muted-foreground: light-dark(#666666, #b2b2b2);
-  --accent: light-dark(#f2f2f2, #303030);
+  --background: light-dark(#ffffff, #0a0a0a);
+  --foreground: light-dark(#0a0a0a, #fafafa);
+  --card: light-dark(#ffffff, #171717);
+  --card-foreground: light-dark(#0a0a0a, #fafafa);
+  --secondary-foreground: light-dark(#171717, #fafafa);
+  --muted: light-dark(#f5f5f5, #262626);
+  --muted-foreground: light-dark(#737373, #a3a3a3);
+  --accent: light-dark(#f5f5f5, #262626);
   --destructive: light-dark(#b4482f, #ff9c86);
   --destructive-foreground: light-dark(#ffffff, #1f120e);
-  --border: light-dark(#e4e4e4, #4c4c4c);
-  --input: light-dark(#e4e4e4, #4c4c4c);
+  --border: light-dark(#e5e5e5, #2a2a2a);
+  --input: light-dark(#e5e5e5, #363636);
 }
 
 .dark {
@@ -27,11 +27,11 @@
 
 :root,
 [data-accent='gray'] {
-  --brand: light-dark(#262626, #ededed);
-  --brand-strong: light-dark(#080808, #ffffff);
-  --brand-soft: light-dark(#ededed, #363636);
-  --brand-line: light-dark(#cdcdcd, #626262);
-  --brand-foreground: light-dark(#ffffff, #181818);
+  --brand: light-dark(#171717, #e5e5e5);
+  --brand-strong: light-dark(#000000, #ffffff);
+  --brand-soft: light-dark(#f5f5f5, #262626);
+  --brand-line: light-dark(#d4d4d4, #404040);
+  --brand-foreground: light-dark(#fafafa, #171717);
 }
 [data-accent='green'] {
   --brand: light-dark(#0f766e, #71ddc9);

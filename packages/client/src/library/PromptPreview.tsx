@@ -211,12 +211,12 @@ function PreviewForDraft({ projectId, value }: { projectId: string; value: Promp
                   </>
                 }
               >
-                <pre className="library-tool-text m-0 overflow-auto rounded-lg border border-border bg-muted p-3 font-mono text-xs leading-relaxed whitespace-pre-wrap wrap-anywhere">{text}</pre>
+                <pre className="library-tool-text m-0 overflow-auto rounded-xl border border-border bg-muted p-3 font-mono text-xs leading-relaxed whitespace-pre-wrap wrap-anywhere">{text}</pre>
               </Disclosure>
             ))}
             {preview.environment.length > 0 && (
               <Disclosure title="环境信息">
-                <pre className="library-tool-text m-0 overflow-auto rounded-lg border border-border bg-muted p-3 font-mono text-xs leading-relaxed whitespace-pre-wrap wrap-anywhere">{preview.environment.join('\n')}</pre>
+                <pre className="library-tool-text m-0 overflow-auto rounded-xl border border-border bg-muted p-3 font-mono text-xs leading-relaxed whitespace-pre-wrap wrap-anywhere">{preview.environment.join('\n')}</pre>
               </Disclosure>
             )}
             {preview.tools.length > 0 && (
@@ -253,7 +253,7 @@ function PreviewForDraft({ projectId, value }: { projectId: string; value: Promp
                       </>
                     }
                   >
-                    <pre className="library-tool-text m-0 overflow-auto rounded-lg border border-border bg-muted p-3 font-mono text-xs leading-relaxed whitespace-pre-wrap wrap-anywhere">{skill.content}</pre>
+                    <pre className="library-tool-text m-0 overflow-auto rounded-xl border border-border bg-muted p-3 font-mono text-xs leading-relaxed whitespace-pre-wrap wrap-anywhere">{skill.content}</pre>
                   </Disclosure>
                 ))
               ) : (
@@ -299,7 +299,7 @@ function PreviewForDraft({ projectId, value }: { projectId: string; value: Promp
               )}
               {skillCatalog && (
                 <Disclosure title="技能目录原始数据">
-                  <pre className="library-tool-text m-0 overflow-auto rounded-lg border border-border bg-muted p-3 font-mono text-xs leading-relaxed whitespace-pre-wrap wrap-anywhere">{JSON.stringify(skillCatalog, null, 2)}</pre>
+                  <pre className="library-tool-text m-0 overflow-auto rounded-xl border border-border bg-muted p-3 font-mono text-xs leading-relaxed whitespace-pre-wrap wrap-anywhere">{JSON.stringify(skillCatalog, null, 2)}</pre>
                 </Disclosure>
               )}
             </section>
@@ -342,7 +342,7 @@ function PreviewForDraft({ projectId, value }: { projectId: string; value: Promp
               )}
               {mcpCatalog && (
                 <Disclosure title="MCP 能力原始数据">
-                  <pre className="library-tool-text m-0 overflow-auto rounded-lg border border-border bg-muted p-3 font-mono text-xs leading-relaxed whitespace-pre-wrap wrap-anywhere">{JSON.stringify(mcpCatalog, null, 2)}</pre>
+                  <pre className="library-tool-text m-0 overflow-auto rounded-xl border border-border bg-muted p-3 font-mono text-xs leading-relaxed whitespace-pre-wrap wrap-anywhere">{JSON.stringify(mcpCatalog, null, 2)}</pre>
                 </Disclosure>
               )}
             </section>

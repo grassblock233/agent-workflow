@@ -23,14 +23,14 @@ export default function WorkbenchTopbar({
   onMissing,
 }: Props) {
   return (
-    <header className="studio-topbar flex flex-none flex-wrap items-center gap-x-3 gap-y-2 border-b border-border bg-card px-[clamp(14px,2.2vw,22px)] py-1.5">
+    <header className="studio-topbar flex flex-none flex-wrap items-center gap-x-3 gap-y-2 border-b border-border bg-background px-[clamp(14px,2.2vw,22px)] py-1.5">
       {narrow && (
         <Button
           ref={navButtonRef}
           type="button"
           variant="ghost"
           size="icon"
-          className="studio-icon-btn grid size-8 flex-none place-items-center rounded-[7px] bg-transparent p-0 text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+          className="studio-icon-btn grid size-8 flex-none place-items-center rounded-xl bg-transparent p-0 text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
           aria-label="打开导航"
           aria-expanded={drawer}
           aria-controls="studio-sidebar"

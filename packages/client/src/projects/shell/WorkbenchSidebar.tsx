@@ -45,10 +45,10 @@ const navItems = [
 ] as const;
 
 const navItemClass =
-  'studio-nav-item h-auto min-h-9 w-full justify-start gap-[9px] rounded-[9px] pt-[7px] pr-0 pb-[7px] pl-[11.5px] text-[13px] font-normal text-muted-foreground hover:bg-accent hover:text-foreground data-active:bg-primary/10 data-active:font-semibold data-active:text-primary';
+  'studio-nav-item h-auto min-h-9 w-full justify-start gap-[9px] rounded-xl pt-[7px] pr-0 pb-[7px] pl-[11.5px] text-[13px] font-normal text-muted-foreground hover:bg-accent hover:text-foreground data-active:bg-primary/10 data-active:font-semibold data-active:text-primary';
 
 const workflowLinkClass =
-  'studio-workflow-link h-auto min-h-[30px] min-w-0 flex-1 justify-start gap-1.5 rounded-[7px] px-2 py-1 text-left text-xs font-normal text-muted-foreground hover:bg-accent hover:text-foreground aria-[current=page]:bg-primary/10 aria-[current=page]:font-semibold aria-[current=page]:text-primary';
+  'studio-workflow-link h-auto min-h-[30px] min-w-0 flex-1 justify-start gap-1.5 rounded-xl px-2 py-1 text-left text-xs font-normal text-muted-foreground hover:bg-accent hover:text-foreground aria-[current=page]:bg-primary/10 aria-[current=page]:font-semibold aria-[current=page]:text-primary';
 
 type Props = {
   project?: ProjectInfo;
@@ -125,7 +125,7 @@ function SidebarBody({
       <SidebarHeader className="studio-side-head relative flex min-w-0 flex-none flex-row items-center gap-2.5 pt-3 pr-2 pb-2 pl-[12.5px]">
         <span
           className={cn(
-            'proj-brand-mark grid size-[30px] flex-none place-items-center rounded-[9px] bg-brand-soft text-brand inset-ring-1 inset-ring-brand-line',
+            'proj-brand-mark grid size-[30px] flex-none place-items-center rounded-xl bg-brand-soft text-brand inset-ring-1 inset-ring-brand-line',
             iconsOnly && toggleHot && 'invisible',
           )}
         >
@@ -140,7 +140,7 @@ function SidebarBody({
           <button
             ref={sidebarToggleRef}
             type="button"
-            className="studio-collapse ml-auto grid size-7 flex-none place-items-center rounded-[9px] text-muted-foreground hover:bg-accent hover:text-foreground"
+            className="studio-collapse ml-auto grid size-7 flex-none place-items-center rounded-xl text-muted-foreground hover:bg-accent hover:text-foreground"
             aria-label="收起侧栏"
             aria-expanded
             aria-controls="studio-navigation"
@@ -153,7 +153,7 @@ function SidebarBody({
           <button
             ref={sidebarToggleRef}
             type="button"
-            className="studio-collapse absolute top-3 left-[12.5px] grid size-[30px] flex-none place-items-center rounded-[9px] text-muted-foreground opacity-0 hover:bg-accent hover:text-foreground hover:opacity-100 focus-visible:opacity-100"
+            className="studio-collapse absolute top-3 left-[12.5px] grid size-[30px] flex-none place-items-center rounded-xl text-muted-foreground opacity-0 hover:bg-accent hover:text-foreground hover:opacity-100 focus-visible:opacity-100"
             aria-label="展开侧栏"
             aria-expanded={false}
             aria-controls="studio-navigation"
@@ -223,7 +223,7 @@ function SidebarBody({
                     <Button
                       type="button"
                       variant="ghost"
-                      className="studio-workflow-link is-new h-auto min-h-[30px] w-full min-w-0 justify-start gap-1.5 rounded-[7px] px-2.5 py-1 text-left text-xs font-normal text-primary hover:bg-accent hover:text-primary"
+                      className="studio-workflow-link is-new h-auto min-h-[30px] w-full min-w-0 justify-start gap-1.5 rounded-xl px-2.5 py-1 text-left text-xs font-normal text-primary hover:bg-accent hover:text-primary"
                       onClick={(event) => onNewWorkflow(event.currentTarget)}
                     >
                       <PlusIcon aria-hidden="true" />
@@ -246,7 +246,7 @@ function SidebarBody({
                       return (
                         <div
                           key={workflow.id}
-                          className="studio-workflow-row group/row relative flex items-center gap-0.5 transition-[transform,background-color,border-color,box-shadow] duration-150 motion-reduce:transition-none [.is-sorting_&.is-dragging]:z-[1] [.is-sorting_&.is-dragging]:rounded-lg [.is-sorting_&.is-dragging]:bg-card [.is-sorting_&.is-dragging]:shadow-md"
+                          className="studio-workflow-row group/row relative flex items-center gap-0.5 transition-[transform,background-color,border-color,box-shadow] duration-150 motion-reduce:transition-none [.is-sorting_&.is-dragging]:z-[1] [.is-sorting_&.is-dragging]:rounded-xl [.is-sorting_&.is-dragging]:bg-card [.is-sorting_&.is-dragging]:shadow-md"
                         >
                           {workflows.length > 1 && (
                             <Button

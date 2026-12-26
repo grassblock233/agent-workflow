@@ -54,6 +54,7 @@ import {
 } from '@/components/ui/item';
 import { Spinner } from '@/components/ui/spinner';
 import { useRequestDialog } from '@/components/patterns/request-dialog';
+import { dialogFooterClass, dialogHeaderClass } from '@/components/patterns/dialog-layout';
 import { breadcrumbs, errorCode, filterDirectories, type DirectoryRow } from './logic';
 
 export type DialogAction = { label: string; run: (signal?: AbortSignal) => Promise<void> };
@@ -214,11 +215,11 @@ export default function DirectoryDialog({
   return (
     <Dialog open={open} onOpenChange={onOpenChange} onOpenChangeComplete={onOpenChangeComplete}>
       <DialogContent className="flex max-h-[min(84dvh,720px)] w-[min(600px,calc(100%-2rem))] max-w-[calc(100%-2rem)] flex-col gap-0 overflow-hidden p-0 sm:max-w-[600px]">
-        <DialogHeader className="flex-none gap-1.5 px-5 pt-4 pb-2.5 pr-12">
+        <DialogHeader className={dialogHeaderClass}>
           <DialogTitle>{title}</DialogTitle>
           {description && <DialogDescription>{description}</DialogDescription>}
         </DialogHeader>
-        <div className="flex flex-none flex-col gap-2 border-y bg-muted/40 px-5 py-2.5">
+        <div className="flex flex-none flex-col gap-2 border-y bg-muted/40 px-7 py-2.5">
           <div className="flex flex-wrap items-center gap-2">
             <Button
               type="button"
@@ -281,7 +282,7 @@ export default function DirectoryDialog({
             </Breadcrumb>
           )}
         </div>
-        <div className="flex flex-none flex-wrap items-center gap-2 px-5 pt-3">
+        <div className="flex flex-none flex-wrap items-center gap-2 px-7 pt-3">
           <InputGroup className="min-w-44 flex-1">
             <InputGroupAddon align="inline-start">
               <SearchIcon aria-hidden="true" />
@@ -306,7 +307,7 @@ export default function DirectoryDialog({
           </Field>
         </div>
         <div
-          className="flex min-h-0 flex-1 flex-col gap-2 overflow-auto px-5 pt-2.5 pb-3"
+          className="flex min-h-0 flex-1 flex-col gap-2 overflow-auto px-7 pt-2.5 pb-3"
           key={listing?.path}
         >
           <p
@@ -407,7 +408,7 @@ export default function DirectoryDialog({
               </Empty>
             ))}
         </div>
-        <DialogFooter className="mx-0 mb-0 flex-none flex-row items-center justify-end gap-2 rounded-b-xl border-t bg-card px-5 py-3 sm:justify-end">
+        <DialogFooter className={dialogFooterClass}>
           <Button type="button" variant="outline" onClick={requestClose}>
             取消
           </Button>

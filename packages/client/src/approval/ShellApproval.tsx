@@ -15,6 +15,7 @@ import {
 import { Field, FieldLabel } from '@/components/ui/field';
 import { Spinner } from '@/components/ui/spinner';
 import { useRequestDialog } from '@/components/patterns/request-dialog';
+import { dialogFooterClass } from '@/components/patterns/dialog-layout';
 import { request } from '../api/index';
 
 export function ShellApproval({
@@ -67,13 +68,13 @@ export function ShellApproval({
         className="shell-approval flex max-h-[90dvh] w-[min(550px,calc(100%-2rem))] flex-col gap-0 overflow-hidden p-0 sm:max-w-[550px]"
         showCloseButton={false}
       >
-        <DialogHeader className="flex flex-none flex-row items-center justify-between gap-2.5 px-[22px] pt-[22px] pb-3">
+        <DialogHeader className="flex flex-none flex-row items-center justify-between gap-2.5 px-7 pt-5 pb-3">
           <DialogTitle className="m-0 text-lg">需要执行终端命令</DialogTitle>
           <Button type="button" variant="outline" size="sm" autoFocus onClick={requestClose}>
             暂时收起
           </Button>
         </DialogHeader>
-        <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-auto px-[22px] pb-4">
+        <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-auto px-7 pt-1 pb-4">
           <small className="text-xs text-muted-foreground">
             {[details.role, details.node, queued + ' 条待审批'].filter(Boolean).join(' · ')}
           </small>
@@ -136,7 +137,7 @@ export function ShellApproval({
             </Field>
           )}
         </div>
-        <DialogFooter className="mx-0 mb-0 flex flex-none flex-row flex-wrap justify-end gap-2.5 rounded-none border-t bg-popover px-[22px] py-3">
+        <DialogFooter className={dialogFooterClass}>
           <Button
             type="button"
             variant="destructive"

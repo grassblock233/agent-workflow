@@ -106,7 +106,7 @@ export default function WorkflowTemplates({
         {[true, false].map(builtIn => {
           const rows = templates.filter(row => !!row.value.builtIn === builtIn);
           return (
-            <section className="lib-section flex min-w-0 flex-col gap-3" key={String(builtIn)}>
+            <section className="lib-section flex min-w-0 flex-col gap-4" key={String(builtIn)}>
               <header className="lib-section-head flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
                 <h2 className="flex items-center gap-2 text-base font-semibold">
                   {builtIn ? '内置模板' : '我的模板'}
@@ -118,7 +118,7 @@ export default function WorkflowTemplates({
                   {builtIn ? '没有可用的内置模板。' : '尚未保存个人模板。'}
                 </p>
               )}
-              <div className="grid grid-cols-[repeat(auto-fill,minmax(min(310px,100%),1fr))] gap-4">
+              <div className="grid grid-cols-[repeat(auto-fill,minmax(min(310px,100%),1fr))] gap-5">
                 {rows.map(row => {
                   const TemplateIcon = builtIn ? templateIcons[row.id] ?? NetworkIcon : NetworkIcon;
                   return (
@@ -126,10 +126,9 @@ export default function WorkflowTemplates({
                       key={row.id}
                       role="article"
                       aria-label={row.value.name}
-                      size="sm"
                       className="lib-agent-card gap-0 p-0"
                     >
-                      <CardHeader className="lib-agent-head flex flex-row items-start gap-2.5 px-4 pt-4 pb-0">
+                      <CardHeader className="lib-agent-head flex flex-row items-start gap-2.5 px-5 pt-5 pb-0">
                         <TemplateIcon aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-primary" />
                         <div className="flex min-w-0 flex-1 flex-col gap-1">
                           <CardTitle className="lib-row-title flex flex-wrap items-center gap-1.5 text-sm leading-snug font-semibold">
@@ -141,7 +140,7 @@ export default function WorkflowTemplates({
                           </span>
                         </div>
                       </CardHeader>
-                      <CardContent className="flex flex-col gap-3 px-4 py-3">
+                      <CardContent className="flex flex-col gap-3 px-5 py-3.5">
                         <dl className="lib-agent-meta flex flex-col gap-1.5 text-xs">
                           <div className="flex gap-1.5">
                             <dt className="w-8 shrink-0 text-muted-foreground">节点</dt>
@@ -151,7 +150,7 @@ export default function WorkflowTemplates({
                           </div>
                         </dl>
                       </CardContent>
-                      <CardFooter className="lib-agent-actions mt-auto flex flex-wrap items-center gap-2">
+                      <CardFooter className="lib-agent-actions mt-auto flex flex-wrap items-center gap-2 border-t pb-5">
                         <Button
                           type="button"
                           size="sm"
