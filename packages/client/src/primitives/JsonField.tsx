@@ -33,11 +33,14 @@ export function JsonField({
           setText(e.target.value);
           try {
             const data = JSON.parse(e.target.value);
-            current.current = toText(data);
             change(data);
+            current.current = toText(data);
             setError('');
-          } catch {
-            setError('JSON 格式错误，已保留上次有效值。');
+          } catch (failure) {
+            const reason = failure instanceof Error && !(failure instanceof SyntaxError) && failure.message
+              ? failure.message
+              : 'JSON 格式错误。';
+            setError(reason + '已保留上次有效值。');
           }
         }}
       />

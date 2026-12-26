@@ -3,7 +3,7 @@ import { useState } from 'react';
 import { InterfaceDialog, affectedLinks } from './InterfaceDialog';
 import type { Catalog, Edge, Node, Values } from '@weave/contracts';
 import type { NodeCatalog } from '../api/index';
-import { QuestionOptions } from './QuestionOptions';
+import { isQuestionOption, QuestionOptions } from './QuestionOptions';
 import { JsonField } from '../primitives/JsonField';
 import {
   InputBody,
@@ -52,6 +52,10 @@ export function Properties({
 }) {
   const [candidate, setCandidate] = useState<Node>();
   const c = n.config;
+  // 旧配置里的异常选项保留原行号，方便在表单中修正或删除。
+  const questionOptions = n.type === 'question' && Array.isArray(c.options)
+    ? c.options.map((item) => isQuestionOption(item) ? item : { label: '' })
+    : [];
   const patch = (v: Values) => {
     const config = { ...c, ...v };
     for (const key of Object.keys(v)) if (v[key] === undefined) delete config[key];
@@ -412,10 +416,10 @@ export function Properties({
                 const type = e.target.value;
                 if (type === 'text') patch({ type, allowCustom: undefined });
                 else if (type === 'single_select' && Array.isArray(c.options)) {
-                  const first = c.options.findIndex((item) => item.recommended);
+                  const first = questionOptions.findIndex((item) => item.recommended);
                   patch({
                     type,
-                    options: c.options.map((item, i) =>
+                    options: questionOptions.map((item, i) =>
                       item.recommended && i !== first ? { ...item, recommended: false } : item,
                     ),
                   });
@@ -431,7 +435,7 @@ export function Properties({
             <QuestionOptions
               key={n.id}
               single={c.type === 'single_select'}
-              options={Array.isArray(c.options) ? c.options : []}
+              options={questionOptions}
               change={(options) => patch({ options })}
             />
           )}
@@ -525,6 +529,11 @@ export function Properties({
               value={c}
               change={(v) => {
                 if (!v || typeof v !== 'object' || Array.isArray(v)) throw Error();
+                if (n.type === 'question' && v.options !== undefined) {
+                  if (!Array.isArray(v.options)) throw Error('选项 options 必须是数组。');
+                  const invalid = v.options.findIndex((item: unknown) => !isQuestionOption(item));
+                  if (invalid >= 0) throw Error(`选项 ${invalid + 1} 缺少 label 或 label 不是文本。`);
+                }
                 if (
                   ['inputs', 'outputs', 'graph', 'layout'].some(
                     (key) => JSON.stringify(v[key]) !== JSON.stringify(c[key]),
