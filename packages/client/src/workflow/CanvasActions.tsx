@@ -23,7 +23,7 @@ export function CanvasControls({ onZoom, onFit }: { onZoom?: () => void; onFit?:
         zoomable
         style={{ width: 138, height: 90 }}
         position="bottom-right"
-        nodeColor={node => node.selected ? 'var(--accent)' : 'var(--muted-2)'}
+        nodeColor={node => node.selected ? 'var(--legacy-accent)' : 'var(--legacy-muted-2)'}
         nodeBorderRadius={9}
       />
       <Controls

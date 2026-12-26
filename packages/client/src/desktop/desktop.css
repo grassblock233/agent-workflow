@@ -13,7 +13,8 @@
 
 .desktop-titlebar {
   position: relative;
-  z-index: 300;
+  /* 低于门户浮层（z-50）而高于内容区域，标题栏下移的旧层叠值由内容独立层承接。 */
+  z-index: 30;
   flex: none;
   height: var(--desktop-titlebar-height);
   display: flex;
@@ -79,7 +80,7 @@
 }
 
 .desktop-titlebar__menu-button:focus-visible {
-  outline: 2px solid var(--accent);
+  outline: 2px solid var(--legacy-accent);
   outline-offset: 1px;
 }
 
@@ -140,7 +141,7 @@
 }
 
 .desktop-titlebar__control:focus-visible {
-  outline: 2px solid var(--accent);
+  outline: 2px solid var(--legacy-accent);
   outline-offset: -2px;
 }
 
@@ -177,7 +178,7 @@
   font-size: 11px;
   font-weight: 700;
   letter-spacing: 0.06em;
-  color: var(--muted);
+  color: var(--legacy-muted);
 }
 
 .desktop-titlebar__menu-item {
@@ -199,13 +200,13 @@
 
 .desktop-titlebar__menu-item:hover:not(:disabled),
 .desktop-titlebar__menu-item:focus-visible {
-  background: var(--accent-soft);
-  color: var(--accent-strong);
+  background: var(--legacy-accent-soft);
+  color: var(--legacy-accent-strong);
   outline: none;
 }
 
 .desktop-titlebar__menu-item:focus-visible {
-  box-shadow: inset 0 0 0 1px var(--accent-line);
+  box-shadow: inset 0 0 0 1px var(--legacy-accent-line);
 }
 
 .desktop-titlebar__menu-item:disabled {
@@ -219,7 +220,7 @@
 
 .desktop-titlebar__menu-item kbd {
   flex: none;
-  color: var(--muted);
+  color: var(--legacy-muted);
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   font-size: 11px;
 }
@@ -233,6 +234,8 @@
 
 .desktop-frame__content {
   position: relative;
+  z-index: 0;
+  isolation: isolate;
   flex: 1;
   min-height: 0;
   display: flex;
@@ -266,7 +269,7 @@
   transform: translateX(-50%);
   max-width: min(520px, calc(100vw - 32px));
   padding: 6px 12px;
-  border: 1px solid var(--accent-line);
+  border: 1px solid var(--legacy-accent-line);
   border-radius: 8px;
   background: var(--surface);
   color: var(--ink-2);
@@ -322,7 +325,7 @@
   display: block;
   height: 100%;
   border-radius: inherit;
-  background: var(--accent);
+  background: var(--legacy-accent);
   transition: width 0.15s linear;
 }
 
@@ -338,7 +341,7 @@
 }
 
 .desktop-about__list dt {
-  color: var(--muted);
+  color: var(--legacy-muted);
   font-size: 13px;
 }
 

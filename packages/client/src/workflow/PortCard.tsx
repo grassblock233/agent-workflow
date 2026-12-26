@@ -94,7 +94,7 @@ const icons = {
 export function portColor(type: string) {
   switch (String(type).replace(/\?$/, '')) {
     case 'String':
-      return 'var(--accent)';
+      return 'var(--legacy-accent)';
     case 'Number':
       return 'var(--port-number)';
     case 'Boolean':

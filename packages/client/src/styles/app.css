@@ -1,0 +1,249 @@
+@layer theme, base, third-party, legacy, components, utilities;
+@import "tailwindcss";
+@import "tw-animate-css";
+@import "shadcn/tailwind.css";
+
+/* Tailwind 的根目录是 apps/web，必须显式覆盖客户端与 Web 入口源码。 */
+@source "../";
+@source "../../../../apps/web/src";
+
+/* 第三方样式先于过渡层与共享组件层，最终组件仍由工具类覆盖。 */
+@import "@xyflow/react/dist/style.css" layer(third-party);
+/* 尚未迁移的历史组件仍通过 Icon 包装使用 Bootstrap Icons，替换完成后删除。 */
+@import "bootstrap-icons/font/bootstrap-icons.css" layer(third-party);
+
+/* 尚未迁移的旧样式统一进入低优先级过渡层，切片完成即删除对应导入。 */
+@import "../theme/base.css" layer(legacy);
+@import "../theme/views.css" layer(legacy);
+@import "../layout/responsive.css" layer(legacy);
+@import "../workflow/canvas.css" layer(legacy);
+@import "../workflow/overview.css" layer(legacy);
+@import "../primitives/markdown-text.css" layer(legacy);
+@import "../primitives/code.css" layer(legacy);
+@import "../approval/queue.css" layer(legacy);
+@import "../projects/projects.css" layer(legacy);
+@import "../projects/studio.css" layer(legacy);
+@import "../conversation/conversation.css" layer(legacy);
+@import "../run/run.css" layer(legacy);
+@import "../projects/workbench.css" layer(legacy);
+@import "../run/workflow-result.css" layer(legacy);
+@import "../run/team.css" layer(legacy);
+@import "../library/library.css" layer(legacy);
+@import "../desktop/desktop.css" layer(legacy);
+@import "../theme/select.css" layer(legacy);
+@import "../library/agentCanvas.css" layer(legacy);
+@import "../library/model-settings.css" layer(legacy);
+
+@custom-variant dark (&:is(.dark *));
+
+@theme inline {
+  --font-sans:
+    'Inter', 'SF Pro Text', 'Segoe UI Variable Text', 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB',
+    'Microsoft YaHei UI', 'Microsoft YaHei', sans-serif;
+  --font-heading: var(--font-sans);
+  --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace;
+
+  --text-xs: 0.75rem;
+  --text-xs--line-height: 1.5;
+  --text-sm: 0.8125rem;
+  --text-sm--line-height: 1.6;
+  --text-base: 0.875rem;
+  --text-base--line-height: 1.65;
+  --text-lg: 1rem;
+  --text-lg--line-height: 1.6;
+  --text-xl: 1.25rem;
+  --text-xl--line-height: 1.5;
+
+  --color-success: var(--success);
+  --color-success-foreground: var(--success-foreground);
+  --color-warning: var(--warning);
+  --color-warning-foreground: var(--warning-foreground);
+  --color-info: var(--info);
+  --color-info-foreground: var(--info-foreground);
+  --color-sidebar-ring: var(--sidebar-ring);
+  --color-sidebar-border: var(--sidebar-border);
+  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+  --color-sidebar-accent: var(--sidebar-accent);
+  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
+  --color-sidebar-primary: var(--sidebar-primary);
+  --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-sidebar: var(--sidebar);
+  --color-chart-5: var(--chart-5);
+  --color-chart-4: var(--chart-4);
+  --color-chart-3: var(--chart-3);
+  --color-chart-2: var(--chart-2);
+  --color-chart-1: var(--chart-1);
+  --color-ring: var(--ring);
+  --color-input: var(--input);
+  --color-border: var(--border);
+  --color-destructive-foreground: var(--destructive-foreground);
+  --color-destructive: var(--destructive);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-accent: var(--accent);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-muted: var(--muted);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-secondary: var(--secondary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-primary: var(--primary);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-popover: var(--popover);
+  --color-card-foreground: var(--card-foreground);
+  --color-card: var(--card);
+  --color-foreground: var(--foreground);
+  --color-background: var(--background);
+
+  --radius-sm: calc(var(--radius) * 0.6);
+  --radius-md: calc(var(--radius) * 0.8);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) * 1.4);
+  --radius-2xl: calc(var(--radius) * 1.8);
+  --radius-3xl: calc(var(--radius) * 2.2);
+  --radius-4xl: calc(var(--radius) * 2.6);
+}
+
+/* 语义令牌：浅色为默认，`.dark` 是暗色变体的唯一依据；color-scheme 决定 light-dark() 的取值。 */
+:root {
+  color-scheme: light;
+  --radius: 0.5rem;
+
+  --background: light-dark(#fbfbfb, #151515);
+  --foreground: light-dark(#191919, #f4f4f4);
+  --card: light-dark(#ffffff, #1d1d1d);
+  --card-foreground: light-dark(#191919, #f4f4f4);
+  --popover: light-dark(#ffffff, #232323);
+  --popover-foreground: light-dark(#191919, #f4f4f4);
+  --secondary: light-dark(#f2f2f2, #2a2a2a);
+  --secondary-foreground: light-dark(#424242, #dbdbdb);
+  --muted: light-dark(#f8f8f8, #252525);
+  --muted-foreground: light-dark(#666666, #b2b2b2);
+  --accent: light-dark(#f2f2f2, #303030);
+  --accent-foreground: light-dark(#191919, #f4f4f4);
+  --destructive: light-dark(#b4482f, #ff9c86);
+  --destructive-foreground: light-dark(#ffffff, #1f120e);
+  --border: light-dark(#e4e4e4, #4c4c4c);
+  --input: light-dark(#e4e4e4, #4c4c4c);
+
+  --success: light-dark(#15803d, #6ee7a8);
+  --success-foreground: light-dark(#ffffff, #0b2a1a);
+  --warning: light-dark(#96530e, #f6c580);
+  --warning-foreground: light-dark(#ffffff, #2b1d0b);
+  --info: light-dark(#1d56c5, #91beff);
+  --info-foreground: light-dark(#ffffff, #0e2140);
+
+  --chart-1: light-dark(#0f766e, #71ddc9);
+  --chart-2: light-dark(#1d56c5, #91beff);
+  --chart-3: light-dark(#7137bf, #c6a5ff);
+  --chart-4: light-dark(#96530e, #f6c580);
+  --chart-5: light-dark(#666666, #b2b2b2);
+
+  --sidebar: light-dark(#f8f8f8, #1a1a1a);
+  --sidebar-foreground: light-dark(#191919, #f4f4f4);
+  --sidebar-accent: light-dark(#f2f2f2, #2a2a2a);
+  --sidebar-accent-foreground: light-dark(#191919, #f4f4f4);
+  --sidebar-border: light-dark(#e4e4e4, #363636);
+}
+
+.dark {
+  color-scheme: dark;
+}
+
+/* 主题色只改变主操作、选中强调和焦点相关令牌，不改变表面层级。 */
+:root,
+[data-accent='gray'] {
+  --brand: light-dark(#262626, #ededed);
+  --brand-strong: light-dark(#080808, #ffffff);
+  --brand-soft: light-dark(#ededed, #363636);
+  --brand-line: light-dark(#cdcdcd, #626262);
+  --brand-foreground: light-dark(#ffffff, #181818);
+}
+[data-accent='green'] {
+  --brand: light-dark(#0f766e, #71ddc9);
+  --brand-strong: light-dark(#0b5f58, #94f4df);
+  --brand-soft: light-dark(#eaf4f2, #183a36);
+  --brand-line: light-dark(#cfe3df, #33645d);
+  --brand-foreground: light-dark(#ffffff, #102c27);
+}
+[data-accent='blue'] {
+  --brand: light-dark(#1d56c5, #91beff);
+  --brand-strong: light-dark(#163e99, #b9d6ff);
+  --brand-soft: light-dark(#eaf2ff, #192f50);
+  --brand-line: light-dark(#c2d7fa, #365b8c);
+  --brand-foreground: light-dark(#ffffff, #0e2140);
+}
+[data-accent='purple'] {
+  --brand: light-dark(#7137bf, #c6a5ff);
+  --brand-strong: light-dark(#542398, #dfcaff);
+  --brand-soft: light-dark(#f3edff, #35254e);
+  --brand-line: light-dark(#decef8, #64468c);
+  --brand-foreground: light-dark(#ffffff, #241334);
+}
+
+:root {
+  --primary: var(--brand);
+  --primary-foreground: var(--brand-foreground);
+  --ring: var(--brand);
+  --sidebar-primary: var(--brand);
+  --sidebar-primary-foreground: var(--brand-foreground);
+  --sidebar-ring: var(--brand);
+
+  /* 过渡期旧变量别名：旧 CSS 使用独立名称，避免覆盖 shadcn 的 accent/muted 语义。 */
+  --legacy-accent: var(--brand);
+  --legacy-accent-strong: var(--brand-strong);
+  --legacy-accent-soft: var(--brand-soft);
+  --legacy-accent-line: var(--brand-line);
+  --legacy-on-accent: var(--brand-foreground);
+  --legacy-muted: var(--muted-foreground);
+  --legacy-muted-2: light-dark(#727272, #ababab);
+  --paper: var(--background);
+  --surface: var(--card);
+  --surface-soft: var(--muted);
+  --surface-fill: var(--accent);
+  --line: light-dark(#eeeeee, #363636);
+  --line-strong: var(--border);
+  --ink: var(--foreground);
+  --ink-2: light-dark(#424242, #dbdbdb);
+  --amber: var(--warning);
+  --amber-soft: light-dark(#fdf3e5, #392d20);
+  --amber-line: light-dark(#efd3ab, #775634);
+  --ok: var(--brand);
+  --danger: var(--destructive);
+  --folder: color-mix(in srgb, var(--brand) 52%, var(--surface));
+  --field: var(--surface-soft);
+  --shadow-card: 0 1px 2px rgb(0 0 0 / 3%), 0 12px 30px -22px rgb(0 0 0 / 22%);
+  --ease: cubic-bezier(0.22, 0.61, 0.36, 1);
+
+  accent-color: var(--brand);
+}
+
+@layer base {
+  * {
+    border-color: var(--border);
+    outline-color: color-mix(in oklab, var(--ring) 50%, transparent);
+  }
+  html {
+    font-family: var(--font-sans);
+    font-size: 16px;
+    -webkit-text-size-adjust: 100%;
+  }
+  html,
+  body,
+  #root {
+    height: 100%;
+  }
+  body {
+    margin: 0;
+    background: var(--background);
+    color: var(--foreground);
+    font-size: 13px;
+    line-height: 1.6;
+    -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
+  }
+  button:disabled {
+    cursor: not-allowed;
+  }
+  ::selection {
+    background: color-mix(in oklab, var(--brand) 24%, transparent);
+  }
+}

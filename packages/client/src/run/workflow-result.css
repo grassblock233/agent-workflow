@@ -6,11 +6,11 @@
 .workflow-result-actions { justify-content: flex-end; margin-bottom: 6px; }
 .workflow-result button {
   display: inline-flex; align-items: center; gap: 5px; min-width: 0; max-width: 100%; white-space: normal; overflow-wrap: anywhere;
-  border: 0; border-radius: 6px; background: transparent; color: var(--muted);
+  border: 0; border-radius: 6px; background: transparent; color: var(--legacy-muted);
   font: inherit; font-size: 13px; padding: 6px 9px; cursor: pointer;
 }
 .workflow-result button:hover { background: var(--surface-fill); color: var(--ink); }
-.workflow-result button[aria-pressed=true] { background: var(--accent-soft); color: var(--accent-strong); font-weight: 600; }
+.workflow-result button[aria-pressed=true] { background: var(--legacy-accent-soft); color: var(--legacy-accent-strong); font-weight: 600; }
 .workflow-result-body { min-width: 0; font-size: 14px; line-height: 1.75; overflow-wrap: anywhere; }
 .workflow-result-body > pre { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 

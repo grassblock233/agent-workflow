@@ -106,7 +106,7 @@ function Board({ positions, move, viewport, onViewport, parts, actions, selected
       target: 'role',
       targetHandle: port(p.id),
       style: {
-        stroke: 'var(--accent)',
+        stroke: 'var(--legacy-accent)',
         strokeWidth: chosen?.id === p.id ? 3 : 1.6,
       },
       ariaLabel: p.label + ' 接入角色',

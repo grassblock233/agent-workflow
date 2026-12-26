@@ -37,7 +37,7 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  color: var(--muted);
+  color: var(--legacy-muted);
   font-size: 12px;
   margin-bottom: 4px;
 }
@@ -57,7 +57,7 @@
   color: var(--danger);
 }
 .node-card.selected {
-  outline: 2px solid var(--accent);
+  outline: 2px solid var(--legacy-accent);
   outline-offset: 2px;
 }
 .port-grid {
@@ -80,12 +80,12 @@
 .node-card .react-flow__handle {
   width: 10px;
   height: 10px;
-  background: var(--accent);
+  background: var(--legacy-accent);
   border: 1px solid var(--surface);
 }
 .node-card .control-port {
   border-radius: 2px;
-  background: var(--muted);
+  background: var(--legacy-muted);
 }
 .node-card .react-flow__handle-left {
   left: -12px;
@@ -117,7 +117,7 @@
 }
 .studio-canvas-area,
 .flow {
-  --canvas-dot: color-mix(in srgb, var(--accent) 20%, var(--paper));
+  --canvas-dot: color-mix(in srgb, var(--legacy-accent) 20%, var(--paper));
 }
 .flow {
   --port-json: light-dark(#8059bf, #b99be8);
@@ -127,15 +127,15 @@
   --port-directory: light-dark(#0e7490, #66d4e8);
   --port-resource: light-dark(#6d28d9, #c4a7ff);
   --xy-controls-button-background-color: var(--surface);
-  --xy-controls-button-background-color-hover: var(--accent-soft);
+  --xy-controls-button-background-color-hover: var(--legacy-accent-soft);
   --xy-controls-button-color: var(--ink-2);
-  --xy-controls-button-color-hover: var(--accent);
+  --xy-controls-button-color-hover: var(--legacy-accent);
   --xy-controls-button-border-color: var(--line);
   --xy-minimap-background-color: var(--surface);
   --xy-minimap-mask-background-color: color-mix(in srgb, var(--surface-fill) 75%, transparent);
-  --xy-minimap-mask-stroke-color: var(--accent);
-  --xy-selection-background-color: color-mix(in srgb, var(--accent) 10%, transparent);
-  --xy-selection-border: 1px solid var(--accent);
+  --xy-minimap-mask-stroke-color: var(--legacy-accent);
+  --xy-selection-background-color: color-mix(in srgb, var(--legacy-accent) 10%, transparent);
+  --xy-selection-border: 1px solid var(--legacy-accent);
 }
 .flow .react-flow__controls,
 .flow .react-flow__minimap {
@@ -171,8 +171,8 @@
 }
 .flow .react-flow__node-toolbar button:hover,
 .flow .edge-disconnect button:hover {
-  background: var(--accent-soft);
-  color: var(--accent);
+  background: var(--legacy-accent-soft);
+  color: var(--legacy-accent);
 }
 .flow .react-flow__node-toolbar button.danger:hover,
 .flow .edge-disconnect button.danger:hover {
@@ -206,7 +206,7 @@
 }
 .flow .react-flow__attribution {
   background: var(--surface);
-  color: var(--muted);
+  color: var(--legacy-muted);
 }
 .node-card .node-kind {
   display: flex;
@@ -217,7 +217,7 @@
   overflow: hidden;
 }
 .node-kind i {
-  color: var(--accent);
+  color: var(--legacy-accent);
   font-size: 14px;
 }
 .node-card header small {
@@ -230,12 +230,12 @@
 }
 .node-card.running,
 .node-card.expanded {
-  border-color: var(--accent);
-  box-shadow: 0 0 0 3px var(--accent-soft);
+  border-color: var(--legacy-accent);
+  box-shadow: 0 0 0 3px var(--legacy-accent-soft);
 }
 .node-card.running > small,
 .node-card.expanded > small {
-  color: var(--accent);
+  color: var(--legacy-accent);
 }
 .node-card.waiting,
 .node-card.blocked {
@@ -258,13 +258,13 @@
 }
 .advanced summary {
   cursor: pointer;
-  color: var(--accent);
+  color: var(--legacy-accent);
 }
 .advanced[open] summary {
   margin-bottom: 8px;
 }
 .connection.picked {
-  background: var(--accent-soft);
+  background: var(--legacy-accent-soft);
 }
 .connection small {
   flex: 1;
@@ -282,8 +282,8 @@
 
 .properties [data-tool-parameter]:hover,
 .loop-preview {
-  background: var(--accent-soft);
-  border-color: var(--accent);
+  background: var(--legacy-accent-soft);
+  border-color: var(--legacy-accent);
 }
 .loop-preview {
   padding: 12px;
@@ -293,7 +293,7 @@
 
 .properties [data-tool-parameter] small {
   display: block;
-  color: var(--muted);
+  color: var(--legacy-muted);
   line-height: 1.5;
   margin-block: 6px;
 }

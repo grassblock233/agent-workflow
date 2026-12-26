@@ -23,7 +23,7 @@
 }
 .assembly-body h3 i,
 .assembly-part i {
-  color: var(--accent);
+  color: var(--legacy-accent);
 }
 .assembly-body textarea {
   width: 100%;
@@ -52,26 +52,26 @@
 }
 .assembly-part.core {
   height: 128px;
-  border-color: var(--accent);
+  border-color: var(--legacy-accent);
 }
 .assembly-part.core strong {
   font-size: 18px;
 }
 .assembly-ports {
   justify-content: space-between;
-  color: var(--muted);
+  color: var(--legacy-muted);
   font-size: 12px;
   margin-top: 8px;
 }
 .assembly-part.off {
   border-style: dashed;
-  color: var(--muted);
+  color: var(--legacy-muted);
 }
 .assembly-part.off small {
   color: var(--amber);
 }
 .assembly-part .react-flow__handle {
-  background: var(--accent);
+  background: var(--legacy-accent);
   width: 12px;
   height: 12px;
 }

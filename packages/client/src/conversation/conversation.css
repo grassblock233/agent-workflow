@@ -28,7 +28,7 @@
   margin-bottom: 10px;
 }
 .discussion strong {
-  color: var(--accent);
+  color: var(--legacy-accent);
 }
 .discussion .topic {
   padding: 10px 0;
@@ -52,12 +52,12 @@
 .discussion .topic article button {
   border: none;
   background: transparent;
-  color: var(--muted);
+  color: var(--legacy-muted);
   padding: 3px 6px;
 }
 .discussion .topic article button:hover {
-  background: var(--accent-soft);
-  color: var(--accent);
+  background: var(--legacy-accent-soft);
+  color: var(--legacy-accent);
 }
 .discussion .topic header button:first-of-type {
   margin-left: auto;
@@ -71,7 +71,7 @@
 .discussion .speech-tools summary {
   font-size: 12px;
   font-weight: 400;
-  color: var(--muted);
+  color: var(--legacy-muted);
 }
 .discussion .speaking p {
   white-space: pre-wrap;
@@ -104,7 +104,7 @@
   border-top: 1px solid var(--line);
 }
 .report > details[open] > summary {
-  color: var(--accent);
+  color: var(--legacy-accent);
 }
 @media (max-width: 600px) {
   .discussion .topic article:not(.conclusion) > :not(header) {
@@ -118,11 +118,11 @@
   overflow: hidden;
   text-overflow: ellipsis;
   flex: 1 1 100px;
-  color: var(--muted);
+  color: var(--legacy-muted);
 }
 .run-shell .run-policy {
   font-size: 12px;
-  color: var(--muted);
+  color: var(--legacy-muted);
   margin-left: auto;
 }
 .run-shell .run-policy select {
@@ -164,7 +164,7 @@
   flex-shrink: 0;
   border-top: 1px solid var(--line);
   padding: 7px 18px;
-  color: var(--muted);
+  color: var(--legacy-muted);
   font-size: 12px;
   font-variant-numeric: tabular-nums;
 }
@@ -198,8 +198,8 @@
 }
 .run-options > summary:hover,
 .run-options[open] > summary {
-  background: var(--accent-soft);
-  color: var(--accent);
+  background: var(--legacy-accent-soft);
+  color: var(--legacy-accent);
 }
 .run-options > div {
   position: absolute;

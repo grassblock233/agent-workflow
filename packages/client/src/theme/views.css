@@ -16,12 +16,12 @@
   border-radius: 50%;
   height: 30px;
   width: 30px;
-  color: var(--accent);
-  background: var(--accent-soft);
+  color: var(--legacy-accent);
+  background: var(--legacy-accent-soft);
   font-weight: 600;
 }
 .discussion .conclusion {
-  border-left: 3px solid var(--accent-line);
+  border-left: 3px solid var(--legacy-accent-line);
   padding-left: 16px;
 }
 .sr-only {
@@ -89,8 +89,8 @@
 }
 
 .node-card .data-port.compatible {
-  background: var(--accent);
-  box-shadow: 0 0 0 5px color-mix(in srgb, var(--accent) 22%, transparent);
+  background: var(--legacy-accent);
+  box-shadow: 0 0 0 5px color-mix(in srgb, var(--legacy-accent) 22%, transparent);
 }
 
 
@@ -125,7 +125,7 @@
 }
 .template-upgrade-field summary {
   cursor: pointer;
-  color: var(--muted);
+  color: var(--legacy-muted);
   font-size: 12px;
   line-height: 1.6;
 }

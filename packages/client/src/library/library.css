@@ -42,7 +42,7 @@
 .lib-head p {
   margin: 0;
   max-width: 780px;
-  color: var(--muted);
+  color: var(--legacy-muted);
   font-size: 13px;
   line-height: 1.7;
   overflow-wrap: anywhere;
@@ -89,7 +89,7 @@
 }
 .lib-card-head p {
   margin: 0;
-  color: var(--muted);
+  color: var(--legacy-muted);
   font-size: 12.5px;
   line-height: 1.65;
   overflow-wrap: anywhere;
@@ -143,14 +143,14 @@
   overflow-wrap: anywhere;
 }
 .lib-code {
-  color: var(--muted);
+  color: var(--legacy-muted);
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace;
   font-size: 11.5px;
   line-height: 1.5;
   overflow-wrap: anywhere;
 }
 .lib-row small {
-  color: var(--muted);
+  color: var(--legacy-muted);
   font-size: 12px;
   line-height: 1.55;
   overflow-wrap: anywhere;
@@ -176,7 +176,7 @@
   align-items: flex-start;
   gap: 6px;
   padding: 16px 4px;
-  color: var(--muted);
+  color: var(--legacy-muted);
   font-size: 12.5px;
   line-height: 1.65;
 }
@@ -191,12 +191,12 @@
 .lib-empty-line {
   margin: 0;
   padding: 5px 0;
-  color: var(--muted);
+  color: var(--legacy-muted);
   font-size: 12.5px;
   line-height: 1.6;
 }
 .lib-muted {
-  color: var(--muted);
+  color: var(--legacy-muted);
   font-size: 12px;
   line-height: 1.55;
 }
@@ -222,7 +222,7 @@
   font-weight: 650;
 }
 .lib-section-head small {
-  color: var(--muted);
+  color: var(--legacy-muted);
   font-size: 12px;
   line-height: 1.55;
 }
@@ -236,7 +236,7 @@
   grid-row: 1 / 3;
   align-self: center;
   line-height: 1;
-  color: var(--accent);
+  color: var(--legacy-accent);
 }
 .lib-agent-meta {
   display: flex;
@@ -253,7 +253,7 @@
 }
 .lib-agent-meta dt {
   flex: 0 0 4em;
-  color: var(--muted);
+  color: var(--legacy-muted);
 }
 .lib-agent-meta dd {
   margin: 0;
@@ -282,7 +282,7 @@
 .lib-ref-list .bi {
   flex: none;
   margin-top: 3px;
-  color: var(--accent);
+  color: var(--legacy-accent);
 }
 .lib-agent-actions {
   display: flex;
@@ -294,18 +294,18 @@
   padding-top: 10px;
 }
 .lib-agent-actions .proj-btn.primary {
-  color: var(--accent);
-  background: var(--accent-soft);
-  border-color: var(--accent-line);
+  color: var(--legacy-accent);
+  background: var(--legacy-accent-soft);
+  border-color: var(--legacy-accent-line);
 }
 .lib-agent-actions .proj-btn.primary:hover {
-  color: var(--on-accent);
-  background: var(--accent);
+  color: var(--legacy-on-accent);
+  background: var(--legacy-accent);
 }
 .lib-agent-head .proj-badge:not(.warn) {
   background: var(--surface-fill);
   border-color: transparent;
-  color: var(--muted);
+  color: var(--legacy-muted);
   border-radius: 5px;
 }
 .lib-agent-actions .proj-btn {
@@ -356,7 +356,7 @@
   overflow-wrap: anywhere;
 }
 .lib-missing-list small {
-  color: var(--muted);
+  color: var(--legacy-muted);
   font-size: 12px;
   line-height: 1.55;
   overflow-wrap: anywhere;
@@ -381,7 +381,7 @@
   border-top: 0;
 }
 .lib-kv dt {
-  color: var(--muted);
+  color: var(--legacy-muted);
   font-size: 12px;
   line-height: 1.6;
 }
@@ -462,7 +462,7 @@
   align-items: center;
   gap: 6px;
   font-size: 12px;
-  color: var(--muted);
+  color: var(--legacy-muted);
 }
 .lib-workflow-filter select {
   min-height: 36px;
@@ -490,13 +490,13 @@
   padding: 1px 5px;
   border-radius: 6px;
   background: var(--surface-fill);
-  color: var(--muted);
+  color: var(--legacy-muted);
   font-size: 11px;
   text-align: center;
 }
 .lib-filters [aria-pressed='true'] span {
-  background: var(--accent-soft);
-  color: var(--accent);
+  background: var(--legacy-accent-soft);
+  color: var(--legacy-accent);
 }
 .lib-page > .lib-empty {
   align-items: center;
@@ -551,7 +551,7 @@
 }
 .lib-run-open > .bi:last-child {
   flex: none;
-  color: var(--muted);
+  color: var(--legacy-muted);
 }
 .lib-run-dot {
   flex: none;
@@ -561,14 +561,14 @@
   height: 32px;
   border-radius: 9px;
   background: var(--surface-fill);
-  color: var(--muted);
+  color: var(--legacy-muted);
 }
 .lib-run-dot.is-active {
-  background: var(--accent-soft);
-  color: var(--accent);
+  background: var(--legacy-accent-soft);
+  color: var(--legacy-accent);
 }
 .lib-run-dot.is-completed {
-  background: var(--accent-soft);
+  background: var(--legacy-accent-soft);
   color: var(--ok);
 }
 .lib-run-dot.is-failed {
@@ -601,12 +601,12 @@
   padding: 1px 5px;
   border-radius: 5px;
   background: var(--surface-fill);
-  color: var(--muted);
+  color: var(--legacy-muted);
   font-size: 10.5px;
 }
 .lib-test-result header small {
   margin-left: auto;
-  color: var(--muted);
+  color: var(--legacy-muted);
   font-size: 11px;
 }
 .lib-test-result p {
@@ -614,14 +614,14 @@
   overflow-wrap: anywhere;
 }
 .lib-test-result small {
-  color: var(--muted);
+  color: var(--legacy-muted);
   font-size: 11.5px;
   line-height: 1.55;
   overflow-wrap: anywhere;
 }
 .lib-test-result.is-ok {
-  border-color: var(--accent-line);
-  background: var(--accent-soft);
+  border-color: var(--legacy-accent-line);
+  background: var(--legacy-accent-soft);
   color: var(--ok);
 }
 .lib-test-result.is-ok header strong {
@@ -695,7 +695,7 @@
   font-weight: 600;
 }
 .agent-ports > small {
-  color: var(--muted);
+  color: var(--legacy-muted);
   font-size: 11.5px;
   line-height: 1.55;
   overflow-wrap: anywhere;
@@ -707,7 +707,7 @@
   min-width: 0;
 }
 .agent-port-group > small {
-  color: var(--muted);
+  color: var(--legacy-muted);
   font-size: 11.5px;
   line-height: 1.5;
 }
@@ -738,14 +738,14 @@
   overflow-wrap: anywhere;
 }
 .agent-port-list span {
-  color: var(--accent);
+  color: var(--legacy-accent);
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace;
   font-size: 11.5px;
   overflow-wrap: anywhere;
 }
 .agent-port-list small {
   flex-basis: 100%;
-  color: var(--muted);
+  color: var(--legacy-muted);
   font-size: 11.5px;
   line-height: 1.5;
   overflow-wrap: anywhere;
@@ -829,13 +829,13 @@
     background 0.14s;
 }
 .agent-tool-choice:hover {
-  border-color: var(--accent-line);
+  border-color: var(--legacy-accent-line);
   background: var(--surface-soft);
 }
 .agent-tool-choice input {
   flex: none;
   margin-top: 3px;
-  accent-color: var(--accent);
+  accent-color: var(--legacy-accent);
 }
 .agent-tool-choice > span {
   display: flex;
@@ -850,7 +850,7 @@
   line-height: 1.45;
 }
 .agent-tool-choice small {
-  color: var(--muted);
+  color: var(--legacy-muted);
   font-size: 11.5px;
   line-height: 1.5;
   overflow-wrap: anywhere;
@@ -950,7 +950,7 @@
 /* ── 工程模块编辑 ─────────────────────────────────────── */
 .lib-hint {
   margin: 0;
-  color: var(--muted);
+  color: var(--legacy-muted);
   font-size: 12.5px;
   line-height: 1.6;
   overflow-wrap: anywhere;
@@ -971,7 +971,7 @@
 }
 .module-editor-name {
   flex: 1 1 150px;
-  color: var(--accent);
+  color: var(--legacy-accent);
   font-weight: 600;
 }
 .module-editor-name input {
@@ -1023,7 +1023,7 @@
 }
 .lib-tool-param summary {
   cursor: pointer;
-  color: var(--accent);
+  color: var(--legacy-accent);
   font-size: 12px;
 }
 .library-tool-text {
@@ -1057,13 +1057,13 @@
   background: transparent;
   border: none;
   border-bottom: 2px solid transparent;
-  color: var(--muted);
+  color: var(--legacy-muted);
   font-size: 14px;
   cursor: pointer;
 }
 .lib-tabs button:hover, .lib-tabs button[aria-pressed='true'] {
-  color: var(--accent);
-  border-color: var(--accent);
+  color: var(--legacy-accent);
+  border-color: var(--legacy-accent);
 }
 .lib-tabs button[aria-pressed='true'] { font-weight: 650; }
 .cap-bar, .cap-actions { flex-wrap: wrap; }
@@ -1083,8 +1083,8 @@
     background: var(--surface-fill);
   }
   .lib-tabs.lib-filters button[aria-pressed='true'] {
-    background: var(--accent-soft);
-    box-shadow: inset 0 0 0 1px var(--accent-line);
+    background: var(--legacy-accent-soft);
+    box-shadow: inset 0 0 0 1px var(--legacy-accent-line);
   }
 }
 .cap-search {
@@ -1098,10 +1098,10 @@
   top: 50%;
   transform: translateY(-50%);
   pointer-events: none;
-  color: var(--muted);
+  color: var(--legacy-muted);
 }
 .cap-search > input[type='search'] { padding-left: 36px; }
-.cap-summary { color: var(--muted); font-size: 13px; }
+.cap-summary { color: var(--legacy-muted); font-size: 13px; }
 .cap-bar > .cap-summary:last-child, .cap-actions { margin-left: auto; }
 .cap-bar > .cap-summary:first-child { margin-right: auto; }
 .cap-bar .proj-btn { min-height: 36px; }
@@ -1118,7 +1118,7 @@
   border-radius: 12px;
   overflow-wrap: anywhere;
 }
-:is(.lib-agent-card, .cap-tool):is(:hover, :focus-within) { border-color: var(--accent-line); }
+:is(.lib-agent-card, .cap-tool):is(:hover, :focus-within) { border-color: var(--legacy-accent-line); }
 .lib-card-head h2 > .bi, .lib-agent-head > .bi, .cap-tool header > .bi {
   display: grid;
   place-items: center;
@@ -1126,12 +1126,12 @@
   height: 32px;
   flex: none;
   border-radius: 9px;
-  color: var(--accent);
-  background: var(--accent-soft);
+  color: var(--legacy-accent);
+  background: var(--legacy-accent-soft);
 }
 .cap-tool strong { font: 600 14px/1.4 ui-monospace, monospace; }
 .cap-tool header span, .cap-tool footer {
-  color: var(--muted);
+  color: var(--legacy-muted);
   font-size: 12px;
   line-height: 1.6;
 }
@@ -1143,14 +1143,14 @@
   padding-top: 10px;
   align-items: flex-start;
 }
-.cap-tool footer span:first-child { flex: none; color: var(--accent); }
+.cap-tool footer span:first-child { flex: none; color: var(--legacy-accent); }
 .cap-tool footer span:nth-child(2) { padding-top: 2px; text-wrap: pretty; }
 .cap-tool button {
   background: transparent;
   border: 0;
   padding: 2px 0;
   gap: 4px;
-  color: var(--accent);
+  color: var(--legacy-accent);
   font-size: 12px;
   cursor: pointer;
 }
@@ -1192,7 +1192,7 @@
 .lib-skill-list > .lib-hint, .cap-placeholder {
   padding: 32px 8px;
   text-align: center;
-  color: var(--muted);
+  color: var(--legacy-muted);
 }
 .cap-placeholder { display: grid; gap: 10px; }
 .lib-skill-row {
@@ -1208,9 +1208,9 @@
 }
 .lib-skill-row:hover { background: var(--surface-soft); }
 .lib-skill-row.active {
-  background: var(--accent-soft);
-  border-color: var(--accent-line);
-  color: var(--accent);
+  background: var(--legacy-accent-soft);
+  border-color: var(--legacy-accent-line);
+  color: var(--legacy-accent);
 }
 .lib-skill-row strong { font-size: 14px; }
 .lib-skill-row small {
@@ -1218,7 +1218,7 @@
   margin-top: 6px;
   font-size: 12px;
   line-height: 1.8;
-  color: var(--muted);
+  color: var(--legacy-muted);
 }
 .cap-state {
   display: inline-block;
@@ -1229,8 +1229,8 @@
 }
 .cap-state[data-enabled='true'] {
   background: var(--surface);
-  color: var(--accent);
-  box-shadow: inset 0 0 0 1px var(--accent-line);
+  color: var(--legacy-accent);
+  box-shadow: inset 0 0 0 1px var(--legacy-accent-line);
 }
 .lib-tool-page .lib-toolbar { justify-content: flex-start; gap: 8px; }
 .lib-tool-page .lib-toolbar .proj-field { flex: 1 1 180px; }

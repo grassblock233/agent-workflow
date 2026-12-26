@@ -100,7 +100,7 @@
   margin-block: 16px;
 }
 .shell-approval dt {
-  color: var(--muted);
+  color: var(--legacy-muted);
 }
 .shell-approval p {
   margin-block: 12px;

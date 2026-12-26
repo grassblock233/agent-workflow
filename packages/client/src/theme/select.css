@@ -18,9 +18,9 @@ select[data-dropdown]:enabled:hover {
   background-color: var(--surface-fill);
 }
 select[data-dropdown][aria-expanded='true'] {
-  border-color: var(--accent-line);
-  background-color: var(--accent-soft);
-  color: var(--accent-strong);
+  border-color: var(--legacy-accent-line);
+  background-color: var(--legacy-accent-soft);
+  color: var(--legacy-accent-strong);
 }
 /* 各表单自行设置高度与背景，箭头始终保留独立空间。 */
 select[data-dropdown][aria-expanded] {
@@ -75,8 +75,8 @@ select[data-dropdown][aria-expanded='true'] {
   flex: none;
 }
 .process-filter-menu [aria-selected='true'] {
-  background: var(--accent-soft);
-  color: var(--accent-strong);
+  background: var(--legacy-accent-soft);
+  color: var(--legacy-accent-strong);
 }
 .process-filter-menu [aria-disabled='true'] {
   opacity: 0.55;
@@ -85,7 +85,7 @@ select[data-dropdown][aria-expanded='true'] {
 .select-group {
   padding: 6px 9px;
   font-size: 12px;
-  color: var(--muted);
+  color: var(--legacy-muted);
   font-weight: 600;
 }
 .process-filter-menu [role='option']:hover:not([aria-selected='true'], [aria-disabled='true']) {
@@ -93,6 +93,6 @@ select[data-dropdown][aria-expanded='true'] {
   color: var(--ink);
 }
 :is(.process-filter-trigger, select[data-dropdown]):focus-visible + .process-filter-menu [data-active='true'] {
-  outline: 1px solid var(--accent);
+  outline: 1px solid var(--legacy-accent);
   outline-offset: -1px;
 }

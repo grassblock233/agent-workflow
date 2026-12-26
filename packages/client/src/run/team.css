@@ -33,7 +33,7 @@
   align-items: center;
   gap: 8px;
   font-size: 12px;
-  color: var(--muted);
+  color: var(--legacy-muted);
 }
 .team-select select {
   min-width: 0;
@@ -62,7 +62,7 @@
   gap: 6px;
   width: 100%;
   font-size: 12px;
-  color: var(--muted);
+  color: var(--legacy-muted);
 }
 .team-summary-line:empty { display: none; }
 .team-badge {
@@ -86,7 +86,7 @@
 .team-badge.is-readonly {
   border-color: var(--line-strong);
   background: var(--surface-soft);
-  color: var(--muted);
+  color: var(--legacy-muted);
 }
 .team-badge.is-offline {
   border-color: var(--amber-line);
@@ -113,10 +113,10 @@
   margin-bottom: 10px;
 }
 .team-panel-head h3 { margin: 0; font-size: 15px; }
-.team-panel-head small { color: var(--muted); font-size: 12px; }
+.team-panel-head small { color: var(--legacy-muted); font-size: 12px; }
 .team-task-count {
   margin-left: auto;
-  color: var(--muted);
+  color: var(--legacy-muted);
   font-size: 12px;
   white-space: nowrap;
 }
@@ -125,7 +125,7 @@
   padding: 10px 12px;
   border: 1px dashed var(--line-strong);
   border-radius: 10px;
-  color: var(--muted);
+  color: var(--legacy-muted);
   font-size: 12.5px;
 }
 
@@ -138,8 +138,8 @@
   overflow: hidden;
 }
 .team-task-item.is-focused {
-  border-color: var(--accent);
-  box-shadow: 0 0 0 2px var(--accent-soft);
+  border-color: var(--legacy-accent);
+  box-shadow: 0 0 0 2px var(--legacy-accent-soft);
 }
 .team-task-summary {
   display: grid;
@@ -167,7 +167,7 @@
   overflow-wrap: anywhere;
 }
 .team-task-title:hover { text-decoration: underline; }
-.team-task-id { color: var(--muted); font-size: 11px; overflow-wrap: anywhere; }
+.team-task-id { color: var(--legacy-muted); font-size: 11px; overflow-wrap: anywhere; }
 .team-task-status {
   display: inline-flex;
   align-items: center;
@@ -180,12 +180,12 @@
   line-height: 1.6;
   white-space: nowrap;
 }
-.team-task-status.is-verified { border-color: var(--accent-line); background: var(--accent-soft); color: var(--ok); }
+.team-task-status.is-verified { border-color: var(--legacy-accent-line); background: var(--legacy-accent-soft); color: var(--ok); }
 .team-task-status.is-blocked { border-color: color-mix(in srgb, var(--danger) 45%, var(--line)); background: color-mix(in srgb, var(--danger) 10%, var(--surface)); color: var(--danger); }
 .team-task-status.is-waiting { border-color: var(--amber-line); background: var(--amber-soft); color: var(--amber); }
-.team-task-status.is-running { border-color: var(--accent-line); background: var(--accent-soft); color: var(--accent-strong); }
-.team-task-status.is-claimed { border-color: var(--accent-line); background: var(--accent-soft); color: var(--accent-strong); }
-.team-task-status.is-unclaimed { color: var(--muted); }
+.team-task-status.is-running { border-color: var(--legacy-accent-line); background: var(--legacy-accent-soft); color: var(--legacy-accent-strong); }
+.team-task-status.is-claimed { border-color: var(--legacy-accent-line); background: var(--legacy-accent-soft); color: var(--legacy-accent-strong); }
+.team-task-status.is-unclaimed { color: var(--legacy-muted); }
 .team-task-meta {
   display: flex;
   flex-wrap: wrap;
@@ -195,9 +195,9 @@
   color: var(--ink-2);
 }
 .team-task-owner-line { display: inline-flex; align-items: center; gap: 4px; flex-wrap: wrap; }
-.team-task-owner.is-pending { color: var(--muted); }
-.team-task-proposed { color: var(--muted); font-size: 11px; }
-.team-task-focus-mark { color: var(--accent); font-size: 11px; width: fit-content; }
+.team-task-owner.is-pending { color: var(--legacy-muted); }
+.team-task-proposed { color: var(--legacy-muted); font-size: 11px; }
+.team-task-focus-mark { color: var(--legacy-accent); font-size: 11px; width: fit-content; }
 .team-task-details {
   display: grid;
   gap: 6px;
@@ -212,14 +212,14 @@
   margin: 4px 0 0;
   overflow-wrap: anywhere;
 }
-.team-task-details :is(p, .team-field) > small { color: var(--muted); }
-.team-task-details :is(p, .team-field) small { color: var(--muted); font-size: 11.5px; }
+.team-task-details :is(p, .team-field) > small { color: var(--legacy-muted); }
+.team-task-details :is(p, .team-field) small { color: var(--legacy-muted); font-size: 11.5px; }
 .team-member-link {
   border: 0;
   background: none;
   padding: 0;
   min-height: 0;
-  color: var(--accent);
+  color: var(--legacy-accent);
   font: inherit;
   cursor: pointer;
   text-decoration: underline;
@@ -235,7 +235,7 @@
   gap: 8px;
   padding-bottom: 12px;
   border-bottom: 1px solid var(--line);
-  color: var(--muted);
+  color: var(--legacy-muted);
 }
 .team-message-filters select {
   width: 100%;
@@ -252,7 +252,7 @@
   font-size: 11.5px;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
-  color: var(--muted);
+  color: var(--legacy-muted);
 }
 .team-message-filters small { margin-left: 6px; }
 .team-message-list { margin: 0; padding: 0; list-style: none; }
@@ -271,12 +271,12 @@
   width: 27px;
   height: 27px;
   border-radius: 9px;
-  color: var(--muted);
+  color: var(--legacy-muted);
   background: var(--surface-soft);
 }
 .team-message-avatar[data-party="orchestrator"] {
-  background: var(--accent-soft);
-  color: var(--accent-strong);
+  background: var(--legacy-accent-soft);
+  color: var(--legacy-accent-strong);
 }
 .team-message-route {
   flex: 1;
@@ -284,17 +284,17 @@
   font-size: 12.5px;
   overflow-wrap: anywhere;
 }
-.team-message-route > i { color: var(--muted); }
+.team-message-route > i { color: var(--legacy-muted); }
 .team-message-route strong { color: var(--ink); font-size: 13px; }
 .team-message-meta {
   flex-wrap: wrap;
   gap: 5px 14px;
-  color: var(--muted);
+  color: var(--legacy-muted);
   font-size: 11.5px;
   line-height: 1.55;
 }
 .team-message-meta > span { gap: 4px; overflow-wrap: anywhere; }
-.team-message-delivery { color: var(--accent-strong); }
+.team-message-delivery { color: var(--legacy-accent-strong); }
 .team-message[data-delivery="pending"] .team-message-delivery { color: var(--amber); }
 .team-message-meta .team-message-task { align-items: baseline; }
 .team-message .team-text { line-height: 1.75; }
@@ -342,7 +342,7 @@
 
 /* overview: team member dependency edges inside an expanded orchestrator box */
 .overview-link.team-link { stroke-dasharray: 5 4; }
-.overview-box .team-layer-note { color: var(--muted); }
+.overview-box .team-layer-note { color: var(--legacy-muted); }
 
 /* run page entry */
 
@@ -366,11 +366,11 @@
   overflow-wrap: anywhere;
   cursor: pointer;
 }
-.team-roster small { color: var(--muted); }
+.team-roster small { color: var(--legacy-muted); }
 .team-roster button > span { margin-left: auto; }
 .team-roster button:hover, .team-roster [aria-pressed=true] {
-  background: var(--accent-soft);
-  border-color: var(--accent);
+  background: var(--legacy-accent-soft);
+  border-color: var(--legacy-accent);
 }
 .team-task-heading {
   background: none;
@@ -382,7 +382,7 @@
   position: relative;
   padding: 0 24px 0 0;
 }
-.team-task-heading > i { position: absolute; right: 0; color: var(--muted); transition: transform 200ms ease; }
+.team-task-heading > i { position: absolute; right: 0; color: var(--legacy-muted); transition: transform 200ms ease; }
 .team-task-heading[aria-expanded=true] > i { transform: rotate(90deg); }
 .team-task-fold { display: grid; grid-template-rows: 1fr; transition: grid-template-rows 200ms ease; }
 .team-task-fold[inert] { grid-template-rows: 0fr; }

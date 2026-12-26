@@ -60,8 +60,8 @@
 .markdown-text blockquote {
   margin-inline: 0;
   padding-left: 1em;
-  border-left: 3px solid var(--accent-line);
-  color: var(--muted);
+  border-left: 3px solid var(--legacy-accent-line);
+  color: var(--legacy-muted);
 }
 .markdown-text code {
   padding: 0.1em 0.3em;
@@ -83,7 +83,7 @@
   overflow-wrap: normal;
 }
 .markdown-text a {
-  color: var(--accent-strong);
+  color: var(--legacy-accent-strong);
   text-decoration: underline;
   text-underline-offset: 3px;
 }
@@ -123,7 +123,7 @@
   list-style: none;
 }
 .markdown-table:focus-visible {
-  outline: 2px solid var(--accent-strong);
+  outline: 2px solid var(--legacy-accent-strong);
   outline-offset: 2px;
 }
 

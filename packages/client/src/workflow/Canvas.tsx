@@ -61,6 +61,7 @@ function LabeledEdge({
     targetPosition,
   });
   const label = data?.label as string | undefined;
+  const kind = data?.kind as string | undefined;
   return (
     <>
       <BaseEdge id={id} path={path} style={style} markerEnd={markerEnd} />
@@ -68,6 +69,7 @@ function LabeledEdge({
         <EdgeLabelRenderer>
           <div
             className="flow-edge-label"
+            data-edge-kind={kind}
             style={{ transform: `translate(-50%, -50%) translate(${centerX}px, ${centerY}px)` }}
           >
             {label}
@@ -379,17 +381,17 @@ function View(props: CanvasProps) {
     const stroke =
       teamMeta
         ? edge === i
-          ? 'var(--accent)'
-          : 'var(--muted-2)'
+          ? 'var(--legacy-accent)'
+          : 'var(--legacy-muted-2)'
         : e.kind === 'memory'
         ? 'var(--port-resource)'
         : edge === i || running
-          ? 'var(--accent)'
+          ? 'var(--legacy-accent)'
           : e.kind === 'feedback'
             ? 'var(--amber)'
             : e.kind === 'data'
               ? portColor(origin.shape.outputs[e.from[1]])
-              : 'var(--muted-2)';
+              : 'var(--legacy-muted-2)';
     const { label, sourceHandle, targetHandle } = canvasEdge(e, origin.binary);
     return {
       id: String(i),
@@ -398,7 +400,7 @@ function View(props: CanvasProps) {
       target: to(e),
       type: teamMeta ? 'team' : 'labeled',
       animated: running && e.kind === 'control',
-      data: teamMeta ?? { label },
+      data: teamMeta ?? { label, kind: e.kind },
       sourceHandle: teamMeta ? teamHandle : sourceHandle,
       targetHandle: teamMeta ? teamHandle : targetHandle,
       markerEnd: teamMeta ? undefined : { type: MarkerType.ArrowClosed, color: stroke },
