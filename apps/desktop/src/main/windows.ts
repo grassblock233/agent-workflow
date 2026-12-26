@@ -191,7 +191,8 @@ export class WindowManager {
       frame: false,
       paintWhenInitiallyHidden: true,
       title,
-      backgroundColor: nativeTheme.shouldUseDarkColors ? '#111214' : '#f5f6f8',
+      /* 与 app.css / pages.css 的 --background 令牌一致，首帧绘制前不出现异色底。 */
+      backgroundColor: nativeTheme.shouldUseDarkColors ? '#151515' : '#fbfbfb',
       ...(existsSync(resources.icon) ? { icon: resources.icon } : {}),
       autoHideMenuBar: true,
       webPreferences: {
@@ -794,7 +795,8 @@ export class WindowManager {
   }
 
   setWindowThemeBackground(): void {
-    const color = nativeTheme.shouldUseDarkColors ? '#111214' : '#f5f6f8';
+    /* 与 app.css / pages.css 的 --background 令牌一致。 */
+    const color = nativeTheme.shouldUseDarkColors ? '#151515' : '#fbfbfb';
     for (const window of this.windows.values()) {
       if (window.isDestroyed()) continue;
       try {

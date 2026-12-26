@@ -1,5 +1,5 @@
 import {
-  useCallback,
+  Fragment,
   useEffect,
   useMemo,
   useRef,
@@ -7,8 +7,45 @@ import {
   type KeyboardEvent as ReactKeyboardEvent,
   type ReactNode,
 } from 'react';
-import Icon from '../primitives/Icon';
-import { useModalDialog } from '../projects/useModalDialog';
+import {
+  CircleCheckIcon,
+  CopyIcon,
+  ListIcon,
+  MinusIcon,
+  NetworkIcon,
+  SquareIcon,
+  TriangleAlertIcon,
+  XIcon,
+} from 'lucide-react';
+import {
+  dialogBodyClass,
+  dialogFooterClass,
+  dialogHeaderClass,
+  smallDialogContentClass,
+} from '@/components/patterns/dialog-layout';
+import { stopShortcutPropagation } from '@/components/patterns/dialog-keyboard';
+import { useRequestDialog } from '@/components/patterns/request-dialog';
+import { Alert, AlertDescription } from '@/components/ui/alert';
+import { Button } from '@/components/ui/button';
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog';
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuGroup,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
+  DropdownMenuShortcut,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu';
+import { Spinner } from '@/components/ui/spinner';
 import {
   buildDesktopMenus,
   isEditableTarget,
@@ -26,8 +63,6 @@ import {
 } from './bridge';
 import { applyDesktopAppearance } from '../lib/appearance';
 
-type OpenMenu = { kind: 'menu'; id: string; initial: 'first' | 'last' } | { kind: 'overflow'; initial: 'first' | 'last' };
-
 type Props = {
   role: DesktopWindowRole;
   projectName?: string;
@@ -43,9 +78,27 @@ type Props = {
 
 type ItemButton = Extract<DesktopMenuItem, { kind: 'item' }>;
 
-function enabledMenuButtons(root: HTMLElement | null): HTMLButtonElement[] {
-  if (!root) return [];
-  return [...root.querySelectorAll<HTMLButtonElement>('[role="menuitem"]:not(:disabled)')];
+/** Base UI 在合成事件上挂的取消钩子：调用后不再执行组件自身的键盘处理。 */
+type MenuKeyEvent = ReactKeyboardEvent<HTMLDivElement> & {
+  preventBaseUIHandler?: () => void;
+};
+
+/** 把菜单定义按分隔线切成若干组：组内放 `DropdownMenuGroup`，分隔线留在组外。 */
+function menuItemRuns(items: DesktopMenuItem[]): ItemButton[][] {
+  const runs: ItemButton[][] = [];
+  let current: ItemButton[] = [];
+  for (const item of items) {
+    if (item.kind === 'separator') {
+      if (current.length > 0) {
+        runs.push(current);
+        current = [];
+      }
+      continue;
+    }
+    current.push(item);
+  }
+  if (current.length > 0) runs.push(current);
+  return runs;
 }
 
 export function DesktopFrame({
@@ -68,12 +121,8 @@ export function DesktopFrame({
       ? window.matchMedia('(max-width: 960px)').matches
       : false,
   );
-  const [open, setOpen] = useState<OpenMenu>();
-  const menuZone = useRef<HTMLDivElement>(null);
-  const popup = useRef<HTMLDivElement>(null);
-  const trigger = useRef<HTMLElement | null>(null);
-  const menuButtons = useRef(new Map<string, HTMLButtonElement>());
-  const overflowButton = useRef<HTMLButtonElement>(null);
+  const [openMenuId, setOpenMenuId] = useState<string | null>(null);
+  const triggerRefs = useRef(new Map<string, HTMLButtonElement>());
 
   const menus = useMemo(
     () => buildDesktopMenus({ role, shell: shellState, editableFocused }),
@@ -103,7 +152,7 @@ export function DesktopFrame({
     const media = window.matchMedia('(max-width: 960px)');
     const sync = () => {
       setNarrow(media.matches);
-      setOpen(undefined);
+      setOpenMenuId(null);
     };
     media.addEventListener('change', sync);
     return () => media.removeEventListener('change', sync);
@@ -123,39 +172,6 @@ export function DesktopFrame({
     };
   }, []);
 
-  const focusTrigger = useCallback(() => {
-    const target = trigger.current;
-    if (target && target.isConnected) target.focus();
-  }, []);
-
-  const closeMenu = useCallback(
-    (restoreFocus: boolean) => {
-      setOpen(undefined);
-      if (restoreFocus) focusTrigger();
-    },
-    [focusTrigger],
-  );
-
-  useEffect(() => {
-    if (!open) return;
-    const frame = window.requestAnimationFrame(() => {
-      const buttons = enabledMenuButtons(popup.current);
-      if (!buttons.length) return;
-      (open.initial === 'last' ? buttons[buttons.length - 1] : buttons[0])?.focus();
-    });
-    return () => window.cancelAnimationFrame(frame);
-  }, [open]);
-
-  useEffect(() => {
-    if (!open || typeof document === 'undefined') return;
-    const away = (event: PointerEvent) => {
-      if (menuZone.current?.contains(event.target as Node)) return;
-      setOpen(undefined);
-    };
-    document.addEventListener('pointerdown', away);
-    return () => document.removeEventListener('pointerdown', away);
-  }, [open]);
-
   const focusControl = (action: 'minimize' | 'toggleMaximize' | 'requestClose') => {
     if (!bridge) return;
     void bridge.windowAction(action).then((result) => {
@@ -172,298 +188,265 @@ export function DesktopFrame({
     });
   };
 
-  const openMenu = (next: OpenMenu, triggerElement: HTMLElement | null) => {
-    trigger.current = triggerElement;
-    setOpen(next);
+  const setTriggerRef = (id: string, element: HTMLButtonElement | null) => {
+    if (element) triggerRefs.current.set(id, element);
+    else triggerRefs.current.delete(id);
   };
 
-  const toggleMenuButton = (id: string, element: HTMLButtonElement) => {
-    if (open?.kind === 'menu' && open.id === id) {
-      closeMenu(true);
+  /** 受控打开状态：同一时刻只保留一个标题栏菜单，悬停切换与左右键切换都走这里。 */
+  const onMenuOpenChange = (menuId: string, next: boolean) => {
+    if (next) {
+      setOpenMenuId(menuId);
       return;
     }
-    openMenu({ kind: 'menu', id, initial: 'first' }, element);
+    setOpenMenuId((current) => (current === menuId ? null : current));
+  };
+
+  const hoverMenu = (menuId: string) => {
+    if (openMenuId !== null && openMenuId !== menuId) setOpenMenuId(menuId);
+  };
+
+  /** 菜单未展开时左右键在顶层入口之间移动焦点；已展开时焦点在浮层里，由浮层处理。 */
+  const onTriggerKeys = (event: ReactKeyboardEvent<HTMLDivElement>, menuIndex: number) => {
+    if (narrow || (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight')) return;
+    event.preventDefault();
+    const next = menus[stepMenu(menuIndex, event.key === 'ArrowRight' ? 1 : -1, menus.length)];
+    if (!next) return;
+    if (openMenuId !== null) {
+      setOpenMenuId(next.id);
+      return;
+    }
+    triggerRefs.current.get(next.id)?.focus();
+  };
+
+  /**
+   * 菜单内的方向键、Home/End 与顶层左右切换。
+   * Base UI 1.10 会把 aria-disabled 的菜单项留在方向键序列里（可聚焦但不可激活）；标题栏原有行为
+   * 是跳过禁用项，因此这里只接管可导航项的焦点移动，其余（角色、Escape/Tab、外部点击、焦点归还、
+   * typeahead、禁用项不可激活）仍由 Base UI 负责；移动焦点会经菜单项的 onFocus 同步回 Base UI 状态。
+   */
+  const onPopupKeys = (event: MenuKeyEvent, menuIndex: number) => {
+    const key = event.key;
+    if (key === 'ArrowLeft' || key === 'ArrowRight') {
+      if (narrow || menuIndex < 0) return;
+      event.preventDefault();
+      event.stopPropagation();
+      event.preventBaseUIHandler?.();
+      const next = menus[stepMenu(menuIndex, key === 'ArrowRight' ? 1 : -1, menus.length)];
+      if (next) setOpenMenuId(next.id);
+      return;
+    }
+    if (key !== 'ArrowDown' && key !== 'ArrowUp' && key !== 'Home' && key !== 'End') return;
+    const items = [
+      ...event.currentTarget.querySelectorAll<HTMLElement>('[role="menuitem"]'),
+    ].filter((item) => item.getAttribute('aria-disabled') !== 'true');
+    if (items.length === 0) return;
+    event.preventDefault();
+    event.stopPropagation();
+    event.preventBaseUIHandler?.();
+    const active = typeof document === 'undefined' ? null : document.activeElement;
+    const current = active instanceof HTMLElement ? items.indexOf(active) : -1;
+    let nextIndex: number;
+    if (key === 'Home') nextIndex = 0;
+    else if (key === 'End') nextIndex = items.length - 1;
+    else if (key === 'ArrowDown') nextIndex = current < 0 ? 0 : (current + 1) % items.length;
+    else nextIndex = current < 0 ? items.length - 1 : (current - 1 + items.length) % items.length;
+    items[nextIndex]?.focus();
   };
 
   const runItem = (item: ItemButton) => {
     if (item.disabled) return;
-    closeMenu(true);
+    setOpenMenuId(null);
     onMenuAction(item.action);
   };
 
-  const movePopupFocus = (event: ReactKeyboardEvent<HTMLDivElement>, delta: number) => {
-    const buttons = enabledMenuButtons(popup.current);
-    if (!buttons.length) return;
-    event.preventDefault();
-    const current = buttons.indexOf(document.activeElement as HTMLButtonElement);
-    const next =
-      current < 0
-        ? delta > 0
-          ? 0
-          : buttons.length - 1
-        : ((current + delta) % buttons.length + buttons.length) % buttons.length;
-    buttons[next]?.focus();
-  };
-
-  const onPopupKeys = (event: ReactKeyboardEvent<HTMLDivElement>, menuIndex: number) => {
-    const key = event.key;
-    if (key === 'ArrowDown') {
-      movePopupFocus(event, 1);
-      return;
-    }
-    if (key === 'ArrowUp') {
-      movePopupFocus(event, -1);
-      return;
-    }
-    if (key === 'Home' || key === 'End') {
-      const buttons = enabledMenuButtons(popup.current);
-      if (!buttons.length) return;
-      event.preventDefault();
-      buttons[key === 'Home' ? 0 : buttons.length - 1]?.focus();
-      return;
-    }
-    if (key === 'Escape') {
-      event.preventDefault();
-      event.stopPropagation();
-      closeMenu(true);
-      return;
-    }
-    if (key === 'Tab') {
-      closeMenu(false);
-      return;
-    }
-    if ((key === 'ArrowLeft' || key === 'ArrowRight') && menuIndex >= 0 && !narrow) {
-      event.preventDefault();
-      const nextIndex = stepMenu(menuIndex, key === 'ArrowRight' ? 1 : -1, menus.length);
-      const next = menus[nextIndex];
-      if (!next) return;
-      const button = menuButtons.current.get(next.id) ?? null;
-      openMenu({ kind: 'menu', id: next.id, initial: 'first' }, button);
-    }
-  };
-
-  const onMenuButtonKeys = (
-    event: ReactKeyboardEvent<HTMLButtonElement>,
-    id: string,
-    index: number,
-  ) => {
-    if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
-      event.preventDefault();
-      openMenu(
-        { kind: 'menu', id, initial: event.key === 'ArrowDown' ? 'first' : 'last' },
-        event.currentTarget,
-      );
-      return;
-    }
-    if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
-      event.preventDefault();
-      const next = menus[stepMenu(index, event.key === 'ArrowRight' ? 1 : -1, menus.length)];
-      if (!next) return;
-      if (open) {
-        openMenu(
-          { kind: 'menu', id: next.id, initial: 'first' },
-          menuButtons.current.get(next.id) ?? null,
-        );
-      } else {
-        menuButtons.current.get(next.id)?.focus();
-      }
-    }
-  };
-
-  const renderItems = (items: DesktopMenuItem[], menuIndex: number) => (
-    <div
-      ref={popup}
-      className="desktop-titlebar__menu"
-      role="menu"
-      aria-label={menus[menuIndex]?.label}
-      onKeyDown={(event) => onPopupKeys(event, menuIndex)}
-      onMouseDown={(event) => event.preventDefault()}
+  const renderItem = (item: ItemButton) => (
+    <DropdownMenuItem
+      key={item.action}
+      label={item.label}
+      variant={item.danger ? 'destructive' : 'default'}
+      disabled={item.disabled === true}
+      onClick={() => runItem(item)}
     >
-      {items.map((item, index) =>
-        item.kind === 'separator' ? (
-          <div key={'sep-' + index} className="desktop-titlebar__menu-sep" role="separator" />
-        ) : (
-          <button
-            key={item.action}
-            type="button"
-            role="menuitem"
-            className={'desktop-titlebar__menu-item' + (item.danger ? ' is-danger' : '')}
-            disabled={item.disabled === true}
-            aria-disabled={item.disabled === true || undefined}
-            onClick={() => runItem(item)}
-          >
-            <span className="desktop-titlebar__menu-label">{item.label}</span>
-            {item.shortcut && <kbd aria-hidden="true">{item.shortcut}</kbd>}
-          </button>
-        ),
+      <span className="desktop-titlebar__menu-label">{item.label}</span>
+      {item.shortcut && (
+        <DropdownMenuShortcut aria-hidden="true">{item.shortcut}</DropdownMenuShortcut>
       )}
-    </div>
+    </DropdownMenuItem>
   );
 
-  const renderOverflow = () => {
-    const list: (
-      | { kind: 'group'; label: string }
-      | { kind: 'separator' }
-      | { kind: 'item'; item: ItemButton }
-    )[] = [];
-    for (const menu of menus) {
-      list.push({ kind: 'group', label: menu.label });
-      for (const item of menu.items) {
-        if (item.kind === 'separator') list.push({ kind: 'separator' });
-        else list.push({ kind: 'item', item });
-      }
-    }
-    return (
-      <div
-        ref={popup}
-        className="desktop-titlebar__menu desktop-titlebar__menu--overflow"
-        role="menu"
-        aria-label="应用菜单"
-        onKeyDown={(event) => onPopupKeys(event, -1)}
-        onMouseDown={(event) => event.preventDefault()}
-      >
-        {list.map((entry, index) => {
-          if (entry.kind === 'group')
-            return (
-              <div key={'group-' + index} className="desktop-titlebar__menu-group" role="presentation">
-                {entry.label}
-              </div>
-            );
-          if (entry.kind === 'separator')
-            return <div key={'sep-' + index} className="desktop-titlebar__menu-sep" role="separator" />;
-          return (
-            <button
-              key={entry.item.action}
-              type="button"
-              role="menuitem"
-              className="desktop-titlebar__menu-item"
-              disabled={entry.item.disabled === true}
-              aria-disabled={entry.item.disabled === true || undefined}
-              onClick={() => runItem(entry.item)}
-            >
-              <span className="desktop-titlebar__menu-label">{entry.item.label}</span>
-              {entry.item.shortcut && <kbd aria-hidden="true">{entry.item.shortcut}</kbd>}
-            </button>
-          );
-        })}
-      </div>
-    );
-  };
+  const renderRuns = (items: DesktopMenuItem[], label?: string) =>
+    menuItemRuns(items).map((run, runIndex) => (
+      <Fragment key={label ? `${label}-${runIndex}` : runIndex}>
+        {runIndex > 0 && <DropdownMenuSeparator />}
+        <DropdownMenuGroup>
+          {runIndex === 0 && label !== undefined && <DropdownMenuLabel>{label}</DropdownMenuLabel>}
+          {run.map(renderItem)}
+        </DropdownMenuGroup>
+      </Fragment>
+    ));
 
   const title =
     role === 'project' ? (projectName ? `${projectName} · 织序` : '织序') : '织序 Weave';
 
   return (
-    <div className="desktop-frame">
-      <header className="desktop-titlebar" onDoubleClick={toggleBlankMaximize}>
-        <span className="desktop-titlebar__mark" aria-hidden="true">
-          <Icon name="diagram-3-fill" size={14} />
+    <div className="desktop-frame relative flex h-dvh min-w-0 flex-col overflow-hidden bg-background text-foreground">
+      <header
+        className="desktop-titlebar flex h-9 flex-none items-center gap-0.5 border-b border-border bg-background pl-2 select-none"
+        onDoubleClick={toggleBlankMaximize}
+      >
+        <span
+          className="desktop-titlebar__mark mr-1 flex size-[22px] flex-none items-center justify-center rounded-md bg-brand-soft text-brand inset-ring-1 inset-ring-brand-line"
+          aria-hidden="true"
+        >
+          <NetworkIcon className="size-3.5" aria-hidden="true" />
         </span>
-        <div className="desktop-titlebar__menus" ref={menuZone} role="menubar" aria-label="应用菜单">
+        <div
+          className="desktop-titlebar__menus relative flex h-full flex-none items-center gap-px"
+          role="menubar"
+          aria-label="应用菜单"
+        >
           {narrow ? (
-            <button
-              ref={overflowButton}
-              type="button"
-              className="desktop-titlebar__menu-button"
-              aria-haspopup="menu"
-              aria-expanded={open?.kind === 'overflow'}
-              aria-label="菜单"
-              onClick={() => {
-                if (open?.kind === 'overflow') closeMenu(true);
-                else openMenu({ kind: 'overflow', initial: 'first' }, overflowButton.current);
-              }}
-              onKeyDown={(event) => {
-                if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
-                  event.preventDefault();
-                  openMenu(
-                    { kind: 'overflow', initial: event.key === 'ArrowDown' ? 'first' : 'last' },
-                    overflowButton.current,
-                  );
-                } else if (event.key === 'Escape') {
-                  closeMenu(true);
-                }
-              }}
+            <DropdownMenu
+              open={openMenuId === 'overflow'}
+              onOpenChange={(next) => onMenuOpenChange('overflow', next)}
             >
-              <Icon name="list" size={14} />
-              <span>菜单</span>
-            </button>
+              <DropdownMenuTrigger
+                render={
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    className="desktop-titlebar__menu-button"
+                  />
+                }
+              >
+                <ListIcon data-icon="inline-start" aria-hidden="true" />
+                <span>菜单</span>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent
+                side="bottom"
+                align="start"
+                sideOffset={2}
+                aria-label="应用菜单"
+                className="desktop-titlebar__menu desktop-titlebar__menu--overflow w-auto min-w-60 max-w-[min(360px,calc(100vw-24px))]"
+                onKeyDown={(event) => onPopupKeys(event, -1)}
+              >
+                {menus.map((menu, index) => (
+                  <Fragment key={menu.id}>
+                    {index > 0 && <DropdownMenuSeparator />}
+                    {renderRuns(menu.items, menu.label)}
+                  </Fragment>
+                ))}
+              </DropdownMenuContent>
+            </DropdownMenu>
           ) : (
             menus.map((menu, index) => (
-              <div className="desktop-titlebar__menu-wrap" key={menu.id}>
-                <button
-                  type="button"
-                  ref={(element) => {
-                    if (element) menuButtons.current.set(menu.id, element);
-                    else menuButtons.current.delete(menu.id);
-                  }}
-                  className={
-                    'desktop-titlebar__menu-button' +
-                    (open?.kind === 'menu' && open.id === menu.id ? ' is-open' : '')
-                  }
-                  aria-haspopup="menu"
-                  aria-expanded={open?.kind === 'menu' && open.id === menu.id}
-                  onClick={(event) => toggleMenuButton(menu.id, event.currentTarget)}
-                  onKeyDown={(event) => onMenuButtonKeys(event, menu.id, index)}
-                  onMouseEnter={() => {
-                    if (open && open.kind === 'menu' && open.id !== menu.id) {
-                      openMenu(
-                        { kind: 'menu', id: menu.id, initial: 'first' },
-                        menuButtons.current.get(menu.id) ?? null,
-                      );
-                    }
-                  }}
+              <div
+                key={menu.id}
+                className="desktop-titlebar__menu-wrap relative flex h-full items-center"
+                onMouseEnter={() => hoverMenu(menu.id)}
+                onKeyDown={(event) => onTriggerKeys(event, index)}
+              >
+                <DropdownMenu
+                  open={openMenuId === menu.id}
+                  onOpenChange={(next) => onMenuOpenChange(menu.id, next)}
                 >
-                  {menu.label}
-                </button>
-                {open?.kind === 'menu' && open.id === menu.id && renderItems(menu.items, index)}
+                  <DropdownMenuTrigger
+                    render={
+                      <Button
+                        ref={(element) => setTriggerRef(menu.id, element)}
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        className="desktop-titlebar__menu-button"
+                      />
+                    }
+                  >
+                    {menu.label}
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent
+                    side="bottom"
+                    align="start"
+                    sideOffset={2}
+                    aria-label={menu.label}
+                    className="desktop-titlebar__menu w-auto min-w-56 max-w-[min(360px,calc(100vw-24px))]"
+                    finalFocus={
+                      openMenuId !== null && openMenuId !== menu.id ? false : undefined
+                    }
+                    onKeyDown={(event) => onPopupKeys(event, index)}
+                  >
+                    {renderRuns(menu.items)}
+                  </DropdownMenuContent>
+                </DropdownMenu>
               </div>
             ))
           )}
-          {narrow && open?.kind === 'overflow' && renderOverflow()}
         </div>
-        <div className="desktop-titlebar__drag">
-          <span className="desktop-titlebar__project" title={role === 'project' ? projectName : undefined}>
+        <div className="desktop-titlebar__drag flex h-full min-w-8 flex-1 items-center justify-center overflow-hidden px-3">
+          <span
+            className="desktop-titlebar__project max-w-[44vw] truncate text-xs font-semibold text-secondary-foreground max-[960px]:max-w-[32vw]"
+            title={role === 'project' ? projectName : undefined}
+          >
             {title}
           </span>
         </div>
-        <div className="desktop-titlebar__controls">
-          <button
+        <div className="desktop-titlebar__controls flex h-full flex-none items-stretch">
+          <Button
             type="button"
-            className="desktop-titlebar__control"
+            variant="ghost"
+            size="icon"
+            className="desktop-titlebar__control h-full w-11 rounded-none text-secondary-foreground"
             aria-label="最小化"
             title="最小化"
             onClick={() => focusControl('minimize')}
           >
-            <Icon name="dash-lg" size={12} />
-          </button>
-          <button
+            <MinusIcon aria-hidden="true" />
+          </Button>
+          <Button
             type="button"
-            className="desktop-titlebar__control"
+            variant="ghost"
+            size="icon"
+            className="desktop-titlebar__control h-full w-11 rounded-none text-secondary-foreground"
             aria-label={windowState?.maximized ? '还原' : '最大化'}
             title={windowState?.maximized ? '还原' : '最大化'}
             onClick={() => focusControl('toggleMaximize')}
           >
-            <Icon name={windowState?.maximized ? 'fullscreen-exit' : 'square'} size={10} />
-          </button>
-          <button
+            {windowState?.maximized ? (
+              <CopyIcon aria-hidden="true" />
+            ) : (
+              <SquareIcon aria-hidden="true" />
+            )}
+          </Button>
+          <Button
             type="button"
-            className="desktop-titlebar__control desktop-titlebar__control--close"
+            variant="ghost"
+            size="icon"
+            className="desktop-titlebar__control desktop-titlebar__control--close h-full w-11 rounded-none text-secondary-foreground hover:bg-destructive hover:text-destructive-foreground"
             aria-label="关闭"
             title="关闭"
             onClick={() => focusControl('requestClose')}
           >
-            <Icon name="x-lg" size={12} />
-          </button>
+            <XIcon aria-hidden="true" />
+          </Button>
         </div>
       </header>
       {notice && (
-        <div className="desktop-notice" role="status">
-          {notice}
-        </div>
+        <Alert
+          role="status"
+          className="desktop-notice pointer-events-none absolute top-11 left-1/2 w-auto max-w-[min(520px,calc(100vw-32px))] -translate-x-1/2 gap-0 border-brand-line bg-card px-3 py-1.5 text-xs text-secondary-foreground shadow-lg"
+        >
+          <span className="desktop-notice__text">{notice}</span>
+        </Alert>
       )}
-      <div className="desktop-frame__content">{children}</div>
+      <div className="desktop-frame__content flex min-h-0 flex-1 flex-col overflow-hidden [&>.studio-shell]:h-full [&>.studio-shell]:min-h-0 [&>.studio-shell]:flex-1 [&_.studio-main]:h-full [&_.studio-sidebar]:h-full">
+        {children}
+      </div>
       {downloads.length > 0 && (
-        <div className="desktop-downloads" aria-live="polite">
+        <div
+          className="desktop-downloads absolute right-4 bottom-4 flex w-[min(340px,calc(100vw-32px))] flex-col gap-2 pointer-events-none max-[960px]:right-2.5 max-[960px]:bottom-2.5"
+          aria-live="polite"
+        >
           {downloads.map((download) => (
             <DownloadToast key={download.id} download={download} />
           ))}
@@ -490,19 +473,27 @@ function DownloadToast({ download }: { download: DesktopDownload }) {
   else if (download.state === 'cancelled') text = `已取消下载：${download.filename}`;
   else if (download.state === 'failed') text = `下载失败：${download.filename}`;
   else text = `正在下载：${download.filename}${percent !== undefined ? `（${percent}%）` : ''}`;
+  const interrupted = download.state === 'cancelled' || download.state === 'failed';
   return (
-    <div
-      className={'desktop-download is-' + download.state}
+    <Alert
       role="status"
+      variant={interrupted ? 'warning' : 'default'}
       title={download.state === 'completed' ? download.savePath : undefined}
+      className="desktop-download pointer-events-auto flex w-full flex-col gap-1.5 rounded-lg px-3 py-2 text-xs shadow-lg"
     >
-      <span className="desktop-download__text">{text}</span>
+      <span className="desktop-download__text wrap-anywhere">{text}</span>
       {download.state === 'progress' && percent !== undefined && (
-        <span className="desktop-download__bar" aria-hidden="true">
-          <span style={{ width: percent + '%' }} />
+        <span
+          className="desktop-download__bar block h-[3px] overflow-hidden rounded-full bg-border"
+          aria-hidden="true"
+        >
+          <span
+            className="block h-full rounded-full bg-primary transition-[width] duration-150 ease-linear motion-reduce:transition-none"
+            style={{ width: percent + '%' }}
+          />
         </span>
       )}
-    </div>
+    </Alert>
   );
 }
 
@@ -515,17 +506,14 @@ function AboutDialog({
   onClose: () => void;
   onNotice: (text: string) => void;
 }) {
-  const dialog = useRef<HTMLDialogElement>(null);
   const closeButton = useRef<HTMLButtonElement>(null);
   const [info, setInfo] = useState<DesktopAppInfo>();
   const [problem, setProblem] = useState('');
-  const [copied, setCopied] = useState('');
+  const [copied, setCopied] = useState<{ ok: boolean; text: string }>();
   const [busy, setBusy] = useState(false);
   const busyRef = useRef(false);
   busyRef.current = busy;
-  const { onCancel, requestClose } = useModalDialog({
-    dialog,
-    initialFocus: closeButton,
+  const { open, requestClose, onOpenChange, onOpenChangeComplete } = useRequestDialog({
     onClose,
     beforeDismiss: () => !busyRef.current,
   });
@@ -557,96 +545,103 @@ function AboutDialog({
     try {
       const result = await bridge.copyDiagnosticId();
       if (result.ok) {
-        setCopied(`已复制诊断编号 ${result.value.diagnosticId}`);
-        onNotice(`已复制诊断编号 ${result.value.diagnosticId}`);
+        const text = `已复制诊断编号 ${result.value.diagnosticId}`;
+        setCopied({ ok: true, text });
+        onNotice(text);
       } else {
-        setCopied('复制失败，请稍后重试。');
+        setCopied({ ok: false, text: '复制失败，请稍后重试。' });
       }
     } catch {
-      setCopied('复制失败，请稍后重试。');
+      setCopied({ ok: false, text: '复制失败，请稍后重试。' });
     } finally {
       setBusy(false);
     }
   }
 
   return (
-    <dialog
-      ref={dialog}
-      className="proj-dialog proj-small-dialog desktop-about"
-      aria-labelledby="desktop-about-title"
-      onCancel={onCancel}
-    >
-      <div className="proj-dialog-layout">
-        <header className="proj-dialog-head">
-          <h2 id="desktop-about-title">关于织序</h2>
-          <p>桌面版的版本、运行架构与本机诊断入口；不显示凭据或原始日志。</p>
-        </header>
-        <div className="proj-dialog-body">
+    <Dialog open={open} onOpenChange={onOpenChange} onOpenChangeComplete={onOpenChangeComplete}>
+      <DialogContent
+        showCloseButton={false}
+        initialFocus={closeButton}
+        className={smallDialogContentClass}
+        onKeyDown={stopShortcutPropagation}
+      >
+        <DialogHeader className={dialogHeaderClass}>
+          <DialogTitle>关于织序</DialogTitle>
+          <DialogDescription>
+            桌面版的版本、运行架构与本机诊断入口；不显示凭据或原始日志。
+          </DialogDescription>
+        </DialogHeader>
+        <div className={dialogBodyClass}>
           {problem && (
-            <p className="proj-alert" role="alert">
-              {problem}
-            </p>
+            <Alert variant="destructive">
+              <TriangleAlertIcon aria-hidden="true" />
+              <AlertDescription>{problem}</AlertDescription>
+            </Alert>
           )}
           {info && (
-            <dl className="desktop-about__list">
-              <div>
-                <dt>应用</dt>
-                <dd>{info.name}</dd>
-              </div>
-              <div>
-                <dt>版本</dt>
-                <dd>v{info.version}</dd>
-              </div>
-              <div>
-                <dt>平台与架构</dt>
-                <dd>
-                  {info.platform} · {info.arch}
-                </dd>
-              </div>
-              <div>
-                <dt>Electron</dt>
-                <dd>{info.electronVersion || '未知'}</dd>
-              </div>
-              <div>
-                <dt>诊断编号</dt>
-                <dd>
-                  <code>{info.diagnosticId}</code>
-                </dd>
-              </div>
-              <div>
-                <dt>日志目录</dt>
-                <dd>
-                  <code>{info.logDirectory}</code>
-                </dd>
-              </div>
+            <dl className="m-0 grid grid-cols-[max-content_minmax(0,1fr)] gap-x-4 gap-y-2">
+              <dt className="text-xs text-muted-foreground">应用</dt>
+              <dd className="m-0 min-w-0 text-sm wrap-anywhere">{info.name}</dd>
+              <dt className="text-xs text-muted-foreground">版本</dt>
+              <dd className="m-0 min-w-0 text-sm wrap-anywhere">v{info.version}</dd>
+              <dt className="text-xs text-muted-foreground">平台与架构</dt>
+              <dd className="m-0 min-w-0 text-sm wrap-anywhere">
+                {info.platform} · {info.arch}
+              </dd>
+              <dt className="text-xs text-muted-foreground">Electron</dt>
+              <dd className="m-0 min-w-0 text-sm wrap-anywhere">
+                {info.electronVersion || '未知'}
+              </dd>
+              <dt className="text-xs text-muted-foreground">诊断编号</dt>
+              <dd className="m-0 min-w-0 text-sm wrap-anywhere">
+                <code className="font-mono text-xs">{info.diagnosticId}</code>
+              </dd>
+              <dt className="text-xs text-muted-foreground">日志目录</dt>
+              <dd className="m-0 min-w-0 text-sm wrap-anywhere">
+                <code className="font-mono text-xs">{info.logDirectory}</code>
+              </dd>
             </dl>
           )}
           {!info && !problem && (
-            <p className="proj-hint" role="status">
+            <p
+              className="flex items-center gap-2 text-xs text-muted-foreground"
+              role="status"
+            >
+              <Spinner aria-hidden="true" className="size-3.5" />
               正在读取应用信息…
             </p>
           )}
           {copied && (
-            <p className="proj-notice" role="status">
-              {copied}
-            </p>
+            <Alert
+              variant={copied.ok ? 'success' : 'destructive'}
+              role={copied.ok ? 'status' : undefined}
+            >
+              {copied.ok ? (
+                <CircleCheckIcon aria-hidden="true" />
+              ) : (
+                <TriangleAlertIcon aria-hidden="true" />
+              )}
+              <AlertDescription>{copied.text}</AlertDescription>
+            </Alert>
           )}
         </div>
-        <footer className="proj-dialog-foot">
-          <button
+        <DialogFooter className={dialogFooterClass}>
+          <Button
             type="button"
-            className="proj-btn"
+            variant="outline"
             disabled={busy || !info}
             onClick={() => void copyDiagnostic()}
           >
+            {busy && <Spinner data-icon="inline-start" aria-hidden="true" />}
             {busy ? '正在复制…' : '复制诊断编号'}
-          </button>
-          <button ref={closeButton} type="button" className="proj-btn primary" onClick={requestClose}>
+          </Button>
+          <Button ref={closeButton} type="button" onClick={requestClose}>
             关闭
-          </button>
-        </footer>
-      </div>
-    </dialog>
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
   );
 }
 
