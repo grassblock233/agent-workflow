@@ -1,9 +1,37 @@
-import Select from '../primitives/Select';
-import { useRef, useState } from 'react';
+import { useState } from 'react';
+import { TriangleAlertIcon } from 'lucide-react';
 import type { Node, Edge } from '@weave/contracts';
 import type { NodeCatalog } from '../api';
-import { useModalDialog } from '../projects/useModalDialog';
 import { ports, validateTextLinks } from './graph';
+import {
+  dialogBodyClass,
+  dialogFooterClass,
+  dialogHeaderClass,
+  smallDialogContentClass,
+} from '@/components/patterns/dialog-layout';
+import { stopShortcutPropagation } from '@/components/patterns/dialog-keyboard';
+import { useRequestDialog } from '@/components/patterns/request-dialog';
+import { Alert, AlertDescription } from '@/components/ui/alert';
+import { Button } from '@/components/ui/button';
+import {
+  Dialog,
+  DialogContent,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog';
+import { Field, FieldGroup, FieldLabel } from '@/components/ui/field';
+import {
+  Select,
+  SelectContent,
+  SelectGroup,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select';
+import { Textarea } from '@/components/ui/textarea';
+
+const DISCONNECT = '__disconnect__';
 
 export function affectedLinks(node: Node, edges: Edge[], types: NodeCatalog) {
   const shape = ports(node, types);
@@ -41,8 +69,9 @@ export function InterfaceDialog({
   save: (node: Node, edges: Edge[]) => void;
   onClose: () => void;
 }) {
-  const dialog = useRef<HTMLDialogElement>(null);
-  const { onCancel, requestClose } = useModalDialog({ dialog, onClose });
+  const { open, close, requestClose, onOpenChange, onOpenChangeComplete } = useRequestDialog({
+    onClose,
+  });
   const [node, setNode] = useState(initial);
   const [mapping, setMapping] = useState<Record<number, string>>({});
   const [error, setError] = useState('');
@@ -70,25 +99,20 @@ export function InterfaceDialog({
       return;
     }
     save(node, result);
-    onClose();
+    close();
   }
   return (
-    <dialog
-      ref={dialog}
-      className="proj-dialog proj-small-dialog"
-      aria-label="确认端口变更"
-      onCancel={onCancel}
-      onKeyDown={(e) => e.stopPropagation()}
-    >
-      <div className="proj-dialog-layout">
-        <header className="proj-dialog-head">
-          <h2>确认端口变更</h2>
-        </header>
-        <div className="proj-dialog-body stack">
+    <Dialog open={open} onOpenChange={onOpenChange} onOpenChangeComplete={onOpenChangeComplete}>
+      <DialogContent className={smallDialogContentClass} onKeyDown={stopShortcutPropagation}>
+        <DialogHeader className={dialogHeaderClass}>
+          <DialogTitle>确认端口变更</DialogTitle>
+        </DialogHeader>
+        <div className={dialogBodyClass}>
           {node.type === 'template' && (
-            <label>
-              新模板正文
-              <textarea
+            <Field>
+              <FieldLabel htmlFor="interface-template">新模板正文</FieldLabel>
+              <Textarea
+                id="interface-template"
                 rows={5}
                 value={String(node.config.template)}
                 onChange={(e) => {
@@ -100,9 +124,9 @@ export function InterfaceDialog({
                   setError('');
                 }}
               />
-            </label>
+            </Field>
           )}
-          <p>
+          <p className="text-sm text-muted-foreground">
             受影响的连线共 {links.length} 条。
             {links.some((l) => l.choices.length)
               ? '可改接到新端口，或确认断开。'
@@ -110,41 +134,69 @@ export function InterfaceDialog({
                 ? '确认后将断开以下连线。'
                 : ''}
           </p>
-          {links.map(({ index, choices, port }) => {
-            const e = edges[index];
-            return (
-              <label key={index}>
-                {e.kind === 'feedback' ? '回边 · ' : ''}
-                {[e.from, e.to].map((v) => (Array.isArray(v) ? v.join('.') : v)).join(' → ')}
-                <Select
-                  aria-label={'改接 ' + port}
-                  value={mapping[index] ?? ''}
-                  onChange={(event) => {
-                    setError('');
-                    setMapping({ ...mapping, [index]: event.target.value });
-                  }}
-                >
-                  <option value="">断开连线</option>
-                  {choices.map((id) => (
-                    <option key={id} value={id}>
-                      改接到 {id}
-                    </option>
-                  ))}
-                </Select>
-              </label>
-            );
-          })}
-          {error && <p role="alert">{error}</p>}
+          {links.length > 0 && (
+            <FieldGroup className="gap-3">
+              {links.map(({ index, choices, port }) => {
+                const e = edges[index];
+                const options = [
+                  { value: DISCONNECT, label: '断开连线' },
+                  ...choices.map((id) => ({ value: id, label: '改接到 ' + id })),
+                ];
+                return (
+                  <Field key={index}>
+                    <FieldLabel htmlFor={`interface-link-${index}`}>
+                      {e.kind === 'feedback' ? '回边 · ' : ''}
+                      {[e.from, e.to]
+                        .map((v) => (Array.isArray(v) ? v.join('.') : v))
+                        .join(' → ')}
+                    </FieldLabel>
+                    <Select
+                      items={options}
+                      value={mapping[index] || DISCONNECT}
+                      onValueChange={(value) => {
+                        const next = String(value ?? '');
+                        setError('');
+                        setMapping({ ...mapping, [index]: next === DISCONNECT ? '' : next });
+                      }}
+                    >
+                      <SelectTrigger
+                        id={`interface-link-${index}`}
+                        aria-label={'改接 ' + port}
+                        className="w-full"
+                      >
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectGroup>
+                          {options.map((option) => (
+                            <SelectItem key={option.value} value={option.value}>
+                              {option.label}
+                            </SelectItem>
+                          ))}
+                        </SelectGroup>
+                      </SelectContent>
+                    </Select>
+                  </Field>
+                );
+              })}
+            </FieldGroup>
+          )}
+          {error && (
+            <Alert variant="destructive">
+              <TriangleAlertIcon aria-hidden="true" />
+              <AlertDescription>{error}</AlertDescription>
+            </Alert>
+          )}
         </div>
-        <footer className="proj-dialog-foot">
-          <button type="button" onClick={requestClose}>
+        <DialogFooter className={dialogFooterClass}>
+          <Button type="button" variant="outline" onClick={requestClose}>
             取消
-          </button>
-          <button type="button" className="proj-btn primary" onClick={apply}>
+          </Button>
+          <Button type="button" onClick={apply}>
             确认变更
-          </button>
-        </footer>
-      </div>
-    </dialog>
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
   );
 }
