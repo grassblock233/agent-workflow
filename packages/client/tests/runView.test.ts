@@ -15,7 +15,7 @@ import type {
 import type { RunSnapshot } from '../src/run/types';
 import { TraceEntry, TraceTools } from '../src/run/RunTrace';
 import RunInspector, { discussionTopics } from '../src/run/RunInspector';
-import MarkdownText from '../src/primitives/MarkdownText';
+import MarkdownText from '../src/lib/markdown-text';
 import ProcessView, { ToolActivityList } from '../src/run/ProcessView';
 import { processSegments, filterProcessSegments, speakerLabels, toolGroupSummary } from '../src/run/processModel';
 
@@ -91,7 +91,7 @@ test('日志行渲染时间、级别、类型、节点、摘要与可展开详�
   const html = renderToStaticMarkup(
     createElement(TraceEntry, { row, nodeLabel: '编码者', onLocate: () => {} }),
   );
-  assert.match(html, /run-log-row is-info/);
+  assert.match(html, /class="run-log-row[^"]*" data-level="info"/);
   assert.match(html, /模型回复/);
   assert.match(html, /编码者/);
   assert.match(html, /任务完成/);
@@ -131,7 +131,7 @@ test('模块输出按端口渲染 Markdown 标题和表格，隐藏 JSON 包装'
       }),
     ], { portLabels: { n: { outputs: { design: '设计规格', spec: '需求规格' } } } });
     const html = renderTextNode(root);
-    assert.match(html, /<summary>输出<\/summary>.*设计规格.*需求规格.*复制原文.*<h1>设计<\/h1>.*<table>.*<strong>标准<\/strong>/s, type);
+    assert.match(html, /输出.*设计规格.*需求规格.*复制原文.*<h1>设计<\/h1>.*<table>.*<strong>标准<\/strong>/s, type);
     assert.doesNotMatch(html, /另一份文档|&quot;design&quot;|\\n/, type);
   }
 });
@@ -297,9 +297,10 @@ test('检查器：多轮节点列出轮次筛选，默认显示当前轮', () =>
     },
   );
   const html = renderTextNode(root);
-  assert.match(html, /class="run-node-filter"><div class="process-filter" data-centered="true"><button[^>]*aria-label="切换轮次"/);
-  assert.match(html, /role="option" aria-selected="false"[^>]*><span>第 1 轮</);
-  assert.match(html, /role="option" aria-selected="true"[^>]*><span>第 2 轮（最新）</);
+  assert.match(html, /run-node-filter[^"]*"[^>]*><div class="[^"]*process-filter[^"]*" data-centered="true"><button[^>]*aria-label="切换轮次"/);
+  // Options mount only when the Select opens; the closed trigger carries the selected round label.
+  assert.match(html, /aria-label="切换轮次"[^>]*>.*第 2 轮（最新）/s);
+  assert.doesNotMatch(html, /第 1 轮/);
   assert.match(html, /第二轮正文/);
   assert.doesNotMatch(html, /第一轮正文|第一轮失败/);
 
@@ -533,9 +534,10 @@ test('群聊按议题关联公开依据，缺少摘要时保留原文', () => {
     row('discussion.speech', '未再次点名'),
   ];
   const html = renderToStaticMarkup(createElement(ProcessView, { entries }));
-  assert.equal(html.match(/<details/g)?.length, 2);
-  assert.equal(html.match(/如何恢复/g)?.length, 1);
-  assert.match(html, /主持人.*如何恢复？.*误删可恢复。.*<\/details>.*<strong>保留五秒<\/strong>/s);
+  assert.doesNotMatch(html, /<details/);
+  // The trace id doubles as the item message id in this fixture; the visible paragraph stays unique.
+  assert.equal(html.match(/<p>如何恢复？<\/p>/g)?.length, 1);
+  assert.match(html, /主持人.*如何恢复？.*误删可恢复。.*<strong>保留五秒<\/strong>/s);
   assert.match(html, /历史发言.*已达成一致。.*结论.*只有一行/s);
   assert.doesNotMatch(html, /隐藏内容|<details open|发言背景|主持人提问 ·/);
 });
@@ -609,8 +611,9 @@ test('运行卡片只在压缩生效时显示一次，按实例筛选，不展�
   assert.deepEqual(segments.map(s => s.kind), ['text', 'compression', 'text', 'text']);
   assert.equal(filterProcessSegments(segments, segments[3].speaker).length, 1);
   const html = renderToStaticMarkup(createElement(ProcessView, { entries }));
-  assert.match(html, /开始.*上下文已压缩.*4 条历史消息.*3,000 tokens.*5,100.*2,100.*继续讨论/s);
-  assert.doesNotMatch(html, /内部摘要|第二段摘要|NO_LEGAL_CUT/);
+  assert.match(html, /开始.*上下文已压缩 · 4 条历史消息.*约减少 3,000 tokens.*继续讨论/s);
+  // Collapsed collapsible bodies stay unmounted: the estimate detail only appears after expanding.
+  assert.doesNotMatch(html, /5,100|2,100|内部摘要|第二段摘要|NO_LEGAL_CUT/);
 });
 
 test('议题列表按节点隔离，同一讨论内改名保留原顺序', () => {
@@ -665,7 +668,7 @@ test('主持人与整轮成员的头像先于各自思考和正文，批量发�
   for (const name of ['产品', '设计'])
     add('discussion.speech', name, { role: name, text: name + '回答', round: 2 });
   const html = renderToStaticMarkup(createElement(ProcessView, { entries }));
-  assert.equal(html.match(/class="process-avatar"/g)?.length, 3);
+  assert.equal(html.match(/class="process-avatar\b/g)?.length, 3);
   assert.match(html, /需求主持人<\/strong>.*思考，选择发言人.*<strong>请复核<\/strong>.*产品<\/strong>.*第 2 轮.*思考.*产品回答.*设计<\/strong>.*第 2 轮.*思考.*设计回答/s);
   assert.doesNotMatch(html, /主持人提问 ·|产品 · 思考/);
 });
@@ -682,7 +685,7 @@ test('同一成员连续换轮时新头像出现在本轮思考之前', () => {
     );
   }
   const html = renderToStaticMarkup(createElement(ProcessView, { entries }));
-  assert.equal(html.match(/class="process-avatar"/g)?.length, 2);
+  assert.equal(html.match(/class="process-avatar\b/g)?.length, 2);
   assert.match(html, /第 1 轮.*思考.*回答1.*第 2 轮.*思考.*回答2/s);
 });
 
@@ -702,7 +705,10 @@ test('记忆池按帧和节点展示快照，区分空池和缺失记录', () =>
   for (const mode of ['last', 'run', 'snapshot'] as const) {
     const html = render(mode, [{ ...pool, frameId: 'root', name: '其他帧' }, { ...pool, nodeId: 'n', name: '其他池' }, pool]);
     assert.match(html, /设计决定.*条数.*value="1" max="20".*字符数.*value="4" max="5000".*设计者.*保留接口/s);
-    assert.match(html, /<details class="memory-entry" open/);
+    assert.match(html, /data-slot="collapsible"/);
+    assert.match(html, /aria-expanded="true"/);
+    assert.match(html, /data-slot="collapsible-content"/);
+    assert.doesNotMatch(html, /<details/);
     if (mode === 'last') assert.doesNotMatch(html, /来自上次运行/);
     assert.doesNotMatch(html, /其他帧|其他池/);
   }
