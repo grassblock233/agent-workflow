@@ -22,7 +22,8 @@ import {
 import type { Graph, Edge, Workflow, PublicFrame, MemoryPoolView } from '@weave/contracts';
 import type { NodeCatalog } from '../api/index';
 import type { TeamGraphEdge } from '../run/teamLogic';
-import PanelResize from '../layout/PanelResize';
+import PanelSeparator from '../layout/PanelSeparator';
+import { usePanelResize } from '../layout/usePanelResize';
 import { memoryConfig, type MemoryConfig } from '@weave/workflow/graph';
 import { binaryNode, canvasEdge, from, to, checkEdge, ports, place, nodeKind, nodeTitle, memoryConnection, memoryHandle } from './graph';
 import { resolveCallTarget, resolveProjectModuleTarget } from './moduleLogic';
@@ -199,6 +200,14 @@ function View(props: CanvasProps) {
   // Run frames accept a controlled edge selection from the run inspector; editing uses local state.
   const edge = frame ? (props.edge !== undefined ? props.edge : runtimeEdge) : props.edge;
   const panel = useRef<HTMLElement>(null);
+  const detailResize = usePanelResize({
+    axis: 'horizontal',
+    side: 'left',
+    panel,
+    min: 200,
+    max: (el) => Math.min(480, (el.parentElement?.offsetWidth ?? 700) - 220),
+    widthProperty: '--panel',
+  });
   const board = useRef<HTMLDivElement>(null);
   // Hidden tabs stay mounted and share the document's SVG pattern IDs.
   const backgroundId = useId();
@@ -381,17 +390,17 @@ function View(props: CanvasProps) {
     const stroke =
       teamMeta
         ? edge === i
-          ? 'var(--legacy-accent)'
-          : 'var(--legacy-muted-2)'
+          ? 'var(--primary)'
+          : 'var(--muted-foreground)'
         : e.kind === 'memory'
         ? 'var(--port-resource)'
         : edge === i || running
-          ? 'var(--legacy-accent)'
+          ? 'var(--primary)'
           : e.kind === 'feedback'
-            ? 'var(--amber)'
+            ? 'var(--warning)'
             : e.kind === 'data'
               ? portColor(origin.shape.outputs[e.from[1]])
-              : 'var(--legacy-muted-2)';
+              : 'var(--muted-foreground)';
     const { label, sourceHandle, targetHandle } = canvasEdge(e, origin.binary);
     return {
       id: String(i),
@@ -407,9 +416,6 @@ function View(props: CanvasProps) {
       ariaLabel: teamMeta?.label,
       selectable: !entry,
       focusable: !entry,
-      labelStyle: { fill: 'var(--ink-2)' },
-      labelBgStyle: { fill: 'var(--surface)' },
-      ...(teamMeta ? {} : { label }),
       className: teamMeta ? 'team-edge team-' + teamMeta.kind : e.kind === 'memory' ? 'memory-edge' : undefined,
       style: {
         strokeWidth: teamMeta ? (edge === i ? 2.8 : 1.8) : edge === i || running ? 3 : 1.7,
@@ -608,15 +614,13 @@ function View(props: CanvasProps) {
       </section>
       {props.children && (
         <aside id="detail" ref={panel} className="details">
-          <PanelResize
+          <PanelSeparator
+            axis="horizontal"
             controls="detail"
-            className="left-resize"
-            side="left"
-            panel={panel}
-            widthProperty="--panel"
+            className="left-resize left-[-4px] right-auto"
             label="调整详情宽度"
-            minWidth={200}
-            maxWidth={(el) => Math.min(480, (el.parentElement?.offsetWidth ?? 700) - 220)}
+            handleRef={detailResize.handleRef}
+            {...detailResize.handleProps}
           />
           <div className="detail-scroll">{props.children}</div>
         </aside>

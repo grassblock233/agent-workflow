@@ -1,7 +1,18 @@
 import type { PublicFrame } from '@weave/contracts';
 import type { NodeCatalog } from '../api/index';
-import Icon from '../primitives/Icon';
+import {
+  Breadcrumb,
+  BreadcrumbItem,
+  BreadcrumbLink,
+  BreadcrumbList,
+  BreadcrumbPage,
+  BreadcrumbSeparator,
+} from '@/components/ui/breadcrumb';
 import { frameTrail } from '../run/runLogic';
+
+const CRUMB =
+  'pointer-events-auto inline-flex min-h-7 max-w-[18em] items-center truncate rounded-lg border border-border bg-card px-2.5 text-sm shadow-sm';
+
 export default function CanvasBar({
   root,
   rootTitle,
@@ -19,20 +30,35 @@ export default function CanvasBar({
   if(frameId===root.id)return null;
   return (
     <div className="run-canvas-bar canvas-bar">
-      <nav className="run-breadcrumb" aria-label="运行子图路径">
-        {trail.map((step, index) => (
-          <span key={step.frameId + ':' + index}>
-            {index > 0 && <Icon name="chevron-right" size={11} />}
-            {step.frameId === frameId ? (
-              <span aria-current="page" title={step.title}>{step.title}</span>
-            ) : (
-              <button type="button" title={step.title} onClick={() => onFrame(step.frameId)}>
-                {step.title}
-              </button>
-            )}
-          </span>
-        ))}
-      </nav>
+      <Breadcrumb className="run-breadcrumb" aria-label="运行子图路径">
+        <BreadcrumbList className="gap-1 text-xs">
+          {trail.map((step, index) => (
+            <BreadcrumbItem key={step.frameId + ':' + index}>
+              {step.frameId === frameId ? (
+                <BreadcrumbPage title={step.title} className={`${CRUMB} font-normal text-foreground`}>
+                  {step.title}
+                </BreadcrumbPage>
+              ) : (
+                <>
+                  <BreadcrumbLink
+                    render={
+                      <button
+                        type="button"
+                        title={step.title}
+                        className={`${CRUMB} text-foreground hover:bg-muted`}
+                        onClick={() => onFrame(step.frameId)}
+                      />
+                    }
+                  >
+                    {step.title}
+                  </BreadcrumbLink>
+                  <BreadcrumbSeparator />
+                </>
+              )}
+            </BreadcrumbItem>
+          ))}
+        </BreadcrumbList>
+      </Breadcrumb>
     </div>
   );
 }

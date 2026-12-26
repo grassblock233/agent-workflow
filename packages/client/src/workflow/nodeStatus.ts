@@ -6,7 +6,22 @@ import type {
   PublicSlot,
   Snapshot,
 } from '@weave/contracts';
-import type { IconName } from '../primitives/Icon';
+import {
+  CircleCheckIcon,
+  CircleHelpIcon,
+  CircleIcon,
+  CircleSlashIcon,
+  CircleStopIcon,
+  CircleXIcon,
+  HourglassIcon,
+  OctagonAlertIcon,
+  PauseCircleIcon,
+  RefreshCwIcon,
+  ShieldCheckIcon,
+  TriangleAlertIcon,
+  WorkflowIcon,
+  type LucideIcon,
+} from 'lucide-react';
 
 /** Execution status union shared with the workflow contracts. */
 export type NodeStatus = PublicSlot['status'];
@@ -29,7 +44,8 @@ export type NodeOverlay = {
 };
 
 export type NodeStatusDescription = {
-  icon: IconName;
+  /** 状态图标直接是 Lucide 组件对象，由调用方按子元素/icon 渲染，不保留名称表。 */
+  icon: LucideIcon;
   label: string;
   tone: 'idle' | 'active' | 'waiting' | 'paused' | 'done' | 'error' | 'muted';
 };
@@ -38,14 +54,19 @@ export type NodeStatusDescription = {
 export function describeNodeStatus(overlay: Pick<NodeOverlay, 'status' | 'waiting' | 'childWaiting'>): NodeStatusDescription {
   switch (overlay.status) {
     case 'pending':
-      return { icon: 'circle', label: '未开始', tone: 'muted' };
+      return { icon: CircleIcon, label: '未开始', tone: 'muted' };
     case 'running':
-      return { icon: 'arrow-repeat', label: '执行中', tone: 'active' };
+      return { icon: RefreshCwIcon, label: '执行中', tone: 'active' };
     case 'expanded':
-      return { icon: 'diagram-3', label: '子图执行中', tone: 'active' };
+      return { icon: WorkflowIcon, label: '子图执行中', tone: 'active' };
     case 'waiting':
       return {
-        icon: 'hourglass-split',
+        icon:
+          overlay.waiting === 'question'
+            ? CircleHelpIcon
+            : overlay.waiting === 'approval'
+              ? ShieldCheckIcon
+              : HourglassIcon,
         label:
           overlay.waiting === 'question'
             ? '等待回答'
@@ -57,21 +78,21 @@ export function describeNodeStatus(overlay: Pick<NodeOverlay, 'status' | 'waitin
         tone: 'waiting',
       };
     case 'paused':
-      return { icon: 'pause-circle', label: '已暂停', tone: 'paused' };
+      return { icon: PauseCircleIcon, label: '已暂停', tone: 'paused' };
     case 'completed':
-      return { icon: 'check-circle', label: '已完成', tone: 'done' };
+      return { icon: CircleCheckIcon, label: '已完成', tone: 'done' };
     case 'failed':
-      return { icon: 'exclamation-triangle', label: '失败', tone: 'error' };
+      return { icon: TriangleAlertIcon, label: '失败', tone: 'error' };
     case 'blocked':
-      return { icon: 'exclamation-octagon', label: '已阻塞', tone: 'error' };
+      return { icon: OctagonAlertIcon, label: '已阻塞', tone: 'error' };
     case 'skipped':
-      return { icon: 'slash-circle', label: '已跳过', tone: 'muted' };
+      return { icon: CircleSlashIcon, label: '已跳过', tone: 'muted' };
     case 'cancelled':
-      return { icon: 'stop-circle', label: '已终止', tone: 'muted' };
+      return { icon: CircleStopIcon, label: '已终止', tone: 'muted' };
     case 'superseded':
-      return { icon: 'x-circle', label: '已替换', tone: 'muted' };
+      return { icon: CircleXIcon, label: '已替换', tone: 'muted' };
     default:
-      return { icon: 'circle', label: String(overlay.status), tone: 'idle' };
+      return { icon: CircleIcon, label: String(overlay.status), tone: 'idle' };
   }
 }
 

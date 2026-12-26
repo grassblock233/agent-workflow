@@ -1,5 +1,16 @@
-import Icon from '../primitives/Icon';
+import { Badge } from '@/components/ui/badge';
+import { cn } from 'cn';
 import { describeNodeStatus, type NodeOverlay } from './nodeStatus';
+
+const toneVariants = {
+  idle: 'secondary',
+  muted: 'secondary',
+  active: 'info',
+  waiting: 'warning',
+  paused: 'warning',
+  done: 'success',
+  error: 'destructive',
+} as const;
 
 /**
  * Fixed node-header status slot. Uses icon + short text (never color alone) and keeps the
@@ -15,6 +26,7 @@ export default function NodeStatusBadge({
 }) {
   if (!overlay) return null;
   const description = describeNodeStatus(overlay);
+  const StatusIcon = description.icon;
   const detail = [
     description.label,
     overlay.round !== undefined ? '第 ' + overlay.round + ' 轮' : '',
@@ -24,15 +36,16 @@ export default function NodeStatusBadge({
     .filter(Boolean)
     .join(' · ');
   return (
-    <span
-      className={'node-status is-' + description.tone}
+    <Badge
+      variant={toneVariants[description.tone]}
+      className={cn('node-status', 'is-' + description.tone)}
       data-status={overlay.status}
       aria-label={detail}
       title={detail}
     >
-      <Icon name={description.icon} size={12} />
+      <StatusIcon aria-hidden="true" />
       <span>{description.label}</span>
       {showRound && overlay.round !== undefined && <small>第 {overlay.round} 轮</small>}
-    </span>
+    </Badge>
   );
 }

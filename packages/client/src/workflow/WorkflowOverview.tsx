@@ -10,7 +10,10 @@ import {
 } from './overview';
 import { from, to, nodeTitle, ports } from './graph';
 import type { NodeCatalog } from '../api';
-import Icon from '../primitives/Icon';
+import { cn } from 'cn';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import { nodeKindIcon } from './NodeCardParts';
 
 export type OverviewState = {
   layout: OverviewLayout;
@@ -41,10 +44,9 @@ function interfacesFor(item: OverviewItem, types: NodeCatalog) {
         id={id}
         position={output ? Position.Right : Position.Left}
         isConnectable={false}
-        style={{
-          top: 'calc(50% + ' + (index - (ids.length - 1) / 2) * 20 + 'px)',
-          opacity: id === '$control' ? 0 : 1,
-        }}
+        className={id === '$control' ? 'overview-control-port' : undefined}
+        // 运行期几何：端口沿节点侧边按序号均匀排开，React Flow 据此测量全览连线端点。
+        style={{ top: 'calc(50% + ' + (index - (ids.length - 1) / 2) * 20 + 'px)' }}
       />
     ));
   });
@@ -141,6 +143,7 @@ export function overviewScene(view: OverviewView, types: NodeCatalog, cards: Flo
       const x = left + box.x,
         y = top + box.y;
       const name = nodeTitle(node, types);
+      const KindIcon = nodeKindIcon(item.child ? 'subgraph' : node.type);
       if (!inner && !box.child) {
         const card = cards.find((c) => c.id === node.id);
         if (card) nodes.push({ ...card, position: { x, y } });
@@ -167,9 +170,14 @@ export function overviewScene(view: OverviewView, types: NodeCatalog, cards: Flo
               }
             >
               {!inner && interfacesFor(item, types)}
-              <button
+              <Button
                 type="button"
-                className="overview-title"
+                variant="ghost"
+                size="sm"
+                className={cn(
+                  'overview-title pointer-events-auto w-full justify-start gap-2 px-3 text-sm font-normal text-foreground hover:bg-muted',
+                  box.child ? 'h-10 rounded-t-[11px] rounded-b-none' : 'h-full rounded-[11px]',
+                )}
                 aria-label={name}
                 title={item.issue ?? name}
                 onClick={(e) => {
@@ -187,21 +195,22 @@ export function overviewScene(view: OverviewView, types: NodeCatalog, cards: Flo
                   if (item.child) change({ trail: item.path, selection: undefined, edge: undefined });
                 }}
               >
-                <Icon
-                  name={item.child ? 'diagram-3' : node.type === 'agent' ? 'person' :
-                    node.type === 'start' ? 'play-fill' : node.type === 'end' ? 'stop-fill' :
-                    node.type === 'tool' ? 'wrench' : 'square'}
-                  size={15}
-                />
+                <KindIcon aria-hidden="true" />
                 <strong>{name}</strong>
                 {item.issue ? (
-                  <small>!</small>
+                  <Badge variant="destructive" className="ml-auto flex-none">
+                    !
+                  </Badge>
                 ) : item.status ? (
-                  <small>{item.status}</small>
+                  <Badge variant="secondary" className="ml-auto flex-none">
+                    {item.status}
+                  </Badge>
                 ) : slot ? (
-                  <small>{status(slot.status)}</small>
+                  <Badge variant="secondary" className="ml-auto flex-none">
+                    {status(slot.status)}
+                  </Badge>
                 ) : null}
-              </button>
+              </Button>
             </div>
           ),
         },

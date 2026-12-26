@@ -1,5 +1,42 @@
 import { notifyError, notifySuccess } from '../lib/notify';
 import { useEffect, useRef, useState } from 'react';
+import { cn } from 'cn';
+import {
+  DownloadIcon,
+  PlusIcon,
+  Redo2Icon,
+  SearchIcon,
+  TriangleAlertIcon,
+  Undo2Icon,
+} from 'lucide-react';
+import { Alert, AlertDescription } from '@/components/ui/alert';
+import {
+  Breadcrumb,
+  BreadcrumbItem,
+  BreadcrumbLink,
+  BreadcrumbList,
+  BreadcrumbPage,
+  BreadcrumbSeparator,
+} from '@/components/ui/breadcrumb';
+import { Button } from '@/components/ui/button';
+import { ButtonGroup } from '@/components/ui/button-group';
+import { FieldDescription } from '@/components/ui/field';
+import { Input } from '@/components/ui/input';
+import {
+  InputGroup,
+  InputGroupAddon,
+  InputGroupInput,
+} from '@/components/ui/input-group';
+import {
+  Item,
+  ItemActions,
+  ItemContent,
+  ItemDescription,
+  ItemGroup,
+  ItemTitle,
+} from '@/components/ui/item';
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
+import { ConfirmDialog } from '@/components/patterns/confirm-dialog';
 import type {
   Catalog,
   Workflow,
@@ -38,7 +75,6 @@ import { paletteKind } from './teamNodes';
 import { useEditorHistory } from './useEditorHistory';
 import { Properties, PropertyHeading } from './Properties';
 import { TextEdgeEditor } from './TextEdgeEditor';
-import Icon from '../primitives/Icon';
 import type { NodeOverlay } from './nodeStatus';
 
 export const blank = (): Graph => ({
@@ -93,6 +129,7 @@ export type EditorState = {
   busy: boolean;
   clipboardReady: boolean;
 };
+type ConfirmRequest = { message: string; destructive?: boolean; resolve: (confirmed: boolean) => void };
 // Project workflow files only store name, graph and layout; builtIn belongs to the legacy library.
 function projectWorkflow(value: Workflow): Workflow {
   return {
@@ -170,10 +207,29 @@ export default function Editor({
   const [copyOpen, setCopyOpen] = useState(false);
   const [clipboardVersion, setClipboardVersion] = useState(0);
   const [busy, pending] = useState(false);
+  const [confirmRequest, setConfirmRequest] = useState<ConfirmRequest>();
+  const confirmRef = useRef<ConfirmRequest | undefined>(undefined);
   const notify = notifySuccess;
   const report = notifyError;
   const dismiss = useRef<(() => void) | undefined>(undefined);
   useEffect(() => () => dismiss.current?.(), [active]);
+  /**
+   * 替代浏览器原生 confirm()：保留原确认文案与“取消不产生副作用、确认后执行原动作”语义。
+   * 由受控 AlertDialog 承担遮罩、Esc 取消与焦点归还。
+   */
+  function confirmAction(message: string, options?: { destructive?: boolean }): Promise<boolean> {
+    return new Promise((resolve) => {
+      const request: ConfirmRequest = { message, destructive: options?.destructive, resolve };
+      confirmRef.current = request;
+      setConfirmRequest(request);
+    });
+  }
+  function settleConfirm(confirmed: boolean) {
+    const request = confirmRef.current;
+    confirmRef.current = undefined;
+    setConfirmRequest(undefined);
+    request?.resolve(confirmed);
+  }
   function problem(message: string) {
     dismiss.current?.();
     dismiss.current = undefined;
@@ -221,7 +277,7 @@ export default function Editor({
     cut: () => {
       if (blocked() || !selection.length) return;
       copy();
-      remove();
+      void remove();
     },
     copy: () => {
       if (blocked() || !selection.length) return;
@@ -250,7 +306,7 @@ export default function Editor({
         });
     },
     removeSelected: () => {
-      if (!blocked()) remove();
+      if (!blocked()) void remove();
     },
     duplicateSelected: () => {
       if (blocked()) return;
@@ -391,11 +447,18 @@ export default function Editor({
       );
     else if (target?.type === 'subgraph') enterDraft();
   }
-  function deletePort(id: string, target?: string) {
+  async function deletePort(id: string, target?: string) {
     if (blocked() || !node) return;
     try {
       const result = removePort(draft, path, node.id, id, target);
-      if (result.effects.length && !confirm([target ? '以下连线将改接' : '以下连线将断开', ...result.effects].join(String.fromCharCode(10)))) return;
+      if (
+        result.effects.length &&
+        !(await confirmAction(
+          [target ? '以下连线将改接' : '以下连线将断开', ...result.effects].join(String.fromCharCode(10)),
+          { destructive: true },
+        ))
+      )
+        return;
       const layout = result.draft.layout ??= {};
       preservePositions(g, path, types, layout);
       if (path.length && (node.type === 'start' || node.type === 'end')) {
@@ -432,7 +495,7 @@ export default function Editor({
     chooseMany(pasteNodes(next, path, clipboard.current, pasteOffset.current));
     set(next);
   }
-  function remove() {
+  async function remove() {
     if (edge !== undefined) {
       update((v) => v.edges.splice(edge, 1));
       return;
@@ -441,7 +504,10 @@ export default function Editor({
     const affected = g.edges.filter((e) => selection.includes(from(e)) || selection.includes(to(e)));
     if (
       affected.length &&
-      !confirm('以下连线会被移除\n' + affected.map((e) => from(e) + ' → ' + to(e)).join('\n'))
+      !(await confirmAction(
+        '以下连线会被移除\n' + affected.map((e) => from(e) + ' → ' + to(e)).join('\n'),
+        { destructive: true },
+      ))
     )
       return;
     const next = draftForEdit(draft, path, types);
@@ -457,11 +523,14 @@ export default function Editor({
     set(next);
     chooseMany(ids);
   }
-  function removeNodeById(id: string) {
+  async function removeNodeById(id: string) {
     const affected = g.edges.filter((e) => from(e) === id || to(e) === id);
     if (
       affected.length &&
-      !confirm('以下连线会被移除\n' + affected.map((e) => from(e) + ' → ' + to(e)).join('\n'))
+      !(await confirmAction(
+        '以下连线会被移除\n' + affected.map((e) => from(e) + ' → ' + to(e)).join('\n'),
+        { destructive: true },
+      ))
     )
       return;
     const next = draftForEdit(draft, path, types);
@@ -482,17 +551,20 @@ export default function Editor({
   }
   function nodeAction(action: 'duplicate' | 'remove', id: string) {
     if (action === 'duplicate') duplicateNodeById(id);
-    else removeNodeById(id);
+    else void removeNodeById(id);
   }
   useEffect(() => {
     function shortcut(event: KeyboardEvent) {
       if (
         active === false ||
         busy ||
+        confirmRequest ||
         event.defaultPrevented ||
         event.isComposing ||
         event.altKey ||
-        (event.target as HTMLElement).closest('input,textarea,select,[contenteditable],dialog')
+        (event.target as HTMLElement).closest(
+          'input,textarea,select,[contenteditable],dialog,[role="dialog"],[role="alertdialog"],[role="listbox"],[role="option"],[role="menu"],[role="combobox"]',
+        )
       )
         return;
       const key = event.key.toLowerCase();
@@ -504,7 +576,7 @@ export default function Editor({
           notify('已复制 ' + selection.length + ' 个节点，可在当前工作流中粘贴');
         } else if (key === 'v' && clipboard.current) paste();
         else return;
-      } else if (key === 'delete' || key === 'backspace') remove();
+      } else if (key === 'delete' || key === 'backspace') void remove();
       else if (key === 'escape') choose();
       else return;
       event.preventDefault();
@@ -628,7 +700,7 @@ export default function Editor({
     }
   }
   async function reload() {
-    if (!confirm('重新载入会放弃本地未保存的更改，继续？')) return;
+    if (!(await confirmAction('重新载入会放弃本地未保存的更改，继续？', { destructive: true }))) return;
     pending(true);
     problem('');
     try {
@@ -639,6 +711,16 @@ export default function Editor({
       pending(false);
     }
   }
+  async function leave() {
+    if (dirty && !(await confirmAction('放弃未保存的更改并离开？', { destructive: true }))) return;
+    done?.();
+  }
+  const crumbs = [
+    draft.name,
+    ...path.map(
+      (id, i) => subgraph(draft, path.slice(0, i)).nodes.find((n) => n.id === id)?.label || id,
+    ),
+  ];
   return (
     <>
       {!locked && copyOpen && (
@@ -653,89 +735,147 @@ export default function Editor({
         />
       )}
       {!embedded && (
-      <div className="toolbar">
+      <div className="toolbar flex flex-wrap items-center gap-2 border-b border-border px-5 py-2">
         {done && (
-          <button
-            onClick={() => {
-              if (!dirty || confirm('放弃未保存的更改并离开？')) done();
-            }}
-          >
+          <Button type="button" variant="outline" size="sm" onClick={() => void leave()}>
             返回
-          </button>
+          </Button>
         )}
-        <input
+        <Input
           aria-label="工作流名称"
+          className="w-52"
           value={draft.name}
           onChange={(e) => set({ ...draft, name: e.target.value })}
         />
-        <button
-          title="撤销（Ctrl / ⌘ + Z）"
-          aria-label="撤销"
-          disabled={!canUndo || busy}
-          onClick={() => restore(false)}
+        <ButtonGroup>
+          <Tooltip>
+            <TooltipTrigger
+              render={
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="icon-sm"
+                  title="撤销（Ctrl / ⌘ + Z）"
+                  aria-label="撤销"
+                  disabled={!canUndo || busy}
+                  onClick={() => restore(false)}
+                />
+              }
+            >
+              <Undo2Icon />
+            </TooltipTrigger>
+            <TooltipContent>撤销（Ctrl / ⌘ + Z）</TooltipContent>
+          </Tooltip>
+          <Tooltip>
+            <TooltipTrigger
+              render={
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="icon-sm"
+                  title="重做（Ctrl / ⌘ + Shift + Z）"
+                  aria-label="重做"
+                  disabled={!canRedo || busy}
+                  onClick={() => restore(true)}
+                />
+              }
+            >
+              <Redo2Icon />
+            </TooltipTrigger>
+            <TooltipContent>重做（Ctrl / ⌘ + Shift + Z）</TooltipContent>
+          </Tooltip>
+        </ButtonGroup>
+        <Button type="button" variant="outline" size="sm" onClick={() => addMenu()}>
+          <PlusIcon data-icon="inline-start" />
+          添加节点
+        </Button>
+        <Button type="button" variant="outline" size="sm" onClick={() => show('link')}>
+          连线
+        </Button>
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          onClick={() => exportGraphJson(draft)}
         >
-          <Icon name="arrow-counterclockwise" size={15} />
-        </button>
-        <button
-          title="重做（Ctrl / ⌘ + Shift + Z）"
-          aria-label="重做"
-          disabled={!canRedo || busy}
-          onClick={() => restore(true)}
-        >
-          <Icon name="arrow-clockwise" size={15} />
-        </button>
-        <button onClick={() => addMenu()}>添加节点</button>
-        <button onClick={() => show('link')}>连线</button>
-        <button onClick={() => exportGraphJson(draft)}>导出 JSON</button>
-        <button onClick={() => void save('check')}>校验</button>
-        <button disabled={busy} onClick={() => setCopyOpen(true)}>
+          <DownloadIcon data-icon="inline-start" />
+          导出 JSON
+        </Button>
+        <Button type="button" variant="outline" size="sm" onClick={() => void save('check')}>
+          校验
+        </Button>
+        <Button type="button" variant="outline" size="sm" disabled={busy} onClick={() => setCopyOpen(true)}>
           另存副本
-        </button>
-        <button className="primary" disabled={busy} onClick={() => void save('save')}>
+        </Button>
+        <Button type="button" size="sm" disabled={busy} onClick={() => void save('save')}>
           保存
-        </button>
+        </Button>
       </div>
       )}
       {navigation}
       {!projection && !!path.length && (
-        <nav className="canvas-bar run-breadcrumb" aria-label="编辑子图路径">
-          {[
-            draft.name,
-            ...path.map(
-              (id, i) => subgraph(draft, path.slice(0, i)).nodes.find((n) => n.id === id)?.label || id,
-            ),
-          ].map((name, i) => (
-            <span key={i}>
-              {i > 0 && <Icon name="chevron-right" size={11} />}
-              <button
-                type="button"
-                title={name}
-                aria-current={i === path.length ? 'page' : undefined}
-                onClick={() => {
-                  go(path.slice(0, i));
-                }}
-              >
-                {name}
-              </button>
-            </span>
-          ))}
-        </nav>
+        <Breadcrumb className="canvas-bar run-breadcrumb" aria-label="编辑子图路径">
+          <BreadcrumbList className="gap-1 text-xs">
+            {crumbs.map((name, i) => (
+              <BreadcrumbItem key={i}>
+                {i === path.length ? (
+                  <BreadcrumbPage
+                    title={name}
+                    className="pointer-events-auto inline-flex min-h-7 max-w-[18em] items-center truncate rounded-lg border border-border bg-card px-2.5 text-sm font-normal text-foreground shadow-sm"
+                  >
+                    {name}
+                  </BreadcrumbPage>
+                ) : (
+                  <>
+                    <BreadcrumbLink
+                      render={
+                        <button
+                          type="button"
+                          title={name}
+                          className="pointer-events-auto inline-flex min-h-7 max-w-[18em] items-center truncate rounded-lg border border-border bg-card px-2.5 text-sm text-foreground shadow-sm hover:bg-muted"
+                          onClick={() => {
+                            go(path.slice(0, i));
+                          }}
+                        />
+                      }
+                    >
+                      {name}
+                    </BreadcrumbLink>
+                    <BreadcrumbSeparator />
+                  </>
+                )}
+              </BreadcrumbItem>
+            ))}
+          </BreadcrumbList>
+        </Breadcrumb>
       )}
       {!locked && conflict && (
-        <div className="notice editor-conflict" role="alert">
-          <span>{conflict}</span>
-          <span className="row">
-            <button disabled={busy} onClick={() => void reload()}>
-              重新载入
-            </button>
-            <button disabled={busy} onClick={() => setCopyOpen(true)}>
-              另存为副本
-            </button>
-            <button disabled={busy} onClick={() => setConflict('')}>
-              关闭
-            </button>
-          </span>
-        </div>
+        <Alert
+          variant="destructive"
+          className="flex w-auto max-w-full flex-wrap items-center justify-start gap-x-2 gap-y-1.5"
+        >
+          <TriangleAlertIcon aria-hidden="true" />
+          <AlertDescription className="flex min-w-0 flex-wrap items-center gap-2">
+            <span className="min-w-0 wrap-anywhere">{conflict}</span>
+            <span className="row flex flex-wrap items-center gap-2">
+              <Button type="button" variant="outline" size="sm" disabled={busy} onClick={() => void reload()}>
+                重新载入
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                disabled={busy}
+                onClick={() => setCopyOpen(true)}
+              >
+                另存为副本
+              </Button>
+              <Button type="button" variant="ghost" size="sm" disabled={busy} onClick={() => setConflict('')}>
+                关闭
+              </Button>
+            </span>
+          </AlertDescription>
+        </Alert>
       )}
       <Canvas
         key={path.join('/')}
@@ -777,7 +917,7 @@ export default function Editor({
         onAdd={add}
         onError={problem}
         onLink={link}
-        onParameter={(source,target) => {
+        onParameter={async (source,target) => {
           if (blocked()) return;
           const next = draftForEdit(draft, path, types);
           const graph = nested(next);
@@ -786,7 +926,7 @@ export default function Editor({
           const params = tool.config.params as Record<string,{source:string;value?:unknown}>;
           const previous = params[target[1]];
           if (previous?.source==='literal' && previous.value!=='' &&
-              !confirm('将 '+target[1]+' 的固定值替换为连线？')) return;
+              !(await confirmAction('将 '+target[1]+' 的固定值替换为连线？', { destructive: true }))) return;
           params[target[1]] = {source:'edge'};
           const edge:Edge={kind:'data',from:source,to:target};
           try { checkEdge(graph, edge, types); }
@@ -811,43 +951,64 @@ export default function Editor({
         {!embedded && (
         <>
         {panel === 'add' ? (
-          <div className="stack">
-            <h3>添加节点</h3>
-            <input
-              ref={search}
-              aria-label="搜索节点"
-              type="search"
-              placeholder="搜索节点"
-              value={query}
-              onChange={(e) => filter(e.target.value)}
-            />
-            <small>拖入画布或点击添加。按住 Shift 框选，Ctrl / ⌘ 点选多个节点。</small>
-            {types.nodes.map(
-              (t, i) =>
-                (titleFor(t) + ' ' + t.name + ' ' + paletteKind(t)).toLowerCase().includes(query.toLowerCase()) && (
-                  <button
-                    key={i}
-                    className="palette"
-                    draggable
-                    onDragStart={(e) => e.dataTransfer.setData('application/weave', String(i))}
-                    onClick={() => add(i, insertion.current)}
-                  >
-                    {titleFor(t)}
-                    <small>{paletteKind(t)}</small>
-                  </button>
-                ),
-            )}
+          <div className="stack flex flex-col gap-3">
+            <h3 className="m-0 text-sm font-semibold">添加节点</h3>
+            <InputGroup>
+              <InputGroupAddon align="inline-start">
+                <SearchIcon aria-hidden="true" />
+              </InputGroupAddon>
+              <InputGroupInput
+                ref={search}
+                aria-label="搜索节点"
+                type="search"
+                placeholder="搜索节点"
+                value={query}
+                onChange={(e) => filter(e.target.value)}
+              />
+            </InputGroup>
+            <FieldDescription>拖入画布或点击添加。按住 Shift 框选，Ctrl / ⌘ 点选多个节点。</FieldDescription>
+            <ItemGroup className="gap-1">
+              {types.nodes.map(
+                (t, i) =>
+                  (titleFor(t) + ' ' + t.name + ' ' + paletteKind(t)).toLowerCase().includes(query.toLowerCase()) && (
+                    <Item
+                      key={i}
+                      variant="interactive"
+                      size="xs"
+                      render={<button type="button" />}
+                      className="palette w-full text-left"
+                      draggable
+                      onDragStart={(e) => e.dataTransfer.setData('application/weave', String(i))}
+                      onClick={() => add(i, insertion.current)}
+                    >
+                      <ItemContent>
+                        <ItemTitle>{titleFor(t)}</ItemTitle>
+                        <ItemDescription>{paletteKind(t)}</ItemDescription>
+                      </ItemContent>
+                    </Item>
+                  ),
+              )}
+            </ItemGroup>
           </div>
         ) : panel === 'link' ? (
-          <div className="stack">
-            <h3>连接端口</h3>
-            <button type="button" onClick={()=>setPendingLink({kind:'data',from:['',''],to:['','']})}>添加连线</button>
+          <div className="stack flex flex-col gap-3">
+            <h3 className="m-0 text-sm font-semibold">连接端口</h3>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              className="self-start"
+              onClick={() => setPendingLink({ kind: 'data', from: ['', ''], to: ['', ''] })}
+            >
+              <PlusIcon data-icon="inline-start" />
+              添加连线
+            </Button>
           </div>
         ) : (
           node && (node.type !== 'memory' || selection.length > 1) && (
-            <div className="stack" key={node.id}>
+            <div className="stack flex flex-col gap-3" key={node.id}>
               {selection.length > 1 ? (
-                <h3>已选 {selection.length} 个节点</h3>
+                <h3 className="m-0 text-sm font-semibold">已选 {selection.length} 个节点</h3>
               ) : (
                 <>
                   <PropertyHeading id={node.id} />
@@ -868,35 +1029,57 @@ export default function Editor({
                   />
                 </>
               )}
-              <div className="row">
-                <button
+              <div className="row property-actions flex flex-wrap items-center gap-2">
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
                   onClick={() => {
                     copy();
                     paste();
                   }}
                 >
                   复制节点
-                </button>
-                <button className="danger" onClick={remove}>
+                </Button>
+                <Button type="button" variant="destructive" size="sm" onClick={() => void remove()}>
                   删除节点
-                </button>
+                </Button>
               </div>
             </div>
           )
         )}
-        <h4>连线 · {g.edges.length}</h4>
-        {g.edges.map((e, i) => (
-          <div className={edge === i ? 'connection picked' : 'connection'} key={i}>
-            <small>
-              {e.kind === 'data'
-                ? e.from.join('.') + ' → ' + e.to.join('.')
-                : e.from + ' → ' + e.to + ' · ' + e.kind}
-            </small>
-            <button aria-label={'移除连线 ' + (i + 1)} onClick={() => update((v) => v.edges.splice(i, 1))}>
-              移除
-            </button>
-          </div>
-        ))}
+        <h4 className="mt-2 mb-1 text-sm font-medium">连线 · {g.edges.length}</h4>
+        <ItemGroup className="gap-0">
+          {g.edges.map((e, i) => (
+            <Item
+              key={i}
+              size="xs"
+              className={cn(
+                'connection flex-nowrap justify-between gap-2 rounded-none border-b border-border/60 px-0',
+                edge === i && 'picked bg-muted',
+              )}
+            >
+              <ItemContent className="min-w-0">
+                <ItemDescription className="min-w-0 truncate text-xs text-muted-foreground">
+                  {e.kind === 'data'
+                    ? e.from.join('.') + ' → ' + e.to.join('.')
+                    : e.from + ' → ' + e.to + ' · ' + e.kind}
+                </ItemDescription>
+              </ItemContent>
+              <ItemActions>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="xs"
+                  aria-label={'移除连线 ' + (i + 1)}
+                  onClick={() => update((v) => v.edges.splice(i, 1))}
+                >
+                  移除
+                </Button>
+              </ItemActions>
+            </Item>
+          ))}
+        </ItemGroup>
         </>
         )}
       </Canvas>
@@ -905,6 +1088,20 @@ export default function Editor({
           onClose={() => setPendingLink(undefined)}
           save={value => update(v => v.edges.push(value))} />
       )}
+      <ConfirmDialog
+        open={!!confirmRequest}
+        onOpenChange={(open) => {
+          if (!open) settleConfirm(false);
+        }}
+        title="确认操作"
+        description={
+          <span className="block whitespace-pre-line">{confirmRequest?.message}</span>
+        }
+        confirmLabel="确认"
+        cancelLabel="取消"
+        destructive={confirmRequest?.destructive}
+        onConfirm={() => settleConfirm(true)}
+      />
     </>
   );
 }

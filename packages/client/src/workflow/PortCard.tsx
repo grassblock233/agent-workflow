@@ -6,11 +6,13 @@ import {
   type NodeProps,
 } from '@xyflow/react';
 import { useEffect, useRef } from 'react';
-import Icon from '../primitives/Icon';
+import { cn } from 'cn';
+import { Badge } from '@/components/ui/badge';
 import type { Shape, Ports, Kind, MemoryPoolView } from '@weave/contracts';
 import { memoryAccess, type MemoryConfig } from '@weave/workflow/graph';
 import { memoryAccessLabel, memoryHandle, memoryHandleFor } from './graph';
 import NodeStatusBadge from './NodeStatusBadge';
+import { nodeKindIcon } from './NodeCardParts';
 import type { NodeOverlay } from './nodeStatus';
 
 export type Card = {
@@ -64,41 +66,19 @@ const categories: Record<string, string> = {
   memory: '记忆池',
   call: '流程调用',
 };
-const icons = {
-  start: 'play-fill',
-  end: 'stop-fill',
-  agent: 'person',
-  tool: 'wrench',
-  module: 'boxes',
-  condition: 'signpost-split',
-  subgraph: 'diagram-3',
-  constant: 'chat-square-text',
-  input: 'arrow-right',
-  file: 'file-earmark-text',
-  directory: 'folder2',
-  text: 'file-earmark-text',
-  template: 'collection',
-  result: 'display',
-  concat: 'plus-lg',
-  extract: 'search',
-  branch: 'signpost-split',
-  merge: 'arrow-down',
-  wait: 'clock-history',
-  loop: 'arrow-clockwise',
-  question: 'chat-square-text',
-  confirm: 'check-lg',
-  note: 'chat-square-text',
-  memory: 'collection',
-  call: 'diagram-3',
-} as const;
+
+function portType(type: string) {
+  return String(type).replace(/\?$/, '');
+}
+
 export function portColor(type: string) {
-  switch (String(type).replace(/\?$/, '')) {
+  switch (portType(type)) {
     case 'String':
-      return 'var(--legacy-accent)';
+      return 'var(--primary)';
     case 'Number':
       return 'var(--port-number)';
     case 'Boolean':
-      return 'var(--amber)';
+      return 'var(--warning)';
     case 'JSON':
       return 'var(--port-json)';
     case 'File':
@@ -116,6 +96,11 @@ export function portColor(type: string) {
   }
 }
 
+/**
+ * 节点卡片。`node-card` 根元素与端口 Handle 是 React Flow 的测量边界：
+ * 宽度保持 252px，端口 Handle 仍在带 `relative` 的 `.port` 行内以 `-12px` 定位，
+ * 因此 `useCanvasGeometry`、连线端点与 e2e 的 `data-handleid` 坐标保持稳定。
+ */
 export function PortCard({ data }: NodeProps) {
   const {
     id,
@@ -126,15 +111,12 @@ export function PortCard({ data }: NodeProps) {
     overlay,
     label,
     selected,
-    round,
-    reason,
     compatible,
     activeInput,
     activeOutput,
     disabled,
     multi,
     memoryConfig,
-    memoryView,
     actions,
   } = data as Card;
   const update = useUpdateNodeInternals();
@@ -145,22 +127,23 @@ export function PortCard({ data }: NodeProps) {
     if (previous.current !== portNames) update(id);
     previous.current = portNames;
   }, [update, id, portNames]);
+  const KindIcon = nodeKindIcon(kind);
   const title = (
-    <span className="node-kind">
-      <Icon name={icons[kind]} size={14} />
+    <span className="node-kind flex min-w-0 items-center gap-1.5 overflow-hidden whitespace-nowrap text-xs">
+      <KindIcon className="size-3.5 shrink-0 text-primary" aria-hidden="true" />
       {name === label ? categories[kind] : label}
     </span>
   );
   function handles(ports: Ports, input: boolean) {
     return (
-      <div className="ports">
+      <div className={cn('ports flex flex-col gap-1.5', !input && 'text-right')}>
         {Object.entries(ports ?? {}).map(([k, t]) => (
-          <div className="port" key={k} title={k + ' · ' + String(t)}>
+          <div className="port relative min-w-0 text-xs" key={k} title={k + ' · ' + String(t)}>
             <Handle
               type={input ? 'target' : 'source'}
               position={input ? Position.Left : Position.Right}
               id={k}
-              style={{ background: portColor(t) }}
+              data-port-type={portType(t)}
               className={
                 'data-port' +
                 ((input && compatible?.includes(k)) || (input ? activeInput : activeOutput) === k
@@ -168,8 +151,10 @@ export function PortCard({ data }: NodeProps) {
                   : '')
               }
             />
-            <b>{(data as Card).labels?.[input ? 'inputs' : 'outputs'][k] || k}</b>
-            <small>
+            <b className="block truncate font-medium">
+              {(data as Card).labels?.[input ? 'inputs' : 'outputs']?.[k] || k}
+            </b>
+            <small className="block truncate text-muted-foreground">
               {String(t)}
               {!String(t).endsWith('?') ? ' *' : ''}
             </small>
@@ -180,12 +165,13 @@ export function PortCard({ data }: NodeProps) {
   }
   return (
     <div
-      className={
-        'node-card ' +
-        (selected ? 'selected ' : '') +
-        (disabled ? 'disabled ' : '') +
-        (overlay?.waiting ? 'is-waiting ' : '')
-      }
+      className={cn(
+        'node-card',
+        selected && 'selected',
+        disabled && 'disabled',
+        overlay?.waiting && 'is-waiting',
+      )}
+      data-status={overlay?.status}
     >
       {selected && !multi && actions && (
         <NodeActionToolbar id={id} actions={actions} />
@@ -210,34 +196,39 @@ export function PortCard({ data }: NodeProps) {
         <NodeStatusBadge overlay={overlay} />
       </header>
       <strong title={name}>{name}</strong>
-      {disabled && <small className="node-disabled">已禁用</small>}
+      {disabled && <Badge variant="warning" className="node-disabled mt-1">已禁用</Badge>}
       {overlay?.reason && !overlay.waiting && (
-        <small className="node-status-detail" title={overlay.reason}>
+        <small
+          className="node-status-detail block max-w-full truncate text-xs text-muted-foreground"
+          title={overlay.reason}
+        >
           {overlay.reason}
         </small>
       )}
       {!dependenciesOnly && (
-        <div className="port-grid">
+        <div className="port-grid mt-2 grid grid-cols-2 gap-x-3 gap-y-1.5 border-t border-border pt-2">
           {handles(shape.inputs, true)}
           {handles(shape.outputs, false)}
         </div>
       )}
       {!dependenciesOnly && kind === 'agent' && (data as Card).memoryAllowed && (
-        <div className="port">
-          <Handle type="target" position={Position.Left} id={memoryHandle} className="data-port" />
-          <small>记忆</small>
+        <div className="mt-2 flex flex-col gap-1.5">
+          <div className="port relative min-w-0 text-xs">
+            <Handle type="target" position={Position.Left} id={memoryHandle} className="data-port" />
+            <small className="block truncate text-muted-foreground">记忆</small>
+          </div>
         </div>
       )}
       {kind === 'memory' && (
-        <>
+        <div className="mt-2 flex flex-col gap-1.5">
           {memoryConfig && (
-            <small>
+            <small className="block text-xs text-muted-foreground">
               上限 {memoryConfig.maxEntries} 条 · {memoryConfig.maxChars} 字
             </small>
           )}
           {memoryAccess.map((access) => (
-            <div className="port" key={access}>
-              <small>{memoryAccessLabel[access]}</small>
+            <div className="port relative min-w-0 text-xs" key={access}>
+              <small className="block truncate text-muted-foreground">{memoryAccessLabel[access]}</small>
               <Handle
                 type="source"
                 position={Position.Right}
@@ -246,7 +237,7 @@ export function PortCard({ data }: NodeProps) {
               />
             </div>
           ))}
-        </>
+        </div>
       )}
       {kind !== 'end' && kind !== 'memory' && kind !== 'note' && (
         <Handle

@@ -1,5 +1,18 @@
 import { useLayoutEffect, useRef } from 'react';
-import { Controls, MiniMap, NodeToolbar, Panel, Position, useInternalNode, useStore, type XYPosition } from '@xyflow/react';
+import {
+  MiniMap,
+  NodeToolbar,
+  Panel,
+  Position,
+  useInternalNode,
+  useReactFlow,
+  useStore,
+  type XYPosition,
+} from '@xyflow/react';
+import { MaximizeIcon, MinusIcon, PlusIcon } from 'lucide-react';
+import { Button } from '@/components/ui/button';
+import { ButtonGroup } from '@/components/ui/button-group';
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { canvasFit } from './useCanvasGeometry';
 
 export const canvasDefaults = {
@@ -14,7 +27,15 @@ export const canvasDefaults = {
 
 export const canvasDots = { gap: 22, size: 1.2, color: 'var(--canvas-dot)' };
 
+/**
+ * 画布控制：保留 React Flow 的缩放/适应语义与按钮名称（放大/缩小/适应全图），
+ * 外观改用 shadcn ButtonGroup + Tooltip；小地图仍由 React Flow 渲染。
+ */
 export function CanvasControls({ onZoom, onFit }: { onZoom?: () => void; onFit?: () => void }) {
+  const flow = useReactFlow();
+  const zoom = useStore((state) => state.transform[2]);
+  const minZoom = useStore((state) => state.minZoom);
+  const maxZoom = useStore((state) => state.maxZoom);
   return (
     <>
       <MiniMap
@@ -23,18 +44,78 @@ export function CanvasControls({ onZoom, onFit }: { onZoom?: () => void; onFit?:
         zoomable
         style={{ width: 138, height: 90 }}
         position="bottom-right"
-        nodeColor={node => node.selected ? 'var(--legacy-accent)' : 'var(--legacy-muted-2)'}
+        nodeColor={(node) => (node.selected ? 'var(--primary)' : 'var(--muted-foreground)')}
         nodeBorderRadius={9}
       />
-      <Controls
-        position="bottom-left"
-        orientation="vertical"
-        onZoomIn={onZoom}
-        onZoomOut={onZoom}
-        onFitView={onFit}
-        fitViewOptions={canvasFit}
-        showInteractive={false}
-      />
+      <Panel position="bottom-left" className="canvas-controls" role="group" aria-label="画布控制">
+        <ButtonGroup
+          orientation="vertical"
+          className="overflow-hidden rounded-lg border border-border bg-card shadow-sm"
+        >
+          <Tooltip>
+            <TooltipTrigger
+              render={
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon-sm"
+                  aria-label="放大"
+                  title="放大"
+                  disabled={zoom >= maxZoom - 0.001}
+                  onClick={() => {
+                    onZoom?.();
+                    void flow.zoomIn();
+                  }}
+                />
+              }
+            >
+              <PlusIcon />
+            </TooltipTrigger>
+            <TooltipContent>放大</TooltipContent>
+          </Tooltip>
+          <Tooltip>
+            <TooltipTrigger
+              render={
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon-sm"
+                  aria-label="缩小"
+                  title="缩小"
+                  disabled={zoom <= minZoom + 0.001}
+                  onClick={() => {
+                    onZoom?.();
+                    void flow.zoomOut();
+                  }}
+                />
+              }
+            >
+              <MinusIcon />
+            </TooltipTrigger>
+            <TooltipContent>缩小</TooltipContent>
+          </Tooltip>
+          <Tooltip>
+            <TooltipTrigger
+              render={
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon-sm"
+                  aria-label="适应全图"
+                  title="适应全图"
+                  onClick={() => {
+                    onFit?.();
+                    void flow.fitView(canvasFit);
+                  }}
+                />
+              }
+            >
+              <MaximizeIcon />
+            </TooltipTrigger>
+            <TooltipContent>适应全图</TooltipContent>
+          </Tooltip>
+        </ButtonGroup>
+      </Panel>
     </>
   );
 }
@@ -87,8 +168,8 @@ export function DisconnectButton({ index, anchor, disconnect }: {
     }
   }, [index, anchor, transform, width, height]);
   return (
-    <Panel ref={ref} position="top-left" className="edge-disconnect" style={{ margin: 0 }}>
-      <button type="button" className="danger" onClick={() => disconnect()}>断开</button>
+    <Panel ref={ref} position="top-left" className="edge-disconnect">
+      <Button type="button" variant="destructive" size="xs" onClick={() => disconnect()}>断开</Button>
     </Panel>
   );
 }
@@ -120,8 +201,10 @@ export function NodeActionToolbar({ id, actions }: { id: string; actions: NodeAc
       offset={8}
       className="node-toolbar"
     >
-      <button
+      <Button
         type="button"
+        variant="ghost"
+        size="xs"
         title="复制节点"
         onClick={(event) => {
           event.stopPropagation();
@@ -129,10 +212,11 @@ export function NodeActionToolbar({ id, actions }: { id: string; actions: NodeAc
         }}
       >
         复制
-      </button>
-      <button
+      </Button>
+      <Button
         type="button"
-        className="danger"
+        variant="destructive"
+        size="xs"
         title="删除节点"
         onClick={(event) => {
           event.stopPropagation();
@@ -140,7 +224,7 @@ export function NodeActionToolbar({ id, actions }: { id: string; actions: NodeAc
         }}
       >
         删除
-      </button>
+      </Button>
     </NodeToolbar>
   );
 }
