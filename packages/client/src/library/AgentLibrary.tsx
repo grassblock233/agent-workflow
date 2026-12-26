@@ -326,7 +326,7 @@ export default function AgentLibrary({ hidden, onEditing, project, catalog, onRe
                                   <Badge variant="secondary">{agentScopeLabel(agent.scope)}</Badge>
                                   {agent.builtIn && <Badge variant="outline">内置只读</Badge>}
                                 </CardTitle>
-                                <code className="lib-code font-mono text-xs text-muted-foreground">
+                                <code className="lib-code min-w-0 wrap-anywhere font-mono text-xs text-muted-foreground">
                                   {agent.id}
                                 </code>
                               </div>
@@ -367,7 +367,7 @@ export default function AgentLibrary({ hidden, onEditing, project, catalog, onRe
                                 </ul>
                               )}
                             </CardContent>
-                            <CardFooter className="lib-agent-actions flex flex-wrap items-center gap-2">
+                            <CardFooter className="lib-agent-actions mt-auto flex flex-wrap items-center gap-2">
                               {agent.scope === 'project' ? (
                                 <>
                                   <Button

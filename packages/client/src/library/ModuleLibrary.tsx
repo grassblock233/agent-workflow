@@ -356,7 +356,7 @@ export default function ModuleLibrary({
                                 )}
                                 {!card.callable && <Badge variant="warning">不可调用</Badge>}
                               </CardTitle>
-                              <code className="lib-code font-mono text-xs text-muted-foreground">
+                              <code className="lib-code min-w-0 wrap-anywhere font-mono text-xs text-muted-foreground">
                                 {card.id}
                               </code>
                             </div>
@@ -383,7 +383,7 @@ export default function ModuleLibrary({
                               </p>
                             )}
                           </CardContent>
-                          <CardFooter className="lib-agent-actions flex flex-wrap items-center gap-2">
+                          <CardFooter className="lib-agent-actions mt-auto flex flex-wrap items-center gap-2">
                             {card.builtIn ? (
                               <>
                                 <Button

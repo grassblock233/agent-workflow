@@ -316,7 +316,7 @@ export default function CreateProjectDialog({
                               disabled={busy}
                               className="mt-0.5"
                             />
-                            <FieldContent className="min-w-0 gap-1">
+                            <FieldContent className="min-w-0 gap-1 self-stretch">
                               <FieldTitle>{template.name}</FieldTitle>
                               <FieldDescription>{template.description}</FieldDescription>
                               <span className="mt-auto pt-1 text-xs leading-normal text-muted-foreground">

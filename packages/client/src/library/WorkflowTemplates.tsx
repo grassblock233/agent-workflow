@@ -151,7 +151,7 @@ export default function WorkflowTemplates({
                           </div>
                         </dl>
                       </CardContent>
-                      <CardFooter className="lib-agent-actions flex flex-wrap items-center gap-2">
+                      <CardFooter className="lib-agent-actions mt-auto flex flex-wrap items-center gap-2">
                         <Button
                           type="button"
                           size="sm"

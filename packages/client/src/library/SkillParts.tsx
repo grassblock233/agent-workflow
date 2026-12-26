@@ -424,7 +424,7 @@ export function SkillDetailPane({
               <p className="text-xs text-muted-foreground">正在读取引用关系…</p>
             )}
           </section>
-          <h4 className="text-sm font-semibold">技能文件</h4>
+          <h4 className="border-t border-border pt-3.5 text-sm font-semibold">技能文件</h4>
           {detail.files.length > 0 && (
             <ul className="lib-toolbar flex flex-wrap items-center gap-2" aria-label="技能文件">
               {detail.files.map((file) => (

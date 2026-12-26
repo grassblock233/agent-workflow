@@ -349,7 +349,7 @@ export default function ToolLibrary({ projectId, requestedTab, onRepairOpened }:
                         <CardContent className="flex flex-col px-4 py-3">
                           <p className="line-clamp-3 text-sm text-muted-foreground">{tool.description}</p>
                         </CardContent>
-                        <CardFooter className="flex flex-wrap items-start gap-2 text-xs text-muted-foreground">
+                        <CardFooter className="mt-auto flex flex-wrap items-start gap-2 text-xs text-muted-foreground">
                           <span title="启用条件" role="img" aria-label="启用条件" className="mt-0.5 shrink-0 text-primary">
                             <ShieldCheckIcon className="size-3.5" aria-hidden="true" />
                           </span>

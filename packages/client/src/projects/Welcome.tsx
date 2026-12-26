@@ -559,7 +559,7 @@ export default function Welcome({ onEnter, desktop = false, onRegisterCommands }
               </p>
             ) : recentRows.length === 0 ? (
               <Empty className="flex-row items-center justify-start gap-3 border-0 p-2 text-left">
-                <EmptyMedia variant="icon" className="size-11 rounded-xl bg-muted text-primary">
+                <EmptyMedia variant="icon" className="mb-0 size-11 rounded-xl bg-muted text-primary">
                   <FolderOpenIcon aria-hidden="true" />
                 </EmptyMedia>
                 <EmptyHeader className="max-w-none items-start gap-0.5">

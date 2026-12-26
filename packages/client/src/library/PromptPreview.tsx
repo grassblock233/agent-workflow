@@ -239,7 +239,9 @@ function PreviewForDraft({ projectId, value }: { projectId: string; value: Promp
               </p>
             </section>
             <section aria-label="启动正文" className="flex flex-col gap-1">
-              <h4>启动正文（固定加载 {fixedSkills.length}）</h4>
+              <h4 className="text-xs font-semibold text-muted-foreground">
+                启动正文（固定加载 {fixedSkills.length}）
+              </h4>
               {fixedSkills.length ? (
                 fixedSkills.map((skill, index) => (
                   <Disclosure
@@ -261,7 +263,9 @@ function PreviewForDraft({ projectId, value }: { projectId: string; value: Promp
               )}
             </section>
             <section aria-label="技能目录" className="flex flex-col gap-1">
-              <h4>技能目录（{skillCatalog?.items?.length ?? 0} 项）</h4>
+              <h4 className="text-xs font-semibold text-muted-foreground">
+                技能目录（{skillCatalog?.items?.length ?? 0} 项）
+              </h4>
               {skillCatalog?.complete === false && (
                 <Alert variant="warning">
                   <AlertDescription>
@@ -300,7 +304,9 @@ function PreviewForDraft({ projectId, value }: { projectId: string; value: Promp
               )}
             </section>
             <section aria-label="MCP 能力" className="flex flex-col gap-1">
-              <h4>MCP 能力（{mcpCatalog?.length ?? 0} 个服务）</h4>
+              <h4 className="text-xs font-semibold text-muted-foreground">
+                MCP 能力（{mcpCatalog?.length ?? 0} 个服务）
+              </h4>
               {(mcpCatalog ?? []).map((entry) => (
                 <div key={entry.serverId} className="flex flex-col gap-1">
                   <p className="lib-hint text-xs text-muted-foreground">
@@ -341,7 +347,9 @@ function PreviewForDraft({ projectId, value }: { projectId: string; value: Promp
               )}
             </section>
             <section aria-label="缺失与阻塞原因" className="flex flex-col gap-1">
-              <h4>缺失与阻塞原因（{warnings.length}）</h4>
+              <h4 className="text-xs font-semibold text-muted-foreground">
+                缺失与阻塞原因（{warnings.length}）
+              </h4>
               {warnings.length ? (
                 warnings.map((warning, index) => (
                   <p key={warning + index} className="text-xs text-muted-foreground">
