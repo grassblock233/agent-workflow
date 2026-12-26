@@ -5,6 +5,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import type { Interaction } from '@weave/contracts';
 import PromptDetails from '../src/approval/PromptDetails';
 import { Todo } from '../src/approval/Todo';
+import PendingInteraction from '../src/approval/PendingInteraction';
 
 function interaction(overrides: Partial<Interaction> = {}): Interaction {
   return {
@@ -18,6 +19,25 @@ function interaction(overrides: Partial<Interaction> = {}): Interaction {
     ...overrides,
   };
 }
+
+test('核对显示前次指导、证据与可用决定，选填备注没有第二个跳过开关', () => {
+  const item = interaction({
+    id:'op-2', kind:'reconciliation', title:'外部操作结果未知',
+    details:{operationId:'op',stage:'验收',role:'检查员',summary:'前台 Shell · npm test',
+      attempt:2, previous:{action:'让 Agent 重试',note:'改用脚本'}, observed:'缺少退出记录'},
+    questions:[
+      {id:'q',type:'single_select',question:'如何处理？',options:
+        ['重新核对','跳过','让 Agent 重试','终止'].map(label => ({id:label,label}))},
+      {id:'note',type:'text',question:'补充说明',required:false,options:[]},
+    ],
+  });
+  const html = renderToStaticMarkup(createElement(PendingInteraction, {
+    item, online:true, refresh:() => {}, onClose:() => {},
+  }));
+  assert.match(html, /稍后处理.*验收.*检查员.*第 2 次尝试.*npm test.*改用脚本.*缺少退出记录.*确认提交/s);
+  assert.equal(html.match(/type="radio"/g)?.length, 4);
+  assert.doesNotMatch(html, /type="checkbox"|checked=""/);
+});
 
 const previewDetails = {
   summary: '将执行 2 个任务',

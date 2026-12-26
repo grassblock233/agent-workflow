@@ -214,6 +214,20 @@ function ExecutionPreview({ data }: { data: Values }) {
 export default function PromptDetails({ item }: { item: Interaction }) {
   if (item.details == null) return null;
   const data = item.details as Values;
+  if (item.kind === 'reconciliation' && data.operationId) {
+    const previous = data.previous as { action: string; note?: string } | undefined;
+    return (
+      <section className="stack">
+        <strong>{String(data.stage)} · {String(data.role)} · 第 {Number(data.attempt)} 次尝试</strong>
+        <pre>{String(data.summary)}</pre>
+        {typeof data.process === 'string' && (
+          <small>进程标识 {data.process}　{[data.exitReason, data.exitCode].filter(v => v != null).join(' · ')}</small>
+        )}
+        {previous && <p>上次选择「{previous.action}」 {previous.note}</p>}
+        <p role="status">{[data.failure, data.change, data.observed].filter(Boolean).join(' · ')}</p>
+      </section>
+    );
+  }
   if (item.kind === 'judge_unresolved' && data.materials && typeof data.materials === 'object')
     return (
       <>

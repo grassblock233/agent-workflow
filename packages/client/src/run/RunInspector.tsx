@@ -198,6 +198,15 @@ export function NodeInspector({
   const board = supervisor ? findTeamBoard(view, frame.id, selected) : undefined;
   const generation = teamForSlot(board, slot?.id);
   const isEnd = node?.type === 'end';
+  const decisions = isEnd ? (view.operations ?? []).flatMap(op => {
+    const last = op.decisions?.at(-1);
+    if (!last) return [];
+    const name = op.intent.publicName ?? op.intent.tool ?? op.intent.command ?? op.kind;
+    const description = last.outcome === 'verified' ? '收到实测结果，按凭证结算' :
+      last.action === 'skip' ? '已跳过，实际效果未验证，可能已生效' :
+      last.action === 'retry' ? '已交给 Agent 核查，原操作结果未验证' : undefined;
+    return description ? [<li key={op.id}>{String(name).slice(0, 240)} · {description}</li>] : [];
+  }) : [];
   const result = isEnd ? slot?.input : slot?.output;
   const portLabels = frame.portLabels?.[selected];
   const resultView = !chat && slot && result && Object.keys(result).length > 0 && (
@@ -271,6 +280,12 @@ export function NodeInspector({
               kind="waiting"
               text={pending.map(item => item.title).join('、')}
             />
+          )}
+          {decisions.length > 0 && (
+            <section className="run-inspector-section">
+              <strong>外部操作核对报告</strong>
+              <ul>{decisions}</ul>
+            </section>
           )}
           {resultView && (
             node && inlineResultNodes.has(node.type) ? resultView : (

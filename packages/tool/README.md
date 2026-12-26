@@ -95,7 +95,7 @@ flowchart LR
 | 执行前审批 | `interaction / authorize` | `{ approved: boolean }`，批准后才执行原调用 |
 | 业务回答 | `interaction / settle` | 由正式答案构造的 `ok` 或 `fail` |
 | 主持人点名 | `childInvocation / settle` | 子调用的终态结果，不再次点名 |
-| 外部效果未知 | `reconciliation / settle` | 宿主根据证据核实的原操作结果 |
+| 外部效果未知 | `reconciliation / settle` | 宿主按证据还原结果，或按[人工决定](../../docs/backend/api.md#7-外部操作核对)返回工具错误 |
 
 没有结论时返回 `undefined`，执行器保留等待。恢复审批先重新检查原参数、当前权限与目标，目标字符串变化返回 `TARGET_CHANGED`。即使期间策略切换为自动允许，原审批仍需明确答复。其他三种等待只结算结果，不再调用 `execute`。
 
@@ -104,7 +104,7 @@ flowchart LR
 写入或启动进程前，工具调用一次 `ctx.intent(operation)`，由同步的 `host.save` 保存意图和批次位置。宿主若未实现持久化回调，独立执行只有内存状态。保存失败会抛出 `CHECKPOINT_FAILED`，不能将其当作普通工具错误继续。
 
 - 登记意图前抛出的执行异常返回 `TOOL_EXCEPTION`。工具能确定影响范围时可直接返回 `fail(code, details)`，保留每条路径的事实。
-- 登记意图后抛错，或重启时只有意图没有终态，进入核对。若写 A 的结果未知，后组读 B 保留原参数，等待宿主确认 A 的实际效果。确认部分成功后可用错误结果结算 A，再继续 B。
+- `beforeIntent` 在登记意图前同步检查冲突。拒绝时直接返回工具错误，外部操作不会发出。登记意图后抛错，或重启时只有意图没有终态，进入核对。后续组保留原参数，等待该项结算。
 - `ctx.afterSave` 注册资源释放回调。结果未保存或仍需核对时，回调收到 `true`，文件协调器据此保留占用。宿主负责恢复占用、核对证据和终止无法结算的操作。
 
 ## 用户交互契约

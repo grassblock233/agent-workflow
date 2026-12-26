@@ -47,6 +47,13 @@ export function Todo({
   refresh: () => void;
   online: boolean;
 }) {
+  const recovery = item.kind === 'reconciliation' && item.questions[0]?.options.some(o => o.label === '重新核对');
+  const hints: Record<string, string> = {
+    重新核对: '只检查现有记录，不重复执行。',
+    跳过: '不再尝试本项，继续其他工作。实际效果仍未知。',
+    '让 Agent 重试': '先核查已有影响，再决定是否提出新调用。',
+    终止: '结束当前调用，可能导致工作流失败。',
+  };
   const [draft] = useState(() => todoDraft(item));
   const { record, server, conflict, saving, submitting, submitted, error, syncError } =
     useSyncExternalStore(draft.subscribe, draft.snapshot, draft.snapshot);
@@ -120,6 +127,7 @@ export function Todo({
                     }
                   />
                   {o.label}
+                  {recovery && <small>{hints[o.label]}</small>}
                   {o.recommended && <small>推荐</small>}
                 </label>
               ))}
@@ -137,7 +145,7 @@ export function Todo({
                   }
                 />
               )}
-              {q.required === false && (
+              {q.required === false && !recovery && (
                 <label className="choice">
                   <input
                     type="checkbox"
@@ -157,7 +165,7 @@ export function Todo({
           <small className="run-hint" role="status">{saving ? '正在保存草稿…' : syncError}</small>
         )}
         <button className="primary" disabled={busy || !online || conflict}>
-          提交回答
+          {recovery ? '确认提交' : '提交回答'}
         </button>
       </footer>
     </form>

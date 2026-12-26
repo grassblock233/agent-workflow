@@ -239,6 +239,25 @@ export function issuesFor(
   }
   for (const op of snapshot.operations as Operation[]) {
     if (op.status !== 'unknown' && op.status !== 'partial') continue;
+    const decision = op.decisions?.at(-1);
+    const code = (op.evidence as Values | undefined)?.code;
+    if (decision?.outcome === 'unknown' && ['skip', 'retry'].includes(decision.action)) {
+      out.push({
+        id: 'operation:' + op.id, severity: 'warn', code: 'OPERATION_HANDLED',
+        title: (decision.action === 'skip' ? '已跳过' : '已交给 Agent 核查') + ' · ' + op.kind,
+        detail: '原操作可能已生效，结果未验证。', runId: snapshot.id,
+      });
+      continue;
+    }
+    if (code === 'SHELL_RESULT_UNKNOWN') {
+      out.push({
+        id: 'operation:' + op.id, severity: 'warn', code: 'OPERATION_HANDLED',
+        title: '已按工具失败继续 · Shell', detail: '原命令结果未验证。', runId: snapshot.id,
+      });
+      continue;
+    }
+    if (op.kind === 'shell' && op.exit?.confirmed && op.exit.process_id === op.intent.process_id &&
+        ['COMMAND_FAILED', 'TIMEOUT', 'CANCELLED'].includes(String(code))) continue;
     out.push({
       id: 'operation:' + op.id,
       severity: 'error',

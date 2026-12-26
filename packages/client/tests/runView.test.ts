@@ -104,9 +104,9 @@ test('日志行渲染时间、级别、类型、节点、摘要与可展开详�
   assert.match(html, /耗时 2 秒|耗时 2\.0 秒/);
 });
 
-function renderTextNode(root: PublicFrame) {
+function renderTextNode(root: PublicFrame, operations: Snapshot['operations'] = []) {
   return renderToStaticMarkup(createElement(RunInspector, {
-    projectId: 'project-1', runId: 'run-1', view: snapshot({ graph: root }), frame: root,
+    projectId: 'project-1', runId: 'run-1', view: snapshot({ graph: root, operations }), frame: root,
     selected: root.graph.nodes[0].id, refreshKey: 1, live: false, online: true, mode: 'snapshot', onEdgeClose: () => {},
   }));
 }
@@ -162,6 +162,18 @@ test('出口按运行端口顺序预览 Markdown，保留未命名结果且不�
   assert.doesNotMatch(html, /原始 JSON|复制 JSON|原始数据/);
   assert.match(html, /<h1>番茄钟<\/h1>.*<table>.*<strong>暂停<\/strong>/s);
   assert.doesNotMatch(html, /未接入|选择输出端口|<summary|工作流结果/);
+});
+
+test('出口核对报告列出未验证的操作，不改写端口正文', () => {
+  const root = frame('root', {nodes:[node('out','end')],edges:[]}, [
+    slot('end-1','out','completed',{input:{text:'其他任务完成'}}),
+  ]);
+  const html = renderTextNode(root, [{
+    id:'op',kind:'mcp',intent:{tool:'send_email'},version:3,status:'unknown',
+    decisions:[{action:'skip',observation:'无回执',outcome:'unknown',version:1}],
+  }]);
+  assert.match(html, /外部操作核对报告.*send_email.*已跳过.*未验证.*可能已生效.*其他任务完成/s);
+  assert.doesNotMatch(html, /未发送/);
 });
 
 test('出口单端口直接展示正文，不显示折叠栏或端口选择器', () => {

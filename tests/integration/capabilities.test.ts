@@ -1,7 +1,7 @@
 import { emptyRepository } from '../fixtures/git';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { once } from 'node:events';
@@ -594,7 +594,7 @@ test('工程运行镜像只保留能力摘要，不复制固定技能正文', as
     answer('完成'),
   ]);
   t.after(() => s.close());
-  const dir = mkdtempSync(join(tmpdir(), 'weave-cap-mirror-'));
+  const dir = mkdtempSync(join(realpathSync.native(tmpdir()), 'weave-cap-mirror-'));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const project = s.projects.create({ name: '镜像工程', path: dir });
   emptyRepository(project.path);
@@ -639,7 +639,7 @@ test('运行镜像不复制 MCP 原始参数/结果与短技能正文', async (t
     answer('完成'),
   ]);
   t.after(() => s.close());
-  const dir = mkdtempSync(join(tmpdir(), 'weave-cap-mirror-mcp-'));
+  const dir = mkdtempSync(join(realpathSync.native(tmpdir()), 'weave-cap-mirror-mcp-'));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const project = s.projects.create({ name: '镜像 MCP 工程', path: dir });
   emptyRepository(project.path);
@@ -710,6 +710,8 @@ test('MCP 调用结果未知时进入外部效果核对而不是可重试错误'
   const { s, workspaceId } = environment(t, [
     answer('', call('mcp__mock__load_tools', { tools: ['mcp__mock__echo'] }, 'load')),
     answer('', call('mcp__mock__echo', { text: 'lost-response' }, 'echo-unknown')),
+    answer('', call('mcp__mock__echo', { text: 'lost-response' }, 'echo-again')),
+    answer('外部调用未验证'),
   ]);
   t.after(() => s.close());
   const applied = await s.capabilities.applyMcp({
@@ -767,6 +769,17 @@ test('MCP 调用结果未知时进入外部效果核对而不是可重试错误'
     .flatMap((request) => request.batch?.entries ?? [])
     .find((item) => item.call?.name === 'mcp__mock__echo');
   assert.equal(entry?.result?.wait?.kind, 'reconciliation');
+  const pending = view.interactions.find(i => i.kind === 'reconciliation')!;
+  assert.deepEqual(pending.questions[0].options.map(o => o.label), ['重新核对', '跳过', '终止']);
+  reply(s, pending, '跳过');
+  await s.idle();
+  const final = s.snapshot(id);
+  assert.equal(final.status, 'completed', final.reason);
+  assert.equal(final.operations.filter(o => o.kind === 'mcp').length, 1);
+  assert.equal(final.operations[0].status, 'unknown');
+  assert.equal(final.operations[0].decisions?.[0].action, 'skip');
+  assert.equal(final.operations[0].evidence, undefined);
+  assert.match(JSON.stringify(s.load(id).agents), /MCP_EFFECT_UNKNOWN/);
 });
 
 test('技能引用检查按当前角色与工作流节点统计，旧版本节点被拒绝', async (t) => {

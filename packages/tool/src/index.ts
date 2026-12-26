@@ -12,7 +12,7 @@ export type Finished =
 export type Wait =
   | { kind: 'interaction'; next: 'authorize' | 'settle'; id: string; prompt: Prompt }
   | { kind: 'childInvocation'; next: 'settle'; id: string }
-  | { kind: 'reconciliation'; next: 'settle'; id: string; operation: unknown };
+  | { kind: 'reconciliation'; next: 'settle'; id: string; operation: unknown; failure?: string };
 export type Result = Finished | { status: 'waiting'; wait: Wait } | { status: 'cancelled'; reason: string };
 export const ok = (data: unknown, modelContent = JSON.stringify(data) ?? 'ok'): Finished => ({
   status: 'success',
@@ -153,6 +153,7 @@ export type Host = {
   emit?: (event: unknown) => void;
   paused?: () => boolean;
   policy?: (call: Call) => Policy | undefined;
+  beforeIntent?: (operation: unknown) => Finished | undefined;
   settle?: (wait: Wait, entry: Entry) => Settlement | undefined;
   save?: (entry?: Entry) => void;
 };
@@ -256,6 +257,7 @@ async function execute(
     );
   if (signal.aborted) return { status: 'cancelled', reason: 'CANCELLED' };
   delete e.result;
+  let blocked: Finished | undefined;
   try {
     return await tool.execute(args, {
       callId: call.id,
@@ -268,16 +270,23 @@ async function execute(
       afterSave: (fn) => releases.push(fn),
       intent(operation) {
         if (operation === undefined || e.intent !== undefined) throw Error('INVALID_INTENT');
+        blocked = host.beforeIntent?.(operation);
+        if (blocked) throw Error('INTENT_BLOCKED');
         e.intent = structuredClone(operation);
         checkpoint(host, e);
       },
     });
   } catch (error) {
     if (error instanceof StorageFailure) throw error;
+    if (blocked) return blocked;
     if (e.intent !== undefined)
       return {
         status: 'waiting',
-        wait: { kind: 'reconciliation', next: 'settle', id: e.key, operation: e.intent },
+        wait: {
+          kind: 'reconciliation', next: 'settle', id: e.key, operation: e.intent,
+          // Only persist a diagnostic identifier, never arbitrary provider payloads.
+          failure: error instanceof Error && error.message.match(/^[A-Z][A-Z0-9_]{1,63}\b/)?.[0] || 'TOOL_EXCEPTION',
+        },
       };
     return fail('TOOL_EXCEPTION');
   }

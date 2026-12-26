@@ -59,6 +59,17 @@ export type Operation = {
   source?: string;
   canReconcile?: boolean;
   remarks?: string[];
+  invocationId?: string;
+  retryOf?: string;
+  attempt?: number;
+  failure?: string;
+  decisions?: {
+    version: number;
+    action: 'recheck' | 'skip' | 'retry' | 'abort';
+    note?: string;
+    observation: string;
+    outcome: 'verified' | 'unknown' | 'restricted';
+  }[];
   cwd?: string;
   status: 'unknown' | 'confirmed' | 'partial' | 'absent';
   evidence?: unknown;

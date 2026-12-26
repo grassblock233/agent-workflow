@@ -1,4 +1,5 @@
 import { once } from 'node:events';
+import { normalize } from 'node:path';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, writeFileSync } from 'node:fs';
@@ -179,7 +180,9 @@ for (const locked of [false, true])
         assert.equal(kept.length, 1);
         assert.equal((kept[0].detail as { status: string }).status, 'retained');
         assert.equal((kept[0].detail as { reason: string }).reason, first.reason);
-        assert.ok(git('worktree', 'list', '--porcelain').includes(first.path));
+        const listed = git('worktree', 'list', '--porcelain', '-z').split('\0')
+          .filter(row => row.startsWith('worktree ')).map(row => normalize(row.slice('worktree '.length)));
+        assert.ok(listed.includes(normalize(first.path)));
         assert.ok(second.removed);
       }
       assert.equal(view.boards![0].teams.length, 2);

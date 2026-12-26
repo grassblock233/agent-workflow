@@ -92,7 +92,7 @@ kind: "package-reference"
 | 非零退出或其他异常结束 | `COMMAND_FAILED`，检查 `code`、`signal` 和 `reason` |
 | 超时或取消且已确认退出 | `TIMEOUT` 或 `CANCELLED`，保留实际退出信息 |
 | 前台终止未确认 | 返回 `reconciliation` 等待，按原操作键核对 |
-| `shell_stop` 无法确认清理 | `CLEANUP_UNCONFIRMED`，不能推断进程已停止 |
+| `shell_stop` 无法确认清理 | 进入 `reconciliation` 等待，记录 `CLEANUP_UNCONFIRMED`，只采信原进程的可靠退出记录 |
 
 ## 输出与通知
 

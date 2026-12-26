@@ -93,7 +93,15 @@ export function answer(
       ((slot.status !== 'waiting' || !slot.waits?.includes(id)) && !memberShellWaits(job, slot).includes(id))
     )
       throw new Conflict('STALE_INTERACTION');
-    let value = input;
+    let value = item.kind === 'reconciliation' ? deps.clean(input) : input;
+    if (item.kind === 'reconciliation') {
+      const details = item.details as Values | undefined;
+      if (typeof details?.operationId === 'string') {
+        const op = job.operations[details.operationId];
+        if (!op || op.source !== item.source || op.version !== details.version ||
+            id !== op.id + '-' + op.version) throw new Conflict('STALE_INTERACTION');
+      }
+    }
     if (decision !== undefined) {
       if (
         draft ||

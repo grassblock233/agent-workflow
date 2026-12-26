@@ -1,12 +1,12 @@
 import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
-import { chmod, mkdtemp, readFile, writeFile, rm, mkdir, symlink, unlink } from 'node:fs/promises';
+import { chmod, mkdtemp, readFile, writeFile, rm, mkdir, symlink, unlink, realpath } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { batch, dispatch, Registry, type Result } from '@weave/tool';
 import { createFileTools } from '@weave/tool-file';
 async function setup(t: TestContext) {
-  const root = await mkdtemp(join(tmpdir(), 'weave 笔记 '));
+  const root = await mkdtemp(join(await realpath(tmpdir()), 'weave 笔记 '));
   const cwd = join(root, 'work');
   await mkdir(cwd);
   t.after(() => rm(root, { recursive: true, force: true }));

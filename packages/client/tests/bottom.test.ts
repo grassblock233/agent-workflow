@@ -195,6 +195,17 @@ test('discussionItems 保留顺序并标出角色与节点', () => {
   );
 });
 
+test('已确认的命令失败无需核对，跳过项标为未验证', () => {
+  const issues = issuesFor({ missing: [] }, snapshot({ operations: [
+    { id: 'cmd', kind: 'shell', status: 'partial', version: 2, intent: {process_id:'p'},
+      exit: {process_id:'p',confirmed:true}, evidence:{code:'COMMAND_FAILED'} },
+    { id: 'remote', kind: 'mcp', status:'unknown', version:3, intent:{},
+      decisions:[{version:1,action:'skip',observation:'',outcome:'unknown'}] },
+  ] }));
+  assert.deepEqual(issues.map(i => i.code), ['OPERATION_HANDLED']);
+  assert.match(issues[0].detail ?? '', /未验证/);
+});
+
 test('issuesFor 汇总缺失依赖、失败/阻塞节点、未核对操作、导出冲突与清理', () => {
   const graph: Graph = {
     nodes: [node('ok', '正常'), node('bad', '坏节点'), node('blocked', '阻塞节点')],
