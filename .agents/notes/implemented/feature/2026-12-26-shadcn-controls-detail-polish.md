@@ -43,7 +43,7 @@ Status: implemented
 
 ### 保留边界
 
-- 不替换：画布节点/端口/全览/缩略图几何、面板引擎 `PanelSeparator`、`QuestionCard`/`Todo` 的浮层与草稿结构、`DesktopFrame` 标题栏与窗口按钮、`QuestionOptions` 的 `role="group"`、工作台 `.studio-*` 几何与 e2e 钩子、侧栏折叠按钮的 30px 几何。
+- 不替换：画布节点/端口/全览/缩略图几何、面板引擎 `PanelSeparator`、`QuestionCard`/`Todo` 的浮层与草稿结构、`DesktopFrame` 标题栏与窗口按钮、`QuestionOptions` 的 `role="group"`、工作台 `.studio-*` 几何与 e2e 钩子、侧栏折叠按钮的 32px 几何。
 - 不为“用组件”而改：`Switch` 保持零使用（现有布尔项均为提交型表单/多选），`Select` 不换 `Combobox`、`Table`/`ScrollArea`/`Drawer`/`HoverCard`/`ContextMenu`/`Accordion` 无场景不引入，`QuestionCard` 不整卡换成 `Questionnaire`。
 - 未处理项：运行消息卡片的“回到最新”浮动按钮仍可能压住表格右下角（聊天浮层模式，保留）；设置弹窗固定高度在“通用设置”页仍有空白（避免切页签跳动）；`DirectoryDialog` 的当前目录路径与面包屑重复显示（保留）。
 

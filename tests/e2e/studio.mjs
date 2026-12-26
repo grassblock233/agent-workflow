@@ -864,12 +864,26 @@ try {
   assert.equal(expandedIcons.length, 7);
   const logo = page.locator('.studio-side-head .proj-brand-mark');
   const toggle = page.locator('.studio-side-head .studio-collapse');
+  const resourceGroup = page.locator('.studio-sidebar [data-slot="sidebar-group-label"]');
+  assert.equal(await resourceGroup.innerText(), '资源');
+  assert.equal(await resourceGroup.isVisible(), true);
+  const workflowRail = await page.locator('.studio-workflow-group').evaluate((element) => {
+    return getComputedStyle(element).borderLeftWidth;
+  });
+  assert.equal(workflowRail, '1px');
+  const projectMenuButton = button('工程菜单');
+  assert.ok((await projectMenuButton.innerText()).includes('工作台验收工程'));
+  assert.ok((await projectMenuButton.innerText()).includes(proj));
   assert.equal(await toggle.innerText(), '');
   const toggleBox = await toggle.boundingBox();
   const logoBox = await logo.boundingBox();
   assert.equal(toggleBox.y + toggleBox.height / 2, logoBox.y + logoBox.height / 2);
   await button('收起侧栏').click();
   await page.locator('.studio-sidebar[data-collapsed="true"]').waitFor();
+  const collapsedProjectMenu = await projectMenuButton.innerText();
+  assert.ok(!collapsedProjectMenu.includes('工作台验收工程'));
+  assert.ok(!collapsedProjectMenu.includes(proj));
+  assert.ok(collapsedProjectMenu.trim().length <= 1);
   assert.deepEqual(await sidebarIcons(), expandedIcons);
   assert.deepEqual(await toggle.boundingBox(), await logo.boundingBox());
   await toggle.hover();

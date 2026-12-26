@@ -22,6 +22,8 @@ import {
   SidebarContent,
   SidebarFooter,
   SidebarGroup,
+  SidebarGroupContent,
+  SidebarGroupLabel,
   SidebarHeader,
   SidebarMenu,
   SidebarMenuButton,
@@ -47,10 +49,10 @@ const navItems = [
 ] as const;
 
 const navItemClass =
-  'studio-nav-item h-auto min-h-9 w-full justify-start gap-[9px] rounded-xl pt-[7px] pr-0 pb-[7px] pl-[11.5px] text-[13px] font-normal text-muted-foreground hover:bg-accent hover:text-foreground data-active:bg-primary/10 data-active:font-semibold data-active:text-primary';
+  'studio-nav-item data-active:bg-primary/10 data-active:font-medium data-active:text-primary';
 
 const workflowLinkClass =
-  'studio-workflow-link h-auto min-h-[30px] min-w-0 flex-1 justify-start gap-1.5 rounded-xl px-2 py-1 text-left text-xs font-normal text-muted-foreground hover:bg-accent hover:text-foreground aria-[current=page]:bg-primary/10 aria-[current=page]:font-semibold aria-[current=page]:text-primary';
+  'studio-workflow-link h-7 min-w-0 flex-1 justify-start gap-2 rounded-xl px-2.5 py-0 text-left text-xs font-normal text-muted-foreground hover:bg-transparent hover:text-muted-foreground aria-[current=page]:bg-transparent aria-[current=page]:font-medium aria-[current=page]:text-primary';
 
 type Props = {
   project?: ProjectInfo;
@@ -124,18 +126,21 @@ function SidebarBody({
   const [toggleHot, setToggleHot] = useState(false);
   return (
     <>
-      <SidebarHeader className="studio-side-head relative flex min-w-0 flex-none flex-row items-center gap-2.5 pt-3 pr-2 pb-2 pl-[12.5px]">
+      <SidebarHeader className="studio-side-head relative flex min-w-0 flex-none flex-row items-center gap-2.5 px-3 py-2.5">
         <span
           className={cn(
-            'proj-brand-mark grid size-[30px] flex-none place-items-center rounded-xl bg-brand-soft text-brand inset-ring-1 inset-ring-brand-line',
+            'proj-brand-mark grid size-8 flex-none place-items-center rounded-md bg-brand-soft text-brand inset-ring-1 inset-ring-brand-line',
             iconsOnly && toggleHot && 'invisible',
           )}
         >
-          <WorkflowIcon aria-hidden="true" className="size-[17px]" />
+          <WorkflowIcon aria-hidden="true" className="size-4" />
         </span>
         {!iconsOnly && (
-          <span className="studio-wordmark flex min-w-0 items-baseline gap-[5px] overflow-hidden text-[14.5px] font-semibold tracking-[0.01em] whitespace-nowrap">
-            织序 <small className="text-[8px] font-bold tracking-[0.16em] text-muted-foreground">WEAVE</small>
+          <span className="studio-wordmark flex min-w-0 flex-1 flex-col overflow-hidden leading-tight whitespace-nowrap">
+            <span className="truncate text-sm leading-4 font-semibold tracking-[0.02em]">织序</span>
+            <span className="truncate text-[10px] leading-3 font-semibold tracking-[0.16em] text-muted-foreground">
+              WEAVE
+            </span>
           </span>
         )}
         {!iconsOnly && !hideCollapse ? (
@@ -146,8 +151,8 @@ function SidebarBody({
                   ref={sidebarToggleRef}
                   type="button"
                   variant="ghost"
-                  size="icon-sm"
-                  className="studio-collapse ml-auto flex-none rounded-xl text-muted-foreground transition-none hover:bg-accent hover:text-foreground"
+                  size="icon"
+                  className="studio-collapse ml-auto flex-none rounded-md text-muted-foreground transition-none hover:bg-accent hover:text-foreground aria-expanded:bg-transparent"
                   aria-label="收起侧栏"
                   aria-expanded
                   aria-controls="studio-navigation"
@@ -155,7 +160,7 @@ function SidebarBody({
                 />
               }
             >
-              <PanelLeftIcon aria-hidden="true" className="size-[15px]" />
+              <PanelLeftIcon aria-hidden="true" />
             </TooltipTrigger>
             <TooltipContent>收起侧栏</TooltipContent>
           </Tooltip>
@@ -167,8 +172,8 @@ function SidebarBody({
                   ref={sidebarToggleRef}
                   type="button"
                   variant="ghost"
-                  size="icon-sm"
-                  className="studio-collapse absolute top-3 left-[12.5px] size-[30px] flex-none rounded-xl text-muted-foreground opacity-0 transition-none hover:bg-accent hover:text-foreground hover:opacity-100 focus-visible:opacity-100"
+                  size="icon"
+                  className="studio-collapse absolute top-2.5 left-3 size-8 flex-none rounded-md text-muted-foreground opacity-0 transition-none hover:bg-accent hover:text-foreground hover:opacity-100 focus-visible:opacity-100"
                   aria-label="展开侧栏"
                   aria-expanded={false}
                   aria-controls="studio-navigation"
@@ -180,15 +185,15 @@ function SidebarBody({
                 />
               }
             >
-              <PanelLeftIcon aria-hidden="true" className="size-[15px]" />
+              <PanelLeftIcon aria-hidden="true" />
             </TooltipTrigger>
             <TooltipContent>展开侧栏</TooltipContent>
           </Tooltip>
         ) : null}
       </SidebarHeader>
-      <SidebarContent className="studio-nav min-h-0 flex-1 flex-col gap-px overflow-x-hidden overflow-y-auto px-2 pt-1.5 pb-2.5">
+      <SidebarContent className="studio-nav min-h-0 flex-1 flex-col gap-3 overflow-x-hidden overflow-y-auto px-2 pt-1.5 pb-2.5">
         <SidebarGroup className="p-0">
-          <SidebarMenu className="gap-px">
+          <SidebarMenu className="gap-0.5">
             <SidebarMenuItem>
               <SidebarMenuButton
                 type="button"
@@ -197,10 +202,9 @@ function SidebarBody({
                 aria-expanded={showWorkflows}
                 aria-controls={!iconsOnly && project ? 'studio-workflows' : undefined}
                 aria-current={!showWorkflows && view === 'workflow' ? 'page' : undefined}
-                title={showWorkflows ? '收起工作流' : '展开工作流'}
                 tooltip={iconsOnly ? '工作流' : undefined}
                 onClick={onToggleWorkflows}
-                className={cn(navItemClass, !iconsOnly && 'pr-[9px]')}
+                className={navItemClass}
               >
                 <WorkflowIcon aria-hidden="true" />
                 {!iconsOnly && (
@@ -225,8 +229,8 @@ function SidebarBody({
               {!iconsOnly && project && (
                 <div
                   className={cn(
-                    'studio-workflow-group ml-5 grid transition-[grid-template-rows,margin-bottom] duration-200 ease-[cubic-bezier(0.22,0.61,0.36,1)] motion-reduce:transition-none',
-                    showWorkflows ? 'mb-[5px] grid-rows-[1fr]' : 'mb-0 grid-rows-[0fr]',
+                    'studio-workflow-group ml-[18px] grid border-l border-sidebar-border pl-2 transition-[grid-template-rows,margin-bottom] duration-200 ease-[cubic-bezier(0.22,0.61,0.36,1)] motion-reduce:transition-none',
+                    showWorkflows ? 'mb-1 grid-rows-[1fr]' : 'mb-0 grid-rows-[0fr]',
                   )}
                   id="studio-workflows"
                   data-collapsed={!showWorkflows}
@@ -234,18 +238,18 @@ function SidebarBody({
                 >
                   <div
                     className={cn(
-                      'studio-workflow-list flex min-h-0 min-w-0 flex-col gap-px overflow-clip',
+                      'studio-workflow-list flex min-h-0 min-w-0 flex-col gap-0.5 overflow-clip',
                       workflows.length > 0 && 'is-sortable',
                     )}
                   >
                     <Button
                       type="button"
                       variant="ghost"
-                      className="studio-workflow-link is-new h-auto min-h-[30px] w-full min-w-0 justify-start gap-1.5 rounded-xl px-2.5 py-1 text-left text-xs font-normal text-primary hover:bg-accent hover:text-primary"
+                      className="studio-workflow-link is-new h-7 w-full min-w-0 justify-start gap-2 rounded-xl px-2.5 py-0 text-left text-xs font-normal text-primary hover:bg-sidebar-accent hover:text-primary"
                       onClick={(event) => onNewWorkflow(event.currentTarget)}
                     >
-                      <PlusIcon aria-hidden="true" />
                       <span className="studio-workflow-name min-w-0 flex-1 truncate">新建工作流</span>
+                      <PlusIcon aria-hidden="true" />
                     </Button>
                     {workflows.map((workflow, index) => {
                       const active = workflow.id === activeId && view === 'workflow';
@@ -264,37 +268,11 @@ function SidebarBody({
                       return (
                         <div
                           key={workflow.id}
-                          className="studio-workflow-row group/row relative flex items-center gap-0.5 transition-[transform,background-color,border-color,box-shadow] duration-150 motion-reduce:transition-none [.is-sorting_&.is-dragging]:z-[1] [.is-sorting_&.is-dragging]:rounded-xl [.is-sorting_&.is-dragging]:bg-card [.is-sorting_&.is-dragging]:shadow-md"
-                        >
-                          {workflows.length > 1 && (
-                            <Tooltip>
-                              <TooltipTrigger
-                                render={
-                                  <Button
-                                    type="button"
-                                    variant="ghost"
-                                    size="icon-sm"
-                                    className="studio-icon-btn studio-workflow-grip size-7 flex-none touch-none text-muted-foreground transition-colors opacity-0 group-hover/row:pointer-events-auto group-hover/row:opacity-100 hover:bg-accent hover:text-foreground focus-visible:pointer-events-auto focus-visible:opacity-100 [.is-dragging_&]:pointer-events-auto [.is-dragging_&]:opacity-100 [pointer-events:none] pointer-coarse:pointer-events-auto pointer-coarse:opacity-100 [@media(hover:none)]:pointer-events-auto [@media(hover:none)]:opacity-100"
-                                    aria-label={`排序工作流：${name}`}
-                                    onPointerDown={(event: ReactPointerEvent<HTMLButtonElement>) =>
-                                      startSortDrag(event, (to) => onMoveWorkflow(workflow.id, to), true)
-                                    }
-                                    onKeyDown={(event) => {
-                                      if (event.key !== 'ArrowUp' && event.key !== 'ArrowDown') return;
-                                      event.preventDefault();
-                                      onMoveWorkflow(
-                                        workflow.id,
-                                        index + (event.key === 'ArrowUp' ? -1 : 1),
-                                      );
-                                    }}
-                                  />
-                                }
-                              >
-                                <GripVerticalIcon aria-hidden="true" />
-                              </TooltipTrigger>
-                              <TooltipContent>拖动排序，或使用上下方向键</TooltipContent>
-                            </Tooltip>
+                          className={cn(
+                            'studio-workflow-row group/row relative flex items-center gap-0.5 rounded-xl transition-[transform,background-color,border-color,box-shadow] duration-150 hover:bg-sidebar-accent motion-reduce:transition-none [.is-sorting_&.is-dragging]:z-[1] [.is-sorting_&.is-dragging]:rounded-xl [.is-sorting_&.is-dragging]:bg-card [.is-sorting_&.is-dragging]:shadow-md',
+                            active && 'bg-primary/10 hover:bg-primary/10',
                           )}
+                        >
                           <Button
                             type="button"
                             variant="ghost"
@@ -338,6 +316,35 @@ function SidebarBody({
                               />
                             )}
                           </Button>
+                          {workflows.length > 1 && (
+                            <Tooltip>
+                              <TooltipTrigger
+                                render={
+                                  <Button
+                                    type="button"
+                                    variant="ghost"
+                                    size="icon-sm"
+                                    className="studio-icon-btn studio-workflow-grip size-7 flex-none touch-none text-muted-foreground transition-colors opacity-0 group-hover/row:pointer-events-auto group-hover/row:opacity-100 hover:bg-accent hover:text-foreground focus-visible:pointer-events-auto focus-visible:opacity-100 [.is-dragging_&]:pointer-events-auto [.is-dragging_&]:opacity-100 [pointer-events:none] pointer-coarse:pointer-events-auto pointer-coarse:opacity-100 [@media(hover:none)]:pointer-events-auto [@media(hover:none)]:opacity-100"
+                                    aria-label={`排序工作流：${name}`}
+                                    onPointerDown={(event: ReactPointerEvent<HTMLButtonElement>) =>
+                                      startSortDrag(event, (to) => onMoveWorkflow(workflow.id, to), true)
+                                    }
+                                    onKeyDown={(event) => {
+                                      if (event.key !== 'ArrowUp' && event.key !== 'ArrowDown') return;
+                                      event.preventDefault();
+                                      onMoveWorkflow(
+                                        workflow.id,
+                                        index + (event.key === 'ArrowUp' ? -1 : 1),
+                                      );
+                                    }}
+                                  />
+                                }
+                              >
+                                <GripVerticalIcon aria-hidden="true" />
+                              </TooltipTrigger>
+                              <TooltipContent>拖动排序，或使用上下方向键</TooltipContent>
+                            </Tooltip>
+                          )}
                           <Tooltip>
                             <TooltipTrigger
                               render={
@@ -363,32 +370,44 @@ function SidebarBody({
                 </div>
               )}
             </SidebarMenuItem>
-            {navItems.map((item) => {
-              const NavIcon = item.icon;
-              const current = view === item.view;
-              return (
-                <SidebarMenuItem key={item.view}>
-                  <SidebarMenuButton
-                    type="button"
-                    isActive={current}
-                    aria-label={iconsOnly ? item.label : undefined}
-                    aria-current={current ? 'page' : undefined}
-                    tooltip={item.label}
-                    onClick={() => onPage(item.view)}
-                    className={cn(navItemClass, !iconsOnly && 'pr-[9px]')}
-                  >
-                    <NavIcon aria-hidden="true" />
-                    {!iconsOnly && (
-                      <span className="studio-nav-label min-w-0 flex-1 truncate">{item.label}</span>
-                    )}
-                  </SidebarMenuButton>
-                </SidebarMenuItem>
-              );
-            })}
           </SidebarMenu>
         </SidebarGroup>
+        <SidebarGroup className="p-0">
+          <SidebarGroupLabel
+            className={cn('h-7 px-2.5 text-xs font-medium text-muted-foreground', iconsOnly && 'invisible')}
+            aria-hidden={iconsOnly || undefined}
+          >
+            资源
+          </SidebarGroupLabel>
+          <SidebarGroupContent>
+            <SidebarMenu className="gap-0.5">
+              {navItems.map((item) => {
+                const NavIcon = item.icon;
+                const current = view === item.view;
+                return (
+                  <SidebarMenuItem key={item.view}>
+                    <SidebarMenuButton
+                      type="button"
+                      isActive={current}
+                      aria-label={iconsOnly ? item.label : undefined}
+                      aria-current={current ? 'page' : undefined}
+                      tooltip={item.label}
+                      onClick={() => onPage(item.view)}
+                      className={navItemClass}
+                    >
+                      <NavIcon aria-hidden="true" />
+                      {!iconsOnly && (
+                        <span className="studio-nav-label min-w-0 flex-1 truncate">{item.label}</span>
+                      )}
+                    </SidebarMenuButton>
+                  </SidebarMenuItem>
+                );
+              })}
+            </SidebarMenu>
+          </SidebarGroupContent>
+        </SidebarGroup>
       </SidebarContent>
-      <SidebarFooter className="flex-none border-t border-sidebar-border p-2">
+      <SidebarFooter className="flex-none p-2">
         <ProjectMenu
           project={project}
           iconsOnly={iconsOnly}

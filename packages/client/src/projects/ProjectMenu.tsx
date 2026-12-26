@@ -2,8 +2,10 @@ import { useEffect, useRef, useState, type ReactNode, type RefObject } from 'rea
 import type { ProjectInfo } from '@weave/contracts';
 import {
   CheckIcon,
+  ChevronsUpDownIcon,
   CircleHelpIcon,
   CpuIcon,
+  FolderKanbanIcon,
   LogOutIcon,
   MonitorIcon,
   MoonIcon,
@@ -13,6 +15,7 @@ import {
   XIcon,
 } from 'lucide-react';
 import { cn } from 'cn';
+import { Avatar, AvatarFallback } from '@/components/ui/avatar';
 import { Button } from '@/components/ui/button';
 import {
   Dialog,
@@ -338,6 +341,8 @@ export default function ProjectMenu({
 }) {
   const trigger = useRef<HTMLButtonElement>(null);
   const report = notifyError;
+  const projectName = project?.name ?? '正在读取工程…';
+  const projectInitial = project ? (Array.from(project.name)[0] ?? '工') : '';
 
   async function help() {
     const bridge = desktopBridge();
@@ -360,16 +365,32 @@ export default function ProjectMenu({
               type="button"
               variant="ghost"
               className={cn(
-                'h-8 w-full justify-start gap-2.5 px-2.5 text-[13px] font-medium text-muted-foreground hover:bg-muted hover:text-foreground',
-                iconsOnly && 'justify-center px-0',
+                'h-12 w-full justify-start gap-2.5 rounded-lg px-2.5 text-left font-normal text-sidebar-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground aria-expanded:bg-sidebar-accent aria-expanded:text-sidebar-accent-foreground',
+                iconsOnly && 'justify-center gap-0 px-0',
               )}
               aria-label="工程菜单"
-              title="工程菜单"
+              title={iconsOnly ? '工程菜单' : undefined}
             />
           }
         >
-          <SettingsIcon data-icon={iconsOnly ? undefined : 'inline-start'} aria-hidden="true" />
-          {!iconsOnly && <span className="truncate">设置</span>}
+          <Avatar className="size-8" aria-hidden="true">
+            <AvatarFallback className="bg-brand-soft text-xs font-semibold text-brand">
+              {projectInitial || <FolderKanbanIcon aria-hidden="true" />}
+            </AvatarFallback>
+          </Avatar>
+          {!iconsOnly && (
+            <>
+              <span className="flex min-w-0 flex-1 flex-col text-left leading-tight">
+                <span className="truncate text-[13px] font-medium text-sidebar-foreground">
+                  {projectName}
+                </span>
+                <span className="truncate text-[11px] font-normal text-muted-foreground">
+                  {project?.path ?? '\u00a0'}
+                </span>
+              </span>
+              <ChevronsUpDownIcon aria-hidden="true" className="text-muted-foreground" />
+            </>
+          )}
         </DropdownMenuTrigger>
         <DropdownMenuContent side="top" align="start" className="w-64">
           <DropdownMenuGroup>
