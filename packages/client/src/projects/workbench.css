@@ -1075,6 +1075,10 @@ fieldset.properties[disabled] {
   border-top: 1px solid var(--line);
   font-size: 12px;
 }
+.review-filter { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.review-confirmation > .review-filter:first-of-type { position: sticky; top: 0; z-index: 1; background: Canvas; padding: 8px 0; }
+.review-confirmation { overflow-wrap: anywhere; }
+.review-confirmation pre { white-space: pre-wrap; }
 .todo-body fieldset {
   min-inline-size: 0;
   margin: 0;

@@ -77,6 +77,8 @@ export type Operation = {
 };
 
 export type PublicSlot = {
+  recheck?: number;
+  originalDecision?: Values;
   id: string;
   node: string;
   status: NodeStatus;
@@ -123,6 +125,8 @@ export type CapabilityInstanceState = {
 };
 
 export type TeamTaskView = {
+  revisionIds?: string[];
+  files?: string[];
   id: string;
   title: string;
   description: string;
@@ -162,7 +166,17 @@ export type TeamNoticeView = {
   candidates?: string[];
   at: number;
 };
+export type { ReviewDetails, ReviewReply, ReviewIssue, RevisionScope } from '@weave/tool';
 export type TeamBoardView = {
+  reviews?: {
+    slot: string; candidate: string; text: string; verdict: string; passed: boolean;
+    checks?: import('@weave/tool').RevisionCheck[];
+    issues?: import('@weave/tool').ReviewIssue[];
+    evidence: import('@weave/tool').ReviewDetails['evidence'];
+    reply?: import('@weave/tool').ReviewReply;
+    scope?: import('@weave/tool').RevisionScope;
+    changes?: string[];
+  }[];
   frame: string;
   owner: string;
   instance: string;

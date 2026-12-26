@@ -1,3 +1,4 @@
+import ReviewConfirmation from './ReviewConfirmation';
 import { useSuccessToast } from '../primitives/SuccessToasts';
 import { useEffect, useState, useSyncExternalStore } from 'react';
 import type { Answer, Interaction } from '@weave/contracts';
@@ -17,6 +18,7 @@ const titles: Record<string, string> = {
   baseline: '工作区基线',
   model_interrupted: '模型中断',
   step_limit: '步骤上限',
+  review_confirmation: '打回确认',
   feedback_limit: '反馈轮次',
   judge_unresolved: '判断裁决',
   revision: '修订确认',
@@ -49,6 +51,7 @@ export function Todo({
   online: boolean;
   onClose: () => void;
 }) {
+  const review = item.kind === 'review_confirmation';
   const recovery = item.kind === 'reconciliation' && item.questions[0]?.options.some(o => o.label === '重新核对');
   const hints: Record<string, string> = {
     重新核对: '只检查现有记录，不重复执行。',
@@ -68,6 +71,7 @@ export function Todo({
       className="todo proj-dialog-layout"
       onSubmit={(e) => {
         e.preventDefault();
+        if (review) return;
         void draft.submit(refresh).then((sent) => { if (sent) notify('回答已提交'); });
       }}
     >
@@ -102,12 +106,18 @@ export function Todo({
             </button>
           </div>
         )}
-        {item.details != null && (
+        {review && <ReviewConfirmation report={item.details as import('@weave/contracts').ReviewDetails}
+          raw={answers[item.questions[0].id]?.text} disabled={busy || !online || conflict}
+          save={(reply, submit) => {
+            draft.edit({ [item.questions[0].id]: { text: JSON.stringify(reply) } });
+            if (submit) void draft.submit(refresh).then(sent => { if (sent) notify('决定已提交'); });
+          }}/>}
+        {!review && item.details != null && (
           <div className="todo-details" data-kind={item.kind}>
             <PromptDetails item={item} />
           </div>
         )}
-        {item.questions.map((q) => {
+        {!review && item.questions.map((q) => {
           const a = answers[q.id] ?? {};
           const change = (v: typeof a) => {
             const next = { ...answers, [q.id]: { ...a, ...v } };
@@ -178,9 +188,9 @@ export function Todo({
         <small className="proj-foot-status" role="status">
           {saving ? '正在保存草稿…' : syncError || '输入会自动保存，关闭窗口将保留待办。'}
         </small>
-        <button className="proj-btn primary" disabled={busy || !online || conflict}>
+        {!review && <button className="proj-btn primary" disabled={busy || !online || conflict}>
           {recovery ? '确认提交' : '提交回答'}
-        </button>
+        </button>}
       </footer>
     </form>
   );

@@ -113,7 +113,8 @@ function pendingFrom(snapshot: RunSnapshot, refs: Map<string, BottomNodeRef>): B
   return snapshot.interactions
     .filter((item) => item.status === 'Pending')
     .map((item) => {
-      const slot = refs.get(item.source);
+      const review = item.kind === 'review_confirmation' ? item.details as import('@weave/contracts').ReviewDetails : undefined;
+      const slot = refs.get(review?.binding.reviewId || item.source);
       return {
         runId: snapshot.id,
         workflowId: snapshot.workflowId,

@@ -1,4 +1,42 @@
 import { randomUUID } from 'node:crypto';
+export type ReviewIssue = {
+  id: string;
+  title: string;
+  severity: 'critical' | 'major' | 'minor' | 'suggestion';
+  reason: string;
+  impact?: string;
+  suggestion?: string;
+  locations: { path: string; line?: number }[];
+  evidenceRefs: string[];
+  previousIssueId?: string;
+  inheritedRisk?: string;
+};
+export type ReviewBinding = {
+  runId: string; frameId: string; judgeSlotId: string; reviewId: string;
+  candidateSha: string; designDigest: string; round: number;
+};
+export type RevisionCheck = { revisionId: string; resolved: boolean; evidenceRefs: string[]; result: string };
+export type ReviewDetails = {
+  previousScope?: RevisionScope;
+  checks?: RevisionCheck[];
+  unresolved?: { title: string; action: 'defer' | 'accept_risk' }[];
+  binding: ReviewBinding; node: string; text: string; issues: ReviewIssue[];
+  policy: { initial?: 'none' | 'all' | 'critical'; additions?: boolean; acceptRisk?: boolean };
+  problem?: string; used: number; evidence: {ref:string; tool:string; success:boolean; code?:number; excerpt?:string}[];
+};
+export type ReviewReply = {
+  binding: ReviewBinding; requestId: string;
+  action: 'revise' | 'recheck' | 'accept_current' | 'cancel';
+  reason?: string;
+  acknowledgedIssueIds?: string[];
+  decisions: { issueId: string; action: 'fix' | 'defer' | 'accept_risk'; instruction?: string; reason?: string }[];
+  additions: { text: string; location?: string; acceptance?: string }[];
+  generalInstruction?: string;
+};
+export type RevisionScope = {
+  sha: string; tasks: { id: string; issueId?: string; text: string; location?: string; acceptance?: string; instruction?: string }[];
+  generalInstruction?: string;
+};
 export type Question = {
   type: 'text' | 'single_select' | 'multi_select';
   question: string;

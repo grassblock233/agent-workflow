@@ -191,6 +191,7 @@
                   "lead",
                   "feedback"
                 ],
+                "reviewConfirmation": { "initial": "none", "additions": true, "acceptRisk": true },
                 "limit": 3
               },
               {

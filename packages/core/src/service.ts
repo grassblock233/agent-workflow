@@ -1717,7 +1717,7 @@ export class Service {
         run = job.run;
       const fields = { version: job.version, seq: job.seq, updatedAt: job.updatedAt };
       const runFields = { status: run.status, revision: run.revision, feedbackLimit: run.feedbackLimit };
-      const states = allSlots(job).map((s) => [s, { status: s.status, revision: s.revision }] as const);
+      const states = allSlots(job).map((s) => [s, { status: s.status, revision: s.revision, reviewResume: s.reviewResume }] as const);
       const boards = job.boards ? rollbackSnapshot(job.boards) : undefined;
       const interactions = rollbackSnapshot(job.interactions);
       const operations = rollbackSnapshot(job.operations);

@@ -12,8 +12,10 @@ const design = '点击删除打开确认框。\n\n取消不发请求，确认后
 const brief = '删除前用户可以确认或取消。';
 const failed = '未通过。快速双击产生两次请求。';
 const passed = '通过。取消、确认和快速双击均符合设计。';
-function flow() {
-  return JSON.parse(readFileSync('templates/workflows/task-execution/text.json', 'utf8')) as {
+function flow(confirmation = false) {
+  // Exercise saved workflows from before review confirmation was introduced.
+  return JSON.parse(readFileSync('templates/workflows/task-execution/text.json', 'utf8'),
+    (key, value) => !confirmation && key === 'reviewConfirmation' ? undefined : value) as {
     graph: Graph;
     name: string;
   };
@@ -214,6 +216,50 @@ test('G07 审查待核实但判断为是，明确选择未受审后无交付权�
   assert.equal(s.snapshot(runId).status, 'completed');
   assert.deepEqual(s.snapshot(runId).deliveries, []);
   await assert.rejects(s.repositories.overview(runId), /DELIVERY_NOT_FOUND/);
+});
+
+test('确认型回边拦住判断误放行，重审后接受风险仍无交付权限', async t => {
+  const {s,workspaceId} = environment(t,[
+    ...analysis(),plan('A'),answer('计划'),...start('A'),...work('delete.txt'),...review('pending'),
+    answer('',call('candidate_diff')),
+    (r: Request) => {
+      const { ref } = JSON.parse((r.messages.at(-1)!.content[0] as {content:string}).content);
+      return answer('',call('submit_review',{verdict:'failed', evidenceRefs:[ref], issues:[{
+        title:'快速双击',severity:'major',reason:failed,locations:[],evidenceRefs:[ref],
+      }]}));
+    },
+    answer(failed),answer(JSON.stringify({result:true})),
+  ]);
+  t.after(() => s.close());
+  const workflowId = s.library.publish('workflows',flow(true)).id;
+  const {runId} = await s.start({workspaceId,workflowId});
+  const pending = async () => {
+    await s.idle();
+    return s.snapshot(runId).interactions.find(q => q.status === 'Pending')!;
+  };
+  reply(s,await pending(),'批准');
+  const initial = await pending();
+  assert.equal(initial.kind,'review_confirmation');
+  const first = initial.details as import('@weave/tool').ReviewDetails;
+  assert.ok(first.problem);
+  const send = (q: typeof initial, action:string, acknowledgedIssueIds:string[] = []) =>
+    s.answer(q.id,q.revision,{[q.questions[0].id]:{text:JSON.stringify({
+      binding:(q.details as import('@weave/tool').ReviewDetails).binding,requestId:q.id,action,
+      reason:'人工核对',acknowledgedIssueIds,
+    })}});
+  assert.throws(() => send(initial,'accept_current'));
+  send(initial,'recheck');
+  const next = await pending();
+  assert.equal(next.kind,'review_confirmation');
+  const report = next.details as import('@weave/tool').ReviewDetails;
+  assert.equal(report.binding.candidateSha,first.binding.candidateSha);
+  assert.throws(() => send(next,'accept_current'));
+  send(next,'accept_current',report.issues.map(i => i.id));
+  await s.idle();
+  const view = s.snapshot(runId);
+  assert.equal(view.status,'completed',view.reason);
+  assert.deepEqual(view.deliveries,[]);
+  assert.deepEqual(view.boards![0].reviews?.map(r => r.verdict),['pending','failed']);
 });
 
 test('G08 同根两项交付按 ID 隔离文件、预览、下载和快进确认', async (t) => {

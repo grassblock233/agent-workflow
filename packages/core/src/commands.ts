@@ -1,3 +1,5 @@
+import { isDeepStrictEqual } from 'node:util';
+import { applyReview } from './runs/review';
 import { Conflict, type Versioned } from '@weave/dao';
 import { consume, ok, submit, type Finished } from '@weave/tool';
 import { frames, slots, terminal, type Slot, type Values } from '@weave/workflow';
@@ -75,6 +77,9 @@ export function answer(
   if (!runId) throw Error('INTERACTION_NOT_FOUND');
   return deps.change(runId, ({ job, engine, rt }) => {
     const item = job.interactions[id];
+    if (item?.kind === 'review_confirmation' && !draft && decision === undefined &&
+        item.status === 'Consumed' && expected === item.revision - 2 &&
+        isDeepStrictEqual(item.answer, deps.clean(input))) return deps.clean(item);
     if (
       !item ||
       item.status !== 'Pending' ||
@@ -123,9 +128,15 @@ export function answer(
       if (raw && (!/^\d+$/.test(raw) || Number(raw) < 1 || Number(raw) > maximum))
         throw Error('INVALID_OUTPUT_LIMIT 1-' + maximum);
     }
+    const review = item.kind === 'review_confirmation';
+    if (review) value = deps.clean(input);
     submit(item, expected, value, draft);
     if (!draft) {
-      if (item.kind === 'feedback_limit' && consume(item)[0][0] === '终止')
+      if (review) {
+        const action = applyReview(job, slot, item.details as import('@weave/tool').ReviewDetails, consume(item)[0][0]);
+        if (action === 'cancel') engine.command(job.run, 'cancel');
+        else engine.wake(job.run, id);
+      } else if (item.kind === 'feedback_limit' && consume(item)[0][0] === '终止')
         engine.command(job.run, 'cancel');
       else engine.wake(job.run, id);
     }

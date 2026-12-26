@@ -31,6 +31,10 @@
 
 `stream.delta` 事件的 `payload.invocationId` 关联角色调用。模型片段在 `payload.payload` 中携带 `requestId`、`nodeInvocationId`、`instance`、`role`、`type` 和 `text`。`text`、`reasoning`、`reasoning-summary` 三种类型分别传递业务正文、模型思考和推理摘要，按请求和类型独立脱敏。`payload.payload.publicSpeaker` 仅随被点名且未配置工具的参与者业务正文发送，提供 `role`、`nodeInvocationId`、`discussion`、`topic` 和可选的 `round`。流式片段只供临时预览，正式发言以 `discussion.speech` 为准。按编排节点的执行槽查询轨迹时，分页前合入该槽调用的编排器记录，返回行的 `nodeInvocationId` 为该槽 ID。按编排器实例作用域查询仍返回该作用域的原始记录。本机轨迹仅按节点过滤且未指定调用或证据时，业务行可带 `detail.localThought`，其中 `reasoning` 是脱敏思考，`summary` 是供应商返回的推理摘要。重连时按[事件游标](../../packages/http/README.md#本机-api)补读并刷新快照。
 
+打回确认使用 `review_confirmation`，唯一文本题的 `text` 传入序列化的 `ReviewReply`。外层 `expectedVersion` 对应待办版本，内层回传 `details.binding` 和唯一 `requestId`。草稿不触发动作。正式回答支持 `revise`、`recheck`、`accept_current` 和 `cancel`。修改时每个问题恰有一个决定，补充任务的正文不能为空。接受成果要求完整问题 ID 列表和理由。同版本同内容重试返回已消费的回执。快照 `boards[].reviews` 提供原报告、证据、决定和修订清单，字段见[运行契约](../../packages/contracts/src/runs.ts)。
+
+修订合并后由 `revision_scope` 单选待办绑定 `base`、`sha`、`scope`、`files`、`extra` 和 `diff`。`details.findings[]` 包含 `path`、`reason`、`impact`，行级发现还包含 `side`（原版或新版）、从 1 开始的 `line` 和 `text`。`warning` 表示覆盖不完整。客户端使用待办实际返回的选项 ID 提交，旧记录可缺少新字段。
+
 ## 3. 失败与重试
 
 参数错误返回 400，来源与授权错误返回 403，缺失资源返回 404，版本、幂等、工程占用或工程路径冲突返回 409，锁工具不可用返回 503。响应中的 `code` 标识原因，`currentVersion` 可用时指出服务端版本。工程锁竞争为 `PROJECT_BUSY`；目录权限不足、锁工具不可用、路径被替换与清单身份不符分别为 `PROJECT_LOCK_PERMISSION`（403）、`PROJECT_LOCK_UNAVAILABLE`（503）、`PROJECT_PATH_CHANGED`（409）与 `PROJECT_IDENTITY_MISMATCH`（409），失效或过期的页面句柄为 `PROJECT_LEASE_INVALID`、`PROJECT_LEASE_EXPIRED` 或 `PROJECT_LEASE_MISSING`。状态命令成功只表示已受理。运行的最终状态从最新快照读取。界面重连见[浏览器同步](../reference/browser-sync.md)。

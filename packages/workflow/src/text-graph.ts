@@ -51,7 +51,7 @@ export type TextGraph = {
     | Extract<Edge, {kind:'memory'}>
     | { kind: 'data'; from: [string, string]; to: [string, string] }
     | { kind: 'control'; from: string; to: string; branch?: 'yes' | 'no' }
-    | { kind: 'feedback'; from: [string, 'yes' | 'no']; to: [string, string]; limit?: number }
+    | { kind: 'feedback'; from: [string, 'yes' | 'no']; to: [string, string]; reviewConfirmation?: import('./graph').BackEdge['reviewConfirmation']; limit?: number }
   ))[];
 };
 export type TextParameter = {
@@ -409,7 +409,7 @@ export function prepareTextGraph(
           'kind',
           'from',
           'to',
-          ...(edge?.kind === 'control' ? ['branch'] : edge?.kind === 'feedback' ? ['limit'] : []),
+          ...(edge?.kind === 'control' ? ['branch'] : edge?.kind === 'feedback' ? ['limit','reviewConfirmation'] : []),
         ],
         path,
       );
@@ -436,7 +436,7 @@ export function prepareTextGraph(
         if (branch !== 'yes' && branch !== 'no') throw Error(path + ' INVALID_BRANCH ' + id);
         const when = branch === 'yes';
         if (rest.kind === 'feedback')
-          return { kind: 'feedback', from, to, when, map: { [rest.to[1]]: branch }, limit: rest.limit ?? 3 };
+          return { kind: 'feedback', from, to, when, map: { [rest.to[1]]: branch }, limit: rest.limit ?? 3, ...(rest.reviewConfirmation !== undefined && { reviewConfirmation: rest.reviewConfirmation }) };
         if (rest.kind === 'control') return { kind: 'control', from, to, when };
         return { ...structuredClone(rest), when };
       }

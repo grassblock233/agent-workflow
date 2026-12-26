@@ -1,3 +1,4 @@
+import { ReviewHistory } from './ReviewHistory';
 import { useEffect, useMemo, useRef, useState, type ComponentProps, type ReactNode } from 'react';
 import WorkflowResult from './WorkflowResult';
 import type { Interaction, PublicFrame } from '@weave/contracts';
@@ -155,6 +156,7 @@ export function NodeInspector({
   const [pinnedRound, setPinnedRound] = useState<string | null>(null);
   const shownRound = selectNodeRound(rounds, pinnedRound);
   const slot = shownRound?.slot;
+  const review = view.boards?.flatMap(b => b.reviews ?? []).find(r => r.slot === slot?.id);
   const latestRound = rounds.find((round) => round.current) ?? rounds.at(-1);
   const viewingLatest = !!slot && slot.id === latestRound?.slot.id;
   useEffect(() => {
@@ -244,7 +246,7 @@ export function NodeInspector({
           value={slot.id}
           options={rounds.map(({ slot: option }) => ({
             value: option.id,
-            label: `第 ${option.round} 轮${option.id === latestRound?.slot.id ? '（最新）' : ''}`,
+            label: `第 ${option.round} 轮${option.recheck ? ' · 复审 ' + option.recheck : ''}${option.id === latestRound?.slot.id ? '（最新）' : ''}`,
           }))}
           onChange={id => setPinnedRound(id === latestRound?.slot.id ? null : id)}
         />
@@ -271,6 +273,10 @@ export function NodeInspector({
         </section>
       ) : slot ? (
         <>
+          {slot.originalDecision && <details className="run-inspector-section">
+            <summary>原判断输出</summary><pre>{toText(slot.originalDecision)}</pre>
+          </details>}
+          {review && <ReviewHistory review={review} interactions={view.interactions}/>}
           {slot.reason && (slot.reason !== 'interaction' || !pending.length) && (
             <RunNotice key={JSON.stringify([slot.id, slot.reason])} kind="reason" text={slot.reason} />
           )}

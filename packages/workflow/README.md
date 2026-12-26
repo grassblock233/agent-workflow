@@ -140,6 +140,8 @@ flowchart LR
 {"kind":"feedback","from":"check","to":"revise","when":false,"map":{"task":"text"}}
 ```
 
+配置 `reviewConfirmation` 后，宿主先在判断槽收集决定，再恢复回边或重审。等待和计数见[运行快照](../../docs/backend/runs.md#2-启动与执行)。
+
 首轮使用普通输入。循环体为从目标可达且可以到达判断器的节点交集。退回只重置体内节点，旧槽保存在 `history`。每条回边单独计数，默认自动退回 3 次，边上可设为 0。到限时保留判断结果，按原等待 ID 唤醒只许可一轮。检查点保留已用次数，恢复不重复判断。
 
 ## 调度与恢复

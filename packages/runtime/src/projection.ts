@@ -53,6 +53,10 @@ export function graph(f: Frame, definition?: Graph, workflows?: ReadonlyMap<stri
     status: s.status,
     round: s.round,
     feedbackUsed: s.feedbackUsed,
+    ...(s.recheck && { recheck:s.recheck }),
+    ...(s.reviewResume || s.state.originalDecision ? {
+      originalDecision: (s.state.originalDecision ?? s.state.originalOutput ?? s.output) as PublicSlot['output'],
+    } : {}),
     reason: s.reason,
     input: s.input,
     output: s.output,
@@ -213,8 +217,8 @@ export function snapshot(j: Job): Snapshot {
   return {
     ...summary(j),
     ...(j.boards?.length ? {
-      boards: j.boards.map(({frame,owner,instance,plans,teams,leases})=>({
-        frame,owner,instance,plans,
+      boards: j.boards.map(({frame,owner,instance,plans,teams,leases,reviews})=>({
+        frame,owner,instance,plans,reviews,
         teams: teams.map(({id,generation,version,status,wakes,coordinated,invocations,members,tasks,messages,assignments,notices,claims})=>({
           id,generation,version,status,wakes,tasks,
           ...(coordinated !== undefined ? { coordinated } : {}),

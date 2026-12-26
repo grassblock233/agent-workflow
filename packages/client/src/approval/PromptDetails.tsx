@@ -1,5 +1,6 @@
 import type { Interaction, Values } from '@weave/contracts';
 import { toText } from '../api/index';
+import { ScopeDetails } from './ScopeDetails';
 
 type Task = {
   id: string;
@@ -290,6 +291,12 @@ export default function PromptDetails({ item }: { item: Interaction }) {
       </div>
     );
   }
+  if (item.kind === 'revision_scope') return (
+    <section className="stack">
+      <ScopeDetails data={data} />
+      <p>确认仅适用于本次候选，仍需独立复审。要求撤销将阻塞交付并保留现场，不会自动改写文件。</p>
+    </section>
+  );
   if (item.kind === 'team_plan') {
     const tasks = previewRecords(data.tasks);
     const members = previewRecords(data.members);
@@ -313,6 +320,7 @@ export default function PromptDetails({ item }: { item: Interaction }) {
             </summary>
             <p>依赖 {previewTextList(t.depends).join('、') || '无'}</p>
             <p>{String(t.description)}</p>
+            {Array.isArray(t.revisionIds) && <p>关联修订 {t.revisionIds.join('、')} · {previewTextList(t.files).join('、')}</p>}
             <p>交付目标　{String(t.target)}</p>
             <p>验证　{String(t.verification)}</p>
           </details>
