@@ -356,12 +356,14 @@ test('后台任务按工程聚合，只统计非终态或仍有待处理交互�
 
 test('主题与标题栏样式：浅/深色变量、拖动区域与焦点可见性', () => {
   const root = fileURLToPath(new URL('../../../', import.meta.url));
-  const tokens = readFileSync(root + 'packages/client/src/theme/tokens.css', 'utf8');
+  const appCss = readFileSync(root + 'packages/client/src/styles/app.css', 'utf8');
   const pages = readFileSync(root + 'apps/desktop/pages/pages.css', 'utf8');
   const desktop = readFileSync(root + 'packages/client/src/desktop/desktop.css', 'utf8');
-  assert.match(tokens, /:root\[data-theme='light'\]/);
-  assert.match(tokens, /:root\[data-theme='dark'\]/);
-  assert.match(tokens, /@media \(prefers-color-scheme: dark\)/);
+  assert.match(appCss, /:root\s*\{[^}]*color-scheme:\s*light/s);
+  assert.match(appCss, /\.dark\s*\{\s*color-scheme:\s*dark/);
+  assert.match(appCss, /light-dark\(/);
+  assert.match(appCss, /\[data-accent='green'\]/);
+  assert.match(appCss, /--primary:\s*var\(--brand\)/);
   assert.match(pages, /:root\[data-theme='dark'\]/);
   assert.match(pages, /\.page-bar/);
   assert.match(desktop, /--desktop-titlebar-height: 36px/);
