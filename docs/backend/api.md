@@ -72,9 +72,9 @@
 
 `model_interrupted` 待办返回原因代码、角色和请求额度，若存在对应请求还会提供请求标识及已上报用量。第一题选择“重新请求”或“结束调用”。第二题可通过 `text` 指定从 1 到 `details.maxOutput` 的十进制整数。重新请求使用最近完整步骤，新额度只在这次调用内生效。中断前的片段不作为下一次工具输入。
 
-必需技能被停用或授权撤销时，运行服务把受影响根运行置为系统暂停，原因写入快照的 `reason`，该运行不再调度新节点。条件恢复后服务按[恢复条件](runs.md#23-谁负责恢复)重新核验并自动恢复原根运行；工作台不提供手动暂停或继续。等待中的其他交互保留，终止请求优先于迟到的恢复通知。终态运行不接受运行控制或恢复请求。
+必需技能被停用或授权撤销时，运行服务把受影响根运行置为系统暂停，原因写入快照的 `reason`，该运行不再调度新节点。条件恢复后服务按[恢复条件](runs.md#23-谁负责恢复)重新核验并自动恢复原根运行，人工保持期间除外。等待中的其他交互保留，终止请求优先于迟到的恢复通知。终态运行不接受运行控制或恢复请求。
 
-运行控制仅提供终止：`POST /api/v1/runs/:id/cancel` 请求取消当前根运行。响应是受理结果，最终状态从最新快照读取。`POST /projects/:id/runs` 发现同工程与工作流已有未结束根运行时返回该运行，不创建第二个。
+对本机活动根运行发送 `POST /api/v1/runs/:id/pause`、`POST /api/v1/runs/:id/resume` 或 `POST /api/v1/runs/:id/cancel`，携带 `Idempotency-Key` 和 `expectedVersion`。暂停期间快照以 `manualHold` 表示人工保持，`pauseCodes` 汇总原因码。`actions` 指示可请求的操作，继续需要稳定暂停并重新检查阻塞条件。工程运行在服务恢复并取得运行租约前拒绝手动暂停和继续，返回 `PROJECT_RECOVERY_PENDING`。响应是受理结果，最终状态从最新快照读取。`POST /projects/:id/runs` 发现同工程与工作流已有未结束根运行时返回该运行，不创建第二个。
 
 `POST /api/v1/runs/:id/messages` 发送团队消息，body 为 `{expectedVersion, teamId, to, body, wake?, task?, replyTo?}`。`teamId` 必须是当前代次团队，`to` 是未释放成员 ID 或编排器实例 ID，`wake` 缺省为真。响应包含消息 ID、顺序号、接收状态与是否解除等待；`accepted` 只表示收件箱接受，领取仍由成员调用完成。计划尚未批准、团队已交接或关闭、目标属于旧代或已释放成员时拒绝；终态运行返回 `RUN_TERMINAL`，版本过期返回 `VERSION_CONFLICT`。同一 `Idempotency-Key` 重试不重复记录，消息查看不改变 `delivered`。
 

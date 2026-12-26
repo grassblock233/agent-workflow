@@ -305,6 +305,7 @@ export default function ProjectShell({
   const [skillPrompt,setSkillPrompt]=useState<{workflowId:string;choices:Choice[];error?:string}>();
   const [starting, setStarting] = useState<string>();
   const [cancelling, setCancelling] = useState<string>();
+  const [controlling, setControlling] = useState<string>();
   const [overviews,setOverviews]=useState<Record<string,OverviewState|undefined>>({});
   const [snapshot, setSnapshot] = useState<SnapshotContext>();
   const [snapshotView, setSnapshotView] = useState<RunViewState>({});
@@ -1844,6 +1845,24 @@ export default function ProjectShell({
     void refreshRuns();
   }
 
+  async function controlActiveRun(action: 'pause' | 'resume') {
+    const run = activeStreamView;
+    if (snapshot || !run?.live || run.workflowId !== activeId || controlling || cancelling ||
+        !run.actions.includes(action)) return;
+    setControlling(run.id);
+    try {
+      await projects.controlRun(run.id, action, run.version);
+    } catch (error) {
+      report(errorCode(error) === 'VERSION_CONFLICT'
+        ? '运行状态已变化，刷新后请重新确认。'
+        : simpleError(error, '请检查运行状态和问题面板后重试。'));
+    } finally {
+      setControlling(undefined);
+      activeStream.refresh();
+      void refreshRuns();
+    }
+  }
+
   async function cancelActiveRun() {
     const run = activeStreamView ?? boundSummary;
     if (snapshot || !activeId || !boundRunId || cancelling || !run || run.workflowId !== activeId ||
@@ -2799,11 +2818,28 @@ export default function ProjectShell({
                   {phase === 'waiting'
                     ? '等待中'
                     : phase === 'paused'
-                      ? '已暂停'
+                      ? activeStreamView?.status === 'pausing' ? '暂停中'
+                        : activeStreamView?.manualHold ? '手动暂停'
+                        : activeStreamView?.pauseCodes?.includes('MODEL_REQUEST_FAILED') ? '请求失败，可继续'
+                        : '系统暂停'
                       : phase === 'cancelling'
                         ? '终止中'
                         : '执行中'}
                 </span>
+                {activeStreamView?.live && !terminating && (['pause', 'resume'] as const)
+                  .filter((action) => activeStreamView.actions.includes(action))
+                  .map((action) => (
+                    <button
+                      key={action}
+                      type="button"
+                      className="proj-btn"
+                      disabled={!!expanded || !!controlling || !!activeStream.loadingError}
+                      onClick={() => void controlActiveRun(action)}
+                      title={action === 'pause' ? '停止新调度，等待在途步骤完成' : '复核恢复条件并继续本次运行'}
+                    >
+                      {action === 'resume' ? '继续' : phase === 'paused' ? '保持暂停' : '暂停'}
+                    </button>
+                  ))}
                 <button
                   type="button"
                   className="proj-btn danger studio-terminate"

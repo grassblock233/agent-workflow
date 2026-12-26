@@ -85,8 +85,20 @@ export type Run = {
     | 'failed'
     | 'blocked';
   reason?: string;
+  /** User intent survives automatic recovery and independent system blockers. */
+  manualHold?: boolean;
+  pauseReasons?: string[];
   feedbackLimit: number;
 };
+export function pauseReasons(run: Run): string[] {
+  return run.pauseReasons ?? (run.reason ? [run.reason] : []);
+}
+
+export function addPauseReason(run: Run, reason: string) {
+  run.pauseReasons = [...new Set([...pauseReasons(run), reason])];
+  run.reason = reason;
+}
+
 export type Outcome =
   | { status:'return'; owner:string; reason:string }
   | { status: 'completed'; output: Values }
@@ -652,8 +664,7 @@ export function createWorkflow(opts: Options) {
         for (const s of slots(f)) if (s.status === 'paused') s.status = 'pending';
       run.status = 'running';
     } else if (action === 'pause') {
-      if (!['running', 'waiting'].includes(run.status)) throw Error('NOT_RUNNING');
-      run.status = 'pausing';
+      if (run.status === 'running' || run.status === 'waiting') run.status = 'pausing';
     } else {
       run.status = 'cancelling';
       const controller = controllers.get(run.id);

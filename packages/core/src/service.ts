@@ -6,6 +6,7 @@ import { realpathSync, statSync } from 'node:fs';
 import { TerminalManager, type TerminalManagerOptions } from '@weave/terminal';
 import {
   createWorkflow,
+  pauseReasons,
   frames,
   kinds,
   operators,
@@ -689,7 +690,7 @@ export class Service {
   retryRecovery(projectId?: string): ProjectRecoveryPending[] {
     for (const { job } of this.live.values()) {
       if (projectId && projectId !== job.workspaceId) continue;
-      if (job.run.status === 'paused' && job.run.reason === 'GIT_BASE_UNAVAILABLE')
+      if (job.run.status === 'paused' && !job.run.manualHold && job.run.reason === 'GIT_BASE_UNAVAILABLE')
         this.control(job.run.id, job.version, 'resume');
     }
     if (projectId !== undefined) {
@@ -765,13 +766,12 @@ export class Service {
         holdLocks: (paths) => this.config.locks.hold(paths),
         session: (id) => this.session(id),
         persist: (job, event) => this.persist(job, event),
-        liveDelete: (id) => this.live.delete(id),
         schedule: (id) => this.schedule(id),
         resume: (id) => {
           const job = this.live.get(id)?.job ?? this.load(id);
           this.control(id, job.version, 'resume');
         },
-        pauseResolved: (job) => systemPauseReason(job.run.reason) && this.systemPauseResolved(job),
+        pauseResolved: (job) => this.systemPauseResolved(job),
         retainRun: (runId, workspaceId) => {
           if (this.runLeases.has(runId)) return;
           const recoveryHandle = acquired.get(workspaceId);
@@ -1637,7 +1637,7 @@ export class Service {
         .then(() => {
           if (terminal(job.run.status)) this.live.delete(id);
           else if (job.run.status === 'paused') {
-            if (requiredSkillPause(job.run.reason)) this.recheckSystemPauses(job.workspaceId);
+            if (systemPauseReason(job.run.reason)) this.recheckSystemPauses(job.workspaceId);
           } else if (job.run.status === 'waiting') {
             for (const q of Object.values(job.interactions))
               if (q.status === 'Answered' && engine.wake(job.run, q.id)) this.schedule(id);
@@ -1716,7 +1716,10 @@ export class Service {
       const { job } = session,
         run = job.run;
       const fields = { version: job.version, seq: job.seq, updatedAt: job.updatedAt };
-      const runFields = { status: run.status, revision: run.revision, feedbackLimit: run.feedbackLimit };
+      const runFields = {
+        status: run.status, revision: run.revision, feedbackLimit: run.feedbackLimit,
+        reason: run.reason, manualHold: run.manualHold, pauseReasons: run.pauseReasons,
+      };
       const states = allSlots(job).map((s) => [s, { status: s.status, revision: s.revision, reviewResume: s.reviewResume }] as const);
       const boards = job.boards ? rollbackSnapshot(job.boards) : undefined;
       const interactions = rollbackSnapshot(job.interactions);
@@ -1737,14 +1740,10 @@ export class Service {
     });
   }
   control(id: string, expected: number, action: 'pause' | 'resume' | 'cancel', reason?: string) {
-    if (action === 'resume') {
-      let job: Job | undefined;
-      try {
-        job = this.load(id);
-      } catch {
-        job = this.live.get(id)?.job;
-      }
-      if (job && this.requiredSkillDisabled(job)) throw Error('SKILL_DISABLED');
+    if (action !== 'cancel' && !this.runLeases.has(id) && !this.recovering) {
+      const job = this.live.get(id)?.job ?? this.load(id);
+      if (!terminal(job.run.status) && this.projects.classifyWorkspace(job.workspaceId).kind !== 'legacy')
+        throw new Conflict('PROJECT_RECOVERY_PENDING');
     }
     return controlCommand(
       id,
@@ -1756,6 +1755,17 @@ export class Service {
         schedule: (runId) => this.schedule(runId),
       },
       action === 'pause' && reason !== undefined ? reason : undefined,
+      (job) => {
+        if (this.requiredSkillDisabled(job)) throw Error('SKILL_DISABLED');
+        for (const blocker of pauseReasons(job.run)) {
+          if (systemPauseReason(blocker) && !blocker.startsWith('MODEL_UNAVAILABLE MODEL_UNAVAILABLE ') &&
+              !this.blockerResolved(job, blocker))
+            throw Error(blocker.split(' ')[0]);
+          if (blocker === 'BACKGROUND_EXIT_UNKNOWN' && Object.values(job.operations).some(
+            (op) => op.kind === 'shell' && op.intent.background && op.status === 'unknown',
+          )) throw Error('BACKGROUND_EXIT_UNKNOWN');
+        }
+      },
     );
   }
   workspacePolicyChanged(id: string) {
@@ -1789,9 +1799,13 @@ export class Service {
       }
     }
   }
-  /** 当前系统暂停原因是否已全部解除；只认可核实的恢复条件。 */
   private systemPauseResolved(job: Job): boolean {
-    const reason = job.run.reason ?? '';
+    const reasons = pauseReasons(job.run);
+    return !job.run.manualHold && reasons.length > 0 &&
+      reasons.every((reason) => this.blockerResolved(job, reason));
+  }
+
+  private blockerResolved(job: Job, reason: string): boolean {
     if (requiredSkillPause(reason)) return !this.requiredSkillDisabled(job);
     if (reason.startsWith('MODEL_UNAVAILABLE')) {
       const [, code, id] = reason.split(' ');

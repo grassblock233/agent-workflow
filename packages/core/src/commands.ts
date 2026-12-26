@@ -2,7 +2,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { applyReview } from './runs/review';
 import { Conflict, type Versioned } from '@weave/dao';
 import { consume, ok, submit, type Finished } from '@weave/tool';
-import { frames, slots, terminal, type Slot, type Values } from '@weave/workflow';
+import { addPauseReason, frames, slots, terminal, type Slot, type Values } from '@weave/workflow';
 import { inspectGit, verifyTree, type Tree } from '@weave/workflow-modules/task-execution';
 import { allSlots, memberShellWaits, canReconcile, evidence, summary, type Job } from '@weave/runtime/host';
 import type { Answer, ShellDecision, ShellPolicy, Summary, Workspace } from './public';
@@ -29,11 +29,20 @@ export function control(
   action: 'pause' | 'resume' | 'cancel',
   deps: ChangeDeps & { afterCommit(fn: () => void): void; schedule(id: string): void },
   reason?: string,
+  validateResume?: (job: Job) => void,
 ): Summary {
   return deps.change(id, ({ job, engine }) => {
     if (job.version !== expected) throw new Conflict('VERSION_CONFLICT', job.version);
-    if (action === 'pause' && reason !== undefined) job.run.reason = reason;
-    else if (action === 'resume') job.run.reason = undefined;
+    const run = job.run;
+    if (action === 'pause') {
+      if (reason === undefined) run.manualHold = true;
+      else addPauseReason(run, reason);
+    } else if (action === 'resume' && run.status === 'paused') {
+      validateResume?.(job);
+      delete run.manualHold;
+      delete run.pauseReasons;
+      delete run.reason;
+    }
     engine.command(job.run, action);
     deps.afterCommit(() => deps.schedule(id));
     return summary(job);

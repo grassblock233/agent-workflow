@@ -48,6 +48,7 @@ import {
   binaryOutput,
   slots,
   type Run,
+  addPauseReason,
   type Frame,
   type Slot,
   type Execution,
@@ -1043,8 +1044,14 @@ export class Runtime {
     const message = errorMessage(error);
     const code = modelPauseCode(error) ?? 'MODEL_UNAVAILABLE';
     const id = model?.credential ?? model?.id ?? message.split(' ').slice(1).join(' ');
-    this.job.run.status = 'pausing';
-    this.job.run.reason = 'MODEL_UNAVAILABLE ' + code + ' ' + (id || '');
+    const run = this.job.run;
+    if (ctx.signal.aborted || run.status === 'cancelling') return { status: 'cancelled' as const };
+    run.status = 'pausing';
+    if (code === 'MODEL_UNAVAILABLE') {
+      const failure = /^[A-Z][A-Z0-9_]{1,63}$/.test(message) ? message : 'MODEL_REQUEST_FAILED';
+      addPauseReason(run, 'MODEL_REQUEST_FAILED ' + failure);
+      ctx.slot.reason = failure;
+    } else addPauseReason(run, 'MODEL_UNAVAILABLE ' + code + ' ' + (id || ''));
     try {
       ctx.save('model.unavailable');
     } catch {
@@ -1351,6 +1358,7 @@ export class Runtime {
     const config = ctx.node.config;
     const retries = Number(config.retries ?? 1);
     while (state.result === undefined) {
+      if (ctx.paused()) return { status: 'paused' };
       const request = judgeRequest(ctx, model);
       let reply;
       try {

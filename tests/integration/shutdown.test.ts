@@ -32,6 +32,36 @@ async function start(s: Service, id: string) {
   const f = s.library.publish('workflows', { name: '验证', graph });
   return (await s.start({ workspaceId: id, workflowId: f.id })).runId;
 }
+test('手动暂停期间回答，重启后只在显式继续时消费一次', async (t) => {
+  const { s, workspaceId, create, requests } = environment(t, [
+    answer('', call('ask_user', { questions: [{ type: 'text', question: '继续？' }] })),
+    answer('完成'),
+  ]);
+  const id = await start(s, workspaceId);
+  await s.idle();
+  const waiting = s.snapshot(id);
+  assert.ok(waiting.actions.includes('pause'));
+  s.control(id, waiting.version, 'pause');
+  await s.idle();
+  reply(s, waiting.interactions[0], '好');
+  await s.idle();
+  await s.close();
+  const next = create();
+  t.after(() => next.close());
+  next.recover();
+  await next.idle();
+  const held = next.snapshot(id);
+  assert.equal(held.status, 'paused');
+  assert.equal(held.manualHold, true);
+  assert.equal(held.interactions[0].status, 'Answered');
+  assert.equal(requests.length, 1);
+  next.control(id, held.version, 'resume');
+  assert.throws(() => next.control(id, held.version, 'resume'), /VERSION_CONFLICT/);
+  await next.idle();
+  assert.equal(next.snapshot(id).status, 'completed');
+  assert.equal(requests.length, 2);
+});
+
 test('正常关闭清理待答实例的后台进程，退出通知在恢复后只投递一次', async (t) => {
   const { s, workspaceId, create, requests } = environment(t, [
     answer(
@@ -209,7 +239,11 @@ test('异常退出时只有后台启动记录，转入未知状态并禁止重�
   const v = next.snapshot(id);
   assert.equal(v.reason, 'BACKGROUND_EXIT_UNKNOWN');
   assert.equal(v.operations[0].status, 'unknown');
-  assert.equal(v.actions.length, 0);
+  assert.equal(v.status, 'paused');
+  assert.deepEqual(v.actions, ['pause', 'cancel']);
+  assert.equal(v.operations[0].canReconcile, true);
+  assert.throws(() => next.control(id, v.version, 'resume'), /BACKGROUND_EXIT_UNKNOWN/);
+  assert.equal(v.interactions[0].status, 'Pending');
   assert.equal(requests.length, 1);
   assert.throws(() => next.remove(id, v.version));
 });

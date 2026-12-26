@@ -43,6 +43,8 @@ export type Summary = {
   version: number;
   lastEventSeq: number;
   status: Run['status'];
+  manualHold?: boolean;
+  pauseCodes?: string[];
   title: string;
   workspaceId: string;
   workflowId: string;

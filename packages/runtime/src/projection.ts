@@ -1,4 +1,4 @@
-import { terminal, frames, slots, memoryConfig, type Frame, type Graph, type Slot } from '@weave/workflow';
+import { terminal, frames, slots, memoryConfig, pauseReasons, type Frame, type Graph, type Slot } from '@weave/workflow';
 import { emptyPool } from './memory/pool';
 import { usage } from '@weave/log';
 import { getWorkspace, type Job } from './runtime';
@@ -89,11 +89,18 @@ export function summary(j: Job): Summary {
     createdAt: j.createdAt,
     updatedAt: j.updatedAt,
     pending: Object.values(j.interactions).filter((i) => i.status === 'Pending').length,
+    ...(['paused', 'pausing'].includes(j.run.status) ? {
+      manualHold: !!j.run.manualHold,
+      pauseCodes: [...new Set(pauseReasons(j.run)
+        .map((reason) => reason.split(' ')[0]))],
+    } : {}),
   };
 }
 export function canReconcile(j: Job, o: Operation) {
   if (o.status !== 'unknown') return false;
   if (terminal(j.run.status)) return true;
+  if (j.run.status === 'paused' && j.run.reason === 'BACKGROUND_EXIT_UNKNOWN' &&
+      o.kind === 'shell' && o.intent.background) return true;
   const source = o.source ?? o.intent.source;
   return (
     !!source &&
@@ -247,11 +254,13 @@ export function snapshot(j: Job): Snapshot {
     graph: graph(j.run.root, definition, workflows),
     interactions: Object.values(j.interactions).filter((i) => i.status !== 'Pending' || enabled.has(i.id)),
     operations: Object.values(j.operations).map((o) => ({ ...o, canReconcile: canReconcile(j, o) })),
-    actions: terminal(status)
-      ? []
-      : status === 'cancelling'
-        ? []
-        : ['cancel'],
+    actions: terminal(status) || status === 'cancelling' ? [] : [
+      ...(!j.run.manualHold ? ['pause'] : []),
+      ...(status === 'paused' && !(j.run.reason === 'BACKGROUND_EXIT_UNKNOWN' &&
+        Object.values(j.operations).some((o) => o.kind === 'shell' && o.intent.background && o.status === 'unknown'))
+        ? ['resume'] : []),
+      'cancel',
+    ],
     output: j.run.root.output,
     reason: j.run.reason,
     memoryPools: memorySnapshots(j),
