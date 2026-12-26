@@ -536,8 +536,30 @@ try {
   await page.locator('.lib-run-list .lib-row').first().waitFor();
   assert.equal(await page.locator('.lib-run-list .lib-row').count(), 2);
   assert.equal(await page.locator('.lib-run-list .lib-row').filter({ hasText: '主流程' }).count(), 2);
-  await page.locator('.lib-run-list .lib-row').first().locator('.lib-run-open').click();
+  const firstRun = page.locator('.lib-run-list .lib-row').first();
+  const runIdText = await firstRun.locator('.lib-run-id small').innerText();
+  await page.evaluate(() => {
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true,
+      value: { writeText: async text => { window.copiedId = text; } },
+    });
+  });
+  await firstRun.getByRole('button', { name: '复制运行 ID' }).click();
+  await firstRun.getByText('已复制', { exact: true }).waitFor();
+  assert.equal(await page.evaluate(() => window.copiedId), runIdText);
+  const secondRun = page.locator('.lib-run-list .lib-row').nth(1);
+  await page.evaluate(() => {
+    navigator.clipboard.writeText = async () => { throw new DOMException('Denied', 'NotAllowedError'); };
+  });
+  await secondRun.getByRole('button', { name: '复制运行 ID' }).click();
+  await secondRun.getByText('复制失败，请手动复制', { exact: true }).waitFor();
+  const manualId = secondRun.locator('.lib-run-id small');
+  await manualId.click();
+  assert.equal(await page.evaluate(() => window.getSelection().toString()), await manualId.innerText());
+  await page.evaluate(() => { delete navigator.clipboard; delete window.copiedId; });
+  await firstRun.locator('.lib-run-open').click();
   await page.waitForURL(/#project\/[^/]+\/run\/[^/]+/);
+  assert.equal(page.url().split('/').pop(), runIdText);
   assert.equal(await page.locator('.run-view').count(), 0);
   await page.locator('.studio-snapshot-pane').waitFor();
   await page.getByText(/只读快照 ·/).waitFor();
