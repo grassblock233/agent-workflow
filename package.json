@@ -19,7 +19,7 @@
     "test": "node --import tsx --test \"tests/**/*.test.ts\" \"packages/*/tests/*.test.ts\" \"apps/*/tests/*.test.ts\"",
     "verify-notes": "tsx .agents/skills/write-notes-like-deepseek/scripts/verify-agent-note-tree.ts && tsx .agents/skills/write-notes-like-deepseek/scripts/verify-agent-note-format.ts && tsx .agents/skills/write-notes-like-deepseek/scripts/verify-archived-agent-notes.ts",
     "check": "tsc --noEmit",
-    "test:e2e": "node tests/e2e/welcome.mjs && node --import tsx tests/e2e/canvas.ts && node --import tsx tests/e2e/numeric-fields.ts && node --import tsx tests/e2e/studio.mjs && node tests/e2e/library.mjs && node --import tsx tests/e2e/agent.ts && node --import tsx tests/e2e/business.ts && node --import tsx tests/e2e/team.ts && node --import tsx tests/e2e/rounds.ts && node --import tsx tests/e2e/capabilities.ts"
+    "test:e2e": "node tests/e2e/welcome.mjs && node --import tsx tests/e2e/canvas.ts && node --import tsx tests/e2e/numeric-fields.ts && node --import tsx tests/e2e/studio.mjs && node tests/e2e/library.mjs && node --import tsx tests/e2e/agent.ts && node --import tsx tests/e2e/business.ts && node --import tsx tests/e2e/team.ts && node --import tsx tests/e2e/rounds.ts && node --import tsx tests/e2e/capabilities.ts && node --import tsx tests/e2e/layout.ts"
   },
   "dependencies": {
     "@xyflow/react": "^12.10.0",
