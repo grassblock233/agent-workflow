@@ -3,7 +3,7 @@ import test from 'node:test';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import type { Catalog } from '@weave/contracts';
-import { DecisionFields } from '../src/workflow/TextFields';
+import { DecisionFields, decisionModelOptions } from '../src/workflow/TextFields';
 
 const models = [
   {
@@ -32,14 +32,7 @@ const models = [
   },
 ] as unknown as Catalog['models'];
 
-function optionLabels(select: string) {
-  return [...select.matchAll(/<option[^>]*value="([^"]*)"[^>]*>([^<]*)<\/option>/g)].map((match) => [
-    match[1],
-    match[2],
-  ]);
-}
-
-test('判断 Agent 的模型下拉只显示一个默认模型', () => {
+test('判断 Agent 的模型选项只显示一个默认模型且不再渲染原生 select', () => {
   const html = renderToStaticMarkup(
     createElement(DecisionFields, {
       config: { mode: 'judge', inputs: [], question: '是否通过？', predicate: {} },
@@ -47,12 +40,27 @@ test('判断 Agent 的模型下拉只显示一个默认模型', () => {
       patch: () => undefined,
     }),
   );
-  const modelSelect = /<select[^>]*>([\s\S]*?)<\/select>/.exec(html)?.[0] ?? '';
-  const options = optionLabels(modelSelect);
-  assert.deepEqual(options, [
-    ['', '工程默认'],
-    ['default', '默认模型'],
-    ['fast', '快速模型'],
+  assert.match(html, /判断问题/);
+  assert.match(html, /格式重试次数/);
+  assert.doesNotMatch(html, /<select/);
+  assert.deepEqual(decisionModelOptions(models), [
+    { value: '', label: '工程默认' },
+    { value: 'default', label: '默认模型' },
+    { value: 'fast', label: '快速模型' },
   ]);
-  assert.equal(options.filter(([, label]) => label === '默认模型').length, 1);
+  assert.equal(
+    decisionModelOptions(models).filter((option) => option.label === '默认模型').length,
+    1,
+  );
+  // 当前模型不在目录时保留一次“不可用”项，不与目录项重复。
+  assert.deepEqual(decisionModelOptions(models, 'gone'), [
+    { value: '', label: '工程默认' },
+    { value: 'gone', label: 'gone（不可用）' },
+    { value: 'default', label: '默认模型' },
+    { value: 'fast', label: '快速模型' },
+  ]);
+  assert.equal(
+    decisionModelOptions(models, 'fast').filter((option) => option.label === '快速模型').length,
+    1,
+  );
 });

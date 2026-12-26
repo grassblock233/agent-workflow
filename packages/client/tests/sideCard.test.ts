@@ -237,9 +237,12 @@ test('只读快照的属性页可在禁用字段之外进入子图', async (t) =
     selected: 'analysis',
   };
   const html = render(over);
-  assert.match(html, /<fieldset class="properties" disabled=""/);
-  assert.match(html, /<\/fieldset><button type="button">进入子图<\/button>/);
-  assert.doesNotMatch(html, /<button[^>]*disabled[^>]*>进入子图<\/button>/);
+  assert.match(
+    html,
+    /<fieldset[^>]*data-slot="field-set"[^>]*class="[^"]*\bproperties\b[^"]*"[^>]*disabled=""/,
+  );
+  assert.match(html, /<\/fieldset><button(?![^>]*\sdisabled=)[^>]*>进入子图<\/button>/);
+  assert.doesNotMatch(html, /<button[^>]*\sdisabled=""[^>]*>进入子图<\/button>/);
 
   // The navigation button stays usable even though the rest of the read-only form is disabled.
   const dom = new JSDOM('<main></main>', { url: 'http://localhost/' });
@@ -253,6 +256,16 @@ test('只读快照的属性页可在禁用字段之外进入子图', async (t) =
     window: dom.window,
     document,
     localStorage: dom.window.localStorage,
+    HTMLElement: dom.window.HTMLElement,
+    Element: dom.window.Element,
+    Node: dom.window.Node,
+    Event: dom.window.Event,
+    MouseEvent: dom.window.MouseEvent,
+    KeyboardEvent: dom.window.KeyboardEvent,
+    getComputedStyle: dom.window.getComputedStyle.bind(dom.window),
+    requestAnimationFrame: (callback: FrameRequestCallback) =>
+      setTimeout(() => callback(Date.now()), 0),
+    cancelAnimationFrame: (handle: ReturnType<typeof setTimeout>) => clearTimeout(handle),
     ResizeObserver: ResizeObserverStub,
     IS_REACT_ACT_ENVIRONMENT: true,
   };
@@ -287,7 +300,7 @@ test('只读快照的属性页可在禁用字段之外进入子图', async (t) =
 
 test('运行页：编辑态无记录时显示说明；有上一轮时展示过程且无重跑按钮；执行态展示节点过程', () => {
   const empty = render({ tab: 'run', mode: 'edit' });
-  assert.match(empty, /class="studio-empty"><i class="bi bi-play-fill"/);
+  assert.match(empty, /data-slot="empty"[^>]*studio-empty|studio-empty[^>]*data-slot="empty"/);
   assert.match(empty, /运行工作流后，在画布上选择节点即可查看执行过程。/);
 
   const runNode = node('a', 'agent', '编码');
@@ -302,7 +315,7 @@ test('运行页：编辑态无记录时显示说明；有上一轮时展示过�
     assert.match(html, /编码/);
   }
   const unselected = render({ tab: 'run', mode: 'running', view, frame: runFrame });
-  assert.match(unselected, /class="studio-empty"><i class="bi bi-play-fill"/);
+  assert.match(unselected, /data-slot="empty"[^>]*studio-empty|studio-empty[^>]*data-slot="empty"/);
   assert.match(unselected, /在画布上选择一个节点后，这里会显示它的执行过程。/);
   const last = render({
     tab: 'run',

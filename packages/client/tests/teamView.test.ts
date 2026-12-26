@@ -228,7 +228,7 @@ test('依赖箭头侧卡：任务对、依赖状态、阻塞原因、定位任�
   const model = context.model;
   const edge = selectedTeamEdge(model, model.edges[0].key)!.edge;
   const html = renderToStaticMarkup(createElement(TeamEdgeInspector, { context, edge }));
-  assert.match(html, /class="run-inspector team-edge-detail"/);
+  assert.match(html, /class="[^"]*run-inspector[^"]*team-edge-detail/);
   assert.match(html, /data-edge-key="m-db-&gt;m-api"/);
   assert.match(html, /任务依赖/);
   assert.match(html, /数据库迁移/);
@@ -238,8 +238,8 @@ test('依赖箭头侧卡：任务对、依赖状态、阻塞原因、定位任�
   assert.match(html, /阻塞原因：/);
   assert.match(html, /无/);
   assert.match(html, /定位到任务/);
-  assert.match(html, /class="team-member-link"[^>]*>数据库开发</);
-  assert.match(html, /class="team-member-link"[^>]*>后端开发</);
+  assert.match(html, /team-member-link[^"]*"[^>]*>数据库开发</);
+  assert.match(html, /team-member-link[^"]*"[^>]*>后端开发</);
   assert.match(html, /反向依赖（保留，调度依据任务图）|正向依赖/);
 
   // A blocked dependency lists both states and the concrete reason.
@@ -264,8 +264,8 @@ test('依赖箭头侧卡：任务对、依赖状态、阻塞原因、定位任�
     createElement(TeamEdgeInspector, { context: blockedContext, edge: blockedEdge }),
   );
   assert.match(blockedHtml, /阻塞原因：<\/small>外部依赖失败/);
-  assert.match(blockedHtml, /class="team-task-status is-verified"[^>]*>已核验/);
-  assert.match(blockedHtml, /class="team-task-status is-blocked"[^>]*>阻塞/);
+  assert.match(blockedHtml, /team-task-status[^"]*is-verified"[^>]*>已核验/);
+  assert.match(blockedHtml, /team-task-status[^"]*is-blocked"[^>]*>阻塞/);
 });
 
 test('任务：标题/状态/实际负责人/前置/阻塞原因，展开详情与只读限制', () => {
@@ -281,27 +281,27 @@ test('任务：标题/状态/实际负责人/前置/阻塞原因，展开详情�
       taskFocus: { id: 'D', at: 2 },
     }),
   );
-  assert.match(html, /class="team-task-list"/);
+  assert.match(html, /class="team-task-list\b/);
   assert.match(html, /共享任务板/);
   assert.doesNotMatch(html, /只读|修订|创建者/);
   assert.match(html, /数据库迁移/);
   assert.match(html, /后端接口/);
   assert.match(html, /集成测试/);
-  assert.match(html, /class="team-task-status is-verified"[^>]*>已核验/);
-  assert.match(html, /class="team-task-status is-running"[^>]*>执行中/);
-  assert.match(html, /class="team-task-status is-waiting"[^>]*>等待/);
-  assert.match(html, /class="team-task-status is-unclaimed"[^>]*>待认领/);
-  assert.match(html, /class="team-member-link team-task-owner"[^>]*>后端开发</);
+  assert.match(html, /team-task-status[^"]*is-verified"[^>]*>已核验/);
+  assert.match(html, /team-task-status[^"]*is-running"[^>]*>执行中/);
+  assert.match(html, /team-task-status[^"]*is-waiting"[^>]*>等待/);
+  assert.match(html, /team-task-status[^"]*is-unclaimed"[^>]*>待认领/);
+  assert.match(html, /team-member-link team-task-owner[^"]*"[^>]*>后端开发</);
   assert.match(html, /待认领/);
   assert.match(html, /拟派：测试/);
   assert.match(html, /前置：数据库迁移/);
   assert.match(html, /前置：后端接口、前端页面/);
   assert.match(html, /等待并发名额/);
   // Focused task is open and carries its full read-only detail.
-  assert.match(html, /class="team-task-item is-focused"[^>]*data-task-id="D"/);
+  assert.match(html, /team-task-item[^"]*is-focused[^"]*"[^>]*data-task-id="D"/);
   assert.match(html, /aria-expanded="true"/);
   assert.doesNotMatch(html, /依赖关系|后续任务/);
-  assert.match(html, /team-task-fold" inert/);
+  assert.match(html, /team-task-fold[^"]*"[^>]*\binert\b/);
   assert.match(html, /登录接口/);
   assert.match(html, /tree-后端开发/);
   assert.match(html, /分支 weave\/api/);
@@ -331,7 +331,7 @@ test('消息页签：按发送者/接收者筛选，解析成员名/编排器/�
   const b = board();
   const t = team();
   const html = renderToStaticMarkup(createElement(TeamMessages, { team: t, board: b, preview: false }));
-  assert.match(html, /class="team-messages"/);
+  assert.match(html, /class="team-messages\b/);
   assert.match(html, /aria-label="按发送者筛选"/);
   assert.match(html, /aria-label="按接收者筛选"/);
   assert.doesNotMatch(html, /集中展示当前代次|team-message-badge/);
@@ -383,11 +383,11 @@ test('团队图始终显示画布和共享面包屑，版本、更新提示和�
       onChange,
     }),
   );
-  assert.match(html, /class="canvas-bar run-breadcrumb team-breadcrumb"/);
+  assert.match(html, /class="canvas-bar run-breadcrumb team-breadcrumb\b/);
   assert.match(html, /aria-label="团队路径"/);
   assert.match(html, /主流程/);
-  assert.match(html, /aria-current="page">编排并执行/);
-  assert.match(html, /class="team-graph"/);
+  assert.match(html, /aria-current="page"[^>]*>编排并执行</);
+  assert.match(html, /class="team-graph\b/);
   assert.doesNotMatch(html, /hidden=""|team-bar|team-selectors|任务|team-messages|team-graph-empty/);
 
   const details = renderToStaticMarkup(createElement(TeamDetails, { context, state, onChange }));
@@ -469,20 +469,38 @@ test('团队侧卡复用普通节点过程，任务、消息和依赖详情独�
     );
   const memberHtml = renderCard('m-api');
   for (const output of [memberHtml, renderCard(TEAM_ORCHESTRATOR_ID)]) {
-    assert.match(output, /class="run-inspector run-node"/);
-    assert.match(output, /class="run-node-filter"/);
-    assert.match(output, /class="run-conversation"/);
+    assert.match(output, /class="[^"]*run-inspector[^"]*run-node/);
+    assert.match(output, /class="[^"]*run-node-filter[^"]*"/);
+    assert.match(output, /class="[^"]*run-conversation[^"]*"/);
     assert.match(output, /aria-label="节点公开过程"/);
-    assert.doesNotMatch(output, /当前等待与阻塞|相关消息|team-send|公开执行记录|team-selectors/);
+    assert.doesNotMatch(output, /当前等待与阻塞|相关消息|team-send|公开执行记录/);
   }
   assert.match(memberHtml, /后端开发/);
   assert.match(renderCard(TEAM_ORCHESTRATOR_ID), /编排并执行/);
-  assert.doesNotMatch(renderCard('m-api', false, 'run', true), /process-view/);
+  // 所有团队页签保持挂载；未激活面板隐藏且不可聚焦，内容仍保留在 DOM 中。
+  const tabPanels = (html: string) =>
+    [...html.matchAll(/<div[^>]*data-slot="tabs-content"[^>]*>/g)].map(([tag]) => tag);
+  const memberPanels = tabPanels(memberHtml);
+  assert.equal(memberPanels.length, 4);
+  assert.equal(
+    memberPanels.filter(
+      (tag) => /\shidden=""/.test(tag) && /\sinert=""/.test(tag) && /tabindex="-1"/.test(tag),
+    ).length,
+    3,
+  );
+  assert.ok(memberPanels.some((tag) => !/\shidden=""/.test(tag) && /id="studio-card-body"/.test(tag)));
+  assert.match(memberHtml, /team-selectors/);
+  // 卡片收起时内容仍挂载在 DOM 中，由 data-collapsed / inert 让它不可见、不可聚焦。
+  const collapsedCard = renderCard('m-api', false, 'run', true);
+  assert.match(collapsedCard, /process-view/);
+  const cardTag = collapsedCard.match(/<div[^>]*\bstudio-card\b[^>]*>/)?.[0] ?? '';
+  assert.match(cardTag, /data-collapsed="true"/);
+  assert.match(cardTag, /inert=""/);
   assert.match(renderCard('m-api', false, 'team'), /team-roster/);
   assert.match(renderCard('m-api', false, 'tasks'), /共享任务板/);
   assert.doesNotMatch(renderCard('m-api', false, 'messages'), /收件人|textarea|team-send/);
   const edgeHtml = renderCard(undefined, true);
-  assert.match(edgeHtml, /class="run-inspector team-edge-detail"/);
+  assert.match(edgeHtml, /class="[^"]*run-inspector[^"]*team-edge-detail/);
   assert.match(edgeHtml, /定位到任务/);
   const emptyHtml = renderCard();
   assert.match(emptyHtml, /在画布上选择一个节点/);

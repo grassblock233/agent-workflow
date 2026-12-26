@@ -203,5 +203,5 @@ test('状态文案与图标不依赖颜色，覆盖全部执行状态', () => {
   assert.equal(describeNodeStatus({ status: 'cancelled' }).label, '已终止');
   assert.equal(describeNodeStatus({ status: 'superseded' }).label, '已替换');
   for (const status of ['pending', 'running', 'expanded', 'waiting', 'paused', 'completed', 'failed', 'blocked', 'skipped', 'cancelled', 'superseded'] as const)
-    assert.ok(describeNodeStatus({ status }).icon.length > 0, status);
+    assert.ok(describeNodeStatus({ status }).icon, status);
 });

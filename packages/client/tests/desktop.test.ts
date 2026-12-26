@@ -354,24 +354,113 @@ test('后台任务按工程聚合，只统计非终态或仍有待处理交互�
   );
 });
 
-test('主题与标题栏样式：浅/深色变量、拖动区域与焦点可见性', () => {
-  const root = fileURLToPath(new URL('../../../', import.meta.url));
-  const appCss = readFileSync(root + 'packages/client/src/styles/app.css', 'utf8');
-  const pages = readFileSync(root + 'apps/desktop/pages/pages.css', 'utf8');
-  const desktop = readFileSync(root + 'packages/client/src/desktop/desktop.css', 'utf8');
+const repoRoot = fileURLToPath(new URL('../../../', import.meta.url));
+
+function readRepo(relative: string): string {
+  return readFileSync(repoRoot + relative, 'utf8');
+}
+
+/** 取 CSS 中某个 `--name: light-dark(值, 值)` 的取值对，用于核对桌面静态页与 app.css 不漂移。 */
+function lightDarkPair(css: string, name: string): string | undefined {
+  return css.match(new RegExp(`--${name}:\\s*light-dark\\(([^)]+)\\)`))?.[1]?.trim();
+}
+
+test('主题令牌：app.css 与桌面静态页统一为 .dark + data-accent 的语义色板', () => {
+  const appCss = readRepo('packages/client/src/styles/app.css');
+  const pages = readRepo('apps/desktop/pages/pages.css');
+  const windows = readRepo('apps/desktop/src/main/windows.ts');
+
   assert.match(appCss, /:root\s*\{[^}]*color-scheme:\s*light/s);
   assert.match(appCss, /\.dark\s*\{\s*color-scheme:\s*dark/);
   assert.match(appCss, /light-dark\(/);
   assert.match(appCss, /\[data-accent='green'\]/);
   assert.match(appCss, /--primary:\s*var\(--brand\)/);
-  assert.match(pages, /:root\[data-theme='dark'\]/);
+
+  // 静态页只在 .dark 上切暗色，data-accent 只切主题色；不再保留 data-theme 或系统媒体查询双轨。
+  assert.match(pages, /:root\s*\{[^}]*color-scheme:\s*light/s);
+  assert.match(pages, /\.dark\s*\{\s*color-scheme:\s*dark/);
+  assert.match(pages, /\[data-accent='green'\]/);
+  assert.match(pages, /--primary:\s*var\(--brand\)/);
   assert.match(pages, /\.page-bar/);
-  assert.match(desktop, /--desktop-titlebar-height: 36px/);
-  assert.match(desktop, /-webkit-app-region: drag/);
-  assert.match(desktop, /-webkit-app-region: no-drag/);
-  assert.match(desktop, /\.desktop-titlebar__control:focus-visible/);
-  assert.match(desktop, /\.desktop-titlebar__menu-item:focus-visible/);
-  assert.match(desktop, /@media \(prefers-reduced-motion: reduce\)/);
+  assert.equal(pages.includes('data-theme'), false);
+  assert.equal(pages.includes('prefers-color-scheme'), false);
+  for (const token of ['background', 'foreground', 'card', 'muted-foreground', 'border']) {
+    const expected = lightDarkPair(appCss, token);
+    assert.ok(expected, `app.css 缺少 --${token}`);
+    assert.equal(lightDarkPair(pages, token), expected, `pages.css 的 --${token} 与 app.css 不一致`);
+  }
+
+  // 原生窗口背景色与 --background 令牌一致，首帧前后不出现异色底。
+  const background = lightDarkPair(appCss, 'background')!;
+  const [light, dark] = background.split(',').map((value) => value.trim());
+  assert.ok(light && dark);
+  assert.ok(windows.includes(`'${dark}' : '${light}'`), 'windows.ts 的窗口背景应与 --background 一致');
+  assert.equal(windows.includes('#111214'), false);
+  assert.equal(windows.includes('#f5f6f8'), false);
+
   assert.equal(revealError('REVEAL_NOT_LOCAL').includes('下载'), true);
   assert.equal(revealError('REVEAL_FORBIDDEN').includes('当前工程'), true);
+});
+
+test('桌面标题栏：drag 区域与层叠契约保留在 app.css，视觉规则由组件与工具类表达', () => {
+  const desktop = readRepo('packages/client/src/styles/app.css');
+
+  assert.match(desktop, /-webkit-app-region: drag/);
+  assert.match(desktop, /-webkit-app-region: no-drag/);
+  assert.match(desktop, /\.desktop-titlebar\s*\{[^}]*z-index:\s*30/s);
+  assert.match(desktop, /\.desktop-frame__content\s*\{[^}]*z-index:\s*0/s);
+  assert.match(desktop, /\.desktop-frame__content\s*\{[^}]*isolation:\s*isolate/s);
+  assert.match(desktop, /\.desktop-notice\s*\{\s*z-index:\s*1500/);
+  assert.match(desktop, /\.desktop-downloads\s*\{\s*z-index:\s*1400/);
+
+  // 标题栏、菜单、窗口按钮、公告与下载的视觉已迁到 Tailwind/组件；旧规则不能再回流。
+  for (const removed of [
+    '.desktop-titlebar__menu {',
+    '.desktop-titlebar__menu-item',
+    '.desktop-titlebar__control:focus-visible',
+    '.desktop-download {',
+    '.desktop-about__list',
+    '--legacy-',
+    '--desktop-titlebar-height',
+  ]) {
+    assert.equal(desktop.includes(removed), false, 'app.css 仍包含桌面旧规则：' + removed);
+  }
+});
+
+test('桌面标题栏组件：Lucide 图标与 shadcn DropdownMenu/Button，保留窗口按钮名称与菜单语义', () => {
+  const frame = readRepo('packages/client/src/desktop/DesktopFrame.tsx');
+  const desktop = readRepo('packages/client/src/styles/app.css');
+
+  assert.equal(frame.includes('primitives/'), false);
+  assert.equal(frame.includes('bootstrap-icons'), false);
+  assert.equal(frame.includes('bi-'), false);
+  assert.equal(/<i\b/.test(frame), false);
+  assert.match(frame, /from 'lucide-react'/);
+  for (const icon of ['NetworkIcon', 'ListIcon', 'MinusIcon', 'SquareIcon', 'CopyIcon', 'XIcon']) {
+    assert.ok(frame.includes(icon), '缺少 Lucide 图标：' + icon);
+  }
+  for (const component of ['DropdownMenu', 'DropdownMenuTrigger', 'DropdownMenuContent', 'DropdownMenuItem']) {
+    assert.ok(frame.includes(component), '缺少 shadcn 组件：' + component);
+  }
+
+  // 标题栏高度、拖动区、双击最大化、菜单与窗口按钮的可访问名称保持可核对。
+  assert.match(frame, /desktop-titlebar[^"]*\bh-9\b/);
+  assert.match(frame, /onDoubleClick=\{toggleBlankMaximize\}/);
+  assert.match(frame, /role="menubar"/);
+  assert.match(frame, /aria-label="应用菜单"/);
+  assert.match(frame, /<span>菜单<\/span>/);
+  assert.match(frame, /aria-label="最小化"/);
+  assert.match(frame, /aria-label=\{windowState\?\.maximized \? '还原' : '最大化'\}/);
+  assert.match(frame, /aria-label="关闭"/);
+  assert.match(frame, /className="desktop-titlebar__drag\b/);
+  assert.match(desktop, /\.desktop-titlebar__drag\s*\{\s*-webkit-app-region:\s*drag/);
+  assert.match(frame, /aria-label=\{menu\.label\}/);
+  assert.match(frame, /<DropdownMenuShortcut aria-hidden="true">\{item\.shortcut\}<\/DropdownMenuShortcut>/);
+  assert.match(frame, /disabled=\{item\.disabled === true\}/);
+  assert.match(frame, /variant=\{item\.danger \? 'destructive' : 'default'\}/);
+  assert.match(frame, /stepMenu\(/);
+  // 公告与下载使用 Alert + role=status；下载进度条保留运行期几何宽度。
+  assert.match(frame, /role="status"[\s\S]*?className="desktop-notice/);
+  assert.match(frame, /desktop-downloads[\s\S]*?aria-live="polite"/);
+  assert.match(frame, /style=\{\{ width: percent \+ '%' \}\}/);
 });

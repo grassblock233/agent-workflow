@@ -100,7 +100,7 @@ function render(
 test('工作台和只读快照都只显示待处理与问题页签', () => {
   for (const snapshot of [false, true]) {
     const html = render('pending', { snapshot });
-    assert.match(html, /role="tab" aria-selected="true"[^>]*>.*待处理.*role="tab" aria-selected="false"[^>]*>.*问题/s);
+    assert.match(html, /role="tab"[^>]*aria-selected="true"[^>]*>.*待处理.*role="tab"[^>]*aria-selected="false"[^>]*>.*问题/s);
     assert.doesNotMatch(html, /输出与交付|>终端<|运行日志|Agent 对话/);
   }
 });
@@ -151,7 +151,9 @@ test('问题页汇总工程缺失依赖、失败节点、待核对操作与系�
   });
   assert.match(html, /p1 缺少 API 密钥/);
   assert.match(html, /前往模型配置/);
-  assert.match(html, /<summary>技术详情<\/summary>/);
+  // 折叠的“技术详情”由 Collapsible 承担，内容保留挂载但默认隐藏。
+  assert.match(html, /aria-expanded="false"[^>]*>技术详情/);
+  assert.match(html, /<div(?=[^>]*data-slot="collapsible-content")(?=[^>]*\shidden="")[^>]*>/);
   assert.match(html, /运行失败：COMMAND_FAILED/);
   assert.match(html, /执行 执行失败/);
   assert.match(html, /MISSING_REQUIRED_OUTPUT/);
@@ -178,7 +180,7 @@ test('只读快照的待处理列表不提供回答或审批', () => {
   const html = render('pending', { run, snapshot: true });
   assert.match(html, /只读快照仅显示记录时的待处理事项/);
   assert.match(html, /确认执行计划/);
-  assert.match(html, /class="studio-run-row is-readonly"/);
+  assert.match(html, /class="[^"]*studio-run-row is-readonly/);
   assert.doesNotMatch(html, /<button[^>]*><span><strong>确认执行计划/);
   assert.doesNotMatch(html, /当前工程待处理/);
 });
