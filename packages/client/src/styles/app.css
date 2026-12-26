@@ -1,4 +1,4 @@
-@layer theme, base, third-party, legacy, components, utilities;
+@layer theme, base, third-party, components, utilities;
 @import "tailwindcss";
 @import "tw-animate-css";
 @import "shadcn/tailwind.css";
@@ -7,37 +7,12 @@
 @source "../";
 @source "../../../../apps/web/src";
 
-/* 第三方样式先于过渡层与共享组件层，最终组件仍由工具类覆盖。 */
+/* 第三方样式先于共享组件层，最终组件仍由工具类覆盖。 */
 @import "@xyflow/react/dist/style.css" layer(third-party);
-/* 尚未迁移的历史组件仍通过 Icon 包装使用 Bootstrap Icons，替换完成后删除。 */
-@import "bootstrap-icons/font/bootstrap-icons.css" layer(third-party);
-
 /* React Flow 与画布节点/连线/全览的专属规则，位于共享组件层。 */
 @import "./react-flow.css" layer(components);
 /* Markdown 输出排版（模型消息、结果、表格、代码块），位于共享组件层。 */
 @import "./markdown.css" layer(components);
-
-/* 尚未迁移的旧样式统一进入低优先级过渡层，切片完成即删除对应导入。 */
-@import "../theme/base.css" layer(legacy);
-@import "../theme/views.css" layer(legacy);
-@import "../layout/responsive.css" layer(legacy);
-@import "../workflow/canvas.css" layer(legacy);
-@import "../workflow/overview.css" layer(legacy);
-@import "../primitives/markdown-text.css" layer(legacy);
-@import "../primitives/code.css" layer(legacy);
-@import "../approval/queue.css" layer(legacy);
-@import "../projects/projects.css" layer(legacy);
-@import "../projects/studio.css" layer(legacy);
-@import "../conversation/conversation.css" layer(legacy);
-@import "../run/run.css" layer(legacy);
-@import "../projects/workbench.css" layer(legacy);
-@import "../run/workflow-result.css" layer(legacy);
-@import "../run/team.css" layer(legacy);
-@import "../library/library.css" layer(legacy);
-@import "../desktop/desktop.css" layer(legacy);
-@import "../theme/select.css" layer(legacy);
-@import "../library/agentCanvas.css" layer(legacy);
-@import "../library/model-settings.css" layer(legacy);
 
 @custom-variant dark (&:is(.dark *));
 
@@ -196,32 +171,6 @@
   --sidebar-primary-foreground: var(--brand-foreground);
   --sidebar-ring: var(--brand);
 
-  /* 过渡期旧变量别名：旧 CSS 使用独立名称，避免覆盖 shadcn 的 accent/muted 语义。 */
-  --legacy-accent: var(--brand);
-  --legacy-accent-strong: var(--brand-strong);
-  --legacy-accent-soft: var(--brand-soft);
-  --legacy-accent-line: var(--brand-line);
-  --legacy-on-accent: var(--brand-foreground);
-  --legacy-muted: var(--muted-foreground);
-  --legacy-muted-2: light-dark(#727272, #ababab);
-  --paper: var(--background);
-  --surface: var(--card);
-  --surface-soft: var(--muted);
-  --surface-fill: var(--accent);
-  --line: light-dark(#eeeeee, #363636);
-  --line-strong: var(--border);
-  --ink: var(--foreground);
-  --ink-2: light-dark(#424242, #dbdbdb);
-  --amber: var(--warning);
-  --amber-soft: light-dark(#fdf3e5, #392d20);
-  --amber-line: light-dark(#efd3ab, #775634);
-  --ok: var(--brand);
-  --danger: var(--destructive);
-  --folder: color-mix(in srgb, var(--brand) 52%, var(--surface));
-  --field: var(--surface-soft);
-  --shadow-card: 0 1px 2px rgb(0 0 0 / 3%), 0 12px 30px -22px rgb(0 0 0 / 22%);
-  --ease: cubic-bezier(0.22, 0.61, 0.36, 1);
-
   accent-color: var(--brand);
 }
 
@@ -254,5 +203,53 @@
   }
   ::selection {
     background: color-mix(in oklab, var(--brand) 24%, transparent);
+  }
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+      transition: none !important;
+      animation: none !important;
+      scroll-behavior: auto !important;
+    }
+  }
+}
+
+/* 桌面无边框窗口：标题栏拖动区域与层叠顺序（Electron 专属，Web 不匹配）。
+   标题栏、菜单、窗口按钮与公告的视觉由 DesktopFrame 的 Tailwind 工具类表达；这里只保留
+   Tailwind 不表达的 `-webkit-app-region` 与层叠契约。 */
+@layer components {
+  .desktop-titlebar {
+    position: relative;
+    /* 低于门户浮层（z-50）而高于内容区域（0）；内容区单独建立层叠上下文。 */
+    z-index: 30;
+    -webkit-app-region: no-drag;
+  }
+
+  .desktop-titlebar__mark,
+  .desktop-titlebar__menus,
+  .desktop-titlebar__menu-button,
+  .desktop-titlebar__controls,
+  .desktop-titlebar__control {
+    -webkit-app-region: no-drag;
+  }
+
+  .desktop-titlebar__drag {
+    -webkit-app-region: drag;
+  }
+
+  .desktop-frame__content {
+    position: relative;
+    z-index: 0;
+    isolation: isolate;
+  }
+
+  /* 公告与下载提示保持在门户浮层之上，与桌面标题栏/内容区形成稳定的层叠顺序。 */
+  .desktop-notice {
+    z-index: 1500;
+  }
+
+  .desktop-downloads {
+    z-index: 1400;
   }
 }
