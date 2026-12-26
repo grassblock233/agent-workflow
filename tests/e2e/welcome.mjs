@@ -149,7 +149,7 @@ try {
 
   // 关闭工程回到欢迎页，最近列表应出现该工程及模板来源。
   await button('工程菜单').click();
-  await button('关闭工程').click();
+  await page.getByRole('menuitem', { name: '关闭工程', exact: true }).click();
   await welcomeHeading().waitFor();
   await recentList().getByRole('listitem').filter({ hasText: '浏览器验收工程' }).waitFor();
   assert.match(await recentList().innerText(), /模板 · 空白工程/);
@@ -164,7 +164,7 @@ try {
   await page.getByRole('tab', { name: '主流程（已编辑）', selected: true }).waitFor();
   await page.locator('.studio-tab-close').first().click();
   await button('工程菜单').click();
-  await button('关闭工程').click();
+  await page.getByRole('menuitem', { name: '关闭工程', exact: true }).click();
   await welcomeHeading().waitFor();
 
   // 使用需求分析模板在另一个目录创建工程：模板角色、工作流复制到工程目录。
@@ -196,7 +196,7 @@ try {
   assert.equal(original.value.name, '主流程（已编辑）');
 
   await button('工程菜单').click();
-  await button('关闭工程').click();
+  await page.getByRole('menuitem', { name: '关闭工程', exact: true }).click();
   await welcomeHeading().waitFor();
   const recentRows = recentList().getByRole('listitem');
   await recentRows.nth(1).waitFor();

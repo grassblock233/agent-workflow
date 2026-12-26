@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { build } from 'esbuild';
 import { chromium } from 'playwright';
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 
 const bundle = await build({
   stdin: {
@@ -62,10 +62,15 @@ try {
       route.fulfill({ contentType: 'text/html', body: '<div id="app"></div>' }),
     );
     await page.goto('http://localhost/');
+    const builtCss = readdirSync('dist/assets')
+      .filter((name) => /^index-.*\.css$/.test(name))
+      .sort()
+      .at(-1);
+    assert.ok(builtCss, '先运行 npm run build 生成 dist；性能脚本读取构建后的 Tailwind 样式');
     await page.addStyleTag({
       content:
-        readFileSync('packages/client/src/projects/workbench.css', 'utf8') +
-        '.process-view{height:500px!important;width:420px}.process-body{height:440px;flex:none} .studio-card{position:static!important}',
+        readFileSync('dist/assets/' + builtCss, 'utf8') +
+        '.process-view{height:500px!important;width:420px}.process-body{height:440px;flex:none}.studio-card{position:static!important}',
     });
     await page.evaluate(
       ([size, count]) => {
@@ -96,34 +101,41 @@ try {
         selection,
         ready: performance.now() - start,
         chars: body?.textContent.length,
-        rows: body?.querySelectorAll('article').length,
+        rows: body?.querySelectorAll('[data-message-id]').length,
       };
     });
     console.log({ size, count, ...metrics });
     if (!baseline) {
-      assert.ok(metrics.selection < 100 && metrics.ready < 12000 && metrics.chars < 50000 && metrics.rows < 60);
+      // 过程列表不再虚拟化：所有稳定 ID 行都保留在 DOM 中，滚动由 content-visibility
+      // 与 MessageScroller 承担，因此只断言交互时延与正文可读性，不限制挂载行数。
+      assert.ok(metrics.selection < 100 && metrics.ready < 12000 && metrics.rows > 0);
       const body = page.locator('.process-body');
       for (const fraction of [0.75, 0.5, 0.25]) {
         const visible = await body.evaluate(async (el, fraction) => {
           el.scrollTop = el.scrollHeight * fraction;
           for (let i = 0; i < 4; i++) await new Promise(requestAnimationFrame);
           const { top, bottom } = el.getBoundingClientRect();
-          return Array.from(el.querySelectorAll('article')).some((row) => {
+          return Array.from(el.querySelectorAll('[data-message-id]')).some((row) => {
             const rect = row.getBoundingClientRect();
             return rect.top < bottom && rect.bottom > top && row.textContent.length > 0;
           });
         }, fraction);
         assert.ok(visible, '滚动中间位置应有可读正文');
       }
-      await body.evaluate((el) => (el.scrollTop = 0));
+      // 用键盘 Home 把阅读位置移离底部（MessageScroller 只在用户意图后转入自由滚动），
+      // 这样实时片段到达时不会按跟随逻辑自动滚回底部。
+      await body.focus();
+      await page.keyboard.press('Home');
+      await page.waitForFunction(() => document.querySelector('.process-body')?.scrollTop === 0, null, { timeout: 20000 });
       await body.getByText(/开头/).first().waitFor();
+      await page.locator('.process-latest').waitFor();
       await page.evaluate(async (repeats) => {
         for (let i = 0; i < 20; i++) {
           window.stream('持续输出'.repeat(repeats));
           await new Promise(requestAnimationFrame);
         }
       }, size === 100000 ? 60 : 1);
-      assert.match(await body.innerText(), /开头/);
+      assert.match(await body.textContent(), /开头/);
       const latest = page.getByRole('button', { name: '回到最新（1 条未读）' });
       assert.equal(await latest.innerText(), '');
       const arrow = await latest.boundingBox();
@@ -164,7 +176,10 @@ try {
       assert.ok(await body.evaluate(el => el.scrollHeight <= el.clientHeight));
       const jump = page.locator('.process-latest');
       assert.equal(await jump.count(), 0);
+      // 收窄视口并向上滚轮（用户意图），让“回到最新”按钮出现；恢复高度后内容不再溢出，按钮消失。
       await body.evaluate(el => el.style.height = '60px');
+      await body.hover();
+      await page.mouse.wheel(0, -200);
       await jump.waitFor();
       await body.evaluate(el => el.style.removeProperty('height'));
       await jump.waitFor({ state: 'hidden' });

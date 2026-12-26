@@ -121,31 +121,36 @@ try {
   const status = panel.locator('.run-inspector-head .node-status');
   const body = panel.locator('.process-body');
   const rounds = panel.getByRole('combobox', { name: '切换轮次' });
-  const selected = rounds.locator('span');
-  const list = panel.getByRole('listbox', { name: '切换轮次', includeHidden: true });
+  const selected = rounds.locator('[data-slot="select-value"]');
+  const list = p.getByRole('listbox');
   const choose = async (name: string) => {
     await rounds.click();
+    await list.waitFor();
     await list.getByRole('option', { name, exact: true }).click();
+    await list.waitFor({ state: 'hidden' });
   };
   await rounds.waitFor();
-  assert.deepEqual(await list.locator('[role="option"]').allTextContents(), ['第 1 轮', '第 2 轮（最新）']);
+  await rounds.click();
+  await list.waitFor();
+  assert.deepEqual(
+    (await list.locator('[role="option"]').allInnerTexts()).map((text) => text.trim()),
+    ['第 1 轮', '第 2 轮（最新）'],
+  );
   assert.equal(await selected.textContent(), '第 2 轮（最新）');
   assert.equal(await status.innerText(), '执行中');
 
-  await rounds.click();
-  await list.waitFor();
   const center = async (locator: typeof rounds) => {
     const box = (await locator.boundingBox())!;
     return box.x + box.width / 2;
   };
   const middle = await center(rounds);
-  assert.ok(Math.abs(await center(selected) - middle) <= 1);
   assert.ok(Math.abs(await center(list) - middle) <= 1);
-  for (const label of await list.locator('[role="option"] span').all()) {
-    assert.ok(Math.abs(await center(label) - middle) <= 1);
+  assert.equal(await selected.evaluate((el) => getComputedStyle(el).textAlign), 'center');
+  for (const option of await list.locator('[role="option"]').all()) {
+    assert.equal(await option.evaluate((el) => getComputedStyle(el).textAlign), 'center');
   }
-  await rounds.press('Home');
-  await rounds.press('Enter');
+  await p.keyboard.press('Home');
+  await p.keyboard.press('Enter');
   await list.waitFor({ state: 'hidden' });
   await body.getByText('初稿', { exact: true }).waitFor();
   assert.equal(await status.innerText(), '已完成');
@@ -157,7 +162,12 @@ try {
   assert.equal(await selected.textContent(), '第 2 轮（最新）');
   await choose('第 1 轮');
   releaseRound2();
-  await list.locator('[role="option"]', { hasText: '第 3 轮（最新）' }).waitFor({ state: 'attached' });
+  await canvasNode('author').filter({ hasText: /第 3 轮/ }).waitFor();
+  await rounds.click();
+  await list.waitFor();
+  await list.locator('[role="option"]', { hasText: '第 3 轮（最新）' }).waitFor();
+  await p.keyboard.press('Escape');
+  await list.waitFor({ state: 'hidden' });
   assert.equal(await selected.textContent(), '第 1 轮');
   assert.equal(await status.innerText(), '已完成');
   await body.getByText('初稿', { exact: true }).waitFor();

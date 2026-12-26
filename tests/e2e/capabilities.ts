@@ -224,7 +224,7 @@ try {
 
   await nav('能力库').click();
   await page.getByRole('heading', { name: '能力库', exact: true }).waitFor();
-  await button('Skills').click();
+  await page.getByRole('tab', { name: 'Skills', exact: true }).click();
   const skillList = page.locator('.lib-skill-list');
   const skillDetail = page.locator('.lib-skill-detail');
   const draftSection = page.locator('section[aria-label="技能编辑"]');
@@ -341,7 +341,7 @@ try {
   // -------------------------------------------------------------------------
   // W02：MCP 草稿探测、保存默认停用、启用、绑定别名
   // -------------------------------------------------------------------------
-  await button('MCP 服务').click();
+  await page.getByRole('tab', { name: 'MCP 服务', exact: true }).click();
   const mcp = page.locator('.lib-mcp-page');
   await mcp.getByRole('heading', { name: '添加 MCP 服务', exact: true }).waitFor();
   const mockRow = mcp.locator('.lib-skill-row').filter({ hasText: '模拟 MCP' });
@@ -443,17 +443,17 @@ try {
   };
   await choosePart('code-review');
   const skillRows = capabilitySection.locator('.agent-row');
-  assert.equal(await skillRows.getByLabel('来源与名称').inputValue(), 'project|code-review');
+  assert.match(await skillRows.getByLabel('来源与名称').innerText(), /^project\/code-review/);
   await choosePart('release-check');
   assert.equal(await editor.locator('.react-flow__node').filter({hasText:'技能 ·'}).count(), 2);
-  assert.equal(await skillRows.getByLabel('调用方式').inputValue(), 'manual');
-  assert.equal(
-    await skillRows
-      .getByLabel('调用方式')
-      .locator('option[value="auto"]')
-      .evaluate((option) => (option as HTMLOptionElement).disabled),
-    true,
-  );
+  const modeTrigger = skillRows.getByLabel('调用方式');
+  assert.equal((await modeTrigger.innerText()).trim(), '仅用户显式选择');
+  await modeTrigger.click();
+  const autoOption = page.getByRole('option', { name: '自动调用（模型按需加载）', exact: true });
+  await autoOption.waitFor();
+  assert.equal(await autoOption.getAttribute('aria-disabled'), 'true');
+  await page.keyboard.press('Escape');
+  await autoOption.waitFor({ state: 'hidden' });
   assert.match(await skillRows.innerText(), /禁止模型调用/);
   await skillRows.getByRole('checkbox', { name: /必需/ }).check();
 
@@ -474,7 +474,7 @@ try {
   await mcpRow.getByRole('checkbox', { name: /echo/ }).check();
   assert.match(await mcpRow.innerText(), /已选 1 项 \/ 目录 2 项/);
   await mcpRow.getByRole('checkbox', { name: /必需/ }).check();
-  assert.equal(await mcpRow.getByLabel('加载方式').inputValue(), 'on-demand');
+  assert.equal((await mcpRow.getByLabel('加载方式').innerText()).trim(), '按需加载');
 
   // 预览：首轮工具不含未授权工具的加载器；缺失原因明确列出；手动技能可预览选择。
   await editor.getByRole('tab', {name:'预览',exact:true}).click();
@@ -529,19 +529,20 @@ try {
 
   // 授权 echo 为“每次询问”，工具行与角色绑定应显示工程授权与角色数。
   await nav('能力库').click();
-  await button('MCP 服务').click();
+  await page.getByRole('tab', { name: 'MCP 服务', exact: true }).click();
   await mcp.getByRole('heading', { name: '添加 MCP 服务', exact: true }).waitFor();
   await mockRow.click();
   await mcp.getByRole('heading', { name: '编辑服务 mock', exact: true }).waitFor();
   const grantSelect = mcp.getByLabel('工具授权 mock mcp__mock__echo');
   await grantSelect.waitFor();
-  await grantSelect.selectOption('ask');
+  await grantSelect.click();
+  await page.getByRole('option', { name: '每次询问', exact: true }).click();
   await page.getByText(/工具授权已保存：mock \/ echo → 每次询问/).waitFor();
   await page.waitForFunction(
     () =>
-      (document.querySelector(
-        'select[aria-label="工具授权 mock mcp__mock__echo"]',
-      ) as HTMLSelectElement | null)?.value === 'ask',
+      document
+        .querySelector('button[aria-label="工具授权 mock mcp__mock__echo"]')
+        ?.textContent?.includes('每次询问') === true,
   );
   await mcp.getByText('当前工程授权：mock：每次询问 · 已绑定角色 1').waitFor();
   await mcp.getByText('当前工程授权：mock：禁止 · 已绑定角色 0').first().waitFor();
@@ -645,7 +646,7 @@ try {
     await page.locator('.studio-actions .studio-run-btn').click();
     const dialog = page.getByRole('dialog', { name:'选择本次运行的手动技能', exact: true });
     await dialog.waitFor();
-    await dialog.locator('label.choice').filter({ hasText: 'release-check' }).waitFor();
+    await dialog.getByRole('checkbox', { name: /release-check/ }).waitFor();
     return dialog;
   };
   const startRun = async () => {
@@ -655,24 +656,24 @@ try {
   };
   const startRunWithRequiredSkill = async () => {
     const dialog = await openRun();
-    await dialog
-      .locator('label.choice')
-      .filter({ hasText: 'release-check' })
-      .locator('input[type="checkbox"]')
-      .check();
+    await dialog.getByRole('checkbox', { name: /release-check/ }).check();
     await dialog.getByRole('button', { name: '运行', exact: true }).click();
     return dialog;
   };
 
-  // 必需手动技能未选择时阻止启动。
+  // 必需手动技能未选择时阻止启动：错误留在对话框内，必选复选框标记 aria-invalid。
   const snapshotsBefore = snapshotGets;
   const runDialog = await startRun();
-  assert.equal(await runDialog.locator('input:invalid').count(),1);
-  await runDialog
-    .locator('label.choice')
-    .filter({ hasText: 'release-check' })
-    .locator('input[type="checkbox"]')
-    .check();
+  const missingSkillAlert = runDialog
+    .getByRole('alert')
+    .filter({ hasText: '请勾选所有必选的手动技能后再运行' });
+  await missingSkillAlert.waitFor();
+  assert.equal(
+    await runDialog.getByRole('checkbox', { name: /release-check/ }).getAttribute('aria-invalid'),
+    'true',
+  );
+  await runDialog.getByRole('checkbox', { name: /release-check/ }).check();
+  await missingSkillAlert.waitFor({ state: 'detached' });
   await runDialog.getByRole('button', { name: '运行', exact: true }).click();
   await runDialog.waitFor({ state: 'detached' });
   // 运行留在当前工作流画布中，不进入独立运行页；等待中显示“终止”与待办角标。
@@ -702,8 +703,8 @@ try {
   const toolGroup = page.locator('.process-tools-head').first();
   await toolGroup.click();
   const activity = page.locator('.process-tool').first();
-  await activity.locator('summary').click();
-  await page.locator('.process-tool[open]').first().waitFor();
+  await activity.locator('[data-slot="trace-collapsible-trigger"]').click();
+  await activity.locator('[data-slot="trace-collapsible-content"]').waitFor();
   assert.equal(await page.locator('.run-diagnostics').count(), 0);
   await page.locator('.run-inspector-waiting').filter({ hasText: 'mcp__mock__echo' }).waitFor();
 
@@ -727,7 +728,7 @@ try {
 
   // 浏览器完成审批：点击待办打开审批控件，显式允许后业务调用只发生一次。
   await pendingChip.first().click();
-  const approvalDialog = page.locator('dialog.pending-interaction');
+  const approvalDialog = page.getByRole('dialog', { name: '允许执行 mcp__mock__echo？', exact: true });
   await approvalDialog.waitFor();
   await approvalDialog.getByText('允许执行 mcp__mock__echo？').first().waitFor();
   await approvalDialog.getByRole('radio', { name: '允许', exact: true }).check();
@@ -765,12 +766,13 @@ try {
   // W02：撤权与停用后再次请求被拒绝
   // -------------------------------------------------------------------------
   await nav('能力库').click();
-  await button('MCP 服务').click();
+  await page.getByRole('tab', { name: 'MCP 服务', exact: true }).click();
   await mcp.getByRole('heading', { name: '添加 MCP 服务', exact: true }).waitFor();
   await mockRow.click();
   await mcp.getByRole('heading', { name: '编辑服务 mock', exact: true }).waitFor();
   const grantSelect2 = mcp.getByLabel('工具授权 mock mcp__mock__echo');
-  await grantSelect2.selectOption('deny');
+  await grantSelect2.click();
+  await page.getByRole('option', { name: '禁止', exact: true }).click();
   await page.getByText(/工具授权已保存：mock \/ echo → 禁止/).waitFor();
   await mcp.getByText('当前工程授权：mock：禁止 · 已绑定角色 1').waitFor();
 
@@ -788,11 +790,12 @@ try {
 
   // 恢复授权后停用服务；停用前列出已知影响范围。
   await nav('能力库').click();
-  await button('MCP 服务').click();
+  await page.getByRole('tab', { name: 'MCP 服务', exact: true }).click();
   await mcp.getByRole('heading', { name: '添加 MCP 服务', exact: true }).waitFor();
   await mockRow.click();
   await mcp.getByRole('heading', { name: '编辑服务 mock', exact: true }).waitFor();
-  await mcp.getByLabel('工具授权 mock mcp__mock__echo').selectOption('ask');
+  await mcp.getByLabel('工具授权 mock mcp__mock__echo').click();
+  await page.getByRole('option', { name: '每次询问', exact: true }).click();
   await page.getByText(/工具授权已保存：mock \/ echo → 每次询问/).waitFor();
   await button('停用').click();
   const disablePanel = page.locator('section[aria-label="停用服务确认"]');
@@ -820,7 +823,7 @@ try {
   // W01：引用定位、禁用/删除影响范围与 SSE 重连重取
   // -------------------------------------------------------------------------
   await nav('能力库').click();
-  await button('Skills').click();
+  await page.getByRole('tab', { name: 'Skills', exact: true }).click();
   await skillList.locator('.lib-skill-row').filter({ hasText: 'code-review' }).waitFor();
   await skillList.locator('.lib-skill-row').filter({ hasText: 'code-review' }).click();
   const references = page.locator('section[aria-label="技能引用"]');
@@ -889,7 +892,7 @@ try {
     }
   });
   await nav('能力库').click();
-  await button('Skills').click();
+  await page.getByRole('tab', { name: 'Skills', exact: true }).click();
   await skillList.locator('.lib-skill-row').filter({ hasText: 'single-skill' }).waitFor();
   const ws = service.library.current('workspaces', projectId);
   service.library.publish(
@@ -924,7 +927,7 @@ try {
       await route.continue();
     }
   });
-  await button('MCP 服务').click();
+  await page.getByRole('tab', { name: 'MCP 服务', exact: true }).click();
   await mcp.getByRole('heading', { name: '添加 MCP 服务', exact: true }).waitFor();
   await service.capabilities.applyMcp({
     connectionId: 'sse-probe',
@@ -1010,7 +1013,7 @@ try {
   assert.equal(service.capabilities.mcpConfig('preserve'), undefined);
 
   // 只填写名称也能保存，纯数字名称在 YAML 中仍是字符串。
-  await button('Skills').click();
+  await page.getByRole('tab', { name: 'Skills', exact: true }).click();
   draft = await openSkillDraft();
   await draft.getByLabel('名称').pressSequentially('132');
   assert.match(await draft.getByLabel('SKILL.md').inputValue(), /^name: "132"$/m);
@@ -1095,9 +1098,9 @@ try {
   await card.locator('.question-card-error').waitFor();
   assert.match(await card.locator('.question-card-error').innerText(), /请先完成第 2 题：冲突如何处理？/);
   assert.equal(await card.locator('.question-card-count').innerText(), '2/3');
-  await card.locator('.question-card-option').filter({ hasText: '跳过' }).locator('input').check();
+  await card.getByRole('radio', { name: '跳过', exact: true }).check();
   await card.getByRole('button', { name: '下一步', exact: true }).click();
-  await card.locator('.question-card-option').filter({ hasText: '邮件' }).locator('input').check();
+  await card.getByRole('checkbox', { name: '邮件', exact: true }).check();
   await card.getByRole('button', { name: '提交', exact: true }).click();
   // 第一组回答后同一次运行继续显示第二组队首问题。
   await card.getByText(/第二轮问题？/).waitFor({ timeout: 20000 });
@@ -1201,7 +1204,7 @@ try {
     assert.equal(await card.getByLabel('后台问题一？').inputValue(), '关闭前的草稿');
     await card.getByLabel('后台问题一？').fill('重新打开后修改');
     await card.getByRole('button', { name: '下一步' }).click();
-    await card.locator('.question-card-option').filter({ hasText: '跳过' }).locator('input').check();
+    await card.getByRole('radio', { name: '跳过', exact: true }).check();
     await card.getByRole('button', { name: '下一步' }).click();
     assert.equal(draftWrites, 1, '关闭与卸载只能保存一次');
     assert.ok(await card.getByRole('button', { name: '提交', exact: true }).isEnabled());

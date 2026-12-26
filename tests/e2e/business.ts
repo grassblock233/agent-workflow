@@ -189,6 +189,14 @@ const button = (name: string) => p.getByRole('button', { name, exact: true });
 const cardTab = (name: string) => p.locator('.studio-card-tabs').getByRole('tab', { name, exact: true });
 const bottomTab = (name: string) =>
   p.locator('.studio-bottom-tabs').getByRole('tab').filter({ hasText: name });
+const chooseOption = async (trigger: ReturnType<typeof p.getByRole>, name: string) => {
+  await trigger.click();
+  await p.getByRole('option', { name, exact: true }).click();
+};
+const chooseOptionAt = async (trigger: ReturnType<typeof p.getByRole>, index: number) => {
+  await trigger.click();
+  await p.getByRole('listbox').getByRole('option').nth(index).click();
+};
 const pendingRow = (text: string | RegExp) =>
   p.locator('.studio-bottom-body .studio-run-row').filter({ hasText: text }).first();
 const tabLabels = async (selector: string) =>
@@ -198,7 +206,7 @@ async function openPending(title: string | RegExp) {
   const row = pendingRow(title);
   await row.waitFor({timeout:45000});
   await row.click();
-  const dialog = p.locator('dialog.pending-interaction');
+  const dialog = p.locator('[role="dialog"].pending-interaction');
   await dialog.waitFor();
   return dialog;
 }
@@ -343,7 +351,7 @@ try {
   // The project root is locked while the page holds an editing session; leave it before
   // reopening the same directory with a separate database and no event stream.
   await button('工程菜单').click();
-  await button('关闭工程').click();
+  await p.getByRole('menuitem', { name: '关闭工程', exact: true }).click();
   await p.getByRole('heading', { level: 1, name: /织序/ }).waitFor();
   // Reopen the same project without the live database or event stream.
   const archive = new Service({ filename: join(root, 'archive.db'), templates: resolve('templates') });
@@ -379,20 +387,21 @@ try {
     await button('工作流全览').click();
     await inspectTeam();
     const team = p.locator('.studio-card');
-    assert.equal(await team.getByLabel('团队代次').locator('option:checked').innerText(), '第 2 代 · 已关闭');
+    const generations = team.getByRole('combobox', { name: '团队代次', exact: true });
+    const teamRounds = team.getByRole('combobox', { name: '轮次', exact: true });
+    assert.match(await generations.innerText(), /第 2 代 · 已关闭/);
     await p.locator('.team-graph').getByRole('group', { name: 'B', exact: true }).waitFor();
-    const generations = team.getByLabel('团队代次');
     assert.equal(await team.getByRole('button', { name: '跟随最新' }).count(), 0);
     for (const [index, name, other] of [[0, 'A', 'B'], [1, 'B', 'A']] as const) {
-      await generations.selectOption({ index });
+      await chooseOptionAt(generations, index);
       await team.locator('.team-roster button').filter({ hasText: 'executor' }).first().click();
       await team.locator('.process-message').filter({ hasText: '@' + name + ' 请认领任务' }).waitFor();
       assert.equal(await team.locator('.process-message').filter({ hasText: '@' + other }).count(), 0);
       await cardTab('团队').click();
     }
     // 旧轮次保留原计划、成员和消息；手动查看旧版本不自动跳回最新。
-    await team.getByLabel('轮次').selectOption({ label: '第 1 轮' });
-    assert.equal(await team.getByLabel('团队代次').locator('option:checked').innerText(), '第 1 代 · 已关闭');
+    await chooseOption(teamRounds, '第 1 轮');
+    assert.match(await generations.innerText(), /第 1 代 · 已关闭/);
     await p.locator('.team-graph').getByRole('group', { name: 'A', exact: true }).waitFor();
     assert.equal(await p.locator('.team-graph').getByRole('group', { name: 'B', exact: true }).count(), 0);
     await team.getByRole('tab', { name: '消息' }).click();
@@ -404,7 +413,7 @@ try {
     assert.equal(await team.getByRole('button', { name: '批准', exact: true }).count(), 0);
     // 切回最新轮次查看 v2 的任务与消息。
     await cardTab('团队').click();
-    await team.getByLabel('轮次').selectOption({ label: '第 2 轮' });
+    await chooseOption(teamRounds, '第 2 轮');
     await team.getByRole('tab', { name: '消息' }).click();
     await team.locator('.team-messages').getByText(/@B 请认领任务/).waitFor();
     assert.equal(await team.locator('.team-messages').getByText(/@A 请认领任务/).count(), 0);
@@ -453,7 +462,8 @@ try {
   await button('适应全图').click();
   await editorNodes.locator('[data-handleid="design"].source').dragTo(contentRow);
   await contentRow.getByText(/来自.*需求分析/).waitFor();
-  await contentRow.getByRole('combobox').selectOption('literal');
+  await contentRow.getByRole('combobox').click();
+  await p.getByRole('option', { name: '固定值', exact: true }).click();
   const affected = p.getByRole('dialog', { name:'确认端口变更', exact: true });
   await affected.getByText('取消').click();
   await affected.waitFor({state:'detached'});
@@ -490,12 +500,12 @@ try {
   await cardTab('属性').click();
   const label = p.getByLabel('显示名称', { exact: true });
   const properties = p.locator('.studio-card:visible .properties');
-  const portSummary = properties.locator('summary').filter({ hasText: '文本端口' });
+  const portSummary = properties.locator('button').filter({ hasText: '文本端口' });
   const portName = properties.getByLabel('端口名称');
   assert.match(await portSummary.innerText(), /需求规格/);
   assert.equal(await portName.isVisible(), false);
   assert.equal(await properties.getByLabel('本次任务').isVisible(), true);
-  const promptSummary = properties.locator('summary').filter({ hasText: '角色提示词' });
+  const promptSummary = properties.locator('button').filter({ hasText: '角色提示词' });
   assert.match(await promptSummary.innerText(), /跟随模板/);
   await promptSummary.click();
   await properties.getByLabel('覆盖角色提示词').fill('测试覆盖');
@@ -537,12 +547,13 @@ try {
   const role = roles.getByRole('checkbox', { name: roleName, exact: true });
   await role.check();
   const roleModel = roles.getByRole('combobox', { name: roleName + ' 模型', exact: true });
-  await roleModel.selectOption('$role');
-  await roles.locator('summary').click();
+  await roleModel.click();
+  await p.getByRole('option', { name: '跟随角色', exact: true }).click();
+  await roles.locator('button').first().click();
   assert.equal(await role.isVisible(), false);
-  await roles.locator('summary').click();
+  await roles.locator('button').first().click();
   assert.equal(await role.isChecked(), true);
-  assert.equal(await roleModel.inputValue(), '$role');
+  assert.match(await roleModel.innerText(), /跟随角色/);
   await role.uncheck();
   await cardTab('运行').click();
   const topicButton = p.getByLabel('议题列表', { exact: true });
@@ -577,12 +588,12 @@ try {
   await p.locator('.process-body').evaluate(el => { el.scrollTop = 0; });
   const speech = p.locator('.process-text').filter({ hasText: '确认'.repeat(100) }).first();
   await speech.getByRole('button', { name: '展开全文' }).click({ timeout: 5000 });
-  assert.equal(await speech.locator('.process-preview').count(), 0);
+  await speech.getByRole('button', { name: '收起', exact: true }).waitFor({ timeout: 5000 });
   await speech.locator('table').waitFor({ timeout: 3000 });
   assert.ok(await speech.evaluate(el => el.scrollWidth <= el.clientWidth + 1));
   await narrow.evaluate(el => el.parentNode?.removeChild(el));
   await speech.getByRole('button', { name: '收起' }).click();
-  assert.equal(await speech.locator('.process-preview').count(), 1);
+  await speech.getByRole('button', { name: '展开全文' }).waitFor();
   const avatar = speech.locator('.process-avatar');
   assert.ok(await avatar.isVisible());
   assert.equal(await avatar.innerText(), Array.from(await speech.locator('.process-speaker strong').innerText())[0]);

@@ -195,7 +195,7 @@ try {
   const position = () => role.evaluate(node => node.style.transform);
   const dragged = await position();
   const view = () => editDialog.locator('.react-flow__viewport').evaluate(node => node.style.transform);
-  await editDialog.locator('.react-flow__controls-zoomout').click();
+  await editDialog.getByRole('button', { name: '缩小', exact: true }).click();
   await p.waitForTimeout(350);
   const zoomed = await view();
   await editDialog.getByRole('button', { name: '保存', exact: true }).click();
@@ -213,9 +213,12 @@ try {
   await editDialog.getByRole('searchbox', { name: '搜索节点' }).waitFor();
   await role.click();
   const label = editDialog.locator('label[for="agent-editor-name"]');
-  const required = await label.locator('.proj-required').boundingBox();
+  const required = await label.getByText('必填', { exact: true }).boundingBox();
   const nameField = await editDialog.locator('#agent-editor-name').boundingBox();
-  assert.ok(required && nameField && required.x < nameField.x + 90 && required.x > nameField.x + 25);
+  assert.ok(
+    required && nameField && required.x < nameField.x + 90 && required.x > nameField.x + 25,
+    JSON.stringify({ required, nameField }),
+  );
   assert.equal(await editDialog.getByText('工程内 ID').count(), 0);
   await editDialog.locator('.react-flow__node[data-id="prompt"]').click();
   assert.equal(await editDialog.locator('#agent-editor-prompt').inputValue(), variantPrompt);
@@ -238,7 +241,8 @@ try {
   assert.ok(agentId);
   await agentNode.click();
   await p.locator('.studio-card-tabs').getByRole('tab', { name: '属性', exact: true }).click();
-  await p.getByLabel('角色模板').selectOption('reviewer-b');
+  await p.getByRole('combobox', { name: '角色模板', exact: true }).click();
+  await p.getByRole('option', { name: '只读审查者 B', exact: true }).click();
   const nodePort = (id: string, port: string) =>
     p.locator(`.react-flow__node[data-id="${id}"] .react-flow__handle[data-handleid="${port}"]`);
   assert.equal(await nodePort(agentId,'verdict').count(),0);
@@ -292,7 +296,7 @@ try {
   await thinkingGroup.locator('.process-avatar').waitFor({ timeout: 5000 });
   assert.equal(await thinkingGroup.locator('.process-avatar').innerText(), '验');
   await thinkingGroup.locator('.process-tools-head').click();
-  await p.locator('.process-thought summary').filter({ hasText: '核对记忆权限' }).click({ timeout: 5000 });
+  await p.locator('.process-thought button').filter({ hasText: '核对记忆权限' }).click({ timeout: 5000 });
   await p.locator('.process-thought p').filter({ hasText: '核对记忆权限' }).waitFor({ timeout: 5000 });
   finishThinking();
   await service.idle();
@@ -328,13 +332,14 @@ try {
       if (!title || !canvas) return false;
       const bounds = canvas.getBoundingClientRect();
       const { height, left, right, top, bottom } = title.getBoundingClientRect();
-      return height >= 11 && left >= bounds.left && right <= bounds.right &&
+      // 只读快照会按可用画布缩放节点；“可见”以标题有正常文字高度且完全落在画布内为准。
+      return height >= 8 && left >= bounds.left && right <= bounds.right &&
         top >= bounds.top && bottom <= bounds.bottom;
     });
     await p.locator('.studio-snapshot-pane [data-id="worker"] .node-card > strong').click();
     await p.locator('.studio-card-tabs').getByRole('tab', { name: '运行', exact: true }).click();
     await p.locator('.process-tools-head').filter({ hasText: '思考' }).click({ timeout: 5000 });
-    await p.locator('.process-thought summary').filter({ hasText: '核对记忆权限' }).click();
+    await p.locator('.process-thought button').filter({ hasText: '核对记忆权限' }).click();
     await p.locator('.process-thought p').filter({ hasText: '核对记忆权限' }).waitFor();
     const avatar = p.locator('.process-body .process-avatar').first();
     await avatar.waitFor({ timeout: 5000 });

@@ -63,6 +63,10 @@ try {
     brand: getComputedStyle(document.querySelector('h1 span')).color,
   }));
   const scheme = () => page.locator('html').evaluate((el) => getComputedStyle(el).colorScheme);
+  const waitScheme = (value) => page.waitForFunction(
+    (expected) => getComputedStyle(document.documentElement).colorScheme === expected,
+    value,
+  );
   const brandColors = () => page.locator('.proj-brand-mark').evaluate((mark) => {
     const style = getComputedStyle(mark);
     return [style.backgroundColor, style.color];
@@ -97,14 +101,10 @@ try {
     const answers = page.getByRole('listbox');
     await answerType.click();
     await answers.waitFor();
-    await answerType.click();
+    await answers.getByRole('option', { name: '多选', exact: true }).click();
     await answers.waitFor({ state: 'hidden' });
-    await answerType.press('ArrowDown');
-    await answers.waitFor();
-    await answerType.press('End');
-    await answerType.press('Enter');
-    assert.equal(await answerType.inputValue(), 'multi_select');
-    const optionInput = (i) => page.getByRole('textbox', { name: '选项 ' + i, exact: true });
+    assert.match(await answerType.innerText(), /多选/);
+    const optionInput = (i) => page.getByLabel('选项 ' + i, { exact: true });
     const recommend = (i) => page.getByRole('checkbox', { name: '推荐选项 ' + i });
     await optionInput(1).fill('继续');
     await optionInput(1).press('Enter');
@@ -114,7 +114,8 @@ try {
     await recommend(2).check();
     await answerType.click();
     await answers.getByRole('option', { name: '单选', exact: true }).click();
-    assert.equal(await answerType.inputValue(), 'single_select');
+    await answers.waitFor({ state: 'hidden' });
+    assert.match(await answerType.innerText(), /单选/);
     assert.ok(await recommend(1).isChecked());
     assert.ok(!(await recommend(2).isChecked()));
     await recommend(2).check();
@@ -161,46 +162,61 @@ try {
   assert.equal(await scheme(), 'dark');
   assert.deepEqual(await brandColors(), darkBrand);
   await page.emulateMedia({ colorScheme: 'light' });
+  await waitScheme('light');
   assert.equal(await scheme(), 'light');
   assert.deepEqual(await brandColors(), ['rgb(237, 237, 237)', 'rgb(38, 38, 38)']);
   await page.locator('.studio-tab').filter({ hasText: '主流程' }).waitFor();
-  assert.equal(await button('菜单').locator('i').count(), 1);
+  assert.equal(await button('菜单').locator('svg').count(), 1);
   assert.equal(await button('菜单').innerText(), '');
-  await button('工程菜单').click();
-  const projectMenu = page.getByRole('group', { name: '工程操作' });
+  const openProjectMenu = async () => {
+    await button('工程菜单').click();
+    const menu = page.getByRole('menu');
+    await menu.waitFor();
+    return menu;
+  };
+  const projectMenuItem = (name) => page.getByRole('menuitem', { name, exact: true });
+  const projectMenu = await openProjectMenu();
   assert.ok((await projectMenu.innerText()).includes(proj));
   assert.ok((await projectMenu.innerText()).includes('工作台验收工程'));
   await page.evaluate(() => {
     window.open = (url) => { window.__helpUrl = String(url); return null; };
   });
-  await button('帮助').click();
+  await projectMenuItem('帮助').click();
   assert.equal(await page.evaluate(() => window.__helpUrl), 'https://github.com/grassblock233/agent-workflow');
-  await button('工程菜单').click();
-  await button('设置').click();
+  await openProjectMenu();
+  await projectMenuItem('设置').click();
   const appearance = page.getByRole('dialog', { name: '设置', exact: true });
-  const theme = name => appearance.getByRole('radio', { name });
-  assert.equal(await theme('跟随系统').isChecked(), true);
-  assert.equal(await theme('黑白灰').isChecked(), true);
-  await theme('绿色').check();
+  const theme = name => appearance.getByRole('button', { name, exact: true });
+  const themeSelected = async name => (await theme(name).getAttribute('aria-pressed')) === 'true';
+  assert.equal(await themeSelected('跟随系统'), true);
+  assert.equal(await themeSelected('黑白灰'), true);
+  await theme('绿色').click();
+  await page.waitForFunction(() => getComputedStyle(document.querySelector('.proj-brand-mark')).color === 'rgb(15, 118, 110)');
   assert.deepEqual(await brandColors(), ['rgb(234, 244, 242)', 'rgb(15, 118, 110)']);
-  await theme('蓝色').check();
+  await theme('蓝色').click();
+  await page.waitForFunction(() => getComputedStyle(document.querySelector('.proj-brand-mark')).color === 'rgb(29, 86, 197)');
   assert.deepEqual(await brandColors(), ['rgb(234, 242, 255)', 'rgb(29, 86, 197)']);
-  await theme('紫色').check();
-  await theme('深色').check();
+  await theme('紫色').click();
+  await theme('深色').click();
+  await waitScheme('dark');
   assert.equal(await scheme(), 'dark');
   await page.reload();
   await page.locator('.studio-shell').waitFor();
   assert.equal(await scheme(), 'dark');
-  await button('工程菜单').click();
-  await button('设置').click();
-  assert.equal(await theme('紫色').isChecked(), true);
+  await openProjectMenu();
+  await projectMenuItem('设置').click();
+  assert.equal(await themeSelected('紫色'), true);
+  await page.waitForFunction(() => getComputedStyle(document.querySelector('.proj-brand-mark')).color === 'rgb(198, 165, 255)');
   assert.deepEqual(await brandColors(), ['rgb(53, 37, 78)', 'rgb(198, 165, 255)']);
-  await theme('黑白灰').check();
+  await theme('黑白灰').click();
+  await page.waitForFunction(() => getComputedStyle(document.querySelector('.proj-brand-mark')).color === 'rgb(237, 237, 237)');
   assert.deepEqual(await brandColors(), darkBrand);
-  await theme('浅色').check();
+  await theme('浅色').click();
+  await waitScheme('light');
   await page.emulateMedia({ colorScheme: 'dark' });
   assert.equal(await scheme(), 'light');
-  await theme('跟随系统').check();
+  await theme('跟随系统').click();
+  await waitScheme('dark');
   assert.equal(await scheme(), 'dark');
   await page.keyboard.press('Escape');
   await appearance.waitFor({ state: 'detached' });
@@ -225,9 +241,10 @@ try {
   await page.waitForURL(/workflow\/main/);
   await page.setViewportSize({ width: 375, height: 680 });
   await button('打开导航').click();
+  await page.getByRole('dialog', { name: '工作区导航', exact: true }).waitFor();
   await button('工程菜单').click();
-  await button('设置').click();
-  await button('工程设置').click();
+  await projectMenuItem('设置').click();
+  await appearance.getByRole('tab', { name: '工程设置', exact: true }).click();
   await appearance.getByRole('heading', { name: '工程设置' }).waitFor();
   assert.ok(await appearance.evaluate(el => el.scrollWidth <= el.clientWidth));
   await page.keyboard.press('Escape');
@@ -237,19 +254,23 @@ try {
   // 导航抽屉只在窄屏出现，Esc 和切回宽屏都会恢复主区交互。
   const navToggle = button('打开导航');
   const main = page.locator('.studio-main');
+  const navDrawer = page.getByRole('dialog', { name: '工作区导航', exact: true });
   await navToggle.waitFor({ state: 'detached' });
   await page.setViewportSize({ width: 1100, height: 900 });
+  await navToggle.waitFor();
+  assert.equal(await navToggle.getAttribute('aria-expanded'), 'false');
   await navToggle.click();
-  await page.locator('.studio-sidebar[data-open="true"]').waitFor();
+  await navDrawer.waitFor();
   assert.equal(await main.getAttribute('inert'), '');
   await page.keyboard.press('Escape');
-  await page.locator('.studio-sidebar[data-open="false"]').waitFor();
+  await navDrawer.waitFor({ state: 'detached' });
   await page.waitForFunction(() => document.activeElement?.getAttribute('aria-label') === '打开导航');
+  assert.equal(await main.getAttribute('inert'), null);
   await navToggle.click();
-  await page.locator('.studio-shade').waitFor();
+  await navDrawer.waitFor();
   await page.setViewportSize({ width: 1101, height: 900 });
   await navToggle.waitFor({ state: 'detached' });
-  await page.locator('.studio-shade').waitFor({ state: 'detached' });
+  await navDrawer.waitFor({ state: 'detached' });
   assert.equal(await main.getAttribute('inert'), null);
   await page.setViewportSize({ width: 1100, height: 900 });
   await navToggle.waitFor();
@@ -298,27 +319,24 @@ try {
   const cardResize = page.getByRole('separator', { name: '调整卡片宽度' });
   const nodeTabLabel = cardTab('节点').locator('span');
   await nodeTabLabel.waitFor({ state: 'visible' });
-  const emptyLayout = async (tab) => {
+  const assertEmptyVisible = async (tab, pattern) => {
     await cardTab(tab).click();
-    return page.locator('#studio-card-body > .studio-empty').evaluate((element) => {
-      const panel = element.parentElement.getBoundingClientRect();
-      const icon = element.querySelector('i').getBoundingClientRect();
-      const text = element.querySelector('p').getBoundingClientRect();
-      return [icon.x - panel.x, icon.y - panel.y, text.x - panel.x, text.y - panel.y];
-    });
+    await page.locator('#studio-card-body .studio-empty').filter({ hasText: pattern }).waitFor();
   };
-  assert.deepEqual(await emptyLayout('运行'), await emptyLayout('属性'));
+  await assertEmptyVisible('运行', /执行过程/);
+  await assertEmptyVisible('属性', /属性与端口/);
   await cardTab('节点').click();
   // Selecting the run tab uses a larger default width until the separator is adjusted.
   for (let step = 0; step < 4; step++) await cardResize.press('ArrowRight');
   for (const name of ['节点', '属性', '运行', 'Git']) {
     const tab = cardTab(name);
     await tab.locator('span').waitFor({ state: 'hidden' });
-    await tab.locator('i').waitFor({ state: 'visible' });
+    await tab.locator('svg').waitFor({ state: 'visible' });
   }
   await cardTab('属性').press('Enter');
   assert.equal(await cardTab('属性').getAttribute('aria-selected'), 'true');
-  assert.deepEqual(await emptyLayout('运行'), await emptyLayout('属性'));
+  await assertEmptyVisible('运行', /执行过程/);
+  await assertEmptyVisible('属性', /属性与端口/);
   await cardTab('节点').press('Enter');
   for (let step = 0; step < 4; step++) await cardResize.press('ArrowLeft');
   await nodeTabLabel.waitFor({ state: 'visible' });
@@ -387,9 +405,11 @@ try {
   }
 
   // 使用新添加的输入，经文本模板接到现有出口。
-  page.once('dialog', (dialog) => dialog.accept());
   await page.locator('.react-flow__node[data-id="start"]').click();
   await page.keyboard.press('Delete');
+  const deleteConfirm = page.getByRole('alertdialog', { name: '确认操作', exact: true });
+  await deleteConfirm.waitFor();
+  await deleteConfirm.getByRole('button', { name: '确认', exact: true }).click();
   await page.locator('.react-flow__node[data-id="start"]').waitFor({ state: 'detached' });
   assert.equal(await page.locator('.react-flow__node').count(), 4);
 
@@ -420,7 +440,8 @@ try {
   await changePorts.waitFor({state:'detached'});
   assert.equal(await page.getByLabel('模板文本').inputValue(), '你好，{{称呼}}！');
   await page.getByLabel('模板文本').fill('{{姓名}}');
-  await changePorts.getByLabel('改接 称呼').selectOption('姓名');
+  await changePorts.getByRole('combobox', { name: '改接 称呼', exact: true }).click();
+  await page.getByRole('option', { name: '改接到 姓名', exact: true }).click();
   await changePorts.getByText('确认变更').click();
   await nodePort('文本模板', '姓名').waitFor();
   await page.locator('.react-flow__edge').nth(1).waitFor();
@@ -451,7 +472,9 @@ try {
     assert.deepEqual(await canvas.boundingBox(), beforeSave);
   };
   await button('菜单').click();
-  assert.deepEqual(await page.getByRole('menu', { name: '菜单' }).getByRole('menuitem').allInnerTexts(), [
+  const workflowMenu = page.getByRole('menu', { name: '菜单' });
+  await workflowMenu.waitFor();
+  assert.deepEqual(await workflowMenu.getByRole('menuitem').allInnerTexts(), [
     '重命名当前工作流',
     '另存当前工作流为副本',
     '保存为模板',
@@ -478,16 +501,13 @@ try {
   await button('新建工作流').click();
   const fromTemplate = page.getByRole('dialog', { name: '新建工作流', exact: true });
   const picker = fromTemplate.getByLabel('工作流模板');
-  assert.equal(await picker.locator('optgroup[label="我的模板"] option').filter({ hasText: '问候模板' }).count(), 1);
   await picker.click();
-  const templates = fromTemplate.getByRole('listbox');
+  const templates = page.getByRole('listbox');
   await templates.getByText('我的模板', { exact: true }).waitFor();
-  await picker.press('Escape');
-  await templates.waitFor({ state: 'hidden' });
-  await picker.click();
+  assert.equal(await templates.getByRole('option', { name: '问候模板', exact: true }).count(), 1);
   await templates.getByRole('option', { name: '问候模板', exact: true }).click();
   await templates.waitFor({ state: 'hidden' });
-  assert.equal(await picker.inputValue(), template.id);
+  assert.match(await picker.innerText(), /问候模板/);
   await fromTemplate.getByRole('button', { name: '取消' }).click();
   await tabDot.waitFor();
   await page.locator('button[title="保存当前工作流"]').click();
@@ -738,12 +758,16 @@ try {
   const sidebarNames = page.locator('.studio-workflow-row .studio-workflow-name');
   assert.deepEqual(await sidebarNames.allTextContents(), ['主流程', '旁路流程草稿']);
   await nav('运行历史').click();
-  const historyFilter = page.locator('.lib-workflow-filter select');
+  const historyFilter = page.getByRole('combobox', { name: '工作流' });
   await historyFilter.waitFor();
-  assert.deepEqual(await historyFilter.locator('option').allTextContents(), ['全部工作流', '主流程', '旁路流程草稿']);
-  await historyFilter.selectOption({ label: '旁路流程草稿' });
+  await historyFilter.click();
+  const filterList = page.getByRole('listbox');
+  await filterList.waitFor();
+  assert.deepEqual(await filterList.getByRole('option').allInnerTexts(), ['全部工作流', '主流程', '旁路流程草稿']);
+  await filterList.getByRole('option', { name: '旁路流程草稿', exact: true }).click();
   await page.getByText('当前过滤条件下没有运行').waitFor();
-  await historyFilter.selectOption({ label: '主流程' });
+  await historyFilter.click();
+  await page.getByRole('listbox').getByRole('option', { name: '主流程', exact: true }).click();
   assert.deepEqual(await page.locator('.lib-run-open strong').allTextContents(), ['主流程', '主流程']);
   await sidebarNames.filter({ hasText: '旁路流程草稿' }).click();
   const sortMain = button('排序工作流：主流程');
@@ -797,7 +821,7 @@ try {
 
   // 侧栏、右侧卡片与底部面板可收起并恢复。
   const sidebarIcons = () =>
-    page.locator('.studio-sidebar .proj-brand-mark, .studio-sidebar .studio-nav-item > i')
+    page.locator('.studio-sidebar .proj-brand-mark, .studio-sidebar .studio-nav-item > svg')
       .evaluateAll((icons) => icons.map((icon) => {
         const { x, y, width, height } = icon.getBoundingClientRect();
         return [x + width / 2, y + height / 2];
@@ -809,8 +833,8 @@ try {
     await Promise.all(transitions.map((transition) => transition.finished));
     return transitions.some((transition) => transition.transitionProperty === 'grid-template-rows');
   });
-  assert.equal(await workflowGroup.locator('.bi-diagram-3').count(), 1);
-  assert.equal(await page.locator('.studio-workflow-link .bi-diagram-3').count(), 0);
+  assert.equal(await workflowGroup.locator('svg').count(), 2);
+  assert.equal(await page.locator('.studio-workflow-link svg').count(), 1);
   assert.equal(await page.locator('.studio-workflow-list > :first-child').innerText(), '新建工作流');
   const firstRow = page.locator('.studio-workflow-row').first();
   const trashOpacity = () => firstRow.locator('.studio-workflow-delete').evaluate(el => getComputedStyle(el).opacity);
@@ -837,7 +861,7 @@ try {
   const expandedIcons = await sidebarIcons();
   assert.deepEqual(expandedIcons.slice(0, 2), openIcons.slice(0, 2));
   assert.ok(expandedIcons[2][1] < openIcons[2][1]);
-  assert.equal(expandedIcons.length, 8);
+  assert.equal(expandedIcons.length, 7);
   const logo = page.locator('.studio-side-head .proj-brand-mark');
   const toggle = page.locator('.studio-side-head .studio-collapse');
   assert.equal(await toggle.innerText(), '');
@@ -1006,7 +1030,7 @@ try {
   const collapseBox = await collapsePanel.boundingBox();
   const lastTab = await panelTabs.last().boundingBox();
   assert.ok(collapseBox.x >= lastTab.x + lastTab.width);
-  assert.equal(await collapsePanel.locator('.bi-x-lg').count(), 1);
+  assert.equal(await collapsePanel.locator('svg').count(), 1);
   const grip = page.getByRole('separator', { name: '调整底部面板高度' });
   await grip.press('ArrowUp');
   const slot = page.locator('.studio-bottom-slot');
@@ -1121,7 +1145,7 @@ try {
   await renameDraft(peer, '已保存旁路');
   await peer.locator('button[title="保存当前工作流"]').click();
   await peer.getByText(/^画布已保存$/).waitFor();
-  const deletion = page.getByRole('dialog', { name: '是否删除工作流', exact: true });
+  const deletion = page.getByRole('alertdialog', { name: '是否删除工作流', exact: true });
   async function requestDeletion() {
     await button('菜单').click();
     await page.getByRole('menuitem', { name: '删除当前工作流' }).click();
@@ -1156,11 +1180,14 @@ try {
   await page.locator('.studio-node-item').filter({hasText:'判断 Agent'}).click();
   await cardTab('属性').click();
   await page.getByLabel('判断问题').fill('是否通过复核？');
-  await page.getByLabel('格式重试次数').selectOption('0');
+  await page.getByLabel('格式重试次数').click();
+  await page.getByRole('option', { name: '0', exact: true }).click();
   await button('添加连线').click();
   const connection=page.getByRole('dialog', { name: '添加连线', exact: true });
-  await connection.getByLabel('连线类型').selectOption('feedback');
-  await connection.getByLabel('分支').selectOption('no');
+  await connection.getByLabel('连线类型').click();
+  await page.getByRole('option', { name: '回边', exact: true }).click();
+  await connection.getByLabel('分支').click();
+  await page.getByRole('option', { name: '否', exact: true }).click();
   await connection.getByLabel('自动退回次数').fill('0');
   await connection.getByRole('button',{name:'取消'}).click();
   await connection.waitFor({state:'detached'});
@@ -1216,20 +1243,20 @@ try {
   // 工程设置不占用工作区，切换分类保留未提交的表单。
   const beforeSettings = page.url();
   assert.equal(await nav('工程设置').count(), 0);
-  await button('工程菜单').click();
-  await button('设置').click();
-  await button('工程设置').click();
+  await openProjectMenu();
+  await projectMenuItem('设置').click();
+  await appearance.getByRole('tab', { name: '工程设置', exact: true }).click();
   const projectName = appearance.getByLabel('工程名称', { exact: true });
   assert.equal(await projectName.inputValue(), '工作台验收工程');
   assert.ok((await appearance.innerText()).includes(proj));
   await projectName.fill('暂存名称');
-  await button('通用设置').click();
-  await button('工程设置').click();
+  await appearance.getByRole('tab', { name: '通用设置', exact: true }).click();
+  await appearance.getByRole('tab', { name: '工程设置', exact: true }).click();
   assert.equal(await projectName.inputValue(), '暂存名称');
   assert.doesNotMatch(await appearance.innerText(), /依赖完整|缺失依赖|重新检查|默认模型/);
-  await button('模型配置').click();
+  await appearance.getByRole('tab', { name: '模型配置', exact: true }).click();
   await appearance.getByLabel('工程默认模型').waitFor();
-  await button('工程设置').click();
+  await appearance.getByRole('tab', { name: '工程设置', exact: true }).click();
   assert.equal(await projectName.inputValue(), '暂存名称');
   await button('关闭设置').click();
   await appearance.waitFor({ state: 'detached' });

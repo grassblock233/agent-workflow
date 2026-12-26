@@ -138,6 +138,7 @@ try {
   await lead.locator('.data-port').first().waitFor();
   await lead.dblclick();
   const card = p.locator('.studio-card');
+  const visiblePanel = () => card.locator('[role="tabpanel"]:not([hidden])');
   const output = card.locator('.run-node .process-body');
   const team = p.locator('.team-workspace:not([hidden])');
   await team.waitFor();
@@ -162,7 +163,7 @@ try {
   await button('展开右侧卡片').click();
   await card.getByText('运行工作流后，在画布上选择节点即可查看执行过程。').waitFor();
   await cardTab('团队').click();
-  await card.getByText(/尚未生成团队/).waitFor();
+  await visiblePanel().getByText(/尚未生成团队/).waitFor();
   await button('收起卡片').click();
   await orchestrator.click();
   await button('展开右侧卡片').waitFor();
@@ -191,9 +192,9 @@ try {
   const message = output.locator('.process-message');
   await message.filter({ hasText: '发送消息' }).waitFor();
   assert.equal(await message.count(), 1);
-  await message.locator('summary').click();
+  await message.getByRole('button').first().click();
   await message.locator('p').getByText('@A 请认领任务', { exact: true }).waitFor();
-  await message.locator('summary').click();
+  await message.getByRole('button').first().click();
   const mergeActivity = output.getByRole('button', { name: /合并代码 · 分支 codex\/integration-/ });
   await mergeActivity.click();
   await output.getByText(/来源分支 codex\/weave-/).first().waitFor();
@@ -222,7 +223,7 @@ try {
   assert.doesNotMatch(await output.innerText(), /已通知|发送消息/);
   assert.equal(await card.locator('.team-send, .team-inspector').count(), 0);
   await cardTab('团队').click();
-  await card.getByText(/来自上次运行/).first().waitFor();
+  await visiblePanel().getByText(/来自上次运行/).first().waitFor();
   await team.locator('.team-graph').getByRole('group', { name: 'A', exact: true }).waitFor();
   await cardTab('任务').click();
   const tasks = card.locator('.team-task-list');
@@ -308,10 +309,12 @@ try {
 
   await cardTab('消息').click();
   await card.locator('.team-messages').getByText(/@A 请认领任务/).waitFor();
-  await card.getByRole('combobox', { name: '按发送者筛选' }).selectOption({ label: '编排器' });
-  await card.getByRole('combobox', { name: '按接收者筛选' }).selectOption({ label: 'A' });
+  await card.getByRole('combobox', { name: '按发送者筛选' }).click();
+  await p.getByRole('option', { name: '编排器', exact: true }).click();
+  await card.getByRole('combobox', { name: '按接收者筛选' }).click();
+  await p.getByRole('option', { name: 'A', exact: true }).click();
   await card.getByText('1 / 1 条').waitFor();
-  await card.getByText('展开全文').click();
+  await visiblePanel().getByRole('button', { name: '展开全文', exact: true }).click();
   await card.locator('.team-message .process-expand').click();
   assert.ok(await card.locator('.team-messages').evaluate(el => el.scrollWidth <= el.clientWidth));
   await resize.press('End');

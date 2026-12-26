@@ -1,5 +1,5 @@
 import { chromium } from 'playwright';
-import type { Browser } from 'playwright';
+import type { Browser, Locator } from 'playwright';
 import { once } from 'node:events';
 import type { Server } from 'node:http';
 import { mkdtemp, mkdir, rm } from 'node:fs/promises';
@@ -128,11 +128,15 @@ try {
   await page.getByLabel('搜索节点').fill('查找文件');
   await page.locator('.studio-node-item').filter({ hasText: '查找文件' }).first().click();
   await page.getByRole('tab', { name: '属性', exact: true }).click();
+  const chooseSource = async (scope: Locator, label: string) => {
+    await scope.getByRole('combobox', { name: '参数来源', exact: true }).click();
+    await page.getByRole('option', { name: label, exact: true }).click();
+  };
   const pattern = page.locator('[data-tool-parameter="pattern"]');
-  await pattern.locator('select').selectOption('literal');
+  await chooseSource(pattern, '固定值');
   await pattern.locator('textarea').fill('*.md');
   const limit = page.locator('[data-tool-parameter="limit"]');
-  await limit.locator('select').selectOption('literal');
+  await chooseSource(limit, '固定值');
   const input = limit.locator('input[type="number"]');
   assert.equal(await input.inputValue(), '1');
   await input.click();

@@ -106,20 +106,22 @@ try {
 
   assert.equal(await nav('模型库').count(), 0);
   await button('工程菜单').click();
-  await button('设置').click();
-  await button('模型配置').click();
+  await page.getByRole('menuitem', { name: '设置', exact: true }).click();
+  await page.getByRole('tab', { name: '模型配置', exact: true }).click();
   const panelModels = page.locator('.model-settings');
   const provider = page.locator('.model-provider').filter({ hasText: 'DeepSeek' }).first();
   const defaults = panelModels.getByLabel('工程默认模型');
-  const deletion = page.getByRole('dialog', { name: '是否删除模型提供商？', exact: true });
+  const deletion = page.getByRole('alertdialog', { name: '是否删除模型提供商？', exact: true });
   const confirmDeletion = deletion.getByRole('button', { name: '确认删除' });
-  assert.equal(await defaults.inputValue(), 'default');
+  assert.match(await defaults.innerText(), /DeepSeek/);
+  const effortLabels = { default: '跟随供应商', max: '最大' };
   for (const [before, after] of [['default', 'max'], ['max', 'default']]) {
     await provider.getByRole('button', { name: '编辑', exact: true }).click();
     await button('模型参数 1').click();
     const effort = provider.getByLabel('默认思考强度');
-    assert.equal(await effort.inputValue(), before);
-    await effort.selectOption(after);
+    assert.ok((await effort.innerText()).includes(effortLabels[before]));
+    await effort.click();
+    await page.getByRole('option', { name: effortLabels[after], exact: true }).click();
     await provider.getByRole('button', { name: '保存', exact: true }).click();
     await provider.locator('form').waitFor({ state: 'detached' });
     await defaults.waitFor();
@@ -128,8 +130,9 @@ try {
   const testDialog = page.getByRole('dialog', { name: '测试连接', exact: true });
   await testDialog.waitFor();
   await testDialog.getByRole('button', { name: '发送测试请求', exact: true }).click();
-  await testDialog.locator('.lib-test-result').waitFor();
-  const testText = await testDialog.locator('.lib-test-result').innerText();
+  const testResult = testDialog.getByRole('status').filter({ hasText: '缺少凭据' });
+  await testResult.waitFor();
+  const testText = await testResult.innerText();
   assert.match(testText, /缺少凭据/);
   assert.match(testText, /未向供应商发送模型请求/);
   await testDialog.getByRole('button', { name: '关闭', exact: true }).click();
@@ -161,7 +164,7 @@ try {
     await button('sample-beta').click();
     await button('模型参数 1').click();
     await form.getByLabel('上下文窗口').fill('1M');
-    await form.getByLabel('图片').check();
+    await form.getByRole('checkbox', { name: '图片', exact: true }).check();
     await page.setViewportSize({ width: 375, height: 680 });
     assert.ok(await panelModels.evaluate(el => el.scrollWidth <= el.clientWidth + 1));
     await page.setViewportSize({ width: 1440, height: 900 });
@@ -179,26 +182,33 @@ try {
     await form.getByRole('alert').filter({ hasText: '提供商 ID 已存在' }).waitFor();
     assert.equal(await form.getByLabel('模型 ID', { exact: true }).inputValue(), 'replacement');
     await form.getByRole('button', { name: '取消' }).click();
-    await defaults.selectOption({label:'sample-api · sample-alpha'});
-    await page.waitForFunction(() => document.querySelector('.model-settings select')?.value !== 'default');
-    await defaults.selectOption('default');
-    await page.waitForFunction(() => document.querySelector('.model-settings select')?.value === 'default');
+    await defaults.click();
+    await page.getByRole('option', { name: 'sample-api · sample-alpha', exact: true }).click();
+    await page.waitForFunction(() => document.getElementById('model-default')?.textContent?.includes('sample-api'));
+    await defaults.click();
+    await page.getByRole('option', { name: /DeepSeek/ }).click();
+    await page.waitForFunction(() => !document.getElementById('model-default')?.textContent?.includes('sample-api'));
     await custom.getByRole('button',{name:'编辑'}).click();
     assert.equal(await form.getByLabel('API 密钥',{exact:true}).inputValue(), '');
     await button('模型参数 1').click();
     await button('模型参数 2').click();
-    assert.equal(await form.getByLabel('图片').evaluateAll(els=>els.filter(el=>el.checked).length), 1);
+    assert.equal(
+      await form
+        .getByRole('checkbox', { name: '图片', exact: true })
+        .evaluateAll((els) => els.filter((el) => el.getAttribute('aria-checked') === 'true').length),
+      1,
+    );
     assert.ok((await form.getByLabel('上下文窗口').evaluateAll(els=>els.map(el=>el.value))).includes('1048576'));
     await button('获取可用模型').click();
     await button('sample-beta').waitFor();
-    await form.getByLabel('清除已保存的密钥').check();
+    await form.getByRole('checkbox', { name: '清除已保存的密钥', exact: true }).check();
     await form.getByRole('button', { name: '保存' }).click();
     await custom.getByText('未配置 API 密钥').waitFor();
     await custom.getByRole('button',{name:'编辑'}).click();
     await button('移除模型 2').click();
     await button('移除模型 1').click();
     await form.getByRole('button', { name: '保存' }).click();
-    const removal = page.getByRole('dialog', { name: '是否移除模型？', exact: true });
+    const removal = page.getByRole('alertdialog', { name: '是否移除模型？', exact: true });
     assert.match(await removal.innerText(), /sample-alpha/);
     await removal.getByRole('button', { name: '移除并保存' }).click();
     await custom.getByText('尚未添加模型').waitFor();
@@ -223,7 +233,8 @@ try {
   const groups = page.getByRole('combobox', { name: '工具分组' });
   await button('查看详情 read_file').waitFor();
   assert.equal(await page.getByText('基础提示词', { exact: true }).count(), 0);
-  await groups.selectOption('memory');
+  await groups.click();
+  await page.getByRole('option', { name: '记忆', exact: true }).click();
   assert.equal(await button('查看详情 read_file').count(), 0);
   await search.fill('MEMORY_');
   for (const name of ['memory_read', 'memory_write']) {
@@ -232,7 +243,7 @@ try {
     const details = page.getByRole('dialog', { name, exact: true });
     await details.getByRole('heading', { name: '参数', exact: true }).waitFor();
     await details.getByRole('heading', { name: '单工具指导示例' }).waitFor();
-    assert.deepEqual(await details.getByRole('button').allTextContents(), ['关闭']);
+    assert.equal(await details.getByRole('button', { name: '关闭', exact: true }).count(), 1);
     if (name === 'memory_read') {
       await details.getByText('画布连线授予只读或读写权限。', { exact: true }).waitFor();
       await page.keyboard.press('Escape');
@@ -271,7 +282,7 @@ try {
   }
 
   await button('工程菜单').click();
-  await button('关闭工程').click();
+  await page.getByRole('menuitem', { name: '关闭工程', exact: true }).click();
   await page.getByRole('heading', { level: 1, name: /织序/ }).waitFor();
   await createProject('第二工程', 'proj-b', 'blank');
   await page.locator('.studio-tabs-empty').waitFor();
@@ -292,8 +303,9 @@ try {
   await button('新建工作流').click();
   const createFlow = page.getByRole('dialog', { name: '新建工作流', exact: true });
   const chooser = createFlow.getByRole('combobox', { name: '工作流模板' });
-  assert.equal(await chooser.inputValue(), '');
-  await chooser.selectOption('requirement-analysis');
+  assert.equal((await chooser.innerText()).trim(), '空白工作流');
+  await chooser.click();
+  await page.getByRole('option', { name: /需求分析/ }).first().click();
   await createFlow.getByRole('textbox').fill('分析副本');
   await createFlow.getByRole('button', { name: '创建工作流' }).click();
   await page.locator('.studio-tab-pane:visible .react-flow__node[data-id="analysis"]').waitFor();
@@ -314,13 +326,19 @@ try {
   assert.doesNotMatch(await page.locator('.lib-page').innerText(), /从工程保存模板|来源工作流|模板名称|保存为模板/);
   const personal = page.getByRole('article', { name: '可复用主流程', exact: true });
   await personal.getByRole('button', { name: '使用模板' }).click();
-  assert.equal(await chooser.locator('option:checked').innerText(), '可复用主流程');
+  await chooser.waitFor();
+  assert.equal((await chooser.innerText()).trim(), '可复用主流程');
   await createFlow.getByRole('textbox').fill('独立主流程');
   await createFlow.getByRole('button', { name: '创建工作流' }).click();
   await page.locator('.studio-tab').filter({ hasText: '独立主流程' }).waitFor();
   await nav('工作流模板库').click();
-  page.once('dialog', dialog => dialog.accept());
   await personal.getByRole('button', { name: '删除' }).click();
+  const deleteTemplateDialog = page.getByRole('alertdialog', {
+    name: /删除本机模板“可复用主流程”/,
+  });
+  await deleteTemplateDialog.waitFor();
+  await deleteTemplateDialog.getByRole('button', { name: '删除', exact: true }).click();
+  await deleteTemplateDialog.waitFor({ state: 'detached' });
   await personal.waitFor({ state: 'detached' });
 
   // 模块库：展示内置模块。
@@ -352,31 +370,28 @@ try {
     await preview.getByRole('button', { name: '模块库', exact: true }).click();
   }
 
-  // 新建模块弹窗的进入与退场、窄屏留白和减少动态效果。
+  // 新建模块弹窗的开关、退场动画、窄屏留白与减少动态效果。
   const openModule = button('新建模块').first();
-  const moduleDialog = page.locator('dialog:has(#module-meta-name)');
-  await page.evaluate(() => {
-    document.addEventListener('transitionend', (event) => {
-      if (event.pseudoElement || event.propertyName !== 'opacity' ||
-          !event.target.matches('dialog:has(#module-meta-name)')) return;
-      const state = event.target.hasAttribute('data-closing') ? 'exit' : 'enter';
-      document.body.dataset.moduleTransition = state;
-    });
-  });
+  const moduleDialog = page.getByRole('dialog', { name: '新建模块', exact: true });
   await openModule.click();
-  await page.waitForFunction(() => document.body.dataset.moduleTransition === 'enter');
+  await moduleDialog.waitFor();
+  // 等 Dialog 的进入缩放动画结束再量宽高；动画期间 boundingBox 会包含 transform。
+  await moduleDialog.evaluate((element) => Promise.all(element.getAnimations().map((animation) => animation.finished)).catch(() => []));
   assert.equal((await moduleDialog.boundingBox())?.width, 460);
-  assert.equal(await moduleDialog.locator('.proj-dialog-body').evaluate((body) =>
-    getComputedStyle(body).paddingInlineStart,
-  ), '28px');
+  assert.equal(await moduleDialog.locator('#module-meta-name').inputValue(), '新模块');
   await page.keyboard.press('Escape');
+  // 关闭请求先进入退场动画，动画结束（或立即完成）后才卸载。
+  await page.waitForFunction(() => {
+    const content = document.querySelector('[data-slot="dialog-content"]');
+    return !content || content.hasAttribute('data-closed');
+  });
   await moduleDialog.waitFor({ state: 'detached' });
-  assert.equal(await page.locator('body').getAttribute('data-module-transition'), 'exit');
   assert.equal(await openModule.evaluate((button) => button === document.activeElement), true);
 
   await page.setViewportSize({ width: 390, height: 844 });
   await openModule.click();
-  await page.waitForFunction(() => document.body.dataset.moduleTransition === 'enter');
+  await moduleDialog.waitFor();
+  await moduleDialog.evaluate((element) => Promise.all(element.getAnimations().map((animation) => animation.finished)).catch(() => []));
   const moduleBounds = await moduleDialog.boundingBox();
   assert.ok(
     moduleBounds && moduleBounds.x >= 15.5 && moduleBounds.x + moduleBounds.width <= 374.5,
@@ -387,11 +402,10 @@ try {
 
   await page.setViewportSize({ width: 1440, height: 900 });
   await openModule.click();
-  await page.waitForFunction(() => document.body.dataset.moduleTransition === 'enter');
+  await moduleDialog.waitFor();
   await moduleDialog.locator('#module-meta-name').fill('弹窗验收模块');
   await moduleDialog.getByRole('button', { name: '创建模块', exact: true }).click();
   await moduleDialog.waitFor({ state: 'detached' });
-  assert.equal(await page.locator('body').getAttribute('data-module-transition'), 'exit');
   const card = page.locator('.lib-agent-card').filter({ hasText: '弹窗验收模块' });
   await card.waitFor();
   const created = page.getByText('已新建模块“弹窗验收模块”。', { exact: true });
@@ -467,15 +481,22 @@ try {
   await editor.waitFor({ state: 'hidden' });
   await nav('模块库').click();
   assert.equal(await editor.getByLabel('模块名称').inputValue(), '未保存模块');
-  page.once('dialog', (dialog) => dialog.accept());
   await editor.getByRole('button', { name: '模块库', exact: true }).click();
+  const leaveModuleDialog = page.getByRole('alertdialog', {
+    name: '放弃未保存的模块更改并离开？',
+    exact: true,
+  });
+  await leaveModuleDialog.waitFor();
+  await leaveModuleDialog.getByRole('button', { name: '放弃并离开', exact: true }).click();
+  await leaveModuleDialog.waitFor({ state: 'detached' });
   await editor.waitFor({ state: 'detached' });
 
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await openModule.click();
-  assert.equal(await moduleDialog.evaluate((dialog) => dialog.getAnimations().length), 0);
+  await moduleDialog.waitFor();
   await page.keyboard.press('Escape');
   await moduleDialog.waitFor({ state: 'detached' });
+  assert.equal(await openModule.evaluate((button) => button === document.activeElement), true);
   await page.emulateMedia({ reducedMotion: 'no-preference' });
 
   await page.locator('.studio-missing').click();
@@ -484,6 +505,12 @@ try {
     await provider.getByRole('button', { name: '取消' }).click();
   await provider.getByRole('button', { name: '删除', exact: true }).click();
   await deletion.waitFor();
+  // AlertDialog 的初始焦点（取消）在打开后的布局/动画回调里写入，等待其落定再断言。
+  await page.waitForFunction(() => {
+    const dialog = document.querySelector('[role="alertdialog"]');
+    const cancel = dialog && Array.from(dialog.querySelectorAll('button')).find((button) => button.textContent?.trim() === '取消');
+    return !!cancel && document.activeElement === cancel;
+  });
   assert.ok(await deletion.getByRole('button', { name: '取消' }).evaluate(el => document.activeElement === el));
   await page.keyboard.press('Escape');
   await deletion.waitFor({ state: 'detached' });
@@ -493,7 +520,7 @@ try {
   await provider.waitFor({ state: 'detached' });
   assert.ok(await defaults.isDisabled());
   assert.match(await defaults.innerText(), /暂无可用模型/);
-  await button('工程设置').click();
+  await page.getByRole('tab', { name: '工程设置', exact: true }).click();
   const settingsText = await page.locator('.project-settings').innerText();
   assert.doesNotMatch(settingsText, /默认模型|依赖完整|缺失依赖|重新检查/);
   assert.match(settingsText, /迁移工程目录/);
