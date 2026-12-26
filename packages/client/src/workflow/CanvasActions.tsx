@@ -60,7 +60,6 @@ export function CanvasControls({ onZoom, onFit }: { onZoom?: () => void; onFit?:
                   variant="ghost"
                   size="icon-sm"
                   aria-label="放大"
-                  title="放大"
                   disabled={zoom >= maxZoom - 0.001}
                   onClick={() => {
                     onZoom?.();
@@ -81,7 +80,6 @@ export function CanvasControls({ onZoom, onFit }: { onZoom?: () => void; onFit?:
                   variant="ghost"
                   size="icon-sm"
                   aria-label="缩小"
-                  title="缩小"
                   disabled={zoom <= minZoom + 0.001}
                   onClick={() => {
                     onZoom?.();
@@ -102,7 +100,6 @@ export function CanvasControls({ onZoom, onFit }: { onZoom?: () => void; onFit?:
                   variant="ghost"
                   size="icon-sm"
                   aria-label="适应全图"
-                  title="适应全图"
                   onClick={() => {
                     onFit?.();
                     void flow.fitView(canvasFit);
@@ -205,7 +202,6 @@ export function NodeActionToolbar({ id, actions }: { id: string; actions: NodeAc
         type="button"
         variant="ghost"
         size="xs"
-        title="复制节点"
         onClick={(event) => {
           event.stopPropagation();
           actions.duplicate?.();
@@ -217,7 +213,6 @@ export function NodeActionToolbar({ id, actions }: { id: string; actions: NodeAc
         type="button"
         variant="destructive"
         size="xs"
-        title="删除节点"
         onClick={(event) => {
           event.stopPropagation();
           actions.remove?.();

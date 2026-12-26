@@ -10,18 +10,11 @@ import {
   Undo2Icon,
 } from 'lucide-react';
 import { Alert, AlertDescription } from '@/components/ui/alert';
-import {
-  Breadcrumb,
-  BreadcrumbItem,
-  BreadcrumbLink,
-  BreadcrumbList,
-  BreadcrumbPage,
-  BreadcrumbSeparator,
-} from '@/components/ui/breadcrumb';
 import { Button } from '@/components/ui/button';
 import { ButtonGroup } from '@/components/ui/button-group';
 import { FieldDescription } from '@/components/ui/field';
 import { Input } from '@/components/ui/input';
+import { Kbd } from '@/components/ui/kbd';
 import {
   InputGroup,
   InputGroupAddon,
@@ -36,7 +29,9 @@ import {
   ItemTitle,
 } from '@/components/ui/item';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
+import { CanvasBreadcrumb } from '@/components/patterns/canvas-breadcrumb';
 import { ConfirmDialog } from '@/components/patterns/confirm-dialog';
+import { ShortcutHint } from '@/components/patterns/shortcut-hint';
 import type {
   Catalog,
   Workflow,
@@ -755,7 +750,6 @@ export default function Editor({
                   type="button"
                   variant="outline"
                   size="icon-sm"
-                  title="撤销（Ctrl / ⌘ + Z）"
                   aria-label="撤销"
                   disabled={!canUndo || busy}
                   onClick={() => restore(false)}
@@ -764,7 +758,9 @@ export default function Editor({
             >
               <Undo2Icon />
             </TooltipTrigger>
-            <TooltipContent>撤销（Ctrl / ⌘ + Z）</TooltipContent>
+            <TooltipContent>
+              撤销 <ShortcutHint mod keys={['Z']} />
+            </TooltipContent>
           </Tooltip>
           <Tooltip>
             <TooltipTrigger
@@ -773,7 +769,6 @@ export default function Editor({
                   type="button"
                   variant="outline"
                   size="icon-sm"
-                  title="重做（Ctrl / ⌘ + Shift + Z）"
                   aria-label="重做"
                   disabled={!canRedo || busy}
                   onClick={() => restore(true)}
@@ -782,7 +777,9 @@ export default function Editor({
             >
               <Redo2Icon />
             </TooltipTrigger>
-            <TooltipContent>重做（Ctrl / ⌘ + Shift + Z）</TooltipContent>
+            <TooltipContent>
+              重做 <ShortcutHint mod keys={['Shift', 'Z']} />
+            </TooltipContent>
           </Tooltip>
         </ButtonGroup>
         <Button type="button" variant="outline" size="sm" onClick={() => addMenu()}>
@@ -814,40 +811,16 @@ export default function Editor({
       )}
       {navigation}
       {!projection && !!path.length && (
-        <Breadcrumb className="canvas-bar run-breadcrumb" aria-label="编辑子图路径">
-          <BreadcrumbList className="gap-1 text-xs">
-            {crumbs.map((name, i) => (
-              <BreadcrumbItem key={i}>
-                {i === path.length ? (
-                  <BreadcrumbPage
-                    title={name}
-                    className="pointer-events-auto inline-flex min-h-7 max-w-[18em] items-center truncate rounded-xl border border-border bg-card px-2.5 text-sm font-normal text-foreground shadow-sm"
-                  >
-                    {name}
-                  </BreadcrumbPage>
-                ) : (
-                  <>
-                    <BreadcrumbLink
-                      render={
-                        <button
-                          type="button"
-                          title={name}
-                          className="pointer-events-auto inline-flex min-h-7 max-w-[18em] items-center truncate rounded-xl border border-border bg-card px-2.5 text-sm text-foreground shadow-sm hover:bg-muted"
-                          onClick={() => {
-                            go(path.slice(0, i));
-                          }}
-                        />
-                      }
-                    >
-                      {name}
-                    </BreadcrumbLink>
-                    <BreadcrumbSeparator />
-                  </>
-                )}
-              </BreadcrumbItem>
-            ))}
-          </BreadcrumbList>
-        </Breadcrumb>
+        <CanvasBreadcrumb
+          label="编辑子图路径"
+          crumbs={crumbs.map((name, index) => ({
+            key: index + ':' + name,
+            label: name,
+            title: name,
+            current: index === path.length,
+            onSelect: () => go(path.slice(0, index)),
+          }))}
+        />
       )}
       {!locked && conflict && (
         <Alert
@@ -966,26 +939,30 @@ export default function Editor({
                 onChange={(e) => filter(e.target.value)}
               />
             </InputGroup>
-            <FieldDescription>拖入画布或点击添加。按住 Shift 框选，Ctrl / ⌘ 点选多个节点。</FieldDescription>
+            <FieldDescription>
+              拖入画布或点击添加。按住 <Kbd>Shift</Kbd> 框选，<Kbd>Ctrl</Kbd> / <Kbd>⌘</Kbd>{' '}
+              点选多个节点。
+            </FieldDescription>
             <ItemGroup className="gap-1">
               {types.nodes.map(
                 (t, i) =>
                   (titleFor(t) + ' ' + t.name + ' ' + paletteKind(t)).toLowerCase().includes(query.toLowerCase()) && (
-                    <Item
-                      key={i}
-                      variant="interactive"
-                      size="xs"
-                      render={<button type="button" />}
-                      className="palette w-full text-left"
-                      draggable
-                      onDragStart={(e) => e.dataTransfer.setData('application/weave', String(i))}
-                      onClick={() => add(i, insertion.current)}
-                    >
-                      <ItemContent>
-                        <ItemTitle>{titleFor(t)}</ItemTitle>
-                        <ItemDescription>{paletteKind(t)}</ItemDescription>
-                      </ItemContent>
-                    </Item>
+                    <li key={i} role="listitem" className="flex min-w-0">
+                      <Item
+                        variant="interactive"
+                        size="xs"
+                        render={<button type="button" />}
+                        className="palette w-full text-left"
+                        draggable
+                        onDragStart={(e) => e.dataTransfer.setData('application/weave', String(i))}
+                        onClick={() => add(i, insertion.current)}
+                      >
+                        <ItemContent>
+                          <ItemTitle>{titleFor(t)}</ItemTitle>
+                          <ItemDescription>{paletteKind(t)}</ItemDescription>
+                        </ItemContent>
+                      </Item>
+                    </li>
                   ),
               )}
             </ItemGroup>

@@ -223,7 +223,7 @@ function QuestionnairePrevious({
       )}
       {...props}
     >
-      {children ?? "Previous"}
+      {children ?? "上一题"}
     </QuestionnairePrimitive.Previous>
   )
 }
@@ -273,7 +273,7 @@ function QuestionnaireNext({
       )}
       {...props}
     >
-      {children ?? "Next"}
+      {children ?? "下一题"}
     </QuestionnairePrimitive.Next>
   )
 }

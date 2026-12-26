@@ -133,7 +133,7 @@ export function TeamMessageList({
                       </MessageHeader>
                       <Bubble variant="muted" className="max-w-full">
                         <BubbleContent className="w-full px-3 py-2">
-                          <TeamText>{message.body}</TeamText>
+                          <TeamText markdown>{message.body}</TeamText>
                         </BubbleContent>
                       </Bubble>
                       <MessageFooter className="team-message-meta flex max-w-full flex-wrap items-center gap-x-3 gap-y-1 px-0 text-[11.5px] text-muted-foreground">

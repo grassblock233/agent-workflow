@@ -24,6 +24,7 @@ import {
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from '@/components/ui/empty';
 import { Field, FieldGroup, FieldLabel } from '@/components/ui/field';
 import { Input } from '@/components/ui/input';
+import { Progress } from '@/components/ui/progress';
 import { Separator } from '@/components/ui/separator';
 import { Textarea } from '@/components/ui/textarea';
 
@@ -197,22 +198,22 @@ export default function MemoryDialog({
 function Usage({ label, value, max }: { label: string; value: number; max: number }) {
   const near = value >= max * 0.8;
   return (
-    <div className="flex flex-wrap justify-between gap-x-2 gap-y-1 text-xs tabular-nums text-muted-foreground">
-      <span>{label}</span>
-      <span>
-        <strong className="text-xs font-semibold text-foreground">{value}</strong> / {max}
-      </span>
-      <progress
-        aria-label={label}
-        value={value}
-        max={max}
-        className={cn(
-          'h-1.5 w-full appearance-none overflow-hidden rounded-full border-0 bg-border [&::-moz-progress-bar]:rounded-full [&::-moz-progress-bar]:bg-primary [&::-webkit-progress-bar]:bg-border [&::-webkit-progress-value]:rounded-full [&::-webkit-progress-value]:bg-primary',
-          near &&
-            '[&::-moz-progress-bar]:bg-warning [&::-webkit-progress-value]:bg-warning',
-        )}
-      />
-    </div>
+    <Progress
+      value={value}
+      max={max}
+      aria-label={label}
+      className={cn(
+        'w-full gap-1 [&_[data-slot=progress-track]]:h-1.5',
+        near && '[&_[data-slot=progress-indicator]]:bg-warning',
+      )}
+    >
+      <div className="flex w-full flex-wrap justify-between gap-x-2 gap-y-1 text-xs tabular-nums text-muted-foreground">
+        <span>{label}</span>
+        <span>
+          <strong className="text-xs font-semibold text-foreground">{value}</strong> / {max}
+        </span>
+      </div>
+    </Progress>
   );
 }
 

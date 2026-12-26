@@ -28,6 +28,8 @@ import {
   SidebarMenuItem,
 } from '@/components/ui/sidebar';
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@/components/ui/sheet';
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
+import { CountBadge } from '@/components/patterns/count-badge';
 import PanelSeparator from '../../layout/PanelSeparator';
 import { usePanelResize } from '../../layout/usePanelResize';
 import type { EditorState } from '../../workflow/Editor';
@@ -137,35 +139,51 @@ function SidebarBody({
           </span>
         )}
         {!iconsOnly && !hideCollapse ? (
-          <button
-            ref={sidebarToggleRef}
-            type="button"
-            className="studio-collapse ml-auto grid size-7 flex-none place-items-center rounded-xl text-muted-foreground hover:bg-accent hover:text-foreground"
-            aria-label="收起侧栏"
-            aria-expanded
-            aria-controls="studio-navigation"
-            title="收起侧栏"
-            onClick={onToggleSidebar}
-          >
-            <PanelLeftIcon aria-hidden="true" className="size-[15px]" />
-          </button>
+          <Tooltip>
+            <TooltipTrigger
+              render={
+                <Button
+                  ref={sidebarToggleRef}
+                  type="button"
+                  variant="ghost"
+                  size="icon-sm"
+                  className="studio-collapse ml-auto flex-none rounded-xl text-muted-foreground transition-none hover:bg-accent hover:text-foreground"
+                  aria-label="收起侧栏"
+                  aria-expanded
+                  aria-controls="studio-navigation"
+                  onClick={onToggleSidebar}
+                />
+              }
+            >
+              <PanelLeftIcon aria-hidden="true" className="size-[15px]" />
+            </TooltipTrigger>
+            <TooltipContent>收起侧栏</TooltipContent>
+          </Tooltip>
         ) : iconsOnly ? (
-          <button
-            ref={sidebarToggleRef}
-            type="button"
-            className="studio-collapse absolute top-3 left-[12.5px] grid size-[30px] flex-none place-items-center rounded-xl text-muted-foreground opacity-0 hover:bg-accent hover:text-foreground hover:opacity-100 focus-visible:opacity-100"
-            aria-label="展开侧栏"
-            aria-expanded={false}
-            aria-controls="studio-navigation"
-            title="展开侧栏"
-            onClick={onToggleSidebar}
-            onMouseEnter={() => setToggleHot(true)}
-            onMouseLeave={() => setToggleHot(false)}
-            onFocus={() => setToggleHot(true)}
-            onBlur={() => setToggleHot(false)}
-          >
-            <PanelLeftIcon aria-hidden="true" className="size-[15px]" />
-          </button>
+          <Tooltip>
+            <TooltipTrigger
+              render={
+                <Button
+                  ref={sidebarToggleRef}
+                  type="button"
+                  variant="ghost"
+                  size="icon-sm"
+                  className="studio-collapse absolute top-3 left-[12.5px] size-[30px] flex-none rounded-xl text-muted-foreground opacity-0 transition-none hover:bg-accent hover:text-foreground hover:opacity-100 focus-visible:opacity-100"
+                  aria-label="展开侧栏"
+                  aria-expanded={false}
+                  aria-controls="studio-navigation"
+                  onClick={onToggleSidebar}
+                  onMouseEnter={() => setToggleHot(true)}
+                  onMouseLeave={() => setToggleHot(false)}
+                  onFocus={() => setToggleHot(true)}
+                  onBlur={() => setToggleHot(false)}
+                />
+              }
+            >
+              <PanelLeftIcon aria-hidden="true" className="size-[15px]" />
+            </TooltipTrigger>
+            <TooltipContent>展开侧栏</TooltipContent>
+          </Tooltip>
         ) : null}
       </SidebarHeader>
       <SidebarContent className="studio-nav min-h-0 flex-1 flex-col gap-px overflow-x-hidden overflow-y-auto px-2 pt-1.5 pb-2.5">
@@ -189,9 +207,9 @@ function SidebarBody({
                   <>
                     <span className="studio-nav-label min-w-0 flex-1 truncate">工作流</span>
                     {project && (
-                      <small className="studio-count inline-flex h-[17px] min-w-[18px] flex-none items-center justify-center rounded-full bg-accent px-1.5 text-[10.5px] font-semibold tabular-nums text-muted-foreground">
+                      <CountBadge className="studio-count">
                         {project.workflows.length}
-                      </small>
+                      </CountBadge>
                     )}
                     <span
                       className={cn(
@@ -249,27 +267,33 @@ function SidebarBody({
                           className="studio-workflow-row group/row relative flex items-center gap-0.5 transition-[transform,background-color,border-color,box-shadow] duration-150 motion-reduce:transition-none [.is-sorting_&.is-dragging]:z-[1] [.is-sorting_&.is-dragging]:rounded-xl [.is-sorting_&.is-dragging]:bg-card [.is-sorting_&.is-dragging]:shadow-md"
                         >
                           {workflows.length > 1 && (
-                            <Button
-                              type="button"
-                              variant="ghost"
-                              size="icon-sm"
-                              className="studio-icon-btn studio-workflow-grip size-7 flex-none touch-none text-muted-foreground transition-colors opacity-0 group-hover/row:pointer-events-auto group-hover/row:opacity-100 hover:bg-accent hover:text-foreground focus-visible:pointer-events-auto focus-visible:opacity-100 [.is-dragging_&]:pointer-events-auto [.is-dragging_&]:opacity-100 [pointer-events:none] pointer-coarse:pointer-events-auto pointer-coarse:opacity-100 [@media(hover:none)]:pointer-events-auto [@media(hover:none)]:opacity-100"
-                              aria-label={`排序工作流：${name}`}
-                              title="拖动排序，或使用上下方向键"
-                              onPointerDown={(event: ReactPointerEvent<HTMLButtonElement>) =>
-                                startSortDrag(event, (to) => onMoveWorkflow(workflow.id, to), true)
-                              }
-                              onKeyDown={(event) => {
-                                if (event.key !== 'ArrowUp' && event.key !== 'ArrowDown') return;
-                                event.preventDefault();
-                                onMoveWorkflow(
-                                  workflow.id,
-                                  index + (event.key === 'ArrowUp' ? -1 : 1),
-                                );
-                              }}
-                            >
-                              <GripVerticalIcon aria-hidden="true" />
-                            </Button>
+                            <Tooltip>
+                              <TooltipTrigger
+                                render={
+                                  <Button
+                                    type="button"
+                                    variant="ghost"
+                                    size="icon-sm"
+                                    className="studio-icon-btn studio-workflow-grip size-7 flex-none touch-none text-muted-foreground transition-colors opacity-0 group-hover/row:pointer-events-auto group-hover/row:opacity-100 hover:bg-accent hover:text-foreground focus-visible:pointer-events-auto focus-visible:opacity-100 [.is-dragging_&]:pointer-events-auto [.is-dragging_&]:opacity-100 [pointer-events:none] pointer-coarse:pointer-events-auto pointer-coarse:opacity-100 [@media(hover:none)]:pointer-events-auto [@media(hover:none)]:opacity-100"
+                                    aria-label={`排序工作流：${name}`}
+                                    onPointerDown={(event: ReactPointerEvent<HTMLButtonElement>) =>
+                                      startSortDrag(event, (to) => onMoveWorkflow(workflow.id, to), true)
+                                    }
+                                    onKeyDown={(event) => {
+                                      if (event.key !== 'ArrowUp' && event.key !== 'ArrowDown') return;
+                                      event.preventDefault();
+                                      onMoveWorkflow(
+                                        workflow.id,
+                                        index + (event.key === 'ArrowUp' ? -1 : 1),
+                                      );
+                                    }}
+                                  />
+                                }
+                              >
+                                <GripVerticalIcon aria-hidden="true" />
+                              </TooltipTrigger>
+                              <TooltipContent>拖动排序，或使用上下方向键</TooltipContent>
+                            </Tooltip>
                           )}
                           <Button
                             type="button"
@@ -281,12 +305,13 @@ function SidebarBody({
                           >
                             <span className="studio-workflow-name min-w-0 flex-1 truncate">{name}</span>
                             {badge.pending > 0 && (
-                              <span
-                                className="studio-tab-pending ml-0.5 inline-flex h-[17px] min-w-[17px] flex-none items-center justify-center rounded-full bg-primary/10 px-1 text-[10.5px] font-semibold text-primary"
+                              <CountBadge
+                                tone="primary"
+                                className="studio-tab-pending ml-0.5"
                                 aria-label={badgeText}
                               >
                                 {badge.pending}
-                              </span>
+                              </CountBadge>
                             )}
                             {badge.active && (
                               <span
@@ -301,6 +326,7 @@ function SidebarBody({
                                   'ml-0.5 inline-flex flex-none items-center',
                                 )}
                                 title={badgeText}
+                                aria-label={badgeText}
                               >
                                 <RunStatusIcon status={badge.status} />
                               </span>
@@ -312,18 +338,24 @@ function SidebarBody({
                               />
                             )}
                           </Button>
-                          <Button
-                            type="button"
-                            variant="ghost"
-                            size="icon-sm"
-                            className="studio-icon-btn studio-workflow-delete size-7 flex-none text-muted-foreground transition-colors opacity-0 group-hover/row:pointer-events-auto group-hover/row:opacity-100 hover:bg-accent hover:text-destructive focus-visible:pointer-events-auto focus-visible:opacity-100 [pointer-events:none] pointer-coarse:pointer-events-auto pointer-coarse:opacity-100 [@media(hover:none)]:pointer-events-auto [@media(hover:none)]:opacity-100"
-                            aria-label={`删除工作流：${name}`}
-                            title={`删除工作流：${name}`}
-                            disabled={deleteDisabled}
-                            onClick={(event) => onDeleteWorkflow(workflow, event.currentTarget)}
-                          >
-                            <Trash2Icon aria-hidden="true" />
-                          </Button>
+                          <Tooltip>
+                            <TooltipTrigger
+                              render={
+                                <Button
+                                  type="button"
+                                  variant="ghost"
+                                  size="icon-sm"
+                                  className="studio-icon-btn studio-workflow-delete size-7 flex-none text-muted-foreground transition-colors opacity-0 group-hover/row:pointer-events-auto group-hover/row:opacity-100 hover:bg-accent hover:text-destructive focus-visible:pointer-events-auto focus-visible:opacity-100 [pointer-events:none] pointer-coarse:pointer-events-auto pointer-coarse:opacity-100 [@media(hover:none)]:pointer-events-auto [@media(hover:none)]:opacity-100"
+                                  aria-label={`删除工作流：${name}`}
+                                  disabled={deleteDisabled}
+                                  onClick={(event) => onDeleteWorkflow(workflow, event.currentTarget)}
+                                />
+                              }
+                            >
+                              <Trash2Icon aria-hidden="true" />
+                            </TooltipTrigger>
+                            <TooltipContent>删除工作流：{name}</TooltipContent>
+                          </Tooltip>
                         </div>
                       );
                     })}

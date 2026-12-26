@@ -10,6 +10,8 @@ import {
 import { cn } from 'cn';
 import { Button } from '@/components/ui/button';
 import { TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
+import { CountBadge } from '@/components/patterns/count-badge';
 import { startSortDrag } from '../sortDrag';
 
 /** Snapshot previews are read-only, so they live outside the workflow tab values. */
@@ -96,12 +98,9 @@ export default function WorkflowTabs({
               <WorkflowIcon aria-hidden="true" />
               <span className="studio-tab-name min-w-0 truncate">{tab.name}</span>
               {tab.pending > 0 && (
-                <span
-                  className="studio-tab-pending inline-flex h-[17px] min-w-[17px] flex-none items-center justify-center rounded-full bg-primary/10 px-1 text-[10.5px] font-semibold text-primary"
-                  aria-label={tab.badgeText}
-                >
+                <CountBadge tone="primary" className="studio-tab-pending" aria-label={tab.badgeText}>
                   {tab.pending}
-                </span>
+                </CountBadge>
               )}
               {tab.activeRun && (
                 <span
@@ -125,6 +124,7 @@ export default function WorkflowTabs({
                 <span
                   className="studio-tab-status is-failed inline-flex flex-none items-center text-destructive"
                   title={tab.badgeText}
+                  aria-label={tab.badgeText}
                 >
                   <TriangleAlertIcon aria-hidden="true" />
                 </span>
@@ -136,17 +136,23 @@ export default function WorkflowTabs({
                 />
               )}
             </TabsTrigger>
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon-xs"
-              className="studio-tab-close mr-0.5 size-[23px] flex-none text-muted-foreground hover:bg-accent hover:text-foreground"
-              aria-label={`关闭标签：${tab.name}`}
-              title="关闭标签（不会终止运行，工作流文件保留）"
-              onClick={(event) => onClose(tab.id, event.currentTarget)}
-            >
-              <XIcon aria-hidden="true" />
-            </Button>
+            <Tooltip>
+              <TooltipTrigger
+                render={
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon-xs"
+                    className="studio-tab-close mr-0.5 size-[23px] flex-none text-muted-foreground hover:bg-accent hover:text-foreground"
+                    aria-label={`关闭标签：${tab.name}`}
+                    onClick={(event) => onClose(tab.id, event.currentTarget)}
+                  />
+                }
+              >
+                <XIcon aria-hidden="true" />
+              </TooltipTrigger>
+              <TooltipContent>关闭标签（不会终止运行，工作流文件保留）</TooltipContent>
+            </Tooltip>
           </div>
         ))
       )}

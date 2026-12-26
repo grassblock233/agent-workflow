@@ -352,7 +352,7 @@ export default function ToolLibrary({ projectId, requestedTab, onRepairOpened }:
                           <p className="line-clamp-3 text-sm text-muted-foreground">{tool.description}</p>
                         </CardContent>
                         <CardFooter className="mt-auto flex flex-wrap items-start gap-2 border-t pb-5 text-xs text-muted-foreground">
-                          <span title="启用条件" role="img" aria-label="启用条件" className="mt-0.5 shrink-0 text-primary">
+                          <span role="img" aria-label="启用条件" className="mt-0.5 shrink-0 text-primary">
                             <ShieldCheckIcon className="size-3.5" aria-hidden="true" />
                           </span>
                           <span className="min-w-0 flex-1 wrap-anywhere">{tool.activation}</span>

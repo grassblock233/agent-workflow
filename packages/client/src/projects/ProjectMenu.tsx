@@ -166,7 +166,7 @@ export function SettingsDialog({
       <DialogContent
         showCloseButton={false}
         finalFocus={trigger}
-        className="flex h-[min(88dvh,720px)] w-[min(850px,calc(100%-2rem))] max-w-[calc(100%-2rem)] flex-col gap-0 overflow-hidden p-0 sm:max-w-[850px]"
+        className="flex h-[min(90dvh,780px)] w-[min(850px,calc(100%-2rem))] max-w-[calc(100%-2rem)] flex-col gap-0 overflow-hidden p-0 sm:max-w-[850px]"
       >
         <DialogHeader className="flex flex-none flex-row items-center justify-between gap-2 px-5 pt-4 pb-3 sm:px-7 sm:pt-5">
           <DialogTitle>设置</DialogTitle>

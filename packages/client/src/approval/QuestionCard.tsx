@@ -22,6 +22,8 @@ import {
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group';
 import { Spinner } from '@/components/ui/spinner';
 import { Textarea } from '@/components/ui/textarea';
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
+import { InlineAlert } from '@/components/patterns/inline-alert';
 import { todoDraft } from './todoDraft';
 import {
   firstMissingQuestion,
@@ -184,44 +186,62 @@ export default function QuestionCard({
           <small className="truncate">{interaction.title || '需要你的回答'}</small>
         </span>
         <span className="question-card-pager flex flex-none items-center gap-0.5">
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon-xs"
-            aria-label="上一题"
-            title="上一题"
-            disabled={page === 0}
-            onClick={() => goPage(page - 1)}
-          >
-            <ChevronLeftIcon />
-          </Button>
+          <Tooltip>
+            <TooltipTrigger
+              render={
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon-xs"
+                  aria-label="上一题"
+                  disabled={page === 0}
+                  onClick={() => goPage(page - 1)}
+                />
+              }
+            >
+              <ChevronLeftIcon />
+            </TooltipTrigger>
+            <TooltipContent>上一题</TooltipContent>
+          </Tooltip>
           <span
             aria-live="polite"
             className="question-card-count min-w-8 text-center text-xs tabular-nums text-muted-foreground"
           >
             {index}/{total}
           </span>
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon-xs"
-            aria-label="下一题"
-            title="下一题"
-            disabled={last}
-            onClick={() => goPage(page + 1)}
-          >
-            <ChevronRightIcon />
-          </Button>
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon-xs"
-            aria-label="关闭问题卡（保留草稿）"
-            title="关闭（保留草稿，不提交）"
-            onClick={onClose}
-          >
-            <XIcon />
-          </Button>
+          <Tooltip>
+            <TooltipTrigger
+              render={
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon-xs"
+                  aria-label="下一题"
+                  disabled={last}
+                  onClick={() => goPage(page + 1)}
+                />
+              }
+            >
+              <ChevronRightIcon />
+            </TooltipTrigger>
+            <TooltipContent>下一题</TooltipContent>
+          </Tooltip>
+          <Tooltip>
+            <TooltipTrigger
+              render={
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon-xs"
+                  aria-label="关闭问题卡（保留草稿）"
+                  onClick={onClose}
+                />
+              }
+            >
+              <XIcon />
+            </TooltipTrigger>
+            <TooltipContent>关闭（保留草稿，不提交）</TooltipContent>
+          </Tooltip>
         </span>
       </header>
       {conflict && server.revision > record.baseRevision && (
@@ -362,17 +382,19 @@ export default function QuestionCard({
         </Alert>
       )}
       {syncError && (
-        <p className="question-card-sync m-0 text-xs text-warning" role="status">
+        <InlineAlert tone="warning" role="status" className="question-card-sync">
           {syncError}
-        </p>
+        </InlineAlert>
       )}
       {!canAnswer && (
-        <p className="question-card-offline m-0 flex flex-wrap items-center gap-2 text-xs text-warning" role="status">
+        <InlineAlert
+          tone="warning"
+          role="status"
+          className="question-card-offline"
+          action={{ label: '重新连接', onClick: onRefresh }}
+        >
           暂时无法同步任务，已保留本窗口的回答。
-          <Button type="button" variant="outline" size="xs" onClick={onRefresh}>
-            重新连接
-          </Button>
-        </p>
+        </InlineAlert>
       )}
       <footer className="question-card-foot flex flex-none items-center justify-between gap-2">
         <span className="question-card-foot-left inline-flex gap-1.5">

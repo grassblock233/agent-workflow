@@ -672,17 +672,12 @@ export default function McpLibrary({ projectId }: { projectId: string }) {
   return (
     <div className="lib-mcp-page flex min-w-0 flex-col gap-3 text-[13px] leading-relaxed wrap-anywhere">
       <div className="cap-bar flex flex-wrap items-center gap-2">
-        <span className="cap-summary text-xs text-muted-foreground">本机共享服务</span>
-        <Button
-          type="button"
-          variant="outline"
-          size="sm"
-          onClick={() => void load({ preserveDraft: true })}
-        >
+        <span className="cap-summary mr-auto text-xs text-muted-foreground">本机共享服务</span>
+        <Button type="button" variant="outline" onClick={() => void load({ preserveDraft: true })}>
           <RefreshCwIcon data-icon="inline-start" aria-hidden="true" />
           刷新
         </Button>
-        <Button type="button" size="sm" onClick={addService}>
+        <Button type="button" onClick={addService}>
           <PlusIcon data-icon="inline-start" aria-hidden="true" />
           添加服务
         </Button>

@@ -2,6 +2,7 @@ import { useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { ChevronDownIcon, ChevronUpIcon } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { cn } from 'cn';
+import MarkdownText from '@/lib/markdown-text';
 
 /**
  * 长文本预览与展开。只负责测量是否超过行数并保留展开状态；预览高度按行数动态裁剪，
@@ -85,12 +86,17 @@ export default function CollapsibleText({
   );
 }
 
-export function TeamText({ children }: { children: string }) {
+export function TeamText({ children, markdown = false }: { children: string; markdown?: boolean }) {
   const [expanded, setExpanded] = useState(false);
   return (
-    <div className="team-text min-w-0 text-sm leading-relaxed whitespace-pre-wrap wrap-break-word">
+    <div
+      className={cn(
+        'team-text min-w-0 text-sm leading-relaxed wrap-break-word',
+        !markdown && 'whitespace-pre-wrap',
+      )}
+    >
       <CollapsibleText lines={4} expanded={expanded} setExpanded={setExpanded}>
-        {children}
+        {markdown ? <MarkdownText text={children} /> : children}
       </CollapsibleText>
     </div>
   );

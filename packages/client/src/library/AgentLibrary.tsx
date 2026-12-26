@@ -322,8 +322,9 @@ export default function AgentLibrary({ hidden, onEditing, project, catalog, onRe
                               <div className="flex min-w-0 flex-1 flex-col gap-1">
                                 <CardTitle className="lib-row-title flex flex-wrap items-center gap-1.5 text-sm leading-snug font-semibold">
                                   <span className="min-w-0 wrap-anywhere">{agent.name}</span>
-                                  <Badge variant="secondary">{agentScopeLabel(agent.scope)}</Badge>
-                                  {agent.builtIn && <Badge variant="outline">内置只读</Badge>}
+                                  <Badge variant="secondary">
+                                    {agent.builtIn ? '内置只读' : agentScopeLabel(agent.scope)}
+                                  </Badge>
                                 </CardTitle>
                                 <code className="lib-code min-w-0 wrap-anywhere font-mono text-xs text-muted-foreground">
                                   {agent.id}

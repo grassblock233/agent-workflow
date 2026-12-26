@@ -140,7 +140,7 @@ try {
   const gitPending = page.getByRole('region', { name: '工程 Git 待处理' });
   await gitPending.getByText('当前工程尚未初始化 Git 仓库').waitFor();
   assert.ok(await page.locator('.studio-run-btn').isDisabled());
-  assert.ok(await page.getByTitle('保存当前工作流', { exact: true }).isEnabled());
+  assert.ok(await page.locator('.studio-actions').getByRole('button', { name: /^保存\*?$/ }).isEnabled());
   await button('初始化 Git 仓库').click();
   await button('确认初始化 Git 仓库').click();
   await button('创建首次空提交').waitFor();
@@ -510,7 +510,7 @@ try {
   assert.match(await picker.innerText(), /问候模板/);
   await fromTemplate.getByRole('button', { name: '取消' }).click();
   await tabDot.waitFor();
-  await page.locator('button[title="保存当前工作流"]').click();
+  await page.locator('.studio-actions').getByRole('button', { name: /^保存\*?$/ }).click();
   await checkCanvasToast('画布已保存');
   await button('菜单').click();
   await page.getByRole('menuitem', { name: '保存为模板' }).click();
@@ -635,7 +635,7 @@ try {
   await memoryNode.waitFor({ state: 'detached' });
   const savedToast = page.getByText('画布已保存', { exact: true });
   await savedToast.first().waitFor({ state: 'hidden' });
-  await page.locator('button[title="保存当前工作流"]').click();
+  await page.locator('.studio-actions').getByRole('button', { name: /^保存\*?$/ }).click();
   await savedToast.waitFor();
   assert.equal(await page.locator('.react-flow__node').count(), 3);
   assert.equal(await page.locator('.react-flow__edge').count(), 2);
@@ -1143,7 +1143,7 @@ try {
   }
   await renameDraft(page, '待另存草稿');
   await renameDraft(peer, '已保存旁路');
-  await peer.locator('button[title="保存当前工作流"]').click();
+  await peer.locator('.studio-actions').getByRole('button', { name: /^保存\*?$/ }).click();
   await peer.getByText(/^画布已保存$/).waitFor();
   const deletion = page.getByRole('alertdialog', { name: '是否删除工作流', exact: true });
   async function requestDeletion() {

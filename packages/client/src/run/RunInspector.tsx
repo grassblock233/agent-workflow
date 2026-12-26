@@ -13,7 +13,12 @@ import {
 import { cn } from 'cn';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
-import { CodeBlock, CodeBlockContent } from '@/components/ui/code-block';
+import {
+  CodeBlock,
+  CodeBlockActions,
+  CodeBlockContent,
+  CodeBlockCopyButton,
+} from '@/components/ui/code-block';
 import {
   Collapsible,
   CollapsibleContent,
@@ -522,6 +527,9 @@ export function EdgeInspector({
                   </ItemDescription>
                   <CodeBlock size="sm">
                     <CodeBlockContent wrap className="max-h-40">{toText(item.sourceValue ?? '（无）')}</CodeBlockContent>
+                    <CodeBlockActions>
+                      <CodeBlockCopyButton value={toText(item.sourceValue ?? '（无）')} />
+                    </CodeBlockActions>
                   </CodeBlock>
                   <ItemDescription className="line-clamp-none text-xs">
                     目标 {transfer.target.title}.{item.targetPort}（
@@ -529,6 +537,9 @@ export function EdgeInspector({
                   </ItemDescription>
                   <CodeBlock size="sm">
                     <CodeBlockContent wrap className="max-h-40">{toText(item.targetValue ?? '（无）')}</CodeBlockContent>
+                    <CodeBlockActions>
+                      <CodeBlockCopyButton value={toText(item.targetValue ?? '（无）')} />
+                    </CodeBlockActions>
                   </CodeBlock>
                 </ItemContent>
               </Item>

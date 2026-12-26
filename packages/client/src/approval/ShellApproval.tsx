@@ -4,7 +4,12 @@ import { TriangleAlertIcon } from 'lucide-react';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
-import { CodeBlock, CodeBlockContent } from '@/components/ui/code-block';
+import {
+  CodeBlock,
+  CodeBlockActions,
+  CodeBlockContent,
+  CodeBlockCopyButton,
+} from '@/components/ui/code-block';
 import {
   Dialog,
   DialogContent,
@@ -80,6 +85,9 @@ export function ShellApproval({
           </small>
           <CodeBlock size="sm">
             <CodeBlockContent wrap className="max-h-[32dvh]">{details.command}</CodeBlockContent>
+            <CodeBlockActions>
+              <CodeBlockCopyButton value={details.command} />
+            </CodeBlockActions>
           </CodeBlock>
           <dl className="m-0 grid grid-cols-[max-content_1fr] gap-x-3.5 gap-y-1.5 text-sm">
             <dt className="text-muted-foreground">工作目录</dt>

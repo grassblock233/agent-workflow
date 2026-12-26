@@ -8,6 +8,7 @@ import {
 import { cn } from 'cn';
 import { projectHash, projectPageHash } from '../projects/logic';
 import { Badge } from '@/components/ui/badge';
+import { CountBadge } from '@/components/patterns/count-badge';
 import { Button, buttonVariants } from '@/components/ui/button';
 import {
   Empty,
@@ -156,15 +157,15 @@ export function SkillFilterBar({
         </Select>
       </Field>
       <div className="cap-actions ml-auto flex flex-wrap items-center gap-2">
-        <Button type="button" variant="outline" size="sm" onClick={onReload}>
+        <Button type="button" variant="outline" onClick={onReload}>
           <RefreshCwIcon data-icon="inline-start" aria-hidden="true" />
           刷新
         </Button>
-        <Button type="button" variant="outline" size="sm" onClick={onImport}>
+        <Button type="button" variant="outline" onClick={onImport}>
           <UploadIcon data-icon="inline-start" aria-hidden="true" />
           导入
         </Button>
-        <Button type="button" size="sm" onClick={onNew}>
+        <Button type="button" onClick={onNew}>
           <PlusIcon data-icon="inline-start" aria-hidden="true" />
           新建
         </Button>
@@ -191,45 +192,41 @@ export function SkillListPane({
     <div className="cap-directory flex min-w-0 flex-col gap-2 rounded-[min(var(--radius-4xl),24px)] bg-card p-3 shadow-sm ring-1 ring-foreground/5">
       <h3 className="flex items-center gap-2 text-sm font-semibold">
         技能列表
-        <Badge
-          variant="secondary"
-          className="studio-count h-[17px] min-w-[18px] rounded-full bg-accent px-1.5 text-[10.5px] font-semibold tabular-nums text-muted-foreground"
-        >
-          {items.length}
-        </Badge>
+        <CountBadge className="studio-count">{items.length}</CountBadge>
       </h3>
       <ItemGroup className="lib-skill-list m-0 grid list-none gap-1 p-0 max-[900px]:max-h-60 max-[900px]:overflow-auto" aria-label="技能列表">
         {items.map((item) => (
-          <Item
-            key={item.skillKey}
-            render={<button type="button" />}
-            variant="interactive"
-            size="xs"
-            className={cn(
-              'lib-skill-row flex-col items-stretch gap-1 text-left aria-[current=true]:bg-muted',
-              selected === item.skillKey && 'active',
-            )}
-            aria-current={selected === item.skillKey ? 'true' : undefined}
-            onClick={() => onSelect(item.skillKey)}
-          >
-            <strong className="flex items-center gap-1.5 text-sm font-medium">
-              <FileTextIcon aria-hidden="true" className="size-3.5 shrink-0" />
-              {item.id}
-            </strong>
-            <small className="flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
-              <Badge
-                variant={item.enabled ? 'success' : 'secondary'}
-                className="cap-state"
-                data-enabled={item.enabled}
-              >
-                {item.enabled ? '启用' : '已禁用'}
-              </Badge>
-              {item.source} · 引用 {item.references}
-              {(item.alternatives?.length ?? 0) > 0
-                ? ' · 同名来源 ' + item.alternatives!.length
-                : ''}
-            </small>
-          </Item>
+          <li key={item.skillKey} role="listitem" className="flex min-w-0">
+            <Item
+              render={<button type="button" />}
+              variant="interactive"
+              size="xs"
+              className={cn(
+                'lib-skill-row flex-col items-stretch gap-1 text-left aria-[current=true]:bg-muted',
+                selected === item.skillKey && 'active',
+              )}
+              aria-current={selected === item.skillKey ? 'true' : undefined}
+              onClick={() => onSelect(item.skillKey)}
+            >
+              <strong className="flex items-center gap-1.5 text-sm font-medium">
+                <FileTextIcon aria-hidden="true" className="size-3.5 shrink-0" />
+                {item.id}
+              </strong>
+              <small className="flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
+                <Badge
+                  variant={item.enabled ? 'success' : 'secondary'}
+                  className="cap-state"
+                  data-enabled={item.enabled}
+                >
+                  {item.enabled ? '启用' : '已禁用'}
+                </Badge>
+                {item.source} · 引用 {item.references}
+                {(item.alternatives?.length ?? 0) > 0
+                  ? ' · 同名来源 ' + item.alternatives!.length
+                  : ''}
+              </small>
+            </Item>
+          </li>
         ))}
       </ItemGroup>
       {!items.length &&

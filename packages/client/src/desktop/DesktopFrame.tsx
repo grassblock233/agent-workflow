@@ -27,6 +27,7 @@ import { stopShortcutPropagation } from '@/components/patterns/dialog-keyboard';
 import { useRequestDialog } from '@/components/patterns/request-dialog';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
+import { Progress } from '@/components/ui/progress';
 import {
   Dialog,
   DialogContent,
@@ -483,15 +484,12 @@ function DownloadToast({ download }: { download: DesktopDownload }) {
     >
       <span className="desktop-download__text wrap-anywhere">{text}</span>
       {download.state === 'progress' && percent !== undefined && (
-        <span
-          className="desktop-download__bar block h-[3px] overflow-hidden rounded-full bg-border"
-          aria-hidden="true"
-        >
-          <span
-            className="block h-full rounded-full bg-primary transition-[width] duration-150 ease-linear motion-reduce:transition-none"
-            style={{ width: percent + '%' }}
-          />
-        </span>
+        <Progress
+          value={percent}
+          max={100}
+          aria-label={`下载进度：${download.filename}`}
+          className="desktop-download__bar w-full gap-0 [&_[data-slot=progress-track]]:h-1"
+        />
       )}
     </Alert>
   );

@@ -308,6 +308,8 @@ try {
     const touchPage = await touch.newPage();
     touchPage.on('pageerror', (error) => errors.push(error.message));
     touchPage.setDefaultTimeout(15000);
+    // 尚未初始化 Git 时，窄屏动作栏仍应保持两行：Git 待处理收进菜单，不挤占动作组。
+    rmSync(join(dir, '.git'), { recursive: true, force: true });
     await touchPage.goto(`${projectBase}/workflow/software-development`);
     await touchPage.locator('.studio-shell').waitFor();
     await touchPage.locator('.studio-tab-pane:visible .react-flow__node').first().waitFor();
@@ -334,6 +336,10 @@ try {
       '390 宽度下全览与动作按钮应在同一行：' + JSON.stringify(actionRow),
     );
     assert.ok(actionRow.actions.right <= 350, '窄屏动作组应跟随全览按钮贴左，不靠右悬空：' + JSON.stringify(actionRow));
+    await touchPage.getByRole('button', { name: '菜单', exact: true }).click();
+    await touchPage.getByRole('menuitem', { name: 'Git 待处理', exact: true }).waitFor();
+    await touchPage.keyboard.press('Escape');
+    await touchPage.waitForTimeout(250);
 
     // 触屏设备直接显示工作流行的排序/删除按钮，抽屉里不渲染无效的“收起侧栏”按钮。
     await touchPage.getByRole('button', { name: '打开导航', exact: true }).click();

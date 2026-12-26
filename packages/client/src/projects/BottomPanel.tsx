@@ -45,6 +45,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { cn } from 'cn';
 import { InlineAlert } from '@/components/patterns/inline-alert';
+import { CountBadge } from '@/components/patterns/count-badge';
 export type BottomTab = 'pending' | 'issues';
 
 const bottomTabs: {
@@ -88,13 +89,13 @@ function BottomEmpty({
   hint: string;
 }) {
   return (
-    <Empty className="studio-bottom-empty">
-      <EmptyHeader>
-        <EmptyMedia variant="icon">
+    <Empty className="studio-bottom-empty gap-2 p-0">
+      <EmptyHeader className="gap-1">
+        <EmptyMedia variant="icon" className="mb-0">
           <Icon aria-hidden="true" />
         </EmptyMedia>
-        <EmptyTitle>{title}</EmptyTitle>
-        <EmptyDescription>{hint}</EmptyDescription>
+        <EmptyTitle className="text-base">{title}</EmptyTitle>
+        <EmptyDescription className="text-xs leading-relaxed">{hint}</EmptyDescription>
       </EmptyHeader>
     </Empty>
   );
@@ -262,12 +263,7 @@ function PanelContent({
                   <Icon aria-hidden="true" data-icon="inline-start" />
                   {item.label}
                   {item.id === 'pending' && pendingTotal > 0 && (
-                    <Badge
-                      variant="secondary"
-                      className="studio-count h-[17px] min-w-[18px] rounded-full bg-accent px-1.5 text-[10.5px] font-semibold tabular-nums text-muted-foreground"
-                    >
-                      {pendingTotal}
-                    </Badge>
+                    <CountBadge className="studio-count">{pendingTotal}</CountBadge>
                   )}
                 </TabsTrigger>
               );

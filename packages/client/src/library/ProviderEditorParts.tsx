@@ -6,6 +6,7 @@ import { Card, CardContent, CardHeader } from '@/components/ui/card';
 import { Checkbox } from '@/components/ui/checkbox';
 import {
   Field,
+  FieldDescription,
   FieldGroup,
   FieldLabel,
   FieldLegend,
@@ -110,7 +111,6 @@ export function ProviderConnectionFields({
             required
             disabled={!!rowId || busy}
             pattern="[a-z][a-z0-9_\-]{0,63}"
-            title="小写字母开头，允许小写字母、数字、下划线和连字符"
             placeholder="acme-gateway"
             value={id}
             onChange={(event) => onIdChange(event.target.value)}
@@ -126,6 +126,9 @@ export function ProviderConnectionFields({
             onChange={(event) => onNameChange(event.target.value)}
           />
         </Field>
+        <FieldDescription className="col-span-full">
+          Provider ID 需小写字母开头，可包含小写字母、数字、下划线和连字符。
+        </FieldDescription>
         <Field>
           <FieldLabel htmlFor="provider-protocol">API 协议</FieldLabel>
           <Select
@@ -253,7 +256,7 @@ export function ProviderModelEntry({
         <Button
           type="button"
           variant="ghost"
-          size="icon-sm"
+          size="icon"
           aria-label={'模型参数 ' + (index + 1)}
           aria-expanded={model.expanded}
           onClick={() => onPatch({ expanded: !model.expanded })}
@@ -267,7 +270,7 @@ export function ProviderModelEntry({
         <Button
           type="button"
           variant="ghost"
-          size="icon-sm"
+          size="icon"
           aria-label={'移除模型 ' + (index + 1)}
           disabled={busy}
           onClick={onRemove}

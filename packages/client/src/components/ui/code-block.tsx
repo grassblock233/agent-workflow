@@ -110,7 +110,7 @@ function CodeBlockCopyButton({
         data-copied={copied || undefined}
         variant={variant}
         size={size}
-        aria-label={copied ? "Copied" : "Copy"}
+        aria-label={copied ? "已复制" : "复制"}
         className={cn(
           "hover:bg-foreground/5 dark:hover:bg-foreground/10",
           className
@@ -133,7 +133,7 @@ function CodeBlockCopyButton({
         )}
       </Button>
       <span aria-live="polite" className="sr-only">
-        {copied ? "Copied" : ""}
+        {copied ? "已复制" : ""}
       </span>
     </>
   )

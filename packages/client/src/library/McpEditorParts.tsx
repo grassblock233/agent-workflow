@@ -2,6 +2,7 @@ import { NetworkIcon } from 'lucide-react';
 import { cn } from 'cn';
 import type { LibraryAgent } from '../api/library';
 import { Badge } from '@/components/ui/badge';
+import { CountBadge } from '@/components/patterns/count-badge';
 import { Empty, EmptyHeader, EmptyMedia, EmptyTitle } from '@/components/ui/empty';
 import { Field, FieldGroup, FieldLabel } from '@/components/ui/field';
 import { Input } from '@/components/ui/input';
@@ -132,46 +133,42 @@ export function McpServerList({
     <div className="cap-directory flex min-w-0 flex-col gap-2 rounded-[min(var(--radius-4xl),24px)] bg-card p-3 shadow-sm ring-1 ring-foreground/5">
       <h3 className="flex items-center gap-2 text-sm font-semibold">
         服务列表
-        <Badge
-          variant="secondary"
-          className="studio-count h-[17px] min-w-[18px] rounded-full bg-accent px-1.5 text-[10.5px] font-semibold tabular-nums text-muted-foreground"
-        >
-          {servers.length}
-        </Badge>
+        <CountBadge className="studio-count">{servers.length}</CountBadge>
       </h3>
       <ItemGroup className="lib-skill-list m-0 grid list-none gap-1 p-0 max-[900px]:max-h-60 max-[900px]:overflow-auto" aria-label="MCP 服务列表">
         {servers.map((server) => {
           const rowAliases = boundAliasesFor(server.connectionId);
           const rowRoles = rolesForAliases(rowAliases);
           return (
-            <Item
-              key={server.connectionId}
-              render={<button type="button" />}
-              variant="interactive"
-              size="xs"
-              className={cn(
-                'lib-skill-row flex-col items-stretch gap-1 text-left aria-[current=true]:bg-muted',
-                selected === server.connectionId && 'active',
-              )}
-              aria-current={selected === server.connectionId ? 'true' : undefined}
-              onClick={() => onSelect(server.connectionId)}
-            >
-              <strong className="flex items-center gap-1.5 text-sm font-medium">
-                <NetworkIcon aria-hidden="true" className="size-3.5 shrink-0" />
-                {server.name}
-              </strong>
-              <small className="flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
-                <Badge
-                  variant={server.enabled && server.state === 'connected' ? 'success' : 'secondary'}
-                  className="cap-state"
-                  data-enabled={server.enabled}
-                >
-                  {stateText(server)}
-                </Badge>
-                {server.config.transport.type} · 工具 {server.catalog?.toolCount ?? 0} · 工程绑定{' '}
-                {rowAliases.length} · 角色 {rowRoles.length}
-              </small>
-            </Item>
+            <li key={server.connectionId} role="listitem" className="flex min-w-0">
+              <Item
+                render={<button type="button" />}
+                variant="interactive"
+                size="xs"
+                className={cn(
+                  'lib-skill-row flex-col items-stretch gap-1 text-left aria-[current=true]:bg-muted',
+                  selected === server.connectionId && 'active',
+                )}
+                aria-current={selected === server.connectionId ? 'true' : undefined}
+                onClick={() => onSelect(server.connectionId)}
+              >
+                <strong className="flex items-center gap-1.5 text-sm font-medium">
+                  <NetworkIcon aria-hidden="true" className="size-3.5 shrink-0" />
+                  {server.name}
+                </strong>
+                <small className="flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
+                  <Badge
+                    variant={server.enabled && server.state === 'connected' ? 'success' : 'secondary'}
+                    className="cap-state"
+                    data-enabled={server.enabled}
+                  >
+                    {stateText(server)}
+                  </Badge>
+                  {server.config.transport.type} · 工具 {server.catalog?.toolCount ?? 0} · 工程绑定{' '}
+                  {rowAliases.length} · 角色 {rowRoles.length}
+                </small>
+              </Item>
+            </li>
           );
         })}
       </ItemGroup>

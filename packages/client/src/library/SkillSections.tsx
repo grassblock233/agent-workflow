@@ -115,7 +115,6 @@ export function SkillImportSection({
                     const next = values[0];
                     if (next) onTargetChange(next);
                   }}
-                  size="sm"
                   variant="outline"
                   spacing={2}
                 >
@@ -131,11 +130,11 @@ export function SkillImportSection({
                   onChange={(event) => onIdChange(event.target.value)}
                 />
               </Field>
-              <Button type="button" variant="outline" size="sm" onClick={onPreview}>
+              <Button type="button" variant="outline" onClick={onPreview}>
                 预览导入
               </Button>
               {importPreview && (
-                <Button type="button" size="sm" disabled={busy} onClick={onConfirm}>
+                <Button type="button" disabled={busy} onClick={onConfirm}>
                   确认导入
                 </Button>
               )}
@@ -236,7 +235,6 @@ export function SkillDraftSection({
                     const next = values[0];
                     if (next) onSourceChange(next);
                   }}
-                  size="sm"
                   variant="outline"
                   spacing={2}
                 >

@@ -7,6 +7,7 @@ import {
 import { cn } from 'cn';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { CanvasBreadcrumb } from '@/components/patterns/canvas-breadcrumb';
 import { Empty, EmptyDescription, EmptyHeader } from '@/components/ui/empty';
 import {
   Item,
@@ -75,9 +76,17 @@ export type TeamWorkspaceProps = {
   onChange: (patch: Partial<TeamViewState>) => void;
 };
 
-function TaskField({ label, children }: { label: string; children: React.ReactNode }) {
+function TaskField({
+  label,
+  children,
+  stacked = false,
+}: {
+  label: string;
+  children: React.ReactNode;
+  stacked?: boolean;
+}) {
   return (
-    <div className="team-field grid grid-cols-[6em_minmax(0,1fr)] gap-2">
+    <div className={cn('team-field gap-2', stacked ? 'flex flex-col' : 'grid grid-cols-[6em_minmax(0,1fr)]')}>
       <small className="text-muted-foreground">{label}</small>
       <div className="min-w-0 wrap-anywhere">{children}</div>
     </div>
@@ -256,36 +265,35 @@ export function TeamTaskList({
               >
                 <div className="min-h-0 overflow-hidden">
                   <div className="team-task-details flex flex-col gap-1.5 border-t px-3 pt-1.5 pb-3 text-xs">
-                    <TaskField label="描述"><TeamText>{task.description}</TeamText></TaskField>
+                    <TaskField label="描述"><TeamText markdown>{task.description}</TeamText></TaskField>
                     <TaskField label="工作范围"><TeamText>{task.target}</TeamText></TaskField>
-                    <TaskField label="工作树">
-                      <span>
-                        {task.tree}
+                    <TaskField label="工作树" stacked>
+                      <div className="flex flex-col gap-0.5 rounded-xl bg-muted/60 px-2 py-1.5 font-mono text-[11px] leading-relaxed">
+                        <span className="break-all">{task.tree}</span>
                         {tree ? (
-                          <>
-                            {' '}
-                            <small className="text-[11.5px] text-muted-foreground">
-                              {tree.branch ? '分支 ' + tree.branch : ''}
-                              {tree.path ? ' · ' + tree.path : ''}
-                              {tree.head ? ' · 基线 ' + tree.head : ''}
-                            </small>
-                          </>
+                          <span className="break-all text-muted-foreground">
+                            {tree.branch ? '分支 ' + tree.branch : ''}
+                            {tree.path ? ' · ' + tree.path : ''}
+                            {tree.head ? ' · 基线 ' + tree.head : ''}
+                          </span>
                         ) : null}
                         {writer ? (
-                          <small className="text-[11.5px] text-muted-foreground"> · 写入者 {writer}</small>
+                          <span className="text-muted-foreground">写入者 {writer}</span>
                         ) : null}
-                      </span>
+                      </div>
                     </TaskField>
                     <TaskField label="核验要求"><TeamText>{task.verification}</TeamText></TaskField>
-                    <TaskField label="核验结果">
-                      <span>{task.sha ? '已核验 · 提交 ' + task.sha : '尚未核验'}</span>
+                    <TaskField label="核验结果" stacked>
+                      <span className="block break-all font-mono text-[11px]">
+                        {task.sha ? '已核验 · 提交 ' + task.sha : '尚未核验'}
+                      </span>
                     </TaskField>
                     {basis && <TaskField label="依据"><span>{basis}</span></TaskField>}
                     {task.role && <TaskField label="角色资格"><span>{task.role}</span></TaskField>}
                     {task.assignee && <TaskField label="限定执行者"><span>{task.assignee}</span></TaskField>}
-                    {task.progress && <TaskField label="进展"><TeamText>{task.progress}</TeamText></TaskField>}
-                    {task.blocker && <TaskField label="阻塞原因"><TeamText>{task.blocker}</TeamText></TaskField>}
-                    {task.wait && <TaskField label="等待原因"><TeamText>{task.wait}</TeamText></TaskField>}
+                    {task.progress && <TaskField label="进展"><TeamText markdown>{task.progress}</TeamText></TaskField>}
+                    {task.blocker && <TaskField label="阻塞原因"><TeamText markdown>{task.blocker}</TeamText></TaskField>}
+                    {task.wait && <TaskField label="等待原因"><TeamText markdown>{task.wait}</TeamText></TaskField>}
                   </div>
                 </div>
               </div>
@@ -666,27 +674,17 @@ export default function TeamWorkspace(props: TeamWorkspaceProps) {
       hidden={!active}
       aria-label="团队视图"
     >
-      <nav
-        className="canvas-bar run-breadcrumb team-breadcrumb flex flex-none items-center gap-1 overflow-auto px-3 py-2 text-xs"
-        aria-label="团队路径"
-      >
-        {crumbs.map((crumb, index) => (
-          <span key={crumb.key} className="inline-flex min-w-0 items-center gap-1">
-            {index > 0 && <ChevronRightIcon className="size-3 shrink-0 text-muted-foreground" aria-hidden="true" />}
-            <Button
-              type="button"
-              variant="ghost"
-              size="xs"
-              title={crumb.label}
-              aria-current={crumb.current ? 'page' : undefined}
-              className="h-auto min-w-0 max-w-[18em] justify-start rounded-xl border border-border bg-card px-2.5 py-1 text-xs font-normal shadow-sm hover:bg-muted hover:text-foreground aria-[current=page]:border-transparent aria-[current=page]:bg-primary/10 aria-[current=page]:font-semibold aria-[current=page]:text-primary"
-              onClick={() => onExit(crumb)}
-            >
-              <span className="min-w-0 truncate">{crumb.label}</span>
-            </Button>
-          </span>
-        ))}
-      </nav>
+      <CanvasBreadcrumb
+        label="团队路径"
+        className="team-breadcrumb flex flex-none items-center gap-1 overflow-auto px-3 py-2 text-xs"
+        crumbs={crumbs.map((crumb) => ({
+          key: crumb.key,
+          label: crumb.label,
+          title: crumb.label,
+          current: crumb.current,
+          onSelect: () => onExit(crumb),
+        }))}
+      />
       <div className="team-graph relative flex min-h-0 min-w-0 flex-1 [&>.board]:min-h-0 [&>.board]:min-w-0 [&>.board]:flex-1" aria-label="团队图">
         <Canvas
           key={layerKey}

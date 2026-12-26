@@ -11,7 +11,9 @@ import {
 } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { ConfirmDialog } from '@/components/patterns/confirm-dialog';
+import { ShortcutHint } from '@/components/patterns/shortcut-hint';
 import { Input } from '@/components/ui/input';
 import {
   InputGroup,
@@ -259,28 +261,44 @@ export default function ModuleEditor({
           <Badge variant="secondary">只读预览</Badge>
         ) : (
           <div className="studio-actions flex flex-wrap items-center gap-1.5">
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon-sm"
-              disabled={busy || !state?.canUndo}
-              aria-label="撤销"
-              title="撤销（Ctrl / ⌘ + Z）"
-              onClick={() => actions?.undo()}
-            >
-              <Undo2Icon aria-hidden="true" />
-            </Button>
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon-sm"
-              disabled={busy || !state?.canRedo}
-              aria-label="重做"
-              title="重做（Ctrl / ⌘ + Shift + Z）"
-              onClick={() => actions?.redo()}
-            >
-              <Redo2Icon aria-hidden="true" />
-            </Button>
+            <Tooltip>
+              <TooltipTrigger
+                render={
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon-sm"
+                    disabled={busy || !state?.canUndo}
+                    aria-label="撤销"
+                    onClick={() => actions?.undo()}
+                  />
+                }
+              >
+                <Undo2Icon aria-hidden="true" />
+              </TooltipTrigger>
+              <TooltipContent>
+                撤销 <ShortcutHint mod keys={['Z']} />
+              </TooltipContent>
+            </Tooltip>
+            <Tooltip>
+              <TooltipTrigger
+                render={
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon-sm"
+                    disabled={busy || !state?.canRedo}
+                    aria-label="重做"
+                    onClick={() => actions?.redo()}
+                  />
+                }
+              >
+                <Redo2Icon aria-hidden="true" />
+              </TooltipTrigger>
+              <TooltipContent>
+                重做 <ShortcutHint mod keys={['Shift', 'Z']} />
+              </TooltipContent>
+            </Tooltip>
             <Button
               type="button"
               variant="outline"

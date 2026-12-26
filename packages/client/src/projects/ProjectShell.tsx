@@ -113,6 +113,7 @@ import type { NavigationOutcome } from './navigation';
 import { Tabs } from '@/components/ui/tabs';
 import { SidebarProvider } from '@/components/ui/sidebar';
 import { InlineAlert } from '@/components/patterns/inline-alert';
+import { CanvasBreadcrumb } from '@/components/patterns/canvas-breadcrumb';
 import type {
   ModuleEditorHandle,
   ModuleSelection,
@@ -764,18 +765,22 @@ export default function ProjectShell({
   }
   const navigation =
     local && trail ? (
-      <nav className="canvas-bar run-breadcrumb">
-        <button onClick={() => navigateLocal()}>{expanded ? '返回全览' : '返回执行图'}</button>
-        {ancestors?.map((item, i) => (
-          <button
-            key={i}
-            aria-current={i === ancestors.length - 1 ? 'page' : undefined}
-            onClick={() => navigateLocal(trail.slice(0, i + 2))}
-          >
-            {item?.node.label || item?.node.id}
-          </button>
-        ))}
-      </nav>
+      <CanvasBreadcrumb
+        label="运行子图路径"
+        crumbs={[
+          {
+            key: 'root',
+            label: expanded ? '返回全览' : '返回执行图',
+            onSelect: () => navigateLocal(),
+          },
+          ...(ancestors ?? []).map((item, i, list) => ({
+            key: i + ':' + (item?.node.id ?? ''),
+            label: item?.node.label || item?.node.id || '',
+            current: i === list.length - 1,
+            onSelect: () => navigateLocal(trail.slice(0, i + 2)),
+          })),
+        ]}
+      />
     ) : !expanded && recorded && frame && viewingRecord ? (
       <CanvasBar
         root={recorded.graph}

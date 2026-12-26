@@ -8,7 +8,6 @@ import {
   FilePenIcon,
   FileTextIcon,
   GitMergeIcon,
-  LoaderCircleIcon,
   MessageSquareIcon,
   MessagesSquareIcon,
   SparklesIcon,
@@ -18,10 +17,16 @@ import {
 } from 'lucide-react';
 import { cn } from 'cn';
 import { Alert, AlertDescription } from '@/components/ui/alert';
+import { Avatar, AvatarFallback } from '@/components/ui/avatar';
 import { Badge } from '@/components/ui/badge';
 import { Bubble, BubbleContent } from '@/components/ui/bubble';
 import { Button } from '@/components/ui/button';
-import { CodeBlock, CodeBlockContent } from '@/components/ui/code-block';
+import {
+  CodeBlock,
+  CodeBlockActions,
+  CodeBlockContent,
+  CodeBlockCopyButton,
+} from '@/components/ui/code-block';
 import { Marker, MarkerContent, MarkerIcon } from '@/components/ui/marker';
 import { Message, MessageContent } from '@/components/ui/message';
 import {
@@ -84,12 +89,11 @@ const toolIcons = {
 function Speaker({ name, index, round }: { name: string; index: number; round?: number }) {
   return (
     <div className="process-speaker flex min-w-0 items-center gap-2 text-xs text-muted-foreground">
-      <span
-        className="process-avatar flex size-6 shrink-0 items-center justify-center rounded-full bg-muted text-xs font-semibold text-foreground"
-        aria-hidden="true"
-      >
-        {name.startsWith('成员 ') ? index + 1 : Array.from(name.trim())[0]}
-      </span>
+      <Avatar size="sm" className="process-avatar" aria-hidden="true">
+        <AvatarFallback className="bg-muted text-xs font-semibold text-foreground">
+          {name.startsWith('成员 ') ? index + 1 : Array.from(name.trim())[0]}
+        </AvatarFallback>
+      </Avatar>
       <strong className="min-w-0 truncate text-xs font-semibold text-foreground">{name}</strong>
       {round != null && <small className="shrink-0">第 {round} 轮</small>}
     </div>
@@ -179,7 +183,7 @@ export function ToolActivityList({ tools, activities }: Pick<ProcessToolGroupSeg
         const line = (
           <TraceLine status={status}>
             <TraceIcon>
-              {status === 'running' ? <LoaderCircleIcon className="animate-spin" /> : <Icon />}
+              {status === 'running' ? <Spinner aria-hidden="true" /> : <Icon />}
             </TraceIcon>
             <TraceTitle>{label}</TraceTitle>
             {description && (
@@ -200,11 +204,17 @@ export function ToolActivityList({ tools, activities }: Pick<ProcessToolGroupSeg
               {description && (
                 <CodeBlock size="sm">
                   <CodeBlockContent wrap className="max-h-64">{description}</CodeBlockContent>
+                  <CodeBlockActions>
+                    <CodeBlockCopyButton value={description} />
+                  </CodeBlockActions>
                 </CodeBlock>
               )}
               {result && (
                 <CodeBlock size="sm" variant={status === 'error' ? 'destructive' : 'default'}>
                   <CodeBlockContent wrap className="max-h-64">{result}</CodeBlockContent>
+                  <CodeBlockActions>
+                    <CodeBlockCopyButton value={result} />
+                  </CodeBlockActions>
                 </CodeBlock>
               )}
             </TraceCollapsibleContent>
@@ -575,7 +585,7 @@ export default function ProcessView({
                     {segment.kind === 'git' ? (
                       <GitMergeIcon />
                     ) : active ? (
-                      <LoaderCircleIcon className="animate-spin" />
+                      <Spinner aria-hidden="true" />
                     ) : (
                       <WrenchIcon />
                     )}

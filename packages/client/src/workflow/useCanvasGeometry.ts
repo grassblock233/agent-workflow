@@ -3,6 +3,17 @@ import type { NodeChange, XYPosition } from '@xyflow/react';
 
 export const canvasFit = { maxZoom: 1, padding: 0.08 };
 
+/**
+ * 窄视口下的自动适应最小缩放：整图仍以中心为锚点，但不再把节点文字缩到不可读；
+ * 超出视口的节点由用户平移查看，手动“适应全图”仍使用完整的 canvasFit。
+ */
+export function autoFitOptions() {
+  if (typeof window === 'undefined') return canvasFit;
+  if (window.innerWidth < 500) return { ...canvasFit, minZoom: 0.8 };
+  if (window.innerWidth < 900) return { ...canvasFit, minZoom: 0.65 };
+  return canvasFit;
+}
+
 export function useCanvasGeometry() {
   const [sizes, setSizes] = useState<Record<string, { width: number; height: number }>>({});
 

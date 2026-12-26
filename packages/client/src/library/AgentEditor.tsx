@@ -514,7 +514,7 @@ export default function AgentEditor({
       choice(
         '扩展能力',
         skillKey(item),
-        item.source + ' / ' + item.id,
+        item.id,
         () =>
           updateCapabilities({
             skills: [
@@ -527,8 +527,8 @@ export default function AgentEditor({
               },
             ],
           }),
-        '技能',
-        item.description,
+        '技能 · ' + item.source,
+        item.source + ' ' + item.description,
       ),
     ),
     ...mcpBindings.map((b) =>

@@ -253,7 +253,7 @@ try {
   await nodePort('start','value').dragTo(nodePort(agentId,'task'));
   await nodePort(agentId,'text').dragTo(nodePort(templateId!,'value').first());
   await p.waitForFunction(()=>document.querySelectorAll('.react-flow__edge').length===3);
-  await p.locator('button[title="保存当前工作流"]').click();
+  await p.locator('.studio-actions').getByRole('button', { name: /^保存\*?$/ }).click();
   await p.getByText(/^画布已保存$/).waitFor({ timeout: 10000 });
   const flowFile = JSON.parse(
     readFileSync(join(projectDir, '.weave', 'workflows', 'main.json'), 'utf8'),

@@ -212,8 +212,16 @@
     0 12px 30px -22px rgb(0 0 0 / 22%);
 }
 .flow .react-flow__attribution {
-  background: var(--card);
+  background: transparent;
   color: var(--muted-foreground);
+}
+
+/* 只读画布：保留端口图示，但控制把手不可交互、不显示可拖拽方块。 */
+.board[data-readonly] .react-flow__handle {
+  pointer-events: none;
+}
+.board[data-readonly] .node-card .control-port {
+  visibility: hidden;
 }
 @container (max-width: 820px) {
   .flow .react-flow__minimap {
@@ -336,13 +344,14 @@
   .detail-scroll {
     height: auto;
   }
-  .graph-area {
-    min-height: max(340px, 55dvh);
-    flex: none;
-  }
-  .board .flow {
-    height: max(340px, 55dvh);
-    flex: none;
+}
+
+/* 窄屏浮层打开时隐藏画布附属控件，避免右卡/问题卡下方露出控件残片与署名。 */
+@media (max-width: 760px) {
+  .studio-canvas-area:has(> .studio-card:not([data-collapsed='true']))
+    :is(.canvas-controls, .react-flow__attribution),
+  .studio-canvas-area:has(> .question-card) :is(.canvas-controls, .react-flow__attribution) {
+    display: none;
   }
 }
 
@@ -357,7 +366,7 @@
   color: var(--muted-foreground);
 }
 
-/* ---- 画布叠加层：路径面包屑（原 workbench.css 的 canvas-bar / run-breadcrumb） ---- */
+/* ---- 画布叠加层：路径面包屑定位（外观由 patterns/canvas-breadcrumb 的组件与工具类表达） ---- */
 .canvas-bar {
   position: absolute;
   top: var(--studio-card-inset, 12px);
@@ -369,53 +378,4 @@
   flex-wrap: wrap;
   align-items: center;
   font-size: 12.5px;
-}
-.run-breadcrumb,
-.run-breadcrumb > span {
-  display: flex;
-  align-items: center;
-  min-width: 0;
-  gap: 4px;
-  color: var(--muted-foreground);
-}
-.run-breadcrumb {
-  flex-wrap: wrap;
-}
-nav.run-breadcrumb :is(button, [aria-current]) {
-  pointer-events: auto;
-  box-shadow:
-    0 1px 2px rgb(0 0 0 / 3%),
-    0 12px 30px -22px rgb(0 0 0 / 22%);
-  min-height: 30px;
-  align-content: center;
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-  max-width: 18em;
-  padding: 4px 8px;
-  border: 1px solid var(--border);
-  border-radius: 7px;
-  font: inherit;
-  font-weight: 400;
-  line-height: 18px;
-  letter-spacing: normal;
-  color: var(--foreground);
-  background: var(--card);
-}
-.run-breadcrumb button {
-  cursor: pointer;
-}
-nav.run-breadcrumb button:hover,
-nav.run-breadcrumb [aria-current] {
-  background: var(--accent);
-  color: var(--primary);
-}
-nav.run-breadcrumb [aria-current] {
-  border-color: transparent;
-}
-@media (pointer: coarse) {
-  nav.run-breadcrumb :is(button, [aria-current]) {
-    min-height: 44px;
-    min-width: 44px;
-  }
 }

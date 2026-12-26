@@ -4,7 +4,12 @@ import { WrenchIcon } from 'lucide-react';
 import { cn } from 'cn';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { CodeBlock, CodeBlockContent } from '@/components/ui/code-block';
+import {
+  CodeBlock,
+  CodeBlockActions,
+  CodeBlockContent,
+  CodeBlockCopyButton,
+} from '@/components/ui/code-block';
 import {
   Collapsible,
   CollapsibleContent,
@@ -95,6 +100,9 @@ function TextBlock({ text, max = 'max-h-64', wrap = true }: { text: string; max?
   return (
     <CodeBlock size="sm">
       <CodeBlockContent wrap={wrap} className={max}>{text}</CodeBlockContent>
+      <CodeBlockActions>
+        <CodeBlockCopyButton value={text} />
+      </CodeBlockActions>
     </CodeBlock>
   );
 }

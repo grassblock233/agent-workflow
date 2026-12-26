@@ -121,7 +121,6 @@ export function QuestionOptions({
                 variant="ghost"
                 size="icon-xs"
                 aria-label={`删除${name}`}
-                title="删除选项"
                 disabled={!options.length || disabled}
                 onClick={() => {
                   if (pending) setAdding(false);

@@ -15,6 +15,7 @@ import { InputGroup, InputGroupAddon, InputGroupInput } from '@/components/ui/in
 import { Item, ItemGroup } from '@/components/ui/item';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
+import { CountBadge } from '@/components/patterns/count-badge';
 import { cn } from 'cn';
 import PanelSeparator from '../layout/PanelSeparator';
 import { usePanelResize } from '../layout/usePanelResize';
@@ -121,12 +122,7 @@ export function NodeDirectory({
                     <ChevronRightIcon className="size-3 shrink-0" aria-hidden="true" />
                   ))}
                 <span className="min-w-0 flex-1 truncate">{label}</span>
-                <Badge
-                  variant="secondary"
-                  className="studio-count h-[17px] min-w-[18px] rounded-full bg-accent px-1.5 text-[10.5px] font-semibold tabular-nums text-muted-foreground"
-                >
-                  {indices.length}
-                </Badge>
+                <CountBadge className="studio-count">{indices.length}</CountBadge>
               </CollapsibleTrigger>
             </h4>
             <CollapsibleContent>
@@ -159,7 +155,9 @@ export function NodeDirectory({
                       size="xs"
                       className="studio-node-item min-w-0 flex-nowrap justify-between gap-1.5 px-2 py-1.5 text-left"
                     >
-                      <span className="min-w-0 truncate">{items[index].title}</span>
+                      <span className="min-w-0 truncate" title={items[index].title}>
+                        {items[index].title}
+                      </span>
                       {items[index].type && (
                         <small className="shrink-0 text-[10px] text-muted-foreground">
                           {items[index].type}

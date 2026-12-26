@@ -1,5 +1,5 @@
 import { CanvasControls, canvasDots, canvasDefaults, DisconnectButton } from './CanvasActions';
-import { canvasFit, useCanvasGeometry } from './useCanvasGeometry';
+import { autoFitOptions, canvasFit, useCanvasGeometry } from './useCanvasGeometry';
 import { useLayoutEffect, useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { overviewScene, OverviewNode, OverviewLines, type OverviewView } from './WorkflowOverview';
@@ -231,7 +231,7 @@ function View(props: CanvasProps) {
     const saved = viewports.current.get(viewKey);
     if (saved) void flow.setViewport(saved);
     else if (viewKey && viewKey !== 'overview') {
-      const raf = requestAnimationFrame(() => void flow.fitView(canvasFit));
+      const raf = requestAnimationFrame(() => void flow.fitView(autoFitOptions()));
       return () => cancelAnimationFrame(raf);
     }
     if (!viewKey) viewports.current.clear();
@@ -254,7 +254,7 @@ function View(props: CanvasProps) {
     if (!initialFit.current && previousLayout.current === teamLayout) return;
     previousLayout.current = teamLayout;
     initialFit.current = false;
-    if (!manual.current && !overview) void flow.fitView(canvasFit);
+    if (!manual.current && !overview) void flow.fitView(autoFitOptions());
   }, [initialized, props.visible, flow, overview, teamLayout]);
   // Refit an initial view when its container settles, including the read-only team canvas whose
   // surrounding panels can change size during the first render. A manual pan/zoom disables this.
@@ -270,7 +270,7 @@ function View(props: CanvasProps) {
       width = el.clientWidth;
       height = el.clientHeight;
       if (changed && width && height && autoResize.current && !manual.current && !overview)
-        void flow.fitView(canvasFit);
+        void flow.fitView(autoFitOptions());
     });
     observer.observe(el);
     return () => observer.disconnect();
@@ -474,7 +474,7 @@ function View(props: CanvasProps) {
       props.onParameter([sourceNode.id, handle], [row.dataset.toolNode!, row.dataset.toolParameter!]);
   }
   return (
-    <div className="board" ref={board}>
+    <div className="board" ref={board} data-readonly={readOnly || undefined}>
       <section className="graph-area">
         <div
           className="flow"
@@ -512,6 +512,7 @@ function View(props: CanvasProps) {
             nodes={scene?.nodes ?? nodes}
             edges={scene ? edges.filter((_,i)=>g.edges[i].kind!=='feedback') : edges}
             {...canvasDefaults}
+            fitViewOptions={autoFitOptions()}
             nodeTypes={nodeTypes}
             edgeTypes={edgeTypes}
             fitView={!memory.viewport && !scene}

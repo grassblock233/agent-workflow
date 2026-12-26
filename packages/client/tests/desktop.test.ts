@@ -459,8 +459,9 @@ test('桌面标题栏组件：Lucide 图标与 shadcn DropdownMenu/Button，保�
   assert.match(frame, /disabled=\{item\.disabled === true\}/);
   assert.match(frame, /variant=\{item\.danger \? 'destructive' : 'default'\}/);
   assert.match(frame, /stepMenu\(/);
-  // 公告与下载使用 Alert + role=status；下载进度条保留运行期几何宽度。
+  // 公告与下载使用 Alert + role=status；下载进度使用 shadcn Progress，不手写进度条。
   assert.match(frame, /role="status"[\s\S]*?className="desktop-notice/);
   assert.match(frame, /desktop-downloads[\s\S]*?aria-live="polite"/);
-  assert.match(frame, /style=\{\{ width: percent \+ '%' \}\}/);
+  assert.match(frame, /from '@\/components\/ui\/progress'/);
+  assert.match(frame, /<Progress[\s\S]*?value=\{percent\}[\s\S]*?aria-label=\{`下载进度：\$\{download\.filename\}`\}/);
 });

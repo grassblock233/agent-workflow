@@ -257,8 +257,10 @@ export default function ModelSettings(props: Props) {
                 notify('已删除模型提供商');
               }}
             >
-              将删除本机的提供商「<strong>{deleting.value.name}</strong>」
-              {deleteCount > 0 && `及其下的 ${deleteCount} 个模型`}，并清除为它保存的 API 密钥。
+              <p>
+                将删除本机的提供商「<strong>{deleting.value.name}</strong>」
+                {deleteCount > 0 && `及其下的 ${deleteCount} 个模型`}，并清除为它保存的 API 密钥。
+              </p>
               <p>此操作无法撤销。{deleteCount > 0 && '使用这些模型的工程和角色需要重新选择模型。'}</p>
             </ModelDeleteDialog>
           )}

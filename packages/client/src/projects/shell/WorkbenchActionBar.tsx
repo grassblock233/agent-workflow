@@ -5,9 +5,9 @@ import {
   CheckIcon,
   CircleStopIcon,
   CopyIcon,
+  EllipsisIcon,
   HourglassIcon,
   LayoutTemplateIcon,
-  ListIcon,
   LockIcon,
   PlayIcon,
   PlusIcon,
@@ -30,6 +30,9 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import { Spinner } from '@/components/ui/spinner';
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
+import { ShortcutHint } from '@/components/patterns/shortcut-hint';
+import { status } from '../../api/index';
 import type { EditorState } from '../../workflow/Editor';
 import type { RunPhase, WorkbenchMode } from '../runBinding';
 import WorkflowTabs, { type WorkflowTabsProps } from './WorkflowTabs';
@@ -71,6 +74,12 @@ type Props = {
 };
 
 const actionButtonClass = 'h-8 px-2.5 text-xs';
+
+function runReason(mode: WorkbenchMode, dirty: boolean, gitReason?: string): string {
+  if (gitReason) return gitReason;
+  if (mode === 'starting') return '正在启动，请等待确认';
+  return dirty ? '保存当前工作流并运行' : '运行已保存的工作流';
+}
 
 function phaseLabel(phase: RunPhase): string {
   return phase === 'waiting'
@@ -143,7 +152,7 @@ export default function WorkbenchActionBar({
                 />
               }
             >
-              <ListIcon aria-hidden="true" />
+              <EllipsisIcon aria-hidden="true" />
             </DropdownMenuTrigger>
             <DropdownMenuContent
               side="bottom"
@@ -171,6 +180,12 @@ export default function WorkbenchActionBar({
                   <CheckIcon aria-hidden="true" />
                   校验当前工作流
                 </DropdownMenuItem>
+                {gitReason && (
+                  <DropdownMenuItem disabled={!!expanded} onClick={onOpenGitPending}>
+                    <TriangleAlertIcon aria-hidden="true" />
+                    Git 待处理
+                  </DropdownMenuItem>
+                )}
                 <DropdownMenuItem
                   disabled={!activeId}
                   onClick={() => onCloseCurrentTab(menuButtonRef.current)}
@@ -213,7 +228,7 @@ export default function WorkbenchActionBar({
           >
             <LockIcon aria-hidden="true" />
             只读快照 · {snapshotRecordedLive ? '记录时状态 ' : ''}
-            {snapshotStatus ? snapshotStatus : '读取中'}
+            {snapshotStatus ? status(snapshotStatus) : '读取中'}
           </Badge>
           <Button type="button" variant="outline" className={actionButtonClass} onClick={onCloseSnapshot}>
             <ArrowLeftIcon data-icon="inline-start" aria-hidden="true" />
@@ -229,96 +244,131 @@ export default function WorkbenchActionBar({
             <PhaseIcon phase={phase} />
             {phaseLabel(phase)}
           </Badge>
-          <Button
-            type="button"
-            variant="destructive"
-            className="studio-terminate h-8 px-2.5 text-xs"
-            disabled={!!expanded || terminating}
-            title="终止当前工作流的根运行；用户终端与其他工作流不受影响"
-            onClick={onCancelRun}
-          >
-            <CircleStopIcon data-icon="inline-start" aria-hidden="true" />
-            {terminating ? '终止中' : '终止'}
-          </Button>
+          <Tooltip>
+            <TooltipTrigger
+              render={
+                <Button
+                  type="button"
+                  variant="destructive"
+                  className="studio-terminate h-8 px-2.5 text-xs"
+                  disabled={!!expanded || terminating}
+                  onClick={onCancelRun}
+                />
+              }
+            >
+              <CircleStopIcon data-icon="inline-start" aria-hidden="true" />
+              {terminating ? '终止中' : '终止'}
+            </TooltipTrigger>
+            <TooltipContent>终止当前工作流的根运行；用户终端与其他工作流不受影响</TooltipContent>
+          </Tooltip>
         </div>
       ) : (
         <div className="studio-actions ml-auto flex flex-wrap items-center gap-1.5 max-[720px]:ml-0 max-[720px]:justify-start">
-          <Button
-            type="button"
-            variant="outline"
-            size="icon"
-            className="size-8 flex-none justify-center"
-            disabled={locked || !activeState || !activeState.canUndo || activeState.busy}
-            aria-label="撤销"
-            title="撤销（Ctrl / ⌘ + Z）"
-            onClick={onUndo}
-          >
-            <Undo2Icon aria-hidden="true" />
-          </Button>
-          <Button
-            type="button"
-            variant="outline"
-            size="icon"
-            className="size-8 flex-none justify-center"
-            disabled={locked || !activeState || !activeState.canRedo || activeState.busy}
-            aria-label="重做"
-            title="重做（Ctrl / ⌘ + Shift + Z）"
-            onClick={onRedo}
-          >
-            <Redo2Icon aria-hidden="true" />
-          </Button>
-          <Button
-            type="button"
-            className={actionButtonClass}
-            disabled={locked || !activeWorkflow || !activeState || activeState.busy}
-            title="保存当前工作流"
-            onClick={onSave}
-          >
-            <CheckIcon data-icon="inline-start" aria-hidden="true" />
-            {activeState?.dirty ? '保存*' : '保存'}
-          </Button>
-          {gitReason && (
-            <Button
-              type="button"
-              variant="outline"
-              className={actionButtonClass}
-              title={gitReason}
-              disabled={!!expanded}
-              onClick={onOpenGitPending}
+          <Tooltip>
+            <TooltipTrigger
+              render={
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="icon"
+                  className="size-8 flex-none justify-center"
+                  disabled={locked || !activeState || !activeState.canUndo || activeState.busy}
+                  aria-label="撤销"
+                  onClick={onUndo}
+                />
+              }
             >
-              Git 待处理
-            </Button>
+              <Undo2Icon aria-hidden="true" />
+            </TooltipTrigger>
+            <TooltipContent>
+              撤销 <ShortcutHint mod keys={['Z']} />
+            </TooltipContent>
+          </Tooltip>
+          <Tooltip>
+            <TooltipTrigger
+              render={
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="icon"
+                  className="size-8 flex-none justify-center"
+                  disabled={locked || !activeState || !activeState.canRedo || activeState.busy}
+                  aria-label="重做"
+                  onClick={onRedo}
+                />
+              }
+            >
+              <Redo2Icon aria-hidden="true" />
+            </TooltipTrigger>
+            <TooltipContent>
+              重做 <ShortcutHint mod keys={['Shift', 'Z']} />
+            </TooltipContent>
+          </Tooltip>
+          <Tooltip>
+            <TooltipTrigger
+              render={
+                <Button
+                  type="button"
+                  className={actionButtonClass}
+                  disabled={locked || !activeWorkflow || !activeState || activeState.busy}
+                  onClick={onSave}
+                />
+              }
+            >
+              <CheckIcon data-icon="inline-start" aria-hidden="true" />
+              {activeState?.dirty ? '保存*' : '保存'}
+            </TooltipTrigger>
+            <TooltipContent>保存当前工作流</TooltipContent>
+          </Tooltip>
+          {gitReason && (
+            <Tooltip>
+              <TooltipTrigger
+                render={
+                  <Button
+                    type="button"
+                    variant="outline"
+                    className={cn(actionButtonClass, 'max-[720px]:hidden')}
+                    disabled={!!expanded}
+                    onClick={onOpenGitPending}
+                  />
+                }
+              >
+                Git 待处理
+              </TooltipTrigger>
+              <TooltipContent>{gitReason}</TooltipContent>
+            </Tooltip>
           )}
-          <Button
-            type="button"
-            variant="outline"
-            className="studio-run-btn h-8 px-2.5 text-xs"
-            disabled={
-              locked ||
-              !!starting ||
-              !!gitReason ||
-              gitBusy ||
-              !activeWorkflow ||
-              !activeState ||
-              activeState.busy
-            }
-            title={
-              gitReason ||
-              (mode === 'starting'
-                ? '正在启动，请等待确认'
-                : activeState?.dirty
-                  ? '保存当前工作流并运行'
-                  : '运行已保存的工作流')
-            }
-            onClick={onStart}
-          >
-            {mode === 'starting' ? (
-              <Spinner data-icon="inline-start" />
-            ) : (
-              <PlayIcon data-icon="inline-start" aria-hidden="true" />
-            )}
-            {mode === 'starting' ? '正在启动…' : activeState?.dirty ? '保存并运行' : '运行'}
-          </Button>
+          <Tooltip>
+            <TooltipTrigger
+              render={
+                <Button
+                  type="button"
+                  variant="outline"
+                  className="studio-run-btn h-8 px-2.5 text-xs"
+                  disabled={
+                    locked ||
+                    !!starting ||
+                    !!gitReason ||
+                    gitBusy ||
+                    !activeWorkflow ||
+                    !activeState ||
+                    activeState.busy
+                  }
+                  onClick={onStart}
+                />
+              }
+            >
+              {mode === 'starting' ? (
+                <Spinner data-icon="inline-start" />
+              ) : (
+                <PlayIcon data-icon="inline-start" aria-hidden="true" />
+              )}
+              {mode === 'starting' ? '正在启动…' : activeState?.dirty ? '保存并运行' : '运行'}
+            </TooltipTrigger>
+            <TooltipContent>
+              {runReason(mode, !!activeState?.dirty, gitReason)}
+            </TooltipContent>
+          </Tooltip>
         </div>
       )}
     </div>

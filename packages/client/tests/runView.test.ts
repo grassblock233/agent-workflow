@@ -668,7 +668,7 @@ test('主持人与整轮成员的头像先于各自思考和正文，批量发�
   for (const name of ['产品', '设计'])
     add('discussion.speech', name, { role: name, text: name + '回答', round: 2 });
   const html = renderToStaticMarkup(createElement(ProcessView, { entries }));
-  assert.equal(html.match(/class="process-avatar\b/g)?.length, 3);
+  assert.equal(html.match(/class="[^"]*\bprocess-avatar\b/g)?.length, 3);
   assert.match(html, /需求主持人<\/strong>.*思考，选择发言人.*<strong>请复核<\/strong>.*产品<\/strong>.*第 2 轮.*思考.*产品回答.*设计<\/strong>.*第 2 轮.*思考.*设计回答/s);
   assert.doesNotMatch(html, /主持人提问 ·|产品 · 思考/);
 });
@@ -685,7 +685,7 @@ test('同一成员连续换轮时新头像出现在本轮思考之前', () => {
     );
   }
   const html = renderToStaticMarkup(createElement(ProcessView, { entries }));
-  assert.equal(html.match(/class="process-avatar\b/g)?.length, 2);
+  assert.equal(html.match(/class="[^"]*\bprocess-avatar\b/g)?.length, 2);
   assert.match(html, /第 1 轮.*思考.*回答1.*第 2 轮.*思考.*回答2/s);
 });
 
@@ -704,7 +704,13 @@ test('记忆池按帧和节点展示快照，区分空池和缺失记录', () =>
     }));
   for (const mode of ['last', 'run', 'snapshot'] as const) {
     const html = render(mode, [{ ...pool, frameId: 'root', name: '其他帧' }, { ...pool, nodeId: 'n', name: '其他池' }, pool]);
-    assert.match(html, /设计决定.*条数.*value="1" max="20".*字符数.*value="4" max="5000".*设计者.*保留接口/s);
+    assert.match(html, /设计决定.*条数.*字符数.*设计者.*保留接口/s);
+    const progress = (label: string, now: number, max: number) =>
+      new RegExp(
+        `<div(?=[^>]*data-slot="progress")(?=[^>]*role="progressbar")(?=[^>]*aria-label="${label}")(?=[^>]*aria-valuenow="${now}")(?=[^>]*aria-valuemax="${max}")[^>]*>`,
+      );
+    assert.match(html, progress('条数', 1, 20));
+    assert.match(html, progress('字符数', 4, 5000));
     assert.match(html, /data-slot="collapsible"/);
     assert.match(html, /aria-expanded="true"/);
     assert.match(html, /data-slot="collapsible-content"/);

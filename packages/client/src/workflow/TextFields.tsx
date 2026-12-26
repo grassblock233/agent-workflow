@@ -177,7 +177,6 @@ export function PortFields({
                 <Button
                   type="button"
                   variant="destructive"
-                  size="sm"
                   onClick={() => remove(p.id, replacement[p.id] || undefined)}
                 >
                   删除端口

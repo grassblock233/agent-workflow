@@ -1,7 +1,12 @@
 import type { ReactNode } from 'react';
 import type { Interaction, Values } from '@weave/contracts';
 import { Button } from '@/components/ui/button';
-import { CodeBlock, CodeBlockContent } from '@/components/ui/code-block';
+import {
+  CodeBlock,
+  CodeBlockActions,
+  CodeBlockContent,
+  CodeBlockCopyButton,
+} from '@/components/ui/code-block';
 import {
   Collapsible,
   CollapsibleContent,
@@ -50,6 +55,9 @@ function TextBlock({ text }: { text: string }) {
   return (
     <CodeBlock size="sm">
       <CodeBlockContent wrap className="max-h-72">{text}</CodeBlockContent>
+      <CodeBlockActions>
+        <CodeBlockCopyButton value={text} />
+      </CodeBlockActions>
     </CodeBlock>
   );
 }

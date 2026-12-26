@@ -678,10 +678,11 @@ export default function Welcome({ onEnter, desktop = false, onRegisterCommands }
                           <Button
                             type="button"
                             size="sm"
-                            variant="destructive"
+                            variant="ghost"
                             disabled={forgetting || opening}
                             aria-label={`移除最近记录：${record.name}`}
                             title="只移除最近记录，不删除目录内容"
+                            className="text-destructive hover:bg-destructive/10 hover:text-destructive"
                             onClick={() => void forget(record)}
                           >
                             <Trash2Icon data-icon="inline-start" />

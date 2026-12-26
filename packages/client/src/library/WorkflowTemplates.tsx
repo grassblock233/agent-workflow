@@ -6,6 +6,7 @@ import {
   CodeXmlIcon,
   CopyIcon,
   EyeIcon,
+  LayoutTemplateIcon,
   NetworkIcon,
   RefreshCwIcon,
   Trash2Icon,
@@ -17,6 +18,13 @@ import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardFooter, CardHeader, CardTitle } from '@/components/ui/card';
+import {
+  Empty,
+  EmptyDescription,
+  EmptyHeader,
+  EmptyMedia,
+  EmptyTitle,
+} from '@/components/ui/empty';
 import { ConfirmDialog } from '@/components/patterns/confirm-dialog';
 import type { NodeCatalog } from '../api/index';
 import { workflowTemplateApi } from '../api/library';
@@ -114,9 +122,23 @@ export default function WorkflowTemplates({
                 </h2>
               </header>
               {!rows.length && (
-                <p className="lib-empty-line text-sm text-muted-foreground">
-                  {builtIn ? '没有可用的内置模板。' : '尚未保存个人模板。'}
-                </p>
+                builtIn ? (
+                  <p className="lib-empty-line text-sm text-muted-foreground">
+                    没有可用的内置模板。
+                  </p>
+                ) : (
+                  <Empty className="rounded-2xl border border-dashed px-4 py-6 text-xs">
+                    <EmptyHeader className="gap-1">
+                      <EmptyMedia variant="icon" className="mb-0">
+                        <LayoutTemplateIcon aria-hidden="true" />
+                      </EmptyMedia>
+                      <EmptyTitle className="text-sm font-medium">尚未保存个人模板</EmptyTitle>
+                      <EmptyDescription className="text-xs">
+                        在工作流编辑器里选择“保存为模板”，即可在这里复用。
+                      </EmptyDescription>
+                    </EmptyHeader>
+                  </Empty>
+                )
               )}
               <div className="grid grid-cols-[repeat(auto-fill,minmax(min(310px,100%),1fr))] gap-5">
                 {rows.map(row => {

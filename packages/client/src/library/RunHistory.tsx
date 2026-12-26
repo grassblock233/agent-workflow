@@ -181,7 +181,11 @@ export default function RunHistory({
           className="flex flex-wrap"
         >
           {filters.map((item) => (
-            <ToggleGroupItem key={item.id} value={item.id} className="gap-1.5">
+            <ToggleGroupItem
+              key={item.id}
+              value={item.id}
+              className="gap-1.5 aria-pressed:bg-foreground aria-pressed:text-background aria-pressed:hover:bg-foreground aria-pressed:hover:text-background"
+            >
               {item.label}
               <Badge variant="secondary" className="h-4 rounded-full px-1.5 text-[11px] tabular-nums">
                 {count(item.id)}
