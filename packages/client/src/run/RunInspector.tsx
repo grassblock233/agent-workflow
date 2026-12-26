@@ -358,7 +358,7 @@ export function RunNotice({ kind, text }: { kind: 'reason' | 'waiting'; text: st
     <Alert
       variant="warning"
       className={cn(
-        'run-inspector-notice flex items-center gap-2 py-1 pr-1 pl-2',
+        'run-inspector-notice flex items-center gap-2 py-1 pr-1 pl-2 *:[svg]:translate-y-0',
         `run-inspector-${kind}`,
       )}
     >
@@ -396,15 +396,15 @@ export function NodeRunPanel({
 }) {
   const [toolbar, setToolbar] = useState<HTMLDivElement | null>(null);
   return (
-    <div className="run-inspector run-node flex min-h-0 flex-1 flex-col gap-2" aria-label="节点执行过程">
-      <header className="run-inspector-head relative flex items-center justify-start gap-x-2 gap-y-1 border-b pb-1.5">
-        <div className="run-node-title flex min-w-0 max-w-full flex-wrap items-center gap-1.5">
+    <div className="run-inspector run-node @container flex min-h-0 flex-1 flex-col gap-2" aria-label="节点执行过程">
+      <header className="run-inspector-head relative flex flex-wrap items-center justify-start gap-x-2 gap-y-1 border-b pb-1.5">
+        <div className="run-node-title flex min-w-0 max-w-full flex-1 basis-0 flex-wrap items-center gap-1.5">
           <h3 className="m-0 truncate text-sm font-semibold" title={title}>{title}</h3>
           {snapshot && <small className="shrink-0 text-xs text-muted-foreground">只读快照</small>}
           {overlay && <NodeStatusBadge overlay={overlay} showRound={!roundSelector} />}
         </div>
         <div
-          className="run-node-filter ms-auto flex max-w-full flex-wrap items-center justify-end gap-x-2 gap-y-1"
+          className="run-node-filter ms-auto flex max-w-full flex-wrap items-center justify-end gap-x-2 gap-y-1 [&_.process-filter>span]:hidden [&_.process-filter-trigger]:max-w-32 has-[.process-filter]:@max-[350px]:order-1 has-[.process-filter]:@max-[350px]:basis-full @max-[350px]:[&_.process-filter-trigger]:max-w-full"
           ref={setToolbar}
         >
           {roundSelector}

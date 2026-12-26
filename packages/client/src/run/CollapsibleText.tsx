@@ -4,7 +4,7 @@ import { Button } from '@/components/ui/button';
 import { cn } from 'cn';
 
 /**
- * 长文本预览与展开。只负责测量是否超过行数并保留展开状态；预览高度由工具类裁剪，
+ * 长文本预览与展开。只负责测量是否超过行数并保留展开状态；预览高度按行数动态裁剪，
  * 不再使用遮罩渐变或业务 CSS。展开/收起的阅读意图由调用方持有。
  */
 export default function CollapsibleText({
@@ -47,7 +47,8 @@ export default function CollapsibleText({
     <>
       <div
         id={id}
-        className={cn(collapsible && !expanded && 'process-preview max-h-[8lh] overflow-clip')}
+        className={cn(collapsible && !expanded && 'process-preview overflow-clip')}
+        style={collapsible && !expanded ? { maxHeight: `${lines}lh` } : undefined}
         onFocusCapture={() => {
           if (collapsible && !expanded) {
             pause?.();

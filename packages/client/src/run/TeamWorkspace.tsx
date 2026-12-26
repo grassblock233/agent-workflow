@@ -121,7 +121,7 @@ export function TeamTaskList({
         <header className="team-panel-head flex flex-wrap items-baseline gap-x-2.5 gap-y-1">
           <h3 className="m-0 text-sm font-semibold">共享任务板</h3>
         </header>
-        <Empty className="team-empty-note" role="status">
+        <Empty className="team-empty-note flex-none border border-dashed px-3 py-2.5 text-xs" role="status">
           <EmptyHeader>
             <EmptyDescription>
               {preview ? '计划尚未包含任务。' : team ? '当前代次暂无任务。' : '尚未生成团队。'}
@@ -167,7 +167,7 @@ export function TeamTaskList({
                     if (element) refs.current.set(task.id, element);
                     else refs.current.delete(task.id);
                   }}
-                  className="team-task-heading h-auto w-full justify-start gap-x-2 gap-y-1 whitespace-normal p-0 text-left hover:bg-transparent"
+                  className="team-task-heading h-auto w-full flex-wrap justify-start gap-x-2 gap-y-1 whitespace-normal p-0 text-left hover:bg-transparent"
                   aria-expanded={openNow}
                   onClick={() =>
                     setOpen((previous) => {
@@ -330,7 +330,7 @@ export function TeamMessages({
   return (
     <section className="team-messages flex min-h-0 min-w-0 flex-1 flex-col gap-3" aria-label="消息">
       {!team ? (
-        <Empty className="team-empty-note" role="status">
+        <Empty className="team-empty-note flex-none border border-dashed px-3 py-2.5 text-xs" role="status">
           <EmptyHeader>
             <EmptyDescription>
               {preview ? '计划预览没有消息记录。' : '尚未生成团队。'}
@@ -386,13 +386,13 @@ export function TeamMessages({
             </small>
           </div>
           {all.length === 0 ? (
-            <Empty className="team-empty-note" role="status">
+            <Empty className="team-empty-note flex-none border border-dashed px-3 py-2.5 text-xs" role="status">
               <EmptyHeader>
                 <EmptyDescription>当前代次暂无消息。</EmptyDescription>
               </EmptyHeader>
             </Empty>
           ) : filtered.length === 0 ? (
-            <Empty className="team-empty-note" role="status">
+            <Empty className="team-empty-note flex-none border border-dashed px-3 py-2.5 text-xs" role="status">
               <EmptyHeader>
                 <EmptyDescription>没有符合筛选条件的消息。</EmptyDescription>
               </EmptyHeader>
@@ -546,7 +546,7 @@ export function TeamDetails({
           </TeamBadge>
         )}
       </div>
-      <div className="team-summary-line flex w-full flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
+      <div className="team-summary-line flex w-full flex-wrap items-center gap-1.5 text-xs text-muted-foreground empty:hidden">
         {preview && <TeamBadge tone="preview">计划预览</TeamBadge>}
         {annotation && <TeamBadge tone="readonly">{annotation}</TeamBadge>}
         {readOnlyView && <TeamBadge tone="readonly">只读记录</TeamBadge>}
@@ -679,10 +679,10 @@ export default function TeamWorkspace(props: TeamWorkspaceProps) {
               size="xs"
               title={crumb.label}
               aria-current={crumb.current ? 'page' : undefined}
-              className="h-auto min-w-0 max-w-full justify-start whitespace-normal px-1.5 py-0.5 font-normal wrap-anywhere aria-[current=page]:bg-primary/10 aria-[current=page]:font-semibold aria-[current=page]:text-primary"
+              className="h-auto min-w-0 max-w-[18em] justify-start rounded-[7px] border border-border bg-card px-2.5 py-1 text-xs font-normal shadow-sm hover:bg-muted hover:text-foreground aria-[current=page]:border-transparent aria-[current=page]:bg-primary/10 aria-[current=page]:font-semibold aria-[current=page]:text-primary"
               onClick={() => onExit(crumb)}
             >
-              {crumb.label}
+              <span className="min-w-0 truncate">{crumb.label}</span>
             </Button>
           </span>
         ))}

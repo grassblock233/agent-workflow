@@ -386,7 +386,7 @@ test('团队图始终显示画布和共享面包屑，版本、更新提示和�
   assert.match(html, /class="canvas-bar run-breadcrumb team-breadcrumb\b/);
   assert.match(html, /aria-label="团队路径"/);
   assert.match(html, /主流程/);
-  assert.match(html, /aria-current="page"[^>]*>编排并执行</);
+  assert.match(html, /aria-current="page"[^>]*>\s*<span[^>]*>编排并执行<\/span>/);
   assert.match(html, /class="team-graph\b/);
   assert.doesNotMatch(html, /hidden=""|team-bar|team-selectors|任务|team-messages|team-graph-empty/);
 

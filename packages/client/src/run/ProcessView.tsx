@@ -141,7 +141,7 @@ export function ToolActivityList({ tools, activities }: Pick<ProcessToolGroupSeg
                     <MessageSquareIcon />
                   </TraceIcon>
                   <TraceTitle>{outgoing ? '发送消息' : '收到消息'}</TraceTitle>
-                  <TraceDescription className="min-w-0 truncate">
+                  <TraceDescription className="min-w-0 flex-1 truncate">
                     {outgoing ? '→' : '←'} {peer} · {message.body.slice(0, 160)}
                   </TraceDescription>
                 </TraceLine>
@@ -162,7 +162,7 @@ export function ToolActivityList({ tools, activities }: Pick<ProcessToolGroupSeg
                     <SparklesIcon />
                   </TraceIcon>
                   <TraceTitle>{item.label}</TraceTitle>
-                  <TraceDescription className="min-w-0 truncate">· {item.thought.slice(0, 160)}</TraceDescription>
+                  <TraceDescription className="min-w-0 flex-1 truncate">· {item.thought.slice(0, 160)}</TraceDescription>
                 </TraceLine>
               </TraceCollapsibleTrigger>
               <TraceCollapsibleContent>
@@ -183,7 +183,7 @@ export function ToolActivityList({ tools, activities }: Pick<ProcessToolGroupSeg
             </TraceIcon>
             <TraceTitle>{label}</TraceTitle>
             {description && (
-              <TraceDescription className="min-w-0 truncate">· {description.slice(0, 160)}</TraceDescription>
+              <TraceDescription className="min-w-0 flex-1 truncate">· {description.slice(0, 160)}</TraceDescription>
             )}
             {text && (
               <TraceDescription className={cn(status === 'error' && 'text-destructive')}>· {text}</TraceDescription>
@@ -420,7 +420,7 @@ export default function ProcessView({
     );
 
   const controls = (
-    <div className="process-head flex flex-wrap items-center justify-between gap-2">
+    <div className="process-head flex flex-wrap items-center justify-between gap-2 empty:hidden">
       {!multi && speakers[0] && (
         <small className="process-role text-xs text-muted-foreground">
           角色：{labels.get(speakers[0].id) ?? speakers[0].label}
@@ -482,7 +482,7 @@ export default function ProcessView({
                         <SparklesIcon />
                       </TraceIcon>
                       <TraceTitle>发言依据</TraceTitle>
-                      <TraceDescription className="min-w-0 truncate">· {segment.rationale.slice(0, 160)}</TraceDescription>
+                      <TraceDescription className="min-w-0 flex-1 truncate">· {segment.rationale.slice(0, 160)}</TraceDescription>
                     </TraceLine>
                   </TraceCollapsibleTrigger>
                   <TraceCollapsibleContent>
@@ -585,9 +585,9 @@ export default function ProcessView({
                     {segment.kind === 'tools' && segment.tone === 'warn' && ' · 等待处理'}
                   </TraceTitle>
                   {failures > 0 && (
-                    <TraceDescription className="text-destructive">· {failures} 次失败</TraceDescription>
+                    <TraceDescription className="shrink-0 text-destructive">· {failures} 次失败</TraceDescription>
                   )}
-                  {lastSuccess && <TraceDescription>· 最后一次成功</TraceDescription>}
+                  {lastSuccess && <TraceDescription className="shrink-0">· 最后一次成功</TraceDescription>}
                 </TraceLine>
               </TraceCollapsibleTrigger>
               <TraceCollapsibleContent>

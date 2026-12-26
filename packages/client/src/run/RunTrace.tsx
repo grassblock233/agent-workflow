@@ -119,7 +119,7 @@ const ToolDetails = memo(function ToolDetails({ tool }: { tool: Values }) {
         <WrenchIcon />
       </TraceIcon>
       <TraceTitle>{String(tool.name ?? '工具')}</TraceTitle>
-      {target && <TraceDescription className="min-w-0 truncate">· {target}</TraceDescription>}
+      {target && <TraceDescription className="min-w-0 flex-1 truncate">· {target}</TraceDescription>}
       <TraceDescription className={cn(failed && 'text-destructive')}>
         · {status}
         {reason ? ' · ' + reason : ''}
