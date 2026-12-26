@@ -22,8 +22,6 @@ import {
   teamTaskDepends,
   teamTaskOwner,
   teamTaskStatus,
-  teamTaskTree,
-  teamTreeWriterLabel,
   type TeamGraphModel,
   type TeamPlan,
   type TeamTaskStatus,
@@ -118,8 +116,6 @@ export function TeamTaskList({
           const status = teamTaskStatus(task, preview);
           const owner = teamTaskOwner(task, context);
           const depends = teamTaskDepends(task, tasks);
-          const tree = teamTaskTree(task, board, plan?.version, team?.id);
-          const writer = teamTreeWriterLabel(tree, team, board);
           const basis = teamTaskBasis(task, tasks);
           const focused = taskFocus?.id === task.id;
           const openNow = open.has(task.id);
@@ -210,30 +206,13 @@ export function TeamTaskList({
                       <small>工作范围</small>
                       <TeamText>{task.target}</TeamText>
                     </div>
-                    <p>
-                      <small>工作树</small>
-                      <span>
-                        {task.tree}
-                        {tree ? (
-                          <>
-                            {' '}
-                            <small>
-                              {tree.branch ? '分支 ' + tree.branch : ''}
-                              {tree.path ? ' · ' + tree.path : ''}
-                              {tree.head ? ' · 基线 ' + tree.head : ''}
-                            </small>
-                          </>
-                        ) : null}
-                        {writer ? <small> · 写入者 {writer}</small> : null}
-                      </span>
-                    </p>
                     <div className="team-field">
                       <small>核验要求</small>
                       <TeamText>{task.verification}</TeamText>
                     </div>
                     <p>
-                      <small>核验结果</small>
-                      <span>{task.sha ? '已核验 · 提交 ' + task.sha : '尚未核验'}</span>
+                      <small>执行结果</small>
+                      <span>{task.result ?? '尚未报告'}</span>
                     </p>
                     {basis && (
                       <p>

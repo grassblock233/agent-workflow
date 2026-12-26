@@ -49,7 +49,7 @@ export type AgentOutputField = {
   type: string;
   required?: boolean;
   description?: string;
-  kind?: 'reply' | 'text' | 'json' | 'files' | 'plan' | 'worktree';
+  kind?: 'reply' | 'text' | 'json' | 'files' | 'plan';
 };
 export type AgentOutputs = { text: string; data?: unknown; [key: string]: unknown };
 export type SkillMode = 'auto' | 'always' | 'manual';
@@ -177,7 +177,7 @@ export type Bindings = {
   toolNames?: (agent: Instance, invocation: Invocation, step?: Step) => string[] | undefined;
 };
 const agentFieldTypes = ['String', 'Number', 'Boolean', 'JSON', 'File', 'Directory'] as const;
-const outputKinds = ['reply', 'text', 'json', 'files', 'plan', 'worktree'] as const;
+const outputKinds = ['reply', 'text', 'json', 'files', 'plan'] as const;
 const portName = /^[\p{L}\p{N}_:.-]+$/u;
 const validPortName = (name: unknown): name is string =>
   typeof name === 'string' && portName.test(name) && !Object.hasOwn(Object.prototype, name);

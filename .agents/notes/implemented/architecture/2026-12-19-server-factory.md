@@ -8,6 +8,8 @@ Status: implemented
 
 ## Decision
 
+本文涉及的工作树与受审交付相关契约以[共享工作区决策](2026-12-26-shared-workspace.md)为准。其余约束继续适用。
+
 [`apps/server/src/factory.ts`](../../../../apps/server/src/factory.ts) 导出 `startServer(config)`，作为 Server 的唯一装配点。工厂不读取 `.env`、不解析命令行、不导入 Vite、不注册进程信号、不修改 `process.env`；调用方显式传入模板目录、数据库路径、状态目录、工作树根目录、默认供应商与模型、日志回调、并发限制、回环监听地址与页面中间件，`auth` 默认 `web`，`bridge` 还需传入 `credential`。`startServer` 完成模板装载、HTTP 应用组装、运行恢复与监听，返回实际地址 `http://host:port` 与幂等关闭句柄 `close`；`listen.port` 为 0 时由系统分配。`close` 停止接收新连接，等待页面中间件与 Service 收尾并关闭全部连接；重复或并发调用共享同一次关闭。
 
 - 页面资源通过 `web` 注入：`{ static }` 挂载静态目录与 SPA 回退，`{ mount(app, http) }` 在 API 路由后挂载开发中间件并可返回清理函数；省略 `web` 时只提供 API。

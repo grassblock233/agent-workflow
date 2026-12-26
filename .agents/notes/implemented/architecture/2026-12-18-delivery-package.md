@@ -8,6 +8,8 @@ Status: implemented
 
 ## Decision
 
+本文涉及的工作树隔离、合并及交付以[共享工作区决策](2026-12-26-shared-workspace.md)为准。其余约束继续适用。
+
 [多项受审交付](2026-12-20-review-chain.md)由调用方明确选择，仓库适配器核对返回记录与请求身份。
 
 先把仓库查询、仓库状态、受审文件读取与文档导出移入 `packages/core/src/delivery/`，解除对运行内部状态的访问，再按四项条件评审并提取为 `@weave/delivery`。
@@ -33,4 +35,4 @@ Status: implemented
 
 ## Testing
 
-[仓库测试](../../../../packages/delivery/tests/repositories.test.ts)使用临时 Git 仓库与内存数据库覆盖状态、受审文件、差异、ZIP、确认与版本校验、快进应用、重复应用与无效受审结果；文档导出测试（历史实现见 `a092159`）覆盖导入、读取、登记导出、冲突保留/覆盖/复制与重试及运行通知；[执行与交付](../../../../tests/integration/execution.test.ts)、[文件历史交付](../../../../tests/integration/file-delivery.test.ts)、[工程集成](../../../../tests/integration/projects.test.ts)与[浏览器工程交付](../../../../tests/e2e/business.ts)覆盖审批、交接、ZIP、预览、历史读取与快进保护。
+仓库测试（原 `packages/delivery/tests/repositories.test.ts`）使用临时 Git 仓库与内存数据库覆盖状态、受审文件、差异、ZIP、确认与版本校验、快进应用、重复应用与无效受审结果；文档导出测试（历史实现见 `a092159`）覆盖导入、读取、登记导出、冲突保留/覆盖/复制与重试及运行通知；执行与交付（原 `tests/integration/execution.test.ts`）、文件历史交付（原 `tests/integration/file-delivery.test.ts`）、[工程集成](../../../../tests/integration/projects.test.ts)与[浏览器工程交付](../../../../tests/e2e/business.ts)覆盖审批、交接、ZIP、预览、历史读取与快进保护。

@@ -21,7 +21,6 @@ const paths: HostPaths = {
   state: '/tmp/weave/state',
   cache: '/tmp/weave/cache',
   logs: '/tmp/weave/state/logs',
-  worktrees: '/tmp/weave/state/worktrees',
   templates: '/opt/weave/templates',
   database: '/tmp/weave/data/workflows.sqlite',
 };

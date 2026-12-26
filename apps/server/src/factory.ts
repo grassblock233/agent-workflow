@@ -44,7 +44,6 @@ export type ServerConfig = {
   templates: string;
   database: string;
   stateDir: string;
-  worktrees?: string;
   defaults?: ServiceOptions['defaults'];
   log?: ServiceOptions['log'];
   limits?: ServerLimits;
@@ -198,7 +197,6 @@ export async function startServer(config: ServerConfig): Promise<ServerHandle> {
     templates: config.templates,
     filename: config.database,
     stateDir: config.stateDir,
-    worktrees: config.worktrees,
     defaults: config.defaults,
     log: config.log,
     active: config.limits?.active,

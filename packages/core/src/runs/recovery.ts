@@ -10,7 +10,6 @@ export type RecoveryDeps = {
   /** 该运行是否已经完成过一次恢复；重试只处理尚未恢复的运行。 */
   processed(id: string): boolean;
   markProcessed(id: string): void;
-  holdLocks(paths: string[]): void;
   session(id: string): {
     job: Job;
     engine: { wake(run: Job['run'], id: string): unknown };
@@ -26,19 +25,12 @@ export type RecoveryDeps = {
 };
 
 /**
- * Restore file locks and non-terminal runs while keeping one scheduler state holder.
+ * Restore non-terminal runs while keeping one scheduler state holder.
  * Workspaces that are occupied, moved or have a mismatched manifest are left untouched by the
  * caller (`allowed` returns false), preserving their checkpoints for a later retry.
  */
 export function recoverRuns(deps: RecoveryDeps): void {
   const rows = deps.runs();
-  for (const row of rows) {
-    if (!deps.allowed(row.workspaceId)) continue;
-    const job = deps.load(row.id);
-    for (const op of Object.values(job.operations))
-      if (op.status === 'unknown' && op.kind === 'files')
-        deps.holdLocks(op.intent.paths as string[]);
-  }
   for (const row of rows) {
     if (terminal(row.status)) continue;
     if (!deps.allowed(row.workspaceId)) continue;

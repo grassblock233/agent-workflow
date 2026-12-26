@@ -40,7 +40,6 @@ import {
   teamTaskBasis,
   teamTaskOwner,
   teamTaskStatus,
-  teamTaskTree,
   type TeamEntry,
   type TeamMember,
   type TeamMessage,
@@ -87,7 +86,6 @@ const member = (
 const task = (over: Partial<TeamTaskView> & { id: string; title: string; member: string }): TeamTaskView => ({
   description: '描述 ' + over.title,
   depends: [],
-  tree: 'tree-' + over.member,
   target: '范围 ' + over.title,
   verification: '核验 ' + over.title,
   revision: 1,
@@ -132,13 +130,13 @@ const team = (over: Partial<TeamEntry> = {}): TeamEntry => ({
     member('m-test', '测试', 'idle'),
   ],
   tasks: [
-    task({ id: 'A', title: '数据库迁移', member: '数据库开发', owner: 'm-db', sha: 'sha-a' }),
+    task({ id: 'A', title: '数据库迁移', member: '数据库开发', owner: 'm-db', result: '执行完成' }),
     task({ id: 'B', title: '后端接口', member: '后端开发', owner: 'm-api', assignment: 'as-b', depends: ['A'] }),
     task({ id: 'C', title: '前端页面', member: '前端开发', owner: 'm-ui', wait: '等待并发名额' }),
     task({ id: 'D', title: '集成测试', member: '测试', depends: ['B', 'C'] }),
   ],
   assignments: [
-    { id: 'as-a', member: 'm-db', task: 'A', started: 1, ended: 2, text: '完成', sha: 'sha-a' },
+    { id: 'as-a', member: 'm-db', task: 'A', started: 1, ended: 2, text: '完成', result: '执行完成' },
     { id: 'as-b', member: 'm-api', task: 'B', started: 3 },
   ],
   messages: [],
@@ -151,17 +149,6 @@ const board = (over: Partial<TeamBoardView> = {}): TeamBoardView => ({
   instance: 'supervisor-instance',
   plans: [plan(1)],
   teams: [team()],
-  trees: [
-    {
-      id: 'tree-数据库开发',
-      generation: 1,
-      version: 1,
-      branch: 'weave/a',
-      path: '/tmp/a',
-      head: 'abc',
-      writer: 'as-a',
-    },
-  ],
   ...over,
 });
 
@@ -362,7 +349,7 @@ test('团队图复用普通 Agent 节点与任务依赖；同向合并、无自�
   // The proposed endpoint keeps both arrows without claiming B.
   const unclaimed = team({
     tasks: [
-      task({ id: 'A', title: '数据库迁移', member: '数据库开发', owner: 'm-db', sha: 'sha-a' }),
+      task({ id: 'A', title: '数据库迁移', member: '数据库开发', owner: 'm-db', result: '执行完成' }),
       task({ id: 'B', title: '后端接口', member: '后端开发', depends: ['A'] }),
       task({ id: 'C', title: '前端页面', member: '前端开发', owner: 'm-ui' }),
       task({ id: 'D', title: '集成测试', member: '测试', owner: 'm-test', depends: ['B', 'C'] }),
@@ -416,8 +403,8 @@ test('团队图复用普通 Agent 节点与任务依赖；同向合并、无自�
   // Same-direction owner pairs merge with every task pair in detail; self-loops never draw.
   const merged = team({
     tasks: [
-      task({ id: 'A1', title: '迁移一', member: '数据库开发', owner: 'm-db', sha: 'sha-a1' }),
-      task({ id: 'A2', title: '迁移二', member: '数据库开发', owner: 'm-db', sha: 'sha-a2' }),
+      task({ id: 'A1', title: '迁移一', member: '数据库开发', owner: 'm-db', result: '执行完成' }),
+      task({ id: 'A2', title: '迁移二', member: '数据库开发', owner: 'm-db', result: '执行完成' }),
       task({ id: 'B1', title: '接口一', member: '后端开发', owner: 'm-api', depends: ['A1'] }),
       task({ id: 'B2', title: '接口二', member: '后端开发', owner: 'm-api', depends: ['A2'] }),
       task({ id: 'B3', title: '接口三', member: '后端开发', owner: 'm-api', depends: ['B1'] }),
@@ -435,7 +422,7 @@ test('团队图复用普通 Agent 节点与任务依赖；同向合并、无自�
   // Opposite dependencies must leave the downward path centered.
   const cyclic = team({
     tasks: [
-      task({ id: 'X', title: 'A 前置', member: '数据库开发', owner: 'm-db', sha: 'sha-x' }),
+      task({ id: 'X', title: 'A 前置', member: '数据库开发', owner: 'm-db', result: '执行完成' }),
       task({ id: 'Y', title: 'B 依赖', member: '后端开发', owner: 'm-api', depends: ['X'] }),
       task({ id: 'Z', title: 'A 再依赖', member: '数据库开发', owner: 'm-db', depends: ['Y'] }),
       task({ id: 'W', title: 'A 后续', member: '数据库开发', owner: 'm-db', depends: ['Z'] }),
@@ -482,7 +469,7 @@ test('团队图复用普通 Agent 节点与任务依赖；同向合并、无自�
   // lane offset so the arrow stays outside the cards.
   const cycle3 = team({
     tasks: [
-      task({ id: 'X', title: 'A 前置', member: '数据库开发', owner: 'm-db', sha: 'sha-x' }),
+      task({ id: 'X', title: 'A 前置', member: '数据库开发', owner: 'm-db', result: '执行完成' }),
       task({ id: 'Y', title: 'B 依赖', member: '后端开发', owner: 'm-api', depends: ['X'] }),
       task({ id: 'Z', title: 'C 依赖', member: '前端开发', owner: 'm-ui', depends: ['Y'] }),
       task({ id: 'W', title: 'A 收尾', member: '数据库开发', owner: 'm-db', depends: ['Z'] }),
@@ -535,8 +522,8 @@ test('成员状态映射回普通节点状态；任务状态、负责人与依�
   assert.equal(teamMemberOverlay(pendingIdle.members[0], pendingIdle)?.status, 'pending');
   const doneIdle = team({
     members: [member('m-done', '完成', 'idle')],
-    assignments: [{ id: 'a', member: 'm-done', task: 'A', started: 1, ended: 2, sha: 'sha' }],
-    tasks: [task({ id: 'A', title: '完成', member: '完成', owner: 'm-done', sha: 'sha' })],
+    assignments: [{ id: 'a', member: 'm-done', task: 'A', started: 1, ended: 2, result: '执行完成' }],
+    tasks: [task({ id: 'A', title: '完成', member: '完成', owner: 'm-done', result: '执行完成' })],
   });
   assert.equal(teamMemberOverlay(doneIdle.members[0], doneIdle)?.status, 'completed');
   const releasedEmpty = team({ members: [member('m-r', '释放', 'released')], assignments: [] });
@@ -574,14 +561,14 @@ test('成员状态映射回普通节点状态；任务状态、负责人与依�
 
   const b = board();
   const statuses = [
-    teamTaskStatus(task({ id: 'v', title: 'v', member: 'x', sha: 'sha' })),
+    teamTaskStatus(task({ id: 'v', title: 'v', member: 'x', result: '执行完成' })),
     teamTaskStatus(task({ id: 'b', title: 'b', member: 'x', blocker: '外部阻塞' })),
     teamTaskStatus(task({ id: 'w', title: 'w', member: 'x', wait: '等待并发名额' })),
     teamTaskStatus(task({ id: 'r', title: 'r', member: 'x', owner: 'm-api', assignment: 'as-b' })),
     teamTaskStatus(task({ id: 'c', title: 'c', member: 'x', owner: 'm-api' })),
     teamTaskStatus(task({ id: 'u', title: 'u', member: 'x' })),
   ];
-  assert.deepEqual(statuses.map((entry) => entry.label), ['已核验', '阻塞', '等待', '执行中', '已认领', '待认领']);
+  assert.deepEqual(statuses.map((entry) => entry.label), ['已完成', '阻塞', '等待', '执行中', '已认领', '待认领']);
   const runtime = base.tasks[1];
   const runtimeOwner = teamTaskOwner(runtime, { board: b, team: base, preview: false });
   assert.equal(runtimeOwner.name, '后端开发');
@@ -598,21 +585,6 @@ test('成员状态映射回普通节点状态；任务状态、负责人与依�
   });
   const tasks = [...base.tasks, supplemental];
   assert.equal(teamTaskBasis(supplemental, tasks), '集成测试（D）');
-  // A logical tree re-leased by a later generation resolves to the selected team's record.
-  const reusedTreeBoard = board({
-    trees: [
-      {
-        id: 'tree-数据库开发', generation: 1, version: 1, branch: 'weave/old', path: '/tmp/old',
-        head: 'old', writer: 'as-old', team: 'team-gen1',
-      },
-      {
-        id: 'tree-数据库开发', generation: 2, version: 1, branch: 'weave/new', path: '/tmp/new',
-        head: 'new', writer: 'as-new', team: 'team-gen2',
-      },
-    ],
-  });
-  assert.equal(teamTaskTree(base.tasks[0], reusedTreeBoard, 1, 'team-gen1')?.head, 'old');
-  assert.equal(teamTaskTree(base.tasks[0], reusedTreeBoard, 1, 'team-gen2')?.head, 'new');
 
   // Orchestrator / selected node helpers.
   const selection = resolveTeamSelection(b, { follow: true });
@@ -622,7 +594,7 @@ test('成员状态映射回普通节点状态；任务状态、负责人与依�
   assert.equal(selectedTeamNode(model, 'missing'), undefined);
   assert.equal(selectedTeamEdge(model, model.edges[0].key)?.index, 0);
   assert.equal(selectedTeamEdge(model, 'missing'), undefined);
-  assert.equal(teamTaskStatus(base.tasks[0]).state, 'verified');
+  assert.equal(teamTaskStatus(base.tasks[0]).state, 'completed');
   // Completed prerequisite stays in the model for traceability.
   assert.equal(model.edges[0].pairs[0].ready, true);
   const tree = buildTeamGraphModel({ board: b, plan: selection.plan, team: selection.team, ownerNode: supervisor });
@@ -809,7 +781,7 @@ test('全览为编排器附加团队层：复用模型、成员环不成环告�
   };
   const cyclicTeam = team({
     tasks: [
-      task({ id: 'X', title: 'A 前置', member: '数据库开发', owner: 'm-db', sha: 'sha-x' }),
+      task({ id: 'X', title: 'A 前置', member: '数据库开发', owner: 'm-db', result: '执行完成' }),
       task({ id: 'Y', title: 'B 依赖', member: '后端开发', owner: 'm-api', depends: ['X'] }),
       task({ id: 'Z', title: 'A 再依赖', member: '数据库开发', owner: 'm-db', depends: ['Y'] }),
     ],
@@ -869,35 +841,6 @@ test('全览为编排器附加团队层：复用模型、成员环不成环告�
   assert.deepEqual(previewLayer.issues, []);
 });
 
-test('合并冲突、编排器回复和清理按团队代次过滤，连续显示在同一头像下', () => {
-  const target = orchestratorTraceTarget({
-    runId: 'run-1', frameId: 'frame-root', owner: 'supervisor-node', plan: plan(1), team: team(),
-  });
-  const speaker = { instance: 'inst-sup', agent: '编排器' };
-  const git = { ...speaker, team: 'team-gen1', branch: 'codex/integration-one', tree: 'W1' };
-  const rows: Trace[] = [
-    { id: 'old', type: 'team.git', time: '2026-12-21T01:00:00Z', nodeInvocationId: 'scope',
-      detail: { ...git, team: 'other', action: 'merge', status: 'completed' } },
-    { id: 'merge', type: 'team.git', time: '2026-12-21T01:00:01Z', nodeInvocationId: 'scope',
-      detail: { ...git, action: 'merge', status: 'conflict', conflicts: ['a.txt'] } },
-    { id: 'reply', type: 'business', time: '2026-12-21T01:00:02Z', nodeInvocationId: 'scope',
-      detail: { ...speaker, invocationId: 'inv-consult-1', reply: { text: '已解决冲突' } } },
-    { id: 'remove', type: 'team.git', time: '2026-12-21T01:00:03Z', nodeInvocationId: 'scope',
-      detail: { ...git, action: 'remove', status: 'retained', reason: '工作树被锁定' } },
-  ];
-  const entries = selectTeamTraceEntries(target, rows);
-  const { segments } = processHistory({ entries, slotId: target.node });
-  assert.deepEqual(segments.map(s => s.kind), ['git', 'text', 'git']);
-  assert.deepEqual([...speakerHeaders(segments).keys()], ['merge']);
-  assert.ok(segments.every(s => s.speakerLabel === '编排器'));
-  const [merge, , removal] = segments;
-  assert.ok(merge.kind === 'git' && removal.kind === 'git');
-  assert.equal(merge.tone, 'warn');
-  assert.match(merge.summary, /合并代码.*存在冲突/);
-  assert.ok(merge.details.includes('冲突文件 a.txt'));
-  assert.match(removal.summary, /保留工作树.*W1/);
-  assert.ok(removal.details.includes('工作树被锁定'));
-});
 
 test('过程按发送时间合并本代收发，旧消息按领取调用与序号定位，重复记录和成功发送只显示一次', () => {
   const b = board();

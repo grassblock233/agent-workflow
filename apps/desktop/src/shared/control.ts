@@ -17,7 +17,6 @@ export const PATH_KEYS = [
   'state',
   'cache',
   'logs',
-  'worktrees',
   'templates',
   'database',
 ] as const;

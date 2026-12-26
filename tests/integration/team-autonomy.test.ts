@@ -1,11 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import type { Graph } from '@weave/workflow';
-import { existsSync } from 'node:fs';
+import { readFileSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { environment, reply } from '../fixtures/business';
 import { answer, call } from '../fixtures/model';
-import { teamDriver, toolResults, wakeDirectory, type TeamConsultData } from '../fixtures/team-driver';
+import { teamDriver, wakeDirectory, type TeamConsultData } from '../fixtures/team-driver';
 
 const design = '设计\n\n保留原文';
 function graph(confirm = false, config: Record<string, unknown> = {}): Graph {
@@ -31,10 +31,9 @@ function graph(confirm = false, config: Record<string, unknown> = {}): Graph {
     ],
   };
 }
-function task(id: string, tree = id, depends: string[] = [], extra: Record<string, unknown> = {}) {
+function task(id: string, depends: string[] = [], extra: Record<string, unknown> = {}) {
   return {
     id,
-    tree,
     depends,
     member: id,
     title: id,
@@ -52,7 +51,6 @@ function plan(...tasks: ReturnType<typeof task>[]) {
   ];
 }
 const claim = (id: string, revision = 1) => call('claim_task', { task: id, revision }, 'claim-' + id);
-const finalize = () => call('finalize_plan');
 function notify(data: TeamConsultData, names: string[], body: (name: string) => string) {
   return names.map((name) =>
     call(
@@ -67,13 +65,13 @@ const memberIds = (data: TeamConsultData) =>
 
 test('B01 成员在批准范围内补充任务，计划摘要保持不变', async (t) => {
   const driver = teamDriver({
-    plan: () => plan(task('A'), task('B', 'B', ['A'])),
+    plan: () => plan(task('A'), task('B', ['A'])),
     planText: '计划 v1',
     consult: (data) => {
       const a = data.tasks.find((item) => item.id === 'A')!;
       const b = data.tasks.find((item) => item.id === 'B')!;
-      if (a.sha && b.sha) return notify(data, ['B'], (name) => '@' + name + ' 请认领补充任务 D');
-      if (a.sha) return notify(data, ['B'], (name) => '@' + name + ' 请认领任务 B');
+      if (a.result && b.result) return notify(data, ['B'], (name) => '@' + name + ' 请认领补充任务 D');
+      if (a.result) return notify(data, ['B'], (name) => '@' + name + ' 请认领任务 B');
       return notify(data, ['A'], (name) => '@' + name + ' 请认领任务 A');
     },
     wake: (member, step, r) => {
@@ -95,7 +93,6 @@ test('B01 成员在批准范围内补充任务，计划摘要保持不变', asyn
               title: '兼容性测试',
               description: '补充测试',
               member: 'B',
-              tree: 'B',
               depends: ['B'],
               target: '兼容性',
               verification: '运行兼容性测试',
@@ -104,12 +101,12 @@ test('B01 成员在批准范围内补充任务，计划摘要保持不变', asyn
             'supplement-D',
           ),
           call('write_file', { path: 'A.txt', content: 'A' }),
-          call('submit_task_result', { files: ['A.txt'] }, 'submit-A'),
+          call('submit_task_result', { result: '已实现' }, 'submit-A'),
         );
       return answer(
         '',
         call('write_file', { path: item.id + '.txt', content: item.id }),
-        call('submit_task_result', { files: [item.id + '.txt'] }, 'submit-' + item.id),
+        call('submit_task_result', { result: '已实现' }, 'submit-' + item.id),
       );
     },
   });
@@ -133,9 +130,9 @@ test('B01 成员在批准范围内补充任务，计划摘要保持不变', asyn
   assert.deepEqual(added.depends, ['B']);
   assert.equal(added.target, '兼容性');
   assert.equal(added.owner, ids.B);
-  assert.equal(added.sha?.length, 40);
+  assert.equal(added.result, '已实现');
   assert.equal(team.tasks.length, 3);
-  assert.equal(team.tasks.every((item) => item.sha?.length === 40), true);
+  assert.equal(team.tasks.every((item) => item.result === '已实现'), true);
   assert.equal(team.claims?.length, 3);
   assert.ok(team.notices?.some((notice) => notice.task === 'D' && notice.revision === 1));
   // 只有明确的协调消息，没有自动抄送或管理线。
@@ -159,12 +156,12 @@ test('B02 两名合格成员用相同修订竞争认领，仅一人成功', asyn
     plan: () => [
       call('create_agent', { name: 'A', template: 'executor' }, 'agent-A'),
       call('create_agent', { name: 'B', template: 'executor' }, 'agent-B'),
-      call('create_task', task('T', 'T', [], { member: 'A' }), 'task-T'),
+      call('create_task', task('T', [], { member: 'A' }), 'task-T'),
       call('finalize_plan'),
     ],
     planText: '计划',
     consult: (data) => {
-      if (data.tasks[0]?.sha) return answer('已协调');
+      if (data.tasks[0]?.result) return answer('已协调');
       return notify(data, ['A', 'B'], (name) => '@' + name + ' 请认领任务 T');
     },
     wake: async (member, step, r) => {
@@ -182,7 +179,7 @@ test('B02 两名合格成员用相同修订竞争认领，仅一人成功', asyn
         return answer(
           '',
           call('write_file', { path: 'T.txt', content: 'T' }),
-          call('submit_task_result', { files: ['T.txt'] }, 'submit-T'),
+          call('submit_task_result', { result: '已实现' }, 'submit-T'),
         );
       return answer('完成 T');
     },
@@ -202,7 +199,7 @@ test('B02 两名合格成员用相同修订竞争认领，仅一人成功', asyn
   assert.equal(team.claims?.length, 1);
   assert.equal(team.claims?.[0]?.member, ids[winnerName]);
   assert.equal(team.tasks[0]!.owner, ids[winnerName]);
-  assert.equal(team.tasks[0]!.sha?.length, 40);
+  assert.equal(team.tasks[0]!.result, '已实现');
   const workAssignments = team.assignments.filter((item) => item.task === 'T');
   assert.equal(workAssignments.length, 1);
   assert.equal(workAssignments[0]!.member, ids[winnerName]);
@@ -256,7 +253,7 @@ test('M01 用户消息按序领取，成员可联系其他成员且不自动抄�
             '',
             call('send_message', { to: b, body: '@B 请同步' }, 'a-to-b'),
             call('write_file', { path: 'A.txt', content: 'A' }),
-            call('submit_task_result', { files: ['A.txt'] }, 'submit-A'),
+            call('submit_task_result', { result: '已实现' }, 'submit-A'),
           );
         }
         return answer('完成 A');
@@ -265,7 +262,7 @@ test('M01 用户消息按序领取，成员可联系其他成员且不自动抄�
         return answer(
           '',
           call('write_file', { path: 'B.txt', content: 'B' }),
-          call('submit_task_result', { files: ['B.txt'] }, 'submit-B'),
+          call('submit_task_result', { result: '已实现' }, 'submit-B'),
         );
       return answer('完成 B');
     },
@@ -349,7 +346,7 @@ test('M02 M03 仅通知不唤醒，明确唤醒受额度约束；重试不重复
         return answer(
           '',
           call('write_file', { path: 'A.txt', content: 'A' }),
-          call('submit_task_result', { files: ['A.txt'] }, 'submit-A'),
+          call('submit_task_result', { result: '已实现' }, 'submit-A'),
         );
       }
       return answer('完成 A');
@@ -436,7 +433,7 @@ test('M02 唤醒额度不足时明确暂停并提示，不把消息当作已处�
         return answer(
           '',
           call('write_file', { path: 'A.txt', content: 'A' }),
-          call('submit_task_result', { files: ['A.txt'] }, 'submit-A'),
+          call('submit_task_result', { result: '已实现' }, 'submit-A'),
         );
       return answer('完成 A');
     },
@@ -468,7 +465,7 @@ test('M02 唤醒额度不足时明确暂停并提示，不把消息当作已处�
   assert.equal(consultCount >= 1, true);
 });
 
-test('M05 完成后的任务板、消息与工作树记录可持久回读，终态拒绝新消息', async (t) => {
+test('M05 完成后的任务板、消息与执行结果可持久回读，终态拒绝新消息', async (t) => {
   const driver = teamDriver({
     plan: () => plan(task('A')),
     planText: '计划',
@@ -482,7 +479,7 @@ test('M05 完成后的任务板、消息与工作树记录可持久回读，终�
         return answer(
           '',
           call('write_file', { path: 'A.txt', content: 'A' }),
-          call('submit_task_result', { files: ['A.txt'] }, 'submit-A'),
+          call('submit_task_result', { result: '已实现' }, 'submit-A'),
         );
       return answer('完成 A');
     },
@@ -508,12 +505,8 @@ test('M05 完成后的任务板、消息与工作树记录可持久回读，终�
   assert.equal(env.requests.length, requests);
   const team = view.boards![0]!.teams[0]!;
   assert.equal(team.status, 'closed');
-  assert.equal(team.tasks[0]!.sha?.length, 40);
+  assert.equal(team.tasks[0]!.result, '已实现');
   assert.equal(team.messages.length, 1);
-  const tree = view.boards![0]!.trees[0]!;
-  assert.equal(tree.writer, undefined);
-  assert.equal(tree.branch.length > 0, true);
-  assert.equal(tree.path.length > 0, true);
   assert.throws(
     () =>
       restarted.message(
@@ -548,7 +541,7 @@ test('M06 终止后修改草稿仍保留原运行记录，不创建新运行或�
         return answer(
           '',
           call('write_file', { path: 'A.txt', content: 'A' }),
-          call('submit_task_result', { files: ['A.txt'] }, 'submit-A'),
+          call('submit_task_result', { result: '已实现' }, 'submit-A'),
         );
       }
       return answer('完成 A');
@@ -601,7 +594,7 @@ test('B08 收尾前并发新增的补充任务被纳入关闭检查，不被静�
     consult: (data) => {
       const a = data.tasks.find((item) => item.id === 'A')!;
       const d = data.tasks.find((item) => item.id === 'D');
-      if (a.sha && d && !d.owner)
+      if (a.result && d && !d.owner)
         return notify(data, ['B'], (name) => '@' + name + ' 请认领补充任务 D');
       return [
         ...notify(data, ['A'], (name) => '@' + name + ' 请认领任务 A'),
@@ -621,7 +614,6 @@ test('B08 收尾前并发新增的补充任务被纳入关闭检查，不被静�
               title: '补充实现',
               description: '在 A 完成后补充实现',
               member: 'B',
-              tree: 'A',
               depends: ['A'],
               target: '保存',
               verification: '检查',
@@ -638,7 +630,7 @@ test('B08 收尾前并发新增的补充任务被纳入关闭检查，不被静�
         return answer(
           '',
           call('write_file', { path: item.id + '.txt', content: item.id }),
-          call('submit_task_result', { files: [item.id + '.txt'] }, 'submit-' + item.id),
+          call('submit_task_result', { result: '已实现' }, 'submit-' + item.id),
         );
       return answer('完成 ' + item.id);
     },
@@ -659,8 +651,8 @@ test('B08 收尾前并发新增的补充任务被纳入关闭检查，不被静�
   assert.equal(added.source, 'supplement');
   assert.equal(added.creator, ids.B);
   assert.equal(added.owner, ids.B);
-  assert.equal(added.sha?.length, 40);
-  assert.equal(team.tasks.every((item) => item.sha?.length === 40), true);
+  assert.equal(added.result, '已实现');
+  assert.equal(team.tasks.every((item) => item.result === '已实现'), true);
   assert.equal(team.status, 'closed');
   assert.equal(team.assignments.filter((item) => item.task === 'D').length, 1);
 });
@@ -672,14 +664,14 @@ test('B08 无人可认领的任务报告阻塞而不是静默交付', async (t) 
       call('create_agent', { name: 'A', template: 'executor' }, 'agent-A'),
       call('create_agent', { name: 'B', template: 'executor' }, 'agent-B'),
       call('create_task', task('A'), 'task-A'),
-      call('create_task', task('U', 'U', [], { member: 'B', assignee: 'B' }), 'task-U'),
+      call('create_task', task('U', [], { member: 'B', assignee: 'B' }), 'task-U'),
       call('finalize_plan'),
     ],
     planText: '计划',
     consult: (data) => {
       consultCount += 1;
       const a = data.tasks.find((item) => item.id === 'A')!;
-      if (a.sha) {
+      if (a.result) {
         const ids = memberIds(data);
         return [call('remove_agent', { member: ids.B }, 'remove-B')];
       }
@@ -694,7 +686,7 @@ test('B08 无人可认领的任务报告阻塞而不是静默交付', async (t) 
         return answer(
           '',
           call('write_file', { path: 'A.txt', content: 'A' }),
-          call('submit_task_result', { files: ['A.txt'] }, 'submit-A'),
+          call('submit_task_result', { result: '已实现' }, 'submit-A'),
         );
       return answer('完成 A');
     },
@@ -715,20 +707,20 @@ test('B08 无人可认领的任务报告阻塞而不是静默交付', async (t) 
   assert.equal(team.members.find((member) => member.id === ids.B)!.status, 'released');
   const stuck = team.tasks.find((item) => item.id === 'U')!;
   assert.equal(stuck.owner, undefined);
-  assert.equal(stuck.sha, undefined);
+  assert.equal(stuck.result, undefined);
   assert.equal(team.assignments.some((item) => item.task === 'U'), false);
-  assert.equal(team.tasks.find((item) => item.id === 'A')!.sha?.length, 40);
+  assert.equal(team.tasks.find((item) => item.id === 'A')!.result, '已实现');
   assert.equal(consultCount >= 2, true);
 });
 
-test('B07 改派前现场待核对时禁止交接并回收旧写权限', async (t) => {
+test('B07 改派保留旧负责人已写入的文件', async (t) => {
   let consultCount = 0;
   const consultHistories: string[] = [];
   const driver = teamDriver({
     plan: () => [
       call('create_agent', { name: 'A', template: 'executor' }, 'agent-A'),
       call('create_agent', { name: 'B', template: 'executor' }, 'agent-B'),
-      call('create_task', task('T', 'T', [], { member: 'A' }), 'task-T'),
+      call('create_task', task('T', [], { member: 'A' }), 'task-T'),
       call('finalize_plan'),
     ],
     planText: '计划',
@@ -755,10 +747,10 @@ test('B07 改派前现场待核对时禁止交接并回收旧写权限', async (
       return answer('已认领');
     },
     work: (item, step) => {
-      if (step === 0)
-        return answer('', call('write_file', { path: 'partial.txt', content: '半成品' }));
+      if (consultCount > 1) return step===0 ? answer('',call('submit_task_result',{result:'接手完成'})) : answer('完成');
+      if (step === 0) return answer('', call('write_file', { path: 'partial.txt', content: '半成品' }));
       if (step === 1) return answer('', call('wait_agent'));
-      return answer('未完成');
+      return answer('完成');
     },
   });
   const env = environment(t, Array(40).fill(driver));
@@ -770,26 +762,18 @@ test('B07 改派前现场待核对时禁止交接并回收旧写权限', async (
   const { runId } = await env.s.start({ workspaceId: env.workspaceId, workflowId });
   await env.s.idle();
   const view = env.s.snapshot(runId);
-  assert.equal(view.status, 'blocked', view.reason);
-  assert.match(String(view.reason), /现场待核对/);
+  assert.equal(view.status, 'completed', view.reason);
   const board = view.boards![0];
   const team = board.teams[0]!;
   const ids = Object.fromEntries(team.members.map((member) => [member.name, member.id]));
   const taskRow = team.tasks.find((item) => item.id === 'T')!;
-  assert.equal(taskRow.owner, ids.A);
-  assert.equal(taskRow.sha, undefined);
-  assert.match(String(taskRow.blocker), /现场待核对/);
-  assert.equal(team.assignments.some((item) => item.task === 'T' && item.member === ids.B), false);
-  const lease = board.trees.find((tree) => tree.id === 'T')!;
-  assert.equal(lease.writer, undefined);
-  assert.match(String(lease.reason), /待核对/);
-  assert.equal(existsSync(join(lease.path, 'partial.txt')), true);
-  assert.equal(consultHistories.some((history) => history.includes('EFFECT_UNKNOWN')), true);
-  // 现场仍保留，等待核对；没有把未完成结果当作已核验。
+  assert.equal(taskRow.owner, ids.B);
+  assert.equal(taskRow.result,'接手完成');
+  assert.equal(readFileSync(join(env.dir,'partial.txt'),'utf8'),'半成品');
   assert.equal(team.assignments.find((item) => item.task === 'T')?.ended !== undefined, true);
 });
 
-test('B07 干净现场改派后旧提交不生效，新负责人获得新写入代次', async (t) => {
+test('B07 改派后旧报告不生效，新负责人可登记结果', async (t) => {
   let consultCount = 0;
   let idsByName: Record<string, string> = {};
   const consultHistories: string[] = [];
@@ -797,7 +781,7 @@ test('B07 干净现场改派后旧提交不生效，新负责人获得新写入�
     plan: () => [
       call('create_agent', { name: 'A', template: 'executor' }, 'agent-A'),
       call('create_agent', { name: 'B', template: 'executor' }, 'agent-B'),
-      call('create_task', task('T', 'T', [], { member: 'A' }), 'task-T'),
+      call('create_task', task('T', [], { member: 'A' }), 'task-T'),
       call('finalize_plan'),
     ],
     planText: '计划',
@@ -826,16 +810,16 @@ test('B07 干净现场改派后旧提交不生效，新负责人获得新写入�
     work: (item, step, r) => {
       const history = JSON.stringify(r.messages);
       if (item.owner === idsByName.A) {
-        // 原负责人先登记空变更，再等待；此时尚未核验。
-        if (history.includes('wait_agent')) return answer('旧提交结束');
+        // 原负责人先登记报告，再等待，此时调用尚未结束。
+        if (history.includes('wait_agent')) return answer('旧调用结束');
         if (history.includes('old-submit')) return answer('', call('wait_agent'));
-        return answer('', call('submit_task_result', { files: [] }, 'old-submit'));
+        return answer('', call('submit_task_result', { result: '已实现' }, 'old-submit'));
       }
       if (history.includes('submit-T')) return answer('完成 T');
       return answer(
         '',
         call('write_file', { path: 'T.txt', content: 'T' }),
-        call('submit_task_result', { files: ['T.txt'] }, 'submit-T'),
+        call('submit_task_result', { result: '已实现' }, 'submit-T'),
       );
     },
   });
@@ -854,17 +838,13 @@ test('B07 干净现场改派后旧提交不生效，新负责人获得新写入�
   const ids = Object.fromEntries(team.members.map((member) => [member.name, member.id]));
   const taskRow = team.tasks.find((item) => item.id === 'T')!;
   assert.equal(taskRow.owner, ids.B);
-  assert.equal(taskRow.sha?.length, 40);
+  assert.equal(taskRow.result, '已实现');
   const oldWork = team.assignments.find((item) => item.task === 'T' && item.member === ids.A)!;
-  assert.equal(oldWork.sha, undefined);
-  assert.equal(oldWork.unchanged, undefined);
+  assert.equal(oldWork.result, undefined);
   assert.match(String(oldWork.released), /改派给 B/);
   const newWork = team.assignments.find((item) => item.task === 'T' && item.member === ids.B)!;
-  assert.equal(newWork.sha, taskRow.sha);
+  assert.equal(newWork.result, taskRow.result);
   assert.equal(newWork.ended !== undefined, true);
-  const lease = board.trees.find((tree) => tree.id === 'T')!;
-  assert.equal(lease.writer, undefined);
-  assert.equal(lease.generation, 3); // 两任任务负责人和最终合并各取得一次写入权。
   assert.equal(team.claims?.filter((claimRow) => claimRow.task === 'T').length, 1);
 });
 
@@ -906,7 +886,7 @@ test('B06 单层团队：子成员无管理工具，编排器不能创建子编�
         return answer(
           '',
           call('write_file', { path: 'A.txt', content: 'A' }),
-          call('submit_task_result', { files: ['A.txt'] }, 'submit-A'),
+          call('submit_task_result', { result: '已实现' }, 'submit-A'),
         );
       return answer('完成 A');
     },
@@ -988,7 +968,7 @@ test('B05 越界补充任务转交编排器重规划，循环被拒绝且批准�
         return notify(data, ['A'], (name) => '@' + name + ' 请查看任务板并尝试补充任务');
       if (consultCount === 2)
         return [call('request_replan', { reason: '补充任务越界' }, 'request-replan')];
-      if (data.tasks.every((item) => item.sha)) return answer('已协调');
+      if (data.tasks.every((item) => item.result)) return answer('已协调');
       return notify(data, ['A'], (name) => '@' + name + ' 请认领任务 A');
     },
     consultText: '已协调',
@@ -1006,7 +986,6 @@ test('B05 越界补充任务转交编排器重规划，循环被拒绝且批准�
                 title: '自环',
                 description: '依赖自己',
                 member: 'A',
-                tree: 'A',
                 depends: ['X'],
                 target: '保存',
                 verification: '检查',
@@ -1018,16 +997,15 @@ test('B05 越界补充任务转交编排器重规划，循环被拒绝且批准�
               'create_task',
               {
                 id: 'Y',
-                title: '新工作树',
+                title: '未知依据',
                 description: '越界',
                 member: 'A',
-                tree: 'NEW',
                 depends: ['A'],
                 target: '保存',
                 verification: '检查',
-                basis: 'A',
+                basis: 'missing',
               },
-              'tree-Y',
+              'outside-Y',
             ),
           );
         }
@@ -1044,7 +1022,7 @@ test('B05 越界补充任务转交编排器重规划，循环被拒绝且批准�
         return answer(
           '',
           call('write_file', { path: 'A.txt', content: 'A' }),
-          call('submit_task_result', { files: ['A.txt'] }, 'submit-A'),
+          call('submit_task_result', { result: '已实现' }, 'submit-A'),
         );
       return answer('完成 A');
     },
@@ -1070,9 +1048,8 @@ test('B05 越界补充任务转交编排器重规划，循环被拒绝且批准�
   assert.equal(board.teams[0]!.tasks.length, 1);
   assert.equal((board.teams[0]!.claims ?? []).length, 0);
   assert.equal(board.teams[0]!.tasks[0]!.owner, undefined);
-  assert.equal(board.teams[1]!.tasks[0]!.sha?.length, 40);
+  assert.equal(board.teams[1]!.tasks[0]!.result, '已实现');
   assert.equal(board.teams[1]!.claims?.length, 1);
-  assert.equal(board.trees.some((tree) => tree.id === 'NEW' || tree.id === 'X'), false);
   assert.equal(consultCount >= 3, true);
   // 重规划后没有把旧消息转给同名新成员：新代消息只指向新成员地址。
   const oldMember = board.teams[0]!.members[0]!.id;
@@ -1093,7 +1070,7 @@ test('运行中拒绝过期版本或未知团队的消息不破坏团队状态',
     plan: () => plan(task('A')),
     planText: '计划',
     consult: (data) =>
-      data.tasks[0]?.sha ? answer('已协调') : notify(data, ['A'], (name) => '@' + name + ' 请认领任务 A'),
+      data.tasks[0]?.result ? answer('已协调') : notify(data, ['A'], (name) => '@' + name + ' 请认领任务 A'),
     wake: (_member, step) => (step === 0 ? answer('', claim('A', 1)) : answer('已认领')),
     work: async (item, step) => {
       if (step === 0) {
@@ -1102,7 +1079,7 @@ test('运行中拒绝过期版本或未知团队的消息不破坏团队状态',
         return answer(
           '',
           call('write_file', { path: item.id + '.txt', content: item.id }),
-          call('submit_task_result', { files: [item.id + '.txt'] }, 'submit-' + item.id),
+          call('submit_task_result', { result: '已实现' }, 'submit-' + item.id),
         );
       }
       return answer('完成 ' + item.id);
@@ -1139,25 +1116,25 @@ test('运行中拒绝过期版本或未知团队的消息不破坏团队状态',
     /VERSION_CONFLICT/,
   );
   // The running runtime still owns the same board objects after both failed commands.
-  assert.equal(env.s.snapshot(runId).boards![0]!.teams[0]!.tasks[0]!.sha, undefined);
+  assert.equal(env.s.snapshot(runId).boards![0]!.teams[0]!.tasks[0]!.result, undefined);
   release();
   await env.s.idle();
   const view = env.s.snapshot(runId);
   assert.equal(view.status, 'completed', view.reason + ' requests=' + env.requests.length);
-  assert.equal(view.boards![0]!.teams[0]!.tasks[0]!.sha?.length, 40);
+  assert.equal(view.boards![0]!.teams[0]!.tasks[0]!.result, '已实现');
 });
 
-test('阻塞后同槽重规划先停止挂起写入者并收回工作树', async (t) => {
+test('阻塞后同槽重规划先停止挂起写入者并结束旧分派', async (t) => {
   let aWorkCalls = 0;
   const driver = teamDriver({
     plan: (generation) => (generation === 1 ? plan(task('A'), task('B')) : plan(task('A'))),
     planText: '计划',
     consult: (data) => {
-      if (data.tasks.every((item) => item.sha)) return answer('已协调');
+      if (data.tasks.every((item) => item.result)) return answer('已协调');
       const ready = data.tasks.filter(
         (item) =>
           !item.owner &&
-          item.depends.every((dep) => data.tasks.find((entry) => entry.id === dep)?.sha),
+          item.depends.every((dep) => data.tasks.find((entry) => entry.id === dep)?.result),
       );
       return ready.flatMap((item) =>
         notify(data, [item.member], (name) => '@' + name + ' 请认领任务 ' + item.id),
@@ -1180,7 +1157,7 @@ test('阻塞后同槽重规划先停止挂起写入者并收回工作树', async
         return answer(
           '',
           call('write_file', { path: 'A.txt', content: 'A' }, 'write-A'),
-          call('submit_task_result', { files: ['A.txt'] }, 'submit-A'),
+          call('submit_task_result', { result: '已实现' }, 'submit-A'),
         );
       }
       return answer('完成 A');
@@ -1202,24 +1179,25 @@ test('阻塞后同槽重规划先停止挂起写入者并收回工作树', async
   assert.equal(board.plans.length, 2);
   assert.equal(board.teams.length, 2);
   assert.equal(board.teams[0]!.status, 'closed');
-  // The suspended writer was stopped and its clean lease released before the next generation.
+  // The suspended writer was stopped  before the next generation.
   const suspended = board.teams[0]!.assignments.find((item) => item.task === 'A');
   assert.ok(suspended?.released);
-  assert.equal(board.teams[0]!.tasks.find((item) => item.id === 'A')!.sha, undefined);
-  assert.equal(board.teams[1]!.tasks.find((item) => item.id === 'A')!.sha?.length, 40);
+  assert.equal(board.teams[0]!.tasks.find((item) => item.id === 'A')!.result, undefined);
+  assert.equal(board.teams[1]!.tasks.find((item) => item.id === 'A')!.result, '已实现');
   assert.equal(board.teams[1]!.status, 'closed');
 });
 
-test('阻塞重规划遇到未提交改动时保留隔离并阻止下一轮', async (t) => {
+test('阻塞后保留已写入内容并重新规划', async (t) => {
+  let second=false;
   const driver = teamDriver({
-    plan: () => plan(task('A'), task('B')),
+    plan: (generation) => { second=generation>1; return second?plan(task('A')):plan(task('A'), task('B')); },
     planText: '计划',
     consult: (data) => {
-      if (data.tasks.every((item) => item.sha)) return answer('已协调');
+      if (data.tasks.every((item) => item.result)) return answer('已协调');
       const ready = data.tasks.filter(
         (item) =>
           !item.owner &&
-          item.depends.every((dep) => data.tasks.find((entry) => entry.id === dep)?.sha),
+          item.depends.every((dep) => data.tasks.find((entry) => entry.id === dep)?.result),
       );
       return ready.flatMap((item) =>
         notify(data, [item.member], (name) => '@' + name + ' 请认领任务 ' + item.id),
@@ -1232,6 +1210,7 @@ test('阻塞重规划遇到未提交改动时保留隔离并阻止下一轮', as
       return answer('', claim(taskId, 1));
     },
     work: (item, step) => {
+      if(second) return step===0?answer('',call('submit_task_result',{result:'保留'})):answer('完成');
       if (item.id === 'B') {
         if (step === 0) return answer('', call('report_blocker', { reason: '现场阻塞' }, 'blocker-B'));
         return answer('已阻塞');
@@ -1253,16 +1232,9 @@ test('阻塞重规划遇到未提交改动时保留隔离并阻止下一轮', as
   const { runId } = await env.s.start({ workspaceId: env.workspaceId, workflowId });
   await env.s.idle();
   const view = env.s.snapshot(runId);
-  assert.equal(view.status, 'blocked', view.reason + ' requests=' + env.requests.length);
-  assert.match(view.reason ?? '', /现场待核对/);
-  const board = view.boards![0]!;
-  assert.equal(board.teams.length, 1);
-  const team = board.teams[0]!;
-  // The terminal checkpoint closes membership, but the isolated site and reason stay recorded.
-  assert.equal(team.status, 'closed');
-  const blocked = team.tasks.find((item) => item.id === 'A')!;
-  assert.match(blocked.blocker ?? '', /现场待核对/);
-  assert.equal(board.trees.find((tree) => tree.id === 'A')?.reason, '改派或释放前现场待核对');
+  assert.equal(view.status,'completed',view.reason);
+  assert.equal(view.boards![0].teams.length,2);
+  assert.equal(readFileSync(join(env.dir,'A.txt'),'utf8'),'未提交');
 });
 
 test('B04 单并发下成员在协调调用中等待回复，等待不占工作名额且不重复执行', async (t) => {
@@ -1271,7 +1243,7 @@ test('B04 单并发下成员在协调调用中等待回复，等待不占工作�
     plan: () => plan(task('A'), task('B')),
     planText: '计划',
     consult: (data) => {
-      if (data.tasks.every((item) => item.sha)) return answer('已协调');
+      if (data.tasks.every((item) => item.result)) return answer('已协调');
       return [
         ...notify(data, ['A'], (name) => '@' + name + ' 请认领任务 A'),
         ...notify(data, ['B'], (name) => '@' + name + ' 请认领任务 B'),
@@ -1308,7 +1280,7 @@ test('B04 单并发下成员在协调调用中等待回复，等待不占工作�
         return answer(
           '',
           call('write_file', { path: item.id + '.txt', content: item.id }),
-          call('submit_task_result', { files: [item.id + '.txt'] }, 'submit-' + item.id),
+          call('submit_task_result', { result: '已实现' }, 'submit-' + item.id),
         );
       return answer('完成 ' + item.id);
     },
@@ -1326,7 +1298,7 @@ test('B04 单并发下成员在协调调用中等待回复，等待不占工作�
   const board = view.boards![0];
   const team = board.teams[0]!;
   const ids = Object.fromEntries(team.members.map((member) => [member.name, member.id]));
-  assert.equal(team.tasks.every((item) => item.sha?.length === 40), true);
+  assert.equal(team.tasks.every((item) => item.result === '已实现'), true);
   const work = team.assignments.filter((item) => item.task);
   assert.equal(work.length, 2);
   assert.deepEqual(work.map((item) => item.task).sort(), ['A', 'B']);
@@ -1347,14 +1319,14 @@ test('B04 单并发下成员在协调调用中等待回复，等待不占工作�
   assert.equal(messageB.delivered?.length, 36);
 });
 
-test('B03 前置未核验时拒绝认领，核验后重试成功且没有提前占用', async (t) => {
+test('B03 前置未完成时拒绝认领，完成后重试成功且没有提前占用', async (t) => {
   const wakeHistories: { member: string; history: string }[] = [];
   const driver = teamDriver({
-    plan: () => plan(task('A'), task('B', 'B', ['A'])),
+    plan: () => plan(task('A'), task('B', ['A'])),
     planText: '计划',
     consult: (data) => {
       const a = data.tasks.find((item) => item.id === 'A')!;
-      if (a.sha) return notify(data, ['B'], (name) => '@' + name + ' 请认领任务 B');
+      if (a.result) return notify(data, ['B'], (name) => '@' + name + ' 请认领任务 B');
       return [
         ...notify(data, ['A'], (name) => '@' + name + ' 请认领任务 A'),
         ...notify(data, ['B'], (name) => '@' + name + ' 请尝试认领任务 B'),
@@ -1378,7 +1350,7 @@ test('B03 前置未核验时拒绝认领，核验后重试成功且没有提前�
         return answer(
           '',
           call('write_file', { path: item.id + '.txt', content: item.id }),
-          call('submit_task_result', { files: [item.id + '.txt'] }, 'submit-' + item.id),
+          call('submit_task_result', { result: '已实现' }, 'submit-' + item.id),
         );
       return answer('完成 ' + item.id);
     },
@@ -1394,7 +1366,7 @@ test('B03 前置未核验时拒绝认领，核验后重试成功且没有提前�
   const team = board.teams[0]!;
   const ids = Object.fromEntries(team.members.map((member) => [member.name, member.id]));
   assert.equal(team.tasks.find((item) => item.id === 'B')!.owner, ids.B);
-  assert.equal(team.tasks.every((item) => item.sha?.length === 40), true);
+  assert.equal(team.tasks.every((item) => item.result === '已实现'), true);
   // 第一次 B 唤醒收到依赖未核验的最新状态。
   const rejected = wakeHistories.find((entry) => entry.member === 'B' && entry.history.includes('DEPENDENCY_PENDING'));
   assert.ok(rejected, 'first B wake should be rejected');

@@ -3,15 +3,7 @@ import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import {
-  chmodSync,
-  mkdirSync,
-  mkdtempSync,
-  realpathSync,
-  renameSync,
-  rmSync,
-  writeFileSync,
-} from 'node:fs';
+import { chmodSync, mkdirSync, mkdtempSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -74,17 +66,20 @@ function errorCode(error: unknown): string | undefined {
 }
 
 async function rejectsCode(promise: Promise<unknown> | (() => unknown), code: string) {
-  await assert.rejects(async () => {
-    const value = typeof promise === 'function' ? promise() : promise;
-    await value;
-  }, (error: unknown) => {
-    assert.equal(
-      errorCode(error),
-      code,
-      'expected ' + code + ' but got ' + String(errorCode(error) ?? error),
-    );
-    return true;
-  });
+  await assert.rejects(
+    async () => {
+      const value = typeof promise === 'function' ? promise() : promise;
+      await value;
+    },
+    (error: unknown) => {
+      assert.equal(
+        errorCode(error),
+        code,
+        'expected ' + code + ' but got ' + String(errorCode(error) ?? error),
+      );
+      return true;
+    },
+  );
 }
 
 async function startHttp(t: TestContext, service: Service) {
@@ -170,13 +165,20 @@ test('根工程变更清单：暂存/未暂存合并、删除、重命名、未�
       'src/main.ts',
     ],
   );
-  assert.equal(result.changes.some((change) => change.path.startsWith('.weave')), false);
+  assert.equal(
+    result.changes.some((change) => change.path.startsWith('.weave')),
+    false,
+  );
   assert.equal(byPath.has('keep.txt'), false);
   assert.equal(byPath.get('added.txt')?.status, 'added');
   assert.equal(byPath.get('added.txt')?.index, 'A');
   assert.equal(byPath.get('added.txt')?.worktree, ' ');
   assert.equal(byPath.get('conflict.txt')?.status, 'conflict');
-  assert.ok(['AA', 'UU'].includes(String(byPath.get('conflict.txt')?.index) + String(byPath.get('conflict.txt')?.worktree)));
+  assert.ok(
+    ['AA', 'UU'].includes(
+      String(byPath.get('conflict.txt')?.index) + String(byPath.get('conflict.txt')?.worktree),
+    ),
+  );
   assert.deepEqual(byPath.get('docs/unused.md'), {
     path: 'docs/unused.md',
     status: 'deleted',
@@ -260,16 +262,6 @@ test('子目录工程按路径组件限定范围：app/ 不匹配 app-old/，仅
   assert.equal(JSON.stringify(scoped).includes('backend'), false);
   // 另一个子目录仍然没有工程内变更。
   assert.deepEqual((await h.service.workspaceChanges(emptyProject.id)).changes, []);
-
-  // 原有基线接口仍要求工作区位于仓库根目录；只读清单不受此限制。
-  await assert.rejects(
-    () => h.service.repositories.inspect(appProject.id),
-    (error: unknown) => /WORKSPACE_NOT_REPOSITORY_ROOT/.test(String((error as Error).message)),
-  );
-  const rootProject = h.project(repo, '仓库根工程');
-  const baseline = await h.service.repositories.inspect(rootProject.id);
-  assert.equal(baseline.status, 'ready');
-  assert.equal(baseline.root, realpathSync(repo));
 });
 
 test('重命名跨界：内部重命名显示两端，移入只显示新增，移出只显示删除且不泄露外部路径', async (t) => {
@@ -303,7 +295,10 @@ test('重命名跨界：内部重命名显示两端，移入只显示新增，�
   assert.equal(entered?.originalPath, undefined);
   const left = result.changes.find((change) => change.path === 'leave.ts');
   assert.equal(left?.originalPath, undefined);
-  assert.equal(result.changes.some((change) => change.path.startsWith('..')), false);
+  assert.equal(
+    result.changes.some((change) => change.path.startsWith('..')),
+    false,
+  );
   // 移出文件的新路径、移入文件的原路径都不返回。
   const serialized = JSON.stringify(result);
   assert.equal(serialized.includes('outside'), false);
@@ -387,7 +382,7 @@ test('空仓库、无仓库、读取失败与无效工程目录的显式状态',
   await rejectsCode(() => h.service.workspaceChanges(goneProject.id), 'PROJECT_PATH_CHANGED');
 });
 
-test('HTTP：只读清单路由按工程返回，并保留原基线接口的仓库根目录要求', async (t) => {
+test('HTTP：只读清单路由按工程返回，且没有初始化入口', async (t) => {
   const h = await harness(t);
   const repo = h.makeDir('repo');
   initRepo(repo);
@@ -426,13 +421,8 @@ test('HTTP：只读清单路由按工程返回，并保留原基线接口的仓�
   assert.equal(missing.status, 404);
   assert.equal(((await missing.json()) as { code: string }).code, 'PROJECT_NOT_FOUND');
 
-  // 原有基线接口仍要求仓库根目录。
   const baseline = await fetch(base + 'workspaces/' + project.id + '/git', { headers: { cookie } });
-  assert.equal(baseline.status, 400);
-  assert.equal(
-    ((await baseline.json()) as { code: string }).code,
-    'WORKSPACE_NOT_REPOSITORY_ROOT',
-  );
+  assert.equal(baseline.ok, false);
 });
 
 test('B06 工程元数据按实际状态显示，忽略规则不影响已跟踪文件', async (t) => {
@@ -441,7 +431,7 @@ test('B06 工程元数据按实际状态显示，忽略规则不影响已跟踪�
   initRepo(dir);
   write(dir, '.git/info/exclude', '');
   const project = h.project(dir);
-  const paths = async () => (await h.service.workspaceChanges(project.id)).changes.map(c => c.path);
+  const paths = async () => (await h.service.workspaceChanges(project.id)).changes.map((c) => c.path);
   assert.ok((await paths()).includes('.weave/project.json'));
   write(dir, '.weave/owned.txt', 'first');
   git(dir, 'add', '.weave/owned.txt');
@@ -453,53 +443,36 @@ test('B06 工程元数据按实际状态显示，忽略规则不影响已跟踪�
   assert.deepEqual(await paths(), ['.weave/owned.txt', 'new.txt']);
 });
 
-test('B04 原路径替换仓库后原确认失效，显式空提交不包含未跟踪文件', async (t) => {
-  const h = await harness(t);
-  const dir = h.makeDir('replacement');
-  initRepo(dir);
-  const { id } = h.project(dir);
-  const repos = h.service.repositories;
-  const before = await repos.inspect(id);
-  const submit = (state: typeof before, key: string) => {
-    const body = { kind: 'initial-commit', confirmation: state.action!.confirmation, expectedVersion: state.version };
-    return repos.initialize(id, state.version, body.kind, body.confirmation, {
-      subject: 'local', command: 'POST workspace/git', target: id, body, key,
-    });
-  };
-  renameSync(join(dir, '.git'), join(h.root, 'backup'));
-  initRepo(dir);
-  await assert.rejects(submit(before, 'stale'), /GIT_STATE_CHANGED/);
-  const after = await repos.inspect(id);
-  assert.equal(after.status, 'unborn');
-  write(dir, 'private.txt', 'local');
-  const committed = await submit(after, 'empty');
-  assert.equal(committed.status, 'ready');
-  assert.equal(git(dir, 'ls-tree', '--name-only', 'HEAD'), '');
-  assert.deepEqual(await submit(after, 'empty'), committed);
-  assert.equal(git(dir, 'rev-list', '--count', 'HEAD'), '1');
-});
-
-test('B01 B02 无仓库和空仓库在 Core 和 HTTP 启动前拒绝，脏目录仍可运行文本图', async (t) => {
+test('B01 B02 普通目录、空仓库、脏目录和仓库子目录均可运行文本图', async (t) => {
   const h = await harness(t);
   const dir = h.makeDir('start');
   const project = h.project(dir);
-  const {base,cookie} = await startHttp(t,h.service);
-  const { csrf } = await (await fetch(base+'session',{headers:{cookie}})).json();
-  const input = { workflowId:'main' };
-  const start = () => h.service.startProject(project.id,input);
-  for (const code of ['GIT_NOT_INITIALIZED','GIT_INITIAL_COMMIT_REQUIRED']) {
-    await assert.rejects(start(),new RegExp(code));
-    await assert.rejects(h.service.start({...input,workspaceId:project.id}),new RegExp(code));
-    for(const path of ['projects/'+project.id+'/runs','runs']) {
-      const response = await fetch(base+path, { method:'POST', headers:{cookie,'Content-Type':'application/json','X-Weave-CSRF':csrf,'Idempotency-Key':crypto.randomUUID()},body:JSON.stringify({...input,workspaceId:project.id}) });
-      assert.equal((await response.json()).code,code);
-    }
-    assert.equal(h.service.projects.runs(project.id).length,0);
-    if (code==='GIT_NOT_INITIALIZED') initRepo(dir);
+  const { base, cookie } = await startHttp(t, h.service);
+  const { csrf } = await (await fetch(base + 'session', { headers: { cookie } })).json();
+  for (const path of ['projects/' + project.id + '/runs', 'runs']) {
+    const response = await fetch(base + path, {
+      method: 'POST',
+      headers: {
+        cookie,
+        'Content-Type': 'application/json',
+        'X-Weave-CSRF': csrf,
+        'Idempotency-Key': crypto.randomUUID(),
+      },
+      body: JSON.stringify({ workflowId: 'main', workspaceId: project.id }),
+    });
+    assert.ok(response.ok, await response.text());
+    await h.service.idle();
+    if (path !== 'runs') initRepo(dir);
   }
-  git(dir,'commit','--allow-empty','-m','initial');
-  write(dir,'dirty.txt','untracked');
-  const run=await start();
+  git(dir, 'commit', '--allow-empty', '-m', 'initial');
+  write(dir, 'dirty.txt', 'untracked');
+  const nested = join(dir, 'nested');
+  mkdirSync(nested);
+  const child = h.project(nested);
+  const sub = await h.service.startProject(child.id, { workflowId: 'main' });
   await h.service.idle();
-  assert.deepEqual(h.service.snapshot(run.id).output,{task:''});
+  assert.equal(h.service.snapshot(sub.id).status, 'completed');
+  const run = await h.service.startProject(project.id, { workflowId: 'main' });
+  await h.service.idle();
+  assert.deepEqual(h.service.snapshot(run.id).output, { task: '' });
 });

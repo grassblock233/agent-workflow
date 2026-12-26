@@ -57,7 +57,6 @@ const member = (id: string, name: string, status: TeamMember['status'] = 'idle')
 const task = (over: Partial<TeamTaskView> & { id: string; title: string; member: string }): TeamTaskView => ({
   description: '描述 ' + over.title,
   depends: [],
-  tree: 'tree-' + over.member,
   target: '范围 ' + over.title,
   verification: '核验 ' + over.title,
   revision: 1,
@@ -103,7 +102,7 @@ const team = (over: Partial<TeamEntry> = {}): TeamEntry => ({
   ],
   tasks: [
     task({
-      id: 'A', title: '数据库迁移', member: '数据库开发', owner: 'm-db', sha: 'sha-a',
+      id: 'A', title: '数据库迁移', member: '数据库开发', owner: 'm-db', result: '执行完成',
       source: 'plan', revision: 3, verification: '迁移脚本可重放', target: '数据库 schema',
     }),
     task({
@@ -121,7 +120,7 @@ const team = (over: Partial<TeamEntry> = {}): TeamEntry => ({
     }),
   ],
   assignments: [
-    { id: 'as-a', member: 'm-db', task: 'A', started: 1, ended: 2, text: '完成', sha: 'sha-a' },
+    { id: 'as-a', member: 'm-db', task: 'A', started: 1, ended: 2, text: '完成', result: '执行完成' },
     { id: 'as-b', member: 'm-api', task: 'B', started: 3 },
   ],
   messages: [
@@ -141,9 +140,6 @@ const board = (over: Partial<TeamBoardView> = {}): TeamBoardView => ({
   instance: 'supervisor-instance',
   plans: [plan(1)],
   teams: [team()],
-  trees: [
-    { id: 'tree-后端开发', generation: 1, version: 1, branch: 'weave/api', path: '/tmp/api', head: 'def', writer: 'as-b' },
-  ],
   ...over,
 });
 
@@ -234,7 +230,7 @@ test('依赖箭头侧卡：任务对、依赖状态、阻塞原因、定位任�
   assert.match(html, /数据库迁移/);
   assert.match(html, /后端接口/);
   assert.match(html, /依赖状态：/);
-  assert.match(html, /前置任务已核验/);
+  assert.match(html, /前置任务已完成/);
   assert.match(html, /阻塞原因：/);
   assert.match(html, /无/);
   assert.match(html, /定位到任务/);
@@ -264,7 +260,7 @@ test('依赖箭头侧卡：任务对、依赖状态、阻塞原因、定位任�
     createElement(TeamEdgeInspector, { context: blockedContext, edge: blockedEdge }),
   );
   assert.match(blockedHtml, /阻塞原因：<\/small>外部依赖失败/);
-  assert.match(blockedHtml, /class="team-task-status is-verified"[^>]*>已核验/);
+  assert.match(blockedHtml, /class="team-task-status is-completed"[^>]*>已完成/);
   assert.match(blockedHtml, /class="team-task-status is-blocked"[^>]*>阻塞/);
 });
 
@@ -287,7 +283,7 @@ test('任务：标题/状态/实际负责人/前置/阻塞原因，展开详情�
   assert.match(html, /数据库迁移/);
   assert.match(html, /后端接口/);
   assert.match(html, /集成测试/);
-  assert.match(html, /class="team-task-status is-verified"[^>]*>已核验/);
+  assert.match(html, /class="team-task-status is-completed"[^>]*>已完成/);
   assert.match(html, /class="team-task-status is-running"[^>]*>执行中/);
   assert.match(html, /class="team-task-status is-waiting"[^>]*>等待/);
   assert.match(html, /class="team-task-status is-unclaimed"[^>]*>待认领/);
@@ -303,10 +299,8 @@ test('任务：标题/状态/实际负责人/前置/阻塞原因，展开详情�
   assert.doesNotMatch(html, /依赖关系|后续任务/);
   assert.match(html, /team-task-fold" inert/);
   assert.match(html, /登录接口/);
-  assert.match(html, /tree-后端开发/);
-  assert.match(html, /分支 weave\/api/);
   assert.match(html, /接口测试通过/);
-  assert.match(html, /尚未核验/);
+  assert.match(html, /尚未报告/);
   assert.match(html, /依据/);
   assert.match(html, /数据库迁移（A）/);
   assert.doesNotMatch(html, /<select|<input|<textarea|contenteditable/);
@@ -324,7 +318,7 @@ test('任务：标题/状态/实际负责人/前置/阻塞原因，展开详情�
   );
   assert.match(previewHtml, /待认领/);
   assert.match(previewHtml, /拟派：<button[^>]*>数据库开发<\/button>/);
-  assert.doesNotMatch(previewHtml, /已核验/);
+  assert.doesNotMatch(previewHtml, /已完成/);
 });
 
 test('消息页签：按发送者/接收者筛选，解析成员名/编排器/用户/宿主，区分投递/领取/唤醒/回复/任务', () => {

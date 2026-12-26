@@ -8,7 +8,7 @@
 
 Linux 的 XDG 四个根只接受绝对路径，未设置、空值或相对路径回退为 `~/.config/weave`、`~/.local/share/weave`、`~/.local/state/weave` 与 `~/.cache/weave`。
 
-`desktop.json` 与桌面偏好位于配置目录，`workflows.sqlite`、`recent.json`、`credentials.json` 位于数据目录，持久 Chromium 配置位于其 `electron/` 子目录，日志与任务工作树位于状态目录，可丢弃缓存位于缓存目录的 `electron/`。Linux 私有目录按 0700 创建，权限过宽的已有目录会尝试修复并记录；损坏的 `desktop.json` 保留原件并显示故障页，在重新读取成功前拒绝覆盖。Host 通过配置消息收到这些绝对路径，不使用工作目录或环境变量推导位置。
+`desktop.json` 与桌面偏好位于配置目录，`workflows.sqlite`、`recent.json`、`credentials.json` 位于数据目录，持久 Chromium 配置位于其 `electron/` 子目录，日志位于状态目录，可丢弃缓存位于缓存目录的 `electron/`。Linux 私有目录按 0700 创建，权限过宽的已有目录会尝试修复并记录；损坏的 `desktop.json` 保留原件并显示故障页，在重新读取成功前拒绝覆盖。Host 通过配置消息收到这些绝对路径，不使用工作目录或环境变量推导位置。
 
 冷启动顺序如下：
 
@@ -81,7 +81,7 @@ SSE 响应保持 `text/event-stream`、原事件边界与增量到达，不先�
 
 桌面新建工程、打开工程、最近工程重新定位与工程目录迁移使用所属窗口的原生目录选择器；同一窗口连续触发时复用未结束的请求。取消直接返回，不调用 API，也不清空表单；选择结果仍由 Host 校验目录存在性、可写性与工程身份。原生对话框失败或桥接不可用时回退页面内目录选择，并在弹窗描述中明确提示当前选择方式。工程目录迁移先读取预览，显示旧/新路径、保留内容、需重新授权项、活动运行数与目标占用；确认后才调用迁移接口，成功后原目录保留 `.weave.bak` 备份。
 
-“在文件管理器中显示”只定位当前窗口已登记工程的目录、主进程日志目录，或 Host 已核对的本机文件。主进程向 Host 只读查询 `/api/v1/projects/:id/reveal`：工程返回真实目录；运行只认可工程 `.weave/runs/` 内存在的镜像文件；主进程再次核对清单身份、真实路径位于工程目录内与文件存在后，目录用 `shell.openPath`、文件用 `shell.showItemInFolder`。未知项、不属于当前工程、路径越界或虚拟交付项返回稳定错误码；Git 受审交付文件继续通过下载取得，不把仓库相对路径交给系统打开。工程设置提供目录定位入口。
+“在文件管理器中显示”只定位当前窗口已登记工程的目录、主进程日志目录，或 Host 已核对的本机文件。主进程向 Host 只读查询 `/api/v1/projects/:id/reveal`：工程返回真实目录；运行只认可工程 `.weave/runs/` 内存在的镜像文件；主进程再次核对清单身份、真实路径位于工程目录内与文件存在后，目录用 `shell.openPath`、文件用 `shell.showItemInFolder`。未知项、不属于当前工程、路径越界时返回稳定错误码。工程设置提供目录定位入口。
 
 外部链接仅由用户在页面中主动触发，经桥接交给主进程校验为不含用户信息的 HTTP(S) 地址后由系统浏览器打开，不携带应用会话；新窗口、`file:`、`javascript:`、`data:` 与其他协议被拒绝。帮助菜单的“关于织序”显示应用版本、平台架构、Electron 版本、日志目录与当前诊断编号；“复制诊断编号”只把该编号写入剪贴板；“打开日志目录”复用日志目录定位。
 
@@ -148,7 +148,7 @@ npm run test:desktop
 - 固定来源只从随包资源清单读取静态文件；API 路径、方法、请求体类型与转发头均按允许列表处理，上游重定向与页面传入的 Cookie、授权头、代理头不会改变目标。
 - 会话默认拒绝权限请求、权限检查与设备权限；下载同时限制下载地址与发起方来源为固定应用页面，进度/结果只发给发起窗口；Host 会话 Cookie 只保存在主进程内存，页面只读取 CSRF。
 - 预加载只暴露 `windowState`、`setTheme`、`windowAction`、`showWelcome`、`activateProject`、`chooseDirectory`、`revealItem`、`requestQuit`、`onWindowState`、`onCommand`、`respond`、`closeProjectWindow`、`newProject`、`openProjectDialog`、`cancelOpenProject`、`appInfo`、`copyDiagnosticId`、`openExternal`、`editAction`、`resetZoom` 与故障页内部动作 `faultAction`。主进程核对调用窗口已登记、来自顶层框架和受信任 URL，并逐项校验枚举、长度、请求 ID 与响应形状；未知参数返回稳定错误码，不把原始 IPC 通道交给页面。桌面凭证、Host 会话 Cookie 与内部请求头不进入预加载或页面。
-- 原生目录只返回用户选择或取消；定位请求先确认当前窗口登记工程，再由 Host 只读解析真实路径，主进程复核清单身份、目录包含关系与文件存在后才交给系统文件管理器；虚拟交付项与越界路径拒绝。外部链接只接受用户主动触发且经校验的 HTTP(S) 地址，由系统浏览器打开，不携带应用会话。
+- 原生目录只返回用户选择或取消；定位请求先确认当前窗口登记工程，再由 Host 只读解析真实路径，主进程复核清单身份、目录包含关系与文件存在后才交给系统文件管理器；拒绝越界路径。外部链接只接受用户主动触发且经校验的 HTTP(S) 地址，由系统浏览器打开，不携带应用会话。
 - 主进程只向 Host 传递白名单系统环境（路径、用户、区域、临时目录等），不传递 `WEAVE_*`、`PORT`、`NODE_OPTIONS` 与供应商密钥；Host 不读取 `.env`、命令行或环境变量中的配置，启动失败只输出稳定错误码、阶段与诊断编号。
 - 日志为 JSON 行，按 5 MiB 文件轮转并保留 5 份，脱敏 `init`、凭证、Cookie、Bearer 与供应商密钥样式的文本；代理与协议不记录请求头、Cookie、CSRF、查询串或请求正文，故障页不依赖 Host，日志写入失败时仍显示诊断编号。
 - 工程目录的跨端写入互斥仍由 [@weave/projects](../../packages/projects/README.md) 的工程锁与 [Core](../../packages/core/README.md) 的运行引用负责；桌面私有目录与 Web 数据目录互不导入。

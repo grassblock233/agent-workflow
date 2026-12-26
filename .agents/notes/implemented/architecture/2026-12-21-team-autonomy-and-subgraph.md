@@ -10,6 +10,8 @@ Status: implemented
 
 ## Decision
 
+本文涉及的协作中的分派、目录和文件写入以[共享工作区决策](2026-12-26-shared-workspace.md)为准。其余约束继续适用。
+
 计划中的 `member` 只作为推荐负责人。批准后生成团队代次，任务以未认领状态进入任务板。宿主不再自动按依赖分派；团队激活后先发起一次编排器协调调用，编排器通过消息通知候选成员，成员用 `claim_task` 认领就绪任务。认领校验活动代次、任务修订、未认领、角色资格和前置任务已核实，归属写入与修订递增一次完成；同一调用键重放不重复认领。就绪提示单独记录在任务板，不产生收件消息，也不唤醒空闲成员。
 
 认领只写归属，宿主按并发额度与工作树租约建立工作调用。工作调用与协调调用分开计数：协调调用和等待不占工作名额，工作调用等待消息或用户时释放名额。任务记录等待或阻塞原因，恢复沿用原调用与消息领取位置。成员恢复执行时只清除当前调用所属任务的等待原因，避免旧调用影响改派后的任务。成员可在批准范围内用 `create_task` 补充任务，记录来源、创建者、依据的获准任务、依赖、工作范围和独立修订；新工作树、新角色、新模型或无法判断归属时返回 `REPLAN_REQUIRED` 并交编排器重规划。原计划快照保持不变，循环依赖与同树乱序被拒绝。
@@ -46,6 +48,6 @@ Status: implemented
 
 ## Testing
 
-[任务板测试](../../../../packages/workflow-modules/tests/board.test.ts)覆盖原子认领、重放、资格、补充任务范围、释放改派与就绪提示。[自主协作集成](../../../../tests/integration/team-autonomy.test.ts)覆盖竞争认领、补充任务、重规划、改派核对、收尾检查、用户消息、唤醒额度与历史回读；[执行集成](../../../../tests/integration/team.test.ts)、[交付集成](../../../../tests/integration/team-delivery.test.ts)与[两轮交付](../../../../tests/integration/two-rounds.test.ts)覆盖调度、中断恢复和审查退回。[团队模型测试](../../../../packages/client/tests/teamLogic.test.ts)核对同槽实时片段隔离。[团队视图测试](../../../../packages/client/tests/teamView.test.ts)核对成员列表、任务折叠和消息筛选。[团队浏览器回归](../../../../tests/e2e/team.ts)核对手动开合、展开后的画布居中、编排器与成员的实际输出和历史只读。
+[任务板测试](../../../../packages/workflow-modules/tests/board.test.ts)覆盖原子认领、重放、资格、补充任务范围、释放改派与就绪提示。[自主协作集成](../../../../tests/integration/team-autonomy.test.ts)覆盖竞争认领、补充任务、重规划、改派核对、收尾检查、用户消息、唤醒额度与历史回读；[执行集成](../../../../tests/integration/team.test.ts)、交付集成（原 `tests/integration/team-delivery.test.ts`）与[两轮交付](../../../../tests/integration/two-rounds.test.ts)覆盖调度、中断恢复和审查退回。[团队模型测试](../../../../packages/client/tests/teamLogic.test.ts)核对同槽实时片段隔离。[团队视图测试](../../../../packages/client/tests/teamView.test.ts)核对成员列表、任务折叠和消息筛选。[团队浏览器回归](../../../../tests/e2e/team.ts)核对手动开合、展开后的画布居中、编排器与成员的实际输出和历史只读。
 
 运行中失败命令回滚、阻塞重规划清理以及有效模型与角色资格校验见[团队运行中的命令回滚与重规划清理](../bug-fix/2026-12-21-team-command-rollback-and-replan-cleanup.md)。

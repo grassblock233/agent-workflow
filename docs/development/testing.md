@@ -45,10 +45,10 @@ npm run test:e2e  # 需要先构建；首次运行前安装 Chromium
 | 资源与运行 | [工作台契约](../../tests/integration/workbench-contract.test.ts) · [工程](../../tests/integration/projects.test.ts) · [资源库](../../tests/integration/library.test.ts) | 单份定义、拒绝旧版本参数、重复启动返回原运行、归档释放、只读历史与保存为模块限制 |
 | 终止、恢复与暂停 | [能力边界](../../tests/integration/capability-boundaries.test.ts) · [恢复与通知](../../tests/integration/notifications.test.ts) · [停机](../../tests/integration/shutdown.test.ts) | 系统暂停自动恢复、终止优先、通知去重、检查点失败与恢复 |
 | 组合与编排 | [内联调用](../../tests/integration/calls.test.ts) · [团队](../../tests/integration/team.test.ts) · [自主协作](../../tests/integration/team-autonomy.test.ts) · [需求](../../tests/integration/text-discussion.test.ts) | 设计正文、计划修订、成员收信、重启复用、自主认领竞争、补充任务与重规划、改派核对、用户消息与调用隔离 |
-| 运行流程 | [基础流程](../../tests/integration/base-flow.test.ts) · [执行](../../tests/integration/execution.test.ts) · [Agent](../../tests/integration/agent-run.test.ts) · [记忆池](../../tests/integration/memory-pools.test.ts) | 并行、等待、重试、上下文、终结正文与帧内记忆隔离 |
+| 运行流程 | [基础流程](../../tests/integration/base-flow.test.ts) · [执行](../../tests/integration/team.test.ts) · [Agent](../../tests/integration/agent-run.test.ts) · [记忆池](../../tests/integration/memory-pools.test.ts) | 并行、等待、重试、上下文、终结正文与帧内记忆隔离 |
 | 调用与模块 | [调用](../../tests/integration/calls.test.ts) | 模块与工作流调用的当前定义、端口变化、递归路径与子流程等待 |
-| 移交与恢复 | [子进程中断](../../tests/fixtures/team-crash.ts) · [重启核验](../../tests/integration/team.test.ts) · [锁定与交付](../../tests/integration/team-delivery.test.ts) | 提交或合并完成后在回执入库前退出，重启核对父提交和文件。外部写入阻止接管，取消时保留现场，锁定旧树不影响已核验交付，执行中补充任务进入候选，冲突由编排器解决，出口清理中断后按凭证恢复 |
-| 交付与 Git | [Git](../../tests/integration/git.test.ts) · [交付](../../tests/integration/file-delivery.test.ts) · [两轮交付](../../tests/integration/two-rounds.test.ts) | 基线、工作树、受审文件、差异、下载、显式文件写入与快进保护 |
+| 中断恢复 | [子进程中断](../../tests/fixtures/team-crash.ts) · [重启核验](../../tests/integration/team.test.ts) | 中断后保留文件、消息与任务身份 |
+| 共享工作区 | [启动](../../tests/integration/workspace.test.ts) · [两轮执行](../../tests/integration/two-rounds.test.ts) | 普通目录与不同仓库状态、独立审查和原地返工 |
 | 终端会话 | [终端管理](../../packages/terminal/tests/manager.test.ts) · [HTTP 终端](../../packages/http/tests/terminal.test.ts) | 会话生命周期与归属、输入顺序与重复序号、事件流补读/缺口与长连接、关闭工程清理、跨工程隔离、重启后不恢复 |
 | Git 清单 | [工作区](../../tests/integration/workspace.test.ts) | 工程根与子目录 Git 范围、重命名跨界、特殊路径、空/无仓库与只读 HTTP 路由 |
 | 能力库 | [能力库](../../tests/integration/capabilities.test.ts) · [能力边界](../../tests/integration/capability-boundaries.test.ts) | 技能与 MCP 绑定、预检、审批、撤权、未知结果核对与引用计数 |

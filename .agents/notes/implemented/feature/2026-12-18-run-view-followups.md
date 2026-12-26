@@ -8,6 +8,8 @@ Status: implemented
 
 ## Decision
 
+本文涉及的运行前置条件与 Git 入口以[共享工作区决策](../architecture/2026-12-26-shared-workspace.md)为准。其余约束继续适用。
+
 受审文件读取不依赖 SSE。文件历史直接读取仓库接口，实时运行断线时暂停刷新。导出重试仍要求运行在本机数据库中且连接正常。
 
 - **文件历史交付回退**：[Projects.readRunAnywhere](../../../../packages/projects/src/projects.ts)按运行 ID 遍历本机已知工作区，读取 `.weave/runs/<runId>.json`，并以工程目录清单为外部事实来源校验 `manifest.id`、工作区 ID、文件 `id/projectId` 与快照 `workspaceId`；缺失、失效、解析失败或伪造的跨工程文件被忽略。[Service](../../../../packages/core/src/service.ts) 构造仓库加载器时先查 SQLite，查不到再惰性回退到该查找；只有仓库/交付读取与应用使用回退，运行快照、控制、交互回答与恢复仍要求 SQLite 记录，避免文件历史运行被误认为可控制。
@@ -29,6 +31,6 @@ Status: implemented
 
 ## Testing
 
-[file-delivery.test.ts](../../../../tests/integration/file-delivery.test.ts)覆盖 `readRunAnywhere` 对伪造/跨工程/失效路径的拒绝，以及无 DB 记录的历史运行经交付路由读取差异、文件、下载、预览并按确认应用；[acceptance.test.ts](../../../../tests/integration/acceptance.test.ts)覆盖双工程隔离、无模型/无 Git 文本流程迁移重跑、模板工程资源与项目级等待恢复。[runLogic.test.ts](../../../../packages/client/tests/runLogic.test.ts)覆盖轨迹级别、分页与刷新窗口合并；[runView.test.ts](../../../../packages/client/tests/runView.test.ts)覆盖过程分组与检查器；[projectSettings.test.ts](../../../../packages/client/tests/projectSettings.test.ts)覆盖授权设置字段。
+file-delivery.test.ts（原 `tests/integration/file-delivery.test.ts`）覆盖 `readRunAnywhere` 对伪造/跨工程/失效路径的拒绝，以及无 DB 记录的历史运行经交付路由读取差异、文件、下载、预览并按确认应用；[acceptance.test.ts](../../../../tests/integration/acceptance.test.ts)覆盖双工程隔离、无模型/无 Git 文本流程迁移重跑、模板工程资源与项目级等待恢复。[runLogic.test.ts](../../../../packages/client/tests/runLogic.test.ts)覆盖轨迹级别、分页与刷新窗口合并；[runView.test.ts](../../../../packages/client/tests/runView.test.ts)覆盖过程分组与检查器；[projectSettings.test.ts](../../../../packages/client/tests/projectSettings.test.ts)覆盖授权设置字段。
 
 根运行的启动条件和隐式交接规则以[根运行启动检查](../architecture/2026-12-19-root-run-admission.md)为准。

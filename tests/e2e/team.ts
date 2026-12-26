@@ -1,7 +1,7 @@
 import { chromium } from 'playwright';
 import { once } from 'node:events';
 import { resolve, join } from 'node:path';
-import { mkdtempSync, rmSync, mkdirSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, rmSync, mkdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import assert from 'node:assert/strict';
 import express from 'express';
@@ -9,13 +9,11 @@ import { Service } from '@weave/core';
 import { createHttp } from '@weave/http';
 import type { Graph } from '@weave/core/public';
 import { call, answer, model, scripted } from '../fixtures/model';
-import { repositoryFixture } from '../fixtures/git';
 import type { Request } from '@weave/llm-api';
 
 const root = mkdtempSync(join(tmpdir(), 'Weave 团队浏览器 ')),
   dir = join(root, '团队工程');
 mkdirSync(dir);
-repositoryFixture(dir);
 const report = Array.from({ length: 12 }, (_, i) => '**任务 ' + (i + 1) + '**').join('\n\n');
 const design = Array.from({ length: 12 }, (_, i) => '**设计 ' + (i + 1) + '**').join('\n\n');
 function graph(): Graph {
@@ -63,7 +61,6 @@ const fixture = scripted(
     call('create_agent', { name: 'A', template: 'executor' }),
     call('create_task', {
       id: 'T1',
-      tree: 'W1',
       title: '实现功能',
       description: design,
       depends: [],
@@ -81,7 +78,7 @@ const fixture = scripted(
   answer(
     '',
     call('write_file', { path: 'note.txt', content: '实现' }),
-    call('submit_task_result', { files: ['note.txt'] }),
+    call('submit_task_result', { result: '已实现' }),
   ),
   answer('已完成'),
   answer(report),
@@ -90,7 +87,6 @@ const s = new Service({
   templates: resolve('templates'),
   filename: join(root, 'db'),
   stateDir: join(root, 'local'),
-  worktrees: join(root, 'trees'),
   client: (m) => ({ ...fixture.client, model: m }),
   defaults: {
     provider: { name: 'fixture', baseURL: model.baseURL, protocol: 'chat' },
@@ -121,7 +117,6 @@ const button = (name: string) => p.getByRole('button', { name, exact: true });
 const cardTab = (name: string) => p.locator('.studio-card-tabs').getByRole('tab', { name, exact: true });
 try {
   const project = s.projects.create({ name: '团队验收', path: dir, templateId: 'blank' });
-  writeFileSync(join(dir, '.git/info/exclude'), '/.weave/\n', { flag: 'a' });
   const workflow = s.projects.createWorkflow(project.id, {
     id: 'team-flow',
     value: { name: '团队验收', graph: graph() },
@@ -194,11 +189,6 @@ try {
   await message.locator('summary').click();
   await message.locator('p').getByText('@A 请认领任务', { exact: true }).waitFor();
   await message.locator('summary').click();
-  const mergeActivity = output.getByRole('button', { name: /合并代码 · 分支 codex\/integration-/ });
-  await mergeActivity.click();
-  await output.getByText(/来源分支 codex\/weave-/).first().waitFor();
-  await mergeActivity.click();
-  await output.getByRole('button', { name: '删除工作树 · W1' }).waitFor();
   // A click on the read-only node must not pin the viewport like a manual pan.
   await p.waitForFunction(() => {
     const graph = document.querySelector('.team-graph')?.getBoundingClientRect();
@@ -228,7 +218,7 @@ try {
   const tasks = card.locator('.team-task-list');
   await tasks.locator('.team-task-title').filter({ hasText: '实现功能' }).first().waitFor();
   await tasks.locator('.team-task-heading').filter({ hasText: '实现功能' }).click();
-  await tasks.getByText(/已核验 · 提交/).waitFor();
+  await tasks.getByText(/已实现/).waitFor();
   const fold = tasks.locator('.team-task-fold');
   assert.equal(await fold.evaluate(el => getComputedStyle(el).transitionDuration), '0.2s');
   await tasks.getByRole('button', { name: '展开全文' }).click();
@@ -259,7 +249,7 @@ try {
   await p.locator('.team-workspace').waitFor({ state: 'hidden' });
   await button('撤销').click();
 
-  // M05：只读历史快照保留团队、任务、消息与工作树记录，不提供发送或审批。
+  // M05：只读历史快照保留团队、任务、消息与执行结果，不提供发送或审批。
   await p.route('**/runs/' + runId, async route => {
     const response = await route.fetch();
     const json = await response.json();
@@ -329,14 +319,10 @@ try {
   await p.locator('.studio-snapshot-pane .react-flow__node[data-id="lead"]').click();
   if (await button('展开右侧卡片').isVisible()) await button('展开右侧卡片').click();
   await cardTab('运行').click();
-  await card.getByRole('button', {name: '删除工作树 · W1'}).waitFor();
   await output.evaluate(el => { el.scrollTop = 0; });
   await message.filter({ hasText: '发送消息' }).waitFor();
   assert.equal(await message.count(), 1);
   await output.evaluate(el => { el.scrollTop = el.scrollHeight; });
-  const historyMerge = card.locator('.process-tools').filter({ hasText: '合并代码' });
-  await historyMerge.locator('.process-speaker').getByText('编排器', {exact: true}).waitFor();
-  await card.getByRole('button', {name: '删除工作树 · W1'}).waitFor();
   for (const nodeId of ['start', 'input']) {
     await p.locator(`.studio-snapshot-pane .react-flow__node[data-id="${nodeId}"]`).click();
     const result = card.locator('.workflow-result');

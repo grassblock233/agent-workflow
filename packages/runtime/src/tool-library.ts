@@ -81,7 +81,7 @@ export function toolLibrary(): ToolLibraryContract {
   const example = '示例池';
   const rows = [
     ...configurable,
-    {definition:reviewDefinition,group:'review',activation:'独立审查候选时挂载。',guidance:undefined},
+    {definition:reviewDefinition,group:'review',activation:'独立审查工作区时挂载。',guidance:undefined},
     ...teamDefinitions.map((definition) => ({
       definition,
       guidance: teamGuidance,

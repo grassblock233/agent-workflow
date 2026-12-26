@@ -90,7 +90,7 @@ export function dependencyRepair(item: MissingDependency, catalog?: Catalog): De
     };
   return {
     title: missingKindLabel(kind) + '「' + id + '」不可用',
-    detail: kind === 'git' ? '请检查工程的 Git 仓库和首次提交。' : '请检查工程路径与引用的文件。',
+    detail: '请检查工程路径与引用的文件。',
     page: 'settings',
     label: '查看工程设置',
   };

@@ -18,7 +18,6 @@ const service = new Service({
   templates: resolve('templates'),
   filename: join(root, 'db'),
   stateDir: join(root, 'state'),
-  worktrees: join(root, 'worktrees'),
 });
 const app = createHttp(service);
 app.use(express.static(resolve('dist')));

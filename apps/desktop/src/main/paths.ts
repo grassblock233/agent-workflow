@@ -17,7 +17,6 @@ export type DesktopPaths = {
   cacheDir: string;
   logsDir: string;
   databaseFile: string;
-  worktreesDir: string;
   desktopConfigFile: string;
   electronDataDir: string;
   electronCacheDir: string;
@@ -65,7 +64,6 @@ export function resolveXdgPaths(
     cacheDir,
     logsDir: join(stateDir, 'logs'),
     databaseFile: join(dataDir, 'workflows.sqlite'),
-    worktreesDir: join(stateDir, 'worktrees'),
     desktopConfigFile: join(configDir, 'desktop.json'),
     electronDataDir: join(dataDir, 'electron'),
     electronCacheDir: join(cacheDir, 'electron'),
@@ -79,7 +77,6 @@ export function hostPathsFor(paths: DesktopPaths, templatesDir: string): HostPat
     state: paths.stateDir,
     cache: paths.cacheDir,
     logs: paths.logsDir,
-    worktrees: paths.worktreesDir,
     templates: templatesDir,
     database: paths.databaseFile,
   };

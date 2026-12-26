@@ -11,17 +11,7 @@ export type TeamMemberView = {
   model?: string;
   latest?: { id: string; task: string; status: string; text?: string; error?: string };
 };
-export type Effect = {
-  kind: string;
-  intent: Record<string, unknown>;
-  status: 'unknown' | 'confirmed' | 'partial' | 'absent';
-  evidence?: unknown;
-};
 export interface ModuleRuntime {
-  workspace(): string;
-  worktrees?: string;
-  canClean(path: string): boolean;
-  operation(key: string, value?: Effect): Effect | undefined;
   invalidate(slots: string[]): Promise<void>;
 
   checkRole(d: AgentDefinition): void;
@@ -35,7 +25,7 @@ export interface ModuleRuntime {
       recoverContext?: boolean;
       task: string;
       definition: AgentDefinition;
-      cwd?: string;
+      restrictCwd?: boolean;
       reuse?: string;
       frameOwner?: string;
       beforePrepare?: (agent: Instance, inv: Invocation) => void;

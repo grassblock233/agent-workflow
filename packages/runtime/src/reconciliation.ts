@@ -22,7 +22,7 @@ export function observation(op: Operation, files?: string[]) {
     const rows = files?.map((state, i) => '第' + (i + 1) + '项 ' + ({
       copied: '已复制到目标，源文件仍在', changed: '与预期结果一致', absent: '与操作前一致',
     }[state] ?? '路径或摘要不匹配'));
-    return (rows?.join('，') || '缺少可核验的文件摘要') + '。请核实源文件和目标文件，冲突消除前保留路径锁，不能跳过或重试。';
+    return (rows?.join('，') || '缺少可核验的文件摘要') + '。请核实源文件和目标文件，核对期间，不能跳过或重试。';
   }
   if (op.kind === 'stop')
     return '缺少原后台进程的可信退出记录。清理未确认，不能跳过或凭旧 PID 再次停止。';

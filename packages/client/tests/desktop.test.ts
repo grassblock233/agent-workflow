@@ -370,6 +370,6 @@ test('主题与标题栏样式：浅/深色变量、拖动区域与焦点可见�
   assert.match(desktop, /\.desktop-titlebar__control:focus-visible/);
   assert.match(desktop, /\.desktop-titlebar__menu-item:focus-visible/);
   assert.match(desktop, /@media \(prefers-reduced-motion: reduce\)/);
-  assert.equal(revealError('REVEAL_NOT_LOCAL').includes('下载'), true);
+  assert.equal(revealError('REVEAL_NOT_FOUND').includes('本机文件'), true);
   assert.equal(revealError('REVEAL_FORBIDDEN').includes('当前工程'), true);
 });

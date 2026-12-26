@@ -3,7 +3,7 @@ import type { projects } from '../api/projects';
 import { useModalDialog } from './useModalDialog';
 
 const reasons: Record<string, string> = {
-  GIT_BASE_UNAVAILABLE: '请检查工作目录和 Git 基线。',
+  WORKSPACE_REVOKED: '请检查工作区目录和访问授权。',
   PROJECT_RECOVERY_PENDING: '请先恢复工程并取得运行租约。',
   RECONCILIATION_REQUIRED: '请先在操作记录中核对外部操作。',
   MULTIPLE_FAILURES: '存在多个未处理的失败，暂不支持一起重试。',

@@ -3,7 +3,7 @@ import type { Interaction } from '@weave/contracts';
 import { Todo } from './Todo';
 
 /**
- * Pending control for non-question interactions (plan, approval, execution preview, baseline,
+ * Pending control for non-question interactions (plan, approval, execution preview,
  * reconciliation, ...). Opened from 待处理; closing never answers or approves anything.
  * Shell approvals keep their dedicated explicit decision control.
  */

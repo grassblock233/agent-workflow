@@ -121,27 +121,20 @@ try {
     await page.getByRole('tab', { name: '节点', exact: true }).click();
     await nodeSearch.clear();
   }
-  // 初始化与首次提交分别确认，创建工程时不自动修改仓库。
-  await button('Git 待处理').click();
-  const gitPending = page.getByRole('region', { name: '工程 Git 待处理' });
-  await gitPending.getByText('当前工程尚未初始化 Git 仓库').waitFor();
-  assert.ok(await page.locator('.studio-run-btn').isDisabled());
-  assert.ok(await page.getByTitle('保存当前工作流', { exact: true }).isEnabled());
-  await button('初始化 Git 仓库').click();
-  await button('确认初始化 Git 仓库').click();
-  await button('创建首次空提交').waitFor();
-  assert.ok(await page.locator('.studio-run-btn').isDisabled());
+  assert.equal(await button('Git 待处理').count(),0);
+  assert.ok(await page.locator('.studio-run-btn').isEnabled());
+  const cardTab = (name) => page.locator('.studio-card-tabs').getByRole('tab', { name, exact: true });
+  await cardTab('Git').click();
+  await page.getByText('该目录未检测到 Git 仓库').waitFor();
+  await cardTab('节点').click();
+  execFileSync('git',['init','-q'],{cwd:proj});
   execFileSync('git', ['config', 'user.name', 'Weave Fixture'], { cwd: proj, stdio: 'ignore' });
   execFileSync('git', ['config', 'user.email', 'fixture@example.invalid'], { cwd: proj, stdio: 'ignore' });
   execFileSync('git', ['config', 'commit.gpgSign', 'false'], { cwd: proj, stdio: 'ignore' });
   await writeFile(join(proj, '.gitignore'), '.weave/\n');
   await writeFile(join(proj, 'note.txt'), '旧标题\n');
   execFileSync('git', ['add', '.gitignore', 'note.txt'], { cwd: proj, stdio: 'ignore' });
-  await gitPending.getByRole('button', { name: '重新检查' }).click();
-  await gitPending.getByText('note.txt').waitFor();
-  await button('创建首次提交').click();
-  await button('确认创建首次提交').click();
-  await gitPending.waitFor({ state: 'detached' });
+  execFileSync('git',['commit','-qm','fixture'],{cwd:proj});
   assert.equal(execFileSync('git', ['ls-tree', '--name-only', 'HEAD'], {cwd:proj,encoding:'utf8'}).trim(), '.gitignore\nnote.txt');
   assert.equal(await nav('全局设置').count(), 0);
   assert.equal(await page.locator('.studio-side-foot').count(), 0);
@@ -279,7 +272,6 @@ try {
   assert.deepEqual(await startNode.boundingBox(), startBox);
   await page.locator('button[aria-label="撤销"]').click();
   await page.locator('.react-flow__node[data-id^="memory-"]').waitFor({ state: 'detached' });
-  const cardTab = (name) => page.locator('.studio-card-tabs').getByRole('tab', { name, exact: true });
   await cardTab('节点').click();
   // 桌面视口中缩窄侧卡，页签文字收起，仍可按名称定位并用键盘激活。
   const cardResize = page.getByRole('separator', { name: '调整卡片宽度' });

@@ -4,12 +4,10 @@ import { execFileSync } from 'node:child_process';
 import { mkdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { serviceDirectory } from '../fixtures/service-directory';
-import { emptyRepository } from '../fixtures/git';
 
 test('修复后重启保留失败槽位、原输入和上游提交，不自动重试', t => {
   const { root } = serviceDirectory(t, 'node-retry-');
   mkdirSync(join(root, 'project'));
-  emptyRepository(join(root, 'project'));
   function start(stage: string, id = '') {
     execFileSync(process.execPath, ['--import', 'tsx', 'tests/fixtures/retry-process.ts', root, stage, id]);
     return JSON.parse(readFileSync(join(root, stage), 'utf8'));

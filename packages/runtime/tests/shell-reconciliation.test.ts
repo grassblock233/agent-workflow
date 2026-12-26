@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { realpathSync, mkdtempSync, writeFileSync, readFileSync, rmSync, unlinkSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
-import { digest, WriteCoordinator } from '@weave/tool-file';
+import { digest } from '@weave/tool-file';
 import { conflict, legacyFailure } from '../src/reconciliation';
 import { Registry, batch, dispatch, submit, type Wait } from '@weave/tool';
 import type { Operation } from '@weave/contracts';
@@ -12,7 +12,6 @@ import { Runtime, type Config, type Job } from '../src/runtime';
 
 function fixture(overrides: Partial<Operation> = {}, agent = true) {
   const cwd = overrides.cwd ?? realpathSync('.');
-  const locks = new WriteCoordinator();
   const op: Operation = {
     id: 'op', kind: 'shell', status: 'unknown', version: 1, cwd,
     intent: { kind: 'shell', process_id: 'p', background: false }, ...overrides,
@@ -23,7 +22,6 @@ function fixture(overrides: Partial<Operation> = {}, agent = true) {
   } as unknown as Job;
   const runtime = new Runtime(job, {
     library: { secrets: () => [], workspace: () => ({ value: { path: cwd } }) },
-    locks,
   } as unknown as Config);
   const ctx = { slot: { id: 's' }, save() {} } as unknown as Execution;
   const wait: Wait = { kind: 'reconciliation', id: op.id, next: 'settle', operation: op.intent };
@@ -37,7 +35,7 @@ function fixture(overrides: Partial<Operation> = {}, agent = true) {
   const entry = b.entries[0];
   Object.assign(entry, { key: op.id, intent: op.intent, result: { status: 'waiting', wait } });
   const resume = () => dispatch(b, registry, runtime['host'](ctx, cwd, 'inv'));
-  return { op, prompt, resume, entry, job, runtime, locks };
+  return { op, prompt, resume, entry, job, runtime };
 }
 
 test('重新核对仅记录备注，旧待办按失败继续只结算一次', async () => {
@@ -135,7 +133,7 @@ test('停止仅接受同一后台进程退出记录，保留退出原因', async
   assert.match(f.entry.result.modelContent, /timeout/);
 });
 
-test('移动中断的两份文件保持原样和锁，现场修复后才放行', async t => {
+test('移动中断的两份文件保持原样，现场修复后才放行', async t => {
   const cwd = mkdtempSync(join(realpathSync.native(tmpdir()), 'move-'));
   t.after(() => rmSync(cwd, {recursive:true, force:true}));
   const path = join(cwd,'src'), dest = join(cwd,'dst');
@@ -143,17 +141,14 @@ test('移动中断的两份文件保持原样和锁，现场修复后才放行',
   writeFileSync(dest,'new');
   const f = fixture({ cwd, kind:'files', intent:{ paths:[path,dest],
     changes:[{ path,dest,before:digest('old'),after:digest('new') }] } });
-  f.locks.hold([path,dest]);
   assert.match(JSON.stringify(f.prompt().details), /已复制到目标，源文件仍在/);
   decide(f,'重新核对');
   assert.equal(await f.resume(),'waiting');
-  await assert.rejects(f.locks.acquire([dest]), /PENDING_RECONCILIATION/);
   assert.equal(readFileSync(path,'utf8'),'old');
   assert.equal(readFileSync(dest,'utf8'),'new');
   unlinkSync(path);
   decide(f,'重新核对');
   assert.equal(await f.resume(),'completed');
-  (await f.locks.acquire([path,dest]))();
 });
 
 test('取消成员只撤销对应版本的核对待办，不处理未知操作', async () => {

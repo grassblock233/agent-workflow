@@ -8,6 +8,8 @@ Status: implemented
 
 ## Decision
 
+本文涉及的工作树隔离、合并及交付以[共享工作区决策](2026-12-26-shared-workspace.md)为准。其余约束继续适用。
+
 文本执行取代[逐项编号检查](../feature/2026-12-19-structured-verification-evidence.md)，保留调用内证据校验。宿主按实际连线与调用核对设计来源、团队代次、候选、审查者和判断正文。登记时机由总结后移至执行图出口，见[编排器合并与总结](2026-12-21-supervisor-integration.md)。[仓库适配器](2026-12-18-delivery-package.md)按 ID 核对同一项的读取与应用。
 
 工程目录由用户直接编辑，镜像即使包含完整候选与审查字段也不能证明来源。读取仓库与快进应用都要求本机运行记录，镜像只承担展示。[规格导出](2026-12-16-workflow-modules.md)退出交付流程，需要本地文档时通过独立文件节点取得写入回执。
@@ -28,7 +30,7 @@ Status: implemented
 
 ## Testing
 
-[交付集成测试](../../../../tests/integration/team-delivery.test.ts)覆盖两轮候选、同文不同来源、整合阻塞、待核实结论和两项交付的 HTTP 查询及快进应用。
+交付集成测试（原 `tests/integration/team-delivery.test.ts`）覆盖两轮候选、同文不同来源、整合阻塞、待核实结论和两项交付的 HTTP 查询及快进应用。
 
 [两轮脚本](../../../../tests/integration/two-rounds.test.ts)核对两棵树的交接、真实测试退出码、重启后的审批身份、候选祖先和脏目录保护。
 

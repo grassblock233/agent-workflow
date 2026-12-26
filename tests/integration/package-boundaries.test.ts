@@ -76,7 +76,7 @@ test('基线：包边界与依赖清单通过，值图和含类型图均无环',
   );
   assert.deepEqual(baseline.cycles, { value: [], type: [] }, '依赖图出现环：\n' + formatCycleList([...baseline.cycles.value, ...baseline.cycles.type]));
 
-  assert.deepEqual(baseline.activePhases, ['P1', 'P2', 'P3', 'P4', 'P5']);
+  assert.deepEqual(baseline.activePhases, ['P1', 'P2', 'P3', 'P4']);
 
   // 结构约束：图的节点来自已发现的工作区包，值依赖图是含类型依赖图的子集。
   assert.deepEqual(
@@ -240,11 +240,11 @@ test('自测：跨包相对路径、未声明依赖、未使用旧依赖与未�
   assert.equal(dynamicEdge.refs[0].line, 3);
 });
 
-test('自测：P1–P5 规则随新包自动开启，仅类型反向引用同样被拦截', (t) => {
+test('自测：P1–P4 规则随新包自动开启，仅类型反向引用同样被拦截', (t) => {
   const root = materialize(t, 'stage-workspace');
   const analysis = analyzeWorkspace(root);
-  assert.deepEqual(analysis.detectedPhases, ['P1', 'P2', 'P3', 'P4', 'P5']);
-  assert.deepEqual(analysis.activePhases, ['P1', 'P2', 'P3', 'P4', 'P5']);
+  assert.deepEqual(analysis.detectedPhases, ['P1', 'P2', 'P3', 'P4']);
+  assert.deepEqual(analysis.activePhases, ['P1', 'P2', 'P3', 'P4']);
 
   assert.deepEqual(
     analysis.violations.map(fingerprint),
@@ -377,36 +377,12 @@ test('自测：P1–P5 规则随新包自动开启，仅类型反向引用同样
         target: '@weave/dao',
         kind: 'type',
       },
-      {
-        code: 'P5-delivery-forbidden-dependency',
-        package: '@weave/delivery',
-        file: 'packages/delivery/src/index.ts',
-        line: 2,
-        target: '@weave/core',
-        kind: 'type',
-      },
-      {
-        code: 'P5-delivery-forbidden-dependency',
-        package: '@weave/delivery',
-        file: 'packages/delivery/src/index.ts',
-        line: 3,
-        target: '@weave/projects',
-        kind: 'type',
-      },
-      {
-        code: 'P5-delivery-forbidden-dependency',
-        package: '@weave/delivery',
-        file: 'packages/delivery/src/index.ts',
-        line: 4,
-        target: '@weave/runtime',
-        kind: 'type',
-      },
     ],
     '阶段规则问题清单不符：\n' + issueSummary(analysis),
   );
 
   // 允许的引用不产生问题：Contracts 类型引用 Workflow、Projects 引用 Workflow/DAO、
-  // HTTP 类型引用 Service 与 Express、Runtime 引用 Workflow/Contracts、Delivery 引用 DAO/Workflow。
+  // HTTP 类型引用 Service 与 Express、Runtime 引用 Workflow/Contracts。
   const allowedFiles = [
     'packages/contracts/src/index.ts',
     'packages/core/package.json',
@@ -414,7 +390,6 @@ test('自测：P1–P5 规则随新包自动开启，仅类型反向引用同样
     'packages/projects/src/index.ts',
     'packages/http/src/index.ts',
     'packages/runtime/src/index.ts',
-    'packages/delivery/src/index.ts',
   ];
   assert.ok(analysis.violations.every((violation) => allowedFiles.includes(violation.file ?? '')));
 });
@@ -422,7 +397,7 @@ test('自测：P1–P5 规则随新包自动开启，仅类型反向引用同样
 test('自测：显式阶段表可只开启指定阶段规则', (t) => {
   const root = materialize(t, 'stage-workspace');
   const analysis = analyzeWorkspace(root, { phases: ['P2'] as readonly Phase[] });
-  assert.deepEqual(analysis.detectedPhases, ['P1', 'P2', 'P3', 'P4', 'P5']);
+  assert.deepEqual(analysis.detectedPhases, ['P1', 'P2', 'P3', 'P4']);
   assert.deepEqual(analysis.activePhases, ['P2']);
   assert.deepEqual(
     analysis.violations.map((violation) => ({

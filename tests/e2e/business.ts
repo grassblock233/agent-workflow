@@ -1,7 +1,7 @@
 import { chromium } from 'playwright';
 import { once } from 'node:events';
 import { resolve, join } from 'node:path';
-import { mkdtempSync, rmSync, mkdirSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, rmSync, mkdirSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import assert from 'node:assert/strict';
 import express from 'express';
@@ -15,15 +15,6 @@ const root = mkdtempSync(join(tmpdir(), 'Weave 浏览器 ')),
   dir = join(root, '笔记应用与编辑器');
 mkdirSync(dir);
 const { git } = repositoryFixture(dir);
-writeFileSync(
-  join(dir, 'preview.html'),
-  `<!doctype html>
-<h1>受审 HTML</h1>
-<img src="/api/v1/session?delivery-preview-probe">
-<script>document.querySelector('h1').textContent = document.cookie || '脚本已执行'</script>`,
-);
-git('add', 'preview.html');
-git('commit', '-m', 'preview fixture');
 const base = git('rev-parse', 'HEAD');
 let finishRun!: () => void;
 const finishGate = new Promise<void>((resolve) => {
@@ -39,13 +30,18 @@ function notifyConsult(name: string) {
     };
     const target = data.members.find((member) => member.name === name);
     assert.ok(target, 'notify member ' + name);
-    return answer('', call('send_message', { to: target.id, body: '@' + name + ' 请认领任务' }, 'notify-' + name));
+    return answer(
+      '',
+      call('send_message', { to: target.id, body: '@' + name + ' 请认领任务' }, 'notify-' + name),
+    );
   };
 }
 const claimTask = (id: string, revision: number) =>
   answer('', call('claim_task', { task: id, revision }, 'claim-' + id));
 let resumeDiscussion!: () => void;
-const discussionGate = new Promise<void>((resolve) => { resumeDiscussion = resolve; });
+const discussionGate = new Promise<void>((resolve) => {
+  resumeDiscussion = resolve;
+});
 const fixture = scripted(
   startAnalysis(),
   answer('确认'.repeat(1000) + '\n\n| 需求 | 结果 |\n| --- | --- |\n| 检查 | 通过 |'),
@@ -64,7 +60,6 @@ const fixture = scripted(
     call('create_agent', { name: 'A', template: 'executor' }),
     call('create_task', {
       id: 'T1',
-      tree: 'W1',
       title: '确认删除',
       description: '删除前确认',
       depends: [],
@@ -82,17 +77,30 @@ const fixture = scripted(
   answer(
     '',
     call('write_file', { path: 'delete.ts', content: 'export const confirmDelete = true;' }),
-    call('submit_task_result', { files: ['delete.ts'] }),
+    call('submit_task_result', { result: '已实现' }),
   ),
   answer('已实现确认'),
   answer('汇总完成'),
-  answer('', call('candidate_diff')),
+  answer('', call('read_file', { path: 'delete.ts' })),
+  answer('', call('list_evidence')),
   (r) => {
     const result = r.messages.at(-1)?.content[0];
     assert.ok(result?.type === 'tool-result');
     return answer(
       '',
-      call('submit_review', { verdict: 'failed', evidenceRefs: [JSON.parse(result.content).ref] }),
+      call('submit_review', {
+        verdict: 'failed',
+        issues: [
+          {
+            title: '需要防止重复提交',
+            reason: '缺少保护',
+            severity: 'major',
+            locations: [],
+            evidenceRefs: [JSON.parse(result.content)[0].ref],
+          },
+        ],
+        evidenceRefs: [JSON.parse(result.content)[0].ref],
+      }),
     );
   },
   answer('需要防止重复提交'),
@@ -100,22 +108,21 @@ const fixture = scripted(
   (r) => {
     const block = r.messages.at(-1)!.content[0];
     assert.ok(block.type === 'text' && block.text.includes('需要防止重复提交'));
-    const reuse = JSON.parse(block.text.split('\n').at(-1)!.replace('当前草稿与可复用候选 ', '')).candidate
-      .sha;
     return answer(
       '',
       call('create_agent', { name: 'B', template: 'executor' }),
       call('create_task', {
         id: 'T2',
-        tree: 'W1',
         title: '防止重复提交',
         description: '增加提交保护',
         depends: [],
         target: '保护',
         verification: '检查保护',
         member: 'B',
+        revisionIds: ['R1'],
+        files: ['guard.ts'],
       }),
-      call('finalize_plan', { reuse }),
+      call('finalize_plan', {}),
     );
   },
   answer('修订计划'),
@@ -126,17 +133,29 @@ const fixture = scripted(
   answer(
     '',
     call('write_file', { path: 'guard.ts', content: 'export const guard = true;' }),
-    call('submit_task_result', { files: ['guard.ts'] }),
+    call('submit_task_result', { result: '已实现' }),
   ),
   answer('已增加提交保护'),
   answer('修订汇总完成'),
-  answer('', call('candidate_diff')),
+  answer('', call('read_file', { path: 'guard.ts' })),
+  answer('', call('list_evidence')),
   (r) => {
     const result = r.messages.at(-1)?.content[0];
     assert.ok(result?.type === 'tool-result');
     return answer(
       '',
-      call('submit_review', { verdict: 'passed', evidenceRefs: [JSON.parse(result.content).ref] }),
+      call('submit_review', {
+        verdict: 'passed',
+        checks: [
+          {
+            revisionId: 'R1',
+            resolved: true,
+            result: '有保护',
+            evidenceRefs: [JSON.parse(result.content)[0].ref],
+          },
+        ],
+        evidenceRefs: [JSON.parse(result.content)[0].ref],
+      }),
     );
   },
   answer('审查通过'),
@@ -148,7 +167,6 @@ const fixture = scripted(
 const s = new Service({
   templates: resolve('templates'),
   filename: join(root, 'db'),
-  worktrees: join(root, 'trees'),
   client: (m) => ({ ...fixture.client, model: m }),
   defaults: {
     provider: { name: 'fixture', baseURL: model.baseURL, protocol: 'chat' },
@@ -196,7 +214,7 @@ const tabLabels = async (selector: string) =>
 async function openPending(title: string | RegExp) {
   await bottomTab('待处理').click();
   const row = pendingRow(title);
-  await row.waitFor({timeout:45000});
+  await row.waitFor({ timeout: 45000 });
   await row.click();
   const dialog = p.locator('dialog.pending-interaction');
   await dialog.waitFor();
@@ -218,7 +236,11 @@ try {
   staleProject = undefined;
   await p.locator('.run-node-title h3').filter({ hasText: '群聊讨论' }).waitFor();
   await p.locator('.studio-tab-pane:visible .react-flow__node.selected[data-id="chat"]').waitFor();
-  await p.locator('.process-body').getByText(/确认确认/).first().waitFor();
+  await p
+    .locator('.process-body')
+    .getByText(/确认确认/)
+    .first()
+    .waitFor();
   await cardTab('属性').click();
   resumeDiscussion();
   await bottomTab('待处理').click();
@@ -232,7 +254,7 @@ try {
   assert.equal(await p.locator('.run-view').count(), 0);
   assert.equal(await p.getByRole('button', { name: '终止', exact: true }).count(), 1);
   assert.equal(await p.getByText('最近运行', { exact: true }).count(), 0);
-  assert.equal(await p.getByRole('button', { name: '暂停', exact: true }).count(), 0);
+  assert.equal(await p.getByRole('button', { name: '暂停', exact: true }).count(), 1);
   assert.equal(await p.getByRole('button', { name: '继续', exact: true }).count(), 0);
   assert.equal(await p.getByRole('button', { name: /重跑|试跑/ }).count(), 0);
   assert.deepEqual(await p.locator('.studio-card-tabs').getByRole('tab').allInnerTexts(), [
@@ -246,7 +268,7 @@ try {
   const overview = p.locator('.studio-canvas-area');
   const enterOverview = async () => {
     await button('工作流全览').click();
-    assert.equal(await button('工作流全览').getAttribute('aria-pressed'),'true');
+    assert.equal(await button('工作流全览').getAttribute('aria-pressed'), 'true');
     await button('适应全图').click();
     await overview.getByRole('button', { name: '编排并执行', exact: true }).click();
     assert.equal(await overview.locator('.studio-card, .studio-card-restore').count(), 0);
@@ -269,16 +291,21 @@ try {
   await p.locator('.team-breadcrumb').getByRole('button').first().click();
   await p.locator('.team-workspace').waitFor({ state: 'hidden' });
   let dialog = await openPending(/确认执行计划 v1/);
-  await dialog.getByText(/1 棵逻辑工作树/).waitFor();
+  await dialog.getByText(/直接修改共享工作区/).waitFor();
   assert.equal(await dialog.getByRole('button', { name: '保存草稿' }).count(), 0);
-  const savedDraft = p.waitForResponse((response) =>
-    response.request().method() === 'PUT' && /\/interactions\/[^/]+\/draft$/.test(response.url()) &&
-    response.ok(),
+  const savedDraft = p.waitForResponse(
+    (response) =>
+      response.request().method() === 'PUT' &&
+      /\/interactions\/[^/]+\/draft$/.test(response.url()) &&
+      response.ok(),
   );
   const approve = dialog.getByRole('radio', { name: '批准', exact: true });
   await approve.check();
   const { revision } = await (await savedDraft).json();
-  await dialog.locator('.todo header small').filter({ hasText: new RegExp('v' + revision + '$') }).waitFor();
+  await dialog
+    .locator('.todo header small')
+    .filter({ hasText: new RegExp('v' + revision + '$') })
+    .waitFor();
   assert.equal(await approve.evaluate((input) => document.activeElement === input), true);
   await p.keyboard.press('Escape');
   await dialog.waitFor({ state: 'detached' });
@@ -286,12 +313,11 @@ try {
   assert.equal(await dialog.getByRole('radio', { name: '批准', exact: true }).isChecked(), true);
   await dialog.getByRole('button', { name: '提交回答', exact: true }).click();
   await dialog.waitFor({ state: 'detached' });
-  dialog = await openPending(/确认执行起点/);
-  await dialog.getByText('仅使用已提交的 HEAD', { exact: true }).click();
-  await dialog.getByRole('button', { name: '提交回答', exact: true }).click();
-  await dialog.waitFor({ state: 'detached' });
 
-  // 运行结束后仍留在当前工作流，通过接口核对受审成果。
+  dialog = await openPending(/打回确认/);
+  await dialog.getByRole('checkbox', { name: '修复' }).check();
+  await dialog.getByRole('button', { name: /确认打回/ }).click();
+  await dialog.waitFor({ state: 'detached' });
   dialog = await openPending(/确认执行计划 v2/);
   await dialog.getByText('批准', { exact: true }).click();
   await dialog.getByRole('button', { name: '提交回答', exact: true }).click();
@@ -304,26 +330,9 @@ try {
   await button('工作流全览').click();
   const completed = s.snapshot(runId);
   assert.equal(completed.status, 'completed', completed.reason);
-  const result = completed.deliveries?.[0];
-  assert.ok(result?.review.passed);
-  assert.equal(git('rev-parse', result.branch), result.sha);
+  assert.ok(completed.boards![0].reviews?.at(-1)?.passed);
+  assert.match(readFileSync(join(dir, 'guard.ts'), 'utf8'), /guard = true/);
   assert.equal(git('rev-parse', 'HEAD'), base);
-  const deliveryUrl = url + '/api/v1/runs/' + runId + '/delivery';
-  const deliveryQuery = '?deliveryId=' + encodeURIComponent(result.deliveryId);
-  const diff = await p.request.get(deliveryUrl + '/diff' + deliveryQuery + '&path=guard.ts');
-  assert.ok(diff.ok(), await diff.text());
-  assert.match((await diff.json()).patch, /diff --git/);
-  const download = await p.request.get(deliveryUrl + '/download' + deliveryQuery);
-  assert.ok(download.ok(), await download.text());
-  assert.equal((await download.body()).subarray(0, 2).toString(), 'PK');
-  const preview = await p.request.get(deliveryUrl + '/preview' + deliveryQuery + '&path=preview.html');
-  assert.ok(preview.ok(), await preview.text());
-  assert.match(preview.headers()['content-security-policy'] ?? '', /sandbox/);
-  assert.match(await preview.text(), /<h1>受审 HTML<\/h1>/);
-  const beforeApply = await p.request.get(deliveryUrl + deliveryQuery);
-  assert.ok(beforeApply.ok(), await beforeApply.text());
-  assert.ok((await beforeApply.json()).applyError);
-  writeFileSync(join(dir, '.git/info/exclude'), '/.weave/\n', { flag: 'a' });
 
   // 上轮过程留在侧卡，选中组合不会切换到快照。
   await p.locator('.studio-tab-pane:visible .react-flow__node[data-id="execution"]').click();
@@ -383,11 +392,23 @@ try {
     await p.locator('.team-graph').getByRole('group', { name: 'B', exact: true }).waitFor();
     const generations = team.getByLabel('团队代次');
     assert.equal(await team.getByRole('button', { name: '跟随最新' }).count(), 0);
-    for (const [index, name, other] of [[0, 'A', 'B'], [1, 'B', 'A']] as const) {
+    for (const [index, name, other] of [
+      [0, 'A', 'B'],
+      [1, 'B', 'A'],
+    ] as const) {
       await generations.selectOption({ index });
       await team.locator('.team-roster button').filter({ hasText: 'executor' }).first().click();
-      await team.locator('.process-message').filter({ hasText: '@' + name + ' 请认领任务' }).waitFor();
-      assert.equal(await team.locator('.process-message').filter({ hasText: '@' + other }).count(), 0);
+      await team
+        .locator('.process-message')
+        .filter({ hasText: '@' + name + ' 请认领任务' })
+        .waitFor();
+      assert.equal(
+        await team
+          .locator('.process-message')
+          .filter({ hasText: '@' + other })
+          .count(),
+        0,
+      );
       await cardTab('团队').click();
     }
     // 旧轮次保留原计划、成员和消息；手动查看旧版本不自动跳回最新。
@@ -396,18 +417,40 @@ try {
     await p.locator('.team-graph').getByRole('group', { name: 'A', exact: true }).waitFor();
     assert.equal(await p.locator('.team-graph').getByRole('group', { name: 'B', exact: true }).count(), 0);
     await team.getByRole('tab', { name: '消息' }).click();
-    await team.locator('.team-messages').getByText(/@A 请认领任务/).waitFor();
-    assert.equal(await team.locator('.team-messages').getByText(/@B 请认领任务/).count(), 0);
+    await team
+      .locator('.team-messages')
+      .getByText(/@A 请认领任务/)
+      .waitFor();
+    assert.equal(
+      await team
+        .locator('.team-messages')
+        .getByText(/@B 请认领任务/)
+        .count(),
+      0,
+    );
     await team.getByRole('tab', { name: '任务' }).click();
-    await team.locator('.team-task-list').getByText(/负责人：/).first().waitFor();
+    await team
+      .locator('.team-task-list')
+      .getByText(/负责人：/)
+      .first()
+      .waitFor();
     await team.locator('.team-task-list').getByText('确认删除', { exact: true }).waitFor();
     assert.equal(await team.getByRole('button', { name: '批准', exact: true }).count(), 0);
     // 切回最新轮次查看 v2 的任务与消息。
     await cardTab('团队').click();
     await team.getByLabel('轮次').selectOption({ label: '第 2 轮' });
     await team.getByRole('tab', { name: '消息' }).click();
-    await team.locator('.team-messages').getByText(/@B 请认领任务/).waitFor();
-    assert.equal(await team.locator('.team-messages').getByText(/@A 请认领任务/).count(), 0);
+    await team
+      .locator('.team-messages')
+      .getByText(/@B 请认领任务/)
+      .waitFor();
+    assert.equal(
+      await team
+        .locator('.team-messages')
+        .getByText(/@A 请认领任务/)
+        .count(),
+      0,
+    );
     await team.getByRole('tab', { name: '任务' }).click();
     await team.locator('.team-task-list').getByText('防止重复提交', { exact: true }).waitFor();
     assert.equal(await p.getByRole('button', { name: '批准', exact: true }).count(), 0);
@@ -418,30 +461,8 @@ try {
     archiveServer.close();
     await archive.close();
   }
-  // 服务端仍可将本机受审提交快进至当前工作区。
   await p.goto(url + '/#project/' + project.id + '/workflow/software-development');
   await p.locator('.studio-tab').filter({ hasText: '软件开发' }).waitFor();
-  const repoResponse = await p.request.get(deliveryUrl + deliveryQuery);
-  assert.ok(repoResponse.ok(), await repoResponse.text());
-  const repo = await repoResponse.json();
-  assert.equal(repo.currentHead, base);
-  assert.equal(repo.applyError, undefined);
-  const session = await p.request.get(url + '/api/v1/session');
-  assert.ok(session.ok());
-  const { csrf } = await session.json();
-  const apply = await p.request.post(deliveryUrl + '/apply', {
-    headers: { Origin: url, 'X-Weave-CSRF': csrf, 'Idempotency-Key': 'business-apply' },
-    data: {
-      expectedBranch: repo.currentBranch,
-      expectedHead: repo.currentHead,
-      expectedVersion: repo.version,
-      reviewedSha: result.sha,
-      deliveryId: result.deliveryId,
-      confirmed: true,
-    },
-  });
-  assert.ok(apply.ok(), await apply.text());
-  assert.equal(git('rev-parse', 'HEAD'), result.sha);
   assert.deepEqual(errors, []);
 
   const editorNodes = p.locator('.studio-tab-pane:visible .react-flow__node');
@@ -454,13 +475,13 @@ try {
   await editorNodes.locator('[data-handleid="design"].source').dragTo(contentRow);
   await contentRow.getByText(/来自.*需求分析/).waitFor();
   await contentRow.getByRole('combobox').selectOption('literal');
-  const affected = p.getByRole('dialog', { name:'确认端口变更' });
+  const affected = p.getByRole('dialog', { name: '确认端口变更' });
   await affected.getByText('取消').click();
-  await affected.waitFor({state:'detached'});
+  await affected.waitFor({ state: 'detached' });
   await contentRow.getByText(/来自.*需求分析/).waitFor();
   await button('撤销').click();
   await button('撤销').click();
-  await contentRow.waitFor({state:'detached'});
+  await contentRow.waitFor({ state: 'detached' });
   await editorNodes.and(p.locator('[data-id="execution"]')).dblclick();
   const lead = editorNodes.and(p.locator('[data-id="lead"]'));
   await lead.click();
@@ -468,8 +489,13 @@ try {
   assert.equal(await button('添加总结调用').count(), 0);
   await editorNodes.and(p.locator('[data-id="concat"]')).click();
   await cardTab('属性').click();
-  assert.deepEqual(await p.locator('.studio-card:visible .port-editor').getByLabel('端口名称').evaluateAll(
-    nodes => nodes.map(node => (node as HTMLInputElement).value)), ['编排器总结', '审查结论']);
+  assert.deepEqual(
+    await p
+      .locator('.studio-card:visible .port-editor')
+      .getByLabel('端口名称')
+      .evaluateAll((nodes) => nodes.map((node) => (node as HTMLInputElement).value)),
+    ['编排器总结', '审查结论'],
+  );
   await editorNodes.and(p.locator('[data-id="out"]')).click();
   await cardTab('属性').click();
   const exitPorts = p.locator('.studio-card:visible .port-editor');
@@ -524,7 +550,7 @@ try {
   assert.ok(await button('撤销').isDisabled());
   assert.ok(await p.locator('.studio-run-btn').isDisabled());
   assert.equal(await p.locator('.studio-card, .studio-card-restore').count(), 0);
-  assert.ok(await overview.locator('.overview-box').count()>4);
+  assert.ok((await overview.locator('.overview-box').count()) > 4);
   await button('工作流全览').click();
   assert.equal(await label.inputValue(), '临时设计草稿');
   assert.equal(await viewport.getAttribute('style'), transform);
@@ -559,14 +585,16 @@ try {
   assert.equal(await p.locator('.process-divider').getByText('标题', { exact: true }).count(), 0);
   const narrow = await p.addStyleTag({ content: '.run-node { width: 260px !important; }' });
   for (const label of [topicCard.locator('li > span'), p.locator('.process-speaker strong').first()]) {
-    assert.ok(await label.evaluate(el => {
-      const original = el.textContent;
-      el.textContent = 'LongName'.repeat(20);
-      const parent = el.parentElement!;
-      const fits = parent.scrollWidth <= parent.clientWidth + 1;
-      el.textContent = original;
-      return fits;
-    }));
+    assert.ok(
+      await label.evaluate((el) => {
+        const original = el.textContent;
+        el.textContent = 'LongName'.repeat(20);
+        const parent = el.parentElement!;
+        const fits = parent.scrollWidth <= parent.clientWidth + 1;
+        el.textContent = original;
+        return fits;
+      }),
+    );
   }
   await p.keyboard.press('Escape');
   await topicCard.waitFor({ state: 'hidden', timeout: 3000 });
@@ -574,24 +602,32 @@ try {
   await p.locator('.run-node-title').click();
   await topicCard.waitFor({ state: 'hidden', timeout: 3000 });
   // The process opens at the latest reply. Scroll back to mount the first round.
-  await p.locator('.process-body').evaluate(el => { el.scrollTop = 0; });
-  const speech = p.locator('.process-text').filter({ hasText: '确认'.repeat(100) }).first();
+  await p.locator('.process-body').evaluate((el) => {
+    el.scrollTop = 0;
+  });
+  const speech = p
+    .locator('.process-text')
+    .filter({ hasText: '确认'.repeat(100) })
+    .first();
   await speech.getByRole('button', { name: '展开全文' }).click({ timeout: 5000 });
   assert.equal(await speech.locator('.process-preview').count(), 0);
   await speech.locator('table').waitFor({ timeout: 3000 });
-  assert.ok(await speech.evaluate(el => el.scrollWidth <= el.clientWidth + 1));
-  await narrow.evaluate(el => el.parentNode?.removeChild(el));
+  assert.ok(await speech.evaluate((el) => el.scrollWidth <= el.clientWidth + 1));
+  await narrow.evaluate((el) => el.parentNode?.removeChild(el));
   await speech.getByRole('button', { name: '收起' }).click();
   assert.equal(await speech.locator('.process-preview').count(), 1);
   const avatar = speech.locator('.process-avatar');
   assert.ok(await avatar.isVisible());
-  assert.equal(await avatar.innerText(), Array.from(await speech.locator('.process-speaker strong').innerText())[0]);
+  assert.equal(
+    await avatar.innerText(),
+    Array.from(await speech.locator('.process-speaker strong').innerText())[0],
+  );
   const compression = p.locator('.process-compression');
   await compression.getByText(/上下文已压缩.*2 条历史消息/).click();
   await compression.getByText(/预计输入从/).waitFor();
   assert.doesNotMatch(await p.locator('.process-body').innerText(), /历史摘要仅用于模型输入/);
   assert.deepEqual(errors, []);
-  console.log('通过单图软件开发、团队审批、两个组合帧、历史、受审下载与快进确认');
+  console.log('通过单图软件开发、团队审批、两个组合帧、历史、原地返工和独立审查');
 } catch (e) {
   console.error(errors, (await p.locator('body').innerText()).slice(0, 1500));
   throw e;

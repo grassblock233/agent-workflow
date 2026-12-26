@@ -33,12 +33,9 @@ function restore(report: ReviewDetails, raw?: string): ReviewReply {
     decisions: issues.map((i) => ({
       issueId: i.id,
       action:
-        policy.acceptRisk && i.inheritedRisk
-          ? 'accept_risk'
-          : policy.initial === 'all' || (policy.initial === 'critical' && i.severity === 'critical')
+          policy.initial === 'all' || (policy.initial === 'critical' && i.severity === 'critical')
             ? 'fix'
             : 'defer',
-      reason: i.inheritedRisk,
     })),
   };
 }
@@ -59,7 +56,7 @@ export default function ReviewConfirmation({ report, raw, disabled, save }: Prop
   const edit = (patch: Partial<ReviewReply>) => save({ ...reply, ...patch, requestId: '' });
   function send(action: ReviewReply['action']) {
     const reason =
-      action === 'recheck' ? window.prompt('对同一候选重新取证，可填写复审理由', '') : reply.reason;
+      action === 'recheck' ? window.prompt('对当前工作区重新取证，可填写复审理由', '') : reply.reason;
     if (reason === null || (action === 'cancel' && !window.confirm('终止整个运行？'))) return;
     save(
       {
@@ -194,7 +191,7 @@ export default function ReviewConfirmation({ report, raw, disabled, save }: Prop
                       checked={d.action === 'accept_risk'}
                       onChange={(e) => update({ action: e.target.checked ? 'accept_risk' : 'defer' })}
                     />
-                    接受风险（限相同设计和相关实现）{issue.inheritedRisk && ' · 沿用上轮'}
+                    接受本次风险
                   </label>
                 )}
                 {d.action === 'accept_risk' && (
@@ -303,10 +300,10 @@ export default function ReviewConfirmation({ report, raw, disabled, save }: Prop
           终止
         </button>
       </div>
-      {!policy.acceptRisk && <small>回边配置不允许接受风险或未受审结束。</small>}
+      {!policy.acceptRisk && <small>回边配置不允许接受风险或接受当前结果。</small>}
       {accepting && (
         <fieldset>
-          <legend>未受审结束，以下风险仍未解决</legend>
+          <legend>接受当前结果，以下风险仍未解决</legend>
           {issues.map((i) => (
             <p key={i.id}>
               {i.title} · {i.impact || i.reason}

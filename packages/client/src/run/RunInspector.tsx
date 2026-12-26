@@ -276,7 +276,7 @@ export function NodeInspector({
           {slot.originalDecision && <details className="run-inspector-section">
             <summary>原判断输出</summary><pre>{toText(slot.originalDecision)}</pre>
           </details>}
-          {review && <ReviewHistory review={review} interactions={view.interactions}/>}
+          {review && <ReviewHistory review={review}/>}
           {slot.reason && (slot.reason !== 'interaction' || !pending.length) && (
             <RunNotice key={JSON.stringify([slot.id, slot.reason])} kind="reason" text={slot.reason} />
           )}

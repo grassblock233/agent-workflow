@@ -34,7 +34,7 @@ const script = await build({
     contents:
       "import { createRoot } from 'react-dom/client'; import { Todo } from './packages/client/src/approval/Todo';" +
       "import { ReviewHistory } from './packages/client/src/run/ReviewHistory';" +
-      'const root = createRoot(document.body); window.showHistory = (review, interactions) => root.render(<ReviewHistory review={review} interactions={interactions}/>);' +
+      'const root = createRoot(document.body); window.showHistory = (review) => root.render(<ReviewHistory review={review}/>);' +
       'root.render(<Todo online item={' +
       JSON.stringify(item) +
       '} refresh={()=>{}} onClose={()=>{}}/>);',
@@ -82,7 +82,7 @@ try {
   assert.equal(await page.getByPlaceholder(/逐项指示/).inputValue(), '采用统一校验');
   await fixes.nth(1).check();
   await page
-    .getByRole('checkbox', { name: /接受风险/ })
+    .getByRole('checkbox', { name: /接受本次风险/ })
     .nth(3)
     .check();
   await page.getByPlaceholder('必填风险理由').fill('保持现状');
@@ -103,21 +103,17 @@ try {
         {
           reply,
           issues,
-          candidate: 'deadbeef',
+          generation: 1,
           text: '完整审查原文',
-          changes: ['guard.ts'],
           checks: [{ revisionId: 'R1', resolved: true, result: '已验证双击', evidenceRefs: ['run'] }],
           evidence: [{ ref: 'run', tool: 'shell', success: true }],
         },
-        [{ id: 'diff', kind: 'revision_scope', details: { sha: 'deadbeef', diff: '+preventDuplicate()' } }],
       ),
     { reply: receipt, issues },
   );
   await page.getByText('完整审查原文').waitFor();
   await page.getByText(/参数校验 · 修复/).waitFor();
   await page.getByText(/已验证双击/).waitFor();
-  await page.getByText('核对实际差异').click();
-  await page.getByText('+preventDuplicate()').waitFor();
 } finally {
   await browser.close();
 }

@@ -57,7 +57,7 @@ export async function executeLegacyCommand(service: Service, request: LegacyRequ
   const { method, name, id, verb, operation, action, command, target, key, body } = request;
   if (name === 'runs' && !id && method === 'POST')
     return service.start(body as Parameters<Service['start']>[0], { subject: 'local', command, target, key, body });
-  // Run read-only Git probes outside SQLite. A previous receipt still takes precedence.
+  // Defer validation errors until after the receipt lookup.
   const retry = name === 'runs' && id && method === 'POST' && verb === 'retry' && !operation
     ? await service.prepareRetry(id, body).catch(error => () => { throw error; })
     : undefined;

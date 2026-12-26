@@ -196,10 +196,8 @@ export function issuesFor(
       id: 'run-paused',
       severity: 'warn',
       code: 'RUN_PAUSED',
-      title: snapshot.reason === 'GIT_BASE_UNAVAILABLE' ? '无法读取启动时的 Git 仓库或提交' : '运行已暂停：' + snapshot.reason,
-      detail: snapshot.reason === 'GIT_BASE_UNAVAILABLE'
-        ? '请恢复原仓库和提交后重新核对。'
-        : '解除阻塞后会由服务重新核验并恢复；无需手动继续。',
+      title: '运行已暂停：' + snapshot.reason,
+      detail: '解除阻塞后会由服务重新核验并恢复；无需手动继续。',
       runId: snapshot.id,
       action: 'run',
     });
@@ -318,7 +316,6 @@ const traceLabels: Record<string, string> = {
   'team.failed': '成员失败',
   'team.stopped': '停止成员',
   'team.removed': '移除成员',
-  'agent-execution.delivery': 'Agent 执行交付',
 };
 
 export function traceLabel(entry: Trace): string {

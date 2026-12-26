@@ -16,7 +16,6 @@ export function environment(t: TestContext, responses: Parameters<typeof scripte
     open({
       templates: resolve('templates'),
       filename: join(root, 'db'),
-      worktrees: join(root, 'worktrees'),
       client: (m) => ({ ...client, model: m }),
       defaults: {
         provider: { name: 'fixture', baseURL: model.baseURL, protocol: 'chat' },

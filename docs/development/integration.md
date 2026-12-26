@@ -47,7 +47,6 @@
 | `PUT /interactions/:id/draft`、`POST /interactions/:id/answer` | 业务草稿与正式回答分离，审批类型单独验证 |
 | `GET /projects/:id/library/skills/:skillKey/references` | 查询当前角色、节点与活动运行的实际引用，详情和删除预览共用 |
 | `/mcp/servers`、`/mcp/servers/:connectionId` | 保留当前服务配置、探测、连接状态及写入保护 |
-| `GET /workspaces/:id/git` | 基线检查的仓库根目录要求，返回分支、HEAD、变更与暂存文件 |
 | `GET /workspaces/:id/git/changes` | 右侧页签的只读文件清单，按工程目录裁剪 |
 | `/projects/:id/terminals` 集合与子路径 | 工程终端会话的列出、创建、事件、输入、尺寸与关闭 |
 
@@ -115,7 +114,7 @@
 
 ## 4. Git 文件清单
 
-`GET /workspaces/:id/git/changes` 只读取当前工程的文件级状态，不触发初始化或提交。原基线和交付接口保留仓库根目录要求。
+`GET /workspaces/:id/git/changes` 只读取当前工程的文件级状态，不触发初始化或提交。
 
 服务端从已授权工作区解析实际工程目录，识别所属工作树。查询范围以工程目录为界，不接受客户端指定其他目录。按完整路径组件判断归属，避免 `app/` 误匹配 `app-old/`。使用可区分文件名边界的状态数据，包含空格、换行或中文的路径均保持原值。对重命名的两端分别核对范围，跨界时按[工程目录规则](../guides/workspace.md#11-工程是仓库子目录时)只返回范围内一端。
 

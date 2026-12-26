@@ -71,8 +71,8 @@
                       "required": true
                     },
                     {
-                      "id": "candidate",
-                      "label": "候选提交说明",
+                      "id": "summary",
+                      "label": "编排器总结",
                       "required": true
                     }
                   ],
@@ -92,7 +92,7 @@
                       "required": true
                     }
                   ],
-                  "question": "审查者是否明确认定当前候选满足设计要求并可交付？",
+                  "question": "审查者是否明确认定工作区当前实现满足设计要求？",
                   "passThrough": "review"
                 }
               },
@@ -153,7 +153,7 @@
                 ],
                 "to": [
                   "reviewer",
-                  "candidate"
+                  "summary"
                 ]
               },
               {

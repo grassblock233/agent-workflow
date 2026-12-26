@@ -29,10 +29,9 @@ import {
 } from '../src/team/board';
 import { supplementMember } from '../src/team/plan';
 
-function task(id: string, tree = id, depends: string[] = []) {
+function task(id: string, depends: string[] = []) {
   return {
     id,
-    tree,
     depends,
     member: id,
     title: id,
@@ -56,12 +55,12 @@ function draft(): Board {
   for (const name of ['A', 'B', 'C']) propose(board, { name, template: 'executor' });
   putTask(board, task('A'));
   putTask(board, task('B'));
-  putTask(board, task('C', 'B', ['B']));
+  putTask(board, task('C', ['B']));
   return board;
 }
 test('修订任务必须声明获准 ID 和文件，执行中扩大范围要求重新审批', () => {
   const board = draft();
-  board.revisionScope = { sha:'base', tasks:[{id:'R1',text:'校验'}] };
+  board.revisionScope = { tasks:[{id:'R1',text:'校验'}] };
   const a = { ...task('A'), files:['src/a.ts'], revisionIds:['R1'] };
   assert.throws(() => putTask(board,{...a,revisionIds:['R2']},1),/REVISION_SCOPE_REQUIRED/);
   assert.throws(() => putTask(board,{...a,files:[]},1),/REVISION_SCOPE_REQUIRED/);
@@ -94,17 +93,17 @@ test('计划确认绑定原文和版本，修改不激活团队，旧确认及�
   assert.throws(() => activate(board, () => assert.fail()), /PLAN_STALE/);
   assert.deepEqual(board.teams, []);
 });
-test('增改失败保留原草稿，串行工作树依赖在定稿时检查', () => {
+test('增改失败保留原草稿，无依赖任务可同时定稿', () => {
   const b = draft(),
     snapshot = structuredClone(b);
   assert.throws(() => putTask(b, task('A')), /DUPLICATE/);
   assert.throws(() => putTask(b, task('D')), /UNKNOWN_MEMBER/);
-  assert.throws(() => putTask(b, task('A', 'A', ['D']), 1), /UNKNOWN_DEPENDENCY/);
-  assert.throws(() => putTask(b, task('B', 'B', ['C']), 1), /CYCLIC/);
+  assert.throws(() => putTask(b, task('A', ['D']), 1), /UNKNOWN_DEPENDENCY/);
+  assert.throws(() => putTask(b, task('B', ['C']), 1), /CYCLIC/);
   assert.throws(() => putTask(b, task('B'), 2), /PLAN_STALE/);
   assert.deepEqual(b, snapshot);
-  putTask(b, task('C', 'B'), 1);
-  assert.throws(() => finalize(b), /WORKTREE_CONFLICT/);
+  putTask(b, task('C'), 1);
+  assert.doesNotThrow(() => finalize(b));
 });
 test('角色资格与明确执行者在定稿时校验', () => {
   const one = draft();
@@ -251,17 +250,17 @@ test('分派只接受已认领任务，进展校验修订并释放分派', () =>
   assert.throws(() => progress(team, b, 'A', revision, '冒名'), /TASK_FORBIDDEN/);
   assert.equal(progress(team, a, 'A', revision, '完成编码'), revision + 1);
   assert.throws(() => progress(team, a, 'A', revision, '重放'), /PLAN_STALE/);
-  settle(team, workA, '完成', { sha: 'sha-a', unchanged: false });
+  settle(team, workA, '完成', { result: '完成-a' });
   assert.equal(team.members[0].status, 'idle');
-  assert.equal(team.tasks[0].sha, 'sha-a');
+  assert.equal(team.tasks[0].result, '完成-a');
   assert.equal(team.tasks[0].assignment, undefined);
   // B 提交核验后，C 才可认领并分派。
-  settle(team, workB, '完成', { sha: 'sha-b', unchanged: false });
+  settle(team, workB, '完成', { result: '完成-b' });
   claimTask(board, team, c, 'i2', 'cc2', 'C', team.tasks[2].revision);
   const workC = assign(board, team, c, 'C');
   assert.equal(workC.task, 'C');
-  settle(team, workC, '完成', { sha: 'sha-c', unchanged: false });
-  assert.equal(team.tasks.every((task) => task.sha), true);
+  settle(team, workC, '完成', { result: '完成-c' });
+  assert.equal(team.tasks.every((task) => task.result), true);
 });
 test('并发只约束工作调用：协调调用与等待不占名额', () => {
   const b: Board = {
@@ -296,11 +295,11 @@ test('并发只约束工作调用：协调调用与等待不占名额', () => {
   const workB = assign(b, team, memberB, 'B');
   assert.equal(workB.task, 'B');
   team.members[0].status = 'running';
-  settle(team, workA, '完成', { sha: 'sha-a', unchanged: false });
-  settle(team, workB, '完成', { sha: 'sha-b', unchanged: false });
-  assert.equal(team.tasks.every((task) => task.sha), true);
+  settle(team, workA, '完成', { result: '完成-a' });
+  settle(team, workB, '完成', { result: '完成-b' });
+  assert.equal(team.tasks.every((task) => task.result), true);
 });
-test('释放与改派保持归属与修订，已核验任务不能再改派', () => {
+test('释放与改派保持归属与修订，已完成任务不能再改派', () => {
   const { board, team, a, b } = approved();
   claimTask(board, team, a, 'i', 'ca', 'A', 1);
   assert.throws(() => assign(board, team, b, 'A'), /TASK_FORBIDDEN/);
@@ -312,9 +311,9 @@ test('释放与改派保持归属与修订，已核验任务不能再改派', ()
   const work = assign(board, team, b, 'A');
   // 执行中禁止直接改派；调用方必须先停止旧调用并清空分派。
   assert.throws(() => reassignTask(board, team, 'A', a), /TASK_RUNNING/);
-  settle(team, work, '完成', { sha: 'sha-a', unchanged: false });
-  assert.throws(() => reassignTask(board, team, 'A', a), /TASK_VERIFIED/);
-  assert.throws(() => claimTask(board, team, a, 'i', 'ca2', 'A', team.tasks[0].revision), /TASK_VERIFIED/);
+  settle(team, work, '完成', { result: '完成-a' });
+  assert.throws(() => reassignTask(board, team, 'A', a), /TASK_COMPLETED/);
+  assert.throws(() => claimTask(board, team, a, 'i', 'ca2', 'A', team.tasks[0].revision), /TASK_COMPLETED/);
   // 未执行任务可由编排器改派给其他合格成员，归属与修订一次写入。
   claimTask(board, team, a, 'i', 'ca3', 'B', team.tasks[1].revision);
   const beforeReassign = team.tasks[1].revision;
@@ -322,7 +321,7 @@ test('释放与改派保持归属与修订，已核验任务不能再改派', ()
   assert.equal(moved.owner, b);
   assert.equal(moved.revision, beforeReassign + 1);
 });
-test('补充任务校验批准范围、依赖环与工作树顺序，计划摘要不变', () => {
+test('补充任务校验批准范围、依赖环，计划摘要不变', () => {
   const { board, team, a, b } = approved();
   const before = JSON.stringify(board.plans[0]);
   const digest = board.plans[0].digest;
@@ -331,7 +330,6 @@ test('补充任务校验批准范围、依赖环与工作树顺序，计划摘�
     title: '补充',
     description: '补充测试',
     member: 'B',
-    tree: 'A',
     depends: ['A'],
     target: '测试',
     verification: '运行测试',
@@ -349,11 +347,7 @@ test('补充任务校验批准范围、依赖环与工作树顺序，计划摘�
   // 同调用重放不新增。
   assert.equal(addTask(board, team, { kind: 'member', id: a }, base, 'key-D').id, 'D');
   assert.equal(team.tasks.filter((t) => t.id === 'D').length, 1);
-  // 新工作树、缺依据或新角色需要重规划。
-  assert.throws(
-    () => addTask(board, team, { kind: 'member', id: a }, { ...base, id: 'E', tree: 'NEW' }, 'k'),
-    /REPLAN_REQUIRED/,
-  );
+  // 缺依据或新角色需要重规划。
   assert.throws(
     () => addTask(board, team, { kind: 'member', id: a }, { ...base, id: 'E', basis: 'missing' }, 'k'),
     /REPLAN_REQUIRED/,
@@ -371,11 +365,6 @@ test('补充任务校验批准范围、依赖环与工作树顺序，计划摘�
     () => addTask(board, team, { kind: 'member', id: a }, { ...base, id: 'A' }, 'k'),
     /DUPLICATE/,
   );
-  // 同树任务必须可比较：E 与 B、C 都在 B 树，却只依赖 A。
-  assert.throws(
-    () => addTask(board, team, { kind: 'member', id: a }, { ...base, id: 'E', tree: 'B', depends: ['A'] }, 'k'),
-    /WORKTREE_UNORDERED/,
-  );
 });
 test('就绪提示与认领分开记录，通知不产生消息也不唤醒', () => {
   const { board, team, a, b } = approved();
@@ -390,13 +379,13 @@ test('就绪提示与认领分开记录，通知不产生消息也不唤醒', ()
       ['B', 1],
     ],
   );
-  // 已核实前置后才会提示 C。
+  // 前置任务完成后才会提示 C。
   claimTask(board, team, a, 'i', 'ca', 'A', 1);
   const workA = assign(board, team, a, 'A');
-  settle(team, workA, '完成', { sha: 'sha-a', unchanged: false });
+  settle(team, workA, '完成', { result: '完成-a' });
   claimTask(board, team, b, 'i', 'cb', 'B', 1);
   const workB = assign(board, team, b, 'B');
-  settle(team, workB, '完成', { sha: 'sha-b', unchanged: false });
+  settle(team, workB, '完成', { result: '完成-b' });
   announceReady(board, team);
   assert.ok(team.notices?.some((notice) => notice.task === 'C' && notice.revision === 1));
   assert.equal(team.messages.length, 0);
@@ -474,7 +463,7 @@ test('团队关闭状态拒绝新任务，旧代消息不能转给新团队', ()
   const { board, team, a } = approved();
   claimTask(board, team, a, 'i', 'ca', 'A', 1);
   const work = assign(board, team, a, 'A');
-  settle(team, work, '完成', { sha: 'sha-a', unchanged: false });
+  settle(team, work, '完成', { result: '完成-a' });
   team.status = 'closing';
   assert.throws(
     () =>
@@ -482,7 +471,7 @@ test('团队关闭状态拒绝新任务，旧代消息不能转给新团队', ()
         board,
         team,
         { kind: 'member', id: a },
-        { id: 'X', title: 'x', description: 'x', member: 'A', tree: 'A', depends: [], target: 'x', verification: 'x', basis: 'A' },
+        { id: 'X', title: 'x', description: 'x', member: 'A', depends: [], target: 'x', verification: 'x', basis: 'A' },
         'x',
       ),
     /TEAM_CLOSING/,
@@ -496,4 +485,16 @@ test('团队关闭状态拒绝新任务，旧代消息不能转给新团队', ()
   assert.equal(next.generation, 2);
   assert.throws(() => send(board, next, board.instance, a, 'old', '旧代'), /MEMBER_FORBIDDEN/);
   assert.throws(() => userMessage(board, team.id, next.members[0].id, '旧代', 'old'), /TEAM_CHANGED/);
+});
+
+test('报告后任务修订已失效，原分派不能登记结果或解除依赖', () => {
+  const { board, team, b } = approved();
+  claimTask(board, team, b, 'inv', 'claim-B', 'B', 1);
+  const work = assign(board, team, b, 'B');
+  const task = team.tasks.find((t) => t.id === 'B')!;
+  work.report = '原分派的报告';
+  task.revision++;
+  assert.throws(() => settle(team, work, '完成', { result: work.report! }), /TASK_STALE/);
+  assert.equal(task.result, undefined);
+  assert.equal(taskView(team, team.tasks.find((t) => t.id === 'C')!).state, 'pending');
 });

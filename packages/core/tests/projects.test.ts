@@ -124,7 +124,7 @@ test('模板摘要与模板工程创建：结构、业务文件不变、复制�
     ['analyst', 'designer', 'requirements-reviewer', 'facilitator'],
   );
   const swSummary = summaries.find((row) => row.id === 'software-development')!;
-  assert.deepEqual(swSummary.prerequisites, ['model', 'credential', 'git']);
+  assert.deepEqual(swSummary.prerequisites, ['model', 'credential']);
   assert.deepEqual(
     swSummary.workflows.map((row) => row.id),
     ['software-development'],

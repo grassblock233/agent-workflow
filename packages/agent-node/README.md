@@ -70,7 +70,7 @@ await dispose(agent, 'review');
 | `resultBudget` | 每份助手响应的工具结果预算，默认 100,000 个 Unicode 码点，允许非负安全整数 |
 | `context` | [上下文策略](../context/README.md)，可调整窗口、压缩触发比和总结重点 |
 | `inputs` | 外部输入端口声明：名称、类型（String/Number/Boolean/JSON/File/Directory）、必填、说明和默认值；名称唯一 |
-| `outputs` | 命名输出声明：名称、类型、必填、说明和种类（reply/text/json/files/plan/worktree）；不能使用保留名 `text`/`data` |
+| `outputs` | 命名输出声明：名称、类型、必填、说明和种类（reply/text/json/files/plan）；不能使用保留名 `text`/`data` |
 | `agentManage` | 是否声明成员管理能力；正式运行于成员管理作用域时由宿主绑定成员管理工具，见 [Core 成员管理](../core/README.md#成员管理动态执行与图编辑) |
 | `graphEdit` | 是否声明子图编辑能力；正式运行于图编辑作用域时由宿主绑定 `read_graph` 与 `edit_graph` |
 
@@ -178,7 +178,7 @@ flowchart TD
 <a id="known-limitations-and-deferred-work"></a>
 ## 已知限制
 
-本包不调度其他节点，不自动去重模型新发起的同参数调用。宿主负责向在途请求传递 `host.signal`、清理所属进程、核对外部效果及复核权限。取消无法撤销已经写入的文件和 Git 提交。
+本包不调度其他节点，不自动去重模型新发起的同参数调用。宿主负责向在途请求传递 `host.signal`、清理所属进程、核对外部效果及复核权限。取消无法撤销已经写入的文件。
 
 -----
 

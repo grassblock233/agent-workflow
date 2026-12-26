@@ -64,7 +64,6 @@ const service = new Service({
   templates: resolve('templates'),
   filename: join(root, 'state.db'),
   stateDir: join(root, 'state'),
-  worktrees: join(root, 'worktrees'),
   client: (m) => ({ ...fixture.client, model: m }),
   defaults: {
     provider: { name: 'fixture', baseURL: model.baseURL, protocol: 'chat' },
@@ -1284,7 +1283,7 @@ try {
     wsNow.version,
   );
   await waitStatus('pause-flow', ['paused'], '禁用必需技能触发系统暂停');
-  await page.locator('.studio-run-mode').filter({ hasText: '已暂停' }).waitFor({ timeout: 20000 });
+  await page.locator('.studio-run-mode').filter({ hasText: '系统暂停' }).waitFor({ timeout: 20000 });
   assert.equal(await page.getByRole('button', { name: '终止', exact: true }).count(), 1);
   assert.equal(await card.count(), 1, '系统暂停期间保留问题卡与待办');
   await bottomTab('问题').click();

@@ -10,7 +10,7 @@ export async function reviewLive(
   s: Service,
   project: string,
   id: string,
-  stage: 'submit' | 'scope' | 'history',
+  stage: 'submit' | 'history',
   additionOnly: boolean,
 ) {
   const app = createHttp(s).use(express.static(resolve(process.env.WEAVE_E2E_DIST || 'dist')));
@@ -27,7 +27,6 @@ export async function reviewLive(
     const snap = () => s.snapshot(id);
     const btn = (name: string) => p.getByRole('button', { name, exact: true });
     const original = snap().boards![0].reviews![0].text;
-    const choice = additionOnly ? '确认范围' : '允许本次变更';
     if (stage === 'history') {
       await p.locator('.react-flow__node[data-id="execution"]:visible').dblclick();
       await p.locator('.react-flow__node[data-id="reviewer"]:visible').click();
@@ -35,11 +34,6 @@ export async function reviewLive(
       await p.locator('.studio-card-tabs').getByRole('tab', { name: '运行' }).click();
       const panel = p.locator('.run-inspector-section').filter({ hasText: '独立审查' }).first();
       await panel.getByText(/R1 · 已修复/).waitFor();
-      assert.match(await panel.innerText(), /guard.cjs/);
-      await panel.getByText('核对实际差异', { exact: true }).click();
-      assert.match(await panel.innerText(), /pending/);
-      assert.ok((await panel.innerText()).includes(choice));
-      if (!additionOnly) assert.match(await panel.innerText(), /主题配置与防重复提交无关/);
       await panel.getByText('验证证据').click();
       assert.match(await panel.innerText(), /shell/);
       await p.getByRole('combobox', { name: '切换轮次' }).click();
@@ -59,21 +53,6 @@ export async function reviewLive(
     const d = p.locator('dialog.pending-interaction'),
       submit = d.getByRole('button', { name: /确认打回/ });
 
-    if (stage === 'scope') {
-      await d.getByText('完整差异').waitFor();
-      if (!additionOnly) {
-        assert.match(await d.innerText(), /guard.cjs · 新版第 2 行/);
-        assert.match(await d.innerText(), /主题配置与防重复提交无关/);
-        assert.match(await d.innerText(), /改变界面配色/);
-      }
-      await d.getByRole('radio', { name: choice, exact: true }).check();
-      const [res] = await Promise.all([
-        p.waitForResponse((r) => r.url().endsWith('/answer')),
-        d.getByRole('button', { name: '提交回答' }).click(),
-      ]);
-      assert.ok(res.ok(), await res.text());
-      return;
-    }
     await submit.waitFor();
     assert.equal(await d.locator('legend').count(), 4);
     await d.getByText('查看原始审查').click();
@@ -108,7 +87,7 @@ export async function reviewLive(
     else {
       await f.nth(1).check();
       await d
-        .getByRole('checkbox', { name: /接受风险/ })
+        .getByRole('checkbox', { name: /接受本次风险/ })
         .nth(3)
         .check();
       await d.getByPlaceholder('必填风险理由').fill('保持现状');
@@ -121,7 +100,6 @@ export async function reviewLive(
     assert.doesNotMatch(await list.innerText(), /建议-[23]|撤销批注/);
     assert.equal(snap().boards![0].teams.length, 1);
     assert.match(await p.locator('body').innerText(), /已打回 0 次/);
-    assert.ok(snap().boards![0].trees.every((x) => !x.writer));
 
     const [res] = await Promise.all([p.waitForResponse((r) => r.url().endsWith('/answer')), submit.click()]);
     assert.ok(res.ok(), await res.text());

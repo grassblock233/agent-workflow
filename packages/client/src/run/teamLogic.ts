@@ -25,7 +25,6 @@ export type TeamEntry = TeamBoardView['teams'][number];
 export type TeamMember = TeamEntry['members'][number];
 export type TeamMessage = TeamEntry['messages'][number];
 export type TeamAssignment = TeamEntry['assignments'][number];
-export type TeamTree = TeamBoardView['trees'][number];
 
 export const TEAM_ORCHESTRATOR_ID = '@orchestrator';
 export const TEAM_ORCHESTRATOR_NAME = '编排器';
@@ -294,9 +293,9 @@ export function teamMemberName(
   return team?.members.find((entry) => entry.id === id)?.name;
 }
 
-export type TeamTaskStatus = 'verified' | 'blocked' | 'waiting' | 'running' | 'claimed' | 'unclaimed';
+export type TeamTaskStatus = 'completed' | 'blocked' | 'waiting' | 'running' | 'claimed' | 'unclaimed';
 export const TEAM_TASK_STATUS_LABELS: Record<TeamTaskStatus, string> = {
-  verified: '已核验',
+  completed: '已完成',
   blocked: '阻塞',
   waiting: '等待',
   running: '执行中',
@@ -310,7 +309,7 @@ export const TEAM_TASK_STATUS_LABELS: Record<TeamTaskStatus, string> = {
  */
 export function teamTaskStatus(task: TeamTaskView, preview = false): { state: TeamTaskStatus; label: string } {
   let state: TeamTaskStatus;
-  if (task.sha) state = 'verified';
+  if (task.result) state = 'completed';
   else if (task.blocker) state = 'blocked';
   else if (task.wait) state = 'waiting';
   else if (task.assignment) state = 'running';
@@ -386,33 +385,6 @@ export function teamTaskBasis(task: TeamTaskView, tasks: readonly TeamTaskView[]
   return found ? `${found.title}（${task.basis}）` : task.basis;
 }
 
-/** Tree record for the selected plan version/generation, falling back to the task tree id. */
-export function teamTaskTree(
-  task: TeamTaskView,
-  board: TeamBoardView | undefined,
-  planVersion: number | undefined,
-  teamId?: string,
-): TeamTree | undefined {
-  if (!board?.trees || !task.tree) return undefined;
-  const all = board.trees.filter((tree) => tree.id === task.tree);
-  // The same logical tree can be re-leased in a later rebuilding generation. Prefer the lease
-  // bound to the selected team; older projections without `team` keep the previous fallback.
-  const scoped = teamId ? all.filter((tree) => !tree.team || tree.team === teamId) : all;
-  const matches = scoped.length ? scoped : all;
-  const byVersion = matches.find((tree) => tree.version === planVersion);
-  return byVersion ?? matches.at(-1);
-}
-
-export function teamTreeWriterLabel(
-  tree: TeamTree | undefined,
-  team: TeamEntry | undefined,
-  board?: TeamBoardView,
-): string | undefined {
-  if (!tree?.writer) return undefined;
-  const assignment = team?.assignments.find((entry) => entry.id === tree.writer);
-  if (assignment) return teamMemberName(assignment.member, board, team) ?? assignment.member;
-  return tree.writer;
-}
 
 /* ------------------------------------------------------------------ dependencies */
 
@@ -436,9 +408,9 @@ export type TeamTaskPair = {
   toNodeId: string;
   fromName: string;
   toName: string;
-  /** The prerequisite task has been verified. */
+  /** The prerequisite task has been completed. */
   ready: boolean;
-  state: 'preview' | 'verified' | 'blocked' | 'waiting' | 'claimed' | 'running' | 'pending';
+  state: 'preview' | 'completed' | 'blocked' | 'waiting' | 'claimed' | 'running' | 'pending';
   label: string;
   blocker?: string;
   wait?: string;
@@ -450,15 +422,15 @@ export function dependencyPair(
   owners: { from: TeamNodeModel; to: TeamNodeModel },
   preview: boolean,
 ): TeamTaskPair {
-  const ready = !!fromTask.sha;
+  const ready = !!fromTask.result;
   let state: TeamTaskPair['state'];
   let label: string;
   if (preview) {
     state = 'preview';
     label = '计划预览 · 尚未执行';
-  } else if (fromTask.sha) {
-    state = 'verified';
-    label = '前置任务已核验';
+  } else if (fromTask.result) {
+    state = 'completed';
+    label = '前置任务已完成';
   } else if (fromTask.blocker) {
     state = 'blocked';
     label = '前置任务阻塞';
@@ -1204,9 +1176,7 @@ export function selectTeamTraceEntries(
   }
   if (target.allowAll && target.invocationIds.length === 0) return [...entries];
   const ids = new Set(target.invocationIds);
-  return entries.filter(row => row.type === 'team.git'
-    ? target.teamId !== undefined && detailRecord(row)?.team === target.teamId
-    : invocationMatches(row, ids));
+  return entries.filter(row => invocationMatches(row, ids));
 }
 
 export type TeamSource = 'live' | 'last' | 'snapshot' | 'none';

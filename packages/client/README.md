@@ -9,7 +9,7 @@ kind: "package-reference"
 
 [非对话节点的运行结果](src/run/WorkflowResult.tsx)按运行快照中的端口展示 Markdown 和结构化数据，出口按声明顺序纵向展示全文，每项可独立复制，详见[运行侧卡](../../docs/guides/inspector.md)。
 
-[执行计划](src/approval/PromptDetails.tsx)展示成员、逻辑树和依赖。多项[受审交付](src/delivery/Delivery.tsx)分别选择，切换后重新核对提交。
+[执行计划](src/approval/PromptDetails.tsx)展示成员、任务和依赖。
 
 「群聊讨论」分类提供需求分析副本、群聊和审查团。组合节点可进入编辑，讨论节点在属性中选择主持人、参与者、各自的模型和发言限制。模型可分别选择工程默认、跟随角色或显式指定。设置中的模型配置还可声明判断请求使用的原生 JSON 输出能力。撤销恢复节点时重新测量端口，避免旧尺寸使连线消失。
 
@@ -34,7 +34,7 @@ Weave 的 React 工作台。主入口导出 [ProjectApp](src/projects/ProjectApp
 
 [Web 入口](../../apps/web/src/index.tsx)从 `@weave/client` 导入 `ProjectApp`。应用依赖本机服务提供的同源会话。启动与调试见[Web 应用](../../apps/web/README.md)，视觉基准和断点见[工程工作台](../../docs/guides/workbench.md)。
 
-[工程 Git 待处理](src/projects/ProjectGit.tsx)由工程外壳统一检查，在底部面板分别确认初始化和首次提交。右侧「Git」页签通过 [GitChanges](src/projects/GitChanges.tsx)读取工程目录的只读变更清单。接口与交互规则见[工程 Git 变更](../../docs/guides/workspace.md)。
+右侧「Git」页签通过 [GitChanges](src/projects/GitChanges.tsx)读取工程目录的只读变更清单。接口与交互规则见[工程 Git 变更](../../docs/guides/workspace.md)。
 
 ## 工程入口
 
@@ -106,7 +106,7 @@ Weave 的 React 工作台。主入口导出 [ProjectApp](src/projects/ProjectApp
 
 ## 图编辑速查
 
-「团队」页点击成员可选中画布节点并进入「运行」。任务卡片在标题下列出负责人和前置任务，点击标题展开详情。任务字段与消息正文复用四行折叠组件，依赖箭头详情可定位到对应任务；只读视图不提供改派或依赖编辑。未清理工作树显示保留路径、原因与核对提示。[运行面板](../../docs/guides/inspector.md#4-计划与团队)将合并和清理记录归到编排器头像下，支持展开详情、按团队筛选和历史回看。
+「团队」页点击成员可选中画布节点并进入「运行」。任务卡片在标题下列出负责人和前置任务，点击标题展开详情。任务字段与消息正文复用四行折叠组件，依赖箭头详情可定位到对应任务。只读视图不提供改派或依赖编辑。详见[运行面板](../../docs/guides/inspector.md#4-计划与团队)。
 
 [文本连线编辑器](src/workflow/TextEdgeEditor.tsx)与拖线操作共用文本图草稿校验。判断器公开是、否两个分支，回边携带目标端口和自动退回次数。表单取消或校验失败时保留原图。
 

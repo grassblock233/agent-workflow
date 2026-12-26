@@ -8,19 +8,18 @@ import { dirname, join, relative, resolve, sep } from 'node:path';
  * 顶层 tests/fixtures/*.ts 是共享测试辅助代码。错误样例以 .ts.txt 存放，由测试复制到临时目录。
  */
 
-export type Phase = 'P1' | 'P2' | 'P3' | 'P4' | 'P5';
+export type Phase = 'P1' | 'P2' | 'P3' | 'P4';
 export type ImportKind = 'value' | 'type';
 export type SourceRole = 'production' | 'package-test' | 'shared-test';
 export type EdgeScope = 'production' | 'package-test';
 
-const PHASES: readonly Phase[] = ['P1', 'P2', 'P3', 'P4', 'P5'];
+const PHASES: readonly Phase[] = ['P1', 'P2', 'P3', 'P4'];
 /** 各阶段规则在对应新包出现时自动开启；也可用 AnalysisOptions.phases 显式覆盖。 */
 export const PHASE_TRIGGER_PACKAGES: Record<Phase, string> = {
   P1: '@weave/contracts',
   P2: '@weave/projects',
   P3: '@weave/http',
   P4: '@weave/runtime',
-  P5: '@weave/delivery',
 };
 
 /** P1 允许 Contracts 引用的底层类型包，见 05-p1-contracts.md §5.2；system-prompt 提供提示词段类型。 */
@@ -36,7 +35,6 @@ const P2_PROJECTS_FORBIDDEN = ['@weave/core', '@weave/http', '@weave/runtime'];
 const P3_HTTP_FORBIDDEN = ['@weave/dao', '@weave/runtime'];
 const P3_HTTP_FORBIDDEN_SYMBOLS = ['Job', 'Runtime'];
 const P4_RUNTIME_FORBIDDEN = ['@weave/core', '@weave/projects', '@weave/http', '@weave/dao'];
-const P5_DELIVERY_FORBIDDEN = ['@weave/core', '@weave/projects', '@weave/runtime'];
 const DEPENDENCY_SECTIONS = [
   'dependencies',
   'devDependencies',
@@ -983,19 +981,6 @@ export function analyzeWorkspace(rootInput: string, options: AnalysisOptions = {
         ...base,
         code: 'P4-runtime-forbidden-dependency',
         message: `P4 起 Runtime 不得导入 ${crossTarget}`,
-      });
-    }
-
-    if (
-      active.has('P5') &&
-      owner === '@weave/delivery' &&
-      crossTarget &&
-      P5_DELIVERY_FORBIDDEN.includes(crossTarget)
-    ) {
-      report({
-        ...base,
-        code: 'P5-delivery-forbidden-dependency',
-        message: `P5 起 Delivery 不得导入 ${crossTarget}`,
       });
     }
   }

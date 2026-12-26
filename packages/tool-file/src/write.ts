@@ -3,7 +3,7 @@ import { mkdir, rename, unlink, writeFile, stat, chmod } from 'node:fs/promises'
 import { dirname } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { implement, type Definition, fail, ok, schema, type ToolContext } from '@weave/tool';
-import { code, digest, load, target, sharedWrites, type FileAccess } from './paths';
+import { code, digest, load, target, type FileAccess } from './paths';
 import { parsePatch, patchText, type Op } from './patch';
 async function prepare(access: FileAccess, ops: Op[], exact: boolean) {
   const used = new Set<string>();
@@ -53,15 +53,9 @@ async function apply(
   access: FileAccess,
   ops: Op[],
   ctx: ToolContext,
-  locks: typeof sharedWrites,
   exact: boolean,
 ) {
   const paths: string[] = JSON.parse(ctx.target!);
-  try {
-    ctx.afterSave(await locks.acquire(paths));
-  } catch (e) {
-    return fail(code(e));
-  }
   const prepared = await prepare(access, ops, exact).catch((e) => code(e));
   if (typeof prepared === 'string') return fail(prepared);
   if (prepared.signature !== ctx.target) return fail('TARGET_CHANGED');
@@ -109,7 +103,7 @@ async function apply(
 const str = { type: 'string', minLength: 1 };
 export const writeDefinition = {
   name: 'write_file',
-  description: '创建或完整覆盖 UTF-8 文件',
+  description: '在共享工作区创建或完整覆盖 UTF-8 文件，修改立即生效',
   parameters: schema({ path: str, content: { type: 'string' } }),
 };
 export const patchDefinition = {
@@ -118,9 +112,9 @@ export const patchDefinition = {
     '*** Begin Patch 到 *** End Patch，使用 *** Add File:、*** Update File:、*** Delete File:、*** Move to:，@@ 分块，空格/减号/加号标识上下文、删除、新增。',
   parameters: schema({ patch: str }),
 };
-export function writes(access: FileAccess, locks = sharedWrites, exact = false) {
+export function writes(access: FileAccess, exact = false) {
   function writer<T>(definition: Definition, ops: (args: T) => Op[]) {
-    return implement<T>(definition, (args, ctx) => apply(access, ops(args), ctx, locks, exact), {
+    return implement<T>(definition, (args, ctx) => apply(access, ops(args), ctx, exact), {
       guidance: fileGuidance,
       async preflight(args) {
         try {

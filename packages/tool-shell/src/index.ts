@@ -155,7 +155,7 @@ export function createShellTools(o: Options) {
     if (o.restrictCwd) {
       const path = relative(await realpath(o.cwd), cwd);
       if (path === '..' || path.startsWith('..' + sep) || isAbsolute(path))
-        throw Error('CWD_OUTSIDE_WORKTREE');
+        throw Error('CWD_OUTSIDE_WORKSPACE');
     }
     if (!(await stat(cwd)).isDirectory()) throw Error('INVALID_CWD');
     return {

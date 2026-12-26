@@ -4,7 +4,6 @@ export type * from './catalog';
 export type * from './runs';
 export type * from './projects';
 export type * from './tools';
-export type * from './delivery';
 
 export type {
   Graph,

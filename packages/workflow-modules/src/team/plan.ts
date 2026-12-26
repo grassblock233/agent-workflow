@@ -21,70 +21,20 @@ import {
   type TaskSpec,
   type Team,
 } from './board';
-import type { Base, Tree } from '../task-execution/git';
-
-export type Lease = { tree: Tree; id: string; generation: number; writer?: string; reason?: string; team?: string };
-export type GitActivity = {
-  id: string;
-  time: string;
-  slot: string;
-  team: string;
-  action: 'merge' | 'remove';
-  branch: string;
-  tree: string;
-  path: string;
-  sources?: string[];
-  conflicts?: string[];
-  sha?: string;
-  status: 'running' | 'conflict' | 'completed' | 'retained' | 'failed';
-  reason?: string;
-};
 export type ExecutionBoard = Board & {
-  gitActivities?: GitActivity[];
   slot: string;
   scope: string;
-  base?: Base;
-  leases: Lease[];
-  candidate?: Candidate;
   reviews?: ReviewRecord[];
-  delivery?: {
-    deliveryId: string;
-    runId: string;
-    frameId: string;
-    ownerNodeId: string;
-    generation: number;
-    round: number;
-    branch: string;
-    sha: string;
-    review: ReviewRecord;
-    exit: string;
-    decision: string;
-  };
-};
-export type Candidate = {
-  branch: string;
-  sha: string;
-  team?: string;
-  version: number;
-  generation: number;
-  source: string;
-  tree: string;
-  integration: string;
-  parents: string[];
-  changes: string[];
 };
 export type ReviewRecord = {
   checks?: import('@weave/tool').RevisionCheck[];
   issues?: import('@weave/tool').ReviewIssue[];
   reply?: import('@weave/tool').ReviewReply;
   scope?: import('@weave/tool').RevisionScope;
-  changes?: string[];
   problem?: string;
   slot: string;
   instance: string;
   invocation: string;
-  integration: string;
-  candidate: string;
   generation: number;
   version: number;
   designDigest: string;
@@ -94,7 +44,7 @@ export type ReviewRecord = {
   evidence: import('@weave/tool').ReviewDetails['evidence'];
 };
 export interface TeamRuntime extends ModuleRuntime {
-  job: { interactions?: Record<string, { status: string }>; boards?: ExecutionBoard[]; repository?: Base & { branch: string | null } };
+  job: { interactions?: Record<string, { status: string }>; boards?: ExecutionBoard[] };
   closeTools(id: string): Promise<void>;
   stopCall(id: string, scope: string): Promise<void>;
 }
@@ -137,7 +87,6 @@ const fields = {
   title: nonempty,
   description: nonempty,
   member: nonempty,
-  tree: nonempty,
   depends: strings,
   target: nonempty,
   verification: nonempty,
@@ -146,41 +95,7 @@ const fields = {
   role: nonempty,
   assignee: nonempty,
 };
-const requiredTaskFields = [
-  'id',
-  'title',
-  'description',
-  'member',
-  'tree',
-  'depends',
-  'target',
-  'verification',
-];
-const supplementalTaskFields = {
-  id: nonempty,
-  title: nonempty,
-  description: nonempty,
-  member: nonempty,
-  tree: nonempty,
-  depends: strings,
-  target: nonempty,
-  verification: nonempty,
-  revisionIds: strings,
-  files: strings,
-  role: nonempty,
-  assignee: nonempty,
-  basis: nonempty,
-};
-const requiredSupplementalTaskFields = [
-  'id',
-  'title',
-  'description',
-  'tree',
-  'depends',
-  'target',
-  'verification',
-  'basis',
-];
+const requiredTaskFields = ['id', 'title', 'description', 'member', 'depends', 'target', 'verification'];
 export function checked<T>(
   name: string,
   description: string,
@@ -246,54 +161,49 @@ function planning(rt: TeamRuntime, ctx: Execution, b: ExecutionBoard, invocation
     ),
     checked<TaskSpec>(
       'create_task',
-      '新增任务，依赖已存在的任务 ID，member 用拟派名称（仅推荐，成员自行认领）。tree 只填逻辑 ID，共用树须有依赖。role 可限制角色模板，assignee 可明确限定执行者名称。',
+      '新增任务，依赖已存在的任务 ID，member 用拟派名称（仅推荐，成员自行认领）。成员共享工作区，用依赖和消息协调并行修改。role 可限制角色模板，assignee 可明确限定执行者名称。',
       schema(fields, requiredTaskFields),
       (t) => ({ revision: putTask(b, t) }),
     ),
     checked<TaskSpec & { revision: number }>(
       'update_task',
       '按修订号替换草稿任务。',
-      schema({ ...fields, revision: { type: 'integer', minimum: 1 } }, [
-        ...requiredTaskFields,
-        'revision',
-      ]),
+      schema({ ...fields, revision: { type: 'integer', minimum: 1 } }, [...requiredTaskFields, 'revision']),
       ({ revision, ...task }) => ({ revision: putTask(b, task, revision) }),
     ),
-    checked('list_tasks', '读取计划草稿、修订号和已核实成果。', schema({}), () => ({
+    checked('list_tasks', '读取计划草稿、修订号和上一版计划。', schema({}), () => ({
       draft: b.draft,
       previous: b.plans.at(-1),
-      candidate: b.candidate,
     })),
-    checked<{ reuse?: string }>(
-      'finalize_plan',
-      '提交计划后结束本次回复。修复可显式引用上轮候选完整提交。',
-      schema({ reuse: nonempty }, []),
-      ({ reuse }) => {
-        if (!b.draft) throw Error('PLAN_STALE');
-        if (reuse && reuse !== b.candidate?.sha) throw Error('INVALID_REUSE');
-        if (b.revisionScope) {
-          if (reuse !== b.revisionScope.sha) throw Error('REUSE_REQUIRED');
-          const covered = new Set(b.draft.tasks.flatMap(t => t.revisionIds ?? []));
-          if (b.revisionScope.tasks.some(t => !covered.has(t.id))) throw Error('INCOMPLETE_REVISION_SCOPE');
-          const report = b.reviews?.at(-1);
-          const omitted = report?.issues?.filter(i =>
-            !b.revisionScope!.tasks.some(t => t.issueId === i.id)) ?? [];
-          for (const task of b.draft.tasks) {
-            const proposed = [task.title,task.description,task.target,task.verification].join('\n');
-            const authorized = b.revisionScope.tasks.filter(t => task.revisionIds?.includes(t.id))
-              .map(t => [t.text,t.instruction,t.acceptance].join('\n')).join('\n');
-            if (omitted.some(issue => [issue.title,issue.suggestion].some(s =>
-              s && proposed.includes(s) && !authorized.includes(s))))
-              throw Error('REVISION_OUT_OF_SCOPE 请先说明扩大范围的原因并请求用户确认');
-          }
+    checked('finalize_plan', '提交计划后结束本次回复。返工直接修改当前工作区。', schema({}), () => {
+      if (!b.draft) throw Error('PLAN_STALE');
+      if (b.revisionScope) {
+        const covered = new Set(b.draft.tasks.flatMap((t) => t.revisionIds ?? []));
+        if (b.revisionScope.tasks.some((t) => !covered.has(t.id))) throw Error('INCOMPLETE_REVISION_SCOPE');
+        const report = b.reviews?.at(-1);
+        const omitted =
+          report?.issues?.filter((i) => !b.revisionScope!.tasks.some((t) => t.issueId === i.id)) ?? [];
+        for (const task of b.draft.tasks) {
+          const proposed = [task.title, task.description, task.target, task.verification].join('\n');
+          const authorized = b.revisionScope.tasks
+            .filter((t) => task.revisionIds?.includes(t.id))
+            .map((t) => [t.text, t.instruction, t.acceptance].join('\n'))
+            .join('\n');
+          if (
+            omitted.some((issue) =>
+              [issue.title, issue.suggestion].some(
+                (s) => s && proposed.includes(s) && !authorized.includes(s),
+              ),
+            )
+          )
+            throw Error('REVISION_OUT_OF_SCOPE 请先说明扩大范围的原因并请求用户确认');
         }
-        for (const m of b.draft.members) memberRole(rt, ctx, m);
-        b.draft.reuse = reuse;
-        const p = finalize(b, ctx.slot.id);
-        p.invocation = invocation;
-        return { version: p.version, digest: p.digest };
-      },
-    ),
+      }
+      for (const m of b.draft.members) memberRole(rt, ctx, m);
+      const p = finalize(b, ctx.slot.id);
+      p.invocation = invocation;
+      return { version: p.version, digest: p.digest };
+    }),
   ];
 }
 // Keep the loop input separate so a new review cannot replace the original task.
@@ -335,7 +245,12 @@ export async function plan(
           ctx.node.config.task ??
             '依据完整设计编排执行。先解决问题，再按顺序 create_agent、create_task、finalize_plan，最后回复计划说明。任务中的 member 只是推荐负责人，批准后成员自行认领，宿主不会自动分派；可用 role 限定角色模板或 assignee 明确限定执行者。不要编辑工作流。',
           ...materials,
-          ...(b.revisionScope ? ['仅执行下列修订。逐项指示优先于建议，冲突先 ask_user 澄清。每项任务填写 revisionIds 和预计改动的相对路径 files（含测试）、verification，覆盖全部 ID。finalize_plan.reuse 必填完整 sha。扩大范围须说明原因并请求用户确认。' + JSON.stringify(b.revisionScope)] : []),
+          ...(b.revisionScope
+            ? [
+                '仅执行下列修订。逐项指示优先于建议，冲突先 ask_user 澄清。每项任务填写 revisionIds 和预计改动的相对路径 files（含测试）、verification，覆盖全部 ID。扩大范围须说明原因并请求用户确认。' +
+                  JSON.stringify(b.revisionScope),
+              ]
+            : []),
           '修订原因\n' + b.draft?.reason,
           '可用角色及模型 ' +
             JSON.stringify({
@@ -343,7 +258,7 @@ export async function plan(
               models: ctx.node.config.models ?? [],
               limits: b.limits,
             }),
-          '当前草稿与可复用候选 ' + JSON.stringify({ draft: b.draft, candidate: b.candidate }),
+          '共享工作区内协调并行修改，保留用户已有改动。当前草稿 ' + JSON.stringify(b.draft),
         ].join('\n\n')),
       );
       const { outcome, inv } = await rt.agent(ctx, {
@@ -363,7 +278,8 @@ export async function plan(
       ctx.save('plan.finalized');
     }
     if (!p.decision) {
-      if (!b.revisionScope && ctx.node.config.confirm === false) decide(b, p.digest, { kind: 'automatic', opinion: '' });
+      if (!b.revisionScope && ctx.node.config.confirm === false)
+        decide(b, p.digest, { kind: 'automatic', opinion: '' });
       else {
         const id = 'plan-' + p.digest;
         const prompt = choose(
@@ -415,9 +331,7 @@ export function supplementMember(
     throw new BoardError('REPLAN_REQUIRED', { reason: 'role', role: spec.template });
   const defaultModel = rt.role(spec.template).model;
   const approvedModels = new Set(
-    plan.members
-      .filter((m) => m.template === spec.template)
-      .map((m) => m.model ?? defaultModel),
+    plan.members.filter((m) => m.template === spec.template).map((m) => m.model ?? defaultModel),
   );
   // Omitting the model falls back to the template default. Validate that effective model too,
   // otherwise a new member could cross the model range approved in the plan.
@@ -427,7 +341,7 @@ export function supplementMember(
   if (t.members.filter((m) => m.status !== 'released').length >= b.limits.members)
     throw new BoardError('MEMBER_LIMIT');
   const role = memberRole(rt, ctx, spec);
-  const instance = rt.createRole(ctx.slot, constrained(role), [process.platform]);
+  const instance = rt.createRole(ctx.slot, constrained(role));
   const member: Member = {
     ...spec,
     id: randomUUID(),
@@ -456,7 +370,7 @@ export function supplementTask(
 export function openTeam(rt: TeamRuntime, ctx: Execution, b: ExecutionBoard) {
   const p = b.plans.at(-1)!;
   const roles = p.members.map((m) => memberRole(rt, ctx, m));
-  const team = activate(b, (m) => rt.createRole(ctx.slot, constrained(roles[p.members.indexOf(m)]), [process.platform]));
+  const team = activate(b, (m) => rt.createRole(ctx.slot, constrained(roles[p.members.indexOf(m)])));
   ctx.save('team.activated');
   return team;
 }

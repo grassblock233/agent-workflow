@@ -244,7 +244,6 @@ const missingKindText: Record<string, string> = {
   agent: '角色',
   module: '模块',
   tool: '工具',
-  git: 'Git',
   file: '文件',
   skill: '技能',
   mcp: 'MCP 服务',
@@ -264,7 +263,6 @@ const missingReasonText: Record<string, string> = {
   AGENT_VERSION_MISSING: '找不到角色',
   MODULE_NOT_FOUND: '找不到模块',
   TOOL_NOT_FOUND: '模型或工具不满足要求',
-  GIT_NOT_FOUND: '未找到可用的 Git 仓库',
   FILE_NOT_FOUND: '找不到引用的文件',
 };
 
@@ -291,7 +289,6 @@ export function modelOptionLabel(resource: Resource<ModelResource>): string {
 const prerequisiteText: Record<string, string> = {
   model: '可用的本机模型',
   credential: '供应商凭据',
-  git: 'Git 仓库与提交权限',
   agent: '角色定义',
   module: '可用模块',
   tool: '工具授权',

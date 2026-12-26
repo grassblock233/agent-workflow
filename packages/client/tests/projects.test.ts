@@ -154,7 +154,6 @@ test('模板名、模型名、前提说明、工作流名与表单校验', () =>
   assert.equal(modelOptionLabel(model('deepseek', 'deepseek')), 'deepseek');
   assert.equal(prerequisiteLabel('model'), '可用的本机模型');
   assert.equal(prerequisiteLabel('credential'), '供应商凭据');
-  assert.equal(prerequisiteLabel('git'), 'Git 仓库与提交权限');
   assert.equal(prerequisiteLabel('custom'), 'custom');
   assert.equal(nextWorkflowName([]), '新工作流');
   assert.equal(nextWorkflowName(['新工作流']), '新工作流 2');

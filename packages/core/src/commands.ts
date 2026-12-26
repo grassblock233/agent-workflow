@@ -3,7 +3,6 @@ import { applyReview } from './runs/review';
 import { Conflict, type Versioned } from '@weave/dao';
 import { consume, ok, submit, type Finished } from '@weave/tool';
 import { addPauseReason, frames, slots, terminal, type Slot, type Values } from '@weave/workflow';
-import { inspectGit, verifyTree, type Tree } from '@weave/workflow-modules/task-execution';
 import { allSlots, memberShellWaits, canReconcile, evidence, summary, type Job } from '@weave/runtime/host';
 import type { Answer, ShellDecision, ShellPolicy, Summary, Workspace } from './public';
 
@@ -161,7 +160,6 @@ export type ReconcileDeps = ChangeDeps & {
   workspace(workspaceId: string): Versioned<Workspace>;
   current(job: Job): Workspace;
   afterCommit(fn: () => void): void;
-  clearLocks(paths: string[]): void;
   liveDelete(id: string): void;
   persist(job: Job, event: string): void;
 };
@@ -183,25 +181,9 @@ export async function prepareReconciliation(
   const current = deps.current(job);
   let proof: Finished | undefined;
   try {
-    if (op.kind === 'git') {
-      const result = await inspectGit(op.intent, current.path);
-      if (result) proof = ok(result);
-    } else if (op.kind === 'files' && op.cwd && op.cwd !== current.path) {
-      const creation = Object.values(job.operations).find(
-        (x) =>
-          x.kind === 'git' &&
-          x.status === 'confirmed' &&
-          x.intent.step === 'create' &&
-          (x.intent.tree as Tree)?.path === op.cwd,
-      );
-      const tree = creation?.intent.tree as Tree | undefined;
-      if (tree && tree.repo.root === current.path) {
-        await verifyTree(tree);
-        proof = evidence(op, { ...current, path: tree.path });
-      }
-    } else proof = evidence(op, current);
+    if (!op.cwd || op.cwd === current.path) proof = evidence(op, current);
   } catch {
-    // Missing or replaced worktrees cannot supply evidence.
+    // The current files may be unavailable.
   }
   return () =>
     deps.change(id, ({ job, rt }) => {
@@ -221,8 +203,6 @@ export async function prepareReconciliation(
               ? 'absent'
               : 'partial';
         next.evidence = proof;
-        if (next.kind === 'files' && Array.isArray(next.intent.paths))
-          deps.afterCommit(() => deps.clearLocks(next.intent.paths as string[]));
       }
       next.version++;
       job.operations[opId] = next;

@@ -6,8 +6,7 @@
   "defaultWorkflow": "software-development",
   "prerequisites": [
     "model",
-    "credential",
-    "git"
+    "credential"
   ],
   "agents": [
     {

@@ -112,21 +112,6 @@ export function canReconcile(j: Job, o: Operation) {
     )
   );
 }
-function deliveries(j:Job) {
-  if(j.run.status!=='completed')return [];
-  return (j.boards??[]).flatMap(b=>{
-    const d=b.delivery;
-    if(!d||!b.base||d.runId!==j.run.id||d.frameId!==b.frame||d.ownerNodeId!==b.owner||
-       !d.review.passed||d.review.candidate!==d.sha||d.sha!==b.candidate?.sha||
-       d.generation!==b.candidate.generation||d.review.integration!==b.candidate.integration)return [];
-    return [{base:b.base,value:d}];
-  });
-}
-export function reviewedDelivery(j: Job,deliveryId?:string) {
-  const bound=deliveries(j);
-  if(deliveryId!==undefined)return bound.find(row=>row.value.deliveryId===deliveryId);
-  return bound.length===1?bound[0]:undefined;
-}
 // 一个编排槽内，其他成员仍在运行时，已挂起的成员也可以单独接受审批。
 export function memberShellWaits(j: Job, slot: Slot): string[] {
   if (slot.status !== 'running' && slot.status !== 'pending') return [];
@@ -225,7 +210,7 @@ export function snapshot(j: Job): Snapshot {
   return {
     ...summary(j),
     ...(j.boards?.length ? {
-      boards: j.boards.map(({frame,owner,instance,plans,teams,leases,reviews})=>({
+      boards: j.boards.map(({frame,owner,instance,plans,teams,reviews})=>({
         frame,owner,instance,plans,reviews,
         teams: teams.map(({id,generation,version,status,wakes,coordinated,invocations,members,tasks,messages,assignments,notices,claims})=>({
           id,generation,version,status,wakes,tasks,
@@ -235,19 +220,14 @@ export function snapshot(j: Job): Snapshot {
           ...(claims?.length ? { claims: claims.map(({ task, member, invocation, at }) => ({ task, member, ...(invocation ? { invocation } : {}), at })) } : {}),
           members,
           messages:messages.map(({key,...message})=>message),
-          assignments:assignments.map(({id,member,task,invocation,started,ended,text,blocked,released,sha,unchanged})=>({
-            id,member,task,invocation,started,ended,text,blocked,released,sha,unchanged,
+          assignments:assignments.map(({id,member,task,invocation,started,ended,text,blocked,released,result})=>({
+            id,member,task,invocation,started,ended,text,blocked,released,result,
           })),
-        })),
-        trees:leases.map(({id,generation,writer,reason,tree,team})=>({
-          id,generation,writer,reason,version:tree.version,branch:tree.branch,path:tree.path,
-          head:tree.head,removed:tree.removed,...(team ? { team } : {}),
         })),
       })),
     } : {}),
     usage: j.frozenUsage ?? { ...usage(requests.map((step) => ({ usage: step.reply?.usage }))), context },
     ...(capabilityState.length ? { capabilityState } : {}),
-    deliveries:deliveries(j).map(row=>row.value),
     cleanup: j.cleanup,
     discussion: j.trace.filter((t) => t.type.startsWith('discussion.') || t.type === 'review.result'),
     workflow: j.workflow,
@@ -317,8 +297,6 @@ export function nodeTrace(job: Job, node?: string): Trace[] {
   return rows.flatMap(row => {
     if (row.nodeInvocationId === node) return [row];
     if (row.nodeInvocationId !== board.scope) return [];
-    if (row.type === 'team.git')
-      return (row.detail as { slot: string }).slot === node ? [{ ...row, nodeInvocationId: node }] : [];
     const id = row.type === 'invocation' ? row.id : (row.detail as { invocationId?: string })?.invocationId;
     return id && ids.has(id) ? [{ ...row, nodeInvocationId: node }] : [];
   });
@@ -327,14 +305,6 @@ export function nodeTrace(job: Job, node?: string): Trace[] {
 export function trace(j: Job) {
   if (j.frozenTrace) return structuredClone(j.frozenTrace);
   const rows: Trace[] = [...j.trace];
-  for (const board of j.boards ?? []) {
-    for (const { id, time, ...activity } of board.gitActivities ?? []) {
-      rows.push({
-        id, time, type: 'team.git', nodeInvocationId: board.scope,
-        detail: { ...activity, instance: board.instance, agent: '编排器' },
-      });
-    }
-  }
   for (const a of Object.values(j.agents)) {
     for (const i of a.invocations) {
       const requests = i.requests.map((s) => ({ usage: s.reply?.usage }));

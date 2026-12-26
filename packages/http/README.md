@@ -7,8 +7,6 @@ kind: "package-reference"
 
 ## 概述
 
-交付查询通过 `deliveryId` 查询参数指定对象。应用命令从请求体读取该字段，见[受审接口](../../docs/backend/api.md#10-仓库和受审文件)。
-
 `@weave/http` 组装本机回环服务使用的 Express 应用：来源与会话校验、JSON 限制、REST 路由、仓库与工程路由、终端事件与读取、SSE 编码和连接队列。业务判断、事务、回执、错误分类和数据来源由 [Core](../core/README.md) 提供，终端消息类型与错误码来自 [Terminal](../terminal/README.md)，本包不导入 DAO、Runtime 或运行状态类型。监听端口、静态页面与进程信号由 [Server](../../apps/server/README.md) 装配。
 
 ## 目录
@@ -57,16 +55,15 @@ try {
 | `GET /runs/:id/recovery`、`POST /runs/:id/retry` | [失败预览与单节点重试](../../docs/backend/api.md#8-运行中断系统暂停与终止) |
 | `DELETE /runs/:id` | 已结束的本机运行删除，资格见快照 `actions`；工程镜像只读 |
 | `PUT /runs/:id/shell-policy` | 运行级策略，参数和优先级见 [Shell 授权](../../docs/backend/api.md#9-shell-授权) |
-| `GET /workspaces/:id/git`、`POST /workspaces/:id/git` | 查看基线或确认初始化、首次提交，见[仓库接口](../../docs/backend/api.md#10-仓库和受审文件) |
 | `GET /workspaces/:id/git/changes` | 只读工程目录内的文件级 Git 变更；按工程相对路径裁剪，不要求仓库根目录，不返回文件正文 |
 | `POST /runs/:id/pause`、`resume`、`cancel` | 暂停、继续或终止本机根运行，最终状态以[运行控制快照](../../docs/backend/api.md#8-运行中断系统暂停与终止)为准 |
 | `GET /runs/:id/graph`、`trace`、`events` | 展开图、调用分页和 SSE。trace 可带 node、after 和 limit |
 | `PUT /interactions/:id/draft`、`POST /interactions/:id/answer` | 路径段使用编码后的交互 ID，普通问答用 answers，Shell 审批用 decision |
 | `GET /runs/:id/operations/:op`、`POST /runs/:id/operations/:op/reconcile` | 查效果和补证。不会重新执行原命令 |
 
-旧版命令由 HTTP 传入 `command`、`target`、请求键与原始载荷。Core 使用 `subject: local` 查询回执、执行事务、绑定 owner 并在提交后调度。`POST /runs/:id/operations/:op/reconcile` 在事务外进行只读 Git 补证探测，原回执仍然优先。
+旧版命令由 HTTP 传入 `command`、`target`、请求键与原始载荷。Core 使用 `subject: local` 查询回执、执行事务、绑定 owner 并在提交后调度。`POST /runs/:id/operations/:op/reconcile` 在事务外进行外部操作核对，原回执仍然优先。
 
-SSE 初次使用 `after`，重连优先 `Last-Event-ID`。持久事件有连续序号，`stream.delta`、`stream.gap`、`artifact.changed`、`workspace.policy` 和 `delivery.changed` 不更新游标。断线重连时要主动查询这些状态。游标越过持久事件高水位时收到 `snapshot.required`。慢连接的处理见[事件补读与背压](#事件补读与背压)。
+SSE 初次使用 `after`，重连优先 `Last-Event-ID`。持久事件有连续序号，`stream.delta`、`stream.gap`、`artifact.changed` 和 `workspace.policy` 不更新游标。断线重连时要主动查询这些状态。游标越过持久事件高水位时收到 `snapshot.required`。慢连接的处理见[事件补读与背压](#事件补读与背压)。
 
 ### 从启动到回答
 
@@ -174,8 +171,6 @@ sequenceDiagram
 | `POST /providers/:id/test` | 向供应商发送一次最小模型请求并分类返回地址、认证、模型或能力问题 |
 | `GET /projects/:id/runs`、`POST /projects/:id/runs` | 工程运行列表与启动 |
 | `GET /projects/:id/runs/:runId`、`GET .../trace`、`DELETE .../:runId` | 快照、报告与本机历史删除；无本机数据库记录时读取 `.weave/runs/`，终态/镜像只读 |
-
-仓库路由提供 `GET/POST /workspaces/:id/git`、`GET /workspaces/:id/git/changes` 与 `/runs/:id/delivery` 下的概览、文件列表、单文件、差异、下载、预览和应用。`git/changes` 只返回当前工程目录内、按工程相对路径排列的文件级状态，不要求工程位于仓库根；原 `git` 基线与交付接口保留仓库根目录要求。确认参数、下载名称、内容类型与预览安全头由本包决定；受审内容读取、Git 命令与结果核验由 [Delivery](../delivery/README.md) 提供。文件与差异直接来自 Git 对象，HTML 预览带沙箱 Content-Security-Policy。
 
 工程锁竞争返回 HTTP 409 与 `PROJECT_BUSY`；锁权限不足为 403 `PROJECT_LOCK_PERMISSION`，锁工具不可用为 503 `PROJECT_LOCK_UNAVAILABLE`，目录在持锁期间被替换为 409 `PROJECT_PATH_CHANGED`，清单身份不符为 409 `PROJECT_IDENTITY_MISMATCH`。旧调用方不传 `session` 时，打开与写入仅使用本次操作期间的临时锁，保持既有接口行为；错误或过期句柄的关闭、续约不会关闭其他页面或运行持有的引用。恢复待处理的工程在列表中给出 `code`、`message`、`path` 与可选名称，解除占用后重试由 Core 校验工程身份、当前资源与待核对操作。
 

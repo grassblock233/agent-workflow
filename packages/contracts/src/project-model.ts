@@ -37,7 +37,6 @@ export type MissingDependency = {
     | 'agent'
     | 'module'
     | 'tool'
-    | 'git'
     | 'file'
     | 'skill'
     | 'mcp'

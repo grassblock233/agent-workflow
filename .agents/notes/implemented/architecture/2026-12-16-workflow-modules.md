@@ -8,6 +8,8 @@ Status: implemented
 
 ## Decision
 
+本文涉及的工作树与受审交付相关契约以[共享工作区决策](2026-12-26-shared-workspace.md)为准。其余约束继续适用。
+
 [受审链与显式写入](2026-12-20-review-chain.md)取代规格登记与自动导出，历史方案保留在下文。
 
 采用[私有工作区包结构](../../../../docs/development/architecture.md#4-包分工与源码依赖)。图调度七类节点。注册的 [TypeScript 模块](../../../../packages/workflow-modules/README.md)持有局部实例和可保存的业务进度，沿用统一 Agent 循环和运行存储。任务计划按轮次构建子图。

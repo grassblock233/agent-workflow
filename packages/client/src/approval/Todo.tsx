@@ -16,7 +16,6 @@ const titles: Record<string, string> = {
   review_mismatch: '审查不一致',
   approval: '操作审批',
   arbitration: '议题裁决',
-  baseline: '工作区基线',
   model_interrupted: '模型中断',
   step_limit: '步骤上限',
   review_confirmation: '打回确认',

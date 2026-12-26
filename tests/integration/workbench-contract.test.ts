@@ -322,9 +322,6 @@ test('A07 两个启动均通过预检后只创建一个活动运行，预检期�
   assert.equal(a.id,b.id);
   await service.idle();
   assert.equal(service.projects.runs(project.id).length,1);
-  const bound = service.load(a.id).repository!;
-  assert.equal(bound.root,project.path);
-  assert.equal(bound.sha,(await service.repositories.inspect(project.id)).head);
   service.control(a.id,service.snapshot(a.id).version,'cancel');
   await service.idle();
   service.preflightRunCapabilities = async (...args) => {
@@ -336,7 +333,7 @@ test('A07 两个启动均通过预检后只创建一个活动运行，预检期�
   assert.equal(service.projects.runs(project.id).length,1);
 });
 
-test('等待后找不到原提交时暂停，恢复原仓库后沿用同一次运行', async (t) => {
+test('等待期间移走仓库元数据，回答后继续同一次运行', async (t) => {
   const h = harness(t);
   const service = h.service;
   const project = service.projects.create({ name: '恢复', path: h.dir('recover'), templateId: 'blank' });
@@ -350,11 +347,6 @@ test('等待后找不到原提交时暂停，恢复原仓库后沿用同一次�
   const git=join(project.path,'.git');
   renameSync(git,backup);
   service.answer(question.id,question.revision,{[question.questions[0].id]:{selected:[],text:'继续'}});
-  await service.idle();
-  assert.equal(service.snapshot(id).status,'paused');
-  assert.equal(service.snapshot(id).reason,'GIT_BASE_UNAVAILABLE');
-  renameSync(backup,git);
-  service.retryRecovery(project.id);
   await service.idle();
   assert.equal(service.snapshot(id).status,'completed');
   assert.deepEqual(service.snapshot(id).output,{answer:'继续'});

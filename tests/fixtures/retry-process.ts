@@ -24,7 +24,7 @@ const handler: Handler = {
 };
 const service = new Service({
   client: m => ({ ...scripted().client, model: m }),
-  filename: join(root, 'db'), worktrees: join(root, 'worktrees'),
+  filename: join(root, 'db'),
   extensions: { modules: () => ({ 'group-chat': handler }) },
   defaults: {
     provider: { name: 'fixture', baseURL: model.baseURL, protocol: 'chat' },
@@ -77,13 +77,15 @@ async function main() {
       target: runId, body, key,
     });
     await assert.rejects(service.prepareRetry(runId, { ...body, input: {} }), /INVALID_RETRY/);
-    const git = join(root, 'project', '.git');
-    const moved = join(root, 'detached-git');
-    renameSync(git, moved);
+    const project = join(root, 'project');
+    const moved = join(root, 'detached-project');
+    const preparedBeforeMove = await service.prepareRetry(runId, body);
+    renameSync(project, moved);
     try {
-      assert.deepEqual((await service.recovery(runId)).failures[0].blockers, ['GIT_BASE_UNAVAILABLE']);
-      await assert.rejects(service.prepareRetry(runId, body), /GIT_BASE_UNAVAILABLE/);
-    } finally { renameSync(moved, git); }
+      assert.deepEqual((await service.recovery(runId)).failures[0].blockers, ['PROJECT_RECOVERY_PENDING']);
+      await assert.rejects(service.prepareRetry(runId, body), /PROJECT_RECOVERY_PENDING/);
+      assert.throws(() => service.db.transaction(preparedBeforeMove), /WORKSPACE_REVOKED/);
+    } finally { renameSync(moved, project); }
     const prepared = await service.prepareRetry(runId, body);
     assert.throws(() => service.db.transaction(() => {
       prepared();

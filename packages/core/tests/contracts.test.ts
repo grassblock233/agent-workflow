@@ -20,7 +20,6 @@ type _ProjectInfo = Assert<Equal<Legacy.ProjectInfo, Contracts.ProjectInfo>>;
 type _ProjectModule = Assert<Equal<Legacy.ProjectModule, Contracts.ProjectModule>>;
 type _MemoryEntry = Assert<Equal<Legacy.MemoryEntry, Contracts.MemoryEntry>>;
 type _Catalog = Assert<Equal<Legacy.Catalog, Contracts.Catalog>>;
-type _Delivery = Assert<Equal<Legacy.DeliveryRepository, Contracts.DeliveryRepository>>;
 type _Graph = Assert<Equal<Legacy.Graph, Contracts.Graph>>;
 type _Agent = Assert<Equal<Legacy.AgentDefinition, Contracts.AgentDefinition>>;
 

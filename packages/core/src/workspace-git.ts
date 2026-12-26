@@ -1,6 +1,40 @@
-import { existsSync, realpathSync, statSync } from 'node:fs';
+import { readdirSync, existsSync, realpathSync, statSync } from 'node:fs';
 import { dirname, isAbsolute, join, relative, sep } from 'node:path';
-import { git, gitBytes } from '@weave/workflow-modules/task-execution';
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
+import { devNull } from 'node:os';
+const run = promisify(execFile);
+const env = Object.fromEntries(
+  ['PATH', 'HOME', 'USER', 'USERPROFILE', 'SystemRoot', 'TMPDIR', 'TMP', 'TEMP', 'LANG'].map((k) => [
+    k,
+    process.env[k],
+  ]),
+);
+async function gitBytes(cwd: string, ...args: string[]) {
+  const { stdout } = await run(
+    'git',
+    [
+      '--no-optional-locks',
+      '-c', 'core.fsmonitor=false',
+      '-c', 'core.hooksPath=' + devNull,
+      ...args,
+    ],
+    {
+      cwd,
+      encoding: 'buffer',
+      timeout: 120000,
+      maxBuffer: 16 * 1024 * 1024,
+      windowsHide: true,
+      env: { ...env, GIT_TERMINAL_PROMPT: '0', GIT_NO_REPLACE_OBJECTS: '1', LC_ALL: 'C' },
+    },
+  );
+  return stdout;
+}
+async function git(cwd: string, ...args: string[]) {
+  const stdout = await gitBytes(cwd, ...args);
+  return stdout.toString('utf8').replace(/\r?\n$/, '');
+}
+
 
 /** 工程目录内的文件级 Git 变更状态。只包含清单所需字段，不含文件正文。 */
 export type GitChangeStatus =
@@ -98,7 +132,13 @@ function notRepository(failure: GitFailure): boolean {
 function hasGitMarker(directory: string): boolean {
   let current = directory;
   for (;;) {
-    if (existsSync(join(current, '.git'))) return true;
+    const marker = join(current, '.git');
+    if (existsSync(marker)) {
+      if (current === directory) return true;
+      try {
+        if (!statSync(marker).isDirectory() || readdirSync(marker).length) return true;
+      } catch { return true; }
+    }
     const parent = dirname(current);
     if (parent === current) return false;
     current = parent;

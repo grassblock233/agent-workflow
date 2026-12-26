@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { readFileSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { environment, reply } from '../fixtures/business';
@@ -30,10 +30,9 @@ function graph(confirm = true): Graph {
     ],
   };
 }
-function task(id: string, tree = id, depends: string[] = []) {
+function task(id: string, depends: string[] = []) {
   return {
     id,
-    tree,
     depends,
     member: id,
     title: id,
@@ -45,11 +44,11 @@ function task(id: string, tree = id, depends: string[] = []) {
 function member(name: string) {
   return call('create_agent', { name, template: 'executor' }, 'agent-' + name);
 }
-function create(id: string, tree = id, depends: string[] = []) {
-  return call('create_task', task(id, tree, depends), 'task-' + id);
+function create(id: string, depends: string[] = []) {
+  return call('create_task', task(id, depends), 'task-' + id);
 }
 const submit = () => call('finalize_plan');
-const report = (files: string[] = []) => call('submit_task_result', { files });
+const report = () => call('submit_task_result', { result: '已实现' });
 function prompt(r: Request) {
   const block = r.messages.at(-1)?.content[0];
   assert.ok(block?.type === 'text', '期望文本提示');
@@ -124,11 +123,7 @@ test('F01 计划修订再批准，预览无工作树，原实例只读总结', a
       const current = JSON.parse(prompt(r).split('\n').at(-1)!);
       assert.equal(current.revision, 3);
       assert.ok(current.owner);
-      return answer(
-        '',
-        call('update_task', { revision: current.revision, text: '核验中' }),
-        report(),
-      );
+      return answer('', call('update_task', { revision: current.revision, text: '核验中' }), report());
     },
     (r) => {
       const result = r.messages.at(-1)?.content[0];
@@ -165,39 +160,33 @@ test('F01 计划修订再批准，预览无工作树，原实例只读总结', a
   assert.equal(requests.length, 11);
   assert.match(JSON.stringify(requests.at(-1)?.messages), /初版/);
   assert.deepEqual(requests.at(-1)?.tools, requests[4].tools);
-  assert.ok(requests.at(-1)?.tools?.some(t => t.name === 'list_tasks'));
-  const work = requests.find((r) =>
-    JSON.stringify(r.messages).includes('按已认领任务执行'),
-  );
+  assert.ok(requests.at(-1)?.tools?.some((t) => t.name === 'list_tasks'));
+  const work = requests.find((r) => JSON.stringify(r.messages).includes('按已认领任务执行'));
   assert.ok(work, '应存在成员工作调用');
   assert.ok(work.tools?.some((tool) => tool.name === 'submit_task_result'));
-  assert.ok(
-    !work.tools?.some((tool) => /agent$|memory|graph/.test(tool.name) && tool.name !== 'wait_agent'),
-  );
+  assert.ok(!work.tools?.some((tool) => /agent$|memory|graph/.test(tool.name) && tool.name !== 'wait_agent'));
   const board = view().boards![0];
   const slot = board.plans.at(-1)!.slot!;
   const rows = s.trace(runId, 0, 100, slot).entries;
-  const gitRows = rows.filter(row => row.type === 'team.git');
-  const summaryRow = rows.find(row => (row.detail as { reply?: { text?: string } }).reply?.text === '总结')!;
-  assert.ok(rows.indexOf(gitRows[0]) < rows.indexOf(summaryRow) && rows.indexOf(summaryRow) < rows.indexOf(gitRows[1]));
-  assert.deepEqual(gitRows.map(row => {
-    const detail = row.detail as { action: string; status: string; instance: string; branch: string };
-    assert.equal(detail.instance, board.instance);
-    assert.equal(detail.branch, board.trees[0].branch);
-    return [detail.action, detail.status];
-  }), [['merge', 'completed'], ['remove', 'completed']]);
-  assert.deepEqual(view().deliveries, []);
-  const calls = rows.filter(row => row.type === 'invocation').map(row => row.id);
+  const gitRows = rows.filter((row) => row.type === 'team.git');
+  const summaryRow = rows.find(
+    (row) => (row.detail as { reply?: { text?: string } }).reply?.text === '总结',
+  )!;
+  assert.ok(summaryRow);
+  assert.equal(gitRows.length, 0);
+  const calls = rows.filter((row) => row.type === 'invocation').map((row) => row.id);
   for (const plan of board.plans) assert.ok(calls.includes(plan.invocation!));
   for (const id of board.teams[0].invocations!) assert.ok(calls.includes(id));
-  assert.ok(rows.some(row => (row.detail as { instance?: string }).instance === board.teams[0].members[0].instance));
-  assert.ok(rows.every(row => row.nodeInvocationId === slot));
-  assert.equal(new Set(rows.map(row => row.id)).size, rows.length);
+  assert.ok(
+    rows.some((row) => (row.detail as { instance?: string }).instance === board.teams[0].members[0].instance),
+  );
+  assert.ok(rows.every((row) => row.nodeInvocationId === slot));
+  assert.equal(new Set(rows.map((row) => row.id)).size, rows.length);
   assert.equal(board.teams[0].tasks[0].owner, board.teams[0].members[0].id);
   assert.equal(board.teams[0].tasks[0].member, 'A');
 });
 
-test('F03 G01 三成员共享两棵树，A 仍在执行时 C 已接管 B 的提交', async (t) => {
+test('F03 G01 三成员共享工作区，A 仍在执行时 C 已读到 B 的修改', async (t) => {
   let resolve!: () => void, reject!: (err: Error) => void;
   const barrier = new Promise<void>((yes, no) => {
     resolve = yes;
@@ -236,7 +225,7 @@ test('F03 G01 三成员共享两棵树，A 仍在执行时 C 已接管 B 的提�
       if (!n) {
         arrivals.push('A');
         await barrier;
-        return answer('', call('write_file', { path: 'A.txt', content: 'A' }), report(['A.txt']));
+        return answer('', call('write_file', { path: 'A.txt', content: 'A' }), report());
       }
       assert.match(history, /请保留列表/);
       return answer('完成A');
@@ -259,12 +248,7 @@ test('F03 G01 三成员共享两棵树，A 仍在执行时 C 已接管 B 的提�
           call('send_message', { to: to('C'), body: 'C 请认领任务 C' }, 'msgC-wake'),
         );
       }
-      if (n === 2)
-        return answer(
-          '',
-          call('write_file', { path: 'B.txt', content: '接口正文' }),
-          report(['B.txt']),
-        );
+      if (n === 2) return answer('', call('write_file', { path: 'B.txt', content: '接口正文' }), report());
       if (n === 3) return answer('完成B');
     }
     if (id === 'C') {
@@ -276,23 +260,14 @@ test('F03 G01 三成员共享两棵树，A 仍在执行时 C 已接管 B 的提�
       }
       if (n === 1) {
         assert.match(history, /接口正文/);
-        return answer('', call('write_file', { path: 'C.txt', content: 'C' }), report(['C.txt']));
+        return answer('', call('write_file', { path: 'C.txt', content: 'C' }), report());
       }
       if (n === 2) return answer('完成C');
     }
     throw Error('未知成员步骤 ' + id + ':' + n);
   };
   const { s, dir, workspaceId } = environment(t, [
-    answer(
-      '',
-      member('A'),
-      member('B'),
-      member('C'),
-      create('A', 'W1'),
-      create('B', 'W2'),
-      create('C', 'W2', ['B']),
-      submit(),
-    ),
+    answer('', member('A'), member('B'), member('C'), create('A'), create('B'), create('C', ['B']), submit()),
     answer('计划'),
     wake('A', 'B'),
     answer('已通知'),
@@ -308,14 +283,10 @@ test('F03 G01 三成员共享两棵树，A 仍在执行时 C 已接管 B 的提�
   assert.equal(arrivals[2], 'C');
   const git = (...args: string[]) => execFileSync('git', args, { cwd: dir, encoding: 'utf8' }).trim();
   const refs = git('branch', '--format=%(refname:short)').split('\n');
-  assert.equal(refs.length, 4);
-  const candidate = refs.find(b => b.startsWith('codex/integration-'))!;
-  assert.ok(candidate);
-  assert.equal(git('show', candidate + ':A.txt'), 'A');
-  assert.equal(git('show', candidate + ':C.txt'), 'C');
+  assert.equal(refs.length, 1);
+  for (const [name, body] of Object.entries({ A: 'A', B: '接口正文', C: 'C' }))
+    assert.equal(readFileSync(join(dir, name + '.txt'), 'utf8'), body);
   const board = view.boards![0];
-  assert.equal(board.trees.reduce((count, tree) => count + tree.generation, 0), 4);
-  assert.ok(board.trees.every((t) => !t.writer));
   assert.ok(board.teams[0].members.every((m) => m.status === 'released'));
   const boardTeam = board.teams[0];
   // 任务完成后无自动结果消息；消息只来自显式 send_message。
@@ -325,11 +296,6 @@ test('F03 G01 三成员共享两棵树，A 仍在执行时 C 已接管 B 的提�
     boardTeam.tasks.map((item) => item.owner),
     boardTeam.members.map((item) => item.id),
   );
-  const branch = refs.find((b) => b.endsWith('W2'))!;
-  assert.equal(git('show', branch + '^:B.txt'), '接口正文');
-  assert.equal(git('show', branch + ':C.txt'), 'C');
-  assert.equal(git('rev-list', '--count', 'main..' + branch), '2');
-  assert.equal(git('status', '--porcelain'), '');
 });
 test('F04 F07 成员互等由原编排器答复，收件后继续原任务', async (t) => {
   const { s, workspaceId, requests } = environment(t, [
@@ -367,29 +333,34 @@ test('F04 F07 成员互等由原编排器答复，收件后继续原任务', asy
   assert.equal(board.teams[0].assignments.filter((a) => a.task).length, 1);
 });
 for (const repeat of [false, true]) {
-  test('F07 编排器未发消息时自动解除互等' + (repeat ? '，无进展再次互等则阻塞' : '并继续原任务'), async (t) => {
-    const { s, workspaceId, requests } = environment(t, [
-      answer('', member('A'), create('A'), submit()),
-      answer('计划交付'),
-      wake('A'),
-      answer('已通知'),
-      claim('A', 'A'),
-      accepted('A'),
-      answer('', call('wait_agent')),
-      answer('暂时没有补充信息'),
-      ...(repeat ? [answer('', call('wait_agent'))] : [answer('', report()), answer('已核验'), answer('总结完成')]),
-    ]);
-    t.after(() => s.close());
-    const workflowId = s.library.publish('workflows', { name: '自动恢复', graph: graph(false) }).id;
-    const { runId } = await s.start({ workspaceId, workflowId });
-    await s.idle();
-    const view = s.snapshot(runId);
-    assert.equal(view.status, repeat ? 'blocked' : 'completed', view.reason);
-    assert.ok(requests.some((r) => JSON.stringify(r.messages).includes('系统已自动解除互等')));
-    assert.ok(!view.interactions.some((q) => q.kind === 'team_stalled'));
-    assert.equal(view.boards![0].teams[0].assignments.filter((a) => a.task).length, 1);
-    if (repeat) assert.match(String(view.reason), /再次互等/);
-  });
+  test(
+    'F07 编排器未发消息时自动解除互等' + (repeat ? '，无进展再次互等则阻塞' : '并继续原任务'),
+    async (t) => {
+      const { s, workspaceId, requests } = environment(t, [
+        answer('', member('A'), create('A'), submit()),
+        answer('计划交付'),
+        wake('A'),
+        answer('已通知'),
+        claim('A', 'A'),
+        accepted('A'),
+        answer('', call('wait_agent')),
+        answer('暂时没有补充信息'),
+        ...(repeat
+          ? [answer('', call('wait_agent'))]
+          : [answer('', report()), answer('已核验'), answer('总结完成')]),
+      ]);
+      t.after(() => s.close());
+      const workflowId = s.library.publish('workflows', { name: '自动恢复', graph: graph(false) }).id;
+      const { runId } = await s.start({ workspaceId, workflowId });
+      await s.idle();
+      const view = s.snapshot(runId);
+      assert.equal(view.status, repeat ? 'blocked' : 'completed', view.reason);
+      assert.ok(requests.some((r) => JSON.stringify(r.messages).includes('系统已自动解除互等')));
+      assert.ok(!view.interactions.some((q) => q.kind === 'team_stalled'));
+      assert.equal(view.boards![0].teams[0].assignments.filter((a) => a.task).length, 1);
+      if (repeat) assert.match(String(view.reason), /再次互等/);
+    },
+  );
 }
 test('F07 用户提问未答时不触发互等处理', async (t) => {
   const { s, workspaceId, requests } = environment(t, [
@@ -571,61 +542,8 @@ test('F07 单并发下等待收信释放名额，另一成员可以开工并答�
   assert.equal(assignments.filter((a) => !a.task).length, 2);
 });
 
-for (const step of ['commit', 'merge', 'changed'])
-  test('G02 Git 已完成但回执未落盘，进程重启核验 ' + step, async (t) => {
-    const env = environment(
-      t,
-      step === 'commit'
-        ? // B 已提交但回执未落盘；恢复后 C 的任务就绪，由编排器协调唤醒并认领。
-          [
-            answerMember(/存在就绪任务待认领：C/, 'C', 'C 任务就绪，请认领'),
-            answer('已通知'),
-            claim('C', 'C'),
-            accepted('C'),
-            answer('', report()),
-            answer('完成C'),
-            answer('总结'),
-          ]
-        : step === 'merge'
-          ? [answer('', report()), answer('完成C'), answer('总结')]
-          : [],
-    );
-    const { root, workspaceId, dir } = env;
-    const workflowId = env.s.library.publish('workflows', { name: '恢复', graph: graph(false) }).id;
-    await env.s.close();
-    const { runId, op } = crash(root, workspaceId, workflowId, step);
-    const cwd = op.intent.tree.path;
-    const git = (...args: string[]) => execFileSync('git', args, { cwd, encoding: 'utf8' }).trim();
-    assert.equal(git('rev-parse', 'HEAD'), op.evidence.result);
-    assert.equal(git('show', 'HEAD:B.txt'), '接口正文');
-    if (step === 'changed') writeFileSync(join(cwd, 'late.txt'), '外部写入');
-    const s = env.create();
-    t.after(() => s.close());
-    s.recover();
-    await s.idle();
-    const view = s.snapshot(runId);
-    const branch = view.boards![0].trees.find(tree => tree.path === cwd)!.branch;
-    const inspect = (...args: string[]) => execFileSync('git', args, { cwd: dir, encoding: 'utf8' }).trim();
-    assert.equal(inspect('rev-list', '--count', 'main..' + branch), '1');
-    assert.equal(inspect('rev-parse', branch), op.evidence.result);
-    if (step === 'changed') {
-      assert.notEqual(view.status, 'completed');
-      assert.equal(env.requests.length, 0);
-      assert.equal(readFileSync(join(cwd, 'late.txt'), 'utf8'), '外部写入');
-      assert.equal(view.boards![0].trees[0].generation, 1);
-      return;
-    }
-    assert.equal(view.status, 'completed', view.reason);
-    assert.equal(env.requests.length, step === 'commit' ? 7 : 3);
-    const board = view.boards![0];
-    assert.equal(board.trees.length, step === 'merge' ? 2 : 1);
-    assert.equal(board.trees.find((t) => t.id === 'shared')!.generation, step === 'merge' ? 2 : 3);
-    assert.ok(board.trees.every((t) => !t.writer));
-    assert.equal(execFileSync('git', ['status', '--porcelain'], { cwd: dir, encoding: 'utf8' }), '');
-  });
-
-test('G06 取消待答成员撤回写入权，保留现场并拒绝迟到答复', async (t) => {
-  const { s, workspaceId, requests } = environment(t, [
+test('G06 取消待答成员的工作调用，保留现场并拒绝迟到答复', async (t) => {
+  const { s, workspaceId, requests, dir } = environment(t, [
     answer('', member('A'), create('A'), submit()),
     answer('计划'),
     wake('A'),
@@ -643,17 +561,14 @@ test('G06 取消待答成员撤回写入权，保留现场并拒绝迟到答复'
   assert.equal(waiting.status, 'waiting', waiting.reason);
   const q = waiting.interactions.find((q) => q.status === 'Pending')!;
   assert.ok(q);
-  assert.ok(waiting.boards![0].trees[0].writer);
   s.control(runId, waiting.version, 'cancel');
   await s.idle();
   const view = s.snapshot(runId);
   assert.equal(view.status, 'cancelled');
-  const { teams, trees } = view.boards![0];
+  const { teams } = view.boards![0];
   assert.equal(teams[0].status, 'closed');
   assert.equal(teams[0].members[0].status, 'released');
-  assert.equal(trees[0].writer, undefined);
-  assert.match(trees[0].reason!, /取消/);
-  assert.equal(readFileSync(join(trees[0].path, 'pending.txt'), 'utf8'), '在途');
+  assert.equal(readFileSync(join(dir, 'pending.txt'), 'utf8'), '在途');
   assert.throws(() => reply(s, q, '继续'));
   assert.equal(requests.length, 8);
 });
@@ -720,9 +635,7 @@ for (const step of ['judge', 'transition', 'handoff', 'inbox', 'file', 'edited']
         assert.equal(statSync(path, { bigint: true }).mtimeNs, modified);
         assert.equal(readFileSync(path, 'utf8'), '人工修改');
       } else {
-        const tree = first.boards![0].trees.find(tree => tree.path === op.cwd)!;
-        assert.ok(tree.removed);
-        assert.equal(execFileSync('git', ['show', tree.branch + ':B.txt'], { cwd: env.dir, encoding: 'utf8' }), '接口正文');
+        assert.equal(readFileSync(path, 'utf8'), '接口正文');
       }
       const files = first.operations.filter((o) => o.kind === 'files');
       assert.equal(files.length, 1);
@@ -748,7 +661,6 @@ for (const step of ['judge', 'transition', 'handoff', 'inbox', 'file', 'edited']
     assert.equal(v.status, 'completed', v.reason);
     const board = v.boards![0];
     assert.equal(board.teams.length, loop ? 2 : 1);
-    assert.equal(board.trees[0].generation, 3);
     assert.equal(board.teams[0].assignments.length, 4);
     assert.equal(board.teams[0].assignments.filter((a) => !a.task).length, 2);
     assert.equal(env.requests.length, loop ? 10 : step === 'file' ? 8 : 3);
@@ -773,8 +685,8 @@ test('F07 取消先于成员的消息和写入请求到达，不再派发或唤�
   let started!: () => void, release!: () => void;
   const ready = new Promise<void>((resolve) => (started = resolve));
   const gate = new Promise<void>((resolve) => (release = resolve));
-  const { s, workspaceId, requests } = environment(t, [
-    answer('', member('A'), member('B'), create('A'), create('B', 'A', ['A']), submit()),
+  const { s, workspaceId, requests, dir } = environment(t, [
+    answer('', member('A'), member('B'), create('A'), create('B', ['A']), submit()),
     answer('计划'),
     // B 的任务依赖 A，首次协调只唤醒可立即认领的 A。
     wake('A'),
@@ -807,7 +719,7 @@ test('F07 取消先于成员的消息和写入请求到达，不再派发或唤�
   await s.idle();
   const view = s.snapshot(runId);
   assert.equal(view.status, 'cancelled');
-  const { teams, trees } = view.boards![0];
+  const { teams } = view.boards![0];
   const board = view.boards![0];
   const [a, b] = teams[0].members;
   // 取消后不再派发或唤醒：成员没有发出迟到消息，B 未被唤醒也未认领任务。
@@ -818,9 +730,11 @@ test('F07 取消先于成员的消息和写入请求到达，不再派发或唤�
   assert.ok(teams[0].assignments.every((item) => item.member === a.id && item.ended !== undefined));
   assert.equal(teams[0].tasks.find((item) => item.id === 'B')?.owner, undefined);
   assert.equal(teams[0].wakes, 2);
-  assert.equal(trees[0].writer, undefined);
-  assert.equal(view.operations.some((o) => o.kind === 'files'), false);
-  assert.throws(() => statSync(join(trees[0].path, 'late.txt')), { code: 'ENOENT' });
+  assert.equal(
+    view.operations.some((o) => o.kind === 'files'),
+    false,
+  );
+  assert.throws(() => statSync(join(dir, 'late.txt')), { code: 'ENOENT' });
   assert.equal(requests.length, 8);
 });
 
@@ -877,12 +791,13 @@ test('自定义编排输入按声明顺序保留原文，改名后的回边只�
     assert.ok(block.text.indexOf('  额外材料\n  ') > block.text.indexOf(design));
     if (index) assert.match(block.text, /修订原因[\s\S]*需要修订/);
   }
-  assert.deepEqual(view.deliveries, []);
 });
 
-test('并行成员执行期间可审批 Shell，后续命令自动执行且使用分配工作树', async (t) => {
+test('并行成员执行期间可审批 Shell，后续命令自动执行且使用工作区', async (t) => {
   let release!: () => void;
-  const gate = new Promise<void>((done) => { release = done; });
+  const gate = new Promise<void>((done) => {
+    release = done;
+  });
   let step = 0;
   const respond = async (r: Request): Promise<Reply> => {
     const history = JSON.stringify(r.messages);
@@ -894,15 +809,22 @@ test('并行成员执行期间可审批 Shell，后续命令自动执行且使�
       return r.messages.at(-1)?.role === 'tool' ? answer('完成B') : answer('', report());
     }
     switch (step++) {
-      case 0: return answer('', call('shell', { command: 'echo one > one.txt' }));
-      case 1: return answer('', call('shell', { command: 'echo two > two.txt' }));
-      case 2: return answer('', report(['one.txt', 'two.txt']));
-      default: return answer('完成A');
+      case 0:
+        return answer('', call('shell', { command: 'echo one > one.txt' }));
+      case 1:
+        return answer('', call('shell', { command: 'echo two > two.txt' }));
+      case 2:
+        return answer('', report());
+      default:
+        return answer('完成A');
     }
   };
-  const { s, workspaceId } = environment(t, [
+  const { s, workspaceId, dir } = environment(t, [
     answer('', member('A'), member('B'), create('A'), create('B'), submit()),
-    answer('计划'), wake('A', 'B'), answer('已通知'), ...Array(18).fill(respond),
+    answer('计划'),
+    wake('A', 'B'),
+    answer('已通知'),
+    ...Array(18).fill(respond),
   ]);
   t.after(() => s.close());
   const workflowId = s.library.publish('workflows', { name: '并行审批', graph: graph(false) }).id;
@@ -915,7 +837,7 @@ test('并行成员执行期间可审批 Shell，后续命令自动执行且使�
     assert.ok(item, view.reason);
     assert.equal(view.status, 'running');
     assert.equal(item.kind, 'shell_approval');
-    assert.equal((item.details as { cwd: string }).cwd, view.boards![0].trees.find((tree) => tree.id === 'A')!.path);
+    assert.equal((item.details as { cwd: string }).cwd, dir);
     s.answer(item.id, item.revision, {}, false, 'approve_run');
     assert.equal(s.snapshot(runId).pending, 0);
   } finally {
@@ -927,74 +849,66 @@ test('并行成员执行期间可审批 Shell，后续命令自动执行且使�
   assert.equal(view.interactions.filter((item) => item.kind === 'shell_approval').length, 1);
 });
 
-test('交付清单可在同一调用内修正非法路径、重复项和多余的工程前缀', async (t) => {
-  const { s, workspaceId } = environment(t, [
-    answer('', member('A'), create('A'), submit()), answer('计划'), wake('A'), answer('通知'),
-    claim('A', 'A'), accepted('A'),
-    answer('', call('write_file', { path: 'README.md', content: '说明' }), report(['../README.md'])),
-    (r: Request) => {
-      assert.match(JSON.stringify(r.messages.at(-1)), /INVALID_DELIVERABLE/);
-      return answer('', call('submit_task_result', { files: ['README.md', 'README.md'] }, 'dup'));
-    },
-    (r: Request) => {
-      assert.match(JSON.stringify(r.messages.at(-1)), /INVALID_ARGUMENTS.*duplicate/);
-      return answer('', call('submit_task_result', { files: ['test-1/README.md'] }, 'prefix'));
-    },
-    (r: Request) => {
-      assert.match(JSON.stringify(r.messages.at(-1)), /UNDECLARED_CHANGES.*test-1.*变更但未声明.*README/);
-      return answer('', call('submit_task_result', { files: ['README.md'] }, 'fixed'));
-    },
-    answer('完成'), answer('总结'),
-  ]);
+test('普通目录的并行成员读取已有改动，并在各自报告前写入同一路径', { timeout: 10000 }, async (t) => {
+  let enter!: () => void;
+  const ready = new Promise<void>((resolve) => {
+    enter = resolve;
+  });
+  const readers = new Set<string>();
+  const writers = new Set<string>();
+  const coordinateBoth = coordinate({ A: 'A', B: 'B' });
+  const driver = async (request: Request) => {
+    const history = JSON.stringify(request.messages);
+    if (!history.includes('按已认领任务执行')) {
+      if (history.includes('仅总结任务')) return answer('并行任务完成');
+      return coordinateBoth(request);
+    }
+    const id = history.includes('实现A') ? 'A' : 'B';
+    if (!readers.has(id)) {
+      readers.add(id);
+      return answer('', call('read_file', { path: 'shared.txt' }));
+    }
+    const block = request.messages.at(-1)?.content[0];
+    assert.ok(block?.type === 'tool-result' && block.status === 'success');
+    if (!writers.has(id)) {
+      assert.match(block.content, /用户草稿/);
+      writers.add(id);
+      if (writers.size === 2) enter();
+      await ready;
+      return answer('', call('write_file', { path: 'shared.txt', content: '用户草稿' + id }));
+    }
+    assert.match(readFileSync(join(dir, 'shared.txt'), 'utf8'), /^用户草稿[AB]$/);
+    if (!history.includes('已登记，请回复最终正文')) return answer('', report());
+    return answer('完成');
+  };
+  const { s, workspaceId, dir } = environment(
+    t,
+    [
+      answer('', member('A'), member('B'), create('A'), create('B'), submit()),
+      answer('计划'),
+      wake('A', 'B'),
+      answer('已通知'),
+      ...Array(20).fill(driver),
+    ],
+    {},
+    false,
+  );
   t.after(() => s.close());
-  const workflowId = s.library.publish('workflows', { name: '当场修正', graph: graph(false) }).id;
+  writeFileSync(join(dir, 'shared.txt'), '用户草稿');
+  const workflowId = s.library.publish('workflows', { name: '并行修改', graph: graph(false) }).id;
   const { runId } = await s.start({ workspaceId, workflowId });
   await s.idle();
   const view = s.snapshot(runId);
   assert.equal(view.status, 'completed', view.reason);
-  assert.ok(!view.interactions.some(q => q.kind === 'task_delivery'));
-});
-
-test('清单错误结束调用后仅重试交付，保留已有文件与原分派', async (t) => {
-  const { s, workspaceId, dir } = environment(t, [
-    answer('', member('A'), create('A'), submit()), answer('计划'), wake('A'), answer('通知'),
-    claim('A', 'A'), accepted('A'),
-    answer('', call('write_file', { path: 'README.md', content: '原成果' }), report(['missing.ts'])),
-    answer('完成'),
-    (r: Request) => {
-      assert.match(prompt(r), /仅重试任务.*README.md/);
-      assert.doesNotMatch(JSON.stringify(r.tools), /write_file|apply_patch|shell/);
-      return answer('', call('submit_task_result', { files: ['README.md'] }, 'retry'));
-    },
-    answer('核对完成'), answer('总结'),
-  ]);
-  t.after(() => s.close());
-  const workflowId = s.library.publish('workflows', { name: '清单检查', graph: graph(false) }).id;
-  const { runId } = await s.start({ workspaceId, workflowId });
-  await s.idle();
-  const view = s.snapshot(runId);
-  const q = view.interactions.find(item => item.kind === 'task_delivery' && item.status === 'Pending');
-  assert.ok(q, view.reason);
-  assert.match(q.questions[0].question, /UNDECLARED_CHANGES .*missing\.ts/);
-  assert.ok(!view.operations.some((op) => op.status === 'unknown'));
-  const tree = view.boards![0].trees.find(row => row.id === 'A')!;
-  assert.ok(tree.writer);
-  assert.equal(readFileSync(join(tree.path, 'README.md'), 'utf8'), '原成果');
-  reply(s, q, '仅重试交付');
-  await s.idle();
-  const done = s.snapshot(runId);
-  assert.equal(done.status, 'completed', done.reason);
-  const work = done.boards![0].teams[0].assignments.filter(a => a.task === 'A');
-  assert.deepEqual(work.map(a => a.id), [tree.writer]);
-  const git = (...args: string[]) => execFileSync('git', args, { cwd: dir, encoding: 'utf8' }).trim();
-  const ref = git('branch', '--format=%(refname:short)').split('\n').find(b => b.startsWith('codex/integration-'));
-  assert.equal(git('show', ref + ':README.md'), '原成果');
+  assert.equal(writers.size, 2);
+  assert.ok(view.boards![0].teams[0].tasks.every((task) => task.result));
+  assert.throws(() => statSync(join(dir, '.git')), { code: 'ENOENT' });
 });
 
 test('交付等待跨重启保留，再次漏报产生独立待办，可取消本轮', async (t) => {
   const env = environment(t, [
     answer('', member('A'), create('A'), submit()), answer('计划'), wake('A'), answer('通知'),
-    claim('A', 'A'), accepted('A'), answer('漏报清单'), answer('再次漏报'),
+    claim('A', 'A'), accepted('A'), answer('漏报结果'), answer('再次漏报'),
   ]);
   const workflowId = env.s.library.publish('workflows', { name: '交付恢复', graph: graph(false) }).id;
   const { runId } = await env.s.start({ workspaceId: env.workspaceId, workflowId });
@@ -1020,18 +934,44 @@ test('交付等待跨重启保留，再次漏报产生独立待办，可取消�
   assert.equal(s.snapshot(runId).pending, 0);
 });
 
-test('外层 HEAD 为空时提示子仓库未进入工作树', async (t) => {
-  const { s, workspaceId, dir } = environment(t, [
-    answer('', member('A'), create('A'), submit()), answer('计划'),
+test('补交执行报告时禁止重复写入，保留对用户未提交文件的修改', async (t) => {
+  const { s, dir, workspaceId } = environment(t, [
+    answer('', member('A'), create('A'), submit()),
+    answer('计划'),
+    wake('A'),
+    answer('已通知'),
+    claim('A', 'A'),
+    accepted('A'),
+    answer('', call('read_file', { path: 'notes' })),
+    (r) => {
+      assert.match(JSON.stringify(r.messages.at(-1)), /本地改动/);
+      return answer('', call('write_file', { path: 'notes', content: '本地改动和实现' }));
+    },
+    answer('仅口头完成'),
+    (r) => {
+      assert.doesNotMatch(JSON.stringify(r.tools), /write_file|apply_patch|shell/);
+      return answer('', report());
+    },
+    answer('已补交'),
+    answer('总结'),
   ]);
   t.after(() => s.close());
-  const nested = join(dir, '内层工程');
-  mkdirSync(nested);
-  execFileSync('git', ['init', '-q'], { cwd: nested });
-  const workflowId = s.library.publish('workflows', { name: '空基线', graph: graph(false) }).id;
+  const git = (...args: string[]) => execFileSync('git', args, { cwd: dir, encoding: 'utf8' });
+  writeFileSync(join(dir, 'notes'), '原文');
+  git('add', 'notes');
+  git('commit', '-m', 'fixture');
+  writeFileSync(join(dir, 'notes'), '本地改动');
+  const before = git('show-ref');
+  const workflowId = s.library.publish('workflows', { name: '失败保留文件', graph: graph(false) }).id;
   const { runId } = await s.start({ workspaceId, workflowId });
   await s.idle();
-  const item = s.snapshot(runId).interactions.find((q) => q.status === 'Pending');
-  assert.equal(item?.kind, 'baseline');
-  assert.match(item.title, /HEAD 为空.*内层工程/);
+  const view = s.snapshot(runId);
+  const q = view.interactions.find(item => item.kind === 'task_delivery' && item.status === 'Pending');
+  assert.ok(q, view.reason);
+  reply(s, q, '仅重试交付');
+  await s.idle();
+  assert.equal(s.snapshot(runId).status, 'completed', s.snapshot(runId).reason);
+  assert.equal(readFileSync(join(dir, 'notes'), 'utf8'), '本地改动和实现');
+  assert.equal(git('show-ref'), before);
+  assert.equal(git('show', ':notes'), '原文');
 });

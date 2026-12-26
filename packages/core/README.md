@@ -7,8 +7,6 @@ kind: "package-reference"
 
 ## 概述
 
-受审查询按运行和 `deliveryId` 选择[交付记录](../../docs/backend/api.md#10-仓库和受审文件)，多项时必须明确选择。
-
 文本图按展开后的调用路径检查技能和 MCP。手动技能选择绑定本次运行的节点路径。
 
 本地应用的组合入口。`new Service(options)` 组装工程目录、工作区、当前资源、SQLite、运行调度、工程终端与宿主适配；节点执行环境由 [@weave/runtime](../runtime/README.md) 提供，交互终端由 [@weave/terminal](../terminal/README.md) 提供。服务启动后调用 `recover()`，关闭时等待 `close()`。HTTP 应用、REST 路由与 SSE 传输由 [@weave/http](../http/README.md) 提供；Core 提供查询、命令、错误分类与事件源，不依赖 Express。公开类型由 [Contracts](../contracts/README.md) 定义，`@weave/core/public` 在兼容期转发这些类型并保留四个格式常量的值导出。参考[集成用例](../../tests/integration/service.test.ts)和[工程测试](tests/projects.test.ts)。
@@ -19,7 +17,6 @@ kind: "package-reference"
 - [运行与恢复](#运行与恢复)
 - [本机 API](#本机-api)
 - [内置目录](#内置目录)
-- [受审交付](#受审交付)
 - [启动资格与公开快照](#启动资格与公开快照)
 - [命令边界](#命令边界)
 - [命令失败](#命令失败)
@@ -47,7 +44,7 @@ try {
 
 `Service` 在构造时创建 `Projects` 和 `LocalState`，二者由 [@weave/projects](../projects/README.md) 提供。`options.stateDir` 指定最近列表与凭据所在目录；省略时只在内存中保存，不写真实目录。`options.templates` 同时提供角色、内置工作流和 `templates/projects/` 下的工程模板。`Projects` 管理 `.weave/` 中的工程清单、当前工作流/角色/模块、公开运行镜像、模板复制和目录迁移；`LocalState` 管理 `recent.json` 与权限为 `0600` 的 `credentials.json`。运行快照、轨迹与删除由 `Service.projectRunView`、`projectRunTrace` 与 `removeProjectRun` 汇总实时记录和镜像文件。业务资源每个身份只保留当前定义，旧版本、模板升级与按版本选择已退出；规则见[单份资源与引用](../../docs/backend/resources.md)。工程文件格式与迁移规则见[工程与欢迎页](../../docs/guides/projects.md)。
 
-`options.leases` 可注入 [@weave/projects](../projects/README.md#跨进程工程锁) 的 `ProjectLeaseRegistry`，省略时每个 `Service` 创建自己的注册表。启动工程运行前，`startProject` 与 `start` 在项目路径上取得运行引用；运行引用在终态检查点、镜像写入与归档释放后释放，等待审批、系统暂停或仍有未核对外部操作时保留。关闭页面只释放该页面的编辑引用，不释放运行引用；`close()` 在活动任务、终端会话、文档导出和仓库写入收尾后释放本进程持有的全部工程锁。工程资源写入、运行镜像、文档导出、Git 初始化与交付应用都通过同一锁检查，项目被其他进程占用时返回 409 `PROJECT_BUSY`。
+`options.leases` 可注入 [@weave/projects](../projects/README.md#跨进程工程锁) 的 `ProjectLeaseRegistry`，省略时每个 `Service` 创建自己的注册表。启动工程运行前，`startProject` 与 `start` 在项目路径上取得运行引用；运行引用在终态检查点、镜像写入与归档释放后释放，等待审批、系统暂停或仍有未核对外部操作时保留。关闭页面只释放该页面的编辑引用，不释放运行引用；`close()` 在活动任务、终端会话、文档导出收尾后释放本进程持有的全部工程锁。工程资源写入、运行镜像、文档导出都通过同一锁检查，项目被其他进程占用时返回 409 `PROJECT_BUSY`。
 
 恢复由 `recover()` 按工程先解析需要写入的工程并取得恢复引用，再恢复文档、未知文件操作和非终态运行；文档恢复按工程过滤，原文件操作锁与工程锁互不替代。被占用、路径失效或清单不匹配的工程进入本机待处理列表，`recoveryPending()` 返回原因与路径，`retryRecovery(projectId?)` 在解除后重新校验工程身份、当前资源与待核对操作并只恢复尚未处理的运行；待处理期间不调度、不写镜像、不改写任务状态。没有清单的旧版本地工作区走单独兼容路径，不绕过已识别工程的锁。
 
@@ -83,25 +80,25 @@ Agent 按连线授权获得 `memory_read` 或 `memory_write`。当相应操作�
 
 ### 团队管理
 
-[终态检查点](src/runs/persistence.ts)同时关闭团队和撤回写入权。保留工作树的核对方式见[计划与团队](../../docs/guides/inspector.md#4-计划与团队)。
+[终态检查点](src/runs/persistence.ts)关闭团队，保留任务结果和已写文件。
 
-[团队编排](../workflow-modules/docs/agent-execution.md)在审批后分派任务。原编排器在同一帧保留上下文，按需处理合并冲突，合并后总结，接收退回意见。执行帧的出口处理团队关闭和受审登记。
+[团队编排](../workflow-modules/docs/agent-execution.md)在审批后安排认领和执行。编排器协调共享编辑，汇总结果并接收退回意见。
 
 ### 运行快照、归档与只读历史
 
 每次启动都按当前定义创建全新运行，旧运行不改写，也不提供局部重跑、单节点试跑或失败重开入口。工程运行快照路由返回 `{...snapshot, live}`；`GET /projects/:id/runs/:runId/trace` 返回 `{entries, more, next}` 并支持 `after/limit/node/invocation/evidence`，单页最多 500 条，可继续翻页。本机数据库中的在途运行沿用 `/runs/:id/events` 事件流并支持暂停、继续与终止；已进入终态的本地记录与仅存在于 `.weave/runs` 的工程镜像均为只读历史，`actions` 不再提供控制、删除、保存模块或资源写入。终态归档先写入公开快照与冻结轨迹/用量/能力摘要，确认可读后释放私有实例上下文、完整技能副本与恢复材料；镜像写入失败保留归档所需材料并在恢复或后续核对时重试。`Snapshot.archive` 报告 `done` 或 `pending`/错误，规则见[运行生命周期与快照](../../docs/backend/runs.md)。
 
-仅文件历史可回放公开结果。交付读取与应用要求本机数据库中的运行与独立审查记录，见[受审交付](#受审交付)。
+仅文件历史可回放公开结果。
 
 ## 运行与恢复
 
-用 `Service.recovery` 读取[恢复预览](../../docs/backend/api.md#8-运行中断系统暂停与终止)。`prepareRetry` 在写事务外核验 Git，命令在回执事务内复查版本、租约和目标，回滚时恢复尝试与槽位。
+用 `Service.recovery` 读取[恢复预览](../../docs/backend/api.md#8-运行中断系统暂停与终止)。`prepareRetry` 在写事务外核验工作区绑定，命令在回执事务内复查版本、租约和目标，回滚时恢复尝试与槽位。
 
 `library.publish` 以版本 0 新建资源，服务生成 ID；对已有身份发布时校验内部版本并替换当前正文。`await service.start({workflowId, workspaceId})` 在当前工程与工作流上启动全新运行，绑定本次可访问的目录、图、角色、工具和模型定义，先提交再调度；传入 `version` 返回 `INVALID_VERSION`。`startProject` 在同一工作流已有活动根运行时返回该运行；多个工作流可并行，默认最多 4 个活跃运行、每根 8 个计算节点、全局 4 个模型请求。`idle()` 等待当前可执行工作收尾，等待用户的实例仍保留。
 
 `control` 提供暂停、继续和取消命令；`message` 向当前代次的未释放成员或编排器发送用户消息，成功只代表收件箱接受并通知调度器，不授予领取、写入或审批权限，旧代与终态拒绝。必需能力失效时运行进入系统暂停并写入原因，没有人工保持时由服务在条件恢复后重新核验并唤醒原根运行，终止请求优先于迟到的恢复通知；规则见[运行生命周期与快照](../../docs/backend/runs.md#23-谁负责恢复)。`answer` 使用交互自身修订号，草稿只保存，正式回答登记继续资格。运行快照和事件在同一事务提交，调度以数据库为准。启动检查未终结运行、已保存回答和原调用，校验工作区、模型及检查点格式。写入意图先于文件操作落盘。只有意图时通过实际内容摘要核对，未知状态保留资源占用。
 
-执行环境由 [@weave/runtime](../runtime/README.md) 的 `Runtime` 提供，绑定当前工作目录和实例，处理工具权限、模型请求并发、用户交互与退出通知；Core 通过构造参数注入工作区、供应商与凭据查询、通知函数、并发限制、文件锁与停止信号。宿主可通过 `extensions.modules` 注册业务处理器，`records` 增加端口记录校验器。`options.client` 可注入离线模型。移除扩展后自定义图仍可运行。Core 根入口继续转发 `types` 函数与 `Extensions` 类型。
+执行环境由 [@weave/runtime](../runtime/README.md) 的 `Runtime` 提供，绑定当前工作目录和实例，处理工具权限、模型请求并发、用户交互与退出通知；Core 通过构造参数注入工作区、供应商与凭据查询、通知函数、并发限制与停止信号。宿主可通过 `extensions.modules` 注册业务处理器，`records` 增加端口记录校验器。`options.client` 可注入离线模型。移除扩展后自定义图仍可运行。Core 根入口继续转发 `types` 函数与 `Extensions` 类型。
 
 ## 本机 API
 
@@ -115,29 +112,11 @@ Agent 按连线授权获得 `memory_read` 或 `memory_write`。当相应操作�
 
 `templates` 指向[模板目录](../../templates/)，服务首次载入时按文件名登记角色和按子目录名登记工作流。内置记录只读，可另存为自定义资源。服务启动时按随包定义刷新内容有变化的内置工作流，保留个人模板和工程副本。安装不会覆盖工程里已有的同名当前资源。模块按调用提供额外工具，普通 Agent 无权选择其他角色的协作工具。
 
-## 受审交付
-
-[@weave/delivery](../delivery/README.md) 核验受审仓库与文件。Core 按运行和交付 ID 提供记录。
-
-下列相对路径均以 `/api/v1/runs/:id/delivery` 开头。只有已完成的根运行登记了受审交付，且通过审查的候选 SHA、基线与仓库身份核验后，才能查看成果。文件读取使用 Git 对象，不依赖临时工作树或当前分支内容。
-
-| 方法与后缀 | 返回内容 |
-| --- | --- |
-| GET，无后缀 | `DeliveryRepository`，含基线、受审 SHA、变更路径、分支状态和快进限制 |
-| `GET /files` | `{sha, files}`，按路径列出类型、大小、可执行标记与对象 ID |
-| `GET /file?path=…` | 文件元数据、`sha` 与 `text` |
-| `GET /diff` | `{sha, base, patch}`，可用 `path` 限定路径 |
-| `GET /download` | 整个提交的 ZIP，指定 `path` 时返回单文件字节 |
-| `GET /preview?path=…` | 受限 HTML 响应，见[文件约束](../../docs/backend/api.md#10-仓库和受审文件) |
-| `POST /apply` | 确认并尝试快进，见[命令字段与错误](../../docs/backend/api.md#11-应用到当前分支) |
-
-[仓库路由](../http/src/repository-http.ts)对文件、差异和下载直接返回提交中的内容。交付文件不会经过诊断日志脱敏，分享前需自行核对内容。验证用例见[执行和交付](../../tests/integration/team-delivery.test.ts)。
-
 ## 启动资格与公开快照
 
 `await service.startProject(...)` 和 `await service.start(...)` 共用[启动检查](../../docs/backend/runs.md#2-启动与执行)。命令回执和已有活动运行优先，失败释放新取得的租约。
 
-`Snapshot.deliveries` 从实际团队的受审候选生成。`discussion` 只包含公开发言、裁决与审查结果。`GET /runs/:id/trace` 可同时用 `node` 筛选节点调用和 `invocation` 筛选单次角色调用。模型私有续传块从公开结果移除，持久记录和实时预览分别提供。
+`Snapshot.boards` 提供计划、团队与审查记录。`discussion` 只包含公开发言、裁决与审查结果。`GET /runs/:id/trace` 可同时用 `node` 筛选节点调用和 `invocation` 筛选单次角色调用。模型私有续传块从公开结果移除，持久记录和实时预览分别提供。
 
 ## 命令边界
 
@@ -151,7 +130,6 @@ Agent 按连线授权获得 `memory_read` 或 `memory_write`。当相应操作�
 | 计划修订 | 派生新草稿，再按版本确认 | 修改正式版本或批准 Shell |
 | 未知效果 | 活跃调用通过待办核对，终态与历史子图只补证据 | 自动重跑原命令 |
 | 导出冲突 | 对应导出记录可保留、另存或按版本确认覆盖 | 重跑 Agent、用过期版本覆盖标准路径 |
-| [仓库准备与交付](../../docs/backend/api.md#10-仓库和受审文件) | 经确认初始化、首次提交或快进到受审提交 | 自动暂存用户文件、改写分叉历史或推送 |
 
 节点等待子调用时只需显示进度。可执行命令以当前快照和交互修订号为准。资源删除、权限变化或计划被替换后，读取已有回执不会重新执行操作。
 
@@ -181,7 +159,7 @@ Agent 按连线授权获得 `memory_read` 或 `memory_write`。当相应操作�
 
 ## 终态和历史子图补证
 
-操作的 `canReconcile` 为真时可提交 `{expectedVersion, remark?}`，版本取自操作，说明最多 4096 个字符。Git 核验在事务外只读执行，工作树内的文件须先验证创建登记与当前树身份。命令提交时再比较工作区和操作版本。无法核实时，有说明就追加到 `remarks` 并保留未知状态，空说明返回 `INSUFFICIENT_EVIDENCE`。补证不会唤醒运行，只有核实的文件结果才会在事务成功后释放路径锁。
+操作的 `canReconcile` 为真时可提交 `{expectedVersion, remark?}`，版本取自操作，说明最多 4096 个字符。命令提交时再比较工作区和操作版本。无法核实时，有说明就追加到 `remarks` 并保留未知状态，空说明返回 `INSUFFICIENT_EVIDENCE`。补证不会唤醒运行。
 
 轨迹可通过 `evidence` 精确筛选包含指定证据引用的请求。每个模型请求记录实例、模型和调用标识。工具条目同时保留 `result` 与实际回填的 `modelContent`。独立工具节点的报告也覆盖反馈历史和已替换的子图。
 

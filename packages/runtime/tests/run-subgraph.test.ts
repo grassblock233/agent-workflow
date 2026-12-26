@@ -25,6 +25,6 @@ test('任务编排与执行在子帧创建前后都保留编辑时的端口名',
     if (started) assert.equal(nested, undefined);
     const labels = started ? root.slots[0].child?.portLabels : nested;
     assert.deepEqual(labels?.lead.inputs, { design: '设计规格', feedback: '审查意见' });
-    assert.equal(labels?.reviewer.inputs?.candidate, '候选提交说明');
+    assert.equal(labels?.reviewer.inputs?.summary, '编排器总结');
   }
 });
