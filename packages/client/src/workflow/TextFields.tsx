@@ -61,6 +61,7 @@ export function PortFields({
     <fieldset>
       <legend>文本端口</legend>
       {list.map((p, i) => {
+        const target = list.find((q) => q.id === replacement[p.id])?.id;
         function patch(fields: Partial<TextPort>) {
           const next = { ...p, ...fields };
           if (next.default === undefined) delete next.default;
@@ -125,7 +126,7 @@ export function PortFields({
                 <label>
                   删除时的连线
                   <Select
-                    value={replacement[p.id] ?? ''}
+                    value={target ?? ''}
                     onChange={(e) => select({ ...replacement, [p.id]: e.target.value })}
                   >
                     <option value="">同时断开</option>
@@ -138,7 +139,7 @@ export function PortFields({
                       ))}
                   </Select>
                 </label>
-                <button type="button" onClick={() => remove(p.id, replacement[p.id] || undefined)}>
+                <button type="button" onClick={() => remove(p.id, target)}>
                   删除端口
                 </button>
               </div>
