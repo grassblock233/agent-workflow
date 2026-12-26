@@ -70,6 +70,10 @@
 
 ## 8. 运行中断、系统暂停与终止
 
+本机 `GET /api/v1/runs/:id/recovery` 只读返回运行版本、状态、人工保持、执行目录、已提交节点、未核对操作、尝试和失败记录。逐项检查 `failures[].actions` 和 `blockers`。多项未处理失败返回 `MULTIPLE_FAILURES`，外部操作不明返回 `RECONCILIATION_REQUIRED`，实例不符合条件返回 `NODE_NOT_RETRYABLE`。工程尚未恢复或缺少必要租约时返回 `PROJECT_RECOVERY_PENDING`，工作区路径复查失败时返回 `WORKSPACE_REVOKED`。历史记录不提供重试动作。
+
+仅对预览允许的实例发送 `POST /api/v1/runs/:id/retry`，使用独立的 `Idempotency-Key`，正文仅含 `expectedVersion`、`failureId`、`mode`（固定为 `retry-node`）。回执包含 `runId`、`version`、`attemptId`、`status`。同键同载荷返回原回执，版本冲突后重新预览并由用户确认。存在人工保持时回执状态仍为 `paused`。适用范围见[失败节点保留与重试](runs.md#24-失败节点保留与重试)。
+
 `model_interrupted` 待办返回原因代码、角色和请求额度，若存在对应请求还会提供请求标识及已上报用量。第一题选择“重新请求”或“结束调用”。第二题可通过 `text` 指定从 1 到 `details.maxOutput` 的十进制整数。重新请求使用最近完整步骤，新额度只在这次调用内生效。中断前的片段不作为下一次工具输入。
 
 必需技能被停用或授权撤销时，运行服务把受影响根运行置为系统暂停，原因写入快照的 `reason`，该运行不再调度新节点。条件恢复后服务按[恢复条件](runs.md#23-谁负责恢复)重新核验并自动恢复原根运行，人工保持期间除外。等待中的其他交互保留，终止请求优先于迟到的恢复通知。终态运行不接受运行控制或恢复请求。

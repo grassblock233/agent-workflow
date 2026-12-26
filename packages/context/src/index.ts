@@ -222,21 +222,42 @@ async function summarize(
   let previous = '',
     i = 0,
     segment = 0;
+  // Split only the summary material. The original call/result groups commit atomically.
+  let remainder = '';
   while (i < parts.length) {
     let input = previous,
       request: Request | undefined;
     const start = i;
     while (i < parts.length) {
-      const next = input + '\n' + parts[i].map(material).join('\n');
+      const body = remainder || parts[i].map(material).join('\n');
+      const next = input + '\n' + body;
       const trial = summaryRequest(client.model, next, p.additionalInstructions ?? '', false, p, o.signal);
-      if (!trial) break;
+      if (!trial) {
+        if (request) break;
+        let end = Math.min(body.length, budget(client.model, 1, p).input * 2);
+        while (end > 0) {
+          if (end < body.length && /[\uD800-\uDBFF]/.test(body[end - 1])) end--;
+          if (!end) break;
+          const chunk = previous + '\n[同一步骤分片] ' + body.slice(0, end);
+          request = summaryRequest(client.model, chunk, p.additionalInstructions ?? '', false, p, o.signal);
+          if (request) {
+            input = chunk;
+            remainder = body.slice(end);
+            if (!remainder) i++;
+            break;
+          }
+          end = Math.floor(end / 2);
+        }
+        break;
+      }
+      remainder = '';
       input = next;
       request = trial;
       i++;
     }
     if (!request) throw Error('SUMMARY_STEP_TOO_LARGE');
     const range = parts
-      .slice(start, i)
+      .slice(start, remainder ? i + 1 : i)
       .flat()
       .map((g) => g.id);
     for (let attempt = 0; ; attempt++) {

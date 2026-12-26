@@ -81,6 +81,7 @@ import DeleteWorkflowDialog from './DeleteWorkflowDialog';
 import ProjectMenu, { SettingsDialog, type SettingsPage } from './ProjectMenu';
 import ProjectCloseDialog from './ProjectCloseDialog';
 import UnsavedDialog from './UnsavedDialog';
+import RetryDialog from './RetryDialog';
 import {
   currentProjectModules,
   resolveProjectModuleTarget,
@@ -305,6 +306,7 @@ export default function ProjectShell({
   const [starting, setStarting] = useState<string>();
   const [cancelling, setCancelling] = useState<string>();
   const [controlling, setControlling] = useState<string>();
+  const [recovery, setRecovery] = useState<Awaited<ReturnType<typeof projects.runRecovery>>>();
   const [overviews,setOverviews]=useState<Record<string,OverviewState|undefined>>({});
   const [snapshot, setSnapshot] = useState<SnapshotContext>();
   const [snapshotView, setSnapshotView] = useState<RunViewState>({});
@@ -1838,6 +1840,31 @@ export default function ProjectShell({
     void refreshRuns();
   }
 
+  async function inspectFailure(failureId?: string) {
+    const run = activeStreamView;
+    if (snapshot || !run?.live || run.workflowId !== activeId || controlling || cancelling) return;
+    setControlling(run.id);
+    try {
+      if (!failureId) setRecovery(await projects.runRecovery(run.id));
+      else if (recovery?.runId === run.id) {
+        await projects.retry(run.id, failureId, recovery.version);
+        setRecovery(undefined);
+      }
+    } catch (error) {
+      report(errorCode(error) === 'VERSION_CONFLICT'
+        ? '运行状态已变化，请重新核对后再确认。'
+        : simpleError(error, '暂时无法重试，请检查运行状态。'));
+      if (failureId) {
+        try { setRecovery(await projects.runRecovery(run.id)); }
+        catch { setRecovery(undefined); }
+      }
+    } finally {
+      setControlling(undefined);
+      activeStream.refresh();
+      void refreshRuns();
+    }
+  }
+
   async function controlActiveRun(action: 'pause' | 'resume') {
     const run = activeStreamView;
     if (snapshot || !run?.live || run.workflowId !== activeId || controlling || cancelling ||
@@ -2812,6 +2839,7 @@ export default function ProjectShell({
                     ? '等待中'
                     : phase === 'paused'
                       ? activeStreamView?.status === 'pausing' ? '暂停中'
+                        : activeStreamView?.failures?.some(f => f.status === 'pending') ? '执行失败，需要核对'
                         : activeStreamView?.manualHold ? '手动暂停'
                         : activeStreamView?.pauseCodes?.includes('MODEL_REQUEST_FAILED') ? '请求失败，可继续'
                         : '系统暂停'
@@ -2819,6 +2847,11 @@ export default function ProjectShell({
                         ? '终止中'
                         : '执行中'}
                 </span>
+                {!snapshot && activeStreamView?.live && !terminating && activeStreamView.status === 'paused' &&
+                  activeStreamView.failures?.some(f => f.status === 'pending') && (
+                    <button type="button" className="proj-btn" disabled={!!expanded || !!controlling || !!activeStream.loadingError}
+                      onClick={() => void inspectFailure()}>检查并重试</button>
+                  )}
                 {activeStreamView?.live && !terminating && (['pause', 'resume'] as const)
                   .filter((action) => activeStreamView.actions.includes(action))
                   .map((action) => (
@@ -3385,6 +3418,10 @@ export default function ProjectShell({
             notify(`已保存模板“${saved.value.name}”。`);
           }}
         />
+      )}
+      {recovery && !snapshot && activeStreamView?.live && recovery.runId === activeStreamView.id && (
+        <RetryDialog preview={recovery} busy={!!controlling} onClose={() => setRecovery(undefined)}
+          onRetry={id => void inspectFailure(id)} />
       )}
       {nameDialog && (
         <NewWorkflowDialog

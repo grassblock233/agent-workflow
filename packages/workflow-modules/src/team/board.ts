@@ -49,6 +49,7 @@ export type Assignment = {
   invocation?: string;
   result?: string;
   report?: string;
+  deliveryRetry?: { attempt: number; pending: boolean };
   taskRevision?: number;
   problem?: string;
   inboxWait?: string;

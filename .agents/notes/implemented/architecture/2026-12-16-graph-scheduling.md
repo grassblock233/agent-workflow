@@ -18,6 +18,8 @@ Status: implemented
 
 ## Consequences
 
+[失败节点重试](../feature/2026-12-26-node-retry.md)为纯计算失败保留帧和已提交分支，限制普通继续。
+
 模块需要显式记录继续位置。模板和实例图可以独立检查，无业务模块也能运行。`packages/workflow/tests/graph.test.ts` 检查两个子图共享额度和等待分支只汇合一次。
 
 ## 调度存储故障

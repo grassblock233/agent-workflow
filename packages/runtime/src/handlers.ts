@@ -146,7 +146,7 @@ export function handlers(c: Catalog, ext: Extensions = {}, rt?: Runtime) {
       const chat=modules['group-chat'];
       if (!chat || !['group-chat','review-panel'].includes(String(node.config.name))) throw Error('UNKNOWN_DISCUSSION');
       return {
-        version:1,ports:discussionPorts,
+        version: chat.version, ports: discussionPorts,
         validate(config) {
           const check = (id:string, follow:boolean, override:unknown) => {
             const role=definition(c,{template:id});
@@ -158,6 +158,7 @@ export function handlers(c: Catalog, ext: Extensions = {}, rt?: Runtime) {
           for(const id of config.participants as string[]??[])
             check(id,(config.participantFollowRoles as string[]??[]).includes(id),(config.participantModels as Values)?.[id]);
         },
+        recovery: chat.recovery, executorVersion: chat.executorVersion,
         execute:chat.execute,
       };
     }

@@ -62,6 +62,8 @@ Weave 的 React 工作台。主入口导出 [ProjectApp](src/projects/ProjectApp
 
 ## 统一画布与运行
 
+活动运行通过 `RetryDialog` 展示服务端恢复预览，版本变化后重新确认。操作见[并行与终止](../../docs/guides/canvas.md#22-并行与终止)。
+
 组合实例的端口改接与复制见[画布操作](../../docs/guides/canvas.md#12-编辑组合实例)。
 
 [文本图](../../docs/backend/modules.md#4-文本图边界)按端口 ID 接线。编辑输入正文后启动时先保存，再按工作流 ID 请求运行。响应丢失时查询活动记录，避免重复启动。

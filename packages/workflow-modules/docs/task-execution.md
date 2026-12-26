@@ -6,6 +6,8 @@
 
 [成员调用](../src/team/execute.ts)通过 `submit_task_result` 报告非空 `result`。宿主核对当前团队、成员、分派、调用和任务修订，调用完成后结算。报告阻塞使用 `report_blocker`。任务结果不会保存或还原文件内容。失败、取消、改派和重规划后保留实际写入。
 
+成员正常结束调用却未报告结果或阻塞时，原分派等待[任务交付核对](../../../docs/guides/interactions.md)。每次确认仅允许一次补交调用，只开放 `submit_task_result` 和 `report_blocker`。
+
 ## 审查与返工
 
 [独立审查](../src/team/stages.ts)读取与编排器同源的 `design`、编排器的 `summary` 和工作区实际文件。通过时须引用本次成功证据。受控验证命令和返工规则见[业务模块](../../../docs/backend/modules.md#13-编排器总结与独立审查)。

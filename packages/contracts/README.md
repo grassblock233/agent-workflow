@@ -38,6 +38,8 @@ function showSnapshot(snapshot: Snapshot) {
 
 ## 类型分组
 
+运行摘要的 `failures`、`attempts` 提供[失败诊断](../../docs/backend/runs.md#24-失败节点保留与重试)，执行前副本只存于私有检查点。
+
 | 文件 | 负责的数据结构 |
 | --- | --- |
 | [resources.ts](src/resources.ts) | 资源、工作区、供应商、模型、工作流与节点类型 |

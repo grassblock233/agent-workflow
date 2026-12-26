@@ -905,7 +905,36 @@ test('普通目录的并行成员读取已有改动，并在各自报告前写�
   assert.throws(() => statSync(join(dir, '.git')), { code: 'ENOENT' });
 });
 
-test('缺少执行报告时任务失败，保留对用户未提交文件的修改', async (t) => {
+test('交付等待跨重启保留，再次漏报产生独立待办，可取消本轮', async (t) => {
+  const env = environment(t, [
+    answer('', member('A'), create('A'), submit()), answer('计划'), wake('A'), answer('通知'),
+    claim('A', 'A'), accepted('A'), answer('漏报结果'), answer('再次漏报'),
+  ]);
+  const workflowId = env.s.library.publish('workflows', { name: '交付恢复', graph: graph(false) }).id;
+  const { runId } = await env.s.start({ workspaceId: env.workspaceId, workflowId });
+  await env.s.idle();
+  const first = env.s.snapshot(runId).interactions.find(q => q.kind === 'task_delivery');
+  await env.s.close();
+  assert.ok(first);
+  const s = env.create();
+  t.after(() => s.close());
+  s.recover();
+  await s.idle();
+  const pending = () => s.snapshot(runId).interactions.filter(q =>
+    q.kind === 'task_delivery' && q.status === 'Pending');
+  assert.deepEqual(pending().map(q => q.id), [first.id]);
+  reply(s, pending()[0], '仅重试交付');
+  await s.idle();
+  const second = pending();
+  assert.equal(second.length, 1, s.snapshot(runId).reason);
+  assert.notEqual(second[0].id, first.id);
+  reply(s, second[0], '取消运行');
+  await s.idle();
+  assert.equal(s.snapshot(runId).status, 'cancelled');
+  assert.equal(s.snapshot(runId).pending, 0);
+});
+
+test('补交执行报告时禁止重复写入，保留对用户未提交文件的修改', async (t) => {
   const { s, dir, workspaceId } = environment(t, [
     answer('', member('A'), create('A'), submit()),
     answer('计划'),
@@ -919,6 +948,12 @@ test('缺少执行报告时任务失败，保留对用户未提交文件的修�
       return answer('', call('write_file', { path: 'notes', content: '本地改动和实现' }));
     },
     answer('仅口头完成'),
+    (r) => {
+      assert.doesNotMatch(JSON.stringify(r.tools), /write_file|apply_patch|shell/);
+      return answer('', report());
+    },
+    answer('已补交'),
+    answer('总结'),
   ]);
   t.after(() => s.close());
   const git = (...args: string[]) => execFileSync('git', args, { cwd: dir, encoding: 'utf8' });
@@ -931,8 +966,11 @@ test('缺少执行报告时任务失败，保留对用户未提交文件的修�
   const { runId } = await s.start({ workspaceId, workflowId });
   await s.idle();
   const view = s.snapshot(runId);
-  assert.equal(view.status, 'failed');
-  assert.match(view.reason!, /MISSING_TASK_REPORT/);
+  const q = view.interactions.find(item => item.kind === 'task_delivery' && item.status === 'Pending');
+  assert.ok(q, view.reason);
+  reply(s, q, '仅重试交付');
+  await s.idle();
+  assert.equal(s.snapshot(runId).status, 'completed', s.snapshot(runId).reason);
   assert.equal(readFileSync(join(dir, 'notes'), 'utf8'), '本地改动和实现');
   assert.equal(git('show-ref'), before);
   assert.equal(git('show', ':notes'), '原文');

@@ -40,6 +40,7 @@ import {
 } from './plan';
 
 type Work = Assignment;
+const deliveryTools = new Set(['submit_task_result', 'report_blocker']);
 
 function failure(error: unknown) {
   return error instanceof BoardError ? fail(error.code, error.details) : fail((error as Error).message);
@@ -206,7 +207,7 @@ function tools(b: ExecutionBoard, t: Team, a: Work, invocation: string): Tool[] 
         },
       ),
     );
-  return list;
+  return a.deliveryRetry ? list.filter(tool => deliveryTools.has(tool.definition.name)) : list;
 }
 function ready(t: Team, a: Work) {
   return a.inboxWait && (a.resume || t.messages.some((m) => m.to === a.member && m.wake && !m.delivered));
@@ -223,16 +224,42 @@ async function run(
   m.status = 'running';
   const task = t.tasks.find((item) => item.id === a.task);
   if (task && task.assignment === a.id) delete task.wait;
+  const retryDelivery = (): Outcome | undefined => {
+    const retry = a.deliveryRetry ??= { attempt: 0, pending: true };
+    retry.pending = true;
+    const id = a.id + '-delivery-' + retry.attempt;
+    const answer = rt.result(ctx.slot, id, choose(
+      'task_delivery',
+      '任务「' + task!.title + '」未收到执行报告。重试仅让原成员补交报告，保留已有修改。取消将终止本轮运行。',
+      ['仅重试交付', '取消运行'],
+    ))?.[0][0];
+    if (!answer) {
+      m.status = 'waiting';
+      task!.wait = '等待补交执行报告';
+      a.waits = [id];
+      ctx.save('assignment.delivery_waiting');
+      return waiting(id, 'task_delivery');
+    }
+    if (answer !== '仅重试交付') return { status: 'cancelled' };
+    retry.pending = false;
+    retry.attempt++;
+    delete a.waits;
+    ctx.save('assignment.delivery_retry');
+  };
+  if (a.deliveryRetry?.pending) return retryDelivery();
+  const retry = a.deliveryRetry;
   const role = memberRole(rt, ctx, m);
   let partner;
   try {
     partner = await rt.agent(ctx, {
-      key: 'work-' + a.id,
+      key: 'work-' + a.id + (retry ? '-delivery-' + retry.attempt : ''),
       definition: constrained(role),
       reuse: m.instance,
       restrictCwd: true,
       requireFinalText: true,
-      task: task
+      task: retry
+        ? '仅补交任务「' + task!.title + '」的执行报告。依据已有执行记录用 submit_task_result 的 result 报告成果和验证情况。无法确认时用 report_blocker。不要重新执行任务。'
+        : task
         ? '按已认领任务执行。在用户选择的共享工作区操作，文件和 Shell 使用同一根目录。读取并保留已有改动，修改立即生效。其他成员可能同时修改同一文件，请用消息协调并在写前复读。完成后用 submit_task_result 的 result 报告结果和验证情况。无法完成用 report_blocker。可用 update_task 报告进展；可在批准范围内 create_task 补充任务、claim_task 认领其他就绪任务、release_task 释放尚未开始的任务，并通过 send_message（可带 replyTo）联系成员或用户。不要自行切换分支、提交或推送。\n' +
           (b.revisionScope
             ? '本任务的用户要求与整轮约束 ' +
@@ -246,8 +273,9 @@ async function run(
         : '这是协调调用：查看任务板，用 claim_task 认领就绪且符合资格的任务；可在获准范围内用 create_task 补充任务，并向其他成员、编排器或 user 发送消息。认领后结束本次回复，宿主会安排执行；不要写文件或执行任务。\n可用地址 ' +
           JSON.stringify(agents(b, t)),
       extra: (_, inv) => tools(b, t, a, inv.id),
-      grantedTools: task ? role.tools : [],
+      grantedTools: task && !retry ? role.tools : [],
       permitted: (name, args) =>
+        (!retry || deliveryTools.has(name)) &&
         !ctx.signal.aborted &&
         a.ended === undefined &&
         b.teams.at(-1) === t &&
@@ -301,7 +329,7 @@ async function run(
     (task && (task.assignment !== a.id || task.owner !== a.member))
   )
     return undefined;
-  if (task && !a.problem && !a.report) throw Error('MISSING_TASK_REPORT');
+  if (task && !a.problem && !a.report) return retryDelivery();
   settle(
     t,
     a,
