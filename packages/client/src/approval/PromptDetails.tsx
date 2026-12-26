@@ -35,7 +35,7 @@ function Detail({ summary, children, defaultOpen, keepMounted }: {
   return (
     <Collapsible defaultOpen={defaultOpen} className="min-w-0">
       <CollapsibleTrigger
-        render={<Button type="button" variant="ghost" size="xs" className="h-auto w-fit max-w-full justify-start px-0 text-left" />}
+        render={<Button type="button" variant="ghost" size="xs" className="h-auto w-fit max-w-full justify-start px-0 text-left whitespace-normal" />}
       >
         {summary}
       </CollapsibleTrigger>
@@ -76,7 +76,7 @@ function Changes({ plan, previous }: { plan: Plan; previous?: Plan }) {
                   {tag}
                   {t.id} · {t.title}
                 </span>
-                <small className="text-muted-foreground">
+                <small className="min-w-0 text-muted-foreground wrap-anywhere">
                   依赖 {t.dependencies.join('、') || '无'}　验收 {t.acceptanceCriteria.join('、') || '无'}
                 </small>
               </>

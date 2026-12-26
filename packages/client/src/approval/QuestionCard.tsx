@@ -242,7 +242,7 @@ export default function QuestionCard({
           </AlertDescription>
         </Alert>
       )}
-      <div className="question-card-body flex min-h-0 flex-col gap-2 overflow-auto pe-0.5" key={question.id}>
+      <div className="question-card-body flex min-h-0 flex-col gap-2 overflow-auto pe-0.5 wrap-anywhere" key={question.id}>
         <p className="question-card-question m-0 text-sm font-semibold leading-normal">
           {question.question}
           {question.required !== false && (

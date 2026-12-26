@@ -15,7 +15,7 @@ export function InlineAlert({ children, tone = 'warning', action, onDismiss }: I
   return (
     <Alert
       variant={tone}
-      className="flex w-fit max-w-full flex-wrap items-center gap-x-2 gap-y-1.5 py-1.5 pr-2 pl-3"
+      className="flex w-fit max-w-full flex-wrap items-center gap-x-2 gap-y-1.5 py-1.5 pr-2 pl-3 *:[svg]:translate-y-0"
     >
       <TriangleAlertIcon aria-hidden="true" />
       <AlertDescription className="flex min-w-0 flex-wrap items-center gap-2">

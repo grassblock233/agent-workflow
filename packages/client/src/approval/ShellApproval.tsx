@@ -64,77 +64,79 @@ export function ShellApproval({
   return (
     <Dialog open={open} onOpenChange={onOpenChange} onOpenChangeComplete={onOpenChangeComplete}>
       <DialogContent
-        className="shell-approval flex max-h-[90dvh] w-[min(550px,calc(100%-2rem))] flex-col gap-3 overflow-auto p-[22px] sm:max-w-[550px]"
+        className="shell-approval flex max-h-[90dvh] w-[min(550px,calc(100%-2rem))] flex-col gap-0 overflow-hidden p-0 sm:max-w-[550px]"
         showCloseButton={false}
       >
-        <DialogHeader className="flex flex-row items-center justify-between gap-2.5">
+        <DialogHeader className="flex flex-none flex-row items-center justify-between gap-2.5 px-[22px] pt-[22px] pb-3">
           <DialogTitle className="m-0 text-lg">需要执行终端命令</DialogTitle>
           <Button type="button" variant="outline" size="sm" autoFocus onClick={requestClose}>
             暂时收起
           </Button>
         </DialogHeader>
-        <small className="text-xs text-muted-foreground">
-          {[details.role, details.node, queued + ' 条待审批'].filter(Boolean).join(' · ')}
-        </small>
-        <CodeBlock size="sm">
-          <CodeBlockContent wrap className="max-h-[32dvh]">{details.command}</CodeBlockContent>
-        </CodeBlock>
-        <dl className="m-0 grid grid-cols-[max-content_1fr] gap-x-3.5 gap-y-1.5 text-sm">
-          <dt className="text-muted-foreground">工作目录</dt>
-          <dd className="m-0 wrap-anywhere">{details.cwd}</dd>
-          <dt className="text-muted-foreground">执行方式</dt>
-          <dd className="m-0 wrap-anywhere">
-            {details.interpreter} · {details.background ? '后台' : '前台'}运行
-          </dd>
-          {details.background && (
-            <>
-              <dt className="text-muted-foreground">超时时间</dt>
-              <dd className="m-0 wrap-anywhere">后台运行，无自动超时</dd>
-            </>
+        <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-auto px-[22px] pb-4">
+          <small className="text-xs text-muted-foreground">
+            {[details.role, details.node, queued + ' 条待审批'].filter(Boolean).join(' · ')}
+          </small>
+          <CodeBlock size="sm">
+            <CodeBlockContent wrap className="max-h-[32dvh]">{details.command}</CodeBlockContent>
+          </CodeBlock>
+          <dl className="m-0 grid grid-cols-[max-content_1fr] gap-x-3.5 gap-y-1.5 text-sm">
+            <dt className="text-muted-foreground">工作目录</dt>
+            <dd className="m-0 wrap-anywhere">{details.cwd}</dd>
+            <dt className="text-muted-foreground">执行方式</dt>
+            <dd className="m-0 wrap-anywhere">
+              {details.interpreter} · {details.background ? '后台' : '前台'}运行
+            </dd>
+            {details.background && (
+              <>
+                <dt className="text-muted-foreground">超时时间</dt>
+                <dd className="m-0 wrap-anywhere">后台运行，无自动超时</dd>
+              </>
+            )}
+            {!details.background && details.timeout != null && (
+              <>
+                <dt className="text-muted-foreground">超时时间</dt>
+                <dd className="m-0 wrap-anywhere">{details.timeout / 1000} 秒</dd>
+              </>
+            )}
+          </dl>
+          <p className="m-0 text-sm">Shell 在本机执行。免审批模式无系统级隔离。</p>
+          {!online && (
+            <p role="status" className="m-0 text-xs text-warning">
+              正在重新连接，恢复后可继续审批。
+            </p>
           )}
-          {!details.background && details.timeout != null && (
-            <>
-              <dt className="text-muted-foreground">超时时间</dt>
-              <dd className="m-0 wrap-anywhere">{details.timeout / 1000} 秒</dd>
-            </>
+          {queued > 1 && <p className="m-0 text-sm">队列中的其他命令仍需要逐条审批。</p>}
+          {forbidden && (
+            <Alert variant="destructive">
+              <TriangleAlertIcon aria-hidden="true" />
+              <AlertDescription>此工作区禁止执行 Shell。</AlertDescription>
+            </Alert>
           )}
-        </dl>
-        <p className="m-0 text-sm">Shell 在本机执行。免审批模式无系统级隔离。</p>
-        {!online && (
-          <p role="status" className="m-0 text-xs text-warning">
-            正在重新连接，恢复后可继续审批。
-          </p>
-        )}
-        {queued > 1 && <p className="m-0 text-sm">队列中的其他命令仍需要逐条审批。</p>}
-        {forbidden && (
-          <Alert variant="destructive">
-            <TriangleAlertIcon aria-hidden="true" />
-            <AlertDescription>此工作区禁止执行 Shell。</AlertDescription>
-          </Alert>
-        )}
-        {error && (
-          <Alert variant="destructive">
-            <TriangleAlertIcon aria-hidden="true" />
-            <AlertDescription>{error}</AlertDescription>
-          </Alert>
-        )}
-        {automatic ? (
-          <p className="m-0 text-sm">后续 Shell 命令已免审批。这条命令已在队列中，仍需单独允许或拒绝。</p>
-        ) : (
-          <Field orientation="horizontal">
-            <Checkbox
-              id="shell-allow-run"
-              checked={allowRun}
-              disabled={busy || forbidden}
-              aria-label="本次运行后续 Shell 命令无需审批"
-              onCheckedChange={(checked) => setAllowRun(checked)}
-            />
-            <FieldLabel htmlFor="shell-allow-run" className="font-normal">
-              本次运行后续 Shell 命令无需审批
-            </FieldLabel>
-          </Field>
-        )}
-        <DialogFooter className="mx-0 mt-2 mb-0 flex flex-row justify-end gap-2.5 rounded-none border-0 bg-transparent p-0">
+          {error && (
+            <Alert variant="destructive">
+              <TriangleAlertIcon aria-hidden="true" />
+              <AlertDescription>{error}</AlertDescription>
+            </Alert>
+          )}
+          {automatic ? (
+            <p className="m-0 text-sm">后续 Shell 命令已免审批。这条命令已在队列中，仍需单独允许或拒绝。</p>
+          ) : (
+            <Field orientation="horizontal">
+              <Checkbox
+                id="shell-allow-run"
+                checked={allowRun}
+                disabled={busy || forbidden}
+                aria-label="本次运行后续 Shell 命令无需审批"
+                onCheckedChange={(checked) => setAllowRun(checked)}
+              />
+              <FieldLabel htmlFor="shell-allow-run" className="font-normal">
+                本次运行后续 Shell 命令无需审批
+              </FieldLabel>
+            </Field>
+          )}
+        </div>
+        <DialogFooter className="mx-0 mb-0 flex flex-none flex-row flex-wrap justify-end gap-2.5 rounded-none border-t bg-popover px-[22px] py-3">
           <Button
             type="button"
             variant="destructive"
