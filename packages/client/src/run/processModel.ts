@@ -509,6 +509,7 @@ export function processHistory(input: Omit<ProcessInput, 'fragments'>) {
         tools.push({
           id: text(call?.id) ?? name, name, arguments: call?.arguments,
           status: text(record(raw.result)?.status), result: raw.result,
+          durationMs: typeof raw.durationMs === 'number' ? raw.durationMs : undefined,
           modelContent: text(raw.modelContent), evidenceRef: text(raw.key),
         });
       }

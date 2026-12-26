@@ -64,6 +64,7 @@ const ToolDetails = memo(function ToolDetails({ tool }: { tool: Values }) {
         <small className={status === '失败' ? 'tool-failed' : undefined}>
           {status}{reason && ' · ' + reason}
         </small>
+        {typeof tool.durationMs === 'number' && <small>耗时 {formatDuration(tool.durationMs)}</small>}
         {toolTarget(tool)}
       </summary>
       {open && <>
@@ -243,6 +244,7 @@ export function TraceDetail({ row }: { row: Trace }) {
             result: entry.result,
             modelContent: entry.modelContent,
             evidenceRef: entry.key,
+            durationMs: entry.durationMs,
           } as Values;
         })}
       />

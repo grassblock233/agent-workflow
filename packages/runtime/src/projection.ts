@@ -366,6 +366,7 @@ export function trace(j: Job) {
             tools: batch?.entries.map((e) => ({
               id: e.call.id,
               evidenceRef: e.key,
+              durationMs: e.durationMs,
               name: e.call.name,
               arguments: e.call.arguments,
               status: e.result?.status,

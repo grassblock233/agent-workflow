@@ -8,6 +8,7 @@ import ProcessFilter from './ProcessFilter';
 import { useVirtualizer } from '@tanstack/react-virtual';
 import { processRows, type ProcessRow } from './processWindow';
 import MarkdownText, { type MarkdownCache } from '../primitives/MarkdownText';
+import { formatDuration } from './runLogic';
 import { toolFailure } from './RunTrace';
 import {
   filterProcessSegments,
@@ -114,6 +115,7 @@ export function ToolActivityList({ tools, activities }: Pick<ProcessToolGroupSeg
         const row = <>
           <Icon name={icon[category]} size={14} />
           <span>{label}</span>
+          {tool.durationMs != null && <small style={{ whiteSpace: 'nowrap' }}>耗时 {formatDuration(tool.durationMs)}</small>}
           {description && <span className="process-tool-preview">· {description.slice(0, 160)}</span>}
           {state && <span className={failed ? 'tool-failed' : undefined}>{state}</span>}
         </>;

@@ -58,8 +58,11 @@ test('授权执行一次，回答和子调用只结算，预算按原顺序分�
   const b = batch(registry, ['read', 'read', 'question', 'child', 'write'].map(call), 18);
   assert.equal(await dispatch(b, registry), 'waiting');
   const resumed = structuredClone(b);
+  for (const item of resumed.entries.slice(0, 3)) assert.ok((item.durationMs ?? -1) >= 0);
+  const elapsed = resumed.entries[0].durationMs;
   const settle = () => ok('yes', '是');
   assert.equal(await dispatch(resumed, registry, { settle }), 'waiting');
+  assert.equal(resumed.entries[0].durationMs, elapsed);
   assert.equal(await dispatch(resumed, registry, { settle }), 'waiting');
   for (let i = 0; i < 2; i++)
     assert.equal(await dispatch(resumed, registry, { settle: () => ({ approved: true }) }), 'completed');

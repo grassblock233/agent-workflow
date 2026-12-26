@@ -222,6 +222,7 @@ export function resolveRunFocus(
 /* ------------------------------------------------------------------ traces */
 
 export type TraceTool = {
+  durationMs?: number;
   id: string;
   name: string;
   arguments?: unknown;

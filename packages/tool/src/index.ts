@@ -111,6 +111,7 @@ export class Registry {
   }
 }
 export type Entry = {
+  durationMs?: number;
   call: Call;
   target?: string;
   key: string;
@@ -297,7 +298,10 @@ export async function dispatch(b: Batch, registry: Registry, host: Host = {}) {
           const releases: ((uncertain: boolean) => void)[] = [];
           let saved = false;
           try {
+            const started = performance.now();
             e.result = await execute(releases, e, registry, host, signal);
+            // Resume adds only the settlement pass, excluding time parked for user input.
+            e.durationMs = (e.durationMs ?? 0) + Math.round(performance.now() - started);
             checkpoint(host, e);
             saved = true;
           } finally {
