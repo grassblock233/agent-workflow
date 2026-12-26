@@ -1,4 +1,3 @@
-import { useSuccessToast } from '../primitives/SuccessToasts';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type {
   ModelResource,
@@ -9,11 +8,50 @@ import type {
   Resource,
   Summary,
 } from '@weave/contracts';
+import {
+  ChevronRightIcon,
+  CirclePlayIcon,
+  ClockIcon,
+  FolderIcon,
+  FolderOpenIcon,
+  PlusIcon,
+  SearchIcon,
+  Trash2Icon,
+  TriangleAlertIcon,
+  WorkflowIcon,
+} from 'lucide-react';
 import { request } from '../api/index';
 import { projects } from '../api/projects';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import {
+  Card,
+  CardContent,
+  CardHeader,
+  CardTitle,
+} from '@/components/ui/card';
+import {
+  Empty,
+  EmptyDescription,
+  EmptyHeader,
+  EmptyMedia,
+  EmptyTitle,
+} from '@/components/ui/empty';
+import {
+  Item,
+  ItemActions,
+  ItemContent,
+  ItemDescription,
+  ItemGroup,
+  ItemMedia,
+  ItemTitle,
+} from '@/components/ui/item';
+import { Spinner } from '@/components/ui/spinner';
+import { cn } from 'cn';
+import { InlineAlert } from '@/components/patterns/inline-alert';
 import { desktopBridge, pickDesktopDirectory, type DesktopBridge } from '../desktop/bridge';
 import type { DesktopRegisterCommands } from '../desktop/commands';
-import Icon from '../primitives/Icon';
+import { notifySuccess } from '../lib/notify';
 import CreateProjectDialog from './CreateProjectDialog';
 import DirectoryDialog, { type SelectFailure } from './DirectoryDialog';
 import {
@@ -48,7 +86,6 @@ export default function Welcome({ onEnter, desktop = false, onRegisterCommands }
   const [recent, setRecent] = useState<RecentProject[]>();
   const [recentError, setRecentError] = useState('');
   const [recentProblem, setRecentProblem] = useState<RecentProblem>();
-  const notify = useSuccessToast();
   const [recovery, setRecovery] = useState<ProjectRecoveryPending[]>([]);
   const [recoveryError, setRecoveryError] = useState('');
   const [retryingRecovery, setRetryingRecovery] = useState<string>();
@@ -63,9 +100,6 @@ export default function Welcome({ onEnter, desktop = false, onRegisterCommands }
   const [openingId, setOpeningId] = useState<string>();
   const [forgettingId, setForgettingId] = useState<string>();
   const bridge = useMemo<DesktopBridge | undefined>(() => desktopBridge(), []);
-  const openTrigger = useRef<HTMLButtonElement>(null);
-  const relocateTrigger = useRef<HTMLButtonElement>(null);
-  const createTrigger = useRef<HTMLButtonElement>(null);
   const recentHeading = useRef<HTMLHeadingElement>(null);
 
   const loadTemplates = useCallback(async (signal?: AbortSignal) => {
@@ -250,7 +284,7 @@ export default function Welcome({ onEnter, desktop = false, onRegisterCommands }
     try {
       await projects.forgetRecent(record.projectId);
       setRecent((list) => list?.filter((item) => item.projectId !== record.projectId));
-      notify(`已从最近记录移除“${record.name}”；目录内容保持不变。`);
+      notifySuccess(`已从最近记录移除“${record.name}”；目录内容保持不变。`);
       requestAnimationFrame(() => recentHeading.current?.focus());
     } catch (error) {
       setRecentProblem({
@@ -336,9 +370,8 @@ export default function Welcome({ onEnter, desktop = false, onRegisterCommands }
     }
   }
 
-  async function startRelocate(record: RecentProject, trigger: HTMLElement | null): Promise<void> {
+  async function startRelocate(record: RecentProject): Promise<void> {
     setRecentProblem(undefined);
-    if (trigger) relocateTrigger.current = trigger as HTMLButtonElement;
     if (!desktop || !bridge) {
       setChooser({ kind: 'relocate', record });
       return;
@@ -399,372 +432,462 @@ export default function Welcome({ onEnter, desktop = false, onRegisterCommands }
     void action.run();
   }
 
+  function closeChooser(fallback?: boolean) {
+    setChooser(undefined);
+    if (fallback) void bridge?.cancelOpenProject().catch(() => undefined);
+  }
+
   const recentRows = recent ? sortRecent(recent) : [];
   return (
-    <div className="welcome">
-      <header className="welcome-top">
-        <div className="welcome-brand">
-          <span className="proj-brand-mark">
-            <Icon name="diagram-3-fill" size={17} />
+    <div className="flex h-full min-h-0 flex-col overflow-x-hidden overflow-y-auto bg-background text-foreground bg-[radial-gradient(1000px_420px_at_50%_-12%,var(--brand-soft)_0%,transparent_70%)]">
+      <header className="flex items-center gap-3 px-[clamp(16px,4vw,48px)] pt-[18px]">
+        <div className="flex min-w-0 items-center gap-2.5">
+          <span className="grid size-8 place-items-center rounded-[10px] bg-primary/10 text-primary ring-1 ring-primary/20">
+            <WorkflowIcon className="size-4" aria-hidden="true" />
           </span>
-          <span className="welcome-wordmark">
-            织序 <small>WEAVE</small>
+          <span className="flex items-baseline gap-1.5 text-[15px] leading-tight font-semibold tracking-[0.01em] whitespace-nowrap">
+            织序
+            <small className="text-[9px] font-bold tracking-[0.16em] text-muted-foreground">
+              WEAVE
+            </small>
           </span>
         </div>
       </header>
-      <main className="welcome-shell">
-        <section className="welcome-hero" aria-labelledby="welcome-title">
-          <p className="welcome-eyebrow">可视化工作流工作台</p>
-          <h1 id="welcome-title">
-            织序 <span>Weave</span>
+      <main className="mx-auto flex w-[min(1120px,calc(100%-clamp(32px,8vw,96px)))] flex-1 flex-col gap-[clamp(22px,3.6vh,36px)] py-[clamp(30px,5vh,58px)] pb-14">
+        <section aria-labelledby="welcome-title" className="flex max-w-[720px] flex-col gap-2.5">
+          <p className="text-[11.5px] font-semibold tracking-[0.1em] text-primary">
+            可视化工作流工作台
+          </p>
+          <h1
+            id="welcome-title"
+            className="text-[clamp(34px,4.4vw,52px)] leading-[1.12] font-semibold tracking-[-0.02em]"
+          >
+            织序 <span className="text-primary">Weave</span>
           </h1>
-          <div className="welcome-actions">
-            <button
+          <div className="mt-2 flex flex-wrap gap-2.5">
+            <Button
               type="button"
-              ref={createTrigger}
-              className="proj-btn primary welcome-primary"
+              size="lg"
+              className="h-10 rounded-[10px] px-4 text-sm"
               onClick={() => setCreateOpen(true)}
             >
-              <Icon name="plus-lg" size={15} />
+              <PlusIcon data-icon="inline-start" />
               新建工程
-            </button>
-            <button
-              ref={openTrigger}
+            </Button>
+            <Button
               type="button"
-              className="proj-btn welcome-secondary"
+              size="lg"
+              variant="outline"
+              className="h-10 rounded-[10px] px-4 text-sm"
               onClick={() => void startOpenFlow()}
             >
-              <Icon name="folder2" size={15} />
+              <FolderOpenIcon data-icon="inline-start" />
               打开已有工程
-            </button>
+            </Button>
           </div>
           {openProblem && (
-            <div className="proj-alert proj-inline-alert" role="alert">
-              <span>{openProblem.message}</span>
-              {openProblem.action && (
-                <button
-                  type="button"
-                  className="proj-btn"
-                  onClick={() => {
-                    setOpenProblem(undefined);
-                    void openProblem.action!.run();
-                  }}
-                >
-                  {openProblem.action.label}
-                </button>
-              )}
-              <button
-                type="button"
-                className="proj-btn quiet"
-                onClick={() => setOpenProblem(undefined)}
-              >
-                关闭
-              </button>
-            </div>
+            <InlineAlert
+              action={
+                openProblem.action
+                  ? {
+                      label: openProblem.action.label,
+                      onClick: () => {
+                        setOpenProblem(undefined);
+                        void openProblem.action!.run();
+                      },
+                    }
+                  : undefined
+              }
+              onDismiss={() => setOpenProblem(undefined)}
+            >
+              {openProblem.message}
+            </InlineAlert>
           )}
         </section>
-        <section className="welcome-panel" aria-labelledby="welcome-recent-title">
-          <div className="welcome-panel-head">
-            <h2 id="welcome-recent-title" ref={recentHeading} tabIndex={-1}>
-              最近工程
-            </h2>
-            {!!recent?.length && <small>{recent.length} 个</small>}
-          </div>
-          {recentProblem && (
-            <div className="proj-alert proj-inline-alert" role="alert">
-              <span>{recentProblem.message}</span>
-              {recentProblem.action && (
-                <button
-                  type="button"
-                  className="proj-btn"
-                  onClick={() => runRecentAction(recentProblem.action!)}
-                >
-                  {recentProblem.action.label}
-                </button>
-              )}
-              <button
-                type="button"
-                className="proj-btn quiet"
-                onClick={() => setRecentProblem(undefined)}
+
+        <Card className="gap-3 rounded-2xl py-4 shadow-sm ring-foreground/8">
+          <CardHeader className="flex flex-row items-baseline justify-between gap-2.5 px-4">
+            <CardTitle>
+              <h2
+                id="welcome-recent-title"
+                ref={recentHeading}
+                tabIndex={-1}
+                className="text-[15px] font-semibold tracking-[0.003em] outline-none"
               >
-                关闭
-              </button>
-            </div>
-          )}
-          {recentError && !recent ? (
-            <div className="proj-alert proj-inline-alert" role="alert">
-              <span>无法读取最近工程：{recentError}</span>
-              <button
-                type="button"
-                className="proj-btn"
-                onClick={() => {
-                  setRecentError('');
-                  void loadRecent();
+                最近工程
+              </h2>
+            </CardTitle>
+            {!!recent?.length && (
+              <small className="flex-none text-xs text-muted-foreground">{recent.length} 个</small>
+            )}
+          </CardHeader>
+          <CardContent className="flex flex-col gap-2 px-4">
+            {recentProblem && (
+              <InlineAlert
+                action={
+                  recentProblem.action
+                    ? {
+                        label: recentProblem.action.label,
+                        onClick: () => runRecentAction(recentProblem.action!),
+                      }
+                    : undefined
+                }
+                onDismiss={() => setRecentProblem(undefined)}
+              >
+                {recentProblem.message}
+              </InlineAlert>
+            )}
+            {recentError && !recent ? (
+              <InlineAlert
+                action={{
+                  label: '重试',
+                  onClick: () => {
+                    setRecentError('');
+                    void loadRecent();
+                  },
                 }}
               >
-                重试
-              </button>
-            </div>
-          ) : !recent ? (
-            <p className="proj-hint" role="status">
-              正在读取最近工程…
-            </p>
-          ) : recentRows.length === 0 ? (
-            <div className="welcome-empty">
-              <span className="welcome-empty-icon">
-                <Icon name="folder2" size={22} />
-              </span>
-              <div>
-                <strong>还没有最近工程</strong>
-                <p>点击“新建工程”从空白或模板开始，或打开已有工程目录。</p>
-              </div>
-            </div>
-          ) : (
-            <>
-              {recentError && (
-                <div className="proj-alert proj-inline-alert" role="alert">
-                  <span>重新读取最近工程失败：{recentError}</span>
-                  <button
-                    type="button"
-                    className="proj-btn"
-                    onClick={() => {
-                      setRecentError('');
-                      void loadRecent();
-                    }}
-                  >
-                    重试
-                  </button>
-                </div>
-              )}
-              <ul className="recent-list" aria-label="最近工程">
-                {recentRows.map((record) => {
-                  const source = templateSourceLabel(record.templateId, templates);
-                  const opening = openingId === record.projectId;
-                  const forgetting = forgettingId === record.projectId;
-                  return (
-                    <li
-                      key={record.projectId}
-                      className={'recent-row' + (record.exists ? '' : ' is-missing')}
-                    >
-                      <button
-                        type="button"
-                        className="recent-open"
-                        disabled={!record.exists || opening || forgetting}
-                        aria-busy={opening || undefined}
-                        title={record.exists ? '打开工程' : '目录不可用，请重新定位或移除最近记录'}
-                        onClick={() => void openRecent(record)}
-                      >
-                        <span className="recent-icon" aria-hidden="true">
-                          <Icon name={record.exists ? 'folder-fill' : 'folder2'} size={20} />
-                        </span>
-                        <span className="recent-main">
-                          <span className="recent-name-row">
-                            <strong>{record.name}</strong>
-                            {record.templateId && source && (
-                              <span className="proj-badge">模板 · {source}</span>
-                            )}
-                            {!record.exists && (
-                              <span className="proj-badge warn">
-                                <Icon name="exclamation-triangle" size={11} /> 目录不可用
-                              </span>
-                            )}
-                          </span>
-                          <code className="recent-path" title={record.path}>
-                            {record.path}
-                          </code>
-                          <span className="recent-meta">
-                            <span>
-                              <Icon name="clock-history" size={12} />{' '}
-                              {formatOpenedAt(record.lastOpenedAt)}
-                            </span>
-                            {opening && <span role="status">正在打开…</span>}
-                          </span>
-                        </span>
-                        {record.exists && (
-                          <span className="recent-arrow" aria-hidden="true">
-                            <Icon name="chevron-right" size={14} />
-                          </span>
-                        )}
-                      </button>
-                      <div className="recent-actions">
-                        {!record.exists && (
-                          <button
-                            type="button"
-                            className="proj-btn"
-                            aria-label={`重新定位工程：${record.name}`}
-                            onClick={(event) => {
-                              void startRelocate(record, event.currentTarget);
-                            }}
-                          >
-                            <Icon name="search" size={14} /> 重新定位
-                          </button>
-                        )}
-                        <button
-                          type="button"
-                          className="proj-btn danger"
-                          disabled={forgetting || opening}
-                          aria-label={`移除最近记录：${record.name}`}
-                          title="只移除最近记录，不删除目录内容"
-                          onClick={() => void forget(record)}
-                        >
-                          <Icon name="trash3" size={14} /> {forgetting ? '移除中…' : '移除'}
-                        </button>
-                      </div>
-                    </li>
-                  );
-                })}
-              </ul>
-            </>
-          )}
-        </section>
-        {(recovery.length > 0 || recoveryError) && (
-          <section className="welcome-panel" aria-labelledby="welcome-recovery-title">
-            <div className="welcome-panel-head">
-              <h2 id="welcome-recovery-title">待处理的工程恢复</h2>
-              {recovery.length > 0 && <small>{recovery.length} 个</small>}
-            </div>
-            {recoveryError && (
-              <p className="proj-alert proj-inline-alert" role="alert">
-                <span>{recoveryError}</span>
-                <button type="button" className="proj-btn" onClick={() => void loadRecovery()}>
-                  重试
-                </button>
+                无法读取最近工程：{recentError}
+              </InlineAlert>
+            ) : !recent ? (
+              <p
+                className="flex items-center gap-2 text-xs text-muted-foreground"
+                role="status"
+              >
+                <Spinner aria-hidden="true" className="size-3.5" />
+                正在读取最近工程…
               </p>
-            )}
-            {recovery.length > 0 && (
-              <ul className="recent-list" aria-label="待处理的工程恢复">
-                {recovery.map((record) => {
-                  const retrying = retryingRecovery === record.projectId;
-                  return (
-                    <li key={record.projectId} className="recent-row is-missing">
-                      <div className="recent-main">
-                        <span className="recent-name-row">
-                          <strong>{record.name ?? record.projectId}</strong>
-                          <span className="proj-badge warn">
-                            <Icon name="exclamation-triangle" size={11} /> {record.code}
-                          </span>
-                        </span>
-                        {record.path && (
-                          <code className="recent-path" title={record.path}>
-                            {record.path}
-                          </code>
-                        )}
-                        <span className="recent-meta">{recoveryPendingMessage(record)}</span>
-                      </div>
-                      <div className="recent-actions">
-                        <button
-                          type="button"
-                          className="proj-btn"
-                          disabled={retrying}
-                          onClick={() => void retryRecovery(record)}
-                        >
-                          {retrying ? '重试中…' : '重试恢复'}
-                        </button>
-                      </div>
-                    </li>
-                  );
-                })}
-              </ul>
-            )}
-          </section>
-        )}
-        {(background.length > 0 || backgroundProblem) && (
-          <section className="welcome-panel" aria-labelledby="welcome-background-title">
-            <div className="welcome-panel-head">
-              <h2 id="welcome-background-title">后台任务</h2>
-              {background.length > 0 && <small>{background.length} 个工程</small>}
-            </div>
-            {backgroundProblem && (
-              <div className="proj-alert proj-inline-alert" role="alert">
-                <span>{backgroundProblem.message}</span>
-                {backgroundProblem.action && (
-                  <button
-                    type="button"
-                    className="proj-btn"
-                    onClick={() => {
-                      setBackgroundProblem(undefined);
-                      void backgroundProblem.action!.run();
+            ) : recentRows.length === 0 ? (
+              <Empty className="flex-row items-center justify-start gap-3 border-0 p-2 text-left">
+                <EmptyMedia variant="icon" className="size-11 rounded-xl bg-muted text-primary">
+                  <FolderOpenIcon aria-hidden="true" />
+                </EmptyMedia>
+                <EmptyHeader className="max-w-none items-start gap-0.5">
+                  <EmptyTitle>还没有最近工程</EmptyTitle>
+                  <EmptyDescription>
+                    点击“新建工程”从空白或模板开始，或打开已有工程目录。
+                  </EmptyDescription>
+                </EmptyHeader>
+              </Empty>
+            ) : (
+              <>
+                {recentError && (
+                  <InlineAlert
+                    action={{
+                      label: '重试',
+                      onClick: () => {
+                        setRecentError('');
+                        void loadRecent();
+                      },
                     }}
                   >
-                    {backgroundProblem.action.label}
-                  </button>
+                    重新读取最近工程失败：{recentError}
+                  </InlineAlert>
                 )}
-              </div>
-            )}
-            {background.length > 0 && (
-              <ul className="recent-list" aria-label="后台任务">
-                {background.map((group) => {
-                  const retrying = retryingBackground === group.projectId;
-                  return (
-                    <li key={group.projectId} className="recent-row">
-                      <div className="recent-main">
-                        <span className="recent-name-row">
-                          <strong>{group.name}</strong>
-                          <span className="proj-badge">
-                            <Icon name="circle-fill" size={9} /> {group.runs.length} 个任务继续运行
-                          </span>
-                        </span>
-                        <span className="recent-meta">
-                          {group.runs[0]?.title ?? '运行中的任务'} · 关闭窗口后任务仍在桌面版继续
-                        </span>
-                      </div>
-                      <div className="recent-actions">
-                        <button
-                          type="button"
-                          className="proj-btn"
-                          disabled={retrying}
-                          onClick={() => void openBackground(group)}
+                <ItemGroup aria-label="最近工程" className="gap-1">
+                  {recentRows.map((record) => {
+                    const source = templateSourceLabel(record.templateId, templates);
+                    const opening = openingId === record.projectId;
+                    const forgetting = forgettingId === record.projectId;
+                    return (
+                      <li
+                        key={record.projectId}
+                        role="listitem"
+                        className="flex min-w-0 flex-wrap items-center gap-1 rounded-xl p-1 transition-colors hover:bg-muted/50"
+                      >
+                        <Item
+                          render={
+                            <button
+                              type="button"
+                              disabled={!record.exists || opening || forgetting}
+                            />
+                          }
+                          variant="interactive"
+                          className="min-h-13 flex-1 basis-80 flex-nowrap gap-2.5 rounded-[10px] px-2 py-2 text-left whitespace-normal"
+                          aria-busy={opening || undefined}
+                          aria-label={`打开工程：${record.name}`}
+                          title={
+                            record.exists
+                              ? '打开工程'
+                              : '目录不可用，请重新定位或移除最近记录'
+                          }
+                          onClick={() => void openRecent(record)}
                         >
-                          {retrying ? '正在进入…' : '返回工程'}
-                        </button>
-                      </div>
-                    </li>
-                  );
-                })}
-              </ul>
+                          <ItemMedia
+                            variant="icon"
+                            className={cn(
+                              'grid size-9 place-items-center rounded-[10px]',
+                              record.exists
+                                ? 'bg-muted text-primary'
+                                : 'bg-warning/10 text-warning',
+                            )}
+                          >
+                            {record.exists ? (
+                              <FolderIcon aria-hidden="true" />
+                            ) : (
+                              <FolderOpenIcon aria-hidden="true" />
+                            )}
+                          </ItemMedia>
+                          <ItemContent className="min-w-0 gap-0.5">
+                            <ItemTitle className="line-clamp-none flex-wrap gap-x-1.5 gap-y-0.5 text-[13.5px] leading-snug text-foreground wrap-anywhere">
+                              <span>{record.name}</span>
+                              {record.templateId && source && (
+                                <Badge variant="secondary">模板 · {source}</Badge>
+                              )}
+                              {!record.exists && (
+                                <Badge variant="warning">
+                                  <TriangleAlertIcon aria-hidden="true" />
+                                  目录不可用
+                                </Badge>
+                              )}
+                            </ItemTitle>
+                            <code
+                              className="font-mono text-[11.5px] leading-normal text-muted-foreground wrap-anywhere"
+                              title={record.path}
+                            >
+                              {record.path}
+                            </code>
+                            <span className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[11.5px] leading-normal text-muted-foreground">
+                              <span className="inline-flex items-center gap-1">
+                                <ClockIcon className="size-3" aria-hidden="true" />
+                                {formatOpenedAt(record.lastOpenedAt)}
+                              </span>
+                              {opening && <span role="status">正在打开…</span>}
+                            </span>
+                          </ItemContent>
+                          {record.exists && (
+                            <ChevronRightIcon
+                              className="ml-auto size-3.5 shrink-0 text-muted-foreground"
+                              aria-hidden="true"
+                            />
+                          )}
+                        </Item>
+                        <div className="ml-auto flex shrink-0 items-center gap-1 pr-0.5">
+                          {!record.exists && (
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="outline"
+                              aria-label={`重新定位工程：${record.name}`}
+                              onClick={() => void startRelocate(record)}
+                            >
+                              <SearchIcon data-icon="inline-start" />
+                              重新定位
+                            </Button>
+                          )}
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="destructive"
+                            disabled={forgetting || opening}
+                            aria-label={`移除最近记录：${record.name}`}
+                            title="只移除最近记录，不删除目录内容"
+                            onClick={() => void forget(record)}
+                          >
+                            <Trash2Icon data-icon="inline-start" />
+                            {forgetting ? '移除中…' : '移除'}
+                          </Button>
+                        </div>
+                      </li>
+                    );
+                  })}
+                </ItemGroup>
+              </>
             )}
-          </section>
+          </CardContent>
+        </Card>
+
+        {(recovery.length > 0 || recoveryError) && (
+          <Card className="gap-3 rounded-2xl py-4 shadow-sm ring-foreground/8">
+            <CardHeader className="flex flex-row items-baseline justify-between gap-2.5 px-4">
+              <CardTitle>
+                <h2 className="text-[15px] font-semibold tracking-[0.003em] outline-none">
+                  待处理的工程恢复
+                </h2>
+              </CardTitle>
+              {recovery.length > 0 && (
+                <small className="flex-none text-xs text-muted-foreground">
+                  {recovery.length} 个
+                </small>
+              )}
+            </CardHeader>
+            <CardContent className="flex flex-col gap-2 px-4">
+              {recoveryError && (
+                <InlineAlert
+                  action={{ label: '重试', onClick: () => void loadRecovery() }}
+                >
+                  {recoveryError}
+                </InlineAlert>
+              )}
+              {recovery.length > 0 && (
+                <ItemGroup aria-label="待处理的工程恢复" className="gap-1">
+                  {recovery.map((record) => {
+                    const retrying = retryingRecovery === record.projectId;
+                    return (
+                      <li key={record.projectId} role="listitem">
+                        <Item variant="muted" className="items-start gap-2.5">
+                          <ItemMedia
+                            variant="icon"
+                            className="mt-0.5 grid size-9 place-items-center rounded-[10px] bg-warning/10 text-warning"
+                          >
+                            <TriangleAlertIcon aria-hidden="true" />
+                          </ItemMedia>
+                          <ItemContent className="min-w-0 gap-0.5">
+                            <ItemTitle className="line-clamp-none flex-wrap gap-x-1.5 gap-y-0.5 text-[13.5px] leading-snug text-foreground wrap-anywhere">
+                              <span>{record.name ?? record.projectId}</span>
+                              <Badge variant="warning">{record.code}</Badge>
+                            </ItemTitle>
+                            {record.path && (
+                              <code
+                                className="font-mono text-[11.5px] leading-normal text-muted-foreground wrap-anywhere"
+                                title={record.path}
+                              >
+                                {record.path}
+                              </code>
+                            )}
+                            <ItemDescription className="line-clamp-none text-xs leading-normal wrap-anywhere">
+                              {recoveryPendingMessage(record)}
+                            </ItemDescription>
+                          </ItemContent>
+                          <ItemActions className="shrink-0">
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="outline"
+                              disabled={retrying}
+                              onClick={() => void retryRecovery(record)}
+                            >
+                              {retrying && (
+                                <Spinner data-icon="inline-start" aria-hidden="true" />
+                              )}
+                              {retrying ? '重试中…' : '重试恢复'}
+                            </Button>
+                          </ItemActions>
+                        </Item>
+                      </li>
+                    );
+                  })}
+                </ItemGroup>
+              )}
+            </CardContent>
+          </Card>
+        )}
+
+        {(background.length > 0 || backgroundProblem) && (
+          <Card className="gap-3 rounded-2xl py-4 shadow-sm ring-foreground/8">
+            <CardHeader className="flex flex-row items-baseline justify-between gap-2.5 px-4">
+              <CardTitle>
+                <h2 className="text-[15px] font-semibold tracking-[0.003em] outline-none">
+                  后台任务
+                </h2>
+              </CardTitle>
+              {background.length > 0 && (
+                <small className="flex-none text-xs text-muted-foreground">
+                  {background.length} 个工程
+                </small>
+              )}
+            </CardHeader>
+            <CardContent className="flex flex-col gap-2 px-4">
+              {backgroundProblem && (
+                <InlineAlert
+                  action={
+                    backgroundProblem.action
+                      ? {
+                          label: backgroundProblem.action.label,
+                          onClick: () => {
+                            setBackgroundProblem(undefined);
+                            void backgroundProblem.action!.run();
+                          },
+                        }
+                      : undefined
+                  }
+                >
+                  {backgroundProblem.message}
+                </InlineAlert>
+              )}
+              {background.length > 0 && (
+                <ItemGroup aria-label="后台任务" className="gap-1">
+                  {background.map((group) => {
+                    const retrying = retryingBackground === group.projectId;
+                    return (
+                      <li key={group.projectId} role="listitem">
+                        <Item variant="muted" className="gap-2.5">
+                          <ItemMedia
+                            variant="icon"
+                            className="grid size-9 place-items-center rounded-[10px] bg-muted text-primary"
+                          >
+                            <CirclePlayIcon aria-hidden="true" />
+                          </ItemMedia>
+                          <ItemContent className="min-w-0 gap-0.5">
+                            <ItemTitle className="line-clamp-none flex-wrap gap-x-1.5 gap-y-0.5 text-[13.5px] leading-snug text-foreground wrap-anywhere">
+                              <span>{group.name}</span>
+                              <Badge variant="secondary">
+                                <CirclePlayIcon aria-hidden="true" />
+                                {group.runs.length} 个任务继续运行
+                              </Badge>
+                            </ItemTitle>
+                            <ItemDescription className="line-clamp-none text-xs leading-normal wrap-anywhere">
+                              {group.runs[0]?.title ?? '运行中的任务'}
+                              {' · 关闭窗口后任务仍在桌面版继续'}
+                            </ItemDescription>
+                          </ItemContent>
+                          <ItemActions className="shrink-0">
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="outline"
+                              disabled={retrying}
+                              onClick={() => void openBackground(group)}
+                            >
+                              {retrying && (
+                                <Spinner data-icon="inline-start" aria-hidden="true" />
+                              )}
+                              {retrying ? '正在进入…' : '返回工程'}
+                            </Button>
+                          </ItemActions>
+                        </Item>
+                      </li>
+                    );
+                  })}
+                </ItemGroup>
+              )}
+            </CardContent>
+          </Card>
         )}
       </main>
+
       {chooser?.kind === 'open' && (
         <DirectoryDialog
-          trigger={openTrigger}
           title="打开已有工程"
           description={
-            (chooser.fallback ? '系统目录选择器不可用，已切换到页面内目录选择并保留原流程。' : '') +
-            '选择包含 Weave 工程的文件夹。工程数据位于目录下的 .weave/。'
+            (chooser.fallback
+              ? '系统目录选择器不可用，已切换到页面内目录选择并保留原流程。'
+              : '') + '选择包含 Weave 工程的文件夹。工程数据位于目录下的 .weave/。'
           }
           confirmLabel="打开此工程"
           confirmingLabel="正在打开工程…"
           explainError={(error) => describeProjectError(error, 'open')}
-          onClose={() => {
-            setChooser(undefined);
-            if (chooser.fallback) void bridge?.cancelOpenProject().catch(() => undefined);
-          }}
+          onClose={() => closeChooser(chooser.fallback)}
           onSelect={(path, signal) => openAt(path, false, signal)}
         />
       )}
       {chooser?.kind === 'relocate' && (
         <DirectoryDialog
-          trigger={relocateTrigger}
           title="重新定位工程"
           description={
-            (chooser.fallback ? '系统目录选择器不可用，已切换到页面内目录选择并保留原流程。' : '') +
-            `选择“${chooser.record.name}”当前所在的文件夹。`
+            (chooser.fallback
+              ? '系统目录选择器不可用，已切换到页面内目录选择并保留原流程。'
+              : '') + `选择“${chooser.record.name}”当前所在的文件夹。`
           }
           confirmLabel="打开此工程"
           confirmingLabel="正在打开工程…"
           explainError={(error) => describeProjectError(error, 'open')}
-          onClose={() => {
-            setChooser(undefined);
-            if (chooser.fallback) void bridge?.cancelOpenProject().catch(() => undefined);
-          }}
+          onClose={() => closeChooser(chooser.fallback)}
           onSelect={(path, signal) => relocateAt(chooser.record, path, false, signal)}
         />
       )}
       {createOpen && (
         <CreateProjectDialog
-          trigger={createTrigger}
           templates={templates}
           templatesError={templatesError}
           reloadTemplates={() => {

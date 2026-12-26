@@ -7,10 +7,54 @@ import {
   type KeyboardEvent,
   type RefObject,
 } from 'react';
+import {
+  ArrowUpIcon,
+  ChevronRightIcon,
+  FolderIcon,
+  SearchIcon,
+  TriangleAlertIcon,
+} from 'lucide-react';
 import { api, type DirectoryListing } from '../api/index';
-import Icon from '../primitives/Icon';
+import { Alert, AlertDescription } from '@/components/ui/alert';
+import {
+  Breadcrumb,
+  BreadcrumbItem,
+  BreadcrumbLink,
+  BreadcrumbList,
+  BreadcrumbPage,
+  BreadcrumbSeparator,
+} from '@/components/ui/breadcrumb';
+import { Button } from '@/components/ui/button';
+import { Checkbox } from '@/components/ui/checkbox';
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog';
+import {
+  Empty,
+  EmptyDescription,
+  EmptyHeader,
+  EmptyTitle,
+} from '@/components/ui/empty';
+import { Field, FieldLabel } from '@/components/ui/field';
+import {
+  InputGroup,
+  InputGroupAddon,
+  InputGroupInput,
+} from '@/components/ui/input-group';
+import {
+  Item,
+  ItemContent,
+  ItemMedia,
+  ItemTitle,
+} from '@/components/ui/item';
+import { Spinner } from '@/components/ui/spinner';
+import { useRequestDialog } from '@/components/patterns/request-dialog';
 import { breadcrumbs, errorCode, filterDirectories, type DirectoryRow } from './logic';
-import { useModalDialog } from './useModalDialog';
 
 export type DialogAction = { label: string; run: (signal?: AbortSignal) => Promise<void> };
 export type SelectFailure = Error & { action?: DialogAction };
@@ -18,7 +62,8 @@ export type SelectFailure = Error & { action?: DialogAction };
 type Problem = { message: string; path: string; action?: DialogAction };
 
 type Props = {
-  trigger: RefObject<HTMLElement | null>;
+  /** 兼容旧调用方传入的焦点触发按钮；Base UI 自动把焦点还给打开前的元素。 */
+  trigger?: RefObject<HTMLElement | null>;
   title: string;
   initialPath?: string;
   description?: string;
@@ -42,7 +87,6 @@ function readError(error: unknown): string {
 }
 
 export default function DirectoryDialog({
-  trigger,
   title,
   initialPath = '',
   description,
@@ -53,7 +97,6 @@ export default function DirectoryDialog({
   onClose,
   onSelect,
 }: Props) {
-  const dialog = useRef<HTMLDialogElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
   const alert = useRef<HTMLParagraphElement>(null);
   const pending = useRef<AbortController | null>(null);
@@ -66,12 +109,11 @@ export default function DirectoryDialog({
   const [problem, setProblem] = useState<Problem>();
   const explain = useRef(explainError);
   explain.current = explainError;
-  const { onCancel, requestClose, close } = useModalDialog({
-    dialog,
-    trigger,
-    initialFocus: heading,
+  const { open, close, requestClose, onOpenChange, onOpenChangeComplete } = useRequestDialog({
     onClose,
-    beforeDismiss: () => pending.current?.abort(),
+    beforeDismiss: () => {
+      pending.current?.abort();
+    },
   });
 
   const run = useCallback(
@@ -166,153 +208,214 @@ export default function DirectoryDialog({
 
   const trail = breadcrumbs(listing?.path ?? '');
   const busy = !!operation;
+  const statusText =
+    operation === 'read' ? readingLabel : operation === 'confirm' ? confirmingLabel : '';
+
   return (
-    <dialog
-      ref={dialog}
-      className="proj-dialog proj-dir-dialog"
-      aria-labelledby="proj-dir-title"
-      aria-describedby={description ? 'proj-dir-description' : undefined}
-      onCancel={onCancel}
-    >
-      <div className="proj-dialog-layout">
-        <header className="proj-dialog-head">
-          <h2 id="proj-dir-title">{title}</h2>
-          {description && <p id="proj-dir-description">{description}</p>}
-        </header>
-        <div className="proj-dir-location">
-          <div className="proj-dir-up">
-            <button
+    <Dialog open={open} onOpenChange={onOpenChange} onOpenChangeComplete={onOpenChangeComplete}>
+      <DialogContent className="flex max-h-[min(84dvh,720px)] w-[min(600px,calc(100%-2rem))] max-w-[calc(100%-2rem)] flex-col gap-0 overflow-hidden p-0 sm:max-w-[600px]">
+        <DialogHeader className="flex-none gap-1.5 px-5 pt-4 pb-2.5 pr-12">
+          <DialogTitle>{title}</DialogTitle>
+          {description && <DialogDescription>{description}</DialogDescription>}
+        </DialogHeader>
+        <div className="flex flex-none flex-col gap-2 border-y bg-muted/40 px-5 py-2.5">
+          <div className="flex flex-wrap items-center gap-2">
+            <Button
               type="button"
-              className="proj-btn"
-              disabled={listing?.parentPath == null}
-              aria-disabled={busy || undefined}
+              size="sm"
+              variant="outline"
+              disabled={listing?.parentPath == null || busy}
               onClick={() => {
                 if (listing?.parentPath != null) browse(listing.parentPath);
               }}
             >
-              <Icon name="arrow-up" size={14} />
+              <ArrowUpIcon data-icon="inline-start" />
               上一级
-            </button>
-            <h3 ref={heading} tabIndex={-1} className="proj-dir-current">
-              <Icon name="folder2" size={15} />
-              <span>当前目录</span>
-              {listing?.path && <code>{listing.path}</code>}
+            </Button>
+            <h3
+              ref={heading}
+              tabIndex={-1}
+              className="flex min-w-0 flex-1 items-center gap-1.5 text-xs font-semibold text-secondary-foreground outline-none"
+            >
+              <FolderIcon className="size-4 shrink-0 text-primary" aria-hidden="true" />
+              <span className="shrink-0">当前目录</span>
+              {listing?.path && (
+                <code
+                  className="truncate font-mono text-xs font-normal text-muted-foreground"
+                  title={listing.path}
+                >
+                  {listing.path}
+                </code>
+              )}
             </h3>
           </div>
           {trail.length > 0 && (
-            <nav className="proj-crumbs" aria-label="目录路径">
-              {trail.map((crumb, index) =>
-                index === trail.length - 1 ? (
-                  <span key={crumb.path} className="proj-crumb is-current" aria-current="page">
-                    {crumb.label}
-                  </span>
-                ) : (
-                  <span key={crumb.path} className="proj-crumb">
-                    <button
-                      type="button"
-                      aria-disabled={busy || undefined}
-                      onClick={() => {
-                        if (!busy) browse(crumb.path);
-                      }}
-                    >
-                      {crumb.label}
-                    </button>
-                    <Icon name="chevron-right" size={11} />
-                  </span>
-                ),
-              )}
-            </nav>
+            <Breadcrumb aria-label="目录路径">
+              <BreadcrumbList className="gap-1 text-xs">
+                {trail.map((crumb, index) =>
+                  index === trail.length - 1 ? (
+                    <BreadcrumbItem key={crumb.path}>
+                      <BreadcrumbPage>{crumb.label}</BreadcrumbPage>
+                    </BreadcrumbItem>
+                  ) : (
+                    <BreadcrumbItem key={crumb.path}>
+                      <BreadcrumbLink
+                        render={
+                          <button
+                            type="button"
+                            className="cursor-pointer disabled:cursor-not-allowed disabled:opacity-50"
+                            disabled={busy}
+                            onClick={() => {
+                              if (!busy) browse(crumb.path);
+                            }}
+                          />
+                        }
+                      >
+                        {crumb.label}
+                      </BreadcrumbLink>
+                      <BreadcrumbSeparator />
+                    </BreadcrumbItem>
+                  ),
+                )}
+              </BreadcrumbList>
+            </Breadcrumb>
           )}
         </div>
-        <div className="proj-dir-tools">
-          <label className="proj-search">
-            <Icon name="search" size={14} />
-            <input
+        <div className="flex flex-none flex-wrap items-center gap-2 px-5 pt-3">
+          <InputGroup className="min-w-44 flex-1">
+            <InputGroupAddon align="inline-start">
+              <SearchIcon aria-hidden="true" />
+            </InputGroupAddon>
+            <InputGroupInput
               type="search"
               aria-label="搜索当前目录"
               placeholder="搜索当前目录"
               value={filter}
               onChange={(event) => setFilter(event.target.value)}
             />
-          </label>
-          <label className="proj-check">
-            <input type="checkbox" checked={hidden} onChange={(event) => setHidden(event.target.checked)} />{' '}
-            显示隐藏目录
-          </label>
+          </InputGroup>
+          <Field orientation="horizontal" className="w-auto">
+            <Checkbox
+              id="proj-dir-hidden"
+              checked={hidden}
+              onCheckedChange={(checked) => setHidden(checked)}
+            />
+            <FieldLabel htmlFor="proj-dir-hidden" className="font-normal">
+              显示隐藏目录
+            </FieldLabel>
+          </Field>
         </div>
-        <div className="proj-dir-content" key={listing?.path}>
-          <p className="proj-dir-status" role="status">
-            {operation === 'read' ? readingLabel : operation === 'confirm' ? confirmingLabel : ''}
+        <div
+          className="flex min-h-0 flex-1 flex-col gap-2 overflow-auto px-5 pt-2.5 pb-3"
+          key={listing?.path}
+        >
+          <p
+            className="flex min-h-4 items-center gap-1.5 text-xs text-muted-foreground"
+            role="status"
+          >
+            {busy && <Spinner aria-hidden="true" className="size-3.5" />}
+            {statusText}
           </p>
           {problem && (
-            <div className="proj-dir-error proj-alert" role="alert">
-              <p ref={alert} tabIndex={-1}>
-                {problem.message}
-              </p>
-              <div className="proj-dir-error-actions">
-                {problem.action && (
-                  <button
+            <Alert variant="destructive">
+              <TriangleAlertIcon aria-hidden="true" />
+              <AlertDescription>
+                <p ref={alert} tabIndex={-1} className="outline-none">
+                  {problem.message}
+                </p>
+                <div className="mt-1.5 flex flex-wrap gap-2">
+                  {problem.action && (
+                    <Button
+                      type="button"
+                      size="sm"
+                      disabled={busy}
+                      onClick={() => {
+                        if (!busy && problem.action) runAction(problem.path, problem.action);
+                      }}
+                    >
+                      {problem.action.label}
+                    </Button>
+                  )}
+                  <Button
                     type="button"
-                    className="proj-btn primary"
-                    aria-disabled={busy || undefined}
+                    size="sm"
+                    variant="outline"
+                    disabled={busy}
                     onClick={() => {
-                      if (!busy && problem.action) runAction(problem.path, problem.action);
+                      if (busy) return;
+                      heading.current?.focus();
+                      browse(problem.path);
                     }}
                   >
-                    {problem.action.label}
-                  </button>
-                )}
-                <button
-                  type="button"
-                  className="proj-btn"
-                  aria-disabled={busy || undefined}
-                  onClick={() => {
-                    if (busy) return;
-                    heading.current?.focus();
-                    browse(problem.path);
-                  }}
-                >
-                  重新读取
-                </button>
-              </div>
-            </div>
+                    重新读取
+                  </Button>
+                </div>
+              </AlertDescription>
+            </Alert>
           )}
           {listing &&
             (directories.length ? (
-              <ul aria-label="子目录" className="proj-dir-list" onKeyDown={navigateRows}>
+              <ul
+                aria-label="子目录"
+                className="flex flex-col gap-0.5"
+                onKeyDown={navigateRows}
+              >
                 {directories.map(({ name, path }) => (
                   <li key={path}>
-                    <button
-                      type="button"
-                      aria-disabled={busy || undefined}
-                      onClick={() => {
-                        if (!busy) browse(path);
-                      }}
+                    <Item
+                      render={
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={() => {
+                            if (!busy) browse(path);
+                          }}
+                        />
+                      }
+                      variant="interactive"
+                      size="sm"
+                      className="w-full flex-nowrap gap-2 px-2 py-1.5 text-left"
                     >
-                      <Icon name="folder-fill" size={17} />
-                      <span>{name}</span>
-                      <Icon name="chevron-right" size={13} />
-                    </button>
+                      <ItemMedia variant="icon" className="text-primary">
+                        <FolderIcon aria-hidden="true" />
+                      </ItemMedia>
+                      <ItemContent className="min-w-0">
+                        <ItemTitle className="line-clamp-1 font-normal wrap-anywhere">
+                          {name}
+                        </ItemTitle>
+                      </ItemContent>
+                      <ChevronRightIcon
+                        className="ml-auto size-3.5 shrink-0 text-muted-foreground"
+                        aria-hidden="true"
+                      />
+                    </Item>
                   </li>
                 ))}
               </ul>
             ) : (
-              <p className="proj-dir-empty">
-                {listing.directories.length
-                  ? '没有匹配的文件夹，请调整搜索或显示隐藏目录。'
-                  : '没有子目录，仍可选择当前目录。'}
-              </p>
+              <Empty className="border-0 p-4">
+                <EmptyHeader className="max-w-none gap-1">
+                  <EmptyTitle>
+                    {listing.directories.length ? '没有匹配的文件夹' : '没有子目录'}
+                  </EmptyTitle>
+                  <EmptyDescription>
+                    {listing.directories.length
+                      ? '请调整搜索或显示隐藏目录。'
+                      : '仍可选择当前目录。'}
+                  </EmptyDescription>
+                </EmptyHeader>
+              </Empty>
             ))}
         </div>
-        <footer className="proj-dialog-foot">
-          <button type="button" className="proj-btn" onClick={requestClose}>
+        <DialogFooter className="mx-0 mb-0 flex-none flex-row items-center justify-end gap-2 rounded-b-xl border-t bg-card px-5 py-3 sm:justify-end">
+          <Button type="button" variant="outline" onClick={requestClose}>
             取消
-          </button>
-          <button type="button" className="proj-btn primary" disabled={!listing || busy} onClick={confirm}>
-            {confirmLabel}
-          </button>
-        </footer>
-      </div>
-    </dialog>
+          </Button>
+          <Button type="button" disabled={!listing || busy} onClick={confirm}>
+            {operation === 'confirm' ? confirmingLabel : confirmLabel}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
   );
 }
