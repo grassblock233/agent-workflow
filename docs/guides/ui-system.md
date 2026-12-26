@@ -5,18 +5,18 @@
 ## 1. 组件分层
 
 - **基础组件**位于 `packages/client/src/components/ui/`，由 shadcn CLI 以 `base-nova` 风格生成，使用 Base UI 原语、`cn` 合并类名与 Lucide 图标。生成文件归项目维护，新增或更新时先审阅生成结果，再按[本地修改登记](#6-生成组件的本地修改)保留项目调整。
-- **组合组件**位于 `packages/client/src/components/patterns/`，只接收在两个以上位置出现且语义稳定的组合，例如对话框关闭状态、内联提示。业务模块依赖 `components/patterns` 与 `components/ui`；基础组件不导入工程、运行、资源库或桌面领域。
-- **业务模块**继续按 `projects`、`library`、`workflow`、`run`、`approval`、`desktop` 等现有目录归属组织。只在一个功能内出现的组合留在该功能内，不提升为通用层。纯逻辑保留在业务目录，组件只接收数据与回调，不把工程或运行状态搬进基础组件。
+- **组合组件**位于 `packages/client/src/components/patterns/`，只接收在两个以上位置出现且语义稳定的组合，例如对话框关闭状态（`request-dialog`、`confirm-dialog`）、复制反馈（`copy-button`）、内联提示（`inline-alert`）、JSON 字段编辑（`json-field`）与弹窗布局/快捷键常量（`dialog-layout`、`dialog-keyboard`）。业务模块依赖 `components/patterns` 与 `components/ui`；基础组件与模式不导入工程、运行、资源库或桌面领域。
+- **业务模块**继续按 `projects`、`library`、`workflow`、`run`、`approval`、`desktop` 等现有目录归属组织。只在一个功能内出现的组合留在该功能内，不提升为通用层。纯逻辑保留在业务目录，组件只接收数据与回调，不把工程或运行状态搬进基础组件。跨功能的基础能力放在 `lib/`：外观解析（`appearance`）、通知入口（`notify`）、代码高亮（`highlighter`）与受控 Markdown 渲染（`markdown-text`）。
 - 业务代码不直接引入 `@base-ui/react` 的内部路径；需要新原语时先检查注册表与现有 `components/ui`，优先用组件与内置变体组合。
 
 ## 2. 样式入口与层顺序
 
-- 样式只从 `packages/client/src/index.ts` 导入 `styles/app.css` 一次；`@weave/client/agent-tools` 不加载页面样式。业务 TSX 不单独导入 CSS。
-- `app.css` 固定层顺序：`theme`、`base`、`third-party`、`legacy`、`components`、`utilities`。Tailwind v4 主题与 preflight 进入 `theme`/`base`，React Flow 等第三方样式进入 `third-party`，尚未改写的旧规则只允许存在于 `legacy`，共享组件规则进入 `components`，工具类最后生效。
-- 旧样式通过 `app.css` 的 `@import "…" layer(legacy)` 引入，不新增业务 CSS 文件，也不从组件入口导入。一个功能改用新组件后同步删除对应规则与导入；不留下不再生效的旧选择器。
+- 样式只从 `packages/client/src/index.ts` 导入 `styles/app.css` 一次；`@weave/client/agent-tools` 不加载桌面或工作台样式。业务 TSX 不单独导入 CSS。
+- 客户端只有三份样式文件：`styles/app.css`、`styles/react-flow.css` 与 `styles/markdown.css`。`app.css` 是唯一入口，声明层顺序（`theme`、`base`、`third-party`、`components`、`utilities`），引入 Tailwind v4、第三方样式与另外两份专用样式，并容纳语义令牌、基础规则、外观脚本约定和 Electron 标题栏的拖动/层叠规则。
+- `react-flow.css` 承载 React Flow 的节点外框、端口、连线、画布布局、画布叠加面包屑与团队画布规则；`markdown.css` 只约束受控 Markdown 正文的段落、标题、列表、表格与代码块。业务页面、按钮、面板和对话框的视觉全部由组件变体与 Tailwind 工具类表达，不再保留页面专属 CSS 文件、`legacy` 层或兼容别名变量。
 - `className` 只处理布局，例如 `max-w-*`、`mx-auto`、`flex`、`gap-*`；颜色、字号、圆角、边框与阴影由组件变体、语义令牌或组件自身规则决定。条件类使用 `cn()`，不使用 `space-x-*`/`space-y-*`，等宽高使用 `size-*`，文字截断使用 `truncate`，不手写 `dark:` 颜色覆盖。
-- 除 `app.css`、组件文件与专用样式表外不出现原始颜色值；间距、字体、边框和状态不使用行内样式表达。运行期几何值（画布坐标、面板尺寸、拖动位置）例外。
-- 第三方库与画布专属规则单独维护在 `react-flow.css`；回复、提示词和结果正文的排版规则单独维护在 `markdown.css`，两者仍由 `app.css` 引入并位于共享层之内。
+- 除组件文件与三份样式表外不出现原始颜色值；间距、字体、边框和状态不使用行内样式表达。运行期几何值（画布坐标、面板尺寸、拖动位置）例外。
+- 工作台右卡、底部面板、侧栏和画布详情的尺寸由 CSS 变量（如 `--studio-card-width`、`--studio-bottom-height`、`--studio-side-width`、`--panel`）与布局工具类表达；面板分隔条 `PanelSeparator` 以工具类提供拖动与焦点视觉，业务组件只传入所在边缘。
 
 ## 3. 语义令牌与主题色
 
@@ -51,8 +51,9 @@
 - **表单**使用 `FieldGroup`、`Field`、`FieldLabel`、`FieldDescription` 与 `FieldError`，相关复选项使用 `FieldSet` 与 `FieldLegend`。字段仍由现有业务状态受控；错误同时设置 `Field` 的 `data-invalid` 与控件的 `aria-invalid`，禁用同时设置 `data-disabled` 与 `disabled`。搜索框与输入框内按钮使用 `InputGroup` 及专用部件。
 - **按钮**使用 `Button` 的内置变体；仅图标按钮必须有中文可访问名称；忙碌状态由 `Spinner`、`data-icon` 与 `disabled` 组合；2 至 5 个互斥选项使用 `ToggleGroup`；危险操作不只靠颜色区分。
 - **菜单与选择**使用 `DropdownMenu`、`ContextMenu`、`Popover`、`Select`、`Combobox` 与 `Command`，选项放入对应的 `Group`。键盘、分组、禁用项、选中标记与碰撞翻转由原语承担，业务代码不计算弹层坐标。
-- **模态与确认**使用 `Dialog`、`AlertDialog`、`Sheet` 与 `Drawer`，始终提供可读标题（视觉隐藏时用 `sr-only`）。Dialog 的关闭拦截在受控的 `onOpenChange` 中调用 `details.cancel()`，需要确认或保存时调用 `onOpenChangeComplete` 后再卸载；异步逻辑不放进动画结束回调。破坏性操作使用 `AlertDialog` 并自行结束打开状态。
+- **模态与确认**使用 `Dialog`、`AlertDialog`、`Sheet` 与 `Drawer`，始终提供可读标题（视觉隐藏时用 `sr-only`）。Dialog 的关闭拦截在受控的 `onOpenChange` 中调用 `details.cancel()`，需要确认或保存时调用 `onOpenChangeComplete` 后再卸载；异步逻辑不放进动画结束回调。破坏性操作使用 `AlertDialog` 并自行结束打开状态；`ConfirmDialog` 统一处理忙碌拒绝关闭、失败保留打开并显示错误与确认按钮不自动关闭。
 - **受控请求对话框**统一使用 `components/patterns/request-dialog.ts` 的 `useRequestDialog`：组件挂载即打开，退出动画结束后通知调用方；`beforeDismiss` 返回 `false` 时取消失败关闭，适合提交中或未保存确认。
+- **复制与 Markdown**：复制反馈统一使用 `components/patterns/copy-button.tsx`；模型消息、结果与提示词正文使用 `lib/markdown-text.tsx` 的 `MarkdownText` 渲染，禁用原始 HTML、限制远程图片并拦截自动外链加载，桌面版外链交给主进程校验后打开；Markdown 之外的预格式文本使用等宽工具类而不是旧 CSS。
 - **弹层层级**由 Dialog、Sheet、Drawer、菜单、Popover、Tooltip 与 HoverCard 自身处理，不在调用处添加 `z-50` 或 `z-[999]`。桌面标题栏位于内容层之上而低于门户浮层；内容区建立独立层叠上下文，通知视口在浮层之上。若新增容器改变层叠关系，调整承载容器或门户上下文，不覆盖单个浮层的层级。
 - **页签与折叠**使用 `Tabs`、`Accordion` 与 `Collapsible`。需要保留滚动、草稿和筛选状态的页签使用 `keepMounted`，隐藏面板同时设为不可聚焦与不可读取，不依赖组件默认的卸载行为。
 - **列表、空态与加载**使用 `Item`（置于 `ItemGroup` 中）、`Empty`、`Skeleton`、`Spinner`、`Badge`、`Separator` 与 `Alert`；不以带颜色的 `span` 或带边框的 `div` 仿造状态。`Item` 的 `interactive` 变体用于可点击列表行。
@@ -68,7 +69,7 @@
 | 组件 | 本地修改 |
 | --- | --- |
 | `toast.tsx` | 视口置于窗口顶部居中并位于门户浮层之上；默认向上滑动关闭；关闭按钮使用中文名称“关闭通知”；成功/警告/信息图标使用语义状态色；`Toaster` 默认最多同时显示 8 条；通知视口可访问名称改为“通知” |
-| `dialog.tsx` | 关闭按钮与底部关闭按钮文案改为“关闭” |
+| `dialog.tsx` | 关闭按钮与底部关闭按钮文案改为“关闭”；`DialogTitle` 使用 `text-lg` 标题层级 |
 | `spinner.tsx` | 可访问名称改为“加载中” |
 | `badge.tsx`、`alert.tsx` | 增加 `success`、`warning`、`info` 变体，分别使用扩展状态令牌 |
 | `item.tsx` | 增加 `interactive` 变体，供可点击列表行使用 |

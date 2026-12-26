@@ -35,7 +35,7 @@ npm run test:e2e  # 需要先构建；首次运行前安装 Chromium
 | 业务模块 | [计划与消息](../../packages/workflow-modules/tests/board.test.ts) · [审查命令](../../packages/workflow-modules/tests/review-command.test.ts) | 版本、成员、依赖、原子认领、补充任务范围、释放改派、就绪提示、收件与独立验证权限 |
 | 能力库 | [技能](../../packages/skill/tests/skill.test.ts) · [文件系统](../../packages/skill-filesystem/tests/filesystem.test.ts) · [MCP](../../packages/mcp-client/tests/mcp-client.test.ts) · [MCP 管理](../../packages/mcp-manager/tests/manager.test.ts) | 目录扫描、摘要、绑定、工具目录、配置写入校验与清理 |
 | 终端宿主 | [终端管理](../../packages/terminal/tests/manager.test.ts) · [宿主实现](../../packages/terminal/tests/host.test.ts) | 会话归属、输入顺序、输出回滚与分片、缺口、尺寸、关闭清理；真实 PTY 与无 PTY 时的受限降级 |
-| 客户端逻辑 | `packages/client/tests/` | 运行绑定与阶段判定、节点状态、问题队列与草稿、快照与导航、能力库引用、设置与桌面外壳 |
+| 客户端逻辑 | `packages/client/tests/` | 运行绑定与阶段判定、节点状态、问题队列与草稿、快照与导航、能力库引用、设置与桌面外壳、外观解析与启动脚本一致性、面板尺寸引擎、前端静态约定（样式入口、依赖、图标与原生控件边界） |
 | 桌面主进程 | `apps/desktop/tests/` | 协议、目录、窗口、托盘、通知、退出、构建清单与原生交互 |
 
 ## 3. 跨包集成场景
@@ -60,7 +60,7 @@ MCP 测试分别观察协议响应与标准错误流。检查截断和脱敏前�
 
 浏览器回归按欢迎页、画布与提问、数字输入、统一工作台、资源与设置、Agent 角色、工程交付、团队子图、节点轮次与能力库组织，覆盖真实构建产物上的界面交互。数字输入套件验证讨论和团队执行数字框的失焦回零及首次进入时的光标位置，也验证工具数字固定值清空后恢复、保存重开和参数校验；统一工作台套件验证画布、快照、Git 清单、底部面板与多标签；工程交付套件验证团队审批、计划版本/轮次切换与只读历史；团队子图套件验证空团队、只读限制、上次运行与草稿修改标注；节点轮次套件验证运行面板的轮次筛选、固定旧轮与重新打开时跟随最新轮。能力库套件验证问题卡分页与队列。具体套件与运行边界见[浏览器回归](../../tests/e2e/README.md)。
 
-`npm test` 和 `npm run test:desktop` 均不启动 Electron 窗口。桌面测试核对 Host 子进程、桥接认证、窗口路由、托盘与通知逻辑、退出协调和打包资源清单。真实窗口的标题栏与快捷键、多窗口切换、下载、故障恢复和退出提示需在桌面环境中手动核对。
+`npm test` 和 `npm run test:desktop` 均不启动 Electron 窗口。桌面测试核对 Host 子进程、桥接认证、窗口路由、托盘与通知逻辑、退出协调、打包资源清单与加载/故障静态页的外观和 CSP。前端静态约定由 [frontend-conventions.test.ts](../../packages/client/tests/frontend-conventions.test.ts) 在 `npm test` 中执行，检查样式入口、依赖边界、旧原语/原生控件、图标与聊天原语组合；行为细节由对应组件与浏览器用例覆盖。真实窗口的标题栏与快捷键、多窗口切换、下载、故障恢复和退出提示需在桌面环境中手动核对。
 
 场景编号与操作步骤以[工作台验收场景](acceptance.md)为准：资源 R、画布与恢复 C、模块 M、提问与历史 Q/H、终端与客户端 T/G/U。某次执行结论只写入[测试记录](../../tests/README.md)，不写回契约。
 

@@ -8,7 +8,7 @@
 
 独立显示的图标使用 `size-*` 设置尺寸并设置 `aria-hidden="true"`，颜色继承父元素；图标在 `Button`、`MenuItem`、`Alert` 等组件内由组件样式控制尺寸，调用处不写 `size-4` 等尺寸类。品牌标记由图标与语义令牌组合，不作为可点击的操作图标。
 
-`packages/client/src/primitives/Icon.tsx` 是尚未迁移的历史组件使用的 Bootstrap Icons 包装；新增和迁移后的界面不再导入该包装或 `bootstrap-icons`。
+旧的图标名称查表包装与 Bootstrap Icons 依赖已从客户端移除；界面源码、样式和构建产物都不再引用 `bootstrap-icons` 或 `bi-*` 类。图标字体、SVG 雪碧图与运行时名称到组件的映射都不属于本项目的前端方案。
 
 ## 2. 按钮的可访问名称
 

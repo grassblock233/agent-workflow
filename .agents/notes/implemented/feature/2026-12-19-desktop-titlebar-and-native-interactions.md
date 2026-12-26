@@ -8,14 +8,14 @@ Electron 默认标题栏和系统菜单无法满足统一主题、工程名只�
 
 ## Decision
 
-- **自定义标题栏。** 仅桌面适配器启用 `frame: false` 与 36px 高的页面标题栏。标题栏显示应用图标、文件/编辑/视图/帮助菜单、被截断且只展示一次的工程名（工程页隐藏 `studio-topbar` 的标题 h1）以及最小化/最大化/关闭按钮。欢迎页保留文件、视图、帮助的应用级命令，不显示保存、关闭工程、欢迎页、切换侧栏或底部面板。窄于 960px 时四个菜单收纳为一个“菜单”入口，系统按钮始终保留。只有空白拖动区带 `-webkit-app-region: drag`，菜单与按钮为 `no-drag`；双击空白区切换最大化；窗口按钮状态来自 `windowState` 与 `onWindowState`。
+- **自定义标题栏。** 仅桌面适配器启用 `frame: false` 与 36px 高的页面标题栏。标题栏显示应用图标、文件/编辑/视图/帮助菜单、被截断且只展示一次的工程名（工程页隐藏 `studio-topbar` 的标题 h1）以及最小化/最大化/关闭按钮。欢迎页保留文件、视图、帮助的应用级命令，不显示保存、关闭工程、欢迎页、切换侧栏或底部面板。窄于 960px 时四个菜单收纳为一个“菜单”入口，系统按钮始终保留。只有空白拖动区带 `-webkit-app-region: drag`，菜单与按钮为 `no-drag`；双击空白区切换最大化；窗口按钮状态来自 `windowState` 与 `onWindowState`。标题栏视觉由 shadcn `Button`、`DropdownMenu` 与 Lucide 图标组合，`desktop.css` 只保留拖动区域与标题栏/内容/公告/下载的层叠顺序；菜单保留方向键、Home/End、Esc 关闭并归还焦点与跳过禁用项，并支持顶层菜单左右切换和悬停切换。
 - **菜单命令复用与应用级动作。** 标题栏菜单和快捷键共用 `handleMenuAction`：保存复用编辑器保存，关闭工程复用关闭确认，关闭标签复用标签离开保护，侧栏/底部面板复用现有折叠动作，欢迎页/关于/日志/诊断编号/缩放复位由主进程或应用外壳处理。编辑命令按焦点决定去向：文本输入、文本域与 contenteditable 走主进程 `webContents` 原生编辑动作（撤销、重做、剪切、复制、粘贴、全选），画布走编辑器新增的复制、粘贴、剪切、全选与撤销/重做动作；菜单按能力与焦点启用。菜单支持方向键、Home/End、Esc 关闭并把焦点还给触发按钮、点击外部关闭，窄窗口溢出菜单同样可键盘操作。
 - **快捷键与双重触发。** Ctrl+O、Ctrl+S、Ctrl+W、Ctrl+Q 在主进程 `before-input-event` 中处理：跳过输入法合成、Alt 与 Shift 组合，`preventDefault` 后按动作调用打开工程、发送保存/关闭标签菜单命令或进入统一退出入口。页面只在事件未被主进程拦截时用 keydown 兜底（自动化输入或直接派发事件），因此同一按键不会同时经主进程和页面各执行一次。应用菜单仍保留命令结构但不再注册原生加速；物理按键只走 `before-input-event`，页面编辑快捷键仍由输入框和编辑器原生处理。Ctrl+W 有活动标签时关闭标签并触发离开保护，无标签时请求关闭窗口；Alt+F4 与标题栏关闭同义。
 - **原生目录选择。** 新建、打开、最近工程重新定位与工程目录迁移在桌面调用 `chooseDirectory`；主进程按窗口合并未结束的请求，取消直接返回且不触发 API，表单保持原值。原生对话框失败或桥接缺失时回退现有页面内目录选择，并在弹窗描述中提示当前选择方式。目录选择结果仍由 Host 校验存在性、可写性与工程身份；迁移先读取预览，列出保留内容、需重新授权项、活动运行数与目标占用后再确认。
 - **文件定位。** `revealItem` 只允许当前窗口登记的工程、已核对的运行镜像与已写入的交付文件，以及主进程日志目录。主进程向 Host 只读查询 `/api/v1/projects/:id/reveal`：工程与运行/交付目标都返回真实路径；运行目标只认可工程 `.weave/runs/` 内的文件，交付目标只认可属于该工程且状态为已写入/保留/另存的 artifact 文件；主进程再次核对清单身份、真实路径位于工程目录内以及文件存在后才调用 `shell.openPath`（目录）或 `shell.showItemInFolder`（文件）。虚拟交付项、未知项、不属于当前工程、路径越界分别返回稳定错误码；Git 受审文件继续通过下载链接获取，不把仓库相对路径交给系统打开。工程设置、运行侧卡与交付 artifact 行在桌面提供定位入口。
 - **下载。** 下载沿用 Electron 默认保存对话框与流式传输，来源校验同时检查下载 URL 与发起方来源必须为固定应用页面；进度与结果按发起下载的 `webContents` 只发给对应窗口，状态区分开始、进度、完成、取消与失败。完成才显示“已保存”，取消或失败显示对应结果；页面 Blob 下载仍走同一流程。日志不记录下载路径与内容。
 - **外部链接。** Markdown 等页面外链点击通过 `openExternal` 交给主进程，只接受不含用户信息、长度受限的 HTTP(S) 地址，再由系统浏览器打开，不携带应用会话；新窗口、`file:`、`javascript:`、`data:` 与工具窗口继续被拒绝。
-- **主题同步。** 主进程在 `WindowState` 中附带当前生效配色和 `themeSource`，偏好或生效配色变化时广播给所有窗口，偏好持久化见[工程菜单与外观偏好](2026-12-19-project-menu-appearance.md)；页面把配色写到 `document.documentElement.dataset.theme`，`tokens.css` 与加载/故障页样式同时提供 `data-theme` 覆盖与 `prefers-color-scheme` 默认值。标题栏、工作台、加载页与故障页共用同一套变量；浅色与深色均提供 `focus-visible` 与菜单悬停对比。加载页与故障页的本机标题条由 `pages/chrome.js` 驱动窗口控制、最大化状态与主题。
+- **主题同步。** 主进程在 `WindowState` 中附带当前生效配色和 `themeSource`，偏好或生效配色变化时广播给所有窗口，偏好持久化见[工程菜单与外观偏好](2026-12-19-project-menu-appearance.md)；页面通过 `lib/appearance` 的 `applyDesktopAppearance` 把实际配色写入根元素的 `.dark` class 与 `data-accent`，`app.css` 的语义令牌是标题栏、工作台与静态页的共享色板来源。加载页与故障页的 `pages.css` 维护同名语义子集（由 `packages/client/tests/desktop.test.ts` 核对取值不漂移），外置 `pages/chrome.js` 在首帧前应用预加载的 `initialAppearance`、驱动窗口控制与最大化状态，并随 `windowState` 推送同步 `.dark` 与 `data-accent`；原生窗口背景色与 `--background` 一致。浅色与深色均提供 `focus-visible` 与菜单悬停对比。
 - **窗口几何。** 欢迎页按角色、工程窗口按工程 ID 把正常尺寸、位置与最大化状态保存到配置目录 `window-state.json`；恢复时在全部显示器工作区上核对可见区域，外接屏移除或越界时回落到主工作区居中，尺寸不低于最小尺寸且不超过工作区。全局布局偏好继续使用现有 `weave.studio.*` 等本机键；选区与视口保持各窗口内存状态。打开标签的保存范围见[工程标签恢复](2026-12-21-workflow-tabs.md)。
 - **帮助与诊断。** “关于织序”显示应用版本、平台架构、Electron 版本、日志目录与当前诊断编号，不包含凭据或原始日志；“复制诊断编号”只把主进程生成的诊断编号写入剪贴板；“打开日志目录”复用日志目录定位。
 
@@ -26,11 +26,11 @@ Electron 默认标题栏和系统菜单无法满足统一主题、工程名只�
 - **全部快捷键交给页面处理。** 页面失去焦点或文本框拦截时无法可靠触发打开工程、保存、关闭与退出；文本编辑快捷键也会与画布动作冲突。改为主进程处理应用级快捷键、页面兜底，编辑命令按焦点分流。
 - **页面向主进程传路径让 `shell.openPath` 直接打开。** 相对路径、符号链接与不属于当前工程的 artifact 都可能越界；下载链接与仓库相对路径也会被误当成本机文件。改为 Host 只读解析真实路径，主进程复核后定位。
 - **自己实现下载管理器或禁止页面 Blob 下载。** 会重复原生保存对话框、进度与取消语义，并破坏现有导出与交付下载。保留 Electron 默认流程，只加来源校验和按窗口回传结果。
-- **只依赖 `prefers-color-scheme` 同步主题。** 在某些桌面会话中 `nativeTheme.themeSource` 变化不会及时反映到媒体查询；仅靠媒体查询会让标题栏与工作台配色不一致。由主进程下发实际配色并用 `data-theme` 覆盖媒体查询。
+- **只依赖 `prefers-color-scheme` 同步主题。** 在某些桌面会话中 `nativeTheme.themeSource` 变化不会及时反映到媒体查询；仅靠媒体查询会让标题栏与工作台配色不一致。由主进程下发实际配色并用根元素 `.dark` 与 `data-accent` 覆盖系统默认。
 - **把打开标签与选区也写入 localStorage。** 多窗口会互相覆盖，且未保存草稿本就不应跨窗口恢复；只在窗口内存中保留，布局偏好沿用现有键，记录最近路由供窗口找回。
 
 ## Consequences
 
 - 收益：标题栏、菜单与工作台主题一致；工程名只出现一次且欢迎页没有无效工程命令；快捷键不会双重触发，文本输入与输入法合成优先；原生目录、定位、下载与外链都有明确的本机边界与稳定失败结果；窗口位置与最大化按角色/工程恢复，外接屏移除后不会丢窗口。
 - 代价与边界：桌面多出一套页面标题栏、菜单状态与快捷键分发，客户端需维护与桥接同形的类型；`before-input-event` 与页面兜底要求主进程始终先于页面拦截并阻止默认事件；`/projects/:id/reveal` 是只读查询但新增了本机路径解析，需持续核对归属与越界；窗口几何在无窗口管理器的会话中无法验证最大化，只能覆盖纯函数与 Electron 基础行为；托盘、系统通知与统一退出由 [后台生命周期](../architecture/2026-12-19-desktop-background-lifecycle.md) 第二阶段接入。
-- 验证：`packages/client/tests/desktop.test.ts` 覆盖菜单/快捷键辅助函数、目录选择与主题 CSS；`apps/desktop/tests/security.test.ts` 覆盖下载来源与外部链接；`apps/desktop/tests/reveal.test.ts` 覆盖工程/运行/交付/日志与越界拒绝；`apps/desktop/tests/window-geometry.test.ts` 覆盖显示器回退与工作区裁剪。通信与固定来源约束见[桌面通信](../architecture/2026-12-19-desktop-transport-bridge.md)，多窗口与导航见[桌面窗口模型](2026-12-19-desktop-window-model-and-navigation.md)。
+- 验证：`packages/client/tests/desktop.test.ts` 覆盖菜单/快捷键辅助函数、目录选择、标题栏组件结构与主题令牌一致性；`apps/desktop/tests/pages-appearance.test.ts` 覆盖静态页首屏 `.dark`/`data-accent` 同步、窗口按钮与 CSP；`apps/desktop/tests/security.test.ts` 覆盖下载来源与外部链接；`apps/desktop/tests/reveal.test.ts` 覆盖工程/运行/交付/日志与越界拒绝；`apps/desktop/tests/window-geometry.test.ts` 覆盖显示器回退与工作区裁剪。通信与固定来源约束见[桌面通信](../architecture/2026-12-19-desktop-transport-bridge.md)，多窗口与导航见[桌面窗口模型](2026-12-19-desktop-window-model-and-navigation.md)。

@@ -21,7 +21,7 @@ Weave 的 React 工作台。主入口导出 [ProjectApp](src/projects/ProjectApp
 
 界面组件由 shadcn 生成到 [components/ui](src/components/ui/)（`base-nova` 风格、Base UI 原语、`cn` 合并类名），跨功能组合放在 [components/patterns](src/components/patterns/)，业务模块只组合这两层，不直接引入 Base UI 内部路径。组件按需生成和修改，生成文件归项目维护，密度、Toast 定位、Sidebar 持久化与图标策略等本地改动登记在[界面体系](../../docs/guides/ui-system.md)。
 
-样式只有一个入口：[index.ts](src/index.ts) 导入 [styles/app.css](src/styles/app.css)。`app.css` 依次声明层顺序、引入 Tailwind v4 与第三方样式、放入过渡期的旧样式、共享规则，最后是工具类；旧样式统一位于 `@layer legacy`，随功能迁移逐项删除。根 [Vite 配置](../../vite.config.ts) 挂载 `@tailwindcss/vite`、`@` 到 `packages/client/src` 的解析和外观启动脚本；根 [tsconfig](../../tsconfig.json) 提供同名路径映射，组件在 `packages/client` 的 [components.json](components.json) 与 `tsconfig.json` 下生成。
+样式只有一个入口：[index.ts](src/index.ts) 导入 [styles/app.css](src/styles/app.css)。客户端只保留三份样式文件：`styles/app.css`（层顺序、Tailwind v4、语义令牌、基础规则与桌面标题栏拖动/层叠）、[styles/react-flow.css](src/styles/react-flow.css)（画布、节点、连线与叠加面包屑）与 [styles/markdown.css](src/styles/markdown.css)（受控 Markdown 排版）；业务页面与面板的视觉由组件变体和 Tailwind 工具类表达，不再保留页面专属 CSS、旧兼容变量或 Bootstrap 图标。根 [Vite 配置](../../vite.config.ts) 挂载 `@tailwindcss/vite`、`@` 到 `packages/client/src` 的解析和外观启动脚本；根 [tsconfig](../../tsconfig.json) 提供同名路径映射，组件在 `packages/client` 的 [components.json](components.json) 与 `tsconfig.json` 下生成。
 
 外观由 [lib/appearance.ts](src/lib/appearance.ts) 解析：输入模式偏好、主题色偏好与系统是否偏暗，输出根元素的 `.dark` 与 `data-accent`，`color-scheme` 由样式跟随。Web 读取 `weave.appearance` 与 `weave.accent` 并监听同源标签页和系统配色；桌面以主进程推送为准，预加载同步首屏外观。首屏前由 [apps/web/src/appearance.ts](../../apps/web/src/appearance.ts) 打包成外置 `appearance.js` 应用，与运行时共享同一解析函数，不新增内联脚本或放宽内容安全策略。
 
@@ -142,25 +142,26 @@ Weave 的 React 工作台。主入口导出 [ProjectApp](src/projects/ProjectApp
 
 ## 桌面外壳
 
-检测到预加载注入的 `window.weave` 时，`ProjectApp` 使用桌面导航适配器并挂载 `DesktopFrame`：36px 标题栏包含应用图标、文件/编辑/视图/帮助菜单、只展示一次并截断的工程名以及最小化/最大化/关闭按钮；欢迎页不显示工程专用命令，窄于 960px 时菜单收纳为单个入口。窗口按钮状态来自 `windowState` 与 `onWindowState`，只有空白区可拖动，双击空白区切换最大化。标题栏与工作台、加载页、故障页共享浅/深色变量，主进程广播的实际配色写入 `document.documentElement.dataset.theme`。
+检测到预加载注入的 `window.weave` 时，`ProjectApp` 使用桌面导航适配器并挂载 `DesktopFrame`：36px 标题栏由 shadcn `Button`、`DropdownMenu` 与 Lucide 图标组合，包含应用图标、文件/编辑/视图/帮助菜单、只展示一次并截断的工程名以及最小化/最大化/关闭按钮；欢迎页不显示工程专用命令，窄于 960px 时菜单收纳为单个入口。窗口按钮状态来自 `windowState` 与 `onWindowState`，只有空白区可拖动，双击空白区切换最大化。标题栏与工作台、加载页、故障页共享语义令牌，`applyDesktopAppearance` 把主进程广播的实际配色写入根元素的 `.dark` class 与 `data-accent`；标题栏拖动区域、层叠顺序与内容区高度衔接由 `app.css` 的桌面规则与 `DesktopFrame` 工具类承担，不另设桌面样式文件。
 
-标题栏菜单与 `Ctrl+O/S/W/Q` 快捷键共用动作分发：保存、关闭工程、关闭标签、侧栏/底部面板复用现有外壳或编辑器动作；编辑命令在输入框中交给主进程原生文本编辑，在画布上复用编辑器动作；帮助菜单提供关于、日志目录与复制诊断编号。主进程处理快捷键并阻止页面默认事件，页面只在事件未被拦截时兜底。桌面欢迎页的新建/打开/重新定位、工程目录迁移使用原生目录选择器，取消保留表单，不可用时回退页面内目录选择并提示；工程设置提供“在文件管理器中显示”，只定位经 Host 核对的本机路径。桌面下载由主进程按发起窗口报告进度与取消/完成结果。
+标题栏菜单与 `Ctrl+O/S/W/Q` 快捷键共用动作分发：保存、关闭工程、关闭标签、侧栏/底部面板复用现有外壳或编辑器动作；编辑命令在输入框中交给主进程原生文本编辑，在画布上复用编辑器动作；帮助菜单提供关于、日志目录与复制诊断编号。菜单支持方向键、Home/End、Esc 关闭并归还焦点、点击外部关闭，方向键跳过禁用项并在顶层菜单间左右切换；下载进度、取消与完成提示以及临时公告使用 `Alert` 的 `role="status"` 呈现。主进程处理快捷键并阻止页面默认事件，页面只在事件未被拦截时兜底。桌面欢迎页的新建/打开/重新定位、工程目录迁移使用原生目录选择器，取消保留表单，不可用时回退页面内目录选择并提示；工程设置提供“在文件管理器中显示”，只定位经 Host 核对的本机路径。桌面下载由主进程按发起窗口报告进度与取消/完成结果。
 
-`DesktopFrame`、`navigation.ts`、`menus.ts`、`commands.ts` 与 `desktop.css` 位于 [desktop](src/desktop/)，导航适配器位于 [navigation.ts](src/projects/navigation.ts)。桥接类型在客户端保留同形声明，Web 构建不导入 Electron；桌面主进程与桥接实现见 [@weave/desktop](../../apps/desktop/README.md)。
+`DesktopFrame`、`navigation.ts`、`menus.ts` 与 `commands.ts` 位于 [desktop](src/desktop/)，导航适配器位于 [navigation.ts](src/projects/navigation.ts)。桥接类型在客户端保留同形声明，Web 构建不导入 Electron；桌面主进程与桥接实现见 [@weave/desktop](../../apps/desktop/README.md)。
 
 ## 维护入口
 
 | 目录 | 职责 |
 | --- | --- |
 | [api](src/api/) | 会话、读取、写命令回执与重试；只读 Git 清单请求 |
-| [projects](src/projects/) | 欢迎页、工程创建与打开、工程外壳、未保存确认、导航适配器、运行绑定与模式判定、侧卡 `SideCard`、底部面板 `BottomPanel`、问题卡入口、`GitChanges` 与工程样式 |
-| [desktop](src/desktop/) | 桌面桥接类型、自定义标题栏与菜单、桌面导航辅助与样式 |
+| [projects](src/projects/) | 欢迎页、工程创建与打开、工程外壳（`shell/`）、未保存确认、导航适配器、运行绑定与模式判定、侧卡 `SideCard`、底部面板 `BottomPanel`、问题卡入口与 `GitChanges` |
+| [desktop](src/desktop/) | 桌面桥接类型、shadcn 标题栏与菜单、桌面导航辅助与桌面专属样式 |
 | [library](src/library/) | 工作流模板库、Agent 节点库、能力库、模块库、运行历史、工程设置 |
 | [run](src/run/) | 技能选择、过程模型与侧卡检查器、团队子图（teamLogic / TeamWorkspace / TeamInspector）、轨迹分页与快照订阅 |
 | [workflow](src/workflow/) | 画布、画布与帧栏、节点状态映射、模块双击导航、团队依赖边与全览团队层、端口、图操作、编辑历史与视口 |
 | [approval](src/approval/) | 待处理交互、问题卡与队列、草稿同步、Shell 审批与执行预览 |
 | [conversation](src/conversation/) | 讨论与公开发言 |
-| [layout](src/layout/)、[theme](src/theme/)、[primitives](src/primitives/)、[shared](src/shared/) | 面板分隔条与断点、语义配色、图标、复制、Markdown、JSON 输入与展开图遍历 |
+| [layout](src/layout/)、[styles](src/styles/)、[lib](src/lib/)、[shared](src/shared/) | 面板尺寸引擎与分隔条、三份样式文件、外观/通知/代码高亮/Markdown 渲染与展开图遍历 |
+| [components/ui](src/components/ui/)、[components/patterns](src/components/patterns/) | shadcn 生成的基础组件与跨功能组合（对话框、确认框、复制、内联提示、JSON 字段等） |
 
 在仓库根目录运行 `npm run build`、`npm test` 和 `npm run test:e2e`。客户端单元测试覆盖运行绑定与模式、节点状态、模块双击与帧导航、问题队列与草稿、侧卡/底部面板/快照渲染、团队子图模型与组件、图操作与端口、角色与模块解析、桌面外壳、租约与设置；浏览器前置条件和场景见[端到端测试](../../tests/e2e/README.md)。测试分层与验收场景见[测试策略](../../docs/development/testing.md)和[工作台验收场景](../../docs/development/acceptance.md)。
 
