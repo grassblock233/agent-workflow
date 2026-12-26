@@ -1,0 +1,421 @@
+/* React Flow 画布、节点外框、端口与连线所需的专属规则。
+   本文件由 app.css 以 `@import "./react-flow.css" layer(components)` 引入：
+   第三方与画布规则在组件层生效，工具类仍可覆盖；节点内部布局与视觉使用组件 + 工具类。
+   覆盖范围：workflow Canvas / 全览、TeamWorkspace 只读画布、AgentCanvas（旧节点外框过渡）。 */
+
+/* ---- 画布与详情布局（原 workflow/canvas.css） ---- */
+.graph-area,
+.board,
+.flow {
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+}
+.graph-area {
+  display: flex;
+  flex-direction: column;
+}
+.board {
+  display: flex;
+  container-type: inline-size;
+}
+.flow {
+  background: var(--background);
+  --canvas-dot: color-mix(in srgb, var(--primary) 20%, var(--background));
+  /* 端口类型色与 React Flow 内置控件/选择/小地图令牌。 */
+  --port-json: light-dark(#8059bf, #b99be8);
+  --port-number: light-dark(#366fc2, #7eb2ff);
+  --port-record: light-dark(#b34579, #f48fb8);
+  --port-file: light-dark(#a16207, #f0c36b);
+  --port-directory: light-dark(#0e7490, #66d4e8);
+  --port-resource: light-dark(#6d28d9, #c4a7ff);
+  --xy-minimap-background-color: var(--card);
+  --xy-minimap-mask-background-color: color-mix(in srgb, var(--muted) 75%, transparent);
+  --xy-minimap-mask-stroke-color: var(--primary);
+  --xy-selection-background-color: color-mix(in srgb, var(--primary) 10%, transparent);
+  --xy-selection-border: 1px solid var(--primary);
+}
+/* 画布背景的 backdrop 门户挂在 .studio-canvas-area 下，需要与 .flow 共享点阵颜色。 */
+.studio-canvas-area {
+  --canvas-dot: color-mix(in srgb, var(--primary) 20%, var(--background));
+}
+.details {
+  position: relative;
+  width: min(var(--panel, clamp(310px, 32%, 390px)), 100% - 220px);
+  min-height: 0;
+  border-left: 1px solid var(--border);
+}
+.detail-scroll {
+  height: 100%;
+  overflow: auto;
+  padding: 16px;
+}
+
+/* ---- 节点外框与端口测量边界 ----
+   `.node-card` 是 React Flow 的测量元素：保持 252px 宽度、12px 圆角与 12px 内边距；
+   端口 Handle 仍是 `.node-card` 或带 `relative` 的 `.port` 行内的子元素，不新增包裹层。
+   节点内部排版/字号/徽章由 PortCard TSX 的组件与工具类负责。 */
+.node-card {
+  width: 252px;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--card);
+  box-shadow:
+    0 1px 2px rgb(0 0 0 / 3%),
+    0 12px 30px -22px rgb(0 0 0 / 22%);
+}
+.node-card > header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  margin-bottom: 4px;
+  color: var(--muted-foreground);
+  font-size: 12px;
+}
+.node-card > strong {
+  display: block;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.node-card.selected {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
+.node-card[data-status='running'],
+.node-card[data-status='expanded'] {
+  border-color: var(--primary);
+}
+.node-card.is-waiting {
+  border-color: var(--warning);
+}
+.node-card[data-status='failed'],
+.node-card[data-status='blocked'] {
+  border-color: var(--destructive);
+}
+
+/* 端口 Handle：尺寸、偏移与兼容高亮属于 React Flow 坐标契约。 */
+.node-card .react-flow__handle {
+  width: 12px;
+  height: 12px;
+  border: 1px solid var(--card);
+  background: var(--primary);
+}
+.node-card .control-port {
+  border-radius: 2px;
+  background: var(--muted-foreground);
+}
+.node-card .react-flow__handle-left {
+  left: -12px;
+}
+.node-card .react-flow__handle-right {
+  right: -12px;
+}
+/* 端口类型颜色：由 PortCard 输出 data-port-type，样式集中在画布表内，避免行内状态颜色。 */
+.node-card .data-port[data-port-type] {
+  background: var(--port-record);
+}
+.node-card .data-port[data-port-type='String'] {
+  background: var(--primary);
+}
+.node-card .data-port[data-port-type='Number'] {
+  background: var(--port-number);
+}
+.node-card .data-port[data-port-type='Boolean'] {
+  background: var(--warning);
+}
+.node-card .data-port[data-port-type='JSON'] {
+  background: var(--port-json);
+}
+.node-card .data-port[data-port-type='File'] {
+  background: var(--port-file);
+}
+.node-card .data-port[data-port-type='Directory'] {
+  background: var(--port-directory);
+}
+.node-card .data-port:is(
+  [data-port-type='Model'],
+  [data-port-type='Tool'],
+  [data-port-type='Agent'],
+  [data-port-type='Subgraph'],
+  [data-port-type='GitWorktree']
+) {
+  background: var(--port-resource);
+}
+.node-card .data-port.compatible {
+  background: var(--primary);
+  box-shadow: 0 0 0 5px color-mix(in srgb, var(--primary) 22%, transparent);
+}
+
+/* AgentCanvas 的 `.node-card.assembly-part` 节点外框：保持 236/100/128 尺寸与核心/断开边框，
+   节点内部排版与端口行仍由 AgentCanvas 的组件与工具类负责。 */
+.node-card.assembly-part {
+  width: 236px;
+  height: 100px;
+}
+.node-card.assembly-part.core {
+  height: 128px;
+  border-color: var(--primary);
+}
+.node-card.assembly-part.off {
+  border-style: dashed;
+}
+
+/* TeamWorkspace 复用只读画布：`$return` 控制端口贴在节点右缘，叠在节点边框上。 */
+.team-graph .node-card .control-port.react-flow__handle-right {
+  right: 0;
+}
+
+/* ---- 连线标签与画布工具栏 ---- */
+.flow-edge-label {
+  position: absolute;
+  z-index: 5;
+  padding: 1px 5px;
+  border-radius: 5px;
+  background: var(--card);
+  color: var(--foreground);
+  font-size: 10.5px;
+  line-height: 1.35;
+  white-space: nowrap;
+  pointer-events: none;
+  box-shadow: 0 0 0 1px var(--border);
+}
+.flow .react-flow__node-toolbar,
+.flow .edge-disconnect {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 3px;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  background: var(--card);
+  box-shadow:
+    0 1px 2px rgb(0 0 0 / 3%),
+    0 12px 30px -22px rgb(0 0 0 / 22%);
+  z-index: 20;
+}
+.flow .edge-disconnect {
+  margin: 0;
+}
+
+/* ---- React Flow 小地图与归属标记 ---- */
+.flow .react-flow__minimap {
+  overflow: hidden;
+  margin-bottom: 26px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  box-shadow:
+    0 1px 2px rgb(0 0 0 / 3%),
+    0 12px 30px -22px rgb(0 0 0 / 22%);
+}
+.flow .react-flow__attribution {
+  background: var(--card);
+  color: var(--muted-foreground);
+}
+@container (max-width: 820px) {
+  .flow .react-flow__minimap {
+    display: none;
+  }
+}
+
+/* ---- 工作流全览节点与连线（原 workflow/overview.css） ---- */
+.overview-box {
+  box-sizing: border-box;
+  width: 100%;
+  height: 100%;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--card);
+  box-shadow: 0 3px 10px rgb(0 0 0 / 7%);
+}
+.overview-box.expanded {
+  background: color-mix(in srgb, var(--card) 82%, transparent);
+  border-color: color-mix(in srgb, var(--primary) 58%, var(--border));
+}
+.overview-box.picked {
+  outline: 2px solid var(--primary);
+  background: var(--brand-soft);
+}
+.overview-box .overview-title {
+  pointer-events: auto;
+  width: 100%;
+  height: 100%;
+  color: var(--foreground);
+}
+.overview-box .overview-title > :first-child {
+  color: var(--primary);
+  flex: none;
+}
+/* 全览只读端口仅用于 React Flow 测量连线端点，不显示可拖拽的 Handle。 */
+.overview-box .overview-control-port {
+  opacity: 0;
+}
+.overview-box.expanded .overview-title {
+  background: var(--brand-soft);
+  box-shadow: inset 0 -1px var(--brand-line);
+}
+.overview-box strong {
+  overflow: hidden;
+  min-width: 0;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.overview-lines {
+  position: absolute;
+  overflow: visible;
+  width: 1px;
+  height: 1px;
+  pointer-events: none;
+  z-index: 2;
+}
+.overview-link {
+  stroke: var(--muted-foreground);
+  fill: var(--muted-foreground);
+  stroke-width: 1.7;
+  stroke-linejoin: round;
+  pointer-events: stroke;
+  cursor: pointer;
+}
+.overview-link.bypass > path:first-of-type {
+  stroke-dasharray: 5 4;
+}
+.overview-link rect {
+  fill: var(--card);
+  stroke-width: 1;
+  pointer-events: all;
+}
+.overview-link text {
+  stroke: none;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  pointer-events: all;
+}
+.overview-link.back {
+  stroke: var(--warning);
+  fill: var(--warning);
+}
+.overview-link.selected,
+.overview-link:hover {
+  stroke: var(--primary);
+  fill: var(--primary);
+  stroke-width: 3;
+}
+.overview-details {
+  padding: 12px;
+  overflow: auto;
+  overflow-wrap: anywhere;
+  min-height: 0;
+}
+.overview-details pre {
+  white-space: pre-wrap;
+}
+.overview-details select {
+  max-width: 100%;
+}
+
+/* ---- 窄画布/详情响应式（原 layout/responsive.css 的画布子集，迁入组件层后保持同等优先级） ---- */
+@container (max-width: 420px) {
+  .details {
+    width: 100%;
+  }
+}
+@media (max-width: 700px) {
+  .board {
+    flex-direction: column;
+    overflow: auto;
+  }
+  .details {
+    width: 100%;
+    border-top: 1px solid var(--border);
+    border-left: 0;
+    flex: 1 0 auto;
+  }
+  .detail-scroll {
+    height: auto;
+  }
+  .graph-area {
+    min-height: max(340px, 55dvh);
+    flex: none;
+  }
+  .flow {
+    height: max(340px, 55dvh);
+    flex: none;
+  }
+}
+
+/* 团队画布与全览的少量 React Flow 专属规则（原 run/team.css）。 */
+.team-graph .control-port {
+  visibility: hidden;
+}
+.overview-link.team-link {
+  stroke-dasharray: 5 4;
+}
+.overview-box .team-layer-note {
+  color: var(--muted-foreground);
+}
+
+/* ---- 画布叠加层：路径面包屑（原 workbench.css 的 canvas-bar / run-breadcrumb） ---- */
+.canvas-bar {
+  position: absolute;
+  top: var(--studio-card-inset, 12px);
+  left: var(--studio-card-inset, 12px);
+  z-index: 12;
+  max-width: calc(100% - 100px);
+  pointer-events: none;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  font-size: 12.5px;
+}
+.run-breadcrumb,
+.run-breadcrumb > span {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  gap: 4px;
+  color: var(--muted-foreground);
+}
+.run-breadcrumb {
+  flex-wrap: wrap;
+}
+nav.run-breadcrumb :is(button, [aria-current]) {
+  pointer-events: auto;
+  box-shadow:
+    0 1px 2px rgb(0 0 0 / 3%),
+    0 12px 30px -22px rgb(0 0 0 / 22%);
+  min-height: 30px;
+  align-content: center;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  max-width: 18em;
+  padding: 4px 8px;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  font: inherit;
+  font-weight: 400;
+  line-height: 18px;
+  letter-spacing: normal;
+  color: var(--foreground);
+  background: var(--card);
+}
+.run-breadcrumb button {
+  cursor: pointer;
+}
+nav.run-breadcrumb button:hover,
+nav.run-breadcrumb [aria-current] {
+  background: var(--accent);
+  color: var(--primary);
+}
+nav.run-breadcrumb [aria-current] {
+  border-color: transparent;
+}
+@media (pointer: coarse) {
+  nav.run-breadcrumb :is(button, [aria-current]) {
+    min-height: 44px;
+    min-width: 44px;
+  }
+}
