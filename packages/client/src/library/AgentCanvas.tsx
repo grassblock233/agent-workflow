@@ -13,10 +13,8 @@ import {
   type Viewport,
   type XYPosition,
 } from '@xyflow/react';
-import Icon from '../primitives/Icon';
 import type { Layout } from '../workflow/graph';
 import type { Part } from './agentAssembly';
-import './agentCanvas.css';
 
 type Card = Node<Part & { detached: boolean; count: number; actions?: NodeActions }, 'part'>;
 function PartCard({ data, selected }: NodeProps<Card>) {
@@ -34,7 +32,7 @@ function PartCard({ data, selected }: NodeProps<Card>) {
       {selected && data.actions && <NodeActionToolbar id={data.id} actions={data.actions} />}
       <header>
         <span>
-          <Icon name={data.icon} /> {data.label}
+          <data.icon aria-hidden="true" className="inline size-3.5 shrink-0" /> {data.label}
         </span>
         <small>{role ? data.count + ' 项接入' : data.detached ? '已断开' : data.category}</small>
       </header>
@@ -43,7 +41,7 @@ function PartCard({ data, selected }: NodeProps<Card>) {
         <>
           <Handle id="config" type="target" position={Position.Left} />
           <Handle id="ability" type="target" position={Position.Right} />
-          <div className="assembly-ports">
+          <div className="assembly-ports mt-2 flex items-center justify-between gap-2 text-xs text-muted-foreground">
             <span>配置</span>
             <span>能力</span>
           </div>
@@ -106,7 +104,7 @@ function Board({ positions, move, viewport, onViewport, parts, actions, selected
       target: 'role',
       targetHandle: port(p.id),
       style: {
-        stroke: 'var(--legacy-accent)',
+        stroke: 'var(--primary)',
         strokeWidth: chosen?.id === p.id ? 3 : 1.6,
       },
       ariaLabel: p.label + ' 接入角色',

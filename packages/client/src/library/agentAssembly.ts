@@ -1,13 +1,23 @@
 import type { AgentDefinition } from '../api/library';
+import {
+  BoxesIcon,
+  CpuIcon,
+  MessageSquareTextIcon,
+  SparklesIcon,
+  UserRoundIcon,
+  UsersIcon,
+  WrenchIcon,
+  type LucideIcon,
+} from 'lucide-react';
 import { AGENT_TOOL_GROUPS, toolGroupState, toggleToolGroup, type AgentForm } from './agentLogic';
-import type { IconName } from '../primitives/Icon';
 
 export type Part = {
   id: string;
   category: '角色' | '推理' | '工具' | '扩展能力';
   label: string;
   summary: string;
-  icon: IconName;
+  /** 节点图标直接携带 Lucide 组件，不再经过名称查表。 */
+  icon: LucideIcon;
 };
 
 type Layout = NonNullable<AgentDefinition['layout']>;
@@ -42,21 +52,21 @@ export function partsFor(form: AgentForm, base: AgentDefinition, model: string):
       category: '角色',
       label: 'Agent 角色',
       summary: form.name || '未命名',
-      icon: 'person',
+      icon: UserRoundIcon,
     },
     {
       id: 'prompt',
       category: '角色',
       label: '系统提示词',
       summary: form.systemPrompt.trim() || '待填写',
-      icon: 'chat-square-text',
+      icon: MessageSquareTextIcon,
     },
     {
       id: 'model',
       category: '推理',
       label: '模型',
       summary: model,
-      icon: 'cpu',
+      icon: CpuIcon,
     },
   ];
   for (const group of AGENT_TOOL_GROUPS) {
@@ -66,7 +76,7 @@ export function partsFor(form: AgentForm, base: AgentDefinition, model: string):
         category: '工具',
         label: group.label,
         summary: group.tools.filter((t) => form.tools.includes(t)).join(' · '),
-        icon: 'wrench',
+        icon: WrenchIcon,
       });
   }
   if (form.agentManage)
@@ -75,14 +85,14 @@ export function partsFor(form: AgentForm, base: AgentDefinition, model: string):
       category: '工具',
       label: 'Agent 管理',
       summary: '创建团队与分派任务',
-      icon: 'people',
+      icon: UsersIcon,
     });
   base.skills?.forEach((skill) =>
     parts.push({
       id: skillKey(skill),
       category: '扩展能力',
       label: skill.id,
-      icon: 'stars',
+      icon: SparklesIcon,
       summary:
         '技能 · ' +
         { auto: '自动调用', always: '固定加载', manual: '手动选择' }[skill.mode] +
@@ -94,7 +104,7 @@ export function partsFor(form: AgentForm, base: AgentDefinition, model: string):
       id: 'mcp:' + binding.serverId,
       category: '扩展能力',
       label: binding.serverId,
-      icon: 'boxes',
+      icon: BoxesIcon,
       summary: 'MCP · ' + binding.tools.length + ' 项工具' + (binding.required ? ' · 必需' : ''),
     }),
   );

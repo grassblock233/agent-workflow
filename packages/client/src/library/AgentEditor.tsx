@@ -1,17 +1,41 @@
-import Select from '../primitives/Select';
+import { useEffect, useRef, useState } from 'react';
+import {
+  BoxesIcon,
+  CheckIcon,
+  ChevronLeftIcon,
+  EyeIcon,
+  SlidersHorizontalIcon,
+  UserRoundIcon,
+  XIcon,
+} from 'lucide-react';
 import AgentCanvas from './AgentCanvas';
 import { saveCanvasMemory, useCanvasMemory } from '../workflow/viewport';
 import { copyPart, installPart, type PartDraft, connectedDraft, partsFor, placeParts, skillKey } from './agentAssembly';
 import { notifySuccess } from '../lib/notify';
-import { useEffect, useRef, useState } from 'react';
-import PromptPreview from './PromptPreview';
 import type { Catalog, ModelResource, Resource } from '@weave/contracts';
 import type { AgentDefinition, LibraryAgent } from '../api/library';
 import { api, request } from '../api/index';
 import { projects } from '../api/projects';
-import Icon from '../primitives/Icon';
 import { describeProjectError, errorCode, modelOptionLabel } from '../projects/logic';
 import { CardPanel, NodeDirectory, type DirectoryItem } from '../projects/CardPanel';
+import { InlineAlert } from '@/components/patterns/inline-alert';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import { Empty, EmptyHeader, EmptyMedia, EmptyTitle } from '@/components/ui/empty';
+import { Spinner } from '@/components/ui/spinner';
+import {
+  AgentCapabilities,
+  type CapabilityPatch,
+  type McpBindingInfo,
+  type SkillCatalogItem,
+} from './AgentCapabilities';
+import {
+  AgentModelField,
+  AgentPromptField,
+  AgentRoleFields,
+  AgentToolFields,
+} from './AgentEditorFields';
+import { AgentPreviewPane } from './AgentPreviewPane';
 import {
   AGENT_TOOL_GROUPS,
   agentFormErrors,
@@ -19,7 +43,6 @@ import {
   blankAgentForm,
   formToAgent,
   toggleToolGroup,
-  toolGroupState,
   ungroupedTools,
   type AgentForm,
 } from './agentLogic';
@@ -63,7 +86,6 @@ export default function AgentEditor({
   const frame = (id: string) => 'agent:' + JSON.stringify([projectId, id]);
   const { memory } = useCanvasMemory(mode === 'edit' && agent ? frame(agent.id) : undefined);
   const viewport = useRef(memory.viewport);
-  const advancedDetails = useRef<HTMLDetailsElement>(null);
   const [initial] = useState(() => {
     const source: AgentDefinition =
       mode === 'new'
@@ -88,26 +110,8 @@ export default function AgentEditor({
   const [advancedText, setAdvancedText] = useState(() => JSON.stringify(initial.base, null, 2));
   const [advancedError, setAdvancedError] = useState('');
   const notify = notifySuccess;
-  const [skillItems, setSkillItems] = useState<
-    {
-      source: string;
-      id: string;
-      description: string;
-      modelInvocable: boolean;
-      userInvocable: boolean;
-    }[]
-  >([]);
-  const [mcpBindings, setMcpBindings] = useState<
-    {
-      serverId: string;
-      connectionId: string;
-      tools: string[];
-      configured: boolean;
-      enabled: boolean;
-      targetOk: boolean;
-      grants: Record<string, string>;
-    }[]
-  >([]);
+  const [skillItems, setSkillItems] = useState<SkillCatalogItem[]>([]);
+  const [mcpBindings, setMcpBindings] = useState<McpBindingInfo[]>([]);
   const [folded, setFolded] = useState<string[]>([]);
 
   useEffect(() => {
@@ -132,15 +136,9 @@ export default function AgentEditor({
   useEffect(() => {
     let alive = true;
     void Promise.all([
-      request<{
-        items: {
-          source: string;
-          id: string;
-          description: string;
-          modelInvocable: boolean;
-          userInvocable: boolean;
-        }[];
-      }>('projects/' + encodeURIComponent(projectId) + '/library/skills'),
+      request<{ items: SkillCatalogItem[] }>(
+        'projects/' + encodeURIComponent(projectId) + '/library/skills',
+      ),
       request<{
         servers: {
           connectionId: string;
@@ -164,7 +162,7 @@ export default function AgentEditor({
         setSkillItems(skills.items);
         const workspace = workspaces.find((row) => row.id === projectId);
         const serverById = new Map(servers.servers.map((server) => [server.connectionId, server]));
-        const bindings: typeof mcpBindings = [];
+        const bindings: McpBindingInfo[] = [];
         for (const [serverId, bound] of Object.entries(workspace?.value.mcpBindings ?? {})) {
           let tools: string[] = [];
           try {
@@ -263,7 +261,7 @@ export default function AgentEditor({
     }
     select(id);
   }
-  function updateCapabilities(patch: { skills?: unknown[]; mcp?: unknown[] }) {
+  function updateCapabilities(patch: CapabilityPatch) {
     const next = { ...base, ...patch } as AgentDefinition;
     setBase(next);
     setAdvancedText(JSON.stringify(next, null, 2));
@@ -275,6 +273,11 @@ export default function AgentEditor({
 
   function previewDefinition() {
     return formToAgent(active.form, active.base);
+  }
+
+  function refreshAdvanced() {
+    setAdvancedText(JSON.stringify(previewDefinition(), null, 2));
+    setAdvancedError('');
   }
 
   function applyAdvanced() {
@@ -369,7 +372,6 @@ export default function AgentEditor({
       saveCanvasMemory(frame(saved.id), { viewport: viewport.current });
     } catch (error) {
       const code = errorCode(error);
-      const current = (error as { currentVersion?: number }).currentVersion;
       if (code === 'VERSION_CONFLICT') {
         setProblem('当前定义已发生变化，另一处保存了更新的内容。' + '请关闭后刷新角色库重新编辑。');
       } else if (code === 'AGENT_EXISTS') {
@@ -414,7 +416,7 @@ export default function AgentEditor({
     if (!copy) return updateForm(update);
     setCopies(prev => ({ ...prev, [selected]: { ...copy, form: update(copy.form) } }));
   }
-  function editCapabilities(patch: Parameters<typeof updateCapabilities>[0]) {
+  function editCapabilities(patch: CapabilityPatch) {
     if (!copy) return updateCapabilities(patch);
     const base = { ...copy.base, ...patch } as AgentDefinition;
     setCopies(prev => ({ ...prev, [selected]: { ...prev[selected], base } }));
@@ -437,6 +439,7 @@ export default function AgentEditor({
   }, [partIds]);
   const layout = placeParts(parts, positions);
   const current = parts.find((part) => part.id === selected);
+  const CurrentIcon = current?.icon;
   function duplicatePart() {
     const id = 'copy:' + crypto.randomUUID();
     setCopies(prev => ({ ...prev, [id]: copy ?? copyPart(selected, form, base) }));
@@ -544,45 +547,60 @@ export default function AgentEditor({
       ),
     ),
   ];
+  const errors = agentFormErrors(active.form);
   return (
-    <section className="studio-workspace agent-editor" hidden={hidden} aria-labelledby="agent-editor-title">
-      <header className="studio-actionbar">
-        <div className="studio-tabs">
-          <div className="studio-tab is-active">
-            <button type="button" className="studio-tab-main" onClick={() => select('role')}>
-              <Icon name="person" size={14} />
+    <section
+      className="studio-workspace agent-editor relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-background [&[hidden]]:hidden"
+      hidden={hidden}
+      aria-labelledby="agent-editor-title"
+    >
+      <header className="studio-actionbar flex flex-none flex-wrap items-center gap-x-2.5 gap-y-1.5 border-b border-border bg-background px-[clamp(14px,2.2vw,22px)] py-1.5">
+        <div className="studio-tabs flex min-w-0 flex-1 items-center gap-1 overflow-x-auto overflow-y-hidden p-0.5">
+          <div className="studio-tab is-active flex min-w-0 max-w-[250px] flex-none items-center rounded-[9px] border border-border bg-card text-primary shadow-sm max-[720px]:max-w-[190px]">
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              className="studio-tab-main h-8 max-w-[210px] justify-start gap-1.5 rounded-lg px-2 text-xs font-semibold text-primary max-[720px]:max-w-[150px]"
+              onClick={() => select('role')}
+            >
+              <UserRoundIcon data-icon="inline-start" aria-hidden="true" />
               <span className="studio-tab-name" id="agent-editor-title">
                 {title}
               </span>
-            </button>
-            <button
+            </Button>
+            <Button
               type="button"
-              className="studio-tab-close"
+              variant="ghost"
+              size="icon-sm"
+              className="studio-tab-close size-6 flex-none rounded-md text-muted-foreground hover:bg-accent hover:text-foreground"
               aria-label="关闭编辑器"
               disabled={busy}
               onClick={onClose}
             >
-              <Icon name="x-lg" size={12} />
-            </button>
+              <XIcon aria-hidden="true" />
+            </Button>
           </div>
         </div>
-        <div className="studio-actions">
-          {detached.size > 0 && <small>{detached.size} 项已断开，保存后移除</small>}
-          <button type="button" className="proj-btn" disabled={busy} onClick={onClose}>
+        <div className="studio-actions ms-auto flex flex-wrap items-center gap-2 max-[720px]:w-full max-[720px]:justify-start">
+          {detached.size > 0 && (
+            <Badge variant="warning">{detached.size} 项已断开，保存后移除</Badge>
+          )}
+          <Button type="button" variant="outline" size="sm" disabled={busy} onClick={onClose}>
             取消
-          </button>
-          <button type="button" onClick={submit} className="proj-btn primary" disabled={busy}>
-            <Icon name="check-lg" size={14} />
+          </Button>
+          <Button type="button" size="sm" onClick={submit} disabled={busy}>
+            {busy ? (
+              <Spinner data-icon="inline-start" aria-hidden="true" />
+            ) : (
+              <CheckIcon data-icon="inline-start" aria-hidden="true" />
+            )}
             {busy ? '正在保存…' : mode === 'edit' ? '保存' : mode === 'copy' ? '保存副本' : '创建角色'}
-          </button>
+          </Button>
         </div>
       </header>
-      {problem && (
-        <p className="proj-alert" role="alert">
-          {problem}
-        </p>
-      )}
-      <div className="studio-canvas-area">
+      {problem && <InlineAlert tone="destructive">{problem}</InlineAlert>}
+      <div className="studio-canvas-area relative flex min-h-0 min-w-0 flex-1 overflow-hidden bg-background isolation-isolate [--studio-card-inset:12px] [--studio-bottom-restore-offset:14px] [--studio-bottom-restore-height:28px] [--studio-bottom-restore-clearance:calc(var(--studio-bottom-restore-offset)+var(--studio-bottom-restore-height)+8px)]">
         <AgentCanvas
           parts={parts}
           positions={layout}
@@ -596,10 +614,16 @@ export default function AgentEditor({
           connect={connect}
         />
         {!open && (
-          <button type="button" className="studio-card-restore" onClick={() => setOpen(true)}>
-            <Icon name="chevron-left" size={14} />
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            className="studio-card-restore absolute top-[var(--studio-card-inset)] right-[var(--studio-card-inset)] z-[15] inline-flex h-auto min-h-[30px] items-center gap-1.5 rounded-[9px] bg-card px-2.5 py-1 text-xs shadow-sm hover:border-primary/40 hover:bg-primary/10 hover:text-primary"
+            onClick={() => setOpen(true)}
+          >
+            <ChevronLeftIcon data-icon="inline-start" aria-hidden="true" />
             卡片
-          </button>
+          </Button>
         )}
         <CardPanel
           id="agent-card"
@@ -608,567 +632,156 @@ export default function AgentEditor({
           collapsed={!open}
           tabs={
             [
-              { id: 'nodes', label: '节点', title: '节点目录', icon: 'boxes' },
-              { id: 'properties', label: '属性', title: '节点属性', icon: 'sliders' },
-              { id: 'preview', label: '预览', title: '提示词与完整定义', icon: 'eye' },
+              { id: 'nodes', label: '节点', title: '节点目录', icon: BoxesIcon },
+              { id: 'properties', label: '属性', title: '节点属性', icon: SlidersHorizontalIcon },
+              { id: 'preview', label: '预览', title: '提示词与完整定义', icon: EyeIcon },
             ] as const
           }
           activeTab={tab}
           onTab={setTab}
           onCollapse={() => setOpen(false)}
-        >
-          {tab === 'nodes' ? (
-            <NodeDirectory
-              items={items}
-              disabled={busy}
-              folded={folded}
-              onToggle={(label) =>
-                setFolded((prev) =>
-                  prev.includes(label) ? prev.filter((g) => g !== label) : [...prev, label],
-                )
-              }
-            />
-          ) : (
-            <div className="stack studio-card-stack assembly-body" key={tab + selected}>
-              {tab === 'properties' && !current && <p>请选择一个画布节点。</p>}
-              {tab === 'properties' && current && (
-                <>
-                  <h3>
-                    <Icon name={current.icon} /> {current.label}
-                  </h3>
-                  {selected !== 'role' && (
-                    <div className="row">
-                      <button
-                        type="button"
-                        className="proj-btn"
-                        onClick={() => connect(selected, disconnected.has(selected))}
-                      >
-                        {disconnected.has(selected) ? '重新接入' : '断开连接'}
-                      </button>
-                      {(current.category === '工具' || current.category === '扩展能力') && (
-                        <button type="button" className="proj-btn danger" onClick={removePart}>
-                          移除节点
-                        </button>
-                      )}
-                    </div>
-                  )}
-                  {selected === 'role' && (
-                    <>
-                      {mode !== 'edit' && (
-                        <div className="proj-field">
-                          <label className="proj-label" htmlFor="agent-editor-id">
-                            工程内 ID
-                          </label>
-                          <input
-                            id="agent-editor-id"
-                            value={agentId}
-                            disabled={busy}
-                            autoComplete="off"
-                            placeholder="留空自动生成；也可填写语义化 ID"
-                            onChange={(event) => {
-                              setAgentId(event.target.value);
-                              if (problem) setProblem('');
-                            }}
-                          />
-                        </div>
-                      )}
-                      <div className="proj-field">
-                        <label className="proj-label" htmlFor="agent-editor-name">
-                          名称 <span className="proj-required">必填</span>
-                        </label>
-                        <input
-                          id="agent-editor-name"
-                          value={form.name}
-                          disabled={busy}
-                          autoComplete="off"
-                          onChange={(event) =>
-                            updateForm((current) => ({
-                              ...current,
-                              name: event.target.value,
-                            }))
-                          }
-                        />
-                      </div>
-                      <div className="proj-field agent-form-wide">
-                        <label className="proj-label" htmlFor="agent-editor-description">
-                          说明
-                        </label>
-                        <input
-                          id="agent-editor-description"
-                          value={form.description}
-                          disabled={busy}
-                          autoComplete="off"
-                          placeholder="角色职责（可选）"
-                          onChange={(event) =>
-                            updateForm((current) => ({
-                              ...current,
-                              description: event.target.value,
-                            }))
-                          }
-                        />
-                      </div>
-                      {(extraTools.length > 0 || optionalTools.length > 0) && (
-                        <small>
-                          其他工具（在预览页编辑 JSON） · {[...extraTools, ...optionalTools].join('、')}
-                        </small>
-                      )}
-                    </>
-                  )}
-                  {propertyKey === 'model' && (
-                    <div className="proj-field">
-                      <label className="proj-label" htmlFor="agent-editor-model">
-                        模型
-                      </label>
-                      <Select
-                        id="agent-editor-model"
-                        value={propertyForm.model}
-                        disabled={busy}
-                        onChange={(event) =>
-                          editForm((current) => ({
-                            ...current,
-                            model: event.target.value,
-                          }))
-                        }
-                      >
-                        <option value="">
-                          使用工程默认模型
-                          {defaultModel ? '（' + modelOptionLabel(defaultModel) + '）' : ''}
-                        </option>
-                        {models.map((model) => (
-                          <option key={model.id} value={model.id}>
-                            {modelOptionLabel(model)}
-                          </option>
-                        ))}
-                        {modelMissing && <option value={propertyForm.model}>{propertyForm.model}（当前模型不可用）</option>}
-                      </Select>
-                      <small>模型能请求的工具仍受当前工程授权约束。</small>
-                    </div>
-                  )}
-                  {propertyKey === 'prompt' && (
-                    <div className="proj-field agent-form-wide">
-                      <label className="proj-label" htmlFor="agent-editor-prompt">
-                        系统提示词 <span className="proj-required">必填</span>
-                      </label>
-                      <textarea
-                        id="agent-editor-prompt"
-                        rows={8}
-                        value={propertyForm.systemPrompt}
-                        disabled={busy}
-                        placeholder="描述角色职责、工作方式、输出要求与约束。"
-                        onChange={(event) =>
-                          editForm((current) => ({
-                            ...current,
-                            systemPrompt: event.target.value,
-                          }))
-                        }
-                      />
-                      <small>提示词是角色核心；模型请求、工具调用与结束判断沿用现有 Agent 核心。</small>
-                    </div>
-                  )}
-                  {current.category === '工具' && (
-                    <>
-                      <p className="proj-hint">工具调用受工程授权约束。Agent 管理随群聊或执行模块生效。</p>
-                      {propertyKey === 'manage' ? (
-                        <p>允许作为编排器创建团队并分派任务。</p>
-                      ) : (
-                        AGENT_TOOL_GROUPS.find((g) => g.id === propertyKey)?.tools.map((tool) => (
-                          <label key={tool} className="agent-tool-choice">
-                            <input
-                              type="checkbox"
-                              checked={propertyForm.tools.includes(tool)}
-                              disabled={propertyForm.tools.includes(tool) && current.summary === tool}
-                              onChange={(event) =>
-                                editForm((f) => ({
-                                  ...f,
-                                  tools: event.target.checked
-                                    ? [...f.tools, tool]
-                                    : f.tools.filter((t) => t !== tool),
-                                }))
-                              }
-                            />
-                            {tool}
-                          </label>
-                        ))
-                      )}
-                      <small>要停用整组能力，请断开连接或移除节点。</small>
-                    </>
-                  )}
-                  {current.category === '扩展能力' && (
-                    <section className="agent-form-section" aria-labelledby="agent-editor-capabilities">
-                      <h3 id="agent-editor-capabilities">能力配置</h3>
-                      <p className="proj-hint">
-                        角色只保存显式选择的技能与 MCP
-                        工具；工程授权与本机连接分别管理。未授权的绑定可保存为草稿，运行前预览会给出提示。
-                      </p>
-                      {((propertyBase as any).skills ?? []).map(
-                        (skill: any, index: number) =>
-                          skillKey(skill) === propertyKey && (
-                            <div className="agent-row" key={'skill-' + index}>
-                              <div className="agent-row-head">
-                                <strong>技能 {index + 1}</strong>
-                              </div>
-                              <label className="proj-field">
-                                <span>来源与名称</span>
-                                <Select
-                                  value={skill.source + '|' + skill.id}
-                                  onChange={(event) => {
-                                    const [source, id] = event.target.value.split('|');
-                                    const item = skillItems.find(
-                                      (entry) => entry.source === source && entry.id === id,
-                                    );
-                                    const next = [...(((propertyBase as any).skills ?? []) as any[])];
-                                    let mode = next[index].mode;
-                                    // 元数据禁止的模式不能继续保留：切换技能后自动落到仍允许的调用方式。
-                                    if (item && mode !== 'manual' && !item.modelInvocable) mode = 'manual';
-                                    if (
-                                      item &&
-                                      mode === 'manual' &&
-                                      !item.userInvocable &&
-                                      item.modelInvocable
-                                    )
-                                      mode = 'auto';
-                                    renamePart(skillKey({ source, id }));
-                                    next[index] = {
-                                      ...next[index],
-                                      source,
-                                      id,
-                                      mode,
-                                    };
-                                    editCapabilities({ skills: next });
-                                  }}
-                                >
-                                  {!skillItems.some(
-                                    (item) => item.source === skill.source && item.id === skill.id,
-                                  ) && (
-                                    <option value={skill.source + '|' + skill.id}>
-                                      {skill.source}/{skill.id}（缺失）
-                                    </option>
-                                  )}
-                                  {skillItems.map((item) => (
-                                    <option
-                                      disabled={propertyBase.skills?.some(
-                                        (s, i) => i !== index && skillKey(s) === skillKey(item),
-                                      )}
-                                      key={item.source + '/' + item.id}
-                                      value={item.source + '|' + item.id}
-                                    >
-                                      {item.source}/{item.id} · {item.description}
-                                    </option>
-                                  ))}
-                                </Select>
-                              </label>
-                              <label className="proj-field">
-                                <span>调用方式</span>
-                                <Select
-                                  value={skill.mode}
-                                  onChange={(event) => {
-                                    const next = [...(((propertyBase as any).skills ?? []) as any[])];
-                                    next[index] = {
-                                      ...next[index],
-                                      mode: event.target.value,
-                                    };
-                                    editCapabilities({ skills: next });
-                                  }}
-                                >
-                                  <option
-                                    value="auto"
-                                    disabled={
-                                      skillItems.find(
-                                        (item) => item.source === skill.source && item.id === skill.id,
-                                      )?.modelInvocable === false
-                                    }
-                                  >
-                                    自动调用（模型按需加载）
-                                  </option>
-                                  <option
-                                    value="always"
-                                    disabled={
-                                      skillItems.find(
-                                        (item) => item.source === skill.source && item.id === skill.id,
-                                      )?.modelInvocable === false
-                                    }
-                                  >
-                                    固定加载
-                                  </option>
-                                  <option
-                                    value="manual"
-                                    disabled={
-                                      skillItems.find(
-                                        (item) => item.source === skill.source && item.id === skill.id,
-                                      )?.userInvocable === false
-                                    }
-                                  >
-                                    仅用户显式选择
-                                  </option>
-                                </Select>
-                              </label>
-                              <p className="proj-hint">
-                                {(() => {
-                                  const item = skillItems.find(
-                                    (entry) => entry.source === skill.source && entry.id === skill.id,
-                                  );
-                                  if (!item) return '技能当前不可用，保存后运行前需要修复。';
-                                  const reasons: string[] = [];
-                                  if (!item.modelInvocable) reasons.push('禁止模型调用');
-                                  if (!item.userInvocable) reasons.push('禁止用户调用');
-                                  return reasons.length ? '元数据限制：' + reasons.join('、') : '';
-                                })()}
-                              </p>
-                              <label className="run-field run-choice">
-                                <input
-                                  type="checkbox"
-                                  checked={skill.required === true}
-                                  onChange={(event) => {
-                                    const next = [...(((propertyBase as any).skills ?? []) as any[])];
-                                    next[index] = {
-                                      ...next[index],
-                                      required: event.target.checked,
-                                    };
-                                    editCapabilities({ skills: next });
-                                  }}
-                                />
-                                <span>必需（不可用时阻止启动）</span>
-                              </label>
-                            </div>
-                          ),
-                      )}
-                      {((propertyBase as any).mcp ?? []).map((binding: any, index: number) => {
-                        if ('mcp:' + binding.serverId !== propertyKey) return null;
-                        const info = mcpBindings.find((item) => item.serverId === binding.serverId);
-                        const selectedTools: string[] = Array.isArray(binding.tools) ? binding.tools : [];
-                        const catalogTools = info?.tools ?? [];
-                        const missingTools = selectedTools.filter((tool) => !catalogTools.includes(tool));
-                        const toolRows = catalogTools.map((tool) => {
-                          const reasons: string[] = [];
-                          if (!info) reasons.push('服务未在当前工程绑定');
-                          else {
-                            if (!info.configured) reasons.push('本机缺少服务配置');
-                            if (info.configured && !info.enabled) reasons.push('服务已停用');
-                            if (info.configured && !info.targetOk)
-                              reasons.push('工程绑定目标与本机配置不一致');
-                            if ((info.grants[tool] ?? 'deny') === 'deny') reasons.push('未授权');
-                          }
-                          return { tool, reasons };
-                        });
-                        const forbidden = [
-                          ...toolRows
-                            .filter((row) => row.reasons.length > 0)
-                            .map((row) => row.tool + '（' + row.reasons.join('、') + '）'),
-                          ...missingTools.map((tool) => tool + '（不在最新目录）'),
-                        ];
-                        const loadingLabel =
-                          binding.loading === 'direct'
-                            ? '首轮直接加载'
-                            : binding.loading === 'on-demand'
-                              ? '按需加载'
-                              : '继承服务配置';
-                        return (
-                          <div className="agent-row" key={'mcp-' + index}>
-                            <div className="agent-row-head">
-                              <strong>MCP 绑定 {index + 1}</strong>
-                            </div>
-                            <label className="proj-field">
-                              <span>工程服务别名</span>
-                              <Select
-                                value={binding.serverId}
-                                onChange={(event) => {
-                                  const next = [...(((propertyBase as any).mcp ?? []) as any[])];
-                                  renamePart('mcp:' + event.target.value);
-                                  next[index] = {
-                                    ...next[index],
-                                    serverId: event.target.value,
-                                  };
-                                  editCapabilities({ mcp: next });
-                                }}
-                              >
-                                {!mcpBindings.some((item) => item.serverId === binding.serverId) && (
-                                  <option value={binding.serverId}>{binding.serverId}（未绑定）</option>
-                                )}
-                                {mcpBindings.map((item) => (
-                                  <option
-                                    disabled={propertyBase.mcp?.some(
-                                      (b, i) => i !== index && b.serverId === item.serverId,
-                                    )}
-                                    key={item.serverId}
-                                    value={item.serverId}
-                                  >
-                                    {item.serverId}
-                                  </option>
-                                ))}
-                              </Select>
-                            </label>
-                            <p className="lib-hint">
-                              已选 {selectedTools.length} 项 / 目录 {catalogTools.length} 项 · 加载方式{' '}
-                              {loadingLabel} · {binding.required === true ? '必需' : '可选'} ·{' '}
-                              {!info
-                                ? '服务未绑定当前工程'
-                                : !info.configured
-                                  ? '本机缺少服务配置'
-                                  : info.enabled
-                                    ? '服务已启用'
-                                    : '服务已停用'}
-                            </p>
-                            {forbidden.length > 0 && (
-                              <p className="proj-alert">
-                                禁止项：{forbidden.join('；')}
-                                。仍可保存为草稿；运行前预览会提示缺失或未授权。
-                              </p>
-                            )}
-                            <div className="lib-hint">
-                              {catalogTools.map((tool) => {
-                                const grant = info?.grants[tool] ?? 'deny';
-                                const status = !info
-                                  ? '服务未绑定'
-                                  : !info.configured
-                                    ? '缺少配置'
-                                    : !info.enabled
-                                      ? '服务已停用'
-                                      : !info.targetOk
-                                        ? '目标不一致'
-                                        : grant === 'deny'
-                                          ? '未授权'
-                                          : '已授权：' + (grant === 'ask' ? '每次询问' : '允许');
-                                return (
-                                  <label key={tool} className="run-field run-choice">
-                                    <input
-                                      type="checkbox"
-                                      checked={selectedTools.includes(tool)}
-                                      onChange={(event) => {
-                                        const next = [...(((propertyBase as any).mcp ?? []) as any[])];
-                                        const tools = new Set<string>(next[index].tools ?? []);
-                                        if (event.target.checked) tools.add(tool);
-                                        else tools.delete(tool);
-                                        next[index] = {
-                                          ...next[index],
-                                          tools: [...tools],
-                                        };
-                                        editCapabilities({ mcp: next });
-                                      }}
-                                    />
-                                    <span>
-                                      {tool} <small>{status}</small>
-                                    </span>
-                                  </label>
-                                );
-                              })}
-                              {!catalogTools.length && (
-                                <p className="proj-hint">
-                                  该服务没有缓存的工具目录；请先在“MCP
-                                  服务”中启用并刷新目录，或保存为草稿后修复。
-                                </p>
-                              )}
-                            </div>
-                            {missingTools.length > 0 && (
-                              <p className="proj-hint">
-                                已选但不在最新目录：
-                                {missingTools.join('、')}
-                              </p>
-                            )}
-                            <label className="proj-field">
-                              <span>加载方式</span>
-                              <Select
-                                value={binding.loading ?? ''}
-                                onChange={(event) => {
-                                  const next = [...(((propertyBase as any).mcp ?? []) as any[])];
-                                  next[index] = {
-                                    ...next[index],
-                                    ...(event.target.value
-                                      ? { loading: event.target.value }
-                                      : { loading: undefined }),
-                                  };
-                                  editCapabilities({ mcp: next });
-                                }}
-                              >
-                                <option value="">继承服务配置</option>
-                                <option value="direct">首轮直接加载</option>
-                                <option value="on-demand">按需加载</option>
-                              </Select>
-                            </label>
-                            <label className="run-field run-choice">
-                              <input
-                                type="checkbox"
-                                checked={binding.required === true}
-                                onChange={(event) => {
-                                  const next = [...(((propertyBase as any).mcp ?? []) as any[])];
-                                  next[index] = {
-                                    ...next[index],
-                                    required: event.target.checked,
-                                  };
-                                  editCapabilities({ mcp: next });
-                                }}
-                              />
-                              <span>必需（工具不可用或未授权时阻止启动）</span>
-                            </label>
-                          </div>
-                        );
-                      })}
-                    </section>
-                  )}
-                </>
-              )}
-              {tab === 'preview' && (
-                <>
-                  {agentFormErrors(active.form).length ? (
-                    <p className="proj-hint">{agentFormErrors(active.form).join(' ')}</p>
-                  ) : (
-                    <PromptPreview projectId={projectId} value={{ definition: previewDefinition() }} />
-                  )}
-                  <details className="advanced agent-advanced" ref={advancedDetails}>
-                    <summary
-                      onClick={() => {
-                        // Refresh when opening, before the browser toggles the element. Doing this
-                        // in the click keeps user edits from racing an async `toggle` event.
-                        if (advancedDetails.current?.open) return;
-                        setAdvancedText(JSON.stringify(previewDefinition(), null, 2));
-                        setAdvancedError('');
-                      }}
+          panels={{
+            nodes: (
+              <NodeDirectory
+                items={items}
+                disabled={busy}
+                folded={folded}
+                onToggle={(label) =>
+                  setFolded((prev) =>
+                    prev.includes(label) ? prev.filter((g) => g !== label) : [...prev, label],
+                  )
+                }
+              />
+            ),
+            properties: (
+              <div className="stack studio-card-stack assembly-body flex flex-col gap-2.5">
+            {!current && (
+              <Empty>
+                <EmptyHeader>
+                  <EmptyMedia variant="icon">
+                    <BoxesIcon aria-hidden="true" />
+                  </EmptyMedia>
+                  <EmptyTitle>请选择一个画布节点。</EmptyTitle>
+                </EmptyHeader>
+              </Empty>
+            )}
+            {current && (
+              <>
+                <h3 className="m-0 mb-1 flex items-center gap-1.5 text-sm font-semibold text-foreground">
+                  {CurrentIcon && <CurrentIcon aria-hidden="true" className="size-3.5 shrink-0" />}
+                  {current.label}
+                </h3>
+                {selected !== 'role' && (
+                  <div className="row flex flex-wrap items-center gap-2">
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={() => connect(selected, disconnected.has(selected))}
                     >
-                      高级 JSON（查看/应用完整定义）
-                    </summary>
-                    <p className="proj-hint">
-                      用于保留或编辑画布未暴露的字段，例如
-                      optionalTools、enableFinishTask、maxOutput、temperature、parallel、resultBudget、tags。
-                      画布编辑会保留原定义中的未知字段；应用 JSON 后画布按新定义刷新。
-                    </p>
-                    {advancedError && (
-                      <p className="proj-alert" role="alert">
-                        {advancedError}
-                      </p>
+                      {disconnected.has(selected) ? '重新接入' : '断开连接'}
+                    </Button>
+                    {(current.category === '工具' || current.category === '扩展能力') && (
+                      <Button type="button" variant="destructive" size="sm" onClick={removePart}>
+                        移除节点
+                      </Button>
                     )}
-                    <textarea
-                      aria-label="Agent 完整定义 JSON"
-                      className="code-field"
-                      rows={14}
-                      spellCheck={false}
-                      value={advancedText}
-                      disabled={busy}
-                      onChange={(event) => {
-                        setAdvancedText(event.target.value);
-                        if (advancedError) setAdvancedError('');
-                      }}
-                    />
-                    <div className="row">
-                      <button type="button" className="proj-btn" disabled={busy} onClick={applyAdvanced}>
-                        应用 JSON
-                      </button>
-                      <button
-                        type="button"
-                        className="proj-btn"
-                        disabled={busy}
-                        onClick={() => {
-                          setAdvancedText(JSON.stringify(previewDefinition(), null, 2));
-                          setAdvancedError('');
-                        }}
-                      >
-                        读取当前画布
-                      </button>
-                    </div>
-                  </details>
-                </>
-              )}
-            </div>
-          )}
-        </CardPanel>
+                  </div>
+                )}
+                {selected === 'role' && (
+                  <AgentRoleFields
+                    mode={mode}
+                    agentId={agentId}
+                    name={form.name}
+                    description={form.description}
+                    busy={busy}
+                    problem={problem}
+                    extraTools={extraTools}
+                    optionalTools={optionalTools}
+                    onAgentIdChange={(value) => {
+                      setAgentId(value);
+                      if (problem) setProblem('');
+                    }}
+                    onNameChange={(value) =>
+                      updateForm((currentForm) => ({ ...currentForm, name: value }))
+                    }
+                    onDescriptionChange={(value) =>
+                      updateForm((currentForm) => ({ ...currentForm, description: value }))
+                    }
+                  />
+                )}
+                {propertyKey === 'model' && (
+                  <AgentModelField
+                    value={propertyForm.model}
+                    models={models}
+                    defaultModel={defaultModel}
+                    modelMissing={modelMissing}
+                    busy={busy}
+                    onChange={(value) =>
+                      editForm((currentForm) => ({ ...currentForm, model: value }))
+                    }
+                  />
+                )}
+                {propertyKey === 'prompt' && (
+                  <AgentPromptField
+                    value={propertyForm.systemPrompt}
+                    busy={busy}
+                    invalid={problem.includes('提示词')}
+                    onChange={(value) =>
+                      editForm((currentForm) => ({ ...currentForm, systemPrompt: value }))
+                    }
+                  />
+                )}
+                {current.category === '工具' && (
+                  <AgentToolFields
+                    groupId={propertyKey}
+                    summary={current.summary}
+                    tools={propertyForm.tools}
+                    busy={busy}
+                    onToggle={(tool, checked) =>
+                      editForm((currentForm) => ({
+                        ...currentForm,
+                        tools: checked
+                          ? [...currentForm.tools, tool]
+                          : currentForm.tools.filter((t) => t !== tool),
+                      }))
+                    }
+                  />
+                )}
+                {current.category === '扩展能力' && (
+                  <AgentCapabilities
+                    propertyKey={propertyKey}
+                    propertyBase={propertyBase}
+                    skillItems={skillItems}
+                    mcpBindings={mcpBindings}
+                    onRenamePart={renamePart}
+                    onEditCapabilities={editCapabilities}
+                  />
+                )}
+              </>
+            )}
+              </div>
+            ),
+            preview: (
+              <div className="stack studio-card-stack assembly-body flex flex-col gap-2.5">
+                <AgentPreviewPane
+                  projectId={projectId}
+                  value={{ definition: previewDefinition() }}
+                  errors={errors}
+                  advancedText={advancedText}
+                  advancedError={advancedError}
+                  busy={busy}
+                  onAdvancedTextChange={(value) => {
+                    setAdvancedText(value);
+                    if (advancedError) setAdvancedError('');
+                  }}
+                  onRefreshAdvanced={refreshAdvanced}
+                  onApplyAdvanced={applyAdvanced}
+                />
+              </div>
+            ),
+          }}
+        />
       </div>
     </section>
   );
