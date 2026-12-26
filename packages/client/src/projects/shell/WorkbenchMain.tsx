@@ -422,10 +422,10 @@ export default function WorkbenchMain({ model }: { model: WorkbenchMainModel }) 
                         />
                       </div>
                     ) : (
-                      <div className="studio-state studio-run-loading flex-1">
+                      <div className={`${stateClass} studio-run-loading flex-1`}>
                         {snapshotLoadingError ? (
                           <>
-                            <h2>无法读取运行快照</h2>
+                            <h2 className={stateTitleClass}>无法读取运行快照</h2>
                             <p className="m-0 text-sm text-destructive" role="alert">
                               {snapshotLoadingError}
                             </p>
@@ -462,6 +462,7 @@ export default function WorkbenchMain({ model }: { model: WorkbenchMainModel }) 
                     type="button"
                     variant="outline"
                     size="sm"
+                    className="absolute top-3 left-1/2 z-20 max-w-[min(420px,calc(100%-32px))] -translate-x-1/2 shadow-sm"
                     onClick={() => void activeStream.refresh()}
                   >
                     重试 · {activeStream.loadingError}

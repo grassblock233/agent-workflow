@@ -245,9 +245,9 @@ function PanelContent({
         }}
         className="flex min-h-0 min-w-0 flex-1 flex-col gap-0"
       >
-        <header className="studio-bottom-head flex h-9 flex-none items-center gap-1.5 border-b border-border bg-background py-[3px] pr-2 pl-3.5">
+        <header className="studio-bottom-head flex h-9 flex-none items-center justify-between gap-1.5 border-b border-border bg-background py-[3px] pr-2 pl-3.5">
           <TabsList
-            className="studio-bottom-tabs min-w-0 flex-1 justify-start"
+            className="studio-bottom-tabs min-w-0 flex-none justify-start"
             aria-label="底部面板页签"
           >
             {bottomTabs.map((item) => {

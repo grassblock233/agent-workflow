@@ -144,7 +144,7 @@ export function DisconnectButton({ index, anchor, disconnect }: {
     const y = anchor ? bounds.top + ty + anchor.y * zoom : middle.y;
     const w = panel.offsetWidth, h = panel.offsetHeight;
     const obstacles = Array.from((canvas.closest('.studio-canvas-area') ?? canvas).querySelectorAll(
-      '.react-flow__node, .flow-edge-label, .react-flow__controls, .react-flow__minimap, .studio-card-restore',
+      '.react-flow__node, .flow-edge-label, .react-flow__controls, .canvas-controls, .react-flow__minimap, .studio-card-restore',
     ), el => el.getBoundingClientRect());
     // Sample the selected curve so the button stays beside both horizontal and vertical links.
     const steps = Math.min(96, Math.ceil(length * zoom / 10));

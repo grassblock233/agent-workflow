@@ -852,7 +852,7 @@ export default function Editor({
       {!locked && conflict && (
         <Alert
           variant="destructive"
-          className="flex w-auto max-w-full flex-wrap items-center justify-start gap-x-2 gap-y-1.5"
+          className="flex w-auto max-w-full flex-wrap items-start justify-start gap-x-2 gap-y-1.5 *:[svg]:mt-0.5 *:[svg]:translate-y-0"
         >
           <TriangleAlertIcon aria-hidden="true" />
           <AlertDescription className="flex min-w-0 flex-wrap items-center gap-2">

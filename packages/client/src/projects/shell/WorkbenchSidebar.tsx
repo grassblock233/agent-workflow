@@ -97,6 +97,7 @@ function SidebarBody({
   locked,
   sidebarToggleRef,
   iconsOnly,
+  hideCollapse,
   showWorkflows,
   onToggleWorkflows,
   onToggleSidebar,
@@ -117,7 +118,7 @@ function SidebarBody({
   | 'workflowsExpanded'
   | 'onPreviewSidebarCollapsed'
   | 'onCommitSidebarDrag'
-> & { showWorkflows: boolean }) {
+> & { showWorkflows: boolean; hideCollapse?: boolean }) {
   const [toggleHot, setToggleHot] = useState(false);
   return (
     <>
@@ -135,7 +136,7 @@ function SidebarBody({
             织序 <small className="text-[8px] font-bold tracking-[0.16em] text-muted-foreground">WEAVE</small>
           </span>
         )}
-        {!iconsOnly ? (
+        {!iconsOnly && !hideCollapse ? (
           <button
             ref={sidebarToggleRef}
             type="button"
@@ -148,7 +149,7 @@ function SidebarBody({
           >
             <PanelLeftIcon aria-hidden="true" className="size-[15px]" />
           </button>
-        ) : (
+        ) : iconsOnly ? (
           <button
             ref={sidebarToggleRef}
             type="button"
@@ -165,7 +166,7 @@ function SidebarBody({
           >
             <PanelLeftIcon aria-hidden="true" className="size-[15px]" />
           </button>
-        )}
+        ) : null}
       </SidebarHeader>
       <SidebarContent className="studio-nav min-h-0 flex-1 flex-col gap-px overflow-x-hidden overflow-y-auto px-2 pt-1.5 pb-2.5">
         <SidebarGroup className="p-0">
@@ -252,7 +253,7 @@ function SidebarBody({
                               type="button"
                               variant="ghost"
                               size="icon-sm"
-                              className="studio-icon-btn studio-workflow-grip size-7 flex-none text-muted-foreground transition-colors opacity-0 group-hover/row:pointer-events-auto group-hover/row:opacity-100 hover:bg-accent hover:text-foreground focus-visible:pointer-events-auto focus-visible:opacity-100 [.is-dragging_&]:pointer-events-auto [.is-dragging_&]:opacity-100 [pointer-events:none]"
+                              className="studio-icon-btn studio-workflow-grip size-7 flex-none touch-none text-muted-foreground transition-colors opacity-0 group-hover/row:pointer-events-auto group-hover/row:opacity-100 hover:bg-accent hover:text-foreground focus-visible:pointer-events-auto focus-visible:opacity-100 [.is-dragging_&]:pointer-events-auto [.is-dragging_&]:opacity-100 [pointer-events:none] pointer-coarse:pointer-events-auto pointer-coarse:opacity-100 [@media(hover:none)]:pointer-events-auto [@media(hover:none)]:opacity-100"
                               aria-label={`排序工作流：${name}`}
                               title="拖动排序，或使用上下方向键"
                               onPointerDown={(event: ReactPointerEvent<HTMLButtonElement>) =>
@@ -315,7 +316,7 @@ function SidebarBody({
                             type="button"
                             variant="ghost"
                             size="icon-sm"
-                            className="studio-icon-btn studio-workflow-delete size-7 flex-none text-muted-foreground transition-colors opacity-0 group-hover/row:pointer-events-auto group-hover/row:opacity-100 hover:bg-accent hover:text-destructive focus-visible:pointer-events-auto focus-visible:opacity-100 [pointer-events:none]"
+                            className="studio-icon-btn studio-workflow-delete size-7 flex-none text-muted-foreground transition-colors opacity-0 group-hover/row:pointer-events-auto group-hover/row:opacity-100 hover:bg-accent hover:text-destructive focus-visible:pointer-events-auto focus-visible:opacity-100 [pointer-events:none] pointer-coarse:pointer-events-auto pointer-coarse:opacity-100 [@media(hover:none)]:pointer-events-auto [@media(hover:none)]:opacity-100"
                             aria-label={`删除工作流：${name}`}
                             title={`删除工作流：${name}`}
                             disabled={deleteDisabled}
@@ -408,6 +409,7 @@ export default function WorkbenchSidebar(props: Props) {
     locked,
     sidebarToggleRef,
     iconsOnly,
+    hideCollapse: narrow,
     showWorkflows,
     onToggleWorkflows,
     onToggleSidebar,

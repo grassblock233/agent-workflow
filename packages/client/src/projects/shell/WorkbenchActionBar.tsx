@@ -21,6 +21,7 @@ import {
 } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { cn } from 'cn';
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -195,7 +196,7 @@ export default function WorkbenchActionBar({
         <Button
           type="button"
           variant="outline"
-          className={actionButtonClass}
+          className={cn(actionButtonClass, 'aria-pressed:border-primary/40 aria-pressed:bg-primary/10 aria-pressed:text-primary')}
           aria-pressed={!!expanded}
           disabled={mode === 'starting' || !!skillPromptOpen}
           onClick={onToggleOverview}
@@ -204,7 +205,7 @@ export default function WorkbenchActionBar({
         </Button>
       )}
       {mode === 'snapshot' && snapshot ? (
-        <div className="studio-actions studio-snapshot-actions ml-auto flex flex-wrap items-center gap-1.5">
+        <div className="studio-actions studio-snapshot-actions ml-auto flex flex-wrap items-center gap-1.5 max-[720px]:ml-0 max-[720px]:justify-start">
           <Badge
             variant="warning"
             role="status"
@@ -220,7 +221,7 @@ export default function WorkbenchActionBar({
           </Button>
         </div>
       ) : mode === 'run' ? (
-        <div className="studio-actions studio-run-actions ml-auto flex flex-wrap items-center gap-1.5">
+        <div className="studio-actions studio-run-actions ml-auto flex flex-wrap items-center gap-1.5 max-[720px]:ml-0 max-[720px]:justify-start">
           <Badge
             variant="secondary"
             className="studio-run-mode h-8 gap-1.5 px-2.5 text-xs font-normal"
@@ -241,7 +242,7 @@ export default function WorkbenchActionBar({
           </Button>
         </div>
       ) : (
-        <div className="studio-actions ml-auto flex flex-wrap items-center gap-1.5">
+        <div className="studio-actions ml-auto flex flex-wrap items-center gap-1.5 max-[720px]:ml-0 max-[720px]:justify-start">
           <Button
             type="button"
             variant="outline"

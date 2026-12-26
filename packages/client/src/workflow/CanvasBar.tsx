@@ -11,7 +11,7 @@ import {
 import { frameTrail } from '../run/runLogic';
 
 const CRUMB =
-  'pointer-events-auto inline-flex min-h-7 max-w-[18em] items-center truncate rounded-lg border border-border bg-card px-2.5 text-sm shadow-sm';
+  'pointer-events-auto inline-flex min-h-7 min-w-0 max-w-[18em] items-center rounded-lg border border-border bg-card px-2.5 text-sm shadow-sm';
 
 export default function CanvasBar({
   root,
@@ -36,7 +36,7 @@ export default function CanvasBar({
             <BreadcrumbItem key={step.frameId + ':' + index}>
               {step.frameId === frameId ? (
                 <BreadcrumbPage title={step.title} className={`${CRUMB} font-normal text-foreground`}>
-                  {step.title}
+                  <span className="min-w-0 truncate">{step.title}</span>
                 </BreadcrumbPage>
               ) : (
                 <>
@@ -50,7 +50,7 @@ export default function CanvasBar({
                       />
                     }
                   >
-                    {step.title}
+                    <span className="min-w-0 truncate">{step.title}</span>
                   </BreadcrumbLink>
                   <BreadcrumbSeparator />
                 </>

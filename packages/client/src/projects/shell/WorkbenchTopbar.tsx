@@ -67,7 +67,7 @@ export default function WorkbenchTopbar({
             type="button"
             variant="outline"
             size="sm"
-            className="studio-missing gap-1.5 text-warning"
+            className="studio-missing gap-1.5 border-warning/35 bg-warning/10 text-warning hover:bg-warning/15 hover:text-warning"
             title="查看缺失依赖"
             onClick={onMissing}
           >
