@@ -1,56 +1,36 @@
-import Select from '../primitives/Select';
-import { notifySuccess } from '../lib/notify';
-import Icon from '../primitives/Icon';
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { PlusIcon, RefreshCwIcon } from 'lucide-react';
 import type { Resource, Workspace } from '@weave/contracts';
 import { request } from '../api/index';
 import { libraryApi, type LibraryAgent } from '../api/library';
+import { notifySuccess } from '../lib/notify';
 import { cleanErrorMessage, describeProjectError, errorCode } from '../projects/logic';
+import { InlineAlert } from '@/components/patterns/inline-alert';
+import { Button } from '@/components/ui/button';
+import { Spinner } from '@/components/ui/spinner';
+import {
+  McpActionConfirmPanel,
+  McpProbeConfirmPanel,
+  type McpConfirmAction,
+} from './McpConfirmSections';
+import {
+  GRANT_LABEL,
+  McpServerFields,
+  McpServerList,
+  type McpFormState,
+  type McpProbeState,
+  type McpServer,
+  type McpServerReferences,
+  type McpToolInfo,
+  type McpTransport,
+} from './McpEditorParts';
+import {
+  McpBindingsSection,
+  McpCredentialsSection,
+  McpStatusSection,
+  McpToolCatalogSection,
+} from './McpServerSections';
 
-type Transport = {
-  type: 'stdio' | 'streamable-http';
-  command?: string;
-  args?: string[];
-  env?: Record<string, string>;
-  cwd?: string;
-  url?: string;
-  headers?: Record<string, string>;
-};
-type Server = {
-  connectionId: string;
-  name: string;
-  enabled: boolean;
-  serverId?: string;
-  state: string;
-  configVersion: number;
-  activeLeases: number;
-  lastError?: { code: string; message: string };
-  missingCredentials?: string[];
-  cleanupPending?: { message: string } | null;
-  catalog?: { revision: string; stale: boolean; toolCount: number };
-  config: {
-    connectionId: string;
-    version: number;
-    name: string;
-    enabled: boolean;
-    transport: Transport;
-    toolLoading: 'eager' | 'on-demand';
-    startupTimeoutMs?: number;
-    toolCallTimeoutMs?: number;
-    closeTimeoutMs?: number;
-    reconnect?: unknown;
-    exclusiveResourceKey?: string;
-  };
-  fingerprint?: string;
-  cachedAt?: number;
-};
-type ToolInfo = {
-  rawName: string;
-  publicName: string;
-  description: string;
-  digest: string;
-  inputSchema?: { properties?: Record<string, unknown>; required?: string[] };
-};
 type Operation = {
   operationId: string;
   status: 'running' | 'completed' | 'failed';
@@ -68,67 +48,8 @@ type Operation = {
   };
   error?: { code: string; message: string };
 };
-type ServerReferences = {
-  connectionId: string;
-  projects: {
-    projectId: string;
-    name?: string;
-    bindings: { serverId: string; targetDigest: string }[];
-  }[];
-};
-type FormState = {
-  connectionId: string;
-  name: string;
-  type: 'stdio' | 'streamable-http';
-  command: string;
-  args: string;
-  env: string;
-  cwd: string;
-  url: string;
-  headers: string;
-  toolLoading: 'eager' | 'on-demand';
-};
-type ProbeState = {
-  ok: boolean;
-  key: string;
-  connectionId: string;
-  tools: string[];
-  closed: boolean;
-  cleanupPending: boolean;
-  error?: string;
-  draft: boolean;
-};
-type ConfirmAction =
-  | { kind: 'save' }
-  | { kind: 'enable' }
-  | { kind: 'disable' }
-  | { kind: 'delete' }
-  | {
-      kind: 'probe';
-      draft: Record<string, unknown>;
-      args: string[];
-      envKeys: string[];
-      refs: string[];
-      host: string;
-      cwd: string;
-    };
 
-const GRANT_LABEL: Record<string, string> = { deny: '禁止', ask: '每次询问', allow: '允许' };
-const STATE_LABEL: Record<string, string> = {
-  disabled: '已停用',
-  idle: '空闲',
-  connecting: '连接中',
-  connected: '已连接',
-  reconnecting: '重连中',
-  'waiting-credentials': '等待凭据',
-  failed: '连接失败',
-  'cleanup-pending': '清理未确认',
-};
-function stateText(server: Server) {
-  return server.enabled ? (STATE_LABEL[server.state] ?? server.state) : '已停用';
-}
-
-const blank = (): FormState => ({
+const blank = (): McpFormState => ({
   connectionId: '',
   name: '',
   type: 'stdio',
@@ -141,7 +62,7 @@ const blank = (): FormState => ({
   toolLoading: 'on-demand',
 });
 
-function formFromConfig(config: Server['config']): FormState {
+function formFromConfig(config: McpServer['config']): McpFormState {
   const transport = config.transport;
   return {
     connectionId: config.connectionId,
@@ -168,7 +89,7 @@ function stable(value: unknown): unknown {
   return value;
 }
 
-function probeKey(config: { connectionId?: string; transport?: Transport; toolLoading?: string }) {
+function probeKey(config: { connectionId?: string; transport?: McpTransport; toolLoading?: string }) {
   return JSON.stringify(
     stable({
       connectionId: config.connectionId ?? '',
@@ -178,11 +99,11 @@ function probeKey(config: { connectionId?: string; transport?: Transport; toolLo
   );
 }
 
-function targetOf(config: { transport?: Transport; toolLoading?: string }) {
+function targetOf(config: { transport?: McpTransport; toolLoading?: string }) {
   return JSON.stringify(stable({ transport: config.transport ?? {}, toolLoading: config.toolLoading ?? 'on-demand' }));
 }
 
-function credentialRefs(transport: Transport) {
+function credentialRefs(transport: McpTransport) {
   const refs = new Set<string>();
   const values =
     transport.type === 'stdio' ? Object.values(transport.env ?? {}) : Object.values(transport.headers ?? {});
@@ -211,22 +132,15 @@ function mcpError(cause: unknown, fallback: 'save' | 'library') {
   return describeProjectError(cause, fallback);
 }
 
-function toolParamText(tool: ToolInfo) {
-  const properties = tool.inputSchema?.properties ?? {};
-  const names = Object.keys(properties);
-  const required = Array.isArray(tool.inputSchema?.required) ? tool.inputSchema!.required : [];
-  return { count: names.length, names, required };
-}
-
 export default function McpLibrary({ projectId }: { projectId: string }) {
-  const [servers, setServers] = useState<Server[]>([]);
+  const [servers, setServers] = useState<McpServer[]>([]);
   const [workspaces, setWorkspaces] = useState<Resource<Workspace>[]>([]);
   const [agents, setAgents] = useState<LibraryAgent[]>([]);
   const [selected, setSelected] = useState<string>();
-  const [detail, setDetail] = useState<Server>();
-  const [tools, setTools] = useState<ToolInfo[]>([]);
-  const [references, setReferences] = useState<ServerReferences>();
-  const [form, setForm] = useState<FormState>(blank());
+  const [detail, setDetail] = useState<McpServer>();
+  const [tools, setTools] = useState<McpToolInfo[]>([]);
+  const [references, setReferences] = useState<McpServerReferences>();
+  const [form, setForm] = useState<McpFormState>(blank());
   const [alias, setAlias] = useState('');
   const [secretRef, setSecretRef] = useState('');
   const [secret, setSecret] = useState('');
@@ -234,8 +148,8 @@ export default function McpLibrary({ projectId }: { projectId: string }) {
   const [error, setError] = useState('');
   const notify = notifySuccess;
   const [busy, setBusy] = useState(false);
-  const [probeState, setProbeState] = useState<ProbeState>();
-  const [confirm, setConfirm] = useState<ConfirmAction>();
+  const [probeState, setProbeState] = useState<McpProbeState>();
+  const [confirm, setConfirm] = useState<McpConfirmAction>();
   const selectedRef = useRef<string | undefined>(selected);
   selectedRef.current = selected;
   const busyRef = useRef(false);
@@ -279,7 +193,7 @@ export default function McpLibrary({ projectId }: { projectId: string }) {
 
   const openToolCatalog = useCallback(async (connectionId: string) => {
     try {
-      const result = await request<{ tools: ToolInfo[] }>(
+      const result = await request<{ tools: McpToolInfo[] }>(
         'mcp/servers/' + encodeURIComponent(connectionId) + '/tools',
       );
       setTools(result.tools);
@@ -291,7 +205,7 @@ export default function McpLibrary({ projectId }: { projectId: string }) {
   const loadReferences = useCallback(async (connectionId: string) => {
     try {
       setReferences(
-        await request<ServerReferences>('mcp/servers/' + encodeURIComponent(connectionId) + '/references'),
+        await request<McpServerReferences>('mcp/servers/' + encodeURIComponent(connectionId) + '/references'),
       );
     } catch {
       setReferences(undefined);
@@ -299,7 +213,7 @@ export default function McpLibrary({ projectId }: { projectId: string }) {
   }, []);
 
   const select = useCallback(
-    async (connectionId: string, list: Server[]) => {
+    async (connectionId: string, list: McpServer[]) => {
       dirtyRef.current = false;
       selectedRef.current = connectionId;
       setSelected(connectionId);
@@ -322,7 +236,7 @@ export default function McpLibrary({ projectId }: { projectId: string }) {
   const load = useCallback(
     async (options: { selectId?: string; preserveDraft?: boolean } = {}) => {
       try {
-        const data = await request<{ servers: Server[] }>('mcp/servers');
+        const data = await request<{ servers: McpServer[] }>('mcp/servers');
         setServers(data.servers);
         const rows = await request<Resource<Workspace>[]>('workspaces');
         setWorkspaces(rows);
@@ -390,7 +304,7 @@ export default function McpLibrary({ projectId }: { projectId: string }) {
     };
   }, [projectId]);
 
-  function updateForm(patch: Partial<FormState>) {
+  function updateForm(patch: Partial<McpFormState>) {
     dirtyRef.current = true;
     setError('');
     setProbeState(undefined);
@@ -410,7 +324,7 @@ export default function McpLibrary({ projectId }: { projectId: string }) {
     if (!form.connectionId.trim()) throw Error('请填写连接标识');
     if (form.type === 'stdio' && !form.command.trim()) throw Error('请填写要启动的程序');
     if (form.type === 'streamable-http' && !form.url.trim()) throw Error('请填写 MCP 服务 URL');
-    const transport: Transport =
+    const transport: McpTransport =
       form.type === 'stdio'
         ? {
             type: 'stdio',
@@ -436,7 +350,7 @@ export default function McpLibrary({ projectId }: { projectId: string }) {
     try {
       return { config: draftConfig() as Record<string, unknown> & {
         connectionId: string;
-        transport: Transport;
+        transport: McpTransport;
         toolLoading: string;
       } };
     } catch (cause) {
@@ -756,386 +670,171 @@ export default function McpLibrary({ projectId }: { projectId: string }) {
     : '本次会话尚未测试';
 
   return (
-    <div className="lib-mcp-page">
-      <div className="cap-bar">
-        <span className="cap-summary">本机共享服务</span>
-        <button type="button" className="proj-btn" onClick={() => void load({ preserveDraft: true })}><Icon name="arrow-clockwise" size={14} />刷新</button>
-        <button type="button" className="proj-btn primary" onClick={addService}>
-          <Icon name="plus-lg" size={14} />添加服务
-        </button>
+    <div className="lib-mcp-page flex min-w-0 flex-col gap-3 text-[13px] leading-relaxed wrap-anywhere">
+      <div className="cap-bar flex flex-wrap items-center gap-2">
+        <span className="cap-summary text-xs text-muted-foreground">本机共享服务</span>
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          onClick={() => void load({ preserveDraft: true })}
+        >
+          <RefreshCwIcon data-icon="inline-start" aria-hidden="true" />
+          刷新
+        </Button>
+        <Button type="button" size="sm" onClick={addService}>
+          <PlusIcon data-icon="inline-start" aria-hidden="true" />
+          添加服务
+        </Button>
       </div>
       {error && (
-        <div className="proj-alert" role="alert">
-          <span>{error}</span>
-          <button type="button" className="proj-btn" onClick={() => void load({ preserveDraft: true })}>重试</button>
-        </div>
+        <InlineAlert
+          tone="destructive"
+          action={{ label: '重试', onClick: () => void load({ preserveDraft: true }) }}
+        >
+          {error}
+        </InlineAlert>
       )}
       {confirm?.kind === 'probe' && (
-        <section className="lib-section" aria-label="测试连接确认">
-          <h3>测试连接确认（保存前测试草稿）</h3>
-          {form.type === 'stdio' ? (
-            <>
-              <p className="proj-hint">程序：<code>{String(confirm.draft.transport && (confirm.draft.transport as Transport).command)}</code></p>
-              <p className="proj-hint">
-                参数（分项）：
-                {confirm.args.length
-                  ? confirm.args.map((arg, index) => (
-                      <code key={index} style={{ marginRight: 6 }}>{arg || '""'}</code>
-                    ))
-                  : '（无）'}
-              </p>
-              <p className="proj-hint">
-                工作目录：<code>{confirm.cwd || '继承本机服务进程工作目录'}</code>
-              </p>
-              <p className="proj-hint">
-                环境变量名：{confirm.envKeys.length ? confirm.envKeys.join('、') : '（无）'}
-                {confirm.refs.length ? ' · 凭据引用名：' + confirm.refs.join('、') : ''}
-              </p>
-              <p className="proj-alert">
-                确认后将启动本机进程并执行工具发现，测试完成后关闭进程；不会保存配置或注册业务工具。
-              </p>
-            </>
-          ) : (
-            <>
-              <p className="proj-hint">目标主机：<code>{confirm.host || '尚未填写 URL'}</code></p>
-              <p className="proj-hint">
-                凭据引用名：{confirm.refs.length ? confirm.refs.join('、') : '（无）'}
-              </p>
-              <p className="proj-alert">
-                确认后将连接目标主机并读取工具目录，不会保存配置或注册业务工具。
-              </p>
-            </>
-          )}
-          <div className="lib-toolbar">
-            <button type="button" className="proj-btn primary" disabled={busy} onClick={() => void confirmProbe()}>
-              确认并测试
-            </button>
-            <button type="button" className="proj-btn" disabled={busy} onClick={() => setConfirm(undefined)}>
-              取消测试
-            </button>
-          </div>
-        </section>
+        <McpProbeConfirmPanel
+          transport={form.type}
+          confirm={confirm}
+          busy={busy}
+          onConfirm={() => void confirmProbe()}
+          onCancel={() => setConfirm(undefined)}
+        />
       )}
       {confirm && confirm.kind !== 'probe' && detail && (
-        <section
-          className="lib-section"
-          aria-label={
-            confirm.kind === 'save'
-              ? '保存修改确认'
-              : confirm.kind === 'enable'
-                ? '启用服务确认'
-                : confirm.kind === 'disable'
-                  ? '停用服务确认'
-                  : '删除服务确认'
-          }
-        >
-          <h3>
-            {confirm.kind === 'save'
-              ? '确认保存对 ' + detail.connectionId + ' 的修改'
-              : confirm.kind === 'enable'
-                ? '确认启用 ' + detail.connectionId
-                : confirm.kind === 'disable'
-                  ? '确认停用 ' + detail.connectionId
-                  : '确认删除 ' + detail.connectionId}
-          </h3>
-          <p className="proj-hint">
-            {confirm.kind === 'save'
-              ? '修改会改变服务目标或加载方式，旧工程绑定目标随即失效，需要重新绑定并确认授权；活动连接会被断开重建。'
-              : confirm.kind === 'enable'
-                ? '启用会连接该服务并读取工具目录（可能启动本机进程或连接远端主机）；工程授权与角色绑定不会自动放宽。'
-                : confirm.kind === 'disable'
-                  ? '停用会断开活动连接并阻止新运行加载该服务；已绑定工程需要重新启用，工具授权保留。'
-                  : '删除会移除本机共享配置及其凭据引用解析入口；已绑定工程与角色绑定需要修复。'}
-          </p>
-          <div className="proj-hint">
-            <p>
-              已知影响范围：工程绑定 {aliases.length ? aliases.join('、') : '无'} · 已绑定角色 {boundRoles.length} 个
-              {boundRoles.length ? '（' + boundRoles.map((agent) => agent.name || agent.id).join('、') + '）' : ''} · 活动连接{' '}
-              {detail.activeLeases} · 其他已知工程{' '}
-              {otherProjects.length ? otherProjects.map((entry) => entry.name || entry.projectId).join('、') : '无'}
-            </p>
-            {!references && <p className="proj-alert">未能读取其他工程引用范围；本机已知影响范围以上述当前工程数据为准。</p>}
-            {confirm.kind === 'delete' && detail.activeLeases > 0 && (
-              <p className="proj-alert">仍有 {detail.activeLeases} 个活动连接，需等待运行结束或停用后释放，当前不能删除。</p>
-            )}
-            {confirm.kind === 'save' && (
-              <p className="lib-hint">保存后请重新测试并在工程中重新确认绑定目标与工具授权。</p>
-            )}
-          </div>
-          <div className="lib-toolbar">
-            <button
-              type="button"
-              className="proj-btn primary"
-              disabled={busy || (confirm.kind === 'delete' && !canDelete)}
-              onClick={() => {
-                if (confirm.kind === 'save') {
-                  if (draft) void doSave(draft);
-                } else void doAction(confirm.kind);
-              }}
-            >
-              {confirm.kind === 'save'
-                ? '确认保存修改'
-                : confirm.kind === 'enable'
-                  ? '确认启用'
-                  : confirm.kind === 'disable'
-                    ? '确认停用'
-                    : '确认删除'}
-            </button>
-            <button type="button" className="proj-btn" disabled={busy} onClick={() => setConfirm(undefined)}>
-              取消
-            </button>
-          </div>
-        </section>
+        <McpActionConfirmPanel
+          kind={confirm.kind}
+          connectionId={detail.connectionId}
+          aliases={aliases}
+          boundRoles={boundRoles}
+          activeLeases={detail.activeLeases}
+          otherProjects={otherProjects}
+          references={references}
+          busy={busy}
+          deleteDisabled={!canDelete}
+          onConfirm={() => {
+            if (confirm.kind === 'save') {
+              if (draft) void doSave(draft);
+            } else void doAction(confirm.kind);
+          }}
+          onCancel={() => setConfirm(undefined)}
+        />
       )}
-      <div className="lib-skill-layout">
-        <div className="cap-directory">
-          <h3>服务列表 <span className="studio-count">{servers.length}</span></h3>
-          <ul className="lib-skill-list" aria-label="MCP 服务列表">
-            {servers.map((server) => {
-              const rowAliases = boundAliasesFor(server.connectionId);
-              const rowRoles = rolesForAliases(rowAliases);
-              return (
-                <li key={server.connectionId}>
-                  <button
-                    type="button"
-                    className={'lib-skill-row' + (selected === server.connectionId ? ' active' : '')}
-                    onClick={() => void select(server.connectionId, servers)}
-                  >
-                    <strong><Icon name="diagram-3" size={15} />{server.name}</strong>
-                    <small>
-                      <span className="cap-state" data-enabled={server.enabled}>{stateText(server)}</span>
-                      {server.config.transport.type} · 工具{' '}
-                      {server.catalog?.toolCount ?? 0} · 工程绑定 {rowAliases.length} · 角色 {rowRoles.length}
-                    </small>
-                  </button>
-                </li>
-              );
-            })}
-            {!servers.length && <li className="lib-hint">尚未配置 MCP 服务</li>}
-          </ul>
-        </div>
-        <section className="lib-skill-detail" aria-label="MCP 服务详情">
-          <h3>{detail ? '编辑服务 ' + detail.connectionId : '添加 MCP 服务'}</h3>
-          <h4>本机共享配置</h4>
-          <p className="lib-hint">
+      <div className="lib-skill-layout grid items-start gap-4 max-[900px]:grid-cols-1 min-[901px]:grid-cols-[minmax(240px,26%)_minmax(0,1fr)]">
+        <McpServerList
+          servers={servers}
+          selected={selected}
+          boundAliasesFor={(connectionId) => boundAliasesFor(connectionId)}
+          rolesForAliases={rolesForAliases}
+          onSelect={(connectionId) => void select(connectionId, servers)}
+        />
+        <section className="lib-skill-detail flex min-w-0 flex-col gap-3 rounded-xl border border-border bg-card p-5 max-[580px]:p-3.5" aria-label="MCP 服务详情">
+          <h3 className="text-base font-semibold">
+            {detail ? '编辑服务 ' + detail.connectionId : '添加 MCP 服务'}
+          </h3>
+          <h4 className="text-sm font-semibold">本机共享配置</h4>
+          <p className="lib-hint text-xs text-muted-foreground">
             以下配置保存在本机状态并在多个工程间共享；凭据只写入本机引用，回读只显示是否已配置。保存新服务时默认停用。
           </p>
-          <div className="cap-fields">
-            <label className="proj-field">
-              <span>连接标识</span>
-              <input value={form.connectionId} disabled={!!detail} onChange={(event) => updateForm({ connectionId: event.target.value })} />
-            </label>
-            <label className="proj-field">
-              <span>显示名称</span>
-              <input value={form.name} onChange={(event) => updateForm({ name: event.target.value })} />
-            </label>
-            <label className="proj-field">
-              <span>传输</span>
-              <Select value={form.type} onChange={(event) => updateForm({ type: event.target.value as FormState['type'] })}>
-                <option value="stdio">stdio（本机命令）</option>
-                <option value="streamable-http">Streamable HTTP</option>
-              </Select>
-            </label>
-            <label className="proj-field">
-              <span>加载方式</span>
-              <Select
-                value={form.toolLoading}
-                onChange={(event) => updateForm({ toolLoading: event.target.value as FormState['toolLoading'] })}
-              >
-                <option value="on-demand">按需加载</option>
-                <option value="eager">首轮直接加载</option>
-              </Select>
-            </label>
-          </div>
-          <div className="cap-fields">
-            {form.type === 'stdio' ? (
-              <>
-                <label className="proj-field">
-                  <span>程序</span>
-                  <input value={form.command} onChange={(event) => updateForm({ command: event.target.value })} />
-                </label>
-                <label className="proj-field">
-                  <span>参数（空格分隔）</span>
-                  <input value={form.args} onChange={(event) => updateForm({ args: event.target.value })} />
-                </label>
-                <label className="proj-field cap-wide">
-                  <span>工作目录（可选）</span>
-                  <input value={form.cwd} placeholder="留空继承本机服务进程工作目录" onChange={(event) => updateForm({ cwd: event.target.value })} />
-                </label>
-                <label className="proj-field">
-                  <span>环境变量 JSON（可用 {'${credential:引用名}'}）</span>
-                  <textarea rows={3} value={form.env} onChange={(event) => updateForm({ env: event.target.value })} />
-                </label>
-              </>
-            ) : (
-              <>
-                <label className="proj-field cap-wide">
-                  <span>URL</span>
-                  <input value={form.url} onChange={(event) => updateForm({ url: event.target.value })} />
-                </label>
-                <label className="proj-field">
-                  <span>请求头 JSON（可用 {'${credential:引用名}'}）</span>
-                  <textarea rows={3} value={form.headers} onChange={(event) => updateForm({ headers: event.target.value })} />
-                </label>
-              </>
-            )}
-          </div>
-          {!draft && view.error && <p className="proj-alert">{view.error}</p>}
+          <McpServerFields form={form} editing={!!detail} onUpdate={updateForm} />
+          {!draft && view.error && <InlineAlert tone="destructive">{view.error}</InlineAlert>}
           {needsProbe && draft && !probeFresh && (
-            <p className="proj-hint">
+            <p className="text-xs text-muted-foreground">
               {detail
                 ? '程序、参数、工作目录、URL 或加载方式已修改；请先点击“测试连接”，测试成功后才能保存。'
                 : '新服务需先点击“测试连接”，测试成功后才能保存；测试失败会保留草稿。'}
             </p>
           )}
-          <div className="lib-toolbar">
-            <button type="button" className="proj-btn primary" disabled={!canSave} onClick={requestSave}>
+          <div className="lib-toolbar flex flex-wrap items-center gap-2">
+            <Button type="button" size="sm" disabled={!canSave} onClick={requestSave}>
+              {busy && <Spinner data-icon="inline-start" aria-hidden="true" />}
               保存
-            </button>
-            <button type="button" className="proj-btn" disabled={busy} onClick={openProbe}>
+            </Button>
+            <Button type="button" variant="outline" size="sm" disabled={busy} onClick={openProbe}>
               测试连接
-            </button>
+            </Button>
             {detail && (
               <>
-                <button
+                <Button
                   type="button"
-                  className="proj-btn"
+                  variant="outline"
+                  size="sm"
                   disabled={!canEnable}
                   onClick={() => setConfirm({ kind: 'enable' })}
                 >
                   启用
-                </button>
-                <button
+                </Button>
+                <Button
                   type="button"
-                  className="proj-btn"
+                  variant="outline"
+                  size="sm"
                   disabled={busy || !detail.enabled}
                   onClick={() => setConfirm({ kind: 'disable' })}
                 >
                   停用
-                </button>
-                <button type="button" className="proj-btn" disabled={busy} onClick={() => void runAction('refresh')}>刷新目录</button>
-                <button type="button" className="proj-btn" disabled={busy} onClick={() => void runAction('restart')}>重启连接</button>
-                <button type="button" className="proj-btn danger" disabled={busy} onClick={() => setConfirm({ kind: 'delete' })}>删除服务</button>
+                </Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  disabled={busy}
+                  onClick={() => void runAction('refresh')}
+                >
+                  刷新目录
+                </Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  disabled={busy}
+                  onClick={() => void runAction('restart')}
+                >
+                  重启连接
+                </Button>
+                <Button
+                  type="button"
+                  variant="destructive"
+                  size="sm"
+                  disabled={busy}
+                  onClick={() => setConfirm({ kind: 'delete' })}
+                >
+                  删除服务
+                </Button>
               </>
             )}
           </div>
           {detail && (
             <>
-              <section className="lib-section" aria-label="服务状态">
-                <h4>状态与诊断</h4>
-                <p className="lib-hint">
-                  连接状态 {stateText(detail)} · 本机指纹{' '}
-                  {detail.fingerprint ? detail.fingerprint.slice(0, 19) + '…' : '未提供'}
-                </p>
-                <p className="lib-hint">
-                  活动连接 {detail.activeLeases} · 上次成功目录{' '}
-                  {detail.catalog
-                    ? (detail.cachedAt ? new Date(detail.cachedAt).toLocaleString('zh-CN') : '有缓存') +
-                      '（工具 ' + detail.catalog.toolCount + ' 个' + (detail.catalog.stale ? '，已过期' : '') + '）'
-                    : '无缓存'}
-                </p>
-                <p className="lib-hint">测试结果：{probeText}</p>
-                {detail.lastError && (
-                  <p className="proj-alert">最近错误 {detail.lastError.code}: {detail.lastError.message}</p>
-                )}
-                {detail.missingCredentials?.length ? (
-                  <p className="proj-alert">缺少凭据：{detail.missingCredentials.join('、')}</p>
-                ) : null}
-                {detail.cleanupPending?.message && (
-                  <p className="proj-alert">清理未确认：{detail.cleanupPending.message}</p>
-                )}
-              </section>
-              <section aria-label="工具目录">
-                <h4>工具目录</h4>
-                <p className="lib-hint">
-                  工具行显示原始名称、参数、当前工程授权与已绑定角色数；授予策略在下方“当前工程绑定与授权”中修改。
-                </p>
-                {!tools.length && <p className="proj-hint">暂无工具目录缓存。</p>}
-                {tools.map((tool) => {
-                  const params = toolParamText(tool);
-                  const grants = aliases.map(
-                    (serverId) =>
-                      serverId + '：' + (GRANT_LABEL[workspace?.value.mcpGrants?.[serverId]?.[tool.rawName] ?? 'deny'] ?? '禁止'),
-                  );
-                  const roleCount = rolesForTool(aliases, tool.rawName).length;
-                  return (
-                    <div key={tool.rawName} className="lib-tool-param">
-                      <div className="lib-row-title">
-                        <code>{tool.publicName}</code>
-                        <span className="lib-code">{tool.rawName}</span>
-                      </div>
-                      <p className="lib-hint">{tool.description}</p>
-                      <p className="lib-hint">
-                        参数 {params.count} 个
-                        {params.names.length ? '（' + params.names.join('、') + '）' : ''}
-                        {params.required.length ? ' · 必填 ' + params.required.join('、') : ''}
-                      </p>
-                      <p className="lib-hint">
-                        当前工程授权：{grants.length ? grants.join('；') : '未绑定当前工程'} · 已绑定角色 {roleCount}
-                      </p>
-                    </div>
-                  );
-                })}
-              </section>
-              <section aria-label="当前工程绑定与授权">
-                <h4>当前工程绑定与授权</h4>
-                <p className="lib-hint">
-                  工程绑定与工具授权只对当前工程生效，保存前会核对服务目标指纹；未绑定别名或授权为禁止的工具不会出现在角色可调用范围。
-                </p>
-                <p className="lib-hint">
-                  当前工程已绑定别名：{aliases.length ? aliases.join('、') : '无'} · 已绑定角色 {boundRoles.length} 个
-                  {boundRoles.length ? '（' + boundRoles.map((agent) => agent.name || agent.id).join('、') + '）' : ''}
-                </p>
-                <div className="lib-toolbar">
-                  <label className="proj-field">
-                    <span>逻辑别名</span>
-                    <input value={alias} placeholder="github" onChange={(event) => setAlias(event.target.value)} />
-                  </label>
-                  <button type="button" className="proj-btn" disabled={busy} onClick={() => void bind()}>绑定到工程</button>
-                </div>
-                {aliases.map((serverId) => (
-                  <div key={serverId}>
-                    <strong>{serverId} → {detail.connectionId}</strong>
-                    {tools.map((tool) => (
-                      <label key={tool.rawName} className="proj-field">
-                        <span>{tool.publicName}</span>
-                        <Select
-                          aria-label={'工具授权 ' + serverId + ' ' + tool.publicName}
-                          value={workspace?.value.mcpGrants?.[serverId]?.[tool.rawName] ?? 'deny'}
-                          disabled={busy}
-                          onChange={(event) => void saveGrant(serverId, tool.rawName, event.target.value)}
-                        >
-                          <option value="deny">禁止</option>
-                          <option value="ask">每次询问</option>
-                          <option value="allow">允许</option>
-                        </Select>
-                      </label>
-                    ))}
-                  </div>
-                ))}
-              </section>
-              <section>
-                <h4>凭据引用</h4>
-                <p className="lib-hint">
-                  凭据仅写入本机，回读只显示是否已配置；在环境变量或请求头中使用 {'${credential:引用名}'}。
-                </p>
-                <div className="lib-toolbar">
-                  <label className="proj-field">
-                    <span>引用名</span>
-                    <input value={secretRef} onChange={(event) => setSecretRef(event.target.value)} />
-                  </label>
-                  <label className="proj-field">
-                    <span>密钥</span>
-                    <input type="password" value={secret} onChange={(event) => setSecret(event.target.value)} />
-                  </label>
-                  <button type="button" className="proj-btn" onClick={() => void saveCredential()}>保存凭据</button>
-                </div>
-                <ul className="lib-hint">
-                  {credentials.map((entry) => (
-                    <li key={entry.ref}>{entry.ref} · {entry.configured ? '已配置' : '未配置'}</li>
-                  ))}
-                </ul>
-              </section>
+              <McpStatusSection detail={detail} probeText={probeText} />
+              <McpToolCatalogSection
+                tools={tools}
+                aliases={aliases}
+                workspace={workspace}
+                rolesForTool={rolesForTool}
+              />
+              <McpBindingsSection
+                detail={detail}
+                tools={tools}
+                aliases={aliases}
+                workspace={workspace}
+                boundRoles={boundRoles}
+                alias={alias}
+                busy={busy}
+                onAliasChange={setAlias}
+                onBind={() => void bind()}
+                onSaveGrant={(serverId, tool, grant) => void saveGrant(serverId, tool, grant)}
+              />
+              <McpCredentialsSection
+                credentials={credentials}
+                secretRef={secretRef}
+                secret={secret}
+                onSecretRefChange={setSecretRef}
+                onSecretChange={setSecret}
+                onSave={() => void saveCredential()}
+              />
             </>
           )}
         </section>
