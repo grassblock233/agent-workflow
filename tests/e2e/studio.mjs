@@ -248,7 +248,7 @@ try {
   // 切换底部页签时，所有按钮的位置和尺寸应保持不变。
   const panelTabs = page.getByRole('tablist', { name: '底部面板页签' }).getByRole('tab');
   const bottomTab = (name) => panelTabs.filter({ hasText: name });
-  assert.deepEqual(await panelTabs.allInnerTexts(), ['待处理', '问题']);
+  assert.deepEqual(await panelTabs.allInnerTexts(), ['待处理', '问题', '执行时间线']);
   await page.evaluate(() => document.fonts.ready);
   await panelTabs.first().click({ trial: true });
   const tabBounds = () => panelTabs.evaluateAll((tabs) => tabs.map((tab) => {
@@ -257,7 +257,7 @@ try {
   }));
   const initialBounds = await tabBounds();
   assert.equal(await bottomTab('待处理').getAttribute('aria-selected'), 'true');
-  for (const name of ['待处理', '问题']) {
+  for (const name of ['待处理', '问题', '执行时间线']) {
     await bottomTab(name).click();
     assert.deepEqual(await tabBounds(), initialBounds, name);
   }
@@ -553,7 +553,7 @@ try {
   const back = snapshotActions.getByRole('button', { name: '返回' });
   assert.equal((await status.boundingBox()).height, (await back.boundingBox()).height);
   assert.deepEqual(await page.locator('.studio-card-tabs').getByRole('tab').allInnerTexts(), ['节点', '属性', '运行']);
-  assert.deepEqual(await page.locator('.studio-bottom-tabs').getByRole('tab').allInnerTexts(), ['待处理', '问题']);
+  assert.deepEqual(await page.locator('.studio-bottom-tabs').getByRole('tab').allInnerTexts(), ['待处理', '问题', '执行时间线']);
   assert.equal(await page.getByRole('button', { name: '终止', exact: true }).count(), 0);
   assert.equal(await page.getByRole('button', { name: '运行', exact: true }).count(), 0);
   // 快照使用快照自己的图：当时存在的记忆池可查看，但不能写入或回答。
