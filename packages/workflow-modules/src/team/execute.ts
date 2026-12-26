@@ -1,4 +1,4 @@
-import { changes, verifyTree } from '../task-execution/git';
+import { changes, checkDeliverables, DeliveryError, operationKey, verifyTree } from '../task-execution/git';
 import { integrate, register } from './stages';
 import { consult } from './consult';
 import { enqueue } from '@weave/agent-node';
@@ -42,6 +42,7 @@ import {
 } from './plan';
 
 type Work = Assignment;
+const deliveryTools = new Set(['submit_task_result', 'report_blocker']);
 
 function failure(error: unknown) {
   return error instanceof BoardError ? fail(error.code, error.details) : fail((error as Error).message);
@@ -64,7 +65,7 @@ function requestReplan(b: ExecutionBoard, t: Team, member: string, error: BoardE
   }
 }
 
-function tools(b: ExecutionBoard, t: Team, a: Work): Tool[] {
+function tools(b: ExecutionBoard, t: Team, a: Work, check: (files: string[]) => Promise<void>): Tool[] {
   const list: Tool[] = [
     checked('list_agents', '列出本代成员、编排器与用户地址。', schema({}), () => agents(b, t)),
     checked('list_tasks', '查看共享任务板：推荐人、实际负责人、状态、等待原因与修订。', schema({}), () =>
@@ -170,14 +171,28 @@ function tools(b: ExecutionBoard, t: Team, a: Work): Tool[] {
         schema({ revision: { type: 'integer' }, text: nonempty }),
         ({ revision, text }) => progress(t, a.member, a.task!, revision, text),
       ),
-      checked<{ files: string[] }>(
+      define<{ files: string[] }>(
         'submit_task_result',
-        '登记全部变更相对路径。无变更须显式提交空数组。',
+        '登记实际变更的完整清单。相对工作树根目录填写，使用 / 分隔，无变更传空数组。校验失败请核对后重新提交。',
         schema({ files: strings }),
-        ({ files }) => {
-          if (a.problem || a.files) throw Error('ALREADY_REPORTED');
+        async ({ files }, ctx) => {
+          if (ctx.signal.aborted) return fail('CANCELLED');
+          if (a.problem || a.files) return fail('ALREADY_REPORTED');
+          try {
+            await check(files);
+          } catch (error) {
+            if (!(error instanceof DeliveryError)) return failure(error);
+            a.deliveryError = error.message;
+            return fail(error.message.split(' ')[0], {
+              reason: error.message,
+              instruction: '核对变更归属后重新调用 submit_task_result，不要添加工作树目录前缀或代报无关文件。',
+            });
+          }
+          if (ctx.signal.aborted) return fail('CANCELLED');
+          if (a.problem || a.files) return fail('ALREADY_REPORTED');
+          delete a.deliveryError;
           a.files = files;
-          return '等待宿主核实，回复最终正文';
+          return ok('等待宿主核实，回复最终正文');
         },
       ),
       checked<{ reason: string }>(
@@ -193,7 +208,9 @@ function tools(b: ExecutionBoard, t: Team, a: Work): Tool[] {
         },
       ),
     );
-  return list;
+  return a.deliveryRetry
+    ? list.filter(tool => deliveryTools.has(tool.definition.name))
+    : list;
 }
 function ready(t: Team, a: Work) {
   return a.inboxWait && (a.resume || t.messages.some((m) => m.to === a.member && m.wake && !m.delivered));
@@ -218,28 +235,67 @@ async function run(
     throw error;
   }
   const generation = lease?.generation;
+  const retryDelivery = (reason: string): Outcome | undefined => {
+    const retry = a.deliveryRetry ??= { attempt: 0, reason, pending: true };
+    retry.pending = true;
+    retry.reason = reason;
+    delete a.files;
+    const id = a.id + '-delivery-' + retry.attempt;
+    const answer = rt.result(ctx.slot, id, choose(
+      'task_delivery',
+      '任务「' + task!.title + '」未能交付。' + reason +
+        '。重试仅让原成员重新核对并申报当前变更，保留已完成任务。取消将终止本轮运行。',
+      ['仅重试交付', '取消运行'],
+    ))?.[0][0];
+    if (!answer) {
+      m.status = 'waiting';
+      task!.wait = '等待核对交付清单';
+      a.waits = [id];
+      ctx.save('assignment.delivery_waiting');
+      return waiting(id, 'task_delivery');
+    }
+    if (answer !== '仅重试交付') return { status: 'cancelled' };
+    retry.pending = false;
+    retry.attempt++;
+    delete a.deliveryError;
+    delete a.waits;
+    ctx.save('assignment.delivery_retry');
+  };
+  if (a.deliveryRetry?.pending) return retryDelivery(a.deliveryRetry.reason);
   const role = memberRole(rt, ctx, m);
+  const retry = a.deliveryRetry;
+  const check = async (files: string[]) => {
+    if (!lease || !writable(lease, a, generation!)) throw Error('WORKTREE_LEASE_CHANGED');
+    await checkDeliverables(lease.tree, files);
+    if (!writable(lease, a, generation!)) throw Error('WORKTREE_LEASE_CHANGED');
+  };
   let partner;
   try {
     partner = await rt.agent(ctx, {
-      key: 'work-' + a.id,
+      key: 'work-' + a.id + (retry ? '-delivery-' + retry.attempt : ''),
       definition: constrained(role),
       reuse: m.instance,
       cwd: lease?.tree.path,
       requireFinalText: true,
-      task: task
+      task: retry
+        ? '仅重试任务「' + task!.title + '」的交付，保留已有成果。上次未交付原因：' + retry.reason +
+          '。核对下列 Git 变更与本任务的归属，仅在全部属于本任务时调用 submit_task_result，' +
+          '使用清单中的相对路径。无法确认时用 report_blocker。不要重新执行任务。当前 Git 变更：' +
+          JSON.stringify((await changes(lease!.tree.path)).map(row => row.slice(3)))
+        : task
         ? '按已认领任务执行。仅在本次分配的工作树 ' + lease!.tree.path +
-          ' 内操作，Shell 默认在此目录运行。若缺少项目文件，用 report_blocker 报告，不得转到原工程或其他仓库修改。完成后用 submit_task_result 报告全部变更的相对文件列表，无变更传空数组。无法完成用 report_blocker。可用 update_task 报告进展；可在批准范围内 create_task 补充任务、claim_task 认领其他就绪任务、release_task 释放尚未开始的任务，并通过 send_message（可带 replyTo）联系成员或用户。不要自行切换分支、提交或推送。\n' +
+          ' 内操作，Shell 默认在此目录运行。若缺少项目文件，用 report_blocker 报告，不得转到原工程或其他仓库修改。完成后用 submit_task_result 报告全部实际变更，相对该工作树根目录填写（如 README.md，不要加工程目录前缀），清单被拒时核对后重新申报，无变更传空数组。无法完成用 report_blocker。可用 update_task 报告进展；可在批准范围内 create_task 补充任务、claim_task 认领其他就绪任务、release_task 释放尚未开始的任务，并通过 send_message（可带 replyTo）联系成员或用户。不要自行切换分支、提交或推送。\n' +
           (b.revisionScope ? '本任务的用户要求与整轮约束 ' + JSON.stringify({
             tasks: b.revisionScope.tasks.filter(r => task.revisionIds?.includes(r.id)),
             generalInstruction: b.revisionScope.generalInstruction,
           }) + '\n' : '') + JSON.stringify(taskView(t, task))
         : '这是协调调用：查看任务板，用 claim_task 认领就绪且符合资格的任务；可在获准范围内用 create_task 补充任务，并向其他成员、编排器或 user 发送消息。认领后结束本次回复，宿主会安排执行；不要写文件或执行任务。\n可用地址 ' +
           JSON.stringify(agents(b, t)),
-      extra: () => tools(b, t, a),
-      grantedTools: task ? role.tools : [],
-      permitted: (name, args) =>
-        !['write_file', 'apply_patch', 'shell'].includes(name) ||
+      extra: () => tools(b, t, a, check),
+      grantedTools: task && !retry ? role.tools : [],
+      permitted: (name, args) => retry
+        ? deliveryTools.has(name)
+        : !['write_file', 'apply_patch', 'shell'].includes(name) ||
         Boolean(
           lease &&
             writable(lease, a, generation!) &&
@@ -290,7 +346,8 @@ async function run(
   }
   if (outcome.status !== 'completed') return outcome;
   await rt.closeTools(m.instance);
-  if (lease && !a.problem && !a.files) throw Error('MISSING_TASK_REPORT');
+  if (lease && !a.problem && !a.files)
+    return retryDelivery(a.deliveryError ?? 'MISSING_TASK_REPORT 未收到有效的变更清单');
   if (lease && a.problem) {
     lease.reason = a.problem;
     delete lease.writer;
@@ -304,6 +361,9 @@ async function run(
       : undefined;
   } catch (error) {
     if (a.ended !== undefined || task?.assignment !== a.id) return undefined;
+    if (error instanceof DeliveryError && lease &&
+        !rt.operation(operationKey(ctx.slot.id, { ...lease.tree, task: a.id }, 'commit')))
+      return retryDelivery(error.message);
     throw error;
   }
   if (a.ended !== undefined || (task && task.assignment !== a.id)) return undefined;

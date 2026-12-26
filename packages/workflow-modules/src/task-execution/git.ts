@@ -274,34 +274,42 @@ export async function merge(t: Tree, inputs: string[], mutate: Mutate) {
   t.start = t.head;
   delete t.conflicts;
 }
+export class DeliveryError extends Error {}
+
+function validatePaths(files: string[]) {
+  const seen = new Set<string>();
+  for (const file of files) {
+    if (!file || file.includes('\0') || isAbsolute(file) || /^[A-Za-z]:/.test(file) ||
+        file.includes('\\') || file.split('/').some(part =>
+          !part || ['.', '..', '.git', '.weave'].includes(part.toLowerCase())))
+      throw new DeliveryError('INVALID_DELIVERABLE 路径须相对工作树根目录，使用 / 分隔：' + JSON.stringify(file));
+    if (seen.has(file)) throw new DeliveryError('UNDECLARED_CHANGES 重复路径：' + JSON.stringify(file));
+    seen.add(file);
+  }
+}
+
+export async function checkDeliverables(t: Tree, files: string[], mergeInput?: string) {
+  validatePaths(files);
+  await verifyTree(t, t.head);
+  if (mergeInput && (await git(t.path, 'rev-parse', 'MERGE_HEAD')) !== mergeInput)
+    throw Error('MERGE_CHANGED');
+  const rows = await changes(t.path);
+  if (mergeInput && rows.some(row => !t.conflicts?.includes(row.slice(3)) && row[1] !== ' '))
+    throw Error('UNDECLARED_CHANGES');
+  const actual = rows.map(row => row.slice(3));
+  const extra = actual.filter(path => !files.includes(path));
+  const missing = mergeInput ? [] : files.filter(path => !actual.includes(path));
+  if (extra.length || missing.length)
+    throw new DeliveryError('UNDECLARED_CHANGES 工作树 ' + t.path + '，声明但未变更 ' +
+      JSON.stringify(missing) + '，变更但未声明 ' + JSON.stringify(extra));
+  return actual;
+}
+
 export async function collect(t: Tree, mutate: Mutate, files: string[], mergeInput?: string) {
-  if (
-    files.some(
-      (f) =>
-        !f ||
-        f.includes('\0') ||
-        isAbsolute(f) ||
-        f.split(/[\\/]/).some((p) => ['..', '.git', '.weave'].includes(p)),
-    )
-  )
-    throw Error('INVALID_DELIVERABLE');
+  validatePaths(files);
   const message = 'chore(weave) : 收集 ' + t.task + ' 版本 ' + t.version;
   const before = t.head;
-  const checkFiles = async () => {
-    await verifyTree(t, before);
-    if (mergeInput && (await git(t.path, 'rev-parse', 'MERGE_HEAD')) !== mergeInput)
-      throw Error('MERGE_CHANGED');
-    const rows = await changes(t.path);
-    if (mergeInput && rows.some(row => !t.conflicts?.includes(row.slice(3)) && row[1] !== ' '))
-      throw Error('UNDECLARED_CHANGES');
-    const actual = rows.map((s) => s.slice(3));
-    const extra = actual.filter((path) => !files.includes(path));
-    const missing = mergeInput ? [] : files.filter((path) => !actual.includes(path));
-    if (extra.length || missing.length || new Set(files).size !== files.length)
-      throw Error('UNDECLARED_CHANGES 工作树 ' + t.path + '，声明但未变更 ' +
-        JSON.stringify(missing) + '，变更但未声明 ' + JSON.stringify(extra));
-    return actual;
-  };
+  const checkFiles = () => checkDeliverables(t, files, mergeInput);
   const proof = await mutate(
     t,
     mergeInput ? 'resolve-' + mergeInput : 'commit',

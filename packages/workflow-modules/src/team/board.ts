@@ -50,6 +50,8 @@ export type Assignment = {
   task?: string;
   invocation?: string;
   files?: string[];
+  deliveryError?: string;
+  deliveryRetry?: { attempt: number; reason: string; pending: boolean };
   problem?: string;
   inboxWait?: string;
   resume?: string;

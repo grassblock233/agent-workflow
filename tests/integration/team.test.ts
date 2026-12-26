@@ -927,19 +927,97 @@ test('并行成员执行期间可审批 Shell，后续命令自动执行且使�
   assert.equal(view.interactions.filter((item) => item.kind === 'shell_approval').length, 1);
 });
 
-test('声明文件在工作树中未变更时，提示缺失路径且不留下未知提交', async (t) => {
+test('交付清单可在同一调用内修正非法路径、重复项和多余的工程前缀', async (t) => {
   const { s, workspaceId } = environment(t, [
     answer('', member('A'), create('A'), submit()), answer('计划'), wake('A'), answer('通知'),
-    claim('A', 'A'), accepted('A'), answer('', report(['missing.ts'])), answer('完成'),
+    claim('A', 'A'), accepted('A'),
+    answer('', call('write_file', { path: 'README.md', content: '说明' }), report(['../README.md'])),
+    (r: Request) => {
+      assert.match(JSON.stringify(r.messages.at(-1)), /INVALID_DELIVERABLE/);
+      return answer('', call('submit_task_result', { files: ['README.md', 'README.md'] }, 'dup'));
+    },
+    (r: Request) => {
+      assert.match(JSON.stringify(r.messages.at(-1)), /INVALID_ARGUMENTS.*duplicate/);
+      return answer('', call('submit_task_result', { files: ['test-1/README.md'] }, 'prefix'));
+    },
+    (r: Request) => {
+      assert.match(JSON.stringify(r.messages.at(-1)), /UNDECLARED_CHANGES.*test-1.*变更但未声明.*README/);
+      return answer('', call('submit_task_result', { files: ['README.md'] }, 'fixed'));
+    },
+    answer('完成'), answer('总结'),
+  ]);
+  t.after(() => s.close());
+  const workflowId = s.library.publish('workflows', { name: '当场修正', graph: graph(false) }).id;
+  const { runId } = await s.start({ workspaceId, workflowId });
+  await s.idle();
+  const view = s.snapshot(runId);
+  assert.equal(view.status, 'completed', view.reason);
+  assert.ok(!view.interactions.some(q => q.kind === 'task_delivery'));
+});
+
+test('清单错误结束调用后仅重试交付，保留已有文件与原分派', async (t) => {
+  const { s, workspaceId, dir } = environment(t, [
+    answer('', member('A'), create('A'), submit()), answer('计划'), wake('A'), answer('通知'),
+    claim('A', 'A'), accepted('A'),
+    answer('', call('write_file', { path: 'README.md', content: '原成果' }), report(['missing.ts'])),
+    answer('完成'),
+    (r: Request) => {
+      assert.match(prompt(r), /仅重试任务.*README.md/);
+      assert.doesNotMatch(JSON.stringify(r.tools), /write_file|apply_patch|shell/);
+      return answer('', call('submit_task_result', { files: ['README.md'] }, 'retry'));
+    },
+    answer('核对完成'), answer('总结'),
   ]);
   t.after(() => s.close());
   const workflowId = s.library.publish('workflows', { name: '清单检查', graph: graph(false) }).id;
   const { runId } = await s.start({ workspaceId, workflowId });
   await s.idle();
   const view = s.snapshot(runId);
-  assert.equal(view.status, 'failed');
-  assert.match(view.reason!, /^UNDECLARED_CHANGES .*missing\.ts/);
+  const q = view.interactions.find(item => item.kind === 'task_delivery' && item.status === 'Pending');
+  assert.ok(q, view.reason);
+  assert.match(q.questions[0].question, /UNDECLARED_CHANGES .*missing\.ts/);
   assert.ok(!view.operations.some((op) => op.status === 'unknown'));
+  const tree = view.boards![0].trees.find(row => row.id === 'A')!;
+  assert.ok(tree.writer);
+  assert.equal(readFileSync(join(tree.path, 'README.md'), 'utf8'), '原成果');
+  reply(s, q, '仅重试交付');
+  await s.idle();
+  const done = s.snapshot(runId);
+  assert.equal(done.status, 'completed', done.reason);
+  const work = done.boards![0].teams[0].assignments.filter(a => a.task === 'A');
+  assert.deepEqual(work.map(a => a.id), [tree.writer]);
+  const git = (...args: string[]) => execFileSync('git', args, { cwd: dir, encoding: 'utf8' }).trim();
+  const ref = git('branch', '--format=%(refname:short)').split('\n').find(b => b.startsWith('codex/integration-'));
+  assert.equal(git('show', ref + ':README.md'), '原成果');
+});
+
+test('交付等待跨重启保留，再次漏报产生独立待办，可取消本轮', async (t) => {
+  const env = environment(t, [
+    answer('', member('A'), create('A'), submit()), answer('计划'), wake('A'), answer('通知'),
+    claim('A', 'A'), accepted('A'), answer('漏报清单'), answer('再次漏报'),
+  ]);
+  const workflowId = env.s.library.publish('workflows', { name: '交付恢复', graph: graph(false) }).id;
+  const { runId } = await env.s.start({ workspaceId: env.workspaceId, workflowId });
+  await env.s.idle();
+  const first = env.s.snapshot(runId).interactions.find(q => q.kind === 'task_delivery');
+  await env.s.close();
+  assert.ok(first);
+  const s = env.create();
+  t.after(() => s.close());
+  s.recover();
+  await s.idle();
+  const pending = () => s.snapshot(runId).interactions.filter(q =>
+    q.kind === 'task_delivery' && q.status === 'Pending');
+  assert.deepEqual(pending().map(q => q.id), [first.id]);
+  reply(s, pending()[0], '仅重试交付');
+  await s.idle();
+  const second = pending();
+  assert.equal(second.length, 1, s.snapshot(runId).reason);
+  assert.notEqual(second[0].id, first.id);
+  reply(s, second[0], '取消运行');
+  await s.idle();
+  assert.equal(s.snapshot(runId).status, 'cancelled');
+  assert.equal(s.snapshot(runId).pending, 0);
 });
 
 test('外层 HEAD 为空时提示子仓库未进入工作树', async (t) => {
