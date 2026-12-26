@@ -10,6 +10,8 @@ Status: implemented
 
 ## Decision
 
+本文涉及的运行前置条件与 Git 入口以[共享工作区决策](../architecture/2026-12-26-shared-workspace.md)为准。其余约束继续适用。
+
 工程终端由新包 [@weave/terminal](../../../../packages/terminal/README.md) 托管，由 Core 的 `Service.terminals` 持有并随服务进程创建/关闭；HTTP 在 `packages/http/src/terminal-http.ts` 挂载 `/api/v1/projects/:id/terminals`。整体工作台交互决定见[统一工作台](../architecture/2026-12-19-unified-workbench.md)。
 
 ### 终端会话与传输

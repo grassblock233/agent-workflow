@@ -135,13 +135,12 @@ export type TeamTaskView = {
   depends: string[];
   /** 计划推荐的负责人名称；实际负责人见 owner。 */
   member: string;
-  tree: string;
   target: string;
   verification: string;
   revision: number;
   progress?: string;
   assignment?: string;
-  sha?: string;
+  result?: string;
   /** 运行时任务的来源，补充任务不进入已批准计划摘要。 */
   source?: string;
   creator?: string;
@@ -171,13 +170,12 @@ export type TeamNoticeView = {
 export type { ReviewDetails, ReviewReply, ReviewIssue, RevisionScope } from '@weave/tool';
 export type TeamBoardView = {
   reviews?: {
-    slot: string; candidate: string; text: string; verdict: string; passed: boolean;
+    slot: string; generation: number; text: string; verdict: string; passed: boolean;
     checks?: import('@weave/tool').RevisionCheck[];
     issues?: import('@weave/tool').ReviewIssue[];
     evidence: import('@weave/tool').ReviewDetails['evidence'];
     reply?: import('@weave/tool').ReviewReply;
     scope?: import('@weave/tool').RevisionScope;
-    changes?: string[];
   }[];
   frame: string;
   owner: string;
@@ -187,7 +185,6 @@ export type TeamBoardView = {
     id: string;
     version: number;
     reason: string;
-    reuse?: string;
     digest: string;
     /** 本版本计划调用的实例调用 ID，用于回看编排器过程。 */
     invocation?: string;
@@ -213,18 +210,12 @@ export type TeamBoardView = {
     tasks: TeamTaskView[];
     assignments: {
       id: string; member: string; task?: string; invocation?: string; started: number; ended?: number;
-      text?: string; blocked?: string; released?: string; sha?: string; unchanged?: boolean;
+      text?: string; blocked?: string; released?: string; result?: string;
     }[];
     messages: {
       id: string; from: string; to: string; sequence: number; body: string;
       sentAt?: string; wake: boolean; task?: string; delivered?: string; kind?: string; replyTo?: string;
     }[];
-  }[];
-  trees: {
-    id: string; generation: number; version: number; branch: string; path: string; head: string;
-    /** Team generation that owns this lease when the same logical tree is leased again. */
-    team?: string;
-    writer?: string; reason?: string; removed?: boolean;
   }[];
 };
 export type Snapshot = Summary & {
@@ -240,7 +231,6 @@ export type Snapshot = Summary & {
     context?: { value: number; window: number; input: number; occupancy: number };
   };
   discussion: Trace[];
-  deliveries?: import('./delivery').ReviewedDelivery[];
   cleanup?: string[];
   workflow: Workflow;
   workspace: Workspace;

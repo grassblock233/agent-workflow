@@ -13,12 +13,11 @@ export type TeamConsultData = {
     owner?: string;
     member: string;
     depends: string[];
-    sha?: string;
+    result?: string;
     blocker?: string;
     wait?: string;
     [key: string]: unknown;
   }[];
-  worktrees: { id: string; writer?: string; reason?: string; team?: string }[];
 };
 
 export type TeamDriverConfig = {
@@ -86,8 +85,8 @@ export function teamDriver(config: TeamDriverConfig) {
       ['summary', '仅总结任务'],
       ['work', '按已认领任务执行'],
       ['wake', '这是协调调用'],
-      ['consult', 'worktrees\\":'],
-      ['plan', '当前草稿与可复用候选'],
+      ['consult', '通过 send_message 直接答复成员'],
+      ['plan', '当前草稿'],
     ] as const;
     let kind: (typeof kinds)[number][0] = 'plan';
     let position = -1;
@@ -144,7 +143,7 @@ export function teamDriver(config: TeamDriverConfig) {
     if (kind === 'consult') {
       if (isToolResult)
         return config.consultAfter ? config.consultAfter(r) : answer(config.consultText ?? '已协调');
-      const text = promptWith(r, '"worktrees":');
+      const text = promptWith(r, '通过 send_message 直接答复成员');
       const data = JSON.parse(text.split('\n').at(-1)!) as TeamConsultData;
       const result = await config.consult(data, r);
       return Array.isArray(result) ? answer('', ...result) : result;

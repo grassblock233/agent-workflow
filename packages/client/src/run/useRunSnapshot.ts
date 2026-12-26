@@ -123,7 +123,7 @@ export function useRunSnapshot(
         }
         return;
       }
-      if (name === 'delivery.changed' || name === 'workspace.policy') {
+      if (name === 'workspace.policy') {
         void load();
         return;
       }

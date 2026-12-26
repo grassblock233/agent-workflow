@@ -6,14 +6,12 @@ import type { Reply, Request } from '@weave/llm-api';
 import { answer, call, scripted } from './model';
 
 const [root, workspaceId, workflowId, stop] = process.argv.slice(2);
-const tree = stop === 'merge' ? 'target' : 'shared';
 const HANDOFF = '移交说明';
-const task = (id: string, treeId: string, depends: string[]) =>
+const task = (id: string, depends: string[]) =>
   call(
     'create_task',
     {
       id,
-      tree: treeId,
       depends,
       member: id,
       title: id,
@@ -73,14 +71,14 @@ const team = async (r: Request): Promise<Reply> => {
       return answer(
         '',
         call('write_file', { path: 'B.txt', content: '接口正文' }),
-        call('submit_task_result', { files: ['B.txt'] }),
+        call('submit_task_result', { result: '已实现' }),
       );
     if (step === 1) return answer('完成B');
   }
   if (id === 'C') {
     if (!step) {
       if (stop === 'inbox') return answer('', call('wait_agent'));
-      return answer('', call('submit_task_result', { files: [] }));
+      return answer('', call('submit_task_result', { result: '已实现' }));
     }
     if (step === 1) return answer('完成C');
   }
@@ -90,8 +88,8 @@ const { client } = scripted(
   answer(
     '',
     ...['B', 'C'].map((name) => call('create_agent', { name, template: 'executor' }, 'member' + name)),
-    task('B', 'shared', []),
-    task('C', tree, ['B']),
+    task('B', []),
+    task('C', ['B']),
     call('finalize_plan'),
   ),
   answer('计划'),
@@ -99,7 +97,6 @@ const { client } = scripted(
 );
 const s = new Service({
   filename: join(root, 'db'),
-  worktrees: join(root, 'worktrees'),
   templates: resolve('templates'),
   client: (m) => ({ ...client, model: m }),
 });
@@ -115,33 +112,18 @@ s.db.save = (write) => {
       process.exit(73);
     }
   }
-  if (write.type === 'operation.confirmed' && ['commit', 'merge', 'changed'].includes(stop)) {
-    const op = Object.values(job.operations).find(
-      (o) =>
-        o.kind === 'git' &&
-        o.status === 'confirmed' &&
-        (stop === 'merge' ? String(o.intent.step).startsWith('merge-') : o.intent.step === 'commit'),
-    );
-    if (op) {
-      writeFileSync(join(root, 'checkpoint.json'), JSON.stringify({ runId: write.id, op }));
-      process.exit(73);
-    }
-  }
   return save(write);
 };
-let assignments = 0;
 s.events.publish = (e) => {
   if (!('seq' in e)) return;
-  const assigned = e.type === 'worktree.assigned' && ++assignments === 2;
   const hit =
-    (stop === 'handoff' && assigned) ||
+    (stop === 'handoff' && e.type === 'agent.created' && s.snapshot(e.runId).boards?.[0].teams[0]?.assignments.some(a=>a.task==='C')) ||
     (stop === 'judge' && e.type === 'judge.replied') ||
     (stop === 'transition' &&
       e.type === 'node.completed' &&
       s.snapshot(e.runId).graph.feedbackCounts?.judge === 1) ||
     (stop === 'inbox' &&
-      assignments === 2 &&
-      s.snapshot(e.runId).boards?.[0].teams[0].messages.some(
+      s.snapshot(e.runId).boards?.[0].teams[0]?.messages.some(
         (m) => m.body === HANDOFF && m.delivered,
       ));
   if (hit) {

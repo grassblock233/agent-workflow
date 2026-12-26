@@ -9,11 +9,10 @@ export type ReviewIssue = {
   locations: { path: string; line?: number }[];
   evidenceRefs: string[];
   previousIssueId?: string;
-  inheritedRisk?: string;
 };
 export type ReviewBinding = {
   runId: string; frameId: string; judgeSlotId: string; reviewId: string;
-  candidateSha: string; designDigest: string; round: number;
+  designDigest: string; round: number;
 };
 export type RevisionCheck = { revisionId: string; resolved: boolean; evidenceRefs: string[]; result: string };
 export type ReviewDetails = {
@@ -34,7 +33,7 @@ export type ReviewReply = {
   generalInstruction?: string;
 };
 export type RevisionScope = {
-  sha: string; tasks: { id: string; issueId?: string; text: string; location?: string; acceptance?: string; instruction?: string }[];
+  tasks: { id: string; issueId?: string; text: string; location?: string; acceptance?: string; instruction?: string }[];
   generalInstruction?: string;
 };
 export type Question = {

@@ -35,7 +35,7 @@ function hostFor(root: string, options: { manifest?: boolean; missing?: boolean 
         if (query.runId === 'escape') return { ok: true, path: '/etc/passwd' };
         return { ok: false, code: 'REVEAL_PATH_NOT_FOUND' };
       }
-      return { ok: false, code: 'ARTIFACT_NOT_FOUND' };
+      return { ok: false, code: 'RUN_NOT_FOUND' };
     },
   };
 }
@@ -154,7 +154,7 @@ test('定位参数校验拒绝未知种类、缺失标识与超长对象', () =>
     runId: 'r1',
   });
   assert.equal(validateRevealItem({ kind: 'directory' }), null);
-  assert.equal(validateRevealItem({ kind: 'delivery', artifactId: 'bad id' }), null);
+  assert.equal(validateRevealItem({ kind: 'delivery', artifactId: 'retired' }), null);
   assert.equal(validateRevealItem({ kind: 'project', projectId: '' }), null);
   assert.equal(validateRevealItem({ kind: 'project', projectId: 'x'.repeat(129) }), null);
 });

@@ -191,7 +191,7 @@ export function TextEdgeEditor({
                   <label><input type="checkbox" checked={policy.additions !== false}
                     onChange={e => setPolicy({...policy, additions:e.target.checked})}/>允许补充任务</label>
                   <label><input type="checkbox" checked={!!policy.acceptRisk}
-                    onChange={e => setPolicy({...policy, acceptRisk:e.target.checked})}/>允许接受风险和未受审结束</label>
+                    onChange={e => setPolicy({...policy, acceptRisk:e.target.checked})}/>允许接受风险和当前结果</label>
                 </>}
               </>}
               {body.size > 0 && (

@@ -147,7 +147,6 @@ export const builtinTypes = [
   'Tool',
   'Agent',
   'Subgraph',
-  'GitWorktree',
 ];
 const resource = (v: unknown) => typeof v === 'string' || (!!v && typeof v === 'object' && !Array.isArray(v));
 export const builtinRecords: Record<string, (v: unknown) => boolean> = {
@@ -157,7 +156,6 @@ export const builtinRecords: Record<string, (v: unknown) => boolean> = {
   Tool: resource,
   Agent: resource,
   Subgraph: resource,
-  GitWorktree: resource,
 };
 export const allRecords = (records: Record<string, (v: unknown) => boolean> = {}) => ({
   ...builtinRecords,
@@ -535,7 +533,7 @@ export function validate(
           return matches.length === 1 && matches[0].kind === 'data' ? matches[0].from : undefined;
         };
         const review = upstream(a, from!.config.passThrough);
-        const owner = review && upstream(review[0], 'candidate');
+        const owner = review && upstream(review[0], 'summary');
         const design = upstream(b, 'design');
         if (!policy || typeof policy !== 'object' || Array.isArray(policy) ||
             Object.keys(policy).some(k => !['initial','additions','acceptRisk'].includes(k)) ||

@@ -157,7 +157,6 @@ export function isDesktop(): boolean {
 const revealErrorText: Record<string, string> = {
   INVALID_ARGUMENT: '定位参数不完整，未打开文件管理器。',
   REVEAL_FORBIDDEN: '只能定位当前工程内的文件。',
-  REVEAL_NOT_LOCAL: '该交付项还没有本机文件，请先下载后再定位。',
   REVEAL_NOT_FOUND: '没有找到已生成或已确认的本机文件。',
   REVEAL_FAILED: '无法在文件管理器中显示，请稍后重试。',
   HOST_UNAVAILABLE: '桌面服务暂时不可用，请稍后重试。',

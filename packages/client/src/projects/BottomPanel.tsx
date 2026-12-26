@@ -1,8 +1,6 @@
-import { useErrorToast } from '../primitives/SuccessToasts';
 import { useEffect, useMemo, useState } from 'react';
 import type { Catalog, ProjectInfo } from '@weave/contracts';
 import type { RepairTarget } from './dependencyRepair';
-import { ProjectGitTask, type ProjectGitState } from './ProjectGit';
 import { status, type NodeCatalog } from '../api/index';
 import { projects } from '../api/projects';
 import Icon, { type IconName } from '../primitives/Icon';
@@ -30,7 +28,6 @@ const bottomTabs: {
 type Props = {
   project: ProjectInfo;
   catalog?: Catalog;
-  git?: ProjectGitState;
   projectId: string;
   nodes?: NodeCatalog;
   tab: BottomTab;
@@ -42,7 +39,6 @@ type Props = {
   snapshot?: boolean;
   validation?: string;
   /** Re-read the bound run snapshot. */
-  onRefreshRun?: () => void;
   /** Open a project-wide pending item: switch workflow, locate frame/node, reopen question/approval. */
   onOpenPending?: (item: BottomPending) => void;
   /** Focus a node inside a run (current or another workflow). */
@@ -80,7 +76,6 @@ export default function BottomPanel({ collapsed, ...props }: Props & { collapsed
 }
 
 function PanelContent({
-  git,
   project,
   catalog,
   projectId,
@@ -92,7 +87,6 @@ function PanelContent({
   run,
   snapshot = false,
   validation,
-  onRefreshRun,
   onOpenPending,
   onFocusRun,
 }: Props) {
@@ -138,8 +132,7 @@ function PanelContent({
     };
   }, [projectId, run?.id, pendingCounts, snapshot]);
 
-  const gitTask = !snapshot && git?.reason ? git : undefined;
-  const pendingTotal = bottomPendingTotal(project.runs, run) + (gitTask ? 1 : 0);
+  const pendingTotal = bottomPendingTotal(project.runs, run);
   const pendingList = useMemo(() => {
     const items = new Map<string, BottomPending>();
     const add = (snapshotRow: RunSnapshot) => {
@@ -159,7 +152,6 @@ function PanelContent({
     : project.runs.filter((item) => item.pending > 0 && !loadedPendingRuns.has(item.id));
 
   const issues = issuesFor(project, run, nodes, catalog);
-  const report = useErrorToast();
 
   function issueAction(issue: BottomIssue) {
     if (issue.repair) {
@@ -221,7 +213,7 @@ function PanelContent({
       </header>
       <div className="studio-bottom-body" id="studio-bottom-panel" role="tabpanel">
         {tab === 'pending' &&
-          (gitTask || pendingList.length || pendingRunsNotLoaded.length ? (
+          (pendingList.length || pendingRunsNotLoaded.length ? (
             <>
               {snapshot && (
                 <p className="studio-bottom-note">只读快照仅显示记录时的待处理事项，不能在此回答或审批。</p>
@@ -231,7 +223,6 @@ function PanelContent({
                   当前工程待处理 {pendingTotal} 项。点击运行条目可定位到所属节点或问题。
                 </p>
               )}
-              {gitTask && <ProjectGitTask state={gitTask} />}
               <div className="studio-log-list">
                 {pendingList.map((item) => {
                   const content = (
@@ -289,18 +280,6 @@ function PanelContent({
         {tab === 'issues' && (
           <>
             {validation && <p className="proj-alert">草稿校验 · {validation}</p>}
-            {!snapshot && run?.status === 'paused' && run.reason === 'GIT_BASE_UNAVAILABLE' && (
-              <div>
-                <button className="proj-btn" type="button" onClick={async () => {
-                  try {
-                    await projects.retryRecovery(projectId);
-                    onRefreshRun?.();
-                  } catch (error) {
-                    report((error as Error).message);
-                  }
-                }}>重新核对工程 Git</button>
-              </div>
-            )}
             {run && (
               <div className="studio-bottom-title">
                 <span>

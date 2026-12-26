@@ -15,7 +15,7 @@ import {
   type MemberSpec,
   type Team,
 } from './board';
-import { quiesceAssignment, quiesceTeam } from './leases';
+import { stopAssignment, stopTeam } from './lifecycle';
 import {
   checked,
   supplementMember,
@@ -53,7 +53,6 @@ export async function consult(
         team: { id: t.id, generation: t.generation, status: t.status, wakes: t.wakes },
         ...teamView(b, t),
         tasks: t.tasks.map((task) => taskView(t, task)),
-        worktrees: worktreeView(b),
       }),
     beforePrepare: (agent, invocation) => {
       if (!t.invocations?.includes(invocation.id)) (t.invocations ??= []).push(invocation.id);
@@ -80,28 +79,12 @@ function teamView(b: ExecutionBoard, t: Team) {
     })),
   };
 }
-function worktreeView(b: ExecutionBoard) {
-  return b.leases.map((lease) => ({
-    id: lease.id,
-    team: lease.team,
-    version: lease.tree.version,
-    branch: lease.tree.branch,
-    path: lease.tree.path,
-    head: lease.tree.head,
-    writer: lease.writer,
-    reason: lease.reason,
-    removed: lease.tree.removed,
-  }));
-}
-
 // Keep the execution-time tool definitions stable across turns in the same supervisor history.
-// The host checks the current phase and lease again at dispatch time.
 export function supervisorTools(
   rt: TeamRuntime,
   ctx: Execution,
   b: ExecutionBoard,
   t: Team,
-  conflict?: { writable: (path: string) => boolean; block: (reason: string) => void },
 ) {
   const member = (id: string) => t.members.find((m) => m.id === id);
   const stop = (memberId: string) => {
@@ -112,36 +95,23 @@ export function supervisorTools(
   };
   const definition = supervisorDefinition(rt, ctx.node.config);
   const grantedTools = (definition.tools ?? []).filter((name) =>
-    ['read_file', 'grep', 'glob', 'ask_user', 'write_file'].includes(name),
+    ['read_file', 'grep', 'glob', 'ask_user'].includes(name),
   );
   return {
     definition: constrained(definition),
     grantedTools,
-    permitted(name: string, args: unknown) {
-      if (name === 'write_file') return !!conflict?.writable((args as { path: string }).path);
-      if (name === 'report_blocker') return !!conflict;
+    permitted(name: string) {
       return (
         t.status === 'active' ||
         grantedTools.includes(name) ||
-        ['list_agents', 'list_tasks', 'list_worktrees', 'collect_agent'].includes(name)
+        ['list_agents', 'list_tasks', 'collect_agent'].includes(name)
       );
     },
     extra: () => [
-      checked<{ reason: string }>(
-        'report_blocker',
-        '报告不能安全解决的合并冲突。',
-        schema({ reason: nonempty }),
-        ({ reason }) => {
-          if (!conflict) throw Error('NO_CONFLICT');
-          conflict.block(reason);
-          return '已登记';
-        },
-      ),
       checked('list_agents', '成员、编排器与用户地址。', schema({}), () => teamView(b, t)),
       checked('list_tasks', '查看共享任务板、实际负责人、等待与阻塞原因。', schema({}), () =>
         t.tasks.map((task) => taskView(t, task)),
       ),
-      checked('list_worktrees', '查看逻辑工作树和写入者。', schema({}), () => worktreeView(b)),
       checked<{ to: string; body: string; wake?: boolean; task?: string; replyTo?: string }>(
         'send_message',
         'to 填成员列表中的 id 或 user，不能填成员名称或任务编号；wake 为 false 时仅通知。',
@@ -186,7 +156,7 @@ export function supervisorTools(
       ),
       define<{ task: string; member: string; revision?: number; reason?: string }>(
         'reassign_task',
-        '改派任务。先停止旧执行、核对现场并回收写入权，再变更负责人；现场待核验时拒绝交接。',
+        '改派任务。停止旧调用后变更负责人，保留工作区修改。',
         schema(
           {
             task: nonempty,
@@ -206,15 +176,13 @@ export function supervisorTools(
               ? t.assignments.find((a) => a.id === task.assignment && a.ended === undefined)
               : undefined;
             if (active) {
-              const stopped = await quiesceAssignment(
+              await stopAssignment(
                 rt,
-                ctx,
                 b,
                 t,
                 active,
                 '改派给 ' + (member(input.member)?.name ?? input.member),
               );
-              if (!stopped.ok) return fail(stopped.code ?? 'EFFECT_UNKNOWN', { task: taskView(t, task) });
             }
             // 停止旧调用会结束旧分派并递增任务修订；此时归属校验已使用调用方给出的修订。
             const next = reassignTask(b, t, input.task, input.member);
@@ -230,7 +198,6 @@ export function supervisorTools(
         title: string;
         description: string;
         member?: string;
-        tree: string;
         depends: string[];
         target: string;
         verification: string;
@@ -246,7 +213,6 @@ export function supervisorTools(
             title: nonempty,
             description: nonempty,
             member: nonempty,
-            tree: nonempty,
             depends: strings,
             target: nonempty,
             verification: nonempty,
@@ -254,7 +220,7 @@ export function supervisorTools(
             assignee: nonempty,
             basis: nonempty,
           },
-          ['id', 'title', 'description', 'tree', 'depends', 'target', 'verification', 'basis'],
+          ['id', 'title', 'description', 'depends', 'target', 'verification', 'basis'],
         ),
         (input, ctx) => {
           try {
@@ -279,7 +245,7 @@ export function supervisorTools(
       ),
       define<{ member: string }>(
         'stop_agent',
-        '停止当前分派并保留成员；任务保持未核实，团队进入阻塞。',
+        '停止当前分派并保留成员；任务保持未完成，团队进入阻塞。',
         schema({ member: nonempty }),
         async ({ member: id }) => {
           try {
@@ -288,8 +254,7 @@ export function supervisorTools(
             if (m.status === 'released') return ok(m.status);
             const active = stop(m.id);
             if (active) {
-              const stopped = await quiesceAssignment(rt, ctx, b, t, active, '分派中止');
-              if (!stopped.ok) return fail(stopped.code ?? 'EFFECT_UNKNOWN', { task: active.task });
+              await stopAssignment(rt, b, t, active, '分派中止');
             }
             t.status = 'blocked';
             t.blockReason = '分派中止';
@@ -301,7 +266,7 @@ export function supervisorTools(
       ),
       define<{ member: string }>(
         'remove_agent',
-        '停止分派并回收本代成员；未完成任务回到待认领，现场待核验时拒绝移除。',
+        '停止分派并回收本代成员；未完成任务回到待认领。',
         schema({ member: nonempty }),
         async ({ member: id }) => {
           try {
@@ -310,8 +275,7 @@ export function supervisorTools(
             if (m.status === 'released') return ok(m.status);
             const active = stop(m.id);
             if (active) {
-              const stopped = await quiesceAssignment(rt, ctx, b, t, active, '成员移除');
-              if (!stopped.ok) return fail(stopped.code ?? 'EFFECT_UNKNOWN', { task: active.task });
+              await stopAssignment(rt, b, t, active, '成员移除');
             }
             releaseOwnedTasks(t, m.id);
             await rt.releaseRole(m.instance, b.slot);
@@ -325,12 +289,11 @@ export function supervisorTools(
       ),
       define<{ reason: string }>(
         'request_replan',
-        '停止当前工作、核对并回收写入权后申请重新规划。现场待核验时失败并保持隔离。',
+        '停止当前工作并重新规划，保留工作区修改。',
         schema({ reason: nonempty }),
         async ({ reason: why }) => {
           try {
-            const stopped = await quiesceTeam(rt, ctx, b, t, why);
-            if (!stopped.ok) return fail(stopped.code ?? 'EFFECT_UNKNOWN', { task: stopped.task });
+            await stopTeam(rt, b, t, why);
             t.status = 'blocked';
             t.blockReason = why;
             t.replanRequest = why;

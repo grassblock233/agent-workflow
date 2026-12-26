@@ -35,11 +35,11 @@
 | [画布与运行控制](guides/canvas.md) | 参考 | 工具栏、节点状态、并行锁定、结束后编辑及再次启动 |
 | [侧卡与 Agent 过程](guides/inspector.md) | 参考 | 四个页签、单人和多人记录、节点轮次回看、折叠分组、实时滚动、主画布团队子图与计划/团队查看 |
 | [提问、待处理与交付](guides/interactions.md) | 参考 | 问题卡、跨工作流排队、审批、异常及输出 |
-| [工程 Git 变更](guides/workspace.md) | 参考 | 目录变更清单、仓库与首次提交待处理 |
+| [工程 Git 变更](guides/workspace.md) | 参考 | 只读清单与空状态 |
 | [界面参考图与标注](guides/screenshots.md) | 参考 | 界面参考图及其对应的操作区域 |
 | [工程工作台](guides/workbench.md) | 参考 | 欢迎页、工程外壳、侧栏与标签、资源库页面、设置、路由与键盘 |
 | [工程与欢迎页](guides/projects.md) | 参考 | 工程目录、创建与打开、模板、本机状态、迁移与锁 |
-| [从空白图到受审交付](guides/run-and-deliver.md) | 教程 | 文本流程、角色协作、审批、交付与技能使用 |
+| [从空白图到独立审查](guides/run-and-deliver.md) | 教程 | 文本流程、角色协作、审批、交付与技能使用 |
 | [图标规范](reference/icons.md) | 参考 | 图标来源与使用约束 |
 
 ### 2.2 数据与执行
@@ -87,11 +87,8 @@ flowchart TD
     Core -->|工程资源与运行镜像| Proj("projects · 工程管理")
     Proj --> Files[(".weave · 工程目录")]
     Core --> R("runtime · 节点执行环境")
-    Core --> Del("delivery · 受审交付")
-    Del --> Git[("Git · 受审提交")]
     Core --> DB[("dao · SQLite")]
     Proj --> DB
-    Del --> DB
     Core --> Log("log · 轨迹与诊断")
     Core --> W("workflow · 图调度")
     W -->|调用已注册处理器| R
@@ -110,14 +107,14 @@ flowchart TD
     M -.-> Planner("编排 Agent")
     Planner -.->|提交并校验| Plan["正式任务计划"]
     Plan -.->|按配置确认| Graph["激活团队"]
-    Graph -.->|分配 Git 工作树| Coder("编码 Agent")
-    Coder -.-> Result["宿主合并团队提交"]
+    Graph -.->|认领任务| Coder("编码 Agent")
+    Coder -.-> Result["成员报告结果"]
     Result -.-> Review["编排器总结与独立审查"]
 
     classDef component fill:#edf3ff,stroke:#91afff,color:#203659
     classDef state fill:#f3edff,stroke:#ad91ec,color:#49306e
-    class UI,H,R,Proj,Del,Core,Log,W,M,A,P,L,T,F,Q,Planner,Coder component
-    class DB,Git,Files,C state
+    class UI,H,R,Proj,Core,Log,W,M,A,P,L,T,F,Q,Planner,Coder component
+    class DB,Files,C state
 ```
 
 编排器和执行成员分别保留上下文。依赖调度只读取[获准计划](development/architecture.md#3-工作流之间的调用)。
@@ -150,7 +147,7 @@ flowchart TD
 | --- | --- | --- |
 | [需求分析](../templates/workflows/requirement-analysis/text.json) | [主持式讨论](../packages/workflow-modules/docs/multi-agent-debate.md) · [审查与退回](../packages/workflow-modules/docs/requirement-analysis.md) | [完整正文](backend/agent-prompt-sources.md#3-运行输入) |
 | [群聊](../templates/workflows/group-chat/text.json) | [群聊](../packages/workflow-modules/docs/group-chat.md) · [主持式讨论](../packages/workflow-modules/docs/multi-agent-debate.md) | 公开记录与汇总结论 |
-| [Agent 动态执行](../templates/workflows/agent-execution/text.json) | [Agent 执行](../packages/workflow-modules/docs/agent-execution.md) | 执行结果包含编排器总结和审查结论，受审交付见下行 |
-| [任务执行](../templates/workflows/task-execution/text.json) | [任务计划](../packages/workflow-modules/docs/task-planning.md) · [工作树与独立审查](../packages/workflow-modules/docs/task-execution.md) | [受审文件](backend/api.md#10-仓库和受审文件) · [应用到当前分支](backend/api.md#11-应用到当前分支) |
+| [Agent 动态执行](../templates/workflows/agent-execution/text.json) | [Agent 执行](../packages/workflow-modules/docs/agent-execution.md) | 执行结果包含编排器总结和审查结论 |
+| [任务执行](../templates/workflows/task-execution/text.json) | [任务计划](../packages/workflow-modules/docs/task-planning.md) · [共享工作区与独立审查](../packages/workflow-modules/docs/task-execution.md) | [任务结果](backend/api.md#11-任务结果) |
 
 工程工作台的组合操作见[工程工作台](guides/workbench.md)，端到端验收见[工作台验收场景](development/acceptance.md)；运行模板与资源准备见[从启动到回看](guides/walkthrough.md)。

@@ -386,12 +386,10 @@ test('SSE 辅助：事件清单、流地址、重连延迟、轮询间隔与 tra
     'snapshot.required',
     'stream.gap',
     'stream.delta',
-    'delivery.changed',
     'workspace.policy',
     'run.completed',
     'node.waiting',
     'team.activated',
-    'worktree.assigned',
     'judge.replied',
     'interaction.answered',
   ])

@@ -109,7 +109,6 @@ export function portColor(type: string) {
     case 'Tool':
     case 'Agent':
     case 'Subgraph':
-    case 'GitWorktree':
       return 'var(--port-resource)';
     default:
       return 'var(--port-record)';

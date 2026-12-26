@@ -40,7 +40,6 @@ const s = new Service({
   templates: resolve('templates'),
   filename: join(root, 'db'),
   stateDir: join(root, 'state'),
-  worktrees: join(root, 'trees'),
   client: (m) => ({ ...fixture.client, model: m }),
   defaults: {
     provider: { name: 'fixture', baseURL: model.baseURL, protocol: 'chat' },

@@ -78,12 +78,12 @@ test('环境变量白名单，截断有提示', async (t) => {
   assert.ok(Array.from(r.modelContent).length <= 30000);
 });
 
-test('指定工作树时越界目录在审批和免审批两种模式下均被预检拒绝', async (t) => {
+test('限制工作目录时越界目录在审批和免审批两种模式下均被预检拒绝', async (t) => {
   const { run } = await setup(t, undefined, true);
   for (const ask of [false, true]) {
     const result = await run({ command: 'echo ok', cwd: '..' }, 'shell', ask);
     assert.equal(result.status, 'error');
-    assert.match(JSON.stringify(result), /CWD_OUTSIDE_WORKTREE/);
+    assert.match(JSON.stringify(result), /CWD_OUTSIDE_WORKSPACE/);
   }
   assert.equal((await run({ command: 'echo ok', cwd: '.' })).status, 'success');
 });

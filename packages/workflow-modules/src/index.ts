@@ -6,5 +6,5 @@ export function modules(rt?: ModuleRuntime) {
 export { executeTeam, exitTeams } from './team/execute';
 export type { ExecutionBoard } from './team/plan';
 export { reviewDefinition, stage as executionStage, verifyDecision } from './team/stages';
-export { endBoard } from './team/leases';
+export { endBoard } from './team/lifecycle';
 export { userMessage } from './team/board';

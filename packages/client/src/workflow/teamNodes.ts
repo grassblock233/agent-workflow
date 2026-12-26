@@ -33,7 +33,7 @@ export const teamNodes: NodeType[] = [
       mode: 'normal',
       stage: 'review',
       template: 'reviewer',
-      inputs: [design, { id: 'candidate', label: '候选说明' }],
+      inputs: [design, { id: 'summary', label: '编排器总结' }],
     },
   },
 ].map((node) => ({

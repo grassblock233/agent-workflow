@@ -29,7 +29,7 @@ export type Extensions = {
   modules?: (runtime?: Runtime) => Record<string, Handler>;
 };
 const toolRegistry = new Registry([
-  ...createFileTools({ cwd: '.' }, undefined, 'workflow'),
+  ...createFileTools({ cwd: '.' }, 'workflow'),
   askUser(),
   ...createShellTools({
     cwd: '.',

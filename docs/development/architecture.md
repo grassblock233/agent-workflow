@@ -17,16 +17,12 @@ flowchart TD
     Core -->|工程资源与运行镜像| Proj["projects · 工程管理"]
     Proj --> Files[(".weave · 工程目录")]
     Core -->|组装执行环境| R["runtime · 节点执行环境"]
-    Core -->|受审交付| Del["delivery · 受审交付"]
     Core --> W["workflow · 图调度"]
     Core --> D["dao · 运行存储"]
     Core --> Log["log · 轨迹与诊断"]
     Core --> Term["terminal · 工程终端"]
     D --> DB[(SQLite)]
     Proj --> D
-    Del --> D
-    Del --> M
-    Del --> Git[("Git · 受审提交")]
     W -.->|提交检查点回调| Core
     W -.->|调用已注册处理器| R
     R --> M["workflow-modules · 复杂流程"]
@@ -45,8 +41,8 @@ flowchart TD
     Team -.->|调用宿主能力| R
     classDef main fill:#edf2ff,stroke:#88a7ef,color:#203659
     classDef store fill:#f3edff,stroke:#aa8ce8,color:#49306e
-    class Core,Proj,R,Del,W,M,A,T,Team main
-    class D,DB,Files,Git,C store
+    class Core,Proj,R,W,M,A,T,Team main
+    class D,DB,Files,C store
 ```
 
 实线表示运行时调用或消息传递。虚线表示宿主注入的能力，包括运行存储接口和可选的角色管理操作。工具执行结果由 Agent 按调用 ID 写回自己的上下文。
@@ -56,7 +52,7 @@ flowchart TD
 | 应用 | Core 接收命令、绑定本次资源并提交检查点 | 启动或唤醒运行后，向界面返回已提交状态 |
 | 执行环境 | Runtime 解析处理器，在派发时核对工作区、模型与工具授权 | 向图引擎返回节点结果或等待位置 |
 | 工作流 | Workflow 判断依赖、选择分支、调度子图 | 节点完成后检查输出，再推进下游 |
-| 工作流模块 | TypeScript 代码决定议题、下一位发言人、计划校验或工作树准备 | 返回结果、保存等待位置或报告失败 |
+| 工作流模块 | TypeScript 代码决定议题、下一位发言人、计划校验或任务分派 | 返回结果、保存等待位置或报告失败 |
 | 单个 Agent | Agent Loop 决定何时请求模型、执行工具、整理上下文 | 自然结束或显式完成后交回调用结果 |
 
 ## 2. 如何选择节点
@@ -65,7 +61,7 @@ flowchart TD
 - 固定执行一次操作，使用 `tool`。挂载给 Agent 的工具仅供模型选择。
 - 用户需要改动阶段顺序或连线，使用可编辑的 `subgraph`。编排后才能确定的任务依赖也用子图，按轮次生成。
 - 内部控制依赖运行中的业务状态，使用 `module`。主持人可以换人发言，用户在画布上只需配置参与者和轮次。普通辅助函数直接留在所属模块。
-- 需要多名成员共同完成任务时使用编排器。执行者在认领任务并进入工作调用后取得相应工作树的写入权，改派或关闭前收回。
+- 编排器协调成员认领任务、并行编辑和报告结果。执行者直接使用[共享工作区](../backend/modules.md#12-编排任务板)。
 
 [图引擎](../../packages/workflow/README.md)还提供开始、结束和条件节点。工作流定义只使用注册的节点类型。角色、模型和工具在启动时绑定，运行中的权限仍由宿主核对。编辑资源不改写运行快照。取消作用于整次运行；系统暂停由运行服务在条件恢复后重新核验并继续，等待用户只阻塞相关调用。
 
@@ -81,37 +77,35 @@ flowchart TD
     PT["任务草稿、文件读取、用户提问"] --> Planner
     Planner -->|提交并校验| Plan["已提交计划"]
     Plan -->|按配置确认| Graph["激活团队"]
-    Graph -->|任务依赖就绪| Tree["执行模块准备 Git 工作树"]
-    Tree -->|任务、验收条件与工作目录| Coder["编码 Agent"]
+    Graph -->|依赖就绪并认领| Coder["编码 Agent"]
     C["编码提示词、模型与独立上下文"] --> Coder
     CT["文件与 Shell 工具"] --> Coder
-    Coder -->|在工作树中修改代码| Changes["代码变更与提交"]
+    Coder -->|直接读写| Changes["当前工作区"]
     Coder --> Report["任务总结与验证结果"]
-    Changes --> Review["宿主合并、编排器总结与独立审查"]
+    Changes --> Review["编排器总结与独立审查"]
     Report --> Review
     classDef agent fill:#edf2ff,stroke:#88a7ef,color:#203659
     class Planner,Coder agent
 ```
 
-任务依赖、负责人推荐和验证方法来自获准计划；执行期补充任务只能复用批准范围并保留原计划摘要。用户需要文件时在图中显式连接写文件节点。
+任务依赖、负责人推荐和验证方法来自获准计划；执行期补充任务只能复用批准范围并保留原计划摘要。用户需要把节点正文另存为文件时在图中显式连接写文件节点。
 
-角色原文定义稳定职责，模型请求使用按[角色与可见工具组装的系统消息](../backend/agent-prompt-sources.md#2-系统消息组装)。任务、验收要求和前置成果作为本次调用输入。每个实例独立积累上下文。画布记忆池由同一帧内的 Agent 按连线授权主动访问。程序维护依赖、版本和提交证据。审查通过后的文件从受审提交读取，更新用户分支还需要[快进确认](../backend/api.md#11-应用到当前分支)。
+角色原文定义稳定职责，模型请求使用按[角色与可见工具组装的系统消息](../backend/agent-prompt-sources.md#2-系统消息组装)。任务、验收要求和前置成果作为本次调用输入。每个实例独立积累上下文。画布记忆池由同一帧内的 Agent 按连线授权主动访问。程序维护依赖、版本和审查证据。
 
 ## 4. 包分工与源码依赖
 
-工程使用 TypeScript 严格模式、ESM 和 npm workspaces，三个应用与二十六个私有包共用根锁文件。§1 的箭头表示运行时调用。跨包从公开入口导入。只有 Core 可跨包引用 `@weave/runtime/host`。Web 只引用 Client，Server 引用 Core 与 HTTP；Core 与 HTTP 分别使用 Terminal 管理会话和挂载终端路由，客户端只保留同形类型与请求封装，不依赖 Node 终端实现。桌面应用的 Host 入口经 `@weave/server/factory` 与 `@weave/llm-api` 等公开入口装配，主进程与预加载只引用本包源码。公共请求、响应和视图类型由 Contracts 统一声明，[包边界测试](../../tests/integration/package-boundaries.test.ts)按源码解析公开入口与依赖方向。
+工程使用 TypeScript 严格模式、ESM 和 npm workspaces，三个应用与二十五个私有包共用根锁文件。§1 的箭头表示运行时调用。跨包从公开入口导入。只有 Core 可跨包引用 `@weave/runtime/host`。Web 只引用 Client，Server 引用 Core 与 HTTP；Core 与 HTTP 分别使用 Terminal 管理会话和挂载终端路由，客户端只保留同形类型与请求封装，不依赖 Node 终端实现。桌面应用的 Host 入口经 `@weave/server/factory` 与 `@weave/llm-api` 等公开入口装配，主进程与预加载只引用本包源码。公共请求、响应和视图类型由 Contracts 统一声明，[包边界测试](../../tests/integration/package-boundaries.test.ts)按源码解析公开入口与依赖方向。
 
 | 包 | 维护的能力 | 可引用的项目包 |
 | --- | --- | --- |
 | [client](../../packages/client/README.md) | 欢迎页、工程外壳、画布、群聊、审批，以及桌面导航适配器与标题栏外壳 | 以 `import type` 引用 `@weave/contracts`，从 `@weave/workflow/graph` 复用纯图校验；不依赖 Electron |
 | [contracts](../../packages/contracts/README.md) | 客户端、Core 与拆出包共用的公开请求、响应和视图类型 | 只引用 workflow、agent-node、system-prompt、tool、llm-api 的类型 |
-| [core](../../packages/core/README.md) | 应用服务、工程与运行协调、事务调度、宿主适配器、能力装配、工程终端、Git 清单与事件源 | projects、runtime、delivery、dao、workflow、workflow-modules、contracts、agent-node、tool、tool-file、llm-api、log、skill、skill-filesystem、tool-skill、mcp-client、mcp-manager、terminal |
-| [delivery](../../packages/delivery/README.md) | 受审 Git 结果核验、受审文件与差异读取 | contracts、dao、workflow-modules |
+| [core](../../packages/core/README.md) | 应用服务、工程与运行协调、事务调度、宿主适配器、能力装配、工程终端、Git 清单与事件源 | projects、runtime、dao、workflow、workflow-modules、contracts、agent-node、tool、llm-api、log、skill、skill-filesystem、tool-skill、mcp-client、mcp-manager、terminal |
 | [http](../../packages/http/README.md) | Express 应用、会话与来源校验、REST 路由、终端事件与读取、桌面只读定位查询、SSE 编码与背压 | core、terminal |
 | [projects](../../packages/projects/README.md) | 工程生命周期、跨进程工程锁、目录迁移、`.weave/` 单份资源与公开运行镜像、资源库、模板与本机状态 | contracts、dao、workflow、agent-node |
 | [runtime](../../packages/runtime/README.md) | 节点处理器注册与执行、Agent 调用宿主、成员与记忆池、图编辑、运行投影 | contracts、workflow、workflow-modules、agent-node、context、system-prompt、tool 与工具包、llm-api、log |
 | [workflow](../../packages/workflow/README.md) | 图定义、依赖、节点执行与存储接口 | 无 |
-| [workflow-modules](../../packages/workflow-modules/README.md) | 主持讨论、任务板、认领与改派、独立审查和 Git 工作树 | workflow、agent-node、tool |
+| [workflow-modules](../../packages/workflow-modules/README.md) | 主持讨论、任务板、认领与改派、独立审查和团队协作 | workflow、agent-node、tool |
 | [agent-node](../../packages/agent-node/README.md) | 实例、调用与模型步骤 | context、llm-api、system-prompt、tool |
 | [system-prompt](../../packages/system-prompt/README.md) | 基础指导与纯函数提示词组装 | 无 |
 | [context](../../packages/context/README.md) | 消息估算、压缩和历史切分 | llm-api |
@@ -147,7 +141,7 @@ flowchart TD
 
 工作台以工程目录组织工作流。`.weave/` 是工程清单、当前工作流、当前角色与公开运行镜像的持久来源；本机 SQLite 保存目录授权、供应商模型、当前全局资源与实时运行检查点。启动工程运行时，[Core](../../packages/core/README.md#工程目录与工程-api) 调用 Projects 合并本机资源与工程文件，绑定本次运行使用的资源内容，交给同一套图引擎、Agent 和工具运行时。工程标识同时是本机工作区记录 ID，目录授权和“应用到当前分支”均按该标识检查工作区。设计取舍见[工程目录决策](../../.agents/notes/implemented/architecture/2026-12-17-project-directory-model.md)。
 
-同一工程目录在 Web 服务与桌面 Host 之间由根目录跨进程锁互斥：`Projects` 持有 `ProjectLeaseRegistry`，页面编辑会话、运行、恢复、写入与目录迁移分别持有引用；写入前核对路径、锁描述符与工程清单身份。运行引用由 Core 在启动前取得并持续到终态、检查点与镜像写入或外部操作核对完成，恢复先按工程取得引用再执行文档、文件操作锁和调度恢复。具体协议、失败码与兼容边界见[工程互斥决策](../../.agents/notes/implemented/architecture/2026-12-19-project-lease-protocol.md)。
+同一工程目录在 Web 服务与桌面 Host 之间由根目录跨进程锁互斥：`Projects` 持有 `ProjectLeaseRegistry`，页面编辑会话、运行、恢复、写入与目录迁移分别持有引用；写入前核对路径、锁描述符与工程清单身份。运行引用由 Core 在启动前取得并持续到终态、检查点与镜像写入或外部操作核对完成，恢复先按工程取得引用再执行文档和调度恢复。具体协议、失败码与兼容边界见[工程互斥决策](../../.agents/notes/implemented/architecture/2026-12-19-project-lease-protocol.md)。
 
 工程创建、目录迁移、复制件检测与缺失依赖检查由 [@weave/projects](../../packages/projects/README.md) 的 `Projects` 负责，操作说明见[工程与欢迎页](../guides/projects.md)，界面见[工程工作台](../guides/workbench.md)。Core 注入目录授权、业务表单与模块元数据，并持有运行快照、轨迹归档与清理。运行操作见[画布与运行控制](../guides/canvas.md)与[运行生命周期与快照](../backend/runs.md)。
 

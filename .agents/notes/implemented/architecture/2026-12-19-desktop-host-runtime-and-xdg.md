@@ -8,6 +8,8 @@ Status: implemented
 
 ## Decision
 
+本文涉及的工作树与受审交付相关契约以[共享工作区决策](2026-12-26-shared-workspace.md)为准。其余约束继续适用。
+
 桌面平台范围见[仅支持 Linux x64](../simplification/2026-12-19-linux-only-desktop.md)。
 
 - 桌面 Host 以 Electron 的 Node 模式运行（`ELECTRON_RUN_AS_NODE=1`），入口不导入 Electron API，也可由普通 Node 启动。当前锁定的 Electron 45.8.2 在 Node 模式下报告 Node 24.24.0 与 `node:sqlite` 3.54.1，满足仓库 `engines` 的 Node >=22.13；解包应用中的 [P0-A 探针](../../../../apps/desktop/scripts/p0a.mjs) 核对运行时版本、SQLite 建表/事务/关闭重开与随包模板读取，并通过私有 IPC 启动和重启 Host。

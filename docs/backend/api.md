@@ -8,14 +8,14 @@
 
 桌面版由 Electron 主进程代理同一套接口：页面来源固定为 `weave-app://app/`，主进程只在私有内存保存 `weave_session`，页面 `GET /api/v1/session` 只取得 `csrf`，其余请求由代理补 Cookie 并按允许列表转发。桌面 Host 以 `auth: 'bridge'` 启动，还要求主进程经私有 IPC 下发的内部凭证头（`x-weave-desktop-token`）；该头不属于公开 API，普通 Web 实例忽略它，仍只接受会话 Cookie 与 CSRF。凭证错误返回 `403` 与 `BRIDGE_AUTH_REQUIRED`；代理不可达或会话建立失败时页面收到 `503` 与 `code: HOST_UNAVAILABLE`，不产生业务写入。代理路径、请求头与流式规则见[桌面应用](../../apps/desktop/README.md#通信与代理)。
 
-旧版写命令、仓库初始化、首次提交和应用交付要求 `Idempotency-Key`，超时重发时保持原键和载荷。工程路由直接执行操作，不按此键重放回执。启动工程运行后若响应丢失，先刷新运行列表核对结果，重复提交可能创建多次运行。
+旧版写命令要求 `Idempotency-Key`，超时重发时保持原键和载荷。工程路由直接执行操作，不按此键重放回执。启动工程运行后若响应丢失，先刷新运行列表核对结果，重复提交可能创建多次运行。
 
 编辑资源时校验 `expectedVersion`，它是资源当前内容的内部并发校验值，不是可选择的历史版本。创建工作流时的 `value` 包含名称、图与可选布局。全局启动传入 `workflowId` 和 `workspaceId`，工程启动由路径指定工作区。两者在活动运行去重前都拒绝 `inputs`；服务端从当前目录固定本次运行使用的资源。请求携带工作流、角色或模块版本参数时返回 `INVALID_VERSION`，不读取或生成历史定义。
 
 | 操作 | `expectedVersion` 来源 |
 | --- | --- |
 | 编辑资源、授权、初始化仓库 | 对应资源的当前 `version` |
-| 运行控制、调整 Shell 策略、应用交付 | 运行的 `version` |
+| 运行控制、调整 Shell 策略 | 运行的 `version` |
 | 草稿、正式回答、Shell 决定 | 待办的 `revision` |
 | 核对外部效果 | 对应操作的 `version` |
 
@@ -33,7 +33,7 @@
 
 打回确认使用 `review_confirmation`，唯一文本题的 `text` 传入序列化的 `ReviewReply`。外层 `expectedVersion` 对应待办版本，内层回传 `details.binding` 和唯一 `requestId`。草稿不触发动作。正式回答支持 `revise`、`recheck`、`accept_current` 和 `cancel`。修改时每个问题恰有一个决定，补充任务的正文不能为空。接受成果要求完整问题 ID 列表和理由。同版本同内容重试返回已消费的回执。快照 `boards[].reviews` 提供原报告、证据、决定和修订清单，字段见[运行契约](../../packages/contracts/src/runs.ts)。
 
-修订合并后由 `revision_scope` 单选待办绑定 `base`、`sha`、`scope`、`files`、`extra` 和 `diff`。`details.findings[]` 包含 `path`、`reason`、`impact`，行级发现还包含 `side`（原版或新版）、从 1 开始的 `line` 和 `text`。`warning` 表示覆盖不完整。客户端使用待办实际返回的选项 ID 提交，旧记录可缺少新字段。
+确认绑定 `runId`、`frameId`、`judgeSlotId`、`reviewId`、`round` 和 `designDigest`，失效回答不能推进其他轮次。
 
 ## 3. 失败与重试
 
@@ -47,7 +47,7 @@
 
 ## 5. 启动与报告
 
-[文本图](modules.md#4-文本图边界)使用 `POST /projects/:id/runs` 提交 `workflowId`，传入 `inputs` 时返回 `INVALID_RUN_INPUTS`。启动拒绝 `handoff`（`INVALID_HANDOFF`）。未初始化、没有提交、目录不是仓库根分别返回 `GIT_NOT_INITIALIZED`、`GIT_INITIAL_COMMIT_REQUIRED`、`WORKSPACE_NOT_REPOSITORY_ROOT`。绑定变化（`RUN_BINDING_CHANGED`）时刷新定义后再启动。详见[启动与执行](runs.md#2-启动与执行)。报告可同时按节点调用和角色调用过滤，`after` 为过滤后的条目偏移量。
+[文本图](modules.md#4-文本图边界)使用 `POST /projects/:id/runs` 提交 `workflowId`，传入 `inputs` 时返回 `INVALID_RUN_INPUTS`。启动拒绝 `handoff`（`INVALID_HANDOFF`）。绑定变化（`RUN_BINDING_CHANGED`）时刷新定义后再启动。详见[启动与执行](runs.md#2-启动与执行)。报告可同时按节点调用和角色调用过滤，`after` 为过滤后的条目偏移量。
 
 ## 6. 模板校验与权限
 
@@ -63,7 +63,7 @@
 | --- | --- |
 | 前台 Shell | 匹配同一 `process_id` 且已确认的退出记录。完全没有记录时，用户确认进程未启动或已结束后可跳过或让 Agent 重试。已有未确认记录时只能重新核对或终止 |
 | 后台 Shell、停止进程 | 重新核对或终止。停止操作核对原所有者和后台进程的退出凭证，保留真实退出原因。可能存活时拦截相同目录的同一命令 |
-| 文件 | 对照源、目标和摘要重新核对，无法确认时保留路径锁。移动后两份文件仍在时提示已复制，可核实现场后重查或终止 |
+| 文件 | 对照源、目标和摘要重新核对。移动后两份文件仍在时提示已复制，可核实现场后重查或终止 |
 | MCP | 无远端查询凭证时可重查本机记录、跳过或终止。跳过保留 `unknown` 与原有归档、删除限制，同次运行内拒绝向相同目标或连接的同一工具再次提交 |
 
 跳过与让 Agent 重试分别返回工具错误 `OPERATION_SKIPPED` 和 `AGENT_RETRY_REQUESTED`。前台命令记为 `partial`，不生成退出码。相同目录和命令的跳过项由宿主拦截。重试只返回指导，同次调用的下一条前台命令通过 `retryOf` 和 `attempt` 关联，仍须经过正常授权。独立节点和已有待办沿用原选项，旧版「按工具失败继续」仍返回 `SHELL_RESULT_UNKNOWN`。
@@ -88,37 +88,13 @@
 
 `PUT /api/v1/workspaces/:id/grants` 发布完整 `grants`，省略项取默认值。修改 `shell` 时需保留其他工具策略。收到 `workspace.policy` 时刷新工作区和运行快照。
 
-## 10. 仓库和受审文件
+## 10. Git 变更
 
-运行快照的 `deliveries` 列出受审记录。概览、文件清单、单文件、差异、预览和下载均接受 `deliveryId` 查询参数，可与 `path` 一起使用。只有一项时可以省略，多项未指定返回 `DELIVERY_ID_REQUIRED`。指定其他运行的记录或无资格的记录返回 `DELIVERY_NOT_FOUND`。
+`GET /workspaces/:id/git/changes` 只读查询工程目录的[变更清单](../development/integration.md#4-git-文件清单)，不参与运行调度。
 
-`GET /api/v1/workspaces/:id/git` 返回仓库根目录、分支、HEAD、变更与暂存文件。`missing` 表示无仓库，`unborn` 表示无首次提交，`ready` 表示已有基线。位于仓库子目录时返回 `WORKSPACE_NOT_REPOSITORY_ROOT`。
+## 11. 任务结果
 
-仅当响应含 `action` 且用户确认时，向同一路径发送 POST 请求。正文使用 `expectedVersion`、`kind` 和 `confirmation`，后两项分别取自 `action.kind` 和 `action.confirmation`。
-
-`init` 只创建仓库。`initial-commit` 基于当前暂存区创建首次提交，允许空树，不会自动暂存文件。确认绑定实际目录身份，首次提交还绑定仓库公共目录身份、分支和暂存区。现场改变导致 `GIT_STATE_CHANGED` 时，重新查询并再次确认。
-
-[交付查询](../../packages/core/README.md#受审交付)读取已通过审查的提交。单文件路径使用仓库内相对路径，拒绝空段、`.`、`..` 和 NUL。读取和单文件下载限 8 MiB 以内的普通文件，符号链接和子模块仅列出条目。含 NUL 或无法按 UTF-8 解码时 `text` 为 `null`。
-
-只有本机运行记录中的受审交付可用于仓库查询和应用。工程目录中的运行镜像用于只读回放。伪造出口字段、修改镜像或另存工作流都不能产生受审资格。
-
-预览仅接受可解码的 `.htm` 和 `.html` 文件。响应设置沙箱和内容安全策略，仅放行内联样式、数据图片与数据字体。工作台通过 `sandbox=""` 的 iframe 嵌入预览，脚本与表单提交被禁用。
-
-## 11. 应用到当前分支
-
-应用请求体中的 `deliveryId` 与查询时选择的记录一致。应用前核对交付概览的 `currentBranch`、`currentHead` 与 `sha`。只有明确确认后才向 `POST /api/v1/runs/:id/delivery/apply` 发送 `confirmed: true`、`expectedVersion`、`expectedBranch`、`expectedHead` 和 `reviewedSha`。分支使用完整引用，提交使用完整 SHA。成功响应包含 `branch`、`before`、`sha` 和 `merged`。收到 `delivery.changed` 后重新获取概览。
-
-| 概览的 `applyError` 或写入冲突 | 含义 |
-| --- | --- |
-| `WORKSPACE_READ_ONLY`、`BRANCH_REQUIRED` | 工作区不可写，或没有已提交的当前分支 |
-| `CURRENT_BRANCH_MOVED`、`DELIVERY_BRANCH_MOVED` | 当前分支或 HEAD 与确认时不同，或交付分支已偏离受审提交 |
-| `DELIVERY_BRANCH_CHECKED_OUT`、`ALREADY_APPLIED` | 正在交付分支上，或当前历史已包含受审提交 |
-| `GIT_OPERATION_IN_PROGRESS`、`DIRTY_WORKTREE` | 有未结束的 Git 操作，或仓库存在变更，包括未忽略的未跟踪文件 |
-| `UNSUPPORTED_GIT_INDEX`、`SHALLOW_REPOSITORY` | 索引含跳过检查的条目，或仓库为浅克隆 |
-| `FAST_FORWARD_REQUIRED` | 当前 HEAD 不是受审提交的祖先 |
-
-应用只允许快进，不会自动暂存、贮藏或推送。若返回 `GIT_RESULT_UNKNOWN`，先核对现场，再按[仓库写入边界](backend-design.md#4-执行目录)处理。
-
+执行成员调用 `submit_task_result`，参数如 `{"result":"已更新校验并通过测试"}`。任务板保存结果，编排器通过 `text` 向审查节点的 `summary` 传递总结。审查记录见 `boards[].reviews`。
 ## 12. 工程、资源库与连接测试
 
 工程路由以 `/api/v1/projects` 开头，由 [@weave/http](../../packages/http/README.md#工程与仓库路由)挂载；[Projects](../../packages/projects/README.md) 管理工程生命周期与资源，[Core](../../packages/core/README.md#工程目录与工程-api) 负责启动运行和查询历史，路径和请求形状以[HTTP 接口表](../../packages/http/README.md#工程与仓库路由)为准。工程目录、本机状态和迁移行为见[工程与欢迎页](../guides/projects.md)。
@@ -127,7 +103,7 @@
 
 `GET /projects/recovery` 返回本机待处理恢复列表，条目包含 `projectId`、可选 `name`/`path`、原因码 `code` 与 `message`；`POST /projects/recovery/retry` 可按 `{projectId}` 或全部重试，返回最新列表。被占用、路径失效或清单不匹配的工程在待处理期间不调度运行、不写运行镜像、不改写任务状态；解除后重试重新校验工程身份、资源版本与待核对操作，成功后同一运行只恢复一次。运行引用覆盖终态、检查点与镜像写入，等待审批、暂停或未核对外部操作时保留；关闭页面只释放编辑引用。
 
-桌面端“在文件管理器中显示”使用只读查询 `GET /projects/:id/reveal`：`kind=project` 返回工程真实目录；`kind=run` 配合 `runId` 只返回工程 `.weave/runs/` 内存在的运行镜像；`kind=delivery` 配合 `artifactId` 只返回属于该工程且状态为 `written`、`kept`、`copy` 或 `conflict` 的本机文件。越界、缺失或虚拟交付项分别返回 `REVEAL_NOT_LOCAL`、`REVEAL_PATH_NOT_FOUND` 或 `ARTIFACT_NOT_FOUND`，`kind` 与标识非法返回 `INVALID_ARGUMENT`；该路由只供桌面主进程调用，主进程仍会再次核对清单身份、真实路径与文件存在后再交给系统文件管理器，Git 受审文件继续通过下载取得。
+桌面端“在文件管理器中显示”使用只读查询 `GET /projects/:id/reveal`。`kind=project` 返回工程真实目录，`kind=run` 配合 `runId` 返回工程内存在的运行镜像。主进程核对清单身份、真实路径与文件存在后再交给系统文件管理器。
 
 模块目录为讨论节点提供分类、种类和可展开标记，内置组合另附可复制的图定义。复制后按实例中的图执行。
 
@@ -147,7 +123,7 @@
 
 模块只从编辑态的静态定义创建。运行帧和历史快照均不能另存为模块。
 
-运行快照的 `boards` 按帧和编排节点提供计划版本（含计划调用 ID）、团队代次（含协调调用 ID、就绪提示、认领、成员、任务、分派与消息）和工作树。计划交互通过待办回答，批准仅对预览版本有效。见[任务板](modules.md#12-编排任务板)。
+运行快照的 `boards` 按帧和编排节点提供计划版本（含计划调用 ID）、团队代次（含协调调用 ID、就绪提示、认领、成员、任务、分派与消息）和审查记录。计划交互通过待办回答，批准仅对预览版本有效。见[任务板](modules.md#12-编排任务板)。
 
 运行摘要的 `version` 表示快照版本。运行历史按工作流名称展示。
 

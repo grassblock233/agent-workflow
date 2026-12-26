@@ -11,4 +11,4 @@ export {
   type RuntimeLibrary,
   type RuntimeNotice,
 } from './runtime';
-export { memberShellWaits, snapshot, summary, trace, nodeTrace, canReconcile, reviewedDelivery, graph } from './projection';
+export { memberShellWaits, snapshot, summary, trace, nodeTrace, canReconcile, graph } from './projection';

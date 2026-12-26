@@ -181,7 +181,7 @@
   line-height: 1.6;
   white-space: nowrap;
 }
-.team-task-status.is-verified { border-color: var(--accent-line); background: var(--accent-soft); color: var(--ok); }
+.team-task-status.is-completed { border-color: var(--accent-line); background: var(--accent-soft); color: var(--ok); }
 .team-task-status.is-blocked { border-color: color-mix(in srgb, var(--danger) 45%, var(--line)); background: color-mix(in srgb, var(--danger) 10%, var(--surface)); color: var(--danger); }
 .team-task-status.is-waiting { border-color: var(--amber-line); background: var(--amber-soft); color: var(--amber); }
 .team-task-status.is-running { border-color: var(--accent-line); background: var(--accent-soft); color: var(--accent-strong); }
@@ -334,7 +334,7 @@
 .team-edge-pair p { margin: 0; overflow-wrap: anywhere; }
 .team-edge-pair-head { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; font-size: 12.5px; }
 .team-edge-task-pair { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; }
-.team-edge-state-label.is-verified { color: var(--ok); }
+.team-edge-state-label.is-completed { color: var(--ok); }
 .team-edge-state-label.is-blocked { color: var(--danger); }
 .team-edge-state-label.is-waiting { color: var(--amber); }
 .team-edge-state-label.is-preview { color: var(--amber); }

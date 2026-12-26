@@ -8,9 +8,11 @@ Status: implemented
 
 ## Decision
 
+本文涉及的协作中的分派、目录和文件写入以[共享工作区决策](../architecture/2026-12-26-shared-workspace.md)为准。其余约束继续适用。
+
 命令回滚保存原始对象图，通过就地恢复把 `boards`、`interactions`、`operations` 和 `shellPolicy` 还原为事务前的对象引用与内容。失败的版本冲突、旧地址或无效消息不会让正在运行的团队回调与持久化状态分叉。
 
-[closeTeam](../../../../packages/workflow-modules/src/team/execute.ts) 在关闭成员前先对全部未结束分派执行 [quiesceTeam](../../../../packages/workflow-modules/src/team/leases.ts)：逐个停止调用、核对工作树是否有未提交文件或未知操作并收回写入权。干净分派释放后进入下一版计划；任一现场存在未提交改动时清空写入权、保留租约隔离原因、把团队保持阻塞并报告「现场待核对」，不再生成下一版计划。团队收尾和阻塞重规划使用同一清理路径；结束运行时的 `endBoard` 只补充终态成员状态，不覆盖已有的隔离原因。
+[closeTeam](../../../../packages/workflow-modules/src/team/execute.ts) 在关闭成员前先对全部未结束分派执行 quiesceTeam（原 `packages/workflow-modules/src/team/leases.ts`）：逐个停止调用、核对工作树是否有未提交文件或未知操作并收回写入权。干净分派释放后进入下一版计划；任一现场存在未提交改动时清空写入权、保留租约隔离原因、把团队保持阻塞并报告「现场待核对」，不再生成下一版计划。团队收尾和阻塞重规划使用同一清理路径；结束运行时的 `endBoard` 只补充终态成员状态，不覆盖已有的隔离原因。
 
 补充成员校验有效模型，省略 `model` 时取模板默认模型并要求落在计划已批准的模型集合内。任务同时指定 `role` 与 `assignee` 时，定稿、草稿更新和运行时资格判断都要求执行者模板满足角色限制。
 

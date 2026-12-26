@@ -8,6 +8,8 @@ Status: implemented
 
 ## Decision
 
+本文涉及的工作树与受审交付相关契约以[共享工作区决策](2026-12-26-shared-workspace.md)为准。其余约束继续适用。
+
 新增只含类型的私有 workspace `@weave/contracts`，作为客户端、Core 与拆出包共用的公开数据结构来源。
 
 - `resources.ts` 定义资源、工作区、供应商、模型与节点类型；`project-model.ts` 定义工程引用、不带版本的模板摘要、模块和缺失依赖；`catalog.ts` 组合运行目录；`runs.ts` 定义运行摘要、公开快照、轨迹、归档状态、公开记忆视图与审批类型；`projects.ts` 定义工程信息、工程表单与当前资源库命令；`tools.ts` 定义工具目录、提示词预览及其请求；`delivery.ts` 定义仓库与受审文件。

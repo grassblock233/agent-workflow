@@ -401,7 +401,6 @@ async function initialize(message: InitMessage): Promise<void> {
       templates: paths.templates,
       database: paths.database,
       stateDir: paths.data,
-      worktrees: paths.worktrees,
       defaults: {
         provider: {
           name: 'DeepSeek',

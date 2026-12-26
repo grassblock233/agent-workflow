@@ -13,7 +13,6 @@ export type TaskSpec = {
   depends: string[];
   /** 计划推荐的负责人名称。运行时的实际负责人是 owner。 */
   member: string;
-  tree: string;
   target: string;
   verification: string;
   /** 可选的角色资格限制（模板名称）。 */
@@ -25,7 +24,6 @@ export type Draft = {
   members: MemberSpec[];
   tasks: (TaskSpec & { revision: number })[];
   reason: string;
-  reuse?: string;
 };
 export type Plan = Draft & {
   slot?: string;
@@ -49,7 +47,9 @@ export type Assignment = {
   member: string;
   task?: string;
   invocation?: string;
-  files?: string[];
+  result?: string;
+  report?: string;
+  taskRevision?: number;
   problem?: string;
   inboxWait?: string;
   resume?: string;
@@ -59,8 +59,6 @@ export type Assignment = {
   text?: string;
   blocked?: string;
   released?: string;
-  sha?: string;
-  unchanged?: boolean;
 };
 export type Message = {
   id: string;
@@ -89,7 +87,7 @@ export type RunTask = TaskSpec & {
   revision: number;
   progress?: string;
   assignment?: string;
-  sha?: string;
+  result?: string;
   source?: 'plan' | 'supplement' | 'supervisor';
   creator?: string;
   basis?: string;
@@ -167,7 +165,6 @@ export function startDraft(board: Board, reason: string) {
           members: structuredClone(last.members),
           tasks: structuredClone(last.tasks),
           reason,
-          ...(last.reuse && { reuse: last.reuse }),
         }
       : { members: [], tasks: [], reason });
 }
@@ -207,58 +204,41 @@ export function removeTask(board: Board, id: string, revision: number) {
 }
 function dependencies(tasks: TaskSpec[]) {
   const graph = new Map(tasks.map((t) => [t.id, t]));
-  const closure = new Map<string, Set<string>>();
+  const visited = new Set<string>();
   const pending = new Set<string>();
-  function visit(id: string): Set<string> {
-    const done = closure.get(id);
-    if (done) return done;
+  function visit(id: string) {
+    if (visited.has(id)) return;
     const task = graph.get(id);
     ensure(task, 'UNKNOWN_DEPENDENCY');
     ensure(!pending.has(id), 'CYCLIC_DEPENDENCY');
     pending.add(id);
-    const all = new Set(task.depends);
-    ensure(all.size === task.depends.length, 'DUPLICATE_DEPENDENCY');
-    for (const dep of task.depends) for (const item of visit(dep)) all.add(item);
+    ensure(new Set(task.depends).size === task.depends.length, 'DUPLICATE_DEPENDENCY');
+    for (const dep of task.depends) visit(dep);
     pending.delete(id);
-    closure.set(id, all);
-    return all;
+    visited.add(id);
   }
   for (const task of tasks) visit(task.id);
-  return closure;
-}
-function sameTreeOrdered(tasks: TaskSpec[], closure: Map<string, Set<string>>) {
-  for (let index = 0; index < tasks.length; index++) {
-    const task = tasks[index]!;
-    for (const other of tasks.slice(0, index)) {
-      if (task.tree !== other.tree) continue;
-      ensure(
-        closure.get(task.id)!.has(other.id) || closure.get(other.id)!.has(task.id),
-        'WORKTREE_CONFLICT',
-        { task: task.id, other: other.id },
-      );
-    }
-  }
 }
 export function putTask(board: Board, task: TaskSpec, expected?: number) {
   const draft = board.draft;
   ensure(draft, 'PLAN_STALE');
   if (board.revisionScope) {
-    const ids = board.revisionScope.tasks.map(t => t.id);
-    ensure(task.revisionIds?.length && task.revisionIds.every(id => ids.includes(id)) &&
-      new Set(task.revisionIds).size === task.revisionIds.length &&
-      task.files?.length && task.files.every(file => file.trim() && !file.startsWith('/') && !file.split('/').includes('..')),
-      'REVISION_SCOPE_REQUIRED');
+    const ids = board.revisionScope.tasks.map((t) => t.id);
+    ensure(
+      task.revisionIds?.length &&
+        task.revisionIds.every((id) => ids.includes(id)) &&
+        new Set(task.revisionIds).size === task.revisionIds.length &&
+        task.files?.length &&
+        task.files.every((file) => file.trim() && !file.startsWith('/') && !file.split('/').includes('..')),
+      'REVISION_SCOPE_REQUIRED',
+    );
   }
-  label(task.tree);
   label(task.id);
   ensure(
     [task.title, task.description, task.target, task.verification].every((v) => v.trim()),
     'INVALID_TASK',
   );
-  ensure(
-    !task.member || draft.members.some((m) => m.name === task.member),
-    'UNKNOWN_MEMBER',
-  );
+  ensure(!task.member || draft.members.some((m) => m.name === task.member), 'UNKNOWN_MEMBER');
   ensureRoleAssignee(draft.members, task);
   const previous = draft.tasks.find((t) => t.id === task.id);
   ensure(
@@ -274,10 +254,7 @@ export function putTask(board: Board, task: TaskSpec, expected?: number) {
   draft.tasks = tasks;
   return next.revision;
 }
-function ensureRoleAssignee(
-  members: readonly { name: string; template: string }[],
-  task: TaskSpec,
-) {
+function ensureRoleAssignee(members: readonly { name: string; template: string }[], task: TaskSpec) {
   if (!task.role || !task.assignee) return;
   const assignee = members.find((m) => m.name === task.assignee);
   if (assignee && assignee.template !== task.role)
@@ -290,20 +267,13 @@ function ensureRoleAssignee(
 export function finalize(board: Board, slot?: string) {
   const draft = board.draft;
   ensure(draft?.tasks.length, 'EMPTY_PLAN');
-  const deps = dependencies(draft.tasks);
+  dependencies(draft.tasks);
   for (const t of draft.tasks) {
-    ensure(
-      !t.member || draft.members.some((m) => m.name === t.member),
-      'UNKNOWN_MEMBER',
-    );
-    ensure(
-      !t.assignee || draft.members.some((m) => m.name === t.assignee),
-      'UNKNOWN_MEMBER',
-    );
+    ensure(!t.member || draft.members.some((m) => m.name === t.member), 'UNKNOWN_MEMBER');
+    ensure(!t.assignee || draft.members.some((m) => m.name === t.assignee), 'UNKNOWN_MEMBER');
     ensure(!t.role || draft.members.some((m) => m.template === t.role), 'UNKNOWN_ROLE');
     ensureRoleAssignee(draft.members, t);
   }
-  sameTreeOrdered(draft.tasks, deps);
   const previous = board.plans.at(-1);
   const data = {
     ...structuredClone(draft),
@@ -394,16 +364,16 @@ export function taskState(team: Team, task: RunTask) {
     ? team.assignments.find((a) => a.id === task.assignment && a.ended === undefined)
     : undefined;
   const owner = task.owner ? team.members.find((m) => m.id === task.owner) : undefined;
-  const depsVerified = task.depends.every((id) => team.tasks.some((d) => d.id === id && d.sha));
-  let state: 'verified' | 'blocked' | 'waiting' | 'running' | 'claimed' | 'ready' | 'pending';
-  if (task.sha) state = 'verified';
+  const depsCompleted = task.depends.every((id) => team.tasks.some((d) => d.id === id && d.result));
+  let state: 'completed' | 'blocked' | 'waiting' | 'running' | 'claimed' | 'ready' | 'pending';
+  if (task.result) state = 'completed';
   else if (task.blocker) state = 'blocked';
   else if (assignment && owner?.status === 'waiting') state = 'waiting';
   else if (assignment) state = 'running';
-  else if (task.owner) state = depsVerified ? 'claimed' : 'pending';
-  else if (depsVerified) state = 'ready';
+  else if (task.owner) state = depsCompleted ? 'claimed' : 'pending';
+  else if (depsCompleted) state = 'ready';
   else state = 'pending';
-  return { state, depsVerified, ownerName: owner?.name, ownerStatus: owner?.status };
+  return { state, depsCompleted, ownerName: owner?.name, ownerStatus: owner?.status };
 }
 export function taskView(team: Team, task: RunTask) {
   return { ...structuredClone(task), ...taskState(team, task) };
@@ -416,10 +386,10 @@ export function assign(board: Board, team: Team, memberId: string, taskId?: stri
   if (taskId !== undefined) {
     ensure(occupied(team) < board.limits.concurrency, 'CONCURRENCY_LIMIT');
     task = team.tasks.find((t) => t.id === taskId);
-    ensure(task && task.owner === m.id && !task.sha, 'TASK_FORBIDDEN');
+    ensure(task && task.owner === m.id && !task.result, 'TASK_FORBIDDEN');
     ensure(!task.assignment, 'TASK_ASSIGNED');
     ensure(
-      task.depends.every((id) => team.tasks.some((d) => d.id === id && d.sha)),
+      task.depends.every((id) => team.tasks.some((d) => d.id === id && d.result)),
       'DEPENDENCY_PENDING',
     );
   } else {
@@ -432,6 +402,7 @@ export function assign(board: Board, team: Team, memberId: string, taskId?: stri
   }
   const a: Assignment = { id: randomUUID(), member: m.id, task: taskId, started: Date.now() };
   if (task) {
+    a.taskRevision = task.revision;
     task.assignment = a.id;
     delete task.wait;
   }
@@ -441,26 +412,24 @@ export function assign(board: Board, team: Team, memberId: string, taskId?: stri
 }
 export function progress(team: Team, memberId: string, id: string, revision: number, text: string) {
   const task = team.tasks.find((t) => t.id === id);
-  ensure(
-    task &&
-      team.assignments.some(
-        (a) => a.id === task.assignment && a.member === memberId && a.ended === undefined,
-      ),
-    'TASK_FORBIDDEN',
+  const assignment = team.assignments.find(
+    (a) => a.id === task?.assignment && a.member === memberId && a.ended === undefined,
   );
-  ensure(task.revision === revision, 'PLAN_STALE', { task: taskView(team, task) });
+  ensure(task && assignment && task.owner === memberId, 'TASK_FORBIDDEN');
+  ensure(task.revision === revision && assignment.taskRevision === revision, 'PLAN_STALE', {
+    task: taskView(team, task),
+  });
+  assignment.taskRevision = revision + 1;
   task.progress = text;
   return ++task.revision;
 }
-export type AssignmentResult =
-  | { sha: string; unchanged: boolean }
-  | { blocked: string }
-  | { released: string };
+export type AssignmentResult = { result: string } | { blocked: string } | { released: string };
 export function settle(team: Team, a: Assignment, text: string, result?: AssignmentResult) {
   ensure(team.assignments.includes(a) && a.ended === undefined, 'ASSIGNMENT_STALE');
   const m = team.members.find((member) => member.id === a.member);
   ensure(m, 'MEMBER_FORBIDDEN');
   const task = team.tasks.find((t) => t.assignment === a.id);
+  if (a.task) ensure(task && task.id === a.task && task.owner === a.member, 'ASSIGNMENT_STALE');
   if (task) {
     ensure(result, 'RESULT_REQUIRED');
     if ('blocked' in result) {
@@ -470,8 +439,9 @@ export function settle(team: Team, a: Assignment, text: string, result?: Assignm
     } else if ('released' in result) {
       delete task.wait;
     } else {
-      ensure(result.sha, 'RESULT_REQUIRED');
-      task.sha = result.sha;
+      ensure(task.revision === a.taskRevision, 'TASK_STALE');
+      ensure(result.result, 'RESULT_REQUIRED');
+      task.result = result.result;
       delete task.blocker;
       delete task.wait;
     }
@@ -479,6 +449,7 @@ export function settle(team: Team, a: Assignment, text: string, result?: Assignm
     task.revision++;
   }
   Object.assign(a, result, { text, ended: Date.now() });
+  delete a.report;
   delete a.waits;
   m.status = 'idle';
 }
@@ -496,17 +467,18 @@ export function send(
 ) {
   ensure(team === board.teams.at(-1) && team.status !== 'closed' && from !== to, 'MEMBER_FORBIDDEN');
   const member = (id: string) => team.members.some((m) => m.id === id && m.status !== 'released');
-  ensure(
-    from === board.instance || from === USER || from === HOST || member(from),
-    'MEMBER_FORBIDDEN',
-  );
+  ensure(from === board.instance || from === USER || from === HOST || member(from), 'MEMBER_FORBIDDEN');
   ensure(to === board.instance || to === USER || member(to), 'MEMBER_FORBIDDEN');
   if (task)
     ensure(
       team.tasks.some((t) => t.id === task),
       'UNKNOWN_TASK',
     );
-  if (replyTo) ensure(team.messages.some((m) => m.id === replyTo), 'UNKNOWN_MESSAGE');
+  if (replyTo)
+    ensure(
+      team.messages.some((m) => m.id === replyTo),
+      'UNKNOWN_MESSAGE',
+    );
   const old = team.messages.find((m) => m.key === key && m.from === from);
   if (old) return old;
   ensure(body.trim(), 'EMPTY_MESSAGE');
@@ -556,11 +528,11 @@ export function claimTask(
   }
   const latest = { task: taskView(team, task!) };
   ensure(task.revision === revision, 'TASK_STALE', latest);
-  ensure(!task.sha, 'TASK_VERIFIED', latest);
+  ensure(!task.result, 'TASK_COMPLETED', latest);
   ensure(!task.owner, 'TASK_CLAIMED', latest);
   ensure(eligible(team, task, m), 'TASK_FORBIDDEN', latest);
   ensure(
-    task.depends.every((id) => team.tasks.some((d) => d.id === id && d.sha)),
+    task.depends.every((id) => team.tasks.some((d) => d.id === id && d.result)),
     'DEPENDENCY_PENDING',
     latest,
   );
@@ -577,23 +549,16 @@ export function claimTask(
   });
   return { task: taskView(team, task), replay: false };
 }
-export function releaseTask(
-  board: Board,
-  team: Team,
-  memberId: string,
-  taskId: string,
-  expected?: number,
-) {
+export function releaseTask(board: Board, team: Team, memberId: string, taskId: string, expected?: number) {
   ensure(team === board.teams.at(-1) && team.status === 'active', 'TEAM_INACTIVE');
   const m = participant(team, memberId);
   const task = team.tasks.find((t) => t.id === taskId);
   const latest = task ? { task: taskView(team, task) } : undefined;
   ensure(task, 'UNKNOWN_TASK');
   ensure(task.owner === m.id, 'TASK_FORBIDDEN', latest);
-  ensure(!task.sha, 'TASK_VERIFIED', latest);
+  ensure(!task.result, 'TASK_COMPLETED', latest);
   ensure(
-    !task.assignment ||
-      !team.assignments.some((a) => a.id === task.assignment && a.ended === undefined),
+    !task.assignment || !team.assignments.some((a) => a.id === task.assignment && a.ended === undefined),
     'TASK_RUNNING',
     latest,
   );
@@ -605,13 +570,7 @@ export function releaseTask(
   task.revision++;
   return taskView(team, task);
 }
-export function reassignTask(
-  board: Board,
-  team: Team,
-  taskId: string,
-  memberId: string,
-  expected?: number,
-) {
+export function reassignTask(board: Board, team: Team, taskId: string, memberId: string, expected?: number) {
   ensure(
     team === board.teams.at(-1) && team.status === 'active',
     team.status === 'closing' ? 'TEAM_CLOSING' : 'TEAM_INACTIVE',
@@ -620,11 +579,10 @@ export function reassignTask(
   const task = team.tasks.find((t) => t.id === taskId);
   const latest = task ? { task: taskView(team, task) } : undefined;
   ensure(task, 'UNKNOWN_TASK');
-  ensure(!task.sha, 'TASK_VERIFIED', latest);
+  ensure(!task.result, 'TASK_COMPLETED', latest);
   ensure(eligible(team, task, m), 'TASK_FORBIDDEN', latest);
   ensure(
-    !task.assignment ||
-      !team.assignments.some((a) => a.id === task.assignment && a.ended === undefined),
+    !task.assignment || !team.assignments.some((a) => a.id === task.assignment && a.ended === undefined),
     'TASK_RUNNING',
     latest,
   );
@@ -647,22 +605,23 @@ export function addTask(board: Board, team: Team, actor: TaskActor, input: NewTa
   const replay = team.tasks.find((t) => t.originKey === key && t.creator === actor.id);
   if (replay) return taskView(team, replay);
   // New work needs the same explicit approval as the original revision plan.
-  if (board.revisionScope) throw new BoardError('REPLAN_REQUIRED', { reason: '说明扩大修订范围的原因并重新提交计划' });
-  label(input.tree);
+  if (board.revisionScope)
+    throw new BoardError('REPLAN_REQUIRED', { reason: '说明扩大修订范围的原因并重新提交计划' });
   label(input.id);
   ensure(
     [input.title, input.description, input.target, input.verification].every((v) => v.trim()),
     'INVALID_TASK',
   );
-  ensure(input.depends.every((dep) => typeof dep === 'string' && dep.trim()), 'INVALID_TASK');
+  ensure(
+    input.depends.every((dep) => typeof dep === 'string' && dep.trim()),
+    'INVALID_TASK',
+  );
   ensure(!team.tasks.some((t) => t.id === input.id), 'DUPLICATE_TASK');
   const plan = board.plans.find((p) => p.version === team.version) ?? board.plans.at(-1);
   ensure(plan, 'PLAN_STALE');
   const basis = input.basis;
   if (!basis || !plan.tasks.some((t) => t.id === basis))
     throw new BoardError('REPLAN_REQUIRED', { reason: 'basis', basis });
-  if (!plan.tasks.some((t) => t.tree === input.tree))
-    throw new BoardError('REPLAN_REQUIRED', { reason: 'tree', tree: input.tree });
   if (input.role && !plan.members.some((m) => m.template === input.role))
     throw new BoardError('REPLAN_REQUIRED', { reason: 'role', role: input.role });
   let assigneeId: string | undefined;
@@ -672,8 +631,7 @@ export function addTask(board: Board, team: Team, actor: TaskActor, input: NewTa
       throw new BoardError('REPLAN_REQUIRED', { reason: 'assignee', assignee: input.assignee });
     if (!plan.members.some((m) => m.template === assignee.template))
       throw new BoardError('REPLAN_REQUIRED', { reason: 'role', role: assignee.template });
-    if (input.role && assignee.template !== input.role)
-      throw new BoardError('INVALID_TASK');
+    if (input.role && assignee.template !== input.role) throw new BoardError('INVALID_TASK');
     assigneeId = assignee.id;
   }
   let recommendedId: string | undefined;
@@ -693,22 +651,14 @@ export function addTask(board: Board, team: Team, actor: TaskActor, input: NewTa
     ...(recommendedId ? { recommendedId } : {}),
   };
   const next = [...team.tasks, task];
-  const closure = dependencies(next);
-  for (const other of team.tasks) {
-    if (other.tree !== task.tree) continue;
-    ensure(
-      closure.get(task.id)!.has(other.id) || closure.get(other.id)!.has(task.id),
-      'WORKTREE_UNORDERED',
-      { task: other.id },
-    );
-  }
+  dependencies(next);
   team.tasks.push(task);
   return taskView(team, task);
 }
 export function releaseOwnedTasks(team: Team, memberId: string) {
   let changed = 0;
   for (const task of team.tasks) {
-    if (task.owner !== memberId || task.sha) continue;
+    if (task.owner !== memberId || task.result) continue;
     if (task.assignment && team.assignments.some((a) => a.id === task.assignment && a.ended === undefined))
       continue;
     delete task.owner;
@@ -743,8 +693,8 @@ export function announceReady(board: Board, team: Team) {
   if (team.status !== 'active') return false;
   let changed = false;
   for (const task of team.tasks) {
-    if (task.sha || task.owner) continue;
-    if (!task.depends.every((id) => team.tasks.some((d) => d.id === id && d.sha))) continue;
+    if (task.result || task.owner) continue;
+    if (!task.depends.every((id) => team.tasks.some((d) => d.id === id && d.result))) continue;
     const existing = team.notices?.find(
       (notice) => notice.kind === 'ready' && notice.task === task.id && notice.revision === task.revision,
     );

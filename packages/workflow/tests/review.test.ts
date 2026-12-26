@@ -13,7 +13,7 @@ const graph: Graph = {
   edges: [
     { kind: 'data', from: ['start', 'design'], to: ['lead', 'design'] },
     { kind: 'data', from: ['start', 'design'], to: ['review', 'design'] },
-    { kind: 'data', from: ['lead', 'text'], to: ['review', 'candidate'] },
+    { kind: 'data', from: ['lead', 'text'], to: ['review', 'summary'] },
     { kind: 'data', from: ['review', 'text'], to: ['gate', 'review'] },
     {
       kind: 'feedback',
@@ -29,7 +29,7 @@ const graph: Graph = {
 };
 const shapes: Record<string, Shape> = {
   lead: { inputs: { design: 'String', feedback: 'String?' }, outputs: { text: 'String' } },
-  review: { inputs: { design: 'String', candidate: 'String' }, outputs: { text: 'String' } },
+  review: { inputs: { design: 'String', summary: 'String' }, outputs: { text: 'String' } },
   gate: { inputs: { review: 'String' }, outputs: { result: 'Boolean', yes: 'String?', no: 'String?' } },
 };
 const handlers = (node: Node): Handler => ({

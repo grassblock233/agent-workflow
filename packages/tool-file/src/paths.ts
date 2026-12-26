@@ -90,32 +90,3 @@ export async function load(path: string) {
     hash: digest(bytes),
   };
 }
-export class WriteCoordinator {
-  private tails = new Map<string, Promise<void>>();
-  private held = new Set<string>();
-  hold(paths: string[]) {
-    for (const p of paths) this.held.add(p);
-  }
-  clear(paths: string[]) {
-    for (const p of paths) this.held.delete(p);
-  }
-  async acquire(paths: string[]) {
-    const keys = [...new Set(paths)].sort();
-    const prior = keys.map((p) => this.tails.get(p));
-    let done!: () => void;
-    const next = new Promise<void>((resolve) => (done = resolve));
-    for (const p of keys) this.tails.set(p, next);
-    await Promise.all(prior);
-    const release = (uncertain = false) => {
-      if (uncertain) this.hold(keys);
-      for (const p of keys) if (this.tails.get(p) === next) this.tails.delete(p);
-      done();
-    };
-    if (keys.some((p) => this.held.has(p))) {
-      release();
-      throw Error('PENDING_RECONCILIATION');
-    }
-    return release;
-  }
-}
-export const sharedWrites = new WriteCoordinator();

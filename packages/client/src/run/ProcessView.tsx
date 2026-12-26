@@ -231,7 +231,7 @@ export default function ProcessView({
   }, [follow, rows, error, loading]);
 
   const last = visible.at(-1);
-  const tail = last?.kind === 'text' ? last.text : last?.kind === 'tools' || last?.kind === 'git' ? last.summary : last?.id;
+  const tail = last?.kind === 'text' ? last.text : last?.kind === 'tools' ? last.summary : last?.id;
   useLayoutEffect(() => {
     const element = body.current;
     if (!element) return;
@@ -406,10 +406,10 @@ export default function ProcessView({
         </section>
       );
     }
-    if (segment.kind === 'tools' || segment.kind === 'git') {
+    if (segment.kind === 'tools') {
       const expanded = open.get(segment.id) ??
         (segment.kind === 'tools' && segment.activities.some(activity => 'message' in activity));
-      const failures = segment.kind === 'git' ? 0 : segment.tools.filter((tool) => /fail|error|exception|denied/.test(tool.status ?? '')).length;
+      const failures = segment.tools.filter((tool) => /fail|error|exception|denied/.test(tool.status ?? '')).length;
       return (
         <section key={key} className={'process-segment process-tools is-' + segment.tone} style={spacing}>
           {avatar}
@@ -424,19 +424,13 @@ export default function ProcessView({
           >
             <Icon name={segment.active ? 'arrow-repeat' : expanded ? 'chevron-down' : 'chevron-right'} size={13} />
             <span>
-              {segment.kind === 'git'
-                ? <span className={segment.tone === 'error' ? 'tool-failed' : undefined}>{segment.summary}</span>
-                : <span className="process-activity-label">{segment.summary}</span>}
+              <span className="process-activity-label">{segment.summary}</span>
               {segment.kind === 'tools' && segment.tone === 'warn' && ' · 等待处理'}
               {failures > 0 && <span className="tool-failed"> · {failures} 次失败</span>}
               {failures > 0 && segment.kind === 'tools' && segment.tools.at(-1)?.status === 'success' && ' · 最后一次成功'}
             </span>
           </button>
-          {expanded && (segment.kind === 'git' ? (
-            <div className="process-tools-body">
-              {segment.details.map((line, index) => <div key={index} className="process-tool-row">{line}</div>)}
-            </div>
-          ) : <ToolActivityList tools={segment.tools} activities={segment.activities} />)}
+          {expanded && (<ToolActivityList tools={segment.tools} activities={segment.activities} />)}
         </section>
       );
     }

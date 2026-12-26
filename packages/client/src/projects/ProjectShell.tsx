@@ -64,7 +64,6 @@ import ProjectSettings from '../library/ProjectSettings';
 import RunHistory from '../library/RunHistory';
 import {manualSkills,SkillChoices,type Choice} from '../run/SkillChoices';
 import type {SkillSelection} from '@weave/contracts';
-import { useProjectGit } from './ProjectGit';
 import { useRunSnapshot } from '../run/useRunSnapshot';
 import { activeDiscussion, findSlotByNode, frameTrail, resolveRunFocus, runFrames } from '../run/runLogic';
 import type { RunFocus, RunSnapshot } from '../run/types';
@@ -326,7 +325,6 @@ export default function ProjectShell({
   const notify = useSuccessToast();
   const report = useErrorToast();
   const [gitRefreshKey, setGitRefreshKey] = useState(0);
-  const git = useProjectGit(projectId, project?.workspaceVersion);
   const [retrySnapshot, setRetrySnapshot] = useState(0);
 
   const tabsInitialized = useRef(false);
@@ -1787,11 +1785,6 @@ export default function ProjectShell({
         const saved = await actionsRef.current.get(workflowId)?.save('launch');
         if (!saved || activeEditor.current !== workflowId) return;
       }
-      if (!(await git.refresh()) || activeEditor.current !== workflowId) {
-        updateBottomTab('pending');
-        updateBottomCollapsed(false);
-        return;
-      }
       const choices = nodeTypes ? manualSkills(activeState.draft.graph, nodeTypes) : [];
       if (choices.length) return setSkillPrompt({ workflowId, choices });
       submitted = true;
@@ -2881,17 +2874,11 @@ export default function ProjectShell({
                 >
                   <Icon name="check-lg" size={13} /> {activeState?.dirty ? '保存*' : '保存'}
                 </button>
-                {git.reason && (
-                  <button type="button" className="proj-btn" title={git.reason} disabled={!!expanded}
-                    onClick={() => { updateBottomTab('pending'); updateBottomCollapsed(false); }}>
-                    Git 待处理
-                  </button>
-                )}
                 <button
                   type="button"
                   className="proj-btn studio-run-btn"
-                  disabled={locked || !!starting || !!git.reason || git.busy || !activeWorkflow || !activeState || activeState.busy}
-                  title={git.reason || (
+                  disabled={locked || !!starting || !activeWorkflow || !activeState || activeState.busy}
+                  title={(
                     mode === 'starting'
                       ? '正在启动，请等待确认'
                       : activeState?.dirty
@@ -3161,7 +3148,6 @@ export default function ProjectShell({
                 </div>
                 <BottomPanel
                   catalog={catalog}
-                  git={git}
                   collapsed={!!expanded || bottomCollapsed}
                   project={project}
                   projectId={projectId}
@@ -3173,7 +3159,6 @@ export default function ProjectShell({
                   run={snapshot ? snapshotLiveView : activeStreamView}
                   snapshot={!!snapshot}
                   validation={mode === 'edit' ? activeState?.validation : undefined}
-                  onRefreshRun={refreshActiveRun}
                   onOpenPending={openPendingItem}
                   onFocusRun={focusRun}
                 />

@@ -10,8 +10,7 @@
 | 工作台与本机服务 | [client](client/README.md) 展示统一画布、侧卡过程、待处理与终端，[core](core/README.md) 提供工程 API、绑定当前资源并启动或恢复运行，[http](http/README.md) 提供 Express 应用、REST 路由、终端事件与 SSE 传输 |
 | 工程目录与本机状态 | [projects](projects/README.md) 读写 `.weave/` 清单、单份当前资源、公开运行镜像、模板与本机最近列表/凭据 |
 | 工程终端 | [terminal](terminal/README.md) 管理按工程与用户会话归属的交互终端、输出回滚游标与进程树清理 |
-| 受审交付 | [delivery](delivery/README.md) 核验受审 Git 结果、读取受审文件 |
-| 图与业务流程 | [workflow](workflow/README.md) 判断依赖、调度节点和子图，[workflow-modules](workflow-modules/README.md) 管理讨论、任务计划、工作树和审查 |
+| 图与业务流程 | [workflow](workflow/README.md) 判断依赖、调度节点和子图，[workflow-modules](workflow-modules/README.md) 管理讨论、任务计划、共享执行和审查 |
 | 节点执行与宿主 | [runtime](runtime/README.md) 注册并执行节点处理器，提供 Agent 调用宿主、成员、记忆、图编辑与运行投影 |
 | Agent 与模型 | [agent-node](agent-node/README.md) 推进单个实例的调用，[system-prompt](system-prompt/README.md) 组装系统消息，[context](context/README.md) 管理历史与预算，[llm-api](llm-api/README.md) 适配模型协议 |
 | 技能与 MCP | [skill](skill/README.md) 定义技能来源、候选与解析，[skill-filesystem](skill-filesystem/README.md) 扫描、解析、监听与受管写入，[tool-skill](tool-skill/README.md) 提供按实例绑定的加载与资源读取，[mcp-client](mcp-client/README.md) 封装双传输连接、目录与调用适配，[mcp-manager](mcp-manager/README.md) 管理版本化配置、凭据、连接用途与重连 |

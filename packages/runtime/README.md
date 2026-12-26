@@ -9,9 +9,7 @@ kind: "package-reference"
 
 [外部操作核对](src/reconciliation.ts)根据已保存的意图与最新凭证限制人工选择。Agent 收到跳过或重试决定时，原操作仍缺少实测结果，不能作为通过验收的证据。选项与检查点字段见[服务 API](../../docs/backend/api.md#7-外部操作核对)。
 
-[受审记录投影](src/projection.ts)按运行、帧、编排节点与当前候选核对身份。根输出可自由组合文本。交付以执行帧出口核验的记录为准，整次运行成功后才可用。
-
-运行轨迹将任务板中的合并、工作树移除和保留结果投影为 `team.git`，保留操作标识、时间、编排实例、执行槽和团队代次。父节点按执行槽读取这些记录，团队视图按代次筛选。宿主操作不计入模型调用。
+[公开投影](src/projection.ts)按帧和编排节点展示计划、团队和独立审查记录。
 
 [团队执行](../workflow-modules/src/team/execute.ts)按根运行、帧与编排节点复用编排器。后续调用按原实例模型核查可用性。成员使用单独实例，调用前按当前分派装配工具，收件箱在模型准备材料前投递。
 
@@ -52,9 +50,9 @@ console.log(types({}).length, toolLibrary().tools.length, typeof describe);
 
 `compileWorkflow` 根据工程目录展开[文本图](../../docs/backend/modules.md#4-文本图边界)的内联实例和工作流引用。独立工具的 `config.params` 逐参数指定 `literal` 或 `edge`。处理器通过图引擎的共享参数规则生成文本输入并转换参数，执行器仍检查完整参数、策略与目标。独立文件节点使用[文件工具的完整文本模式](../tool-file/README.md#读取文件)，Agent 保留分页和补丁语义。
 
-Core 作为宿主从 `@weave/runtime/host` 读取运行内部状态与投影函数：`Runtime`、`Limiter`、`Job`、`Config`、`allSlots`、`definition`、`modelFor`、`getWorkspace`、`evidence` 以及 `snapshot`、`summary`、`trace`、`canReconcile`、`reviewedDelivery`、`graph`。[包边界测试](../../tests/integration/package-boundaries.test.ts)只允许 Core 跨包导入该子路径。
+Core 作为宿主从 `@weave/runtime/host` 读取运行内部状态与投影函数：`Runtime`、`Limiter`、`Job`、`Config`、`allSlots`、`definition`、`modelFor`、`getWorkspace`、`evidence` 以及 `snapshot`、`summary`、`trace`、`canReconcile`、`graph`。[包边界测试](../../tests/integration/package-boundaries.test.ts)只允许 Core 跨包导入该子路径。
 
-`Config` 接收宿主的能力适配：`library` 只提供密钥列表、当前工作区、当前供应商与凭据查询；`notify` 只发布运行瞬时通知；`limit`、`locks`、`shutdown` 由宿主创建并在运行间共享；`client`、`worktrees` 可注入离线模型与工作树目录。派发模型请求、执行工具、访问工程与应用 Git 结果时，Runtime 通过 `library` 核验当前工作区、供应商与授权，不把凭据写入运行状态。
+`Config` 接收宿主的能力适配：`library` 只提供密钥列表、当前工作区、当前供应商与凭据查询；`notify` 只发布运行瞬时通知；`limit`、`shutdown` 由宿主创建并在运行间共享；`client` 可注入离线模型。派发模型请求、执行工具、访问工程时，Runtime 通过 `library` 核验当前工作区、供应商与授权，不把凭据写入运行状态。
 
 ## 职责与依赖
 
@@ -68,7 +66,7 @@ Core 作为宿主从 `@weave/runtime/host` 读取运行内部状态与投影函�
 | [tool-library.ts](src/tool-library.ts) | 工具目录、分组与提示词预览，业务工具定义来自 Workflow Modules 公开子路径 |
 | [graph-tools.ts](src/graph-tools.ts) | `read_graph` 与 `edit_graph` 工具实现 |
 | [memory/](src/memory/) | 记忆授权、提示词与读写工具；池状态随运行检查点保存 |
-| [projection.ts](src/projection.ts) | 从任务板核对受审候选，将 Job 投影为带端口显示名称、回边计数和历史槽的公开帧、快照、摘要、轨迹与交付视图；归档后使用冻结的公开轨迹、用量与能力摘要，并给出 `archive` 状态 |
+| [projection.ts](src/projection.ts) | 将 Job 投影为带端口显示名称、回边计数和历史槽的公开帧、快照、摘要、轨迹与任务板；归档后使用冻结的公开轨迹、用量与能力摘要，并给出 `archive` 状态 |
 | [catalog.ts](src/catalog.ts) | `builtins`、`item` 与 `resolveModel` 单一实现，供 Runtime 与 Core 共用 |
 
 本包依赖 `contracts`、`workflow`、`workflow-modules`、`agent-node`、`tool` 及工具包、`system-prompt`、`llm-api`、`log`。节点处理器由 Core 传给 `createWorkflow`；Runtime 只注册与执行处理器，不持有调度队列或数据库事务。
@@ -88,4 +86,4 @@ Runtime 暴露 `CapabilityHost` 窄接口（`prepare`、`tools`、`visible`、`p
 
 独立提问和确认均返回 `answer` 文本。确认输出所选按钮的显示文字。
 
-独立审查的 `candidate_diff` 依照当前文件读取策略执行，受控验证命令沿用 Shell 审批。
+独立审查的文件读取 依照当前文件读取策略执行，受控验证命令沿用 Shell 审批。

@@ -8,6 +8,8 @@ Status: implemented
 
 ## Decision
 
+本文涉及的工作树隔离、合并及交付以[共享工作区决策](2026-12-26-shared-workspace.md)为准。其余约束继续适用。
+
 冲突处理和总结的对话与工具策略由[编排器沿用对话和工具](2026-12-21-supervisor-continuity.md)接替，合并输入和受审登记规则沿用本篇。
 
 [任务板](2026-12-20-team-board.md)关闭新增任务，核对本代所有任务和写入权。宿主按[工作树记录](2026-12-16-git-worktrees.md)在本代的一棵树上建立候选分支，只合并本代任务核验过的提交。仓库的工作树登记还包含用户和其他团队的目录，只用于核对身份。工作树位置保持不变。
@@ -28,4 +30,4 @@ Git 报冲突时，宿主让原编排器单独处理，只允许写入冲突列�
 
 ## Testing
 
-[交付集成测试](../../../../tests/integration/team-delivery.test.ts)覆盖真实冲突、越界写入、无关工作树、退回、候选变化、直连出口与清理中断。[两轮运行](../../../../tests/integration/two-rounds.test.ts)核对最终轮次、重启、工作树回收和另行确认应用。
+交付集成测试（原 `tests/integration/team-delivery.test.ts`）覆盖真实冲突、越界写入、无关工作树、退回、候选变化、直连出口与清理中断。[两轮运行](../../../../tests/integration/two-rounds.test.ts)核对最终轮次、重启、工作树回收和另行确认应用。

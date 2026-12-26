@@ -7,7 +7,6 @@
     ".": "./src/index.ts",
     "./group-chat": "./src/group-chat/index.ts",
     "./multi-agent-debate": "./src/multi-agent-debate/index.ts",
-    "./task-execution": "./src/task-execution/git.ts",
     "./shared": "./src/shared/index.ts"
   },
   "dependencies": {

@@ -99,7 +99,6 @@ test('H03 切换历史轮次时只用该槽的计划和执行帧', () => {
         frame: 'f',
         owner: 'lead',
         teams: [{ version: 2 }, { version: 3 }],
-        trees: [{ version: 2 }, { version: 3 }],
         plans: [
           { slot: 'a', version: 1 },
           { slot: 'a', version: 2 },
@@ -124,7 +123,7 @@ test('H03 切换历史轮次时只用该槽的计划和执行帧', () => {
     [2],
   );
   assert.deepEqual(
-    current.items[0].board?.trees.map((t) => t.version),
+    current.items[0].board?.teams.map((t) => t.version),
     [3],
   );
   assert.notEqual(previous.items[0].key, current.items[0].key);

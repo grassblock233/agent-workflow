@@ -13,7 +13,6 @@
 | `templates` | 角色与内置工作流模板目录。 |
 | `database` | SQLite 数据库路径，`:memory:` 使用临时内存库。 |
 | `stateDir` | 最近工程与凭据所在的本机状态目录。 |
-| `worktrees` | 任务工作树根目录，省略时使用工作树模块的默认位置。 |
 | `defaults` | 首次建库使用的供应商、模型与凭据，字段与 Core `Service` 的 `defaults` 一致。 |
 | `log` | 诊断事件回调，接收事件名与字段。 |
 | `limits` | `active`、`nodes`、`models` 并发上限，省略时使用 Core 默认值。 |
@@ -60,6 +59,6 @@
 
 ## 运行
 
-从根目录运行 `npm run dev`，开发模式由 Web 入口通过工厂把 Vite 中间件接在 API 后。生产模式加载 dist：先执行根目录 `npm run build` 再以 `npm start` 启动生产入口。SIGINT 和 SIGTERM 停止接收连接，关闭开发中间件并清理宿主资源。工作树和数据库保留在本机。
+从根目录运行 `npm run dev`，开发模式由 Web 入口通过工厂把 Vite 中间件接在 API 后。生产模式加载 dist：先执行根目录 `npm run build` 再以 `npm start` 启动生产入口。SIGINT 和 SIGTERM 停止接收连接，关闭开发中间件并清理宿主资源。数据库保留在本机。
 
-开发与生产默认共用同一数据库，切换模式前先停止原进程。可用 `WEAVE_DB=:memory: PORT=3100 npm run dev` 启动临时数据库实例。内存库退出后不保留运行和资源，Shell、文件写入和 Git 命令的实际效果仍保留在本机。
+开发与生产默认共用同一数据库，切换模式前先停止原进程。可用 `WEAVE_DB=:memory: PORT=3100 npm run dev` 启动临时数据库实例。内存库退出后不保留运行和资源，Shell 与文件写入的实际效果仍保留在本机。

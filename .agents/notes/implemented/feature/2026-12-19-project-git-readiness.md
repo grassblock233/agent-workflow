@@ -8,6 +8,8 @@ Status: implemented
 
 ## Decision
 
+本文涉及的运行前置条件与 Git 入口以[共享工作区决策](../architecture/2026-12-26-shared-workspace.md)为准。其余约束继续适用。
+
 [工程外壳](../../../../packages/client/src/projects/ProjectShell.tsx)持有当前工程的一份 Git 状态。底部待处理单独展示仓库操作，独立于运行问题和历史快照。初始化和首次提交分别读取现场、确认、执行，再刷新。首次提交仅使用确认过的暂存区，空提交有独立文案。
 
 确认摘要包含工程目录的文件系统身份，首次提交还包含 Git 公共目录身份、分支和暂存内容。服务端检查损坏或无法读取的上级仓库，避免将子目录误认成可初始化的空目录。只读清单保留 Git 报告的工程元数据。
@@ -22,6 +24,6 @@ Status: implemented
 
 ## Consequences
 
-同一工程切换工作流不会增加待办。现场变更后用户必须重新检查并确认。未忽略的元数据会增加清单长度，仓库忽略策略由用户维护。[工作台验收](../../../../tests/e2e/studio.mjs)覆盖分步确认，[仓库集成](../../../../tests/integration/workspace.test.ts)覆盖目录替换、空提交和元数据可见性。[回执中断测试](../../../../tests/integration/execution.test.ts)在 Git 生效后、命令结果落库前退出，重启后用原操作键核对仓库，避免把丢失响应当成需要再次提交。
+同一工程切换工作流不会增加待办。现场变更后用户必须重新检查并确认。未忽略的元数据会增加清单长度，仓库忽略策略由用户维护。[工作台验收](../../../../tests/e2e/studio.mjs)覆盖分步确认，[仓库集成](../../../../tests/integration/workspace.test.ts)覆盖目录替换、空提交和元数据可见性。回执中断测试（原 `tests/integration/execution.test.ts`）在 Git 生效后、命令结果落库前退出，重启后用原操作键核对仓库，避免把丢失响应当成需要再次提交。
 
 根运行的启动条件和隐式交接规则以[根运行启动检查](../architecture/2026-12-19-root-run-admission.md)为准。

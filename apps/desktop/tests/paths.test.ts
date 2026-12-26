@@ -35,7 +35,6 @@ test('XDG 默认目录与绝对路径覆盖', () => {
   assert.equal(defaults.cacheDir, '/home/example/.cache/weave');
   assert.equal(defaults.logsDir, '/home/example/.local/state/weave/logs');
   assert.equal(defaults.databaseFile, '/home/example/.local/share/weave/workflows.sqlite');
-  assert.equal(defaults.worktreesDir, '/home/example/.local/state/weave/worktrees');
   assert.equal(defaults.desktopConfigFile, '/home/example/.config/weave/desktop.json');
   assert.equal(defaults.electronDataDir, '/home/example/.local/share/weave/electron');
   assert.equal(defaults.electronCacheDir, '/home/example/.cache/weave/electron');

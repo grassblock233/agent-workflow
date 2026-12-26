@@ -341,7 +341,7 @@ try {
     assert.equal(await avatar.innerText(), '验');
     const grants = p.locator('.studio-snapshot-pane .memory-edge');
     assert.equal(await grants.count(), 3);
-    assert.deepEqual(await grants.allTextContents(), ['只写', '读写', '只读']);
+    assert.deepEqual(await p.locator('.studio-snapshot-pane .flow-edge-label').filter({hasText:/^(只写|读写|只读)$/}).allTextContents(), ['只写', '读写', '只读']);
     assert.equal(await grants.first().locator('.react-flow__edge-path')
       .evaluate((edge) => getComputedStyle(edge).strokeDasharray), '2px, 5px');
     assert.equal(await p.locator('.studio-snapshot-pane .react-flow__edge[data-id="2"] .react-flow__edge-path')

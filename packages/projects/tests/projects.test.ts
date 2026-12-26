@@ -369,7 +369,7 @@ test('templatesSummary：省略 templates 时读取仓库模板，自定义目�
     ['analyst', 'designer', 'requirements-reviewer', 'facilitator'],
   );
   const software = summaries.find((row) => row.id === 'software-development');
-  assert.deepEqual(software?.prerequisites, ['model', 'credential', 'git']);
+  assert.deepEqual(software?.prerequisites, ['model', 'credential']);
   assert.deepEqual(
     software?.workflows.map((row) => row.id),
     ['software-development'],

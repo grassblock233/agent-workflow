@@ -42,7 +42,7 @@ import {
 import { agentTeam, type TeamMemberView, type TeamScope } from '@weave/tool-agent-manage';
 import { askUser } from '@weave/tool-ask-user';
 import { createShellTools, interpreter } from '@weave/tool-shell';
-import { createFileTools, digest, WriteCoordinator } from '@weave/tool-file';
+import { createFileTools, digest } from '@weave/tool-file';
 import {
   frames,
   binaryOutput,
@@ -94,7 +94,6 @@ export type Job = MemoryState & {
   trace: Trace[];
   title: string;
   shellPolicy?: ShellPolicy;
-  repository?: { root: string; branch: string | null; sha: string; common: string };
   cleanup?: string[];
   teams?: Record<string, TeamState>;
   teamSerial?: number;
@@ -123,8 +122,6 @@ export type Config = {
   client?: (model: Model) => Client;
   limit: Limiter;
   shutdown: AbortSignal;
-  locks: WriteCoordinator;
-  worktrees?: string;
   capabilities?: CapabilityHost;
 };
 type TeamAssignment = {
@@ -242,9 +239,6 @@ export function definition(c: Catalog, config: Values): AgentDefinition {
   }
   return def;
 }
-function paths(intent: Values) {
-  return (intent.paths ?? []) as string[];
-}
 export function evidence(op: Operation, workspace: Workspace): Finished | undefined {
   if (op.kind === 'shell' && op.exit?.confirmed === true && op.intent.process_id && op.exit.process_id === op.intent.process_id) {
     if (op.intent.background)
@@ -289,7 +283,7 @@ type AgentOptions = {
   key: string;
   task: string;
   definition: AgentDefinition;
-  cwd?: string;
+  restrictCwd?: boolean;
   extra?: (agent: Instance, inv: Invocation) => Tool[];
   settle?: (wait: Wait) => Finished | undefined;
   blocked?: () => string | undefined;
@@ -674,7 +668,6 @@ export class Runtime {
     return op ? op.id + '-' + op.version : undefined;
   }
   private stopAssignments(
-    state: TeamState,
     member: TeamMember,
     error: string,
   ): string[] {
@@ -712,7 +705,7 @@ export class Runtime {
     const member = this.memberAt(state, id);
     if (!member) return this.rosterError(state, id);
     if (statusOfMember(member) === 'released') return fail('RELEASED', { id: member.id });
-    const stopped = this.stopAssignments(state, member, 'MEMBER_STOPPED');
+    const stopped = this.stopAssignments(member, 'MEMBER_STOPPED');
     member.status = 'idle';
     if (stopped.length) {
       ctx.save('team.stopped');
@@ -725,7 +718,7 @@ export class Runtime {
     if (!member) return this.rosterError(state, id);
     if (statusOfMember(member) === 'released')
       return ok({ id: member.id, released: true, stopped: [] });
-    const stopped = this.stopAssignments(state, member, 'MEMBER_REMOVED');
+    const stopped = this.stopAssignments(member, 'MEMBER_REMOVED');
     try {
       const instance = this.job.agents[member.instanceId];
       await this.releaseRole(member.instanceId, instance?.scope ?? ctx.slot.id);
@@ -1059,14 +1052,14 @@ export class Runtime {
     }
     return { status: 'paused' as const };
   }
-  private tools(ctx: Execution, cwd: string, agent?: Instance, extra: Tool[] = []) {
+  private tools(ctx: Execution, cwd: string, agent?: Instance, extra: Tool[] = [], restrictCwd = false) {
     const current = this.current();
     const key = agent?.id ?? ctx.slot.id;
     let shell = this.shells.get(key);
     if (!shell) {
       shell = createShellTools({
         cwd,
-        restrictCwd: cwd !== this.ws.path,
+        restrictCwd,
         stream: this.redact.stream,
         onExit: (exit) => {
           const op = Object.values(this.job.operations).find(
@@ -1095,7 +1088,6 @@ export class Runtime {
     }
     const files = createFileTools(
       { cwd, writable: this.ws.write !== false && current.write !== false },
-      this.config.locks,
       agent ? 'agent' : 'workflow',
     );
     return new Registry([...files, askUser(), ...shell.tools, ...extra]);
@@ -1108,24 +1100,12 @@ export class Runtime {
       this.job.cleanup = [...new Set([...(this.job.cleanup ?? []), 'EXIT_CHECKPOINT_FAILED'])];
     }
   }
-  private proofWorkspace(op: Operation, cwd: string) {
+  private proofWorkspace(cwd: string) {
     const ws = this.current();
-    if (cwd === ws.path) return ws;
-    if (
-      cwd !== op.cwd ||
-      !Object.values(this.job.operations).some(
-        (x) =>
-          x.kind === 'git' &&
-          x.status === 'confirmed' &&
-          x.intent.step === 'create' &&
-          (x.intent.tree as Values)?.path === cwd,
-      )
-    )
-      return;
-    return { ...ws, path: cwd };
+    return cwd === ws.path ? ws : undefined;
   }
   private proof(op: Operation, cwd: string) {
-    const ws = this.proofWorkspace(op, cwd);
+    const ws = this.proofWorkspace(cwd);
     if (!ws) return;
     if (op.kind !== 'stop') return evidence(op, ws);
     const id = op.intent.process_id;
@@ -1138,7 +1118,7 @@ export class Runtime {
       return ok({ process_id: id, reason: exit.reason, code: exit.code });
   }
   private observe(op: Operation) {
-    const ws = op.kind === 'files' && this.proofWorkspace(op, op.cwd ?? this.ws.path);
+    const ws = op.kind === 'files' && this.proofWorkspace(op.cwd ?? this.ws.path);
     return observation(op, ws ? fileStates(op, ws) : undefined);
   }
   log(slot: Slot, type: string, detail: unknown) {
@@ -1263,7 +1243,6 @@ export class Runtime {
         op.version++;
         entry.result = result;
         ctx.save('operation.reconciled');
-        if (op.kind === 'files') this.config.locks.clear(paths(op.intent));
       }
       return result;
     }
@@ -1409,31 +1388,6 @@ export class Runtime {
       };
     return { status: 'completed', output: { text: first.result.modelContent } };
   }
-  canClean(path: string) {
-    return !Object.values(this.job.operations).some(
-      (o) =>
-        o.status === 'unknown' &&
-        (o.cwd === path ||
-          (o.kind === 'git' && o.intent.step !== 'remove' && (o.intent.tree as Values)?.path === path)),
-    );
-  }
-  get worktrees() {
-    return this.config.worktrees;
-  }
-  workspace() {
-    const w = this.current();
-    if (w.write === false || this.ws.write === false) throw Error('WORKSPACE_READ_ONLY');
-    return w.path;
-  }
-  operation(key: string, value?: import('@weave/workflow-modules/shared').Effect) {
-    if (value)
-      this.job.operations[key] = {
-        id: key,
-        version: (this.job.operations[key]?.version ?? 0) + 1,
-        ...value,
-      };
-    return this.job.operations[key];
-  }
   async invalidate(ids: string[]) {
     for (const q of Object.values(this.job.interactions)) if (ids.includes(q.source)) invalidate(q);
     for (const a of Object.values(this.job.agents))
@@ -1478,7 +1432,7 @@ export class Runtime {
     if (o.frameOwner !== undefined && o.frameOwner !== ctx.node.id) throw Error('FOREIGN_INSTANCE');
     const map = (state.calls ??= {}) as Record<string, { id: string; invocation: string }>;
     let ref = map[o.key];
-    const cwd = o.cwd ?? this.ws.path;
+    const cwd = this.ws.path;
     if (!ref) {
       const existing = o.reuse ? this.job.agents[o.reuse] : undefined;
       if (o.reuse && existing?.scope !== scope) throw Error('FOREIGN_INSTANCE');
@@ -1589,7 +1543,7 @@ export class Runtime {
         .map((tool) => tool.definition.name)
         .filter((name) => !capabilityNames.has(name));
       if(o.grantedTools) staticNames.push(...o.grantedTools);
-      const tools = this.tools(ctx, cwd, agent, extra);
+      const tools = this.tools(ctx, cwd, agent, extra, o.restrictCwd);
       const signal = o.signal ? AbortSignal.any([ctx.signal, o.signal]) : ctx.signal;
       const host = this.host(
         ctx,
@@ -1601,7 +1555,6 @@ export class Runtime {
       const policy = host.policy!;
       host.policy = (call) => {
         if(o.permitted && !o.permitted(call.name,call.arguments))return 'deny';
-        if(call.name==='candidate_diff')return this.policy('read_file');
         if (
           (inv.commits.result || inv.commits.blocker || inv.commits.review) &&
           (['shell', 'write_file', 'apply_patch'].includes(call.name) ||

@@ -18,22 +18,20 @@ function current(job: Job, judge: Slot) {
   const review = frame.slots[node];
   const board = job.boards?.find((b) => b.frame === frame.id && b.owner === back?.to && b.run === job.run.id);
   const record = board?.reviews?.at(-1);
-  const candidate = board?.candidate;
+  const team = board?.teams.at(-1);
   const valid =
     back?.reviewConfirmation &&
     board &&
-    candidate &&
+    team?.status === 'handed' &&
+    review?.input?.summary === frame.slots[board.owner]?.output?.text &&
     review &&
     record &&
     frame.slots[board.owner]?.id === board.slot &&
-    candidate.source === board.slot &&
     review.status === 'completed' &&
     review.id === record.slot &&
     review.round === judge.round &&
-    record.candidate === candidate.sha &&
-    record.integration === candidate.integration &&
-    record.version === candidate.version &&
-    record.generation === candidate.generation &&
+    record.version === team.version &&
+    record.generation === team.generation &&
     review.input?.design === board.design &&
     record.text === judge.input?.[String(pass)] &&
     record.designDigest === createHash('sha256').update(board.design).digest('hex');
@@ -66,7 +64,6 @@ function current(job: Job, judge: Slot) {
       frameId: frame.id,
       judgeSlotId: judge.id,
       reviewId: review?.id ?? '',
-      candidateSha: candidate?.sha ?? '',
       designDigest: record?.designDigest ?? '',
       round: judge.round,
     },
@@ -96,8 +93,6 @@ export function reviewPrompt(job: Job, slot: Slot) {
         ' · 第 ' +
         b.round +
         ' 轮 · ' +
-        b.candidateSha.slice(0, 8) +
-        ' · ' +
         issues.length +
         ' 项 · 已打回 ' +
         used +
@@ -170,7 +165,6 @@ export function applyReview(job: Job, slot: Slot, saved: ReviewDetails, raw: str
         (policy.additions !== false || !reply.additions.length),
     );
     const scope: RevisionScope = {
-      sha: binding.candidateSha,
       tasks: [],
       generalInstruction: field(reply.generalInstruction, true),
     };

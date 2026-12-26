@@ -9,9 +9,7 @@ kind: "package-reference"
 
 [ProjectRunStart](src/projects.ts) 只包含工作流标识、可选标题和手动技能选择。运行材料来自已保存的定义。
 
-`Snapshot.deliveries` 包含当前运行的 [ReviewedDelivery](src/delivery.ts) 列表。出口正文不作为受审凭据。概览与应用使用选中的 `deliveryId`。
-
-运行快照的 `boards` 按帧和编排节点列出计划、团队代次、成员、消息、分派和工作树。计划的 `slot` 关联当轮编排槽。团队消息的 `sentAt` 可缺省，兼容不含发送时间的快照。公开帧的 `portLabels`、`feedbackCounts` 和历史槽的 `feedbackUsed` 见[运行快照](../../docs/backend/runs.md#2-启动与执行)。字段见 [TeamBoardView](src/runs.ts)。
+运行快照的 `boards` 按帧和编排节点列出计划、团队代次、成员、消息、分派、任务结果和审查记录。计划的 `slot` 关联当轮编排槽。团队消息的 `sentAt` 可缺省，兼容不含发送时间的快照。公开帧的 `portLabels`、`feedbackCounts` 和历史槽的 `feedbackUsed` 见[运行快照](../../docs/backend/runs.md#2-启动与执行)。字段见 [TeamBoardView](src/runs.ts)。
 
 模块目录以 `category` 分类，`kind` 区分组合与特殊模块，`expandable` 表示能否展开内部结构。内置组合的 `definition` 可复制到工程。
 
@@ -48,7 +46,6 @@ function showSnapshot(snapshot: Snapshot) {
 | [runs.ts](src/runs.ts) | 运行摘要、公开快照与帧、轨迹、归档状态、审批与公开记忆视图 |
 | [projects.ts](src/projects.ts) | 工程信息、工程表单、当前资源库命令与连接测试结果 |
 | [tools.ts](src/tools.ts) | 工具目录、提示词预览及其请求 |
-| [delivery.ts](src/delivery.ts) | 仓库状态、受审文件与交付仓库 |
 
 总入口 [index.ts](src/index.ts) 只做类型转发，同时导出 `@weave/workflow`、`@weave/agent-node`、`@weave/tool` 和 `@weave/llm-api` 中被公开接口引用的底层类型。包内文件直接从定义文件导入，不绕回总入口。
 

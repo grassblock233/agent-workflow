@@ -8,7 +8,7 @@ export type RevealPlan =
 
 export type HostRevealResult = { ok: true; path: string } | { ok: false; code: string };
 
-/** Host 侧只读核对：工程真实目录，以及运行/交付项的已核对本机位置。 */
+/** Host 侧只读核对：工程真实目录，以及运行镜像的已核对本机位置。 */
 export type RevealHost = {
   project(projectId: string): Promise<HostRevealResult>;
   target(
@@ -18,10 +18,8 @@ export type RevealHost = {
 };
 
 function mapHostCode(code: string | undefined): string {
-  if (code === 'REVEAL_NOT_LOCAL') return 'REVEAL_NOT_LOCAL';
   if (
     code === 'REVEAL_PATH_NOT_FOUND' ||
-    code === 'ARTIFACT_NOT_FOUND' ||
     code === 'RUN_NOT_FOUND' ||
     code === 'PROJECT_NOT_FOUND'
   )
@@ -65,9 +63,8 @@ function manifestMatches(root: string, projectId: string): boolean {
 
 /**
  * 把页面的“在文件管理器中显示”请求解析为受认可的本地位置：
- * - 只定位当前窗口登记的工程目录、日志目录，或 Host 已核对的运行/交付文件；
- * - 未知、不属于当前工程、目录越界或虚拟交付项返回稳定错误码，不交给系统打开；
- * - 虚拟交付项由页面先下载，不把仓库相对路径当本机路径。
+ * - 只定位当前窗口登记的工程目录、日志目录，或 Host 已核对的运行镜像；
+ * - 未知、不属于当前工程、目录越界返回稳定错误码，不交给系统打开；
  */
 export async function resolveReveal(input: {
   item: RevealItem;

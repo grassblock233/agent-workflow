@@ -1,5 +1,4 @@
 import type { AgentDefinition } from '@weave/agent-node';
-import { Repositories, type ReviewedRun } from '@weave/delivery';
 import { Database, Conflict, type Command, type Versioned } from '@weave/dao';
 import { randomUUID } from 'node:crypto';
 import { realpathSync, statSync } from 'node:fs';
@@ -8,17 +7,13 @@ import {
   createWorkflow,
   pauseReasons,
   frames,
-  kinds,
   operators,
   terminal,
-  slots,
   validate,
   type Graph,
   type Slot,
-  type Values,
 } from '@weave/workflow';
 import { choose, invalidate, type Answer, type Interaction } from '@weave/tool';
-import { WriteCoordinator } from '@weave/tool-file';
 import { redactor } from '@weave/log';
 import { Library, collections, defaultGrants, type Collection } from './catalog';
 import {
@@ -36,7 +31,6 @@ import {
   Runtime,
   Limiter,
   allSlots,
-  reviewedDelivery,
   definition,
   summary,
   snapshot as publicSnapshot,
@@ -65,7 +59,6 @@ import {
 } from './commands';
 import { persistCheckpoint } from './runs/persistence';
 import { recoverRuns } from './runs/recovery';
-import { common, git as runGit } from '@weave/workflow-modules/task-execution';
 import { exitTeams, userMessage } from '@weave/workflow-modules';
 import { isDeepStrictEqual } from 'node:util';
 import {
@@ -102,7 +95,6 @@ export type Options = {
   filename?: string;
   templates?: string;
   stateDir?: string;
-  worktrees?: string;
   defaults?: ConstructorParameters<typeof Library>[1];
   client?: Config['client'];
   extensions?: Extensions;
@@ -233,7 +225,6 @@ function restoreRollback(node: RollbackNode): unknown {
 
 export class Service {
   readonly db: Database;
-  readonly repositories: Repositories;
   readonly terminals: TerminalManager;
   readonly library: Library;
   readonly events: Events;
@@ -283,13 +274,6 @@ export class Service {
     this.ext = options.extensions ?? (options.templates ? business : {});
     if (options.templates) install(this.db, options.templates);
     this.events = new Events(this.db, options.log);
-    this.repositories = new Repositories(
-      this.db,
-      (id) => this.library.current('workspaces', id),
-      (id,deliveryId) => this.reviewedRun(id,deliveryId),
-      (id) => this.events.publish({ runId: id, type: 'delivery.changed', payload: {} }),
-      (workspaceId, run) => this.guardWorkspaceWrite(workspaceId, run),
-    );
     this.config = {
       library: {
         secrets: () => this.library.secrets(),
@@ -301,8 +285,6 @@ export class Service {
       shutdown: this.shutdown.signal,
       limit: new Limiter(options.models),
       client: options.client,
-      locks: new WriteCoordinator(),
-      worktrees: options.worktrees,
       capabilities: this.capabilities,
     };
     this.projects = new Projects({
@@ -351,13 +333,6 @@ export class Service {
   }
   get hasClientFixture() {
     return !!this.options.client;
-  }
-  private guardWorkspaceWrite<T>(workspaceId: string, run: () => Promise<T>): Promise<T> {
-    const cls = this.projects.classifyWorkspace(workspaceId);
-    if (cls.kind === 'legacy') return Promise.resolve().then(run);
-    if (cls.kind === 'unavailable')
-      return Promise.reject(Error(cls.code + ' ' + cls.message));
-    return this.projects.withWritableAsync(workspaceId, run);
   }
   get filter() {
     return redactor(this.library.secrets());
@@ -524,7 +499,6 @@ export class Service {
     delete copy.localThoughts;
     delete copy.capabilities;
     delete copy.teams;
-    delete copy.repository;
     return copy;
   }
   private archiveReady(job: Job): boolean {
@@ -652,12 +626,6 @@ export class Service {
     this.live.set(id, s);
     return s;
   }
-  private reviewedRun(id: string,deliveryId?:string): ReviewedRun {
-    const job = this.load(id);
-    if(deliveryId===undefined&&(job.boards?.filter(b=>b.delivery).length??0)>1)
-      throw Error('DELIVERY_ID_REQUIRED');
-    return { version: job.version, workspaceId: job.workspaceId, delivery: reviewedDelivery(job,deliveryId) };
-  }
   requireRun(id: string): void {
     if (!this.db.hasRun(id)) throw Error('RUN_NOT_FOUND');
   }
@@ -688,11 +656,6 @@ export class Service {
   }
 
   retryRecovery(projectId?: string): ProjectRecoveryPending[] {
-    for (const { job } of this.live.values()) {
-      if (projectId && projectId !== job.workspaceId) continue;
-      if (job.run.status === 'paused' && !job.run.manualHold && job.run.reason === 'GIT_BASE_UNAVAILABLE')
-        this.control(job.run.id, job.version, 'resume');
-    }
     if (projectId !== undefined) {
       if (this.recoveryPendingMap.has(projectId))
         this.recoveryGuard(() => this.runRecovery(new Set([projectId])));
@@ -763,7 +726,6 @@ export class Service {
         allowed,
         processed: (id) => this.recoveredRuns.has(id),
         markProcessed: (id) => this.recoveredRuns.add(id),
-        holdLocks: (paths) => this.config.locks.hold(paths),
         session: (id) => this.session(id),
         persist: (job, event) => this.persist(job, event),
         schedule: (id) => this.schedule(id),
@@ -1337,11 +1299,8 @@ export class Service {
         return { catalog: this.projects.catalog(workspaceId) };
       };
       const bound = binding();
-      const git = await this.repositories.inspect(workspaceId);
-      if (git.status === 'missing') throw Error('GIT_NOT_INITIALIZED');
-      if (!git.head) throw Error('GIT_INITIAL_COMMIT_REQUIRED');
-      if (cls.kind === 'project' && git.root !== cls.path) throw Error('WORKSPACE_REVOKED');
-      const repository = { root: git.root, branch: git.branch, sha: git.head, common: await common(git.root) };
+      const initial = this.library.current('workspaces', workspaceId);
+      if (cls.kind === 'project' && initial.value.path !== cls.path) throw Error('WORKSPACE_REVOKED');
       if (cls.kind === 'project') {
         const result = await this.preflightRunCapabilities(workspaceId, workflowId, input.skillSelections);
         if (!result.valid) throw Error(result.issues[0].code + ' ' + result.issues[0].message);
@@ -1352,12 +1311,11 @@ export class Service {
         if (running) return { ...running, runId: running.id };
         const current = binding();
         const workspace = this.library.current('workspaces', workspaceId);
-        if (workspace.version !== git.version || workspace.value.path !== git.root || !isDeepStrictEqual(bound, current))
+        if (workspace.version !== initial.version || workspace.value.path !== initial.value.path || !isDeepStrictEqual(bound, current))
           throw new Conflict('RUN_BINDING_CHANGED');
         const source = item(current.catalog, 'workflows', workflowId).value.graph;
         const compiled = compileWorkflow(current.catalog, source);
         const { job, graph } = prepareStartJob(input, current.catalog, compiled.graph, format);
-        job.repository = repository;
         this.validateSkillSelections(job, graph);
         const session = this.build(job);
         session.rt.current();
@@ -1599,23 +1557,8 @@ export class Service {
       ),
     };
   }
-  // A resumed or recovered run can use a different current HEAD, never a different repository or base.
   private async advance({ job, engine, rt }: Session) {
-    const base = job.repository;
-    if (job.run.status === 'running' && base) {
-      try {
-        const root = rt.current().path;
-        if (root !== base.root || (await common(root)) !== base.common ||
-            realpathSync(await runGit(root, 'rev-parse', '--show-toplevel')) !== root ||
-            (await runGit(root, 'rev-parse', '--verify', base.sha + '^{commit}')) !== base.sha)
-          throw Error('REPOSITORY_CHANGED');
-      } catch {
-        if (job.run.status === 'running') {
-          job.run.reason = 'GIT_BASE_UNAVAILABLE';
-          engine.command(job.run, 'pause');
-        }
-      }
-    }
+    if (job.run.status === 'running') rt.current();
     return engine.pump(job.run);
   }
 
@@ -1999,7 +1942,6 @@ export class Service {
       workspace: (workspaceId) => this.library.current('workspaces', workspaceId),
       current: (job) => new Runtime(job, this.config).current(),
       afterCommit: (fn) => this.db.afterCommit(fn),
-      clearLocks: (paths) => this.config.locks.clear(paths),
       liveDelete: (runId) => {
         this.live.delete(runId);
         this.scheduleArchive(runId);
@@ -2214,7 +2156,6 @@ export class Service {
     await Promise.all([...this.live.values()].map(({ rt }) => rt.stopProcesses()));
     await Promise.all([...this.active.values()]);
     for (const { rt } of this.live.values()) await rt.close(false);
-    await this.repositories.close();
     try {
       const terminals = await this.terminals.closeAll();
       if (terminals.failed.length)

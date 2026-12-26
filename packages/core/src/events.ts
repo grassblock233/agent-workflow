@@ -4,7 +4,7 @@ export type Notice =
   | Event
   | {
       runId: string;
-      type: 'stream.delta' | 'stream.gap' | 'workspace.policy' | 'delivery.changed';
+      type: 'stream.delta' | 'stream.gap' | 'workspace.policy';
       payload: unknown;
     };
 

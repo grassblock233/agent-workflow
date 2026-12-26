@@ -8,6 +8,8 @@ Status: implemented
 
 ## Decision
 
+本文涉及的运行前置条件与 Git 入口以[共享工作区决策](../architecture/2026-12-26-shared-workspace.md)为准。其余约束继续适用。
+
 底部面板保留「待处理」和「问题」。已保存的其他页签值回退到「待处理」。出口正文在运行侧卡阅读，待核对的外部操作和清理事项在「问题」显示。受审文件、外部操作核对和终端会话仍按现有服务接口管理。
 
 本决定收窄[统一工作台](../architecture/2026-12-19-unified-workbench.md)、[工程工作台](../feature/2026-12-17-studio-workbench.md)、[运行检查器](../feature/2026-12-18-run-view-debugging.md)与[终端和 Git 清单](../feature/2026-12-19-terminal-host-and-git-changes.md)中有关底部页签的决定。运行绑定、Git 清单和终端服务边界沿用原有约定。

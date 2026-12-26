@@ -32,4 +32,4 @@ Status: implemented
 
 ## Testing
 
-[群聊集成测试](../../../../tests/integration/group-chat.test.ts)覆盖预置议题、`host` 规则末轮用户裁决后回答问题并交付、`arbitration: false` 时直接总结、`round` 规则顺序发言与重启恢复不重复计轮，以及群聊工程模板与非法配置拒绝；既有[公开发言](../../../../tests/integration/public-speech.test.ts)、需求分析（历史用例见 `a092159`）、[执行](../../../../tests/integration/execution.test.ts)与文档（历史用例见 `a092159`）测试继续覆盖共享讨论逻辑的默认行为。
+[群聊集成测试](../../../../tests/integration/group-chat.test.ts)覆盖预置议题、`host` 规则末轮用户裁决后回答问题并交付、`arbitration: false` 时直接总结、`round` 规则顺序发言与重启恢复不重复计轮，以及群聊工程模板与非法配置拒绝；既有[公开发言](../../../../tests/integration/public-speech.test.ts)、需求分析（历史用例见 `a092159`）、执行（原 `tests/integration/execution.test.ts`）与文档（历史用例见 `a092159`）测试继续覆盖共享讨论逻辑的默认行为。

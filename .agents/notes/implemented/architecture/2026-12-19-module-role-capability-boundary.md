@@ -31,4 +31,4 @@ Status: implemented
 
 ## Testing
 
-需求测试（历史用例见 `a092159`）给需求主持人、审查主持人与设计编写者模板绑定技能与 MCP，确认整个模块流程的工具列表不含 `skill`/`mcp__*` 且固定技能正文不注入。[讨论输入测试](../../../../tests/integration/context-inputs.test.ts)给讨论主持人与模板成员绑定同样能力，确认主机与成员请求都不暴露能力工具。[执行测试](../../../../tests/integration/execution.test.ts)给任务执行审查者绑定技能与 MCP，确认 `submit_review` 请求不含能力工具与固定正文；同一模板放在普通 Agent 节点时仍出现 `skill`、`mcp__mock__load_tools` 和固定技能正文。
+需求测试（历史用例见 `a092159`）给需求主持人、审查主持人与设计编写者模板绑定技能与 MCP，确认整个模块流程的工具列表不含 `skill`/`mcp__*` 且固定技能正文不注入。[讨论输入测试](../../../../tests/integration/context-inputs.test.ts)给讨论主持人与模板成员绑定同样能力，确认主机与成员请求都不暴露能力工具。执行测试（原 `tests/integration/execution.test.ts`）给任务执行审查者绑定技能与 MCP，确认 `submit_review` 请求不含能力工具与固定正文；同一模板放在普通 Agent 节点时仍出现 `skill`、`mcp__mock__load_tools` 和固定技能正文。

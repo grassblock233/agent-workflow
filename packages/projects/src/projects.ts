@@ -270,22 +270,6 @@ export class Projects {
     }
   }
 
-  /** 异步写入（后台文档导出、Git 初始化与交付应用）在持锁期间运行并在结束前保持引用。 */
-  async withWritableAsync<T>(projectId: string, fn: () => Promise<T> | T): Promise<T> {
-    const depth = this.writeScopes.get(projectId) ?? 0;
-    if (depth > 0) return fn();
-    const { path } = this.locate(projectId);
-    const handle = this.leases.acquire(path, 'write:' + projectId + ':' + randomUUID(), {
-      projectId,
-      reason: 'write',
-    });
-    try {
-      this.leases.assertWritable(projectId);
-      return await fn();
-    } finally {
-      this.leases.release(handle);
-    }
-  }
 
   /** 当前进程是否已持有某工程的引用。 */
   hasLease(projectId: string): boolean {

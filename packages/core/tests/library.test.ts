@@ -1068,7 +1068,7 @@ test('重启刷新内置编排器并撤下内置汇总者，保留同名用户�
     closeAfter(after);
     const role = after.db.resource<AgentDefinition>('agent-templates', 'super-agent')!;
     assert.equal(after.db.resource('agent-templates', 'integrator')?.deleted, builtIn);
-    if (builtIn) assert.ok(role.value.tools?.includes('write_file'));
+    if (builtIn) assert.ok(!role.value.tools?.includes('write_file'));
     else assert.equal(role.value.systemPrompt, '原文');
   }
 });

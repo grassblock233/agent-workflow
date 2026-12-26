@@ -108,7 +108,6 @@ export function overview(source: OverviewSource) {
           ...record,
           plans,
           teams: record.teams.filter((t) => versions.has(t.version)),
-          trees: record.trees.filter((t) => versions.has(t.version)),
         };
       const key = JSON.stringify([run?.id, frame?.id, slot?.id, slot?.round, ...trail]);
       let child: OverviewLayer | undefined, issue: string | undefined;

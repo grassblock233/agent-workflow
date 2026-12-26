@@ -219,7 +219,7 @@ test('两个模板工程保存专属资源并重开：角色、工作流、模�
   assert.deepEqual(snapshotTemplates(), templatesBefore);
 });
 
-test('无模型环境纯文本流程运行、迁移目录后重开再次运行，历史保留且新目录单独检查 Git', async (t) => {
+test('无模型环境纯文本流程运行、迁移目录后重开再次运行，历史保留且两次均无需 Git', async (t) => {
   const h = harness(t);
   const { service } = h;
   const source = h.dir('text-project');
@@ -231,8 +231,6 @@ test('无模型环境纯文本流程运行、迁移目录后重开再次运行�
   });
   writeFileSync(join(project.path, 'keep.txt'), '保留');
   assert.equal(existsSync(join(project.path, '.git')), false);
-  await assert.rejects(runText(service, project.id, 'greet'), /GIT_NOT_INITIALIZED/);
-  emptyRepository(project.path);
   const first = await runText(service, project.id, 'greet');
   assert.equal(first.status, 'completed', first.reason);
   assert.equal(first.output!.text, '你好，世界');
@@ -277,9 +275,7 @@ test('无模型环境纯文本流程运行、迁移目录后重开再次运行�
   assert.equal(next.projects.info(project.id).path, realpathSync(moved));
   assert.equal(next.library.current('workspaces', project.id).value.path, realpathSync(moved));
   assert.equal(next.snapshot(first.id).output!.text, '你好，世界');
-  await assert.rejects(runText(next, project.id, 'greet'), /GIT_NOT_INITIALIZED/);
   next.projects.updateWorkflow(project.id,'greet',{expectedVersion:1,value:{name:'问候',graph:textGraph('迁移后')}});
-  emptyRepository(moved);
   const second = await runText(next, project.id, 'greet');
   assert.equal(second.status, 'completed', second.reason);
   assert.equal(second.output!.text, '你好，迁移后');
@@ -287,7 +283,7 @@ test('无模型环境纯文本流程运行、迁移目录后重开再次运行�
     next.projects.runs(project.id).map((entry) => entry.id),
     [second.id, first.id],
   );
-  assert.equal(existsSync(join(moved, '.git')), true);
+  assert.equal(existsSync(join(moved, '.git')), false);
   assert.equal(readFileSync(join(project.path, 'keep.txt'), 'utf8'), '保留');
   assert.equal(existsSync(join(moved, 'keep.txt')), false);
 });

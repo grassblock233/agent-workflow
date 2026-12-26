@@ -1,6 +1,5 @@
 import type { Interaction, Values } from '@weave/contracts';
 import { toText } from '../api/index';
-import { ScopeDetails } from './ScopeDetails';
 
 type Task = {
   id: string;
@@ -291,12 +290,6 @@ export default function PromptDetails({ item }: { item: Interaction }) {
       </div>
     );
   }
-  if (item.kind === 'revision_scope') return (
-    <section className="stack">
-      <ScopeDetails data={data} />
-      <p>确认仅适用于本次候选，仍需独立复审。要求撤销将阻塞交付并保留现场，不会自动改写文件。</p>
-    </section>
-  );
   if (item.kind === 'team_plan') {
     const tasks = previewRecords(data.tasks);
     const members = previewRecords(data.members);
@@ -305,7 +298,7 @@ export default function PromptDetails({ item }: { item: Interaction }) {
         <strong>执行计划 v{String(data.version)}</strong>
         <p>{previewText(data.reason)}</p>
         <small>
-          拟派 {members.length} 人 · {new Set(tasks.map((t) => t.tree)).size} 棵逻辑工作树 · {tasks.length}{' '}
+          拟派 {members.length} 人 · {tasks.length}{' '}
           项任务
         </small>
         {members.map((m) => (
@@ -316,7 +309,7 @@ export default function PromptDetails({ item }: { item: Interaction }) {
         {tasks.map((t) => (
           <details key={String(t.id)}>
             <summary>
-              {String(t.id)} · {String(t.title)} · {String(t.member)} · {String(t.tree)}
+              {String(t.id)} · {String(t.title)} · {String(t.member)}
             </summary>
             <p>依赖 {previewTextList(t.depends).join('、') || '无'}</p>
             <p>{String(t.description)}</p>
@@ -325,12 +318,7 @@ export default function PromptDetails({ item }: { item: Interaction }) {
             <p>验证　{String(t.verification)}</p>
           </details>
         ))}
-        {typeof data.reuse === 'string' && (
-          <div>
-            复用提交 <code>{data.reuse}</code>
-          </div>
-        )}
-        <small>批准后才会创建执行成员并准备工作树。</small>
+        <small>批准后成员直接修改共享工作区，可能覆盖已有改动。取消或失败时保留已写入的文件。</small>
       </section>
     );
   }
@@ -339,9 +327,6 @@ export default function PromptDetails({ item }: { item: Interaction }) {
       <>
         <strong>任务计划 v{String((data.plan as Plan).version)}</strong>
         <Changes plan={data.plan as Plan} previous={data.previous as Plan | undefined} />
-        <small>
-          基线 <code>{String(data.base)}</code>
-        </small>
         <details>
           <summary>完整计划</summary>
           <pre>{toText(data.plan)}</pre>
