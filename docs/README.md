@@ -38,6 +38,7 @@
 | [工程 Git 变更](guides/workspace.md) | 参考 | 目录变更清单、仓库与首次提交待处理 |
 | [界面参考图与标注](guides/screenshots.md) | 参考 | 界面参考图及其对应的操作区域 |
 | [工程工作台](guides/workbench.md) | 参考 | 欢迎页、工程外壳、侧栏与标签、资源库页面、设置、路由与键盘 |
+| [界面体系](guides/ui-system.md) | 参考 | 组件分层、样式入口、语义令牌、密度、交互约定与生成组件的本地修改 |
 | [工程与欢迎页](guides/projects.md) | 参考 | 工程目录、创建与打开、模板、本机状态、迁移与锁 |
 | [从空白图到受审交付](guides/run-and-deliver.md) | 教程 | 文本流程、角色协作、审批、交付与技能使用 |
 | [图标规范](reference/icons.md) | 参考 | 图标来源与使用约束 |

@@ -17,6 +17,16 @@ kind: "package-reference"
 
 Weave 的 React 工作台。主入口导出 [ProjectApp](src/projects/ProjectApp.tsx)。`@weave/client/agent-tools` 单独导出[角色编辑器工具分组](src/library/agentTools.ts)，可在不加载页面样式的情况下核对服务端目录。[Web 应用](../../apps/web/README.md)负责挂载；同一构建在桌面固定来源下运行时通过预加载桥接启用导航适配器、标题栏与原生交互，不依赖 Electron 模块。客户端只从 [Contracts](../contracts/README.md)导入类型，运行数据通过同源 REST 和 SSE 获取，Git 清单通过同源请求读取。[工程工作台](../../docs/guides/workbench.md)说明外壳与资源页面，[画布与运行控制](../../docs/guides/canvas.md)、[侧卡与 Agent 过程](../../docs/guides/inspector.md)、[提问、待处理与交付](../../docs/guides/interactions.md)和[工程 Git 变更](../../docs/guides/workspace.md)说明统一工作台的交互。
 
+### 界面基础
+
+界面组件由 shadcn 生成到 [components/ui](src/components/ui/)（`base-nova` 风格、Base UI 原语、`cn` 合并类名），跨功能组合放在 [components/patterns](src/components/patterns/)，业务模块只组合这两层，不直接引入 Base UI 内部路径。组件按需生成和修改，生成文件归项目维护，密度、Toast 定位、Sidebar 持久化与图标策略等本地改动登记在[界面体系](../../docs/guides/ui-system.md)。
+
+样式只有一个入口：[index.ts](src/index.ts) 导入 [styles/app.css](src/styles/app.css)。`app.css` 依次声明层顺序、引入 Tailwind v4 与第三方样式、放入过渡期的旧样式、共享规则，最后是工具类；旧样式统一位于 `@layer legacy`，随功能迁移逐项删除。根 [Vite 配置](../../vite.config.ts) 挂载 `@tailwindcss/vite`、`@` 到 `packages/client/src` 的解析和外观启动脚本；根 [tsconfig](../../tsconfig.json) 提供同名路径映射，组件在 `packages/client` 的 [components.json](components.json) 与 `tsconfig.json` 下生成。
+
+外观由 [lib/appearance.ts](src/lib/appearance.ts) 解析：输入模式偏好、主题色偏好与系统是否偏暗，输出根元素的 `.dark` 与 `data-accent`，`color-scheme` 由样式跟随。Web 读取 `weave.appearance` 与 `weave.accent` 并监听同源标签页和系统配色；桌面以主进程推送为准，预加载同步首屏外观。首屏前由 [apps/web/src/appearance.ts](../../apps/web/src/appearance.ts) 打包成外置 `appearance.js` 应用，与运行时共享同一解析函数，不新增内联脚本或放宽内容安全策略。
+
+全局短暂反馈由 [lib/notify.ts](src/lib/notify.ts) 统一入口提供，底层是 Base UI 版 Toast 的 `toast.add()`：成功提示各自计时 4 秒，错误与提醒替换同一条并保留 8 秒，带“定位问题”动作时同时提供关闭入口。表单错误、锁丢失、版本冲突与需要持续处理的问题仍留在字段或页面中。
+
 ## 目录
 
 - [使用本包](#使用本包)
