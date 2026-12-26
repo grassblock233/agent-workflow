@@ -1,6 +1,17 @@
 import { useRef, useState, type RefObject } from 'react';
-import Icon from '../primitives/Icon';
-import { useModalDialog } from './useModalDialog';
+import { Trash2Icon, TriangleAlertIcon } from 'lucide-react';
+import { Alert, AlertDescription } from '@/components/ui/alert';
+import { Button } from '@/components/ui/button';
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog';
+import { Spinner } from '@/components/ui/spinner';
+import { useRequestDialog } from '@/components/patterns/request-dialog';
 
 type Props = {
   trigger: RefObject<HTMLElement | null>;
@@ -19,17 +30,17 @@ export default function UnsavedDialog({
   onDiscard,
   onCancel,
 }: Props) {
-  const dialog = useRef<HTMLDialogElement>(null);
   const saveButton = useRef<HTMLButtonElement>(null);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState('');
   const busyRef = useRef(false);
   busyRef.current = busy;
-  const { onCancel: onCancelEvent, requestClose, close } = useModalDialog({
-    dialog,
-    trigger,
-    initialFocus: saveButton,
-    onClose: onCancel,
+  const discardRef = useRef(false);
+  const { open, close, requestClose, onOpenChange, onOpenChangeComplete } = useRequestDialog({
+    onClose: () => {
+      if (discardRef.current) onDiscard();
+      else onCancel();
+    },
     beforeDismiss: () => !busyRef.current,
   });
 
@@ -50,63 +61,67 @@ export default function UnsavedDialog({
     }
   }
 
+  function discard() {
+    if (busyRef.current) return;
+    discardRef.current = true;
+    close();
+  }
+
   return (
-    <dialog
-      ref={dialog}
-      className="proj-dialog proj-small-dialog"
-      aria-labelledby="proj-unsaved-title"
-      aria-describedby="proj-unsaved-description"
-      onCancel={onCancelEvent}
-    >
-      <div className="proj-dialog-layout">
-        <header className="proj-dialog-head">
-          <h2 id="proj-unsaved-title">保存未保存的更改？</h2>
-          <p id="proj-unsaved-description">
+    <Dialog open={open} onOpenChange={onOpenChange} onOpenChangeComplete={onOpenChangeComplete}>
+      <DialogContent
+        showCloseButton={false}
+        initialFocus={saveButton}
+        finalFocus={trigger}
+        className="w-[min(460px,calc(100%-2rem))] max-w-[calc(100%-2rem)] gap-0 p-0 sm:max-w-[460px]"
+      >
+        <DialogHeader className="flex-none gap-1.5 px-6 pt-4.5 pb-3">
+          <DialogTitle>保存未保存的更改？</DialogTitle>
+          <DialogDescription>
             {message ?? `工作流“${workflowName}”有未保存的更改。保存后继续，或放弃本次更改。`}
-          </p>
-        </header>
-        <div className="proj-dialog-body">
+          </DialogDescription>
+        </DialogHeader>
+        <div className="flex min-h-0 flex-1 flex-col gap-3.5 overflow-auto px-6 pt-1 pb-4">
           {problem && (
-            <p className="proj-alert" role="alert">
-              {problem}
-            </p>
+            <Alert variant="destructive">
+              <TriangleAlertIcon aria-hidden="true" />
+              <AlertDescription>{problem}</AlertDescription>
+            </Alert>
           )}
         </div>
-        <footer className="proj-dialog-foot">
-          <p className="proj-foot-status" role="status">
+        <DialogFooter className="mx-0 mb-0 flex-none flex-row flex-wrap items-center justify-end gap-2 rounded-b-xl border-t bg-card px-6 py-3 sm:justify-end">
+          <p className="mr-auto flex-1 basis-24 text-xs text-muted-foreground" role="status">
             {busy ? '正在保存…' : ''}
           </p>
-          <button
+          <Button
             type="button"
-            className="proj-btn"
+            variant="outline"
             aria-disabled={busy || undefined}
             onClick={requestClose}
           >
             取消
-          </button>
-          <button
+          </Button>
+          <Button
             type="button"
-            className="proj-btn danger"
+            variant="destructive"
             aria-disabled={busy || undefined}
-            onClick={() => {
-              if (!busyRef.current) close(onDiscard);
-            }}
+            onClick={discard}
           >
-            <Icon name="trash3" size={14} />
+            <Trash2Icon data-icon="inline-start" aria-hidden="true" />
             放弃更改
-          </button>
-          <button
+          </Button>
+          <Button
             ref={saveButton}
             type="button"
-            className="proj-btn primary"
             disabled={busy}
             aria-disabled={busy || undefined}
             onClick={() => void save()}
           >
+            {busy && <Spinner data-icon="inline-start" aria-hidden="true" />}
             {busy ? '正在保存…' : '保存并继续'}
-          </button>
-        </footer>
-      </div>
-    </dialog>
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
   );
 }

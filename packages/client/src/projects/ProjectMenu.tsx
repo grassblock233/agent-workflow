@@ -1,26 +1,61 @@
-import { notifyError } from '../lib/notify';
 import { useEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
 import type { ProjectInfo } from '@weave/contracts';
+import {
+  CheckIcon,
+  CircleHelpIcon,
+  CpuIcon,
+  LogOutIcon,
+  MonitorIcon,
+  MoonIcon,
+  SettingsIcon,
+  SlidersHorizontalIcon,
+  SunIcon,
+  XIcon,
+} from 'lucide-react';
+import { cn } from 'cn';
+import { Button } from '@/components/ui/button';
+import {
+  Dialog,
+  DialogClose,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog';
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuGroup,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu';
+import { FieldLegend, FieldSet } from '@/components/ui/field';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
+import { useRequestDialog } from '@/components/patterns/request-dialog';
 import { desktopBridge, type DesktopWindowState } from '../desktop/bridge';
-import Icon from '../primitives/Icon';
 import {
   ACCENT_KEY as accentKey,
   APPEARANCE_KEY as appearanceKey,
   readWebAccent,
   readWebAppearance,
   restoreWebAppearance,
+  type AccentName,
+  type AppearanceMode,
 } from '../lib/appearance';
-import { useModalDialog } from './useModalDialog';
+import { notifyError } from '../lib/notify';
 
 const repository = 'https://github.com/grassblock233/agent-workflow';
-const options = [
-  ['light', '浅色', 'sun'],
-  ['dark', '深色', 'moon-stars'],
-  ['system', '跟随系统', 'display'],
-] as const;
 
-type Theme = DesktopWindowState['themeSource'];
-type Accent = DesktopWindowState['accent'];
+const modeOptions = [
+  ['light', '浅色', SunIcon],
+  ['dark', '深色', MoonIcon],
+  ['system', '跟随系统', MonitorIcon],
+] as const satisfies readonly [AppearanceMode, string, typeof SunIcon][];
+
+type Theme = AppearanceMode;
+type Accent = AccentName;
 const accents = [
   ['gray', '黑白灰'],
   ['green', '绿色'],
@@ -43,9 +78,8 @@ export function SettingsDialog({
   trigger: RefObject<HTMLElement | null>;
   onClose: () => void;
 }) {
-  const [page, setPage] = useState(initialPage);
+  const [page, setPage] = useState<SettingsPage>(initialPage);
   const [visitedProject, setVisitedProject] = useState(initialPage === 'project');
-  const dialog = useRef<HTMLDialogElement>(null);
   const bridge = desktopBridge();
   const [theme, setTheme] = useState<Theme | undefined>(() =>
     bridge ? undefined : readWebAppearance(),
@@ -55,11 +89,8 @@ export function SettingsDialog({
   );
   const [busy, setBusy] = useState(false);
   const report = notifyError;
-  const { onCancel, requestClose } = useModalDialog({
-    dialog,
-    trigger,
-    onClose,
-  });
+  const { open, onOpenChange, onOpenChangeComplete } = useRequestDialog({ onClose });
+
   useEffect(() => {
     if (!bridge) {
       const sync = () => {
@@ -112,108 +143,145 @@ export function SettingsDialog({
     }
   }
 
+  function changePage(next: string) {
+    const target = next as SettingsPage;
+    if (target === 'project') setVisitedProject(true);
+    setPage(target);
+  }
+
   return (
-    <dialog
-      ref={dialog}
-      className="proj-dialog appearance-dialog"
-      aria-labelledby="appearance-title"
-      onCancel={onCancel}
-      onClick={(event) => {
-        if (event.target === event.currentTarget) requestClose();
-      }}
-    >
-      <div>
-        <header className="proj-dialog-head">
-          <h2 id="appearance-title" tabIndex={-1}>
-            设置
-          </h2>
-          <button
-            type="button"
-            className="studio-icon-btn"
-            aria-label="关闭设置"
-            onClick={requestClose}
+    <Dialog open={open} onOpenChange={onOpenChange} onOpenChangeComplete={onOpenChangeComplete}>
+      <DialogContent
+        showCloseButton={false}
+        finalFocus={trigger}
+        className="flex h-[min(88dvh,720px)] w-[min(850px,calc(100%-2rem))] max-w-[calc(100%-2rem)] flex-col gap-0 overflow-hidden rounded-2xl p-0 sm:max-w-[850px]"
+      >
+        <DialogHeader className="flex flex-none flex-row items-center justify-between gap-2 px-6 pt-4 pb-3">
+          <DialogTitle>设置</DialogTitle>
+          <DialogClose
+            render={
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon-sm"
+                aria-label="关闭设置"
+              />
+            }
           >
-            <Icon name="x-lg" size={16} />
-          </button>
-        </header>
-        <div className="appearance-body">
-          <nav aria-label="设置分类">
-            <button
-              type="button"
-              aria-pressed={page === 'general'}
-              onClick={() => setPage('general')}
-            >
-              <Icon name="gear" size={16} />
+            <XIcon aria-hidden="true" />
+          </DialogClose>
+        </DialogHeader>
+        <Tabs
+          orientation="vertical"
+          value={page}
+          onValueChange={changePage}
+          className="flex min-h-0 flex-1 flex-row gap-0"
+        >
+          <TabsList
+            variant="line"
+            aria-label="设置分类"
+            className="flex w-[170px] flex-none flex-col items-stretch justify-start gap-1 rounded-none p-0 pt-2 pl-3"
+          >
+            <TabsTrigger value="general" className="h-9 flex-none justify-start gap-2.5 px-3">
+              <SettingsIcon aria-hidden="true" />
               通用设置
-            </button>
-            <button
-              type="button"
-              aria-pressed={page === 'project'}
-              onClick={() => {
-                setVisitedProject(true);
-                setPage('project');
-              }}
-            >
-              <Icon name="sliders" size={16} />
+            </TabsTrigger>
+            <TabsTrigger value="project" className="h-9 flex-none justify-start gap-2.5 px-3">
+              <SlidersHorizontalIcon aria-hidden="true" />
               工程设置
-            </button>
-            <button type="button" aria-pressed={page === 'models'} onClick={() => setPage('models')}>
-              <Icon name="cpu" size={16} />
+            </TabsTrigger>
+            <TabsTrigger value="models" className="h-9 flex-none justify-start gap-2.5 px-3">
+              <CpuIcon aria-hidden="true" />
               模型配置
-            </button>
-          </nav>
-          <section hidden={page !== 'models'}>
-            <h3>模型配置</h3>
-            {models}
-          </section>
-          <section hidden={page !== 'general'}>
-            <h3>通用设置</h3>
-            <fieldset disabled={busy || !theme}>
-              <legend>外观</legend>
-              <div className="appearance-options">
-                {options.map(([value, label, icon]) => (
-                  <label key={value}>
-                    <input
-                      type="radio"
-                      name="appearance"
-                      checked={theme === value}
-                      onChange={() => void choose(value)}
-                    />
-                    <Icon name={icon} size={19} />
-                    {label}
-                  </label>
-                ))}
-              </div>
-            </fieldset>
-            <fieldset disabled={busy || !accent}>
-              <legend>主题色</legend>
-              <div className="appearance-options accent-options">
-                {accents.map(([value, label]) => (
-                  <label key={value}>
-                    <input
-                      type="radio"
-                      name="accent"
-                      checked={accent === value}
-                      onChange={() => void choose(value)}
-                    />
-                    <span className="accent-swatch" data-accent={value} aria-hidden="true">
-                      {accent === value && <Icon name="check-lg" size={15} />}
-                    </span>
-                    {label}
-                  </label>
-                ))}
-              </div>
-            </fieldset>
-          </section>
-          {visitedProject && (
-            <section hidden={page !== 'project'}>
-              <h3>工程设置</h3>
-              {children}
-            </section>
-          )}
-        </div>
-      </div>
-    </dialog>
+            </TabsTrigger>
+          </TabsList>
+          <div className="min-h-0 flex-1 overflow-auto px-5 pt-2 pb-6">
+            <TabsContent value="general" keepMounted className="flex flex-col gap-5 outline-none">
+              <h3 className="text-lg font-semibold">通用设置</h3>
+              <FieldSet disabled={busy || !theme} className="gap-3">
+                <FieldLegend variant="label" className="mb-0">
+                  外观
+                </FieldLegend>
+                <ToggleGroup
+                  aria-label="明暗模式"
+                  multiple={false}
+                  value={theme ? [theme] : []}
+                  onValueChange={(values) => {
+                    const next = values[0] as Theme | undefined;
+                    if (next && next !== theme) void choose(next);
+                  }}
+                  disabled={busy || !theme}
+                  className="grid grid-cols-3 gap-2"
+                  spacing={2}
+                >
+                  {modeOptions.map(([value, label, Icon]) => (
+                    <ToggleGroupItem
+                      key={value}
+                      value={value}
+                      variant="outline"
+                      className="h-auto min-h-20 flex-col gap-1.5 px-2 py-3"
+                    >
+                      <Icon aria-hidden="true" />
+                      {label}
+                    </ToggleGroupItem>
+                  ))}
+                </ToggleGroup>
+              </FieldSet>
+              <FieldSet disabled={busy || !accent} className="gap-3">
+                <FieldLegend variant="label" className="mb-0">
+                  主题色
+                </FieldLegend>
+                <ToggleGroup
+                  aria-label="主题色"
+                  multiple={false}
+                  value={accent ? [accent] : []}
+                  onValueChange={(values) => {
+                    const next = values[0] as Accent | undefined;
+                    if (next && next !== accent) void choose(next);
+                  }}
+                  disabled={busy || !accent}
+                  className="grid grid-cols-4 gap-2"
+                  spacing={2}
+                >
+                  {accents.map(([value, label]) => (
+                    <ToggleGroupItem
+                      key={value}
+                      value={value}
+                      variant="outline"
+                      className="h-auto min-h-20 flex-col gap-1.5 px-2 py-3"
+                    >
+                      <span
+                        data-accent={value}
+                        className="grid size-5 place-items-center rounded-full bg-brand text-brand-foreground"
+                      >
+                        {accent === value && (
+                          <CheckIcon className="size-3" aria-hidden="true" />
+                        )}
+                      </span>
+                      {label}
+                    </ToggleGroupItem>
+                  ))}
+                </ToggleGroup>
+              </FieldSet>
+            </TabsContent>
+            {visitedProject && (
+              <TabsContent
+                value="project"
+                keepMounted
+                className="flex flex-col gap-4 outline-none"
+              >
+                <h3 className="text-lg font-semibold">工程设置</h3>
+                {children}
+              </TabsContent>
+            )}
+            <TabsContent value="models" keepMounted className="flex flex-col gap-4 outline-none">
+              <h3 className="text-lg font-semibold">模型配置</h3>
+              {models}
+            </TabsContent>
+          </div>
+        </Tabs>
+      </DialogContent>
+    </Dialog>
   );
 }
 
@@ -230,22 +298,8 @@ export default function ProjectMenu({
   onSettings: (trigger: HTMLButtonElement | null) => void;
   onCloseProject: (trigger: HTMLButtonElement | null) => void;
 }) {
-  const root = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
-  const [open, setOpen] = useState(false);
   const report = notifyError;
-  useEffect(() => {
-    if (!open) return;
-    const outside = (event: Event) => {
-      if (!root.current?.contains(event.target as Node)) setOpen(false);
-    };
-    document.addEventListener('pointerdown', outside);
-    document.addEventListener('focusin', outside);
-    return () => {
-      document.removeEventListener('pointerdown', outside);
-      document.removeEventListener('focusin', outside);
-    };
-  }, [open]);
 
   async function help() {
     const bridge = desktopBridge();
@@ -256,77 +310,61 @@ export default function ProjectMenu({
         return;
       }
     } else window.open(repository, '_blank', 'noopener,noreferrer');
-    setOpen(false);
   }
 
   return (
-    <div
-      className="studio-side-footer"
-      ref={root}
-      onKeyDown={(event) => {
-        if (open && event.key === 'Escape') {
-          event.preventDefault();
-          setOpen(false);
-          trigger.current?.focus();
-        }
-      }}
-    >
-      <button
-        ref={trigger}
-        type="button"
-        className="studio-nav-item"
-        aria-label="工程菜单"
-        title="工程菜单"
-        aria-expanded={open}
-        aria-controls={open ? 'project-menu' : undefined}
-        onClick={() => {
-          setOpen(!open);
-        }}
-      >
-        <Icon name="gear" size={16} />
-        {!iconsOnly && <span className="studio-nav-label">设置</span>}
-      </button>
-      {open && (
-        <div
-          id="project-menu"
-          className="studio-menu project-menu"
-          role="group"
-          aria-label="工程操作"
+    <div className="studio-side-footer flex flex-col gap-0.5">
+      <DropdownMenu>
+        <DropdownMenuTrigger
+          render={
+            <Button
+              ref={trigger}
+              type="button"
+              variant="ghost"
+              className={cn(
+                'h-8 w-full justify-start gap-2.5 px-2.5 text-[13px] font-medium text-muted-foreground hover:bg-muted hover:text-foreground',
+                iconsOnly && 'justify-center px-0',
+              )}
+              aria-label="工程菜单"
+              title="工程菜单"
+            />
+          }
         >
-          <div className="project-menu-info">
-            <strong>{project?.name ?? '正在读取工程…'}</strong>
-            <span>{project?.path}</span>
-          </div>
-          <button
-            type="button"
-            className="studio-menu-item"
-            disabled={closing}
-            onClick={() => {
-              setOpen(false);
-              onCloseProject(trigger.current);
-            }}
-          >
-            <Icon name="box-arrow-left" size={15} />
-            {closing ? '正在关闭…' : '关闭工程'}
-          </button>
-          <button
-            type="button"
-            className="studio-menu-item"
-            onClick={() => {
-              setOpen(false);
-              onSettings(trigger.current);
-            }}
-          >
-            <Icon name="gear" size={15} />
-            设置
-          </button>
-          <hr />
-          <button type="button" className="studio-menu-item" onClick={() => void help()}>
-            <Icon name="question-circle" size={15} />
-            帮助
-          </button>
-        </div>
-      )}
+          <SettingsIcon data-icon={iconsOnly ? undefined : 'inline-start'} aria-hidden="true" />
+          {!iconsOnly && <span className="truncate">设置</span>}
+        </DropdownMenuTrigger>
+        <DropdownMenuContent side="top" align="start" className="w-64">
+          <DropdownMenuGroup>
+            <DropdownMenuLabel className="flex flex-col gap-0.5 font-normal">
+              <span className="truncate text-sm font-medium text-foreground">
+                {project?.name ?? '正在读取工程…'}
+              </span>
+              <span className="truncate text-xs text-muted-foreground">{project?.path}</span>
+            </DropdownMenuLabel>
+          </DropdownMenuGroup>
+          <DropdownMenuSeparator />
+          <DropdownMenuGroup>
+            <DropdownMenuItem
+              disabled={closing}
+              onClick={() => onCloseProject(trigger.current)}
+            >
+              <LogOutIcon aria-hidden="true" />
+              {closing ? '正在关闭…' : '关闭工程'}
+            </DropdownMenuItem>
+            <DropdownMenuItem onClick={() => onSettings(trigger.current)}>
+              <SettingsIcon aria-hidden="true" />
+              设置
+            </DropdownMenuItem>
+          </DropdownMenuGroup>
+          <DropdownMenuSeparator />
+          <DropdownMenuGroup>
+            <DropdownMenuItem onClick={() => void help()}>
+              <CircleHelpIcon aria-hidden="true" />
+              帮助
+            </DropdownMenuItem>
+          </DropdownMenuGroup>
+        </DropdownMenuContent>
+      </DropdownMenu>
     </div>
   );
 }

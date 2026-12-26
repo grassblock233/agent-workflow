@@ -1,9 +1,33 @@
-import Select from '../primitives/Select';
 import { useRef, useState, type FormEvent, type RefObject } from 'react';
 import type { Resource, Workflow } from '@weave/contracts';
-import Icon from '../primitives/Icon';
+import { CheckIcon, PlusIcon, TriangleAlertIcon } from 'lucide-react';
+import { Alert, AlertDescription } from '@/components/ui/alert';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog';
+import { Field, FieldDescription, FieldGroup, FieldLabel } from '@/components/ui/field';
+import { Input } from '@/components/ui/input';
+import {
+  Select,
+  SelectContent,
+  SelectGroup,
+  SelectItem,
+  SelectLabel,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select';
+import { Spinner } from '@/components/ui/spinner';
+import { useRequestDialog } from '@/components/patterns/request-dialog';
 import { simpleError, workflowNameProblem } from './logic';
-import { useModalDialog } from './useModalDialog';
+
+const BLANK_TEMPLATE = '__blank__';
 
 type Props = {
   mode?: 'create' | 'copy' | 'rename' | 'template';
@@ -29,7 +53,8 @@ export default function NewWorkflowDialog({
   const { title, description, submitLabel } = {
     template: {
       title: '保存为模板',
-      description: '将当前草稿和布局保存到「我的模板」，本机其他工程也可使用。模板包含输入正文和节点配置，请先检查敏感内容。',
+      description:
+        '将当前草稿和布局保存到「我的模板」，本机其他工程也可使用。模板包含输入正文和节点配置，请先检查敏感内容。',
       submitLabel: '保存模板',
     },
     create: {
@@ -48,19 +73,15 @@ export default function NewWorkflowDialog({
       submitLabel: '确认重命名',
     },
   }[mode];
-  const dialog = useRef<HTMLDialogElement>(null);
   const input = useRef<HTMLInputElement>(null);
-  const [templateId, setTemplateId] = useState(initialTemplate);
-  const selected = templates.find(row => row.id === templateId);
+  const [templateId, setTemplateId] = useState(initialTemplate || BLANK_TEMPLATE);
+  const selected = templates.find((row) => row.id === templateId);
   const [name, setName] = useState(defaultName);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState('');
   const busyRef = useRef(false);
   busyRef.current = busy;
-  const { onCancel, requestClose, close } = useModalDialog({
-    dialog,
-    trigger,
-    initialFocus: input,
+  const { open, close, requestClose, onOpenChange, onOpenChangeComplete } = useRequestDialog({
     onClose,
     beforeDismiss: () => !busyRef.current,
   });
@@ -77,7 +98,7 @@ export default function NewWorkflowDialog({
     setBusy(true);
     setProblem('');
     try {
-      if (templateId && !selected) throw Error('模板已不可用，请重新选择。');
+      if (templateId !== BLANK_TEMPLATE && !selected) throw Error('模板已不可用，请重新选择。');
       await onSubmitName(name.trim(), selected?.value);
       close();
     } catch (error) {
@@ -89,88 +110,124 @@ export default function NewWorkflowDialog({
   }
 
   return (
-    <dialog
-      ref={dialog}
-      className="proj-dialog proj-small-dialog"
-      aria-labelledby="proj-new-workflow-title"
-      aria-describedby="proj-new-workflow-description"
-      onCancel={onCancel}
-    >
-      <form className="proj-dialog-layout" onSubmit={submit} noValidate>
-        <header className="proj-dialog-head">
-          <h2 id="proj-new-workflow-title">{title}</h2>
-          <p id="proj-new-workflow-description">{description}</p>
-        </header>
-        <div className="proj-dialog-body">
-          {problem && (
-            <p className="proj-alert" role="alert">
-              {problem}
-            </p>
-          )}
-          {mode === 'create' && (
-            <div className="proj-field">
-              <label className="proj-label" htmlFor="workflow-template">工作流模板</label>
-              <Select id="workflow-template" value={templateId} disabled={busy}
-                onChange={event => setTemplateId(event.target.value)}>
-                <option value="">空白工作流</option>
-                {[true, false].map(builtIn => {
-                  const rows = templates.filter(row => !!row.value.builtIn === builtIn);
-                  return rows.length > 0 && (
-                    <optgroup key={String(builtIn)} label={builtIn ? '内置模板' : '我的模板'}>
-                      {rows.map(row => <option key={row.id} value={row.id}>{row.value.name}</option>)}
-                    </optgroup>
-                  );
-                })}
-              </Select>
-              {selected && (
-                <small className="proj-hint">
-                  {selected.value.graph.nodes.map(n => n.label || n.id).join(' · ')}
-                </small>
+    <Dialog open={open} onOpenChange={onOpenChange} onOpenChangeComplete={onOpenChangeComplete}>
+      <DialogContent
+        showCloseButton={false}
+        initialFocus={input}
+        finalFocus={trigger}
+        className="w-[min(460px,calc(100%-2rem))] max-w-[calc(100%-2rem)] gap-0 p-0 sm:max-w-[460px]"
+      >
+        <form className="flex min-h-0 flex-1 flex-col" onSubmit={submit} noValidate>
+          <DialogHeader className="flex-none gap-1.5 px-6 pt-4.5 pb-3">
+            <DialogTitle>{title}</DialogTitle>
+            <DialogDescription>{description}</DialogDescription>
+          </DialogHeader>
+          <div className="flex min-h-0 flex-1 flex-col gap-3.5 overflow-auto px-6 pt-1 pb-4">
+            {problem && (
+              <Alert variant="destructive">
+                <TriangleAlertIcon aria-hidden="true" />
+                <AlertDescription>{problem}</AlertDescription>
+              </Alert>
+            )}
+            <FieldGroup className="gap-3.5">
+              {mode === 'create' && (
+                <Field>
+                  <FieldLabel htmlFor="workflow-template">工作流模板</FieldLabel>
+                  <Select
+                    value={templateId}
+                    onValueChange={(value) => {
+                      setTemplateId(value === null ? BLANK_TEMPLATE : String(value));
+                      if (problem) setProblem('');
+                    }}
+                    disabled={busy}
+                  >
+                    <SelectTrigger id="workflow-template" className="w-full">
+                      <SelectValue>
+                        {(value) => {
+                          if (!value || value === BLANK_TEMPLATE) return '空白工作流';
+                          return (
+                            templates.find((row) => row.id === value)?.value.name ?? '空白工作流'
+                          );
+                        }}
+                      </SelectValue>
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectGroup>
+                        <SelectItem value={BLANK_TEMPLATE}>空白工作流</SelectItem>
+                      </SelectGroup>
+                      {[true, false].map((builtIn) => {
+                        const rows = templates.filter((row) => !!row.value.builtIn === builtIn);
+                        return (
+                          rows.length > 0 && (
+                            <SelectGroup key={String(builtIn)}>
+                              <SelectLabel>{builtIn ? '内置模板' : '我的模板'}</SelectLabel>
+                              {rows.map((row) => (
+                                <SelectItem key={row.id} value={row.id}>
+                                  {row.value.name}
+                                </SelectItem>
+                              ))}
+                            </SelectGroup>
+                          )
+                        );
+                      })}
+                    </SelectContent>
+                  </Select>
+                  {selected && (
+                    <FieldDescription>
+                      {selected.value.graph.nodes.map((n) => n.label || n.id).join(' · ')}
+                    </FieldDescription>
+                  )}
+                </Field>
               )}
-            </div>
-          )}
-          <div className="proj-field">
-            <label className="proj-label" htmlFor="proj-new-workflow-name">
-              {mode === 'template' ? '模板名称' : '工作流名称'} <span className="proj-required">必填</span>
-            </label>
-            <input
-              ref={input}
-              id="proj-new-workflow-name"
-              type="text"
-              autoComplete="off"
-              value={name}
-              disabled={busy}
-              onFocus={(event) => event.currentTarget.select()}
-              onChange={(event) => {
-                setName(event.target.value);
-                if (problem) setProblem('');
-              }}
-            />
+              <Field data-invalid={problem ? true : undefined}>
+                <FieldLabel htmlFor="proj-new-workflow-name">
+                  {mode === 'template' ? '模板名称' : '工作流名称'}
+                  <Badge variant="secondary" className="h-4 px-1.5 text-[10px] font-medium">
+                    必填
+                  </Badge>
+                </FieldLabel>
+                <Input
+                  ref={input}
+                  id="proj-new-workflow-name"
+                  type="text"
+                  autoComplete="off"
+                  value={name}
+                  disabled={busy}
+                  aria-invalid={problem ? true : undefined}
+                  onFocus={(event) => event.currentTarget.select()}
+                  onChange={(event) => {
+                    setName(event.target.value);
+                    if (problem) setProblem('');
+                  }}
+                />
+              </Field>
+            </FieldGroup>
           </div>
-        </div>
-        <footer className="proj-dialog-foot">
-          <p className="proj-foot-status" role="status">
-            {busy ? '正在处理…' : ''}
-          </p>
-          <button
-            type="button"
-            className="proj-btn"
-            aria-disabled={busy || undefined}
-            onClick={requestClose}
-          >
-            取消
-          </button>
-          <button
-            type="submit"
-            className="proj-btn primary"
-            disabled={busy}
-            aria-disabled={busy || undefined}
-          >
-            <Icon name={mode === 'create' ? 'plus-lg' : 'check-lg'} size={14} />
-            {busy ? '正在处理…' : submitLabel}
-          </button>
-        </footer>
-      </form>
-    </dialog>
+          <DialogFooter className="mx-0 mb-0 flex-none flex-row flex-wrap items-center justify-end gap-2 rounded-b-xl border-t bg-card px-6 py-3 sm:justify-end">
+            <p className="mr-auto flex-1 basis-24 text-xs text-muted-foreground" role="status">
+              {busy ? '正在处理…' : ''}
+            </p>
+            <Button
+              type="button"
+              variant="outline"
+              aria-disabled={busy || undefined}
+              onClick={requestClose}
+            >
+              取消
+            </Button>
+            <Button type="submit" disabled={busy} aria-disabled={busy || undefined}>
+              {busy ? (
+                <Spinner data-icon="inline-start" aria-hidden="true" />
+              ) : mode === 'create' ? (
+                <PlusIcon data-icon="inline-start" aria-hidden="true" />
+              ) : (
+                <CheckIcon data-icon="inline-start" aria-hidden="true" />
+              )}
+              {busy ? '正在处理…' : submitLabel}
+            </Button>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
   );
 }

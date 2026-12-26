@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Toaster, toast } from '@/components/ui/toast';
+import { TooltipProvider } from '@/components/ui/tooltip';
 import { watchWebAppearance } from '../lib/appearance';
 import ProjectShell from './ProjectShell';
 import Welcome from './Welcome';
@@ -285,7 +286,11 @@ export function ProjectApp() {
     />
   );
 
-  const content = <Toaster>{shell || welcome}</Toaster>;
+  const content = (
+    <Toaster>
+      <TooltipProvider delay={300}>{shell || welcome}</TooltipProvider>
+    </Toaster>
+  );
   if (!desktop) return content;
 
   const role = route.screen === 'welcome' ? 'welcome' : 'project';

@@ -1,6 +1,18 @@
 import { useRef, useState, type RefObject } from 'react';
+import { TriangleAlertIcon } from 'lucide-react';
+import { Alert, AlertDescription } from '@/components/ui/alert';
+import {
+  AlertDialog,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from '@/components/ui/alert-dialog';
+import { Button } from '@/components/ui/button';
+import { Spinner } from '@/components/ui/spinner';
+import { useRequestDialog } from '@/components/patterns/request-dialog';
 import { describeProjectError } from './logic';
-import { useModalDialog } from './useModalDialog';
 
 type Props = {
   trigger: RefObject<HTMLElement | null>;
@@ -11,26 +23,32 @@ type Props = {
   onClose: () => void;
 };
 
-export default function DeleteWorkflowDialog({ trigger, name, savedName, dirty, onDelete, onClose }: Props) {
-  const dialog = useRef<HTMLDialogElement>(null);
+export default function DeleteWorkflowDialog({
+  trigger,
+  name,
+  savedName,
+  dirty,
+  onDelete,
+  onClose,
+}: Props) {
   const cancel = useRef<HTMLButtonElement>(null);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState('');
-  const { onCancel, requestClose } = useModalDialog({
-    dialog,
-    trigger,
-    initialFocus: cancel,
+  const busyRef = useRef(false);
+  busyRef.current = busy;
+  const { open, close, requestClose, onOpenChange, onOpenChangeComplete } = useRequestDialog({
     onClose,
-    beforeDismiss: () => !busy,
+    beforeDismiss: () => !busyRef.current,
   });
 
   async function remove() {
-    if (busy) return;
+    if (busyRef.current) return;
     setBusy(true);
     setProblem('');
     try {
       await onDelete();
-      onClose();
+      setBusy(false);
+      close();
     } catch (error) {
       setProblem(describeProjectError(error, 'library'));
       setBusy(false);
@@ -38,34 +56,42 @@ export default function DeleteWorkflowDialog({ trigger, name, savedName, dirty, 
   }
 
   return (
-    <dialog
-      ref={dialog}
-      className="proj-dialog proj-small-dialog delete-workflow-dialog"
-      aria-labelledby="delete-workflow-title"
-      aria-describedby="delete-workflow-description"
-      onCancel={onCancel}
-    >
-      <div className="proj-dialog-layout">
-        <header className="proj-dialog-head">
-          <h2 id="delete-workflow-title">是否删除工作流</h2>
-          <p id="delete-workflow-description">
+    <AlertDialog open={open} onOpenChange={onOpenChange} onOpenChangeComplete={onOpenChangeComplete}>
+      <AlertDialogContent
+        initialFocus={cancel}
+        finalFocus={trigger}
+        className="w-[min(440px,calc(100%-2rem))] max-w-[calc(100%-2rem)] sm:max-w-[440px]"
+      >
+        <AlertDialogHeader>
+          <AlertDialogTitle>是否删除工作流</AlertDialogTitle>
+          <AlertDialogDescription>
             将永久删除“{name}”{name !== savedName && `（保存名为“${savedName}”）`}及其当前定义，无法撤销。
             {dirty && '当前未保存的更改也会丢失。'}
             运行历史会保留。其他工作流中对它的引用可能失效。
-          </p>
-        </header>
-        <div className="proj-dialog-body">
-          {problem && <p className="proj-alert" role="alert">{problem}</p>}
-        </div>
-        <footer className="proj-dialog-foot">
-          <button ref={cancel} type="button" className="proj-btn" disabled={busy} onClick={requestClose}>
+          </AlertDialogDescription>
+        </AlertDialogHeader>
+        {problem && (
+          <Alert variant="destructive">
+            <TriangleAlertIcon aria-hidden="true" />
+            <AlertDescription>{problem}</AlertDescription>
+          </Alert>
+        )}
+        <AlertDialogFooter>
+          <Button
+            ref={cancel}
+            type="button"
+            variant="outline"
+            disabled={busy}
+            onClick={requestClose}
+          >
             取消
-          </button>
-          <button type="button" className="proj-btn danger" disabled={busy} onClick={remove}>
+          </Button>
+          <Button type="button" variant="destructive" disabled={busy} onClick={() => void remove()}>
+            {busy && <Spinner data-icon="inline-start" aria-hidden="true" />}
             {busy ? '正在删除…' : '确认删除'}
-          </button>
-        </footer>
-      </div>
-    </dialog>
+          </Button>
+        </AlertDialogFooter>
+      </AlertDialogContent>
+    </AlertDialog>
   );
 }
