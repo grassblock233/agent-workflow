@@ -8,6 +8,8 @@ Status: implemented
 
 ## Decision
 
+手动重排复用初始布局算法并一次写入本层坐标。保持其他图层的布局，允许一次撤销。
+
 工程工作流保存、调用与修订号展示见[工作流单份保存](../simplification/2026-12-18-single-workflow-save.md)。
 
 新增节点时的坐标与视口规则见[新增节点时保留当前层的画布坐标](../bug-fix/2026-12-18-stable-node-addition.md)。

@@ -4,6 +4,7 @@ import { useLayoutEffect, useEffect, useId, useMemo, useRef, useState, type Reac
 import { createPortal } from 'react-dom';
 import { overviewScene, OverviewNode, OverviewLines, type OverviewView } from './WorkflowOverview';
 import {
+  Panel,
   ReactFlow,
   ReactFlowProvider,
   Background,
@@ -600,6 +601,18 @@ function View(props: CanvasProps) {
             <Background id={backgroundId} {...canvasDots} />
             {/* Keep the side card gutters on the same viewport without resizing the interactive canvas. */}
             {backdrop && createPortal(<Background id={backgroundId + '-backdrop'} {...canvasDots} />, backdrop)}
+            {!readOnly && !frame && !scene && onMove && g.nodes.length > 1 && (
+              <Panel position="top-center">
+                <button type="button" className="proj-btn" title="按依赖重排当前层，可撤销"
+                  onClick={() => {
+                    move(positions);
+                    markFit();
+                    requestAnimationFrame(() => void flow.fitView(canvasFit));
+                  }}>
+                  自动布局
+                </button>
+              </Panel>
+            )}
             <CanvasControls onZoom={() => { manual.current = true; }} onFit={markFit} />
           </ReactFlow>
         </div>

@@ -122,6 +122,10 @@ try {
   const moved = await positions();
   assert.equal(moved[0], initialPositions[0]);
   assert.notEqual(moved[1], initialPositions[1]);
+  await button('自动布局').click();
+  assert.notDeepEqual(await positions(), moved);
+  await button('撤销').click();
+  assert.deepEqual(await positions(), moved);
   await canvas.locator('.source[data-handleid="text"]').dragTo(output.locator('.target[data-handleid="text"]'));
   await line.waitFor({ state: 'attached' });
   assert.deepEqual(await positions(), moved);
