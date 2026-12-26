@@ -1,5 +1,5 @@
-import { useLayoutEffect, useRef } from 'react';
-import { Controls, MiniMap, NodeToolbar, Panel, Position, useInternalNode, useStore, type XYPosition } from '@xyflow/react';
+import { useLayoutEffect, useRef, useState } from 'react';
+import { useNodes, useReactFlow, Controls, MiniMap, NodeToolbar, Panel, Position, useInternalNode, useStore, type XYPosition } from '@xyflow/react';
 import { canvasFit } from './useCanvasGeometry';
 
 export const canvasDefaults = {
@@ -17,6 +17,7 @@ export const canvasDots = { gap: 22, size: 1.2, color: 'var(--canvas-dot)' };
 export function CanvasControls({ onZoom, onFit }: { onZoom?: () => void; onFit?: () => void }) {
   return (
     <>
+      {onZoom && <FindNode onFocusNode={onZoom} />}
       <MiniMap
         ariaLabel="画布缩略图"
         pannable
@@ -36,6 +37,40 @@ export function CanvasControls({ onZoom, onFit }: { onZoom?: () => void; onFit?:
         showInteractive={false}
       />
     </>
+  );
+}
+
+function FindNode({ onFocusNode }: { onFocusNode: () => void }) {
+  const [query, setQuery] = useState('');
+  const nodes = useNodes();
+  const flow = useReactFlow();
+  const term = query.trim().toLowerCase();
+  const matches = term ? nodes.filter(n => !n.hidden && [n.id, n.data.name, n.data.label]
+    .some(field => typeof field === 'string' && field.toLowerCase().includes(term))) : [];
+  function locate(id: string) {
+    onFocusNode();
+    void flow.fitView({ nodes: [{ id }], maxZoom: 1.25, duration: 220 });
+    setQuery('');
+  }
+  return (
+    <Panel position="top-left" className="nodrag nopan nowheel">
+      <details style={{ background: 'var(--surface)', borderRadius: 8, padding: 6, fontSize: 13 }}>
+        <summary style={{ cursor: 'pointer' }}>查找画布节点</summary>
+        <input type="search" aria-label="按名称、类型或 ID 查找" placeholder="名称、类型或 ID"
+          value={query} onChange={e => setQuery(e.target.value)}
+          onKeyDown={e => {
+            e.stopPropagation();
+            if (e.key === 'Enter' && !e.nativeEvent.isComposing && matches.length) locate(matches[0].id);
+            if (e.key === 'Escape') setQuery('');
+          }} />
+        <div style={{ maxHeight: '25vh', overflow: 'auto', maxWidth: 230 }}>
+          {term && !matches.length && <p role="status">当前画布无匹配节点</p>}
+          {matches.map(n => <button key={n.id} type="button" className="proj-btn"
+            style={{ display: 'block', width: '100%', overflow: 'hidden', textOverflow: 'ellipsis' }}
+            onClick={() => locate(n.id)}>{String(n.data.name ?? n.id)} · {n.id}</button>)}
+        </div>
+      </details>
+    </Panel>
   );
 }
 
