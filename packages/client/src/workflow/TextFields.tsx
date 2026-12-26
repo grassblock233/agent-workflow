@@ -1,8 +1,30 @@
-import Select from '../primitives/Select';
+import { useRef, useState } from 'react';
+import { cn } from 'cn';
+import { ArrowDownIcon, ArrowUpIcon, FolderOpenIcon, MaximizeIcon, PlusIcon } from 'lucide-react';
+import { Button } from '@/components/ui/button';
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog';
+import { FieldDescription, FieldGroup, FieldLegend, FieldSet } from '@/components/ui/field';
 import DirectoryDialog from '../projects/DirectoryDialog';
-import { useEffect, useRef, useState } from 'react';
 import type { TextPort } from '@weave/workflow/graph';
 import type { Catalog, Values, Workspace } from '@weave/contracts';
+import {
+  CheckboxField,
+  NumberField,
+  SelectField,
+  TextAreaField,
+  TextField,
+  type FieldOption,
+} from './PropertiesFields';
+
+const SECTION = 'border-x-0 border-t border-b-0 border-border px-0 pt-3 pb-0';
 
 export function InputBody({
   label,
@@ -15,32 +37,42 @@ export function InputBody({
   description: string;
   patch: (fields: Values) => void;
 }) {
-  const expanded = useRef<HTMLDialogElement>(null);
-  const body = (rows: number) => (
-    <textarea rows={rows} value={value} onChange={(e) => patch({ value: e.target.value })} />
-  );
+  const [expanded, setExpanded] = useState(false);
   return (
     <>
-      <label>
-        说明
-        <input value={description} onChange={(e) => patch({ description: e.target.value })} />
-      </label>
-      <label>
-        {label}
-        {body(8)}
-      </label>
-      <button type="button" onClick={() => expanded.current?.showModal()}>
+      <TextField label="说明" value={description} onChange={(next) => patch({ description: next })} />
+      <TextAreaField label={label} value={value} rows={8} onChange={(next) => patch({ value: next })} />
+      <Button
+        type="button"
+        variant="outline"
+        size="sm"
+        className="self-start"
+        onClick={() => setExpanded(true)}
+      >
+        <MaximizeIcon data-icon="inline-start" />
         放大编辑
-      </button>
-      <dialog aria-label={'放大编辑' + label} ref={expanded} style={{ width: 'min(80vw, 900px)' }}>
-        <label>
-          完整{label}
-          {body(22)}
-        </label>
-        <button type="button" onClick={() => expanded.current?.close()}>
-          完成
-        </button>
-      </dialog>
+      </Button>
+      <Dialog open={expanded} onOpenChange={setExpanded}>
+        <DialogContent className="w-[min(80vw,900px)] max-w-[min(80vw,900px)]">
+          <DialogHeader>
+            <DialogTitle>{'放大编辑' + label}</DialogTitle>
+            <DialogDescription>在更大的编辑区修改内容，修改会立即写回节点配置。</DialogDescription>
+          </DialogHeader>
+          <TextAreaField
+            label={`完整${label}`}
+            value={value}
+            rows={22}
+            onChange={(next) => patch({ value: next })}
+            className="min-h-0"
+            textareaClassName="resize-y"
+          />
+          <DialogFooter>
+            <Button type="button" onClick={() => setExpanded(false)}>
+              完成
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </>
   );
 }
@@ -50,16 +82,18 @@ export function PortFields({
   merge,
   change,
   remove,
+  className,
 }: {
   list: TextPort[];
   merge?: boolean;
   change: (list: TextPort[]) => void;
   remove?: (id: string, target?: string) => void;
+  className?: string;
 }) {
   const [replacement, select] = useState<Record<string, string>>({});
   return (
-    <fieldset>
-      <legend>文本端口</legend>
+    <FieldSet className={cn('min-w-0 gap-3', className)}>
+      <FieldLegend variant="label">文本端口</FieldLegend>
       {list.map((p, i) => {
         function patch(fields: Partial<TextPort>) {
           const next = { ...p, ...fields };
@@ -72,95 +106,107 @@ export function PortFields({
           next.splice(to, 0, p);
           change(next);
         }
+        const replacementOptions: FieldOption[] = [
+          { value: '', label: '同时断开' },
+          ...list
+            .filter((q) => q !== p)
+            .map((q) => ({ value: q.id, label: '改接到 ' + q.label })),
+        ];
         return (
-          <fieldset className="port-editor" key={p.id}>
-            <label>
-              端口名称
-              <input value={p.label} onChange={(e) => patch({ label: e.target.value })} />
-            </label>
-            <label>
-              说明
-              <input value={p.description ?? ''} onChange={(e) => patch({ description: e.target.value })} />
-            </label>
+          <FieldSet
+            className="port-editor grid grid-cols-[repeat(auto-fit,minmax(130px,1fr))] gap-3 rounded-lg border border-border p-3"
+            key={p.id}
+          >
+            <TextField label="端口名称" value={p.label} onChange={(value) => patch({ label: value })} />
+            <TextField
+              label="说明"
+              value={p.description ?? ''}
+              onChange={(value) => patch({ description: value })}
+            />
             {!merge && (
               <>
-                <div className="row">
-                  <label className="choice">
-                    <input
-                      type="checkbox"
-                      checked={p.required !== false}
-                      onChange={(e) => patch({ required: e.target.checked })}
-                    />
-                    必填
-                  </label>
-                  <label className="choice">
-                    <input
-                      type="checkbox"
-                      checked={p.default !== undefined}
-                      onChange={(e) => patch({ default: e.target.checked ? '' : undefined })}
-                    />
-                    设置默认值
-                  </label>
+                <div className="col-span-full flex flex-wrap items-center gap-3">
+                  <CheckboxField
+                    label="必填"
+                    checked={p.required !== false}
+                    onChange={(checked) => patch({ required: checked })}
+                  />
+                  <CheckboxField
+                    label="设置默认值"
+                    checked={p.default !== undefined}
+                    onChange={(checked) => patch({ default: checked ? '' : undefined })}
+                  />
                 </div>
                 {p.default !== undefined && (
-                  <label>
-                    默认正文
-                    <textarea value={p.default} onChange={(e) => patch({ default: e.target.value })} />
-                  </label>
+                  <TextAreaField
+                    label="默认正文"
+                    value={p.default}
+                    onChange={(value) => patch({ default: value })}
+                    className="col-span-full"
+                  />
                 )}
               </>
             )}
             {list.length > 1 && (
-              <div className="row">
-                <button type="button" disabled={!i} onClick={() => move(i - 1)}>
+              <div className="col-span-full flex flex-wrap items-center gap-2">
+                <Button type="button" variant="outline" size="xs" disabled={!i} onClick={() => move(i - 1)}>
+                  <ArrowUpIcon data-icon="inline-start" />
                   上移
-                </button>
-                <button type="button" disabled={i === list.length - 1} onClick={() => move(i + 1)}>
+                </Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="xs"
+                  disabled={i === list.length - 1}
+                  onClick={() => move(i + 1)}
+                >
+                  <ArrowDownIcon data-icon="inline-start" />
                   下移
-                </button>
+                </Button>
               </div>
             )}
             {remove && (
-              <div className="port-removal">
-                <label>
-                  删除时的连线
-                  <Select
-                    value={replacement[p.id] ?? ''}
-                    onChange={(e) => select({ ...replacement, [p.id]: e.target.value })}
-                  >
-                    <option value="">同时断开</option>
-                    {list
-                      .filter((q) => q !== p)
-                      .map((q) => (
-                        <option key={q.id} value={q.id}>
-                          改接到 {q.label}
-                        </option>
-                      ))}
-                  </Select>
-                </label>
-                <button type="button" onClick={() => remove(p.id, replacement[p.id] || undefined)}>
+              <div className="port-removal col-span-full flex flex-wrap items-end gap-2">
+                <SelectField
+                  className="min-w-0 flex-1 basis-[132px]"
+                  label="删除时的连线"
+                  value={replacement[p.id] ?? ''}
+                  options={replacementOptions}
+                  onChange={(value) => select({ ...replacement, [p.id]: value })}
+                />
+                <Button
+                  type="button"
+                  variant="destructive"
+                  size="sm"
+                  onClick={() => remove(p.id, replacement[p.id] || undefined)}
+                >
                   删除端口
-                </button>
+                </Button>
               </div>
             )}
-          </fieldset>
+          </FieldSet>
         );
       })}
-      <button
+      <Button
         type="button"
+        variant="outline"
+        size="sm"
+        className="self-start"
         onClick={() => {
           let i = list.length + 1;
           while (list.some((p) => p.label.trim() === '正文 ' + i)) i++;
           change([...list, { id: 'p-' + crypto.randomUUID(), label: '正文 ' + i }]);
         }}
       >
+        <PlusIcon data-icon="inline-start" />
         添加端口
-      </button>
-    </fieldset>
+      </Button>
+    </FieldSet>
   );
 }
 
 type ToolParameter = { type?: string; minimum?: number; maximum?: number };
+const LITERAL_TYPES = ['string', 'integer', 'number', 'boolean'];
 
 export function ToolFields({
   form,
@@ -182,12 +228,19 @@ export function ToolFields({
   const trigger = useRef<HTMLButtonElement>(null);
   const [picking, setPicking] = useState(false);
   return (
-    <>
+    <FieldGroup className="gap-3">
       {Object.entries((form.properties ?? {}) as Record<string, ToolParameter>).map(([key, schema]) => {
         const initialNumber = Math.min(schema.maximum ?? Infinity, Math.max(schema.minimum ?? -Infinity, 0));
         const binding = params[key] as { source: string; value?: unknown } | undefined;
         const required = (form.required as string[] | undefined)?.includes(key);
         const label = ({ path: '路径', content: '正文' } as Record<string, string>)[key] ?? key;
+        const sourceOptions: FieldOption[] = [
+          { value: '', label: '未设置' },
+          { value: 'edge', label: '连线' },
+          ...(LITERAL_TYPES.includes(schema.type ?? '')
+            ? [{ value: 'literal', label: '固定值' }]
+            : []),
+        ];
         function update(source: string, value?: unknown) {
           const next = { ...params };
           if (!source) delete next[key];
@@ -195,39 +248,47 @@ export function ToolFields({
           change(next);
         }
         return (
-          <fieldset key={key} data-tool-node={nodeId} data-tool-parameter={nodeId ? key : undefined}>
-            <legend>
+          <FieldSet
+            key={key}
+            data-tool-node={nodeId}
+            data-tool-parameter={nodeId ? key : undefined}
+            className="grid gap-2.5 rounded-lg border border-border p-3"
+          >
+            <FieldLegend variant="label">
               {label} {required ? '（必填）' : ''}
-            </legend>
-            <label>
-              参数来源
-              <Select
-                value={binding?.source ?? ''}
-                onChange={(e) =>
-                  update(
-                    e.target.value,
-                    schema.type === 'boolean' ? false : schema.type === 'string' ? '' : initialNumber,
-                  )
-                }
-              >
-                <option value="">未设置</option>
-                <option value="edge">连线</option>
-                {['string', 'integer', 'number', 'boolean'].includes(schema.type ?? '') && (
-                  <option value="literal">固定值</option>
-                )}
-              </Select>
-            </label>
-            {connected[key] && <small>来自 {sources[key] || key} · 更改来源需确认断开</small>}
+            </FieldLegend>
+            <SelectField
+              label="参数来源"
+              value={binding?.source ?? ''}
+              options={sourceOptions}
+              onChange={(source) =>
+                update(
+                  source,
+                  schema.type === 'boolean' ? false : schema.type === 'string' ? '' : initialNumber,
+                )
+              }
+            />
+            {connected[key] && (
+              <FieldDescription>来自 {sources[key] || key} · 更改来源需确认断开</FieldDescription>
+            )}
             {key === 'path' && workspace && (
               <>
-                <small style={{ overflowWrap: 'anywhere' }}>
+                <FieldDescription className="wrap-anywhere">
                   授权目录 · {workspace.path}（{workspace.write === false ? '只读' : '按工具授权执行'}）
-                </small>
-                <small>相对路径从工程根目录解析。选择目录不会授予权限。</small>
+                </FieldDescription>
+                <FieldDescription>相对路径从工程根目录解析。选择目录不会授予权限。</FieldDescription>
                 {binding?.source === 'literal' && (
-                  <button type="button" ref={trigger} onClick={() => setPicking(true)}>
+                  <Button
+                    ref={trigger}
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    className="self-start"
+                    onClick={() => setPicking(true)}
+                  >
+                    <FolderOpenIcon data-icon="inline-start" />
                     选择路径
-                  </button>
+                  </Button>
                 )}
                 {picking && (
                   <DirectoryDialog
@@ -253,235 +314,147 @@ export function ToolFields({
                 )}
               </>
             )}
-            {binding?.source === 'literal' && (schema.type === 'integer' || schema.type === 'number' ? (
-              <NumberField
-                label={label}
-                value={typeof binding.value === 'number' ? binding.value : initialNumber}
-                toolParameter={schema}
-                onChange={(value) => update('literal', value)}
-              />
-            ) : (
-              <label>
-                {label}
-                {schema.type === 'boolean' ? (
-                  <input
-                    type="checkbox"
-                    checked={!!binding.value}
-                    onChange={(e) => update('literal', e.target.checked)}
-                  />
-                ) : (
-                  <textarea
-                    value={String(binding.value ?? '')}
-                    onChange={(e) => update('literal', e.target.value)}
-                  />
-                )}
-              </label>
-            ))}
-          </fieldset>
+            {binding?.source === 'literal' &&
+              (schema.type === 'integer' || schema.type === 'number' ? (
+                <NumberField
+                  label={label}
+                  value={typeof binding.value === 'number' ? binding.value : initialNumber}
+                  toolParameter={schema}
+                  onChange={(value) => update('literal', value)}
+                />
+              ) : schema.type === 'boolean' ? (
+                <CheckboxField
+                  label={label}
+                  checked={!!binding.value}
+                  onChange={(checked) => update('literal', checked)}
+                />
+              ) : (
+                <TextAreaField
+                  label={label}
+                  value={String(binding.value ?? '')}
+                  onChange={(value) => update('literal', value)}
+                />
+              ))}
+          </FieldSet>
         );
       })}
-    </>
+    </FieldGroup>
   );
 }
+
+/** 判断/Agent 模型下拉选项：工程默认 → 当前不可用项 → 目录模型，顺序与去重保持原行为。 */
+export function decisionModelOptions(
+  models: Catalog['models'],
+  current?: unknown,
+): FieldOption[] {
+  const options: FieldOption[] = [{ value: '', label: '工程默认' }];
+  if (current && !models.some((m) => m.id === current)) {
+    options.push({ value: String(current), label: String(current) + '（不可用）' });
+  }
+  for (const model of models) options.push({ value: model.id, label: model.value.name });
+  return options;
+}
+
+const COMPARE_OPS = ['contains', 'eq', 'ne'];
 
 export function DecisionFields({
   config,
   models,
   patch,
+  className,
 }: {
   config: Values;
   models: Catalog['models'];
   patch: (value: Values) => void;
+  className?: string;
 }) {
   const inputs = config.inputs as TextPort[];
-  const choices = inputs.map((p) => (
-    <option key={p.id} value={p.id}>
-      {p.label}
-    </option>
-  ));
+  const choices: FieldOption[] = inputs.map((p) => ({ value: p.id, label: p.label }));
   const predicate = config.predicate as Values;
-  const compare = (op: string) => ['contains', 'eq', 'ne'].includes(op);
+  const compare = (op: string) => COMPARE_OPS.includes(op);
   return (
-    <fieldset>
-      <legend>二元判断</legend>
+    <FieldSet className={cn('grid min-w-0 gap-3', className)}>
+      <FieldLegend variant="label">二元判断</FieldLegend>
       {config.mode === 'judge' ? (
         <>
-          <label>
-            判断问题
-            <textarea value={String(config.question)} onChange={(e) => patch({ question: e.target.value })} />
-          </label>
-          <label>
-            模型
-            <Select
-              value={String(config.model ?? '')}
-              onChange={(e) => patch({ model: e.target.value || undefined })}
-            >
-              <option value="">工程默认</option>
-              {!!config.model && !models.some((m) => m.id === config.model) && (
-                <option value={String(config.model)}>{String(config.model)}（不可用）</option>
-              )}
-              {models.map((m) => (
-                <option key={m.id} value={m.id}>
-                  {m.value.name}
-                </option>
-              ))}
-            </Select>
-          </label>
-          <label>
-            格式重试次数
-            <Select
-              value={Number(config.retries ?? 1)}
-              onChange={(e) => patch({ retries: Number(e.target.value) })}
-            >
-              {[0, 1, 2, 3].map((n) => (
-                <option key={n}>{n}</option>
-              ))}
-            </Select>
-          </label>
-          <small>仅使用本次输入，无工具和历史。无法判断时请求人工裁决。</small>
+          <TextAreaField
+            label="判断问题"
+            value={String(config.question ?? '')}
+            onChange={(question) => patch({ question })}
+          />
+          <SelectField
+            label="模型"
+            value={String(config.model ?? '')}
+            options={decisionModelOptions(models, config.model)}
+            onChange={(model) => patch({ model: model || undefined })}
+          />
+          <SelectField
+            label="格式重试次数"
+            value={String(Number(config.retries ?? 1))}
+            options={[0, 1, 2, 3].map((n) => ({ value: String(n), label: String(n) }))}
+            onChange={(retries) => patch({ retries: Number(retries) })}
+          />
+          <FieldDescription>仅使用本次输入，无工具和历史。无法判断时请求人工裁决。</FieldDescription>
         </>
       ) : (
         <>
-          <label>
-            判断输入
-            <Select
-              value={String(predicate.input)}
-              onChange={(e) => patch({ predicate: { ...predicate, input: e.target.value } })}
-            >
-              {choices}
-            </Select>
-          </label>
-          <label>
-            比较方式
-            <Select
-              value={String(predicate.op)}
-              onChange={(e) => {
-                const op = e.target.value;
-                patch({
-                  predicate: {
-                    input: predicate.input,
-                    op,
-                    ...(compare(op) ? { value: predicate.value ?? '' } : {}),
-                  },
-                });
-              }}
-            >
-              {Object.entries({
-                exists: '已提供',
-                empty: '为空',
-                nonempty: '非空',
-                eq: '等于',
-                ne: '不等于',
-                contains: '包含',
-              }).map(([k, v]) => (
-                <option key={k} value={k}>
-                  {v}
-                </option>
-              ))}
-            </Select>
-          </label>
+          <SelectField
+            label="判断输入"
+            value={String(predicate.input ?? '')}
+            options={choices}
+            onChange={(input) => patch({ predicate: { ...predicate, input } })}
+          />
+          <SelectField
+            label="比较方式"
+            value={String(predicate.op ?? '')}
+            options={[
+              { value: 'exists', label: '已提供' },
+              { value: 'empty', label: '为空' },
+              { value: 'nonempty', label: '非空' },
+              { value: 'eq', label: '等于' },
+              { value: 'ne', label: '不等于' },
+              { value: 'contains', label: '包含' },
+            ]}
+            onChange={(op) => {
+              patch({
+                predicate: {
+                  input: predicate.input,
+                  op,
+                  ...(compare(op) ? { value: predicate.value ?? '' } : {}),
+                },
+              });
+            }}
+          />
           {compare(String(predicate.op)) && (
-            <label>
-              比较正文
-              <textarea
-                value={String(predicate.value ?? '')}
-                onChange={(e) => patch({ predicate: { ...predicate, value: e.target.value } })}
-              />
-            </label>
+            <TextAreaField
+              label="比较正文"
+              value={String(predicate.value ?? '')}
+              onChange={(value) => patch({ predicate: { ...predicate, value } })}
+            />
           )}
         </>
       )}
-      <label>
-        透传来源
-        <Select
-          value={String(config.passThrough ?? (inputs.length === 1 ? inputs[0].id : ''))}
-          onChange={(e) => patch({ passThrough: e.target.value })}
-        >
-          <option value="" disabled>
-            选择输入
-          </option>
-          {choices}
-        </Select>
-      </label>
-    </fieldset>
+      <SelectField
+        label="透传来源"
+        value={String(config.passThrough ?? (inputs.length === 1 ? inputs[0].id : ''))}
+        options={choices}
+        placeholder="选择输入"
+        onChange={(passThrough) => patch({ passThrough })}
+      />
+    </FieldSet>
   );
 }
 
-function NumberField({
-  label,
-  value,
-  min = 1,
-  toolParameter,
-  onChange,
-}: {
-  label: string;
-  value: number;
-  min?: number;
-  toolParameter?: ToolParameter;
-  onChange: (value: number) => void;
-}) {
-  const [draft, setDraft] = useState(String(value));
-  const lastEmitted = useRef(value);
-  const enteringField = useRef(false);
-
-  useEffect(() => {
-    if (value !== lastEmitted.current) {
-      lastEmitted.current = value;
-      setDraft(String(value));
-    }
-  }, [value]);
-
-  function emit(next: number) {
-    lastEmitted.current = next;
-    onChange(next);
+function roleModelOptions(catalog: Catalog, value: string | undefined): FieldOption[] {
+  const options: FieldOption[] = [
+    { value: '', label: '工程默认' },
+    { value: '$role', label: '跟随角色' },
+  ];
+  if (value && value !== '$role' && !catalog.models.some((m) => m.id === value)) {
+    options.push({ value, label: value + '（不可用）' });
   }
-
-  return (
-    <label>
-      {label}
-      <input
-        type="number"
-        min={toolParameter ? toolParameter.minimum : min}
-        max={toolParameter?.maximum}
-        step={toolParameter?.type === 'number' ? 'any' : 1}
-        value={draft}
-        onMouseDown={(e) => {
-          enteringField.current = document.activeElement !== e.currentTarget;
-        }}
-        onFocus={(e) => {
-          // 数字框不支持 setSelectionRange，键盘进入也在首次定位后移动光标。
-          if (!enteringField.current) {
-            window.getSelection()?.modify('move', 'forward', 'lineboundary');
-          }
-        }}
-        onClick={(e) => {
-          if (enteringField.current && document.activeElement === e.currentTarget)
-            window.getSelection()?.modify('move', 'forward', 'lineboundary');
-          enteringField.current = false;
-        }}
-        onChange={(e) => {
-          setDraft(e.target.value);
-          if (toolParameter && (e.target.value === '' || !e.target.validity.valid)) return;
-          if (e.target.value === '') {
-            emit(0);
-            return;
-          }
-          if (Number.isFinite(e.target.valueAsNumber)) emit(e.target.valueAsNumber);
-        }}
-        onBlur={() => {
-          enteringField.current = false;
-          if (toolParameter) {
-            setDraft(String(value));
-          } else if (draft === '' || !Number.isFinite(Number(draft))) {
-            setDraft('0');
-            if (lastEmitted.current !== 0) emit(0);
-          } else {
-            setDraft(String(Number(draft)));
-          }
-        }}
-      />
-    </label>
-  );
+  for (const row of catalog.models) options.push({ value: row.id, label: row.value.name });
+  return options;
 }
 
 export function DiscussionFields({
@@ -497,59 +470,49 @@ export function DiscussionFields({
   const follows = (config.participantFollowRoles ?? []) as string[];
   const models = (config.participantModels ?? {}) as Record<string, string>;
   const roles = catalog['agent-templates'];
-  function selectModel(
-    label: string,
-    value: string | undefined,
-    change: (id: string) => void,
-    inline = false,
-  ) {
-    return (
-      <label>
-        {inline ? <span className="sr-only">{label}</span> : label}
-        <Select value={value ?? ''} onChange={(e) => change(e.target.value)}>
-          <option value="">工程默认</option>
-          <option value="$role">跟随角色</option>
-          {value && value !== '$role' && !catalog.models.some((m) => m.id === value) && (
-            <option value={value}>{value}（不可用）</option>
-          )}
-          {catalog.models.map((row) => (
-            <option key={row.id} value={row.id}>
-              {row.value.name}
-            </option>
-          ))}
-        </Select>
-      </label>
-    );
-  }
   return (
     <>
-      <fieldset className="discussion-grid">
-        <legend>
+      <FieldSet
+        className={cn(
+          'discussion-grid grid grid-cols-[repeat(auto-fit,minmax(130px,1fr))] gap-3',
+          SECTION,
+        )}
+      >
+        <FieldLegend variant="label">
           {config.name === 'review-panel'
             ? '审查团审查'
             : config.preset === 'requirement'
               ? '需求讨论'
               : '群聊讨论'}
-        </legend>
-        <label>
-          主持人
-          <Select value={String(config.host)} onChange={(e) => patch({ host: e.target.value })}>
-            {roles.map((row) => (
-              <option key={row.id} value={row.id}>
-                {row.value.name}
-              </option>
-            ))}
-          </Select>
-        </label>
-        {selectModel('主持模型', config.followRole ? '$role' : (config.model as string | undefined), (id) =>
-          patch({
-            followRole: id === '$role' || undefined,
-            model: id === '$role' ? undefined : id || undefined,
-          }),
+        </FieldLegend>
+        <SelectField
+          label="主持人"
+          value={String(config.host)}
+          options={roles.map((row) => ({ value: row.id, label: row.value.name }))}
+          onChange={(host) => patch({ host })}
+        />
+        <SelectField
+          label="主持模型"
+          value={config.followRole ? '$role' : String(config.model ?? '')}
+          options={roleModelOptions(
+            catalog,
+            config.followRole ? '$role' : (config.model as string | undefined),
+          )}
+          onChange={(id) =>
+            patch({
+              followRole: id === '$role' || undefined,
+              model: id === '$role' ? undefined : id || undefined,
+            })
+          }
+        />
+      </FieldSet>
+      <FieldSet
+        className={cn(
+          'discussion-grid grid grid-cols-[repeat(auto-fit,minmax(130px,1fr))] gap-3',
+          SECTION,
         )}
-      </fieldset>
-      <fieldset className="discussion-grid">
-        <legend>讨论限制</legend>
+      >
+        <FieldLegend variant="label">讨论限制</FieldLegend>
         {(
           [
             ['members', '成员上限', 8],
@@ -569,56 +532,76 @@ export function DiscussionFields({
             onChange={(value) => patch({ [key]: value })}
           />
         ))}
-      </fieldset>
-      <details className="discussion-roles" open>
-        <summary>
+      </FieldSet>
+      <Collapsible className={cn('discussion-roles', SECTION)} defaultOpen>
+        <CollapsibleTrigger
+          render={
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              className="h-auto w-full justify-between px-0 py-1 font-medium hover:bg-transparent"
+            />
+          }
+        >
           允许邀请的角色{' '}
-          <span>
+          <span className="text-xs font-normal text-muted-foreground">
             已选 {roles.filter(({ id }) => participants.includes(id)).length} / {roles.length}
           </span>
-        </summary>
-        {roles.map(({ id, value }) => {
-          const enabled = participants.includes(id);
-          function model(model: string) {
-            const next = { ...models };
-            if (model) next[id] = model;
-            else delete next[id];
-            return next;
-          }
-          return (
-            <div className="discussion-role" key={id}>
-              <label className="choice">
-                <input
-                  type="checkbox"
+        </CollapsibleTrigger>
+        <CollapsibleContent keepMounted className="mt-2 flex flex-col gap-2">
+          {roles.map(({ id, value }) => {
+            const enabled = participants.includes(id);
+            function model(model: string) {
+              const next = { ...models };
+              if (model) next[id] = model;
+              else delete next[id];
+              return next;
+            }
+            const current = follows.includes(id) ? '$role' : models[id];
+            return (
+              <div
+                className={cn(
+                  'discussion-role flex flex-wrap items-center gap-2 rounded-md p-1',
+                  enabled && 'bg-muted',
+                )}
+                key={id}
+              >
+                <CheckboxField
+                  label={value.name}
                   checked={enabled}
                   onChange={() =>
                     patch({
-                      participants: enabled ? participants.filter((v) => v !== id) : participants.concat(id),
+                      participants: enabled
+                        ? participants.filter((v) => v !== id)
+                        : participants.concat(id),
                       participantModels: enabled ? model('') : models,
                       participantFollowRoles: follows.filter((p) => p !== id),
                     })
                   }
                 />
-                <span>{value.name}</span>
-              </label>
-              {enabled &&
-                selectModel(
-                  value.name + ' 模型',
-                  follows.includes(id) ? '$role' : models[id],
-                  (v) =>
-                    patch({
-                      participantModels: model(v === '$role' ? '' : v),
-                      participantFollowRoles: [
-                        ...follows.filter((p) => p !== id),
-                        ...(v === '$role' ? [id] : []),
-                      ],
-                    }),
-                  true,
+                {enabled && (
+                  <SelectField
+                    className="min-w-0 flex-1 basis-[132px]"
+                    label={value.name + ' 模型'}
+                    value={current ?? ''}
+                    options={roleModelOptions(catalog, current)}
+                    onChange={(v) =>
+                      patch({
+                        participantModels: model(v === '$role' ? '' : v),
+                        participantFollowRoles: [
+                          ...follows.filter((p) => p !== id),
+                          ...(v === '$role' ? [id] : []),
+                        ],
+                      })
+                    }
+                  />
                 )}
-            </div>
-          );
-        })}
-      </details>
+              </div>
+            );
+          })}
+        </CollapsibleContent>
+      </Collapsible>
     </>
   );
 }
@@ -634,16 +617,13 @@ export function SupervisorFields({
 }) {
   return (
     <>
-      <fieldset>
-        <legend>团队执行</legend>
-        <label className="choice">
-          <input
-            type="checkbox"
-            checked={config.confirm !== false}
-            onChange={(e) => patch({ confirm: e.target.checked })}
-          />
-          逐版确认计划
-        </label>
+      <FieldSet className={cn('grid min-w-0 gap-3', SECTION)}>
+        <FieldLegend variant="label">团队执行</FieldLegend>
+        <CheckboxField
+          label="逐版确认计划"
+          checked={config.confirm !== false}
+          onChange={(checked) => patch({ confirm: checked })}
+        />
         {(
           [
             ['members', '成员上限', 6],
@@ -659,30 +639,32 @@ export function SupervisorFields({
             onChange={(next) => patch({ [key]: next })}
           />
         ))}
-      </fieldset>
+      </FieldSet>
       {(['participants', 'models'] as const).map((key) => {
         const selected = (config[key] as string[]) ?? (key === 'participants' ? ['executor'] : []);
         const rows = key === 'participants' ? catalog['agent-templates'] : catalog.models;
         return (
-          <fieldset key={key}>
-            <legend>{key === 'participants' ? '可派成员模板' : '可选成员模型'}</legend>
-            {rows.map((row) => (
-              <label className="choice" key={row.id}>
-                <input
-                  type="checkbox"
+          <FieldSet key={key} className={cn('min-w-0 gap-3', SECTION)}>
+            <FieldLegend variant="label">
+              {key === 'participants' ? '可派成员模板' : '可选成员模型'}
+            </FieldLegend>
+            <FieldGroup className="gap-2">
+              {rows.map((row) => (
+                <CheckboxField
+                  key={row.id}
+                  label={row.value.name}
                   checked={selected.includes(row.id)}
-                  onChange={(e) =>
+                  onChange={(checked) =>
                     patch({
-                      [key]: e.target.checked
+                      [key]: checked
                         ? [...selected, row.id]
                         : selected.filter((id) => id !== row.id),
                     })
                   }
                 />
-                {row.value.name}
-              </label>
-            ))}
-          </fieldset>
+              ))}
+            </FieldGroup>
+          </FieldSet>
         );
       })}
     </>
