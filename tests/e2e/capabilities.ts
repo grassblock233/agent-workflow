@@ -1063,6 +1063,8 @@ try {
   await card.waitFor({ timeout: 20000 });
   assert.equal(await card.locator('.question-card-count').innerText(), '1/3');
   assert.match(await card.innerText(), /文档放在哪里？/);
+  const previousStep = card.getByRole('button', { name: '上一步', exact: true });
+  assert.equal(await previousStep.count(), 0);
   assert.equal(await page.getByRole('button', { name: '终止', exact: true }).count(), 1);
   assert.ok(await original!.evaluate(el=>el.isConnected && !!el.getClientRects().length));
   assert.deepEqual(await geometry(),before);
@@ -1087,6 +1089,11 @@ try {
   await card.getByLabel('文档放在哪里？').fill('docs/');
   await card.getByRole('button', { name: '下一步', exact: true }).click();
   assert.equal(await card.locator('.question-card-count').innerText(), '2/3');
+  assert.ok(await previousStep.isEnabled());
+  await previousStep.click();
+  assert.equal(await card.locator('.question-card-count').innerText(), '1/3');
+  assert.equal(await previousStep.count(), 0);
+  await card.getByRole('button', { name: '下一步', exact: true }).click();
   assert.deepEqual(await geometry(),resized);
   await card.getByRole('button', { name: '下一步', exact: true }).click();
   assert.equal(await card.locator('.question-card-count').innerText(), '3/3');
