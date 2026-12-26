@@ -19,9 +19,9 @@ Weave 的 React 工作台。主入口导出 [ProjectApp](src/projects/ProjectApp
 
 ### 界面基础
 
-界面组件由 shadcn 生成到 [components/ui](src/components/ui/)（`base-nova` 风格、Base UI 原语、`cn` 合并类名），跨功能组合放在 [components/patterns](src/components/patterns/)，业务模块只组合这两层，不直接引入 Base UI 内部路径。组件按需生成和修改，生成文件归项目维护，密度、Toast 定位、Sidebar 持久化与图标策略等本地改动登记在[界面体系](../../docs/guides/ui-system.md)。
+界面组件由 shadcn 生成到 [components/ui](src/components/ui/)（`base-rhea` 风格、Base UI 原语、`cn` 合并类名），跨功能组合放在 [components/patterns](src/components/patterns/)，业务模块只组合这两层，不直接引入 Base UI 内部路径。组件按需生成和修改，生成文件归项目维护，密度、Toast 定位、Sidebar 持久化与图标策略等本地改动登记在[界面体系](../../docs/guides/ui-system.md)。
 
-样式只有一个入口：[index.ts](src/index.ts) 导入 [styles/app.css](src/styles/app.css)。客户端只保留三份样式文件：`styles/app.css`（层顺序、Tailwind v4、语义令牌、基础规则与桌面标题栏拖动/层叠）、[styles/react-flow.css](src/styles/react-flow.css)（画布、节点、连线与叠加面包屑）与 [styles/markdown.css](src/styles/markdown.css)（受控 Markdown 排版）；业务页面与面板的视觉由组件变体和 Tailwind 工具类表达，不再保留页面专属 CSS、旧兼容变量或 Bootstrap 图标。根 [Vite 配置](../../vite.config.ts) 挂载 `@tailwindcss/vite`、`@` 到 `packages/client/src` 的解析和外观启动脚本；根 [tsconfig](../../tsconfig.json) 提供同名路径映射，组件在 `packages/client` 的 [components.json](components.json) 与 `tsconfig.json` 下生成。
+样式只有一个入口：[index.ts](src/index.ts) 导入 [styles/app.css](src/styles/app.css)。客户端只保留三份样式文件：`styles/app.css`（层顺序、Tailwind v4、语义令牌、基础规则、随构建打包的 Inter Variable 字体与桌面标题栏拖动/层叠）、[styles/react-flow.css](src/styles/react-flow.css)（画布、节点、连线与叠加面包屑）与 [styles/markdown.css](src/styles/markdown.css)（受控 Markdown 排版）；业务页面与面板的视觉由组件变体和 Tailwind 工具类表达，不再保留页面专属 CSS、旧兼容变量或 Bootstrap 图标。根 [Vite 配置](../../vite.config.ts) 挂载 `@tailwindcss/vite`、`@` 到 `packages/client/src` 的解析和外观启动脚本；根 [tsconfig](../../tsconfig.json) 提供同名路径映射，组件在 `packages/client` 的 [components.json](components.json) 与 `tsconfig.json` 下生成。
 
 外观由 [lib/appearance.ts](src/lib/appearance.ts) 解析：输入模式偏好、主题色偏好与系统是否偏暗，输出根元素的 `.dark` 与 `data-accent`，`color-scheme` 由样式跟随。Web 读取 `weave.appearance` 与 `weave.accent` 并监听同源标签页和系统配色；桌面以主进程推送为准，预加载同步首屏外观。首屏前由 [apps/web/src/appearance.ts](../../apps/web/src/appearance.ts) 打包成外置 `appearance.js` 应用，与运行时共享同一解析函数，不新增内联脚本或放宽内容安全策略。
 

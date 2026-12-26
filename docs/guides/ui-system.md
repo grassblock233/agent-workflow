@@ -4,14 +4,14 @@
 
 ## 1. 组件分层
 
-- **基础组件**位于 `packages/client/src/components/ui/`，由 shadcn CLI 以 `base-nova` 风格生成，使用 Base UI 原语、`cn` 合并类名与 Lucide 图标。生成文件归项目维护，新增或更新时先审阅生成结果，再按[本地修改登记](#6-生成组件的本地修改)保留项目调整。
+- **基础组件**位于 `packages/client/src/components/ui/`，由 shadcn CLI 以 `base-rhea` 风格生成，使用 Base UI 原语、`cn` 合并类名与 Lucide 图标。生成文件归项目维护，新增或更新时先审阅生成结果，再按[本地修改登记](#6-生成组件的本地修改)保留项目调整。
 - **组合组件**位于 `packages/client/src/components/patterns/`，只接收在两个以上位置出现且语义稳定的组合，例如对话框关闭状态（`request-dialog`、`confirm-dialog`）、复制反馈（`copy-button`）、内联提示（`inline-alert`）、JSON 字段编辑（`json-field`）与弹窗布局/快捷键常量（`dialog-layout`、`dialog-keyboard`）。业务模块依赖 `components/patterns` 与 `components/ui`；基础组件与模式不导入工程、运行、资源库或桌面领域。
 - **业务模块**继续按 `projects`、`library`、`workflow`、`run`、`approval`、`desktop` 等现有目录归属组织。只在一个功能内出现的组合留在该功能内，不提升为通用层。纯逻辑保留在业务目录，组件只接收数据与回调，不把工程或运行状态搬进基础组件。跨功能的基础能力放在 `lib/`：外观解析（`appearance`）、通知入口（`notify`）、代码高亮（`highlighter`）与受控 Markdown 渲染（`markdown-text`）。
 - 业务代码不直接引入 `@base-ui/react` 的内部路径；需要新原语时先检查注册表与现有 `components/ui`，优先用组件与内置变体组合。
 
 ## 2. 样式入口与层顺序
 
-- 样式只从 `packages/client/src/index.ts` 导入 `styles/app.css` 一次；`@weave/client/agent-tools` 不加载桌面或工作台样式。业务 TSX 不单独导入 CSS。
+- 样式只从 `packages/client/src/index.ts` 导入 `styles/app.css` 一次；`app.css` 同时引入随构建打包的 `@fontsource-variable/inter/wght.css`。`@weave/client/agent-tools` 不加载桌面或工作台样式。业务 TSX 不单独导入 CSS。
 - 客户端只有三份样式文件：`styles/app.css`、`styles/react-flow.css` 与 `styles/markdown.css`。`app.css` 是唯一入口，声明层顺序（`theme`、`base`、`third-party`、`components`、`utilities`），引入 Tailwind v4、第三方样式与另外两份专用样式，并容纳语义令牌、基础规则、外观脚本约定和 Electron 标题栏的拖动/层叠规则。
 - `react-flow.css` 承载 React Flow 的节点外框、端口、连线、画布布局、画布叠加面包屑与团队画布规则；`markdown.css` 只约束受控 Markdown 正文的段落、标题、列表、表格与代码块。业务页面、按钮、面板和对话框的视觉全部由组件变体与 Tailwind 工具类表达，不再保留页面专属 CSS 文件、`legacy` 层或兼容别名变量。
 - `className` 只处理布局，例如 `max-w-*`、`mx-auto`、`flex`、`gap-*`；颜色、字号、圆角、边框与阴影由组件变体、语义令牌或组件自身规则决定。条件类使用 `cn()`，不使用 `space-x-*`/`space-y-*`，等宽高使用 `size-*`，文字截断使用 `truncate`，不手写 `dark:` 颜色覆盖。
@@ -35,15 +35,18 @@
 | `sidebar`、`sidebar-*` | 侧栏表面与选中态 | 与主区域共享令牌，不另立色板 |
 
 - 浅色与深色由 `:root` 与 `.dark` 上的 `light-dark()` 取值决定；`.dark` 是暗色变体的唯一依据，`color-scheme` 跟随解析后的模式。`data-accent` 只切换主操作、选中强调与焦点相关令牌，不改变表面层级。
+- 基础色板取 shadcn 的 neutral 预设：浅色背景与卡片为纯白，正文 `#0a0a0a`，默认黑白灰主题的主操作为 `#171717`；次要/弱表面为 `#f5f5f5`，弱文字为 `#737373`，边框与输入为 `#e5e5e5`，侧栏为 `#fafafa`。暗色背景为 `#0a0a0a`，卡片、浮层与侧栏为 `#171717`，次要表面为 `#262626`，弱文字为 `#a3a3a3`。参考首页的页面壳与卡片区各用一层黑色（`#000` 与 `#171717`）；Weave 统一采用 neutral 预设，不按区域切换色板。
+- `destructive` 与扩展的 `success`、`warning`、`info` 保留 Weave 既有状态色；`ring` 继续跟随 `primary`/主题色，以支撑四种主题色下的焦点可见性。参考 neutral 预设使用中性灰焦点环与红色破坏色，这两项是有意差异。
 - 四种主题色为黑白灰（默认）、绿色、蓝色、紫色；模式为浅色、深色与跟随系统。偏好由[外观模块](../../packages/client/src/lib/appearance.ts)解析，Web 保存于 `weave.appearance` 与 `weave.accent`，桌面以主进程推送为准。
 - 首屏外观由外置 `appearance.js` 在样式与组件执行前写入根元素；它由 `apps/web/src/appearance.ts` 打包，和运行时共享同一个纯解析函数，不新增内联脚本或放宽内容安全策略。
 - 页面不直接操作根元素的类名或主题属性；外观切换统一通过设置界面与外观模块完成。
 
 ## 4. 密度与几何
 
-- 界面正文 13px（`text-sm`），辅助信息 12px（`text-xs`），Markdown 正文 14px（`text-base`）。正文基准字号只在 `app.css` 的 `body` 与排版样式中设置。
+- 界面正文 13px（`text-sm`），辅助信息 12px（`text-xs`），Markdown 正文 14px（`text-base`）。正文基准字号只在 `app.css` 的 `body` 与排版样式中设置。拉丁字符使用随构建打包的 Inter Variable，中文与符号回落到系统无衬线字体；参考首页本身使用 Geist，`base-rhea` 预设为 Inter，Weave 采用预设字体。
 - 控件常规高度为 28px（`sm`）与 32px（默认）；密集操作可用 24px（`xs`），主要操作可用 36px（`lg`）。图标按钮与所在控件同高；按钮内图标由组件控制尺寸，调用处不写 `size-*`。
-- 圆角以 8px 为基准（`--radius: 0.5rem`），输入、按钮、菜单与对话框共享同一比例；不散落新的像素例外。
+- 圆角以 10px 为基准（`--radius: 0.625rem`）：按钮、输入、选择器、页签、徽章与 Item 使用 `rounded-2xl`（18px），在 32px 常规高度上形成胶囊；卡片、弹窗与确认框使用 `rounded-[min(var(--radius-4xl),24px)]`（24px）；菜单 18px、Popover 与 HoverCard 22px、Tooltip 14px。画布节点、端口、全览框、缩略图与窗口控制按钮保持各自的几何圆角。
+- 输入、文本域、选择器与搜索框采用填充式表面（`bg-input/50`、透明边框），焦点时显示主题色边框与光环；卡片、弹窗与浮层使用 `ring-foreground/5` 与 `shadow-sm`/`shadow-xl` 区分承载层级。
 - 面板宽度、底部面板高度、侧栏折叠与拖动过冲由无样式交互引擎控制，通过 CSS 变量或网格约束表达，不在业务组件中写像素判断。
 - 同一栅格行的卡片被拉伸到相同高度时，页脚操作与底部计数行贴底对齐；输入框、选择器与同组操作按钮保持同一行高或底部对齐，不出现互相覆盖。
 
@@ -70,17 +73,19 @@
 
 | 组件 | 本地修改 |
 | --- | --- |
-| `toast.tsx` | 视口置于窗口顶部居中并位于门户浮层之上；默认向上滑动关闭；关闭按钮使用中文名称“关闭通知”；成功/警告/信息图标使用语义状态色；`Toaster` 默认最多同时显示 8 条；通知视口可访问名称改为“通知”；通知根节点不拦截底层点击，仅关闭与动作按钮可交互 |
-| `alert-dialog.tsx` | 宽度基类改为可被调用方覆盖的 `max-w-xs sm:max-w-sm`，共享 `dialog-layout` 的确认框与删除框可指定 460px 等宽度 |
+| `toast.tsx` | 视口置于窗口顶部居中并位于门户浮层之上；默认向上滑动关闭；关闭按钮使用中文名称“关闭通知”；成功/警告/信息图标使用语义状态色；`Toaster` 默认最多同时显示 8 条；通知视口可访问名称改为“通知”；通知根节点不拦截底层点击，仅关闭与动作按钮可交互；圆角使用 `rounded-2xl` |
+| `alert-dialog.tsx` | 宽度基类改为可被调用方覆盖的 `max-w-xs sm:max-w-md`（不保留按 `data-size` 生效的宽度变体），共享 `dialog-layout` 的确认框与删除框可指定 460px 等宽度；标题使用 `text-lg` |
 | `trace.tsx` | 标题与描述允许收缩省略，长工具说明不再挤占标题或溢出到右侧图标 |
 | `message.tsx` | `MessageAvatar` 保持顶对齐与固定尺寸，不随消息页脚上移或撑宽；团队消息头像使用 `size-7` |
-| `dialog.tsx` | 关闭按钮与底部关闭按钮文案改为“关闭”；`DialogTitle` 使用 `text-lg` 标题层级 |
+| `dialog.tsx` | 关闭按钮位于 `top-4 right-4` 并带 `bg-secondary`，关闭按钮与底部关闭按钮文案改为“关闭”；`DialogTitle` 使用 `text-lg` 标题层级；页脚默认不再带边框与底色，业务弹窗通过 `dialogFooterClass` 统一页脚留白 |
 | `spinner.tsx` | 可访问名称改为“加载中” |
 | `badge.tsx`、`alert.tsx` | 增加 `success`、`warning`、`info` 变体，分别使用扩展状态令牌 |
 | `item.tsx` | 增加 `interactive` 变体，供可点击列表行使用 |
-| `sidebar.tsx` | 移除写入 cookie 的打开状态持久化与内置 `Ctrl/Cmd+B` 快捷键；打开状态和宽度由工作区设置与面板引擎控制 |
+| `sidebar.tsx` | 移除写入 cookie 的打开状态持久化与内置 `Ctrl/Cmd+B` 快捷键；打开状态和宽度由工作区设置与面板引擎控制；侧栏菜单、分组标签与操作按钮使用 `base-rhea` 的 `rounded-xl` 与 `px-3`，侧栏输入使用填充式表面 |
 | `hooks/use-mobile.ts` | 移动断点设为 1101px，与工作台现有窄窗口抽屉断点（不超过 1100px）一致 |
+
+`components.json` 的 `style` 固定为 `base-rhea`；`app.css` 是唯一引入字体样式的位置，静态约定检查允许 `@fontsource-variable/inter/wght.css` 作为唯一外部字体样式。更新生成组件时以 `base-rhea` 上游为基准，逐项核对上表与 `dialog-layout`、画布几何样式，不把组件回退为 `base-nova` 的方角轮廓输入样式。
 
 ## 7. 测试约定
 
-浏览器测试优先按角色、可访问名称与可观察行为定位控件，不依赖组件内部 `data-slot` 或页面专属样式类。断言覆盖焦点进入与归还、背景不可操作、关闭请求的取消或保持打开、菜单方向键与禁用项、选择器搜索与空值、受控页签保留内容、Toast 的计时与关闭，以及聊天与过程的锚点、跟随、回看和只读快照。静态约定检查只约束稳定的目录与依赖边界，不代替行为测试。
+浏览器测试优先按角色、可访问名称与可观察行为定位控件，不依赖组件内部 `data-slot` 或页面专属样式类。断言覆盖焦点进入与归还、背景不可操作、关闭请求的取消或保持打开、菜单方向键与禁用项、选择器搜索与空值、受控页签保留内容、Toast 的计时与关闭，以及聊天与过程的锚点、跟随、回看和只读快照。外观验收同时断言 neutral 色板下的背景与品牌色；静态约定检查只约束稳定的目录与依赖边界，不代替行为测试。

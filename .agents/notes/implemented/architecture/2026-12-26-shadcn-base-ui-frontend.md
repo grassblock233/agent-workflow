@@ -8,7 +8,7 @@ Status: implemented
 
 ## Decision
 
-`packages/client` 的界面层以 shadcn（`base-nova` 风格）、Base UI 与 Tailwind CSS v4 重建，后端 API、运行模型、URL 路由、工程文件格式、桌面主进程职责和现有业务规则保持不变。完整视觉约定见[界面体系](../../../../docs/guides/ui-system.md)。
+`packages/client` 的界面层以 shadcn、Base UI 与 Tailwind CSS v4 重建，后端 API、运行模型、URL 路由、工程文件格式、桌面主进程职责和现有业务规则保持不变。视觉语言最初采用 `base-nova`，随后在[按参考截图对齐到 base-rhea](../feature/2026-12-26-rhea-visual-alignment.md)中切换为胶囊控件、填充式输入与 24px 承载面；组件结构、交互边界与本地修改仍由本篇定义。完整视觉约定见[界面体系](../../../../docs/guides/ui-system.md)。
 
 ### 组件与依赖
 
