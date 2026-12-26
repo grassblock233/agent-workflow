@@ -18,6 +18,7 @@ import type { NodeOverlay } from '../workflow/nodeStatus';
 import type { FragmentStore } from '../conversation/discussionRows';
 import type { RunSnapshot } from './types';
 import { findTeamBoard, teamSpeakerNames, teamProcessMessages, teamForSlot } from './teamLogic';
+import AgentUsage from './AgentUsage';
 import { useRunTrace } from './useRunTrace';
 
 export type RunTabMode = 'run' | 'snapshot' | 'last';
@@ -333,6 +334,7 @@ export function NodeRunPanel({
         {topics}
       </header>
       {children}
+      {process && <AgentUsage entries={process.entries} />}
       {process && (
         <section className="run-conversation" aria-label="节点过程">
           <ProcessView key={process.slotId} toolbar={toolbar} {...process} />
