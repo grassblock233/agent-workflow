@@ -85,7 +85,7 @@ try {
     .filter({ hasText: '只读审查者' })
     .first();
   await builtin.getByRole('button', { name: /复制到工程/ }).click();
-  const importDialog = p.getByRole('dialog', { name: '复制角色到工程' });
+  const importDialog = p.getByRole('dialog', { name: '复制角色到工程', exact: true });
   await importDialog.waitFor();
   await importDialog.locator('#agent-import-id').fill('reviewer-a');
   await importDialog.locator('#agent-import-name').fill('只读审查者 A');
@@ -340,8 +340,10 @@ try {
     await avatar.waitFor({ timeout: 5000 });
     assert.equal(await avatar.innerText(), '验');
     const grants = p.locator('.studio-snapshot-pane .memory-edge');
+    // 边标签通过 EdgeLabelRenderer 渲染在连线元素之外，文字单独读取，连线点击仍作用于边本身。
+    const grantLabels = p.locator('.studio-snapshot-pane .flow-edge-label[data-edge-kind="memory"]');
     assert.equal(await grants.count(), 3);
-    assert.deepEqual(await grants.allTextContents(), ['只写', '读写', '只读']);
+    assert.deepEqual(await grantLabels.allTextContents(), ['只写', '读写', '只读']);
     assert.equal(await grants.first().locator('.react-flow__edge-path')
       .evaluate((edge) => getComputedStyle(edge).strokeDasharray), '2px, 5px');
     assert.equal(await p.locator('.studio-snapshot-pane .react-flow__edge[data-id="2"] .react-flow__edge-path')
@@ -353,7 +355,7 @@ try {
     await p.getByRole('heading', { name: '记忆授权', exact: true }).waitFor();
     await p.getByText('访问权限：只写。执行顺序由业务连线决定。', { exact: true }).waitFor();
     await p.locator('.studio-snapshot-pane [data-id="a"]').dblclick();
-    const memory = p.getByRole('dialog', { name: '共享 A' });
+    const memory = p.getByRole('dialog', { name: '共享 A', exact: true });
     await memory.getByText('验收记忆正文', { exact: true }).waitFor({ state: 'visible' });
     await memory.getByRole('button', { name: '关闭', exact: true }).click();
   }

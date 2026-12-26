@@ -202,18 +202,18 @@ try {
   // W01：创建工程，Skills 页签创建/查看/编辑、摘要冲突、导入、同名来源
   // -------------------------------------------------------------------------
   await page.goto(url);
-  await page.locator('.welcome').waitFor();
+  await page.getByRole('heading', { level: 1, name: /织序/ }).waitFor();
   await button('新建工程').click();
-  const create = page.getByRole('dialog', { name: '新建工程' });
+  const create = page.getByRole('dialog', { name: '新建工程', exact: true });
   await create.waitFor();
   await create.locator('#proj-create-name').fill('能力验收工程');
   await create.getByRole('button', { name: '选择目录', exact: true }).click();
-  const projectChooser = page.getByRole('dialog', { name: '选择工程目录' });
+  const projectChooser = page.getByRole('dialog', { name: '选择工程目录', exact: true });
   await projectChooser.waitFor();
   await projectChooser.getByRole('button', { name: 'proj', exact: true }).click();
   await projectChooser.getByRole('button', { name: '选择此目录', exact: true }).click();
   await projectChooser.waitFor({ state: 'detached' });
-  await create.locator('input[name="proj-template"][value="blank"]').check();
+  await create.getByRole('radio', { name: /空白工程/ }).click();
   await create.getByRole('button', { name: '创建工程', exact: true }).click();
   await create.waitFor({ state: 'detached' });
   await page.locator('.studio-tabs-empty').waitFor();
@@ -303,7 +303,7 @@ try {
   const importSection = page.locator('section[aria-label="导入技能"]');
   await importSection.waitFor();
   await importSection.getByRole('button', { name: '选择目录', exact: true }).click();
-  const skillChooser = page.getByRole('dialog', { name: '选择技能目录' });
+  const skillChooser = page.getByRole('dialog', { name: '选择技能目录', exact: true });
   await skillChooser.waitFor();
   await skillChooser.getByRole('button', { name: 'external-import', exact: true }).click();
   await skillChooser.getByRole('button', { name: '选择此目录', exact: true }).click();
@@ -643,7 +643,7 @@ try {
 
   const openRun = async () => {
     await page.locator('.studio-actions .studio-run-btn').click();
-    const dialog = page.getByRole('dialog', { name:'选择本次运行的手动技能' });
+    const dialog = page.getByRole('dialog', { name:'选择本次运行的手动技能', exact: true });
     await dialog.waitFor();
     await dialog.locator('label.choice').filter({ hasText: 'release-check' }).waitFor();
     return dialog;

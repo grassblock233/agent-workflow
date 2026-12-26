@@ -54,21 +54,28 @@ try {
   const chooseDirectory = async (dialog, confirm, name) => {
     const openChooser = dialog.getByRole('button', { name: '选择目录', exact: true });
     await openChooser.click();
-    const chooser = page.getByRole('dialog', { name: '选择工程目录' });
+    const chooser = page.getByRole('dialog', { name: '选择工程目录', exact: true });
     await chooser.waitFor();
     await chooser.getByRole('button', { name, exact: true }).click();
     await chooser.getByRole('button', { name: confirm, exact: true }).click();
-    await page.locator('dialog.proj-dir-dialog').waitFor({ state: 'detached' });
+    await chooser.waitFor({ state: 'detached' });
     assert.equal(await openChooser.evaluate((button) => button === document.activeElement), true);
-    await dialog.locator('.proj-path').filter({ hasText: name }).waitFor();
+    await page.waitForFunction((target) => {
+      const input = document.getElementById('proj-create-dir');
+      return !!input && input.value.split(/[\\/]/).at(-1) === target;
+    }, name);
+  };
+  const templateNames = {
+    blank: /空白工程/,
+    'requirement-analysis': /需求分析/,
   };
   const createProject = async (name, dir, template) => {
     await button('新建工程').click();
-    const create = page.getByRole('dialog', { name: '新建工程' });
+    const create = page.getByRole('dialog', { name: '新建工程', exact: true });
     await create.waitFor();
     await create.locator('#proj-create-name').fill(name);
     await chooseDirectory(create, '选择此目录', dir);
-    await create.locator('input[name="proj-template"][value="' + template + '"]').check();
+    await create.getByRole('radio', { name: templateNames[template] ?? template }).click();
     await create.getByRole('button', { name: '创建工程', exact: true }).click();
     await create.waitFor({ state: 'detached' });
     await page.locator('.studio-shell').waitFor();
@@ -82,7 +89,7 @@ try {
   });
   assert.ok(seed.ok(), await seed.text());
   await page.goto(url);
-  await page.locator('.welcome').waitFor();
+  await page.getByRole('heading', { level: 1, name: /织序/ }).waitFor();
   await createProject('资源验收工程', 'proj-src', 'requirement-analysis');
   await page.locator('.studio-workflow-link').filter({ hasText: '需求分析' }).click();
   await page.waitForURL(/#project\/[^/]+\/workflow\/requirement-analysis/);
@@ -104,7 +111,7 @@ try {
   const panelModels = page.locator('.model-settings');
   const provider = page.locator('.model-provider').filter({ hasText: 'DeepSeek' }).first();
   const defaults = panelModels.getByLabel('工程默认模型');
-  const deletion = page.getByRole('dialog', { name: '是否删除模型提供商？' });
+  const deletion = page.getByRole('dialog', { name: '是否删除模型提供商？', exact: true });
   const confirmDeletion = deletion.getByRole('button', { name: '确认删除' });
   assert.equal(await defaults.inputValue(), 'default');
   for (const [before, after] of [['default', 'max'], ['max', 'default']]) {
@@ -118,7 +125,7 @@ try {
     await defaults.waitFor();
   }
   await provider.getByRole('button', { name: '测试连接', exact: true }).click();
-  const testDialog = page.getByRole('dialog', { name: '测试连接' });
+  const testDialog = page.getByRole('dialog', { name: '测试连接', exact: true });
   await testDialog.waitFor();
   await testDialog.getByRole('button', { name: '发送测试请求', exact: true }).click();
   await testDialog.locator('.lib-test-result').waitFor();
@@ -191,7 +198,7 @@ try {
     await button('移除模型 2').click();
     await button('移除模型 1').click();
     await form.getByRole('button', { name: '保存' }).click();
-    const removal = page.getByRole('dialog', { name: '是否移除模型？' });
+    const removal = page.getByRole('dialog', { name: '是否移除模型？', exact: true });
     assert.match(await removal.innerText(), /sample-alpha/);
     await removal.getByRole('button', { name: '移除并保存' }).click();
     await custom.getByText('尚未添加模型').waitFor();
@@ -249,7 +256,7 @@ try {
   const analyst = projectGroup.locator('.lib-agent-card').filter({ hasText: '需求主持人' }).first();
   await analyst.waitFor();
   await analyst.getByRole('button', { name: '发布为全局', exact: true }).click();
-  const publish = page.getByRole('dialog', { name: '发布为全局角色' });
+  const publish = page.getByRole('dialog', { name: '发布为全局角色', exact: true });
   await publish.waitFor();
   await publish.locator('#agent-publish-id').fill('studio-global-agent');
   await publish.locator('#agent-publish-name').fill('全局验收角色');
@@ -265,7 +272,7 @@ try {
 
   await button('工程菜单').click();
   await button('关闭工程').click();
-  await page.locator('.welcome').waitFor();
+  await page.getByRole('heading', { level: 1, name: /织序/ }).waitFor();
   await createProject('第二工程', 'proj-b', 'blank');
   await page.locator('.studio-tabs-empty').waitFor();
   await page.locator('.studio-workflow-link').filter({ hasText: '主流程' }).click();
@@ -275,7 +282,7 @@ try {
   const globalGroup = page.locator('.lib-section').filter({ hasText: '用户全局' });
   const globalCard = globalGroup.locator('.lib-agent-card').filter({ hasText: '全局验收角色' }).first();
   await globalCard.getByRole('button', { name: '复制到工程', exact: true }).click();
-  const importer = page.getByRole('dialog', { name: '复制角色到工程' });
+  const importer = page.getByRole('dialog', { name: '复制角色到工程', exact: true });
   await importer.waitFor();
   assert.equal(await importer.locator('#agent-import-id').inputValue(), 'studio-global-agent');
   await importer.getByRole('button', { name: '复制到工程', exact: true }).click();
@@ -283,7 +290,7 @@ try {
   await page.locator('.lib-section').filter({ hasText: '工程专属' }).locator('.lib-agent-card').filter({ hasText: '全局验收角色' }).waitFor();
 
   await button('新建工作流').click();
-  const createFlow = page.getByRole('dialog', { name: '新建工作流' });
+  const createFlow = page.getByRole('dialog', { name: '新建工作流', exact: true });
   const chooser = createFlow.getByRole('combobox', { name: '工作流模板' });
   assert.equal(await chooser.inputValue(), '');
   await chooser.selectOption('requirement-analysis');
@@ -398,11 +405,12 @@ try {
   await sleep(800);
   await editor.getByRole('button', { name: '保存', exact: true }).click();
   await editor.waitFor({ state: 'detached' });
-  const saved = page.getByText('已保存模块“弹窗验收模块”的当前定义。', { exact: true });
+  const saved = page.getByRole('dialog', { name: '已保存模块“弹窗验收模块”的当前定义。', exact: true });
   await saved.waitFor();
   assert.equal(await page.getByText('画布已保存', { exact: true }).count(), 0);
   assert.ok(await created.isVisible());
   await created.waitFor({ state: 'detached', timeout: 5000 });
+  await saved.evaluate((element) => Promise.all(element.getAnimations().map((animation) => animation.finished)).catch(() => []));
   const box = await saved.boundingBox();
   assert.ok(box && box.y >= 0 && box.y <= 16 && Math.abs(box.x + box.width / 2 - page.viewportSize().width / 2) < 1);
   await saved.waitFor({ state: 'detached', timeout: 5000 });
@@ -429,16 +437,17 @@ try {
   await panel.locator('.studio-node-item').filter({ hasText: '入口' }).first().click();
   const canvas = editor.locator('.studio-canvas-area');
   const beforeError = await canvas.boundingBox();
-  const warning = page.locator('.success-toasts [role="alert"]');
+  const warning = page.locator('[role="alertdialog"]').filter({ hasText: '模块中有 2 个入口' });
   for (const action of ['校验', '保存']) {
     await editor.getByRole('button', { name: action, exact: true }).click();
-    await warning.filter({ hasText: '模块中有 2 个入口' }).waitFor();
+    await warning.waitFor();
     assert.equal(await warning.count(), 1);
     assert.equal(await editor.locator('.notice').count(), 0);
     assert.deepEqual(await canvas.boundingBox(), beforeError);
+    await warning.evaluate((element) => Promise.all(element.getAnimations().map((animation) => animation.finished)).catch(() => []));
     const bounds = await warning.boundingBox();
     assert.ok(bounds && bounds.y <= 16 && Math.abs(bounds.x + bounds.width / 2 - 720) < 1);
-    await warning.getByRole('button', { name: '关闭错误提示' }).click();
+    await warning.getByRole('button', { name: '关闭通知', includeHidden: true }).click();
     await warning.waitFor({ state: 'detached' });
   }
   await editor.getByRole('button', { name: '撤销' }).click();

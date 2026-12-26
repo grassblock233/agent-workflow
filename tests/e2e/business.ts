@@ -335,16 +335,16 @@ try {
 
   const runHash = '#project/' + project.id + '/run/' + runId;
   await p.goto(url + '/#project/' + project.id + '/run/missing-run');
-  const missingRun = p.locator('.success-toasts [role="alert"]').filter({ hasText: '找不到该运行记录' });
+  const missingRun = p.locator('[role="alertdialog"]').filter({ hasText: '找不到该运行记录' });
   await missingRun.waitFor();
   assert.equal(await p.locator('.proj-inline-alert').filter({ hasText: '找不到该运行记录' }).count(), 0);
-  await missingRun.getByRole('button', { name: '关闭错误提示' }).click();
+  await missingRun.getByRole('button', { name: '关闭通知', includeHidden: true }).click();
   await missingRun.waitFor({ state: 'detached' });
   // The project root is locked while the page holds an editing session; leave it before
   // reopening the same directory with a separate database and no event stream.
   await button('工程菜单').click();
   await button('关闭工程').click();
-  await p.locator('.welcome').waitFor();
+  await p.getByRole('heading', { level: 1, name: /织序/ }).waitFor();
   // Reopen the same project without the live database or event stream.
   const archive = new Service({ filename: join(root, 'archive.db'), templates: resolve('templates') });
   const archiveServer = createHttp(archive)
@@ -454,7 +454,7 @@ try {
   await editorNodes.locator('[data-handleid="design"].source').dragTo(contentRow);
   await contentRow.getByText(/来自.*需求分析/).waitFor();
   await contentRow.getByRole('combobox').selectOption('literal');
-  const affected = p.getByRole('dialog', { name:'确认端口变更' });
+  const affected = p.getByRole('dialog', { name:'确认端口变更', exact: true });
   await affected.getByText('取消').click();
   await affected.waitFor({state:'detached'});
   await contentRow.getByText(/来自.*需求分析/).waitFor();

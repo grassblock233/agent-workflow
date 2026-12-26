@@ -40,12 +40,15 @@ try {
   const nav = (name) => page.locator('.studio-nav-item').filter({ hasText: name }).first();
   const chooseDirectory = async (dialog, confirm, name) => {
     await dialog.getByRole('button', { name: '选择目录', exact: true }).click();
-    const chooser = page.getByRole('dialog', { name: '选择工程目录' });
+    const chooser = page.getByRole('dialog', { name: '选择工程目录', exact: true });
     await chooser.waitFor();
     await chooser.getByRole('button', { name, exact: true }).click();
     await chooser.getByRole('button', { name: confirm, exact: true }).click();
     await chooser.waitFor({ state: 'detached' });
-    await dialog.locator('.proj-path').filter({ hasText: name }).waitFor();
+    await page.waitForFunction((target) => {
+      const input = document.getElementById('proj-create-dir');
+      return !!input && input.value.split(/[\\/]/).at(-1) === target;
+    }, name);
   };
 
   await page.addInitScript(() => {
@@ -53,23 +56,33 @@ try {
     localStorage.setItem('weave.studio.bottomTab', 'terminal');
   });
   await page.emulateMedia({ colorScheme: 'dark' });
+  const themeSnapshot = () => page.evaluate(() => ({
+    scheme: getComputedStyle(document.documentElement).colorScheme,
+    dark: document.documentElement.classList.contains('dark'),
+    background: getComputedStyle(document.body).backgroundColor,
+    brand: getComputedStyle(document.querySelector('h1 span')).color,
+  }));
   const scheme = () => page.locator('html').evaluate((el) => getComputedStyle(el).colorScheme);
   const brandColors = () => page.locator('.proj-brand-mark').evaluate((mark) => {
     const style = getComputedStyle(mark);
     return [style.backgroundColor, style.color];
   });
+  const darkBrand = ['rgb(54, 54, 54)', 'rgb(237, 237, 237)'];
   await page.goto(url);
-  await page.locator('.welcome').waitFor();
-  const darkBrand = await brandColors();
-  assert.deepEqual(darkBrand, ['rgb(54, 54, 54)', 'rgb(237, 237, 237)']);
-  assert.equal(await scheme(), 'dark');
+  await page.getByRole('heading', { level: 1, name: /织序/ }).waitFor();
+  assert.deepEqual(await themeSnapshot(), {
+    scheme: 'dark',
+    dark: true,
+    background: 'rgb(21, 21, 21)',
+    brand: 'rgb(237, 237, 237)',
+  });
   assert.equal(await page.getByLabel('外观主题').count(), 0);
   await button('新建工程').click();
-  const create = page.getByRole('dialog', { name: '新建工程' });
+  const create = page.getByRole('dialog', { name: '新建工程', exact: true });
   await create.waitFor();
   await create.locator('#proj-create-name').fill('工作台验收工程');
   await chooseDirectory(create, '选择此目录', 'proj');
-  await create.locator('input[name="proj-template"][value="blank"]').check();
+  await create.getByRole('radio', { name: /空白工程/ }).click();
   await create.getByRole('button', { name: '创建工程', exact: true }).click();
   await create.waitFor({ state: 'detached' });
   await page.locator('.studio-tabs-empty').waitFor();
@@ -350,7 +363,7 @@ try {
   for (const [id, position] of Object.entries(beforeMemory))
     assert.equal(afterMemory[id], position, '添加记忆池后节点坐标变化 ' + id);
   await memoryNode.dblclick();
-  const memoryDialog = page.getByRole('dialog', { name: '设置记忆池' });
+  const memoryDialog = page.getByRole('dialog', { name: '设置记忆池', exact: true });
   await memoryDialog.getByLabel('名称').fill('验收记忆池');
   await memoryDialog.getByLabel('条数上限').fill('3');
   await memoryDialog.getByLabel('字符上限').fill('10');
@@ -401,7 +414,7 @@ try {
   await page.locator('.react-flow__node').filter({ hasText: '用户输入' }).first().click();
   await page.locator('.react-flow__node').filter({ hasText: '文本模板' }).first().click();
   await cardTab('属性').click();
-  const changePorts = page.getByRole('dialog', {name:'确认端口变更'});
+  const changePorts = page.getByRole('dialog', { name: '确认端口变更', exact: true });
   await page.getByLabel('模板文本').fill('{{姓名}}');
   await changePorts.getByText('取消').click();
   await changePorts.waitFor({state:'detached'});
@@ -424,12 +437,16 @@ try {
   const beforeSave = await canvas.boundingBox();
   assert.ok(beforeSave);
   const checkCanvasToast = async (message) => {
-    const toast = page.getByText(message, { exact: true });
+    const toast = page.getByRole('dialog', { name: message, exact: true });
     await toast.waitFor();
+    await toast.evaluate((element) => Promise.all(element.getAnimations().map((animation) => animation.finished)).catch(() => []));
     assert.deepEqual(await canvas.boundingBox(), beforeSave);
     const toastBox = await toast.boundingBox();
-    assert.ok(toastBox && toastBox.y >= 0 && toastBox.y <= 16);
-    assert.ok(Math.abs(toastBox.x + toastBox.width / 2 - page.viewportSize().width / 2) < 1);
+    assert.ok(toastBox && toastBox.y >= 0 && toastBox.y <= 16, JSON.stringify(toastBox));
+    assert.ok(
+      Math.abs(toastBox.x + toastBox.width / 2 - page.viewportSize().width / 2) < 1,
+      JSON.stringify(toastBox),
+    );
     await toast.waitFor({ state: 'detached', timeout: 5000 });
     assert.deepEqual(await canvas.boundingBox(), beforeSave);
   };
@@ -443,7 +460,7 @@ try {
     '删除当前工作流',
   ]);
   await page.getByRole('menuitem', { name: '保存为模板' }).click();
-  const templateDialog = page.getByRole('dialog', { name: '保存为模板' });
+  const templateDialog = page.getByRole('dialog', { name: '保存为模板', exact: true });
   const templateName = templateDialog.getByRole('textbox', { name: /模板名称/ });
   const saveTemplate = templateDialog.getByRole('button', { name: '保存模板' });
   await templateName.fill('  ');
@@ -459,7 +476,7 @@ try {
   await tabDot.waitFor();
   await button('保存并运行').waitFor();
   await button('新建工作流').click();
-  const fromTemplate = page.getByRole('dialog', { name: '新建工作流' });
+  const fromTemplate = page.getByRole('dialog', { name: '新建工作流', exact: true });
   const picker = fromTemplate.getByLabel('工作流模板');
   assert.equal(await picker.locator('optgroup[label="我的模板"] option').filter({ hasText: '问候模板' }).count(), 1);
   await picker.click();
@@ -559,7 +576,7 @@ try {
   // 快照使用快照自己的图：当时存在的记忆池可查看，但不能写入或回答。
   const historicalPool = page.locator('.studio-snapshot-pane .react-flow__node[data-id^="memory-"]');
   await historicalPool.dblclick();
-  const historicalMemory = page.getByRole('dialog', { name: '验收记忆池' });
+  const historicalMemory = page.getByRole('dialog', { name: '验收记忆池', exact: true });
   await historicalMemory.getByText('本次运行暂无记忆').waitFor();
   assert.equal(await historicalMemory.getByRole('textbox').count(), 0);
   await historicalMemory.getByRole('button', { name: '关闭', exact: true }).click();
@@ -706,7 +723,7 @@ try {
   // 多标签：新建第二个工作流，草稿在标签切换后保留，可撤销/重做；放弃更改后关闭标签保留文件。
   assert.equal(await page.locator('.studio-tabbar button[title="新建工作流"]').count(), 0);
   await button('新建工作流').click();
-  const newWorkflow = page.getByRole('dialog', { name: '新建工作流' });
+  const newWorkflow = page.getByRole('dialog', { name: '新建工作流', exact: true });
   await newWorkflow.waitFor();
   await newWorkflow.locator('#proj-new-workflow-name').fill('旁路流程');
   await newWorkflow.getByRole('button', { name: '创建工作流', exact: true }).click();
@@ -714,7 +731,7 @@ try {
   await page.locator('.studio-tab').filter({ hasText: '旁路流程' }).waitFor();
   await button('菜单').click();
   await page.getByRole('menuitem', { name: '重命名当前工作流' }).click();
-  const rename = page.getByRole('dialog', { name: '重命名工作流' });
+  const rename = page.getByRole('dialog', { name: '重命名工作流', exact: true });
   await rename.getByRole('textbox').fill('旁路流程草稿');
   await rename.getByRole('button', { name: '确认重命名' }).click();
   await page.locator('.studio-tab').filter({ hasText: '旁路流程草稿' }).waitFor();
@@ -769,7 +786,7 @@ try {
   await page.locator('button[aria-label="重做"]').click();
   await page.locator('.studio-tab').filter({ hasText: '旁路流程草稿' }).waitFor();
   await page.locator('.studio-tab').filter({ hasText: '旁路流程草稿' }).locator('.studio-tab-close').click();
-  const guard = page.getByRole('dialog', { name: '保存未保存的更改？' });
+  const guard = page.getByRole('dialog', { name: '保存未保存的更改？', exact: true });
   await guard.waitFor();
   await guard.getByRole('button', { name: '放弃更改', exact: true }).click();
   await guard.waitFor({ state: 'detached' });
@@ -1097,7 +1114,7 @@ try {
   async function renameDraft(target, name) {
     await target.getByRole('button', { name: '菜单', exact: true }).click();
     await target.getByRole('menuitem', { name: '重命名当前工作流' }).click();
-    await target.getByRole('dialog', { name: '重命名工作流' }).getByRole('textbox').fill(name);
+    await target.getByRole('dialog', { name: '重命名工作流', exact: true }).getByRole('textbox').fill(name);
     await target.getByRole('button', { name: '确认重命名' }).click();
   }
   await renameDraft(page, '待另存草稿');
@@ -1118,9 +1135,9 @@ try {
   await deletion.waitFor({ state: 'detached' });
   await button('保存并运行').click();
   await page.getByText(/工作流已在其他窗口修改/).waitFor();
-  assert.equal(await page.getByRole('dialog', { name: '运行工作流' }).count(), 0);
+  assert.equal(await page.getByRole('dialog', { name: '运行工作流', exact: true }).count(), 0);
   await button('另存为副本').click();
-  const copyDialog = page.getByRole('dialog', { name: '另存为副本' });
+  const copyDialog = page.getByRole('dialog', { name: '另存为副本', exact: true });
   await copyDialog.getByRole('button', { name: '取消' }).click();
   await page.getByText(/工作流已在其他窗口修改/).waitFor();
   await button('另存为副本').click();
@@ -1141,7 +1158,7 @@ try {
   await page.getByLabel('判断问题').fill('是否通过复核？');
   await page.getByLabel('格式重试次数').selectOption('0');
   await button('添加连线').click();
-  const connection=page.getByRole('dialog',{name:'添加连线'});
+  const connection=page.getByRole('dialog', { name: '添加连线', exact: true });
   await connection.getByLabel('连线类型').selectOption('feedback');
   await connection.getByLabel('分支').selectOption('no');
   await connection.getByLabel('自动退回次数').fill('0');
@@ -1173,7 +1190,7 @@ try {
   await page.getByRole('menuitem', { name: '校验当前工作流' }).click();
   await page.getByRole('tab', { name: '问题', exact: true }).click();
   await page.locator('.studio-bottom').getByText(/草稿校验.*出口.*task/).waitFor();
-  const runForm = page.getByRole('dialog', { name: '运行工作流' });
+  const runForm = page.getByRole('dialog', { name: '运行工作流', exact: true });
   await button('保存并运行').click();
   await page.getByText(/MISSING_REQUIRED_INPUT/).first().waitFor();
   assert.equal(await runForm.count(), 0);
@@ -1181,7 +1198,7 @@ try {
   const multiline = '甲行\n\n  乙行\n丙行';
   await page.locator('.studio-tab-pane:visible .react-flow__node[data-id="in"]').click();
   await button('放大编辑').click();
-  const expanded = page.getByRole('dialog', { name: '放大编辑输入正文' });
+  const expanded = page.getByRole('dialog', { name: '放大编辑输入正文', exact: true });
   await expanded.getByLabel('完整输入正文').fill(multiline);
   await expanded.getByRole('button', {name:'完成'}).click();
   assert.equal(await page.getByRole('textbox',{name:'输入正文',exact:true}).inputValue(),multiline);
@@ -1288,7 +1305,7 @@ try {
   await bottomTab('待处理').click();
   const questionRow = page.locator('.studio-bottom-body .studio-run-row').filter({ hasText: '需要你的回答' });
   await questionRow.click();
-  const questionDialog = page.getByRole('dialog', { name: '需要你的回答' });
+  const questionDialog = page.getByRole('dialog', { name: '需要你的回答', exact: true });
   const input = questionDialog.getByRole('textbox');
   const responseFor = (method, action) => page.waitForResponse((response) =>
     response.request().method() === method &&
