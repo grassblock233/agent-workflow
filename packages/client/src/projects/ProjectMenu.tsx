@@ -90,6 +90,18 @@ export function SettingsDialog({
   const [busy, setBusy] = useState(false);
   const report = notifyError;
   const { open, onOpenChange, onOpenChangeComplete } = useRequestDialog({ onClose });
+  const compactQuery = '(max-width: 639px)';
+  const [compact, setCompact] = useState(
+    () => typeof window !== 'undefined' && window.matchMedia(compactQuery).matches,
+  );
+
+  useEffect(() => {
+    const media = window.matchMedia(compactQuery);
+    const sync = () => setCompact(media.matches);
+    sync();
+    media.addEventListener('change', sync);
+    return () => media.removeEventListener('change', sync);
+  }, []);
 
   useEffect(() => {
     if (!bridge) {
@@ -172,30 +184,55 @@ export function SettingsDialog({
           </DialogClose>
         </DialogHeader>
         <Tabs
-          orientation="vertical"
+          orientation={compact ? 'horizontal' : 'vertical'}
           value={page}
           onValueChange={changePage}
-          className="flex min-h-0 flex-1 flex-row gap-0"
+          className={cn('flex min-h-0 flex-1 gap-0', compact ? 'flex-col' : 'flex-row')}
         >
           <TabsList
-            variant="line"
+            variant={compact ? 'default' : 'line'}
             aria-label="设置分类"
-            className="flex w-[170px] flex-none flex-col items-stretch justify-start gap-1 rounded-none p-0 pt-2 pl-3"
+            className={
+              compact
+                ? 'flex w-full flex-none flex-row items-center justify-start gap-1 rounded-lg p-1 group-data-horizontal/tabs:h-10'
+                : 'flex w-[170px] flex-none flex-col items-stretch justify-start gap-1 rounded-none p-0 pt-2 pl-3'
+            }
           >
-            <TabsTrigger value="general" className="h-9 flex-none justify-start gap-2.5 px-3">
+            <TabsTrigger
+              value="general"
+              className={
+                compact
+                  ? 'h-8 flex-1 justify-center gap-2 px-2'
+                  : 'h-9 flex-none justify-start gap-2.5 px-3'
+              }
+            >
               <SettingsIcon aria-hidden="true" />
               通用设置
             </TabsTrigger>
-            <TabsTrigger value="project" className="h-9 flex-none justify-start gap-2.5 px-3">
+            <TabsTrigger
+              value="project"
+              className={
+                compact
+                  ? 'h-8 flex-1 justify-center gap-2 px-2'
+                  : 'h-9 flex-none justify-start gap-2.5 px-3'
+              }
+            >
               <SlidersHorizontalIcon aria-hidden="true" />
               工程设置
             </TabsTrigger>
-            <TabsTrigger value="models" className="h-9 flex-none justify-start gap-2.5 px-3">
+            <TabsTrigger
+              value="models"
+              className={
+                compact
+                  ? 'h-8 flex-1 justify-center gap-2 px-2'
+                  : 'h-9 flex-none justify-start gap-2.5 px-3'
+              }
+            >
               <CpuIcon aria-hidden="true" />
               模型配置
             </TabsTrigger>
           </TabsList>
-          <div className="min-h-0 flex-1 overflow-auto px-5 pt-2 pb-6">
+          <div className={cn('min-h-0 flex-1 overflow-auto pb-6', compact ? 'px-4 pt-4' : 'px-5 pt-2')}>
             <TabsContent value="general" keepMounted className="flex flex-col gap-5 outline-none">
               <h3 className="text-lg font-semibold">通用设置</h3>
               <FieldSet disabled={busy || !theme} className="gap-3">
@@ -211,7 +248,7 @@ export function SettingsDialog({
                     if (next && next !== theme) void choose(next);
                   }}
                   disabled={busy || !theme}
-                  className="grid grid-cols-3 gap-2"
+                  className="grid w-full min-w-0 grid-cols-3 gap-2"
                   spacing={2}
                 >
                   {modeOptions.map(([value, label, Icon]) => (
@@ -240,7 +277,7 @@ export function SettingsDialog({
                     if (next && next !== accent) void choose(next);
                   }}
                   disabled={busy || !accent}
-                  className="grid grid-cols-4 gap-2"
+                  className="grid w-full min-w-0 grid-cols-4 gap-2"
                   spacing={2}
                 >
                   {accents.map(([value, label]) => (

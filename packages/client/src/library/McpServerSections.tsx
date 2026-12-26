@@ -117,7 +117,7 @@ export function McpToolCatalogSection({
             >
               <div className="lib-row-title flex flex-wrap items-center gap-2">
                 <code className="font-mono text-sm font-semibold">{tool.publicName}</code>
-                <span className="lib-code text-xs text-muted-foreground">{tool.rawName}</span>
+                <span className="lib-code min-w-0 wrap-anywhere text-xs text-muted-foreground">{tool.rawName}</span>
               </div>
               <p className="lib-hint text-xs text-muted-foreground">{tool.description}</p>
               <p className="lib-hint text-xs text-muted-foreground">
@@ -176,7 +176,7 @@ export function McpBindingsSection({
           : ''}
       </p>
       <div className="lib-toolbar flex flex-wrap items-end gap-2">
-        <Field className="min-w-40">
+        <Field className="min-w-40 flex-1">
           <FieldLabel htmlFor="mcp-alias">逻辑别名</FieldLabel>
           <Input
             id="mcp-alias"
@@ -256,7 +256,7 @@ export function McpCredentialsSection({
         凭据仅写入本机，回读只显示是否已配置；在环境变量或请求头中使用 {'${credential:引用名}'}。
       </p>
       <div className="lib-toolbar flex flex-wrap items-end gap-2">
-        <Field className="min-w-40">
+        <Field className="min-w-40 flex-1">
           <FieldLabel htmlFor="mcp-secret-ref">引用名</FieldLabel>
           <Input
             id="mcp-secret-ref"
@@ -264,7 +264,7 @@ export function McpCredentialsSection({
             onChange={(event) => onSecretRefChange(event.target.value)}
           />
         </Field>
-        <Field className="min-w-40">
+        <Field className="min-w-40 flex-1">
           <FieldLabel htmlFor="mcp-secret">密钥</FieldLabel>
           <Input
             id="mcp-secret"

@@ -166,7 +166,7 @@ export default function ModelSettings(props: Props) {
             const editingThis = typeof editing === 'object' && editing.id === row.id;
             return (
               <Card key={row.id} size="sm" className="model-provider">
-                <CardHeader className="model-bar">
+                <CardHeader className="model-bar flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
                   <div className="flex min-w-0 flex-wrap items-center gap-2">
                     <CardTitle className="model-provider-name">
                       {masked ? '配置与密钥冲突，请删除后重新添加' : row.id === 'default' && row.value.name === 'DeepSeek'
@@ -181,7 +181,7 @@ export default function ModelSettings(props: Props) {
                       {configured ? '已配置 API 密钥' : '未配置 API 密钥'}
                     </Badge>
                   </div>
-                  <CardAction className="model-actions flex flex-wrap items-center gap-1.5">
+                  <CardAction className="model-actions flex flex-wrap items-center gap-1.5 self-center">
                     {(typeof editing !== 'object' || editing.id !== row.id) && (
                       <>
                         <Button
@@ -219,7 +219,7 @@ export default function ModelSettings(props: Props) {
                   </CardAction>
                 </CardHeader>
                 {editingThis ? (
-                  editor(editing)
+                  <CardContent className="min-w-0">{editor(editing)}</CardContent>
                 ) : (
                   <CardContent className="model-summary text-xs text-muted-foreground">
                     {list.map((m) => m.value.id).join(' · ') || '尚未添加模型'}
@@ -228,9 +228,12 @@ export default function ModelSettings(props: Props) {
               </Card>
             );
           })}
-          {editing === 'new'
-            ? editor()
-            : !editing && (
+          {editing === 'new' ? (
+            <Card size="sm" className="model-provider">
+              <CardContent className="min-w-0">{editor()}</CardContent>
+            </Card>
+          ) : (
+            !editing && (
                 <Button
                   type="button"
                   variant="outline"
@@ -241,7 +244,8 @@ export default function ModelSettings(props: Props) {
                   <PlusIcon data-icon="inline-start" aria-hidden="true" />
                   添加模型提供商
                 </Button>
-              )}
+            )
+          )}
           {deleting && (
             <ModelDeleteDialog
               title="是否删除模型提供商？"

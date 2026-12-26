@@ -245,13 +245,14 @@ export default function ProviderEditor({ row, models, onCancel, onSaved, focusKe
         </div>
       </div>
       {!!choices.length && (
-        <div className="model-picker flex flex-wrap gap-2">
+        <div className="model-picker flex max-h-44 flex-wrap gap-2 overflow-auto">
           {choices.map((choice) => (
             <Button
               key={choice}
               type="button"
               variant="outline"
               size="sm"
+              className="h-auto max-w-full py-1 text-left whitespace-normal wrap-anywhere"
               disabled={busy || items.some((m) => m.id === choice)}
               onClick={() => {
                 const empty = items.find((m) => !m.id && !m.row);
