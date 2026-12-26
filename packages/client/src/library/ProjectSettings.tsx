@@ -1,5 +1,5 @@
 import Select from '../primitives/Select';
-import { useErrorToast, useSuccessToast } from '../primitives/SuccessToasts';
+import { notifyError, notifySuccess } from '../lib/notify';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import type {
   Catalog,
@@ -43,8 +43,8 @@ export default function ProjectSettings({
 }: Props) {
   const [name, setName] = useState(project.name);
   const [nameBusy, setNameBusy] = useState(false);
-  const notify = useSuccessToast();
-  const report = useErrorToast();
+  const notify = notifySuccess;
+  const report = notifyError;
   const [nameError, setNameError] = useState('');
   const workspace = catalog?.workspaces.find((row) => row.id === projectId);
   const [grants, setGrants] = useState<Record<string, string>>(() => ({

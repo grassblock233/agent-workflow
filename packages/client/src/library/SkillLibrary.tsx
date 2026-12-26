@@ -1,5 +1,5 @@
 import Select from '../primitives/Select';
-import { useSuccessToast } from '../primitives/SuccessToasts';
+import { notifySuccess } from '../lib/notify';
 import Icon from '../primitives/Icon';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { Resource, Workspace } from '@weave/contracts';
@@ -144,7 +144,7 @@ export default function SkillLibrary({ projectId }: { projectId: string }) {
   const [fileText, setFileText] = useState('');
   const [draft, setDraft] = useState<Draft>();
   const [error, setError] = useState('');
-  const notify = useSuccessToast();
+  const notify = notifySuccess;
   const [busy, setBusy] = useState(false);
   const [conflict, setConflict] = useState(false);
   const [importOpen, setImportOpen] = useState(false);

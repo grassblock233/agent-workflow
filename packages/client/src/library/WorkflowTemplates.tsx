@@ -3,7 +3,7 @@ import type { Catalog, ProjectInfo, Resource, Workflow } from '@weave/contracts'
 import type { NodeCatalog } from '../api/index';
 import { workflowTemplateApi } from '../api/library';
 import Icon, { type IconName } from '../primitives/Icon';
-import { useErrorToast, useSuccessToast } from '../primitives/SuccessToasts';
+import { notifyError, notifySuccess } from '../lib/notify';
 import { simpleError } from '../projects/logic';
 import ModuleEditor, { type ModuleEditorHandle } from './ModuleEditor';
 
@@ -27,8 +27,8 @@ export default function WorkflowTemplates({
   refresh: () => Promise<void>;
   error: string;
 }) {
-  const notify = useSuccessToast();
-  const report = useErrorToast();
+  const notify = notifySuccess;
+  const report = notifyError;
   const editor = useRef<ModuleEditorHandle>(null);
   const [preview, setPreview] = useState<Template>();
   const [busy, setBusy] = useState(false);

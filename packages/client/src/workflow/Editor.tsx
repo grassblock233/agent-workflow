@@ -1,4 +1,4 @@
-import { useErrorToast, useSuccessToast } from '../primitives/SuccessToasts';
+import { notifyError, notifySuccess } from '../lib/notify';
 import { useEffect, useRef, useState } from 'react';
 import type {
   Catalog,
@@ -170,8 +170,8 @@ export default function Editor({
   const [copyOpen, setCopyOpen] = useState(false);
   const [clipboardVersion, setClipboardVersion] = useState(0);
   const [busy, pending] = useState(false);
-  const notify = useSuccessToast();
-  const report = useErrorToast();
+  const notify = notifySuccess;
+  const report = notifyError;
   const dismiss = useRef<(() => void) | undefined>(undefined);
   useEffect(() => () => dismiss.current?.(), [active]);
   function problem(message: string) {

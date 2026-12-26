@@ -1,8 +1,15 @@
-import { useErrorToast } from '../primitives/SuccessToasts';
+import { notifyError } from '../lib/notify';
 import { useEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
 import type { ProjectInfo } from '@weave/contracts';
 import { desktopBridge, type DesktopWindowState } from '../desktop/bridge';
 import Icon from '../primitives/Icon';
+import {
+  ACCENT_KEY as accentKey,
+  APPEARANCE_KEY as appearanceKey,
+  readWebAccent,
+  readWebAppearance,
+  restoreWebAppearance,
+} from '../lib/appearance';
 import { useModalDialog } from './useModalDialog';
 
 const repository = 'https://github.com/grassblock233/agent-workflow';
@@ -20,36 +27,6 @@ const accents = [
   ['blue', '蓝色'],
   ['purple', '紫色'],
 ] as const satisfies readonly [Accent, string][];
-export const accentKey = 'weave.accent';
-
-function readWebAccent(): Accent {
-  try {
-    const saved = localStorage.getItem(accentKey);
-    return accents.find(([value]) => value === saved)?.[0] ?? 'gray';
-  } catch {
-    return 'gray';
-  }
-}
-
-export const appearanceKey = 'weave.appearance';
-
-function readWebAppearance(): Theme {
-  let value;
-  try {
-    value = localStorage.getItem(appearanceKey);
-  } catch {
-    // 禁用本地存储时仍可跟随系统。
-  }
-  return value === 'light' || value === 'dark' ? value : 'system';
-}
-
-export function restoreWebAppearance() {
-  const value = readWebAppearance();
-  document.documentElement.dataset.accent = readWebAccent();
-  if (value !== 'system') {
-    document.documentElement.dataset.theme = value;
-  } else delete document.documentElement.dataset.theme;
-}
 
 export type SettingsPage = 'general' | 'project' | 'models';
 
@@ -77,7 +54,7 @@ export function SettingsDialog({
     bridge ? undefined : readWebAccent(),
   );
   const [busy, setBusy] = useState(false);
-  const report = useErrorToast();
+  const report = notifyError;
   const { onCancel, requestClose } = useModalDialog({
     dialog,
     trigger,
@@ -256,7 +233,7 @@ export default function ProjectMenu({
   const root = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
   const [open, setOpen] = useState(false);
-  const report = useErrorToast();
+  const report = notifyError;
   useEffect(() => {
     if (!open) return;
     const outside = (event: Event) => {

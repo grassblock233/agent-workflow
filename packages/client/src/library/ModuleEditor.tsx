@@ -1,4 +1,4 @@
-import { useSuccessToast } from '../primitives/SuccessToasts';
+import { notifySuccess } from '../lib/notify';
 import { useRef, useState, useImperativeHandle, type Ref } from 'react';
 import type { Catalog, ProjectModule, Resource, Workflow } from '@weave/contracts';
 import type { LibraryReference } from '../api/library';
@@ -54,7 +54,7 @@ export default function ModuleEditor({
   onClose: () => void;
   onSaved: () => Promise<unknown>;
 }) {
-  const notify = useSuccessToast();
+  const notify = notifySuccess;
   const [source, setSource] = useState(module);
   const [description, setDescription] = useState(module.value.description ?? '');
   const [key, setKey] = useState(0);

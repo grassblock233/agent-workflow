@@ -1,5 +1,5 @@
 import Select from '../primitives/Select';
-import { useErrorToast, useSuccessToast } from '../primitives/SuccessToasts';
+import { notifyError, notifySuccess } from '../lib/notify';
 import { useEffect, useRef, useState } from 'react';
 import type { Catalog, ModelResource, ProjectInfo, Provider, Resource } from '@weave/contracts';
 import { providerApi } from '../api/library';
@@ -40,8 +40,8 @@ export default function ModelSettings(props: Props) {
   const [testing, setTesting] = useState<Resource<Provider>>();
   const [deleting, setDeleting] = useState<Resource<Provider>>();
   const trigger = useRef<HTMLElement | null>(null);
-  const notify = useSuccessToast();
-  const report = useErrorToast();
+  const notify = notifySuccess;
+  const report = notifyError;
   const [busy, setBusy] = useState(false);
   async function refresh() {
     await onReloadResources();

@@ -1,4 +1,4 @@
-import { useSuccessToast } from '../primitives/SuccessToasts';
+import { notifySuccess } from '../lib/notify';
 import { useEffect, useState, useSyncExternalStore } from 'react';
 import type { Answer, Interaction } from '@weave/contracts';
 import { toText } from '../api/index';
@@ -52,7 +52,7 @@ export function Todo({
     useSyncExternalStore(draft.subscribe, draft.snapshot, draft.snapshot);
   const { answers, baseRevision } = record;
   const busy = submitting || submitted || item.status !== 'Pending';
-  const notify = useSuccessToast();
+  const notify = notifySuccess;
   useEffect(() => draft.update(item, online, refresh), [draft, item, online, refresh]);
   return (
     <form

@@ -1,4 +1,4 @@
-import { useErrorToast, useSuccessToast } from '../primitives/SuccessToasts';
+import { notifyError, notifySuccess } from '../lib/notify';
 import { useCallback, useEffect, useRef, useState, type MouseEvent as ReactMouseEvent } from 'react';
 import type { Catalog, ProjectInfo } from '@weave/contracts';
 import { libraryApi, type LibraryAgent, type LibraryReference } from '../api/library';
@@ -62,8 +62,8 @@ export default function AgentLibrary({ hidden, onEditing, project, catalog, onRe
   const [agents, setAgents] = useState<LibraryAgent[]>();
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
-  const notify = useSuccessToast();
-  const report = useErrorToast();
+  const notify = notifySuccess;
+  const report = notifyError;
   const [busyKey, setBusyKey] = useState('');
   const [dialog, setDialog] = useState<DialogState>();
 

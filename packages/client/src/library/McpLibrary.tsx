@@ -1,5 +1,5 @@
 import Select from '../primitives/Select';
-import { useSuccessToast } from '../primitives/SuccessToasts';
+import { notifySuccess } from '../lib/notify';
 import Icon from '../primitives/Icon';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { Resource, Workspace } from '@weave/contracts';
@@ -232,7 +232,7 @@ export default function McpLibrary({ projectId }: { projectId: string }) {
   const [secret, setSecret] = useState('');
   const [credentials, setCredentials] = useState<{ ref: string; configured: boolean; version: number }[]>([]);
   const [error, setError] = useState('');
-  const notify = useSuccessToast();
+  const notify = notifySuccess;
   const [busy, setBusy] = useState(false);
   const [probeState, setProbeState] = useState<ProbeState>();
   const [confirm, setConfirm] = useState<ConfirmAction>();

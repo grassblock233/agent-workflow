@@ -1,4 +1,4 @@
-import { useErrorToast } from '../primitives/SuccessToasts';
+import { notifyError } from '../lib/notify';
 import { useEffect, useMemo, useState } from 'react';
 import type { Catalog, ProjectInfo } from '@weave/contracts';
 import type { RepairTarget } from './dependencyRepair';
@@ -159,7 +159,7 @@ function PanelContent({
     : project.runs.filter((item) => item.pending > 0 && !loadedPendingRuns.has(item.id));
 
   const issues = issuesFor(project, run, nodes, catalog);
-  const report = useErrorToast();
+  const report = notifyError;
 
   function issueAction(issue: BottomIssue) {
     if (issue.repair) {

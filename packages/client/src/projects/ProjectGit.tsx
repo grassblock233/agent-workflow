@@ -1,4 +1,4 @@
-import { useErrorToast } from '../primitives/SuccessToasts';
+import { notifyError } from '../lib/notify';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { WorkspaceGit } from '@weave/contracts';
 import { request, type RequestError } from '../api/index';
@@ -24,7 +24,7 @@ export function useProjectGit(id: string, version?: number) {
   const [result, setResult] = useState<Result>();
   const [checking, setChecking] = useState(false);
   const [writing, setWriting] = useState(false);
-  const report = useErrorToast();
+  const report = notifyError;
   const read = useRef<AbortController | undefined>(undefined);
   const owner = useRef('');
   const write = useRef(false);

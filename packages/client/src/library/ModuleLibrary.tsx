@@ -1,4 +1,4 @@
-import { useErrorToast, useSuccessToast } from '../primitives/SuccessToasts';
+import { notifyError, notifySuccess } from '../lib/notify';
 import {
   useCallback,
   useEffect,
@@ -142,8 +142,8 @@ export default function ModuleLibrary({
   const [modules, setModules] = useState<LibraryModule[]>();
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
-  const notify = useSuccessToast();
-  const report = useErrorToast();
+  const notify = notifySuccess;
+  const report = notifyError;
   const [busyKey, setBusyKey] = useState('');
   const [dialog, setDialog] = useState<DialogState>();
   const trigger = useRef<HTMLElement | null>(null);

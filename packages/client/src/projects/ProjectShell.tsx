@@ -1,4 +1,4 @@
-import { useErrorToast, useSuccessToast } from '../primitives/SuccessToasts';
+import { notifyError, notifySuccess } from '../lib/notify';
 import {
   useCallback,
   useEffect,
@@ -322,8 +322,8 @@ export default function ProjectShell({
       return {};
     }
   });
-  const notify = useSuccessToast();
-  const report = useErrorToast();
+  const notify = notifySuccess;
+  const report = notifyError;
   const [gitRefreshKey, setGitRefreshKey] = useState(0);
   const git = useProjectGit(projectId, project?.workspaceVersion);
   const [retrySnapshot, setRetrySnapshot] = useState(0);

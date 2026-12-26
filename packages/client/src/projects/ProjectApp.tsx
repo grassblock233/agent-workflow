@@ -1,27 +1,6 @@
-import { SuccessToasts } from '../primitives/SuccessToasts';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import 'bootstrap-icons/font/bootstrap-icons.css';
-import '@xyflow/react/dist/style.css';
-import '../theme/tokens.css';
-import '../theme/base.css';
-import '../theme/views.css';
-import '../layout/responsive.css';
-import '../workflow/canvas.css';
-import '../workflow/overview.css';
-import '../primitives/markdown-text.css';
-import '../primitives/code.css';
-import '../approval/queue.css';
-import './projects.css';
-import './studio.css';
-import '../conversation/conversation.css';
-import '../run/run.css';
-import './workbench.css';
-import '../run/workflow-result.css';
-import '../run/team.css';
-import '../library/library.css';
-import '../desktop/desktop.css';
-import '../theme/select.css';
-import { accentKey, appearanceKey, restoreWebAppearance } from './ProjectMenu';
+import { Toaster, toast } from '@/components/ui/toast';
+import { watchWebAppearance } from '../lib/appearance';
 import ProjectShell from './ProjectShell';
 import Welcome from './Welcome';
 import { projectHash, projectRunHash, type ProjectRoute } from './logic';
@@ -64,14 +43,7 @@ export function ProjectApp() {
 
   useLayoutEffect(() => {
     if (desktop) return;
-    restoreWebAppearance();
-    const sync = (event: StorageEvent) => {
-      if (event.key === appearanceKey || event.key === accentKey || event.key === null) {
-        restoreWebAppearance();
-      }
-    };
-    window.addEventListener('storage', sync);
-    return () => window.removeEventListener('storage', sync);
+    return watchWebAppearance();
   }, [desktop]);
 
   useEffect(() => adapter.subscribe(setRoute), [adapter]);
@@ -89,6 +61,11 @@ export function ProjectApp() {
       setFocusRequest(undefined);
     }
   }, [route.screen]);
+
+  useEffect(() => {
+    // 切换欢迎页与工程时清空上一屏的临时提示，保持与原有按屏重置一致。
+    toast.close();
+  }, [route.screen, route.screen === 'project' ? route.projectId : 'welcome']);
 
   const showNotice = useCallback((text: string, timeoutMs = 4200) => {
     const id = ++noticeSequence.current;
@@ -308,11 +285,7 @@ export function ProjectApp() {
     />
   );
 
-  const content = (
-    <SuccessToasts key={route.screen === 'project' ? route.projectId : 'welcome'}>
-      {shell || welcome}
-    </SuccessToasts>
-  );
+  const content = <Toaster>{shell || welcome}</Toaster>;
   if (!desktop) return content;
 
   const role = route.screen === 'welcome' ? 'welcome' : 'project';

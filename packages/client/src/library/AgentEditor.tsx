@@ -2,7 +2,7 @@ import Select from '../primitives/Select';
 import AgentCanvas from './AgentCanvas';
 import { saveCanvasMemory, useCanvasMemory } from '../workflow/viewport';
 import { copyPart, installPart, type PartDraft, connectedDraft, partsFor, placeParts, skillKey } from './agentAssembly';
-import { useSuccessToast } from '../primitives/SuccessToasts';
+import { notifySuccess } from '../lib/notify';
 import { useEffect, useRef, useState } from 'react';
 import PromptPreview from './PromptPreview';
 import type { Catalog, ModelResource, Resource } from '@weave/contracts';
@@ -87,7 +87,7 @@ export default function AgentEditor({
   const [problem, setProblem] = useState('');
   const [advancedText, setAdvancedText] = useState(() => JSON.stringify(initial.base, null, 2));
   const [advancedError, setAdvancedError] = useState('');
-  const notify = useSuccessToast();
+  const notify = notifySuccess;
   const [skillItems, setSkillItems] = useState<
     {
       source: string;
