@@ -1,12 +1,32 @@
-import Select from '../primitives/Select';
-import NodeStatusBadge from '../workflow/NodeStatusBadge';
-import { TeamText } from './CollapsibleText';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { TeamBoardView, TeamTaskView } from '@weave/contracts';
+import {
+  ArrowRightIcon,
+  ChevronRightIcon,
+} from 'lucide-react';
+import { cn } from 'cn';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import { Empty, EmptyDescription, EmptyHeader } from '@/components/ui/empty';
+import {
+  Item,
+  ItemContent,
+  ItemGroup,
+} from '@/components/ui/item';
+import {
+  Select,
+  SelectContent,
+  SelectGroup,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select';
 import type { NodeCatalog } from '../api/index';
 import Canvas from '../workflow/Canvas';
+import NodeStatusBadge from '../workflow/NodeStatusBadge';
 import type { CanvasMemory } from '../workflow/viewport';
-import Icon from '../primitives/Icon';
+import { TeamText } from './CollapsibleText';
+import { TeamBadge, TeamTaskStatusBadge } from './TeamBadges';
 import { TeamMessageList, type TeamSideContext } from './TeamInspector';
 import {
   filterTeamMessages,
@@ -26,7 +46,6 @@ import {
   teamTreeWriterLabel,
   type TeamGraphModel,
   type TeamPlan,
-  type TeamTaskStatus,
   type TeamViewState,
   type TeamEntry,
 } from './teamLogic';
@@ -56,11 +75,12 @@ export type TeamWorkspaceProps = {
   onChange: (patch: Partial<TeamViewState>) => void;
 };
 
-function TaskStatusBadge({ status }: { status: { state: TeamTaskStatus; label: string } }) {
+function TaskField({ label, children }: { label: string; children: React.ReactNode }) {
   return (
-    <span className={'team-task-status is-' + status.state} data-state={status.state}>
-      {status.label}
-    </span>
+    <div className="team-field grid grid-cols-[6em_minmax(0,1fr)] gap-2">
+      <small className="text-muted-foreground">{label}</small>
+      <div className="min-w-0 wrap-anywhere">{children}</div>
+    </div>
   );
 }
 
@@ -97,23 +117,29 @@ export function TeamTaskList({
   }, [taskFocus]);
   if (!tasks.length) {
     return (
-      <section className="team-task-list" aria-label="任务">
-        <header className="team-panel-head">
-          <h3>共享任务板</h3>
+      <section className="team-task-list flex min-w-0 flex-col gap-2" aria-label="任务">
+        <header className="team-panel-head flex flex-wrap items-baseline gap-x-2.5 gap-y-1">
+          <h3 className="m-0 text-sm font-semibold">共享任务板</h3>
         </header>
-        <p className="team-empty-note" role="status">
-          {preview ? '计划尚未包含任务。' : team ? '当前代次暂无任务。' : '尚未生成团队。'}
-        </p>
+        <Empty className="team-empty-note" role="status">
+          <EmptyHeader>
+            <EmptyDescription>
+              {preview ? '计划尚未包含任务。' : team ? '当前代次暂无任务。' : '尚未生成团队。'}
+            </EmptyDescription>
+          </EmptyHeader>
+        </Empty>
       </section>
     );
   }
   return (
-    <section className="team-task-list" aria-label="任务">
-      <header className="team-panel-head">
-        <h3>共享任务板</h3>
-        <span className="team-task-count">{tasks.length} 项</span>
+    <section className="team-task-list flex min-w-0 flex-col gap-2" aria-label="任务">
+      <header className="team-panel-head flex flex-wrap items-baseline gap-x-2.5 gap-y-1">
+        <h3 className="m-0 text-sm font-semibold">共享任务板</h3>
+        <Badge variant="secondary" className="team-task-count ms-auto font-normal">
+          {tasks.length} 项
+        </Badge>
       </header>
-      <div className="team-task-items">
+      <ItemGroup className="team-task-items flex min-w-0 flex-col gap-2">
         {tasks.map((task) => {
           const status = teamTaskStatus(task, preview);
           const owner = teamTaskOwner(task, context);
@@ -124,21 +150,25 @@ export function TeamTaskList({
           const focused = taskFocus?.id === task.id;
           const openNow = open.has(task.id);
           return (
-            <article
+            <Item
               key={task.id}
-              className={'team-task-item' + (focused ? ' is-focused' : '')}
+              className={cn(
+                'team-task-item flex w-full flex-col items-stretch gap-0 rounded-lg border bg-card p-0',
+                focused && 'is-focused border-primary ring-2 ring-primary/15',
+              )}
               data-task-id={task.id}
               data-task-state={status.state}
             >
-              <div className="team-task-summary">
-                <button
+              <div className="team-task-summary flex min-w-0 flex-col gap-1.5 px-3 py-2.5">
+                <Button
                   type="button"
-                  className="team-task-heading"
-                  aria-expanded={openNow}
+                  variant="ghost"
                   ref={(element) => {
                     if (element) refs.current.set(task.id, element);
                     else refs.current.delete(task.id);
                   }}
+                  className="team-task-heading h-auto w-full justify-start gap-x-2 gap-y-1 whitespace-normal p-0 text-left hover:bg-transparent"
+                  aria-expanded={openNow}
                   onClick={() =>
                     setOpen((previous) => {
                       const next = new Set(previous);
@@ -148,18 +178,28 @@ export function TeamTaskList({
                     })
                   }
                 >
-                  <span className="team-task-title">{task.title}</span>
-                  <TaskStatusBadge status={status} />
-                  <code className="team-task-id">{task.id}</code>
-                  <Icon name="chevron-right" size={14} />
-                </button>
-                <span className="team-task-meta">
-                  <span className="team-task-owner-line">
+                  <span className="team-task-title min-w-0 font-semibold wrap-anywhere">{task.title}</span>
+                  <TeamTaskStatusBadge status={status} />
+                  <code className="team-task-id min-w-0 text-[11px] text-muted-foreground wrap-anywhere">
+                    {task.id}
+                  </code>
+                  <ChevronRightIcon
+                    className={cn(
+                      'ms-auto size-3.5 shrink-0 transition-transform duration-200 motion-reduce:transition-none',
+                      openNow && 'rotate-90',
+                    )}
+                    aria-hidden="true"
+                  />
+                </Button>
+                <span className="team-task-meta flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-foreground/80">
+                  <span className="team-task-owner-line inline-flex flex-wrap items-center gap-1">
                     负责人：
                     {owner.nodeId && !preview ? (
-                      <button
+                      <Button
                         type="button"
-                        className="team-member-link team-task-owner"
+                        variant="link"
+                        size="xs"
+                        className="team-member-link team-task-owner h-auto gap-0 p-0 font-normal"
                         onClick={(event) => {
                           event.preventDefault();
                           event.stopPropagation();
@@ -167,17 +207,19 @@ export function TeamTaskList({
                         }}
                       >
                         {owner.name}
-                      </button>
+                      </Button>
                     ) : (
                       <span className="team-task-owner is-pending">{owner.name}</span>
                     )}
                     {owner.proposed &&
                       (preview && owner.nodeId ? (
-                        <small className="team-task-proposed">
+                        <small className="team-task-proposed text-[11px] text-muted-foreground">
                           拟派：
-                          <button
+                          <Button
                             type="button"
-                            className="team-member-link team-task-owner"
+                            variant="link"
+                            size="xs"
+                            className="team-member-link team-task-owner h-auto gap-0 p-0 font-normal"
                             onClick={(event) => {
                               event.preventDefault();
                               event.stopPropagation();
@@ -185,10 +227,12 @@ export function TeamTaskList({
                             }}
                           >
                             {owner.proposed}
-                          </button>
+                          </Button>
                         </small>
                       ) : (
-                        <small className="team-task-proposed">拟派：{owner.proposed}</small>
+                        <small className="team-task-proposed text-[11px] text-muted-foreground">
+                          拟派：{owner.proposed}
+                        </small>
                       ))}
                   </span>
                   {depends.length > 0 && (
@@ -197,87 +241,58 @@ export function TeamTaskList({
                     </span>
                   )}
                 </span>
-                {focused && <span className="team-task-focus-mark">已定位</span>}
+                {focused && (
+                  <Badge variant="info" className="team-task-focus-mark w-fit font-normal">
+                    已定位
+                  </Badge>
+                )}
               </div>
-              <div className="team-task-fold" inert={!openNow}>
-                <div>
-                  <div className="team-task-details">
-                    <div className="team-field">
-                      <small>描述</small>
-                      <TeamText>{task.description}</TeamText>
-                    </div>
-                    <div className="team-field">
-                      <small>工作范围</small>
-                      <TeamText>{task.target}</TeamText>
-                    </div>
-                    <p>
-                      <small>工作树</small>
+              <div
+                className={cn(
+                  'team-task-fold grid transition-[grid-template-rows] duration-200 motion-reduce:transition-none motion-reduce:duration-0',
+                  openNow ? 'grid-rows-[1fr]' : 'grid-rows-[0fr]',
+                )}
+                inert={!openNow}
+              >
+                <div className="min-h-0 overflow-hidden">
+                  <div className="team-task-details flex flex-col gap-1.5 border-t px-3 pt-1.5 pb-3 text-xs">
+                    <TaskField label="描述"><TeamText>{task.description}</TeamText></TaskField>
+                    <TaskField label="工作范围"><TeamText>{task.target}</TeamText></TaskField>
+                    <TaskField label="工作树">
                       <span>
                         {task.tree}
                         {tree ? (
                           <>
                             {' '}
-                            <small>
+                            <small className="text-[11.5px] text-muted-foreground">
                               {tree.branch ? '分支 ' + tree.branch : ''}
                               {tree.path ? ' · ' + tree.path : ''}
                               {tree.head ? ' · 基线 ' + tree.head : ''}
                             </small>
                           </>
                         ) : null}
-                        {writer ? <small> · 写入者 {writer}</small> : null}
+                        {writer ? (
+                          <small className="text-[11.5px] text-muted-foreground"> · 写入者 {writer}</small>
+                        ) : null}
                       </span>
-                    </p>
-                    <div className="team-field">
-                      <small>核验要求</small>
-                      <TeamText>{task.verification}</TeamText>
-                    </div>
-                    <p>
-                      <small>核验结果</small>
+                    </TaskField>
+                    <TaskField label="核验要求"><TeamText>{task.verification}</TeamText></TaskField>
+                    <TaskField label="核验结果">
                       <span>{task.sha ? '已核验 · 提交 ' + task.sha : '尚未核验'}</span>
-                    </p>
-                    {basis && (
-                      <p>
-                        <small>依据</small>
-                        <span>{basis}</span>
-                      </p>
-                    )}
-                    {task.role && (
-                      <p>
-                        <small>角色资格</small>
-                        <span>{task.role}</span>
-                      </p>
-                    )}
-                    {task.assignee && (
-                      <p>
-                        <small>限定执行者</small>
-                        <span>{task.assignee}</span>
-                      </p>
-                    )}
-                    {task.progress && (
-                      <div className="team-field">
-                        <small>进展</small>
-                        <TeamText>{task.progress}</TeamText>
-                      </div>
-                    )}
-                    {task.blocker && (
-                      <div className="team-field">
-                        <small>阻塞原因</small>
-                        <TeamText>{task.blocker}</TeamText>
-                      </div>
-                    )}
-                    {task.wait && (
-                      <div className="team-field">
-                        <small>等待原因</small>
-                        <TeamText>{task.wait}</TeamText>
-                      </div>
-                    )}
+                    </TaskField>
+                    {basis && <TaskField label="依据"><span>{basis}</span></TaskField>}
+                    {task.role && <TaskField label="角色资格"><span>{task.role}</span></TaskField>}
+                    {task.assignee && <TaskField label="限定执行者"><span>{task.assignee}</span></TaskField>}
+                    {task.progress && <TaskField label="进展"><TeamText>{task.progress}</TeamText></TaskField>}
+                    {task.blocker && <TaskField label="阻塞原因"><TeamText>{task.blocker}</TeamText></TaskField>}
+                    {task.wait && <TaskField label="等待原因"><TeamText>{task.wait}</TeamText></TaskField>}
                   </div>
                 </div>
               </div>
-            </article>
+            </Item>
           );
         })}
-      </div>
+      </ItemGroup>
     </section>
   );
 }
@@ -304,36 +319,88 @@ export function TeamMessages({
     if (to && !recipients.some((item) => item.id === to)) setTo('');
   }, [to, recipients]);
   const filtered = filterTeamMessages(all, { from: from || undefined, to: to || undefined });
+  const senderItems = [
+    { value: null as string | null, label: '全部发送者' },
+    ...senders.map((item) => ({ value: item.id as string | null, label: item.label })),
+  ];
+  const recipientItems = [
+    { value: null as string | null, label: '全部接收者' },
+    ...recipients.map((item) => ({ value: item.id as string | null, label: item.label })),
+  ];
   return (
-    <section className="team-messages" aria-label="消息">
+    <section className="team-messages flex min-h-0 min-w-0 flex-1 flex-col gap-3" aria-label="消息">
       {!team ? (
-        <p className="team-empty-note" role="status">
-          {preview ? '计划预览没有消息记录。' : '尚未生成团队。'}
-        </p>
+        <Empty className="team-empty-note" role="status">
+          <EmptyHeader>
+            <EmptyDescription>
+              {preview ? '计划预览没有消息记录。' : '尚未生成团队。'}
+            </EmptyDescription>
+          </EmptyHeader>
+        </Empty>
       ) : (
         <>
-          <div className="team-message-filters" role="group" aria-label="消息筛选">
-            <Select aria-label="按发送者筛选" value={from} onChange={event => setFrom(event.target.value)}>
-              <option value="">全部发送者</option>
-              {senders.map(item => <option key={item.id} value={item.id}>{item.label}</option>)}
+          <div
+            className="team-message-filters flex flex-none flex-wrap items-center gap-2 border-b pb-3 text-muted-foreground"
+            role="group"
+            aria-label="消息筛选"
+          >
+            <Select
+              items={senderItems}
+              value={from || null}
+              onValueChange={(value) => setFrom(typeof value === 'string' ? value : '')}
+            >
+              <SelectTrigger aria-label="按发送者筛选" size="sm" className="min-w-0 flex-1">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectGroup>
+                  {senderItems.map((item, index) => (
+                    <SelectItem key={item.value ?? `all-${index}`} value={item.value}>
+                      {item.label}
+                    </SelectItem>
+                  ))}
+                </SelectGroup>
+              </SelectContent>
             </Select>
-            <Icon name="arrow-right" size={14} />
-            <Select aria-label="按接收者筛选" value={to} onChange={event => setTo(event.target.value)}>
-              <option value="">全部接收者</option>
-              {recipients.map(item => <option key={item.id} value={item.id}>{item.label}</option>)}
+            <ArrowRightIcon className="size-3.5 shrink-0" aria-hidden="true" />
+            <Select
+              items={recipientItems}
+              value={to || null}
+              onValueChange={(value) => setTo(typeof value === 'string' ? value : '')}
+            >
+              <SelectTrigger aria-label="按接收者筛选" size="sm" className="min-w-0 flex-1">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectGroup>
+                  {recipientItems.map((item, index) => (
+                    <SelectItem key={item.value ?? `all-${index}`} value={item.value}>
+                      {item.label}
+                    </SelectItem>
+                  ))}
+                </SelectGroup>
+              </SelectContent>
             </Select>
-            <small role="status">{filtered.length} / {all.length} 条</small>
+            <small role="status" className="whitespace-nowrap text-[11.5px] tabular-nums">
+              {filtered.length} / {all.length} 条
+            </small>
           </div>
           {all.length === 0 ? (
-            <p className="team-empty-note" role="status">
-              当前代次暂无消息。
-            </p>
+            <Empty className="team-empty-note" role="status">
+              <EmptyHeader>
+                <EmptyDescription>当前代次暂无消息。</EmptyDescription>
+              </EmptyHeader>
+            </Empty>
           ) : filtered.length === 0 ? (
-            <p className="team-empty-note" role="status">
-              没有符合筛选条件的消息。
-            </p>
+            <Empty className="team-empty-note" role="status">
+              <EmptyHeader>
+                <EmptyDescription>没有符合筛选条件的消息。</EmptyDescription>
+              </EmptyHeader>
+            </Empty>
           ) : (
-            <TeamMessageList messages={filtered} ariaLabel="消息" />
+            <div className="relative min-h-0 flex-1">
+              <TeamMessageList key={`${from}|${to}`} messages={filtered} ariaLabel="消息" />
+            </div>
           )}
         </>
       )}
@@ -390,35 +457,66 @@ export function TeamDetails({
       : pin.slotId === selection.latest.slotId;
     onChange({ follow: latest, pin: latest ? undefined : pin, taskFocus: undefined });
   }
-  if (!board && !runId) return <p className="run-hint">{emptyGraphText}</p>;
+  const roundItems = roundOptions.map((option) => ({
+    value: option.slotId || '__none__',
+    label: option.label,
+  }));
+  const roundValue = selectedSlotKey || '__none__';
+  const teamItems: { value: string; label: string }[] = [
+    ...(!selection.team
+      ? [{ value: '__none__', label: preview ? '计划预览（尚未生成团队）' : '尚未生成团队' }]
+      : []),
+    ...(selection.team && !selection.latest.teamId
+      ? [{ value: '__latest__', label: '最新计划预览' }]
+      : []),
+    ...teamOptions.map((entry) => ({
+      value: entry.id,
+      label: `第 ${entry.generation} 代 · ${teamStatusLabel(entry.status)}`,
+    })),
+  ];
+  if (!board && !runId) return <p className="text-xs text-muted-foreground">{emptyGraphText}</p>;
   return (
-    <section className="team-details" aria-label="团队成员">
-      <div className="team-selectors">
+    <section className="team-details flex min-w-0 flex-col gap-3" aria-label="团队成员">
+      <div className="team-selectors flex flex-col gap-2">
         {roundOptions.length > 1 && (
-          <label className="team-select">
+          <div className="team-select grid grid-cols-[5em_minmax(0,1fr)] items-center gap-2 text-xs text-muted-foreground">
             <span>轮次</span>
             <Select
-              aria-label="轮次"
-              value={selectedSlotKey}
-              onChange={(event) => changePin({ slotId: event.target.value })}
+              items={roundItems}
+              value={roundValue}
+              onValueChange={(value) => {
+                if (value == null) return;
+                changePin({ slotId: String(value) === '__none__' ? '' : String(value) });
+              }}
             >
-              {roundOptions.map((option) => (
-                <option key={option.slotId ?? ''} value={option.slotId ?? ''}>
-                  {option.label}
-                </option>
-              ))}
+              <SelectTrigger aria-label="轮次" size="sm" className="w-full min-w-0">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectGroup>
+                  {roundItems.map((item) => (
+                    <SelectItem key={item.value} value={item.value}>
+                      {item.label}
+                    </SelectItem>
+                  ))}
+                </SelectGroup>
+              </SelectContent>
             </Select>
-          </label>
+          </div>
         )}
-        <label className="team-select">
+        <div className="team-select grid grid-cols-[5em_minmax(0,1fr)] items-center gap-2 text-xs text-muted-foreground">
           <span>团队代次</span>
           <Select
-            aria-label="团队代次"
-            value={selection.team?.id ?? ''}
+            items={teamItems}
+            value={selection.team?.id ?? '__none__'}
             disabled={!teamOptions.length}
-            onChange={(event) => {
-              const id = event.target.value;
-              if (!id) return onChange({ follow: true, pin: undefined, taskFocus: undefined });
+            onValueChange={(value) => {
+              if (value == null) return;
+              const id = String(value);
+              if (id === '__none__' || id === '__latest__') {
+                onChange({ follow: true, pin: undefined, taskFocus: undefined });
+                return;
+              }
               const chosen = board?.teams.find((entry) => entry.id === id);
               if (!chosen) return;
               const chosenPlan = board?.plans.find((entry) => entry.version === chosen.version);
@@ -428,49 +526,58 @@ export function TeamDetails({
               });
             }}
           >
-            {!selection.team && (
-              <option value="">{preview ? '计划预览（尚未生成团队）' : '尚未生成团队'}</option>
-            )}
-            {selection.team && !selection.latest.teamId && <option value="">最新计划预览</option>}
-            {teamOptions.map((entry) => (
-              <option key={entry.id} value={entry.id}>
-                第 {entry.generation} 代 · {teamStatusLabel(entry.status)}
-              </option>
-            ))}
+            <SelectTrigger aria-label="团队代次" size="sm" className="w-full min-w-0">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectGroup>
+                {teamItems.map((item) => (
+                  <SelectItem key={item.value} value={item.value}>
+                    {item.label}
+                  </SelectItem>
+                ))}
+              </SelectGroup>
+            </SelectContent>
           </Select>
-        </label>
+        </div>
         {updateParts.length > 0 && (
-          <span className="team-update-notice" role="status">
-            有更新：{updateParts.join(' / ')}
-          </span>
+          <TeamBadge tone="update" className="w-fit">
+            <span role="status">有更新：{updateParts.join(' / ')}</span>
+          </TeamBadge>
         )}
       </div>
-      <div className="team-summary-line">
-        {preview && <span className="team-badge is-preview">计划预览</span>}
-        {annotation && <span className="team-badge is-readonly">{annotation}</span>}
-        {readOnlyView && <span className="team-badge is-readonly">只读记录</span>}
-        {source === 'live' && !online && <span className="team-badge is-offline">实时连接已断开</span>}
+      <div className="team-summary-line flex w-full flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
+        {preview && <TeamBadge tone="preview">计划预览</TeamBadge>}
+        {annotation && <TeamBadge tone="readonly">{annotation}</TeamBadge>}
+        {readOnlyView && <TeamBadge tone="readonly">只读记录</TeamBadge>}
+        {source === 'live' && !online && <TeamBadge tone="offline">实时连接已断开</TeamBadge>}
       </div>
-      <div className="team-roster">
+      <div className="team-roster flex flex-col gap-1">
         {model.nodes.map((node) => (
-          <button
+          <Button
             type="button"
             key={node.id}
+            variant="outline"
             aria-pressed={state.member === node.id}
             onClick={() => context.onOwnerSelect?.(node.id)}
+            className="h-auto w-full flex-wrap justify-start gap-x-2 gap-y-1 whitespace-normal px-2.5 py-2 text-left wrap-anywhere aria-pressed:border-primary aria-pressed:bg-primary/10"
           >
-            <strong>{node.name}</strong>
-            <small>{node.kind === 'orchestrator' ? '编排器' : node.template || 'Agent'}</small>
-            {node.overlay ? (
-              <NodeStatusBadge overlay={node.overlay} showRound={false} />
-            ) : (
-              <span className="team-badge">{node.preview ? '拟派' : '待执行'}</span>
-            )}
-          </button>
+            <strong className="min-w-0 font-semibold wrap-anywhere">{node.name}</strong>
+            <small className="text-xs font-normal text-muted-foreground">
+              {node.kind === 'orchestrator' ? '编排器' : node.template || 'Agent'}
+            </small>
+            <span className="ms-auto">
+              {node.overlay ? (
+                <NodeStatusBadge overlay={node.overlay} showRound={false} />
+              ) : (
+                <TeamBadge>{node.preview ? '拟派' : '待执行'}</TeamBadge>
+              )}
+            </span>
+          </Button>
         ))}
       </div>
       {hasEmptyGraph && (
-        <p className="run-hint" role="status">
+        <p className="text-xs text-muted-foreground" role="status">
           {emptyGraphText}
         </p>
       )}
@@ -554,23 +661,33 @@ export default function TeamWorkspace(props: TeamWorkspaceProps) {
     onChange({ edgeKey: edge?.key, member: undefined, tab: 'run' });
   }
   return (
-    <section className="team-workspace" hidden={!active} aria-label="团队视图">
-      <nav className="canvas-bar run-breadcrumb team-breadcrumb" aria-label="团队路径">
+    <section
+      className="team-workspace relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-background"
+      hidden={!active}
+      aria-label="团队视图"
+    >
+      <nav
+        className="canvas-bar run-breadcrumb team-breadcrumb flex flex-none items-center gap-1 overflow-auto px-3 py-2 text-xs"
+        aria-label="团队路径"
+      >
         {crumbs.map((crumb, index) => (
-          <span key={crumb.key}>
-            {index > 0 && <Icon name="chevron-right" size={11} />}
-            <button
+          <span key={crumb.key} className="inline-flex min-w-0 items-center gap-1">
+            {index > 0 && <ChevronRightIcon className="size-3 shrink-0 text-muted-foreground" aria-hidden="true" />}
+            <Button
               type="button"
+              variant="ghost"
+              size="xs"
               title={crumb.label}
               aria-current={crumb.current ? 'page' : undefined}
+              className="h-auto min-w-0 max-w-full justify-start whitespace-normal px-1.5 py-0.5 font-normal wrap-anywhere aria-[current=page]:bg-primary/10 aria-[current=page]:font-semibold aria-[current=page]:text-primary"
               onClick={() => onExit(crumb)}
             >
               {crumb.label}
-            </button>
+            </Button>
           </span>
         ))}
       </nav>
-      <div className="team-graph" aria-label="团队图">
+      <div className="team-graph relative flex min-h-0 min-w-0 flex-1 [&>.board]:min-h-0 [&>.board]:min-w-0 [&>.board]:flex-1" aria-label="团队图">
         <Canvas
           key={layerKey}
           graph={model.graph}

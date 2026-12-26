@@ -1,6 +1,30 @@
-import Icon from '../primitives/Icon';
-import { TeamText } from './CollapsibleText';
 import type { PublicFrame, TeamBoardView } from '@weave/contracts';
+import {
+  ArrowRightIcon,
+  BellIcon,
+  BotIcon,
+  CircleCheckIcon,
+  ClockIcon,
+  ListTodoIcon,
+  NetworkIcon,
+  ServerIcon,
+  UserRoundIcon,
+  ZapIcon,
+} from 'lucide-react';
+import { cn } from 'cn';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import { Bubble, BubbleContent } from '@/components/ui/bubble';
+import { Message, MessageAvatar, MessageContent, MessageFooter, MessageHeader } from '@/components/ui/message';
+import {
+  MessageScroller,
+  MessageScrollerContent,
+  MessageScrollerItem,
+  MessageScrollerProvider,
+  MessageScrollerViewport,
+} from '@/components/ui/message-scroller';
+import { TeamText } from './CollapsibleText';
+import { TeamBadge, TeamTaskStatusBadge } from './TeamBadges';
 import { NodeRunPanel, RunEmptyState, RunNotice } from './RunInspector';
 import type { RunSnapshot } from './types';
 import { useRunTrace } from './useRunTrace';
@@ -21,7 +45,6 @@ import {
   type TeamTaskPair,
   type TeamEntry,
   type TeamMessageView,
-  type TeamTaskStatus,
 } from './teamLogic';
 
 export type TeamSideContext = {
@@ -48,6 +71,19 @@ export type TeamSideContext = {
   onOwnerSelect?: (nodeId: string) => void;
 };
 
+const partyIcon = {
+  orchestrator: NetworkIcon,
+  member: BotIcon,
+  user: UserRoundIcon,
+  host: ServerIcon,
+  unknown: UserRoundIcon,
+} as const;
+
+/**
+ * Read-only team message log built on the chat primitives: one scrollable thread, one Message
+ * row per routed message with its stable message id. The list never claims or acknowledges
+ * messages, and opening it starts at the beginning of the generation record.
+ */
 export function TeamMessageList({
   messages,
   ariaLabel = '团队消息',
@@ -56,66 +92,95 @@ export function TeamMessageList({
   ariaLabel?: string;
 }) {
   return (
-    <ol className="team-message-list" aria-label={ariaLabel}>
-      {messages.map((entry) => {
-        const { message, from, to } = entry;
-        return (
-          <li
-            key={message.id}
-            className="team-message"
-            data-message-id={message.id}
-            data-from={message.from}
-            data-to={message.to}
-            data-delivery={entry.delivery}
-          >
-            <header className="team-message-head">
-              <span className="team-message-avatar" data-party={from.kind}>
-                <Icon name={from.kind === 'orchestrator' ? 'diagram-3-fill' : from.kind === 'member' ? 'robot' : 'person'} size={15} />
-              </span>
-              <div className="team-message-route">
-                <strong>{from.label}</strong>
-                <Icon name="arrow-right" size={13} />
-                <span data-party={to.kind}>{to.label}</span>
-              </div>
-              <span className="team-message-seq">#{message.sequence}</span>
-            </header>
-            <TeamText>{message.body}</TeamText>
-            <footer className="team-message-meta">
-              <span className="team-message-delivery">
-                <Icon name={entry.delivery === 'pending' ? 'clock-history' : 'check2-circle'} size={12} />
-                {entry.deliveryLabel}
-              </span>
-              <span>
-                <Icon name={message.wake ? 'lightning-charge' : 'bell'} size={12} />
-                {entry.wakeLabel}
-              </span>
-              {entry.kindLabel && <span>{entry.kindLabel}</span>}
-              {entry.replyToSequence !== undefined && <span>回复 #{entry.replyToSequence}</span>}
-              {message.task && (
-                <span className="team-message-task">
-                  <Icon name="list-task" size={13} />
-                  任务 {entry.taskTitle ?? message.task}
-                </span>
-              )}
-            </footer>
-          </li>
-        );
-      })}
-    </ol>
+    <MessageScrollerProvider autoScroll={false} defaultScrollPosition="start">
+      <MessageScroller>
+        <MessageScrollerViewport aria-label={ariaLabel} className="px-0.5" tabIndex={0}>
+          <MessageScrollerContent className="gap-0" aria-label={ariaLabel}>
+            {messages.map((entry) => {
+              const { message, from, to } = entry;
+              const FromIcon = partyIcon[from.kind] ?? UserRoundIcon;
+              return (
+                <MessageScrollerItem
+                  key={message.id}
+                  messageId={message.id}
+                  scrollAnchor={false}
+                  className="team-message flex flex-col gap-2 border-b border-border/70 py-3.5 last:border-b-0"
+                  data-from={message.from}
+                  data-to={message.to}
+                  data-delivery={entry.delivery}
+                >
+                  <Message align="start" className="min-w-0">
+                    <MessageAvatar className="size-7 self-start rounded-lg bg-transparent">
+                      <span
+                        className="team-message-avatar flex size-7 items-center justify-center rounded-lg bg-muted text-muted-foreground"
+                        data-party={from.kind}
+                      >
+                        <FromIcon className="size-3.5" aria-hidden="true" />
+                      </span>
+                    </MessageAvatar>
+                    <MessageContent className="min-w-0 gap-1.5">
+                      <MessageHeader className="team-message-head team-message-route flex max-w-full flex-wrap items-center gap-2 px-0 text-xs text-muted-foreground">
+                        <strong className="min-w-0 text-sm font-semibold text-foreground wrap-anywhere">
+                          {from.label}
+                        </strong>
+                        <ArrowRightIcon className="size-3.5 shrink-0" aria-hidden="true" />
+                        <span data-party={to.kind} className="min-w-0 text-foreground wrap-anywhere">
+                          {to.label}
+                        </span>
+                        <span className="team-message-seq ms-auto shrink-0 text-[11.5px] tabular-nums">
+                          #{message.sequence}
+                        </span>
+                      </MessageHeader>
+                      <Bubble variant="muted" className="max-w-full">
+                        <BubbleContent className="w-full px-3 py-2">
+                          <TeamText>{message.body}</TeamText>
+                        </BubbleContent>
+                      </Bubble>
+                      <MessageFooter className="team-message-meta flex max-w-full flex-wrap items-center gap-x-3 gap-y-1 px-0 text-[11.5px] text-muted-foreground">
+                        <Badge
+                          variant={entry.delivery === 'pending' ? 'warning' : 'success'}
+                          className="team-message-delivery gap-1 font-normal"
+                        >
+                          {entry.delivery === 'pending' ? <ClockIcon /> : <CircleCheckIcon />}
+                          {entry.deliveryLabel}
+                        </Badge>
+                        <span className="inline-flex items-center gap-1">
+                          {message.wake ? (
+                            <ZapIcon className="size-3" aria-hidden="true" />
+                          ) : (
+                            <BellIcon className="size-3" aria-hidden="true" />
+                          )}
+                          {entry.wakeLabel}
+                        </span>
+                        {entry.kindLabel && <span>{entry.kindLabel}</span>}
+                        {entry.replyToSequence !== undefined && <span>回复 #{entry.replyToSequence}</span>}
+                        {message.task && (
+                          <span className="team-message-task inline-flex items-baseline gap-1">
+                            <ListTodoIcon className="size-3 self-center" aria-hidden="true" />
+                            任务 {entry.taskTitle ?? message.task}
+                          </span>
+                        )}
+                      </MessageFooter>
+                    </MessageContent>
+                  </Message>
+                </MessageScrollerItem>
+              );
+            })}
+          </MessageScrollerContent>
+        </MessageScrollerViewport>
+      </MessageScroller>
+    </MessageScrollerProvider>
   );
 }
 
-function TaskStatusBadge({ status }: { status: { state: TeamTaskStatus; label: string } }) {
-  return (
-    <span className={'team-task-status is-' + status.state} data-state={status.state}>
-      {status.label}
-    </span>
-  );
-}
+type TeamNodeProps = {
+  context: TeamSideContext;
+  selected: TeamNodeModel;
+  /** False while the containing tab or card is folded; stops trace pre-fetching. */
+  active?: boolean;
+};
 
-type TeamNodeProps = { context: TeamSideContext; selected: TeamNodeModel };
-
-export function TeamRunInspector({ context, selected }: TeamNodeProps) {
+export function TeamRunInspector({ context, selected, active = true }: TeamNodeProps) {
   const {
     projectId, runId, parentFrame, frameId, board, plan, team, owner,
     source, live, online, refreshKey, fragments,
@@ -149,7 +214,7 @@ export function TeamRunInspector({ context, selected }: TeamNodeProps) {
     runId ?? '',
     { node: trace.node },
     refreshKey,
-    trace.enabled && !!runId,
+    active && trace.enabled && !!runId,
     true,
   );
   const entries = selectTeamTraceEntries(trace, rawEntries);
@@ -181,13 +246,23 @@ export function TeamRunInspector({ context, selected }: TeamNodeProps) {
         />
       )}
       {!trace.enabled && !messages?.length && (
-        <p className="run-hint">
+        <p className="text-xs text-muted-foreground">
           {isPreviewMember ? '计划预览中的成员尚未执行。' : '该节点暂无执行记录。'}
         </p>
       )}
     </NodeRunPanel>
   );
 }
+
+const edgeStateTone: Record<TeamTaskPair['state'], string> = {
+  verified: 'text-success',
+  blocked: 'text-destructive',
+  waiting: 'text-warning',
+  preview: 'text-warning',
+  claimed: 'text-primary',
+  running: 'text-primary',
+  pending: 'text-muted-foreground',
+};
 
 function EdgePair({
   pair,
@@ -200,52 +275,60 @@ function EdgePair({
   const fromStatus = teamTaskStatus(pair.fromTask, preview);
   const toStatus = teamTaskStatus(pair.toTask, preview);
   return (
-    <section className="team-edge-pair" data-pair-key={pair.key}>
-      <div className="team-edge-pair-head">
-        <strong>{pair.fromTask.title}</strong>
+    <section
+      className="team-edge-pair flex min-w-0 flex-col gap-1.5 rounded-lg border bg-muted/40 px-2.5 py-2 text-xs"
+      data-pair-key={pair.key}
+    >
+      <div className="team-edge-pair-head flex flex-wrap items-center gap-1.5 text-xs">
+        <strong className="min-w-0 wrap-anywhere">{pair.fromTask.title}</strong>
         <span aria-hidden="true">→</span>
-        <strong>{pair.toTask.title}</strong>
+        <strong className="min-w-0 wrap-anywhere">{pair.toTask.title}</strong>
       </div>
-      <p className="team-edge-task-pair">
-        <small>前置任务</small> <code>{pair.fromTask.id}</code> <TaskStatusBadge status={fromStatus} />{' '}
-        <small>依赖任务</small> <code>{pair.toTask.id}</code> <TaskStatusBadge status={toStatus} />
+      <p className="team-edge-task-pair m-0 flex flex-wrap items-center gap-x-1.5 gap-y-1 wrap-anywhere">
+        <small>前置任务</small> <code>{pair.fromTask.id}</code> <TeamTaskStatusBadge status={fromStatus} />{' '}
+        <small>依赖任务</small> <code>{pair.toTask.id}</code> <TeamTaskStatusBadge status={toStatus} />
       </p>
-      <p className="team-edge-state">
+      <p className="team-edge-state m-0 wrap-anywhere">
         <small>依赖状态：</small>
-        <span className={'team-edge-state-label is-' + pair.state}>{pair.label}</span>
+        <span className={cn('team-edge-state-label', 'is-' + pair.state, edgeStateTone[pair.state])}>
+          {pair.label}
+        </span>
       </p>
-      <p className="team-edge-blocker">
+      <p className="team-edge-blocker m-0 wrap-anywhere">
         <small>阻塞原因：</small>
         {pair.blocker ?? '无'}
       </p>
       {pair.wait && (
-        <p className="team-edge-wait">
+        <p className="team-edge-wait m-0 wrap-anywhere">
           <small>等待原因：</small>
           {pair.wait}
         </p>
       )}
-      <div className="team-edge-actions">
-        <button
+      <div className="team-edge-actions flex flex-wrap gap-1.5 pt-0.5">
+        <Button
           type="button"
-          className="proj-btn"
+          variant="outline"
+          size="xs"
           onClick={() => context.onTaskLocate?.(pair.toTask.id)}
         >
           定位到任务
-        </button>
-        <button
+        </Button>
+        <Button
           type="button"
-          className="proj-btn"
+          variant="outline"
+          size="xs"
           onClick={() => context.onOwnerSelect?.(pair.fromNodeId)}
         >
           查看前置负责人
-        </button>
-        <button
+        </Button>
+        <Button
           type="button"
-          className="proj-btn"
+          variant="outline"
+          size="xs"
           onClick={() => context.onOwnerSelect?.(pair.toNodeId)}
         >
           查看依赖负责人
-        </button>
+        </Button>
       </div>
     </section>
   );
@@ -261,40 +344,46 @@ export function TeamEdgeInspector({
 }) {
   const { team, plan } = context;
   const ownerButton = (nodeId: string, name: string) => (
-    <button
+    <Button
       type="button"
-      className="team-member-link"
+      variant="link"
+      size="xs"
+      className="team-member-link h-auto gap-0 p-0 font-normal"
       onClick={() => context.onOwnerSelect?.(nodeId)}
     >
       {name}
-    </button>
+    </Button>
   );
   return (
-    <div className="run-inspector team-edge-detail" aria-label="依赖详情" data-edge-key={edge.key}>
-      <header className="run-inspector-head">
-        <div>
-          <h3>任务依赖</h3>
-          <small>
+    <div
+      className="run-inspector team-edge-detail flex min-w-0 flex-col gap-2.5"
+      aria-label="依赖详情"
+      data-edge-key={edge.key}
+    >
+      <header className="run-inspector-head flex items-start justify-between gap-2">
+        <div className="flex min-w-0 flex-col gap-0.5">
+          <h3 className="m-0 text-[15px] font-semibold">任务依赖</h3>
+          <small className="text-xs text-muted-foreground">
             {edge.pairs.length} 组任务对 · {edge.back ? '反向依赖（保留，调度依据任务图）' : '正向依赖'}
           </small>
         </div>
       </header>
-      <div className="team-inspector-badges">
-        {context.preview && <span className="team-badge is-preview">计划预览</span>}
-        {context.source === 'snapshot' && <span className="team-badge is-readonly">只读快照</span>}
-        {context.source === 'last' && <span className="team-badge is-readonly">来自上次运行</span>}
+      <div className="team-inspector-badges flex flex-wrap gap-1.5">
+        {context.preview && <TeamBadge tone="preview">计划预览</TeamBadge>}
+        {context.source === 'snapshot' && <TeamBadge tone="readonly">只读快照</TeamBadge>}
+        {context.source === 'last' && <TeamBadge tone="readonly">来自上次运行</TeamBadge>}
         {(context.source !== 'live' || teamRunReadOnly(context.runStatus)) && (
-          <span className="team-badge is-readonly">只读记录</span>
+          <TeamBadge tone="readonly">只读记录</TeamBadge>
         )}
-        {team && <span className="team-badge">第 {team.generation} 代</span>}
-        {plan && <span className="team-badge">计划 v{plan.version}</span>}
+        {team && <TeamBadge>第 {team.generation} 代</TeamBadge>}
+        {plan && <TeamBadge>计划 v{plan.version}</TeamBadge>}
       </div>
-      <p className="team-edge-endpoints">
+      <p className="team-edge-endpoints m-0 text-xs wrap-anywhere">
         前置成员 {ownerButton(edge.fromNodeId, edge.fromName)}
         <span aria-hidden="true"> → </span>
         后续成员 {ownerButton(edge.toNodeId, edge.toName)}
       </p>
-      <p className="run-hint">
+      <p className="m-0 text-xs text-muted-foreground">
         待认领任务按指定或推荐成员连线，认领后显示实际负责人。所有前置任务核验通过后，才能认领后续任务。
       </p>
       {edge.pairs.map((pair) => (
