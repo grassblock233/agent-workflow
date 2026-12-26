@@ -11,6 +11,12 @@ import {
 } from '@/components/ui/alert-dialog';
 import { Button } from '@/components/ui/button';
 import { useRequestDialog } from '@/components/patterns/request-dialog';
+import {
+  alertDialogHeaderClass,
+  dialogBodyClass,
+  dialogFooterClass,
+  smallDialogContentClass,
+} from '@/components/patterns/dialog-layout';
 
 type CloseState =
   | { phase: 'busy'; activeRuns: number; pending: number }
@@ -38,12 +44,8 @@ export default function ProjectCloseDialog({ trigger, state, onBack, onContinue,
   const busy = state.phase === 'busy';
   return (
     <AlertDialog open={open} onOpenChange={onOpenChange} onOpenChangeComplete={onOpenChangeComplete}>
-      <AlertDialogContent
-        initialFocus={backButton}
-        finalFocus={trigger}
-        className="w-[min(460px,calc(100%-2rem))] max-w-[calc(100%-2rem)] sm:max-w-[460px]"
-      >
-        <AlertDialogHeader>
+      <AlertDialogContent initialFocus={backButton} finalFocus={trigger} className={smallDialogContentClass}>
+        <AlertDialogHeader className={alertDialogHeaderClass}>
           <AlertDialogTitle>{busy ? '关闭工程' : '关闭工程失败'}</AlertDialogTitle>
           {busy ? (
             <AlertDialogDescription>
@@ -55,22 +57,24 @@ export default function ProjectCloseDialog({ trigger, state, onBack, onContinue,
             </AlertDialogDescription>
           )}
         </AlertDialogHeader>
-        {busy ? (
-          <p
-            className="flex flex-wrap items-center gap-1.5 rounded-lg border bg-muted/50 px-2.5 py-2 text-xs text-muted-foreground"
-            role="status"
-          >
-            <CircleIcon aria-hidden="true" className="size-2 fill-current" />
-            仍有 {state.activeRuns} 个运行中的任务
-            {state.pending > 0 ? `、${state.pending} 项待处理操作` : ''}；任务不会因关闭窗口而停止。
-          </p>
-        ) : (
-          <Alert variant="destructive">
-            <TriangleAlertIcon aria-hidden="true" />
-            <AlertDescription>{state.message}</AlertDescription>
-          </Alert>
-        )}
-        <AlertDialogFooter>
+        <div className={dialogBodyClass}>
+          {busy ? (
+            <p
+              className="flex flex-wrap items-center gap-1.5 rounded-lg border bg-muted/50 px-2.5 py-2 text-xs text-muted-foreground"
+              role="status"
+            >
+              <CircleIcon aria-hidden="true" className="size-2 fill-current" />
+              仍有 {state.activeRuns} 个运行中的任务
+              {state.pending > 0 ? `、${state.pending} 项待处理操作` : ''}；任务不会因关闭窗口而停止。
+            </p>
+          ) : (
+            <Alert variant="destructive">
+              <TriangleAlertIcon aria-hidden="true" />
+              <AlertDescription>{state.message}</AlertDescription>
+            </Alert>
+          )}
+        </div>
+        <AlertDialogFooter className={dialogFooterClass}>
           <Button ref={backButton} type="button" variant="outline" onClick={requestClose}>
             返回工程
           </Button>

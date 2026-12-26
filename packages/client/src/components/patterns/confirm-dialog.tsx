@@ -12,6 +12,7 @@ import {
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog';
 import { Spinner } from '@/components/ui/spinner';
+import { alertDialogHeaderClass, dialogBodyClass, dialogFooterClass } from './dialog-layout';
 
 type ConfirmDialogProps = {
   open: boolean;
@@ -62,19 +63,25 @@ export function ConfirmDialog({
         onOpenChange(next);
       }}
     >
-      <AlertDialogContent>
-        <AlertDialogHeader>
+      <AlertDialogContent
+        className="flex max-h-[min(84dvh,720px)] w-[min(460px,calc(100%-2rem))] max-w-[calc(100%-2rem)] flex-col gap-0 overflow-hidden p-0 sm:max-w-[460px]"
+      >
+        <AlertDialogHeader className={alertDialogHeaderClass}>
           <AlertDialogTitle>{title}</AlertDialogTitle>
           {description && <AlertDialogDescription>{description}</AlertDialogDescription>}
         </AlertDialogHeader>
-        {children}
-        {error && (
-          <Alert variant="destructive">
-            <TriangleAlertIcon aria-hidden="true" />
-            <AlertDescription>{error}</AlertDescription>
-          </Alert>
+        {(children || error) && (
+          <div className={dialogBodyClass}>
+            {children}
+            {error && (
+              <Alert variant="destructive">
+                <TriangleAlertIcon aria-hidden="true" />
+                <AlertDescription>{error}</AlertDescription>
+              </Alert>
+            )}
+          </div>
         )}
-        <AlertDialogFooter>
+        <AlertDialogFooter className={dialogFooterClass}>
           <AlertDialogCancel disabled={busy}>{cancelLabel}</AlertDialogCancel>
           <AlertDialogAction
             type="button"

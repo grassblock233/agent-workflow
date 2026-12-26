@@ -12,6 +12,12 @@ import {
 import { Button } from '@/components/ui/button';
 import { Spinner } from '@/components/ui/spinner';
 import { useRequestDialog } from '@/components/patterns/request-dialog';
+import {
+  alertDialogHeaderClass,
+  dialogBodyClass,
+  dialogFooterClass,
+  smallDialogContentClass,
+} from '@/components/patterns/dialog-layout';
 import { describeProjectError } from './logic';
 
 type Props = {
@@ -57,12 +63,8 @@ export default function DeleteWorkflowDialog({
 
   return (
     <AlertDialog open={open} onOpenChange={onOpenChange} onOpenChangeComplete={onOpenChangeComplete}>
-      <AlertDialogContent
-        initialFocus={cancel}
-        finalFocus={trigger}
-        className="w-[min(440px,calc(100%-2rem))] max-w-[calc(100%-2rem)] sm:max-w-[440px]"
-      >
-        <AlertDialogHeader>
+      <AlertDialogContent initialFocus={cancel} finalFocus={trigger} className={smallDialogContentClass}>
+        <AlertDialogHeader className={alertDialogHeaderClass}>
           <AlertDialogTitle>是否删除工作流</AlertDialogTitle>
           <AlertDialogDescription>
             将永久删除“{name}”{name !== savedName && `（保存名为“${savedName}”）`}及其当前定义，无法撤销。
@@ -71,12 +73,14 @@ export default function DeleteWorkflowDialog({
           </AlertDialogDescription>
         </AlertDialogHeader>
         {problem && (
-          <Alert variant="destructive">
-            <TriangleAlertIcon aria-hidden="true" />
-            <AlertDescription>{problem}</AlertDescription>
-          </Alert>
+          <div className={dialogBodyClass}>
+            <Alert variant="destructive">
+              <TriangleAlertIcon aria-hidden="true" />
+              <AlertDescription>{problem}</AlertDescription>
+            </Alert>
+          </div>
         )}
-        <AlertDialogFooter>
+        <AlertDialogFooter className={dialogFooterClass}>
           <Button
             ref={cancel}
             type="button"

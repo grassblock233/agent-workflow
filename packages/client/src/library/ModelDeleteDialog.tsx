@@ -3,6 +3,7 @@ import { TriangleAlertIcon } from 'lucide-react';
 import { describeProjectError } from '../projects/logic';
 import {
   alertDialogHeaderClass,
+  dialogBodyClass,
   dialogFooterClass,
   smallDialogContentClass,
 } from '@/components/patterns/dialog-layout';
@@ -71,16 +72,18 @@ export default function ModelDeleteDialog({
       >
         <AlertDialogHeader className={alertDialogHeaderClass}>
           <AlertDialogTitle>{title}</AlertDialogTitle>
-          <AlertDialogDescription render={<div />}>{children}</AlertDialogDescription>
         </AlertDialogHeader>
-        {problem && (
-          <div className="px-7 pb-4">
+        <div className={dialogBodyClass}>
+          <AlertDialogDescription render={<div className="flex flex-col gap-2" />}>
+            {children}
+          </AlertDialogDescription>
+          {problem && (
             <Alert variant="destructive">
               <TriangleAlertIcon aria-hidden="true" />
               <AlertDescription>{problem}</AlertDescription>
             </Alert>
-          </div>
-        )}
+          )}
+        </div>
         <AlertDialogFooter className={dialogFooterClass}>
           <Button
             ref={cancel}
