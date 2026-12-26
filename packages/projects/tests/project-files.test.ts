@@ -346,10 +346,16 @@ test('资源文件：当前定义解析、读写列举与旧格式/损坏内容�
   const flowFile = resourceFile(project, 'workflow', 'main');
   assert.equal(existsSync(flowFile), true);
   assert.equal(readFileSync(flowFile, 'utf8').endsWith('\n'), true);
-  assert.deepEqual(readResourceFile(project, 'workflow', 'main'), {
-    ...flow,
-    createdAt: statSync(flowFile).birthtime.toISOString(),
-  });
+  const readBack = readResourceFile(project, 'workflow', 'main');
+  assert.ok(readBack);
+  const { createdAt: createdAt, ...stored } = readBack;
+  assert.deepEqual(stored, flow);
+  // 文件系统出生时间与读取时记录的毫秒值可能相差一个时钟刻度。
+  assert.ok(
+    createdAt &&
+      Math.abs(Date.parse(createdAt) - statSync(flowFile).birthtimeMs) <= 2,
+    `createdAt ${createdAt} 应接近文件出生时间`,
+  );
   assert.equal(JSON.parse(readFileSync(flowFile, 'utf8')).createdAt, undefined);
 
   assert.equal(readResourceFile(project, 'workflow', 'missing'), undefined);
