@@ -1,11 +1,30 @@
-import Select from '../primitives/Select';
-import { notifyError, notifySuccess } from '../lib/notify';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
-import type {
-  Catalog,
-  MovePreview,
-  ProjectInfo,
-} from '@weave/contracts';
+import type { Catalog, MovePreview, ProjectInfo } from '@weave/contracts';
+import { FolderOpenIcon, ShieldCheckIcon, TriangleAlertIcon } from 'lucide-react';
+import { Alert, AlertDescription } from '@/components/ui/alert';
+import { Button } from '@/components/ui/button';
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardFooter,
+  CardHeader,
+  CardTitle,
+} from '@/components/ui/card';
+import { Checkbox } from '@/components/ui/checkbox';
+import { Field, FieldError, FieldGroup, FieldLabel } from '@/components/ui/field';
+import { Input } from '@/components/ui/input';
+import {
+  Select,
+  SelectContent,
+  SelectGroup,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select';
+import { Spinner } from '@/components/ui/spinner';
+import { ConfirmDialog } from '@/components/patterns/confirm-dialog';
+import { notifyError, notifySuccess } from '../lib/notify';
 import { request } from '../api/index';
 import { projects } from '../api/projects';
 import {
@@ -14,13 +33,8 @@ import {
   revealDesktopProject,
   revealError,
 } from '../desktop/bridge';
-import Icon from '../primitives/Icon';
 import DirectoryDialog from '../projects/DirectoryDialog';
-import {
-  cleanErrorMessage,
-  describeProjectError,
-  errorCode,
-} from '../projects/logic';
+import { describeProjectError } from '../projects/logic';
 
 type Props = {
   projectId: string;
@@ -31,6 +45,12 @@ type Props = {
   onReloadProject: () => Promise<ProjectInfo>;
   onReloadResources: () => Promise<void> | void;
 };
+
+const grantOptions = [
+  { value: 'allow', label: '自动执行' },
+  { value: 'ask', label: '每次询问' },
+  { value: 'deny', label: '禁止' },
+];
 
 export default function ProjectSettings({
   projectId,
@@ -53,10 +73,11 @@ export default function ProjectSettings({
   const [workspaceWrite, setWorkspaceWrite] = useState(() => workspace?.value.write !== false);
   const [grantsBusy, setGrantsBusy] = useState(false);
   const [movePreview, setMovePreview] = useState<MovePreview>();
+  const [moveError, setMoveError] = useState('');
   const [moveChooser, setMoveChooser] = useState(false);
   const [moveFallback, setMoveFallback] = useState(false);
   const [moveBusy, setMoveBusy] = useState(false);
-  const moveTrigger = useRef<HTMLButtonElement>(null);
+  const pendingPreview = useRef<MovePreview | null>(null);
   const desktop = desktopBridge() !== undefined;
 
   useEffect(() => {
@@ -96,13 +117,15 @@ export default function ProjectSettings({
       report(result.code === 'UNAVAILABLE' ? result.message : revealError(result.code));
   }
 
-  async function loadMovePreview(target: string): Promise<void> {
-    const preview = await projects.movePreview(projectId, target);
+  function openPreview(preview: MovePreview) {
+    setMoveError('');
     setMovePreview(preview);
   }
 
   async function startMove(): Promise<void> {
     setMovePreview(undefined);
+    setMoveError('');
+    pendingPreview.current = null;
     const bridge = desktopBridge();
     if (!bridge) {
       setMoveFallback(false);
@@ -113,7 +136,7 @@ export default function ProjectSettings({
     if (choice.status === 'cancelled') return;
     if (choice.status === 'selected') {
       try {
-        await loadMovePreview(choice.path);
+        openPreview(await projects.movePreview(projectId, choice.path));
       } catch (error) {
         report(describeProjectError(error, 'move'));
       }
@@ -124,9 +147,16 @@ export default function ProjectSettings({
     setMoveChooser(true);
   }
 
+  async function chooseMoveDirectory(path: string): Promise<void> {
+    // 预览失败时抛给 DirectoryDialog 在目录选择器内展示并保留当前目录；成功则写入待确认预览，
+    // 等目录选择器退出动画结束后再打开迁移确认框，避免两个模态框叠加。
+    pendingPreview.current = await projects.movePreview(projectId, path);
+  }
+
   async function confirmMove(): Promise<void> {
     if (!movePreview || moveBusy) return;
     setMoveBusy(true);
+    setMoveError('');
     try {
       const updated = await projects.move(projectId, {
         path: movePreview.to,
@@ -137,7 +167,8 @@ export default function ProjectSettings({
       onProjectUpdate(updated);
       await onReloadProject().catch(() => undefined);
     } catch (error) {
-      report(describeProjectError(error, 'move'));
+      // Keep the confirmation open so the error is visible and the user can retry or cancel.
+      setMoveError(describeProjectError(error, 'move'));
     } finally {
       setMoveBusy(false);
     }
@@ -167,165 +198,217 @@ export default function ProjectSettings({
     }
   }
 
+  const grantNames = tools ?? Object.keys(grants);
+
   return (
-    <div className="project-settings">
-      <section className="lib-card">
-        <form className="lib-form-row" onSubmit={rename} noValidate>
-          <label className="proj-field">
-            <span className="proj-label">工程名称</span>
-            <input
-              value={name}
-              disabled={nameBusy}
-              autoComplete="off"
-              aria-label="工程名称"
-              onChange={(event) => {
-                setName(event.target.value);
-                if (nameError) setNameError('');
-              }}
-            />
-          </label>
-          <button
-            type="submit"
-            className="proj-btn primary"
-            disabled={nameBusy || name.trim() === project.name}
-          >
-            {nameBusy ? '正在保存…' : '保存名称'}
-          </button>
-        </form>
-        {nameError && (
-          <p className="proj-alert" role="alert">
-            {nameError}
-          </p>
-        )}
-        <dl className="lib-kv">
-          <div>
-            <dt>路径</dt>
-            <dd className="lib-path-actions">
-              <code>{project.path}</code>
+    <div className="project-settings flex flex-col gap-4">
+      <Card>
+        <CardHeader>
+          <CardTitle role="heading" aria-level={2} className="text-base font-semibold">
+            名称与位置
+          </CardTitle>
+          <CardDescription>修改工程名称或迁移工程目录；迁移前会列出保留内容与需重新确认授权的事项。</CardDescription>
+        </CardHeader>
+        <CardContent className="flex flex-col gap-4">
+          <form onSubmit={rename} noValidate>
+            <FieldGroup className="gap-3">
+              <Field
+                data-invalid={nameError ? true : undefined}
+                data-disabled={nameBusy ? true : undefined}
+              >
+                <FieldLabel htmlFor="project-settings-name">工程名称</FieldLabel>
+                <div className="flex flex-wrap items-center gap-2">
+                  <Input
+                    id="project-settings-name"
+                    className="min-w-48 flex-1 basis-60"
+                    value={name}
+                    disabled={nameBusy}
+                    autoComplete="off"
+                    aria-invalid={nameError ? true : undefined}
+                    aria-describedby={nameError ? 'project-settings-name-error' : undefined}
+                    onChange={(event) => {
+                      setName(event.target.value);
+                      if (nameError) setNameError('');
+                    }}
+                  />
+                  <Button
+                    type="submit"
+                    disabled={nameBusy || name.trim() === project.name}
+                  >
+                    {nameBusy && <Spinner data-icon="inline-start" aria-hidden="true" />}
+                    {nameBusy ? '正在保存…' : '保存名称'}
+                  </Button>
+                </div>
+                {nameError && (
+                  <FieldError id="project-settings-name-error">{nameError}</FieldError>
+                )}
+              </Field>
+            </FieldGroup>
+          </form>
+          <dl className="flex flex-col gap-1.5">
+            <dt className="text-xs text-muted-foreground">路径</dt>
+            <dd className="flex flex-wrap items-center gap-2">
+              <code className="rounded-md bg-muted px-2 py-1 font-mono text-xs wrap-anywhere">
+                {project.path}
+              </code>
               {desktop && (
-                <button
+                <Button
                   type="button"
-                  className="proj-btn"
+                  size="sm"
+                  variant="outline"
                   title="在系统文件管理器中打开已核验的工程目录"
                   onClick={() => void revealProject()}
                 >
-                  <Icon name="folder2" size={13} /> 在文件管理器中显示
-                </button>
+                  <FolderOpenIcon data-icon="inline-start" aria-hidden="true" />
+                  在文件管理器中显示
+                </Button>
               )}
-              <button
-                ref={moveTrigger}
+              <Button
                 type="button"
-                className="proj-btn"
+                size="sm"
+                variant="outline"
                 title="选择新的工程目录；迁移前会列出保留内容与需重新授权的项"
                 disabled={moveBusy}
                 onClick={() => void startMove()}
               >
-                <Icon name="folder2" size={13} /> 迁移工程目录…
-              </button>
+                <FolderOpenIcon data-icon="inline-start" aria-hidden="true" />
+                迁移工程目录…
+              </Button>
             </dd>
-          </div>
-        </dl>
+          </dl>
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader>
+          <CardTitle role="heading" aria-level={2} className="flex items-center gap-1.5 text-base font-semibold">
+            <ShieldCheckIcon aria-hidden="true" className="size-4 text-primary" />
+            工具与授权
+          </CardTitle>
+          <CardDescription>
+            授权仅在本机当前目录生效，迁移后需重新确认。Shell 直接在本机运行，请谨慎授权。
+          </CardDescription>
+        </CardHeader>
+        <CardContent>
+          {!workspace ? (
+            <div role="status" className="flex items-center gap-2 text-sm text-muted-foreground">
+              <Spinner aria-hidden="true" />正在读取工作区授权…
+            </div>
+          ) : (
+            <form
+              id="project-grants-form"
+              onSubmit={(event) => void saveGrants(event)}
+              noValidate
+              className="flex flex-col gap-4"
+            >
+              <FieldGroup className="grid grid-cols-[repeat(auto-fill,minmax(170px,1fr))] gap-3">
+                {grantNames.map((toolName) => (
+                  <Field key={toolName} data-disabled={grantsBusy ? true : undefined}>
+                    <FieldLabel htmlFor={'project-grant-' + toolName}>{toolName}</FieldLabel>
+                    <Select
+                      items={grantOptions}
+                      value={grants[toolName] ?? (toolName === 'shell' ? 'ask' : 'allow')}
+                      disabled={grantsBusy}
+                      onValueChange={(value) => {
+                        if (typeof value !== 'string') return;
+                        setGrants((current) => ({ ...current, [toolName]: value }));
+                      }}
+                    >
+                      <SelectTrigger
+                        id={'project-grant-' + toolName}
+                        aria-label={`工具授权：${toolName}`}
+                        disabled={grantsBusy}
+                        className="w-full"
+                      >
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent alignItemWithTrigger={false} side="bottom">
+                        <SelectGroup>
+                          {grantOptions.map((option) => (
+                            <SelectItem key={option.value} value={option.value}>
+                              {option.label}
+                            </SelectItem>
+                          ))}
+                        </SelectGroup>
+                      </SelectContent>
+                    </Select>
+                  </Field>
+                ))}
+              </FieldGroup>
+              <Field orientation="horizontal" data-disabled={grantsBusy ? true : undefined}>
+                <Checkbox
+                  id="project-settings-write"
+                  checked={workspaceWrite}
+                  disabled={grantsBusy}
+                  onCheckedChange={(checked) => setWorkspaceWrite(checked)}
+                />
+                <FieldLabel htmlFor="project-settings-write" className="font-normal">
+                  允许文件写入（关闭后文件写入、补丁与 Shell 请求按只读处理）
+                </FieldLabel>
+              </Field>
+            </form>
+          )}
+        </CardContent>
+        {workspace && (
+          <CardFooter className="justify-end">
+            <Button type="submit" form="project-grants-form" disabled={grantsBusy}>
+              {grantsBusy && <Spinner data-icon="inline-start" aria-hidden="true" />}
+              {grantsBusy ? '正在保存…' : '保存授权'}
+            </Button>
+          </CardFooter>
+        )}
+      </Card>
+      <ConfirmDialog
+        open={!!movePreview}
+        onOpenChange={(next) => {
+          if (next || moveBusy) return;
+          setMovePreview(undefined);
+          setMoveError('');
+        }}
+        title="确认迁移工程目录"
+        description="请核对迁移范围。原目录会保留 .weave.bak 备份，迁移后需重新确认工具授权。"
+        confirmLabel="确认迁移"
+        confirmingLabel="正在迁移…"
+        busy={moveBusy}
+        confirmDisabled={!!movePreview && (!!movePreview.target || movePreview.activeRuns > 0)}
+        error={moveError}
+        onConfirm={() => void confirmMove()}
+      >
         {movePreview && (
-          <div className="proj-field" role="group" aria-label="迁移工程预览">
-            <p className="proj-label">迁移预览</p>
-            <p className="proj-hint">
-              从 <code>{movePreview.from}</code> 迁移到 <code>{movePreview.to}</code>
+          <div role="group" aria-label="迁移工程预览" className="flex flex-col gap-2 text-sm">
+            <p className="text-muted-foreground">
+              从 <code className="font-mono text-xs wrap-anywhere">{movePreview.from}</code> 迁移到{' '}
+              <code className="font-mono text-xs wrap-anywhere">{movePreview.to}</code>
             </p>
-            <p className="proj-hint">保留内容：{movePreview.kept.join('；')}</p>
-            <p className="proj-hint">需重新确认：{movePreview.requiresReauth.join('、')}</p>
+            <p className="text-muted-foreground">
+              保留内容：{movePreview.kept.join('；')}
+            </p>
+            <p className="text-muted-foreground">
+              需重新确认：{movePreview.requiresReauth.join('、')}
+            </p>
             {movePreview.activeRuns > 0 && (
-              <p className="proj-alert" role="alert">
-                仍有 {movePreview.activeRuns}{' '}
-                个运行中的任务，暂不能迁移；请等待任务结束或取消后再试。
-              </p>
+              <Alert variant="warning">
+                <TriangleAlertIcon aria-hidden="true" />
+                <AlertDescription>
+                  仍有 {movePreview.activeRuns}{' '}
+                  个运行中的任务，暂不能迁移；请等待任务结束或取消后再试。
+                </AlertDescription>
+              </Alert>
             )}
             {movePreview.target && (
-              <p className="proj-alert" role="alert">
-                目标目录已有工程“{movePreview.target.name}”（{movePreview.target.projectId}
-                ），请选择其他目录。
-              </p>
+              <Alert variant="destructive">
+                <TriangleAlertIcon aria-hidden="true" />
+                <AlertDescription>
+                  目标目录已有工程“{movePreview.target.name}”（{movePreview.target.projectId}
+                  ），请选择其他目录。
+                </AlertDescription>
+              </Alert>
             )}
-            <div className="lib-move-actions">
-              <button
-                type="button"
-                className="proj-btn primary"
-                disabled={moveBusy || !!movePreview.target || movePreview.activeRuns > 0}
-                onClick={() => void confirmMove()}
-              >
-                {moveBusy ? '正在迁移…' : '确认迁移'}
-              </button>
-              <button
-                type="button"
-                className="proj-btn"
-                disabled={moveBusy}
-                onClick={() => {
-                  setMovePreview(undefined);
-                }}
-              >
-                取消
-              </button>
-            </div>
           </div>
         )}
-      </section>
-
-      <section className="lib-card">
-        <header className="lib-card-head">
-          <div>
-            <h2>
-              <Icon name="shield-check" size={17} /> 工具与授权
-            </h2>
-            <p>授权仅在本机当前目录生效，迁移后需重新确认。Shell 直接在本机运行，请谨慎授权。</p>
-          </div>
-        </header>
-        {!workspace ? (
-          <p className="lib-hint" role="status">
-            正在读取工作区授权…
-          </p>
-        ) : (
-          <form onSubmit={(event) => void saveGrants(event)} noValidate>
-            <div className="lib-grant-grid">
-              {(tools ?? Object.keys(grants)).map((name) => (
-                <label key={name} className="proj-field">
-                  <span className="proj-label">{name}</span>
-                  <Select
-                    aria-label={`工具授权：${name}`}
-                    className="lib-inline-select"
-                    value={grants[name] ?? (name === 'shell' ? 'ask' : 'allow')}
-                    disabled={grantsBusy}
-                    onChange={(event) => {
-                      setGrants((current) => ({ ...current, [name]: event.target.value }));
-                    }}
-                  >
-                    <option value="allow">自动执行</option>
-                    <option value="ask">每次询问</option>
-                    <option value="deny">禁止</option>
-                  </Select>
-                </label>
-              ))}
-            </div>
-            <label className="choice">
-              <input
-                type="checkbox"
-                checked={workspaceWrite}
-                disabled={grantsBusy}
-                onChange={(event) => {
-                  setWorkspaceWrite(event.target.checked);
-                }}
-              />
-              允许文件写入（关闭后文件写入、补丁与 Shell 请求按只读处理）
-            </label>
-            <div className="lib-move-actions">
-              <button type="submit" className="proj-btn primary" disabled={grantsBusy}>
-                {grantsBusy ? '正在保存…' : '保存授权'}
-              </button>
-            </div>
-          </form>
-        )}
-      </section>
+      </ConfirmDialog>
       {moveChooser && (
         <DirectoryDialog
-          trigger={moveTrigger}
           title="迁移工程目录"
           description={
             (moveFallback ? '系统目录选择器不可用，已切换到页面内目录选择并保留原流程。' : '') +
@@ -337,8 +420,11 @@ export default function ProjectSettings({
           onClose={() => {
             setMoveChooser(false);
             setMoveFallback(false);
+            const preview = pendingPreview.current;
+            pendingPreview.current = null;
+            if (preview) openPreview(preview);
           }}
-          onSelect={(path) => loadMovePreview(path)}
+          onSelect={(path) => chooseMoveDirectory(path)}
         />
       )}
     </div>

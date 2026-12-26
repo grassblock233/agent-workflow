@@ -1,15 +1,27 @@
-import Select from '../primitives/Select';
-import { notifyError, notifySuccess } from '../lib/notify';
 import { useEffect, useRef, useState } from 'react';
+import { PlusIcon } from 'lucide-react';
 import type { Catalog, ModelResource, ProjectInfo, Provider, Resource } from '@weave/contracts';
 import { providerApi } from '../api/library';
 import { projects } from '../api/projects';
-import Icon from '../primitives/Icon';
+import { notifyError, notifySuccess } from '../lib/notify';
 import { describeProjectError } from '../projects/logic';
+import { InlineAlert } from '@/components/patterns/inline-alert';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import { Card, CardAction, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { Field, FieldDescription, FieldLabel } from '@/components/ui/field';
+import {
+  Select,
+  SelectContent,
+  SelectGroup,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select';
+import { Spinner } from '@/components/ui/spinner';
 import ProviderEditor from './ProviderEditor';
 import ProviderTestDialog from './ProviderTestDialog';
 import ModelDeleteDialog from './ModelDeleteDialog';
-import './model-settings.css';
 
 type Props = {
   providerToRepair?: string;
@@ -69,6 +81,18 @@ export default function ModelSettings(props: Props) {
     [providers.find((p) => p.id === m.value.providerId)?.value.name,
       m.value.name !== '默认模型' && m.value.name !== m.value.id ? m.value.name : '', m.value.id]
       .filter(Boolean).join(' · ');
+  const defaultItems = [
+    ...(available.some((m) => m.id === active)
+      ? []
+      : [{
+          value: active,
+          label: available.length ? '原模型不可用，请重新选择' : '暂无可用模型，请添加模型提供商',
+          disabled: true,
+        }]),
+    ...available.map((m) => ({ value: m.id, label: label(m), disabled: false })),
+  ];
+  const activeLabel =
+    defaultItems.find((item) => item.value === active)?.label ?? available[0]?.id ?? '';
   const editor = (row?: Resource<Provider>) => (
     <ProviderEditor
       focusKey={focusKey}
@@ -86,59 +110,84 @@ export default function ModelSettings(props: Props) {
     />
   );
   return (
-    <div className="model-settings">
+    <div className="model-settings flex flex-col gap-3">
       {resourcesError && (
-        <div role="alert">
-          {resourcesError}{' '}
-          <button className="proj-btn" onClick={() => void onReloadResources()}>
-            重试
-          </button>
-        </div>
+        <InlineAlert
+          tone="destructive"
+          action={{ label: '重试', onClick: () => void onReloadResources() }}
+        >
+          {resourcesError}
+        </InlineAlert>
       )}
       {!catalog ? (
-        <span>正在读取模型…</span>
+        <div
+          className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground"
+          role="status"
+        >
+          <Spinner aria-hidden="true" className="size-3.5" />
+          正在读取模型…
+        </div>
       ) : (
         <>
-          <label className="proj-field">
-            <span className="proj-label">工程默认模型</span>
+          <Field>
+            <FieldLabel htmlFor="model-default">工程默认模型</FieldLabel>
             <Select
-              disabled={busy || !!editing || !available.length}
+              items={defaultItems.map(({ label: itemLabel, value }) => ({ label: itemLabel, value }))}
               value={active}
-              onChange={(e) => void changeDefault(e.target.value === 'default' ? '' : e.target.value)}
+              disabled={busy || !!editing || !available.length}
+              onValueChange={(value) => {
+                if (value == null) return;
+                const next = String(value);
+                if (next === active) return;
+                void changeDefault(next === 'default' ? '' : next);
+              }}
             >
-              {!available.some((m) => m.id === active) && (
-                <option disabled value={active}>
-                  {available.length ? '原模型不可用，请重新选择' : '暂无可用模型，请添加模型提供商'}
-                </option>
-              )}
-              {available.map((m) => (
-                <option key={m.id} value={m.id}>
-                  {label(m)}
-                </option>
-              ))}
+              <SelectTrigger id="model-default" className="w-full">
+                <SelectValue>{activeLabel}</SelectValue>
+              </SelectTrigger>
+              <SelectContent>
+                <SelectGroup>
+                  {defaultItems.map((item) => (
+                    <SelectItem key={item.value} value={item.value} disabled={item.disabled}>
+                      {item.label}
+                    </SelectItem>
+                  ))}
+                </SelectGroup>
+              </SelectContent>
             </Select>
-          </label>
-          <p className="proj-hint">API 密钥仅保存在本机。未单独指定模型的角色使用工程默认模型。</p>
+            <FieldDescription>
+              API 密钥仅保存在本机。未单独指定模型的角色使用工程默认模型。
+            </FieldDescription>
+          </Field>
           {providers.map((row) => {
             const list = models.filter((m) => m.value.providerId === row.id);
             const configured = row.value.available;
             const masked = row.id.startsWith('~');
+            const editingThis = typeof editing === 'object' && editing.id === row.id;
             return (
-              <div key={row.id} className="model-provider">
-                <div className="model-bar">
-                  <strong>
-                    {masked ? '配置与密钥冲突，请删除后重新添加' : row.id === 'default' && row.value.name === 'DeepSeek'
-                      ? 'DeepSeek API'
-                      : row.value.name}
-                  </strong>
-                  <span className="model-status" data-ready={!!configured}>
-                    {configured ? '已配置 API 密钥' : '未配置 API 密钥'}
-                  </span>
-                  <div className="model-actions">
+              <Card key={row.id} size="sm" className="model-provider">
+                <CardHeader className="model-bar">
+                  <div className="flex min-w-0 flex-wrap items-center gap-2">
+                    <CardTitle className="model-provider-name">
+                      {masked ? '配置与密钥冲突，请删除后重新添加' : row.id === 'default' && row.value.name === 'DeepSeek'
+                        ? 'DeepSeek API'
+                        : row.value.name}
+                    </CardTitle>
+                    <Badge
+                      variant={configured ? 'success' : 'secondary'}
+                      className="model-status"
+                      data-ready={!!configured}
+                    >
+                      {configured ? '已配置 API 密钥' : '未配置 API 密钥'}
+                    </Badge>
+                  </div>
+                  <CardAction className="model-actions flex flex-wrap items-center gap-1.5">
                     {(typeof editing !== 'object' || editing.id !== row.id) && (
                       <>
-                        <button
-                          className="proj-btn"
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
                           disabled={busy || !!editing || masked || !list.length}
                           onClick={(e) => {
                             trigger.current = e.currentTarget;
@@ -146,42 +195,52 @@ export default function ModelSettings(props: Props) {
                           }}
                         >
                           测试连接
-                        </button>
-                        <button
-                          className="proj-btn"
+                        </Button>
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
                           disabled={busy || !!editing || masked}
                           onClick={() => setEditing(row)}
                         >
                           编辑
-                        </button>
-                        <button
-                          className="proj-btn danger"
+                        </Button>
+                        <Button
+                          type="button"
+                          variant="destructive"
+                          size="sm"
                           disabled={!!editing || busy}
                           onClick={() => setDeleting(row)}
                         >
                           删除
-                        </button>
+                        </Button>
                       </>
                     )}
-                  </div>
-                </div>
-                {typeof editing === 'object' && editing.id === row.id ? (
+                  </CardAction>
+                </CardHeader>
+                {editingThis ? (
                   editor(editing)
                 ) : (
-                  <div className="model-summary">
+                  <CardContent className="model-summary text-xs text-muted-foreground">
                     {list.map((m) => m.value.id).join(' · ') || '尚未添加模型'}
-                  </div>
+                  </CardContent>
                 )}
-              </div>
+              </Card>
             );
           })}
           {editing === 'new'
             ? editor()
             : !editing && (
-                <button className="proj-btn model-add" disabled={busy} onClick={() => setEditing('new')}>
-                  <Icon name="plus-lg" size={14} />
+                <Button
+                  type="button"
+                  variant="outline"
+                  className="model-add"
+                  disabled={busy}
+                  onClick={() => setEditing('new')}
+                >
+                  <PlusIcon data-icon="inline-start" aria-hidden="true" />
                   添加模型提供商
-                </button>
+                </Button>
               )}
           {deleting && (
             <ModelDeleteDialog

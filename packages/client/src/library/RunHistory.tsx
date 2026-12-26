@@ -1,20 +1,59 @@
-import Select from '../primitives/Select';
-import { searchRunHistory } from './logic';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ProjectRun } from '@weave/contracts';
+import {
+  ChevronRightIcon,
+  CircleCheckIcon,
+  CircleStopIcon,
+  HistoryIcon,
+  RefreshCwIcon,
+  SearchIcon,
+  TriangleAlertIcon,
+  type LucideIcon,
+} from 'lucide-react';
+import { cn } from 'cn';
+import { Alert, AlertDescription } from '@/components/ui/alert';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import {
+  Empty,
+  EmptyContent,
+  EmptyHeader,
+  EmptyMedia,
+  EmptyTitle,
+} from '@/components/ui/empty';
+import { Field, FieldLabel } from '@/components/ui/field';
+import { InputGroup, InputGroupAddon, InputGroupInput } from '@/components/ui/input-group';
+import { Item, ItemContent, ItemMedia } from '@/components/ui/item';
+import {
+  Select,
+  SelectContent,
+  SelectGroup,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select';
+import { Spinner } from '@/components/ui/spinner';
+import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 import { status } from '../api/index';
 import { projects } from '../api/projects';
-import Icon from '../primitives/Icon';
 import { formatDateTime, formatOpenedAt, simpleError } from '../projects/logic';
 import { isActiveRunStatus, isLiveRootRun } from '../projects/runBinding';
-import { filterRuns, filterRunsByWorkflow, historyWorkflowOptions, pendingTotal, runStatusGroup, type RunFilter } from './logic';
+import {
+  filterRuns,
+  filterRunsByWorkflow,
+  historyWorkflowOptions,
+  pendingTotal,
+  runStatusGroup,
+  searchRunHistory,
+  type RunFilter,
+} from './logic';
 
-const runIcons = {
-  active: 'clock-history',
-  completed: 'check2-circle',
-  failed: 'exclamation-triangle',
-  cancelled: 'stop-fill',
-} as const;
+const runIcons: Record<Exclude<RunFilter, 'all'>, LucideIcon> = {
+  active: HistoryIcon,
+  completed: CircleCheckIcon,
+  failed: TriangleAlertIcon,
+  cancelled: CircleStopIcon,
+};
 
 const filters: { id: RunFilter; label: string }[] = [
   { id: 'all', label: '全部' },
@@ -101,138 +140,219 @@ export default function RunHistory({
   const count = (id: RunFilter) =>
     id === 'all' ? scoped.length : scoped.filter((run) => runStatusGroup(run.status) === id).length;
   const activeHidden = (runs ?? []).filter((run) => isLiveRootRun(run)).length;
+  const workflowItems = [
+    { value: '', label: '全部工作流' },
+    ...Array.from(options, ([id, name]) => ({ value: id, label: name })),
+  ];
 
   return (
-    <div className="lib-page">
-      <header className="lib-head">
-        <div>
-          <h1>运行历史</h1>
-          <p>
-            打开已结束的本机运行或工程镜像记录，在运行历史中查看当时的只读快照（节点状态、过程、交付与问题）。进行中的运行从左侧工作流标签进入。
-          </p>
-        </div>
-      </header>
-      {error && (
-        <div className="proj-alert" role="alert">
-          <span>{error}</span>
-          <button type="button" className="proj-btn" onClick={() => void load()}>
-            重试
-          </button>
-        </div>
-      )}
-      <div className="lib-tabs lib-filters" role="group" aria-label="按状态过滤运行">
-        {filters.map((item) => (
-          <button
-            key={item.id}
-            type="button"
-            aria-pressed={filter === item.id}
-            onClick={() => setFilter(item.id)}
-          >
-            {item.label}
-            <span>{count(item.id)}</span>
-          </button>
-        ))}
-      </div>
-      <div className="lib-toolbar lib-run-toolbar">
-        <label className="proj-search">
-          <Icon name="search" size={14} />
-          <input type="search" aria-label="搜索运行历史" placeholder="工作流名称、标题或 ID"
-            value={query} onChange={event => setQuery(event.target.value)} />
-        </label>
-        {options.size > 0 && (
-          <label className="lib-workflow-filter">
-            <span>工作流</span>
-            <Select value={selectedWorkflow} onChange={(event) => setWorkflow(event.target.value)}>
-              <option value="">全部工作流</option>
-              {Array.from(options, ([id, name]) => (
-                <option key={id} value={id}>
-                  {name}
-                </option>
-              ))}
-            </Select>
-          </label>
+    <div className="lib-page flex min-h-0 min-w-0 flex-1 flex-col gap-4 overflow-auto bg-background p-5 text-foreground sm:px-8 sm:py-7">
+      <div className="mx-auto flex w-full max-w-[1180px] shrink-0 flex-col gap-4">
+        <header className="lib-head flex flex-wrap items-start justify-between gap-x-4 gap-y-3">
+          <div className="min-w-0 flex-1 basis-[420px]">
+            <h1 className="text-2xl font-semibold tracking-tight">运行历史</h1>
+            <p className="mt-1 max-w-3xl text-sm text-muted-foreground">
+              打开已结束的本机运行或工程镜像记录，在运行历史中查看当时的只读快照（节点状态、过程、交付与问题）。进行中的运行从左侧工作流标签进入。
+            </p>
+          </div>
+        </header>
+        {error && (
+          <Alert variant="destructive">
+            <TriangleAlertIcon aria-hidden="true" />
+            <AlertDescription className="flex flex-wrap items-center gap-2">
+              <span className="min-w-0 wrap-anywhere">{error}</span>
+              <Button type="button" size="sm" variant="outline" onClick={() => void load()}>
+                重试
+              </Button>
+            </AlertDescription>
+          </Alert>
         )}
-        {pending > 0 && (
-          <span className="proj-badge warn">
-            <Icon name="clock-history" size={11} /> 记录时有 {pending} 项待处理
-          </span>
-        )}
-        {activeHidden > 0 && (
-          <span className="proj-hint">另有 {activeHidden} 条进行中的运行，可从工作流标签查看。</span>
-        )}
-        <div className="lib-head-actions">
-          <button
-            type="button"
-            className="proj-btn"
-            disabled={loading}
-            onClick={() => void load()}
-          >
-            <Icon name="arrow-clockwise" size={14} /> 刷新
-          </button>
-        </div>
-      </div>
-      {loading && !runs && !error && (
-        <p className="proj-hint" role="status">
-          正在读取运行历史…
-        </p>
-      )}
-      {runs && visible.length ? (
-        <ul className="lib-run-list">
-          {visible.map((run) => (
-            <li className="lib-row" key={run.id}>
-              <button type="button" className="lib-run-open" onClick={() => onOpenRun(run.id)}>
-                <span className={'lib-run-dot is-' + runStatusGroup(run.status)} aria-hidden="true">
-                  <Icon name={runIcons[runStatusGroup(run.status)]} size={16} />
-                </span>
-                <span className="lib-row-main">
-                  <span className="lib-row-title">
-                    <strong>{workflowNames.get(run.workflowId) ?? run.title}</strong>
-                    <span
-                      className={
-                        'proj-badge ' +
-                        (run.status === 'failed' || run.status === 'blocked' || run.status === 'cancelled'
-                          ? 'warn'
-                          : '')
-                      }
-                    >
-                      记录时 {status(run.status)}
-                    </span>
-                    {run.pending > 0 && <span className="proj-badge warn">记录时待处理 {run.pending}</span>}
-                  </span>
-                  <small>
-                    创建 {formatDateTime(run.createdAt)} · 更新 {formatOpenedAt(run.updatedAt)}
-                    {' · 运行 ID ' + run.id}
-                    {workflowNames.has(run.workflowId)
-                      ? run.title !== workflowNames.get(run.workflowId) && ` · 运行时标题 ${run.title}`
-                      : ` · 工作流 ${run.workflowId}`}
-                  </small>
-                </span>
-                <Icon name="chevron-right" size={14} />
-              </button>
-            </li>
+        <ToggleGroup
+          aria-label="按状态过滤运行"
+          multiple={false}
+          value={[filter]}
+          onValueChange={(values) => {
+            const next = values[0] as RunFilter | undefined;
+            if (next) setFilter(next);
+          }}
+          variant="outline"
+          size="sm"
+          spacing={2}
+          className="flex flex-wrap"
+        >
+          {filters.map((item) => (
+            <ToggleGroupItem key={item.id} value={item.id} className="gap-1.5">
+              {item.label}
+              <Badge variant="secondary" className="h-4 rounded-md px-1.5 text-[11px] tabular-nums">
+                {count(item.id)}
+              </Badge>
+            </ToggleGroupItem>
           ))}
-        </ul>
-      ) : runs && !visible.length ? (
-        <div className="lib-empty">
-          <Icon name="clock-history" size={24} />
-          <strong>{history.length ? '当前过滤条件下没有运行' : activeHidden ? '运行结束后会显示在这里' : '还没有运行记录'}</strong>
-          {history.length ? (
-            <button type="button" className="proj-btn" onClick={() => {
-              setFilter('all');
-              setWorkflow('');
-              setQuery('');
-            }}>
-              查看全部
-            </button>
-          ) : (
-            onOpenWorkflow && (
-              <button type="button" className="proj-btn primary" onClick={onOpenWorkflow}>
-                返回工作流
-              </button>
-            )
+        </ToggleGroup>
+        <div className="lib-toolbar lib-run-toolbar flex flex-wrap items-center gap-2">
+          <InputGroup className="max-w-sm flex-1 basis-56">
+            <InputGroupAddon align="inline-start">
+              <SearchIcon aria-hidden="true" />
+            </InputGroupAddon>
+            <InputGroupInput
+              type="search"
+              aria-label="搜索运行历史"
+              placeholder="工作流名称、标题或 ID"
+              value={query}
+              onChange={(event) => setQuery(event.target.value)}
+            />
+          </InputGroup>
+          {options.size > 0 && (
+            <Field orientation="horizontal" className="lib-workflow-filter w-auto gap-1.5">
+              <FieldLabel htmlFor="run-history-workflow" className="text-xs text-muted-foreground">
+                工作流
+              </FieldLabel>
+              <Select
+                items={workflowItems}
+                value={selectedWorkflow}
+                onValueChange={(value) => setWorkflow(typeof value === 'string' ? value : '')}
+              >
+                <SelectTrigger id="run-history-workflow" size="sm" className="w-52">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent alignItemWithTrigger={false} side="bottom">
+                  <SelectGroup>
+                    {workflowItems.map((item) => (
+                      <SelectItem key={item.value} value={item.value}>
+                        {item.label}
+                      </SelectItem>
+                    ))}
+                  </SelectGroup>
+                </SelectContent>
+              </Select>
+            </Field>
           )}
+          {pending > 0 && (
+            <Badge variant="warning">
+              <HistoryIcon aria-hidden="true" />
+              记录时有 {pending} 项待处理
+            </Badge>
+          )}
+          {activeHidden > 0 && (
+            <span className="text-xs text-muted-foreground">
+              另有 {activeHidden} 条进行中的运行，可从工作流标签查看。
+            </span>
+          )}
+          <div className="lib-head-actions ml-auto flex items-center gap-2">
+            <Button type="button" variant="outline" disabled={loading} onClick={() => void load()}>
+              <RefreshCwIcon data-icon="inline-start" aria-hidden="true" />
+              刷新
+            </Button>
+          </div>
         </div>
-      ) : null}
+        {loading && !runs && !error && (
+          <div role="status" className="flex items-center gap-2 text-sm text-muted-foreground">
+            <Spinner aria-hidden="true" />正在读取运行历史…
+          </div>
+        )}
+        {runs && visible.length ? (
+          <ul className="lib-run-list flex flex-col overflow-hidden rounded-xl border bg-card shadow-sm">
+            {visible.map((run) => {
+              const group = runStatusGroup(run.status);
+              const problem =
+                run.status === 'failed' || run.status === 'blocked' || run.status === 'cancelled';
+              const RunIcon = runIcons[group];
+              return (
+                <li
+                  key={run.id}
+                  className="lib-row block list-none border-t border-border first:border-t-0"
+                >
+                  <Item
+                    render={
+                      <button
+                        type="button"
+                        className="lib-run-open w-full text-left"
+                        onClick={() => onOpenRun(run.id)}
+                      />
+                    }
+                    variant="interactive"
+                    size="sm"
+                    className="w-full flex-nowrap items-center gap-3 rounded-none px-4 py-3.5"
+                  >
+                    <ItemMedia
+                      variant="icon"
+                      className={cn(
+                        'lib-run-dot size-8 rounded-lg bg-muted text-muted-foreground',
+                        group === 'active' && 'is-active text-primary',
+                        group === 'completed' && 'is-completed text-success',
+                        group === 'failed' && 'is-failed text-warning',
+                        group === 'cancelled' && 'is-cancelled',
+                      )}
+                    >
+                      <RunIcon aria-hidden="true" />
+                    </ItemMedia>
+                    <ItemContent className="lib-row-main min-w-0 flex-1 gap-1">
+                      <div className="lib-row-title flex flex-wrap items-center gap-1.5">
+                        <strong className="min-w-0 text-sm font-semibold wrap-anywhere">
+                          {workflowNames.get(run.workflowId) ?? run.title}
+                        </strong>
+                        <Badge variant={problem ? 'warning' : 'secondary'}>
+                          记录时 {status(run.status)}
+                        </Badge>
+                        {run.pending > 0 && (
+                          <Badge variant="warning">记录时待处理 {run.pending}</Badge>
+                        )}
+                      </div>
+                      <small className="wrap-anywhere text-xs text-muted-foreground">
+                        创建 {formatDateTime(run.createdAt)} · 更新 {formatOpenedAt(run.updatedAt)}
+                        {' · 运行 ID ' + run.id}
+                        {workflowNames.has(run.workflowId)
+                          ? run.title !== workflowNames.get(run.workflowId) && ` · 运行时标题 ${run.title}`
+                          : ` · 工作流 ${run.workflowId}`}
+                      </small>
+                    </ItemContent>
+                    <ChevronRightIcon
+                      aria-hidden="true"
+                      className="size-4 shrink-0 text-muted-foreground"
+                    />
+                  </Item>
+                </li>
+              );
+            })}
+          </ul>
+        ) : runs && !visible.length ? (
+          <Empty className="lib-empty text-foreground">
+            <EmptyHeader>
+              <EmptyMedia variant="icon">
+                <HistoryIcon aria-hidden="true" />
+              </EmptyMedia>
+              <EmptyTitle>
+                {history.length
+                  ? '当前过滤条件下没有运行'
+                  : activeHidden
+                    ? '运行结束后会显示在这里'
+                    : '还没有运行记录'}
+              </EmptyTitle>
+            </EmptyHeader>
+            <EmptyContent>
+              {history.length ? (
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => {
+                    setFilter('all');
+                    setWorkflow('');
+                    setQuery('');
+                  }}
+                >
+                  查看全部
+                </Button>
+              ) : (
+                onOpenWorkflow && (
+                  <Button type="button" onClick={onOpenWorkflow}>
+                    返回工作流
+                  </Button>
+                )
+              )}
+            </EmptyContent>
+          </Empty>
+        ) : null}
+      </div>
     </div>
   );
 }

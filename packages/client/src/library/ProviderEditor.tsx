@@ -1,10 +1,18 @@
-import Select from '../primitives/Select';
 import { useState, type FormEvent } from 'react';
+import { PlusIcon, RefreshCwIcon, TriangleAlertIcon } from 'lucide-react';
 import type { Provider, ModelResource, Resource, ProviderConfiguration } from '@weave/contracts';
 import { providerApi } from '../api/library';
-import Icon from '../primitives/Icon';
 import { describeProjectError } from '../projects/logic';
+import { Alert, AlertDescription } from '@/components/ui/alert';
+import { Button } from '@/components/ui/button';
+import { Spinner } from '@/components/ui/spinner';
 import ModelDeleteDialog from './ModelDeleteDialog';
+import {
+  ProviderConnectionFields,
+  ProviderModelEntry,
+  type ModelEffort,
+  type ProviderModelDraft,
+} from './ProviderEditorParts';
 
 type Props = {
   focusKey?: boolean;
@@ -13,21 +21,8 @@ type Props = {
   onCancel: () => void;
   onSaved: () => Promise<void>;
 };
-const efforts = {
-  default: '跟随供应商',
-  none: '关闭',
-  enabled: '开启（默认强度）',
-  low: '低',
-  high: '高',
-  max: '最大',
-};
-const limits = {
-  window: '上下文窗口',
-  maxOutput: '最大输出 token 数',
-  maxInput: '最大输入（可选）',
-  outputCapability: '供应商输出上限（可选）',
-};
-function draft(row?: Resource<ModelResource>, id = '') {
+
+function draft(row?: Resource<ModelResource>, id = ''): ProviderModelDraft {
   const m = row?.value;
   return {
     row,
@@ -40,13 +35,13 @@ function draft(row?: Resource<ModelResource>, id = '') {
     maxInput: String(m?.maxInput ?? ''),
     outputCapability: String(m?.outputCapability ?? ''),
     effort: (m?.reasoningEffort ??
-      (m?.thinking == null ? 'default' : m.thinking ? 'enabled' : 'none')) as keyof typeof efforts,
+      (m?.thinking == null ? 'default' : m.thinking ? 'enabled' : 'none')) as ModelEffort,
     tools: m?.tools !== false,
     jsonObject: !!m?.jsonObject,
     images: !!m?.images,
   };
 }
-type Draft = ReturnType<typeof draft>;
+type Draft = ProviderModelDraft;
 function tokens(value: string) {
   const match = /^(\d+)\s*([km]?)$/i.exec(value.trim());
   if (!match) return NaN;
@@ -194,108 +189,69 @@ export default function ProviderEditor({ row, models, onCancel, onSaved, focusKe
   }
   return (
     <form
-      className="model-editor"
+      className="model-editor flex flex-col gap-3"
       onSubmit={submit}
       onChange={(e) => {
         if ((e.target as HTMLElement).closest('.model-connection')) setChoices([]);
       }}
     >
-      <strong>{row?.id === 'default' ? 'DeepSeek API' : '自定义模型 API'}</strong>
-      <div className="model-pair model-connection">
-        <label className="proj-field">
-          Provider ID
-          <input
-            required
-            disabled={!!row || busy}
-            pattern="[a-z][a-z0-9_\-]{0,63}"
-            title="小写字母开头，允许小写字母、数字、下划线和连字符"
-            placeholder="acme-gateway"
-            value={id}
-            onChange={(e) => setId(e.target.value)}
-          />
-        </label>
-        <label className="proj-field">
-          显示名称
-          <input
-            placeholder="提供商名称"
-            value={name}
-            disabled={busy}
-            onChange={(e) => setName(e.target.value)}
-          />
-        </label>
-        <label className="proj-field">
-          API 协议
-          <Select
-            disabled={busy || loading}
-            value={protocol}
-            onChange={(e) => setProtocol(e.target.value as Provider['protocol'])}
-          >
-            <option value="chat">OpenAI Chat Completions</option>
-            <option value="responses">OpenAI Responses</option>
-          </Select>
-        </label>
-        <label className="proj-field">
-          API 地址
-          <input
-            type="text"
-            inputMode="url"
-            required
-            disabled={busy || loading}
-            placeholder="https://gateway.example/v1"
-            value={base}
-            onChange={(e) => setBase(e.target.value)}
-          />
-        </label>
-      </div>
-      <label className="proj-field model-connection">
-        API 密钥
-        <input
-          type="password"
-          autoFocus={focusKey}
-          autoComplete="new-password"
-          disabled={busy || loading || clear}
-          placeholder={hasKey ? '留空保留已保存的密钥' : '输入 API 密钥'}
-          value={key}
-          onChange={(e) => setKey(e.target.value)}
-        />
-      </label>
-      {hasKey && (
-        <div className="model-flags model-connection">
-          <label>
-            <input
-              type="checkbox"
-              disabled={busy || loading}
-              checked={clear}
-              onChange={(e) => {
-                setKey('');
-                setClear(e.target.checked);
-              }}
-            />
-            清除已保存的密钥
-          </label>
-        </div>
-      )}
-      {!same && row && <p className="proj-hint">更改地址或协议后，原连接的密钥不会自动转用。</p>}
-      <div className="model-bar">
+      <h4 className="font-heading text-sm font-medium">
+        {row?.id === 'default' ? 'DeepSeek API' : '自定义模型 API'}
+      </h4>
+      <ProviderConnectionFields
+        rowId={row?.id}
+        id={id}
+        name={name}
+        protocol={protocol}
+        base={base}
+        keyValue={key}
+        clear={clear}
+        hasKey={!!hasKey}
+        same={same}
+        busy={busy}
+        loading={loading}
+        focusKey={focusKey}
+        onIdChange={setId}
+        onNameChange={setName}
+        onProtocolChange={(next) => {
+          setProtocol(next);
+          setChoices([]);
+        }}
+        onBaseChange={setBase}
+        onKeyChange={setKey}
+        onClearChange={(checked) => {
+          setKey('');
+          setClear(checked);
+          setChoices([]);
+        }}
+      />
+      <div className="model-bar flex flex-wrap items-center justify-between gap-2">
         <strong>模型</strong>
-        <div className="model-actions">
-          <button
+        <div className="model-actions flex items-center gap-2">
+          <Button
             type="button"
-            className="proj-btn"
+            variant="outline"
+            size="sm"
             disabled={busy || loading || !baseURL}
             onClick={discover}
           >
+            {loading ? (
+              <Spinner data-icon="inline-start" aria-hidden="true" />
+            ) : (
+              <RefreshCwIcon data-icon="inline-start" aria-hidden="true" />
+            )}
             {loading ? '正在获取…' : '获取可用模型'}
-          </button>
+          </Button>
         </div>
       </div>
       {!!choices.length && (
-        <div className="model-picker">
+        <div className="model-picker flex flex-wrap gap-2">
           {choices.map((choice) => (
-            <button
+            <Button
               key={choice}
               type="button"
-              className="proj-btn"
+              variant="outline"
+              size="sm"
               disabled={busy || items.some((m) => m.id === choice)}
               onClick={() => {
                 const empty = items.find((m) => !m.id && !m.row);
@@ -304,137 +260,47 @@ export default function ProviderEditor({ row, models, onCancel, onSaved, focusKe
               }}
             >
               {choice}
-            </button>
+            </Button>
           ))}
         </div>
       )}
       {items.map((m, index) => (
-        <div key={m.uid} className="model-entry">
-          <div className="model-entry-head">
-            <label className="proj-field">
-              <input
-                disabled={busy}
-                aria-label="模型 ID"
-                placeholder="模型 ID"
-                required
-                value={m.id}
-                onChange={(e) => patch(m.uid, { id: e.target.value })}
-              />
-            </label>
-            <label className="proj-field">
-              <input
-                disabled={busy}
-                aria-label="模型显示名称"
-                placeholder="显示名称"
-                value={m.name}
-                onChange={(e) => patch(m.uid, { name: e.target.value })}
-              />
-            </label>
-            <button
-              type="button"
-              className="studio-icon-btn"
-              aria-label={'模型参数 ' + (index + 1)}
-              aria-expanded={m.expanded}
-              onClick={() => patch(m.uid, { expanded: !m.expanded })}
-            >
-              <Icon name={m.expanded ? 'chevron-up' : 'chevron-down'} size={15} />
-            </button>
-            <button
-              type="button"
-              className="studio-icon-btn"
-              aria-label={'移除模型 ' + (index + 1)}
-              disabled={busy}
-              onClick={() => setItems(items.filter((item) => item !== m))}
-            >
-              <Icon name="trash3" size={15} />
-            </button>
-          </div>
-          {m.expanded && (
-            <>
-              <div className="model-pair">
-                {(Object.keys(limits) as (keyof typeof limits)[]).map((k) => (
-                  <label className="proj-field" key={k}>
-                    {limits[k]}
-                    <input
-                      disabled={busy}
-                      value={m[k]}
-                      onChange={(e) => patch(m.uid, { [k]: e.target.value })}
-                    />
-                  </label>
-                ))}
-              </div>
-              <div className="model-flags">
-                输入类型
-                <label>
-                  <input type="checkbox" checked disabled />
-                  文本
-                </label>
-                <label>
-                  <input
-                    type="checkbox"
-                    disabled={busy}
-                    checked={m.images}
-                    onChange={(e) => patch(m.uid, { images: e.target.checked })}
-                  />
-                  图片
-                </label>
-              </div>
-              {m.images && <p className="proj-hint">记录模型支持图片。当前工作流仅发送文本。</p>}
-              <label className="proj-field">
-                默认思考强度
-                <Select
-                  disabled={busy}
-                  value={m.effort}
-                  onChange={(e) => patch(m.uid, { effort: e.target.value as Draft['effort'] })}
-                >
-                  {Object.entries(efforts).map(([k, v]) => (
-                    <option key={k} value={k}>
-                      {v}
-                    </option>
-                  ))}
-                </Select>
-              </label>
-              <div className="model-flags">
-                <label>
-                  <input
-                    type="checkbox"
-                    disabled={busy}
-                    checked={m.tools}
-                    onChange={(e) => patch(m.uid, { tools: e.target.checked })}
-                  />
-                  原生工具
-                </label>
-                <label>
-                  <input
-                    type="checkbox"
-                    disabled={busy}
-                    checked={m.jsonObject}
-                    onChange={(e) => patch(m.uid, { jsonObject: e.target.checked })}
-                  />
-                  JSON 对象
-                </label>
-              </div>
-            </>
-          )}
-        </div>
+        <ProviderModelEntry
+          key={m.uid}
+          model={m}
+          index={index}
+          busy={busy}
+          onPatch={(changes) => patch(m.uid, changes)}
+          onRemove={() => setItems(items.filter((item) => item !== m))}
+        />
       ))}
-      <button
-        type="button"
-        className="proj-btn"
-        disabled={busy}
-        onClick={() => setItems([...items, draft()])}
-      >
-        ＋ 添加模型
-      </button>
-      <div className="model-footer">
-        {problem && <p role="alert">{problem}</p>}
-        <div className="model-actions">
-          <button type="button" className="proj-btn" disabled={busy} onClick={onCancel}>
+      <div>
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          disabled={busy}
+          onClick={() => setItems([...items, draft()])}
+        >
+          <PlusIcon data-icon="inline-start" aria-hidden="true" />
+          添加模型
+        </Button>
+      </div>
+      <div className="model-footer flex flex-col gap-2">
+        {problem && (
+          <Alert variant="destructive" className="w-fit max-w-full">
+            <TriangleAlertIcon aria-hidden="true" />
+            <AlertDescription>{problem}</AlertDescription>
+          </Alert>
+        )}
+        <div className="model-actions flex flex-wrap items-center justify-end gap-2">
+          <Button type="button" variant="outline" disabled={busy} onClick={onCancel}>
             取消
-          </button>
-          <button className="proj-btn primary" disabled={busy || loading || (!row && !items.length)}>
+          </Button>
+          <Button type="submit" disabled={busy || loading || (!row && !items.length)}>
+            {busy && <Spinner data-icon="inline-start" aria-hidden="true" />}
             {busy ? '保存中…' : row ? '保存' : '创建提供商'}
-          </button>
+          </Button>
         </div>
       </div>
       {pending && (
@@ -444,7 +310,7 @@ export default function ProviderEditor({ row, models, onCancel, onSaved, focusKe
           onClose={() => setPending(undefined)}
           onConfirm={() => save(pending)}
         >
-          本次保存将移除 {removed.length} 个模型，包括「{removed.map(m => m.value.name).join('」、「')}」。
+          本次保存将移除 {removed.length} 个模型，包括「{removed.map(m => m.value.name).join('、「')}」。
           <p>使用这些模型的工程和角色需要重新选择模型。</p>
         </ModelDeleteDialog>
       )}

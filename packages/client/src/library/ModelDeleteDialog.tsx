@@ -1,6 +1,24 @@
-import { useId, useRef, useState, type ReactNode } from 'react';
+import { useRef, useState, type ReactNode } from 'react';
+import { TriangleAlertIcon } from 'lucide-react';
 import { describeProjectError } from '../projects/logic';
-import { useModalDialog } from '../projects/useModalDialog';
+import {
+  alertDialogHeaderClass,
+  dialogFooterClass,
+  smallDialogContentClass,
+} from '@/components/patterns/dialog-layout';
+import { stopShortcutPropagation } from '@/components/patterns/dialog-keyboard';
+import { useRequestDialog } from '@/components/patterns/request-dialog';
+import { Alert, AlertDescription } from '@/components/ui/alert';
+import {
+  AlertDialog,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from '@/components/ui/alert-dialog';
+import { Button } from '@/components/ui/button';
+import { Spinner } from '@/components/ui/spinner';
 
 type Props = {
   title: string;
@@ -10,26 +28,30 @@ type Props = {
   onClose: () => void;
 };
 
-export default function ModelDeleteDialog({ title, children, confirmLabel, onConfirm, onClose }: Props) {
-  const id = useId();
-  const dialog = useRef<HTMLDialogElement>(null);
+export default function ModelDeleteDialog({
+  title,
+  children,
+  confirmLabel,
+  onConfirm,
+  onClose,
+}: Props) {
   const cancel = useRef<HTMLButtonElement>(null);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState('');
-  const { onCancel, requestClose } = useModalDialog({
-    dialog,
-    initialFocus: cancel,
+  const busyRef = useRef(false);
+  busyRef.current = busy;
+  const { open, close, requestClose, onOpenChange, onOpenChangeComplete } = useRequestDialog({
     onClose,
-    beforeDismiss: () => !busy,
+    beforeDismiss: () => !busyRef.current,
   });
 
   async function confirmRemoval() {
-    if (busy) return;
+    if (busyRef.current) return;
     setBusy(true);
     setProblem('');
     try {
       await onConfirm();
-      onClose();
+      close();
     } catch (error) {
       setProblem(describeProjectError(error, 'library'));
       setBusy(false);
@@ -37,33 +59,49 @@ export default function ModelDeleteDialog({ title, children, confirmLabel, onCon
   }
 
   return (
-    <dialog
-      ref={dialog}
-      className="proj-dialog proj-small-dialog model-delete-dialog"
-      aria-labelledby={id}
-      aria-describedby={id + '-description'}
-      onCancel={(event) => {
-        event.stopPropagation();
-        onCancel(event);
-      }}
+    <AlertDialog
+      open={open}
+      onOpenChange={onOpenChange}
+      onOpenChangeComplete={onOpenChangeComplete}
     >
-      <div className="proj-dialog-layout">
-        <header className="proj-dialog-head">
-          <h2 id={id}>{title}</h2>
-        </header>
-        <div className="proj-dialog-body">
-          <div id={id + '-description'}>{children}</div>
-          {problem && <p className="proj-alert" role="alert">{problem}</p>}
-        </div>
-        <footer className="proj-dialog-foot">
-          <button ref={cancel} type="button" className="proj-btn" disabled={busy} onClick={requestClose}>
+      <AlertDialogContent
+        initialFocus={cancel}
+        className={smallDialogContentClass}
+        onKeyDown={stopShortcutPropagation}
+      >
+        <AlertDialogHeader className={alertDialogHeaderClass}>
+          <AlertDialogTitle>{title}</AlertDialogTitle>
+          <AlertDialogDescription render={<div />}>{children}</AlertDialogDescription>
+        </AlertDialogHeader>
+        {problem && (
+          <div className="px-7 pb-4">
+            <Alert variant="destructive">
+              <TriangleAlertIcon aria-hidden="true" />
+              <AlertDescription>{problem}</AlertDescription>
+            </Alert>
+          </div>
+        )}
+        <AlertDialogFooter className={dialogFooterClass}>
+          <Button
+            ref={cancel}
+            type="button"
+            variant="outline"
+            disabled={busy}
+            onClick={requestClose}
+          >
             取消
-          </button>
-          <button type="button" className="proj-btn danger" disabled={busy} onClick={confirmRemoval}>
+          </Button>
+          <Button
+            type="button"
+            variant="destructive"
+            disabled={busy}
+            onClick={() => void confirmRemoval()}
+          >
+            {busy && <Spinner data-icon="inline-start" aria-hidden="true" />}
             {busy ? '正在处理…' : confirmLabel}
-          </button>
-        </footer>
-      </div>
-    </dialog>
+          </Button>
+        </AlertDialogFooter>
+      </AlertDialogContent>
+    </AlertDialog>
   );
 }
