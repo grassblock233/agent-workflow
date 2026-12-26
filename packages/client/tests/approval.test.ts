@@ -36,6 +36,26 @@ test('模型中断显示 HTTP 原因和处理建议，保留原始错误码', ()
   }
 });
 
+test('待办弹窗合并重复标题，断线时保留输入控件并禁止提交', () => {
+  const title = '需要处理模型请求';
+  const item = interaction({
+    kind: 'model_interrupted',
+    title,
+    details: { code: 'HTTP_402' },
+    questions: [
+      { id: 'q', type: 'single_select', question: title, options: [{ id: 'retry', label: '重新请求' }] },
+      { id: 't', type: 'text', question: '重试的单次输出额度（Token，可选）', required: false, options: [] },
+    ],
+  });
+  const html = renderToStaticMarkup(
+    createElement(PendingInteraction, { item, online: false, onClose: () => {}, refresh: () => {} }),
+  );
+  assert.equal(html.split(title).length, 2);
+  assert.match(html, /正在重新连接.*余额不足.*重新请求.*<textarea.*跳过/s);
+  assert.doesNotMatch(html, /（选答）/);
+  assert.match(html, /<button[^>]*disabled[^>]*>提交回答/);
+});
+
 test('核对显示前次指导、证据与可用决定，选填备注没有第二个跳过开关', () => {
   const item = interaction({
     id:'op-2', kind:'reconciliation', title:'外部操作结果未知',
@@ -123,6 +143,7 @@ test('execution_preview 无 details 时 PromptDetails 不渲染，未知结构�
 test('Todo 为 execution_preview 提供“确认执行子图”标题并保留选项', () => {
   const html = renderToStaticMarkup(
     createElement(Todo, {
+      onClose: () => {},
       item: interaction({
         title: '执行子图预览',
         details: previewDetails,
@@ -142,7 +163,7 @@ test('Todo 为 execution_preview 提供“确认执行子图”标题并保留�
       online: true,
     }),
   );
-  assert.match(html, /<strong>执行子图预览<\/strong>/);
+  assert.match(html, /<h2 id="pending-interaction-title">执行子图预览<\/h2>/);
   assert.match(html, /确认执行子图 · v1/);
   assert.match(html, /批准/);
   assert.match(html, /取消/);

@@ -42,10 +42,12 @@ export function Todo({
   item,
   refresh,
   online,
+  onClose,
 }: {
   item: Interaction;
   refresh: () => void;
   online: boolean;
+  onClose: () => void;
 }) {
   const recovery = item.kind === 'reconciliation' && item.questions[0]?.options.some(o => o.label === '重新核对');
   const hints: Record<string, string> = {
@@ -63,38 +65,48 @@ export function Todo({
   useEffect(() => draft.update(item, online, refresh), [draft, item, online, refresh]);
   return (
     <form
-      className="todo"
+      className="todo proj-dialog-layout"
       onSubmit={(e) => {
         e.preventDefault();
         void draft.submit(refresh).then((sent) => { if (sent) notify('回答已提交'); });
       }}
     >
-      <header>
-        <strong>{item.title}</strong>
-        <small>
-          {titles[item.kind] ?? item.kind} · v{baseRevision}
-        </small>
+      <header className="proj-dialog-head">
+        <div className="approval-heading">
+          <h2 id="pending-interaction-title">{item.title || '待处理事项'}</h2>
+          <small>{titles[item.kind] ?? item.kind} · v{baseRevision}</small>
+        </div>
+        <button type="button" className="proj-btn quiet" onClick={onClose}>
+          {item.kind === 'reconciliation' ? '稍后处理' : '关闭'}
+        </button>
       </header>
-      <div className="todo-body stack">
+      <div className="todo-body proj-dialog-body">
+        {!online && <p role="status">正在重新连接，恢复后可继续处理。</p>}
         {conflict && server.revision > baseRevision && (
           <div className="notice">
             <p>其他窗口已保存 v{server.revision}。请先核对，当前填写的内容已保留。</p>
             <pre>{toText(server.draft)}</pre>
             <button
               type="button"
+              className="proj-btn"
               onClick={() => draft.resolveConflict(false)}
             >
               载入新版草稿
             </button>
             <button
               type="button"
+              className="proj-btn"
               onClick={() => draft.resolveConflict(true)}
             >
               保留我的内容继续编辑
             </button>
           </div>
         )}
-        <PromptDetails item={item} />
+        {item.details != null && (
+          <div className="todo-details" data-kind={item.kind}>
+            <PromptDetails item={item} />
+          </div>
+        )}
         {item.questions.map((q) => {
           const a = answers[q.id] ?? {};
           const change = (v: typeof a) => {
@@ -104,11 +116,13 @@ export function Todo({
           return (
             <fieldset key={q.id} disabled={busy}>
               <legend>
-                {q.question}
-                {q.required === false ? '（选答）' : ' *'}
+                {q.options.length > 0 && q.question === item.title ? '请选择操作' : q.question}
+                {q.required === false ? (
+                  !q.question.endsWith('可选）') && <span className="todo-optional">（选答）</span>
+                ) : ' *'}
               </legend>
               {q.options.map((o) => (
-                <label key={o.id} className="choice">
+                <label key={o.id} className="choice question-card-option">
                   <input
                     type={q.type === 'multi_select' ? 'checkbox' : 'radio'}
                     name={q.id}
@@ -126,7 +140,7 @@ export function Todo({
                       )
                     }
                   />
-                  {o.label}
+                  <span>{o.label}</span>
                   {recovery && <small>{hints[o.label]}</small>}
                   {o.recommended && <small>推荐</small>}
                 </label>
@@ -146,7 +160,7 @@ export function Todo({
                 />
               )}
               {q.required === false && !recovery && (
-                <label className="choice">
+                <label className="choice todo-skip">
                   <input
                     type="checkbox"
                     checked={!!a.skip}
@@ -158,13 +172,13 @@ export function Todo({
             </fieldset>
           );
         })}
-        {error && <p role="alert">{error}</p>}
+        {error && <p className="proj-alert" role="alert">{error}</p>}
       </div>
-      <footer>
-        {(saving || syncError) && (
-          <small className="run-hint" role="status">{saving ? '正在保存草稿…' : syncError}</small>
-        )}
-        <button className="primary" disabled={busy || !online || conflict}>
+      <footer className="proj-dialog-foot">
+        <small className="proj-foot-status" role="status">
+          {saving ? '正在保存草稿…' : syncError || '输入会自动保存，关闭窗口将保留待办。'}
+        </small>
+        <button className="proj-btn primary" disabled={busy || !online || conflict}>
           {recovery ? '确认提交' : '提交回答'}
         </button>
       </footer>
