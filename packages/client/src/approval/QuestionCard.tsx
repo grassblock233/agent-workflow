@@ -131,6 +131,7 @@ export default function QuestionCard({
   const customAllowed = question.type === 'text' || question.allow_custom === true;
   const skippable = isSkippable(question);
   const index = page + 1;
+  const first = page === 0;
   const last = page === total - 1;
   const workflowLabel = workflowId ? item.workflowId || workflowId : item.workflowId;
 
@@ -156,7 +157,7 @@ export default function QuestionCard({
             className="studio-icon-btn"
             aria-label="上一题"
             title="上一题"
-            disabled={page === 0}
+            disabled={first}
             onClick={() => goPage(page - 1)}
           >
             <Icon name="chevron-left" size={13} />
@@ -277,9 +278,11 @@ export default function QuestionCard({
           )}
         </span>
         <span className="question-card-foot-right">
-          <button type="button" className="proj-btn" disabled={busy} onClick={() => goPage(page - 1)}>
-            上一步
-          </button>
+          {!first && (
+            <button type="button" className="proj-btn" disabled={busy} onClick={() => goPage(page - 1)}>
+              上一步
+            </button>
+          )}
           {last ? (
             <button
               type="button"
