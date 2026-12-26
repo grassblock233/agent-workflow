@@ -519,20 +519,24 @@ async function schedule(
       return;
     }
     const quotaFull = (pendingWakes || unowned.length > 0 || requested || deadlock) && !mayWake(b, t);
+    if (deadlock && !quotaFull && !unowned.length && !pendingWakes) {
+      const recovery = JSON.stringify([t.id, token, t.messages.length]);
+      if (ctx.slot.state.lastRecovery === recovery) {
+        t.status = 'blocked';
+        t.blockReason = '自动解除等待后成员再次互等，任务和消息均无进展';
+        return;
+      }
+      ctx.slot.state.lastRecovery = recovery;
+      for (const a of suspended) a.resume = '系统已自动解除互等，请根据现有信息继续或报告阻塞';
+      ctx.save('team.resumed');
+      continue;
+    }
     if (quotaFull || suspended.size || pendingWakes || unowned.length || requested) {
       const id = t.id + '-stalled-' + (ctx.slot.state.stalls ?? 0);
       const prompt = choose(
         'team_stalled',
-        quotaFull
-          ? '团队唤醒额度已用完'
-          : suspended.size
-            ? '成员都在等待消息'
-            : '团队无法继续推进',
-        quotaFull
-          ? ['增加一次唤醒', '仅保留消息', '取消']
-          : suspended.size && !unowned.length && !pendingWakes
-            ? ['解除等待', '取消']
-            : ['重新协调', '取消'],
+        quotaFull ? '团队唤醒额度已用完' : '团队无法继续推进',
+        quotaFull ? ['增加一次唤醒', '仅保留消息', '取消'] : ['重新协调', '取消'],
       );
       const answer = rt.result(ctx.slot, id, prompt)?.[0][0];
       if (!answer) return waiting(id, 'team_stalled');
@@ -541,8 +545,6 @@ async function schedule(
       if (answer === '增加一次唤醒') t.extraWakes = (t.extraWakes ?? 0) + 1;
       else if (answer === '仅保留消息') {
         for (const msg of t.messages) if (!msg.delivered) msg.wake = false;
-      } else if (answer === '解除等待') {
-        for (const a of suspended) a.resume = '用户解除互等，请根据现有信息继续或报告阻塞';
       } else if (answer === '重新协调') {
         t.extraWakes = (t.extraWakes ?? 0) + 1;
         delete ctx.slot.state.consulted;
