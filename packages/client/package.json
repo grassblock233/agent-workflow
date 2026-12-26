@@ -8,14 +8,20 @@
     "./agent-tools": "./src/library/agentTools.ts"
   },
   "dependencies": {
+    "@base-ui/react": "^1.10.0",
+    "@shadcn/react": "^0.3.1",
     "@tanstack/react-virtual": "3.13.12",
     "@weave/contracts": "1.0.0",
     "@weave/workflow": "1.0.0",
     "@xyflow/react": "^12.10.0",
     "bootstrap-icons": "^1.13.2",
+    "class-variance-authority": "^0.7.1",
+    "cn": "^0.5.2",
+    "lucide-react": "^1.96.0",
     "react": "^19.2.0",
     "react-dom": "^19.2.0",
     "react-markdown": "^10.1.0",
-    "remark-gfm": "^4.0.1"
+    "remark-gfm": "^4.0.1",
+    "shiki": "^4.8.2"
   }
 }
