@@ -97,10 +97,11 @@ function render(
   );
 }
 
-test('工作台和只读快照都只显示待处理与问题页签', () => {
+test('工作台和只读快照显示待处理、问题和执行时间线', () => {
   for (const snapshot of [false, true]) {
     const html = render('pending', { snapshot });
     assert.match(html, /role="tab" aria-selected="true"[^>]*>.*待处理.*role="tab" aria-selected="false"[^>]*>.*问题/s);
+    assert.match(html, /执行时间线/);
     assert.doesNotMatch(html, /输出与交付|>终端<|运行日志|Agent 对话/);
   }
 });

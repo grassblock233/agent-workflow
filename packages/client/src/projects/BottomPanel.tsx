@@ -16,7 +16,8 @@ import {
 } from './bottomLogic';
 import type { ProjectPageView } from './logic';
 import VerticalResize from './VerticalResize';
-export type BottomTab = 'pending' | 'issues';
+import TeamTimeline from './TeamTimeline';
+export type BottomTab = 'pending' | 'issues' | 'timeline';
 
 const bottomTabs: {
   id: BottomTab;
@@ -25,6 +26,7 @@ const bottomTabs: {
 }[] = [
   { id: 'pending', label: '待处理', icon: 'clock-history' },
   { id: 'issues', label: '问题', icon: 'exclamation-triangle' },
+  { id: 'timeline', label: '执行时间线', icon: 'clock-history' },
 ];
 
 type Props = {
@@ -286,6 +288,7 @@ function PanelContent({
               hint="需要回答、审批、核对或确认的运行会出现在这里；点击待办会切换工作流并定位对应节点。"
             />
           ))}
+        {tab === 'timeline' && <TeamTimeline key={run?.id} projectId={projectId} run={run} />}
         {tab === 'issues' && (
           <>
             {validation && <p className="proj-alert">草稿校验 · {validation}</p>}
