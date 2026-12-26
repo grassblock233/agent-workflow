@@ -496,7 +496,21 @@ export async function dispose(a: Instance, scope: string, close?: Bindings['clos
   a.state = confirmed ? 'disposed' : 'faulted';
   return confirmed;
 }
+// Keep the original result in the trace, even when a presenter requires the entire body.
+function toolPreview(content: string, ref: string, limit: number) {
+  if (content.length <= limit && JSON.stringify(content).length <= limit + 2) return content;
+  const marker = '[工具结果已截断 ref=' + ref + '，请缩小读取范围]';
+  let preview = '', remaining = limit - marker.length;
+  for (const char of content) {
+    remaining -= JSON.stringify(char).length - 2;
+    if (remaining < 0) break;
+    preview += char;
+  }
+  return marker + preview;
+}
 function append(a: Instance, i: Invocation, step: Step) {
+  const input = i.pending!.request.estimate.input;
+  const limit = Math.min(32000, Math.floor(input * 2 / (step.batch?.entries.length || 1)));
   const messages: Message[] = step.batch
     ? [
         {
@@ -506,7 +520,8 @@ function append(a: Instance, i: Invocation, step: Step) {
             const content =
               e.modelContent ??
               (e.result && 'modelContent' in e.result ? e.result.modelContent : 'CANCELLED');
-            return { type: 'tool-result', callId: e.call.id, status, content };
+            e.modelContent = toolPreview(content, e.key, limit);
+            return { type: 'tool-result', callId: e.call.id, status, content: e.modelContent };
           }),
         },
       ]

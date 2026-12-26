@@ -76,6 +76,36 @@ test('总结中断不替换，强制压缩不可降级，取消不提交', async
   assert.equal(m.groups[0].id, 'old');
 });
 
+test('单步超窗按材料分片，整步提交，分片失败时保留原始配对', async () => {
+  const m = memory('系统');
+  m.groups.push({ id: 'large', messages: [
+    { role: 'assistant', content: [{ type: 'tool-call', id: 'A', name: 'read', arguments: {} }] },
+    { role: 'tool', content: [{ type: 'tool-result', callId: 'A', status: 'success', content: '😀'.repeat(500000) + '末尾' }] },
+  ] });
+  const old = structuredClone(m);
+  const client = createClient(model, { transport: async () => { throw Error('unexpected'); } });
+  const seen: string[] = [];
+  let interrupt = true;
+  const run = () => prepare(m, client, { tools: [], output: 8000, summary: async (request, trace) => {
+    assert.deepEqual(trace.range, ['large']);
+    const block = request.messages.at(-1)!.content[0];
+    assert.ok(block.type === 'text');
+    if (trace.segment && interrupt) throw Error('STOP');
+    seen.push(block.text);
+    return { status: 'completed', blocks: [], text: '前段摘要' };
+  } });
+  await assert.rejects(run(), /STOP/);
+  assert.deepEqual(m, old);
+  interrupt = false;
+  seen.length = 0;
+  const result = await run();
+  assert.ok(seen.length > 1);
+  assert.match(seen.at(-1)!, /前段摘要.*末尾/s);
+  assert.equal(seen.join('').split('😀').length - 1, 500000);
+  assert.deepEqual(result.compression?.covered, ['large']);
+  assert.equal(m.groups.length, 1);
+});
+
 test('默认 Flash 预留完整输出后仍可使用约 50 万 Token 输入', () => {
   const flash = deepseek('deepseek-flash', DEFAULT_MODEL_WINDOW, DEFAULT_MAX_OUTPUT);
   assert.equal(flash.maxOutput, 393_216);

@@ -58,14 +58,33 @@ function work(file: string) {
   ];
 }
 function review(verdict: string) {
+  let firstRef = '', file = '';
   return [
     answer('', call('candidate_diff')),
     (r: Request) => {
       const last = r.messages.at(-1)?.content[0];
       assert.ok(last?.type === 'tool-result');
-      const { ref, diff } = JSON.parse(last.content);
+      const { diff } = JSON.parse(last.content);
       assert.match(diff, /delete.txt/);
-      return answer('', call('submit_review', { verdict, evidenceRefs: [ref] }));
+      file = diff.split('\n').find((line: string) => line.includes('delete.txt')).split('\t').at(-1);
+      return answer('', call('candidate_diff', { path: file, limit: 8 }));
+    },
+    (r: Request) => {
+      const last = r.messages.at(-1)?.content[0];
+      assert.ok(last?.type === 'tool-result');
+      const page = JSON.parse(last.content);
+      assert.equal(page.diff, 'diff --g');
+      assert.equal(page.nextOffset, 8);
+      firstRef = page.ref;
+      return answer('', call('candidate_diff', { path: file, offset: page.nextOffset }));
+    },
+    (r: Request) => {
+      const last = r.messages.at(-1)?.content[0];
+      assert.ok(last?.type === 'tool-result');
+      const page = JSON.parse(last.content);
+      assert.match(page.diff, /^it /);
+      assert.equal(page.truncated, false);
+      return answer('', call('submit_review', { verdict, evidenceRefs: [firstRef, page.ref] }));
     },
     answer(verdict === 'passed' ? passed : failed),
     answer(JSON.stringify({ result: verdict !== 'failed' })),
@@ -188,7 +207,7 @@ for (const locked of [false, true])
         assert.ok(second.removed);
       }
       assert.equal(view.boards![0].teams.length, 2);
-      assert.equal(requests.filter((r) => r.tools?.some((t) => t.name === 'submit_review')).length, 6);
+      assert.equal(requests.filter((r) => r.tools?.some((t) => t.name === 'submit_review')).length, 10);
       assert.deepEqual(requests.at(-1)?.tools ?? [], []);
     },
   );

@@ -2,7 +2,7 @@ import { readFile, lstat } from 'node:fs/promises';
 import { join } from 'node:path';
 import { createHash, randomUUID } from 'node:crypto';
 import type { AgentDefinition, Invocation } from '@weave/agent-node';
-import { choose, define, ok, schema, type Tool } from '@weave/tool';
+import { choose, define, fail, ok, schema, type Tool } from '@weave/tool';
 import type { Execution, Outcome, Frame, Slot } from '@weave/workflow';
 import { strings, waiting } from '../shared';
 import { supervisorTools } from './consult';
@@ -371,7 +371,7 @@ export async function integrate(rt: TeamRuntime, ctx: Execution, b: ExecutionBoa
   await stable(t, b.candidate.sha);
   return { status: 'completed', output: { text: outcome.output.text } };
 }
-type ReviewState = { checks?: Check[]; issues?: Issue[]; verdict?: ReviewRecord['verdict']; refs?: string[]; diff?: string };
+type ReviewState = { checks?: Check[]; issues?: Issue[]; verdict?: ReviewRecord['verdict']; refs?: string[] };
 // Only allow a foreground test file under the candidate. No shell fragments or cwd override.
 const verificationCommand = 'node --permission --allow-fs-read=. --test --experimental-test-isolation=none ';
 export function reviewCommand(args: unknown) {
@@ -386,7 +386,7 @@ export function reviewCommand(args: unknown) {
   const path = input.command.slice(verificationCommand.length);
   return /^(?:[a-zA-Z0-9_][a-zA-Z0-9_.-]*\/)*[a-zA-Z0-9_][a-zA-Z0-9_.-]*\.test\.[cm]?js$/.test(path);
 }
-function reviewEvidence(inv: Invocation, state: ReviewState): ReviewRecord['evidence'] {
+function reviewEvidence(inv: Invocation): ReviewRecord['evidence'] {
   const rows: ReviewRecord['evidence'] = [];
   for (const request of inv.requests)
     for (const e of request.batch?.entries ?? []) {
@@ -408,31 +408,54 @@ function reviewEvidence(inv: Invocation, state: ReviewState): ReviewRecord['evid
             success: result.status === 'success' && data.code === 0,
             code: data.code,
           });
-      } else if (['read_file', 'grep'].includes(tool) && result.status === 'success') {
+      } else if (['read_file', 'grep', 'candidate_diff'].includes(tool) && result.status === 'success') {
         rows.push({ ref: e.key, tool, success: true });
       }
     }
-  if (state.diff) rows.push({ ref: state.diff, tool: 'candidate_diff', success: true, code: undefined });
   return rows;
 }
-function reviewTools(t: Tree, inv: Invocation, state: ReviewState, read: boolean): Tool[] {
-  const evidence = () => reviewEvidence(inv, state);
+function reviewTools(t: Tree, inv: Invocation, state: ReviewState, read: boolean, files: string[]): Tool[] {
+  const evidence = () => reviewEvidence(inv);
   return [
     ...(read
       ? [
-          define('candidate_diff', '读取本候选相对起点的真实差异。', schema({}), async (_, call) => {
+          define<{ path?: string; offset?: number; limit?: number }>('candidate_diff',
+            '默认列出变更统计。指定变更文件 path 读取补丁。offset 从 0 开始，limit 按 Unicode 码点计，续读使用 nextOffset。',
+            schema({
+              path: { type: 'string', minLength: 1 },
+              offset: { type: 'integer', minimum: 0, maximum: Number.MAX_SAFE_INTEGER },
+              limit: { type: 'integer', minimum: 1, maximum: 32000 },
+            }, []), async ({ path, offset = 0, limit = 32000 }, call) => {
+            if (path !== undefined && !files.includes(path)) return fail('INVALID_CANDIDATE_PATH');
             await stable(t, t.head);
             const diff = await git(
               t.path,
+              '--literal-pathspecs',
+              '-c', 'core.quotePath=false',
               'diff',
               '--no-ext-diff',
               '--no-textconv',
+              path ? '--patch' : '--numstat',
               t.repo.sha,
               t.head,
               '--',
+              ...(path ? [path] : []),
             );
-            state.diff = call.key;
-            return ok({ ref: call.key, diff });
+            let index = 0, page = '', size = 0;
+            for (const char of diff) {
+              if (index < offset) {
+                index++;
+                continue;
+              }
+              // Budget both JSON encodings: the page and the enclosing tool-result block.
+              size += char < ' ' ? 7 : char === '"' || char === '\\' ? 4 : char.length;
+              if (index - offset >= limit || size > 31600)
+                return ok({ ref: call.key, diff: page, truncated: true, nextOffset: index });
+              page += char;
+              index++;
+            }
+            if (index <= offset) return fail('EMPTY_DIFF_PAGE');
+            return ok({ ref: call.key, diff: page, truncated: false });
           }),
         ]
       : []),
@@ -495,17 +518,17 @@ async function review(
       (ctx.frame.graph.edges.some(e => e.kind === 'feedback' && e.to === b.owner && e.reviewConfirmation)
         ? '。失败时用 issues 逐项列出所有独立问题，引用本次证据，正文逐项包含原样标题。复核设计、修订任务和回归，用 checks 逐项返回 revisionId、resolved、result 和本次 evidenceRefs，未解决项同时列入 issues。相同问题填写 previousIssueId。上次报告及要求 ' +
           JSON.stringify({ issues: b.reviews?.at(-1)?.issues, scope: b.revisionScope, reason: ctx.slot.state.recheckReason }) : '') +
-      '。用 candidate_diff 或只读工具独立取证。仅允许前台执行 ' +
+      '。先用 candidate_diff({}) 查看变更统计，再指定 path 审查实际补丁，按 nextOffset 续读。统计和截断预览不能代替正文，证据不足时不要通过。仅允许前台执行 ' +
       verificationCommand +
       'delete.test.cjs（替换为实际测试文件名），可用 list_evidence 查询退出码。提交 submit_review 后回复完整结论。',
-    extra: (_, inv) => reviewTools(tree, inv, state, role.tools?.includes('read_file') ?? false),
+    extra: (_, inv) => reviewTools(tree, inv, state, role.tools?.includes('read_file') ?? false, c.changes),
   });
   if (outcome.status !== 'completed') return outcome;
   await rt.releaseRole(agent.id, ctx.slot.id);
   await stable(tree, c.sha);
   if (!rt.canClean(tree.path)) throw Error('EFFECT_UNKNOWN');
   const text = String(outcome.output.text);
-  const evidence = reviewEvidence(inv, state).filter((f) => state.refs?.includes(f.ref));
+  const evidence = reviewEvidence(inv).filter((f) => state.refs?.includes(f.ref));
   for (const row of evidence) {
     const entry = inv.requests.flatMap(r => r.batch?.entries ?? []).find(e => e.key === row.ref);
     const result = entry?.result;
