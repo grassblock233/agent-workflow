@@ -5,7 +5,7 @@ import {
   useMemo,
   useRef,
   useState,
-  type KeyboardEvent as ReactKeyboardEvent,
+  type CSSProperties,
   type ReactNode,
 } from 'react';
 import type {
@@ -14,24 +14,18 @@ import type {
   Node as GraphNode,
   ProjectInfo,
   ProjectRun,
-  PublicFrame,
   Resource,
+  SkillSelection,
   Workflow,
 } from '@weave/contracts';
 import { api, type NodeCatalog } from '../api/index';
 import { supervisorTitle, teamNodes } from '../workflow/teamNodes';
 import { libraryApi, workflowTemplateApi } from '../api/library';
 import { projects } from '../api/projects';
-import AgentLibrary from '../library/AgentLibrary';
-import ToolLibrary from '../library/ToolLibrary';
-import BottomPanel, { type BottomTab } from './BottomPanel';
-import WorkflowTemplates from '../library/WorkflowTemplates';
-import ModelSettings from '../library/ModelSettings';
 import { dependencyRepair, type RepairTarget } from './dependencyRepair';
-import ModuleLibrary from '../library/ModuleLibrary';
-import ModuleEditor, { type ModuleEditorHandle, type ModuleSelection } from '../library/ModuleEditor';
-import SideCard, { cardTabs, type CardTab, type TeamCardProps } from './SideCard';
-import Canvas, {type CanvasProps,layerLayout} from '../workflow/Canvas';
+import { cardTabs, type CardTab, type TeamCardProps } from './SideCard';
+import { layerLayout, type CanvasProps } from '../workflow/Canvas';
+import type { BottomTab } from './BottomPanel';
 import CanvasBar from '../workflow/CanvasBar';
 import { layerPath } from '../shared/frames';
 import { place, subgraph } from '../workflow/graph';
@@ -50,20 +44,13 @@ import {
   type TeamViewState,
 } from '../run/teamLogic';
 import type { CanvasMemory } from '../workflow/viewport';
-import PendingInteraction from '../approval/PendingInteraction';
-import { ShellApproval } from '../approval/ShellApproval';
-import QuestionCard, { questionCardKey } from '../approval/QuestionCard';
 import {
   dismissKey,
   questionHead,
   questionQueue,
   type QuestionItem,
 } from '../approval/questionQueue';
-import { startSortDrag } from './sortDrag';
-import ProjectSettings from '../library/ProjectSettings';
-import RunHistory from '../library/RunHistory';
-import {manualSkills,SkillChoices,type Choice} from '../run/SkillChoices';
-import type {SkillSelection} from '@weave/contracts';
+import { manualSkills, type Choice } from '../run/SkillChoices';
 import { useProjectGit } from './ProjectGit';
 import { useRunSnapshot } from '../run/useRunSnapshot';
 import { activeDiscussion, findSlotByNode, frameTrail, resolveRunFocus, runFrames } from '../run/runLogic';
@@ -75,13 +62,7 @@ import Editor, {
   type EditorState,
 } from '../workflow/Editor';
 import { lastRunStatuses, nodeStatuses, type NodeOverlay } from '../workflow/nodeStatus';
-import Icon from '../primitives/Icon';
-import PanelResize from '../layout/PanelResize';
-import NewWorkflowDialog from './NewWorkflowDialog';
-import DeleteWorkflowDialog from './DeleteWorkflowDialog';
-import ProjectMenu, { SettingsDialog, type SettingsPage } from './ProjectMenu';
-import ProjectCloseDialog from './ProjectCloseDialog';
-import UnsavedDialog from './UnsavedDialog';
+import type { SettingsPage } from './ProjectMenu';
 import {
   currentProjectModules,
   resolveProjectModuleTarget,
@@ -129,6 +110,28 @@ import type {
   DesktopRegisterCommands,
 } from '../desktop/commands';
 import type { NavigationOutcome } from './navigation';
+import { Tabs } from '@/components/ui/tabs';
+import { SidebarProvider } from '@/components/ui/sidebar';
+import { InlineAlert } from '@/components/patterns/inline-alert';
+import type {
+  ModuleEditorHandle,
+  ModuleSelection,
+} from '../library/ModuleEditor';
+import WorkbenchSidebar from './shell/WorkbenchSidebar';
+import WorkbenchTopbar from './shell/WorkbenchTopbar';
+import WorkbenchActionBar from './shell/WorkbenchActionBar';
+import WorkbenchMain, { type WorkbenchMainModel } from './shell/WorkbenchMain';
+import WorkbenchDialogs, { type WorkbenchDialogsModel } from './shell/WorkbenchDialogs';
+import { SNAPSHOT_TAB_VALUE, type WorkflowTabModel } from './shell/WorkflowTabs';
+import type {
+  CloseState,
+  Guard,
+  PendingFocus,
+  Resources,
+  RunViewState,
+  SnapshotContext,
+  ShellModuleEditorHandle,
+} from './shell/types';
 
 type Props = {
   projectId: string;
@@ -143,32 +146,6 @@ type Props = {
   focusRequest?: DesktopFocusRequest;
   onRegisterCommands?: DesktopRegisterCommands;
   onShellState?: (state: DesktopShellState) => void;
-};
-
-type Resources = { catalog: Catalog; types: NodeCatalog };
-
-type Guard = { kind: 'tab'; workflowId: string } | { kind: 'project'; dirtyIds: string[] };
-
-/** Read-only view of an ended run inside the same workbench canvas. */
-type SnapshotContext = {
-  runId: string;
-};
-
-type RunViewState = {
-  runId?: string;
-  frameId?: string;
-  inline?:string[];
-  selected?: string;
-  edge?: number;
-  /** Independent team-subgraph position; parent selected/edge stay untouched. */
-  team?: TeamViewState;
-};
-
-type PendingFocus = {
-  runId: string;
-  workflowId?: string;
-  focus: RunFocus;
-  mode: 'run' | 'snapshot';
 };
 
 const prefKey = (name: string) => 'weave.studio.' + name;
@@ -199,22 +176,7 @@ function readIdOrder(name: string): string[] {
 const narrowQuery = '(max-width: 1100px)';
 const isNarrow = () => typeof window !== 'undefined' && window.matchMedia(narrowQuery).matches;
 
-const navItems = [
-  { view: 'templates', label: '工作流模板库', icon: 'collection' },
-  { view: 'agents', label: 'Agent 节点库', icon: 'person' },
-  { view: 'tools', label: '能力库', icon: 'wrench' },
-  { view: 'modules', label: '模块库', icon: 'boxes' },
-  { view: 'runs', label: '运行历史', icon: 'clock-history' },
-] as const;
-
 const bottomTabValues: BottomTab[] = ['pending', 'issues'];
-
-const activeRunStatusIcon = (status: string | undefined) =>
-  status === 'waiting' || status === 'paused' || status === 'pausing'
-    ? ('hourglass-split' as const)
-    : status === 'cancelling'
-      ? ('hourglass-split' as const)
-      : ('arrow-repeat' as const);
 
 function runEnterMessage(slot: { status: string; reason?: string } | undefined): string {
   if (!slot) return '该节点尚未在本轮执行中出现，执行子图尚未生成。';
@@ -272,7 +234,6 @@ export default function ProjectShell({
   const [templateSource, setTemplateSource] = useState<Workflow>();
   const [deleteTarget, setDeleteTarget] = useState<Resource<Workflow>>();
   const [newWorkflowDefault, setNewWorkflowDefault] = useState('新工作流');
-  const [menuOpen, setMenuOpen] = useState(false);
   const [narrow, setNarrow] = useState(isNarrow);
   const [drawerOpen, setDrawer] = useState(false);
   const drawer = narrow && drawerOpen;
@@ -336,7 +297,6 @@ export default function ProjectShell({
   const menuButton = useRef<HTMLButtonElement | null>(null);
   const deleteTrigger = useRef<HTMLElement | null>(null);
   const navButton = useRef<HTMLButtonElement | null>(null);
-  const menuWrap = useRef<HTMLDivElement>(null);
   const sidebar = useRef<HTMLElement>(null);
   const sidebarToggle = useRef<HTMLButtonElement>(null);
   const card = useRef<HTMLElement>(null);
@@ -552,39 +512,6 @@ export default function ProjectShell({
 
 
   useEffect(() => {
-    if (!drawer) return;
-    const element = sidebar.current;
-    const opener = navButton.current;
-    element?.querySelector<HTMLElement>('button')?.focus();
-    const key = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape' || event.defaultPrevented) return;
-      if (element?.querySelector('dialog[open], .project-menu')) return;
-      setDrawer(false);
-    };
-    element?.addEventListener('keydown', key);
-    return () => {
-      element?.removeEventListener('keydown', key);
-      if (opener?.isConnected) opener.focus();
-    };
-  }, [drawer]);
-
-  useEffect(() => {
-    if (!menuOpen) return;
-    const away = (event: PointerEvent) => {
-      if (!menuWrap.current?.contains(event.target as Node)) setMenuOpen(false);
-    };
-    const key = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') setMenuOpen(false);
-    };
-    document.addEventListener('pointerdown', away);
-    document.addEventListener('keydown', key);
-    return () => {
-      document.removeEventListener('pointerdown', away);
-      document.removeEventListener('keydown', key);
-    };
-  }, [menuOpen]);
-
-  useEffect(() => {
     try {
       sessionStorage.setItem('weave.questionDismissed', JSON.stringify(dismissedQuestions));
     } catch {
@@ -659,7 +586,7 @@ export default function ProjectShell({
   const workspaceView = view === 'workflow' || (view === 'runs' && !!snapshot);
   const [editingAgent, setEditingAgent] = useState(false);
   const [moduleSelection, setModuleSelection] = useState<ModuleSelection>();
-  const moduleEditor = useRef<ModuleEditorHandle>(null);
+  const moduleEditor = useRef<ShellModuleEditorHandle>(null);
   const editingModule = view === 'modules' && !!moduleSelection;
 
   // ---- run binding, streams and mode -------------------------------------------------
@@ -976,7 +903,6 @@ export default function ProjectShell({
       options: { fromRoute?: boolean } = {},
     ) => {
       if (narrow) setDrawer(false);
-      setMenuOpen(false);
       let runs = project?.runs ?? [];
       let link = resolveRunLink(runs, targetRunId);
       if (link.kind === 'missing') {
@@ -1384,7 +1310,6 @@ export default function ProjectShell({
   function goPage(target: ProjectPageView, request?: RepairTarget) {
     setRepair(request);
     if (narrow) setDrawer(false);
-    setMenuOpen(false);
     if (target === 'settings' || target === 'models') {
       settingsTrigger.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
       clearSnapshot();
@@ -1586,9 +1511,13 @@ export default function ProjectShell({
     }
   }
 
-  function requestProjectClose(trigger?: HTMLElement | null) {
+  function requestProjectClose(trigger?: HTMLElement | null, skipModuleGuard = false) {
     if (closingRef.current) return;
-    if (moduleEditor.current && !moduleEditor.current.canLeave()) return;
+    if (!skipModuleGuard && moduleEditor.current?.requestLeave) {
+      moduleEditor.current.requestLeave(() => requestProjectClose(trigger, true));
+      return;
+    }
+    if (!skipModuleGuard && moduleEditor.current && !moduleEditor.current.canLeave()) return;
     closeTrigger.current =
       trigger ?? (document.activeElement instanceof HTMLElement ? document.activeElement : null);
     const dirtyIds = openTabs.filter((id) => dirtyFor(id));
@@ -1746,7 +1675,9 @@ export default function ProjectShell({
         return true;
       case 'close-tab':
         if (editingModule) {
-          if (moduleEditor.current?.canLeave()) setModuleSelection(undefined);
+          if (moduleEditor.current?.requestLeave) {
+            moduleEditor.current.requestLeave(() => setModuleSelection(undefined));
+          } else if (moduleEditor.current?.canLeave()) setModuleSelection(undefined);
           return true;
         }
         return handleCloseTab();
@@ -2111,22 +2042,6 @@ export default function ProjectShell({
     }));
   }
 
-  function onTabKeys(event: ReactKeyboardEvent<HTMLDivElement>) {
-    if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
-    const tabs = [...event.currentTarget.querySelectorAll<HTMLButtonElement>('[role="tab"]')];
-    if (!tabs.length) return;
-    const index = tabs.indexOf(document.activeElement as HTMLButtonElement);
-    if (index < 0) return;
-    event.preventDefault();
-    const next =
-      event.key === 'Home'
-        ? 0
-        : event.key === 'End'
-          ? tabs.length - 1
-          : (index + (event.key === 'ArrowRight' ? 1 : -1) + tabs.length) % tabs.length;
-    tabs[next]?.focus();
-  }
-
   const iconsOnly = sidebarCollapsed && !narrow;
   const guardName =
     guard?.kind === 'tab'
@@ -2320,960 +2235,194 @@ export default function ProjectShell({
     );
   }
 
-  return (
-    <div className="studio-shell">
-      {drawer && (
-        <button
-          type="button"
-          className="studio-shade"
-          tabIndex={-1}
-          aria-label="关闭导航"
-          onClick={() => setDrawer(false)}
-        />
-      )}
-      <aside
-        ref={sidebar}
-        className="studio-sidebar"
-        id="studio-sidebar"
-        data-collapsed={iconsOnly ? 'true' : 'false'}
-        data-open={drawer}
-        inert={narrow && !drawer}
-        aria-label="工作区导航"
-      >
-        <div className="studio-side-head">
-          <span className="proj-brand-mark">
-            <Icon name="diagram-3-fill" size={17} />
-          </span>
-          {!iconsOnly && (
-            <span className="studio-wordmark">
-              织序 <small>WEAVE</small>
-            </span>
-          )}
-          {!narrow && (
-            <button
-              ref={sidebarToggle}
-              type="button"
-              className="studio-collapse"
-              aria-label={iconsOnly ? '展开侧栏' : '收起侧栏'}
-              aria-expanded={!iconsOnly}
-              aria-controls="studio-navigation"
-              title={iconsOnly ? '展开侧栏' : '收起侧栏'}
-              onClick={toggleSidebar}
-            >
-              <Icon name="layout-sidebar" size={15} />
-            </button>
-          )}
-        </div>
-        <nav className="studio-nav" id="studio-navigation">
-          <button
-            type="button"
-            className="studio-nav-item"
-            aria-label="工作流分组"
-            aria-expanded={showWorkflows}
-            aria-controls={!iconsOnly && project ? 'studio-workflows' : undefined}
-            aria-current={!showWorkflows && view === 'workflow' ? 'page' : undefined}
-            title={showWorkflows ? '收起工作流' : '展开工作流'}
-            onClick={() => {
-              if (iconsOnly) toggleSidebar();
-              setWorkflowsExpanded(!showWorkflows);
-            }}
-          >
-            <Icon name="diagram-3" size={16} />
-            {!iconsOnly && (
-              <>
-                <span className="studio-nav-label">工作流</span>
-                {project && <small className="studio-count">{project.workflows.length}</small>}
-                <span className="studio-workflow-arrow">
-                  <Icon name="chevron-down" size={11} />
-                </span>
-              </>
-            )}
-          </button>
-          {!iconsOnly && project && (
-            <div
-              className="studio-workflow-group"
-              id="studio-workflows"
-              data-collapsed={!showWorkflows}
-              inert={!showWorkflows}
-            >
-              <div className="studio-workflow-list">
-                <button
-                  type="button"
-                  className="studio-workflow-link is-new"
-                  onClick={(event) => openNewWorkflow(event.currentTarget)}
-                >
-                  <Icon name="plus-lg" size={12} />
-                  <span className="studio-workflow-name">新建工作流</span>
-                </button>
-                {sidebarWorkflows.map((workflow, index) => {
-                  const active = workflow.id === activeId && view === 'workflow';
-                  const name = workflowDisplayName(workflow);
-                  const badge = workflowRunBadge(
-                    project.runs,
-                    workflow.id,
-                    bindings[workflow.id] ? { runId: bindings[workflow.id] } : undefined,
-                  );
-                  return (
-                    <div className="studio-workflow-row" key={workflow.id}>
-                      {sidebarWorkflows.length > 1 && (
-                        <button
-                          type="button"
-                          className="studio-icon-btn studio-workflow-grip"
-                          aria-label={`排序工作流：${name}`}
-                          title="拖动排序，或使用上下方向键"
-                          onPointerDown={(event) =>
-                            startSortDrag(event, (to) => moveSidebarWorkflow(workflow.id, to), true)
-                          }
-                          onKeyDown={(event) => {
-                            if (event.key !== 'ArrowUp' && event.key !== 'ArrowDown') return;
-                            event.preventDefault();
-                            moveSidebarWorkflow(workflow.id, index + (event.key === 'ArrowUp' ? -1 : 1));
-                          }}
-                        >
-                          <Icon name="grip-vertical" size={13} />
-                        </button>
-                      )}
-                      <button
-                        type="button"
-                        className={'studio-workflow-link' + (active ? ' is-active' : '')}
-                        aria-current={active ? 'page' : undefined}
-                        title={name + (badge.pending ? ' · ' + workflowRunBadgeText(badge) : '')}
-                        onClick={() => openWorkflow(workflow.id)}
-                      >
-                        <span className="studio-workflow-name">{name}</span>
-                        {badge.pending > 0 && (
-                          <span className="studio-tab-pending" aria-label={workflowRunBadgeText(badge)}>
-                            {badge.pending}
-                          </span>
-                        )}
-                        {badge.active && (
-                          <span
-                            className={'studio-workflow-status is-' + (badge.status ?? 'running')}
-                            title={workflowRunBadgeText(badge)}
-                          >
-                            <Icon name={activeRunStatusIcon(badge.status)} size={11} />
-                          </span>
-                        )}
-                        {dirtyFor(workflow.id) && (
-                          <span className="studio-dirty-dot" aria-label="有未保存的更改" />
-                        )}
-                      </button>
-                      <button
-                        type="button"
-                        className="studio-icon-btn studio-workflow-delete"
-                        aria-label={`删除工作流：${name}`}
-                        title={`删除工作流：${name}`}
-                        disabled={
-                          editorStates[workflow.id]?.busy ||
-                          badge.active ||
-                          (workflow.id === activeId && locked)
-                        }
-                        onClick={(event) => {
-                          deleteTrigger.current = event.currentTarget;
-                          setDeleteTarget(workflow);
-                        }}
-                      >
-                        <Icon name="trash3" size={13} />
-                      </button>
-                    </div>
-                  );
-                })}
-              </div>
-            </div>
-          )}
-          {navItems.map((item) => (
-            <button
-              key={item.view}
-              type="button"
-              className="studio-nav-item"
-              aria-label={iconsOnly ? item.label : undefined}
-              aria-current={view === item.view ? 'page' : undefined}
-              title={item.label}
-              onClick={() => goPage(item.view)}
-            >
-              <Icon name={item.icon} size={16} />
-              {!iconsOnly && <span className="studio-nav-label">{item.label}</span>}
-            </button>
-          ))}
-        </nav>
-        <ProjectMenu
-          project={project}
-          iconsOnly={iconsOnly}
-          closing={closing}
-          onSettings={(trigger) => {
-            settingsTrigger.current = drawer ? navButton.current : trigger;
-            setDrawer(false);
-            setSettings('general');
-          }}
-          onCloseProject={(trigger) => {
-            if (drawer) setDrawer(false);
-            requestProjectClose(drawer ? navButton.current : trigger);
-          }}
-        />
-        {!narrow && (
-          <PanelResize
-            panel={sidebar}
-            side="right"
-            label="调整侧栏宽度"
-            controls="studio-sidebar"
-            className="studio-side-resize"
-            widthProperty="--studio-side-width"
-            minWidth={180}
-            maxWidth={360}
-            collapse={{
-              collapsed: iconsOnly,
-              onPreview: setSidebarCollapsed,
-              onCommit: commitSidebarDrag,
-            }}
-          />
-        )}
-      </aside>
-      <div className="studio-main" inert={drawer}>
-        <header className="studio-topbar">
-          {narrow && (
-            <button
-              ref={navButton}
-              type="button"
-              className="studio-icon-btn"
-              aria-label="打开导航"
-              aria-expanded={drawer}
-              aria-controls="studio-sidebar"
-              onClick={() => setDrawer(true)}
-            >
-              <Icon name="list" size={17} />
-            </button>
-          )}
-          <div className="studio-titles">
-            {desktop ? (
-              !project && <span className="studio-desktop-loading">正在读取工程…</span>
-            ) : (
-              <h1 title={project?.name}>{project?.name ?? '正在读取工程…'}</h1>
-            )}
-            {project && (
-              <code className="studio-path" title={project.path}>
-                {project.path}
-              </code>
-            )}
-          </div>
-          {project && project.missing.length > 0 && (
-            <div className="studio-top-actions">
-              <button
-                type="button"
-                className="proj-btn studio-missing"
-                title="查看缺失依赖"
-                onClick={() => {
-                  if (project.missing.every(item => dependencyRepair(item).page === 'models')) {
-                    goPage('models', project.missing.length === 1 ? dependencyRepair(project.missing[0]).target : undefined);
-                  } else {
-                    if (view !== 'workflow') goWorkflow();
-                    updateBottomTab('issues');
-                    updateBottomCollapsed(false);
-                  }
-                }}
-              >
-                <Icon name="exclamation-triangle" size={13} /> 缺失 {project.missing.length} 项
-              </button>
-            </div>
-          )}
-        </header>
-        {leaseState === 'lost' && (
-          <div className="proj-alert proj-inline-alert" role="alert">
-            <span>{leaseError || '工程已被其他会话占用，当前更改已保留但禁止保存。'}</span>
-            <button type="button" className="proj-btn" onClick={retryLease}>
-              重新取得工程锁
-            </button>
-          </div>
-        )}
-        {workspaceView && project && (
-          <div className="studio-actionbar">
-            <div className="studio-tabbar">
-              {!locked && (
-                <div className="studio-menu-wrap" ref={menuWrap}>
-                  <button
-                    ref={menuButton}
-                    aria-label="菜单"
-                    title="菜单"
-                    type="button"
-                    className="proj-btn"
-                    aria-haspopup="menu"
-                    aria-expanded={menuOpen}
-                    onClick={() => setMenuOpen((open) => !open)}
-                  >
-                    <Icon name="list" size={17} />
-                  </button>
-                  {menuOpen && (
-                    <div className="studio-menu" role="menu" aria-label="菜单">
-                      <button
-                        type="button"
-                        role="menuitem"
-                        className="studio-menu-item"
-                        disabled={!activeWorkflow}
-                        onClick={() => {
-                          setMenuOpen(false);
-                          renameActive();
-                        }}
-                      >
-                        <Icon name="pencil-square" size={13} /> 重命名当前工作流
-                      </button>
-                      <button
-                        type="button"
-                        role="menuitem"
-                        className="studio-menu-item"
-                        disabled={!activeWorkflow}
-                        onClick={() => {
-                          setMenuOpen(false);
-                          actionsRef.current.get(activeId ?? '')?.openCopy();
-                        }}
-                      >
-                        <Icon name="copy" size={13} /> 另存当前工作流为副本
-                      </button>
-                      <button
-                        type="button"
-                        role="menuitem"
-                        className="studio-menu-item"
-                        disabled={!activeWorkflow || !activeState || activeState.busy}
-                        onClick={() => {
-                          setMenuOpen(false);
-                          setTemplateSource(activeState?.draft);
-                        }}
-                      >
-                        <Icon name="collection" size={13} /> 保存为模板
-                      </button>
-                      <button
-                        type="button"
-                        role="menuitem"
-                        className="studio-menu-item"
-                        disabled={!activeWorkflow}
-                        onClick={() => {
-                          setMenuOpen(false);
-                          void actionsRef.current.get(activeId ?? '')?.save('check');
-                        }}
-                      >
-                        <Icon name="check-lg" size={13} /> 校验当前工作流
-                      </button>
-                      <button
-                        type="button"
-                        role="menuitem"
-                        className="studio-menu-item"
-                        disabled={!activeId}
-                        onClick={() => {
-                          setMenuOpen(false);
-                          if (activeId) requestCloseTab(activeId, menuButton.current);
-                        }}
-                      >
-                        <Icon name="x-lg" size={13} /> 关闭当前标签
-                      </button>
-                      <button
-                        type="button"
-                        role="menuitem"
-                        className="studio-menu-item danger"
-                        disabled={!activeWorkflow || activeState?.busy}
-                        onClick={() => {
-                          setMenuOpen(false);
-                          deleteTrigger.current = menuButton.current;
-                          setDeleteTarget(activeWorkflow);
-                        }}
-                      >
-                        <Icon name="trash3" size={13} /> 删除当前工作流
-                      </button>
-                    </div>
-                  )}
-                </div>
-              )}
-              <div
-                className="studio-tabs"
-                role="tablist"
-                aria-label={snapshot ? '运行历史' : '打开的工作流'}
-                onKeyDown={snapshot ? undefined : onTabKeys}
-              >
-                {snapshot ? (
-                  <div className="studio-tab is-active">
-                    <span
-                      role="tab"
-                      id="studio-snapshot-tab"
-                      aria-selected="true"
-                      aria-controls="studio-editor-panel"
-                      tabIndex={0}
-                      className="studio-tab-main"
-                      title={snapshotName}
-                    >
-                      <Icon name="lock" size={13} />
-                      <span className="studio-tab-name">{snapshotName}</span>
-                    </span>
-                  </div>
-                ) : openTabs.map((id) => {
-                  const workflow = workflowsById.get(id);
-                  if (!workflow) return null;
-                  const active = id === activeId;
-                  const name = workflowDisplayName(workflow);
-                  const dirtyTab = dirtyFor(id);
-                  const badge = workflowRunBadge(
-                    project.runs,
-                    id,
-                    bindings[id] ? { runId: bindings[id] } : undefined,
-                  );
-                  return (
-                    <div className={'studio-tab' + (active ? ' is-active' : '')} key={id}>
-                      <button
-                        type="button"
-                        role="tab"
-                        id={'studio-tab-' + id}
-                        aria-selected={active}
-                        aria-controls="studio-editor-panel"
-                        tabIndex={active ? 0 : -1}
-                        className="studio-tab-main"
-                        onPointerDown={(event) => startSortDrag(event, (to) => moveTab(id, to))}
-                        title={
-                          name +
-                          (dirtyTab ? ' · 有未保存的更改' : '') +
-                          (badge.pending || badge.active ? ' · ' + workflowRunBadgeText(badge) : '')
-                        }
-                        onClick={() => {
-                          if (id !== activeId) openWorkflow(id);
-                        }}
-                      >
-                        <Icon name="diagram-3" size={13} />
-                        <span className="studio-tab-name">{name}</span>
-                        {badge.pending > 0 && (
-                          <span className="studio-tab-pending" aria-label={workflowRunBadgeText(badge)}>
-                            {badge.pending}
-                          </span>
-                        )}
-                        {badge.active && (
-                          <span
-                            className={'studio-tab-status is-' + (badge.status ?? 'running')}
-                            title={workflowRunBadgeText(badge)}
-                            aria-label={workflowRunBadgeText(badge)}
-                          >
-                            <Icon name={activeRunStatusIcon(badge.status)} size={11} />
-                          </span>
-                        )}
-                        {badge.failed && !badge.active && (
-                          <span className="studio-tab-status is-failed" title={workflowRunBadgeText(badge)}>
-                            <Icon name="exclamation-triangle" size={11} />
-                          </span>
-                        )}
-                        {dirtyTab && <span className="studio-dirty-dot" aria-hidden="true" />}
-                      </button>
-                      <button
-                        type="button"
-                        className="studio-tab-close"
-                        aria-label={`关闭标签：${name}`}
-                        title="关闭标签（不会终止运行，工作流文件保留）"
-                        onClick={(event) => requestCloseTab(id, event.currentTarget)}
-                      >
-                        <Icon name="x-lg" size={11} />
-                      </button>
-                    </div>
-                  );
-                })}
-                {!snapshot && !openTabs.length && <span className="studio-tabs-empty">没有打开的工作流标签</span>}
-              </div>
-            </div>
-            {(source || expanded) && (
-              <button
-                type="button"
-                className="proj-btn"
-                aria-pressed={!!expanded}
-                disabled={mode === 'starting' || !!skillPrompt}
-                onClick={toggleOverview}
-              >
-                工作流全览
-              </button>
-            )}
-            {mode === 'snapshot' && snapshot ? (
-              <div className="studio-actions studio-snapshot-actions">
-                <span className="proj-btn studio-snapshot-badge" role="status">
-                  <Icon name="lock" size={13} /> 只读快照 ·{' '}
-                  {snapshotRecordedLive ? '记录时状态 ' : ''}
-                  {snapshotStatus ? snapshotStatus : '读取中'}
-                </span>
-                <button type="button" className="proj-btn" onClick={closeSnapshot}>
-                  <Icon name="arrow-left" size={13} /> 返回
-                </button>
-              </div>
-            ) : mode === 'run' ? (
-              <div className="studio-actions studio-run-actions">
-                <span className="proj-badge studio-run-mode">
-                  <Icon name={activeRunStatusIcon(phase)} size={11} />{' '}
-                  {phase === 'waiting'
-                    ? '等待中'
-                    : phase === 'paused'
-                      ? '已暂停'
-                      : phase === 'cancelling'
-                        ? '终止中'
-                        : '执行中'}
-                </span>
-                <button
-                  type="button"
-                  className="proj-btn danger studio-terminate"
-                  disabled={!!expanded || terminating}
-                  title="终止当前工作流的根运行；用户终端与其他工作流不受影响"
-                  onClick={() => void cancelActiveRun()}
-                >
-                  <Icon name="stop-fill" size={13} /> {terminating ? '终止中' : '终止'}
-                </button>
-              </div>
-            ) : (
-              <div className="studio-actions">
-                <button
-                  type="button"
-                  className="proj-btn"
-                  disabled={locked || !activeState || !activeState.canUndo || activeState.busy}
-                  aria-label="撤销"
-                  title="撤销（Ctrl / ⌘ + Z）"
-                  onClick={() => actionsRef.current.get(activeId ?? '')?.undo()}
-                >
-                  <Icon name="arrow-counterclockwise" size={14} />
-                </button>
-                <button
-                  type="button"
-                  className="proj-btn"
-                  disabled={locked || !activeState || !activeState.canRedo || activeState.busy}
-                  aria-label="重做"
-                  title="重做（Ctrl / ⌘ + Shift + Z）"
-                  onClick={() => actionsRef.current.get(activeId ?? '')?.redo()}
-                >
-                  <Icon name="arrow-clockwise" size={14} />
-                </button>
-                <button
-                  type="button"
-                  className="proj-btn primary"
-                  disabled={locked || !activeWorkflow || !activeState || activeState.busy}
-                  title="保存当前工作流"
-                  onClick={() => void actionsRef.current.get(activeId ?? '')?.save('save')}
-                >
-                  <Icon name="check-lg" size={13} /> {activeState?.dirty ? '保存*' : '保存'}
-                </button>
-                {git.reason && (
-                  <button type="button" className="proj-btn" title={git.reason} disabled={!!expanded}
-                    onClick={() => { updateBottomTab('pending'); updateBottomCollapsed(false); }}>
-                    Git 待处理
-                  </button>
-                )}
-                <button
-                  type="button"
-                  className="proj-btn studio-run-btn"
-                  disabled={locked || !!starting || !!git.reason || git.busy || !activeWorkflow || !activeState || activeState.busy}
-                  title={git.reason || (
-                    mode === 'starting'
-                      ? '正在启动，请等待确认'
-                      : activeState?.dirty
-                        ? '保存当前工作流并运行'
-                        : '运行已保存的工作流'
-                  )}
-                  onClick={() => startWorkflow()}
-                >
-                  <Icon name="play-fill" size={13} />{' '}
-                  {mode === 'starting' ? '正在启动…' : activeState?.dirty ? '保存并运行' : '运行'}
-                </button>
-              </div>
-            )}
-          </div>
-        )}
-        <div className="studio-content">
-          {!project ? (
-            !projectError ? (
-              <p className="studio-state" role="status">
-                正在读取工程…
-              </p>
-            ) : (
-              <div className="studio-state">
-                <h2>无法打开工程</h2>
-                <p className="proj-alert" role="alert">
-                  {projectError}
-                </p>
-                <div className="studio-state-actions">
-                  <button
-                    type="button"
-                    className="proj-btn"
-                    onClick={() => {
-                      setProjectError('');
-                      void loadProject().catch((error) => {
-                        setProjectError(describeProjectError(error, 'open'));
-                      });
-                    }}
-                  >
-                    重试
-                  </button>
-                  <button type="button" className="proj-btn" onClick={onWelcome}>
-                    返回欢迎页
-                  </button>
-                </div>
-              </div>
-            )
-          ) : (
-            <>
-              <section
-                className="studio-workspace"
-                id="studio-editor-panel"
-                role="tabpanel"
-                aria-labelledby={snapshot ? 'studio-snapshot-tab' : activeId ? 'studio-tab-' + activeId : undefined}
-                hidden={!workspaceView}
-              >
-                <div className="studio-workarea">
-                  <div className="studio-canvas-area">
-                    <div className="studio-canvas-stage">
-                      <div
-                        className="studio-editor-pane"
-                        hidden={!!snapshot || teamVisible}
-                      >
-                        {!resources && !resourcesError ? (
-                          <p className="studio-state" role="status">
-                            正在读取节点目录与本机资源…
-                          </p>
-                        ) : resourcesError ? (
-                          <div className="studio-state">
-                            <h2>无法进入编辑器</h2>
-                            <p className="proj-alert" role="alert">
-                              {resourcesError}
-                            </p>
-                            <div className="studio-state-actions">
-                              <button
-                                type="button"
-                                className="proj-btn"
-                                onClick={() => void reloadResources()}
-                              >
-                                重试
-                              </button>
-                            </div>
-                          </div>
-                        ) : openTabs.length && resources ? (
-                          <div className="studio-canvas-stack">
-                            {openTabs.map((id) => {
-                              const workflow = workflowsById.get(id);
-                              if (!workflow) return null;
-                              const active = id === activeId;
-                              const editing = active && !snapshot;
-                              return (
-                                <div
-                                  key={id}
-                                  className="studio-tab-pane main"
-                                  data-editor-pane={id}
-                                  hidden={!editing}
-                                >
-                                  <Editor
-                                    key={id + ':' + (reloads[id] ?? 0)}
-                                    initial={workflow}
-                                    catalog={catalog!}
-                                    types={nodeTypes!}
-                                    project={editorProjectFor(workflow)}
-                                    embedded
-                                    visible={editing && !snapshot && !teamVisible}
-                                    active={workspaceView && editing && !locked}
-                                    pane={id}
-                                    locked={active ? locked : !!overviews[id] || starting===id || !!project.runs.find(r=>r.workflowId===id && r.live!==false && isActivePhase(runPhase(r.status)))}
-                                    allowLaunch={editing && mode === 'edit' && !teamVisible}
-                                    projection={editing ? projection : undefined}
-                                    navigation={editing ? (teamVisible ? null : navigation) : null}
-                                    statusOverlay={editing ? editOverlay : undefined}
-                                    onEnterNode={
-                                      id === activeId
-                                        ? (nodeId, kind, enterDraft) =>
-                                            handleEditorEnter(id, nodeId, kind, enterDraft)
-                                        : undefined
-                                    }
-                                    onState={(state) => updateEditorState(id, state)}
-                                    bindActions={bindActionsFor(id)}
-                                  />
-                                </div>
-                              );
-                            })}
-                          </div>
-                        ) : (
-                          <div className="studio-state">
-                            <h2>
-                              {project.workflows.length ? '没有打开的工作流标签' : '这个工程还没有工作流'}
-                            </h2>
-                            <p>
-                              {project.workflows.length
-                                ? '从左侧“工作流”列表打开一个标签；关闭标签不会删除工作流文件。'
-                                : '可以新建空白工作流，也可以选择模板创建工作流。'}
-                            </p>
-                            <div className="studio-state-actions">
-                              {project.workflows.length > 0 && (
-                                <button
-                                  type="button"
-                                  className="proj-btn"
-                                  onClick={() => openWorkflow(project.workflows[0].id)}
-                                >
-                                  打开首个工作流
-                                </button>
-                              )}
-                              <button
-                                type="button"
-                                className="proj-btn primary"
-                                onClick={(event) => openNewWorkflow(event.currentTarget)}
-                              >
-                                <Icon name="plus-lg" size={14} /> 新建工作流
-                              </button>
-                            </div>
-                          </div>
-                        )}
-                      </div>
-                      {snapshot && (
-                        snapshotLiveView && snapshotFrame ? (
-                          <div className="studio-snapshot-pane" hidden={teamVisible}>
-                            {!teamVisible && navigation}
-                            <Canvas types={nodeTypes??{nodes:[],operators:[],tools:[]}} readOnly
-                              graph={snapshotFrame.graph} onSelect={onSnapshotCanvasSelect} {...projection}/>
-                          </div>
-                        ) : (
-                          <div className="studio-state studio-run-loading">
-                            {snapshotStream.loadingError ? (
-                              <>
-                                <h2>无法读取运行快照</h2>
-                                <p className="proj-alert" role="alert">
-                                  {snapshotStream.loadingError}
-                                </p>
-                                <div className="studio-state-actions">
-                                  <button
-                                    type="button"
-                                    className="proj-btn"
-                                    onClick={() => setRetrySnapshot((value) => value + 1)}
-                                  >
-                                    重试
-                                  </button>
-                                  <button type="button" className="proj-btn" onClick={closeSnapshot}>
-                                    返回
-                                  </button>
-                                </div>
-                              </>
-                            ) : (
-                              <p role="status">正在读取只读快照…</p>
-                            )}
-                          </div>
-                        )
-                      )}
-                      {teamWorkspace}
-                      {!expanded && bottomCollapsed && (
-                        <button
-                          type="button"
-                          className="proj-btn studio-bottom-restore"
-                          onClick={() => updateBottomCollapsed(false)}
-                        >
-                          <Icon name="chevron-up" size={13} /> 展开底部面板
-                        </button>
-                      )}
-                    </div>
-                    {!snapshot && mode==='run' && activeStream.loadingError && (
-                      <button className="proj-btn" onClick={()=>activeStream.refresh()}>重试 · {activeStream.loadingError}</button>
-                    )}
-                    {!expanded && <SideCard
-                      collapsed={visibleCardCollapsed}
-                      tab={cardTab}
-                      project={project}
-                      projectId={projectId}
-                      catalog={catalog}
-                      types={nodeTypes}
-                      mode={mode}
-                      inlineGraph={!localFrame ? local?.graph : undefined}
-                      frames={snapshot?snapshotFrameList:runFrameList}
-                      snapshot={!!snapshot}
-                      locked={locked}
-                      state={activeState}
-                      actions={activeId ? actionsRef.current.get(activeId) : undefined}
-                      runId={snapshot ? snapshot.runId : boundRunId}
-                      view={cardView}
-                      frameId={localFrame?.id??display.frameId}
-                      selected={cardSelected}
-                      edge={cardEdge}
-                      lastView={mode === 'edit' || mode === 'starting' ? lastView : undefined}
-                      refreshKey={
-                        snapshot ? (snapshotLiveView?.version ?? 0) : (activeStreamView?.version ?? 0)
-                      }
-                      live={liveActive && activeStream.online}
-                      online={activeStream.online}
-                      fragments={activeStream.fragments}
-                      gitRefreshKey={gitRefreshKey}
-                      panelRef={card}
-                      onTab={(tab) => {
-                        followDiscussion.current = undefined;
-                        updateCardTab(tab);
-                      }}
-                      onCollapse={() => {
-                        followDiscussion.current = undefined;
-                        if (teamVisible) updateTeamView({ cardOpen: false });
-                        else updateCardCollapsed(true);
-                      }}
-                      onSelect={selectCardNode}
-                      onEnter={enterViewNode}
-                      team={teamCard}
-                    />}
-                    {!expanded && visibleCardCollapsed && (
-                      <button
-                        type="button"
-                        className="studio-card-restore"
-                        aria-label="展开右侧卡片"
-                        title="展开右侧卡片"
-                        onClick={() => teamVisible ? updateTeamView({ cardOpen: true }) : updateCardCollapsed(false)}
-                      >
-                        <Icon name="chevron-left" size={14} /> 卡片
-                      </button>
-                    )}
-                    {!expanded && !snapshot && mode === 'run' && activeQuestion && activeId && (
-                      <QuestionCard
-                        key={questionCardKey(activeQuestion)}
-                        item={activeQuestion}
-                        workflowId={activeId}
-                        canAnswer={activeStreamView?.live === true && !activeStream.loadingError && !terminating}
-                        onClose={() => dismissQuestion(activeQuestion)}
-                        onRefresh={refreshActiveRun}
-                      />
-                    )}
-                  </div>
-                </div>
-                <BottomPanel
-                  catalog={catalog}
-                  git={git}
-                  collapsed={!!expanded || bottomCollapsed}
-                  project={project}
-                  projectId={projectId}
-                  nodes={nodeTypes}
-                  tab={bottomTab}
-                  onTab={updateBottomTab}
-                  onCollapse={() => updateBottomCollapsed(true)}
-                  onOpenPage={goPage}
-                  run={snapshot ? snapshotLiveView : activeStreamView}
-                  snapshot={!!snapshot}
-                  validation={mode === 'edit' ? activeState?.validation : undefined}
-                  onRefreshRun={refreshActiveRun}
-                  onOpenPending={openPendingItem}
-                  onFocusRun={focusRun}
-                />
-              </section>
-              {view === 'templates' && (
-                resources && catalog && nodeTypes ? (
-                  <WorkflowTemplates
-                    project={project}
-                    templates={resources.catalog.workflows}
-                    catalog={catalog}
-                    types={nodeTypes}
-                    create={openNewWorkflow}
-                    refresh={reloadResources}
-                    error={resourcesError}
-                  />
-                ) : <div className="lib-page">{resourcesError || '正在读取工作流模板…'}
-                  {resourcesError && <button className="proj-btn" onClick={reloadResources}>重试</button>}
-                </div>
-              )}
-              {(view === 'agents' || editingAgent) && (
-                <AgentLibrary hidden={view !== 'agents'} onEditing={setEditingAgent}
-                  project={project} catalog={catalog} onReloadProject={reloadProject} />
-              )}
-              {view === 'tools' && (
-                <ToolLibrary
-                  projectId={projectId}
-                  requestedTab={repair?.toolTab}
-                  onRepairOpened={() => setRepair(undefined)}
-                />
-              )}
-              {moduleSelection && catalog && nodeTypes && (
-                <ModuleEditor
-                  selection={moduleSelection}
-                  editorRef={moduleEditor}
-                  active={editingModule}
-                  projectId={projectId}
-                  catalog={catalog}
-                  types={nodeTypes}
-                  onClose={() => setModuleSelection(undefined)}
-                  onSaved={reloadProject}
-                />
-              )}
-              {view === 'modules' && !moduleSelection && (
-                <ModuleLibrary
-                  onEdit={setModuleSelection}
-                  project={project}
-                  catalog={catalog}
-                  types={nodeTypes}
-                  onReloadProject={reloadProject}
-                />
-              )}
-              {view === 'runs' && !runId && !snapshot && (
-                <RunHistory
-                  projectId={projectId}
-                  workflowNames={new Map(sidebarWorkflows.map((row) => [row.id, workflowDisplayName(row)]))}
-                  onOpenRun={(id) => void openRunTarget(id)}
-                  onOpenWorkflow={goWorkflow}
-                />
-              )}
-            </>
-          )}
-        </div>
-      </div>
-      {!snapshot && pendingInteraction && mode !== 'snapshot' && (
-        pendingInteraction.kind === 'shell_approval' ? (
-          <ShellApproval
-            key={pendingInteraction.id}
-            item={pendingInteraction}
-            queued={shellQueueCount}
-            online={activeStream.online}
-            forbidden={activeStreamView?.shell?.effective === 'deny'}
-            automatic={activeStreamView?.shell?.effective === 'allow'}
-            dismiss={() => setPendingTarget(undefined)}
-            refresh={refreshActiveRun}
-          />
-        ) : (
-          <PendingInteraction
-            key={pendingInteraction.id}
-            item={pendingInteraction}
-            online={activeStream.online}
-            onClose={() => setPendingTarget(undefined)}
-            refresh={refreshActiveRun}
-          />
-        )
-      )}
-      {(settings || settingsRoute) && (
-        <SettingsDialog
-          initialPage={settings ?? (routeView === 'models' ? 'models' : 'project')}
-          models={project ? (
-            <ModelSettings
-              providerToRepair={repair?.providerId}
-              onRepairOpened={() => setRepair(undefined)}
-              project={project}
-              catalog={catalog}
-              resourcesError={resourcesError}
-              onReloadResources={reloadResources}
-              onReloadProject={reloadProject}
-              onProjectUpdate={(next) => setProject(next)}
-            />
-          ) : <p role="status">{projectError || '正在读取工程…'}</p>}
-          trigger={settingsTrigger}
-          onClose={() => {
-            setRepair(undefined);
-            setSettings(undefined);
-            // Leaving settings from a run deep link returns to the workflow hash so a refresh
-            // does not reopen the snapshot that settings closed.
-            if (settingsRoute || runId) goWorkflow();
-          }}
-        >
-          {project ? (
-            <ProjectSettings
-              projectId={projectId}
-              project={project}
-              catalog={catalog}
-              tools={nodeTypes?.tools}
-              onProjectUpdate={(next) => setProject(next)}
-              onReloadProject={reloadProject}
-              onReloadResources={reloadResources}
-            />
-          ) : (
-            <p role="status">{projectError || '正在读取工程…'}</p>
-          )}
-        </SettingsDialog>
-      )}
-      {guard && (
-        <UnsavedDialog
-          trigger={guardTrigger}
-          workflowName={guardName}
-          message={
+  const workflowTabs: WorkflowTabModel[] = openTabs.flatMap((id) => {
+    const workflow = workflowsById.get(id);
+    if (!workflow) return [];
+    const name = workflowDisplayName(workflow);
+    const badge = workflowRunBadge(
+      project?.runs ?? [],
+      id,
+      bindings[id] ? { runId: bindings[id] } : undefined,
+    );
+    const dirtyTab = dirtyFor(id);
+    const badgeText = workflowRunBadgeText(badge);
+    return [
+      {
+        id,
+        name,
+        active: id === activeId,
+        title:
+          name +
+          (dirtyTab ? ' · 有未保存的更改' : '') +
+          (badge.pending || badge.active ? ' · ' + badgeText : ''),
+        dirty: dirtyTab,
+        pending: badge.pending,
+        badgeText,
+        activeRun: badge.active,
+        failedRun: badge.failed,
+        runStatus: badge.status,
+      },
+    ];
+  });
+  const tabsValue = snapshot ? SNAPSHOT_TAB_VALUE : (activeId ?? '');
+  const workflowNames = new Map(sidebarWorkflows.map((row) => [row.id, workflowDisplayName(row)]));
+
+  const mainModel: WorkbenchMainModel = {
+    view,
+    projectId,
+    project,
+    projectError,
+    onRetryProject: () => {
+      setProjectError('');
+      void loadProject().catch((error) => {
+        setProjectError(describeProjectError(error, 'open'));
+      });
+    },
+    onWelcome,
+    resources,
+    resourcesError,
+    catalog,
+    nodeTypes,
+    reloadResources,
+    openTabs,
+    workflowsById,
+    workflowNames,
+    card,
+    activeId,
+    snapshot,
+    snapshotLiveView,
+    snapshotFrame,
+    snapshotLoadingError: snapshotStream.loadingError,
+    snapshotFrameList,
+    onRetrySnapshot: () => setRetrySnapshot((value) => value + 1),
+    closeSnapshot,
+    teamVisible,
+    teamWorkspace,
+    navigation,
+    projection,
+    expanded: !!expanded,
+    starting,
+    locked,
+    reloads,
+    editorProjectFor,
+    handleEditorEnter,
+    updateEditorState,
+    bindActionsFor,
+    overviews,
+    activeState,
+    activeActions: activeId ? actionsRef.current.get(activeId) : undefined,
+    editOverlay,
+    mode,
+    workspaceView,
+    bottomCollapsed,
+    bottomTab,
+    updateBottomCollapsed,
+    updateBottomTab,
+    goPage,
+    openPendingItem,
+    focusRun,
+    git,
+    gitRefreshKey,
+    activeStream,
+    activeStreamView,
+    liveActive,
+    boundRunId,
+    lastView,
+    cardTab,
+    visibleCardCollapsed,
+    cardSelected,
+    cardEdge,
+    cardView,
+    cardFrames: snapshot ? snapshotFrameList : runFrameList,
+    inlineGraph: !localFrame ? local?.graph : undefined,
+    localFrameId: localFrame?.id,
+    displayFrameId: display.frameId,
+    cardLive: liveActive && activeStream.online,
+    cardOnline: activeStream.online,
+    teamCard,
+    activeQuestion,
+    terminating,
+    dismissQuestion,
+    refreshActiveRun,
+    onCardTab: (tab) => {
+      followDiscussion.current = undefined;
+      updateCardTab(tab);
+    },
+    onCardCollapse: () => {
+      followDiscussion.current = undefined;
+      if (teamVisible) updateTeamView({ cardOpen: false });
+      else updateCardCollapsed(true);
+    },
+    onRestoreCard: () =>
+      teamVisible ? updateTeamView({ cardOpen: true }) : updateCardCollapsed(false),
+    onSnapshotCanvasSelect,
+    enterViewNode,
+    selectCardNode,
+    editingAgent,
+    setEditingAgent,
+    moduleSelection,
+    moduleEditor,
+    editingModule,
+    setModuleSelection,
+    repair,
+    setRepair,
+    openWorkflow,
+    openNewWorkflow,
+    openRunTarget,
+    goWorkflow,
+    reloadProject,
+  };
+
+  const dialogsModel: WorkbenchDialogsModel = {
+    pendingInteraction:
+      !snapshot && pendingInteraction && mode !== 'snapshot'
+        ? {
+            item: pendingInteraction,
+            queued: shellQueueCount,
+            online: activeStream.online,
+            forbidden: activeStreamView?.shell?.effective === 'deny',
+            automatic: activeStreamView?.shell?.effective === 'allow',
+            dismiss: () => setPendingTarget(undefined),
+            refresh: refreshActiveRun,
+          }
+        : undefined,
+    settings:
+      settings || settingsRoute
+        ? {
+            initialPage: settings ?? (routeView === 'models' ? 'models' : 'project'),
+            project,
+            projectError,
+            projectId,
+            catalog,
+            nodeTypes,
+            resourcesError,
+            repair,
+            trigger: settingsTrigger,
+            onRepairOpened: () => setRepair(undefined),
+            onReloadResources: reloadResources,
+            onReloadProject: reloadProject,
+            onProjectUpdate: (next) => setProject(next),
+            onClose: () => {
+              setRepair(undefined);
+              setSettings(undefined);
+              // Leaving settings from a run deep link returns to the workflow hash so a refresh
+              // does not reopen the snapshot that settings closed.
+              if (settingsRoute || runId) goWorkflow();
+            },
+          }
+        : undefined,
+    guard: guard
+      ? {
+          trigger: guardTrigger,
+          workflowName: guardName,
+          message:
             guard.kind === 'project'
               ? `有 ${guard.dirtyIds.length} 个标签包含未保存的更改。保存后继续，或放弃全部更改。`
-              : undefined
-          }
-          onSave={async () => {
-            if (guard.kind === 'tab') {
-              const id = guard.workflowId;
+              : undefined,
+          onSave: async () => {
+            const pending = guard;
+            if (pending.kind === 'tab') {
+              const id = pending.workflowId;
               const ok = (await actionsRef.current.get(id)?.save('save')) ?? false;
               if (!ok) {
                 setGuard(undefined);
@@ -3284,7 +2433,7 @@ export default function ProjectShell({
               closeTabNow(id);
               return true;
             }
-            for (const id of guard.dirtyIds) {
+            for (const id of pending.dirtyIds) {
               const name =
                 editorStatesRef.current[id]?.draft.name ?? workflowsById.get(id)?.value.name ?? id;
               let ok = false;
@@ -3302,83 +2451,264 @@ export default function ProjectShell({
             setGuard(undefined);
             await closeProject();
             return true;
-          }}
-          onDiscard={() => {
+          },
+          onDiscard: () => {
             const target = guard;
             setGuard(undefined);
             if (target.kind === 'tab') closeTabNow(target.workflowId);
             else void closeProject();
-          }}
-          onCancel={() => setGuard(undefined)}
-        />
-      )}
-      {closeState && (
-        <ProjectCloseDialog
-          trigger={closeTrigger}
-          state={closeState}
-          onBack={() => setCloseState(undefined)}
-          onContinue={() => void closeProject(true)}
-          onRetry={() => void closeProject()}
-        />
-      )}
-      {deleteTarget && (
-        <DeleteWorkflowDialog
-          trigger={deleteTrigger}
-          name={editorStates[deleteTarget.id]?.draft.name ?? deleteTarget.value.name}
-          savedName={deleteTarget.value.name}
-          dirty={dirtyFor(deleteTarget.id)}
-          onClose={() => setDeleteTarget(undefined)}
-          onDelete={async () => {
-            const { id, version } = deleteTarget;
+          },
+          onCancel: () => setGuard(undefined),
+        }
+      : undefined,
+    close: closeState
+      ? {
+          trigger: closeTrigger,
+          state: closeState,
+          onBack: () => setCloseState(undefined),
+          onContinue: () => void closeProject(true),
+          onRetry: () => void closeProject(),
+        }
+      : undefined,
+    deleteWorkflow: deleteTarget
+      ? {
+          trigger: deleteTrigger,
+          name: editorStates[deleteTarget.id]?.draft.name ?? deleteTarget.value.name,
+          savedName: deleteTarget.value.name,
+          dirty: dirtyFor(deleteTarget.id),
+          onClose: () => setDeleteTarget(undefined),
+          onDelete: async () => {
+            const target = deleteTarget;
+            const { id, version } = target;
             await projects.removeWorkflow(projectId, id, version);
             if (workflowOrder.includes(id)) {
               const order = workflowOrder.filter((item) => item !== id);
               setWorkflowOrder(order);
               writePref(workflowOrderKey, JSON.stringify(order));
             }
-            setProject((current) => current && {
-              ...current,
-              workflows: current.workflows.filter((workflow) => workflow.id !== id),
-            });
+            setProject(
+              (current) =>
+                current && {
+                  ...current,
+                  workflows: current.workflows.filter((workflow) => workflow.id !== id),
+                },
+            );
             closeTabNow(id, view === 'workflow');
             void reloadProject().catch(() => undefined);
+          },
+        }
+      : undefined,
+    templateSource:
+      templateSource && !locked
+        ? {
+            trigger: menuButton,
+            defaultName: templateSource.name,
+            onClose: () => setTemplateSource(undefined),
+            onSubmitName: async (name) => {
+              const source = templateSource;
+              leaseGuard();
+              if (resources?.catalog.workflows.some((row) => row.value.name === name))
+                throw Error('已有同名模板，请更换模板名称。');
+              const { graph, layout } = source;
+              const saved = await workflowTemplateApi.create({ name, graph, layout });
+              setResources(
+                (current) =>
+                  current && {
+                    ...current,
+                    catalog: {
+                      ...current.catalog,
+                      workflows: [...current.catalog.workflows, saved],
+                    },
+                  },
+              );
+              notify(`已保存模板“${saved.value.name}”。`);
+            },
+          }
+        : undefined,
+    nameDialog: nameDialog
+      ? {
+          trigger: newWorkflowTrigger,
+          defaultName: newWorkflowDefault,
+          mode: nameDialog,
+          templates: resources?.catalog.workflows,
+          initialTemplate: nameDialog === 'create' ? initialTemplate : '',
+          onClose: () => setNameDialog(undefined),
+          onSubmitName:
+            nameDialog === 'create'
+              ? createWorkflow
+              : async (name) => {
+                  if (activeId && name !== newWorkflowDefault)
+                    actionsRef.current.get(activeId)?.rename(name);
+                },
+        }
+      : undefined,
+    skillPrompt: skillPrompt
+      ? {
+          choices: skillPrompt.choices,
+          error: skillPrompt.error,
+          busy: !!starting,
+          repair: '#' + projectPageHash(projectId, 'tools'),
+          onClose: () => setSkillPrompt(undefined),
+          start: (picked) => void startTextRun(skillPrompt.workflowId, picked),
+        }
+      : undefined,
+  };
+
+  return (
+    <SidebarProvider
+      open={!iconsOnly}
+      className="studio-shell flex h-dvh min-w-0 overflow-hidden bg-background text-foreground [--studio-panel-duration:180ms] motion-reduce:[--studio-panel-duration:0ms]"
+      style={
+        {
+          '--sidebar-width': 'var(--studio-side-width, 228px)',
+          '--sidebar-width-icon': '56px',
+        } as CSSProperties
+      }
+    >
+      <WorkbenchSidebar
+        project={project}
+        workflows={sidebarWorkflows}
+        activeId={activeId}
+        view={view}
+        bindings={bindings}
+        editorStates={editorStates}
+        locked={locked}
+        sidebarRef={sidebar}
+        sidebarToggleRef={sidebarToggle}
+        iconsOnly={iconsOnly}
+        narrow={narrow}
+        drawer={drawer}
+        onDrawerChange={setDrawer}
+        workflowsExpanded={workflowsExpanded}
+        onToggleWorkflows={() => {
+          if (iconsOnly) toggleSidebar();
+          setWorkflowsExpanded(!showWorkflows);
+        }}
+        onToggleSidebar={toggleSidebar}
+        onPreviewSidebarCollapsed={setSidebarCollapsed}
+        onCommitSidebarDrag={commitSidebarDrag}
+        onOpenWorkflow={openWorkflow}
+        onMoveWorkflow={moveSidebarWorkflow}
+        onNewWorkflow={openNewWorkflow}
+        onDeleteWorkflow={(workflow, trigger) => {
+          deleteTrigger.current = trigger;
+          setDeleteTarget(workflow);
+        }}
+        onPage={(target) => goPage(target)}
+        closing={closing}
+        onSettings={(trigger) => {
+          settingsTrigger.current = drawer ? navButton.current : trigger;
+          setDrawer(false);
+          setSettings('general');
+        }}
+        onCloseProject={(trigger) => {
+          if (drawer) setDrawer(false);
+          requestProjectClose(drawer ? navButton.current : trigger);
+        }}
+      />
+      <div className="studio-main flex h-dvh min-w-0 flex-1 flex-col overflow-hidden bg-card" inert={drawer}>
+        <Tabs
+          value={tabsValue}
+          onValueChange={(value) => {
+            const next = String(value);
+            if (next === SNAPSHOT_TAB_VALUE) return;
+            openWorkflow(next);
           }}
-        />
-      )}
-      {templateSource && !locked && (
-        <NewWorkflowDialog
-          mode="template"
-          trigger={menuButton}
-          defaultName={templateSource.name}
-          onClose={() => setTemplateSource(undefined)}
-          onSubmitName={async name => {
-            leaseGuard();
-            if (resources?.catalog.workflows.some(row => row.value.name === name))
-              throw Error('已有同名模板，请更换模板名称。');
-            const { graph, layout } = templateSource;
-            const saved = await workflowTemplateApi.create({ name, graph, layout });
-            setResources(current => current && {
-              ...current,
-              catalog: { ...current.catalog, workflows: [...current.catalog.workflows, saved] },
-            });
-            notify(`已保存模板“${saved.value.name}”。`);
-          }}
-        />
-      )}
-      {nameDialog && (
-        <NewWorkflowDialog
-          trigger={newWorkflowTrigger}
-          defaultName={newWorkflowDefault}
-          onClose={() => setNameDialog(undefined)}
-          mode={nameDialog}
-          templates={resources?.catalog.workflows}
-          initialTemplate={nameDialog === 'create' ? initialTemplate : ''}
-          onSubmitName={nameDialog === 'create' ? createWorkflow : async (name) => {
-            if (activeId && name !== newWorkflowDefault) actionsRef.current.get(activeId)?.rename(name);
-          }}
-        />
-      )}
-      {skillPrompt && <SkillChoices choices={skillPrompt.choices} error={skillPrompt.error} busy={!!starting} repair={'#'+projectPageHash(projectId,'tools')} onClose={()=>setSkillPrompt(undefined)} start={picked=>startTextRun(skillPrompt.workflowId,picked)}/>}
-    </div>
+          className="flex min-h-0 flex-1 flex-col gap-0"
+        >
+          <WorkbenchTopbar
+            narrow={narrow}
+            drawer={drawer}
+            desktop={desktop}
+            project={project}
+            navButtonRef={navButton}
+            onOpenDrawer={() => setDrawer(true)}
+            onMissing={() => {
+              if (!project) return;
+              if (project.missing.every((item) => dependencyRepair(item).page === 'models')) {
+                goPage(
+                  'models',
+                  project.missing.length === 1
+                    ? dependencyRepair(project.missing[0]).target
+                    : undefined,
+                );
+              } else {
+                if (view !== 'workflow') goWorkflow();
+                updateBottomTab('issues');
+                updateBottomCollapsed(false);
+              }
+            }}
+          />
+          {leaseState === 'lost' && (
+            <div className="px-[clamp(14px,2.2vw,22px)] py-1.5">
+              <InlineAlert
+                tone="destructive"
+                action={{ label: '重新取得工程锁', onClick: retryLease }}
+              >
+                {leaseError || '工程已被其他会话占用，当前更改已保留但禁止保存。'}
+              </InlineAlert>
+            </div>
+          )}
+          {workspaceView && project && (
+            <WorkbenchActionBar
+              activeId={activeId}
+              activeWorkflow={activeWorkflow}
+              activeState={activeState}
+              locked={locked}
+              expanded={!!expanded}
+              sourceAvailable={!!source}
+              mode={mode}
+              starting={mode === 'starting'}
+              skillPromptOpen={!!skillPrompt}
+              phase={phase}
+              terminating={terminating}
+              snapshot={!!snapshot}
+              snapshotName={snapshotName}
+              snapshotStatus={snapshotStatus}
+              snapshotRecordedLive={snapshotRecordedLive}
+              gitReason={git.reason}
+              gitBusy={git.busy}
+              menuButtonRef={menuButton}
+              tabs={{
+                snapshot: !!snapshot,
+                snapshotName,
+                tabs: workflowTabs,
+                onMove: moveTab,
+                onClose: requestCloseTab,
+              }}
+              onToggleOverview={toggleOverview}
+              onRename={renameActive}
+              onCopy={() => actionsRef.current.get(activeId ?? '')?.openCopy()}
+              onSaveTemplate={() => setTemplateSource(activeState?.draft)}
+              onValidate={() => {
+                void actionsRef.current.get(activeId ?? '')?.save('check');
+              }}
+              onCloseCurrentTab={(trigger) => {
+                if (activeId) requestCloseTab(activeId, trigger);
+              }}
+              onDeleteCurrent={(trigger) => {
+                if (!activeWorkflow) return;
+                deleteTrigger.current = trigger;
+                setDeleteTarget(activeWorkflow);
+              }}
+              onUndo={() => actionsRef.current.get(activeId ?? '')?.undo()}
+              onRedo={() => actionsRef.current.get(activeId ?? '')?.redo()}
+              onSave={() => {
+                void actionsRef.current.get(activeId ?? '')?.save('save');
+              }}
+              onOpenGitPending={() => {
+                updateBottomTab('pending');
+                updateBottomCollapsed(false);
+              }}
+              onStart={() => void startWorkflow()}
+              onCancelRun={() => void cancelActiveRun()}
+              onCloseSnapshot={closeSnapshot}
+            />
+          )}
+          <WorkbenchMain model={mainModel} />
+        </Tabs>
+      </div>
+      <WorkbenchDialogs model={dialogsModel} />
+    </SidebarProvider>
   );
 }
