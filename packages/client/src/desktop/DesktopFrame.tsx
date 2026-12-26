@@ -24,6 +24,7 @@ import {
   type DesktopWindowRole,
   type DesktopWindowState,
 } from './bridge';
+import { applyDesktopAppearance } from '../lib/appearance';
 
 type OpenMenu = { kind: 'menu'; id: string; initial: 'first' | 'last' } | { kind: 'overflow'; initial: 'first' | 'last' };
 
@@ -93,11 +94,9 @@ export function DesktopFrame({
   }, [bridge]);
 
   useEffect(() => {
-    if (windowState?.theme && typeof document !== 'undefined') {
-      document.documentElement.dataset.theme = windowState.theme;
-      document.documentElement.dataset.accent = windowState.accent;
-    }
-  }, [windowState?.theme, windowState?.accent]);
+    if (!windowState) return;
+    applyDesktopAppearance(windowState);
+  }, [windowState]);
 
   useEffect(() => {
     if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return;

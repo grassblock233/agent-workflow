@@ -1,6 +1,6 @@
 import { existsSync } from 'node:fs';
 import { isAbsolute } from 'node:path';
-import { app, clipboard, dialog, ipcMain, shell, type IpcMainInvokeEvent } from 'electron';
+import { app, clipboard, dialog, ipcMain, shell, type IpcMainInvokeEvent, type IpcMainEvent } from 'electron';
 import {
   BRIDGE_CHANNELS,
   type AppInfo,
@@ -85,6 +85,33 @@ export function registerBridgeHandlers(options: RegisterBridgeOptions): void {
       return { ok: false, code: 'THEME_SAVE_FAILED' };
     }
   });
+
+  // 预加载在页面脚本前同步取得首屏外观，事件来源与调用桥接同样核对登记窗口。
+  ipcMain.on(
+    BRIDGE_CHANNELS.initialWindowState,
+    (event: IpcMainEvent) => {
+      let record: WindowRecord | null = null;
+      try {
+        const frame = event.senderFrame;
+        if (frame && frame === event.sender.mainFrame && policy.allow(frame.url)) {
+          record = table.byWebContents(event.sender.id) ?? null;
+        }
+      } catch {
+        record = null;
+      }
+      if (!record) {
+        reject('initialWindowState', 'UNTRUSTED_SENDER');
+        event.returnValue = null;
+        return;
+      }
+      const state = windows.stateOf(record);
+      event.returnValue = {
+        theme: state.theme,
+        themeSource: state.themeSource,
+        accent: state.accent,
+      };
+    },
+  );
 
   ipcMain.handle(
     BRIDGE_CHANNELS.windowState,

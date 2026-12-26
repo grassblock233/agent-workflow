@@ -6,6 +6,7 @@
 export const BRIDGE_CHANNELS = {
   setTheme: 'weave:set-theme',
   windowState: 'weave:window-state',
+  initialWindowState: 'weave:initial-window-state',
   windowAction: 'weave:window-action',
   showWelcome: 'weave:show-welcome',
   activateProject: 'weave:activate-project',
@@ -82,6 +83,9 @@ export type WindowState = {
   themeSource: 'system' | 'light' | 'dark';
   accent: 'gray' | 'green' | 'blue' | 'purple';
 };
+
+/** 加载前脚本读取的首屏外观；与窗口状态同源，只包含配色字段。 */
+export type InitialAppearance = Pick<WindowState, 'theme' | 'themeSource' | 'accent'>;
 
 export type DirectoryChoice =
   | { status: 'selected'; path: string }
@@ -160,6 +164,8 @@ export type ActivateProjectResult = {
 };
 
 export type WeaveBridge = {
+  /** 预加载阶段同步取得，供外置启动脚本在首帧前应用主题。 */
+  initialAppearance?: InitialAppearance;
   setTheme(value: WindowState['themeSource'] | WindowState['accent']): Promise<BridgeResult<void>>;
   windowState(): Promise<BridgeResult<WindowState>>;
   windowAction(action: WindowAction): Promise<BridgeResult<WindowState>>;

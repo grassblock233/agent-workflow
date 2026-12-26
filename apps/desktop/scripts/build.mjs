@@ -117,6 +117,7 @@ function copyTemplates() {
   const source = join(REPO_ROOT, 'templates');
   const target = join(RESOURCES_DIR, 'templates');
   assertNoSymlinks(source);
+  mkdirSync(target, { recursive: true });
   const copied = [];
   const walk = (from, to, rel) => {
     for (const entry of readdirSync(from, { withFileTypes: true })) {
@@ -190,6 +191,7 @@ function copyWeb() {
     throw Error('根 dist 缺少 index.html，请先完成 Web 构建');
   }
   assertNoSymlinks(source);
+  mkdirSync(target, { recursive: true });
   const copied = [];
   const walk = (from, to, rel) => {
     for (const entry of readdirSync(from, { withFileTypes: true })) {
@@ -413,6 +415,7 @@ function buildManifest(metafiles) {
     'host/worker.mjs',
     'host/001.sql',
     'web/index.html',
+    'web/appearance.js',
     'pages/loading.html',
     'pages/fault.html',
     'pages/index.html',
@@ -432,7 +435,7 @@ function buildManifest(metafiles) {
     throw Error('Web 资源缺少脚本或样式');
   }
   const indexHtml = readFileSync(join(RESOURCES_DIR, 'web', 'index.html'), 'utf8');
-  for (const match of indexHtml.matchAll(/(?:src|href)="(\/assets\/[^"]+)"/g)) {
+  for (const match of indexHtml.matchAll(/(?:src|href)="(\/[^"]+)"/g)) {
     const asset = 'web' + match[1];
     if (!files.includes(asset)) throw Error('Web 入口引用了缺失资源：' + match[1]);
   }

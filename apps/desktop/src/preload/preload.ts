@@ -9,6 +9,7 @@ import {
   type DirectoryPurpose,
   type EditAction,
   type FaultAction,
+  type InitialAppearance,
   type RendererRequestResult,
   type RevealItem,
   type WeaveBridge,
@@ -26,6 +27,8 @@ function subscribe<T>(channel: string, listener: (value: T) => void): () => void
 }
 
 const api: WeaveBridge = {
+  initialAppearance:
+    (ipcRenderer.sendSync(BRIDGE_CHANNELS.initialWindowState) as InitialAppearance | null) ?? undefined,
   setTheme: (theme) => ipcRenderer.invoke(BRIDGE_CHANNELS.setTheme, theme) as Promise<BridgeResult<void>>,
   windowState: () => ipcRenderer.invoke(BRIDGE_CHANNELS.windowState) as Promise<BridgeResult<WindowState>>,
   windowAction: (action: WindowAction) =>
