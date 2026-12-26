@@ -479,6 +479,14 @@ try {
   await exitPorts.nth(1).getByRole('button', { name: '上移' }).click();
   assert.equal(await exitPorts.first().getByLabel('端口名称').inputValue(), '代码说明');
   assert.equal(await exitPorts.last().getByLabel('端口名称').inputValue(), '执行结果');
+  await button('添加端口').click();
+  await exitPorts.last().getByLabel('端口名称').fill('临时目标');
+  const removal = exitPorts.first().getByRole('combobox');
+  await removal.selectOption({ label: '改接到 临时目标' });
+  assert.notEqual(await removal.inputValue(), '');
+  await exitPorts.last().getByRole('button', { name: '删除端口' }).click();
+  await exitPorts.nth(2).waitFor({ state: 'detached' });
+  assert.equal(await removal.inputValue(), '');
   await exitPorts.first().getByRole('button', { name: '删除端口' }).click();
   await exitPorts.nth(1).waitFor({ state: 'detached' });
   assert.equal(await exitPorts.getByLabel('端口名称').inputValue(), '执行结果');
