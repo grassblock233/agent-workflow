@@ -158,4 +158,4 @@ Weave 的 React 工作台。主入口导出 [ProjectApp](src/projects/ProjectApp
 
 [工作流全览](../../docs/guides/canvas.md#5-工作流全览)独立布局根草稿或公开运行帧。全览只读，按实例路径保留选中和展开状态。节点路径、类型、排序、边及展开层级决定布局，状态刷新复用坐标。展开编排器时显示同一团队模型生成的团队层，双击进入团队视图；无团队记录时显示说明且不可展开。[端口变更对话框](src/workflow/InterfaceDialog.tsx)收集模板、调用目标与工具参数变化影响的连线，编辑器一次提交配置和连线。退出全览后可在侧卡查看[团队详情](src/run/TeamInspector.tsx)。
 
-输入正文支持放大编辑。记忆池、注释和交互节点的连线规则见[文本图边界](../../docs/backend/modules.md#4-文本图边界)。
+记忆池、注释和交互节点的连线规则见[文本图边界](../../docs/backend/modules.md#4-文本图边界)。

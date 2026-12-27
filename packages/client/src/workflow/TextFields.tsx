@@ -15,10 +15,6 @@ export function InputBody({
   description: string;
   patch: (fields: Values) => void;
 }) {
-  const expanded = useRef<HTMLDialogElement>(null);
-  const body = (rows: number) => (
-    <textarea rows={rows} value={value} onChange={(e) => patch({ value: e.target.value })} />
-  );
   return (
     <>
       <label>
@@ -27,20 +23,8 @@ export function InputBody({
       </label>
       <label>
         {label}
-        {body(8)}
+        <textarea rows={8} value={value} onChange={(e) => patch({ value: e.target.value })} />
       </label>
-      <button type="button" onClick={() => expanded.current?.showModal()}>
-        放大编辑
-      </button>
-      <dialog aria-label={'放大编辑' + label} ref={expanded} style={{ width: 'min(80vw, 900px)' }}>
-        <label>
-          完整{label}
-          {body(22)}
-        </label>
-        <button type="button" onClick={() => expanded.current?.close()}>
-          完成
-        </button>
-      </dialog>
     </>
   );
 }
