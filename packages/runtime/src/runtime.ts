@@ -1485,6 +1485,17 @@ export class Runtime {
     const agent = this.job.agents[ref.id];
     if (agent.scope !== scope) throw Error('FOREIGN_INSTANCE');
     const inv = agent.invocations.find((i) => i.id === ref.invocation)!;
+    if (inv.status === 'failed' && ctx.run.attempts?.some(a =>
+      a.slotId === ctx.slot.id && a.status === 'running' && a.retryOf)) {
+      if (agent.state !== 'idle' || agent.invocations.at(-1) !== inv) throw Error('RECONCILIATION_REQUIRED');
+      // Only discard the unaccepted model request. Accepted exchanges already live in memory.
+      inv.retryOf = inv.pending?.requestId ?? inv.requests.at(-1)?.requestId;
+      delete inv.pending;
+      delete inv.reason;
+      inv.status = 'running';
+      agent.state = 'busy';
+      ctx.save('agent.retry');
+    }
     const wasEnded = ended(inv);
     let paused = false;
     const memberWaits: string[] = [];

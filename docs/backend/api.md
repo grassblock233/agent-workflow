@@ -70,9 +70,9 @@
 
 ## 8. 运行中断、系统暂停与终止
 
-本机 `GET /api/v1/runs/:id/recovery` 只读返回运行版本、状态、人工保持、执行目录、已提交节点、未核对操作、尝试和失败记录。逐项检查 `failures[].actions` 和 `blockers`。多项未处理失败返回 `MULTIPLE_FAILURES`，外部操作不明返回 `RECONCILIATION_REQUIRED`，实例不符合条件返回 `NODE_NOT_RETRYABLE`。工程尚未恢复或缺少必要租约时返回 `PROJECT_RECOVERY_PENDING`，工作区路径复查失败时返回 `WORKSPACE_REVOKED`。历史记录不提供重试动作。
+本机 `GET /api/v1/runs/:id/recovery` 只读返回运行版本、状态、人工保持、执行目录、已提交节点、未核对操作、尝试和失败记录。逐项检查 `failures[].actions` 和 `blockers`。多项未处理失败返回 `MULTIPLE_FAILURES`，外部操作不明返回 `RECONCILIATION_REQUIRED`，实例不符合条件返回 `NODE_NOT_RETRYABLE`。工程尚未恢复或缺少必要租约时返回 `PROJECT_RECOVERY_PENDING`，工作区路径复查失败时返回 `WORKSPACE_REVOKED`。本机历史失败可返回以 `archive/` 开头的失败标识。同工作流已有运行时返回 `RUN_ALREADY_ACTIVE`，缺少评审交接时返回 `MISSING_HANDOFF`，归档还包含未收尾分支时返回 `INCOMPLETE_BRANCH`。当前实例以 `failures[].path` 展示子图路径，以 `slotId` 和 `round` 标识具体执行。
 
-仅对预览允许的实例发送 `POST /api/v1/runs/:id/retry`，使用独立的 `Idempotency-Key`，正文仅含 `expectedVersion`、`failureId`、`mode`（固定为 `retry-node`）。回执包含 `runId`、`version`、`attemptId`、`status`。同键同载荷返回原回执，版本冲突后重新预览并由用户确认。存在人工保持时回执状态仍为 `paused`。适用范围见[失败节点保留与重试](runs.md#24-失败节点保留与重试)。
+仅对预览允许的实例发送 `POST /api/v1/runs/:id/retry`，使用独立的 `Idempotency-Key`，正文仅含 `expectedVersion`、`failureId`、`mode`（固定为 `retry-node`）。活动重试回执包含 `runId`、`version`、`attemptId`、`status`。历史续跑返回新运行摘要和新 `runId`。同键同载荷返回原回执，版本冲突后重新预览并由用户确认。存在人工保持时回执状态仍为 `paused`。适用范围见[失败节点保留与重试](runs.md#24-失败节点保留与重试)。
 
 `model_interrupted` 待办返回原因代码、角色和请求额度，若存在对应请求还会提供请求标识及已上报用量。第一题选择“重新请求”或“结束调用”。第二题可通过 `text` 指定从 1 到 `details.maxOutput` 的十进制整数。重新请求使用最近完整步骤，新额度只在这次调用内生效。中断前的片段不作为下一次工具输入。
 

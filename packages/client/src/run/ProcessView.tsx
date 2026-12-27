@@ -333,13 +333,18 @@ export default function ProcessView({
     </div>
   );
 
+  function spacingKind({ segment }: ProcessRow) {
+    return segment.kind === 'compression' ? 'tools' : segment.kind;
+  }
+
   function rowSpacing(index: number) {
     const { segment, part } = rows[index];
     if (!index || part) return 0;
-    const previous = rows[index - 1].segment.kind;
-    if (previous === 'tools' && segment.kind === 'tools' && !headers.get(segment.id)) return 0;
-    if ((previous === 'tools' && segment.kind === 'text') ||
-        (previous === 'text' && segment.kind === 'tools')) return 6;
+    const previous = spacingKind(rows[index - 1]);
+    const current = spacingKind(rows[index]);
+    if (previous === 'tools' && current === 'tools' && !headers.get(segment.id)) return 0;
+    if ((previous === 'tools' && current === 'text') ||
+        (previous === 'text' && current === 'tools')) return 6;
     return 18;
   }
 
@@ -394,7 +399,7 @@ export default function ProcessView({
     if (segment.kind === 'compression') {
       const count = segment.messages ? segment.messages + ' 条历史消息' : segment.steps + ' 组历史记录';
       return (
-        <section key={key} className="process-segment process-tools">
+        <section key={key} className="process-segment process-tools" style={spacing}>
           {avatar}
           <details className="process-compression"
             onToggle={event => { if (event.currentTarget.open) setFollow(false); }}>

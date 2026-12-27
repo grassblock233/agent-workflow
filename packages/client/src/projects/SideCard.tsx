@@ -173,8 +173,8 @@ function PropertiesTab({
   actions,
   onEnter,
   readonly,
-  runNode,
-  frame,
+  graph,
+  pendingGraph,
   selected,
   mode,
 }: {
@@ -185,8 +185,8 @@ function PropertiesTab({
   actions?: EditorActions;
   onEnter?: (nodeId: string) => void;
   readonly: boolean;
-  runNode?: { id: string; type: string; label?: string; config: Record<string, unknown> };
-  frame?: import('@weave/contracts').PublicFrame;
+  graph?: import('@weave/contracts').Graph;
+  pendingGraph?: boolean;
   selected?: string;
   mode: WorkbenchMode;
 }) {
@@ -251,7 +251,8 @@ function PropertiesTab({
     );
   }
   // Running / snapshot / viewing an execution frame: show the run-time public config read-only.
-  if (!runNode || !frame)
+  const runNode = graph?.nodes.find((node) => node.id === selected);
+  if (!runNode || !graph)
     return (
       <div className="studio-empty">
         <Icon name="sliders" size={20} />
@@ -261,7 +262,7 @@ function PropertiesTab({
   if (runNode.type === 'memory' && (selected ?? '') !== '')
     return <p className="proj-hint">记忆池的访问授权可在运行过程中通过画布查看。</p>;
   const connected = Object.fromEntries(
-    frame.graph.edges
+    graph.edges
       .filter((edge) => edge.kind === 'data' && edge.to[0] === runNode.id)
       .map((edge) => [edge.to[1], true]),
   );
@@ -269,14 +270,15 @@ function PropertiesTab({
     <div className="stack studio-card-stack">
       <PropertyHeading id={runNode.id} running />
       <small>
-        {readonly ? '以下为当时公开配置，只读。' : '以下为本次执行使用的配置，只读；修改草稿请回到编辑状态。'}
+        {pendingGraph ? '子工作流尚未执行，当前配置只读。' : '以下为当时公开配置，只读。'}
       </small>
       <Properties
-        node={runNode as never}
+        node={runNode}
+        nodes={graph.nodes}
         types={types}
         catalog={catalog}
         connected={connected}
-        edges={frame.graph.edges}
+        edges={graph.edges}
         enter={() => onEnter?.(runNode.id)}
         change={() => undefined}
         readOnly
@@ -427,7 +429,6 @@ export default function SideCard({
     if (!frameId) return root;
     return frames?.find(f=>f.id===frameId)??root;
   }, [root, view, frameId,frames]);
-  const runNode = frame?.graph.nodes.find((node) => node.id === selected);
   const overlays = useMemo(() => {
     if (!root || !view) return undefined;
     return nodeStatuses(frame ?? view.graph, view.interactions);
@@ -527,13 +528,14 @@ export default function SideCard({
       locked={locked}
       snapshot={snapshot}
     >
-        {inlineGraph && (activeTab==='properties'||activeTab==='run') && (
+        {inlineGraph && edge !== undefined && (activeTab === 'properties' || activeTab === 'run') && (
           <section className="overview-details stack">
             {activeTab === 'properties' && <p>尚无执行帧</p>}
-            <pre>{JSON.stringify(edge===undefined?inlineGraph.nodes.find(n=>n.id===selected):inlineGraph.edges[edge],null,2)}</pre>
+            <pre>{JSON.stringify(inlineGraph.edges[edge], null, 2)}</pre>
           </section>
         )}
-        {!inlineGraph && activeTab === 'properties' && (
+        {(!inlineGraph || edge === undefined) &&
+          (activeTab === 'properties' || (inlineGraph && !collapsed && activeTab === 'run')) && (
           <PropertiesTab
             projectId={projectId}
             catalog={catalog}
@@ -542,8 +544,8 @@ export default function SideCard({
             actions={actions}
             onEnter={onEnter}
             readonly={locked || snapshot || mode === 'run'}
-            runNode={runNode as never}
-            frame={frame}
+            graph={inlineGraph ?? frame?.graph}
+            pendingGraph={!!inlineGraph}
             selected={selected}
             mode={mode}
           />

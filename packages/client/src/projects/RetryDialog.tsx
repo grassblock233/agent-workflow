@@ -3,6 +3,9 @@ import type { projects } from '../api/projects';
 import { useModalDialog } from './useModalDialog';
 
 const reasons: Record<string, string> = {
+  INCOMPLETE_BRANCH: '另一个分支尚未结束，归档中缺少继续该分支的上下文。',
+  RUN_ALREADY_ACTIVE: '此工作流已有运行，请先处理已有运行。',
+  MISSING_HANDOFF: '缺少开发团队的交接记录，无法从评审继续。',
   WORKSPACE_REVOKED: '请检查工作区目录和访问授权。',
   PROJECT_RECOVERY_PENDING: '请先恢复工程并取得运行租约。',
   RECONCILIATION_REQUIRED: '请先在操作记录中核对外部操作。',
@@ -29,14 +32,17 @@ export default function RetryDialog({ preview, busy, onClose, onRetry }: Props) 
       <div className="proj-dialog-layout">
         <header className="proj-dialog-head">
           <h2 id="retry-title" tabIndex={-1}>{target ? '执行失败，可重试' : '需要核对'}</h2>
-          <p>保留现场会占用磁盘和运行名额。终止后无法继续。</p>
+          <p>{preview.failures.some(f => f.failureId.startsWith('archive/'))
+            ? '原记录保持不变。新运行从失败节点开头执行，可能重复该节点的工具调用。'
+            : '保留已完成的步骤和原输入，继续执行后续节点。'}</p>
         </header>
         <div className="proj-dialog-body">
+          {!preview.failures.some(f => f.status === 'pending') && <p>没有找到可恢复的失败实例，请检查运行记录及轮次。</p>}
           {preview.failures.map(f => {
             const a = preview.attempts.find(item => item.id === f.attemptId);
             return <section key={f.failureId}>
-              <strong>{f.nodeId} · 第 {f.round} 轮 · 第 {a?.number} 次尝试</strong>
-              <p>{f.phase === 'publish' ? '输出校验失败' : '执行异常'} · {f.code} · {a?.executorVersion}</p>
+              <strong>{f.path ?? f.nodeId} · 第 {f.round} 轮{a && <> · 第 {a.number} 次尝试</>}</strong>
+              <p>{f.phase === 'publish' ? '输出校验失败' : '执行异常'} · {f.code}{a && <> · {a.executorVersion}</>}</p>
               <p>{new Date(f.occurredAt).toLocaleString()}</p>
               {f.status === 'pending' && f.blockers.map(code =>
                 <p key={code} className="proj-alert">{reasons[code] ?? code}</p>)}

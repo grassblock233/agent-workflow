@@ -374,27 +374,31 @@ export function createWorkflow(opts: Options) {
     checkpoint(run, 'node.' + s.status, s);
   }
 
+  function retryHandler(node: Node) {
+    return node.type === 'agent' ? { ...handlers(node), executorVersion: 'agent' } : computation(node);
+  }
+
   function retryTarget(run: Run, failureId: string) {
     const pending = run.failures?.filter(x => x.status === 'pending') ?? [];
     if (run.status !== 'paused' || run.root.status !== 'running') throw Error('INVALID_STATE');
     if (pending.length > 1) throw Error('MULTIPLE_FAILURES');
     const failure = pending[0];
-    if (!failure || failure.failureId !== failureId || failure.frameId !== run.root.id)
+    const target = [...frames(run.root)].find(f => f.id === failure?.frameId);
+    if (!failure || failure.failureId !== failureId || target?.status !== 'running')
       throw Error('NODE_NOT_RETRYABLE');
-    const slot = run.root.slots[failure.nodeId];
-    const node = run.root.graph.nodes.find(n => n.id === failure.nodeId);
+    const slot = target.slots[failure.nodeId];
+    const node = target.graph.nodes.find(n => n.id === failure.nodeId);
     const previous = run.attempts?.filter(a => a.slotId === failure.slotId).at(-1);
     const evidence = run.recoveryInputs?.[failure.slotId];
     if (!slot || !node || !previous || !evidence?.initialState || !evidence.input ||
         previous.id !== failure.attemptId || previous.status !== 'failed' || previous.graphRevision !== 0 ||
-        previous.frameId !== run.root.id || previous.nodeId !== node.id || previous.round !== slot.round ||
-        slot.id !== failure.slotId || slot.round !== failure.round || slot.round !== 1 ||
-        slot.status !== 'failed' || slot.output !== undefined || slot.child || run.root.edits?.length ||
-        run.root.graph.edges.some(e => e.kind === 'feedback') ||
+        previous.frameId !== target.id || previous.nodeId !== node.id || previous.round !== slot.round ||
+        slot.id !== failure.slotId || slot.round !== failure.round ||
+        slot.status !== 'failed' || slot.output !== undefined || slot.child || target.edits?.length ||
         stable(slot.input) !== stable(evidence.input)) throw Error('NODE_NOT_RETRYABLE');
-    const handler = computation(node);
+    const handler = retryHandler(node);
     if (!handler || handler.version !== previous.handlerVersion) throw Error('INCOMPATIBLE_CHECKPOINT');
-    check(run.root.graph, run.root.input);
+    check(target.graph, target.input);
     checkValues(shape(node, handlers).inputs, evidence.input, false, records);
     return { failure, slot, previous, handler };
   }
@@ -429,11 +433,11 @@ export function createWorkflow(opts: Options) {
       const frame = [...frames(run.root)].find(f => f.id === attempt.frameId);
       const node = frame?.graph.nodes.find(n => n.id === attempt.nodeId);
       const slot = frame?.slots[attempt.nodeId];
-      const handler = node && computation(node);
+      const handler = node && retryHandler(node);
       if (!handler || handler.version !== attempt.handlerVersion || !slot || slot.id !== attempt.slotId ||
           (frame?.edits?.length ?? 0) !== attempt.graphRevision || slot.round !== attempt.round ||
           !run.recoveryInputs?.[slot.id]) throw Error('INCOMPATIBLE_CHECKPOINT');
-      if (attempt.status === 'running') {
+      if (attempt.status === 'running' && node?.type !== 'agent') {
         retain(run, slot, attempt, 'execute', 'INTERRUPTED');
         interrupted.push(slot);
       }
@@ -506,19 +510,38 @@ export function createWorkflow(opts: Options) {
     s.status = 'expanded';
   }
   async function perform(run: Run, f: Frame, n: Node, s: Slot, signal: AbortSignal, checkpoint: typeof save, exit?: Handler['execute']) {
+    const agent = n.type === 'agent';
+    const retry = agent && run.attempts?.find(a => a.slotId === s.id &&
+      (a.status === 'queued' || a.status === 'running'));
+    if (retry) {
+      retry.status = 'running';
+      retry.startedAt ??= new Date().toISOString();
+    }
+    const failed = (reason: string) => {
+      if (!agent || s.child || s.output !== undefined) return fail(run, f, s, reason);
+      const attempt: Attempt = retry || {
+        id: randomUUID(), slotId: s.id, frameId: f.id, nodeId: n.id, round: s.round,
+        number: 1, handlerVersion: handlers(n).version, executorVersion: 'agent',
+        graphRevision: f.edits?.length ?? 0, status: 'running',
+      };
+      if (!retry) (run.attempts ??= []).push(attempt);
+      retain(run, s, attempt, 'execute', reason);
+    };
     const ctx: Execution = {
       run,
       frame: f,
       slot: s,
       node: n,
-      input: s.input!,
+      input: agent ? structuredClone(s.input!) : s.input!,
       signal,
       save: (e = 'node.checkpoint') => checkpoint(run, e, s),
       paused: () =>
         !!opts.stopping?.() || run.status === 'pausing' || run.status === 'paused' || f.status !== 'running',
     };
+    let returned = false;
     try {
       const result = await (exit ? exit(ctx) : handlers(n).execute(ctx));
+      returned = true;
       if (signal.aborted || run.status === 'cancelling') s.status = 'cancelled';
       else if (!result || typeof result !== 'object') throw Error('INVALID_OUTCOME');
       else if (result.status === 'completed') publish(run, f, n, s, result.output);
@@ -562,11 +585,24 @@ export function createWorkflow(opts: Options) {
         s.status = 'expanded';
       } else if (result.status === 'expand') expand(run, s, result, f.policy);
       else if (result.status === 'failed' || result.status === 'blocked')
-        fail(run, f, s, result.reason, result.status === 'blocked');
+        result.status === 'blocked' ? fail(run, f, s, result.reason, true) : failed(result.reason);
       else throw Error('INVALID_OUTCOME');
     } catch (error) {
       if (signal.aborted) s.status = 'cancelled';
-      else fail(run, f, s, (error as Error).message);
+      else if (returned) fail(run, f, s, (error as Error).message);
+      else failed((error as Error).message);
+    }
+    if (agent && (s.status === 'completed' || s.output !== undefined || f.slots[n.id] !== s)) {
+      if (run.recoveryInputs) {
+        delete run.recoveryInputs[s.id];
+        if (!Object.keys(run.recoveryInputs).length) delete run.recoveryInputs;
+      }
+      if (retry) {
+        retry.status = 'completed';
+        retry.endedAt = new Date().toISOString();
+      }
+      for (const failure of run.failures ?? [])
+        if (failure.slotId === s.id && failure.status === 'retrying') failure.status = 'resolved';
     }
     checkpoint(run, 'node.' + s.status, s);
   }
@@ -700,8 +736,12 @@ export function createWorkflow(opts: Options) {
               break;
             default: {
               const pure = !exit && computation(n);
-              if (!pure && run.recoveryInputs?.[s.id]) throw Error('INCOMPATIBLE_CHECKPOINT');
+              if (!pure && n.type !== 'agent' && run.recoveryInputs?.[s.id]) throw Error('INCOMPATIBLE_CHECKPOINT');
               const work = (pure ? compute(run, f, n, s, pure, controller.signal, checkpoint) : (() => {
+                if (n.type === 'agent') {
+                  (run.recoveryInputs ??= {})[s.id] ??= structuredClone({ input, initialState: s.state });
+                  s.input = structuredClone(run.recoveryInputs[s.id].input);
+                }
                 s.status = 'running';
                 checkpoint(run, 'node.claimed', s);
                 return perform(run, f, n, s, controller.signal, checkpoint, exit);

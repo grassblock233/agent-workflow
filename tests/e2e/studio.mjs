@@ -1172,11 +1172,10 @@ try {
   await button('撤销').click();
   const multiline = '甲行\n\n  乙行\n丙行';
   await page.locator('.studio-tab-pane:visible .react-flow__node[data-id="in"]').click();
-  await button('放大编辑').click();
-  const expanded = page.getByRole('dialog', { name: '放大编辑输入正文' });
-  await expanded.getByLabel('完整输入正文').fill(multiline);
-  await expanded.getByRole('button', {name:'完成'}).click();
-  assert.equal(await page.getByRole('textbox',{name:'输入正文',exact:true}).inputValue(),multiline);
+  const inputBody = page.getByRole('textbox', { name: '输入正文', exact: true });
+  await inputBody.fill(multiline);
+  assert.equal(await button('放大编辑').count(), 0);
+  assert.equal(await inputBody.inputValue(), multiline);
   const previous = await page.locator('.studio-bottom-title small').allTextContents();
   await button('保存并运行').click();
   assert.equal(await runForm.count(), 0);

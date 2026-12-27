@@ -5,6 +5,20 @@ import { mkdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { serviceDirectory } from '../fixtures/service-directory';
 
+test('旧失败记录缺失尝试信息时创建新运行，保留上游和原记录', t => {
+  const { root } = serviceDirectory(t, 'archive-retry-');
+  mkdirSync(join(root, 'project'));
+  function start(stage: string, id = '') {
+    execFileSync(process.execPath, ['--import', 'tsx', 'tests/fixtures/retry-process.ts', root, stage, id]);
+    return JSON.parse(readFileSync(join(root, stage), 'utf8'));
+  }
+  const first = start('broken');
+  const next = start('archive', first.view.id);
+  assert.equal(next.view.status, 'completed');
+  assert.deepEqual(next.view.output, { text: 'DCAxBx' });
+  assert.equal(readFileSync(join(root, 'calls'), 'utf8'), 'ABCCD');
+});
+
 test('修复后重启保留失败槽位、原输入和上游提交，不自动重试', t => {
   const { root } = serviceDirectory(t, 'node-retry-');
   mkdirSync(join(root, 'project'));

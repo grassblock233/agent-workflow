@@ -588,6 +588,10 @@ async function schedule(
 async function closeTeam(rt: TeamRuntime, b: ExecutionBoard, reason = '团队关闭') {
   const t = b.teams.at(-1);
   if (!t || t.status === 'closed') return;
+  if (b.archivedHandoff) {
+    t.status = 'closed';
+    return;
+  }
   await stopTeam(rt, b, t, reason);
   for (const m of t.members) {
     await rt.releaseRole(m.instance, b.slot);
@@ -625,9 +629,10 @@ export async function executeTeam(rt: TeamRuntime, ctx: Execution): Promise<Outc
     if (b.design !== design) throw Error('DESIGN_CHANGED');
     const scope = b.reviews?.at(-1)?.scope;
     await closeTeam(rt, b, '团队交接');
-    if (scope) {
+    if (scope || b.archivedHandoff) {
       b.revisionScope = scope;
-      await rt.releaseRole(b.instance, b.scope);
+      if (!b.archivedHandoff) await rt.releaseRole(b.instance, b.scope);
+      delete b.archivedHandoff;
       b.instance = rt.createRole({ ...ctx.slot, id: b.scope }, supervisor(rt, ctx));
     }
     b.slot = ctx.slot.id;
@@ -675,7 +680,7 @@ export async function exitTeams(rt: TeamRuntime, ctx: Execution): Promise<Outcom
   for (const b of rt.job.boards ?? []) {
     if (b.run !== ctx.run.id || b.frame !== ctx.frame.id || ctx.frame.slots[b.owner]?.id !== b.slot) continue;
     await closeTeam(rt, b);
-    await rt.releaseRole(b.instance, b.scope);
+    if (!b.archivedHandoff) await rt.releaseRole(b.instance, b.scope);
   }
   return { status: 'completed', output: ctx.input };
 }
