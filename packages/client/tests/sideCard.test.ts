@@ -222,6 +222,22 @@ test('属性页在编辑态可编辑，在执行/快照态只读并隐藏复制�
   assert.match(snap, /以下为当时公开配置，只读/);
 });
 
+test('子工作流尚未执行时，属性和运行页都展示子图节点的只读表单', () => {
+  const root = frame('root', [node('n1', 'constant', '父节点', { value: '父图值' })]);
+  const inlineGraph = frame('child', [node('n1', 'constant', '子节点', { value: '子图值' })]).graph;
+  for (const mode of ['running', 'snapshot'] as const) {
+    for (const tab of ['properties', 'run'] as const) {
+      const props = sideCardProps({ mode, tab, view: snapshot(root), frame: root, selected: 'n1' });
+      const html = renderToStaticMarkup(createElement(SideCard, { ...props, inlineGraph }));
+      assert.match(html, /子工作流尚未执行/);
+      assert.match(html, /<fieldset[^>]*disabled/);
+      assert.match(html, /常量值/);
+      assert.match(html, /子图值/);
+      assert.doesNotMatch(html, /父图值|<pre>|复制节点|删除节点/);
+    }
+  }
+});
+
 test('只读快照的属性页可在禁用字段之外进入子图', async (t) => {
   const subgraph = node('analysis', 'subgraph', '需求分析', { graph: { nodes: [], edges: [] } });
   const rootFrame = frame('root', [subgraph], [
