@@ -3,6 +3,10 @@ import { useRef, useState } from 'react';
 type Option = { label: string; recommended?: boolean };
 const limit = 6;
 
+export function isQuestionOption(value: unknown): value is Option {
+  return typeof value === 'object' && value !== null && 'label' in value && typeof value.label === 'string';
+}
+
 export function QuestionOptions({
   options,
   single,

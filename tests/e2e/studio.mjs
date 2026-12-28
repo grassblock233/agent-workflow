@@ -97,6 +97,22 @@ try {
     await optionInput(1).press('Enter');
     assert.ok(await optionInput(2).evaluate((el) => el === document.activeElement));
     await optionInput(2).fill('暂停');
+    const advanced = page.locator('.studio-card .advanced');
+    await advanced.locator('summary').click();
+    const json = advanced.locator('.code-field');
+    const config = JSON.parse(await json.inputValue());
+    const error = advanced.getByRole('alert');
+    for (const invalid of [{}, null, { label: 1 }, '暂停']) {
+      const text = JSON.stringify({ ...config, options: [config.options[0], invalid] });
+      await json.fill(text);
+      assert.match(await error.innerText(), /选项 2.*label/);
+      assert.equal(await json.inputValue(), text);
+      assert.equal(await optionInput(2).inputValue(), '暂停');
+    }
+    await json.fill(JSON.stringify({ ...config, options: [config.options[0], { label: '稍后' }] }));
+    assert.equal(await error.count(), 0);
+    assert.equal(await optionInput(2).inputValue(), '稍后');
+    await advanced.locator('summary').click();
     await recommend(1).check();
     await recommend(2).check();
     await answerType.click();
@@ -112,7 +128,7 @@ try {
     }
     assert.equal(await page.locator('.question-option').count(), 6);
     await button('删除选项 1').click();
-    assert.equal(await optionInput(1).inputValue(), '暂停');
+    assert.equal(await optionInput(1).inputValue(), '稍后');
     assert.ok(await recommend(1).isChecked());
     const questionNode = page.locator('.react-flow__node[data-id^="question-"]');
     await questionNode.click();
